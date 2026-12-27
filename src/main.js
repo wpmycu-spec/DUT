@@ -1,0 +1,464 @@
+// One clock, one input router and a single renderer for every campus activity.
+const modulesUI={...(typeof transferUI==='undefined'?{}:{transfer:transferUI}),day:dayUI,curriculum:curriculumUI,takeaway:takeawayUI,dorm:roomiesUI,focus:focusUI,events:eventsUI,album:cameraUI,bridgegame:trussUI};
+const pluginList=Object.values(modulesUI);
+const freeMouse=createMouseLook(screenCanvas,
+ ()=>activeScene==='walk'&&!panelKey&&!mode&&!creator&&!nowChatting&&profile.dynamicLook,
+ (x,y)=>lookAround(-x*.74,-y*.74),
+ (on,alt)=>{if(on)guideBrief(alt?'fallback':'fps')},()=>profile.rawLook);
+const movingKeys=new Set(['KeyW','KeyA','KeyS','KeyD','KeyC','KeyQ','KeyI','KeyK','ArrowUp','ArrowDown','ArrowLeft','ArrowRight',
+ 'ShiftLeft','ShiftRight','ControlLeft','ControlRight','Space','PageUp','PageDown']);
+const shortcuts={KeyV:'angle',KeyF:'fly',KeyB:'bike',KeyG:'bell',KeyX:'gestures',KeyP:'camera',KeyJ:'handbook',KeyT:'day',
+ KeyO:'online',Enter:'chat',KeyM:'map',KeyR:'exit',KeyH:'immersive',KeyL:'lockView',KeyE:'interact'};
+const inField=el=>el?.matches?.('input,textarea,select,[contenteditable]');
+const metrics={fps:0,frames:0,points:[],slow:0,good:0,start:0,next:0,prev:0,startup:0,readyAt:0,tri:0,calls:0,
+ scale:1,quality:1,cool:0,conserve:false,recovering:false,restoreCount:0,deferDisplay:false,screenDirty:true,contextLost:false};
+let debounceScale=0;
+function queueDraw(){metrics.screenDirty=true}
+function syncDisplay(){
+ const m=metrics;m.deferDisplay=false;
+ visualOptions.conserve=m.conserve;
+ visualOptions.distance=m.conserve?min(.8,profile.distance||1):(profile.distance||1);
+ visualOptions.crowd=m.conserve?min(.5,profile.crowd||1):(profile.crowd||1);
+ visualOptions.shadows=profile.shadows&&!m.conserve;
+ visualOptions.reflections=profile.reflections&&!m.conserve;
+ visualOptions.shadowLimit=profile.shadowLimit||0;
+ visualOptions.reflectionLimit=profile.reflectionLimit||0;
+ visualOptions.meadows=profile.meadows&&!m.conserve;
+ renderScale=max(.55,min(m.recovering?.78:1.28,m.scale*profile.scale));
+ const shadowWidth=min(maxTex,visualOptions.shadowLimit||4096,quality===0?1024:quality===2?4096:2048);
+ if(shadowRT&&(!visualOptions.shadows||shadowRT.width!==shadowWidth)){
+  shadowRT.dispose();shadowRT=null;setU('uSunMap',null);setU('uShadowOn',0)
+ }
+ if(mirrorBuffer&&(!visualOptions.reflections||!quality||mirrorBuffer.width!==(quality===2?960:640))){
+  mirrorBuffer.dispose();mirrorBuffer=null;setU('uMirrorMap',null);setU('uMirrorOn',0)
+ }
+ shadowPreset=-1;mirrorTime=-100;
+ resize();queueDraw()
+}
+function applyQuality(protect=false){
+ clearTimeout(debounceScale);
+ const m=metrics;
+ m.recovering=protect===true;
+ m.scale=1;quality=m.quality=m.recovering?0:profile.quality;m.conserve=m.recovering;
+ m.cool=performance.now()+2500;m.next=m.prev=m.start=0;m.good=m.slow=0;
+ m.points.length=0;
+ syncDisplay()
+}
+function queueQuality(){
+ clearTimeout(debounceScale);debounceScale=setTimeout(applyQuality,145)
+}
+function performanceText(detail=false){
+ const m=metrics;
+ let result=(m.fps>0?m.fps.toFixed(m.fps<10?1:0)+' FPS':'采样中')+' · '+screenCanvas.width+'×'+screenCanvas.height+' · '+['轻量','均衡','精细'][quality];
+ if(m.conserve)result+=m.recovering?' · 恢复保护':' · 自动省电';
+ if(detail)result+='。上次主视图提交 '+m.calls+' 次绘制、'+(m.tri/10000).toFixed(1)+' 万个三角形。'+(m.startup?'场景准备约 '+(m.startup/1000).toFixed(1)+' 秒。':'');
+ return result
+}
+function frameGoal(){
+ const goal=profile.goalFPS||(thinDevice?30:45);
+ return min(profile.frames||60,metrics.recovering?30:60,goal)
+}
+function recordPerformance(t,gap){
+ const m=metrics;
+ m.calls=renderer.info.render.calls;m.tri=renderer.info.render.triangles;
+ if(!m.start||!Number.isFinite(gap)||gap<=0){m.start=t;m.frames=0;m.points=[];return}
+ m.points.push(gap);m.frames++;
+ if(t-m.start<1190)return;
+ m.fps=1000*m.frames/max(1,t-m.start);m.start=t;m.frames=0;
+ if(profile.statsView)put('fpsCounter',performanceText());
+ // Ignore a single slow shader compile or photo. Lower the resolution before
+ // sacrificing draw distance, with a longer grace period to raise it again.
+ const sorted=m.points.sort((a,b)=>a-b);m.points=[];
+ if(!profile.autoQuality||m.cool>t||mode?.kind==='focus'||mode?.kind==='wed'||mode?.kind==='camera'||!sorted.length){
+  m.slow=m.good=0;return
+ }
+ const target=frameGoal();
+ const median=sorted[(sorted.length-1)>>1];
+ // Uniformly slow renders and repeated long stalls need different tests.
+ // Ignore isolated events (asset upload, shader compile, OS hiccup).
+ const stutters=sorted.length>=8&&sorted[Math.floor(sorted.length*.85)]>2200/target&&m.fps<target*.82;
+ const sluggish=median>1000/(target*.78)||stutters;
+ m.slow=sluggish?m.slow+1:0;
+ m.good=!sluggish&&m.fps>=target*.955?m.good+1:0;
+ let change=false;
+ if(m.slow>=2){
+  if(m.scale>.77&&renderScale>.62){m.scale=max(.74,m.scale-.13);change=true}
+  else if(quality){quality--;m.scale=min(1,m.scale+.09);change=true}
+  else if(m.scale>.59&&renderScale>.57){m.scale=max(.58,m.scale-.09);change=true}
+  else if(!m.conserve){m.conserve=true;change=true}
+ }else if(m.good>=7){
+  if(m.conserve){m.conserve=false;m.recovering=false;change=true}
+  else if(m.scale<.999){m.scale=min(1,m.scale+.066);change=true}
+  else if(quality<profile.quality){quality++;m.scale=.88;change=true}
+ }
+ if(change){
+  m.good=m.slow=0;m.cool=t+2700;m.quality=quality;
+  // Resizing a WebGL canvas clears its pixels. Defer that until the next
+  // paint so a slow device never shows a blank frame between presets.
+  m.deferDisplay=true;
+ }
+}
+function dispatched(f){
+ if(f?.catch)f.catch(e=>{console.error(e);toast('没能完成这次操作，请重试。','hint')})
+}
+function dispatch(cmd,v='',el=null){
+ if(!cmd)return;
+ if(cmd.startsWith('offline'))return offlineAction(cmd);
+ if(dom('letterReview')?.open){letterAction(cmd);return}
+ if(dom('beforeTrip').open){quickAction(cmd,v,el);return}
+ if(!creator&&cmd==='launch'&&(activeScene==='intro'||activeScene==='ride')){openTrip();return}
+ if(cmd==='sound'){setSound(!profile.audio);return}
+ unlockAudio();
+ if(creator){creatorAction(cmd,v);return}
+ if(activeScene==='intro'){
+  if(cmd==='unseal')unseal();
+  if(cmd==='readLetter')readLetter();
+  if(cmd==='fold')foldLetter();
+  if(cmd==='filmEdit'&&arrivalFilm.full&&!introState.queue){
+   profile.fullRide=!profile.fullRide;paintRideKey();saveProgress();
+   toast(profile.fullRide?'全程跟车，沿凌水路连续行驶。':'新生短片，保留校门和报到的重要时刻。','train')
+  }
+  if(cmd==='ride')beginEntry('ride');
+  if(cmd==='startNow')beginEntry(profile.arrived?'resume':'fresh');
+  if(cmd==='joinMode'&&net.worldAvailable()){
+   joinCampus=!joinCampus;paintEntry();if(finished)introProgress(1,entryText());
+   toast(joinCampus?'入校自动加入主世界，其他同学可看到你的游戏名片和活动。':'已选单人漫游。入校后可从「同学在线」加入主世界。','people',4200);
+  }
+  return
+ }
+ if(activeScene==='ride'){
+  if(cmd==='pause')pauseFilm();
+  if(cmd==='cutTo')seekFilm(+v,true);
+  if(cmd==='leaveRide')arrive(false);
+  return
+ }
+ if(activeScene!=='walk')return;
+ const action=cmd.split('-')[0];
+ if(cmd.includes('-')&&modulesUI[action])return dispatched(modulesUI[action].action?.(cmd,v,el));
+ if(cmd==='page'){
+  if(v==='online'){socialTab='world';socialFilter=''}
+  if(v==='map')openMapAt();else openPage(v)
+ }
+ else if(cmd==='close')closePage();
+ else if(cmd==='lessTips')dom('tutorial').hidden=true;
+ else if(cmd==='map')openMapAt();
+ else if(cmd==='routeView')routeView();
+ else if(cmd==='handbook')openPage('profile');
+ else if(cmd==='day')openPage('day');
+ else if(cmd==='settings'||cmd==='school'||cmd==='weather'||cmd==='gestures')openPage(cmd);
+ else if(cmd==='camera')startCamera();
+ else if(cmd==='angle'||cmd==='bike'||cmd==='fly')changeTravel(cmd);
+ else if(cmd==='exit')exitRoom();
+ else if(cmd==='sprint'){sprintLock=!sprintLock;updateHUD(true)}
+ else if(cmd==='hop')hopUp();
+ else if(cmd==='bell')ringBell();
+ else if(cmd==='lockView'){if(freeMouse.active())freeMouse.release();else if(profile.dynamicLook)freeMouse.acquire();else toast('请先在操作设置中开启鼠标跟随','eye')}
+ else if(cmd==='immersive')setImmersive(!displayOff);
+ else if(cmd==='petInfo'){watchCat=+v;openPage('cats')}
+ else if(cmd==='hold')return;
+ else if(!activityClick(cmd,v)&&!mapClick(cmd,v)&&!schoolClick(cmd,v)&&!diaryClick(cmd,v))dispatched(socialClick(cmd,v));
+}
+function bindCampusEvents(){
+ bindLaunch();
+ document.addEventListener('click',e=>{
+  const el=e.target.closest?.('button[data-act]');if(!el||el.disabled)return;
+  dispatch(el.dataset.act,el.dataset.val||'',el);
+  if(e.detail>0&&document.activeElement===el)el.blur()
+ });
+ dom('panel').addEventListener('click',e=>{if(e.target===dom('panel'))closePage()});
+ const scrub=dom('scrub');
+ scrub.addEventListener('input',()=>seekFilm(scrub.valueAsNumber));
+ function settleScrub(){
+  if(activeScene!=='ride')return;
+  if(introState.dragResume&&!document.hidden)pauseFilm(false);
+  introState.dragResume=false
+ }
+ scrub.addEventListener('change',settleScrub);
+ scrub.addEventListener('pointercancel',settleScrub);
+ scrub.addEventListener('pointerup',()=>scrub.blur());
+ dom('chatForm').addEventListener('submit',sendChat);
+ dom('importFile').addEventListener('change',e=>importProgress(e.target.files[0]));
+ dom('page').addEventListener('input',e=>{if(e.target.id==='benchCursor')inspectInterval(e.target);else if(e.target.dataset.tune)setDial(e.target)});
+ dom('page').addEventListener('change',e=>{if(e.target.dataset.tune)saveProgress()});
+ document.addEventListener('focusin',e=>{if(inField(e.target))releaseMotion()});
+ document.addEventListener('keydown',e=>{
+  if(dom('beforeTrip').open||dom('letterReview')?.open)return;
+  if(e.isComposing||e.altKey||e.metaKey||e.keyCode===229)return;
+  if(handleBinding(e)){e.preventDefault();return}
+  const k=activeScene==='walk'&&!mode&&!creator&&!nowChatting?mappedCode(e.code):e.code;
+  if(k==='Tab'&&(creator||panelKey||nowChatting)){
+   const stage=creator?'atelier':nowChatting?'chatBox':'book';
+   const all=[...dom(stage).querySelectorAll('button:not([disabled]), input, a, select, textarea')].filter(a=>a.offsetWidth&&a.offsetHeight);
+   if(!all.length)return;
+   if((creator&&!dom(stage).contains(e.target))||
+      (e.shiftKey&&(e.target===all[0]||e.target===dom(stage)))||(!e.shiftKey&&e.target===all.at(-1))){
+    e.preventDefault();all[e.shiftKey?all.length-1:0].focus()
+   }
+   return;
+  }
+  if(e.ctrlKey&&!['ControlLeft','ControlRight'].includes(k)&&inField(e.target))return;
+  if(inField(e.target)&&!(e.target===scrub&&(k==='Escape'||k==='Space'))){
+   if(k==='Escape'){
+    if(nowChatting)hideChat();
+    else if(creator)dom('atelier').focus({preventScroll:true});
+    else e.target.blur();
+    e.preventDefault()
+   }
+   else if(k==='Enter'&&!e.repeat&&e.target.id==='rename'){nameKitten(mode?.kind==='kitty'?mode.i:watchCat);e.preventDefault()}
+   else if(k==='Enter'&&!e.repeat&&e.target.id==='recipient'){beginEntry('ride');e.preventDefault()}
+   else if(k==='Enter'&&!e.repeat&&e.target.id==='joinText'){dispatch('connectURL');e.preventDefault()}
+   return
+  }
+  if(e.ctrlKey&&!movingKeys.has(k))return;
+  if(creator){if(k==='Escape'&&!e.repeat)creatorAction('cancelLook','');return}
+  if(nowChatting){if(k==='Escape')hideChat();return}
+  if((k==='Space'||k==='Enter')&&e.target?.closest?.('button,a'))return;
+  if(activeScene==='intro'){
+   if(e.repeat)return;
+   if(k==='Escape'&&!introState.queue)foldLetter();
+   if(k==='Enter'&&!introState.queue)dispatch(dom('document').hidden?'unseal':'ride');return
+  }
+  if(activeScene==='ride'){
+   if(k==='Space'){if(!e.repeat)pauseFilm();e.preventDefault()}
+   if(k==='Escape'&&!e.repeat)arrive(false);
+   return
+  }
+  if(activeScene!=='walk')return;
+  for(const plugin of pluginList)if(plugin.keydown?.(e)){e.preventDefault();return}
+  if(k==='Escape'&&!e.repeat){
+   if(panelKey)closePage();else if(mode)resetActivity();else if(displayOff)setImmersive(false);else openPage('settings');
+   e.preventDefault();return
+  }
+  if(panelKey){
+   if(!e.repeat&&((k==='KeyM'&&panelKey==='map')||(k==='KeyJ'&&panelKey==='profile')||(k==='KeyO'&&panelKey==='online')||(k==='KeyT'&&panelKey==='day')))closePage();
+   return
+  }
+  if(mode){
+   if(!e.repeat){
+    if(k==='KeyE')doInteract();
+    if(k==='KeyP')dispatch('snap');
+    if(k==='Space'&&mode.kind==='run')runPush();
+   }
+   if(k==='Space')e.preventDefault();
+   return
+  }
+  if(profile.toggleRun&&(k==='ShiftLeft'||k==='ShiftRight')){
+   if(!e.repeat){dispatch('sprint');toast(sprintLock?'已切换为加速':'已恢复常速','run',1200)}
+   e.preventDefault();return
+  }
+  if(movingKeys.has(k)){
+   if(!e.repeat&&k==='Space')hopUp();
+   pressed.add(k);e.preventDefault();return
+  }
+  if(shortcuts[k]){e.preventDefault();if(!e.repeat)dispatch(shortcuts[k])}
+ });
+ document.addEventListener('keyup',e=>pressed.delete(mappedCode(e.code)));
+ let downTarget=null;
+ screenCanvas.addEventListener('pointerdown',e=>{
+  if(panelKey||creator||activeScene==='intro')return;
+  if(nowChatting){hideChat();return}
+  if(e.button!==0)return;
+  unlockAudio();const touch=e.pointerType!=='mouse';
+  const x=freeMouse.locked()?innerWidth/2:e.clientX,y=freeMouse.locked()?innerHeight/2:e.clientY;
+  downTarget={id:e.pointerId,x,y,t:performance.now(),locked:freeMouse.locked()};
+  if(!touch&&!mode&&activeScene==='walk'&&profile.dynamicLook)return;
+  if(!dragging){
+   screenCanvas.setPointerCapture(e.pointerId);
+   dragging={pointer:e.pointerId,x:e.clientX,y:e.clientY,touch};
+  }
+ });
+ screenCanvas.addEventListener('pointermove',e=>{
+  if(dragging?.pointer!==e.pointerId)return;
+  let dx=e.clientX-dragging.x,dy=e.clientY-dragging.y;
+  dragging.x=e.clientX;dragging.y=e.clientY;
+  lookAround(dx,dy);
+  // A drag only changes the view. The regular frame loop already moves
+  // the camera. Forcing a full pass here would redraw every shadow map.
+  if(activeScene==='ride'&&introState.paused)queueDraw()
+ });
+ function dragEnd(e){
+  if(dragging?.pointer===e.pointerId)dragging=null;
+  if(downTarget?.id!==e.pointerId)return;
+  const a=downTarget;downTarget=null;
+  if(e.type!=='pointerup'||panelKey||creator||mode||activeScene!=='walk'||performance.now()-a.t>520)return;
+  if(a.locked||hypot(e.clientX-a.x,e.clientY-a.y)<7)pickStudent(a.x,a.y)
+ }
+ for(const evt of ['pointerup','pointercancel','lostpointercapture'])screenCanvas.addEventListener(evt,dragEnd);
+ screenCanvas.addEventListener('wheel',e=>{
+  if(panelKey||nowChatting||creator||activeScene!=='walk')return;
+  e.preventDefault();
+  if(mode){if(['camera','wed'].includes(mode.kind))modulesUI.album.wheel(e.deltaY);return}
+  fovBase=clamp(fovBase+Math.sign(e.deltaY)*2.5,41,92)
+ },{passive:false});
+ const joy=dom('joystick');
+ function moveStick(e){
+  if(e.pointerId!==stick.pointer)return;
+  const b=joy.getBoundingClientRect(),r=b.width*.34,dx=(e.clientX-b.left-b.width*.5)/r,dy=(e.clientY-b.top-b.height*.5)/r;
+  const d=hypot(dx,dy);
+  const factor=d>profile.deadZone?(min(1,d)-profile.deadZone)/(1-profile.deadZone)/d:0;
+  stick.x=dx*factor;stick.y=dy*factor;
+  joy.querySelector('b').style.transform='translate('+stick.x*r+'px,'+stick.y*r+'px)'
+ }
+ joy.addEventListener('pointerdown',e=>{
+  if(stick.pointer!=null)return;
+  joy.setPointerCapture(e.pointerId);stick.pointer=e.pointerId;unlockAudio();moveStick(e)
+ });
+ joy.addEventListener('pointermove',moveStick);
+ const holds=new Map();
+ dom('touchExtra').addEventListener('pointerdown',e=>{
+  let k=e.target.closest('[data-act="hold"]')?.dataset.val;if(!k)return;
+  e.preventDefault();holds.set(e.pointerId,k);pressed.add(k);dom('touchExtra').setPointerCapture(e.pointerId)
+ });
+ for(let name of ['pointercancel','pointerup','lostpointercapture'])document.addEventListener(name,e=>{
+  if(e.pointerId===stick.pointer){stick.pointer=null;stick.x=stick.y=0;joy.querySelector('b').style.transform=''}
+  const key=holds.get(e.pointerId);if(key){holds.delete(e.pointerId);pressed.delete(key)}
+ },true);
+ window.addEventListener('blur',()=>{releaseMotion();cancelCapture();downTarget=null;holds.clear()});
+ if(window.visualViewport){
+  visualViewport.addEventListener('resize',fitChatInput);
+  visualViewport.addEventListener('scroll',fitChatInput);
+ }
+ window.addEventListener('resize',()=>{
+  refreshDesk();resize();queueDraw();if(panelKey==='map')paintMap();
+  if(activeScene==='walk')updateHUD(true)
+ });
+ document.addEventListener('visibilitychange',()=>{
+  releaseMotion();metrics.next=metrics.prev=metrics.start=0;if(fieldRun)fieldRun.prev=0;
+  if(document.hidden){
+   if(activeScene==='walk'&&finished)saveProgress();
+   tripResume=false;
+   if(activeScene==='ride'){introState.dragResume=false;if(!introState.paused)pauseFilm(true)}
+   concert?.pause();calling?.audio?.pause();voiceNow?.pause();
+  }else{
+   queueDraw();
+   if(activeScene==='walk'&&profile.audio){
+    if(inConcert)playConcert(true);
+    voiceNow?.play().catch(()=>{})
+   }
+  }
+ });
+ window.addEventListener('storage',e=>{
+  if(e.key===null||e.key===SAVE_ID||e.key===saveLeaseKey&&saveLease)checkProgress()
+ });
+ function updateEntryNetwork(){
+  if(activeScene==='walk')return;
+  if(activeScene==='intro'&&finished&&!introState.queue)introProgress(1,entryText());
+  put('tripWorld',worldEntryNote())
+ }
+ window.addEventListener('online',updateEntryNetwork);
+ window.addEventListener('offline',updateEntryNetwork);
+ window.addEventListener('pageshow',e=>{if(e.persisted){checkProgress();updateEntryNetwork()}});
+ window.addEventListener('pagehide',()=>{
+  try{if(finished&&activeScene==='walk')saveProgress()}finally{releaseProgress()}
+ });
+ screenCanvas.addEventListener('webglcontextlost',()=>{
+  metrics.contextLost=true;
+  // The lost context has already released its render targets. Disposing
+  // their stale WebGL handles after restoration causes INVALID_OPERATION.
+  shadowRT=mirrorBuffer=null;
+  setU('uSunMap',null);setU('uShadowOn',0);
+  setU('uMirrorMap',null);setU('uMirrorOn',0);
+  closeTrip(false);
+  if(dom('letterReview')?.open)dom('letterReview').close();
+  if(finished&&activeScene==='walk')saveProgress();
+  concert?.pause();calling?.audio?.pause();voiceNow?.pause();
+  if(activeScene==='ride'&&!introState.paused)pauseFilm(true);
+  freeMouse.release();releaseMotion()
+ });
+ screenCanvas.addEventListener('webglcontextrestored',()=>{
+  if(!metrics.contextLost)return;
+  metrics.contextLost=false;metrics.restoreCount++;dom('fatal').hidden=true;
+  // Rebuild the drawing state on the smallest tier. Keep the user's
+  // configured upper bound. Automatic quality may raise it after recovery.
+  applyQuality(true);
+  if(!document.hidden&&activeScene==='walk'&&profile.audio&&inConcert)playConcert(true);
+  toast('画面已恢复，暂用省电画质。可从设置切换。','check')
+ });
+}
+
+let lastSaveTime=0,lastAwardTime=0;
+function sceneStep(t){
+ const m=metrics;
+ if(fieldRun&&(document.hidden||m.contextLost||panelKey||mode||creator||activeScene!=='walk'))fieldRun.prev=0;
+ if(document.hidden||m.contextLost)return;
+ if(!creator&&(!finished||activeScene==='intro')){m.next=m.prev=m.start=0;return}
+ const reading=activeScene==='walk'&&(panelKey||mode?.review&&(mode.kind==='wed'||mode.kind==='camera'));
+ const focusLimit=mode?.kind==='focus'&&!dragging&&!m.screenDirty;
+ const cap=m.recovering?min(profile.frames||60,30):profile.frames;
+ const limit=creator?30:reading&&!m.screenDirty?15:focusLimit?min(cap||60,mode.quiet?12:24):cap;
+ // Each early redraw consumes the old deadline. Never accumulate debt
+ // while the user scrubs a paused film or continuously resizes a menu.
+ if(limit){
+  const step=1000/limit;
+  if(m.limit!==limit||!m.next||t-m.next>=step||m.screenDirty&&m.next>t+.8)m.next=t;
+  if(t+.8<m.next)return;
+  m.next+=step
+ }else m.next=0;
+ m.limit=limit;
+ if(m.deferDisplay&&!creator&&activeScene!=='intro')syncDisplay();
+ const gap=m.prev?max(.02,t-m.prev):16,dt=min(.158,gap*.001);
+ m.prev=t;
+ if(creator){
+  m.screenDirty=false;drawCreator(dt);m.start=0;
+  if(finished&&activeScene==='walk'&&net.status().online)net.update(localAvatar(),dt);
+  return
+ }
+ if(activeScene==='ride'){
+  if(introState.paused&&!m.screenDirty)return;
+  // Camera timing is independent of the fixed collision step. A long
+  // compilation stall cannot skip the couple or the guard's greeting.
+  const filmDt=introState.paused?0:min(gap*.001,1.12);
+  elapsed+=filmDt;
+  m.screenDirty=false;filmFrame(filmDt);
+  if(activeScene==='ride'&&!introState.paused)recordPerformance(t,gap);
+  return
+ }
+ if(activeScene!=='walk')return;
+ for(const p of pluginList)p.tick?.(dt);
+ refreshCommunity();
+ if(!reading){
+  elapsed+=dt;
+  if(!mode&&!nowChatting)travelSteps(dt);
+  tickActivities(dt);updateDebate(dt);
+  renderWalk(dt,m.screenDirty);updateHUD();recordPerformance(t,gap);if(fieldRun&&!mode)testFrame(t);
+  m.screenDirty=false;
+ }else{
+  m.start=0;
+  if(m.screenDirty){renderWalk(0,true);m.screenDirty=false}
+  else if(net.status().state!=='offline')net.update(localAvatar(),dt)
+ }
+ if(t>lastAwardTime+2400){
+  lastAwardTime=t;evaluateAwards();
+  if(t>lastSaveTime+10000){lastSaveTime=t;saveProgress()}
+ }
+}
+function sceneLoop(t){
+ try{sceneStep(t);requestAnimationFrame(sceneLoop)}
+ catch(e){
+  console.error(e);freeMouse.release();releaseMotion();
+  if(activeScene==='walk')saveProgress();
+  window.campusError('场景已暂停。请重新载入。'+(e.message||e))
+ }
+}
+async function startCampus(){
+ const start=performance.now();
+ introProgress(.01,'准备通知书');
+ prepareStationery();applyQuality(tinyDevice&&(rescueBoot||profile.autoQuality));updateAudioMix();paintSoundButtons();initOffline();paintEntry();
+ bindCampusEvents();requestAnimationFrame(sceneLoop);
+ if(window.campusConnect?.())unseal();
+ // Embedded previews can postpone the first animation frame. Keep the
+ // first paint opportunity, but never depend on a frame to start building.
+ await Promise.race([waitFrame().then(waitFrame),new Promise(resolve=>setTimeout(resolve,100))]);
+ await initWorld(async(f,what)=>{
+  introProgress(f,what);
+  // Yield to pending inputs without coupling CPU-side construction to the
+  // current display cadence (a throttled tab may receive no animation frames).
+  if(window.scheduler?.yield)await window.scheduler.yield();
+  else await new Promise(resolve=>setTimeout(resolve,0))
+ });
+ for(const p of pluginList)p.initialize?.();
+ metrics.startup=performance.now()-start;metrics.readyAt=performance.now();
+ window.gameStarted=true;introProgress(1,entryText());
+ if(introState.queue)enterGame(introState.queue);
+}
+startCampus().catch(e=>{console.error(e);window.campusError('校园加载遇到问题。请检查浏览器的硬件加速，并重新载入。'+(e.message||e))});

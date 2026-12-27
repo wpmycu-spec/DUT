@@ -1,0 +1,195 @@
+/* CPU only. node tests/people_perf.cjs [--json] [--quick]
+ * Run the game's participant renderer, road traffic and NPC animation against
+ * the bundled map. Simulated peer updates use the same avatar schema and
+ * skeletons as remote players. No multiplayer server or browser is needed.
+ */
+'use strict';
+const assert=require('node:assert/strict');
+const {readFileSync}=require('node:fs');
+const {join}=require('node:path');
+const {performance}=require('node:perf_hooks');
+const root=join(__dirname,'..'),read=name=>readFileSync(join(root,'src',name+'.js'),'utf8');
+const T=require(join(root,'assets','three.min.js')),world=require(join(root,'assets','world.json'));
+const shading=read('shading');
+const defs=shading.slice(shading.indexOf('const shapeBank='),shading.indexOf('function roundedDetail('));
+const factory=Function('THREE','WORLD','document','quality','visualOptions','mode','activeScene','cycleRecord',
+  read('core')+'\n'+defs+'\n'+['avatar','life','mobility'].map(read).join('\n')+
+  `
+  const sharedGL='',uniforms={},canvasTex=()=>null;
+  const makeShader=()=>new T.MeshBasicMaterial(),isGrass=()=>false;
+  indexCampusRoads();
+  const capture=fn=>{const i=ticks.length;fn();return ticks.slice(i)};
+  const cars=capture(()=>buildMobility(B));
+  const life=capture(()=>buildLife(B));
+  let a;
+  const players=capture(()=>a=buildAvatars(B));
+  return {a,B,camera,inScene:s=>{activeScene=s},jobs:[players,life,cars],roots:[a.root,scene.getObjectByName('校园日常'),scene.getObjectByName('通勤车流')]};
+  `);
+const dom={createElement:()=>({getContext:()=>({fillText(){}})})};
+const quiet=process.argv.includes('--json'),quick=process.argv.includes('--quick');
+const clock=process.threadCpuUsage?()=>{const v=process.threadCpuUsage();return (v.user+v.system)/1000}:()=>performance.now();
+const frames=quick?32:180,round=v=>Math.round(v*1000)/1000;
+const results=[];
+function bytes(parent){
+  const unique=new Set();
+  function add(a){if(a?.buffer)unique.add(a.buffer)}
+  parent.traverse(o=>{
+    if(!o.isMesh)return;
+    const g=o.geometry;
+    add(g.index?.array);
+    for(const attr of Object.values(g.attributes))add(attr.array);
+    add(o.instanceMatrix?.array);add(o.instanceColor?.array);
+    add(o.skeleton?.boneMatrices);
+    add(o.material.map?.image?.data);
+  });
+  return [...unique].reduce((s,a)=>s+a.byteLength,0);
+}
+const projection=new T.Matrix4(),frustum=new T.Frustum(),seen=new Set();
+// Mirror Three.js main-pass visibility for these single-material meshes.
+// Compute matrices but do not issue GPU commands or simulate a shader.
+function count(root,camera){
+  frustum.setFromProjectionMatrix(projection.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse));
+  root.updateMatrixWorld(true);
+  seen.clear();
+  let calls=0,tri=0,rigs=0,upload=0;
+  root.traverseVisible(o=>{
+    if(!o.isMesh||!o.layers.test(camera.layers)||!o.material.visible)return;
+    if(o.frustumCulled&&!frustum.intersectsObject(o))return;
+    const g=o.geometry,n=o.isInstancedMesh?o.count:1;
+    if(!n)return;
+    tri+=n*Math.min(g.index?.count||g.attributes.position.count,g.drawRange.count)/3;
+    calls++;
+    // Dynamic inputs that the game refreshes every frame. Excludes
+    // first upload of a static geometry, textures and skeleton textures.
+    if(o.isInstancedMesh){
+      for(const a of [o.instanceMatrix,o.instanceColor,g.attributes.motion]){
+        if(!a?.version)continue;
+        const changed=a.updateRanges?.length?a.updateRanges.reduce((v,r)=>v+r.count,0):a.array.length;
+        upload+=changed*a.array.BYTES_PER_ELEMENT;
+      }
+    }
+    if(o.skeleton&&!seen.has(o.skeleton)){
+      seen.add(o.skeleton);o.skeleton.update();rigs++;
+    }
+  });
+  return {calls,tri,rigs,upload};
+}
+function scenario(n,q,saver=false,back=false,west=false){
+  const mode={kind:''},options={conserve:saver,reflections:q>0};
+  const {B,a,camera,inScene,jobs,roots}=factory(T,world,dom,q,options,mode,'walk',null);
+  // Looking along Shuyang Road. Four foreground peers stay
+  // around three metres away. Other rows extend to about forty metres.
+  const x=west?-218:107,z=west?-29:148,h=B.floor(x,z)+1.68;
+  camera.position.set(x,h,z);camera.fov=63;camera.aspect=16/9;camera.updateProjectionMatrix();
+  camera.lookAt(x-42,h+1.4,z);camera.updateMatrixWorld(true);
+  const ctx={x,z,h,camera,season:1,night:0,indoor:'',person:{x,y:h-1.68,z,action:'idle'}};
+  const people=Array.from({length:n},(_,i)=>({
+    id:'peer-'+i,name:'同学'+i,x:0,y:0,z:0,yaw:Math.PI/2,room:'',color:i%32,
+    look:(i*542657+92575)&0x7fffff,extra:i%4,
+    action:['wave','run','bike','heart','walk','bike','run','idle'][i%8]
+  }));
+  const dt=1/30,stats=roots.map(()=>({calls:0,tri:0,rigs:0,upload:0,cpu:[],wall:[]}));
+  // The game has already drawn the campus when peers start arriving.
+  for(const tick of jobs[0])tick(40,dt,ctx);
+  let initial;
+  for(let k=-12;k<frames;k++){
+    const t=(k+12)*dt;
+    for(const [i,p] of people.entries()){
+      const j=i-4,row=Math.floor(j/5),lane=j%5;
+      const direction=back&&i>=4&&i%2?1:-1;
+      const phase=t*(p.action==='bike'?3.3:p.action==='run'?2.9:.87)+i;
+      p.x=x+direction*(i<4?2.76+.13*Math.sin(phase):7.3+4.35*row+1.12*Math.sin(phase));
+      p.z=z+(i<4?(i-1.5)*1.08:(lane-2)*1.77+.45*Math.cos(phase));
+      p.y=B.floor(p.x,p.z);p.yaw=Math.PI/2+.19*Math.cos(phase);
+    }
+    // Network pose first, then the same order as the world update loop.
+    for(const i of [0,2,1]){
+      const group=roots[i];
+      const start=clock(),w=performance.now();
+      if(i===0)a.update(people,t,dt);
+      for(const tick of jobs[i])tick(t+41,dt,ctx);
+      const mesh=count(group,camera);
+      const cpu=clock()-start;
+      if(i===0&&!back)assert.equal(mesh.rigs,n,'lost a visible peer');
+      if(k===-12&&i===0)initial=round(cpu);
+      if(k<0)continue;
+      const m=stats[i];
+      m.cpu.push(cpu);m.wall.push(performance.now()-w);m.calls+=mesh.calls;m.tri+=mesh.tri;m.rigs+=mesh.rigs;m.upload+=mesh.upload;
+    }
+    assert.equal(B.traffic.players.length,n);
+    for(const p of people)assert(Number.isFinite(a.top(p.id)));
+  }
+  const rec={n,q,saver,back,west,initial};
+  if(process.argv.includes('--batches')){
+    for(const r of roots){
+      const dict={};
+      r.traverseVisible(m=>{
+        if(!m.isMesh)return;
+        const n=m.isInstancedMesh?m.count:1,g=m.geometry;
+        dict[m.name]=(dict[m.name]||0)+n*(g.index?.count||g.attributes.position.count)/3;
+      });
+      console.log(r.name,JSON.stringify(dict));
+    }
+  }
+  for(const [i,m] of stats.entries()){
+    const timings=m.wall.sort((a,b)=>a-b);
+    rec[['avatars','life','cars'][i]]={
+      calls:round(m.calls/frames),tri:Math.round(m.tri/frames),rigs:round(m.rigs/frames),
+      cpu:round(m.cpu.reduce((a,v)=>a+v,0)/frames),wallMedian:round(timings[frames>>1]),
+      MiB:round(bytes(roots[i])/1048576),upload:Math.round(m.upload/frames)
+    };
+  }
+  // A second camera must keep seeing people outside the primary frustum.
+  // Do this after taking the measurements so it does not affect timings.
+  if(back){
+    const reverse=camera.clone();
+    reverse.lookAt(x+42,h+1.4,z);reverse.updateMatrixWorld();
+    const facing=count(roots[0],camera),away=count(roots[0],reverse);
+    assert(facing.rigs<n&&away.rigs>0&&facing.rigs+away.rigs>=n);
+  }
+  if(n===49&&q===0&&!back){
+    const mirror=camera.clone();
+    mirror.position.y=h-3.36;mirror.up.set(0,-1,0);
+    mirror.lookAt(x-42,h-1.96,z);mirror.updateMatrixWorld();
+    assert.equal(count(roots[0],mirror).rigs,n,'missing reflected peer');
+    const actors=roots[0].children.filter(m=>m.isGroup);
+    assert.equal(actors.length,n);
+    const wardrobe=actor=>actor.children.filter(m=>m.visible&&m.isSkinnedMesh)
+      .map(m=>[m.name,m.geometry.index.count,m.geometry.attributes.position.count]).sort();
+    const near=actors.slice(0,4).map(wardrobe);
+    const before=count(roots[0],camera);
+    mode.kind='camera';
+    a.update(people,10,dt);
+    const photo=count(roots[0],camera);
+    assert.equal(photo.rigs,n);
+    assert(photo.tri>before.tri);
+    assert(photo.calls>before.calls,'distant accessories were not batched');
+    assert.deepEqual(actors.slice(0,4).map(wardrobe),near,'foreground was simplified');
+    const complete=actors.map(wardrobe);
+    options.conserve=!saver;
+    mode.kind='wed';
+    a.update(people,10.04,dt);
+    assert.deepEqual(actors.map(wardrobe),complete,'viewfinder changed in saver mode');
+    mode.kind='';inScene('ride');
+    a.update(people,10.06,dt);
+    assert.deepEqual(actors.map(wardrobe),complete,'arrival scene lost detail');
+    inScene('walk');
+    // Switching back must restore every visible peer, including foreground
+    // accessories that use separate meshes for changing and group photos.
+    mode.kind='';options.conserve=saver;
+    a.update(people,10.08,dt);
+    assert.equal(count(roots[0],camera).rigs,n);
+    assert.deepEqual(actors.slice(0,4).map(wardrobe),near);
+  }
+  results.push(rec);
+  if(!quiet)console.log(JSON.stringify(rec));
+}
+for(const n of [1,20,49])scenario(n,0);
+scenario(49,0,true);scenario(49,0,false,true);
+scenario(49,1);
+if(!quick){
+  scenario(49,2);
+  scenario(20,0,false,false,true);
+  scenario(20,0,true,false,true);
+}
+if(quiet)console.log(JSON.stringify(results));

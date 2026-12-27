@@ -1,0 +1,145 @@
+// node tests/gait.cjs
+// Measure the production third-person character on a level test deck. No
+// access to the procedural gait clock, contact flags or controller internals.
+'use strict';
+const assert=require('node:assert/strict');
+const {readFileSync}=require('node:fs'),{join}=require('node:path');
+const root=join(__dirname,'..');
+const source=['core','avatar','player'].map(file=>readFileSync(join(root,'src',file+'.js'),'utf8')).join('\n');
+const T=require(join(root,'assets/three.min.js'));
+const game=Function('THREE','WORLD','matchMedia','navigator',source+`
+  B.step(0,0,120,120,100);
+  const profile={pace:4.9,color:2,pets:[],walked:0},pluginList=[];
+  const wearTitle=()=>'',publicActivity=()=>'',campusArea=()=>'';
+  let elapsed=0,indoor='';
+  return {B,walker,profile,pressed,stick,localAvatar,travelSteps,avatars:buildAvatars(B)};
+`)(T,require(join(root,'assets/world.json')),()=>({matches:false}),{});
+const {walker:p,profile,pressed,stick,localAvatar,travelSteps,avatars}=game;
+const {min,max,cos,sin,atan2,abs,hypot}=Math;
+const deck=100;
+let t=0;
+function reset(height=0,bag=0,outfit=7){
+  Object.assign(p,{x:0,y:deck,z:0,yaw:Math.PI,facing:0,speed:0,vx:0,vz:0,floor:deck,third:true});
+  profile.look=height<<10|bag<<16|outfit<<13;
+  pressed.clear();stick.y=0;avatars.update([],t);
+  frame(1/60);
+}
+function frame(dt,peer=null){
+  if(!peer)travelSteps(dt);
+  const actor=peer||localAvatar();
+  t+=dt;avatars.update([actor],t,dt);
+  const root=avatars.root;
+  root.updateMatrixWorld(true);
+  const bone=name=>root.getObjectByName(name);
+  function limb(side){
+    const b=bone('鞋'+side);
+    // The two lowest rings of the actual bevel. Tilted shoes may rock from
+    // heel to toe, so track each possible contact point between frames.
+    const rim=[[-.0905,-.049425],[-.0905,.117425],[-.085985,-.08303],[-.085985,.15103]]
+      .map(([y,z])=>new T.Vector3(0,y,z).applyMatrix4(b.matrixWorld));
+    const gap=min(...rim.map(pt=>pt.y-deck));
+    assert(gap>=-.001&&gap<.33,actor.action+' sole gap '+gap);
+    return {rim,down:gap<.004,shoe:b.position.clone(),hand:bone('手'+side).position.clone(),
+      knee:bone('小腿'+side).position.clone(),stretch:bone('大腿'+side).scale.y};
+  }
+  return {feet:[limb(-1),limb(1)],yaw:actor.yaw,lean:bone('衣身').rotation.x,action:actor.action};
+}
+function cruise(hz,speed,height){
+  reset(height,height%4,height);
+  profile.pace=max(2.1,min(speed,4.9));
+  if(speed<2.1)stick.y=-speed/profile.pace;
+  else pressed.add('KeyW');
+  if(speed>4.9)pressed.add('ShiftLeft');
+  const contacts=[];
+  let previous,flight=0,counter=0,maxSlide=0;
+  const n=3*hz;
+  for(let i=-hz;i<n;i++){
+    const current=frame(1/hz);
+    if(i>=0){
+      const [a,b]=current.feet;
+      if(!a.down&&!b.down)flight++;
+      if((b.hand.z-a.hand.z)*(b.shoe.z-a.shoe.z)<0)counter++;
+      for(let j=0;j<2;j++){
+        const x=previous.feet[j],y=current.feet[j];
+        if(y.down&&!x.down)contacts.push(i);
+        if(y.down&&x.down){
+          const delta=y.rim.map((pt,k)=>hypot(pt.x-x.rim[k].x,pt.z-x.rim[k].z));
+          maxSlide=max(maxSlide,min(...delta));
+        }
+        assert(y.stretch<1.15,'extended support leg');
+      }
+    }
+    previous=current;
+  }
+  assert(abs(speed-p.speed)<.001,'travel speed changed');
+  assert(counter/n>.66,'arm and opposite leg lost their rhythm');
+  assert(maxSlide<.018,'slip '+maxSlide);
+  if(speed<=2.1)assert(flight===0,'walking without support');
+  if(speed>4)assert(flight>n*.24&&flight<n*.76,'running flight');
+  const rate=hz*(contacts.length-1)/(contacts.at(-1)-contacts[0]);
+  assert(rate>=1.8&&rate<=5,'cadence '+rate);
+  return {rate,flight:flight/n,lean:previous.lean,maxSlide};
+}
+function changes(hz,height){
+  reset(height,height%4,height);
+  profile.pace=4.9;
+  let last;
+  for(const key of ['KeyW','fast','KeyW','KeyS','KeyW','KeyD','KeyA','']){
+    pressed.clear();
+    if(key==='fast'){pressed.add('ShiftLeft');pressed.add('KeyW')}
+    else if(key)pressed.add(key);
+    for(let j=0;j<Math.ceil(.64*hz);j++){
+      const current=frame(1/hz);
+      if(last){
+        const diff=current.yaw-last.yaw;
+        assert(abs(atan2(sin(diff),cos(diff)))<=15.01/hz,'snapped heading');
+        for(const [i,f] of current.feet.entries()){
+          assert(f.stretch<1.15);
+          for(const joint of ['shoe','hand','knee']){
+            assert(f[joint].distanceTo(last.feet[i][joint])<9.6/hz,'abrupt '+joint+' at '+key);
+          }
+        }
+      }
+      last=current;
+    }
+  }
+  assert.equal(last.action,'idle');
+  for(const f of last.feet)assert(f.down&&abs(f.shoe.z-.024)<.001,'incomplete stop');
+}
+for(const hz of [22,30,60]){
+  const results=[1.45,2.1,4.9,8.4].map(speed=>cruise(hz,speed,0));
+  for(let j=1;j<results.length;j++){
+    assert(results[j].rate>results[j-1].rate);
+    assert(results[j].lean>results[j-1].lean);
+  }
+  for(let i=0;i<8;i++)changes(hz,i);
+  console.log(hz+' Hz',results.map(x=>x.rate.toFixed(2)).join(' / '),'steps per second, all heights');
+}
+// A brief gap in an interpolated network stream should not reset the walk.
+// A stopped stream, a reused slot and a teleport should not carry a foot lock.
+reset();
+const remote={...localAvatar(),id:'classmate',yaw:0,action:'walk'};
+for(let i=0;i<36;i++){remote.z+=.07;frame(1/60,remote)}
+const heldPose=frame(0,remote);
+for(const [i,f] of frame(0,remote).feet.entries()){
+  assert(f.shoe.distanceTo(heldPose.feet[i].shoe)<1e-8,'paused view moved');
+}
+for(let i=0;i<3;i++){
+  const sample=frame(1/60,remote);
+  assert(sample.lean>.065&&heldPose.lean>.065,'single missing snapshot reset movement');
+}
+for(let i=0;i<30;i++)frame(1/60,remote);
+for(const f of frame(1/60,remote).feet)assert(f.down&&abs(f.shoe.z-.024)<.001);
+for(let i=0;i<36;i++){remote.z+=.08;frame(1/60,remote)}
+remote.z+=14;
+for(const f of frame(1/60,remote).feet)assert(f.down&&abs(f.shoe.z-.024)<.001);
+// Heading follows the resolved displacement when moving along a wall.
+reset();
+game.B.block(0,1.75,16,.25);
+pressed.add('KeyW');
+for(let i=0;i<80;i++)frame(1/60);
+assert(p.speed<.001&&frame(1/60).feet.every(f=>f.down),'walking through a wall');
+pressed.add('KeyD');
+for(let i=0;i<35;i++)frame(1/60);
+assert(p.x<-.5&&abs(p.facing+Math.PI/2)<.02,'facing into the wall');
+console.log('Third-person walking, running, starts, turns, stops and peer recovery passed');

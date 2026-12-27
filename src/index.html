@@ -1,0 +1,186 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#0a323e">
+<meta name="referrer" content="no-referrer">
+<title>云游大工 · 凌水校区</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 44 44'%3E%3Ccircle cx='22' cy='22' r='22' fill='%23134853'/%3E%3Cpath d='M6 29h32M9 26v-9h5v-4h16v4h5v9M16 26v-6h12v6M19 24v-3m6 3v-3' fill='none' stroke='%23ffe39c' stroke-width='2'/%3E%3C/svg%3E">
+<style>/*STYLE*/</style>
+</head>
+<body>
+<canvas id="view" tabindex="0" aria-label="凌水校园三维场景，拖动查看，WASD 移动"></canvas>
+<div id="overhead" aria-label="附近同学"></div>
+<div id="hud" hidden>
+ <div class="hud-haze"></div>
+ <div id="here">
+  <button data-act="map" title="查看地图 M" id="place"><span class="locationMark" data-icon="pin"></span><span id="loc">西南门</span></button>
+  <button data-act="weather" id="weather"></button>
+ </div>
+ <div id="utilities"></div><button id="backUI" data-act="immersive" hidden aria-label="显示界面 H" data-icon="eye"></button><div id="fpsCounter" hidden></div><button id="paceReport" hidden></button>
+ <button id="dayGuide" data-act="day" aria-label="校园任务"></button>
+ <button id="objective" data-act="routeView" hidden></button>
+ <button id="minimap" data-act="map" title="打开地图 M" aria-label="打开地图">
+  <canvas id="radar" width="360" height="360"></canvas><span>N</span><b data-icon="map"></b><kbd>M</kbd>
+ </button>
+ <div id="reticle"></div>
+ <div id="landmark" hidden></div>
+ <div id="interact"><button id="hint" hidden data-act="interact"></button><div id="also"></div></div>
+ <div id="tutorial" hidden></div>
+ <div id="actionbar"></div>
+ <div id="touchzone"><div id="joystick"><i></i><b></b></div><div id="touchExtra"></div></div>
+ <div id="travel" hidden></div>
+</div>
+<div id="activity" hidden></div>
+<div id="flash"></div>
+<div id="cinema" hidden>
+ <div id="cut"></div>
+ <div class="cinema-band">
+  <div class="scene-id"><small id="chapterNo">序 章　/　九 月</small><strong id="filmPlace">凌水路</strong></div>
+  <div class="row"><button class="quiet quickKey" data-act="launch" title="剧情与画面设置" aria-label="剧情与画面设置" data-icon="setting"></button><button data-act="sound" class="quiet soundKey" title="环境音"></button><button data-act="pause" class="quiet" id="playKey"></button><button data-act="leaveRide" class="quiet" title="跳过剧情">跳过 <span data-icon="next"></span></button></div>
+ </div>
+ <div id="captions"></div>
+ <div class="timeline">
+  <nav id="chapters" aria-label="报到剧情选段" hidden>
+   <button data-act="cutTo" data-val="0">到大连</button>
+   <button data-act="cutTo" data-val="7.05">喜结连理</button>
+   <button data-act="cutTo" data-val="21.1">凌水路</button>
+   <button data-act="cutTo" data-val="27.3">理工大学站</button>
+   <button data-act="cutTo" data-val="41.05">西南门</button>
+  </nav>
+  <span id="filmTip">拖动屏幕，看向车窗外</span><span id="filmTime"></span>
+  <div class="film-track"><i id="filmProgress"></i><input id="scrub" type="range" aria-label="报到剧情进度" min="0" max="52.6" value="0" step="0.1"></div>
+ </div>
+</div>
+<section id="prologue" aria-label="新生来信">
+ <canvas id="woodcut" width="1920" height="1200" aria-hidden="true"></canvas>
+ <div class="specks"></div>
+ <header class="postHeader">
+  <div class="wordmark"><span class="emblem"></span><span>云游大工</span><small>凌水校区</small></div>
+  <div class="row"><button id="joinMode" class="quiet" data-act="joinMode" hidden></button><button class="quiet quickKey" data-act="launch" id="launchKey" aria-label="行前设置" title="行前设置"><span data-icon="setting"></span><span>行前设置</span></button><button data-act="sound" class="quiet soundKey" title="环境音">环境音</button><button data-act="startNow" id="fastStart" class="quiet">创建角色 <span data-icon="next"></span></button></div>
+ </header>
+ <div id="parcel">
+  <div class="salute">
+   <div class="letterFrom"><i></i>一 封 来 自 大 连 的 信<i></i></div>
+   <h1>恭喜你获得了<span>大连理工大学的录取通知书</span></h1>
+  </div>
+  <div class="desk">
+   <div class="printPhoto" aria-hidden="true"><img src="%%CAMPUS_POSTCARD%%" alt=""><div><span>凌水 · 主楼</span><i>Dalian</i></div></div>
+   <div class="train" aria-hidden="true">
+    <small>新生报到　·　纪念车票</small>
+    <strong>家乡 <b data-icon="train"></b> 大连</strong>
+    <div>09 月 01 日　/　开学日</div><i></i><em>DALIAN　　116024</em>
+   </div>
+   <button id="mail" data-act="unseal" aria-label="亲手拆开录取通知书" title="拆开录取通知书">
+    <div class="mailBase"><div class="mailPaper"></div></div>
+    <div class="mailWing"></div><div class="mailSkirt"></div>
+    <div class="engrave"></div>
+    <div class="mailLid"><div class="gold-line"></div><span>大连理工大学</span><small>DALIAN UNIVERSITY OF TECHNOLOGY</small></div>
+    <div class="coin"><div class="emblem"></div></div>
+   </button>
+  </div>
+  <button id="unseal" class="gilded" data-act="unseal">拆开通知书 <span data-icon="arrow"></span></button>
+  <div id="returning" hidden></div>
+ </div>
+ <div id="document" hidden>
+  <div id="letterStock" class="sheet">
+   <div class="corners"></div>
+   <button id="readLetter" type="button" data-act="readLetter" aria-label="放大阅读与保存通知书" title="放大阅读与保存通知书"><span data-icon="full"></span><small>大图</small></button>
+   <div class="wordmark"><span class="emblem"></span><span>大连理工大学<small>DALIAN UNIVERSITY OF TECHNOLOGY</small></span></div>
+   <h2>录取通知书</h2>
+   <div class="letterCopy">
+    <div class="salutation"><input id="recipient" aria-label="新生昵称" autocomplete="off" maxlength="16" placeholder="写下名字"><span>同学，</span></div>
+    <p>祝贺你被<span id="dearMajor">工程力学</span>专业录取。请于九月一日，携此信至大连理工大学凌水校区报到。</p>
+    <p>愿你在这里，既能算出一座桥的挠度，也能记住桥上吹过的风。</p>
+   </div>
+   <div class="signature">云游大工 · 迎新处</div>
+   <div class="stamp">凌水初见<small>09 · 01</small></div>
+   <div class="engrave"></div>
+   <div class="fiction">《云游大工》游戏纪念　·　非正式文书</div>
+  </div>
+  <div class="row letterButtons"><button class="quiet" data-act="fold"><span data-icon="mail"></span>合上</button><button class="quiet" data-act="filmEdit" id="rideVersion" title="切换报到片长度">短片</button><button class="gilded" data-act="ride">上车报到 <span data-icon="arrow"></span></button></div>
+ </div>
+ <footer class="postFooter"><span id="loadingText" role="status">正在读取游戏文件…</span><div class="loadLine"><i id="loadPct"></i></div><span id="loadingNum"></span></footer>
+</section>
+<dialog id="letterReview" aria-label="录取通知书纪念图">
+ <header>
+  <button type="button" class="quiet" data-act="closeLetter"><span data-icon="back"></span>返回</button>
+  <button type="button" class="quiet" id="zoomLetter" aria-pressed="false" data-act="zoomLetter">放大</button>
+  <button type="button" class="gilded" data-act="saveLetter" id="saveLetter" disabled><span data-icon="save"></span>保存图片</button>
+ </header>
+ <div id="paperScroll" tabindex="0"><div role="status" id="paperMessage"></div><img hidden id="paperImage" alt=""></div>
+</dialog>
+<dialog id="beforeTrip" aria-labelledby="tripTitle"></dialog>
+<div id="atelier" role="dialog" aria-modal="true" aria-label="创建角色" hidden></div>
+<button id="chatLine" data-act="chat" hidden></button>
+<div id="chatBox" hidden><div class="chat-head"><strong>同学频道</strong><span id="chatOnline"></span><button class="cross" data-act="chatClose" title="收起聊天" data-icon="x"></button></div><div id="chatHistory" role="log" aria-live="polite"></div><form id="chatForm"><input id="say" autocomplete="off" maxlength="240" aria-label="聊天消息" placeholder="和房间里的同学打个招呼…"><button class="primary small">发送</button></form><div id="chatNote"></div></div>
+<div id="panel" role="dialog" aria-modal="true" aria-label="校园手册" hidden>
+ <section id="book" tabindex="-1"><nav id="tabs"></nav><main id="page"></main><button class="cross" data-act="close" title="关闭 Esc" aria-label="关闭窗口" data-icon="x"></button></section>
+</div>
+<div id="messages" aria-live="polite"></div>
+<div id="fatal" hidden role="alert"><strong>云游大工</strong><p id="fatalReason"></p><div class="row wrap"><button class="quiet" id="rescue" hidden>省电重启</button><button class="gilded" id="reload">重新加载</button></div></div>
+<input id="importFile" type="file" accept=".json,application/json" hidden>
+<noscript><p style="position:fixed;inset:0;z-index:120;margin:0;padding:12vw;display:grid;align-content:center;background:#123747;color:#efeddf">此页面无法运行游戏。请先解压下载包，用启用了 JavaScript 和 WebGL 的浏览器打开《云游大工.html》。</p></noscript>
+<script>
+(function(){
+ const fail=(reason)=>{
+  const f=document.getElementById('fatal');
+  f.hidden=false;document.getElementById('fatalReason').textContent=reason;
+ };
+ window.campusError=fail;
+ document.getElementById('reload').onclick=()=>location.reload();
+ // The letter can paint before the embedded map, graphics and audio have
+ // finished arriving. Remember an early tap without loading or changing a save.
+ let queued=false;
+ const label=document.getElementById('loadingText'),button=document.getElementById('unseal');
+ const queue=()=>{
+  queued=true;
+  button.textContent='正在拆信…';
+  label.textContent='文件就绪后会自动拆信';
+ };
+ const letter=document.getElementById('mail');
+ button.addEventListener('click',queue);
+ letter.addEventListener('click',queue);
+ const slow=setTimeout(()=>{
+  label.textContent='仍在读取文件，可下载离线版';
+ },16000);
+ const incomplete=()=>{
+  if(document.getElementById('fatal').hidden)
+   fail('游戏文件没有完整加载。请重新加载，或将离线包解压后，用浏览器打开云游大工.html。');
+ };
+ document.addEventListener('DOMContentLoaded',incomplete,{once:true});
+ window.campusConnect=()=>{
+  clearTimeout(slow);
+  document.removeEventListener('DOMContentLoaded',incomplete);
+  button.removeEventListener('click',queue);
+  letter.removeEventListener('click',queue);
+  delete window.campusConnect;
+  return queued;
+ };
+ // A one-use restart marker, local to this tab. Do not modify the save
+ // or an invite fragment when boot has not yet reached the main script.
+ window.campusRescue=/(?:^|[?&])lite=1(?:&|$)/.test(location.search);
+ try{
+  const key='dut.lingshui.recover';
+  window.campusRescue=window.campusRescue||sessionStorage.getItem(key)==='1';
+  sessionStorage.removeItem(key);
+  const btn=document.getElementById('rescue');
+  btn.hidden=window.campusRescue;
+  btn.onclick=()=>{
+   try{sessionStorage.setItem(key,'1');location.reload()}
+   catch(_){btn.textContent='此浏览器未允许临时存储';btn.disabled=true}
+  }
+ }catch(_){}
+ window.addEventListener('error',e=>{
+  if(!window.gameStarted&&!document.getElementById('fatal').hidden)return;
+  if(!window.gameStarted)fail('场景启动遇到问题。请用新版 Chrome、Edge、Firefox 或 Safari 打开，检查浏览器的硬件加速是否可用。\n'+(e.message||''));
+ });
+ document.getElementById('view').addEventListener('webglcontextlost',e=>{
+  e.preventDefault();fail('图形资源暂时不可用，正在等待浏览器恢复画面。若长时间没有恢复，请关闭占用显存的其他页面后重新加载。');
+ });
+})();
+</script>
+<!--ENGINE-->
+</body>
+</html>

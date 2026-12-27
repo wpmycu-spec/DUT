@@ -1,0 +1,227 @@
+/* A compact field guide outside the handbook. It leaves the compass, route,
+   performance meter and camera sight line free on a phone. */
+#dayGuide{position:absolute;right:var(--r);top:calc(var(--t) + 52px);min-height:38px;max-width:41vw;gap:7px;padding:7px 13px;color:#fff8e7;font-size:13px;border-radius:16px;border:1px solid #fff6d059;background:#0b293bd1;box-shadow:0 3px 15px #05253b29;backdrop-filter:blur(8px)}
+#tutorial button.try-day{font-size:12px;color:#162f37;background:#fce6b8;padding:8px 9px;min-height:34px;border-radius:11px}
+#hud.isTouch #tutorial:has(.try-day){align-items:center;gap:7px}
+#hud.isTouch #tutorial:has(.try-day) button:last-child{min-height:34px;padding:5px 2px}
+@media(max-width:380px){#hud.isTouch #tutorial:has(.try-day)>.ico{display:none}}
+#dayGuide span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#dayGuide kbd{color:#ebf6f0be}
+#dayGuide .ico,#dayGuide b{color:#ffda95;white-space:nowrap}
+#dayGuide.in-day{background:#0a4147ed;border-color:#ffe8bd99}
+#hud.typing #dayGuide,#hud:has(#paceReport:not([hidden])) #dayGuide,body:has(#ev-hud:not([hidden])) #dayGuide{display:none}
+/* On a narrow desktop the tutorial is suppressed by hud.css, even when
+   its timer is still active. Keep the task button accessible in that case. */
+@media(min-width:661px) and (max-width:1170px) and (min-height:491px){
+ #hud:has(#tutorial:not([hidden])) #dayGuide{display:none}
+}
+@media(max-width:790px){
+ #hud:has(#objective:not([hidden])) #dayGuide{padding:6px 10px;max-width:91px}
+ #hud:has(#objective:not([hidden])) #dayGuide span{display:none}
+ #hud:has(#objective:not([hidden])) #dayGuide:not(.in-day) span{display:block}
+ #hud:has(#objective:not([hidden])) #dayGuide kbd{display:none}
+ #hud:has(#objective:not([hidden])) #objective{left:calc(50% - 42px);max-width:calc(100vw - var(--l) - var(--r) - 112px)}
+ #hud:has(#objective:not([hidden])) #objective b{white-space:nowrap}
+ #dayGuide{top:calc(var(--t) + 56px);font-size:12px;gap:6px;padding:7px 10px;min-height:35px;max-width:calc(100vw - var(--l) - var(--r) - 122px)}
+ #dayGuide:not(.in-day) kbd{display:none}
+}
+#hud.isTouch:has(#tutorial:not([hidden])):has(#objective[hidden]) #dayGuide{display:none}
+#hud.isTouch:has(#objective:not([hidden])):has(#paceReport[hidden]):not(.typing) #dayGuide{display:flex}
+body:has(#ev-hud:not([hidden])) #hud.isTouch #dayGuide{display:none!important}
+/* Recently collected stamps and rewards are already visible on the page.
+   Keep storage warnings and peer messages visible above the book. */
+body:has(#panel:not([hidden]) :is(.sheet-day,.sheet-note)) #messages .notice[data-field],
+body:has(#panel[hidden]):has(#hud.isTouch.isInside:not([hidden]) #tutorial:not([hidden])) #messages .notice[data-field]{display:none}
+@media(max-width:830px),(max-height:620px){
+ body:has(#panel:not([hidden]) :is(.sheet-school,.sheet-lesson,.sheet-lunch)) #messages .notice[data-field]{display:none}
+}
+#hud.isTouch.immersive #dayGuide{display:none!important}
+@media(max-height:490px){
+ #dayGuide{top:calc(var(--t) + 46px);min-height:31px}
+ #hud:has(#fpsCounter:not([hidden])) #dayGuide{display:none}
+}
+@media(max-width:506px) and (max-height:340px){
+ #hud.isTouch.isLeft:has([data-act="hold"]) #dayGuide{display:none}
+}
+#hud:not(.immersive) #objective:has(.day-turn){display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:1px 7px;align-items:center;padding-block:6px;text-align:left}
+#objective:has(.day-turn) i{grid-row:1/3}
+#objective .day-turn{grid-column:2/4;color:#d5f4e8;font-size:12px;line-height:1.35;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+@media(max-height:430px){
+ #hud:not(.immersive) #objective:has(.day-turn){padding-block:3px}
+ #objective .day-turn{font-size:11px}
+}
+#hud.isTouch:has(#objective:not([hidden])) #dayGuide:not(.in-day){max-width:104px}
+body:has(#hud:not([hidden],.immersive) #objective:not([hidden])):has(#panel[hidden]) #messages{
+ top:max(12%,calc(var(--t) + 112px))
+}
+/* After arrival the route disappears while the task and compass remain.
+   Reserve room for both, including a wrapped turn on narrow screens. */
+body:not(:has(#ev-hud:not([hidden]))) #hud.isTouch:not([hidden],.immersive,.typing):has(#objective:not([hidden]),#dayGuide.in-day)~#panel[hidden]~#messages{
+ top:max(12%,calc(var(--t) + 122px))
+}
+#hud.isTouch:not([hidden]):has(#objective:not([hidden]),#dayGuide.in-day)~#panel[hidden]~#messages .notice[data-field]:not(:last-child){display:none}
+@media(max-width:920px){
+ body:not(:has(#ev-hud:not([hidden]))) #hud.isTouch:not([hidden],.immersive,.typing):has(#objective:not([hidden]),#dayGuide.in-day):has(#minimap:not([hidden]))~#panel[hidden]~#messages{
+  left:calc(var(--l) + var(--radar-size,112px) + 10px);right:var(--r);width:auto;transform:none
+ }
+}
+.sheet-day{--rail:#d8ded1}
+#page.sheet-day .page-heading{margin-bottom:16px}
+.day-hero{position:relative;isolation:isolate;border-radius:19px;overflow:hidden;min-height:172px;background:linear-gradient(115deg,#113c48 18%,#1e5661 58%,#437577);color:#fff8e7;box-shadow:0 7px 15px #16334213}
+.day-hero section{padding:21px 25px;width:67%;max-width:600px}
+#page .day-hero h3{font:700 clamp(23px,2.4vw,30px)/1.4 var(--song);letter-spacing:.057em;margin:3px 0}
+#page .day-hero small{letter-spacing:.16em;color:#f6d7a3}
+#page .day-hero p{font-size:14px;line-height:1.69;color:#e4efec;max-width:30em;margin:4px 0 14px}
+.day-sky{position:absolute;width:46%;max-width:460px;bottom:-1px;right:0;z-index:-1;mask-image:linear-gradient(90deg,transparent,#000 24%)}
+.day-actions button{min-height:38px}
+.day-choose{display:flex;flex-wrap:wrap;gap:5px;margin-bottom:14px}
+.day-choose button{font-size:13px;padding:7px 11px;min-height:33px;color:#dbefed;border-radius:9px;background:#072a3a52;border:1px solid #e2ecde40}
+.day-choose button:hover{border-color:#fce3b0a3}
+.day-choose button[aria-pressed=true]{color:#1a424a;border-color:#fffef0;background:#e1edde}
+.day-grid{display:grid;grid-template-columns:minmax(0,1.44fr) minmax(236px,1fr);gap:clamp(16px,3vw,39px);margin:24px 2px}
+.day-grid>section>.spread>b{font:600 15px/1 var(--sans);color:var(--teal);font-variant-numeric:tabular-nums}
+.day-grid small,.day-letter small{display:block;color:var(--dim);line-height:1.7}
+.day-rail{list-style:none;margin-top:10px}
+.day-rail li{position:relative}
+.day-rail li:not(:last-child):before{content:'';position:absolute;top:50%;left:78px;height:100%;border-left:1px dashed #94b6b7}
+.day-stop{position:relative;display:grid;grid-template-columns:42px 34px minmax(0,1fr) 17px;gap:11px;align-items:center;width:100%;text-align:left;padding:10px 9px;min-height:62px;border-radius:14px}
+.day-stop time{font:600 13px/1.5 var(--sans);letter-spacing:.02em;font-variant-numeric:tabular-nums;color:#456668}
+.day-stop>i{position:relative;display:grid;place-items:center;border:1px solid #cddbd5;background:#fcfaf3;border-radius:50%;height:34px;color:#3f736e}
+.day-stop>span{display:grid;gap:3px;font-size:15px;line-height:1.4}
+.day-stop>.ico{color:#738b8a}
+button.day-stop:hover{background:#e6ede4}
+.day-stop.is-now{background:#dfece4;border:1px solid #bad1c7;padding:9px 8px}
+.day-stop.is-now>i{background:var(--teal);color:white;border-color:transparent}
+.day-stop.is-now>.ico{color:var(--teal)}
+.day-stop.is-done>i{color:#126259;background:#e3eae0}
+.day-stop.is-done strong{color:#4b716c}
+.day-grid aside{border-left:1px solid var(--line);padding-left:clamp(15px,2.3vw,29px)}
+#page .day-grid aside h3{font-size:18px;margin:0 0 7px}
+#page .day-grid aside p{font-size:14px;color:#38575e}
+.day-info>p b{color:#9d502a}
+.day-info small{margin-top:9px}
+.day-toggle{display:flex;justify-content:flex-start;gap:9px;font-size:14px;min-height:38px;color:#305c60}
+.day-toggle i{width:31px;height:18px;display:inline-flex;align-items:center;padding:3px;background:#748889;border-radius:14px}
+.day-toggle i:before{content:'';width:12px;height:12px;background:white;border-radius:50%}
+.day-toggle[aria-pressed=true] i{background:var(--teal);justify-content:flex-end}
+.day-extras,.day-logs{border-top:1px solid var(--line);margin-top:15px;padding-top:15px}
+.day-extras p{display:flex;gap:6px;align-items:center;min-height:38px}
+.day-extras p span{flex:1}
+.day-extras button{padding-right:0;padding-left:4px;gap:2px;color:var(--teal);flex-direction:row-reverse}
+.day-logs button{width:100%;text-align:left;padding:8px 0;line-height:1.55}
+.day-letter{max-width:670px;margin:0 auto;border:1px solid var(--line);border-top:4px solid #237074;box-shadow:0 8px 20px #0b404409;border-radius:5px 5px 15px 15px;background:#fffef7}
+.day-letter>section{padding:26px 30px 17px}
+#page .day-letter h3{font:700 26px/1.6 var(--song);letter-spacing:.08em;margin:3px 0 12px}
+#page .day-letter p{font:500 17px/2 var(--song);background:repeating-linear-gradient(transparent 0 33px,#d4e1db 33px 34px);margin:0 0 10px}
+.day-letter fieldset{min-width:0;margin:0 25px 20px;padding:11px 0;border:0;border-top:1px dashed #b2c5c0}
+.day-letter legend{font-size:14px;padding-right:.85em;font-weight:600}
+.day-letter fieldset button{display:flex;width:100%;border-radius:10px;gap:12px;text-align:left;justify-content:flex-start;padding:11px 15px;background:#e8f0e8;color:var(--teal);margin-bottom:7px;line-height:1.6}
+.day-letter fieldset button:hover{background:#d1e6de}
+.day-seal{padding:17px 30px 26px;display:flex;align-items:center;gap:17px;flex-wrap:wrap;font-size:14px}
+.day-seal b{font:700 19px var(--song);border:3px double;border-radius:6px;padding:5px 13px;transform:rotate(-5deg);color:#a14930;letter-spacing:.14em}
+.day-finish{margin-top:23px}
+@media(min-width:981px) and (min-height:630px){
+ #page.sheet-day{padding-top:21px;padding-bottom:18px}
+ #page.sheet-day .page-heading{margin-bottom:12px}
+ .day-hero section{padding:16px 24px}
+ .day-hero{min-height:155px}
+ .day-rail{margin-top:5px}
+ .day-grid{margin:15px 2px 0}
+ .day-stop{padding:5px 9px;min-height:53px}
+ .day-stop.is-now{padding:4px 8px}
+ .day-stop>span{gap:0}
+ .day-choose{margin-bottom:9px}
+ .day-extras,.day-logs{margin-top:11px;padding-top:10px}
+ .day-hero .day-actions button{min-height:36px}
+ #page .day-hero p{margin-bottom:10px;line-height:1.53}
+}
+@media(max-width:980px){
+ .day-grid{gap:19px;grid-template-columns:minmax(0,1.3fr) minmax(210px,1fr)}
+ .day-hero section{width:77%;padding:17px 20px}
+ .day-sky{width:36%}
+}
+@media(max-width:730px){
+ .day-grid{grid-template-columns:minmax(0,1fr);gap:10px;margin-top:18px}
+ .day-grid aside{border:0;border-top:1px solid var(--line);padding:14px 0}
+ #page.sheet-day .page-heading{flex-wrap:wrap;gap:7px;margin-bottom:12px}
+ .day-hero section{width:100%;padding:15px 17px}
+ .day-hero{min-height:0;border-radius:15px}
+ #page .day-hero p{font-size:13px;max-width:100%;margin-bottom:10px}
+ .day-sky{opacity:.22;width:55%;mask-image:linear-gradient(90deg,transparent,#000 64%)}
+ .day-actions button{font-size:12px;min-height:37px}
+ .day-choose{margin-bottom:9px}
+ .day-choose button{font-size:12px;min-height:32px}
+ .day-letter>section{padding:18px 17px 8px}
+ .day-letter fieldset{margin:0 16px 15px}
+ .day-letter fieldset button{font-size:14px}
+ .day-seal{padding:13px 16px 22px}
+}
+@media(max-width:420px){
+ .day-stop{grid-template-columns:37px 30px minmax(0,1fr) 14px;gap:7px;padding:9px 4px}
+ .day-stop.is-now{padding:8px 3px}
+ .day-stop>i{height:30px}
+ .day-rail li:not(:last-child):before{left:63px}
+ .day-stop time{font-size:12px}
+ .day-stop>span{font-size:14px}
+}
+.day-letter .day-meters{margin:-5px 0 8px;color:var(--teal);font-size:13px;letter-spacing:.08em}
+.day-compose{flex-shrink:0}
+.day-personal{display:flex;align-items:center;gap:7px;margin:10px 0}
+.day-personal input{flex:1;min-width:0;padding:10px 12px;border-radius:9px;border:1px solid #c8d2ca;background:#fffef8;color:#234a4e;font-size:16px}
+#page .day-personal button{flex:none;width:auto;min-height:40px;background:var(--teal);color:white;padding:7px 14px;margin:0;gap:5px}
+#page .day-fold small:first-child{display:flex;align-items:center;margin-bottom:14px;color:var(--teal)}
+#page .day-fold h3{font-size:21px;margin:17px 0 5px}
+.day-fold{margin-top:25px}
+@media(max-width:390px){
+ .day-personal{flex-wrap:wrap}
+ .day-personal input{flex-basis:100%}
+ #page .day-personal button{width:100%;justify-content:center}
+}
+.day-stamps{display:flex;align-items:center;gap:7px;margin:14px 0;line-height:1}
+.day-stamps span{display:grid;place-items:center;width:30px;height:30px;border:1px dashed #b5b5a3;border-radius:5px;color:#777d75;font:500 13px var(--sans)}
+.day-stamps .next{border-color:#528c81;color:#22564d;background:#e7efe7}
+.day-stamps .posted{background:#9540240a;color:#9f4126;border:3px double #b9634c;font:700 18px var(--song);transform:rotate(-4deg)}
+.day-stamps .posted:nth-child(even){transform:rotate(4deg)}
+#page .day-letter p.day-answer{color:#28625c}
+.day-reply{min-width:0;padding:13px 0;margin:12px 0;border:none}
+.day-reply legend{color:#1e554d;font:700 17px/1.56 var(--song)}
+.day-reply .row{justify-content:flex-start}
+.day-reply button{min-height:42px;max-width:100%;white-space:normal;text-align:left}
+#dayRetry:not(:empty){display:block;color:#94422e;line-height:1.7;margin-top:10px}
+@media(max-width:480px){
+ .day-reply .row{gap:7px}
+ .day-reply button{padding:9px 11px;font-size:14px}
+}
+
+.day-nearby{display:flex;gap:10px;align-items:center;justify-content:space-between;background:#e9eee2;border-left:3px solid #578579;border-radius:4px 12px 12px 4px;padding:10px 14px;margin-top:12px;color:#284c49}
+.day-nearby b{font-size:14px}
+.day-nearby small{display:block;font-size:13px;line-height:1.5;margin-top:3px}
+.day-nearby button{flex:none}
+@media(max-width:430px){.day-nearby{flex-wrap:wrap;gap:6px}}
+.ticket-body{display:grid;grid-template-columns:minmax(220px,1fr) minmax(210px,1fr);align-items:center;gap:28px}
+.ticket-body figure{display:grid;place-items:center;position:relative;margin:0;height:clamp(340px,63vh,581px);border-radius:18px;background:linear-gradient(150deg,#cbd8cb,#ebdfc6);padding:13px}
+.ticket-body figure img{display:block;width:100%;height:100%;position:absolute;object-fit:contain;padding:13px;user-select:auto;-webkit-user-select:auto;-webkit-touch-callout:default;filter:drop-shadow(0 4px 9px #13343c30)}
+.ticket-body figcaption{padding:16px;color:#314f51;text-align:center}
+.ticket-body section{max-width:305px}
+#page .ticket-body section h3{font-size:23px;color:#17424b}
+#page .ticket-body section p{color:#42605e;font-size:15px}
+.ticket-body .row{margin:20px 0 10px}
+.ticket-body section small{display:block;line-height:1.6;color:var(--dim)}
+@media(max-width:665px){
+ .ticket-body{grid-template-columns:minmax(0,1fr);gap:14px}
+ .ticket-body figure{height:clamp(315px,44svh,466px)}
+ .ticket-body section{max-width:none}
+ #page .ticket-body section h3{display:none}
+ #page .ticket-body section p{margin:0 0 5px;font-size:14px}
+ .ticket-body .row{margin:10px 0}
+ .ticket-body .row .primary{flex:1}
+}
+
+/* Left-align the scrollable sheet. Centring would put its left edge
+   outside the scroll range on small screens, even in a block container. */
+.ticket-body figure,.ticket-body figure img{transition-property:none}
+.ticket-body figure.is-big{overflow:auto;display:block;place-items:start;scrollbar-width:thin;overscroll-behavior-x:contain;padding:0;touch-action:pan-x pan-y pinch-zoom}
+.ticket-body figure.is-big img{position:static;width:688px;max-width:none;height:auto}
+.ticket-body figcaption:empty{display:none}
+.ticket-body .ticket-tools{justify-content:flex-start;flex-wrap:wrap}
+.ticket-tools .hollow{min-width:62px}

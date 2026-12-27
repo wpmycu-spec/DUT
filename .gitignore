@@ -1,0 +1,37 @@
+# 自包含构建、验收临时图与本地环境
+/云游大工/
+/云游大工-街景试玩.html
+/dist/
+/review/
+__pycache__/
+.pytest_cache/
+.venv/
+*.py[cod]
+*.exe
+*.pdb
+*.log
+*.zip
+*.bundle
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+.env
+.env.*
+# 实拍、原始下载及本机进度都不纳入源码
+/campus/*
+!/campus/*.md
+!/campus/campus.osm
+!/campus/dem-3430-1566.png
+!/campus/dem-3430-1567.png
+!/campus/plan.png
+云游大工*存档*.json
+
+
+# 本地房主与存档数据
+*.sqlite3
+*.sqlite3-*
+*.db
+*.db-*
+
+/research/

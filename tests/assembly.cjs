@@ -1,0 +1,171 @@
+// Check startup shortcuts against the Three.js reference implementation.
+// No GL context or timing-sensitive assertions are needed here.
+'use strict';
+const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path');
+const T=require('../assets/three.min.js');
+function part(name,start,end){
+ const src=fs.readFileSync(path.resolve(__dirname,'../src/',name+'.js'),'utf8');
+ const a=src.indexOf(start),b=src.indexOf(end,a+1);
+ assert(a>=0&&b>a,'Cannot find '+start+' in '+name);
+ return src.slice(a,b)
+}
+const game=Function('T',`
+ const scene=new T.Scene(),batches=new Map(),triBatches=new Map(),savedMeshes=[];
+ const surfaceVS='',solidMat=new T.MeshBasicMaterial(),makeShader=()=>solidMat;
+ const {abs,round,min,max,sqrt}=Math;
+ const shapeStats={faces:0},batchKey=()=>'',forcedLOD=0,cycleRecord=null,rgb=c=>c;
+ ${part('core','class CampusBatch','function instance(')}
+ ${part('core','class CampusFaces','let treeList=')}
+ ${part('shading','async function maskRows','function packedMask')}
+ ${part('shading','const shapeBank=','function indexScenery(')}
+ ${part('groves','const groveUnits=','const treeVS=')}
+ return {maskRows,batches,triBatches,polygonFace,savedMeshes,commitGeometry,CampusBatch,compactStaticFaces,groveIndex,grovePoint,groveHeight,groveUnits}
+`)(T);
+let seed=667;
+function random(){
+ seed=(Math.imul(1664525,seed)+1013904223)>>>0;
+ return seed/4294967296
+}
+async function primitives(){
+ const matrices=[],colours=[],base=new T.Matrix4(),reference=new T.Matrix4();
+ const loan={};
+ let count=0;
+ // Short, exact-capacity and split batches, including negative scales,
+ // distant indoor coordinates, rotated cylinders and a borrowable bicycle.
+ for(const [kind,lod,size] of [['b',8,1],['o6',3,8],['b',0,19],['c:9:1:3',1,411],
+     ['b',1,905],['c:11:0:20',2,2167],['o12',1,948],['b',8,600],['b',1,1998],['o9',1,502]]){
+  const item=new game.CampusBatch(kind,lod),batch=game.batches.size;
+  if(size===600)item.cycleRef=loan;
+  for(let k=0;k<size;k++){
+   const id=count++,sx=(size===905&&k===3?-1:1)*(random()*10+.002),sy=random()*2+.001,sz=random()*4+.01;
+   const x=(size===502?6300:-1067)+random()*96,y=random()*43,z=-900+random()*96;
+   const rgb=[id&255,id>>8,73],finish=id%23;
+   base.makeRotationFromEuler(new T.Euler(random()*3,random()*6,random()*2));
+   reference.copy(base).scale(new T.Vector3(sx,sy,sz)).setPosition(x,y,z);
+   // matrix.scale also multiplies the affine zero row, which can produce -0.
+   matrices.push(Float32Array.from(reference.elements,v=>v===0?0:v));colours.push(new Uint8Array([...rgb,finish]));
+   item.append(base.elements,sx,sy,sz,x,y,z,rgb,finish)
+  }
+  game.batches.set(batch,item)
+ }
+ await game.commitGeometry();
+ const seen=new Set();
+ assert(game.savedMeshes.length>10,'Test skipped spatial partitioning');
+ for(const entry of game.savedMeshes){
+  const m=entry.obj,colors=m.geometry.attributes.finish;
+  assert.equal(m.count,m.instanceMatrix.count);
+  assert.equal(m.count,colors.count);
+  assert.equal(colors.normalized,true);
+  if(m.userData.borrowable){assert.equal(loan.attr,m.instanceMatrix);assert.equal(m.count,600)}
+  for(let i=0;i<m.count;i++){
+   const rgba=colors.array.subarray(i*4,i*4+4),index=rgba[0]+256*rgba[1];
+   assert(!seen.has(index),'Duplicate object '+index);seen.add(index);
+   assert.deepEqual(rgba,colours[index]);
+   assert.deepEqual(m.instanceMatrix.array.subarray(i*16,i*16+16),matrices[index])
+  }
+  m.computeBoundingSphere();
+  const ref=m.boundingSphere;
+  for(const [actual,expected] of [[entry.x,ref.center.x],[entry.y,ref.center.y],[entry.z,ref.center.z],[entry.r,ref.radius]]){
+   assert(Math.abs(actual-expected)<1e-9,'Mismatch in culling sphere')
+  }
+ }
+ assert.equal(seen.size,count);assert.ok(loan.attr);
+ console.log(count,'objects in',game.savedMeshes.length,'batches match reference transforms, finishes and bounds.')
+}
+function facades(){
+ const points=[[0,0,0],[1,0,0],[1,1,0],[0,1,0]];
+ for(const extra of [null,255,256,-1,.38]){
+  const expected=[];
+  for(let i=0;i<80;i++){
+   const uv=i===17&&extra!==null?[[0,0],[4,0],[4,extra],[0,extra]]:
+      i===1||i===78?[[0,0],[255,0],[255,24],[0,24]]:null;
+   game.polygonFace(points,[4,5,6],20,uv,{x:0,y:0,z:1});
+   expected.push(...(uv?uv.flat():Array(8).fill(0)))
+  }
+  const attr=game.triBatches.values().next().value.geometry().attributes.uv;
+  game.triBatches.clear();
+  assert.equal(attr.normalized,false);
+  assert.equal(attr.array.constructor,extra===null||extra===255?Uint8Array:Float32Array);
+  assert.deepEqual(Float32Array.from(attr.array),Float32Array.from(expected))
+ }
+ console.log('Facade UVs preserve empty neighbours, growth, byte limits and float fallback.')
+}
+// Reuse identical corners without changing any indexed attribute or order.
+function faceReuse(){
+ const points=[[0,0,0],[1,0,0],[1,1,0],[0,1,0]];
+ const stamp=(skip,borrow,level)=>{
+  for(let i=0;i<80;i++){
+   const uv=[[0,0],[2,0],[2,skip ? .75 : i%7],[0,i%7]];
+   game.polygonFace(points,[i%3,5,6],i%2,uv,{x:0,y:0,z:i%5?1:-1})
+  }
+  const q=game.triBatches.values().next().value;game.triBatches.clear();
+  q.lod=level;if(borrow)q.cycleRef={};
+  return q
+ };
+ for(const [fraction,borrow,level] of [[false,false,0],[false,false,8],[true,false,0],[false,true,0],[false,false,2]]){
+  const a=stamp(fraction,borrow,level),b=stamp(fraction,borrow,level);
+  game.compactStaticFaces(b);
+  if(fraction||borrow||level===2)assert.equal(a.count,b.count);
+  else assert.ok(b.count<a.count);
+  const before=a.geometry(),after=b.geometry();
+  assert.equal(before.index.count,after.index.count);
+  for(const [name,attr] of Object.entries(before.attributes)){
+   const output=after.attributes[name];
+   for(let i=0;i<before.index.count;i++)for(let j=0;j<attr.itemSize;j++){
+    assert.equal(attr.array[before.index.getX(i)*attr.itemSize+j],output.array[after.index.getX(i)*attr.itemSize+j])
+   }
+  }
+ }
+}
+async function masks(){
+ // A strip can be shorter than the 64-line readback, a multiple of it,
+ // or end partway through the last four-line padding block.
+ const w=11,h=151;
+ for(const channel of [0,3]){
+  const data=new Uint8Array(w*h),source=new Uint8ClampedArray(w*h*4);
+  for(let i=0;i<source.length;i++)source[i]=(i*11+Math.floor(i/109))%256;
+  let reads=0;
+  for(const [top,rows] of [[0,64],[64,5],[69,82]]){
+   const ctx={getImageData(x,y,width,n){
+    assert(x===0&&width===w&&y>=0&&n<=64&&y+n<=rows);reads++;
+    return {data:source.subarray((top+y)*w*4,(top+y+n)*w*4)}
+   }};
+   await game.maskRows(ctx,data,channel,w,h,top,rows)
+  }
+  assert.equal(reads,4);
+  for(let y=0;y<h;y++)for(let x=0;x<w;x++){
+   assert.equal(data[(h-1-y)*w+x],source[(y*w+x)*4+channel])
+  }
+ }
+ console.log('AO and sign masks preserve the channel and row order across strip boundaries.')
+}
+function groves(){
+ for(const n of [1,24,16383,16384,28113]){
+  const {array:a,count}=game.groveIndex(n);
+  assert.equal(count,6*n);assert.equal(a.BYTES_PER_ELEMENT,n>=16384?4:2);
+  for(let i=0;i<n;i++)for(const [j,k] of [0,1,2,0,2,3].entries())assert.equal(a[i*6+j],i*4+k)
+ }
+ const {groveUnits:units,groveHeight:height}=game;
+ let error=0;
+ for(const axis of [0,1,2])for(const sign of [-1,1]){
+  const cell={cx:-1128,cz:720,local:true,p:new Int16Array(240*3)};
+  const origin=[cell.cx,height,cell.cz],expected=[];
+  // Write the ends first. The fallback must preserve already-filled winter
+  // cards even if a vertex near the beginning makes this cell overflow.
+  for(let i=239;i>=0;i--){
+   const p=expected[i]=origin.map(v=>v+126*random()-63);
+   if(i===238)p[axis]=origin[axis]+(sign>0?32767:-32768)/units;
+   if(i===3)p[axis]=origin[axis]+(sign>0?32768:-32769)/units;
+   game.grovePoint(cell,i*3,...p);
+   assert.equal(cell.local,i>3);
+   if(i>3)for(let j=0;j<3;j++)assert(Math.abs(origin[j]+cell.p[i*3+j]/units-p[j])<=.5/units)
+  }
+  assert(cell.p instanceof Float32Array);
+  for(let i=0;i<240;i++)for(let j=0;j<3;j++){
+   error=Math.max(error,Math.abs(expected[i][j]-cell.p[3*i+j]))
+  }
+ }
+ assert(error<=.001);
+ console.log('Grove indices, six overflow boundaries and retained vertices verified. Max axis error',error*1000,'mm.')
+}
+primitives().then(facades).then(faceReuse).then(masks).then(groves).catch(e=>{console.error(e);process.exitCode=1});

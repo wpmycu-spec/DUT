@@ -1,0 +1,690 @@
+// Campus map shares the world coordinates, including moved paths and entrances.
+// Routing uses the walking collision volumes. Stairs are checked from the approach
+// side, testing both the street under the old footbridge and the deck above it.
+const mapState={x:-220,z:-233,scale:0,group:'全部',query:'',chosen:'',pointer:null,last:[],lastZoom:0,fit:true};
+let route=null,routeJob=0;
+function clearRoute(){routeJob++;route=null;dom('objective').hidden=true}
+function nextTrailPoint(){
+ const t=trailData.find(k=>k.id===profile.trail);
+ if(!t)return;
+ const s=t.stops.find(id=>!profile.visits.includes(id));
+ if(!s){
+  toast('走完「'+t.name+'」了，去手册换上新称号吧','flag',4400);
+  profile.trail='';clearRoute();saveProgress();return;
+ }
+ if(!indoor&&route?.target.id!==s)startRoute(stop(s));
+}
+function pickTrail(key){
+ if(key===profile.trail){profile.trail='';clearRoute();saveProgress();openPage('trails');return}
+ profile.trail=key;saveProgress();closePage();if(indoor)exitRoom();nextTrailPoint();
+}
+function meters(m){return m>=1000?(m*.001).toFixed(m<2000?2:1)+' km':round(m)+' m'}
+// A point below the cut-and-cover roof must not inherit steps, shrubs
+// or road costs from the plaza directly above it.
+function inTube(x,z,y){
+ return x< -580&&x> -815&&z< -17&&z> -670&&typeof boyuanTube!=='undefined'&&boyuanTube.inside(x,z,y)
+}
+function canWalkSegment(x,z,y,X,Z,r=.32,step=.113){
+ const n=Math.ceil(hypot(X-x,Z-z)/step);
+ for(let j=1;j<=n;j++){
+  const a=mix(x,X,j/n),b=mix(z,Z,j/n);
+  if(!passable(a,b,r,y))return NaN;
+  const h=floorAt(a,b,y);
+  if(h>y+.286||h<y-.56)return NaN;
+  // Skimming a corner can put two risers under one foot between samples.
+  // Allow for the stair edge while preserving the passage under a high deck.
+  if(step<=.12&&!inTube(a,b,y))for(const w of walkable.at(a,b)){
+   if(w.h<=y+.286||w.clearance&&w.h-y>2&&w.h-terrain(a,b)>2.5)continue;
+   if(contains2(w,a,b,.08))return NaN;
+  }
+  y=h;
+ }
+ return y;
+}
+const routeFloor=t=>floorAt(t.x,t.z,t.floor);
+const routeDistance=(a,b)=>hypot(a.x-b.x,a.z-b.z,a.y-b.y);
+const routePause=()=>window.scheduler?.yield?window.scheduler.yield():new Promise(f=>setTimeout(f,0));
+
+// Follow mapped paths and residential streets when possible. A busy
+// perimeter road is still usable but less attractive than a footway.
+function routeCost(x,z){
+ let cost=1.76;
+ for(const {rd,a,b} of roadHash.at(x,z)){
+  if(segD2(x,z,a,b)>(rd.w*.5+.46)**2)continue;
+  if(rd.k==='footway'||rd.k==='steps'||rd.k==='pedestrian')return .94;
+  cost=min(cost,rd.k==='secondary'||rd.k==='tertiary'||rd.k==='secondary_link'?1.42:1);
+ }
+ return cost;
+}
+
+// A student's walk should follow the pavement drawn under the player's
+// feet. The same metre grid also contains courtyards, ramps and local paths
+// missing from the street graph. Allow short crossings and unpaved gaps.
+function footCost(x,z,lawnCost=3.2){
+ let shoulder=false,road=0,walk=false;
+ for(const {rd,a,b} of roadHash.at(x,z)){
+  const d=segD2(x,z,a,b),w=rd.w*.5;
+  if(d>(w+1.8)**2)continue;
+  if(rd.k==='footway'||rd.k==='steps'||rd.k==='pedestrian'||rd.k==='path'){
+   if(d<(w+.19)**2)walk=true;
+  }else if(d<(w-.08)**2){
+   road=max(road,B.motorEdges?.has(a)?4:2.2)
+  }else shoulder=true;
+ }
+ if(road)return road;
+ if(isGrass(x,z))return lawnCost;
+ return walk?.89:shoulder?.94:1
+}
+function footLine(a,b,lawnCost){
+ const d=hypot(a.x-b.x,a.z-b.z),n=max(1,Math.ceil(d/.92));
+ let cost=0;
+ for(let i=0;i<n;i++){
+  const t=(i+.5)/n;
+  const x=mix(a.x,b.x,t),z=mix(a.z,b.z,t);
+  cost+=inTube(x,z,mix(a.y,b.y,t))?1:footCost(x,z,lawnCost)
+ }
+ return cost*d/n
+}
+
+// Weighted A* in a local grid. The deck and the pavement below are two
+// different vertices, even if they have exactly the same map coordinates.
+async function searchWalk(start,end,job,step,limit,onFoot=false,lawnCost){
+ const sx=start.x,sz=start.z,tx=end.x,tz=end.z,ty=routeFloor(end);
+ const heap=[],nodes=new Map();
+ function key(i,j,x,z,from){
+  const layer=inTube(x,z,from)?2:walkable.at(x,z).length&&floorAt(x,z,from)>terrain(x,z)+2.5?1:0;
+  return (i*4096+j)*3+layer;
+ }
+ function add(n){
+  let i=heap.length;
+  while(i>0){let p=(i-1)>>1;if(heap[p].f<=n.f)break;heap[i]=heap[p];i=p}
+  heap[i]=n;
+ }
+ function pop(){
+  let top=heap[0],last=heap.pop(),i=0;
+  if(heap.length){
+   while(true){
+    let c=i*2+1;if(c>=heap.length)break;
+    if(c+1<heap.length&&heap[c+1].f<heap[c].f)c++;
+    if(heap[c].f>=last.f)break;
+    heap[i]=heap[c];i=c;
+   }
+   heap[i]=last;
+  }
+  return top;
+ }
+ let factor=lawnCost?1.48:onFoot?1.6:step<2?2.12:1.84;
+ let relaxAt=onFoot&&!lawnCost?limit*.3:Infinity;
+ const cost=onFoot?footCost:routeCost;
+ const dirs=[[1,0],[0,1],[-1,0],[0,-1],[1,1],[-1,1],[-1,-1],[1,-1]];
+ const origin={x:sx,z:sz,y:start.floor,i:0,j:0};
+ nodes.set(key(0,0,sx,sz,start.floor),origin);add({node:origin,f:0,g:0,prev:null});
+ let until=performance.now()+5,opened=0;
+ for(let seq=0;heap.length&&opened<limit;seq++){
+  if(!(seq%12)&&performance.now()>=until){
+   await routePause();if(job!==routeJob)return null;
+   until=performance.now()+5;
+  }
+  // Going around a long wall or the lake can exhaust a lawn-averse search.
+  // Gradually favour the goal without discarding useful junctions. The
+  // collision check and node budget stay the same at both thresholds.
+  if(opened>=relaxAt){
+   factor=relaxAt<limit*.5?2.1:3;
+   relaxAt=relaxAt<limit*.5?limit*.6:Infinity;
+   for(const e of heap.splice(0)){
+    if(e.node.closed)continue;
+    e.f=e.g+factor*hypot(e.node.x-tx,e.node.z-tz);
+    add(e)
+   }
+  }
+  // Defer the swept collision test until an edge actually wins the queue.
+  // If it is blocked the other approaches to this cell are still available.
+  const edge=pop(),a=edge.node,from=edge.prev;
+  if(a.closed)continue;
+  if(from){
+   const h=canWalkSegment(from.x,from.z,from.y,a.x,a.z,.34,onFoot||step<2?.113:.24);
+   if(!Number.isFinite(h)||abs(h-a.y)>=.16)continue;
+  }
+  a.closed=true;a.g=edge.g;a.prev=from;opened++;
+  if(dist2(a.x,a.z,tx,tz)<=(step*2.2)**2){
+   const h=canWalkSegment(a.x,a.z,a.y,tx,tz,.308);
+   if(abs(h-ty)<.16){
+    const list=[{x:tx,z:tz,y:h}],path=[];
+    for(let n=a;n;n=n.prev)list.push(n);
+    list.reverse();
+    // Keep path simplification from cutting diagonally across a lawn or
+    // a carriageway. Integrate each original edge once, on demand.
+    const effort=[0],stretch=lawnCost?1.04:1.13,margin=lawnCost?0.75:2.75;
+    // Check even single edges at walking resolution. The coarse probe
+    // alone can miss a short riser or clip the end of a diagonal wall.
+    for(let j=0;j<list.length-1;){
+     if(performance.now()>=until){
+      await routePause();if(job!==routeJob)return null;
+      until=performance.now()+5;
+     }
+     const a=list[j];path.push({x:a.x,z:a.z,y:a.y});
+     let k=min(j+(onFoot?13:7),list.length-1);
+     if(onFoot)for(let m=effort.length;m<=k;m++)effort[m]=effort[m-1]+footLine(list[m-1],list[m],lawnCost);
+     for(;k>j;k--){
+      const b=list[k];
+      if(onFoot&&k>j+1&&footLine(a,b,lawnCost)>(effort[k]-effort[j])*stretch+margin)continue;
+      const h=canWalkSegment(a.x,a.z,a.y,b.x,b.z,k===list.length-1?.308:.32);
+      if(abs(h-b.y)<.16)break;
+     }
+     if(k===j)return null;
+     j=k;
+    }
+    path.push(list[list.length-1]);
+    return path;
+   }
+  }
+  for(const [di,dj] of dirs){
+   const i=a.i+di,j=a.j+dj,x=sx+i*step,z=sz+j*step,id=key(i,j,x,z,a.y);
+   let b=nodes.get(id);
+   if(b===null||b?.closed)continue;
+   if(!b){
+    if(!passable(x,z,.35,a.y)){nodes.set(id,null);continue}
+    b={x,z,i,j,y:floorAt(x,z,a.y),rate:inTube(x,z,a.y)?1:cost(x,z,lawnCost)};
+    nodes.set(id,b);
+   }
+   const len=(di*dj?Math.SQRT2:1)*step;
+   const bend=a.prev&&(a.i-a.prev.i!==di||a.j-a.prev.j!==dj);
+   const g=a.g+len*b.rate+(bend?.36:0)+abs(b.y-a.y)*1.36;
+   add({node:b,prev:a,g,f:g+factor*hypot(x-tx,z-tz)});
+  }
+ }
+ return null;
+}
+// At a long lawn crossing, look for an earlier turn onto a paved walk.
+// Do not trigger on grass below bridges and steps. Budget two short
+// searches and compare each alternative at the same rate as the old path.
+async function skirtLawns(path,job){
+ let run=0,tried=0,first=0;
+ const lawnCost=5.2;
+ const score=L=>L.reduce((v,p,j)=>j?v+footLine(L[j-1],p,lawnCost):v,0);
+ for(let i=1;i<path.length&&tried<2;i++){
+  const a=path[i-1],b=path[i],d=hypot(a.x-b.x,a.z-b.z),n=Math.ceil(d/.92);
+  for(let j=0;j<n;j++){
+   const t=(j+.5)/n,x=mix(a.x,b.x,t),z=mix(a.z,b.z,t);
+   if(inTube(x,z,mix(a.y,b.y,t))||!isGrass(x,z)||overlaps(walkable,x,z,.025)){run=0;continue}
+   run+=d/n;
+   if(run<7.5)continue;
+   // Start a block before the crossing to allow a turn at an earlier junction.
+   let lo=i-1;
+   for(let back=0;lo>first&&back<90;lo--)back+=routeDistance(path[lo-1],path[lo]);
+   const hi=min(path.length-1,i+3),s=path[lo],e=path[hi];
+   await routePause();if(job!==routeJob)return null;
+   const alt=await searchWalk({...s,floor:s.y},{...e,floor:e.y},job,1.85,690,true,lawnCost);
+   if(job!==routeJob)return null;
+   // The last edge will be an interior segment again after rejoining.
+   const p=alt?.[alt.length-2];
+   if(p&&abs(canWalkSegment(p.x,p.z,p.y,e.x,e.z)-e.y)<.01&&score(alt)+2<score(path.slice(lo,hi+1))){
+    path.splice(lo+1,hi-lo-1,...alt.slice(1,-1));
+    i=lo+alt.length-1;
+   }else i=hi;
+   first=i;tried++;run=0;break;
+  }
+ }
+ return path;
+}
+// Between the two retaining walls a pedestrian can only reach the
+// surface around an end of the approach. A coarse global grid cannot
+// reliably resolve the metre-wide inspection paths inside both bores.
+function tubeAccess(p){
+ if(p.x< -815||p.x> -580||p.z< -670||p.z> -17||typeof boyuanTube==='undefined')return null;
+ const tube=boyuanTube,s=tube.station(p.x,p.z),d=tube.across(p.x,p.z,s);
+ if(s<=tube.start||s>=tube.end||abs(d)>=12.75)return null;
+ const y=routeFloor(p);
+ return abs(y-tube.floor(s,d))<.16?{x:p.x,z:p.z,y,s,d}:null;
+}
+async function walkTube(start,end,job,a,b){
+ const t=boyuanTube,below=a||b,other=a?end:start;
+ const side=q=>q.d<0?-1:1,edge=12.19;
+ const point=(s,d)=>{
+  const [x,z]=t.pt(s,d);
+  return {x,z,y:floorAt(x,z,t.floor(s,d)),s,d};
+ };
+ // Both the road bend and the height profile are sampled in station
+ // coordinates. Validate the actual chords in their walking direction.
+ function run(path,s,d){
+  const p=path.at(-1),n=Math.ceil(abs(s-p.s)/8.5);
+  for(let i=1;i<=n;i++)path.push(point(mix(p.s,s,i/n),d));
+ }
+ function checked(path){
+  const simple=[];
+  for(const {x,y,z} of path){
+   const p=simple.at(-1);
+   if(p){
+    if(dist2(x,z,p.x,p.z)<.000001)continue;
+    const h=canWalkSegment(p.x,p.z,p.y,x,z,.284);
+    if(!Number.isFinite(h)||abs(h-y)>.16)return null;
+   }
+   simple.push({x,y,z});
+  }
+  if(simple.length===1)simple.push({...simple[0]});
+  return simple;
+ }
+ const lane=edge*side(below);
+ const onEdge=()=>[below,point(below.s,lane)];
+ if(a&&b&&side(a)===side(b)){
+  if(abs(a.s-b.s)<2){
+   const direct=checked([a,b]);
+   if(direct)return direct;
+  }
+  const path=onEdge();
+  run(path,b.s,lane);path.push(b);
+  return checked(path);
+ }
+ const otherS=t.station(other.x,other.z);
+ const distance=s=>{
+  const [x,z]=t.pt(s,lane);
+  return abs(s-below.s)+hypot(x-other.x,z-other.z);
+ };
+ const exits=[t.start,t.end].sort((x,y)=>distance(x)-distance(y));
+ for(const exit of exits){
+  const north=exit===t.start,dir=north?-1:1;
+  const path=onEdge();
+  if(a&&b){
+   // Change sides beyond the last painted chevron, never through the
+   // centre wall, rounded island or the striped area between ramps.
+   const s=exit+dir*26.6;
+   run(path,s,lane);
+   path.push(point(s,-lane));
+   run(path,b.s,-lane);path.push(b);
+   const joined=checked(path);
+   if(joined)return joined;
+   continue;
+  }
+  const s=exit+dir*2.14;
+  run(path,s,lane);
+  const walk=north?15.26*side(below):lane>0?21.54:-20.07;
+  path.push(point(s,walk));
+  // Turn back along the surface sidewalk before ordinary A* takes
+  // over. On the other side of the wall, the route is now at grade.
+  const turn=north?clamp(otherS,s,t.north+1.76):clamp(otherS,t.south-1.76,s);
+  run(path,turn,walk);
+  const anchor=path.at(-1),land={x:anchor.x,z:anchor.z,floor:anchor.y,day:end.day};
+  const lower=checked(a?path:path.reverse());
+  if(!lower)continue;
+  await routePause();if(job!==routeJob)return null;
+  const upper=await surfacePath(a?land:start,a?end:land,job);
+  if(job!==routeJob)return null;
+  if(upper)return a?lower.concat(upper.slice(1)):upper.concat(lower.slice(1));
+ }
+ return null;
+}
+async function walkPath(start,end,job){
+ if(job!==routeJob||!passable(end.x,end.z,.284,routeFloor(end)))return null;
+ const a=tubeAccess(start),b=tubeAccess(end);
+ return a||b?walkTube(start,end,job,a,b):surfacePath(start,end,job);
+}
+async function surfacePath(start,end,job){
+ const d=hypot(start.x-end.x,start.z-end.z),limit=min(10500,round(3000+d*9));
+ if(end.day&&!walker.bike){
+  const foot=await searchWalk(start,end,job,2.25,limit,true);
+  if(job!==routeJob)return null;
+  if(foot)return skirtLawns(foot,job);
+  await routePause();if(job!==routeJob)return null;
+ }
+ const path=await searchWalk(start,end,job,d>620?2.83:2.35,limit);
+ if(path||job!==routeJob)return path;
+ // A narrow approach can be at either end of a long trip. A second
+ // bounded search changes the grid alignment without retaining the first.
+ await routePause();if(job!==routeJob)return null;
+ return searchWalk(start,end,job,d<260?1.08:1.83,limit);
+}
+async function startRoute(target,keep=false){
+ if(!target)return;
+ if(indoor)exitRoom();
+ if(!keep){closePage();resetActivity()}
+ const job=++routeJob,here={x:walker.x,z:walker.z,floor:walker.floor};
+ const d=hypot(target.x-here.x,target.z-here.z);
+ const r=route={target,outline:[],idx:0,pending:!walker.fly,air:walker.fly,off:false,checkAt:elapsed+1.4,d,angle:0,aim:target};
+ updateHUD(true);
+ if(job!==routeJob)return;
+ if(!walker.fly){
+  const list=await walkPath(here,target,job);
+  if(job!==routeJob)return;
+  if(list){
+   let left=0;
+   for(let i=list.length-1;i>=0;i--){
+    if(i<list.length-1)left+=routeDistance(list[i],list[i+1]);
+    list[i].left=left;
+   }
+   r.outline=list;r.idx=1;r.d=left;
+  }else if(!keep)toast('没有找到步行路线，虚线只指示目标方向。','route');
+  r.pending=false;
+ }
+ if(!keep)count('guide');
+ if(panelKey==='map')paintMap();
+}
+function routeUpdate(){
+ const r=route,el=dom('objective');
+ if(!r||indoor){el.hidden=true;return}
+ const p=walker,t=r.target;
+ if(p.fly!==r.air){
+  if(!p.fly){startRoute(t,true);return}
+  routeJob++;r.pending=false;r.outline=[];r.air=true;r.off=false;
+ }
+ const L=r.outline;
+ let d=hypot(t.x-p.x,t.z-p.z),aim=t;
+ const sees=(a,h)=>abs(canWalkSegment(p.x,p.z,p.floor,a.x,a.z,.301,.098)-h)<.16;
+ if(!p.fly&&d<(t.reach??(t.cat!=null?2.92:5.3))&&sees(t,routeFloor(t))){
+  clearRoute();toast('到了，'+t.name,'flag');
+  if(stop(t.id))visitStop(t.id);else if(t.cat!=null)cats?.focus(t.cat);
+  return;
+ }
+ if(L.length>1&&!p.fly&&(r.off||p.x!==r.lastX||p.z!==r.lastZ||p.floor!==r.lastFloor)){
+  r.lastX=p.x;r.lastZ=p.z;r.lastFloor=p.floor;
+  let near=Infinity,idx=r.idx;
+  for(let j=max(1,r.idx-3);j<L.length;j++){
+   const a=L[j-1],b=L[j],x=b.x-a.x,z=b.z-a.z;
+   const u=sat(((p.x-a.x)*x+(p.z-a.z)*z)/(x*x+z*z||1)),dy=p.floor-mix(a.y,b.y,u);
+   if(abs(dy)>2.1)continue;
+   const v=dist2(p.x,p.z,a.x+u*x,a.z+u*z)+dy*dy;
+   if(v<near){near=v;idx=j}
+  }
+  // Near a tight turn, only advance the pointer if the next arrow will
+  // still follow a walkable line. Never cut through a corner or railing.
+  if(near<=100){
+   const a=L[idx],b=L[idx+1];
+   if(b&&dist2(p.x,p.z,a.x,a.z)<2.34&&sees(b,b.y))idx++;
+   else if(!sees(a,a.y)){
+    const back=L[idx-1];
+    if(idx>1&&sees(back,back.y))idx--;else near=Infinity;
+   }
+  }
+  r.off=near>100;
+  if(!r.off)r.idx=idx;
+  else if(r.checkAt<elapsed){startRoute(t,true);return}
+ }
+ if(L.length>1&&!p.fly&&!r.off){
+  aim=L[r.idx];d=aim.left+hypot(aim.x-p.x,aim.z-p.z,aim.y-p.floor);
+ }
+ r.aim=aim;r.d=d;r.angle=atan2(aim.x-p.x,p.z-aim.z)-p.yaw;
+ if(!el.querySelector('i'))el.innerHTML='<i>'+ico('up',21)+'</i><span></span><b></b>';
+ const turn=t.day?modulesUI.day.turnHint(r):'';
+ let sub=el.querySelector('.day-turn');
+ if(turn){
+  if(!sub){sub=document.createElement('small');sub.className='day-turn';el.append(sub)}
+  if(sub.textContent!==turn)sub.textContent=turn
+ }else sub?.remove();
+ el.querySelector('i').style.transform='rotate('+r.angle+'rad)';
+ el.querySelector('span').textContent=t.name;
+ el.querySelector('b').textContent=r.pending?'规划中':r.off?'偏离路线':(p.fly||!L.length?'直线 ':'')+meters(d);
+ el.hidden=false;
+}
+function routeView(){
+ if(!route)return;
+ mapState.chosen=route.target.id;mapState.group=route.target.cat==null?'全部':'猫咪';mapState.query='';mapState.fit=true;
+ openPage('map')
+}
+function mapObjects(){
+ return mapState.group==='猫咪'?catSpots.map((c,i)=>({...c,cat:i,id:'cat'+i,group:'猫咪',alias:catKinds[c.kind]+' '+c.name+' '+stop(c.place).name,name:profile.catNames[i]||c.name,desc:catKinds[c.kind]+' · '+cats.temper(i)+'　常在'+stop(c.place).name+'附近。'+(profile.pets.includes(i)?c.story:'蹲下来和它打声招呼。')})):STOPS
+}
+function mapped(id){return mapObjects().find(d=>d.id===id)}
+function mapFiltered(){
+ const q=mapState.query.trim().toLowerCase(),g=mapState.group;
+ return mapObjects().filter(s=>(!q||(s.name+s.alias).toLowerCase().includes(q))&&(g==='全部'||g===s.group||g==='可进入'&&doorDest[s.id]||g==='未打卡'&&!profile.visits.includes(s.id)))
+}
+function mapIcon(s){
+ if(!s)return 'pin';
+ return ({学习:'learn',地标:'campus',运动:'run',风景:'sun',生活:'home',猫咪:'cat'})[s.group]||'pin'
+}
+function mapPanel(){
+ return `<div class="map-wrap"><aside>
+ <h2>凌水地图 <small>${profile.visits.length} / ${STOPS.length}</small>${net.social().enabled?btn('online',net.social().total+' 在线','people','minor small'):''}</h2>
+ <label class="find">${ico('search',17)}<input id="placeQuery" type="search" aria-label="搜索地点" placeholder="搜楼名、别称或活动" value="${esc(mapState.query)}"></label>
+ <div class="chips" id="placeTabs"></div><div id="placeList"></div></aside>
+ <div class="chart"><canvas id="plan" aria-label="校园地图，拖动平移，滚轮缩放"></canvas>
+ <div class="zoomers">${btn('zoomIn','','plus')}${btn('zoomOut','','minus')}${btn('centerMap','','focus')}${btn('wholeMap','','full')}</div>
+ <div id="northArrow"><b>N</b>${ico('up',17)}</div>
+ <div class="map-credit">© <a target="_blank" rel="noopener noreferrer" href="https://www.openstreetmap.org/copyright">OpenStreetMap 贡献者</a> · 校园漫游示意</div>
+ <div id="selection"></div></div></div>`;
+}
+function paintPlaceList(){
+ const m=mapState,p=outsidePose();
+ let a=mapFiltered();
+ if(!a.some(q=>q.id===m.chosen)){m.chosen=a[0]?.id||'';dom('placeList').scrollTop=0}
+ dom('placeTabs').innerHTML=['全部','地标','风景','学习','生活','运动','可进入','未打卡','猫咪'].map(g=>btn('mapGroup',g,'',g===m.group?'chosen':'',g)).join('');
+ dom('placeList').innerHTML=a.map(s=>{
+  const visited=s.cat==null?profile.visits.includes(s.id):profile.pets.includes(s.cat);
+  return `<button data-act="place" data-val="${s.id}" class="point ${m.chosen===s.id?'chosen':''}"><i>${ico(mapIcon(s),18)}</i><span>${esc(s.name)}${visited?ico('check',14):''}</span><small>${meters(hypot(s.x-p.x,s.z-p.z))}</small></button>`
+ }).join('')||(m.query.trim()&&m.group!=='全部'
+  ?'<div class="row wrap center"><span>当前分类没有匹配地点</span>'+btn('mapAll','搜全校','search','minor small')+'</div>'
+  :'<p class="empty">没有找到这个地点，换个词试试。</p>');
+ const s=mapped(m.chosen);
+ if(s)dom('selection').innerHTML=`<div class="spread"><h3>${esc(s.name)}</h3><small>${meters(hypot(s.x-p.x,s.z-p.z))}</small></div><p>${esc(s.desc)}</p>
+  <div class="row wrap">${btn('teleport','前往','pin','primary small',s.id)}
+  ${route?.target.id===s.id?btn('clearRoute','取消导航','x','minor small'):btn('navigate','指路','route','minor small',s.id)}
+  ${doorDest[s.id]?btn('mapDoor','进室内','door','hollow small',s.id):''}</div>`;
+ dom('selection').hidden=!s;
+}
+function mapSelect(key,focus=true){
+ const m=mapState,s=mapped(key);if(!s)return;
+ m.chosen=key;
+ if(focus){m.fit=false;m.scale=clamp(m.scale||1.3,1.4,5.6);m.x=s.x;m.z=s.z+min(52,67/m.scale)}
+ paintPlaceList();paintMap();
+ const el=dom('placeList').querySelector('.chosen');el?.scrollIntoView({block:'nearest',inline:'nearest'});
+}
+function openMapAt(id=''){
+ mapState.group=id.startsWith('cat')?'猫咪':'全部';mapState.query='';
+ mapState.chosen=id||route?.target.id||closestStop(outsidePose().x,outsidePose().z).s.id;
+ if(mapState.chosen.startsWith('cat'))mapState.group='猫咪';
+ mapState.fit=!id;openPage('map');if(id)mapSelect(id);
+}
+function warpCat(i){
+ const c=catSpots[i];if(!c)return;
+ moveTo(c.place);
+ placeWalker(c.x,c.z+2.34,0,-.49);
+ cats.focus(i);showLandmark(profile.catNames[i]||c.name,catKinds[c.kind]+' · '+cats.temper(i));updateHUD(true)
+}
+function mapClick(cmd,val){
+ const m=mapState;
+ if(cmd==='place')mapSelect(val);
+ else if(cmd==='mapGroup'||cmd==='mapAll'){
+  m.group=cmd==='mapAll'?'全部':val;
+  if(cmd==='mapGroup'){m.query='';dom('placeQuery').value=''}
+  m.chosen='';m.fit=true;paintPlaceList();paintMap();
+  if(cmd==='mapAll')dom('placeTabs').scrollLeft=0;
+ }else if(cmd==='mapDoor'){if(doorDest[val]==='dorm')modulesUI.dorm?.enter();else if(doorDest[val])enterRoom(doorDest[val],val,true)}
+ else if(cmd==='teleport'){if(val.startsWith('cat'))warpCat(+val.slice(3));else moveTo(val)}
+ else if(cmd==='navigate'){profile.trail='';saveProgress();startRoute(mapped(val))}
+ else if(cmd==='clearRoute'){profile.trail='';clearRoute();saveProgress();paintPlaceList();paintMap()}
+ else if(cmd==='wholeMap'){m.fit=true;paintMap()}
+ else if(cmd==='centerMap'){let p=outsidePose();m.x=p.x;m.z=p.z;m.fit=false;m.scale=max(1.7,m.scale);paintMap()}
+ else if(cmd==='zoomIn'||cmd==='zoomOut')zoomPlan(cmd==='zoomIn'?1.52:1/1.52);
+ else return false;return true;
+}
+function zoomPlan(f,clientX,clientY){
+ const m=mapState,r=dom('plan').getBoundingClientRect();
+ const s=clamp(m.scale*f,.075,6.4);
+ if(Number.isFinite(clientX)){
+  m.x+=(clientX-r.left-r.width/2)*(1/m.scale-1/s);
+  m.z+=(clientY-r.top-r.height/2)*(1/m.scale-1/s);
+ }
+ m.fit=false;m.scale=s;paintMap()
+}
+function hookMap(){
+ const m=mapState,c=dom('plan');let drag=new Map(),moved=false;
+ c.onpointerdown=e=>{c.setPointerCapture(e.pointerId);drag.set(e.pointerId,[e.clientX,e.clientY]);if(drag.size===1)moved=false};
+ c.onpointermove=e=>{
+  const a=drag.get(e.pointerId);if(!a)return;
+  let dx=e.clientX-a[0],dy=e.clientY-a[1];if(!moved&&hypot(dx,dy)<4)return;
+  moved=true;m.fit=false;
+  if(drag.size===2){
+   const b=[...drag.values()].find(q=>q!==a);
+   zoomPlan(hypot(e.clientX-b[0],e.clientY-b[1])/max(10,hypot(a[0]-b[0],a[1]-b[1])),(b[0]+e.clientX)/2,(b[1]+e.clientY)/2);
+  }else{m.x-=dx/m.scale;m.z-=dy/m.scale;paintMap()}
+  drag.set(e.pointerId,[e.clientX,e.clientY])
+ };
+ c.onpointercancel=e=>drag.delete(e.pointerId);
+ c.onpointerup=e=>{
+  drag.delete(e.pointerId);if(moved)return;
+  const r=c.getBoundingClientRect(),x=e.clientX-r.left,y=e.clientY-r.top;
+  // Dots often share a touch target at campus scale. Prefer the closest
+  // centre under the finger, with the topmost label as a fallback.
+  let hit=null,best=Infinity;
+  for(let i=m.last.length-1;i>=0;i--){
+   const b=m.last[i];
+   if(x<b[0]||x>b[2]||y<b[1]||y>b[3])continue;
+   if(!hit)hit=b;
+   if(b.length<7)continue;
+   const d=(x-b[5])**2+(y-b[6])**2;
+   if(d<best){best=d;hit=b}
+  }
+  if(hit)mapSelect(hit[4],false)
+ };
+ c.addEventListener('wheel',e=>{e.preventDefault();zoomPlan(exp(-clamp(e.deltaY,-190,190)*.0025),e.clientX,e.clientY)},{passive:false});
+ dom('placeQuery').oninput=e=>{m.query=e.target.value;m.chosen='';m.fit=true;paintPlaceList();paintMap()};
+ dom('placeQuery').onkeydown=e=>{if(e.key==='Enter'&&!e.isComposing)mapSelect(m.chosen)};
+ for(let [b,txt] of [...document.querySelectorAll('.zoomers button')].map((v,i)=>[v,['放大','缩小','我的位置','全校'][i]])){b.title=txt;b.setAttribute('aria-label',txt)}
+ paintPlaceList();paintMap();
+ dom('placeList').querySelector('.chosen')?.scrollIntoView({block:'nearest',inline:'nearest'});
+}
+
+
+// A cartographic layer, generated once per visit. It is deliberately separate
+// from the photographic ground texture so the hierarchy stays legible at 130 px.
+let inkPlan=null;
+function prepareInk(){
+ const small=compactMaps||thinDevice||quality===0,n=small?1792:2944,k=n/2048,h=round(1888*k);
+ inkPlan=makeCanvas(n,h);
+ const g=inkPlan.getContext('2d',{alpha:false,willReadFrequently:true});
+ g.setTransform(k,0,0,k,1280*k,1216*k);
+ g.fillStyle='#d3e0cf';g.fillRect(-1281,-1217,2051,1890);
+ stamp(g,world.bound,'#bfdbc6');
+ for(const a of world.areas)stamp(g,a.p,({water:'#80bbbf',soccer:'#86bc98',basketball:'#dbb699',pitch:'#77b298',square:'#eee0c8',plaza:'#eadcc4',forest:'#9dc6a1',grassland:'#abd4aa',tennis:'#8fbba2'})[a.k]||'#b0cdb1');
+ for(const s of treeList)if(s.x<850&&s.h>4){
+  g.beginPath();g.arc(s.x,s.z,min(6,s.h*.38),0,TAU);g.fillStyle=s.h>10?'#25775136':'#4b7d6145';g.fill();
+ }
+ for(const a of ponds)stamp(g,a.p,'#6ab6c4');
+ g.lineJoin='round';
+ for(const r of world.roads)if(!r.below&&r.w>4)stamp(g,r.p,'#9db3a5',r.w+3.75);
+ for(const r of world.roads)if(!r.below)stamp(g,r.p,r.w>4?'#fcf8ed':'#eae5cd',r.w+1.25);
+ for(const s of groundPaint){
+  const color=({keyblock:'#e6ddd0',pinebed:'#aba181',clayset:'#e7d3bd',cyclepaver:'#b6cdaf',blueTrack:'#77b2c3',court:'#71ae9b',track:'#c9927e',lawn:'#a9c89c',squaretile:'#eee5cb',rose:'#e7c49d',paving:'#eee6d3',path:'#f2ebdb',road:'#fffaf1',asphalt:'#fffaf1',pinkwalk:'#efdac4'})[s.type];
+  if(color&&(!s.w||s.w>1))stamp(g,s.p,color,s.w);
+ }
+ if(typeof boyuanTube!=='undefined'){
+  const {pt,start,north,south,end}=boyuanTube;
+  const path=(a,b,d)=>Array.from({length:33},(_,j)=>pt(mix(a,b,j/32),d));
+  g.save();
+  for(const [a,b] of [[start,north],[south,end]]){
+   stamp(g,path(a,b,0),'#91a5a0',25.96,true);
+   for(const d of [-6.1,6.1])stamp(g,path(a,b,d),'#fbf6e9',11.35,true)
+  }
+  for(const s of [north,south])stamp(g,[pt(s,-12.64),pt(s,12.64)],'#476761',2.07,true);
+  g.setLineDash([5.3,4.6]);
+  for(const d of [-6.1,6.1])stamp(g,path(north,south,d),'#4468698c',1.57,true);
+  g.restore()
+ }
+ for(const b of world.buildings){
+  g.save();g.translate(.5,2.6);stamp(g,b.p,'#486c6a55');g.restore();stamp(g,b.p,b.c?'#77928f':'#a1b5aa');
+  g.strokeStyle='#527a7766';g.lineWidth=1.05;g.stroke();
+ }
+}
+function mapDraw(c,cx,cz,scale,mini=false){
+ if(!inkPlan)prepareInk();
+ const w=c.clientWidth,h=c.clientHeight;if(!w||!h)return;
+ const d=mini?360/w:min(2,devicePixelRatio||1);
+ if(!mini&&(c.width!==round(w*d)||c.height!==round(h*d))){c.width=round(w*d);c.height=round(h*d)}
+ const g=c.getContext('2d',{alpha:false,willReadFrequently:true}),m=mapState;
+ g.setTransform(d,0,0,d,0,0);g.fillStyle='#d2dfd4';g.fillRect(0,0,w,h);
+ const X=x=>w*.5+(x-cx)*scale,Z=z=>h*.5+(z-cz)*scale;
+ g.imageSmoothingEnabled=true;g.imageSmoothingQuality='medium';
+ g.drawImage(inkPlan,X(-1280),Z(-1216),2048*scale,1888*scale);
+ const within=(x,z,p=9)=>x>-p&&z>-p&&x<w+p&&z<h+p;
+ function dot(x,y,r,c,outline='#fffcf3',lw=1.6){
+  g.beginPath();g.arc(x,y,r,0,TAU);g.fillStyle=c;g.fill();
+  if(lw){g.lineWidth=lw;g.strokeStyle=outline;g.stroke()}
+ }
+ g.lineCap='round';g.lineJoin='round';g.textAlign='center';g.textBaseline='middle';
+ const p=outsidePose();
+ if(route){
+  const L=route.outline;
+  g.beginPath();g.moveTo(X(p.x),Z(p.z));
+  if(L.length&&!walker.fly&&!route.off)for(let j=route.idx;j<L.length;j++)g.lineTo(X(L[j].x),Z(L[j].z));
+  else{g.setLineDash([3,4]);g.lineTo(X(route.target.x),Z(route.target.z))}
+  g.lineWidth=mini?4:6;g.strokeStyle='#fff9efde';g.stroke();g.strokeStyle='#c95e2d';g.lineWidth=mini?2:3;g.stroke();g.setLineDash([]);
+  dot(X(route.target.x),Z(route.target.z),5.7,'#c95e2d')
+ }
+ const past=[];
+ if(!mini){
+  m.last=[];
+  if(scale>.72){
+   const marked=new Set();
+   for(let r of world.roads){
+    if(r.below||!r.n||r.w<3||marked.has(r.n))continue;
+    const i=floor(r.p.length/2),u=r.p[i-1],v=r.p[i],x=X((u[0]+v[0])*.5),z=Z((u[1]+v[1])*.5);
+    if(!within(x,z)||past.some(b=>abs(b.x-x)<87&&abs(b.z-z)<37))continue;
+    g.save();g.translate(x,z);let a=atan2(v[1]-u[1],v[0]-u[0]);if(abs(a)>PI/2)a+=PI;
+    g.rotate(a);g.font='11px sans-serif';g.lineWidth=3;g.strokeStyle='#fdfaedcf';g.strokeText(r.n,0,0);
+    g.fillStyle='#43635a';g.fillText(r.n,0,0);g.restore();marked.add(r.n);past.push({x,z});
+   }
+  }
+ }
+ for(const s of mini?STOPS:mapFiltered()){
+  if(!mini&&s.id===m.chosen)continue;
+  const x=X(s.x),z=Z(s.z);if(!within(x,z))continue;
+  const seen=s.cat!=null?profile.pets.includes(s.cat):profile.visits.includes(s.id);
+  const color=s.cat!=null?'#a2654d':seen?'#166c6c':'#556976';
+  dot(x,z,mini?3.1:4.6,color,'#fcf9ef',mini?1:1.8);
+  if(mini)continue;
+  m.last.push([x-9,z-10,x+9,z+9,s.id,x,z]);
+  g.font='600 12px sans-serif';let txt=s.name.split(' · ')[0],tw=g.measureText(txt).width+12;
+  let right=x<tw*.5?tw*.5+3:min(w-tw*.5-3,x),y=z-17;
+  if(y<11||m.last.some(b=>b[0]<right+tw*.5&&b[1]<y+9&&b[2]>right-tw*.5&&b[3]>y-9&&b[4]!==s.id))continue;
+  g.fillStyle='#fffef4cd';g.beginPath();g.roundRect(right-tw*.5,y-9,tw,18,5);g.fill();
+  g.fillStyle='#16434a';g.fillText(txt,right,y+.8);m.last.push([right-tw*.5,y-10,right+tw*.5,y+10,s.id]);
+ }
+ if(!mini&&net.social().enabled)drawCommunityMap(g,X,Z,w,h,m);
+ const known=net.social().enabled?new Set(net.social().people.filter(x=>x.canMeet).map(x=>x.id)):null;
+ for(const a of net.peers()){
+  if(a.room||known&&!known.has(a.id))continue;const x=X(a.x),z=Z(a.z);if(!within(x,z))continue;
+  dot(x,z,mini?3.1:6,avatars.colors[a.color%8]||'#6f679e','#fff');
+  if(!mini&&scale>.61){
+   g.font='600 13px sans-serif';g.strokeStyle='#0d3135';g.lineWidth=3.5;g.strokeText(a.name,x,z+16,126);
+   g.fillStyle='#fffbec';g.fillText(a.name,x,z+16,126);
+  }
+ }
+ if(!mini){
+  const s=mapped(m.chosen);
+  if(s){
+   const x=X(s.x),y=Z(s.z);
+   dot(x,y,12,'#c06a3d21','#c35e38');
+   dot(x,y,7.5,'#c05632','#fffbea',2);
+   g.font='600 13px sans-serif';const tw=g.measureText(s.name).width+22;
+   const tx=clamp(x,tw/2+4,w-tw/2-4),ty=y<46?y+26:y-28;
+   if(within(x,y)){
+    m.last.push([x-9,y-10,x+9,y+9,s.id,x,y]);
+    g.fillStyle='#a2442b';g.beginPath();g.roundRect(tx-tw/2,ty-13,tw,26,9);g.fill();
+    g.fillStyle='white';g.fillText(s.name,tx,ty+.4);m.last.push([tx-tw/2,ty-14,tx+tw/2,ty+14,s.id]);
+   }
+  }
+ }
+ g.save();g.translate(X(p.x),Z(p.z));g.rotate(p.yaw);
+ if(mini){
+  const gr=g.createRadialGradient(0,0,0,0,0,68);
+  gr.addColorStop(0,'#046a97b3');gr.addColorStop(1,'#046a9700');g.fillStyle=gr;
+  g.beginPath();g.moveTo(0,0);g.arc(0,0,68,-2.28,-.86);g.fill();
+ }
+ g.fillStyle='#036892';g.strokeStyle='#fffdf7';g.lineWidth=2;
+ g.beginPath();g.moveTo(0,-10);g.lineTo(7,7);g.lineTo(0,4.4);g.lineTo(-7,7);g.closePath();g.fill();g.stroke();g.restore()
+}
+function paintMap(){
+ if(!dom('plan'))return;
+ const c=dom('plan'),m=mapState,w=c.clientWidth,h=c.clientHeight;
+ if(w<1||h<1)return;
+ if(m.fit){
+  const pad=dom('selection').hidden?0:min(h*.39,dom('selection').offsetHeight+12);
+  const L=mapFiltered(),a=L.length>1?bounds(L.map(s=>[s.x,s.z])):{x:L[0]?.x||0,z:L[0]?.z||0,w:264,d:204};
+  m.scale=clamp(min((w-75)/max(240,a.w),(h-68-pad)/max(200,a.d)),.075,3);
+  m.x=a.x;m.z=a.z+(pad-5)/(2*m.scale);
+ }else{m.x=clamp(m.x,-1252,739);m.z=clamp(m.z,-1165,615)}
+ mapDraw(c,m.x,m.z,m.scale);
+}
+function paintMini(){
+ if(!finished||indoor||!profile.showCompass||displayOff||mode||panelKey||dom('hud').hidden)return;
+ mapDraw(dom('radar'),walker.x,walker.z,walker.fly?.23:walker.bike?.633:.93,true)
+}

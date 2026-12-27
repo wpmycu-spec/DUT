@@ -1,0 +1,1377 @@
+// Natural daylight, local shadows, procedural surface detail and night emission.
+// Scenery, interiors, tree crowns and the mirror lake share lighting uniforms.
+const screenCanvas=dom('view');
+const rescueBoot=!!window.campusRescue;
+// Initial texture dimensions and WebGL context attributes are decided
+// before a save is loaded. Keep hardware preferences local to this browser.
+const hardwareKey='dut.lingshui.device.1';
+function devicePreferences(){
+ let stored=null;
+ try{stored=JSON.parse(localStorage.getItem(hardwareKey))}catch{}
+ return {maps:[0,1,2].includes(stored?.maps)?stored.maps:-1,aa:stored?.aa!==false}
+}
+const deviceBoot=devicePreferences();
+const tinyDevice=rescueBoot||typeof navigator!=='undefined'&&navigator.deviceMemory>0&&navigator.deviceMemory<=2;
+const smoothEdges=!tinyDevice&&deviceBoot.aa;
+const renderer=new T.WebGLRenderer({canvas:screenCanvas,antialias:smoothEdges,powerPreference:tinyDevice?'default':'high-performance',alpha:false,preserveDrawingBuffer:false});
+renderer.outputColorSpace=T.SRGBColorSpace;
+renderer.autoClear=true;
+const maxTex=renderer.capabilities.maxTextureSize;
+const thinDevice=tinyDevice||matchMedia('(pointer:coarse)').matches||innerWidth<760;
+const textureTier=min(tinyDevice||maxTex<3072?0:maxTex<4096?1:2,
+ deviceBoot.maps<0?(thinDevice?1:2):deviceBoot.maps);
+const compactMaps=textureTier<2;
+let quality=thinDevice?0:1,renderScale=1,activeScene='intro',season=0,period=0,night=0,elapsed=0,indoor='',fovBase=62;
+const visualOptions={shadows:true,reflections:true,shadowLimit:0,reflectionLimit:0,meadows:true,conserve:false,distance:1,crowd:1};
+const uniforms={};
+function reg(key,value){return uniforms[key]={value}}
+function setU(k,value){uniforms[k].value=value}
+const colV=s=>V3(...rgb(s).map(i=>i/255));
+function makeNoise(){
+ let n=512,data=new Uint8Array(n*n*4),r=randomSeed(5032);
+ for(let i=0;i<n*n;i++){data[i*4]=r()*255;data[i*4+1]=r()*255;data[i*4+2]=r()*255;data[i*4+3]=61}
+ fillHedgeMask(data,n);
+ let t=new T.DataTexture(data,n,n);t.wrapS=t.wrapT=T.RepeatWrapping;t.magFilter=T.LinearFilter;
+ t.minFilter=T.LinearMipmapLinearFilter;t.generateMipmaps=true;t.needsUpdate=true;return t
+}
+const grain=makeNoise();
+reg('uGrain',grain);reg('uTime',0);reg('uSun',V3(1,1,1).normalize());
+for(let k of ['uZenith','uHorizon','uDirect','uAmbient','uHaze','uGround'])reg(k,V3());
+for(let k of ['uSeason','uNight','uEvening','uIndoor','uPhoto','uReflection','uLow','uShadowOn','uClip','uLevel'])reg(k,0);
+reg('uSurface',null);reg('uAO',null);reg('uStreet',null);reg('uOcc',null);reg('uLeaves',null);
+reg('uMapSize',new T.Vector4(-1500,-1360,2560,2200));
+reg('uShadowPitch',new T.Vector2(.1,.0017));reg('uSunMap',null);reg('uSunMatrix',mat4());reg('uTap',1/2048);
+reg('uMirrorMap',null);reg('uMirrorMatrix',mat4());reg('uMirrorOn',0);
+// The street atlas contains the diffuse pools from all 3,000+ fixtures.
+// Add direction at nearby doors, kerbs and handrails from just four lamps.
+// Cache a larger neighbourhood so a refresh cannot drop any active source.
+const porchLights=(()=>{
+ const sites=reg('uLampSite',Array.from({length:4},()=>new T.Vector4(0,0,0,1))).value;
+ const tones=reg('uLampTone',Array.from({length:4},()=>new T.Vector4(0,0,0,0))).value;
+ const close=[];
+ let cx=1e5,cz=1e5;
+ function gather(p){
+  cx=p.x;cz=p.z;close.length=0;
+  for(const g of glows){
+   const x=g[0],z=g[2];
+   if(dist2(cx,cz,x,z)>35*35)continue;
+   const y=g[1],h=y-terrain(x,z),r=g[3];
+   if(h<.04||h>12.6||!Number.isFinite(x+y+z+r))continue;
+   const range=clamp(h*1.29+2.7*r,2.45,16);
+   close.push({x,y,z,h,inv:1/(range*range),weight:.413+.114*min(r,2.2),
+    tint:rgb(g[4]),rank:0,cost:max(0.,1.23-r)*1.8})
+  }
+ }
+ function update(p){
+  if(quality===0||visualOptions.conserve||indoor||night<.01){
+   if(tones[0].x)for(const t of tones)t.set(0,0,0,0);
+   return
+  }
+  if(dist2(cx,cz,p.x,p.z)>8*8)gather(p);
+  for(const a of close)a.rank=sqrt(dist2(a.x,a.z,p.x,p.z)+(p.y-a.y)**2)+a.cost;
+  close.sort((a,b)=>a.rank-b.rank);
+  // Both candidates fade to zero as their ranks meet at the last slot.
+  // Turning on the spot never changes which lights affect the scene.
+  const limit=min(26,close[4]?.rank??26);
+  for(let i=0;i<4;i++){
+   const a=close[i];
+   if(!a||a.rank>=limit){tones[i].set(0,0,0,0);continue}
+   const k=a.weight/255*smooth((limit-a.rank)/3.64)*smooth((26-a.rank)/9);
+   sites[i].set(a.x,a.y,a.z,a.inv);
+   tones[i].set(k*a.tint[0],k*a.tint[1],k*a.tint[2],smooth((a.h-.67)/1.5))
+  }
+ }
+ return {update}
+})();
+const makeShader=(vs,fs,opts={})=>new T.ShaderMaterial({vertexShader:vs,fragmentShader:fs,uniforms,side:T.DoubleSide,...opts});
+function canvasTex(c,repeat=false,aniso=4){
+ const t=new T.CanvasTexture(c);if(repeat)t.wrapS=t.wrapT=T.RepeatWrapping;t.anisotropy=min(renderer.capabilities.getMaxAnisotropy(),aniso);return t;
+}
+// Pack rows into the final, vertically flipped mask without ever copying
+// a full RGBA map. A sign strip may start partway down the destination.
+async function maskRows(ctx,data,channel,w,h,top,rows,checkpoint){
+ for(let y=0;y<rows;y+=64){
+  if(checkpoint)await checkpoint(y/rows);
+  const n=min(rows-y,64),part=ctx.getImageData(0,y,w,n).data;
+  for(let j=0;j<n;j++){
+   const t=(h-1-top-j-y)*w,a=j*w*4+channel;
+   for(let i=0;i<w;i++)data[t+i]=part[a+4*i]
+  }
+ }
+}
+// Keep the packed array alive for WebGL context restoration.
+function packedMask(data,w,h,aniso){
+ const gl2=renderer.capabilities.isWebGL2!==false;
+ const t=new T.DataTexture(data,w,h,gl2?T.RedFormat:T.LuminanceFormat);
+ t.minFilter=gl2?T.LinearMipmapLinearFilter:T.LinearFilter;
+ t.magFilter=T.LinearFilter;t.generateMipmaps=gl2;
+ t.anisotropy=min(renderer.capabilities.getMaxAnisotropy(),aniso);
+ t.needsUpdate=true;return t
+}
+async function maskTex(canvas,channel,aniso,checkpoint){
+ const w=canvas.width,h=canvas.height,data=new Uint8Array(w*h);
+ await maskRows(canvas.getContext('2d',{willReadFrequently:true}),data,channel,w,h,0,h,checkpoint);
+ canvas.width=canvas.height=1;
+ return packedMask(data,w,h,aniso)
+}
+// Decode the packed optical depths in parallel with the first site models.
+// One small, local WebP instead of a ray march for every fragment. Keeping
+// the decoded source lets Three recreate the texture after context loss.
+reg('uCloud',null);
+const cloudFlow=reg('uFlow',new T.Vector4(1,0,0,1)).value;
+let cloudBearing=0;
+function cloudDrift(){
+ // Limit angular drift so the baked bright edges remain on the sun side.
+ const a=cloudBearing+.156*sin(elapsed*.00335);
+ cloudFlow.x=cos(a);cloudFlow.y=sin(a)
+}
+async function prepareSky(){
+ if(typeof CAMPUS_SKY==='undefined')return;
+ try{
+  const img=new Image();
+  const decoded=new Promise((ok,fail)=>{img.onload=ok;img.onerror=fail});
+  img.src=CAMPUS_SKY;
+  await decoded;
+  const side=min(img.naturalWidth,maxTex,[640,1024,1792][textureTier]);
+  let source=img;
+  if(side<img.naturalWidth){
+   source=makeCanvas(side);
+   const ctx=source.getContext('2d',{alpha:false});
+   ctx.imageSmoothingQuality='high';ctx.drawImage(img,0,0,side,side)
+  }
+  const tex=new T.Texture(source);
+  tex.flipY=false;tex.needsUpdate=true;setU('uCloud',tex)
+ }catch{console.warn('当前设备无法读取云层贴图，保留渐变天空。')}
+}
+// Daylight on the south-facing slope. Use the same sun in every
+// reflection and material, including Three's dynamic characters. Heights
+// are chosen for the campus latitude in a playable part of each season.
+const daylight=[
+ ['#3f79b9','#f5f7fa','#fff6e8','#cbdff5','#d6e1eb','#bead99',[.52,.79,.69],0,0],
+ ['#446294','#ffedcd','#ffc783','#b5caf4','#ede1d5','#b9805c',[-.82,.39,.36],0,.91],
+ ['#213769','#edbea5','#ffab64','#91a2d2','#b09aa2','#915b50',[-.89,.12,.4],.49,.78],
+ ['#07132c','#475a7d','#a6bfff','#7391c2','#405070','#4a4667',[.22,.77,-.56],1,0]
+];
+const seasonalSun=[
+ [.53,.91,.68], [.52,1.18,.65], [.54,.756,.724], [.49,.466,.804]
+];
+// The timetable has three daytime lighting cues. They share the original
+// four saved periods. Move the sun from east, through south to south-west,
+// with longer ground shadows in winter. These are art-directed game times.
+const schoolLight=[null,
+ {label:'清晨',sun:[[.94,.54,.27],[.96,.68,.17],[.93,.46,.32],[.87,.283,.47]],
+  sky:['#5086b8','#fff3e4','#ffe0b5','#c3dbf8','#e3e4e4','#c1a58c',null,0,.245]},
+ {label:'正午',sun:[[.03,1.12,.66],[.06,1.52,.56],[.025,.96,.72],[.024,.559,.793]],
+  sky:['#3977b9','#f6f9ff','#fffaf2','#c9dff4','#d5e3f0','#bcab97',null,0,0]},
+ {label:'午后',sun:[[-.46,.975,.682],[-.45,1.23,.63],[-.48,.807,.719],[-.438,.482,.805]],
+  sky:['#417eba','#faf8f1','#fff0d9','#cbdef5','#dce3ea','#c2ac94',null,0,.065]}
+];
+let sunSlot=0;
+const lightKeys=['uZenith','uHorizon','uDirect','uAmbient','uHaze','uGround'];
+function setLighting(periodValue=period,slot=0){
+ period=periodValue;sunSlot=period===0&&schoolLight[slot]?slot:0;
+ const cue=schoolLight[sunSlot],a=cue?.sky||daylight[period];
+ night=a[7];setU('uNight',night);setU('uSeason',season);setU('uEvening',a[8]);
+ for(let i=0;i<6;i++)uniforms[lightKeys[i]].value.copy(colV(a[i]));
+ uniforms.uSun.value.set(...(period===0?(cue?.sun||seasonalSun)[season]:a[6])).normalize();
+ // Rotate the sky dome into the lighting frame used for the optical
+ // depth in tools/clouds.cpp. The atlas has a high and a grazing light.
+ const low=period===1||period===2||sunSlot===1;
+ const sun=uniforms.uSun.value;
+ cloudBearing=(low?atan2(1.73,-3.88):atan2(.8734,.6582))-atan2(sun.z,sun.x);
+ cloudFlow.z=low?1:0;cloudFlow.w=[.9,1,.813,.887][season];cloudDrift();
+ sunLamp.position.copy(uniforms.uSun.value).multiplyScalar(150);
+ scene.fog=new T.FogExp2(a[4],.0013);
+ lightChanges();
+}
+let lightingIndoor=null;
+function lightChanges(){
+ let a=schoolLight[sunSlot]?.sky||daylight[period];setU('uIndoor',indoor?1:0);
+ hemi.color.set(indoor?'#fff8ee':night===1?'#a2b9f4':night?'#e2dfea':'#fbfbff');
+ hemi.groundColor.set(indoor?'#ead7c9':night===1?'#5065a1':'#d5c9bf');
+ hemi.intensity=indoor?2.5:2.0-night*.83;
+ sunLamp.color.set(indoor?'#fff6ed':a[2]);sunLamp.intensity=indoor?1.16:1.99-night*1.32;
+ lightingIndoor=indoor;
+}
+
+
+const sharedGL=`
+uniform sampler2D uGrain, uSunMap, uAO, uStreet;
+uniform float uTime,uNight,uEvening,uSeason,uIndoor,uShadowOn,uTap,uReflection,uClip,uLow;
+uniform vec3 uDirect,uAmbient,uGround,uZenith,uHaze,uHorizon,uSun;
+uniform mat4 uSunMatrix;
+uniform vec4 uMapSize;
+uniform vec2 uShadowPitch;
+float hash12(vec2 p){vec3 a=fract(vec3(p.xyx)*vec3(0.1031,0.11369,0.13787));a+=dot(a,a.yzx+19.19);return fract((a.x+a.y)*a.z);}
+float no(vec2 p){return texture2D(uGrain,p*0.001953125).r;}
+vec2 mapUV(vec2 xz){return vec2(0.,1.)+(xz-uMapSize.xy)/uMapSize.zw*vec2(1.,-1.);}
+// Street luminaires are baked from their actual in-game mounting points.
+vec3 pavementLight(vec3 p,float height){
+ if(uNight<.01||uIndoor>.5||height>12.)return vec3(0.);
+ vec2 q=mapUV(p.xz);
+ if(min(q.x,q.y)<.0||max(q.x,q.y)>1.)return vec3(0.);
+ return texture2D(uStreet,q).rgb*uNight*(1.-smoothstep(1.4,12.,height));
+}
+uniform vec4 uLampSite[4],uLampTone[4];
+// Short-range direct spill. Downlights illuminate the sill below them.
+// Low spotlights can also rake up the face of a stone sign.
+vec3 localLight(vec3 p,vec3 n,vec3 viewRay,vec3 albedo,float distanceToEye,float gloss){
+ if(uLampTone[0].x<=0.||uReflection>.5||uLow>.5||distanceToEye>32.)return vec3(0.);
+ vec3 color=vec3(0.),bounce=reflect(viewRay,n);
+ for(int i=0;i<4;i++){
+  vec3 v=uLampSite[i].xyz-p;
+  float d2=dot(v,v),s=d2*uLampSite[i].w;
+  if(s>=1.)continue;
+  vec3 l=v*inversesqrt(max(.001,d2));
+  float beam=mix(1.,smoothstep(-.14,.49,l.y),uLampTone[i].a);
+  float gain=beam*(1.-s)*(1.-s)/(1.+s*5.23);
+  float diffuse=max(.0,dot(l,n));
+  float h=max(.0,dot(bounce,l));
+  h*=h;h*=h;h*=h;
+  float shine=h*h*(.12+.88*h*h)*gloss;
+  color+=uLampTone[i].rgb*gain*(albedo*(.09+.91*diffuse)+shine);
+ }
+ return color*(1.-smoothstep(16.,32.,distanceToEye))*uNight;
+}
+// Receiver-plane filtering. Project the normal onto the tangent plane of
+// the orthographic sun camera, then use the appropriate receiver depth at
+// *each* texel. A fixed depth bias otherwise detaches a curb's entire shadow.
+float shTap(vec2 q,float z,vec2 slope){
+ vec2 uv=q/uTap-.5, f=fract(uv), r=(floor(uv)+.5)*uTap;
+ vec4 depth=vec4(texture2D(uSunMap,r).x,texture2D(uSunMap,r+vec2(uTap,0.)).x,
+                 texture2D(uSunMap,r+vec2(0.,uTap)).x,texture2D(uSunMap,r+vec2(uTap)).x);
+ vec4 pass=step(vec4(z-dot(slope,f))+vec4(0.,slope.x,slope.y,slope.x+slope.y),depth);
+ return mix(mix(pass.x,pass.y,f.x),mix(pass.z,pass.w,f.x),f.y);
+}
+// Separable quadratic PCF. The nine distinct depth texels have continuous
+// weights at pixel boundaries. Offset each by its receiver-plane slope so a
+// shallow paving stone does not shade itself near the tip of a long shadow.
+vec3 shadowRow(vec2 uv,float z,float dx){
+ vec2 offset=vec2(uTap,0.);
+ vec3 light=vec3(texture2D(uSunMap,uv-offset).x,texture2D(uSunMap,uv).x,texture2D(uSunMap,uv+offset).x);
+ return step(z+vec3(-dx,0.,dx),light);
+}
+float filteredShadow(vec2 uv,float z,vec2 slope){
+ vec2 p=uv/uTap,r=floor(p)+.5,f=p-r;
+ vec2 a=.5*(.5-f)*(.5-f),c=.5*(.5+f)*(.5+f);
+ vec2 b=1.-a-c;
+ vec2 centre=r*uTap,off=vec2(0.,uTap);
+ vec3 band=shadowRow(centre-off,z-dot(slope,f)-slope.y,slope.x)*a.y
+          +shadowRow(centre,z-dot(slope,f),slope.x)*b.y
+          +shadowRow(centre+off,z-dot(slope,f)+slope.y,slope.x)*c.y;
+ return dot(band,vec3(a.x,b.x,c.x));
+}
+float directShadow(vec3 p,vec3 n){
+ if(uShadowOn<.5||uIndoor>.5)return 1.;
+ float spacing=uShadowPitch.x;
+ float ca=dot(n,uSun);
+ float incidence=max(.001,abs(ca));
+ float offset=min(.045,spacing*(.09+.31*(1.-incidence)));
+ vec3 v=(uSunMatrix*vec4(p+n*offset,1.)).xyz*.5+.5;
+ float border=max(abs(v.x-.5),abs(v.y-.5))*2.;
+ if(border>.998||v.z>1.0||v.z<0.)return 1.;
+ vec3 tangent=normalize(vec3(uSun.z,0.,-uSun.x));
+ vec3 up=cross(uSun,tangent);
+ float dz=spacing*uShadowPitch.y;
+ vec2 slope=vec2(dot(tangent,n),dot(up,n))*sign(ca)*dz/max(incidence,.21);
+ float depth=v.z-.009*uShadowPitch.y-dz*(.114+.32*(1.-incidence));
+ float res=uLow>.5||uReflection>.5?shTap(v.xy,depth,slope):filteredShadow(v.xy,depth,slope);
+ return mix(res,1.,smoothstep(.80,1.,border));
+}
+// Swatches are stored as display colours. Sum direct light, ground return
+// and open-sky illumination in an approximate linear-light space. The soft
+// shoulder below preserves texture in pale south-facing stone and winter snow.
+vec3 illuminate(vec3 c,vec3 n,vec3 p,float sh,float ao){
+ float up=clamp(n.y*.5+.5,.0,1.);
+ float sun=max(0.,dot(uSun,n));
+ float warm=max(0.,dot(-uSun.xz,n.xz));
+ vec3 bounce=mix(uGround,uAmbient,.24+.76*up);
+ vec3 amb=(.456+.239*up+.058*warm)*mix(bounce,vec3(1.),.194);
+ amb*=1.-.315*uNight;
+ vec3 direct=uDirect*(.957+.224*uEvening)*(1.-.858*uNight);
+ float exposure=sun*sh*mix(.58,1.,ao);
+ // A small diffuse return from sunlit paths on the opposite wall.
+ amb+=uDirect*(.059*warm+.029*(1.-up))*(1.-uNight)*(.54+.46*sh);
+ vec3 lit=c*sqrt(max(vec3(0.),amb*amb*ao*ao+direct*direct*exposure));
+ if(uIndoor>.5){
+  float k=.69+.265*up+.135*max(0.,dot(normalize(vec3(-.23,.6,.5)),n));
+  lit=c*vec3(1.06,1.016,.965)*k;
+ }
+ return lit;
+}
+vec3 rollWhite(vec3 c){
+ vec3 high=max(c-.797,vec3(0.));
+ return c-high*high/(.283+high);
+}
+vec3 air(vec3 col,vec3 p){
+ if(uIndoor>.5)return col;
+ vec3 v=p-cameraPosition;
+ float r=length(v);
+ float ds=clamp(dot(v/max(r,.001),uSun),0.,1.);
+ float sun=ds*ds;sun=sun*sun*ds;
+ float sunset=uEvening*(1.-uNight*.52);
+ float haze=1.-exp(-max(0.,r-6.)*(.00112+.00046*smoothstep(70.,670.,r)+.00076*uNight+.00037*uEvening+.00072*sun));
+ vec3 clouds=mix(uHaze,uHorizon,.20+.47*sun);
+ clouds+=vec3(.061,.007,-.048)*sunset*sun;
+ // Keep blacks legible under the canopy, with cool open shadows. Neutral
+ // concrete stays grey; the warm shift is concentrated in sunlit values.
+ vec3 c=clamp(col,0.,1.);
+ col+=.266*(c-.477)*c*(1.-c)*(1.-.84*uNight);
+ float l=dot(c,vec3(.239,.667,.094));
+ col=mix(col,vec3(l),.052*(1.-.5*uNight));
+ col+=vec3(.013,.017,.024)*(1.-l)*(1.-uNight);
+ return mix(rollWhite(col),clouds,clamp(haze,0.,.997));
+}
+vec3 skyLight(vec3 ray){
+ float u=clamp(ray.y,.0,1.);
+ float ds=clamp(dot(uSun,ray),0.,1.);
+ // Rayleigh and forward scattering are evaluated in the same view
+ // direction for the sky, window reflections and the water fallback.
+ float falloff=exp(-u*3.31);
+ vec3 c=mix(uZenith,uHorizon,falloff);
+ float glow=pow(ds,6.)*.111+pow(ds,34.)*.224+pow(ds,105.)*.249;
+ c+=uDirect*glow*(1.-uNight*.81);
+ float band=exp(-abs(ray.y-.068)*6.32);
+ c+=vec3(.236,.066,-.104)*uEvening*band*pow(ds,2.47);
+ c+=vec3(.097,.092,.073)*(1.-uNight)*u*(1.-u);
+ return c;
+}
+uniform vec4 uFlow;
+uniform sampler2D uCloud;
+vec2 skyUV(vec3 ray){
+ vec2 uv=ray.xz/(1.+max(.0,ray.y));
+ return mat2(uFlow.x,uFlow.y,-uFlow.y,uFlow.x)*uv;
+}
+vec3 cloudColor(vec3 layer,float ds,float y){
+ float gain=1./max(.059,layer.g);
+ float bright=clamp(mix(layer.r,layer.b,uFlow.z)*gain,.0,1.);
+ float soft=sqrt(bright);
+ vec3 white=mix(vec3(.465,.557,.685),vec3(1.071,1.065,1.051),soft);
+ vec3 warm=mix(vec3(.434,.412,.521),vec3(1.237,.915,.663),soft);
+ vec3 dusk=mix(white,warm,uEvening);
+ vec3 dim=mix(vec3(.049,.072,.136),vec3(.213,.272,.371),.64*bright+.35*ds);
+ vec3 puff=mix(dusk,dim,uNight);
+ puff+=uDirect*pow(ds,9.)*(.093+.225*(1.-layer.g))*(1.-uNight);
+ return mix(uHorizon,puff,.41+.59*smoothstep(.116,.503,y));
+}
+float cloudAlpha(float coverage,float y){
+ float alpha=smoothstep(.056,.924,coverage)*(.49+.51*coverage);
+ return alpha*mix(uFlow.w,1.,.43*coverage)*smoothstep(.098,.273,y);
+}
+vec3 skyReturn(vec3 ray){
+ float ds=max(.0,dot(uSun,ray));
+ vec3 c=skyLight(ray);
+ if(ray.y>.084&&uLow<.5&&uReflection<.5){
+  vec3 depth=texture2D(uCloud,.5+.5*skyUV(ray),1.88).rgb;
+  c=mix(c,cloudColor(depth,ds,ray.y),cloudAlpha(depth.g,ray.y)*.89);
+ }
+ return c;
+}
+// Both the terrain plan and the slightly raised direction arrows use the
+// same worn thermoplastic finish. Breaks are stable in world space.
+vec3 wornMark(vec3 paint,vec2 g,vec3 fleck,float distanceToEye){
+ float near=1.-smoothstep(14.,56.,distanceToEye);
+ vec3 wear=texture2D(uGrain,g*vec2(.0037,.0051)).rgb-.5;
+ float abrasion=wear.g+.58*wear.b+.61*fleck.g;
+ float gap=smoothstep(.444,.786,abrasion)*near;
+ float film=.952+.13*wear.r+.181*fleck.b;
+ return mix(paint*film,vec3(.408,.421,.436)*(1.+.33*fleck.r),gap*.88);
+}
+float slim(vec2 uv,vec2 border){vec2 m=smoothstep(border*.42,border+fwidth(uv)*.55,min(fract(uv),1.-fract(uv)));return min(m.x,m.y);}
+vec3 leafPalette(vec3 c,float n){
+ if(uSeason<.5)c=mix(c*vec3(1.11,1.08,.87),vec3(.68,.77,.32),n*.27);
+ else if(uSeason>1.5&&uSeason<2.5)c=mix(c,vec3(.82,.44,.13)*(.72+.51*n),.55*n+.17);
+ else if(uSeason>2.5)c=mix(c,vec3(.56,.62,.58),.55);
+ return c;
+}
+`;
+// Disk projection of the cloud layer with separate inscattering terms for
+// the overhead and low sun. The horizon and zenith both remain continuous.
+const skyMat=makeShader(`varying vec3 v;void main(){v=position;vec4 p=projectionMatrix*modelViewMatrix*vec4(position,1.0);gl_Position=p.xyww;}`,
+sharedGL+`
+varying vec3 v;
+void main(){
+ vec3 ray=normalize(v);
+ vec3 c=skyLight(ray);
+ float y=max(ray.y,0.);
+ float ds=clamp(dot(uSun,ray),0.,1.);
+ vec2 uv=skyUV(ray);
+ vec2 wind=uv*132.+vec2(.034,.008)*uTime;
+ vec2 shear=texture2D(uGrain,wind*.001953125).gb-.5;
+ vec3 layer=texture2D(uCloud,.5+uv*.5+shear*.0017).rgb;
+ float cut=cloudAlpha(layer.g,y);
+ if(cut>.002){
+  vec3 puff=cloudColor(layer,ds,y);
+  c=mix(c,puff,cut*(.974-.21*uNight));
+ }
+ if(uLow<.5&&uReflection<.5){
+  // Fine wind-sheared strands above the lower deck. A warped projection
+  // avoids streaks radiating out from a single point near the horizon.
+  vec2 jet=mat2(.935,.356,-.356,.935)*uv*vec2(8.8,29.2)-uTime*vec2(.003,.002);
+  vec2 bend=texture2D(uGrain,(jet*vec2(.28,.18)+41.3)*.001953125).gb-.5;
+  jet+=bend*vec2(.86,3.067);
+  float cirrus=.52*no(jet)+.305*no(jet*2.24+15.74)+.175*no(jet*5.31-3.1);
+  vec3 haze=mix(uHorizon,vec3(1.),.62*(1.-uNight));
+  c=mix(c,haze,smoothstep(.455,.789,cirrus)*(.171-.079*uNight)*smoothstep(.076,.411,y)*(1.-cut));
+ }
+ c=rollWhite(c);
+ float radius=length(ray-uSun);
+ float moon=1.-smoothstep(.006,.0085,radius);
+ float halo=exp(-radius*(24.+15.*uNight))*(.49-.23*uNight);
+ c+=mix(vec3(1.,.942,.783),vec3(.85,.95,1.),uNight)*(halo+moon*(1.37-.59*uNight))*(1.-.93*cut);
+ if(uNight>.05&&y>.03){
+  vec2 s=ray.xz/(y+.43)*381.;
+  float star=hash12(floor(s));
+  float light=step(.9953,star)*(1.-smoothstep(.03,.39,length(fract(s)-.5)))*(.51+.246*sin(star*97.+uTime*1.411));
+  c+=light*uNight*smoothstep(.05,.36,y)*(1.-cut);
+ }
+ c+=(hash12(gl_FragCoord.xy)-.5)*.003;
+ gl_FragColor=vec4(c,1.);
+}`,{side:T.BackSide,depthWrite:false});
+const sky=new T.Mesh(new T.SphereGeometry(2200,24,12),skyMat);sky.renderOrder=200;sky.frustumCulled=false;scene.add(sky);
+const surfaceVS=`
+attribute vec4 finish;
+varying vec4 vC;
+varying vec3 vN,vP;
+varying vec2 vUV;
+varying float vPane;
+void main(){
+ vec4 p=vec4(position,1.);
+ vec3 norm=normal;
+ vPane=-1.;
+ #ifdef USE_INSTANCING
+ mat3 m=mat3(instanceMatrix);
+ #ifdef BOX_VIEW
+ // One of each pair of opposite faces can face a perspective camera.
+ // Rotate the positive face by a half-turn about a tangent when the
+ // observer is on the other side. The winding and outward normal agree.
+ if(dot(m*normal,cameraPosition-instanceMatrix[3].xyz)<0.){
+  p.xyz*=2.*normal.zxy-1.;
+  norm=-normal;
+ }
+ #endif
+ norm=m*(norm/max(vec3(.000001),vec3(dot(m[0],m[0]),dot(m[1],m[1]),dot(m[2],m[2]))));
+ p=instanceMatrix*p;
+ if(abs(finish.a*255.-5.)<.5){
+  vec2 cell=floor(vec2(dot(instanceMatrix[3].xz,vec2(.31,.29)),instanceMatrix[3].y*.26));
+  vec3 a=fract(vec3(cell.xyx)*vec3(.1031,.11369,.13787));a+=dot(a,a.yzx+19.19);vPane=fract((a.x+a.y)*a.z);
+ }
+ #endif
+ vC=finish;vUV=uv;vN=normalize(mat3(modelMatrix)*norm);
+ vP=(modelMatrix*p).xyz;
+ gl_Position=projectionMatrix*viewMatrix*vec4(vP,1.);
+}`;
+const solidMat=makeShader(surfaceVS,sharedGL+`
+varying vec4 vC;
+varying vec3 vN,vP;
+varying vec2 vUV;
+varying float vPane;
+`+glazingGL+roomIlluminationGL()+`
+void main(){
+ if(uReflection>.5&&vP.y<uClip)discard;
+ vec3 n=normalize(vN);if(!gl_FrontFacing)n=-n;
+ vec3 p=vP, rd=normalize(p-cameraPosition);float ds=length(p-cameraPosition);
+ float m=floor(vC.a*255.+.5);vec3 c=vC.rgb;
+ float st=hash12(floor(vec2(p.x*.28+p.z*.27+.52,p.y*.249+.18)));
+ vec2 uv=(abs(n.y)>.55)?p.xz:vec2(abs(n.x)>.62?p.z:p.x,p.y);
+ vec3 granules=texture2D(uGrain,uv*.116).rgb-.5;
+ float grit=granules.r;
+ float tint=no(uv*.92+2.45)+.33*no(uv*4.6)-.665;
+ float ao=1.,glass=0.,glint=0.,emission=0.;
+ if(m==38.){
+  float s=vUV.x-1.859947,depth=min(s,310.-s);
+  float d=vUV.y,shade=smoothstep(-1.76,12.55,depth);
+  float lamp=.5-.5*cos(s*.85127),pool=lamp*lamp;
+  float bounce=1.,nearWall=0.;
+  if(d<15.){
+   float a=abs(d),aa=clamp(fwidth(d),.014,.26);
+   float divider=abs(abs(a-6.535)-1.745);
+   float solid=1.-smoothstep(.056,.086+aa,abs(a-11.554));
+   float dash=1.-smoothstep(.052,.082+aa,divider);
+   float run=abs(mod(s+1.4,10.)-5.);
+   dash*=max(1.-smoothstep(1.83,2.06,run),1.-smoothstep(16.,18.,abs(depth)));
+   float yellow=1.-smoothstep(.06,.092+aa,abs(a-1.36));
+   float hatch=1.-smoothstep(.224,.266+aa,abs(mod(s-.76*d+1.14,2.94)-1.47));
+   float tyre=abs(abs(mod(a-1.3,3.49)-1.745)-.832);
+   float join=smoothstep(0.,17.,min(s+180.,460.-s));
+   c=mix(vec3(.458,.461,.485),c,join);
+   c*=.968+.236*grit+.092*tint-.128*(1.-smoothstep(.12,.51,tyre));
+   float stroke=max(max(solid,dash),step(a,1.295)*hatch);
+   c=mix(c,vec3(.896,.887,.823),stroke*min(1.,.58+join));
+   c=mix(c,vec3(.938,.688,.248),yellow);
+   nearWall=smoothstep(8.7,11.7,a)+1.-smoothstep(1.5,4.71,a);
+   bounce=1.-.362*smoothstep(11.33,11.79,a);
+   bounce-=.281*(1.-smoothstep(1.2,1.65,a))*smoothstep(-1.2,.15,depth);
+  }else if(d<45.){
+   float a=abs(d-30.);
+   c*=.90+.144*grit+.091*tint;
+   if(a>11.85&&a<12.19){
+    float drain=abs(mod(s,9.14)-4.57);
+    if(drain<.384)c*=.29+.37*step(.52,fract(s*12.5));
+   }
+   bounce=.961-.55*smoothstep(12.35,12.75,a);
+  }else if(d<75.){
+   float h=d-60.,strip=abs(mod(h-.134,1.396)-.698);
+   float joint=abs(fract(s/3.32)-.5);
+   c*=.985+.141*grit+.079*tint-.159*(1.-smoothstep(.041,.063,strip));
+   c*=.592+.408*smoothstep(.07,1.11,h);
+   c*=1.-.148*smoothstep(.494,.499,joint);
+   bounce=1.-.311*smoothstep(4.51,5.44,h);
+   nearWall=smoothstep(1.,4.92,h)*1.95;
+  }else if(d<105.){
+   float a=abs(d-90.);
+   float joint=abs(fract(s/5.17)-.5);
+   c*=.879+.157*grit+.121*tint-.218*smoothstep(.488,.499,joint);
+   nearWall=2.06*(1.-smoothstep(.23,1.52,min(abs(a-11.27),abs(a-2.21))));
+  }else if(d<135.)c*=.96+.122*grit+.092*tint;
+  else{
+   gl_FragColor=vec4(air(c*1.17,p),1.);return;
+  }
+  vec3 colour=c*vec3(.46,.479,.454)*(.827+.184*lamp+.313*pool*nearWall);
+  if(shade<1.){
+   vec3 outer=illuminate(c,n,p,directShadow(p,n),.943);
+   outer*=1.-.242*smoothstep(-1.08,2.62,depth);
+   float arm=.5+.5*cos((depth+15.5)*.19635);
+   outer+=uNight*(vec3(.04,.044,.052)+vec3(.19,.159,.108)*arm*arm*(.55+.45*nearWall));
+   colour=mix(outer,colour,shade);
+  }
+  colour*=bounce;
+  gl_FragColor=vec4(mix(air(colour,p),colour,.6*shade),1.);
+  return;
+ }
+ // Facade grids occupy 20–29. Beds of flowering shrubs and conifers
+ // share their batches with the existing near and far street greenery.
+ if(m>19.5&&m<29.5){
+  vec2 f=fract(vUV);
+  float blockId=floor(dot(n.xz,p.xz)*.476+.356);
+  float seed=hash12(floor(vUV)+vec2(blockId,blockId*.39));
+  float halfW=.306,halfH=.301;
+  if(m==21.){halfW=.334;halfH=.309;}
+  if(m==22.){halfW=.479;halfH=.368;}
+  if(m==23.){halfW=.265;halfH=.322;}
+  vec2 k=abs(f-vec2(.5,.516))-vec2(halfW,halfH);
+  float b=max(k.x,k.y),aa=max(.002,.43*length(fwidth(vUV)));
+  vec3 frameColor=m==22.?vec3(.28,.33,.38):mix(c,vec3(.92,.91,.86),.5);
+  c*=.86+.14*smoothstep(.002,.07,f.y);
+  if(m==23.){vec2 t=uv*vec2(3.3,9.2);t.x+=floor(t.y)*.5;c*=.95+.07*slim(t,vec2(.06,.13));}
+  c=mix(c,frameColor,1.-smoothstep(.016-aa,.016+aa,b));
+  vec3 pane=vec3(.34,.46,.54)*(.72+seed*.46);
+  if(seed>.72&&f.y>.52+(seed-.83)*1.8)pane=mix(pane,vec3(.86,.77,.61),.62);
+  float bar=min(abs(f.x-.5),abs(f.y-.648));
+  if(m==22.)bar=min(bar,abs(abs(f.x-.5)-.24));
+  glass=(1.-smoothstep(-.017-aa,-.017+aa,b))*smoothstep(.005-aa,.015+aa,bar);
+  c=mix(c,pane,glass);st=seed;
+  ao*=.77+.23*smoothstep(-.06,.015,b);
+  ao*=1.-.18*(1.-smoothstep(.016,.065,abs(f.y-(.50-halfH))))*step(k.x,.035);
+  // Reveal thickness in bay coordinates. Keep the glazing grid fixed
+  // under the modelled sill and mullions, including on a rotated side wall.
+  if(uIndoor<.5&&uReflection<.5&&ds<77.){
+   float detail=(1.-smoothstep(33.,77.,ds))*(1.-smoothstep(.026,.084,aa));
+   vec3 tangent=normalize(vec3(vN.z,0.,-vN.x));
+   vec2 oblique=vec2(dot(tangent,rd),rd.y)/max(.265,abs(dot(n,rd)));
+   vec2 shift=oblique*(m==22.?.019:.041);
+   vec2 inside=f-vec2(.5,.516)+shift;
+   vec2 depth=abs(inside)-vec2(halfW,halfH);
+   float face=1.-smoothstep(-.014-aa,-.014+aa,b);
+   float inner=max(depth.x,depth.y);
+   float reveal=face*smoothstep(-.021-aa,-.021+aa,inner);
+   float cover=1.-detail*reveal;
+   glass*=cover;
+   float ledge=smoothstep(.005,.038,depth.y-depth.x)*(1.-step(.0,inside.y));
+   float side=step(depth.y,depth.x)*dot(tangent,uSun)*sign(-inside.x);
+   vec3 inset=frameColor*(.61+.154*side+.37*ledge+.11*granules.g);
+   c=mix(c,inset,1.-cover);
+   float seam=1.-smoothstep(.002,.008+aa,abs(b-.015));
+   float lip=1.-smoothstep(.003,.012+aa,abs(f.y-(.5-halfH)));
+   float under=smoothstep(.002,.024,.49-halfH-f.y)*(1.-smoothstep(.0,.184,.49-halfH-f.y));
+   float trail=smoothstep(.24,.64,no(uv*vec2(22.7,1.96))+.47*tint);
+   float runs=under*trail*(1.-smoothstep(.002,.071,abs(k.x)));
+   c*=1.+detail*(.121*lip*step(k.x,.034)-.159*seam-.177*runs);
+   ao*=1.-detail*(.123*reveal+.122*under*step(k.x,.023));
+  }
+ }else if(m==18.||m==19.){
+  // Stack-bond facing tiles and the narrow, upright courses over windows.
+  // Integrate the 5 mm joints over the pixel footprint. Blend each axis
+  // to its mean coverage independently as the courses go subpixel.
+  vec2 freq=vec2(4.88,16.67);
+  if(m==19.)freq=freq.yx;
+  vec2 grid=uv*freq,foot=max(fwidth(grid),vec2(.0001));
+  vec2 gap=.005*freq,edge=abs(fract(grid+.5)-.5);
+  vec2 seam=clamp((.5*(gap+foot)-edge)/foot,vec2(0.),min(vec2(1.),gap/foot));
+  vec2 weight=1.-smoothstep(vec2(.46),vec2(1.),foot);
+  seam=mix(gap,seam,weight);
+  float amount=seam.x+seam.y-seam.x*seam.y;
+  float variation=(hash12(floor(grid))-.5)*min(weight.x,weight.y);
+  vec3 tile=c*(1.+.175*variation+.048*granules.g);
+  vec3 joint=mix(c*.518,vec3(.41,.388,.36),.35);
+  c=mix(tile,joint,amount);
+  glint=.046*(1.-amount);
+ }else if(m==1.){
+  vec2 u=uv*vec2(3.93,12.54);u.x+=.5*mod(floor(u.y),2.);
+  float k=hash12(floor(u));float rim=slim(u,vec2(.046,.106));
+  float closeUp=1.-smoothstep(.21,.67,length(fwidth(u)));
+  vec2 q=fract(u);
+  float bevel=(smoothstep(.79,.928,q.y)-smoothstep(.928,.994,q.y))*.092
+       -(1.-smoothstep(.103,.204,q.y))*.113;
+  vec3 unit=c*(.907+.173*k+.098*granules.g+.055*tint+bevel);
+  vec3 mortar=mix(c,vec3(.694,.655,.588),.572)*(.837+.172*grit);
+  c=mix(c,mix(mortar,unit,rim),closeUp);
+ }else if(m==0.||m==4.||m==14.){
+  vec2 u=uv*(m==4.?vec2(.65,.65):vec2(.97,1.78));
+  if(m==14.){u=uv*vec2(4.1,6.7);u.x+=.5*mod(floor(u.y),2.);}
+  float rim=1.-slim(u,vec2(.005,.011));
+  float cut=hash12(floor(u))-.5;
+  c*=1.-.19*rim*(1.-smoothstep(.07,.24,length(fwidth(u))))+.047*cut;
+  if(ds<53.&&uLow<.5){
+   vec3 sandGrain=texture2D(uGrain,uv*.141).rgb-.5;
+   float sand=sandGrain.r;
+   float flake=(no(uv*8.+27.)-.5)*.10+(no(uv*2.24)-.5)*.068+.097*sand;
+   float blemish=smoothstep(.749,.936,no(uv*vec2(23.,1.7))+.32*grit);
+   float pores=smoothstep(.334,.593,granules.g-.68*sandGrain.g);
+   float lip=(1.-smoothstep(.008,.037,abs(fract(u.y+.5)-.5)))*(1.-smoothstep(.04,.16,length(fwidth(u))));
+   float highlights=lip*sign(.5-fract(u.y))*.071;
+   c*=1.+(flake-.066*blemish-.116*pores+highlights)*(1.-smoothstep(18.,53.,ds));
+  }
+ }else if(m==34.){
+  // Uninterrupted polished granite on the gym forecourt. The dark mica,
+  // fine feldspar and pores sit at different scales. Use the grain map's
+  // mip levels to keep the oblique view over the top of the cap stable.
+  float fres=pow(clamp(1.-abs(dot(rd,n)),0.,1.),3.);
+  float close=1.-smoothstep(8.,30.,ds);
+  c*=.984+.074*granules.g+.064*no(uv*3.27);
+  if(ds<30.&&uReflection<.5){
+   vec3 crystal=texture2D(uGrain,uv*.509+granules.rb*.003).rgb-.5;
+   float mica=smoothstep(.204,.43,crystal.r-.354*crystal.g);
+   float feldspar=smoothstep(.183,.396,crystal.b+.4*granules.b);
+   c*=1.+close*(.106*crystal.b+.061*crystal.g-.214*mica+.117*feldspar);
+   c+=close*vec3(.038,.016,.012)*crystal.x;
+  }
+  c=mix(c,skyLight(reflect(rd,n)),.019+.124*fres);
+  glint=.117+.056*fres;
+ }else if(m==2.){
+  float knot=no(uv*vec2(1.37,2.52));
+  float grain=no(uv*vec2(1.82,59.)+vec2(.0,knot*3.21));
+  float strand=sin(uv.y*281.+knot*6.1+grain*2.86);
+  float pore=(.5-.5*strand)*(.19+grain)*smoothstep(.25,.64,knot);
+  c*=.847+.226*grain+.132*knot+.056*granules.g-.102*pore*(1.-smoothstep(.14,.68,fwidth(uv.y)*53.));
+ }else if(m==12.||m==15.||m==16.){
+  // Fissures and peeling patches stay continuous around the cylindrical trunk.
+  vec2 cut=vec2(p.x*.765+p.z*.925,p.y);
+  float knot=no(cut*vec2(19.,2.53))+no(cut*vec2(9.,1.12));
+  float scale=no(vec2(cut.x*69.+knot*3.5,cut.y*4.21));
+  float ridged=no(vec2(cut.x*39.-knot*4.,cut.y*1.9));
+  if(m==15.){
+   float patches=no(cut*vec2(5.02,3.67))*.63+no(cut*vec2(18.3,10.8))*.269+.09*scale;
+   vec3 bark=mix(vec3(.33,.312,.259),vec3(.543,.528,.431),smoothstep(.411,.435,patches));
+   bark=mix(bark,vec3(.816,.777,.631),smoothstep(.557,.577,patches));
+   c=mix(bark,c,.248)*(.86+.153*scale+.153*ridged);
+  }else if(m==16.)c*=vec3(1.13,.986,.893)*(.615+.3*scale+.284*ridged+.096*knot);
+  else if(c.g>.696)c*=.813+.119*scale+.094*ridged+.061*knot;
+  else c*=.711+.235*scale+.23*ridged+.078*knot;
+  #ifndef BOX_VIEW
+  // On the two branch templates the grain follows the branch axis,
+  // including near-horizontal arms. Fold the strip at the back seam.
+  if(vUV.x<-.5&&ds<5.&&uLow<.5&&uReflection<.5){
+   vec2 along=vec2(71.*abs(vUV.x+1.5),29.*vUV.y)+.49*cut+vec2(.68*knot,1.21*scale);
+   vec2 grooves=texture2D(uGrain,along*.001953125).rg-.5;
+   float collar=1.-smoothstep(.047,.237,vUV.y);
+   c*=1.+(1.-smoothstep(2.,5.,ds))*(.552*grooves.r+.209*grooves.g-.147*collar);
+  }
+  #endif
+ }else if(m==3.){
+  float fres=pow(clamp(1.-abs(dot(rd,n)),0.,1.),3.);
+  c=mix(c,skyLight(reflect(rd,n)),.081+.178*fres);
+  float rough=.091*granules.g+.058*tint;
+  c*=1.+rough;
+  glint=.261*(1.+rough*1.87);
+ }
+ else if(m==5.||m==17.){glass=1.;if(vPane>-.01)st=vPane;}
+ else if(m==6.)emission=.95;
+ else if(m==31.||m==35.){
+  // The hydrangea and border flower clusters stay small green buds in
+  // spring, bronze seedheads in autumn and dark beneath winter snow.
+  if(uSeason<.5)c=vec3(.408,.553,.273);
+  else if(uSeason>2.5)c=vec3(.337,.334,.246);
+  else if(uSeason>1.5)c=vec3(.564,.436,.277);
+  else if(m==35.&&ds<8.&&uLow<.5&&uReflection<.5){
+   // Four cupped sepals per floret on the summer hydrangeas. Break up
+   // the grid in world space and soften it before it becomes sub-pixel.
+   vec2 q=uv*30.7+texture2D(uGrain,uv*.044).gb*.536;
+   vec2 a=floor(q);
+   float theta=hash12(a+3.48)*1.57;
+   float ca=cos(theta),sa=sin(theta);
+   vec2 r=mat2(ca,-sa,sa,ca)*(fract(q)-.5);
+   vec2 f=abs(r);
+   float l=length(vec2(max(f.x,f.y)-.229,min(f.x,f.y)*1.271));
+   float rim=1.-smoothstep(.132,.256,l),pollen=1.-smoothstep(.023,.109,length(r));
+   float amount=(1.-smoothstep(2.,8.,ds))*(1.-smoothstep(.126,.46,length(fwidth(q))));
+   c=mix(c,c*(.734+rim*.28+hash12(a)*.145)+vec3(.064,.059,.066)*rim+vec3(.32,.28,.19)*pollen,amount);
+  }
+  c*=.98+.132*no(p.xz*5.37)+.081*granules.y;
+ }
+ else if(m==8.||m==30.){
+  // A single planar grid streaks down the sides of an oval. Fade between
+  // the three projections with the actual (inverse scaled) surface normal.
+  vec3 coarse=texture2D(uGrain,vec2(.61*p.x+.83*p.z,p.y+.78*p.x-.47*p.z)*.0063).rgb-.5;
+  float shrubTone=no(p.xz*.137);
+  if(m==8.)c=leafPalette(c,shrubTone);
+  else if(uSeason>2.5)c*=vec3(.86,.88,.96);
+  c*=.986+.211*coarse.x+.238*coarse.b+.126*grit+.067*n.y;
+  if(ds<27.&&uReflection<.5){
+   vec3 q=p*.657+coarse*.023;
+   vec3 w=n*n;w*=w;w/=max(.001,w.x+w.y+w.z);
+   float surface;
+   if(uLow>.5){
+    vec2 facet=w.y>max(w.x,w.z)?q.xz:(w.x>w.z?q.zy:q.xy);
+    surface=texture2D(uGrain,facet).a;
+   }else{
+    vec3 foliage=vec3(texture2D(uGrain,q.zy).a,texture2D(uGrain,q.xz).a,texture2D(uGrain,q.xy).a);
+    surface=dot(foliage,w);
+   }
+   float fade=1.-smoothstep(11.,27.,ds);
+   c*=1.+(surface-.494)*1.036*fade;
+   c+=vec3(.103,.124,.038)*smoothstep(.6,.972,surface)*fade;
+  }
+ }
+ else if(m==7.&&uIndoor<.5&&n.y>.925&&c.r>.766&&c.g>.576&&ds<66.){
+  // Road markings are horizontal, unlike signs and furniture on walls.
+  if(abs(p.y-gradeOf(texture2D(uOcc,mapUV(p.xz))))<.46){
+   c=mix(c,wornMark(c,p.xz,granules,ds),1.-smoothstep(42.,66.,ds));
+   ao=texture2D(uAO,mapUV(p.xz)).r;
+  }
+ }
+ else if(m==9.&&n.y>.83){
+  vec3 rubber=texture2D(uGrain,p.xz*.211).rgb-.5;
+  float worn=no(p.xz*vec2(.413,.182))-.5;
+  c*=.974+.115*worn+.171*rubber.b;
+  c+=.069*granules.g+.058*rubber.r;
+ }
+ else if(m==37.){
+  // The walk outside the south gate has a muted, light centre and flush
+  // shoulders. Keep the assumed joints faint. Signed lateral distance
+  // stays continuous as the path winds or passes under dense crowns.
+  float side=abs(vUV.x);
+  float edge=smoothstep(.699,.707,side);
+  vec2 cut=vec2(vUV.x*2.132+.5,vUV.y*2.452);
+  vec2 aa=max(vec2(.001),fwidth(cut));
+  vec2 sep=.5-abs(fract(cut)-.5);
+  vec2 width=vec2(.005,.006);
+  vec2 joint=(1.-smoothstep(width-.54*aa,width+.54*aa,sep))*min(vec2(1.),2.*width/aa);
+  float fade=1.-smoothstep(9.,32.,ds);
+  float variation=hash12(floor(cut)+vec2(14.63,32.9))-.5;
+  float gritBand=smoothstep(.546,.846,side+.08*tint+.08*grit);
+  c*=.989+.074*granules.g+.059*tint+.032*edge;
+  c*=1.+fade*(.042*variation-.182*max(joint.x,joint.y*(1.-edge)));
+  c-=vec3(.055,.061,.069)*gritBand*(.921+.65*granules.b+1.09*tint);
+  c+=fade*vec3(.028,.023,.018)*granules.r;
+  ao=texture2D(uAO,mapUV(p.xz)).r;
+ }
+ else if(m==32.||m==33.){
+  // vUV follows metres along the kerb, so the running bond takes each
+  // corner with the pavement. Fade the grout before it aliases.
+  vec2 tile=vUV*(m==32.?vec2(4.16667,8.33333):vec2(1.667,2.5));
+  vec2 pixel=max(fwidth(tile),vec2(.002));
+  if(m==32.)tile.x+=.5*mod(floor(tile.y),2.);
+  vec2 d=.5-abs(fract(tile)-.5);
+  vec2 joint=m==32.?vec2(.014,.027):vec2(.005,.008);
+  vec2 smoothGap=1.-smoothstep(joint-.54*pixel,joint+.54*pixel,d);
+  vec2 mortar=smoothGap*min(vec2(1.),2.*joint/pixel);
+  float nearPaver=1.-smoothstep(.29,1.06,max(pixel.x,pixel.y));
+  float change=hash12(floor(tile)+vec2(23.7,17.4))-.5;
+  c*=.987+nearPaver*((m==32.?.112:.059)*change-.271*max(mortar.x,mortar.y));
+  c+=vec3(.005,.001,-.007)*change*nearPaver+.037*granules.g;
+  ao=texture2D(uAO,mapUV(p.xz)).r;
+ }
+ else if(m==10.){
+  c*=.93+.14*no(uv*.55);
+  if(n.y>.927&&c.g>c.r+.054&&ds<53.){
+   // Upright artificial turf catches the light in alternating directions.
+   vec3 fibre=texture2D(uGrain,uv*vec2(.163,.049)).rgb-.5;
+   float closeUp=1.-smoothstep(21.,53.,ds);
+   c*=1.+closeUp*(.281*fibre.r+.102*granules.b+.046*sin(p.x*5.35+fibre.g));
+   c+=vec3(.021,.035,.012)*closeUp*fibre.b;
+  }
+ }
+ if(m!=7.&&m!=6.&&m!=5.)c*=1.+.108*grit+.093*tint;
+ if(uIndoor<.5&&uReflection<.5&&ds<85.&&m!=5.&&m!=6.&&m!=7.){
+  float fade=1.-smoothstep(40.,85.,ds);
+  float h=max(0.,p.y-gradeOf(texture2D(uOcc,mapUV(p.xz))));
+  float dirt=1.-smoothstep(.0,.78+.38*tint,h);
+  float upright=1.-smoothstep(.46,.83,abs(n.y));
+  float age=no(uv*vec2(3.7,.64))-.495;
+  float damp=(.055*age+.128*grit+.087*tint-.217)*dirt;
+  c*=1.+(damp+.072*age)*upright*fade;
+  ao*=1.-.21*(1.-smoothstep(.0,.28,h))*upright*fade;
+ }
+ if(uSeason>2.5&&n.y>.64&&m!=5.&&m!=6.&&uIndoor<.5&&m!=7.)c=mix(c,vec3(.91,.94,.96),.82);
+ float sh=dot(n,uSun)>.001||glass>.003?directShadow(p,n):0.;
+ vec3 o=illuminate(c,n,p,sh,ao);
+ if(uIndoor>.5&&uChamber.x>0.&&abs(p.x-uChamber.x)<38.){
+  o=roomLight(o,p,n,rd,m);glint=0.;
+ }
+ if(glass>.003)o=mix(o,glassTone(c,rd,n,p,st)*(.86+.14*sh),glass*.96);
+ if(m==17.&&uNight>.01){
+  // The sports hall has continuous glazing. Carry the interior galleries
+  // and lighting across the mullions, with parallax behind the curtain wall.
+  float localX=p.x+rd.x*3.6;
+  float localY=p.y+rd.y*3.6;
+  float span=fract((localX+1.45)/5.6),tier=fract((localY+1.22)/4.72);
+  float arc=sin((localX-317.)*.078);
+  float edge=max(.008,.62*fwidth(tier));
+  float rail=smoothstep(.044,.086,abs(tier-.13));
+  rail*=smoothstep(.007,.023,abs(tier-.359));
+  float pier=smoothstep(.019,.066,abs(span-.5));
+  float lamp=1.-smoothstep(.013,.021+edge,abs(tier-.864));
+  lamp*=1.-smoothstep(.28,.37,abs(fract(span+.5)-.5));
+  vec3 glow=mix(vec3(.162,.231,.313),vec3(.793,.65,.421),(.5+.36*arc)*mix(.59,1.,tier));
+  glow*=.48+.47*rail*pier;
+  glow+=vec3(.967,.87,.593)*lamp*.68;
+  o=mix(o,glow,.88*uNight);
+ }
+ if(uNight>.01&&uIndoor<.5&&ds<135.){
+  float layer=max(0.,p.y-gradeOf(texture2D(uOcc,mapUV(p.xz))));
+  o+=pavementLight(p,layer)*(c*.66+.114)*(.64+.36*n.y)*(1.-smoothstep(96.,135.,ds));
+  o+=localLight(p,n,rd,c*(1.-.63*glass),ds,.082+glint*1.28+.65*glass);
+ }
+ if(m==36.){
+  // Dark cast bronze in the shade. Diffuse skylight across the upper
+  // planes and a warm ground return under the shoulders pick out the
+  // relief without a second environment map or an extra drawing pass.
+  vec3 reflected=reflect(rd,n);
+  float top=smoothstep(-.36,.57,reflected.y);
+  float band=smoothstep(-.14,.39,reflected.x)*smoothstep(-.34,.36,reflected.y);
+  float rim=pow(1.-clamp(abs(dot(rd,n)),0.,1.),2.);
+  float rough=.96+.156*granules.g+.069*tint;
+  vec3 bounce=mix(vec3(.054,.034,.021),vec3(.106,.143,.185),top);
+  o+=bounce*(.211+.537*band+.364*rim)*rough*(1.-.882*uNight);
+  o*=rough;
+  glint=.302;
+ }
+ if(glint>.0)o+=uDirect*pow(max(0.,dot(reflect(rd,n),uSun)),24.)*sh*glint;
+ if(emission>.0)o=mix(o,c*1.2+vec3(.1,.06,.0),.18+.82*uNight);
+ gl_FragColor=vec4(air(o,p),1.);
+}`);
+
+
+const shapeBank=new Map();
+function geomOf(type){
+ if(!shapeBank.has(type)){
+  let g;
+  if(type==='b')g=new T.BoxGeometry(1,1,1);
+  else if(type[0]==='o'){let n=+type.slice(1);g=new T.SphereGeometry(1,n,ceilN(n*.61))}
+  else {let [,n,a,b]=type.split(':');g=new T.CylinderGeometry(a/20,b/20,1,+n)}
+  shapeBank.set(type,g);
+ }
+ return shapeBank.get(type);
+}
+function ceilN(n){return Math.ceil(n)}
+// One identity transform owns the visible subset of the static campus. Its
+// objects have no children or scene events. Dynamic meshes use normal add /
+// remove. Compacting this list avoids traversing every campus building on
+// every camera, shadow pass and indoor frame.
+const staticStage=new T.Group();
+staticStage.name='校园固定景物';
+staticStage.matrixAutoUpdate=staticStage.matrixWorldAutoUpdate=false;
+scene.add(staticStage);
+let sceneryIndex=null;
+function staticItem(mesh,lod=0,shade=true){
+ mesh.updateMatrix();mesh.updateMatrixWorld(true);
+ mesh.matrixAutoUpdate=mesh.matrixWorldAutoUpdate=false;
+ mesh.visible=false;sceneryIndex=null;
+ if(shade)mesh.layers.enable(2);
+ if(mesh.isInstancedMesh){if(!mesh.boundingSphere)mesh.computeBoundingSphere()}
+ else mesh.geometry.computeBoundingSphere();
+ const local=mesh.isInstancedMesh?mesh.boundingSphere:mesh.geometry.boundingSphere;
+ const sphere=mesh.userData.localPatch?local.clone().applyMatrix4(mesh.matrixWorld):local,c=sphere.center;
+ savedMeshes.push({obj:mesh,x:c.x,y:c.y,z:c.z,r:sphere.radius,lod});
+}
+function flatGeom(p,n,c,uv,idx){
+ let g=new T.BufferGeometry();
+ g.setAttribute('position',new T.Float32BufferAttribute(p,3));
+ if(n)g.setAttribute('normal',new T.Float32BufferAttribute(n,3));
+ if(c)g.setAttribute('finish',new T.Uint8BufferAttribute(c,4,true));
+ if(uv)g.setAttribute('uv',new T.Float32BufferAttribute(uv,2));
+ if(idx)g.setIndex(idx);
+ return g;
+}
+// Reuse colour and transform buffers for every resolution. Never decimate
+// structural runs (LOD 8), borrowed bicycle parts or handmade silhouettes.
+function roundedDetail(o,original){
+ if(o.kind.startsWith('dut-plant-')&&typeof courtPlantDetail==='function')return courtPlantDetail(o.kind,original);
+ const ball=o.kind[0]==='o',pole=o.kind.startsWith('c:');
+ if((!ball&&!pole)||o.lod===8||o.cycleRef)return;
+ const n=ball?+o.kind.slice(1):+o.kind.split(':')[1];
+ const cache=new Map([[n,original]]);
+ function version(target){
+  const count=min(target,n);
+  if(!cache.has(count)){
+   const master=geomOf(ball?'o'+count:o.kind.replace(/^c:\d+:/,'c:'+count+':'));
+   const g=new T.BufferGeometry();g.index=master.index;g.attributes={...master.attributes};
+   g.setAttribute('finish',original.attributes.finish);cache.set(count,g);
+  }
+  return cache.get(count);
+ }
+ return ball?[original,version(n>=12?9:7),version(n>=12?7:6),version(n>=12?6:5)]:
+             [original,version(n>=16?10:7),version(n>=16?7:5),version(n>=16?6:4)]
+}
+// Split dense decorative runs along their long axis. A lamp post or a
+// distant flowerbed across the road no longer forces every tiny screw on
+// a 96 m block to be submitted. Do not split a guardrail or a borrowable bike.
+function detailParts(o){
+ if(o.count<124||o.cycleRef||o.lod!==1&&o.lod!==2||o.transforms[12]>3800)return [null];
+ const t=o.transforms,out=[];
+ function partition(list,depth){
+  let x0=Infinity,x1=-Infinity,z0=Infinity,z1=-Infinity;
+  for(let i of list){
+   const x=t[i*16+12],z=t[i*16+14];
+   x0=min(x0,x);x1=max(x1,x);z0=min(z0,z);z1=max(z1,z)
+  }
+  const w=x1-x0,h=z1-z0;
+  if(list.length<124||max(w,h)<(list.length>430?24:41)||depth===4){out.push(depth?list:null);return}
+  const axis=w>h?12:14,middle=(w>h?x0+x1:z0+z1)*.5;
+  const a=[],b=[];
+  for(const i of list)(t[i*16+axis]<middle?a:b).push(i);
+  if(!a.length||!b.length){out.push(depth?list:null);return}
+  partition(a,depth+1);partition(b,depth+1)
+ }
+ const ids=new Uint32Array(o.count);for(let i=0;i<ids.length;i++)ids[i]=i;
+ partition(ids,0);return out
+}
+const closedMaterial=makeShader(surfaceVS,solidMat.fragmentShader,{side:T.FrontSide});
+// The box batches are axis-aligned in their own local frames. Keep the
+// three faces with positive normals, letting the vertex shader pick the side.
+// Mirrored transforms still use all six. Shadow depth uses full closed solids.
+const viewBoxMaterial=makeShader(surfaceVS,solidMat.fragmentShader,{side:T.FrontSide,defines:{BOX_VIEW:1}});
+const pairedBoxes=[];
+let boxSides;
+function frontPairs(shape){
+ if(boxSides)return boxSides;
+ const normals=shape.getAttribute('normal'),all=shape.index.array,idx=[];
+ for(let i=0;i<all.length;i+=3){
+  const a=all[i];
+  if(normals.getX(a)+normals.getY(a)+normals.getZ(a)>.5)idx.push(a,all[i+1],all[i+2]);
+ }
+ if(idx.length!==18)throw Error('长方体面索引不匹配');
+ return boxSides=new T.Uint16BufferAttribute(idx,1);
+}
+function fullBoxDepth(full){
+ const index=full?geomOf('b').index:boxSides;
+ for(const geo of pairedBoxes)geo.index=index
+}
+// Primitive batches contain only affine transforms. Work directly on their
+// packed columns and skip already enclosed spheres before the union step.
+// This preserves Three's insertion order, safe outer radius and LOD distances.
+function batchSphere(mesh){
+ const source=mesh.geometry.boundingSphere,center=source.center;
+ const a=mesh.instanceMatrix.array,target=new T.Sphere(),one=new T.Sphere();
+ for(let i=0;i<a.length;i+=16){
+  const sx=a[i]**2+a[i+1]**2+a[i+2]**2,sy=a[i+4]**2+a[i+5]**2+a[i+6]**2;
+  const sz=a[i+8]**2+a[i+9]**2+a[i+10]**2;
+  one.radius=source.radius*sqrt(max(sx,sy,sz));
+  one.center.set(
+   a[i]*center.x+a[i+4]*center.y+a[i+8]*center.z+a[i+12],
+   a[i+1]*center.x+a[i+5]*center.y+a[i+9]*center.z+a[i+13],
+   a[i+2]*center.x+a[i+6]*center.y+a[i+10]*center.z+a[i+14]);
+  const margin=target.radius-one.radius;
+  if(margin>=0&&target.center.distanceToSquared(one.center)<=margin*margin)continue;
+  target.union(one)
+ }
+ mesh.boundingSphere=target
+}
+// Adjacent railings and facade strips often repeat an entire vertex. Keep
+// only the last candidate per slot and compare every attribute bit for bit.
+// A collision can only miss a reuse. Moving bicycles keep their full ranges.
+function compactStaticFaces(q){
+ if(q.count<128||q.cycleRef||q.lod!==0&&q.lod!==8||q.uv&&!(q.uv instanceof Uint8Array))return;
+ const p=new Uint32Array(q.p.buffer),n=q.n,c=new Uint32Array(q.c.buffer);
+ const uv=q.uv&&new Uint16Array(q.uv.buffer);
+ const slots=new Uint32Array(1024),remap=new q.idx.constructor(q.count);
+ let used=0;
+ for(let i=0;i<q.count;i++){
+  const a=i*3,slot=Math.imul((p[a]*17+p[a+1]*7+p[a+2])^c[i],0x9e3779b1)>>>22;
+  const j=slots[slot]-1,b=j*3;
+  if(j>=0&&c[i]===c[j]&&p[a]===p[b]&&p[a+1]===p[b+1]&&p[a+2]===p[b+2]&&
+     n[a]===n[b]&&n[a+1]===n[b+1]&&n[a+2]===n[b+2]&&(!uv||uv[i]===uv[j])){
+   remap[i]=j;continue
+  }
+  if(i!==used){
+   const k=used*3;
+   p[k]=p[a];p[k+1]=p[a+1];p[k+2]=p[a+2];
+   n[k]=n[a];n[k+1]=n[a+1];n[k+2]=n[a+2];
+   c[used]=c[i];if(uv)uv[used]=uv[i]
+  }
+  slots[slot]=used+1;remap[i]=used++
+ }
+ if(used===q.count)return;
+ for(let i=0;i<q.indexCount;i++)q.idx[i]=remap[q.idx[i]];
+ q.count=used
+}
+async function commitGeometry(checkpoint){
+ let done=0,total=batches.size+triBatches.size;
+ // Shared static primitives. Only transforms + a packed colour/material occupy instance buffers.
+ for(let o of batches.values()){
+  if(checkpoint&&!(++done%56))await checkpoint(done/total);
+  const shape=geomOf(o.kind),closed=!o.mirrored&&!o.kind.startsWith('dut-plant-');
+  if(!shape.boundingSphere)shape.computeBoundingSphere();
+  for(const ids of detailParts(o)){
+   const n=ids?ids.length:o.count,g=new T.BufferGeometry();
+   const reuse=o.capacity===n;
+   const finish=ids?new Uint8Array(n*4):reuse?o.finishes:o.finishes.slice(0,n*4);
+   const m=ids?new Float32Array(n*16):reuse?o.transforms:o.transforms.slice(0,n*16);
+   g.index=shape.index;g.attributes={...shape.attributes};g.boundingSphere=shape.boundingSphere;
+   g.setAttribute('finish',new T.InstancedBufferAttribute(finish,4,true));
+   const paired=closed&&o.kind==='b';
+   if(paired){g.index=frontPairs(shape);pairedBoxes.push(g)}
+   // The builder already populated each matrix in GPU order. Avoid writing
+   // a second full set of identities only to overwrite them immediately.
+   const mesh=new T.InstancedMesh(g,paired?viewBoxMaterial:closed?closedMaterial:solidMat,0);
+   mesh.instanceMatrix=new T.InstancedBufferAttribute(m,16);
+   mesh.count=n;
+   if(ids){
+    const rgba=new Uint32Array(finish.buffer),original=new Uint32Array(o.finishes.buffer);
+    for(let i=0;i<n;i++){
+     const source=ids[i];rgba[i]=original[source];
+     for(let j=0;j<16;j++)m[i*16+j]=o.transforms[source*16+j]
+    }
+   }
+   if(o.cycleRef){o.cycleRef.attr=mesh.instanceMatrix;mesh.userData.borrowable=true}
+   if(o.kind[0]==='o'&&typeof hedgeTips!=='undefined')hedgeTips.record(mesh);
+   batchSphere(mesh);
+   staticItem(mesh,o.lod);
+   savedMeshes[savedMeshes.length-1].rounded=roundedDetail(o,g)
+  }
+  o.transforms=o.finishes=null;
+ }
+ batches.clear();
+ for(let q of triBatches.values()){
+  if(checkpoint&&!(++done%64))await checkpoint(done/total);
+  compactStaticFaces(q);
+  const geo=q.geometry();
+  if(q.cycleRef)q.cycleRef.attr=geo.attributes.position;
+  staticItem(new T.Mesh(geo,solidMat),q.lod)
+ }
+ triBatches.clear();
+}
+// Keep double precision for checks at the exact edge of a visibility band.
+// Do not touch the far-away mesh objects when the player takes a step.
+function indexScenery(){
+ const count=savedMeshes.length,info=new Float64Array(count*7),active=new Uint8Array(count);
+ for(let i=0,j=0;i<count;i++,j+=7){
+  const a=savedMeshes[i];
+  info[j]=a.x;info[j+1]=a.y;info[j+2]=a.z;info[j+3]=a.r;
+  info[j+4]=a.tile?-1:a.lod;
+  info[j+5]=a.cellX||0;info[j+6]=a.cellZ||0;
+  active[i]=a.obj.visible?1:0;
+ }
+ return sceneryIndex={info,active,near:count<65536?new Uint16Array(count):new Uint32Array(count)}
+}
+const mirrorRanges=[287,91,47,135,500,250,80,302,222];
+function fitVisible(pos,isMirror=false){
+ let high=pos.y-terrain(pos.x,pos.z),inside=pos.x>4000;
+ let base=quality===0?490:quality>1?1030:757;
+ const saving=visualOptions.conserve;
+ const detail=isMirror?1:(visualOptions.distance||1);
+ const index=sceneryIndex||indexScenery(),last=index.last;
+ const x=pos.x,y=pos.y,z=pos.z;
+ for(let s of lightMeshes)s.visible=!isMirror&&night>.02;
+ // Turning in place changes screen visibility, but not the distance bands.
+ // Reapply lamp visibility above even when the camera stays completely still.
+ if(last&&last.x===x&&last.y===y&&last.z===z&&last.high===high&&last.isMirror===isMirror&&
+    last.quality===quality&&last.detail===detail&&last.saving===saving&&last.season===season)return;
+ index.last={x,y,z,high,isMirror,quality,detail,saving,season};
+ const groveRange=isMirror?125:(saving?79:quality===0?123:quality===1?188:271)*detail;
+ let maxD=isMirror?mirrorRanges:[(saving?374:base)+high*3.3,saving?70:quality===0?104:187,saving?33:quality===0?56:98,quality===0?152:246,max(base+high*4.4,1280.),groveRange+128,quality===0?56:93,quality===0?387+min(max(0,high-12)*2.6,483):730+high*2,quality===0?315:quality===1?395:472];
+ // Do not shorten the bridge, hillside contours or trunk proxy band below
+ // their safe limits. LOD 8 includes long continuous railings and approach paths.
+ if(!isMirror&&detail!==1){
+  for(const i of [1,2,3,6])maxD[i]*=detail;
+  maxD[0]=max(351,maxD[0]*detail);
+  maxD[7]=max(groveRange+128,maxD[7]*detail);
+  maxD[8]=max(315,maxD[8]*detail);
+ }
+ const fidelity=isMirror?1.36:(saving?1.47:quality===0?1:quality===1?.64:.39)/detail;
+ const {info,active,near,anchor}=index,list=staticStage.children;
+ const height2=high*high*.52,grove2=groveRange*groveRange;
+ // A conservative list shared by the normal and mirror passes, still in
+ // scene order. A mesh can only enter if its anchor distance is below the
+ // current range plus its radius and camera travel. Include a little extra
+ // range for changing terrain heights; recheck the exact limits every move.
+ const travel=20;
+ let reuse=anchor&&inside===anchor.inside&&
+  (x-anchor.x)**2+(y-anchor.y)**2+(z-anchor.z)**2<=travel*travel;
+ if(reuse&&!inside)for(let i=0;i<maxD.length;i++){
+  if(abs(maxD[i])>anchor.ranges[i]){reuse=false;break}
+ }
+ if(!reuse){
+  const ranges=maxD.map((d,i)=>max(abs(d),mirrorRanges[i])+12);
+  index.anchor={x,y,z,inside,ranges};index.nearCount=0
+ }
+ const total=reuse?index.nearCount:active.length;
+ let count=0;
+ for(let k=0;k<total;k++){
+  const i=reuse?near[k]:k,j=i*7,cx=info[j],lod=info[j+4];
+  let visible=false,d=0;
+  if(inside){
+   if(!reuse&&cx>4000&&abs(cx-x)<38+travel+1)near[index.nearCount++]=i;
+   visible=cx>4000&&abs(cx-x)<38
+  }else if(cx<4000){
+   const dx=cx-x,dz=info[j+2]-z,dy=info[j+1]-y;
+   d=dx*dx+dz*dz+dy*dy;
+   const limit=lod<0?Infinity:maxD[lod]+info[j+3];
+   // Include both tree resolutions, even if only one passes below.
+   if(!reuse&&(lod<0||d<(index.anchor.ranges[lod]+info[j+3]+travel+1)**2))near[index.nearCount++]=i;
+   visible=d<limit*limit;
+   if(visible&&(lod===5||lod===7)){
+    const far=dist2(x,z,info[j+5],info[j+6])+height2>grove2;
+    visible=far===(lod===7)
+   }
+  }
+  if(!visible){
+   if(active[i]){
+    const obj=savedMeshes[i].obj;
+    obj.visible=false;obj.parent=null;active[i]=0
+   }
+   continue
+  }
+  const a=savedMeshes[i],obj=a.obj;
+  if(!active[i]){active[i]=1;obj.visible=true;obj.parent=staticStage}
+  list[count++]=obj;
+  if(inside)continue;
+  if(a.tile){
+   const b=a.tile;
+   const h=max(0,high*.72-25);
+   const meters2=(max(0,abs(b.x-pos.x)-b.w)**2+max(0,abs(b.z-pos.z)-b.h)**2+h*h)*fidelity*fidelity;
+   const level=meters2<125**2?0:meters2<238**2?1:meters2<462**2?2:meters2<850**2?3:4;
+   a.obj.geometry.index=b.levels[level]
+  }else if(a.bareCount){
+   obj.geometry.drawRange.count=season===3?a.bareCount:a.fullCount;
+  }else if(a.rounded){
+   const edge=max(0,sqrt(d)-a.r)*fidelity;
+   const level=edge>118?3:edge>48?2:edge>17||quality===0&&a.lod!==0?1:0;
+   a.obj.geometry=a.rounded[level]
+  }
+ }
+ list.length=count;
+}
+const lightMeshes=[];
+function bakeStreetLight(){
+ if(uniforms.uStreet.value)return;
+ const w=compactMaps?896:1280,h=round(w*2200/2560);
+ const lights=makeCanvas(w,h),g=projected(lights);
+ g.fillStyle='black';g.fillRect(-1500,-1360,2560,2200);
+ g.globalCompositeOperation='lighter';
+ for(const [x,y,z,r,col] of glows){
+  if(x<-1500||x>1060||z<-1360||z>840||!Number.isFinite(x+y+z+r))continue;
+  const height=y-terrain(x,z);
+  if(height>32||height<-.1)continue;
+  const radius=clamp(.88*height+2.97*r,2.2,22),[a,b,c]=rgb(col);
+  const intensity=clamp((.16+.113*r)*(1.14-.013*height),.074,.54);
+  const blob=g.createRadialGradient(x,z,0,x,z,radius);
+  for(const [t,bri] of [[0,1],[.23,.81],[.56,.31],[.81,.066],[1,0]]){
+   blob.addColorStop(t,'rgba('+a+','+b+','+c+','+intensity*bri+')')
+  }
+  g.fillStyle=blob;g.fillRect(x-radius,z-radius,radius*2,radius*2)
+ }
+ if(typeof sportsFloodlights==='function')sportsFloodlights(g);
+ setU('uStreet',canvasTex(lights,false,1))
+}
+function createGlows(){
+ let a=[],b=[],c=[];
+ for(let [x,y,z,r,col] of glows){a.push(x,y,z);b.push(r);c.push(...rgb(col))}
+ let geo=new T.BufferGeometry();geo.setAttribute('position',new T.Float32BufferAttribute(a,3));geo.setAttribute('strength',new T.Float32BufferAttribute(b,1));geo.setAttribute('hue',new T.Uint8BufferAttribute(c,3,true));
+ const mat=makeShader(`
+  attribute float strength;attribute vec3 hue;varying vec3 vHue;uniform float uNight;uniform float uLevel;
+  void main(){
+   vec4 p=modelViewMatrix*vec4(position,1.);
+   // Bias toward the eye along the ray. The projected glow stays centred
+   // on its bulb, including at the edges of a wide phone camera.
+   p.xyz*=1.-min(.2,.19/max(.15,-p.z));
+   float z=max(.15,-p.z);
+   gl_Position=projectionMatrix*p;gl_PointSize=clamp(uLevel*strength*1.8/z,2.,189.);
+   vHue=hue*(.15+uNight*.7)*(1.-smoothstep(90.,280.,z));}
+ `,`varying vec3 vHue;void main(){float r=length(gl_PointCoord-.5)*2.;gl_FragColor=vec4(vHue,pow(max(0.,1.-r),3.3));}`,
+ {transparent:true,blending:T.AdditiveBlending,depthWrite:false});
+ let pts=new T.Points(geo,mat);scene.add(pts);lightMeshes.push(pts)
+}
+// Identical lettering shares one rectangle even if the model repeats it at
+// every entrance. Sort complete rows before rasterizing to cap GPU memory.
+// Scale the largest plaques first, retaining enough pixels for small notices.
+async function drawSigns(checkpoint){
+ const size=min(maxTex,[2048,3072,4096][textureTier]),pad=3,unique=new Map();
+ const fonts={sans:'"Microsoft YaHei","PingFang SC",sans-serif',kai:'KaiTi,"STKaiti","SimSun",serif',brush:'STXingkai,KaiTi,"STKaiti",serif',serif:'"STZhongsong","SimSun",serif'};
+ for(const it of signs){
+  const {x,y,z,w,h,a,text,style,fg,bg}=it;
+  if(!w||!h||!text)continue;
+  if(![w,h,a,x,y,z].every(Number.isFinite)){console.error('无效铭牌位置',text);continue}
+  const vertical=h>w*1.5&&Array.from(text).length>1;
+  let oh=round(clamp(h*108,36,178)),ow=round(clamp(oh*w/h,42,1160));
+  if(h>w*1.5){oh=round(clamp(text.length*54,60,644));ow=round(clamp(oh*w/h,45,147))}
+  const k=[text,style,ow,oh,vertical].join('\0');
+  let slot=unique.get(k);
+  if(!slot){slot={text,style,ow,oh,vertical,copies:[]};unique.set(k,slot)}
+  slot.copies.push(it);
+ }
+ const order=[...unique.values()].sort((a,b)=>b.oh-a.oh||b.ow-a.ow);
+ function pack(ratio){
+  let x=pad,y=pad,lh=0;
+  for(const item of order){
+   let factor=min(1,ratio*clamp(Math.pow(94/min(item.oh,item.ow),.43),.78,1.67));
+   item.w=max(12,round(item.ow*factor));item.h=max(12,round(item.oh*factor));
+   if(x+item.w+pad>size){x=pad;y+=lh+pad*2;lh=0}
+   item.x=x;item.y=y;x+=item.w+pad*2;lh=max(lh,item.h);
+  }
+  return y+lh+pad;
+ }
+ let height=0,r=1;
+ do{
+  height=pack(r);r*=min(.96,sqrt(size/height)*.978);
+ }while(height>size&&r>.08);
+ if(height>size)throw Error('铭牌图集超出设备范围');
+ height=min(size,Math.ceil(height/4)*4);
+ // Keep only the tallest packed row in RGBA. The final row may include
+ // three extra blank lines from aligning the mask height to four texels.
+ let rowHeight=pad*2+3;
+ for(const slot of order)rowHeight=max(rowHeight,slot.h+pad*2+3);
+ const atlas=makeCanvas(size,rowHeight),ctx=atlas.getContext('2d',{willReadFrequently:true});
+ const data=new Uint8Array(size*height);
+ const list=new Map();
+ // Store the two colours per sign independently of the glyph mask.
+ const sample=makeCanvas(1).getContext('2d',{willReadFrequently:true});
+ const swatches=new Map([[null,[0,0,0,0]]]);
+ function rgba(color){
+  if(color==null)return swatches.get(null);
+  if(!swatches.has(color)){
+   sample.clearRect(0,0,1,1);sample.fillStyle='#fff';
+   sample.fillStyle=typeof color==='number'?'#'+color.toString(16).padStart(6,'0'):color;
+   sample.fillRect(0,0,1,1);swatches.set(color,Array.from(sample.getImageData(0,0,1,1).data))
+  }
+  return swatches.get(color)
+ }
+ let done=0,top=0;
+ const flush=bottom=>maskRows(ctx,data,3,size,height,top,bottom-top,
+  checkpoint&&(()=>checkpoint(.96*done/max(1,order.length))));
+ for(const slot of order){
+  const {x,y,w,h,text,style,vertical}=slot;
+  if(y>top+pad){
+   await flush(y-pad);
+   ctx.clearRect(0,0,size,rowHeight);
+   top=y-pad
+  }
+  if(checkpoint&&!(++done%15))await checkpoint(.96*done/order.length);
+  ctx.save();ctx.translate(x+w/2,y+h/2-top);
+  const chars=Array.from(text);
+  ctx.fillStyle='#fff';ctx.textAlign='center';ctx.textBaseline='middle';
+  let fs=round(min(vertical?w*.89:h*.86,vertical?h*.92/chars.length:w*.98/(chars.length*.97)));
+  fs=max(6,fs);
+  ctx.font=(style==='brush'?'normal ':'bold ')+fs+'px '+(fonts[style]||fonts.sans);
+  if(vertical){for(let i=0;i<chars.length;i++)ctx.fillText(chars[i],0,(i-(chars.length-1)/2)*h/chars.length)}
+  else if(w>h*chars.length*.91&&chars.length>1&&/[\u4e00-\u9fff]/.test(text)){
+   let gap=(w-fs*.96)/(chars.length-1);
+   for(let i=0;i<chars.length;i++)ctx.fillText(chars[i],(i-(chars.length-1)/2)*gap,h*.025)
+  }else ctx.fillText(text,0,h*.027,w*.98);
+  ctx.restore();
+  for(const it of slot.copies){
+   const {x:cx,y:cy,z:cz,w:ww,h:hh,a}=it;
+   const key=batchKey(cx,cz);
+   let entry=list.get(key);if(!entry)list.set(key,entry={p:[],uv:[],idx:[],ink:[],back:[]});
+   const n=entry.p.length/3,ink=rgba(it.fg),back=rgba(it.bg);
+   for(let [u,v] of [[0,0],[1,0],[1,1],[0,1]]){
+    const dz=(it.floor?-1:it.slope||0)*(v-.5)*hh;
+    const px=cx+cos(a)*(u-.5)*ww+sin(a)*dz,pz=cz-sin(a)*(u-.5)*ww+cos(a)*dz;
+    // A path marking faces up. Terrain-relative paint follows a sloping
+    // segment, leaving the height of the original anchor unchanged.
+    const lift=it.floor==='terrain'?terrain(px,pz)-terrain(cx,cz):it.floor?0:(v-.5)*hh;
+    entry.p.push(px,cy+lift,pz);
+    entry.uv.push((x+(it.mirror?1-u:u)*w)/size,1-(y+(1-v)*h)/height);
+    entry.ink.push(...ink);entry.back.push(...back);
+   }
+   entry.idx.push(n,n+1,n+2,n,n+2,n+3);
+  }
+ }
+ shapeStats.plaques=order.length;shapeStats.signTexels=size*height;
+ await flush(height);
+ atlas.width=atlas.height=1;
+ const tex=packedMask(data,size,height,8);
+ const signMat=makeShader(`varying vec2 st;varying vec3 vP;varying vec4 ink,back;
+  attribute vec4 inkColor,backColor;
+  void main(){ink=inkColor;back=backColor;st=uv;vP=position;gl_Position=projectionMatrix*viewMatrix*vec4(vP,1.);}`,sharedGL+`
+  varying vec2 st;varying vec3 vP;varying vec4 ink,back;uniform sampler2D atlas;
+  void main(){
+   // The winding matches the visible face. Compute derivatives before
+   // the alpha test, so letters at the edge of a quad have a stable normal.
+   vec3 n=normalize(cross(dFdx(vP),dFdy(vP)));
+   if(uReflection>.5&&vP.y<uClip)discard;
+   float a=texture2D(atlas,st).r*ink.a;
+   float weight=a+back.a*(1.-a);if(weight<.26)discard;
+   vec3 paint=mix(back.rgb,ink.rgb,a/weight);
+   vec3 lit=paint;
+   if(uIndoor<.5){
+    bool pavement=n.y>.8;
+    float ao=texture2D(uAO,mapUV(vP.xz)).r;
+    float sun=directShadow(vP,n);
+    if(pavement){
+     // Paint on a track follows the grain and the shade of the running surface.
+     float granule=texture2D(uGrain,vP.xz*.216).g;
+     paint*=.89+.15*granule;
+     weight*=.67+.31*smoothstep(.09,.32,granule);
+    }
+    vec3 shade=illuminate(paint,n,vP,sun,pavement?ao:1.);
+    shade+=pavementLight(vP,pavement?0.:2.5)*(paint*.75+.14);
+    // Retain some fill on high-contrast wayfinding and backlit panels.
+    lit=pavement?shade:mix(paint*(1.-uNight*.29),shade,.41-.19*uNight);
+   }
+   gl_FragColor=vec4(air(lit,vP),weight);
+  }`,{uniforms:{...uniforms,atlas:{value:tex}},transparent:true,side:T.FrontSide});
+ for(let item of list.values()){
+  const g=flatGeom(item.p,null,null,item.uv,item.idx);
+  g.setAttribute('inkColor',new T.Uint8BufferAttribute(item.ink,4,true));
+  g.setAttribute('backColor',new T.Uint8BufferAttribute(item.back,4,true));
+  staticItem(new T.Mesh(g,signMat),3,false)
+ }
+}
+let shadowRT,shadowX=1e7,shadowZ=1e7,shadowPreset=-1;
+const sunCam=new T.OrthographicCamera(-115,115,115,-115,1,550);
+sunCam.layers.set(2);
+const shadowMat=new T.MeshDepthMaterial({side:T.DoubleSide,depthPacking:T.BasicDepthPacking,colorWrite:false});
+function refreshShadow(pos,force=false){
+ if(indoor||!visualOptions.shadows){setU('uShadowOn',0);return}
+ const size=min(maxTex,visualOptions.shadowLimit||4096,quality===0?1024:quality===2?4096:2048);
+ if(!shadowRT||shadowRT.width!==size){
+  if(shadowRT)shadowRT.dispose();
+  // Lighting reads only depth. R8 keeps Three's color attachment valid
+  // without reserving a second four-byte 4096² texture on WebGL2.
+  shadowRT=new T.WebGLRenderTarget(size,size,{minFilter:T.NearestFilter,magFilter:T.NearestFilter,
+   format:renderer.capabilities.isWebGL2?T.RedFormat:T.RGBAFormat,depthBuffer:true});
+  shadowRT.depthTexture=new T.DepthTexture(size,size,T.UnsignedIntType);shadowRT.depthTexture.minFilter=shadowRT.depthTexture.magFilter=T.NearestFilter;setU('uTap',1/size);force=true
+ }
+ setU('uShadowOn',1);
+ const h=pos.y-terrain(pos.x,pos.z),span=h>42?min(560,188+h*.8):quality===2?123:quality===0?73:96;
+ const targetX=pos.x,targetZ=pos.z,key=sunSlot*256+season*64+period*12+quality*2+(h>42?1:0);
+ if(!force&&shadowPreset===key&&dist2(shadowX,shadowZ,targetX,targetZ)<(span*.3)**2)return;
+ shadowPreset=key;shadowX=targetX;shadowZ=targetZ;
+ const aim=V3(targetX,terrain(targetX,targetZ)+4,targetZ);
+ sunCam.position.copy(aim).addScaledVector(uniforms.uSun.value,span+195);
+ sunCam.left=-span;sunCam.right=span;sunCam.bottom=-span;sunCam.top=span;sunCam.far=2*span+390;
+ sunCam.lookAt(aim);sunCam.updateProjectionMatrix();sunCam.updateMatrixWorld();
+ const projection=uniforms.uSunMatrix.value;
+ projection.multiplyMatrices(sunCam.projectionMatrix,sunCam.matrixWorldInverse);
+ // Pin the depth grid to the landscape. Crossing a tile boundary while
+ // cycling no longer changes the sampling phase on every railing and leaf.
+ for(const i of [12,13]){
+  const offset=projection.elements[i]*size*.5;
+  sunCam.projectionMatrix.elements[i]+=(round(offset)-offset)*2/size;
+ }
+ sunCam.projectionMatrixInverse.copy(sunCam.projectionMatrix).invert();
+ projection.multiplyMatrices(sunCam.projectionMatrix,sunCam.matrixWorldInverse);
+ uniforms.uShadowPitch.value.set(2*span/size,1/(sunCam.far-sunCam.near));
+ scene.overrideMaterial=shadowMat;
+ fullBoxDepth(true);
+ try{
+  renderer.setRenderTarget(shadowRT);renderer.render(scene,sunCam);renderer.setRenderTarget(null);
+  if(typeof canopyPass==='function')canopyPass(false);
+ }finally{
+  fullBoxDepth(false);scene.overrideMaterial=null;renderer.setRenderTarget(null)
+ }
+ setU('uSunMap',shadowRT.depthTexture);
+}
+

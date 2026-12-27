@@ -1,0 +1,601 @@
+/* Run with node tests/people.cjs. Uses the bundled three.js distribution.
+ * Targets the CPU pose code, independent of browser, camera framerate or server.
+ * Character checks use analytical fixtures. Street checks use the base map.
+ */
+'use strict';
+const assert=require('node:assert/strict');
+const {readFileSync}=require('node:fs');
+const {join}=require('node:path');
+const project=join(__dirname,'..');
+const T=require(join(project,'assets','three.min.js'));
+const source=['avatar','guards','cats','catcalling']
+  .map(name=>readFileSync(join(project,'src',name+'.js'),'utf8')).join('\n');
+const createCast=Function('THREE','roadHash','waters','overlaps','quality',source+
+  '\nreturn {buildAvatars,buildCats,buildGuards,decodeStyle,styleWith,quarrels,studentDyes}'
+);
+const cast=quality=>createCast(T,{at:()=>[]},{},()=>false,quality);
+const {buildAvatars,buildCats,buildGuards,decodeStyle,styleWith,quarrels,studentDyes}=cast(1);
+
+function fixture(floor=()=>0){
+  const scene=new T.Scene(),ticks=[];
+  return {
+    floor,scene,free:()=>true,add:obj=>scene.add(obj),tick:cb=>ticks.push(cb),
+    traffic:{players:[],blocked:()=>false},
+    advance(t,dt,ctx){
+      for(const tick of ticks)tick(t,dt,ctx);
+      scene.updateMatrixWorld(true);
+    }
+  };
+}
+const actor={id:'self',x:0,y:0,z:0,yaw:0,room:'',color:0,extra:0,look:0,action:'idle'};
+const poses=['idle','walk','run','bike','crouch','jump','wave','heart','sit','cheer','photo'];
+function checkSkeletons(root){
+  let n=0;
+  root.updateMatrixWorld(true);
+  root.traverseVisible(obj=>{
+    if(!obj.isSkinnedMesh)return;
+    n++;
+    const g=obj.geometry.attributes;
+    assert(g.position.count>0);
+    assert.equal(g.position.count,g.color.count);
+    assert.equal(g.position.count,g.skinIndex.count);
+    obj.skeleton.update();
+    assert(obj.skeleton.boneMatrices.every(Number.isFinite),obj.name+' pose');
+  });
+  return n;
+}
+
+function preview(){
+  // An isolated studio must never add actors or shadows to the campus.
+  const campus=new Proxy({},{get(_,k){assert.fail('preview accessed world.'+String(k))}});
+  const a=buildAvatars(campus,null,true);
+  let n=0;
+  for(let extra=0;extra<4;extra++)for(let color=0;color<32;color++)for(const action of poses){
+    a.update([{...actor,color,extra,action}],n++/60,1/60);
+    const top=a.top(actor.id);
+    assert(top>1&&top<2.5);
+    assert.equal(!!a.root.getObjectByName('extra')?.visible,extra>0);
+    assert.equal(!!a.root.getObjectByName('bike')?.visible,action==='bike');
+    assert(checkSkeletons(a.root)>0);
+  }
+  assert.equal(n,1408);
+  for(let i=0;i<96;i++){
+    const look=(i*358747+0x7fffff)&0x7fffff;
+    let packed=0;
+    for(const [key,k] of Object.entries(decodeStyle(look)))packed=styleWith(packed,key,k);
+    assert.equal(packed,look);
+    a.update([{...actor,look,extra:i&3,color:i&31,action:poses[i%poses.length]}],i/30);
+    assert(checkSkeletons(a.root)>0);
+  }
+  for(const costume of ['gown','suit','graduate','fresh']){
+    for(const hatAway of [false,true]){
+      a.update([{...actor,costume,hatAway,color:27}],3);
+      assert.equal(a.root.getObjectByName('学士帽').scale.x>.5,costume==='graduate'&&!hatAway);
+      assert.equal(!!a.root.getObjectByName('letter')?.visible,costume==='fresh');
+      checkSkeletons(a.root);
+    }
+  }
+  a.update([]);assert(!a.root.visible);
+  console.log('Preview poses',n,'with 96 additional appearances and 4 photo outfits');
+}
+
+function locomotion(){
+  // 24.6% plane, curved paths, three time steps and a heading wrap at ±π.
+  const gx=.233,gz=-.08,plane=(x,z)=>8+x*gx+z*gz;
+  const b=fixture(plane),a=buildAvatars(b),p={...actor},v=new T.Vector3();
+  let clock=0,legFrames=0,rideFrames=0;
+  const bones=new Map();
+  function frame(dt){
+    clock+=dt;
+    a.update([p],clock,dt);
+    a.root.updateMatrixWorld(true);
+    const body=a.root.getObjectByName('body');
+    if(!bones.size)for(const bone of body.skeleton.bones)bones.set(bone.name,bone);
+    body.skeleton.update();
+    assert(body.skeleton.boneMatrices.every(Number.isFinite),p.action);
+    return body;
+  }
+  function point(name,x=0,y=0,z=0){
+    return new T.Vector3(x,y,z).applyMatrix4(bones.get(name).matrixWorld);
+  }
+  // Test real sole vertices, independent of the contact probes used in-game.
+  let shoeGeometry,indices;
+  function checkShoes(body){
+    if(shoeGeometry!==body.geometry){
+      shoeGeometry=body.geometry;
+      indices=[];
+      const idx=shoeGeometry.attributes.skinIndex;
+      for(let j=0;j<idx.count;j++){
+        if(body.skeleton.bones[idx.getX(j)].name.startsWith('鞋'))indices.push(j);
+      }
+      assert(indices.length>10);
+    }
+    let low=Infinity;
+    for(const i of indices){
+      body.getVertexPosition(i,v).applyMatrix4(body.matrixWorld);
+      low=Math.min(low,v.y-b.floor(v.x,v.z));
+    }
+    assert(low>-.005&&low<.16,'shoe height '+low);
+    if(p.action==='idle')assert(low<.004);
+    legFrames++;
+  }
+  let bank=0,steer=0;
+  for(const action of ['idle','walk','run','bike','fly']){
+    p.action=action==='fly'?'idle':action;
+    p.flying=action==='fly';
+    const speed=({idle:0,walk:1.49,run:5.3,bike:7.43,fly:72})[action];
+    for(let k=0;k<240;k++){
+      const dt=[1/60,1/30,1/22][Math.floor(k/80)];
+      p.look=(Math.floor(k/30)%8)<<10;
+      p.yaw=Math.atan2(Math.sin(k*.045),Math.cos(k*.045));
+      p.x+=Math.sin(p.yaw)*speed*dt;p.z+=Math.cos(p.yaw)*speed*dt;
+      p.y=plane(p.x,p.z)+(p.flying?18:0);
+      const body=frame(dt);
+      if(p.flying){
+        assert.equal(a.root.getObjectByName('同学脚下的影子').count,0);
+        assert(point('手1').distanceTo(point('手-1'))>1);
+        assert(a.top(p.id)>p.y+1);
+      }else if(action==='bike'){
+        for(const sign of [-1,1]){
+          const shoe=point('鞋'+sign,0,-.0905,.048);
+          const pedal=point(sign<0?'左踏板':'右踏板',0,.0195,0);
+          assert(shoe.distanceTo(pedal)<.0001,'foot left pedal');
+          const grip=point('转向柱',sign*.219,.907,.386);
+          assert(grip.distanceTo(point('手'+sign))<.0001,'hand left grip');
+        }
+        for(const name of ['前轮','后轮']){
+          // Minimum plane distance of a circle after steering, pitch and roll.
+          const w=point(name),e=bones.get(name).matrixWorld.elements;
+          const y=e[5]-gx*e[4]-gz*e[6],z=e[9]-gx*e[8]-gz*e[10];
+          const gap=w.y-plane(w.x,w.z)-.317*Math.hypot(y,z);
+          assert(Math.abs(gap)<.004,'wheel clearance '+gap);
+        }
+        steer=Math.max(steer,Math.abs(bones.get('转向柱').rotation.y));
+        bank=Math.max(bank,Math.abs(body.parent.rotation.z));
+        rideFrames++;
+      }else checkShoes(body);
+    }
+  }
+  assert(steer>.2&&steer<.42);
+  assert(bank>.1&&bank<.19);
+  b.floor=x=>.158*Math.min(13,Math.max(0,Math.floor(x/.334)));
+  Object.assign(p,actor,{action:'walk',flying:false});
+  for(const direction of [1,-1])for(let i=0;i<=150;i++){
+    p.x=direction===1?i*.04-1:5-i*.04;p.yaw=direction*Math.PI/2;
+    const h=b.floor(p.x,p.z);
+    p.y=i?p.y+(h-p.y)*(1-Math.exp(-.025*32)):h;
+    checkShoes(frame(.025));
+  }
+  console.log('Grounded frames',legFrames,'riding',rideFrames,'flying',240);
+}
+
+function handlebars(){
+  const b=fixture(),a=buildAvatars(b),grip=a.handlebar,mesh=grip.children[0];
+  const camera=new T.PerspectiveCamera(61,1,.045,500),v=new T.Vector3(),c=new T.Color();
+  const {color,position}=mesh.geometry.attributes;
+  grip.visible=true;
+  let views=0;
+  for(const aspect of [.461,1.57,2.19])for(const fov of [46,64,88]){
+    camera.aspect=aspect;
+    camera.fov=fov;
+    camera.updateProjectionMatrix();
+    for(let k=0;k<8;k++){
+      const person={...actor,color:k,look:k<<7|k<<13,action:'bike'};
+      b.advance(views/30,1/30,{camera,person});
+      let visible=0,skin=0;
+      for(let i=0;i<position.count;i++){
+        if(c.fromBufferAttribute(color,i).getHex()!==studentDyes.skin[k])continue;
+        skin++;
+        v.fromBufferAttribute(position,i).applyMatrix4(mesh.matrixWorld).project(camera);
+        if(Math.abs(v.x)>1||Math.abs(v.y)>1)continue;
+        assert(Math.abs(v.z)<=1,'handlebar near clipping');
+        visible++;
+      }
+      assert(skin>0&&visible>skin*.5,'hands outside field of view');
+      views++;
+    }
+  }
+  console.log('First-person handlebar views',views);
+}
+
+function classroom(){
+  const b=fixture(),a=buildAvatars(b);
+  for(let height=0;height<8;height++){
+    a.update([{...actor,action:'sit',studying:true,look:height<<10}],1);
+    checkSkeletons(a.root);
+    const hand=a.root.getObjectByName('手1').getWorldPosition(new T.Vector3());
+    assert(Math.abs(hand.y-.904)<.018&&Math.abs(hand.z-.372)<.033);
+  }
+  const crowd=Array.from({length:54},(_,i)=>({
+    ...actor,id:i,x:i%8-4,z:Math.floor(i/8)+3,color:i%32,action:'sit',studying:true
+  }));
+  const camera=new T.PerspectiveCamera(62,1.5,.05,200);
+  for(const z of [0,47,0]){
+    camera.position.set(0,1.65,z);
+    b.advance(1,.016,{camera,night:0});
+    a.update(crowd,1,.016);
+    assert.equal(checkSkeletons(a.root),50);
+    assert.equal(b.traffic.players.length,50);
+    assert.equal(a.root.getObjectByName('同学脚下的影子').count,150);
+  }
+  // Low graphics quality must keep every reader, while reducing the
+  // geometry of distant desks. Zooming in should bring the detail back.
+  const low=fixture(),students=cast(0).buildAvatars(low);
+  function triangles(root){
+    let n=0;
+    root.traverseVisible(o=>{if(o.isSkinnedMesh)n+=o.geometry.index.count/3});
+    return n;
+  }
+  const normal=triangles(a.root);
+  const light=a.root.getObjectByName('body').material.emissive;
+  b.advance(1,.016,{camera,night:1});
+  assert(light.r>0&&light.g>0&&light.b>0);
+  b.advance(1,.016,{camera,night:0});
+  assert.equal(light.getHex(),0);
+  low.advance(1,.016,{camera,night:0});
+  students.update(crowd,1,.016);
+  assert.equal(checkSkeletons(students.root),50);
+  const compact=triangles(students.root);
+  assert(compact<normal);
+  camera.fov=19;
+  students.update(crowd,1.016,.016);
+  assert(triangles(students.root)>compact);
+  const rigs=new Set();
+  a.root.traverse(m=>{if(m.isSkinnedMesh)rigs.add(m.skeleton)});
+  assert.equal(rigs.size,50);
+  a.update([]);assert.equal(b.traffic.players.length,0);
+  a.root.traverse(m=>assert(!m.isBone&&!m.isSkinnedMesh,'empty room updates hidden rigs'));
+  a.update(crowd,1.032,.016);
+  assert.equal(checkSkeletons(a.root),50);
+  a.root.traverseVisible(m=>{if(m.isSkinnedMesh)assert(rigs.has(m.skeleton),'lost a pooled rig')});
+  console.log('Study positions at 8 heights and a 50-student room');
+}
+
+function gates(){
+  const b=fixture(),guards=buildGuards(b);
+  assert.equal(guards.length,9);
+  assert.equal(new Set(guards.map(g=>g.id)).size,guards.length);
+  for(const gate of ['west','south','north','east']){
+    const staff=guards.filter(g=>g.gate===gate);
+    assert(staff.length>=2);
+    const {x,z}=staff[0],ctx={x,z:z+3,h:1.66,season:1};
+    for(const g of staff)g.hello();
+    b.advance(.1,.1,ctx);
+    assert(staff.every(g=>g.duty==='salute'));
+    ctx.season=3;
+    for(let k=2;k<=20;k++)b.advance(k/10,.1,ctx);
+    assert(staff.every(g=>g.duty==='wave'));
+    assert(checkSkeletons(b.scene)>=staff.length);
+  }
+  console.log('Gate greetings and uniforms',guards.length);
+}
+
+function calls(){
+  const b=fixture();
+  const spots=Array.from({length:18},(_,i)=>({name:'cat'+i,x:i*64,z:0,kind:i%8}));
+  const cats=buildCats(b,spots);
+  let n=0;
+  for(const {i,j} of quarrels){
+    const [x,z]=cats.loc(i),other=cats.loc(j);
+    for(let k=0;k<250;k++){
+      const level=Math.sin(.115*k);
+      const site=cats.duet(i,j,k*.05,Math.max(0,level),Math.max(0,-level),12);
+      assert(site);
+      b.advance(k*.05,.05,{x,z:z+1.8,h:.59});
+      assert.equal(checkSkeletons(b.scene),2);
+      assert.equal(b.traffic.cats.length,2);
+      n++;
+    }
+    cats.duet(-1);
+    assert.deepEqual(cats.loc(i),[x,z]);
+    assert.deepEqual(cats.loc(j),other);
+  }
+  console.log('Cat pairs',quarrels.length,'frames',n);
+}
+
+
+function ambientCrowd(){
+  // An isolated block of parallel streets fits entirely within the active
+  // traffic radius. Position changes must never choose a new subset of NPCs.
+  const options={},b=fixture();
+  b.g=()=>0;
+  b.data={roads:Array.from({length:9},(_,i)=>({
+    id:700+i,w:8.2,p:[[1935,(i-4)*12],[2065,(i-4)*12]]
+  }))};
+  b.traffic.walkers=[];
+  const script=readFileSync(join(project,'src','life.js'),'utf8');
+  const scene=Function('THREE','visualOptions','B',script+
+    "\nlet activeScene='walk';buildLife(B);return s=>{activeScene=s}")(T,options,b);
+  const jackets=b.scene.getObjectByName('外套'),wings=b.scene.getObjectByName('海鸥翼根');
+  const sample=(crowd,x,z,t)=>{
+    options.crowd=crowd;
+    b.advance(t,.02,{x,z,h:8,night:0,season:1});
+    const ids=[];
+    for(let i=0;i<jackets.count;i++){
+      // A person's height and clothes stay fixed as the skeleton turns.
+      const y=16*i+4,m=jackets.instanceMatrix.array,c=jackets.instanceColor.array;
+      ids.push([Math.hypot(m[y],m[y+1],m[y+2]).toFixed(6),...c.subarray(3*i,3*i+3)].join('/'));
+    }
+    const pairs=[];
+    if(x===2000){
+      const walkers=b.traffic.walkers;
+      assert.equal(walkers.length,ids.length);
+      for(let i=1;i<walkers.length;i++){
+        const p=walkers[i-1],q=walkers[i];
+        if(p.role!==0||q.role!==0||p.speed!==q.speed||p.yaw!==q.yaw)continue;
+        if(Math.abs(Math.hypot(p.x-q.x,p.z-q.z)-.81)<.001)pairs.push([ids[i-1],ids[i]]);
+      }
+      pairs.sort();
+    }
+    return {ids:ids.sort(),pairs,birds:wings.count,riders:b.traffic.walkers.filter(p=>p.role===1).length,
+      luggage:b.traffic.walkers.filter(p=>p.luggage).length};
+  };
+  const levels=[.25,.5,.75,1];
+  const roads=levels.map(n=>sample(n,2000,0,3));
+  const track=levels.map(n=>sample(n,202,276,3));
+  assert(roads[3].pairs.length>0);
+  for(const [i,level] of levels.entries()){
+    for(const [p,q] of roads[3].pairs){
+      assert.equal(roads[i].ids.includes(p),roads[i].ids.includes(q),'separated walking companions');
+    }
+    assert.deepEqual(sample(level,2000,0,4.2),roads[i],'road cohort flicker');
+    const runners=sample(level,202,276,4.2);
+    assert.deepEqual(runners.ids,track[i].ids,'track cohort flicker');
+    assert.equal(track[i].birds,track[3].birds,'seagulls must not be thinned');
+    assert.equal(sample(level,-91.21,159.24,3).luggage,2,'lost a new arrival');
+    for(const block of [roads,track]){
+      const now=block[i].ids;
+      assert(now.length>0);
+      if(i){
+        assert(now.length>block[i-1].ids.length);
+        assert(block[i-1].ids.every(id=>now.includes(id)),'density replaced a retained person');
+      }
+    }
+    if(i)assert(roads[i].riders>roads[i-1].riders);
+  }
+  assert.deepEqual(sample(undefined,2000,0,3),roads[3]);
+  scene('ride');
+  assert.deepEqual(sample(.25,2000,0,3),roads[3],'arrival film thinned');
+  assert.deepEqual(sample(.25,202,276,3),track[3]);
+  console.log('Crowd levels',roads.map(m=>m.ids.length),'including riders',roads.map(m=>m.riders),
+    'runners',track.map(m=>m.ids.length));
+}
+
+function sidesteps(){
+  // Trigger both a wide sidestep and a reversal on an otherwise empty
+  // approach. Check the final body position after all steering passes.
+  const code=readFileSync(join(project,'src','life.js'),'utf8');
+  const dt=.082,ctx={x:2000,z:-8,h:1.68,night:0,season:1};
+  const d=(p,q)=>Math.hypot(p.x-q.x,p.z-q.z);
+  function approach(){
+    const b=fixture();
+    b.g=()=>0;
+    b.data={roads:[{id:705,w:8.2,p:[[1935,0],[2065,0]]}]};
+    b.traffic.walkers=[];
+    Function('THREE','B',code+'\nbuildLife(B)')(T,b);
+    b.advance(8,dt,ctx);
+    const list=b.traffic.walkers;
+    const p=list.find(a=>a.role===0&&Math.abs(a.x-2000)<58&&
+      Math.abs(Math.cos(a.yaw))<.01&&list.every(v=>v===a||d(a,v)>4));
+    assert(p,'no walker on test street');
+    const u=Math.sin(p.yaw),v=Math.cos(p.yaw);
+    return {b,p,u,v};
+  }
+  for(const width of [1.66,3.8]){
+    const {b,p,u,v}=approach();
+    b.traffic.nearby=[{x:p.x+u*1.76,y:p.y,z:p.z+v*1.76,half:.62,width,u,v,speed:0}];
+    b.advance(8+dt,dt,ctx);
+    const q=b.traffic.walkers.reduce((a,b)=>d(p,a)<d(p,b)?a:b);
+    const angle=q.yaw-p.yaw,turn=Math.abs(Math.atan2(Math.sin(angle),Math.cos(angle)));
+    const shift=Math.abs((q.x-p.x)*v-(q.z-p.z)*u);
+    console.log('Sidestep',width,shift.toFixed(3),turn.toFixed(3));
+    assert(d(p,q)<.24&&turn<.45,'abrupt lateral or heading change');
+    if(width<2)assert(shift>.05,'ignored obstacle');
+    else assert(turn>.3,'failed to start turning at closed end');
+  }
+
+  // As the walker passes a tree, a second obstacle briefly blocks the
+  // next step. The recently chosen shoulder must still be occupied.
+  const {b,p,u,v}=approach();
+  const target=14*p.speed*dt;
+  for(let i=1;i<22;i++){
+    b.free=(x,z,r)=>{
+      const along=(x-p.x)*u+(z-p.z)*v-target;
+      const across=(x-p.x)*v-(z-p.z)*u;
+      return Math.hypot(along,across)>.306+r&&
+        (i!==14||Math.hypot(along-1.14,across+.68)>.13+r);
+    };
+    b.advance(8+i*dt,dt,ctx);
+    const next={x:p.x+i*p.speed*dt*u,z:p.z+i*p.speed*dt*v};
+    const q=b.traffic.walkers.find(w=>d(next,w)<1.8);
+    assert(q,'pedestrian vanished beside a trunk at step '+i);
+    assert(b.free(q.x,q.z,.282),'pedestrian inside obstacle');
+  }
+}
+
+function cycleBrake(){
+  // A bicycle meeting a blocked lane must pivot before riding back. Keep
+  // the roadblock live while checking the restart curve and heading.
+  const b=fixture(),dt=.082,ctx={x:2000,z:12,h:1.68,night:0,season:1};
+  b.g=()=>0;
+  b.data={roads:[{id:705,w:8.2,p:[[1935,0],[2065,0]]}]};
+  b.traffic.walkers=[];
+  const code=readFileSync(join(project,'src','life.js'),'utf8');
+  Function('THREE','B',code+'\nbuildLife(B)')(T,b);
+  b.advance(8,dt,ctx);
+  const rider=()=>b.traffic.walkers.find(q=>q.role===1);
+  const p=rider();
+  assert(p&&Math.abs(p.x-2000)<60);
+  const u=Math.sin(p.yaw),v=Math.cos(p.yaw);
+  b.traffic.nearby=[{x:p.x+u*2.98,y:p.y,z:p.z+v*2.98,half:.43,width:4.62,u,v,speed:0}];
+  let pivot;
+  for(let i=1;i<=13;i++){
+    b.advance(8+i*dt,dt,ctx);
+    const q=rider();
+    assert(q);
+    if(i===1)pivot=q;
+    const dist=Math.hypot(q.x-pivot.x,q.z-pivot.z);
+    if(i>=2&&i<=5)assert(dist<.02&&q.speed<.01,'rider rolled backwards around a roadblock');
+    if(i===7)assert(q.speed>0&&q.speed<p.speed,'missing bicycle restart ramp');
+    if(i===13)assert(dist>1&&Math.cos(q.yaw-p.yaw)<-.9,'failed to complete the turn');
+  }
+}
+
+function bridgeWalkers(){
+  // Keep the raw ground, the actual stepped deck and both OSM sections.
+  // On the north landing the deck is ~6 m above the road underneath it.
+  const script=['core','streets','life']
+    .map(name=>readFileSync(join(project,'src',name+'.js'),'utf8')).join('\n');
+  const data=require(join(project,'assets','world.json'));
+  const world={...data,roads:data.roads.filter(r=>r.id===31305886||r.id===759760164)};
+  const {B,ticks}=Function('THREE','WORLD','cycleRecord',script+
+    `;
+    indexCampusRoads();
+    dagongBridge(B);
+    B.traffic={nearby:[],players:[],walkers:[]};
+    buildLife(B);
+    return {B,ticks};`
+  )(T,world,null);
+  const ctx={x:82,z:-795,h:24,night:0,season:1};
+  const step=.083;
+  let previous=[],north=0,south=0,span=0,rise=0,shift=0,covered=null;
+  function frame(i){
+    for(const tick of ticks)tick(i*step,step,ctx);
+    return B.traffic.walkers.slice();
+  }
+  for(let i=0;i<1970;i++){
+    const walkers=frame(i);
+    assert.equal(walkers.length,2,'lost a walker at step '+i);
+    for(const w of walkers){
+      assert(Number.isFinite(w.x+w.y+w.z+w.yaw));
+      north+=w.z< -841;
+      south+=w.z> -756;
+      span+=w.y>25.7;
+      if(!covered&&w.z< -804&&w.z> -809&&w.y>25)covered={...w,i};
+      if(!previous.length)continue;
+      const d=v=>Math.hypot(w.x-v.x,w.z-v.z);
+      const p=previous.reduce((a,b)=>d(a)<d(b)?a:b);
+      shift=Math.max(shift,d(p));
+      rise=Math.max(rise,Math.abs(w.y-p.y));
+    }
+    previous=walkers;
+  }
+  console.log('Bridge landings',north,south,'span',span,'peak rise',rise.toFixed(3),'horizontal',shift.toFixed(3));
+  assert(north>0&&south>0&&span>0,'did not reach both landings');
+  assert(rise<.25,'stepped off the edge of the bridge');
+  assert(shift<.29,'abrupt pavement jump');
+  // A car directly below a pedestrian should never force a detour.
+  const {x,y,z,i}=covered;
+  const car={x,z,y:y-6,u:1,v:0,half:2.3,width:1.14,speed:0};
+  B.traffic.nearby=[car];
+  const same=w=>Math.hypot(x-w.x,z-w.z)<.02&&Math.abs(w.y-y)<.02;
+  assert(frame(i).some(same),'vehicle below bridge blocked deck');
+  car.y=y;
+  assert(!frame(i).some(same),'vehicle sharing deck did not block');
+}
+
+function streets(){
+  // Use the project's road index, raw elevation and real minibus. Buildings,
+  // passengers and adjusted grades are checked separately in the game.
+  const script=['core','mobility','bus','life']
+    .map(name=>readFileSync(join(project,'src',name+'.js'),'utf8')).join('\n');
+  const world=require(join(project,'assets','world.json'));
+  let led='',cameraFrames=0;
+  const document={createElement:()=>({getContext:()=>({
+    fillText(value){led=value},fillRect(){}
+  })})};
+  const gaze=(...v)=>{assert(v.every(Number.isFinite));cameraFrames++};
+  const {service,free,scene,ticks,B}=Function('THREE','WORLD','document','gaze','cycleRecord',script+
+    `;
+    indexCampusRoads();
+    B.traffic={blocked:()=>false,nearby:[],players:[],walkers:[]};
+    buildLife(B);
+    return {service:buildCampusBus(B),free:passable,scene,ticks,B};`
+  )(T,world,document,gaze,null);
+  const stops=service.stops;
+  assert.equal(stops.length,12);
+  const board=(s,dir)=>{
+    assert(service.board(s.id,dir));
+    assert(!service.board(s.id,dir));
+    const pose=service.sample();
+    assert(led.includes(s.name));
+    assert.equal(pose.station,s.name);
+    assert(!pose.arrived);
+    return pose;
+  };
+  const leave=()=>{
+    const p=service.leave();
+    assert(Number.isFinite(p.x+p.y+p.z+p.yaw)&&free(p.x,p.z));
+    assert(!service.active);
+    assert.equal(service.sample(),null);
+  };
+  for(const dir of [-1,1]){
+    for(const s of stops){
+      const pose=board(s,dir);
+      assert(service.skip());
+      assert.equal(service.sample().station,pose.next);
+      leave();
+      board(s,dir);
+      for(let k=0;k<18;k++)service.sample(.5);
+      leave();
+    }
+    const order=dir>0?stops:[...stops].reverse();
+    board(order[0],dir);
+    const stations=new Set();
+    let progress=0;
+    for(let k=0;k<1600;k++){
+      const p=service.sample(.5,Math.sin(k*.08),.15);
+      assert(p.speed>=0&&p.speed<=7.4);
+      assert(p.progress>=progress&&p.progress<=1);
+      progress=p.progress;
+      stations.add(p.station);
+      if(p.arrived)break;
+    }
+    assert.equal(progress,1);
+    assert.deepEqual([...stations],order.map(s=>s.name));
+    assert(!service.skip());
+    leave();
+  }
+  console.log('Minibus stops',stops.length,'camera samples',cameraFrames);
+
+  const life=scene.getObjectByName('校园日常');
+  const camera=new T.PerspectiveCamera(63,1.61,.05,244);
+  let riders=0,walkers=0;
+  for(const [x,z,X,Z] of [[-213,-29,-340,-21],[-99,161,-71,154],[135,-183,136,134]]){
+    const yaw=Math.atan2(X-x,z-Z),y=B.floor(x,z);
+    const person={x,y,z,yaw,action:'bike',speed:5};
+    const ctx={x,z,h:y+1.66,person,camera,night:0,season:1};
+    camera.position.set(x,ctx.h,z);
+    camera.lookAt(X,B.floor(X,Z)+1,Z);
+    for(let i=0;i<52;i++){
+      if(i===5)B.traffic.ringBell(person);
+      for(const tick of ticks)tick(i*.065,.065,ctx);
+      for(const p of B.traffic.walkers){
+        if(p.role===1)riders++;
+        else walkers++;
+        assert(Number.isFinite(p.x+p.y+p.z+p.yaw));
+        const f=(p.x-x)*Math.sin(yaw)-(p.z-z)*Math.cos(yaw);
+        const u=(p.x-x)*Math.cos(yaw)+(p.z-z)*Math.sin(yaw);
+        assert(f<0||f>2.21||Math.abs(u)>.39,'rider path obstructed');
+      }
+      for(const m of life.children){
+        assert(m.count<=m.instanceMatrix.count);
+        if(i%9===0)assert(m.instanceMatrix.array.subarray(0,m.count*16).every(Number.isFinite));
+      }
+    }
+  }
+  assert(riders>0&&walkers>0);
+  console.log('Street samples',walkers,'walking,',riders,'riding');
+}
+
+preview();
+locomotion();
+handlebars();
+classroom();
+gates();
+calls();
+ambientCrowd();
+sidesteps();
+cycleBrake();
+bridgeWalkers();
+streets();

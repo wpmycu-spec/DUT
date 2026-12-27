@@ -1,0 +1,154 @@
+// Deterministic scheduler tests. Synthetic times check decisions, not device FPS.
+'use strict';
+const fs=require('node:fs'),path=require('node:path'),vm=require('node:vm');
+const assert=require('node:assert/strict');
+const file=fs.readFileSync(path.join(__dirname,'../src/main.js'),'utf8');
+const methods=file.slice(file.indexOf('const metrics='),file.indexOf('function dispatched('))
+  +'\n'+file.slice(file.indexOf('let lastSaveTime='),file.indexOf('function sceneLoop('));
+function simulated({fps=0,tier=1,auto=false,scale=1,touch=false,online=false}={}){
+ let draws=0,forced=0,sends=0,disposed=0,uiFrames=0,t=0,largestStep=0,worldTime=0;
+ const target=(width)=>({width,dispose:()=>disposed++});
+ const context=vm.createContext({
+  profile:{frames:fps,quality:tier,autoQuality:auto,statsView:false,scale,shadows:true,reflections:true,meadows:true},
+  quality:tier,thinDevice:touch,maxTex:4096,visualOptions:{},renderScale:scale,shadowRT:target(4096),
+  mirrorBuffer:target(960),shadowPreset:0,mirrorTime:0,performance:{now:()=>t},
+  max:Math.max,min:Math.min,resize(){},clearTimeout,document:{hidden:false},
+  screenCanvas:{width:460,height:390},renderer:{info:{render:{calls:104,triangles:35000}}},
+  camera:{position:{}},fieldRun:null,finished:true,creator:null,panelKey:'',mode:null,
+  nowChatting:false,dragging:null,elapsed:0,activeScene:'walk',pluginList:[],introState:{paused:false},
+  net:{status:()=>({state:online?'open':'offline',online}),update(){sends++}},
+  localAvatar(){},setU(){},updateHUD(){},evaluateAwards(){},saveProgress(){},refreshCommunity(){},
+  tickActivities(){},updateDebate(){},drawCreator(){uiFrames++},
+  travelSteps(dt){largestStep=Math.max(largestStep,dt)},
+  renderWalk(dt,force){draws++;if(force)forced++},
+  filmFrame(dt){worldTime+=dt;draws++}
+ });
+ const api=vm.runInContext(methods+'\napplyQuality();({metrics,sceneStep,applyQuality,queueDraw,frameGoal});',context);
+ function frames(n,ms){for(let i=0;i<n;i++)api.sceneStep(t+=ms)}
+ return {api,context,frames,stats:()=>({draws,forced,sends,disposed,largestStep,uiFrames,worldTime})}
+}
+// Keeping the letter open on a high refresh display or scrubbing a paused
+// film generates many immediate redraws. None may charge future play time.
+for(const hz of [60,90,120,144,165]){
+ for(const fps of [24,30,45,60]){
+  const s=simulated({fps}),{context:c,api}=s;
+  c.activeScene='intro';c.finished=false;
+  s.frames(hz*5,1000/hz);c.finished=true;s.frames(hz*12,1000/hz);
+  c.activeScene='walk';api.queueDraw();
+  s.frames(Math.ceil(hz/8),1000/hz);
+  assert.ok(s.stats().draws>=2,'frozen after title '+JSON.stringify({hz,fps,...s.stats()}));
+  const first=s.stats().draws;
+  s.frames(hz*6,1000/hz);
+  assert.ok(Math.abs(s.stats().draws-first-6*fps)<=2,'inaccurate cap '+JSON.stringify({hz,fps,first,...s.stats()}));
+  c.activeScene='ride';c.introState.paused=true;
+  for(let i=0;i<hz*3;i++){api.queueDraw();s.frames(1,1000/hz)}
+  c.introState.paused=false;api.queueDraw();s.frames(hz,1000/hz);
+  assert.ok(s.stats().worldTime>.90&&s.stats().worldTime<1.08,'stuck after seeking '+JSON.stringify({hz,fps,...s.stats()}));
+  c.activeScene='walk';c.panelKey='map';
+  for(let i=0;i<hz*2;i++){api.queueDraw();s.frames(1,1000/hz)}
+  s.frames(hz,1000/hz);c.panelKey='';
+  const last=s.stats().draws;s.frames(Math.ceil(hz/8),1000/hz);
+  assert.ok(s.stats().draws-last>=2,'frozen after resizing menu')
+ }
+}
+for(let cap of [0,24,30,45,60,90,120]){
+ const s=simulated({fps:cap});s.frames(1200,1000/120);
+ const expected=(cap||120)*10;
+ assert.ok(Math.abs(s.stats().draws-expected)<=2,JSON.stringify({cap,expected,...s.stats()}));
+ assert.equal(s.stats().forced,1)
+}
+{
+ const s=simulated({tier:2,auto:true}),{context:c,api:{metrics:m}}=s;
+ s.frames(280,1000/60);
+ s.frames(1,744);s.frames(110,16.7);
+ assert.equal(c.quality,2);assert.equal(c.renderScale,1);
+ s.frames(800,80);
+ assert.equal(c.quality,0);assert.ok(c.renderScale<=.59&&c.renderScale>=.55);assert.ok(m.conserve);
+ assert.ok(!c.visualOptions.shadows&&!c.visualOptions.meadows);
+ assert.equal(s.stats().disposed,2,'Must dispose both full-resolution off-screen targets');
+ s.frames(11200,1000/60);
+ assert.equal(c.quality,2);assert.equal(c.renderScale,1);
+ assert.ok(c.visualOptions.shadows&&c.visualOptions.meadows&&!m.conserve);
+ c.mode={kind:'camera'};s.frames(800,125);
+ assert.ok(c.quality===2&&c.renderScale===1);
+ c.mode=null;c.profile.autoQuality=false;
+ s.frames(720,100);
+ assert.ok(c.quality===2&&c.renderScale===1)
+}
+{
+ const s=simulated({tier:2,auto:true});
+ assert.equal(s.api.frameGoal(),45);
+ assert.equal(simulated({touch:true}).api.frameGoal(),30);
+ s.context.profile.goalFPS=30;
+ s.frames(600,1000/30);
+ assert.equal(s.context.quality,2);assert.equal(s.context.renderScale,1);
+ s.context.profile.goalFPS=60;
+ assert.equal(s.api.frameGoal(),60);
+ // Even if the typical frame is fine, one long frame out of four is jarring.
+ for(let i=0;i<600;i++)s.frames(1,i%4===0?91:16);
+ assert.ok(s.context.quality<2&&s.context.renderScale<1);
+ s.api.applyQuality(true);
+ assert.equal(s.api.frameGoal(),30);
+ s.context.profile.frames=24;
+ assert.equal(s.api.frameGoal(),24);
+ s.api.applyQuality();
+ s.frames(1200,1000/60);
+ assert.equal(s.context.renderScale,1);
+ assert.equal(s.context.quality,2)
+}
+{
+ const s=simulated({tier:2,auto:true,scale:.55});
+ s.frames(10,6150);
+ assert.equal(s.context.quality,0,'Severe sustained stalls must not reset adaptive sampling indefinitely');
+ assert.equal(s.context.renderScale,.55);
+ assert.ok(s.stats().largestStep<=.158)
+}
+{
+ const s=simulated({online:true}),c=s.context;
+ s.frames(6,17);const before=s.stats().draws;
+ c.panelKey='settings';s.frames(600,1000/60);
+ assert.equal(s.stats().draws,before);assert.ok(Math.abs(s.stats().sends-150)<=1);
+ s.api.queueDraw();s.frames(60,17);
+ assert.equal(s.stats().draws,before+1);
+ c.document.hidden=true;c.panelKey='';s.frames(25,8100);
+ c.document.hidden=false;s.api.metrics.contextLost=true;s.frames(60,16.7);
+ assert.equal(s.stats().draws,before+1);
+ s.api.metrics.contextLost=false;c.creator={};s.frames(360,1000/60);
+ assert.equal(s.stats().draws,before+1);assert.ok(Math.abs(s.stats().uiFrames-180)<=1);
+ c.creator=null;c.mode={kind:'focus',quiet:true};
+ const n=s.stats().draws;s.frames(600,1000/60);
+ assert.ok(Math.abs(s.stats().draws-n-120)<=1);
+ c.mode=null;c.activeScene='ride';c.introState.paused=true;s.frames(120,1000/60);
+ assert.equal(s.stats().worldTime,0);s.api.queueDraw();s.frames(120,1000/60);
+ assert.equal(s.stats().worldTime,0);
+ c.introState.paused=false;s.frames(1,8000);
+ assert.ok(s.stats().worldTime<=1.12&&s.stats().worldTime>.02);
+}
+{
+ const s=simulated({tier:2}),c=s.context;
+ assert.equal(s.stats().disposed,0);assert.equal(c.shadowRT.width,4096);
+ Object.assign(c.profile,{reflectionLimit:10,shadowLimit:1024});s.api.applyQuality();
+ assert.equal(c.shadowRT,null);assert.equal(c.visualOptions.shadowLimit,1024);
+ assert.equal(c.visualOptions.reflectionLimit,10);assert.equal(c.mirrorBuffer.width,960);
+ c.shadowRT={width:1024,dispose:()=>assert.fail('reused target freed')};
+ s.api.applyQuality();assert.equal(s.stats().disposed,1)
+}
+// A lost WebGL context already owns no usable framebuffer handles. Normal
+// preset changes still dispose live targets in syncDisplay (tested above).
+{
+ const s=simulated({tier:2}),c=s.context,events={},values={};
+ c.screenCanvas.addEventListener=(key,fn)=>{events[key]=fn};
+ Object.assign(c,{setU:(k,v)=>values[k]=v,closeTrip(){},dom:()=>({}),concert:null,calling:null,voiceNow:null,
+  freeMouse:{release(){}},releaseMotion(){},toast(){}});
+ const i=file.indexOf("screenCanvas.addEventListener('webglcontextlost'");
+ vm.runInContext(file.slice(i,file.indexOf('\n}',i)),c);
+ events.webglcontextlost();
+ assert(s.api.metrics.contextLost);
+ assert.equal(c.shadowRT,null);assert.equal(c.mirrorBuffer,null);
+ assert.deepEqual(values,{uSunMap:null,uShadowOn:0,uMirrorMap:null,uMirrorOn:0});
+ events.webglcontextrestored();
+ assert.equal(s.stats().disposed,0);
+ assert.equal(s.api.metrics.restoreCount,1);
+ assert.equal(c.quality,0);assert(s.api.metrics.recovering&&!s.api.metrics.contextLost)
+}
+console.log('PASS · 限帧、后台、手册、建角、自习、过场、画质下降与恢复、目标缓冲释放');

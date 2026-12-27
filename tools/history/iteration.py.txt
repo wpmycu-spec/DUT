@@ -1,0 +1,49 @@
+from normalize import edit
+edit('src/render.js',[(r';\n if(typeof buildDorms',""";
+ if(typeof buildDorms"""),(r';\n if(typeof buildWest',""";
+ if(typeof buildWest"""),(r';\n if(typeof buildShops',""";
+ if(typeof buildShops"""),(" if(typeof streetScene==='function')streetScene(B);", """ if(typeof buildAcademic==='function')buildAcademic(B);
+ if(typeof buildSouthRoad==='function')buildSouthRoad(B);
+ if(typeof buildShuyang==='function')buildShuyang(B);
+ if(typeof streetScene==='function')streetScene(B);
+ if(typeof buildAvenue==='function')buildAvenue(B);""")])
+edit("src/libraries.js",[("3.73,8.383","3.73,5.714")])
+edit("tools/build.py",[("dorms west shops","dorms west shops shuyang southroad academic avenue")])
+edit("tools/build_map.py",[("# Diffuse remaining",'''rot(-877,-941,185,100,1.345,16.4)
+rot(-846,-1053,82,98,1.345,16.4)
+rot(-966,-957,84,96,1.345,21.1)
+rot(-960,-1055,86,88,1.345,20.2)
+rot(-785,-919,90,77,1.345,15.4)
+rot(-765,-1011,88,68,1.345,15.7)
+rot(-890,-1115,47,66,1.345,17.1)
+rot(-887,-225,65,110,1.345,16.0)
+# Diffuse remaining''')])
+edit("src/land.js",[
+ ("lawn:'#889d4b',road:'#666875',path:'#c5b5a3'","lawn:'#80994e',road:'#74757c',asphalt:'#6c6d71',gravel:'#a99889',pinkwalk:'#c3a998',squaretile:'#c3c4ca',path:'#c5b5a3'"),
+ ("vec2 tiles=g*vec2(1.27,1.97);","vec2 tiles=g*vec2(1.27,1.97);if(base.b>base.r+.009&&base.r>.61)tiles=g*vec2(7.,7.);if(base.r-base.g>.075&&base.r-base.g<.119)tiles=g*vec2(2.28,3.31);"),
+ ("base*=.93+.095*grit.b+.082*(no(g*3.5)-.5);","base*=.945+.135*grit.b+.103*(no(g*3.5)-.5)+.051*(no(g*.39)-.5);"),
+ ("let resolution=min(maxTex,thinDevice?4096:6144)","let resolution=min(maxTex,thinDevice?4096:6656)")
+ ])
+edit("src/blocks.js",[
+ ("if(road.id===33126627||road.id===31159412)continue;","if([33126627,31159412,33126280,1108279697,1108279698,33126279,1123482445,176050692,544369550,33126275,5443695551,331262781,544369554].includes(road.id)||road.id===33126278)continue;"),
+ ("let kind=pick(['poplar','decid','ginkgo','decid','cherry'],r);","let kind=pick(['poplar','decid','ginkgo','decid','decid','decid','decid','cherry','magnolia'],r);"),
+ ("if(road.id===33126282)kind='cherry';","if(road.id===33126282)kind='decid';")
+ ])
+edit("src/groves.js",[
+ ("if(type==6.)tint=vec3(1.,.953,.91)*(.69+.47*col.g);",""),
+ ("'poplar','magnolia']","'poplar','magnolia','redwood']"),
+ ("const pine=type==='pine',pop=type==='poplar'", "const met=type==='redwood',pine=type==='pine',pop=type==='poplar'||met"),
+ ("let wide=h*(pop?.154", "let wide=h*(met?.135:pop?.154"),
+ ("tall=h*(pop?.7","tall=h*(met?.828:pop?.739"),
+ ("let layers=pine?6:pop?5:4;","let layers=met?8:pine?6:pop?6:4;"),
+ ("fac=pine?(1-t*.86)","fac=met?(1.25-t*1.12):pine?(1-t*.86)"),
+ ("let count=pine?4:j===layers-1?4:6;","let count=met?5:pine?4:j===layers-1?4:6;"),
+ ("wide*(pine?1.05:1.54),tall*.87","wide*(pine?1.05:met?.93:1.54),tall*(met?.7:.87)"),
+ ("B.cyl(x,y+h*.335-.185,z,trunk*.39,trunk,h*.67+.43,bark,7,'bark');","""B.cyl(x,y+h*.335-.185,z,trunk*.39,trunk,h*.67+.43,bark,7,'bark');
+  if(h>=6&&!pine){
+   const wh=min(1.45,h*.146),d=.021;
+   B.cyl(x,y+wh*.5-.049,z,trunk*(1-wh/h*.89)+d,trunk+d,.13+wh,'#ebe9e0',7,'bark');
+  }"""),
+ ("if(uSeason<.5){","if(type==7.)tint=mix(tint,vec3(.226,.413,.186),.49);if(uSeason<.5){")
+ ])
+

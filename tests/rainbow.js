@@ -1,0 +1,364 @@
+/*
+ * 彩虹桥、凌水河北段与博远路环岛。仓库根目录执行 node tests/rainbow.js 即可。
+ * 使用 Node.js 18 或更高版本，直接读取项目自带的 Three.js，无需安装 npm 包。
+ * 这是独立几何测试。整校场景（含路牌、校车站点等）另用 tests/geometry.py 检查。
+ */
+'use strict';
+const fs=require('node:fs');
+const path=require('node:path');
+const vm=require('node:vm');
+const assert=require('node:assert/strict');
+const root=path.join(__dirname,'..');
+const read=name=>fs.readFileSync(path.join(root,name),'utf8');
+const context=vm.createContext({
+  THREE:require(path.join(root,'assets/three.min.js')),
+  WORLD:JSON.parse(read('assets/world.json')),
+  atob:s=>Buffer.from(s,'base64').toString('latin1'),
+  // Only the browser lookups in player.js need stand-ins. The movement,
+  // slope, acceleration and collision routines are the game's own sources.
+  matchMedia:()=>({matches:false}),navigator:{maxTouchPoints:0},
+  profile:{cycled:0,walked:0,pace:4.9},indoor:'',elapsed:0,guards:[],
+});
+for(const mod of ['core','grading','terraces','xishan','west','lake','avenue','cycling','player']){
+  const name='src/'+mod+'.js';
+  vm.runInContext(read(name),context,{filename:name});
+}
+const {B,Builder,terrain,floorAt,passable,groundPaint,fitStreetGrades,adjustXishanTerrain,adjustWestTerrain,
+  indexCampusRoads,buildLake,buildAvenue,rainbowFrame,northRiverEdge,detail}=
+  vm.runInContext('({B,Builder,terrain,floorAt,passable,groundPaint,fitStreetGrades,adjustXishanTerrain,adjustWestTerrain,indexCampusRoads,buildLake,buildAvenue,rainbowFrame,northRiverEdge,detail:()=>forcedLOD})',context);
+fitStreetGrades();
+adjustXishanTerrain();
+adjustWestTerrain();
+indexCampusRoads();
+const site=rainbowFrame(B);
+const {hypot,abs,sin,cos,atan2,ceil,max}=Math;
+function local([x,y,z]){
+  return [(x-site.x)*site.c-(z-site.z)*site.s,y,(x-site.x)*site.s+(z-site.z)*site.c];
+}
+const dist=(a,b)=>hypot(a[0]-b[0],a[1]-b[1],a[2]-b[2]);
+const point=p=>p.map(k=>k.toFixed(3)).join(', ');
+const metal=[],caps=[],finials=[];
+const branches=[],cornerPosts=[],trackEnds=[];
+const pavilion=B.frame(-379.75,-339.50,-.923,B.g(-363,-324));
+function toWalk([X,Y,Z]){
+ return [(X-pavilion.x)*pavilion.c-(Z-pavilion.z)*pavilion.s,Y-pavilion.y,
+         (X-pavilion.x)*pavilion.s+(Z-pavilion.z)*pavilion.c]
+}
+const originalBeam=Builder.prototype.beam,originalBox=Builder.prototype.box;
+Builder.prototype.beam=function(a,b,w,d,c,m,rod){
+  if(m==='metal'&&!rod){
+    const p=local(this.wp(a)),q=local(this.wp(b));
+    if(c==='#bcc1bf'&&w===.061){
+      const a1=toWalk(this.wp(a)),b1=toWalk(this.wp(b));
+      if(abs(a1[0])<2.6&&a1[2]>3&&a1[2]<21)branches.push([a1,b1,detail()])
+    }
+    if(abs(p[0])<78&&abs(p[2])<28)metal.push({p,q,w,d,band:detail()});
+  }
+  return originalBeam.apply(this,arguments);
+};
+Builder.prototype.box=function(x,y,z,w,h,d,c,a,m){
+  if(m==='metal'&&c==='#bcc1bf'&&h===.058&&d===.094){
+    for(const k of [-1,1]){
+      const p=toWalk(this.wp([x+k*w*.5,y,z]));
+      if(abs(p[0])<2.6&&p[2]>20&&p[2]<20.8)trackEnds.push(p)
+    }
+  }
+  if(w===.093&&h===1.104&&m==='metal')cornerPosts.push(toWalk(this.wp([x,y+.532,z])));
+  if(w===.16&&h===.084&&d===.166&&m==='metal')finials.push(local(this.wp([x,y,z])));
+  if(w===.206&&h===.119&&d===.172&&m==='metal')caps.push(local(this.wp([x,y,z])));
+  return originalBox.apply(this,arguments);
+};
+buildLake(B);
+buildAvenue(B);
+Builder.prototype.beam=originalBeam;
+Builder.prototype.box=originalBox;
+
+let joints=0,bars=0,returns=0;
+// Follow each handrail out to its final cap, including the long east wall.
+// Checking the initial joint alone misses a loose panel farther down the bend.
+const remaining=new Set(metal.filter(b=>b.w===.102&&abs(b.d-.102*.91)<1e-8));
+const terminals=new Set(finials);
+assert.equal(terminals.size,4,'四个折返段都需要封帽');
+for(const d of [-1,1]){
+  const near=metal.filter(({p})=>abs(p[2]-d*6.12)<.18);
+  const run=(section,depth)=>near.filter(b=>b.w===section&&b.d===depth).sort((a,b)=>abs(a.p[0]-b.p[0])<1e-6?a.p[1]-b.p[1]:a.p[0]-b.p[0]);
+  const top=run(.111,.099),middle=run(.064,.081),bottom=run(.087,.097);
+  for(const chain of [top,middle,bottom]){
+    assert.equal(chain.length,48,'纵向护栏跨度数量');
+    for(const [i,b] of chain.entries()){
+      assert.equal(b.band,8,'横杆未进入连续显示组 '+point(b.p));
+      if(i>0)assert(dist(chain[i-1].q,b.p)<.02,'纵向横杆断开 '+point(b.p));
+      joints++;
+    }
+  }
+  for(const end of [top[0].p,top.at(-1).q]){
+    assert(caps.some(cap=>dist(cap,end)<.045),'桥头缺封帽 '+point(end));
+    let tip=end,pass=0;
+    for(;;){
+      const links=[...remaining].filter(b=>dist(tip,b.p)<.025);
+      if(!links.length)break;
+      assert.equal(links.length,1,'桥头折返段重复 '+point(tip));
+      const link=links[0];
+      assert.equal(link.band,8,'桥头折返段与桥身显示距离不同 '+point(tip));
+      remaining.delete(link);
+      tip=link.q;pass++;returns++;
+    }
+    assert(pass>=3,'桥头没有延伸至步道 '+point(end));
+    const cap=[...terminals].find(v=>dist(v,tip)<.05);
+    assert(cap,'桥头折返段未闭合 '+point(tip));
+    terminals.delete(cap);
+  }
+  const posts=near.filter(b=>(b.w===.117||b.w===.173)&&b.q[1]-b.p[1]>1);
+  assert.equal(posts.length,49,'缺少端部立柱');
+  for(const post of posts){
+    assert.equal(post.band,8,'立柱与扶手显示距离不同');
+    assert(top.some(b=>dist(b.p,post.q)<.032||dist(b.q,post.q)<.032),'立柱与扶手分离');
+  }
+  const pickets=run(.029,.038);
+  assert.equal(pickets.length,48*10*2,'弯杆数量不足');
+  function gap(p,rail){
+    const beam=rail.find(({p:a,q:b})=>p[0]>=a[0]&&p[0]<=b[0]);
+    if(!beam)return Infinity;
+    const {p:a,q:b}=beam,t=(p[0]-a[0])/(b[0]-a[0]);
+    return dist(p,a.map((x,k)=>x+(b[k]-x)*t));
+  }
+  for(let i=0;i<pickets.length;i+=2){
+    const a=pickets[i],b=pickets[i+1];
+    assert(a.band===8&&b.band===8,'弯杆没有进入连续显示组');
+    assert(dist(a.q,b.p)<.019,'弯杆折角脱开 '+point(a.q));
+    assert(gap(a.p,bottom)<.026&&gap(b.q,middle)<.026,'弯杆两端没有接上横杆 '+point(a.p));
+    bars++;
+  }
+}
+assert.equal(terminals.size,0,'存在未连到桥头的封帽');
+assert.equal(remaining.size,0,'存在未接桥头的折返栏杆');
+for(const dir of [-1,1]){
+  const run=branches.filter(([p])=>p[0]*dir>0).sort((a,b)=>a[0][2]-b[0][2]);
+  assert.equal(run.length,12,'凉亭侧栏每边应有 12 跨');
+  for(let i=0;i<run.length;i++){
+    assert.equal(run[i][2],8,'湖心亭扶手须与立柱同时显示');
+    if(i)assert(dist(run[i-1][1],run[i][0])<.002,'湖心亭扶手有断点')
+  }
+  const p=run.at(-1)[1];
+  assert(cornerPosts.some(q=>dist(p,q)<.002),'湖心亭栏杆缺了角柱 '+point(p));
+  assert(trackEnds.some(q=>dist(p,q)<.015),'木栈道和跑道没有接起来 '+point(p))
+}
+let trajectories=0,samples=0,maxStep=0;
+const walk=(label,p,offset,{stride=.1,radius=.315,limit=.2}={})=>{
+  let previous,peak=0;
+  for(let i=1;i<p.length;i++){
+    const [x,z]=p[i-1],[u,v]=p[i],dx=u-x,dz=v-z;
+    const angle=atan2(-dz,dx),n=ceil(hypot(dx,dz)/stride);
+    for(let j=0;j<=n;j++){
+      const a=x+j*dx/n+sin(angle)*offset,b=z+j*dz/n+cos(angle)*offset;
+      const y=floorAt(a,b,previous);
+      assert(Number.isFinite(y)&&passable(a,b,radius,previous),label+' 受阻 '+point([a,b]));
+      const delta=previous===undefined?0:abs(y-previous);
+      assert(delta<limit,label+' 相邻步高 '+delta+' m '+point([a,b]));
+      if(label==='桥下河岸')assert(y-terrain(a,b)<.276,'穿过桥下时跳到了桥上');
+      if(label==='桥面'&&hypot(a-site.x,b-site.z)<7)assert(y-terrain(a,b)>4,'桥顶踏空');
+      previous=y;
+      peak=max(peak,delta);samples++;
+    }
+  }
+  maxStep=max(maxStep,peak);trajectories++;
+  return peak;
+};
+const bothWays=(label,path,offsets)=>{
+  for(const d of offsets){
+    walk(label,path,d);
+    walk(label,[...path].reverse(),d);
+  }
+};
+bothWays('桥面',site.coords([[-48,0],[48,0]]),[0,3.6,-3.6,4.72,-4.72,5.13,-5.13,5.46,-5.46]);
+const towpaths=groundPaint.filter(({p,type,w})=>w===3.55&&type==='path'&&
+  p.some(([x,z])=>hypot(x-site.x,z-site.z)<15.08));
+assert.equal(towpaths.length,2,'两岸应各有一条桥下步行道');
+for(const {p} of towpaths)bothWays('桥下河岸',p,[0,.74,-.74]);
+bothWays('白色步桥',B.frame(-462,-374,.267).coords([[-21.4,0],[39.58,0]]),[0,1.21,-1.21]);
+for(const z of [-479.71,-585.68]){
+  bothWays('红色木步桥',[[northRiverEdge(z-1.5,-1)-7.26,z-1.71],[northRiverEdge(z+1.5,1)+7.35,z+1.77]],[0,.74,-.74]);
+}
+for(const z of [-498.62,-520.8,-542.1,-563.84]){
+  const dx=northRiverEdge(z+.5,-1)-northRiverEdge(z-.5,-1);
+  const f=B.frame(northRiverEdge(z,-1)-2.048,z,atan2(1,-dx));
+  bothWays('观景台',f.coords([[0,-6],[0,2.78]]),[0,-.345,.345]);
+}
+bothWays('荷塘',site.frame(48.728,32.38,.162).coords([[0,7],[0,-.65]]),[0,-.71,.71]);
+bothWays('白桥北台阶',B.frame(-462,-374,.267).coords([[30.38,0],[30.38,-13.624]]),[0,-.772,.772]);
+bothWays('东岸花岗石梯',[[-394.82,-446.74],[-391.55,-440.41],[-387.52,-432.61],[-389.1,-427.35],[-390,-422.3]],[0,-.774,.774]);
+bothWays('西引坡',site.coords([[-47.2,10.716],[-42.52,10.716],[-39.04,10.716],[-31.63,15.21],
+  [-25.05,20.87],[-20.447,24.71],[-14.98,27.17]]),[0,-.555,.555]);
+bothWays('西山引道',[[-503.5,-410.5],[-501.5,-392.7],[-499.4,-382.3],[-485.8,-379.9]],[0,-.714,.714]);
+const ring=groundPaint.find(({type,w})=>type==='path'&&w===3.561);
+assert(ring&&ring.p.length>60,'找不到西岸环径');
+bothWays('西岸环径',ring.p,[0,-.623,.623]);
+bothWays('湖心亭入口',pavilion.coords([[0,22.52],[0,17],[0,12],[0,4.2],[0,1.8]]),[0,-.47,.47,-.93,.93]);
+bothWays('跑道与亭口交叉处',pavilion.coords([[-4.14,22.66],[.5,22.39],[4.14,22.37]]),[0,-.94,.94]);
+// Integrate real input in both directions at two frame rates. Start beyond
+// each abutment and press forward continuously. No steering or flight.
+const {walker,pressed,travelSteps}=vm.runInContext('({walker,pressed,travelSteps})',context);
+const rides=[];
+const speeds=vm.runInContext('ridingSpeed',context);
+const grade=(side)=>{
+  const road=Array.from({length:432},(_,i)=>{
+    const [x,z]=site.pt(-side*i*.1,0);
+    return floorAt(x,z);
+  });
+  const scale=(a,b)=>(road[a]-road[b])*100/5;
+  const peak=max(...road.slice(50).map((_,i)=>scale(i,i+50)));
+  const [x,z]=site.pt(-side*24,0),floor=floorAt(x,z);
+  const yaw=Math.PI*.5-site.a+(side<0?Math.PI:0);
+  const up=speeds({x,z,floor,yaw},false),down=speeds({x,z,floor,yaw:yaw+Math.PI},false);
+  assert(up<down,'上坡骑车时未应用桥面阻力');
+  return {peak,up,down};
+};
+const west=grade(1),east=grade(-1);
+function travel(direction,offset,bike,run,hz){
+  const start=-47*direction,[x,z]=site.pt(start,offset),floor=floorAt(x,z);
+  const yaw=Math.PI*.5-site.a+(direction<0?Math.PI:0);
+  Object.assign(walker,{x,z,y:floor,floor,yaw,bike,vy:0,vx:0,vz:0,speed:0,grounded:true,jump:0});
+  pressed.clear();pressed.add('KeyW');if(run)pressed.add('ShiftLeft');
+  let progress=-47,tick=0,peak=-Infinity,rise=0;
+  for(;tick<hz*30&&progress<47;tick++){
+    const y=walker.floor;
+    travelSteps(1/hz);
+    const [s,h,u]=local([walker.x,walker.floor,walker.z]);
+    assert(abs(u-offset)<.031,'驾驶线路受到侧向阻挡 '+point([s,h,u]));
+    assert(h>floor-1.16,'从桥上掉落 '+point([s,h,u]));
+    if(h>y)rise+=h-y;
+    peak=max(peak,h);
+    progress=direction*s;
+  }
+  assert(progress>=47&&peak>9.38&&rise>1.47,'未能越过桥顶');
+  return tick/hz;
+}
+for(const hz of [24,60])for(const d of [-1,1]){
+  for(const run of [false,true])for(const offset of [d*2.08,d*3.56])
+    rides.push(travel(d,offset,true,run,hz));
+  for(const offset of [5.13,-5.13])travel(d,offset,false,false,hz);
+}
+console.log('彩虹桥与滨河通行检查通过');
+console.log('横杆 '+joints+' 跨，弯杆 '+bars+' 根，桥头折返栏杆 '+returns+' 跨，四个桥头已闭合');
+console.log(trajectories+' 条路线，'+samples+' 个采样点，相邻最大高差 '+maxStep.toFixed(3)+' 米');
+console.log('94 米双向实走 8 次，骑车 '+rides.length+' 次，用时 '+
+            Math.min(...rides).toFixed(2)+' 至 '+Math.max(...rides).toFixed(2)+' 秒');
+console.log('桥面 5 米最大平均纵坡，西端 '+west.peak.toFixed(2)+'%，东端 '+east.peak.toFixed(2)+'%');
+console.log('距桥心 24 米的上坡／下坡速度，西端 '+west.up.toFixed(2)+'／'+west.down.toFixed(2)+
+            '，东端 '+east.up.toFixed(2)+'／'+east.down.toFixed(2)+' 米每秒');
+
+// Follow both outer edges of the actual paving polygon. The road curves
+// across the zebra crossing, so a straight chord cuts through lamp posts.
+const approach=groundPaint.find(({p,w})=>{
+  if(w||p.length<50)return false;
+  const [x,z]=p[0],[u,v]=p.at(-1);
+  return hypot((x+u)/2+418.52,(z+v)/2+433.94)<.01&&hypot(u-x,v-z)>11;
+});
+assert(approach,'彩虹桥东侧步道缺失');
+const startSamples=samples,crossing=[0,0],probe={stride:.085,radius:.335,limit:.1};
+for(const side of [0,1])for(const offset of [0,-.22,.22,-.44,.44]){
+  const points=[];
+  // 2.10 m per pair of vertices. Bracket the 20–48 m approach on both ends.
+  for(let i=9;i<=23;i++){
+    const p=approach.p[i],q=approach.p.at(-1-i),[x,z]=side?q:p,[u,v]=side?p:q;
+    const f=(2.11-.833-offset)/hypot(u-x,v-z);
+    points.push([x+f*(u-x),z+f*(v-z)]);
+  }
+  for(const route of [points,[...points].reverse()]){
+    const peak=walk('东侧过街口',route,0,probe);
+    crossing[side]=max(crossing[side],peak);
+  }
+}
+console.log('彩虹桥东侧过街口双向检查通过，'+(samples-startSamples)+' 点，步长上限 8.5 厘米，北／南最大相邻高差 '+
+            crossing.map(d=>(d*100).toFixed(2)).join('／')+' 厘米');
+
+// OSM's two lower carriageways connect to the old approach junctions.
+// The surface roundabout above them is a separate walkable level.
+const {buildWest,boyuanIsland,world,tube}=vm.runInContext('({buildWest,boyuanIsland,world,tube:boyuanTube})',context);
+buildWest(B);
+const counts=[trajectories,samples],island=boyuanIsland;
+for(const [id,start,end] of [
+  [176050688,[-724.7,-174.7],[-640.4,-477.6]],
+  [1138698258,[-654.3,-479.5],[-736.3,-177.4]]]){
+  const rd=world.roads.find(r=>r.id===id),road=rd.p;
+  const same=(a,b)=>hypot(a[0]-b[0],a[1]-b[1])<.001;
+  assert(rd.below&&same(road[0],start)&&same(road.at(-1),end),'博远路下穿道路图层或端点变化');
+  bothWays('博远路 '+id,road,[0,-2.85,2.85]);
+}
+const {north,south,start,end,pt,grade:bottom}=tube;
+assert.equal(south-north,310);
+assert.equal(end-start,640);
+for(const side of [-1,1])for(const lane of [2.053,3.05,6.53,10.01,11.42,12.163]){
+  const d=side*lane;
+  const guide=Array.from({length:321},(_,i)=>pt(start+2*i,d));
+  bothWays('大工地道桥 '+d,guide,[0]);
+}
+let minGap=Infinity;
+for(let s=north+.78;s<south-.78;s+=.19){
+  for(const d of [-12.11,-6.53,0,6.53,12.11]){
+    const p=pt(s,d),low=floorAt(...p,bottom(s)),high=floorAt(...p);
+    minGap=Math.min(minGap,high-low);
+    assert(tube.inside(...p,low)&&!tube.inside(...p,high),'上下层判定错误 '+point(p));
+    assert(abs(low-tube.floor(s,d))<1e-6&&high-low>6,'地道净空不足 '+point(p));
+    assert.equal(passable(...p,.32,low),d!==0,'中央隔离墙碰撞错误 '+point(p));
+  }
+}
+for(const [s,inside] of [[north,1],[south,-1]]){
+  for(const d of [-11.7,-7,0,7,11.7]){
+    const rim=pt(s+inside*.13,d);
+    assert(!passable(...rim,.33,terrain(...rim)),'上层可越过洞口护墙');
+  }
+  assert(!passable(...pt(s-inside,0),.32,bottom(s)),'导流岛尖端可穿透');
+  assert(passable(...pt(s-2*inside,0),.32,bottom(s)),'导流岛前道路受阻');
+  for(const side of [-1,1])for(const delta of [-10,-1,.25,10]){
+    const p=pt(s+delta,12.54*side);
+    assert(!passable(...p,.32,bottom(s)),'引道或正洞侧墙可穿透');
+  }
+}
+// Drive the actual input integrator around the shallow bend. Aim two
+// metres ahead and let the normal movement and tyre tests resolve it.
+for(const hz of [24,60])for(const direction of [-1,1])for(const bike of [false,true]){
+  const d=-direction*(bike?6.53:12.11);
+  let s=direction>0?start:end;
+  const [x,z]=pt(s,d),floor=floorAt(x,z);
+  Object.assign(walker,{x,z,floor,y:floor,bike,vy:0,vx:0,vz:0,speed:0,grounded:true,jump:0});
+  pressed.clear();pressed.add('KeyW');
+  for(let tick=0;tick<160*hz;tick++){
+    const [u,v]=pt(s+direction*2,d);
+    walker.yaw=atan2(u-walker.x,walker.z-v);
+    travelSteps(1/hz);
+    s=tube.station(walker.x,walker.z);
+    const across=tube.across(walker.x,walker.z,s);
+    assert(abs(across-d)<.11&&abs(walker.floor-tube.floor(s,across))<.01,'下穿途中偏离路面 '+point([s,across,walker.floor]));
+    if(direction>0?s>=end:s<=start)break;
+  }
+  assert(direction>0?s>=end:s<=start,'下穿实走中断 '+s);
+}
+pressed.clear();
+// An orbiting camera may enter the tunnel before the rider crosses
+// its threshold. Exercise the real camera and both portal directions.
+const walkingView=vm.runInContext('walkingView',context);
+let cameraPose,angles=0;
+Object.assign(context,{
+  studentDyes:{height:[165]},reduceMotion:()=>true,fovBase:62,
+  gaze:(x,y,z)=>{cameraPose=[x,y,z]},
+});
+context.profile.orbitDistance=1.5;
+for(const s of [north-.7,north+.7,117,south-.7,south+.7]){
+  const [x,z]=pt(s,6.53),floor=floorAt(x,z,bottom(s));
+  for(const direction of [-1,1])for(const pitch of [-1.31,-.48,.12]){
+    const [u,v]=pt(s+direction,6.53);
+    Object.assign(walker,{x,z,y:floor,floor,bike:true,third:true,pitch,yaw:atan2(u-x,z-v)});
+    assert(walkingView(),'地道内第三人称意外退回第一人称');
+    const [X,Y,Z]=cameraPose,a=tube.station(X,Z);
+    if(a>=north&&a<=south)assert(Y<bottom(a)+4.86,'第三人称越过灯带 '+point(cameraPose));
+    angles++;
+  }
+}
+console.log('地道两端和洞中第三人称镜头 '+angles+' 次通过');
+console.log('大工地道桥 640 米双向实走与骑行 8 次，盖板最小地面高差 '+minGap.toFixed(2)+' 米');
+for(const r of [20.41,22.11,24.63,26.51,28.12,30.89,32.904]){
+  const points=Array.from({length:301},(_,i)=>[island.x+r*cos(i*Math.PI/150),island.z+r*sin(i*Math.PI/150)]);
+  bothWays('博远路环岛 '+r,points,[0]);
+}
+console.log('博远路双向与环岛检查通过，'+(trajectories-counts[0])+' 条路线，'+(samples-counts[1])+' 个采样点');

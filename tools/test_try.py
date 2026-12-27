@@ -1,0 +1,15 @@
+from view import *
+with sync_playwright() as p:
+ b=launch(p)
+ a=newpage(b,1152,704,url=(root/'云游大工-街景试玩.html').as_uri())
+ a.wait_for_function('window.previewReady === true',timeout=20000)
+ a.screenshot(path=out/'try.jpg',type='jpeg',quality=91)
+ a.keyboard.down('w');a.wait_for_timeout(320);a.keyboard.up('w');a.keyboard.press('KeyB')
+ print(a.locator("#cycle").text_content())
+ a.select_option('#jumpTo','five');a.wait_for_timeout(300);print(a.locator('#location').text_content())
+ a.select_option('#jumpTo','@lab');a.wait_for_timeout(350);print(a.locator('#location').text_content())
+ a.locator('#home').click()
+ a.locator('#catsBtn').click()
+ a.wait_for_timeout(350);a.keyboard.press('e');a.wait_for_timeout(300)
+ print(a.locator('#hint').text_content())
+ print("PREVIEW PASS",flush=True);b.close()

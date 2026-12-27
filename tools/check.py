@@ -1,0 +1,109 @@
+"""Run the local quality gates, in series, with isolated test processes.
+
+python -B tools/check.py
+python -B tools/check.py --browser
+python -B tools/check.py --only render
+python -B tools/check.py --only load
+"""
+from __future__ import annotations
+import argparse
+import os
+from pathlib import Path
+import shlex
+import shutil
+import subprocess
+import sys
+import time
+
+ROOT = Path(__file__).resolve().parent.parent
+JOBS = {
+    "unit": [
+        "node detail.js", "node assembly.cjs", "node court_walks.cjs", "node gym_walks.cjs", "node bridge_walk.cjs", "node sight.cjs", "node pacing.cjs", "node pointer.cjs", "node cycling.cjs", "node save_tabs.cjs", "node network_identity.cjs", "node rainbow.js", "node xishan.cjs",
+        "node people.cjs", "node people_perf.cjs --quick",
+        "bridgegame.py", "community_dorm.py", "community_study.py", "community_events.py",
+        "network.py --roster", "network_privacy.py", "network_blocks.py", "network_lines.py", "network_delivery.py", "network_world.py --extensions", "network_deploy.py",
+        "network_guide.py", "network_sync.py", "network_transfer.py", "distribution.py",
+    ],
+    "browser": [
+        "geometry.py --cpu --all --strict", "performance.py --strict --visibility", "resources_browser.py --touch --compare",
+        "startup_browser.py", "launch_browser.py", "landscape_browser.py", "phone_touch.py 320 568", "phone_touch.py 390 844 --safe 47 0 34 0",
+        "phone_touch.py 740 360 --safe 0 44 21 44", "tabs_browser.py", "routes_browser.py --all --day", "endurance_browser.py --touch",
+        "session_browser.py", "day_browser.py --touch", "letter_browser.py", "arrival_browser.py", "arrival_browser.py --full", "arrival_browser.py --interface",
+        "semester_browser.py", "events_browser.py", "focus_browser.py", "room_variants.py --mobile",
+        "bridge_web.py --campus", "dorm_browser.py", "dorm_reunion.py", "camera_browser.py",
+        "network.py --browser", "network_saver.py --browser", "network_world.py --browser --extensions",
+        "network_sync.py --browser", "network_transfer.py --game --browser",
+        "network_https.py", "showcase_browser.py", "social_browser.py", "offline_browser.py",
+    ],
+    "render": [
+        "session_browser.py --webgl", "day_browser.py --webgl", "arrival_browser.py --full --captures review/follow",
+        "endurance_browser.py --webgl --touch --cycles 3",
+        "performance.py --webgl --compare-boxes --compare-sight --compare-groves --quality 0 --width 768 --height 432 --views west,rainbow,lake,main,read",
+        "release_browser.py --recover --touch", "release_browser.py --offline",
+        "social_browser.py --webgl", "dorm_reunion.py --webgl", "camera_browser.py --webgl",
+    ],
+    "load": [
+        "network_world.py --load 120 --extensions --seconds 5",
+        "network_traffic.py --clients 120 --html 云游大工/云游大工.html",
+        "network_soak.py --clients 120 --cycles 3 --seconds 12 --compact --timings",
+        "network_perf.py --clients 120",
+    ],
+}
+
+
+def check(args):
+    suites = args.only or (["unit", "browser"] if args.browser else ["unit"])
+    if not shutil.which("node"):
+        raise SystemExit("The test suite needs Node.js 18 or newer")
+    if args.logs:
+        args.logs.mkdir(exist_ok=True, parents=True)
+    if not args.list:
+        subprocess.run([sys.executable, "-B", "tools/build.py"], cwd=ROOT, check=True)
+    failures = []
+    n, start = 0, time.monotonic()
+    for suite in suites:
+        for entry in JOBS[suite]:
+            parts = shlex.split(entry)
+            if parts[0] == 'node':
+                command = ['node', 'tests/' + parts[1], *parts[2:]]
+            else:
+                command = [sys.executable, '-B', '-X', 'utf8', '-u', 'tests/' + parts[0], *parts[1:]]
+            if args.soft and parts[0] in ('release_browser.py', 'performance.py'):
+                command += ['--soft']
+            n += 1
+            print(f'[{n:02}] {suite}   {entry}', flush=True)
+            if args.list:
+                continue
+            log = args.logs / f'{n:02}-{parts[int(parts[0]=="node")]}.log' if args.logs else None
+            began = time.monotonic()
+            opts = dict(cwd=ROOT, stderr=subprocess.STDOUT, env={**os.environ, 'PYTHONUTF8': '1'})
+            if log:
+                with log.open('wb') as f:
+                    proc = subprocess.run(command, stdout=f, **opts)
+            else:
+                proc = subprocess.run(command, **opts)
+            result = 'PASS' if not proc.returncode else 'FAIL'
+            print(f'     {result}  {time.monotonic()-began:.2f} s', flush=True)
+            if proc.returncode:
+                failures.append(entry)
+                if log:
+                    print(log.read_text(encoding='utf-8',errors='replace')[-1700:], flush=True)
+                if args.fail_fast:
+                    raise SystemExit(1)
+    if failures:
+        print('Failed checks', failures)
+        raise SystemExit(1)
+    if not args.list:
+        print(f'All {n} commands completed in {time.monotonic()-start:.1f} s')
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    choice = parser.add_mutually_exclusive_group()
+    choice.add_argument("--browser", action="store_true", help="unit and browser suites")
+    choice.add_argument("--only", action="append", choices=JOBS, help="specific suites, in order")
+    parser.add_argument("--list", action="store_true")
+    parser.add_argument("--fail-fast", action="store_true")
+    parser.add_argument("--soft", action="store_true", help="force software GL for readback and release tests")
+    parser.add_argument("--logs", type=Path, help="optional directory for one log per command")
+    check(parser.parse_args())

@@ -1,0 +1,133 @@
+"""Routine same-world privacy and restart checks. No sockets or browser needed.
+
+python3 -B tests/network_privacy.py
+"""
+from __future__ import annotations
+
+from pathlib import Path
+import secrets
+import tempfile
+
+from network_perf import room, social
+
+
+def enter(world, key, name, x=0, **profile):
+    player = room.Player("127.0.0.1", secrets.token_hex(16))
+    assert world.join(player, key) == 200
+    move(world, player, name, x, **profile)
+    return player
+
+
+def move(world, player, name, x=0, **profile):
+    pose = dict(name=name, title="凌水新同学", color=2, room="", x=x, y=2, z=0, yaw=0,
+                action="idle", area="主楼广场", activity="校园漫游", **profile)
+    data = room.decode_pose(social.encode(pose), "campus_sample", world=True)
+    assert data and world.update(player, data) == 204
+
+
+def act(world, player, cmd, *, ok=True, **data):
+    reply = world.act(player, cmd, data)
+    assert reply["ok"] is ok, (cmd, reply)
+    return reply
+
+
+def respond(world, player, accept):
+    incoming = world.state(player)["inbox"]
+    assert len(incoming) == 1
+    return act(world, player, "respond", id=incoming[0]["id"], accept=accept)
+
+
+def flush(world):
+    world._next_tick = world._next_flush = 0
+    world.tick()
+    world.publish()
+
+
+def run(path):
+    keys = [secrets.token_hex(32) for _ in range(3)]
+    world = social.Community(path, modules=())
+    a, b, c = [enter(world, key, name, x) for key, name, x in zip(keys, "甲乙丙", (0, 6, 212))]
+    ids = (a.uid, b.uid, c.uid)
+    flush(world)
+    assert set(a.packet) == {b.uid} and not c.packet
+    assert not any(k in card for card in world.state(c)["people"] for k in ("x","y","z","room","yaw"))
+    act(world, a, "friend", target=b.uid)
+    respond(world, b, False)
+    assert not world.state(b)["inbox"] and not world.friends(a.uid,b.uid)
+    act(world, b, "friend", target=a.uid)
+    respond(world, a, True)
+    act(world, b, "meet", target=a.uid, ok=False)
+    act(world, a, "privacy", share=True)
+    assert act(world, b, "meet", target=a.uid)["pos"]["x"] == 0
+    act(world, a, "meet", target=b.uid, ok=False)
+    act(world, c, "invite", target=b.uid, kind="team")
+    act(world, b, "privacy", strangers=False)
+    assert not world.state(b)["inbox"]
+    act(world, c, "hello", target=b.uid, ok=False)
+    act(world, a, "invite", target=b.uid, kind="team")
+    respond(world, b, True)
+    assert act(world, a, "meet", target=b.uid)["pos"]["x"] == 6
+    act(world, a, "invite", target=b.uid, kind="photo")
+    respond(world, b, True)
+    act(world, c, "friend", target=a.uid)
+    assert world.state(a)["inbox"]
+
+    # An edit just before entering invisible mode is public. The later edits
+    # are local to the hidden character, including during periodic saves.
+    move(world, a, "最后公开昵称", motto="凌水湖", kp=12)
+    act(world, a, "privacy", invisible=True)
+    move(world, a, "隐身角色", motto="写草稿", college="学院", kp=37)
+    a.last_save -= 21
+    flush(world)
+    assert not world.state(a)["team"] and not world.state(a)["inbox"]
+    assert not world.state(b)["team"] and not a.packet and not b.packet
+    assert world.state(b)["total"] == 3 and len(world.state(b)["people"]) == 1
+    assert world.chat(a, "隐身状态") == 423
+    act(world, a, "meet", target=b.uid, ok=False)
+    act(world, b, "meet", target=a.uid, ok=False)
+
+    def offline_card():
+        (card,) = world.state(b)["friends"]
+        assert (card["name"],card["motto"],card["kp"],card["college"]) == ("最后公开昵称","凌水湖",12,"")
+        assert not any(card[k] for k in ("online","canMeet","area","activity","line"))
+
+    offline_card()
+    world.leave(a)
+    offline_card()
+    world.leave(b)
+    world.leave(c)
+    world.close()
+    world = social.Community(path, modules=())
+    b = enter(world, keys[1], "乙")
+    offline_card()
+    a = enter(world, keys[0], "继续隐身", kp=45)
+    c = enter(world, keys[2], "丙", 212)
+    assert (a.uid,b.uid,c.uid) == ids
+    assert a.invisible and a.share and not b.strangers
+    offline_card()
+    act(world, a, "privacy", invisible=False)
+    assert world.state(b)["friends"][0]["name"] == "继续隐身"
+    act(world, a, "meet", target=b.uid, ok=False)  # no revived photo/team grants
+    act(world, b, "block", target=a.uid)
+    flush(world)
+    assert not a.packet and not b.packet
+    assert not world.state(a)["friends"] and not world.state(b)["friends"]
+    assert all(len(world.state(p)["people"]) == 1 for p in (a,b))
+    for sender, other in ((a,b),(b,a)):
+        received = len(other.pending)
+        assert world.chat(sender,"校园消息") == 204 and len(other.pending) == received
+        act(world, sender, "meet", target=other.uid, ok=False)
+        act(world, sender, "friend", target=other.uid, ok=False)
+    act(world, b, "block", target=a.uid, blocked=False)
+    flush(world)
+    assert b.uid in a.packet and a.uid in b.packet
+    assert not world.friends(a.uid,b.uid)
+    for p in (a, b, c):
+        world.leave(p)
+    world.close()
+    print("PASS  invitations, visibility, last public card, blocks, team/photo consent and same-origin restart")
+
+
+if __name__ == "__main__":
+    with tempfile.TemporaryDirectory() as work:
+        run(Path(work) / "campus.sqlite3")

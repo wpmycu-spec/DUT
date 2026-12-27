@@ -1,0 +1,78 @@
+// Map physical letters and top-row digits into the canonical walk controls.
+// Text inputs, modifiers and the dedicated mini-game controls stay independent.
+const bindLabels={
+ W:'向前',S:'向后',A:'左移或左转',D:'右移或右转',I:'抬头',K:'低头',C:'飞行下降',
+ B:'骑车或下车',G:'车铃',F:'起飞或落地',V:'切换人称',L:'锁定或放开鼠标',
+ E:'互动',R:'回到室外',M:'地图',J:'手册',O:'在线同学',X:'动作',P:'拍照',H:'沉浸界面',T:'校园任务'
+};
+let captureKey='';
+const bindNames=Object.keys(bindLabels);
+function checkedBinds(obj){
+ if(!obj||typeof obj!=='object'||Array.isArray(obj))return {};
+ const table={},used=new Set();
+ for(const id of bindNames){
+  let k=Object.hasOwn(obj,id)?obj[id]:id;
+  // A pre-task save may have assigned T to an existing control. Put the
+  // new action on the vacated key and keep the student's other bindings.
+  if(id==='T'&&used.has('T')&&!Object.hasOwn(obj,'T'))k=bindNames.find(key=>!used.has(key));
+  if(typeof k!=='string'||!/^[A-Z0-9]$/.test(k)||used.has(k))return {};
+  if(k!==id)table[id]=k;
+  used.add(k)
+ }
+ return table
+}
+function keyName(id){return profile.bindings[id]||id}
+function mappedCode(raw){
+ if(!raw||!/^(Key[A-Z]|Digit\d)$/.test(raw))return raw;
+ const cap=raw.slice(-1),table=profile.bindings;
+ for(let id in table)if(table[id]===cap)return 'Key'+id;
+ return table[cap]?'Unbound':raw
+}
+function keyboardOptions(){
+ return `<div class="chapter spread wrap"><h3>漫游按键</h3>${btn('resetKeys','恢复默认按键','restart','hollow small')}</div>
+ <p class="muted">点按键后按新的字母或数字键。选到已绑定的键时会自动对调。小游戏内按屏幕提示操作。</p>
+ <div class="bind-list">${bindNames.map(id=>`<button class="spread" data-act="capture" data-val="${id}" aria-label="修改${bindLabels[id]}按键，当前 ${keyName(id)}"><span>${bindLabels[id]}</span><kbd>${keyName(id)}</kbd></button>`).join('')}</div>`
+}
+function cancelCapture(){
+ if(captureKey){
+  const el=dom('page')?.querySelector('.await-key');
+  if(el){el.classList.remove('await-key');el.querySelector('kbd').textContent=keyName(captureKey)}
+ }
+ captureKey=''
+}
+function captureBinding(cmd,key){
+ const was=captureKey;cancelCapture();
+ if(cmd==='resetKeys'){
+  profile.bindings={};saveProgress();openPage('settings',{keep:true});return
+ }
+ if(was===key||panelKey!=='settings'||!bindNames.includes(key))return;
+ const el=dom('page').querySelector(`[data-act="capture"][data-val="${key}"]`);if(!el)return;
+ captureKey=key;
+ el.classList.add('await-key');el.querySelector('kbd').textContent='请按键';
+ el.focus({preventScroll:true})
+}
+function handleBinding(e){
+ if(!captureKey)return false;
+ if(panelKey!=='settings'||e.code==='Tab'){cancelCapture();return false}
+ if(e.code==='Escape'){cancelCapture();return true}
+ if(e.ctrlKey||e.isComposing||e.repeat||!e.code)return true;
+ if(!/^(Key[A-Z]|Digit\d)$/.test(e.code)){toast('请按字母或数字键，Esc 取消','hint');return true}
+ const id=captureKey,cap=e.code.slice(-1),other=bindNames.find(k=>keyName(k)===cap);
+ let next={...profile.bindings};
+ if(other)next[other]=keyName(id);
+ next[id]=cap;profile.bindings=checkedBinds(next);
+ cancelCapture();releaseMotion();saveProgress();openPage('settings',{keep:true});
+ toast(bindLabels[id]+'　'+cap+(other&&other!==id?'　·　'+bindLabels[other]+'　'+keyName(other):''),'check');
+ return true
+}
+function walkHelp(text){
+ // Preserve Esc, Shift and other conventional names.
+ return text.replace(/[A-Za-z]+/g,s=>s==='WASD'?[...s].map(keyName).join(''):s.length===1&&Object.hasOwn(bindLabels,s)?keyName(s):s)
+}
+function refreshKeyTips(){
+ const k=keyName('M');
+ dom('place').title='查看地图 '+k;dom('minimap').title='打开地图 '+k;
+ dom('minimap').querySelector('kbd').textContent=k;
+ dom('backUI').setAttribute('aria-label','显示界面 '+keyName('H'));
+ screenCanvas.setAttribute('aria-label',walkHelp('凌水校园三维场景，移动鼠标查看，WASD 移动'));
+}

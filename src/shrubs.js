@@ -1,0 +1,181 @@
+// Reuse the empty fourth channel of the tiled grain map. Opposite pairs of
+// oval leaves overlap along each short stem. Dark rims, a sunward half and
+// a midrib are baked once, then filtered by the ordinary grain mip chain.
+// Pixel stamps avoid a new canvas allocation or a retained texture.
+function fillHedgeMask(bytes,n){
+ const rand=randomSeed(705433),wrap=n-1,shapes=[];
+ for(let i=0;i<24;i++){
+  const a=TAU*i/24,c=cos(a),s=sin(a);
+  for(let j=0;j<3;j++){
+   const length=7+j*2.75,width=length*(.398+.035*j);
+   const stamp=[];
+   for(let y=-13;y<=13;y++)for(let x=-13;x<=13;x++){
+    const u=(x*c+y*s)/length,v=(-x*s+y*c)/width;
+    const edge=1.-u*u-v*v*(1.+.32*u);
+    if(edge<.01)continue;
+    const ridge=max(0,1-abs(v)*6),slope=(v>0?1:-1)*(.66*c-.51*s);
+    const value=.76+.305*sqrt(edge)+.19*ridge+.155*slope+.056*u-.059*abs(v);
+    stamp.push(x,y,value)
+   }
+   shapes.push(stamp)
+  }
+ }
+ function leaf(x,y,a,light){
+  const shape=shapes[((round(a*24/TAU)%24+24)%24)*3+floor(rand()*3)];
+  const cx=round(x),cy=round(y);
+  for(let j=0;j<shape.length;j+=3){
+   const sx=cx+shape[j],sy=cy+shape[j+1];
+   const k=((sy&wrap)*n+(sx&wrap))*4+3;
+   const under=(((sy+2)&wrap)*n+((sx-1)&wrap))*4+3;
+   bytes[under]=max(40,bytes[under]*.723);
+   bytes[k]=min(249,light*shape[j+2])
+  }
+ }
+ for(let i=0;i<610;i++){
+  let x=rand()*n,y=rand()*n;
+  const a=rand()*TAU,level=87+rand()*58+i*.053;
+  for(let j=0;j<3;j++){
+   for(let k=-1;k<=1;k+=2){
+    const dir=a+k*(.83+.69*rand());
+    leaf(x+cos(dir)*8,y+sin(dir)*8,dir,level+rand()*30)
+   }
+   x+=cos(a)*11;y+=sin(a)*11
+  }
+  leaf(x,y,a,level+19)
+ }
+}
+
+// Small shoots at the silhouettes of clipped boxwood. Reuse the ellipsoids
+// already built by each street as anchors. A single dynamic buffer covers
+// only the nearest crowns, without changing seeds or collision footprints.
+const hedgeTips=(()=>{
+ const cells=new Map(),step=16,maxCount=108;
+ let pool=null;
+ function record(batch){
+  if(tinyDevice)return;
+  const a=batch.instanceMatrix.array,c=batch.geometry.attributes.finish.array;
+  for(let i=0;i<batch.count;i++){
+   if(c[i*4+3]!==8)continue;
+   const k=16*i,x=a[k+12],z=a[k+14];
+   if(x>3400||a[k+5]<.119||a[k+5]>1.046)continue;
+   const radius=hypot(a[k],a[k+2]);
+   if(radius<.23||radius>1.63)continue;
+   const tag=floor(x/step)*10000+floor(z/step);
+   let entry=cells.get(tag);
+   if(!entry){entry=[];cells.set(tag,entry)}
+   entry.push(batch,i)
+  }
+ }
+ function create(){
+  const r=randomSeed(648912),base=[],delta=[],normal=[],uv=[],idx=[];
+  // Three paired blades around a short branch. Bury their roots well inside
+  // the faceted ellipsoid, even when a coarser sphere replaces the original.
+  for(let i=0;i<30;i++){
+   const phi=i*2.39996+.48*r(),height=-.46+1.46*(i+r())/30,span=sqrt(1-height*height);
+   const dir=V3(cos(phi)*span,height,sin(phi)*span);
+   const axis=V3(-sin(phi),0,cos(phi)),up=axis.clone().cross(dir);
+   for(let j=-1;j<=1;j++){
+    const tilt=.52*(r()-.5),length=(j?.068:.076)*(.74+r()*.57);
+    const end=dir.clone().multiplyScalar(.48+.41*r()).addScaledVector(axis,j*.677+tilt).addScaledVector(up,.33+r()*.42).normalize();
+    const side=axis.clone().addScaledVector(up,j*.52).cross(end).normalize();
+    const norm=end.clone().cross(side).normalize();
+    if(norm.dot(dir)<0)norm.negate();
+    const offset=base.length/3,shade=r();
+    for(const [along,across] of [[0,0],[.62,-.257],[1,0],[.66,.257]]){
+     const pos=dir.clone().multiplyScalar(.883+.134*along);
+     const dv=end.clone().multiplyScalar(length*along).addScaledVector(side,length*across);
+     base.push(...pos.toArray());delta.push(...dv.toArray());
+     normal.push(...norm.toArray());uv.push(along,shade);
+    }
+    idx.push(offset,offset+1,offset+2,offset+2,offset+3,offset)
+   }
+  }
+  const g=new T.InstancedBufferGeometry();
+  g.setAttribute('position',new T.Float32BufferAttribute(base,3));
+  g.setAttribute('normal',new T.Float32BufferAttribute(normal,3));
+  g.setAttribute('blade',new T.Float32BufferAttribute(delta,3));
+  g.setAttribute('uv',new T.Float32BufferAttribute(uv,2));
+  g.setIndex(idx);g.instanceCount=0;
+  const attributes=['origin','sizeSeed','coat'].map(key=>{
+   const buf=new T.InstancedBufferAttribute(new Float32Array(maxCount*4),4);
+   buf.setUsage(T.DynamicDrawUsage);g.setAttribute(key,buf);return buf;
+  });
+  const mat=makeShader(`
+    attribute vec3 blade;
+    attribute vec4 origin,sizeSeed,coat;
+    varying vec3 vP,vC,vN;
+    vec3 turnHedge(vec3 v,float a){
+     float c=cos(a),s=sin(a);
+     return vec3(c*v.x+s*v.z,v.y,c*v.z-s*v.x);
+    }
+    void main(){
+     vec3 root=turnHedge(position,sizeSeed.w)*sizeSeed.xyz;
+     vec3 limb=turnHedge(blade,sizeSeed.w);
+     // Withdraw the shoots into the shrub continuously. The last metre
+     // of the search circle is reserved for refreshing the CPU candidate list.
+     float d=distance(cameraPosition.xz,origin.xz);
+     float detail=1.-smoothstep(.63*coat.w,coat.w,d);
+     vec3 pos=root*(.79+.21*detail)+limb*detail;
+     vP=origin.xyz+turnHedge(pos,origin.w);
+     vec3 n=turnHedge(normal,sizeSeed.w);
+     vN=turnHedge(normalize(n*.52+normalize(root)*.81),origin.w);
+     vC=coat.rgb*(.76+.433*uv.y+.271*uv.x)+uv.x*vec3(.051,.066,.015);
+     gl_Position=projectionMatrix*viewMatrix*vec4(vP,1.);
+    }`,sharedGL+`
+    varying vec3 vP,vC,vN;
+    void main(){
+     vec3 n=normalize(vN);
+     vec3 base=leafPalette(vC,no(vP.xz*.137));
+     float light=directShadow(vP,n);
+     vec3 c=illuminate(base,n,vP,light,1.);
+     c+=base*(.094+.15*max(0.,dot(n,-uSun)))*(1.-uNight);
+     if(uNight>.01)c+=pavementLight(vP,1.)*base*.48;
+     gl_FragColor=vec4(air(c,vP),1.);
+    }`);
+  const mesh=new T.Mesh(g,mat);
+  mesh.name='近处冬青嫩枝';mesh.frustumCulled=false;mesh.visible=false;
+  mesh.matrixAutoUpdate=false;scene.add(mesh);
+  return {g,mesh,attributes,r:0,x:Infinity,z:Infinity}
+ }
+ function replenish(data,x,z,r){
+  data.x=x;data.z=z;data.r=r;
+  const list=[],limit=quality===2?maxCount:56;
+  for(let u=floor((x-r)/step);u<=floor((x+r)/step);u++)for(let v=floor((z-r)/step);v<=floor((z+r)/step);v++){
+   const items=cells.get(u*10000+v);if(!items)continue;
+   for(let j=0;j<items.length;j+=2){
+    const batch=items[j],i=items[j+1],a=batch.instanceMatrix.array,k=i*16;
+    const d=dist2(x,z,a[k+12],a[k+14]);
+    if(d<r*r)list.push({batch,i,d})
+   }
+  }
+  if(list.length>limit)list.sort((a,b)=>a.d-b.d);
+  const reach=max(1.,(list.length>limit?sqrt(list[limit].d):r)-1.1);
+  const [origin,sizeSeed,coat]=data.attributes;
+  let count=0;
+  for(let j=0;j<min(limit,list.length);j++){
+   const {batch,i}=list[j];
+   const a=batch.instanceMatrix.array,c=batch.geometry.attributes.finish.array,k=i*16;
+   const x0=a[k+12],z0=a[k+14],rx=hypot(a[k],a[k+2]),rz=hypot(a[k+8],a[k+10]);
+   const seed=(x0*3.759+z0*17.345)%TAU;
+   origin.setXYZW(count,x0,a[k+13],z0,atan2(-a[k+2],a[k]));
+   sizeSeed.setXYZW(count,rx,a[k+5],rz,seed);
+   coat.setXYZW(count,c[i*4]/255,c[i*4+1]/255,c[i*4+2]/255,reach);
+   count++
+  }
+  for(const buf of data.attributes){
+   buf.clearUpdateRanges?.();
+   if(count)buf.addUpdateRange?.(0,count*4);
+   buf.needsUpdate=true
+  }
+  data.g.instanceCount=count
+ }
+ function hide(){if(pool)pool.mesh.visible=false}
+ function update(p){
+  if(!quality||!visualOptions.meadows||visualOptions.conserve||indoor||season===3||!cells.size||p.y-terrain(p.x,p.z)>7.5)return;
+  const r=quality===2?13:9;
+  const a=pool||(pool=create());
+  if(a.r!==r||dist2(p.x,p.z,a.x,a.z)>1.)replenish(a,p.x,p.z,r);
+  a.mesh.visible=!!a.g.instanceCount
+ }
+ return {record,hide,update}
+})();

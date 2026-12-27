@@ -1,0 +1,1132 @@
+
+// Terrain classes painted directly on the physical ground. Curves and walkways
+// follow the relief, sharing the same triangles as the collision sampler.
+const surfaceColors={
+ // The metasequoia walk, needle bed, dorm courts and cycle bays.
+ keyblock:'#b3ad9b',pinebed:'#71563e',grovepath:'#b99d8d',clayset:'#b09883',cyclepaver:'#a3b5a4',
+ blueTrack:'#719eae',blueApron:'#2d95bd',rose:'#b58879',lawn:'#80994e',road:'#74757c',asphalt:'#6c6d71',gravel:'#a99889',pinkwalk:'#c3a998',squaretile:'#c3c4ca',path:'#c5b5a3',sand:'#cdb48b',paving:'#c2bdb3',brick:'#bc8168',
+ treewell:'#6f5f4e',track:'#b95340',court:'#469d94',curb:'#aaa99d',white:'#ece7dc',yellow:'#edc068',dirt:'#aa8b5e',
+ };
+let basePlan,aoMap,terrainMaterial,plantMask,aoG;
+// Keep the complete permanent plan in a modest texture. Replay the same vectors
+// around the walker at 16 texels/m, so 10cm road paint does not turn into a blur.
+let recordPlan=false;
+const pavement=new Spatial(128);
+const closeSurface=makeCanvas(compactMaps?1024:1536);
+const closeTex=canvasTex(closeSurface,true,6), closeCentre=new T.Vector2(10000,10000);
+reg('uLocalPlan',closeTex);reg('uPlanCenter',closeCentre);
+// A short penumbra where trunks and kerbs actually meet the ground. Reuse
+// the local plan's alpha, with the same 24 m update and edge fade as the
+// colour. The metre-resolution world map still supplies broad shadows.
+let pavingContactStamp;
+function groundContacts(ctx,cx,cz){
+ const extent=13.2;
+ if(!pavingContactStamp){
+  pavingContactStamp=makeCanvas(48);
+  const c=pavingContactStamp.getContext('2d',{willReadFrequently:true}),g=c.createRadialGradient(24,24,0,24,24,24);
+  for(const [t,a] of [[0,.59],[.21,.48],[.36,.249],[.6,.097],[1,0]])g.addColorStop(t,'rgba(0,0,0,'+a+')');
+  c.fillStyle=g;c.fillRect(0,0,48,48)
+ }
+ ctx.save();ctx.globalCompositeOperation='destination-out';ctx.lineJoin='round';
+ const seen=new Set(),size=solids.sz;
+ for(let i=floor((cx-extent)/size);i<=floor((cx+extent)/size);i++){
+  for(let j=floor((cz-extent)/size);j<=floor((cz+extent)/size);j++){
+   for(const it of solids.hash.get(i*10000+j)||EMPTY){
+    if(it.clearance||it.underpass||it.l>cx+extent||it.r<cx-extent||it.t>cz+extent||it.b<cz-extent||seen.has(it))continue;
+    seen.add(it);
+    const w=max(it.w,it.d);
+    if(w<.69){
+     const r=clamp(w*1.48+.25,.42,1.11);
+     ctx.drawImage(pavingContactStamp,it.x-r,it.z-r,r*2,r*2);
+    }else{
+     // Do not fill courtyards, door landings and other walkable interiors.
+     const p=it.p;
+     ctx.beginPath();ctx.moveTo(p[0][0],p[0][1]);
+     for(let k=1;k<p.length;k++)ctx.lineTo(p[k][0],p[k][1]);
+     ctx.closePath();
+     ctx.strokeStyle='rgba(0,0,0,.071)';ctx.lineWidth=.85;ctx.stroke();
+     ctx.strokeStyle='rgba(0,0,0,.149)';ctx.lineWidth=.321;ctx.stroke();
+     ctx.strokeStyle='rgba(0,0,0,.18)';ctx.lineWidth=.106;ctx.stroke()
+    }
+   }
+  }
+ }
+ ctx.restore()
+}
+// Broad wheel paths follow the centreline, even on a diagonal or a bend.
+// Paint these under the crossing stripes, in-place, when a street is replayed.
+function wheelPaths(ctx,line,w){
+ if(line.length<2||w<4.4||w>19)return;
+ const half=w<6.2?0:w*.228,tracks=half?[-half-.724,-half+.724,half-.724,half+.724]:[-.74,.74];
+ ctx.save();ctx.beginPath();ctx.lineCap='round';ctx.lineJoin='round';
+ for(const shift of tracks){
+  let first=true;
+  for(let i=0;i<line.length;i++){
+   const a=line[max(0,i-1)],b=line[min(i+1,line.length-1)],x=a[1]-b[1],z=b[0]-a[0];
+   const norm=shift/(hypot(x,z)||1),u=line[i][0]+norm*x,v=line[i][1]+norm*z;
+   if(first){ctx.moveTo(u,v);first=false}else ctx.lineTo(u,v)
+  }
+ }
+ ctx.strokeStyle='rgba(30,26,32,.038)';ctx.lineWidth=.817;ctx.stroke();
+ ctx.strokeStyle='rgba(46,41,39,.049)';ctx.lineWidth=.422;ctx.stroke();
+ ctx.strokeStyle='rgba(47,45,43,.043)';ctx.lineWidth=.198;ctx.stroke();
+ ctx.restore()
+}
+// A one-cell move replaces one whole row or column of the 4 x 4 atlas.
+// A jump, a diagonal or a non-WebGL2 context uses the full CanvasTexture.
+// Keep the complete canvas as the backing image for context restoration.
+let planStrip;
+const planOffset=new T.Vector2();
+function uploadPlan(ctx,dx,dz){
+ if(abs(dx)+abs(dz)!==24||!renderer.capabilities.isWebGL2||!renderer.copyTextureToTexture){
+  closeTex.needsUpdate=true;return
+ }
+ const size=closeSurface.width,tile=size/4;
+ // Positive travel exposes cell +1 from the new centre, negative travel -2.
+ const x=dx?((closeCentre.x/24+(dx>0?1:-2))&3)*tile:0;
+ const y=dz?((closeCentre.y/24+(dz>0?1:-2))&3)*tile:0;
+ const w=dx?tile:size,h=dz?tile:size;
+ // Three flips the source vertically and regenerates the mipmaps. The
+ // temporary ImageData can be released immediately after the copy.
+ planStrip??=new T.Texture();
+ planStrip.image=ctx.getImageData(x,y,w,h);
+ try{
+  renderer.copyTextureToTexture(planOffset.set(x,size-y-h),planStrip,closeTex)
+ }finally{planStrip.image=null}
+}
+// Keep each 24 m square in a fixed tile of the repeating local texture.
+// Only the newly exposed cells need rasterising. Matching clip rectangles,
+// transforms and draw order make a cell independent of the arrival route.
+function detailPlan(p){
+ const ox=closeCentre.x,oz=closeCentre.y;
+ if(p.x>4000||max(abs(p.x-ox),abs(p.z-oz))<16)return;
+ const cx=round(p.x/24)*24,cz=round(p.z/24)*24;
+ const ctx=closeSurface.getContext('2d',{willReadFrequently:true});
+ const tile=closeSurface.width/4,s=tile/24;
+ for(let x=cx-48;x<cx+48;x+=24)for(let z=cz-48;z<cz+48;z+=24){
+  if(x>=ox-48&&x<ox+48&&z>=oz-48&&z<oz+48)continue;
+  const bx=floor(x/96)*96,bz=floor(z/96)*96;
+  ctx.save();
+  ctx.setTransform(1,0,0,1,0,0);
+  ctx.beginPath();ctx.rect((x-bx)*s,(z-bz)*s,tile,tile);ctx.clip();
+  ctx.setTransform(s,0,0,s,-bx*s,-bz*s);
+  ctx.fillStyle=surfaceColors.lawn;ctx.fillRect(x-1,z-1,26,26);
+  for(const it of pavement.at(x+12,z+12)){
+   if(it.r<x-1||it.l>x+25||it.b<z-1||it.t>z+25)continue;
+   stamp(ctx,it.p,it.c,it.w,it.square);
+   if(it.w>0&&(it.c===surfaceColors.road||it.c===surfaceColors.asphalt))wheelPaths(ctx,it.p,it.w)
+  }
+  if(!tinyDevice)groundContacts(ctx,x+12,z+12);
+  ctx.restore()
+ }
+ closeCentre.set(cx,cz);
+ uploadPlan(ctx,cx-ox,cz-oz)
+}
+function projected(c){
+ const ctx=c.getContext('2d',{willReadFrequently:true});
+ ctx.setTransform(c.width/2560,0,0,c.height/2200,1500*c.width/2560,1360*c.height/2200);
+ return ctx
+}
+function stamp(ctx,p,c,w=0,square=false){
+ if(!p||p.length<2)return;
+ if(recordPlan){
+  const v=bounds(p),pad=w*.5;
+  pavement.add({p,c,w,square,l:v.l-pad,r:v.r+pad,t:v.t-pad,b:v.b+pad},p,50+pad);
+ }
+ ctx.beginPath();ctx.moveTo(...p[0]);
+ for(let i=1;i<p.length;i++)ctx.lineTo(...p[i]);
+ if(w){ctx.strokeStyle=c;ctx.lineWidth=w;ctx.lineJoin='round';ctx.lineCap=square?'butt':'round';ctx.stroke()}
+ else{ctx.closePath();ctx.fillStyle=c;ctx.fill()}
+}
+async function createLand(checkpoint){
+ recordPlan=true;
+ let resolution=min(maxTex,[1792,2560,4096][textureTier]),h=round(resolution*2200/2560);
+ basePlan=makeCanvas(resolution,h);
+ let ctx=projected(basePlan);ctx.fillStyle=surfaceColors.lawn;ctx.fillRect(-1500,-1360,2560,2200);
+ // Broken shades in meadows and occasional strips where the pavement runs up to a building.
+ for(let b of world.buildings){
+  if(b.custom)continue;
+  stamp(ctx,b.p,surfaceColors.paving,4);
+  stamp(ctx,b.p,surfaceColors.paving);
+ }
+ if(checkpoint)await checkpoint(.09);
+ const roads=world.roads.filter(r=>!r.below),walk=rd=>['footway','path','steps','pedestrian'].includes(rd.k);
+ for(let r of roads){
+  if(walk(r))stamp(ctx,r.p,surfaceColors.path,r.w);
+  else stamp(ctx,r.p,surfaceColors.paving,r.w+3.15);
+ }
+ for(let r of roads)if(!walk(r))stamp(ctx,r.p,surfaceColors.curb,r.w+.55);
+ for(let r of roads)if(!walk(r))stamp(ctx,r.p,surfaceColors.road,r.w);
+ for(let pos of [[-128,-113,-1.547,9],[-47,-125,.02,10],[147,-129,.017,10],[241,-809,PI/2,10],[-56,-372,0,7],[232,-481,0,8],[75,340,-.61,9],[-649,-411,-.08,15]]){
+  let [x,z,a,w]=pos;
+  if(isRoad(x,z,.1))for(let s=-w/2+1;s<w/2-.2;s+=.95)
+   stamp(ctx,rectAt(x+sin(a)*s,z+cos(a)*s,3.55,.47,a),surfaceColors.white);
+ }
+ if(checkpoint)await checkpoint(.21);
+ let n=0;
+ for(let a of groundPaint){
+  if(checkpoint&&!(++n%896))await checkpoint(.21+.18*n/groundPaint.length);
+  stamp(ctx,a.p,surfaceColors[a.type]||surfaceColors.paving,a.w)
+ }
+ recordPlan=false;
+ const tex=canvasTex(basePlan,false,6);setU('uSurface',tex);
+ // Plants and parked vehicles are physical objects. Every client must agree
+ // on their coordinates, regardless of texture scale or canvas antialiasing.
+ if(checkpoint)await checkpoint(.39);
+ plantMask=await groundMask(pavement.items,checkpoint);
+ if(checkpoint)await checkpoint(.91);
+ aoMap=textureTier===0?makeCanvas(1536,1320):compactMaps?makeCanvas(2048,1760):makeCanvas(3072,2640);aoG=projected(aoMap);
+ aoG.fillStyle='#fff';aoG.fillRect(-1520,-1360,2600,2250);
+ for(let item of world.buildings){
+  let p=item.p;
+  for(let i of [2,4,7,11])stamp(aoG,p,'rgba(21,31,45,'+(.105-i*.006)+')',i);
+  stamp(aoG,p,'#87888b');
+ }
+ for(let item of solids.items)if(item.w>1.6&&item.d>1.6&&item.x<3500)stamp(aoG,item.p,'rgba(18,30,40,.19)',1.85);
+}
+function markAmbient(x,z,r,strength){
+ if(x>3000)return;
+ let g=aoG.createRadialGradient(x,z,.02,x,z,max(.11,r));g.addColorStop(0,'rgba(36,39,48,'+strength+')');g.addColorStop(1,'rgba(33,51,72,0)');aoG.fillStyle=g;aoG.fillRect(x-r,z-r,r*2,r*2)
+}
+// One bit per square metre. Evaluate at cell centres, with millimetre
+// inputs, in the same paint order as the terrain. Keep computation independent
+// of GPU, image smoothing, WebGL limits and device-specific canvas dimensions.
+async function groundMask(commands,checkpoint){
+ const cols=2560,rows=2200,out=new Uint8Array(cols*rows/8).fill(255);
+ const left=-1500,north=-1360,ceil=Math.ceil;
+ const mm=x=>round(x*1000)*.001;
+ const crossings=[];
+ let done=0;
+ for(const item of commands){
+  if(checkpoint&&!(++done%512))await checkpoint(.39+.52*done/commands.length);
+  const pts=item.p.map(([x,z])=>[mm(x)-left-.5,mm(z)-north-.5]);
+  const grass=item.c===surfaceColors.lawn;
+  if(item.w){
+   const radius=mm(item.w)*.5,r2=radius*radius;
+   for(let n=1;n<pts.length;n++){
+    const [a,b]=pts[n-1],[c,d]=pts[n];
+    const dx=c-a,dz=d-b,dd=dx*dx+dz*dz;
+    const x0=max(0,ceil(min(a,c)-radius)),x1=min(cols-1,floor(max(a,c)+radius));
+    const z0=max(0,ceil(min(b,d)-radius)),z1=min(rows-1,floor(max(b,d)+radius));
+    // A capsule cannot extend outside the two infinite parallel lines at
+    // its radius. Limit each long diagonal scan to this narrow interval,
+    // then retain the exact cap, butt and millimetre tests below.
+    const trim=abs(dz)>1&&x1-x0>2*radius+6;
+    const width=trim?radius*sqrt(dd)/abs(dz)+1e-7:0;
+    for(let z=z0;z<=z1;z++){
+     const f=z-b,cx=trim?a+dx*f/dz:0;
+     const lo=trim?max(x0,ceil(cx-width)):x0,hi=trim?min(x1,floor(cx+width)):x1;
+     for(let x=lo,j=z*cols+lo;x<=hi;x++,j++){
+      const e=x-a,u=dd?(e*dx+f*dz)/dd:0;
+      if(item.square&&(n===1&&u<0||n===pts.length-1&&u>1))continue;
+      const k=u<0?0:u>1?1:u,p=e-dx*k,q=f-dz*k;
+      if(p*p+q*q>r2)continue;
+      if(grass)out[j>>3]|=1<<(j&7);else out[j>>3]&=~(1<<(j&7))
+     }
+    }
+   }
+  }else{
+   const z0=max(0,ceil(mm(item.t)-north-.5)),z1=min(rows,ceil(mm(item.b)-north-.5));
+   for(let z=z0;z<z1;z++){
+    crossings.length=0;
+    for(let n=0,m=pts.length-1;n<pts.length;m=n++){
+     const a=pts[n],b=pts[m];
+     if((a[1]>z)!==(b[1]>z))crossings.push(a[0]+(z-a[1])*(b[0]-a[0])/(b[1]-a[1]))
+    }
+    crossings.sort((a,b)=>a-b);
+    for(let n=1;n<crossings.length;n+=2){
+     const lo=max(0,ceil(crossings[n-1])),hi=min(cols,ceil(crossings[n]));
+     for(let j=z*cols+lo,end=z*cols+hi;j<end;j++){
+      if(grass)out[j>>3]|=1<<(j&7);else out[j>>3]&=~(1<<(j&7))
+     }
+    }
+   }
+  }
+ }
+ return out
+}
+function isGrass(x,z){
+ const i=floor(x+1500),k=floor(z+1360);
+ if(i<0||k<0||i>=2560||k>=2200)return false;
+ const j=i+2560*k;
+ return !!(plantMask[j>>3]&(1<<(j&7)));
+}
+// Split paired right triangles on their hypotenuse. The error at a midpoint
+// is shared by both sides. Propagating larger descendant errors up BOTH
+// parents prevents T-junctions. Every edge vertex is protected so adjacent
+// tiles can choose a different level, even when a reflection uses another LOD.
+// Near the walker the unmodified collision-grid triangles remain in use.
+function terrainPyramid(geometry,width,height,x,z,step,layout=terrainLayout(width,height)){
+ const stride=width+1,pos=geometry.attributes.position.array;
+ const {err,roots,bySize,boundary,indices}=layout;
+ err.set(boundary);
+ // At each level, finish BOTH halves of all edge pairs before reading
+ // their shared midpoint in a parent. Depth-first updates can miss a crack.
+ for(let k=1;k<bySize.length;k++){
+  const row=bySize[k];
+  for(let t=0;t<row.length;t+=3){
+   const a=row[t],b=row[t+1],c=row[t+2],m=(a+b)>>1,i=m%stride,j=floor(m/stride);
+   let e=k===1?err[m]:max(err[m],err[(c+a)>>1],err[(c+b)>>1]);
+   if(!i||!j||i===width||j===height)e=Infinity;
+   else e=max(e,abs(pos[m*3+1]-(pos[3*a+1]+pos[3*b+1])*.5));
+   err[m]=e;
+  }
+ }
+ const levels=[geometry.index];
+ for(const tolerance of [.065,.19,.54,1.35]){
+  let used=0;
+  function emit(a,b,c,size){
+   let m=(a+b)>>1;
+   if(size>1&&err[m]>tolerance){emit(c,a,m,size*.5);emit(b,c,m,size*.5)}
+   else{indices[used++]=a;indices[used++]=b;indices[used++]=c}
+  }
+  for(const args of roots)emit(...args);
+  // Flat regions often produce identical topology. Reuse only immutable
+  // indices from this layout, checking every entry, even for equal lengths.
+  let shared=layout.byCount.get(used);
+  if(shared){
+   const a=shared.array;
+   for(let i=0;i<used;i++)if(a[i]!==indices[i]){shared=null;break}
+  }
+  if(!shared){
+   shared=new T.BufferAttribute(indices.slice(0,used),1);
+   layout.byCount.set(used,shared)
+  }
+  levels.push(shared)
+ }
+ return {levels,x:x+step*width/2,z:z+step*height/2,w:step*width/2,h:step*height/2};
+}
+// Each tile still computes its own error pyramid. Its refinement order,
+// scratch space and untouched near-field triangles only depend on grid size.
+function terrainLayout(width,height){
+ const stride=width+1,boundary=new Float32Array(stride*(height+1)),roots=[],bySize=[];
+ const indices=new Uint16Array(width*height*6);
+ for(let j=0,t=0;j<height;j++)for(let i=0;i<width;i++){
+  const k=stride*j+i;
+  indices[t++]=k;indices[t++]=k+stride;indices[t++]=k+1;
+  indices[t++]=k+stride;indices[t++]=k+stride+1;indices[t++]=k+1
+ }
+ function visit(a,b,c,size){
+  if(size<2)return;
+  const m=(a+b)>>1,k=31-Math.clz32(size);
+  (bySize[k]??=[]).push(a,b,c);
+  visit(c,a,m,size*.5);visit(b,c,m,size*.5);
+ }
+ // The last, shorter row has three power-of-two strips. Preserve their
+ // common borders just as we preserve the outer edge of a campus tile.
+ for(let j=0;j<height;){
+  let side=1;while(side*2<=min(height-j,width)&&width%(side*2)===0)side*=2;
+  for(let i=0;i<=width;i++)boundary[j*stride+i]=boundary[(j+side)*stride+i]=Infinity;
+  for(let i=0;i<width;i+=side){
+   const a=i+j*stride,b=a+side*stride,c=a+side,d=b+side;
+   roots.push([b,c,a,side*side],[c,b,d,side*side]);
+  }
+  j+=side
+ }
+ for(const args of roots)visit(...args);
+ return {err:new Float32Array(boundary.length),roots,bySize,boundary,
+  base:new T.BufferAttribute(indices,1),byCount:new Map(),indices:new Uint16Array(indices.length)}
+}
+function terrainTile(layout,dem,heights,ox,oz,sw,sh){
+ const W=dem.nx,H=dem.nz,step=dem.step,size=3*(sw+1)*(sh+1);
+ const p=new Float32Array(size),n=new Int16Array(size),dy=step*200;
+ for(let j=0,t=0;j<=sh;j++)for(let i=0;i<=sw;i++){
+  const ix=i+ox,iz=j+oz,pos=iz*W+ix;
+  p[t]=dem.x0+ix*step;p[t+1]=heights[pos]*.01;p[t+2]=dem.z0+iz*step;
+  // Read across tile boundaries so two copies of an edge have identical
+  // smooth shading. Keep position and walking heights at full precision.
+  const dx=heights[pos-(ix?1:0)]-heights[pos+(ix<W-1?1:0)];
+  const dz=heights[pos-(iz?W:0)]-heights[pos+(iz<H-1?W:0)];
+  const k=32767/Math.sqrt(dx*dx+dy*dy+dz*dz);
+  n[t++]=Math.round(dx*k);n[t++]=Math.round(dy*k);n[t++]=Math.round(dz*k)
+ }
+ const g=new T.BufferGeometry();
+ g.setAttribute('position',new T.BufferAttribute(p,3));
+ g.setAttribute('normal',new T.BufferAttribute(n,3,true));
+ g.setIndex(layout.base);
+ return g
+}
+async function createRelief(checkpoint){
+ shapeStats.aoTexels=aoMap.width*aoMap.height;
+ const ao=await maskTex(aoMap,0,2,checkpoint&&((v)=>checkpoint(.21*v)));aoMap=aoG=null;
+ // Project radial tree occlusion into the existing single-channel map,
+ // avoiding two gradient allocations and two canvas fills per tree.
+ const {data,width:w,height:h}=ao.image;
+ function treeShade(x,z,r,strength){
+  const cx=(x+1500)*w/2560-.5,cy=(840-z)*h/2200-.5;
+  const sx=2560/w,sy=2200/h;
+  const lx=max(0,Math.ceil(cx-r/sx)),rx=min(w-1,floor(cx+r/sx));
+  const ly=max(0,Math.ceil(cy-r/sy)),ry=min(h-1,floor(cy+r/sy));
+  for(let j=ly;j<=ry;j++){
+   const dy2=((j-cy)*sy)**2;
+   for(let i=lx,id=j*w+lx;i<=rx;i++,id++){
+    const d2=dy2+((i-cx)*sx)**2;
+    if(d2>=r*r)continue;
+    const alpha=strength*min(1,(r-sqrt(d2))/(r-.02));
+    data[id]=round(mix(data[id],36,alpha))
+   }
+  }
+ }
+ let painted=0;
+ for(let t of treeList){
+  if(checkpoint&&!(++painted%1600))await checkpoint(.21+.06*painted/treeList.length);
+  treeShade(t.x,t.z,t.h*.43,.31);treeShade(t.x,t.z,t.h*.135,.37);
+  // Leave the direct sun flecks to the live canopy shadow. The layered
+  // metasequoias at the gate also intercept diffuse light across the walk.
+  if(t.shadeRadius>.52)treeShade(t.x,t.z,3.28*t.shadeRadius,.119)
+ }
+ setU('uAO',ao);
+ if(checkpoint)await checkpoint(.27);
+ reg('uBlade',await lawnDetailTexture(checkpoint));
+ terrainMaterial=makeShader(`
+ varying vec3 vP,vN;
+ void main(){vN=normal;vP=position;gl_Position=projectionMatrix*viewMatrix*vec4(position,1.);}
+ `,sharedGL+lawnGL+`
+ varying vec3 vP,vN;
+ uniform sampler2D uSurface,uBlade,uLocalPlan;
+ uniform vec2 uPlanCenter;
+ uniform sampler2D uOcc;
+ // The local plan already records each paving run in the terrain atlas.
+ // Only classify the unfiltered interior of a swatch; the boundary still
+ // uses its antialiased colour. No second raster, stencil or draw call.
+ bool swatch(vec3 surface,vec3 reference){
+  vec3 diff=abs(surface*255.-reference);
+  return max(max(diff.x,diff.y),diff.z)<3.5;
+ }
+ vec2 forestWalk(vec2 p){
+  // Long axis of each of the four straight runs of Huiying Road. Reset at
+  // the joints instead of bending the brick size around the corners.
+  float s=dot(p,vec2(.707107));
+  vec2 tangent=s<269.9?vec2(.02077,.99978):s<387.9?vec2(.81935,.57329):
+               s<489.5?vec2(.92678,.37560):vec2(.56064,.82806);
+  vec2 cell=vec2(dot(p,vec2(tangent.y,-tangent.x)),dot(p,tangent))/vec2(.192,.228);
+  // Opposite shoulders interlock on either side of each joint. Keep a
+  // straight crown and bevel just the shoulder of the cast block.
+  vec2 tooth=clamp((abs(fract(cell.yx)-.5)-.231)*15.,-1.,1.);
+  return cell+vec2(.078,.049)*tooth*cos(3.141593*cell);
+ }
+ // The ranked masks thin whole leaves, not random pixels. At a distance
+ // preserve the average cover as the individual stalks become subpixel.
+ vec3 rainOfGold(vec3 base,vec2 uv,float density,float fade,float tone){
+  vec2 mask=texture2D(uBlade,uv).ba;
+  float rank=smoothstep(.969-density,1.045-density,mask.y);
+  float keep=mix(rank,density,fade);
+  float leaf=mask.x*2.-1.;
+  float gold=clamp(mix(leaf*1.44+.56*tone-.595,.53+.37*tone,fade),.0,1.);
+  vec3 tint=mix(vec3(.749,.374,.079),vec3(1.18,.929,.25),gold);
+  vec3 shadow=base*(1.-.67*keep*max(-leaf,0.));
+  return mix(shadow,tint,keep*smoothstep(.0,.58,leaf));
+ }
+ void main(){
+  if(uReflection>.5&&vP.y<uClip)discard;
+  vec2 g=vP.xz;vec2 coord=mapUV(g);float d=length(vP-cameraPosition);
+  // Cut just the open approaches. The continuous ground over the
+  // tunnel keeps the original terrain, plaza paving, AO and planting.
+  if(g.x< -580.&&g.x> -815.&&g.y< -17.&&g.y> -670.){
+   vec2 q=g+vec2(647.35,478.55);
+   float s=dot(q,vec2(-.265045352,.964235947));
+   if((s> -178.140053&&s<1.859947)||(s>311.859947&&s<461.859947)){
+    float t=s-313.719895;
+    float bend=t>10.?t:(t+10.)*(t+10.)*.025;
+    float e=s<0.?.055*s:s<1.86?.024825*s:(bend-t)*.045928+bend*(.000493*t-.18);
+    if(abs(dot(q,vec2(.964235947,.265045352))-e)<12.91)discard;
+   }
+  }
+  vec2 local=(g-uPlanCenter)/96.;
+  float fine=1.-smoothstep(.335,.475,max(abs(local.x),abs(local.y)));
+  vec4 closePlan=texture2D(uLocalPlan,g*vec2(1.,-1.)/96.);
+  vec3 base=mix(texture2D(uSurface,coord).rgb,closePlan.rgb,fine);
+  float contact=mix(1.,max(.42,closePlan.a),fine);
+  float ao=texture2D(uAO,coord).r;
+  vec3 n=normalize(vN);if(n.y<.0)n=-n;
+  float f=no(g*.085)-.5,f2=no(g*.29+.1)-.5;
+  vec3 grit=texture2D(uGrain,g*.13).rgb-.5;
+  float pattern=1.-smoothstep(8.,50.,d);
+  float grassy=smoothstep(.02,.07,base.g-base.r)*(1.-smoothstep(.41,.52,base.b));
+  float speckle=no(g*35.74)-.5;
+  float soilPatch=no(g*.19+3.82)-.5;
+  if(grassy>.001){
+   // Soil breaks through near hard edges, dense shade and steep banks.
+   float verge=1.-smoothstep(.021,.098,base.g-base.r);
+   float wear=(.86-ao)*.77+.36*f2+1.6*(1.-n.y);
+   vec3 earth=mix(vec3(.325,.251,.167),vec3(.554,.437,.302),.52+.54*grit.z+.27*speckle);
+   vec3 grass;
+   if(uSeason>2.5){
+    // Snow hides the turf. Reuse the ground samples above, including on
+    // compact devices, without sampling the blade or the tuft textures.
+    float snow=.991+.044*f+.051*f2+.024*soilPatch+.045*speckle+.036*grit.x;
+    float thin=smoothstep(.343,.752,wear+.28*grit.z);
+    grass=mix(vec3(.884,.909,.935)*snow,earth,.194*thin+.138*verge);
+   }else{
+    vec2 warp=texture2D(uGrain,g*.00073).gb-.5;
+    vec2 bed=g+warp*.64;
+    float tuft=no(bed*1.26+vec2(16.3,1.59))-.5;
+    float thinned=vergeSoil(g,soilPatch,f,f2,tuft);
+    float across;
+    bool mown=deckLawn(g,across);
+    grass=turfTint(soilPatch+.26*thinned,f,f2,tuft,mown);
+    float stripe=mown?.033*sin(across*2.31+.17*warp.x):
+     .027*sin(dot(bed,vec2(.033,1.68))+1.2*warp.x);
+    // Fade to the mean beyond blade resolution. One orientation suffices
+    // on the light preset and in the lower-resolution lake reflection.
+    vec2 detail=vec2(0.);
+    if(pattern>.01){
+     vec2 blades=texture2D(uBlade,.316*g+warp*.088).rg;
+     if(uLow<.5&&uReflection<.5){
+      vec2 spin=mat2(.797,.604,-.604,.797)*(g+warp*.39);
+      blades=mix(blades,texture2D(uBlade,spin*.44).rg,.391+.39*tuft);
+     }
+     detail=(blades-.45)*pattern;
+    }
+    grass*=1.+stripe+.199*grit.x+.079*speckle+1.16*detail.x;
+    grass+=vec3(.102,.037,.018)*detail.y;
+    float worn=smoothstep(.248,.67,wear+.52*tuft);
+    // The baked tree occlusion falls away from the trunks. Use the same
+    // footprint for exposed earth, with a broken margin at blade scale.
+    float root=1.-smoothstep(.565,.761,ao+.087*tuft+.046*speckle);
+    float bare=max(.61*worn,.81*root);
+    if(thinned>.0){
+     // Much of the ground beneath the outer crowns shows through in
+     // the spring and September views. Break up the boundary at tuft
+     // scale, instead of drawing a uniform brown border along the walk.
+     bare=max(bare,smoothstep(.331,.878,thinned+.34*detail.x+.218*grit.x+.182*speckle));
+    }
+    grass=mix(grass,earth,min(.89,.53*verge+bare));
+   }
+   base=mix(base,grass,grassy);
+  }
+  float asphalt=(1.-smoothstep(.478,.551,base.r))*step(.01,base.b-base.r)*(1.-grassy);
+  if(grassy<.9){
+   // Mortar lines disappear in the distance. Only cut stone and brick receive a joint grid.
+   float red=base.r-base.g;
+   float granite=1.-smoothstep(.013,.047,abs(red-.176));
+   // The brick-red rubber running lanes are continuous. A mortar grid
+   // here made the lakeside jogging track look like another tiled path.
+   float rubber=smoothstep(.26,.358,red)*(1.-smoothstep(.39,.48,base.g));
+   float paver=smoothstep(.51,.675,base.r)*(1.-smoothstep(.8,.88,base.r))*(1.-rubber);
+   vec2 tiles=g*vec2(1.28,1.92),joint=vec2(.007,.012);
+   float shade=.067,depth=.175;
+   bool courtTile=false;
+   if(g.x> -72.&&g.x< -35.&&g.y>165.&&g.y<202.&&swatch(base,vec3(179.,173.,155.))){
+    // Northwest of Bochuan the sand-coloured rectangular blocks turn
+    // ninety degrees every two modules. Align the bond to the tree bed.
+    vec2 r=mat2(.998596,-.052975,.052975,.998596)*(g-vec2(-52.395,185.299));
+    vec2 p=mat2(.707107,-.707107,.707107,.707107)*r/.113;
+    vec2 cell=floor(p);
+    float k=mod(cell.x-cell.y,4.);
+    if(k<2.)tiles=vec2((p.x-cell.x+k)*.5+cell.x-k,p.y);
+    else tiles=vec2(p.x,(p.y-cell.y+3.-k)*.5+cell.y-3.+k);
+    joint=k<2.?vec2(.012,.023):vec2(.023,.012);
+    courtTile=true;shade=.104;depth=.364;
+   }else if(g.y>224.&&g.x>25.&&swatch(base,vec3(179.,173.,155.))){
+    tiles=forestWalk(g);
+    joint=vec2(.022,.018);
+    courtTile=true;shade=.152;depth=.45;
+   }else if(g.y>300.&&g.y<525.&&g.x>40.&&g.x<320.&&swatch(base,vec3(185.,157.,141.))){
+    // The narrow woodland walk shares the shade and seasonal litter of
+    // the needle bed. The wider roadside walk keeps its interlocking brick.
+    paver=0.;
+    float wear=.148*soilPatch+.141*f2+.089*grit.g;
+    base*=1.024+wear;
+    if(pattern>.01){
+     // Timber arch, Huiying stations 224.815 through 268.751. The 191
+     // boards run across this straight section, not across the short links.
+     vec2 delta=g-vec2(91.38303,364.88186);
+     vec2 axis=vec2(.819389,.573238);
+     float along=dot(delta,axis),across=dot(delta,vec2(axis.y,-axis.x));
+     if(along>=0.&&along<43.936&&abs(across)<.877){
+      float course=along*(191./43.936),seam=abs(fract(course+.5)-.5);
+      float pixel=clamp(fwidth(course),.016,.6);
+      float gap=(1.-smoothstep(.0,.025+pixel,seam))*.037/(.037+pixel);
+      float board=hash12(vec2(floor(course),12.))-.5;
+      float grain=no(vec2(across*1.42,along*43.66+grit.r*2.2))-.5;
+      vec3 timber=vec3(.717,.571,.469)*(.994+wear+.095*board-.348*gap+.107*grain);
+      base=mix(base,timber,pattern);
+     }
+     if(uSeason<2.5){
+      vec2 needles=texture2D(uBlade,mat2(.161,.115,-.237,.324)*g).rg-.45;
+      float fall=step(1.5,uSeason),edge=.0;
+      if(uLow<.5&&uReflection<.5&&d<24.){
+       vec2 p=g*vec2(1.,-1.)/96.;
+       vec2 h=vec2(.68,.733)*(.289+.15*f+.134*f2)/96.;
+       float r=texture2D(uLocalPlan,p+h).r+texture2D(uLocalPlan,p-h).r;
+       edge=smoothstep(.025,.14,abs(r-1.451))*(1.-smoothstep(14.,24.,d));
+      }
+      float straw=smoothstep(.071,.251,needles.g+.62*needles.r+.277*speckle);
+      float cover=clamp(.067+edge*.572+fall*.328+wear,0.,1.);
+      vec3 mulch=mix(vec3(.364,.259,.161),vec3(.812,.492,.217),.51+.42*fall+.36*grit.r);
+      base=mix(base,mulch,pattern*cover*(.19+.746*straw));
+     }
+    }
+    if(uSeason>2.5)base=mix(base,vec3(.846,.867,.887),.36+.21*f);
+   }else if(g.y>224.&&g.x>25.&&swatch(base,vec3(113.,86.,62.))){
+    // Under the metasequoias the reddish needle litter extends all the
+    // way up to the stone edging. Reorient the blade texture as dry mulch.
+    paver=0.;
+    base*=.915+.164*soilPatch+.163*f2+.087*grit.g;
+    if(uSeason>2.5)base=mix(base,vec3(.829,.857,.889),.61+.289*f);
+    else if(pattern>.01){
+     vec2 straw=texture2D(uBlade,g*vec2(.238,.434)).gr-.45;
+     if(uLow<.5&&uReflection<.5)
+      straw+=.77*(texture2D(uBlade,mat2(.081,.346,-.192,.073)*g).gr-.45);
+     float litter=max(-.214,straw.x*.468+straw.y*.675);
+     base+=litter*vec3(.548,.391,.226)*pattern;
+    }
+   }else if(g.x< -300.&&g.y> -245.&&g.y<42.&&
+            (swatch(base,vec3(176.,152.,131.))||swatch(base,vec3(163.,181.,164.)))){
+    // Dorm forecourts share an axis with the south ends of the halls.
+    // Distinguish the porous cycle stands from the low-contrast courts.
+    vec2 local=mat2(.99484,.10144,-.10144,.99484)*(g+vec2(393.835,100.));
+    bool parking=base.g>base.r;
+    if(parking)local=mat2(.993974,.10962,-.10962,.993974)*(g+vec2(359.161773,100.));
+    courtTile=true;
+    if(parking){
+     tiles=local/.248;shade=.108;depth=.336;joint=vec2(.017);
+     vec2 cell=abs(fract(tiles)-.5);
+     float hole=1.-smoothstep(.121,.221,max(cell.x,cell.y)+.101*grit.x);
+     base=mix(base,vec3(.366,.385,.286)+.133*grit.b,hole*(1.-smoothstep(3.,13.,d)));
+    }else{
+     tiles=local*vec2(2.52,4.51);
+     shade=.044;depth=.119;joint=vec2(.009,.016);
+     base=mix(base,vec3(.741,.674,.617),.736);
+     base+=.068*grit.g+.046*speckle;
+    }
+   }else if(base.b>base.r+.009&&base.r>.61){
+    tiles=g*6.;
+    if(abs(g.x-4.)<32.5&&g.y>233.7&&g.y<262.9){
+     // Bochuan. A three-tile ribbon crosses every 24 units. Filter its
+     // edges independently of the finer mortar so the pattern survives
+     // beyond the close surface map, without a raised second mesh.
+     courtTile=true;
+     tiles=(g-vec2(3.14,234.))*(24./3.44)+.5;
+     vec2 gap=abs(mod(tiles+11.5,24.)-12.);
+     vec2 aa=max(vec2(.03),.5*fwidth(tiles));
+     vec2 strip=1.-smoothstep(vec2(1.5)-aa,vec2(1.5)+aa,gap);
+     vec3 accent=abs(g.x-4.)>17.?vec3(.84,.655,.476):vec3(.824,.685,.684);
+     base=mix(base,vec3(.547,.651,.616),max(strip.x,strip.y));
+     base=mix(base,accent,strip.x*strip.y);
+     joint=vec2(.055);
+     depth=.37;
+     shade=.085;
+    }
+   }else if(abs(g.x+3.4)<55.&&g.y>26.&&g.y<76.&&base.r>.63&&red<.204){
+    // Inverse of maincourt's garden frame. Carry the same course
+    // across pavement and rose granite, including the pale centre inlay.
+    vec2 court=mat2(.999071,-.043087,.043087,.999071)*(g-vec2(-5.38,100.75));
+    court.y+=45.817;
+    courtTile=true;
+    tiles=court*(12./6.39)+.5;
+    joint=vec2(.014);
+    shade=.096;
+    if(granite>.54){
+     vec2 cut=abs(mod(court+3.195,6.39)-3.195);
+     if(abs(court.y)>12.77&&abs(court.y)<15.83){
+      tiles=mat2(1.,-1.,1.,1.)*court*(8./6.39);
+      joint=vec2(.019);
+     }
+     float broad=1.-smoothstep(.248,.32,cut.x);
+     base=mix(base,vec3(.761,.563,.497),.36+.46*broad);
+     base=mix(base,vec3(.82,.772,.68),1.-smoothstep(.22,.28,max(cut.x,cut.y)));
+    }
+   }else if(g.x< -342.&&abs(g.y+100.)<62.8&&paver>.05&&abs(dot(g+vec2(359.161773,100.),vec2(.993974,-.10962)))<5.66){
+    // Ginkgo avenue. Align the paving joints with the kerb and the red
+    // borders instead of laying a world-aligned grid across all of them.
+    vec2 lane=mat2(.993974,.10962,-.10962,.993974)*(g+vec2(359.161773,100.));
+    tiles=lane*vec2(4.43,3.981);
+    joint=vec2(.013);shade=.111;depth=.272;courtTile=true;
+   }else if(granite>.54)tiles=vec2(g.x*.9991-.0431*g.y,g.y*.9991+.0431*g.x)*vec2(1.28,1.92);
+   else if(red>.075&&red<.119)tiles=g*vec2(2.28,3.31);
+   else if(red>.12){tiles=g*vec2(2.8,5.7);tiles.x+=.5*mod(floor(tiles.y),2.);}
+   float rim;
+   if(courtTile){
+    // A line running towards the camera may still be resolved long after
+    // the cross joints disappear. Integrate the footprint per axis.
+    vec2 pixel=max(vec2(.001),fwidth(tiles)),gap=abs(fract(tiles+.5)-.5);
+    vec2 line=max(vec2(0.),min(joint,gap+.5*pixel)-max(-joint,gap-.5*pixel))/pixel;
+    line*=1.-smoothstep(vec2(.26),vec2(.89),pixel);
+    rim=max(line.x,line.y);
+    shade*=1.-smoothstep(.29,.94,max(pixel.x,pixel.y));
+   }else rim=(1.-slim(tiles,joint))*(1.-smoothstep(.07,.24,length(fwidth(tiles))));
+   float tile=hash12(floor(tiles));
+   float wear=((tile-.5)*shade-depth*rim)*paver*pattern;
+   if(paver>.01&&pattern>.01&&uLow<.5){
+    // A narrow lip just inside a stone joint, with a darkened opposite edge.
+    // Fade both with the pixel footprint. Chips share the aggregate texture.
+    vec2 cell=fract(tiles);
+    vec2 pixel=max(vec2(.002),fwidth(tiles));
+    vec2 edge=min(cell,1.-cell)-joint;
+    vec2 ramp=(1.-smoothstep(vec2(.0),vec2(.026)+.57*pixel,abs(edge)))*
+              (1.-smoothstep(vec2(.036),vec2(.145),pixel));
+    float bevel=dot((step(.5,cell)-.5)*ramp,vec2(.178,.213));
+    float pit=smoothstep(.417,.639,grit.b+.67*grit.r+.531*speckle);
+    wear+=(bevel-.149*pit-.124*rim*grit.g)*paver*pattern;
+    base+=vec3(.017,.002,-.011)*paver*(tile-.5)*pattern;
+   }
+   base*=1.+wear+.084*grit.x+.055*f+.044*f2+.068*speckle;
+   if(rubber>.01){
+    vec3 epdm=texture2D(uGrain,g*.216).rgb-.5;
+    base=base*mix(vec3(1.),vec3(.921,.977,.989),rubber)
+      +rubber*(.132*epdm.g+.069*grit.b+.053*soilPatch+.034*epdm.r);
+   }
+   if(asphalt>.01){
+    vec3 crush=texture2D(uGrain,g*.068).rgb-.5;
+    vec3 tar=texture2D(uGrain,(g*.89+soilPatch*.72)/512.).rgb-.5;
+    vec3 dust=texture2D(uGrain,(g*vec2(.27,.79)+vec2(.78,12.13))/512.).rgb-.5;
+    // Patches of sealed binder, exposed aggregate and a little oxidised dust.
+    // Use other channels of the same three samples at every quality tier.
+    float binder=smoothstep(.26,.331,dust.z+.51*soilPatch+.14*tar.g+.045*speckle);
+    float chip=smoothstep(.33,.65,crush.g+.61*grit.g-.34*speckle);
+    float gritLight=.165*grit.y+.157*speckle+.141*crush.g+.088*tar.r+.067*dust.r;
+    gritLight+=chip*.132-.113*binder+.065*soilPatch;
+    float hd=pow(1.-clamp(dot(n,normalize(cameraPosition-vP)),0.,1.),4.);
+    vec3 road=base*vec3(.912,.932,.944)*(1.+gritLight)
+      +vec3(.063,.072,.082)*hd*(1.-uNight)*(.93+.48*tar.b+.51*binder)
+      +vec3(.044,.005,-.028)*(dust.g+.48*soilPatch);
+    // The worn asphalt facing the Xiuqi pocket garden has exposed warm
+    // aggregate. Feather into the darker binder north and south of it.
+    vec2 park=g-vec2(-313.29,-234.53);
+    float offset=dot(park,vec2(-.98694,.16110));
+    float station=dot(park,vec2(.16110,.98694));
+    float roadFade=(1.-smoothstep(31.,55.,abs(station)))*(1.-smoothstep(4.,7.,abs(offset)));
+    float track=1.-smoothstep(.17,.68,abs(abs(abs(offset)-1.77)-.73));
+    road+=vec3(.124,.091,.052)*roadFade*(.92+.33*tar.g+.22*soilPatch-.161*track);
+    base=mix(base,road,asphalt);
+   }else if(base.r>.865&&base.g>.66&&n.y>.89){
+    base=wornMark(base,g,grit,d);
+   }
+   if(uSeason>2.5)base=mix(base,vec3(.91,.93,.94),.065+.114*f+.11*grit.b+.16*(1.-asphalt));
+  }
+  if(uSeason>1.5&&uSeason<2.5){
+   // In seventhWalk the kerbs are 2.775 m from the centreline. Keep a
+   // swept centre, with windrows collecting along the kerbs and tree pits.
+   vec2 lane=g+vec2(359.161773,100.);
+   float across=abs(dot(lane,vec2(.993974,-.10962)));
+   float along=dot(lane,vec2(.10962,.993974));
+   float alley=(1.-smoothstep(3.98,5.98,across))*(1.-smoothstep(54.,63.,abs(along)));
+   float gust=.53*f+.89*f2+.44*soilPatch;
+   float curb=1.-smoothstep(.051,max(.11,.341+.23*gust),abs(across-2.721));
+   // There is a break in the kerb at the crosswalk between the halls.
+   curb*=smoothstep(2.984,3.321,abs(along-.053));
+   float verge=smoothstep(1.27,2.78,across);
+   float row=alley*clamp(.081+.23*verge+.82*curb+(.176+.41*verge)*gust,.014,1.);
+   if(row>.0){
+    float scatter=uLow>.5?.55+.6*speckle+.34*grit.x:.45;
+    base=mix(base,vec3(.879,.604,.136),row*row*clamp(scatter+.14*f2,.0,.9));
+   }
+   if(d<24.&&uLow<.5&&uReflection<.5){
+    // G of the existing skyline stores the height of tree crowns. A
+    // building shadow alone should not fill the pavement with leaves.
+    float crown=smoothstep(.022,.168,texture2D(uOcc,coord).g);
+    float stray=clamp(.012+.021*gust+crown*(.132+.62*(1.-ao)+.26*gust),.0,.64);
+    float density=mix(stray,row,alley);
+    float fade=smoothstep(4.3,15.,d),proximity=1.-smoothstep(11.,24.,d);
+    float hue=no(g*3.72);
+    vec2 p=g+vec2(f2,soilPatch)*.51;
+    vec3 layer=rainOfGold(base,p*.452,density,fade,hue);
+    if(row>.02)layer=rainOfGold(layer,mat2(.362,.429,-.429,.362)*p+.31,row*.7,fade,1.-hue);
+    base=mix(base,layer,proximity);
+   }
+  }
+  float sh=directShadow(vP,n);vec3 c=illuminate(base,n,vP,sh,ao);
+  c*=.965+.041*no(g*.032);
+  if(asphalt>.02){
+   float hl=pow(max(0.,dot(reflect(normalize(vP-cameraPosition),n),uSun)),24.);
+   c+=uDirect*.106*hl*sh*asphalt*(.86+.46*grit.y);
+  }
+  if(uNight>.0){
+   vec3 glow=pavementLight(vP,0.);
+   c+=vec3(.021,.015,.007)*(1.-grassy)*uNight;
+   c+=glow*(base*.87+.144)*(.75+ao*.25);
+   c+=localLight(vP,n,normalize(vP-cameraPosition),base,d,
+     (.093+.077*asphalt)*(1.-.86*grassy)*(.83+.64*grit.y));
+  }
+  gl_FragColor=vec4(air(c*contact,vP),1.);
+ }`);
+ // Surface split into tiles, with shared boundary normals.
+ const W=dem.nx,H=dem.nz,layouts=new Map();
+ for(let oz=0;oz<H-1;oz+=64)for(let ox=0;ox<W-1;ox+=64){
+  if(checkpoint)await checkpoint(.53+.46*(oz+ox/W*min(64,H-1-oz))/H);
+  const sw=min(64,W-1-ox),sh=min(64,H-1-oz),key=sw*128+sh;
+  if(!layouts.has(key))layouts.set(key,terrainLayout(sw,sh));
+  const layout=layouts.get(key),geo=terrainTile(layout,dem,heights,ox,oz,sw,sh),p=geo.attributes.position.array;
+  const mesh=new T.Mesh(geo,terrainMaterial);staticItem(mesh,4,false);
+  savedMeshes[savedMeshes.length-1].tile=terrainPyramid(geo,sw,sh,p[0],p[2],dem.step,layout)
+ }
+ buildHills();
+}
+// Concentric strips with shared corners. The inner ring includes every
+// boundary vertex of the playfield. Coarser rings follow the measured
+// hillside instead of intersecting it with a second disconnected sheet.
+function hillsGrid(){
+ const x0=dem.x0,x1=x0+dem.step*(dem.nx-1),z0=dem.z0,z1=z0+dem.step*(dem.nz-1);
+ const pos=[],idx=[];
+ let near=null;
+ for(let off=0;off<4400;){
+  const r=[[x0-off,z0-off],[x1+off,z0-off],[x1+off,z1+off],[x0-off,z1+off]];
+  const stride=!off?dem.step:off<20?8:off<65?15:off<180?24:off<710?35:off<1700?58:100;
+  const ring=[];
+  for(let side=0;side<4;side++){
+   const [a,b]=r[side],[x,z]=r[(side+1)%4];
+   const count=Math.ceil((abs(x-a)+abs(z-b))/stride),row=[];
+   for(let i=0;i<count;i++){
+    const u=a+(x-a)*i/count,v=b+(z-b)*i/count;
+    row.push(pos.length/3);pos.push(u,outerHeight(u,v),v)
+   }
+   ring.push(row)
+  }
+  for(let s=0;s<4;s++)ring[s].push(ring[(s+1)%4][0]);
+  if(near){
+   for(let s=0;s<4;s++){
+    const a=near[s],b=ring[s],m=a.length-1,n=b.length-1;
+    let i=0,j=0;
+    while(i<m||j<n){
+     if(j===n||(i<m&&(i+1)*n<=(j+1)*m))idx.push(a[i],a[++i],b[j]);
+     else idx.push(a[i],b[j+1],b[j++])
+    }
+   }
+  }
+  near=ring;
+  off+=stride
+ }
+ return {pos,idx}
+}
+function buildHills(){
+ const {pos,idx}=hillsGrid(),g=flatGeom(pos,null,null,null,idx);g.computeVertexNormals();
+ const mat=makeShader(`varying vec3 vP,vN;
+ void main(){vP=position;vN=normal;gl_Position=projectionMatrix*viewMatrix*vec4(position,1.);}`,sharedGL+`
+ varying vec3 vP,vN;
+ void main(){
+  if(uReflection>.5&&vP.y<uClip)discard;
+  vec2 q=vP.xz;
+  vec3 n=normalize(vN);
+  float d=length(vP-cameraPosition);
+  float tree=.68*no(q*.043)+.32*no(q*.253);
+  float depth=max(max(uMapSize.x-q.x,uMapSize.y-q.y),max(q.x-uMapSize.x-uMapSize.z,q.y-uMapSize.y-uMapSize.w));
+  float belt=smoothstep(0.,78.,depth)*(.16+.84*smoothstep(.29,.712,tree+.065*q.y*.0001));
+  vec3 lawn=uSeason<.5?vec3(.498,.626,.308):vec3(.391,.546,.285);
+  if(uSeason>1.5)lawn=vec3(.626,.584,.311);
+  vec3 thicket=uSeason>1.5?vec3(.473,.373,.205):vec3(.242,.402,.25);
+  if(uSeason>2.5){lawn=vec3(.893,.909,.932);thicket=vec3(.431,.478,.493);}
+  vec3 wall=mix(lawn,thicket,belt)*(.87+.26*no(q*.107)+.133*(no(q*.416)-.5));
+  vec3 o=illuminate(wall,n,vP,1.,1.);
+  vec3 local=air(o,vP);
+  vec3 remote=mix(o,mix(uHaze,uHorizon,.35),.44+.545*smoothstep(475.,4160.,d));
+  gl_FragColor=vec4(mix(local,remote,smoothstep(54.,850.,depth)),1.);
+ }`);
+ const mesh=new T.Mesh(g,mat);mesh.matrixAutoUpdate=false;scene.add(mesh)
+}
+
+
+// R and G hold blade lightness and straw tint. The other two channels hold
+// signed leaf coverage (including the contact shadow) and a per-leaf rank.
+// Both layers wrap, use the same mip chain and survive a context restore.
+async function lawnDetailTexture(checkpoint){
+ const n=512,maskEdge=n-1,data=new Uint8Array(n*n*4),r=randomSeed(145);
+ for(let i=0;i<data.length;i+=4){data[i]=81;data[i+1]=98}
+ function dab(x,y,weight,light,straw){
+  const i=((x&maskEdge)+(y&maskEdge)*n)*4;
+  data[i]+=weight*(light-data[i]);
+  data[i+1]+=weight*(straw-data[i+1])
+ }
+ // Draw short arcs from a common crown. A shaded foot and a pale tip read
+ // as overlapping blades even when the upright meadow is turned off.
+ for(let i=0;i<8000;i++){
+  if(i&&i%1600===0&&checkpoint)await checkpoint(.27+i/8000*.14);
+  const x=r()*n,y=r()*n,bearing=sin(x*.0491)*1.07+sin(y*.02454)*.83;
+  for(let j=0;j<5;j++){
+   const a=bearing+(r()-.5)*3.72,u=cos(a),v=sin(a);
+   const curl=(r()-.5)*.76,length=4+floor(r()*11),pigment=r()*232+14,shade=42+r()*132;
+   for(let k=0;k<length;k++){
+    const t=k/length,px=x+k*(u-v*curl*t),py=y+k*(v+u*curl*t);
+    const l=floor(px),b=floor(py),fx=px-l,fy=py-b;
+    const w=1.-.63*t*t,value=shade+77*t;
+    dab(l,b,w*(1-fx)*(1-fy),value,pigment);
+    dab(l+1,b,w*fx*(1-fy),value,pigment);
+    dab(l,b+1,w*(1-fx)*fy,value,pigment);
+    dab(l+1,b+1,w*fx*fy,value,pigment)
+   }
+  }
+ }
+ if(checkpoint)await checkpoint(.41);
+ // Ginkgo fans have a cleft, two lobes, fine veins and a long stalk.
+ const paper=makeCanvas(n),s=paper.getContext('2d',{willReadFrequently:true});
+ s.fillStyle='#800000';s.fillRect(0,0,n,n);
+ const wrap=t=>t<24?n:t>n-24?-n:0,leaves=1220;
+ for(let i=0;i<leaves;i++){
+  if(checkpoint&&i===leaves/2)await checkpoint(.45);
+  const x=r()*n,y=r()*n,a=TAU*r(),u=cos(a),v=sin(a);
+  const scale=.62+.73*r(),split=.7+r()*2.8,w=.78+.42*r();
+  // Stack in rank order so a hidden leaf never cuts a visible one.
+  // The top layer covers more whole fans than the layers underneath.
+  const t=(i+r())/leaves,rank=round(255*t*(.65+.35*t)),light=192+round(62*r());
+  const ink=c=>'rgb('+c+','+rank+',0)';
+  const dx=wrap(x),dy=wrap(y);
+  for(let p=0;p<=(dx?1:0);p++)for(let q=0;q<=(dy?1:0);q++){
+   const tx=x+dx*p,ty=y+dy*q;
+   for(let shadow=1;shadow>=0;shadow--){
+    s.setTransform(u*w*scale,v*w*scale,-v*scale,u*scale,tx-shadow*1.58,ty-shadow*1.07);
+    s.fillStyle=ink(shadow?67:light);
+    s.beginPath();s.moveTo(0,3);s.quadraticCurveTo(-2,.76,-8.8,-1.2);
+    s.bezierCurveTo(-9.8,-5.7,-5,-8,-1.42,-8);s.lineTo(.1,-8+split);
+    s.lineTo(1.15,-8);s.bezierCurveTo(4.3,-8.72,9.3,-4.21,9.4,-1.85);
+    s.quadraticCurveTo(4,-.1,0,3);s.fill();
+    s.strokeStyle=ink(shadow?73:191);s.lineWidth=1.13;
+    s.beginPath();s.moveTo(0,2.7);s.quadraticCurveTo(.86,6.2,2,10);s.stroke()
+   }
+   s.strokeStyle=ink(light-37);s.lineWidth=.77;s.beginPath();
+   for(let k=-2;k<=2;k++){s.moveTo(0,3);s.lineTo(k*3.2,k?-7.5+k*k*.64:-8+split)}
+   s.stroke()
+  }
+ }
+ const mask=s.getImageData(0,0,n,n).data;
+ for(let i=0;i<data.length;i+=4){data[i+2]=mask[i];data[i+3]=mask[i+1]}
+ paper.width=paper.height=1;
+ const t=new T.DataTexture(data,n,n,T.RGBAFormat);
+ t.wrapS=t.wrapT=T.RepeatWrapping;t.magFilter=T.LinearFilter;t.minFilter=T.LinearMipmapLinearFilter;
+ t.anisotropy=min(4,renderer.capabilities.getMaxAnisotropy());t.generateMipmaps=true;t.needsUpdate=true;
+ return t
+}
+// The ground and upright blades must agree on the dry areas and the
+// seasonal palette. Neither the sampler nor the colour depends on the eye.
+const lawnGL=`
+ // Open triangle between the gate access drive and Lingshui Road. The
+ // herb layer and individual grass blades share one soil footprint.
+ float vergeSoil(vec2 g,float soil,float field,float swath,float tuft){
+  if(g.y<556.||g.x<328.||g.x>493.||g.y>661.)return 0.;
+  float depth=min(g.y-556.-1.20*max(0.,g.x-424.),550.+.612*(g.x-307.7)-g.y);
+  float zone=smoothstep(.0,4.71,depth)*smoothstep(328.,337.,g.x)*(1.-smoothstep(476.,493.,g.x));
+  float patches=.43*soil-.399*field+.337*swath+.314*tuft;
+  return zone*clamp((uSeason<.5?.446:uSeason<1.5?.292:.381)+patches,.0,1.);
+ }
+ // Inside the two long clipped hedges over Boyuan Road. Follow the
+ // bend used by southDeck so the faint mowing passes run lengthwise.
+ bool deckLawn(vec2 g,out float across){
+  across=0.;
+  if(g.x> -670.||g.x< -732.||g.y< -347.||g.y> -204.)return false;
+  vec2 q=g+vec2(647.35,478.55);
+  float s=dot(q,vec2(-.265045352,.964235947));
+  if(!(s>140.128&&s<204.522||s>223.586&&s<279.194))return false;
+  float a=s-203.643,t=max(0.,a+18.);
+  float e=.024825*s-.070753*(a>18.?a:t*t/72.);
+  across=dot(q,vec2(.964235947,.265045352))-e-(s<210.?.89:.7);
+  return abs(across)<8.622;
+ }
+ vec3 turfTint(float soil,float field,float swath,float tuft,bool mown){
+  float dry=smoothstep(.026,.674,soil+.54*swath+.37*tuft-.33*field);
+  if(mown)dry*=uSeason<1.5?.33:.62;
+  vec3 tint;
+  if(uSeason<.5)tint=mix(vec3(.433,.59,.242),vec3(.59,.686,.324),dry);
+  else if(uSeason<1.5)tint=mix(vec3(.331,.466,.178),vec3(.529,.576,.243),dry);
+  else tint=mix(vec3(.484,.486,.229),vec3(.736,.63,.309),dry);
+  if(mown)return tint*vec3(.86,.94,.97)*(1.+.062*field+.054*swath+.113*tuft);
+  return tint*(1.+.127*field+.132*swath+.137*tuft);
+ }
+`;
+
+// A single instanced meadow around the walker. A given metre square always
+// receives the same clumps, even when it leaves and re-enters the grid.
+let meadow;
+function meadowSheet(){
+ // Six strips share the original 768 x 192 allocation. The outer margins
+ // are transparent so neighbouring tufts do not bleed across the mip chain.
+ const width=128,height=192,canvas=makeCanvas(width*6,height);
+ const g=canvas.getContext('2d',{willReadFrequently:true}),rand=randomSeed(80313);
+ const leafInk=v=>'rgb('+v+','+v+','+v+')';
+ for(let k=0;k<6;k++){
+  g.save();g.translate(k*width,0);g.beginPath();g.rect(3,4,width-6,height-5);g.clip();
+  const lean=(rand()-.5)*31;
+  // Leave gaps along the foot of each strip, especially visible from above.
+  let crown;
+  for(let j=0;j<21;j++){
+   if(j%3===0)crown=13+rand()*102;
+   const foot=crown+9*(rand()-.5),vigour=.43+.57*rand(),y=height-9-rand()*17;
+   const size=(k===1?158:k>=3?106:131)*vigour*(1.-.51*abs(foot-64)/62);
+   for(let i=0;i<4;i++){
+    const x=foot+3*(rand()-.5),length=size*(.34+.72*rand()),w=.74+1.39*rand();
+    const bend=length*(rand()-.5)*.53+lean*length/158;
+    g.fillStyle=leafInk(round(66+rand()*173));
+    g.beginPath();g.moveTo(x-w,height);g.quadraticCurveTo(x-w*.41+bend*.13,y-length*.68,x+bend,y-length);
+    g.quadraticCurveTo(x+w*.48+bend*.18,y-length*.61,x+w,height);g.fill()
+   }
+  }
+  if(k===2||k===4){
+   // The three leaflets sit below the flower, each with a lighter lip.
+   for(let i=0;i<12;i++){
+    const x=16+rand()*95,y=92+rand()*68,r=3.7+rand()*3.;
+    g.strokeStyle='#777';g.lineWidth=1.69;g.beginPath();g.moveTo(x+7,height);g.lineTo(x,y);g.stroke();
+    for(let j=0;j<3;j++){
+     const a=j*TAU/3+x;
+     g.fillStyle=leafInk(111+round(rand()*112));g.beginPath();
+     g.ellipse(x+cos(a)*r,y+sin(a)*r,r*.82,r*.67,a,0,TAU);g.fill()
+    }
+   }
+  }
+  if(k>=4){
+   // Saturated channels distinguish white clover and yellow dandelions.
+   for(let j=0;j<(k===4?3:2);j++){
+    const x=26+rand()*74,y=28+rand()*53,r=4.4+rand()*1.94;
+    g.beginPath();g.strokeStyle='#9e9e9e';g.lineWidth=2.17;
+    g.moveTo(x+4,height);g.quadraticCurveTo(x-5,y+61,x,y);g.stroke();
+    for(let m=0;m<12;m++){
+     const a=m*TAU/12;
+     g.fillStyle=k===4?'#ff2794':'#ff3104';g.beginPath();
+     g.ellipse(x+cos(a)*r*.5,y+sin(a)*r*1.26,r*.32,r*.69,a,0,TAU);g.fill()
+    }
+    g.fillStyle=k===4?'#f04493':'#ee4310';g.beginPath();g.ellipse(x,y,r*.31,r*.71,0,0,TAU);g.fill()
+   }
+  }
+  g.restore()
+ }
+ return canvasTex(canvas,false,1)
+}
+function createMeadow(){
+ reg('uMeadow',meadowSheet());reg('uGrassRange',13);
+ const geo=new T.InstancedBufferGeometry();
+ geo.setAttribute('position',new T.Float32BufferAttribute([-.5,0,0,.5,0,0,.5,1,0,-.5,1,0],3));
+ geo.setIndex([0,1,2,0,2,3]);
+ const limit=9*43*43;
+ const clumps=new T.InstancedBufferAttribute(new Float32Array(limit*4),4);
+ const axes=new T.InstancedBufferAttribute(new Float32Array(limit*3),3);
+ clumps.setUsage(T.DynamicDrawUsage);axes.setUsage(T.DynamicDrawUsage);
+ geo.setAttribute('clump',clumps);geo.setAttribute('axis',axes);
+ geo.instanceCount=0;
+ const soft=!!renderer.getContext?.()?.getContextAttributes?.()?.antialias;
+ const mat=makeShader(`
+ attribute vec4 clump;
+ attribute vec3 axis;
+ uniform vec2 uPlanCenter;
+ uniform sampler2D uLocalPlan,uGrain;
+ uniform float uTime,uGrassRange,uSeason;
+ varying vec2 coord;
+ varying vec3 worldPos;
+ varying vec4 bladeTint;
+ varying vec3 groundNormal;
+ float no(vec2 p){return texture2D(uGrain,p*0.001953125).r;}
+ `+lawnGL+`
+ void main(){
+  vec3 root=clump.xyz;
+  float seed=clump.w;
+  vec3 offset=root-cameraPosition;
+  float d=length(offset);
+  float fade=1.-smoothstep(uGrassRange*.67,uGrassRange,d);
+  // Avoid looking up the plan and turf under clumps behind the viewer.
+  vec3 back=vec3(viewMatrix[0].z,viewMatrix[1].z,viewMatrix[2].z);
+  if(fade<.015||dot(back,offset)>.46){gl_Position=vec4(2.,2.,2.,1.);return;}
+  vec2 local=(root.xz-uPlanCenter)/96.;
+  vec2 lawnUV=root.xz*vec2(1.,-1.)/96.;
+  vec4 surface=texture2D(uLocalPlan,lawnUV);
+  if(surface.g-surface.r<.046||surface.b>.421){
+   gl_Position=vec4(2.,2.,2.,1.);return;
+  }
+  // Soil variations are broader than a single tuft. Share the colour
+  // between its blades and keep the sub-centimetre texture per fragment.
+  vec2 g=root.xz,warp=texture2D(uGrain,g*.00073).gb-.5;
+  float f=no(g*.085)-.5,f2=no(g*.29+.1)-.5;
+  float tuft=no((g+warp*.64)*1.26+vec2(16.3,1.59))-.5;
+  float soil=no(g*.19+3.82)-.5;
+  float thinned=vergeSoil(g,soil,f,f2,tuft);
+  if(thinned>.0){
+   if(seed*.37+.338<thinned){gl_Position=vec4(2.,2.,2.,1.);return;}
+   soil+=.26*thinned;
+  }
+  float phase=dot(root.xz,vec2(.67,.52))+uTime*1.8;
+  float k=floor(fract(seed*38.561)*4.);
+  // Blossoms cluster in the greener patches and thin out in summer.
+  float bloom=smoothstep(-.08,.24,f2+.56*tuft-.37*soil);
+  float across;
+  bool mown=deckLawn(g,across);
+  if(!mown&&uSeason<1.5&&fract(seed*29.37)<.006+bloom*(uSeason<.5?.086:.038))
+   k=seed>.716?5.:4.;
+  float height=(.115+.068*fract(seed*6.67)+.022*sin(root.x*.93+root.z*.468))*(k>=4.?1.31:1.);
+  if(mown)height*=.49;
+  vec3 edge=texture2D(uLocalPlan,lawnUV+axis.xz*position.x*vec2(1.,-1.)/96.).rgb;
+  float trim=smoothstep(.024,.073,edge.g-edge.r)*(1.-smoothstep(.365,.42,edge.b));
+  vec3 p=root+axis*position.x*trim;
+  p.y+=position.y*height*fade*(1.-.54*thinned)-.017;
+  p.xz+=vec2(.028,.015)*fade*(sin(phase)*.43+sin(phase*.67+seed)*.41)*position.y;
+  coord=vec2((k+position.x+.5)/6.,position.y);
+  float strength=(.804+.476*position.y)*(.951+.101*seed);
+  // Match ground contact through the edge fade of the local plan.
+  float fine=1.-smoothstep(.335,.475,max(abs(local.x),abs(local.y)));
+  float contact=mix(1.,max(.42,surface.a),fine);
+  bladeTint=vec4(turfTint(soil,f,f2,tuft,mown)*strength,contact);
+  groundNormal=normalize(vec3(-axis.x*axis.y,dot(axis.xz,axis.xz),-axis.z*axis.y));
+  worldPos=p;gl_Position=projectionMatrix*viewMatrix*vec4(p,1.);
+ }`,sharedGL+`
+ uniform sampler2D uMeadow;
+ varying vec2 coord;
+ varying vec3 worldPos;
+ varying vec4 bladeTint;
+ varying vec3 groundNormal;
+ void main(){
+  vec4 leaf=texture2D(uMeadow,coord);
+  float coverage=1.;
+  #ifdef SOFT_GRASS
+   coverage=smoothstep(.145,.632,leaf.a);
+   if(coverage<.05)discard;
+  #else
+   if(leaf.a<.292)discard;
+  #endif
+  vec2 g=worldPos.xz;
+  float gloss=clamp(leaf.g/max(leaf.a,.54),0.,1.);
+  vec3 hue=bladeTint.rgb*(.774+.454*gloss);
+  hue+=vec3(.067,.028,.008)*coord.y;
+  float flower=smoothstep(.175,.668,leaf.r-leaf.g);
+  hue=mix(hue,leaf.b>.26?vec3(.949,.924,.823):vec3(.978,.754,.098),flower);
+  vec3 n=groundNormal;
+  float sh=directShadow(worldPos,n);
+  float ao=texture2D(uAO,mapUV(g)).r;
+  float growth=smoothstep(.535,.745,ao);
+  hue=mix(vec3(.352,.311,.157),hue,.23+.77*growth);
+  coverage*=.54+.46*growth;
+  vec3 o=illuminate(hue,n,worldPos,sh,ao*.96)+hue*pavementLight(worldPos,0.);
+  gl_FragColor=vec4(air(o*bladeTint.a,worldPos),coverage);
+ }`,{alphaToCoverage:soft,defines:soft?{SOFT_GRASS:1}:{}});
+ const mesh=new T.Mesh(geo,mat);mesh.frustumCulled=false;
+ mesh.visible=false;mesh.name='草地与白车轴草';scene.add(mesh);
+ return {mesh,geo,clumps,axes,x:1e4,z:1e4,r:0}
+}
+function plantMeadow(data,cx,cz,radius){
+ data.x=cx;data.z=cz;data.r=radius;
+ const a=data.clumps.array,b=data.axes.array,r=radius+3;
+ let count=0;
+ for(let i=cx-r;i<=cx+r;i++)for(let j=cz-r;j<=cz+r;j++){
+  if((i-cx)**2+(j-cz)**2>r*r||!isGrass(i+.5,j+.5))continue;
+  const ix=i+.5,iz=j+.5;
+  if(overlaps(waters,ix,iz,.44)||overlaps(walkable,ix,iz,.22))continue;
+  // Lakeside clearance keeps tree trunks off the sight line. Low clover
+  // can still grow on the grass strip between the red walk and the water.
+  const waterfront=i>-522&&i<-235&&j>-458&&j<-197&&overlaps(waters,ix,iz,9);
+  if(overlaps(waterfront?solids:reserved,ix,iz,.12))continue;
+  let bits=Math.imul(i+4507,0x9e3779b9)^Math.imul(j-517,0x7f4a7c15);
+  for(let k=0;k<9;k++){
+   bits=Math.imul(bits^(bits>>>16),0x45d9f3b)+612737;
+   const x=i+(k%3+(bits&255)/256)/3,z=j+(floor(k/3)+((bits>>>8)&255)/256)/3;
+   const angle=(bits>>>16)*.00009587;
+   const seed=((bits>>>5)&32767)/32768;
+   const w=.278+seed*.127,dx=cos(angle)*w,dz=sin(angle)*w;
+   const c=terrain(x,z),l0=terrain(x-.5*dx,z-.5*dz),l1=terrain(x+.5*dx,z+.5*dz);
+   // Keep both ends and the centre buried where two terrain triangles meet.
+   const mid=.5*(l0+l1),y=min(mid,c-.2*(mid-c)),slope=l1-l0;
+   const v=count*4,l=count*3;
+   a[v]=x;a[v+1]=y;a[v+2]=z;a[v+3]=seed;
+   b[l]=dx;b[l+1]=slope;b[l+2]=dz;count++
+  }
+ }
+ data.geo.instanceCount=count;
+ for(const v of [data.clumps,data.axes]){
+  v.clearUpdateRanges?.();if(count)v.addUpdateRange?.(0,count*v.itemSize);
+  v.needsUpdate=true
+ }
+ return count
+}
+function updateMeadow(p){
+ const enabled=quality>0&&visualOptions.meadows&&!indoor&&season!==3&&p.y-terrain(p.x,p.z)<9;
+ if(!enabled)return;
+ const data=meadow||(meadow=createMeadow()),r=quality===2?18:12;
+ if(r!==data.r||abs(data.x-p.x)>1.8||abs(data.z-p.z)>1.8){
+  setU('uGrassRange',r);
+  plantMeadow(data,round(p.x/3)*3,round(p.z/3)*3,r)
+ }
+ data.mesh.visible=data.geo.instanceCount>0
+}

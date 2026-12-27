@@ -1,0 +1,23 @@
+* text=auto
+*.js text eol=lf
+*.html text eol=lf
+*.css text eol=lf
+*.md text eol=lf
+*.py text eol=lf
+*.cs text eol=crlf
+*.ps1 text eol=crlf
+*.jpg binary
+*.png binary
+*.webp binary
+assets/three.min.js -diff
+assets/world.json text eol=lf -diff
+campus/campus.osm text eol=lf -diff
+*.cpp text eol=lf
+
+*.cmd text eol=crlf
+*.sh text eol=lf
+*.mp3 binary
+*.txt text eol=lf
+*.cjs text eol=lf
+
+LICENSE text eol=lf

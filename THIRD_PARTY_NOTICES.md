@@ -1,0 +1,70 @@
+# 《云游大工》素材与第三方声明
+
+本作是独立校园游戏，与大连理工大学没有官方隶属或认证关系。地名、校名、公共设施和可辨识的店名用于描绘场景。校名、标识和商标的相关权利归各权利人。游戏内文书、学业成绩、身份和活动记录皆属虚构。
+
+## 地图与地形数据
+
+地图数据 © OpenStreetMap contributors。许可为 Open Database License 1.0（ODbL）。原始摘录按校园范围筛选，省略变更记录等字段。地物经过局部米制投影、道路拆分和补绘、楼层估算及高度校正。源代码包中的 campus/campus.osm 是筛选后的数据，assets/world.json 含地图衍生数据库。地图数据库按 ODbL 1.0 提供。游戏文件内的校园数据可在「设置与帮助」的存档页面独立导出，无需联网。署名和许可见下列网址。
+
+https://www.openstreetmap.org/copyright
+https://opendatacommons.org/licenses/odbl/1-0/
+
+地形来自 Mapzen Terrain Tiles，Terrarium 12/3430/1566 和 12/3430/1567。游戏对原始高程进行了插值、平滑、地面整平、坡道及道路拟合。游戏采样间距不能代表原始测量精度。全球数据来源包括下列机构。
+
+Global ETOPO1 terrain data U.S. National Oceanic and Atmospheric Administration.
+Global GMTED2010 and SRTM terrain data courtesy of the U.S. Geological Survey.
+
+https://registry.opendata.aws/terrain-tiles/
+https://github.com/tilezen/joerd/blob/master/docs/attribution.md
+
+## 观察资料与游戏内容
+
+校方公开图文、校园全景、视频和校友照片用于核对地标形态、视线与行走关系。另参考 ruihong1109-ctrl/DUT-Modeling 的地理位置和空间量级。游戏建筑、道路及其他物件由本项目程序重建。发布包没有嵌入外部照片、视频、Blender 工程、网格或贴图。具体出处见源码中的 campus 文档。
+
+https://github.com/ruihong1109-ctrl/DUT-Modeling
+
+明信片及项目展示图取自本游戏。云层贴图由本项目的体积采样工具 tools/clouds.cpp 离线生成。离线校园的图标由本项目绘制。界面使用系统字体。执勤人物对白用 Sound 生成的虚构声音演绎。游戏中的猫叫片段和凌水湖活动乐曲采用为本项目生成的音频。环境拟音和交互音效另由 Web Audio 合成。录音没有采用校园人员的真实声音。
+
+## 云游大工 · 非商业使用许可
+
+版权所有 © 2026 云游大工项目作者（wpmycu-spec）
+
+本许可适用于本项目作者有权授权的原创代码、文档及游戏素材。
+
+你可以为非商业目的免费运行、学习、复制、修改和分享本项目及其修改版。
+分享时请保留本许可、作者署名和第三方声明，并标明所做的修改。
+
+未经权利人另行书面授权，不得将上述原创内容或其修改版用于商业目的，
+包括销售、收费运营、广告变现，或将其集成到商业产品和服务中。
+
+第三方组件、数据、商标和其他第三方内容按各自的许可和权利声明处理。
+本许可不限制第三方许可已授予的权利。详见 THIRD_PARTY_NOTICES.md。
+
+项目按现状提供，不作任何明示或默示担保。
+项目主页 https://github.com/wpmycu-spec/DUT
+
+## Three.js r160
+
+https://github.com/mrdoob/three.js/tree/r160
+
+The MIT License
+
+Copyright © 2010-2023 three.js authors
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in
+all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
+THE SOFTWARE.

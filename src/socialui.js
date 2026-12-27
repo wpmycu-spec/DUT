@@ -1,0 +1,512 @@
+// Public locations are deliberately coarse. An icon on the map is pinned
+// to a well-known meeting point, not to a remote player's actual position.
+const campusDistricts=[
+ ['主楼广场','main'],['西南门','west'],['南门','south'],['凌水湖','island'],['彩虹桥','bridge'],
+ ['伯川图书馆','bo'],['令希图书馆','ling'],['西部校区','z2'],['西山生活区','xi'],['学生宿舍','xibed'],
+ ['西山生活区','tower'],['西山生活区','stair'],['西山生活区','central'],['五史堂','five'],
+ ['中心田径场','track'],['体育馆','gym'],['北山生活区','shan'],['北山生活区','seven'],['东山片区','shuiyi'],
+ ['教学区','one'],['教学区','lab'],['教学区','hall'],['研教楼','grad'],['西部校区','zhiyuan']
+].map(([name,id])=>({name,id,s:stop(id)})).filter(d=>d.s);
+const districtStop=name=>campusDistricts.find(a=>a.name===name)?.id||'';
+const indoorDistricts={class:'教学区',class_two:'教学区',class_z1:'教学区',class_z2:'西部校区',class_grad:'研教楼',dorm:'学生宿舍',read:'伯川图书馆',lingread:'令希图书馆',five:'五史堂',fivebase:'五史堂',five2:'五史堂',five3:'五史堂',canteen:'西山生活区',shuiyi:'东山片区',seven:'北山生活区',westfood:'西部校区',westfood2:'西部校区',future:'西山生活区'};
+function campusArea(x,z,room){
+ if(room)return indoorDistricts[room]||'教学区';
+ let best=Infinity,name='主楼广场';
+ for(let a of campusDistricts){
+  let d=dist2(x,z,a.s.x,a.s.z);
+  if(d<best){best=d;name=a.name}
+ }
+ return name;
+}
+function publicActivity(q){
+ if(mode)return ({wed:'南门拍照',camera:'校园摄影',lab:'实验课',focus:'专注自习',bus:'坐校车',sit:'休息',lecture:'听讲座',run:'操场跑圈',guard:'问路',kitty:'摸猫',debate:'围观校园猫'})[mode.kind]||'自由探索';
+ if(['lesson','school'].includes(panelKey))return '上课学习';
+ if(panelKey==='bridgegame')return '合作搭桥';
+ if(panelKey==='lunch')return '试菜';
+ if(walker.fly)return '飞行';
+ if(walker.bike)return '骑车';
+ if(q.room)return q.room==='dorm'?'在宿舍':'室内参观';
+ return '自由探索'
+}
+function drawCommunityMap(g,X,Z,w,h,m){
+ if(m.group!=='全部'||m.query)return;
+ let used=[];
+ for(const o of net.social().areas){
+  const id=districtStop(o.area),s=stop(id);if(!s||o.count<1)continue;
+  const x=X(s.x),y=Z(s.z)+16;
+  if(x<12||x>w-12||y<10||y>h-12||used.some(([u,v])=>abs(x-u)<39&&abs(y-v)<21))continue;
+  used.push([x,y]);
+  const text=String(o.count);g.font='bold 11px sans-serif';
+  const a=g.measureText(text).width*.5+11;
+  g.fillStyle='#106357';g.strokeStyle='#fffbe6';g.lineWidth=1.6;
+  g.beginPath();g.roundRect(x-a,y-10,2*a,20,10);g.fill();g.stroke();
+  g.fillStyle='#9fe8bb';g.beginPath();g.arc(x-a+7,y,2.4,0,TAU);g.fill();
+  g.fillStyle='#fff';g.fillText(text,x+3.5,y+.7);
+  m.last.push([x-a,y-10,x+a,y+10,id]);
+ }
+}
+let socialTab='world',socialFocus='',socialFilter='',socialDirty=false,communityTick=0,contactStamp='';
+let pendingPhoto='',photoUntil=0,nowChatting=false,bannerTimer=0,pendingJoinURL='';
+const chatHistory=[],chatBubbles=new Map(),nameNodes=new Map(),tagList=[];
+const net=createCampusNetwork(statusChanged,receiveMessage,receiveNotice);
+const socialKinds={friend:'加为好友',team:'一起组队',photo:'一起合影'};
+let lastStatus='offline',joinCampus=net.worldAvailable();
+function statusChanged(state){
+ if(state.chatError)toast(state.chatError,'chat');
+ if(state.state!==lastStatus){
+  if(activeScene==='walk'&&state.state!=='connecting')toast(state.message,'people',3400);
+  if(state.online&&state.guest)pauseProgress('访客进度仅保留在本页。');
+  if(state.canJoinGuest||!state.online&&socialTab==='invite')socialTab='world';
+  lastStatus=state.state;overlayStamp='';
+  for(const p of pluginList)p.onStatus?.(state);
+  if(state.state==='offline'||state.state==='error'){
+   hideChat();chatHistory.length=0;chatBubbles.clear();tagList.length=0;nameNodes.clear();
+   dom('overhead').replaceChildren();dom('chatHistory').replaceChildren();socialFocus='';pendingPhoto='';
+   const banner=dom('chatLine');banner.hidden=true;banner.replaceChildren();delete banner.dataset.from;
+   dom('say').value='';clearTimeout(bannerTimer);watchSpeech();
+   if(panelKey==='contact'||panelKey==='report'||state.canJoinGuest&&!panelKey&&!mode&&!creator&&activeScene==='walk')
+    openPage('online')
+  }
+ }
+ if(nowChatting)put('chatOnline',state.online?state.count+' 人在线':state.message);
+ socialDirty=true;
+}
+function receiveNotice(e){
+ if(e.topic==='social'){
+  socialDirty=true;
+  if(e.type==='posePhoto')modulesUI.album?.onEvent?.(e);
+  const photoPeer=e.kind==='photo'&&(e.type==='request'||e.type==='accepted')&&e.from?.id;
+  if(e.type!=='update'&&e.message)toast(e.message,'people',5100,photoPeer);
+  if(e.type==='request'){soundCue('pop');overlayStamp=''}
+  if(e.type==='accepted'&&e.kind==='photo'&&e.from?.id){
+   pendingPhoto=e.from.id;photoUntil=Date.now()+120000;
+   toast('合影约好了。在「同学在线」点一起拍照。','camera',6400,pendingPhoto)
+  }
+  if(e.type==='update'){
+   for(const p of pluginList)p.onEvent?.(e);
+   const blocked=new Set(net.social().blocked.map(p=>p.id));
+   if(pendingPhoto&&(blocked.has(pendingPhoto)||net.social().invisible||Date.now()>=photoUntil||
+      !net.social().people.some(p=>p.id===pendingPhoto)))pendingPhoto='';
+   if(blocked.size){
+    const before=chatHistory.length;
+    for(let i=chatHistory.length-1;i>=0;i--)if(blocked.has(chatHistory[i].id))chatHistory.splice(i,1);
+    for(const id of blocked)chatBubbles.delete(id);
+    const banner=dom('chatLine');
+    if(blocked.has(banner.dataset.from)){banner.hidden=true;banner.replaceChildren();delete banner.dataset.from}
+    if(before!==chatHistory.length){
+     if(nowChatting)showChatLog(false);else dom('chatHistory').replaceChildren()
+    }
+   }
+  }
+ }else for(const p of pluginList)p.onEvent?.(e);
+}
+function connectCampus(value,guest=false){
+ if(indoor==='dorm'){toast('请先从本机寝室回到校园再加入联机。','home');return}
+ net.update(localAvatar(),0);const ans=guest?net.connectGuest():net.connect(value);
+ pendingJoinURL=ans.open||'';
+ if(!ans.ok)toast(ans.message,'people',5200);
+ if(ans.ok)joinCampus=true;
+ if(panelKey==='online')openPage('online',{keep:true})
+}
+function disconnectCampus(){
+ if(indoor==='dorm')exitRoom();
+ joinCampus=false;net.disconnect();socialTab='world';
+ if(panelKey)openPage('online')
+}
+// Touch: a duplicate banner can intercept a tap on the speaker's name.
+// Observe just the latest public bubble. A pan offscreen restores the same
+// clickable banner for the rest of its original lifetime, without layout reads.
+let watchedSpeech=null,speechObserver=null;
+function watchSpeech(node=null){
+ const banner=dom('chatLine');
+ if(node===watchedSpeech)return;
+ speechObserver?.disconnect();speechObserver=null;watchedSpeech=node;
+ banner.style.visibility='';
+ if(!node||typeof IntersectionObserver==='undefined')return;
+ const observer=new IntersectionObserver(entries=>{
+  if(observer!==speechObserver)return;
+  banner.style.visibility=entries[entries.length-1].intersectionRatio>=.999?'hidden':''
+ },{threshold:.999,rootMargin:'-2px'});
+ speechObserver=observer;observer.observe(node)
+}
+function receiveMessage(c){
+ if(net.social().blocked.some(p=>p.id===c.id))return;
+ c.at=new Date().toLocaleTimeString('zh-CN',{hour:'2-digit',minute:'2-digit',hour12:false});
+ chatHistory.push(c);if(chatHistory.length>80)chatHistory.shift();
+ chatBubbles.set(c.id,{msg:c.text,until:performance.now()+5800});
+ if(c.own)count('chat');
+ if(nowChatting){showChatLog(c.own,c);return}
+ if(c.own||panelKey||!chatAllowed()||displayOff||!profile.chatBanners)return;
+ const b=dom('chatLine');b.dataset.from=c.id;
+ b.innerHTML=ico('chat',16)+'<b>'+esc(c.name)+'</b><span>'+esc(c.text)+'</span>';
+ watchSpeech();b.hidden=false;clearTimeout(bannerTimer);bannerTimer=setTimeout(()=>{b.hidden=true;watchSpeech()},5300)
+}
+function showChatLog(snap=false,added=null){
+ const a=dom('chatHistory'),end=a.scrollHeight-a.scrollTop-a.clientHeight<66,old=a.scrollTop;
+ const row=c=>`<article class="say-line ${c.own?'own':''}"><div>${c.own?'我':btn('contact',c.name,'','',c.id)}<small>${esc(c.at)}</small></div><p>${esc(c.text)}</p></article>`;
+ // Keep previous names interactive and avoid announcing up to 80 old lines
+ // to assistive technology for every new message on a busy public world.
+ if(added&&a.firstElementChild?.classList.contains('say-line')){
+  if(a.childElementCount>=chatHistory.length)a.firstElementChild.remove();
+  a.insertAdjacentHTML('beforeend',row(added))
+ }else a.innerHTML=chatHistory.map(row).join('')||'<p class="chat-welcome">和同学聊聊吧。聊天记录只在本次连接里显示。</p>';
+ a.scrollTop=(snap||end)?a.scrollHeight:old;
+}
+function hideChat(){
+ if(!nowChatting)return;
+ nowChatting=false;dom('chatBox').hidden=true;dom('say').blur();dom('hud').classList.remove('typing');releaseMotion()
+}
+function fitChatInput(){
+ if(!nowChatting||!window.visualViewport)return;
+ const vv=window.visualViewport,box=dom('chatBox');
+ box.style.setProperty('--keyboard',Math.floor(vv.height)+'px');
+ box.style.setProperty('--shift',max(0,round(innerHeight-vv.height-vv.offsetTop))+'px');
+}
+function chatAllowed(){
+ return activeScene==='walk'&&!creator&&(!mode||mode.kind==='dorm'&&mode.spot);
+}
+function openChat(){
+ if(!net.status().online){openPage('online');return}
+ if(!chatAllowed())return;
+ freeMouse.release();closePage();releaseMotion();dom('chatLine').hidden=true;
+ nowChatting=true;dom('chatBox').hidden=false;dom('hud').classList.add('typing');
+ const s=net.social();
+ put('chatOnline',net.status().count+' 人在线');
+ put('chatNote',s.invisible?'隐身中，只能阅读消息。':indoor==='dorm'?'只发给同一间寝室的人。':s.split?'本线公开 · 每条最多 120 字':'全校公开 · 请勿发送个人隐私');
+ dom('say').disabled=dom('chatForm').querySelector('button').disabled=!!s.invisible;showChatLog(true);
+ fitChatInput();if(!s.invisible)dom('say').focus({preventScroll:true})
+}
+function sendChat(e){
+ e.preventDefault();if(!nowChatting)return;
+ const input=dom('say'),out=net.say(input.value);
+ if(!out.ok)toast(out.message,'chat');else input.value='';
+ input.focus({preventScroll:true})
+}
+function visibleCard(id){
+ const s=net.social();
+ return s.people.find(p=>p.id===id)||s.friends.find(p=>p.id===id)||s.blocked.find(p=>p.id===id)||net.peers().find(p=>p.id===id);
+}
+function showContact(id){
+ if(!visibleCard(id))return toast('这位同学已经离开了','people');
+ socialFocus=id;openPage('contact')
+}
+function contactState(){
+ const s=net.social(),has=list=>list.some(o=>o.id===socialFocus);
+ return JSON.stringify([visibleCard(socialFocus),s.enabled,has(s.friends),has(s.blocked),has(s.team),!!s.dorm?.home])
+}
+function contactPage(s,p){
+ const back=btn('online','同学在线','back','hollow small');
+ if(!p)return sectionTop('同学名片','对方已经离开',back);
+ const friend=s.friends.some(o=>o.id===p.id),blocked=s.blocked.some(o=>o.id===p.id),teammate=s.team.some(o=>o.id===p.id);
+ if(blocked)return sectionTop('已屏蔽的同学',p.name,back)+btn('unblock','解除屏蔽','check','hollow',p.id);
+ const label=[p.online===false?'离线':p.area||'身边的同学',friend?'好友':'',teammate?'同游队友':''].filter(Boolean).join(' · ');
+ let content=sectionTop(label,'同学名片',back)+campusCard(p);
+ const action=(cmd,n,icon,cls='minor')=>btn(cmd,n,icon,cls+' small',p.id);
+ const offline=p.online===false,meetable=!s.enabled||p.canMeet;
+ if(!offline)content+=`<div class="row wrap center card-tools">
+  ${s.enabled?action('hello','打招呼','wave','primary'):'早上好！'}
+  ${s.enabled&&!friend?action('befriend','加好友','person'):''}
+  ${s.enabled&&!teammate?action('askTeam','组队邀请','people'):''}
+  ${s.enabled?action('askPhoto','合影邀请','camera'):''}
+  ${meetable?action('meet','去会合','pin'):districtStop(p.area)?btn('locate','去同一区域','map','minor small',districtStop(p.area)):''}
+  ${s.dorm?.home?action('dorm-invite','邀来串寝','home'):''}</div>`;
+ if(!offline&&s.enabled)content+=`<p class="muted">${esc(p.activity||'自由探索')} · ${meetable?'已开放游戏内会合。':'默认只显示附近地标。双方同意组队或合影后可以会合。'}</p>`;
+ if(!offline&&!s.enabled)content+='<p class="muted">兼容房间会向全员同步游戏位置。好友、屏蔽和举报请使用主世界。</p>';
+ if(s.enabled)content+=`<div class="row wrap card-tools">${friend?action('removeFriend','移除好友','x','hollow'):''}${offline?'':action('report','举报','flag','hollow')+action('block','屏蔽','x','danger')}</div>`;
+ return content;
+}
+function peopleList(rows){
+ const key=socialFilter.trim().toLowerCase();
+ const a=rows.filter(p=>!key||[p.name,p.area,p.major,p.title].some(v=>String(v||'').toLowerCase().includes(key)));
+ return a.map(p=>{
+  const c=avatars.colors[p.color%8]||'#558277';
+  const state=p.online===false?'离线':p.area||roomTitle(p.room||'')||'校园漫游';
+  return `<button class="person-row" data-act="contact" data-val="${esc(p.id)}">
+  <i style="--avatar:${typeof c==='string'&&/^#[0-9a-f]{6}$/i.test(c)?c:'#448777'}">${ico('person',19)}</i>
+  <span><b>${esc(p.name)}</b><small>${esc(p.title||'凌水新同学')}</small></span>
+  <em>${esc(state)}<small>${esc(p.activity)}</small></em>${ico('right',16)}</button>`
+ }).join('')||'<p class="empty">'+(key?'没找到这位同学。':'这里暂时只有你。邀请朋友一起逛逛吧。')+'</p>';
+}
+function socialRows(){
+ const s=net.social();
+ return !s.enabled?net.peers():socialTab==='friends'?s.friends:socialTab==='team'?s.team.filter(o=>o.id!==net.status().id):s.people;
+}
+function currentInvites(s){
+ let html='';
+ if(s.inbox.length)html+='<div class="chapter"><h3>收到的邀请</h3></div>';
+ for(let item of s.inbox){
+  const note=item.kind==='team'?'同意后将尝试前往对方身边。组队期间，队员可互相会合。':
+   item.kind==='photo'?'同意后将尝试前往合影，双方可在 2 分钟内互相会合。':
+   s.share?'你已开启好友会合，新好友也能获得你的游戏位置。':'成为好友后，你可以在「隐私」里选择是否开放游戏内会合。';
+  html+=`<article class="noteline spread invite-row"><div><small>${esc(socialKinds[item.kind])}</small><h4>${btn('contact',item.from.name,'','',item.from.id)}</h4></div>
+   <div class="row wrap">${btn('decline','婉拒','','hollow small',item.id)}${btn('accept','同意','check','primary small',item.id)}</div>
+   <small class="invite-note">${note}</small></article>`
+ }
+ if(pendingPhoto&&Date.now()<photoUntil&&visibleCard(pendingPhoto)){
+  html+=`<div class="spread noteline"><p>和 ${esc(visibleCard(pendingPhoto).name)} 的合影邀请已确认。</p>${btn('joinPhoto','一起拍照','camera','primary small',pendingPhoto)}</div>`
+ }
+ if(s.study?.inbox?.length)html+=btn('page','自习邀请 · '+s.study.inbox.length,'book','minor small','focus');
+ if(s.dorm?.inbox?.length)html+=btn('page','寝室邀请 · '+s.dorm.inbox.length,'home','minor small','dorm');
+ return html;
+}
+function districtList(s){
+ return `<div class="district-list">${s.areas.map(a=>{
+  const id=districtStop(a.area);
+  const activities=[...new Set(s.people.filter(p=>p.area===a.area).map(p=>p.activity).filter(Boolean))].slice(0,2);
+  return `<button data-act="teleport" data-val="${esc(id)}" ${id?'':'disabled'}><div class="spread"><strong>${esc(a.area)}</strong><b>${a.count} 人</b></div><small>${esc(activities.join(' · ')||'校园生活')}</small></button>`
+ }).join('')}</div>`;
+}
+function sharePanel(){
+ const url=net.invite();
+ return sectionTop('面向同学的链接','邀请同学',btn('online','返回','back','hollow small'))+
+ `<section class="tile share-card"><div id="shareCode"></div><h3>${net.worldAvailable()?'邀请同学加入主世界':'私有房间邀请'}</h3>
+ <p>${url.includes('127.0.0.1:')?'当前链接只在本机有效。请让房主通过局域网地址或自己的 HTTPS 域名开放游戏。':url.startsWith('https')?'同学从这个地址进入。请只发给你想邀请的人。':'让同学和房主连在同一个可信的局域网，在手机浏览器中打开。'}</p>
+ <input id="inviteText" value="${esc(url)}" readonly aria-label="邀请地址"><div class="row wrap center">${btn('copyRoom','复制链接','copy','minor small')}${navigator.share?btn('shareRoom','分享给同学','people','primary small'):''}</div></section>`
+}
+function worldMarkup(s,a){
+ const f=s.friends.filter(p=>p.online).length;
+ const roomName=net.worldAvailable()?'主世界':s.enabled?'邀请房间':'兼容房间';
+ let html=`<div class="world-status"><div><small>${roomName}${s.split?'　/　第 '+s.line+' 线':''}${s.invisible?'　/　隐身':''}${s.packed?'　/　省流':''}</small>
+ <h3>${a.count} <span>人在线　·　${f} 位好友${a.temporary?'　·　临时访客':''}</span></h3></div>
+ <div class="row wrap">${btn('chat','聊天','chat','gilded small')}${btn('inviteRoom','邀请同学','copy','quiet small')}</div></div>`;
+ html+=currentInvites(s);
+ if(s.enabled)html+=`<div class="chips soc-tabs">${[['world','全校'],['friends','好友'],['team','队伍 '+(s.team.length||'')],['privacy','隐私']].map(([id,n])=>btn('socialTab',n,'',socialTab===id?'chosen':'',id)).join('')}</div>`;
+ if(s.enabled&&socialTab==='privacy'){
+  html+=`<div class="tile pref-stack">${switchRow('invisible','隐身','隐藏名片与角色，退出队伍并取消好友、组队及合影邀请。隐身时只读聊天。',s.invisible,'privacy')}
+  ${switchRow('share','向好友开放会合','仅游戏内位置，不读取设备定位。',s.share,'privacy')}
+  ${switchRow('strangers','允许陌生人邀请','关闭后仅好友可以邀请你参与活动。',s.strangers,'privacy')}
+  ${typeof s.packed==='boolean'?switchRow('packed','联机省流','压缩收到的附近同学移动数据，人数和刷新速度不变。此浏览器会记住选择。',s.packed,'dataSaver'):''}</div>
+  ${modulesUI.transfer?btn('page','更换设备','lock','hollow small','transfer'):''}
+  <h3 class="chapter">已屏蔽</h3>${s.blocked.map(p=>`<div class="record spread"><span>${esc(p.name)}</span>${btn('unblock','解除屏蔽','','hollow small',p.id)}</div>`).join('')||'<p class="muted">暂时没有屏蔽任何人。</p>'}`;
+  if(s.split)html+='<div class="chips">'+s.lines.map(l=>btn('changeLine','第 '+l.line+' 线　'+l.count+' 人','',l.line===s.line?'chosen':'',l.line)).join('')+'</div>';
+ }else{
+  if(s.enabled&&socialTab==='world'){
+   html+=`<div class="chapter spread"><h3>大家在哪儿</h3>${btn('map','看地图','map','hollow small')}</div><p class="muted">点区域前往附近地标。名册只统计真人，同屏优先显示身边 ${s.viewLimit||49} 位同学。</p>`+districtList(s);
+  }
+  if(s.enabled&&socialTab==='team'){
+   html+=`<div class="spread chapter"><h3>同游小队</h3>${s.team.length?btn('leaveTeam','退出队伍','x','hollow small'):btn('socialTab','去邀请人','people','minor small','world')}</div>
+    <p class="muted">最多 6 人。点名片邀请组队，接受邀请后可以互相会合。</p>`;
+  }
+  if(s.enabled&&socialTab==='friends')html+='<p class="muted">好友信息保存在这台房主服务器。使用同一浏览器回来还会记得你。</p>';
+  html+=`<div class="chapter spread"><h3>${s.enabled?({world:'在线同学',friends:'好友名册',team:'队员'})[socialTab]:'同一房间'}</h3><span class="muted">不含自己</span></div>
+   <label class="find">${ico('search',16)}<input id="peopleQuery" type="search" value="${esc(socialFilter)}" autocomplete="off" placeholder="昵称、专业或区域" aria-label="搜索同学"></label>
+   <div id="peopleList">${peopleList(socialRows())}</div>`;
+ }
+ return html;
+}
+function communityPage(key){
+ const a=net.status(),s=net.social(),p=visibleCard(socialFocus);
+ if(key==='report')return sectionTop('仅发送给房主','举报 '+(p?.name||'该同学'),btn('contact','返回','back','hollow small',socialFocus))+
+  `<div class="tile report-form"><p>请描述发生的情况、地点或时间，不要写个人隐私信息。房主会收到双方的游戏标识和这段说明。</p><textarea id="reportText" maxlength="120" aria-label="举报说明" placeholder="用 1 至 120 字描述发生了什么"></textarea>
+  ${btn('submitReport','提交给房主','flag','danger',socialFocus)}</div>`;
+ if(key==='contact')return contactPage(s,p);
+ if(a.online&&socialTab==='invite')return sharePanel();
+ const address=net.invite(),home=net.worldAvailable(),busy=['connecting','retrying'].includes(a.state);
+ const label=a.online?'已连接':a.waiting?'等待联网':busy?(a.state==='connecting'?'正在连接':'正在重连'):a.state==='error'?'未连接':'单人漫游';
+ let out=sectionTop('凌水校区　/　'+label,'同学在线',a.online||busy?btn('disconnect','切换为单人','x','hollow small'):'');
+ if(a.online)return out+'<div id="campusSocial">'+worldMarkup(s,a)+'</div>';
+ if(a.canJoinGuest)return out+`<section class="tile login">
+  <i>${ico('people',32)}</i><h3>这份联机身份正在使用</h3>
+  <p>如果刚刚刷新或关闭另一个页面，请先重试原身份。</p>
+  <div class="row wrap center">${btn('connect','重试原身份','restart','primary')}${btn('guestOffline','继续单人漫游','back','hollow')}</div>
+  <p>也可以用临时访客加入。本页角色的昵称、装扮、学院、专业、年份、签名、学识点和活动区域会公开，附近同学可以看见你。</p>
+  <p><strong>访客不会沿用原身份的隐身、屏蔽、好友和寝室权限。</strong>退出后不能恢复此访客。请手动导出要保留的游戏进度。</p>
+  ${btn('connectGuest','同意公开本页名片，以访客加入','person','minor')}</section>`;
+ const classic=!!address&&document.querySelector('meta[name="campus-service"]')?.content!=='2';
+ return out+`<section class="tile login">
+  <i>${ico('people',32)}</i><h3>${esc(busy?a.message:home?'加入主世界':address?'同学发来的邀请':'主世界尚未配置')}</h3>
+  ${a.state==='error'?'<p>'+esc(a.message)+'</p>':''}
+  ${classic?'<p>轻量兼容房间会向所有同房玩家发送游戏坐标和昵称。仅在可信局域网使用。</p>':'<p>联机后会公开你的虚拟校园卡、活动和大致区域。附近的同学可以看到你的小人和动作。浏览器不会请求现实定位。</p>'}
+  ${address?btn('connect',a.waiting?'等待联网':busy?'正在连接…':home?'加入主世界':'加入房间','people','primary','',busy):'<p>可以先单人漫游。房主用发布包里的 start-world 脚本开启服务后，用浏览器打开房主提供的主世界地址。</p><input id="joinText" type="url" maxlength="260" autocomplete="off" placeholder="粘贴局域网房间邀请地址" aria-label="局域网邀请地址">'+btn('connectURL','检查邀请地址','arrow','minor')}
+  ${pendingJoinURL?'<p>确认下面是你认识的房主地址后，在新窗口打开。</p><a target="_blank" rel="noopener noreferrer" href="'+esc(pendingJoinURL)+'">'+esc(pendingJoinURL)+'</a>':''}
+  <p>${btn(!busy&&a.state==='error'?'guestOffline':'close',busy?'返回校园':'继续单人漫游','back','hollow small')}</p></section>`
+}
+
+function mountCommunity(key){
+ socialDirty=false;
+ if(key==='contact'){contactStamp=contactState();return}
+ if(key!=='online')return;
+ const input=dom('peopleQuery');
+ if(input)input.oninput=()=>{socialFilter=input.value;dom('peopleList').innerHTML=peopleList(socialRows())};
+ if(dom('shareCode')){
+  const canvas=net.qr(187);
+  if(canvas)dom('shareCode').append(canvas);
+  dom('inviteText').onclick=e=>e.currentTarget.select()
+ }
+}
+function refreshCommunity(){
+ const t=performance.now();
+ if(!socialDirty||communityTick>t)return;
+ communityTick=t+580;
+ if(panelKey==='map'){paintMap();socialDirty=false;return}
+ // An open card should follow consent changes and team membership without
+ // replacing the reader's controls on unrelated directory or activity updates.
+ if(panelKey==='contact'){
+  if(contactStamp!==contactState())openPage('contact',{keep:true});
+  socialDirty=false;return
+ }
+ if(panelKey==='online'&&socialTab!=='invite'){
+  const a=net.status(),el=dom('campusSocial');
+  if((!el||a.online)&&document.activeElement?.matches('input,textarea,select,[contenteditable]'))return;
+  if(!el||!a.online){if(!dom('joinText')?.value)openPage('online',{keep:true});return}
+  // Refresh only after the server's social snapshot actually changes. Movement
+  // packets are handled independently, including while reading the handbook.
+  const h=worldMarkup(net.social(),a);
+  if(el._markup!==h){el.innerHTML=h;el._markup=h;mountCommunity('online')}
+ }
+ socialDirty=false;
+}
+async function changeWorld(command,data={},success=''){
+ const result=await net.act(command,data);
+ const photoPeer=result.ok&&(command==='invite'&&data.kind==='photo'?data.target:
+    command==='respond'&&data.accept&&result.kind==='photo'&&result.target);
+ toast(result.message||success||(result.ok?'已完成':'操作失败，请重试'),result.ok?'check':'hint',undefined,photoPeer);
+ socialDirty=true;
+ return result;
+}
+async function inviteFriend(id,kind){
+ if(kind==='friend')return changeWorld('friend',{target:id},'好友申请已发送');
+ if(kind==='hello'){
+  const sent=await changeWorld('hello',{target:id},'已打招呼');
+  if(sent.ok&&activeScene==='walk'&&!mode&&!creator)doGesture('wave');
+  return sent
+ }
+ if(kind==='study'){openPage('focus');return}
+ return changeWorld('invite',{target:id,kind},'邀请已发送')
+}
+async function replyInvite(id,accept){
+ const result=await changeWorld('respond',{id,accept});
+ if(!accept||!result.ok||!result.target||activeScene!=='walk')return;
+ if(result.kind==='team')await meetPeer(result.target);
+ if(result.kind==='photo'){
+  pendingPhoto=result.target;photoUntil=Date.now()+120000;
+  await joinPhoto(result.target)
+ }
+}
+async function joinPhoto(id){
+ if(!id||!await meetPeer(id))return;
+ const t=performance.now()+3000;
+ while(!net.peers().some(p=>p.id===id&&p.room===myRoomId())&&performance.now()<t)await new Promise(r=>setTimeout(r,115));
+ if(mode||panelKey||creator||activeScene!=='walk')return;
+ if(!net.peers().some(p=>p.id===id&&p.room===myRoomId())){
+  toast('正在等同伴出现。稍后可以在同学在线里再试一次。','people');return
+ }
+ // The invitation and directions are obsolete once both classmates are in frame.
+ for(const n of dom('messages').querySelectorAll('[data-photo-peer]'))if(n.dataset.photoPeer===id)n.remove();
+ startCamera(!indoor&&dist2(walker.x,walker.z,wedding.x,wedding.z)<17**2,true,id)
+}
+async function socialClick(cmd,v){
+ if(cmd==='chat')openChat();
+ else if(cmd==='chatClose')hideChat();
+ else if(cmd==='online'){socialTab='world';socialFilter='';openPage('online')}
+ else if(cmd==='contact')showContact(v);
+ else if(cmd==='socialTab'||cmd==='inviteRoom'){socialTab=cmd==='inviteRoom'?'invite':v;socialFilter='';openPage('online')}
+ else if(cmd==='connect')connectCampus();
+ else if(cmd==='connectGuest')connectCampus(undefined,true);
+ else if(cmd==='guestOffline'){joinCampus=false;net.disconnect();closePage()}
+ else if(cmd==='connectURL')connectCampus(dom('joinText')?.value);
+ else if(cmd==='disconnect')disconnectCampus();
+ else if(cmd==='copyRoom'){
+  const ok=await copyString(net.invite());
+  toast(ok?'邀请地址已复制':'请选中地址手动复制','copy');
+  if(!ok)dom('inviteText')?.select();
+ }else if(cmd==='shareRoom'){
+  try{await navigator.share({title:'云游大工',text:'在凌水见！',url:net.invite()})}catch(e){if(e.name!=='AbortError')toast('请复制邀请地址','copy')}
+ }else if(cmd==='hello'||cmd==='befriend'||cmd==='askTeam'||cmd==='askPhoto'){
+  await inviteFriend(v,({hello:'hello',befriend:'friend',askTeam:'team',askPhoto:'photo'})[cmd]);
+ }else if(cmd==='meet')await meetPeer(v);
+ else if(cmd==='accept'||cmd==='decline')await replyInvite(v,cmd==='accept');
+ else if(cmd==='joinPhoto')await joinPhoto(v);
+ else if(cmd==='leaveTeam')await changeWorld('leaveTeam');
+ else if(cmd==='privacy')await changeWorld('privacy',{[v]:!net.social()[v]});
+ else if(cmd==='dataSaver'){
+  const result=await net.setDataSaver(!net.social().packed);
+  toast(result.message,result.ok?'check':'hint');socialDirty=true
+ }
+ else if(cmd==='changeLine')await changeWorld('line',{line:+v});
+ else if(cmd==='report'){socialFocus=v;openPage('report')}
+ else if(cmd==='submitReport'){
+  const reason=dom('reportText').value.trim();
+  if(!reason){toast('请写下举报说明','flag');return}
+  if((await changeWorld('report',{target:v,reason})).ok)openPage('online')
+ }else if(cmd==='block'||cmd==='unblock'||cmd==='removeFriend'){
+  let ans=cmd==='removeFriend'?await changeWorld('remove',{target:v}):await changeWorld('block',{target:v,blocked:cmd==='block'});
+  if(ans.ok)openPage('online',{keep:true})
+ }
+}
+const projection=V3(),tagDepth=V3();
+let nextTagTest=0;
+function nameVisible(x,y,z){
+ const eye=camera.position,d=hypot(eye.x-x,eye.z-z);
+ // The collision hash rejects peers behind walls without a scene-wide raycast.
+ if(d<1.5||d>48)return d<=48;
+ const n=Math.ceil(d/.96);
+ for(let j=1;j<n;j++){
+  const f=j/n,a=mix(eye.x,x,f),b=mix(eye.z,z,f);
+  if(!indoor&&floorAt(a,b)>mix(eye.y,y,f)+.1)return false;
+  if(!passable(a,b,.02,mix(eye.y,y,f)))return false;
+ }
+ return true;
+}
+function refreshTags(){
+ const area=dom('overhead'),now=performance.now();
+ tagList.length=0;
+ if(panelKey||creator||mode||displayOff||!net.status().online){
+  if(area.childElementCount)area.replaceChildren();nameNodes.clear();return;
+ }
+ const w=innerWidth,h=innerHeight,live=new Set(),expensive=now>nextTagTest;
+ if(expensive)nextTagTest=now+275;
+ for(const [id,msg] of chatBubbles)if(msg.until<=now)chatBubbles.delete(id);
+ let placed=[];
+ for(let obj of net.peers()){
+  if(obj.room!==myRoomId())continue;
+  let top=avatars.top(obj.id);if(!Number.isFinite(top))continue;
+  const {x,z,id}=obj;
+  const d=hypot(camera.position.x-x,camera.position.z-z);
+  if(d>46||d<.37)continue;
+  projection.set(x,top+.19,z).project(camera);
+  if(projection.z< -1||projection.z>=1||abs(projection.x)>1.09||abs(projection.y)>1.6)continue;
+  const sx=round((1+projection.x)*w*.5),sy=round((1-projection.y)*h*.5);
+  tagDepth.set(x,obj.y,z).project(camera);
+  const bottom=round((1-tagDepth.y)*h*.5),width=clamp((bottom-sy)*.186,10,125);
+  let state=nameNodes.get(id);
+  if(!state||state.b.parentNode!==area){
+   let b=document.createElement('button');b.dataset.act='contact';b.dataset.val=id;
+   b.className='tag';state={b,clear:true,text:null};nameNodes.set(id,state);
+   area.append(b)
+  }
+  if(expensive||state.text===null)state.clear=nameVisible(x,top,z);
+  let b=state.b;live.add(id);
+  if(!state.clear||bottom<0||sy>h){b.hidden=true;continue}
+  tagList.push({id,sx,sy,bottom,width,d});
+  const message=chatBubbles.get(id)?.msg||'';
+  if(!profile.showTags||sy<24||(touched&&(sx<0||sx>w))||!message&&placed.some(([u,v])=>abs(u-sx)<92&&abs(v-sy)<29)){
+   b.hidden=true;continue;
+  }
+  placed.push([sx,sy]);b.hidden=false;
+  let key=obj.name+'|'+obj.title+'|'+message;
+  if(key!==state.text){
+   state.text=key;
+   b.innerHTML=(message?'<span>'+esc(message)+'</span>':'')+'<i></i>'+esc(obj.name);
+   b.title='在线同学 · '+obj.title;
+  }
+  const scale=clamp(1.16-d/90,.76,1);
+  if(message){
+   // Keep the speech bubble in the viewport even as the camera pans past
+   // its speaker. The pointer stays aimed at the tag. No forced layout read.
+   b.style.setProperty('--space-l',((sx-8)/scale)+'px');
+   b.style.setProperty('--space-r',((w-sx-8)/scale)+'px');
+   const banner=dom('chatLine');
+   if(touched&&!banner.hidden&&banner.dataset.from===id)watchSpeech(b.firstElementChild)
+  }
+  const offset=touched?'clamp('+(8-sx)+'px,-50%,calc('+(w-sx-8)+'px - 100%))':'-50%';
+  b.style.transform='translate('+sx+'px,'+sy+'px) translate('+offset+',-100%) scale('+scale+')';
+ }
+ for(let [id,s] of nameNodes)if(!live.has(id)){s.b.remove();nameNodes.delete(id)}
+}
+function pickStudent(x,y){
+ let found;
+ for(let box of tagList)if(abs(box.sx-x)<box.width&&box.sy-5<y&&box.bottom+7>y&&(!found||box.d<found.d))found=box;
+ if(found){showContact(found.id);return true}
+ return false
+}

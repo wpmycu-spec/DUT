@@ -1,0 +1,185 @@
+// node tests/detail.js — checks terrain LOD joins, in metres. No browser needed.
+'use strict';
+const fs=require('node:fs'),path=require('node:path'),vm=require('node:vm'),assert=require('node:assert/strict');
+const root=path.resolve(__dirname,'..'),read=p=>fs.readFileSync(path.join(root,p),'utf8');
+const world=JSON.parse(read('assets/world.json'));
+const elevation=Buffer.from(world.dem.h,'base64');
+const {nx,nz,step}=world.dem;
+const context=vm.createContext({T:require(path.join(root,'assets/three.min.js')),floor:Math.floor,min:Math.min,max:Math.max,abs:Math.abs});
+const file=read('src/land.js');
+const build=vm.runInContext(file.slice(file.indexOf('function terrainPyramid('),file.indexOf('async function createRelief('))+'\n({terrainPyramid,terrainLayout,terrainTile})',context);
+function check(data,w,h){
+ const edges=new Map(),stride=w+1,N=(w+1)*(h+1);
+ let area=0;
+ function add(a,b){
+  const id=Math.min(a,b)*N+Math.max(a,b);
+  let state=edges.get(id);
+  if(!state)edges.set(id,state=[a,b,0]);
+  if(state[2])assert.ok(state[2]===1&&a===state[1]&&b===state[0],'Overlapping triangles');
+  state[2]++;
+ }
+ for(let i=0;i<data.length;i+=3){
+  const a=data[i],b=data[i+1],c=data[i+2];
+  assert.ok(a<N&&b<N&&c<N);
+  const dy=(Math.floor(b/stride)-Math.floor(a/stride))*(c%stride-a%stride)-(b%stride-a%stride)*(Math.floor(c/stride)-Math.floor(a/stride));
+  assert.ok(dy>0,'Flipped or zero-area triangle');
+  area+=dy;add(a,b);add(b,c);add(c,a)
+ }
+ assert.equal(area,w*h*2);
+ let boundary=0;
+ for(let [a,b,n] of edges.values()){
+  if(n===2)continue;
+  const x=a%stride,z=Math.floor(a/stride),dx=Math.abs(x-b%stride),dz=Math.abs(z-Math.floor(b/stride));
+  assert.ok(dx+dz===1&&(dx===0&&(!x||x===w)||dz===0&&(!z||z===h)),'Gap, T-junction or skipped perimeter vertex '+[a,b,x,z,dx,dz,w,h]);
+  boundary++;
+ }
+ assert.equal(boundary,2*(w+h));
+}
+const heights=Int16Array.from({length:nx*nz},(_,i)=>elevation.readInt16LE(i*2)),layouts=new Map();
+let tiles=0,total=[0,0,0,0,0],maxSlopeError=0;
+for(let y=0;y<nz-1;y+=64)for(let x=0;x<nx-1;x+=64){
+ const w=Math.min(64,nx-1-x),h=Math.min(64,nz-1-y);
+ const tag=w+'x'+h;
+ if(!layouts.has(tag))layouts.set(tag,build.terrainLayout(w,h));
+ const layout=layouts.get(tag),geo=build.terrainTile(layout,world.dem,heights,x,y,w,h);
+ assert.equal(geo.index,layout.base);
+ const {position,normal}=geo.attributes;
+ assert(normal.normalized&&normal.array.BYTES_PER_ELEMENT===2);
+ let idx=[];
+ for(let j=0;j<=h;j++)for(let i=0;i<=w;i++){
+  const k=j*(w+1)+i,ix=x+i,iz=y+j,v=iz*nx+ix;
+  assert.equal(position.getX(k),Math.fround(world.dem.x0+ix*step));
+  assert.equal(position.getY(k),Math.fround(heights[v]*.01));
+  assert.equal(position.getZ(k),Math.fround(world.dem.z0+iz*step));
+  const dx=(heights[v-(ix?1:0)]-heights[v+(ix<nx-1?1:0)])*.01;
+  const dz=(heights[v-(iz?nx:0)]-heights[v+(iz<nz-1?nx:0)])*.01;
+  const len=Math.hypot(dx,step*2,dz);
+  maxSlopeError=Math.max(maxSlopeError,Math.abs(dx/len-normal.array[k*3]/32767),
+    Math.abs(2*step/len-normal.array[k*3+1]/32767),Math.abs(dz/len-normal.array[k*3+2]/32767));
+  if(j<h&&i<w){let a=i+j*(w+1);idx.push(a,a+1+w,a+1,a+1+w,a+2+w,a+1)}
+ }
+ assert.deepEqual([...geo.index.array],idx);
+ const {levels}=build.terrainPyramid(geo,w,h,x*step,y*step,step,layout);
+ for(let k=0;k<levels.length;k++){
+  const t=levels[k].array;if(k)assert.ok(t.length<=levels[k-1].array.length);
+  check(t,w,h);total[k]+=t.length/3;
+ }
+ tiles++;
+}
+assert.ok(maxSlopeError<.00001527);
+console.log(layouts.size,'种共享索引。法线分量最大误差',maxSlopeError);
+console.log('地形接缝检查通过。',tiles,'个地块 × 5 档，三角形计数',total);
+
+// Equal counts can encode different ground. A mirrored peak changes the
+// selected diagonals while retaining the same number of triangles.
+{
+ const n=16,layout=build.terrainLayout(n,n),stride=n+1;
+ function peak(i,j){
+  const dem={nx:stride,nz:stride,x0:0,z0:0,step};
+  const h=new Int16Array(stride*stride);
+  h[j*stride+i]=400;
+  const g=build.terrainTile(layout,dem,h,0,0,n,n);
+  return build.terrainPyramid(g,n,n,0,0,step,layout).levels[1]
+ }
+ const left=peak(4,6),again=peak(4,6),right=peak(12,10);
+ assert.equal(left,again);
+ assert.equal(left.count,right.count);
+ assert.notDeepEqual([...left.array],[...right.array])
+}
+
+// Match the GPU sub-image to the exact cells repainted by detailPlan.
+// Include negative world coordinates, wrapped edges and a changed direction.
+for(const size of [1024,1536]){
+ let dirty=[],read=null,uploads=0,stripSource;
+ const ctx={save(){},restore(){},setTransform(){},beginPath(){},clip(){},fillRect(){},
+  rect(...args){dirty.push(args)},
+  getImageData(x,y,w,h){read=[x,y,w,h];return {width:w,height:h}}
+ };
+ const centre=new context.T.Vector2(),tex={},renderer={capabilities:{isWebGL2:true},
+  copyTextureToTexture(offset,source,target){
+   const {width:w,height:h}=source.image;
+   stripSource=source;assert.equal(target,tex);
+   assert.deepEqual(read,[offset.x,size-offset.y-h,w,h]);
+   assert.equal(w*h,size*size/4);
+   assert.equal(dirty.length,4);
+   for(const [x,y,a,b] of dirty){
+    assert(x>=read[0]&&x+a<=read[0]+w&&y>=read[1]&&y+b<=read[1]+h)
+   }
+   uploads++
+  }
+ };
+ const code=file.slice(file.indexOf('let planStrip;'),file.indexOf('function projected('));
+ const plan=vm.runInNewContext(code+'\ndetailPlan',{
+  T:context.T,renderer,closeSurface:{width:size,getContext:()=>ctx},closeCentre:centre,closeTex:tex,
+  tinyDevice:true,surfaceColors:{lawn:'#80994e'},pavement:{at:()=>[]},
+  floor:Math.floor,max:Math.max,round:Math.round,abs:Math.abs
+ });
+ for(const webgl of [true,false])for(let i=-5;i<=5;i++){
+  renderer.capabilities.isWebGL2=webgl;
+  for(const [dx,dz] of [[24,0],[-24,0],[0,-24],[0,24],[24,-24],[48,0],[0,-120]]){
+   centre.set(24*i,-24*i);dirty=[];uploads=0;tex.needsUpdate=false;read=null;
+   plan({x:centre.x+dx,z:centre.y+dz});
+   const strip=webgl&&Math.abs(dx)+Math.abs(dz)===24;
+   assert.equal(uploads,strip?1:0);assert.equal(tex.needsUpdate,!strip);
+   if(strip)assert.equal(stripSource.image,null)
+  }
+ }
+}
+
+// Check that the horizon joins the measured ground with one raw DEM
+// vertex per edge and cannot hide cracks under an overlapping plane.
+{
+ const {x0,z0}=world.dem,x1=x0+(nx-1)*step,z1=z0+(nz-1)*step;
+ const core=read('src/core.js'),dem=world.dem;
+ const sample=core.slice(core.indexOf('function outerHeight('),core.indexOf('function dist2('));
+ const grid=file.slice(file.indexOf('function hillsGrid('),file.indexOf('function buildHills('));
+ const cast=b=>new Int16Array(b.buffer,b.byteOffset,b.byteLength/2);
+ const {pos,idx}=vm.runInNewContext(sample+grid+'\nhillsGrid()',{
+  dem,heights:cast(elevation),remotes:cast(Buffer.from(dem.far,'base64')),
+  floor:Math.floor,min:Math.min,max:Math.max,abs:Math.abs,
+  clamp:(x,l,r)=>Math.max(l,Math.min(r,x)),mix:(a,b,t)=>a+(b-a)*t,
+  smooth:x=>(x=Math.min(1,Math.max(0,x)),x*x*(3-2*x))
+ });
+ const N=pos.length/3,edges=new Map(),count=2*(nx+nz-2);
+ let area=0,off=0,joins=0;
+ for(let i=0;i<N;i++){
+  const x=pos[3*i],y=pos[3*i+1],z=pos[3*i+2];
+  assert.ok(Number.isFinite(x+y+z)&&y>=-40&&y<600);
+  const border=Math.max(x0-x,z0-z,x-x1,z-z1);
+  assert.ok(border>=0);
+  off=Math.max(off,border);
+  if(i<count){
+   assert.equal(border,0);
+   assert.ok(Number.isInteger((x-x0)/step)&&Number.isInteger((z-z0)/step));
+   const index=(z-z0)/step*nx+(x-x0)/step;
+   assert.ok(Math.abs(y-elevation.readInt16LE(2*index)*.01)<1e-7);
+  }
+ }
+ for(let k=0;k<idx.length;k+=3){
+  const a=idx[k],b=idx[k+1],c=idx[k+2];
+  const part=(pos[b*3+2]-pos[a*3+2])*(pos[c*3]-pos[a*3])-(pos[b*3]-pos[a*3])*(pos[c*3+2]-pos[a*3+2]);
+  assert.ok(part>0,'Bad winding in outer mesh');
+  area+=part*.5;
+  for(const [i,j] of [[a,b],[b,c],[c,a]]){
+   const id=Math.min(i,j)*N+Math.max(i,j);
+   if(edges.has(id)){
+    assert.deepEqual(edges.get(id),[j,i]);
+    edges.set(id,null)
+   }else edges.set(id,[i,j])
+  }
+ }
+ for(const pair of edges.values()){
+  if(!pair)continue;
+  const [i,j]=pair;
+  if(i<count&&j<count){
+   assert.ok(Math.abs(i-j)===1||Math.abs(i-j)===count-1);
+   joins++;
+  }else for(const v of [i,j]){
+   const x=pos[3*v],z=pos[3*v+2];
+   assert.equal(Math.max(x0-x,z0-z,x-x1,z-z1),off);
+  }
+ }
+ assert.equal(joins,count);
+ assert.ok(Math.abs(area-2*off*(x1-x0+z1-z0+2*off))<.001);
+ console.log('远山接合通过。',joins,'个接点，',idx.length/3,'个三角形')
+}

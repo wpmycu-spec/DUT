@@ -1,0 +1,440 @@
+
+const mirrorCam=new T.PerspectiveCamera();
+let mirrorBuffer,mirrorTime=-1,reflectionLevel=-999,streams;
+// The snow preset shows partial ice, not a walkable deck. Paint a small
+// field from the original lake outlines on first use. Its UVs increase
+// southwards, like map Z and the source canvas, so no row flip is needed.
+const winterField=reg('uLakeIce',null);
+function winterIce(plan){
+ const w=192,h=480,c=makeCanvas(w,h).getContext('2d',{willReadFrequently:true});
+ c.scale(.75,.75);c.translate(514,740);c.lineJoin='round';
+ function outline(points){
+  c.beginPath();c.moveTo(...points[0]);
+  for(let i=1;i<points.length;i++)c.lineTo(...points[i]);
+  c.closePath()
+ }
+ function fringe(points,metres){
+  outline(points);
+  for(let i=9;i>0;i--){
+   const a=round(245-(i-1)*26);
+   c.strokeStyle='rgb('+a+','+a+','+a+')';
+   c.lineWidth=2*metres*i/9;c.stroke()
+  }
+ }
+ fringe(plan.river,4.1);fringe(plan.lake,12);
+ outline(plan.lotus);c.fillStyle='#bebebe';c.fill();fringe(plan.lotus,6);
+ outline(plan.inlet);c.fillStyle='#111';c.fill();
+ // Leave space for an entire family, its wakes and feeding rings.
+ c.beginPath();
+ for(const curve of plan.paths){
+  const points=curve.getSpacedPoints(96);
+  c.moveTo(points[0].x,points[0].z);
+  for(const p of points)c.lineTo(p.x,p.z);
+  c.closePath()
+ }
+ for(const e of plan.ellipses){
+  c.moveTo(e.x+e.rx,e.z);c.ellipse(e.x,e.z,e.rx,e.rz,0,0,TAU)
+ }
+ c.globalCompositeOperation='destination-out';
+ for(const width of [13,11,9,7]){
+  c.lineWidth=width;c.strokeStyle=width===7?'black':'rgba(0,0,0,.36)';c.stroke()
+ }
+ const rgba=c.getImageData(0,0,w,h).data,data=new Uint8Array(w*h);
+ for(let i=0;i<data.length;i++)data[i]=round(rgba[4*i]*rgba[4*i+3]/255);
+ c.canvas.width=c.canvas.height=1;
+ return packedMask(data,w,h,1)
+}
+function buildWater(){
+ streams=new T.Group();scene.add(streams);
+ if(B.lakePlants){
+  for(const [key,batch] of Object.entries(B.lakePlants)){
+   compactStaticFaces(batch);
+   const mesh=new T.Mesh(batch.geometry(),solidMat);
+   mesh.name=key==='pads'?'凌水湖 · 荷叶':'凌水湖 · 荷花';
+   B.add(mesh);
+   B.tick((time,dt,ctx)=>{
+    mesh.visible=!ctx.indoor&&ctx.season!==3&&(key==='pads'||ctx.season===1)&&
+     abs(ctx.x+371)<206&&abs(ctx.z+324)<230
+   })
+  }
+ }
+ const shader=makeShader(`
+  varying vec3 vP;
+  void main(){vP=position;gl_Position=projectionMatrix*viewMatrix*vec4(position,1.);}
+ `,sharedGL+`
+ varying vec3 vP;
+ uniform sampler2D uMirrorMap,uLakeIce;
+ uniform mat4 uMirrorMatrix;
+ uniform float uMirrorOn;
+ uniform vec3 uShore;
+ // Use a gentle horizon gradient when real-time water is disabled or the
+ // surface is outside the active profile. No isolated, opaque tree columns.
+ vec3 shoreSky(vec3 p,vec3 ray,float chop){
+  vec3 sky=skyReturn(ray);
+  vec3 coast=mix(vec3(.267,.36,.331),vec3(.077,.097,.159),uNight);
+  float slope=max(.0,ray.y/max(.001,length(ray.xz)));
+  vec3 base=mix(coast,sky,.18+.82*smoothstep(.006,.129,slope+chop*.014));
+  if(abs(uShore.x-p.y)>.21||slope>.64)return base;
+  float azimuth=atan(ray.z,ray.x)*.159154943+chop*.0013;
+  vec2 uv=vec2(azimuth,clamp(.625*sqrt(slope),.00391,.49609));
+  vec4 band=mix(texture2D(uMirrorMap,uv),texture2D(uMirrorMap,uv+vec2(0.,.5)),uShore.y);
+  vec3 masonry=mix(vec3(.525,.531,.503),vec3(.567,.293,.224),smoothstep(.45,.63,band.b));
+  vec3 leaves=leafPalette(vec3(.251,.389,.158),.46);
+  vec3 tone=mix(masonry,leaves,band.g)*(.38+1.03*band.r+.111*chop);
+  tone=mix(tone*uDirect,tone*vec3(.178,.239,.364),uNight);
+  float amount=band.a*(1.-smoothstep(.38,.64,slope));
+  return mix(base,tone,.87*amount);
+ }
+ void main(){
+  vec2 g=vP.xz;
+  // Swells and capillary ripples travel in different directions. Filter
+  // wavelengths by pixel footprint, so the far bank stays still when walking.
+  vec2 dir=mat2(.866,.5,-.5,.866)*g;
+  float footprint=length(fwidth(dir));
+  float fine=1.-smoothstep(.024,.18,footprint);
+  float middle=1.-smoothstep(.143,1.36,footprint);
+  vec3 bed=texture2D(uGrain,g*vec2(.00018,.00037)).rgb-.5;
+  vec2 current=dir+bed.rg*.82;
+  vec3 swell=texture2D(uGrain,(current*vec2(.52,2.05)+vec2(.26,-.62)*uTime)/512.).rgb-.5;
+  vec3 ripple=texture2D(uGrain,(current*vec2(1.673,7.34)+vec2(.41,-1.38)*uTime)/512.).rgb-.5;
+  vec2 waves=swell.rg*vec2(.81,.87)+middle*ripple.gb*vec2(.68,.98);
+  waves.y+=.182*middle*sin(dot(current,vec2(.61,11.34))-uTime*1.81+2.47*swell.b);
+  waves+=fine*.482*(texture2D(uGrain,dir*vec2(.014,.061)+vec2(.0009,-.0037)*uTime).gb-.5);
+  float shore=1.-texture2D(uAO,mapUV(g)).r;
+  waves*=.94-.48*shore+.21*bed.b;
+  float ice=0.,field=0.,dust=0.;
+  if(uSeason>2.5){
+   // Anchor the ice to the bank while ripples continue in the channel.
+   // The shallow basins by the libraries and dorms cool most rapidly.
+   vec2 st=(g+vec2(514.,740.))/vec2(256.,640.);
+   vec3 plates=texture2D(uGrain,dir*.0027).rgb-.5;
+   vec3 grain=texture2D(uGrain,dir*.036).rgb-.5;
+   float rim=texture2D(uLakeIce,st).r;
+   if(st.x<0.||st.y<0.||st.x>=1.||st.y>=1.)rim=.78;
+   field=rim+.37*bed.r+.32*plates.x+.19*grain.z;
+   ice=smoothstep(.32,.50,field)*smoothstep(.09,.27,rim);
+   dust=clamp(.63*plates.g+.44*bed.b+.38*grain.r,-1.,1.);
+   waves=mix(waves,plates.yz*.037,ice);
+  }
+  vec3 n=normalize(vec3(waves.x*.064,1.,waves.y*.084));
+  vec3 view=normalize(vP-cameraPosition),ref=reflect(view,n);
+  float cosEye=clamp(dot(n,-view),0.,1.);
+  float shadow=directShadow(vP,vec3(0.,1.,0.));
+  float amount=0.;
+  vec2 t=vec2(.5);
+  if(uMirrorOn>.002&&abs(uClip+.04-vP.y)<.2){
+   vec4 h=uMirrorMatrix*vec4(vP,1.);
+   vec2 uv=h.xy/h.w*.5+.5;
+   // A small horizontal component prevents the reflection from smearing
+   // windows and the rails of the footbridge on calm days.
+   t=uv+waves*vec2(.0061,.0134)*(.73+.64*middle);
+   amount=uMirrorOn*(1.-smoothstep(.462,.499,max(abs(t.x-.5),abs(t.y-.5))));
+  }
+  vec3 reflected=vec3(0.);
+  if(amount>0.)reflected=texture2D(uMirrorMap,clamp(t,.001,.999)).rgb;
+  if(amount<.999){
+   vec3 flatRay=view*vec3(1.,-1.,1.);
+   vec3 silhouette=normalize(mix(flatRay,ref,.53));
+   reflected=mix(shoreSky(vP,silhouette,waves.x),reflected,amount);
+  }
+  vec3 daytime=mix(vec3(.135,.326,.319),vec3(.221,.344,.233),clamp(.29+bed.x*.61+.46*shore,0.,1.));
+  daytime+=.048*bed.g+.023*swell.g;
+  vec3 back=mix(daytime,vec3(.035,.094,.145),uNight)*(.71+.31*shadow-.22*shore);
+  float edge=1.-cosEye;
+  float fres=.154+.67*edge*edge*edge;
+  // Daylight caught in wave crests and the long amber path below a low sun.
+  vec3 o=mix(back,reflected*(.966-.163*shore),fres);
+  float specular=clamp(dot(ref,uSun),0.,1.);
+  float glitter=pow(specular,695.)+.155*pow(specular,72.);
+  o+=uDirect*glitter*shadow*(1.-.86*uNight)*(.61+.47*middle);
+  if(uNight>.01)o+=pavementLight(vP,.0)*(.18+.43*edge+.19*ripple.g);
+  if(ice>.001){
+   float frost=smoothstep(.39,.94,field+.67*dust);
+   vec3 crust=mix(vec3(.346,.506,.581),vec3(.853,.901,.93),frost);
+   crust+=.104*dust+.096*(1.-smoothstep(.43,.54,field));
+   vec3 lit=illuminate(crust,n,vP,shadow,.963);
+   float gloss=(.13+.49*edge*edge)*(1.-.73*frost);
+   lit=mix(lit,reflected,gloss)+.207*uDirect*glitter*shadow*(1.-uNight)*(1.-frost);
+   if(uNight>.01)lit+=pavementLight(vP,.0)*.291;
+   o=mix(o,lit,ice);
+  }
+  gl_FragColor=vec4(air(o,vP),1.);
+ }`);
+ for(let s of ponds){
+  let poly=s.p.map(p=>new T.Vector2(...p));
+  let idx=T.ShapeUtils.triangulateShape(poly,[]).flat();
+  let g=flatGeom(s.p.flatMap(([x,z])=>[x,s.y,z]),null,null,null,idx);
+  let water=new T.Mesh(g,shader);streams.add(water);Object.assign(s,bounds(s.p));
+  s.area=abs(T.ShapeUtils.area(poly));s.waterIndices=idx;s.outcodes=new Uint8Array(s.p.length)
+ }
+}
+const waterView=new T.Frustum(),waterProjection=mat4();
+// The long river bends around the campus. A point in its bounding box
+// can be tens of metres from the water. Reject a triangle only if all
+// three vertices are strictly beyond the same view plane.
+function waterInView(s,view){
+ const planes=view.planes,codes=s.outcodes,idx=s.waterIndices;
+ for(let i=0;i<s.p.length;i++){
+  const p=s.p[i];let code=0;
+  for(let k=0;k<6;k++){
+   const h=planes[k],n=h.normal;
+   if(n.x*p[0]+n.y*s.y+n.z*p[1]+h.constant<-.015)code|=1<<k
+  }
+  if(!code)return true;
+  codes[i]=code
+ }
+ for(let i=0;i<idx.length;i+=3)if(!(codes[idx[i]]&codes[idx[i+1]]&codes[idx[i+2]]))return true;
+ return false
+}
+function mirrorTarget(cam){
+ const p=cam.position;
+ if(!visualOptions.reflections||indoor||!quality||p.y>=104)return null;
+ waterView.setFromProjectionMatrix(waterProjection.multiplyMatrices(cam.projectionMatrix,cam.matrixWorldInverse));
+ const lens=cam.projectionMatrix.elements,zoom=abs(lens[0]*lens[5]);
+ let best=null,strength=0,nearest=Infinity;
+ for(let a of ponds){
+  if(p.y<=a.y)continue;
+  const dx=max(0,abs(p.x-a.x)-a.w*.5),dz=max(0,abs(p.z-a.z)-a.d*.5);
+  const d2=dx*dx+dz*dz,limit=a.localRadius||165;
+  if(d2>=limit*limit||d2>=nearest)continue;
+  // Gradually fade very small, distant fountains to the sky reflection.
+  // Avoid rendering a second campus for just a few pixels of water.
+  const dy=p.y-a.y,range2=d2+dy*dy;
+  const size=a.area*dy*zoom/max(.0001,range2*sqrt(range2));
+  const fade=smooth((size-.00016)/.0011)*smooth((limit-sqrt(d2))/(limit*.16));
+  if(fade<=.002||!waterInView(a,waterView))continue;
+  best=a;strength=fade;nearest=d2
+ }
+ if(best)best.strength=strength;
+ return best
+}
+// On the light preset, trace the low skyline only when the eye has moved.
+// Two 256 x 64 angular profiles share the existing mirror sampler. Their
+// contents are material weights, so lighting and seasons can change without
+// a rebuild. The profiles cover all bearings, including a turn in place.
+const lowWaterline=(()=>{
+ const columns=256,rows=64,page=columns*rows*4;
+ const state=reg('uShore',V3(-1e4,0,0)).value;
+ let texture=null,px=0,py=0,pz=0,level=-1e4,side=0,changed=-1e3;
+ function paint(p,y,out,offset){
+  const {data,width,height}=uniforms.uOcc.value.image;
+  const x0=(p.x+1500)*width/2560,z0=(840-p.z)*height/2200;
+  const heightAbove=max(.16,p.y-y);
+  out.fill(0,offset,offset+page);
+  // A ray leaves the mirrored eye, crosses the water at slope h/d and
+  // continues towards the far bank. Ignore everything below that slope,
+  // especially the near bank between the camera and the water.
+  const k=rows*rows/.64;
+  for(let i=0;i<columns;i++){
+   const a=(i+.5)*TAU/columns,dx=cos(a)*width/2560,dz=-sin(a)*height/2200;
+   const column=offset+4*i;
+   // The full span is about 260 metres. Paint far to near, with openings
+   // under the crowns. The red and blue channels encode facade brightness
+   // and terracotta, the green channel records the canopy.
+   for(let d=262;d>5;d-=d>125?4.19:2.48){
+    const x=floor(x0+d*dx),z=floor(z0+d*dz);
+    if(x<0||x>=width||z<0||z>=height)continue;
+    const index=4*(z*width+x),base=(data[index+3]-64)/3-y;
+    const tree=data[index+1]/7,roof=data[index]>5?data[index]/2.7:0;
+    if(base<.38&&!tree&&!roof)continue;
+    const scale=k/d,first=round(sqrt(heightAbove*scale));
+    if(first>=rows)continue;
+    const hue=roof?data[index+2]:0;
+    const ground=round(sqrt((heightAbove+max(0,base))*scale));
+    const top=min(rows,round(sqrt((heightAbove+max(0,base+max(roof,tree)))*scale)));
+    const branch=tree?round(sqrt((heightAbove+max(0,base+tree*.28))*scale)):rows;
+    const brightness=roof?135+(hue%37):98;
+    let b=column+first*columns*4;
+    for(let j=first;j<top;j++,b+=columns*4){
+     const leaves=j>=branch;
+     if(!leaves&&j>=ground&&!roof)continue;
+     out[b]=leaves?119+tree*2:brightness;
+     out[b+1]=leaves?255:0;
+     out[b+2]=leaves?0:hue;
+     out[b+3]=leaves?213:238;
+    }
+   }
+  }
+ }
+ function update(p){
+  state.x=-1e4;
+  if(indoor||quality||tinyDevice||!visualOptions.reflections||visualOptions.conserve||p.y>=56)return;
+  let y=-1e4;
+  waterView.setFromProjectionMatrix(waterProjection.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse));
+  for(const a of ponds){
+   if(a.area<640||p.y<=a.y||abs(p.x-a.x)>a.w*.5+93||abs(p.z-a.z)>a.d*.5+93)continue;
+   if(waterInView(a,waterView)){y=a.y;break}
+  }
+  if(y< -1e3)return;
+  if(!texture){
+   texture=new T.DataTexture(new Uint8Array(2*page),columns,rows*2);
+   texture.magFilter=texture.minFilter=T.LinearFilter;texture.wrapS=T.RepeatWrapping;
+  }
+  const shift=dist2(px,pz,p.x,p.z);
+  const reset=level!==y||shift>49||abs(py-p.y)>2.8||elapsed<changed;
+  if(reset||shift>4.84||abs(py-p.y)>.57){
+   const pixels=texture.image.data;
+   side=1-side;paint(p,y,pixels,side*page);
+   if(reset)pixels.copyWithin((1-side)*page,side*page,(side+1)*page);
+   px=p.x;py=p.y;pz=p.z;level=y;changed=elapsed;
+   texture.needsUpdate=true
+  }
+  state.x=y;state.y=side?smooth((elapsed-changed)*5):1.-smooth((elapsed-changed)*5);
+  setU('uMirrorMap',texture)
+ }
+ return {update}
+})();
+function updateReflections(force=false){
+ const p=camera.position,water=mirrorTarget(camera);
+ lowWaterline.update(p);
+ if(!water){setU('uMirrorOn',0);mirrorTime=-100;return}
+ const level=water.y;
+ setU('uMirrorOn',water.strength);
+ const interval=max(quality===2?1/30:1/15,1/(visualOptions.reflectionLimit||30));
+ if(reflectionLevel===level&&elapsed-mirrorTime+1e-5<interval&&!force)return;
+ mirrorTime=elapsed;reflectionLevel=level;
+ const mw=quality===2?960:640,mh=quality===2?600:384;
+ if(!mirrorBuffer)mirrorBuffer=new T.WebGLRenderTarget(mw,mh,{colorSpace:T.SRGBColorSpace});
+ else if(mirrorBuffer.width!==mw)mirrorBuffer.setSize(mw,mh);
+ mirrorCam.copy(camera);mirrorCam.position.set(p.x,2*level-p.y,p.z);
+ let direction=V3();camera.getWorldDirection(direction);direction.y*=-1;
+ let up=V3(0,1,0).applyQuaternion(camera.quaternion);up.y*=-1;
+ mirrorCam.up.copy(up);mirrorCam.lookAt(direction.add(mirrorCam.position));mirrorCam.updateMatrixWorld();
+ uniforms.uMirrorMatrix.value.multiplyMatrices(mirrorCam.projectionMatrix,mirrorCam.matrixWorldInverse);
+ streams.visible=false;setU('uReflection',1);setU('uClip',level-.04);
+ let vis=floating.visible;floating.visible=false;
+ fitVisible(p,true);sky.position.copy(mirrorCam.position);
+ try{
+  renderer.setRenderTarget(mirrorBuffer);renderer.render(scene,mirrorCam);
+  setU('uMirrorMap',mirrorBuffer.texture)
+ }finally{
+  renderer.setRenderTarget(null);setU('uReflection',0);streams.visible=true;floating.visible=vis
+ }
+ return true;
+}
+function resize(force=false){
+ const w=max(1,innerWidth),h=max(1,innerHeight);
+ let dpr=min(devicePixelRatio,quality===0?1:quality===2?2:1.42);
+ let px=quality===0?984000:quality===1?2230000:4790000;
+ const hardLimit=tinyDevice?1430000:thinDevice?3420000:6200000;
+ dpr=clamp(min(dpr,sqrt(px/(w*h)))*renderScale,.18,min(maxTex/max(w,h),sqrt(hardLimit/(w*h))));
+ // Three's setPixelRatio calls setSize again. Only resize when the backing
+ // store actually changes. This also avoids clearing a paused frame.
+ if(renderer.setDrawingBufferSize&&renderer.getPixelRatio){
+  if(force||screenCanvas.width!==floor(w*dpr)||screenCanvas.height!==floor(h*dpr)||renderer.getPixelRatio()!==dpr)
+   renderer.setDrawingBufferSize(w,h,dpr)
+ }else{renderer.setPixelRatio(dpr);renderer.setSize(w,h,false)}
+ camera.aspect=w/h;camera.updateProjectionMatrix();setU('uLevel',h*dpr);setU('uLow',quality===0?1:0)
+}
+function gaze(x,y,z,tx,ty,tz,fov=60){
+ camera.position.set(x,y,z);camera.up.set(0,1,0);camera.lookAt(tx,ty,tz);
+ if(abs(camera.fov-fov)>.001){camera.fov=fov;camera.updateProjectionMatrix()}camera.updateMatrixWorld()
+}
+function actualRender(dt=.016,force=false,opts={}){
+ let p=camera.position;
+ if(season===3&&!indoor&&!winterField.value&&B.winterShore)winterField.value=winterIce(B.winterShore);
+ cloudDrift();
+ porchLights.update(p);
+ setU('uTime',elapsed);setU('uSeason',season);
+ if(lightingIndoor!==indoor)lightChanges();
+ if(!indoor)detailPlan(p);
+ if(!indoor&&night>0)bakeStreetLight();
+ let ctx={camera,night,season,x:p.x,z:p.z,h:p.y,indoor,...opts};
+ for(let t of ticks)t(elapsed,dt,ctx);
+ floating.visible=!indoor&&p.y<terrain(p.x,p.z)+32&&(season!==1||night>0)&&
+  !(typeof boyuanTube!=='undefined'&&boyuanTube.inside(p.x,p.z,p.y));
+ sky.visible=!indoor;
+ if(meadow)meadow.mesh.visible=false;
+ hedgeTips.hide();
+ fitVisible(p);refreshShadow(p,force);
+ if(!indoor&&updateReflections(force))fitVisible(p);
+ updateMeadow(p);hedgeTips.update(p);
+ sky.position.copy(p);campusSight.draw()
+}
+let wedding,rooms,cats,avatars,ride,campusBus;
+let catSpots=[],guards=[];
+let finished=false;
+async function initWorld(progress=async()=>{}){
+ const start=performance.now(),cloudLayer=prepareSky();
+ let lastYield=start;
+ // Long modelling passes share the main thread with the letter and wardrobe.
+ // Yield at a frame boundary when the current slice has taken its budget.
+ async function checkpoint(f,msg){
+  if(performance.now()-lastYield<18)return;
+  await progress(f,msg);lastYield=performance.now()
+ }
+ const phase=(a,b,name)=>part=>checkpoint(mix(a,b,part),name);
+ resize();setLighting(0);camera.rotation.order='YXZ';
+ await progress(.05,'铺开凌水地图');
+ fitStreetGrades();
+ if(typeof adjustXishanTerrain==='function')adjustXishanTerrain();
+ if(typeof adjustWestTerrain==='function')adjustWestTerrain();
+ indexCampusRoads();await checkpoint(.074,'梳理道路与坡度');
+ const work=[buildMainCourt,buildTeaching,buildExtra,buildLibraries,buildSports,buildXishan,buildLake];
+ for(let [i,fn] of work.entries()){
+  const a=.074+.078*i/work.length,b=.074+.078*(i+1)/work.length;
+  await fn(B,phase(a,b,'搭建校园地标'));await checkpoint(b,'搭建校园地标')
+ }
+ wedding=await buildWedding(B,phase(.152,.169,'在南门摆好花束'));await checkpoint(.169,'在南门摆好花束');
+ if(typeof buildDorms==='function')window._dorms=await buildDorms(B,phase(.169,.184,'走过西山生活区'));
+ await checkpoint(.184,'走过西山生活区');
+ if(typeof buildWest==='function')buildWest(B);
+ await checkpoint(.191,'走过西山生活区');
+ if(typeof buildShops==='function')buildShops(B);
+ await checkpoint(.201,'走过西山生活区');
+ rooms=await buildRooms(B,phase(.201,.222,'给教室摆好桌椅'));await checkpoint(.222,'给教室摆好桌椅');
+ if(typeof buildDormRoom==='function')rooms.dorm=buildDormRoom(B);
+ await progress(.23,'给教室摆好桌椅');
+ if(typeof buildCourts==='function')await buildCourts(B,phase(.23,.232,'穿过教学区'));
+ await checkpoint(.232,'穿过教学区');
+ if(typeof buildTraining==='function')await buildTraining(B,phase(.232,.234,'穿过教学区'));
+ await checkpoint(.234,'穿过教学区');
+ if(typeof buildShilin==='function')await buildShilin(B,phase(.234,.236,'穿过教学区'));
+ await checkpoint(.236,'穿过教学区');
+ if(typeof buildQuadrangle==='function')buildQuadrangle(B);
+ await checkpoint(.241,'穿过教学区');
+ await genericCampus(B,phase(.241,.253,'连接校园街区'));await checkpoint(.253,'连接校园街区');
+ if(typeof buildAcademic==='function')await buildAcademic(B,phase(.253,.264,'穿过教学区'));
+ await checkpoint(.264,'穿过南门');
+ if(typeof buildSouthRoad==='function')await buildSouthRoad(B,phase(.264,.276,'穿过南门'));
+ await checkpoint(.276,'穿过南门');
+ if(typeof buildShuyang==='function')await buildShuyang(B,phase(.276,.285,'沿着书阳路'));
+ await checkpoint(.285,'沿着书阳路');
+ if(typeof buildTerraces==='function')await buildTerraces(B,phase(.285,.294,'走过西山生活区'));
+ await checkpoint(.294,'走过西山生活区');
+ if(typeof streetScene==='function')await streetScene(B,phase(.294,.304,'穿过北山'));
+ await checkpoint(.304,'穿过北山');
+ if(typeof buildEast==='function')buildEast(B);
+ await checkpoint(.312,'沿着书阳路');
+ if(typeof buildAvenue==='function')await buildAvenue(B,phase(.312,.34,'铺设校道与广场'));
+ await progress(.34,'铺设校道与广场');
+ await createLand(phase(.34,.375,'整理步道'));await checkpoint(.375,'整理步道');
+ if(typeof buildMobility==='function')await buildMobility(B,phase(.375,.413,'摆好停放的自行车'));
+ await checkpoint(.413,'摆好停放的自行车');
+ if(typeof buildCampusBus==='function')campusBus=buildCampusBus(B);
+ await checkpoint(.42,'接上校车线路');
+ await roadProps(phase(.42,.451,'在校道旁栽树'));await checkpoint(.451,'在校道旁栽树');
+ if(typeof campusDetails==='function')campusDetails(B);
+ await progress(.48,'让树木沿路生长');
+ await createGroves(phase(.48,.59,'让树木沿路生长'));
+ buildSkyline();await checkpoint(.616,'勾勒远山');
+ await createRelief(phase(.616,.675,'平整桥头与台阶'));buildWater();
+ await progress(.68,'点亮路灯和楼宇');
+ await commitGeometry(phase(.68,.753,'安装门窗与栏杆'));
+ await drawSigns(phase(.753,.811,'挂起校园铭牌'));
+ await campusSight.prepare(phase(.811,.818,'核对街景视线'));
+ createGlows();driftingLeaves();
+ await progress(.82,'等猫咪伸个懒腰');
+ buildLife(B);await checkpoint(.835,'等校车靠站');
+ ride=await buildRide(B,phase(.835,.875,'等校车靠站'));await checkpoint(.875,'等校车靠站');
+ if(typeof makeCats==='function')catSpots=makeCats();
+ else catSpots=[{x:3,z:52,kind:0,name:'小满',shy:false}];
+ cats=buildCats(B,catSpots);await checkpoint(.893,'等猫咪伸个懒腰');
+ avatars=buildAvatars(B);
+ if(typeof buildGuards==='function')guards=buildGuards(B);
+ await cloudLayer;
+ await progress(.95,'准备第一束阳光');
+ console.info('CAMPUS BUILT',JSON.stringify({...shapeStats,time:round(performance.now()-start),trees:treeList.length,portals:interacts.length,signs:signs.length,mesh:savedMeshes.length,stairs:walkable.items.length,obstacles:solids.items.length}));
+ finished=true;
+}
+

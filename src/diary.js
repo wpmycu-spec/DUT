@@ -1,0 +1,276 @@
+// Campus handbook. Name cards contain only the fields chosen in the editor,
+// with no student number, address, server credentials or real-world location.
+let settingsTab='controls',watchCat=-1,awardTab='all';
+function campusCard(p,mine=false){
+ const city=p.role||'凌水访客',petCount=mine?p.pets.length:p.pets;
+ let portrait='';
+ if(typeof studentPortrait==='function'&&p.look!=null){
+  try{portrait=studentPortrait(p)||''}catch(e){console.warn('头像暂不可用')}
+ }
+ const meta=[p.college,p.major,p.year?p.year+' 级':''].filter(Boolean).map(esc).join('　/　');
+ return `<article class="student-card"><header>${campusEmblem}<h3>云游大工　<span>虚拟校园卡</span><small>DALIAN UNIVERSITY OF TECHNOLOGY</small></h3><div>${esc(city)}</div></header>
+ <div class="student-body"><div class="portrait">${portrait?'<img alt="" src="'+portrait+'">':ico('person',62)}</div>
+ <div class="student-name"><h3>${esc(p.name)}</h3><span>${ico('star',15)} ${esc(mine?wearTitle():p.title||'凌水新同学')}</span>${meta?'<p>'+meta+'</p>':''}
+ ${p.motto?'<p>“'+esc(p.motto)+'”</p>':''}</div></div>
+ <footer><div>${ico('learn')}<b>${p.kp||0}</b> 学识点</div><div>${ico('cat')}<b>${petCount||0} / ${kittens.length}</b> 校园猫</div>
+ <small>游戏纪念 · 凌水</small></footer></article>`;
+}
+function pageLinks(list){
+ return '<div class="shortcut-list">'+list.map(([id,name,desc,icon])=>`<button data-act="page" data-val="${id}">${ico(icon,22)}<span>${esc(name)}<small>${esc(desc)}</small></span>${ico('right',15)}</button>`).join('')+'</div>'
+}
+function profilePage(){
+ const p=profile;
+ return sectionTop('新生手册　/　第 '+p.term+' 学期','我的校园卡',btn('edit','编辑角色','person','primary small'))+
+ campusCard(p,true)+`<div class="row wrap center card-tools">${btn('page','佩戴称号','trophy','hollow small','awards')}${btn('page','做个动作','wave','hollow small','gestures')}${btn('selfie','拍纪念照','camera','minor small')}</div>
+ <div class="chapter spread"><h3>我的凌水生活</h3><small>${couponBalance()} 纪念券</small></div>
+ <div class="stats-P">${[['徒步',meters(p.walked)],['骑行',meters(p.cycled)],['打卡',p.visits.length+' / '+STOPS.length],['室内',p.rooms.length+' / '+Object.keys(roomNames).length],['拍照',p.photographs+' 张'],['上课',p.attended+' 次']].map(([n,v])=>'<span><b>'+v+'</b>'+n+'</span>').join('')}</div>`+
+ pageLinks([['day','大工学生的一天','校园任务 · 从早八到晚归','tasks'],['online','同学在线',net.status().message,'people'],['focus','约自习',p.focusCount+' 次完整专注','clock'],['school','我的学业','选课、上课与期末考试','book'],['curriculum','培养方案',curriculumSummary(),'learn'],['dorm','西山七舍','回寝室坐一坐','home'],['album','纪念相册',p.photographs+' 次快门','photo'],['settings','设置与存档',localSaves?'本机自动保存':'请手动导出','setting']])+
+ `<p class="muted">${p.admittedDay?esc(p.admittedDay)+' 入学。':''}档案选填。在线时，同学可以查看你的校园卡。</p>`;
+}
+const rangeSpecs={
+ ...extraControls,
+ distance:['远景细节距离',.65,1.2,.05,'%'],crowd:['背景学生密度',.25,1,.25,'%'],subtitleSize:['剧情字幕大小',.85,1.45,.05,'%'],
+ sensitivity:['鼠标灵敏度',.2,2.4,.01,'×'],touchSensitivity:['触屏灵敏度',.38,3,.01,'×'],fov:['视野角度',46,88,1,'°'],
+ pace:['步行速度',2.1,6.4,.1,' m/s'],scale:['渲染比例',.55,1.28,.01,'%'],
+ volWorld:['风、流水与车内环境',0,100,1,'%'],volFX:['脚步、车铃与互动',0,100,1,'%'],volVoice:['校门口对话',0,100,1,'%'],volMusic:['湖畔音乐会',0,100,1,'%']
+};
+function rangeCaption(k){
+ const [,,end,step,unit]=rangeSpecs[k];
+ return (k==='deadZone'?(profile[k]*100).toFixed(1):['scale','distance','crowd','subtitleSize'].includes(k)?round(profile[k]*100):profile[k].toFixed(step===1?0:step===.1?1:2))+unit
+}
+function settingRange(k){
+ const [name,lo,hi,delta]=rangeSpecs[k];
+ return `<label class="tune"><span>${name}</span><input type="range" aria-label="${name}" data-tune="${k}" min="${lo}" max="${hi}" step="${delta}" value="${profile[k]}"><output id="val-${k}">${rangeCaption(k)}</output></label>`
+}
+function switchRow(k,note,description='',val=profile[k],cmd='togglePref'){
+ return `<button role="switch" aria-checked="${!!val}" class="switch-line" data-act="${cmd}" data-val="${k}"><span>${esc(note)}${description?'<small>'+esc(description)+'</small>':''}</span><i></i></button>`
+}
+const preferenceNames={
+ controls:'操作',visual:'画面',audio:'声音',help:'按键',save:'存档与说明'
+};
+const preferenceKeys=['fullRide','invert','still','audio','autoQuality','showTags','showCompass','showTips','showLandmarks','subtitles','shadows','reflections','meadows','chatBanners','dynamicLook','rawLook','toggleRun','showReticle','boolLeft','statsView'];
+function graphicsStartup(){
+ const local=devicePreferences(),changed=local.aa!==deviceBoot.aa||local.maps!==deviceBoot.maps;
+ const pretty=['省内存','标准','高清'];
+ const smooth=renderer.getContext?.()?.getContextAttributes?.()?.antialias??smoothEdges;
+ return `<div class="chapter spread"><h3>下次启动</h3>${btn('deviceDefault','恢复自动','restart','hollow small')}</div>
+  <div class="tile">
+   <div class="spread wrap fps-select"><span>校园纹理</span><div class="chips">${[-1,0,1,2].map(i=>btn('textureTier',pretty[i]||'自动','',local.maps===i?'chosen':'',i)).join('')}</div></div>
+   <p>控制地面、天光和字牌的分辨率。手机建议用标准，频繁闪退可选省内存。高清占用更多显存。</p>
+   ${switchRow('antiAlias','抗锯齿','多重采样可以减轻细栏杆的锯齿，关闭能节省显存。',local.aa,'deviceToggle')}
+   <p>本次实际使用${pretty[textureTier]}纹理，抗锯齿${smooth?'已开启':'未开启'}。设备和恢复保护可能限制这两项。</p>
+   <small>${changed?'已保存。重新打开游戏后生效。':'这两项保存在本机浏览器，不随角色存档转移。'}</small>
+  </div>`
+}
+function setGraphicsStartup(cmd,v){
+ const local=devicePreferences();
+ if(cmd==='textureTier'&&[-1,0,1,2].includes(+v))local.maps=+v;
+ else if(cmd==='deviceToggle'&&v==='antiAlias')local.aa=!local.aa;
+ else if(cmd!=='deviceDefault')return;
+ try{
+  if(cmd==='deviceDefault')localStorage.removeItem(hardwareKey);
+  else localStorage.setItem(hardwareKey,JSON.stringify(local))
+ }catch{toast('浏览器没有允许保存本机设置','hint');return}
+ openPage('settings',{keep:true});
+ toast('本机画面设置已保存，下次启动时生效','check')
+}
+function settingsPage(){
+ const p=profile,tab=settingsTab;
+ let html=sectionTop('校园手册　/　偏好','设置与帮助',btn('fullscreen',document.fullscreenElement?'退出全屏':'全屏','full','hollow small'))+
+ '<div class="chips sticky-set">'+Object.entries(preferenceNames).map(([k,v])=>btn('settingsTab',v,'',k===tab?'chosen':'',k)).join('')+'</div>';
+ if(tab==='controls'){
+  html+=`<div class="chapter spread"><h3>视角与移动</h3>${btn('resetPrefs','恢复操作默认值','restart','hollow small','controls')}</div>
+   <div class="tile pref-stack">${['sensitivity','touchSensitivity','verticalSense','keyTurn','pace','fov','orbitDistance','bikeTurn','flightSpeed','deadZone'].map(settingRange).join('')}
+   ${switchRow('dynamicLook','鼠标跟随视角','点一下场景进入第一人称鼠标控制。按 Esc 释放。关闭后按住拖动。')}
+   ${p.dynamicLook?switchRow('rawLook','鼠标原始输入','锁定指针时请求关闭系统鼠标加速。设备不支持时自动使用常规输入。'):''}
+   ${switchRow('toggleRun','轻按 Shift 切换加速','再按一次恢复常速。关闭时需一直按住 Shift。')}
+   ${switchRow('invert','反转上下视角')+switchRow('still','减弱晃动','减少步行、骑行时的镜头起伏，放缓报到剧情转镜。')+switchRow('boolLeft','摇杆放在右边','触屏时用右手移动、左手看向四周。')}</div>
+   <div class="chapter"><h3>界面</h3></div><div class="tile pref-stack">
+   ${switchRow('showCompass','显示小地图')+switchRow('showReticle','显示中心准星')+switchRow('showLandmarks','到达时显示地名')+switchRow('showTags','真人昵称与气泡')+switchRow('chatBanners','新聊天消息横幅')+switchRow('showTips','新手提示')}</div>`
+ }else if(tab==='visual'){
+  html+=`<div class="chapter spread"><h3>渲染与流畅度</h3>${btn('resetPrefs','恢复画面默认值','restart','hollow small','visual')}</div>
+   <div class="tile"><div class="spread wrap"><h4>画质上限</h4><div class="chips">${['轻量','均衡','精细'].map((n,i)=>btn('quality',n,'',i===p.quality?'chosen':'',i)).join('')}</div></div>
+   <p>轻量档保留路面、桥栏和建筑轮廓，缩短远景细节距离，水面改用天空反射。</p>
+   <div class="spread wrap"><span>轻量 · 30 FPS · 78%</span>${btn('energySaver','一键省电','leaf','minor small')}</div>
+   <p>关闭实时阴影、水面倒影和近处草丛，背景学生减半。可在上方恢复画面默认值。</p>
+   ${switchRow('autoQuality','自动调节画质','持续掉帧时降低分辨率和远景精度，流畅后逐级恢复。')}
+   ${p.autoQuality?`<div class="spread wrap fps-select"><span>调节目标</span><div class="chips">${[0,24,30,45,60].map(i=>btn('goalFPS',String(i||'推荐'),'',i===p.goalFPS?'chosen':'',i)).join('')}</div></div>
+   <p>当前按 ${frameGoal()} FPS 调节，优先遵守帧率上限。目标越高，游戏越早降低图像细节。</p>`:''}
+   ${settingRange('scale')+settingRange('distance')+settingRange('crowd')}
+   <p>距离调整远处的树冠、建筑与小件。学生密度只影响背景行人、骑手和跑步者，真人与剧情角色始终保留。</p>
+   <div class="spread wrap fps-select"><span>帧率上限</span><div class="chips">${[0,24,30,45,60,90,120].map(i=>btn('capFPS',String(i||'不限'),'',i===p.frames?'chosen':'',i)).join('')}</div></div>
+   ${switchRow('shadows','日光阴影')}
+   ${p.shadows?`<div class="spread wrap fps-select"><span>阴影贴图上限</span><div class="chips">${[0,512,1024,2048].map(i=>btn('shadowLimit',String(i||'随画质'),'',i===p.shadowLimit?'chosen':'',i)).join('')}</div></div>
+   <p>调低后阴影边缘会变软，可减少显存占用。轻量、均衡、精细档最高分别为 1024、2048、4096 像素。</p>`:''}
+   ${switchRow('reflections','水面实时倒影','均衡和精细档在水边开启。')}
+   ${p.reflections?`<div class="spread wrap fps-select"><span>倒影每秒更新上限</span><div class="chips">${[0,6,10,15].map(i=>btn('reflectionLimit',String(i||'随画质'),'',i===p.reflectionLimit?'chosen':'',i)).join('')}</div></div>
+   <p>均衡档最高 15 次，精细档最高 30 次。水波仍随画面实时变化。</p>`:''}
+   ${switchRow('meadows','近处草丛','在均衡和精细档，草叶随风摆动。')+switchRow('statsView','显示性能数据','在画面上显示实际帧率、渲染尺寸与档位。')}</div>
+   <div class="chapter"><h3>当前设备</h3></div>
+   <div class="tile"><p>${performanceText(true)}</p>
+   <p>菜单、建角和后台会暂停校园绘制。帧率以实际游玩时为准。</p></div>${testMarkup()}${graphicsStartup()}`
+ }else if(tab==='audio'){
+  html+=`<div class="chapter spread"><h3>校园声场</h3>${btn('resetPrefs','恢复声音默认值','restart','hollow small','audio')}</div><div class="tile pref-stack">
+  ${switchRow('audio','开启声音')+['volWorld','volFX','volVoice','volMusic'].map(settingRange).join('')+switchRow('subtitles','报到过场字幕')+settingRange('subtitleSize')}</div>
+  <div class="row wrap chapter">${btn('testVolume','试听车铃','bell','minor small','bell')}${btn('testVolume','试听门卫欢迎语','chat','hollow small','welcome')}</div>
+  <p class="muted">如果浏览器或手机正在静音，请同时检查系统媒体音量。</p>`
+ }else if(tab==='help'){
+  const keys=[['W A S D','步行，骑车时 A 和 D 转向'],['鼠标 / L','点画面跟随鼠标，Esc 解除'],['方向键 · I K','前后移动、左右转头，抬头或低头'],['Shift',p.toggleRun?'切换常速和加速':'按住加速'],['空格 · C','跳跃、骑车刹车，飞行时升降'],['Ctrl','蹲下'],['B · G','骑车或下车、响铃'],['V · F','切换人称、飞行或落地'],['E · R','周围互动、离开室内'],['M · J','校园地图、校园手册'],['T','校园任务 · 大工学生的一天'],['P · X','拍照、动作'],['O · 回车','同学在线、打开聊天或发送'],['H · Esc','沉浸模式、关闭当前界面']];
+  html+=`<div class="chapter"><h3>触屏</h3></div><p class="muted">推摇杆走路，另一只手滑动画面看四周。点地图选地点，点下方提示互动。想和同学打招呼，点一下真人头顶昵称。</p>
+  ${keyboardOptions()}<div class="chapter"><h3>键盘与鼠标</h3></div>${keys.map(([k,v])=>'<div class="record spread"><kbd>'+walkHelp(k)+'</kbd><span>'+walkHelp(v)+'</span></div>').join('')}`
+ }else{
+  html+=`<div class="chapter"><h3>带走我的手册</h3></div>
+  <div class="tile"><p>${localSaves?'角色、地点和学业进度会自动保存在本机浏览器里。':(savePause||'当前浏览器暂时无法写入存档。')+'离开前请导出本页进度。'}换浏览器、移动单文件游戏或清理缓存前建议导出。</p>
+   <div class="row wrap">${btn('export','导出进度','save','primary small')}${btn('import','读取存档','book','minor small')}</div>
+   <p>存档含角色档案与游戏记录。照片只在本次游戏内保留，请在相册另存。联机身份、好友、邀请链接和聊天不随存档转移。</p></div>
+  ${offlineMarkup()}
+  <div class="chapter"><h3>回到那一天</h3></div><div class="row wrap">${btn('title','重读录取通知书','mail','hollow small')}${btn('replay','重看报到剧情','play','minor small')}</div>
+  ${arrivalFilm.full?switchRow('fullRide','全程跟车','打开后，重看报到时沿凌水路连续行驶约 1 分 24 秒。短片约 53 秒。'):''}
+  <div class="chapter"><h3>关于《云游大工》</h3></div>
+  <div class="tile"><p>学生视角的凌水校园漫游。场景基于地图与实景观察手工重建，建筑内景、人物、签名、菜单和剧情有艺术创作。游戏中的校园卡、通知书、保研和成绩均为虚构。</p>
+  <p>本作品非校方出品。游览示意不用于真实导航。<br>地图 © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">OpenStreetMap 贡献者</a> · ODbL<br>地形 <a href="https://github.com/tilezen/joerd/blob/master/docs/attribution.md" target="_blank" rel="noopener noreferrer">Mapzen Terrain Tiles</a> · 三维引擎 Three.js</p>
+  <p>文件内的三维场景、语音、环境音和音乐可离线使用。只有联机时会向房主发送名片与游戏动作。请勿填写真实学号或联络方式。</p>
+  <details class="credit-panel"><summary>第三方声明与地图数据</summary>
+   <pre>${esc(dom('campus-credits')?.textContent||'')}</pre>
+   ${btn('dataset','导出校园地图数据','save','hollow small')}</details></div>`
+ }
+ return html;
+}
+function setDial(el){
+ const k=el.dataset.tune;if(!rangeSpecs[k])return;
+ const n=el.valueAsNumber;
+ if(!Number.isFinite(n))return;
+ const [name,lo,hi]=rangeSpecs[k];
+ profile[k]=clamp(n,lo,hi);put('val-'+k,rangeCaption(k));
+ if(k.startsWith('vol'))updateAudioMix();
+ if(k==='fov')fovBase=profile.fov;
+ if(k==='subtitleSize')captionsStyle();
+ if(k==='scale'||k==='distance'||k==='crowd')queueQuality();
+}
+function resetPrefs(tab){
+ const d=firstSave(),ids=tab==='controls'?['sensitivity','touchSensitivity','pace','fov',...Object.keys(extraControls),'invert','still','boolLeft','showTags','showTips','showCompass','showReticle','showLandmarks','chatBanners','dynamicLook','rawLook','toggleRun']:tab==='visual'?['autoQuality','quality','scale','distance','crowd','frames','goalFPS','shadowLimit','reflectionLimit','reflections','shadows','meadows','statsView']:['audio','volWorld','volFX','volVoice','volMusic','subtitles','subtitleSize'];
+ for(let k of ids)profile[k]=d[k];
+ if(tab==='controls'){profile.tipRead=[];sprintLock=false}
+ if(tab==='audio')setSound(profile.audio);
+ if(tab==='visual')queueQuality();
+ captionsStyle();fovBase=profile.fov;
+}
+
+function diaryPage(k){
+ const p=profile;
+ if(k==='profile')return profilePage();
+ if(k==='settings')return settingsPage();
+ if(k==='restore'&&pendingSave)return sectionTop('导入本机进度','使用这份存档吗')+
+ `<div class="tile confirm"><h3>${esc(pendingSave.name)}　·　第 ${pendingSave.term} 学期</h3><p>已打卡 ${pendingSave.visits.length} 处，已获得 ${pendingSave.kp} 学识点。</p>
+ <p>确认后会离开联机，用这份存档替换本机角色、学业和进度。其他页面将暂停自动保存。想保留各页的进度，请先分别导出。</p>
+ <div class="row wrap">${btn('export','备份当前存档','save','hollow')}${btn('settings','取消','','minor')}${btn('confirmRestore','替换存档','check','primary')}</div></div>`;
+ if(k==='weather'){
+  const calendar=['春花沿着路边开起来了','满园树荫和音乐喷泉','去西山看看金黄的银杏','等操场披上一层雪'];
+  const day=['日光落在教学楼上','天边挂着暖色霞光','路灯初亮，天空还蓝','带上相机去湖边'];
+  return sectionTop('场景　/　此设备可见','四季与光线',btn('close','看风景','eye','primary small'))+
+  [['选择季节',seasons,calendar,season],['一天之中',periods,day,period]].map(([head,list,desc,idx],t)=>`<h3 class="chapter">${head}</h3><div class="swatches">${list.map((label,i)=>`<button class="weather-swatch tone-${i+4*t} ${idx===i?'chosen':''}" aria-pressed="${idx===i}" data-act="${t?'period':'season'}" data-val="${i}"><span>${idx===i?ico('check',21):ico(t&&i>1?'moon':'sun',21)}</span><strong>${label}</strong><small>${desc[i]}</small></button>`).join('')}</div>`).join('')+
+  '<p class="muted">一起合影时，记得和同伴说好一个季节。</p>';
+ }
+ if(k==='gestures')return sectionTop('姿势　/　同学能看见你的动作','打个招呼')+
+ `<div class="move-list">${[['wave','挥挥手','wave'],['heart','给你比心','heart'],['cheer','好耶','star'],['photo','拍照姿势','camera'],['sit','就地坐下','book'],['crouch','蹲下','down'],['idle','收起动作','check']].map(([id,s,icon])=>btn('emote',s,icon,'tile',id)).join('')}</div>
+ <p class="muted">选动作时自动切换到第三人称。坐下或蹲下后，移动即可起身。</p>`;
+ if(k==='awards'){
+  const got=earned(),all=awardList.filter(a=>awardTab==='all'||got.includes(a)===(awardTab==='got'));
+  return sectionTop('已解锁 '+got.length+' / '+awardList.length,'成就与称号',btn('page','看校园卡','person','hollow small','profile'))+
+  `<div class="chips sticky-set">${[['all','全部'],['got','可以佩戴'],['next','还差一点']].map(([i,n])=>btn('awardSet',n,'',awardTab===i?'chosen':'',i)).join('')}</div>
+  <div class="columns awards">${all.map(([id,n,title,what,read,total,icon])=>{
+   const progress=min(total,max(0,read())),done=progress>=total,worn=done&&wearTitle()===title;
+   return `<article class="tile ${done?'earned':''}"><div class="spread"><i>${ico(icon)}</i><small>${esc(n)}</small></div>
+    <h3>${esc(title)}</h3><p>${esc(what)}</p>
+    ${done?btn('badge',worn?'佩戴中':'佩戴称号',worn?'check':'star',(worn?'minor':'primary')+' small',id,worn):textMeter(progress,total)+'<small>'+progress+' / '+total+'</small>'}</article>`
+  }).join('')||'<p class="empty">这页没有更多成就了。</p>'}</div>`;
+ }
+ if(k==='trails'){
+  return sectionTop('打卡 '+p.visits.length+' / '+STOPS.length,'选一条路走走',btn('map','校园地图','map','minor small'))+
+   pageLinks([['notes','寻找手记',p.found.length+' / '+studentNotes.length+' 页','search'],['bus','校车旧线',campusBus?.stops?.length+' 个站点','route']])+
+   `<h3 class="chapter">步行路线</h3>${trailData.map((t,i)=>{
+   let count=t.stops.filter(id=>p.visits.includes(id)).length,done=count===t.stops.length,now=t.id===p.trail;
+   return `<section class="trail tile"><div class="spread"><div><small>0${i+1}　·　${count} / ${t.stops.length}</small><h3>${t.name}</h3></div>
+   ${done?btn('page','领取称号','trophy','minor small','awards'):btn('trail',now?'结束路线':'开始指路',now?'x':'route',(now?'hollow':'primary')+' small',t.id)}</div>
+   <p>${t.desc}</p><div class="chips">${t.stops.map(d=>btn('locate',stop(d).name,p.visits.includes(d)?'check':'',p.visits.includes(d)?'chosen':'',d)).join('')}</div></section>`
+  }).join('')}<div class="row wrap">${btn('locate','挑战 400 米','run','minor','track')}${btn('locate','去南门拍照','camera','minor','south')}${btn('page','校园活动','calendar','hollow','events')}</div>`;
+ }
+ if(k==='notes')return sectionTop('校园寻宝　/　'+p.found.length+' 页','遗落在校园的手记',btn('page','路线','back','hollow small','trails'))+
+ `<p class="muted">走近提示地点，选择「翻开」相应手记。每张手记首次收集可得 3 学识点。</p>${studentNotes.map(([id,n,spot,h],i)=>
+  `<article class="noteline spread"><div><small>0${i+1}　/　${stop(spot).name}</small><h4>${n}</h4><p>${h}</p></div>${p.found.includes(id)?btn('readNote','重读','book','minor small',i):btn('locate','找一找','search','hollow small',spot)}</article>`).join('')}`;
+ if(k==='note'){
+  const [id,n,spot,h,story]=studentNotes[reviewNote],errand=modulesUI.day.bookAction();
+  return sectionTop('手记　/　0'+(reviewNote+1),n,btn('page','所有线索','back','hollow small','notes'))+
+  `<article class="memo-paper"><small>${stop(spot).name}　·　${p.found.length} / ${studentNotes.length}</small><p>${p.found.includes(id)?story:h}</p><em>一位大工同学</em></article>
+  ${errand}<div class="row wrap">${btn('close',errand?'先夹进手册':'夹进手册','book',errand?'hollow':'primary')}</div>`;
+ }
+ if(k==='bus')return sectionTop('旧线再游　/　校内巴士','找个站上车',btn('page','步行路线','back','hollow small','trails'))+
+ `<p class="muted">按旧线站点重构的游览体验，服务时间和线路请以学校实际通知为准。</p><div class="coach-list">${(campusBus?.stops||[]).map(({id,name},i)=>`<div class="spread record"><b>${i+1}</b><h4>${esc(name)}</h4>${btn('goBus','去等车','arrow','minor small',id)}</div>`).join('')}</div>`;
+ if(k==='cats'){
+  const a=catSpots[watchCat];
+  let line='';
+  if(a){
+   const owned=p.pets.includes(watchCat);
+   line=`<div class="tile cat-detail"><div class="spread"><h3>${esc(catName(watchCat))}</h3>${btn('catInfo','收起','x','hollow small',-1)}</div><p>${esc(a.story)}</p>
+    ${owned?'<div class="row wrap"><input id="rename" autocomplete="off" aria-label="新名字" value="'+esc(catName(watchCat))+'" maxlength="16">'+btn('nameCat','记下名字','heart','minor small',watchCat)+'</div>':''}
+    <div class="row wrap">${btn('locate','看位置','pin','hollow small','cat'+watchCat)}${btn('teleport','去看看','cat','primary small','cat'+watchCat)}</div></div>`
+  }
+  return sectionTop('认识 '+p.pets.length+' / '+catSpots.length+'　·　拍过 '+p.photos.length+' 只','校园猫图鉴',btn('page','相册','camera','hollow small','album'))+line+
+  `<div class="cat-grid">${catSpots.map((c,i)=>`<button data-act="catInfo" data-val="${i}" class="tile ${watchCat===i?'chosen':''}"><div class="spread"><i class="fur fur${c.kind}">${ico('cat',30)}</i><small>${p.photos.includes(i)?ico('camera',16):''} ${p.pets.includes(i)?ico('heart',16):'未认识'}</small></div><h4>${esc(catName(i))}</h4>
+   <small>${catKinds[c.kind]} · ${esc(cats.temper(i))}</small><p>${stop(c.place)?.name||''}</p></button>`).join('')}</div>`;
+ }
+ return sectionTop('校园手册','当前入口未开放')+btn('close','继续漫游','back','primary');
+}
+function diaryClick(cmd,v){
+ if(cmd==='edit')openCreator('edit');
+ else if(cmd==='selfie')startCamera(false,true);
+ else if(cmd==='locate')openMapAt(v);
+ else if(cmd==='trail')pickTrail(v);
+ else if(cmd==='readNote'&&studentNotes[+v]&&profile.found.includes(studentNotes[+v][0]))readNote(+v);
+ else if(cmd==='emote'){closePage();doGesture(v,['sit','crouch'].includes(v))}
+ else if(cmd==='badge'){
+  if(earned().some(a=>a[0]===v)){profile.badge=v;saveProgress();soundCue('stamp');openPage('awards',{keep:true})}
+ }else if(cmd==='awardSet'){awardTab=v;openPage('awards')}
+ else if(cmd==='catInfo'){watchCat=+v;openPage('cats')}
+ else if(cmd==='season'||cmd==='period'){
+  if(cmd==='season')season=+v;else modulesUI.day.manualTime();
+  setLighting(cmd==='period'?+v:period,cmd==='season'?sunSlot:0);shadowPreset=-1;mirrorTime=-100;
+  saveProgress();queueDraw();openPage('weather',{keep:true});soundCue('tick')
+ }else if(cmd==='settingsTab'){settingsTab=v;openPage('settings')}
+ else if(cmd==='export')exportProgress();
+ else if(cmd==='dataset'){
+  const map=dom('campus-data').textContent;
+  downloadFile(new Blob([map],{type:'application/json'}),'云游大工-地图-OSM-ODbL.json')
+ }
+ else if(cmd==='import'){dom('importFile').value='';dom('importFile').click()}
+ else if(cmd==='confirmRestore')confirmRestore();
+ else if(cmd==='title'||cmd==='replay'){
+  toTitle();if(cmd==='replay')enterGame('ride')
+ }else if(cmd==='testVolume'){
+  if(!profile.audio)toast('请先打开声音','sound');
+  else if(v==='welcome')guardVoice(v);else soundCue(v);
+ }else if(cmd==='resetKeys'||cmd==='capture')captureBinding(cmd,v);
+ else if(cmd==='perfStart'||cmd==='perfCancel'||cmd==='perfShow'||cmd==='perfSave')fieldAction(cmd);
+ else if(cmd==='fullscreen'){
+  if(document.fullscreenElement)document.exitFullscreen?.().catch(()=>{});
+  else if(document.documentElement.requestFullscreen)document.documentElement.requestFullscreen().catch(()=>toast('浏览器限制全屏，可使用浏览器的全屏功能。','full'));
+  else toast('这台设备可以用浏览器的全屏功能','full')
+ }else if(['textureTier','deviceToggle','deviceDefault'].includes(cmd))setGraphicsStartup(cmd,v);
+ else if(cmd==='energySaver'){
+  Object.assign(profile,travelPresets.eco);
+  applyQuality();saveProgress();openPage('settings',{keep:true});toast('已切换为省电设置','check')
+ }else if(['resetPrefs','togglePref','quality','capFPS','goalFPS','shadowLimit','reflectionLimit'].includes(cmd)){
+  if(cmd==='togglePref'&&preferenceKeys.includes(v)){
+   if(v==='audio')setSound(!profile.audio);
+   else{profile[v]=!profile[v];if(v==='toggleRun')sprintLock=false;if(v==='showTips'&&profile.showTips)profile.tipRead=[];if(v==='still'||v==='subtitles')captionsStyle()}
+  }else if(cmd==='quality')profile.quality=clamp(+v,0,2);
+  else if(cmd==='capFPS'&&[0,24,30,45,60,90,120].includes(+v))profile.frames=+v;
+  else if(cmd==='goalFPS'&&[0,24,30,45,60].includes(+v))profile.goalFPS=+v;
+  else if(cmd==='shadowLimit'&&[0,512,1024,2048].includes(+v))profile.shadowLimit=+v;
+  else if(cmd==='reflectionLimit'&&[0,6,10,15].includes(+v))profile.reflectionLimit=+v;
+  else if(cmd==='resetPrefs')resetPrefs(v);
+  if(['autoQuality','shadows','reflections','meadows'].includes(v)||['quality','capFPS','goalFPS','shadowLimit','reflectionLimit'].includes(cmd))queueQuality();
+  saveProgress();openPage('settings',{keep:true});
+ }else return false;
+ return true;
+}

@@ -1,0 +1,219 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light">
+<meta name="referrer" content="no-referrer">
+<title>凌水留影 · 云游大工</title>
+<style>
+:root{--ink:#193e38;--deep:#104d47;--jade:#257268;--muted:#59716d;--line:#c9d1c6;--paper:#f7f7ef;--ochre:#c95c37;--serif:"Songti SC","Noto Serif CJK SC","Source Han Serif CN","SimSun",serif}
+*{box-sizing:border-box}body{margin:0;min-height:100vh;color:var(--ink);background:radial-gradient(ellipse at 100% 15%,#e5eee3,transparent 65%),linear-gradient(145deg,#fcfaf2,#ebece3);font:15px/1.6 system-ui,"PingFang SC","Microsoft YaHei",sans-serif}
+button,input{font:inherit;cursor:pointer}button{touch-action:manipulation;color:inherit;background:none;border:0;padding:0}button:focus-visible,input:focus-visible{outline:3px solid #dd7c42;outline-offset:3px}button, a, input{-webkit-tap-highlight-color:transparent}svg{display:block;fill:none;stroke:currentColor;stroke-linejoin:round;stroke-linecap:round;stroke-width:1.6}
+[hidden]{display:none!important}main{width:min(94%,1320px);margin:auto;padding:clamp(16px,3.2vh,38px) 0 max(16px,env(safe-area-inset-bottom))}
+header,nav,.pages,.strip,.record,.controls,.badge,footer{display:flex;align-items:center}header,.record,footer{justify-content:space-between}
+header{padding-bottom:20px;gap:15px}.brand{display:flex;align-items:center;gap:13px}.brand svg{color:var(--jade);width:58px;height:52px}
+h1,h2,p{margin:0}h1,h2{font-family:var(--serif);font-weight:700}h1{font-size:28px;letter-spacing:.15em;line-height:1.3}.latin{font:600 10px/1.4 ui-monospace,monospace;letter-spacing:.2em;color:var(--muted)}
+nav{gap:5px}nav button{padding:9px clamp(13px,1.55vw,25px);border-radius:25px;font-weight:570;letter-spacing:.05em;white-space:nowrap}
+nav button[aria-pressed=true],.next,.zoom:hover{background:var(--deep);color:white}
+nav button[aria-pressed=false]:hover,.back:hover{background:#dce7dc}
+.album{display:grid;grid-template-columns:minmax(0,1fr) 304px;box-shadow:0 12px 40px #23301912,0 2px 3px #2733180d;border:1px solid #e2e3d5;border-radius:18px;overflow:hidden;background:#fffdf5}
+figure{position:relative;isolation:isolate;margin:0;min-width:0;display:grid;place-items:center;background:#142f2a;overflow:hidden;touch-action:pan-y pinch-zoom;--fraction:50%}
+figure:before{content:'';position:absolute;inset:-54px;background:var(--tint) center /cover;filter:blur(24px) brightness(.61);opacity:.64;z-index:-1}
+figure img{display:block;pointer-events:none;user-select:none;object-fit:contain;position:absolute;width:100%;height:100%;inset:0}
+#old{clip-path:inset(0 calc(100% - var(--fraction)) 0 0)}
+#drag{position:absolute;inset:0;cursor:ew-resize;touch-action:none}
+#drag span{position:absolute;top:18px;background:#0c2e2ccc;color:#fffdf8;padding:4px 11px;font-size:13px;letter-spacing:.1em;border-radius:4px}
+#drag span:first-child{left:15px}#drag span:nth-child(2){right:15px}
+#rule{position:absolute;left:var(--fraction);width:2px;top:0;bottom:0;background:white;box-shadow:0 0 3px #182419;transform:translateX(-1px)}
+#knob{position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);padding:10px;color:var(--ink);background:#fffffa;box-shadow:0 1px 8px #152c3170;border-radius:50%}
+#drag input{position:absolute;margin:0;inset:0;width:100%;height:100%;opacity:0;cursor:ew-resize}#drag:focus-within #knob{outline:3px solid #e4804b;outline-offset:3px}
+.zoom,.round{display:grid;place-items:center;border-radius:50%;width:44px;height:44px}.zoom{position:absolute;right:14px;bottom:14px;background:#143a36c9;color:white;border:1px solid #ffffff87;z-index:3}
+aside{padding:26px 26px 23px;display:flex;flex-direction:column;gap:12px;background:linear-gradient(135deg,#fffdf7,#f7f6ea)}
+.badge{gap:5px;color:var(--jade);font-weight:650;font-size:14px}.badge svg{width:17px;height:17px}
+.pages{gap:6px;font:13px ui-monospace,monospace;color:var(--muted)}#current{color:var(--ink);font-weight:bold;font-size:18px}
+h2{font-size:clamp(22px,2vw,26px);line-height:1.36;letter-spacing:.035em;padding:6px 0 0}
+p{font-size:15px;line-height:1.92;letter-spacing:.025em;color:#435a55}
+#locator{position:relative;display:grid;place-items:center;margin:auto 0 0;min-height:120px;flex:1;overflow:hidden;border-radius:10px;background-color:#eff1e7;background-image:linear-gradient(#a1b59824 1px,transparent 1px),linear-gradient(90deg,#a1b59824 1px,transparent 1px);background-size:18px 18px}
+.map{stroke:none;height:100%;width:100%;position:absolute;inset:0}.scale{position:absolute;top:10px;right:10px;text-align:center;font:11px/1.6 ui-monospace,monospace}.scale svg{width:15px;height:17px}
+#place{transform-box:fill-box}#locator .note{position:absolute;bottom:9px;left:10px;font-size:11px;letter-spacing:.15em;color:#62746b;writing-mode:vertical-rl}
+.controls{gap:10px;padding-top:5px;justify-content:flex-end}.controls .next{margin-left:0}.next:hover{background:#27665e}.round.back{border:1px solid var(--line)}.tip{color:var(--muted);font-size:12px;margin-right:auto}
+.strip{padding:4px;gap:9px;overflow-x:auto;scrollbar-width:thin;scrollbar-color:#9ab4a8 transparent;overscroll-behavior:contain;scroll-padding:4px}
+.strip button{flex:0 0 auto;width:110px;position:relative;aspect-ratio:1.65;overflow:hidden;border-radius:9px;background:#f8f9eb;transition:box-shadow .2s}
+.strip button[aria-current=true]{box-shadow:0 0 0 2px var(--paper),0 0 0 4px var(--jade)}
+.strip img{position:absolute;inset:0;object-fit:cover;width:100%;height:100%}
+.strip span{position:absolute;left:0;bottom:0;color:white;font:11px ui-monospace,monospace;background:#112c27cc;padding:3px 7px;border-top-right-radius:7px}
+.strip button[aria-current=true] span{background:var(--jade)}
+.row{display:flex;align-items:center;gap:22px;margin:18px 0 6px}#film{font:16px var(--serif);font-weight:600;display:flex;flex-shrink:0;gap:6px;align-items:center}
+#film:before{content:'';width:3px;height:15px;background:var(--ochre);border-radius:3px}
+footer{gap:12px;padding-top:8px;font-size:12px;line-height:1.65;color:var(--muted)}a{color:inherit;text-underline-offset:3px}
+@media(min-width:901px){main{max-width:max(980px,calc(133vh + 212px))}figure{aspect-ratio:1.775;width:100%;align-self:stretch;min-height:100%}}
+@media(max-width:1080px){.album{grid-template-columns:minmax(0,1fr) 260px}aside{padding:19px;gap:9px}p{font-size:14px}.tip{font-size:11px}}
+@media(max-width:900px){
+main{max-width:790px;width:94%}header{padding-bottom:14px}.brand svg{width:45px;height:43px}h1{font-size:24px}
+.album{display:block}figure{width:100%;aspect-ratio:16/9}
+aside{display:grid;grid-template-columns:minmax(0,1fr) 168px;grid-template-rows:auto auto 1fr auto;gap:9px 20px}
+#locator{grid-area:1/2/span 4/3;margin:0;min-height:140px}h2{padding:0}.tip{font-size:12px}.strip button{width:104px}
+nav button{padding:8px 10px;font-size:14px}.row{gap:15px}}
+@media(max-width:675px){
+header{display:block}.brand{gap:8px}.brand svg{height:36px}.brand .latin{font-size:9px}h1{font-size:22px}nav{width:100%;margin-top:13px;gap:0;justify-content:space-between}nav button{padding:10px 4px;font-size:14px;flex:1}
+main{width:100%;padding-top:max(12px,env(safe-area-inset-top))}header{padding:0 12px 9px}.album{border:none;border-radius:0;box-shadow:0 2px 9px #17392f09}
+.zoom{right:9px;bottom:8px;width:39px;height:39px}
+aside{padding:15px 17px 14px;grid-template-columns:minmax(0,1fr) 112px;gap:6px 12px}h2{font-size:21px;grid-column:1/3}p{grid-column:1/3;font-size:14px;min-height:4.3em}
+#locator{display:none}.record{grid-column:1/3}.controls{grid-column:1/3;padding:0}.row{margin:15px 11px 9px}#film{display:none}.strip button{width:90px}
+footer{margin:0 16px;display:block;font-size:11px}footer span{display:block}.badge{font-size:13px}#drag span{top:9px;font-size:12px}
+}
+@media(max-width:359px){nav button{font-size:12px}.tip{font-size:11px}.controls{gap:6px}.round{width:40px;height:40px}p{font-size:13px}}
+@media(min-width:375px) and (max-width:675px) and (min-height:735px){
+ aside{gap:11px 14px;grid-template-columns:minmax(0,1fr) min(34vw,145px)}
+ #locator{display:grid;grid-area:3/2/4/3;min-height:121px}#locator .note,.scale{display:none}
+ p{grid-area:3/1/4/2}.controls{margin-top:2px}
+}
+@media(max-height:500px) and (min-width:600px){main{width:97%;padding-top:6px}header{display:flex;padding:0 0 7px}h1{font-size:20px}.brand svg{display:none}.latin{display:none}nav{margin:0;width:auto}nav button{padding:7px 10px}.album{display:grid;grid-template-columns:minmax(0,1fr) 226px}figure{height:100%;width:100%}aside{display:flex;padding:14px}#locator{display:none}p{min-height:0;font-size:13px}h2{font-size:19px}.controls{margin-top:auto;gap:6px}.tip{font-size:11px}}
+body.focus{overflow:hidden}.focus figure{position:fixed;inset:0;z-index:8;background:#0b1818;width:100%;height:100%;min-height:0;aspect-ratio:auto}.focus figure:before{display:none}
+.focus .zoom{bottom:max(15px,env(safe-area-inset-bottom))}.focus #expand,body:not(.focus) #shrink{display:none}
+</style>
+</head>
+<body><main>
+<header>
+<div class="brand">
+<svg viewBox="0 0 62 55" aria-hidden="true"><g stroke-width="2.6"><path d="M3 34h56M7 34Q27-25 55 34M15 34Q37-9 59 34M15 22v12m9-23v23m9-26v26m9-19v19m9-9v9"/><path stroke-width="2" d="M6 41c9-7 18 7 27 0s15 6 24 0m-45 7c9-7 15 6 23 0s11 3 16 0"/></g><circle cx="49" cy="7" r="4.2" fill="#cf693d" stroke="none"/></svg>
+<div><h1>凌水留影</h1><div class="latin">云游大工　/　实机画册</div></div>
+</div>
+<nav id="chapters" aria-label="选择章节"></nav>
+</header>
+<section class="album" aria-label="校园照片">
+<figure id="shot">
+<img id="photo" draggable="false" alt="">
+<img id="old" draggable="false" alt="" hidden>
+<div id="drag" hidden>
+<span>调整前</span><span>调整后</span>
+<div id="rule"><div id="knob"><svg viewBox="0 0 24 24" width="23" height="23" stroke-width="2.2" aria-hidden="true"><path d="M8 7l-5 5 5 5M16 7l5 5-5 5"/></svg></div></div>
+<input aria-label="拖动分隔线对比画面" type="range" min="0" max="100" value="50" id="ratio">
+</div>
+<button class="zoom" id="zoom" type="button" aria-label="放大照片" aria-pressed="false"><svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><path id="expand" d="M9 4H4v5M15 4h5v5M4 15v5h5m6 0h5v-5"/><path id="shrink" d="M4 9h5V4m6 0v5h5M4 15h5v5m6 0v-5h5"/></svg></button>
+</figure>
+<aside>
+<div class="record"><div class="badge"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 10c0 6-8 12-8 12S4 16 4 10a8 8 0 1 1 16 0Z"/><circle cx="12" cy="10" r="2.6"/></svg><span id="spot"></span></div><div class="pages"><span id="current"></span> / <span id="total"></span></div></div>
+<h2 id="heading" aria-live="polite" aria-atomic="true"></h2><p id="caption"></p>
+<div id="locator" aria-hidden="true">
+<svg class="map" viewBox="-265 -249 428 383" preserveAspectRatio="xMidYMid meet" stroke="none">
+@@MAP@@
+<g id="place"><circle r="27" fill="#d05f3c" fill-opacity=".21"/><circle r="14" stroke="#fffdf5" stroke-width="5" fill="#c25532"/></g>
+</svg>
+<div class="scale"><svg viewBox="0 0 16 21"><path d="M8 1v15L1 20Z" fill="currentColor"/><path d="M8 1l7 19-7-4Z"/></svg>北</div><span class="note">凌水校区</span>
+</div>
+<div class="controls"><span class="tip" id="tip"></span>
+<button id="prev" class="round back" aria-label="上一张"><svg width="22" height="22" viewBox="0 0 24 24"><path d="M4 12h16M11 5l-7 7 7 7"/></svg></button>
+<button id="next" class="round next" aria-label="下一张"><svg width="22" height="22" viewBox="0 0 24 24"><path d="M4 12h16M13 5l7 7-7 7"/></svg></button>
+</div>
+</aside>
+</section>
+<div class="row"><div id="film">底片</div><div class="strip" id="strip" role="group" aria-labelledby="film"></div></div>
+<footer><span>《云游大工》游戏实机截图　·　独立学生作品</span>
+<span>位置为游戏示意　© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">OpenStreetMap 贡献者</a> · ODbL</span></footer>
+</main>
+<script type="application/json" id="collection">@@DATA@@</script>
+<script>
+'use strict';
+const {photos,chapters}=JSON.parse(document.getElementById('collection').textContent);
+const get=id=>document.getElementById(id),photo=get('photo'),shot=get('shot'),old=get('old'),strip=get('strip'),tabs=get('chapters');
+const number=n=>String(n).padStart(2,'0');
+let index=0,focus=false,anchor;
+get('total').textContent=number(photos.length);
+function item(container,label,i){
+ const button=document.createElement('button');
+ button.setAttribute('aria-label',label);
+ button.onclick=()=>select(i);
+ container.appendChild(button);
+ return button
+}
+chapters.forEach((name,g)=>item(tabs,name,photos.findIndex(p=>p.group===g)).textContent=name);
+photos.forEach((p,i)=>{
+ const b=item(strip,(i+1)+' '+p.title,i);
+ const img=document.createElement('img'),num=document.createElement('span');
+ img.src=p.image;img.alt='';num.textContent=number(i+1);b.append(img,num)
+});
+function compare(){
+ const n=get('ratio').value;
+ shot.style.setProperty('--fraction',n+'%');
+ get('ratio').setAttribute('aria-valuetext','调整前 '+n+'%，调整后 '+(100-n)+'%')
+}
+function select(i){
+ index=(photos.length+i)%photos.length;
+ const p=photos[index];
+ photo.src=p.image;photo.alt=p.place+' · '+p.title;
+ shot.style.setProperty('--tint','url('+p.image+')');
+ get('spot').textContent=p.place;get('heading').textContent=p.title;
+ get('current').textContent=number(index+1);get('caption').textContent=p.text;
+ get('drag').hidden=old.hidden=!p.before;
+ if(p.before){
+  old.src=p.before;old.alt='调整前的'+p.place;
+  get('ratio').value=50;compare()
+ }else old.removeAttribute('src');
+ get('tip').textContent=p.before?'拖动白线对比画面':matchMedia('(pointer:coarse)').matches?'左右滑动翻页':'按 ← → 键翻页';
+ get('place').style.display=p.x===null?'none':'';
+ if(p.x!==null)get('place').setAttribute('transform','translate('+p.x/5+' '+p.z/5+')');
+ Array.from(tabs.children).forEach((b,n)=>b.setAttribute('aria-pressed',String(n===p.group)));
+ Array.from(strip.children).forEach((b,n)=>b.setAttribute('aria-current',String(n===index)));
+ const target=strip.children[index].getBoundingClientRect(),box=strip.getBoundingClientRect();
+ if(target.left<box.left+3||target.right>box.right-3)strip.scrollLeft+=target.left-box.left+(target.width-box.width)*.5;
+}
+function enlarge(){
+ focus=!focus;
+ document.body.classList.toggle('focus',focus);
+ const zoom=get('zoom');
+ zoom.setAttribute('aria-label',focus?'还原照片':'放大照片');
+ zoom.setAttribute('aria-pressed',String(focus));
+ for(const e of document.querySelectorAll('header,aside,.row,footer'))e.inert=focus;
+ zoom.focus({preventScroll:true})
+}
+get('prev').onclick=()=>select(index-1);get('next').onclick=()=>select(index+1);
+get('ratio').oninput=compare;
+get('zoom').onclick=enlarge;
+window.addEventListener('keydown',e=>{
+ if(e.altKey||e.metaKey||e.ctrlKey||e.isComposing)return;
+ if(e.key==='Escape'&&focus){enlarge();return}
+ if(e.target===get('ratio'))return;
+ if(e.key==='ArrowLeft'||e.key==='ArrowRight'){
+  e.preventDefault();select(index+(e.key==='ArrowLeft'?-1:1))
+ }
+});
+shot.addEventListener('pointerdown',e=>{
+ if(e.button!==0||!e.isPrimary||photos[index].before||e.target.closest('button'))return;
+ shot.setPointerCapture(e.pointerId);anchor=e
+});
+shot.addEventListener('pointercancel',()=>{anchor=null});
+shot.addEventListener('pointerup',e=>{
+ if(!anchor||anchor.pointerId!==e.pointerId)return;
+ const a=anchor;anchor=null;
+ const dx=e.clientX-a.clientX;
+ if(Math.abs(dx)>38&&Math.abs(dx)>1.3*Math.abs(e.clientY-a.clientY))select(index+(dx>0?-1:1))
+});
+// Chromium may suppress a quick tap immediately after a photo swipe. Commit
+// a stationary, single-finger button tap on release exactly once and leave
+// drags, scrolling, pinch, keyboard and mouse to the browser.
+let tap=null;
+document.addEventListener('touchstart',e=>{
+ const button=e.target.closest('button'),t=e.touches[0];
+ tap=button&&e.touches.length===1?{button,x:t.clientX,y:t.clientY,id:t.identifier}:null
+},{passive:true});
+function near(t){
+ return tap&&t&&t.identifier===tap.id&&Math.hypot(t.clientX-tap.x,t.clientY-tap.y)<12
+}
+document.addEventListener('touchmove',e=>{
+ if(!near(e.touches[0]))tap=null
+},{passive:true});
+document.addEventListener('touchcancel',()=>{tap=null},{passive:true});
+document.addEventListener('touchend',e=>{
+ const button=tap?.button,t=e.changedTouches[0];
+ const ok=e.cancelable&&!e.defaultPrevented&&!e.touches.length&&near(t);
+ tap=null;
+ if(ok&&button.contains(document.elementFromPoint(t.clientX,t.clientY))){
+  e.preventDefault();button.click()
+ }
+},{passive:false});
+select(0)
+</script>
+</body>
+</html>

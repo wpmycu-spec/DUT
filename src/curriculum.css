@@ -1,0 +1,150 @@
+/* The same paper, ink and teal cloth as the rest of the handbook. */
+#page.sheet-curriculum{padding-block:17px 14px}
+#page.sheet-curriculum .page-heading{margin-bottom:11px}
+body:has(#panel:not([hidden]) .sheet-curriculum) #messages .notice[data-field]{display:none}
+.cp-book{container-type:inline-size;font-variant-numeric:tabular-nums}
+.cp-record{position:relative;isolation:isolate;overflow:hidden;border-radius:17px;display:grid;grid-template-columns:30% minmax(0,1fr);align-items:center;padding:15px 21px;color:#fffbec;background:linear-gradient(119deg,#195c65,#113b49 76%);box-shadow:0 5px 16px #0c424216}
+.cp-record:before{content:'';position:absolute;z-index:-1;inset:0;background:var(--speck);mix-blend-mode:overlay;opacity:.4}
+.cp-cap{position:absolute;z-index:-1;right:12px;top:50%;transform:translateY(-50%);height:104px;color:#ffe1a0;pointer-events:none}
+.cp-score{padding-right:23px;line-height:1.45}
+.cp-score>div{font-size:16px;font-weight:520;letter-spacing:.04em}
+.cp-score strong{font:600 41px/1.14 var(--song);letter-spacing:0;color:#ffe4aa;margin-right:2px}
+.cp-tally{display:flex;gap:4px;margin:12px 0 6px}
+.cp-tally i{height:6px;flex:1;background:#e8f2e539;border-radius:2px}
+.cp-tally .filled{background:#ffdc98}
+.cp-score small{color:#e4f0ec;letter-spacing:.04em}
+.cp-result{border-left:1px solid #fff3c643;padding:4px 133px 4px 22px;min-width:0}
+#page .cp-result h3{font-size:19px;letter-spacing:.018em}
+#page .cp-result p{font-size:13px;color:#e4efeb;line-height:1.72;margin-top:5px}
+.cp-result .row{margin-top:12px}
+.cp-result .small{min-height:36px}
+.cp-record.is-grad{background:linear-gradient(120deg,#17565b,#123741 75%,#345654)}
+.cp-term{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 3px;border-bottom:1px solid var(--line)}
+.cp-term>div:first-child{display:flex;align-items:baseline;flex-wrap:wrap;gap:2px 14px;font-size:14px}
+.cp-term b{color:var(--sea);font-weight:650}
+.cp-term span{font-size:13px;color:var(--dim)}
+.cp-term .row{gap:7px;justify-content:flex-end;flex-shrink:0}
+.cp-term .small,.cp-detail .small{min-height:36px}
+/* The last flexible track lets the illustration span short filtered lists
+   without stretching the course rows. Its reading order follows the course. */
+.cp-list{display:grid;grid-template-columns:minmax(0,1.45fr) minmax(256px,1fr);grid-template-rows:repeat(10,max-content) minmax(0,1fr);column-gap:clamp(18px,3cqw,31px);align-items:start;margin-top:11px}
+.cp-list.is-closed{grid-template-columns:minmax(0,1fr)}
+.cp-label,.cp-row{grid-column:1}
+.cp-label{display:flex;align-items:center;justify-content:space-between;gap:9px;padding:0 0 7px 4px}
+#page .cp-label h3{font-size:18px}
+.cp-label div{display:flex;gap:3px;align-items:center}
+.cp-label button{min-height:34px;padding:6px 11px;border-radius:12px;font-size:13px;color:#446368;font-weight:540}
+.cp-label button[aria-pressed=false]:hover:not(:disabled){background:#dfede9}
+.cp-label button[aria-pressed=true]{background:#145863;color:#fff8e8;font-weight:600}
+.cp-row{display:grid;grid-template-columns:20px minmax(0,1fr) 5em 7em 16px;gap:8px;text-align:left;align-items:center;min-height:42px;padding:7px 10px;line-height:1.45;border-bottom:1px solid #2a5d6021}
+.cp-row i{display:grid;place-items:center;width:18px;height:18px;border:1.3px solid #91a8a3;border-radius:5px}
+.cp-row b{font-size:15px;font-weight:590}
+.cp-row small{color:var(--dim)}
+.cp-row span{font-size:13px;text-align:right;color:#547075}
+.cp-row>.ico{color:#71908e}
+.cp-row:hover{background:#e7eee6}
+.cp-row.active span{font-weight:580;color:#145f70}
+.cp-row.missed span{font-weight:620;color:#934929}
+.cp-row.missed i{border-color:#b47956;background:#fff0d9}
+.cp-row.earned i{background:#247361;border-color:#247361;color:#fff}
+.cp-row.earned span{color:#226d53;font-weight:550}
+.cp-row[aria-expanded=true]{border-color:transparent;border-radius:10px;background:#e0ede5;box-shadow:inset 0 0 0 1px #4f957b52}
+.cp-row[aria-expanded=true]>.ico{color:var(--teal)}
+.cp-detail{grid-column:2;grid-row:1/-1;position:sticky;top:0;background:#fffef8;border:1px solid #d6dcd1;padding:18px 19px 19px;border-radius:15px;box-shadow:0 4px 15px #18413b0d}
+.cp-detail header{position:relative;padding-right:14px}
+.cp-detail header:after{content:'';position:absolute;height:31px;width:14px;right:0;top:-19px;background:#b34d3a;clip-path:polygon(0 0,100% 0,100% 100%,50% 76%,0 100%)}
+.cp-detail header small{color:var(--dim)}
+#page .cp-detail h3{font-size:22px;margin-top:2px}
+.cp-detail figure{background:linear-gradient(#b2ead007 1px,transparent 1px),linear-gradient(90deg,#b2ead007 1px,transparent 1px),linear-gradient(128deg,#235748,#173e3d);background-size:16px 16px,16px 16px,auto;border-radius:10px;padding:12px 10px;margin:12px 0 0;color:#f5f3de}
+.cp-detail .study-plot{margin:auto;max-width:275px}
+.cp-detail figcaption{text-align:center;font:500 14px/1.55 var(--song);color:#ffda9f;margin-top:6px}
+#page .cp-detail p{margin:13px 1px 15px;font-size:14px;line-height:1.68;color:#405e62}
+.cp-detail .row{gap:7px}
+.cp-detail .small{padding-inline:12px}
+@container(max-width:800px){
+ .cp-result{padding-right:85px;padding-left:15px}
+ .cp-cap{height:70px;right:10px}
+ .cp-score{padding-right:16px}
+ .cp-score small{letter-spacing:0}
+ .cp-term .small,.cp-detail .small{padding-inline:9px;letter-spacing:0}
+ .cp-label button{padding-inline:8px}
+ .cp-detail{padding:14px}
+ .cp-detail header:after{top:-15px}
+ .cp-row{grid-template-columns:19px minmax(0,1fr) 3.5em 6.1em 15px;gap:6px;padding-inline:8px}
+}
+@container(max-width:684px){
+ .cp-record{grid-template-columns:35% minmax(0,1fr);padding:14px 16px}
+ .cp-result{padding-right:0}
+ .cp-cap{display:none}
+ .cp-term>div:first-child{display:grid}
+ .cp-list{display:flex;flex-direction:column;gap:0}
+ .cp-label,.cp-row,.cp-detail{width:100%}
+ .cp-detail{position:relative;top:auto;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.3fr);gap:8px 16px;margin:7px 0}
+ .cp-detail figure{grid-column:2;grid-row:1/4;align-self:center;margin:0}
+ .cp-detail header:after{display:none}
+ .cp-row[aria-expanded=true]>.ico{transform:rotate(90deg)}
+ #page .cp-detail p{margin:0;font-size:13px}
+ #page .cp-detail h3{font-size:18px}
+}
+@container(max-width:520px){
+ .cp-record{display:block;padding:13px 15px;border-radius:14px}
+ .cp-score{padding:0;display:grid;grid-template-columns:auto auto;align-items:baseline;justify-content:space-between}
+ .cp-score>div{font-size:13px}
+ .cp-score strong{font-size:29px}
+ .cp-tally{grid-column:1/-1;grid-row:2;margin:9px 0 11px}
+ .cp-tally i{height:5px}
+ .cp-result{border:none;padding:0}
+ #page .cp-result h3{font-size:16px}
+ #page .cp-result p{line-height:1.55;margin-top:3px}
+ .cp-term{padding:12px 0;display:grid;gap:9px}
+ .cp-term>div:first-child{display:flex;gap:3px 9px}
+ .cp-term .row{justify-content:flex-start}
+ .cp-term .small,.cp-result .small,.cp-detail .small{min-height:38px}
+ .cp-list{margin-top:10px}
+ .cp-label{padding-left:0}
+ #page .cp-label h3{font-size:16px}
+ .cp-label button{min-height:36px;font-size:12px;padding:5px 8px}
+ .cp-row{grid-template-columns:18px minmax(0,1fr) auto 6.3em 14px;gap:7px;min-height:48px;font-size:13px;padding:8px}
+ .cp-row b{font-size:14px}
+ .cp-row span{font-size:12px}
+ .cp-detail{display:flex;flex-direction:column;gap:9px;padding:12px 14px}
+ .cp-detail header{display:flex;align-items:baseline;gap:4px 10px;flex-wrap:wrap-reverse;justify-content:space-between;padding:0}
+ #page .cp-detail h3{order:-1;margin-top:0}
+ .cp-detail figure{width:100%;padding:6px 8px 9px}
+ .cp-detail .study-plot{max-width:218px}
+ .cp-detail figcaption{font-size:13px;margin-top:3px}
+}
+@container(max-width:340px){
+ .cp-label{justify-content:center}
+ #page .cp-label h3{display:none}
+ .cp-label div{gap:8px}
+ .cp-row{gap:5px;padding-inline:6px}
+ .cp-term .row{gap:5px}
+ .cp-result .small,.cp-term .small{gap:4px}
+ .cp-score>div{font-size:12px}
+ .cp-score strong{font-size:25px}
+}
+@media(max-width:820px),(max-height:550px){
+ #page.sheet-curriculum{padding-block:15px max(25px,env(safe-area-inset-bottom))}
+ #page.sheet-curriculum .page-heading{margin-bottom:13px}
+}
+
+@media(max-height:660px) and (max-width:552px){
+ .cp-detail figure{order:1}
+ .cp-term{padding:9px 0;gap:6px}
+ .cp-row{min-height:43px}
+}
+@media(max-height:520px){
+ #page.sheet-curriculum{padding-block:10px max(16px,env(safe-area-inset-bottom))}
+ #page.sheet-curriculum .page-heading{margin-bottom:8px;min-height:36px}
+ .sheet-curriculum .page-heading>div{display:flex;align-items:baseline;gap:14px}
+ #page.sheet-curriculum .page-heading h2{order:-1;font-size:20px}
+ .cp-record{padding-block:10px}
+ .cp-detail{position:relative}
+ .cp-term{padding-block:8px}
+ .cp-list{margin-top:8px}
+}
+@media(pointer:coarse){
+ .cp-row{min-height:44px}
+ .cp-label button{min-height:38px}
+}
