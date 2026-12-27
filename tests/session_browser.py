@@ -84,7 +84,8 @@ def run_browser(page, webgl, out, errors):
     act('ride')
     verify("!!creator&&dom('nick').value===profile.name")
     act('style', 'tab3')
-    act('style', 'mechanics')
+    verify("dom('major').value===''")
+    page.fill('#major', '工程力学')
     page.fill('#year', '2024')
     page.fill('#motto', '材料力学再爱我一次')
     if webgl:

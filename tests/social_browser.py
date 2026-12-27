@@ -48,7 +48,7 @@ def build(file, webgl):
     # the test skips painting the 3D scene. Leave the actual renderer alone.
     old="window.sessionEval=code=>eval(code);"
     assert old in source
-    source=source.replace(old,old+"renderer.setDrawingBufferSize??=((w,h)=>renderer.setSize(w,h));",1)
+    source=source.replace(old,old+"renderer.setDrawingBufferSize??=((w,h)=>renderer.setSize(w,h));renderer.getPixelRatio??=()=>1;",1)
     file.write_text(source,encoding="utf-8")
 
 
@@ -177,7 +177,8 @@ def login(p,name,mobile):
     for value in (["h1","c1","a2","tab2","o1"] if mobile else ["a1"]):
         click(p,"style",value,"#atelier")
     click(p,"style","tab3","#atelier")
-    click(p,"style","mechanics","#atelier")
+    p.locator("#major").fill("建筑学" if mobile else "海洋工程")
+    p.locator("#college").fill("建筑与艺术学院" if mobile else "船舶工程学院")
     p.locator("#year").fill("2025" if mobile else "2026")
     p.locator("#motto").fill(BIO if mobile else "在水杉路上慢慢走。")
     require(p,"!net.status().online&&!localStorage.getItem('dut.community.v2')")
@@ -268,13 +269,47 @@ def exercise(a,b,webgl,out,errors):
         ready(p,"net.peers().length===0&&net.social().people.length===1")
         require(p,"!['x','z','y','yaw','room','pose'].some(k=>k in net.social().people[0])")
     directory(a)
-    a.locator("#peopleQuery").fill("工程力学")
-    assert a.locator(".person-row b").inner_text()==PHONE
+    for term in (PHONE, "2025", "建筑与艺术学院", "山海", "建筑学"):
+        a.locator("#peopleQuery").fill(term)
+        assert a.locator(".person-row b").inner_text()==PHONE
+    assert a.locator(".person-row").get_attribute("aria-label")=="查看"+PHONE+"的资料卡"
     click(a,"contact",scope="#peopleList")
     panel(a,"contact")
     card=a.locator(".student-card")
     actual=card.inner_text()
-    assert all(s in actual for s in (PHONE,"工程力学","2025",BIO))
+    assert all(s in actual for s in ("游戏昵称",PHONE,"建筑与艺术学院","建筑学","2025",BIO))
+    click(a,"returnRoster")
+    panel(a,"online")
+    assert a.locator("#peopleQuery").input_value()=="建筑学"
+    ready(a,"document.activeElement?.classList.contains('person-row')")
+    a.keyboard.press("Enter")
+    panel(a,"contact")
+    # A real edit should reach the remote open card without reopening it.
+    # Cancelling never transmits a draft, and blank optional fields vanish.
+    for save in (False, True):
+        click(b,"page","profile","#utilities")
+        panel(b,"profile")
+        click(b,"editCard")
+        b.locator("#major").fill("")
+        b.locator("#motto").fill("来伯川看银杏。" if save else "没有发布的草稿")
+        click(b, "saveLook" if save else "cancelLook",scope="#atelier")
+        panel(b,"profile")
+        ready(b,"document.activeElement?.dataset.act==='editCard'")
+        if not save:
+            assert js(b,"profile.motto")==BIO and js(b,"profile.major")=="建筑学"
+        back(b)
+    ready(a,"panelKey==='contact'&&dom('page').textContent.includes('来伯川看银杏。')")
+    assert "专业" not in card.inner_text() and "建筑学" not in card.inner_text()
+    assert "建筑与艺术学院" in card.inner_text()
+    click(b,"page","profile","#utilities")
+    click(b,"editCard")
+    b.locator("#major").fill("建筑学")
+    b.locator("#motto").fill(BIO)
+    click(b,"saveLook",scope="#atelier")
+    back(b)
+    ready(a,"dom('page').textContent.includes('建筑学')")
+    assert BIO in card.inner_text()
+    checkpoint("Public fields, directory filter, keyboard return, cancel and live card replacement")
     assert button(a,"meet").count()==0
     # The card's ornamental ::after ellipse intentionally bleeds past its
     # clipping path. Measure the actual text and the page's scrollable area.

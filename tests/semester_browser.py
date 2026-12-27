@@ -87,7 +87,7 @@ def test_school(page, errors):
 
     page.wait_for_function("window.gameStarted||!document.querySelector('#fatal').hidden", timeout=240000)
     verify("dom('fatal').hidden")
-    js("""Object.assign(profile,{enrolled:true,arrived:true,name:'云杉',major:'工程力学',audio:false,
+    js("""Object.assign(profile,{enrolled:true,arrived:true,name:'云杉',major:'',audio:false,
       still:true,quality:0,scale:1,autoQuality:false});enterGame('resume');applyQuality();void 0""")
 
     # Old numbers 0..17 are receipts for the first six classes. Reject
@@ -103,9 +103,12 @@ def test_school(page, errors):
           profile.extras.school=malformed;
           if(Object.values(schoolRecord()).some(a=>a.length))return false
         }
-        const good={term:1,paper:[0,3,6],answers:[0,1,2],skip:[2,2,8]};
+        // Repeated absences for a course on the paper are collapsed. A
+        // course outside this paper invalidates the whole submission.
+        const good={term:1,paper:[0,3,6],answers:[0,1,2],skip:[2,2]};
         profile.extras.school={done:[0,0,1,-1,99,'1'],missed:[1,2,3,null,3],tasks:[2,2,3,-1,false],
-          exams:[null,{...good,paper:[3,4,5]},{...good,answers:[0,3,1]},{...good,term:5},good]};
+          exams:[null,{...good,paper:[3,4,5]},{...good,answers:[0,3,1]},{...good,term:5},
+            {...good,skip:[2,2,8]},good]};
         const r=schoolRecord();
         if(r.done+''!=='0,1'||r.missed+''!=='2,3'||r.tasks+''!=='2'||
            r.exams.length!==1||r.exams[0].skip+''!=='2')return false;

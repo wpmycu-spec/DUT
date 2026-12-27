@@ -59,7 +59,7 @@ body:has(#hud:not([hidden],.immersive) #objective:not([hidden])):has(#panel[hidd
 body:not(:has(#ev-hud:not([hidden]))) #hud.isTouch:not([hidden],.immersive,.typing):has(#objective:not([hidden]),#dayGuide.in-day)~#panel[hidden]~#messages{
  top:max(12%,calc(var(--t) + 122px))
 }
-#hud.isTouch:not([hidden]):has(#objective:not([hidden]),#dayGuide.in-day)~#panel[hidden]~#messages .notice[data-field]:not(:last-child){display:none}
+#hud.isTouch:not([hidden],.isInside):has(#objective:not([hidden]),#dayGuide.in-day)~#panel[hidden]~#messages .notice[data-field]:not(:last-child){display:none}
 @media(max-width:920px){
  body:not(:has(#ev-hud:not([hidden]))) #hud.isTouch:not([hidden],.immersive,.typing):has(#objective:not([hidden]),#dayGuide.in-day):has(#minimap:not([hidden]))~#panel[hidden]~#messages{
   left:calc(var(--l) + var(--radar-size,112px) + 10px);right:var(--r);width:auto;transform:none

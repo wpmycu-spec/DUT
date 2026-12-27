@@ -26,6 +26,7 @@
  </button>
  <div id="reticle"></div>
  <div id="landmark" hidden></div>
+ <section id="walkNote" hidden aria-label="本站导览"></section>
  <div id="interact"><button id="hint" hidden data-act="interact"></button><div id="also"></div></div>
  <div id="tutorial" hidden></div>
  <div id="actionbar"></div>
@@ -50,34 +51,55 @@
    <button data-act="cutTo" data-val="41.05">西南门</button>
   </nav>
   <span id="filmTip">拖动屏幕，看向车窗外</span><span id="filmTime"></span>
-  <div class="film-track"><i id="filmProgress"></i><input id="scrub" type="range" aria-label="报到剧情进度" min="0" max="52.6" value="0" step="0.1"></div>
+  <div class="film-track"><i id="filmProgress"></i><span id="filmMarks" aria-hidden="true"></span><input id="scrub" type="range" aria-label="报到剧情进度" min="0" max="52.6" value="0" step="0.1"></div>
  </div>
 </div>
 <section id="prologue" aria-label="新生来信">
  <canvas id="woodcut" width="1920" height="1200" aria-hidden="true"></canvas>
  <div class="specks"></div>
+ <canvas id="caughtLeaf" width="288" height="248" aria-hidden="true"></canvas>
+ <svg class="fountain" viewBox="0 0 336 34" aria-hidden="true">
+  <defs>
+   <linearGradient id="penEnamel" x2="0" y2="1">
+    <stop stop-color="#1c292c"/><stop offset=".18" stop-color="#39575a"/><stop offset=".27" stop-color="#759393"/>
+    <stop offset=".37" stop-color="#203f4a"/><stop offset=".74" stop-color="#071422"/><stop offset="1" stop-color="#172e3b"/>
+   </linearGradient>
+   <linearGradient id="penBrass" x2="0" y2="1">
+    <stop stop-color="#9f6028"/><stop offset=".26" stop-color="#ffeeb7"/><stop offset=".4" stop-color="#ecc072"/>
+    <stop offset=".73" stop-color="#925422"/><stop offset=".95" stop-color="#dc9f50"/>
+   </linearGradient>
+  </defs>
+  <path fill="url(#penBrass)" d="M1 17Q20 14 32 6L51 9V25L32 28Q20 20 1 17"/>
+  <path stroke="#67411d" fill="none" stroke-width=".8" d="M1 17H24M33 10 46 12 36 17 46 22 33 24 23 17Z"/>
+  <circle cx="24" cy="17" r="1.9" fill="#67411d"/>
+  <path fill="url(#penEnamel)" d="M46 6Q61 9 102 4H208V2H300Q335 2 335 17T300 32H208V30H102Q61 25 46 28Z"/>
+  <path fill="url(#penBrass)" d="M44 6h4v22h-4zM98 4h3v26h-3zM105 4h2v26h-2zM208 2h7v30h-7zM219 2h2v30h-2zM307 2h4v30h-4z"/>
+  <path fill="url(#penBrass)" stroke="#76512c" stroke-width=".6" d="M309 9V16L235 18Q227 15 235 12Z"/>
+ </svg>
  <header class="postHeader">
   <div class="wordmark"><span class="emblem"></span><span>云游大工</span><small>凌水校区</small></div>
   <div class="row"><button id="joinMode" class="quiet" data-act="joinMode" hidden></button><button class="quiet quickKey" data-act="launch" id="launchKey" aria-label="行前设置" title="行前设置"><span data-icon="setting"></span><span>行前设置</span></button><button data-act="sound" class="quiet soundKey" title="环境音">环境音</button><button data-act="startNow" id="fastStart" class="quiet">创建角色 <span data-icon="next"></span></button></div>
  </header>
  <div id="parcel">
   <div class="salute">
-   <div class="letterFrom"><i></i>一 封 来 自 大 连 的 信<i></i></div>
-   <h1>恭喜你获得了<span>大连理工大学的录取通知书</span></h1>
+   <div class="letterFrom"><i></i>凌工路二号来信<i></i></div>
+   <h1>九月，凌水见</h1>
   </div>
   <div class="desk">
    <div class="printPhoto" aria-hidden="true"><img src="%%CAMPUS_POSTCARD%%" alt=""><div><span>凌水 · 主楼</span><i>Dalian</i></div></div>
    <div class="train" aria-hidden="true">
-    <small>新生报到　·　纪念车票</small>
-    <strong>家乡 <b data-icon="train"></b> 大连</strong>
-    <div>09 月 01 日　/　开学日</div><i></i><em>DALIAN　　116024</em>
+    <small>纪念车票</small>
+    <strong><b data-icon="train"></b> 大连</strong>
+    <div>09 月 01 日</div><i></i><em>DALIAN　116024</em>
    </div>
    <button id="mail" data-act="unseal" aria-label="亲手拆开录取通知书" title="拆开录取通知书">
-    <div class="mailBase"><div class="mailPaper"></div></div>
-    <div class="mailWing"></div><div class="mailSkirt"></div>
-    <div class="engrave"></div>
-    <div class="mailLid"><div class="gold-line"></div><span>大连理工大学</span><small>DALIAN UNIVERSITY OF TECHNOLOGY</small></div>
-    <div class="coin"><div class="emblem"></div></div>
+    <span class="mailBase"></span>
+    <span class="mailLiner"></span>
+    <span class="mailPaper"><span class="wordmark"><span class="emblem"></span><span>大连理工大学<small>DALIAN UNIVERSITY OF TECHNOLOGY</small></span></span>录取通知书</span>
+    <span class="mailWing"></span><span class="mailSkirt"></span>
+    <span class="engrave"></span><span class="postmark">凌工路二号</span>
+    <span class="mailLid"><i class="gold-line"></i><span>大连理工大学</span><small>DALIAN UNIVERSITY OF TECHNOLOGY</small></span>
+    <span class="coin"><span class="emblem"></span></span>
    </button>
   </div>
   <button id="unseal" class="gilded" data-act="unseal">拆开通知书 <span data-icon="arrow"></span></button>
@@ -85,14 +107,14 @@
  </div>
  <div id="document" hidden>
   <div id="letterStock" class="sheet">
-   <div class="corners"></div>
+   <div class="corners"><i></i><i></i><i></i><i></i></div>
    <button id="readLetter" type="button" data-act="readLetter" aria-label="放大阅读与保存通知书" title="放大阅读与保存通知书"><span data-icon="full"></span><small>大图</small></button>
    <div class="wordmark"><span class="emblem"></span><span>大连理工大学<small>DALIAN UNIVERSITY OF TECHNOLOGY</small></span></div>
    <h2>录取通知书</h2>
    <div class="letterCopy">
-    <div class="salutation"><input id="recipient" aria-label="新生昵称" autocomplete="off" maxlength="16" placeholder="写下名字"><span>同学，</span></div>
-    <p>祝贺你被<span id="dearMajor">工程力学</span>专业录取。请于九月一日，携此信至大连理工大学凌水校区报到。</p>
-    <p>愿你在这里，既能算出一座桥的挠度，也能记住桥上吹过的风。</p>
+    <div class="salutation"><input id="recipient" aria-label="新生昵称" autocomplete="off" maxlength="16" placeholder="写下昵称"><span>同学，</span></div>
+    <p>祝贺你被<span>大连理工大学</span>录取！<br>请于九月一日，携此信至凌水校区报到。</p>
+    <p>愿你多年后，还记得凌水湖畔的晚风，<br>和第一次喊你名字的朋友。</p>
    </div>
    <div class="signature">云游大工 · 迎新处</div>
    <div class="stamp">凌水初见<small>09 · 01</small></div>

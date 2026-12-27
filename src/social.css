@@ -87,3 +87,22 @@
 
 #chatBox{translate:0 calc(-1 * var(--shift,0px));max-height:calc(var(--keyboard,100dvh) - 12px)}
 @media(pointer:coarse){#chatBox #say{font-size:16px}}
+
+#campusSocial .roster-hint{margin:0 0 10px;font-size:13px;color:var(--dim)}
+#campusSocial .person-row>i{font:600 16px var(--song);color:white;text-shadow:0 1px 4px #09253288;background:linear-gradient(165deg,#09344240,#09344280),var(--avatar)}
+#campusSocial .person-row span small{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#campusSocial .person-row em{max-width:29%;overflow-wrap:anywhere}
+#campusSocial .view-card{flex-shrink:0;display:inline-flex;align-items:center;color:#1d5d62;font-size:13px;gap:3px;padding:7px 8px 7px 12px;border-radius:18px;background:#dfeae4}
+#campusSocial .person-row:is(:hover,:focus-visible) .view-card{background:var(--teal);color:#fff}
+@media(max-width:620px){
+ #campusSocial .soc-tabs{gap:4px;justify-content:space-between;margin:14px 0}
+ #campusSocial .soc-tabs button{flex-grow:1;padding:7px 5px;font-size:12px}
+ #campusSocial .view-card{padding:6px 7px;font-size:12px;border-radius:12px}
+ #campusSocial .view-card .ico{display:none}
+ #campusSocial .person-row em{font-size:12px}
+}
+@media(max-width:365px){
+ #campusSocial .person-row{gap:6px}
+ #campusSocial .person-row>i{display:none}
+ #campusSocial .view-card{padding-inline:5px}
+}

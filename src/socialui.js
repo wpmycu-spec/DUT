@@ -46,6 +46,7 @@ function drawCommunityMap(g,X,Z,w,h,m){
  }
 }
 let socialTab='world',socialFocus='',socialFilter='',socialDirty=false,communityTick=0,contactStamp='';
+let directoryScroll=null;
 let pendingPhoto='',photoUntil=0,nowChatting=false,bannerTimer=0,pendingJoinURL='';
 const chatHistory=[],chatBubbles=new Map(),nameNodes=new Map(),tagList=[];
 const net=createCampusNetwork(statusChanged,receiveMessage,receiveNotice);
@@ -61,7 +62,7 @@ function statusChanged(state){
   for(const p of pluginList)p.onStatus?.(state);
   if(state.state==='offline'||state.state==='error'){
    hideChat();chatHistory.length=0;chatBubbles.clear();tagList.length=0;nameNodes.clear();
-   dom('overhead').replaceChildren();dom('chatHistory').replaceChildren();socialFocus='';pendingPhoto='';
+   dom('overhead').replaceChildren();dom('chatHistory').replaceChildren();socialFocus=socialFilter=pendingPhoto='';directoryScroll=null;
    const banner=dom('chatLine');banner.hidden=true;banner.replaceChildren();delete banner.dataset.from;
    dom('say').value='';clearTimeout(bannerTimer);watchSpeech();
    if(panelKey==='contact'||panelKey==='report'||state.canJoinGuest&&!panelKey&&!mode&&!creator&&activeScene==='walk')
@@ -166,6 +167,7 @@ function chatAllowed(){
  return activeScene==='walk'&&!creator&&(!mode||mode.kind==='dorm'&&mode.spot);
 }
 function openChat(){
+ toursUI.dismiss();
  if(!net.status().online){openPage('online');return}
  if(!chatAllowed())return;
  freeMouse.release();closePage();releaseMotion();dom('chatLine').hidden=true;
@@ -184,10 +186,13 @@ function sendChat(e){
 }
 function visibleCard(id){
  const s=net.social();
- return s.people.find(p=>p.id===id)||s.friends.find(p=>p.id===id)||s.blocked.find(p=>p.id===id)||net.peers().find(p=>p.id===id);
+ // Never fall back to a stale movement snapshot after a visibility change.
+ return s.enabled?s.blocked.find(p=>p.id===id)||s.people.find(p=>p.id===id)||s.friends.find(p=>p.id===id):
+   net.peers().find(p=>p.id===id);
 }
 function showContact(id){
  if(!visibleCard(id))return toast('这位同学已经离开了','people');
+ if(panelKey!=='report')directoryScroll=panelKey==='online'?dom('page').scrollTop:null;
  socialFocus=id;openPage('contact')
 }
 function contactState(){
@@ -195,12 +200,12 @@ function contactState(){
  return JSON.stringify([visibleCard(socialFocus),s.enabled,has(s.friends),has(s.blocked),has(s.team),!!s.dorm?.home])
 }
 function contactPage(s,p){
- const back=btn('online','同学在线','back','hollow small');
+ const back=btn('returnRoster','同学在线','back','hollow small');
  if(!p)return sectionTop('同学名片','对方已经离开',back);
  const friend=s.friends.some(o=>o.id===p.id),blocked=s.blocked.some(o=>o.id===p.id),teammate=s.team.some(o=>o.id===p.id);
  if(blocked)return sectionTop('已屏蔽的同学',p.name,back)+btn('unblock','解除屏蔽','check','hollow',p.id);
  const label=[p.online===false?'离线':p.area||'身边的同学',friend?'好友':'',teammate?'同游队友':''].filter(Boolean).join(' · ');
- let content=sectionTop(label,'同学名片',back)+campusCard(p);
+ let content=sectionTop(label,'同学资料卡',back)+campusCard(p);
  const action=(cmd,n,icon,cls='minor')=>btn(cmd,n,icon,cls+' small',p.id);
  const offline=p.online===false,meetable=!s.enabled||p.canMeet;
  if(!offline)content+=`<div class="row wrap center card-tools">
@@ -217,14 +222,15 @@ function contactPage(s,p){
 }
 function peopleList(rows){
  const key=socialFilter.trim().toLowerCase();
- const a=rows.filter(p=>!key||[p.name,p.area,p.major,p.title].some(v=>String(v||'').toLowerCase().includes(key)));
+ const a=rows.filter(p=>!key||[p.name,p.area,p.college,p.major,p.year,p.role,p.title,p.motto].some(v=>String(v||'').toLowerCase().includes(key)));
  return a.map(p=>{
   const c=avatars.colors[p.color%8]||'#558277';
   const state=p.online===false?'离线':p.area||roomTitle(p.room||'')||'校园漫游';
-  return `<button class="person-row" data-act="contact" data-val="${esc(p.id)}">
-  <i style="--avatar:${typeof c==='string'&&/^#[0-9a-f]{6}$/i.test(c)?c:'#448777'}">${ico('person',19)}</i>
-  <span><b>${esc(p.name)}</b><small>${esc(p.title||'凌水新同学')}</small></span>
-  <em>${esc(state)}<small>${esc(p.activity)}</small></em>${ico('right',16)}</button>`
+  const detail=[p.year?p.year+' 级':'',p.major||p.college||p.role].filter(Boolean).join(' · ')||p.title||'凌水新同学';
+  return `<button class="person-row" data-act="contact" data-val="${esc(p.id)}" aria-label="查看${esc(p.name)}的资料卡">
+  <i aria-hidden="true" style="--avatar:${typeof c==='string'&&/^#[0-9a-f]{6}$/i.test(c)?c:'#448777'}">${esc(Array.from(p.name||'凌')[0])}</i>
+  <span><b>${esc(p.name)}</b><small>${esc(detail)}</small></span>
+  <em>${esc(state)}<small>${esc(p.activity)}</small></em><span class="view-card">资料卡${ico('right',14)}</span></button>`
  }).join('')||'<p class="empty">'+(key?'没找到这位同学。':'这里暂时只有你。邀请朋友一起逛逛吧。')+'</p>';
 }
 function socialRows(){
@@ -270,7 +276,7 @@ function worldMarkup(s,a){
  <h3>${a.count} <span>人在线　·　${f} 位好友${a.temporary?'　·　临时访客':''}</span></h3></div>
  <div class="row wrap">${btn('chat','聊天','chat','gilded small')}${btn('inviteRoom','邀请同学','copy','quiet small')}</div></div>`;
  html+=currentInvites(s);
- if(s.enabled)html+=`<div class="chips soc-tabs">${[['world','全校'],['friends','好友'],['team','队伍 '+(s.team.length||'')],['privacy','隐私']].map(([id,n])=>btn('socialTab',n,'',socialTab===id?'chosen':'',id)).join('')}</div>`;
+ if(s.enabled)html+=`<div class="chips soc-tabs">${[['world','全校'],['areas','区域'],['friends','好友'],['team','队伍 '+(s.team.length||'')],['privacy','隐私']].map(([id,n])=>btn('socialTab',n,'',socialTab===id?'chosen':'',id)).join('')}</div>`;
  if(s.enabled&&socialTab==='privacy'){
   html+=`<div class="tile pref-stack">${switchRow('invisible','隐身','隐藏名片与角色，退出队伍并取消好友、组队及合影邀请。隐身时只读聊天。',s.invisible,'privacy')}
   ${switchRow('share','向好友开放会合','仅游戏内位置，不读取设备定位。',s.share,'privacy')}
@@ -280,16 +286,18 @@ function worldMarkup(s,a){
   <h3 class="chapter">已屏蔽</h3>${s.blocked.map(p=>`<div class="record spread"><span>${esc(p.name)}</span>${btn('unblock','解除屏蔽','','hollow small',p.id)}</div>`).join('')||'<p class="muted">暂时没有屏蔽任何人。</p>'}`;
   if(s.split)html+='<div class="chips">'+s.lines.map(l=>btn('changeLine','第 '+l.line+' 线　'+l.count+' 人','',l.line===s.line?'chosen':'',l.line)).join('')+'</div>';
  }else{
-  if(s.enabled&&socialTab==='world'){
+  if(s.enabled&&socialTab==='areas'){
    html+=`<div class="chapter spread"><h3>大家在哪儿</h3>${btn('map','看地图','map','hollow small')}</div><p class="muted">点区域前往附近地标。名册只统计真人，同屏优先显示身边 ${s.viewLimit||49} 位同学。</p>`+districtList(s);
+   return html;
   }
   if(s.enabled&&socialTab==='team'){
    html+=`<div class="spread chapter"><h3>同游小队</h3>${s.team.length?btn('leaveTeam','退出队伍','x','hollow small'):btn('socialTab','去邀请人','people','minor small','world')}</div>
     <p class="muted">最多 6 人。点名片邀请组队，接受邀请后可以互相会合。</p>`;
   }
   if(s.enabled&&socialTab==='friends')html+='<p class="muted">好友信息保存在这台房主服务器。使用同一浏览器回来还会记得你。</p>';
-  html+=`<div class="chapter spread"><h3>${s.enabled?({world:'在线同学',friends:'好友名册',team:'队员'})[socialTab]:'同一房间'}</h3><span class="muted">不含自己</span></div>
-   <label class="find">${ico('search',16)}<input id="peopleQuery" type="search" value="${esc(socialFilter)}" autocomplete="off" placeholder="昵称、专业或区域" aria-label="搜索同学"></label>
+  html+=`<div class="chapter spread"><h3>${s.enabled?({world:'在线同学',friends:'好友名册',team:'队员'})[socialTab]:'同一房间'}</h3>${btn('page','我的名片','person','hollow small','profile')}</div>
+   <p class="roster-hint">点昵称或头顶的名字查看资料卡。</p>
+   <label class="find">${ico('search',16)}<input id="peopleQuery" type="search" maxlength="64" value="${esc(socialFilter)}" autocomplete="off" placeholder="${s.enabled?'搜昵称、学院、专业、年份或区域':'搜索昵称'}" aria-label="搜索同学"></label>
    <div id="peopleList">${peopleList(socialRows())}</div>`;
  }
  return html;
@@ -400,6 +408,16 @@ async function socialClick(cmd,v){
  else if(cmd==='chatClose')hideChat();
  else if(cmd==='online'){socialTab='world';socialFilter='';openPage('online')}
  else if(cmd==='contact')showContact(v);
+ else if(cmd==='returnRoster'){
+  if(directoryScroll==null){socialTab='world';socialFilter=''}
+  openPage('online');
+  if(directoryScroll!=null){
+   dom('page').scrollTop=directoryScroll;
+   const button=Array.from(dom('page').querySelectorAll('.person-row')).find(o=>o.dataset.val===socialFocus);
+   button?.focus({preventScroll:true})
+  }
+  directoryScroll=null
+ }
  else if(cmd==='socialTab'||cmd==='inviteRoom'){socialTab=cmd==='inviteRoom'?'invite':v;socialFilter='';openPage('online')}
  else if(cmd==='connect')connectCampus();
  else if(cmd==='connectGuest')connectCampus(undefined,true);
@@ -488,7 +506,8 @@ function refreshTags(){
   if(key!==state.text){
    state.text=key;
    b.innerHTML=(message?'<span>'+esc(message)+'</span>':'')+'<i></i>'+esc(obj.name);
-   b.title='在线同学 · '+obj.title;
+   b.title='查看资料卡 · '+obj.name;
+   b.setAttribute('aria-label',b.title+(message?'，'+message:''));
   }
   const scale=clamp(1.16-d/90,.76,1);
   if(message){

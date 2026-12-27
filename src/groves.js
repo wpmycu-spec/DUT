@@ -1062,12 +1062,33 @@ function canopyPass(pre){
  }
 }
 let floating,flakes;
+function driftVisible(p){
+ if(indoor||season===1&&night<=0)return false;
+ const fade=smooth((terrain(p.x,p.z)+32-p.y)/10)*(season===1?smooth(3*night):1);
+ if(fade<=0)return false;
+ // Keep the particles outside each portal visible while the camera
+ // enters the covered road. The shader's farthest point is at 18 m.
+ const clip=uniforms.uDriftClip.value;
+ clip.set(0,0,1,fade);
+ if(typeof boyuanTube!=='undefined'&&p.x< -610&&p.x> -769&&p.z> -506&&p.z< -149){
+  const t=boyuanTube,s=t.station(p.x,p.z),north=s<(t.north+t.south)/2;
+  const distance=north?t.north-s:s-t.south;
+  if(distance<19&&abs(t.across(p.x,p.z,s))<12.75&&p.y<t.grade(s)+5.52){
+   if(distance<=-19)return false;
+   const sign=north?-1:1;
+   clip.set(sign*(t.station(p.x+1,p.z)-s),sign*(t.station(p.x,p.z+1)-s),distance,fade);
+  }
+ }
+ return true
+}
 function driftingLeaves(){
  let n=360,r=randomSeed(579);let g=new T.BufferGeometry();const a=[];
  for(let j=0;j<n;j++)a.push(r(),r(),r());
  g.setAttribute('position',new T.Float32BufferAttribute(a,3));
- let mat=makeShader(`
+ reg('uDriftClip',new T.Vector4(0,0,1,1));
+ let mat=makeShader(shelterGL+`
   uniform float uTime,uLevel,uSeason;varying float tt;varying float phase;
+  uniform vec4 uDriftClip;
   void main(){
    float wind=uTime*(uSeason>2.5?.077:.049);vec3 xyz=position;
    vec3 anchor=cameraPosition;anchor.y=max(anchor.y,4.);
@@ -1076,6 +1097,8 @@ function driftingLeaves(){
    gl_Position=projectionMatrix*viewMatrix*vec4(p,1.);float d=length(p-cameraPosition);
    gl_PointSize=clamp(uLevel*(.036+position.y*.071)/max(.25,gl_Position.w),1.,32.);
    tt=(1.-smoothstep(10.,18.,d))*smoothstep(.24,1.9,d);phase=uTime*1.7+xyz.x*321.;
+   tt*=uDriftClip.w*smoothstep(-.14,.08,dot(p.xz-cameraPosition.xz,uDriftClip.xy)+uDriftClip.z);
+   tt*=smoothstep(-.14,.08,shelterEdge(p));
   }`,`varying float tt;varying float phase;uniform float uSeason,uNight;
   void main(){vec2 p=gl_PointCoord-.5;float c=cos(phase),s=sin(phase);p=mat2(c,s,-s,c)*p;p.y*=uSeason>2.5?1.:1.4+.9*abs(sin(phase*1.2));
    vec3 tint=uSeason<.5?vec3(1.,.76,.82):uSeason>2.5?vec3(.94,.98,1.):uSeason<1.5?vec3(1.,.919,.49):vec3(1.,.65,.16);

@@ -100,14 +100,16 @@ function* assembleTeaching(B){
 
   // A solid shared landing and at most 17cm rise at each ground contact.
   // The top elevation follows the building. The bottom is terrain sampled.
-  function approach(f,w,landing,height,n,run=.39,rail=true) {
+  function approach(f,w,landing,height,n,run=.39,rail=true,flushFoot=false) {
     const end=landing+n*run,low=f.g(0,end), t=Math.max(.01,height-low);
     n=Math.max(n,Math.ceil(t/.18));
     const dx=(end-landing)/n;
     for(let i=0;i<=n;i++) {
       const y=height-i*t/n, z=i ? landing+dx*(i-.5) : landing*.5;
       const d=i ? dx : landing;
-      slab(f,0,z,w,d,Math.min(-1,low-1),y,i%2?'#cbc5b8':'#d4cfc4');
+      // The two flat forecourts supply their own last tread. Do not put
+      // a second horizontal face exactly on top of the ground material.
+      if(!flushFoot||i<n)slab(f,0,z,w,d,Math.min(-1,low-1),y,i%2?'#cbc5b8':'#d4cfc4');
       f.step(0,z,w,d+.006,y);
       f.box(0,y-.045,z+d*.5+.012,w,.058,.044,'#e2dbcb');
       for(const s of signs) f.box(s*(w/2-.24),y+.033,z,.38,.105,d,'#b0ada3');
@@ -156,11 +158,11 @@ function* assembleTeaching(B){
       f.light(x,y+3.068,.487,1.35,'#f7d395');
     }
   }
-  function seatGroup(f,x,z,dir=0){
+  function seatGroup(f,x,z,dir=0,byRamp=false){
     const a=f.frame(x,z,dir);
     a.clear(0,0,5,3.7);
     a.bench(0,0);
-    courtHedge(a,0,-1.2,4.6,.75,1.22);
+    courtHedge(a,0,byRamp?-.96:-1.2,4.6,.75,byRamp?.97:1.22);
   }
 
 
@@ -170,9 +172,11 @@ function* assembleTeaching(B){
     const paper='#eee6d4', ink='#445364', rust='#a8543e';
     const sheet=a.frame(5.91,1.593,-.264,y);
     for(const s of signs){
-      sheet.beam([s*.331,.027,.23],[s*.331,1.887,0],.038,.038,iron);
-      sheet.beam([s*.331,.027,-.27],[s*.331,.984,.11],.038,.038,iron);
+      sheet.beam([s*.331,0,.23],[s*.331,1.887,0],.038,.038,iron);
+      sheet.beam([s*.331,0,-.27],[s*.331,.984,.11],.038,.038,iron);
     }
+    sheet.box(0,.643,.153,.962,.041,.156,iron,0,'metal');
+    sheet.box(0,1.791,.067,.707,.044,.134,iron,0,'metal');
     sheet.block(0,0,.783,.457);
     sheet.box(0,1.29,.147,.91,1.26,.071,iron,0,'metal');
     page(sheet,0,1.29,.191,.865,1.226,paper,'flat');
@@ -210,6 +214,94 @@ function* assembleTeaching(B){
     plinth.box(0,.946,.148,.17,.039,.236,paper);
   }
 
+  // Exposed earth belongs to the painted ground, including on the slope
+  // toward Chuyang Road. It has no raised rim to obstruct the brick walk.
+  function trunkFoot(f,x,z,r){
+    f.ground(Array.from({length:15},(_,i)=>{
+      const t=i*TAU/15,w=r*(.93+.119*sin(i*3.21+x+z));
+      return [x+w*cos(t),z+w*sin(t)];
+    }),'treewell');
+  }
+
+  function hallBed(f,s,z,treeZ){
+    // Keep a strip of soil between the ramp and the tree, and let
+    // the grass extend under the existing clipped hedge.
+    court(f,s*9.862,z,4.93,2.94,'lawn');
+    trunkFoot(f,s*11.398,treeZ,.525);
+    const hedge=f.frame(s*9.254,z,0,f.g(s*9.254,z));
+    hedge.block(0,0,3.23,2.65);
+    // Same four by three planting grid and random draws as courtHedge,
+    // with rounded shoulders right beside the landing.
+    const green=pick(['#426431','#416336','#567439','#506c35','#476b37']);
+    for(let i=0;i<4;i++)for(let j=0;j<3;j++){
+      const h=.37+.074*rand();
+      courtClump(hedge,(i-1.5)*.789,h-.034,(j-1)*.821,.588,h,.633,green,'leaf','juniper');
+    }
+    const pine=f.frame(s*11.398,treeZ,0,f.g(s*11.398,treeZ));
+    pine.tree(0,0,5.46,'pine','columnar');
+    for(let i=0;i<10;i++){
+      const arm=pine.frame(0,0,i*2.4+s),r=.595-.031*i;
+      courtClump(arm,0,1.389+.337*i,.239*r,r,.789,r,i%3?'#3c603f':'#395842','evergreen','twig');
+    }
+  }
+
+  // The low, spreading forks in the second hall portrait carry upright
+  // white cups before the leaves open. Use the shared seasonal crown for
+  // the whole tree and resolve just these near, window-height sprays.
+  function hallMagnolia(f,side){
+    const x=side<0?-34.08:34.21,z=side<0?4.18:4.32;
+    const root=f.frame(x,z,0,f.g(x,z)),r=randomSeed(631277944+side);
+    root.tree(0,0,side<0?7.31:7.68,'magnolia');
+    root.clear(0,0,3.1,3.1);
+    trunkFoot(f,x,z,.61);
+    const flowers=new CampusFaces(0),bark='#564436';
+    function cup([x,y,z],angle){
+      const h=.108+.083*r(),w=h*(.26+.36*r());
+      const lean=(r()-.5)*.108;
+      for(let j=0;j<5;j++){
+        const a=angle+j*TAU/5,dx=cos(a),dz=sin(a),d=w*(j%2?.72:1);
+        const point=(u,v,b)=>[x+u*dx-b*dz+lean*v,y+v*h,z+u*dz+b*dx];
+        const tip=.85+.21*r();
+        root.face([[x,y,z],point(d*.69,.47,-.027),point(d,tip,-.016),
+                   point(d,tip+.024,.016),point(d*.69,.47,.027)],
+                  j%2?'#f5e1d5':'#fff8eb','flat',flowers);
+      }
+    }
+    // Draw all twigs in one distance band so there can be no disconnected
+    // tips. The spring mesh is only present inside that same band.
+    const old=forcedLOD;
+    try{
+      forcedLOD=1;
+      for(let j=0;j<3;j++){
+        const angle=[.46,2.79,1.78][j]+.29*(r()-.5);
+        let p=[0,1.76+.24*j,0];
+        for(let k=0;k<5;k++){
+          const t=angle+.48*sin(k*2.03+j),step=.393+.29*r();
+          const q=[p[0]+step*cos(t),p[1]+.024+.216*r()+(k<2?.291:0),p[2]+step*sin(t)];
+          root.rod(p.map((n,i)=>mix(n,q[i],-.024)),q,.058-.01*k,bark,6,'bark');
+          if(k)for(const s of signs){
+            const yaw=t+s*(.52+.69*r()),u=.25+.33*r(),v=.19+.24*r();
+            const tip=[q[0]+u*cos(yaw),q[1]+v,q[2]+u*sin(yaw)];
+            root.rod(q,tip,.011,bark,6,'bark');
+            cup(tip,yaw);
+            const base=q.map((n,i)=>mix(n,tip[i],.57));
+            const bud=[base[0]+.141*sin(yaw),base[1]+.109+.191*r(),base[2]-.141*cos(yaw)];
+            root.rod(base,bud,.008,bark,6,'bark');
+            cup(bud,yaw+.933);
+          }
+          p=q;
+        }
+      }
+    }finally{forcedLOD=old}
+    if(typeof solidMat!=='undefined'){
+      const mesh=new T.Mesh(flowers.geometry(),solidMat);
+      mesh.visible=false;mesh.name='二馆 · 白玉兰';B.add(mesh);
+      B.tick((time,dt,ctx)=>{
+        mesh.visible=!ctx.indoor&&ctx.season===0&&dist2(ctx.x,ctx.z,root.x,root.z)<32**2;
+      });
+    }
+  }
+
   // The two old teaching halls share a rhythm of bays but have different
   // end bays, roof finishes, porticos, lecture wings and planting.
   function teachingHall(second) {
@@ -241,6 +333,34 @@ function* assembleTeaching(B){
     f.box(0,height+.36,-(back+depth)*.5,4.96,.21,4.58,slate,0,'metal');
     const sideRear=f.frame(0,-back,PI);
     row(sideRear,13,4,4,{...opt,key:1,pitch:pitch-.25});
+    // The close view through the white magnolias resolves a single
+    // transom and two offset pairs of lights on the second hall.
+    function paleSash(wing,x,y,opening,j,k) {
+      const w=opening-.044, split=x+w*.096, paint='#e5ddc9';
+      const top=y+.663, rail=y-.359, bottom=y-1.26;
+      page(wing,x,y,.108,opening+.101,2.631,'#554f48','flat');
+      page(wing,x,y,.134,opening+.066,2.588,paint,'metal');
+      page(wing,x,y,.157,w,2.485,tint(),'glass');
+      // Retain a few of the half-lowered roller shades. Leave the
+      // recess and sill visible even at a grazing angle from the walk.
+      const q=(j*13+k*23+1)%11;
+      if(q<3){
+        const drop=.38+.29*q;
+        page(wing,x,y+1.24-drop/2,.174,w-.032,drop,q===1?'#98978c':'#b6ad9f','flat');
+      }
+      // Only the near two storeys need the side edges of the rails.
+      if(k<2){
+        wing.box(split,(bottom+top)/2,.191,.067,top-bottom,.082,paint,0,'metal');
+        for(const v of [rail,top])wing.box(x,v,.192,w+.026,.072,.108,paint,0,'metal');
+      }else{
+        page(wing,split,(bottom+top)/2,.204,.067,top-bottom,paint,'metal');
+        for(const v of [rail,top])page(wing,x,v,.229,w+.026,.072,paint,'metal');
+      }
+      // Deep jambs come from the continuous piers. The lintel casts
+      // its shadow into the opening, the sill projects past the front face.
+      wing.box(x,y+1.362,.187,opening+.129,.128,.491,'#d3c3ac');
+      wing.box(x,y-1.372,.251,opening+.162,.132,.661,'#e5dbc7');
+    }
     // Pale continuous piers with a *single* tall sash in each narrow bay.
     // Counted on BC02's north-facing view and the 2016 archive photograph.
     function verticalWing(wing,mainW,bays,side) {
@@ -248,32 +368,29 @@ function* assembleTeaching(B){
       const pier=delta-opening-.107, cap=height-.63;
       for(let j=0;j<bays;j++) {
         const x=(j+.5-bays/2)*delta, px=x-delta*.5;
-        wing.box(x,(ped+cap)/2,.036,opening+.105,cap-ped,.106,second?'#ac9886':'#a98976');
+        wing.box(x,(ped+cap)/2,.036,opening+.105,cap-ped,.106,second?'#d0bca2':'#a98976');
         if(j>0) {
-          wing.box(px,(ped+cap)/2,.251,pier,cap-ped,.519,second?'#ddd6c9':'#ece3d5');
+          wing.box(px,(ped+cap)/2,.251,pier,cap-ped,.519,second?'#e7d8bf':'#ece3d5');
           wing.box(px,ped+.083,.251,pier+.117,.211,.619,'#d2c8b9');
-          for(let k=1;k<=8;k++)
+          if(!second)for(let k=1;k<=8;k++)
             page(wing,px,ped+k*1.76,.516,pier,.017,'#b5aa99');
         }
         for(let k=0;k<levels;k++) {
           const y=ped+pitch*(k+.497), trans=y+.433, w=opening-.071;
+          if(second){paleSash(wing,x,y,opening,j,k);continue}
           page(wing,x,y,.117,opening+.09,2.658,'#514644','flat');
           page(wing,x,y,.158,w,2.55,tint(),'glass');
-          const q=(j*13+k*23+(second?1:0))%11;
+          const q=(j*13+k*23)%11;
           if(q<5) {
             const h=.41+.21*q;
             page(wing,x,y+1.22-h/2,.178,w-.036,h,q===1?'#82837e':'#a09f93','flat');
           }
-          page(wing,x,trans,.206,w+.04,.069,second?'#d5d4c9':'#4d5350','metal');
-          page(wing,x,y-.433,.208,.047,1.697,second?'#a5a9a4':'#444c50','metal');
+          page(wing,x,trans,.206,w+.04,.069,'#4d5350','metal');
+          page(wing,x,y-.433,.208,.047,1.697,'#444c50','metal');
           page(wing,x,y+1.226,.207,w,.083,'#3b3b37','metal');
-          if(second&&k>0){
-            for(const s of signs)page(wing,x+s*w*.484,y,.214,.057,2.55,'#d9d6c8','metal');
-            page(wing,x,y+1.183,.21,w,.044,'#d9d6c8','metal');
-          }
           wing.box(x,y-1.362,.162,opening+.173,.136,.382,sill);
           const bay=side<0?bays-1-j:j;
-          if(!second&&k===1&&(bay===3||bay===4||bay===11)){
+          if(k===1&&(bay===3||bay===4||bay===11)){
             airUnit(wing,x,y-1.907,.388,bay===4?-1:1,false,.504);
             if(bay===3){
               const wireX=x+(side>0?.412:-.412);
@@ -281,12 +398,16 @@ function* assembleTeaching(B){
             }
           }
           if(k===0) {
-            const pairs=second?3:2;
+            const pairs=2;
             for(let m=-pairs;m<=pairs;m++)
               page(wing,x+m*w/(2*pairs+1),y-.011,.313,.024,2.499,'#464849','metal');
             for(const s of signs)page(wing,x,y+s*.612,.323,w+.116,.035,'#434747','metal');
           }
         }
+      }
+      if(second)for(const s of signs){
+        const x=s*(mainW*.5-pier*.25);
+        wing.box(x,(ped+cap)/2,.251,pier*.5,cap-ped,.519,'#e7d8bf');
       }
       wing.box(0,cap+.077,.234,mainW,.176,.613,'#e3d9c8');
       wing.box(0,cap+.301,.244,mainW,.084,.626,'#b1a18f');
@@ -297,6 +418,8 @@ function* assembleTeaching(B){
       const endW=second?4.67:4.974;
       const mainW=wingW-endW, mx=s*(wings+mainW/2);
       verticalWing(f.frame(mx,0),mainW,second?17:18,s);
+      // Keep a walking camera in front of the projecting piers and sills.
+      if(second)f.block(s*(wings+wingW/2),.26,wingW,.536);
       const endX=s*(width*.5-endW*.5);
       slab(f,endX,-depth*.5+.15,endW,depth+.77,-1.9,crown+.22,relief);
       const end=f.frame(endX,.535);
@@ -368,6 +491,20 @@ function* assembleTeaching(B){
     // Each entrance has separate leaves, upper lights and lower raised panels.
     const timber=second?'#d8d0bc':'#8f4331',recess=second?'#9b9485':'#572d27';
     const moulding=second?'#eee7d4':'#ac5a3d',pull=second?'#75736c':'#ccaf76';
+    function bead(b,cx,cy,w,h,z,rise) {
+      // Keep the mitres edge to edge. The bevel catches side light on
+      // the walk up the ramp without adding a second coplanar panel.
+      const corners=[[-1,-1],[1,-1],[1,1],[-1,1]];
+      const edge=(i,d)=>[cx+corners[i][0]*(w/2-d),cy+corners[i][1]*(h/2-d),z+rise*d/.04];
+      for(let i=0;i<4;i++){
+        const next=(i+1)%4;
+        b.face([edge(i,0),edge(next,0),edge(next,.04),edge(i,.04)],moulding,'wood');
+        if(rise<0){
+          const foot=i=>[cx+corners[i][0]*w/2,cy+corners[i][1]*h/2,.271];
+          b.face([foot(i),foot(next),edge(next,0),edge(i,0)],timber,'wood');
+        }
+      }
+    }
     for(let j=-1;j<=1;j++){
       const x=dx*j,b=a.frame(x,0),w=dx-.84;
       b.box(0,ped+1.509,.117,w,3.018,.176,'#423e37',0,'wood');
@@ -376,10 +513,17 @@ function* assembleTeaching(B){
         b.box(cx,ped+1.187,.23,leaf,2.359,.084,timber,0,'wood');
         page(b,cx,ped+1.492,.28,leaf-.213,1.526,recess,'wood');
         page(b,cx,ped+1.492,.291,leaf-.289,1.424,j?'#35505c':'#2e4650','glass');
-        page(b,cx,ped+1.492,.302,.047,1.476,timber,'wood');
-        page(b,cx,ped+1.795,.311,leaf-.26,.043,timber,'wood');
+        if(second){
+          bead(b,cx,ped+1.492,leaf-.206,1.511,.322,-.03);
+          b.box(cx,ped+1.492,.298,.047,1.46,.046,timber,0,'wood');
+          b.box(cx,ped+1.795,.3,leaf-.25,.043,.056,timber,0,'wood');
+        }else{
+          page(b,cx,ped+1.492,.302,.047,1.476,timber,'wood');
+          page(b,cx,ped+1.795,.311,leaf-.26,.043,timber,'wood');
+        }
         page(b,cx,ped+.364,.284,leaf-.207,.474,recess,'wood');
-        page(b,cx,ped+.364,.292,leaf-.261,.409,moulding,'wood');
+        if(second)bead(b,cx,ped+.364,leaf-.258,.402,.285,.018);
+        else page(b,cx,ped+.364,.292,leaf-.261,.409,moulding,'wood');
         page(b,cx,ped+.364,.303,leaf-.337,.322,timber,'wood');
         page(b,cx,ped+2.694,.226,leaf-.073,.455,'#506576','glass');
         page(b,cx,ped+2.694,.239,.046,.458,recess,'wood');
@@ -389,7 +533,10 @@ function* assembleTeaching(B){
         b.rod([s*.091,ped+.847,.379],[s*.091,ped+1.407,.379],.023,pull,6,'metal');
       }
       b.box(0,ped+2.422,.236,w-.096,.096,.183,timber,0,'wood');
+      if(second)b.box(0,ped+2.702,.226,.083,.469,.087,timber,0,'wood');
       b.box(0,ped+3.053,.329,w-.063,.121,.371,'#776859');
+      // Bridge the gap between the underside of the canopy and the diffuser.
+      b.box(0,ped+3.312,.774,.856,.129,.218,'#69655f',0,'metal');
       b.box(0,ped+3.226,.774,.796,.072,.153,'#fff2d4',0,'lit');
       b.light(0,ped+3.173,.791,1.11);
       b.box(0,ped+.021,.438,w-.177,.042,.47,'#8e857a');
@@ -399,20 +546,20 @@ function* assembleTeaching(B){
     a.box(0,ped+3.571,.64,centreW+1.366,.067,1.519,'#69655f',0,'metal');
     for(const s of signs){
       const x=s*(supportX+.046);
-      a.box(x,ped+2.334,.924,.201,.602,.134,'#66584d',0,'metal');
+      a.box(x,ped+2.334,.918,.201,.602,.134,'#66584d',0,'metal');
       a.box(x,ped+2.334,1.027,.139,.492,.113,'#fff0cf',0,'lit');
       for(const h of [2.071,2.596])a.box(x,ped+h,1.021,.196,.062,.166,iron,0,'metal');
       if(s<0){
-        a.box(x,ped+1.542,.899,.592,.464,.072,'#b39d74',0,'metal');
+        a.box(x,ped+1.542,.889,.592,.464,.079,'#b39d74',0,'metal');
         a.sign(x,ped+1.639,.951,.49,.078,'大连理工大学','#39372e',null,0,'serif');
         a.sign(x,ped+1.468,.951,.53,.134,name,'#302d23',null,0,'kai');
       }else{
-        a.box(x,ped+1.603,.899,.565,.339,.066,blue,0,'metal');
+        a.box(x,ped+1.603,.889,.565,.339,.079,blue,0,'metal');
         a.sign(x,ped+1.61,.951,.462,.145,second?'A1区16':'A1区08',chalk);
       }
     }
     const widthSteps=second?13.25:14.56,landing=second?2.97:2.62;
-    approach(a,widthSteps,landing,ped,5,.4,false);
+    approach(a,widthSteps,landing,ped,5,.4,false,true);
     // Keep the east-west footway fully open. The ramp follows the
     // building and meets a level turning area beside the top landing.
     const ramp=a.frame(widthSteps*.5,landing*.5+.118,PI*.5);
@@ -452,12 +599,15 @@ function* assembleTeaching(B){
     court(f,second?-1.98:-1.05,length*.5,second?26.719:24.53,length,'asphalt');
     for(const s of signs) {
       const offset=second?(s<0?15.51:11.521):(s<0?13.55:11.382);
-      court(f,s*(offset+4),length*.5,8.05,length-2.71,'pinkwalk');
-      f.path([[s*offset,8.72],[s*offset,length-.67]],.382,'curb');
-      for(let i=0;i<4;i++) {
+      const start=1.355,end=second?length+.21:length-1.355;
+      const walkWidth=second&&s>0?7.06:8.05;
+      court(f,s*(offset+walkWidth/2-.025),(start+end)/2,walkWidth,end-start,'pinkwalk');
+      f.path([[s*offset,8.72],[s*offset,second?end-.15:length-.67]],.382,'curb');
+      for(let i=second?1:0;i<4;i++) {
         const x=s*(offset+1.981),z=10.535+i*(second?5.39:6.115);
         court(f,x,z,2.16,2.28,'lawn');
         if(i>0)f.tree(x,z,(second?11.9:12.82)+1.245*Math.sin(i*7.4),i===2?'poplar':'decid');
+        if(second)trunkFoot(f,x,z,.641);
       }
     }
     court(f,0,5.11,second?31:37,10.35,'paving');
@@ -472,12 +622,26 @@ function* assembleTeaching(B){
       const lampX=s<0?(second?-16.6:-14.528):12.053;
       f.lamp(lampX,10.257,4.85);
       f.lamp(s*31,5.4,4.41);
-      seatGroup(f,s*16.3,5.26);
+      if(second){
+        f.block(lampX,10.257,.292,.292);
+        f.block(s*31,5.4,.284,.284);
+      }
+      seatGroup(f,s*16.3,5.26,0,second&&s>0);
       seatGroup(f,s*37,5.26);
       courtHedge(f,s*26,3.33,11,.88,1.5);
       courtHedge(f,s*44,3.97,8.6,.94,1.48);
+      if(second)hallMagnolia(f,s);
       for(const [tx,tz,h] of [[12.4,12.9,8.9],[22,14.8,10.1],[34,14.8,10.8],[46,14.8,9.3],[54.5,14,11.4]]){
         const u=tx===12.4?tx+(s<0?3.83:1.29):tx;
+        if(second&&tx===12.4){
+          // The first pair is set back from the regular row. Centre the
+          // earth on the real trunks, keeping clear of the western stalls.
+          court(f,s<0?-16.61:u,tz,s<0?1.71:2.16,2.28,'lawn');
+          trunkFoot(f,s*u,tz,s<0?.486:.718);
+        }else if(second&&s<0&&tx===22){
+          court(f,-u,tz,2.16,2.28,'lawn');
+          trunkFoot(f,-u,tz,.611);
+        }
         // BC02 shows a very tall poplar on the first hall's west
         // approach, and a broad high crown in front of the second hall.
         if(second&&s>0&&tx===12.4)f.tree(s*u,tz,17.412,'decid');
@@ -487,18 +651,24 @@ function* assembleTeaching(B){
       }
       f.tree(s*24.17,23.21,13.672,second?'decid':'ginkgo');
       f.clear(s*9.3,4.4,7.2,9.3);
-      courtHedge(f,s*(second?9.254:10.19),s>0?5.647:3.216,3.369,.789,2.84);
-      f.tree(s*11.398,s>0?5.659:3.178,5.46,'pine');
+      const bedZ=s>0?5.647:3.216,treeZ=s>0?5.659:3.178;
+      if(second)hallBed(f,s,bedZ,treeZ);
+      else{
+        courtHedge(f,s*10.19,bedZ,3.369,.789,2.84);
+        f.tree(s*11.398,treeZ,5.46,'pine');
+      }
     }
     for(const s of signs) {
       if(second)f.tree(s*31.351,22.584,10.11,'magnolia');
       for(let j=0;j<2;j++){
         const t=f.frame(s*(24.8+4.36*j),6.69,0,f.g(s*(24.8+4.36*j),6.69));
+        if(second)t.block(0,0,.73,.73);
         t.cyl(0,.81,0,.45,.45,.066,'#53605a',14,'metal');
         t.cyl(0,.41,0,.036,.041,.81,iron,7,'metal');
         t.cyl(0,.055,0,.24,.29,.082,iron,8,'metal');
         for(const sign of signs) {
           const b=t.frame(sign*.91,0,-sign*PI/2);
+          if(second)b.block(0,0,.426,.464);
           b.cyl(0,.472,0,.272,.272,.053,'#5d6762',13,'metal');
           for(const q of signs){
             b.rod([q*.19,0,-.231],[q*.19,.904,-.18],.019,iron,6);

@@ -1,5 +1,5 @@
 // One clock, one input router and a single renderer for every campus activity.
-const modulesUI={...(typeof transferUI==='undefined'?{}:{transfer:transferUI}),day:dayUI,curriculum:curriculumUI,takeaway:takeawayUI,dorm:roomiesUI,focus:focusUI,events:eventsUI,album:cameraUI,bridgegame:trussUI};
+const modulesUI={tours:toursUI,...(typeof transferUI==='undefined'?{}:{transfer:transferUI}),day:dayUI,curriculum:curriculumUI,takeaway:takeawayUI,dorm:roomiesUI,focus:focusUI,events:eventsUI,album:cameraUI,bridgegame:trussUI};
 const pluginList=Object.values(modulesUI);
 const freeMouse=createMouseLook(screenCanvas,
  ()=>activeScene==='walk'&&!panelKey&&!mode&&!creator&&!nowChatting&&profile.dynamicLook,
@@ -11,9 +11,19 @@ const shortcuts={KeyV:'angle',KeyF:'fly',KeyB:'bike',KeyG:'bell',KeyX:'gestures'
  KeyO:'online',Enter:'chat',KeyM:'map',KeyR:'exit',KeyH:'immersive',KeyL:'lockView',KeyE:'interact'};
 const inField=el=>el?.matches?.('input,textarea,select,[contenteditable]');
 const metrics={fps:0,frames:0,points:[],slow:0,good:0,start:0,next:0,prev:0,startup:0,readyAt:0,tri:0,calls:0,
- scale:1,quality:1,cool:0,conserve:false,recovering:false,restoreCount:0,deferDisplay:false,screenDirty:true,contextLost:false};
+ scale:1,quality:1,cool:0,conserve:false,recovering:false,restoreCount:0,deferDisplay:false,viewportDirty:true,screenDirty:true,contextLost:false};
 let debounceScale=0;
 function queueDraw(){metrics.screenDirty=true}
+// Changing a WebGL drawing buffer discards the retained colour image.
+// Coalesce resize, quality and camera changes. Commit only alongside a draw,
+// so a stalled frame, paused ride or open menu cannot present an empty canvas.
+function queueResize(){metrics.viewportDirty=true;queueDraw()}
+function fitBackBuffer(){
+ if(!metrics.viewportDirty)return;
+ metrics.viewportDirty=false;
+ if(mode?.kind==='wed'||mode?.kind==='camera'){mode.layout=null;return}
+ resize()
+}
 function syncDisplay(){
  const m=metrics;m.deferDisplay=false;
  visualOptions.conserve=m.conserve;
@@ -33,7 +43,7 @@ function syncDisplay(){
   mirrorBuffer.dispose();mirrorBuffer=null;setU('uMirrorMap',null);setU('uMirrorOn',0)
  }
  shadowPreset=-1;mirrorTime=-100;
- resize();queueDraw()
+ queueResize()
 }
 function applyQuality(protect=false){
  clearTimeout(debounceScale);
@@ -182,7 +192,7 @@ function bindCampusEvents(){
  dom('page').addEventListener('change',e=>{if(e.target.dataset.tune)saveProgress()});
  document.addEventListener('focusin',e=>{if(inField(e.target))releaseMotion()});
  document.addEventListener('keydown',e=>{
-  if(dom('beforeTrip').open||dom('letterReview')?.open)return;
+  if(dom('beforeTrip').open||dom('letterReview')?.open||dom('walkZoom')?.open)return;
   if(e.isComposing||e.altKey||e.metaKey||e.keyCode===229)return;
   if(handleBinding(e)){e.preventDefault();return}
   const k=activeScene==='walk'&&!mode&&!creator&&!nowChatting?mappedCode(e.code):e.code;
@@ -319,7 +329,7 @@ function bindCampusEvents(){
   visualViewport.addEventListener('scroll',fitChatInput);
  }
  window.addEventListener('resize',()=>{
-  refreshDesk();resize();queueDraw();if(panelKey==='map')paintMap();
+  refreshDesk();queueResize();if(panelKey==='map')paintMap();
   if(activeScene==='walk')updateHUD(true)
  });
  document.addEventListener('visibilitychange',()=>{
@@ -331,8 +341,8 @@ function bindCampusEvents(){
    concert?.pause();calling?.audio?.pause();voiceNow?.pause();
   }else{
    queueDraw();
-   if(activeScene==='walk'&&profile.audio){
-    if(inConcert)playConcert(true);
+   if((activeScene==='walk'||activeScene==='intro')&&profile.audio){
+    if(activeScene==='walk'&&inConcert)playConcert(true);
     voiceNow?.play().catch(()=>{})
    }
   }
@@ -409,7 +419,7 @@ function sceneStep(t){
   // compilation stall cannot skip the couple or the guard's greeting.
   const filmDt=introState.paused?0:min(gap*.001,1.12);
   elapsed+=filmDt;
-  m.screenDirty=false;filmFrame(filmDt);
+  fitBackBuffer();m.screenDirty=false;filmFrame(filmDt);
   if(activeScene==='ride'&&!introState.paused)recordPerformance(t,gap);
   return
  }
@@ -420,11 +430,11 @@ function sceneStep(t){
   elapsed+=dt;
   if(!mode&&!nowChatting)travelSteps(dt);
   tickActivities(dt);updateDebate(dt);
-  renderWalk(dt,m.screenDirty);updateHUD();recordPerformance(t,gap);if(fieldRun&&!mode)testFrame(t);
+  fitBackBuffer();renderWalk(dt,m.screenDirty);updateHUD();recordPerformance(t,gap);if(fieldRun&&!mode)testFrame(t);
   m.screenDirty=false;
  }else{
   m.start=0;
-  if(m.screenDirty){renderWalk(0,true);m.screenDirty=false}
+  if(m.screenDirty){fitBackBuffer();renderWalk(0,true);m.screenDirty=false}
   else if(net.status().state!=='offline')net.update(localAvatar(),dt)
  }
  if(t>lastAwardTime+2400){

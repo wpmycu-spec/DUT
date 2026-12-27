@@ -370,8 +370,9 @@ function routeUpdate(){
  let d=hypot(t.x-p.x,t.z-p.z),aim=t;
  const sees=(a,h)=>abs(canWalkSegment(p.x,p.z,p.floor,a.x,a.z,.301,.098)-h)<.16;
  if(!p.fly&&d<(t.reach??(t.cat!=null?2.92:5.3))&&sees(t,routeFloor(t))){
-  clearRoute();toast('到了，'+t.name,'flag');
+  clearRoute();if(!t.tour)toast('到了，'+t.name,'flag');
   if(stop(t.id))visitStop(t.id);else if(t.cat!=null)cats?.focus(t.cat);
+  if(t.tour)toursUI.reached(t.tour);
   return;
  }
  if(L.length>1&&!p.fly&&(r.off||p.x!==r.lastX||p.z!==r.lastZ||p.floor!==r.lastFloor)){
@@ -446,7 +447,7 @@ function paintPlaceList(){
  const m=mapState,p=outsidePose();
  let a=mapFiltered();
  if(!a.some(q=>q.id===m.chosen)){m.chosen=a[0]?.id||'';dom('placeList').scrollTop=0}
- dom('placeTabs').innerHTML=['全部','地标','风景','学习','生活','运动','可进入','未打卡','猫咪'].map(g=>btn('mapGroup',g,'',g===m.group?'chosen':'',g)).join('');
+ dom('placeTabs').innerHTML=btn('page','有声导览','sound','map-tours','tours')+['全部','地标','风景','学习','生活','运动','可进入','未打卡','猫咪'].map(g=>btn('mapGroup',g,'',g===m.group?'chosen':'',g)).join('');
  dom('placeList').innerHTML=a.map(s=>{
   const visited=s.cat==null?profile.visits.includes(s.id):profile.pets.includes(s.cat);
   return `<button data-act="place" data-val="${s.id}" class="point ${m.chosen===s.id?'chosen':''}"><i>${ico(mapIcon(s),18)}</i><span>${esc(s.name)}${visited?ico('check',14):''}</span><small>${meters(hypot(s.x-p.x,s.z-p.z))}</small></button>`
@@ -457,7 +458,7 @@ function paintPlaceList(){
  if(s)dom('selection').innerHTML=`<div class="spread"><h3>${esc(s.name)}</h3><small>${meters(hypot(s.x-p.x,s.z-p.z))}</small></div><p>${esc(s.desc)}</p>
   <div class="row wrap">${btn('teleport','前往','pin','primary small',s.id)}
   ${route?.target.id===s.id?btn('clearRoute','取消导航','x','minor small'):btn('navigate','指路','route','minor small',s.id)}
-  ${doorDest[s.id]?btn('mapDoor','进室内','door','hollow small',s.id):''}</div>`;
+  ${doorDest[s.id]?btn('mapDoor','进室内','door','hollow small',s.id):''}${toursUI.mapButton(s.id)}</div>`;
  dom('selection').hidden=!s;
 }
 function mapSelect(key,focus=true){

@@ -1119,23 +1119,56 @@ function buildSouthThreshold(B){
     b.box(0,.718,0,.332,1.217,.485,'#b0b5ae',0,'metal');
     b.box(0,.703,.249,.295,1.097,.021,'#2c3234',0,'metal');
     b.box(0,1.365,0,.348,.108,.507,'#414847',0,'metal');
-    b.box(0,1.078,.263,.174,.098,.018,'#7dae91',0,'lit');
-    b.box(0,1.162,.307,.255,.043,.148,dark,0,'metal');
-    b.rod([0,1.191,-.16],[0,1.191,.238],.103,'#727b7b',8);
-    const end=t=>[k*(.084+len*t*cos(angle)),1.191+len*t*sin(angle),.03];
-    b.beam(end(0),end(1),.064,.113,'#e6e7df','metal');
-    for(let j=1;j<10;j+=2)b.beam(end(j/10),end(j/10+.044),.068,.118,'#b66956','metal');
-    if(angle<.32)b.block(k*len*.5,0,len,.104);
+    b.box(0,.899,.263,.174,.098,.018,'#7dae91',0,'lit');
+    b.box(0,.984,.307,.255,.043,.148,dark,0,'metal');
+    // Project the spindle beyond the cabinet. A boom through the middle of
+    // the housing had no hinge when viewed from the approach. Butt the
+    // painted bands up to each other so the red does not flicker in motion.
+    b.rod([0,1.191,.239],[0,1.191,.318],.119,'#313d42',10);
+    b.rod([0,1.191,.306],[0,1.191,.368],.099,'#8a938f',10);
+    b.rod([0,1.191,.368],[0,1.191,.389],.062,'#455157',10);
+    b.rod([0,1.191,.388],[0,1.191,.398],.029,'#c3c6bb',6);
+    for(const i of [-1,1]){
+      b.box(.149*i,.695,.256,.012,.829,.021,steel,0,'metal');
+      for(const j of [-1,1])b.cyl(.191*i,.244,j*.219,.016,.022,.029,dark,6,'metal');
+    }
+    const end=(t,h=0)=>[k*(t*cos(angle)-h*sin(angle)),1.191+t*sin(angle)+h*cos(angle),.318];
+    const span=len+.084;
+    b.beam(end(.049),end(.263),.098,.148,'#75817f','metal');
+    let last=.246;
+    for(let i=1;i<=11;i+=2){
+      const l=min(span,len*i/10+.084),r=min(span,l+len*.044);
+      b.beam(end(last),end(l),.064,.106,'#e6e7df','metal');
+      if(l<r)b.beam(end(l),end(r),.064,.106,'#b66956','metal');
+      last=r;
+    }
+    b.beam(end(.239,-.057),end(span,-.057),.058,.015,'#626460','flat');
+    b.beam(end(span-.016),end(span+.011),.075,.128,dark,'metal');
+    // Leave the unobstructed end of the raised arm walkable.
+    const reach=angle<.32?span:.56/Math.tan(angle);
+    b.block(k*reach*.5,.318,reach,.104);
   }
   barrier(west,-4.35,.191,1,4.11,0);
   barrier(west,4.35,.191,-1,4.08,.952);
   barrier(east,3.018,0,-1,6.142,.012);
   function speedBump(branch,z,width,x=0){
     const b=branch.frame(x,z,0,branch.g(x,z)),n=Math.ceil(width/.377);
+    const section=[[-.154,.004],[-.111,.036],[-.042,.056],[.042,.056],[.111,.036],[.154,.004]];
     for(let j=0;j<n;j++){
-      const u=(j+.5-n/2)*width/n;
-      b.box(u,.028,0,width/n-.011,.061,.307,j%2?'#353839':'#d6ad52',0,'metal');
-      for(const k of [-1,1])b.box(u,.063,.081*k,.048,.014,.024,'#756d5b',0,'metal');
+      const u=(j+.5-n/2)*width/n,half=.5*width/n-.003,fill=j%2?'#303438':'#deb34d';
+      const at=(s,[d,h])=>[u+s*half,h,d];
+      for(let i=1;i<section.length;i++){
+        const a=section[i-1],v=section[i];
+        b.face([at(-1,a),at(-1,v),at(1,v),at(1,a)],fill,'flat');
+      }
+      for(const k of [-1,1]){
+        b.face(section.map(p=>at(k,p)),fill,'flat');
+        const x1=u+k*.088;
+        b.face([[x1-.019,.058,-.015],[x1-.019,.058,.015],[x1+.019,.058,.015],[x1+.019,.058,-.015]],
+          j%2?'#747876':'#675832','metal');
+        b.face([[u-.041,.04,k*.107],[u+.041,.04,k*.107],[u+.041,.049,k*.078],[u-.041,.049,k*.078]],
+          j%2?'#bbbbaf':'#f6d07a','flat');
+      }
     }
     b.step(0,0,width,.294,.058);
   }
@@ -1168,8 +1201,9 @@ function buildSouthThreshold(B){
     for(const k of [-1,1])b.beam([0,2.349,-.153],[k*.44,2.723,.137],.034,.045,steel);
   }
   for(const i of [-1,1]){
-    west.box(i*.203,.028,.314,.088,.014,10.063,cream,0,'flat');
-    west.box(i*4.229,.031,.908,.118,.014,9.233,cream,0,'flat');
+    // Stop the paint at the leading lip of the rubber strip.
+    west.box(i*.203,.028,.021,.088,.014,9.477,cream,0,'flat');
+    west.box(i*4.229,.031,.525,.118,.014,8.467,cream,0,'flat');
     west.beam([i*.203,.034,-4.71],[i*.963,.034,-12.819],.118,.021,cream,'flat');
   }
   for(let j=0;j<7;j++){
@@ -1178,9 +1212,18 @@ function buildSouthThreshold(B){
   }
   east.box(0,.024,-9.434,.124,.013,29.142,'#e0b86f',0,'flat');
   for(const [q,x,z] of [[east,-1.607,2.498],[west,-2.265,2.573]]){
-    const l=[x-.594,.032,z+.643],r=[x+.594,.032,z+.643],m=[x,.032,z-1.139];
-    for(const [a,b] of [[l,r],[l,m],[r,m]])q.beam(a,b,.123,.021,cream,'flat');
-    for(let j=-2;j<=2;j++)q.box(x+j*.636,.027,z+1.47,.419,.019,.166,cream,0,'flat');
+    // Flush, mitred paint follows the grade around both yield triangles.
+    const point=(u,v)=>[x+u,q.g(x+u,z+v)+.022,z+v];
+    const outer=[point(-.674,.704),point(.674,.704),point(0,-1.333)];
+    const inner=[point(-.507,.581),point(.507,.581),point(0,-.941)];
+    for(let i=0;i<3;i++){
+      const k=(i+1)%3;
+      q.face([outer[i],outer[k],inner[k],inner[i]],cream,'flat');
+    }
+    for(let j=-2;j<=2;j++){
+      const u=j*.636;
+      q.face([point(u-.21,1.387),point(u-.21,1.553),point(u+.21,1.553),point(u+.21,1.387)],cream,'flat');
+    }
   }
   stripes(west,.252,9.281,19,1.021,.341,-.146,1.391,'#dbd8cc');
   stripes(east,-3.176,6.952,14,1.077,-.186,-.211,1.381,'#d1cfc3');

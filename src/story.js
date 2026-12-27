@@ -83,20 +83,21 @@ function paintWoodcut(g,w,h,aspect=w/h,card=false){
    let y=j*18.5+sin(x*.006+.45*sin(x*.003+j*.12))*(48+31*sin(j*.027))+v*3.2-67;
    if(x===-10)g.moveTo(x,y);else g.lineTo(x,y);
   }
-  g.strokeStyle=j%5?'#d3ebe512':'#d3ebe51c';g.lineWidth=j%5?.97:1.61;g.stroke();
+  g.strokeStyle=j%5?'#d3ebe50b':'#d3ebe516';g.lineWidth=j%5?.97:1.61;g.stroke();
  }
  const beam=g.createLinearGradient(30,10,1140,720);
  for(let [i,c] of [[0,'#d1efd305'],[.13,'#ffe2a905'],[.14,'#ffedbc12'],[.235,'#fef5da13'],[.24,'#191e3009'],[.39,'#191e3001'],[.4,'#ffe2a90d'],[.69,'#ffe2a900'],[1,'#ffe2a900']])beam.addColorStop(i,c);
  g.fillStyle=beam;g.fillRect(0,0,1920,1200);
- function fan(x,y,ang,scale){
+ function fan(g,x,y,ang,scale,airborne=false){
   g.save();g.translate(x,y);g.rotate(ang);g.scale(scale,scale);
-  g.shadowColor='#09161d7d';g.shadowBlur=14;g.shadowOffsetY=10;
+  if(!airborne){g.shadowColor='#09161d7d';g.shadowBlur=14;g.shadowOffsetY=10}
   g.beginPath();g.moveTo(-22,80);g.quadraticCurveTo(-13,38,0,0);g.lineWidth=2.6;g.strokeStyle='#b77328';g.stroke();
   g.beginPath();g.moveTo(0,0);
   const surface=g.createRadialGradient(0,0,1,0,0,133);
-  surface.addColorStop(0,'#b57525');surface.addColorStop(.65,'#f0b940');surface.addColorStop(1,'#f7d36a');
+  surface.addColorStop(0,'#a55a1c');surface.addColorStop(.48,'#e8a63e');
+  surface.addColorStop(.85,'#f5cc5c');surface.addColorStop(1,'#ffdf8e');
   for(let j=0;j<=115;j++){
-   const a=(j/115-.5)*2.32,rr=112+19*cos(a*1.6)+4*sin(a*17)+7*r()-27*exp(-abs(a)*26);
+   const a=(j/115-.5)*2.54,rr=108+20*cos(a*1.6)+4*sin(a*17)+7*r()-39*exp(-abs(a)*22);
    g.lineTo(sin(a)*rr,-cos(a)*rr)
   }
   g.closePath();g.fillStyle=surface;g.fill();g.shadowColor='#0000';g.clip();
@@ -105,6 +106,10 @@ function paintWoodcut(g,w,h,aspect=w/h,card=false){
    g.beginPath();g.moveTo(-4,3);g.quadraticCurveTo(sin(a)*42,-cos(a)*37,sin(a)*151,-cos(a)*151);
    g.strokeStyle=j%3===0?'#fffab353':'#82542528';g.lineWidth=.41+r()*1.15;g.stroke();
   }
+  // Alternate lit and shaded ridges where a fallen fan has curled.
+  const light=g.createLinearGradient(-100,0,100,0);
+  for(const [at,shade] of [[0,'#80451261'],[.2,'#fff1b943'],[.41,'#763d0721'],[.58,'#ffe89d47'],[1,'#85440743']])light.addColorStop(at,shade);
+  g.fillStyle=light;g.fillRect(-132,-140,264,145);
   g.restore();
  }
  function twig(x,y,a,d,w,n){
@@ -118,28 +123,38 @@ function paintWoodcut(g,w,h,aspect=w/h,card=false){
   }else{
    for(let j=0;j<4;j++){
     g.save();g.translate(ex,ey);g.rotate(a+(j-1.5)*.89);
-    let l=38+r()*72,k=l*.339;
+    let l=48+r()*87,k=l*(.31+.13*r());
     g.beginPath();g.moveTo(0,0);g.quadraticCurveTo(l*.56,-k,l,0);g.quadraticCurveTo(l*.36,k*.88,0,0);
     let leaf=g.createLinearGradient(0,-k*.43,0,k*.39);
-    leaf.addColorStop(0,'rgba(102,152,97,.59)');leaf.addColorStop(.49,'rgba(38,98,76,.61)');leaf.addColorStop(.50,'rgba(23,70,62,.64)');leaf.addColorStop(1,'rgba(36,100,69,.46)');
-    g.fillStyle=leaf;g.fill();g.restore()
+    leaf.addColorStop(0,'#7e994cd5');leaf.addColorStop(.49,'#2b6252bd');leaf.addColorStop(.50,'#0f3e3ce6');leaf.addColorStop(1,'#4b7648e5');
+    g.fillStyle=leaf;g.fill();
+    g.strokeStyle='#cde28236';g.lineWidth=1.25;g.beginPath();g.moveTo(1,0);g.lineTo(l-3,0);
+    for(let i=1;i<8;i++){
+     const along=l*i/9;
+     g.moveTo(along,0);g.lineTo(along+l*.11,-k*.32*sin(i*.37))
+    }
+    g.stroke();g.restore()
    }
   }
  }
  const ratio=clamp(aspect/1.6,.16,1.46);
- g.save();g.globalAlpha=aspect<.86?.65:.94;
+ g.save();g.globalAlpha=aspect<.86?.62:.88;
  g.scale(1,ratio);
- twig(-56,10,.63,199,13,4);
- g.translate(0,1200/ratio-1200);twig(1972,1183,-2.51,182,13,4);
+ twig(-75,86,.76,180,12,3);
+ g.translate(0,1200/ratio-1200);twig(1972,1227,-2.31,167,12,3);
  g.restore();
  g.save();g.scale(1,ratio);
  if(card){
-  fan(182,914/ratio,.64,.68);fan(254,961/ratio,1.73,.38);fan(1720,311/ratio,1.23,.57)
- }else if(aspect<.91){
-  fan(154,1022/ratio,.64,.81);fan(285,1046/ratio,1.73,.461);
-  fan(1714,199/ratio,.63,.664)
+  fan(g,182,914/ratio,.64,.68);fan(g,254,961/ratio,1.73,.38);fan(g,1720,311/ratio,1.23,.57)
  }else{
-  fan(317,959/ratio,.64,.84);fan(428,991/ratio,1.73,.461);fan(1648,327/ratio,1.23,.623)
+  // Just one small moving layer. The large terrain engraving remains static.
+  const leaf=dom('caughtLeaf'),ink=leaf.getContext('2d');
+  ink.clearRect(0,0,leaf.width,leaf.height);fan(ink,144,151,0,1,true);
+  if(aspect<.91){
+   fan(g,148,1022/ratio,.64,.9);fan(g,298,1051/ratio,1.73,.5)
+  }else{
+   fan(g,317,959/ratio,.64,.84);fan(g,439,993/ratio,1.73,.48)
+  }
  }
  g.restore();
  for(let j=0;j<375;j++){
@@ -165,19 +180,29 @@ function letterName(){
 }
 function unseal(){
  if(introState.transition||activeScene!=='intro')return;
- introState.transition=true;introState.opened=true;
- dom('parcel').classList.add('opening');soundCue('page');
+ const still=reduceMotion()||matchMedia('(prefers-reduced-motion:reduce)').matches;
+ unlockAudio();introState.transition=true;introState.opened=true;
+ dom('parcel').classList.add('opening');soundCue('unseal');
+ guardVoice(profile.role==='毕业生'||profile.arrived?'return':'letter');
  setTimeout(()=>{
+  // Carry the folded letter's position into the unfolded layout. On a
+  // landscape phone the full sheet moves left to make room for the buttons.
+  const slip=still?null:dom('mail').querySelector('.mailPaper').getBoundingClientRect();
   dom('parcel').hidden=true;dom('document').hidden=false;
+  const sheet=dom('letterStock');
+  if(slip?.width&&sheet.offsetWidth){
+   const x=slip.left+slip.width/2-sheet.offsetLeft-sheet.offsetWidth/2,y=slip.top-sheet.offsetTop;
+   sheet.style.setProperty('--paper-from',`translate(${x}px,${y}px) rotate(-1.5deg) scale(${slip.width/sheet.offsetWidth})`);
+  }else sheet.style.removeProperty('--paper-from');
   dom('parcel').classList.remove('opening');
   dom('recipient').value=profile.name||'';dom('recipient').readOnly=profile.enrolled;
   introState.transition=false;
   if(!profile.opened){profile.opened=true;saveProgress()}
- },reduceMotion()?0:1030);
+ },still?0:1030);
 }
 function foldLetter(){
  if(activeScene!=='intro'||dom('document').hidden)return;
- letterName();dom('document').hidden=true;
+ stopVoice();letterName();dom('document').hidden=true;
  dom('parcel').hidden=false;soundCue('page');
  dom('unseal').innerHTML='再读一次 '+ico('mail');
  dom('returning').hidden=false;
@@ -187,11 +212,11 @@ function beginEntry(method){
  if(introState.transition||introState.queue||activeScene!=='intro')return;
  if(!dom('document').hidden)letterName();
  if(creator)return;
- unlockAudio();
+ stopVoice();unlockAudio();
  if(!profile.enrolled){openCreator(method);return}
  enterGame(method)
 }
-function enterGame(method){
+function enterGame(method,alumni=profile.role==='毕业生'){
  if(!finished){
   introState.queue=method;dom('prologue').classList.add('queued');introProgress(null,'正在准备，完成后自动进入…');
   dom('prologue').hidden=false;return;
@@ -199,16 +224,23 @@ function enterGame(method){
  introState.queue='';dom('prologue').classList.remove('queued');dom('prologue').hidden=true;
  clearTimeout(woodTimer);dom('woodcut').width=dom('woodcut').height=1;
  if(method==='ride'){
-  activeScene='ride';season=1;indoor='';setLighting(0);shadowPreset=-1;
-  Object.assign(introState,{clock:0,paused:false,lookX:0,lookY:0,voice:false,greeted:false,dragResume:false});
+  activeScene='ride';unlockAudio();season=1;indoor='';setLighting(0);shadowPreset=-1;
+  Object.assign(introState,{alumni,clock:0,paused:false,lookX:0,lookY:0,voice:false,greeted:false,dragResume:false});
+  ride.edition(alumni);
   const cut=introState.film=profile.fullRide&&arrivalFilm.full||arrivalFilm;
   const chapters=cut.chapters||[0,7.05,21.1,27.3,41.05];
   for(let i=0;i<chapters.length;i++)dom('chapters').children[i].dataset.val=chapters[i];
-  put('chapterNo',cut===arrivalFilm?'序 章　/　九 月':'九月　/　全程跟车');
+  put('chapterNo',alumni?'返校　/　故地重逢':'报到　/　九月初见');
+  const marks=dom('filmMarks');
+  marks.innerHTML=chapters.slice(1).map(c=>'<i style="left:'+c/cut.duration*100+'%"></i>').join('');
+  dom('chapters').children[0].textContent=alumni?'回大连':'到大连';
+  dom('chapters').children[1].textContent=alumni?'毕业照':'喜结连理';
+  dom('cinema').dataset.edition=alumni?'return':'arrival';
+  dom('cinema').setAttribute('aria-label',alumni?'返校短片，故地重逢':'报到短片，九月初见');
   dom('cinema').classList.remove('paused');dom('chapters').hidden=true;dom('scrub').max=cut.duration;
   metrics.prev=metrics.start=0;soundscape.pause(false);
-  dom('cinema').hidden=false;dom('captions').hidden=!profile.subtitles;dom('playKey').innerHTML=ico('pause');dom('playKey').title='暂停';
-  filmFrame(0);return;
+  dom('cinema').hidden=false;dom('captions').hidden=!profile.subtitles;dom('playKey').innerHTML=ico('pause');dom('playKey').title='暂停';dom('playKey').setAttribute('aria-label','暂停');
+  fitBackBuffer();filmFrame(0);return;
  }
  arrive(method==='resume')
 }
@@ -225,18 +257,28 @@ function filmFrame(dt){
  if(!s.paused)s.clock+=dt;
  const film=s.film,welcome=film.welcome??43.82;
  if(s.clock>=film.duration){arrive(false);return}
- const info=film.sample(s.clock,s.lookX,s.lookY,profile.still);
+ const info=film.sample(s.clock,s.lookX,s.lookY,profile.still,s.alumni);
  if(!s.paused&&!dragging){
   s.lookX*=exp(-dt*1.22);s.lookY*=exp(-dt*1.22)
  }
- if(!s.paused&&s.clock>=welcome&&s.clock<welcome+3.54){
-  if(!s.greeted){s.greeted=true;guards.find(g=>g.id==='west-1')?.hello()}
-  if(!s.voice&&s.clock<welcome+3.46){
-   s.voice=true;guardVoice('welcome',s.clock-welcome)
+ if(!s.paused){
+  if(!s.greeted&&s.clock>=welcome&&s.clock<welcome+3.54){
+   s.greeted=true;guards.find(g=>g.id==='west-1')?.hello()
+  }
+  // Do not replay a completed line while its subtitle lingers. Seeking
+  // or unmuting clears the key and resumes at the correct word.
+  if(info.voice&&s.voice!==info.voice){
+   s.voice=info.voice;guardVoice(info.voice,s.clock-info.cue)
   }
  }
- put('filmPlace',info.location);put('captions',s.clock>=welcome&&s.clock<welcome+3.54?'“新同学吧？来，进来吧！”':info.caption);
- dom('cut').style.opacity=info.fade;dom('filmProgress').style.width=(s.clock/film.duration*100)+'%';
+ put('filmPlace',info.location);
+ const captions=dom('captions');
+ if(captions.textContent!==info.caption){
+  captions.textContent=info.caption;captions.dataset.speaker=info.speaker;
+ }
+ const lead=profile.still||s.paused?0:1-smooth(s.clock/.84);
+ dom('cut').style.opacity=max(lead,info.fade);
+ dom('filmProgress').style.width=(s.clock/film.duration*100)+'%';
  dom('scrub').value=s.clock;dom('scrub').setAttribute('aria-valuetext',info.location+'，第 '+floor(s.clock)+' 秒');
  if(s.paused){
   const cuts=dom('chapters').children;
@@ -245,13 +287,14 @@ function filmFrame(dt){
  put('filmTime',filmClock(s.clock)+'　/　'+filmClock(Math.ceil(film.duration)));
  dom('filmTip').style.opacity=s.clock<7||s.paused?'1':'0';
  put('filmTip',s.paused?'已暂停　·　拖动查看四周':'拖动屏幕，看向车窗外');
- soundscape.update({x:camera.position.x,z:camera.position.z,night,indoor:'',speed:s.paused?0:info.speed,ride:!info.walking,standing:true,bike:false,season});
+ soundscape.update({film,clock:s.clock,x:camera.position.x,z:camera.position.z,night,indoor:'',speed:s.paused?0:info.speed,ride:!info.walking,standing:true,bike:false,season});
  actualRender(s.paused?0:min(.158,dt),false,{ride:!info.walking});
 }
 function pauseFilm(value=!introState.paused){
  const s=introState;s.paused=!!value;
  dom('cinema').classList.toggle('paused',s.paused);dom('chapters').hidden=!s.paused;
  dom('playKey').innerHTML=ico(s.paused?'play':'pause');dom('playKey').title=s.paused?'继续':'暂停';
+ dom('playKey').setAttribute('aria-label',dom('playKey').title);
  put('filmTip',s.paused?'已暂停　·　选择一段重看':'拖动屏幕，看向车窗外');
  dom('filmTip').style.opacity=s.clock<7||s.paused?'1':'0';
  soundscape.pause(s.paused);
@@ -262,14 +305,15 @@ function seekFilm(sec,play=false){
  if(activeScene!=='ride'||!Number.isFinite(sec))return;
  stopVoice();
  const s=introState;
- s.clock=clamp(sec,0,s.film.duration-.01);
+ s.clock=clamp(sec,0,s.film.duration-.01);soundscape.seek(s.clock);
  s.lookX=s.lookY=0;s.voice=s.greeted=false;
  if(play){s.dragResume=false;pauseFilm(false)}
  else if(!s.paused){s.dragResume=true;pauseFilm(true)}
  queueDraw()
 }
 function arrive(resume=false){
- arrivalFilm.end();stopVoice();soundscape.pause(false);metrics.prev=metrics.start=0;
+ const returning=activeScene==='ride'?introState.alumni:profile.role==='毕业生';
+ arrivalFilm.end();stopVoice();soundscape.land(resume);soundscape.pause(false);metrics.prev=metrics.start=0;
  dom('cinema').hidden=true;dom('prologue').hidden=true;
  activeScene='walk';dom('hud').hidden=false;
  season=profile.season;indoor='';setLighting(profile.period);modulesUI.day.restoreTime();
@@ -279,7 +323,7 @@ function arrive(resume=false){
  displayOff=profile.immersive;dom('backUI').hidden=!displayOff;queueDraw();
  profile.arrived=true;saveProgress();updateHUD(true);
  if(!resume){
-  visitStop('west');showLandmark('大连理工大学','凌水校区 · 书阳路');
+  visitStop('west');showLandmark('大连理工大学',returning?'欢迎回家 · 书阳路':'凌水校区 · 书阳路');
   guideBrief('welcome')
  }else toast('欢迎回来，'+profile.name,'heart');
  if(resume&&profile.trail)nextTrailPoint();
@@ -290,6 +334,10 @@ function arrive(resume=false){
    if(joinCampus)connectCampus()
   }else if(net.invite())openPage('online')
  }
+ // The HUD and its new camera are presented together, including on skip.
+ if(finished&&!metrics.contextLost&&!document.hidden){
+  fitBackBuffer();renderWalk(0,true);metrics.screenDirty=false
+ }
 }
 
 function paintEntry(){
@@ -297,7 +345,6 @@ function paintEntry(){
  const p=profile;
  dom('fastStart').innerHTML=(p.arrived?'继续漫游':p.enrolled?'直接进入':'创建角色')+' '+ico('next');
  dom('unseal').innerHTML=(p.opened?'重读通知书':'拆开通知书')+' '+ico('arrow');
- paperMajor();
  dom('returning').hidden=!p.opened;
  if(p.opened)dom('returning').innerHTML=btn('ride','上车报到','train');
  const b=dom('joinMode');b.hidden=!net.worldAvailable();
@@ -310,7 +357,7 @@ function paintEntry(){
 }
 function toTitle(){
  fieldRun=null;dom('paceReport').hidden=true;
- saveProgress();modulesUI.events?.cancel?.('travel');resetActivity();hideChat();closePage();clearRoute();
+ toursUI.dismiss();saveProgress();modulesUI.events?.cancel?.('travel');resetActivity();hideChat();closePage();clearRoute();
  freeMouse.release();releaseMotion();endQuarrel();stopVoice();playConcert(false);
  net.disconnect();if(activeCycle)useCycle(null);
  soundscape.enable(false);audioUp=false;
@@ -331,12 +378,7 @@ function entryText(){
 // The reader shares the title screen's hand-drawn emblem and etching.
 // Generate on demand. No SVG foreign content, font download or third party
 // screenshot service, and no image retained when the dialog closes.
-function paperMajor(){
- const major=profile.major||'工程力学';
- put('dearMajor',major);
- dom('dearMajor').classList.toggle('long',Array.from(major).length>13)
-}
-function keepsakeSheet(student,major){
+function keepsakeSheet(student){
  const paper=makeCanvas(1280,1680),g=paper.getContext('2d',{alpha:false});
  const book='"Songti SC","Noto Serif CJK SC","STZhongsong","SimSun",serif',brush='"KaiTi","STKaiti",'+book;
  const red='#992e26',teal='#1e535d',umber='#855124',ink='#2c3839';
@@ -392,25 +434,16 @@ function keepsakeSheet(student,major){
  label(student,148+nameWidth*.5,621,nameSize,nameWidth-24,teal,brush,700);
  line(148,663,148+nameWidth,663,1.9,'#ae8655');
  label('同学，',166+nameWidth,621,47,161,ink,book,600,'left');
- // Keep the major inline for short names, flowing long programmes onto
- // a dedicated second line so all 24 characters remain visible.
- const long=Array.from(major).length>10;
- if(long){
-  label('祝贺你被大连理工大学凌水校区',233,744,45,848,ink,book,500,'left');
-  label(major+'专业录取。',146,823,45,984,red,book,700,'left')
- }else{
-  const prefix='祝贺你被',suffix='专业录取。';
-  g.font='700 48px '+book;
-  const mw=min(439,g.measureText(major).width);
-  label(prefix,233,749,46,186,ink,book,500,'left');label(major,428,749,48,mw,red,book,700,'left');
-  label(suffix,439+mw,749,46,234,ink,book,500,'left')
- }
- const y=long?902:837;
- label('请于九月一日，携此信至凌水校区报到。',146,y,46,997,ink,book,500,'left');
- label('愿你在这里，既能算出一座桥的挠度，',233,y+102,46,900,ink,book,500,'left');
- label('也能记住桥上吹过的风。',146,y+184,46,985,ink,book,500,'left');
- label('云游大工 · 迎新处',892,1221,40,441,ink,brush,600);
- g.save();g.translate(1022,1212);g.rotate(-.184);
+ // A programme is optional profile information. Do not print it on the
+ // shared keepsake, even when a returning player has filled it in.
+ label('祝贺你被',233,749,46,186,ink,book,500,'left');
+ label('大连理工大学',424,749,48,294,red,book,700,'left');
+ label('录取！',717,749,46,147,ink,book,500,'left');
+ label('请于九月一日，携此信至凌水校区报到。',146,837,46,997,ink,book,500,'left');
+ label('愿你多年后，还记得凌水湖畔的晚风，',233,939,46,900,ink,book,500,'left');
+ label('和第一次喊你名字的朋友。',146,1021,46,985,ink,book,500,'left');
+ label('云游大工 · 迎新处',731,1174,40,331,ink,brush,600);
+ g.save();g.translate(1022,1165);g.rotate(-.184);
  for(const [radius,w] of [[112,5],[101,1.8]]){
   g.lineWidth=w;g.strokeStyle='#b64132bd';g.beginPath();g.arc(0,0,radius,0,TAU);g.stroke()
  }
@@ -425,7 +458,6 @@ function readLetter(){
  const panel=dom('letterReview'),picture=dom('paperImage'),save=dom('saveLetter');
  if(!panel||panel.open||dom('document').hidden||introState.queue||creator)return;
  const student=shortName(dom('recipient').value)||profile.name||'凌水新生';
- const major=profile.major||'工程力学';
  const ticket=letterPrint={};
  const reset=()=>{
   if(ticket.url)URL.revokeObjectURL(ticket.url);
@@ -441,13 +473,13 @@ function readLetter(){
  ticket.frame=requestAnimationFrame(()=>{
   if(!panel.open||ticket!==letterPrint)return;
   try{
-   const paper=keepsakeSheet(student,major);
+   const paper=keepsakeSheet(student);
    paper.toBlob(blob=>{
     paper.width=paper.height=1;
     if(!panel.open||ticket!==letterPrint)return;
     if(!blob){fail();return}
     ticket.blob=blob;ticket.url=URL.createObjectURL(blob);
-    picture.alt=student+'同学，祝贺你被'+major+'专业录取。请于九月一日，携此信至大连理工大学凌水校区报到。游戏纪念。';
+    picture.alt=student+'同学，'+[...dom('letterStock').querySelectorAll('.letterCopy p')].map(p=>p.textContent).join('')+'游戏纪念。';
     picture.src=ticket.url;picture.hidden=false;picture.onclick=()=>letterAction('zoomLetter');
     dom('zoomLetter').disabled=save.disabled=false;
     dom('paperScroll').scrollTo(0,0);put('paperMessage','')

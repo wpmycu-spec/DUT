@@ -409,3 +409,25 @@ body:has(#panel:not([hidden])) #chatLine,body:has(#panel:not([hidden])) #tutoria
 
 .credit-panel summary{cursor:pointer;font-size:14px;font-weight:600;line-height:2;color:var(--accent, #176b71)}
 .credit-panel pre{font:inherit;font-size:12px;line-height:1.68;white-space:pre-wrap;word-break:break-word;overflow-wrap:anywhere;max-width:100%;user-select:text;-webkit-user-select:text}
+
+/* Keep the student's own words as readable as their name, even with a
+   long department name or an unbroken Latin nickname. */
+.student-card{overflow-wrap:anywhere}
+.student-card .portrait{border:1px solid #ffefc98f;box-shadow:0 3px 11px #00162338}
+.student-card .card-eyebrow,.card-fields dt,.card-motto>span{font:500 11px/1.5 var(--sans);letter-spacing:.1em;color:#c1dad7;white-space:nowrap}
+.student-card .card-eyebrow{margin-bottom:2px}
+.student-card .card-fields{display:flex;align-items:baseline;flex-wrap:wrap;gap:5px 18px;margin:0}
+.card-fields>div{display:flex;align-items:baseline;gap:7px;max-width:100%}
+.card-fields dd{font-size:14px;line-height:1.55;margin:0}
+#page .card-motto{display:flex;align-items:baseline;margin:-4px 0 17px;gap:12px;color:#fff2da;font:500 15px/1.7 var(--song);letter-spacing:.04em}
+@media(max-width:620px){
+ .student-card .card-fields{gap:3px 9px}
+ .card-fields dd{font-size:12px}
+ .student-card .student-body{align-items:flex-start}
+ .student-card .card-eyebrow,.card-fields dt,.card-motto>span{font-size:10px}
+ #page .card-motto{font-size:14px}
+}
+@media(max-width:390px){
+ .student-card header h3 small{display:none!important}
+ .student-card .student-body{gap:11px}
+}

@@ -113,27 +113,37 @@ const arrivalFilm=(()=>{
     };
   }
   const throughLane=throughDrive();
+  // A single timeline drives both captions and the local voice tracks.
+  // Keep a short, silent lead-in after each edit, especially the first GL paint.
+  // Columns are seconds, location, new student, returning graduate.
   const story=[
-    [0,   '南门外','九月，我带着两个行李箱到了大连。'],
-    [3.65,'南门','快看，右边就是大工！'],
-    [7.1, '南门 · 连理','他们站在「连」和「理」之间。'],
-    [11.2,'南门 · 连理','原来这就是「喜结连理」啊。'],
-    [15.3,'南门外',''],
-    [17.89,'凌水路',''],
-    [mergeTime,'凌水路','沿着校墙再走一段，就到西南门了。'],
-    [24.8,'凌水路',''],
-    [stationTime,'理工大学站','记住这个站名，以后坐 406 就在这里下。'],
-    [32.7,'西南门外',''],
-    [36,  '西南门外','到了。别忘了拿通知书！'],
-    [walkStart,'西南门','拉起行李箱。前面就是校门了。'],
-    [47.95,'书阳路','大工，你好。'],
+    [0, '南门外'],
+    [.51,'南门外',['sept','那年九月，我第一次来大连。'],['years','毕业以后，我又回到了大连。']],
+    [3.65,'南门',['look','快看，右边就是大工！','妈妈'],['stone','校名石还在老地方。']],
+    [7.1,'南门 · 连理',['couple','咦？他们在拍婚纱照。'],['picture','我们班的毕业照，就在这儿拍的。']],
+    [11.2,'南门 · 连理',['match','站在这儿，正好喜结连理嘛！','妈妈'],['lian','今天，轮到他们了。']],
+    [14.76,'南门外'],
+    [17.89,'凌水路'],
+    [mergeTime+.47,'凌水路',['along','沿着校墙再走一段，就到西南门了。'],['road','这条路，我还记得每一个弯。']],
+    [25.01,'凌水路'],
+    [stationTime,'理工大学站'],
+    [stationTime+.5,'理工大学站',['stop','记住啊，以后坐 406，就在这站下。','妈妈'],['busstop','坐 406，听到理工大学站，就该下车了。']],
+    [32.7,'西南门外'],
+    [35.72,'西南门外',['paper','到了，别忘了拿通知书啊。','妈妈'],['late','以前，总嫌这段路太长。']],
+    [39.21,'西南门外'],
+    [walkStart,'西南门'],
+    [walkStart+.51,'西南门',['luggage','妈，箱子我自己来。'],['fast','今天，怎么这么快就到了？']],
+    [43.82,'西南门',['welcome','“新同学吧？来，进来吧！”','门卫'],['reunion','“回来看看啊？欢迎回家！”','门卫']],
+    [47.36,'西南门'],
+    [48.33,'书阳路',['hello','大工，你好。'],['back','大工，我回来了。']],
+    [51.85,'书阳路']
   ];
   const fullStory=[
     ...story.filter(([t])=>t<stationTime),
-    [30.52,'凌水路','隔着栅栏看了半天，还是没找到我的宿舍。'],
-    [35.9,'凌水路',''],
-    [49.38,'凌水路','等报完到，来这条街上吃顿饭吧。'],
-    [54.32,'凌水路',''],
+    [30.52,'凌水路',['dorm','隔着栅栏看了半天，也没找到我的宿舍。'],['window','从前坐车，总要挑个靠窗的位置。']],
+    [35.9,'凌水路'],
+    [49.38,'凌水路',['supper','等室友到齐，就来这儿吃第一顿吧。'],['dinner','那时一到周末，整个寝室都来这儿吃饭。']],
+    [54.32,'凌水路'],
     ...story.filter(([t])=>t>=stationTime).map(([t,...cue])=>[t+added,...cue])
   ];
   let pose=-1;
@@ -164,7 +174,7 @@ const arrivalFilm=(()=>{
     const span=max(3.21,4.94/aspect,2.1/(bottom-top));
     return {span,drop:max(0,(.5-bottom)*span+1.05),bottom}
   }
-  function frame(clock,lookX,lookY,still,continuous){
+  function frame(clock,lookX,lookY,still,continuous,alumni){
     clock=clamp(clock,0,duration+(continuous?added:0));
     // Keep the short cut's cue times inside the shared gate and walk.
     // During the added section the through drive uses real elapsed seconds.
@@ -175,7 +185,8 @@ const arrivalFilm=(()=>{
     const cues=continuous?fullStory:story;
     let i=cues.length-1;
     while(i&&cues[i][0]>clock)i--;
-    const [,location,caption]=cues[i];
+    const [cue,location,first,returning]=cues[i];
+    const [voice,caption='',speaker='']=(alumni?returning:first)||[];
     const walking=t>=walkStart,aspect=max(.28,camera.aspect),mobile=sat((1.32-aspect)/.72);
     const sway=still?0:1;
     ride.root.visible=!walking;
@@ -281,10 +292,10 @@ const arrivalFilm=(()=>{
       const fov=mix(approach,(still?52.9:47.8)+8.7*mobile,hello);
       gaze(x,eye,z,x+sin(yaw),eye+Math.tan(pitch),z-cos(yaw),fov);
     }
-    return {location,caption,speed,walking,fade};
+    return {location,caption,speaker,voice,cue,speed,walking,fade};
   }
-  function sample(t,lookX=0,lookY=0,still=false){
-    return frame(t,lookX,lookY,still,false);
+  function sample(t,lookX=0,lookY=0,still=false,alumni=false){
+    return frame(t,lookX,lookY,still,false,alumni);
   }
   function end(){
     if(ride)ride.root.visible=false;
@@ -293,7 +304,7 @@ const arrivalFilm=(()=>{
   }
   const full={
     duration:duration+added,chapters:[0,7.05,21.1,27.3+added,41.05+added],welcome:43.82+added,
-    sample(t,lookX=0,lookY=0,still=false){return frame(t,lookX,lookY,still,true)},
+    sample(t,lookX=0,lookY=0,still=false,alumni=false){return frame(t,lookX,lookY,still,true,alumni)},
     landing,end
   };
   return {duration,sample,landing,end,full};

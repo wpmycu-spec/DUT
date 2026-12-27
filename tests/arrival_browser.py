@@ -330,7 +330,7 @@ def check_interface():
             page.locator('#unseal').tap(timeout=120000)
             page.locator('#recipient').fill('凌水新生', timeout=120000)
             page.locator('#document [data-act=ride]').tap()
-            js("dispatch('style','tab3');dispatch('style','mechanics');void 0")
+            js("dispatch('style','tab3');void 0")
             page.fill('#year', '2026')
             js("dispatch('saveLook');void 0")
             page.wait_for_function("window.gameStarted||!document.querySelector('#fatal').hidden", timeout=240000)

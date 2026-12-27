@@ -51,7 +51,7 @@ function moveTo(id){
  onTravel(s.name);visitStop(id);saveProgress()
 }
 function onTravel(name){
- soundCue('pop');showLandmark(name,indoor?'室内 · '+(stop(roomOrigin)?.name||'凌水'):'凌水校区　/　'+seasons[season]);
+ toursUI.dismiss();soundCue('pop');showLandmark(name,indoor?'室内 · '+(stop(roomOrigin)?.name||'凌水'):'凌水校区　/　'+seasons[season]);
  updateHUD(true)
 }
 function doorByStop(s){
@@ -292,6 +292,10 @@ function walkerAction(){
  const fast=mode?.kind==='run'||sprintLock||held('ShiftLeft','ShiftRight');
  return fast&&walker.speed>3.28?'run':walker.speed>.17?'walk':'idle'
 }
+function outdoorCeiling(x,z){
+ const hall=typeof mainHallCeiling==='function'?mainHallCeiling(x,z):Infinity;
+ return min(hall,B.pavilionCeiling?.(x,z)??Infinity);
+}
 function walkingView(){
  const p=walker,fx=sin(p.yaw),fz=-cos(p.yaw);
  let d=p.third?(p.fly?4.93:indoor?2.34:p.bike?4.7:3.55)*(profile.orbitDistance||1):0;
@@ -308,6 +312,7 @@ function walkingView(){
  const bob=!reduceMotion()&&!p.fly&&!d&&p.grounded?sin(p.phase*2)*min(p.bike?.011:.026,p.speed*.005):0;
  const angle=p.pitch;
  let ay=h+bob;
+ if(!d&&!p.fly&&p.jump>0)ay=min(ay,outdoorCeiling(p.x,p.z));
  if(!d)gaze(p.x,ay,p.z,p.x+fx,ay+Math.tan(angle),p.z+fz,fovBase);
  else{
   // Orbit an upper-body point so neither the rider nor the rear wheel slips
@@ -320,6 +325,7 @@ function walkingView(){
   // end of it is still underneath a portal.
   if(!p.fly&&typeof boyuanTube!=='undefined'&&
     (boyuanTube.inside(px,pz,p.floor)||boyuanTube.inside(p.x,p.z,p.floor)))py=min(py,p.floor+4.54);
+  if(!p.fly)py=min(py,outdoorCeiling(px,pz),outdoorCeiling(p.x,p.z),outdoorCeiling((px+p.x)/2,(pz+p.z)/2));
   if(indoor)py=min(py,rooms[indoor].ceiling?.(px,pz)??p.y+2.78);
   gaze(px,py,pz,p.x,target,p.z,clamp(fovBase,d<=2.34?64:49,87));
  }
@@ -366,6 +372,9 @@ function lookAround(dx,dy){
  const sense=.00366*(dragging?.touch?profile.touchSensitivity:profile.sensitivity);
  dy*=profile.verticalSense||1;
  if(activeScene==='ride'){
+  // Let a laptop in a short window still pan from the dashboard to
+  // the skyline in one drag. Touch and normal-height views keep their scale.
+  if(!dragging?.touch)dy*=clamp(512/max(1,innerHeight),1,1.55);
   introState.lookX=clamp(introState.lookX-dx*sense,-1.28,1.28);
   introState.lookY=clamp(introState.lookY+dy*sense,-.46,.46);return;
  }

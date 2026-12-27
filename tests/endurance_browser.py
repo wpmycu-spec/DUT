@@ -78,6 +78,17 @@ INSTALL = r"""(()=>{
       dispatch('mapDoor',s.id);
       if(indoor!==doorDest[s.id]||!passable(walker.x,walker.z,.28))throw Error('bad entry '+s.id);
       state.entered++;step(['bo','lab','xibed','one'].includes(s.id));step();
+      // The map enters the hillside dining hall on the first floor.
+      // Reach the three remaining interiors through its stair landings.
+      if(s.id==='five'){
+        for(const to of ['fivebase','five','five2','five3','five2','five']){
+          const link=rooms[indoor].stairs.find(l=>l.to===to);
+          if(!link)throw Error('missing stair to '+to);
+          enterRoom(link.to,'five');
+          if(indoor!==to||!passable(walker.x,walker.z,.28))throw Error('bad landing '+to);
+          step();
+        }
+      }
       dispatch('exit');
       if(indoor||!passable(walker.x,walker.z,.28))throw Error('cannot leave '+s.id);
       step();
@@ -139,7 +150,7 @@ def run(opt):
                 row=p.evaluate('summaryRun()')
                 row.update(heapMiB=round((h['usedSize']+h.get('backingStorageSize',0))/1048576,2),
                            listeners=counts['jsEventListeners'],nodes=counts['nodes'])
-                assert row['at']==n and row['inside']==row['rooms']
+                assert row['at']==n and row['inside']==row['rooms'],row
                 assert row['entered']==row['doors']*(k+1)
                 assert not opt.webgl or row['shown']>=9*(k+1)
                 readings.append(row)

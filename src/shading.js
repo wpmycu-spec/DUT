@@ -42,6 +42,8 @@ reg('uSurface',null);reg('uAO',null);reg('uStreet',null);reg('uOcc',null);reg('u
 reg('uMapSize',new T.Vector4(-1500,-1360,2560,2200));
 reg('uShadowPitch',new T.Vector2(.1,.0017));reg('uSunMap',null);reg('uSunMatrix',mat4());reg('uTap',1/2048);
 reg('uMirrorMap',null);reg('uMirrorMatrix',mat4());reg('uMirrorOn',0);
+reg('uPavilionRoof',new T.Vector4(0,0,0,0));reg('uPavilionAxis',new T.Vector2(1,0));
+reg('uHallRoof',new T.Vector4(0,-1e4,0,0));reg('uHallAxis',new T.Vector4(1,0,0,0));
 // The street atlas contains the diffuse pools from all 3,000+ fixtures.
 // Add direction at nearby doors, kerbs and handrails from just four lamps.
 // Cache a larger neighbourhood so a refresh cannot drop any active source.
@@ -461,7 +463,26 @@ void main(){
  vP=(modelMatrix*p).xyz;
  gl_Position=projectionMatrix*viewMatrix*vec4(vP,1.);
 }`;
-const solidMat=makeShader(surfaceVS,sharedGL+`
+// Settling snow and airborne particles share the eaves of the hexagonal
+// pavilion and the projecting roof in front of the main building.
+const shelterGL=`
+uniform vec4 uPavilionRoof,uHallRoof,uHallAxis;
+uniform vec2 uPavilionAxis;
+float shelterEdge(vec3 p){
+ vec3 q=p-uPavilionRoof.xyz;
+ if(q.y<0.&&dot(q.xz,q.xz)<uPavilionRoof.w*uPavilionRoof.w){
+  vec2 d=abs(vec2(dot(q.xz,uPavilionAxis*vec2(1.,-1.)),dot(q.xz,uPavilionAxis.yx)));
+  return max(d.y,.8660254*d.x+.5*d.y)-.8660254*uPavilionRoof.w;
+ }
+ q=p-uHallRoof.xyz;
+ if(q.y<0.&&dot(q.xz,q.xz)<324.){
+  float depth=dot(q.xz,uHallAxis.yx);
+  float side=abs(dot(q.xz,uHallAxis.xy*vec2(1.,-1.)));
+  return max(side-uHallAxis.z,max(depth-uHallAxis.w,-depth-uHallRoof.w));
+ }
+ return 1.;
+}`;
+const solidMat=makeShader(surfaceVS,sharedGL+shelterGL+`
 varying vec4 vC;
 varying vec3 vN,vP;
 varying vec2 vUV;
@@ -803,7 +824,14 @@ void main(){
   c*=1.+(damp+.072*age)*upright*fade;
   ao*=1.-.21*(1.-smoothstep(.0,.28,h))*upright*fade;
  }
- if(uSeason>2.5&&n.y>.64&&m!=5.&&m!=6.&&uIndoor<.5&&m!=7.)c=mix(c,vec3(.91,.94,.96),.82);
+ if(uSeason>2.5&&n.y>.64&&m!=5.&&m!=6.&&uIndoor<.5&&m!=7.){
+  // Snow catches on the roof and outer walk. Feather its edge just
+  // inside the eaves, keeping the benches and central planks dry.
+  float cover=.82;
+  float edge=shelterEdge(p);
+  if(edge<.06)cover*=smoothstep(-.36,0.,edge+.16*tint+.042*grit);
+  c=mix(c,vec3(.91,.94,.96),cover);
+ }
  float sh=dot(n,uSun)>.001||glass>.003?directShadow(p,n):0.;
  vec3 o=illuminate(c,n,p,sh,ao);
  if(uIndoor>.5&&uChamber.x>0.&&abs(p.x-uChamber.x)<38.){

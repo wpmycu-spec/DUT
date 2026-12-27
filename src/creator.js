@@ -1,26 +1,28 @@
 // The enrolment preview has its own tiny scene. Re-use the exact in-world
 // skeleton, face, clothing and gestures. It also works during campus building.
 let creator=null,studio=null;
-const disciplines=['工程力学','机械设计','建筑学','船舶与海洋工程','计算机科学','土木工程','数学','化学工程'];
 function portraitStudio(){
  const s=new T.Scene(),cam=new T.PerspectiveCamera(40,1,.05,15);
  const model=buildAvatars(B,null,true),hemiLight=new T.HemisphereLight(0xfff7ed,0xd8dcec,2.21);
  const key=new T.DirectionalLight(0xfff5df,2.12),edge=new T.DirectionalLight(0xfaffff,2.57);
  key.position.set(-3,6,4);edge.position.set(2,4,-5);
  s.add(model.root,key,edge,hemiLight);
- const stage=new T.Mesh(new T.CylinderGeometry(.536,.548,.046,64),new T.MeshStandardMaterial({color:0xf7efd7,roughness:.72}));
+ const stage=new T.Mesh(new T.CylinderGeometry(.536,.548,.046,64),new T.MeshStandardMaterial({color:0xe0d7be,roughness:.72}));
  stage.position.y=-.025;s.add(stage);
  const ring=new T.Mesh(new T.TorusGeometry(.516,.009,8,90),new T.MeshStandardMaterial({color:0xddaf65,metalness:.66,roughness:.3}));
  ring.position.y=.001;ring.rotation.x=-PI/2;s.add(ring);
  const r=new T.WebGLRenderer({alpha:true,antialias:true,powerPreference:'low-power'});
  r.domElement.id='previewBody';r.domElement.setAttribute('aria-label','拖动旋转人物');
- r.domElement.onpointerdown=e=>{if(!creator)return;creator.drag=e.clientX;r.domElement.setPointerCapture(e.pointerId)};
+ r.domElement.onpointerdown=e=>{
+  if(!creator||!e.isPrimary)return;
+  creator.yaw=creator.turn;creator.drag=e.clientX;r.domElement.setPointerCapture(e.pointerId)
+ };
  r.domElement.onpointermove=e=>{
-  if(creator?.drag!=null){
+  if(e.isPrimary&&creator?.drag!=null){
    creator.yaw+=(e.clientX-creator.drag)*.016;creator.drag=e.clientX
   }
  };
- r.domElement.onpointerup=r.domElement.onpointercancel=r.domElement.onlostpointercapture=()=>{if(creator)creator.drag=null};
+ r.domElement.onpointerup=r.domElement.onpointercancel=r.domElement.onlostpointercapture=e=>{if(e.isPrimary&&creator)creator.drag=null};
  return {s,model,r,cam,stage,t:0,w:0,h:0}
 }
 // A card is rendered only when that one card opens. Store no nickname,
@@ -72,7 +74,7 @@ function studentPortrait(p){
   used=true;
   const {s,r,cam,model}=studio,scale=studentDyes.height[(look>>>10)&7]/165;
   r.setPixelRatio(1);r.setSize(240,288,false);
-  cam.aspect=5/6;cam.updateProjectionMatrix();
+  cam.clearViewOffset();cam.aspect=5/6;cam.updateProjectionMatrix();
   cam.position.set(0,1.343*scale,1.516*scale);cam.lookAt(0,1.311*scale,0);
   model.update([{id:'self',x:0,y:0,z:0,yaw:.036,color,extra,look,action:'idle'}],.84,.016);
   r.render(s,cam);
@@ -103,16 +105,23 @@ function drawCreatorFrame(dt){
  if(!h||!w)return;
  if(studio.w!==w||studio.h!==h){
   studio.w=w;studio.h=h;
-  r.setPixelRatio(min(2,window.devicePixelRatio||1));r.setSize(w,h,false);cam.aspect=w/h;cam.updateProjectionMatrix()
+  r.setPixelRatio(min(2,window.devicePixelRatio||1));r.setSize(w,h,false);
+  // On phones the buttons sit to the side, not under the feet.
+  studio.margin=creator.orbit.offsetLeft?0:creator.orbit.offsetHeight;
  }
- const up=creator.close,scale=studentDyes.height[(creator.look>>>10)&7]/165;
- // Fixed full-body framing makes height choices immediately visible. The
- // portrait framing follows the face, keeping eyes and hair in the shot.
- cam.position.set(0,up?1.29*scale:1.11,(up?1.712*scale:3.32)*max(1,(up?.82:.527)/cam.aspect));
- cam.lookAt(0,up?1.235*scale:.921,0);
+ const still=reduceMotion(),ease=still?1:1-exp(-dt*14);
+ const up=creator.focus=mix(creator.focus,+creator.close,ease);
+ creator.turn=mix(creator.turn,nearAng(creator.turn,creator.yaw),creator.drag!=null?1:ease);
+ const scale=studentDyes.height[(creator.look>>>10)&7]/165;
+ // Keep the full-body podium above the buttons. In a close-up the image
+ // continues to the frame edge, including the strip behind the controls.
+ const crop=max(1,h-studio.margin*(1-up)),aspect=w/crop;
+ cam.setViewOffset(w,crop,0,0,w,h);
+ cam.position.set(0,mix(1.11,1.29*scale,up),mix(3.32*max(1,.527/aspect),1.712*scale*max(1,.82/aspect),up));
+ cam.lookAt(0,mix(.921,1.235*scale,up),0);
  studio.t+=dt;
  const t=studio.t,opts=creator;
- model.update([{id:'self',x:0,y:0,z:0,yaw:opts.yaw+(reduceMotion()?0:.094*sin(t*.72)),color:opts.color,extra:opts.extra,look:opts.look,
+ model.update([{id:'self',x:0,y:0,z:0,yaw:opts.turn+(still?0:.094*sin(t*.72)),color:opts.color,extra:opts.extra,look:opts.look,
   action:opts.next>t?opts.motion:'idle'}],t,dt);
  r.render(s,cam);
 }
@@ -131,7 +140,7 @@ const studioChoices={
 };
 const creatorBits={f:'face',q:'features',m:'mood',s:'skin',l:'height',o:'outfit',b:'bag',g:'frames',t:'tint'};
 function openCreator(method='edit'){
- const editing=activeScene==='walk';
+ const editing=activeScene==='walk',card=editing&&method==='card';
  closePage();hideChat();releaseMotion();
  // Enter on the letter can leave focus inside the name field behind
  // the dialog. Only transfer text focus when no touch keyboard is expected.
@@ -140,15 +149,17 @@ function openCreator(method='edit'){
  const opt=studioChoices;
  const row=(values,key)=>values.map((title,i)=>btn('style',title,'','chip',key+i)).join('');
  const group=(title,content,cls='looks')=>`<div class="styleGroup"><div class="lookLabel">${title}</div><div class="${cls}">${content}</div></div>`;
- const palette=(names,swatches,key,title)=>group(title,
+ const palette=(names,swatches,key,title)=>group(title+'<small id="shade'+key+'"></small>',
   names.map((n,i)=>{
    const dye=typeof swatches[i]==='string'?swatches[i]:'#'+swatches[i].toString(16).padStart(6,'0');
    return `<button class="dye" data-act="style" data-val="${key+i}" style="--color:${dye}" title="${n}" aria-label="${n+title}"></button>`;
   }).join(''),'dyes');
  const tabs=['形象','五官','穿搭','档案'];
- creator={editing,method,fromName,color:profile.color,extra:profile.extra,look:profile.look||0,yaw:.16,close:false,tab:0,
+ creator={editing,method,fromName,color:profile.color,extra:profile.extra,look:profile.look||0,yaw:.16,turn:.16,close:false,focus:0,tab:0,
   motion:'wave',next:(studio?.t||0)+1.72};
  const box=dom('atelier');box.hidden=false;
+ const title=card?'编辑名片':editing?'更换装扮':'创建你的角色';
+ box.setAttribute('aria-label',title);
  box.innerHTML=`<section class="workshop">
   <div class="turntable">
    <div class="proof">${campusEmblem}<span>云游大工</span><small>LINGSHUI</small></div>
@@ -160,11 +171,12 @@ function openCreator(method='edit'){
    </div>
   </div>
   <div class="wardrobe">
-   <header class="lookHeader"><div class="kicker">凌水校区　/　${editing?'个人档案':'新生登记'}</div>
-   <h2>${editing?'更换装扮':'创建你的角色'}</h2></header>
+   <header class="lookHeader"><div class="kicker">凌水校区　/　${editing?'个人档案':'入校登记'}</div>
+   <h2>${title}</h2></header>
    <div class="idLine">
     <label>昵称<input id="nick" value="${esc(profile.name)}" placeholder="取个昵称" maxlength="16" required autocomplete="nickname"></label>
     <label>身份<select id="role"><option value="">选填</option>${enrolmentRoles.map(m=>'<option'+(m===profile.role?' selected':'')+'>'+m+'</option>').join('')}</select></label>
+    ${method==='ride'?'<button id="returnVoice" data-act="returnVoice">'+ico('learn',17)+'<span></span></button>':''}
    </div>
    <div class="lookTabs" aria-label="装扮与档案">
     ${tabs.map((name,i)=>`<button data-act="style" data-val="tab${i}" aria-controls="lookPage${i}">${name}</button>`).join('')}
@@ -192,24 +204,30 @@ function openCreator(method='edit'){
     <div id="lookPage3" class="lookPage" hidden>
      <div class="idLine enrolment">
       <label class="wide">学院<input maxlength="24" id="college" value="${esc(profile.college)}" placeholder="填写学院名称" autocomplete="off"></label>
-      <label>专业<input id="major" maxlength="24" value="${esc(profile.major)}" list="majors" placeholder="选择或填写" autocomplete="off"></label>
-      <datalist id="majors">${disciplines.map(m=>'<option value="'+m+'"></option>').join('')}</datalist>
+      <label>专业<input id="major" maxlength="24" value="${esc(profile.major)}" placeholder="选填" autocomplete="off"></label>
       <label>入学年份<input id="year" maxlength="4" value="${esc(profile.year)}" placeholder="如 2026" inputmode="numeric" autocomplete="off"></label>
       <label class="wide">个性签名<input id="motto" maxlength="40" value="${esc(profile.motto)}" placeholder="留一句话" autocomplete="off"></label>
      </div>
-     <div class="sampleMajor"><span>以上均为选填</span>${btn('style','选工程力学','','quickMajor','mechanics')}</div>
+     <p class="optionalProfile">档案均可留空，入校后也能补充。</p>
     </div>
    </div>
    <footer class="lookFooter">
     <div class="lookActions">
-     ${btn('randomLook','随机搭配','restart','hollow')}${btn('saveLook',editing?'保存装扮':method==='ride'?'上车报到':'进入校园','arrow','primary')}
+     ${btn('randomLook','随机搭配','restart','hollow')}${btn('saveLook',card?'保存名片':editing?'保存装扮':method==='ride'?'上车报到':'进入校园','arrow','primary')}
     </div>
     <div id="roleTip" role="status"></div>
    </footer>
   </div>
   <button data-act="cancelLook" class="cross" aria-label="返回">${ico('x')}</button>
  </section>`;
+ creator.orbit=box.querySelector('.orbitKeys');
+ // Reuse the already decoded, local postcard for the studio backdrop.
+ box.querySelector('.turntable').prepend(document.querySelector('.printPhoto img').cloneNode());
  if(studio)dom('turntable').append(studio.r.domElement);else hasNoPreview();
+ if(method==='ride'){
+  dom('role').onchange=paintStoryRole;
+  paintStoryRole();
+ }
  dom('heightDial').oninput=e=>{
   const n=studentDyes.height.indexOf(+e.target.value);
   if(n<0)return;
@@ -224,6 +242,12 @@ function openCreator(method='edit'){
  box.tabIndex=-1;
  (fromName?dom('nick'):box).focus({preventScroll:true});
 }
+function paintStoryRole(){
+ const role=dom('role').value,alum=role==='毕业生',button=dom('returnVoice');
+ if(!alum)creator.otherRole=role;
+ button.setAttribute('aria-pressed',String(alum));
+ button.querySelector('span').textContent=alum?'已选毕业生，将播放返校旁白':'选「毕业生」，听一段返校旁白';
+}
 function highlightStyle(){
  const c=creator,a=decodeStyle(c.look),h=studentDyes.height[a.height];
  const selected=new Set(['h'+(c.color>>3),'a'+c.extra,'c'+(c.color%8),'tab'+c.tab]);
@@ -234,8 +258,8 @@ function highlightStyle(){
   if(k==='taller'||k==='shorter'){
    el.disabled=k==='taller'?h===185:h===150;el.setAttribute('aria-label',k==='taller'?'增高五厘米':'降低五厘米');continue;
   }
-  if(k==='mechanics')continue;
   el.classList.toggle('chosen',on);el.setAttribute('aria-pressed',String(on));
+  if(on&&el.classList.contains('dye'))put('shade'+k[0],el.title)
  }
  for(let i=0;i<4;i++)dom('lookPage'+i).hidden=i!==c.tab;
  dom('heightDial').value=h;put('heightValue',h+' cm');
@@ -251,8 +275,6 @@ function creatorAction(cmd,k){
   if(k.startsWith('tab')){
    c.tab=+k[3];c.close=c.tab===1;c.yaw=.064;c.next=0;
    dom('lookPages').scrollTop=0;
-  }else if(k==='mechanics'){
-   dom('major').value='工程力学';
   }else if(k==='shorter'||k==='taller'){
    const h=clamp(+dom('heightDial').value+(k==='taller'?5:-5),150,185);
    c.close=false;c.yaw=.096;c.look=styleWith(c.look,'height',studentDyes.height.indexOf(h));
@@ -276,6 +298,9 @@ function creatorAction(cmd,k){
    c.motion=k[0]==='c'?'wave':'idle';c.next=(studio?.t||0)+1;c.yaw=k[0]==='b'?PI-.5:.096;
   }
   highlightStyle();soundCue('tick')
+ }else if(cmd==='returnVoice'&&c.method==='ride'){
+  dom('role').value=dom('role').value==='毕业生'?c.otherRole||'':'毕业生';
+  paintStoryRole();soundCue('tick')
  }else if(cmd==='spin')c.yaw+=Number(k)*PI/4;
  else if(cmd==='portrait'){c.close=!c.close;highlightStyle()}
  else if(cmd==='randomLook'){
@@ -300,16 +325,20 @@ function creatorAction(cmd,k){
    Object.assign(profile,{enrolled:true,name:n,color:c.color,extra:c.extra,look:c.look,year,
     role:onText(dom('role').value,8),college:onText(dom('college').value,24),major:onText(dom('major').value,24),motto:onText(dom('motto').value,40)});
    if(!profile.admittedDay)profile.admittedDay=calendarDate();
-   dom('recipient').value=n;paperMajor();
+   dom('recipient').value=n;
    saveProgress();soundCue('stamp')
   }
   creator=null;standbyStudio();dom('atelier').hidden=true;dom('atelier').replaceChildren();
   if(c.editing){
    dom('hud').hidden=false;
-   if(save){walker.third=true;doGesture('wave');updateHUD(true)}
-   else openPage('profile');
-   const back=save?dom('view'):dom('page').querySelector('[data-act=edit]');
-   back?.focus({preventScroll:true});
+   if(c.method==='card'||!save){
+    openPage('profile');
+    const back=dom('page').querySelector(c.method==='card'?'[data-act=editCard]':'[data-act=edit]');
+    back?.focus({preventScroll:true})
+   }else{
+    walker.third=true;doGesture('wave');updateHUD(true);
+    dom('view').focus({preventScroll:true})
+   }
   }else{
    dom('prologue').inert=false;
    if(save)enterGame(c.method);

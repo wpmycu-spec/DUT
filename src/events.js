@@ -1301,5 +1301,5 @@ const eventsUI=(()=>{
  }
  return {initialize,page,mount,unmount,tick,action,keydown,offers,cancel,pose,onEvent,onStatus,
   commencement:()=>{if(profile.plan.date)begin('graduate',true,true)},
-  holdsLight:()=>!!session?.changedTime};
+  playing:()=>!!session,holdsLight:()=>!!session?.changedTime};
 })();

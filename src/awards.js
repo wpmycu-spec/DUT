@@ -2,7 +2,7 @@
 // coordinates from other players or photos. Unlocks are derived, not trusted.
 const SAVE_ID='dut.lingshui.walk.2';
 const scoreKeys=['focusCount','attended','skipped','answers','selfStudy','experiments','examPass','meals','lap','photographs','wedding','portraits','met','group','rides','flights','gestures','bell','guide','chat','viewings','dojo'];
-const topics=['visits','rooms','pets','photos','dishes','stamps','found','moments','terms','collections'];
+const topics=['visits','rooms','pets','photos','dishes','stamps','found','moments','terms','collections','tourMarks'];
 const taskTopics=['enrolled','opened','arrived','fullRide','third','invert','still','audio','autoQuality','showTags','showCompass','showTips','immersive','statsView','subtitles','shadows','reflections','meadows','chatBanners','dynamicLook','rawLook','toggleRun','showReticle','boolLeft','showLandmarks'];
 const extraControls={
  keyTurn:['键盘转头速度',.35,2.25,.05,'×'],
@@ -73,6 +73,7 @@ function cleanProgress(d){
  for(const k of ['stamps','found','moments','dishes','tipRead','collections'])p[k]=[...new Set(list(d[k]).filter(x=>typeof x==='string').map(x=>onText(x,42)))];
  p.rooms=list(d.rooms).filter(x=>typeof x==='string'&&Object.hasOwn(roomNames,x));p.rooms=[...new Set(p.rooms)];
  p.visits=STOPS.filter(s=>list(d.visits).includes(s.id)).map(s=>s.id);
+ p.tourMarks=p.visits.filter(id=>list(d.tourMarks).includes(id));
  for(const k of ['pets','photos'])p[k]=smallIDs(d[k],kittens.length);
  for(const k of ['subjects','termDone','termSkip','questions','loadTests','terms'])p[k]=smallIDs(d[k],k==='terms'?100:k==='loadTests'?3:k==='questions'?80:9);
  if(p.subjects.length!==3)p.subjects=[0,1,2];

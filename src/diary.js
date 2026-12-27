@@ -7,24 +7,28 @@ function campusCard(p,mine=false){
  if(typeof studentPortrait==='function'&&p.look!=null){
   try{portrait=studentPortrait(p)||''}catch(e){console.warn('头像暂不可用')}
  }
- const meta=[p.college,p.major,p.year?p.year+' 级':''].filter(Boolean).map(esc).join('　/　');
- return `<article class="student-card"><header>${campusEmblem}<h3>云游大工　<span>虚拟校园卡</span><small>DALIAN UNIVERSITY OF TECHNOLOGY</small></h3><div>${esc(city)}</div></header>
- <div class="student-body"><div class="portrait">${portrait?'<img alt="" src="'+portrait+'">':ico('person',62)}</div>
- <div class="student-name"><h3>${esc(p.name)}</h3><span>${ico('star',15)} ${esc(mine?wearTitle():p.title||'凌水新同学')}</span>${meta?'<p>'+meta+'</p>':''}
- ${p.motto?'<p>“'+esc(p.motto)+'”</p>':''}</div></div>
- <footer><div>${ico('learn')}<b>${p.kp||0}</b> 学识点</div><div>${ico('cat')}<b>${petCount||0} / ${kittens.length}</b> 校园猫</div>
+ const fields=[['学院',p.college],['专业',p.major],['年级',p.year?p.year+' 级':'']].filter(([,value])=>value);
+ const meta=fields.map(([k,v])=>'<div><dt>'+k+'</dt><dd>'+esc(v)+'</dd></div>').join('');
+ const points=Number.isSafeInteger(p.kp)?p.kp:0,cats=Number.isSafeInteger(petCount)?petCount:0;
+ return `<article class="student-card" aria-label="${esc(p.name)}的游戏资料卡"><header>${campusEmblem}<h3>云游大工　<span>虚拟校园卡</span><small>DALIAN UNIVERSITY OF TECHNOLOGY</small></h3><div>${esc(city)}</div></header>
+ <div class="student-body"><div class="portrait">${portrait?'<img alt="角色形象" src="'+portrait+'">':ico('person',62)}</div>
+ <div class="student-name"><div class="card-eyebrow">游戏昵称</div><h3>${esc(p.name)}</h3><span>${ico('star',15)} ${esc(mine?wearTitle():p.title||'凌水新同学')}</span>
+ ${meta?'<dl class="card-fields">'+meta+'</dl>':''}</div></div>
+ ${p.motto?'<p class="card-motto"><span>签名</span>'+esc(p.motto)+'</p>':''}
+ <footer><div>${ico('learn')}<b>${points}</b> 学识点</div><div>${ico('cat')}<b>${cats} / ${kittens.length}</b> 校园猫</div>
  <small>游戏纪念 · 凌水</small></footer></article>`;
+
 }
 function pageLinks(list){
  return '<div class="shortcut-list">'+list.map(([id,name,desc,icon])=>`<button data-act="page" data-val="${id}">${ico(icon,22)}<span>${esc(name)}<small>${esc(desc)}</small></span>${ico('right',15)}</button>`).join('')+'</div>'
 }
 function profilePage(){
  const p=profile;
- return sectionTop('新生手册　/　第 '+p.term+' 学期','我的校园卡',btn('edit','编辑角色','person','primary small'))+
- campusCard(p,true)+`<div class="row wrap center card-tools">${btn('page','佩戴称号','trophy','hollow small','awards')}${btn('page','做个动作','wave','hollow small','gestures')}${btn('selfie','拍纪念照','camera','minor small')}</div>
+ return sectionTop('校园手册　/　第 '+p.term+' 学期','我的校园卡',btn('edit','编辑角色','person','primary small'))+
+ campusCard(p,true)+`<div class="row wrap center card-tools">${btn('editCard','编辑名片','person','minor small')}${btn('page','佩戴称号','trophy','hollow small','awards')}${btn('page','做个动作','wave','hollow small','gestures')}${btn('selfie','拍纪念照','camera','minor small')}</div>
  <div class="chapter spread"><h3>我的凌水生活</h3><small>${couponBalance()} 纪念券</small></div>
  <div class="stats-P">${[['徒步',meters(p.walked)],['骑行',meters(p.cycled)],['打卡',p.visits.length+' / '+STOPS.length],['室内',p.rooms.length+' / '+Object.keys(roomNames).length],['拍照',p.photographs+' 张'],['上课',p.attended+' 次']].map(([n,v])=>'<span><b>'+v+'</b>'+n+'</span>').join('')}</div>`+
- pageLinks([['day','大工学生的一天','校园任务 · 从早八到晚归','tasks'],['online','同学在线',net.status().message,'people'],['focus','约自习',p.focusCount+' 次完整专注','clock'],['school','我的学业','选课、上课与期末考试','book'],['curriculum','培养方案',curriculumSummary(),'learn'],['dorm','西山七舍','回寝室坐一坐','home'],['album','纪念相册',p.photographs+' 次快门','photo'],['settings','设置与存档',localSaves?'本机自动保存':'请手动导出','setting']])+
+ pageLinks([['day','大工学生的一天','校园任务 · 从早八到晚归','tasks'],['online','同学在线',net.status().message,'people'],['tours','听见凌水','新生篇 · 校友篇 · 有声导览','sound'],['focus','约自习',p.focusCount+' 次完整专注','clock'],['school','我的学业','选课、上课与期末考试','book'],['curriculum','培养方案',curriculumSummary(),'learn'],['dorm','西山七舍','回寝室坐一坐','home'],['album','纪念相册',p.photographs+' 次快门','photo'],['settings','设置与存档',localSaves?'本机自动保存':'请手动导出','setting']])+
  `<p class="muted">${p.admittedDay?esc(p.admittedDay)+' 入学。':''}档案选填。在线时，同学可以查看你的校园卡。</p>`;
 }
 const rangeSpecs={
@@ -32,7 +36,7 @@ const rangeSpecs={
  distance:['远景细节距离',.65,1.2,.05,'%'],crowd:['背景学生密度',.25,1,.25,'%'],subtitleSize:['剧情字幕大小',.85,1.45,.05,'%'],
  sensitivity:['鼠标灵敏度',.2,2.4,.01,'×'],touchSensitivity:['触屏灵敏度',.38,3,.01,'×'],fov:['视野角度',46,88,1,'°'],
  pace:['步行速度',2.1,6.4,.1,' m/s'],scale:['渲染比例',.55,1.28,.01,'%'],
- volWorld:['风、流水与车内环境',0,100,1,'%'],volFX:['脚步、车铃与互动',0,100,1,'%'],volVoice:['校门口对话',0,100,1,'%'],volMusic:['湖畔音乐会',0,100,1,'%']
+ volWorld:['风、流水与车辆',0,100,1,'%'],volFX:['脚步、车铃与互动',0,100,1,'%'],volVoice:['旁白与对白',0,100,1,'%'],volMusic:['游戏配乐与音乐会',0,100,1,'%']
 };
 function rangeCaption(k){
  const [,,end,step,unit]=rangeSpecs[k];
@@ -124,7 +128,7 @@ function settingsPage(){
    <div class="row wrap">${btn('export','导出进度','save','primary small')}${btn('import','读取存档','book','minor small')}</div>
    <p>存档含角色档案与游戏记录。照片只在本次游戏内保留，请在相册另存。联机身份、好友、邀请链接和聊天不随存档转移。</p></div>
   ${offlineMarkup()}
-  <div class="chapter"><h3>回到那一天</h3></div><div class="row wrap">${btn('title','重读录取通知书','mail','hollow small')}${btn('replay','重看报到剧情','play','minor small')}</div>
+  <div class="chapter"><h3>回到那一天</h3></div><div class="row wrap">${btn('title','重读录取通知书','mail','hollow small')}${btn('replay','重看报到剧情','play','minor small')}${btn('replayAlumni','重看返校剧情','play','minor small')}</div>
   ${arrivalFilm.full?switchRow('fullRide','全程跟车','打开后，重看报到时沿凌水路连续行驶约 1 分 24 秒。短片约 53 秒。'):''}
   <div class="chapter"><h3>关于《云游大工》</h3></div>
   <div class="tile"><p>学生视角的凌水校园漫游。场景基于地图与实景观察手工重建，建筑内景、人物、签名、菜单和剧情有艺术创作。游戏中的校园卡、通知书、保研和成绩均为虚构。</p>
@@ -187,7 +191,7 @@ function diaryPage(k){
  }
  if(k==='trails'){
   return sectionTop('打卡 '+p.visits.length+' / '+STOPS.length,'选一条路走走',btn('map','校园地图','map','minor small'))+
-   pageLinks([['notes','寻找手记',p.found.length+' / '+studentNotes.length+' 页','search'],['bus','校车旧线',campusBus?.stops?.length+' 个站点','route']])+
+   toursUI.ribbon()+pageLinks([['notes','寻找手记',p.found.length+' / '+studentNotes.length+' 页','search'],['bus','校车旧线',campusBus?.stops?.length+' 个站点','route']])+
    `<h3 class="chapter">步行路线</h3>${trailData.map((t,i)=>{
    let count=t.stops.filter(id=>p.visits.includes(id)).length,done=count===t.stops.length,now=t.id===p.trail;
    return `<section class="trail tile"><div class="spread"><div><small>0${i+1}　·　${count} / ${t.stops.length}</small><h3>${t.name}</h3></div>
@@ -222,7 +226,8 @@ function diaryPage(k){
  return sectionTop('校园手册','当前入口未开放')+btn('close','继续漫游','back','primary');
 }
 function diaryClick(cmd,v){
- if(cmd==='edit')openCreator('edit');
+ if(cmd==='editCard'){openCreator('card');creatorAction('style','tab3')}
+ else if(cmd==='edit')openCreator('edit');
  else if(cmd==='selfie')startCamera(false,true);
  else if(cmd==='locate')openMapAt(v);
  else if(cmd==='trail')pickTrail(v);
@@ -244,8 +249,8 @@ function diaryClick(cmd,v){
  }
  else if(cmd==='import'){dom('importFile').value='';dom('importFile').click()}
  else if(cmd==='confirmRestore')confirmRestore();
- else if(cmd==='title'||cmd==='replay'){
-  toTitle();if(cmd==='replay')enterGame('ride')
+ else if(cmd==='title'||cmd==='replay'||cmd==='replayAlumni'){
+  toTitle();if(cmd!=='title')enterGame('ride',cmd==='replayAlumni')
  }else if(cmd==='testVolume'){
   if(!profile.audio)toast('请先打开声音','sound');
   else if(v==='welcome')guardVoice(v);else soundCue(v);

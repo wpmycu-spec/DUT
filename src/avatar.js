@@ -462,8 +462,10 @@ function buildAvatars(B,staff=null,preview=false){
       const trim=graduate?0x353d52:tux?0x141827:bridal?0xe9dbc9:coat?0xd4dfe6:cuff;
       const pants=tux||graduate?0x263048:bridal?0xf7ede1:denim;
       orb(trunk,skin,0,.478,0,.077,.095,.074);
-      loft(trunk,base,[[-.021,.149,.109],[.009,.171,.13],[.081,.179,.143],[.226,.164,.138],
-        [.357,.186,.133],[.406,.173,.117],[.445,.107,.093],[.466,.071,.064]],near?18:mid?12:8);
+      const hemRows=tux?[[-.047,.178,.139],[-.035,.183,.144],[.073,.182,.148]]:
+        [[-.021,.149,.109],[.009,.171,.13],[.081,.179,.143]];
+      loft(trunk,base,[...hemRows,[.226,.164,.138],[.357,.186,.133],[.406,.173,.117],
+        [.445,.107,.093],[.466,.071,.064]],near?18:mid?12:8);
       if(robe){
         // The hem has its own bone so the cloth follows the lap while seated
         // and compresses when crouching for the first row of a group photo.
@@ -548,24 +550,35 @@ function buildAvatars(B,staff=null,preview=false){
         }
         orb(trunk,bronze,0,.389,.154,.018,.019,.011);
       }else{
-        const band=tux?0x171a31:0x93aaba;
         if(graduate)academicHood();
-        if(coat||tux)loft(trunk,base,[[-.109,.194,.161],[-.087,.199,.162],[.073,.181,.149]]);
-        loft(trunk,cream,[[.241,.021,.024,.129],[.38,.105,.041,.115],[.437,.086,.041,.092],[.453,.067,.043,.084]]);
+        if(coat)loft(trunk,base,[[-.109,.194,.161],[-.087,.199,.162],[.073,.181,.149]]);
+        if(tux){
+          // The hem just covers the trouser tops. The two notched lapels
+          // wrap round the shirt instead of continuing up the neck.
+          loft(trunk,cream,[[.185,.004,.01,.135],[.37,.096,.044,.11],[.422,.089,.046,.095],[.452,.073,.046,.069]]);
+          loft(trunk,cream,[[.431,.093,.098],[.463,.086,.09],[.475,.08,.081]]);
+        }else loft(trunk,cream,[[.241,.021,.024,.129],[.38,.105,.041,.115],[.437,.086,.041,.092],[.453,.067,.043,.084]]);
         if(!graduate)for(const s of [-1,1]){
-          arc(trunk,band,[s*.136,.414,.079],[s*.108,.317,.142],[0,.222,.15],.023);
-          if(mid)arc(trunk,trim,[s*.161,.408,.07],[s*.126,.306,.146],[s*.016,.211,.156],.007);
           if(tux){
-            orb(trunk,cuff,s*.041,.402,.147,.048,.032,.015,0,0,-.364*s);
+            loft(trunk,0x181e32,[[.171,.003,.005,.15,s*.004],[.26,.019,.012,.145,s*.055],
+              [.361,.036,.02,.119,s*.117],[.383,.021,.019,.116,s*.104],
+              [.395,.029,.021,.108,s*.114],[.447,.014,.01,.084,s*.079]],8);
+            orb(trunk,0x872738,s*.041,.404,.157,.047,.029,.015,0,0,-.26*s);
+            if(near)arc(trunk,0x52596d,[s*.013,.181,.149],[s*.109,.303,.152],[s*.15,.36,.119],.002);
           }else{
+            arc(trunk,0x93aaba,[s*.136,.414,.079],[s*.108,.317,.142],[0,.222,.15],.023);
+            if(mid)arc(trunk,trim,[s*.161,.408,.07],[s*.126,.306,.146],[s*.016,.211,.156],.007);
             cushion(trunk,0xe9eced,s*.098,.032,.126,.127,.106,.023);
           }
         }
         if(mid){
           if(tux){
-            orb(trunk,cloth,0,.402,.162,.022,.023,.013);
-            for(let k=0;k<5;k++)orb(trunk,0xc44855,-.117+.016*sin(k*TAU/5),.321+.016*cos(k*TAU/5),.143,.014,.013,.012);
-            orb(trunk,cream,-.117,.321,.157,.009,.009,.008);
+            orb(trunk,0xa93645,0,.404,.17,.022,.023,.013);
+            for(let k=0;k<5;k++)orb(trunk,0xc44855,.127+.016*sin(k*TAU/5),.333+.016*cos(k*TAU/5),.14,.014,.013,.012);
+            orb(trunk,cream,.127,.333,.154,.009,.009,.008);
+            orb(trunk,0x426858,.146,.313,.121,.01,.024,.007,0,0,-.67);
+            cushion(trunk,cream,.118,.281,.119,.068,.018,.013);
+            cushion(trunk,trim,.118,.27,.12,.079,.012,.018);
           }else if(graduate){
             for(const u of [-1,1]){
               arc(trunk,0xfffaf1,[u*.012,.426,.151],[u*.038,.403,.17],[u*.063,.381,.143],.017);
@@ -580,7 +593,7 @@ function buildAvatars(B,staff=null,preview=false){
             bar(trunk,red,[.105,.176,.122],[.105,.248,.122],.006);
             cushion(trunk,0xf0f0ef,.098,.179,.135,.067,.044,.009);
           }
-          for(let i=0;i<3;i++)orb(trunk,graduate||tux?bronze:silver,0,.147-i*.069,.153,.009,.011,.01);
+          for(let i=0;i<(tux?2:3);i++)orb(trunk,graduate||tux?bronze:silver,0,.147-i*.069,.153,.009,.011,.01);
         }
       }
       drawBag();
@@ -606,6 +619,7 @@ function buildAvatars(B,staff=null,preview=false){
           const w=graduate?.095:.054;
           loft(a.lower,base,[[-.205,w,w+.001],[-.16,w+.009,w+.008],[-.069,.069,.067],[.006,.068,.063],[.038,.054,.054]]);
           loft(a.lower,graduate?stole:trim,[[-.214,w,w],[-.178,w+.007,w+.004],[-.156,w+.007,w+.004]]);
+          if(tux&&mid)loft(a.lower,cream,[[-.222,.049,.051],[-.208,.054,.054]]);
           if(graduate&&mid){
             bar(a.lower,bronze,[0,-.215,0],[0,-.211,0],w+.002);
             bar(a.lower,0x181e31,[0,-.217,0],[0,-.209,0],w-.006,12);
@@ -624,6 +638,10 @@ function buildAvatars(B,staff=null,preview=false){
           loft(a.thigh,pants,[[-.285,.051,.052],[-.258,.068,.069],[-.211,.071,.072],[-.04,.079,.083],[.035,.077,.08],[.054,.054,.056]]);
           loft(a.shin,pants,[[-.262,.054,.061],[-.235,.065,.069],[-.067,.065,.069],[.011,.068,.067],[.041,.05,.052]]);
           if(mid)loft(a.shin,tux?trim:bridal?cream:navy,[[-.263,.066,.067],[-.226,.069,.072]]);
+          if(tux&&near){
+            bar(a.thigh,0x3f495f,[0,-.053,.083],[0,-.239,.071],.0027,5);
+            bar(a.shin,0x3d475c,[0,-.025,.069],[0,-.22,.069],.0027,5);
+          }
         }
         const leather=tux||graduate;
         cushion(a.shoe,leather?0x211c25:sole,0,-.069,.034,.151,.043,.235);
@@ -1468,15 +1486,21 @@ function buildAvatars(B,staff=null,preview=false){
     const bounce=g?lerp(cos(2*idle),cos(2*phase),g.amount):cos(2*phase);
     const breathing=.0046*sin(time*2.78);
     const bob=s.flying?.018*sin(time*3.46):cycle?.006*cos(2*phase):cheery?.033*sin(9.4*time):breathing;
+    // The formal pair poses use a taller stance. Anchor the jaw to the
+    // collar for each face shape, with both shoes still on the same floor.
+    const suitShot=p.costume==='suit',gownShot=p.costume==='gown';
     const hipY=g?lerp(.608+breathing,.586+(.018-.039*g.jog-.009*g.dash)*cos(2*phase),g.step):
-      (cycle?.711:crouch?.337:sit?.516:.608)+bob;
+      (cycle?.711:crouch?.337:sit?.516:suitShot?.674:.608)+bob;
     const hipZ=cycle?-.123:crouch?-.119:sit?-.015:0;
     const lean=s.flying?.355+.582*s.glide:cycle?.266:crouch?.45:sit?s.studying?.193:.048:shutter?.086:
       g?g.amount*(.046+.097*g.jog+.083*g.dash):0;
     const swing=g?.power||0,twist=g?g.drive*swing:0;
     const sway=g?cos(phase)*g.step*(.021-.008*g.jog):wave?.018*sin(time*4.1):heart?.018*sin(time*2.95):0;
     const bodyRoll=-(g?sway*2.13:0)-(cycle||s.flying?0:.017*s.turn)+(wave?.072:heart?.066*sin(time*2.95):.013*sin(time*1.4));
-    r[trunk].position.set(sway,hipY,hipZ);
+    // Lift the shoulders a little under the veil, leaving the skirt,
+    // foot contacts and the distance between the pair untouched.
+    const shoulderLift=gownShot?.039:0;
+    r[trunk].position.set(sway,hipY+shoulderLift,hipZ);
     r[trunk].rotation.set(lean,twist*.139,bodyRoll,'YXZ');
     if(cycle)inverseChest.copy(r[trunk].quaternion).invert();
     if(outfit===3||outfit===5){
@@ -1497,9 +1521,10 @@ function buildAvatars(B,staff=null,preview=false){
       r[letter].rotation.set(-.084,0,.017*sin(time*1.58));
     }
     const angle=wave?.142:heart?.113*sin(time*2.95):cheery?.058*sin(time*9.4):.018*nod;
-    const faceY=[1,1.044,.93,.973][face];
-    r[head].scale.set([1,.946,1.084,1.025][face],faceY,1);
-    r[head].position.set(0,.731+.005*cos(time*2.5),.015);
+    const faceY=[1,1.044,.93,.973][face]*(suitShot?.862:1);
+    const headY=suitShot||gownShot?.481+faceY*(face===2?.195:.214):.731;
+    r[head].scale.set([1,.946,1.084,1.025][face]*(suitShot?.847:1),faceY,suitShot?.855:1);
+    r[head].position.set(0,headY+.005*cos(time*2.5),.015);
     r[head].rotation.set((s.studying?.791:-lean*.824)+(shutter?.076:heart?.052:-.016)+.014*sin(time*2.1),
       -twist*.135+(s.studying||s.fresh?0:s.turn*.078)+(s.studying?.091*sin(time*1.56):cycle||shutter?0:.077*sin(time*1.13)*(g?1-g.amount:1)),angle-bodyRoll*.66-(cycle||s.flying?s.tilt*.39:0),'YXZ');
     r[hair].rotation.set((s.flying?.372:cycle?.119:.018)+bounce*(.022+.055*swing),.029*nod,-.042*twist);
@@ -1622,7 +1647,7 @@ function buildAvatars(B,staff=null,preview=false){
     r[chignon].scale.setScalar(capped?.001:1);
     if(capped)top=.319;
     if(outfit===5)top=max(.296,top);
-    s.yTop=axleHeight+hipY*s.obj.scale.y+(.731*cos(lean)-.015*sin(lean)+top*faceY)*stature+.007;
+    s.yTop=axleHeight+(hipY+shoulderLift)*s.obj.scale.y+(headY*cos(lean)-.015*sin(lean)+top*faceY)*stature+.007;
     if(cycle||s.flying){
       r[head].updateWorldMatrix(true,false);
       s.yTop=r[head].matrixWorld.elements[13]+top*stature*faceY+.018;

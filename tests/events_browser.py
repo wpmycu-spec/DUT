@@ -97,13 +97,13 @@ def game_shell():
     assets = ROOT / "assets"
     lib = (assets / "three.min.js").read_text(encoding="utf-8-sig")
     world = (assets / "world.json").read_text(encoding="utf-8-sig")
-    files = ("core", "grading", "content", "avatar", "cycling", "icons", "player", "network", "events")
+    files = ("core", "grading", "content", "avatar", "cycling", "icons", "player", "network", "tours", "events")
     js = "\n".join(src(name + ".js") for name in files)
     script = "!" + lib + '\n;(()=>{"use strict";const WORLD=' + world + ";\n" + js + SHELL + "\n})();"
     styles = "".join(src(name + ".css") for name in ("base", "book", "events"))
     return """<!doctype html><meta charset="utf-8"><style>""" + styles + """
     #page{width:min(940px,100vw);height:96vh;overflow:auto;background:var(--paper)}
-    </style><main id="page"></main><script>""" + re.sub(r"</script", r"<\\/script", script, flags=re.I) + "</script>"
+    </style><main id="page"></main><aside id="walkNote" hidden></aside><script>""" + re.sub(r"</script", r"<\\/script", script, flags=re.I) + "</script>"
 
 
 def click(page, action, value=None):
@@ -116,7 +116,11 @@ def click(page, action, value=None):
 def start(p, key, live=False):
     p.evaluate("qa.open()")
     click(p, "select", key)
+    # Entering an event travels to its venue. The real travel handler
+    # should clear the previous walking guide before gameplay starts.
+    p.evaluate("()=>{const el=document.querySelector('#walkNote');el.hidden=false;el.textContent='导览'}")
     click(p, "join" if live else "try", key)
+    assert p.evaluate("()=>{const el=document.querySelector('#walkNote');return el.hidden&&!el.childNodes.length}")
 
 
 def stop(p):

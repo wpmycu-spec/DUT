@@ -1,4 +1,5 @@
-// Local, opt-in Foley. No files, network resources, musical phrases or sequencer.
+// Gesture-unlocked Web Audio. The entry score, short Foley and continuous
+// campus beds have separate controls and share a limiter and suspend clock.
 function createAmbience() {
   const TAU = Math.PI * 2, rate = 24000, sample = TAU / rate;
   const rand = (a, b) => a + (b - a) * Math.random();
@@ -6,6 +7,7 @@ function createAmbience() {
   const ease = t => (t = sat(t), t * t * (3 - 2 * t));
   const fade = (t, center, width) => 1 - ease((t - center) / width);
   let active = null, state = {}, away = false, worldGain=1, effectsGain=1;
+  let musicGain = 1, voiceGain = 1, speaking = false;
   let suspended = false;
   const hidden = () => away || suspended || !!document.hidden;
   function pause(on) {
@@ -14,7 +16,7 @@ function createAmbience() {
     focus();
   }
   const cooldown = {
-    shutter: .15, meow: .62, pet: .68, page: .145, bell: .34, pop: .075,
+    shutter: .15, meow: .62, pet: .68, page: .145, unseal: .45, bell: .34, pop: .075,
     win: .46, tick: .064, splash: .16, jump: .18, land: .19, door: .365, stamp: .24
   };
 
@@ -22,7 +24,7 @@ function createAmbience() {
   // Motion of each partial is physical (a resonator settling after an impact, or an animal call).
   function sound(g, seconds, peak, pan, painter) {
     const ctx = g.ctx;
-    if (g.voices.size >= 14 || g.stopping || g.asleep || hidden()) return;
+    if (!effectsGain || g.voices.size >= 14 || g.stopping || g.asleep || hidden()) return;
     const buffer = ctx.createBuffer(1, Math.ceil(rate * seconds), rate);
     const out = buffer.getChannelData(0);
     function noise(at, len, gain, lo, hi, attack = .003, decay = len * .38) {
@@ -50,7 +52,7 @@ function createAmbience() {
     painter(noise, ring, out);
     let top = 1e-6;
     for (let i = 0; i < out.length; i++) top = Math.max(top, Math.abs(out[i]));
-    const level = Math.min(peak / top, 2) * effectsGain;
+    const level = Math.min(peak / top, 2);
     for (let i = 0; i < out.length; i++) out[i] *= level;
 
     const src = ctx.createBufferSource();
@@ -58,8 +60,8 @@ function createAmbience() {
     src.buffer = buffer;
     if (panner) {
       panner.pan.value = Math.max(-1, Math.min(1, pan));
-      src.connect(panner); panner.connect(g.bus);
-    } else src.connect(g.bus);
+      src.connect(panner); panner.connect(g.effects);
+    } else src.connect(g.effects);
     g.voices.add(src);
     src.onended = () => {
       g.voices.delete(src);
@@ -70,7 +72,7 @@ function createAmbience() {
   }
 
   function step(g, fast, inside, snow, land, side) {
-    const strength = (land ? .178 : .067 + fast * .052) * rand(.85, 1.04);
+    const strength = (land ? .178 : .067 + fast * .052) * rand(.85, 1.04) * (state.film ? .67 : 1);
     sound(g, .297, strength, side * rand(.07, .154), (noise, ring) => {
       const pitch = rand(.89, 1.09);
       const heel = rand(.049, .083) * (1 - .28 * fast);
@@ -220,6 +222,20 @@ function createAmbience() {
       });
       return;
     }
+    if (name === 'unseal') {
+      // Loose seal, flex of heavy stock, then the edge skimming the desk.
+      sound(g, 1.08, .151, -.12, (noise, ring) => {
+        noise(.01, .113, .79, 1150, 6600, .004, .031);
+        ring(.054, .163, .17, 342, 219, .038);
+        for (let i = 0; i < 19; i++)
+          noise(.045 + i * .011 + rand(0, .007), .056, rand(.09,.27), 1200, 5130, .001, .01);
+        noise(.149, .382, .671, 229, 1947, .073, .169);
+        noise(.392, .507, .81, 734, 5031, .193, .298);
+        noise(.733, .283, .89, 166, 841, .016, .082);
+        noise(.802, .239, .45, 654, 3765, .009, .055);
+      });
+      return;
+    }
     if (name === 'page') {
       sound(g, .476, .107, rand(-.232, .232), (noise, ring) => {
         noise(0, .235, .351, 1386, 5904, .019, .087);
@@ -289,6 +305,97 @@ function createAmbience() {
     }
   }
 
+  function opening() {
+    state = {letter:true};
+    if (active && !hidden() && musicGain) active.score.start('letter');
+  }
+  function seek(clock) {
+    state = {...state, clock};
+    if (!active) return;
+    active.score.stop();
+    pauseVoices(active);
+    active.lastMix = -1;
+    active.cueAt = clock;
+  }
+  function land(resume) {
+    const natural = state.film && state.clock > state.film.duration - 1.2;
+    const film = state.film;
+    state = {};
+    if (!active) return;
+    active.cueAt = 0;
+    if (film) pauseVoices(active);
+    if (suspended) active.score.stop();
+    if (natural || resume || away || document.hidden || !musicGain) active.score.stop(natural ? 1.37 : .22);
+    else active.score.start('land');
+  }
+  const heard = new Set();
+  let nextInterlude = 0;
+  function landmark(id, night, elapsed) {
+    if (!active || !musicGain || speaking || hidden() || elapsed < nextInterlude) return;
+    const dark = night > .3, key = id + (dark ? '-night' : '-day');
+    if (heard.has(key)) return;
+    const part = campusInterlude(id, dark);
+    if (!part) return;
+    active.score.start('interlude', 0, 0, part);
+    heard.add(key);
+    nextInterlude = elapsed + 180;
+  }
+  function hush() { active?.score.hush(); }
+  // The car is still moving during the photograph. The second group of
+  // cues follows the extra 31 seconds of uninterrupted driving in the long cut.
+  const cabinCues = [[9.38,'camera'], [14.87,'turn'], [15.63,'turn'], [16.39,'turn'],
+    [17.15,'turn'], [17.91,'turn'], [18.67,'turn']];
+  const gateCues = [[38.94,'belt'], [39.81,'car'], [40.86,'case']];
+  function syncFilm(g, clock, extra) {
+    if (musicGain) g.score.start('film', clock, extra);
+    for (const [mark, cue] of clock < 20.55 ? cabinCues : gateCues) {
+      const at = clock < 20.55 ? mark : mark + extra;
+      if (at <= g.cueAt || at > clock || clock - at > .31) continue;
+      if (cue === 'camera') {
+        // Muted by the glass, to the passenger's right.
+        sound(g,.23,.059,.58,(noise,ring)=>{
+          for (const t of [0,.077]) {
+            noise(t,.079,.77,295,1538,.002,.017);
+            ring(t+.004,.093,.17,726,371,.018);
+          }
+        });
+      } else if (cue === 'turn') {
+        sound(g,.51,.048,-.33,(noise,ring)=>{
+          for (const t of [0,.354]) {
+            noise(t,.073,.61,684,3510,.001,.008);
+            ring(t+.003,.065,.43,t?742:912,t?555:662,.011,.0008);
+            noise(t+.009,.101,.24,280,1129,.003,.017);
+          }
+        });
+      } else if (cue === 'belt') {
+        sound(g,.691,.112,.38,(noise,ring)=>{
+          noise(.002,.134,.88,340,3691,.002,.027);
+          ring(.013,.108,.223,1361,837,.018);
+          noise(.081,.43,.44,399,2960,.083,.225);
+          noise(.453,.17,.56,238,929,.006,.04);
+        });
+      } else if (cue === 'car') {
+        sound(g,1.02,.185,.29,(noise,ring)=>{
+          noise(0,.115,.71,671,2683,.002,.026);
+          noise(.018,.17,.96,109,845,.008,.039);
+          noise(.099,.51,.32,393,1763,.18,.26);
+          noise(.58,.272,1.13,39,392,.003,.072);
+          ring(.586,.37,.47,131,67,.069);
+          noise(.611,.24,.72,390,2442,.002,.034);
+        });
+      } else {
+        sound(g,.67,.098,-.24,(noise,ring)=>{
+          noise(.012,.44,.39,726,4102,.103,.33);
+          for (const t of [.008,.212,.401]) {
+            noise(t,.127,.74,231,2427,.004,.024);
+            ring(t+.002,.117,.135,719,548,.026);
+          }
+        });
+      }
+    }
+    g.cueAt = clock;
+  }
+
   // Two decorrelated channels of gently pinked noise; several spatial and spectral layers
   // share the buffer. Overlap at the loop join avoids a periodic click.
   function makeAir(ctx) {
@@ -324,8 +431,12 @@ function createAmbience() {
     bus.connect(rumbleCut); rumbleCut.connect(limit); limit.connect(master);
     master.gain.value = .00001; master.connect(ctx.destination);
     const air = makeAir(ctx);
-    const ambience = ctx.createGain();
+    const ambience = ctx.createGain(), effects = ctx.createGain();
+    const music = ctx.createGain(), talkover = ctx.createGain();
     ambience.gain.value=worldGain;ambience.connect(bus);
+    effects.gain.value=effectsGain;effects.connect(bus);
+    music.gain.value=musicGain;music.connect(talkover);
+    talkover.gain.value=1 - .63 * voiceGain * speaking;talkover.connect(bus);
     const layer = (lo, hi, playbackRate, q = -2) => {
       const src = ctx.createBufferSource(), gain = ctx.createGain();
       const hp = ctx.createBiquadFilter(), lp = ctx.createBiquadFilter();
@@ -339,7 +450,8 @@ function createAmbience() {
     };
     const t = ctx.currentTime;
     const g = {
-      ctx, bus, master, rumbleCut, limit, ambience, voices: new Set(), next: Object.create(null),
+      ctx, bus, master, rumbleCut, limit, ambience, effects, music, talkover,
+      score:createEntryScore(ctx,music), cueAt:0, nextWheel:0, voices: new Set(), next: Object.create(null),
       beds: {
         air: layer(86, 420, .829), leaves: layer(968, 3473, 1.207),
         creek: layer(417, 2359, .919), mist: layer(1585, 5786, .735),
@@ -362,6 +474,61 @@ function createAmbience() {
       b.lp.frequency.setTargetAtTime(freq, t, .31);
       b.freq = freq;
     }
+  }
+
+  // One moving source for the most audible vehicle. Reuse the local wind
+  // sample for tyre noise, adding a few low engine harmonics underneath.
+  function roadSource(g) {
+    const ctx = g.ctx, tyres = ctx.createBufferSource(), motor = ctx.createOscillator();
+    const tread = ctx.createBiquadFilter(), engine = ctx.createGain(), mix = ctx.createGain();
+    const pan = ctx.createStereoPanner?.();
+    mix.gain.value = 0;
+    mix.channelCount = 1; mix.channelCountMode = 'explicit';
+    tyres.buffer = g.beds.roll.src.buffer; tyres.loop = true;
+    tread.type = 'bandpass'; tread.Q.value = .58; tread.frequency.value = 930;
+    tyres.connect(tread); tread.connect(mix);
+    motor.setPeriodicWave(ctx.createPeriodicWave(new Float32Array(9),
+      new Float32Array([0,.23,.48,.05,.21,.03,.11,.04,.052])));
+    motor.frequency.value = 52; engine.gain.value = .117;
+    motor.connect(engine); engine.connect(mix);
+    if (pan) { mix.connect(pan); pan.connect(g.ambience); }
+    else mix.connect(g.ambience);
+    tyres.start(); motor.start();
+    return {tyres, motor, engine, tread, mix, pan};
+  }
+  function forgetCar(g, fade = 0) {
+    const car = g.car;
+    if (!car) return;
+    const t = g.ctx.currentTime;
+    if (fade) car.mix.gain.setTargetAtTime(0,t,fade/6);
+    car.motor.onended = () => { car.mix.disconnect(); car.pan?.disconnect(); };
+    car.tyres.stop(t + fade); car.motor.stop(t + fade);
+    g.car = null;
+  }
+  function passing(g, t, x, z) {
+    // The collision list already separates the tunnel bores and the deck.
+    // Ignore parked cars and vehicles on the other level of a crossing.
+    let loudest = 0, vehicle = null;
+    if (worldGain && state.traffic) for (const c of state.traffic) {
+      if (!(c.speed > .45) || Math.abs(c.y - state.floor) > 2.65) continue;
+      const dx = c.x - x, dz = c.z - z, d2 = dx * dx + dz * dz;
+      if (d2 > 29 ** 2) continue;
+      const level = (1 - d2 / 29 ** 2) * sat((c.speed-.45)/2.5) *
+        (.57 + .43 * sat(c.speed / 12)) / (1 + .024 * d2);
+      if (level > loudest) { loudest = level; vehicle = c; }
+    }
+    if (!vehicle) return forgetCar(g, .61);
+    const a = g.car || (g.car = roadSource(g));
+    const dx = vehicle.x - x, dz = vehicle.z - z, d = Math.max(1,Math.hypot(dx,dz));
+    const side = (dx * Math.cos(state.yaw) + dz * Math.sin(state.yaw)) / d;
+    const awaySpeed = (vehicle.u * dx + vehicle.v * dz) * vehicle.speed / d;
+    const bus = vehicle.kind === 2, revs = sat(vehicle.speed / 13.1);
+    const pitch = (bus ? 32 : 41) + 24 * revs + .68 * Math.sin(t * 4.3);
+    a.pan?.pan.setTargetAtTime(side * .84,t,.083);
+    a.motor.frequency.setTargetAtTime(pitch * 343 / (343 + awaySpeed),t,.113);
+    a.engine.gain.setTargetAtTime(bus ? .184 : .117,t,.104);
+    a.tread.frequency.setTargetAtTime(470 + revs * 868,t,.134);
+    a.mix.gain.setTargetAtTime(.215 * loudest * (speaking ? .63 : 1),t,.106);
   }
 
   // Distances to the lake and nearby river, then the smaller library fountain.
@@ -399,8 +566,13 @@ function createAmbience() {
     const bike = !ride && !inside && !!state.bike;
     const onGround = state.standing == null || !!state.standing;
     const fast = sat((speed - 1.3) / 5.9);
-    if (t - g.lastMix >= .08) {
+    const extra = state.film ? state.film.duration - 52.6 : 0;
+    const luggage = state.film && !ride && speed > .82 && state.clock >= 41.29 + extra;
+    if (state.film) syncFilm(g, state.clock, extra);
+    else if (state.letter && musicGain) g.score.start('letter');
+    if (t - g.lastMix >= .08 || g.car && !state.traffic) {
       g.lastMix = t;
+      passing(g,t,x,z);
       const a = g.beds, k = t + g.bias;
       const gust = .5 + .23 * Math.sin(.621 * k) + .16 * Math.sin(.224 * k + 1.3) + .079 * Math.cos(1.836 * k);
       const ripple = .92 + .129 * Math.sin(.833 * k) + .061 * Math.cos(2.986 * k);
@@ -409,16 +581,31 @@ function createAmbience() {
       const foliage = winter ? .383 : 1;
       const wind = (winter ? 1.082 : 1) * (1 - .326 * night);
       const roll = bike && onGround ? sat(speed / 5.34) : 0;
-      const vehicle = ride ? .061 + .034 * sat(speed / 15) : inside ? .013 : 0;
+      const rpm = sat(speed / 13.1);
+      const vehicle = ride ? .067 + .057 * rpm : inside ? .013 : 0;
       volume(a.air, t, (.037 + gust * .033) * outside * wind + .023 * roll,
         312 + 158 * gust + 231 * roll, .474);
       volume(a.leaves, t, (.014 + .026 * gust) * outside * foliage * wind,
         2790 + 1350 * gust, .61);
       volume(a.creek, t, g.water * .106 * ripple, 1625 + 573 * ripple, .451);
       volume(a.mist, t, g.water * .071 * (1.803 - ripple), 3584 + 1280 * gust, .43);
-      volume(a.roll, t, .084 * roll + (ride ? .026 : 0),
-        ride ? 543 : 618 + 541 * sat(speed / 9.6), .151);
-      volume(a.cabin, t, vehicle, ride ? 129 + 55 * sat(speed / 19) + 4 * Math.sin(1.65 * k) : 129, .305);
+      volume(a.roll, t, .084 * roll + (ride ? .057 * rpm : 0),
+        ride ? 433 + 453 * rpm : 618 + 541 * sat(speed / 9.6), .151);
+      volume(a.cabin, t, vehicle, ride ? 99 + 81 * rpm + 4 * Math.sin(1.65 * k) : 129, .305);
+    }
+    if (luggage && t >= g.nextWheel) {
+      // Two casters, a quiet roll and occasional joints in the paving.
+      // Keep the spacing independent of the walker’s footfall rhythm.
+      const gap = rand(.78,1.24) * 1.695 / Math.max(speed,1.45);
+      g.nextWheel = t + gap;
+      sound(g,gap+.13,.029,-.34,(noise,ring)=>{
+        noise(0,gap+.13,.19,96,982,.098,gap*1.37);
+        for (const at of [.118,.201]) {
+          noise(at,.116,.57,85,961,.003,.03);
+          ring(at+.008,.108,.126,343,244,.022);
+          noise(at+.01,.086,.22,792,1914,.002,.013);
+        }
+      });
     }
     if (t >= g.nextBird) {
       const day = 1 - night;
@@ -492,14 +679,17 @@ function createAmbience() {
   function showPage() { away = false; focus(); }
   function shutdown(g) {
     g.stopping = true;
+    g.score.stop(.05);
     const t = g.ctx.currentTime;
     const finish = () => {
       pauseVoices(g);
+      forgetCar(g);
       for (const b of Object.values(g.beds)) {
         try { b.src.stop(); } catch (_) {}
         b.src.disconnect(); b.hp.disconnect(); b.lp.disconnect(); b.gain.disconnect();
       }
-      g.ambience.disconnect(); g.bus.disconnect(); g.rumbleCut.disconnect(); g.limit.disconnect(); g.master.disconnect();
+      for (const node of [g.ambience,g.effects,g.music,g.talkover,g.bus,g.rumbleCut,g.limit,g.master])
+        node.disconnect();
       requestState(g, 'close');
     };
     if (g.asleep || g.ctx.state !== 'running' || hidden()) { finish(); return; }
@@ -540,9 +730,25 @@ function createAmbience() {
     focus();
     return true;
   }
-  function mixVolume(world,effects){
-    worldGain=sat(world);effectsGain=sat(effects);
-    if(active)active.ambience.gain.setTargetAtTime(worldGain,active.ctx.currentTime,.034);
+  function voice(on) {
+    speaking = !!on;
+    if (!active) return;
+    if (speaking) hush();
+    active.talkover.gain.setTargetAtTime(1 - .63 * voiceGain * speaking,
+      active.ctx.currentTime, speaking ? .034 : .27);
   }
-  return {enable, update, play, mixVolume, pause};
+  function mixVolume(world, effects, music=1, speech=1) {
+    const quiet = musicGain === 0;
+    worldGain=sat(world);effectsGain=sat(effects);
+    musicGain=sat(music);voiceGain=sat(speech);
+    if (!active) return;
+    const t = active.ctx.currentTime;
+    active.ambience.gain.setTargetAtTime(worldGain,t,.034);
+    active.effects.gain.setTargetAtTime(effectsGain,t,.021);
+    active.music.gain.setTargetAtTime(musicGain,t,.034);
+    voice(speaking);
+    if (!musicGain) active.score.stop(.136);
+    else if (quiet) update(state);
+  }
+  return {enable, update, play, mixVolume, pause, opening, seek, land, voice, landmark, hush};
 }

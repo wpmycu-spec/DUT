@@ -22,7 +22,8 @@ const cameraUI=(()=>{
  const papers=[
   ['暖白','#fff9ec','#153f4d','#56716d','#a04133','#c8b994'],
   ['海蓝','#123e50','#fff6df','#bededc','#efc482','#55818c'],
-  ['胭脂','#fff1e9','#753540','#966765','#ac3746','#dcb7a6']
+  ['胭脂','#fff1e9','#753540','#966765','#ac3746','#dcb7a6'],
+  ['校徽','#fffcf5','#163e56','#426982','#a3352c','#b9bcb7']
  ];
  const capacity=9,roll=[];
  const classSize=30,classActivity='参加南门班照';
@@ -77,7 +78,7 @@ const cameraUI=(()=>{
   else if(mode.stone)wedding.studio();
   screenCanvas.classList.remove('lc-film');
   for(const key of ['top','left','width','height'])screenCanvas.style.removeProperty(key);
-  resize();mirrorTime=-100;shadowPreset=-1;
+  queueResize();mirrorTime=-100;shadowPreset=-1;
   if(!inAlbum())draft=null;
  }
  // The viewfinder and exported frame have the same aspect, even on portrait
@@ -101,7 +102,9 @@ const cameraUI=(()=>{
   Object.assign(screenCanvas.style,style);
   const frame=dom('lc-glass');if(frame)Object.assign(frame.style,style);
   const dpr=min(window.devicePixelRatio||1,quality===0?1.15:quality===2?2:1.6,sqrt(2016000/(w*h)))*renderScale;
-  renderer.setDrawingBufferSize(max(2,round(w*dpr)),max(2,round(h*dpr)),1);
+  const width=max(2,round(w*dpr)),height=max(2,round(h*dpr));
+  if(screenCanvas.width!==width||screenCanvas.height!==height||renderer.getPixelRatio()!==1)
+   renderer.setDrawingBufferSize(width,height,1);
   mode.w=screenCanvas.width;camera.aspect=ratio;camera.updateProjectionMatrix();setU('uLevel',h*dpr);
  }
  function pose(q){
@@ -349,15 +352,18 @@ const cameraUI=(()=>{
   // A line drawing of the flat eaves, central bay and flanking wings of
   // the main building. It also serves as a compact printer's mark.
   const markW=width*(portrait?.102:.085),markL=width*.033;
-  g.save();g.translate(markL,y+strip*.515);g.scale(markW/100,markW/100);
-  g.lineWidth=1.6;g.strokeStyle=ink;g.lineJoin='round';
-  const path=(...p)=>{g.beginPath();g.moveTo(p[0],p[1]);for(let i=2;i<p.length;i+=2)g.lineTo(p[i],p[i+1]);g.stroke()};
-  path(0,24,100,24);path(4,21,96,21);path(6,21,6,-8,32,-8,32,-21,68,-21,68,-8,94,-8,94,21);
-  path(3,-10,31,-10,31,-23,69,-23,69,-10,97,-10);
-  path(28,-19,72,-19);path(30,-15,70,-15);path(30,17,70,17);
-  for(let j=0;j<6;j++)path(33+j*6.8,-14,33+j*6.8,17);
-  for(const a of [11,18,25,75,82,89])for(const b of [-3,5,13])path(a,b,a,b+4);
-  path(50,-23,50,-34);g.fillStyle=seal;g.fillRect(50,-34,11,6);g.restore();
+  if(item.paper===3)universitySeal(g,markL+markW*.5,y+strip*.5,markW);
+  else{
+   g.save();g.translate(markL,y+strip*.515);g.scale(markW/100,markW/100);
+   g.lineWidth=1.6;g.strokeStyle=ink;g.lineJoin='round';
+   const path=(...p)=>{g.beginPath();g.moveTo(p[0],p[1]);for(let i=2;i<p.length;i+=2)g.lineTo(p[i],p[i+1]);g.stroke()};
+   path(0,24,100,24);path(4,21,96,21);path(6,21,6,-8,32,-8,32,-21,68,-21,68,-8,94,-8,94,21);
+   path(3,-10,31,-10,31,-23,69,-23,69,-10,97,-10);
+   path(28,-19,72,-19);path(30,-15,70,-15);path(30,17,70,17);
+   for(let j=0;j<6;j++)path(33+j*6.8,-14,33+j*6.8,17);
+   for(const a of [11,18,25,75,82,89])for(const b of [-3,5,13])path(a,b,a,b+4);
+   path(50,-23,50,-34);g.fillStyle=seal;g.fillRect(50,-34,11,6);g.restore();
+  }
   const textX=markL+markW+width*.024;
   g.strokeStyle=line;g.lineWidth=max(1,width*.0009);
   g.beginPath();g.moveTo(textX-width*.011,y+.224*strip);g.lineTo(textX-width*.011,y+.78*strip);g.stroke();
@@ -481,7 +487,6 @@ const cameraUI=(()=>{
  // Read the WebGL backbuffer immediately after the draw. Only the visible
  // Three.js image is captured. UI, chat and overhead nicknames stay private.
  function takeFrame(){
-  const size=renderer.getSize(new T.Vector2()),dpr=renderer.getPixelRatio();
   const aspect=camera.aspect,level=uniforms.uLevel.value;
   const longSide=thinDevice?1440:1920,area=thinDevice?1740000:3100000;
   const h=min(longSide,longSide/aspect,sqrt(area/aspect));
@@ -496,7 +501,10 @@ const cameraUI=(()=>{
    const g=cv.getContext('2d',{alpha:false});if(!g)throw Error('2D canvas');
    g.drawImage(screenCanvas,0,0,cv.width,cv.height)
   }finally{
-   renderer.setDrawingBufferSize(size.x,size.y,dpr);setU('uLevel',level);
+   // Keep the just-exposed frame visible through JPEG encoding and
+   // review. The next live view owns the return to preview resolution.
+   queueResize();if(active())mode.layout=null;
+   setU('uLevel',level);
    camera.aspect=aspect;camera.updateProjectionMatrix()
   }
   return cv
@@ -516,7 +524,7 @@ const cameraUI=(()=>{
   busy=true;
   try{
    const raw=takeFrame(),place=inStudio()?'南门 · 连理':todayPlace();
-   const item={id:++serial,place,date:dateCode(new Date()),text:defaultWords(),paper:inStudio()&&pairStyles(mode.style)?2:0,
+   const item={id:++serial,place,date:dateCode(new Date()),text:defaultWords(),paper:inStudio()&&pairStyles(mode.style)?2:inStudio()&&mode.style==='grad'?3:0,
     title:inStudio()?themes[mode.style][1]:active()?selfStyle():place};
    const frame=printFrame(item,raw);
    item.print=encodeImage(frame);item.raw=encodeImage(raw,.961);

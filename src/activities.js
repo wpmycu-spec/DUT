@@ -111,6 +111,7 @@ function doInteract(index=0){
  }
 }
 function startActivity(a){
+ toursUI.dismiss();
  if(mode)resetActivity();
  closePage();hideChat();freeMouse.release();releaseMotion();endQuarrel();
  walker.gesture='';mode=a;a.began=elapsed;
@@ -143,7 +144,10 @@ function rotateActivity(dx,dy){
  if(activityModule()?.rotate?.(dx,dy))return true;
  if(m.kind==='bus'){m.dx=clamp(m.dx-dx,-2.79,2.46);m.dy=clamp(m.dy+dy,-.52,.45);return true}
  if(['kitty','lab','sit','debate','model'].includes(m.kind)){
-  m.turn=clamp((m.turn||0)-dx,m.kind==='debate'?-.66:-2.01,m.kind==='debate'?.66:2.01);
+  // Keep the orbit on the open side of a seat, clear of the backrest
+  // and of the retaining wall immediately behind the east stands.
+  const limit=m.kind==='debate'?.66:m.kind==='sit'?1.45:2.01;
+  m.turn=clamp((m.turn||0)-dx,-limit,limit);
   m.tilt=clamp((m.tilt||0)-dy,-.19,.9);return true
  }
  return true;

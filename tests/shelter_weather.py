@@ -1,0 +1,115 @@
+"""Check the actual WebGL precipitation shader in a private build.
+
+Run python3 -B tests/shelter_weather.py. Render just one flake on black
+and sample the brightest red channel while crossing each roof line.
+"""
+from pathlib import Path
+from tempfile import TemporaryDirectory
+import sys
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'tools'))
+from playwright.sync_api import sync_playwright
+import build, view
+
+PROBE = r"""
+window.weatherProbe=()=>{
+ const sceneP=new T.Scene(),cam=new T.PerspectiveCamera(55,1,.06,60);
+ const rt=new T.WebGLRenderTarget(48,48);
+ const attr=new T.Float32BufferAttribute([0,0,0],3);
+ const point=new T.Points(new T.BufferGeometry().setAttribute('position',attr),floating.material);
+ const pixels=new Uint8Array(48*48*4), frac=x=>x-Math.floor(x);
+ point.frustumCulled=false;sceneP.add(point);
+ renderer.setRenderTarget(rt);renderer.setClearColor(0,1);
+ setU('uTime',0);setU('uLevel',512);
+ season=3;night=0;indoor='';setU('uSeason',3);setU('uNight',0);
+ // At t=0 undo the shader's wind offset and wrap the requested world
+ // position back into the same 37 x 19 x 37 m cell as the seeded points.
+ function energy(eye,target){
+  const z=frac(target[2]/37);
+  const x=frac((target[0]-.8*Math.sin(z*111))/37);
+  attr.setXYZ(0,x,frac(target[1]/19),z);attr.needsUpdate=true;
+  cam.position.set(...eye);cam.lookAt(...target);point.visible=driftVisible(cam.position);
+  renderer.clear();renderer.render(sceneP,cam);renderer.readRenderTargetPixels(rt,0,0,48,48,pixels);
+  let peak=0;
+  for(let i=0;i<pixels.length;i+=4)peak=Math.max(peak,pixels[i]);
+  return peak
+ }
+ const f=B.frame(-379.75,-339.5,-.923,B.g(-363,-324));
+ const pv=z=>f.wp([0,2.41,z]);
+ const h=B.frame(-1.86,19.19,.0091,B.g(-2,25)+1.19);
+ const hall=z=>h.wp([0,1.69,z]);
+ const t=boyuanTube;
+ const cases={
+  pavilion:[pv(0),pv(2.1),pv(4.8)],
+  outside:[pv(5.7),pv(1.7),pv(8.7)],
+  hall:[hall(-2.7),hall(-5.2),hall(6.6)],
+  doors:[hall(3.1),hall(-2.2),hall(6.5)],
+  portico:[hall(8.4),hall(2.6),hall(10.9)]
+ };
+ const stable={
+  eave:[3.15,3.28,3.31,3.44].map(z=>energy(pv(z),pv(7.0))),
+  door:[-.2,0,.2,5.3,5.8].map(z=>energy(hall(z),hall(8.6)))
+ };
+ for(const sign of [1,-1]){
+  const portal=(d)=>{
+   const s=sign>0?t.north+d:t.south-d;
+   const [x,z]=t.pt(s,5);
+   return [x,t.grade(s)+1.5,z]
+  };
+  for(const d of [-2,2])cases['portal'+sign+':'+d]=[portal(d),portal(6),portal(-6)];
+  stable['threshold'+sign]=[-2,-1,0,1,2].map(z=>energy(portal(z),portal(-6)));
+ }
+ const peak=Object.fromEntries(Object.entries(cases).map(([k,[eye,inP,outP]])=>[k,[energy(eye,inP),energy(eye,outP)]]));
+ const fade=[21,23,25,27,29,31,33].map(y=>{
+  const p=new T.Vector3(0,y+terrain(0,0),0);
+  return driftVisible(p)?uniforms.uDriftClip.value.w:0;
+ });
+ const fireflies=[0,.05,.1,.2,.3,.4].map(t=>{
+  season=1;night=t;
+  return driftVisible(cam.position)?uniforms.uDriftClip.value.w:0;
+ });
+ const err=renderer.getContext().getError();
+ renderer.setRenderTarget(null);rt.dispose();point.geometry.dispose();
+ return {peak,stable,fade,fireflies,err};
+};
+"""
+
+
+def main():
+    with TemporaryDirectory() as d, sync_playwright() as pw:
+        html = Path(d) / 'shelter.html'
+        build.build(True, dest=html)
+        source = html.read_text(encoding='utf-8')
+        token = 'window.onload=()=>initWorld'
+        assert source.count(token) == 1
+        html.write_text(source.replace(token, PROBE + token), encoding='utf-8')
+        browser = view.launch(pw, 'soft')
+        server, url = view.local_preview(html)
+        try:
+            page = browser.new_page(viewport={'width': 640, 'height': 480})
+            errors = []
+            page.on('pageerror', lambda m: errors.append(str(m)))
+            page.on('console', lambda m: errors.append(m.text[:1400]) if m.type == 'error' else None)
+            page.route('**/*', lambda r: r.continue_() if r.request.url == url else r.abort())
+            page.goto(url, timeout=150000)
+            page.wait_for_function("window.ready || window.error", timeout=240000)
+            if page.evaluate("window.error"):
+                raise RuntimeError(page.evaluate("window.error"))
+            report = page.evaluate("weatherProbe()")
+            assert not errors, errors
+            assert report['err'] == 0
+            for name, (inner, outer) in report['peak'].items():
+                assert inner == 0 and outer > 70, (name, inner, outer)
+            for name, samples in report['stable'].items():
+                assert min(samples) > 70 and max(samples) - min(samples) <= 8, (name, samples)
+            for values in (report['fade'][::-1], report['fireflies']):
+                assert values[0] == 0 and values[-1] == 1, values
+                assert all(a < b for a, b in zip(values, values[1:])), values
+            print('PASS shelter and portal weather', report['peak'], report['stable'])
+        finally:
+            browser.close()
+            server.shutdown()
+            server.server_close()
+
+
+if __name__ == '__main__':
+    main()

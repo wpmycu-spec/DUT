@@ -61,11 +61,12 @@ def campus_shell(page):
                                        "getMaxAnisotropy:()=>16},setSize(){},setPixelRatio(){}};", 1)
     return clean.replace(startup, """
       prepareStationery();profile.audio=false;profile.name='新生';profile.enrolled=true;profile.arrived=true;
-      activeScene='walk';bindCampusEvents();
+      activeScene='walk';bindCampusEvents();window.campusConnect();
       dom('prologue').hidden=true;dom('prologue').style.display='none';
       window.profile=profile;window.page=dom('page');window.reopen=()=>openPage('bridgegame');
       window.net=net;window.me=profile;window.alerts=[];
-      indoor='lab';roomOrigin='lab';walker.x=5100;walker.z=4;walker.y=0;
+      // Room metadata is normally installed by the skipped 3-D build.
+      rooms={lab:{}};indoor='lab';roomOrigin='lab';walker.x=5100;walker.z=4;walker.y=0;
       scanActivities();
       const start=Array.from(dom('also').querySelectorAll('button')).find(e=>e.textContent.includes('连理造桥赛'));
       if(!start)throw Error('Bridge activity missing in the mechanics lab');

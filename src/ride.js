@@ -176,16 +176,16 @@ async function buildRide(B,checkpoint) {
     g.fillText('D U T',129,213);
   });
   if(checkpoint)await checkpoint(0.08);
-  const booklet=texture(900,588,(g,w,h)=>{
+  function drawGuide(g,w,h,alumni=false){
     g.fillStyle='#f8f1dc';g.fillRect(0,0,w,h);
-    g.fillStyle='#1f4d72';g.fillRect(0,0,112,h);
+    g.fillStyle=alumni?'#8e3636':'#1f4d72';g.fillRect(0,0,112,h);
     g.fillStyle='#a73e35';g.fillRect(113,0,8,h);
     g.fillStyle='#dbbd7c';g.fillRect(122,0,3,h);
     g.save();g.translate(66,550);g.rotate(-HALF);g.font='bold 18px Arial';
     g.fillStyle='#efe6c6';g.fillText('DALIAN    UNIVERSITY    OF    TECHNOLOGY',0,0);g.restore();
     g.fillStyle='#244a69';g.font='64px STXingkai, KaiTi, serif';g.fillText('大连理工大学',173,102);
-    g.fillStyle='#174461';g.font='bold 89px "Microsoft YaHei",sans-serif';g.fillText('新生报到指南',170,253);
-    g.fillStyle='#8a4b34';g.font='24px Georgia';g.fillText('LINGSHUI   /   FRESHMAN GUIDE',178,315);
+    g.fillStyle='#174461';g.font='bold 89px "Microsoft YaHei",sans-serif';g.fillText(alumni?'凌水毕业纪念册':'新生报到指南',170,253);
+    g.fillStyle='#8a4b34';g.font='24px Georgia';g.fillText(alumni?'LINGSHUI   /   CLASS ALBUM':'LINGSHUI   /   FRESHMAN GUIDE',178,315);
     g.fillStyle='#ae895b';g.fillRect(178,345,390,3);
     // The central school block and recessed wings.
     for(let j=-2;j<=2;j++){
@@ -199,13 +199,14 @@ async function buildRide(B,checkpoint) {
     g.fillStyle='#1b3b51';g.fillRect(447,531,144,57);
     g.fillStyle='#dccead';g.fillRect(437,526,164,8);
     magnolia(g,806,142,1.67,'#f7e5be');
-  });
+  }
+  const booklet=texture(900,588,drawGuide);
   // The small north-up navigator uses the same streets as the window view.
   // Draw the base once, then move a single decal instead of uploading a
   // 784×380 texture whenever the passenger turns their head.
   const dashX=x=>438+.691*x,dashZ=z=>-19+.651*z;
   if(checkpoint)await checkpoint(0.17);
-  const nav=texture(784,380,(g,w,h)=>{
+  function drawNav(g,w,h,alumni=false){
     g.fillStyle='#192c37';g.fillRect(0,0,w,h);
     // All measurements below are game-space metres, never device GPS.
     g.lineCap='round';g.lineJoin='round';
@@ -235,14 +236,26 @@ async function buildRide(B,checkpoint) {
     g.fillStyle='#f4c078';g.beginPath();g.arc(endX,endY,12,0,TAU);g.fill();
     g.fillStyle='#11242e';g.fillRect(0,0,296,h);g.fillRect(0,0,w,44);
     g.fillStyle='#bacfd3';g.font='bold 17px Arial';g.fillText('D U T   /   L I N G S H U I',34,29);
-    g.fillStyle='#79c6b7';g.font='bold 27px "Microsoft YaHei"';g.fillText('新生报到',36,126);
+    g.fillStyle='#79c6b7';g.font='bold 27px "Microsoft YaHei"';g.fillText(alumni?'校友返校':'新生报到',36,126);
     g.fillStyle='#edeede';g.font='bold 35px "Microsoft YaHei"';g.fillText('大连理工大学',33,187);
     g.fillStyle='#a0bbc4';g.font='24px "Microsoft YaHei"';g.fillText('凌水校区 · 西南门',36,228);
     stroke([[38,308],[244,308]],'#80c8b9',4);
     g.fillStyle='#d9d6be';g.font='bold 14px Arial';g.fillText('N',736,26);
     for(let i=0;i<4;i++)g.fillRect(640+10*i,28-4*i,5,6+4*i);
-  });
-
+  }
+  const nav=texture(784,380,drawNav);
+  let past=false;
+  // Repaint only the two physical props when switching stories. The
+  // windscreen and door reflect these same textures.
+  function edition(alumni){
+    if(past===alumni)return;
+    past=alumni;
+    for(const [tex,draw] of [[booklet,drawGuide],[nav,drawNav]]){
+      const {image}=tex,g=image.getContext('2d');
+      g.save();draw(g,image.width,image.height,past);g.restore();
+      tex.needsUpdate=true;
+    }
+  }
 
   // Small artistic mirror inserts avoid two extra world renders per frame.
   function mirrorGlass(interior) {
@@ -686,6 +699,6 @@ async function buildRide(B,checkpoint) {
     rearMirror.offset.x=.065+shift+sway*.247*seat;
     lastTime=t;lastYaw=yaw;
   }
-  return {root,update};
+  return {root,update,edition};
 }
 

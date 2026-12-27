@@ -202,7 +202,7 @@ def server():
     src = ROOT / "src"
     styles = "\n".join((src / name).read_text(encoding="utf-8") for name in ("base.css", "focus.css"))
     library = (ROOT / "assets" / "three.min.js").read_text(encoding="utf-8")
-    names = ("core", "cycling", "avatar", "west", "rooms", "icons", "focus", "network")
+    names = ("core", "cycling", "avatar", "west", "rooms", "fifth", "icons", "focus", "network")
     source = "\n".join((src / (name + ".js")).read_text(encoding="utf-8-sig") for name in names)
     script = "!" + library + ';\n(()=>{"use strict";const WORLD={dem:{h:"",far:""}};\n' + source + SHELL + "\n})();"
     page = """<!DOCTYPE html><meta charset="UTF-8"><style>""" + styles + """
@@ -353,15 +353,15 @@ def run():
 
         try:
             standalone = client(393)
-            assert standalone.evaluate("qa.entrances()") == 13 * 8
-            assert standalone.evaluate("qa.cycle()") == {"groups": 13, "ticks": 1, "thinDevice": True}
+            assert standalone.evaluate("qa.entrances()") == 16 * 8
+            assert standalone.evaluate("qa.cycle()") == {"groups": 16, "ticks": 1, "thinDevice": True}
             solo(standalone)
             standalone.context.close()
             first = client()
-            assert first.evaluate("qa.entrances()") == 13 * 8
-            print("PASS  13 first-person entry views, eight eye heights, desktop and compact")
-            assert first.evaluate("qa.cycle()") == {"groups": 13, "ticks": 1, "thinDevice": False}
-            print("PASS  two visits to 13 interiors, desktop and compact texture release, no idle animation")
+            assert first.evaluate("qa.entrances()") == 16 * 8
+            print("PASS  16 first-person entry views, eight eye heights, desktop and compact")
+            assert first.evaluate("qa.cycle()") == {"groups": 16, "ticks": 1, "thinDevice": False}
+            print("PASS  two visits to 16 interiors, desktop and compact texture release, no idle animation")
             both(first, client(), host)
         finally:
             browser.close()

@@ -45,8 +45,8 @@ a{color:var(--teal)}
 .notice.leave{opacity:0;transform:translateY(-6px);transition:.35s}
 @keyframes rise{from{opacity:0;transform:translateY(12px)}}
 @keyframes fadeIn{from{opacity:0}}
-@keyframes flash{from{opacity:1}to{opacity:0}}
-#flash{position:absolute;inset:0;pointer-events:none;opacity:0;z-index:6;background:#fff}
+@keyframes flash{from{opacity:.36}to{opacity:0}}
+#flash{position:absolute;inset:0;pointer-events:none;opacity:0;z-index:6;background:radial-gradient(ellipse,transparent 48%,#ffe9c9)}
 #flash.fire{animation:flash .31s ease-out}
 @media(max-width:700px),(max-height:520px){:root{--l:max(12px,env(safe-area-inset-left));--r:max(12px,env(safe-area-inset-right));--t:max(11px,env(safe-area-inset-top));--b:max(12px,env(safe-area-inset-bottom))}body{font-size:14px}.row{gap:7px}.quiet{padding:9px 13px;font-size:13px}.soundKey{padding:9px}.gilded,.primary,.minor,.hollow,.danger{font-size:14px;padding:10px 16px}.small{min-height:32px;font-size:13px;padding:6px 10px}.notice{font-size:13px;padding:8px 13px}input{font-size:16px}}
-@media(prefers-reduced-motion:reduce){*,*::before,*::after{animation-duration:.01ms!important;transition-duration:.01ms!important}}
+@media(prefers-reduced-motion:reduce){*,*::before,*::after{animation-duration:.01ms!important;transition:none!important}}

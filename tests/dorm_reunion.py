@@ -80,7 +80,10 @@ def without_campus(page):
         info:{render:{calls:0,triangles:0}}};"""
     result, count = re.subn(r"const renderer=new T\.WebGLRenderer.*?;", renderer, source, count=1)
     assert count == 1
-    return result
+    # The first walk frame now draws on arrival. No exterior ground mask
+    # exists in this dorm-only harness. Keep real grass in the WebGL run.
+    return result.replace('renderScale=1;quality=1;joinCampus=false;',
+                          'visualOptions.meadows=false;renderScale=1;quality=1;joinCampus=false;')
 
 
 @contextlib.contextmanager

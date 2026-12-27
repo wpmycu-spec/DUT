@@ -38,7 +38,8 @@ function openTrip(){
   <div class="pref-stack">${sw('autoQuality','自动调节画质')}${sw('statsView','漫游时显示帧率')}</div>
   <h3>报到与视角</h3><div class="pref-stack">
   ${ride||!arrivalFilm.full?'':switchRow('fullRide','全程跟车','沿凌水路连续行驶，约 1 分 24 秒。关闭后播放 53 秒短片。',profile.fullRide,'tripToggle')}
-  ${sw('still','减弱晃动与转镜')}${sw('audio','开启游戏声音')}${sw('subtitles','显示报到字幕')}
+  ${sw('still','减弱晃动与转镜')}${sw('audio','开启游戏声音')}
+  ${settingRange('volMusic')}${settingRange('volVoice')}${sw('subtitles','显示报到字幕')}
   ${settingRange('subtitleSize')}${settingRange(touched?'touchSensitivity':'sensitivity')}${settingRange('verticalSense')}
   </div>
   <p>进入校园后，在手册的「设置与帮助」里还能调按键、骑行、视野、人流和各项音量。</p>
@@ -73,7 +74,10 @@ function quickAction(cmd,v,el){
 function bindLaunch(){
  const d=dom('beforeTrip');
  d.addEventListener('cancel',e=>{e.preventDefault();closeTrip()});
- d.addEventListener('input',e=>{if(e.target.dataset.tune)setDial(e.target)});
+ d.addEventListener('input',e=>{
+  if(e.target.dataset.tune)setDial(e.target);
+  if(e.target.dataset.tune==='volMusic'&&activeScene==='intro')unlockAudio()
+ });
  d.addEventListener('change',e=>{if(e.target.dataset.tune)saveProgress()});
  d.addEventListener('click',e=>{
   if(e.target!==d)return;

@@ -294,7 +294,7 @@ function* assembleShuyang(B){
       }
     }
   }
-  for(const [i,x] of [-69.611,-38.19,14.915,39.411,67.17,95.133,120.372,152.73,181.921,209.813,238.95,275.022,304.222,332.32,361.673,392.37].entries()) {
+  for(const [i,x] of [-73.011,-38.19,14.915,39.411,67.17,95.133,120.372,152.73,181.921,209.813,238.95,275.022,304.222,332.32,361.673,392.37].entries()) {
     if(x>-42)tallLamp(x,-1,i%3===1);
     // In both side views from BC04 the library lamps stand between
     // ginkgos, inboard of the lamps on the opposite side of the road.
@@ -305,30 +305,41 @@ function* assembleShuyang(B){
   function blade(x,offset,name,roman,sideRoad,roadPinyin) {
     const a=frame(x,offset);
     const post=frame(x,offset,HALF);
-    a.block(0,0,.286,.286);
-    a.box(0,1.749,0,.238,3.516,.227,'#b5b5b0');
-    a.box(0,.092,0,.378,.218,.367,'#99978e');
-    metal(a,0,.225,0,.288,.096,.275,'#7c888d');
-    metal(a,0,3.589,0,.274,.157,.266,'#12518c');
-    a.face([[-.132,3.655,.129],[.133,3.655,.129],[0,3.833,.129]],'#175699','metal');
-    a.face([[.133,3.655,-.129],[-.132,3.655,-.129],[0,3.833,-.129]],'#175699','metal');
-    for(const s of both)a.beam([s*.134,3.653,0],[0,3.823,0],.271,.025,'#21578d');
-    function tablet(b,y,txt,py,dir){
-      const x=1.275;
-      metal(b,x,y,0,2.187,.612,.082,'#165299');
-      for(const h of [-.218,.218]){
-        metal(b,.167,y+h,0,.125,.081,.074,'#909999');
-        metal(b,0,y+h,0,.261,.055,.249,'#879292');
+    // The face in campus-shuyang-road.jpg is about 522 × 145. A flush
+    // full-height coupler, three countersunk bolts, blue finial and a
+    // short recessed dark band are visible between the ginkgo shadows.
+    a.block(0,0,.326,.326);
+    const stem=sideRoad?2.082:2.426;
+    a.box(0,stem*.5,0,.316,stem,.307,'#e6e5de');
+    a.box(0,.092,0,.398,.218,.387,'#99978e');
+    metal(a,0,.225,0,.334,.096,.329,'#7c888d');
+    const steel='#aaa8a0',enamel='#114c9c';
+    metal(a,0,sideRoad?2.841:3.013,0,.322,sideRoad?1.518:1.174,.318,steel);
+    metal(a,0,3.638,0,.272,.082,.269,'#354348');
+    metal(a,0,3.875,0,.344,.395,.34,'#155397');
+    for(const s of both){
+      metal(a,0,(stem+.28)*.5,s*.154,.201,stem-.28,.006,'#edf0ed');
+      for(const h of [2.783,3.3]){
+        for(const u of [-.092,.064])a.oval(u,h,s*.16,.009,.009,.003,'#625f55','metal',6);
       }
+    }
+    function tablet(b,y,txt,py,dir){
+      const x=1.342;
+      metal(b,x,y,0,2.187,.607,.073,enamel);
+      metal(b,.205,y,0,.09,.609,.085,'#bfbbb3');
+      for(const h of [-.215,0,.215])for(const s of both)
+        b.oval(.191,y+h,.044*s,.014,.014,.006,'#696762','metal',7);
       for(const t of [0,PI]){
         const q=b.frame(x,0,t);
-        q.sign(0,y+.077,.055,.963,.321,txt,cream,null,0,'sans');
-        q.sign(0,y-.181,.055,1.149,.157,py,white,null,0,'sans');
+        q.sign(0,y+.082,.047,.927,.301,txt,cream,null,0,'sans');
+        q.sign(.027,y-.181,.047,.979,.109,py,white,null,0,'sans');
         for(const s of both){
           const i=s*(t===0?1:-1);
-          q.sign(s*.773,y+.078,.052,.208,.199,dir>0?(i>0?'东':'西'):(i>0?'北':'南'),white);
-          q.sign(s*.837,y-.184,.052,.363,.128,dir>0?(i>0?'EAST':'WEST'):(i>0?'NORTH':'SOUTH'),white);
-          for(const v of both)q.beam([1.007*s,y+.079,.052],[.944*s,y+.079+v*.134,.052],.018,.015,cream);
+          const chinese=dir>0?(i>0?'东':'西'):(i>0?'北':'南');
+          const english=dir>0?(i>0?'EAST':'WEST'):(i>0?'NORTH':'SOUTH');
+          q.sign(s*.76,y+.076,.047,.185,.19,chinese,white);
+          q.sign(s*.741,y-.181,.047,dir>0?.289:.346,.107,english,white,null,0,'sans');
+          for(const v of both)q.beam([.999*s,y+.087,.047],[.944*s,y+.087+v*.144,.047],.019,.012,cream);
         }
       }
     }

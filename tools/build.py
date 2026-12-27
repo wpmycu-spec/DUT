@@ -9,18 +9,27 @@ import argparse
 import base64
 import json
 import re
+from xml.etree import ElementTree
 
 root = Path(__file__).resolve().parent.parent
 src, assets, review, target = (root / name for name in ("src", "assets", "review", "云游大工"))
 modules = """core atlas shading sight grading maincourt teaching extra libraries xishan sports lake
-wedding rooms fifth life avatar cats ride audio land blocks groves shrubs render streets content
+wedding rooms fifth life avatar cats ride score audio land blocks groves shrubs render streets content
 mobility dorms west shops shuyang southroad westwing academic avenue terraces arrival guards
 quad bus pointer cycling roommates east courts shilin training""".split()
-game = """icons bindings player network map school awards creator catcalling activities ui
+game = """icons bindings player network map school awards walkcard walkprint tours creator catcalling activities ui
 diary story focus letters dayticket day catclub events camera bridgegame transfer socialui offline monitor launch curriculum takeaway main""".split()
-styles = """activities base book bridgegame camera creator events focus hud intro roommates social day curriculum""".split()
+styles = """activities base book bridgegame camera creator events focus hud intro roommates social day curriculum tours""".split()
 sounds = ["audio/lake"] + ["voices/" + name for name in
                           "bell case duet1 duet2 duet3 kitty main welcome xi".split()]
+sounds += ["voices/arrival/" + name for name in """
+    letter return sept look couple match along dorm supper stop paper luggage hello
+    years stone picture lian road window dinner busstop late fast reunion back
+""".split()]
+
+sounds += ["voices/walk/tour_" + name for name in """
+    west main one xi ginkgo five south shui track bo lake bridge ling
+""".split()]
 
 
 def read(path):
@@ -72,6 +81,12 @@ def build(dev=False, dest=None, *, street=False):
             raise ValueError("CSS files and build manifest differ")
         html = html.replace("/*STYLE*/", "\n".join(read(src / (k + ".css")) for k in styles))
         html = html.replace("%%CAMPUS_POSTCARD%%", uri(assets / "postcard.webp", "image/webp"))
+        # Reuse the original vector outline in keepsakes without loading an
+        # external image or racing an asynchronous SVG decode on mobile.
+        seal = ElementTree.parse(assets / 'dut-seal.svg').getroot()
+        if len(seal) != 1 or seal[0].tag != '{http://www.w3.org/2000/svg}path':
+            raise ValueError("Expected one outline in dut-seal.svg")
+        script += "const DUT_SEAL=" + json.dumps(seal[0].attrib['d']) + ";\n"
         voices = {Path(k).name: uri(assets / (k + ".mp3"), "audio/mpeg") for k in sounds}
         script += "const CAMPUS_VOICE=" + json.dumps(voices, separators=(",", ":")) + ";\n"
         script += "".join(code(name) for name in game)

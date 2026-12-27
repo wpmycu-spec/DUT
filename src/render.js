@@ -332,6 +332,11 @@ function gaze(x,y,z,tx,ty,tz,fov=60){
 }
 function actualRender(dt=.016,force=false,opts={}){
  let p=camera.position;
+ // Preserve space for the dashboard and close indoor interactions. Outside,
+ // a fixed 18 cm near plane gives four times the former depth precision at
+ // the far end of a street. Avoid continuously varying it with head bob.
+ const near=opts.ride?.08:indoor?.065:.18;
+ if(camera.near!==near){camera.near=near;camera.updateProjectionMatrix()}
  if(season===3&&!indoor&&!winterField.value&&B.winterShore)winterField.value=winterIce(B.winterShore);
  cloudDrift();
  porchLights.update(p);
@@ -341,8 +346,7 @@ function actualRender(dt=.016,force=false,opts={}){
  if(!indoor&&night>0)bakeStreetLight();
  let ctx={camera,night,season,x:p.x,z:p.z,h:p.y,indoor,...opts};
  for(let t of ticks)t(elapsed,dt,ctx);
- floating.visible=!indoor&&p.y<terrain(p.x,p.z)+32&&(season!==1||night>0)&&
-  !(typeof boyuanTube!=='undefined'&&boyuanTube.inside(p.x,p.z,p.y));
+ floating.visible=driftVisible(p);
  sky.visible=!indoor;
  if(meadow)meadow.mesh.visible=false;
  hedgeTips.hide();
