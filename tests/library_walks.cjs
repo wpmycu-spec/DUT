@@ -4,21 +4,22 @@
 const fs=require('node:fs'),vm=require('node:vm'),path=require('node:path'),assert=require('node:assert/strict');
 const root=path.resolve(__dirname,'..');
 const env={
+  window:{scheduler:{yield:async()=>{}}},performance,
   THREE:require(path.join(root,'assets/three.min.js')),
   WORLD:JSON.parse(fs.readFileSync(path.join(root,'assets/world.json'),'utf8')),
   atob:s=>Buffer.from(s,'base64').toString('latin1'),
   profile:{walked:0,cycled:0,pace:4.9},elapsed:0,indoor:'',guards:[],
   navigator:{maxTouchPoints:0},matchMedia:()=>({matches:false})
 };
-const src=['core','grading','arrival','maincourt','libraries','mobility','cycling','player','activities']
+const src=['core','grading','arrival','maincourt','libraries','mobility','cycling','player','activities','map']
   .map(name=>fs.readFileSync(path.join(root,'src',name+'.js'),'utf8')).join('\n');
-const {walker,pressed,floorAt,passable,travelSteps,interacts,benchSpots,south,north,east,west,seat}=vm.compileFunction(src+`
+const {walker,pressed,floorAt,passable,travelSteps,interacts,benchSpots,south,north,east,west,walkPath,canWalkSegment,seat}=vm.compileFunction(src+`
   fitStreetGrades();indexCampusRoads();
   buildMainCourt(B);buildLibraries(B);
   const south=B.frame(4,234,0,B.g(4,234)),north=south.frame(0,-66.38,PI);
   const east=B.frame(-925,-470,1.345,B.g(-925,-470)),west=east.frame(0,-51.174,PI);
   startActivity=m=>{mode=m};
-  return {walker,pressed,floorAt,passable,travelSteps,interacts,benchSpots,south,north,east,west,
+  return {walker,pressed,floorAt,passable,travelSteps,interacts,benchSpots,south,north,east,west,walkPath,canWalkSegment,
     seat:b=>{takeSeat(b);const s=mode.spot;mode=null;return s}};
 `,Object.keys(env))(...Object.values(env));
 const routes=[];
@@ -107,3 +108,28 @@ for(const {door,path,ascending} of routes){
 }
 assert(peak<.287,'skipped tread');
 console.log('PASS',walks,'library walks,',distance.toFixed(1),'metres,',samples,'samples,',spots.length,'seats, peak step',peak.toFixed(3));
+
+// Check the in-game navigator independently of the hand-picked walking lines.
+async function verifyNavigator(){
+  for(const [frame,x,z,entry] of [
+    [north,1,6,'伯川图书馆 · 北门'],[south,1,24,'伯川图书馆 · 南门'],
+    [east,6,49,'令希图书馆 · 东门'],[west,1,17,'令希图书馆 · 西门']
+  ]){
+    const [u,v]=frame.pt(x,z),door=interacts.find(i=>i.label===entry);
+    for(const reverse of [false,true]){
+      let from={x:u,z:v,floor:floorAt(u,v)},to={x:door.x,z:door.z,floor:floorAt(door.x,door.z)};
+      if(reverse)[from,to]=[to,from];
+      const list=await walkPath(from,to,0);
+      assert(list?.length,'no navigation path '+entry);
+      let last=from,y=from.floor;
+      for(const pos of list){
+        y=canWalkSegment(last.x,last.z,y,pos.x,pos.z);
+        assert(Number.isFinite(y),entry+' invalid segment '+[pos.x,pos.z]);
+        last=pos;
+      }
+      assert(Math.hypot(to.x-last.x,to.z-last.z)<.01,'path ended early '+entry);
+    }
+  }
+  console.log('PASS library navigation, four entrances in both directions');
+}
+verifyNavigator().catch(e=>{console.error(e);process.exitCode=1});
