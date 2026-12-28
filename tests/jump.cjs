@@ -107,6 +107,34 @@ for(const stop of [0,.41]){
  }
  assert(p.grounded&&passable(p.x,p.z,.284,p.floor));
 }
+// Losing speed above a glancing rail or a pair of rails used to snap the
+// walker more than half a metre in one frame. Include a solid upright
+// close to one edge, where the shortest possible step would clip a corner.
+const lanes=B.frame(480,-770,0,100);
+lanes.step(0,0,140,32,0);
+lanes.block(0,0,15,.202,.006,.703);
+lanes.block(25,0,15,.202,.01,.694);
+lanes.block(25,-.36,15,.141,-.03,.64);
+lanes.block(50,0,15,.202,.01,.694);
+lanes.block(50,-.36,.29,.141,-.03);
+for(const [x,z,yaw,dt,stop,side] of [
+ [0,.4,1.24,1/30,.41,false],
+ [25.51458,.57194,-1.21913,1/120,.49,true],
+ [50.194146,1.124186,-.137908,1/60,.52,false]
+]){
+ placeWalker(480+x,-770+z,yaw);
+ game.sprint(true);pressed.add('KeyW');hopUp();
+ let crossed=false;
+ for(let t=0;t<1.2&&!p.grounded;t+=dt){
+  if(t>stop){pressed.clear();if(side)pressed.add('KeyA')}
+  const a=p.x,b=p.z;
+  travelSteps(dt);
+  assert(Math.hypot(p.x-a,p.z-b)<=dt*8.4+.001,'jump pulled the player back on landing');
+  assert(passable(p.x,p.z,.284,p.floor,p.jump),'stepped through a post');
+  if(p.jumpFrom)crossed=true;
+ }
+ assert(crossed&&p.grounded&&!p.jumpFrom&&passable(p.x,p.z,.284,p.floor),'rail landing');
+}
 // A level change or teleport midway over a post must discard its old landing.
 placeWalker(518,-818,0);
 pressed.add('KeyW');hopUp();

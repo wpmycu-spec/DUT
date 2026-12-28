@@ -190,6 +190,23 @@ function hopUp(){
  if(!p.grounded||p.bike||p.fly||mode||panelKey)return;
  p.jump=.001;p.vy=4.15;p.grounded=false;p.gesture='';soundCue('jump')
 }
+// Only for a heel caught on descent. Scan once for nearby footing, not
+// just the nearest edge of a single rail: there may be a post behind it.
+function hurdleLanding(p,h,top){
+ let best=1.02,goal;
+ for(let i=0;i<16;i++){
+  const u=sin(i*PI/8),v=cos(i*PI/8);
+  let y=h;
+  for(let d=.036;d<best;d+=.074){
+   const x=p.x+u*d,z=p.z+v*d,next=floorAt(x,z,y);
+   // The extra 3 mm cover a rounded corner between two 74 mm samples.
+   if(next>y+.288||next<y-1.65||!passable(x,z,.287,y,top)||B.traffic?.blocked(x,z,.27,0,next))break;
+   if(passable(x,z,.284,y)){best=d;goal={x,z};break}
+   y=next
+  }
+ }
+ return goal
+}
 function travelSteps(dt){
  const p=walker;
  const run=sprintLock;
@@ -232,11 +249,11 @@ function travelSteps(dt){
   const steps=max(1,Math.ceil(hypot(dx,dz)/.124)),sx=dx/steps,sz=dz/steps;
   const jumping=!p.grounded,stepTime=dt/steps,gravity=10.45;
   const probe=jumping&&!indoor&&!bike?canCross:null;
-  let over=false;
+  let over=0;
   // At first contact, project to when the feet descend to the same height.
   // Short or grazing jumps should slide against the near face as usual.
   function canCross(it,x,z,r){
-   over=true;
+   over=max(over,it.hurdle);
    if(p.jumpFrom)return true;
    const t=(p.vy+sqrt(p.vy*p.vy+2*gravity*(p.jump-it.hurdle)))/gravity;
    return !contains2(it,x+p.vx*t,z+p.vz*t,r)
@@ -244,7 +261,7 @@ function travelSteps(dt){
   function tryMove(dx,dz){
    const x=p.x+dx,z=p.z+dz;
    if(indoor&&(abs(x-rooms[indoor].x)>16||abs(z)>15))return false;
-   over=false;
+   over=0;
    if(!passable(x,z,bike?.33:.284,floorY,probe?p.jump:0,probe))return false;
    const nh=floorAt(x,z,floorY);
    if(nh>floorY+.288||nh<floorY-1.65)return false;
@@ -258,7 +275,8 @@ function travelSteps(dt){
    }
    if(jumping){
     if(!over)p.jumpFrom=null;
-    else if(!p.jumpFrom)p.jumpFrom={x:p.x,z:p.z,floor:floorY};
+    else if(!p.jumpFrom)p.jumpFrom={x:p.x,z:p.z,floor:floorY,top:over};
+    else p.jumpFrom.top=over;
    }
    p.x=x;p.z=z;floorY=nh;return true
   }
@@ -270,24 +288,30 @@ function travelSteps(dt){
   for(let j=0;j<steps&&(dx||dz||jumping);j++){
    // Sample the ballistic arc at the same time as each horizontal step.
    // A long frame must neither skip a fence nor shorten the jump.
-   const previousLift=p.jump;
    if(jumping){
     p.jump+=stepTime*(p.vy-.5*gravity*stepTime);
     p.vy-=stepTime*gravity;
    }
    if(dx||dz)advance(sx,sz);
-   // A sudden stop over a rail can leave a heel caught on the far lip.
-   // Check for nearer footing, then replay the obstructed part at the new
-   // height to slide along the entry side instead of losing lateral motion.
+   // Support the feet only while stepping off the top. Limit that step
+   // to walking pace, even on a frame with no directional input.
    if(p.jumpFrom&&p.vy<0&&!passable(p.x,p.z,.284,floorY,p.jump)){
-    const mx=p.x-p.jumpFrom.x,mz=p.z-p.jumpFrom.z,len=hypot(mx,mz);
-    for(let d=.104;d<min(len,.42);d+=.104){
-     const u=mx*d/len,v=mz*d/len;
-     if(!passable(p.x+u,p.z+v,.284,floorY,previousLift)||tryMove(u,v))break;
+    const from=p.jumpFrom,spot=from.spot||hurdleLanding(p,floorY,from.top);
+    if(spot){
+     from.spot=spot;
+     const u=spot.x-p.x,v=spot.z-p.z,k=min(1,5.2*stepTime/hypot(u,v));
+     const lift=p.jump;
+     p.jump=from.top;
+     if(tryMove(u*k,v*k)){
+      if(!p.jumpFrom)p.jump=lift;
+      continue
+     }
+     p.jump=lift;
     }
-    if(!p.jumpFrom)continue;
-    const n=Math.ceil(len/.124);
-    p.x=p.jumpFrom.x;p.z=p.jumpFrom.z;floorY=p.jumpFrom.floor;p.jumpFrom=null;
+    // A wall or a second obstacle may block the nearest exit. Replay
+    // the movement on the entry side, preserving motion along the rail.
+    const mx=p.x-from.x,mz=p.z-from.z,n=Math.ceil(hypot(mx,mz)/.124);
+    p.x=from.x;p.z=from.z;floorY=from.floor;p.jumpFrom=null;
     for(let i=0;i<n;i++)advance(mx/n,mz/n);
    }
   }
