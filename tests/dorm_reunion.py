@@ -68,7 +68,7 @@ window.reunion={
 
 def without_campus(page):
     beginning = page.index(" await progress(.05,'铺开凌水地图')")
-    commit = page.index(" await commitGeometry", beginning)
+    commit = page.index(" await commitGeometry(", beginning)
     residents = page.index(" await progress(.82,", commit)
     ready = page.index(" finished=true;", residents)
     source = (page[:beginning] + "wedding={x:0,z:0,pose(){}};rooms={dorm:buildDormRoom(B)};\n"
@@ -92,6 +92,9 @@ def server(webgl):
         file = build.build(False, dest=Path(folder) / room.PAGE)
         source = file.read_text(encoding="utf-8")
         assert source.count("startCampus().catch(") == 1
+        # The test advances the scene manually. Asynchronous production entry
+        # is covered by entry_hd.py on an unmodified distribution.
+        source = source.replace('const enabled=!!(gl&&gl.fenceSync&&renderer.compile);', 'const enabled=false;')
         source = source.replace("requestAnimationFrame(sceneLoop)", "void 0")
         source = source.replace("startCampus().catch(", PROBE + "\nstartCampus().catch(")
         file.write_text(source if webgl else without_campus(source), encoding="utf-8")

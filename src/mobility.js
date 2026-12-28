@@ -198,29 +198,34 @@ function* assembleMobility(B) {
   }
   // Low step-through "小蓝" and yellow shared e-bikes. The footboard, solid
   // battery case and little helmet tub differ from the pedal cycle above.
-  function ebike(b,yellow=false,helmet=false){
-    parkCycle(b,true);
-    const color=yellow?'#efb428':'#219cdc',trim=yellow?'#ffdb77':pale;
+  function ebike(frame,yellow=false,helmet=false,dock=''){
+    // A shared row can cross a grade. The two tyres support the frame at
+    // their own contact heights, including the sloping north campus aprons.
+    const back=frame.floor(0,-.519),front=frame.floor(0,.519);
+    const b=frame.frame(0,0,0,(back+front)*.5);
+    parkCycle(b,true,!yellow,dock);
+    const color=yellow?'#efb428':'#119be3',trim=yellow?'#ffdb77':'#e8f6fb';
     const tube=(y,z,Y,Z,r,col,x=0,X=x)=>line(b,[x,y,z],[X,Y,Z],r,col);
     for(let side of [-1,1]){
-      const z=.519*side;
-      tube(.215,z,.215,z,.212,tyre,-.046,.046);
-      tube(.215,z,.215,z,.164,color,-.05,.05);
-      tube(.215,z,.215,z,.061,ink,-.073,.073);
-      const p=(x,a)=>[x,.215+.234*cos(a),z+.234*sin(a)];
+      const z=.519*side,y=.213+(front-back)*.5*side;
+      const hub=(r,w,c)=>line(b,[-w,y,z],[w,y,z],r,c,12);
+      hub(.212,.046,tyre);
+      hub(.165,.048,trim);hub(.153,.05,color);hub(.072,.06,dark);
+      const p=(x,a)=>[x,y+.234*cos(a),z+.234*sin(a)];
       for(let j=-3;j<=4;j++){
         const u=(j-side*.69)*.288;
         b.face([p(-.071,u),p(.071,u),p(.071,u+.29),p(-.071,u+.29)],color,'metal');
       }
       for(const s of [-1,1]){
-        tube(.22,z,.406,z-.111*side,.021,ink,s*.061);
-        b.box(.062*s,.214,z,.017,.087,.025,steel,0,'metal');
+        tube(y,z,.406,z-.111*side,.021,ink,s*.065);
+        b.box(.062*s,y,z,.017,.087,.025,steel,0,'metal');
+        b.box(.052*s,y+.103,z+.048,.009,.017,.054,orange,0,'metal');
       }
     }
     b.box(0,.192,.018,.221,.128,.546,ink,0,'metal');
     b.box(0,.269,.018,.244,.034,.594,dark,0,'metal');
     for(let i=0;i<6;i++)b.box(0,.29,-.104+i*.055,.203,.009,.011,'#435055');
-    tube(.19,-.209,.19,-.525,.026,ink,.082);
+    tube(.19,-.209,.213+(back-front)*.5,-.519,.026,ink,.082);
     tube(.204,-.198,.42,-.352,.142,ink);
     b.box(0,.538,-.332,.245,.294,.308,color,0,'metal');
     b.oval(0,.7,-.326,.151,.072,.223,tyre,'flat',9);
@@ -228,9 +233,12 @@ function* assembleMobility(B) {
     for(const s of [-1,1]){
       tube(.256,-.231,.51,-.524,.018,trim,s*.129);
       tube(.59,-.48,.622,-.588,.015,dark,s*.095);
-      b.oval(.122*s,.504,-.333,.005,.05,.05,trim);
-      b.oval(.128*s,.504,-.333,.004,.041,.041,color);
-      b.sign(.136*s,.599,-.333,.172,.042,'大连理工大学',pale,null,s*PI/2,'kai');
+      // The bolt and side flash belong to the loan's own vertex ranges.
+      // A permanent billboard would stay behind when the bike leaves.
+      b.box(.124*s,.613,-.329,.007,.029,.227,trim,0,'metal');
+      const flash=pts=>b.face(pts.map(([y,z])=>[s*.127,y,z]),trim,'flat');
+      flash([[.576,-.319],[.497,-.39],[.497,-.326]]);
+      flash([[.513,-.345],[.513,-.28],[.431,-.354]]);
     }
     tube(.62,-.588,.62,-.588,.016,ink,-.1,.1);
     b.box(0,.508,-.527,.155,.048,.056,'#c73c31',0,'metal');
@@ -242,6 +250,7 @@ function* assembleMobility(B) {
     b.box(0,1.041,.274,.127,.062,.107,ink);
     b.box(0,1.076,.262,.069,.013,.055,trim);
     b.box(0,1.083,.26,.042,.007,.036,dark);
+    for(let j=-1;j<=1;j++)b.box(.012*j,1.087,.26,.007,.003,.019,'#75e1be');
     for(const s of [-1,1]){
       line(b,[0,1.018,.28],[s*.232,1.035,.23],.017,ink);
       line(b,[s*.187,1.037,.238],[s*.316,1.043,.199],.025,dark);
@@ -250,17 +259,26 @@ function* assembleMobility(B) {
     b.box(0,.655,.537,.314,.063,.225,ink,0,'metal');
     const tub=yellow?color:ink;
     for(const j of [-1,1]){
-      b.box(j*.158,.758,.534,.016,.177,.261,tub,0,'metal');
-      b.box(0,.758,.534+j*.131,.321,.177,.015,tub,0,'metal');
+      b.box(j*.158,.723,.534,.016,.115,.261,tub,0,'metal');
+      b.box(0,.723,.534+j*.131,.321,.115,.015,tub,0,'metal');
+      b.box(j*.158,.845,.534,.022,.023,.262,ink,0,'metal');
+      b.box(0,.845,.534+j*.131,.338,.023,.022,ink,0,'metal');
+      for(const k of [-1,0,1]){
+        b.box(j*.158,.807,.534+k*.124,.014,.072,.016,tub,0,'metal');
+        b.box(.081*k,.807,.534+j*.131,.014,.072,.016,tub,0,'metal');
+      }
     }
-    b.box(0,.757,.67,.087,.034,.008,trim);
+    b.box(0,.731,.676,.224,.068,.011,color,0,'metal');
+    b.box(0,.731,.683,.098,.016,.005,trim);
     if(helmet){
       b.oval(0,.807,.536,.149,.128,.126,pale);
       b.box(-.06,.923,.542,.023,.015,.088,ink);
       b.box(.06,.923,.542,.023,.015,.088,ink);
+      b.box(0,.928,.542,.046,.015,.094,color);
     }
-    b.oval(0,.605,.646,.081,.044,.031,pale);
-    tube(.227,-.205,.013,-.317,.012,ink,.094,.193);
+    b.oval(0,.605,.643,.093,.052,.039,dark);
+    b.oval(0,.605,.666,.073,.035,.03,pale);
+    tube(.227,-.205,b.floor(.193,-.317)+.009,-.317,.012,ink,.094,.193);
     cycleRecord=null;
   }
   function sharedPort({x,z,a=0,w,d,tag,y}){
@@ -272,7 +290,7 @@ function* assembleMobility(B) {
       if(!f.free(u,v,.31))continue;
       const h=y??max(f.floor(u,v-.52),f.floor(u,v+.52));
       const bay=f.frame(u,v,.041*sin(i*31),h+.005);
-      ebike(bay,i%8<5,i%3!==1);bay.block(0,0,.576,1.48);count++;
+      ebike(bay,i%5===2,i%3!==1);bay.block(0,0,.63,1.48);count++;
     }
     if(count){
       stats.sites.push({x,z,yaw:a,w,d,tag,kind:'electric',count});
@@ -300,12 +318,95 @@ function* assembleMobility(B) {
       if(n>=5&&i===n-2)continue;
       const color=select(['#27a6c6','#2b8cd2','#26b6d0','#22b894','#38ba9f','#2a97cc','#28a689']);
       const local=bay.frame(u+(rand()-.5)*.056,.132+rand()*.063,PI+(rand()-.5)*.129,.002);
-      if(i%5<2&&n>=4)ebike(local,(stats.racks%4)!==1,i%2===0);
+      if(i%5<2&&n>=4)ebike(local,i>0&&(stats.racks%4)!==1,i%2===0);
       else bicycle(local,i%3===2?'#2a80d3':color,(stats.bicycles+i)%3);
       stats.bicycles++;
     }
     post(bay,w*.5-.36,-.423);
     bay.block(-.31,.099,w-.99,1.951);
+  }
+
+  // HD10. Small return areas on inspected verges. +Z faces the way out.
+  // Keep the positions deterministic across terrain texture resolutions.
+  // If a future building or footpath occupies the verge, omit the row.
+  function bikeApron(bay,w,count,reach){
+    const start=1.06,length=reach-start,n=ceil(length/.38),step=length/n;
+    const point=(u,v)=>{
+      const ground=bay.g(u,v)+.014;
+      return [u,ground*min(1,(v-start)/.91),v];
+    };
+    // Follow the cross slope in narrow strips. Only the short rise up to
+    // the pad needs extra walkable surfaces. The rest follows the terrain.
+    for(let j=0;j<n;j++){
+      const v=start+step*j;
+      for(let i=0;i<count;i++){
+        const u=(i-count*.5)*.92;
+        const p=point(u,v),q=point(u,v+step),r=point(u+.92,v+step),s=point(u+.92,v);
+        bay.face([p,q,r,s],j%2?'#a4aba7':'#a9afab','stone');
+        if(v<start+.91)bay.step(u+.46,v+step*.5,.92,step,(p[1]+q[1]+r[1]+s[1])*.25);
+        if(!i||i===count-1){
+          const [a,b]=i?[s,r]:[q,p];
+          bay.face([a,b,[b[0],bay.g(b[0],b[2])-.032,b[2]],[a[0],bay.g(a[0],a[2])-.032,a[2]]],'#8c9691');
+        }
+      }
+    }
+    bay.clear(0,start+length*.5,w,length);
+  }
+  function blueRow(tag,x,z,yaw,count){
+    const pitch=.92,w=count*pitch+.22,d=2.12,f=B.frame(x,z,yaw);
+    if(portals.some(([a,b])=>sq(x,z,a,b)<(5+w*.5)**2))return;
+    let reach=2;
+    for(;reach<6.7;reach+=.1){
+      const [a,b]=f.pt(0,reach);
+      if(roadHash.at(a,b).some(({rd,a:p,b:q})=>segD2(a,b,p,q)<(rd.w*.5+
+        (/^(footway|pedestrian|path)$/.test(rd.k)?0:1.43))**2))break;
+    }
+    if(reach>=6.7)return;
+    let low=Infinity,high=-Infinity;
+    for(let i=-count;i<=count;i++){
+      const u=i*pitch*.5+Math.sign(i)*.11;
+      for(const v of [-1.06,-.53,0,.53,1.06]){
+        const [a,b]=f.pt(u,v);
+        if(!isGrass(a,b)||isRoad(a,b,1.4)||!passable(a,b,.55)||
+          overlaps(reserved,a,b,.46)||overlaps(walkable,a,b,.28)||overlaps(waters,a,b,1.22)||
+          planting.at(a,b).some(p=>sq(a,b,p.x,p.z)<(p.h*.116+.394)**2))return;
+        const h=terrain(a,b);
+        low=min(low,h);high=max(high,h);
+        if(high-low>.166)return;
+      }
+      let h=f.floor(u,1.06);
+      for(let v=1.25;v<max(3,reach);v+=.33){
+        const next=f.floor(u,v);
+        if(!f.free(u,v,.38)||abs(h-next)>.13)return;
+        h=next;
+      }
+    }
+    const bay=f.frame(0,0,0,high+.021),thickness=high-low+.099;
+    bay.clear(0,.33,w+.49,d+1.12);
+    bay.step(0,0,w,d,0);
+    bay.box(0,-thickness*.5,0,w,thickness,d,'#899594',0,'stone');
+    bikeApron(bay,w,count,reach);
+    bay.box(0,.004,-.927,w-.17,.007,.107,'#357d99',0,'flat');
+    bay.box(0,.004,.923,w-.17,.007,.049,pale,0,'flat');
+    for(let i=0;i<=count;i++){
+      const u=(i-count*.5)*pitch;
+      bay.box(u,.004,0,.035,.006,1.805,pale,0,'flat');
+      if(i===count)break;
+      const angle=.021*sin(i*17+x);
+      const bike=bay.frame(u+pitch*.5,.033+.042*sin(i*13+z),angle);
+      ebike(bike,false,i%3!==1,tag);
+      bike.block(0,0,.642,1.487);
+    }
+    // A single fixed placard on the back edge, outside the riding aisle.
+    const p=bay.frame(-w*.5+.47,-.94);
+    p.box(0,.747,0,.054,1.494,.054,steel,0,'metal');
+    p.block(0,0,.096,.096);
+    p.box(0,1.569,0,.563,.327,.051,pale,0,'metal');
+    p.box(0,1.569,.028,.534,.298,.012,'#136f9d',0,'flat');
+    p.sign(-.152,1.568,.037,.128,.194,'P',pale);
+    p.sign(.081,1.568,.037,.262,.136,'小蓝',pale);
+    stats.sites.push({tag,kind:'blue',x,z,yaw,w,d,count});
+    stats.racks++;stats.bicycles+=count;
   }
 
   function motorWheel(b,x,z,R){
@@ -631,7 +732,63 @@ function* assembleMobility(B) {
       ['西区教学楼',-1061,-244,2,72],['食堂南侧',-427,97,2,58],['西区北侧',-842,-574,2,78],
       ['东山路旁',410,-434,2,79]
     ]){parking(...item);yield min(.96,.8+.016*(++step))}
+    // The tree-lined return east of the 33126279 / 894092909 fork
+    // has parallel parking. Keep clear of the moving turn and crossings.
+    // Fixed colours preserve the existing random streams for the bike bays.
+    const returnSlope=12.5/56.4;
+    const snow=typeof westGateSnow==='function'?westGateSnow(B):null;
+    for(const [x,offset,kind,paint] of [
+      [-73.52,2.837,0,'#e5e8e7'],[-67.672,2.914,1,'#445261'],
+      [-61.723,2.789,0,'#424752'],[-52.014,2.847,0,'#abc0c8'],[-46.311,2.923,1,'#344052']
+    ]){
+      const z=139.8+(x+81.3)*returnSlope-offset,yaw=-PI/2-Math.atan(returnSlope);
+      const f=B.frame(x,z,yaw,B.floor(x,z));
+      if(![-1.53,0,1.53].every(v=>f.free(0,v,1.118)))continue;
+      parkBody(f,paint,kind);
+      // The same roof and bonnet heights as familyCar above, only on
+      // the parked bodies. Keep the windows and the moving fleet clear.
+      const back=kind?-1.531:-.973,layer=.051+.024*Math.cos(1.256*x);
+      snow?.cap(f,0,kind?1.652:1.475,(.459+back)*.5,1.304,.474-back,layer);
+      snow?.cap(f,0,(u,v)=>(kind?.882:.817)-.127*v,1.543,1.387,.821,.803*layer);
+      snow?.bank(f,-1.232,.492,2.79,.467,.159,PI/2);
+      f.block(0,0,1.902,4.491);stats.cars++;
+      stats.sites.push({tag:'书阳路西端北侧支路',kind:'marked',x,z,yaw,w:1.902,d:4.491});
+    }
+    snow?.finish();
   }finally{forcedLOD=old}
+  // Roadside lamps use the same random stream as other street furniture.
+  // Fit these bays afterwards so one occupied verge cannot shift distant
+  // trees, lamps and benches. Release the builder as soon as it has run.
+  B.placeBlueBikes=()=>{
+    delete B.placeBlueBikes;
+    const blueBays=[
+      ['西南门内侧',-118.50,143.47,-3.0367,5],['南门东侧',375.74,520.15,1.2362,3],
+      ['北门内侧',253.52,-815.72,-1.5844,6],['新北门',-339.26,-712.24,1.7518,4],
+      ['东门内侧',419.43,165.99,-1.5786,5],
+      ['西山一舍与四舍',-529.82,-140.59,1.6775,5],['西山七舍西侧',-403.92,-98.26,-1.4688,5],
+      ['西山生活区',-230.07,-36.26,0,4],['西山三十舍',-573.83,213.40,3.1329,5],
+      ['北山宿舍区',50.67,-948.54,2.86,5],['博留公寓',709.63,-277.68,1.3102,3],
+      ['五史堂南侧',-479.35,-270.45,-1.4476,6],['中心食堂东侧',-448.67,17.49,-1.5296,6],
+      ['在水一方',455.30,-697.94,2.0487,4],['第七食堂',336.78,-978.24,.0151,5],
+      ['第九食堂',-911.06,-1064.23,1.345,4],['第十食堂',-767.85,-952.69,2.9272,5],
+      ['伯川南侧',32.67,283.25,-.976,3],['伯川东侧',64.57,254.04,-1.55,5],
+      ['令希北侧',-875.98,-530.14,-1.6859,5],['悦读时光',-646.46,-216.85,-1.4832,4],
+      ['第一教学馆',-75.04,-56.31,-3.1335,5],['第二教学馆',-126.34,-109.97,-1.5503,5],
+      ['工程力学楼',-91.05,-203.84,-3.1169,5],['综合教学一号楼',-165.43,-313.30,-2.6094,5],
+      ['综合教学二号楼',-772.66,-379.75,1.5239,5],['研教楼西侧',252.32,-727.17,-1.5844,5],
+      ['未来学习中心',-179.41,8.82,-1.2142,4],['海宇楼',33.75,-135.53,.0438,4],
+      ['刘长春体育馆北侧',314.02,135.33,.0065,5],['工程训练中心',439.32,58.95,-1.9274,4]
+    ];
+    const before=forcedLOD;
+    try{
+      forcedLOD=2;
+      for(const item of blueBays)blueRow(...item);
+    }finally{forcedLOD=before}
+    if(typeof parkedCycles!=='undefined'){
+      const pool=stats.pool={blue:0,yellow:0,pedal:0};
+      for(const c of parkedCycles)pool[c.blue?'blue':c.electric?'yellow':'pedal']++;
+    }
+  };
   yield .97;
   B.mobility=stats;
   buildTraffic(B,familyCar,shuttle,palette,parkedRows);
@@ -707,7 +864,19 @@ function campusLaneBuilder(B){
       const a=pts[i],b=pts[j],t=(s-a.s)/(b.s-a.s);
       return {x:a.x+(b.x-a.x)*t,z:a.z+(b.z-a.z)*t};
     }
-    return {length,at,open};
+    // Used only at the start of a ride and on camera cuts. Project onto
+    // the rounded lane, including the turning arc at the bus stop.
+    function station(x,z){
+      let best=Infinity,result=0;
+      for(let i=1;i<pts.length;i++){
+        const a=pts[i-1],b=pts[i],u=b.x-a.x,v=b.z-a.z;
+        const f=min(1,max(0,((x-a.x)*u+(z-a.z)*v)/(u*u+v*v)));
+        const d=(x-a.x-f*u)**2+(z-a.z-f*v)**2;
+        if(d<best){best=d;result=a.s+f*(b.s-a.s)}
+      }
+      return result;
+    }
+    return {length,at,open,station};
   }
   return lane;
 }
@@ -718,7 +887,8 @@ function campusLanes(B){
     [33126278,8,3,1.7],[33126279,1,8,1.6],[894092909,0,1,1.57]];
   const north=[[33126631,2,8,1.87],[33174908,0,1,1.62],[33174909,0,1,1.62],
     [33174905,4,2,1.62],[33126282,3,5,1.66],[33174902,3,0,1.62]];
-  const city=[[217123267,-1,0,1.79],[1123476792,-1,0,1.79],[641780209,0,-1,1.79]];
+  const city=[[217123267,-1,0,1.79],[1123476792,-1,0,1.79],
+    [641780209,0,-1,typeof lingshuiLane==='number'?lingshuiLane:1.92]];
   const track=[[31159412,5,7,5.92],[33174897,5,4,1.58],[33174900,0,1,1.54],[33174901,0,1,1.58],[33126627,3,0,2.12]];
   return [lane(core),lane(core,true),lane(north),lane(north,true),lane(city,false,true),lane(city,true,true),lane(track),lane(track,true)];
 }
@@ -1000,7 +1170,7 @@ function buildTraffic(B,familyCar,shuttle,palette,parkedRows){
         c=mix(vec3(.032,.053,.064),displayTex.rgb,displayTex.a);
       }
       gl_FragColor=vec4(air(c,vP),1.);
-    }`,{uniforms:{...uniforms,board:{value:canvasTex(board)}}});
+    }`,{uniforms:{...uniforms,board:{value:canvasTex(board)}}},'traffic');
   // One draw call for the road contact and low beams. Motion.yz sample
   // the grade ahead, so the illuminated patch follows crests and dips.
   const shadowMat=makeShader(`
@@ -1088,6 +1258,25 @@ function buildTraffic(B,familyCar,shuttle,palette,parkedRows){
     return false;
   }
   const traffic=B.traffic={lanes,all,nearby,walkers,players:[],blocked};
+  // In the film the faster family car joins a single westbound lane.
+  // Give it a slot when the scene starts or is cut to another chapter.
+  // Keep the same vehicle order, traffic in the opposing lane and all
+  // normal following / pedestrian rules while the camera is rolling.
+  const westbound=all.filter(c=>c.id===5),city=lanes[5];
+  let inRide=false,lastX=0,lastZ=0;
+  function arrivalSlot(active,x,z){
+    if(active&&(!inRide||(x-lastX)**2+(z-lastZ)**2>6**2)){
+      const start=city.station(x,z),ahead=92,behind=36;
+      const pitch=(city.length-ahead-behind)/(westbound.length-1);
+      for(let i=0;i<westbound.length;i++){
+        const c=westbound[i];
+        c.s=(start+ahead+i*pitch)%city.length;
+        c.speed=c.cruise;
+      }
+    }
+    lastX=x;lastZ=z;inRide=active;
+  }
+  if(typeof renderer!=='undefined'&&renderer?.software&&typeof canvasFleet==='function')traffic.canvas=canvasFleet(bodies);
   // Independent circulation under Boyuan Road. Chainage increases south,
   // with right-hand traffic in the western bore (negative lateral offset).
   // Keep the eight campus routes, their random stream and the bus separate.
@@ -1147,7 +1336,9 @@ function buildTraffic(B,familyCar,shuttle,palette,parkedRows){
     // Gently restore spacing after a delay at an entrance rather than
     // allowing each successive lap to collect a longer and longer convoy.
     const pace=min(1.09,.62+.38*gap*count[c.id]/L);
-    let desired=c.cruise*pace/(1+bend*.89);
+    const following=carScene&&c.id===5;
+    const cruise=following?12.65:c.cruise;
+    let desired=cruise*pace/(1+bend*.89);
     let free=gap-c.half-leader.half-2.76;
     // The outer lane around the stadium crosses the main loop at two
     // junctions. Reserve each crossing until the previous car has cleared it.
@@ -1172,6 +1363,13 @@ function buildTraffic(B,familyCar,shuttle,palette,parkedRows){
         free=min(free,d-c.half-r-.85);
       }
       if(abs(ctx.h-y)<3.14)giveWay(ctx.x,ctx.z,carScene?1.31:.55);
+      if(following&&abs(ctx.h-y)<3.14){
+        // The view is at the right-hand seat. Brake for the rear bumper,
+        // including the last half metre as the car pulls into the kerb.
+        const {position:p,rotation:r}=ride.root;
+        const u=-sin(r.y),v=-cos(r.y);
+        giveWay(p.x+.403*v-1.31*u,p.z-.403*u-1.31*v,1.06);
+      }
       if(service&&abs(service.y-y)<2.65){
         for(const d of [-2.11,0,2.11])giveWay(service.x+d*service.u,service.z+d*service.v,1.12);
       }
@@ -1181,9 +1379,8 @@ function buildTraffic(B,familyCar,shuttle,palette,parkedRows){
       for(const p of traffic.players)if(abs(p.y-y)<2.5)giveWay(p.x,p.z,p.action==='bike'?.96:.52);
       for(const p of walkers)if(!(abs(p.y-y)>2.65))giveWay(p.x,p.z,p.r);
       if(carScene&&c.id<2)giveWay(-82,157,5);
-      // Reserve the merge from the stone's service lane to the outer lane
-      // of Lingshui Road during arrival. Through traffic stays in its lane.
-      if(carScene&&c.id===5&&ctx.z>506)giveWay(307.7,563.5,8.8);
+      // Reserve the inside of the turn until the family car is clear.
+      if(following&&ctx.x>293)giveWay(307.7,563.5,9.4);
     }
     desired=min(desired,sqrt(max(0,free)*4.1));
     c.brake=desired<c.speed-.165||c.speed<.36;
@@ -1336,6 +1533,7 @@ function buildTraffic(B,familyCar,shuttle,palette,parkedRows){
     ctx.camera.updateMatrixWorld();
     frustum.setFromProjectionMatrix(matrix.multiplyMatrices(ctx.camera.projectionMatrix,ctx.camera.matrixWorldInverse));
     const carScene=typeof ride!=='undefined'&&ride?.root.visible;
+    arrivalSlot(carScene,ctx.x,ctx.z);
     serviceAtStop(ctx);
     for(const c of all)advance(c,min(.15,dt),ctx,carScene);
     if(tube)flowUnderpass(ctx,min(.15,dt));

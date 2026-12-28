@@ -82,6 +82,7 @@ async function buildRide(B,checkpoint) {
     const frame=(...p)=>assembly(group,mat.clone().multiply(pose(...p)),batch);
     function add(g,c,k=0,m=null) {
       const transform=m?mat.clone().multiply(m):mat;
+      if(typeof renderer!=='undefined'&&renderer?.software&&typeof canvasRidePart==='function'&&!(g=canvasRidePart(g)))return;
       g.applyMatrix4(transform);
       const p=g.getAttribute('position'),n=g.getAttribute('normal'),base=batch.p.length/3;
       const rgb=color(c);
@@ -223,11 +224,13 @@ async function buildRide(B,checkpoint) {
     }
     area(world.bound,'#214145');
     for(const it of world.buildings)if(visible(it.p))area(it.p,'#375960');
-    for(const rd of world.roads)if(rd.w>=2.4&&visible(rd.p))
-      stroke(rd.p.map(mapPoint),rd.w>=6?'#668087':'#38505b',max(2,rd.w*.47));
+    for(const rd of world.roads)if(rd.w>=2.4&&visible(rd.p)){
+      const width=rd.id===641780209?lingshuiWidth:rd.w;
+      stroke(rd.p.map(mapPoint),width>=6?'#668087':'#38505b',max(2,width*.47));
+    }
     const path=[];
-    for(let s=684;s>0;s-=3){
-      const p=entranceDrive(s,s<574?5.42:1.77);
+    for(let s=684;s>=9;s-=3){
+      const p=entranceDrive(s,lingshuiSeat(s));
       path.push([dashX(p.x),dashZ(p.z)])
     }
     stroke(path,'#142d36',19);stroke(path,'#7fddc4',10);

@@ -325,7 +325,7 @@ def run(output):
         private_build(page, False)
         raw = page.read_text(encoding="utf-8")
         # Finish the startup handshake before bypassing the 3D build.
-        hook = "if(window.campusConnect?.())unseal();"
+        hook = "if(earlyAction)dispatch(earlyAction);"
         assert raw.count(hook) == 1
         # Speed up repeated initial-menu checks, but exercise the whole world
         # after cutting connectivity. The delivered worker is unmodified.

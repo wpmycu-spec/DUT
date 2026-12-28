@@ -1,5 +1,93 @@
 // Pedestrians, riders, athletics and coastal gulls. All dimensions in metres.
 // No individual Object3D hierarchies: bone transforms are recycled into a few instanced batches.
+
+// Both instanced passers-by and the local skinned figure walk through
+// the same tree shadows and lamp pools. Only the standalone studio uses
+// its own portrait lighting. No new dynamic shadow maps are needed.
+function campusClothingLight(material){
+  material.customProgramCacheKey=()=> 'dut-students-3';
+  material.onBeforeCompile=shader=>{
+    for(const key of ['uSunMap','uSunMatrix','uShadowOn','uShadowPitch','uTap','uLow',
+      'uReflection','uStreet','uMapSize','uNight','uIndoor','uSeason','uEvening',
+      'uLampSite','uLampTone','uGrain'])shader.uniforms[key]=uniforms[key];
+    const point='varying vec4 studentPoint; varying vec2 threadUv; varying vec3 coatLight;\n';
+    // The four-light fragment path combined with Three's Lambert / Phong
+    // shaders can lose the D3D11 context even in an empty scene. Interpolate
+    // irradiance from the deformed vertices, retaining the actual lamps.
+    const coatVertex=`uniform vec4 uLampSite[4],uLampTone[4];
+      uniform float uNight,uLow,uReflection,uIndoor;
+      vec3 coatIrradiance(vec3 p,vec3 n){
+        vec3 q=cameraPosition-p;
+        float d2=dot(q,q);
+        if(uNight<.01||uIndoor>.5||uReflection>.5||uLow>.5||d2>=1024.||uLampTone[0].x<=.0)
+          return vec3(.0);
+        vec3 rgb=vec3(.0);
+        for(int i=0;i<4;i++){
+          vec3 ray=uLampSite[i].xyz-p;
+          float rr=max(dot(ray,ray),.001);
+          float t=min(1.,rr*uLampSite[i].w);
+          vec3 l=ray*inversesqrt(rr);
+          float cone=mix(1.,smoothstep(-.14,.49,l.y),uLampTone[i].a);
+          float energy=cone*(1.-t)*(1.-t)/(1.+5.23*t);
+          rgb+=uLampTone[i].rgb*energy*(.09+.91*max(0.,dot(n,l)));
+        }
+        return rgb*(1.-smoothstep(16.,32.,sqrt(d2)));
+      }
+    `;
+    shader.vertexShader=point+coatVertex+shader.vertexShader.replace('#include <project_vertex>',`
+      // Keep the grain attached to the part, including on the skinned
+      // figure where position is still the undeformed local coordinate.
+      threadUv=position.xy+vec2(.76,.33)*position.z;
+      #ifdef USE_INSTANCING
+        threadUv*=.143;
+        studentPoint.xyz=(modelMatrix*instanceMatrix*vec4(transformed,1.)).xyz;
+        studentPoint.w=.73+.27*smoothstep(-.5,-.18,position.y);
+      #else
+        threadUv*=.347;
+        studentPoint=vec4((modelMatrix*vec4(transformed,1.)).xyz,1.);
+      #endif
+      coatLight=coatIrradiance(studentPoint.xyz,inverseTransformDirection(transformedNormal,viewMatrix));
+      #include <project_vertex>
+    `);
+    shader.fragmentShader=point+sharedGL+shader.fragmentShader.replace('#include <opaque_fragment>',`
+      if(uIndoor<.5){
+        vec3 p=studentPoint.xyz;
+        float d2=dot(vViewPosition,vViewPosition),reach=uLow>.5?576.:3136.;
+        float light=1.;
+        if(uShadowOn>.5&&uReflection<.5&&uNight<.98&&d2<reach){
+          vec3 v=(uSunMatrix*vec4(p,1.)).xyz*.5+.5;
+          float edge=2.*max(abs(v.x-.5),abs(v.y-.5));
+          if(edge<1.&&v.z>0.&&v.z<1.){
+            float value=shTap(v.xy,v.z-.018*uShadowPitch.y,vec2(0.));
+            light=mix(value,1.,max(smoothstep(.84,1.,edge),smoothstep(.59*reach,reach,d2)));
+          }
+        }
+        vec3 bounce=mix(vec3(.68,.756,.921),vec3(1.),light);
+        outgoingLight=reflectedLight.indirectDiffuse*bounce*(.974-.31*uNight)
+          +(reflectedLight.directDiffuse+reflectedLight.directSpecular)*(.066+.934*light)*(1.-.88*uNight)
+          +totalEmissiveRadiance;
+        float rim=1.-clamp(dot(normal,normalize(vViewPosition)),0.,1.);
+        outgoingLight+=(diffuseColor.rgb*.134+.014)*rim*rim*(1.-.63*uNight);
+        if(uSeason>2.5){
+          // Soft snow bounce and the warm edge on hats and woollen sleeves.
+          float facing=clamp(normal.y*.5+.5,.0,1.);
+          outgoingLight+=diffuseColor.rgb*vec3(.097,.105,.137)*uNight*(1.05-.43*facing);
+          outgoingLight+=vec3(.047,.025,.011)*rim*rim*facing*uEvening;
+        }
+        if(uNight>.01&&d2<9216.){
+          outgoingLight+=pavementLight(p,1.)*(diffuseColor.rgb*.654+.026);
+          outgoingLight+=lampSpill(coatLight)*(.77*diffuseColor.rgb+.009);
+        }
+        if(d2<64.&&uLow<.5&&uReflection<.5){
+          vec2 grain=texture2D(uGrain,threadUv).rg-.5;
+          outgoingLight*=1.+(.148*grain.x+.062*grain.y)*(1.-smoothstep(16.,64.,d2));
+        }
+        outgoingLight*=studentPoint.w;
+      }
+      #include <opaque_fragment>
+    `);
+  };
+}
 function buildLife(B) {
   const T=THREE, PI=Math.PI, TAU=PI*2, {sin,cos,min,max,sqrt,abs,atan2}=Math;
   const clamp=(x,a=0,b=1)=>max(a,min(b,x));
@@ -34,40 +122,7 @@ function buildLife(B) {
   // All templates occupy a unit bounding box. One shared lighting material,
   // no per-person draw calls and no additional moving sun shadow passes.
   const cloth=new T.MeshLambertMaterial({color:0xffffff});
-  // The characters move through the campus shadow, but never enter the
-  // static depth pass. Four taps therefore need no self-shadow slope term.
-  cloth.customProgramCacheKey=()=> 'dut-passers-1';
-  cloth.onBeforeCompile=shader=>{
-    for(const key of ['uSunMap','uSunMatrix','uShadowOn','uShadowPitch','uTap','uLow',
-      'uReflection','uStreet','uMapSize','uNight','uIndoor'])shader.uniforms[key]=uniforms[key];
-    const point='varying vec4 studentPoint;\n';
-    shader.vertexShader=point+shader.vertexShader.replace('#include <project_vertex>',`
-      studentPoint.xyz=(modelMatrix*instanceMatrix*vec4(transformed,1.)).xyz;
-      studentPoint.w=.73+.27*smoothstep(-.5,-.18,position.y);
-      #include <project_vertex>
-    `);
-    shader.fragmentShader=point+sharedGL+shader.fragmentShader.replace('#include <opaque_fragment>',`
-      vec3 p=studentPoint.xyz;
-      float d2=dot(vViewPosition,vViewPosition),reach=uLow>.5?576.:3136.;
-      float light=1.;
-      if(uShadowOn>.5&&uReflection<.5&&uNight<.98&&d2<reach){
-        vec3 v=(uSunMatrix*vec4(p,1.)).xyz*.5+.5;
-        float edge=2.*max(abs(v.x-.5),abs(v.y-.5));
-        if(edge<1.&&v.z>0.&&v.z<1.){
-          float value=shTap(v.xy,v.z-.018*uShadowPitch.y,vec2(0.));
-          light=mix(value,1.,max(smoothstep(.84,1.,edge),smoothstep(.59*reach,reach,d2)));
-        }
-      }
-      vec3 bounce=mix(vec3(.631,.717,.869),vec3(1.),light);
-      outgoingLight=reflectedLight.indirectDiffuse*bounce*(.974-.31*uNight)
-        +reflectedLight.directDiffuse*(.066+.934*light)*(1.-.88*uNight);
-      float rim=1.-clamp(dot(normal,normalize(vViewPosition)),0.,1.);
-      outgoingLight+=(diffuseColor.rgb*.124+.012)*rim*rim*(1.-.82*uNight);
-      if(uNight>.01&&d2<9216.)outgoingLight+=pavementLight(p,1.)*(diffuseColor.rgb*.654+.026);
-      outgoingLight*=studentPoint.w;
-      #include <opaque_fragment>
-    `);
-  };
+  campusClothingLight(cloth);
   const kit=[];
   function batch(name,g,cap,material=cloth,tinted=true){
     const m=new T.InstancedMesh(g,material,cap);
@@ -81,6 +136,15 @@ function buildLife(B) {
     return m;
   }
   const shell=batch('外套',loft([[-.50,.463,.469],[-.441,.494,.493],[-.24,.463,.465],[.128,.482,.498],[.332,.502,.474],[.433,.436,.389],[.501,.227,.288]],10,.84),124);
+  // The winter parkas use a single continuous shell. Recessed rings at
+  // the stitch lines let the curved quilting catch glancing light without
+  // stacking separate jackets. Only a close winter view submits this batch.
+  const quilt=batch('羽绒服',loft([
+    [-.5,.448,.441],[-.473,.503,.497],[-.355,.506,.507],[-.318,.468,.453],
+    [-.293,.487,.487],[-.167,.496,.501],[-.131,.459,.441],[-.102,.484,.489],
+    [.023,.492,.495],[.056,.462,.457],[.087,.487,.497],[.214,.497,.502],
+    [.247,.464,.457],[.283,.504,.505],[.36,.502,.462],[.428,.443,.391],[.50,.243,.291]
+  ],12,.822),16);
   // Up to 16 limb and neck pieces for each of 44 near or mid-distance
   // students, one neck per distant student and one beak per gull. Share
   // the same 2820 slots with the bags, shoes and scooter accessories.
@@ -156,6 +220,49 @@ function buildLife(B) {
   }
   const soft=new T.DataTexture(mask,n,n,T.RGBAFormat);
   soft.minFilter=soft.magFilter=T.LinearFilter;soft.needsUpdate=true;
+  // Three small, fading wisps per exhalation. The unused depth scale
+  // holds opacity, so the whole group shares one instance buffer and the
+  // contact-shadow mask. Omit the effect on the low graphics setting.
+  const mist=batch('呼气',new T.PlaneGeometry(1,1),48,new T.ShaderMaterial({
+    uniforms:{falloff:{value:soft}},transparent:true,depthWrite:false,
+    vertexShader:`
+      varying vec2 maskUv;
+      varying float weight;
+      void main(){
+        maskUv=uv;
+        weight=instanceMatrix[2].z;
+        vec4 p=modelViewMatrix*instanceMatrix[3];
+        p.xy+=position.xy*vec2(instanceMatrix[0].x,instanceMatrix[1].y);
+        gl_Position=projectionMatrix*p;
+      }`,
+    fragmentShader:`
+      uniform sampler2D falloff;
+      varying vec2 maskUv;
+      varying float weight;
+      void main(){
+        gl_FragColor=vec4(.81,.89,1.,weight*texture2D(falloff,maskUv).a);
+        #include <colorspace_fragment>
+      }`
+  }),false);
+  let winterEye=null;
+  function exhale(head,a,clock,run){
+    const m=head.elements,d2=(m[12]-winterEye.x)**2+(m[13]-winterEye.y)**2+(m[14]-winterEye.z)**2;
+    if(d2>=121)return;
+    const t=(clock+a.phase)%(run?1.78:3.31);
+    if(t>1.06)return;
+    const gain=.101*smooth((121-d2)/72);
+    for(let i=0;i<3;i++){
+      const age=(t-i*.116)/.82;
+      if(age<=0||age>=1)continue;
+      const alpha=gain*smooth(age*6)*smooth((1-age)*1.56);
+      const x=.013*sin(i*2.9+age+a.phase)*age,y=-.054,z=.113+.107*smooth(age);
+      hand.makeScale(.073+.273*age,.058+.216*age,alpha);
+      hand.setPosition(m[12]+m[0]*x+m[4]*y+m[8]*z,
+        m[13]+m[1]*x+m[5]*y+m[9]*z+.152*age*age,
+        m[14]+m[2]*x+m[6]*y+m[10]*z);
+      emit(mist,hand,null);
+    }
+  }
   const shadeMaterial=new T.MeshBasicMaterial({color:0x231f24,map:soft,transparent:true,opacity:.38,depthWrite:false,polygonOffset:true,polygonOffsetFactor:-1,polygonOffsetUnits:-1});
   const shade=batch('接触阴影',new T.PlaneGeometry(1,1).rotateX(-PI/2),190,shadeMaterial,false);
   // Soft, projected silhouettes share the existing contact pass. Only
@@ -223,6 +330,11 @@ function buildLife(B) {
   }
 
   const jackets=[0xe6ded0,0x3b617a,0xbb5051,0x9cb6ab,0x39506a,0xb88355,0x153c59,0xdbbcc9,0x52675a,0x587ea3,0x454550,0x287c86,0xe1b04f,0xeae8e5,0x8485a1,0x5a837c,0xbdd0e8,0xbd7767];
+  // DLUT's February 2024 first-day gallery: charcoal and navy parkas,
+  // warmer oat and blush down jackets, canvas bags, books and drinks.
+  // Derive the winter wardrobe from each student's existing jacket so
+  // changing season never reshuffles a cohort or its walking route.
+  const parkas=[0xe4dfd5,0x37546f,0x9e4841,0x8f9e98,0x2a3244,0xb7926d,0x263844,0xc77c7a,0x495953,0x517695,0x343544,0x334853,0xce9148,0xe4e4e0,0x656777,0x575e65,0xa5bbce,0x924a4a];
   const teams=[0x1669b0,0xc83939,0x19578a,0xf8f9ee,0xe39036,0x248d75,0x4878b1];
   const trousers=[0x30323a,0x484755,0x31445c,0x4f6d8b,0x5f7488,0x262e38,0x242329,0x9f9485];
   const bags=[0x1e2730,0x444953,0x978067,0x314958,0xbe9e65,0x34484e,0x865558,0x415d90];
@@ -234,11 +346,13 @@ function buildLife(B) {
   function person(role,pair=0){
     const pony=rnd()<.46,electric=role===RIDE&&rnd()<.53;
     const gear=role===RUN?0:role===RIDE?(rnd()<.63?1:0):pick([1,1,1,1,2,3,0,0]);
-    return {role,pony,pair,gear,electric,look:0,wave:0,size:(pony?.951:.996)+rnd()*.107,
+    const a={role,pony,pair,gear,electric,look:0,wave:0,size:(pony?.951:.996)+rnd()*.107,
        coat:pick(role===RUN?teams:jackets),leg:pick(trousers),skin:pick(skins),bag:pick(bags),
        hair:pick([0x272123,0x292221,0x332421,0x201d21,0x3d2f2a,0x493128]),shoe:pick([ink,lace,0xfbf8ef,0x3c485b,0x9a6b58]),
        accent:pick(straps),bike:electric?(rnd()<.66?0xe9ad2a:0x20a5db):pick(saddles),cap:role===RIDE||rnd()<(role===RUN?.26:.1),
        eyeglass:rnd()<.27,style:(rnd()*6)|0,phase:rnd()*TAU,cycle:rnd()};
+    a.parka=role===RUN?a.coat:parkas[jackets.indexOf(a.coat)];
+    return a;
   }
 
   // Build persistent circular walks. The two sides of each street are joined by
@@ -358,9 +472,11 @@ function buildLife(B) {
   const posts=typeof Spatial==='function'?new Spatial(8):null;
   if(posts){
     const post=(x,z,r)=>posts.add({x,z,r},[[x,z]],1.35+r);
-    if(typeof glows!=='undefined')for(const [x,,z,size,color] of glows){
-      // Builder.lamp and the taller twin heads along Beichen Road.
-      if(color==='#ffe2aa'||size===2.16)post(x,z,.191);
+    // Beichen's curved arms reach into traffic. Index their actual bases
+    // once. Builder.lamp keeps a single glow directly above its post.
+    for(const [x,z,r] of B.streetPosts||[])post(x,z,r);
+    if(typeof glows!=='undefined')for(const [x,,z,,color] of glows){
+      if(color==='#ffe2aa')post(x,z,.191);
     }
     if(typeof signs!=='undefined')for(const s of signs){
       const deck=s.text==='大工桥'&&s.w<1.7;
@@ -507,6 +623,28 @@ function buildLife(B) {
     seed=prev;
   }
 
+  // The north bank's timber seats are registered by the lake builder.
+  // Sample both feet only once, after stair and board heights are final.
+  // Keep these choices independent of the seeded routes and gulls.
+  const seated=[];
+  if(B.lakeSeats){
+    const prev=seed;seed=12049;
+    for(const [i,seat] of B.lakeSeats.entries()){
+      const a=person(WALK,i%2?.374:-.374);
+      const {y,yaw}=seat,sn=sin(yaw),cs=cos(yaw);
+      // Sit near the front edge so even the shortest shins clear the riser.
+      const x=seat.x+.052*sn,z=seat.z+.052*cs;
+      a.seat={x,y,z,yaw};a.gear=i%3===1?1:0;a.cohort=i>>1;
+      a.feet=[-1,1].map(s=>{
+        const u=.093*s*a.size,v=(.482+.016*sin(s+a.phase))*a.size;
+        const floor=B.floor(x+u*cs+v*sn,z-u*sn+v*cs);
+        return [(floor-y)/a.size+.095,v/a.size];
+      });
+      seated.push(a);
+    }
+    seed=prev;
+  }
+
   // Keep front wheel, basket and grips attached to a common turning
   // column. Steering follows the actual curved lane or avoidance path.
   function frontAssembly(frame,a){
@@ -608,17 +746,22 @@ function buildLife(B) {
     return [y+v*u+w*b,z+w*u-v*b];
   }
   function face(parent,a,level,clock,season,ride,run,phase) {
+    // A positive offset is the companion standing on the right. Look
+    // back across the pair, taking turns instead of staring at the player.
+    const chat=a.pair?smooth(.4+.65*sin(clock*.93+a.phase)):0;
     const up=ride?(a.electric?-.18:-.25):run?-.113:(a.gear===2?.116:-.009)+.023*sin(phase);
-    const yaw=sin(clock*.71+a.phase)*(ride||run?.054:.184)+a.pair*.35+a.look+(ride?.59*a.steer:0);
-    const head=bone(parent,0,.715,.023,up,yaw,.021*sin(phase),run?1.53:1.63);
-    head.scale(scale.set(1.213+.018*(a.style%3),.963,1.131));
-    const skin=a.skin,hair=a.hair,cap=a.cap||season===3;
+    const nod=chat*.048*sin(4.53*clock+a.phase);
+    const yaw=sin(clock*.71+a.phase)*(ride||run?.054:a.pair?.083:.16)
+      -a.pair*(.25+chat*1.18)*(1-min(1,abs(a.look)))+a.look+(ride?.59*a.steer:0);
+    const head=bone(parent,0,.712,.023,up+nod,yaw,.021*sin(phase),run?1.53:1.56);
+    head.scale(scale.set(1.163+.018*(a.style%3),.971,1.112));
+    const skin=a.skin,hair=a.hair,cap=a.cap||season===3&&(a.style===0||a.style===3);
     const shape=level===0?cheeks:egg;
     part(shape,head,0,0,0,.187,.238,.205,skin);
-    const lid=season===3&&!ride?a.bag:ride?a.bike:(a.style&1?a.coat:a.bag);
+    const lid=season===3&&!ride?(a.style===0?a.bag:a.parka):ride?a.bike:(a.style&1?a.coat:a.bag);
     // Press the crown and back of the hair under the hard shell, leaving
     // a separate ponytail or side lock below the helmet rim.
-    if(ride){
+    if(ride||cap&&season===3){
       part(shape,head,0,.037,-.018,.198,.163,.191,hair,-.087);
       part(egg,head,0,-.021,-.064,.179,a.pony?.193:.155,.095,hair);
     }else{
@@ -638,8 +781,13 @@ function buildLife(B) {
           link(spar,head,.091*s,.02,.016,.056*s,-.106,.042,.009,.012,ink);
         }
       }else if(season===3){
-        part(rounded,head,0,.054,.004,.216,.044,.228,lid);
-        if(a.pony)part(egg,head,0,.189,-.029,.071,.061,.066,a.accent);
+        part(joint,head,0,.06,-.006,.246,.065,.274,lid);
+        if(level===0){
+          part(joint,head,0,.044,-.006,.239,.012,.269,a.style===3?a.accent:lid);
+          part(rounded,head,.049,.057,.107,.028,.021,.007,0xcfa776,-.04,.42);
+          part(rounded,head,.05,.057,.111,.014,.006,.004,0x725340,-.04,.42);
+        }
+        if(a.pony&&a.style===0)part(egg,head,0,.186,-.025,.045,.045,.046,a.accent);
       }else{
         part(rounded,head,.001,.048,.115,.171,.014,.127,lid,.149);
         if(level===0)part(egg,head,0,.087,.104,.026,.032,.009,lace,.14);
@@ -660,7 +808,7 @@ function buildLife(B) {
     }
     if(a.pony){
       if(a.style===0||a.style===2){
-        for(const s of [-1,1])part(egg,head,.078*s,-.041,-.045,.067,.231,.162,hair,.083);
+        for(const s of [-1,1])part(egg,head,.078*s,cap?-.055:-.041,-.045,.067,cap?.196:.231,.162,hair,.083);
       }else if(a.style===4&&!cap)part(egg,head,0,.136,-.081,.104,.094,.105,hair);
       else {
         part(egg,head,0,.024,-.132,.075,.087,.092,a.accent);
@@ -672,9 +820,11 @@ function buildLife(B) {
       return;
     }
     const blink=(clock+a.phase)%3.92<.138;
+    if(winterEye&&!ride)exhale(head,a,clock,run);
+    if(a.style%3)part(egg,head,0,-.027,.105,.012,.01,.008,a.skin);
     for(const s of [-1,1]){
       part(egg,head,s*.089,-.009,-.001,.032,.052,.034,skin);
-      part(egg,head,s*.061,-.035,.077,.029,.015,.009,0xef8982,.28,.677*s);
+      part(egg,head,s*.061,-.035,.077,.024,.012,.008,0xe99182,.28,.677*s);
       part(egg,head,s*.036,.019,.092,.031,.008,.008,hair,0,.31*s,-.15*s);
       if(blink){
         part(egg,head,s*.036,-.006,.095,.024,.006,.01,hair,0,.28*s);
@@ -689,26 +839,48 @@ function buildLife(B) {
       }
       link(spar,head,.006*s,-.055,.101,.016*s,-.048,.1,.006,.006,0x824346,.002);
     }
+    if(chat>.03)part(egg,head,0,-.056,.102,.021,.003+chat*.005*(1+sin(clock*11+a.phase)),.005,0x7f3f3a);
     part(spar,head,0,-.055,.101,.006,.015,.006,0x824346,0,0,PI/2);
     if(a.eyeglass)part(rounded,head,0,.002,.111,.022,.004,.006,ink);
   }
+  function parkaHem(a){
+    return a.role===WALK&&!a.seat?(a.style%2?.026:a.style===4?.067:.094):0;
+  }
   function outfit(body,a,level,season,phase,ride,run){
     const winter=season===3,lightWear=run||season===1;
-    const coat=lightWear&&!run&&a.style===5?0xede9e1:a.coat,bag=a.bag,trim=a.accent;
+    const coat=winter?a.parka:lightWear&&!run&&a.style===5?0xede9e1:a.coat,bag=a.bag,trim=a.accent;
     const wide=(a.pony?.36:.389)+(winter&&!run?.047:0);
-    const hem=winter&&!ride&&!run?.081:0;
-    part(shell,body,0,.257-hem/2,0,wide,.556+hem,lightWear?.234:winter?.289:.25,coat);
+    const hem=winter?parkaHem(a):0;
+    const insulated=winter&&!run&&a.style!==1&&a.style!==4&&level===0;
+    part(insulated?quilt:shell,body,0,.257-hem/2,0,wide,.556+hem,lightWear?.234:winter?.289:.25,coat);
     part(joint,body,0,.545,.012,.127,.183,.122,a.skin);
     if(level===2){
       part(spar,body,0,.68,.027,.37,.325,.354,a.skin);
-      part(spar,body,0,.825,.007,.402,.172,.385,ride?a.bike:a.hair);
+      part(spar,body,0,.825,.007,.402,.172,.385,ride?a.bike:winter&&a.style===0?bag:a.hair);
       if(a.gear===1)part(rounded,body,0,.22,-.168,.268,.393,.139,bag);
       return;
     }
     if(winter&&!run){
-      part(rounded,body,0,.508,.019,.257,.111,.265,trim);
-      part(rounded,body,.052,.362,.146,.091,.278,.023,trim,.011,0,-.075);
-      part(rounded,body,-.04,.402,.143,.082,.194,.025,trim,.033,0,.041);
+      const scarf=a.style===0||a.style===5;
+      // A folded anorak hood or a loose woollen scarf. The longer end
+      // sways slightly as the shoulders twist, staying clear of the face.
+      if(!scarf)part(egg,body,0,.458,-.112,.363,.194,.219,coat,.257);
+      part(joint,body,0,.5,.008,.317,.135,.3,scarf?trim:coat);
+      if(scarf){
+        const swing=.124+.047*sin(phase-.6);
+        part(rounded,body,.045,.367,.153,.097,.271,.024,trim,-.078,0,swing);
+        part(rounded,body,-.038,.418,.154,.092,.175,.031,trim,-.044,0,-.155);
+        if(level===0){
+          for(const y of [.255,.277])part(rounded,body,.045+(.367-y)*swing,y,.174,.097,.011,.009,bag,0,0,swing);
+          for(let j=-2;j<=2;j++)part(spar,body,.045+.14*swing+j*.017,.22+j*.017*swing,.168,.009,.035,.01,trim,-.14,0,swing);
+        }
+      }else if(level===0){
+        part(joint,body,0,.536,.007,.309,.038,.293,bag);
+        for(const s of [-1,1]){
+          link(spar,body,.057*s,.488,.13,.071*s,.35,.147,.007,.007,trim);
+          part(spar,body,.071*s,.352,.148,.014,.029,.014,metal);
+        }
+      }
     }else{
       part(joint,body,0,.529,.008,.171,.043,.16,run?trim:coat);
       if(!run&&season!==1&&a.style!==4){
@@ -721,8 +893,14 @@ function buildLife(B) {
       part(rounded,body,0,.273,-.106,.171,.13,.03,lace);
       for(let i=-1;i<=1;i++)part(rounded,body,i*.04,.272,-.125,.018,.071,.008,0x2365a8);
     }else if(a.style===1||winter){
-      part(rounded,body,0,.211,winter?.135:.12,.016,.43,.022,bag);
-      if(level===0)for(const s of [-1,1])part(rounded,body,.107*s,.117,.101,.022,.129,.018,bag,.01,.59*s,-.456*s);
+      part(rounded,body,0,.211-hem*.5,winter?.14:.12,.016,.451+hem,.022,bag);
+      if(level===0&&winter){
+        part(rounded,body,.006,.435,.155,.017,.045,.011,metal,0,0,.261);
+        for(const s of [-1,1]){
+          link(rounded,body,.158*s,.041-hem*.47,.094,.096*s,.161-hem*.47,.135,.024,.021,bag);
+          link(rounded,body,.152*s,.036-hem*.47,.099,.091*s,.156-hem*.47,.141,.016,.014,coat);
+        }
+      }else if(level===0)for(const s of [-1,1])part(rounded,body,.107*s,.117,.101,.022,.129,.018,bag,.01,.59*s,-.456*s);
     }else if(a.style===4){
       for(let i=0;i<3;i++)part(rounded,body,0,.311-i*.044,.096,wide*(.704-i*.04),.022,.049,i===1?bag:trim);
     }else{
@@ -733,6 +911,12 @@ function buildLife(B) {
       part(rounded,body,0,.144,-.264,.24,.158,.061,bag,-.061);
       part(rounded,body,0,.247,-.262,.237,.015,.028,trim,-.067);
       part(rounded,body,0,.315,-.257,.077,.052,.028,trim,-.067);
+      if(level===0&&winter){
+        part(rounded,body,0,.242,-.27,.211,.009,.016,ink);
+        part(rounded,body,-.078,.227,-.28,.014,.042,.011,metal,0,0,.201);
+        part(rounded,body,0,.314,-.273,.049,.016,.009,bag);
+        part(spar,body,0,.137,-.302,.015,.157,.015,trim,0,0,PI/2);
+      }
       for(const s of [-1,1]){
         const front=winter?.123:lightWear?.099:.106,x=.123*s;
         link(rounded,body,x,.403,-.148,x,.512,-front*.705,.044,.033,bag,.024);
@@ -747,7 +931,10 @@ function buildLife(B) {
         part(spar,body,.151,.299,-.158,.041,.036,.041,bag);
       }
     }else if(a.gear===3){
-      link(rounded,body,-.131,.465,.109,.17,.081,.122,.038,.022,bag);
+      if(winter){
+        link(rounded,body,-.131,.465,.111,0,.301,.161,.038,.022,bag,.014);
+        link(rounded,body,0,.301,.161,.17,.081,.117,.038,.022,bag,.014);
+      }else link(rounded,body,-.131,.465,.109,.17,.081,.122,.038,.022,bag);
       link(rounded,body,-.131,.462,-.11,.17,.086,-.117,.038,.022,bag);
       part(rounded,body,.175,.06,-.029,.118,.27,.273,bag,.094*sin(phase));
       part(rounded,body,.236,.106,-.029,.019,.107,.28,trim,.094*sin(phase));
@@ -778,7 +965,13 @@ function buildLife(B) {
     const [ky,kz]=hinge(hipY,hipZ,ankleY,ankleZ,ride?.345:.301,ride?.337:.293,1);
     const shape=level===2?spar:joint,shirt=short?a.skin:a.leg;
     link(shape,frame,x,ankleY,ankleZ,x,ky,kz,short?.103:.128,short?.106:.137,shirt,.061);
-    if(!short||level===2)link(shape,frame,x,ky,kz,x*.913,hipY-.009,hipZ,.15,.159,a.leg,.061);
+    if(!short||level===2){
+      // The trouser leg emerges at the coat hem. Keeping its upper end
+      // tucked behind the flap avoids a triangular break at toe-off.
+      const covered=season===3?parkaHem(a):0;
+      const end=covered?.043+covered:.009;
+      link(shape,frame,x,ky,kz,x*(covered?.761:.913),hipY-end,hipZ,covered?.139:.15,covered?.146:.159,a.leg,.061);
+    }
     if(level===2){
       part(spar,frame,x,ankleY-.009,ankleZ+.045,.095,.184,.092,a.shoe,PI/2+toe);
       return;
@@ -796,7 +989,7 @@ function buildLife(B) {
     part(rounded,foot,0,-.077,.055,.139,.035,.243,run?a.accent:lace);
     if(level===0){
       part(rounded,foot,0,-.005,.01,.129,.063,.146,a.shoe,.312);
-      part(rounded,foot,0,.008,.065,.076,.012,.042,lace,.378);
+      for(const u of [-1,1])link(spar,foot,.031*u,.016,.046,-.031*u,.008,.067,.008,.008,lace);
       part(rounded,foot,0,-.02,-.058,.071,.035,.012,a.accent);
     }
   }
@@ -841,7 +1034,7 @@ function buildLife(B) {
   }
   function arms(body,a,level,season,s,phase,angle,hipY,hipZ,run,ride,sway){
     const summer=season===1||(run&&season!==3),books=a.gear===2&&s===1;
-    const coat=summer&&!run&&a.style===5?0xede9e1:a.coat;
+    const winter=season===3&&!run,coat=winter?a.parka:summer&&!run&&a.style===5?0xede9e1:a.coat;
     const shape=level===2?spar:joint;
     const side=s*(a.pony?.173:.185);let elbow=s*(a.pony?.217:.231),palm=s*(books?.197:ride?.216:run?.185:.22);
     const shoulderY=.452,shoulderZ=.012;
@@ -861,11 +1054,25 @@ function buildLife(B) {
       ey=shoulderY-.28*cos(swing);ez=shoulderZ-.28*sin(swing);
       hy=ey-.262*cos(fore);hz=ez-.262*sin(fore);
     }
-    if(s===1&&a.umbrella){
+    // Keep the working hand free for the bell response, a suitcase or
+    // a book. Only the relaxed walking poses use the parka pockets.
+    const free=winter&&!ride&&!a.freshman&&!a.luggage&&!a.umbrella&&!books;
+    const drink=free&&s===1&&a.style===1&&!a.seat;
+    const pocket=free&&!a.seat&&(a.style===4||s===-1&&(a.style===1||a.style===2));
+    if(a.seat){
+      elbow=s*.244;palm=s*.113;ey=.211;ez=.126;hy=.163;hz=.274;
+      if(a.style%2===0&&s*a.pair<0){
+        palm=s*.258;hy=-.014;hz=-.094;ez=-.074;
+      }
+    }else if(s===1&&a.umbrella){
       elbow=.267;palm=.25;ey=.181;ez=.018;hy=.347;hz=.153;
       sunshade(body,a,level);
     }else if(s===1&&a.luggage){
       elbow=.287;palm=.349;ey=.228;ez=-.117;hy=.012;hz=-.211;
+    }else if(drink){
+      elbow=.231;palm=.197;ey=.195;ez=.037;hy=.298+.011*cos(phase);hz=.266;
+    }else if(pocket){
+      elbow=.261*s;palm=.135*s;ey=.2;ez=-.032;hy=.107-.47*parkaHem(a);hz=.111;
     }
     if(a.wave&&s===-1){
       const w=a.wave;
@@ -873,8 +1080,8 @@ function buildLife(B) {
       ey+=(.434-ey)*w;ez+=(.123-ez)*w;
       elbow+=(-.366-elbow)*w;palm+=(-.405+.077*sin(a.gesture)-palm)*w;
     }
-    link(shape,body,palm,hy,hz,elbow,ey,ez,summer?.093:.117,summer?.096:.122,summer?a.skin:coat,.035);
-    if(!summer||level===2)link(shape,body,elbow,ey,ez,side,shoulderY,shoulderZ,.144,.149,coat,.069);
+    link(shape,body,palm,hy,hz,elbow,ey,ez,summer?.093:winter?.139:.117,summer?.096:winter?.144:.122,summer?a.skin:coat,.035);
+    if(!summer||level===2)link(shape,body,elbow,ey,ez,side,shoulderY,shoulderZ,winter?.171:.144,winter?.176:.149,coat,.069);
     if(level===2)return;
     if(summer){
       // A short sleeve ends above the elbow. Leave room for the same skin
@@ -884,14 +1091,56 @@ function buildLife(B) {
       link(joint,body,x,y,z,side,shoulderY,shoulderZ,.142,.147,coat,.079);
     }else if(level===0){
       const v=.16;
-      link(joint,body,palm,hy,hz,palm*(1-v)+elbow*v,hy*(1-v)+ey*v,hz*(1-v)+ez*v,.094,.093,a.style%3? coat:a.accent);
+      link(joint,body,palm,hy,hz,palm*(1-v)+elbow*v,hy*(1-v)+ey*v,hz*(1-v)+ez*v,
+        winter?.133:.094,winter?.137:.093,winter?a.bag:a.style%3?coat:a.accent);
     }
-    part(egg,body,palm,ride?hy:hy+(hy-ey)*.089,ride?hz:hz+(hz-ez)*.089,.098,.119,.102,season===3?a.bag:a.skin,atan2(hz-ez,hy-ey));
     if(level===0)grip.set(palm,hy,hz);
-    if(books){
+    // As the hand comes out to wave, reveal the glove past the pocket.
+    const reveal=pocket?(s<0?smooth(a.wave*6):0):1;
+    if(pocket&&reveal<.94&&level===0){
+      const k=1-reveal;
+      part(egg,body,.119*s,hy+.014,.129,.034*k,.047*k,.029*k,a.bag,-.21,0,.49*s);
+    }
+    if(reveal<.01)return;
+    part(egg,body,palm,ride?hy:hy+(hy-ey)*.089,ride?hz:hz+(hz-ez)*.089,
+      .098*reveal,.119*reveal,.102*reveal,season===3?a.bag:a.skin,atan2(hz-ez,hy-ey));
+    if(winter&&level===0&&!ride&&!drink&&!books&&!a.umbrella&&!a.luggage){
+      part(egg,body,palm-.038*s,hy,hz+.024,.038*reveal,.058*reveal,.037*reveal,a.bag,atan2(hz-ez,hy-ey));
+    }
+    if(drink){
+      const x=palm-.055,y=hy+.032,z=hz+.022;
+      part(spar,body,x,y,z,.085,.14,.085,lace);
+      part(spar,body,x,y+.077,z,.097,.018,.097,ink);
+      if(level===0){
+        part(spar,body,x,y-.008,z,.089,.06,.089,0xb1784e);
+        part(spar,body,x,y+.091,z,.082,.012,.082,a.bag);
+        part(egg,body,x+.033,y+.005,z+.028,.045,.042,.036,a.bag);
+      }
+    }else if(books){
       part(rounded,body,.157,.217,.127,.056,.207,.26,a.bag,-.092,0,.124);
       part(rounded,body,.169,.222,.133,.023,.205,.255,lace,-.092,0,.124);
       part(rounded,body,.19,.219,.134,.019,.21,.264,a.accent,-.092,0,.124);
+    }
+  }
+
+  // Friends watching the lake sit *on* the board, with knees flexed
+  // to reach the next tier. Reuse the same clothes, hair and pose batches
+  // as the pedestrians; there is no separate material or traffic agent.
+  function watchLake(a,level,clock,season){
+    at=0;
+    const {x,y,z,yaw}=a.seat,phase=clock*1.71+a.phase;
+    const frame=bone(null,x,y,z,0,yaw,0,a.size);
+    const lean=.095+.059*sin(phase*.31),hip=.073;
+    const body=bone(frame,0,hip,0,lean,-a.pair*.17,.017*cos(phase*.63));
+    part(shade,frame,0,.006,-.037,.545,1,.338,null);
+    part(rounded,body,0,0,0,.274,.129,.186,a.leg);
+    outfit(body,a,level,season,phase,false,false);
+    face(body,a,level,clock,season,false,false,phase);
+    for(const s of [-1,1]){
+      arms(body,a,level,season,s,phase,lean,hip,0,false,false,0);
+      const [ay,az]=a.feet[s>0?1:0];
+      if(level===0)part(shade,frame,.093*s,ay-.089,az+.052,.19,1,.288,null);
+      legs(frame,a,level,season,s,hip,0,ay,az,0,false,false);
     }
   }
 
@@ -1232,6 +1481,7 @@ function buildLife(B) {
     const groups=arriving||!Number.isFinite(crowd)?4:clamp(Math.round(4*crowd),1,4);
     if(B.traffic)B.traffic.walkers.length=0;
     const inView=!!(ctx.camera&&ctx.camera.isCamera);
+    winterEye=inView&&ctx.season===3&&(typeof quality==='undefined'||quality!==0)?ctx.camera.position:null;
     if(inView){
       ctx.camera.updateMatrixWorld();
       projection.multiplyMatrices(ctx.camera.projectionMatrix,ctx.camera.matrixWorldInverse);
@@ -1267,7 +1517,9 @@ function buildLife(B) {
         if(!f)continue;
         if(g.reverse&&(c.role===RUN||f.d2>94*94))f.yaw+=PI;
         const a=g.agent;
-        a.umbrella=ctx.season===1&&ctx.night<.28&&c.role===WALK&&!a.freshman&&!g.friend&&a.cycle<.217&&a.gear!==2;
+        const sunny=ctx.season===1&&ctx.night<.28&&a.cycle<.217;
+        const snowfall=ctx.season===3&&a.cycle<.081;
+        a.umbrella=(sunny||snowfall)&&c.role===WALK&&!a.freshman&&!g.friend&&a.gear!==2;
         f.speed=speed;
         steer(c,g,f,elapsed,ctx,s);
         f.g=g;f.c=c;
@@ -1304,7 +1556,8 @@ function buildLife(B) {
         const level=near&&high<16?0:f.d2<middle*middle&&medium<28?1:2;
         const y=a.pair?streetHeight(f.c,x,z):f.y;
         const slope=level===2?0:Math.atan(clamp((streetHeight(f.c,x+.46*si,z+.46*co)-streetHeight(f.c,x-.46*si,z-.46*co))/.92,-.28,.28));
-        if(B.traffic&&a.role!==RUN&&f.d2<89**2)B.traffic.walkers.push({x,y,z,r:a.role===RIDE?.432:a.luggage||a.umbrella?.549:.308,role:a.role,yaw:f.yaw,speed:f.speed,umbrella:a.umbrella,luggage:a.luggage});
+        if(B.traffic&&a.role!==RUN&&f.d2<89**2)B.traffic.walkers.push({x,y,z,r:a.role===RIDE?.432:a.luggage||a.umbrella?.549:.308,
+          role:a.role,yaw:f.yaw,speed:f.speed,umbrella:a.umbrella,luggage:a.luggage,style:a.style,gear:a.gear,phase:a.phase});
         a.look=a.wave=0;
         if(level===0&&a.role===WALK&&f.d2<11**2){
           const turn=atan2(ctx.x-x,ctx.z-z)-f.yaw;
@@ -1328,6 +1581,18 @@ function buildLife(B) {
         avatar(a,x,y,z,f.yaw,slope,level,elapsed,f.speed,ctx.season,cast);
         total++;if(level===0)high++;if(level===1)medium++;
       }
+    }
+    for(const a of seated){
+      if(total>=98||a.cohort>=groups||ctx.night>.84&&a.cohort>0)break;
+      const {x,y,z}=a.seat,d2=(x-ctx.x)**2+(y+.48-ctx.h)**2+(z-ctx.z)**2;
+      if(d2>middle*middle)continue;
+      bubble.center.set(x,y+.48,z);
+      if(inView&&!frustum.intersectsSphere(bubble))continue;
+      if(classmates(x,y,z,.24)||(x-ctx.x)**2+(z-ctx.z)**2<.36)continue;
+      const near=d2<close*close&&high<16;
+      if(!near&&medium>=28)continue;
+      watchLake(a,near?0:1,elapsed,ctx.season);
+      total++;if(near)high++;else medium++;
     }
     shadeMaterial.opacity=.36-.18*ctx.night;
     upload(sunlight,shade.count);

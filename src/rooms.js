@@ -1110,8 +1110,8 @@ function* assembleRooms(B) {
     p.box(0,.552,0,5.361,1.104,1.151,'#c09d73',0,'wood');
     p.box(0,1.126,0,5.459,.092,1.229,ivory);
     p.box(0,.072,0,5.402,.142,1.193,'#765338',0,'wood');
-    p.sign(-.15,.687,.621,2.03,.341,'遇见 · 书咖',ivory);
-    p.sign(-.15,.39,.621,1.885,.125,'MEETING A BOOK CAFÉ',ivory);
+    p.sign(-.15,.687,.621,1.763,.341,'阅览书咖',ivory);
+    p.sign(-.15,.39,.621,1.397,.149,'LIBRARY CAFÉ',ivory);
     p.box(0,.494,-2.582,5.469,.983,.921,'#cdab7f',0,'wood');
     p.box(0,.998,-2.578,5.543,.083,.971,ivory);
     for(let j=0;j<19;j++)p.box(0,1.119+j*.13,-2.991,5.619,.093,.095,j%2?'#c3a476':'#ae895c',0,'wood');
@@ -2328,6 +2328,24 @@ function* assembleRooms(B) {
         q.rod([0,2.87,.182],[0,2.87,.261],.071,'#626663',10);
       }
     }
+    // Campus card reissue is available on the ground floor. A model only,
+    // with no personal details or payment controls on the little screen.
+    const terminal=b.frame(2.342,9.74,PI),shellBlue='#16486c',graphite='#28333b';
+    terminal.box(0,.056,0,.71,.112,.606,'#38414a',0,'metal');
+    terminal.box(0,.453,0,.658,.717,.532,shellBlue,0,'metal');
+    terminal.box(0,1.293,-.081,.653,1.021,.371,'#e3e6e3',0,'metal');
+    terminal.box(0,1.65,.115,.635,.218,.047,shellBlue);
+    terminal.sign(0,1.65,.143,.526,.084,'自助补卡','#edfafc');
+    terminal.box(0,1.316,.117,.531,.36,.051,graphite,0,'metal');
+    terminal.box(0,1.324,.146,.494,.306,.015,'#406e89',0,'lit');
+    terminal.sign(0,1.354,.161,.367,.056,'校园卡服务','#ffffff');
+    for(let i=-1;i<=1;i++)terminal.box(i*.133,1.262,.16,.121,.05,.01,i?'#80bace':'#f1b477');
+    terminal.box(0,.816,0,.729,.075,.606,steel,0,'metal');
+    terminal.box(0,.617,.274,.375,.081,.026,graphite);
+    terminal.box(0,.627,.297,.294,.009,.024,'#a7ecb6',0,'lit');
+    terminal.box(-.127,.859,.165,.176,.014,.172,black);
+    for(let i=0;i<6;i++)terminal.box(0,.163+i*.032,.27,.432,.009,.014,graphite);
+    R.block(2.342,9.74,.719,.603);
     steam(R,steamSources);
     R.close();
   }

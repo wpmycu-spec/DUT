@@ -5,6 +5,7 @@ python -B tests/letter_browser.py --output review/letter
 import argparse
 from pathlib import Path
 import shutil
+import sys
 import struct
 from tempfile import TemporaryDirectory
 
@@ -176,7 +177,9 @@ if __name__=='__main__':
         before='await initWorld(async(f,what)=>{'
         assert page.count(before)==1
         f.write_text(page.replace(before,'await new Promise(()=>{});'+before),encoding='utf-8')
-        browser=pw.chromium.launch(executable_path=shutil.which('chromium'),
+        binary=shutil.which('chromium')
+        channel='chrome' if not binary and sys.platform=='win32' and not Path(pw.chromium.executable_path).is_file() else None
+        browser=pw.chromium.launch(executable_path=binary,channel=channel,
             args=['--disable-gpu','--disable-background-networking','--disable-dev-shm-usage'])
         server,url=view.local_preview(f)
         try:

@@ -5,10 +5,11 @@ function buildGuards(B){
   // Same clay faces, interchangeable skeleton and foot placement as players.
   // Only this local cast can use the uniform and duty poses.
   function uniform({trunk,head,limbs,near,mid,style,loft,bar,orb,cushion,arc}){
-    const navy=0x253b60,cloth=0x344f7a,black=0x1b2637,vest=0x1f293d,shine=0xb8d2de;
-    const luminous=0xbde765,skin=0xffca9c,red=0xd53d36,gold=0xe1b66f;
     const winter=style>1,second=style%2===1;
-    const hands=winter?0xf0eee0:skin,label=0xcff978;
+    const navy=winter?0x202f45:0x253b60,cloth=winter?0x2b3e58:0x344f7a;
+    const black=0x1b2637,vest=winter?0x243447:0x1f293d,shine=0xb8d2de;
+    const luminous=winter?0xd0d9dc:0xbde765,skin=0xffca9c,red=0xd53d36,gold=0xe1b66f;
+    const hands=winter?0x1b2431:skin,label=winter?0xe4ebe9:0xcff978;
     // Soft peaked patrol cap, bound seam, eyelets, small gold shield.
     loft(head,navy,[[.102,.246,.241],[.126,.264,.251],[.201,.257,.241],[.221,.238,.222],
       [.227,.207,.194],[.233,.019,.018]],near?24:14);
@@ -34,8 +35,20 @@ function buildGuards(B){
       [.414,.178,.12],[.462,.112,.11],[.482,.076,.074]],near?20:12);
     loft(trunk,vest,[[.058,.183,.139],[.12,.201,.154],[.322,.201,.157],[.374,.19,.142],
       [.423,.124,.109]],near?20:12);
-    for(const y of [.106,.204]){
-      loft(trunk,luminous,[[y-.018,.204,.157],[y,.206,.16],[y+.018,.204,.158]],near?20:12);
+    // The January gate photograph has a dark padded jacket, a raised
+    // collar and narrow silver tape. Leave the hips free for a full stride.
+    if(winter){
+      loft(trunk,cloth,[[-.107,.203,.143],[-.095,.209,.148],[.043,.193,.144],[.084,.187,.137]],near?20:12);
+      loft(trunk,black,[[.382,.155,.12],[.43,.151,.126],[.466,.128,.111],[.475,.092,.087]],near?18:10);
+      if(mid)for(const s of [-1,1]){
+        bar(trunk,black,[s*.062,.008,.145],[s*.151,.044,.105],.012);
+        bar(trunk,cloth,[s*.062,.012,.153],[s*.151,.048,.113],.006);
+        bar(trunk,cloth,[s*.008,.392,.135],[s*.067,.461,.112],.017);
+      }
+    }
+    for(const y of winter?[.12,.195]:[.106,.204]){
+      const d=winter?.012:.018;
+      loft(trunk,luminous,[[y-d,.204,.157],[y,.206,.16],[y+d,.204,.158]],near?20:12);
     }
     loft(trunk,black,[[.004,.178,.137],[.016,.19,.14],[.055,.19,.143],[.062,.176,.13]]);
     if(mid){
@@ -82,10 +95,19 @@ function buildGuards(B){
       loft(a.upper,cloth,[[winter?-.211:-.151,.073,.072],[-.145,.081,.083],[-.042,.086,.083],[.029,.069,.073],[.059,.038,.039]]);
       const arm=winter?navy:skin;
       if(!winter)loft(a.upper,arm,[[-.21,.059,.058],[-.13,.067,.066]]);
-      loft(a.lower,arm,[[-.221,.047,.051],[-.112,.059,.062],[-.021,.064,.064],[0,.063,.062]]);
+      if(winter)loft(a.lower,cloth,[[-.199,.058,.061],[-.182,.069,.074],[-.089,.076,.078],[.004,.074,.074]]);
+      else loft(a.lower,arm,[[-.221,.047,.051],[-.112,.059,.062],[-.021,.064,.064],[0,.063,.062]]);
       orb(a.lower,arm,0,0,0,.064,.058,.063);
       loft(a.upper,s===1?red:navy,[[-.139,.083,.084],[-.117,.084,.085],[-.083,.086,.086]]);
-      if(winter)loft(a.lower,black,[[-.213,.059,.059],[-.184,.063,.064]]);
+      if(winter){
+        loft(a.lower,black,[[-.224,.054,.055],[-.186,.067,.069]]);
+        if(mid)loft(a.lower,luminous,[[-.146,.073,.077],[-.124,.075,.079]]);
+        if(near){
+          cushion(a.upper,navy,s*.084,-.107,.006,.021,.073,.074);
+          cushion(a.upper,shine,s*.096,-.103,.005,.007,.038,.044);
+          cushion(a.upper,navy,s*.101,-.103,.005,.006,.027,.035);
+        }
+      }
       orb(a.palm,hands,0,0,0,.054,.066,.052);
       if(mid)orb(a.palm,hands,-s*.038,-.006,.022,.026,.034,.027);
       loft(a.thigh,navy,[[-.28,.062,.064],[-.222,.078,.079],[-.042,.09,.091],[.057,.06,.07]]);

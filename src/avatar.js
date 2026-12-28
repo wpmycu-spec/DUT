@@ -20,9 +20,17 @@ function styleWith(value,field,n){
   return ((value&~(mask<<shift))|((n&mask)<<shift))&0x7fffff;
 }
 
+// Full stride (two steps) in metres for a 165 cm student. Divide
+// speed by stature first, then scale distance back for the actual shoe.
+// Keep fast runners from simply stepping faster on a short rig.
+function studentStride(v){
+  const walkHz=Math.min(1.48,.51+.457*v),runHz=.53+.51*Math.sqrt(v)+.034*v;
+  return Math.max(.51,v/Math.min(2.34,Math.max(walkHz,runHz)));
+}
+
 // Lingshui classmates. One skinned clay figure per participant; immutable mesh
 // attributes are shared between classmates. No network, textures or UI required.
-function buildAvatars(B,staff=null,preview=false){
+function buildAvatars(B,staff=null,preview=false,previewLOD=0){
   const T=THREE, PI=Math.PI, TAU=2*PI;
   const {sin,cos,sqrt,abs,min,max,atan2,exp}=Math;
   const clamp=(x,l=0,h=1)=>max(l,min(h,x));
@@ -42,7 +50,8 @@ function buildAvatars(B,staff=null,preview=false){
   const cloth=-1,cuff=-2,highlight=-3,letters=-4,stitch=-5,stole=-6;
   const skin=0xffcc9f,skinShadow=0xe89675,cream=0xfff6e2,ink=0x30202a,denim=0x304362,
     navy=0x20324d,sole=0xf6eee1,red=0xe94267,dark=0x283044,silver=0xc8d2d9,bronze=0xf6bb56;
-  const material=new T.MeshPhongMaterial({vertexColors:true,shininess:17,specular:0x1d1a1a});
+  const material=new T.MeshPhongMaterial({vertexColors:true,shininess:11,specular:0x12131a});
+  if(!preview&&typeof campusClothingLight==='function')campusClothingLight(material);
   const students=new T.Group();students.name=staff?'大工保卫':'连理同行';if(!preview)B.add(students);
   let camera=null;
   if(!preview&&typeof B.tick==='function')B.tick((_,__,ctx)=>{
@@ -352,27 +361,50 @@ function buildAvatars(B,staff=null,preview=false){
         cushion(trunk,0xab7344,-.167,.032,-.04,.126,.215,.23);
         cushion(trunk,0xd7a566,-.191,.096,-.04,.104,.111,.245);
         if(mid){
-          arc(trunk,0x78503a,[.146,.411,-.06],[.133,.469,.159],[-.181,.062,.145+more],.016);
+          arc(trunk,0x78503a,[.146,.411,-.06],[.133,.469,.159+more],[.097,.338,.124+more],.016);
           arc(trunk,0xa47244,[.146,.411,-.06],[.147,.456,-.218],[-.161,.067,-.171],.016);
-          arc(trunk,0xd99a57,[.12,.359,.112],[-.008,.271,.231+more],[-.166,.057,.121],.014);
+          arc(trunk,0xd99a57,[.097,.338,.124+more],[-.008,.271,.194+more],[-.166,.057,.099],.016);
           orb(trunk,bronze,-.242,.077,-.04,.011,.024,.023);
+          if(near){
+            bar(trunk,0x87512f,[-.24,.129,-.04],[-.24,.054,-.04],.016,6);
+            for(const s of [-1,1])bar(trunk,0x805034,[-.196,.139,.074*s-.04],[-.241,.121,.074*s-.04],.006,5);
+            bar(trunk,bronze,[.017,.284,.151+more],[.049,.251,.151+more],.006,6);
+          }
         }
         return;
       }
       const trail=bag===3;
       const fabric=trail?0x395d57:brunette?0x8e5f43:0x344762;
       const depth=trail?.039:0;
-      cushion(trunk,fabric,0,.194,-.166-more-depth,.304+depth,.39+depth,.155+depth);
+      if(near){
+        // The canvas tapers towards the shoulder yoke. Leave the front
+        // panel broad enough for the embroidered patch and zip pocket.
+        const z=-.166-more-depth,w=.152+depth*.5,d=.0775+depth*.5;
+        loft(trunk,fabric,[[-.001-depth*.5,w*.77,d*.79,z],[.019-depth*.5,w,d,z],
+          [.16,w,d*1.05,z],[.295,w*.962,d,z],[.346+depth*.4,w*.85,d*.924,z],
+          [.381+depth*.5,w*.61,d*.75,z],[.39+depth*.5,w*.38,d*.633,z]],16,.592);
+        arc(trunk,navy,[-.053,.38,z],[0,.477+depth,z],[.053,.38,z],.01,6,5);
+      }else cushion(trunk,fabric,0,.194,-.166-more-depth,.304+depth,.39+depth,.155+depth);
       if(!mid)return;
       const back=-.24-more-depth*1.5;
       cushion(trunk,trail?0x658777:0x5f7184,0,.129,back,.245,.153,.056);
       cushion(trunk,cream,0,.28,back-.006,.139,.061,.023);
-      cushion(trunk,cloth,0,.28,back-.019,.089,.019,.008);
+      if(near){
+        // Reverse the horizontal axis for the embroidery on the rear.
+        stitched(.262,back-.02,navy,-.643);
+        const seam=trail?0x293d37:brunette?0x70412d:navy;
+        bar(trunk,seam,[-.1,.174,back-.029],[.1,.174,back-.029],.0046,5);
+        for(const s of [-1,1]){
+          arc(trunk,seam,[s*.143,.16,back+.046],[s*.134,.376,back-.012],
+            [s*.039,.386+depth*.5,back+.026],.005,6,5);
+        }
+        bar(trunk,0xe8e1ca,[-.081,.093,back-.029],[.081,.093,back-.029],.005,5);
+      }else cushion(trunk,cloth,0,.28,back-.019,.089,.019,.008);
       bar(trunk,bronze,[-.083,.174,back-.031],[-.08,.125,back-.037],.008);
       for(const s of [-1,1]){
         arc(trunk,fabric,[s*.108,.349,-.173-more],[s*.155,.566+more,.056+more],[s*.13,.344,.105+more],.024);
         arc(trunk,fabric,[s*.13,.355,.105+more],[s*.134,.201,.151+more],[s*.172,.111,.008],.019);
-        bar(trunk,bronze,[s*.129,.249,.107+more],[s*.134,.285,.112+more],.02);
+        bar(trunk,bronze,[s*.129,.249,.124+more],[s*.134,.285,.124+more],.019);
         if(trail){
           cushion(trunk,0xceb883,s*.166,.113,-.2-more,.073,.157,.098);
           bar(trunk,0xbab89f,[s*.163,.17,-.201-more],[s*.163,.266,-.201-more],.031,9);
@@ -384,14 +416,15 @@ function buildAvatars(B,staff=null,preview=false){
         for(const x of [-.1,.1])bar(trunk,0x695850,[x-.014,.019,back],[x+.014,.019,back],.057,12);
       }
     }
-    function stitched(y,z,colour){
+    function stitched(y,z,colour,scale=1){
       if(!near){bar(trunk,colour,[-.069,y+.02,z],[.069,y+.02,z],.015);return}
       // Raised D U T embroidery, following the curvature of the chest.
-      const text=(x,a,X,b)=>bar(trunk,colour,[x,a+y,z-.92*x*x],[X,b+y,z-.92*X*X],.006,6);
+      const size=abs(scale),r=.006*size,point=(x,a)=>[x*scale,y+a*size,z-.92*x*x*scale];
+      const text=(x,a,X,b)=>bar(trunk,colour,point(x,a),point(X,b),r,5);
       text(-.07,.001,-.07,.052);
-      arc(trunk,colour,[-.07,y+.052,z-.004],[-.007,y+.029,z+.003],[-.07,y+.001,z-.004],.006,9,6);
+      arc(trunk,colour,point(-.07,.052),point(-.007,.029),point(-.07,.001),r,8,5);
       text(-.016,.052,-.016,.018);text(.016,.052,.016,.018);
-      arc(trunk,colour,[-.016,y+.018,z],[0,y-.01,z+.003],[.016,y+.018,z],.006);
+      arc(trunk,colour,point(-.016,.018),point(0,-.01),point(.016,.018),r);
       text(.039,.048,.079,.048);text(.059,.048,.059,0);
     }
     // Gold DUT embroidery along the flared sleeve, repeated around the
@@ -462,10 +495,13 @@ function buildAvatars(B,staff=null,preview=false){
       const trim=graduate?0x353d52:tux?0x141827:bridal?0xe9dbc9:coat?0xd4dfe6:cuff;
       const pants=tux||graduate?0x263048:bridal?0xf7ede1:denim;
       orb(trunk,skin,0,.478,0,.077,.095,.074);
-      const hemRows=tux?[[-.047,.178,.139],[-.035,.183,.144],[.073,.182,.148]]:
-        [[-.021,.149,.109],[.009,.171,.13],[.081,.179,.143]];
-      loft(trunk,base,[...hemRows,[.226,.164,.138],[.357,.186,.133],[.406,.173,.117],
-        [.445,.107,.093],[.466,.071,.064]],near?18:mid?12:8);
+      // The down jacket already covers the entire torso and waistband.
+      if(!puff){
+        const hemRows=tux?[[-.047,.178,.139],[-.035,.183,.144],[.073,.182,.148]]:
+          [[-.021,.149,.109],[.009,.171,.13],[.081,.179,.143]];
+        loft(trunk,base,[...hemRows,[.226,.164,.138],[.357,.186,.133],[.406,.173,.117],
+          [.445,.107,.093],[.466,.071,.064]],near?18:mid?12:8);
+      }
       if(robe){
         // The hem has its own bone so the cloth follows the lap while seated
         // and compresses when crouching for the first row of a group photo.
@@ -480,7 +516,7 @@ function buildAvatars(B,staff=null,preview=false){
               [.191*sin(a),-.042,.149*cos(a)],[flare*.66*sin(a),-.2,.195*cos(a)],[flare*sin(a),-.453,.233*cos(a)],bridal?.014:.008);
           }
         }
-      }else if(!tux&&!coat){
+      }else if(!tux&&!coat&&!puff){
         loft(trunk,trim,[[-.036,.166,.126],[-.025,.18,.137],[.017,.179,.14],[.022,.174,.134]]);
       }
       if(outfit===0){
@@ -514,17 +550,28 @@ function buildAvatars(B,staff=null,preview=false){
           }else for(const s of [-1,1])arc(trunk,highlight,[s*.021,.461,.085],[s*.129,.463,.084],[s*.159,.409,.042],.009);
         }
       }else if(puff){
-        for(let i=0;i<5;i++){
-          const y=.012+i*.093,w=i<2?.211:.203;
-          loft(trunk,i===3?highlight:cloth,[[y-.052,w-.025,.152],[y-.034,w,.169],[y+.01,w+.007,.174],
-            [y+.039,w,.169],[y+.052,w-.018,.15]],near?16:10);
-        }
+        // Taper the top panel into the shoulder. The three lower baffles
+        // share their stitch rings, retaining the original contrast yoke.
+        loft(trunk,cloth,[[-.04,.187,.151],[-.026,.211,.169],[.009,.218,.174],[.041,.213,.169],
+          [.057,.196,.158],[.075,.207,.168],[.107,.214,.172],[.132,.211,.167],
+          [.15,.192,.154],[.175,.203,.169],[.213,.207,.174],[.237,.201,.167],[.248,.189,.154]],near?16:10);
+        loft(trunk,highlight,[[.247,.189,.154],[.266,.204,.167],[.299,.21,.173],
+          [.327,.207,.164],[.339,.19,.154]],near?16:10);
+        loft(trunk,cloth,[[.338,.19,.154],[.355,.209,.169],[.383,.21,.166],
+          [.418,.182,.147],[.431,.153,.131]],near?16:10);
         orb(trunk,trim,0,.437,-.074,.22,.106,.169);
         loft(trunk,trim,[[.391,.172,.151],[.431,.193,.154],[.482,.17,.147],[.501,.139,.124]]);
         if(mid){
-          cushion(trunk,silver,0,.209,.173,.016,.455,.015);
-          bar(trunk,bronze,[0,.411,.182],[.013,.356,.187],.009);
-          for(const s of [-1,1])bar(trunk,cuff,[s*.158,.082,.128],[s*.101,.152,.166],.016);
+          cushion(trunk,cuff,0,.195,.17,.032,.445,.016);
+          bar(trunk,silver,[0,-.02,.179],[0,.415,.179],.005);
+          bar(trunk,bronze,[0,.411,.182],[.013,.365,.187],.008);
+          for(const s of [-1,1]){
+            bar(trunk,cuff,[s*.154,.034,.127],[s*.089,.141,.157],.014);
+            if(near){
+              bar(trunk,cloth,[s*.151,.028,.132],[s*.084,.135,.163],.009);
+              bar(trunk,bronze,[s*.091,.138,.168],[s*.091,.116,.172],.005,5);
+            }
+          }
           emblem(trunk,letters,-.081,.289,.169,.031);
         }
       }else if(bridal){
@@ -649,9 +696,13 @@ function buildAvatars(B,staff=null,preview=false){
         if(mid){
           if(!leather){
             orb(a.shoe,bridal?bronze:cloth,s*.066,-.016,.027,.011,.021,.058,-.278);
-            orb(a.shoe,bridal?bronze:cuff,0,-.009,-.072,.046,.039,.013);
+            cushion(a.shoe,bridal?bronze:cuff,0,-.015,-.078,.086,.034,.014);
+            if(near)bar(a.shoe,sole,[-.026,-.014,-.086],[.026,-.014,-.086],.0034,5);
           }
-          if(near)for(let i=0;i<2;i++)bar(a.shoe,leather?0x342937:0xbcad99,[-.032,.025-i*.009,.043+i*.025],[.032,.025-i*.009,.043+i*.025],.005);
+          if(near)for(let i=0;i<3;i++){
+            const x=.027+i*.002,y=.033-i*.012,z=.078+i*.017;
+            bar(a.shoe,leather?0x342937:0xb9a690,[-x,y,z],[x,y,z],.0047,5);
+          }
         }
       }
     }
@@ -756,24 +807,98 @@ function buildAvatars(B,staff=null,preview=false){
       for(const s of [-1,1])bar(crank,navy,[s*.097,0,0],[s*.097,s*.121,0],.016);
       for(const k of ped)cushion(k,dark,0,0,0,.141,.039,.092);
     }
+    // Use the rider's ordinary steering, front and rear wheel bones. The
+    // battery and footboard remain rigid while the handlebars follow a turn.
+    function drawElectric(blue){
+      const paint=blue?0x119be3:0xefb428,trim=blue?0xe8f6fb:0xffdb77;
+      const rubber=0x252b32,steel=0x9eaeb8;
+      for(const sign of [-1,1]){
+        const k=sign>0?front:rear,parent=sign>0?fork:frame,z=sign*.496;
+        const disc=(r,w,tone)=>bar(k,tone,[-w,0,0],[w,0,0],r,near?24:12);
+        disc(.196,.042,rubber);disc(.164,.044,trim);disc(.153,.046,paint);
+        disc(.065,.063,dark);
+        stamp(k,new T.TorusGeometry(.186,.026,near?8:5,near?32:16),0,0,0,1,1,1,rubber,0,PI/2);
+        for(const s of [-1,1]){
+          bar(parent,rubber,[s*.064,.213,z],[s*.064,.406,z-.11*sign],.022);
+          if(near)orb(k,bronze,.048*s,.103,.048,.006,.018,.031);
+        }
+        if(mid)for(const s of [-1,0,1]){
+          const x=s*.044;
+          arc(parent,paint,[x,.367,z-.181],[x,.517,z],[x,.367,z+.181],.026);
+        }
+      }
+      cushion(frame,navy,0,.198,.015,.242,.128,.546);
+      cushion(frame,rubber,0,.269,.015,.33,.04,.592);
+      cushion(frame,paint,0,.475,-.316,.243,.376,.306);
+      cushion(frame,rubber,0,.693,-.302,.287,.107,.413);
+      cushion(frame,0xe44e42,0,.508,-.518,.163,.049,.058);
+      bar(frame,navy,[0,.224,.219],[0,.461,.405],.062);
+      bar(fork,paint,[0,.426,.403],[0,.953,.291],.049);
+      bar(fork,rubber,[0,.923,.302],[0,1.029,.271],.033);
+      cushion(fork,rubber,0,1.043,.271,.136,.061,.105);
+      for(const s of [-1,1]){
+        bar(frame,trim,[s*.125,.264,-.219],[s*.125,.52,-.517],.016);
+        bar(fork,rubber,[0,1.023,.272],[s*.225,1.034,.238],.016);
+        bar(fork,rubber,[s*.178,1.034,.244],[s*.307,1.04,.2],.024);
+        if(mid){
+          bar(fork,steel,[s*.204,1.033,.235],[s*.289,1.021,.278],.01);
+          bar(frame,rubber,[s*.088,.228,-.203],[s*.088,.213,-.496],.021);
+          cushion(frame,trim,.123*s,.602,-.316,.008,.027,.211);
+          bar(frame,trim,[s*.125,.565,-.308],[s*.125,.504,-.358],.012);
+          bar(frame,trim,[s*.125,.504,-.358],[s*.125,.504,-.293],.012);
+          bar(frame,trim,[s*.125,.504,-.293],[s*.125,.446,-.335],.012);
+        }
+      }
+      loft(fork,blue?rubber:paint,[[.626,.15,.114,.523],[.775,.162,.133,.523],
+        [.775,.147,.118,.523],[.651,.136,.104,.523]],8,.43);
+      for(const s of [-1,1]){
+        bar(fork,rubber,[s*.159,.844,.392],[s*.159,.844,.654],.011);
+        bar(fork,rubber,[-.159,.844,.523+s*.131],[.159,.844,.523+s*.131],.011);
+        for(const j of [-1,0,1])bar(fork,rubber,[s*.158,.772,.523+j*.128],[s*.158,.844,.523+j*.128],.009);
+      }
+      cushion(fork,paint,0,.728,.653,.222,.063,.01);
+      cushion(fork,trim,0,.728,.661,.095,.016,.007);
+      orb(fork,cream,0,.606,.635,.074,.038,.036);
+      if(near){
+        cushion(fork,0x6ee4cd,0,1.076,.259,.069,.01,.035);
+        cushion(frame,0x2a968e,0,.454,-.555,.133,.076,.013);
+        bar(frame,rubber,[-.097,.61,-.565],[.097,.61,-.565],.016);
+        for(const s of [-1,1])bar(frame,rubber,[s*.09,.575,-.458],[s*.09,.61,-.565],.016);
+      }
+    }
     // First-person version of the shared bicycle. Coordinates are local to the
     // centre clamp, looking down -Z. Both brakes have a continuous cable.
     function drawHandlebar(){
-      const rubber=0x222b32,grip=0x273845,paint=0xebb434,alloy=0x839099;
+      const rubber=0x222b32,grip=0x273845,paint=style===1?0x119be3:style===2?0xefb428:0xebb434,alloy=0x839099;
       const rod=(a,b,r,c=rubber,s=10)=>bar(frame,c,a,b,r,s);
       const bend=(a,b,d,r,c=rubber)=>arc(frame,c,a,b,d,r,10,9);
       rod([0,-.26,-.055],[0,-.059,.004],.033,paint,16);
       rod([0,-.109,-.012],[0,-.016,.003],.025,rubber,16);
       rod([0,-.067,0],[0,.005,0],.034,rubber,16);
       rod([0,-.055,0],[0,-.042,0],.035,paint,16);
-      cushion(frame,grip,0,.009,0,.06,.032,.074);
-      cushion(frame,paint,0,.027,.002,.052,.008,.054);
-      cushion(frame,0xdceadb,0,.033,.005,.042,.005,.033);
-      // A miniature route icon, not a scannable code.
-      for(let j=-1;j<=1;j++)for(let i=-2;i<=2;i++)if((i*j+j+3)%3)
-        cushion(frame,rubber,i*.007,.036,.005+j*.007,.005,.003,.005);
+      if(style){
+        cushion(frame,paint,0,.014,0,.133,.048,.101);
+        cushion(frame,grip,0,.038,.003,.119,.015,.084);
+        cushion(frame,0x111f2b,0,.046,.004,.101,.006,.065);
+        for(let j=-2;j<=2;j++)cushion(frame,0x80e4cf,j*.016,.05,.005,.012,.004,.024);
+        cushion(frame,alloy,0,.05,.027,.036,.004,.004);
+      }else{
+        cushion(frame,grip,0,.009,0,.06,.032,.074);
+        cushion(frame,paint,0,.027,.002,.052,.008,.054);
+        cushion(frame,0xdceadb,0,.033,.005,.042,.005,.033);
+        // A miniature route icon, not a scannable code.
+        for(let j=-1;j<=1;j++)for(let i=-2;i<=2;i++)if((i*j+j+3)%3)
+          cushion(frame,rubber,i*.007,.036,.005+j*.007,.005,.003,.005);
+      }
       const basket=0x222c35;
       cushion(frame,basket,0,-.203,-.179,.301,.017,.205);
+      if(style){
+        for(const s of [-1,1]){
+          cushion(frame,basket,.154*s,-.144,-.179,.015,.11,.223);
+          cushion(frame,basket,0,-.144,-.179+.108*s,.31,.11,.014);
+        }
+        cushion(frame,paint,0,-.094,-.288,.322,.016,.016);
+      }
       for(let i=-4;i<=4;i++)rod([i*.03,-.194,-.269],[i*.03,-.194,-.083],.0021,alloy,5);
       for(let j=0;j<3;j++){
         const y=-.187+j*.069,x=.149+j*.007;
@@ -974,6 +1099,7 @@ function buildAvatars(B,staff=null,preview=false){
     else if(name==='catband')drawCatBand();
     else if(name==='headset')drawHeadset();
     else if(name==='bike')drawBike();
+    else if(name==='blueBike'||name==='yellowBike')drawElectric(name==='blueBike');
     else if(name==='handlebar')drawHandlebar();
     else if(name==='heart')drawHeart();
     else if(name==='photo')drawCamera();
@@ -1096,6 +1222,7 @@ function buildAvatars(B,staff=null,preview=false){
     let mesh=s.meshes[name];
     if(!active){if(mesh)mesh.visible=false;return}
     const asset=name==='extra'?extras[s.extra]:name==='frames'?frames[s.frames]:
+      name==='bike'&&s.electric?(s.electric===1?'blueBike':'yellowBike'):
       name==='bike'&&s.pack&&s.lod===2?'streetBike':name;
     const geometry=name==='body'?tailored(s):getGeometry(asset,s.style,s.lod);
     if(!mesh){
@@ -1166,7 +1293,7 @@ function buildAvatars(B,staff=null,preview=false){
       // Target the moving rubber grips in chest space. The steering
       // column turns independently of the frame, saddle and pedals.
       const chest=s.rig[trunk],steering=s.rig[fork];
-      gripTarget.set(u*.219,.907,.386).applyQuaternion(steering.quaternion)
+      gripTarget.set(u*(s.electric?.239:.219),s.electric?1.039:.907,s.electric?.224:.386).applyQuaternion(steering.quaternion)
         .add(steering.position).sub(chest.position).applyQuaternion(inverseChest).divideScalar(s.torsoHeight);
       const {x,y,z}=gripTarget,d=y-.383,bend=sqrt(max(0,.237**2/(d*d+z*z)-.25));
       poseArms(s,i,A,x*u,y,z,.25,.383+d*.5-z*bend,z*.5+d*bend,-1.03);
@@ -1258,13 +1385,13 @@ function buildAvatars(B,staff=null,preview=false){
   const wheelRim=Array.from({length:21},(_,i)=>[
     .318-.317*cos((i-10)*.054),.317*sin((i-10)*.054)
   ]);
-  function wheelLift(p,front,heading,pitch,roll,steer,height){
+  function wheelLift(p,front,heading,pitch,roll,steer,height,radius){
     const ch=cos(heading),sh=sin(heading),cp=cos(pitch),sp=sin(pitch);
     const cr=cos(roll),sr=sin(roll),cs=front?cos(steer):1,ss=front?sin(steer):0;
     let lift=0;
-    const exact=p.id==='self';
+    const exact=p.id==='self',scale=radius/.317;
     for(let i=exact?0:1;i<wheelRim.length;i+=exact?1:3){
-      const point=wheelRim[i],y=point[0],d=point[1]+(front?.143:-.496);
+      const point=wheelRim[i],y=.001+(point[0]-.001)*scale,d=point[1]*scale+(front?.143:-.496);
       const x=d*ss,z=d*cs+(front?.353:0);
       const u=x*cr-y*sr,v=x*sr+y*cr,w=v*sp+z*cp;
       const h=groundAt(p.x+u*ch+w*sh,p.z+w*ch-u*sh,p.y);
@@ -1304,10 +1431,7 @@ function buildAvatars(B,staff=null,preview=false){
     const pace=g.pace=lerp(g.pace,go?v:0,1-exp(-dt*(p.id==='self'?12:9)));
     const jog=g.jog=smooth((pace-1.5)/2.5),dash=g.dash=smooth((pace-4.12)/4.33);
     if(go&&v>0){
-      // Keep a brisk walker in contact with the ground, then lengthen
-      // the stride instead of stepping faster and faster on a short rig.
-      const walkHz=min(1.48,.51+.457*v),runHz=.53+.51*sqrt(v)+.034*v;
-      const stride=max(.51,v/min(2.34,max(walkHz,runHz)));
+      const stride=studentStride(v);
       g.length=g.length?lerp(g.length,stride,1-exp(-dt*13)):stride;
       s.phase=(s.phase+dt*min(2.61,v/g.length))%1;
     }
@@ -1401,6 +1525,11 @@ function buildAvatars(B,staff=null,preview=false){
     f.zLocal=clamp(z+k*f.dz+cos(yaw)*offset,-limit,limit);
     return f;
   }
+  // Lending is local. A remote student's ordinary bicycle must not change
+  // colour or pose when someone on this device borrows an electric one.
+  function electricLoan(){
+    return typeof activeCycle!=='undefined'&&activeCycle?.electric?(activeCycle.blue?1:2):0
+  }
   function animate(s,p,t,dt,fresh){
     const r=s.rig,A=actions.has(p.action)?p.action:'idle';
     const {face,features,mood,height,outfit}=s.design;
@@ -1408,6 +1537,8 @@ function buildAvatars(B,staff=null,preview=false){
     s.fresh=p.costume==='fresh'&&(A==='idle'||A==='crouch');
     s.studying=A==='sit'&&p.studying===true;
     const cycle=A==='bike',crouch=A==='crouch',sit=A==='sit',jump=A==='jump';
+    s.electric=cycle&&!preview&&!staff&&(p.id==='self'||p.id==='me')?electricLoan():0;
+    const radius=s.electric?.212:.317;
     const cheery=A==='cheer',wave=A==='wave',heart=A==='heart',shutter=A==='photo';
     const dy=p.y,theta=Number.isFinite(p.yaw)?p.yaw:0;
     const cs=cos(theta),sn=sin(theta);
@@ -1449,13 +1580,13 @@ function buildAvatars(B,staff=null,preview=false){
       const cp=cos(pitch),sr=sin(s.tilt),cr=cos(s.tilt),sf=sin(s.steer);
       const horizontal=sr/cp-cross*cr,vertical=cr/cp+cross*sr;
       const normal=horizontal*sf;
-      const error=clamp(.143*normal-.317*(Math.hypot(vertical,normal)-vertical),-.049,.049);
+      const error=clamp(.143*normal-radius*(Math.hypot(vertical,normal)-vertical),-.049,.049);
       const k=error*cp/(.849+.143*cos(s.steer));
       pitch+=k;axleHeight-=k*.496/cp;
     }
     if(cycle&&outdoors&&!s.lod){
-      const front=wheelLift(p,true,theta,pitch,s.tilt,s.steer,axleHeight);
-      const rear=wheelLift(p,false,theta,pitch,s.tilt,s.steer,axleHeight);
+      const front=wheelLift(p,true,theta,pitch,s.tilt,s.steer,axleHeight,radius);
+      const rear=wheelLift(p,false,theta,pitch,s.tilt,s.steer,axleHeight,radius);
       if(max(front,rear)>.001){
         pitch+=clamp((rear-front)*cos(pitch)/(.849+.143*cos(s.steer)),-.12,.12);
         axleHeight+=.5*(front+rear)+.001;
@@ -1478,21 +1609,21 @@ function buildAvatars(B,staff=null,preview=false){
       // on a hill for a group photograph without pedalling in place.
       const d=moved>2?0:moved*sideSpeed/max(.904,cos(pitch));
       s.phase=(s.phase+1+d/4.83)%1;
-      s.roll=(s.roll+d/.317)%TAU;
+      s.roll=(s.roll+d/radius)%TAU;
     }
     s.x=p.x;s.z=p.z;
     const idle=time*1.87,phase=moving?s.phase*TAU:idle;
     const nod=g?lerp(sin(idle),sin(phase),g.amount):sin(phase);
     const bounce=g?lerp(cos(2*idle),cos(2*phase),g.amount):cos(2*phase);
     const breathing=.0046*sin(time*2.78);
-    const bob=s.flying?.018*sin(time*3.46):cycle?.006*cos(2*phase):cheery?.033*sin(9.4*time):breathing;
+    const bob=s.flying?.018*sin(time*3.46):s.electric?0:cycle?.006*cos(2*phase):cheery?.033*sin(9.4*time):breathing;
     // The formal pair poses use a taller stance. Anchor the jaw to the
     // collar for each face shape, with both shoes still on the same floor.
     const suitShot=p.costume==='suit',gownShot=p.costume==='gown';
     const hipY=g?lerp(.608+breathing,.586+(.018-.039*g.jog-.009*g.dash)*cos(2*phase),g.step):
-      (cycle?.711:crouch?.337:sit?.516:suitShot?.674:.608)+bob;
-    const hipZ=cycle?-.123:crouch?-.119:sit?-.015:0;
-    const lean=s.flying?.355+.582*s.glide:cycle?.266:crouch?.45:sit?s.studying?.193:.048:shutter?.086:
+      (s.electric?.793:cycle?.711:crouch?.337:sit?.516:suitShot?.674:.608)+bob;
+    const hipZ=s.electric?-.238:cycle?-.123:crouch?-.119:sit?-.015:0;
+    const lean=s.flying?.355+.582*s.glide:s.electric?.2:cycle?.266:crouch?.45:sit?s.studying?.193:.048:shutter?.086:
       g?g.amount*(.046+.097*g.jog+.083*g.dash):0;
     const swing=g?.power||0,twist=g?g.drive*swing:0;
     const sway=g?cos(phase)*g.step*(.021-.008*g.jog):wave?.018*sin(time*4.1):heart?.018*sin(time*2.95):0;
@@ -1537,7 +1668,7 @@ function buildAvatars(B,staff=null,preview=false){
     if(cycle){
       r[fork].rotation.y=s.steer;
       r[fork].position.set(-.353*sin(s.steer),0,.353*(1-cos(s.steer)));
-      r[front].position.set(0,.318,.496);r[rear].position.set(0,.318,-.496);
+      r[front].position.set(0,radius+.001,.496);r[rear].position.set(0,radius+.001,-.496);
       r[front].rotation.x=r[rear].rotation.x=s.roll;
       r[crank].position.set(0,.295,0);r[crank].rotation.x=wheel;
     }
@@ -1575,13 +1706,17 @@ function buildAvatars(B,staff=null,preview=false){
       const foot=g?strideFoot(g,i,p,s.phase,stature,cs,sn,theta,hipY):null;
       let fy=.091,fz=.024,turn=0,spread=.094,heelRoll=0;
       if(cycle){
-        const y=.295+.121*u*cos(wheel),z=.121*u*sin(wheel);
-        // The pedal follows the shoe pitch while remaining centred under
-        // the ball of the foot. Both hinge positions share a single phase.
-        turn=.046+.081*sin(wheel)*u;
-        r[ped[i]].position.set(u*.127,y,z);
-        r[ped[i]].rotation.x=turn;
-        fy=y+.11*cos(turn)+.048*sin(turn);fz=z-.048*cos(turn)+.11*sin(turn);spread=.127;
+        if(s.electric){
+          fy=.289+.0905;fz=.026+u*.018;spread=.082;
+        }else{
+          const y=.295+.121*u*cos(wheel),z=.121*u*sin(wheel);
+          // The pedal follows the shoe pitch while remaining centred under
+          // the ball of the foot. Both hinge positions share a single phase.
+          turn=.046+.081*sin(wheel)*u;
+          r[ped[i]].position.set(u*.127,y,z);
+          r[ped[i]].rotation.x=turn;
+          fy=y+.11*cos(turn)+.048*sin(turn);fz=z-.048*cos(turn)+.11*sin(turn);spread=.127;
+        }
         mark(p.x+.496*sn*u*cos(pitch),ground-.496*u*sin(pitch),p.z+.496*cs*u*cos(pitch),theta,.233,.444,pitch);
       }else if(s.flying){
         const kick=.038*sin(time*2.46)*u;
@@ -1634,6 +1769,9 @@ function buildAvatars(B,staff=null,preview=false){
         if(planted){
           const shift=(.034+(foot?clamp(.47*foot.turn,-.082,.044):0))*size;
           mark(X+sin(yaw)*shift,y,Z+cos(yaw)*shift,yaw,.261*size,.372*size,-slope);
+          // The soft shadow follows a swinging foot for its first few
+          // centimetres. Leave a print only during the anchored stance.
+          if(p.id==='self'&&!preview&&foot?.locked&&typeof snowTracks!=='undefined')snowTracks.shoe(i,X,y,Z,yaw,size);
         }
       }
       solveLeg(s,i,hipY,hipZ,fy,fz,turn,spread,cycle,heelRoll,foot);
@@ -1733,7 +1871,7 @@ function buildAvatars(B,staff=null,preview=false){
       const d=camera?.position?camera.position.distanceToSquared(s.obj.position.set(p.x,p.y,p.z)):0;
       const busy=seen.size>16&&p.id!=='self';
       const near=busy?5.8*groupScale:11*zoom,mid=busy?17*groupScale:39*zoom;
-      s.lod=d<=priority||d<(near+(s.lod===0?2:0))**2?0:d<(mid+(s.lod===1?4:0))**2?1:2;
+      s.lod=preview?previewLOD:d<=priority||d<(near+(s.lod===0?2:0))**2?0:d<(mid+(s.lod===1?4:0))**2?1:2;
       s.pack=!special&&!p.costume&&p.id!=='self'&&s.lod>0;
       s.obj.visible=true;animate(s,p,t,dt,fresh);
     }
@@ -1747,21 +1885,23 @@ function buildAvatars(B,staff=null,preview=false){
   if(staff)return {update};
   // A second, isolated figure for character creation. It owns its scene graph
   // and does not register a camera, traffic target, or terrain dependency.
-  const api={root:students,update,top:id=>active.get(id)?.yTop,colors:colors.slice()};
+  const api={root:students,update,top:id=>active.get(id)?.yTop,actor:id=>active.get(id)?.obj,colors:colors.slice()};
   if(preview)return api;
   // A detached handlebar stays visible in first-person mode even when the
   // player's full body is hidden. Parent code owns its camera transform.
   const handlebar=new T.Group();
-  const gripFit=buildTemplate('handlebar',0,0);
-  const grip=new T.Mesh(gripFit.g,material);
+  const grips=[buildTemplate('handlebar',0,0)];
+  const grip=new T.Mesh(grips[0].g,material);
   // The first-person arms use the same dyes and skin as the portrait.
   // Update one colour buffer when the outfit changes, keeping one mesh.
   let worn=-1;
   function dressHands(person){
     const coat=(person?.look>>>13)&7,tone=(person?.look>>>7)&7,dye=person?.color&7;
-    const id=coat*64+tone*8+dye;
+    const model=electricLoan(),id=model*512+coat*64+tone*8+dye;
     if(id===worn)return;
     worn=id;
+    const gripFit=grips[model]??=buildTemplate('handlebar',model,0);
+    grip.geometry=gripFit.g;
     const skin=rgb(studentDyes.skin[tone]),short=coat===1||coat===5||coat===7;
     const sleeve=short?skin:coat===3?rgb(0x202638):coat===4?rgb(0x29324a):
       coat===6?rgb(0xe9eced):swatches[dye][0];
@@ -1790,7 +1930,10 @@ function buildAvatars(B,staff=null,preview=false){
     grip.rotation.y=barTurn;
     const fov=Math.tan(ctx.camera.fov*PI/360);
     const coverage=max(.25,.379/ctx.camera.aspect);
-    const scale=min(.39,.18*fov/coverage);
+    // The outdoor camera uses an 18 cm near plane. Move the entire grip
+    // assembly back into view at the same projected size, including at
+    // wide FOV. A portrait frame already has enough clearance.
+    const scale=max(min(.39,.18*fov/coverage),1.5*(ctx.camera.near||.045)*fov/coverage);
     grip.scale.setScalar(scale);
     grip.position.set(0,-coverage*.789*scale,-coverage*scale/fov);
   });

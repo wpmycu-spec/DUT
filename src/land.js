@@ -55,11 +55,11 @@ function groundContacts(ctx,cx,cz){
 }
 // Broad wheel paths follow the centreline, even on a diagonal or a bend.
 // Paint these under the crossing stripes, in-place, when a street is replayed.
-function wheelPaths(ctx,line,w){
+function wheelPaths(ctx,line,w,curbs=false){
  if(line.length<2||w<4.4||w>19)return;
  const half=w<6.2?0:w*.228,tracks=half?[-half-.724,-half+.724,half-.724,half+.724]:[-.74,.74];
  ctx.save();ctx.beginPath();ctx.lineCap='round';ctx.lineJoin='round';
- for(const shift of tracks){
+ function offset(shift){
   let first=true;
   for(let i=0;i<line.length;i++){
    const a=line[max(0,i-1)],b=line[min(i+1,line.length-1)],x=a[1]-b[1],z=b[0]-a[0];
@@ -67,9 +67,19 @@ function wheelPaths(ctx,line,w){
    if(first){ctx.moveTo(u,v);first=false}else ctx.lineTo(u,v)
   }
  }
+ for(const track of tracks)offset(track);
  ctx.strokeStyle='rgba(30,26,32,.038)';ctx.lineWidth=.817;ctx.stroke();
  ctx.strokeStyle='rgba(46,41,39,.049)';ctx.lineWidth=.422;ctx.stroke();
  ctx.strokeStyle='rgba(47,45,43,.043)';ctx.lineWidth=.198;ctx.stroke();
+ if(curbs&&!tinyDevice){
+  // Contact shadow over the granite gutter, overwritten where a side
+  // street or stop bar meets the road. Alpha leaves the snow mask intact.
+  ctx.beginPath();ctx.lineCap='butt';ctx.globalCompositeOperation='destination-out';
+  const edge=w*.5-.027;
+  offset(-edge);offset(edge);
+  ctx.strokeStyle='rgba(0,0,0,.115)';ctx.lineWidth=.441;ctx.stroke();
+  ctx.strokeStyle='rgba(0,0,0,.179)';ctx.lineWidth=.154;ctx.stroke()
+ }
  ctx.restore()
 }
 // A one-cell move replaces one whole row or column of the 4 x 4 atlas.
@@ -114,7 +124,8 @@ function detailPlan(p){
   for(const it of pavement.at(x+12,z+12)){
    if(it.r<x-1||it.l>x+25||it.b<z-1||it.t>z+25)continue;
    stamp(ctx,it.p,it.c,it.w,it.square);
-   if(it.w>0&&(it.c===surfaceColors.road||it.c===surfaceColors.asphalt))wheelPaths(ctx,it.p,it.w)
+   if(it.lane)wheelPaths(ctx,it.lane.p,it.lane.w,true);
+   else if(it.w>0&&(it.c===surfaceColors.road||it.c===surfaceColors.asphalt))wheelPaths(ctx,it.p,it.w)
   }
   if(!tinyDevice)groundContacts(ctx,x+12,z+12);
   ctx.restore()
@@ -127,11 +138,11 @@ function projected(c){
  ctx.setTransform(c.width/2560,0,0,c.height/2200,1500*c.width/2560,1360*c.height/2200);
  return ctx
 }
-function stamp(ctx,p,c,w=0,square=false){
+function stamp(ctx,p,c,w=0,square=false,lane){
  if(!p||p.length<2)return;
  if(recordPlan){
   const v=bounds(p),pad=w*.5;
-  pavement.add({p,c,w,square,l:v.l-pad,r:v.r+pad,t:v.t-pad,b:v.b+pad},p,50+pad);
+  pavement.add({p,c,w,square,lane,l:v.l-pad,r:v.r+pad,t:v.t-pad,b:v.b+pad},p,50+pad);
  }
  ctx.beginPath();ctx.moveTo(...p[0]);
  for(let i=1;i<p.length;i++)ctx.lineTo(...p[i]);
@@ -166,7 +177,7 @@ async function createLand(checkpoint){
  let n=0;
  for(let a of groundPaint){
   if(checkpoint&&!(++n%896))await checkpoint(.21+.18*n/groundPaint.length);
-  stamp(ctx,a.p,surfaceColors[a.type]||surfaceColors.paving,a.w)
+  stamp(ctx,a.p,surfaceColors[a.type]||surfaceColors.paving,a.w,false,a.lane)
  }
  recordPlan=false;
  const tex=canvasTex(basePlan,false,6);setU('uSurface',tex);
@@ -346,52 +357,84 @@ function terrainTile(layout,dem,heights,ox,oz,sw,sh){
  g.setIndex(layout.base);
  return g
 }
-async function createRelief(checkpoint){
- shapeStats.aoTexels=aoMap.width*aoMap.height;
- const ao=await maskTex(aoMap,0,2,checkpoint&&((v)=>checkpoint(.21*v)));aoMap=aoG=null;
- // Project radial tree occlusion into the existing single-channel map,
- // avoiding two gradient allocations and two canvas fills per tree.
- const {data,width:w,height:h}=ao.image;
- function treeShade(x,z,r,strength){
-  const cx=(x+1500)*w/2560-.5,cy=(840-z)*h/2200-.5;
-  const sx=2560/w,sy=2200/h;
-  const lx=max(0,Math.ceil(cx-r/sx)),rx=min(w-1,floor(cx+r/sx));
-  const ly=max(0,Math.ceil(cy-r/sy)),ry=min(h-1,floor(cy+r/sy));
-  for(let j=ly;j<=ry;j++){
-   const dy2=((j-cy)*sy)**2;
-   for(let i=lx,id=j*w+lx;i<=rx;i++,id++){
-    const d2=dy2+((i-cx)*sx)**2;
-    if(d2>=r*r)continue;
-    const alpha=strength*min(1,(r-sqrt(d2))/(r-.02));
-    data[id]=round(mix(data[id],36,alpha))
+// A cat has taken the place of the point load on the lab's poster. Store
+// the furrow and the displaced snow in separate channels. This mask is
+// painted once and uses the actual terrain shading, including foot traffic.
+function labSnowSketch(){
+ const c=makeCanvas(384,192),g=c.getContext('2d');
+ g.fillStyle='#000';g.fillRect(0,0,c.width,c.height);
+ g.lineJoin=g.lineCap='round';
+ const lines=[
+  // Drooping beam, pin and roller. The two strokes don't quite meet.
+  [4.3,'M40 116 Q191 159 338 113 M51 121 L35 144 69 143 51 121 M32 149 L71 148 M325 117 L309 140 343 140 325 117 M306 158 L345 157'],
+  [3.2,'M319 148 a4.8 4.8 0 1 0 .1 0 M339 148 a4.8 4.8 0 1 0 .1 0 M40 155 l-6 7 M52 155 l-6 7 M63 155 l-6 7 M315 164 l-6 7 M328 164 l-6 7 M340 164 l-6 7'],
+  // Closed eyes, one folded paw over the edge and a curling tail.
+  [4.3,'M164 85 Q145 78 153 55 L151 22 Q153 17 174 38 Q188 34 201 38 L224 19 Q227 21 224 56 Q235 91 187 91 Q174 91 164 85 M165 87 Q145 104 155 127 Q159 133 173 132 M211 88 Q231 105 220 132 L201 134 M217 130 C259 133 263 97 244 101 Q236 104 241 111'],
+  [3.3,'M166 60 q5 -9 11 -1 M200 59 q5 -8 11 0 M182 71 q6 6 7 -1 q4 7 8 0 M187 66 l4 0 -2 3 z M145 63 l-13 -3 M145 70 l-14 4 M232 63 l12 -5 M234 71 l12 2 M171 108 Q167 135 175 135 Q185 137 183 126 L182 114 M198 110 Q208 145 197 145 Q188 145 190 124'],
+  // A miniature load arrow and two small paw prints.
+  [3.9,'M94 48 Q97 87 94 116 L83 100 M94 116 L106 99 M107 75 L109 43 C137 38 134 60 109 58']
+ ];
+ const strokes=lines.map(([width,d])=>[width,new Path2D(d)]);
+ for(const rim of [true,false]){
+  g.strokeStyle=g.fillStyle=rim?'#00c300':'#ff0000';
+  for(const [width,path] of strokes){g.lineWidth=width+(rim?4:0);g.stroke(path)}
+  for(const [x,y,a] of [[287,73,-.63],[333,45,-.29]]){
+   g.save();g.translate(x,y);g.rotate(a);
+   for(const [u,v,r] of [[0,5,7],[-10,-2,2.7],[-4,-8,3],[3,-9,3],[10,-4,2.6]]){
+    g.beginPath();g.ellipse(u,v,r+(rim?1.5:0),r*.87+(rim?1.5:0),0,0,TAU);g.fill()
    }
+   g.restore()
   }
  }
- let painted=0;
- for(let t of treeList){
-  if(checkpoint&&!(++painted%1600))await checkpoint(.21+.06*painted/treeList.length);
-  treeShade(t.x,t.z,t.h*.43,.31);treeShade(t.x,t.z,t.h*.135,.37);
-  // Leave the direct sun flecks to the live canopy shadow. The layered
-  // metasequoias at the gate also intercept diffuse light across the walk.
-  if(t.shadeRadius>.52)treeShade(t.x,t.z,3.28*t.shadeRadius,.119)
- }
- setU('uAO',ao);
- if(checkpoint)await checkpoint(.27);
- reg('uBlade',await lawnDetailTexture(checkpoint));
- terrainMaterial=makeShader(`
+ return canvasTex(c,false,2)
+}
+function makeGroundMaterial(winter){
+ return makeShader(`
  varying vec3 vP,vN;
  void main(){vN=normal;vP=position;gl_Position=projectionMatrix*viewMatrix*vec4(position,1.);}
- `,sharedGL+lawnGL+`
+ `,sharedGL+shelterGL+snowPathGL+lawnGL+`
  varying vec3 vP,vN;
  uniform sampler2D uSurface,uBlade,uLocalPlan;
+ #ifdef WINTER_GROUND
+ uniform sampler2D uLabSketch;
+ #endif
  uniform vec2 uPlanCenter;
  uniform sampler2D uOcc;
+ uniform vec4 uRoadLight[8],uRoadTint[8];
+ vec3 reflectedLamps(vec2 ground,float d,vec3 grit,float patchiness){
+  if(uRoadTint[0].w<=.0||d>35.)return vec3(.0);
+  vec3 sum=vec3(.0);
+  vec2 r=texture2D(uGrain,ground*.041).gb-.5;
+  float rough=.79+.42*r.x+.43*grit.y+.27*patchiness;
+  for(int i=0;i<8;i++){
+   vec4 a=uRoadLight[i];
+   vec2 delta=ground-a.xy;
+   float across=dot(delta,a.wz*vec2(1.,-1.));
+   float along=dot(delta,a.zw);
+   float reach=max(.4,d-along);
+   float x=(across+.19*r.y+.137*grit.r)/(.089+.043*reach);
+   float y=along/(.56+.387*reach);
+   float rr=x*x+y*y;
+   float soft=max(.0,1.-.089*rr);
+   float spec=soft*soft/(1.+rr*1.82);
+   float centre=max(.0,1.-rr*3.5);
+   sum+=uRoadTint[i].rgb*uRoadTint[i].a*(spec+.36*centre*centre);
+  }
+  return sum*rough*(1.-smoothstep(23.,35.,d));
+ }
  // The local plan already records each paving run in the terrain atlas.
  // Only classify the unfiltered interior of a swatch; the boundary still
  // uses its antialiased colour. No second raster, stencil or draw call.
  bool swatch(vec3 surface,vec3 reference){
   vec3 diff=abs(surface*255.-reference);
   return max(max(diff.x,diff.y),diff.z)<3.5;
+ }
+ float snowVerge(vec3 paint){
+  // Both road paints lie close to the same chroma line, even as they
+  // fade into asphalt. Exclude it so a centreline never grows two drifts.
+  float warmth=paint.g-paint.b;
+  float stone=abs(warmth-1.95*(paint.r-paint.g));
+  return smoothstep(.022,.054,stone)*smoothstep(.012,.069,warmth);
  }
  vec2 forestWalk(vec2 p){
   // Long axis of each of the four straight runs of Huiying Road. Reset at
@@ -417,6 +460,44 @@ async function createRelief(checkpoint){
   vec3 shadow=base*(1.-.67*keep*max(-leaf,0.));
   return mix(shadow,tint,keep*smoothstep(.0,.58,leaf));
  }
+ // Alternate the two feet along a path measured in metres. Vary the toe
+ // direction and pressure at each step. Fade the tread before it aliases.
+ float solePrint(vec2 path,float stride,float seed,float aa){
+  if(abs(path.x)>.31)return 0.;
+  float i=floor(path.y/stride);
+  float side=mod(i,2.)*2.-1.,wear=hash12(vec2(i,seed));
+  vec2 q=vec2(path.x-side*(.068+.05*wear),path.y-(i+.36+.24*wear)*stride);
+  q.x+=q.y*side*(.22*wear-.018);
+  float toe=length((q-vec2(.0,.044))*vec2(.98,.586))-.052;
+  float heel=length((q+vec2(.0,.086))*vec2(1.,.819))-.041;
+  float stamp=1.-smoothstep(-aa,aa,min(toe,heel));
+  float tread=.82+.18*cos((q.y-.39*abs(q.x))*216.)*(1.-smoothstep(.004,.023,aa));
+  return stamp*tread*(.66+.34*wear);
+ }
+ // A student's finger drawing in the fresh snow, just east of the
+ // centreline in front of the main hall. Rounded ends and uneven pressure.
+ vec2 snowLetters(vec2 p,float aa,vec2 grain){
+  if(abs(p.x)>.69||abs(p.y)>.41)return vec2(0.);
+  vec2 hand=texture2D(uGrain,p*.023).gb-.5;
+  p+=.024*hand+.006*grain;
+  p.x+=.059*p.y+.009*sin(p.y*21.);
+  vec2 d=p+vec2(.538,-.023);
+  float arc=max(abs(length(d*vec2(.691,1.))-.195),-d.x);
+  float stem=length(vec2(d.x,max(0.,abs(d.y)-.185)));
+  vec2 u=vec2(p.x-.026,p.y-.028);
+  float cup=abs(length(vec2(u.x,max(0.,u.y)))-.14);
+  cup=max(cup,-u.y-.257);
+  vec2 t=p-vec2(.417,-.019);
+  float cap=length(vec2(max(0.,abs(t.x)-.132),t.y+.188-.038*t.x));
+  float down=length(vec2(t.x,max(0.,abs(t.y)-.187)));
+  float gap=min(min(stem,arc),min(cup,min(cap,down)));
+  float w=.017+.013*hand.y+.004*grain.x;
+  float line=1.-smoothstep(w-aa,w+aa,gap);
+  // Scraping pushes snow up on either side of the stroke. The loose
+  // granules catch skylight while compressed snow darkens in the furrow.
+  float rim=1.-smoothstep(.001,.009+aa,abs(gap-w-.009-.006*grain.y));
+  return vec2(line,rim*(.93+grain.x));
+ }
  void main(){
   if(uReflection>.5&&vP.y<uClip)discard;
   vec2 g=vP.xz;vec2 coord=mapUV(g);float d=length(vP-cameraPosition);
@@ -441,10 +522,38 @@ async function createRelief(checkpoint){
   vec3 n=normalize(vN);if(n.y<.0)n=-n;
   float f=no(g*.085)-.5,f2=no(g*.29+.1)-.5;
   vec3 grit=texture2D(uGrain,g*.13).rgb-.5;
+  float melt=0.;
   float pattern=1.-smoothstep(8.,50.,d);
   float grassy=smoothstep(.02,.07,base.g-base.r)*(1.-smoothstep(.41,.52,base.b));
   float speckle=no(g*35.74)-.5;
   float soilPatch=no(g*.19+3.82)-.5;
+  float stamped=.0;
+  if(uSeason>2.5&&uReflection<.5&&d<19.){
+   if(uLow<.5&&d<10.)stamped=trackMark(vP,d);
+   // A few steps from the lakeside bench curve onto the running lane.
+   vec2 bench=g+vec2(320.3,370.6);
+   if(dot(bench,bench)<15.){
+    float lengthwise=dot(bench,vec2(-.98865,.15023));
+    float sideways=dot(bench,vec2(.15023,.98865));
+    if(lengthwise>.27&&lengthwise<3.42){
+     vec2 path=vec2(sideways-.103*lengthwise*lengthwise,lengthwise-.184);
+     float aa=clamp(.55*length(fwidth(g)),.006,.064);
+     stamped=max(stamped,solePrint(path,.572,14.86,aa)*(1.-smoothstep(7.,19.,d)));
+    }
+   }
+   // Approach from the southern walk. The old prints are shallower on
+   // the windblown corner of the first grass panel east of Lingxi.
+   vec2 east=g-uLingxiRoof.xy;
+   if(east.x>57.&&east.x<91.&&abs(east.y-17.)<25.){
+    vec2 court=lingxiLocal(east);
+    if(court.x> -15.32&&court.x<5.67&&court.y>74.&&court.y<85.){
+     float drift=80.75+.277*court.x+.381*sin(.489*court.x);
+     float aa=clamp(.55*length(fwidth(court)),.006,.064);
+     float boot=solePrint(vec2(court.y-drift,-court.x),.654,61.72,aa);
+     stamped=max(stamped,boot*(.613+.462*soilPatch)*(1.-smoothstep(8.,18.,d)));
+    }
+   }
+  }
   if(grassy>.001){
    // Soil breaks through near hard edges, dense shade and steep banks.
    float verge=1.-smoothstep(.021,.098,base.g-base.r);
@@ -452,11 +561,19 @@ async function createRelief(checkpoint){
    vec3 earth=mix(vec3(.325,.251,.167),vec3(.554,.437,.302),.52+.54*grit.z+.27*speckle);
    vec3 grass;
    if(uSeason>2.5){
-    // Snow hides the turf. Reuse the ground samples above, including on
-    // compact devices, without sampling the blade or the tuft textures.
+    // Snow hides the turf. Skip the blade and tuft textures. Only a few
+    // flattened tips break through the wind-scoured patches close up.
     float snow=.991+.044*f+.051*f2+.024*soilPatch+.045*speckle+.036*grit.x;
     float thin=smoothstep(.343,.752,wear+.28*grit.z);
-    grass=mix(vec3(.884,.909,.935)*snow,earth,.194*thin+.138*verge);
+    grass=mix(vec3(.884,.909,.935)*snow,earth,.194*thin+.138*verge+.39*stamped);
+    if(uLow<.5&&uReflection<.5&&d<25.){
+     vec2 tuft=texture2D(uGrain,mat2(.88,.475,-.475,.88)*g*vec2(.042,.018)).gb-.5;
+     float tips=smoothstep(.317,.464,tuft.x+.157*grit.z+.174*soilPatch);
+     float near=1.-smoothstep(9.,25.,d);
+     grass=mix(grass,earth,near*tips*.392);
+     grass*=1.+.118*tuft.y*near;
+    }
+    grass*=1.-.11*stamped;
    }else{
     vec2 warp=texture2D(uGrain,g*.00073).gb-.5;
     vec2 bed=g+warp*.64;
@@ -499,6 +616,7 @@ async function createRelief(checkpoint){
   if(grassy<.9){
    // Mortar lines disappear in the distance. Only cut stone and brick receive a joint grid.
    float red=base.r-base.g;
+   bool stripe=base.r>.845&&base.g>.62;
    float granite=1.-smoothstep(.013,.047,abs(red-.176));
    // The brick-red rubber running lanes are continuous. A mortar grid
    // here made the lakeside jogging track look like another tiled path.
@@ -694,7 +812,101 @@ async function createRelief(checkpoint){
    }else if(base.r>.865&&base.g>.66&&n.y>.89){
     base=wornMark(base,g,grit,d);
    }
-   if(uSeason>2.5)base=mix(base,vec3(.91,.93,.94),.065+.114*f+.11*grit.b+.16*(1.-asphalt));
+   if(uSeason>2.5){
+    // Keep the traffic lanes open. The same plan that paints the actual
+    // curved tyre runs supplies compaction; do not lay a second grid over it.
+    vec3 rind=texture2D(uGrain,g*vec2(.0034,.0051)).rgb-.5;
+    float gust=.38*f+.57*f2+.44*soilPatch+.484*rind.x+.21*speckle+.13*grit.b;
+    float fluff=smoothstep(-.277,.31,gust);
+    float compressed=.0,bank=.0;
+    if(asphalt>.01&&fine>.01){
+     float binder=mix(108.,116.,step(6.5,(closePlan.b-closePlan.r)*255.));
+     compressed=smoothstep(.87,8.1,binder-closePlan.r*255.)*fine;
+     if(uLow<.5&&uReflection<.5&&d<34.){
+      // Snow is pushed towards the kerb. The nearby plan distinguishes
+      // the warm stone and planted verge from the white markings.
+      vec2 uv=g*vec2(1.,-1.)/96.;
+      vec2 edge=vec2(.36+.17*rind.y,.34+.14*rind.z)/96.;
+      vec3 a=texture2D(uLocalPlan,uv+edge).rgb;
+      vec3 b=texture2D(uLocalPlan,uv-edge).rgb;
+      bank=max(snowVerge(a),snowVerge(b))*(1.-smoothstep(20.,34.,d))*fine;
+     }
+    }
+    // Powder survives in the shallow trough between the swept wheel paths.
+    float drift=smoothstep(-.11,.244,gust+.28*rind.b+.061*grit.r);
+    float road=(.109+.283*fluff+.154*drift+.56*bank)*(.99-.923*compressed);
+    // Shovelled slush and small patches of grit follow the local lane mask.
+    road+=.072*smoothstep(.07,.37,rind.g+.32*speckle)*(.98-compressed);
+    road=clamp(road,.018,.945);
+    float cover=mix(.382+.502*fluff,road,asphalt);
+    cover=mix(cover,.38+.207*fluff,rubber);
+    // The stripes and arrows must still be readable from the bike.
+    if(stripe)cover*=.43;
+    float prints=stamped;
+    if(abs(g.x+7.)<3.6&&abs(g.y-135.)<7.&&asphalt<.5){
+     vec2 path=mat2(.999071,-.043087,.043087,.999071)*(g-vec2(-5.38,100.75));
+     float onAxis=(1.-smoothstep(1.48,2.04,abs(path.x)+.17*gust))*(1.-smoothstep(3.68,5.8,abs(path.y-34.4)));
+     cover=mix(cover,.863+.119*fluff,onAxis);
+     float aa=clamp(.55*length(fwidth(path)),.006,.064);
+     float steps=solePrint(vec2(path.x-.86+.119*sin(path.y),path.y),.614,36.23,aa);
+     prints=max(prints,steps*onAxis*(.35+.32*rind.r)*(1.-smoothstep(8.,15.,d)));
+    }
+    vec2 letters=vec2(0.);
+    if(abs(g.x+3.4)<18.&&g.y>26.&&g.y<76.&&asphalt<.5){
+     vec2 court=mat2(.999071,-.043087,.043087,.999071)*(g-vec2(-5.38,100.75));
+     float verge=smoothstep(10.87,12.86,abs(court.x)+.64*gust);
+     float path=smoothstep(.89,2.06,abs(court.x)+.51*gust);
+     float inside=(1.-smoothstep(15.,18.,abs(g.x+3.4)))*(1.-smoothstep(21.,25.,abs(g.y-51.)));
+     cover=mix(cover,mix(.396+.39*fluff,.639+.286*fluff,path)+.069*verge,inside);
+     if(uReflection<.5&&d<19.){
+      float aa=clamp(.55*length(fwidth(court)),.006,.064);
+      float way=court.x+.36*sin(.29*court.y);
+      float steps=solePrint(vec2(way-.68,court.y),.688,46.7,aa);
+      steps+=solePrint(vec2(way+.43,-court.y+.66),.594,9.3,aa);
+      vec2 crosswalk=mat2(.965,.262,-.262,.965)*(court+vec2(1.,69.));
+      steps+=solePrint(crosswalk,.661,81.5,aa);
+      prints=max(prints,min(1.,steps)*(1.-smoothstep(7.,19.,d))*inside);
+      letters=snowLetters(court-vec2(3.62,-39.612),aa,rind.yz+grit.rb)*(1.-smoothstep(4.,9.,d));
+     }
+    }else if(g.y>360.&&g.y<393.&&g.x>89.&&g.x<131.){
+     // Two narrow strips of timber show through the snow beneath the
+     // metasequoia arch. Keep their axis parallel to the 191 cross-boards.
+     vec2 axis=vec2(.819389,.573238),delta=g-vec2(91.38303,364.88186);
+     float along=dot(delta,axis),across=dot(delta,vec2(axis.y,-axis.x));
+     if(abs(across)<.877&&along>.0&&along<43.936){
+      float run=abs(abs(across+.037*sin(1.16*along))-.392);
+      float swept=1.-smoothstep(.044,.171,run+.057*gust+.048*grit.x);
+      cover=mix(.777+.194*fluff,.044+.203*fluff,swept);
+      base*=1.-.314*swept;
+     }
+    }else if(g.x> -374.&&g.x< -344.&&abs(g.y+100.)<64.){
+     // The asphalt walk by dorm seven is a polygon, not a centreline.
+     vec2 lane=mat2(.993974,.10962,-.10962,.993974)*(g+vec2(359.161773,100.));
+     if(abs(lane.x)<2.73&&abs(lane.y)<61.){
+      float track=abs(abs(lane.x+.108*sin(.206*lane.y))-.713);
+      float tread=1.-smoothstep(.119,.341,track+.133*gust);
+      float edge=smoothstep(1.83,2.7,abs(lane.x)+.26*gust);
+      cover=(.102+.21*fluff+.448*edge)*(1.-.87*tread);
+     }
+    }
+    #ifdef WINTER_GROUND
+    if(uReflection<.5&&d<10.&&abs(g.x+90.9)<2.7&&abs(g.y+221.53)<1.8){
+     vec2 q=mat2(.9986,-.0523,.0523,.9986)*(g+vec2(90.9,221.53));
+     vec2 uv=.5+(q+.018*rind.gb+.006*grit.xy)*vec2(.416667,-.833333);
+     float fresh=(1.-smoothstep(5.,10.,d))*(1.-.67*stamped);
+     letters=texture2D(uLabSketch,uv).rg*fresh*(.923+.16*speckle);
+     // A patch of unswept snow between the parking bays.
+     float edge=length(q*vec2(.76,1.28))+.32*gust+.084*grit.z;
+     cover=mix(cover,.69+.19*fluff,(1.-smoothstep(.68,1.46,edge))*fresh);
+    }
+    #endif
+    float exposed=smoothstep(-.39,.04,shelterEdge(vP)+.14*gust);
+    cover*=exposed*(1.-.808*prints)*(1.-.928*letters.x);
+    float crust=.992+.069*rind.g+.062*speckle+.079*grit.x+.053*f2;
+    base=mix(base,vec3(.929,.955,.988)*crust,cover);
+    base*=1.-(.198*prints+.234*letters.x-.204*letters.y)*exposed;
+    melt=clamp(1.-cover,.0,1.)*exposed*(.28+.72*asphalt+.53*paver)*(1.-grassy);
+   }
   }
   if(uSeason>1.5&&uSeason<2.5){
    // In seventhWalk the kerbs are 2.775 m from the centreline. Keep a
@@ -738,10 +950,66 @@ async function createRelief(checkpoint){
    c+=vec3(.021,.015,.007)*(1.-grassy)*uNight;
    c+=glow*(base*.87+.144)*(.75+ao*.25);
    c+=localLight(vP,n,normalize(vP-cameraPosition),base,d,
-     (.093+.077*asphalt)*(1.-.86*grassy)*(.83+.64*grit.y));
+     (.093+.077*asphalt+.49*melt)*(1.-.86*grassy)*(.83+.64*grit.y));
+   if(melt>.001&&uReflection<.5){
+    // A shallow film of melt water on the swept surface picks up the
+    // low sky and the light below each fixture. Leave powder diffuse.
+    float slope=clamp(dot(n,normalize(cameraPosition-vP)),.0,1.);
+    float graze=1.-slope;
+    float film=melt*clamp(.715+.6*soilPatch+.42*speckle+.267*grit.y,.13,1.);
+    float breaks=smoothstep(-.237,.18,.73*f2+.41*soilPatch+.44*speckle+.22*grit.g);
+    film*=.41+.59*breaks;
+    vec3 sheen=mix(uZenith,uHaze,.69)*(.62+.38*ao)+glow*.67;
+    if(snowDusk()){
+     vec3 ray=reflect(normalize(vP-cameraPosition),n);
+     float facing=pow(max(.0,dot(ray,uSun)),3.);
+     vec3 afterglow=mix(vec3(.47,.56,.79),uHorizon,.24+.71*facing);
+     sheen=mix(sheen,afterglow,.48*ao);
+    }
+    c=mix(c,sheen,film*(.051+.46*graze*graze*graze));
+    if(uLow<.5&&uSeason>2.5){
+     vec3 gleam=reflectedLamps(g,d,grit,soilPatch);
+     c+=lampSpill(gleam)*melt*(.54+.52*breaks)*(.37+.415*graze);
+    }
+   }
   }
   gl_FragColor=vec4(air(c*contact,vP),1.);
- }`);
+ }`,{defines:winter?{WINTER_GROUND:1}:{}},'terrain');
+}
+async function createRelief(checkpoint){
+ shapeStats.aoTexels=aoMap.width*aoMap.height;
+ const ao=await maskTex(aoMap,0,2,checkpoint&&((v)=>checkpoint(.21*v)));aoMap=aoG=null;
+ // Project radial tree occlusion into the existing single-channel map,
+ // avoiding two gradient allocations and two canvas fills per tree.
+ const {data,width:w,height:h}=ao.image;
+ function treeShade(x,z,r,strength){
+  const cx=(x+1500)*w/2560-.5,cy=(840-z)*h/2200-.5;
+  const sx=2560/w,sy=2200/h;
+  const lx=max(0,Math.ceil(cx-r/sx)),rx=min(w-1,floor(cx+r/sx));
+  const ly=max(0,Math.ceil(cy-r/sy)),ry=min(h-1,floor(cy+r/sy));
+  for(let j=ly;j<=ry;j++){
+   const dy2=((j-cy)*sy)**2;
+   for(let i=lx,id=j*w+lx;i<=rx;i++,id++){
+    const d2=dy2+((i-cx)*sx)**2;
+    if(d2>=r*r)continue;
+    const alpha=strength*min(1,(r-sqrt(d2))/(r-.02));
+    data[id]=round(mix(data[id],36,alpha))
+   }
+  }
+ }
+ let painted=0;
+ for(let t of treeList){
+  if(checkpoint&&!(++painted%1600))await checkpoint(.21+.06*painted/treeList.length);
+  treeShade(t.x,t.z,t.h*.43,.31);treeShade(t.x,t.z,t.h*.135,.37);
+  // Leave the direct sun flecks to the live canopy shadow. The layered
+  // metasequoias at the gate also intercept diffuse light across the walk.
+  if(t.shadeRadius>.52)treeShade(t.x,t.z,3.28*t.shadeRadius,.119)
+ }
+ setU('uAO',ao);
+ if(checkpoint)await checkpoint(.27);
+ reg('uBlade',await lawnDetailTexture(checkpoint));
+ reg('uLabSketch',labSnowSketch());
+ if(!terrainMaterial)terrainMaterial=makeGroundMaterial(season===3);
  // Surface split into tiles, with shared boundary normals.
  const W=dem.nx,H=dem.nz,layouts=new Map();
  for(let oz=0;oz<H-1;oz+=64)for(let ox=0;ox<W-1;ox+=64){
@@ -812,7 +1080,7 @@ function buildHills(){
   vec3 local=air(o,vP);
   vec3 remote=mix(o,mix(uHaze,uHorizon,.35),.44+.545*smoothstep(475.,4160.,d));
   gl_FragColor=vec4(mix(local,remote,smoothstep(54.,850.,depth)),1.);
- }`);
+ }`,{},'hills');
  const mesh=new T.Mesh(g,mat);mesh.matrixAutoUpdate=false;scene.add(mesh)
 }
 
@@ -1039,17 +1307,26 @@ function createMeadow(){
    k=seed>.716?5.:4.;
   float height=(.115+.068*fract(seed*6.67)+.022*sin(root.x*.93+root.z*.468))*(k>=4.?1.31:1.);
   if(mown)height*=.49;
+  bool winter=uSeason>2.5;
+  if(winter){
+   // Only the taller stems break through the drift. Patches of windblown
+   // snow and the close-mown deck remain undisturbed.
+   if(mown||tuft+.37*f2<-.06){gl_Position=vec4(2.,2.,2.,1.);return;}
+   k=seed>.54?1.:3.;
+   height=.088+.078*seed+.024*tuft;
+  }
   vec3 edge=texture2D(uLocalPlan,lawnUV+axis.xz*position.x*vec2(1.,-1.)/96.).rgb;
   float trim=smoothstep(.024,.073,edge.g-edge.r)*(1.-smoothstep(.365,.42,edge.b));
   vec3 p=root+axis*position.x*trim;
-  p.y+=position.y*height*fade*(1.-.54*thinned)-.017;
-  p.xz+=vec2(.028,.015)*fade*(sin(phase)*.43+sin(phase*.67+seed)*.41)*position.y;
+  p.y+=position.y*height*fade*(1.-.54*thinned)-(winter?.049:.017);
+  p.xz+=vec2(.028,.015)*fade*(sin(phase)*.43+sin(phase*.67+seed)*.41)*position.y*(winter?.24:1.);
   coord=vec2((k+position.x+.5)/6.,position.y);
   float strength=(.804+.476*position.y)*(.951+.101*seed);
   // Match ground contact through the edge fade of the local plan.
   float fine=1.-smoothstep(.335,.475,max(abs(local.x),abs(local.y)));
   float contact=mix(1.,max(.42,surface.a),fine);
-  bladeTint=vec4(turfTint(soil,f,f2,tuft,mown)*strength,contact);
+  vec3 straw=mix(vec3(.523,.416,.306),vec3(.758,.677,.542),seed);
+  bladeTint=vec4((winter?straw:turfTint(soil,f,f2,tuft,mown))*strength,contact);
   groundNormal=normalize(vec3(-axis.x*axis.y,dot(axis.xz,axis.xz),-axis.z*axis.y));
   worldPos=p;gl_Position=projectionMatrix*viewMatrix*vec4(p,1.);
  }`,sharedGL+`
@@ -1087,7 +1364,8 @@ function createMeadow(){
  return {mesh,geo,clumps,axes,x:1e4,z:1e4,r:0}
 }
 function plantMeadow(data,cx,cz,radius){
- data.x=cx;data.z=cz;data.r=radius;
+ const winter=season===3;
+ data.x=cx;data.z=cz;data.r=radius;data.winter=winter;
  const a=data.clumps.array,b=data.axes.array,r=radius+3;
  let count=0;
  for(let i=cx-r;i<=cx+r;i++)for(let j=cz-r;j<=cz+r;j++){
@@ -1101,6 +1379,9 @@ function plantMeadow(data,cx,cz,radius){
   let bits=Math.imul(i+4507,0x9e3779b9)^Math.imul(j-517,0x7f4a7c15);
   for(let k=0;k<9;k++){
    bits=Math.imul(bits^(bits>>>16),0x45d9f3b)+612737;
+   // Keep the same roots across seasons. Reject buried clumps before
+   // sampling three terrain heights or uploading instance attributes.
+   if(winter&&((bits^(bits>>>13))&31)>2)continue;
    const x=i+(k%3+(bits&255)/256)/3,z=j+(floor(k/3)+((bits>>>8)&255)/256)/3;
    const angle=(bits>>>16)*.00009587;
    const seed=((bits>>>5)&32767)/32768;
@@ -1121,10 +1402,11 @@ function plantMeadow(data,cx,cz,radius){
  return count
 }
 function updateMeadow(p){
- const enabled=quality>0&&visualOptions.meadows&&!indoor&&season!==3&&p.y-terrain(p.x,p.z)<9;
+ const enabled=quality>0&&visualOptions.meadows&&!visualOptions.conserve&&!indoor&&p.y-terrain(p.x,p.z)<9;
  if(!enabled)return;
- const data=meadow||(meadow=createMeadow()),r=quality===2?18:12;
- if(r!==data.r||abs(data.x-p.x)>1.8||abs(data.z-p.z)>1.8){
+ const data=meadow||(meadow=createMeadow()),winter=season===3;
+ const r=winter?(quality===2?12:8):(quality===2?18:12);
+ if(winter!==data.winter||r!==data.r||abs(data.x-p.x)>1.8||abs(data.z-p.z)>1.8){
   setU('uGrassRange',r);
   plantMeadow(data,round(p.x/3)*3,round(p.z/3)*3,r)
  }

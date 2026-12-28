@@ -169,16 +169,27 @@ window.campusProfile=(()=>{
   const patches=savedMeshes.filter(a=>a.lod===5||a.lod===7).map(a=>a.obj);
   if(!errorBound){
    const point=new T.Vector3();
-   let peak=0,coordinates=0;
+   let peak=0,peakLeaf=0,coordinates=0;
    for(const mesh of patches){
     const attr=mesh.geometry.attributes.position,world=mesh.userData.reference;
     for(let i=0;i<attr.count;i++){
-     point.fromBufferAttribute(attr,i).applyMatrix4(mesh.matrixWorld);
+     point.fromBufferAttribute(attr,i);
+     const uv=mesh.geometry.attributes.uv.array,shade=mesh.geometry.attributes.shade.array;
+     const leaf=mesh.userData.localPatch&&shade[4*i+3]<230;
+     if(leaf){
+      const u=uv[2*i],v=uv[2*i+1];
+      point.x+=((((u>>3)+4)&7)-4)/7;
+      point.y+=((((v>>2)+4)&7)-4)/7;
+      point.z+=(((((u>>6)|((v>>3)&4))+4)&7)-4)/7
+     }
+     point.applyMatrix4(mesh.matrixWorld);
+     if(leaf)peakLeaf=max(peakLeaf,abs(point.x-world.getX(i)),abs(point.y-world.getY(i)),abs(point.z-world.getZ(i)));
      peak=max(peak,abs(point.x-world.getX(i)),abs(point.y-world.getY(i)),abs(point.z-world.getZ(i)));
      coordinates+=3
     }
    }
-   errorBound={peakWorldMM:peak*1000,coordinates}
+   if(peakLeaf>.00023)throw Error('Leaf position precision '+peakLeaf);
+   errorBound={peakWorldMM:peak*1000,peakLeafMM:peakLeaf*1000,coordinates}
   }
   function capture(){
    const rgba=new Uint8Array(w*h*4);

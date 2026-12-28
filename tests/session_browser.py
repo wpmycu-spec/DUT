@@ -27,6 +27,10 @@ def private_build(file: Path, webgl: bool):
     # The production entry point does not include these hooks. No test API is
     # exposed on a public world. Bind the local test only to loopback.
     assert page.count('startCampus().catch') == 1
+    # A synchronous test clock cannot wait on GPU fences. The untouched
+    # release browser tests exercise the live, asynchronous entry sequence.
+    page = page.replace('const enabled=!!(gl&&gl.fenceSync&&renderer.compile);',
+                        'const enabled=false;')
     page = page.replace('requestAnimationFrame(sceneLoop)', 'void 0')
     page = page.replace('startCampus().catch', """
     window.sessionEval=code=>eval(code);

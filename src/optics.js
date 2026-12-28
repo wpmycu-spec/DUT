@@ -1,0 +1,147 @@
+// A small optical pass for outdoor views. The campus shaders emit display
+// colours, so the highlight filter works in the same space as the canvas.
+// Copy only colour, after MSAA resolve. No second scene, depth attachment
+// or multisampled off-screen buffer. The UI is drawn separately in the DOM.
+const campusLens=(()=>{
+ const supported=!!(renderer.capabilities.isWebGL2&&renderer.copyFramebufferToTexture&&T.FramebufferTexture);
+ const origin=new T.Vector2();
+ let state=null,unavailable=false;
+ const vertex=`
+  precision highp float;
+  in vec3 position;
+  out vec2 v;
+  void main(){v=position.xy*.5+.5;gl_Position=vec4(position.xy,0.,1.);}
+ `;
+ const base=`
+  precision highp float;
+  in vec2 v;
+  out vec4 pixel;
+  uniform sampler2D source;
+  uniform vec2 stepUV;
+  uniform vec3 mood;
+ `;
+ // Preserve only luminous windows, sky highlights and lamp filaments.
+ // The soft knee avoids a hard outline as the sun moves behind a roof.
+ const gather=base+`
+  vec3 radiance(vec2 q){
+   vec3 c=texture(source,q).rgb;
+   float y=dot(c,vec3(.299,.587,.114));
+   float lamp=max(.0,c.r-c.b);
+   float k=smoothstep(.646-.13*mood.x,.98,y+.37*lamp);
+   return c*k*(.52+.48*max(c.g,c.r));
+  }
+  void main(){
+   vec2 d=stepUV;
+   vec3 a=radiance(v-d)+radiance(v+d)+radiance(v+d*vec2(1.,-1.))+radiance(v+d*vec2(-1.,1.));
+   pixel=vec4(a*.25,1.);
+  }
+ `;
+ // Seven-tap separable Gaussian, bilinear taps at fractional offsets.
+ const blur=base+`
+  void main(){
+   vec3 c=.19648255*texture(source,v).rgb;
+   vec2 a=stepUV*1.4117647,b=stepUV*3.2941176,d=stepUV*5.1764706;
+   c+=.29690696*(texture(source,v-a).rgb+texture(source,v+a).rgb);
+   c+=.0944704*(texture(source,v-b).rgb+texture(source,v+b).rgb);
+   c+=.01038136*(texture(source,v-d).rgb+texture(source,v+d).rgb);
+   pixel=vec4(c,1.);
+  }
+ `;
+ const finish=base+`
+  uniform sampler2D light;
+  void main(){
+   vec3 c=texture(source,v).rgb;
+   vec3 aura=texture(light,v).rgb;
+   float dusk=mood.y;
+   float night=mood.x;
+   float winter=mood.z;
+   float y=dot(c,vec3(.25,.62,.13));
+   float openSky=smoothstep(.18,.61,c.b-c.r);
+   // Soft toe in cool shadows, clear white detail on snow and stucco.
+   float shade=(1.-smoothstep(.038,.49,y))*(.38+.62*night);
+   c+=shade*vec3(.004,.012,.023);
+   c+=c*(1.-c)*(c-.417)*(.297+.123*dusk);
+   float mid=smoothstep(.08,.33,y)*(1.-smoothstep(.62,.94,y));
+   c+=mid*(vec3(.019,.012,.006)+winter*vec3(.002,.005,.014));
+   c=mix(vec3(dot(c,vec3(.236,.661,.103))),c,1.038+.047*dusk-.04*openSky);
+   // A warm lamp keeps its own colour. Daylight diffusion is restrained.
+   vec3 glow=aura*(.105+.25*night+.105*dusk);
+   c+=glow*(1.-c*.93);
+   vec2 p=v*2.-1.;
+   float falloff=smoothstep(.28,1.86,dot(p,p));
+   c*=1.-(.052+.042*dusk+.023*night)*falloff;
+   pixel=vec4(clamp(c,.0,1.),1.);
+  }
+ `;
+ function release(){
+  if(!state?.copy)return;
+  state.copy.dispose();state.a.dispose();state.b.dispose();
+  state.copy=state.a=state.b=null;
+  state.uniforms.source.value=state.uniforms.light.value=null
+ }
+ function setup(){
+  if(state)return state;
+  const geometry=new T.BufferGeometry();
+  geometry.setAttribute('position',new T.Float32BufferAttribute([-1,-1,0,3,-1,0,-1,3,0],3));
+  const uniforms={source:{value:null},stepUV:{value:new T.Vector2()},mood:{value:V3()},light:{value:null}};
+  const make=fragmentShader=>new T.RawShaderMaterial({uniforms,vertexShader:vertex,fragmentShader,
+   glslVersion:T.GLSL3,depthTest:false,depthWrite:false,blending:T.NoBlending,toneMapped:false});
+  const pick=make(gather),soften=make(blur),grade=make(finish);
+  const stage=new T.Scene(),eye=new T.Camera(),quad=new T.Mesh(geometry,pick);
+  quad.frustumCulled=false;stage.add(quad);
+  return state={stage,eye,quad,uniforms,pick,soften,grade}
+ }
+ function enabled(){
+  return supported&&!unavailable&&quality>0&&!tinyDevice&&!visualOptions.conserve&&visualOptions.lens!==false
+ }
+ function draw(){
+  if(!enabled()){release();return}
+  if(indoor||renderer.getRenderTarget()!==null||renderer.getContext().isContextLost())return;
+  const w=screenCanvas.width,h=screenCanvas.height;
+  if(w<16||h<16||w*h>6400000)return;
+  const s=setup(),u=s.uniforms;
+  const auto=renderer.autoClear,reset=renderer.info.autoReset;
+  const gl=renderer.getContext();
+  try{
+   const fresh=!s.copy||s.copy.image.width!==w||s.copy.image.height!==h;
+   if(fresh){
+    release();
+    s.copy=new T.FramebufferTexture(w,h);
+    s.copy.minFilter=s.copy.magFilter=T.LinearFilter;
+    const div=max(3,h/296,w/608);
+    const target=()=>new T.WebGLRenderTarget(round(w/div),round(h/div),{
+     minFilter:T.LinearFilter,magFilter:T.LinearFilter,depthBuffer:false,stencilBuffer:false,generateMipmaps:false});
+    s.a=target();s.b=target()
+   }
+   renderer.copyFramebufferToTexture(origin,s.copy);
+   if(fresh&&!gl.isContextLost()){
+    const status=gl.getError();
+    if(status!==gl.NO_ERROR)throw Error('颜色缓冲不可用 0x'+status.toString(16))
+   }
+   renderer.autoClear=false;renderer.info.autoReset=false;
+   u.mood.value.set(night,uniforms.uEvening.value,season===3?1:0);
+   function pass(material,input,target,x,y){
+    s.quad.material=material;u.source.value=input;u.stepUV.value.set(x,y);
+    renderer.setRenderTarget(target);
+    if(fresh&&target&&gl.checkFramebufferStatus(gl.FRAMEBUFFER)!==gl.FRAMEBUFFER_COMPLETE)
+     throw Error('柔光缓冲不完整');
+    renderer.render(s.stage,s.eye)
+   }
+   const dx=1/s.a.width,dy=1/s.a.height;
+   pass(s.pick,s.copy,s.a,.25*dx,.25*dy);
+   pass(s.soften,s.a.texture,s.b,dx*1.43,0);
+   pass(s.soften,s.b.texture,s.a,0,dy*1.43);
+   u.light.value=s.a.texture;
+   pass(s.grade,s.copy,null,0,0)
+  }catch(e){
+   if(!gl.isContextLost()){
+    unavailable=true;
+    console.warn('本次保留原始光照。',e.message);
+    release()
+   }
+  }finally{
+   renderer.setRenderTarget(null);renderer.autoClear=auto;renderer.info.autoReset=reset
+  }
+ }
+ return {draw,reset(){state=null;unavailable=false},get active(){return !!state?.copy}}
+})();

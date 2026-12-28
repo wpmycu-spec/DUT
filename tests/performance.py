@@ -57,6 +57,12 @@ def run(config, file):
             page.on('console', lambda m: errors.append(m.text[:1450]) if m.type == 'error' else None)
             page.on('pageerror', lambda e: errors.append(str(e)))
             page.route('**/*', lambda r: r.continue_() if r.request.url == url else r.abort())
+            if config.no_msaa:
+                # Exercise the application's own AA preference in this isolated
+                # profile, leaving the visibility and image assertions unchanged.
+                page.add_init_script('''try{
+                    localStorage.setItem("dut.lingshui.device.1",JSON.stringify({aa:false}))
+                }catch(e){}''')
             page.goto(url, timeout=120000)
             page.wait_for_function("window.ready || window.error", timeout=240000)
             if page.evaluate("window.error"):
@@ -79,6 +85,9 @@ def run(config, file):
                 print('PASS local ground updates', data['ground'], flush=True)
             if config.webgl:
                 data['driver'] = page.evaluate('campusProfile.initGL()')
+                data['driver']['antialias'] = page.evaluate("view.getContext('webgl2').getContextAttributes().antialias")
+                if config.no_msaa:
+                    assert not data['driver']['antialias']
                 print(data['driver'], flush=True)
             for tier in config.quality.split(','):
                 assert tier in ('0', '1', '2', 'eco')
@@ -144,6 +153,7 @@ if __name__ == '__main__':
     parser.add_argument('--period', type=int, choices=range(4), default=0)
     parser.add_argument('--season', type=int, choices=range(4), default=1)
     parser.add_argument('--webgl', action='store_true')
+    parser.add_argument('--no-msaa',action='store_true',help='Use the real non-MSAA device preference in the isolated page')
     parser.add_argument('--visibility', action='store_true', help='Validate static visibility across camera, quality, season and mirror changes')
     parser.add_argument('--strict', action='store_true')
     parser.add_argument('--compare-sight', action='store_true', help='Check exact RGBA against unfiltered static batches')

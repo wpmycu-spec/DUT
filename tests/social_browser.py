@@ -42,7 +42,7 @@ def build(file, webgl):
            setSize(w,h){screenCanvas.width=w;screenCanvas.height=h},setPixelRatio(){}}:""")
         source=source.replace(line,src)
         # Only the final contact card needs a portrait. Avoid the wardrobe's
-        # extra WebGL context while the software renderer loads a large world.
+        # portrait work while the software renderer loads a large world.
         source=source.replace("function prepareStudio(){","function prepareStudio(){if(window.skipDrawing||!window.wantPortrait)return;")
     # Both viewfinders update the size of their backing canvas, even when
     # the test skips painting the 3D scene. Leave the actual renderer alone.
@@ -239,6 +239,10 @@ def exercise(a,b,webgl,out,errors):
         click(p,"contact",scope="#peopleList")
         panel(p,"contact")
 
+    # Winter walks and the September film share the gate and peer radius.
+    ready(a, "net.social().total===2&&net.social().people.length===1")
+    require(a, "profile.visits.includes('west')&&season===3")
+    require(b, "profile.visits.includes('west')&&season===1")
     for p in (a,b):
         ready(p,"net.social().total===2&&net.social().people.length===1&&net.peers().length===1")
         require(p,"net.social().line===1&&net.social().lines.length===1&&!net.status().temporary")

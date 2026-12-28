@@ -1,11 +1,126 @@
 // 书阳路。西南门的缓弯、主楼和伯川之间的花槽、东侧的林荫段共用一条测线。
+// Shovelled banks sit against walls or railings. Shallow caps share the
+// profile of the ledge below them. Keep this mesh separate from the solid
+// batches so a season change also removes its silhouette from the shadow map.
+function westGateSnow(B){
+  if(typeof solidMat==='undefined'||typeof B.tick!=='function')return null;
+  const tiles=new Map();
+  function tile(f,x,z){
+    const [u,v]=f.pt(x,z),key=Math.floor((u+12)/51)+'/'+Math.floor((v+20)/51);
+    if(!tiles.has(key))tiles.set(key,{points:[],colors:[],indices:[]});
+    return tiles.get(key);
+  }
+  function put(g,f,x,y,z,c){
+    const i=g.points.length/3;
+    g.points.push(...f.wp([x,y,z]));
+    g.colors.push(c,c+9,c+17,MM.lawn);
+    return i;
+  }
+  function stitch(g,a,b,n){
+    for(let j=0;j<n-1;j++,a++,b++)g.indices.push(a,a+1,b,b,a+1,b+1);
+  }
+  // Both the width of the windward lip and its height vary in metres,
+  // without consuming random numbers from any of the placement streams.
+  function cap(f,x,y,z,w,d,h=.072){
+    const g=tile(f,x,z),n=Math.max(3,Math.ceil(w/(d<.18?.492:.415))),p=f.x+f.z*.52+x-1.21*z;
+    const edge=Math.min(w*.173,h*.764),flank=Math.min(d*.247,h*.895);
+    for(let i=0;i<=n+2;i++){
+      const u=i===0?-w/2:i===n+2?w/2:(w-2*edge)*((i-1)/n-.5);
+      const k=p+u,crest=h*(.973+.127*Math.sin(2.893*k)+.079*Math.cos(6.28*k));
+      const a=g.points.length/3;
+      for(const j of [-2,-1,0,1,2]){
+        const end=!i||i===n+2,lip=Math.abs(j)===2,ripple=Math.cos(7.3*k+j*.799);
+        const du=u+(end?Math.sign(u)*h*.126:0);
+        const v=Math.sign(j)*(d*.5+(lip?h*(.153+.074*ripple):-flank));
+        const height=typeof y==='function'?y(du,v):y;
+        const rise=end||lip?h*(-.128+.111*ripple):crest*(j?.78+.071*ripple:1);
+        put(g,f,x+du,height+rise,z+v,end||lip?191:j?220:232);
+      }
+      if(i)stitch(g,a-5,a,5);
+    }
+  }
+  // Rounded deposits follow the upper shell of an oval lamp or a saddle.
+  function hood(f,x,y,z,rx,ry,rz,h=.064){
+    const g=tile(f,x,z),n=12,a=put(g,f,x,y+ry+h,z,231);
+    for(let i=0;i<n;i++){
+      const t=i*Math.PI*2/n,u=Math.cos(t),v=Math.sin(t);
+      const bend=.058*Math.sin(3*t+f.x+z)+.022*Math.cos(5*t);
+      put(g,f,x+rx*.71*u,y+ry*.724+h*(.84+bend),z+rz*.71*v,226);
+      put(g,f,x+rx*(1+bend*.34)*u,y+ry*(.184+bend*2),z+rz*(1+bend*.34)*v,196);
+      const l=a+1+2*i,r=a+1+2*((i+1)%n);
+      g.indices.push(a,r,l,l,r,r+1,l,r+1,l+1);
+    }
+  }
+  // The two polygonal kiosk roofs have opposite winding. Trace one
+  // continuous rim around each so no joints open at the angled corners.
+  function roof(f,outline,y){
+    const g=tile(f,0,0),p=outline.slice(),edge=[];
+    if(p[0][0]>p[1][0])p.reverse();
+    for(let i=0;i<p.length;i++){
+      const [x,z]=p[i],[u,v]=p[(i+1)%p.length],n=Math.ceil(Math.hypot(u-x,v-z)/.28);
+      for(let j=0;j<n;j++)edge.push([x+(u-x)*j/n,z+(v-z)*j/n]);
+    }
+    const c=put(g,f,0,y+.124,0,226);
+    edge.forEach(([x,z],i)=>{
+      const h=.093+.012*Math.cos(x*3.039+z)+.014*Math.sin(z*5.293+x+f.z);
+      put(g,f,.91*x,y+h+.021,.91*z,230);
+      put(g,f,1.006*x,y+h*.79,1.006*z,223);
+      put(g,f,1.03*x,y+h*.313,1.03*z,210);
+      put(g,f,1.025*x,y-.014,1.025*z,183);
+      const l=c+1+4*i,r=c+1+4*((i+1)%edge.length);
+      g.indices.push(c,l,r);
+      stitch(g,l,r,4);
+    });
+  }
+  // A swept side has a steeper face and a scalloped toe. The tips dip
+  // below the local paving, including on the falling approach from the north.
+  function bank(f,x,z,w,d,h,a=0){
+    const q=f.frame(x,z,a),g=tile(q,0,0),n=Math.max(6,Math.ceil(w/.184));
+    const p=q.x*1.73+q.z*.937;
+    for(let i=0;i<=n;i++){
+      const t=i/n,u=(t-.5)*w,k=p+u;
+      const ridge=Math.sqrt(t*(1-t)*4)*(.819+.169*Math.cos(4.37*k)+.149*Math.sin(11.83*k)+.083*Math.sin(22*k));
+      const b=g.points.length/3;
+      for(const [v,r] of [[-.55,0],[-.349,.51],[-.171,.861],[.049,1],[.278,.719],[.383,.252],[.571,0]]){
+        const dx=u+.027*Math.sin(8.31*k+5.28*v);
+        const dz=d*(v*(.26+ridge*.787)+.059*Math.sin(5.684*k+v)+.083*Math.sin(11.975*k+2*v));
+        const height=h*ridge*r*(.964+.102*Math.sin(19.91*k+6*v));
+        put(g,q,dx,q.g(dx,dz)+height-(r&&i&&i<n?0:.015),dz,Math.round(177+52*r));
+      }
+      if(i)stitch(g,b-7,b,7);
+    }
+  }
+  function finish(){
+    const parts=[];
+    for(const {points,colors,indices} of tiles.values()){
+      const g=new THREE.BufferGeometry();
+      g.setAttribute('position',new THREE.Float32BufferAttribute(points,3));
+      g.setAttribute('finish',new THREE.Uint8BufferAttribute(colors,4,true));
+      g.setIndex(indices);g.computeVertexNormals();g.computeBoundingSphere();
+      const normals=Int16Array.from(g.attributes.normal.array,x=>Math.round(x*32767));
+      g.setAttribute('normal',new THREE.BufferAttribute(normals,3,true));
+      const mesh=new THREE.Mesh(g,solidMat);
+      mesh.visible=false;mesh.name='西南门 · 檐雪与路缘积雪';mesh.layers.enable(2);
+      parts.push(mesh);B.add(mesh);
+    }
+    tiles.clear();
+    B.tick((t,dt,ctx)=>{
+      const active=ctx.season===3&&!ctx.indoor,range=visualOptions.conserve?19:quality===0?27:49;
+      for(const m of parts){
+        const {center,radius}=m.geometry.boundingSphere;
+        m.visible=active&&dist2(ctx.x,ctx.z,center.x,center.z)<(radius+range)**2;
+      }
+    });
+  }
+  return {cap,hood,bank,roof,finish};
+}
 // All surface markings sample the same DEM as the tyres and the walker.
 function buildShuyang(B,checkpoint){return assembleInStages(assembleShuyang(B),checkpoint)}
 function* assembleShuyang(B){
   const route=B.data.roads.find(r=>r.id===31159412);
   if(!route)return;
   const line=route.p, PI=Math.PI, HALF=PI/2, TAU=PI*2, both=[-1,1];
-  const halfW=8.85;
+  const halfW=8.85,snow=westGateSnow(B);
   const white='#f3eee1', amber='#eab957', cream='#f4f0e8';
   const cobalt='#155280', blue='#205d88', nightBlue='#244960';
   const zinc='#aab5b5', graphite='#384349', black='#30353a';
@@ -141,7 +256,9 @@ function* assembleShuyang(B){
   }
   for(const s of both) {
     for(const x of [-70.2,-42.38,26.65,74.32,111.23,157.62,184.54,219.9,250.14,282.73,296.63,331.3,381.7]) {
-      if(!outside(x,merges,3.9))continue;
+      // The first bend by the turnstiles leads into a fork. Avoid
+      // placing four straight arrows in front of a pedestrian entrance.
+      if(x===-70.2||!outside(x,merges,3.9))continue;
       const turn=(s===1&&[26.65,381.7].includes(x))||(s===-1&&[157.62,-42.38].includes(x));
       arrow(x,s*2.346,s);
       arrow(x,s*5.946,s,turn?1:0);
@@ -168,8 +285,15 @@ function* assembleShuyang(B){
       metal(post,0,high*.532,0,.083,high,.088,cream);
       metal(post,0,high*.784,0,.102,.115,.102,cap?'#d49630':'#206299');
       metal(post,0,high+.032,0,.132,.084,.131,cream);
+      if(d>0&&x< -35)snow?.cap(post,0,high+.074,0,.142,.14,.039);
       if(d!==0)metal(post,0,.153,0,.108,.139,.108,'#295885');
       if(j===count)break;
+      if(d>0&&x< -35&&snow){
+        const [u,y,v]=wp(x,d),[U,Y,V]=wp(x+w,d);
+        const L=Math.hypot(U-u,V-v),rail=B.frame((u+U)/2,(v+V)/2,Math.atan2(v-V,U-u),(y+Y)/2);
+        snow.cap(rail,0,t=>high-.026+t*(Y-y)/L,0,L-.078,.081,.042);
+        if(j%5!==3)snow.bank(rail,.113,.027,L*.977,.403+.092*(j%3),.122+.031*(j%4));
+      }
       for(const h of [.177,high-.057])B.beam(wp(x,d,h),wp(x+w,d,h),.055,.063,d!==0&&h<.2?'#39759b':cream);
       const div=Math.max(3,Math.round(w/(d?.286:.262)));
       for(let k=1;k<div;k++) {
@@ -248,6 +372,7 @@ function* assembleShuyang(B){
   }
   for(const [j,x] of [-60.11,-24.134,11.289,69.27,99.34,145.26,187.4,241.37,281.42,322.83,367.16,405.68].entries()) {
     const a=frame(x,j%2?6.759:-6.955);
+    if(typeof campusSecrets!=='undefined')campusSecrets.cover(a,.411);
     a.cyl(0,.002,0,.411,.41,.058,dark,20,'metal');
     a.cyl(0,.029,0,.359,.361,.021,'#676b69',20,'metal');
     for(let k=-2;k<=2;k++)for(const dir of [1,-1]){
@@ -275,6 +400,7 @@ function* assembleShuyang(B){
     for(let k=1;k<p.length;k++)a.rod(p[k-1],p[k],.061,'#e2e4df',8);
     a.rod([0,7.198,.066],[0,8.539,1.592],.023,'#c9d1d0',6);
     a.oval(0,8.563,2.63,.27,.117,.686,'#256392','metal',9);
+    if(x<42)snow?.hood(a,0,8.563,2.63,.272,.117,.69,.084);
     a.oval(0,8.473,2.741,.226,.048,.517,'#fff3d3','lit',9);
     a.light(0,8.341,2.733,2.61,'#ffda95');
     if(!flags)return;
@@ -317,6 +443,10 @@ function* assembleShuyang(B){
     metal(a,0,sideRoad?2.841:3.013,0,.322,sideRoad?1.518:1.174,.318,steel);
     metal(a,0,3.638,0,.272,.082,.269,'#354348');
     metal(a,0,3.875,0,.344,.395,.34,'#155397');
+    if(x<0){
+      snow?.cap(a,0,4.073,0,.357,.353,.074);
+      snow?.bank(a,-.082,0,1.123,.738,.211,.149);
+    }
     for(const s of both){
       metal(a,0,(stem+.28)*.5,s*.154,.201,stem-.28,.006,'#edf0ed');
       for(const h of [2.783,3.3]){
@@ -326,6 +456,7 @@ function* assembleShuyang(B){
     function tablet(b,y,txt,py,dir){
       const x=1.342;
       metal(b,x,y,0,2.187,.607,.073,enamel);
+      if(b.x<0)snow?.cap(b,x,y+.304,0,2.206,.104,.046);
       metal(b,.205,y,0,.09,.609,.085,'#bfbbb3');
       for(const h of [-.215,0,.215])for(const s of both)
         b.oval(.191,y+h,.044*s,.014,.014,.006,'#696762','metal',7);
@@ -359,6 +490,7 @@ function* assembleShuyang(B){
     q.cyl(0,1.388,0,.048,.069,2.853,zinc,9,'metal');
     for(let i=0;i<3;i++)q.cyl(0,.261+i*.229,0,.077,.077,.117,'#e9a235',9,'metal');
     metal(q,0,2.682,0,.817,.817,.073,zinc);
+    if(x<0)snow?.cap(q,0,3.091,0,.826,.127,.054);
     metal(q,0,2.682,.046,.783,.783,.035,cobalt);
     q.face([[-.344,2.443,.069],[.345,2.443,.069],[0,3.019,.069]],white,'flat');
     q.oval(.016,2.847,.088,.043,.046,.012,graphite,'flat',7);
@@ -399,6 +531,7 @@ function* assembleShuyang(B){
     q.block(0,0,1.29,.59);
     if(x>-38&&x<40)courtBin(q);
     else campusBin(q);
+    if(x<0)snow?.cap(q,0,x>-38?1.097:(u,v)=>1.204-.085*v,0,1.245,.563,.057);
   }
   for(const [x,d] of [[-60.22,10.115],[-35.722,-10.334],[-22.468,10.067],[34.647,10.081],
     [38.526,-10.326],[64.836,10.307],[102.65,-10.322],
@@ -446,6 +579,15 @@ function* assembleShuyang(B){
       q.cyl(s*1.892,.134,0,.146,.197,.279,'#64787a',10,'metal');
     }
     metal(q,0,2.331,0,4.537,.127,.563,'#195472');
+    if(x<0){
+      snow?.cap(q,0,2.395,0,4.568,.592,.109);
+      snow?.bank(q,-.13,-.073,4.383,.81,.223,.043);
+      snow?.bank(q,-1.861,.048,1.231,.739,.302,-.257);
+      for(const s of both){
+        metal(q,1.896*s,2.033,.124,.086,.077,.147,'#727d79');
+        metal(q,1.896*s,1.963,.183,.049,.063,.023,'#cab06a');
+      }
+    }
     q.box(0,2.23,.141,4.328,.043,.053,'#fff1cd',0,'lit');
     for(const dir of [0,PI]){
       const f=q.frame(0,0,dir);
@@ -491,6 +633,16 @@ function* assembleShuyang(B){
     q.box(0,1.149,1.116,4.916,.092,.836,'#d1bb99',0,'wood');
     for(let j=0;j<5;j++)q.box(.964,1.222+j*.028,1.298,.472,.029,.351,j%2?'#e2d6b9':'#dddcd5',0,'flat');
     metal(q,0,3.137,0,5.391,.213,3.181,'#1b4f4b');
+    snow?.cap(q,0,3.244,0,5.421,3.244,.121);
+    snow?.cap(q,0,(u,v)=>2.434-.352*v,1.965,4.931,.228,.053);
+    for(const s of both)snow?.bank(q,s*2.649,.046,3.336,.756,.286,HALF);
+    // Bound papers tucked into the dry end of the service counter.
+    for(let i=0;i<3;i++){
+      const r=q.frame(-1.643+.044*Math.sin(i*5),1.263,i*.083-.061);
+      r.box(0,1.232+.072*i,0,.486,.072,.343,i%2?'#c5baa0':'#ded4b9',0,'flat');
+      r.box(0,1.262+.072*i,0,.497,.015,.349,i%2?'#813e32':'#426376',0,'flat');
+    }
+    for(const x of [-1.776,-1.519])metal(q,x,1.308,1.263,.017,.224,.388,'#b88f64');
     metal(q,0,2.872,1.434,4.943,.471,.313,'#246e65');
     q.sign(0,2.872,1.628,2.756,.408,'书报亭','#f7eed7',null,0,'serif');
     for(let k=-7;k<=7;k++) {
@@ -582,6 +734,7 @@ function* assembleShuyang(B){
         metal(q,0,h(k),z(k),L+.156,.048,.043,'#b6c7ca');
       }
       metal(q,0,h(8),z(8),L+.167,.177,.092,'#436072');
+      if(x<0)snow?.cap(q,0,h(8)+.089,z(8),L+.167,.137,.062);
       metal(q,0,h(8)-.109,z(8),L-.138,.027,.05,'#fff1cf');
       for(const i of [-1,0,1]){
         const x=i*(L-.285)/2;
@@ -797,13 +950,28 @@ function* assembleShuyang(B){
   // southwest gate. Keep the garden walk and the cycle apron clear.
   for(const [x,d] of [[-77.966,14.54],[-76.343,15.427],[-75.528,14.712],[-74.303,15.307],
     [-72.874,14.493],[-71.976,14.834],[-70.802,14.59]])hydrangea(x,d,true);
-  westApproach(B);
+  westApproach(B,snow);
   // At the southwest gate the fork feeds the west zebra. End the yellow
   // paint before its stop bar, leaving the wide turn in front of the
   // readers clear. The through lanes and their centre hatching start east.
   const spur=B.frame(-82.113,147.327,-.106);
   const tip=(u,z)=>[u,spur.g(u,z)+.019,z];
   spur.face([tip(-.05,-7.57),tip(-.05,-2.881),tip(.05,-2.881),tip(.05,-7.57)],'#dcb04b','flat');
+  // Walking south beside the north kiosk, the open white triangle
+  // points upstream, in the right lane before the crossing (walk 00:03).
+  const yieldAt=(u,z)=>tip(u-1.823,z-4.413);
+  const outer=[yieldAt(-.752,.852),yieldAt(.752,.852),yieldAt(0,-1.521)];
+  const inner=[yieldAt(-.566,.718),yieldAt(.566,.718),yieldAt(0,-1.077)];
+  for(let i=0;i<3;i++){
+    const k=(i+1)%3;
+    spur.face([outer[i],outer[k],inner[k],inner[i]],white,'flat');
+  }
+  for(const z of [-2.634,-2.317])for(let j=0;j<5;j++){
+    const u=-3.371+j*.669;
+    spur.face([tip(u,z),tip(u+.434,z),tip(u+.434,z+.154),tip(u,z+.154)],white,'flat');
+  }
+  spur.face([tip(-3.494,-6.915),tip(-3.494,-1.661),tip(-3.379,-1.661),tip(-3.379,-6.915)],white,'flat');
+  snow?.bank(spur,-4.122,-3.302,3.141,.563,.21,HALF);
 
   // The two survey grids differ by a fraction of a degree. Carry the
   // south footway to the last gate course, then turn down to a flush lip.
@@ -834,4 +1002,5 @@ function* assembleShuyang(B){
     gate.beam([x+.006,-.037,-5.754],[x+10.104/9-.006,-.037,-5.754],
       .169,.106,j%2?'#a49d93':'#a8a196','granite');
   }
+  snow?.finish();
 }

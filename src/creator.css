@@ -231,3 +231,17 @@
  .styleGroup .dye{width:min(100%,28px)}
  .styleGroup .looks{grid-template-columns:repeat(2,minmax(0,1fr))}
 }
+
+/* Reflect the selected winter scene in the registration portrait. */
+#atelier.winter{
+ --ink:#1b314c;--blue:#243e60;--teal:#294864;--paper:#fbf8f1;
+ background:linear-gradient(105deg,#132e51a6,#0c192fe0);backdrop-filter:blur(9px)
+}
+.winter .workshop{border-radius:16px;box-shadow:0 16px 56px #0511265e}
+.winter .turntable{background:linear-gradient(163deg,#b6c8e7,#fee2d4 44%,#cfd6eb 70%,#7293bc)}
+.winter .turntable>img{mask-image:linear-gradient(transparent,#000 29%,#000 68%,transparent);filter:blur(3px);opacity:.86;object-position:var(--focus) 50%}
+.winter .turntable:before{background:radial-gradient(ellipse at 48% 48%,#ffe2c98a,transparent 68%),linear-gradient(transparent 68%,#1f396757)}
+.winter .proof{color:#152c4f}
+.winter .orbitKeys button{background:#fff9edeb;color:#223655}
+.winter .lookActions .primary{background:#223e5c}
+.winter .lookActions .primary:hover{background:#375875}

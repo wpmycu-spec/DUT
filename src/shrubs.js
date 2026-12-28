@@ -45,8 +45,8 @@ function fillHedgeMask(bytes,n){
  }
 }
 
-// Small shoots at the silhouettes of clipped boxwood. Reuse the ellipsoids
-// already built by each street as anchors. A single dynamic buffer covers
+// Small shoots at the silhouettes of clipped boxwood. Reuse the existing
+// ellipsoids and rounded shrub templates as anchors. A single buffer covers
 // only the nearest crowns, without changing seeds or collision footprints.
 const hedgeTips=(()=>{
  const cells=new Map(),step=16,maxCount=108;
@@ -68,22 +68,25 @@ const hedgeTips=(()=>{
  }
  function create(){
   const r=randomSeed(648912),base=[],delta=[],normal=[],uv=[],idx=[];
-  // Three paired blades around a short branch. Bury their roots well inside
+  // Three blades around a short branch. Bury their roots well inside
   // the faceted ellipsoid, even when a coarser sphere replaces the original.
   for(let i=0;i<30;i++){
    const phi=i*2.39996+.48*r(),height=-.46+1.46*(i+r())/30,span=sqrt(1-height*height);
    const dir=V3(cos(phi)*span,height,sin(phi)*span);
    const axis=V3(-sin(phi),0,cos(phi)),up=axis.clone().cross(dir);
+   const extension=.77+.32*r()+.368*pow(r(),5);
    for(let j=-1;j<=1;j++){
-    const tilt=.52*(r()-.5),length=(j?.068:.076)*(.74+r()*.57);
+    const tilt=.52*(r()-.5),length=(j?.054:.068)*extension*(.85+r()*.29);
     const end=dir.clone().multiplyScalar(.48+.41*r()).addScaledVector(axis,j*.677+tilt).addScaledVector(up,.33+r()*.42).normalize();
     const side=axis.clone().addScaledVector(up,j*.52).cross(end).normalize();
     const norm=end.clone().cross(side).normalize();
     if(norm.dot(dir)<0)norm.negate();
     const offset=base.length/3,shade=r();
-    for(const [along,across] of [[0,0],[.62,-.257],[1,0],[.66,.257]]){
-     const pos=dir.clone().multiplyScalar(.883+.134*along);
+    for(const [along,across] of [[0,0],[.57,-.296],[1,0],[.59,.295]]){
+     const pos=dir.clone().multiplyScalar(.784+.195*along);
      const dv=end.clone().multiplyScalar(length*along).addScaledVector(side,length*across);
+     // A slightly cupped leaf presents a brighter lip to the sky.
+     dv.addScaledVector(dir,abs(across)*.038);
      base.push(...pos.toArray());delta.push(...dv.toArray());
      normal.push(...norm.toArray());uv.push(along,shade);
     }
@@ -101,6 +104,7 @@ const hedgeTips=(()=>{
    buf.setUsage(T.DynamicDrawUsage);g.setAttribute(key,buf);return buf;
   });
   const mat=makeShader(`
+    uniform float uSeason;
     attribute vec3 blade;
     attribute vec4 origin,sizeSeed,coat;
     varying vec3 vP,vC,vN;
@@ -115,6 +119,14 @@ const hedgeTips=(()=>{
      // of the search circle is reserved for refreshing the CPU candidate list.
      float d=distance(cameraPosition.xz,origin.xz);
      float detail=1.-smoothstep(.63*coat.w,coat.w,d);
+     // On a snow-covered hedge the leading leaves bend down under
+     // their load. Shorter shoots at the sides keep their olive backs.
+     if(uSeason>2.5){
+      float tip=uv.x*uv.x;
+      float cap=smoothstep(.03,.72,root.y/sizeSeed.y);
+      limb.y+=tip*(.022*uv.y-.036*cap);
+      limb.xz*=1.+.26*cap;
+     }
      vec3 pos=root*(.79+.21*detail)+limb*detail;
      vP=origin.xyz+turnHedge(pos,origin.w);
      vec3 n=turnHedge(normal,sizeSeed.w);
@@ -126,9 +138,19 @@ const hedgeTips=(()=>{
     void main(){
      vec3 n=normalize(vN);
      vec3 base=leafPalette(vC,no(vP.xz*.137));
+     if(uSeason>2.5){
+      // Match snow on the underlying clipped hedge. Snow sits on the
+      // upward leaves. Below the cap a few dark tips remain exposed.
+      vec2 cut=vec2(.79*vP.x+.615*vP.z,vP.y-.513*vP.x+.657*vP.z);
+      vec4 bed=texture2D(uGrain,cut*.0249)-.5;
+      float tip=texture2D(uGrain,cut*.581).a-.496;
+      float cap=smoothstep(.168,.652,n.y+.329*bed.r+.185*bed.g+.244*tip);
+      base=mix(base*(.924+.217*tip),vec3(.918,.953,.988)*(.997+.119*bed.b),.96*cap);
+      n=normalize(n+vec3(.23*bed.x,.248*cap,.22*bed.y));
+     }
      float light=directShadow(vP,n);
      vec3 c=illuminate(base,n,vP,light,1.);
-     c+=base*(.094+.15*max(0.,dot(n,-uSun)))*(1.-uNight);
+     if(uSeason<2.5)c+=base*(.094+.15*max(0.,dot(n,-uSun)))*(1.-uNight);
      if(uNight>.01)c+=pavementLight(vP,1.)*base*.48;
      gl_FragColor=vec4(air(c,vP),1.);
     }`);
@@ -171,7 +193,7 @@ const hedgeTips=(()=>{
  }
  function hide(){if(pool)pool.mesh.visible=false}
  function update(p){
-  if(!quality||!visualOptions.meadows||visualOptions.conserve||indoor||season===3||!cells.size||p.y-terrain(p.x,p.z)>7.5)return;
+  if(!quality||!visualOptions.meadows||visualOptions.conserve||indoor||!cells.size||p.y-terrain(p.x,p.z)>7.5)return;
   const r=quality===2?13:9;
   const a=pool||(pool=create());
   if(a.r!==r||dist2(p.x,p.z,a.x,a.z)>1.)replenish(a,p.x,p.z,r);

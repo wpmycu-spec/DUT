@@ -470,7 +470,8 @@ function mapSelect(key,focus=true){
 }
 function openMapAt(id=''){
  mapState.group=id.startsWith('cat')?'猫咪':'全部';mapState.query='';
- mapState.chosen=id||route?.target.id||closestStop(outsidePose().x,outsidePose().z).s.id;
+ const {x,z}=outsidePose(),{s,d}=closestStop(x,z);
+ mapState.chosen=id||route?.target.id||(d>=visitRadius(s)&&atLingshuiLake(x,z)?'lake':s.id);
  if(mapState.chosen.startsWith('cat'))mapState.group='猫咪';
  mapState.fit=!id;openPage('map');if(id)mapSelect(id);
 }
@@ -561,8 +562,14 @@ function prepareInk(){
  }
  for(const a of ponds)stamp(g,a.p,'#6ab6c4');
  g.lineJoin='round';
- for(const r of world.roads)if(!r.below&&r.w>4)stamp(g,r.p,'#9db3a5',r.w+3.75);
- for(const r of world.roads)if(!r.below)stamp(g,r.p,r.w>4?'#fcf8ed':'#eae5cd',r.w+1.25);
+ function mapRoad(r,ink,margin){
+  if(+r.id===641780209&&r.p.length>4&&typeof lingshuiWidth!=='undefined'){
+   stamp(g,r.p.slice(0,5),ink,lingshuiWidth+margin);
+   if(r.p.length>5)stamp(g,r.p.slice(4),ink,r.w+margin)
+  }else stamp(g,r.p,ink,r.w+margin)
+ }
+ for(const r of world.roads)if(!r.below&&r.w>4)mapRoad(r,'#9db3a5',3.75);
+ for(const r of world.roads)if(!r.below)mapRoad(r,r.w>4?'#fcf8ed':'#eae5cd',1.25);
  for(const s of groundPaint){
   const color=({keyblock:'#e6ddd0',pinebed:'#aba181',clayset:'#e7d3bd',cyclepaver:'#b6cdaf',blueTrack:'#77b2c3',court:'#71ae9b',track:'#c9927e',lawn:'#a9c89c',squaretile:'#eee5cb',rose:'#e7c49d',paving:'#eee6d3',path:'#f2ebdb',road:'#fffaf1',asphalt:'#fffaf1',pinkwalk:'#efdac4'})[s.type];
   if(color&&(!s.w||s.w>1))stamp(g,s.p,color,s.w);

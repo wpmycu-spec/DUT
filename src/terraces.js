@@ -12,6 +12,10 @@ const fiveApron={
   upper:4.065,start:7.14,landing:11.14,end:31.14,lip:.055,w:8.09,
   level(v){return this.upper-Math.max(0,v-this.landing)*(this.upper-this.lip)/(this.end-this.landing)}
 };
+// North of Hall 1, on the high ground between its stairs and Hall 14.
+// The centre is a survey-grid node. The adjacent eight nodes under the
+// round benches share a level, while the two paths climb on native ground.
+const firstHallGarden={x:-552,z:-280,a:.1133};
 function adjustXishanTerrain(){
   // Restore the east passage of 8, the bend north of 28, the two approaches to
   // the west-bank platforms and the lanes beside 3, 5, 14, 16 and 25. Some of
@@ -31,6 +35,9 @@ function adjustXishanTerrain(){
     [-17,[[-367,-206],[-407,-181],[-417.4,-166],[-438.6,-160.55]]],
     [-18,[[-386.213,-25.214],[-400.603,-166.39],[-409.14,-164.24],[-419.2,-181.3],[-425,-280]]],
     [-19,[[-512,-20],[-511,-149],[-519.58,-272.3]]],
+    // The rear access lane turns around Hall 19. Its original chord cut
+    // into the wall near the south end and left no room for cycle stands.
+    [-26,[[-480,74],[-479.49,81.35],[-478.417,124.68],[-478.803,130.321],[-482,144]]],
     // Follow the walk up to the northern landing. The old diagonal from
     // the crossing cut through the tree wells and the lower terrace of 8.
     [-20,[[-355,-29],[-351.573,-31.19],[-366.276,-164.6],[-411,-163],[-472,-155.9],[-512.56,-154.6],[-546,-148.5],[-556,-147.55],[-569,-147.55]]],
@@ -199,6 +206,16 @@ function adjustXishanTerrain(){
       const z=z0+j*step,w=wx*smooth((z-52)/16)*smooth((96-z)/12);
       const id=j*nx+i;
       heights[id]=round(mix(heights[id],h,w));
+    }
+  }
+  {
+    const {x,z}=firstHallGarden;
+    const center=Math.round((x-x0)/step)+Math.round((z-z0)/step)*nx;
+    const h=heights[center];
+    for(let j=-2;j<=1;j++)for(let i=-2;i<=2;i++){
+      const id=center+nx*j+i;
+      const weight=max(abs(i),abs(j))===2?.26:1;
+      heights[id]=round(mix(heights[id],h,weight));
     }
   }
   cutXishanChannel();
@@ -812,6 +829,7 @@ function xishanClipped(q,length,depth,bottom,top,n,rnd){
 // triangular gap underneath the drain and buried half the slots uphill.
 function xishanGully(t,transverse=false){
   const saved=forcedLOD,w=transverse?.254:.412,d=transverse?.414:.218;
+  if(typeof campusSecrets!=='undefined')campusSecrets.cover(t,w,d);
   const v=(x,z,h)=>[x,t.g(x,z)+h,z];
   const error=(a,b,r)=>abs(t.g(a,r)+t.g(b,r)-2*t.g((a+b)*.5,r));
   const quad=(a,b,r,s,h,c)=>{
@@ -1514,6 +1532,118 @@ function xishanCanal(B){
   }
 }
 
+// Service side of Hall 7 opposite the Hall 6 walk. The exact bay positions
+// are inferred. The repair album shows the raised red drying pad, painted
+// T bars, rounded edging, clipped planting and blue wheeled containers.
+// https://xszx.dlut.edu.cn/info/1007/4111.htm
+function seventhServiceStrip(rear){
+  const old=forcedLOD,rand=randomSeed(76107);
+  const frame=(x,z)=>rear.frame(x,z,-PI/2,rear.g(x,z));
+  const stone='#bbc0bb',rail='#454f56';
+  try{
+    forcedLOD=1;
+    // Keep the four-metre walk and the former dorm spawn clear. A narrow
+    // brick edging follows the changing grade beside the existing lamps.
+    for(const x of [-1.919,1.919]){
+      rear.path([[x,-58.67],[x,44.38]],.244,'brick');
+      for(let j=0;j<41;j++){
+        const v=-58.67+2.51*j,z=v+2.49,u=x*1.071;
+        rear.beam([u,rear.g(u,v)-.033,v],[u,rear.g(u,z)-.033,z],.13,.136,stone,'granite');
+      }
+    }
+    for(const [v,span,count] of [[-47.68,14.026,5],[-9.193,13.824,4],[29.026,18.372,6]]){
+      const q=frame(5.748,v),h=span/2,r=1.691;
+      const points=[];
+      for(const s of [-1,1]){
+        // Small straight runs make the lawn and the stone rim follow the
+        // same crossfall instead of hanging in the air on the south end.
+        for(let j=0;j<=6;j++){
+          const a=PI*j/6;
+          points.push([s*(h-r+r*sin(a)),s*r*cos(a)]);
+        }
+        for(let j=1;j<8;j++)points.push([s*(h-r)*(1-j/4),-s*r]);
+      }
+      q.ground(points,'lawn');
+      q.barrier(points);
+      for(let j=0;j<points.length;j++){
+        const edge=([x,z],scale,y)=>[x*scale,q.g(x*scale,z*scale)+y,z*scale];
+        const a=points[j],b=points[(j+1)%points.length];
+        q.face([edge(a,1,-.11),edge(a,1,.217),edge(b,1,.217),edge(b,1,-.11)],'#9d9d93','granite');
+        q.face([edge(a,.933,.181),edge(b,.933,.181),edge(b,1,.181),edge(a,1,.181)],stone);
+        q.beam(edge(a,1,.237),edge(b,1,.237),.186,.079,j%4?stone:'#9a9f9c','granite');
+        // Centre and rim have their own ground sample, even on the bank.
+        if(abs(a[1])>.001)q.face([edge(a,1,.18),edge(b,1,.18),edge([a[0],0],1,.18)],'#728147','lawn');
+        if(abs(b[1])>.001)q.face([edge([b[0],0],1,.18),edge([a[0],0],1,.18),edge(b,1,.18)],'#7b874f','lawn');
+      }
+      for(let j=0;j<count;j++){
+        const x=(j/(count-1)-.5)*(span-3.002),z=.197*sin(j*3.612),base=q.g(x,z)+.165;
+        const radius=.568+.227*rand();
+        const col=j%3?'#4c6038':'#4e693f';
+        q.cyl(x,base+.281,z,.053,.067,.648,'#705238',7,'bark');
+        q.oval(x,base+.839,z,radius,radius*.894,radius,col,'leaf');
+        forcedLOD=2;
+        for(let i=0;i<6;i++){
+          const a=i*TAU/6+rand()*.22;
+          q.oval(x+radius*.612*sin(a),base+.822+.223*sin(a*2),z+radius*.612*cos(a),
+            radius*.502,radius*.625,radius*.483,i%2?col:'#4b6737','leaf');
+        }
+        forcedLOD=1;
+      }
+    }
+
+    // Low drying terrace, tiled flush at the top of two real treads.
+    const d=frame(5.657,9.701);
+    const w=11.24;
+    d.box(0,.061,0,w,.501,3.302,'#9d968c');
+    d.step(0,0,w,3.302,.3115);
+    polygonFace([[-w/2,.316,-1.65],[-w/2,.316,1.65],[w/2,.316,1.65],[w/2,.316,-1.65]].map(v=>d.wp(v)),
+      '#b85c46','walkBrick',[[0,0],[0,3],[11,3],[11,0]]);
+    for(const s of [-1,1]){
+      d.box(0,.304,s*1.599,w+.017,.066,.133,stone,0,'granite');
+      d.box(s*(w/2-.058),.301,0,.125,.061,3.063,stone,0,'granite');
+    }
+    d.box(0,.052,1.876,3.268,.213,.459,stone,0,'granite');
+    d.step(0,1.876,3.268,.459,.1585);
+    for(const x of [-4.814,0,4.814]){
+      d.block(x,0,.141,.141);
+      d.box(x,.379,0,.211,.112,.211,'#818990',0,'metal');
+      d.cyl(x,1.357,0,.046,.053,2.072,rail,7,'metal');
+      d.box(x,2.354,0,.074,.083,1.246,rail,0,'metal');
+      for(const s of [-1,1])d.beam([x,2.039,0],[x,2.337,s*.341],.029,.027,rail);
+    }
+    forcedLOD=2;
+    for(const s of [-1,1]){
+      const z=s*.563;
+      for(const side of [-1,1]){
+        for(let j=0;j<4;j++){
+          const pin=i=>[side*4.814*i/4,2.344-.082*sin(i*PI/4),z];
+          d.rod(pin(j),pin(j+1),.012,'#8e9393',6);
+        }
+      }
+    }
+    for(const [x,s,width,drop,c] of [[-3.094,-1,1.639,1.212,'#9cabb1'],[-1.631,-1,.737,.812,'#d9c2af'],
+      [.993,1,.764,.904,'#6d8299'],[2.509,1,1.677,1.172,'#dbd6c8']]){
+      const h=2.344-.082*sin(abs(x)*PI/4.814);
+      dormLinen(d,x,h,s*.563,width,drop,c,Math.round(x*4));
+      d.block(x,s*.563,width,.111);
+    }
+
+    // Collection pad. Wheel and bin always follow the same step height.
+    forcedLOD=1;
+    const b=frame(4.142,-26.462);
+    b.ground(rectAt(0,0,10.481,4.1),'paving');
+    b.box(0,-.031,0,10.442,.207,4.048,'#aaa8a1');
+    b.step(0,0,10.442,4.048,.0725);
+    polygonFace([[-5.204,.075,-2.018],[-5.204,.075,2.018],[5.204,.075,2.018],[5.204,.075,-2.018]].map(p=>b.wp(p)),
+      '#c5c2b5','walkStone',[[0,0],[0,4],[10,4],[10,0]]);
+    b.box(0,.075,-1.955,10.484,.157,.127,stone,0,'granite');
+    for(let i=0;i<12;i++){
+      const q=b.frame((i-5.5)*.757,-1.257+rand()*.12,rand()*.057-.03,.076);
+      dormWasteBin(q,i%4?'#2d5973':'#34556a',i===11);
+    }
+  }finally{forcedLOD=old}
+}
+
 // The numbered 2023 plan shows the entrances to halls 6 and 7 on the east.
 // The 2026 ginkgo street closure follows the walk between halls 7 and 8.
 // https://gach.dlut.edu.cn/info/1077/6884.htm
@@ -1529,6 +1659,7 @@ function seventhWalk(B){
   // Keep the secondary pedestrian walk beside 6 and its existing trees.
   // Reuse the lamps displaced by the bike stands at the edge of that walk.
   const rear=B.frame(-393.835,-100,.10161);
+  seventhServiceStrip(rear);
   B.seventhVerge={
     lamps:new Map([[-7,-51.72],[9,-27.36],[-11,-4.46],[13,20.24],[-15,47.31]]
       .map(([station,v])=>[station,rear.pt(2.55,v)])),
@@ -2047,6 +2178,70 @@ function gardenFountain(b){
 
 // Follow the west bank to the two white observation areas visible in the
 // 8-hall photograph. Their floors are continuous over the water's edge.
+// Hall 8: a continuous timber seat on the uphill retaining wall, light
+// brick walkway and a band of pale pebbles on the river side. The repair
+// photograph shows both edges bending together around the existing trees.
+// https://news.dlut.edu.cn/info/1022/118424.htm
+function eighthHillSeat(B){
+  const old=forcedLOD,rnd=randomSeed(8118424),n=24;
+  const plan=(t,d=0)=>[-307.131-.314*t-.449*sin(PI*t)+.177*sin(TAU*t)+d,-126.675+12.345*t];
+  const point=(t,d,h)=>{
+    const [x,z]=plan(t,d);
+    return [x,B.g(x,z)+h,z];
+  };
+  const line=d=>Array.from({length:n+1},(_,i)=>plan(i/n,d));
+  const strip=(a,b,d,e,h)=>[point(a,d,h),point(b,d,h),point(b,e,h),point(a,e,h)];
+  B.path([[-304.296,-132.983],...line(0),[-304.846,-107.014]],2.677,'paving');
+  B.path(line(1.419),.336,'gravel');
+  B.barrier([...line(-1.844),...line(-1.272).reverse()]);
+  try{
+    for(let j=0;j<n;j++){
+      const a=j/n,b=(j+1)/n;
+      forcedLOD=1;
+      const y=i=>i*12/n;
+      polygonFace(strip(a,b,-1.298,1.263,.021),'#bea58d','walkBrick',
+        [[y(j),0],[y(j+1),0],[y(j+1),2.52],[y(j),2.52]]);
+      B.face(strip(a,b,1.252,1.599,.025),'#aba290','granite');
+      for(const d of [-1.825,-1.292]){
+        B.face([point(a,d,-.029),point(b,d,-.029),point(b,d,.427),point(a,d,.427)],
+          j%3===1?'#9e988d':'#aaa496','granite');
+        B.face([point(a,d,.417),point(b,d,.417),point(b,d,.492),point(a,d,.492)],'#784c32','wood');
+      }
+      B.face(strip(a,b,-1.837,-1.28,.488),'#89583c','wood');
+      if(j===0||j===n-1){
+        const t=j?1:0;
+        B.face([point(t,-1.825,0),point(t,-1.292,0),point(t,-1.292,.49),point(t,-1.825,.49)],'#928777','granite');
+      }
+      forcedLOD=2;
+      for(let k=0;k<5;k++){
+        const u=(j+k/5)/n,v=u+.188/n;
+        const colour=['#955434','#aa6a42','#a76941','#ac704a','#b47348'][(k+2*j)%5];
+        B.face(strip(u,v,-1.841,-1.272,.497),colour,'wood');
+        B.face([point(u,-1.274,.427),point(v,-1.274,.427),point(v,-1.274,.497),point(u,-1.274,.497)],colour,'wood');
+      }
+      // Slightly flattened pebbles in the pale edge strip. Break up
+      // the offsets so they don't read as a parallel set of tyre treads.
+      for(let k=0;k<7;k++){
+        const t=(j+(k+.43+.28*rnd())/7)/n,d=1.314+.221*rnd();
+        const u=.025+.028*rnd(),v=.0027+.0029*rnd(),rot=TAU*rnd();
+        const rim=Array.from({length:6},(_,i)=>{
+          const a=rot+i*PI/3;
+          return point(t+v*cos(a),d+u*sin(a),.028);
+        });
+        const top=point(t,d+.006,.038+.014*rnd());
+        const colour=['#ccc6b4','#e1dbd0','#b5b1a9','#dbd3be'][floor(rnd()*4)];
+        for(let s=0;s<6;s++)B.face([rim[s],rim[(s+1)%6],top],colour,'granite');
+      }
+    }
+    for(const t of [.095,.374,.638,.907]){
+      const [x,z]=plan(t,-1.571);
+      const yaw=atan2(.2469,plan(t-.01)[0]-plan(t+.01)[0]);
+      const q=B.frame(x,z,yaw,B.g(x,z)+.018);
+      if(q.free(0,.86,.37)&&q.free(0,2.304,.269))benchSpots.push({x,z,a:yaw,y:q.y});
+    }
+  }finally{forcedLOD=old}
+}
+
 function eighthPromenade(B){
   const mid=B.frame(-307.569,-142.835,2.3164,4.864);
   const white='#e3e3d9',shade='#aba59a',steel='#98a19d',charcoal='#404344';
@@ -2101,7 +2296,7 @@ function eighthPromenade(B){
     [-304.253,-132.983],[-300.227,-127.108],[-295.158,-120.987],[-289.313,-113.72],[-284.202,-106.368],[-280.865,-98.694]];
   B.path(path,3.274,'curb');
   B.path(path,3.004,'pinkwalk');
-  B.path([[-304.296,-132.983],[-307.131,-126.675],[-307.445,-114.33],[-304.846,-107.014]],2.677,'paving');
+  eighthHillSeat(B);
   B.path([[-294.533,-120.341],[-297.788,-116.779],[-299.767,-111.311],[-300.022,-105.032]],2.695,'brick');
   for(let j=0;j<path.length-1;j++){
     const [x,z]=path[j],[u,v]=path[j+1];
@@ -2150,7 +2345,6 @@ function eighthPromenade(B){
     if(i>2)continue;
     t.hedge(.866,0,3.914,.44,.794,PI/2);
   }
-  for(let k=0;k<4;k++)B.bench(-309.762,-125.691+k*3.399,PI/2-.08);
   for(const [x,z,h,kind] of [[-312.481,-132.267,9.503,'pine'],[-310.426,-137.847,8.74,'cherry'],[-308.63,-128.68,7.718,'decid'],
     [-312.09,-124.207,11.031,'pine'],[-311.149,-115.38,9.658,'decid'],[-303.113,-117.428,8.296,'pine'],[-303.683,-122.327,7.365,'cherry'],
     [-293.387,-109.687,9.111,'pine'],[-301.309,-133.109,8.745,'willow'],[-282.677,-108.115,8.153,'willow']]){
@@ -2229,6 +2423,8 @@ function rearOffice(B){
       if(entry){
         part.box(0,1.367,.156,2.448,2.782,.413,metal);
         part.box(0,1.359,.412,2.277,2.671,.119,'#355662',0,'glass');
+        // Use the frame behind the pane so the top tread remains reachable.
+        part.block(0,.156,2.448,.413);
         part.box(0,1.249,.507,.071,2.523,.083,trim,0,'metal');
         part.box(0,2.826,.702,3.265,.228,1.636,trim);
         part.sign(0,2.519,.502,1.939,.249,'后勤办公楼','#f6f1de','#405881');
@@ -2291,7 +2487,7 @@ function xishanMarket(B){
   f.clear(0,-20.637,44.329,54.713);
   f.ground(rectAt(0,1.42,43.912,13.48),'paving');
   f.ground(rectAt(-6.598,4.897,10.934,2.47),'squaretile');
-  f.landmark(-7.531,4.539,'大学生超市 · 天猫校园');
+  f.landmark(-7.531,4.539,'大学生超市');
   f.box(0,.519,-25.514,42,7.123,44.216,'#a4a19b');
   f.box(0,-.927,-25.519,42.133,4.233,44.236,'#938779');
   f.box(0,-1.464,-1.742,42.171,2.912,3.756,'#b6b2aa');
@@ -2367,24 +2563,30 @@ function xishanMarket(B){
   gate.sign(.004,2.726,.191,1.238,.176,'欢迎光临',warm);
   gate.sign(2.547,1.822,.124,.894,.373,'← 入口',red,warm);
   gate.light(0,2.393,.114,.851);
-  for(let [x,label] of [[-12.956,'一站购齐  校园好物'],[2.417,'天猫校园  随时随地'],[12.562,'校园便利服务']]){
+  for(let [x,label] of [[-12.956,'文具  ·  纸品'],[2.417,'零食  ·  饮料'],[12.562,'日用百货']]){
     f.box(x,1.722,-3.047,6.196,1.87,.162,dark,0,'metal');
     f.box(x,1.726,-2.946,6.027,1.771,.071,warm);
     f.box(x,2.466,-2.893,6.047,.313,.03,cherry);
     f.sign(x,1.793,-2.858,3.981,.483,label,red);
-    f.sign(x,1.255,-2.855,2.919,.162,'T M A L L   C A M P U S',red);
+    f.sign(x,1.255,-2.855,2.596,.198,'CAMPUS MARKET',red);
   }
-  const mark=(q,w,h,c)=>{
-    for(let k=-5;k<=5;k++){
-      const y=h*(.756+.251*(k/5)**2);
-      q.box(k*w/11,y/2,0,w*.092,y,.092,c,0,'metal');
+  // A basket with slatted sides replaces the old retail emblem, both on
+  // the awning and on the freestanding plinth in front of the shrubs.
+  const basket=(q,w,h,c)=>{
+    const line=(x,y,u,v)=>q.beam([w*x,h*y,0],[w*u,h*v,0],w*.069,w*.094,c,'metal');
+    q.box(0,h*.59,0,w,h*.093,w*.097,c,0,'metal');
+    q.box(0,h*.065,0,w*.685,h*.098,w*.097,c,0,'metal');
+    for(const s of [-1,1]){
+      line(.45*s,.594,.311*s,.055);
+      line(.361*s,.61,.132*s,.952);
     }
+    for(const i of [-1,0,1])q.box(i*w*.161,h*.323,0,w*.063,h*.277,w*.084,c,0,'metal');
   };
   for(let x of [-16.493,-.921,13.427]){
     const q=f.frame(x,3.865,.327);
-    mark(q.frame(-1.931,0,0,-.346),.802,.713,warm);
-    q.sign(.003,0,.041,2.897,.621,'天猫校园','#faf3e5');
-    q.sign(4.184,.009,.052,4.53,.438,'TMALL CAMPUS','#fff6e9');
+    basket(q.frame(-1.931,.038,0,-.346),.802,.713,warm);
+    q.sign(.223,0,.041,3.072,.621,'大学生超市','#faf3e5');
+    q.sign(4.184,.009,.052,4.383,.438,'CAMPUS MARKET','#fff6e9');
   }
   // Nine risers in front of the door land clear of the main climbing road.
   const x=-4.334,width=6.968,g=f.g(x,3.826),n=9;
@@ -2414,10 +2616,10 @@ function xishanMarket(B){
     for(let j=0;j<2;j++)f.oval(x,h+.191+.107*j,2.669-j*.795,.761,.253,.674,j?'#76953b':'#6a8e3c','leaf',7);
   }
   f.block(9.83,1.256,20.705,2.501);
-  const tm=f.frame(3.793,2.509,0,f.g(3.793,2.509)+.333);
-  tm.box(0,0,0,5.083,.191,.474,warm);
-  mark(tm.frame(-1.735,0,0,.097),1.398,1.157,cherry);
-  tm.sign(.643,.499,.031,3.293,.857,'天猫校园','#faf8ed');
+  const market=f.frame(3.793,2.509,0,f.g(3.793,2.509)+.333);
+  market.box(0,0,0,5.083,.191,.474,warm);
+  basket(market.frame(-1.735,0,0,.097),1.398,1.157,cherry);
+  market.sign(.716,.577,.031,3.321,.811,'大学生超市','#faf8ed');
   const dut=f.frame(12.639,2.475,0,f.g(12.639,2.475)+.461);
   dut.box(0,0,0,5.602,.167,.546,warm);
   dut.box(-2.499,.575,0,.184,1.086,.207,warm);
@@ -2461,9 +2663,12 @@ function nineteenthParcelStation(B){
   }
   f.box(.134,3.012,1.112,9.831,.338,.908,blue,0,'metal');
   f.box(.131,2.822,1.117,9.72,.045,.901,'#264570',0,'metal');
-  f.sign(.848,3.456,1.423,3.041,.598,'菜鸟驿站',warm);
-  f.sign(-1.364,3.633,1.424,.812,.328,'CAI',warm);
-  f.sign(-1.357,3.318,1.424,1.02,.326,'NIAO',warm);
+  f.box(.131,3.463,1.286,5.284,.816,.194,blue,0,'metal');
+  f.sign(.651,3.456,1.423,3.041,.598,'快递驿站',warm);
+  const parcel=f.frame(-1.444,1.408,0,3.456);
+  parcel.box(0,0,0,.617,.468,.043,warm,0,'metal');
+  parcel.box(0,.123,.03,.104,.221,.018,blue,0,'metal');
+  parcel.box(-.126,-.117,.03,.211,.081,.018,blue,0,'metal');
   for(const x of [-2.632,2.962]){
     const q=f.frame(x,.848);
     q.box(0,1.372,0,2.236,2.819,.166,'#41474a',0,'metal');
@@ -2482,7 +2687,7 @@ function nineteenthParcelStation(B){
     q.light(0,2.677,.428,.823);
   }
   f.box(0,1.717,.906,.891,1.011,.144,'#445d9a',0,'metal');
-  f.sign(0,1.864,.988,.732,.181,'菜鸟驿站',warm);
+  f.sign(0,1.864,.988,.732,.181,'快递驿站',warm);
   f.sign(0,1.628,.988,.644,.098,'校园包裹服务',warm);
   f.box(4.691,1.431,1.598,.216,.363,.106,'#34363a',0,'metal');
   f.box(4.691,1.493,1.659,.156,.118,.024,'#8abbe5',0,'lit');
@@ -2517,7 +2722,7 @@ function nineteenthParcelStation(B){
       q.box(u+.127,.271+h,v,.137,.021,.209,light);
     }
   }
-  f.landmark(.238,3.433,'十九舍菜鸟驿站');
+  f.landmark(.238,3.433,'十九舍快递驿站');
   forcedLOD=saved;
 }
 

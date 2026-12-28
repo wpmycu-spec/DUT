@@ -14,6 +14,7 @@ function simulated({fps=0,tier=1,auto=false,scale=1,touch=false,online=false}={}
   mirrorBuffer:target(960),shadowPreset:0,mirrorTime:0,performance:{now:()=>t},
   max:Math.max,min:Math.min,resize(){},clearTimeout,document:{hidden:false},
   screenCanvas:{width:460,height:390},renderer:{info:{render:{calls:104,triangles:35000}}},
+  firstFrame:{busy:false,backlog:()=>false,reset(){}},
   camera:{position:{}},fieldRun:null,finished:true,creator:null,panelKey:'',mode:null,
   nowChatting:false,dragging:null,elapsed:0,activeScene:'walk',pluginList:[],introState:{paused:false},
   net:{status:()=>({state:online?'open':'offline',online}),update(){sends++}},
@@ -133,6 +134,18 @@ for(let cap of [0,24,30,45,60,90,120]){
  c.shadowRT={width:1024,dispose:()=>assert.fail('reused target freed')};
  s.api.applyQuality();assert.equal(s.stats().disposed,1)
 }
+// Input stays responsive while all existing GL submissions are in flight.
+// No duplicate draw or simulation debt should be issued during GPU startup.
+{
+ const s=simulated({tier:2}),c=s.context;
+ c.firstFrame.busy=true;s.frames(150,16.7);
+ assert.equal(s.stats().draws,0);
+ c.firstFrame.busy=false;c.firstFrame.backlog=()=>true;
+ s.frames(15,16.7);assert.equal(s.stats().draws,0);
+ c.firstFrame.backlog=()=>false;
+ s.frames(3,16.7);assert.equal(s.stats().draws,3);
+ assert.equal(c.quality,2)
+}
 // A lost WebGL context already owns no usable framebuffer handles. Normal
 // preset changes still dispose live targets in syncDisplay (tested above).
 {
@@ -149,6 +162,7 @@ for(let cap of [0,24,30,45,60,90,120]){
  events.webglcontextrestored();
  assert.equal(s.stats().disposed,0);
  assert.equal(s.api.metrics.restoreCount,1);
- assert.equal(c.quality,0);assert(s.api.metrics.recovering&&!s.api.metrics.contextLost)
+ assert.equal(c.quality,2);assert(!s.api.metrics.recovering&&!s.api.metrics.contextLost);
+ assert.equal(c.renderScale,1);assert(c.visualOptions.shadows&&c.visualOptions.reflections&&c.visualOptions.meadows)
 }
 console.log('PASS · 限帧、后台、手册、建角、自习、过场、画质下降与恢复、目标缓冲释放');

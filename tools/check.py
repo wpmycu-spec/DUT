@@ -18,7 +18,8 @@ import time
 ROOT = Path(__file__).resolve().parent.parent
 JOBS = {
     "unit": [
-        "node detail.js", "node assembly.cjs", "node court_walks.cjs", "node main_hall.cjs", "node pavilion.cjs", "node library_walks.cjs", "node teaching_walks.cjs", "node gym_walks.cjs", "node stadium_walks.cjs", "node bridge_walk.cjs", "node sight.cjs", "node pacing.cjs", "node pointer.cjs", "node cycling.cjs", "node save_tabs.cjs", "node network_identity.cjs", "node rainbow.js", "node xishan.cjs",
+        "node detail.js", "node assembly.cjs", "node court_walks.cjs", "node main_hall.cjs", "node pavilion.cjs", "node library_walks.cjs", "node teaching_walks.cjs", "node gym_walks.cjs", "node stadium_walks.cjs", "node bridge_walk.cjs", "node sight.cjs", "node pacing.cjs", "node pointer.cjs", "node cycling.cjs", "node footprints.cjs", "node save_tabs.cjs", "node network_identity.cjs", "node rainbow.js", "node xishan.cjs",
+        "node research_walks.cjs", "node streets.cjs",
         "node people.cjs", "node people_perf.cjs --quick",
         "bridgegame.py", "community_dorm.py", "community_study.py", "community_events.py",
         "network.py --roster", "network_privacy.py", "network_blocks.py", "network_lines.py", "network_delivery.py", "network_world.py --extensions", "network_deploy.py",
@@ -26,7 +27,7 @@ JOBS = {
     ],
     "browser": [
         "geometry.py --cpu --all --strict", "performance.py --strict --visibility", "resources_browser.py --touch --compare",
-        "startup_browser.py", "launch_browser.py", "sound_browser.py", "voice_browser.py", "tours_browser.py", "stability_browser.py", "landscape_browser.py", "phone_touch.py 320 568", "phone_touch.py 390 844 --safe 47 0 34 0",
+        "startup_browser.py", "launch_browser.py", "winter_browser.py", "shader_batches.py", "sound_browser.py", "voice_browser.py", "tours_browser.py", "stability_browser.py", "landscape_browser.py", "phone_touch.py 320 568", "phone_touch.py 390 844 --safe 47 0 34 0",
         "phone_touch.py 740 360 --safe 0 44 21 44", "tabs_browser.py", "routes_browser.py --all --day", "endurance_browser.py --touch",
         "session_browser.py", "day_browser.py --touch", "letter_browser.py", "arrival_browser.py", "arrival_browser.py --full", "arrival_browser.py --interface",
         "semester_browser.py", "events_browser.py", "focus_browser.py", "room_variants.py --mobile",
@@ -36,9 +37,10 @@ JOBS = {
         "network_https.py", "showcase_browser.py", "social_browser.py", "offline_browser.py",
     ],
     "render": [
-        "shelter_weather.py", "stability_browser.py --webgl", "session_browser.py --webgl", "day_browser.py --webgl", "arrival_browser.py --full --captures review/follow",
+        "shelter_weather.py", "winter_browser.py --webgl", "stability_browser.py --webgl", "session_browser.py --webgl", "day_browser.py --webgl", "arrival_browser.py --full --captures review/follow",
         "endurance_browser.py --webgl --touch --cycles 3",
         "performance.py --webgl --compare-boxes --compare-sight --compare-groves --quality 0 --width 768 --height 432 --views west,rainbow,lake,main,read",
+        "entry_hd.py 云游大工/云游大工.html --fine --view 1 --recover --width 1024 --height 624",
         "release_browser.py --recover --touch", "release_browser.py --offline",
         "social_browser.py --webgl", "dorm_reunion.py --webgl", "camera_browser.py --webgl",
     ],
@@ -68,7 +70,7 @@ def check(args):
                 command = ['node', 'tests/' + parts[1], *parts[2:]]
             else:
                 command = [sys.executable, '-B', '-X', 'utf8', '-u', 'tests/' + parts[0], *parts[1:]]
-            if args.soft and parts[0] in ('release_browser.py', 'performance.py'):
+            if args.soft and parts[0] in ('release_browser.py', 'performance.py', 'entry_hd.py'):
                 command += ['--soft']
             n += 1
             print(f'[{n:02}] {suite}   {entry}', flush=True)

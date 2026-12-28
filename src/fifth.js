@@ -107,10 +107,15 @@ function buildFifthLevels({entries,shell,fern,reader,meal,steam,rect,foodSurface
     p.box(k*1.539,1.269,.288,1.453,.077,.024,'#d4d6cf');
     p.box(k*1.539,2.841,.269,1.532,.054,.043,metal,0,'metal');
    }
-   p.box(0,.396,.895,3.538,.082,.423,oak,0,'wood');
-   for(const k of [-1,0,1])p.box(k*1.484,.189,.893,.076,.378,.388,dark,0,'metal');
+   for(let j=-2;j<=2;j++)p.box(0,.408,.895+j*.09,3.538,.063,.081,
+     j%2?oak:'#b47c4d',0,'wood');
+   for(const k of [-1,0,1]){
+    const x=k*1.484;
+    p.box(x,.345,.895,.069,.064,.448,dark,0,'metal');
+    for(const z of [.724,1.066])p.box(x,.171,z,.064,.342,.054,dark,0,'metal');
+   }
    R.block(s*5.092,l-.812,4.801,1.219);
-   fern(R,6.695,-4.924,1.718);
+   fern(R,s*6.695,-4.924,1.718);
    // White cheek walls and continuous pipe rails follow the nosings.
    b.box(1.637*s,h*.5,-3.268,.197,h,6.699,'#e7e6df');
    R.block(1.637*s,-3.268,.197,6.699);
@@ -152,6 +157,44 @@ function buildFifthLevels({entries,shell,fern,reader,meal,steam,rect,foodSurface
   entries.fivebase.stairs=[{x:R.X,z:base-run-.367,to:'five',label:'上楼 · 餐厅一楼',up:true,range:6.5}];
   R.close();
  }
+ // Put the dishes on the existing counter. All fine parts stay inside the
+ // counter footprint, away from the aisle between the stairs and the seats.
+ function dishReturn(p,top){
+  const saved=forcedLOD;
+  try{
+   forcedLOD=2;
+   for(let i=-1;i<=1;i++){
+    const x=i*1.427;
+    for(const s of side){
+     p.box(x,1.041,.64+s*.374,1.036,.039,.029,metal,0,'metal');
+     p.box(x+s*.517,1.041,.64,.03,.039,.765,metal,0,'metal');
+    }
+    p.box(x,.782,1.099,.598,.211,.029,teal,0,'metal');
+    p.sign(x,.783,1.119,.426,.147,['餐盘','碗碟','筷勺'][i+1],white);
+   }
+   for(let j=0;j<(top?3:5);j++){
+    const q=p.frame(-1.43,.634,.034*Math.sin(j*2.4),1.042+.027*j);
+    q.box(0,.009,0,.552,.018,.386,'#517773',0,'metal');
+    q.box(0,.018,0,.521,.006,.354,'#6e9990',0,'flat');
+   }
+   for(const s of side){
+    const x=s*.176,z=.614+s*.094,count=top?3+s:4-s;
+    for(let j=0;j<count;j++)
+     p.cyl(x,1.098+j*.037,z,.128,.081,.111,'#dddccf',12);
+    const y=1.153+(count-1)*.037;
+    p.cyl(x,y,z,.115,.116,.007,'#9d9c90',12);
+    p.cyl(x,y+.004,z,.087,.09,.005,'#c3c2b7',10);
+   }
+   const rack=p.frame(1.404,.603,.057,1.042);
+   rack.box(0,.076,0,.439,.151,.283,'#7a898a',0,'metal');
+   rack.box(0,.152,0,.415,.016,.264,dark,0,'flat');
+   for(let j=0;j<12;j++){
+    const x=(j%6-2.5)*.053,z=(j<6?-.05:.05);
+    rack.rod([x,.146,z],[x+.037*Math.sin(j*1.439),.272+.053*Math.cos(j),z*1.36],
+     .009,j%3===0?metal:'#4e403a',6);
+   }
+  }finally{forcedLOD=saved}
+ }
  function dining(top){
   const R=shell(top?'five3':'five2',top?6600:6500,24.8,22.32,4.626,'quartz','#efece3',top?'#372d29':'#57544b',4.18);
   const {b,a,l,h,panel,planes,floor}=R,smoke=[],zServe=-8.182;
@@ -184,8 +227,9 @@ function buildFifthLevels({entries,shell,fern,reader,meal,steam,rect,foodSurface
    back.box(0,.473,.645,4.508,.946,.897,'#717a79',0,'metal');
    back.box(0,.969,.644,4.631,.079,1.051,white);
    for(let i=-1;i<=1;i++)back.box(i*1.427,1.023,.64,1.014,.035,.735,dark);
+   if(s>0)dishReturn(back,top);
    R.block(s*8.434,l-.727,5.451,1.378);
-   fern(R,11.339,l-1.746,1.528);
+   fern(R,s*11.339,l-1.746,1.528);
   }
   // The second room has continuous honey-coloured wood strips. On the
   // third they form separate islands between black cassette coves.
@@ -274,7 +318,7 @@ function buildFifthLevels({entries,shell,fern,reader,meal,steam,rect,foodSurface
      R.block(x,z,w,1.904);
      if((s===1?1:0)+i+(x0>8?1:0)===(top?3:2)){
       reader(R,x-w*.243,z+.735,pi,(i+3+(top?2:0))%6,'eat');
-      meal(p,-w*.243,.163,.812);smoke.push([x-w*.243-.087,.931,z+.163]);
+      meal(p,-w*.243,.163,.793);smoke.push([x-w*.243-.087,.905,z+.163]);
      }else if(i===1||i===3){
       p.box(0,.862,0,.212,.165,.126,'#efefe7');
       p.box(0,.966,0,.153,.06,.037,white);

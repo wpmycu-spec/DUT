@@ -8,6 +8,7 @@ from pathlib import Path
 import argparse
 import json
 import shutil
+import sys
 from tempfile import TemporaryDirectory
 
 from session_browser import private_build, sync_playwright, view
@@ -30,7 +31,9 @@ def instrument(file):
 
 def measure(file, touch=False, rescue=False, lean=False):
     with sync_playwright() as pw:
-        browser = pw.chromium.launch(executable_path=shutil.which('chromium'),
+        binary=shutil.which('chromium')
+        channel='chrome' if not binary and sys.platform=='win32' and not Path(pw.chromium.executable_path).is_file() else None
+        browser = pw.chromium.launch(executable_path=binary,channel=channel,
                                      args=['--disable-gpu', '--enable-precise-memory-info',
                                            '--disable-background-networking', '--disable-dev-shm-usage'])
         server, url = view.local_preview(file)

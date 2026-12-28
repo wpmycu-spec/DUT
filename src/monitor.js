@@ -2,8 +2,8 @@
 // including movement and changing scenery. No camera tour, no external logging.
 let fieldRun=null,fieldReport=null;
 function fieldPreferences(){
- const {quality,frames,goalFPS,shadowLimit,reflectionLimit,scale,distance,crowd,autoQuality,shadows,reflections,meadows}=profile;
- return {quality,frames,goalFPS,shadowLimit,reflectionLimit,scale,distance,crowd,autoQuality,shadows,reflections,meadows}
+ const {quality,frames,goalFPS,shadowLimit,reflectionLimit,scale,distance,crowd,autoQuality,lens,shadows,reflections,meadows}=profile;
+ return {quality,frames,goalFPS,shadowLimit,reflectionLimit,scale,distance,crowd,autoQuality,lens,shadows,reflections,meadows}
 }
 // The slowest one percent are measured as a batch. Averaging their
 // reciprocal frame times instead would understate long freezes.

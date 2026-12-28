@@ -134,12 +134,13 @@ window.arrivalCheck=(full=false)=>{
      last=p.s;
      for(const u of [-1.403,.597])for(const v of [-2.28,2.28]){
        const point=station(x+cos(a)*u+sin(a)*v,z-sin(a)*u+cos(a)*v,p.s);
-       demand(point.r>3.693&&point.r<7.022,'lane stripe',t,point);
+       // Single 150 mm yellow line and inner edge of the white 110 mm stripe.
+       demand(point.r>.075&&point.r<3.645,'lane stripe',t,point);
        inner=min(inner,point.r);outer=max(outer,point.r);
      }
    }
    demand(abs(last-120)<.001,'gate station',last);
-   demand(arc>667&&arc<668&&maxAcc<3.8&&yawError<.12,'ride dynamics',arc,maxAcc,yawError);
+   demand(arc>669.8&&arc<670&&maxAcc<3.8&&yawError<.12,'ride dynamics',arc,maxAcc,yawError);
    report.follow={arc,bridge,inner,outer,maxAcc,maxDiff,yawError};
  }
  // Include the passenger, the walking eye and a close-spaced grid across

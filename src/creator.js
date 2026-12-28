@@ -157,7 +157,11 @@ function openCreator(method='edit'){
  const tabs=['形象','五官','穿搭','档案'];
  creator={editing,method,fromName,color:profile.color,extra:profile.extra,look:profile.look||0,yaw:.16,turn:.16,close:false,focus:0,tab:0,
   motion:'wave',next:(studio?.t||0)+1.72};
- const box=dom('atelier');box.hidden=false;
+ // A new arrival at the gate starts dressed for the selected season.
+ // Registration and existing wardrobes keep their exact saved preferences.
+ const winter=(method==='fresh'||method==='gate')&&!profile.enrolled;
+ if(winter&&!profile.look)creator.look=styleWith(creator.look,'outfit',2);
+ const box=dom('atelier');box.classList.toggle('winter',winter);box.hidden=false;
  const title=card?'编辑名片':editing?'更换装扮':'创建你的角色';
  box.setAttribute('aria-label',title);
  box.innerHTML=`<section class="workshop">
@@ -171,7 +175,7 @@ function openCreator(method='edit'){
    </div>
   </div>
   <div class="wardrobe">
-   <header class="lookHeader"><div class="kicker">凌水校区　/　${editing?'个人档案':'入校登记'}</div>
+   <header class="lookHeader"><div class="kicker">${winter?WINTER_VIEWS[winterView].label:'凌水校区'}　/　${editing?'个人档案':'入校登记'}</div>
    <h2>${title}</h2></header>
    <div class="idLine">
     <label>昵称<input id="nick" value="${esc(profile.name)}" placeholder="取个昵称" maxlength="16" required autocomplete="nickname"></label>
@@ -221,8 +225,16 @@ function openCreator(method='edit'){
   <button data-act="cancelLook" class="cross" aria-label="返回">${ico('x')}</button>
  </section>`;
  creator.orbit=box.querySelector('.orbitKeys');
- // Reuse the already decoded, local postcard for the studio backdrop.
- box.querySelector('.turntable').prepend(document.querySelector('.printPhoto img').cloneNode());
+ // Keep the September portrait for registration. Winter arrivals use
+ // the selected view without decoding a second image on the first frame.
+ let photo;
+ if(winter){
+  const scene=document.querySelector('#winterScenery .current img');
+  photo=new Image();photo.alt='';photo.src=scene.currentSrc||scene.src;
+  const focus=scene.naturalWidth>scene.naturalHeight?WINTER_VIEWS[winterView].focus:50;
+  photo.style.setProperty('--focus',focus+'%')
+ }else photo=dom('studioCard').content.firstElementChild.cloneNode();
+ box.querySelector('.turntable').prepend(photo);
  if(studio)dom('turntable').append(studio.r.domElement);else hasNoPreview();
  if(method==='ride'){
   dom('role').onchange=paintStoryRole;
@@ -328,7 +340,7 @@ function creatorAction(cmd,k){
    dom('recipient').value=n;
    saveProgress();soundCue('stamp')
   }
-  creator=null;standbyStudio();dom('atelier').hidden=true;dom('atelier').replaceChildren();
+  creator=null;discardStudio();dom('atelier').hidden=true;dom('atelier').replaceChildren();
   if(c.editing){
    dom('hud').hidden=false;
    if(c.method==='card'||!save){
@@ -344,7 +356,7 @@ function creatorAction(cmd,k){
    if(save)enterGame(c.method);
    else{
     const link=c.fromName?dom('recipient'):c.method==='ride'?
-     dom(dom('document').hidden?'returning':'document').querySelector('[data-act=ride]'):dom('fastStart');
+     (dom('document').hidden?dom('unseal'):dom('document').querySelector('[data-act=ride]')):dom('fastStart');
     link?.focus({preventScroll:true})
    }
   }

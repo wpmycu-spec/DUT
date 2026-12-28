@@ -52,27 +52,83 @@ function prepareStationery(){
  }
  g.putImageData(pixels,0,0);
  document.documentElement.style.setProperty('--speck','url('+speck.toDataURL()+')');
- drawWoodcut()
+ prepareWinterMenu()
 }
-// Faint contour lines are sampled from the very same terrain that will be
-// walked. A few seed pods and sprays of ginkgo sit outside the paper.
-let stationeryRatio=0,woodTimer=0;
-function refreshDesk(){
- clearTimeout(woodTimer);
- if(activeScene!=='intro')return;
- woodTimer=setTimeout(()=>{if(activeScene==='intro'&&abs(innerWidth/max(innerHeight,1)-stationeryRatio)>.05)drawWoodcut()},165)
+
+// The cover photographs can change independently of the original gate arrival.
+let winterView=0,winterRequest=0;
+function revealWinter(index){
+ const view=WINTER_VIEWS[index],pictures=dom('winterScenery').children;
+ const old=winterView;
+ winterView=index;
+ for(let i=0;i<pictures.length;i++){
+  pictures[i].classList.toggle('previous',old!==index&&i===old);
+  pictures[i].classList.toggle('current',i===index);
+  const mark=dom('viewIndex').children[i];
+  mark.classList.toggle('current',i===index);
+  mark.setAttribute('aria-pressed',String(i===index))
+ }
+ put('viewPlace',view.label);
+ dom('prologue').dataset.view=view.id;
+ put('viewCount',String(index+1).padStart(2,'0')+' / '+String(pictures.length).padStart(2,'0'));
+ dom('winterScenery').classList.toggle('switched',old!==index);
+ for(const [id,dir] of [['prevView',-1],['nextView',1]]){
+  const next=WINTER_VIEWS[(index+dir+pictures.length)%pictures.length];
+  dom(id).title=(dir<0?'上一处风景，':'下一处风景，')+next.label
+ }
 }
-function drawWoodcut(){
- const paper=dom('woodcut'),aspect=stationeryRatio=innerWidth/max(1,innerHeight);
- // Preserve the proportions of the leaves when the phone is rotated.
- // Cap the canvas by the viewport and release it once the bus departs.
- const h=min(tinyDevice?840:1200,round(innerHeight*min(2,devicePixelRatio||1))),w=min(1920,max(1,round(h*aspect)));
- paper.width=w;paper.height=h;
- paintWoodcut(paper.getContext('2d',{willReadFrequently:true}),w,h,aspect);
+async function changeWinterView(direction){
+ if(introState.transition||introState.queue||!dom('document').hidden)return;
+ const count=WINTER_VIEWS.length;
+ const index=winterRequest=(winterRequest+direction+count)%count;
+ const picture=dom('winterScenery').children[index];
+ const source=picture.firstElementChild,image=picture.lastElementChild;
+ if(!image.hasAttribute('src')){
+  source.srcset=source.dataset.srcset;
+  image.src=image.dataset.src
+ }
+ try{
+  if(image.decode)await image.decode();
+  if(winterRequest!==index)return;
+  if(activeScene==='intro'&&!creator&&!introState.transition&&!introState.queue&&dom('document').hidden)revealWinter(index);
+  else winterRequest=winterView
+ }catch{
+  if(winterRequest===index){
+   winterRequest=winterView;
+   toast('这张风景暂时无法显示','camera')
+  }
+ }
 }
-// Paint directly into an exported keepsake, without retaining a full-sized
-// title canvas during gameplay or rescaling it to the current phone viewport.
-function paintWoodcut(g,w,h,aspect=w/h,card=false){
+function prepareWinterMenu(){
+ for(const [i,v] of WINTER_VIEWS.entries()){
+  const shot=SCENIC_VIEWS.find(s=>s.id===v.id);
+  const mark=document.createElement('button');
+  mark.type='button';mark.dataset.act='pickView';mark.dataset.val=String(i);
+  mark.title=v.label;mark.setAttribute('aria-label','切换到'+v.label);
+  const img=document.createElement('img');
+  img.alt='';img.decoding='async';img.src=shot.image;img.draggable=false;
+  mark.appendChild(img);dom('viewIndex').appendChild(mark);
+ }
+ revealWinter(0);
+ // Small repeatable depth layers. The compositor drifts them while the
+ // world is being assembled. No second renderer or per-particle DOM.
+ const r=randomSeed(1226),air=dom('flurries');
+ for(const [size,count,radius,duration,drift] of [[420,41,1.1,17,42],[546,24,1.68,11,79],[660,9,3.72,8,126]]){
+  const paper=makeCanvas(size),g=paper.getContext('2d');
+  for(let j=0;j<count;j++){
+   const d=radius*(.54+r()*.66),x=d+r()*(size-2*d),y=d+r()*(size-2*d);
+   const dot=g.createRadialGradient(x,y,0,x,y,d);
+   dot.addColorStop(0,'#fff');dot.addColorStop(radius>2?.18:.58,'#eef6ffbf');dot.addColorStop(1,'#fff0');
+   g.globalAlpha=.26+r()*.6;g.fillStyle=dot;g.fillRect(x-d,y-d,2*d,2*d)
+  }
+  const layer=document.createElement('i');
+  layer.style.cssText='--fall:'+size+'px;--drift:'+drift+'px;animation-duration:'+duration+'s;background-image:url('+paper.toDataURL()+')';
+  air.append(layer)
+ }
+}
+// Keep the engraved terrain and ginkgo artwork on the exported keepsake.
+function paintWoodcut(g,w,h){
+ const aspect=w/h;
  const r=randomSeed(216);
  g.scale(w/1920,h/1200);
  g.lineCap='round';g.lineJoin='round';
@@ -88,9 +144,9 @@ function paintWoodcut(g,w,h,aspect=w/h,card=false){
  const beam=g.createLinearGradient(30,10,1140,720);
  for(let [i,c] of [[0,'#d1efd305'],[.13,'#ffe2a905'],[.14,'#ffedbc12'],[.235,'#fef5da13'],[.24,'#191e3009'],[.39,'#191e3001'],[.4,'#ffe2a90d'],[.69,'#ffe2a900'],[1,'#ffe2a900']])beam.addColorStop(i,c);
  g.fillStyle=beam;g.fillRect(0,0,1920,1200);
- function fan(g,x,y,ang,scale,airborne=false){
+ function fan(g,x,y,ang,scale){
   g.save();g.translate(x,y);g.rotate(ang);g.scale(scale,scale);
-  if(!airborne){g.shadowColor='#09161d7d';g.shadowBlur=14;g.shadowOffsetY=10}
+  g.shadowColor='#09161d7d';g.shadowBlur=14;g.shadowOffsetY=10;
   g.beginPath();g.moveTo(-22,80);g.quadraticCurveTo(-13,38,0,0);g.lineWidth=2.6;g.strokeStyle='#b77328';g.stroke();
   g.beginPath();g.moveTo(0,0);
   const surface=g.createRadialGradient(0,0,1,0,0,133);
@@ -144,18 +200,7 @@ function paintWoodcut(g,w,h,aspect=w/h,card=false){
  g.translate(0,1200/ratio-1200);twig(1972,1227,-2.31,167,12,3);
  g.restore();
  g.save();g.scale(1,ratio);
- if(card){
-  fan(g,182,914/ratio,.64,.68);fan(g,254,961/ratio,1.73,.38);fan(g,1720,311/ratio,1.23,.57)
- }else{
-  // Just one small moving layer. The large terrain engraving remains static.
-  const leaf=dom('caughtLeaf'),ink=leaf.getContext('2d');
-  ink.clearRect(0,0,leaf.width,leaf.height);fan(ink,144,151,0,1,true);
-  if(aspect<.91){
-   fan(g,148,1022/ratio,.64,.9);fan(g,298,1051/ratio,1.73,.5)
-  }else{
-   fan(g,317,959/ratio,.64,.84);fan(g,439,993/ratio,1.73,.48)
-  }
- }
+ fan(g,182,914/ratio,.64,.68);fan(g,254,961/ratio,1.73,.38);fan(g,1720,311/ratio,1.23,.57);
  g.restore();
  for(let j=0;j<375;j++){
   let x=r()*1920,y=r()*1200;
@@ -179,15 +224,15 @@ function letterName(){
  if(value&&!profile.enrolled)profile.name=value;
 }
 function unseal(){
- if(introState.transition||activeScene!=='intro')return;
+ if(introState.transition||introState.queue||activeScene!=='intro'||!dom('document').hidden)return;
  const still=reduceMotion()||matchMedia('(prefers-reduced-motion:reduce)').matches;
- unlockAudio();introState.transition=true;introState.opened=true;
+ unlockAudio();introState.transition=true;introState.opened=true;winterRequest=winterView;
  dom('parcel').classList.add('opening');soundCue('unseal');
  guardVoice(profile.role==='毕业生'||profile.arrived?'return':'letter');
  setTimeout(()=>{
   // Carry the folded letter's position into the unfolded layout. On a
   // landscape phone the full sheet moves left to make room for the buttons.
-  const slip=still?null:dom('mail').querySelector('.mailPaper').getBoundingClientRect();
+  const slip=still?null:dom('sleeve').querySelector('.mailPaper').getBoundingClientRect();
   dom('parcel').hidden=true;dom('document').hidden=false;
   const sheet=dom('letterStock');
   if(slip?.width&&sheet.offsetWidth){
@@ -204,15 +249,15 @@ function foldLetter(){
  if(activeScene!=='intro'||dom('document').hidden)return;
  stopVoice();letterName();dom('document').hidden=true;
  dom('parcel').hidden=false;soundCue('page');
- dom('unseal').innerHTML='再读一次 '+ico('mail');
- dom('returning').hidden=false;
- dom('returning').innerHTML=btn('ride','上车报到','train');
+ paintEntry();
+ dom('unseal').focus({preventScroll:true});
 }
 function beginEntry(method){
  if(introState.transition||introState.queue||activeScene!=='intro')return;
  if(!dom('document').hidden)letterName();
  if(creator)return;
  stopVoice();unlockAudio();
+ winterRequest=winterView;
  if(!profile.enrolled){openCreator(method);return}
  enterGame(method)
 }
@@ -222,7 +267,7 @@ function enterGame(method,alumni=profile.role==='毕业生'){
   dom('prologue').hidden=false;return;
  }
  introState.queue='';dom('prologue').classList.remove('queued');dom('prologue').hidden=true;
- clearTimeout(woodTimer);dom('woodcut').width=dom('woodcut').height=1;
+
  if(method==='ride'){
   activeScene='ride';unlockAudio();season=1;indoor='';setLighting(0);shadowPreset=-1;
   Object.assign(introState,{alumni,clock:0,paused:false,lookX:0,lookY:0,voice:false,greeted:false,dragResume:false});
@@ -242,6 +287,9 @@ function enterGame(method,alumni=profile.role==='毕业生'){
   dom('cinema').hidden=false;dom('captions').hidden=!profile.subtitles;dom('playKey').innerHTML=ico('pause');dom('playKey').title='暂停';dom('playKey').setAttribute('aria-label','暂停');
   fitBackBuffer();filmFrame(0);return;
  }
+ // Keep the original gate, heading and film endpoint for every new
+ // student. A cover photograph must never change the actual entry path.
+ if(method==='gate'||method==='fresh'&&!profile.arrived){profile.season=3;profile.period=2}
  arrive(method==='resume')
 }
 function introProgress(f,label){
@@ -322,10 +370,12 @@ function arrive(resume=false){
  walker.third=!!(resume&&profile.third);
  displayOff=profile.immersive;dom('backUI').hidden=!displayOff;queueDraw();
  profile.arrived=true;saveProgress();updateHUD(true);
- if(!resume){
-  visitStop('west');showLandmark('大连理工大学',returning?'欢迎回家 · 书阳路':'凌水校区 · 书阳路');
+ if(!resume)visitStop('west',true);
+ firstFrame.whenReady(()=>{
+  if(resume){toast('欢迎回来，'+profile.name,'heart');return}
+  showLandmark('大连理工大学',returning?'欢迎回家 · 书阳路':'凌水校区 · 书阳路');
   guideBrief('welcome')
- }else toast('欢迎回来，'+profile.name,'heart');
+ });
  if(resume&&profile.trail)nextTrailPoint();
  // Direct entry, a returning student and the end of either film all land
  // here. No profile is sent from the title screen or during registration.
@@ -340,13 +390,15 @@ function arrive(resume=false){
  }
 }
 
+const gateEntryRequested=new URLSearchParams(location.search).get('start')==='gate';
 function paintEntry(){
  paintRideKey();
  const p=profile;
- dom('fastStart').innerHTML=(p.arrived?'继续漫游':p.enrolled?'直接进入':'创建角色')+' '+ico('next');
- dom('unseal').innerHTML=(p.opened?'重读通知书':'拆开通知书')+' '+ico('arrow');
- dom('returning').hidden=!p.opened;
- if(p.opened)dom('returning').innerHTML=btn('ride','上车报到','train');
+ const resume=p.arrived&&!gateEntryRequested&&p.last;
+ put('roamLabel',resume?'继续漫游':'开始漫游');
+ dom('fastStart').title=resume?'回到上次的位置':'从西南门出发';
+ dom('enterGate').hidden=!p.arrived||gateEntryRequested;
+ dom('unseal').title=p.opened?'重读通知书，乘车入校':'拆开通知书，乘车入校';
  const b=dom('joinMode');b.hidden=!net.worldAvailable();
  if(!b.hidden){
   b.innerHTML=ico(joinCampus?'people':'person',18)+(joinCampus?'主世界':'单人漫游');
@@ -356,6 +408,7 @@ function paintEntry(){
  document.body.classList.toggle('reduced',p.still)
 }
 function toTitle(){
+ scenicWalk.clear();
  fieldRun=null;dom('paceReport').hidden=true;
  toursUI.dismiss();saveProgress();modulesUI.events?.cancel?.('travel');resetActivity();hideChat();closePage();clearRoute();
  freeMouse.release();releaseMotion();endQuarrel();stopVoice();playConcert(false);
@@ -364,7 +417,7 @@ function toTitle(){
  activeScene='intro';indoor='';roomOrigin='';outdoorEntry=null;
  dom('cinema').hidden=true;dom('hud').hidden=true;dom('landmark').hidden=true;
  dom('overhead').replaceChildren();dom('prologue').hidden=false;dom('parcel').hidden=false;dom('document').hidden=true;
- drawWoodcut();paintEntry();paintSoundButtons();introProgress(1,entryText())
+ paintEntry();paintSoundButtons();introProgress(1,entryText())
 }
 function worldEntryNote(){
  if(!net.worldAvailable())return net.invite()?'私有邀请 · 入校后可选择加入房间':'主世界未配置 · 可单人体验';
@@ -373,7 +426,7 @@ function worldEntryNote(){
 }
 function entryText(){
  if(!localSaves)return net.worldAvailable()||net.invite()?'无法自动保存，请从手册导出存档':'主世界未配置 · 存档需手动导出';
- return !net.worldAvailable()&&!net.invite()?'非官方漫游 · 主世界未配置，可单人体验':worldEntryNote()
+ return !net.worldAvailable()&&!net.invite()?'单人漫游　·　进度保存在本机':worldEntryNote()
 }
 // The reader shares the title screen's hand-drawn emblem and etching.
 // Generate on demand. No SVG foreign content, font download or third party

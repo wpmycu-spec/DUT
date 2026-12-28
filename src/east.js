@@ -30,6 +30,7 @@ function eastBoliuSeven(B,info){
     v.box(0,h*.5,-.12,L,h,.25,paint);
     if(north){
      v.box(p-3.59,h*.5,.146,7.17,h+1.28,.372,red,0,'brick');
+     v.block(p-3.59,.169,7.17,.408);
      for(let k=0;k<n;k++){
       for(let x of [p-6.12,p-4.36]){
        v.box(x,(k+.52)*pitch,.344,1.21,1.87,.049,'#425664',0,'glass');
@@ -55,6 +56,7 @@ function eastBoliuSeven(B,info){
     if(tall||side===3){
      const x=side===1?-p+3.53:p-3.53;
      v.box(x,h*.5,.177,7.08,h+(tall?1.28:.29),.395,red,0,'brick');
+     v.block(x,.184,7.08,.412);
      v.facade([x-2.27,0,.39],[x+2.27,0,.39],h,2,n,red,3);
     }
    }
@@ -74,6 +76,7 @@ function eastBoliuSeven(B,info){
  const north=tower.frame(-2.53,-19.52,PI);
  const door=north.frame(0,.22,0,north.g(0,.25)+.56);
  door.box(0,1.29,.136,2.18,2.65,.31,'#455764',0,'glass');
+ door.block(0,.136,2.18,.31);
  door.box(0,1.23,.304,.075,2.46,.09,'#4a4641',0,'metal');
  door.box(0,2.72,.72,3.93,.263,1.79,paint);
  for(let i=0;i<=3;i++){
@@ -574,6 +577,7 @@ function eastLab(B,info,bb){
  const front=wind?f.frame(-w/2,0,-PI/2):f.frame(bridge?-21.6:0,d/2);
  if(wind){
   front.box(0,1.97,.586,5.85,3.97,1.23,wall);
+  front.block(0,.586,5.85,1.23);
   front.box(0,4.01,.618,6.13,.25,1.68,cap);
  }else if(bridge){
   for(const x of [-12.66,-8.44,8.44,12.66])for(const y of [3.91,7.73]){
@@ -591,6 +595,7 @@ function eastLab(B,info,bb){
   }
   end.block(-8.71,.92,8.03,1.88);
   end.box(8.47,3.59,.2,6.55,7.25,.38,'#6b7882',0,'metal');
+  end.block(8.47,.23,6.55,.456);
   for(let k=0;k<22;k++)end.box(8.47,.21+.31*k,.42,6.22,.27,.074,'#a9b0ac',0,'metal');
   end.box(8.47,7.27,.87,7.21,.195,2.05,'#577e98',0,'metal');
   end.ground(rectAt(8.47,4.52,9.5,9.04),'asphalt');

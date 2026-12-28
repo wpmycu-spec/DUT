@@ -3,7 +3,7 @@
 const SAVE_ID='dut.lingshui.walk.2';
 const scoreKeys=['focusCount','attended','skipped','answers','selfStudy','experiments','examPass','meals','lap','photographs','wedding','portraits','met','group','rides','flights','gestures','bell','guide','chat','viewings','dojo'];
 const topics=['visits','rooms','pets','photos','dishes','stamps','found','moments','terms','collections','tourMarks'];
-const taskTopics=['enrolled','opened','arrived','fullRide','third','invert','still','audio','autoQuality','showTags','showCompass','showTips','immersive','statsView','subtitles','shadows','reflections','meadows','chatBanners','dynamicLook','rawLook','toggleRun','showReticle','boolLeft','showLandmarks'];
+const taskTopics=['enrolled','opened','arrived','fullRide','third','invert','still','audio','autoQuality','showTags','showCompass','showTips','immersive','statsView','subtitles','lens','shadows','reflections','meadows','chatBanners','dynamicLook','rawLook','toggleRun','showReticle','boolLeft','showLandmarks'];
 const extraControls={
  keyTurn:['键盘转头速度',.35,2.25,.05,'×'],
  verticalSense:['上下视角速度',.35,2.3,.05,'×'],bikeTurn:['骑车转向速度',.55,1.8,.05,'×'],
@@ -14,8 +14,8 @@ function firstSave(){
  return {version:2,bindings:{},name:'',color:0,extra:0,badge:'',enrolled:false,opened:false,arrived:false,fullRide:false,third:false,
   fov:64,frames:0,goalFPS:0,shadowLimit:0,reflectionLimit:0,scale:1,crowd:1,distance:1,subtitleSize:1,touchSensitivity:1.14,volWorld:86,volVoice:90,volMusic:70,volFX:91,
   keyTurn:1,verticalSense:1,bikeTurn:1,flightSpeed:1,orbitDistance:1,deadZone:.085,
-  shadows:true,reflections:true,meadows:true,chatBanners:true,dynamicLook:true,rawLook:false,toggleRun:false,showReticle:true,boolLeft:false,showLandmarks:true,
-  quality:thinDevice?0:1,sensitivity:.55,autoQuality:true,invert:false,audio:true,still:matchMedia('(prefers-reduced-motion: reduce)').matches,
+  lens:true,shadows:true,reflections:true,meadows:true,chatBanners:true,dynamicLook:true,rawLook:false,toggleRun:false,showReticle:true,boolLeft:false,showLandmarks:true,
+  quality:thinDevice?0:1,sensitivity:.55,autoQuality:thinDevice,invert:false,audio:true,still:matchMedia('(prefers-reduced-motion: reduce)').matches,
   immersive:false,showCompass:true,showTags:true,showTips:true,statsView:false,subtitles:true,
   season:1,period:0,kp:0,walked:0,cycled:0,term:1,plan:{papers:[],date:'',legacy:false},
   major:'',role:'',motto:'',college:'',year:'',look:0,pace:4.9,spent:0,gifts:0,extras:{},focusEarned:[],last:null,catNames:{},records:[],owned:[],trail:'',
@@ -88,7 +88,8 @@ function cleanProgress(d){
  }
  p.records=list(d.records,25).filter(o=>typeof o?.text==='string').map(o=>({text:onText(o.text,62),delta:floor(num(o.delta,999)),term:floor(num(o.term,99))}));
  if(d.last&&['x','z','yaw','pitch'].every(k=>Number.isFinite(d.last[k]))){
-  p.last={x:clamp(d.last.x,-1234,738),z:clamp(d.last.z,-1165,607),yaw:d.last.yaw%TAU,pitch:clamp(d.last.pitch,-1.37,1.37)};
+  const x=clamp(d.last.x,groundBounds.west,groundBounds.east);
+  p.last={x,z:clamp(d.last.z,groundBounds.north,southLimit(x)),yaw:d.last.yaw%TAU,pitch:clamp(d.last.pitch,-1.37,1.37)};
   if(Number.isFinite(d.last.floor))p.last.floor=clamp(d.last.floor,-100,350)
  }
  return p
@@ -172,10 +173,14 @@ function writeProgress(replace=false){
  }catch{releaseProgress();localSaves=false}
 }
 function saveProgress(){
- if(restoringProgress)return;
- if(activeScene==='walk'&&finished&&!walker.fly){
-  const {x,z,yaw,pitch,floor}=outsidePose();
-  if(x<1000)profile.last={x,z,yaw,pitch,floor};
+ // Do not replace the last playable position with an unpainted arrival.
+ // Initial registration is saved independently by the wardrobe.
+ if(restoringProgress||activeScene==='walk'&&typeof firstFrame!=='undefined'&&firstFrame.pendingEntry)return;
+ if(activeScene==='walk'&&finished){
+  if(!walker.fly){
+   const {x,z,yaw,pitch,floor}=outsidePose();
+   if(x<1000)profile.last={x,z,yaw,pitch,floor}
+  }
   profile.period=period;profile.season=season
  }
  writeProgress()
@@ -287,11 +292,11 @@ function points(amount,why){
  toast(why+'　+'+amount+' 学识点','learn');
  evaluateAwards();saveProgress();soundCue('stamp')
 }
-function visitStop(id){
+function visitStop(id,quiet=false){
  const s=stop(id);if(!s)return;
  if(id==='oldbridge'&&period===1)collect('moments','duskbridge');
  if(collect('visits',s.id)){
-  if(!['west'].includes(id))toast('已打卡　'+s.name,'pin');
+  if(!quiet&&id!=='west')toast('已打卡　'+s.name,'pin');
   if(profile.trail)nextTrailPoint();
  }
 }
@@ -299,7 +304,7 @@ function exportCard(){
  if(!hasRecommendation())return;
  const c=makeCanvas(1440,938),g=c.getContext('2d');
  const ga=g.createLinearGradient(0,0,1440,938);ga.addColorStop(0,'#124f5c');ga.addColorStop(.78,'#0d2b42');ga.addColorStop(1,'#1e4751');g.fillStyle=ga;g.fillRect(0,0,c.width,c.height);
- g.save();paintWoodcut(g,c.width,c.height,c.width/c.height,true);g.restore();
+ g.save();paintWoodcut(g,c.width,c.height);g.restore();
  g.strokeStyle='#d9b97b';g.lineWidth=2;g.strokeRect(36,36,1368,866);g.strokeRect(47,47,1346,844);
  function line(t,h,y,color='#fae7bd',font='serif'){
   g.textAlign='center';g.fillStyle=color;g.font='bold '+h+'px '+font;g.fillText(t,720,y,1150);

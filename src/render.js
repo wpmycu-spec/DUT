@@ -67,6 +67,14 @@ function buildWater(){
  uniform mat4 uMirrorMatrix;
  uniform float uMirrorOn;
  uniform vec3 uShore;
+ // Spread warm lamps and white highlights across neighbouring facets.
+ // The much broader pink sky should retain its normal Fresnel falloff.
+ vec3 waterHighlight(vec3 light){
+  float warm=smoothstep(.061,.273,light.r-light.b);
+  float hot=smoothstep(.67,.923,min(light.r,light.g));
+  float lamp=max(hot,warm*smoothstep(.397,.765,light.r));
+  return light*lamp;
+ }
  // Use a gentle horizon gradient when real-time water is disabled or the
  // surface is outside the active profile. No isolated, opaque tree columns.
  vec3 shoreSky(vec3 p,vec3 ray,float chop){
@@ -103,11 +111,12 @@ function buildWater(){
   float shore=1.-texture2D(uAO,mapUV(g)).r;
   waves*=.94-.48*shore+.21*bed.b;
   float ice=0.,field=0.,dust=0.;
+  vec3 plates=vec3(0.); // Shared by winter sampling and the later ice highlight.
   if(uSeason>2.5){
    // Anchor the ice to the bank while ripples continue in the channel.
    // The shallow basins by the libraries and dorms cool most rapidly.
    vec2 st=(g+vec2(514.,740.))/vec2(256.,640.);
-   vec3 plates=texture2D(uGrain,dir*.0027).rgb-.5;
+   plates=texture2D(uGrain,dir*.0027).rgb-.5;
    vec3 grain=texture2D(uGrain,dir*.036).rgb-.5;
    float rim=texture2D(uLakeIce,st).r;
    if(st.x<0.||st.y<0.||st.x>=1.||st.y>=1.)rim=.78;
@@ -128,10 +137,20 @@ function buildWater(){
    // A small horizontal component prevents the reflection from smearing
    // windows and the rails of the footbridge on calm days.
    t=uv+waves*vec2(.0061,.0134)*(.73+.64*middle);
-   amount=uMirrorOn*(1.-smoothstep(.462,.499,max(abs(t.x-.5),abs(t.y-.5))));
+   amount=step(.001,h.w)*uMirrorOn*(1.-smoothstep(.462,.499,max(abs(t.x-.5),abs(t.y-.5))));
   }
   vec3 reflected=vec3(0.);
-  if(amount>0.)reflected=texture2D(uMirrorMap,clamp(t,.001,.999)).rgb;
+  if(amount>0.){
+   reflected=texture2D(uMirrorMap,clamp(t,.001,.999)).rgb;
+   if(uSeason>2.5&&uNight>.01&&ice<.91){
+    // Small slopes stretch the lights vertically. Integrate two more
+    // facets only on open water in the existing winter reflection pass.
+    vec2 offset=vec2(.0018*waves.x,.006+.016*abs(ripple.b));
+    vec3 streak=waterHighlight(texture2D(uMirrorMap,clamp(t+offset,.001,.999)).rgb)+
+                waterHighlight(texture2D(uMirrorMap,clamp(t-offset,.001,.999)).rgb);
+    reflected+=streak*(.211+.114*ripple.r)*(1.-ice);
+   }
+  }
   if(amount<.999){
    vec3 flatRay=view*vec3(1.,-1.,1.);
    vec3 silhouette=normalize(mix(flatRay,ref,.53));
@@ -140,8 +159,10 @@ function buildWater(){
   vec3 daytime=mix(vec3(.135,.326,.319),vec3(.221,.344,.233),clamp(.29+bed.x*.61+.46*shore,0.,1.));
   daytime+=.048*bed.g+.023*swell.g;
   vec3 back=mix(daytime,vec3(.035,.094,.145),uNight)*(.71+.31*shadow-.22*shore);
+  if(uSeason>2.5&&uNight>.01)back=mix(vec3(.111,.194,.318),vec3(.033,.072,.141),uNight)*(.72+.28*shadow-.22*shore);
   float edge=1.-cosEye;
   float fres=.154+.67*edge*edge*edge;
+  if(uSeason>2.5)fres+=.107*(1.-cosEye);
   // Daylight caught in wave crests and the long amber path below a low sun.
   vec3 o=mix(back,reflected*(.966-.163*shore),fres);
   float specular=clamp(dot(ref,uSun),0.,1.);
@@ -150,10 +171,12 @@ function buildWater(){
   if(uNight>.01)o+=pavementLight(vP,.0)*(.18+.43*edge+.19*ripple.g);
   if(ice>.001){
    float frost=smoothstep(.39,.94,field+.67*dust);
-   vec3 crust=mix(vec3(.346,.506,.581),vec3(.853,.901,.93),frost);
+   vec3 crust=mix(vec3(.324,.472,.578),vec3(.883,.927,.971),frost);
+   float margin=1.-smoothstep(.006,.043,abs(field-.48));
+   crust+=vec3(.079,.091,.104)*margin*(.56+.37*plates.g);
    crust+=.104*dust+.096*(1.-smoothstep(.43,.54,field));
    vec3 lit=illuminate(crust,n,vP,shadow,.963);
-   float gloss=(.13+.49*edge*edge)*(1.-.73*frost);
+   float gloss=(.184+.506*edge*edge)*(1.-.79*frost);
    lit=mix(lit,reflected,gloss)+.207*uDirect*glitter*shadow*(1.-uNight)*(1.-frost);
    if(uNight>.01)lit+=pavementLight(vP,.0)*.291;
    o=mix(o,lit,ice);
@@ -330,7 +353,7 @@ function gaze(x,y,z,tx,ty,tz,fov=60){
  camera.position.set(x,y,z);camera.up.set(0,1,0);camera.lookAt(tx,ty,tz);
  if(abs(camera.fov-fov)>.001){camera.fov=fov;camera.updateProjectionMatrix()}camera.updateMatrixWorld()
 }
-function actualRender(dt=.016,force=false,opts={}){
+function prepareCampusView(dt,opts){
  let p=camera.position;
  // Preserve space for the dashboard and close indoor interactions. Outside,
  // a fixed 18 cm near plane gives four times the former depth precision at
@@ -338,6 +361,8 @@ function actualRender(dt=.016,force=false,opts={}){
  const near=opts.ride?.08:indoor?.065:.18;
  if(camera.near!==near){camera.near=near;camera.updateProjectionMatrix()}
  if(season===3&&!indoor&&!winterField.value&&B.winterShore)winterField.value=winterIce(B.winterShore);
+ // The street preview can switch season without changing the time.
+ if(uniforms.uSeason.value!==season)setLighting(period,sunSlot);
  cloudDrift();
  porchLights.update(p);
  setU('uTime',elapsed);setU('uSeason',season);
@@ -350,10 +375,18 @@ function actualRender(dt=.016,force=false,opts={}){
  sky.visible=!indoor;
  if(meadow)meadow.mesh.visible=false;
  hedgeTips.hide();
- fitVisible(p);refreshShadow(p,force);
+ fitVisible(p);return true
+}
+function actualRender(dt=.016,force=false,opts={}){
+ if(typeof firstFrame!=='undefined'&&firstFrame.take(dt,opts))return;
+ if(!prepareCampusView(dt,opts))return;
+ const p=camera.position;
+ refreshShadow(p,force);
  if(!indoor&&updateReflections(force))fitVisible(p);
  updateMeadow(p);hedgeTips.update(p);
- sky.position.copy(p);campusSight.draw()
+ sky.position.copy(p);campusSight.draw();
+ if(typeof campusLens!=='undefined')campusLens.draw();
+ if(typeof firstFrame!=='undefined')firstFrame.submitted()
 }
 let wedding,rooms,cats,avatars,ride,campusBus;
 let catSpots=[],guards=[];
@@ -370,6 +403,7 @@ async function initWorld(progress=async()=>{}){
  const phase=(a,b,name)=>part=>checkpoint(mix(a,b,part),name);
  resize();setLighting(0);camera.rotation.order='YXZ';
  await progress(.05,'铺开凌水地图');
+ if(typeof firstFrame!=='undefined')firstFrame.warm(false);
  fitStreetGrades();
  if(typeof adjustXishanTerrain==='function')adjustXishanTerrain();
  if(typeof adjustWestTerrain==='function')adjustWestTerrain();
@@ -419,10 +453,12 @@ async function initWorld(progress=async()=>{}){
  await checkpoint(.42,'接上校车线路');
  await roadProps(phase(.42,.451,'在校道旁栽树'));await checkpoint(.451,'在校道旁栽树');
  if(typeof campusDetails==='function')campusDetails(B);
+ B.placeBlueBikes?.();
  await progress(.48,'让树木沿路生长');
  await createGroves(phase(.48,.59,'让树木沿路生长'));
  buildSkyline();await checkpoint(.616,'勾勒远山');
  await createRelief(phase(.616,.675,'平整桥头与台阶'));buildWater();
+ if(typeof firstFrame!=='undefined')firstFrame.warm(true);
  await progress(.68,'点亮路灯和楼宇');
  await commitGeometry(phase(.68,.753,'安装门窗与栏杆'));
  await drawSigns(phase(.753,.811,'挂起校园铭牌'));

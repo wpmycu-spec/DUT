@@ -3,8 +3,8 @@
 // just its own geometry. On dismount, the campus pool returns it to its stand.
 const parkedCycles=[];
 let cycleRecord=null,activeCycle=null;
-function parkCycle(frame,electric=false){
- cycleRecord={x:frame.x,y:frame.y,z:frame.z,a:frame.a,electric,ranges:new Map()};
+function parkCycle(frame,electric=false,blue=false,dock=''){
+ cycleRecord={x:frame.x,y:frame.y,z:frame.z,a:frame.a,electric,blue,dock,ranges:new Map()};
  parkedCycles.push(cycleRecord)
 }
 function cycleRange(batch,start,n,instanced){
@@ -17,7 +17,7 @@ function nearbyCycle(p,r=3.3){
  if(indoor||p.x>3900)return null;
  let nearest=null,best=r*r;
  for(const a of parkedCycles){
-  if(abs(p.x-a.x)>r||abs(p.y-a.y)>1.25)continue;
+  if(abs(p.x-a.x)>r||abs(p.z-a.z)>r||abs(p.y-a.y)>1.25)continue;
   const d=dist2(p.x,p.z,a.x,a.z);
   if(d<best){nearest=a;best=d}
  }

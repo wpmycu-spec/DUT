@@ -30,6 +30,7 @@ function syncDisplay(){
  visualOptions.distance=m.conserve?min(.8,profile.distance||1):(profile.distance||1);
  visualOptions.crowd=m.conserve?min(.5,profile.crowd||1):(profile.crowd||1);
  visualOptions.shadows=profile.shadows&&!m.conserve;
+ visualOptions.lens=profile.lens!==false;
  visualOptions.reflections=profile.reflections&&!m.conserve;
  visualOptions.shadowLimit=profile.shadowLimit||0;
  visualOptions.reflectionLimit=profile.reflectionLimit||0;
@@ -112,7 +113,7 @@ function dispatched(f){
  if(f?.catch)f.catch(e=>{console.error(e);toast('没能完成这次操作，请重试。','hint')})
 }
 function dispatch(cmd,v='',el=null){
- if(!cmd)return;
+ if(!cmd||firstFrame.busy)return;
  if(cmd.startsWith('offline'))return offlineAction(cmd);
  if(dom('letterReview')?.open){letterAction(cmd);return}
  if(dom('beforeTrip').open){quickAction(cmd,v,el);return}
@@ -121,6 +122,8 @@ function dispatch(cmd,v='',el=null){
  unlockAudio();
  if(creator){creatorAction(cmd,v);return}
  if(activeScene==='intro'){
+  if(cmd==='winterView')return changeWinterView(Number(v));
+  if(cmd==='pickView')return changeWinterView(Number(v)-winterRequest);
   if(cmd==='unseal')unseal();
   if(cmd==='readLetter')readLetter();
   if(cmd==='fold')foldLetter();
@@ -129,7 +132,8 @@ function dispatch(cmd,v='',el=null){
    toast(profile.fullRide?'全程跟车，沿凌水路连续行驶。':'新生短片，保留校门和报到的重要时刻。','train')
   }
   if(cmd==='ride')beginEntry('ride');
-  if(cmd==='startNow')beginEntry(profile.arrived?'resume':'fresh');
+  if(cmd==='enterGate')beginEntry('gate');
+  if(cmd==='startNow')beginEntry(gateEntryRequested?'gate':profile.arrived?'resume':'fresh');
   if(cmd==='joinMode'&&net.worldAvailable()){
    joinCampus=!joinCampus;paintEntry();if(finished)introProgress(1,entryText());
    toast(joinCampus?'入校自动加入主世界，其他同学可看到你的游戏名片和活动。':'已选单人漫游。入校后可从「同学在线」加入主世界。','people',4200);
@@ -170,6 +174,24 @@ function dispatch(cmd,v='',el=null){
 }
 function bindCampusEvents(){
  bindLaunch();
+ function inputMode(touch){
+  if(touch===touched)return;
+  touched=touch;
+  if(!touch)releaseMotion();
+  if(finished&&activeScene==='walk'&&!mode&&!panelKey){
+   dom('tutorial').hidden=true;
+   updateHUD(true)
+  }
+ }
+ document.addEventListener('pointerdown',e=>{
+  // Switching the HUD rebuilds its buttons. Do not remove a pressed
+  // control from the document before pointerup on a hybrid laptop.
+  if(e.isPrimary&&!e.target.closest?.('button,input,select,textarea,[role="dialog"]'))
+   inputMode(e.pointerType==='touch'||e.pointerType==='pen')
+ },true);
+ document.addEventListener('keydown',e=>{
+  if(!e.isComposing&&!inField(e.target)&&movingKeys.has(e.code))inputMode(false)
+ },true);
  document.addEventListener('click',e=>{
   const el=e.target.closest?.('button[data-act]');if(!el||el.disabled)return;
   dispatch(el.dataset.act,el.dataset.val||'',el);
@@ -192,6 +214,7 @@ function bindCampusEvents(){
  dom('page').addEventListener('change',e=>{if(e.target.dataset.tune)saveProgress()});
  document.addEventListener('focusin',e=>{if(inField(e.target))releaseMotion()});
  document.addEventListener('keydown',e=>{
+  if(firstFrame.busy)return;
   if(dom('beforeTrip').open||dom('letterReview')?.open||dom('walkZoom')?.open)return;
   if(e.isComposing||e.altKey||e.metaKey||e.keyCode===229)return;
   if(handleBinding(e)){e.preventDefault();return}
@@ -226,7 +249,9 @@ function bindCampusEvents(){
   if(activeScene==='intro'){
    if(e.repeat)return;
    if(k==='Escape'&&!introState.queue)foldLetter();
-   if(k==='Enter'&&!introState.queue)dispatch(dom('document').hidden?'unseal':'ride');return
+   if(dom('document').hidden&&(k==='ArrowLeft'||k==='ArrowRight'))changeWinterView(k==='ArrowLeft'?-1:1);
+   if(k==='Enter'&&!introState.queue)dispatch(dom('document').hidden?'startNow':'ride');
+   return
   }
   if(activeScene==='ride'){
    if(k==='Space'){if(!e.repeat)pauseFilm();e.preventDefault()}
@@ -298,7 +323,7 @@ function bindCampusEvents(){
   if(panelKey||nowChatting||creator||activeScene!=='walk')return;
   e.preventDefault();
   if(mode){if(['camera','wed'].includes(mode.kind))modulesUI.album.wheel(e.deltaY);return}
-  fovBase=clamp(fovBase+Math.sign(e.deltaY)*2.5,41,92)
+  fovBase=clamp(fovBase+Math.sign(e.deltaY)*2.5,fovBase<41?22:41,92)
  },{passive:false});
  const joy=dom('joystick');
  function moveStick(e){
@@ -329,10 +354,11 @@ function bindCampusEvents(){
   visualViewport.addEventListener('scroll',fitChatInput);
  }
  window.addEventListener('resize',()=>{
-  refreshDesk();queueResize();if(panelKey==='map')paintMap();
+  queueResize();if(panelKey==='map')paintMap();
   if(activeScene==='walk')updateHUD(true)
  });
  document.addEventListener('visibilitychange',()=>{
+  firstFrame.focusChanged();
   releaseMotion();metrics.next=metrics.prev=metrics.start=0;if(fieldRun)fieldRun.prev=0;
   if(document.hidden){
    if(activeScene==='walk'&&finished)saveProgress();
@@ -362,10 +388,14 @@ function bindCampusEvents(){
   try{if(finished&&activeScene==='walk')saveProgress()}finally{releaseProgress()}
  });
  screenCanvas.addEventListener('webglcontextlost',()=>{
-  metrics.contextLost=true;
+  const now=performance.now();
+  metrics.repeated=metrics.lastLoss!=null&&now-metrics.lastLoss<90000;
+  metrics.lastLoss=now;
+  metrics.contextLost=true;firstFrame.reset();
   // The lost context has already released its render targets. Disposing
   // their stale WebGL handles after restoration causes INVALID_OPERATION.
   shadowRT=mirrorBuffer=null;
+  if(typeof campusLens!=='undefined')campusLens.reset();
   setU('uSunMap',null);setU('uShadowOn',0);
   setU('uMirrorMap',null);setU('uMirrorOn',0);
   closeTrip(false);
@@ -378,11 +408,12 @@ function bindCampusEvents(){
  screenCanvas.addEventListener('webglcontextrestored',()=>{
   if(!metrics.contextLost)return;
   metrics.contextLost=false;metrics.restoreCount++;dom('fatal').hidden=true;
-  // Rebuild the drawing state on the smallest tier. Keep the user's
-  // configured upper bound. Automatic quality may raise it after recovery.
-  applyQuality(true);
+  // After a second interruption in quick succession keep the existing
+  // save and temporarily reduce the GPU load for this walk.
+  const protect=!!(metrics.repeated||metrics.recovering);
+  applyQuality(protect);
   if(!document.hidden&&activeScene==='walk'&&profile.audio&&inConcert)playConcert(true);
-  toast('画面已恢复，暂用省电画质。可从设置切换。','check')
+  toast(protect?'本次以轻量画面恢复，已保留原画质设置。':'正在恢复校园画面','check')
  });
 }
 
@@ -390,7 +421,7 @@ let lastSaveTime=0,lastAwardTime=0;
 function sceneStep(t){
  const m=metrics;
  if(fieldRun&&(document.hidden||m.contextLost||panelKey||mode||creator||activeScene!=='walk'))fieldRun.prev=0;
- if(document.hidden||m.contextLost)return;
+ if(document.hidden||m.contextLost||firstFrame.busy||firstFrame.backlog())return;
  if(!creator&&(!finished||activeScene==='intro')){m.next=m.prev=m.start=0;return}
  const reading=activeScene==='walk'&&(panelKey||mode?.review&&(mode.kind==='wed'||mode.kind==='camera'));
  const focusLimit=mode?.kind==='focus'&&!dragging&&!m.screenDirty;
@@ -409,7 +440,7 @@ function sceneStep(t){
  const gap=m.prev?max(.02,t-m.prev):16,dt=min(.158,gap*.001);
  m.prev=t;
  if(creator){
-  m.screenDirty=false;drawCreator(dt);m.start=0;
+  if(typeof campusSecrets!=='undefined')campusSecrets.pause();m.screenDirty=false;drawCreator(dt);m.start=0;
   if(finished&&activeScene==='walk'&&net.status().online)net.update(localAvatar(),dt);
   return
  }
@@ -429,11 +460,11 @@ function sceneStep(t){
  if(!reading){
   elapsed+=dt;
   if(!mode&&!nowChatting)travelSteps(dt);
-  tickActivities(dt);updateDebate(dt);
+  tickActivities(dt);updateDebate(dt);if(typeof campusSecrets!=='undefined')campusSecrets.tick(dt);
   fitBackBuffer();renderWalk(dt,m.screenDirty);updateHUD();recordPerformance(t,gap);if(fieldRun&&!mode)testFrame(t);
   m.screenDirty=false;
  }else{
-  m.start=0;
+  if(typeof campusSecrets!=='undefined')campusSecrets.pause();m.start=0;
   if(m.screenDirty){fitBackBuffer();renderWalk(0,true);m.screenDirty=false}
   else if(net.status().state!=='offline')net.update(localAvatar(),dt)
  }
@@ -452,10 +483,11 @@ function sceneLoop(t){
 }
 async function startCampus(){
  const start=performance.now();
- introProgress(.01,'准备通知书');
+ introProgress(.01,'准备校园');
  prepareStationery();applyQuality(tinyDevice&&(rescueBoot||profile.autoQuality));updateAudioMix();paintSoundButtons();initOffline();paintEntry();
  bindCampusEvents();requestAnimationFrame(sceneLoop);
- if(window.campusConnect?.())unseal();
+ const earlyAction=window.campusConnect?.();
+ if(earlyAction)dispatch(earlyAction);
  // Embedded previews can postpone the first animation frame. Keep the
  // first paint opportunity, but never depend on a frame to start building.
  await Promise.race([waitFrame().then(waitFrame),new Promise(resolve=>setTimeout(resolve,100))]);
@@ -463,8 +495,9 @@ async function startCampus(){
   introProgress(f,what);
   // Yield to pending inputs without coupling CPU-side construction to the
   // current display cadence (a throttled tab may receive no animation frames).
-  if(window.scheduler?.yield)await window.scheduler.yield();
-  else await new Promise(resolve=>setTimeout(resolve,0))
+  // Also service normal timers. A chain of scheduler continuations
+  // can otherwise hold the letter seal closed for the whole build.
+  await new Promise(resolve=>setTimeout(resolve,0))
  });
  for(const p of pluginList)p.initialize?.();
  metrics.startup=performance.now()-start;metrics.readyAt=performance.now();

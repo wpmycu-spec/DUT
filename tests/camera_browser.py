@@ -89,6 +89,9 @@ def private_build(base, webgl):
     tail = text.rfind('\n})();')
     assert boot in text and tail > text.index(boot), 'Game bootstrap changed'
     text = text[:text.index(boot)] + PROBE + text[tail:]
+    # The test advances the scene manually. Asynchronous production entry
+    # is covered by entry_hd.py on an unmodified distribution.
+    text = text.replace('const enabled=!!(gl&&gl.fenceSync&&renderer.compile);', 'const enabled=false;')
     text = text.replace('requestAnimationFrame(sceneLoop);', '')
     if not webgl:
         renderer = next(t for t in text.splitlines() if t.startswith('const renderer=new T.WebGLRenderer('))

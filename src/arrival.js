@@ -21,6 +21,10 @@ function arrivalRoad(route,half){
   return point;
 }
 const lingshuiAxis=()=>[[-116.6,165],[-65.3,239.4],[27.5,374.2],[42.3,389.3],[307.7,563.5]];
+// One lane each way. The film and dashboard track the passenger seat
+// 403 mm right of the car centre, including the final pull-in at the gate.
+const lingshuiLane=1.92,lingshuiWidth=7.86,lingshuiEdge=3.70;
+const lingshuiSeat=s=>mix(lingshuiLane+.403+.56*(1-smooth((s-12)/24)),1.77,smooth((s-574)/34));
 const lingshuiDrive=arrivalRoad([...lingshuiAxis(),[478.5,668]],[0,7,9.5,9.5,17,0]);
 // The stone looks over the two-lane access road 33077852. The west arm is
 // Huiying Road and the east arm serves the conference hotel car park.
@@ -81,21 +85,18 @@ const arrivalFilm=(()=>{
     for(const [dt,v] of legs){distance+=dt*(speed+v)*.5;speed=v}
     return follow(alignment(start,offset,distance),initial,legs);
   }
-  const firstStation=684.272,exitOffset=s=>mix(5.42,1.77,smooth((s-574)/34));
+  const firstStation=684.272;
   const leaving=[[7,1.05],[4.25,1.05],[3.55,8.36],[1,8.36],[2.1,5.6],[2.65,5.6]];
-  const wallLane=lane(firstStation,exitOffset,11,leaving);
-  const campusLane=lane(296.215,()=>5.42,13.1,[[6.2,13.1]]);
-  const gateLane=lane(120,s=>5.42+.42*(1-smooth((s-12)/24)),13.1,[[4.8,13.1],[7.24,0]]);
+  const wallLane=lane(firstStation,lingshuiSeat,11,leaving);
+  const campusLane=lane(296.215,lingshuiSeat,13.1,[[6.2,13.1]]);
+  const gateLane=lane(120,lingshuiSeat,13.1,[[4.8,13.1],[7.24,0]]);
   const added=31,mergeTime=20.55,stationTime=26.75,approachTime=stationTime+added;
   // One continuous arc from the service road to station 120. Offsetting
   // the lane cuts both corners, so subtracting the two station numbers
   // would put the car several metres beyond the join. Project a sample on
   // the final straight onto the stop approach to find the exact arc length.
   function throughDrive(){
-    // Keep the rear left corner clear of the dashed divider as we finish
-    // merging. Relax the extra 18 cm over the next stretch of straight road.
-    const offset=s=>exitOffset(s)+.184*smooth((s-530)/25)*(1-smooth((s-578)/10));
-    const join=gateLane(0),span=firstStation-join.s,at=alignment(firstStation,offset,span,24);
+    const join=gateLane(0),span=firstStation-join.s,at=alignment(firstStation,lingshuiSeat,span,24);
     const q=at(span,0),shorter=(join.x-q.x)*join.dx+(join.z-q.z)*join.dz;
     const merge=wallLane(mergeTime),distance=merge.s-join.s-shorter;
     // Ease off before both bends. Three seconds each to slow and resume,
@@ -118,31 +119,31 @@ const arrivalFilm=(()=>{
   // Columns are seconds, location, new student, returning graduate.
   const story=[
     [0, '南门外'],
-    [.51,'南门外',['sept','那年九月，我第一次来大连。'],['years','毕业以后，我又回到了大连。']],
-    [3.65,'南门',['look','快看，右边就是大工！','妈妈'],['stone','校名石还在老地方。']],
-    [7.1,'南门 · 连理',['couple','咦？他们在拍婚纱照。'],['picture','我们班的毕业照，就在这儿拍的。']],
-    [11.2,'南门 · 连理',['match','站在这儿，正好喜结连理嘛！','妈妈'],['lian','今天，轮到他们了。']],
+    [.51,'南门外',['sept','那年九月，我第一次来大连。'],['years','毕业以后，我又回了趟大连。']],
+    [3.65,'南门',['look','哎，你看右边！大工到了。','妈妈'],['stone','校名石还在老地方。']],
+    [7.1,'南门 · 连理',['couple','哎，妈，他们在拍婚纱照诶。'],['picture','我们班的毕业照就在这儿拍的。']],
+    [11.2,'南门 · 连理',['match','在这儿拍，可不就喜结连理了嘛。','妈妈'],['lian','这回轮到他们了。']],
     [14.76,'南门外'],
     [17.89,'凌水路'],
-    [mergeTime+.47,'凌水路',['along','沿着校墙再走一段，就到西南门了。'],['road','这条路，我还记得每一个弯。']],
+    [mergeTime+.47,'凌水路',['along','顺着校墙再往前，就是西南门了。'],['road','这条路，每一个弯我都记得。']],
     [25.01,'凌水路'],
     [stationTime,'理工大学站'],
-    [stationTime+.5,'理工大学站',['stop','记住啊，以后坐 406，就在这站下。','妈妈'],['busstop','坐 406，听到理工大学站，就该下车了。']],
+    [stationTime+.5,'理工大学站',['stop','记住啊，以后坐 406，就在这站下。','妈妈'],['busstop','406 ，听到理工大学站，就该下车了。']],
     [32.7,'西南门外'],
-    [35.72,'西南门外',['paper','到了，别忘了拿通知书啊。','妈妈'],['late','以前，总嫌这段路太长。']],
+    [35.72,'西南门外',['paper','哎，通知书拿好了没？','妈妈'],['late','以前老嫌这段路太长。']],
     [39.21,'西南门外'],
     [walkStart,'西南门'],
-    [walkStart+.51,'西南门',['luggage','妈，箱子我自己来。'],['fast','今天，怎么这么快就到了？']],
-    [43.82,'西南门',['welcome','“新同学吧？来，进来吧！”','门卫'],['reunion','“回来看看啊？欢迎回家！”','门卫']],
+    [walkStart+.51,'西南门',['luggage','妈，箱子给我吧。'],['fast','今儿怎么这么快就到了？']],
+    [43.82,'西南门',['welcome','“哎，新同学，来，进来吧！”','门卫'],['reunion','“回来看看啊？欢迎回家！”','门卫']],
     [47.36,'西南门'],
-    [48.33,'书阳路',['hello','大工，你好。'],['back','大工，我回来了。']],
+    [48.33,'书阳路',['hello','大工，你好啊。'],['back','大工，我回来了。']],
     [51.85,'书阳路']
   ];
   const fullStory=[
     ...story.filter(([t])=>t<stationTime),
-    [30.52,'凌水路',['dorm','隔着栅栏看了半天，也没找到我的宿舍。'],['window','从前坐车，总要挑个靠窗的位置。']],
+    [30.52,'凌水路',['dorm','我趴在栅栏上看了半天，也没找着我住哪栋。'],['window','以前坐车，我总爱挑个靠窗的座儿。']],
     [35.9,'凌水路'],
-    [49.38,'凌水路',['supper','等室友到齐，就来这儿吃第一顿吧。'],['dinner','那时一到周末，整个寝室都来这儿吃饭。']],
+    [49.38,'凌水路',['supper','等室友都来了，第一顿就来这儿吃吧。'],['dinner','一到周末，我们一寝室的人都来这儿吃饭。']],
     [54.32,'凌水路'],
     ...story.filter(([t])=>t>=stationTime).map(([t,...cue])=>[t+added,...cue])
   ];

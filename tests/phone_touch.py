@@ -16,6 +16,7 @@ import argparse
 import json
 from pathlib import Path
 import shutil
+import sys
 import tempfile
 
 from playwright.sync_api import sync_playwright, TimeoutError as PWTimeout
@@ -391,7 +392,9 @@ def main():
     if args.output:args.output.mkdir(exist_ok=True,parents=True)
     with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
         html=make_html(Path(tmp)/'phone.html',args.safe)
-        browser=pw.chromium.launch(headless=True,executable_path=shutil.which('chromium'),args=['--disable-gpu','--disable-webgl','--disable-software-rasterizer','--disable-background-networking','--disable-dev-shm-usage'])
+        binary=shutil.which('chromium')
+        channel='chrome' if not binary and sys.platform=='win32' and not Path(pw.chromium.executable_path).is_file() else None
+        browser=pw.chromium.launch(headless=True,executable_path=binary,channel=channel,args=['--disable-gpu','--disable-webgl','--disable-software-rasterizer','--disable-background-networking','--disable-dev-shm-usage'])
         errors=[]
         try:
             p=browser.new_page(viewport=dict(width=args.width,height=args.height),is_mobile=True,has_touch=True,accept_downloads=True,reduced_motion='reduce')

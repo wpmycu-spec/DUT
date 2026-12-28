@@ -3,7 +3,10 @@ const walker={x:0,y:0,z:0,yaw:0,pitch:0,facing:0,bike:false,fly:false,third:fals
  speed:0,vx:0,vz:0,vy:0,bank:0,floor:0,jump:0,gesture:'',gestureUntil:0,grounded:true};
 const pressed=new Set(),stick={x:0,y:0,pointer:null};
 const reduceMotion=()=>profile?.still??matchMedia('(prefers-reduced-motion:reduce)').matches;
-const touched=matchMedia('(pointer:coarse)').matches||navigator.maxTouchPoints>0;
+// A Windows touch digitizer (including virtual displays) does not imply
+// that the player is holding a phone. Follow the active pointer on hybrids.
+let touched=matchMedia('(pointer:coarse)').matches||
+ (navigator.maxTouchPoints>0&&!matchMedia('(any-pointer:fine)').matches&&innerWidth<1000);
 let outdoorEntry=null,roomOrigin='',mode=null,dragging=null,sprintLock=false,displayOff=false,glassAim=null;
 let gestureClock=0,lastGuardAt=-120;
 const held=(...ks)=>+ks.some(k=>pressed.has(k));
@@ -15,6 +18,7 @@ function releaseMotion(){
 function placeWalker(x,z,yaw=0,pitch=0,fromY=Infinity){
  const p=walker;
  if(!Number.isFinite(x+z+yaw+pitch))return;
+ if(typeof snowTracks!=='undefined')snowTracks.reset();
  if(activeCycle)useCycle(null);
  let [xx,zz]=findFree(x,z,Number.isFinite(fromY)?.284:.36,60,fromY);
  let f=floorAt(xx,zz,fromY);
@@ -51,6 +55,7 @@ function moveTo(id){
  onTravel(s.name);visitStop(id);saveProgress()
 }
 function onTravel(name){
+ if(!panelKey&&!mode&&typeof screenCanvas!=='undefined')screenCanvas.focus?.({preventScroll:true});
  toursUI.dismiss();soundCue('pop');showLandmark(name,indoor?'室内 · '+(stop(roomOrigin)?.name||'凌水'):'凌水校区　/　'+seasons[season]);
  updateHUD(true)
 }
@@ -349,6 +354,7 @@ function localAvatar(){
 function renderWalk(dt,force=false){
  if(!finished||activeScene!=='walk')return;
  const p=walker;
+ if(!mode&&typeof scenicWalk!=='undefined')scenicWalk.step(dt);
  const visible=activityView()??walkingView();
  let local=localAvatar();
  net.update(local,dt);
@@ -356,7 +362,10 @@ function renderWalk(dt,force=false){
  if(modulesUI.focus)crowd=modulesUI.focus.peers(crowd);
  if(visible)crowd.unshift(local);
  if(modulesUI.album)crowd=modulesUI.album.crowd(crowd,local);
+ const tracking=season===3&&quality>0&&!visualOptions.conserve&&!indoor&&!p.fly&&(!mode||mode.kind==='run');
+ snowTracks.begin(p,elapsed,tracking,visible,studentDyes.height[(profile.look>>>10)&7]/165);
  avatars.update(crowd,elapsed,dt);
+ snowTracks.finish(p);
  const handle=avatars.handlebar;
  if(handle){
   handle.visible=p.bike&&!visible&&!mode&&!p.fly;

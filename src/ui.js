@@ -4,13 +4,25 @@ let panelKey='',previousFocus=null,landmarkTimer=0,guideTimer=0,overlayStamp='',
 let audioUp=false,voiceNow=null,concert=null,inConcert=false;
 const soundscape=createAmbience();
 const panelSections=[
- ['map','校园地图','map'],['profile','我的校园卡','person'],['day','校园任务','tasks'],['online','同学在线','people'],['trails','打卡路线','route'],['school','我的学业','learn'],
+ ['map','校园地图','map'],['scenery','校园取景地','camera'],['profile','我的校园卡','person'],['day','校园任务','tasks'],['online','同学在线','people'],['trails','打卡路线','route'],['school','我的学业','learn'],
  ['dorm','我的寝室','home'],['cats','校园猫','cat'],['events','校园活动','calendar'],['awards','成就称号','trophy'],['album','纪念相册','photo'],['settings','设置帮助','setting']
 ];
+// A map jump and its first stamp refer to the same place. The stamp
+// comes first when entering a room and last when landing outdoors.
+function stampLandmark(name){
+ const a=dom('landmark');
+ if(a.hidden||!name||!a.textContent.includes(name))return false;
+ a.querySelector('small').append(' · 已打卡');
+ return true
+}
 function toast(msg,icon='hint',time=2720,photoPeer=''){
  if(!msg)return;
  let root=dom('messages'),line=document.createElement('div');
  for(const it of root.children)if(it.textContent===msg)return;
+ if(icon==='pin'&&msg.startsWith('已打卡　')&&activeScene==='walk'){
+  line.dataset.stamp=msg.slice('已打卡　'.length);
+  if(stampLandmark(line.dataset.stamp))return
+ }
  if(photoPeer)line.dataset.photoPeer=photoPeer;
  if(!photoPeer&&(['pin','flag','learn','check','cat','heart','train'].includes(icon)||msg.startsWith('解锁称号')||msg==='已下车'))line.dataset.field='1';
  line.className='notice';line.innerHTML=ico(icon,18)+'<span>'+esc(msg)+'</span>';root.append(line);
@@ -19,14 +31,17 @@ function toast(msg,icon='hint',time=2720,photoPeer=''){
 }
 function showLandmark(title,label=''){
  const a=dom('landmark');
+ const building=indoor&&stop(roomOrigin)?.name;
+ if(building&&title.includes(building)&&label.includes(building))label='室内';
  a.hidden=displayOff||!profile.showLandmarks;a.innerHTML=`<small>${esc(label)}</small><strong>${esc(title)}</strong>`;
+ for(const note of dom('messages').querySelectorAll('[data-stamp]'))if(stampLandmark(note.dataset.stamp))note.remove();
  a.getAnimations?.().forEach(anim=>anim.cancel());a.classList.remove('name-in');void a.offsetWidth;a.classList.add('name-in');
  clearTimeout(landmarkTimer);landmarkTimer=setTimeout(()=>a.hidden=true,3900)
 }
 function guideBrief(k,always=false){
  if(!profile.showTips||displayOff||!dom('walkNote').hidden||!always&&profile.tipRead.includes(k))return;
  const hints={
- welcome:touched?'推摇杆走，滑动看风景。地图里有语音导览。':profile.dynamicLook?'按 WASD 走路，点画面用鼠标看四周，Esc 放开鼠标。按 M 看地图或听导览，按 T 领校园任务。':'按 WASD 走路，按住鼠标拖动看四周。按 M 看地图或听导览，按 T 领校园任务。',
+ welcome:touched?'推摇杆走路，滑动环顾。\n点地图听校园导览。':profile.dynamicLook?'WASD 走路，点击画面环顾\nEsc 释放鼠标\nM 地图与导览　T 校园任务':'WASD 走路，拖动鼠标环顾\nM 地图与导览　T 校园任务',
  fly:touched?'用摇杆移动，按箭头升降。再点落地就能回到地面。':'空格上升，C 下降。'+(profile.toggleRun?'点按 Shift 切换加速':'按住 Shift 加速')+'，F 落地。',
  bike:touched?'用摇杆转向，按住刹车。点下方「下车」回到步行。':'按 W 蹬车，A D 转向。下坡前按住空格刹车，按 B 下车。',
  room:touched?'靠近感兴趣的地方，点屏幕下方的提示。':'按 E 互动，靠近门口可以出门。也可以按 R 直接回到室外。',
@@ -36,7 +51,8 @@ function guideBrief(k,always=false){
  };
  const t=dom('tutorial');if(!hints[k])return;
  const start=touched&&k==='welcome'?btn('day','校园任务','','try-day'):'';
- t.innerHTML=ico('hint',17)+'<span>'+esc(touched?hints[k]:walkHelp(hints[k]))+'</span>'+start+btn('lessTips','知道了','','');
+ const tip=touched?esc(hints[k]):esc(walkHelp(hints[k])).replace(/[A-Z0-9][A-Za-z0-9]*/g,'<kbd>$&</kbd>');
+ t.innerHTML=ico('hint',17)+'<span>'+tip+'</span>'+start+btn('lessTips','知道了','','');
  t.dataset.hint=k;t.hidden=false;if(!profile.tipRead.includes(k))profile.tipRead.push(k);
  clearTimeout(guideTimer);guideTimer=setTimeout(()=>t.hidden=true,k==='welcome'?10400:6100)
 }
@@ -124,14 +140,19 @@ function pageMarkup(key){
 }
 function openPage(key,opts={}){
  if(activeScene!=='walk'||creator||!key)return;
- if(!panelKey)previousFocus=document.activeElement;
+ if(!panelKey){
+  previousFocus=document.activeElement;
+  // After a pointer click, Space belongs to jumping / braking / flight.
+  // Retain a button only when keyboard navigation gave it visible focus.
+  if(previousFocus?.matches?.('button:not(:focus-visible)'))previousFocus=screenCanvas
+ }
  toursUI.dismiss();
  cancelCapture();modulesUI[panelKey]?.unmount?.(key);
  const p=dom('page'),wrapper=dom('panel'),sy=opts.keep?p.scrollTop:0;
  const oldKey=panelKey;panelKey=key;freeMouse.release();hideChat();releaseMotion();
  dom('tutorial').hidden=true;dom('landmark').hidden=true;dom('chatLine').hidden=true;dom('overhead').replaceChildren();
  if(oldKey!==key)soundCue('page');
- let section=({lesson:'school',curriculum:'school',elect:'school',lunch:'trails',restore:'settings',weather:'settings',gestures:'profile',note:'trails',notes:'trails',bus:'trails',tours:'trails',contact:'online',report:'online',transfer:'online',focus:'school',bridgegame:'school',catclub:'cats'})[key]||key;
+ let section=({lesson:'school',curriculum:'school',elect:'school',lunch:'trails',restore:'settings',weather:'scenery',gestures:'profile',note:'trails',notes:'trails',bus:'trails',tours:'trails',contact:'online',report:'online',transfer:'online',focus:'school',bridgegame:'school',catclub:'cats'})[key]||key;
  const tabs=dom('tabs');
  if(!tabs.childElementCount)tabs.innerHTML='<button class="tab-head" data-act="page" data-val="profile">'+campusEmblem+'<strong>云游大工</strong></button>'+
   panelSections.map(([k,name,icon])=>btn('page',name,icon,'',k)).join('')+'<small>凌 水 校 区</small>';
@@ -176,20 +197,22 @@ function renderTools(){
  const tutorial=dom('tutorial');
  if(!tutorial.hidden&&((tutorial.dataset.hint==='bike'&&!p.bike)||(tutorial.dataset.hint==='fly'&&!p.fly)||
    (tutorial.dataset.hint==='welcome'&&(p.bike||p.fly))))tutorial.hidden=true;
- const staff=a.online?(home&&innerWidth>=378?'主世界 ':'')+a.count:
+ const staff=a.online?(home&&innerWidth>660?'主世界 ':'')+a.count:
   a.waiting?'断网':a.state==='retrying'?'重连':a.state==='connecting'?'连接中':a.state==='error'?'未连接':home?'单人':'联机';
  const first=compactBtn('online',staff,'people','O','peopleCount'+(a.online?' live':''));
  const title=touched?'手册':'校园手册';
- dom('utilities').innerHTML=first+(a.online?compactBtn('chat','聊天','chat','↵','chat-quick'):'')+
+ // Keep weather and settings mounted across player-count and travel updates.
+ // A live refresh must not interrupt a tap or steal the keyboard focus.
+ const actions=dom('utilityActions');
+ actions.innerHTML=first+(a.online?compactBtn('chat','聊天','chat','↵','chat-quick'):'')+
   compactBtn('camera','拍照','camera','P','photo-quick')+
   compactBtn('page',title,'book','J','journal','profile')+
-  compactBtn('immersive','沉浸','eye','H','circle-icon')+
-  compactBtn('settings','设置','setting','','circle-icon');
- const peers=dom('utilities').firstElementChild;
+  compactBtn('immersive','沉浸','eye','H','circle-icon');
+ const peers=actions.firstElementChild;
  const status=a.online?(home?'主世界':'房间')+' · '+a.count+' 人在线':a.message;
  peers.setAttribute('aria-label','同学在线 · '+status);
  peers.title=status+(touched?'':'  '+keyName('O'));
- let items=[['map','地图','map','M','mobile-map'],['angle',p.third?'第一人称':'第三人称','eye','V',p.third?'lit':'']];
+ let items=[['map','地图','map','M','mobile-map'],['angle',p.third?'第一人称':'第三人称','viewpoint','V',p.third?'lit':'']];
  if(!indoor){
   if(!p.fly)items.push(['bike',p.bike?'下车':'骑车','bike','B',p.bike?'lit':'']);
   if(p.bike)items.push(['bell',touched?'车铃':'响铃','bell','G','']);
@@ -212,9 +235,14 @@ function renderTools(){
   <span class="steer">${key('A')}${key('D')} 转向</span>
   <span class="brake"><kbd>空格</kbd> 刹车</span>`;
  travel.innerHTML=p.bike?`<span class="velo"><strong id="bikeSpeed">0</strong> km/h</span>${bikeKeys}`:'';
- for(const b of dom('actionbar').querySelectorAll('[data-act=bike],[data-act=bell]')){
-  const hotkey=b.dataset.act==='bike'?'B':'G';
-  if(!touched)b.setAttribute('aria-keyshortcuts',keyName(hotkey))
+ if(!touched){
+  for(const b of dom('hud').querySelectorAll('#actionbar button,#utilities button')){
+   const hotkey=b.querySelector('kbd')?.textContent;
+   if(hotkey)b.setAttribute('aria-keyshortcuts',hotkey==='↵'?'Enter':hotkey)
+  }
+  for(const id of ['minimap','place'])dom(id).setAttribute('aria-keyshortcuts',keyName('M'));
+  dom('backUI').setAttribute('aria-keyshortcuts',keyName('H'));
+  dom('dayGuide').setAttribute('aria-keyshortcuts',keyName('T'))
  }
  const hud=dom('hud');hud.classList.toggle('immersive',displayOff);hud.classList.toggle('isRiding',p.bike);hud.classList.toggle('isTouch',touched);
  hud.classList.toggle('isInside',!!indoor);
@@ -222,7 +250,12 @@ function renderTools(){
  dom('reticle').hidden=!profile.showReticle;
  dom('fpsCounter').hidden=!profile.statsView;
  dom('backUI').hidden=!displayOff;dom('minimap').hidden=!!indoor||!profile.showCompass;
- dom('weather').innerHTML=ico(period<2?'sun':'moon',16)+'<span>'+seasons[season]+' · '+(schoolLight[sunSlot]?.label||periods[period])+'</span>';
+ const weather=dom('weather'),sky=seasons[season]+' · '+(schoolLight[sunSlot]?.label||periods[period]);
+ if(weather.textContent!==sky){
+  weather.innerHTML=ico(period===0?'sun':period===3?'moon':'dusk',19)+'<span>'+esc(sky)+'</span>'+ico('right',13);
+  weather.title='天气 · 切换季节、天色和校园取景地';
+  weather.setAttribute('aria-label',sky+'，'+weather.title)
+ }
 }
 function updateHUD(force=false){
  if(!finished||activeScene!=='walk'||mode||panelKey||creator)return;
@@ -234,7 +267,7 @@ function updateHUD(force=false){
  if(force||overlayStamp!==tag){renderTools();overlayStamp=tag}
  if(!indoor&&!p.fly){
   const near=closestStop(p.x,p.z);
-  if(near.d<min(8.8,near.s.id==='ginkgo'?5.7:8.3)&&abs(p.floor-floorAt(near.s.x,near.s.z))<2.87){
+  if(near.d<visitRadius(near.s)&&abs(p.floor-floorAt(near.s.x,near.s.z))<2.87){
    visitStop(near.s.id);
    if(profile.audio&&audioUp&&p.grounded&&p.speed>.23&&freeWalkMusic())
     soundscape.landmark(near.s.id,night,elapsed)

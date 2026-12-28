@@ -8,6 +8,40 @@ function* secondaryBlocks(B){
  const brick=['#b8745b','#ad614f','#b5775d','#a56854','#985c4c'];
  const concrete=['#b5b3a7','#acb0ae','#bbbdb8','#c6c5be'];
  const ip=new Set([277568583,544330659,1381605755,1381605740,300180522,1381605738,1381605744,1381605761,1381605724]);
+ // Same opening proportions as the four facade materials. Keep the first
+ // physical sill just below the painted frame, even on a sloping street.
+ const sillW=[.692,.744,.998,.626],sillY=[.215,.207,.148,.194];
+ function lowerStoreys(f,len,bays,pitch,floors,style,named,entrance){
+  const stride=len/bays,old=forcedLOD,brown=style===3;
+  const stone=brown?'#d3c4aa':'#c4c5bd',pipe=brown?'#7a6358':'#788381';
+  forcedLOD=2;
+  const sill=pitch*sillY[style]-.052;
+  for(let j=0;j<bays;j++){
+   const x=stride*(j+.5-bays/2),g=f.g(x,.3);
+   const byDoor=entrance>0&&Math.abs(x)<entrance+stride*sillW[style]*.5;
+   if(!byDoor&&style!==2&&sill>g+.168)f.box(x,sill,.102,stride*sillW[style],.115,.297,stone);
+   if(named&&floors>2&&style!==2&&sill+pitch>g+.168&&(!byDoor||sill+pitch>f.g(0,0)+4.22))
+    f.box(x,sill+pitch,.098,stride*sillW[style],.106,.281,stone);
+   if(!byDoor&&g< -1.21&&j%2===0){
+    // The vents and bed joints break up the tall exposed downhill plinth.
+    const y=Math.max(g+.533,-1.226);
+    f.box(x,y,.052,1.062,.44,.127,'#505a5a');
+    for(const a of [-.127,0,.127])f.box(x,y+a,.127,1.035,.042,.053,'#9a9c93');
+    f.box(x,y-.274,.082,1.22,.102,.276,stone);
+   }
+  }
+  if(style===2)for(let i=0;i<Math.min(floors,2);i++)f.box(0,sill+i*pitch,.162,len,.123,.321,stone);
+  // Fall pipes are offset from the corner pilasters and run all the way
+  // down to the local grade. Use one per short face and two on long walls.
+  if(named&&len>13)for(const s of len>42?[-1,1]:[1]){
+   const x=s*(len*.5-.316),g=f.g(x,.421),top=pitch*floors-.194;
+   f.box(x,(top+g)*.5,.218,.116,top-g,.126,pipe);
+   f.box(x,g+.277,.237,.168,.618,.186,'#5b6360');
+   f.box(x,g+.11,.377,.165,.159,.291,pipe);
+   for(let j=0;j<3;j++)f.box(x,g+.764+(top-g-1.584)*j*.5,.183,.163,.062,.264,'#969890');
+  }
+  forcedLOD=old;
+ }
  let doors=0,done=0;
  for(let info of world.buildings){
   if(!(++done%32))yield done/world.buildings.length;
@@ -27,7 +61,7 @@ function* secondaryBlocks(B){
   // Consume the same per-roof samples even when the surveyed building
   // below provides its own roof. This keeps the rest of campus deterministic.
   const plantCount=min(bb.w,bb.d)>9&&c?clamp(floor((bb.w*bb.d)/482),1,6):0;
-  if(info.quad||(typeof eastBuilding==='function'&&eastBuilding(B,info,bb))||
+  if(info.quad||info.research||(typeof eastBuilding==='function'&&eastBuilding(B,info,bb))||
      (typeof northBuilding==='function'&&northBuilding(B,info,bb))||
      (typeof lakesideBuilding==='function'&&lakesideBuilding(B,info,bb))||
      (typeof academicBuilding==='function'&&academicBuilding(B,info,bb))){
@@ -44,7 +78,7 @@ function* secondaryBlocks(B){
    B.face(a,roofColor,'roof');
   }
   let area=0;for(let i=0;i<p.length;i++){let a=p[i],b=p[(i+1)%p.length];area+=a[0]*b[1]-a[1]*b[0]}
-  const edges=[];
+  const edges=[],details=[];
   for(let i=0;i<p.length;i++){
    let a=p[i],b=p[(i+1)%p.length];if(area>0)[a,b]=[b,a];
    let dx=b[0]-a[0],dz=b[1]-a[1],len=hypot(dx,dz);if(len<.045)continue;
@@ -64,7 +98,9 @@ function* secondaryBlocks(B){
      if(isRoad(cx+sx*v,cz+sz*v,.3)){flag=30-v;break}
     }
     let valid=!inPoly(cx+sx*3,cz+sz*3,p)&&!overlaps(objects,cx+sx*4,cz+sz*4,1);
-    if(valid)edges.push({front,cx,cz,yaw,len,flag,sc:flag+min(24,len*.5)+sz*3});
+    const edge={front,cx,cz,yaw,len,nBays,sc:flag+min(24,len*.5)+sz*3};
+    if(valid)edges.push(edge);
+    details.push(edge);
     if(!lab&&nBays>=3){
      for(let j=0;j<=nBays;j+=dorm?2:3){
       front.box((j-nBays/2)*stride,h*.49,.062,.22,h*.98,.178,red?'#944d40':'#e6ddcc',0,red?'brick':'stone')
@@ -89,21 +125,37 @@ function* secondaryBlocks(B){
   B.barrier(p);
   if(!c)continue;
   const edge=edges.sort((a,b)=>b.sc-a.sc)[0];
-  if(edge&&n){
+  const entranceWidth=edge&&n?clamp(edge.len*.38,3.32,lab?9.4:dorm?5.2:7):0;
+  for(const s of details)lowerStoreys(s.front,s.len,s.nBays,h/l,l,variant,!!n,s===edge?entranceWidth*.5:0);
+  if(entranceWidth){
    let {front:f,cx,cz,len,yaw}=edge;
-   let width=clamp(len*.38,3.32,lab?9.4:dorm?5.2:7);
+   const width=entranceWidth,trim=dorm?'#345061':red?'#734637':'#485d65';
    let g=terrain(cx,cz)-base;
-   f.box(0,g+1.53,.183,width,3.15,.52,'#4e5652',0,'metal');
-   for(let j=0;j<4;j++)f.box((j-1.5)*width*.234,g+1.39,.486,width*.216,2.56,.056,'#547684',0,'glass');
-   f.box(0,g+2.75,.55,width+.25,.132,.127,'#dce2df');
-   f.box(0,g+3.42,1.056,width+.76,.291,2.44,'#c4c0b5');
-   f.box(0,g+3.78,2.205,width+.8,.66,.198,dorm?'#315063':red?'#6f3d34':'#546775');
-   for(const s of [-1,1]){
-    f.box((width*.499)*s,g+1.51,.435,.201,3.28,.38,'#d7d3c9');
-    f.rod([s*.082,g+.88,.592],[s*.082,g+1.58,.592],.024,'#e6ddd1');
+   const count=width>7?8:width>5.3?6:4,pitch=(width-.42)/count;
+   const low=Math.min(f.g(width*.5,.38),f.g(-width*.5,.38),g)-.28;
+   f.box(0,(g+3.29+low)/2,.183,width,g+3.29-low,.52,'#4e5652',0,'metal');
+   for(let j=0;j<count;j++){
+    const x=(j+.5-count/2)*pitch;
+    f.box(x,g+1.251,.486,pitch-.073,2.315,.068,'#3d6172',0,'glass');
+    f.box(x,g+2.867,.486,pitch-.073,.653,.068,'#5a7580',0,'glass');
+    f.box(x,g+1.097,.553,pitch-.069,.08,.019,'#c0bdb4');
+    f.box(x,g+.134,.545,pitch-.069,.152,.067,'#939d9c');
    }
+   f.box(0,g+2.468,.54,width+.233,.116,.121,'#c9d0ca');
+   f.box(0,g+3.393,1.073,width+.656,.273,2.437,'#c4c0b5');
+   f.box(0,g+3.754,2.205,width+.8,.671,.21,trim);
+   f.box(0,g+4.106,2.21,width+.918,.062,.303,'#d7d5c9');
+   for(const s of [-1,1]){
+    const x=s*width*.493;
+    f.box(x,(g+3.25+low)*.5,.394,.293,g+3.25-low,.384,'#d7d3c9');
+    f.box(x,f.g(x,.415)+.236,.37,.393,.571,.484,'#928b80');
+    f.box(s*width*.272,g+3.238,1.592,.876,.044,.174,'#ffe2b6',0,'lit');
+    f.rod([s*.135,g+.771,.641],[s*.135,g+1.554,.641],.022,'#dddaca');
+    for(const y of [.808,1.518])f.box(s*.135,g+y,.579,.055,.051,.129,'#c7c4b7',0,'metal');
+   }
+   f.block(0,.238,width+.18,.522);
    let label=n.replace(/^大连理工大学/,'').replace(/^大工/,'');
-   f.sign(0,g+3.78,2.324,min(width+.32,max(2.56,label.length*.48)),.495,label,'#fff6dc',null,0,'kai');
+   f.sign(0,g+3.754,2.333,min(width+.32,max(1.46,label.length*.48)),.495,label,'#fff6dc',null,0,'kai');
    let road;
    for(let i=3;i<22;i++){
     let [x,z]=f.pt(0,i);if(isRoad(x,z,.38)){road=i;break}
@@ -113,7 +165,7 @@ function* secondaryBlocks(B){
    if(id===1384290170)B.path([f.pt(0,.3),[402.91,-369.05],[404.99,-373.5],[404.46,-388.52]],3.71,'paving');
    else f.path([[0,.3],[0,road||4.2]],width+.21,'paving');
    doors++;
-   if(label.length<=11&&len>13)f.sign(width*.5+.92,g+1.96,.218,1.1,.636,dorm?label.replace('西山','').replace('北山',''):String(100+(id%73)),'#ffffff','#215080');
+   if(dorm&&label.length<=11&&len>13)f.sign(width*.5+.92,g+1.96,.218,1.1,.636,label.replace('西山','').replace('北山',''),'#ffffff','#215080');
    f.light(0,g+3,1.62,.87);
    info.door=f.pt(0,4);info.face=yaw;
   }
@@ -121,7 +173,7 @@ function* secondaryBlocks(B){
    forcedLOD=1;
    for(let j=0;j<plantCount;j++){
     let x=bb.x+bb.w*(r()-.5)*.73,z=bb.z+bb.d*(r()-.5)*.73;
-    if(!inPoly(x,z,p))continue;
+    if(!rectAt(x,z,3.83,2.48).every(q=>inPoly(...q,p)))continue;
     B.box(x,roof+.463,z,3.58,.98,2.13,'#bdbbb3');B.box(x,roof+1.005,z,3.76,.15,2.4,'#d9d7c9');
     for(let s of [-.85,.85])B.cyl(x+s,roof+1.13,z,.59,.59,.083,'#424c4a',10,'metal');
    }forcedLOD=0

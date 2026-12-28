@@ -81,6 +81,7 @@ function* assembleShilin(B){
       f.rod([s*.188,.814,.179],[s*.188,1.67,.179],.027,'#c4c7c0');
     }
     f.box(0,.092,.157,w,.184,.24,'#8c8c83',0,'metal');
+    f.block(0,.157,w,.24);
   }
   function shadeTree(x,z,h,type='decid'){
     if(isRoad(x,z,.86)||!B.free(x,z,.76)||planting.at(x,z).some(p=>dist2(x,z,p.x,p.z)<14))return;
@@ -185,9 +186,16 @@ function* assembleShilin(B){
           const x=(col+.5-n*.5)*pw,slit=i===1||i===5;
           if(slit)face(f,x,.417,.029,pw*.693,h-.9,'#7c807d');
           for(let row=0;row<5;row++)glazing(f,x,.862+pitch*row,.062,pw*.641,2.083,col,row,slit);
-          if(i===1||i===7)f.box(x-pw*.5,h*.5,.17,.577,h,.488,chalk);
+          if(i===1||i===7){
+            f.box(x-pw*.5,h*.5,.17,.577,h,.488,chalk);
+            f.block(x-pw*.5,.17,.577,.488);
+          }
         }
-        for(const s of pair)f.box(s*(w*.5-1.029),h*.5,.18,2.082,h+.21,.637,limestone);
+        for(const s of pair){
+          const x=s*(w*.5-1.029);
+          f.box(x,h*.5,.18,2.082,h+.21,.637,limestone);
+          f.block(x,.18,2.082,.637);
+        }
       }
       f.box(0,h+.081,.064,w+.25,.32,.584,limestone);
       if(i!==2)f.box(w*.5-.505,h*.5,.137,.113,h,.123,'#aaa99d',0,'metal');
@@ -219,6 +227,7 @@ function* assembleShilin(B){
         for(const s of pair){
           const a=f.frame((w*.5-.441)*s,.186);
           a.box(0,top*.5,0,.344,top,.419,'#e2e2d4');
+          a.block(0,0,.344,.419);
           air(f,s*w*.3,s<0?pitch*2+.45:pitch*3+.45,.095);
         }
         if(!i){
@@ -266,6 +275,7 @@ function* assembleShilin(B){
       hall.block(s*4.298,4.513,.653,.673);
       hall.box(s*4.298,.187,4.513,.778,1.108,.775,'#807a6c');
       hall.box(s*3.217,1.75,.227,.735,4.041,.593,'#d4d3cd');
+      hall.block(s*3.217,.227,.735,.593);
     }
     hall.box(0,3.638,-6.247,half*2,.224,12.521,'#aaa79a');
     hall.box(0,3.783,2.649,10.49,.449,5.75,'#555953',0,'roof');
@@ -289,6 +299,7 @@ function* assembleShilin(B){
     const walk=B.frame(21.28,-600.72,-.015);
     const side=walk.frame(0,.022,PI,12.535);
     side.box(0,1.647,.163,4.108,4.259,.381,'#b3b3aa');
+    side.block(0,.163,4.108,.381);
     doors(side.frame(0,.372),3.157,2.827);
     side.box(0,3.113,.658,4.205,.181,1.536,'#717775',0,'metal');
     steps(side.frame(0,.511),3.566,.809,0,2);
@@ -349,10 +360,13 @@ function* assembleShilin(B){
           for(let j=0;j<7;j++)f.box(left+width*j/6,h-.152,.879,.37,.965,1.47,'#b4b1a5');
           const u=w*.5;
           f.box(u-12.378,h/2,.241,5.996,h+.59,.638,'#e5e3d8');
+          f.block(u-12.378,.241,5.996,.638);
           f.box(u-8.737,h/2,.129,3.42,h,.237,'#27383d',0,'glass');
           for(let k=1;k<6;k++)f.box(u-8.737,k*pitch+.202,.324,3.48,.426,.221,'#c6c5bb');
           f.box(u-4.68,h/2,.53,6.995,h,1.192,'#ada18b');
           f.box(u-.659,h/2,.321,1.53,h+1.39,1.114,chalk);
+          f.block(u-4.68,.53,6.995,1.192);
+          f.block(u-.659,.321,1.53,1.114);
           f.box(u-3.911,h+1.677,-3.813,7.89,3.53,7.69,'#d9d7cb');
           for(const s of pair)face(f,u-3.3+s*1.114,h+.428,.06,.696,1.763,'#52595a','glass');
           // One oblique panel per row with fine metallic dividers, on a low frame.
@@ -368,6 +382,7 @@ function* assembleShilin(B){
           const x=right-10.07;
           face(f,x,0,.039,20.16,2*pitch,'#405258','glass');
           for(let j=-4;j<=4;j++)f.box(x+2.295*j,pitch,.208,.143,2*pitch,.282,'#b7b7aa',0,'metal');
+          f.block(x,.173,20.16,.352);
           f.box(x,pitch+.132,.243,20.12,.256,.32,'#dfdcd1');
           const a=f.frame(x,.309,0,f.g(x,.33)+.314);
           doors(a,4.418,3.126);
@@ -375,6 +390,7 @@ function* assembleShilin(B){
           a.box(0,3.263,1.216,10.91,.231,3.177,'#61635d',0,'metal');
           a.sign(0,4.714,.079,3.48,.816,'海 映 楼','#f6f4e6',null,0,'kai');
           plaque(a,-3.662,1.714,.188,'分析测试中心',2.218);
+          a.block(-3.662,.188,2.218,.066);
           a.light(0,3.068,2.314,1.539);
           info.door=a.pt(0,1.791);info.face=a.a;
         }
@@ -596,6 +612,7 @@ function* assembleShilin(B){
     for(const s of pair){
       const x=1.098+s*3.943;
       front.box(x,3.656,.149,.271,7.973,.451,'#b9715d',0,'brick');
+      front.block(x,.149,.271,.451);
       front.box(x,7.689,.149,.309,.125,.487,'#c6a48c');
     }
     front.ground(rectAt(0,3.721,21.26,7.849),'squaretile');
@@ -666,8 +683,10 @@ function* assembleShilin(B){
     tower.box(-4.213,3*pitch+2.853,1.348,6.493,.195,6.164,'#7b7f79',0,'roof');
     for(const s of pair){
       mid.box(s*6.99,1.949,.211,5.352,3.855,.257,'#c7c4b7');
+      mid.block(s*6.99,.211,5.352,.257);
       glazing(mid,s*6.99,.85,.36,3.465,2.352,s+2,0);
       mid.box(s*3.733,1.736,.398,.416,4.58,.848,charcoal,0,'metal');
+      mid.block(s*3.733,.398,.416,.848);
     }
     mid.box(0,2.089,.126,7.137,4.193,.159,'#848a7d');
     for(const s of pair)glazing(mid,s*1.964,4.665,.043,2.558,2.129,s+2,1);

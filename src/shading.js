@@ -13,7 +13,9 @@ function devicePreferences(){
 const deviceBoot=devicePreferences();
 const tinyDevice=rescueBoot||typeof navigator!=='undefined'&&navigator.deviceMemory>0&&navigator.deviceMemory<=2;
 const smoothEdges=!tinyDevice&&deviceBoot.aa;
-const renderer=new T.WebGLRenderer({canvas:screenCanvas,antialias:smoothEdges,powerPreference:tinyDevice?'default':'high-performance',alpha:false,preserveDrawingBuffer:false});
+// Preserve the real drawing buffer while the very first frame is submitted
+// in bounded batches. The optional lens pass reuses the resolved colour.
+const renderer=new T.WebGLRenderer({canvas:screenCanvas,antialias:smoothEdges,powerPreference:'default',alpha:false,stencil:false,preserveDrawingBuffer:true});
 renderer.outputColorSpace=T.SRGBColorSpace;
 renderer.autoClear=true;
 const maxTex=renderer.capabilities.maxTextureSize;
@@ -44,32 +46,77 @@ reg('uShadowPitch',new T.Vector2(.1,.0017));reg('uSunMap',null);reg('uSunMatrix'
 reg('uMirrorMap',null);reg('uMirrorMatrix',mat4());reg('uMirrorOn',0);
 reg('uPavilionRoof',new T.Vector4(0,0,0,0));reg('uPavilionAxis',new T.Vector2(1,0));
 reg('uHallRoof',new T.Vector4(0,-1e4,0,0));reg('uHallAxis',new T.Vector4(1,0,0,0));
+reg('uBochuanRoof',new T.Vector4(0,0,-1e4,-1e4));
+reg('uLingxiRoof',new T.Vector4(0,0,-1e4,0));
+reg('uTrainingFrame',new T.Vector4(-1e4,-1e4,1,0));
+if(typeof snowTracks!=='undefined')snowTracks.bind(reg);
 // The street atlas contains the diffuse pools from all 3,000+ fixtures.
 // Add direction at nearby doors, kerbs and handrails from just four lamps.
 // Cache a larger neighbourhood so a refresh cannot drop any active source.
 const porchLights=(()=>{
  const sites=reg('uLampSite',Array.from({length:4},()=>new T.Vector4(0,0,0,1))).value;
  const tones=reg('uLampTone',Array.from({length:4},()=>new T.Vector4(0,0,0,0))).value;
+ // A wet road shows the image of a high lamp much nearer to the observer
+ // than the lamp post. Select fixtures independently of the doorway lights.
+ const streaks=reg('uRoadLight',Array.from({length:8},()=>new T.Vector4())).value;
+ const amber=reg('uRoadTint',Array.from({length:8},()=>new T.Vector4())).value;
+ const high=[],look=V3();
  const close=[];
  let cx=1e5,cz=1e5;
  function gather(p){
-  cx=p.x;cz=p.z;close.length=0;
+  cx=p.x;cz=p.z;close.length=high.length=0;
   for(const g of glows){
    const x=g[0],z=g[2];
-   if(dist2(cx,cz,x,z)>35*35)continue;
+   const distance=dist2(cx,cz,x,z);
+   if(distance>90*90)continue;
    const y=g[1],h=y-terrain(x,z),r=g[3];
+   if(h>2.2&&h<13.5&&r>1.14){
+    const colour=rgb(g[4]);
+    high.push({x,z,h,r,colour,weight:0})
+   }
+   if(distance>35*35)continue;
    if(h<.04||h>12.6||!Number.isFinite(x+y+z+r))continue;
    const range=clamp(h*1.29+2.7*r,2.45,16);
    close.push({x,y,z,h,inv:1/(range*range),weight:.413+.114*min(r,2.2),
     tint:rgb(g[4]),rank:0,cost:max(0.,1.23-r)*1.8})
   }
  }
+ function reflections(p){
+  for(const tint of amber)tint.w=0;
+  if(season!==3||!high.length)return;
+  const eye=p.y-terrain(p.x,p.z);
+  if(eye<.35||eye>7.8)return;
+  camera.getWorldDirection(look);
+  for(const a of high){
+   const x=a.x-p.x,z=a.z-p.z;
+   const d=a.d=hypot(x,z);
+   const front=(look.x*x+look.z*z)/max(.1,d);
+   a.weight=smooth((front+.11)/.67)*smooth((80-d)/31)*smooth((d-1)/6)*
+    clamp(.18+.29*a.r,.37,1)/(1+.00072*d*d)
+  }
+  high.sort((a,b)=>b.weight-a.weight);
+  const tail=high[8]?.weight||0;
+  for(let i=0;i<min(8,high.length);i++){
+   const a=high[i],q=a.weight-tail;
+   if(q<.0001)break;
+   const d=a.d,span=d*eye/(eye+a.h);
+   // Project onto the local road plane. Position and width stay in world
+   // metres so the reflected stripe can be crossed and seen from the side.
+   const u=(a.x-p.x)/d,v=(a.z-p.z)/d;
+   streaks[i].set(p.x+u*span,p.z+v*span,u,v);
+   const c=a.colour;
+   amber[i].set(c[0]/255,c[1]/255,c[2]/255,
+    sqrt(a.weight)*smooth(q/.085)*smooth((7.8-eye)/4.2))
+  }
+ }
  function update(p){
   if(quality===0||visualOptions.conserve||indoor||night<.01){
    if(tones[0].x)for(const t of tones)t.set(0,0,0,0);
+   if(amber[0].w)for(const t of amber)t.w=0;
    return
   }
   if(dist2(cx,cz,p.x,p.z)>8*8)gather(p);
+  reflections(p);
   for(const a of close)a.rank=sqrt(dist2(a.x,a.z,p.x,p.z)+(p.y-a.y)**2)+a.cost;
   close.sort((a,b)=>a.rank-b.rank);
   // Both candidates fade to zero as their ranks meet at the last slot.
@@ -85,7 +132,28 @@ const porchLights=(()=>{
  }
  return {update}
 })();
-const makeShader=(vs,fs,opts={})=>new T.ShaderMaterial({vertexShader:vs,fragmentShader:fs,uniforms,side:T.DoubleSide,...opts});
+// The large campus shaders already return display colours. They have no
+// Three fog, lighting or output-transform chunks. Declare their inputs
+// explicitly so the screen and mirror can share one WebGL 2 program.
+// ShaderMaterial would compile the same code again on the first lake visit.
+function makeShader(vs,fs,opts={},layout=''){
+ const base={vertexShader:vs,fragmentShader:fs,uniforms,side:T.DoubleSide,...opts};
+ if(!layout||!renderer.capabilities.isWebGL2||!T.RawShaderMaterial)return new T.ShaderMaterial(base);
+ const instanced=layout==='instances'||layout==='traffic';
+ const mat=new T.RawShaderMaterial({...base,glslVersion:T.GLSL3});
+ const precision='precision highp float;\nprecision highp int;\nuniform vec3 cameraPosition;\n#define texture2D texture\n';
+ const header=precision+'#define attribute in\n#define varying out\n'+
+  'uniform mat4 modelMatrix,modelViewMatrix,viewMatrix,projectionMatrix;\n'+
+  'in vec3 position,normal;\nin vec2 uv;\n'+(instanced?'#define USE_INSTANCING\nin mat4 instanceMatrix;\n':'')+
+  (layout==='traffic'?'in vec3 instanceColor;\n':'');
+ const fragment=precision+'#define varying in\nout vec4 finalColor;\n#define gl_FragColor finalColor\n';
+ mat.onBeforeCompile=shader=>{
+  shader.vertexShader=header+shader.vertexShader;
+  shader.fragmentShader=fragment+shader.fragmentShader
+ };
+ mat.customProgramCacheKey=()=>layout;
+ return mat
+}
 function canvasTex(c,repeat=false,aniso=4){
  const t=new T.CanvasTexture(c);if(repeat)t.wrapS=t.wrapT=T.RepeatWrapping;t.anisotropy=min(renderer.capabilities.getMaxAnisotropy(),aniso);return t;
 }
@@ -154,6 +222,13 @@ const daylight=[
  ['#213769','#edbea5','#ffab64','#91a2d2','#b09aa2','#915b50',[-.89,.12,.4],.49,.78],
  ['#07132c','#475a7d','#a6bfff','#7391c2','#405070','#4a4667',[.22,.77,-.56],1,0]
 ];
+// Low south-west winter sun and a cool return from snow instead of bare
+// earth. Retain the clock's night values for the class and crowd schedules.
+const winterEvenings=[null,
+ ['#2b5292','#ffe4c2','#ffb469','#b1cdfa','#c2cbe0','#b0b9d6',[-.791,.241,.549],0,.95],
+ ['#122e6a','#f4b7b1','#ff9659','#99bcfa','#8397c0','#526eae',[-.857,.073,.507],.49,.83],
+ ['#041331','#516f9f','#c3ddff','#8eb4f8','#496396','#375387',[-.84,.384,.564],1,0]
+];
 const seasonalSun=[
  [.53,.91,.68], [.52,1.18,.65], [.54,.756,.724], [.49,.466,.804]
 ];
@@ -170,9 +245,22 @@ const schoolLight=[null,
 ];
 let sunSlot=0;
 const lightKeys=['uZenith','uHorizon','uDirect','uAmbient','uHaze','uGround'];
+function lightCue(){
+ return schoolLight[sunSlot]?.sky||(season===3&&winterEvenings[period])||daylight[period]
+}
 function setLighting(periodValue=period,slot=0){
+ // In deep winter neither the turf atlas nor the autumn leaf map is
+ // sampled. Compile the snowy terrain once, and keep one shared program
+ // for spring, summer and autumn. The other materials keep live seasons.
+ if(typeof terrainMaterial!=='undefined'&&terrainMaterial?.defines){
+  const flags=terrainMaterial.defines,winter=season===3;
+  if(!!flags.WINTER_GROUND!==winter){
+   if(winter)flags.WINTER_GROUND=1;else delete flags.WINTER_GROUND;
+   terrainMaterial.needsUpdate=true
+  }
+ }
  period=periodValue;sunSlot=period===0&&schoolLight[slot]?slot:0;
- const cue=schoolLight[sunSlot],a=cue?.sky||daylight[period];
+ const cue=schoolLight[sunSlot],a=lightCue();
  night=a[7];setU('uNight',night);setU('uSeason',season);setU('uEvening',a[8]);
  for(let i=0;i<6;i++)uniforms[lightKeys[i]].value.copy(colV(a[i]));
  uniforms.uSun.value.set(...(period===0?(cue?.sun||seasonalSun)[season]:a[6])).normalize();
@@ -188,10 +276,10 @@ function setLighting(periodValue=period,slot=0){
 }
 let lightingIndoor=null;
 function lightChanges(){
- let a=schoolLight[sunSlot]?.sky||daylight[period];setU('uIndoor',indoor?1:0);
- hemi.color.set(indoor?'#fff8ee':night===1?'#a2b9f4':night?'#e2dfea':'#fbfbff');
- hemi.groundColor.set(indoor?'#ead7c9':night===1?'#5065a1':'#d5c9bf');
- hemi.intensity=indoor?2.5:2.0-night*.83;
+ const a=lightCue(),snow=season===3&&night>0;setU('uIndoor',indoor?1:0);
+ hemi.color.set(indoor?'#fff8ee':night===1?'#a2b9f4':snow?'#ccdefe':night?'#e2dfea':'#fbfbff');
+ hemi.groundColor.set(indoor?'#ead7c9':snow?a[5]:night===1?'#5065a1':'#d5c9bf');
+ hemi.intensity=indoor?2.5:2.0-night*(snow?.54:.83);
  sunLamp.color.set(indoor?'#fff6ed':a[2]);sunLamp.intensity=indoor?1.16:1.99-night*1.32;
  lightingIndoor=indoor;
 }
@@ -200,6 +288,9 @@ function lightChanges(){
 const sharedGL=`
 uniform sampler2D uGrain, uSunMap, uAO, uStreet;
 uniform float uTime,uNight,uEvening,uSeason,uIndoor,uShadowOn,uTap,uReflection,uClip,uLow;
+#ifdef WINTER_GROUND
+#define uSeason 3.
+#endif
 uniform vec3 uDirect,uAmbient,uGround,uZenith,uHaze,uHorizon,uSun;
 uniform mat4 uSunMatrix;
 uniform vec4 uMapSize;
@@ -207,12 +298,21 @@ uniform vec2 uShadowPitch;
 float hash12(vec2 p){vec3 a=fract(vec3(p.xyx)*vec3(0.1031,0.11369,0.13787));a+=dot(a,a.yzx+19.19);return fract((a.x+a.y)*a.z);}
 float no(vec2 p){return texture2D(uGrain,p*0.001953125).r;}
 vec2 mapUV(vec2 xz){return vec2(0.,1.)+(xz-uMapSize.xy)/uMapSize.zw*vec2(1.,-1.);}
+bool snowDusk(){return uSeason>2.5&&uNight>.01&&uEvening>.5;}
+// At dusk the warm fluorescent and sodium fixtures stand out against
+// skylight on the snow. Keep coloured bridge LEDs and traffic lamps intact.
+vec3 lampSpill(vec3 source){
+ if(uSeason<2.5)return source*uNight;
+ float white=smoothstep(.37,.82,min(source.r,min(source.g,source.b))/max(.001,max(source.r,max(source.g,source.b))));
+ vec3 tint=mix(vec3(1.),vec3(1.238,.99,.713),white);
+ return source*tint*(uNight+.242*uEvening);
+}
 // Street luminaires are baked from their actual in-game mounting points.
 vec3 pavementLight(vec3 p,float height){
  if(uNight<.01||uIndoor>.5||height>12.)return vec3(0.);
  vec2 q=mapUV(p.xz);
  if(min(q.x,q.y)<.0||max(q.x,q.y)>1.)return vec3(0.);
- return texture2D(uStreet,q).rgb*uNight*(1.-smoothstep(1.4,12.,height));
+ return lampSpill(texture2D(uStreet,q).rgb)*(1.-smoothstep(1.4,12.,height));
 }
 uniform vec4 uLampSite[4],uLampTone[4];
 // Short-range direct spill. Downlights illuminate the sill below them.
@@ -233,7 +333,7 @@ vec3 localLight(vec3 p,vec3 n,vec3 viewRay,vec3 albedo,float distanceToEye,float
   float shine=h*h*(.12+.88*h*h)*gloss;
   color+=uLampTone[i].rgb*gain*(albedo*(.09+.91*diffuse)+shine);
  }
- return color*(1.-smoothstep(16.,32.,distanceToEye))*uNight;
+ return lampSpill(color)*(1.-smoothstep(16.,32.,distanceToEye));
 }
 // Receiver-plane filtering. Project the normal onto the tangent plane of
 // the orthographic sun camera, then use the appropriate receiver depth at
@@ -291,6 +391,12 @@ vec3 illuminate(vec3 c,vec3 n,vec3 p,float sh,float ao){
  vec3 amb=(.456+.239*up+.058*warm)*mix(bounce,vec3(1.),.194);
  amb*=1.-.315*uNight;
  vec3 direct=uDirect*(.957+.224*uEvening)*(1.-.858*uNight);
+ if(uSeason>2.5&&uNight>.01){
+  // Snow-lit horizontal surfaces receive more skylight. A low sun can
+  // still pick out the cornices without turning the entire wall orange.
+  amb*=1.+.275*uNight*(.33+.67*up);
+  if(snowDusk())direct*=.58;
+ }
  float exposure=sun*sh*mix(.58,1.,ao);
  // A small diffuse return from sunlit paths on the opposite wall.
  amb+=uDirect*(.059*warm+.029*(1.-up))*(1.-uNight)*(.54+.46*sh);
@@ -315,6 +421,15 @@ vec3 air(vec3 col,vec3 p){
  float haze=1.-exp(-max(0.,r-6.)*(.00112+.00046*smoothstep(70.,670.,r)+.00076*uNight+.00037*uEvening+.00072*sun));
  vec3 clouds=mix(uHaze,uHorizon,.20+.47*sun);
  clouds+=vec3(.061,.007,-.048)*sunset*sun;
+ if(snowDusk()){
+  clouds=mix(uHaze,uHorizon,.063+.54*sun);
+  // Cool the distance slightly; shallow mist catches the last rose light
+  // along the road while the top edges of the buildings remain distinct.
+  float low=1.-smoothstep(.015,.148,abs(v.y)/max(r,1.));
+  float veil=low*smoothstep(24.,178.,r);
+  clouds+=vec3(.111,.053,.019)*veil;
+  haze*=.845+.13*smoothstep(90.,315.,r)+.30*veil;
+ }
  // Keep blacks legible under the canopy, with cool open shadows. Neutral
  // concrete stays grey; the warm shift is concentrated in sunlit values.
  vec3 c=clamp(col,0.,1.);
@@ -331,18 +446,29 @@ vec3 skyLight(vec3 ray){
  // direction for the sky, window reflections and the water fallback.
  float falloff=exp(-u*3.31);
  vec3 c=mix(uZenith,uHorizon,falloff);
- float glow=pow(ds,6.)*.111+pow(ds,34.)*.224+pow(ds,105.)*.249;
- c+=uDirect*glow*(1.-uNight*.81);
- float band=exp(-abs(ray.y-.068)*6.32);
- c+=vec3(.236,.066,-.104)*uEvening*band*pow(ds,2.47);
- c+=vec3(.097,.092,.073)*(1.-uNight)*u*(1.-u);
+ if(snowDusk()){
+  // Cold upper air above a belt of rose-coloured backscatter. The
+  // brightest horizon stays to the south-west, including in reflections.
+  float west=ds*ds;
+  vec3 low=mix(vec3(.625,.641,.858),uHorizon,.23+.77*west);
+  c=mix(uZenith,vec3(.253,.473,.827),exp(-2.12*u));
+  c=mix(c,low,exp(-3.39*u*u-2.72*u));
+  c+=vec3(.218,.048,-.161)*exp(-abs(u-.101)*7.6)*(.31+.69*west);
+  c+=vec3(.347,.324,.163)*pow(ds,21.)+vec3(.26,.202,.173)*pow(ds,126.);
+ }else{
+  float glow=pow(ds,6.)*.111+pow(ds,34.)*.224+pow(ds,105.)*.249;
+  c+=uDirect*glow*(1.-uNight*.81);
+  float band=exp(-abs(ray.y-.068)*6.32);
+  c+=vec3(.236,.066,-.104)*uEvening*band*pow(ds,2.47);
+  c+=vec3(.097,.092,.073)*(1.-uNight)*u*(1.-u);
+ }
  return c;
 }
 uniform vec4 uFlow;
 uniform sampler2D uCloud;
 vec2 skyUV(vec3 ray){
  vec2 uv=ray.xz/(1.+max(.0,ray.y));
- return mat2(uFlow.x,uFlow.y,-uFlow.y,uFlow.x)*uv;
+ return mat2(uFlow.x,uFlow.y,-uFlow.y,uFlow.x)*uv*(snowDusk()?.833:1.);
 }
 vec3 cloudColor(vec3 layer,float ds,float y){
  float gain=1./max(.059,layer.g);
@@ -354,11 +480,16 @@ vec3 cloudColor(vec3 layer,float ds,float y){
  vec3 dim=mix(vec3(.049,.072,.136),vec3(.213,.272,.371),.64*bright+.35*ds);
  vec3 puff=mix(dusk,dim,uNight);
  puff+=uDirect*pow(ds,9.)*(.093+.225*(1.-layer.g))*(1.-uNight);
+ if(snowDusk()){
+  vec3 shade=mix(vec3(.315,.354,.597),vec3(.195,.298,.56),smoothstep(.13,.59,y));
+  vec3 lit=mix(vec3(1.04,.603,.672),vec3(1.31,.693,.403),ds*ds);
+  return mix(shade,lit,soft*(.573+.493*ds));
+ }
  return mix(uHorizon,puff,.41+.59*smoothstep(.116,.503,y));
 }
 float cloudAlpha(float coverage,float y){
  float alpha=smoothstep(.056,.924,coverage)*(.49+.51*coverage);
- return alpha*mix(uFlow.w,1.,.43*coverage)*smoothstep(.098,.273,y);
+ return alpha*mix(uFlow.w,1.,.43*coverage)*(snowDusk()?.91*smoothstep(.022,.144,y):smoothstep(.098,.273,y));
 }
 vec3 skyReturn(vec3 ray){
  float ds=max(.0,dot(uSun,ray));
@@ -392,6 +523,33 @@ vec3 leafPalette(vec3 c,float n){
 const skyMat=makeShader(`varying vec3 v;void main(){v=position;vec4 p=projectionMatrix*modelViewMatrix*vec4(position,1.0);gl_Position=p.xyww;}`,
 sharedGL+`
 varying vec3 v;
+
+// Wisps higher than the mapped cumulus, projected onto a sloping sheet.
+// Perspective gathers fine fibres at the horizon without angular seams.
+vec3 winterClouds(vec3 sky,vec3 ray,float sun,float y,float lower){
+ vec2 p=mat2(.694,.72,-.72,.694)*ray.xz*(2.979/(.239+y));
+ p=p*vec2(.78,1.38)+vec2(22.48,39.693)-vec2(.006,.0025)*uTime;
+ vec2 bend=texture2D(uGrain,(p*.458+61.78)*.001953125).gb-.5;
+ p+=bend*1.26;
+ if(uLow<.5&&uReflection<.5){
+  vec2 eddy=texture2D(uGrain,(p*5.13+31.82)*.001953125).gb-.5;
+  p+=(eddy+.37*(texture2D(uGrain,p*.034).bg-.5))*.245;
+ }
+ mat2 winds=mat2(1.691,1.281,-1.281,1.691);
+ float density=.465*no(p);
+ p=winds*p+42.211;
+ density+=.29*no(p);
+ p=winds*p+8.705;
+ density+=.174*no(p);
+ if(uLow<.5&&uReflection<.5)density+=.085*(no(winds*p)-.5);
+ float altitude=smoothstep(.021,.111,y)*(1.-smoothstep(.298,.692,y));
+ float bank=smoothstep(.365,.68,density)*altitude*(1.-.939*lower);
+ vec3 dusk=mix(vec3(.417,.413,.611),vec3(.627,.321,.517),sun*sun);
+ vec3 fringe=mix(vec3(.894,.566,.683),vec3(1.276,.591,.383),sun*sun);
+ float red=(1.-smoothstep(.477,.708,density))*(.79+.281*sun);
+ vec3 cloud=mix(dusk,fringe,red);
+ return mix(sky,cloud,bank*(.57+.23*sun));
+}
 void main(){
  vec3 ray=normalize(v);
  vec3 c=skyLight(ray);
@@ -400,13 +558,26 @@ void main(){
  vec2 uv=skyUV(ray);
  vec2 wind=uv*132.+vec2(.034,.008)*uTime;
  vec2 shear=texture2D(uGrain,wind*.001953125).gb-.5;
+ // Break up the optical depth at billow edges. Keep the day and low-sun
+ // radiance premultiplied when displacing the same sample in all channels.
+ float billow=.0;
+ if(snowDusk()&&uLow<.5&&uReflection<.5){
+  vec3 wisps=texture2D(uGrain,wind*.000772).rgb-.5;
+  vec3 curls=texture2D(uGrain,wind*.00531).rgb-.5;
+  billow=.163*wisps.g+.093*shear.r+.051*curls.g;
+  shear=1.91*shear+4.8*wisps.rb+.917*curls.bg;
+ }
  vec3 layer=texture2D(uCloud,.5+uv*.5+shear*.0017).rgb;
+ layer*=1.+4.*layer.g*(1.-layer.g)*billow;
  float cut=cloudAlpha(layer.g,y);
  if(cut>.002){
   vec3 puff=cloudColor(layer,ds,y);
+  puff*=1.+.229*billow;
   c=mix(c,puff,cut*(.974-.21*uNight));
  }
- if(uLow<.5&&uReflection<.5){
+ if(snowDusk()){
+  c=winterClouds(c,ray,ds,y,cut);
+ }else if(uLow<.5&&uReflection<.5){
   // Fine wind-sheared strands above the lower deck. A warped projection
   // avoids streaks radiating out from a single point near the horizon.
   vec2 jet=mat2(.935,.356,-.356,.935)*uv*vec2(8.8,29.2)-uTime*vec2(.003,.002);
@@ -420,16 +591,30 @@ void main(){
  float radius=length(ray-uSun);
  float moon=1.-smoothstep(.006,.0085,radius);
  float halo=exp(-radius*(24.+15.*uNight))*(.49-.23*uNight);
+ if(uNight>.98&&uSeason>2.5){
+  vec3 east=normalize(cross(uSun,vec3(.0,1.,.0)));
+  vec3 up=cross(east,uSun);
+  vec2 face=vec2(dot(ray,east),dot(ray,up))/.0144;
+  float d=radius/.0144;
+  float edge=max(.025,1.2*fwidth(d));
+  float disk=1.-smoothstep(1.-edge,1.+edge,d);
+  float phase=dot(vec3(face,sqrt(max(.0,1.-dot(face,face)))),vec3(-.597,.169,.784));
+  float maria=no(face*3.4+17.)*.61+no(face*13.+7.)*.39;
+  float moonlight=(.851+.189*maria)*smoothstep(-.13,.06,phase);
+  c=mix(c,mix(vec3(.298,.392,.557),vec3(1.,.965,.863),moonlight),disk*(1.-.84*cut));
+  halo=(.237*exp(-radius*22.)+.086*exp(-radius*5.4))*(1.-.805*disk);
+  moon=.0;
+ }
  c+=mix(vec3(1.,.942,.783),vec3(.85,.95,1.),uNight)*(halo+moon*(1.37-.59*uNight))*(1.-.93*cut);
- if(uNight>.05&&y>.03){
+ if(uNight>.05&&y>.03&&!snowDusk()){
   vec2 s=ray.xz/(y+.43)*381.;
   float star=hash12(floor(s));
-  float light=step(.9953,star)*(1.-smoothstep(.03,.39,length(fract(s)-.5)))*(.51+.246*sin(star*97.+uTime*1.411));
+  float light=step(.9953,star)*(1.-smoothstep(.03,.39,length(fract(s)-.5)))*(.46+.14*sin(star*97.+uTime*.86));
   c+=light*uNight*smoothstep(.05,.36,y)*(1.-cut);
  }
  c+=(hash12(gl_FragCoord.xy)-.5)*.003;
  gl_FragColor=vec4(c,1.);
-}`,{side:T.BackSide,depthWrite:false});
+}`,{side:T.BackSide,depthWrite:false},'sky');
 const sky=new T.Mesh(new T.SphereGeometry(2200,24,12),skyMat);sky.renderOrder=200;sky.frustumCulled=false;scene.add(sky);
 const surfaceVS=`
 attribute vec4 finish;
@@ -463,12 +648,41 @@ void main(){
  vP=(modelMatrix*p).xyz;
  gl_Position=projectionMatrix*viewMatrix*vec4(vP,1.);
 }`;
-// Settling snow and airborne particles share the eaves of the hexagonal
-// pavilion and the projecting roof in front of the main building.
+// Settling snow and airborne particles use the same roof outlines.
 const shelterGL=`
-uniform vec4 uPavilionRoof,uHallRoof,uHallAxis;
+uniform vec4 uPavilionRoof,uHallRoof,uHallAxis,uBochuanRoof,uLingxiRoof;
+uniform vec4 uTrainingFrame;
 uniform vec2 uPavilionAxis;
+vec2 lingxiLocal(vec2 v){
+ float a=uLingxiRoof.w;
+ return mat2(cos(a),sin(a),-sin(a),cos(a))*v;
+}
 float shelterEdge(vec3 p){
+ // Two heights at the north library entrance. The projecting canopy
+ // follows the curved colonnade, the reading atrium has a higher roof.
+ vec2 bc=p.xz-uBochuanRoof.xy;
+ if(abs(bc.x)<14.&&bc.y> -1.4&&bc.y<42.7&&p.y<uBochuanRoof.w){
+  float walk=p.y<uBochuanRoof.z?max(abs(bc.x)-13.76,max(-bc.y-.33-.00472*bc.x*bc.x,bc.y-20.77)):1.;
+  float roof=max(abs(bc.x)-13.2,abs(bc.y-29.083)-13.2);
+  return min(walk,roof);
+ }
+ vec2 lx=p.xz-uLingxiRoof.xy;
+ if(p.y<uLingxiRoof.z&&dot(lx,lx)<169.){
+  vec2 door=lingxiLocal(lx);
+  return max(abs(door.x)-10.98,abs(door.y+1.367)-3.983);
+ }
+ // The open training-hall passage and its western connector meet at
+ // a stepped joint. Treat the shared span as a single continuous roof.
+ vec2 t=p.xz-uTrainingFrame.xy;
+ if(abs(t.x-118.)<67.&&abs(t.y-65.)<25.&&p.y<23.11){
+  vec2 r=vec2(dot(t,uTrainingFrame.zw*vec2(1.,-1.)),dot(t,uTrainingFrame.wz));
+  if(r.y>70.)return max(abs(r.x-138.184)-28.076,abs(r.y-84.8825)-3.2425);
+  if(p.y<(r.x<70.39?21.44:21.51)){
+   float north=max(44.88-r.y,min(r.x-70.48,45.47-r.y));
+   float south=max(r.y-59.101,min(70.39-r.x,r.y-56.94));
+   return max(abs(r.x-117.93)-63.25,max(north,south));
+  }
+ }
  vec3 q=p-uPavilionRoof.xyz;
  if(q.y<0.&&dot(q.xz,q.xz)<uPavilionRoof.w*uPavilionRoof.w){
   vec2 d=abs(vec2(dot(q.xz,uPavilionAxis*vec2(1.,-1.)),dot(q.xz,uPavilionAxis.yx)));
@@ -482,7 +696,9 @@ float shelterEdge(vec3 p){
  }
  return 1.;
 }`;
-const solidMat=makeShader(surfaceVS,sharedGL+shelterGL+`
+// Geometry checks can load these shaders without the play-session track map.
+const snowPathGL=typeof trackGL==='string'?trackGL:'float trackMark(vec3 p,float d){return 0.;}';
+const solidMat=makeShader(surfaceVS,sharedGL+shelterGL+snowPathGL+`
 varying vec4 vC;
 varying vec3 vN,vP;
 varying vec2 vUV;
@@ -498,7 +714,10 @@ void main(){
  vec3 granules=texture2D(uGrain,uv*.116).rgb-.5;
  float grit=granules.r;
  float tint=no(uv*.92+2.45)+.33*no(uv*4.6)-.665;
- float ao=1.,glass=0.,glint=0.,emission=0.;
+ float ao=1.,glass=0.,glint=0.,emission=0.,rebound=0.;
+ #ifndef PLANT_BATCH
+ #ifndef PRIMITIVE
+ // Only polygon batches carry tunnel coordinates or facade grids.
  if(m==38.){
   float s=vUV.x-1.859947,depth=min(s,310.-s);
   float d=vUV.y,shade=smoothstep(-1.76,12.55,depth);
@@ -582,6 +801,13 @@ void main(){
   if(m==22.)bar=min(bar,abs(abs(f.x-.5)-.24));
   glass=(1.-smoothstep(-.017-aa,-.017+aa,b))*smoothstep(.005-aa,.015+aa,bar);
   c=mix(c,pane,glass);st=seed;
+  // Light on the reveal and sill belongs to the same occupied bay. Fade
+  // to its area average once the frame is smaller than a pixel.
+  if(uSeason>2.5&&uNight>.01){
+   float rim=exp(-12.4*max(.0,b));
+   rebound=rim*smoothstep(.32,.526,seed)*(.151-.073*glass)*(.765+.235*uNight);
+   rebound*=1.-smoothstep(.104,.437,aa);
+  }
   ao*=.77+.23*smoothstep(-.06,.015,b);
   ao*=1.-.18*(1.-smoothstep(.016,.065,abs(f.y-(.50-halfH))))*step(k.x,.035);
   // Reveal thickness in bay coordinates. Keep the glazing grid fixed
@@ -610,7 +836,9 @@ void main(){
    c*=1.+detail*(.121*lip*step(k.x,.034)-.159*seam-.177*runs);
    ao*=1.-detail*(.123*reveal+.122*under*step(k.x,.023));
   }
- }else if(m==18.||m==19.){
+ }else
+ #endif
+ if(m==18.||m==19.){
   // Stack-bond facing tiles and the narrow, upright courses over windows.
   // Integrate the 5 mm joints over the pixel footprint. Blend each axis
   // to its mean coverage independently as the courses go subpixel.
@@ -681,14 +909,22 @@ void main(){
   float knot=no(cut*vec2(19.,2.53))+no(cut*vec2(9.,1.12));
   float scale=no(vec2(cut.x*69.+knot*3.5,cut.y*4.21));
   float ridged=no(vec2(cut.x*39.-knot*4.,cut.y*1.9));
+  #ifndef BOX_VIEW
   if(m==15.){
    float patches=no(cut*vec2(5.02,3.67))*.63+no(cut*vec2(18.3,10.8))*.269+.09*scale;
-   vec3 bark=mix(vec3(.33,.312,.259),vec3(.543,.528,.431),smoothstep(.411,.435,patches));
-   bark=mix(bark,vec3(.816,.777,.631),smoothstep(.557,.577,patches));
+   vec3 bark=mix(vec3(.38,.35,.30),vec3(.56,.55,.45),smoothstep(.396,.478,patches));
+   bark=mix(bark,vec3(.79,.75,.61),smoothstep(.544,.618,patches));
    c=mix(bark,c,.248)*(.86+.153*scale+.153*ridged);
   }else if(m==16.)c*=vec3(1.13,.986,.893)*(.615+.3*scale+.284*ridged+.096*knot);
-  else if(c.g>.696)c*=.813+.119*scale+.094*ridged+.061*knot;
+  else
+  #endif
+  if(c.g>.696)c*=.813+.119*scale+.094*ridged+.061*knot;
   else c*=.711+.235*scale+.23*ridged+.078*knot;
+  if(uSeason>2.5){
+   // Pale reflected light reaches even the underside of the forks.
+   c*=vec3(1.061,1.083,1.104)*(.964+.124*ridged);
+   c+=vec3(.031,.041,.061)*(.83+.381*scale);
+  }
   #ifndef BOX_VIEW
   // On the two branch templates the grain follows the branch axis,
   // including near-horizontal arms. Fold the strip at the back seam.
@@ -708,7 +944,12 @@ void main(){
  }
  else if(m==5.||m==17.){glass=1.;if(vPane>-.01)st=vPane;}
  else if(m==6.)emission=.95;
- else if(m==31.||m==35.){
+ #endif
+ #ifndef BOX_VIEW
+ #ifndef PLANT_BATCH
+ else
+ #endif
+ if(m==31.||m==35.){
   // The hydrangea and border flower clusters stay small green buds in
   // spring, bronze seedheads in autumn and dark beneath winter snow.
   if(uSeason<.5)c=vec3(.408,.553,.273);
@@ -730,6 +971,7 @@ void main(){
   }
   c*=.98+.132*no(p.xz*5.37)+.081*granules.y;
  }
+ #endif
  else if(m==8.||m==30.){
   // A single planar grid streaks down the sides of an oval. Fade between
   // the three projections with the actual (inverse scaled) surface normal.
@@ -753,7 +995,20 @@ void main(){
    c*=1.+(surface-.494)*1.036*fade;
    c+=vec3(.103,.124,.038)*smoothstep(.6,.972,surface)*fade;
   }
+  #ifdef PLANT_BATCH
+  if(vUV.x>1.45&&vUV.x<4.5){
+   // Fine, deep-green needles trail from each bent outer edge. The
+   // grain mask is fixed to the branch, also in the lake reflection.
+   vec2 sprig=vec2(vUV.x-3.,vUV.y);
+   vec2 coord=vec2(sprig.x,.927*sprig.y-.26*abs(sprig.x));
+   vec3 ridge=texture2D(uGrain,coord*vec2(.033,.152)+vC.br*2.893).rgb-.5;
+   float limit=max(abs(sprig.x)*.981,abs(sprig.y-.083)*.875);
+   if(limit+.581*ridge.r+.328*ridge.g>.814)discard;
+   c*=.924+.318*ridge.r+.225*ridge.b;
+  }
+  #endif
  }
+ #ifndef PLANT_BATCH
  else if(m==7.&&uIndoor<.5&&n.y>.925&&c.r>.766&&c.g>.576&&ds<66.){
   // Road markings are horizontal, unlike signs and furniture on walls.
   if(abs(p.y-gradeOf(texture2D(uOcc,mapUV(p.xz))))<.46){
@@ -767,6 +1022,7 @@ void main(){
   c*=.974+.115*worn+.171*rubber.b;
   c+=.069*granules.g+.058*rubber.r;
  }
+ #ifndef PRIMITIVE
  else if(m==37.){
   // The walk outside the south gate has a muted, light centre and flush
   // shoulders. Keep the assumed joints faint. Signed lateral distance
@@ -803,8 +1059,16 @@ void main(){
   c+=vec3(.005,.001,-.007)*change*nearPaver+.037*granules.g;
   ao=texture2D(uAO,mapUV(p.xz)).r;
  }
+ #endif
+ #endif
  else if(m==10.){
   c*=.93+.14*no(uv*.55);
+  #ifndef PRIMITIVE
+  // Reed cards reserve the final columns of UV row zero. The dry stems
+  // keep a straw tint above the ice after the green blades have faded.
+  if(vUV.x>240.&&vUV.y<1.&&uSeason>1.5)
+   c=mix(c,vec3(.985,.715,.408)*(.82+.31*tint),uSeason>2.5?.79:.41);
+  #endif
   if(n.y>.927&&c.g>c.r+.054&&ds<53.){
    // Upright artificial turf catches the light in alternating directions.
    vec3 fibre=texture2D(uGrain,uv*vec2(.163,.049)).rgb-.5;
@@ -824,20 +1088,115 @@ void main(){
   c*=1.+(damp+.072*age)*upright*fade;
   ao*=1.-.21*(1.-smoothstep(.0,.28,h))*upright*fade;
  }
- if(uSeason>2.5&&n.y>.64&&m!=5.&&m!=6.&&uIndoor<.5&&m!=7.){
+ bool shrub=m==8.||m==30.||m==31.||m==35.;
+ if(uSeason>2.5&&(n.y>.21||shrub)&&m!=5.&&m!=6.&&uIndoor<.5&&m!=7.){
   // Snow catches on the roof and outer walk. Feather its edge just
   // inside the eaves, keeping the benches and central planks dry.
-  float cover=.82;
+  float flank=n.y+.26*tint+.18*grit;
+  float cover=.875*smoothstep(.549,.855,flank);
+  if(shrub){
+   // A hedge holds a continuous blanket across the clipped tips. Vary
+   // the depth in leaf-sized patches, independent of the facet edges.
+   vec2 cut=vec2(.79*p.x+.615*p.z,p.y-.513*p.x+.657*p.z);
+   vec4 bed=texture2D(uGrain,cut*.0249)-.5;
+   float lobe=.329*bed.r+.185*bed.g;
+   float tip=0.;
+   if(ds<32.&&uLow<.5&&uReflection<.5)
+    tip=(texture2D(uGrain,cut*.581).a-.496)*(1.-smoothstep(13.,32.,ds));
+   float seat=n.y;
+   #ifdef PLANT_BATCH
+   if(vUV.x>4.5){
+    float local=vUV.x-6.;
+    // Dried flower cups expose both sides. The same thin deposit
+    // covers the lip whichever side is being viewed.
+    if(m==31.||m==35.){
+     seat=.586+.327*local+.201*abs(n.y);
+     n=normalize(vec3(n.x,.462+.631*abs(n.y),n.z));
+    }else{
+     seat=local*.982+.249;
+     n=normalize(vec3(.813*n.x,.181*n.y+.755*local+.221,.813*n.z));
+    }
+   }else if(vUV.x>1.45){
+    float rim=max(abs(vUV.x-3.),.738*abs(vUV.y-.092));
+    seat=mix(seat,.582-.531*rim,.629);
+    lobe*=1.798;
+    c=mix(c,vec3(.196,.328,.251),.34);
+   }
+   #endif
+   float cap=seat+lobe+.244*tip+.127*grit;
+   cover=.955*smoothstep(.137,.681,cap);
+   c*=.935+.22*bed.b+.167*tip;
+   c+=vec3(.014,.033,.038)*(1.-cover);
+   n=normalize(n+vec3(.23*bed.x,.248*cover,.22*bed.y));
+  }else if(m==12.||m==15.||m==16.){
+   // A narrow broken shelf of snow follows the real upper side of
+   // each limb, including the long shallow shoulders of the ginkgo.
+   vec2 q=vec2(p.x+.71*p.z,p.y+.543*p.x-.711*p.z);
+   float drift=no(q*6.21)-.5;
+   cover=.955*smoothstep(.208,.546,n.y+.265*drift+.179*grit);
+   n=normalize(n+vec3(.138*drift,.386*cover,.156*grit));
+  }
+  // Wind-scoured patches remain on the steps and elevated walks. On
+  // foliage the broken snow line follows the smaller branches and leaves.
+  float dust=.064*granules.g+.079*tint;
+  if(ds<66.&&uLow<.5&&uReflection<.5){
+   vec2 crust=texture2D(uGrain,p.xz*vec2(.0059,.0073)).gb-.5;
+   dust+=(.124*crust.x+.061*crust.y)*(1.-smoothstep(21.,66.,ds));
+  }
+  if(m==32.||m==33.||m==37.||((m==0.||m==34.)&&p.y-gradeOf(texture2D(uOcc,mapUV(p.xz)))<3.))
+   cover*=.54+.439*smoothstep(-.078,.096,dust);
+  if(m==9.)cover*=.429+.245*smoothstep(-.061,.064,dust);
+  #ifndef PRIMITIVE
+  if(m==10.&&vUV.y>9.5){
+   // The curved deck on Xiuyuan Road is above the DEM. Its UVs follow
+   // the span, with byte rows 10..210 spanning both 4.12 m carriageways.
+   // Align four swept ruts to the same wheel offsets as land.wheelPaths.
+   float side=(vUV.y-110.)*.0412;
+   vec2 rut=texture2D(uGrain,vec2(vUV.x*.0038,side*.013)).rg-.5;
+   float track=abs(abs(abs(side+.061*rut.r)-1.879)-.724);
+   float swept=1.-smoothstep(.09,.379,track+.065*rut.g+.27*dust);
+   float bank=smoothstep(3.35,4.11,abs(side)+.22*rut.r+.8*dust);
+   float snow=.155+.092*rut.g+.68*dust+.54*bank;
+   cover=clamp(snow,.014,.87)*(1.-.915*swept);
+   c*=1.+.138*granules.b+.128*rut.g-.086*swept;
+   glint=.089+.117*swept;
+  }
+  #endif
   float edge=shelterEdge(p);
   if(edge<.06)cover*=smoothstep(-.36,0.,edge+.16*tint+.042*grit);
-  c=mix(c,vec3(.91,.94,.96),cover);
+  float stamped=.0;
+  if(uLow<.5&&uReflection<.5&&n.y>.64&&ds<10.)
+   stamped=trackMark(p,ds)*smoothstep(.013,.31,cover);
+  cover*=1.-.807*stamped;
+  c=mix(c,vec3(.929,.955,.988)*(1.+dust),cover)*(1.-.188*stamped);
+  glint*=1.-.83*cover;
  }
  float sh=dot(n,uSun)>.001||glass>.003?directShadow(p,n):0.;
  vec3 o=illuminate(c,n,p,sh,ao);
+ #ifndef PLANT_BATCH
+ if(m==1.&&uSeason>2.5&&uNight>.01&&ds<245.){
+  vec2 delta=p.xz-uLingxiRoof.xy;
+  if(abs(delta.x)<31.&&abs(delta.y)<70.){
+   // Reflected light on the red brick at the east entrance. The six
+   // reveals in each cheek are paired on the same spacing as lingxi().
+   vec2 wall=lingxiLocal(delta);
+   float h=p.y-uLingxiRoof.z+23.297;
+   float facing=smoothstep(-12.,-2.,wall.y)*(1.-smoothstep(1.4,5.,wall.y));
+   vec3 bay=readingRecess(wall.x,h);
+   float spill=(1.-smoothstep(.36,1.52,bay.x))*(1.-smoothstep(.84,2.05,abs(bay.y)));
+   spill*=.232+.616*smoothstep(.066,.563,bay.z);
+   spill*=smoothstep(2.65,4.12,h)*(1.-smoothstep(22.26,23.24,h));
+   float reveal=exp(-.514*abs(abs(wall.x)-10.98))*(1.-smoothstep(19.,24.,h));
+   float strength=facing*(.68+.32*uNight)*(1.-smoothstep(177.,245.,ds));
+   o+=strength*c*(vec3(.231,.138,.103)+vec3(.248,.24,.123)*(spill+.53*reveal));
+  }
+ }
  if(uIndoor>.5&&uChamber.x>0.&&abs(p.x-uChamber.x)<38.){
   o=roomLight(o,p,n,rd,m);glint=0.;
  }
  if(glass>.003)o=mix(o,glassTone(c,rd,n,p,st)*(.86+.14*sh),glass*.96);
+ #ifndef PRIMITIVE
+ if(rebound>.0)o+=rebound*vec3(1.,.643,.317);
  if(m==17.&&uNight>.01){
   // The sports hall has continuous glazing. Carry the interior galleries
   // and lighting across the mullions, with parallax behind the curtain wall.
@@ -856,11 +1215,14 @@ void main(){
   glow+=vec3(.967,.87,.593)*lamp*.68;
   o=mix(o,glow,.88*uNight);
  }
+ #endif
+ #endif
  if(uNight>.01&&uIndoor<.5&&ds<135.){
   float layer=max(0.,p.y-gradeOf(texture2D(uOcc,mapUV(p.xz))));
   o+=pavementLight(p,layer)*(c*.66+.114)*(.64+.36*n.y)*(1.-smoothstep(96.,135.,ds));
   o+=localLight(p,n,rd,c*(1.-.63*glass),ds,.082+glint*1.28+.65*glass);
  }
+ #ifndef PLANT_BATCH
  if(m==36.){
   // Dark cast bronze in the shade. Diffuse skylight across the upper
   // planes and a warm ground return under the shoulders pick out the
@@ -877,8 +1239,9 @@ void main(){
  }
  if(glint>.0)o+=uDirect*pow(max(0.,dot(reflect(rd,n),uSun)),24.)*sh*glint;
  if(emission>.0)o=mix(o,c*1.2+vec3(.1,.06,.0),.18+.82*uNight);
+ #endif
  gl_FragColor=vec4(air(o,p),1.);
-}`);
+}`,{},'surface');
 
 
 const shapeBank=new Map();
@@ -965,11 +1328,18 @@ function detailParts(o){
  const ids=new Uint32Array(o.count);for(let i=0;i<ids.length;i++)ids[i]=i;
  partition(ids,0);return out
 }
-const closedMaterial=makeShader(surfaceVS,solidMat.fragmentShader,{side:T.FrontSide});
+// Reuse the two existing front-sided programs. PRIMITIVE is also present
+// in the fragment stage, where Three's vertex instancing define is absent.
+// tests/shader_batches.py checks the actual post-assembly finish and UV data.
+const closedMaterial=makeShader(surfaceVS,solidMat.fragmentShader,{side:T.FrontSide,defines:{PRIMITIVE:1}},'instances');
+const reflectedPrimitive=makeShader(surfaceVS,solidMat.fragmentShader,{defines:{PRIMITIVE:1}},'instances');
 // The box batches are axis-aligned in their own local frames. Keep the
 // three faces with positive normals, letting the vertex shader pick the side.
 // Mirrored transforms still use all six. Shadow depth uses full closed solids.
-const viewBoxMaterial=makeShader(surfaceVS,solidMat.fragmentShader,{side:T.FrontSide,defines:{BOX_VIEW:1}});
+const viewBoxMaterial=makeShader(surfaceVS,solidMat.fragmentShader,{side:T.FrontSide,defines:{PRIMITIVE:1,BOX_VIEW:1}},'instances');
+// Open-sided plant clumps use neither window tracing nor interior lighting.
+// Preserve double-sided winding, textured foliage and snow on the canopy.
+const plantMaterial=makeShader(surfaceVS,solidMat.fragmentShader,{defines:{PRIMITIVE:1,PLANT_BATCH:1}},'instances');
 const pairedBoxes=[];
 let boxSides;
 function frontPairs(shape){
@@ -1039,7 +1409,7 @@ async function commitGeometry(checkpoint){
  // Shared static primitives. Only transforms + a packed colour/material occupy instance buffers.
  for(let o of batches.values()){
   if(checkpoint&&!(++done%56))await checkpoint(done/total);
-  const shape=geomOf(o.kind),closed=!o.mirrored&&!o.kind.startsWith('dut-plant-');
+  const shape=geomOf(o.kind),plant=o.kind.startsWith('dut-plant-'),closed=!o.mirrored&&!plant;
   if(!shape.boundingSphere)shape.computeBoundingSphere();
   for(const ids of detailParts(o)){
    const n=ids?ids.length:o.count,g=new T.BufferGeometry();
@@ -1052,7 +1422,7 @@ async function commitGeometry(checkpoint){
    if(paired){g.index=frontPairs(shape);pairedBoxes.push(g)}
    // The builder already populated each matrix in GPU order. Avoid writing
    // a second full set of identities only to overwrite them immediately.
-   const mesh=new T.InstancedMesh(g,paired?viewBoxMaterial:closed?closedMaterial:solidMat,0);
+   const mesh=new T.InstancedMesh(g,paired?viewBoxMaterial:closed?closedMaterial:plant?plantMaterial:reflectedPrimitive,0);
    mesh.instanceMatrix=new T.InstancedBufferAttribute(m,16);
    mesh.count=n;
    if(ids){
@@ -1063,7 +1433,7 @@ async function commitGeometry(checkpoint){
     }
    }
    if(o.cycleRef){o.cycleRef.attr=mesh.instanceMatrix;mesh.userData.borrowable=true}
-   if(o.kind[0]==='o'&&typeof hedgeTips!=='undefined')hedgeTips.record(mesh);
+   if((o.kind[0]==='o'||o.kind==='dut-plant-shrub')&&typeof hedgeTips!=='undefined')hedgeTips.record(mesh);
    batchSphere(mesh);
    staticItem(mesh,o.lod);
    savedMeshes[savedMeshes.length-1].rounded=roundedDetail(o,g)
@@ -1181,13 +1551,53 @@ function fitVisible(pos,isMirror=false){
  }
  list.length=count;
 }
-const lightMeshes=[];
+const lightMeshes=[],windowSpill=[];
+// Read packed glazing once, using the same bay seed as surfaceVS. Ignore
+// vents, thin transoms and interior sets. Bright panes share the lamp
+// buffer. Ground floor windows cast light into the existing street map.
+function litBays(positions,sizes,colours){
+ if(tinyDevice)return;
+ const fract=x=>x-floor(x);
+ for(const {obj} of savedMeshes){
+  if(!obj.isInstancedMesh||obj.material!==viewBoxMaterial)continue;
+  const finish=obj.geometry.attributes.finish.array,t=obj.instanceMatrix.array;
+  for(let i=0;i<obj.count;i++){
+   if(finish[i*4+3]!==5)continue;
+   const j=i*16,x=t[j+12],y=t[j+13],z=t[j+14],h=t[j+5];
+   if(x>1100||h<1.05||h>4.1||t[j+8]**2+t[j+10]**2>.079)continue;
+   const w=hypot(t[j],t[j+2]);
+   if(w<.72||w>4.76)continue;
+   const cell=floor(x*.31+z*.29),storey=floor(y*.26);
+   const a=fract(cell*.1031),b=fract(storey*.11369),c=fract(cell*.13787);
+   const q=a*(b+19.19)+b*(c+19.19)+c*(a+19.19);
+   const seed=fract((a+b+2*q)*(c+q));
+   if(seed<.528)continue;
+   const size=clamp(sqrt(w*h),1.,2.89),white=smooth((fract(seed*6.36)-.27)/.6);
+   positions.push(x,y,z);sizes.push(-size);
+   colours.push(255,round(151+49*white),round(69+84*white));
+   const above=y-terrain(x,z);
+   if(above>1.1&&above<4.53)windowSpill.push(x,z,size)
+  }
+ }
+}
 function bakeStreetLight(){
  if(uniforms.uStreet.value)return;
  const w=compactMaps?896:1280,h=round(w*2200/2560);
  const lights=makeCanvas(w,h),g=projected(lights);
  g.fillStyle='black';g.fillRect(-1500,-1360,2560,2200);
  g.globalCompositeOperation='lighter';
+ if(windowSpill.length){
+  const s=makeCanvas(32),a=s.getContext('2d'),warm=a.createRadialGradient(16,16,0,16,16,16);
+  warm.addColorStop(0,'rgba(255,171,98,.121)');
+  warm.addColorStop(.46,'rgba(255,171,98,.059)');
+  warm.addColorStop(1,'rgba(255,171,98,0)');
+  a.fillStyle=warm;a.fillRect(0,0,32,32);
+  for(let i=0;i<windowSpill.length;i+=3){
+   const r=2.72+windowSpill[i+2]*1.44;
+   g.drawImage(s,windowSpill[i]-r,windowSpill[i+1]-r,2*r,2*r)
+  }
+  windowSpill.length=0
+ }
  for(const [x,y,z,r,col] of glows){
   if(x<-1500||x>1060||z<-1360||z>840||!Number.isFinite(x+y+z+r))continue;
   const height=y-terrain(x,z);
@@ -1206,20 +1616,48 @@ function bakeStreetLight(){
 function createGlows(){
  let a=[],b=[],c=[];
  for(let [x,y,z,r,col] of glows){a.push(x,y,z);b.push(r);c.push(...rgb(col))}
+ const lamps=b.length;
+ litBays(a,b,c);
+ const all=b.length;
  let geo=new T.BufferGeometry();geo.setAttribute('position',new T.Float32BufferAttribute(a,3));geo.setAttribute('strength',new T.Float32BufferAttribute(b,1));geo.setAttribute('hue',new T.Uint8BufferAttribute(c,3,true));
  const mat=makeShader(`
-  attribute float strength;attribute vec3 hue;varying vec3 vHue;uniform float uNight;uniform float uLevel;
+  attribute float strength;attribute vec3 hue;varying vec3 vHue;varying float vWindow;uniform float uNight,uSeason,uLevel;
   void main(){
    vec4 p=modelViewMatrix*vec4(position,1.);
    // Bias toward the eye along the ray. The projected glow stays centred
    // on its bulb, including at the edges of a wide phone camera.
-   p.xyz*=1.-min(.2,.19/max(.15,-p.z));
+   vWindow=step(strength,.0);
+   p.xyz*=1.-min(.2,(.19+.224*vWindow)/max(.15,-p.z));
    float z=max(.15,-p.z);
-   gl_Position=projectionMatrix*p;gl_PointSize=clamp(uLevel*strength*1.8/z,2.,189.);
-   vHue=hue*(.15+uNight*.7)*(1.-smoothstep(90.,280.,z));}
- `,`varying vec3 vHue;void main(){float r=length(gl_PointCoord-.5)*2.;gl_FragColor=vec4(vHue,pow(max(0.,1.-r),3.3));}`,
+   bool frost=uSeason>2.5;
+   gl_Position=projectionMatrix*p;gl_PointSize=clamp(uLevel*strength*(frost?2.83:1.8)/z,2.,199.);
+   if(vWindow>.5){
+    if(z>215.||z<3.){gl_Position=vec4(2.,2.,2.,1.);return;}
+    gl_PointSize=clamp(uLevel*(-strength)*3.26/z,2.,172.);
+    vHue=hue*(.113+.029*uNight)*smoothstep(3.,14.,z)*(1.-smoothstep(97.,215.,z));
+    return;
+   }
+   vHue=hue*(.15+uNight*.7)*(1.-smoothstep(90.,280.,z));
+   if(frost){
+    float neutral=smoothstep(.37,.82,min(hue.r,min(hue.g,hue.b))/max(.001,max(hue.r,max(hue.g,hue.b))));
+    vHue*=mix(vec3(1.),vec3(1.25,1.012,.77),neutral)*(1.34-.22*uNight);
+   }
+  }
+ `,`varying vec3 vHue;varying float vWindow;uniform float uSeason;
+  void main(){
+   float r=length(gl_PointCoord-.5)*2.;
+   float halo=pow(max(0.,1.-r),3.3);
+   if(vWindow>.5)halo=exp(-r*r*5.72)*(1.-smoothstep(.86,1.,r));
+   else if(uSeason>2.5){
+    float core=exp(-r*r*84.);
+    halo=(.74*halo+.32*core+.113*exp(-r*r*3.7))*(1.-smoothstep(.78,1.,r));
+   }
+   gl_FragColor=vec4(vHue,halo);
+  }`,
  {transparent:true,blending:T.AdditiveBlending,depthWrite:false});
- let pts=new T.Points(geo,mat);scene.add(pts);lightMeshes.push(pts)
+ let pts=new T.Points(geo,mat);
+ pts.onBeforeRender=()=>geo.setDrawRange(0,season===3&&quality>0&&!visualOptions.conserve?all:lamps);
+ scene.add(pts);lightMeshes.push(pts)
 }
 // Identical lettering shares one rectangle even if the model repeats it at
 // every entrance. Sort complete rows before rasterizing to cap GPU memory.
@@ -1349,7 +1787,7 @@ async function drawSigns(checkpoint){
     lit=pavement?shade:mix(paint*(1.-uNight*.29),shade,.41-.19*uNight);
    }
    gl_FragColor=vec4(air(lit,vP),weight);
-  }`,{uniforms:{...uniforms,atlas:{value:tex}},transparent:true,side:T.FrontSide});
+  }`,{uniforms:{...uniforms,atlas:{value:tex}},transparent:true,side:T.FrontSide},'signs');
  for(let item of list.values()){
   const g=flatGeom(item.p,null,null,item.uv,item.idx);
   g.setAttribute('inkColor',new T.Uint8BufferAttribute(item.ink,4,true));
@@ -1361,16 +1799,43 @@ let shadowRT,shadowX=1e7,shadowZ=1e7,shadowPreset=-1;
 const sunCam=new T.OrthographicCamera(-115,115,115,-115,1,550);
 sunCam.layers.set(2);
 const shadowMat=new T.MeshDepthMaterial({side:T.DoubleSide,depthPacking:T.BasicDepthPacking,colorWrite:false});
+// Both passes only write depth. Three r160 accepts zero colour outputs on
+// its multiple render target, but may set up draw buffers again on rebind.
+function bindShadowTarget(target){
+ renderer.setRenderTarget(target);
+ if(target.isWebGLMultipleRenderTargets){
+  const gl=renderer.getContext();
+  gl.drawBuffers([gl.NONE]);gl.readBuffer(gl.NONE)
+ }
+}
+function makeShadowTarget(size){
+ function attachDepth(target){
+  const depth=new T.DepthTexture(size,size,T.UnsignedIntType);
+  depth.minFilter=depth.magFilter=T.NearestFilter;
+  target.depthTexture=depth;
+  return target
+ }
+ if(renderer.capabilities.isWebGL2&&T.WebGLMultipleRenderTargets){
+  const gl=renderer.getContext();
+  const target=attachDepth(new T.WebGLMultipleRenderTargets(size,size,0,{depthBuffer:true}));
+  try{
+   bindShadowTarget(target);
+   if(gl.checkFramebufferStatus(gl.FRAMEBUFFER)===gl.FRAMEBUFFER_COMPLETE||gl.isContextLost())return target
+  }finally{renderer.setRenderTarget(null)}
+  target.dispose()
+ }
+ // Compatibility path for a different Three version or incomplete target.
+ return attachDepth(new T.WebGLRenderTarget(size,size,{
+  minFilter:T.NearestFilter,magFilter:T.NearestFilter,
+  format:renderer.capabilities.isWebGL2?T.RedFormat:T.RGBAFormat,depthBuffer:true
+ }))
+}
 function refreshShadow(pos,force=false){
  if(indoor||!visualOptions.shadows){setU('uShadowOn',0);return}
  const size=min(maxTex,visualOptions.shadowLimit||4096,quality===0?1024:quality===2?4096:2048);
  if(!shadowRT||shadowRT.width!==size){
   if(shadowRT)shadowRT.dispose();
-  // Lighting reads only depth. R8 keeps Three's color attachment valid
-  // without reserving a second four-byte 4096² texture on WebGL2.
-  shadowRT=new T.WebGLRenderTarget(size,size,{minFilter:T.NearestFilter,magFilter:T.NearestFilter,
-   format:renderer.capabilities.isWebGL2?T.RedFormat:T.RGBAFormat,depthBuffer:true});
-  shadowRT.depthTexture=new T.DepthTexture(size,size,T.UnsignedIntType);shadowRT.depthTexture.minFilter=shadowRT.depthTexture.magFilter=T.NearestFilter;setU('uTap',1/size);force=true
+  shadowRT=makeShadowTarget(size);setU('uTap',1/size);force=true
  }
  setU('uShadowOn',1);
  const h=pos.y-terrain(pos.x,pos.z),span=h>42?min(560,188+h*.8):quality===2?123:quality===0?73:96;
@@ -1395,7 +1860,7 @@ function refreshShadow(pos,force=false){
  scene.overrideMaterial=shadowMat;
  fullBoxDepth(true);
  try{
-  renderer.setRenderTarget(shadowRT);renderer.render(scene,sunCam);renderer.setRenderTarget(null);
+  bindShadowTarget(shadowRT);renderer.render(scene,sunCam);renderer.setRenderTarget(null);
   if(typeof canopyPass==='function')canopyPass(false);
  }finally{
   fullBoxDepth(false);scene.overrideMaterial=null;renderer.setRenderTarget(null)

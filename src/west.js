@@ -545,6 +545,7 @@ function buildWestChemistry(B,info) {
     const x=9.713+i*1.068;
     f.box(x,1.939,.359,1.007,3.706,.135,ink,0,'metal');
     f.box(x,1.923,.441,.948,3.594,.057,glass,0,'glass');
+    f.block(x,.359,1.007,.23);
     f.box(x,2.637,.48,.993,.092,.043,'#9aafa7',0,'metal');
     f.rod([x+(i%2?-.381:.381),.822,.557],[x+(i%2?-.381:.381),1.688,.557],.021,white,6);
   }
@@ -1532,6 +1533,56 @@ function buildWest(B) {
       }
     }
   }
+  // Each shop occupies four bays beyond the end of the ninth canteen's
+  // ramp. The sill rail stands .916 m proud of the wall, in front of the glass.
+  function serviceWindow(f,w,s){
+    const pitch=(w-1.828)/Math.round(w/1.385),span=4*pitch;
+    // The crossfall puts the two thresholds at different elevations. Tie the
+    // landing to the pavement and cap both signs below the upper floor.
+    const x=s*pitch*10.5,level=f.g(x,1.544)+.115,store=s>0;
+    const q=f.frame(x,.944,0,level),signY=Math.min(3.44,3.852-level),eave=signY-.436;
+    const body=store?'#255d55':'#38566e',light='#f5edd8',rail='#a9b2a8';
+    q.box(0,signY,.022,span,.703,.201,body,0,'metal');
+    q.sign(0,signY,.148,store?2.483:3.644,.537,store?'便利店':'校园生活服务',light);
+    for(const side of both){
+      q.box(0,signY+side*.346,.032,span+.038,.035,.274,rail,0,'metal');
+      q.box(side*span*.5,eave/2-.129,.034,.072,eave+.249,.096,rail,0,'metal');
+    }
+    q.box(0,eave,.22,span+.057,.126,.735,body,0,'metal');
+    q.box(0,eave-.072,.407,span-.293,.035,.073,'#ffe6b7',0,'lit');
+    q.box(0,-.168,.362,2*pitch+.175,.336,.764,'#c5c4ba',0,'granite');
+    q.step(0,.362,2*pitch+.175,.764,0);
+    q.box(0,.007,.654,2*pitch,.012,.023,'#807b71',0,'metal');
+    q.box(0,eave*.5,-.039,2*pitch+.087,eave,.115,iron,0,'metal');
+    for(const side of both){
+      const leaf=q.frame(side*pitch*.5,0);
+      leaf.box(0,eave*.5,.02,pitch-.061,eave-.211,.105,'#35525b',0,'glass');
+      leaf.box(0,1.151,.087,pitch-.043,.067,.034,body,0,'metal');
+      leaf.box(0,.085,.078,pitch-.019,.136,.051,iron,0,'metal');
+      leaf.rod([-side*.089,.912,.154],[-side*.089,1.578,.154],.024,rail,6);
+      for(const y of [.947,1.535])leaf.box(-side*.089,y,.102,.041,.035,.122,rail,0,'metal');
+    }
+    const bay=q.frame(s*pitch*1.5,0);
+    bay.box(0,.98,.043,pitch-.12,2.471,.14,'#263b42',0,'metal');
+    bay.box(0,.266,.101,pitch-.115,.935,.269,body,0,'wood');
+    if(store){
+      for(let i=0;i<3;i++){
+        const y=.749+.461*i;
+        bay.box(0,y,.103,pitch-.163,.049,.268,'#bc956d',0,'wood');
+        for(let j=-2;j<=2;j++){
+          const x=.207*j,c=['#b4674e','#d6aa5c','#4e8f82','#9fa5a4'][(j+2+i)%4];
+          bay.box(x,y+.159,.148,.172,.258,.137,c,0,'flat');
+          bay.box(x,y+.118,.221,.149,.048,.016,light,0,'flat');
+        }
+      }
+    }else{
+      bay.box(0,1.462,.13,1.029,1.299,.067,light,0,'flat');
+      bay.sign(0,1.821,.189,.719,.173,'服务时间',body);
+      for(let i=0;i<4;i++)bay.box(-.058+.041*(i%2),1.584-i*.119,.182,.626+.082*(i%2),.026,.021,rail,0,'flat');
+    }
+    q.block(0,-.318,span,.993);
+    bay.block(0,.119,pitch-.139,.242);
+  }
   function hall(n,e,w,d,levels,title,turn,shop) {
     const q=local(n,e,turn),h=4.664+(levels-1)*4.561;
     plan(q,0,0,w,d,title,levels,'university');
@@ -1582,7 +1633,7 @@ function buildWest(B) {
       a.tree(x,4.915,6.752,s>0?'ginkgo':'cherry');
       a.lamp(s*(w*.5-9.036),4.587,4.119);
       a.bench(s*(w*.5-4.987),6.65);
-      if(shop)a.sign(s*w*.318,3.433,.618,5.102,.803,s>0?'西区便利店':'校园生活服务','#f7eed7','#365167',0,'sans');
+      if(shop)serviceWindow(a,w,s);
     }
     patch(a,0,7.59,12.131,11.783);
     shafts(q.frame(0,-d*.258),4,-w*.348,w*.348,h);

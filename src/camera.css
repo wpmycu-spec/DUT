@@ -296,6 +296,16 @@
 }
 
 .lc-swatches button[data-val="3"] i{border:2px solid #0073bb;box-shadow:inset 0 0 0 2px #fff;background:#0073bb}
+.lc-review .lc-swatches{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:5px 4px}
+.lc-swatches button[data-val="4"] i{background:linear-gradient(135deg,#223d68 64%,#c44231 65%);box-shadow:inset 0 0 0 1px #fff5}
+.lc-swatches button[data-val="5"] i{border-radius:3px;background:linear-gradient(150deg,#a1c5dd 51%,#789586 52%)}
+.lc-paper:has(#lc-caption:disabled) .lc-edit label{opacity:.6}
+#lc-caption:disabled{opacity:.5}
+@media(max-height:500px),(max-width:370px){
+ .lc-review .lc-swatches{grid-template-columns:repeat(6,minmax(0,1fr));gap:2px}
+ .lc-review .lc-swatches button{padding:5px 1px;font-size:12px}
+ .lc-review .lc-swatches button i{display:none}
+}
 @media(max-width:520px),(max-height:490px){
  .lc-swatches{gap:3px}
  .lc-swatches button{padding:6px 2px;gap:3px;font-size:12px}

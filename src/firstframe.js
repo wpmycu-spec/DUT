@@ -1,0 +1,207 @@
+// The full-page poster is independent of WebGL. Prepare the real first
+// camera behind it and pace submissions on GPU completion, not wall time.
+const firstFrame=(()=>{
+ const gl=renderer.capabilities.isWebGL2&&renderer.getContext?.();
+ const enabled=!!(gl&&gl.fenceSync&&renderer.compile);
+ let ready=!enabled,busy=false,failed=false,serial=0,pendingSince=0,foregroundAt=0;
+ const pending=[];
+ let welcome=null,entered=ready;
+ // Submit only the known display-colour programs while the CPU assembles
+ // the campus. No render target, texture, vertex or scene traversal is
+ // needed. Check completion in separate tasks on drivers with KHR support.
+ const compiling=new Set();
+ let warmed=0;
+ function warm(secondary){
+  if(!enabled||gl.isContextLost()||!gl.getExtension('KHR_parallel_shader_compile')||
+     !solidMat.isRawShaderMaterial||!renderer.properties)return;
+  if(!terrainMaterial)terrainMaterial=makeGroundMaterial(!profile.arrived||profile.season===3);
+  const empty=new T.BufferGeometry();
+  function schedule(mat){
+   if(!mat)return;
+   const probe=new T.Mesh(empty,mat);
+   renderer.compile(probe,camera,scene);
+   const program=renderer.properties.get(mat).currentProgram;
+   if(program?.isReady){compiling.add(program);warmed++}
+  }
+  if(secondary){
+   schedule(canopyMaterial);schedule(streams.children[0]?.material);
+   return
+  }
+  for(const mat of [solidMat,viewBoxMaterial,closedMaterial,plantMaterial,skyMat])schedule(mat);
+  // Compile both ground variants before entering the first walk. Restore
+  // the real material defines and leave its selected program current.
+  if(!tinyDevice){
+   const chosen=terrainMaterial.defines;
+   try{
+    terrainMaterial.defines=chosen.WINTER_GROUND?{}:{WINTER_GROUND:1};
+    schedule(terrainMaterial)
+   }finally{terrainMaterial.defines=chosen}
+  }
+  schedule(terrainMaterial)
+ }
+ function whenReady(callback){
+  if(ready)callback();else welcome=callback
+ }
+ function reset(){
+  ++serial;ready=!enabled;busy=failed=false;pending.length=0;pendingSince=0;compiling.clear();warmed=0;
+  dom('preparing').hidden=true
+ }
+ function check(id){
+  if(id!==serial||gl.isContextLost())throw Error('WebGL 2 中断')
+ }
+ function submitted(){
+  if(!enabled||!ready||busy||pending.length>=1||document.hidden)return;
+  const fence=gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE,0);
+  if(fence){pending.push(fence);pendingSince=performance.now()}
+ }
+ function focusChanged(){pendingSince=foregroundAt=performance.now()}
+ function backlog(){
+  if(failed)return true;
+  if(!pending.length)return false;
+  const status=gl.clientWaitSync(pending[0],0,0);
+  if(status===gl.TIMEOUT_EXPIRED&&performance.now()-pendingSince<30000)return true;
+  gl.deleteSync(pending.shift());
+  if(status===gl.WAIT_FAILED||status===gl.TIMEOUT_EXPIRED){
+   if(!gl.isContextLost()){
+    failed=true;
+    window.campusError('画面暂停，显卡长时间未响应。可以用省电模式重新入校。')
+   }
+   return true
+  }
+  return false
+ }
+ function take(dt,opts){
+  if(ready)return false;
+  if(busy||failed||metrics.contextLost)return true;
+  busy=true;
+  const id=++serial;
+  run(dt,opts,id).catch(e=>{
+   if(id!==serial||gl.isContextLost())return;
+   busy=false;failed=true;dom('preparing').hidden=true;
+   console.error(e);
+   window.campusError('图形准备中断 · '+dom('gpuStage').textContent+'\n'+(e.message||e))
+  });
+  return true
+ }
+ async function run(dt,opts,id){
+  const panel=dom('preparing'),start=performance.now();
+  const img=document.querySelector('#winterScenery .current img');
+  if(img)dom('gpuView').src=img.currentSrc||img.src;
+  panel.hidden=false;
+  function stage(label,pct){
+   check(id);
+   put('gpuStage',label);
+   dom('gpuBar').style.width=pct+'%';
+   put('gpuPercent',pct+'%');
+   screenCanvas.dataset.stage=label
+  }
+  const yieldTask=()=>new Promise(resolve=>setTimeout(resolve,4));
+  function guard(time){
+   check(id);
+   if(!document.hidden&&performance.now()-max(time,foregroundAt)>45000)
+    throw Error('等待显卡响应超时，可使用省电重启。')
+  }
+  // A sync may time out several times while Edge compiles a new pipeline.
+  // Poll in separate browser tasks. Never block the UI with finish/readPixels.
+  async function drain(){
+   check(id);
+   const fence=gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE,0);
+   gl.flush();
+   let since=performance.now();
+   try{
+    do{
+     await yieldTask();
+     if(document.hidden)since=performance.now();
+     guard(since);
+     if(!fence)break;
+     const status=gl.clientWaitSync(fence,0,0);
+     if(status===gl.WAIT_FAILED)throw Error('图形队列同步失败');
+     if(status!==gl.TIMEOUT_EXPIRED)break
+    }while(true)
+   }finally{if(fence&&id===serial&&!gl.isContextLost())gl.deleteSync(fence)}
+  }
+  // Keep Three's original transforms, layer tests, frustum, opaque order,
+  // transparency sort and double-sided passes. Only the final calls to
+  // renderBufferDirect are sliced. Do not upload every map and precompile
+  // every shader before the first shadow draw. A previously unused material
+  // can be quite expensive even if it paints only a few pixels.
+  const encountered=new Set();
+  let batches=0,maxCalls=0,maxFaces=0;
+  async function paint(label,begin,end,draw){
+   let first=0,total=0;
+   do{
+    check(id);
+    const startAt=first,old=renderer.renderBufferDirect,clear=renderer.autoClear;
+    let index=0,faces=0,calls=0,stop=false;
+    stage(label,begin+(total?floor((end-begin)*first/total):0));
+    renderer.autoClear=first===0;
+    renderer.renderBufferDirect=function(cam,world,g,mat,o,group){
+     const current=index++;
+     if(current<startAt||stop)return;
+     const available=(g.index||g.attributes.position)?.count||0;
+     const n=max(0,min(available-g.drawRange.start,g.drawRange.count,group?.count??Infinity));
+     const count=o.isInstancedMesh?o.count:g.isInstancedBufferGeometry?g.instanceCount:1;
+     const weight=Math.ceil(n/3)*(Number.isFinite(count)?count:1);
+     const key=mat.id*4+Number(!!o.isInstancedMesh)*2+Number(!!o.instanceColor);
+     const cold=!encountered.has(key)&&mat.isShaderMaterial;
+     if(calls&&(calls>=56||faces+weight>76000||cold)){
+      stop=true;return
+     }
+     old.call(this,cam,world,g,mat,o,group);
+     encountered.add(key);
+     calls++;faces+=weight;first++;
+     if(cold)stop=true
+    };
+    try{draw()}finally{renderer.renderBufferDirect=old;renderer.autoClear=clear}
+    if(total&&index!==total)throw Error('准备场景时视角发生变化');
+    total=index;
+    maxCalls=max(maxCalls,calls);maxFaces=max(maxFaces,faces);batches++;
+    await drain()
+   }while(first<total)
+  }
+  stage('准备校园视野',2);
+  await waitFrame();await yieldTask();check(id);
+  if(!warmed&&finished){warm(false);warm(true)}
+  let since=performance.now();
+  while(compiling.size){
+   if(document.hidden)since=performance.now();
+   guard(since);
+   for(const program of compiling){
+    if(!program.isReady())continue;
+    if(!gl.getProgramParameter(program.program,gl.LINK_STATUS)){
+     check(id);
+     throw Error('显卡未能完成场景编译，请使用省电重启。')
+    }
+    compiling.delete(program)
+   }
+   stage('整理光影与建筑',3+floor(12*(1-compiling.size/max(1,warmed))));
+   if(compiling.size)await new Promise(done=>setTimeout(done,20))
+  }
+  prepareCampusView(dt,opts);
+  const p=camera.position;
+  const water=!indoor&&mirrorTarget(camera);
+  await paint('日影与树影',16,35,()=>refreshShadow(p,true));
+  if(water){
+   await paint('湖面与岸边光色',35,56,()=>updateReflections(true));
+   fitVisible(p)
+  }else if(!indoor)updateReflections(true);
+  stage(season===3?'铺设雪地':'整理草木',water?56:35);
+  updateMeadow(p);hedgeTips.update(p);sky.position.copy(p);
+  await paint('校道与街景',water?57:36,97,()=>campusSight.draw());
+  stage('调整光色',98);
+  campusLens.draw();
+  if(campusLens.active)await drain();
+  const error=gl.getError();
+  if(error!==gl.NO_ERROR)throw Error('WebGL 2 · 0x'+error.toString(16));
+  stage('校园已就绪',100);
+  metrics.prev=metrics.start=metrics.next=0;
+  metrics.cool=performance.now()+2500;
+  console.info('CAMPUS READY',JSON.stringify({ms:round(performance.now()-start),width:screenCanvas.width,height:screenCanvas.height,
+   quality,shadow:shadowRT?.width||0,mirror:mirrorBuffer?.width||0,batches,maxCalls,maxFaces,programs:renderer.info.programs.length}));
+  screenCanvas.dataset.stage='校园漫游';
+  panel.hidden=true;dom("gpuView").removeAttribute("src");ready=true;busy=false;entered=true;
+  if(activeScene==='walk')saveProgress();
+  const show=welcome;welcome=null;show?.()
+ }
+ return {take,reset,warm,submitted,backlog,focusChanged,whenReady,get pendingEntry(){return !entered},get busy(){return busy||failed}}
+})();

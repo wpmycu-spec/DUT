@@ -23,7 +23,9 @@ const cameraUI=(()=>{
   ['暖白','#fff9ec','#153f4d','#56716d','#a04133','#c8b994'],
   ['海蓝','#123e50','#fff6df','#bededc','#efc482','#55818c'],
   ['胭脂','#fff1e9','#753540','#966765','#ac3746','#dcb7a6'],
-  ['校徽','#fffcf5','#163e56','#426982','#a3352c','#b9bcb7']
+  ['校徽','#fffcf5','#163e56','#426982','#a3352c','#b9bcb7'],
+  ['封面','#192e52'],
+  ['原片','#e2e5e6']
  ];
  const capacity=9,roll=[];
  const classSize=30,classActivity='参加南门班照';
@@ -35,7 +37,8 @@ const cameraUI=(()=>{
  let serial=0,chosen=0,draft=null,busy=false,initialized=false;
  const active=()=>mode?.kind==='camera'||mode?.kind==='wed';
  const inStudio=()=>mode?.kind==='wed';
- const suggestion=studio=>innerWidth<innerHeight?(studio?1:3):(studio?0:1);
+ const suggestion=studio=>innerWidth<innerHeight?(studio?1:3):
+  (studio||typeof scenicWalk!=='undefined'&&scenicWalk.active?0:1);
  const inAlbum=()=>typeof panelKey!=='undefined'&&panelKey==='album';
  const selected=id=>roll.find(o=>o.id===Number(id));
  const viewing=()=>inAlbum()?chosen:active()?mode.review:0;
@@ -222,9 +225,13 @@ const cameraUI=(()=>{
   });
  }
  function freeView(m){
-  const p=walker,d=sin(m.yaw),e=-cos(m.yaw),head=p.fly?0:p.bike?1.66:1.66;
+  const p=walker,head=p.fly?0:1.66;
   const y=p.y+head;
-  gaze(p.x,y,p.z,p.x+d,y+Math.tan(m.pitch),p.z+e,zoomed(profile.fov||64));
+  const scenic=typeof scenicWalk!=='undefined'&&scenicWalk.active;
+  const shot=scenic&&scenicWalk.framedLens(camera.aspect);
+  const lens=shot?shot.fov:scenic?fovBase:profile.fov;
+  const yaw=m.yaw+(shot?shot.yaw-p.yaw:0),pitch=m.pitch+(shot?shot.pitch-p.pitch:0);
+  gaze(p.x,y,p.z,p.x+sin(yaw),y+Math.tan(pitch),p.z-cos(yaw),zoomed(lens||64));
   m.actors=[];m.real=[]
  }
  // A short, collision-tested arm, anchored to the player's feet. A narrow
@@ -327,9 +334,77 @@ const cameraUI=(()=>{
   return true
  }
 
+ // Use the vector strokes and the little red seal from the start screen.
+ // Read each local transform, independent of layout and device scale, so
+ // printing still works when the title is hidden or the phone is rotated.
+ function paintTitle(g,x,y,width){
+  const root=document.querySelector('.titleInk h1 svg');
+  if(!root)return;
+  function draw(el,fill,stroke){
+   g.save();
+   const transforms=el.transform?.baseVal;
+   for(let j=0;j<(transforms?.numberOfItems||0);j++){
+    const q=transforms.getItem(j).matrix;
+    g.transform(q.a,q.b,q.c,q.d,q.e,q.f)
+   }
+   fill=el.getAttribute('fill')||fill;stroke=el.getAttribute('stroke')||stroke;
+   if(el.hasAttribute('stroke-width'))g.lineWidth=Number(el.getAttribute('stroke-width'));
+   if(el.localName==='path'){
+    const shape=new Path2D(el.getAttribute('d'));
+    if(fill&&fill!=='none'){g.fillStyle=fill;g.fill(shape)}
+    if(stroke&&stroke!=='none'){g.strokeStyle=stroke;g.stroke(shape)}
+   }
+   for(const child of el.children)draw(child,fill,stroke);
+   g.restore()
+  }
+  g.save();g.translate(x,y);g.rotate(-.046);
+  g.scale(width/root.viewBox.baseVal.width,width/root.viewBox.baseVal.width);
+  g.lineJoin=g.lineCap='round';draw(root,'#fffaf0',null);g.restore()
+ }
+ function coverFrame(item,img){
+  const w=img.width,h=img.height,cv=makeCanvas(w,h);
+  const g=cv.getContext('2d',{alpha:false});g.drawImage(img,0,0,w,h);
+  const tall=w/h<1.1,u=min(w,h),edge=u*.063;
+  const logo=tall?w*.59:w*.324;
+  // Leave the moon and its aureole visible when the night view points
+  // west. The lettering stays in the open sky on the opposite side.
+  const right=!tall&&item.moon&&item.moon[0]<.415&&item.moon[1]<.39;
+  const x=tall?(w-logo)*.5:right?w-edge-logo:edge,y=h*(tall?.092:right?.063:.144);
+  const veil=g.createLinearGradient(right?w:0,0,tall?0:w*(right?.38:.62),tall?h*.45:h*.145);
+  veil.addColorStop(0,'#071731bb');veil.addColorStop(.48,'#0b203858');veil.addColorStop(1,'#0b183000');
+  g.fillStyle=veil;g.fillRect(0,0,w,h);
+  const lower=g.createLinearGradient(0,h,0,h*.695);
+  lower.addColorStop(0,'#05152ee8');lower.addColorStop(.47,'#07162f72');lower.addColorStop(1,'#06153000');
+  g.fillStyle=lower;g.fillRect(0,0,w,h);
+  g.shadowColor='#07132788';g.shadowBlur=u*.014;g.shadowOffsetY=u*.003;
+  paintTitle(g,x,y,logo);
+  const letter=(text,X,Y,px,colour,font,maxWidth,align='left',weight=500)=>{
+   g.fillStyle=colour;g.textAlign=align;g.textBaseline='middle';
+   g.font=weight+' '+round(px)+'px '+font;g.fillText(text,X,Y,maxWidth)
+  };
+  const cream='#ffebbc',white='#fffaf1';
+  const song='"STZhongsong","Songti SC","SimSun",serif',roman='Georgia,"Times New Roman",serif';
+  const cx=x+logo*.48,sub=y+logo*.296;
+  letter('凌 水 校 区     L I N G S H U I   C A M P U S',cx,sub,logo*.035,cream,song,logo*.656,'center',600);
+  g.shadowBlur=g.shadowOffsetY=0;
+  g.strokeStyle='#ffe1aba8';g.lineWidth=max(1,u*.00115);g.fillStyle=cream;
+  for(const d of [-1,1]){
+   g.beginPath();g.moveTo(cx+d*logo*.38,sub);g.lineTo(cx+d*logo*.468,sub);g.stroke();
+   g.save();g.translate(cx+d*logo*.38,sub);g.rotate(PI/4);g.fillRect(-u*.0026,-u*.0026,u*.0052,u*.0052);g.restore()
+  }
+  const message=item.text.trim()||item.place||'大连理工大学';
+  const textWidth=w-edge*2;
+  const size=min(u*(tall?.051:.046),textWidth/max(1,Array.from(message).length));
+  letter(message,edge,h-edge*1.98,size,white,'"KaiTi","STKaiti",'+song,textWidth,'left',600);
+  const foot=h-edge*.985;
+  letter(item.place+'　·　'+item.light,edge,foot,u*.0235,cream,song,textWidth*.71,'left',600);
+  letter(item.date,w-edge,foot,u*.0235,cream,roman,textWidth*.26,'right');
+  return cv
+ }
  // Draw the inscription in a separate paper margin, so no face, cat or
  // stone lettering is covered by the date or the player's own caption.
  function printFrame(item,img){
+  if(item.paper===4)return coverFrame(item,img);
   const w=img.width,h=img.height,margin=round(w*.018),width=w+2*margin,portrait=w/h<1.15;
   const strip=round(width*(portrait?.189:.137)),height=h+margin+strip;
   const cv=makeCanvas(width,height),g=cv.getContext('2d',{alpha:false});
@@ -386,6 +461,13 @@ const cameraUI=(()=>{
   return url
  }
  function editPrint(item){
+  if(item.paper===5){
+   // A plain export is the untouched on-device JPEG, without a second encode.
+   item.print=item.raw;item.file=null;item.dirty=false;
+   const preview=dom('lc-print');
+   if(preview&&viewing()===item.id)preview.src=item.print;
+   return
+  }
   const img=draft?.id===item.id?draft.img:new Image();
   const repaint=()=>{
    if(!item.dirty||!roll.includes(item))return;
@@ -526,6 +608,12 @@ const cameraUI=(()=>{
    const raw=takeFrame(),place=inStudio()?'南门 · 连理':todayPlace();
    const item={id:++serial,place,date:dateCode(new Date()),text:defaultWords(),paper:inStudio()&&pairStyles(mode.style)?2:inStudio()&&mode.style==='grad'?3:0,
     title:inStudio()?themes[mode.style][1]:active()?selfStyle():place};
+   item.light=seasons[season]+' '+(schoolLight[sunSlot]?.label||periods[period]);
+   if(!indoor&&season===3&&night>.98){
+    const m=camera.position.clone().addScaledVector(uniforms.uSun.value,380).project(camera);
+    if(m.z>0&&m.z<1&&abs(m.x)<=1&&abs(m.y)<=1)item.moon=[(m.x+1)*.5,(1-m.y)*.5]
+   }
+   if(!inStudio()&&!mode?.self&&typeof scenicWalk!=='undefined'&&scenicWalk.active)item.paper=4;
    const frame=printFrame(item,raw);
    item.print=encodeImage(frame);item.raw=encodeImage(raw,.961);
    const thumb=makeCanvas(364,round(364*raw.height/raw.width));
@@ -651,8 +739,8 @@ const cameraUI=(()=>{
    '<figure class="lc-full"><img draggable="false" id="lc-print" alt="'+esc(item.place+'的纪念照')+'" src="'+item.print+'"></figure>'+
    '<div class="lc-paper"><div class="lc-return">'+photoBtn('back',book?'相册':'再拍一张','back','lc-link')+'<span>'+esc(item.title)+'</span></div>'+
    (book?browse:sendOption(mode,item))+'<div class="lc-edit"><div><label for="lc-caption">写在照片上</label>'+
-   '<input id="lc-caption" type="text" data-image="'+id+'" value="'+esc(item.text)+'" maxlength="32" autocomplete="off" placeholder="留一句话给未来的自己"></div>'+
-   '<div class="lc-swatches" aria-label="选择相框颜色">'+papers.map(([name,bg],i)=>
+   '<input id="lc-caption" type="text" data-image="'+id+'" value="'+esc(item.text)+'" maxlength="32" autocomplete="off" '+(item.paper===5?'disabled ':'')+'placeholder="留一句话给未来的自己"></div>'+
+   '<div class="lc-swatches" aria-label="选择照片样式">'+papers.map(([name,bg],i)=>
     '<button data-act="album-paper" data-val="'+i+'" aria-pressed="'+(item.paper===i)+'" style="--lc-paper:'+bg+'"><i></i>'+name+'</button>').join('')+
    '</div></div><div class="lc-export">'+photoBtn('save','保存照片','save','primary',id)+photoBtn('share','分享','fly','hollow',id)+'</div>'+
    '<p class="lc-advice">可长按照片保存，在朋友圈选图发布。照片只留在本次游戏中。</p></div></section>'
@@ -782,6 +870,7 @@ const cameraUI=(()=>{
   if(op==='save'||op==='share'){exportPhoto(selected(val),op==='share');return}
   if(op==='paper'&&current&&papers[Number(val)]){
    current.paper=Number(val);current.dirty=true;
+   if(dom('lc-caption'))dom('lc-caption').disabled=current.paper===5;
    document.querySelectorAll('.lc-swatches button').forEach(el=>el.setAttribute('aria-pressed',String(el.dataset.val===val)));
    clearTimeout(current.timer);editPrint(current);return
   }

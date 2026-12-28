@@ -133,7 +133,8 @@ function floorAt(x,z,fromY=Infinity){
 }
 // The paths inside the triangular garden extend past the main map
 // edge. Follow the verge to its far corner, with a small flight margin.
-function southLimit(x,base=612){
+const groundBounds={west:-1238,east:740,north:-1168,south:612};
+function southLimit(x,base=groundBounds.south){
  return max(base,min(657,612+.645*(x-383),657-1.28*(x-484)))
 }
 function passable(x,z,r=.32,fromY=Infinity){
@@ -142,7 +143,7 @@ function passable(x,z,r=.32,fromY=Infinity){
   const lower=boyuanTube.probe(x,z,fromY,r);
   if(lower!==null)return lower;
  }
- if(x<4000&&(x< -1238||x>740||z< -1168||z>612&&z>southLimit(x)))return false;
+ if(x<4000&&(x<groundBounds.west||x>groundBounds.east||z<groundBounds.north||z>groundBounds.south&&z>southLimit(x)))return false;
  for(const it of solids.at(x,z)){
   if(it.underpass&&fromY>=it.h)continue;
   if(it.clearance&&it.h-fromY>2&&it.h-terrain(x,z)>2.5)continue;

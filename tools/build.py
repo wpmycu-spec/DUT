@@ -8,18 +8,19 @@ from pathlib import Path
 import argparse
 import base64
 import json
+import math
 import re
 from xml.etree import ElementTree
 
 root = Path(__file__).resolve().parent.parent
 src, assets, review, target = (root / name for name in ("src", "assets", "review", "云游大工"))
-modules = """core atlas shading sight grading maincourt teaching extra libraries xishan sports lake
-wedding rooms fifth life avatar cats ride score audio land blocks groves shrubs render streets content
+modules = """core atlas footprints shading sight grading maincourt teaching extra libraries xishan sports lake
+wedding rooms fifth life avatar cats ride score audio land blocks groves shrubs optics render streets content
 mobility dorms west shops shuyang southroad westwing academic avenue terraces arrival guards
 quad bus pointer cycling roommates east courts shilin training""".split()
 game = """icons bindings player network map school awards walkcard walkprint tours creator catcalling activities ui
-diary story focus letters dayticket day catclub events camera bridgegame transfer socialui offline monitor launch curriculum takeaway main""".split()
-styles = """activities base book bridgegame camera creator events focus hud intro roommates social day curriculum tours""".split()
+scenery diary story focus letters dayticket day catclub events camera bridgegame transfer socialui offline monitor launch curriculum takeaway secrets firstframe main""".split()
+styles = """activities base book bridgegame camera creator events focus hud secrets intro roommates social day curriculum tours""".split()
 sounds = ["audio/lake"] + ["voices/" + name for name in
                           "bell case duet1 duet2 duet3 kitty main welcome xi".split()]
 sounds += ["voices/arrival/" + name for name in """
@@ -54,6 +55,21 @@ def block(s):
     return re.sub(r"</script", r"<\\/script", s, flags=re.I)
 
 
+def viewpoints():
+    covers = {r["id"]: r for r in json.loads(read(assets / "winter.json"))}
+    records = json.loads(read(assets / "scenic.json"))
+    if len({r['id'] for r in records}) != len(records):
+        raise ValueError("Duplicate scenic view")
+    for r in records:
+        if r.get("cover"):
+            r.update(covers[r["id"]])
+        if not (re.fullmatch(r"[a-z]+", r["id"]) and r["season"] in range(4)
+                and r["time"] in range(4) and len(r["camera"]) == 7 and
+                all(math.isfinite(x) for x in r["camera"]) and 20 <= r["camera"][6] <= 92):
+            raise ValueError("Invalid scenic view")
+    return records
+
+
 def build(dev=False, dest=None, *, street=False):
     data = read(assets / "world.json")
     world = json.loads(data)
@@ -75,12 +91,42 @@ def build(dev=False, dest=None, *, street=False):
         out = root / "云游大工-街景试玩.html" if street else review / "inspect.html"
     else:
         html = read(src / "index.html")
-        if html.count("/*STYLE*/") != 1 or html.count("%%CAMPUS_POSTCARD%%") != 1:
+        slots = ("/*STYLE*/", "%%CAMPUS_POSTCARD%%", "%%WINTER_TITLE%%", "%%WINTER_SCENES%%")
+        if any(html.count(slot) != 1 for slot in slots):
             raise ValueError("Missing template slot")
         if set(styles) != {p.stem for p in src.glob("*.css")}:
             raise ValueError("CSS files and build manifest differ")
         html = html.replace("/*STYLE*/", "\n".join(read(src / (k + ".css")) for k in styles))
         html = html.replace("%%CAMPUS_POSTCARD%%", uri(assets / "postcard.webp", "image/webp"))
+        # Only decode the first landscape during startup. All three are local
+        # game captures. The gate remains the fixed start.
+        shots = json.loads(read(assets / "winter.json"))
+        pictures = []
+        if len({s["id"] for s in shots}) != len(shots) or len(shots) < 2:
+            raise ValueError("Expected distinct winter views")
+        for i, shot in enumerate(shots):
+            if not (re.fullmatch(r"[a-z]+", shot["id"]) and 0 <= shot["focus"] <= 100
+                    and 0 <= shot["tablet"] <= 100 and shot["time"] in (2, 3)
+                    and len(shot["camera"]) == 7 and len(shot["target"]) == 3
+                    and 1 <= shot["vertical"] < 110
+                    and all(math.isfinite(n) for n in shot["camera"] + shot["target"])):
+                raise ValueError("Invalid winter camera")
+            image = uri(assets / "winter" / (shot["id"] + ".webp"), "image/webp")
+            tall = uri(assets / "winter" / (shot["id"] + "-portrait.webp"), "image/webp")
+            prefix = 'data-' if i else ''
+            mark = '' if i else ' class="current"'
+            priority = '' if i else ' fetchpriority="high"'
+            pictures.append(
+                f'<picture{mark} style="--focus:{shot["focus"]}%;--tablet:{shot["tablet"]}%">'
+                f'<source media="(max-aspect-ratio:4/5)" {prefix}srcset="{tall}">'
+                f'<img alt=""{priority} {prefix}src="{image}"></picture>')
+        html = html.replace("%%WINTER_TITLE%%", read(assets / "winter-title.svg"))
+        html = html.replace("%%WINTER_SCENES%%", "".join(pictures))
+        script += "const WINTER_VIEWS=" + json.dumps(shots, ensure_ascii=False) + ";\n"
+        views = viewpoints()
+        for place in views:
+            place['image'] = uri(assets / 'views' / (place['id'] + '.webp'), 'image/webp')
+        script += "const SCENIC_VIEWS=" + json.dumps(views, ensure_ascii=False, separators=(',', ':')) + ";\n"
         # Reuse the original vector outline in keepsakes without loading an
         # external image or racing an asynchronous SVG decode on mobile.
         seal = ElementTree.parse(assets / 'dut-seal.svg').getroot()

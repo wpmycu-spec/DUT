@@ -599,6 +599,7 @@ function* assembleTraining(B){
       t.block(d*5.141,.978,1.232,2.143);
      }
      curtain(t.frame(0,.337),8.965,y,4.098,5,2);
+     t.block(0,.279,8.965,.558);
      t.light(0,y+3.7,1.328,1.314);
      plot(t,0,3.63,13.53,7.81);
     }else windows(t,d-1.34,round(d/3.4),n,0,4.55);

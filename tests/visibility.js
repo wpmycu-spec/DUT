@@ -246,10 +246,14 @@ function inspectCanopies(){
     if(shade[k+4]!==254||shade[k+8]!==255||shade[k+12]!==255||
        !(a<d&&d<32768&&32768<=c&&c<b)||a+b!==65535||c+d!==65535)throw Error('Grove stem encoding')
    }else{
-    const x=u[p],y=u[p+1];
+    const x=u[p]&7,y=u[p+1]&3;
     if(s>=192||shade[k+4]!==s||shade[k+8]!==s||shade[k+12]!==s||
-       x>7||y>2||(y&1)||u[p+2]!==(x^1)||u[p+3]!==y||u[p+4]!==(x^1)||
-       u[p+5]!==y+1||u[p+6]!==x||u[p+7]!==y+1)throw Error('Grove tile encoding')
+       y>2||(y&1)||(u[p+2]&7)!==(x^1)||(u[p+3]&3)!==y||(u[p+4]&7)!==(x^1)||
+       (u[p+5]&3)!==y+1||(u[p+6]&7)!==x||(u[p+7]&3)!==y+1)throw Error('Grove tile encoding');
+    for(let i=p;i<p+8;i+=2){
+     const dx=(u[i]>>3)&7,dy=(u[i+1]>>2)&7,dz=(u[i]>>6)|((u[i+1]>>3)&4);
+     if(u[i+1]>63||dx===4||dy===4||dz===4)throw Error('Grove precision bits')
+    }
    }
   }
   const end=attr.count*1.5;

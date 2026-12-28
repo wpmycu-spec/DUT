@@ -1,0 +1,128 @@
+[
+  {
+    "id": "main",
+    "title": "主楼广场",
+    "season": 3,
+    "cover": true
+  },
+  {
+    "id": "lake",
+    "title": "凌水湖畔",
+    "season": 3,
+    "cover": true
+  },
+  {
+    "id": "ling",
+    "title": "令希图书馆",
+    "season": 3,
+    "cover": true
+  },
+  {
+    "id": "bochuan",
+    "title": "伯川图书馆",
+    "season": 3,
+    "cover": true
+  },
+  {
+    "id": "lianli",
+    "title": "南门 · 喜结连理",
+    "season": 3,
+    "cover": true
+  },
+  {
+    "id": "west",
+    "title": "西南门",
+    "season": 3,
+    "time": 2,
+    "camera": [
+      -109,
+      1.663,
+      163,
+      -88,
+      2.7,
+      158.5,
+      57
+    ],
+    "vertical": 63
+  },
+  {
+    "id": "hill",
+    "title": "西山上坡路",
+    "season": 3,
+    "time": 2,
+    "camera": [
+      -274,
+      1.663,
+      -28.2,
+      -404,
+      13,
+      -24,
+      47
+    ],
+    "vertical": 57
+  },
+  {
+    "id": "bridge",
+    "title": "彩虹桥",
+    "season": 3,
+    "time": 3,
+    "camera": [
+      -397,
+      1.663,
+      -448,
+      -451.11,
+      8,
+      -421,
+      48
+    ],
+    "vertical": 51
+  },
+  {
+    "id": "bo",
+    "title": "伯川图书馆",
+    "season": 0,
+    "time": 1,
+    "camera": [
+      8.1,
+      1.663,
+      273.6,
+      4,
+      8.15,
+      234,
+      55
+    ],
+    "vertical": 67
+  },
+  {
+    "id": "road",
+    "title": "教学区林荫道",
+    "season": 1,
+    "time": 0,
+    "camera": [
+      -59,
+      1.73,
+      -166,
+      -62,
+      1.73,
+      -266,
+      64
+    ],
+    "vertical": 61
+  },
+  {
+    "id": "ginkgo",
+    "title": "西山银杏路",
+    "season": 2,
+    "time": 1,
+    "camera": [
+      -356.474,
+      1.663,
+      -75.628,
+      -362.719,
+      2.23,
+      -132.254,
+      49
+    ],
+    "vertical": 61
+  }
+]

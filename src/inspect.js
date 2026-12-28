@@ -19,13 +19,13 @@ let testPts={
  read:[5000,1.61,5,5000,1.44,-4,70],canteen:[5300,1.61,5,5300,1.44,-4,70],
  museum:[5400,1.61,5,5400,1.44,-4,70]
 };
-function inspect(key='main',time=0,s=0,q=1){
+function inspect(key='main',time=0,s=0,q=1,clock){
  // Portrait shots derive their vertical field of view from camera.aspect.
  // Apply a viewport change before sampling the shot, even on the first frame.
  quality=q;season=s;setLighting(time);resize();
  if(key==='wedding'||key==='couple'){let shot=wedding.views[key==='wedding'?1:0];wedding.pose(key==='wedding'?1:0);key=[...shot.eye,...shot.look,shot.fov];key[1]+=2;key[4]+=2}
  const [x,y,z,tx,ty,tz,fov]=Array.isArray(key)?key:testPts[key];indoor=x>4000?'room':'';
- let base=terrain(x,z);elapsed+=1.87;
+ let base=terrain(x,z);elapsed=Number.isFinite(clock)?clock:elapsed+1.87;
  gaze(x,base+y,z,tx,base+ty,tz,fov);actualRender(.03,true);
  return {calls:renderer.info.render.calls,tri:renderer.info.render.triangles,programs:renderer.info.programs.length,textures:renderer.info.memory.textures,geo:renderer.info.memory.geometries,free:passable(x,z),y:floorAt(x,z)}
 }

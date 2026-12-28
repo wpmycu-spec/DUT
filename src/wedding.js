@@ -170,8 +170,19 @@ async function buildWedding(B,checkpoint) {
       }
     }
     const side=B.frame(403.609,453.588,.01625,roofY);
-    curtain(side,0,-3.211,.296,25.864,6.233,14,2);
-    for(let i=-3;i<=3;i++)side.box(i*4.223,-3.265,.578,.512,6.56,.62,white);
+    const width=25.864,post=.512,depthOfPost=.62;
+    curtain(side,0,-3.211,.296,width,6.233,14,2);
+    // The curtain wall and its ribs project past the mapped shell.
+    // At the west end the ground drops below the original column feet.
+    const lower=Math.min(-6.545,...rectAt(0,.065,width,.89).map(p=>side.g(...p)))-.15;
+    side.box(0,(lower-6.32)/2,.065,width,-6.32-lower,.89,'#979995',0,'granite');
+    side.block(0,.065,width,.89);
+    for(let i=-3;i<=3;i++){
+      const x=i*4.223;
+      const h=Math.max(6.56,.165-side.g(x,.578));
+      side.box(x,.015-h/2,.578,post,h,depthOfPost,white);
+      side.block(x,.578,post,depthOfPost);
+    }
     side.box(0,-3.004,.596,26.145,.594,.653,white);
   }
   conferenceCenter();
@@ -553,14 +564,27 @@ async function buildWedding(B,checkpoint) {
   riverMat.onBeforeCompile=shader=>{
     shader.uniforms.washGrain=uniforms.uGrain;
     shader.uniforms.bankNight=uniforms.uNight;
+    shader.uniforms.bankSeason=uniforms.uSeason;
     shader.vertexShader='varying vec3 bankPoint;\n'+shader.vertexShader.replace('#include <begin_vertex>',
       '#include <begin_vertex>\nbankPoint=(instanceMatrix*vec4(position,1.)).xyz;');
-    shader.fragmentShader='varying vec3 bankPoint; uniform sampler2D washGrain; uniform float bankNight;\n'+shader.fragmentShader.replace('#include <opaque_fragment>',`
+    shader.fragmentShader='varying vec3 bankPoint; uniform sampler2D washGrain; uniform float bankNight; uniform float bankSeason;\n'+shader.fragmentShader.replace('#include <opaque_fragment>',`
       vec2 p=bankPoint.xz+bankPoint.yy*vec2(.49,-.51);
       vec2 dots=texture2D(washGrain,p*.469).rg-.5;
       float vein=texture2D(washGrain,p*vec2(.103,.079)).b-.5;
       float eave=exp(-max(.0,bankPoint.z)*5.1);
       outgoingLight*=1.+.117*dots.x+.076*dots.y+.118*vein-.389*eave;
+      // Windblown patches collect in shallow pockets. The warm shoulder
+      // around the couple stays clear where the photo party is standing.
+      if(bankSeason>2.5){
+        vec2 gap=bankPoint.xz-vec2(-3.023,.704);
+        float clear=smoothstep(.48,1.7,length(gap*vec2(.7,1.3)));
+        float drift=texture2D(washGrain,p*vec2(.012,.018)).r;
+        float settle=smoothstep(.29,.66,drift+.26*vein+.14*dots.x+.12*normal.y);
+        vec3 snow=vec3(.596,.675,.803)*(.79+.17*normal.y+.036*dots.y);
+        vec3 blue=vec3(.91,.967,1.04);
+        outgoingLight=mix(outgoingLight*blue,snow*(1.-.5*bankNight),settle*clear*.65);
+        outgoingLight*=1.-.25*exp(-3.*gap.y*gap.y-1.4*gap.x*gap.x);
+      }
       // Warm spill from the lights set into the base of the wall.
       float dx=(fract(bankPoint.x*(14./20.4))-.5)*(20.4/14.);
       float dz=bankPoint.z-.12;
@@ -577,7 +601,11 @@ async function buildWedding(B,checkpoint) {
   const gravel=randomSeed(31131),colorsOfStone=['#e1dcd5','#ddd6cc','#ece7e0','#dfd8cc','#c9c6bc','#ddd7d1',
     '#e8dece','#bebcb9','#dbcec7','#e7e2d7','#efe5e1','#ece1d3','#d3cbc1','#cac5bf','#d9d6d2','#e3d8d2'];
   function pebble(x,z,h,roll,yaw,tilt,w,t,d,base){
-    scratch.position.set(x,bank(z)-lift+h,z);
+    // Small irregular shelves break the regular nursery grid.
+    const fade=Math.min(1,Math.max(0,(z-1.04)*2.8),Math.max(0,(apron-z)*4));
+    x+=.073*sin(4.14*z+.52*x)*fade;
+    z+=.079*sin(3.371*x+.67*z)*fade;
+    scratch.position.set(x,bank(z)-lift+h+.009*fade*sin(x*7.55+z*5.52),z);
     scratch.rotation.set(roll+(z>crest?.197:0),yaw,tilt,'XZY');
     scratch.scale.set(w,t,d);
     scratch.updateMatrix();
@@ -866,7 +894,7 @@ async function buildWedding(B,checkpoint) {
       const peak=.165*sin(x+i*1.558);
       // Carry the uneven crown down into the trimmed hedge. Its base is
       // visible between the trunks from the rear path, especially in winter.
-      const u=x+rnd()*1.82-.91,top=lift+3.411+rnd()*.938+2*peak,base=1.847;
+      const u=x+rnd()*1.82-.91,top=lift+2.457+rnd()*.326+.79*peak,base=1.847;
       courtClump(plaza,u,(top+base)*.5,-1.317-rnd()*.665,
         1.07-peak,(top-base)*.5,.89,pick(['#355332','#345338','#455931','#28503b']));
     }
@@ -934,6 +962,7 @@ async function buildWedding(B,checkpoint) {
   // pointed leaves. Split each stem three ways above the granite and
   // stagger the leaves around its twigs. Keep 320 beams and 4,000 leaves.
   const leafBase=new V(),shades=['#315c43','#47673c','#396541','#547848','#234c36','#667f47','#447243'];
+  const stems=[];
   let blade=0;
   function spray(from,to,count,angle){
     const tilt=atan2(to[0]-from[0],to[1]-from[1]);
@@ -957,24 +986,58 @@ async function buildWedding(B,checkpoint) {
     const x=(j+shoot()*1.729-40.364)*.259;
     const y=2.129+.813*shoot()+.169*sin(2.52*x),angle=TAU*shoot();
     const root=[x-.188*cos(angle),.993,-1.341],fork=[x+.348*sin(angle),y,-.526-shoot()*.213];
-    wall.beam(root,fork,.036,.03,'#665e4a','bark');
+    stems.push([root,fork,.015,'#665e4a']);
     const over=.051+.911*exp(-.229*(x+9.17)**2)+.681*exp(-.831*(x-1.29)**2)+.412*exp(-.69*(x-8.92)**2);
     for(let k=0;k<3;k++){
       const a=angle+TAU*k/3,dx=sin(a)*(.342+.454*shoot()),rise=.167+.521*shoot();
       const z=-.295+.264*cos(a)+over*(.733+.505*shoot());
       const tip=[fork[0]+dx,y+rise,z];
-      wall.beam(fork,tip,.013,.012,k===1?'#796d55':'#585341','bark');
+      stems.push([fork,tip,.006,k===1?'#796d55':'#585341']);
       spray(fork,tip,k===1?16:17,a);
     }
   }
   boughs.receiveShadow=true;backdrop.add(boughs);
+  // Keep each stem and its leaves in the same seasonal and distance pass.
+  // A single tapered three-sided mesh replaces the separate rigid rods.
+  const twigsMesh=kit(backdrop,({patch})=>{
+    for(const [a,b,r,color] of stems){
+      const v=new V().fromArray(b).sub(new V().fromArray(a)).normalize();
+      const u=new V(0,0,1).cross(v).normalize(),w=v.clone().cross(u);
+      const ring=(p,k)=>[0,1,2].map(j=>{
+        const ang=j*TAU/3;
+        return new V().fromArray(p).addScaledVector(u,r*k*cos(ang)).addScaledVector(w,r*k*sin(ang)).toArray();
+      });
+      patch(color,[ring(a,1),ring(b,.44)],true);
+    }
+  },new T.MeshLambertMaterial({vertexColors:true,side:T.DoubleSide}));
+  // Build interlocking yew cushions with a low snow lip, rather than tall
+  // triangular slabs. Keep the cap entirely behind the copper lettering.
+  const rime=randomSeed(67481);
+  for(let i=0;i<82;i++){
+    const x=(i-40.5)*.241;
+    const y=lift+2.214+.104*sin(x*2)+.065*cos(x*3)+.103*rime();
+    const z=-.736-.251*rime(),rx=.357+.157*rime(),ry=.293+.143*rime(),rz=.302+.16*rime();
+    const shade=['#284943','#3d6057','#2f554c','#457263'][Math.floor(rime()*4)];
+    courtClump(plaza,x,y,z,rx,ry,rz,shade);
+    for(const j of [-1,1])courtClump(plaza,x+j*.11,y+.126*rime(),z+.215,.139+rime()*.066,.137+rime()*.153,.191,shade);
+  }
+  const driftMesh=kit(backdrop,({patch})=>{
+    const line=[];
+    for(let i=0;i<=110;i++){
+      const x=-10.195+i*.18536;
+      const h=2.012+.008*sin(x*2.13)+.019*rime();
+      line.push([x,h]);
+    }
+    patch('#f5f9ff',[[.022,-.029],[.013,-.005],[-.053,.012],[-.54,.009]].map(([z,d])=>line.map(([x,h])=>[x,h+d,z])));
+  },new T.MeshLambertMaterial({vertexColors:true,side:T.DoubleSide}));
+  driftMesh.castShadow=false;
   // Characters and portrait poses are in the same local space as the sign.
   if(checkpoint)await checkpoint(.82);
   const skin='#ffd1b0',cheek='#f69187',cream='#fff7ee',silk='#fdfcfa',rose='#df536b';
   const champagne='#d6ae73',petal='#ffab9a',navy='#22283a',dark='#151827',black='#311f27';
   const moon='#ffefc2',glint='#ffffff',A=PI/2;
   const couple=group(cast,-3.023,.093+lift,.704);
-  const petalSet=['#ee7d87','#f3a386','#ffe9c8','#fff4ee','#da435d'];
+  const petalSet=['#d73656','#fb765d','#ffe9c8','#fff4ee','#ca1642'];
   function flower(d,x,y,z,r,color,petals=5) {
     for(let j=0;j<petals;j++){
       const a=j*TAU/petals;
@@ -1107,6 +1170,17 @@ async function buildWedding(B,checkpoint) {
         for(let j=0;j<9;j++) {
           const a=j*TAU/9;
           arc('#fbf8f4',.004,[[.143*sin(a),.594,.135*cos(a)],[.197*sin(a),.421,.204*cos(a)-.025],[.356*sin(a),.16,.306*cos(a)-.018]],7,4);
+        }
+        // Champagne thread meanders across the outside of the pleated hem.
+        for(let i=-4;i<=4;i++){
+          const a=i*.318;
+          const edge=[-1,-.5,0,.5,1].map(k=>{
+            const b=a+.159*k, y=.081+.033*k*k;
+            const r=(.388-(y-.079)*.38)*(1+.041*cos(14*b));
+            return [r*sin(b),y,-.039+.974*r*cos(b)];
+          });
+          arc('#d6b387',.0038,edge,7,4);
+          dot('#daa365',...edge[2],.008,.011,.007);
         }
         flower(d,-.062,.647,.082,.038,cream);
         for(const t of half)oval(silk,t*.085,.633,-.127,.107,.061,.039,.1,.015,.304*t);
@@ -1252,6 +1326,15 @@ async function buildWedding(B,checkpoint) {
       line('#718356',[0,-.095,.003],[x,y,z],.007);
       if(k>10)oval('#578063',x*1.19,y-.058,z*1.18,.032,.077,.02,.72*cos(a),a,-.52*sin(a));
       flower(d,x,y,z,.031+rnd()*.021,pick(petalSet),6);
+    }
+    for(let k=0;k<8;k++) {
+      const a=k*TAU/8,x=.141*sin(a),z=.141*cos(a);
+      line('#466644',[0,.044,.002],[x,.191,z],.0035);
+      dotPetals(d,x,.191,z);
+    }
+    function dotPetals(d,x,y,z){
+      for(const [a,b,c] of [[-.008,-.008,0],[.009,.002,.005],[.002,.013,-.005]])
+        d.dot('#fff6d7',x+a,y+b,z+c,.009,.009,.009);
     }
     line('#e7d4aa',[0,-.063,0],[0,.073,0],.042);
     for(const t of half){
@@ -1437,7 +1520,8 @@ async function buildWedding(B,checkpoint) {
     if(d2<77**2&&ctx.season!==3)leafProjection();
     pebbles.visible=d2<52**2;
     if(pebbles.visible)pebbles.position.y=-.126*smooth((d2-37**2)/(52**2-37**2));
-    boughs.visible=d2<42**2&&ctx.season!==3;
+    twigsMesh.visible=boughs.visible=d2<42**2&&ctx.season!==3;
+    driftMesh.visible=ctx.season===3&&d2<85**2;
     const graduation=studio==='love'||studio==='grad'||studio==='fun';
     // The school flyover shows the full warm-season bed. The welcome
     // photos also document the uncovered pebble slope used for portraits.

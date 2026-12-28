@@ -1,0 +1,75 @@
+// Local player marks on the existing surfaces use a single, lazily allocated map.
+// Keep the tests on actual game code and Three's sampler, without a renderer.
+'use strict';
+const assert=require('node:assert/strict');
+const fs=require('node:fs');
+const path=require('node:path');
+const root=path.join(__dirname,'..');
+const code=['core','avatar','footprints'].map(n=>fs.readFileSync(path.join(root,'src',n+'.js'),'utf8')).join('\n');
+const T=require('../assets/three.min.js');
+const tracks=Function('WORLD','THREE',code+'\nreturn snowTracks')(require('../assets/world.json'),T);
+const uniforms={};
+tracks.bind((key,value)=>uniforms[key]={value});
+const frame=uniforms.uTreadFrame.value;
+const map=()=>uniforms.uTreads.value;
+const p={x:-89,z:180,speed:2.1,y:0,phase:0,floor:17.25,facing:0,grounded:true,bike:false};
+function step(time,x,enabled=true,visible=false,plant=null){
+ p.x=x;
+ tracks.begin(p,time,enabled,visible);
+ if(plant)plant();
+ tracks.finish(p);
+}
+function ink(x,z){
+ const u=Math.floor((x-frame.x+8)*32),v=Math.floor((z-frame.y+8)*32);
+ assert(u>=0&&v>=0&&u<512&&v<512);
+ const i=2*(u+512*v);
+ const data=map().image.data,w=data[i];
+ return {w,y:w&&frame.z+(data[i+1]/w-.5)*8}
+}
+step(0,-89,false);
+p.phase=4;step(.1,-88.79,false);
+step(.2,-88.79);step(.3,-88.79);
+assert.equal(frame.w,0);assert.equal(map(),null);
+p.phase=6.35;step(.45,-88.05);
+assert.equal(frame.w,1);
+const texture=map(),version=texture.version;
+assert.equal(texture.format,T.RGFormat);
+assert.equal(texture.image.data.length,512*512*2);
+assert.equal(texture.magFilter,T.LinearFilter);
+assert.equal(texture.generateMipmaps,false);
+let toe=ink(-88,180.10);
+assert(toe.w>170&&Math.abs(toe.y-p.floor)<.032);
+assert.equal(ink(-88,179.90).w,0,'print on alternate side');
+p.phase+=Math.PI;step(.63,-88.05);
+assert.equal(texture.version,version,'idle');
+p.grounded=false;step(.78,-87.9);step(1,-87.7);
+assert.equal(texture.version,version,'airborne');
+p.grounded=true;step(1.2,-87.7);step(1.36,-87.3,true,true,()=>{
+ tracks.shoe(1,-87.3,p.floor,179.98,0,1.1)
+});
+assert.equal(ink(-88,180.10).w,toe.w,'recentring must not drift');
+const fresh=ink(-87.3,180.06).w;
+assert(fresh>180);
+let before=texture.version;
+step(1.6,-87.25,true,true,()=>tracks.shoe(1,-87.25,p.floor,179.98,0,1.1));
+assert.equal(texture.version,before,'avoid marking every frame of one contact');
+step(1.36+14.5,-87.25);
+const old=ink(-87.3,180.06);
+assert(Math.abs(old.w-fresh*.5)<=1,'marks fade before expiring');
+before=texture.version;
+step(16,-79);
+assert.equal(texture.version,before,'never draw a teleport');
+step(21,-79);
+assert.equal(frame.w,0);
+tracks.reset();
+p.bike=true;p.facing=Math.PI/2;
+step(22,-12);step(22.2,-11.7);p.floor=17.5;step(22.4,-10.5);
+let tread=ink(-11.59,180);
+assert(tread.w>125&&Math.abs(tread.y-17.375)<.045);
+assert.equal(ink(-11.59,180.09).w,0);
+assert.equal(map(),texture);
+step(22.5,-10.2,false);
+assert.equal(frame.w,0);
+step(22.8,-10);step(23,-9.8);
+assert.equal(frame.w,0,'no old mark when the season changes');
+console.log('PASS   snow tracks, planted shoes, tyre grade, movement, fading and reuse');

@@ -9,8 +9,8 @@ const studentNotes=[
 ];
 const nameCardForGate={west:'西南门',south:'南门',north:'北门',east:'东门'};
 const guardianLines={
- welcome:'新同学吧？来，进来吧！',main:'你顺着书阳路往前走，左手边就是主楼。',xi:'去西山啊？那边坡儿挺陡，推着车上去吧。',
- bell:'哎，同学，慢点儿！',case:'东西都拿齐了吧？可别落在车上了。',kitty:'那只小橘猫啊，比我来得还早！',
+ welcome:'哎，新同学，来，进来吧！',main:'你顺着书阳路往前走，左手边就是主楼。',xi:'去西山啊？那坡儿挺陡，推着车上去吧。',
+ bell:'哎，同学，慢点儿！',case:'东西都拿齐了吧？可别落在车上了。',kitty:'那只小橘猫啊，比我来得还早呢！',
  south:'站到“连理”两个字中间，新人也想和你拍一张。拍完记得给别人让个位置啊。',north:'去海山楼往南走，研教在另一侧。天凉就穿严实点。',east:'路上留神骑车的同学。从这往西走，先到体育馆，再到主楼。'
 };
 let offers=[],hintTag='',reviewNote=0,lectureStage=0;

@@ -3,9 +3,9 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<meta name="theme-color" content="#0a323e">
+<meta name="theme-color" content="#14233d">
 <meta name="referrer" content="no-referrer">
-<title>云游大工 · 凌水校区</title>
+<title>云游大工 · 凌水初雪 · HD 10</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 44 44'%3E%3Ccircle cx='22' cy='22' r='22' fill='%23134853'/%3E%3Cpath d='M6 29h32M9 26v-9h5v-4h16v4h5v9M16 26v-6h12v6M19 24v-3m6 3v-3' fill='none' stroke='%23ffe39c' stroke-width='2'/%3E%3C/svg%3E">
 <style>/*STYLE*/</style>
 </head>
@@ -14,11 +14,17 @@
 <div id="overhead" aria-label="附近同学"></div>
 <div id="hud" hidden>
  <div class="hud-haze"></div>
- <div id="here">
-  <button data-act="map" title="查看地图 M" id="place"><span class="locationMark" data-icon="pin"></span><span id="loc">西南门</span></button>
-  <button data-act="weather" id="weather"></button>
- </div>
- <div id="utilities"></div><button id="backUI" data-act="immersive" hidden aria-label="显示界面 H" data-icon="eye"></button><div id="fpsCounter" hidden></div><button id="paceReport" hidden></button>
+ <header id="hudHeader">
+  <div id="here">
+   <button data-act="map" title="查看地图 M" id="place" aria-haspopup="dialog"><span class="locationMark" data-icon="pin"></span><span id="loc">西南门</span></button>
+  </div>
+  <nav id="utilities" aria-label="漫游工具">
+   <div id="utilityActions"></div>
+   <button data-act="weather" id="weather" aria-haspopup="dialog" aria-controls="panel"></button>
+   <button data-act="settings" class="compact circle-icon" aria-label="设置" title="设置" aria-haspopup="dialog" aria-controls="panel" data-icon="setting"></button>
+  </nav>
+ </header>
+ <button id="backUI" data-act="immersive" hidden aria-label="显示界面 H" data-icon="eye"></button><div id="fpsCounter" hidden></div><button id="paceReport" hidden></button>
  <button id="dayGuide" data-act="day" aria-label="校园任务"></button>
  <button id="objective" data-act="routeView" hidden></button>
  <button id="minimap" data-act="map" title="打开地图 M" aria-label="打开地图">
@@ -29,7 +35,7 @@
  <section id="walkNote" hidden aria-label="本站导览"></section>
  <div id="interact"><button id="hint" hidden data-act="interact"></button><div id="also"></div></div>
  <div id="tutorial" hidden></div>
- <div id="actionbar"></div>
+ <div id="actionbar" role="group" aria-label="漫游动作"></div>
  <div id="touchzone"><div id="joystick"><i></i><b></b></div><div id="touchExtra"></div></div>
  <div id="travel" hidden></div>
 </div>
@@ -54,45 +60,51 @@
   <div class="film-track"><i id="filmProgress"></i><span id="filmMarks" aria-hidden="true"></span><input id="scrub" type="range" aria-label="报到剧情进度" min="0" max="52.6" value="0" step="0.1"></div>
  </div>
 </div>
-<section id="prologue" aria-label="新生来信">
- <canvas id="woodcut" width="1920" height="1200" aria-hidden="true"></canvas>
- <div class="specks"></div>
- <canvas id="caughtLeaf" width="288" height="248" aria-hidden="true"></canvas>
- <svg class="fountain" viewBox="0 0 336 34" aria-hidden="true">
-  <defs>
-   <linearGradient id="penEnamel" x2="0" y2="1">
-    <stop stop-color="#1c292c"/><stop offset=".18" stop-color="#39575a"/><stop offset=".27" stop-color="#759393"/>
-    <stop offset=".37" stop-color="#203f4a"/><stop offset=".74" stop-color="#071422"/><stop offset="1" stop-color="#172e3b"/>
-   </linearGradient>
-   <linearGradient id="penBrass" x2="0" y2="1">
-    <stop stop-color="#9f6028"/><stop offset=".26" stop-color="#ffeeb7"/><stop offset=".4" stop-color="#ecc072"/>
-    <stop offset=".73" stop-color="#925422"/><stop offset=".95" stop-color="#dc9f50"/>
-   </linearGradient>
-  </defs>
-  <path fill="url(#penBrass)" d="M1 17Q20 14 32 6L51 9V25L32 28Q20 20 1 17"/>
-  <path stroke="#67411d" fill="none" stroke-width=".8" d="M1 17H24M33 10 46 12 36 17 46 22 33 24 23 17Z"/>
-  <circle cx="24" cy="17" r="1.9" fill="#67411d"/>
-  <path fill="url(#penEnamel)" d="M46 6Q61 9 102 4H208V2H300Q335 2 335 17T300 32H208V30H102Q61 25 46 28Z"/>
-  <path fill="url(#penBrass)" d="M44 6h4v22h-4zM98 4h3v26h-3zM105 4h2v26h-2zM208 2h7v30h-7zM219 2h2v30h-2zM307 2h4v30h-4z"/>
-  <path fill="url(#penBrass)" stroke="#76512c" stroke-width=".6" d="M309 9V16L235 18Q227 15 235 12Z"/>
- </svg>
+<section id="prologue" data-reading aria-label="云游大工">
+ <div id="winterScenery" aria-hidden="true">%%WINTER_SCENES%%</div>
+ <div id="flurries" aria-hidden="true"></div>
  <header class="postHeader">
-  <div class="wordmark"><span class="emblem"></span><span>云游大工</span><small>凌水校区</small></div>
-  <div class="row"><button id="joinMode" class="quiet" data-act="joinMode" hidden></button><button class="quiet quickKey" data-act="launch" id="launchKey" aria-label="行前设置" title="行前设置"><span data-icon="setting"></span><span>行前设置</span></button><button data-act="sound" class="quiet soundKey" title="环境音">环境音</button><button data-act="startNow" id="fastStart" class="quiet">创建角色 <span data-icon="next"></span></button></div>
+  <div class="campusSignature">
+   <span class="emblem"></span>
+   <span>大连理工大学<small>DALIAN UNIVERSITY OF TECHNOLOGY</small></span>
+  </div>
+  <div class="row">
+   <button id="joinMode" data-act="joinMode" hidden></button>
+   <button class="soundKey" data-act="sound" title="环境音" aria-label="环境音" data-icon="sound"></button>
+   <button data-act="launch" id="launchKey" aria-label="行前设置" title="行前设置" data-icon="setting"></button>
+  </div>
  </header>
  <div id="parcel">
   <div class="salute">
-   <div class="letterFrom"><i></i>凌工路二号来信<i></i></div>
-   <h1>九月，凌水见</h1>
-  </div>
-  <div class="desk">
-   <div class="printPhoto" aria-hidden="true"><img src="%%CAMPUS_POSTCARD%%" alt=""><div><span>凌水 · 主楼</span><i>Dalian</i></div></div>
-   <div class="train" aria-hidden="true">
-    <small>纪念车票</small>
-    <strong><b data-icon="train"></b> 大连</strong>
-    <div>09 月 01 日</div><i></i><em>DALIAN　116024</em>
+   <div class="titleInk">
+    <h1 aria-label="云游大工">%%WINTER_TITLE%%</h1>
+    <div class="subTitle"><i></i>凌水校区<span>LINGSHUI CAMPUS　·　HD 10</span><i></i></div>
    </div>
-   <button id="mail" data-act="unseal" aria-label="亲手拆开录取通知书" title="拆开录取通知书">
+   <div class="entryPoints">
+    <button id="fastStart" data-act="startNow" title="从西南门出发"><span data-icon="compass" class="wayCompass" aria-hidden="true"></span><span id="roamLabel">开始漫游</span></button>
+    <button id="unseal" data-act="unseal">
+     <span id="mail" aria-hidden="true">
+      <svg viewBox="0 0 44 32" fill="none">
+       <rect x="1" y="1" width="42" height="30" rx="2.5" fill="#af352b" stroke="#ffd5a0" stroke-width="1.5"/>
+       <path d="M2 29 19 15H25L42 29M2 3 22 19 42 3" stroke="#f8c88c" stroke-width="1.3"/>
+       <path d="M2 3 22 19 42 3" fill="#db5a43"/>
+       <circle cx="22" cy="18" r="4" fill="#ffde93" stroke="#9f4e24" stroke-width=".8"/>
+      </svg>
+     </span>
+     <span id="openLabel">新生报到</span>
+    </button>
+    <button id="enterGate" data-act="enterGate" hidden><span data-icon="pin"></span>回到西南门</button>
+   </div>
+  </div>
+  <nav id="winterViews" aria-label="切换冬日风景">
+   <button id="prevView" data-act="winterView" data-val="-1" aria-label="上一处风景" title="上一处风景" data-icon="left"></button>
+   <div class="viewCaption">
+    <span class="placeRow" aria-live="polite" aria-atomic="true"><span data-icon="pin" aria-hidden="true"></span><span id="viewPlace"></span><span id="viewCount"></span></span>
+    <span id="viewIndex" role="group" aria-label="选择封面风景"></span>
+   </div>
+   <button id="nextView" data-act="winterView" data-val="1" aria-label="下一处风景" title="下一处风景" data-icon="right"></button>
+  </nav>
+  <div id="sleeve" aria-hidden="true">
     <span class="mailBase"></span>
     <span class="mailLiner"></span>
     <span class="mailPaper"><span class="wordmark"><span class="emblem"></span><span>大连理工大学<small>DALIAN UNIVERSITY OF TECHNOLOGY</small></span></span>录取通知书</span>
@@ -100,10 +112,7 @@
     <span class="engrave"></span><span class="postmark">凌工路二号</span>
     <span class="mailLid"><i class="gold-line"></i><span>大连理工大学</span><small>DALIAN UNIVERSITY OF TECHNOLOGY</small></span>
     <span class="coin"><span class="emblem"></span></span>
-   </button>
   </div>
-  <button id="unseal" class="gilded" data-act="unseal">拆开通知书 <span data-icon="arrow"></span></button>
-  <div id="returning" hidden></div>
  </div>
  <div id="document" hidden>
   <div id="letterStock" class="sheet">
@@ -134,6 +143,7 @@
  <div id="paperScroll" tabindex="0"><div role="status" id="paperMessage"></div><img hidden id="paperImage" alt=""></div>
 </dialog>
 <dialog id="beforeTrip" aria-labelledby="tripTitle"></dialog>
+<template id="studioCard"><img src="%%CAMPUS_POSTCARD%%" alt=""></template>
 <div id="atelier" role="dialog" aria-modal="true" aria-label="创建角色" hidden></div>
 <button id="chatLine" data-act="chat" hidden></button>
 <div id="chatBox" hidden><div class="chat-head"><strong>同学频道</strong><span id="chatOnline"></span><button class="cross" data-act="chatClose" title="收起聊天" data-icon="x"></button></div><div id="chatHistory" role="log" aria-live="polite"></div><form id="chatForm"><input id="say" autocomplete="off" maxlength="240" aria-label="聊天消息" placeholder="和房间里的同学打个招呼…"><button class="primary small">发送</button></form><div id="chatNote"></div></div>
@@ -141,9 +151,13 @@
  <section id="book" tabindex="-1"><nav id="tabs"></nav><main id="page"></main><button class="cross" data-act="close" title="关闭 Esc" aria-label="关闭窗口" data-icon="x"></button></section>
 </div>
 <div id="messages" aria-live="polite"></div>
-<div id="fatal" hidden role="alert"><strong>云游大工</strong><p id="fatalReason"></p><div class="row wrap"><button class="quiet" id="rescue" hidden>省电重启</button><button class="gilded" id="reload">重新加载</button></div></div>
+<section id="preparing" hidden aria-label="正在进入校园" role="status">
+ <img id="gpuView" alt="">
+ <div><span>云游大工　·　凌水校区</span><strong id="gpuStage"></strong><output id="gpuPercent"></output><i><b id="gpuBar"></b></i></div>
+</section>
+<div id="fatal" hidden role="alert"><strong>云游大工</strong><p id="fatalReason"></p><div class="row wrap"><button class="quiet" id="backToGate" hidden>从西南门重新入校</button><button class="quiet" id="rescue" hidden>省电重启</button><button class="gilded" id="reload">重新加载</button></div></div>
 <input id="importFile" type="file" accept=".json,application/json" hidden>
-<noscript><p style="position:fixed;inset:0;z-index:120;margin:0;padding:12vw;display:grid;align-content:center;background:#123747;color:#efeddf">此页面无法运行游戏。请先解压下载包，用启用了 JavaScript 和 WebGL 的浏览器打开《云游大工.html》。</p></noscript>
+<noscript><p style="position:fixed;inset:0;z-index:120;margin:0;padding:12vw;display:grid;align-content:center;background:#123747;color:#efeddf">此页面无法运行游戏。请先解压下载包，用启用了 JavaScript 的浏览器打开《云游大工.html》。</p></noscript>
 <script>
 (function(){
  const fail=(reason)=>{
@@ -152,18 +166,21 @@
  };
  window.campusError=fail;
  document.getElementById('reload').onclick=()=>location.reload();
- // The letter can paint before the embedded map, graphics and audio have
- // finished arriving. Remember an early tap without loading or changing a save.
- let queued=false;
- const label=document.getElementById('loadingText'),button=document.getElementById('unseal');
- const queue=()=>{
-  queued=true;
-  button.textContent='正在拆信…';
-  label.textContent='文件就绪后会自动拆信';
+ document.getElementById('backToGate').onclick=()=>{
+  const url=new URL(location.href);url.searchParams.set('start','gate');url.searchParams.delete('lite');url.searchParams.delete('compat');
+  location.replace(url.href)
  };
- const letter=document.getElementById('mail');
- button.addEventListener('click',queue);
- letter.addEventListener('click',queue);
+ // The menu can paint before the embedded map, graphics and audio have
+ // finished arriving. Remember an early tap without loading or changing a save.
+ let queued='';
+ const label=document.getElementById('loadingText'),menu=document.getElementById('parcel');
+ const queue=e=>{
+  const action=e.target.closest('[data-act]')?.dataset.act;
+  if(action!=='unseal'&&action!=='startNow')return;
+  queued=action;
+  label.textContent=action==='unseal'?'文件就绪后会自动拆信':'文件就绪后会自动进入';
+ };
+ menu.addEventListener('click',queue);
  const slow=setTimeout(()=>{
   label.textContent='仍在读取文件，可下载离线版';
  },16000);
@@ -175,31 +192,37 @@
  window.campusConnect=()=>{
   clearTimeout(slow);
   document.removeEventListener('DOMContentLoaded',incomplete);
-  button.removeEventListener('click',queue);
-  letter.removeEventListener('click',queue);
+  menu.removeEventListener('click',queue);
+  document.getElementById('prologue').removeAttribute('data-reading');
   delete window.campusConnect;
   return queued;
  };
  // A one-use restart marker, local to this tab. Do not modify the save
  // or an invite fragment when boot has not yet reached the main script.
  window.campusRescue=/(?:^|[?&])lite=1(?:&|$)/.test(location.search);
+ const key='dut.lingshui.recover';
  try{
-  const key='dut.lingshui.recover';
   window.campusRescue=window.campusRescue||sessionStorage.getItem(key)==='1';
   sessionStorage.removeItem(key);
-  const btn=document.getElementById('rescue');
-  btn.hidden=window.campusRescue;
-  btn.onclick=()=>{
-   try{sessionStorage.setItem(key,'1');location.reload()}
-   catch(_){btn.textContent='此浏览器未允许临时存储';btn.disabled=true}
-  }
  }catch(_){}
+ const btn=document.getElementById('rescue');
+ btn.hidden=window.campusRescue;
+ btn.onclick=()=>{
+  try{sessionStorage.setItem(key,'1');location.reload()}
+  catch(_){
+   const url=new URL(location.href);url.searchParams.set('lite','1');
+   location.replace(url.href)
+  }
+ };
  window.addEventListener('error',e=>{
   if(!window.gameStarted&&!document.getElementById('fatal').hidden)return;
   if(!window.gameStarted)fail('场景启动遇到问题。请用新版 Chrome、Edge、Firefox 或 Safari 打开，检查浏览器的硬件加速是否可用。\n'+(e.message||''));
  });
  document.getElementById('view').addEventListener('webglcontextlost',e=>{
-  e.preventDefault();fail('图形资源暂时不可用，正在等待浏览器恢复画面。若长时间没有恢复，请关闭占用显存的其他页面后重新加载。');
+  e.preventDefault();
+  const phase=e.target.dataset.stage||'启动场景';
+  document.getElementById('backToGate').hidden=false;
+  fail('图形连接暂时中断　·　'+phase+'\n正在等待浏览器恢复。若多次中断，可选择省电重启，原有画质偏好会保留。');
  });
 })();
 </script>

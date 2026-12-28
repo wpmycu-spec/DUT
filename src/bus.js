@@ -233,6 +233,7 @@ function buildCampusBus(B){
     return parked[i]||null;
   }
   const api={stops,board,sample,leave,skip,vehicle,get active(){return active},get direction(){return dir}};
+  if(typeof renderer!=='undefined'&&renderer?.software)api.cabin=cabin.root;
   if(B.traffic)B.traffic.service=api;
   return api;
 }

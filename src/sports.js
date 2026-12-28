@@ -2253,6 +2253,7 @@ function* assembleSports(B){
   smallField(...sportsSites.fujia,75.3,79.7,'福佳足球场');
   smallField(...sportsSites.seven,63.05,69.6,'七七足球场',true);
   yield 0.82;
+  if(typeof beichenTennis==='function')beichenTennis(B,rail,()=>{secureNets();return wireMaterial});
   courts(-1109.8,-388.93,-.208,79.6,36.65,4,1,'tennis','西部网球场');
   courts(170.77,-598.68,half+.019,46.14,30.16,3,1);
   courts(209.07,-716.44,.018,38.98,43.24,2,1);

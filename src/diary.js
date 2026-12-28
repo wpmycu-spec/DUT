@@ -52,7 +52,7 @@ function switchRow(k,note,description='',val=profile[k],cmd='togglePref'){
 const preferenceNames={
  controls:'操作',visual:'画面',audio:'声音',help:'按键',save:'存档与说明'
 };
-const preferenceKeys=['fullRide','invert','still','audio','autoQuality','showTags','showCompass','showTips','showLandmarks','subtitles','shadows','reflections','meadows','chatBanners','dynamicLook','rawLook','toggleRun','showReticle','boolLeft','statsView'];
+const preferenceKeys=['fullRide','invert','still','audio','autoQuality','showTags','showCompass','showTips','showLandmarks','subtitles','lens','shadows','reflections','meadows','chatBanners','dynamicLook','rawLook','toggleRun','showReticle','boolLeft','statsView'];
 function graphicsStartup(){
  const local=devicePreferences(),changed=local.aa!==deviceBoot.aa||local.maps!==deviceBoot.maps;
  const pretty=['省内存','标准','高清'];
@@ -103,6 +103,7 @@ function settingsPage(){
    ${settingRange('scale')+settingRange('distance')+settingRange('crowd')}
    <p>距离调整远处的树冠、建筑与小件。学生密度只影响背景行人、骑手和跑步者，真人与剧情角色始终保留。</p>
    <div class="spread wrap fps-select"><span>帧率上限</span><div class="chips">${[0,24,30,45,60,90,120].map(i=>btn('capFPS',String(i||'不限'),'',i===p.frames?'chosen':'',i)).join('')}</div></div>
+   ${switchRow('lens','柔光与色调','柔化户外灯光和高光，保留雪地的纹理。均衡和精细档可用。')}
    ${switchRow('shadows','日光阴影')}
    ${p.shadows?`<div class="spread wrap fps-select"><span>阴影贴图上限</span><div class="chips">${[0,512,1024,2048].map(i=>btn('shadowLimit',String(i||'随画质'),'',i===p.shadowLimit?'chosen':'',i)).join('')}</div></div>
    <p>调低后阴影边缘会变软，可减少显存占用。轻量、均衡、精细档最高分别为 1024、2048、4096 像素。</p>`:''}
@@ -152,7 +153,7 @@ function setDial(el){
  if(k==='scale'||k==='distance'||k==='crowd')queueQuality();
 }
 function resetPrefs(tab){
- const d=firstSave(),ids=tab==='controls'?['sensitivity','touchSensitivity','pace','fov',...Object.keys(extraControls),'invert','still','boolLeft','showTags','showTips','showCompass','showReticle','showLandmarks','chatBanners','dynamicLook','rawLook','toggleRun']:tab==='visual'?['autoQuality','quality','scale','distance','crowd','frames','goalFPS','shadowLimit','reflectionLimit','reflections','shadows','meadows','statsView']:['audio','volWorld','volFX','volVoice','volMusic','subtitles','subtitleSize'];
+ const d=firstSave(),ids=tab==='controls'?['sensitivity','touchSensitivity','pace','fov',...Object.keys(extraControls),'invert','still','boolLeft','showTags','showTips','showCompass','showReticle','showLandmarks','chatBanners','dynamicLook','rawLook','toggleRun']:tab==='visual'?['autoQuality','quality','scale','distance','crowd','frames','goalFPS','shadowLimit','reflectionLimit','lens','reflections','shadows','meadows','statsView']:['audio','volWorld','volFX','volVoice','volMusic','subtitles','subtitleSize'];
  for(let k of ids)profile[k]=d[k];
  if(tab==='controls'){profile.tipRead=[];sprintLock=false}
  if(tab==='audio')setSound(profile.audio);
@@ -163,16 +164,18 @@ function resetPrefs(tab){
 function diaryPage(k){
  const p=profile;
  if(k==='profile')return profilePage();
+ if(k==='scenery')return scenicWalk.page();
  if(k==='settings')return settingsPage();
  if(k==='restore'&&pendingSave)return sectionTop('导入本机进度','使用这份存档吗')+
  `<div class="tile confirm"><h3>${esc(pendingSave.name)}　·　第 ${pendingSave.term} 学期</h3><p>已打卡 ${pendingSave.visits.length} 处，已获得 ${pendingSave.kp} 学识点。</p>
  <p>确认后会离开联机，用这份存档替换本机角色、学业和进度。其他页面将暂停自动保存。想保留各页的进度，请先分别导出。</p>
  <div class="row wrap">${btn('export','备份当前存档','save','hollow')}${btn('settings','取消','','minor')}${btn('confirmRestore','替换存档','check','primary')}</div></div>`;
  if(k==='weather'){
-  const calendar=['春花沿着路边开起来了','满园树荫和音乐喷泉','去西山看看金黄的银杏','等操场披上一层雪'];
-  const day=['日光落在教学楼上','天边挂着暖色霞光','路灯初亮，天空还蓝','带上相机去湖边'];
+  const calendar=['校道花开','绿荫与音乐喷泉','西山银杏正黄','操场铺了层薄雪'];
+  const day=['日光落在教学楼','云边一抹霞光','路灯初亮','去湖畔看星星'];
   return sectionTop('场景　/　此设备可见','四季与光线',btn('close','看风景','eye','primary small'))+
-  [['选择季节',seasons,calendar,season],['一天之中',periods,day,period]].map(([head,list,desc,idx],t)=>`<h3 class="chapter">${head}</h3><div class="swatches">${list.map((label,i)=>`<button class="weather-swatch tone-${i+4*t} ${idx===i?'chosen':''}" aria-pressed="${idx===i}" data-act="${t?'period':'season'}" data-val="${i}"><span>${idx===i?ico('check',21):ico(t&&i>1?'moon':'sun',21)}</span><strong>${label}</strong><small>${desc[i]}</small></button>`).join('')}</div>`).join('')+
+  scenicWalk.preview()+
+  [['选择季节',seasons,calendar,season],['一天之中',periods,day,period]].map(([head,list,desc,idx],t)=>`<h3 class="chapter">${head}</h3><div class="swatches">${list.map((label,i)=>`<button class="weather-swatch tone-${i+4*t} ${idx===i?'chosen':''}" aria-pressed="${idx===i}" data-act="${t?'period':'season'}" data-val="${i}">${scenicWalk.drawing(i+4*t)}<span>${idx===i?ico('check',19):ico(t&&i>1?'moon':'sun',18)}</span><strong>${label}</strong><small>${desc[i]}</small></button>`).join('')}</div>`).join('')+
   '<p class="muted">一起合影时，记得和同伴说好一个季节。</p>';
  }
  if(k==='gestures')return sectionTop('姿势　/　同学能看见你的动作','打个招呼')+
@@ -237,6 +240,9 @@ function diaryClick(cmd,v){
   if(earned().some(a=>a[0]===v)){profile.badge=v;saveProgress();soundCue('stamp');openPage('awards',{keep:true})}
  }else if(cmd==='awardSet'){awardTab=v;openPage('awards')}
  else if(cmd==='catInfo'){watchCat=+v;openPage('cats')}
+ else if(cmd==='scenery')openPage('scenery');
+ else if(cmd==='scenicGo')scenicWalk.go(v);
+ else if(cmd==='scenicBack')scenicWalk.back();
  else if(cmd==='season'||cmd==='period'){
   if(cmd==='season')season=+v;else modulesUI.day.manualTime();
   setLighting(cmd==='period'?+v:period,cmd==='season'?sunSlot:0);shadowPreset=-1;mirrorTime=-100;
@@ -274,7 +280,7 @@ function diaryClick(cmd,v){
   else if(cmd==='shadowLimit'&&[0,512,1024,2048].includes(+v))profile.shadowLimit=+v;
   else if(cmd==='reflectionLimit'&&[0,6,10,15].includes(+v))profile.reflectionLimit=+v;
   else if(cmd==='resetPrefs')resetPrefs(v);
-  if(['autoQuality','shadows','reflections','meadows'].includes(v)||['quality','capFPS','goalFPS','shadowLimit','reflectionLimit'].includes(cmd))queueQuality();
+  if(['autoQuality','lens','shadows','reflections','meadows'].includes(v)||['quality','capFPS','goalFPS','shadowLimit','reflectionLimit'].includes(cmd))queueQuality();
   saveProgress();openPage('settings',{keep:true});
  }else return false;
  return true;
