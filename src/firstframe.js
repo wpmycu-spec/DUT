@@ -183,7 +183,7 @@ const firstFrame=(()=>{
   await paint('日影与树影',16,35,()=>refreshShadow(p,true));
   if(water){
    await paint('湖面与岸边光色',35,56,()=>updateReflections(true));
-   fitVisible(p)
+   fitVisibleFrame(p)
   }else if(!indoor)updateReflections(true);
   stage(season===3?'铺设雪地':'整理草木',water?56:35);
   updateMeadow(p);hedgeTips.update(p);sky.position.copy(p);

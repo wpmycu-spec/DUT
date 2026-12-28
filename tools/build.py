@@ -18,9 +18,9 @@ modules = """core atlas footprints shading sight grading maincourt teaching extr
 wedding rooms fifth life avatar cats ride score audio land blocks groves shrubs optics render streets content
 mobility dorms west shops shuyang southroad westwing academic avenue terraces arrival guards
 quad bus pointer cycling roommates east courts shilin training""".split()
-game = """icons bindings player network map school awards walkcard walkprint tours creator catcalling activities ui
+game = """icons bindings player network map school framing awards walkcard walkprint tours creator catcalling activities ui
 scenery diary story focus letters dayticket day catclub events camera bridgegame transfer socialui offline monitor launch curriculum takeaway secrets firstframe main""".split()
-styles = """activities base book bridgegame camera creator events focus hud secrets intro roommates social day curriculum tours""".split()
+styles = """activities base book bridgegame camera creator events focus framing hud secrets intro roommates social day curriculum tours""".split()
 sounds = ["audio/lake"] + ["voices/" + name for name in
                           "bell case duet1 duet2 duet3 kitty main welcome xi".split()]
 sounds += ["voices/arrival/" + name for name in """

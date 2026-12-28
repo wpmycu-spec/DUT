@@ -439,7 +439,26 @@ body{--radar-size:clamp(82px,22vmin,111px)}
  max-width:calc(100% - var(--l) - var(--r));
  max-height:calc(var(--keyboard,100dvh) - var(--t) - var(--b) - 57px)
 }
-#hud.typing :is(#paceReport,#objective){visibility:hidden}
+#hud.typing :is(#paceReport,#objective,#fpsCounter){visibility:hidden}
+/* Keep the composer and Send button above the keyboard. When the visible
+   area shrinks, use the space over the HUD before shrinking the message list. */
+#hud.isTouch~#chatBox{
+ --chat-clearance:57px;
+ right:var(--r);bottom:var(--b);
+ max-height:calc(var(--keyboard,100dvh) - var(--t) - var(--b) - var(--chat-clearance));
+ container:campus-chat / size
+}
+#hud.isTouch.typing.chat-keyboard #hudHeader{visibility:hidden}
+#hud.isTouch.typing.chat-keyboard~#chatBox{--chat-clearance:0px}
+@container campus-chat (max-height:229px){
+ #chatBox .chat-head{padding:3px 10px}
+ #chatBox .chat-head strong{font-size:16px}
+ #chatBox #chatForm{padding:3px 9px}
+ #chatBox #say{line-height:1.3;padding:7px 9px}
+ #chatBox #chatNote{padding:0 10px 4px}
+ #chatBox #chatHistory{padding:4px 12px}
+ #chatBox .say-line{margin-bottom:6px}
+}
 #hud:is(.immersive,.typing)~#chatDock,body:has(#panel:not([hidden])) #chatDock,
 body:not(:has(.rm-seated)) #hud[hidden]~#chatDock{display:none}
 #hud~#chatDock{
@@ -466,8 +485,11 @@ body:not(:has(.rm-seated)) #hud[hidden]~#chatDock{display:none}
  #hud.isTouch:has(#objective:not([hidden]))~:is(#chatDock,#messages){--chat-top:167px}
 }
 @media(max-width:540px){
- #hud:not([hidden])~#chatBox{max-height:calc(var(--keyboard,100dvh) - var(--t) - var(--b) - 108px)}
+ #hud:not(.isTouch):not([hidden])~#chatBox{max-height:calc(var(--keyboard,100dvh) - var(--t) - var(--b) - 108px)}
  #hud.isTouch:has(#tutorial:not([hidden])):has(#objective[hidden])~:is(#chatDock,#messages){--chat-top:190px}
+}
+@media(max-width:472px){
+ #hud.isTouch~#chatBox{--chat-clearance:108px}
 }
 @media(max-width:590px) and (min-height:491px){
  #hud.isTouch #actionbar .compact{min-height:40px;font-size:11px;min-width:clamp(42px,12.6vw,55px);padding:3px 4px;gap:2px}
@@ -482,6 +504,33 @@ body:not(:has(.rm-seated)) #hud[hidden]~#chatDock{display:none}
  #hud.isTouch:has(#tutorial:not([hidden])):has(#objective[hidden])~#chatDock{--chat-top:128px}
  #chatDock #chatRecent,#hud.isTouch~#chatDock:has(#chatLine:not([hidden])) .chat-channel{display:none}
  #hud.isTouch~#chatDock #chatLine{margin:0}
+}
+/* The tutorial hides the compass. Its free column can carry the welcome
+   title while the online chat preview remains readable on the other side. */
+@media(max-width:900px){
+ body:has(#chatDock:not([hidden])) #hud.isTouch:has(#tutorial:not([hidden])):has(#objective[hidden]) #landmark{
+  left:var(--l);width:calc(50% - var(--l) - 6px);transform:none;white-space:normal
+ }
+ #hud.isTouch:has(#tutorial:not([hidden])):has(#objective[hidden]) #landmark strong{font-size:clamp(17px,5.6vw,21px);letter-spacing:.08em}
+ #hud.isTouch:has(#tutorial:not([hidden])):has(#objective[hidden])~#chatDock{max-width:calc(50vw - var(--r) - 6px)}
+}
+@media(max-height:490px) and (max-width:472px){
+ #hud.isTouch~#chatDock{right:var(--r);width:calc(50vw - var(--r) - 6px)}
+ #hud.isTouch:not(.header-folded):has(#tutorial:not([hidden])):has(#objective[hidden])~#chatDock{--chat-top:178px}
+ #hud.isTouch:not(.header-folded):has(#objective:not([hidden]))~#chatDock{--chat-top:162px}
+}
+/* The field timer replaces the task shortcut. Keep both the running timer
+   and its final score in that slot, away from chat and from the flight keys. */
+#hud.isTouch #paceReport,
+#hud.isTouch:has(#objective:not([hidden]),#tutorial:not([hidden])) #paceReport{
+ top:calc(var(--hud-top) + 54px);bottom:auto;right:var(--r);width:100px;min-height:43px;
+ font-size:12px;line-height:1.32;letter-spacing:0;gap:4px;padding:4px
+}
+#hud.isTouch #paceReport[data-act=perfShow] .ico:first-child{display:none}
+@container campus-hud (min-width:449px) and (max-width:700px){
+ #hud.isTouch:has(#paceReport:not([hidden])) #tutorial{
+  left:auto;right:calc(var(--r) + 110px);translate:none;max-width:calc(100% - var(--l) - var(--r) - 110px)
+ }
 }
 body:has(.rm-seated) #hud~#chatDock{
  top:var(--t);left:var(--l);bottom:auto;right:auto;max-width:calc(100% - var(--l) - var(--r) - 92px)

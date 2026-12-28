@@ -2338,7 +2338,7 @@ function* assembleRooms(B) {
     terminal.sign(0,1.65,.143,.526,.084,'自助补卡','#edfafc');
     terminal.box(0,1.316,.117,.531,.36,.051,graphite,0,'metal');
     terminal.box(0,1.324,.146,.494,.306,.015,'#406e89',0,'lit');
-    terminal.sign(0,1.354,.161,.367,.056,'校园卡服务','#ffffff');
+    terminal.sign(0,1.354,.161,.367,.056,'玉兰卡服务','#ffffff');
     for(let i=-1;i<=1;i++)terminal.box(i*.133,1.262,.16,.121,.05,.01,i?'#80bace':'#f1b477');
     terminal.box(0,.816,0,.729,.075,.606,steel,0,'metal');
     terminal.box(0,.617,.274,.375,.081,.026,graphite);

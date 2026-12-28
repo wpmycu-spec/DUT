@@ -8,7 +8,7 @@ import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from session_browser import private_build, sync_playwright
+from session_browser import private_build, sync_playwright, view
 
 
 # Heights are relative to local terrain. Clock 13.64 leaves the yield line visible.
@@ -106,20 +106,22 @@ def run(args):
         flags = ['--disable-background-networking', '--disable-component-update']
         if not args.native:
             flags += ['--use-angle=swiftshader', '--enable-unsafe-swiftshader']
-        browser = pw.chromium.launch(channel=args.channel, headless=True, args=flags)
+        browser = (pw.chromium.launch(channel=args.channel, headless=True, args=flags)
+                   if args.channel else view.launch(pw, 'high' if args.native else 'soft'))
+        server, address = view.local_preview(html)
         try:
             page = browser.new_page(viewport={'width': 1152, 'height': 648})
             page.set_default_timeout(180000)
             errors = []
-            page.route('**/*', lambda r: r.continue_() if r.request.url.startswith(
-                ('file:', 'data:', 'blob:')) else r.abort())
+            page.route('**/*', lambda r: r.continue_() if r.request.url == address or r.request.url.startswith(
+                ('data:', 'blob:')) else r.abort())
             page.on('pageerror', lambda e: errors.append(str(e)))
             page.on('console', lambda m: errors.append(m.text[:800]) if m.type == 'error' else None)
 
             def js(code):
                 return page.evaluate('code=>sessionEval(code)', code)
 
-            page.goto(html.resolve().as_uri())
+            page.goto(address)
             page.wait_for_function("window.gameStarted||!document.querySelector('#fatal').hidden")
             assert not errors and js("finished"), errors
             js("""Object.assign(profile,{audio:false,autoQuality:false,quality:1,still:true,
@@ -148,6 +150,8 @@ def run(args):
             assert not report['errors'], report['errors'][:8]
         finally:
             browser.close()
+            server.shutdown()
+            server.server_close()
 
 
 if __name__ == '__main__':

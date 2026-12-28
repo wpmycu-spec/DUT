@@ -361,6 +361,17 @@ def run(output):
             with server(page) as host:
                 host.history, host.fault = [], ""
                 host.RequestHandlerClass = Probe
+                # The private gateway uses the same world metadata with an
+                # injected feed and invitation. It must not offer a public copy.
+                gated = c.new_page()
+                gated.add_init_script(path=Path(__file__).resolve().parents[1]/'deploy/world-feed.js')
+                gated.goto(host.origin+'/')
+                gated.locator('#launchKey').tap()
+                assert '需要联网打开' in gated.locator('[data-campus-copy]').inner_text()
+                assert not gated.locator('[data-campus-copy] button').count()
+                assert not gated.evaluate('navigator.serviceWorker.getRegistrations().then(r=>r.length)')
+                assert not gated.evaluate('caches.keys().then(k=>k.length)')
+                gated.close()
                 unrelated(b, host)
                 p = c.new_page()
                 p.on("pageerror", lambda e: errors.append(e))

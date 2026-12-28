@@ -62,6 +62,9 @@ function cleanProgress(d){
   const json=JSON.stringify(o);if(json.length>48200)continue;
   p.extras[k]=JSON.parse(json,(key,value)=>['__proto__','prototype','constructor'].includes(key)?undefined:value)
  }
+ // HD 10 preserves extras.album across a rollback, even though that
+ // version does not display the new composition challenges.
+ if(p.extras.album?.framing!=null)p.extras.album.framing=framingUI.clean(p.extras.album.framing);
  for(const key of taskTopics)if(typeof d[key]==='boolean')p[key]=d[key];
  if(!p.name)p.enrolled=false;
  for(const key of [...scoreKeys,'kp','studyCount','article','chain'])p[key]=floor(num(d[key],1e7));
@@ -244,6 +247,7 @@ const awardList=[
  ['road','我在大工走过','两千米选手','徒步 2000 米',()=>floor(profile.walked),2000,'compass'],
  ['bike','单车日记','两轮追风','骑行 1500 米',()=>floor(profile.cycled),1500,'bike'],
  ['explorer','门里的风景','串门高手','进入所有类型的室内场景',()=>profile.rooms.length,Object.keys(roomNames).length,'door'],
+ ['framing','镜头里的凌水','凌水取景师','在「凌水寻景」完成五处取景挑战',()=>framingUI.count(),5,'viewpoint'],
  ['seasons','一年四季','凌水追光者','每个季节都按一次快门',()=>profile.moments.filter(k=>k.startsWith('season')).length,4,'sun'],
  ['notes','遗落的手记','校园寻宝家','找齐 5 页手记',()=>profile.found.length,5,'search'],
  ['secret','石桌上的纸条','材料力学课代表','找到林间笔记并完成实验',()=>+(profile.found.includes('beam')&&profile.experiments>0),1,'lab'],

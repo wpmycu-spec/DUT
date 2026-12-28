@@ -692,7 +692,21 @@ function paintMap(){
  }else{m.x=clamp(m.x,-1252,739);m.z=clamp(m.z,-1165,615)}
  mapDraw(c,m.x,m.z,m.scale);
 }
+// The radar has no animated ink. While alone and standing still, keep
+// its existing pixels. Never reuse a frame containing a route or a peer.
+let stillRadar=null;
 function paintMini(){
  if(!finished||indoor||!profile.showCompass||displayOff||mode||panelKey||dom('hud').hidden)return;
- mapDraw(dom('radar'),walker.x,walker.z,walker.fly?.23:walker.bike?.633:.93,true)
+ const canvas=dom('radar'),scale=walker.fly?.23:walker.bike?.633:.93;
+ const {x,z,yaw}=walker,previous=stillRadar;
+ const stationary=!route&&!net.peers().length;
+ if(stationary&&previous&&previous.ink===inkPlan&&previous.canvas===canvas&&
+    previous.x===x&&previous.z===z&&previous.yaw===yaw&&previous.scale===scale&&
+    previous.visits===profile.visits&&previous.count===profile.visits.length&&
+    previous.width===canvas.clientWidth&&previous.height===canvas.clientHeight)return;
+ stillRadar=null;
+ if(!canvas.clientWidth||!canvas.clientHeight)return;
+ mapDraw(canvas,x,z,scale,true);
+ if(stationary)stillRadar={ink:inkPlan,canvas,x,z,yaw,scale,visits:profile.visits,
+    count:profile.visits.length,width:canvas.clientWidth,height:canvas.clientHeight}
 }

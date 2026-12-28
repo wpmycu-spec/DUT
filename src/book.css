@@ -413,6 +413,13 @@ body:has(#panel:not([hidden])) #chatLine,body:has(#panel:not([hidden])) #tutoria
 /* Keep the student's own words as readable as their name, even with a
    long department name or an unbroken Latin nickname. */
 .student-card{overflow-wrap:anywhere}
+.student-card .yulan-branch{
+ position:absolute;right:-2%;top:49%;transform:translateY(-50%);width:min(40%,230px);
+ color:#ffe4ad;opacity:.33;z-index:-1;pointer-events:none
+}
+.student-card header h3 span{white-space:nowrap}
+.student-card:has(.card-fields) .yulan-branch{opacity:.18}
+@media(max-width:410px){.student-card .yulan-branch{right:-3%;width:36%}}
 .student-card .portrait{border:1px solid #ffefc98f;box-shadow:0 3px 11px #00162338}
 .student-card .card-eyebrow,.card-fields dt,.card-motto>span{font:500 11px/1.5 var(--sans);letter-spacing:.1em;color:#c1dad7;white-space:nowrap}
 .student-card .card-eyebrow{margin-bottom:2px}

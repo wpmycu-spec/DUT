@@ -168,6 +168,7 @@ function hideChat(){
 function fitChatInput(){
  if(!nowChatting||!window.visualViewport)return;
  const vv=window.visualViewport,box=dom('chatBox');
+ dom('hud').classList.toggle('chat-keyboard',vv.height<390&&innerHeight-vv.height>48);
  box.style.setProperty('--keyboard',Math.floor(vv.height)+'px');
  box.style.setProperty('--shift',max(0,round(innerHeight-vv.height-vv.offsetTop))+'px');
 }
@@ -212,11 +213,11 @@ function canTravelTo(s,p){
 }
 function contactPage(s,p){
  const back=btn('returnRoster','同学在线','back','hollow small');
- if(!p)return sectionTop('同学名片','对方已经离开',back);
+ if(!p)return sectionTop('同学的玉兰卡','对方已经离开',back);
  const friend=s.friends.some(o=>o.id===p.id),blocked=s.blocked.some(o=>o.id===p.id),teammate=s.team.some(o=>o.id===p.id);
  if(blocked)return sectionTop('已屏蔽的同学',p.name,back)+btn('unblock','解除屏蔽','check','hollow',p.id);
  const label=[p.online===false?'离线':p.area||'身边的同学',friend?'好友':'',teammate?'同游队友':''].filter(Boolean).join(' · ');
- let content=sectionTop(label,'同学资料卡',back)+campusCard(p);
+ let content=sectionTop(label,'同学的玉兰卡',back)+campusCard(p);
  const action=(cmd,n,icon,cls='minor')=>btn(cmd,n,icon,cls+' small',p.id);
  const offline=p.online===false,meetable=canTravelTo(s,p);
  if(!offline)content+=`<div class="row wrap center card-tools">
@@ -240,10 +241,10 @@ function peopleList(rows){
   const state=p.online===false?'离线':p.area||roomTitle(p.room||'')||'校园漫游';
   const detail=[p.year?p.year+' 级':'',p.major||p.college||p.role].filter(Boolean).join(' · ')||p.title||'凌水新同学';
   const travel=canTravelTo(s,p)?btn('meet','传送','pin','minor small visit-player',p.id):'';
-  return `<div class="person-entry"><button class="person-row" data-act="contact" data-val="${esc(p.id)}" aria-label="查看${esc(p.name)}的资料卡">
+  return `<div class="person-entry"><button class="person-row" data-act="contact" data-val="${esc(p.id)}" aria-label="查看${esc(p.name)}的玉兰卡">
   <i aria-hidden="true" style="--avatar:${typeof c==='string'&&/^#[0-9a-f]{6}$/i.test(c)?c:'#448777'}">${esc(Array.from(p.name||'凌')[0])}</i>
   <span><b>${esc(p.name)}</b><small class="player-id">ID ${esc(p.id)}</small><small class="person-detail">${esc(detail)}</small></span>
-  <em>${esc(state)}<small>${esc(p.activity)}</small></em><span class="roster-card-link">资料卡${ico('right',14)}</span></button>${travel}</div>`
+  <em>${esc(state)}<small>${esc(p.activity)}</small></em><span class="roster-card-link">玉兰卡${ico('right',14)}</span></button>${travel}</div>`
  }).join('')||'<p class="empty">'+(key?'没找到这位同学。':'这里暂时只有你。邀请朋友一起逛逛吧。')+'</p>';
 }
 function socialRows(){
@@ -295,7 +296,7 @@ function worldMarkup(s,a){
  html+=currentInvites(s);
  if(s.enabled)html+=`<div class="chips soc-tabs">${[['world','全校'],['areas','区域'],['friends','好友'],['team','队伍 '+(s.team.length||'')],['privacy','隐私']].map(([id,n])=>btn('socialTab',n,'',socialTab===id?'chosen':'',id)).join('')}</div>`;
  if(s.enabled&&socialTab==='privacy'){
-  html+=`<div class="tile pref-stack">${switchRow('invisible','隐身','隐藏名片与角色，退出队伍并取消好友、组队及合影邀请。隐身时只读聊天。',s.invisible,'privacy')}
+  html+=`<div class="tile pref-stack">${switchRow('invisible','隐身','隐藏玉兰卡与角色，退出队伍并取消好友、组队及合影邀请。隐身时只读聊天。',s.invisible,'privacy')}
   ${switchRow('share','向好友开放会合','仅游戏内位置，不读取设备定位。',s.share,'privacy')}
   ${s.openVisits?switchRow('strangers','允许同学找我和陌生人邀请','同学可看见远处的绿点并传送到你身边。关闭后，只有获准会合的同学能传送，只有好友能邀请你。',s.strangers,'privacy'):
     switchRow('strangers','允许陌生人邀请','关闭后仅好友可以邀请你参与活动。',s.strangers,'privacy')}
@@ -310,11 +311,11 @@ function worldMarkup(s,a){
   }
   if(s.enabled&&socialTab==='team'){
    html+=`<div class="spread chapter"><h3>同游小队</h3>${s.team.length?btn('leaveTeam','退出队伍','x','hollow small'):btn('socialTab','去邀请人','people','minor small','world')}</div>
-    <p class="muted">最多 6 人。点名片邀请组队，接受邀请后可以互相会合。</p>`;
+    <p class="muted">最多 6 人。点玉兰卡邀请组队，接受邀请后可以互相会合。</p>`;
   }
   if(s.enabled&&socialTab==='friends')html+='<p class="muted">好友信息保存在这台房主服务器。使用同一浏览器回来还会记得你。</p>';
-  html+=`<div class="chapter spread"><h3>${s.enabled?({world:'在线同学',friends:'好友名册',team:'队员'})[socialTab]:'同一房间'}</h3>${btn('page','我的名片','person','hollow small','profile')}</div>
-   <p class="roster-hint">${s.openVisits?'点「传送」到同学身边。可在「隐私」里关闭公开寻人。':'点昵称或头顶的名字查看资料卡。'}</p>
+  html+=`<div class="chapter spread"><h3>${s.enabled?({world:'在线同学',friends:'好友名册',team:'队员'})[socialTab]:'同一房间'}</h3>${btn('page','我的玉兰卡','person','hollow small','profile')}</div>
+   <p class="roster-hint">${s.openVisits?'点「传送」到同学身边。可在「隐私」里关闭公开寻人。':'点昵称或头顶的名字查看玉兰卡。'}</p>
    <label class="find">${ico('search',16)}<input id="peopleQuery" type="search" maxlength="64" value="${esc(socialFilter)}" autocomplete="off" placeholder="${s.enabled?'搜昵称、ID、学院、专业、年份或区域':'搜昵称或 ID'}" aria-label="搜索同学"></label>
    <div id="peopleList">${peopleList(socialRows())}</div>`;
  }
@@ -337,12 +338,12 @@ function communityPage(key){
   <div class="row wrap center">${btn('connect','重试原身份','restart','primary')}${btn('guestOffline','继续单人漫游','back','hollow')}</div>
   <p>也可以用临时访客加入。本页角色的昵称、装扮、学院、专业、年份、签名、学识点和活动区域会公开，附近同学可以看见你。</p>
   <p><strong>访客不会沿用原身份的隐身、屏蔽、好友和寝室权限。</strong>退出后不能恢复此访客。请手动导出要保留的游戏进度。</p>
-  ${btn('connectGuest','同意公开本页名片，以访客加入','person','minor')}</section>`;
+  ${btn('connectGuest','同意公开本页的玉兰卡，以访客加入','person','minor')}</section>`;
  const classic=!!address&&document.querySelector('meta[name="campus-service"]')?.content!=='2';
  return out+`<section class="tile login">
   <i>${ico('people',32)}</i><h3>${esc(busy?a.message:home?'加入主世界':address?'同学发来的邀请':'主世界尚未配置')}</h3>
   ${a.state==='error'?'<p>'+esc(a.message)+'</p>':''}
-  ${classic?'<p>轻量兼容房间会向所有同房玩家发送游戏坐标和昵称。仅在可信局域网使用。</p>':'<p>联机后会公开你的虚拟校园卡、活动和大致区域。附近的同学可以看到你的小人和动作。浏览器不会请求现实定位。</p>'}
+  ${classic?'<p>轻量兼容房间会向所有同房玩家发送游戏坐标和昵称。仅在可信局域网使用。</p>':'<p>联机后会公开你的玉兰卡、活动和大致区域。附近的同学可以看到你的小人和动作。浏览器不会请求现实定位。</p>'}
   ${address?btn('connect',a.waiting?'等待联网':busy?'正在连接…':home?'加入主世界':'加入房间','people','primary','',busy):'<p>可以先单人漫游。房主用发布包里的 start-world 脚本开启服务后，用浏览器打开房主提供的主世界地址。</p><input id="joinText" type="url" maxlength="260" autocomplete="off" placeholder="粘贴局域网房间邀请地址" aria-label="局域网邀请地址">'+btn('connectURL','检查邀请地址','arrow','minor')}
   ${pendingJoinURL?'<p>确认下面是你认识的房主地址后，在新窗口打开。</p><a target="_blank" rel="noopener noreferrer" href="'+esc(pendingJoinURL)+'">'+esc(pendingJoinURL)+'</a>':''}
   <p>${btn(!busy&&a.state==='error'?'guestOffline':'close',busy?'返回校园':'继续单人漫游','back','hollow small')}</p></section>`
@@ -498,17 +499,19 @@ function nameVisible(x,y,z){
  }
  return true;
 }
-function playerTag(area,id,distant){
+function playerTag(area,id,distant,group=false){
  let state=nameNodes.get(id);
  if(!state||state.b.parentNode!==area){
   const b=document.createElement('button');
-  b.dataset.act='contact';b.dataset.val=id;
-  state={b,clear:true};nameNodes.set(id,state);
+  b.dataset.act=group?'page':'contact';b.dataset.val=group?'online':id;
+  state={b};nameNodes.set(id,state);
   area.append(b)
  }
  if(state.distant!==distant){
-  state.distant=distant;state.text=null;
-  state.b.className=distant?'tag distant':'tag'
+  state.distant=distant;state.text=null;state.clear=undefined;
+  state.sx=state.sy=state.radius=undefined;
+  state.b.className=group?'tag distant tag-count':distant?'tag distant':'tag';
+  state.b.removeAttribute('title')
  }
  return state
 }
@@ -519,19 +522,18 @@ const markerOffsets=[];
 for(let y=-7;y<=7;y++)for(let x=-7;x<=7;x++)markerOffsets.push([x,y]);
 markerOffsets.sort(([x,y],[u,v])=>x*x+y*y-u*u-v*v||Math.abs(y)-Math.abs(v));
 let markerObstacles=[],markerViewport='';
-function drawDistantPlayers(area,live,w,h,placed,refresh){
- const s=net.social();
- if(indoor||!profile.showTags||s.invisible||!s.beacons||!s.openVisits)return;
+function drawDistantPlayers(area,live,w,h,placed,refresh,s,blocked){
+ if(indoor||!profile.showTags||s.invisible||!s.beacons||!Array.isArray(s.openVisits)||!s.openVisits.length)return;
  // Use the same public, filtered directory as the teleport buttons. Markers
  // have no 3D model or occlusion test and stay visible across hills.
- const allowed=new Set(s.openVisits);
+ const allowed=new Set(s.openVisits),team=new Set(s.team.map(p=>p.id)),friends=new Set(s.friends.map(p=>p.id));
  const radius=touched?18:14,step=2*radius+4,edge=radius+4;
- const viewport=w+'x'+h+'-'+touched;
+ const viewport=w+'x'+h+'-'+touched+'-'+nowChatting;
  if(refresh||viewport!==markerViewport){
   markerViewport=viewport;
   // Read the HUD once per visibility pass, never per player or candidate.
   markerObstacles=['hudHeader','utilityActions','dayGuide','minimap','tutorial','objective',
-    'chatDock','actionbar','joystick','touchExtra','travel','interact'].map(dom)
+    'chatDock','chatBox','actionbar','joystick','touchExtra','travel','interact'].map(dom)
    .filter(el=>el&&!el.hidden).map(el=>el.getBoundingClientRect()).filter(r=>r.width&&r.height);
  }
  const occupied=[];
@@ -542,9 +544,13 @@ function drawDistantPlayers(area,live,w,h,placed,refresh){
   for(const r of markerObstacles)if(x>r.left-edge&&x<r.right+edge&&y>r.top-edge&&y<r.bottom+edge)return false;
   return true
  }
+ // Priorities change layout only. A team or friend record alone cannot
+ // reveal a location, including anonymously in a group count.
+ const candidates=[];
  for(const p of s.people){
   const id=p.id,point=s.beacons[id];
-  if(live.has(id)||!allowed.has(id)||!Array.isArray(point)||point.length!==3||!point.every(Number.isFinite))continue;
+  if(live.has(id)||blocked.has(id)||p.online===false||p.invisible||!allowed.delete(id)||
+     !Array.isArray(point)||point.length!==3||!point.every(Number.isFinite))continue;
   const [x,y,z]=point;
   const d=hypot(camera.position.x-x,camera.position.z-z);
   if(d<.8)continue;
@@ -554,26 +560,63 @@ function drawDistantPlayers(area,live,w,h,placed,refresh){
   if(abs(projection.x)>1||abs(projection.y)>1)continue;
   const ax=clamp(round((1+projection.x)*w*.5),edge,w-edge);
   const ay=clamp(round((1-projection.y)*h*.5),edge,h-edge);
+  const priority=team.has(id)?0:friends.has(id)?1:2;
+  // Keep an existing dot in a near tie, so a small step does not reassign
+  // the same tap target to another person in the crowd.
+  const state=nameNodes.get(id);
+  const distance=state?.distant&&abs(state.distance-d)<1?state.distance:d;
+  const rank=distance-(state?.distant?2:0);
+  candidates.push({id,name:p.name,ax,ay,d,distance,rank,priority})
+ }
+ candidates.sort((a,b)=>a.priority-b.priority||a.rank-b.rank||(a.id<b.id?-1:a.id>b.id?1:0));
+ const groups=[];
+ for(const point of candidates){
+  const {ax,ay}=point;
+  let group=groups.find(g=>abs(g.ax-ax)<step&&abs(g.ay-ay)<step);
+  if(!group){group={ax,ay,rows:[],priority:0};groups.push(group)}
+  group.rows.push(point);
+  if(point.priority<2)group.priority++
+ }
+ function place({id,name,ax,ay,d,distance},count=0){
   let sx=ax,sy=ay;
   if(!available(sx,sy)){
    const slot=markerOffsets.find(([dx,dy])=>available(ax+dx*step,ay+dy*step));
-   if(!slot)continue;
+   if(!slot)return;
    sx+=slot[0]*step;sy+=slot[1]*step
   }
   occupied.push({sx,sy});
-  const state=playerTag(area,id,true),b=state.b;
-  live.add(id);b.hidden=false;
-  const label=p.name+' · '+round(d)+' 米';
+  // '+' is outside the ID alphabet. A summary never reuses a contact.
+  if(count)id='+'+id;
+  const state=playerTag(area,id,true,!!count),b=state.b;
+  live.add(id);if(b.hidden)b.hidden=false;
+  state.distance=distance;
+  const label=count?'这个方向还有 '+count+' 人，查看在线名单':name+' · '+round(d)+' 米';
   if(state.text!==label){
+   if(count){
+    b.textContent='+'+count;b.title=label;
+   }else{
+    if(state.text===null)b.innerHTML='<i></i><small></small>';
+    b.lastElementChild.textContent=label
+   }
    state.text=label;
-   b.innerHTML='<i></i><small>'+esc(label)+'</small>';
-   b.setAttribute('aria-label','查看同学资料 · '+label);
+   b.setAttribute('aria-label',count?label:'查看玉兰卡 · '+label);
   }
-  b.style.setProperty('--reach',radius+'px');
-  b.style.setProperty('--marker-x',sx+'px');
-  b.classList.toggle('below',sy<radius+40);
-  b.style.transform='translate('+sx+'px,'+sy+'px) translate(-50%,-50%)';
-  tagList.push({id,sx,sy:sy-radius,bottom:sy+radius,width:radius,d})
+  if(state.radius!==radius||state.sx!==sx||state.sy!==sy){
+   state.radius=radius;state.sx=sx;state.sy=sy;
+   b.style.setProperty('--reach',radius+'px');
+   b.style.setProperty('--marker-x',sx+'px');
+   b.classList.toggle('below',sy<radius+40);
+   b.style.transform='translate('+sx+'px,'+sy+'px) translate(-50%,-50%)'
+  }
+  tagList.push({id,sx,sy:sy-radius,bottom:sy+radius,width:radius,d,group:!!count})
+ }
+ // Keep a small cluster near its projection instead of spreading a crowd
+ // across the screen. Full teams (up to six players) still fit individually.
+ for(const {rows,priority} of groups){
+  const limit=max(touched?3:5,min(priority,8));
+  const shown=rows.length<=limit+1?rows.length:limit;
+  for(let i=0;i<shown;i++)place(rows[i]);
+  if(shown<rows.length)place(rows[0],rows.length-shown)
  }
 }
 function refreshTags(){
@@ -583,38 +626,47 @@ function refreshTags(){
   if(area.childElementCount)area.replaceChildren();nameNodes.clear();return;
  }
  const w=innerWidth,h=innerHeight,live=new Set(),expensive=now>nextTagTest;
+ const s=net.social(),peers=net.peers(),blocked=new Set(s.blocked.map(p=>p.id));
+ // A movement snapshot can briefly outlive a directory or privacy change.
+ const visible=s.enabled&&peers.length?new Set(s.people.filter(p=>!p.invisible&&p.online!==false).map(p=>p.id)):null;
  if(expensive)nextTagTest=now+275;
  for(const [id,msg] of chatBubbles)if(msg.until<=now)chatBubbles.delete(id);
  let placed=[];
- for(let obj of net.peers()){
-  if(obj.room!==myRoomId())continue;
+ for(let obj of peers){
+  if(obj.invisible||obj.online===false)blocked.add(obj.id);
+  if(obj.room!==myRoomId()||blocked.has(obj.id)||visible&&!visible.has(obj.id))continue;
   let top=avatars.top(obj.id);if(!Number.isFinite(top))continue;
   const {x,z,id}=obj;
   const d=hypot(camera.position.x-x,camera.position.z-z);
-  if(d>46||d<.37)continue;
+  // Admit names at 46 m, retain them up to the 48 m occlusion limit.
+  // Camera bob near either edge cannot flip between a name and a beacon.
+  if(d<.37||d>48||(d>46&&nameNodes.get(id)?.distant!==false))continue;
   projection.set(x,top+.19,z).project(camera);
   if(projection.z< -1||projection.z>=1||abs(projection.x)>1.09||abs(projection.y)>1.6)continue;
   const sx=round((1+projection.x)*w*.5),sy=round((1-projection.y)*h*.5);
   tagDepth.set(x,obj.y,z).project(camera);
   const bottom=round((1-tagDepth.y)*h*.5),width=clamp((bottom-sy)*.186,10,125);
   const state=playerTag(area,id,false);
-  if(expensive||state.text===null)state.clear=nameVisible(x,top,z);
+  if(expensive||state.clear===undefined)state.clear=nameVisible(x,top,z);
   let b=state.b;live.add(id);
-  if(!state.clear||bottom<0||sy>h){b.hidden=true;continue}
+  if(!state.clear||bottom<0||sy>h){if(!b.hidden)b.hidden=true;continue}
   tagList.push({id,sx,sy:sy-5,bottom:bottom+7,width,d});
   const message=chatBubbles.get(id)?.msg||'';
   if(!profile.showTags||sy<24||(touched&&(sx<0||sx>w))||!message&&placed.some(([u,v])=>abs(u-sx)<92&&abs(v-sy)<29)){
-   b.hidden=true;continue;
+   if(!b.hidden)b.hidden=true;continue;
   }
-  placed.push([sx,sy]);b.hidden=false;
+  placed.push([sx,sy]);if(b.hidden)b.hidden=false;
   let key=obj.name+'|'+obj.title+'|'+message;
   if(key!==state.text){
    state.text=key;
    b.innerHTML=(message?'<span>'+esc(message)+'</span>':'')+'<i></i>'+esc(obj.name);
-   b.title='查看资料卡 · '+obj.name;
+   b.title='查看玉兰卡 · '+obj.name;
    b.setAttribute('aria-label',b.title+(message?'，'+message:''));
   }
   const scale=clamp(1.16-d/90,.76,1);
+  if(state.sx===sx&&state.sy===sy&&state.scale===scale&&state.width===w&&
+    state.touch===touched&&state.bubble===!!message)continue;
+  state.sx=sx;state.sy=sy;state.scale=scale;state.width=w;state.touch=touched;state.bubble=!!message;
   if(message){
    // Keep the speech bubble in the viewport even as the camera pans past
    // its speaker. The pointer stays aimed at the tag. No forced layout read.
@@ -624,12 +676,12 @@ function refreshTags(){
   const offset=touched?'clamp('+(8-sx)+'px,-50%,calc('+(w-sx-8)+'px - 100%))':'-50%';
   b.style.transform='translate('+sx+'px,'+sy+'px) translate('+offset+',-100%) scale('+scale+')';
  }
- drawDistantPlayers(area,live,w,h,placed,expensive);
+ drawDistantPlayers(area,live,w,h,placed,expensive,s,blocked);
  for(let [id,s] of nameNodes)if(!live.has(id)){s.b.remove();nameNodes.delete(id)}
 }
 function pickStudent(x,y){
  let found;
  for(let box of tagList)if(abs(box.sx-x)<box.width&&box.sy<y&&box.bottom>y&&(!found||box.d<found.d))found=box;
- if(found){showContact(found.id);return true}
+ if(found){if(found.group)dispatch('page','online');else showContact(found.id);return true}
  return false
 }

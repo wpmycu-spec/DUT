@@ -162,7 +162,7 @@ function openCreator(method='edit'){
  const winter=(method==='fresh'||method==='gate')&&!profile.enrolled;
  if(winter&&!profile.look)creator.look=styleWith(creator.look,'outfit',2);
  const box=dom('atelier');box.classList.toggle('winter',winter);box.hidden=false;
- const title=card?'编辑名片':editing?'更换装扮':'创建你的角色';
+ const title=card?'编辑玉兰卡':editing?'更换装扮':'创建你的角色';
  box.setAttribute('aria-label',title);
  box.innerHTML=`<section class="workshop">
   <div class="turntable">
@@ -217,7 +217,7 @@ function openCreator(method='edit'){
    </div>
    <footer class="lookFooter">
     <div class="lookActions">
-     ${btn('randomLook','随机搭配','restart','hollow')}${btn('saveLook',card?'保存名片':editing?'保存装扮':method==='ride'?'上车报到':'进入校园','arrow','primary')}
+     ${btn('randomLook','随机搭配','restart','hollow')}${btn('saveLook',card?'保存玉兰卡':editing?'保存装扮':method==='ride'?'上车报到':'进入校园','arrow','primary')}
     </div>
     <div id="roleTip" role="status"></div>
    </footer>
@@ -277,7 +277,9 @@ function highlightStyle(){
  dom('heightDial').value=h;put('heightValue',h+' cm');
  dom('faceScale').innerHTML=ico('focus',16)+(c.close?' 全身':' 半身');
  dom('roleTip').classList.remove('warning');
- const tip=joinCampus&&net.worldAvailable()?'请用昵称。主世界同学可查看名片、寻找你并传送到身边，可在「隐私」中关闭。':'联机公开名片，请用昵称，勿填学号和联系方式。';
+ const tip=joinCampus&&net.worldAvailable()?'请用昵称。主世界同学可查看你的玉兰卡、寻找你并传送到身边，可在「隐私」中关闭。':
+  joinCampus||net.status().online?'联机公开玉兰卡，请用昵称，勿填学号和联系方式。':
+  '单人漫游不会公开玉兰卡。请用昵称，勿填学号和联系方式。';
  put('roleTip',a.outfit===3&&c.extra>1&&c.tab!==3?'学位帽会暂时收起头饰，换装后恢复。':tip);
 }
 function creatorAction(cmd,k){

@@ -4,6 +4,7 @@ python -B tools/check.py
 python -B tools/check.py --browser
 python -B tools/check.py --only render
 python -B tools/check.py --only load
+python -B tools/check.py --only deploy
 """
 from __future__ import annotations
 import argparse
@@ -19,6 +20,7 @@ ROOT = Path(__file__).resolve().parent.parent
 JOBS = {
     "unit": [
         "node detail.js", "node assembly.cjs", "node court_walks.cjs", "node main_hall.cjs", "node pavilion.cjs", "node library_walks.cjs", "node teaching_walks.cjs", "node gym_walks.cjs", "node stadium_walks.cjs", "node bridge_walk.cjs", "node sight.cjs", "node pacing.cjs", "node pointer.cjs", "node cycling.cjs", "node footprints.cjs", "node save_tabs.cjs", "node network_identity.cjs", "node rainbow.js", "node xishan.cjs",
+        "node gate_detail.cjs", "node hd10_lake.cjs", "node hd10_plaza.cjs", "node hd10_secrets.cjs",
         "node research_walks.cjs", "node streets.cjs",
         "node people.cjs", "node people_perf.cjs --quick",
         "bridgegame.py", "community_dorm.py", "community_study.py", "community_events.py",
@@ -27,23 +29,26 @@ JOBS = {
     ],
     "browser": [
         "geometry.py --cpu --all --strict", "performance.py --strict --visibility", "resources_browser.py --touch --compare",
+        "hd10_hud.py", "hd10_bikes.py", "render_stability.py", "render_stability.py --desktop",
         "startup_browser.py", "launch_browser.py", "winter_browser.py", "shader_batches.py", "sound_browser.py", "voice_browser.py", "tours_browser.py", "stability_browser.py", "landscape_browser.py", "phone_touch.py 320 568", "phone_touch.py 390 844 --safe 47 0 34 0",
-        "phone_touch.py 740 360 --safe 0 44 21 44", "tabs_browser.py", "routes_browser.py --all --day", "endurance_browser.py --touch",
+        "phone_touch.py 740 360 --safe 0 44 21 44", "touch_update.py", "tabs_browser.py", "routes_browser.py --all --day", "endurance_browser.py --touch",
         "session_browser.py", "day_browser.py --touch", "letter_browser.py", "arrival_browser.py", "arrival_browser.py --full", "arrival_browser.py --interface",
         "semester_browser.py", "events_browser.py", "focus_browser.py", "room_variants.py --mobile",
-        "bridge_web.py --campus", "dorm_browser.py", "dorm_reunion.py", "camera_browser.py",
+        "bridge_web.py --campus", "dorm_browser.py", "dorm_reunion.py", "camera_browser.py", "framing_browser.py", "presence_tags.py",
         "network.py --browser", "network_saver.py --browser", "network_world.py --browser --extensions",
         "network_sync.py --browser", "network_transfer.py --game --browser",
         "network_https.py", "showcase_browser.py", "social_browser.py", "offline_browser.py",
     ],
     "render": [
+        "hd10_west.py", "render_stability.py --webgl", "render_stability.py --webgl --desktop",
         "shelter_weather.py", "winter_browser.py --webgl", "stability_browser.py --webgl", "session_browser.py --webgl", "day_browser.py --webgl", "arrival_browser.py --full --captures review/follow",
         "endurance_browser.py --webgl --touch --cycles 3",
         "performance.py --webgl --compare-boxes --compare-sight --compare-groves --quality 0 --width 768 --height 432 --views west,rainbow,lake,main,read",
         "entry_hd.py 云游大工/云游大工.html --fine --view 1 --recover --width 1024 --height 624",
         "release_browser.py --recover --touch", "release_browser.py --offline",
-        "social_browser.py --webgl", "dorm_reunion.py --webgl", "camera_browser.py --webgl",
+        "social_browser.py --webgl", "dorm_reunion.py --webgl", "camera_browser.py --webgl", "framing_browser.py --webgl",
     ],
+    "deploy": ["hot_update.py", "ssh_release.py"],
     "load": [
         "network_world.py --load 120 --extensions --seconds 5",
         "network_traffic.py --clients 120 --html 云游大工/云游大工.html",

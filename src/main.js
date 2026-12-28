@@ -1,5 +1,5 @@
 // One clock, one input router and a single renderer for every campus activity.
-const modulesUI={tours:toursUI,...(typeof transferUI==='undefined'?{}:{transfer:transferUI}),day:dayUI,curriculum:curriculumUI,takeaway:takeawayUI,dorm:roomiesUI,focus:focusUI,events:eventsUI,album:cameraUI,bridgegame:trussUI};
+const modulesUI={framing:framingUI,tours:toursUI,...(typeof transferUI==='undefined'?{}:{transfer:transferUI}),day:dayUI,curriculum:curriculumUI,takeaway:takeawayUI,dorm:roomiesUI,focus:focusUI,events:eventsUI,album:cameraUI,bridgegame:trussUI};
 const pluginList=Object.values(modulesUI);
 const freeMouse=createMouseLook(screenCanvas,
  ()=>activeScene==='walk'&&!panelKey&&!mode&&!creator&&!nowChatting&&profile.dynamicLook,
@@ -40,7 +40,7 @@ function syncDisplay(){
  if(shadowRT&&(!visualOptions.shadows||shadowRT.width!==shadowWidth)){
   shadowRT.dispose();shadowRT=null;setU('uSunMap',null);setU('uShadowOn',0)
  }
- if(mirrorBuffer&&(!visualOptions.reflections||!quality||mirrorBuffer.width!==(quality===2?960:640))){
+ if(mirrorBuffer&&(!visualOptions.reflections||!quality||(mirrorBuffer.width===960)!==(quality===2))){
   mirrorBuffer.dispose();mirrorBuffer=null;setU('uMirrorMap',null);setU('uMirrorOn',0)
  }
  shadowPreset=-1;mirrorTime=-100;
@@ -142,7 +142,7 @@ function dispatch(cmd,v='',el=null){
   if(cmd==='startNow')beginEntry(gateEntryRequested?'gate':profile.arrived?'resume':'fresh');
   if(cmd==='joinMode'&&net.worldAvailable()){
    joinCampus=!joinCampus;paintEntry();if(finished)introProgress(1,entryText());
-   toast(joinCampus?'入校自动加入主世界，其他同学可看到你的游戏名片和活动。':'已选单人漫游。入校后可从「同学在线」加入主世界。','people',4200);
+   toast(joinCampus?'入校自动加入主世界，其他同学可看到你的玉兰卡和活动。':'已选单人漫游。入校后可从「同学在线」加入主世界。','people',4200);
   }
   return
  }
@@ -240,6 +240,13 @@ function bindCampusEvents(){
    return;
   }
   if(e.ctrlKey&&!['ControlLeft','ControlRight'].includes(k)&&inField(e.target))return;
+  // A focused zoom slider keeps its native arrow keys. Its shutter
+  // shortcut is still available after fine-tuning with the keyboard.
+  if(e.target?.id==='lc-zoom'&&k==='KeyP'&&!e.ctrlKey&&!panelKey&&
+     (mode?.kind==='camera'||mode?.kind==='wed')){
+   if(!e.repeat)cameraUI.snap();
+   e.preventDefault();return
+  }
   if(inField(e.target)&&!(e.target===scrub&&(k==='Escape'||k==='Space'))){
    if(k==='Escape'){
     if(nowChatting)hideChat();
@@ -298,24 +305,31 @@ function bindCampusEvents(){
   if(shortcuts[k]){e.preventDefault();if(!e.repeat)dispatch(shortcuts[k])}
  });
  document.addEventListener('keyup',e=>pressed.delete(mappedCode(e.code)));
- let downTarget=null;
+ dom('radar').addEventListener('contextrestored',()=>{stillRadar=null;miniRefresh=0});
+ const views=new Map(),holds=new Map();
+ let downTarget=null,pad=null;
+ stick.cancelPointers=()=>{views.clear();holds.clear();downTarget=pad=null};
  screenCanvas.addEventListener('pointerdown',e=>{
   if(panelKey||creator||activeScene==='intro')return;
   if(nowChatting){hideChat();return}
   if(e.button!==0)return;
   unlockAudio();const touch=e.pointerType!=='mouse';
   const x=freeMouse.locked()?innerWidth/2:e.clientX,y=freeMouse.locked()?innerHeight/2:e.clientY;
-  downTarget={id:e.pointerId,x,y,t:performance.now(),locked:freeMouse.locked()};
+  // A second camera finger can take over a pan. It must not turn a
+  // two-finger gesture into a tap on the student under the release point.
+  downTarget=dragging?null:{id:e.pointerId,x,y,t:performance.now(),locked:freeMouse.locked()};
   if(!touch&&!mode&&activeScene==='walk'&&profile.dynamicLook)return;
-  if(!dragging){
-   screenCanvas.setPointerCapture(e.pointerId);
-   dragging={pointer:e.pointerId,x:e.clientX,y:e.clientY,touch};
-  }
+  screenCanvas.setPointerCapture(e.pointerId);
+  const view={pointer:e.pointerId,x:e.clientX,y:e.clientY,touch};
+  views.set(e.pointerId,view);
+  if(!dragging)dragging=view
  });
  screenCanvas.addEventListener('pointermove',e=>{
-  if(dragging?.pointer!==e.pointerId)return;
-  const dx=e.clientX-dragging.x,dy=e.clientY-dragging.y;
-  dragging.x=e.clientX;dragging.y=e.clientY;
+  const view=views.get(e.pointerId);if(!view)return;
+  const dx=e.clientX-view.x,dy=e.clientY-view.y;
+  view.x=e.clientX;view.y=e.clientY;
+  if(view!==dragging)return;
+  if(downTarget&&!downTarget.locked&&dist2(view.x,view.y,downTarget.x,downTarget.y)>=49)downTarget=null;
   // Touch steers the camera in the swipe direction, as with pointer lock.
   const direction=dragging.touch?-1:1;
   lookAround(dx*direction,dy*direction);
@@ -324,7 +338,8 @@ function bindCampusEvents(){
   if(activeScene==='ride'&&introState.paused)queueDraw()
  });
  function dragEnd(e){
-  if(dragging?.pointer===e.pointerId)dragging=null;
+  views.delete(e.pointerId);
+  if(dragging?.pointer===e.pointerId)dragging=views.values().next().value||null;
   if(downTarget?.id!==e.pointerId)return;
   const a=downTarget;downTarget=null;
   if(e.type!=='pointerup'||panelKey||creator||mode||activeScene!=='walk'||performance.now()-a.t>520)return;
@@ -337,35 +352,47 @@ function bindCampusEvents(){
   if(mode){if(['camera','wed'].includes(mode.kind))modulesUI.album.wheel(e.deltaY);return}
   fovBase=clamp(fovBase+Math.sign(e.deltaY)*2.5,fovBase<41?22:41,92)
  },{passive:false});
- const joy=dom('joystick');
+ const joy=dom('joystick'),knob=joy.querySelector('b');
+ // These two surfaces are entirely driven by pointer events. Claim the
+ // gesture at the start, so Chromium does not treat a pan as a page fling
+ // and consume the next tap on a HUD button or the camera shutter.
+ for(const surface of [screenCanvas,joy])surface.addEventListener('touchstart',e=>{
+  if(e.cancelable&&!panelKey&&!creator&&activeScene!=='intro')e.preventDefault()
+ },{passive:false});
  function moveStick(e){
   if(e.pointerId!==stick.pointer)return;
-  const b=joy.getBoundingClientRect(),r=b.width*.34,dx=(e.clientX-b.left-b.width*.5)/r,dy=(e.clientY-b.top-b.height*.5)/r;
+  // Avoid synchronously measuring the HUD on every thumb movement.
+  const b=pad??=joy.getBoundingClientRect(),r=b.width*.34,dx=(e.clientX-b.left-b.width*.5)/r,dy=(e.clientY-b.top-b.height*.5)/r;
   const d=hypot(dx,dy);
   const factor=d>profile.deadZone?(min(1,d)-profile.deadZone)/(1-profile.deadZone)/d:0;
   stick.x=dx*factor;stick.y=dy*factor;
-  joy.querySelector('b').style.transform='translate('+stick.x*r+'px,'+stick.y*r+'px)'
+  knob.style.transform='translate('+stick.x*r+'px,'+stick.y*r+'px)'
  }
  joy.addEventListener('pointerdown',e=>{
-  if(stick.pointer!=null)return;
+  if(stick.pointer!=null||e.button!==0)return;
+  pad=null;
   joy.setPointerCapture(e.pointerId);stick.pointer=e.pointerId;unlockAudio();moveStick(e)
  });
  joy.addEventListener('pointermove',moveStick);
- const holds=new Map();
  dom('touchExtra').addEventListener('pointerdown',e=>{
-  let k=e.target.closest('[data-act="hold"]')?.dataset.val;if(!k)return;
+  const k=e.target.closest('[data-act="hold"]')?.dataset.val;if(!k||e.button!==0)return;
   e.preventDefault();holds.set(e.pointerId,k);pressed.add(k);dom('touchExtra').setPointerCapture(e.pointerId)
  });
  for(let name of ['pointercancel','pointerup','lostpointercapture'])document.addEventListener(name,e=>{
-  if(e.pointerId===stick.pointer){stick.pointer=null;stick.x=stick.y=0;joy.querySelector('b').style.transform=''}
-  const key=holds.get(e.pointerId);if(key){holds.delete(e.pointerId);pressed.delete(key)}
+  if(e.pointerId===stick.pointer){stick.pointer=null;stick.x=stick.y=0;knob.style.transform=''}
+  const key=holds.get(e.pointerId);
+  if(key){
+   holds.delete(e.pointerId);
+   if(![...holds.values()].includes(key))pressed.delete(key)
+  }
  },true);
- window.addEventListener('blur',()=>{releaseMotion();cancelCapture();downTarget=null;holds.clear()});
+ window.addEventListener('blur',()=>{releaseMotion();cancelCapture()});
  if(window.visualViewport){
   visualViewport.addEventListener('resize',fitChatInput);
   visualViewport.addEventListener('scroll',fitChatInput);
  }
  window.addEventListener('resize',()=>{
+  pad=null;
   queueResize();if(panelKey==='map')paintMap();
   if(activeScene==='walk')updateHUD(true)
  });

@@ -375,7 +375,7 @@ function createCampusNetwork(onChange=()=>{},onChat=()=>{},onEvent=()=>{}){
     const text=typeof value==='string'?value.trim():'',error=chatError(text);
     if(error)return {ok:false,message:error};
     if(community.invisible)return {ok:false,message:'隐身时不能发言。'};
-    if(!s.lastBody)return {ok:false,message:'个人名片正在同步，请稍后再发。'};
+    if(!s.lastBody)return {ok:false,message:'个人玉兰卡正在同步，请稍后再发。'};
     if(s.world&&(s.refusedDorm||s.lastRoom!==(local?.room||'')))
       return {ok:false,message:'正在确认新场景，请稍后再发消息。'};
     const now=performance.now();

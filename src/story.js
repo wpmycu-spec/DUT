@@ -402,7 +402,7 @@ function paintEntry(){
  const b=dom('joinMode');b.hidden=!net.worldAvailable();
  if(!b.hidden){
   b.innerHTML=ico(joinCampus?'people':'person',18)+(joinCampus?'主世界':'单人漫游');
-  b.title=joinCampus?'入校自动加入主世界，公开游戏名片和活动。点击改为单人漫游':'单人漫游，点击改为入校加入主世界';
+  b.title=joinCampus?'入校自动加入主世界，公开玉兰卡和活动。点击改为单人漫游':'单人漫游，点击改为入校加入主世界';
   b.setAttribute('aria-pressed',String(joinCampus))
  }
  document.body.classList.toggle('reduced',p.still)

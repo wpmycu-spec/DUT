@@ -10,7 +10,7 @@ import argparse
 import base64
 import json
 
-from session_browser import private_build, sync_playwright
+from session_browser import private_build, sync_playwright, view
 
 
 def run(args):
@@ -25,12 +25,14 @@ def run(args):
             switches += ['--use-angle=swiftshader', '--enable-unsafe-swiftshader']
         if not args.webgl:
             switches.append('--disable-gpu')
-        browser = pw.chromium.launch(channel=args.channel, headless=True, args=switches)
+        browser = (pw.chromium.launch(channel=args.channel, headless=True, args=switches)
+                   if args.channel else view.launch(pw, 'cpu' if not args.webgl else 'soft' if args.soft else 'high'))
+        server, address = view.local_preview(html)
         page = browser.new_page(viewport={'width': 1152, 'height': 648})
         page.set_default_timeout(180000)
         errors = []
-        page.route('**/*', lambda r: r.continue_() if r.request.url.startswith(
-            ('file:', 'data:', 'blob:')) else r.abort())
+        page.route('**/*', lambda r: r.continue_() if r.request.url == address or r.request.url.startswith(
+            ('data:', 'blob:')) else r.abort())
         page.on('pageerror', lambda e: errors.append(str(e)))
         page.on('console', lambda m: errors.append(m.text[:512]) if m.type == 'error' else None)
 
@@ -38,7 +40,7 @@ def run(args):
             return page.evaluate('code=>sessionEval(code)', code)
 
         try:
-            page.goto(html.resolve().as_uri())
+            page.goto(address)
             page.wait_for_function("window.gameStarted||!document.querySelector('#fatal').hidden")
             assert not errors and js("finished"), errors
             js("""profile.audio=false;profile.quality=1;profile.autoQuality=false;
@@ -99,6 +101,8 @@ def run(args):
             assert not errors, errors
         finally:
             browser.close()
+            server.shutdown()
+            server.server_close()
 
 
 if __name__ == '__main__':

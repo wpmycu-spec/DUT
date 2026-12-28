@@ -1,7 +1,7 @@
-// Conservative visibility for the player's colour pass. Distance bands, shadow
-// casters and the reflected view are independent. Only the inside of a large,
-// opaque, stationary box can cover cells. No gate, hedge, railing, tree card,
-// parked cycle or window cutout is approximated by an enclosing wall.
+// Conservative visibility. Distance bands, shadow casters and the reflected
+// view are independent. Only the inside of a large, opaque, stationary box
+// can cover cells. No gate, hedge, railing, tree card, parked cycle or
+// window cutout is approximated by an enclosing wall.
 const campusSight=(()=>{
  const W=64,H=36,depth=new Float64Array(W*H),point=new Float64Array(8);
  const ret=[],weights=new Float64Array(12);
@@ -49,8 +49,8 @@ const campusSight=(()=>{
      walls.push(x,y,z,v[c]*.487,v[c+2]*.487,v[j+5]*.487,v[d]*.5,v[d+2]*.5)
     }
    }
-   // Wind displaces a leaf by up to 0.047 m. A camera-facing twig can
-   // move another half metre. The padding also covers projection rounding.
+   // Include wind, snow on leaves, and up to half a metre of lateral
+   // motion for a camera-facing twig. Allow for projection rounding too.
    const pad=row.lod===5||row.lod===7?.72:.075;
    items.push({x:(x0+x1)*.5,y:(y0+y1)*.5,z:(z0+z1)*.5,
     r:(x1-x0)*.5+pad,s:(y1-y0)*.5+pad,t:(z1-z0)*.5+pad,
@@ -125,17 +125,25 @@ const campusSight=(()=>{
  }
  function filter(cam){
   const list=staticStage.children;
-  if(indoor||cam!==camera||!records||records.length!==savedMeshes.length||cam.near>.5)return list;
+  if(indoor||!records||records.length!==savedMeshes.length)return list;
   view.setFromProjectionMatrix(pv.multiplyMatrices(cam.projectionMatrix,cam.matrixWorldInverse));
-  const p=pv.elements;depth.fill(Infinity);coverage=0;
+  // The orthographic shadow and reflected camera have different clipping
+  // rules. Reuse tight batch bounds there, never player-space occlusion.
+  const occlude=cam===camera&&cam.near<=.5,p=pv.elements;
+  if(occlude)depth.fill(Infinity);
+  coverage=0;
   let n=0;
   for(let i=0;i<list.length;i++){
-   const o=list[i],b=records[o.userData.drawIndex];
+   const o=list[i];
+   // Static batches have no descendants. Avoid testing buildings for the
+   // canopy-only depth layer and vice versa.
+   if(!occlude&&!o.layers.test(cam.layers))continue;
+   const b=records[o.userData.drawIndex];
    if(!b){ret[n++]=o;continue}
    if(outside(b,view.planes))continue;
    const g=b.walls;
    // Never rely on a wall that Three itself might cull.
-   if(g&&o.visible&&o.layers.test(cam.layers)&&o.material===viewBoxMaterial&&o.material.visible&&view.intersectsObject(o)){
+   if(occlude&&g&&o.visible&&o.layers.test(cam.layers)&&o.material===viewBoxMaterial&&o.material.visible&&view.intersectsObject(o)){
     for(let j=0;j<g.length;j+=8)stamp(g[j],g[j+1],g[j+2],g[j+3],g[j+4],g[j+5],g[j+6],g[j+7],p)
    }
    ret[n++]=o
@@ -151,10 +159,10 @@ const campusSight=(()=>{
   ret.length=n;
   return ret
  }
- function draw(){
+ function draw(cam=camera){
   const old=staticStage.children;
-  staticStage.children=filter(camera);
-  try{renderer.render(scene,camera)}finally{staticStage.children=old}
+  staticStage.children=filter(cam);
+  try{renderer.render(scene,cam)}finally{staticStage.children=old}
  }
  return {prepare,filter,draw}
 })();
