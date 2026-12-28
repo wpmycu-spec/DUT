@@ -277,7 +277,7 @@ function highlightStyle(){
  dom('heightDial').value=h;put('heightValue',h+' cm');
  dom('faceScale').innerHTML=ico('focus',16)+(c.close?' 全身':' 半身');
  dom('roleTip').classList.remove('warning');
- const tip=joinCampus&&net.worldAvailable()?'主世界公开游戏名片和活动，请用昵称，勿填联系方式。':'联机公开名片，请用昵称，勿填学号和联系方式。';
+ const tip=joinCampus&&net.worldAvailable()?'请用昵称。主世界同学可查看名片、寻找你并传送到身边，可在「隐私」中关闭。':'联机公开名片，请用昵称，勿填学号和联系方式。';
  put('roleTip',a.outfit===3&&c.extra>1&&c.tab!==3?'学位帽会暂时收起头饰，换装后恢复。':tip);
 }
 function creatorAction(cmd,k){

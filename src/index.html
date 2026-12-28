@@ -20,8 +20,10 @@
   </div>
   <nav id="utilities" aria-label="漫游工具">
    <div id="utilityActions"></div>
+   <button id="hudStar" class="github-star" data-act="starProject" data-icon="star" title="在 GitHub 收藏云游大工" aria-label="在 GitHub 收藏云游大工" aria-haspopup="dialog" aria-controls="starCard"></button>
    <button data-act="weather" id="weather" aria-haspopup="dialog" aria-controls="panel"></button>
-   <button data-act="settings" class="compact circle-icon" aria-label="设置" title="设置" aria-haspopup="dialog" aria-controls="panel" data-icon="setting"></button>
+   <button id="settings" data-act="settings" class="compact circle-icon" aria-label="设置" title="设置" aria-haspopup="dialog" aria-controls="panel" data-icon="setting"></button>
+   <button id="toggleHudHeader" data-act="toggleHudHeader" class="compact circle-icon" aria-label="收起顶部工具栏" title="收起顶部工具栏" aria-expanded="true" aria-controls="here utilityActions weather settings dayGuide minimap tutorial" data-icon="right"></button>
   </nav>
  </header>
  <button id="backUI" data-act="immersive" hidden aria-label="显示界面 H" data-icon="eye"></button><div id="fpsCounter" hidden></div><button id="paceReport" hidden></button>
@@ -70,6 +72,7 @@
   </div>
   <div class="row">
    <button id="joinMode" data-act="joinMode" hidden></button>
+   <button id="githubStar" class="github-star" data-act="starProject" data-icon="star" title="在 GitHub 收藏云游大工" aria-label="在 GitHub 收藏云游大工" aria-haspopup="dialog" aria-controls="starCard"></button>
    <button class="soundKey" data-act="sound" title="环境音" aria-label="环境音" data-icon="sound"></button>
    <button data-act="launch" id="launchKey" aria-label="行前设置" title="行前设置" data-icon="setting"></button>
   </div>
@@ -132,7 +135,10 @@
   </div>
   <div class="row letterButtons"><button class="quiet" data-act="fold"><span data-icon="mail"></span>合上</button><button class="quiet" data-act="filmEdit" id="rideVersion" title="切换报到片长度">短片</button><button class="gilded" data-act="ride">上车报到 <span data-icon="arrow"></span></button></div>
  </div>
- <footer class="postFooter"><span id="loadingText" role="status">正在读取游戏文件…</span><div class="loadLine"><i id="loadPct"></i></div><span id="loadingNum"></span></footer>
+ <footer class="postFooter">
+  <div class="entry-status"><span id="loadingText" role="status">正在读取游戏文件…</span><small id="pcExperience">使用 PC 端获得最好体验</small></div>
+  <div class="loadLine"><i id="loadPct"></i></div><span id="loadingNum"></span>
+ </footer>
 </section>
 <dialog id="letterReview" aria-label="录取通知书纪念图">
  <header>
@@ -143,9 +149,27 @@
  <div id="paperScroll" tabindex="0"><div role="status" id="paperMessage"></div><img hidden id="paperImage" alt=""></div>
 </dialog>
 <dialog id="beforeTrip" aria-labelledby="tripTitle"></dialog>
+<dialog id="starCard" aria-labelledby="starTitle" aria-describedby="starText">
+ <article>
+  <img id="starScene" alt="">
+  <form method="dialog"><button type="submit" aria-label="关闭收藏卡片" data-icon="x" autofocus></button></form>
+  <div>
+   <h2 id="starTitle">喜欢《云游大工》吗？</h2>
+   <p id="starText">游戏源码已在 GitHub 公开。如果逛得开心，帮我点一颗星星吧！</p>
+   <a href="https://github.com/wpmycu-spec/DUT" target="_blank" rel="noopener noreferrer"><span data-icon="star"></span>去 GitHub 点 Star</a>
+  </div>
+ </article>
+</dialog>
 <template id="studioCard"><img src="%%CAMPUS_POSTCARD%%" alt=""></template>
 <div id="atelier" role="dialog" aria-modal="true" aria-label="创建角色" hidden></div>
-<button id="chatLine" data-act="chat" hidden></button>
+<button id="chatDock" data-act="chat" aria-controls="chatBox" aria-keyshortcuts="Enter" hidden>
+ <span class="chat-channel">
+  <span data-icon="chat"></span><strong id="chatScope">同学频道</strong>
+  <span class="chat-prompt"><span class="chat-key">按 <kbd>Enter</kbd> </span><span id="chatVerb">聊天</span></span>
+ </span>
+ <span id="chatRecent"></span>
+ <span id="chatLine" class="chat-summary" hidden></span>
+</button>
 <div id="chatBox" hidden><div class="chat-head"><strong>同学频道</strong><span id="chatOnline"></span><button class="cross" data-act="chatClose" title="收起聊天" data-icon="x"></button></div><div id="chatHistory" role="log" aria-live="polite"></div><form id="chatForm"><input id="say" autocomplete="off" maxlength="240" aria-label="聊天消息" placeholder="和房间里的同学打个招呼…"><button class="primary small">发送</button></form><div id="chatNote"></div></div>
 <div id="panel" role="dialog" aria-modal="true" aria-label="校园手册" hidden>
  <section id="book" tabindex="-1"><nav id="tabs"></nav><main id="page"></main><button class="cross" data-act="close" title="关闭 Esc" aria-label="关闭窗口" data-icon="x"></button></section>

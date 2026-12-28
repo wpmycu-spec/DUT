@@ -373,7 +373,7 @@ function arrive(resume=false){
  if(!resume)visitStop('west',true);
  firstFrame.whenReady(()=>{
   if(resume){toast('欢迎回来，'+profile.name,'heart');return}
-  showLandmark('大连理工大学',returning?'欢迎回家 · 书阳路':'凌水校区 · 书阳路');
+  showLandmark('大连理工大学',returning?'欢迎回家 · 西南门':'凌水校区 · 西南门');
   guideBrief('welcome')
  });
  if(resume&&profile.trail)nextTrailPoint();
@@ -396,7 +396,7 @@ function paintEntry(){
  const p=profile;
  const resume=p.arrived&&!gateEntryRequested&&p.last;
  put('roamLabel',resume?'继续漫游':'开始漫游');
- dom('fastStart').title=resume?'回到上次的位置':'从西南门出发';
+ dom('fastStart').title=resume?'回到上次的位置':'从西南门外步行入校';
  dom('enterGate').hidden=!p.arrived||gateEntryRequested;
  dom('unseal').title=p.opened?'重读通知书，乘车入校':'拆开通知书，乘车入校';
  const b=dom('joinMode');b.hidden=!net.worldAvailable();
@@ -422,7 +422,7 @@ function toTitle(){
 function worldEntryNote(){
  if(!net.worldAvailable())return net.invite()?'私有邀请 · 入校后可选择加入房间':'主世界未配置 · 可单人体验';
  if(!joinCampus)return '单人漫游 · 可在「同学在线」加入主世界';
- return navigator.onLine===false?'网络已断开 · 恢复后自动加入主世界':'入校自动加入主世界 · 公开游戏名片和活动'
+ return navigator.onLine===false?'网络已断开 · 恢复后自动加入主世界':'入校自动加入主世界 · 可在隐私中关闭寻人'
 }
 function entryText(){
  if(!localSaves)return net.worldAvailable()||net.invite()?'无法自动保存，请从手册导出存档':'主世界未配置 · 存档需手动导出';

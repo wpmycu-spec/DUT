@@ -7,6 +7,7 @@ from __future__ import annotations
 from pathlib import Path
 import secrets
 import tempfile
+from unittest.mock import patch
 
 from network_perf import room, social
 
@@ -41,6 +42,52 @@ def flush(world):
     world._next_tick = world._next_flush = 0
     world.tick()
     world.publish()
+
+
+def public_campus():
+    with patch.object(social.time, "monotonic", return_value=1000) as clock:
+        world = social.Community(":memory:", modules=(), campus_visits=True)
+        try:
+            key = secrets.token_hex(32)
+            a = enter(world, secrets.token_hex(32), "甲")
+            b = enter(world, key, "乙", 593)
+            flush(world)
+            assert not a.packet and a.beacons[b.uid] == [593, 2, 0]
+            assert world.state(a)["openVisits"] == [b.uid]
+            assert act(world, a, "meet", target=b.uid)["pos"]["x"] == 593
+            act(world, b, "privacy", strangers=False)
+            flush(world)
+            assert not a.beacons and not world.state(a)["openVisits"]
+            act(world, a, "meet", target=b.uid, ok=False)
+            act(world, b, "privacy", strangers=True, invisible=True)
+            flush(world)
+            assert not a.beacons and not b.beacons and not world.state(a)["people"]
+            act(world, b, "privacy", invisible=False)
+            act(world, b, "block", target=a.uid)
+            flush(world)
+            assert not a.beacons and not b.beacons
+            act(world, a, "meet", target=b.uid, ok=False)
+            act(world, b, "block", target=a.uid, blocked=False)
+            world.leave(b)
+            flush(world)
+            state = world.state(a)
+            assert state["total"] == 1 and state["presenceCount"] == 2
+            assert not state["people"] and not a.beacons and not state["openVisits"]
+            act(world, a, "meet", target=b.uid, ok=False)
+            clock.return_value += 60
+            b = enter(world, key, "乙", 580)
+            flush(world)
+            assert world.state(a)["presenceCount"] == 2
+            world.leave(b)
+            clock.return_value += 179
+            flush(world)
+            assert a.last_social["presenceCount"] == 2
+            clock.return_value += 1
+            flush(world)
+            assert a.last_social["presenceCount"] == 1
+            print("PASS  remote markers, public visits, immediate roster removal and 180s presence grace")
+        finally:
+            world.close()
 
 
 def run(path):
@@ -129,5 +176,6 @@ def run(path):
 
 
 if __name__ == "__main__":
+    public_campus()
     with tempfile.TemporaryDirectory() as work:
         run(Path(work) / "campus.sqlite3")

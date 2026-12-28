@@ -30,7 +30,7 @@ SCAN = """() => {
  const get = id => document.getElementById(id);
  const rect = el => el.getBoundingClientRect();
  const tracks = [...document.querySelectorAll(
-   '#hudHeader button,#dayGuide,#objective,#minimap,#tutorial button,#chatLine,#chatBox .cross'
+   '#hudHeader button,#hudStar,#dayGuide,#objective,#minimap,#tutorial button,#chatLine,#chatBox .cross'
  )].filter(el=>el.offsetWidth && getComputedStyle(el).visibility==='visible');
  const failures=[], controls={};
  for (const el of tracks) {
@@ -112,7 +112,7 @@ def check(page, out):
                 js("openChat()")
             record=page.evaluate(SCAN)
             y, right, _, left = insets
-            for name in ('weather','settings','place'):
+            for name in ('weather','settings','place','hudStar'):
                 x, top, w, _ = record['controls'][name]
                 if x<left-1 or top<y-1 or x+w>width-right+1:
                     record['failures'].append(name+' unsafe')
@@ -122,6 +122,18 @@ def check(page, out):
                 print('CHECK',key,record,flush=True)
             if out and (record['failures'] or width in (320,390,740,1440) and state in ('online','route')):
                 page.screenshot(path=out/(key+'.png'))
+        assert page.locator('#toggleHudHeader').is_hidden()
+        js("touched=true;updateHUD(true)")
+        toggle=page.locator('#toggleHudHeader')
+        toggle.tap()
+        assert toggle.get_attribute('aria-expanded')=='false'
+        assert page.locator('#weather').is_hidden() and page.locator('#here').is_hidden()
+        for selector in ('#hudStar','#chatDock','#joystick','#actionbar'):
+            assert page.locator(selector).is_visible(), (width,selector)
+        js("updateHUD(true)")
+        assert page.locator('#utilityActions').is_hidden()
+        toggle.tap()
+        assert toggle.get_attribute('aria-expanded')=='true' and page.locator('#weather').is_visible()
     if out:
         (out/'layouts.json').write_text(json.dumps(reports,ensure_ascii=False,indent=1),encoding='utf-8')
     assert not any(r['failures'] for r in reports)

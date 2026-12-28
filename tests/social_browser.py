@@ -273,7 +273,9 @@ def exercise(a,b,webgl,out,errors):
         ready(p,"net.peers().length===0&&net.social().people.length===1")
         require(p,"!['x','z','y','yaw','room','pose'].some(k=>k in net.social().people[0])")
     directory(a)
-    for term in (PHONE, "2025", "建筑与艺术学院", "山海", "建筑学"):
+    assert js(a,"net.status().id") in a.locator("#myPlayerId").inner_text()
+    assert phone_id in a.locator("#peopleList .player-id").inner_text()
+    for term in (phone_id, PHONE, "2025", "建筑与艺术学院", "山海", "建筑学"):
         a.locator("#peopleQuery").fill(term)
         assert a.locator(".person-row b").inner_text()==PHONE
     assert a.locator(".person-row").get_attribute("aria-label")=="查看"+PHONE+"的资料卡"
@@ -314,7 +316,7 @@ def exercise(a,b,webgl,out,errors):
     ready(a,"dom('page').textContent.includes('建筑学')")
     assert BIO in card.inner_text()
     checkpoint("Public fields, directory filter, keyboard return, cancel and live card replacement")
-    assert button(a,"meet").count()==0
+    button(a,"meet").wait_for()
     # The card's ornamental ::after ellipse intentionally bleeds past its
     # clipping path. Measure the actual text and the page's scrollable area.
     fit(a,".student-card .student-name")
@@ -324,6 +326,7 @@ def exercise(a,b,webgl,out,errors):
     assert b.locator(".person-row b").inner_text()==DESKTOP
     choose(b,"privacy")
     toggle(b,"strangers",False)
+    button(a,"meet").wait_for(state="detached")
     click(a,"hello")
     a.wait_for_function("document.querySelector('#messages').textContent.includes('暂不接收')")
     require(a,"walker.gesture!=='wave'")
@@ -343,11 +346,14 @@ def exercise(a,b,webgl,out,errors):
         ready(p,"net.social().friends.length===1&&!net.social().friends[0].canMeet")
     button(a,"removeFriend").wait_for()
     assert not button(a,"befriend").count()
+    toggle(b,"strangers",False)
+    button(a,"meet").wait_for(state="detached")
     toggle(b,"share",True)
     button(a,"meet").wait_for()
     require(b,"!net.social().friends[0].canMeet")
     toggle(b,"share",False)
     button(a,"meet").wait_for(state="detached")
+    toggle(b,"strangers",True)
     checkpoint("Real campus cards, coarse remote directory, stranger policy, friend consent and one-way sharing")
 
     click(a,"askTeam")

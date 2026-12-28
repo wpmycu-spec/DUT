@@ -34,11 +34,12 @@ const entranceDrive=arrivalRoad([...lingshuiAxis(),[321.7,554.4],[333.4,550.4],[
 const arrivalFilm=(()=>{
   const doorX=-91.21,doorZ=159.24,gate=1.349,walkStart=40.4,duration=52.6;
   const throughGate=(d,u=0)=>[doorX+d*sin(gate)+u*cos(gate),doorZ-d*cos(gate)+u*sin(gate)];
-  // Newcomers with luggage walk down the middle and on the south side.
-  // After passing the readers, leave a shoulder of space on their left.
-  const exitSide=-1.46;
-  const [endX,endZ]=throughGate(6.34,exitSide);
-  const landing={x:endX,z:endZ,yaw:gate+.046,pitch:.014};
+  // The film and direct entry hand over before the turnstiles. A straight
+  // walk from this point goes through the centre of the accessible lane.
+  const startDistance=-14;
+  const [endX,endZ]=throughGate(startDistance);
+  const landing={x:endX,z:endZ,yaw:gate,pitch:.095};
+  const gateFov=aspect=>clamp(2*Math.atan(.475/aspect)/deg,64+15*sat((1.32-aspect)/.72),101);
   // Each passing point has a velocity as well as a position. Integrating a
   // smooth speed ramp keeps the approaching car rolling during the close-up.
   const ramp=(dt,duration,v0,v1)=>{
@@ -136,8 +137,8 @@ const arrivalFilm=(()=>{
     [walkStart+.51,'西南门',['luggage','妈，箱子给我吧。'],['fast','今儿怎么这么快就到了？']],
     [43.82,'西南门',['welcome','“哎，新同学，来，进来吧！”','门卫'],['reunion','“回来看看啊？欢迎回家！”','门卫']],
     [47.36,'西南门'],
-    [48.33,'书阳路',['hello','大工，你好啊。'],['back','大工，我回来了。']],
-    [51.85,'书阳路']
+    [48.33,'西南门外',['hello','大工，你好啊。'],['back','大工，我回来了。']],
+    [51.85,'西南门外']
   ];
   const fullStory=[
     ...story.filter(([t])=>t<stationTime),
@@ -257,40 +258,29 @@ const arrivalFilm=(()=>{
       pitch=clamp(pitch+(1-.988*close)*lookY,-.435,.293);
       gaze(x,eye,z,x+sin(pan-yaw),eye+Math.tan(pitch),z-cos(pan-yaw),fov);
     } else {
-      // This is a pedestrian gate. Alight outside, centre on the accessible
-      // lane, and continue on foot until the player takes over in Shuyang Road.
-      const d=-12.66+1.695*ramp(t-walkStart,.92,0,1)-
-        (t<=51.53?0:1.695*ramp(t-51.53,1.07,0,1));
-      const walk=ease(walkStart,walkStart+.92)*(1-ease(51.53,duration));
-      speed=1.695*walk;
-      const u=2.17*(1-ease(walkStart,45.3))+exitSide*ease(49.63,duration);
-      const [x,z]=throughGate(mix(d,6.34,ease(51.53,duration)),u+sway*.028*sin(3.89*d)*walk);
-      const eye=floorAt(x,z)+1.67+sway*.028*sin(7.78*d)*walk;
-      // The welcome starts at 43.82. Follow the guide's salute and wave
-      // through the approach, then release eye contact before walking past.
-      // Limit tracking close to the guide so the camera never whips around.
+      // Step away from the car, stop to greet the guide and face the gate.
+      // Leave the entire walk through the turnstiles to the player.
+      const step=sat((t-walkStart)/3.1),progress=smooth(step),walk=4*step*(1-step);
+      const travel=hypot(.8,2.17);
+      speed=1.5*travel*walk/3.1;
+      const d=startDistance-.8*(1-progress),u=2.17*(1-progress);
+      const [x,z]=throughGate(d,u+sway*.028*sin(3.89*progress*travel)*walk);
+      const eye=floorAt(x,z)+1.67+sway*.028*sin(7.78*progress*travel)*walk;
       const hello=still?ease(41.59,44.18)*(1-ease(46.32+.251*mobile,50.37)):
         ease(42.01,44.18)*(1-ease(46.32+.251*mobile,48.92+.24*mobile));
       const guide=B.dutyPosts?.find(p=>p.id==='west-1')||{x:-93.54,z:156.24,y:0};
-      const limit=still?-3.91+.626*mobile:-3.54+.488*mobile,dr=sat((d-limit)/.72);
-      const tracking=min(d,limit)+.36*dr*(2-dr);
-      const [a,b]=throughGate(tracking,u),dx=guide.x-a,dz=b-guide.z;
+      const dx=guide.x-x,dz=z-guide.z;
       const face=atan2(dx,dz);
-      const gazeHeight=atan2(guide.y+1.102-floorAt(a,b)-1.67,hypot(dx,dz));
+      const gazeHeight=atan2(guide.y+1.102-eye,hypot(dx,dz));
       const free=(1-ease(50,duration))*(1-.925*hello);
-      const ahead=landing.yaw-.18*(1-ease(42,45))-sway*.115*ease(45,48)*(1-ease(48,50))
-        -sway*.109*ease(48.86,50.71)*(1-ease(50.71,duration));
+      const ahead=landing.yaw-.153*(1-progress);
       const entryShift=max(0,.691-framing(aspect).bottom)*1.274*(1-ease(41.63,44.36));
-      const lift=landing.pitch+.103*(1-ease(42,45.67))-.063*ease(43,46)*(1-ease(47,49.4))-entryShift;
       const yaw=mix(ahead,face,hello)+free*lookX;
-      const pitch=mix(lift,gazeHeight,hello)+sway*.002*sin(d*7.78)*walk+free*lookY;
-      // On a narrow phone a normal walking lens crops both columns just
-      // after the car door opens. Start wide enough to see both inscriptions
-      // at the kerb, then return to eye level as the gate fills the view.
-      const walkingFov=64+12*mobile;
+      const pitch=mix(landing.pitch-entryShift,gazeHeight,hello)+sway*.002*sin(progress*travel*7.78)*walk+free*lookY;
+      const walkingFov=gateFov(aspect);
       const entranceFov=clamp(2*Math.atan(.595/aspect)/deg,walkingFov,116);
       const approach=mix(entranceFov,walkingFov,ease(41,43.65));
-      const fov=mix(approach,(still?52.9:47.8)+8.7*mobile,hello);
+      const fov=mix(approach,(still?25:21)+8*mobile,hello);
       gaze(x,eye,z,x+sin(yaw),eye+Math.tan(pitch),z-cos(yaw),fov);
     }
     return {location,caption,speaker,voice,cue,speed,walking,fade};
@@ -308,5 +298,5 @@ const arrivalFilm=(()=>{
     sample(t,lookX=0,lookY=0,still=false,alumni=false){return frame(t,lookX,lookY,still,true,alumni)},
     landing,end
   };
-  return {duration,sample,landing,end,full};
+  return {duration,sample,landing,gateFov,end,full};
 })();

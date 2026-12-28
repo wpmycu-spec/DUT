@@ -9,10 +9,10 @@ const {webcrypto} = require('node:crypto');
 const src = name => readFileSync(path.join(__dirname,'../src',name+'.js'),'utf8');
 const tick = () => new Promise(resolve=>setImmediate(resolve));
 
-function client(replies,query='',marker=true){
+function client(replies,query='',marker=true,origin='http://127.0.0.1:19490'){
   const original='a'.repeat(64),key='dut.community.v2';
   const storage=new Map([[key,original]]),requests=[],timeouts=new Map(),streams=[];
-  const location=new URL('http://127.0.0.1:19490/'+query),listeners=new Map();
+  const location=new URL(origin+'/'+query),listeners=new Map();
   const ctx=vm.createContext({
     crypto:webcrypto,URL,location,ReadableStream,AbortController,TextDecoder,TextEncoder,performance,
     navigator:{onLine:true},
@@ -40,7 +40,7 @@ function client(replies,query='',marker=true){
         }
       })};
     },
-    panelKey:'',activeScene:'walk',mode:null,creator:null,indoor:'',overlayStamp:'',
+    panelKey:'',activeScene:'walk',mode:null,creator:null,indoor:'',overlayStamp:'',profile:{chatBanners:true},
     stop(){},V3(){},toast(){},put(){},ico(){return ''},esc:x=>x,sectionTop(){return ''},
     openPage(k){ctx.panelKey=k},btn:(id,label)=>label,dom:()=>({dataset:{},replaceChildren(){}}),
     pluginList:[],pauseProgress(){ctx.paused=true},
@@ -57,6 +57,10 @@ function client(replies,query='',marker=true){
   }
   async function event(type){
     if(type==='online'||type==='offline')ctx.navigator.onLine=type==='online';
+    if(type==='hidden'||type==='visible'){
+      ctx.document.hidden=type==='hidden';
+      type='visibilitychange';
+    }
     listeners.get(type)?.({type,persisted:true});await tick();
   }
   return {ctx,api,run,fire,streams,event,timeouts,requests,
@@ -132,6 +136,26 @@ async function test(){
   assert(cold.requests.every(r=>/^\/(events|leave|sync)\?id=dut_/.test(r.url)&&r.opts.mode==='same-origin'));
   await cold.event('offline');cold.run('disconnectCampus()');await cold.event('online');
   assert.equal(cold.keys().length,2);assert(!cold.timeouts.size&&!cold.api.status().online);
+  const away=client([200,200,200]);
+  away.run('connectCampus()');await tick();
+  const leaves=()=>away.requests.filter(r=>r.url.startsWith('/leave?'));
+  await away.event('hidden');await away.event('visible');
+  assert.equal(leaves().length,0);assert(!away.timeouts.size&&away.api.status().online);
+  await away.event('hidden');await away.fire(12000);
+  assert.equal(leaves().length,1);assert(away.api.status().waiting&&!away.api.status().online);
+  assert(leaves()[0].opts.keepalive);
+  assert.equal(leaves()[0].opts.headers['X-Campus-Sync'],'42');
+  await away.event('online');assert.equal(away.keys().length,1);
+  await away.event('visible');assert(away.api.status().online);
+  await away.event('hidden');await away.event('freeze');
+  assert.equal(leaves().length,2);assert(!away.timeouts.size&&away.api.status().waiting);
+  await away.event('resume');assert.equal(away.keys().length,2);
+  await away.event('visible');assert(away.api.status().online);
+  assert.equal(away.keys().length,3);
+  assert(away.keys().every(k=>k===away.account()));
+  await away.event('hidden');away.api.disconnect();await away.event('visible');
+  assert.equal(away.keys().length,3);assert(!away.timeouts.size&&!away.api.status().online);
+  console.log('PASS  brief app switches, background leave, freeze, visibility restore and explicit disconnect');
   const long=client([200,...Array(7).fill('off'),200]);
   long.run('connectCampus()');await tick();
   long.streams[0].close();await tick();
@@ -160,6 +184,20 @@ async function test(){
     assert(!denied.timeouts.size&&!denied.api.status().online&&!denied.posts()&&denied.keys().length===1);
     if(code==='full')assert.match(denied.api.status().message,/主世界已满/);
   }
+  const ipOrigin='https://8.8.8.8';
+  for(const query of ['', '?lite=1']){
+    const world=client([200],query,true,ipOrigin);
+    assert(world.api.worldAvailable()&&world.api.invite()===ipOrigin+'/');
+    world.run('connectCampus()');await tick();
+    assert(world.api.status().online&&world.requests[0].url.startsWith('/events?id='));
+    world.api.disconnect();
+  }
+  const inviteQuery='?key='+'a'.repeat(32);
+  const privateRoom=client([200],inviteQuery,true,ipOrigin);
+  assert(!privateRoom.api.worldAvailable()&&privateRoom.api.invite()===ipOrigin+'/'+inviteQuery);
+  assert(!privateRoom.api.connect('https://8.8.4.4/'+inviteQuery).ok);
+  const standalone=client([],'',false,ipOrigin);
+  assert(!standalone.api.worldAvailable()&&!standalone.api.connect().ok);
   console.log('PASS  configured main world only, Lite, offline entry, page restore, backoff, opt-out, terminal errors');
 }
 test().catch(e=>{console.error(e);process.exitCode=1});

@@ -147,7 +147,8 @@ class Touch:
         old=self.js('[walker.yaw,walker.pitch]')
         self.drag([[(x+f*44,y+f*25)] for f in (0,.22,.56,1.)])
         new=self.js('[walker.yaw,walker.pitch]')
-        return tuple(abs(a-b) for a,b in zip(old,new))
+        assert new[0]>old[0] and new[1]<old[1], (old,new)
+        return new[0]-old[0],old[1]-new[1]
     def enter(self):
         self.wait('window.gameStarted||!dom("fatal").hidden',240000)
         assert self.js("dom('fatal').hidden&&touched")
@@ -210,7 +211,7 @@ class Touch:
         u,v=self.page.viewport_size['width']*.52,self.page.viewport_size['height']*.49
         start=self.js('walker.yaw')
         self.drag([[(x,y-f*h),(u+f*72,v+f*22)] for f in (0,.12,.33,.4)],ride)
-        assert abs(self.js('walker.yaw')-start)>.025
+        assert self.js('walker.yaw')-start>.025
         self.frame()
         assert self.js("!stick.y&&!stick.x")
         tx,ty,tw,th=self.box('#touchExtra [data-act=hold]')
@@ -222,6 +223,7 @@ class Touch:
         assert self.js("!walker.bike&&!walker.third")
         self.act('angle')
         assert self.js('walker.third')
+        self.swipe_view()
         self.act('angle')
         print('PASS first-person riding, bell, steering stick, brake and view switching')
     def map(self):

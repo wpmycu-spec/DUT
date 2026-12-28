@@ -559,6 +559,9 @@ def browser_check(h,tls):
         c.wait_for_function("net.social().inbox.length===1")
         assert c.evaluate("net.act('respond',{id:net.social().inbox[0].id,accept:true})")["ok"]
         a.wait_for_function("net.social().friends.length===1")
+        if h.public_world:
+            assert a.evaluate("net.act('meet',{target:net.social().friends[0].id})")["pos"]["x"]==400
+            assert c.evaluate("net.act('privacy',{strangers:false})")["ok"]
         assert not a.evaluate("net.act('meet',{target:net.social().friends[0].id})")["ok"]
         assert c.evaluate("net.act('privacy',{share:true})")["ok"]
         a.wait_for_function("net.social().friends[0].canMeet")

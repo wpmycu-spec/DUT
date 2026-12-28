@@ -42,6 +42,7 @@ def protocol(page):
         old.post("sync",[3,2,1,0],422)
         assert "sync" not in json.loads(h.peers[old.pid].welcome[6:])["welcome"]
         p,seq=negotiate(h)
+        first_sync=seq
         point=[11,2,5,.07]
 
         def post(value,expected=204,override=None):
@@ -76,6 +77,9 @@ def protocol(page):
         print("PASS  older sender, required full baseline, stale and out-of-order uploads, bounds and expiry")
         old_serial=seq
         p,seq=negotiate(h,p)
+        current_sync=seq
+        p.post("leave",None,412,headers={room.SYNC:str(first_sync)})
+        assert h.peers[p.pid].uid==p.uid
         post(SAMPLE,412,old_serial)
         post([5203,2,3,1],428)
         post(SAMPLE)
@@ -93,6 +97,8 @@ def protocol(page):
         post([6303,3,2,.5],428)
         post(SAMPLE)
         wait(lambda:p.uid in old.people)
+        p.post("leave",None,headers={room.SYNC:str(current_sync)})
+        wait(lambda:p.pid not in h.peers and old.social.get("total")==1)
         p.close()
         old.close()
         print("PASS  reconnection starts a new sequence, dorm permission rechecked on each compact upload")

@@ -45,6 +45,15 @@ a{color:var(--teal)}
 .notice{display:flex;align-items:center;gap:10px;font-size:14px;line-height:1.55;letter-spacing:.02em;color:#fffef5;background:var(--deep);padding:10px 17px;border-radius:15px;box-shadow:0 6px 28px #0c193426;border:var(--border);animation:rise .22s ease-out}
 .notice .ico{color:#eed190}
 .notice.leave{opacity:0;transform:translateY(-6px);transition:.35s}
+@media(max-width:700px),(pointer:coarse){
+ #messages .notice:not(.cover-luck){
+  max-width:100%;padding:6px 11px;gap:6px;border-radius:11px;font-size:12px;line-height:1.5;
+  overflow-wrap:anywhere;background:#10253beb
+ }
+ #messages .notice>.ico{width:16px;height:16px}
+ #panel:not([hidden])~#messages{top:auto;bottom:calc(var(--b) + 8px);width:min(420px,100% - var(--r) - var(--l))}
+ #panel:not([hidden])~#messages .notice:not(:last-child){display:none}
+}
 @keyframes rise{from{opacity:0;transform:translateY(12px)}}
 @keyframes fadeIn{from{opacity:0}}
 @keyframes flash{from{opacity:.36}to{opacity:0}}

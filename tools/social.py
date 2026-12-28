@@ -22,6 +22,7 @@ import unicodedata
 DEFAULT_WORLD = 120
 MAX_WORLD = 200
 LINE_GRACE = 12  # Longer than the four ordinary stream retries combined.
+PRESENCE_GRACE = 180  # Display only. Departed players free their real slots immediately.
 NEAR = 85
 # avatar.js reserves one of its 50 active slots for the local character.
 VIEW_LIMIT = 49
@@ -74,12 +75,15 @@ def denied(message="暂时无法执行此操作。"):
 class Community:
     """One public world. A UID is random, stable and never a login credential."""
 
-    def __init__(self, path, modules=MODULES, *, capacity=DEFAULT_WORLD, lines=False, transfer=False):
+    def __init__(self, path, modules=MODULES, *, capacity=DEFAULT_WORLD, lines=False,
+                 transfer=False, campus_visits=False):
         if not 2 <= capacity <= MAX_WORLD:
             raise ValueError("人数上限可设为 2 至 200。")
         self.max_world = capacity
         self.max_line = min(50,capacity) if lines else capacity
         self.split = bool(lines)
+        self.campus_visits = campus_visits and not lines
+        self._recent_exits = OrderedDict()
         self._line_returns = OrderedDict()
         self._merge_at = None
         self.transfer_enabled = bool(transfer)
@@ -285,6 +289,7 @@ class Community:
         peer.packet = {}
         peer.social_patch = {}
         peer.last_social = {}
+        peer.beacons = {}
         peer.last_save = previous.last_save if previous else 0
         self.online_users[peer.uid] = peer
         peer.welcome = sse({"welcome": {"version": 2, "id": peer.uid,
@@ -325,6 +330,8 @@ class Community:
     def update(self, p, data, *, compact=False):
         if data["room"] == "dorm" and not self._scope(p.uid):
             return 423
+        if not p.pose:
+            self._recent_exits.pop(p.uid, None)
         # Compact requests inherit the exact previously confirmed pose.
         # The server still checks the current room grant and runs move hooks.
         if not compact:
@@ -338,7 +345,9 @@ class Community:
                 self.refresh()
                 if not p.static or time.monotonic()-p.last_save >= 5:
                     self._save(p)
-            if not p.pose or p.pose["room"] != data["room"] or p.pose["studying"] != data["studying"]:
+            if self.campus_visits and p.pose and p.pose["room"] != data["room"]:
+                self.refresh()
+            elif not p.pose or p.pose["room"] != data["room"] or p.pose["studying"] != data["studying"]:
                 self.refresh(p.uid)
             # All text goes through JSON encoding. Reuse just the immutable
             # pieces of the three wire formats until the next complete sample.
@@ -378,6 +387,10 @@ class Community:
         if p.card:
             self._save(p)
         del self.online_users[p.uid]
+        if self.campus_visits and p.pose and not p.invisible:
+            self._recent_exits[p.uid] = time.monotonic() + PRESENCE_GRACE
+            if len(self._recent_exits) > self.max_world:
+                self._recent_exits.popitem(last=False)
         if self.split:
             self._line_returns[p.uid] = (p.line, time.monotonic()+LINE_GRACE)
             if len(self._line_returns) > self.max_world:
@@ -414,6 +427,28 @@ class Community:
         return ((peer.share and self.friends(viewer, target)) or
                 target in self._teams.get(viewer, ()) or
                 self._photo.get(tuple(sorted((viewer, target))), 0) > time.time())
+
+    def _open_visit(self, viewer, target):
+        if not self.campus_visits or viewer == target or not self.visible(viewer, target):
+            return False
+        peer = self.online_users[target]
+        return (peer.strangers and peer.pose["room"] != "dorm" and
+                self.visible(target, viewer) and self.online_users[viewer].line == peer.line)
+
+    def _update_beacons(self):
+        # Coarse outdoor markers run at 1 Hz, separately from the nearby
+        # animation stream. A stationary campus generates no repeat packets.
+        outdoor = {uid: [round(p.pose[k]) for k in ("x", "y", "z")]
+                   for uid, p in self.online_users.items()
+                   if p.pose and not p.pose["room"] and not p.invisible and p.strangers}
+        for uid, p in self.online_users.items():
+            markers = {}
+            if p.pose and not p.pose["room"] and not p.invisible:
+                markers = {other: point for other, point in outdoor.items()
+                           if other != uid and not self.blocked(uid, other)}
+            if markers != p.beacons:
+                p.beacons = markers
+                p.social_patch["beacons"] = markers
 
     def _card_for(self, viewer, uid):
         if uid in self._blocks.get(viewer, ()):
@@ -464,6 +499,8 @@ class Community:
                     restricted.update(targets)
         shared = dict(total=sum(counts.values()), lines=[dict(line=i, count=n) for i,n in sorted(counts.items())],
                       **self._hotspots(public))
+        if self.campus_visits:
+            shared["presenceCount"] = min(self.max_world, shared["total"] + len(self._recent_exits))
         return shared, public, restricted, self._partners()
 
     def state(self, p, directory=None):
@@ -493,6 +530,8 @@ class Community:
                      friends=[c for c in friends if c], team=team,
                      inbox=inbox, blocked=[c for c in blocked if c], invisible=p.invisible,
                      share=p.share, strangers=p.strangers)
+        if self.campus_visits:
+            state["openVisits"] = [c["id"] for c in people if self._open_visit(uid, c["id"])]
         if p.pose:
             for name in self.extensions:
                 extension = self._call(name, "state", uid, default={})
@@ -634,6 +673,9 @@ class Community:
         scope_changed = False
         if now >= self._next_tick:
             self._next_tick = now + 1
+            while self._recent_exits and next(iter(self._recent_exits.values())) <= now:
+                self._recent_exits.popitem(last=False)
+                self.refresh()
             if self.split and self._merge_lines(now):
                 scope_changed = True
             before = len(self._invites), len(self._photo)
@@ -659,6 +701,8 @@ class Community:
                         self.refresh()
                 if p.card and now-p.last_save > 20:
                     self._save(p)
+            if self.campus_visits:
+                self._update_beacons()
         if now >= self._next_flush and self._dirty:
             self._next_flush = now+.325
             dirty, self._dirty = self._dirty, set()
@@ -1030,7 +1074,7 @@ class Community:
             return self._request(p,target,op,now)
         if kind == "meet":
             other = self.online_users[target]
-            if not self._shared(uid,target):
+            if not (self._shared(uid,target) or self._open_visit(uid,target)):
                 return denied("对方未向你开放精确地点，可以先约在公共地标。")
             if other.pose["room"] != "dorm" and not self._move_line(p,other.line):
                 return denied("对方线路已满，请稍后再试。")

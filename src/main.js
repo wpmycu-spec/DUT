@@ -117,6 +117,12 @@ function dispatch(cmd,v='',el=null){
  if(cmd.startsWith('offline'))return offlineAction(cmd);
  if(dom('letterReview')?.open){letterAction(cmd);return}
  if(dom('beforeTrip').open){quickAction(cmd,v,el);return}
+ if(cmd==='starProject'){
+  freeMouse.release();releaseMotion();hideChat();
+  const scene=dom('starScene');
+  if(!scene.hasAttribute('src'))scene.src=SCENIC_VIEWS.find(view=>view.id==='lake').image;
+  dom('starCard').showModal();return
+ }
  if(!creator&&cmd==='launch'&&(activeScene==='intro'||activeScene==='ride')){openTrip();return}
  if(cmd==='sound'){setSound(!profile.audio);return}
  unlockAudio();
@@ -155,6 +161,7 @@ function dispatch(cmd,v='',el=null){
  }
  else if(cmd==='close')closePage();
  else if(cmd==='lessTips')dom('tutorial').hidden=true;
+ else if(cmd==='toggleHudHeader')toggleHudHeader();
  else if(cmd==='map')openMapAt();
  else if(cmd==='routeView')routeView();
  else if(cmd==='handbook')openPage('profile');
@@ -174,6 +181,9 @@ function dispatch(cmd,v='',el=null){
 }
 function bindCampusEvents(){
  bindLaunch();
+ dom('starCard').addEventListener('click',e=>{
+  if(e.target===e.currentTarget)e.currentTarget.close()
+ });
  function inputMode(touch){
   if(touch===touched)return;
   touched=touch;
@@ -186,7 +196,7 @@ function bindCampusEvents(){
  document.addEventListener('pointerdown',e=>{
   // Switching the HUD rebuilds its buttons. Do not remove a pressed
   // control from the document before pointerup on a hybrid laptop.
-  if(e.isPrimary&&!e.target.closest?.('button,input,select,textarea,[role="dialog"]'))
+  if(e.isPrimary&&!e.target.closest?.('button,a,input,select,textarea,[role="dialog"]'))
    inputMode(e.pointerType==='touch'||e.pointerType==='pen')
  },true);
  document.addEventListener('keydown',e=>{
@@ -215,7 +225,7 @@ function bindCampusEvents(){
  document.addEventListener('focusin',e=>{if(inField(e.target))releaseMotion()});
  document.addEventListener('keydown',e=>{
   if(firstFrame.busy)return;
-  if(dom('beforeTrip').open||dom('letterReview')?.open||dom('walkZoom')?.open)return;
+  if(dom('starCard').open||dom('beforeTrip').open||dom('letterReview')?.open||dom('walkZoom')?.open)return;
   if(e.isComposing||e.altKey||e.metaKey||e.keyCode===229)return;
   if(handleBinding(e)){e.preventDefault();return}
   const k=activeScene==='walk'&&!mode&&!creator&&!nowChatting?mappedCode(e.code):e.code;
@@ -304,9 +314,11 @@ function bindCampusEvents(){
  });
  screenCanvas.addEventListener('pointermove',e=>{
   if(dragging?.pointer!==e.pointerId)return;
-  let dx=e.clientX-dragging.x,dy=e.clientY-dragging.y;
+  const dx=e.clientX-dragging.x,dy=e.clientY-dragging.y;
   dragging.x=e.clientX;dragging.y=e.clientY;
-  lookAround(dx,dy);
+  // Touch steers the camera in the swipe direction, as with pointer lock.
+  const direction=dragging.touch?-1:1;
+  lookAround(dx*direction,dy*direction);
   // A drag only changes the view. The regular frame loop already moves
   // the camera. Forcing a full pass here would redraw every shadow map.
   if(activeScene==='ride'&&introState.paused)queueDraw()

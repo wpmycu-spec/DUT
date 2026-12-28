@@ -1434,8 +1434,18 @@ const roomiesUI=(()=>{
       x+s*.159,1.039+L*.467,z,portrait?74:52);
     return true;
   }
-  function rotate(dx,dy){
+  function rotate(dx,dy,touch=false){
     if(!active())return false;
+    if(touch&&!mode.trial){
+      // Desks face opposite walls. The desk view changes its target,
+      // whereas the other two shots move the camera eye.
+      const side=mode.slot%2?1:-1;
+      if(mode.shot===1)dx*=mode.turned?-1:side;
+      else{
+        if(mode.shot===0)dx*=-side;
+        dy=-dy
+      }
+    }
     mode.turn=clamp(mode.turn-dx,-1.56,1.56);
     mode.tilt=clamp(mode.tilt+dy,-.342,.436);
     return true;

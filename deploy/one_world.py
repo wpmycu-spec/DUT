@@ -24,8 +24,11 @@ PID = re.compile(r'id=[a-zA-Z0-9_-]{8,32}')
 
 
 def patch(page, link):
+    if page.is_symlink() or not 0 < page.stat().st_size <= 96 * 1024**2:
+        raise ValueError('Invalid production page')
     text = page.read_text(encoding='utf-8')
-    if 'HD 10' not in text[:1024] or 'window.sessionEval' in text:
+    if ('HD 10' not in text[:1024] or 'window.sessionEval' in text
+        or 'startCampus().catch' not in text or not text.rstrip().endswith('</html>')):
         raise ValueError('Require production HD 10')
     script = (ROOT / 'world-feed.js').read_text(encoding='utf-8')
     changes = [
@@ -51,19 +54,57 @@ def create_app(origin, dbdir, capacity=20):
     host = origin.removeprefix('https://')
     dbdir = Path(dbdir).resolve()
     dbdir.mkdir(mode=0o700, parents=True, exist_ok=True)
-    token = secrets.token_hex(16)
+    # A fixed host may opt in to keeping its invitation across releases.
+    # Ephemeral tunnels still get a new invitation on each start.
+    saved = dbdir / 'pinned-invite.txt'
+    if saved.is_file():
+        match = re.fullmatch(re.escape(origin) + r'/go/([0-9a-f]{32})', saved.read_text(encoding='ascii').strip())
+        if not match:
+            raise ValueError('固定邀请地址与当前主世界不匹配')
+        token = match[1]
+    else:
+        token = secrets.token_hex(16)
     path = '/go/' + token
     private_link = origin + path
     server = client = upstream = None
+    source = ROOT / room.PAGE
+    revision = None
+    reload_lock = asyncio.Lock()
     sockets = set()
     timeout = ClientTimeout(total=14, connect=3)
     stream_timeout = ClientTimeout(total=None, connect=3, sock_read=18)
 
+    def page_version():
+        info = source.stat()
+        return (info.st_ino, info.st_mtime_ns, info.st_size)
+
+    def load_update():
+        version = page_version()
+        document = patch(source, private_link).encode('utf-8')
+        if page_version() != version:
+            raise ValueError('Release changed while loading')
+        server.replace_page(document)
+        return version
+
+    async def refresh_page():
+        nonlocal revision
+        # Only a local, atomic file replacement can signal a new version.
+        # Keep the world and its sockets running while preparing the new page.
+        try:
+            if page_version() == revision:
+                return
+            async with reload_lock:
+                if page_version() != revision:
+                    revision = await asyncio.to_thread(load_update)
+        except (OSError, ValueError) as exc:
+            print('保留上一版游戏页面', type(exc).__name__, flush=True)
+
     async def realm(app):
-        nonlocal server, client, upstream
+        nonlocal server, client, upstream, revision
         with tempfile.TemporaryDirectory(dir=dbdir) as td:
             page = Path(td) / room.PAGE
-            page.write_text(patch(ROOT / room.PAGE, private_link), encoding='utf-8')
+            revision = page_version()
+            page.write_text(patch(source, private_link), encoding='utf-8')
             with room.CampusRoom(page, '127.0.0.1', 0, public_origin=origin,
                                  database=dbdir/'campus.sqlite3', public_world=True,
                                  capacity=capacity, lines=False) as server:
@@ -91,7 +132,7 @@ def create_app(origin, dbdir, capacity=20):
     async def feed(req):
         if len(sockets)>=2*capacity+6:
             raise web.HTTPServiceUnavailable()
-        ws = web.WebSocketResponse(compress=False,heartbeat=25,max_msg_size=2048)
+        ws = web.WebSocketResponse(compress=False,heartbeat=8,max_msg_size=2048)
         await ws.prepare(req)
         sockets.add(ws)
         try:
@@ -131,17 +172,18 @@ def create_app(origin, dbdir, capacity=20):
             or req.headers.getall('X-Forwarded-Proto',[]) != ['https']
             or len(req.raw_path)>200):
             raise web.HTTPForbidden()
-        if req.method=='GET' and req.raw_path==path:
+        if req.method=='GET' and req.path==path:
             res = web.HTTPSeeOther('/',headers={'Referrer-Policy':'no-referrer','Cache-Control':'no-store'})
             res.set_cookie(COOKIE, token, secure=True, httponly=True, samesite='Lax',path='/')
             raise res
         if req.cookies.get(COOKIE)!=token:
-            raise web.HTTPNotFound(text='请使用完整的游戏链接进入。')
+            raise web.HTTPNotFound(text='请让同学在游戏内按 O，选择「邀请同学」复制完整链接，再用浏览器打开。')
         if 'Origin' in req.headers or req.method=='POST' or req.path=='/world-feed':
             if req.headers.getall('Origin',[]) != [origin]:
                 raise web.HTTPForbidden()
         h = headers()
         if req.method in ('GET','HEAD') and req.raw_path in ('/','/?lite=1'):
+            await refresh_page()
             h['Accept-Encoding']=req.headers.get('Accept-Encoding','identity')
             dest=req.raw_path
         elif PID.fullmatch(req.query_string):

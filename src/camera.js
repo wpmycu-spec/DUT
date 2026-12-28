@@ -229,7 +229,7 @@ const cameraUI=(()=>{
   const y=p.y+head;
   const scenic=typeof scenicWalk!=='undefined'&&scenicWalk.active;
   const shot=scenic&&scenicWalk.framedLens(camera.aspect);
-  const lens=shot?shot.fov:scenic?fovBase:profile.fov;
+  const lens=shot?shot.fov:scenic?fovBase:touchLens(profile.fov);
   const yaw=m.yaw+(shot?shot.yaw-p.yaw:0),pitch=m.pitch+(shot?shot.pitch-p.pitch:0);
   gaze(p.x,y,p.z,p.x+sin(yaw),y+Math.tan(pitch),p.z-cos(yaw),zoomed(lens||64));
   m.actors=[];m.real=[]
@@ -309,16 +309,22 @@ const cameraUI=(()=>{
   // rewrite live network objects while applying a temporary studio costume.
   return mode.actors.map(p=>p.id==='self'?{...local,...p,look:local.look??p.look}:p)
  }
- function rotate(dx,dy){
+ function rotate(dx,dy,touch=false){
   if(!active())return false;
   if(mode.review||mode.due)return true;
+  // Studio and selfie shots move the eye around a fixed subject. A higher
+  // eye looks down; a free camera instead raises the look target directly.
+  if(touch){
+   if(inStudio())dx=-dx;
+   if(inStudio()||mode.self)dy=-dy
+  }
   if(inStudio()){
    mode.pan=clamp(mode.pan-dx*.4,-.23,.23);
    mode.lift=clamp(mode.lift+dy*.44,-.162,.28)
   }else{
    mode.yaw-=dx*min(1,1/mode.zoom);
    if(mode.self)mode.lift=clamp(mode.lift+dy,-.298,.84);
-   else mode.pitch=clamp(mode.pitch+dy*(profile.invert?-1:1)*min(1,1/mode.zoom),-1.36,1.387)
+   else mode.pitch=clamp(mode.pitch+dy*(profile.invert&&!touch?-1:1)*min(1,1/mode.zoom),-1.36,1.387)
   }
   return true
  }

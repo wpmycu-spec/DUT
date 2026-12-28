@@ -47,7 +47,7 @@ function drawCommunityMap(g,X,Z,w,h,m){
 }
 let socialTab='world',socialFocus='',socialFilter='',socialDirty=false,communityTick=0,contactStamp='';
 let directoryScroll=null;
-let pendingPhoto='',photoUntil=0,nowChatting=false,bannerTimer=0,pendingJoinURL='';
+let pendingPhoto='',photoUntil=0,nowChatting=false,pendingJoinURL='';
 const chatHistory=[],chatBubbles=new Map(),nameNodes=new Map(),tagList=[];
 const net=createCampusNetwork(statusChanged,receiveMessage,receiveNotice);
 const socialKinds={friend:'加为好友',team:'一起组队',photo:'一起合影'};
@@ -63,13 +63,14 @@ function statusChanged(state){
   if(state.state==='offline'||state.state==='error'){
    hideChat();chatHistory.length=0;chatBubbles.clear();tagList.length=0;nameNodes.clear();
    dom('overhead').replaceChildren();dom('chatHistory').replaceChildren();socialFocus=socialFilter=pendingPhoto='';directoryScroll=null;
-   const banner=dom('chatLine');banner.hidden=true;banner.replaceChildren();delete banner.dataset.from;
-   dom('say').value='';clearTimeout(bannerTimer);watchSpeech();
+   dom('chatLine').replaceChildren();dom('chatRecent')?.replaceChildren();
+   dom('say').value='';
    if(panelKey==='contact'||panelKey==='report'||state.canJoinGuest&&!panelKey&&!mode&&!creator&&activeScene==='walk')
     openPage('online')
   }
+  renderChatDock()
  }
- if(nowChatting)put('chatOnline',state.online?state.count+' 人在线':state.message);
+ if(nowChatting)put('chatOnline',state.online?displayOnlineCount(state,net.social())+' 人在线':state.message);
  socialDirty=true;
 }
 function receiveNotice(e){
@@ -92,9 +93,8 @@ function receiveNotice(e){
     const before=chatHistory.length;
     for(let i=chatHistory.length-1;i>=0;i--)if(blocked.has(chatHistory[i].id))chatHistory.splice(i,1);
     for(const id of blocked)chatBubbles.delete(id);
-    const banner=dom('chatLine');
-    if(blocked.has(banner.dataset.from)){banner.hidden=true;banner.replaceChildren();delete banner.dataset.from}
     if(before!==chatHistory.length){
+     renderChatDock();
      if(nowChatting)showChatLog(false);else dom('chatHistory').replaceChildren()
     }
    }
@@ -114,48 +114,56 @@ function disconnectCampus(){
  joinCampus=false;net.disconnect();socialTab='world';
  if(panelKey)openPage('online')
 }
-// Touch: a duplicate banner can intercept a tap on the speaker's name.
-// Observe just the latest public bubble. A pan offscreen restores the same
-// clickable banner for the rest of its original lifetime, without layout reads.
-let watchedSpeech=null,speechObserver=null;
-function watchSpeech(node=null){
- const banner=dom('chatLine');
- if(node===watchedSpeech)return;
- speechObserver?.disconnect();speechObserver=null;watchedSpeech=node;
- banner.style.visibility='';
- if(!node||typeof IntersectionObserver==='undefined')return;
- const observer=new IntersectionObserver(entries=>{
-  if(observer!==speechObserver)return;
-  banner.style.visibility=entries[entries.length-1].intersectionRatio>=.999?'hidden':''
- },{threshold:.999,rootMargin:'-2px'});
- speechObserver=observer;observer.observe(node)
+function chatChannel(){
+ const s=net.social();
+ if(indoor==='dorm')return 'dorm-'+(s.dorm?.visit?.created||s.dorm?.home?.created||'');
+ return s.split?'line-'+s.line:'campus'
+}
+function channelMessages(){
+ const current=chatChannel();
+ return chatHistory.filter(c=>c.channel===current)
+}
+function renderChatDock(){
+ const dock=dom('chatDock');
+ if(!dock)return;
+ dock.hidden=!net.status().online;
+ if(dock.hidden)return;
+ const s=net.social();
+ put('chatScope',indoor==='dorm'?'寝室频道':s.split?'第 '+s.line+' 线':'同学频道');
+ put('chatVerb',s.invisible?'查看':'聊天');
+ const rows=profile.chatBanners?channelMessages().slice(-3):[];
+ const latest=rows.pop(),line=dom('chatLine');
+ const summary=c=>'<b>'+esc(c.own?'我':c.name)+'</b><span>'+esc(c.text)+'</span>';
+ dom('chatRecent').innerHTML=rows.map(c=>'<span class="chat-summary">'+summary(c)+'</span>').join('');
+ line.hidden=!latest;
+ line.innerHTML=latest?summary(latest):''
 }
 function receiveMessage(c){
  if(net.social().blocked.some(p=>p.id===c.id))return;
+ c.channel=chatChannel();
  c.at=new Date().toLocaleTimeString('zh-CN',{hour:'2-digit',minute:'2-digit',hour12:false});
  chatHistory.push(c);if(chatHistory.length>80)chatHistory.shift();
  chatBubbles.set(c.id,{msg:c.text,until:performance.now()+5800});
  if(c.own)count('chat');
- if(nowChatting){showChatLog(c.own,c);return}
- if(c.own||panelKey||!chatAllowed()||displayOff||!profile.chatBanners)return;
- const b=dom('chatLine');b.dataset.from=c.id;
- b.innerHTML=ico('chat',16)+'<b>'+esc(c.name)+'</b><span>'+esc(c.text)+'</span>';
- watchSpeech();b.hidden=false;clearTimeout(bannerTimer);bannerTimer=setTimeout(()=>{b.hidden=true;watchSpeech()},5300)
+ if(nowChatting)showChatLog(c.own,c);
+ else renderChatDock()
 }
 function showChatLog(snap=false,added=null){
  const a=dom('chatHistory'),end=a.scrollHeight-a.scrollTop-a.clientHeight<66,old=a.scrollTop;
+ const history=channelMessages();
  const row=c=>`<article class="say-line ${c.own?'own':''}"><div>${c.own?'我':btn('contact',c.name,'','',c.id)}<small>${esc(c.at)}</small></div><p>${esc(c.text)}</p></article>`;
  // Keep previous names interactive and avoid announcing up to 80 old lines
  // to assistive technology for every new message on a busy public world.
  if(added&&a.firstElementChild?.classList.contains('say-line')){
-  if(a.childElementCount>=chatHistory.length)a.firstElementChild.remove();
+  if(a.childElementCount>=history.length)a.firstElementChild.remove();
   a.insertAdjacentHTML('beforeend',row(added))
- }else a.innerHTML=chatHistory.map(row).join('')||'<p class="chat-welcome">和同学聊聊吧。聊天记录只在本次连接里显示。</p>';
+ }else a.innerHTML=history.map(row).join('')||'<p class="chat-welcome">和同学聊聊吧。聊天记录只在本次连接里显示。</p>';
  a.scrollTop=(snap||end)?a.scrollHeight:old;
 }
 function hideChat(){
  if(!nowChatting)return;
- nowChatting=false;dom('chatBox').hidden=true;dom('say').blur();dom('hud').classList.remove('typing');releaseMotion()
+ nowChatting=false;dom('chatBox').hidden=true;dom('say').blur();dom('hud').classList.remove('typing');releaseMotion();
+ renderChatDock()
 }
 function fitChatInput(){
  if(!nowChatting||!window.visualViewport)return;
@@ -173,7 +181,7 @@ function openChat(){
  freeMouse.release();closePage();releaseMotion();dom('chatLine').hidden=true;
  nowChatting=true;dom('chatBox').hidden=false;dom('hud').classList.add('typing');
  const s=net.social();
- put('chatOnline',net.status().count+' 人在线');
+ put('chatOnline',displayOnlineCount(net.status(),s)+' 人在线');
  put('chatNote',s.invisible?'隐身中，只能阅读消息。':indoor==='dorm'?'只发给同一间寝室的人。':s.split?'本线公开 · 每条最多 120 字':'全校公开 · 请勿发送个人隐私');
  dom('say').disabled=dom('chatForm').querySelector('button').disabled=!!s.invisible;showChatLog(true);
  fitChatInput();if(!s.invisible)dom('say').focus({preventScroll:true})
@@ -197,7 +205,10 @@ function showContact(id){
 }
 function contactState(){
  const s=net.social(),has=list=>list.some(o=>o.id===socialFocus);
- return JSON.stringify([visibleCard(socialFocus),s.enabled,has(s.friends),has(s.blocked),has(s.team),!!s.dorm?.home])
+ return JSON.stringify([visibleCard(socialFocus),s.enabled,has(s.friends),has(s.blocked),has(s.team),!!s.dorm?.home,s.openVisits?.includes(socialFocus)])
+}
+function canTravelTo(s,p){
+ return p.online!==false&&(!s.enabled||p.canMeet||s.openVisits?.includes(p.id))
 }
 function contactPage(s,p){
  const back=btn('returnRoster','同学在线','back','hollow small');
@@ -207,30 +218,32 @@ function contactPage(s,p){
  const label=[p.online===false?'离线':p.area||'身边的同学',friend?'好友':'',teammate?'同游队友':''].filter(Boolean).join(' · ');
  let content=sectionTop(label,'同学资料卡',back)+campusCard(p);
  const action=(cmd,n,icon,cls='minor')=>btn(cmd,n,icon,cls+' small',p.id);
- const offline=p.online===false,meetable=!s.enabled||p.canMeet;
+ const offline=p.online===false,meetable=canTravelTo(s,p);
  if(!offline)content+=`<div class="row wrap center card-tools">
   ${s.enabled?action('hello','打招呼','wave','primary'):'早上好！'}
   ${s.enabled&&!friend?action('befriend','加好友','person'):''}
   ${s.enabled&&!teammate?action('askTeam','组队邀请','people'):''}
   ${s.enabled?action('askPhoto','合影邀请','camera'):''}
-  ${meetable?action('meet','去会合','pin'):districtStop(p.area)?btn('locate','去同一区域','map','minor small',districtStop(p.area)):''}
+  ${meetable?action('meet','传送到身边','pin'):districtStop(p.area)?btn('locate','去同一区域','map','minor small',districtStop(p.area)):''}
   ${s.dorm?.home?action('dorm-invite','邀来串寝','home'):''}</div>`;
- if(!offline&&s.enabled)content+=`<p class="muted">${esc(p.activity||'自由探索')} · ${meetable?'已开放游戏内会合。':'默认只显示附近地标。双方同意组队或合影后可以会合。'}</p>`;
+ if(!offline&&s.enabled)content+=`<p class="muted">${esc(p.activity||'自由探索')} · ${meetable?'可直接传送到这位同学身边。':'暂未开放传送，可先组队或约在附近地标。'}</p>`;
  if(!offline&&!s.enabled)content+='<p class="muted">兼容房间会向全员同步游戏位置。好友、屏蔽和举报请使用主世界。</p>';
  if(s.enabled)content+=`<div class="row wrap card-tools">${friend?action('removeFriend','移除好友','x','hollow'):''}${offline?'':action('report','举报','flag','hollow')+action('block','屏蔽','x','danger')}</div>`;
  return content;
 }
 function peopleList(rows){
+ const s=net.social();
  const key=socialFilter.trim().toLowerCase();
- const a=rows.filter(p=>!key||[p.name,p.area,p.college,p.major,p.year,p.role,p.title,p.motto].some(v=>String(v||'').toLowerCase().includes(key)));
+ const a=rows.filter(p=>!key||[p.name,p.id,p.area,p.college,p.major,p.year,p.role,p.title,p.motto].some(v=>String(v||'').toLowerCase().includes(key)));
  return a.map(p=>{
   const c=avatars.colors[p.color%8]||'#558277';
   const state=p.online===false?'离线':p.area||roomTitle(p.room||'')||'校园漫游';
   const detail=[p.year?p.year+' 级':'',p.major||p.college||p.role].filter(Boolean).join(' · ')||p.title||'凌水新同学';
-  return `<button class="person-row" data-act="contact" data-val="${esc(p.id)}" aria-label="查看${esc(p.name)}的资料卡">
+  const travel=canTravelTo(s,p)?btn('meet','传送','pin','minor small visit-player',p.id):'';
+  return `<div class="person-entry"><button class="person-row" data-act="contact" data-val="${esc(p.id)}" aria-label="查看${esc(p.name)}的资料卡">
   <i aria-hidden="true" style="--avatar:${typeof c==='string'&&/^#[0-9a-f]{6}$/i.test(c)?c:'#448777'}">${esc(Array.from(p.name||'凌')[0])}</i>
-  <span><b>${esc(p.name)}</b><small>${esc(detail)}</small></span>
-  <em>${esc(state)}<small>${esc(p.activity)}</small></em><span class="view-card">资料卡${ico('right',14)}</span></button>`
+  <span><b>${esc(p.name)}</b><small class="player-id">ID ${esc(p.id)}</small><small class="person-detail">${esc(detail)}</small></span>
+  <em>${esc(state)}<small>${esc(p.activity)}</small></em><span class="roster-card-link">资料卡${ico('right',14)}</span></button>${travel}</div>`
  }).join('')||'<p class="empty">'+(key?'没找到这位同学。':'这里暂时只有你。邀请朋友一起逛逛吧。')+'</p>';
 }
 function socialRows(){
@@ -269,18 +282,23 @@ function sharePanel(){
  <p>${url.includes('127.0.0.1:')?'当前链接只在本机有效。请让房主通过局域网地址或自己的 HTTPS 域名开放游戏。':url.startsWith('https')?'同学从这个地址进入。请只发给你想邀请的人。':'让同学和房主连在同一个可信的局域网，在手机浏览器中打开。'}</p>
  <input id="inviteText" value="${esc(url)}" readonly aria-label="邀请地址"><div class="row wrap center">${btn('copyRoom','复制链接','copy','minor small')}${navigator.share?btn('shareRoom','分享给同学','people','primary small'):''}</div></section>`
 }
+function displayOnlineCount(a,s){
+ return a.online?Math.max(a.count,s.presenceCount||0):0
+}
 function worldMarkup(s,a){
  const f=s.friends.filter(p=>p.online).length;
  const roomName=net.worldAvailable()?'主世界':s.enabled?'邀请房间':'兼容房间';
  let html=`<div class="world-status"><div><small>${roomName}${s.split?'　/　第 '+s.line+' 线':''}${s.invisible?'　/　隐身':''}${s.packed?'　/　省流':''}</small>
- <h3>${a.count} <span>人在线　·　${f} 位好友${a.temporary?'　·　临时访客':''}</span></h3></div>
+ <h3><strong id="onlineTotal" title="退出后人数保留 3 分钟">${displayOnlineCount(a,s)}</strong> <span>人在线　·　<span id="friendTotal">${f}</span> 位好友${a.temporary?'　·　临时访客':''}</span></h3>
+ <div id="myPlayerId">我的 ID　${esc(a.id)}</div></div>
  <div class="row wrap">${btn('chat','聊天','chat','gilded small')}${btn('inviteRoom','邀请同学','copy','quiet small')}</div></div>`;
  html+=currentInvites(s);
  if(s.enabled)html+=`<div class="chips soc-tabs">${[['world','全校'],['areas','区域'],['friends','好友'],['team','队伍 '+(s.team.length||'')],['privacy','隐私']].map(([id,n])=>btn('socialTab',n,'',socialTab===id?'chosen':'',id)).join('')}</div>`;
  if(s.enabled&&socialTab==='privacy'){
   html+=`<div class="tile pref-stack">${switchRow('invisible','隐身','隐藏名片与角色，退出队伍并取消好友、组队及合影邀请。隐身时只读聊天。',s.invisible,'privacy')}
   ${switchRow('share','向好友开放会合','仅游戏内位置，不读取设备定位。',s.share,'privacy')}
-  ${switchRow('strangers','允许陌生人邀请','关闭后仅好友可以邀请你参与活动。',s.strangers,'privacy')}
+  ${s.openVisits?switchRow('strangers','允许同学找我和陌生人邀请','同学可看见远处的绿点并传送到你身边。关闭后，只有获准会合的同学能传送，只有好友能邀请你。',s.strangers,'privacy'):
+    switchRow('strangers','允许陌生人邀请','关闭后仅好友可以邀请你参与活动。',s.strangers,'privacy')}
   ${typeof s.packed==='boolean'?switchRow('packed','联机省流','压缩收到的附近同学移动数据，人数和刷新速度不变。此浏览器会记住选择。',s.packed,'dataSaver'):''}</div>
   ${modulesUI.transfer?btn('page','更换设备','lock','hollow small','transfer'):''}
   <h3 class="chapter">已屏蔽</h3>${s.blocked.map(p=>`<div class="record spread"><span>${esc(p.name)}</span>${btn('unblock','解除屏蔽','','hollow small',p.id)}</div>`).join('')||'<p class="muted">暂时没有屏蔽任何人。</p>'}`;
@@ -296,8 +314,8 @@ function worldMarkup(s,a){
   }
   if(s.enabled&&socialTab==='friends')html+='<p class="muted">好友信息保存在这台房主服务器。使用同一浏览器回来还会记得你。</p>';
   html+=`<div class="chapter spread"><h3>${s.enabled?({world:'在线同学',friends:'好友名册',team:'队员'})[socialTab]:'同一房间'}</h3>${btn('page','我的名片','person','hollow small','profile')}</div>
-   <p class="roster-hint">点昵称或头顶的名字查看资料卡。</p>
-   <label class="find">${ico('search',16)}<input id="peopleQuery" type="search" maxlength="64" value="${esc(socialFilter)}" autocomplete="off" placeholder="${s.enabled?'搜昵称、学院、专业、年份或区域':'搜索昵称'}" aria-label="搜索同学"></label>
+   <p class="roster-hint">${s.openVisits?'点「传送」到同学身边。可在「隐私」里关闭公开寻人。':'点昵称或头顶的名字查看资料卡。'}</p>
+   <label class="find">${ico('search',16)}<input id="peopleQuery" type="search" maxlength="64" value="${esc(socialFilter)}" autocomplete="off" placeholder="${s.enabled?'搜昵称、ID、学院、专业、年份或区域':'搜昵称或 ID'}" aria-label="搜索同学"></label>
    <div id="peopleList">${peopleList(socialRows())}</div>`;
  }
  return html;
@@ -335,7 +353,12 @@ function mountCommunity(key){
  if(key==='contact'){contactStamp=contactState();return}
  if(key!=='online')return;
  const input=dom('peopleQuery');
- if(input)input.oninput=()=>{socialFilter=input.value;dom('peopleList').innerHTML=peopleList(socialRows())};
+ if(input)input.oninput=()=>{
+  socialFilter=input.value;
+  const list=dom('peopleList');
+  list._markup=peopleList(socialRows());
+  list.innerHTML=list._markup;
+ };
  if(dom('shareCode')){
   const canvas=net.qr(187);
   if(canvas)dom('shareCode').append(canvas);
@@ -355,6 +378,15 @@ function refreshCommunity(){
  }
  if(panelKey==='online'&&socialTab!=='invite'){
   const a=net.status(),el=dom('campusSocial');
+  if(a.online&&el&&document.activeElement?.id==='peopleQuery'){
+   // Keep search focus and IME composition while players arrive and leave.
+   put('onlineTotal',displayOnlineCount(a,net.social()));
+   put('friendTotal',net.social().friends.filter(p=>p.online).length);
+   const list=dom('peopleList'),rows=peopleList(socialRows());
+   if(list._markup!==rows){list.innerHTML=rows;list._markup=rows}
+   el._markup=null;
+   return
+  }
   if((!el||a.online)&&document.activeElement?.matches('input,textarea,select,[contenteditable]'))return;
   if(!el||!a.online){if(!dom('joinText')?.value)openPage('online',{keep:true});return}
   // Refresh only after the server's social snapshot actually changes. Movement
@@ -466,6 +498,84 @@ function nameVisible(x,y,z){
  }
  return true;
 }
+function playerTag(area,id,distant){
+ let state=nameNodes.get(id);
+ if(!state||state.b.parentNode!==area){
+  const b=document.createElement('button');
+  b.dataset.act='contact';b.dataset.val=id;
+  state={b,clear:true};nameNodes.set(id,state);
+  area.append(b)
+ }
+ if(state.distant!==distant){
+  state.distant=distant;state.text=null;
+  state.b.className=distant?'tag distant':'tag'
+ }
+ return state
+}
+// Prefer the actual projection, then the closest open positions. Equal
+// distances favour horizontal offsets so small groups line up side by side.
+const markerOffsets=[];
+// Seven steps reach past the stacked phone header, compass and chat dock.
+for(let y=-7;y<=7;y++)for(let x=-7;x<=7;x++)markerOffsets.push([x,y]);
+markerOffsets.sort(([x,y],[u,v])=>x*x+y*y-u*u-v*v||Math.abs(y)-Math.abs(v));
+let markerObstacles=[],markerViewport='';
+function drawDistantPlayers(area,live,w,h,placed,refresh){
+ const s=net.social();
+ if(indoor||!profile.showTags||s.invisible||!s.beacons||!s.openVisits)return;
+ // Use the same public, filtered directory as the teleport buttons. Markers
+ // have no 3D model or occlusion test and stay visible across hills.
+ const allowed=new Set(s.openVisits);
+ const radius=touched?18:14,step=2*radius+4,edge=radius+4;
+ const viewport=w+'x'+h+'-'+touched;
+ if(refresh||viewport!==markerViewport){
+  markerViewport=viewport;
+  // Read the HUD once per visibility pass, never per player or candidate.
+  markerObstacles=['hudHeader','utilityActions','dayGuide','minimap','tutorial','objective',
+    'chatDock','actionbar','joystick','touchExtra','travel','interact'].map(dom)
+   .filter(el=>el&&!el.hidden).map(el=>el.getBoundingClientRect()).filter(r=>r.width&&r.height);
+ }
+ const occupied=[];
+ function available(x,y){
+  if(x<edge||x>w-edge||y<edge||y>h-edge)return false;
+  for(const dot of occupied)if(abs(dot.sx-x)<step&&abs(dot.sy-y)<step)return false;
+  for(const [u,v] of placed)if(abs(u-x)<56+radius&&abs(v-14-y)<16+radius)return false;
+  for(const r of markerObstacles)if(x>r.left-edge&&x<r.right+edge&&y>r.top-edge&&y<r.bottom+edge)return false;
+  return true
+ }
+ for(const p of s.people){
+  const id=p.id,point=s.beacons[id];
+  if(live.has(id)||!allowed.has(id)||!Array.isArray(point)||point.length!==3||!point.every(Number.isFinite))continue;
+  const [x,y,z]=point;
+  const d=hypot(camera.position.x-x,camera.position.z-z);
+  if(d<.8)continue;
+  projection.set(x,y+2.1,z).applyMatrix4(camera.matrixWorldInverse);
+  if(projection.z>=0)continue;
+  projection.applyMatrix4(camera.projectionMatrix);
+  if(abs(projection.x)>1||abs(projection.y)>1)continue;
+  const ax=clamp(round((1+projection.x)*w*.5),edge,w-edge);
+  const ay=clamp(round((1-projection.y)*h*.5),edge,h-edge);
+  let sx=ax,sy=ay;
+  if(!available(sx,sy)){
+   const slot=markerOffsets.find(([dx,dy])=>available(ax+dx*step,ay+dy*step));
+   if(!slot)continue;
+   sx+=slot[0]*step;sy+=slot[1]*step
+  }
+  occupied.push({sx,sy});
+  const state=playerTag(area,id,true),b=state.b;
+  live.add(id);b.hidden=false;
+  const label=p.name+' · '+round(d)+' 米';
+  if(state.text!==label){
+   state.text=label;
+   b.innerHTML='<i></i><small>'+esc(label)+'</small>';
+   b.setAttribute('aria-label','查看同学资料 · '+label);
+  }
+  b.style.setProperty('--reach',radius+'px');
+  b.style.setProperty('--marker-x',sx+'px');
+  b.classList.toggle('below',sy<radius+40);
+  b.style.transform='translate('+sx+'px,'+sy+'px) translate(-50%,-50%)';
+  tagList.push({id,sx,sy:sy-radius,bottom:sy+radius,width:radius,d})
+ }
+}
 function refreshTags(){
  const area=dom('overhead'),now=performance.now();
  tagList.length=0;
@@ -487,16 +597,11 @@ function refreshTags(){
   const sx=round((1+projection.x)*w*.5),sy=round((1-projection.y)*h*.5);
   tagDepth.set(x,obj.y,z).project(camera);
   const bottom=round((1-tagDepth.y)*h*.5),width=clamp((bottom-sy)*.186,10,125);
-  let state=nameNodes.get(id);
-  if(!state||state.b.parentNode!==area){
-   let b=document.createElement('button');b.dataset.act='contact';b.dataset.val=id;
-   b.className='tag';state={b,clear:true,text:null};nameNodes.set(id,state);
-   area.append(b)
-  }
+  const state=playerTag(area,id,false);
   if(expensive||state.text===null)state.clear=nameVisible(x,top,z);
   let b=state.b;live.add(id);
   if(!state.clear||bottom<0||sy>h){b.hidden=true;continue}
-  tagList.push({id,sx,sy,bottom,width,d});
+  tagList.push({id,sx,sy:sy-5,bottom:bottom+7,width,d});
   const message=chatBubbles.get(id)?.msg||'';
   if(!profile.showTags||sy<24||(touched&&(sx<0||sx>w))||!message&&placed.some(([u,v])=>abs(u-sx)<92&&abs(v-sy)<29)){
    b.hidden=true;continue;
@@ -515,17 +620,16 @@ function refreshTags(){
    // its speaker. The pointer stays aimed at the tag. No forced layout read.
    b.style.setProperty('--space-l',((sx-8)/scale)+'px');
    b.style.setProperty('--space-r',((w-sx-8)/scale)+'px');
-   const banner=dom('chatLine');
-   if(touched&&!banner.hidden&&banner.dataset.from===id)watchSpeech(b.firstElementChild)
   }
   const offset=touched?'clamp('+(8-sx)+'px,-50%,calc('+(w-sx-8)+'px - 100%))':'-50%';
   b.style.transform='translate('+sx+'px,'+sy+'px) translate('+offset+',-100%) scale('+scale+')';
  }
+ drawDistantPlayers(area,live,w,h,placed,expensive);
  for(let [id,s] of nameNodes)if(!live.has(id)){s.b.remove();nameNodes.delete(id)}
 }
 function pickStudent(x,y){
  let found;
- for(let box of tagList)if(abs(box.sx-x)<box.width&&box.sy-5<y&&box.bottom+7>y&&(!found||box.d<found.d))found=box;
+ for(let box of tagList)if(abs(box.sx-x)<box.width&&box.sy<y&&box.bottom>y&&(!found||box.d<found.d))found=box;
  if(found){showContact(found.id);return true}
  return false
 }

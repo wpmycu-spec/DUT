@@ -204,6 +204,26 @@ def recovery(path):
     print("PASS  writer fallback, same account, privacy, chat and orderly teardown")
 
 
+def presence(path):
+    with server(path) as h:
+        observer, *others = (Student(h) for _ in range(5))
+        for p in [observer, *others]:
+            p.move()
+        wait(lambda:observer.social.get("total")==5)
+        # Model four half-open clients behind a proxy without a final /leave.
+        with h.gate:
+            for p in others:
+                h.peers[p.pid].active -= 36
+            h.peers[observer.pid].active -= 21
+            h.ready.set()
+        wait(lambda:observer.social.get("total")==1 and not observer.social["people"])
+        assert set(h.peers)=={observer.pid} and not observer.people
+        for p in others:
+            p.close()
+        observer.close()
+    print("PASS  five online to one after four lost clients, idle observer retained")
+
+
 def coordinates():
     h, students = host(2)
     try:
@@ -237,3 +257,4 @@ if __name__=="__main__":
         page = Path(temp)/room.PAGE
         page.write_bytes(b"<!doctype html><head></head>")
         recovery(page)
+        presence(page)

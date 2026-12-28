@@ -43,6 +43,14 @@ CHECK = """(()=>{
  const through=B.frame(-91.21,159.24,-1.349);
  const landing=arrivalFilm.landing;
  test(passable(landing.x,landing.z,.36),'arrival');
+ // The two internal circuits must stay clear of the whole outbound path
+ // from the turnstiles to the west crossing. The city lanes run outside.
+ for(const [id,lane] of B.traffic.lanes.slice(0,2).entries()){
+   for(let d=0;d<=48;d+=.5){
+     const [x,z]=through.pt(0,-d),p=lane.at(lane.station(x,z));
+     test(Math.hypot(x-p.x,z-p.z)>12,'vehicle at southwest entrance',id,d);
+   }
+ }
  for(const u of [-2.025,0,2.025])for(let i=0;i<=100;i++){
    const [x,z]=through.pt(u,3.4-.095*i);
    test(passable(x,z,.36),'turnstile',u,x,z);

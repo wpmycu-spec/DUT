@@ -12,7 +12,7 @@ function createCampusNetwork(onChange=()=>{},onChat=()=>{},onEvent=()=>{}){
   const actions=new Set(['idle','walk','run','bike','crouch','jump','wave','heart','sit','cheer','photo']);
   const codes=Array.from(actions);
   const coords=['x','y','z','yaw'];
-  const periodMs=125, heartbeatMs=20000, legacyHeartbeatMs=5000, stallsMs=15000;
+  const periodMs=125, heartbeatMs=20000, legacyHeartbeatMs=5000, stallsMs=15000, awayMs=12000;
   const invalid=/[\p{Cc}\p{Cf}\p{Cs}\p{Zl}\p{Zp}<>"\\'&]/gu;
   const roster=new Map();
   let link=null, local=null, state='offline', message='单人漫游', list=[], guestOffer='';
@@ -23,13 +23,19 @@ function createCampusNetwork(onChange=()=>{},onChat=()=>{},onEvent=()=>{}){
   function notify(event){
     try{onEvent(event)}catch(e){console.warn('联机界面未能显示一条通知',e?.name)}
   }
+  function httpsHost(host){
+    // The browser provides a canonical hostname. The room host validates
+    // which addresses can be configured as public HTTPS origins.
+    return host.length<=253&&
+      /^(?:(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}|(?:[0-9]{1,3}\.){3}[0-9]{1,3})$/.test(host);
+  }
   // The Python host injects this marker only for an intentionally public home.
   // A standalone HTML file and a random static hosting domain have no default room.
   function worldAvailable(){
     if(typeof document==='undefined'||location.pathname!=='/'||!['','?lite=1'].includes(location.search))return false;
     const addr=document.querySelector('meta[name="campus-world"]')?.content;
     if(addr!==location.origin+'/'||document.querySelector('meta[name="campus-service"]')?.content!=='2')return false;
-    if(location.protocol==='https:')return /^(?:[a-z0-9-]+\.)+[a-z]{2,63}$/.test(location.hostname);
+    if(location.protocol==='https:')return httpsHost(location.hostname);
     if(location.protocol!=='http:')return false;
     const p=location.hostname.split('.').map(Number);
     return p.length===4&&(location.hostname==='127.0.0.1'||p[0]===10||p[0]===192&&p[1]===168||
@@ -47,7 +53,7 @@ function createCampusNetwork(onChange=()=>{},onChat=()=>{},onEvent=()=>{}){
       // This module never suggests navigation to a pasted public domain.
       if(text!==location.origin+location.pathname+location.search||location.pathname!=='/')return '';
       if(!/^\?key=[0-9a-f]{32}$/.test(location.search))return '';
-      return location.hostname.length<=253&&/^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/.test(location.hostname)?text:'';
+      return httpsHost(location.hostname)?text:'';
     }
     const match=/^http:\/\/(\d{1,3}(?:\.\d{1,3}){3}):([1-9]\d{3,4})\/(?:\?key=([1-9]\d{5}))?$/.exec(text);
     if(!match||+match[2]>65535||+match[2]<1024)return '';
@@ -207,7 +213,9 @@ function createCampusNetwork(onChange=()=>{},onChat=()=>{},onEvent=()=>{}){
   function leave(s){
     if(!s.joined)return;
     s.joined=false;
-    fetch('/leave'+s.tail,{...fetchOpts,method:'POST',headers:s.headers,keepalive:true}).catch(()=>{});
+    // A delayed keepalive request must not dismiss a newer stream on restore.
+    const headers=s.firstSync?{...s.headers,'X-Campus-Sync':String(s.firstSync)}:s.headers;
+    fetch('/leave'+s.tail,{...fetchOpts,method:'POST',headers,keepalive:true}).catch(()=>{});
   }
   function stopStream(s){
     clearTimeout(s.retry);
@@ -217,21 +225,32 @@ function createCampusNetwork(onChange=()=>{},onChat=()=>{},onEvent=()=>{}){
   }
   // Only the configured home follows the network and page lifecycle. Keep the
   // same account and session even across a long outage or a back/forward visit.
+  function visibilityChanged(e){
+    const s=link;
+    if(!s)return;
+    clearTimeout(s.awayTimer);
+    if(!document.hidden){resume(e);return}
+    // Brief app switches keep the room. A discarded mobile tab may never
+    // receive pagehide, so stop heartbeats while it is in the background.
+    s.awayTimer=setTimeout(()=>{
+      if(s===link&&document.hidden&&!s.waiting)suspend(e);
+    },awayMs);
+  }
   function suspend(e){
     const s=link;
     if(!s)return;
-    if(e.type==='pagehide'){
-      if(!e.persisted||!s.home)return disconnect();
-      s.frozen=true;leave(s);
-    }
+    if(e.type==='pagehide'&&(!e.persisted||!s.home))return disconnect();
+    clearTimeout(s.awayTimer);
+    if(e.type==='pagehide'||e.type==='freeze')s.frozen=true;
+    if(e.type!=='offline')leave(s);
     stopStream(s);s.waiting=true;
-    announce('retrying',s.frozen?'正在恢复主世界连接…':'网络中断，恢复后自动加入主世界。');
+    announce('retrying',e.type==='offline'?'网络中断，恢复后自动加入主世界。':'回到游戏后自动加入主世界。');
   }
   function resume(e){
     const s=link;
     if(!s)return;
-    if(e.type==='pageshow')s.frozen=false;
-    if(!s.waiting||s.frozen||browserOffline())return;
+    if(e.type==='pageshow'||e.type==='resume')s.frozen=false;
+    if(!s.waiting||s.frozen||document.hidden||browserOffline())return;
     s.waiting=false;
     announce('retrying','正在重新加入主世界…');
     if(s===link)openStream(s);
@@ -240,12 +259,15 @@ function createCampusNetwork(onChange=()=>{},onChat=()=>{},onEvent=()=>{}){
     const s=link;
     link=null;
     if(s){
-      clearInterval(s.timer);stopStream(s);
+      clearTimeout(s.awayTimer);clearInterval(s.timer);stopStream(s);
       window.removeEventListener('pagehide',suspend);
       if(s.home){
         window.removeEventListener('pageshow',resume);
         window.removeEventListener('offline',suspend);
         window.removeEventListener('online',resume);
+        window.removeEventListener('visibilitychange',visibilityChanged,true);
+        window.removeEventListener('freeze',suspend,true);
+        window.removeEventListener('resume',resume,true);
       }
       leave(s);
     }
@@ -278,12 +300,12 @@ function createCampusNetwork(onChange=()=>{},onChat=()=>{},onEvent=()=>{}){
   // Only the newest pose matters. At most one request is in flight, with a
   // sparse heartbeat when standing still or pausing to read a campus panel.
   function send(s,now){
-    if(s.sending||!s.abort||state!=='online'||now-s.lastSent<periodMs||now<s.nextCheck)return;
+    if(s.sending||!s.abort||state!=='online'||s.home&&document.hidden||now-s.lastSent<periodMs||now<s.nextCheck)return;
     s.nextCheck=now+32;
     const packet=encode(local);
     if(!packet)return;
     const body=JSON.stringify(packet);
-    // The Python world accepts 75 s of upload silence. Incoming SSE comments
+    // The Python world accepts 35 s of upload silence. Incoming SSE comments
     // keep the separate receive timeout live. Movement bypasses this interval.
     const idle=s.world&&!s.refusedDorm?heartbeatMs:legacyHeartbeatMs;
     if(body===s.lastBody&&now-s.lastSent<idle&&(s.seq===null||s.lastHidden===community.invisible))return;
@@ -522,7 +544,7 @@ function createCampusNetwork(onChange=()=>{},onChat=()=>{},onEvent=()=>{}){
         return;
       }
       s.world=true;s.uid=w.id;s.admitted=true;
-      s.seq=Number.isSafeInteger(w.sync)&&w.sync>0?w.sync:null;
+      s.firstSync=s.seq=Number.isSafeInteger(w.sync)&&w.sync>0?w.sync:null;
       s.secureTransfer=w.transfer===true&&window.isSecureContext&&(s.public||location.hostname==='127.0.0.1');
       community={...defaultSocial(),enabled:true,line:w.line,features:w.features||[],total:1,
         capacity:w.capacity||0,split:!!w.split,viewLimit:w.viewLimit||0,
@@ -535,6 +557,11 @@ function createCampusNetwork(onChange=()=>{},onChat=()=>{},onEvent=()=>{}){
         else if(s.sessionOnly)notify({topic:'social',type:'notice',message:'无法保存站点数据，本次使用临时身份。'});
       }
     }else if(s.world&&data?.social){
+      // A change in distant dots alone does not invalidate the open roster.
+      if(data.social.beacons&&!data.cards&&Object.keys(data.social).length===1){
+        community.beacons=data.social.beacons;
+        return
+      }
       if(data.cards){
         if(!Array.isArray(data.cards)||!Array.isArray(data.out)||data.cards.length>200||data.out.length>200)throw Error();
         const people=new Map(community.people.map(c=>[c.id,c]));
@@ -557,8 +584,9 @@ function createCampusNetwork(onChange=()=>{},onChat=()=>{},onEvent=()=>{}){
   // be distinguished from an interruption, without polling a separate service.
   async function openStream(s){
     if(s.home&&browserOffline()){suspend({type:'offline'});return}
+    if(s.home&&document.hidden){suspend({type:'visibilitychange'});return}
     const stream=s.abort=new AbortController();
-    s.seq=null;s.base='';s.lastHidden=undefined;s.admitted=false;
+    s.firstSync=s.seq=null;s.base='';s.lastHidden=undefined;s.admitted=false;
     s.started=s.received=performance.now();s.lastSent=-Infinity;s.nextCheck=0;s.lastBody='';s.sending=false;s.chatPending=false;
     try{
       const headers={...s.headers,Accept:'text/event-stream'};
@@ -645,6 +673,9 @@ function createCampusNetwork(onChange=()=>{},onChat=()=>{},onEvent=()=>{}){
       window.addEventListener('pageshow',resume);
       window.addEventListener('offline',suspend);
       window.addEventListener('online',resume);
+      window.addEventListener('visibilitychange',visibilityChanged,true);
+      window.addEventListener('freeze',suspend,true);
+      window.addEventListener('resume',resume,true);
     }
     s.timer=setInterval(()=>{
       if(s!==link||!s.abort)return;

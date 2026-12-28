@@ -301,8 +301,24 @@ function outdoorCeiling(x,z){
  const hall=typeof mainHallCeiling==='function'?mainHallCeiling(x,z):Infinity;
  return min(hall,B.pavilionCeiling?.(x,z)??Infinity);
 }
+// Widen the vertical lens gradually as the available horizontal view narrows.
+// Keep the player's own lens setting and the scenic camera bookmarks intact.
+function touchLens(fov){
+ if(!touched)return fov;
+ const aspect=camera.aspect;
+ const normal=min(92,fov+15*smooth((1-aspect)/.54));
+ if(indoor||walker.fly||aspect>=1.32)return normal;
+ // Match the film handoff until the player turns away or walks toward the gate.
+ const gate=arrivalFilm.landing;
+ const distance=hypot(walker.x-gate.x,walker.z-gate.z);
+ if(distance>=9)return normal;
+ const facing=cos(walker.yaw-gate.yaw);
+ const weight=smooth((9-distance)/8)*smooth((facing-.56)/.42);
+ return mix(normal,max(normal,arrivalFilm.gateFov(aspect)),weight)
+}
 function walkingView(){
  const p=walker,fx=sin(p.yaw),fz=-cos(p.yaw);
+ const fov=typeof scenicWalk!=='undefined'&&scenicWalk.active?fovBase:touchLens(fovBase);
  let d=p.third?(p.fly?4.93:indoor?2.34:p.bike?4.7:3.55)*(profile.orbitDistance||1):0;
  const ratio=studentDyes.height[(profile.look>>>10)&7]/165;
  const head=p.fly?0:p.bike?1.66:(walkerAction()==='crouch'?1.16:1.663)*ratio;
@@ -318,7 +334,7 @@ function walkingView(){
  const angle=p.pitch;
  let ay=h+bob;
  if(!d&&!p.fly&&p.jump>0)ay=min(ay,outdoorCeiling(p.x,p.z));
- if(!d)gaze(p.x,ay,p.z,p.x+fx,ay+Math.tan(angle),p.z+fz,fovBase);
+ if(!d)gaze(p.x,ay,p.z,p.x+fx,ay+Math.tan(angle),p.z+fz,fov);
  else{
   // Orbit an upper-body point so neither the rider nor the rear wheel slips
   // under the HUD when a high landmark had been in view before mounting.
@@ -332,7 +348,10 @@ function walkingView(){
     (boyuanTube.inside(px,pz,p.floor)||boyuanTube.inside(p.x,p.z,p.floor)))py=min(py,p.floor+4.54);
   if(!p.fly)py=min(py,outdoorCeiling(px,pz),outdoorCeiling(p.x,p.z),outdoorCeiling((px+p.x)/2,(pz+p.z)/2));
   if(indoor)py=min(py,rooms[indoor].ceiling?.(px,pz)??p.y+2.78);
-  gaze(px,py,pz,p.x,target,p.z,clamp(fovBase,d<=2.34?64:49,87));
+  // Aim above the back of the rider to expose the road ahead. Keep the
+  // collision-tested camera position, and ease off in a confined room.
+  if(touched)target+=arm*(.045+.13*smooth((1.4-camera.aspect)/.92))*smooth((d-1.9)/1.45);
+  gaze(px,py,pz,p.x,target,p.z,clamp(fov,d<=2.34?64:49,touched?92:87));
  }
  return d>0
 }
@@ -378,17 +397,19 @@ function renderWalk(dt,force=false){
  actualRender(dt,force,{person:local});refreshTags();tickSounds()
 }
 function lookAround(dx,dy){
- const sense=.00366*(dragging?.touch?profile.touchSensitivity:profile.sensitivity);
+ const touch=!!dragging?.touch;
+ const sense=.00366*(touch?profile.touchSensitivity:profile.sensitivity);
  dy*=profile.verticalSense||1;
+ if(touch&&profile.invert)dy=-dy;
  if(activeScene==='ride'){
   // Let a laptop in a short window still pan from the dashboard to
   // the skyline in one drag. Touch and normal-height views keep their scale.
-  if(!dragging?.touch)dy*=clamp(512/max(1,innerHeight),1,1.55);
+  if(!touch)dy*=clamp(512/max(1,innerHeight),1,1.55);
   introState.lookX=clamp(introState.lookX-dx*sense,-1.28,1.28);
   introState.lookY=clamp(introState.lookY+dy*sense,-.46,.46);return;
  }
- if(mode&&rotateActivity(dx*sense,dy*sense))return;
+ if(mode&&rotateActivity(dx*sense,dy*sense,touch))return;
  const zoom=clamp(fovBase/64,.44,1.1);
  walker.yaw-=dx*sense*zoom;
- walker.pitch=clamp(walker.pitch+dy*sense*zoom*(profile.invert?-1:1),-1.36,1.39)
+ walker.pitch=clamp(walker.pitch+dy*sense*zoom*(profile.invert&&!touch?-1:1),-1.36,1.39)
 }

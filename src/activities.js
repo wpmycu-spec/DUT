@@ -139,15 +139,15 @@ function activityModule(){
  if(!mode)return;
  return modulesUI[['camera','wed'].includes(mode.kind)?'album':mode.kind]
 }
-function rotateActivity(dx,dy){
+function rotateActivity(dx,dy,touch=false){
  let m=mode;
- if(activityModule()?.rotate?.(dx,dy))return true;
+ if(activityModule()?.rotate?.(dx,dy,touch))return true;
  if(m.kind==='bus'){m.dx=clamp(m.dx-dx,-2.79,2.46);m.dy=clamp(m.dy+dy,-.52,.45);return true}
  if(['kitty','lab','sit','debate','model'].includes(m.kind)){
   // Keep the orbit on the open side of a seat, clear of the backrest
   // and of the retaining wall immediately behind the east stands.
   const limit=m.kind==='debate'?.66:m.kind==='sit'?1.45:2.01;
-  m.turn=clamp((m.turn||0)-dx,-limit,limit);
+  m.turn=clamp((m.turn||0)+(touch?dx:-dx),-limit,limit);
   m.tilt=clamp((m.tilt||0)-dy,-.19,.9);return true
  }
  return true;
@@ -322,7 +322,7 @@ function activityView(){
   if(m.portrait){
    gaze(x+2.22*sin(a),y+1.25+m.tilt,z+2.22*cos(a),x,y+.63,z,49);return true
   }
-  gaze(x+.15*sin(a),y+1.22,z+.15*cos(a),x+sin(a),y+1.19-m.tilt,z+cos(a),fovBase);return false;
+  gaze(x+.15*sin(a),y+1.22,z+.15*cos(a),x+sin(a),y+1.19-m.tilt,z+cos(a),touchLens(fovBase));return false;
  }
  case 'run':
   if(m.done){

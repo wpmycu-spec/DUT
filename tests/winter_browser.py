@@ -53,6 +53,11 @@ def exercise(page, url, webgl, output):
 
     js("profile.audio=false;profile.still=true;captionsStyle();paintEntry()")
     current(0)
+    assert views[0]['id'] == 'lake'
+    page.locator('#githubStar').click()
+    assert page.locator('#starCard a').get_attribute('href') == 'https://github.com/wpmycu-spec/DUT'
+    page.keyboard.press('Escape')
+    assert page.locator('#starCard').is_hidden()
     expect("!profile.enrolled&&Array.from(dom('winterScenery').children).slice(1).every(im=>!im.lastElementChild.src)")
     # Last request wins even when the first decode has not completed yet.
     js("Promise.all([changeWinterView(1),changeWinterView(1),changeWinterView(-1)])")
@@ -84,6 +89,17 @@ def exercise(page, url, webgl, output):
         expect("profile.last&&Math.abs(profile.last.yaw-walker.yaw)<.001&&profile.season===3")
         print(view['label'], js("[walker.x,walker.y,walker.z,walker.yaw,walker.pitch,season,period]"), flush=True)
         render('arrive-' + view['id'])
+        if not index:
+            # Start on the outside pavement and walk through the centre lane
+            # using normal keyboard input, with no teleport or manual steering.
+            expect("walker.x < -101 && walker.x > -107")
+            page.keyboard.down("w")
+            js("tickTest(162,25)")
+            page.keyboard.up("w")
+            expect("walker.x > -86 && passable(walker.x,walker.z,.3)")
+            js("toTitle()")
+            page.locator('#enterGate').click()
+            expect("dist2(walker.x,walker.z,arrivalFilm.landing.x,arrivalFilm.landing.z)<.01")
         js('toTitle()')
 
     # Return to a saved autumn walk even if a different winter photo is displayed.

@@ -55,14 +55,24 @@ PATH = re.compile(r"(/[^?]*)\?key=([0-9]{6}|[0-9a-f]{32})(?:&id=([A-Za-z0-9_-]{8
 
 
 def https_origin(value):
-    """Accept a canonical DNS name on a dedicated HTTPS origin only."""
+    """Accept a DNS name or public IPv4 address on a dedicated HTTPS origin."""
     match = re.fullmatch(
-        r"https://((?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63})(?::([1-9][0-9]{0,4}))?/?",
+        r"https://((?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}"
+        r"|(?:[0-9]{1,3}\.){3}[0-9]{1,3})(?::([1-9][0-9]{0,4}))?/?",
         value.lower(),
     )
+    invalid = "请填写单独的 HTTPS 域名或公网 IPv4 地址，不要带路径或查询参数。"
     if not match or len(match[1]) > 253 or (match[2] and int(match[2]) > 65535):
-        raise ValueError("请填写单独的 HTTPS 域名，例如 https://room.example.org，不要带路径或查询参数。")
-    return "https://" + match[1] + (":" + match[2] if match[2] and match[2] != "443" else "")
+        raise ValueError(invalid)
+    host, port = match.groups()
+    if host[-1].isdigit():
+        try:
+            ip = ipaddress.IPv4Address(host)
+        except ValueError:
+            raise ValueError(invalid) from None
+        if not ip.is_global or ip.is_multicast or ip.is_reserved:
+            raise ValueError(invalid)
+    return "https://" + host + (":" + port if port and port != "443" else "")
 
 
 def address(host, prefix):
@@ -201,7 +211,13 @@ class Player:
         self.pending = deque(maxlen=192)
         self.terminal = None
         self.sequence = None
+        self.first_sync = None
         self.full_at = None
+
+    def expired(self, now):
+        # A stationary player sends a pose every 20 s. Allow 15 s of jitter,
+        # even if a proxy is still answering transport-level heartbeats.
+        return now - self.active > (35 if self.pose else 15)
 
 
 class Subscription:
@@ -219,8 +235,7 @@ class Subscription:
         # Under the world lock. Do not grow a second queue while the previous
         # write is incomplete. Position and profile changes keep coalescing.
         p = self.peer
-        if (server.peers.get(self.pid) is not p or
-                now - p.active > (75 if p.pose else 15)):
+        if server.peers.get(self.pid) is not p or p.expired(now):
             return None, None, p.terminal
         if self.tail:
             return p.packet, None, None
@@ -316,7 +331,7 @@ class CampusRoom(ThreadingHTTPServer):
             raise ValueError("端口须为 1024 至 65535，或用 0 自动选择。")
         if page.is_symlink() or not page.is_file() or not 0 < page.stat().st_size <= 96 * 1024**2:
             raise ValueError("请把房主工具和完整的「云游大工.html」放在同一目录中。")
-        self.page = page.read_bytes()
+        document = page.read_bytes()
 
         self.key = secrets.token_hex(16) if self.public else str(100000 + secrets.randbelow(900000))
         self.gate = threading.Condition()
@@ -332,6 +347,7 @@ class CampusRoom(ThreadingHTTPServer):
             try:
                 self.social = social.Community(database or page.parent / "campus.sqlite3", modules,
                                                capacity=capacity, lines=lines,
+                                               campus_visits=public_world and not lines,
                                                transfer=self.public or host=="127.0.0.1")
             except Exception:
                 super().server_close()
@@ -339,32 +355,7 @@ class CampusRoom(ThreadingHTTPServer):
         self.host = origin[8:] if self.public else "%s:%d" % self.server_address
         self.origin = origin if self.public else "http://" + self.host
         self.url = self.origin + ("/" if public_world else "/?key=" + self.key)
-        if community:
-            # The offline file stays unchanged. Only this deliberately open deployment
-            # identifies its own origin, never an arbitrary remote matchmaking address.
-            marker = b'<meta name="campus-service" content="2">'
-            if public_world:
-                marker += ('<meta name="campus-world" content="' + self.origin + '/">').encode("ascii")
-            insertion = re.search(br"<head(?:\s[^>]*)?>|<meta\s+charset=[^>]*>", self.page, re.I)
-            pos = insertion.end() if insertion else 0
-            self.page = self.page[:pos] + marker + self.page[pos:]
-        self.offline = None
-        if (self.public_world and (self.public or host == "127.0.0.1") and
-                Path(__file__).with_name("offline.py").is_file()):
-            try:
-                if __package__:
-                    from . import offline
-                else:
-                    import offline
-                self.page, self.offline = offline.load(self.page, self.origin)
-            except (ImportError, OSError):
-                pass  # An optional offline add-on is not required to run a world.
-        # Once per host startup. A fixed gzip timestamp keeps identical builds
-        # byte-stable across restarts on the same origin and Python runtime.
-        self.compressed = gzip.compress(self.page, compresslevel=GZIP_LEVEL, mtime=0)
-        if self.public_world:
-            self.tags = tuple('"'+hashlib.sha256(data).hexdigest()+'"'
-                              for data in (self.page, self.compressed))
+        self.replace_page(document)
         self.publish()
         if self.social:
             self.subscriptions = set()
@@ -374,6 +365,35 @@ class CampusRoom(ThreadingHTTPServer):
             self.dispatcher.start()
         self.worker = threading.Thread(target=self.tick, daemon=True)
         self.worker.start()
+
+    def replace_page(self, document):
+        """Build a complete new response before changing what connected players can fetch."""
+        if not 0 < len(document) <= 96 * 1024**2:
+            raise ValueError("游戏页面大小异常")
+        if self.social:
+            # The offline file stays unchanged. Only this deliberately open deployment
+            # identifies its own origin, never an arbitrary remote matchmaking address.
+            marker = b'<meta name="campus-service" content="2">'
+            if self.public_world:
+                marker += ('<meta name="campus-world" content="' + self.origin + '/">').encode("ascii")
+            insertion = re.search(br"<head(?:\s[^>]*)?>|<meta\s+charset=[^>]*>", document, re.I)
+            pos = insertion.end() if insertion else 0
+            document = document[:pos] + marker + document[pos:]
+        copy = None
+        if (self.public_world and (self.public or self.server_address[0] == "127.0.0.1") and
+                Path(__file__).with_name("offline.py").is_file()):
+            try:
+                if __package__:
+                    from . import offline
+                else:
+                    import offline
+                document, copy = offline.load(document, self.origin)
+            except (ImportError, OSError):
+                pass  # An optional offline add-on is not required to run a world.
+        compressed = gzip.compress(document, compresslevel=GZIP_LEVEL, mtime=0)
+        tags = tuple('"'+hashlib.sha256(body).hexdigest()+'"' for body in (document, compressed))
+        with self.gate:
+            self.page, self.compressed, self.tags, self.offline = document, compressed, tags, copy
 
     # Bound the number of open requests as well as the player limit.
     def verify_request(self, request, client_address):
@@ -518,6 +538,10 @@ class CampusRoom(ThreadingHTTPServer):
             if not peer or peer.ip != ip or peer.session != session:
                 return 409
             if pose is None:
+                # A keepalive /leave can arrive after a quick page restore.
+                # Its original welcome sequence belongs to the old stream.
+                if sequence is not None and sequence != peer.first_sync:
+                    return 412
                 self._remove(pid, peer)
                 self._wake()
                 return 204
@@ -640,7 +664,7 @@ class CampusRoom(ThreadingHTTPServer):
                 if handler.headers.get(SYNC) == "1":
                     # Each new stream needs a fresh confirmed full pose, even
                     # when an earlier socket for this tab is still closing.
-                    peer.sequence = 1 + secrets.randbits(48)
+                    peer.first_sync = peer.sequence = 1 + secrets.randbits(48)
                 code = self.social.join(peer, credential, old)
                 if code != 200:
                     return handler.reply(code, full=code == 503)
@@ -677,9 +701,8 @@ class CampusRoom(ThreadingHTTPServer):
                             not (self.social and peer.social_patch)):
                         self.gate.wait(.7)
                     now = time.monotonic()
-                    timeout = 15 if self.social and not peer.pose else 75
-                    if (not self.active or self.peers.get(pid) is not peer or
-                            now - peer.active > timeout):
+                    expired = peer.expired(now) if self.social else now - peer.active > 75
+                    if not self.active or self.peers.get(pid) is not peer or expired:
                         break
                     packet = peer.packet if self.social else self.packet
                     message = peer.pending.popleft() if peer.pending else None
@@ -731,13 +754,16 @@ class Handler(BaseHTTPRequestHandler):
 
     def reply(self, code, *, page=False, event=False, result=None, full=False):
         compressed = page and accepts_gzip(self.headers)
+        if page:
+            with self.server.gate:
+                content = self.server.compressed if compressed else self.server.page
+                tag = self.server.tags[int(compressed)]
+                offline = self.server.offline
         cacheable = (page and self.server.public_world and self.path == "/" and
                      not any(k in self.headers for k in
                              ("Cookie", "Authorization", SESSION, ACCOUNT, CANDIDATE)))
-        if cacheable:
-            tag = self.server.tags[int(compressed)]
-            if matches_etag(self.headers, tag):
-                code = 304
+        if cacheable and matches_etag(self.headers, tag):
+            code = 304
         self.send_response_only(code)
         if full:
             # A draining server or a reverse proxy can also return 503.
@@ -746,8 +772,8 @@ class Handler(BaseHTTPRequestHandler):
         if cacheable:
             self.send_header("Date", self.date_time_string())
             self.send_header("ETag", tag)
-            if code == 200 and self.server.offline:
-                self.server.offline.stamp(self)
+            if code == 200 and offline:
+                offline.stamp(self)
         self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("Referrer-Policy", "no-referrer")
         self.send_header("Cross-Origin-Resource-Policy", "same-origin")
@@ -762,7 +788,7 @@ class Handler(BaseHTTPRequestHandler):
             self.send_header("X-Frame-Options", "DENY")
             self.send_header("Vary", "Accept-Encoding")
             if code != 304:
-                data = self.server.compressed if compressed else self.server.page
+                data = content
                 if compressed:
                     self.send_header("Content-Encoding", "gzip")
         elif event:
@@ -823,7 +849,8 @@ class Handler(BaseHTTPRequestHandler):
             if not server.allowed(ip, m[2] if m else None):
                 return self.reply(403)
             path, _, pid = m.groups()
-        if server.offline and server.offline.serve(self):
+        offline = server.offline
+        if offline and offline.serve(self):
             return
         if path == "/" and not pid and self.command in ("GET", "HEAD"):
             return self.reply(200, page=True)
@@ -838,10 +865,15 @@ class Handler(BaseHTTPRequestHandler):
             return server.events(self, pid, ip, session, h.get(ACCOUNT, ""))
         if path == "/events" or self.command != "POST":
             return self.reply(405)
+        sequence = h.get(SYNC) if server.social and path in ("/sync", "/leave") else None
+        if sequence is not None:
+            if not re.fullmatch(r"[1-9][0-9]{0,14}", sequence):
+                return self.reply(400)
+            sequence = int(sequence)
         if path == "/leave":
             if size:
                 return self.reply(400)
-            return self.reply(server.update(pid, ip, None, session))
+            return self.reply(server.update(pid, ip, None, session, sequence))
         if h.get("Content-Type") != "application/json" and self.headers.get_content_type() != "application/json":
             return self.reply(415)
         data = self.rfile.read(size)
@@ -856,11 +888,6 @@ class Handler(BaseHTTPRequestHandler):
             code, result = server.action(pid, ip, session, data,
                 trusted=h.get("Origin")==server.origin,candidate=h.get(CANDIDATE,""))
             return self.reply(code, result=result)
-        sequence = h.get(SYNC) if server.social else None
-        if sequence is not None:
-            if not re.fullmatch(r"[1-9][0-9]{0,14}", sequence):
-                return self.reply(400)
-            sequence = int(sequence)
         pose = decode_pose(data, pid, bool(server.social), sequence is not None)
         if len(data) != size or pose is None:
             return self.reply(422)

@@ -508,8 +508,12 @@ const focusUI=(()=>{
   gaze(tx+ax*dist,y+eye+mode.tilt,tz+az*dist,tx,y+1.084,tz,fov);
   return true;
  }
- function rotate(dx,dy){
+ function rotate(dx,dy,touch=false){
   if(!active())return false;
+  if(touch){
+   dx=-dx;
+   if(mode.shot!==2)dy=-dy
+  }
   mode.angle-=dx;
   if(mode.shot===2)mode.angle=Math.max(-1.05,Math.min(1.05,mode.angle));
   mode.tilt=Math.max(-.19,Math.min(.64,mode.tilt+dy));

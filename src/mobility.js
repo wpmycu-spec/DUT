@@ -883,8 +883,10 @@ function campusLaneBuilder(B){
 
 function campusLanes(B){
   const lane=campusLaneBuilder(B);
-  const core=[[31159412,2,6,2.35],[33126630,0,2,1.59],[33126282,8,6,1.68],
-    [33126278,8,3,1.7],[33126279,1,8,1.6],[894092909,0,1,1.57]];
+  // Turn east along Shangshu Road. Both directions avoid the southwest
+  // gate crossing and the parallel parking on the west end of Shuyang Road.
+  const core=[[33126282,7,6,1.68],[33126278,8,3,1.7],
+    [33126279,1,2,1.6],[1108279698,2,0,1.84]];
   const north=[[33126631,2,8,1.87],[33174908,0,1,1.62],[33174909,0,1,1.62],
     [33174905,4,2,1.62],[33126282,3,5,1.66],[33174902,3,0,1.62]];
   const city=[[217123267,-1,0,1.79],[1123476792,-1,0,1.79],
@@ -1378,7 +1380,6 @@ function buildTraffic(B,familyCar,shuttle,palette,parkedRows){
       }
       for(const p of traffic.players)if(abs(p.y-y)<2.5)giveWay(p.x,p.z,p.action==='bike'?.96:.52);
       for(const p of walkers)if(!(abs(p.y-y)>2.65))giveWay(p.x,p.z,p.r);
-      if(carScene&&c.id<2)giveWay(-82,157,5);
       // Reserve the inside of the turn until the family car is clear.
       if(following&&ctx.x>293)giveWay(307.7,563.5,9.4);
     }

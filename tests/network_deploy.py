@@ -101,6 +101,18 @@ class Deployment(unittest.TestCase):
             self.assertFalse(h.peers)
         self.assertEqual(self.page.read_text(encoding="utf8"),self.html)
 
+    def test_public_ipv4_origin(self):
+        origin = "https://8.8.8.8"
+        self.assertEqual(room.https_origin(origin + ":443/"), origin)
+        self.assertEqual(room.https_origin(origin + ":8443"), origin + ":8443")
+        with server(self.page, public_origin=origin) as h:
+            headers = {"Host": "8.8.8.8", "X-Forwarded-Proto": "https"}
+            _, html = self.request(h, "/", 200, headers, revalidate=True)
+            self.assertIn(b'content="https://8.8.8.8/"', html)
+        for address in ("010.8.8.8", "256.8.8.8", "10.0.0.1", "100.64.0.1", "224.0.0.1"):
+            with self.subTest(address=address), self.assertRaises(ValueError):
+                room.https_origin("https://" + address)
+
     def test_explicit_keyed_mode(self):
         with server(self.page,public_world=False) as h:
             self.assertTrue(h.url.startswith("http://127.0.0.1:"))
@@ -116,6 +128,28 @@ class Deployment(unittest.TestCase):
             self.request(h,"/act?id=anon_test",415,body=b"{}")
         with self.assertRaises(ValueError):
             room.CampusRoom(self.page, public_world=True,community=False)
+
+    def test_page_update_keeps_world(self):
+        with server(self.page) as h:
+            student=Student(h)
+            try:
+                student.move()
+                player=h.peers[student.pid]
+                old_tag=h.tags[0]
+                h.replace_page(self.html.replace("云游大工","新版校园").encode())
+                response,body=self.request(h,"/",200,{"If-None-Match":old_tag},revalidate=True)
+                self.assertIn("新版校园".encode(),body)
+                self.assertIn(b'campus-world',body)
+                self.assertNotEqual(response.getheader("ETag"),old_tag)
+                self.assertEqual(gzip.decompress(h.compressed),body)
+                with self.assertRaises(ValueError):
+                    h.replace_page(b"")
+                self.assertEqual(h.page,body)
+                student.move(x=7)
+                self.assertIs(h.peers[student.pid],player)
+                self.assertEqual(player.pose["x"],7)
+            finally:
+                student.close()
 
     def test_conditional_page(self):
         with server(self.page) as h:

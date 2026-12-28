@@ -362,7 +362,8 @@ def check_interface():
                     page.mouse.down()
                     page.mouse.move(*end, steps=5)
                     page.mouse.up()
-                assert js('!dragging&&introState.lookX>1&&introState.lookY>.36'), (w,h,t)
+                direction = -1 if touch else 1
+                assert js(f'!dragging&&introState.lookX*{direction}>1&&introState.lookY*{direction}>.36'), (w,h,t)
                 assert js('filmFrame(0);camera.position.lengthSq()>0&&Number.isFinite(camera.fov)')
             print(f'PASS {len(sizes)} viewports, {frames} play / pause frames, mouse and touch')
         finally:

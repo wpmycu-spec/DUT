@@ -24,7 +24,7 @@ function pageLinks(list){
 }
 function profilePage(){
  const p=profile;
- return sectionTop('校园手册　/　第 '+p.term+' 学期','我的校园卡',btn('edit','编辑角色','person','primary small'))+
+ return sectionTop('校园手册　/　第 '+p.term+' 学期','我的角色',btn('edit','编辑角色','person','primary small'))+
  campusCard(p,true)+`<div class="row wrap center card-tools">${btn('editCard','编辑名片','person','minor small')}${btn('page','佩戴称号','trophy','hollow small','awards')}${btn('page','做个动作','wave','hollow small','gestures')}${btn('selfie','拍纪念照','camera','minor small')}</div>
  <div class="chapter spread"><h3>我的凌水生活</h3><small>${couponBalance()} 纪念券</small></div>
  <div class="stats-P">${[['徒步',meters(p.walked)],['骑行',meters(p.cycled)],['打卡',p.visits.length+' / '+STOPS.length],['室内',p.rooms.length+' / '+Object.keys(roomNames).length],['拍照',p.photographs+' 张'],['上课',p.attended+' 次']].map(([n,v])=>'<span><b>'+v+'</b>'+n+'</span>').join('')}</div>`+
@@ -90,7 +90,7 @@ function settingsPage(){
    ${switchRow('toggleRun','轻按 Shift 切换加速','再按一次恢复常速。关闭时需一直按住 Shift。')}
    ${switchRow('invert','反转上下视角')+switchRow('still','减弱晃动','减少步行、骑行时的镜头起伏，放缓报到剧情转镜。')+switchRow('boolLeft','摇杆放在右边','触屏时用右手移动、左手看向四周。')}</div>
    <div class="chapter"><h3>界面</h3></div><div class="tile pref-stack">
-   ${switchRow('showCompass','显示小地图')+switchRow('showReticle','显示中心准星')+switchRow('showLandmarks','到达时显示地名')+switchRow('showTags','真人昵称与气泡')+switchRow('chatBanners','新聊天消息横幅')+switchRow('showTips','新手提示')}</div>`
+   ${switchRow('showCompass','显示小地图')+switchRow('showReticle','显示中心准星')+switchRow('showLandmarks','到达时显示地名')+switchRow('showTags','真人昵称与气泡')+switchRow('chatBanners','聊天栏消息预览')+switchRow('showTips','新手提示')}</div>`
  }else if(tab==='visual'){
   html+=`<div class="chapter spread"><h3>渲染与流畅度</h3>${btn('resetPrefs','恢复画面默认值','restart','hollow small','visual')}</div>
    <div class="tile"><div class="spread wrap"><h4>画质上限</h4><div class="chips">${['轻量','均衡','精细'].map((n,i)=>btn('quality',n,'',i===p.quality?'chosen':'',i)).join('')}</div></div>
