@@ -11,6 +11,7 @@ let outdoorEntry=null,roomOrigin='',mode=null,dragging=null,sprintLock=false,dis
 let gestureClock=0,lastGuardAt=-120;
 const held=(...ks)=>+ks.some(k=>pressed.has(k));
 function releaseMotion(){
+ stick.cancelPointers?.();
  pressed.clear();dragging=null;stick.x=stick.y=0;stick.pointer=null;
  const b=document.querySelector('#joystick b');if(b)b.style.transform='';
  walker.vx=walker.vz=walker.speed=0

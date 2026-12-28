@@ -313,10 +313,13 @@ function updateReflections(force=false){
  if(!water){setU('uMirrorOn',0);mirrorTime=-100;return}
  const level=water.y;
  setU('uMirrorOn',water.strength);
+ // A portrait phone sees a narrow horizontal slice. Keep the full vertical
+ // resolution for ripples and lights, without shading a landscape-width map.
+ const mw=quality===2?960:thinDevice&&camera.aspect<1?384:640,mh=quality===2?600:384;
  const interval=max(quality===2?1/30:1/15,1/(visualOptions.reflectionLimit||30));
- if(reflectionLevel===level&&elapsed-mirrorTime+1e-5<interval&&!force)return;
+ if(reflectionLevel===level&&mirrorBuffer?.width===mw&&mirrorCam.aspect===camera.aspect&&
+    elapsed-mirrorTime+1e-5<interval&&!force)return;
  mirrorTime=elapsed;reflectionLevel=level;
- const mw=quality===2?960:640,mh=quality===2?600:384;
  if(!mirrorBuffer)mirrorBuffer=new T.WebGLRenderTarget(mw,mh,{colorSpace:T.SRGBColorSpace});
  else if(mirrorBuffer.width!==mw)mirrorBuffer.setSize(mw,mh);
  mirrorCam.copy(camera);mirrorCam.position.set(p.x,2*level-p.y,p.z);
@@ -326,9 +329,9 @@ function updateReflections(force=false){
  uniforms.uMirrorMatrix.value.multiplyMatrices(mirrorCam.projectionMatrix,mirrorCam.matrixWorldInverse);
  streams.visible=false;setU('uReflection',1);setU('uClip',level-.04);
  let vis=floating.visible;floating.visible=false;
- fitVisible(p,true);sky.position.copy(mirrorCam.position);
+ fitVisibleFrame(p,true);sky.position.copy(mirrorCam.position);
  try{
-  renderer.setRenderTarget(mirrorBuffer);renderer.render(scene,mirrorCam);
+  renderer.setRenderTarget(mirrorBuffer);campusSight.draw(mirrorCam);
   setU('uMirrorMap',mirrorBuffer.texture)
  }finally{
   renderer.setRenderTarget(null);setU('uReflection',0);streams.visible=true;floating.visible=vis
@@ -375,14 +378,14 @@ function prepareCampusView(dt,opts){
  sky.visible=!indoor;
  if(meadow)meadow.mesh.visible=false;
  hedgeTips.hide();
- fitVisible(p);return true
+ fitVisibleFrame(p);return true
 }
 function actualRender(dt=.016,force=false,opts={}){
  if(typeof firstFrame!=='undefined'&&firstFrame.take(dt,opts))return;
  if(!prepareCampusView(dt,opts))return;
  const p=camera.position;
  refreshShadow(p,force);
- if(!indoor&&updateReflections(force))fitVisible(p);
+ if(!indoor&&updateReflections(force))fitVisibleFrame(p);
  updateMeadow(p);hedgeTips.update(p);
  sky.position.copy(p);campusSight.draw();
  if(typeof campusLens!=='undefined')campusLens.draw();

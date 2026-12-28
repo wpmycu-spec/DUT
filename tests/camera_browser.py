@@ -304,6 +304,10 @@ def together(p,q,host=None):
     with p.expect_request(lambda r:'/act?' in r.url and 'posePhoto' in (r.post_data or '')) as request:
         click(p,'send')
     assert json.loads(request.value.post_data) == {'kind':'posePhoto','payload':{'target':qid,'theme':'fun'}}
+    reply = request.value.response()
+    assert reply and reply.ok, 'Missing photo theme acknowledgement'
+    result = reply.json()
+    assert result.get('ok'), result.get('message','Theme was not delivered')
     q.wait_for_selector('#lc-invite')
     assert '私人题字' not in q.locator('#lc-invite').inner_text()
     assert q.evaluate("probe.m.style==='love'&&!probe.m.review")

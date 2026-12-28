@@ -28,6 +28,14 @@ Thumbs.db
 云游大工*存档*.json
 
 
+# 邀请和部署凭据
+dut_deploy_ed25519
+known_hosts_dut
+pinned-invite.txt
+link.txt
+site.json
+html-releases/
+
 # 本地房主与存档数据
 *.sqlite3
 *.sqlite3-*

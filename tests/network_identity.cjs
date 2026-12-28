@@ -124,6 +124,83 @@ async function test(){
     assert(!f.api.worldAvailable()&&!f.api.invite()&&!f.api.connect().ok);
     assert(!f.requests.length&&!f.timeouts.size);
   }
+
+  // The camera and canvas encoder can block the JS task queue. A timer may
+  // resume before the stream's already buffered heartbeat is dispatched.
+  const lag=client([200,200,200]);
+  let now=0,check;
+  lag.ctx.performance={now:()=>now};
+  lag.ctx.setInterval=(fn,ms)=>{if(ms===1000)check=fn;return fn};
+  lag.run('connectCampus()');await tick();
+  assert(lag.api.status().online&&check);
+  now+=18000;check();check();
+  assert(lag.api.status().online,'Do not discard a live session before pending reads finish');
+  assert.equal(lag.timeouts.size,1);
+  lag.streams.at(-1).enqueue(new TextEncoder().encode(': heartbeat\n\n'));await tick();
+  now+=200;await lag.fire(200);
+  assert(lag.api.status().online&&lag.keys().length===1&&!lag.timeouts.size);
+  // The very same timeout must reconnect if no further data is delivered.
+  now+=17000;check();now+=200;await lag.fire(200);
+  assert.equal(lag.api.status().state,'retrying');
+  await lag.fire(700);
+  assert(lag.api.status().online&&lag.keys().length===2);
+  now+=17000;check();
+  const stale=[...lag.timeouts.keys()][0];
+  assert(stale);
+  await lag.event('pagehide');
+  assert(!lag.timeouts.size&&lag.api.status().waiting);
+  await lag.event('pageshow');
+  now+=17000;check();
+  const pending=[...lag.timeouts.keys()][0];
+  stale();check();
+  assert(lag.api.status().online&&lag.keys().length===3);
+  assert(lag.timeouts.size===1&&lag.timeouts.has(pending));
+  lag.api.disconnect();
+  assert(!lag.api.status().online&&!lag.timeouts.size);
+  console.log('PASS  queued heartbeat after long frame, lost transport, replacement stream and disconnect');
+
+  // Framing can last most of a heartbeat period. A slow readback must not
+  // run into the existing server's 35 s inactivity limit. No photo fields
+  // or new endpoint are needed to keep the session alive.
+  const shutter=client([200]);
+  let at=0,watch,ack;
+  shutter.ctx.performance={now:()=>at};
+  shutter.ctx.setInterval=(fn,ms)=>{if(ms===1000)watch=fn;return fn};
+  shutter.api.beforeCapture();
+  assert.equal(shutter.requests.length,0);
+  shutter.run('connectCampus()');await tick();
+  assert.equal(shutter.posts(),1);
+  const lastPost=()=>shutter.requests.filter(r=>r.url.startsWith('/sync?')).at(-1);
+  const originalPose=lastPost().opts.body;
+  at=4000;shutter.api.beforeCapture();assert.equal(shutter.posts(),1);
+  const deliver=shutter.ctx.fetch;
+  shutter.ctx.fetch=(url,opts)=>{
+    if(!url.startsWith('/sync?'))return deliver(url,opts);
+    const reply=deliver(url,opts);
+    return new Promise(resolve=>{ack=()=>resolve(reply)});
+  };
+  at=17500;shutter.api.beforeCapture();shutter.api.beforeCapture();
+  assert.equal(shutter.posts(),2);
+  assert.equal(lastPost().opts.body,originalPose);
+  assert.equal(lastPost().opts.headers['X-Campus-Sync'],'43');
+  at+=19500;watch();
+  shutter.streams.at(-1).enqueue(new TextEncoder().encode(': heartbeat\n\n'));ack();await tick();
+  at+=200;await shutter.fire(200);
+  assert(shutter.api.status().online&&shutter.keys().length===1);
+  assert.equal(shutter.posts(),2);
+  at+=500;watch();assert.equal(shutter.posts(),3);
+  // Even with regular inbound messages, a POST that never finishes has
+  // to trigger reconnect. Its eventual reply cannot revive the old stream.
+  at+=16000;
+  shutter.streams.at(-1).enqueue(new TextEncoder().encode(': heartbeat\n\n'));await tick();
+  watch();at+=200;await shutter.fire(200);
+  assert.equal(shutter.api.status().state,'retrying');
+  ack();await tick();
+  assert.equal(shutter.api.status().state,'retrying');
+  shutter.api.disconnect();shutter.api.beforeCapture();
+  assert(!shutter.timeouts.size&&shutter.posts()===3);
+  console.log('PASS  slow shutter, standard pose only, no burst, delayed and missing acknowledgements');
+
   const cold=client([200,200],'?lite=1');
   assert(cold.api.worldAvailable()&&cold.api.invite()===cold.ctx.location.origin+'/');
   await cold.event('offline');cold.run('connectCampus()');await tick();

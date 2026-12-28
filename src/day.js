@@ -613,7 +613,7 @@ const dayUI=(()=>{
     toggle('clock',data.follow,'天色跟随日程')+
     (r?toggle('size',data.compact,'精简任务提示'):'')+
     '<small>时刻为游戏设定，不用等待。传送可以赶路，任务要自己完成。</small></div>'+
-    sideNotes(r)+shelf()+'</aside></div>'
+    sideNotes(r)+framingUI.link()+shelf()+'</aside></div>'
  }
  function unmount(destination){if(destination!=='day'){dayTicket.clear();writing=showErrand=false;review=-1}}
  return {initialize,page,mount:dayTicket.mount,unmount,action,offers,walk,event,turnHint,hud,manualTime,updateLight,restoreTime:schedule,followUp,bookAction}

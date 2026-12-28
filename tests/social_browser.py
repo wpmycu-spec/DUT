@@ -278,11 +278,12 @@ def exercise(a,b,webgl,out,errors):
     for term in (phone_id, PHONE, "2025", "建筑与艺术学院", "山海", "建筑学"):
         a.locator("#peopleQuery").fill(term)
         assert a.locator(".person-row b").inner_text()==PHONE
-    assert a.locator(".person-row").get_attribute("aria-label")=="查看"+PHONE+"的资料卡"
+    assert a.locator(".person-row").get_attribute("aria-label")=="查看"+PHONE+"的玉兰卡"
     click(a,"contact",scope="#peopleList")
     panel(a,"contact")
     card=a.locator(".student-card")
     actual=card.inner_text()
+    assert card.locator("header h3 span").inner_text()=="玉兰卡"
     assert all(s in actual for s in ("游戏昵称",PHONE,"建筑与艺术学院","建筑学","2025",BIO))
     click(a,"returnRoster")
     panel(a,"online")
@@ -295,7 +296,10 @@ def exercise(a,b,webgl,out,errors):
     for save in (False, True):
         click(b,"page","profile","#utilities")
         panel(b,"profile")
+        assert b.locator(".student-card header h3 span").inner_text()=="玉兰卡"
+        assert b.locator('[data-act="editCard"]').inner_text().strip()=="编辑玉兰卡"
         click(b,"editCard")
+        assert b.locator('#atelier [data-act="saveLook"]').inner_text().strip()=="保存玉兰卡"
         b.locator("#major").fill("")
         b.locator("#motto").fill("来伯川看银杏。" if save else "没有发布的草稿")
         click(b, "saveLook" if save else "cancelLook",scope="#atelier")

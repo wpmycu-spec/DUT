@@ -1,7 +1,7 @@
 """Exercise a shipping HTML byte-for-byte over an isolated loopback server.
 
 Usage: python -B tests/release_browser.py [--touch] [--output directory] [game.html]
-Requires Playwright and a WebGL-capable Chromium. There are no injection hooks.
+Requires Playwright and a WebGL-capable Chromium or WebKit. There are no injection hooks.
 """
 import argparse
 import json
@@ -18,6 +18,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('html', type=Path, nargs='?', default=root/'云游大工'/'云游大工.html')
     parser.add_argument('--touch', action='store_true')
+    parser.add_argument('--engine',choices=['chromium','webkit'],default='chromium')
     parser.add_argument('--output', type=Path)
     parser.add_argument('--soft', action='store_true')
     parser.add_argument('--recover', action='store_true', help='Lose and restore the live WebGL context')
@@ -38,9 +39,11 @@ def main():
         elif arg.offline:
             from urllib.parse import quote
             url += quote(arg.html.name)
-        browser = view.launch(driver, 'soft' if arg.soft else 'native')
+        browser = (view.launch(driver, 'soft' if arg.soft else 'native') if arg.engine=='chromium'
+                   else driver.webkit.launch(headless=True,executable_path=driver.webkit.executable_path))
+        print('Browser',arg.engine,browser.version,flush=True)
         w, h = (390, 844) if arg.touch else (972, 605)
-        errors = []
+        errors, arrivals = [], []
         page = browser.new_page(viewport={'width': w, 'height': h}, is_mobile=arg.touch,
                                 has_touch=arg.touch, accept_downloads=True)
         page.set_default_timeout(210000)
@@ -48,6 +51,8 @@ def main():
         def log(msg):
             if msg.type == 'error':
                 errors.append(msg.text[:340])
+            if msg.text.startswith('CAMPUS READY '):
+                arrivals.append(json.loads(msg.text.split(' ',2)[2]))
             if msg.type in ('info', 'error'):
                 print(msg.type, msg.text[:410], flush=True)
         page.on('console', log)
@@ -78,6 +83,7 @@ def main():
             # Lose the live main renderer, without editing the game. A new
             # frame must contain actual geometry. A hidden error banner by
             # itself would not prove a black canvas was recovered.
+            before=len(arrivals)
             capture = page.evaluate_handle("""()=>{
               const view=document.getElementById('view'),g=view.getContext('webgl2')||view.getContext('webgl');
               const ext=g.getExtension('WEBGL_lose_context');
@@ -93,11 +99,14 @@ def main():
             page.wait_for_function("""()=>{
               const canvas=document.getElementById('view');
               const g=canvas.getContext('webgl2')||canvas.getContext('webgl');
-              if(!g||g.isContextLost())return false;
+              if(!g||g.isContextLost()||!document.getElementById('preparing').hidden||
+                 canvas.dataset.stage!=='校园漫游')return false;
               const sample=document.createElement('canvas');sample.width=24;sample.height=14;
               const c=sample.getContext('2d');c.drawImage(canvas,0,0,24,14);
               return new Set(new Uint32Array(c.getImageData(0,0,24,14).data.buffer)).size>22;
             }""", polling='raf', timeout=180000)
+            assert len(arrivals)==before+1 and arrivals[-1]['maxFaces']>0
+            assert page.evaluate("document.getElementById('view').getContext('webgl2').getError()===0")
             shot('08a-recovered')
 
         def save():

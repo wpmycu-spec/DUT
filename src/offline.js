@@ -254,6 +254,13 @@ const campusCopy=(()=>{
  }
  function init(){
   if(started||!isLocal())return;
+  // The invitation gateway injects a private URL and requires a cookie.
+  // Never offer its personalized response to the public-home cache.
+  if(typeof openCampusFeed==='function'){
+   started=blocked=true;
+   issue='这个分享链接需要联网打开，游戏进度仍会保存在本机。';
+   return
+  }
   meta=document.querySelector('meta[name="campus-offline"]');
   const parts=meta?.content.split('.')||[];
   if(parts.length!==8||parts[0]!=='1'||!/^[a-f0-9]{24}$/.test(parts[1])||

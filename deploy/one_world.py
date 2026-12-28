@@ -24,12 +24,13 @@ PID = re.compile(r'id=[a-zA-Z0-9_-]{8,32}')
 
 
 def patch(page, link):
-    if page.is_symlink() or not 0 < page.stat().st_size <= 96 * 1024**2:
+    if page.is_symlink() or not page.is_file() or not 0 < page.stat().st_size <= 96 * 1024**2:
         raise ValueError('Invalid production page')
     text = page.read_text(encoding='utf-8')
-    if ('HD 10' not in text[:1024] or 'window.sessionEval' in text
+    if (not re.search(r'<title>[^<]*\bHD 10(?:\.\d+)*(?![\w.])[^<]*</title>', text[:1024])
+        or 'window.sessionEval' in text
         or 'startCampus().catch' not in text or not text.rstrip().endswith('</html>')):
-        raise ValueError('Require production HD 10')
+        raise ValueError('Require production HD 10.x')
     script = (ROOT / 'world-feed.js').read_text(encoding='utf-8')
     changes = [
         ('function createCampusNetwork(', script + '\nfunction createCampusNetwork('),
@@ -49,23 +50,37 @@ def patch(page, link):
     return text
 
 
-def create_app(origin, dbdir, capacity=20):
+def world_link(origin, dbdir, temporary=False):
+    """Keep a fixed host's exact invitation, including across clean shutdown."""
+    pinned, active = dbdir / 'pinned-invite.txt', dbdir / 'link.txt'
+    links = set()
+    for file in (pinned, active):
+        if file.is_symlink():
+            raise ValueError('邀请文件不能是符号链接')
+        if file.exists():
+            if temporary or not file.is_file() or file.stat().st_size > 512:
+                raise ValueError('请检查邀请文件，临时隧道应使用独立目录')
+            value = file.read_text(encoding='ascii').strip()
+            if not re.fullmatch(re.escape(origin) + r'/go/[0-9a-f]{32}', value):
+                raise ValueError('固定邀请地址与当前主世界不匹配')
+            links.add(value)
+    if len(links) > 1:
+        raise ValueError('两份邀请不一致，请核实原链接')
+    if links:
+        return links.pop()
+    if not temporary and (dbdir / 'campus.sqlite3').exists():
+        raise ValueError('已有世界缺少邀请文件，请恢复原链接')
+    return origin + '/go/' + secrets.token_hex(16)
+
+
+def create_app(origin, dbdir, capacity=20, *, temporary=False):
     origin = room.https_origin(origin)
     host = origin.removeprefix('https://')
     dbdir = Path(dbdir).resolve()
     dbdir.mkdir(mode=0o700, parents=True, exist_ok=True)
-    # A fixed host may opt in to keeping its invitation across releases.
-    # Ephemeral tunnels still get a new invitation on each start.
-    saved = dbdir / 'pinned-invite.txt'
-    if saved.is_file():
-        match = re.fullmatch(re.escape(origin) + r'/go/([0-9a-f]{32})', saved.read_text(encoding='ascii').strip())
-        if not match:
-            raise ValueError('固定邀请地址与当前主世界不匹配')
-        token = match[1]
-    else:
-        token = secrets.token_hex(16)
+    private_link = world_link(origin, dbdir, temporary)
+    token = private_link.rsplit('/', 1)[1]
     path = '/go/' + token
-    private_link = origin + path
     server = client = upstream = None
     source = ROOT / room.PAGE
     revision = None
@@ -94,8 +109,15 @@ def create_app(origin, dbdir, capacity=20):
             if page_version() == revision:
                 return
             async with reload_lock:
-                if page_version() != revision:
-                    revision = await asyncio.to_thread(load_update)
+                version = page_version()
+                if version != revision:
+                    try:
+                        revision = await asyncio.to_thread(load_update)
+                    except ValueError:
+                        # Don't parse a rejected build again for every visitor.
+                        # A new atomic replacement always has a different inode.
+                        revision = version
+                        raise
         except (OSError, ValueError) as exc:
             print('保留上一版游戏页面', type(exc).__name__, flush=True)
 
@@ -103,6 +125,7 @@ def create_app(origin, dbdir, capacity=20):
         nonlocal server, client, upstream, revision
         with tempfile.TemporaryDirectory(dir=dbdir) as td:
             page = Path(td) / room.PAGE
+            pending, active = Path(td) / 'link', dbdir / 'link.txt'
             revision = page_version()
             page.write_text(patch(source, private_link), encoding='utf-8')
             with room.CampusRoom(page, '127.0.0.1', 0, public_origin=origin,
@@ -113,15 +136,19 @@ def create_app(origin, dbdir, capacity=20):
                 runner.start()
                 try:
                     async with ClientSession(auto_decompress=False, timeout=timeout) as client:
-                        pending = dbdir / '.link-new'
-                        pending.write_text(private_link+'\n',encoding='ascii')
-                        pending.chmod(0o600)
-                        pending.replace(dbdir/'link.txt')
+                        # Publish only when absent. Never replace a parallel launch's link.
+                        if not active.exists():
+                            pending.write_text(private_link+'\n',encoding='ascii')
+                            pending.chmod(0o600)
+                            os.link(pending, active)
+                        elif temporary or world_link(origin, dbdir) != private_link:
+                            raise ValueError('启动时邀请已改变')
                         yield
                 finally:
-                    (dbdir/'link.txt').unlink(missing_ok=True)
                     server.shutdown()
                     runner.join(2)
+                    if temporary and pending.exists() and active.exists() and pending.samefile(active):
+                        active.unlink()
 
     async def stop(app):
         await asyncio.gather(*(s.close(code=1001) for s in list(sockets)),return_exceptions=True)
@@ -222,6 +249,7 @@ if __name__=='__main__':
     parser.add_argument('--origin',required=True)
     parser.add_argument('--data',type=Path,required=True)
     parser.add_argument('--port',type=int,default=19490)
+    parser.add_argument('--temporary',action='store_true',help='For quick_world.py only')
     args=parser.parse_args()
-    web.run_app(create_app(args.origin,args.data),host='127.0.0.1',port=args.port,
+    web.run_app(create_app(args.origin,args.data,temporary=args.temporary),host='127.0.0.1',port=args.port,
                 access_log=None,shutdown_timeout=5)

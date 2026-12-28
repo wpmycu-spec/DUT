@@ -2068,24 +2068,24 @@ function buildXishan(B) {
         cut(side,.023,.403,.107,.445,.034,'#54676b');
         gateDetail(1,()=>{
           // Yellow-black diagonal hazard tape on both end caps and long sides of the plinth.
-          cut(f,0,.039,.843,.258,.07,'#1d2226','flat');
+          cut(f,0,.04,.845,.258,.064,'#1d2226','flat');
           for(let i=-2;i<=2;i++){
             const x0=i*.068,a=max(-.128,x0-.026),c=min(.128,x0+.012);
             const d=max(-.128,x0-.002),e=min(.128,x0+.036);
-            if(c>a+.004&&e>d+.004)f.face([[a,.005,.845],[c,.005,.845],[e,.073,.845],[d,.073,.845]],'#ebb926','flat');
+            if(c>a+.004&&e>d+.004)f.face([[a,.008,.847],[c,.008,.847],[e,.072,.847],[d,.072,.847]],'#ebb926','flat');
           }
-          cut(f,0,.075,.844,.26,.005,'#9da7a8','metal');
-          cut(side,0,.039,.132,1.66,.07,'#1d2226','flat');
+          cut(f,0,.074,.845,.26,.004,'#9da7a8','metal');
+          cut(side,0,.04,.133,1.66,.064,'#1d2226','flat');
           for(let i=-5;i<=5;i++){
             const x=i*.148,a=max(-.828,x-.052),c=min(.828,x+.018);
             const d=max(-.828,x-.018),e=min(.828,x+.052);
-            if(c>a+.005&&e>d+.005)side.face([[a,.005,.134],[c,.005,.134],[e,.073,.134],[d,.073,.134]],'#ebb926','flat');
+            if(c>a+.005&&e>d+.005)side.face([[a,.008,.135],[c,.008,.135],[e,.072,.135],[d,.072,.135]],'#ebb926','flat');
           }
           // Circular blue directional arrow sticker on the front card-reader face and folded wing.
           const arrowY=card&&s>0?.452:.562,rOut=.056,rIn=.049;
           f.face(Array.from({length:12},(_,i)=>[rOut*cos(i*PI/6),arrowY+rOut*sin(i*PI/6),.708]),'#f4f6f0','flat');
           f.face(Array.from({length:12},(_,i)=>[rIn*cos(i*PI/6),arrowY+rIn*sin(i*PI/6),.71]),'#0d7ec4','flat');
-          cut(f,0,arrowY-.013,.712,.018,.034,ivory,'flat');
+          cut(f,0,arrowY-.013,.712,.018,.032,ivory,'flat');
           f.face([[-.027,arrowY+.003,.712],[.027,arrowY+.003,.712],[0,arrowY+.035,.712]],ivory,'flat');
           if(!(card&&s>0))cut(f,0,.435,.708,.116,.024,'#0d7ec4','flat');
           side.face(Array.from({length:12},(_,i)=>[
@@ -2094,7 +2094,7 @@ function buildXishan(B) {
           side.face(Array.from({length:12},(_,i)=>[
             .023+.06*cos(i*PI/6),.637+.06*sin(i*PI/6),.109
           ]),'#0d7ec4','flat');
-          cut(side,.023,.62,.111,.023,.044,ivory,'flat');
+          cut(side,.023,.619,.111,.023,.042,ivory,'flat');
           side.face([[-.012,.64,.111],[.058,.64,.111],[.023,.68,.111]],ivory,'flat');
         });
         closeBy(()=>{
@@ -2104,31 +2104,35 @@ function buildXishan(B) {
             cut(side,k*.549,.814,.1,.109,.013,lip);
             cut(side,-.248,.463+k*.262,.108,.069,.1,lip);
             cut(f,k*.063,1.449,.053,.012,.212,'#2d4853','flat');
-            // Open corners around the small face alignment indicator.
+            // Meet the indicator strokes edge to edge. None of the
+            // opaque display layers should compete for the same pixels.
             for(const a of [-1,1]){
-              cut(f,k*.051,1.451+a*.046,.055,.006,.034,'#d3f7ef','lit');
+              cut(f,k*.051,1.451+a*.043,.055,.006,.028,'#d3f7ef','lit');
               cut(f,k*.037,1.451+a*.06,.055,.034,.006,'#d3f7ef','lit');
             }
           }
           cut(f,0,1.364,.055,.111,.006,lit,'lit');
           cut(f,0,1.546,.055,.145,.02,'#488b9a','flat');
-          cut(f,0,1.461,.053,.126,.152,'#284753','flat');
+          cut(f,0,1.461,.053,.114,.152,'#284753','flat');
           const icon=pts=>f.face(pts.map(([x,y])=>[x,1.459+y,.055]),'#8ac4c7','flat');
           icon([[0,.022],[-.012,.016],[-.016,.003],[-.012,-.011],[0,-.02],[.012,-.011],[.016,.003],[.012,.016]]);
-          icon([[-.032,-.036],[.032,-.036],[.029,-.026],[0,-.013],[-.029,-.026]]);
-          cut(f,0,1.59,.05,.114,.038,'#111b21','flat');
-          cut(f,0,1.59,.052,.025,.024,'#4a656c');
-          cut(f,0,1.59,.053,.019,.018,'#141d24','flat');
-          cut(f,-.004,1.595,.054,.007,.006,'#afdbed','lit');
-          for(const x of [-.04,.041])cut(f,x,1.59,.052,.01,.009,'#7d9697');
-          // Flush contactless pad and an etched card outline.
-          const pad=(x,z,w,d,y,c)=>f.face([[x-w,y,z-d],[x-w,y,z+d],[x+w,y,z+d],[x+w,y,z-d]],c,'metal');
-          pad(0,.505,.072,.122,1.045,seal);
-          pad(0,.502,.059,.091,1.046,'#45535a');
-          pad(0,.502,.043,.029,1.047,lip);
-          pad(0,.502,.038,.024,1.048,'#45535a');
-          pad(0,.511,.038,.003,1.049,lip);
-          pad(0,.655,.065,.007,1.045,'#45d6ba');
+          icon([[-.032,-.036],[.032,-.036],[.029,-.026],[0,-.02],[-.029,-.026]]);
+          cut(f,0,1.59,.051,.114,.038,'#111b21','flat');
+          cut(f,0,1.59,.053,.025,.024,'#4a656c');
+          cut(f,0,1.59,.055,.019,.018,'#141d24','flat');
+          cut(f,-.004,1.595,.057,.007,.006,'#afdbed','lit');
+          for(const x of [-.04,.041])cut(f,x,1.59,.053,.01,.009,'#7d9697');
+          // The rubber contact pad sits under cover. Keep its etched
+          // card and indicator visible when snow settles on outdoor metal.
+          f.box(0,1.048,.507,.15,.016,.25,seal,0,'flat');
+          const pad=(x,z,w,d,y,c,m='flat')=>f.face([[x-w,y,z-d],[x-w,y,z+d],[x+w,y,z+d],[x+w,y,z-d]],c,m);
+          pad(0,.497,.064,.104,1.058,'#35474f');
+          pad(0,.52,.047,.032,1.060,lip);
+          pad(0,.52,.041,.026,1.062,'#35474f');
+          pad(0,.532,.041,.004,1.064,lip);
+          for(const s of [-1,1])for(const z of [.442,.461])
+            f.face([[0,1.06,z],[0,1.06,z+.008],[s*.027,1.06,z+.022],[s*.027,1.06,z+.014]],lit,'flat');
+          pad(0,.616,.052,.006,1.058,'#45d6ba','lit');
         });
       }
     }
@@ -2145,7 +2149,9 @@ function buildXishan(B) {
         col.box(0,y,0,1.239,h,1.439,ashlar[i],0,'granite');
         for(const sign of [-1,1]){
           const f=col.frame(0,0,sign===1?0:PI),shade=ashlar[(i+3+(side===1?1:0))%7];
-          f.box(0,y,.761,.935,h,.111,shade,0,'granite');
+          // Return to the face of the 1.439 m pier without doubling
+          // the horizontal stone surfaces inside the open mortar joints.
+          f.box(0,y,.768,.935,h,.097,shade,0,'granite');
           cut(f,0,y+h*.5-.004,.819,.928,.006,paleStone,'white');
         }
       }
@@ -2220,8 +2226,10 @@ function buildXishan(B) {
               f.face(rose,'#d6ceba','metal');
             }
             for(const s of [-1,1])if(abs(k+s)<=6){
-              const p=(i,r)=>[x+s*dx*(1-r*cos(i*PI/8)),y+dy*r*sin(i*PI/8),.007];
-              for(let i=0;i<4;i++)f.face([p(i,.942),p(i,1.058),p(i+1,1.058),p(i+1,.942)],c,'metal');
+              // On these 19 cm arcs a 30 degree chord stays within
+              // 7 mm of the bend. Keep the joints on the original centres.
+              const p=(i,r)=>[x+s*dx*(1-r*cos(i*PI/6)),y+dy*r*sin(i*PI/6),.007];
+              for(let i=0;i<3;i++)f.face([p(i,.942),p(i,1.058),p(i+1,1.058),p(i+1,.942)],c,'metal');
             }
           }
         }
@@ -2244,12 +2252,24 @@ function buildXishan(B) {
     // The transfer wicket follows the arrow on the north wall.
     function handover(f,w){
       const edge='#a6aca7';
-      f.box(0,1.418,-.011,w-.185,.287,.073,'#505957',0,'metal');
+      f.box(0,1.423,-.011,w-.185,.277,.073,'#505957',0,'metal');
       cut(f,0,1.415,.028,w-.231,.218,'#273130','flat');
       f.box(0,1.293,.044,w-.173,.037,.327,edge,0,'metal');
       cut(f,0,1.294,.21,w-.174,.014,'#d1d3c7');
       f.box(0,1.529,.049,w-.204,.024,.086,edge,0,'metal');
-      for(const k of [-1,1])f.box(k*(w*.5-.111),1.39,.065,.025,.178,.169,edge,0,'metal');
+      // A boxed stainless return and a shallow sliding tray. The rear
+      // of the hatch stays behind the sash and clears the folder spines.
+      for(const k of [-1,1])f.box(k*(w*.5-.111),1.413,.065,.025,.213,.169,edge,0,'metal');
+      closeBy(()=>{
+        const r=w*.5-.128;
+        f.face([[-r,1.318,.032],[-r,1.318,.185],[r,1.318,.185],[r,1.318,.032]],'#596568','flat');
+        f.box(0,1.323,.187,2*r-.048,.025,.019,'#bfc7c3',0,'flat');
+        f.box(0,1.32,.198,.167,.015,.016,'#687777',0,'metal');
+        for(const k of [-1,1]){
+          f.box(k*(r-.012),1.331,.109,.024,.047,.153,'#a2b0ad',0,'metal');
+          cut(f,k*(r-.029),1.429,.033,.015,.141,'#687470');
+        }
+      });
     }
     // The rear windows remain visible from the service walk. A flush
     // staff door is tucked behind each side gate, clear of the passage.
@@ -2264,7 +2284,7 @@ function buildXishan(B) {
       cut(q,0,.155,.041,.911,.176,'#abb2ae');
       q.box(0,.043,.016,1.071,.071,.198,'#aca99c',0,'granite');
       for(const y of [.286,1.16,2.073])
-        q.box(.479,y,.048,.023,.129,.028,edge,0,'metal');
+        q.box(.479,y,.046,.023,.129,.032,edge,0,'metal');
       q.box(-.368,1.017,.048,.061,.193,.031,seal,0,'metal');
       q.box(-.368,1.066,.076,.033,.033,.061,'#b9c2c1',0,'metal');
       q.box(-.314,1.066,.112,.148,.026,.031,'#c1c6c1',0,'metal');
@@ -2275,7 +2295,9 @@ function buildXishan(B) {
     function facing(f,w,pane,side,i){
       const n=pane?1:Math.ceil(w/.978);
       function course(low,high,first,last){
-        f.box(0,(low+high)*.5,-.102,w+.004,high-low,.17,joint,0,'white');
+        // The return of one wall must stop behind its neighbour's
+        // 2 mm cladding at the right-angled corners of the kiosk.
+        f.box(0,(low+high)*.5,-.102,w,high-low,.17,joint,0,'white');
         for(let k=first;k<=last;k++){
           const a=max(low,.562*k)+.007,t=min(high,.562*(k+1))-.007;
           if(t-a<.001)continue;
@@ -2295,12 +2317,14 @@ function buildXishan(B) {
         if(i!==8)closeBy(()=>{
           const on=side<0?i===1:i===5;
           const n=on?3:6;
-          cut(f,0,2.667,-.043,w-.152,.124,'#626c6b');
+          f.box(0,2.688,-.032,w-.152,.064,.036,'#626c6b',0,'metal');
           for(let j=0;j<n;j++){
             const y=2.659-j*.061;
-            cut(f,0,y,-.041,w-.155,.045,on?'#b79e75':'#918d80','white');
-            cut(f,0,y-.022,-.038,w-.153,.008,'#c8c3a8');
+            const r=w*.5-.084;
+            f.face([[-r,y-.023,-.019],[r,y-.023,-.019],[r,y+.023,-.05],[-r,y+.023,-.05]],on?'#b79e75':'#918d80','white');
+            cut(f,0,y-.026,-.019,2*r,.006,'#c8c3a8');
           }
+          for(const k of [-1,1])cut(f,k*(w*.5-.172),2.687-n*.0305,-.016,.012,n*.061,'#a6a492','flat');
           if(!on)return;
           cut(f,0,2.417,-.041,w-.218,.035,'#ffdda1','lit');
           f.light(0,2.414,.069,.54,'#ffddb4');
@@ -2316,7 +2340,7 @@ function buildXishan(B) {
       }else course(.32,3.942,0,7);
       const plinth=(a,b)=>{
         f.box((a+b)*.5,.139,.011,b-a,.391,.051,'#a79782',0,'granite');
-        f.box((a+b)*.5,.339,.016,b-a,.035,.057,'#d1c5af',0,'white');
+        f.box((a+b)*.5,.339,.016,b-a+.004,.035,.057,'#d1c5af',0,'white');
       };
       if(i===7){
         const x=-side*.642;
@@ -2336,7 +2360,7 @@ function buildXishan(B) {
       // A little depth matters when walking tangentially past the
       // faceted corner. The upper vent is set back behind the sash.
       const frame='#525e5f',gasket='#273335';
-      f.box(0,2.02,-.121,w,1.628,.089,gasket,0,'metal');
+      f.box(0,2.02,-.121,w-.014,1.628,.089,gasket,0,'metal');
       kioskPane(f,w,!front);
       for(const s of [-1,1]){
         f.box(s*(w*.5-.021),2.02,-.076,.052,1.608,.169,yellowStone,0,'white');
@@ -2426,6 +2450,18 @@ function buildXishan(B) {
         f.face([[a,5.188,.77],[c,5.472,.77],[c,5.472,0],[a,5.188,0]],'#c9bca7','white');
       }
     }
+    // Return the panel joints around the underside of the lintel.
+    // The inset soffit follows the existing 1.063 m rhythm on its face.
+    closeBy(()=>{
+      for(const s of [-1,1]){
+        b.box(0,5.467,s*.663,9.53,.014,.035,'#b7a990',0,'white');
+        b.box(0,5.455,s*.703,9.57,.035,.049,paleStone,0,'white');
+      }
+      for(let i=-4;i<=4;i++)if(i)
+        b.box(i*1.063,5.469,0,.014,.009,1.312,'#9d8f76',0,'white');
+      b.box(0,5.461,0,.588,.029,.588,'#b5a58a',0,'white');
+      b.box(0,5.447,0,.514,.024,.514,'#e5d9bf',0,'white');
+    });
     b.cyl(0,5.417,0,.221,.212,.11,dark,12,'metal');
     b.cyl(0,5.353,0,.186,.174,.048,'#fff0cb',12,'lit');
     b.light(0,5.278,0,1.01,'#ffe0ac');
@@ -2451,14 +2487,38 @@ function buildXishan(B) {
       b.box(0,y,z,10.066,.126,.094,trim,0,'metal');
       return [y,z];
     });
-    // The former 3.027 m posts went through the readers. Keep 35 mm
-    // between their bases and the striped plinths, in both directions.
+    // The former 3.027 m posts went through the readers. Leave 35 mm
+    // from the shaft to the striped plinth and over 20 mm from its shoe.
     for(const x of [-4.797,-3.173,3.173,4.797]){
       const [top,z]=ties[1];
       B.continuous(()=>b.cyl(x,(top-.025)/2,z,.056,.066,top+.025,alabaster,8,'metal'));
       b.block(x,z,.123,.125);
+      // Bolt the bearing shoe to the paving and sleeve the middle tie.
+      // The foot extends along the lane, clear of the adjacent reader.
+      closeBy(()=>{
+        b.box(x,.022,z,.159,.044,.246,'#677476',0,'flat');
+        b.box(x,.082,z,.142,.09,.142,'#98a5a5',0,'flat');
+        for(const u of [-.051,.051])for(const d of [-.094,.094])
+          b.box(x+u,.048,z+d,.023,.015,.023,'#bfc9c8',0,'flat');
+        b.box(x,top-.109,z,.134,.099,.134,'#99a6a6',0,'metal');
+        b.box(x,2.245,z,.143,.209,.144,'#909ea0',0,'metal');
+        for(const h of [2.143,2.347])b.box(x,h,z,.151,.025,.152,pale,0,'metal');
+      });
       for(const [y,end] of ties){
-        if(end!==z)b.rod([x,2.26,z],[x,y,end],.043,pale,7);
+        if(end!==z){
+          b.rod([x,2.26,z],[x,y,end],.043,pale,7);
+          // Boxed gussets follow the actual pitch of both unequal arms.
+          closeBy(()=>{
+            const dir=Math.sign(end-z),d=z+.165*(end-z),h=2.26+.165*(y-2.26);
+            const profile=[[2.159,z+dir*.07],[h-.058,d],[h+.056,d],[2.332,z+dir*.07]];
+            const plate=u=>profile.map(([v,t])=>[x+u,v,t]);
+            const a=plate(-.05),c=plate(.05);
+            b.face(a,'#8a989b','metal');b.face(c,'#8a989b','metal');
+            for(let i=0;i<3;i++)b.face([a[i],a[i+1],c[i+1],c[i]],i?pale:'#677375','metal');
+            b.box(x,2.266,z+dir*.137,.118,.031,.031,'#ccd7d2',0,'metal');
+            b.box(x,h-.013,d-dir*.039,.118,.031,.031,'#ccd7d2',0,'metal');
+          });
+        }
         b.box(x,y-.013,end,.144,.117,.14,'#aebbb7',0,'metal');
       }
     }
@@ -2489,7 +2549,7 @@ function buildXishan(B) {
       // Only the inward lip is exposed. The lintel shelters the outer end.
       if(z<0)snow?.cap(b,0,2.768,z+.049,10.296,.262,.068);
       b.box(0,2.683,z,10.29,.176,.098,trim,0,'metal');
-      b.box(0,2.631,z+Math.sign(z)*.053,10.29,.025,.028,'#737979',0,'metal');
+      b.box(0,2.631,z+Math.sign(z)*.053,10.28,.025,.028,'#737979',0,'metal');
       b.box(0,2.738,z+Math.sign(z)*.055,10.281,.035,.034,'#d8dcd6',0,'metal');
       for(let k=-4;k<=4;k++){
         const x=k*1.247;
@@ -2603,15 +2663,15 @@ function buildXishan(B) {
     // joints between trays. The gaps read as slots against a dark well.
     for(let i=-5;i<=5;i++){
       const f=b.frame(i*1.112,3.171,0,b.g(i*1.112,3.171));
-      f.box(0,.005,0,1.109,.032,.397,'#38332e',0,'white');
+      f.box(0,.005,0,1.109,.032,.397,'#38332e',0,'flat');
       for(const s of [-1,1]){
         f.box(0,.024,s*.18,1.104,.025,.042,'#766e64',0,'metal');
-        f.box(s*.537,.025,0,.034,.027,.336,'#665b52',0,'metal');
+        f.box(s*.537,.025,0,.034,.027,.318,'#665b52',0,'metal');
       }
-      f.box(0,.025,0,1.065,.023,.045,'#645c54',0,'metal');
+      f.box(0,.02,0,1.065,.023,.045,'#645c54',0,'metal');
       for(let k=-9;k<=9;k++){
         const x=k*.0547,c=k%4?'#80786e':'#726b62';
-        f.face([[x-.015,.037,-.162],[x-.015,.037,.162],[x+.015,.037,.162],[x+.015,.037,-.162]],c,'metal');
+        f.face([[x-.015,.037,-.159],[x-.015,.037,.159],[x+.015,.037,.159],[x+.015,.037,-.159]],c,'metal');
       }
     }
     // Follow the curved walls to the two rail piers.
@@ -2704,7 +2764,7 @@ function buildXishan(B) {
         for(let i=0;i<20;i++)ac.face([p(i,-.004),p(i,.004),p(i+1,.004),p(i+1,-.004)],trim,'metal');
       }
       for(const x of [-.314,.314]){
-        ac.box(x,.36,-.106,.047,.061,.662,steel,0,'metal');
+        ac.box(x,.36,-.096,.047,.061,.642,steel,0,'metal');
         ac.beam([x,.075,-.255],[x,.335,.137],.039,.04,steel);
         ac.box(x,.256,-.242,.058,.431,.051,steel,0,'metal');
       }

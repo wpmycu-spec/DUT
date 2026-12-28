@@ -20,7 +20,8 @@ def main():
     data = args.data.resolve()
     data.mkdir(exist_ok=True, parents=True, mode=0o700)
     link = data / "link.txt"
-    link.unlink(missing_ok=True)
+    if link.exists() or (data / "pinned-invite.txt").exists():
+        raise SystemExit("Use a separate temporary data directory without an active invitation")
     stop = threading.Event()
     for sig in (signal.SIGTERM, signal.SIGINT):
         signal.signal(sig, lambda *_: stop.set())
@@ -46,7 +47,7 @@ def main():
                 raise RuntimeError("cloudflared exited")
             if app is None and url:
                 app = subprocess.Popen([sys.executable, "-B", str(Path(__file__).with_name("one_world.py")),
-                    "--origin",url[0],"--data",str(data),"--port",str(args.port)])
+                    "--temporary","--origin",url[0],"--data",str(data),"--port",str(args.port)])
             if app is not None and app.poll() is not None:
                 raise RuntimeError("game service exited")
             if not link.exists() and monotonic()-start > 80:
@@ -59,7 +60,6 @@ def main():
                 except subprocess.TimeoutExpired:
                     proc.kill()
                     proc.wait()
-        link.unlink(missing_ok=True)
 
 
 if __name__ == "__main__":

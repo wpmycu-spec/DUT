@@ -291,6 +291,7 @@ const cameraUI=(()=>{
   if(inStudio())southView(m,list);
   else if(m.self)selfie(m,list);
   else freeView(m);
+  if(m.assignment&&!busy&&!m.review)framingUI.meter(m);
   if(!busy&&!m.review&&performance.now()-m.lastCheck>350){
    let info=m.actors.length?(m.style==='wed'?'与新人合影':m.actors.length===1?'单人入镜':m.actors.length+' 人入镜'):'';
    if(inStudio()&&m.style==='class')info=m.part+(m.real.length?'在线 ':'本人 ')+(m.real.length+1)+' 人';
@@ -328,11 +329,13 @@ const cameraUI=(()=>{
   }
   return true
  }
+ const scaleLabel=m=>m.zoom.toFixed(m.assignment?2:1)+'×';
+ const zoomLimit=m=>m.assignment?1.65:m.self||inStudio()?1.68:4;
  function setZoom(value){
   if(!Number.isFinite(value))return;
-  mode.zoom=clamp(value,.72,mode.self||inStudio()?1.68:4);
+  mode.zoom=clamp(value,.72,zoomLimit(mode));
   const input=dom('lc-zoom');if(input)input.value=String(round(mode.zoom*100));
-  put('lc-scale',mode.zoom.toFixed(1)+'×')
+  put('lc-scale',scaleLabel(mode))
  }
  function wheel(deltaY){
   if(!active())return false;
@@ -540,6 +543,7 @@ const cameraUI=(()=>{
   return dormPortrait()&&net.peers().some(p=>p.room==='dorm'&&onFilm(p))
  }
  function remember(item){
+  if(mode?.assignment)framingUI.capture(mode,item);
   count('photographs');collect('moments','season'+season);
   if(active()&&!inStudio())modulesUI.day.event('photo',item.id);
   if(active()){
@@ -611,9 +615,10 @@ const cameraUI=(()=>{
   }
   busy=true;
   try{
-   const raw=takeFrame(),place=inStudio()?'南门 · 连理':todayPlace();
+   net.beforeCapture();
+   const raw=takeFrame(),place=inStudio()?'南门 · 连理':mode?.assignment?.name||todayPlace();
    const item={id:++serial,place,date:dateCode(new Date()),text:defaultWords(),paper:inStudio()&&pairStyles(mode.style)?2:inStudio()&&mode.style==='grad'?3:0,
-    title:inStudio()?themes[mode.style][1]:active()?selfStyle():place};
+    title:mode?.assignment?'凌水寻景':inStudio()?themes[mode.style][1]:active()?selfStyle():place};
    item.light=seasons[season]+' '+(schoolLight[sunSlot]?.label||periods[period]);
    if(!indoor&&season===3&&night>.98){
     const m=camera.position.clone().addScaledVector(uniforms.uSun.value,380).project(camera);
@@ -744,7 +749,7 @@ const cameraUI=(()=>{
   return '<section class="lc-review '+(book?'lc-book':'lc-fresh')+'">'+
    '<figure class="lc-full"><img draggable="false" id="lc-print" alt="'+esc(item.place+'的纪念照')+'" src="'+item.print+'"></figure>'+
    '<div class="lc-paper"><div class="lc-return">'+photoBtn('back',book?'相册':'再拍一张','back','lc-link')+'<span>'+esc(item.title)+'</span></div>'+
-   (book?browse:sendOption(mode,item))+'<div class="lc-edit"><div><label for="lc-caption">写在照片上</label>'+
+   (book?browse:item.framing?framingUI.result(item):sendOption(mode,item))+'<div class="lc-edit"><div><label for="lc-caption">写在照片上</label>'+
    '<input id="lc-caption" type="text" data-image="'+id+'" value="'+esc(item.text)+'" maxlength="32" autocomplete="off" '+(item.paper===5?'disabled ':'')+'placeholder="留一句话给未来的自己"></div>'+
    '<div class="lc-swatches" aria-label="选择照片样式">'+papers.map(([name,bg],i)=>
     '<button data-act="album-paper" data-val="'+i+'" aria-pressed="'+(item.paper===i)+'" style="--lc-paper:'+bg+'"><i></i>'+name+'</button>').join('')+
@@ -785,20 +790,22 @@ const cameraUI=(()=>{
   if(!active())return '';
   const m=mode,photo=selected(m.review);
   if(photo)return viewer(photo);
-  const south=inStudio(),last=roll[0],controls=south?studioButtons(m):campusButtons(m);
-  const title=south?'南门 · 连理':todayPlace();
+  const south=inStudio(),last=roll[0],controls=m.assignment?framingUI.guide(m):south?studioButtons(m):campusButtons(m);
+  const title=m.assignment?.name||(south?'南门 · 连理':todayPlace());
   return '<div class="lc-shell'+(south?' lc-studio':'')+(m.style==='class'?' lc-class':'')+'"><div class="lc-head">'+ico('camera',20)+'<b>凌水照相馆</b><span>'+esc(title)+'</span></div>'+
    '<div id="lc-space"></div><div id="lc-glass" class="'+(m.grid?'lc-grid':'')+'"><i></i><i></i><i></i><i></i>'+
+    (m.assignment?'<div class="frame-target" aria-hidden="true"><b id="frameAim"></b></div>':'')+
     (m.due?'<b id="lc-count">3</b>':'')+'</div>'+
    '<div class="lc-deck">'+photoBtn('format',formats[m.ratio][1],'full','lc-format')+
-    '<label class="lc-scale"><input id="lc-zoom" type="range" min="72" max="'+(m.self||south?168:400)+'" aria-label="变焦" value="'+round(m.zoom*100)+'"><span id="lc-scale">'+m.zoom.toFixed(1)+'×</span></label>'+
+    '<label class="lc-scale"><input id="lc-zoom" type="range" min="72" max="'+round(zoomLimit(m)*100)+'" aria-label="变焦" value="'+round(m.zoom*100)+'"><span id="lc-scale">'+scaleLabel(m)+'</span></label>'+
     photoBtn('grid','网格','focus',m.grid?'lc-selected':'')+photoBtn('timer',m.timer?'3 秒':'倒计时','clock',m.timer?'lc-selected':'')+'</div>'+
    '<aside class="lc-dock"><div class="lc-picks">'+controls+
-    '<p class="lc-guide">'+(south?'调整姿势或左右拖动，换个角度。':'拖动取景，使用滑块或滚轮变焦。')+'</p></div>'+
+    '<p class="lc-guide">'+(south?'调整姿势或左右拖动，换个角度。':m.assignment?'拖动取景，方向键微调。用滚轮或滑块变焦，按 P 拍摄。':'拖动取景，使用滑块或滚轮变焦。')+'</p></div>'+
    '<div class="lc-fire"><button data-act="album-list" aria-label="打开相册" class="lc-previous">'+
     (last?'<img src="'+last.thumb+'" alt="">':ico('photo',23))+'<span>相册</span></button>'+
     '<button data-act="album-snap" aria-label="'+(m.due?'取消倒计时':'按下快门')+'" title="拍照 P" class="lc-shutter">'+(m.due?ico('x',27):'')+'</button>'+
-    '<button data-act="album-invite" aria-label="去联机页邀请同学合影">'+ico('people',23)+'<span>邀同学</span></button></div></aside></div>'
+    (m.assignment?'<button data-act="framing-book">'+ico('viewpoint',23)+'<span>换景</span></button>':
+     '<button data-act="album-invite" aria-label="去联机页邀请同学合影">'+ico('people',23)+'<span>邀同学</span></button>')+'</div></aside></div>'
  }
  function page(){
   const item=selected(chosen);
@@ -806,7 +813,7 @@ const cameraUI=(()=>{
   return '<section class="lc-album">'+sectionTop('我的手册　/　影像','凌水相册',photoBtn('begin','打开相机','camera','primary small'))+
    '<div class="lc-banner"><div>'+ico('heart',21)+'<span>南门 · 连理</span></div><p>给新人拍照，或者穿上学士服，和全班同学留个纪念。</p>'+
     photoBtn('south','去南门合影','arrow','gilded small')+'</div>'+
-   '<div class="lc-meta"><strong>本次拍摄　'+roll.length+' / '+capacity+'</strong><span>仅保留最近九张。刷新或离开游戏前，请保存喜欢的照片。</span></div>'+
+   framingUI.link()+'<div class="lc-meta"><strong>本次拍摄　'+roll.length+' / '+capacity+'</strong><span>仅保留最近九张。刷新或离开游戏前，请保存喜欢的照片。</span></div>'+
    (roll.length?'<div class="lc-tiles">'+roll.map(p=>'<button data-act="album-open" data-val="'+p.id+'"><img src="'+p.thumb+'" alt="'+esc(p.title)+'"><span><b>'+esc(p.place)+'</b><small>'+p.date+'</small></span></button>').join('')+'</div>':
     '<div class="lc-blank">'+ico('photo',44)+'<h3>第一张，留给哪里？</h3><p>按 P 取景。猫猫特写和长椅上的风景，也可以随手拍。</p></div>')+'</section>'
  }
@@ -937,6 +944,14 @@ const cameraUI=(()=>{
   drawActivity()
  }
  function keydown(e){
+  if(!e.isComposing&&mode?.assignment&&!mode.review&&!mode.due&&!panelKey&&e.code.startsWith('Arrow')){
+   const step=(e.shiftKey ? .25 : 1)*deg;
+   if(e.code==='ArrowLeft')mode.yaw-=step;
+   if(e.code==='ArrowRight')mode.yaw+=step;
+   if(e.code==='ArrowUp')mode.pitch=min(1.387,mode.pitch+step);
+   if(e.code==='ArrowDown')mode.pitch=max(-1.36,mode.pitch-step);
+   return true
+  }
   if(e.repeat||e.isComposing)return false;
   if(inAlbum()){
    if(e.code==='Escape'&&chosen){action('album-back');return true}

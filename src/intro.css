@@ -107,14 +107,14 @@
  font:600 clamp(17px,1.30vw,22px)/1.35 var(--song);letter-spacing:.16em;white-space:nowrap;
  border:1px solid #ffeac4c7;box-shadow:0 3px 13px #02112d35
 }
-#fastStart{color:#172940;background:linear-gradient(115deg,#ffefcb 0%,#fff0d2 46%,#ffe1a6 100%)}
-#fastStart:before{content:'';position:absolute;inset:3px;border:1px solid #88653254;border-radius:2px;pointer-events:none}
+.entryPoints>:is(#fastStart,#unseal):first-child{color:#172940;background:linear-gradient(115deg,#ffefcb 0%,#fff0d2 46%,#ffe1a6 100%)}
+.entryPoints>:first-child:before{content:'';position:absolute;inset:3px;border:1px solid #88653254;border-radius:2px;pointer-events:none}
 .wayCompass .ico{width:1.22em;height:1.22em;stroke-width:1.45}
-#unseal{color:#fff1d7;background:linear-gradient(115deg,#17293f94,#13273db0);backdrop-filter:blur(9px);border-color:#ffe7bcb5}
+.entryPoints>:is(#fastStart,#unseal):nth-child(2){color:#fff1d7;background:linear-gradient(115deg,#17293f94,#13273db0);backdrop-filter:blur(9px);border-color:#ffe7bcb5}
 #mail{display:block;width:1.29em;line-height:0;transform:rotate(-5deg);transition:transform .24s}
 #mail svg{width:100%}
 #fastStart:hover,#unseal:hover{transform:translateY(-2px);box-shadow:0 3px 17px #f4d49437;border-color:#fff1d3}
-#unseal:hover{background-color:#3846629c}
+.entryPoints>:is(#fastStart,#unseal):nth-child(2):hover{background-color:#3846629c}
 #unseal:hover #mail{transform:rotate(0deg)}
 #enterGate{
  position:absolute;top:calc(100% + 11px);left:50%;translate:-50% 0;min-height:31px;

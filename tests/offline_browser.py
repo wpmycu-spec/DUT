@@ -358,6 +358,25 @@ def run(output):
                 assert js(local, "!joinCampus&&!net.worldAvailable()&&!!net.invite()") and not invitation.peers
                 assert not local.evaluate("navigator.serviceWorker.getRegistrations().then(r=>r.length)")
             local.close()
+            # Use the gateway's actual insertion point inside the game scope.
+            # A public-world page with the private feed must not offer a copy,
+            # even if the server has added the normal offline metadata.
+            gateway_page = folder/'gateway.html'
+            feed = (Path(__file__).resolve().parents[1]/'deploy/world-feed.js').read_text(encoding='utf-8')
+            marker = 'function createCampusNetwork('
+            html = page.read_text(encoding='utf-8')
+            assert html.count(marker)==1
+            gateway_page.write_text(html.replace(marker,feed+'\n'+marker),encoding='utf-8')
+            with server(gateway_page) as private_host:
+                gated = c.new_page()
+                gated.goto(private_host.origin+'/')
+                assert js(gated, "typeof openCampusFeed==='function' && net.worldAvailable()")
+                gated.locator('#launchKey').tap()
+                assert '需要联网打开' in gated.locator('[data-campus-copy]').inner_text()
+                assert not gated.locator('[data-campus-copy] button').count()
+                assert not gated.evaluate('navigator.serviceWorker.getRegistrations().then(r=>r.length)')
+                assert not gated.evaluate('caches.keys().then(k=>k.length)')
+                gated.close()
             with server(page) as host:
                 host.history, host.fault = [], ""
                 host.RequestHandlerClass = Probe

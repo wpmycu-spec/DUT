@@ -160,9 +160,10 @@ function openCreator(method='edit'){
  // A new arrival at the gate starts dressed for the selected season.
  // Registration and existing wardrobes keep their exact saved preferences.
  const winter=(method==='fresh'||method==='gate')&&!profile.enrolled;
+ const initialRole=profile.role||(!editing&&!profile.enrolled?'准大一新生':'');
  if(winter&&!profile.look)creator.look=styleWith(creator.look,'outfit',2);
  const box=dom('atelier');box.classList.toggle('winter',winter);box.hidden=false;
- const title=card?'编辑名片':editing?'更换装扮':'创建你的角色';
+ const title=card?'编辑玉兰卡':editing?'更换装扮':'创建你的角色';
  box.setAttribute('aria-label',title);
  box.innerHTML=`<section class="workshop">
   <div class="turntable">
@@ -179,7 +180,7 @@ function openCreator(method='edit'){
    <h2>${title}</h2></header>
    <div class="idLine">
     <label>昵称<input id="nick" value="${esc(profile.name)}" placeholder="取个昵称" maxlength="16" required autocomplete="nickname"></label>
-    <label>身份<select id="role"><option value="">选填</option>${enrolmentRoles.map(m=>'<option'+(m===profile.role?' selected':'')+'>'+m+'</option>').join('')}</select></label>
+    <label>身份<select id="role"><option value="">选填</option>${enrolmentRoles.map(m=>'<option'+(m===initialRole?' selected':'')+'>'+m+'</option>').join('')}</select></label>
     ${method==='ride'?'<button id="returnVoice" data-act="returnVoice">'+ico('learn',17)+'<span></span></button>':''}
    </div>
    <div class="lookTabs" aria-label="装扮与档案">
@@ -217,7 +218,7 @@ function openCreator(method='edit'){
    </div>
    <footer class="lookFooter">
     <div class="lookActions">
-     ${btn('randomLook','随机搭配','restart','hollow')}${btn('saveLook',card?'保存名片':editing?'保存装扮':method==='ride'?'上车报到':'进入校园','arrow','primary')}
+     ${btn('randomLook','随机搭配','restart','hollow')}${btn('saveLook',card?'保存玉兰卡':editing?'保存装扮':method==='ride'?'上车报到':'进入校园','arrow','primary')}
     </div>
     <div id="roleTip" role="status"></div>
    </footer>
@@ -277,7 +278,9 @@ function highlightStyle(){
  dom('heightDial').value=h;put('heightValue',h+' cm');
  dom('faceScale').innerHTML=ico('focus',16)+(c.close?' 全身':' 半身');
  dom('roleTip').classList.remove('warning');
- const tip=joinCampus&&net.worldAvailable()?'请用昵称。主世界同学可查看名片、寻找你并传送到身边，可在「隐私」中关闭。':'联机公开名片，请用昵称，勿填学号和联系方式。';
+ const tip=joinCampus&&net.worldAvailable()?'请用昵称。主世界同学可查看你的玉兰卡、寻找你并传送到身边，可在「隐私」中关闭。':
+  joinCampus||net.status().online?'联机公开玉兰卡，请用昵称，勿填学号和联系方式。':
+  '单人漫游不会公开玉兰卡。请用昵称，勿填学号和联系方式。';
  put('roleTip',a.outfit===3&&c.extra>1&&c.tab!==3?'学位帽会暂时收起头饰，换装后恢复。':tip);
 }
 function creatorAction(cmd,k){

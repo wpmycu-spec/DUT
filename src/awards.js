@@ -3,7 +3,7 @@
 const SAVE_ID='dut.lingshui.walk.2';
 const scoreKeys=['focusCount','attended','skipped','answers','selfStudy','experiments','examPass','meals','lap','photographs','wedding','portraits','met','group','rides','flights','gestures','bell','guide','chat','viewings','dojo'];
 const topics=['visits','rooms','pets','photos','dishes','stamps','found','moments','terms','collections','tourMarks'];
-const taskTopics=['enrolled','opened','arrived','fullRide','third','invert','still','audio','autoQuality','showTags','showCompass','showTips','immersive','statsView','subtitles','lens','shadows','reflections','meadows','chatBanners','dynamicLook','rawLook','toggleRun','showReticle','boolLeft','showLandmarks'];
+const taskTopics=['enrolled','opened','arrived','fullRide','third','invert','still','audio','walkMusic','autoQuality','showTags','showCompass','showTips','immersive','statsView','subtitles','lens','shadows','reflections','meadows','chatBanners','dynamicLook','rawLook','toggleRun','showReticle','boolLeft','showLandmarks'];
 const extraControls={
  keyTurn:['键盘转头速度',.35,2.25,.05,'×'],
  verticalSense:['上下视角速度',.35,2.3,.05,'×'],bikeTurn:['骑车转向速度',.55,1.8,.05,'×'],
@@ -15,7 +15,7 @@ function firstSave(){
   fov:64,frames:0,goalFPS:0,shadowLimit:0,reflectionLimit:0,scale:1,crowd:1,distance:1,subtitleSize:1,touchSensitivity:1.14,volWorld:86,volVoice:90,volMusic:70,volFX:91,
   keyTurn:1,verticalSense:1,bikeTurn:1,flightSpeed:1,orbitDistance:1,deadZone:.085,
   lens:true,shadows:true,reflections:true,meadows:true,chatBanners:true,dynamicLook:true,rawLook:false,toggleRun:false,showReticle:true,boolLeft:false,showLandmarks:true,
-  quality:thinDevice?0:1,sensitivity:.55,autoQuality:thinDevice,invert:false,audio:true,still:matchMedia('(prefers-reduced-motion: reduce)').matches,
+  quality:thinDevice?0:1,sensitivity:.55,autoQuality:thinDevice,invert:false,audio:true,walkMusic:true,still:matchMedia('(prefers-reduced-motion: reduce)').matches,
   immersive:false,showCompass:true,showTags:true,showTips:true,statsView:false,subtitles:true,
   season:1,period:0,kp:0,walked:0,cycled:0,term:1,plan:{papers:[],date:'',legacy:false},
   major:'',role:'',motto:'',college:'',year:'',look:0,pace:4.9,spent:0,gifts:0,extras:{},focusEarned:[],last:null,catNames:{},records:[],owned:[],trail:'',
@@ -62,6 +62,9 @@ function cleanProgress(d){
   const json=JSON.stringify(o);if(json.length>48200)continue;
   p.extras[k]=JSON.parse(json,(key,value)=>['__proto__','prototype','constructor'].includes(key)?undefined:value)
  }
+ // HD 10 preserves extras.album across a rollback, even though that
+ // version does not display the new composition challenges.
+ if(p.extras.album?.framing!=null)p.extras.album.framing=framingUI.clean(p.extras.album.framing);
  for(const key of taskTopics)if(typeof d[key]==='boolean')p[key]=d[key];
  if(!p.name)p.enrolled=false;
  for(const key of [...scoreKeys,'kp','studyCount','article','chain'])p[key]=floor(num(d[key],1e7));
@@ -244,6 +247,7 @@ const awardList=[
  ['road','我在大工走过','两千米选手','徒步 2000 米',()=>floor(profile.walked),2000,'compass'],
  ['bike','单车日记','两轮追风','骑行 1500 米',()=>floor(profile.cycled),1500,'bike'],
  ['explorer','门里的风景','串门高手','进入所有类型的室内场景',()=>profile.rooms.length,Object.keys(roomNames).length,'door'],
+ ['framing','镜头里的凌水','凌水取景师','在「凌水寻景」完成五处取景挑战',()=>framingUI.count(),5,'viewpoint'],
  ['seasons','一年四季','凌水追光者','每个季节都按一次快门',()=>profile.moments.filter(k=>k.startsWith('season')).length,4,'sun'],
  ['notes','遗落的手记','校园寻宝家','找齐 5 页手记',()=>profile.found.length,5,'search'],
  ['secret','石桌上的纸条','材料力学课代表','找到林间笔记并完成实验',()=>+(profile.found.includes('beam')&&profile.experiments>0),1,'lab'],

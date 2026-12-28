@@ -1464,6 +1464,15 @@ function indexScenery(){
  return sceneryIndex={info,active,near:count<65536?new Uint16Array(count):new Uint32Array(count)}
 }
 const mirrorRanges=[287,91,47,135,500,250,80,302,222];
+// Keep the distance bands steady under small head bobs, touch corrections
+// and cycle sway. Only the LOD eye has a dead zone. Frustum and occlusion
+// tests, shadows and both projections still use the exact camera pose.
+// The same sample drives near/far canopy pairs and both reflection passes.
+const bandEye=V3(Infinity,Infinity,Infinity);
+function fitVisibleFrame(pos,isMirror=false){
+ if(pos.x>4000||bandEye.distanceToSquared(pos)>.34*.34)bandEye.copy(pos);
+ fitVisible(bandEye,isMirror)
+}
 function fitVisible(pos,isMirror=false){
  let high=pos.y-terrain(pos.x,pos.z),inside=pos.x>4000;
  let base=quality===0?490:quality>1?1030:757;
@@ -1860,7 +1869,7 @@ function refreshShadow(pos,force=false){
  scene.overrideMaterial=shadowMat;
  fullBoxDepth(true);
  try{
-  bindShadowTarget(shadowRT);renderer.render(scene,sunCam);renderer.setRenderTarget(null);
+  bindShadowTarget(shadowRT);campusSight.draw(sunCam);renderer.setRenderTarget(null);
   if(typeof canopyPass==='function')canopyPass(false);
  }finally{
   fullBoxDepth(false);scene.overrideMaterial=null;renderer.setRenderTarget(null)

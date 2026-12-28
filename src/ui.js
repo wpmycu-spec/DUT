@@ -94,6 +94,7 @@ function guardVoice(key,offset=0){
 }
 function playConcert(on){
  inConcert=on;
+ if(activeScene==='walk')tickSounds();
  if(!on){if(concert)concert.pause();concert=null;return}
  soundscape.hush();
  if(!CAMPUS_VOICE.lake)return;
@@ -124,6 +125,8 @@ function tickSounds(){
  if(!freeWalkMusic())soundscape.hush();
  const p=walker;
  soundscape.update({x:p.x,z:p.z,yaw:p.yaw,floor:p.floor,
+  walkMusic:profile.walkMusic&&!indoor&&!panelKey&&!creator&&!inConcert&&!calling&&
+    (!mode||mode.kind==='bus')&&!modulesUI.events?.playing(),
   traffic:!mode&&!indoor&&!panelKey&&!inConcert&&!p.fly?B.traffic?.nearby:null,
   speed:mode?.kind==='bus'?mode.sample?.speed||0:panelKey?0:p.speed,
   night,indoor,ride:mode?.kind==='bus',season,bike:p.bike,standing:p.grounded&&!p.fly})
@@ -156,7 +159,7 @@ function openPage(key,opts={}){
  const oldKey=panelKey;panelKey=key;freeMouse.release();hideChat();releaseMotion();
  dom('tutorial').hidden=true;dom('landmark').hidden=true;dom('chatLine').hidden=true;dom('overhead').replaceChildren();
  if(oldKey!==key)soundCue('page');
- let section=({lesson:'school',curriculum:'school',elect:'school',lunch:'trails',restore:'settings',weather:'scenery',gestures:'profile',note:'trails',notes:'trails',bus:'trails',tours:'trails',contact:'online',report:'online',transfer:'online',focus:'school',bridgegame:'school',catclub:'cats'})[key]||key;
+ let section=({framing:'album',lesson:'school',curriculum:'school',elect:'school',lunch:'trails',restore:'settings',weather:'scenery',gestures:'profile',note:'trails',notes:'trails',bus:'trails',tours:'trails',contact:'online',report:'online',transfer:'online',focus:'school',bridgegame:'school',catclub:'cats'})[key]||key;
  const tabs=dom('tabs');
  if(!tabs.childElementCount)tabs.innerHTML='<button class="tab-head" data-act="page" data-val="profile">'+campusEmblem+'<strong>云游大工</strong></button>'+
   panelSections.map(([k,name,icon])=>btn('page',name,icon,'',k)).join('')+'<small>凌 水 校 区</small>';
@@ -200,7 +203,17 @@ function toggleHudHeader(){
  const button=dom('toggleHudHeader');
  button.title=folded?'展开顶部工具栏':'收起顶部工具栏';
  button.setAttribute('aria-label',button.title);
- button.setAttribute('aria-expanded',String(!folded))
+ button.setAttribute('aria-expanded',String(!folded));
+ if(!folded)miniRefresh=0;
+}
+// Keep the pressed element, pointer capture and keyboard focus through peer
+// updates and resizes. Only the row whose available actions changed remounts.
+const toolMarkup=new Map();
+function paintTools(id,html){
+ if(toolMarkup.get(id)===html)return false;
+ dom(id).innerHTML=html;
+ toolMarkup.set(id,html);
+ return true
 }
 function renderTools(){
  refreshKeyTips();
@@ -211,20 +224,22 @@ function renderTools(){
  const onlineCount=displayOnlineCount(a,net.social());
  const staff=a.online?(home&&innerWidth>660?'主世界 ':'')+onlineCount:
   a.waiting?'断网':a.state==='retrying'?'重连':a.state==='connecting'?'连接中':a.state==='error'?'未连接':home?'单人':'联机';
- const first=compactBtn('online',staff,'people','O','peopleCount'+(a.online?' live':''));
+ const first=compactBtn('online','','people','O','peopleCount'+(a.online?' live':''));
  const title=touched?'手册':'校园手册';
  // Keep weather and settings mounted across player-count and travel updates.
  // A live refresh must not interrupt a tap or steal the keyboard focus.
  const actions=dom('utilityActions');
- actions.innerHTML=first+(a.online?compactBtn('chat','聊天','chat','↵','chat-quick'):'')+
+ const rebuilt=paintTools('utilityActions',first+(a.online?compactBtn('chat','聊天','chat','↵','chat-quick'):'')+
   compactBtn('camera','拍照','camera','P','photo-quick')+
   compactBtn('page',title,'book','J','journal','profile')+
-  compactBtn('immersive','沉浸','eye','H','circle-icon');
+  compactBtn('immersive','沉浸','eye','H','circle-icon'));
  const peers=actions.firstElementChild;
+ const label=peers.querySelector('span');
+ if(label.textContent!==String(staff))label.textContent=staff;
  const status=a.online?(home?'主世界':'房间')+' · '+onlineCount+' 人在线':a.message;
  peers.setAttribute('aria-label','同学在线 · '+status);
  peers.title=status+(onlineCount>a.count?'（退出后保留 3 分钟）':'')+(touched?'':'  按 '+keyName('O')+' 查看');
- if(!touched&&a.online){
+ if(rebuilt&&!touched&&a.online){
   const hint=document.createElement('small');
   hint.className='roster-key';
   hint.append('按 ',peers.querySelector('kbd'),' 查看');
@@ -239,12 +254,12 @@ function renderTools(){
  }else items.push(['exit','回校园','door','R','']);
  if(!p.fly&&!p.bike)items.push(['gestures','动作','wave','X','']);
  items.push(['camera','拍照','camera','P','mobile-camera']);
- dom('actionbar').innerHTML=items.map(row=>compactBtn(...row)).join('');
+ paintTools('actionbar',items.map(row=>compactBtn(...row)).join(''));
  let extra=compactBtn('sprint',sprintLock?'减速':'加速','run','',sprintLock?'lit':'');
  if(p.fly)extra+=compactBtn('hold','上升','up','','','Space')+compactBtn('hold','下降','down','','','KeyC');
  else if(p.bike)extra+=compactBtn('hold','刹车','down','','','Space');
  else extra+=compactBtn('hop','跳跃','up');
- dom('touchExtra').innerHTML=extra;
+ paintTools('touchExtra',extra);
  // Keep the legend mounted for the entire ride, including subsequent trips.
  // Real key labels come from the same bindings as the input router.
  const travel=dom('travel');
@@ -253,7 +268,7 @@ function renderTools(){
  const bikeKeys=touched?'':`<span class="pedal">${key('W')} 骑行</span>
   <span class="steer">${key('A')}${key('D')} 转向</span>
   <span class="brake"><kbd>空格</kbd> 刹车</span>`;
- travel.innerHTML=p.bike?`<span class="velo"><strong id="bikeSpeed">0</strong> km/h</span>${bikeKeys}`:'';
+ paintTools('travel',p.bike?`<span class="velo"><strong id="bikeSpeed">0</strong> km/h</span>${bikeKeys}`:'');
  if(!touched){
   for(const b of dom('hud').querySelectorAll('#actionbar button,#utilities button')){
    const hotkey=b.querySelector('kbd')?.textContent;
@@ -294,7 +309,11 @@ function updateHUD(force=false){
  }
  put('loc',indoor?interiorName():locateName(p.x,p.z));
  scanActivities();routeUpdate();modulesUI.day.hud();toursUI.hud();
- if(force||now>miniRefresh){miniRefresh=now+225;paintMini()}
+ if(force||now>miniRefresh){
+  const covered=touched&&(nowChatting||dom('hud').classList.contains('header-folded')||
+    (!dom('tutorial').hidden&&dom('objective').hidden));
+  if(!covered){miniRefresh=now+225;paintMini()}
+ }
  if(p.fly)put('travel','离地 '+round(p.y-terrain(p.x,p.z))+' m');
  if(p.bike){
   const speed=round(p.speed*3.6),travel=dom('travel');

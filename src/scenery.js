@@ -39,7 +39,7 @@ const scenicWalk=(()=>{
  function page(){
   return sectionTop('凌水校区　/　四季漫游','校园取景地',btn('weather','四季与光线','dusk','hollow small'))+
    '<div class="spread wrap view-after"><p>点照片前往同一机位，季节和天色会随之切换。走动后恢复常用视角。</p>'+link()+'</div>'+
-   cards()+'<p class="muted view-caption">'+(touched?'点击拍照':'按 '+esc(keyName('P'))+' 拍照')+'，可以把眼前的校园做成封面，也能保存无字原片。</p>'
+   framingUI.link()+cards()+'<p class="muted view-caption">'+(touched?'点击拍照':'按 '+esc(keyName('P'))+' 拍照')+'，可以把眼前的校园做成封面，也能保存无字原片。</p>'
  }
  function prepare(){
   modulesUI.events?.cancel?.('travel');
@@ -76,12 +76,12 @@ const scenicWalk=(()=>{
      abs(frame.pitch-walker.pitch)>.0001||abs(fovBase-frame.fov)>.001)return null;
   return composition(frame.view,aspect)
  }
- function go(id){
+ function go(id,keepLight=false){
   const view=SCENIC_VIEWS.find(row=>row.id===id);
   if(!view||activeScene!=='walk')return;
   if(!home)home={...outsidePose(),season,period,sunSlot,fov:fovBase};
   prepare();
-  modulesUI.day.manualTime();season=view.season;setLighting(view.time);
+  if(!keepLight){modulesUI.day.manualTime();season=view.season;setLighting(view.time)}
   if(revised(view)){
   const [x,,z]=view.camera;
   placeWalker(x,z);walker.third=false;
@@ -124,5 +124,5 @@ const scenicWalk=(()=>{
   fovBase=frame.fov=mix(fovBase,profile.fov,reduceMotion()?1:1-exp(-dt*4.8));
   if(abs(fovBase-profile.fov)<.08){fovBase=profile.fov;frame=null}
  }
- return {go,back,step,framedLens,preview,page,drawing,clear(){home=frame=null},get active(){return !!frame}}
+ return {go,back,link,step,framedLens,preview,page,drawing,clear(){home=frame=null},get active(){return !!frame}}
 })();

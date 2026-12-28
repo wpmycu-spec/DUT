@@ -122,6 +122,25 @@ def run_browser(page, webgl, out, errors):
     js("introState.clock=arrivalFilm.duration-.001;filmFrame(.04);tickTest()")
     verify("profile.arrived&&!walker.fly&&!walker.bike&&!indoor&&activeScene==='walk'&&passable(walker.x,walker.z,.31)")
     snap('04-landing', frame=True)
+    # An unchanged minimap should only paint once. Turning, a changed
+    # checklist, a joining/leaving peer or a restored canvas invalidates it.
+    verify("""(()=>{
+      const g=dom('radar').getContext('2d'),draw=g.drawImage,peers=net.peers,yaw=walker.yaw;
+      const visits=profile.visits;
+      let draws=0;
+      g.drawImage=function(...a){draws++;return draw.apply(this,a)};
+      try{
+       dom('radar').dispatchEvent(new Event('contextrestored'));
+       for(let i=0;i<30;i++)paintMini();
+       if(draws!==1)return false;
+       walker.yaw+=.1;paintMini();profile.visits=[...visits];paintMini();
+       net.peers=()=>[{room:'dorm'}];paintMini();paintMini();
+       net.peers=peers;paintMini();paintMini();
+       return draws===6
+      }finally{
+       g.drawImage=draw;net.peers=peers;walker.yaw=yaw;profile.visits=visits;paintMini()
+      }
+    })()""")
     page.keyboard.press("m")
     verify("panelKey==='map'&&dom('plan').clientHeight>200&&dom('plan').clientHeight<innerHeight")
     snap('05-map')

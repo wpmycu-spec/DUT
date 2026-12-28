@@ -439,25 +439,49 @@ body{--radar-size:clamp(82px,22vmin,111px)}
  max-width:calc(100% - var(--l) - var(--r));
  max-height:calc(var(--keyboard,100dvh) - var(--t) - var(--b) - 57px)
 }
-#hud.typing :is(#paceReport,#objective){visibility:hidden}
+#hud.typing :is(#paceReport,#objective,#fpsCounter,#minimap){visibility:hidden}
+/* Keep the composer and Send button above the keyboard. When the visible
+   area shrinks, use the space over the HUD before shrinking the message list. */
+#hud.isTouch~#chatBox{
+ --chat-clearance:57px;
+ left:auto;right:var(--r);bottom:var(--b);
+ max-height:calc(var(--keyboard,100dvh) - var(--t) - var(--b) - var(--chat-clearance));
+ container:campus-chat / size
+}
+#hud.isTouch.typing.chat-keyboard #hudHeader{visibility:hidden}
+#hud.isTouch.typing.chat-keyboard~#chatBox{--chat-clearance:0px}
+@container campus-chat (max-height:229px){
+ #chatBox .chat-head{padding:3px 10px}
+ #chatBox .chat-head strong{font-size:16px}
+ #chatBox #chatForm{padding:3px 9px}
+ #chatBox #say{line-height:1.3;padding:7px 9px}
+ #chatBox #chatNote{padding:0 10px 4px}
+ #chatBox #chatHistory{padding:4px 12px}
+ #chatBox .say-line{margin-bottom:6px}
+}
 #hud:is(.immersive,.typing)~#chatDock,body:has(#panel:not([hidden])) #chatDock,
 body:not(:has(.rm-seated)) #hud[hidden]~#chatDock{display:none}
 #hud~#chatDock{
  left:var(--l);bottom:calc(var(--b) + clamp(134px,11.5vw,172px) + 12px);
- width:min(302px,31vw)
+ width:min(248px,30vw);min-height:112px
 }
+#hud~#chatDock:has(#chatLine[hidden]){width:min(186px,100% - var(--l) - var(--r));min-height:74px}
 #hud.isTouch~:is(#chatDock,#messages){
- --chat-top:102px;--chat-width:min(218px,100vw - var(--l) - var(--r) - var(--radar-size) - 10px)
+ --chat-top:102px;--chat-width:min(176px,100vw - var(--l) - var(--r) - var(--radar-size) - 10px)
 }
 #hud.isTouch~#chatDock{
  left:auto;right:var(--r);top:calc(var(--t) + var(--chat-top));bottom:auto;
- width:var(--chat-width);padding:6px 9px;font-size:11px;min-height:38px;border-radius:10px
+ width:var(--chat-width);padding:8px 10px;gap:4px;font-size:11.5px;line-height:1.4;min-height:83px;border-radius:12px
 }
-#hud.isTouch~#chatDock :is(.chat-key,#chatRecent){display:none}
+#hud.isTouch~#chatDock:has(#chatLine[hidden]){min-height:62px;width:min(146px,var(--chat-width))}
+#hud.isTouch~#chatDock .chat-channel{padding-bottom:4px;gap:5px}
+#hud.isTouch~#chatDock .chat-prompt{font-size:11px}
+#hud.isTouch~#chatDock :is(.chat-key,#chatRecent .chat-summary:not(:last-child)){display:none}
+#hud.isTouch~#chatDock #chatRecent .chat-summary{margin:0;-webkit-line-clamp:1;line-clamp:1}
 #hud.isTouch:has(#tutorial:not([hidden])):has(#objective[hidden])~:is(#chatDock,#messages){--chat-top:143px}
 @media(max-width:900px){
- #hud:not(.isTouch)~#chatDock{width:min(235px,100% - var(--l) - var(--r));bottom:calc(var(--b) + 139px)}
- #chatDock #chatRecent{display:none}
+ #hud:not(.isTouch)~#chatDock{width:min(206px,100% - var(--l) - var(--r));min-height:96px;bottom:calc(var(--b) + 139px)}
+ #hud:not(.isTouch)~#chatDock #chatRecent .chat-summary:not(:last-child){display:none}
 }
 @media(max-width:660px){
  #hud:not(.isTouch)~#chatDock{bottom:calc(var(--b) + 124px)}
@@ -466,8 +490,11 @@ body:not(:has(.rm-seated)) #hud[hidden]~#chatDock{display:none}
  #hud.isTouch:has(#objective:not([hidden]))~:is(#chatDock,#messages){--chat-top:167px}
 }
 @media(max-width:540px){
- #hud:not([hidden])~#chatBox{max-height:calc(var(--keyboard,100dvh) - var(--t) - var(--b) - 108px)}
+ #hud:not(.isTouch):not([hidden])~#chatBox{max-height:calc(var(--keyboard,100dvh) - var(--t) - var(--b) - 108px)}
  #hud.isTouch:has(#tutorial:not([hidden])):has(#objective[hidden])~:is(#chatDock,#messages){--chat-top:190px}
+}
+@media(max-width:472px){
+ #hud.isTouch~#chatBox{--chat-clearance:108px}
 }
 @media(max-width:590px) and (min-height:491px){
  #hud.isTouch #actionbar .compact{min-height:40px;font-size:11px;min-width:clamp(42px,12.6vw,55px);padding:3px 4px;gap:2px}
@@ -476,12 +503,41 @@ body:not(:has(.rm-seated)) #hud[hidden]~#chatDock{display:none}
 }
 @media(max-height:490px){
  #hud:not(.isTouch)~#chatDock{bottom:auto;top:calc(var(--t) + 109px);width:210px}
- #hud.isTouch~#chatDock{right:calc(var(--r) + 64px);min-height:35px;width:min(206px,50vw - var(--r) - 76px)}
+ #hud.isTouch~#chatDock,#hud.isTouch~#chatDock:has(#chatLine[hidden]){
+  right:calc(var(--r) + 64px);width:min(164px,50vw - var(--r) - 76px);min-height:58px;padding:6px 8px;gap:3px
+ }
  #hud.isTouch #actionbar .compact{min-width:41px;min-height:36px;padding-inline:5px}
  #hud.isTouch #actionbar .compact .ico{width:16px;height:16px}
  #hud.isTouch:has(#tutorial:not([hidden])):has(#objective[hidden])~#chatDock{--chat-top:128px}
- #chatDock #chatRecent,#hud.isTouch~#chatDock:has(#chatLine:not([hidden])) .chat-channel{display:none}
- #hud.isTouch~#chatDock #chatLine{margin:0}
+ #chatDock #chatRecent{display:none}
+ #hud.isTouch~#chatDock .chat-channel{padding-bottom:3px}
+}
+/* The tutorial hides the compass. Its free column can carry the welcome
+   title while the online chat preview remains readable on the other side. */
+@media(max-width:900px){
+ body:has(#chatDock:not([hidden])) #hud.isTouch:has(#tutorial:not([hidden])):has(#objective[hidden]) #landmark{
+  left:var(--l);width:calc(50% - var(--l) - 6px);transform:none;white-space:normal
+ }
+ #hud.isTouch:has(#tutorial:not([hidden])):has(#objective[hidden]) #landmark strong{font-size:clamp(17px,5.6vw,21px);letter-spacing:.08em}
+ #hud.isTouch:has(#tutorial:not([hidden])):has(#objective[hidden])~#chatDock{max-width:calc(50vw - var(--r) - 6px)}
+}
+@media(max-height:490px) and (max-width:472px){
+ #hud.isTouch~#chatDock{right:var(--r);width:calc(50vw - var(--r) - 6px)}
+ #hud.isTouch:not(.header-folded):has(#tutorial:not([hidden])):has(#objective[hidden])~#chatDock{--chat-top:178px}
+ #hud.isTouch:not(.header-folded):has(#objective:not([hidden]))~#chatDock{--chat-top:162px}
+}
+/* The field timer replaces the task shortcut. Keep both the running timer
+   and its final score in that slot, away from chat and from the flight keys. */
+#hud.isTouch #paceReport,
+#hud.isTouch:has(#objective:not([hidden]),#tutorial:not([hidden])) #paceReport{
+ top:calc(var(--hud-top) + 54px);bottom:auto;right:var(--r);width:100px;min-height:43px;
+ font-size:12px;line-height:1.32;letter-spacing:0;gap:4px;padding:4px
+}
+#hud.isTouch #paceReport[data-act=perfShow] .ico:first-child{display:none}
+@container campus-hud (min-width:449px) and (max-width:700px){
+ #hud.isTouch:has(#paceReport:not([hidden])) #tutorial{
+  left:auto;right:calc(var(--r) + 110px);translate:none;max-width:calc(100% - var(--l) - var(--r) - 110px)
+ }
 }
 body:has(.rm-seated) #hud~#chatDock{
  top:var(--t);left:var(--l);bottom:auto;right:auto;max-width:calc(100% - var(--l) - var(--r) - 92px)
@@ -492,7 +548,7 @@ body:has(.rm-seated) #hud~#chatDock{
 #hud.isTouch:not([hidden])~#messages .notice:not(:last-child){display:none}
 body:not(:has(#ev-hud:not([hidden]))) #hud.isTouch:not([hidden],.immersive,.typing):has(#utilityActions .live)~#chatDock:not([hidden])~#panel[hidden]~#messages,
 body:not(:has(#ev-hud:not([hidden]))) #hud.isTouch:not([hidden],.immersive,.typing):has(#tutorial:not([hidden]))~#chatDock[hidden]~#panel[hidden]~#messages{
- top:var(--toast-top,calc(var(--t) + var(--chat-top) + 65px));margin:0;
+ top:var(--toast-top,calc(var(--t) + var(--chat-top) + 104px));margin:0;
  left:var(--toast-left,auto);right:var(--r);width:var(--toast-width,var(--chat-width));
  align-items:var(--toast-align,flex-end);transform:none
 }
@@ -507,14 +563,23 @@ body:not(:has(#ev-hud:not([hidden]))) #hud.isTouch:not([hidden],.immersive,.typi
  #hud.isTouch~#messages{--toast-left:calc(var(--l) + 103px)}
  #hud.isTouch~#chatDock:not([hidden])~#messages .notice:not(.cover-luck)>.ico{display:none}
 }
+@media(max-height:340px) and (min-width:473px){
+ #hud:not(.isTouch).isRiding~#chatDock{top:calc(var(--t) + 74px)}
+}
 @media(max-height:324px) and (min-width:507px) and (max-width:590px){
+ #hud.isTouch.isLeft~#chatDock,#hud.isTouch.isLeft~#chatDock:has(#chatLine[hidden]){
+  right:calc(var(--r) + 113px);width:min(160px,50vw - var(--r) - 125px)
+ }
  #hud.isTouch:not(.isLeft)~#messages{--toast-top:calc(var(--t) + 111px);--toast-left:calc(var(--l) + 111px)}
 }
 @media(min-height:491px) and (max-height:620px) and (max-width:540px){
  #hud.isTouch:has(#tutorial:not([hidden])):has(#objective[hidden])~:is(#chatDock,#messages){--chat-top:178px}
- #hud.isTouch~#chatDock:has(#chatLine:not([hidden])) .chat-channel{display:none}
- #hud.isTouch~#chatDock #chatLine{margin:0}
- #hud.isTouch~#messages{--toast-top:calc(var(--t) + var(--chat-top) + 51px)}
+ #hud.isTouch~#chatDock #chatRecent{display:none}
+ #hud.isTouch~#chatDock{min-height:64px}
+ #hud.isTouch~#messages{--toast-top:calc(var(--t) + var(--chat-top) + 86px)}
+ #hud.isTouch:has(#objective[hidden])~#messages{
+  --toast-width:calc(100vw - var(--l) - var(--r));--toast-left:var(--l);--toast-align:center
+ }
 }
 
 /* Temporary status messages live outside #hud. Leave the same room for the
@@ -531,7 +596,7 @@ body:not(:has(#ev-hud:not([hidden]))) #hud.isTouch:not([hidden],.immersive,.typi
 
 /* Keep the invitation to chat and an active route accessible when folded. */
 #hud.isTouch.header-folded~#chatDock{
- left:var(--l);right:auto;top:var(--t);width:min(210px,100vw - var(--l) - var(--r) - 96px)
+ left:var(--l);right:auto;top:var(--t);width:min(176px,100vw - var(--l) - var(--r) - 96px)
 }
 #hud.isTouch.header-folded:has(#objective:not([hidden])) #objective{
  top:var(--hud-top);left:var(--l);transform:none;max-width:calc(100% - var(--l) - var(--r) - 104px)

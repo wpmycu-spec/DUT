@@ -171,7 +171,29 @@ def check(page, url):
         page.wait_for_function("end=>contexts.at(-1).currentTime>end", arg=end)
         assert page.evaluate('peak()<.0001')
 
-    js("""Object.assign(profile,{volWorld:0,volFX:0,volMusic:92});setSound(true);
+    # Meter the outdoor loop with all other channels off. Toggling it does
+    # not stop the master, the landmark cues or the evening concert.
+    assert js("profile.walkMusic && cleanProgress({version:2}).walkMusic")
+    js("""Object.assign(profile,{volWorld:0,volFX:0,volMusic:92});setSound(true);tickSounds()""")
+    page.wait_for_function("peak()>.004")
+    js("playConcert(true)")
+    silent()
+    assert js("inConcert && concert.loop && !concert.muted")
+    js("playConcert(false);tickSounds()")
+    page.wait_for_function("peak()>.004")
+    js("profile.volMusic=0;updateAudioMix()")
+    silent()
+    js("profile.volMusic=92;updateAudioMix();tickSounds()")
+    page.wait_for_function("peak()>.004")
+    js("settingsTab='audio';openPage('settings')")
+    silent()
+    page.locator('[data-act=togglePref][data-val=walkMusic]').click()
+    js("closePage();tickSounds()")
+    assert js("!profile.walkMusic && !cleanProgress(JSON.parse(localStorage.getItem(SAVE_ID))).walkMusic && profile.audio")
+    silent()
+    print('PASS walk loop, concert handoff, volume, settings, separate switch and save')
+
+    js("""
           moveTo('main');walker.speed=2;updateHUD(true)""")
     page.wait_for_function('peak()>.004')
     js("openPage('settings')")

@@ -13,7 +13,7 @@ from tempfile import TemporaryDirectory
 
 from playwright.sync_api import sync_playwright
 
-from session_browser import private_build
+from session_browser import private_build, view
 
 
 # CSS pixels. Insets are top, right, bottom, left in device orientation.
@@ -156,19 +156,23 @@ def main():
         for edge in ('top','right','bottom','left'):
             head=head.replace('env(safe-area-inset-'+edge+')','var(--test-'+edge+',0px)')
         file.write_text(head+'</style>'+tail,encoding='utf-8')
-        browser=pw.chromium.launch(channel=args.channel,headless=True,
-                                   args=['--disable-background-networking'])
+        browser=(pw.chromium.launch(channel=args.channel, headless=True,
+                                    args=['--disable-background-networking'])
+                 if args.channel else view.launch(pw,'cpu'))
+        server, address = view.local_preview(file)
         try:
             page=browser.new_page(viewport={'width':320,'height':568},has_touch=True,
                                   is_mobile=True,reduced_motion='reduce')
             errors=[]
             page.on('pageerror',lambda e:errors.append(str(e)))
-            page.route('**/*', lambda r: r.continue_() if r.request.url.startswith(('file:','data:','blob:')) else r.abort())
-            page.goto(file.as_uri(),timeout=180000)
+            page.route('**/*', lambda r: r.continue_() if r.request.url == address or r.request.url.startswith(('data:','blob:')) else r.abort())
+            page.goto(address,timeout=180000)
             check(page,args.out)
             assert not errors, errors
         finally:
             browser.close()
+            server.shutdown()
+            server.server_close()
 
 
 if __name__=='__main__':

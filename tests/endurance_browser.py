@@ -38,7 +38,7 @@ INSTALL = r"""(()=>{
      if(visible<2)throw Error('empty scene graph');
    }
   }
-  joinCampus=false;applyQuality();dispatch('startNow');
+  joinCampus=false;applyQuality();dispatch('skipIntro');
   const canvas=makeCanvas(30,18),ctx=canvas.getContext('2d',{willReadFrequently:true});
   function step(draw=false){
     window.testDraw=!gl||window.fullHD||draw;

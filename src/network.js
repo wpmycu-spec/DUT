@@ -218,7 +218,7 @@ function createCampusNetwork(onChange=()=>{},onChat=()=>{},onEvent=()=>{}){
     fetch('/leave'+s.tail,{...fetchOpts,method:'POST',headers,keepalive:true}).catch(()=>{});
   }
   function stopStream(s){
-    clearTimeout(s.retry);
+    clearTimeout(s.retry);clearTimeout(s.stallTimer);s.stallTimer=null;
     const stream=s.abort;
     s.abort=null;stream?.abort();s.remote.clear();
     clearPeers();community=defaultSocial();
@@ -297,9 +297,19 @@ function createCampusNetwork(onChange=()=>{},onChat=()=>{},onEvent=()=>{}){
     announce('retrying',s.home?'主世界连接中断，正在自动重试…':'与房主失去联系，正在重连（'+s.attempt+'/4）');
   }
 
+  // Refresh a quiet online player before a high-resolution readback can
+  // block the next 20 s heartbeat. Use the existing, rate-limited pose
+  // channel, never camera data. Repeated shots cannot force a burst.
+  function beforeCapture(){
+    const s=link;
+    if(!s?.admitted||!s.lastBody||s.refusedDorm)return;
+    const now=performance.now();
+    if(now-s.lastSent>=5000)send(s,now,true);
+  }
+
   // Only the newest pose matters. At most one request is in flight, with a
   // sparse heartbeat when standing still or pausing to read a campus panel.
-  function send(s,now){
+  function send(s,now,refresh=false){
     if(s.sending||!s.abort||state!=='online'||s.home&&document.hidden||now-s.lastSent<periodMs||now<s.nextCheck)return;
     s.nextCheck=now+32;
     const packet=encode(local);
@@ -308,7 +318,7 @@ function createCampusNetwork(onChange=()=>{},onChat=()=>{},onEvent=()=>{}){
     // The Python world accepts 35 s of upload silence. Incoming SSE comments
     // keep the separate receive timeout live. Movement bypasses this interval.
     const idle=s.world&&!s.refusedDorm?heartbeatMs:legacyHeartbeatMs;
-    if(body===s.lastBody&&now-s.lastSent<idle&&(s.seq===null||s.lastHidden===community.invisible))return;
+    if(!refresh&&body===s.lastBody&&now-s.lastSent<idle&&(s.seq===null||s.lastHidden===community.invisible))return;
     if(local.room==='dorm'&&!s.world){
       if(!s.refusedDorm)notify({topic:'dorm',type:'forbidden',message:'轻量房间不支持寝室共享。'});
       s.refusedDorm=true;return;
@@ -375,7 +385,7 @@ function createCampusNetwork(onChange=()=>{},onChat=()=>{},onEvent=()=>{}){
     const text=typeof value==='string'?value.trim():'',error=chatError(text);
     if(error)return {ok:false,message:error};
     if(community.invisible)return {ok:false,message:'隐身时不能发言。'};
-    if(!s.lastBody)return {ok:false,message:'个人名片正在同步，请稍后再发。'};
+    if(!s.lastBody)return {ok:false,message:'个人玉兰卡正在同步，请稍后再发。'};
     if(s.world&&(s.refusedDorm||s.lastRoom!==(local?.room||'')))
       return {ok:false,message:'正在确认新场景，请稍后再发消息。'};
     const now=performance.now();
@@ -644,6 +654,26 @@ function createCampusNetwork(onChange=()=>{},onChat=()=>{},onEvent=()=>{}){
     fault(s,stream);
   }
 
+  // A long frame or JPEG export can leave the stream's queued data behind
+  // the watchdog task. Give ready reads and POST replies one turn to finish
+  // before disconnecting. A replacement stream must never inherit the timer.
+  function checkStream(s,stream,confirm=false){
+    if(s!==link||!stream||stream!==s.abort)return;
+    const now=performance.now();
+    if(now-s.received>stallsMs||s.home&&!s.admitted&&now-s.started>stallsMs||
+       s.sending&&now-s.lastSent>stallsMs||s.chatPending&&now-s.lastChat>stallsMs){
+      if(confirm)fault(s,stream);
+      else if(s.stallTimer==null){
+        const id=setTimeout(()=>{
+          if(s.stallTimer!==id)return;
+          s.stallTimer=null;
+          checkStream(s,stream,true);
+        },200);
+        s.stallTimer=id;
+      }
+    }else send(s,now);
+  }
+
   function connect(url){return beginConnection(url,false)}
   function connectGuest(){
     if(!canJoinGuest())return {ok:false,message:'请先尝试用本机身份加入。'};
@@ -677,13 +707,7 @@ function createCampusNetwork(onChange=()=>{},onChat=()=>{},onEvent=()=>{}){
       window.addEventListener('freeze',suspend,true);
       window.addEventListener('resume',resume,true);
     }
-    s.timer=setInterval(()=>{
-      if(s!==link||!s.abort)return;
-      const now=performance.now();
-      if(now-s.received>stallsMs||s.home&&!s.admitted&&now-s.started>stallsMs||
-         s.sending&&now-s.lastSent>stallsMs||s.chatPending&&now-s.lastChat>stallsMs)fault(s,s.abort);
-      else send(s,now);
-    },1000);
+    s.timer=setInterval(()=>checkStream(s,s.abort),1000);
     announce('connecting',s.home?'正在加入主世界…':'正在加入房间…');
     if(s===link)openStream(s);
     return {ok:true};
@@ -799,5 +823,5 @@ function createCampusNetwork(onChange=()=>{},onChat=()=>{},onEvent=()=>{}){
     for(let y=0;y<n;y++)for(let x=0;x<n;x++)if(selected[y][x])g.fillRect((x+4)*step,(y+4)*step,step,step);
     return c;
   }
-  return {connect,connectGuest,disconnect,setDataSaver,update,peers:()=>list,status,invite,qr,say,worldAvailable,act,transferInfo,now:serverTime,social:()=>community};
+  return {connect,connectGuest,disconnect,setDataSaver,update,beforeCapture,peers:()=>list,status,invite,qr,say,worldAvailable,act,transferInfo,now:serverTime,social:()=>community};
 }

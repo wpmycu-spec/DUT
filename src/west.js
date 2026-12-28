@@ -2548,7 +2548,7 @@ function buildWestDining(B,A) {
       terminal.cyl(0,1.153,-.105,.04,.059,.353,steel,8);
       terminal.box(0,1.419,0,.412,.496,.156,charcoal,0,'metal');
       terminal.box(0,1.463,.085,.358,.267,.017,'#95d6c1',0,'lit');
-      terminal.sign(0,1.477,.107,.284,.117,'校园卡','#1b5948');
+      terminal.sign(0,1.477,.107,.284,.117,'玉兰卡','#1b5948');
       terminal.box(0,1.292,.113,.277,.029,.072,'#536166',0,'metal');
       for(let k=0;k<6;k++)p.box(-w*.5+.719,.997+k*.033,.371,.649,.036,.418,
                                      k%2?'#ced8d6':'#8ea5a6',0,'metal');

@@ -1332,7 +1332,7 @@ function canopyPass(pre){
  scene.overrideMaterial=leafDepth;sunCam.layers.set(3);
  const lastAuto=renderer.autoClear;
  try{
-  bindShadowTarget(shadowRT);renderer.autoClear=false;renderer.render(scene,sunCam);
+  bindShadowTarget(shadowRT);renderer.autoClear=false;campusSight.draw(sunCam);
  }finally{
   renderer.autoClear=lastAuto;renderer.setRenderTarget(null);sunCam.layers.set(2)
  }

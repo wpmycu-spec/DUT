@@ -108,7 +108,10 @@ function westGateSnow(B){
       const active=ctx.season===3&&!ctx.indoor,range=visualOptions.conserve?19:quality===0?27:49;
       for(const m of parts){
         const {center,radius}=m.geometry.boundingSphere;
-        m.visible=active&&dist2(ctx.x,ctx.z,center.x,center.z)<(radius+range)**2;
+        // Keep a visible bank through small reversals at the draw limit.
+        // Season and indoor changes still clear the shadow caster at once.
+        const reach=radius+range+(m.visible?3:0);
+        m.visible=active&&dist2(ctx.x,ctx.z,center.x,center.z)<reach*reach;
       }
     });
   }
@@ -366,9 +369,14 @@ function* assembleShuyang(B){
   for(const side of both)for(let x=side===1?-68.23:-31.59;x<404;x+=22.183) {
     if(!outside(x,merges,1.524))continue;
     const a=frame(x,side*8.315);
-    metal(a,0,.016,0,.837,.039,.489,'#444a4d');
-    for(let j=-4;j<=4;j++)metal(a,j*.081,.041,0,.036,.014,.428,'#656a67');
-    for(const k of both)metal(a,0,.038,k*.204,.756,.02,.049,light);
+    // Stop the ribs at the inner rim. The old full-length ribs shared
+    // the rim's top plane at both ends and glinted through it at a slant.
+    const rail=.204,lip=.049;
+    // Keep the well's lip level but sink the downhill corners into the
+    // road. The terrain drops by up to 11 mm over half a tray.
+    a.box(0,.009,0,.837,.053,.489,'#383e40',0,'flat');
+    for(let j=-4;j<=4;j++)metal(a,j*.081,.041,0,.036,.014,2*rail-lip,'#656a67');
+    for(const k of both)a.box(0,.04,k*rail,.756,.02,lip,light,0,'flat');
   }
   for(const [j,x] of [-60.11,-24.134,11.289,69.27,99.34,145.26,187.4,241.37,281.42,322.83,367.16,405.68].entries()) {
     const a=frame(x,j%2?6.759:-6.955);
@@ -377,8 +385,10 @@ function* assembleShuyang(B){
     a.cyl(0,.029,0,.359,.361,.021,'#676b69',20,'metal');
     for(let k=-2;k<=2;k++)for(const dir of [1,-1]){
       const l=2*Math.sqrt(.0937-.0081*k*k);
-      metal(a,k*.064,.042,dir*k*.064,l,.014,.021,'#4f5657',dir*PI/4);
+      metal(a,k*.064,.042+dir*.0015,dir*k*.064,l,.014,.021,'#4f5657',dir*PI/4);
     }
+    // Lifting slots sit outside the two courses of raised tread.
+    for(const s of both)a.box(s*.332,.04,0,.029,.008,.091,'#2c3234',0,'flat');
   }
   // Local furniture is aligned to the road, with the display face looking inward.
   const streetFrame=(x,d)=>frame(x,d,d>0?PI:0);

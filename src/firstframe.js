@@ -55,8 +55,11 @@ const firstFrame=(()=>{
   if(fence){pending.push(fence);pendingSince=performance.now()}
  }
  function focusChanged(){pendingSince=foregroundAt=performance.now()}
+ // A context can already be unusable while the browser still has the
+ // webglcontextlost event queued. Do not submit even an unfenced frame.
+ function lost(){return !!gl&&gl.isContextLost()}
  function backlog(){
-  if(failed)return true;
+  if(failed||lost())return true;
   if(!pending.length)return false;
   const status=gl.clientWaitSync(pending[0],0,0);
   if(status===gl.TIMEOUT_EXPIRED&&performance.now()-pendingSince<30000)return true;
@@ -71,6 +74,7 @@ const firstFrame=(()=>{
   return false
  }
  function take(dt,opts){
+  if(lost())return true;
   if(ready)return false;
   if(busy||failed||metrics.contextLost)return true;
   busy=true;
@@ -183,7 +187,7 @@ const firstFrame=(()=>{
   await paint('日影与树影',16,35,()=>refreshShadow(p,true));
   if(water){
    await paint('湖面与岸边光色',35,56,()=>updateReflections(true));
-   fitVisible(p)
+   fitVisibleFrame(p)
   }else if(!indoor)updateReflections(true);
   stage(season===3?'铺设雪地':'整理草木',water?56:35);
   updateMeadow(p);hedgeTips.update(p);sky.position.copy(p);
@@ -203,5 +207,6 @@ const firstFrame=(()=>{
   if(activeScene==='walk')saveProgress();
   const show=welcome;welcome=null;show?.()
  }
- return {take,reset,warm,submitted,backlog,focusChanged,whenReady,get pendingEntry(){return !entered},get busy(){return busy||failed}}
+ return {take,reset,warm,submitted,backlog,focusChanged,whenReady,get lost(){return lost()},
+  get pendingEntry(){return !entered},get busy(){return busy||failed}}
 })();

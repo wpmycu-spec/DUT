@@ -1,0 +1,73 @@
+/* New entries share the handbook's paper, serif type and ink colours. */
+.frame-link{
+ display:flex;align-items:center;gap:12px;width:100%;padding:14px 16px;margin:16px 0;
+ border:1px solid #cdd9cc;background:#ecf1e7;border-radius:14px;text-align:left;color:var(--teal)
+}
+.frame-link span{display:grid;gap:3px;flex:1;min-width:0}
+.frame-link b,.frame-card b{font:650 17px/1.45 var(--song);color:var(--ink)}
+.frame-link small,.frame-fine{font:13px/1.6 var(--sans);color:var(--dim)}
+.frame-link strong{font:600 15px/1.3 var(--sans);white-space:nowrap}
+.frame-link:hover,.frame-card:hover{background:#e5efe5;border-color:#72a49b}
+.frame-intro,.frame-card,.frame-go,.frame-score,.frame-result,.frame-tips>div{display:flex;align-items:center;gap:10px}
+.frame-intro{background:linear-gradient(112deg,#113b51,#185d60);color:var(--paper);border-radius:15px;padding:20px 23px;margin-top:16px;justify-content:space-between}
+.frame-intro h3{font:650 20px/1.5 var(--song);color:#ffe2a9}
+.frame-intro p{max-width:36em;font-size:14px;line-height:1.7;margin-top:7px}
+.frame-score{flex:none;gap:5px;white-space:nowrap;font-variant-numeric:tabular-nums;color:#ffe0a4;font-size:14px}
+.frame-score b{font:500 32px Georgia,serif}
+.frame-score svg{fill:currentColor}
+.frame-fine{margin:12px 0 17px}
+.frame-choices{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,326px),1fr));gap:12px}
+.frame-card{padding:8px;border:1px solid var(--line);border-radius:12px;background:#fffdf8;text-align:left}
+.frame-card img{display:block;width:32%;aspect-ratio:1.25;object-fit:cover;border-radius:7px}
+.frame-copy{display:grid;grid-template-columns:1fr;flex:1;gap:2px;min-width:0}
+.frame-copy small{font:italic 13px Georgia,serif;color:var(--dim)}
+.frame-go{white-space:nowrap;color:var(--teal);font-size:13px;gap:3px;margin-right:5px}
+.frame-stars{display:inline-flex;gap:3px;vertical-align:middle}
+.frame-stars i{display:flex;color:#b4b9b5}
+.frame-stars .lit svg{fill:#e4a838;color:#b78129}
+.frame-footer{margin-top:15px}
+.frame-target{position:absolute;inset:0;pointer-events:none;filter:drop-shadow(0 1px 2px #0e243e)}
+.frame-target:before,.frame-target b{content:"";position:absolute;left:50%;top:50%;width:30px;height:30px;border:2px solid white;border-radius:50%;transform:translate(-50%,-50%)}
+.frame-target b{width:13px;height:13px;background:#ffc451;border:1px solid #6c4912;border-radius:2px;transform:translate(-50%,-50%) rotate(45deg)}
+.frame-target.ready:before{border-color:#7bffcb;box-shadow:0 0 0 3px #226e6260}
+.frame-tips{padding:4px 2px;font-size:14px}
+.frame-tips>div,.frame-result{justify-content:space-between}
+.frame-tips b{font:600 17px var(--song)}
+.frame-tips figure{position:relative;margin:17px 0 0;overflow:hidden;border-radius:8px}
+.frame-tips img{width:100%;aspect-ratio:16/9;display:block;object-fit:cover}
+.frame-tips figcaption{
+ position:absolute;left:0;right:0;bottom:0;padding:14px 11px 7px;font-size:12px;color:#fff9e3;
+ background:linear-gradient(transparent,#071829ac);letter-spacing:.04em
+}
+.frame-tips small{white-space:nowrap}
+.frame-tips>div:last-child{flex-wrap:wrap;gap:3px 6px}
+.lc-picks .frame-tips .frame-stars .ico{display:block}
+@media(max-height:515px),(max-width:640px),(max-aspect-ratio:4/5){
+ .frame-tips figure{display:none}
+}
+.frame-tips p{font-size:13px;color:var(--lc-faint);line-height:1.6;margin:10px 0 14px}
+.frame-tips strong,.frame-tips small{color:var(--lc-gold);font-size:13px}
+.frame-tips .frame-stars .lit svg{fill:#ffd372;color:#ffe0a0}
+.frame-result{padding:0 0 10px}
+.frame-result>span{display:grid;gap:4px}
+.frame-result b{font:600 13px/1.3 var(--sans);color:var(--teal)}
+@media(max-width:640px),(max-height:540px){
+ .frame-tips{padding:1px}
+ .frame-tips p{margin:4px 0;font-size:12px}
+ .frame-tips strong,.frame-tips small{font-size:12px}
+ .frame-tips b{font-size:15px}
+ .frame-result{padding:0 0 6px}
+ .frame-link{gap:8px;padding:10px 11px}
+ .frame-link small,.frame-fine{font-size:12px}
+ .frame-intro{flex-wrap:wrap;padding:14px 16px}
+ .frame-intro h3{font-size:18px}
+ .frame-score b{font-size:22px}
+ .frame-card{gap:8px}
+ .frame-card img{width:29%}
+ .frame-card b{font-size:15px}
+}
+@media(max-width:380px){
+ .frame-copy small,.frame-go .ico{display:none}
+ .frame-card b{font-size:14px}
+ .frame-link>svg:last-child{display:none}
+}

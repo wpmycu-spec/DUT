@@ -1,6 +1,20 @@
 // Campus handbook. Name cards contain only the fields chosen in the editor,
 // with no student number, address, server credentials or real-world location.
 let settingsTab='controls',watchCat=-1,awardTab='all';
+// Fine linework is shared by the owner's card and the online roster.
+const yulanBranch=`<svg class="yulan-branch" viewBox="0 0 202 194" aria-hidden="true"
+  fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round">
+ <path stroke-width="3" d="M210 191C181 151 156 154 136 131S102 109 84 96M137 132Q166 119 176 92"/>
+ <path stroke-width="1.8" d="M143 136C129 124 118 136 93 132S61 116 50 123M173 98Q184 88 203 85M92 99L67 93"/>
+ <g stroke-width="1.5">
+  <path d="M87 96C69 74 65 57 84 22Q105 46 97 84Q95 93 87 96ZM84 31Q89 48 87 72"/>
+  <path d="M87 96C83 72 107 52 128 37Q137 63 111 85Q103 93 87 96ZM91 92Q108 76 123 48"/>
+  <path d="M82 96C54 90 33 69 36 34Q70 43 82 96ZM43 44Q60 61 77 88"/>
+  <path fill="currentColor" fill-opacity=".19" d="M88 98C72 98 55 58 55 24C80 31 104 71 88 98ZM82 99Q93 63 150 65Q121 103 82 99Z"/>
+  <path d="M56 26Q83 55 86 89M84 99Q108 82 139 70M86 99Q58 73 19 78C35 95 59 103 86 99ZM31 82Q49 89 70 94"/>
+  <path d="M84 99Q69 111 46 104Q64 99 77 100M173 98C156 84 164 66 182 54Q193 78 173 98ZM174 90Q174 70 182 54"/>
+  <path d="M94 132Q61 109 28 132Q65 150 94 132ZM34 132Q69 128 83 132M175 94Q159 85 157 72Q166 75 168 85"/>
+ </g></svg>`;
 function campusCard(p,mine=false){
  const city=p.role||'凌水访客',petCount=mine?p.pets.length:p.pets;
  let portrait='';
@@ -10,7 +24,7 @@ function campusCard(p,mine=false){
  const fields=[['学院',p.college],['专业',p.major],['年级',p.year?p.year+' 级':'']].filter(([,value])=>value);
  const meta=fields.map(([k,v])=>'<div><dt>'+k+'</dt><dd>'+esc(v)+'</dd></div>').join('');
  const points=Number.isSafeInteger(p.kp)?p.kp:0,cats=Number.isSafeInteger(petCount)?petCount:0;
- return `<article class="student-card" aria-label="${esc(p.name)}的游戏资料卡"><header>${campusEmblem}<h3>云游大工　<span>虚拟校园卡</span><small>DALIAN UNIVERSITY OF TECHNOLOGY</small></h3><div>${esc(city)}</div></header>
+ return `<article class="student-card" aria-label="${esc(p.name)}的玉兰卡">${yulanBranch}<header>${campusEmblem}<h3>云游大工　<span>玉兰卡</span><small>DALIAN UNIVERSITY OF TECHNOLOGY</small></h3><div>${esc(city)}</div></header>
  <div class="student-body"><div class="portrait">${portrait?'<img alt="角色形象" src="'+portrait+'">':ico('person',62)}</div>
  <div class="student-name"><div class="card-eyebrow">游戏昵称</div><h3>${esc(p.name)}</h3><span>${ico('star',15)} ${esc(mine?wearTitle():p.title||'凌水新同学')}</span>
  ${meta?'<dl class="card-fields">'+meta+'</dl>':''}</div></div>
@@ -25,11 +39,11 @@ function pageLinks(list){
 function profilePage(){
  const p=profile;
  return sectionTop('校园手册　/　第 '+p.term+' 学期','我的角色',btn('edit','编辑角色','person','primary small'))+
- campusCard(p,true)+`<div class="row wrap center card-tools">${btn('editCard','编辑名片','person','minor small')}${btn('page','佩戴称号','trophy','hollow small','awards')}${btn('page','做个动作','wave','hollow small','gestures')}${btn('selfie','拍纪念照','camera','minor small')}</div>
+ campusCard(p,true)+`<div class="row wrap center card-tools">${btn('editCard','编辑玉兰卡','person','minor small')}${btn('page','佩戴称号','trophy','hollow small','awards')}${btn('page','做个动作','wave','hollow small','gestures')}${btn('selfie','拍纪念照','camera','minor small')}</div>
  <div class="chapter spread"><h3>我的凌水生活</h3><small>${couponBalance()} 纪念券</small></div>
  <div class="stats-P">${[['徒步',meters(p.walked)],['骑行',meters(p.cycled)],['打卡',p.visits.length+' / '+STOPS.length],['室内',p.rooms.length+' / '+Object.keys(roomNames).length],['拍照',p.photographs+' 张'],['上课',p.attended+' 次']].map(([n,v])=>'<span><b>'+v+'</b>'+n+'</span>').join('')}</div>`+
  pageLinks([['day','大工学生的一天','校园任务 · 从早八到晚归','tasks'],['online','同学在线',net.status().message,'people'],['tours','听见凌水','新生篇 · 校友篇 · 有声导览','sound'],['focus','约自习',p.focusCount+' 次完整专注','clock'],['school','我的学业','选课、上课与期末考试','book'],['curriculum','培养方案',curriculumSummary(),'learn'],['dorm','西山七舍','回寝室坐一坐','home'],['album','纪念相册',p.photographs+' 次快门','photo'],['settings','设置与存档',localSaves?'本机自动保存':'请手动导出','setting']])+
- `<p class="muted">${p.admittedDay?esc(p.admittedDay)+' 入学。':''}档案选填。在线时，同学可以查看你的校园卡。</p>`;
+ `<p class="muted">${p.admittedDay?esc(p.admittedDay)+' 入学。':''}档案选填。在线时，同学可以查看你的玉兰卡。</p>`;
 }
 const rangeSpecs={
  ...extraControls,
@@ -52,7 +66,7 @@ function switchRow(k,note,description='',val=profile[k],cmd='togglePref'){
 const preferenceNames={
  controls:'操作',visual:'画面',audio:'声音',help:'按键',save:'存档与说明'
 };
-const preferenceKeys=['fullRide','invert','still','audio','autoQuality','showTags','showCompass','showTips','showLandmarks','subtitles','lens','shadows','reflections','meadows','chatBanners','dynamicLook','rawLook','toggleRun','showReticle','boolLeft','statsView'];
+const preferenceKeys=['fullRide','invert','still','audio','walkMusic','autoQuality','showTags','showCompass','showTips','showLandmarks','subtitles','lens','shadows','reflections','meadows','chatBanners','dynamicLook','rawLook','toggleRun','showReticle','boolLeft','statsView'];
 function graphicsStartup(){
  const local=devicePreferences(),changed=local.aa!==deviceBoot.aa||local.maps!==deviceBoot.maps;
  const pretty=['省内存','标准','高清'];
@@ -116,7 +130,7 @@ function settingsPage(){
    <p>菜单、建角和后台会暂停校园绘制。帧率以实际游玩时为准。</p></div>${testMarkup()}${graphicsStartup()}`
  }else if(tab==='audio'){
   html+=`<div class="chapter spread"><h3>校园声场</h3>${btn('resetPrefs','恢复声音默认值','restart','hollow small','audio')}</div><div class="tile pref-stack">
-  ${switchRow('audio','开启声音')+['volWorld','volFX','volVoice','volMusic'].map(settingRange).join('')+switchRow('subtitles','报到过场字幕')+settingRange('subtitleSize')}</div>
+  ${switchRow('audio','开启声音')+switchRow('walkMusic','漫游配乐《凌水午后》')+['volWorld','volFX','volVoice','volMusic'].map(settingRange).join('')+switchRow('subtitles','报到过场字幕')+settingRange('subtitleSize')}</div>
   <div class="row wrap chapter">${btn('testVolume','试听车铃','bell','minor small','bell')}${btn('testVolume','试听门卫欢迎语','chat','hollow small','welcome')}</div>
   <p class="muted">如果浏览器或手机正在静音，请同时检查系统媒体音量。</p>`
  }else if(tab==='help'){
@@ -132,9 +146,9 @@ function settingsPage(){
   <div class="chapter"><h3>回到那一天</h3></div><div class="row wrap">${btn('title','重读录取通知书','mail','hollow small')}${btn('replay','重看报到剧情','play','minor small')}${btn('replayAlumni','重看返校剧情','play','minor small')}</div>
   ${arrivalFilm.full?switchRow('fullRide','全程跟车','打开后，重看报到时沿凌水路连续行驶约 1 分 24 秒。短片约 53 秒。'):''}
   <div class="chapter"><h3>关于《云游大工》</h3></div>
-  <div class="tile"><p>学生视角的凌水校园漫游。场景基于地图与实景观察手工重建，建筑内景、人物、签名、菜单和剧情有艺术创作。游戏中的校园卡、通知书、保研和成绩均为虚构。</p>
+  <div class="tile"><p>学生视角的凌水校园漫游。场景基于地图与实景观察手工重建，建筑内景、人物、签名、菜单和剧情有艺术创作。游戏中的玉兰卡、通知书、保研和成绩均为虚构。</p>
   <p>本作品非校方出品。游览示意不用于真实导航。<br>地图 © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">OpenStreetMap 贡献者</a> · ODbL<br>地形 <a href="https://github.com/tilezen/joerd/blob/master/docs/attribution.md" target="_blank" rel="noopener noreferrer">Mapzen Terrain Tiles</a> · 三维引擎 Three.js</p>
-  <p>文件内的三维场景、语音、环境音和音乐可离线使用。只有联机时会向房主发送名片与游戏动作。请勿填写真实学号或联络方式。</p>
+  <p>文件内的三维场景、语音、环境音和音乐可离线使用。只有联机时会向房主发送玉兰卡与游戏动作。请勿填写真实学号或联络方式。</p>
   <details class="credit-panel"><summary>第三方声明与地图数据</summary>
    <pre>${esc(dom('campus-credits')?.textContent||'')}</pre>
    ${btn('dataset','导出校园地图数据','save','hollow small')}</details></div>`
@@ -153,7 +167,7 @@ function setDial(el){
  if(k==='scale'||k==='distance'||k==='crowd')queueQuality();
 }
 function resetPrefs(tab){
- const d=firstSave(),ids=tab==='controls'?['sensitivity','touchSensitivity','pace','fov',...Object.keys(extraControls),'invert','still','boolLeft','showTags','showTips','showCompass','showReticle','showLandmarks','chatBanners','dynamicLook','rawLook','toggleRun']:tab==='visual'?['autoQuality','quality','scale','distance','crowd','frames','goalFPS','shadowLimit','reflectionLimit','lens','reflections','shadows','meadows','statsView']:['audio','volWorld','volFX','volVoice','volMusic','subtitles','subtitleSize'];
+ const d=firstSave(),ids=tab==='controls'?['sensitivity','touchSensitivity','pace','fov',...Object.keys(extraControls),'invert','still','boolLeft','showTags','showTips','showCompass','showReticle','showLandmarks','chatBanners','dynamicLook','rawLook','toggleRun']:tab==='visual'?['autoQuality','quality','scale','distance','crowd','frames','goalFPS','shadowLimit','reflectionLimit','lens','reflections','shadows','meadows','statsView']:['audio','walkMusic','volWorld','volFX','volVoice','volMusic','subtitles','subtitleSize'];
  for(let k of ids)profile[k]=d[k];
  if(tab==='controls'){profile.tipRead=[];sprintLock=false}
  if(tab==='audio')setSound(profile.audio);
@@ -183,7 +197,7 @@ function diaryPage(k){
  <p class="muted">选动作时自动切换到第三人称。坐下或蹲下后，移动即可起身。</p>`;
  if(k==='awards'){
   const got=earned(),all=awardList.filter(a=>awardTab==='all'||got.includes(a)===(awardTab==='got'));
-  return sectionTop('已解锁 '+got.length+' / '+awardList.length,'成就与称号',btn('page','看校园卡','person','hollow small','profile'))+
+  return sectionTop('已解锁 '+got.length+' / '+awardList.length,'成就与称号',btn('page','看玉兰卡','person','hollow small','profile'))+
   `<div class="chips sticky-set">${[['all','全部'],['got','可以佩戴'],['next','还差一点']].map(([i,n])=>btn('awardSet',n,'',awardTab===i?'chosen':'',i)).join('')}</div>
   <div class="columns awards">${all.map(([id,n,title,what,read,total,icon])=>{
    const progress=min(total,max(0,read())),done=progress>=total,worn=done&&wearTitle()===title;

@@ -198,12 +198,14 @@ def play(p, touch, errors, out, webgl, stride=0):
             # Arriving and entering in quick succession leaves a field
             # message in the same space as the first indoor tutorial.
             js("""profile.showTips=true;guideBrief('room',true);updateHUD(true);
-              toast('抵达教室','flag',15000);toast('存档提示','hint',15000);void 0""")
+              toast('抵达教室','flag',15000);void 0""")
             for width,height in ((320,568),(740,360),(390,844)):
                 p.set_viewport_size(dict(width=width,height=height))
                 check("""dom('tutorial').offsetWidth>0&&
-                   dom('messages').querySelector('[data-field]')?.offsetWidth===0&&
-                   dom('messages').lastElementChild.offsetWidth>0""")
+                   dom('messages').querySelector('[data-field]')?.offsetWidth===0""")
+                js("toast('存档提示','hint',15000);void 0")
+                check("!dom('messages').querySelector('[data-field]')&&dom('messages').lastElementChild.offsetWidth>0")
+                js("toast('抵达教室','flag',15000);void 0")
             js("profile.showTips=false;dom('tutorial').hidden=true")
             check("dom('messages').querySelector('[data-field]')?.offsetWidth>0")
             js("dom('messages').replaceChildren()")

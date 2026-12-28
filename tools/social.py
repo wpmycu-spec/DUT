@@ -953,7 +953,7 @@ class Community:
 
     def act(self, p, kind, data):
         if not p.pose:
-            return denied("个人名片尚未同步，请稍后再试。")
+            return denied("玉兰卡尚未同步，请稍后再试。")
         if not isinstance(kind, str) or not isinstance(data, dict):
             return denied()
         uid, now = p.uid, time.monotonic()

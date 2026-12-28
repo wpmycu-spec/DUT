@@ -41,7 +41,7 @@ const transferUI=(()=>{
   if(stage==='choose'){
    const canSwitch=info.usingReceived?info.home:info.received;
    let out=risk()+'<p style="overflow-wrap:anywhere">当前站点　<strong>'+esc(location.origin)+'</strong></p>'+
-    '<p class="muted">只迁移本服的好友、寝室、隐私和活动记录。两台设备的单人存档、相册与学业各自保留。新设备会用当前角色更新名片。请使用能长期保存本站数据的常用浏览器。</p>';
+    '<p class="muted">只迁移本服的好友、寝室、隐私和活动记录。两台设备的单人存档、相册与学业各自保留。新设备会用当前角色更新玉兰卡。请使用能长期保存本站数据的常用浏览器。</p>';
    if(canSwitch)out+='<div class="tile spread" style="margin-bottom:14px"><div><h4>正在使用'+
     (info.usingReceived?'转入':'本机原有')+'身份</h4><p>两个身份独立保留，随时可切换。</p></div>'+
     button('review',info.usingReceived?'切回原身份':'使用转入身份','minor','person')+'</div>';
