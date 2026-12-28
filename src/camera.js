@@ -615,6 +615,7 @@ const cameraUI=(()=>{
   }
   busy=true;
   try{
+   net.beforeCapture();
    const raw=takeFrame(),place=inStudio()?'南门 · 连理':mode?.assignment?.name||todayPlace();
    const item={id:++serial,place,date:dateCode(new Date()),text:defaultWords(),paper:inStudio()&&pairStyles(mode.style)?2:inStudio()&&mode.style==='grad'?3:0,
     title:mode?.assignment?'凌水寻景':inStudio()?themes[mode.style][1]:active()?selfStyle():place};
