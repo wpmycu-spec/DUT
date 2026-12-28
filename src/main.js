@@ -513,12 +513,18 @@ function sceneStep(t){
  }
 }
 function sceneLoop(t){
- try{sceneStep(t);requestAnimationFrame(sceneLoop)}
+ try{sceneStep(t)}
  catch(e){
-  console.error(e);freeMouse.release();releaseMotion();
-  if(activeScene==='walk')saveProgress();
-  window.campusError('场景已暂停。请重新载入。'+(e.message||e))
+  // An in-flight draw can fail just before the loss event. Keep one
+  // animation loop for the restored context. Other errors still stop it.
+  if(!metrics.contextLost&&!firstFrame.lost){
+   console.error(e);freeMouse.release();releaseMotion();
+   if(activeScene==='walk')saveProgress();
+   window.campusError('场景已暂停。请重新载入。'+(e.message||e));
+   return
+  }
  }
+ requestAnimationFrame(sceneLoop)
 }
 async function startCampus(){
  const start=performance.now();

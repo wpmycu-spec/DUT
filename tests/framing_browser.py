@@ -2,6 +2,8 @@
 
 python -B tests/framing_browser.py
 python -B tests/framing_browser.py --webgl --captures review/framing
+python -B tests/framing_browser.py --engine webkit
+python -B tests/framing_browser.py --engine firefox
 """
 import argparse
 import math
@@ -28,7 +30,9 @@ def challenge(browser, address, phone, args):
     p.wait_for_function('window.ready||window.qaError||!fatal.hidden', timeout=180000)
     assert p.evaluate('window.ready'), errors or p.evaluate('window.qaError')
     p.evaluate("probe.start('凌水之春')")
-    touch = p.context.new_cdp_session(p) if phone else None
+    # Chromium supplies native multi-point drag events through CDP.
+    # WebKit gets real taps and pointer drags with a mobile viewport.
+    touch = p.context.new_cdp_session(p) if phone and args.engine=='chromium' else None
     def activate(sel):
         button = p.locator(sel).first
         button.tap() if phone else button.click()
@@ -61,7 +65,7 @@ def challenge(browser, address, phone, args):
         }""")
         r = p.locator('#view').bounding_box()
         x, y = r['x']+r['width']/2, r['y']+r['height']/2
-        if phone:
+        if touch:
             factor = max(1, info['z'])/(.00366*info['touch'])
             x2, y2 = x+info['x']*factor, y-info['y']*factor/info['v']
             for kind, points in [('touchStart', [(x, y)]), ('touchMove', [(x2, y2)]), ('touchEnd', [])]:
@@ -144,12 +148,13 @@ def challenge(browser, address, phone, args):
                 p.keyboard.press('ArrowUp')
             frame(p)
             assert stars() == 3
-        if phone and i == 0:
-            p.set_viewport_size(dict(width=844, height=390))
+        if phone:
+            p.set_viewport_size(dict(width=h, height=w))
             frame(p)
-            assert stars() == 3
+            assert stars() == 3 and visible('.lc-shutter'), (device,key,'rotated')
             p.set_viewport_size(dict(width=w, height=h))
             frame(p)
+            assert stars() == 3 and visible('.lc-shutter'), (device,key,'restored')
         if i == 0:
             zoom(target+4)
             frame(p)
@@ -204,6 +209,7 @@ def challenge(browser, address, phone, args):
 def run():
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument('--webgl', action='store_true')
+    ap.add_argument('--engine', choices=['chromium','webkit','firefox'], default='chromium')
     ap.add_argument('--captures', type=Path)
     args = ap.parse_args()
     if args.captures:
@@ -216,9 +222,13 @@ def run():
           ''',1)
         path.write_text(body, encoding='utf-8')
         host, url = view.local_preview(path)
-        browser = view.launch(pw, 'soft' if args.webgl else 'cpu')
+        engine = getattr(pw,args.engine)
+        browser = (view.launch(pw, 'soft' if args.webgl else 'cpu') if args.engine=='chromium'
+                   else engine.launch(headless=True,executable_path=engine.executable_path))
         try:
-            for phone in (True,False):
+            print('Browser',args.engine,browser.version,flush=True)
+            # Firefox doesn't support Playwright's is_mobile emulation.
+            for phone in ((False,) if args.engine=='firefox' else (True,False)):
                 challenge(browser, url, phone, args)
         finally:
             browser.close()

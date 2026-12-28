@@ -146,6 +146,33 @@ for(let cap of [0,24,30,45,60,90,120]){
  s.frames(3,16.7);assert.equal(s.stats().draws,3);
  assert.equal(c.quality,2)
 }
+// A real device may report loss in the middle of a draw or a frame
+// before it dispatches webglcontextlost. A distinct JS error must still
+// report the failure and stop rendering, even after successful recovery.
+{
+ const s=simulated(),c=s.context,queue=[],failures=[],errors=[];
+ let lost=true;
+ const gl={isContextLost:()=>lost};
+ Object.assign(c.renderer,{capabilities:{isWebGL2:true},getContext:()=>gl});
+ c.firstFrame=vm.runInContext(fs.readFileSync(path.join(__dirname,'../src/firstframe.js'),'utf8')
+   .replace('const firstFrame=',''),c);
+ Object.assign(c,{requestAnimationFrame:fn=>queue.push(fn),freeMouse:{release(){}},releaseMotion(){},
+  console:{error:err=>errors.push(err)},window:{campusError:msg=>failures.push(msg)}});
+ const loop=vm.runInContext(file.slice(file.indexOf('function sceneLoop('),file.indexOf('async function startCampus('))+';sceneLoop',c);
+ const render=c.renderWalk;
+ assert(c.firstFrame.lost&&c.firstFrame.take(0,{}));
+ loop(16);assert.equal(s.stats().draws,0);
+ function advance(t){assert.equal(queue.length,1);queue.shift()(t)}
+ lost=false;advance(32);assert.equal(s.stats().draws,1);
+ c.renderWalk=()=>{lost=true;throw TypeError('interrupted WebGL call')};
+ advance(48);advance(64);
+ assert.equal(errors.length+failures.length,0);
+ lost=false;c.renderWalk=render;advance(80);assert.equal(s.stats().draws,2);
+ c.renderWalk=()=>{throw Error('application error')};
+ advance(96);
+ assert.equal(queue.length,0);assert.equal(errors.length,1);
+ assert.equal(failures.length,1);assert.match(failures[0],/application error/);
+}
 // A lost WebGL context already owns no usable framebuffer handles. Normal
 // preset changes still dispose live targets in syncDisplay (tested above).
 {
