@@ -187,9 +187,16 @@ async def run(args):
                 print('PASS mixed versions, mutual roster, mobile Yu Lan card',flush=True)
                 await update('rollback')
                 assert len(sockets)==2 and not any(s.is_closed() for s in sockets)
-                again=await new.request.get(link)
-                assert again.status==200 and (await again.body()).count(link.encode())==4
-                assert ('<title>'+before+'</title>') in await again.text()
+                # Use the live browser's resolver and cookie jar. Chrome
+                # routes *.localhost to loopback even on Linux hosts where
+                # the separate HTTP client would send the name to DNS.
+                restored=await new.evaluate("""async ([url,title])=>{
+                    const r=await fetch(url,{mode:'same-origin',cache:'no-store'});
+                    const html=await r.text();
+                    return [r.status,r.redirected,r.url===location.origin+'/',
+                            html.split(url).length-1,html.includes('<title>'+title+'</title>')]
+                }""",[link,before])
+                assert restored==[200,True,True,4,True],restored
                 assert not errors,errors
                 print('PASS pinned rollback, both live sockets preserved and restored entry page',flush=True)
                 # Reload normally on the old code, make the game write a fresh save,
