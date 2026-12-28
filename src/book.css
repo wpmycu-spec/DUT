@@ -181,7 +181,7 @@ body:has(#panel:not([hidden])) #chatLine,body:has(#panel:not([hidden])) #tutoria
 /* Map stays usable while a search or category produces zero matches. */
 #page.sheet-map{padding:0;overflow:hidden}
 .map-wrap{display:grid;grid-template-rows:minmax(0,1fr);height:100%;min-height:0;grid-template-columns:clamp(245px,26.5vw,310px) minmax(0,1fr)}
-.map-wrap aside{min-height:0;min-width:0;overflow:hidden;padding:24px 16px 0 21px;display:grid;grid-template-rows:auto auto auto minmax(0,1fr);gap:13px;background:#fffcf3}
+.map-wrap aside{min-height:0;min-width:0;overflow:hidden;padding:24px 16px 0 21px;display:grid;grid-template-columns:minmax(0,1fr);grid-template-rows:auto auto auto minmax(0,1fr);gap:13px;background:#fffcf3}
 #page .map-wrap h2{display:flex;align-items:center;gap:9px;flex-wrap:wrap;font-size:24px}
 .map-wrap h2 small{letter-spacing:.04em;font:600 13px var(--sans);color:var(--dim)}
 .map-wrap h2 button{font:500 12px var(--sans);min-height:29px;padding:5px 9px;margin-left:auto}
@@ -195,6 +195,7 @@ body:has(#panel:not([hidden])) #chatLine,body:has(#panel:not([hidden])) #tutoria
 .point:hover{background:#d7e6dd99}
 .point.chosen{background:#f5e7cb;color:#673f21}
 .point i{display:inline-grid;place-items:center;color:#466d69}
+.point span{min-width:0;overflow-wrap:anywhere}
 .point small{margin-left:auto;color:var(--dim);white-space:nowrap;font-variant-numeric:tabular-nums}
 .point span .ico{color:#319075;margin-left:5px}
 .chart{position:relative;overflow:hidden;background:#dbe5de;isolation:isolate;min-height:0;touch-action:none}
@@ -356,7 +357,7 @@ body:has(#panel:not([hidden])) #chatLine,body:has(#panel:not([hidden])) #tutoria
  #page #selection .small{min-height:35px}
  .map-wrap{grid-template-columns:clamp(194px,37vw,230px) minmax(0,1fr);grid-template-rows:minmax(0,1fr);padding:0 env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)}
  .map-wrap .chart{grid-row:auto}
- .map-wrap aside{grid-template-columns:minmax(0,1fr);padding-bottom:0}
+ .map-wrap aside{padding-bottom:0}
  .zoomers{display:flex;top:7px}
  .zoomers button{width:37px;height:37px}
  #placeTabs{flex-wrap:nowrap;overflow:auto;touch-action:pan-x;scrollbar-width:none}

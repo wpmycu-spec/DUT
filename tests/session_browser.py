@@ -143,6 +143,12 @@ def run_browser(page, webgl, out, errors):
     })()""")
     page.keyboard.press("m")
     verify("panelKey==='map'&&dom('plan').clientHeight>200&&dom('plan').clientHeight<innerHeight")
+    verify("""(()=>{
+      const list=dom('placeList'),aside=list.parentElement;
+      return aside.scrollWidth<=aside.clientWidth+1 && list.scrollWidth<=list.clientWidth+1 &&
+        list.querySelectorAll('.point small').length===STOPS.length &&
+        [...list.querySelectorAll('.point small')].every(d=>d.getBoundingClientRect().right<=aside.getBoundingClientRect().right+1)
+    })()""")
     snap('05-map')
     act('teleport', 'main')
     verify("!panelKey&&profile.visits.includes('main')")
