@@ -3,7 +3,7 @@
 const SAVE_ID='dut.lingshui.walk.2';
 const scoreKeys=['focusCount','attended','skipped','answers','selfStudy','experiments','examPass','meals','lap','photographs','wedding','portraits','met','group','rides','flights','gestures','bell','guide','chat','viewings','dojo'];
 const topics=['visits','rooms','pets','photos','dishes','stamps','found','moments','terms','collections','tourMarks'];
-const taskTopics=['enrolled','opened','arrived','fullRide','third','invert','still','audio','walkMusic','autoQuality','showTags','showCompass','showTips','immersive','statsView','subtitles','lens','shadows','reflections','meadows','chatBanners','dynamicLook','rawLook','toggleRun','showReticle','boolLeft','showLandmarks'];
+const taskTopics=['enrolled','opened','arrived','fullRide','third','invert','still','audio','walkMusic','autoQuality','showTags','showCompass','showTips','immersive','statsView','subtitles','lens','shadows','reflections','meadows','chatBanners','dynamicLook','rawLook','showReticle','boolLeft','showLandmarks'];
 const extraControls={
  keyTurn:['键盘转头速度',.35,2.25,.05,'×'],
  verticalSense:['上下视角速度',.35,2.3,.05,'×'],bikeTurn:['骑车转向速度',.55,1.8,.05,'×'],
@@ -14,11 +14,11 @@ function firstSave(){
  return {version:2,bindings:{},name:'',color:0,extra:0,badge:'',enrolled:false,opened:false,arrived:false,fullRide:false,third:false,
   fov:64,frames:0,goalFPS:0,shadowLimit:0,reflectionLimit:0,scale:1,crowd:1,distance:1,subtitleSize:1,touchSensitivity:1.14,volWorld:86,volVoice:90,volMusic:70,volFX:91,
   keyTurn:1,verticalSense:1,bikeTurn:1,flightSpeed:1,orbitDistance:1,deadZone:.085,
-  lens:true,shadows:true,reflections:true,meadows:true,chatBanners:true,dynamicLook:true,rawLook:false,toggleRun:false,showReticle:true,boolLeft:false,showLandmarks:true,
+  lens:true,shadows:true,reflections:true,meadows:true,chatBanners:true,dynamicLook:true,rawLook:false,showReticle:true,boolLeft:false,showLandmarks:true,
   quality:thinDevice?0:1,sensitivity:.55,autoQuality:thinDevice,invert:false,audio:true,walkMusic:true,still:matchMedia('(prefers-reduced-motion: reduce)').matches,
   immersive:false,showCompass:true,showTags:true,showTips:true,statsView:false,subtitles:true,
-  season:1,period:0,kp:0,walked:0,cycled:0,term:1,plan:{papers:[],date:'',legacy:false},
-  major:'',role:'',motto:'',college:'',year:'',look:0,pace:4.9,spent:0,gifts:0,extras:{},focusEarned:[],last:null,catNames:{},records:[],owned:[],trail:'',
+  season:1,period:0,weather:'season',skyTime:'fixed',skyHour:10,kp:0,walked:0,cycled:0,term:1,plan:{papers:[],date:'',legacy:false},
+  major:'',role:'',motto:'',college:'',year:'',look:0,pace:5.2,spent:0,gifts:0,extras:{},focusEarned:[],last:null,catNames:{},records:[],owned:[],trail:'',
   termDone:[],termSkip:[],questions:[],subjects:[0,1,2],studyCount:0,loadTests:[],labCorrect:false,
   bestRun:0,chain:0,article:0,tipRead:[],admittedDay:'',awardedDay:'',
   ...Object.fromEntries(scoreKeys.map(k=>[k,0])),...Object.fromEntries(topics.map(k=>[k,[]]))}
@@ -51,7 +51,11 @@ function cleanProgress(d){
  p.subtitleSize=clamp(num(d.subtitleSize,1.45)||1,.85,1.45);
  p.scale=clamp(num(d.scale,1.28)||1,.55,1.28);p.touchSensitivity=clamp(num(d.touchSensitivity,3)||1.14,.38,3);
  for(const k of ['volWorld','volVoice','volMusic','volFX'])if(Number.isFinite(d[k]))p[k]=round(num(d[k],100));
- p.look=floor(num(d.look,8388607));p.pace=clamp(num(d.pace,6.4)||4.9,2.1,6.4);
+ p.look=floor(num(d.look,8388607));
+ // Older saves wrote the old default and the former Shift preference
+ // together. An explicit slider choice of 4.9 on the new UI must round-trip.
+ if(!(Object.hasOwn(d,'toggleRun')&&d.pace===4.9))
+  p.pace=clamp(num(d.pace,6.4)||p.pace,2.1,6.4);
  for(const [key,[,lo,hi]] of Object.entries(extraControls)){
   if(Number.isFinite(d[key]))p[key]=clamp(d[key],lo,hi)
  }
@@ -71,6 +75,9 @@ function cleanProgress(d){
  for(const key of ['walked','cycled','bestRun'])p[key]=num(d[key],1e9);
  p.sensitivity=clamp(num(d.sensitivity,2.4)||.55,.2,2.4);p.fov=clamp(num(d.fov,88)||64,46,88);
  p.season=floor(num(d.season,3));p.period=floor(num(d.period,3));p.quality=floor(num(d.quality,2));
+ if(['season','clear','rain','snow','auto'].includes(d.weather))p.weather=d.weather;
+ if(['fixed','sunrise','sunset','auto'].includes(d.skyTime))p.skyTime=d.skyTime;
+ if(Number.isFinite(d.skyHour)&&d.skyHour>=0&&d.skyHour<24)p.skyHour=d.skyHour;
  p.term=max(1,floor(num(d.term,99)));p.labCorrect=d.labCorrect===true;
  for(const k of ['admittedDay','awardedDay'])p[k]=onText(d[k],26);
  for(const k of ['stamps','found','moments','dishes','tipRead','collections'])p[k]=[...new Set(list(d[k]).filter(x=>typeof x==='string').map(x=>onText(x,42)))];
@@ -184,7 +191,8 @@ function saveProgress(){
    const {x,z,yaw,pitch,floor}=outsidePose();
    if(x<1000)profile.last={x,z,yaw,pitch,floor}
   }
-  profile.period=period;profile.season=season
+  profile.period=period;profile.season=season;
+  if(typeof campusWeather!=='undefined'&&!eventsUI.holdsLight())Object.assign(profile,campusWeather.capture())
  }
  writeProgress()
 }

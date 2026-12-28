@@ -19,18 +19,18 @@ def gestures(t):
 
     # No delay between a fast camera swipe and the next HUD tap. Blink
     # used to consume the tap as a request to stop inertial scrolling.
-    for start in [(174,405),middle('#joystick')]:
+    for start in [(412,192),middle('#joystick')]:
         for step in (45,-45,62):
             x,y=start
             t.event('touchStart',[(x,y)])
             for a in (.26,.55,1):
                 t.event('touchMove',[(x+step*a,y-24*a)])
             t.event('touchEnd',[])
-            t.act('page','profile','#utilities')
-            assert t.js("panelKey==='profile'&&!dragging&&stick.pointer===null")
+            t.tap('#minimap')
+            assert t.js("panelKey==='map'&&!dragging&&stick.pointer===null")
             t.act('close',root='#panel')
             t.tick()
-    print('PASS six immediate profile taps after fast canvas and joystick swipes')
+    print('PASS six immediate map taps after fast canvas and joystick swipes')
 
     # Toolbar updates between pointerdown and pointerup must keep focus,
     # the same button element and the user's pending action.
@@ -50,7 +50,7 @@ def gestures(t):
     # neither select a player nor cause an abrupt jump when taking over.
     t.run('window.picks=0;pickStudent=()=>window.picks++')
     x, y = middle('#joystick')
-    pad, a, b = (x, y-30), (150, 420), (220, 420)
+    pad, a, b = (x, y-30), (360, 192), (430, 192)
     t.event('touchStart', [(x, y), a])
     t.event('touchMove', [pad, b])
     t.wait('stick.y<-.4 && !!dragging')
@@ -62,12 +62,12 @@ def gestures(t):
     t.event('touchMove', [pad, b])
     t.tick()
     yaw = t.js('walker.yaw')
-    t.event('touchStart', [pad, b, (280, 460)])
-    t.event('touchMove', [pad, b, (250, 460)])
+    t.event('touchStart', [pad, b, (490, 232)])
+    t.event('touchMove', [pad, b, (460, 232)])
     t.tick()
     t.cdp.send('Input.dispatchTouchEvent', dict(type='touchEnd', touchPoints=[dict(x=b[0], y=b[1], id=2)]))
     assert t.js('!!dragging && stick.y<-.4') and t.js('walker.yaw') == yaw
-    t.cdp.send('Input.dispatchTouchEvent', dict(type='touchMove', touchPoints=[dict(x=280, y=460, id=3)]))
+    t.cdp.send('Input.dispatchTouchEvent', dict(type='touchMove', touchPoints=[dict(x=490, y=232, id=3)]))
     t.event('touchEnd', [])
     assert .01 < t.js('walker.yaw') - yaw < .2
     assert t.js('!picks && !dragging && !stick.y && !stick.x')
@@ -90,7 +90,7 @@ def gestures(t):
 
 def layouts(t):
     page = t.page
-    for w, h, insets in [(320, 568, [0]*4), (390, 844, [47, 0, 34, 0]),
+    for w, h, insets in [(568, 320, [0]*4), (844, 390, [0, 47, 21, 47]),
                          (520, 320, [0]*4), (740, 360, [0, 44, 21, 44])]:
         page.set_viewport_size(dict(width=w, height=h))
         page.evaluate("""edges=>['top','right','bottom','left'].forEach((name,i)=>
@@ -138,7 +138,7 @@ def main():
         browser = pw.chromium.launch(headless=True, executable_path=shutil.which('chromium'),
                                      args=['--disable-gpu', '--disable-webgl', '--disable-background-networking'])
         try:
-            page = browser.new_page(viewport=dict(width=390, height=844), is_mobile=True,
+            page = browser.new_page(viewport=dict(width=844, height=390), is_mobile=True,
                                     has_touch=True, reduced_motion='reduce')
             errors = []
             page.on('pageerror', lambda e: errors.append(str(e)))

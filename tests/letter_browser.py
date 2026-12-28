@@ -49,7 +49,7 @@ def check(p, url, out):
         URL.createObjectURL=b=>{const url=allocate(b);if(b.type==='image/png')paperURLs.add(url);return url};
         URL.revokeObjectURL=url=>{paperURLs.delete(url);release(url)}
     }""")
-    for n,(w,h) in enumerate([(740,360),(320,568),(390,844),(568,320),(1280,720)]):
+    for n,(w,h) in enumerate([(740,360),(667,375),(844,390),(568,320),(1280,720)]):
         p.set_viewport_size({'width':w,'height':h})
         p.wait_for_timeout(190)
         nickname='今天也在算力学' if n%2==0 else '西山桥梁设计组今天也在努力计算中'
@@ -115,13 +115,13 @@ def check(p, url, out):
 
     # The alumni voice is an opt-in shortcut. Both controls reflect the
     # same draft, and toggling it back keeps the previously chosen role.
-    p.set_viewport_size({'width':390,'height':844})
+    p.set_viewport_size({'width':844,'height':390})
     js("Object.assign(profile,{enrolled:false,role:'',major:''});paintEntry()")
     board=p.locator('#document [data-act=ride]')
     board.tap()
     role=p.locator('#role')
     alum=p.locator('#returnVoice')
-    assert role.input_value()=='' and p.locator('#major').is_hidden()
+    assert role.input_value()=='准大一新生' and p.locator('#major').is_hidden()
     assert p.locator('#atelier :required').evaluate_all('es=>es.map(e=>e.id)')==['nick']
     assert '返校旁白' in alum.inner_text() and alum.get_attribute('aria-pressed')=='false'
     role.select_option('游客')

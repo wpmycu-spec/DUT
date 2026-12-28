@@ -71,7 +71,12 @@ def exercise(page, url, webgl, output):
     js("toTitle();Object.assign(profile,firstSave(),{audio:false,still:true});paintEntry()")
     print("PASS first Enter opens registration, default freshman story and return without replay", flush=True)
     page.locator('#githubStar').click()
-    assert page.locator('#starCard a').get_attribute('href') == 'https://github.com/wpmycu-spec/DUT'
+    assert page.locator('.subTitle').text_content() == '永远不会毕业的大工'
+    note = page.locator('#starText').text_content()
+    assert all(t in note for t in ('大四','归来仍是少年','林语堂','欢迎一起共创','GitHub 联系我'))
+    assert page.locator('#starCard time').text_content() == '2026.12.25'
+    assert page.locator('#starCard a:not(.ideas)').get_attribute('href') == 'https://github.com/wpmycu-spec/DUT'
+    assert page.locator('#starCard a.ideas').get_attribute('href') == 'https://github.com/wpmycu-spec/DUT/issues'
     page.keyboard.press('Escape')
     assert page.locator('#starCard').is_hidden()
     expect("!profile.enrolled&&Array.from(dom('winterScenery').children).slice(1).every(im=>!im.lastElementChild.src)")

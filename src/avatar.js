@@ -1214,6 +1214,7 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
     obj.updateMatrixWorld(true);
     const skeleton=new T.Skeleton(rig),meshes=Object.create(null);
     return {obj,rig,skeleton,meshes,slot:null,stamp:-1,style:0,lod:2,yTop:0,
+      raise:0,sitting:0,seat:0,pedal:0,shift:0,
       stride:{time:0,pace:0,coast:0,feet:[{},{}]}};
   }
   const extras=['','specs','catband','headset'],frames=['','specs','gold','sun'];
@@ -1240,20 +1241,26 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
   }
   function solveLeg(s,i,hipY,hipZ,fy,fz,turn,spread,bike,roll=0,foot=null){
     const a=limbs[i],k=s.rig,side=a.s;
-    const x=side*spread;
+    // Shift the pelvis onto the stance leg, counter-rotating relative
+    // to the shoulders. The foot target remains fixed on the pavement.
+    const x=side*spread,hipX=side*.087+s.shift;
+    if(foot){
+      hipY+=side*s.shift*.36;
+      hipZ+=side*s.stride.drive*s.stride.power*.012;
+    }
     const dy=fy-hipY,dz=fz-hipZ,dist2=max(.00001,dy*dy+dz*dz);
     const length=.269;
     // Let the knee straighten progressively near maximum extension.
-    const room=length*length-.25*(dist2+(x-side*.087)**2);
+    const room=length*length-.25*(dist2+(x-hipX)**2);
     const bend=foot?sqrt(lerp(max(0,room),.5*(room+sqrt(room*room+.000103))+.000115,foot.weight)/dist2):
       sqrt(max(0,length*length/dist2-.25));
-    const seated=s.action==='sit';
     const covered=s.design.outfit===3||s.design.outfit===5;
     k[a.thigh].scale.x=k[a.thigh].scale.z=covered?.76:1;
     k[a.shin].scale.x=k[a.shin].scale.z=covered?.78:1;
-    const ky=seated?hipY-.012:hipY+dy*.5+dz*bend,kz=seated?hipZ+.265:hipZ+dz*.5-dy*bend;
-    const kneeX=foot?(x+side*.087)*.5:x;
-    link(k[a.thigh],side*.087,hipY,hipZ,kneeX,ky,kz,.26);
+    const ky=hipY+lerp(dy*.5+dz*bend,-.025+side*.004,s.seat);
+    const kz=hipZ+lerp(dz*.5-dy*bend,.265+side*.007,s.seat);
+    const kneeX=foot?(x+hipX)*.5:x;
+    link(k[a.thigh],hipX,hipY,hipZ,kneeX,ky,kz,.26);
     link(k[a.shin],kneeX,ky,kz,x,fy,fz,.255);
     k[a.shoe].position.set(x,fy,fz);
     k[a.shoe].rotation.set(turn,foot?foot.yawLocal:bike?0:side*.061,roll,'YXZ');
@@ -1263,7 +1270,7 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
     link(b[a.upper],u*.18,.384,0,u*elbowX,elbowY,elbowZ,.205);
     link(b[a.lower],u*elbowX,elbowY,elbowZ,u*X,Y,Z,.245);
     b[a.palm].position.set(u*X,Y,Z);
-    b[a.palm].rotation.set(fx,A==='photo'?.54*u:0,A==='wave'&&i?.44*u:0);
+    b[a.palm].rotation.set(fx,A==='photo'?.54*u:0,0);
   }
   const gripTarget=V(),inverseChest=new T.Quaternion();
   function hands(s,i,A,time,lean,hipY,hipZ,g) {
@@ -1295,14 +1302,16 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
       const chest=s.rig[trunk],steering=s.rig[fork];
       gripTarget.set(u*(s.electric?.239:.219),s.electric?1.039:.907,s.electric?.224:.386).applyQuaternion(steering.quaternion)
         .add(steering.position).sub(chest.position).applyQuaternion(inverseChest).divideScalar(s.torsoHeight);
-      const {x,y,z}=gripTarget,d=y-.383,bend=sqrt(max(0,.237**2/(d*d+z*z)-.25));
-      poseArms(s,i,A,x*u,y,z,.25,.383+d*.5-z*bend,z*.5+d*bend,-1.03);
+      // Bend away from the jacket and slightly down. Project that hint
+      // perpendicular to the shoulder-to-grip line even on a tight turn.
+      const {x,y,z}=gripTarget,dx=x*u-.18,dy=y-.384,d2=max(.0001,dx*dx+dy*dy+z*z);
+      const reach=clamp((d2+.216**2-.239**2)/(2*d2));
+      const along=(.45*dx-dy-.12*z)/d2;
+      const ax=.45-along*dx,ay=-1-along*dy,az=-.12-along*z;
+      const bend=sqrt(max(0,.216**2-reach*reach*d2)/max(.0001,ax*ax+ay*ay+az*az));
+      poseArms(s,i,A,x*u,y,z,.18+reach*dx+bend*ax,.384+reach*dy+bend*ay,reach*z+bend*az,-1.03);
       s.rig[limbs[i].palm].rotation.y=s.steer;
       return;
-    }
-    if(A==='wave'&&u===1){
-      const f=sin(time*8.2);
-      poseArms(s,i,A,.397+.102*f,.711-.03*abs(f),.074,.344,.497,.056,-.36);return;
     }
     if(A==='heart'){
       poseArms(s,i,A,.116,.277+.016*sin(time*4),.323,.251,.217,.145,-1.22);return;
@@ -1315,19 +1324,12 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
       poseArms(s,i,A,A==='jump'?.514:.369,.727+dy,.008,.331,.538,.023,-.22);return;
     }
     if(A==='crouch'){poseArms(s,i,A,.182,.152,.381,.239,.208,.152,-1.08);return}
-    if(A==='sit'){
-      // Long garments fold over the lap, so the hands sit higher than
-      // on a pair of jeans. Keep the relaxed palms clear of the folds.
-      if(s.design.outfit===3||s.design.outfit===5){
-        poseArms(s,i,A,.112,.222/s.torsoHeight,.316/s.torsoHeight,.24,.203,.081,-1.15);
-      }else poseArms(s,i,A,.116,.116,.224,.229,.197,.04,-1.23);
-      return;
-    }
     const rest=.04+u*.069*cos(time*1.87-.09);
-    const flex=g?g.amount*(.109+.725*g.jog+.28*g.dash):0;
+    const flex=g?g.amount*(.109+.894*g.jog+.245*g.dash):0;
     const theta=g?lerp(rest,.102+.161*g.jog+.067*g.dash,g.amount)
-      +u*g.drive*g.power*.907:rest;
-    const tip=theta-.238-flex;
+      +u*g.drive*g.power*(1.08-.173*g.jog):rest;
+    // The forearm and wrist trail the shoulder at the two reversals.
+    const tip=theta-.238-flex+(g?u*g.power*(.49*(g.follow-g.drive)+(.079+.094*g.jog)*g.drive):0);
     // A satchel sits below one elbow. Swing around it with a slightly
     // raised arm, keeping the forearm and thumb outside the front flap.
     const satchel=s.design.bag===2&&u<0;
@@ -1335,8 +1337,38 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
     const elbow=.241+(satchel?room:room*.63);
     const upper=satchel?sqrt(.219**2-(elbow-.18)**2):.202;
     const y=.384-upper*cos(theta),z=-upper*sin(theta);
-    const tuck=g?g.power*(.029-.025*u*g.drive):0;
-    poseArms(s,i,A,.24+room-tuck*(satchel?.21:1),y-.237*cos(tip),z-.237*sin(tip),elbow,y,z,tip-.093);
+    const tuck=g?g.power*(.029+.012*g.jog-(.025+.019*g.jog)*u*g.drive):0;
+    const x=.24+room-tuck*(satchel?.21:1);
+    if(i&&s.raise){
+      // Lift the elbow before the hand. Rotate a constant-length forearm
+      // through a forward arc, then sweep it sideways around the elbow.
+      const e=smooth(s.raise/.86),w=smooth((s.raise-.11)/.89),arc=sin(PI*e);
+      const beat=8.52*time+.36*sin(time*2.19),sweep=sin(beat)*(.88+.12*cos(time*2.19));
+      const ax=lerp(elbow-.18,.185+.012*sweep,e)+.064*arc;
+      const ay=lerp(y-.384,.108+.017*cos(beat*.5),e);
+      const az=lerp(z,.061+.009*cos(beat),e)+.035*arc;
+      const reach=lerp(sqrt(upper*upper+(elbow-.18)**2),.223,e)/sqrt(ax*ax+ay*ay+az*az);
+      const ex=.18+ax*reach,ey=.384+ay*reach,ez=az*reach;
+      const tilt=w*(.261+.436*sweep),lift=lerp(-tip,2.97+.053*cos(beat),w);
+      const radius=.237*cos(tilt);
+      poseArms(s,i,A,ex+(x-elbow)*(1-w)+.237*sin(tilt),ey-radius*cos(lift),ez+radius*sin(lift),
+        ex,ey,ez,lerp(tip-.093,-.26,w));
+      s.rig[limbs[i].palm].rotation.z=-tilt+.194*w*cos(beat);
+      return;
+    }
+    if(s.seat){
+      // As the hips settle, the arms clear the knees before coming to
+      // rest. Leave extra space over the folds of a long gown.
+      const w=s.seat,arc=sin(PI*w),robe=s.design.outfit===3||s.design.outfit===5;
+      const restY=(robe?.222:.11)/s.torsoHeight,restZ=(robe?.316:.225)/s.torsoHeight;
+      poseArms(s,i,A,lerp(x,.113+.008*u,w)+.038*arc,
+        lerp(y-.237*cos(tip),restY+.004*u,w)+.109*arc,
+        lerp(z-.237*sin(tip),restZ+.014*u,w)+.068*arc,
+        lerp(elbow,.237,w),lerp(y,.202,w)+.026*arc,lerp(z,robe?.081:.043,w)+.072*arc,
+        lerp(tip-.093,-1.23,w));
+      return;
+    }
+    poseArms(s,i,A,x,y-.237*cos(tip),z-.237*sin(tip),elbow,y,z,tip-.093);
   }
 
   const actions=new Set(['idle','walk','run','bike','crouch','jump','wave','heart','sit','cheer','photo']);
@@ -1447,6 +1479,7 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
     g.reach=g.length*g.duration*g.lengthScale;
     const a=s.phase*TAU;
     g.drive=-sin(a-.078);
+    g.follow=-sin(a-.41);
     g.step=g.amount*(.48+.52*smooth(pace/1.36))*(1-.47*g.pivot);
     g.power=g.step*(.53+.29*jog+.18*dash);
     return g;
@@ -1478,7 +1511,7 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
       else z=lerp(end-back,start+front,smooth((t-up)/(1-down-up)));
       angle=toe*(1-smooth((t-.191)/.55))+heel*smooth((t-.543)/.304)
         +(.052+.217*jog+.195*dash)*sin(PI*clamp(t/.523))**2;
-      lift=(.064+.08*jog+.046*dash)*Math.pow(sin(PI*t),1.25)*(1+.237*cos(PI*t));
+      lift=(.064+.094*jog+.051*dash)*Math.pow(sin(PI*t),1.25)*(1+(.237+.114*jog)*cos(PI*t));
     }
     const x=u*.094;
     // Lead into the new heading, keeping both knees on their own side.
@@ -1530,7 +1563,7 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
   function electricLoan(){
     return typeof activeCycle!=='undefined'&&activeCycle?.electric?(activeCycle.blue?1:2):0
   }
-  function animate(s,p,t,dt,fresh){
+  function animate(s,p,t,dt,fresh,immediate){
     const r=s.rig,A=actions.has(p.action)?p.action:'idle';
     const {face,features,mood,height,outfit}=s.design;
     const stature=studentDyes.height[height]/165;
@@ -1555,11 +1588,24 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
     }
     if(fresh){
       s.phase=s.seed%1;s.x=p.x;s.z=p.z;s.roll=0;s.steer=0;s.tilt=0;s.turn=0;s.heading=theta;
+      s.raise=s.sitting=s.pedal=0;
     }
     const moved=Math.hypot(p.x-s.x,p.z-s.z);
     const tracked=dt>.001&&moved<max(2,dt*(s.flying?92:17));
     const angular=theta-s.heading,rate=tracked?atan2(sin(angular),cos(angular))/dt:0;
     const speed=tracked?moved/dt:0;
+    // Ease the gesture only on free limbs. New peers, teleports, studio
+    // portraits and hands bound to a desk or a prop need a complete pose.
+    const reset=fresh||!tracked&&dt>0;
+    if(immediate||reset||s.flying||s.fresh||!wave&&A!=='idle'&&A!=='walk'&&A!=='run'){
+      s.raise=wave&&(immediate||!fresh||p.id!=='self')?1:0;
+    }else s.raise=clamp(s.raise+dt*(wave?3.04:-3.86));
+    const greeting=smooth(s.raise);
+    if(sit&&(fresh||s.action!==A))s.onBench=p.activity==='休息'||moved>.095;
+    if(immediate||reset||s.studying||s.fresh||s.flying||!sit&&A!=='idle')s.sitting=sit?1:0;
+    else s.sitting=clamp(s.sitting+dt*(sit?1.96:-2.55));
+    const seat=s.seat=smooth(s.sitting),settle=seat?sin(PI*seat):0;
+    s.pedal=cycle&&!s.electric&&!reset?lerp(s.pedal,smooth(speed/3.1),1-exp(-dt*8.6)):0;
     s.glide=s.flying?lerp(fresh?0:s.glide||0,clamp(speed/19),1-exp(-dt*6.2)):0;
     s.heading=theta;
     s.turn=lerp(s.turn,clamp(rate,-2.84,2.84),1-exp(-dt*10.6));
@@ -1594,40 +1640,51 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
     }
     // Seats and bikes keep their physical dimensions. In those poses the
     // torso carries the height adjustment and the hands target fixed props.
-    s.torsoHeight=sit||cycle?stature:1;
-    s.obj.scale.setScalar(sit||cycle?1:stature);
+    const scale=cycle?1:lerp(stature,1,seat);
+    s.torsoHeight=stature/scale;
+    s.obj.scale.setScalar(scale);
     r[trunk].scale.setScalar(s.torsoHeight);
     s.obj.position.set(p.x,axleHeight,p.z);s.obj.rotation.set(pitch,theta,cycle||s.flying?s.tilt:0,'YXZ');
     if(fresh||s.action!==A){
       s.start=t;s.action=A;
     }
     const age=max(0,t-s.start),time=t+s.seed;
-    const g=stridePose(s,p,A,dt,fresh||(!tracked&&dt>0),tracked?moved:0,stature,cs,sn);
+    const g=stridePose(s,p,A,dt,reset,tracked?moved:0,stature,cs,sn);
     const moving=cycle||!!g;
     if(cycle){
       // Wheel rotation follows distance, including reversing. A rider can stop
       // on a hill for a group photograph without pedalling in place.
-      const d=moved>2?0:moved*sideSpeed/max(.904,cos(pitch));
-      s.phase=(s.phase+1+d/4.83)%1;
+      const d=tracked?moved*sideSpeed/max(.904,cos(pitch)):0;
+      // Change gear on fast straights. The cranks stay below 108 rpm
+      // while the wheels always turn by the actual tyre travel.
+      const ratio=max(4.83,abs(d)/max(.001,dt*1.8));
+      s.phase=(s.phase+1+d/ratio)%1;
       s.roll=(s.roll+d/radius)%TAU;
     }
     s.x=p.x;s.z=p.z;
-    const idle=time*1.87,phase=moving?s.phase*TAU:idle;
+    const idle=time*1.87,phase=moving&&!s.electric?s.phase*TAU:idle;
     const nod=g?lerp(sin(idle),sin(phase),g.amount):sin(phase);
     const bounce=g?lerp(cos(2*idle),cos(2*phase),g.amount):cos(2*phase);
     const breathing=.0046*sin(time*2.78);
-    const bob=s.flying?.018*sin(time*3.46):s.electric?0:cycle?.006*cos(2*phase):cheery?.033*sin(9.4*time):breathing;
+    const bob=s.flying?.018*sin(time*3.46):cycle?.006*s.pedal*bounce:cheery?.033*sin(9.4*time):breathing*(1-seat);
     // The formal pair poses use a taller stance. Anchor the jaw to the
     // collar for each face shape, with both shoes still on the same floor.
     const suitShot=p.costume==='suit',gownShot=p.costume==='gown';
     const hipY=g?lerp(.608+breathing,.586+(.018-.039*g.jog-.009*g.dash)*cos(2*phase),g.step):
-      (s.electric?.793:cycle?.711:crouch?.337:sit?.516:suitShot?.674:.608)+bob;
-    const hipZ=s.electric?-.238:cycle?-.123:crouch?-.119:sit?-.015:0;
-    const lean=s.flying?.355+.582*s.glide:s.electric?.2:cycle?.266:crouch?.45:sit?s.studying?.193:.048:shutter?.086:
-      g?g.amount*(.046+.097*g.jog+.083*g.dash):0;
-    const swing=g?.power||0,twist=g?g.drive*swing:0;
-    const sway=g?cos(phase)*g.step*(.021-.008*g.jog):wave?.018*sin(time*4.1):heart?.018*sin(time*2.95):0;
-    const bodyRoll=-(g?sway*2.13:0)-(cycle||s.flying?0:.017*s.turn)+(wave?.072:heart?.066*sin(time*2.95):.013*sin(time*1.4));
+      (s.electric?.793:cycle?.711:crouch?.337:suitShot?.674:lerp(.608,.516,seat))+bob;
+    const hipZ=s.electric?-.238:cycle?-.123:crouch?-.119:
+      (sit&&s.onBench?.276*(1-smooth((s.sitting-.21)/.79)):.072*settle)-.015*seat;
+    const lean=s.flying?.355+.582*s.glide:s.electric?.2:
+      cycle?.22+s.pedal*(.078+.016*bounce):crouch?.45:s.studying?.193:
+      seat?seat*(.055+.02*sin(time*1.51))+.246*settle:shutter?.086:
+      g?g.amount*(.046+.135*g.jog+.083*g.dash+.023*g.jog*sin(2*phase-.21)):0;
+    const swing=g?.power||0,drive=cycle?s.pedal*sin(phase):0;
+    const twist=g?g.drive*swing*(1+.21*g.jog):cycle?.34*drive+.66*s.steer:0;
+    const sway=g?cos(phase-.095)*g.step*(.026-.01*g.jog):cycle?.013*drive:
+      greeting?.018*greeting*sin(time*4.1):heart?.018*sin(time*2.95):0;
+    s.shift=sway*(g?.72:cycle?.39:0);
+    const bodyRoll=cycle?-.21*s.tilt-.028*drive:
+      -(g?sway*1.89:0)-(s.flying?0:.017*s.turn)+.072*greeting+(heart?.066*sin(time*2.95):.013*sin(time*1.4));
     // Lift the shoulders a little under the veil, leaving the skirt,
     // foot contacts and the distance between the pair untouched.
     const shoulderLift=gownShot?.039:0;
@@ -1638,9 +1695,9 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
       // Gather the long robe over a lap, lift it off both pedals and
       // let it spread along the length of a stride. The waist stays fitted.
       const width=g?1.032+g.amount*(.103+.077*g.jog):s.flying?1.13:cheery||jump||moving||crouch?1.135:1.032;
-      const drape=s.flying?.728:cycle?.421:g?1-g.amount*(.258+.137*g.jog):jump?.59:crouch?.427:sit?.568:1;
+      const drape=s.flying?.728:cycle?.421:g?1-g.amount*(.258+.137*g.jog):jump?.59:crouch?.427:lerp(1,.568,seat);
       const reach=s.flying?1.453:cycle?1.488:g?1.009+g.amount*(.518+.413*g.jog):jump?1.455:crouch?1.173:sit?1:1.009;
-      const swingX=s.flying?.42:cycle?-.732:g?-.032-g.amount*(.006+.069*g.jog):jump?-.395:crouch?-.934:sit?-1.31:cheery?-.175:wave?-.061:-.032;
+      const swingX=s.flying?.42:cycle?-.732:g?-.032-g.amount*(.006+.069*g.jog):jump?-.395:crouch?-.934:cheery?-.175:lerp(-.032,-1.31,seat)-.029*greeting;
       const fold=r[hem];
       fold.position.set(sway*.61,hipY+(crouch?.032:.023),hipZ);
       fold.rotation.set(swingX-.017*twist,twist*.061,bodyRoll*.44);
@@ -1651,7 +1708,7 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
       r[letter].position.set(0,.303,.279);
       r[letter].rotation.set(-.084,0,.017*sin(time*1.58));
     }
-    const angle=wave?.142:heart?.113*sin(time*2.95):cheery?.058*sin(time*9.4):.018*nod;
+    const angle=heart?.113*sin(time*2.95):cheery?.058*sin(time*9.4):lerp(.018*nod,.132+.022*sin(time*4.1),greeting);
     const faceY=[1,1.044,.93,.973][face]*(suitShot?.862:1);
     const headY=suitShot||gownShot?.481+faceY*(face===2?.195:.214):.731;
     r[head].scale.set([1,.946,1.084,1.025][face]*(suitShot?.847:1),faceY,suitShot?.855:1);
@@ -1723,16 +1780,22 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
         fz=-.148-.242*s.glide+.078*u+kick;
         fy=.166+.154*s.glide+.073*u-.435*kick;
         turn=.495+.268*s.glide-.116*u;spread=.117;
-      }else if(sit){
-        fz=.266;spread=.106;
+      }else if(seat){
+        // A bench supplies a new origin. The shoes are already in front
+        // of the seat. For an in-place gesture, step each foot out in turn.
+        const step=sit&&s.onBench?1:smooth((s.sitting-(i?.24:0))/.46);
+        fz=lerp(.024,.288-.032*u,step);spread=.094+.013*step;
+        fy+=.032*sin(PI*step);
       }else if(crouch){
         fz=.034*u;spread=.15;
       }else if(jump){
         fz=u>0?.199:-.188;fy=u>0?.191:.132;turn=u>0?-.179:.383;spread=.145;
       }else if(foot){
         fy+=foot.lift;fz=foot.zLocal;turn=foot.turn;spread=foot.xLocal*u;
-      }else if(wave||cheery){
-        spread=cheery?.151:.115;fz=.018*u;
+      }else if(greeting||cheery){
+        const w=cheery?1:greeting;
+        spread=cheery?.151:.094+.021*w;fz=lerp(.024,.018*u,w);
+        fy+=.014*sin(PI*w);
       }
       if(!cycle&&!jump&&!s.flying){
         const size=s.obj.scale.y;
@@ -1819,6 +1882,7 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
     // few desks. A narrow photo lens still resolves distant accessories.
     const special=preview||staff||typeof activeScene!=='undefined'&&activeScene==='ride'||
       typeof mode!=='undefined'&&(mode?.kind==='camera'||mode?.kind==='wed'||mode?.kind==='dorm');
+    const immediate=special||typeof reduceMotion==='function'&&reduceMotion();
     const saver=!special&&typeof visualOptions!=='undefined'&&visualOptions?.conserve;
     const compact=seen.size>16&&typeof quality==='number'&&quality===0;
     const zoom=camera?.fov?clamp(.567/Math.tan(camera.fov*PI/360),1,2.65):1;
@@ -1873,7 +1937,7 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
       const near=busy?5.8*groupScale:11*zoom,mid=busy?17*groupScale:39*zoom;
       s.lod=preview?previewLOD:d<=priority||d<(near+(s.lod===0?2:0))**2?0:d<(mid+(s.lod===1?4:0))**2?1:2;
       s.pack=!special&&!p.costume&&p.id!=='self'&&s.lod>0;
-      s.obj.visible=true;animate(s,p,t,dt,fresh);
+      s.obj.visible=true;animate(s,p,t,dt,fresh,immediate);
     }
     shadows.visible=shadows.count>0;students.visible=active.size>0;
     if(shadows.visible){

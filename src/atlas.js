@@ -357,7 +357,11 @@ vec3 glassTone(vec3 base,vec3 rd,vec3 n,vec3 p,float st){
  }
  float lit=mix(smoothstep(.365,.629,st),.54+.41*st,coating)*min(1.,uNight+.42*uEvening);
  vec3 lamp=mix(vec3(1.,.754,.47),vec3(.992,.957,.889),smoothstep(.276,.854,fract(st*6.36)));
- bool winter=uSeason>2.5&&uNight>.01;
+ // The original winter cards are fixed at blue hour or later. During
+ // a moving sunset, bring the lamps in gradually instead of switching
+ // every reading-room window to its night material on the same frame.
+ float winterLight=uSeason>2.5?smoothstep(.01,.435,uNight):0.;
+ bool winter=winterLight>.0;
  if(winter){
   vec2 delta=p.xz-uLingxiRoof.xy;
   if(abs(delta.x)<19.&&abs(delta.y)<41.&&vC.a*255.<5.5){
@@ -367,7 +371,7 @@ vec3 glassTone(vec3 base,vec3 rd,vec3 n,vec3 p,float st){
    vec2 slope=vec2(ray.x,rd.y)/max(.21,-ray.y);
    #ifndef PRIMITIVE
    if(abs(q.y+5.421)<.052&&abs(q.x)<10.989&&y>3.88&&y<20.34){
-    return readingGlass(vec2(q.x,y),slope,reflected,fres,dist);
+    return mix(reflected,readingGlass(vec2(q.x,y),slope,reflected,fres,dist),winterLight);
    }
    #endif
    if(q.y>.565&&q.y<.721&&abs(q.x)>18.65&&abs(q.x)<37.81&&y<23.36){
@@ -378,22 +382,22 @@ vec3 glassTone(vec3 base,vec3 rd,vec3 n,vec3 p,float st){
     soft*=.857+.133*st+.084*sin(tier*1.983);
     soft*=.432+.577*smoothstep(.066,.563,bay.z);
     soft*=mix(vec3(1.),vec3(.941,1.02,1.229),smoothstep(.67,.968,bay.z));
-    return mix(soft,reflected,.123+.39*fres);
+    return mix(reflected,mix(soft,reflected,.123+.39*fres),winterLight);
    }
   }
   // Keep the reading hall cooler than the lamps behind the recessed
   // windows. One seed per bay keeps the two sashes and curtains together.
   float warm=smoothstep(.27,.87,fract(st*6.36));
-  lamp=mix(vec3(1.27,.766,.354),vec3(1.17,.941,.719),warm);
-  lamp=mix(lamp,vec3(1.022,1.014,.97),.88*coating);
-  lit=mix(smoothstep(.32,.526,st),.45+.43*st,coating);
-  lit=mix(lit,.787+.19*st,slot);
+  vec3 warmLamp=mix(vec3(1.27,.766,.354),vec3(1.17,.941,.719),warm);
+  lamp=mix(lamp,mix(warmLamp,vec3(1.022,1.014,.97),.88*coating),winterLight);
+  float desk=mix(smoothstep(.32,.526,st),.45+.43*st,coating);
+  lit=mix(lit,mix(desk,.787+.19*st,slot),winterLight);
  }
  vec3 inside=base*vec3(.344,.418,.461)*(.377+.799*st)*(1.-.68*uNight);
- inside+=lamp*lit*((winter?.84:.697)+.233*st);
+ inside+=lamp*lit*(.697+.143*winterLight+.233*st);
  if(lobby){
-  inside=winter?vec3(.691,.474,.279):vec3(.217,.242,.235)*(1.+.51*uNight);
-  lamp=winter?vec3(1.14,.922,.599):vec3(.923,.987,.946);
+  inside=mix(vec3(.217,.242,.235)*(1.+.51*uNight),vec3(.691,.474,.279),winterLight);
+  lamp=mix(vec3(.923,.987,.946),vec3(1.14,.922,.599),winterLight);
   lit=.71;
  }
  if(!atrium&&uReflection<.5&&(detail||lobby)&&dist<84.&&abs(n.y)<.24){
@@ -408,6 +412,16 @@ vec3 glassTone(vec3 base,vec3 rd,vec3 n,vec3 p,float st){
  amount=mix(amount,.946,fres)*(1.-.623*uNight);
  vec3 tint=mix(vec3(.772,.944,1.036),vec3(.793,1.012,1.121),coating);
  vec3 gl=mix(inside,reflected*tint,amount);
+ // A rain film makes the skylight a little stronger on each pane.
+ // Broad diagonal bands are fixed to the glass, never to screen pixels.
+ if(detail&&dist<72.&&uWeather.x>.001&&abs(n.y)<.24){
+  vec2 runoff=vec2(co.x+.034*p.y,co.y);
+  vec2 bead=texture2D(uGrain,runoff*vec2(.17,.007)).gb;
+  float lines=smoothstep(.53,.94,bead.x+.142*bead.y);
+  float wet=uWeather.x*(1.-smoothstep(28.,72.,dist));
+  gl=mix(gl,reflected*vec3(.832,.934,1.),wet*(.08+.137*lines));
+  gl+=uHorizon*(.042*lines*wet);
+ }
  // Full sheets used by street buildings lack separate sash geometry.
  // Inset one dark aluminium rail and glazing seal, at physical scale.
  // Keep the library curtain, multi-bay grid and real transoms untouched.
@@ -429,11 +443,11 @@ vec3 glassTone(vec3 base,vec3 rd,vec3 n,vec3 p,float st){
  if(winter&&lit>.1){
   float depthTint=smoothstep(.21,.86,vUV.y);
   float key=mix(.9,1.09,depthTint);
-  if(vPane>-.01)gl*=mix(1.,key,.63*min(1.,lit));
-  gl+=vec3(.046,.021,.005)*lit*(.78+.22*st);
+  if(vPane>-.01)gl*=mix(1.,key,.63*min(1.,lit)*winterLight);
+  gl+=vec3(.046,.021,.005)*lit*(.78+.22*st)*winterLight;
  }
  float glint=pow(max(0.,dot(ref,uSun)),391.);
  gl+=uDirect*.48*glint*(1.-uNight);
- return gl*(1.-(winter?.165:.688)*slot);
+ return gl*(1.-mix(.688,.165,winterLight)*slot);
 }
 `;

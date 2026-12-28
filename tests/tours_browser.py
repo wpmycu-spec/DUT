@@ -128,7 +128,7 @@ def run(p, errors):
     js("closePage();window.lastVoice=voiceNow;dispatch('tours-jump','main');openPage('trails');void 0")
     check("dom('walkNote').hidden&&!voiceNow")
     click('.tour-ribbon')
-    for w, h in ((320, 568), (390, 844), (740, 360), (844, 390), (1024, 720)):
+    for w, h in ((568, 320), (667, 375), (740, 360), (844, 390), (1024, 720)):
         p.set_viewport_size({'width': w, 'height': h})
         js("""dispatch('page','tours');tickTest();void 0""")
         check("dom('page').scrollWidth<=dom('page').clientWidth")

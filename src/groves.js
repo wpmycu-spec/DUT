@@ -801,9 +801,15 @@ async function createGroves(checkpoint){
   vec3 o=base*(ambient+direct)*(1.-uNight*.73);
   vec3 viewDir=normalize(vP-cameraPosition);
   float trans=max(0.,dot(viewDir,uSun));
-  float glow=trans*trans*trans*blade*(.19+.81*sun)*(1.-uNight);
+  float glow=trans*trans*trans*blade*(.19+.81*sun)*(1.-uNight)*(1.-.79*uWeather.y);
   o+=vec3(.012,.027,.045)*(1.-sun)*(1.-uNight)*(.74+level*.38);
   o+=tint*vec3(.88,.744,.364)*glow*(.46+.34*level);
+  // Soft transmission through thin leaves. The canopy's existing signal
+  // separates woody twigs from blades without another alpha texture.
+  float vein=blade*smoothstep(.32,.9,level)*(.56+.44*pollen);
+  float rim=trans*trans*sun*vein*(1.-uNight);
+  o+=uDirect*vec3(.259,.202,.071)*rim*(.54+.96*uEvening);
+  o=mix(o,o*vec3(.785,.882,.927)+uHorizon*.087*vein,uWeather.x);
   if(uNight>.01&&d<53.&&uLow<.5&&uReflection<.5){
    // The terrain channel uses the same encoding as gradeOf in atlas.js.
    float ground=(texture2D(uOcc,mapUV(vP.xz)).a*255.-64.)/3.;
@@ -1338,14 +1344,18 @@ function canopyPass(pre){
  }
 }
 // The first 360 seeds are shared with the spring flowers, fireflies and
-// autumn leaves. Extra, much smaller flakes only draw in the winter preset.
+// autumn leaves. Reuse the same point buffer for showers and snow.
 const driftCount=360,snowCount=5720;
 let floating;
 function driftVisible(p){
- if(indoor||season===1&&night<=0)return false;
- const fade=smooth((terrain(p.x,p.z)+32-p.y)/10)*(season===1?smooth(3*night):1);
+ const storm=uniforms.uWeather.value.z,summer=season===1&&!storm;
+ if(indoor||summer&&night<=0)return false;
+ const fade=smooth((terrain(p.x,p.z)+32-p.y)/10)*(summer?smooth(3*night):1)*campusWeather.fade;
  if(fade<=0)return false;
- floating.geometry.setDrawRange(0,season===3?(!quality||visualOptions.conserve?1140:quality===1?4160:snowCount):driftCount);
+ const modest=!quality||visualOptions.conserve;
+ const count=storm===2?(modest?1360:quality===1?3180:4920):
+  season===3||storm?(modest?1140:quality===1?4160:snowCount):driftCount;
+ floating.geometry.setDrawRange(0,count);
  // Keep the particles outside each portal visible while the camera
  // enters the covered road. The shader's farthest point is at 18 m.
  const clip=uniforms.uDriftClip.value;
@@ -1370,9 +1380,11 @@ function driftingLeaves(){
   uniform float uTime,uLevel,uSeason;
   varying float tt,phase,nearBlur,lamp;
   uniform vec4 uLampSite[4],uLampTone[4];
-  uniform vec4 uDriftClip;
+  uniform vec4 uDriftClip,uWeather;
+  varying vec2 vFall;
   void main(){
-   bool snow=uSeason>2.5;
+   bool rain=uWeather.z>1.5;
+   bool snow=!rain&&(uWeather.z>.5||uSeason>2.5);
    // Two loose layers of eddies. Light powder drifts down more slowly
    // than the larger, wetter flakes. Leave the original t=0 positions
    // unchanged for the entrance roofs and the tunnel thresholds.
@@ -1380,7 +1392,10 @@ function driftingLeaves(){
    float wind=uTime*(snow?.077*(.66+.52*size+.17*position.x):.049);
    vec3 anchor=cameraPosition;anchor.y=max(anchor.y,4.);
    vec3 p=vec3(position.x*37.+wind*4.8+sin(position.z*111.+wind*7.)*.8,position.y*19.-wind*16.,position.z*37.+wind*1.1);
-   if(snow){
+   if(rain){
+    float speed=uTime*(8.1+3.3*size);
+    p=vec3(position.x*37.+speed*.177+.8*sin(position.z*111.),position.y*19.-speed,position.z*37.+speed*.043);
+   }else if(snow){
     p.x+=.54*sin(.69*uTime)*sin(position.y*11.+wind*2.3);
     p.z+=.38*sin(1.22*uTime)*cos(position.x*17.-wind*5.1);
    }
@@ -1388,7 +1403,7 @@ function driftingLeaves(){
    gl_Position=projectionMatrix*viewMatrix*vec4(p,1.);float d=length(p-cameraPosition);
    nearBlur=1.-smoothstep(.58,2.65,d);
    lamp=0.;
-   if(snow&&uLampTone[0].x>.0){
+   if((snow||rain)&&uLampTone[0].x>.0){
     for(int j=0;j<4;j++){
      vec3 r=uLampSite[j].xyz-p;
      lamp=max(lamp,(1.-smoothstep(1.,24.,dot(r,r)))*smoothstep(-1.,1.,r.y));
@@ -1397,14 +1412,37 @@ function driftingLeaves(){
    float diameter=snow?.014+.024*size*size:.036+position.y*.071;
    gl_PointSize=clamp(uLevel*diameter/max(.25,gl_Position.w),snow?3.8:1.,snow?22.:32.);
    tt=(1.-smoothstep(10.,18.,d))*smoothstep(.24,1.9,d);
+   vFall=vec2(0.,1.);
+   if(rain){
+    // Project the drop velocity, including perspective. The streaks
+    // stay vertical in the world when the camera looks up or turns.
+    vec4 motion=projectionMatrix*viewMatrix*vec4(.177,-1.,.043,0.);
+    vec2 screen=motion.xy-gl_Position.xy*motion.w/max(.25,gl_Position.w);
+    screen*=vec2(projectionMatrix[1][1]/projectionMatrix[0][0],-1.);
+    float span=length(screen);
+    vFall=span>.001?screen/span:vec2(0.,1.);
+    gl_PointSize=clamp((.067+.054*size)*uLevel*span/max(.4,gl_Position.w),4.,27.);
+    tt*=.49+.33*size;
+   }
    if(snow)tt*=(.68+.29*size)*(1.-.61*nearBlur)*(.89+.11*cos(position.y*71.+uTime*2.6));
    phase=uTime*1.7+position.x*321.;
    tt*=uDriftClip.w*smoothstep(-.14,.08,dot(p.xz-cameraPosition.xz,uDriftClip.xy)+uDriftClip.z);
    tt*=smoothstep(-.14,.08,shelterEdge(p));
   }`,`varying float tt,phase,nearBlur,lamp;uniform float uSeason,uNight,uEvening;
+  uniform vec4 uWeather;
+  varying vec2 vFall;
   void main(){
    vec2 p=gl_PointCoord-.5;
-   if(uSeason>2.5){
+   if(uWeather.z>1.5){
+    float along=dot(p,vFall);
+    float across=abs(dot(p,vec2(vFall.y,-vFall.x)));
+    float width=clamp(fwidth(across)*1.12,.043,.24);
+    float drop=(1.-smoothstep(.0,width,across))*(1.-smoothstep(.23,.49,abs(along)));
+    vec3 tint=mix(vec3(.816,.913,1.),vec3(1.,.883,.646),lamp);
+    gl_FragColor=vec4(tint,drop*tt*(.39+.22*along+.21*lamp));
+    return;
+   }
+   if(uSeason>2.5||uWeather.z>.5){
     // A falling crystal makes a short, tilted streak. Defocus the
     // nearest particles instead of drawing hard white disks on the lens.
     p.x+=(.15+.19*sin(phase*.74))*p.y;

@@ -110,6 +110,11 @@ function buildWater(){
   waves+=fine*.482*(texture2D(uGrain,dir*vec2(.014,.061)+vec2(.0009,-.0037)*uTime).gb-.5);
   float shore=1.-texture2D(uAO,mapUV(g)).r;
   waves*=.94-.48*shore+.21*bed.b;
+  if(uWeather.x>.001&&middle>.001){
+   vec2 strike=rainRing(g*1.21);
+   if(uLow<.5)strike+=rainRing(g*1.87+vec2(68.71,3.47))*.63;
+   waves+=strike*uWeather.x*(1.-smoothstep(.028,.154,footprint));
+  }
   float ice=0.,field=0.,dust=0.;
   vec3 plates=vec3(0.); // Shared by winter sampling and the later ice highlight.
   if(uSeason>2.5){
@@ -148,7 +153,7 @@ function buildWater(){
     vec2 offset=vec2(.0018*waves.x,.006+.016*abs(ripple.b));
     vec3 streak=waterHighlight(texture2D(uMirrorMap,clamp(t+offset,.001,.999)).rgb)+
                 waterHighlight(texture2D(uMirrorMap,clamp(t-offset,.001,.999)).rgb);
-    reflected+=streak*(.211+.114*ripple.r)*(1.-ice);
+    reflected+=streak*(.211+.114*ripple.r)*(1.-ice)*smoothstep(.01,.4,uNight);
    }
   }
   if(amount<.999){
@@ -159,7 +164,10 @@ function buildWater(){
   vec3 daytime=mix(vec3(.135,.326,.319),vec3(.221,.344,.233),clamp(.29+bed.x*.61+.46*shore,0.,1.));
   daytime+=.048*bed.g+.023*swell.g;
   vec3 back=mix(daytime,vec3(.035,.094,.145),uNight)*(.71+.31*shadow-.22*shore);
-  if(uSeason>2.5&&uNight>.01)back=mix(vec3(.111,.194,.318),vec3(.033,.072,.141),uNight)*(.72+.28*shadow-.22*shore);
+  if(uSeason>2.5&&uNight>.01){
+   vec3 cool=mix(vec3(.111,.194,.318),vec3(.033,.072,.141),uNight)*(.72+.28*shadow-.22*shore);
+   back=mix(back,cool,smoothstep(.01,.4,uNight));
+  }
   float edge=1.-cosEye;
   float fres=.154+.67*edge*edge*edge;
   if(uSeason>2.5)fres+=.107*(1.-cosEye);
@@ -339,7 +347,7 @@ function updateReflections(force=false){
  return true;
 }
 function resize(force=false){
- const w=max(1,innerWidth),h=max(1,innerHeight);
+ const w=max(1,innerWidth),h=max(1,screenCanvas.clientHeight||innerHeight);
  let dpr=min(devicePixelRatio,quality===0?1:quality===2?2:1.42);
  let px=quality===0?984000:quality===1?2230000:4790000;
  const hardLimit=tinyDevice?1430000:thinDevice?3420000:6200000;
@@ -366,13 +374,14 @@ function prepareCampusView(dt,opts){
  if(season===3&&!indoor&&!winterField.value&&B.winterShore)winterField.value=winterIce(B.winterShore);
  // The street preview can switch season without changing the time.
  if(uniforms.uSeason.value!==season)setLighting(period,sunSlot);
+ if(lightingIndoor!==indoor)lightChanges();
+ campusWeather.update(dt);
  cloudDrift();
  porchLights.update(p);
  setU('uTime',elapsed);setU('uSeason',season);
- if(lightingIndoor!==indoor)lightChanges();
  if(!indoor)detailPlan(p);
  if(!indoor&&night>0)bakeStreetLight();
- let ctx={camera,night,season,x:p.x,z:p.z,h:p.y,indoor,...opts};
+ let ctx={camera,night,season,rain:uniforms.uWeather.value.x,x:p.x,z:p.z,h:p.y,indoor,...opts};
  for(let t of ticks)t(elapsed,dt,ctx);
  floating.visible=driftVisible(p);
  sky.visible=!indoor;

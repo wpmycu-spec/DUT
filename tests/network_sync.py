@@ -120,6 +120,8 @@ def browser(page):
 
 def check(browser,h,modern):
     pause,reached,release=threading.Event(),threading.Event(),threading.Event()
+    delay_leave,left,deliver=threading.Event(),threading.Event(),threading.Event()
+    leaves=[]
     errors,packets,statuses=[],[],[]
 
     class Observe(room.Handler):
@@ -129,7 +131,17 @@ def check(browser,h,modern):
                 del self.headers[room.SYNC]
             super().do_GET()
 
+        def do_POST(self):
+            if self.path.startswith("/leave?") and delay_leave.is_set():
+                delay_leave.clear()
+                left.set()
+                if not deliver.wait(10):
+                    errors.append("timeout waiting to deliver leave")
+            super().do_POST()
+
         def reply(self,code,**options):
+            if self.path.startswith("/leave?"):
+                leaves.append(code)
             if self.path.startswith("/sync?"):
                 statuses.append(code)
                 if code==204 and pause.is_set():
@@ -230,7 +242,30 @@ def check(browser,h,modern):
         assert p.evaluate("net.status().id")==uid
         wait(lambda:other.people.get(uid,{}).get("x")==13)
         print("PASS  Chromium privacy changes, indoor scope changes, stream loss and confirmed full rejoin")
+        # Hold a real keepalive until after the history-cache restore.
+        # Its old sync number must no longer be able to evict this tab.
+        delay_leave.set()
+        p.evaluate("window.dispatchEvent(new PageTransitionEvent('pagehide',{persisted:true}))")
+        assert left.wait(4) and p.evaluate("net.status().waiting")
+        p.evaluate("""me.x=17;step();
+            window.dispatchEvent(new PageTransitionEvent('pageshow',{persisted:true}))""")
+        p.wait_for_function("net.status().online&&net.social().total===2",timeout=8000)
+        wait(lambda:other.people.get(uid,{}).get("x")==17)
+        restored=h.peers[pid]
+        deliver.set()
+        wait(lambda:leaves)
+        assert leaves==[412] and h.peers.get(pid) is restored
+        p.context.set_offline(True)
+        p.wait_for_function("!navigator.onLine&&net.status().waiting")
+        p.evaluate("me.x=18;step();me.x=19;step()")
+        p.context.set_offline(False)
+        p.wait_for_function("net.status().online&&net.social().total===2",timeout=8000)
+        wait(lambda:other.people.get(uid,{}).get("x")==19)
+        assert len(h.peers)==2 and h.peers[pid].uid==uid
+        assert isinstance(packets[-1][0],dict) and packets[-1][0]["x"]==19
+        print("PASS  delayed leave rejected after page restore, network returns with one identity and latest pose")
     finally:
+        deliver.set()
         release.set()
         p.close()
         other.close()

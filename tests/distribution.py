@@ -109,8 +109,28 @@ def test():
         game = p.read_bytes()
         assert game == p2.read_bytes() and archive.read_bytes() == archive2.read_bytes()
         checksums = (p.parent / 'SHA256SUMS.txt').read_text(encoding='utf-8')
-        for item in (p, archive):
+        web = p.parent / release.WEB
+        assert web.read_bytes() == (p2.parent / release.WEB).read_bytes()
+        for item in (p, archive, web):
             assert sha256(item.read_bytes()).hexdigest()+'  '+item.name in checksums
+        with ZipFile(web) as site:
+            assert set(site.namelist()) == {'index.html', 'campus-offline.webmanifest',
+                                           'campus-180.png', 'campus-192.png', 'campus-512.png'}
+            assert b'name="campus-install" content="static"' in site.read('index.html')
+            manifest = json.loads(site.read('campus-offline.webmanifest'))
+            assert 'id' not in manifest and manifest['scope'] == manifest['start_url'] == './'
+            assert (manifest['display'],manifest['orientation']) == ('standalone','landscape')
+            assert {i['src']:i['sizes'] for i in manifest['icons']} == {
+                './campus-192.png':'192x192','./campus-512.png':'512x512'}
+            for size in (180,192,512):
+                icon = site.read(f'campus-{size}.png')
+                assert icon[:8] == b'\x89PNG\r\n\x1a\n' and icon[12:16] == b'IHDR'
+                assert icon[16:24] == size.to_bytes(4,'big') * 2
+        # The title's input handler must be reachable without sending
+        # the rest of the album first, even in the single-file build.
+        pictures = re.findall(rb'<picture\b.*?</picture>',game.split(b'id="flurries"',1)[0],re.S)
+        assert len(pictures) > 1 and b'fetchpriority="high"' in pictures[0]
+        assert sum(p.count(b'data:image/') for p in pictures) == 1
         html = game.decode('utf-8')
         dataset = re.search(r'id="campus-data">(.*?)</script>',html,re.S).group(1)
         assert json.loads(dataset) == json.loads((root/'assets/world.json').read_bytes())

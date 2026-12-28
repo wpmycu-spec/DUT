@@ -30,6 +30,7 @@ function toast(msg,icon='hint',time=2720,photoPeer=''){
   for(const note of root.querySelectorAll('.notice:not(.cover-luck,[data-photo-peer])'))note.remove()
  }
  line.className='notice';line.innerHTML=ico(icon,18)+'<span>'+esc(msg)+'</span>';root.append(line);
+ if(!panelKey&&activeScene==='walk'&&['eye','run','bike','flag','pin'].includes(icon))line.dataset.walk='1';
  while(root.children.length>3)root.firstElementChild.remove();
  setTimeout(()=>{line.classList.add('leave');setTimeout(()=>line.remove(),420)},time)
 }
@@ -46,8 +47,8 @@ function guideBrief(k,always=false){
  if(!profile.showTips||displayOff||!dom('walkNote').hidden||!always&&profile.tipRead.includes(k))return;
  const hints={
  welcome:touched?'推摇杆移动，滑动看四周。':profile.dynamicLook?'WASD 走路，点击画面环顾\nEsc 释放鼠标\nM 地图与导览　T 校园任务':'WASD 走路，拖动鼠标环顾\nM 地图与导览　T 校园任务',
- fly:touched?'用摇杆移动，按箭头升降。再点落地就能回到地面。':'空格上升，C 下降。'+(profile.toggleRun?'点按 Shift 切换加速':'按住 Shift 加速')+'，F 落地。',
- bike:touched?'用摇杆转向，按住刹车。点下方「下车」回到步行。':'按 W 蹬车，A D 转向。下坡前按住空格刹车，按 B 下车。',
+ fly:touched?'用摇杆移动，按箭头升降。再点落地就能回到地面。':'空格上升，C 下降。点按 Shift 切换加速，F 落地。',
+ bike:touched?'摇杆转向，长按刹车。在动作菜单里下车。':'按 W 蹬车，A D 转向。下坡前按住空格刹车，按 B 下车。',
  room:touched?'靠近感兴趣的地方，点屏幕下方的提示。':'按 E 互动，靠近门口可以出门。也可以按 R 直接回到室外。',
  minimal:touched?'轻点右上角眼睛图标恢复界面。':'按 H 恢复界面，Esc 可以释放鼠标。',
  fps:'鼠标已接管视角，按 Esc 释放。按 M 打开地图，按 T 领校园任务。',
@@ -147,7 +148,9 @@ function pageMarkup(key){
 }
 function openPage(key,opts={}){
  if(activeScene!=='walk'||creator||!key)return;
+ mobileHUD.close();
  if(!panelKey){
+  for(const el of dom('messages').querySelectorAll('[data-walk]'))el.remove();
   previousFocus=document.activeElement;
   // After a pointer click, Space belongs to jumping / braking / flight.
   // Retain a button only when keyboard navigation gave it visible focus.
@@ -198,14 +201,6 @@ function setImmersive(on){
   dom('tutorial').hidden=true;dom('landmark').hidden=true;updateHUD(true)
  }
 }
-function toggleHudHeader(){
- const folded=dom('hud').classList.toggle('header-folded');
- const button=dom('toggleHudHeader');
- button.title=folded?'展开顶部工具栏':'收起顶部工具栏';
- button.setAttribute('aria-label',button.title);
- button.setAttribute('aria-expanded',String(!folded));
- if(!folded)miniRefresh=0;
-}
 // Keep the pressed element, pointer capture and keyboard focus through peer
 // updates and resizes. Only the row whose available actions changed remounts.
 const toolMarkup=new Map();
@@ -222,18 +217,21 @@ function renderTools(){
  if(!tutorial.hidden&&((tutorial.dataset.hint==='bike'&&!p.bike)||(tutorial.dataset.hint==='fly'&&!p.fly)||
    (tutorial.dataset.hint==='welcome'&&(p.bike||p.fly))))tutorial.hidden=true;
  const onlineCount=displayOnlineCount(a,net.social());
- const staff=a.online?(home&&innerWidth>660?'主世界 ':'')+onlineCount:
+ const staff=a.online?(!touched&&home&&innerWidth>660?'主世界 ':'')+onlineCount:
   a.waiting?'断网':a.state==='retrying'?'重连':a.state==='connecting'?'连接中':a.state==='error'?'未连接':home?'单人':'联机';
- const first=compactBtn('online','','people','O','peopleCount'+(a.online?' live':''));
- const title=touched?'手册':'校园手册';
+ const first=compactBtn('online','','people','O','peopleCount');
  // Keep weather and settings mounted across player-count and travel updates.
  // A live refresh must not interrupt a tap or steal the keyboard focus.
  const actions=dom('utilityActions');
- const rebuilt=paintTools('utilityActions',first+(a.online?compactBtn('chat','聊天','chat','↵','chat-quick'):'')+
-  compactBtn('camera','拍照','camera','P','photo-quick')+
-  compactBtn('page',title,'book','J','journal','profile')+
-  compactBtn('immersive','沉浸','eye','H','circle-icon'));
+ const book=compactBtn('handbook','手册','book','J','journal');
+ const eye=compactBtn('immersive','沉浸','eye','H','circle-icon');
+ const install=campusCopy.canInstall?compactBtn('offlineInstall','添加到桌面','phone','','install-game'):'';
+ const rebuilt=paintTools('utilityActions',first+(touched?
+  '<div class="tool-tray">'+book+eye+mobileHUD.fullButton()+install+'</div>':
+  (a.online?compactBtn('chat','聊天','chat','↵','chat-quick'):'')+
+  compactBtn('camera','拍照','camera','P','photo-quick')+book+eye+install));
  const peers=actions.firstElementChild;
+ peers.classList.toggle('live',a.online);
  const label=peers.querySelector('span');
  if(label.textContent!==String(staff))label.textContent=staff;
  const status=a.online?(home?'主世界':'房间')+' · '+onlineCount+' 人在线':a.message;
@@ -255,11 +253,19 @@ function renderTools(){
  if(!p.fly&&!p.bike)items.push(['gestures','动作','wave','X','']);
  items.push(['camera','拍照','camera','P','mobile-camera']);
  paintTools('actionbar',items.map(row=>compactBtn(...row)).join(''));
- let extra=compactBtn('sprint',sprintLock?'减速':'加速','run','',sprintLock?'lit':'');
+ // A speed toggle can fire while the other thumb is holding a brake or
+ // a flight key. Change pressed state in place, not the row of controls.
+ let extra=compactBtn('sprint',p.bike||p.fly?'加速':'奔跑','run');
  if(p.fly)extra+=compactBtn('hold','上升','up','','','Space')+compactBtn('hold','下降','down','','','KeyC');
- else if(p.bike)extra+=compactBtn('hold','刹车','down','','','Space');
- else extra+=compactBtn('hop','跳跃','up');
+ else if(p.bike)extra+=compactBtn('hold','刹车','brake','','','Space');
+ else extra+=compactBtn('hop','跳跃','jump');
  paintTools('touchExtra',extra);
+ const sprint=dom('touchExtra').firstElementChild;
+ if(sprint.getAttribute('aria-pressed')!==String(sprintLock)){
+  sprint.classList.toggle('lit',sprintLock);
+  sprint.setAttribute('aria-pressed',String(sprintLock));
+  sprint.title=p.bike||p.fly?(sprintLock?'恢复常速':'加速'):(sprintLock?'切换为步行':'切换为奔跑')
+ }
  // Keep the legend mounted for the entire ride, including subsequent trips.
  // Real key labels come from the same bindings as the input router.
  const travel=dom('travel');
@@ -281,13 +287,25 @@ function renderTools(){
  const hud=dom('hud');hud.classList.toggle('immersive',displayOff);hud.classList.toggle('isRiding',p.bike);hud.classList.toggle('isTouch',touched);
  hud.classList.toggle('isInside',!!indoor);
  hud.classList.toggle('isLeft',profile.boolLeft);
+ mobileHUD.sync();
  dom('reticle').hidden=!profile.showReticle;
  dom('fpsCounter').hidden=!profile.statsView;
  dom('backUI').hidden=!displayOff;dom('minimap').hidden=!!indoor||!profile.showCompass;
- const weather=dom('weather'),sky=seasons[season]+' · '+(schoolLight[sunSlot]?.label||periods[period]);
- if(weather.textContent!==sky){
-  weather.innerHTML=ico(period===0?'sun':period===3?'moon':'dusk',19)+'<span>'+esc(sky)+'</span>'+ico('right',13);
-  weather.title='天气 · 切换季节、天色和校园取景地';
+ updateSkyButton()
+}
+function updateSkyButton(){
+ const weather=dom('weather'),clock=campusWeather.timeText();
+ const sky=seasons[season]+' · '+(clock||schoolLight[sunSlot]?.label||periods[period]);
+ const icon=campusWeather.icon||(clock?night>.71?'moon':campusWeather.clock==='sunrise'?'sunrise':night>.1?'dusk':'sun':
+  period===0?'sun':period===3?'moon':'dusk');
+ if(weather.textContent!==sky||weather.dataset.iconName!==icon||weather.dataset.sky!==campusWeather.weather){
+  if(weather.dataset.iconName!==icon){
+   weather.innerHTML=ico(icon,19)+'<span></span>'+ico('right',13);
+   weather.dataset.iconName=icon
+  }
+  weather.dataset.sky=campusWeather.weather;
+  weather.querySelector('span').textContent=sky;
+  weather.title=campusWeather.skyNames[campusWeather.weather]+' · 切换季节、天气和光线';
   weather.setAttribute('aria-label',sky+'，'+weather.title)
  }
 }
@@ -297,8 +315,10 @@ function updateHUD(force=false){
  if(!force&&now<hudRefresh)return;
  hudRefresh=now+140;
  modulesUI.day.updateLight();
+ walkRecovery.remember();
  const a=net.status(),tag=[a.count,a.state,a.waiting,net.social().total,net.social().presenceCount,indoor,p.bike,p.fly,p.third,sprintLock,period,sunSlot,season,displayOff,profile.showCompass].join('|');
  if(force||overlayStamp!==tag){renderTools();overlayStamp=tag}
+ else if(campusWeather.clock==='auto'||campusWeather.weather==='auto')updateSkyButton();
  if(!indoor&&!p.fly){
   const near=closestStop(p.x,p.z);
   if(near.d<visitRadius(near.s)&&abs(p.floor-floorAt(near.s.x,near.s.z))<2.87){
@@ -310,8 +330,7 @@ function updateHUD(force=false){
  put('loc',indoor?interiorName():locateName(p.x,p.z));
  scanActivities();routeUpdate();modulesUI.day.hud();toursUI.hud();
  if(force||now>miniRefresh){
-  const covered=touched&&(nowChatting||dom('hud').classList.contains('header-folded')||
-    (!dom('tutorial').hidden&&dom('objective').hidden));
+  const covered=touched&&nowChatting;
   if(!covered){miniRefresh=now+225;paintMini()}
  }
  if(p.fly)put('travel','离地 '+round(p.y-terrain(p.x,p.z))+' m');

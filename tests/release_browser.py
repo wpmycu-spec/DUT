@@ -42,7 +42,7 @@ def main():
         browser = (view.launch(driver, 'soft' if arg.soft else 'native') if arg.engine=='chromium'
                    else driver.webkit.launch(headless=True,executable_path=driver.webkit.executable_path))
         print('Browser',arg.engine,browser.version,flush=True)
-        w, h = (390, 844) if arg.touch else (972, 605)
+        w, h = (844, 390) if arg.touch else (972, 605)
         errors, arrivals = [], []
         page = browser.new_page(viewport={'width': w, 'height': h}, is_mobile=arg.touch,
                                 has_touch=arg.touch, accept_downloads=True)
@@ -134,7 +134,9 @@ def main():
             shot('05-first-view')
             assert save()['arrived']
             if arg.touch:
+                click('#quickMenu')
                 click('#actionbar [data-act=angle]')
+                click('#quickMenu')
                 click('#actionbar [data-act=bike]')
             else:
                 page.keyboard.press('v')
@@ -142,7 +144,7 @@ def main():
             page.wait_for_selector('#hud.isRiding')
             assert save()['third'] and save()['rides'] >= 1
             shot('06-bike')
-            click('#place')
+            click('#minimap' if arg.touch else '#place')
             page.wait_for_selector('#placeQuery')
             page.fill('#placeQuery', '彩虹桥')
             page.locator('#placeList [data-act=place]').first.wait_for()

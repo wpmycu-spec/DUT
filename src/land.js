@@ -19,6 +19,23 @@ reg('uLocalPlan',closeTex);reg('uPlanCenter',closeCentre);
 // the local plan's alpha, with the same 24 m update and edge fade as the
 // colour. The metre-resolution world map still supplies broad shadows.
 let pavingContactStamp;
+// Keep small contacts in the 24 m tiles that actually touch them. Lamp
+// bases aren't obstacles, and a seat's walk barrier misses all four shoes.
+// The same feathered stamp works on grass, bare paving and snow.
+const groundShadeTiles=new Map();
+function groundShade(x,z,rx,rz,angle,alpha){
+ if(tinyDevice||x>3800)return;
+ const c=cos(angle),s=sin(angle),r=max(rx,rz);
+ const item=[c*rx,-s*rx,s*rz,c*rz,x,z,alpha];
+ for(let i=floor((x-r)/24);i<=floor((x+r)/24);i++){
+  for(let j=floor((z-r)/24);j<=floor((z+r)/24);j++){
+   const key=i*10000+j;
+   let tile=groundShadeTiles.get(key);
+   if(!tile)groundShadeTiles.set(key,tile=[]);
+   tile.push(item)
+  }
+ }
+}
 function groundContacts(ctx,cx,cz){
  const extent=13.2;
  if(!pavingContactStamp){
@@ -50,6 +67,12 @@ function groundContacts(ctx,cx,cz){
     }
    }
   }
+ }
+ const tile=groundShadeTiles.get(floor(cx/24)*10000+floor(cz/24));
+ if(tile)for(const [a,b,c,d,x,z,alpha] of tile){
+  ctx.save();ctx.transform(a,b,c,d,x,z);
+  ctx.globalAlpha=alpha;ctx.drawImage(pavingContactStamp,-1,-1,2,2);
+  ctx.restore()
  }
  ctx.restore()
 }
@@ -138,11 +161,11 @@ function projected(c){
  ctx.setTransform(c.width/2560,0,0,c.height/2200,1500*c.width/2560,1360*c.height/2200);
  return ctx
 }
-function stamp(ctx,p,c,w=0,square=false,lane){
+function stamp(ctx,p,c,w=0,square=false,lane,mapType){
  if(!p||p.length<2)return;
  if(recordPlan){
   const v=bounds(p),pad=w*.5;
-  pavement.add({p,c,w,square,lane,l:v.l-pad,r:v.r+pad,t:v.t-pad,b:v.b+pad},p,50+pad);
+  pavement.add({p,c,w,square,lane,mapType,l:v.l-pad,r:v.r+pad,t:v.t-pad,b:v.b+pad},p,50+pad);
  }
  ctx.beginPath();ctx.moveTo(...p[0]);
  for(let i=1;i<p.length;i++)ctx.lineTo(...p[i]);
@@ -177,7 +200,7 @@ async function createLand(checkpoint){
  let n=0;
  for(let a of groundPaint){
   if(checkpoint&&!(++n%896))await checkpoint(.21+.18*n/groundPaint.length);
-  stamp(ctx,a.p,surfaceColors[a.type]||surfaceColors.paving,a.w,false,a.lane)
+  stamp(ctx,a.p,surfaceColors[a.type]||surfaceColors.paving,a.w,false,a.lane,a.type)
  }
  recordPlan=false;
  const tex=canvasTex(basePlan,false,6);setU('uSurface',tex);
@@ -613,6 +636,7 @@ function makeGroundMaterial(winter){
    base=mix(base,grass,grassy);
   }
   float asphalt=(1.-smoothstep(.478,.551,base.r))*step(.01,base.b-base.r)*(1.-grassy);
+  float paver=0.;
   if(grassy<.9){
    // Mortar lines disappear in the distance. Only cut stone and brick receive a joint grid.
    float red=base.r-base.g;
@@ -621,7 +645,7 @@ function makeGroundMaterial(winter){
    // The brick-red rubber running lanes are continuous. A mortar grid
    // here made the lakeside jogging track look like another tiled path.
    float rubber=smoothstep(.26,.358,red)*(1.-smoothstep(.39,.48,base.g));
-   float paver=smoothstep(.51,.675,base.r)*(1.-smoothstep(.8,.88,base.r))*(1.-rubber);
+   paver=smoothstep(.51,.675,base.r)*(1.-smoothstep(.8,.88,base.r))*(1.-rubber);
    vec2 tiles=g*vec2(1.28,1.92),joint=vec2(.007,.012);
    float shade=.067,depth=.175;
    bool courtTile=false;
@@ -945,6 +969,20 @@ function makeGroundMaterial(winter){
    float hl=pow(max(0.,dot(reflect(normalize(vP-cameraPosition),n),uSun)),24.);
    c+=uDirect*.106*hl*sh*asphalt*(.86+.46*grit.y);
   }
+  if(uWeather.x>.001&&uReflection<.5){
+   vec3 ray=normalize(vP-cameraPosition);
+   float wet=uWeather.x*(1.-grassy)*smoothstep(-.33,.09,shelterEdge(vP));
+   float wetMask=smoothstep(-.29,.15,.62*f2+.52*soilPatch+.21*speckle+.24*grit.g);
+   float film=wet*clamp(.29+.65*asphalt+.49*paver,.0,1.)*(.49+.51*wetMask);
+   float grazing=1.-clamp(dot(n,-ray),.0,1.);
+   vec3 sheen=mix(uZenith,uHorizon,.41+.48*grazing)*(.53+.46*ao);
+   c=mix(c*(1.-.24*wet),sheen,film*(.043+.41*grazing*grazing));
+   if(d<13.&&uLow<.5){
+    vec2 ring=rainRing(g*1.73);
+    c+=sheen*abs(ring.x+.84*ring.y)*film*(1.-smoothstep(6.,13.,d))*.31;
+   }
+   melt=max(melt,film);
+  }
   if(uNight>.0){
    vec3 glow=pavementLight(vP,0.);
    c+=vec3(.021,.015,.007)*(1.-grassy)*uNight;
@@ -967,7 +1005,7 @@ function makeGroundMaterial(winter){
      sheen=mix(sheen,afterglow,.48*ao);
     }
     c=mix(c,sheen,film*(.051+.46*graze*graze*graze));
-    if(uLow<.5&&uSeason>2.5){
+    if(uLow<.5&&(uSeason>2.5||uWeather.x>.001)){
      vec3 gleam=reflectedLamps(g,d,grit,soilPatch);
      c+=lampSpill(gleam)*melt*(.54+.52*breaks)*(.37+.415*graze);
     }

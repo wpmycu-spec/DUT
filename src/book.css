@@ -24,6 +24,12 @@ body:has(#panel:not([hidden])) #chatLine,body:has(#panel:not([hidden])) #tutoria
 .page-heading{margin-bottom:24px;padding-right:41px;min-height:56px}
 .page-heading>div>small{display:block;color:var(--dim);letter-spacing:.11em;margin-bottom:4px}
 .page-heading>button{max-width:48%}
+.settings-tools{flex-wrap:wrap;justify-content:flex-end;gap:7px}
+.settings-tools button{white-space:nowrap;min-height:40px}
+@media(max-width:550px){
+ .sheet-settings .page-heading{flex-wrap:wrap;gap:6px}
+ .settings-tools .small{padding:7px 10px;font-size:13px}
+}
 .end{justify-content:flex-end}
 .center{justify-content:center}
 .chapter{margin:23px 0 13px}
@@ -204,6 +210,7 @@ body:has(#panel:not([hidden])) #chatLine,body:has(#panel:not([hidden])) #tutoria
 #selection p{color:var(--dim);margin:5px 0 12px;font-size:13px}
 #selection small{white-space:nowrap}
 #selection .row{gap:6px}
+#selection [data-act=placeInfo]{display:none}
 #selection .small{letter-spacing:.02em;padding:6px 12px}
 @media(max-width:1000px){
  #book{width:97vw;grid-template-columns:152px minmax(0,1fr);height:96vh;border-radius:20px}
@@ -335,10 +342,23 @@ body:has(#panel:not([hidden])) #chatLine,body:has(#panel:not([hidden])) #tutoria
 }
 /* Keep a scrollable list and an unobstructed map when a phone rotates. */
 @media(min-width:460px) and (max-height:490px){
+ #selection{
+  display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:3px 6px;
+  max-width:none;max-height:65%;overflow:auto;overscroll-behavior:contain;padding:6px 10px
+ }
+ #selection>.spread{justify-content:flex-start;gap:7px}
+ #selection [data-act=placeInfo]{display:flex;width:34px;height:34px;background:#daebe7;border-radius:50%;flex:none}
+ #selection [data-act=placeInfo] .ico{transform:rotate(90deg)}
+ #selection [data-act=placeInfo][aria-expanded=true] .ico{transform:rotate(-90deg)}
+ #selection p{display:none}
+ #selection.more p{order:2;display:block;width:100%;margin:4px 0}
+ #selection .row{margin:0;gap:4px}
+ #page #selection .small{min-height:35px}
  .map-wrap{grid-template-columns:clamp(194px,37vw,230px) minmax(0,1fr);grid-template-rows:minmax(0,1fr);padding:0 env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)}
  .map-wrap .chart{grid-row:auto}
  .map-wrap aside{grid-template-columns:minmax(0,1fr);padding-bottom:0}
  .zoomers{display:flex;top:7px}
+ .zoomers button{width:37px;height:37px}
  #placeTabs{flex-wrap:nowrap;overflow:auto;touch-action:pan-x;scrollbar-width:none}
  #placeTabs button{flex-shrink:0}
  #page .map-wrap aside h2{font-size:16px;gap:5px}
@@ -560,3 +580,23 @@ body.reduced .view-card img{transition:none;transform:none}
  #page.sheet-weather .view-legend{left:2px;right:2px;bottom:7px;text-align:center}
  #page.sheet-weather .view-legend strong{font-size:clamp(12px,3.25vw,14px);white-space:normal;text-wrap:balance}
 }
+
+/* Let players change the weather with two taps, including on short screens. */
+.climate{margin:4px 0 14px;padding:14px;border-radius:17px;background:#e8edeb}
+.sky-options{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:6px}
+.sky-options+.sky-options{grid-template-columns:repeat(4,minmax(0,1fr));margin-top:7px}
+.sky-options button{
+ min-height:44px;padding:6px 3px;border-radius:11px;color:#244359;
+ font-size:14px;font-weight:550;background:#fffcf6
+}
+.sky-options button:hover{background:#f7e5c6}
+.sky-options button[aria-pressed=true]{background:#173b55;color:#fff4d7}
+.sky-options button[aria-pressed=true] .ico{color:#ffcf7e}
+.climate p{color:#425c6a;font-size:13px;margin:10px 4px 0}
+@media(max-width:750px),(max-height:480px){
+ .climate{padding:8px}
+ .climate p{font-size:12px;margin-top:6px}
+ .sky-options button{gap:4px;font-size:13px}
+ .sky-options .ico{width:16px;height:16px}
+}
+@media(max-width:585px){.sky-options button{flex-direction:column;font-size:12px}}

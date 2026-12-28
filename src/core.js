@@ -137,7 +137,9 @@ const groundBounds={west:-1238,east:740,north:-1168,south:612};
 function southLimit(x,base=groundBounds.south){
  return max(base,min(657,612+.645*(x-383),657-1.28*(x-484)))
 }
-function passable(x,z,r=.32,fromY=Infinity){
+// Lift is the height of the feet above the current path. Keep it separate
+// from fromY, which selects a deck and is also used by spawns and routes.
+function passable(x,z,r=.32,fromY=Infinity,lift=0,canCross=null){
  if(!Number.isFinite(x+z))return false;
  if(x< -580&&x> -815&&z< -17&&z> -670&&typeof boyuanTube!=='undefined'){
   const lower=boyuanTube.probe(x,z,fromY,r);
@@ -147,7 +149,8 @@ function passable(x,z,r=.32,fromY=Infinity){
  for(const it of solids.at(x,z)){
   if(it.underpass&&fromY>=it.h)continue;
   if(it.clearance&&it.h-fromY>2&&it.h-terrain(x,z)>2.5)continue;
-  if(contains2(it,x,z,r))return false;
+  if(!contains2(it,x,z,r))continue;
+  if(!(it.hurdle&&lift>=it.hurdle)||canCross&&!canCross(it,x,z,r))return false;
  }
  for(let it of waters.at(x,z))if(contains2(it,x,z,r*.78)&&floorAt(x,z,fromY)<it.h+.015)return false;
  return true;
@@ -167,7 +170,7 @@ const hemi=new T.HemisphereLight('#fff7ed','#ced1d1',1.86),sunLamp=new T.Directi
 scene.add(hemi,sunLamp);
 // The root stays at the origin. Descendants manage their own updates.
 scene.matrixAutoUpdate=false;
-const MM={stone:0,brick:1,wood:2,metal:3,roof:4,glass:5,lit:6,flat:7,leaf:8,track:9,lawn:10,white:11,bark:12,petal:13,shingle:14,plane:15,cedar:16,atrium:17,tile:18,soldier:19,evergreen:30,summerBloom:31,walkBrick:32,walkStone:33,granite:34,hydrangea:35,bronze:36,gardenWalk:37,tunnel:38};
+const MM={stone:0,brick:1,wood:2,metal:3,roof:4,glass:5,lit:6,flat:7,leaf:8,track:9,lawn:10,white:11,bark:12,petal:13,shingle:14,plane:15,cedar:16,atrium:17,tile:18,soldier:19,evergreen:30,summerBloom:31,walkBrick:32,walkStone:33,granite:34,hydrangea:35,bronze:36,gardenWalk:37,tunnel:38,ashlar:39};
 const palette=new Map();
 function rgb(c){
  if(palette.has(c))return palette.get(c);
@@ -332,12 +335,16 @@ class Builder{
  sign(x,y,z,w,h,text,fg='#ffffff',bg=null,yaw=0,style='sans'){
   let [u,v]=this.pt(x,z);signs.push({x:u,y:y+this.y,z:v,w,h,text:String(text),fg,bg,a:yaw+this.a,style})
  }
- block(x,z,w,d,a=0){this.barrier(rectAt(x,z,w,d,a))}
- barrier(p){
+ block(x,z,w,d,a=0,hurdle=0){this.barrier(rectAt(x,z,w,d,a),hurdle)}
+ barrier(p,hurdle=0){
   // Both grids use the very same static footprint with different search
   // margins. Elevated railings below retain separate clearance records.
   const q=this.coords(p),item=markPoly(solids,q);
-  if(item)reserved.add(item,q,7,item)
+  if(!item)return;
+  // Only explicitly measured low objects may be cleared. Never infer
+  // height from a narrow footprint (trunks, bridge edges, walls).
+  if(hurdle>0&&hurdle<=.75)item.hurdle=hurdle;
+  reserved.add(item,q,7,item)
  }
  clear(x,z,w,d,a=0){markPoly(reserved,this.coords(rectAt(x,z,w,d,a)))}
  step(x,z,w,d,y,a=0){markPoly(walkable,this.coords(rectAt(x,z,w,d,a)),y+this.y)}
@@ -380,25 +387,102 @@ function dropTree(x,z,h,type,form){
  planting.add(tree,[[x,z]],7);
  if(h>4.7){const r=clamp(h*.014,.085,.27);markPoly(solids,rectAt(x,z,r*1.53,r*1.53))}
 }
-function buildLamp(b,h){
- const c='#394c50',w=h/4.3;
- b.cyl(0,.13,0,.19,.25,.26,c,8,'metal');b.cyl(0,.47,0,.084,.145,.56,c,9,'metal');
- b.cyl(0,h*.49,0,.052,.081,h*.91,c,8,'metal');
- for(let s of [-1,1]){
-  b.rod([0,h-.64*w,0],[s*.385*w,h-.32*w,0],.036,c);
-  b.cyl(s*.385*w,h-.3*w,0,.092,.072,.1,c,9);
-  b.oval(s*.385*w,h-.102*w,0,.15*w,.177*w,.15*w,'#fff8dc','lit');
+// A pair of opal lanterns and a single casting, in metres at the standard
+// 4.30 m height. Share the indexed profiles across the whole campus. Each
+// level keeps the globes seated in their cups and the arms on the column.
+function lampTemplate(glass,level){
+ const p=[],normal=[],idx=[],segments=[10,8,6,5][level];
+ function lathe(x,profile){
+  const part=new T.LatheGeometry(profile.map(([r,y])=>new T.Vector2(r,y)),segments);
+  const first=p.length/3,pos=part.attributes.position.array;
+  for(let i=0;i<pos.length;i+=3)p.push(pos[i]+x,pos[i+1],pos[i+2]);
+  normal.push(...part.attributes.normal.array);
+  for(const i of part.index.array)idx.push(first+i);
  }
- b.light(0,h-.13,0,1.7*w,'#ffe2aa');
+ // The swept iron arms turn upwards at both sockets. A narrow second
+ // brace shares their end points but leaves an open arch between them.
+ function arm(s,brace){
+  const steps=brace?4:[5,3,2,1][level],n=brace?4:level<2?6:4;
+  const r=brace?.014:.034;
+  for(let i=0;i<=steps;i++){
+   const t=i/steps,bow=brace?-.135:.075,dy=brace?.62:.394;
+   const x=.385*t,y=3.984-dy*(1-t)+bow*t*(1-t);
+   const a=atan2(dy+bow*(1-2*t),.385),u=-sin(a),v=cos(a);
+   const base=p.length/3;
+   for(let j=0;j<n;j++){
+    const angle=j*TAU/n,cs=cos(angle),sn=sin(angle);
+    p.push(s*(x+r*u*cs),y+r*v*cs,r*sn);
+    normal.push(s*u*cs,v*cs,sn);
+    if(!i)continue;
+    const k=base+j,l=base+(j+1)%n;
+    if(s>0)idx.push(k-n,l-n,k,k,l-n,l);
+    else idx.push(k-n,k,l-n,k,l,l-n);
+   }
+  }
+ }
+ if(!glass){
+  const foot=level===0?[[.247,-.087],[.247,.068],[.221,.098],[.201,.224],[.213,.241],[.207,.269],
+   [.151,.282],[.121,.365],[.104,.625],[.124,.666],[.122,.719],[.076,.772]]:
+   level===1?[[.247,-.087],[.214,.24],[.136,.287],[.107,.681],[.076,.775]]:
+   [[.247,-.087],[.16,.291],[.077,.756]];
+  lathe(0,[...foot,[.055,3.496],...(level<2?[[.084,3.53],[.081,3.588]]:[]),
+   [.055,3.746],[.008,3.843]]);
+ }
+ for(const s of [-1,1]){
+  const x=s*.385;
+  if(glass){
+   lathe(x,level<2?[[.075,3.988],[.131,4.065],[.156,4.204],[.14,4.288],[.083,4.347]]:
+     [[.078,3.988],[.156,4.197],[.098,4.347]]);
+  }else{
+   arm(s,false);
+   if(!level)arm(s,true);
+   lathe(x,level<2?[[.008,3.919],[.069,3.949],[.106,4.008],[.112,4.048],[.072,4.054]]:
+     [[.01,3.926],[.123,4.049]]);
+   lathe(x,level<2?[[.092,4.288],[.164,4.31],[.154,4.341],[.062,4.385],[.015,4.415]]:
+     [[.092,4.282],[.161,4.315],[.008,4.401]]);
+  }
+ }
+ const g=new T.BufferGeometry();
+ g.setAttribute('position',new T.Float32BufferAttribute(p,3));
+ g.setAttribute('normal',new T.Float32BufferAttribute(normal,3));
+ g.setIndex(idx);
+ return g;
+}
+function buildLamp(b,h){
+ const scale=h/4.3;
+ instance('lamp-frame',b.x,b.y,b.z,scale,scale,scale,'#354b4c',b.a,'metal',1);
+ instance('lamp-glass',b.x,b.y,b.z,scale,scale,scale,'#ffeab7',b.a,'lit',1);
+ if(typeof groundShade==='function'&&abs(b.g(0,0))<.21)
+  groundShade(b.x,b.z,.9*scale,.9*scale,0,1);
+ // The ground atlas and local lighting use a single source per post.
+ // Only the two visible halos need the half-span of the physical fixture.
+ glows.push([b.x,b.y+4.19*scale,b.z,1.7*scale,'#ffe2aa',.385*scale*b.c,-.385*scale*b.s]);
 }
 function buildBench(b){
- const c='#344143';for(let i=0;i<5;i++)b.box(0,.45,-.212+i*.105,1.86,.063,.094,i%2?'#ab6036':'#a35b32',0,'wood');
- for(let i=0;i<3;i++)b.box(0,.61+i*.133,-.252-i*.015,1.86,.112,.05,i%2?'#995838':'#a85f39',0,'wood');
+ const c='#344143',oak=['#995630','#aa683e','#a05b32','#b67143','#9f5c36'];
+ for(let i=0;i<5;i++)b.box(0,.45,-.212+i*.105,1.86,.063,.094,oak[i],0,'wood');
+ for(let i=0;i<3;i++)b.box(0,.61+i*.133,-.252-i*.015,1.86,.112,.05,oak[i+1],0,'wood');
+ // The seat stays level. Set each foot into its own patch of sloping
+ // ground, except for seats placed explicitly on raised decks.
+ const graded=abs(b.g(0,0))<.01;
+ const contact=typeof groundShade==='function'&&abs(b.g(0,0))<.12;
+ if(contact)groundShade(b.x,b.z,1.48,.64,b.a,.54);
  for(let s of [-.728,.728]){
-  b.box(s,.373,0,.069,.114,.514,c,0,'metal');for(let a of [-.193,.193])b.box(s,.19,a,.066,.46,.068,c,0,'metal');
-  b.beam([s,.33,-.258],[s,.938,-.331],.072,.062,c)
+  b.box(s,.373,0,.069,.114,.514,c,0,'metal');
+  for(let a of [-.193,.193]){
+   const y=graded?clamp(b.g(s,a),-.23,.214):0;
+   b.box(s,(y+.313)/2,a,.066,.382-y,.068,c,0,'metal');
+   b.box(s,y+.017,a,.119,.051,.129,'#505b57',0,'metal');
+   if(contact)groundShade(...b.pt(s,a),.249,.225,b.a,.95);
+  }
+  b.beam([s,.33,-.258],[s,.938,-.331],.072,.062,c);
+  const u=s*1.109;
+  b.beam([u,.438,.176],[u,.66,.137],.043,.046,c);
+  b.beam([u,.633,-.267],[u,.659,.199],.065,.041,c);
+  b.beam([u,.658,-.229],[u,.682,.182],.075,.031,oak[1],'wood');
+  for(let j=0;j<3;j++)b.box(s,.611+j*.133,-.224-j*.015,.024,.023,.01,'#b79058',0,'metal')
  }
- b.block(0,0,1.8,.39);benchSpots.push({...b.pt(0,0).reduce((q,v,i)=>(q[i?'z':'x']=v,q),{}),a:b.a,y:b.y})
+ b.block(0,0,1.8,.39);benchSpots.push({x:b.x,z:b.z,a:b.a,y:b.y})
 }
 const benchSpots=[];
 

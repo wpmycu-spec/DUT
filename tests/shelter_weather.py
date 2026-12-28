@@ -67,9 +67,50 @@ window.weatherProbe=()=>{
   season=1;night=t;
   return driftVisible(cam.position)?uniforms.uDriftClip.value.w:0;
  });
+ // Exercise actual rain fragments and their shared shelter mask. A manual
+ // shower must work in summer, including while the sun is still up.
+ season=1;setLighting(0);campusWeather.chooseSky('rain');
+ const wet=Object.fromEntries(Object.entries(cases).map(([k,[eye,inP,outP]])=>[k,[energy(eye,inP),energy(eye,outP)]]));
  const err=renderer.getContext().getError();
  renderer.setRenderTarget(null);rt.dispose();point.geometry.dispose();
- return {peak,stable,fade,fireflies,err};
+ return {peak,wet,stable,fade,fireflies,err};
+};
+
+window.cycleProbe=()=>{
+ const w=campusWeather,u=uniforms.uWeather.value,eye=camera.position;
+ const initial=floating.geometry, stats=[];
+ for(season=0;season<4;season++){
+  setLighting(0);w.restore({weather:'auto',skyTime:'auto',skyHour:0});
+  const p=V3(-109,terrain(-109,163)+1.72,163);
+  const prev=uniforms.uSun.value.clone();
+  let rain=0,snow=0,nightHours=0,leap=0,low=1,high=-1,angle=0;
+  for(let i=0;i<2880;i++){
+   const old=night;
+   w.update(.25);
+   const sun=uniforms.uSun.value;
+   if(Math.abs(sun.length()-1)>1e-6||sun.y<.04||
+      sunLamp.position.clone().normalize().distanceTo(sun)>1e-6)throw Error('sun mismatch');
+   if(!lightKeys.every(key=>uniforms[key].value.toArray().every(Number.isFinite)))throw Error('invalid light');
+   if(w.fade<0||w.fade>1||!Number.isFinite(w.fade)||u.x<0||u.x>1)throw Error('invalid weather');
+   if(i===719&&sun.x<.8||i===2159&&sun.x>-.8)throw Error('sun did not cross campus');
+   low=min(sun.y,low);high=max(sun.y,high);
+   leap=max(leap,abs(old-night));angle=max(angle,prev.distanceTo(sun));prev.copy(sun);
+   if(night>.99)nightHours++;
+   if(!driftVisible(p))continue;
+   if(u.x>.9)rain++;
+   if(u.z===1&&w.fade>.9)snow++;
+  }
+  const hour=w.capture().skyHour;
+  if(Math.min(hour,24-hour)>.001||!nightHours||leap>.017||angle>.015||high<.68)throw Error('clock discontinuity');
+  if(season===3?rain||!snow:!rain||snow)throw Error('wrong seasonal shower');
+  stats.push({season,rain,snow,nightHours,low,high,leap,angle});
+  w.chooseSky('rain');quality=0;
+  if(!driftVisible(p)||floating.geometry!==initial||initial.drawRange.count>1500)throw Error('mobile budget');
+  indoor='read';if(driftVisible(p))throw Error('indoor rain');indoor='';
+ }
+ season=3;setLighting(0);w.restore({weather:'clear'});if(driftVisible(eye))throw Error('clear winter');
+ w.restore();if(!driftVisible(V3(-109,1.72,163))||u.x||u.y||u.z||u.w)throw Error('winter restore');
+ return stats
 };
 """
 
@@ -99,12 +140,17 @@ def main():
             assert report['err'] == 0
             for name, (inner, outer) in report['peak'].items():
                 assert inner == 0 and outer > 70, (name, inner, outer)
+            for name, (inner, outer) in report['wet'].items():
+                assert inner == 0 and outer > 4, (name, inner, outer)
             for name, samples in report['stable'].items():
                 assert min(samples) > 70 and max(samples) - min(samples) <= 8, (name, samples)
             for values in (report['fade'][::-1], report['fireflies']):
                 assert values[0] == 0 and values[-1] == 1, values
                 assert all(a < b for a, b in zip(values, values[1:])), values
             print('PASS shelter and portal weather', report['peak'], report['stable'])
+            stats = page.evaluate('cycleProbe()')
+            assert len(stats) == 4 and not errors, errors
+            print('PASS four day/night cycles, moving sun, seasonal showers, mobile particle budget', stats)
         finally:
             browser.close()
             server.shutdown()

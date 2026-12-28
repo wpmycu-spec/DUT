@@ -93,6 +93,7 @@ const dayUI=(()=>{
    walker.x>-448&&walker.x< -277&&walker.z> -446&&walker.z< -176&&overlaps(waters,walker.x,walker.z,23)
  }
  function changeLight(value,slot=0){
+  if(campusWeather.clock!=='fixed')campusWeather.chooseTime('fixed');
   if(period===value&&sunSlot===slot)return;
   setLighting(value,slot);shadowPreset=-1;mirrorTime=-100;queueDraw();
  }
@@ -486,6 +487,7 @@ const dayUI=(()=>{
   const brief=helping?helping.prompt:r?[floor(r.road)+' / '+commute+' 米','去教室答题','食堂尝午饭',r.plan[3]==='lab'?'提交报告':'自习或实验',r.plan[4]==='track'?'跑完一圈':'湖边拍照','回七舍写日记'][s]:data.run?'继续任务':'校园任务';
   const count=r?progress(r)+' / 6':'';
   el.className=r?'in-day':'';
+  mobileHUD.task(r&&!short?[s,r.chapter,count,!!helping].join('/'):'');
   const title='大工学生的一天　'+brief+(r?'　'+count:'');
   el.title=title+'　'+k;el.setAttribute('aria-label',title);
   el.innerHTML=ico(r?icons[s]:'tasks',17)+'<span>'+(short&&r?'任务':brief)+'</span>'+

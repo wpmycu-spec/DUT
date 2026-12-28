@@ -9,7 +9,7 @@ from tempfile import TemporaryDirectory
 
 from session_browser import private_build, sync_playwright, view
 
-SIZES = ((320,568),(360,780),(390,844),(412,870),(660,344),(800,480),(768,1024),
+SIZES = ((568,320),(780,360),(844,390),(870,412),(660,344),(800,480),(1024,768),
          (915,412),(940,600),(1280,720),(1536,864))
 
 

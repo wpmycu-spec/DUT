@@ -150,21 +150,34 @@ window.checkAuxiliary=(key,q)=>{
  const a=capture(false),b=capture(true);
  if(new Set(new Uint32Array(a.buffer)).size<14)throw Error('blank frame');
  // SwiftShader can round a colour channel differently on consecutive
- // identical draws, even without MSAA. When a frame differs, reverse the
- // order and require overlapping samples for *each* channel (ABBA).
+ // identical draws, even without MSAA. Reverse the order (ABBA) and look
+ // for an exact match per channel, never a tolerance on the number of
+ // different pixels or the size of a colour change.
  if(a.some((v,j)=>v!==b[j])){
   const d=capture(true,false),c=capture(false,false);
   let jitter=0,peak=0;
+  const different=new Map();
   for(let j=0;j<a.length;j+=4){
-   let gap=0,span=0;
+   let span=0;
    for(let k=j;k<j+4;k++){
-    const lo=min(a[k],c[k]),hi=max(a[k],c[k]),refLo=min(b[k],d[k]),refHi=max(b[k],d[k]);
-    gap=max(gap,lo-refHi,refLo-hi);span=max(span,hi-lo,refHi-refLo)
+    span=max(span,abs(a[k]-c[k]),abs(b[k]-d[k]));
+    if(a[k]!==b[k]&&a[k]!==d[k]&&c[k]!==b[k]&&c[k]!==d[k])
+     different.set(k,[[a[k],c[k]],[b[k],d[k]]])
    }
-   if(gap)report.diff++;
    if(span)jitter++;
    peak=max(peak,span)
   }
+  // Only repeat if identical passes themselves varied. Keep just the
+  // unmatched channels. A fixed one-bit regression will still fail.
+  for(let i=0;jitter&&different.size&&i<4;i++){
+   const filtered=capture(false,false),reference=capture(true,false);
+   for(const [k,[left,right]] of different){
+    left.push(filtered[k]);right.push(reference[k]);
+    if(left.some(x=>right.includes(x)))different.delete(k)
+   }
+   report.repeats=i+1
+  }
+  report.diff=new Set(Array.from(different.keys(),k=>k>>2)).size;
   report.jitter=jitter;report.peak=peak
  }
  return report
@@ -192,4 +205,23 @@ window.checkMirrorSize=()=>{
   setU('uMirrorMap',null);setU('uMirrorOn',0)
  }
  return sizes
+};
+
+// A step larger than the eye's dead zone can still cross an individual
+// mesh threshold and immediately reverse. Exercise a real lamp batch, with
+// an intervening reflected pass. The finer mesh must eventually retire.
+window.checkReversal=()=>{
+ campusProfile.place('west',1,0,1,false);
+ const a=savedMeshes.find(o=>o.rounded&&o.obj.userData.probeKind==='lamp-frame'&&o.x<1000);
+ if(!a)throw Error('missing lamp batch');
+ const p=V3(a.x,a.y,a.z);
+ function visit(offset,stabilize){
+  p.x=a.x+a.r+(48+offset)/.64;
+  if(stabilize){fitVisibleFrame(p,true);fitVisibleFrame(p)}
+  else fitVisible(p);
+  if(!a.obj.visible)throw Error('lamp outside test view');
+  return a.rounded.indexOf(a.obj.geometry)
+ }
+ const path=[-1,.42,-.42,.52,-.54,.53,3.5,-2];
+ return {raw:path.map(v=>visit(v,false)),stable:path.map(v=>visit(v,true))}
 };

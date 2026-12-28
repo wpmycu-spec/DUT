@@ -7,13 +7,13 @@ body.riding #center{display:none}
 @media(max-width:760px),(pointer:coarse){body.riding #foot{left:auto;right:13px;bottom:45px}body.riding #foot #hint{font-size:0}body.riding #foot #hint:after{content:'下车';font-size:14px}}
 
 *{box-sizing:border-box}body{font:14px "Microsoft YaHei",system-ui;color:white;background:#234553;overflow:hidden;user-select:none}button,select{border:1px solid #fff5;border-radius:12px;color:white;background:#163c47d9;padding:11px 14px;font:inherit;cursor:pointer}button:hover{background:#255c60}option{background:#153744}#bar{z-index:2;position:fixed;top:17px;left:17px;display:flex;flex-wrap:wrap;align-items:center;gap:6px;max-width:96%}#foot{position:fixed;bottom:18px;left:50%;transform:translateX(-50%);text-align:center;max-width:92vw;width:max-content}#tips{background:#142933bd;border-radius:24px;padding:11px 25px;font-size:13px;letter-spacing:.03em}#hint{background:#fff2ca;color:#213e41;font-weight:700;margin:6px;border-radius:20px}#view{cursor:grab;touch-action:none}#view:active{cursor:grabbing}#cover{position:fixed;inset:0;color:#fff;background:radial-gradient(circle at 65% 0,#467486,#112e43);display:grid;place-content:center;text-align:center;letter-spacing:.24em}#cover h1{font:44px "STKaiti",KaiTi;letter-spacing:.22em;margin-bottom:20px}#brand{font:bold 22px 'STKaiti',serif;letter-spacing:.15em;text-shadow:0 2px 6px #123;margin:0 9px}#location{position:fixed;bottom:85px;right:24px;font-weight:700;text-shadow:0 1px 7px #000}#center{position:fixed;top:50%;left:50%;border:1px solid white;box-shadow:0 0 4px #0007;width:5px;height:5px;border-radius:50%;pointer-events:none}#flash{display:none;position:fixed;inset:0;background:white;pointer-events:none}#walk{position:fixed;display:none;left:25px;bottom:90px;touch-action:none} .fps #view,.freelook #view{cursor:crosshair}@media(max-width:760px),(pointer:coarse){#bar{left:10px;top:12px;gap:4px}#jumpTo{max-width:186px}#brand{display:none}#tips{display:none}#location{bottom:24px}#walk{bottom:22px;border-radius:30px;padding:16px}#foot{bottom:90px}#walk{display:block}#tips{font-size:11px}button,select{font-size:12px;padding:6px}}
-</style><div id="bar"><b id="brand">云游大工</b><button id="trySound">开启声音</button><select id="jumpTo" aria-label="地点"></select><button id="cycle">B · 骑车</button><button id="angle">V · 第三人称</button><button id="light">晴昼</button><button id="spring">春日</button><button id="catsBtn">找猫猫</button><button id="photo">拍照</button><button id="flyBtn">F · 飞行</button><button id="home" hidden>回到校园</button></div><div id="location"></div><div id="center"></div><button id="walk">按住前进</button><div id="foot"><button id="hint" hidden></button><div id="tips">WASD 移动　点击画面进入 FPS　Esc 释放鼠标　Shift 加速　E 互动　滚轮变焦　H 隐藏界面</div></div><div id="cover" style="z-index:3"><h1>云游大工</h1><p id="now">凌水校区 · 自由漫游试玩</p></div><div id="flash"></div>`);
+</style><div id="bar"><b id="brand">云游大工</b><button id="trySound">开启声音</button><select id="jumpTo" aria-label="地点"></select><button id="cycle">B · 骑车</button><button id="angle">V · 第三人称</button><button id="light">晴昼</button><button id="spring">春日</button><button id="catsBtn">找猫猫</button><button id="photo">拍照</button><button id="flyBtn">F · 飞行</button><button id="home" hidden>回到校园</button></div><div id="location"></div><div id="center"></div><button id="walk">按住前进</button><div id="foot"><button id="hint" hidden></button><div id="tips">WASD 移动　点击画面进入 FPS　Esc 释放鼠标　Shift 切换加速　E 互动　滚轮变焦　H 隐藏界面</div></div><div id="cover" style="z-index:3"><h1>云游大工</h1><p id="now">凌水校区 · 自由漫游试玩</p></div><div id="flash"></div>`);
 let tp={x:0,z:0,y:0,yaw:0,pitch:0},before=null,closeMode='',viewI=0,catI=-1,pressed={},running=false,mouse=null,fly=false,third=false,bike=false,hintFn=null,ld=0;
 const opt=dom('jumpTo'),amb=createAmbience();
-let audible=false;
+let audible=false,fast=false;
 dom('trySound').onclick=()=>{audible=amb.enable(!audible);dom('trySound').textContent=audible?'静音':'开启声音';if(audible)amb.play('pop')};
 function updateMenu(){opt.innerHTML='<option value="">地图直达 · 选个地方</option>'+STOPS.map(t=>'<option value="'+t.id+'">'+t.name+'</option>').join('')+Object.keys(rooms).map(r=>'<option value="@'+r+'">室内 · '+roomNames[r]+'</option>').join('')}
-function goPoint(x,z,yaw,pitch=.03){if(activeCycle)useCycle(null);bike=false;document.body.classList.remove('riding');[tp.x,tp.z]=findFree(x,z);tp.y=floorAt(tp.x,tp.z);tp.yaw=yaw;tp.pitch=pitch;fly=false;closeMode='';cats.focus(-1);fovBase=61;dom('home').hidden=!indoor;dom('flyBtn').textContent='F · 飞行';shadowPreset=-1}
+function goPoint(x,z,yaw,pitch=.03){fast=false;if(activeCycle)useCycle(null);bike=false;document.body.classList.remove('riding');[tp.x,tp.z]=findFree(x,z);tp.y=floorAt(tp.x,tp.z);tp.yaw=yaw;tp.pitch=pitch;fly=false;closeMode='';cats.focus(-1);fovBase=61;dom('home').hidden=!indoor;dom('flyBtn').textContent='F · 飞行';shadowPreset=-1}
 function hop(id){closeMode='';if(id[0]==='@'){if(!indoor)before={...tp};indoor=id.slice(1);let a=rooms[indoor];goPoint(a.x,a.z,0,-.025);third=false;bike=false}else{indoor='';let t=stop(id);goPoint(t.x,t.z,atan2(t.tx-t.x,t.z-t.tz),t.pitch)}setControls();opt.value='';opt.blur()}
 function resumeTry(){if(closeMode){cats.focus(-1);closeMode='';dom('home').textContent='回到校园';dom('home').hidden=!indoor;return}if(indoor&&before){indoor='';goPoint(before.x,before.z,before.yaw,before.pitch)}}
 function setControls(){document.body.classList.toggle('riding',bike);dom('cycle').textContent=bike?'B · 下车':'B · 骑车';dom('walk').textContent=bike?'按住骑行':'按住前进';dom('angle').textContent=third?'V · 第一人称':'V · 第三人称';dom('flyBtn').textContent=fly?'F · 落地':'F · 飞行'}
@@ -38,8 +38,7 @@ function tryStep(ts){
  if(bike){tp.yaw+=v*dt*1.95;v=0;if(k('Space'))u=0}
  let moving=u||v;tp.yaw+=2*dt*(k('ArrowRight')-k('ArrowLeft'));
  if(moving&&closeMode)resumeTry();
- const fast=k('ShiftLeft','ShiftRight');
- let mult=dt*(fly?(fast?72:31):bike?ridingSpeed(tp,fast):indoor?(fast?5.2:3.2):fast?8.4:4.9)/max(1,hypot(u,v));
+ let mult=dt*(fly?(fast?72:31):bike?ridingSpeed(tp,fast):indoor?(fast?5.2:3.2):fast?8.4:5.2)/max(1,hypot(u,v));
  let dx=(u*sin(tp.yaw)+v*cos(tp.yaw))*mult,dz=(v*sin(tp.yaw)-u*cos(tp.yaw))*mult;
  if(fly){tp.x=clamp(tp.x+dx,-1200,713);tp.z=clamp(tp.z+dz,-1130,589);tp.y=clamp(tp.y+(k('Space')-k('KeyC','KeyQ'))*dt*17,terrain(tp.x,tp.z)+1,344)}
  else{
@@ -71,7 +70,7 @@ function tryHints(){
  }
  dom('hint').hidden=!tag;dom('hint').textContent=tag;
  dom('location').textContent=locateName(x,z);
- dom('tips').textContent=fps.active()?'移动鼠标看四周　Esc 释放鼠标　WASD 移动　Shift 加速　E 互动　H 隐藏界面':fly?'WASD 飞行　空格上升　C 下降　Shift 加速　F 落地':'WASD 移动　点击画面进入 FPS　Esc 释放鼠标　Shift 加速　E 互动　滚轮变焦　H 隐藏界面';
+ dom('tips').textContent=fps.active()?'移动鼠标看四周　Esc 释放鼠标　WASD 移动　Shift 切换加速　E 互动　H 隐藏界面':fly?'WASD 飞行　空格上升　C 下降　Shift 切换加速　F 落地':'WASD 移动　点击画面进入 FPS　Esc 释放鼠标　Shift 切换加速　E 互动　滚轮变焦　H 隐藏界面';
 }
 dom('photo').title='P · 保存照片';opt.onchange=()=>opt.value&&hop(opt.value);dom('cycle').onclick=()=>{if(indoor){dom('location').textContent='先回室外再骑车';return}
  if(fly){goPoint(tp.x,tp.z,tp.yaw,.03)}
@@ -94,6 +93,7 @@ screenCanvas.onpointermove=e=>{if(mouse){tp.yaw-=(e.clientX-mouse.clientX)*.004;
 screenCanvas.onwheel=e=>{fovBase=clamp(fovBase+e.deltaY*.036,26,93)};
 dom('walk').onpointerdown=e=>{dom('walk').setPointerCapture(e.pointerId);pressed.KeyW=true};dom('walk').onpointerup=dom('walk').onpointercancel=()=>pressed.KeyW=false;
 window.onkeydown=e=>{if(!running||e.target===opt)return;pressed[e.code]=true;if(e.repeat)return;if(e.code==='KeyG'&&bike){if(!audible)dom('trySound').click();amb.play('bell');return}
+ if(e.code==='ShiftLeft'||e.code==='ShiftRight'){fast=!fast;return}
  if(e.code==='KeyL'){fpsBtn.click();return}
  const btn={KeyE:'hint',KeyB:'cycle',KeyV:'angle',KeyF:'flyBtn',KeyP:'photo'}[e.code];
  if(btn){dom(btn).click();e.preventDefault()}if(e.code==='Escape')resumeTry();if(e.code==='KeyH')for(let i of ['bar','foot','location','center'])dom(i).style.visibility=dom(i).style.visibility?'':'hidden'};

@@ -66,7 +66,7 @@ function switchRow(k,note,description='',val=profile[k],cmd='togglePref'){
 const preferenceNames={
  controls:'操作',visual:'画面',audio:'声音',help:'按键',save:'存档与说明'
 };
-const preferenceKeys=['fullRide','invert','still','audio','walkMusic','autoQuality','showTags','showCompass','showTips','showLandmarks','subtitles','lens','shadows','reflections','meadows','chatBanners','dynamicLook','rawLook','toggleRun','showReticle','boolLeft','statsView'];
+const preferenceKeys=['fullRide','invert','still','audio','walkMusic','autoQuality','showTags','showCompass','showTips','showLandmarks','subtitles','lens','shadows','reflections','meadows','chatBanners','dynamicLook','rawLook','showReticle','boolLeft','statsView'];
 function graphicsStartup(){
  const local=devicePreferences(),changed=local.aa!==deviceBoot.aa||local.maps!==deviceBoot.maps;
  const pretty=['省内存','标准','高清'];
@@ -94,14 +94,16 @@ function setGraphicsStartup(cmd,v){
 }
 function settingsPage(){
  const p=profile,tab=settingsTab;
- let html=sectionTop('校园手册　/　偏好','设置与帮助',btn('fullscreen',document.fullscreenElement?'退出全屏':'全屏','full','hollow small'))+
+ const tools='<div class="row settings-tools">'+btn('unstuck','脱离卡死','pin','minor small')+
+  btn('fullscreen',document.fullscreenElement||document.webkitFullscreenElement?'退出全屏':'全屏','full','hollow small')+'</div>';
+ let html=sectionTop('手册　/　偏好','设置与帮助',tools)+
  '<div class="chips sticky-set">'+Object.entries(preferenceNames).map(([k,v])=>btn('settingsTab',v,'',k===tab?'chosen':'',k)).join('')+'</div>';
  if(tab==='controls'){
   html+=`<div class="chapter spread"><h3>视角与移动</h3>${btn('resetPrefs','恢复操作默认值','restart','hollow small','controls')}</div>
    <div class="tile pref-stack">${['sensitivity','touchSensitivity','verticalSense','keyTurn','pace','fov','orbitDistance','bikeTurn','flightSpeed','deadZone'].map(settingRange).join('')}
    ${switchRow('dynamicLook','鼠标跟随视角','点一下场景进入第一人称鼠标控制。按 Esc 释放。关闭后按住拖动。')}
    ${p.dynamicLook?switchRow('rawLook','鼠标原始输入','锁定指针时请求关闭系统鼠标加速。设备不支持时自动使用常规输入。'):''}
-   ${switchRow('toggleRun','轻按 Shift 切换加速','再按一次恢复常速。关闭时需一直按住 Shift。')}
+   <p class="muted">点按 Shift 或屏幕上的奔跑图标切换为奔跑，再按一次恢复步行。骑车和飞行时同样可以切换加速。</p>
    ${switchRow('invert','反转上下视角')+switchRow('still','减弱晃动','减少步行、骑行时的镜头起伏，放缓报到剧情转镜。')+switchRow('boolLeft','摇杆放在右边','触屏时用右手移动、左手看向四周。')}</div>
    <div class="chapter"><h3>界面</h3></div><div class="tile pref-stack">
    ${switchRow('showCompass','显示小地图')+switchRow('showReticle','显示中心准星')+switchRow('showLandmarks','到达时显示地名')+switchRow('showTags','真人昵称与气泡')+switchRow('chatBanners','聊天栏消息预览')+switchRow('showTips','新手提示')}</div>`
@@ -134,8 +136,8 @@ function settingsPage(){
   <div class="row wrap chapter">${btn('testVolume','试听车铃','bell','minor small','bell')}${btn('testVolume','试听门卫欢迎语','chat','hollow small','welcome')}</div>
   <p class="muted">如果浏览器或手机正在静音，请同时检查系统媒体音量。</p>`
  }else if(tab==='help'){
-  const keys=[['W A S D','步行，骑车时 A 和 D 转向'],['鼠标 / L','点画面跟随鼠标，Esc 解除'],['方向键 · I K','前后移动、左右转头，抬头或低头'],['Shift',p.toggleRun?'切换常速和加速':'按住加速'],['空格 · C','跳跃、骑车刹车，飞行时升降'],['Ctrl','蹲下'],['B · G','骑车或下车、响铃'],['V · F','切换人称、飞行或落地'],['E · R','周围互动、离开室内'],['M · J','校园地图、校园手册'],['T','校园任务 · 大工学生的一天'],['P · X','拍照、动作'],['O · 回车','同学在线、打开聊天或发送'],['H · Esc','沉浸模式、关闭当前界面']];
-  html+=`<div class="chapter"><h3>触屏</h3></div><p class="muted">推摇杆走路，另一只手滑动画面看四周。点地图选地点，点下方提示互动。想和同学打招呼，点一下真人头顶昵称。</p>
+  const keys=[['W A S D','步行，骑车时 A 和 D 转向'],['鼠标 / L','点画面跟随鼠标，Esc 解除'],['方向键 · I K','前后移动、左右转头，抬头或低头'],['Shift','切换步行和奔跑，再按一次恢复'],['空格 · C','跳跃、骑车刹车，飞行时升降'],['Ctrl','蹲下'],['B · G','骑车或下车、响铃'],['V · F','切换人称、飞行或落地'],['E · R','周围互动、离开室内'],['M · J','打开地图、手册'],['T','校园任务 · 大工学生的一天'],['P · X','拍照、动作'],['O · 回车','同学在线、打开聊天或发送'],['H · Esc','沉浸模式、关闭当前界面']];
+  html+=`<div class="chapter"><h3>触屏</h3></div><p class="muted">横屏握住手机，推摇杆走路，另一只手滑动画面看四周。点左上角小地图选地点，右下角的四格菜单里可以骑车、拍照和做动作。点右上角三横线打开手册、全屏或将游戏添加到桌面。想和同学打招呼，点一下真人头顶昵称。</p>
   ${keyboardOptions()}<div class="chapter"><h3>键盘与鼠标</h3></div>${keys.map(([k,v])=>'<div class="record spread"><kbd>'+walkHelp(k)+'</kbd><span>'+walkHelp(v)+'</span></div>').join('')}`
  }else{
   html+=`<div class="chapter"><h3>带走我的手册</h3></div>
@@ -167,7 +169,7 @@ function setDial(el){
  if(k==='scale'||k==='distance'||k==='crowd')queueQuality();
 }
 function resetPrefs(tab){
- const d=firstSave(),ids=tab==='controls'?['sensitivity','touchSensitivity','pace','fov',...Object.keys(extraControls),'invert','still','boolLeft','showTags','showTips','showCompass','showReticle','showLandmarks','chatBanners','dynamicLook','rawLook','toggleRun']:tab==='visual'?['autoQuality','quality','scale','distance','crowd','frames','goalFPS','shadowLimit','reflectionLimit','lens','reflections','shadows','meadows','statsView']:['audio','walkMusic','volWorld','volFX','volVoice','volMusic','subtitles','subtitleSize'];
+ const d=firstSave(),ids=tab==='controls'?['sensitivity','touchSensitivity','pace','fov',...Object.keys(extraControls),'invert','still','boolLeft','showTags','showTips','showCompass','showReticle','showLandmarks','chatBanners','dynamicLook','rawLook']:tab==='visual'?['autoQuality','quality','scale','distance','crowd','frames','goalFPS','shadowLimit','reflectionLimit','lens','reflections','shadows','meadows','statsView']:['audio','walkMusic','volWorld','volFX','volVoice','volMusic','subtitles','subtitleSize'];
  for(let k of ids)profile[k]=d[k];
  if(tab==='controls'){profile.tipRead=[];sprintLock=false}
  if(tab==='audio')setSound(profile.audio);
@@ -185,12 +187,20 @@ function diaryPage(k){
  <p>确认后会离开联机，用这份存档替换本机角色、学业和进度。其他页面将暂停自动保存。想保留各页的进度，请先分别导出。</p>
  <div class="row wrap">${btn('export','备份当前存档','save','hollow')}${btn('settings','取消','','minor')}${btn('confirmRestore','替换存档','check','primary')}</div></div>`;
  if(k==='weather'){
+  const climate=campusWeather;
+  function options(cmd,items,current,icons){
+   return '<div class="sky-options">'+Object.entries(items).map(([key,text],i)=>
+    '<button data-act="'+cmd+'" data-val="'+key+'" aria-pressed="'+(key===current)+'">'+ico(icons[i],18)+text+'</button>'
+   ).join('')+'</div>'
+  }
   const calendar=['校道花开','绿荫与音乐喷泉','西山银杏正黄','操场铺了层薄雪'];
   const day=['日光落在教学楼','云边一抹霞光','路灯初亮','去湖畔看星星'];
   return sectionTop('场景　/　此设备可见','四季与光线',btn('close','看风景','eye','primary small'))+
-  scenicWalk.preview()+
-  [['选择季节',seasons,calendar,season],['一天之中',periods,day,period]].map(([head,list,desc,idx],t)=>`<h3 class="chapter">${head}</h3><div class="swatches">${list.map((label,i)=>`<button class="weather-swatch tone-${i+4*t} ${idx===i?'chosen':''}" aria-pressed="${idx===i}" data-act="${t?'period':'season'}" data-val="${i}">${scenicWalk.drawing(i+4*t)}<span>${idx===i?ico('check',19):ico(t&&i>1?'moon':'sun',18)}</span><strong>${label}</strong><small>${desc[i]}</small></button>`).join('')}</div>`).join('')+
-  '<p class="muted">一起合影时，记得和同伴说好一个季节。</p>';
+  '<section class="climate">'+options('sky',climate.skyNames,climate.weather,['leaf','sun','rain','snow','cloud'])+
+  options('solar',climate.timeNames,climate.clock,['clock','sunrise','dusk','restart'])+
+  '<p>自动天气会在晴天和阵雨间变化，冬季下雪。自动昼夜每 12 分钟循环一次。</p></section>'+
+  [['选择季节',seasons,calendar,season],['一天之中',periods,day,climate.clock==='fixed'?period:-1]].map(([head,list,desc,idx],t)=>`<h3 class="chapter">${head}</h3><div class="swatches">${list.map((label,i)=>`<button class="weather-swatch tone-${i+4*t} ${idx===i?'chosen':''}" aria-pressed="${idx===i}" data-act="${t?'period':'season'}" data-val="${i}">${scenicWalk.drawing(i+4*t)}<span>${idx===i?ico('check',19):ico(t&&i>1?'moon':'sun',18)}</span><strong>${label}</strong><small>${desc[i]}</small></button>`).join('')}</div>`).join('')+
+  scenicWalk.preview()+'<p class="muted">一起合影时，记得和同伴说好季节和天气。</p>';
  }
  if(k==='gestures')return sectionTop('姿势　/　同学能看见你的动作','打个招呼')+
  `<div class="move-list">${[['wave','挥挥手','wave'],['heart','给你比心','heart'],['cheer','好耶','star'],['photo','拍照姿势','camera'],['sit','就地坐下','book'],['crouch','蹲下','down'],['idle','收起动作','check']].map(([id,s,icon])=>btn('emote',s,icon,'tile',id)).join('')}</div>
@@ -257,9 +267,17 @@ function diaryClick(cmd,v){
  else if(cmd==='scenery')openPage('scenery');
  else if(cmd==='scenicGo')scenicWalk.go(v);
  else if(cmd==='scenicBack')scenicWalk.back();
+ else if(cmd==='sky'||cmd==='solar'){
+  if(cmd==='sky')campusWeather.chooseSky(v);
+  else{modulesUI.day.manualTime();campusWeather.chooseTime(v)}
+  shadowPreset=-1;mirrorTime=-100;overlayStamp='';
+  saveProgress();queueDraw();openPage('weather',{keep:true});soundCue('tick')
+ }
  else if(cmd==='season'||cmd==='period'){
-  if(cmd==='season')season=+v;else modulesUI.day.manualTime();
+  if(cmd==='season')season=+v;
+  else{modulesUI.day.manualTime();campusWeather.chooseTime('fixed')}
   setLighting(cmd==='period'?+v:period,cmd==='season'?sunSlot:0);shadowPreset=-1;mirrorTime=-100;
+  campusWeather.update(0);
   saveProgress();queueDraw();openPage('weather',{keep:true});soundCue('tick')
  }else if(cmd==='settingsTab'){settingsTab=v;openPage('settings')}
  else if(cmd==='export')exportProgress();
@@ -275,11 +293,10 @@ function diaryClick(cmd,v){
   if(!profile.audio)toast('请先打开声音','sound');
   else if(v==='welcome')guardVoice(v);else soundCue(v);
  }else if(cmd==='resetKeys'||cmd==='capture')captureBinding(cmd,v);
+ else if(cmd==='unstuck')walkRecovery.recover();
  else if(cmd==='perfStart'||cmd==='perfCancel'||cmd==='perfShow'||cmd==='perfSave')fieldAction(cmd);
  else if(cmd==='fullscreen'){
-  if(document.fullscreenElement)document.exitFullscreen?.().catch(()=>{});
-  else if(document.documentElement.requestFullscreen)document.documentElement.requestFullscreen().catch(()=>toast('浏览器限制全屏，可使用浏览器的全屏功能。','full'));
-  else toast('这台设备可以用浏览器的全屏功能','full')
+  mobileHUD.fullscreen()
  }else if(['textureTier','deviceToggle','deviceDefault'].includes(cmd))setGraphicsStartup(cmd,v);
  else if(cmd==='energySaver'){
   Object.assign(profile,travelPresets.eco);
@@ -287,7 +304,7 @@ function diaryClick(cmd,v){
  }else if(['resetPrefs','togglePref','quality','capFPS','goalFPS','shadowLimit','reflectionLimit'].includes(cmd)){
   if(cmd==='togglePref'&&preferenceKeys.includes(v)){
    if(v==='audio')setSound(!profile.audio);
-   else{profile[v]=!profile[v];if(v==='toggleRun')sprintLock=false;if(v==='showTips'&&profile.showTips)profile.tipRead=[];if(v==='still'||v==='subtitles')captionsStyle()}
+   else{profile[v]=!profile[v];if(v==='showTips'&&profile.showTips)profile.tipRead=[];if(v==='still'||v==='subtitles')captionsStyle()}
   }else if(cmd==='quality')profile.quality=clamp(+v,0,2);
   else if(cmd==='capFPS'&&[0,24,30,45,60,90,120].includes(+v))profile.frames=+v;
   else if(cmd==='goalFPS'&&[0,24,30,45,60].includes(+v))profile.goalFPS=+v;

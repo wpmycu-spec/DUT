@@ -8,11 +8,12 @@ const root=path.resolve(__dirname,'..'),T=require(path.join(root,'assets/three.m
 let seed=372822;
 function rand(){seed=(Math.imul(seed,1664525)+1013904223)>>>0;return seed/4294967296}
 const camera=new T.PerspectiveCamera(64,1.6,.05,5200);
-const savedMeshes=[],viewBoxMaterial=new T.MeshBasicMaterial(),staticStage={children:[]};
+const savedMeshes=[],viewBoxMaterial=new T.MeshBasicMaterial(),solidMat=new T.MeshBasicMaterial(),staticStage={children:[]};
+viewBoxMaterial.defines={PRIMITIVE:1,BOX_VIEW:1};
 const source=fs.readFileSync(path.join(root,'src/sight.js'),'utf8');
 const hook='return {prepare,filter,draw}';
 assert.ok(source.includes(hook));
-const context=vm.createContext({T,camera,savedMeshes,staticStage,viewBoxMaterial,indoor:'',
+const context=vm.createContext({T,camera,savedMeshes,staticStage,viewBoxMaterial,solidMat,indoor:'',
  mat4:()=>new T.Matrix4(),min:Math.min,max:Math.max,abs:Math.abs,floor:Math.floor,
  renderer:{render(){throw Error('lost context')}},scene:{}});
 const api=vm.runInContext(source.replace(hook,'return {prepare,filter,draw,depth,W,H}')+'\ncampusSight',context);
@@ -93,4 +94,77 @@ async function check(){
  assert.ok(checked>20000&&empty&&dropped>0);
  console.log('PASS screen clipping and occlusion', {views,checked,empty,dropped})
 }
-check().catch(e=>{console.error(e);process.exitCode=1});
+
+// The same static batches feed the sun, mirror, first frame and main view.
+// A wall hides the middle group from the player only. The final group is
+// off screen to the right, and has a short, non-aligned tail.
+async function ranges(){
+ savedMeshes.length=staticStage.children.length=0;
+ camera.position.set(0,0,0);camera.lookAt(0,0,-1);
+ camera.fov=60;camera.aspect=1.6;camera.updateProjectionMatrix();camera.updateMatrixWorld();
+ add(0,0,-8,22,14,1,0);
+ function save(obj){
+  obj.updateMatrixWorld();
+  savedMeshes.push({x:0,y:0,z:-8,lod:1,obj});staticStage.children.push(obj);
+  return obj
+ }
+ function boxes(borrowable){
+  const mesh=new T.InstancedMesh(new T.BoxGeometry(),viewBoxMaterial,81);
+  for(let i=0;i<mesh.count;i++){
+   const [x,z]=i<32?[0,-3]:i<64?[0,-30]:[44,-5];
+   mesh.setMatrixAt(i,new T.Matrix4().makeTranslation(x,0,z))
+  }
+  mesh.userData.borrowable=borrowable;
+  mesh.computeBoundingSphere();
+  return save(mesh)
+ }
+ function faces(borrowable){
+  const g=new T.BufferGeometry(),positions=[],indices=[];
+  for(const [x,z,count] of [[-44,-5,64],[0,-3,64],[0,-30,64],[44,-5,23]]){
+   const k=positions.length/3;
+   positions.push(x-.5,0,z,x+.5,0,z,x,.5,z);
+   for(let j=0;j<count;j++)indices.push(k,k+1,k+2)
+  }
+  g.setAttribute('position',new T.Float32BufferAttribute(positions,3));
+  g.setIndex(indices);g.userData.borrowable=borrowable;
+  return save(new T.Mesh(g,solidMat))
+ }
+ const fixed=boxes(false),bike=boxes(true),wall=faces(false),spokes=faces(true);
+ const edge=save(new T.InstancedMesh(new T.BoxGeometry(),viewBoxMaterial,1));
+ const x=-30*Math.tan(camera.fov*Math.PI/360)*camera.aspect;
+ edge.setMatrixAt(0,new T.Matrix4().makeTranslation(x,0,-30));
+ edge.computeBoundingSphere();
+ const old=staticStage.children,shadow=new T.OrthographicCamera(-10,10,8,-8,.1,100);
+ const mirror=camera.clone();
+ await api.prepare();
+ assert.ok(api.filter(camera).includes(edge),'trimmed a grazing primitive across the viewport edge');
+ const full=()=>{
+  assert.equal(staticStage.children,old);assert.equal(fixed.count,81);
+  assert.deepEqual(wall.geometry.drawRange,{start:0,count:Infinity})
+ };
+ const record=(cam,n,start,count,fail=false)=>{
+  let called=false;
+  context.renderer.render=()=>{
+   called=true;
+   assert.ok(staticStage.children.includes(fixed)&&staticStage.children.includes(wall));
+   assert.equal(fixed.count,n);
+   assert.deepEqual(wall.geometry.drawRange,{start:start*3,count:count*3});
+   assert.equal(bike.count,81);
+   assert.deepEqual(spokes.geometry.drawRange,{start:0,count:Infinity});
+   if(fail)throw Error('lost context')
+  };
+  api.filter(cam);full();
+  if(fail)assert.throws(()=>api.draw(cam),/lost context/);
+  else api.draw(cam);
+  assert.ok(called);full()
+ };
+ record(camera,32,64,64);
+ record(shadow,64,64,128);
+ record(mirror,64,64,128);
+ record(camera,32,64,64,true);
+ record(camera,32,64,64);
+ camera.lookAt(44,0,-5);camera.updateMatrixWorld();
+ record(camera,81,192,23);
+ console.log('PASS indexed and instanced ranges, independent cameras, bike pool, context restoration')
+}
+check().then(ranges).catch(e=>{console.error(e);process.exitCode=1});

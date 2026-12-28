@@ -218,40 +218,64 @@ function createCampusNetwork(onChange=()=>{},onChat=()=>{},onEvent=()=>{}){
     fetch('/leave'+s.tail,{...fetchOpts,method:'POST',headers,keepalive:true}).catch(()=>{});
   }
   function stopStream(s){
-    clearTimeout(s.retry);clearTimeout(s.stallTimer);s.stallTimer=null;
+    clearTimeout(s.retry);clearTimeout(s.stallTimer);s.retry=s.stallTimer=null;
     const stream=s.abort;
     s.abort=null;stream?.abort();s.remote.clear();
     clearPeers();community=defaultSocial();
+  }
+  function retry(s,delay){
+    clearTimeout(s.retry);
+    const id=setTimeout(()=>{
+      if(link!==s||s.retry!==id)return;
+      s.retry=null;
+      openStream(s);
+    },delay);
+    s.retry=id;
   }
   // Only the configured home follows the network and page lifecycle. Keep the
   // same account and session even across a long outage or a back/forward visit.
   function visibilityChanged(e){
     const s=link;
     if(!s)return;
-    clearTimeout(s.awayTimer);
-    if(!document.hidden){resume(e);return}
+    clearTimeout(s.awayTimer);s.awayTimer=null;
+    if(!document.hidden){
+      // Mobile sleep can pause both timers and performance.now(). A late
+      // timeout should not turn a lost connection into an apparently live one.
+      const slept=s.hiddenAt!=null&&Date.now()-s.hiddenAt>=awayMs;
+      s.hiddenAt=null;
+      if(slept&&!s.waiting&&s.abort)suspend(e);
+      if(link===s)resume(e);
+      return;
+    }
     // Brief app switches keep the room. A discarded mobile tab may never
     // receive pagehide, so stop heartbeats while it is in the background.
-    s.awayTimer=setTimeout(()=>{
-      if(s===link&&document.hidden&&!s.waiting)suspend(e);
+    s.hiddenAt=Date.now();
+    const id=setTimeout(()=>{
+      if(s===link&&s.awayTimer===id&&document.hidden&&!s.waiting)suspend(e);
     },awayMs);
+    s.awayTimer=id;
   }
   function suspend(e){
     const s=link;
     if(!s)return;
     if(e.type==='pagehide'&&(!e.persisted||!s.home))return disconnect();
-    clearTimeout(s.awayTimer);
-    if(e.type==='pagehide'||e.type==='freeze')s.frozen=true;
-    if(e.type!=='offline')leave(s);
+    clearTimeout(s.awayTimer);s.awayTimer=s.hiddenAt=null;
+    if(e.type==='pagehide')s.frozen='pagehide';
+    if(e.type==='freeze'&&!s.frozen)s.frozen='freeze';
+    // Until welcome supplies this stream's sequence, a delayed /leave
+    // could kick its replacement. Closing the read is sufficient here.
+    if(e.type!=='offline'&&!browserOffline()&&s.firstSync)leave(s);
     stopStream(s);s.waiting=true;
     announce('retrying',e.type==='offline'?'网络中断，恢复后自动加入主世界。':'回到游戏后自动加入主世界。');
   }
   function resume(e){
     const s=link;
     if(!s)return;
-    if(e.type==='pageshow'||e.type==='resume')s.frozen=false;
+    // Some browsers restore visibility without a matching resume event.
+    // A page in the history cache still needs its own pageshow.
+    if(e?.type==='pageshow'||s.frozen==='freeze'&&(e?.type==='resume'||e?.type==='visibilitychange'))s.frozen=false;
     if(!s.waiting||s.frozen||document.hidden||browserOffline())return;
-    s.waiting=false;
+    s.waiting=false;s.hiddenAt=null;
     announce('retrying','正在重新加入主世界…');
     if(s===link)openStream(s);
   }
@@ -281,7 +305,8 @@ function createCampusNetwork(onChange=()=>{},onChat=()=>{},onEvent=()=>{}){
     const reasons={
       403:s.home?'主世界未允许本次连接，请联系房主。':'邀请已失效，请向房主索取完整的新链接。',
       422:'角色信息无效，请检查昵称和外观后再加入。',
-      503:s.home?(full?'主世界已满，请稍后再试。':''):'房间已满，请稍后再试。',409:'这个身份已在另一台设备连接，请先退出原连接。'
+      503:!full&&s.account?'':s.home?'主世界已满，请稍后再试。':'房间已满，请稍后再试。',
+      409:'这个身份已在另一台设备连接，请先退出原连接。'
     };
     if(reasons[code]||(code>=400&&code<500&&code!==408&&code!==429)||(!s.home&&s.attempt>=4)){
       if(s.home){terminate('error',reasons[code]||'主世界拒绝了连接，请确认入口或联系房主。');return}
@@ -293,7 +318,7 @@ function createCampusNetwork(onChange=()=>{},onChat=()=>{},onEvent=()=>{}){
     // window, spreading subsequent attempts when a whole campus loses Wi-Fi.
     if(s.home&&code===429)s.attempt=Math.max(s.attempt,6);
     const delay=[700,1500,2800,5000,10000,20000][s.attempt++]??(25000+Math.random()*5000);
-    s.retry=setTimeout(()=>{if(link===s)openStream(s)},delay);
+    retry(s,delay);
     announce('retrying',s.home?'主世界连接中断，正在自动重试…':'与房主失去联系，正在重连（'+s.attempt+'/4）');
   }
 
@@ -347,10 +372,17 @@ function createCampusNetwork(onChange=()=>{},onChat=()=>{},onEvent=()=>{}){
           s.seq++;s.lastHidden=hidden;
           if(wire===body){s.base=base;s.fullAt=now}
         }
-        s.lastBody=body;s.lastRoom=room;s.refusedDorm=false;s.attempt=0
+        s.lastBody=body;s.lastRoom=room;s.refusedDorm=false;s.attempt=s.throttle=0
       }
       else if(res.status===409||res.status===412)fault(s,stream);
-      else if(res.status===428||res.status===429){s.base='';s.lastBody=''}
+      else if(res.status===428||res.status===429){
+        s.base='';s.lastBody='';
+        if(res.status===429){
+          // Keep only the current pose while the host is throttling us.
+          s.throttle=Math.min(4000,(s.throttle||250)*2);
+          s.nextCheck=performance.now()+s.throttle;
+        }
+      }
       else if(res.status===423){
         if(!s.refusedDorm)notify({topic:'dorm',type:'forbidden',message:'请先获得寝室访问权限。'});
         s.base='';s.refusedDorm=true;s.lastBody=body;
@@ -402,6 +434,7 @@ function createCampusNetwork(onChange=()=>{},onChat=()=>{},onEvent=()=>{}){
     fetch('/chat'+s.tail,{...fetchOpts,method:'POST',headers:{...s.headers,'Content-Type':'application/json'},
       body:JSON.stringify({text}),signal:stream.signal}).then(res=>{
         if(res.status!==204)errorEvent(res.status);
+        if(res.status===409)fault(s,stream);
       },()=>errorEvent()).finally(()=>{if(s.abort===stream)s.chatPending=false});
     return {ok:true};
   }
@@ -526,6 +559,7 @@ function createCampusNetwork(onChange=()=>{},onChat=()=>{},onEvent=()=>{}){
       if(candidate)headers['X-Campus-New-Account']=candidate;
       const res=await fetch('/act'+s.tail,{...fetchOpts,method:'POST',headers,body,signal:abort.signal});
       if(res.status===429)return {ok:false,message:'操作太快，请稍后再试。'};
+      if(res.status===409){fault(s,stream);return {ok:false,message:'连接已失效，请在重连后确认当前状态。'}}
       if(res.status!==200)return {ok:false,message:'房主未能处理这次操作。'};
       const data=await res.json();
       if(link!==s||s.abort!==stream||typeof data?.ok!=='boolean')throw Error();
@@ -537,8 +571,10 @@ function createCampusNetwork(onChange=()=>{},onChat=()=>{},onEvent=()=>{}){
     return link?.clock?link.clock.time+(performance.now()-link.clock.at)*.001:Date.now()/1000;
   }
   function receive(s,data){
-    if(s.home&&!s.admitted&&!data?.welcome){
-      terminate('error','没有收到主世界的入校确认，请联系房主。');return;
+    // A keyed v2 invitation needs the same identity check as the home.
+    // Only a legacy room can begin by sending the roster directly.
+    if(s.account&&!s.admitted&&!data?.welcome){
+      terminate('error',s.home?'没有收到主世界的入校确认，请联系房主。':'没有收到房间的加入确认，请联系房主。');return;
     }
     const time=data?.welcome?.time??data?.time;
     if(Number.isFinite(time)&&time>1e9&&time<1e11)s.clock={time,at:performance.now()};
@@ -553,7 +589,7 @@ function createCampusNetwork(onChange=()=>{},onChat=()=>{},onEvent=()=>{}){
         terminate('error','房主的身份记录已变，已停止重连。原隐身和屏蔽可能失效，请先向房主确认。');
         return;
       }
-      s.world=true;s.uid=w.id;s.admitted=true;
+      s.world=true;s.uid=w.id;s.admitted=s.joined=true;s.rechecked=false;
       s.firstSync=s.seq=Number.isSafeInteger(w.sync)&&w.sync>0?w.sync:null;
       s.secureTransfer=w.transfer===true&&window.isSecureContext&&(s.public||location.hostname==='127.0.0.1');
       community={...defaultSocial(),enabled:true,line:w.line,features:w.features||[],total:1,
@@ -593,10 +629,11 @@ function createCampusNetwork(onChange=()=>{},onChat=()=>{},onEvent=()=>{}){
   // Read the SSE framing using fetch so that a full room or expired invite can
   // be distinguished from an interruption, without polling a separate service.
   async function openStream(s){
+    if(link!==s||s.abort||s.waiting||s.frozen)return;
     if(s.home&&browserOffline()){suspend({type:'offline'});return}
     if(s.home&&document.hidden){suspend({type:'visibilitychange'});return}
     const stream=s.abort=new AbortController();
-    s.firstSync=s.seq=null;s.base='';s.lastHidden=undefined;s.admitted=false;
+    s.firstSync=s.seq=null;s.base='';s.lastHidden=undefined;s.admitted=s.joined=false;s.throttle=0;
     s.started=s.received=performance.now();s.lastSent=-Infinity;s.nextCheck=0;s.lastBody='';s.sending=false;s.chatPending=false;
     try{
       const headers={...s.headers,Accept:'text/event-stream'};
@@ -610,14 +647,14 @@ function createCampusNetwork(onChange=()=>{},onChat=()=>{},onEvent=()=>{}){
       }
       const res=await fetch('/events'+s.tail,{...fetchOpts,headers,signal:stream.signal});
       if(link!==s||s.abort!==stream)return;
-      if(s.account&&res.status===409&&!s.uid&&!s.guest){
+      if(s.account&&res.status===409&&(!s.uid&&!s.guest||s.home&&s.uid)){
         if(!s.rechecked){
-          // A page reload can race the old tab's in-flight leave request.
-          // Give the old stream a disconnect check before offering a guest.
-          s.rechecked=true;stream.abort();s.abort=null;
-          s.retry=setTimeout(()=>{if(link===s)openStream(s)},900);
+          // Reloads and Wi-Fi handoffs can race the old socket's removal.
+          // Retry the same identity once, including on an established tab.
+          s.rechecked=true;stopStream(s);retry(s,900);
           return;
         }
+        if(s.uid){fault(s,stream,409);return}
         // A fresh account has no blocks or invisibility. Never post the old
         // character under that account without the player's explicit consent.
         guestOffer=invite();
@@ -629,7 +666,7 @@ function createCampusNetwork(onChange=()=>{},onChat=()=>{},onEvent=()=>{}){
       if(!res.headers.get('content-type')?.startsWith('text/event-stream')||!res.body){
         terminate('error',s.home?'主世界暂不可用，请确认房主已开启服务。':'未找到校园房间，请使用房主提供的完整邀请链接。');return;
       }
-      s.joined=true;
+      s.joined=!s.account;
       const reader=res.body.getReader(), decoder=new TextDecoder();
       let buf='';
       while(link===s&&s.abort===stream){
@@ -658,9 +695,13 @@ function createCampusNetwork(onChange=()=>{},onChat=()=>{},onEvent=()=>{}){
   // the watchdog task. Give ready reads and POST replies one turn to finish
   // before disconnecting. A replacement stream must never inherit the timer.
   function checkStream(s,stream,confirm=false){
-    if(s!==link||!stream||stream!==s.abort)return;
+    if(s!==link||stream!==s.abort)return;
+    // A mobile browser can miss online while backgrounded. Reuse the
+    // existing watchdog without opening requests while hidden or offline.
+    if(!stream){if(s.home&&s.waiting)resume();return}
+    if(s.home&&browserOffline()){suspend({type:'offline'});return}
     const now=performance.now();
-    if(now-s.received>stallsMs||s.home&&!s.admitted&&now-s.started>stallsMs||
+    if(now-s.received>stallsMs||state!=='online'&&now-s.started>stallsMs||
        s.sending&&now-s.lastSent>stallsMs||s.chatPending&&now-s.lastChat>stallsMs){
       if(confirm)fault(s,stream);
       else if(s.stallTimer==null){

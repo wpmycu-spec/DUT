@@ -42,7 +42,8 @@ function client(replies,query='',marker=true,origin='http://127.0.0.1:19490'){
     },
     panelKey:'',activeScene:'walk',mode:null,creator:null,indoor:'',overlayStamp:'',profile:{chatBanners:true},
     stop(){},V3(){},toast(){},put(){},ico(){return ''},esc:x=>x,sectionTop(){return ''},
-    openPage(k){ctx.panelKey=k},btn:(id,label)=>label,dom:()=>({dataset:{},replaceChildren(){}}),
+    openPage(k){ctx.panelKey=k},btn:(id,label)=>label,
+    dom:()=>({dataset:{},classList:{remove(){}},setAttribute(){},replaceChildren(){}}),
     pluginList:[],pauseProgress(){ctx.paused=true},
     localAvatar:()=>({name:'模拟角色',title:'新同学',x:1,y:2,z:3,yaw:0,action:'idle',major:'示例专业'})
   });

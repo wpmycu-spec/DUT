@@ -14,7 +14,7 @@ from camera_browser import private_build, frame, sync_playwright, view
 
 
 def challenge(browser, address, phone, args):
-    sizes = ([(390, 844), (740, 360), (320, 568), (568, 320), (844, 390)]
+    sizes = ([(780, 360), (740, 360), (667, 375), (568, 320), (844, 390)]
              if phone else [(1366, 768), (1024, 768), (1280, 720), (960, 540), (1440, 900)])
     w, h = sizes[0]
     device = 'touch' if phone else 'desktop'
@@ -150,9 +150,10 @@ def challenge(browser, address, phone, args):
             assert stars() == 3
         if phone:
             p.set_viewport_size(dict(width=h, height=w))
-            frame(p)
-            assert stars() == 3 and visible('.lc-shutter'), (device,key,'rotated')
+            p.locator('#rotatePhone').wait_for()
+            assert p.evaluate("rotatePhone.contains(document.elementFromPoint(100,180))")
             p.set_viewport_size(dict(width=w, height=h))
+            p.locator('#rotatePhone').wait_for(state='hidden')
             frame(p)
             assert stars() == 3 and visible('.lc-shutter'), (device,key,'restored')
         if i == 0:

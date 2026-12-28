@@ -72,11 +72,20 @@ def button(p, key, value=None, scope="#page"):
 
 
 def click(p, key, value=None, scope="#page"):
+    if scope=="#actionbar" and js(p,"touched"):
+        p.locator("#quickMenu").tap()
     el=button(p,key,value,scope)
     if js(p,"touched"):
         el.tap()
     else:
         el.click()
+
+
+def open_profile(p):
+    p.locator("#toggleHudHeader").tap()
+    click(p,"handbook",scope="#utilities")
+    panel(p,"map")
+    p.locator('#tabs button:not(.tab-head)[data-val=profile]').tap()
 
 
 def panel(p,key):
@@ -247,7 +256,7 @@ def exercise(a,b,webgl,out,errors):
         ready(p,"net.social().total===2&&net.social().people.length===1&&net.peers().length===1")
         require(p,"net.social().line===1&&net.social().lines.length===1&&!net.status().temporary")
     assert js(a,"net.status().id")!=js(b,"net.status().id")
-    assert js(b,"touched&&innerWidth<=390")
+    assert js(b,"touched&&innerHeight<=390&&innerWidth>innerHeight")
     checkpoint("Two normal player identities, one homepage and one shared world, desktop and touch viewport")
 
     # Cut only the phone's network. Drop the roster immediately and keep the
@@ -294,7 +303,7 @@ def exercise(a,b,webgl,out,errors):
     # A real edit should reach the remote open card without reopening it.
     # Cancelling never transmits a draft, and blank optional fields vanish.
     for save in (False, True):
-        click(b,"page","profile","#utilities")
+        open_profile(b)
         panel(b,"profile")
         assert b.locator(".student-card header h3 span").inner_text()=="玉兰卡"
         assert b.locator('[data-act="editCard"]').inner_text().strip()=="编辑玉兰卡"
@@ -311,7 +320,7 @@ def exercise(a,b,webgl,out,errors):
     ready(a,"panelKey==='contact'&&dom('page').textContent.includes('来伯川看银杏。')")
     assert "专业" not in card.inner_text() and "建筑学" not in card.inner_text()
     assert "建筑与艺术学院" in card.inner_text()
-    click(b,"page","profile","#utilities")
+    open_profile(b)
     click(b,"editCard")
     b.locator("#major").fill("建筑学")
     b.locator("#motto").fill(BIO)
@@ -577,7 +586,7 @@ def main():
             phone=pw.chromium.launch(executable_path=exe,headless=True,args=flags+["--disable-gpu"])
             try:
                 a=browser.new_page(viewport={"width":1360,"height":820},reduced_motion="reduce")
-                b=phone.new_page(viewport={"width":375,"height":766},is_mobile=True,has_touch=True,reduced_motion="reduce")
+                b=phone.new_page(viewport={"width":766,"height":375},is_mobile=True,has_touch=True,reduced_motion="reduce")
                 b.add_init_script("window.skipDrawing=true")
                 def route(r):
                     if r.request.url.startswith((host.url,"data:","blob:")):

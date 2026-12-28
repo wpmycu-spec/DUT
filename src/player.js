@@ -1,6 +1,6 @@
 // All movement, including the camera, uses metres in the campus tangent plane.
 const walker={x:0,y:0,z:0,yaw:0,pitch:0,facing:0,bike:false,fly:false,third:false,phase:0,
- speed:0,vx:0,vz:0,vy:0,bank:0,floor:0,jump:0,gesture:'',gestureUntil:0,grounded:true};
+ speed:0,vx:0,vz:0,vy:0,bank:0,floor:0,jump:0,jumpFrom:null,gesture:'',gestureUntil:0,grounded:true};
 const pressed=new Set(),stick={x:0,y:0,pointer:null};
 const reduceMotion=()=>profile?.still??matchMedia('(prefers-reduced-motion:reduce)').matches;
 // A Windows touch digitizer (including virtual displays) does not imply
@@ -35,7 +35,7 @@ function placeWalker(x,z,yaw=0,pitch=0,fromY=Infinity){
   }
  }
  Object.assign(p,{x:xx,z:zz,y:f,floor:f,yaw,pitch:clamp(pitch,-1.34,1.36),facing:PI-yaw,
-  speed:0,vx:0,vz:0,vy:0,phase:0,jump:0,bank:0,grounded:true,fly:false,bike:false,gesture:'',gestureUntil:0});
+  speed:0,vx:0,vz:0,vy:0,phase:0,jump:0,jumpFrom:null,bank:0,grounded:true,fly:false,bike:false,gesture:'',gestureUntil:0});
  sprintLock=false;releaseMotion();shadowPreset=-1;mirrorTime=-100;fovBase=profile.fov;
  cats?.focus(-1);
 }
@@ -192,7 +192,7 @@ function hopUp(){
 }
 function travelSteps(dt){
  const p=walker;
- const run=held('ShiftLeft','ShiftRight')||sprintLock;
+ const run=sprintLock;
  let u=held('KeyW','ArrowUp')-held('KeyS','ArrowDown')-stick.y;
  let v=held('KeyD')-held('KeyA')+stick.x;
  let n=max(1,hypot(u,v));u/=n;v/=n;
@@ -205,11 +205,16 @@ function travelSteps(dt){
   p.bank=mix(p.bank,clamp((v+turn)*-.133,-.16,.16),1-exp(-dt*6.3));v=0;
  }
  if((u||v||air)&&p.gesture)p.gesture='';
- const speed=air?(run?72:31)*(profile.flightSpeed||1):bike?ridingSpeed(p,run,u<0):indoor?(run?5.2:3.2):run?8.4:(profile.pace||4.9);
- const brake=held('Space')&&bike,rate=brake?22:air?13:bike?5.8:22;
+ const speed=air?(run?72:31)*(profile.flightSpeed||1):bike?ridingSpeed(p,run,u<0):indoor?(run?5.2:3.2):run?8.4:(profile.pace||5.2);
+ const brake=held('Space')&&bike,rate=brake?23.2:air?13:bike?5.8:22;
  const accel=1-exp(-dt*rate),sn=sin(p.yaw),cs=cos(p.yaw);
  const targetX=brake?0:(u*sn+v*cs)*speed,targetZ=brake?0:(v*sn-u*cs)*speed;
- const x0=p.x,z0=p.z,vx=p.vx,vz=p.vz;
+ const x0=p.x,z0=p.z;
+ // Tyres roll along the steering direction. Carry forward momentum
+ // through a turn without letting the old sideways component slide the
+ // bicycle into the inside of a gate or around a sharp corner.
+ const rolling=bike?p.vx*sn-p.vz*cs:0;
+ const vx=bike?rolling*sn:p.vx,vz=bike?-rolling*cs:p.vz;
  p.vx=mix(vx,targetX,accel);p.vz=mix(vz,targetZ,accel);
  if(hypot(p.vx,p.vz)<.028)p.vx=p.vz=0;
  // Integrate the same exponential response over the entire frame. A held
@@ -225,10 +230,22 @@ function travelSteps(dt){
  }else{
   let floorY=p.floor,contact=bike?cycleContact(p.x,p.z,p.floor,sn,-cs):0;
   const steps=max(1,Math.ceil(hypot(dx,dz)/.124)),sx=dx/steps,sz=dz/steps;
+  const jumping=!p.grounded,stepTime=dt/steps,gravity=10.45;
+  const probe=jumping&&!indoor&&!bike?canCross:null;
+  let over=false;
+  // At first contact, project to when the feet descend to the same height.
+  // Short or grazing jumps should slide against the near face as usual.
+  function canCross(it,x,z,r){
+   over=true;
+   if(p.jumpFrom)return true;
+   const t=(p.vy+sqrt(p.vy*p.vy+2*gravity*(p.jump-it.hurdle)))/gravity;
+   return !contains2(it,x+p.vx*t,z+p.vz*t,r)
+  }
   function tryMove(dx,dz){
    const x=p.x+dx,z=p.z+dz;
    if(indoor&&(abs(x-rooms[indoor].x)>16||abs(z)>15))return false;
-   if(!passable(x,z,bike?.33:.284,floorY))return false;
+   over=false;
+   if(!passable(x,z,bike?.33:.284,floorY,probe?p.jump:0,probe))return false;
    const nh=floorAt(x,z,floorY);
    if(nh>floorY+.288||nh<floorY-1.65)return false;
    if(!indoor&&B.traffic?.blocked(x,z,.27,0,nh)&&!B.traffic.blocked(p.x,p.z,.23,0,floorY))return false;
@@ -239,20 +256,44 @@ function travelSteps(dt){
     if((next&~contact)||(next&leading))return false;
     contact=next;
    }
+   if(jumping){
+    if(!over)p.jumpFrom=null;
+    else if(!p.jumpFrom)p.jumpFrom={x:p.x,z:p.z,floor:floorY};
+   }
    p.x=x;p.z=z;floorY=nh;return true
   }
-  for(let j=0;j<steps&&(dx||dz);j++){
-   if(!tryMove(sx,sz)){
-    if(sx&&!tryMove(sx,0)&&bike)p.vx=0;
-    if(sz&&!tryMove(0,sz)&&bike)p.vz=0;
+  function advance(mx,mz){
+   if(tryMove(mx,mz))return;
+   if(mx&&!tryMove(mx,0)&&bike)p.vx=0;
+   if(mz&&!tryMove(0,mz)&&bike)p.vz=0;
+  }
+  for(let j=0;j<steps&&(dx||dz||jumping);j++){
+   // Sample the ballistic arc at the same time as each horizontal step.
+   // A long frame must neither skip a fence nor shorten the jump.
+   const previousLift=p.jump;
+   if(jumping){
+    p.jump+=stepTime*(p.vy-.5*gravity*stepTime);
+    p.vy-=stepTime*gravity;
+   }
+   if(dx||dz)advance(sx,sz);
+   // A sudden stop over a rail can leave a heel caught on the far lip.
+   // Check for nearer footing, then replay the obstructed part at the new
+   // height to slide along the entry side instead of losing lateral motion.
+   if(p.jumpFrom&&p.vy<0&&!passable(p.x,p.z,.284,floorY,p.jump)){
+    const mx=p.x-p.jumpFrom.x,mz=p.z-p.jumpFrom.z,len=hypot(mx,mz);
+    for(let d=.104;d<min(len,.42);d+=.104){
+     const u=mx*d/len,v=mz*d/len;
+     if(!passable(p.x+u,p.z+v,.284,floorY,previousLift)||tryMove(u,v))break;
+    }
+    if(!p.jumpFrom)continue;
+    const n=Math.ceil(len/.124);
+    p.x=p.jumpFrom.x;p.z=p.jumpFrom.z;floorY=p.jumpFrom.floor;p.jumpFrom=null;
+    for(let i=0;i<n;i++)advance(mx/n,mz/n);
    }
   }
-  if(!p.grounded){
-   p.vy-=dt*10.45;p.jump+=dt*p.vy;
-   if(p.jump<=0){p.jump=0;p.grounded=true;p.vy=0;soundCue('land')}
-  }
+  if(jumping&&p.jump<=0){p.jump=0;p.grounded=true;p.vy=0;soundCue('land')}
   p.floor=floorY;
-  p.y=mix(p.y,p.floor+p.jump,(p.grounded?1-exp(-dt*32):1));
+  p.y=jumping?p.floor+p.jump:mix(p.y,p.floor,1-exp(-dt*32));
  }
  const delta=hypot(p.x-x0,p.z-z0),previous=p.facing;
  p.speed=min(speed*1.16,delta/max(dt,.002));
@@ -295,7 +336,7 @@ function walkerAction(){
  if(!walker.grounded)return 'jump';
  if(walker.gesture)return walker.gesture;
  if(held('ControlLeft','ControlRight'))return 'crouch';
- const fast=mode?.kind==='run'||sprintLock||held('ShiftLeft','ShiftRight');
+ const fast=mode?.kind==='run'||sprintLock;
  return fast&&walker.speed>3.28?'run':walker.speed>.17?'walk':'idle'
 }
 function outdoorCeiling(x,z){
@@ -322,25 +363,29 @@ function walkingView(){
  const fov=typeof scenicWalk!=='undefined'&&scenicWalk.active?fovBase:touchLens(fovBase);
  let d=p.third?(p.fly?4.93:indoor?2.34:p.bike?4.7:3.55)*(profile.orbitDistance||1):0;
  const ratio=studentDyes.height[(profile.look>>>10)&7]/165;
- const head=p.fly?0:p.bike?1.66:(walkerAction()==='crouch'?1.16:1.663)*ratio;
- let h=p.y+head;
+ const crouch=!p.fly&&!p.bike&&walkerAction()==='crouch';
+ const head=p.fly?0:p.bike?1.66:(crouch?1.16:1.663)*ratio;
+ const h=p.y+head,angle=p.pitch;
+ const tilt=p.fly?clamp(angle-.14,-1.51,1.31):clamp(angle-.338,-1.31,.189);
+ let target=p.y+(p.bike?1.05:crouch?.80:1.01);
+ // A low rail below the camera arm should not force a first-person view.
+ // When looking up the arm drops toward the ground, so test its height.
+ const drop=d&&tilt>0?Math.tan(tilt):0;
  for(let s=.26;!p.fly&&s<d;s+=.17){
-  let nx=p.x-fx*s,nz=p.z-fz*s;
-  if(!passable(nx,nz,.145,p.floor)||floorAt(nx,nz,p.floor)>h+.46){
+  const nx=p.x-fx*s,nz=p.z-fz*s,floor=floorAt(nx,nz,p.floor);
+  if(floor>h+.46||!passable(nx,nz,.145,p.floor,target-s*drop-floor-.145)){
    d=max(0,s-.20);break;
   }
  }
  if(d<.73)d=0;
  const bob=!reduceMotion()&&!p.fly&&!d&&p.grounded?sin(p.phase*2)*min(p.bike?.011:.026,p.speed*.005):0;
- const angle=p.pitch;
  let ay=h+bob;
- if(!d&&!p.fly&&p.jump>0)ay=min(ay,outdoorCeiling(p.x,p.z));
+ if(!d&&!p.fly&&p.jump>0)ay=min(ay,indoor?rooms[indoor].ceiling?.(p.x,p.z)??Infinity:outdoorCeiling(p.x,p.z));
  if(!d)gaze(p.x,ay,p.z,p.x+fx,ay+Math.tan(angle),p.z+fz,fov);
  else{
   // Orbit an upper-body point so neither the rider nor the rear wheel slips
   // under the HUD when a high landmark had been in view before mounting.
-  const tilt=p.fly?clamp(angle-.14,-1.51,1.31):clamp(angle-.338,-1.31,.189),arm=d*cos(tilt);
-  let target=p.y+(p.bike?1.05:walkerAction()==='crouch'?.80:1.01);
+  const arm=d*cos(tilt);
   let py=target-d*sin(tilt),px=p.x-fx*arm,pz=p.z-fz*arm;
   py=max(py,(p.fly?terrain(px,pz):floorAt(px,pz,p.floor))+.28);
   // Keep the orbit arm below the lights, including when only one

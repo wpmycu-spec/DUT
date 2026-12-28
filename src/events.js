@@ -277,7 +277,10 @@ const eventsUI=(()=>{
   if(s.key==='climb')sprintLock=false;
   if(s.changedSeason&&season===s.newSeason)season=s.season;
   if(s.changedTime){
-   if(period===s.newPeriod)setLighting(s.period,s.sunSlot);
+   if(period===s.newPeriod){
+    setLighting(s.period,s.sunSlot);
+    if(s.atmosphere)campusWeather.restore(s.atmosphere)
+   }
    else if(s.changedSeason)setLighting(period,sunSlot);
    mirrorTime=-100;queueDraw()
   }
@@ -334,7 +337,7 @@ const eventsUI=(()=>{
   if(k==='snow'||k==='newyear'||k==='concert'){
    s.newPeriod=k==='snow'?0:3;s.changedTime=true;
    if(k!=='concert'){s.newSeason=3;s.changedSeason=true;season=3}
-   setLighting(s.newPeriod);
+   s.atmosphere=campusWeather.capture();setLighting(s.newPeriod);campusWeather.restore();
   }
   if(k==='climb'){
    walker.bike=true;walker.facing=PI-walker.yaw;
@@ -1155,7 +1158,7 @@ const eventsUI=(()=>{
    progress=s.finished?1:(s.next-1+sat(1-d/hypot(b[0]-gates[s.next-1][0],b[1]-gates[s.next-1][1])))/(gates.length-1);
    help=s.finished?'完赛 · 爬升 16.7 米':s.time?'等待服务器确认成绩。':u<s.go?'保持起点位置。按住 W 或向前推动摇杆骑行。':
     '第 '+s.next+' / 11 门　'+Math.ceil(d)+' m　'+(s.next===7?'准备右转':s.next===11?'冲刺！':s.guide?'沿箭头骑行':'手动转向');
-   if(!note&&!s.time)note=touched?'摇杆前推，点加速冲刺':'W 骑行 · Shift 加速 · 空格刹车';
+   if(!note&&!s.time)note=touched?'摇杆前推，点加速冲刺':'W 骑行 · Shift 切换加速 · 空格刹车';
   }else if(k==='fresh'||k==='graduate'){
    const [x,z,name,r]=objective(s),d=distance(x,z),graduate=k==='graduate';
    const p=crew(s);

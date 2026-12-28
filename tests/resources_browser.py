@@ -39,7 +39,7 @@ def measure(file, touch=False, rescue=False, lean=False):
         server, url = view.local_preview(file)
         errors = []
         try:
-            w, h = (390, 844) if touch else (1280, 720)
+            w, h = (844, 390) if touch else (1280, 720)
             p = browser.new_page(viewport={'width': w,'height': h},has_touch=touch)
             cdp = p.context.new_cdp_session(p)
             p.on('pageerror', lambda e: errors.append(str(e)))

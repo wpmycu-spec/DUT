@@ -25,7 +25,7 @@ def run(path, webgl, desktop):
         server, url = performance.view.local_preview(path)
         errors = []
         try:
-            viewport = {"width": 1366, "height": 768} if desktop else {"width": 390, "height": 844}
+            viewport = {"width": 1366, "height": 768} if desktop else {"width": 844, "height": 390}
             page = browser.new_page(viewport=viewport, has_touch=not desktop)
 
             def report(error):
@@ -50,6 +50,10 @@ def run(path, webgl, desktop):
                 scans = page.evaluate("fps => checkWalk(fps)", rate)
                 assert scans["raw"] == 2 * rate and 0 < scans["stable"] < rate, scans
                 print("PASS walking distance scans", rate, scans, flush=True)
+            reversal = page.evaluate("checkReversal()")
+            assert reversal["raw"] == [1,2,1,2,1,2,2,1], reversal
+            assert reversal["stable"] == [1,1,1,1,1,1,2,1], reversal
+            print("PASS lamp detail reversal and final release", reversal, flush=True)
             sizes = page.evaluate("checkMirrorSize()")
             width = 640 if desktop else 384
             assert sizes == [[width, 384], [640, 384], [width, 384], [960, 600], [width, 384]], sizes
@@ -58,7 +62,7 @@ def run(path, webgl, desktop):
                 print("Driver", page.evaluate("campusProfile.initGL()"), flush=True)
                 assert not page.evaluate("window.check.renderer.getContext().getContextAttributes().antialias")
                 for key, tier in (("west", 0), ("lake", 1), ("lake2", 2)):
-                    page.set_viewport_size({"width": 210, "height": 320} if not desktop else
+                    page.set_viewport_size({"width": 384, "height": 216} if not desktop else
                                            {"width": 352, "height": 198})
                     data = page.evaluate("([k,q]) => checkAuxiliary(k,q)", [key, tier])
                     print("Auxiliary passes", key, tier, data, flush=True)

@@ -185,7 +185,7 @@ def main():
         server, url = view.local_preview(file)
         try:
             browser = view.launch(pw, "cpu")
-            for w, h, touch in [(390, 844, True), (740, 360, True), (1360, 820, False)]:
+            for w, h, touch in [(844, 390, True), (740, 360, True), (1360, 820, False)]:
                 page = browser.new_page(viewport=dict(width=w, height=h), has_touch=touch,
                                         is_mobile=touch, reduced_motion="no-preference")
                 exercise(page, url, touch)

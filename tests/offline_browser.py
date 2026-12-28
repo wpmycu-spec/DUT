@@ -21,6 +21,7 @@ from playwright.sync_api import Error as BrowserError
 from network_world import room, server
 from session_browser import private_build, sync_playwright, view
 import offline
+import release
 
 
 PUBLIC = ["/", offline.MANIFEST, *[f"/campus-{s}.png" for s in (180, 192, 512)]]
@@ -107,6 +108,8 @@ def service_contract(page):
             if path == offline.MANIFEST:
                 manifest = json.loads(data)
                 assert manifest["start_url"] == manifest["scope"] == manifest["id"] == "/"
+                assert manifest["display"] == "standalone" and manifest["orientation"] == "landscape"
+                assert manifest["short_name"] == "云游大工"
                 assert {i["src"] for i in manifest["icons"]} == set(PUBLIC[-2:])
             elif path.endswith(".png"):
                 assert data.startswith(b"\x89PNG\r\n\x1a\n")
@@ -168,7 +171,7 @@ def draw_settings(p, output=None, name="settings"):
     p.wait_for_function("""()=>{let a=document.querySelector('[data-campus-copy]');
        return a&&!a.textContent.includes('正在检查')&&!a.querySelector('button:disabled')}""", timeout=45000)
     p.locator("[data-campus-copy]").scroll_into_view_if_needed()
-    for width, height in [(320, 568), (690, 345), (390, 822)]:
+    for width, height in [(568, 320), (690, 345), (822, 390)]:
         p.set_viewport_size({"width": width, "height": height})
         assert p.evaluate("""()=>['#beforeTrip','#beforeTrip section','[data-campus-copy]'].every(s=>{
           const q=document.querySelector(s);return q.scrollWidth<=q.clientWidth+1})"""), (width, height)
@@ -221,15 +224,107 @@ def unrelated(b, host):
     print("PASS unrelated registration preserved", flush=True)
 
 
+def static_site(b, file):
+    # A subdirectory site must never request the root page, another app's
+    # assets, the real-time API, or the root-scoped offline worker.
+    base = "http://127.0.0.1:49288/college/"
+    files = release.website(file.read_bytes())
+    p = b.new_page(has_touch=True, viewport={"width": 740, "height": 360})
+    wrong = []
+
+    def local(r):
+        url = r.request.url
+        if url.startswith(("data:", "blob:")):
+            return r.continue_()
+        name = url[len(base):] or "index.html"
+        if not url.startswith(base) or name not in files:
+            wrong.append(url)
+            return r.abort()
+        mime = "image/png" if name.endswith(".png") else ("text/html;charset=utf-8"
+                if name.endswith(".html") else "application/manifest+json")
+        r.fulfill(body=files[name], content_type=mime)
+
+    try:
+        p.route("**/*", local)
+        p.goto(base)
+        p.wait_for_selector("#installHint")
+        assert p.evaluate("document.querySelector('link[rel=manifest]').href") == base + offline.MANIFEST[1:]
+        assert p.evaluate("document.querySelector('link[rel=apple-touch-icon]').href") == base + "campus-180.png"
+        assert not js(p, "net.worldAvailable()||net.invite()||offlineMarkup()")
+        assert p.evaluate("""async()=>!(await navigator.serviceWorker.getRegistrations()).length
+            &&!(await caches.keys()).length""")
+        assert not wrong, wrong
+        print("PASS static website relative install scope", flush=True)
+    finally:
+        p.close()
+
+
+def install_flow(b, h, output, errors):
+    for platform in ["Android", "iPhone", "standalone"]:
+        iphone = platform == "iPhone"
+        ua = "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 Mobile Safari/604.1"
+        c = b.new_context(has_touch=True, is_mobile=True, viewport={"width": 844, "height": 390},
+                          **({"user_agent": ua} if iphone else {}))
+        try:
+            p = c.new_page()
+            p.on("pageerror", lambda e: errors.append(e))
+            if platform == "standalone":
+                p.add_init_script("Object.defineProperty(navigator,'standalone',{value:true})")
+            p.goto(h.url)
+            p.wait_for_function("!!document.querySelector('link[rel=manifest]')")
+            hint = p.locator("#installHint")
+            button = hint.locator("[data-act=offlineInstall]")
+            if platform == "standalone":
+                assert not hint.is_visible() and not js(p, "campusCopy.canInstall")
+                continue
+            assert hint.is_visible() and hint.evaluate("h=>h.classList.contains('expanded')")
+            if output:
+                p.screenshot(path=output/"home.png", animations="disabled")
+            hint.locator("[data-act=offlineDismiss]").tap()
+            assert button.is_visible() and not hint.locator("small").is_visible()
+            p.reload()
+            button.wait_for()
+            assert not hint.locator("small").is_visible()
+            if iphone:
+                button.tap()
+                guide = p.locator("#installGuide")
+                assert all(t in guide.inner_text() for t in ("Safari", "分享", "添加到主屏幕", "作为网页 App"))
+                p.wait_for_function("document.querySelector('#installGuide img').naturalWidth===180")
+                if output:
+                    p.screenshot(path=output/"ios.png", animations="disabled")
+                guide.locator("button").tap()
+                assert not guide.is_visible()
+            else:
+                # Exercise the cancellable, single-use install contract.
+                for n, choice in enumerate(("dismissed", "accepted"), 1):
+                    assert p.evaluate("""choice=>{
+                      const event=new Event('beforeinstallprompt',{cancelable:true});
+                      event.prompt=()=>{window.calls=(window.calls||0)+1};
+                      event.userChoice=Promise.resolve({outcome:choice});
+                      return !window.dispatchEvent(event)
+                    }""", choice)
+                    button.tap()
+                    assert p.evaluate("window.calls") == n
+                    assert not p.locator("#installGuide").is_visible()
+                    assert button.is_visible() == (choice == "dismissed")
+                p.evaluate("window.dispatchEvent(new Event('appinstalled'))")
+                assert not js(p, "campusCopy.canInstall")
+            assert p.evaluate("""async()=>!(await navigator.serviceWorker.getRegistrations()).length
+                &&!(await caches.keys()).length""")
+        finally:
+            c.close()
+    print("PASS phone install button, iPhone guide, cancelled/accepted prompt and standalone", flush=True)
+
+
 def verify(p, c, h, output, errors):
     url = h.url
     h.history.clear()
     c.add_cookies([{"name": "mock", "value": "not-a-credential", "url": url}])
     p.goto(url)
     draw_settings(p, output, "before")
-    assert p.evaluate("""async()=>!document.querySelector('link[rel=manifest]')&&
+    assert p.evaluate("""async()=>document.querySelector('link[rel=manifest]').getAttribute('href')==='/campus-offline.webmanifest'&&
        !(await navigator.serviceWorker.getRegistrations()).length&&!(await caches.keys()).length""")
-    assert not any(path.startswith("/campus-") or stamp for _, path, stamp, _ in h.history)
+    assert not any(path == offline.WORKER or stamp for _, path, stamp, _ in h.history)
     assert h.history[0] == ("GET", "/", False, True)
     p.evaluate("""async()=>{const other=await caches.open('unrelated-school-notes');
        await other.put('/unrelated',new Response('untouched'))}""")
@@ -251,11 +346,11 @@ def verify(p, c, h, output, errors):
     p.wait_for_function("document.querySelector('[data-campus-copy] img')?.naturalWidth===180")
     snapshot(p, h)
     draw_settings(p, output, "saved")
-    install = p.locator("[data-act=offlineInstall]")
-    if install.inner_text().strip() == "添加到桌面":
-        install.tap()
-        assert "Safari" in p.locator("[data-campus-copy]").inner_text()
-        draw_settings(p, output, "install")
+    install = p.locator("[data-campus-copy] [data-act=offlineInstall]")
+    install.tap()
+    assert "安装应用" in p.locator("#installGuide").inner_text()
+    p.locator("#installGuide button").tap()
+    assert p.locator("#beforeTrip").is_visible()
     print("PASS explicit anonymous copy, five byte-identical resources, failure rollback, phone layouts", flush=True)
 
     c.clear_cookies()
@@ -334,7 +429,7 @@ def run(output):
         errors = []
         b = view.launch(pw, "cpu")
         try:
-            c = b.new_context(has_touch=True, viewport={"width": 390, "height": 822})
+            c = b.new_context(has_touch=True, viewport={"width": 822, "height": 390})
             c.set_default_timeout(45000)
             local = c.new_page()
             # Reuse the project's static, loopback-only file preview. Managed
@@ -346,6 +441,7 @@ def run(output):
                 assert local.locator("#beforeTrip").is_visible() and not local.locator("[data-campus-copy]").count()
                 assert "未配置" in local.locator("#tripWorld").inner_text()
                 assert js(local, "!joinCampus&&!net.worldAvailable()&&!net.invite()")
+                assert not local.locator("link[rel=manifest]").count()
                 assert not local.evaluate("navigator.serviceWorker.getRegistrations().then(r=>r.length)")
             finally:
                 static.shutdown()
@@ -356,8 +452,10 @@ def run(output):
                 assert local.locator("#beforeTrip").is_visible() and not local.locator("[data-campus-copy]").count()
                 assert "私有邀请" in local.locator("#tripWorld").inner_text()
                 assert js(local, "!joinCampus&&!net.worldAvailable()&&!!net.invite()") and not invitation.peers
+                assert not local.locator("link[rel=manifest]").count()
                 assert not local.evaluate("navigator.serviceWorker.getRegistrations().then(r=>r.length)")
             local.close()
+            static_site(b, page)
             # Use the gateway's actual insertion point inside the game scope.
             # A public-world page with the private feed must not offer a copy,
             # even if the server has added the normal offline metadata.
@@ -374,12 +472,14 @@ def run(output):
                 gated.locator('#launchKey').tap()
                 assert '需要联网打开' in gated.locator('[data-campus-copy]').inner_text()
                 assert not gated.locator('[data-campus-copy] button').count()
+                assert not gated.locator("link[rel=manifest]").count()
                 assert not gated.evaluate('navigator.serviceWorker.getRegistrations().then(r=>r.length)')
                 assert not gated.evaluate('caches.keys().then(k=>k.length)')
                 gated.close()
             with server(page) as host:
                 host.history, host.fault = [], ""
                 host.RequestHandlerClass = Probe
+                install_flow(b, host, output, errors)
                 unrelated(b, host)
                 p = c.new_page()
                 p.on("pageerror", lambda e: errors.append(e))

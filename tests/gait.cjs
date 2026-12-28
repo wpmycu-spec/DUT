@@ -12,7 +12,7 @@ const game=Function('THREE','WORLD','matchMedia','navigator',source+`
   const profile={pace:4.9,color:2,pets:[],walked:0},pluginList=[];
   const wearTitle=()=>'',publicActivity=()=>'',campusArea=()=>'';
   let elapsed=0,indoor='';
-  return {B,walker,profile,pressed,stick,localAvatar,travelSteps,avatars:buildAvatars(B)};
+  return {sprint:v=>sprintLock=v,B,walker,profile,pressed,stick,localAvatar,travelSteps,avatars:buildAvatars(B)};
 `)(T,require(join(root,'assets/world.json')),()=>({matches:false}),{});
 const {walker:p,profile,pressed,stick,localAvatar,travelSteps,avatars}=game;
 const {min,max,cos,sin,atan2,abs,hypot}=Math;
@@ -21,7 +21,7 @@ let t=0;
 function reset(height=0,bag=0,outfit=7){
   Object.assign(p,{x:0,y:deck,z:0,yaw:Math.PI,facing:0,speed:0,vx:0,vz:0,floor:deck,third:true});
   profile.look=height<<10|bag<<16|outfit<<13;
-  pressed.clear();stick.y=0;avatars.update([],t);
+  pressed.clear();game.sprint(false);stick.y=0;avatars.update([],t);
   frame(1/60);
 }
 function frame(dt,peer=null){
@@ -40,18 +40,20 @@ function frame(dt,peer=null){
     const gap=min(...rim.map(pt=>pt.y-deck));
     assert(gap>=-.001&&gap<.33,actor.action+' sole gap '+gap);
     return {rim,down:gap<.004,shoe:b.position.clone(),hand:bone('手'+side).position.clone(),
+      hip:bone('大腿'+side).position.clone(),
+      shoulder:bone('衣袖'+side).position.clone().applyMatrix4(bone('衣身').matrix),
       knee:bone('小腿'+side).position.clone(),stretch:bone('大腿'+side).scale.y};
   }
   return {feet:[limb(-1),limb(1)],yaw:actor.yaw,lean:bone('衣身').rotation.x,action:actor.action};
 }
 function cruise(hz,speed,height){
   reset(height,height%4,height);
-  profile.pace=max(2.1,min(speed,4.9));
+  profile.pace=max(2.1,min(speed,5.2));
   if(speed<2.1)stick.y=-speed/profile.pace;
   else pressed.add('KeyW');
-  if(speed>4.9)pressed.add('ShiftLeft');
+  game.sprint(speed>5.2);
   const contacts=[];
-  let previous,flight=0,counter=0,maxSlide=0;
+  let previous,flight=0,counter=0,maxSlide=0,opposed=0,single=0,balanced=0;
   const n=3*hz;
   for(let i=-hz;i<n;i++){
     const current=frame(1/hz);
@@ -59,6 +61,11 @@ function cruise(hz,speed,height){
       const [a,b]=current.feet;
       if(!a.down&&!b.down)flight++;
       if((b.hand.z-a.hand.z)*(b.shoe.z-a.shoe.z)<0)counter++;
+      if((b.shoulder.z-a.shoulder.z)*(b.hip.z-a.hip.z)<0)opposed++;
+      if(a.down!==b.down){
+        single++;
+        if((a.hip.x+b.hip.x)*(b.down?1:-1)>0)balanced++;
+      }
       for(let j=0;j<2;j++){
         const x=previous.feet[j],y=current.feet[j];
         if(y.down&&!x.down)contacts.push(i);
@@ -73,6 +80,8 @@ function cruise(hz,speed,height){
   }
   assert(abs(speed-p.speed)<.001,'travel speed changed');
   assert(counter/n>.66,'arm and opposite leg lost their rhythm');
+  assert(opposed/n>.87,'hips and shoulders failed to counter-rotate');
+  assert(single>0&&balanced/single>.88,'weight shifted off the supporting foot');
   assert(maxSlide<.018,'slip '+maxSlide);
   if(speed<=2.1)assert(flight===0,'walking without support');
   if(speed>4)assert(flight>n*.24&&flight<n*.76,'running flight');
@@ -82,11 +91,12 @@ function cruise(hz,speed,height){
 }
 function changes(hz,height){
   reset(height,height%4,height);
-  profile.pace=4.9;
+  profile.pace=5.2;
   let last;
   for(const key of ['KeyW','fast','KeyW','KeyS','KeyW','KeyD','KeyA','']){
     pressed.clear();
-    if(key==='fast'){pressed.add('ShiftLeft');pressed.add('KeyW')}
+    game.sprint(key==='fast');
+    if(key==='fast')pressed.add('KeyW');
     else if(key)pressed.add(key);
     for(let j=0;j<Math.ceil(.64*hz);j++){
       const current=frame(1/hz);
@@ -107,7 +117,7 @@ function changes(hz,height){
   for(const f of last.feet)assert(f.down&&abs(f.shoe.z-.024)<.001,'incomplete stop');
 }
 for(const hz of [22,30,60]){
-  const results=[1.45,2.1,4.9,8.4].map(speed=>cruise(hz,speed,0));
+  const results=[1.45,2.1,5.2,8.4].map(speed=>cruise(hz,speed,0));
   for(let j=1;j<results.length;j++){
     assert(results[j].rate>results[j-1].rate);
     assert(results[j].lean>results[j-1].lean);

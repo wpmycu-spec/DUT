@@ -194,7 +194,7 @@ def test_school(page, errors):
     verify('profile.studyCount===2&&profile.selfStudy===2')
     print('Eight different exams, capped transcripts, grade and reading passed', flush=True)
 
-    sizes = ((320, 680), (393, 836), (560, 320), (740, 390), (821, 551), (1180, 790))
+    sizes = ((680, 320), (836, 393), (560, 320), (740, 390), (821, 551), (1180, 790))
     for w, h in sizes:
         size(w, h)
         for cmd in ('school', 'elect', 'courseNotes', 'gradeBook'):
@@ -279,7 +279,7 @@ def main():
         try:
             browser = view.launch(pw, 'soft')
             try:
-                page = browser.new_context(viewport={'width': 393, 'height': 836}, has_touch=True, is_mobile=True).new_page()
+                page = browser.new_context(viewport={'width': 836, 'height': 393}, has_touch=True, is_mobile=True).new_page()
                 page.on('pageerror', lambda e: errors.append(str(e)))
                 page.route('**/*', lambda r: r.continue_() if r.request.url.startswith((url, 'blob:', 'data:')) else r.abort())
                 page.goto(url)

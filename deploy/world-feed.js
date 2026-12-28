@@ -1,4 +1,7 @@
 // Only used in the tunnel build. Preserve the game's existing framing and reconnect logic.
+// The matching gateway serves authenticated icons and a credential-free
+// launch URL. It never exposes an offline worker for a private invitation.
+const campusGatewayInstall=true;
 function openCampusFeed(tail, headers, signal) {
   return new Promise((resolve, reject) => {
     const addr = new URL('/world-feed' + tail, location.origin);

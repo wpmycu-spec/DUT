@@ -114,14 +114,16 @@ function dispatched(f){
 }
 function dispatch(cmd,v='',el=null){
  if(!cmd||firstFrame.busy)return;
- if(cmd.startsWith('offline'))return offlineAction(cmd);
+ if(cmd.startsWith('offline')){mobileHUD.close();return offlineAction(cmd)}
+ if(cmd==='toggleHudHeader'||cmd==='quickActions')return mobileHUD.toggle(cmd);
+ mobileHUD.close();
  if(dom('letterReview')?.open){letterAction(cmd);return}
  if(dom('beforeTrip').open){quickAction(cmd,v,el);return}
  if(cmd==='starProject'){
   freeMouse.release();releaseMotion();hideChat();
   const scene=dom('starScene');
   if(!scene.hasAttribute('src'))scene.src=SCENIC_VIEWS.find(view=>view.id==='lake').image;
-  dom('starCard').showModal();return
+  const dialog=dom('starCard');dialog.showModal();metrics.modal=dialog;return
  }
  if(!creator&&cmd==='launch'&&(activeScene==='intro'||activeScene==='ride')){openTrip();return}
  if(cmd==='sound'){setSound(!profile.audio);return}
@@ -162,10 +164,9 @@ function dispatch(cmd,v='',el=null){
  }
  else if(cmd==='close')closePage();
  else if(cmd==='lessTips')dom('tutorial').hidden=true;
- else if(cmd==='toggleHudHeader')toggleHudHeader();
  else if(cmd==='map')openMapAt();
  else if(cmd==='routeView')routeView();
- else if(cmd==='handbook')openPage('profile');
+ else if(cmd==='handbook')openMapAt();
  else if(cmd==='day')openPage('day');
  else if(cmd==='settings'||cmd==='school'||cmd==='weather'||cmd==='gestures')openPage(cmd);
  else if(cmd==='camera')startCamera();
@@ -182,6 +183,7 @@ function dispatch(cmd,v='',el=null){
 }
 function bindCampusEvents(){
  bindLaunch();
+ mobileHUD.bind();
  dom('starCard').addEventListener('click',e=>{
   if(e.target===e.currentTarget)e.currentTarget.close()
  });
@@ -205,6 +207,9 @@ function bindCampusEvents(){
  },true);
  document.addEventListener('click',e=>{
   const el=e.target.closest?.('button[data-act]');if(!el||el.disabled)return;
+  // A touch jump or sprint has already fired on pointerdown. Keep mouse,
+  // keyboard and assistive click activation intact.
+  if(e.pointerType==='touch'&&e.detail&&el.closest('#touchExtra'))return;
   dispatch(el.dataset.act,el.dataset.val||'',el);
   if(e.detail>0&&document.activeElement===el)el.blur()
  });
@@ -226,7 +231,7 @@ function bindCampusEvents(){
  document.addEventListener('focusin',e=>{if(inField(e.target))releaseMotion()});
  document.addEventListener('keydown',e=>{
   if(firstFrame.busy)return;
-  if(dom('starCard').open||dom('beforeTrip').open||dom('letterReview')?.open||dom('walkZoom')?.open)return;
+  if(metrics.turnPhone||dom('installGuide').open||dom('starCard').open||dom('beforeTrip').open||dom('letterReview')?.open||dom('walkZoom')?.open)return;
   if(e.isComposing||e.altKey||e.metaKey||e.keyCode===229)return;
   if(handleBinding(e)){e.preventDefault();return}
   const k=activeScene==='walk'&&!mode&&!creator&&!nowChatting?mappedCode(e.code):e.code;
@@ -279,11 +284,12 @@ function bindCampusEvents(){
   if(activeScene!=='walk')return;
   for(const plugin of pluginList)if(plugin.keydown?.(e)){e.preventDefault();return}
   if(k==='Escape'&&!e.repeat){
+   if(mobileHUD.expanded){mobileHUD.close(true);e.preventDefault();return}
    if(panelKey)closePage();else if(mode)resetActivity();else if(displayOff)setImmersive(false);else openPage('settings');
    e.preventDefault();return
   }
   if(panelKey){
-   if(!e.repeat&&((k==='KeyM'&&panelKey==='map')||(k==='KeyJ'&&panelKey==='profile')||(k==='KeyO'&&panelKey==='online')||(k==='KeyT'&&panelKey==='day')))closePage();
+   if(!e.repeat&&((k==='KeyM'&&panelKey==='map')||k==='KeyJ'||(k==='KeyO'&&panelKey==='online')||(k==='KeyT'&&panelKey==='day')))closePage();
    return
   }
   if(mode){
@@ -295,8 +301,8 @@ function bindCampusEvents(){
    if(k==='Space')e.preventDefault();
    return
   }
-  if(profile.toggleRun&&(k==='ShiftLeft'||k==='ShiftRight')){
-   if(!e.repeat){dispatch('sprint');toast(sprintLock?'已切换为加速':'已恢复常速','run',1200)}
+  if(k==='ShiftLeft'||k==='ShiftRight'){
+   if(!e.repeat){dispatch('sprint');toast(sprintLock?(walker.bike||walker.fly?'已加速':'已切换为奔跑'):(walker.bike||walker.fly?'已恢复常速':'已切换为步行'),'run',1200)}
    e.preventDefault();return
   }
   if(movingKeys.has(k)){
@@ -309,7 +315,7 @@ function bindCampusEvents(){
  dom('radar').addEventListener('contextrestored',()=>{stillRadar=null;miniRefresh=0});
  const views=new Map(),holds=new Map();
  let downTarget=null,pad=null;
- stick.cancelPointers=()=>{views.clear();holds.clear();downTarget=pad=null};
+ stick.cancelPointers=()=>{views.clear();holds.clear();downTarget=pad=null;joy.classList.remove('pressed')};
  screenCanvas.addEventListener('pointerdown',e=>{
   if(panelKey||creator||activeScene==='intro')return;
   if(nowChatting){hideChat();return}
@@ -353,11 +359,11 @@ function bindCampusEvents(){
   if(mode){if(['camera','wed'].includes(mode.kind))modulesUI.album.wheel(e.deltaY);return}
   fovBase=clamp(fovBase+Math.sign(e.deltaY)*2.5,fovBase<41?22:41,92)
  },{passive:false});
- const joy=dom('joystick'),knob=joy.querySelector('b');
- // These two surfaces are entirely driven by pointer events. Claim the
+ const joy=dom('joystick'),knob=joy.querySelector('b'),extra=dom('touchExtra');
+ // These surfaces are entirely driven by pointer events. Claim the
  // gesture at the start, so Chromium does not treat a pan as a page fling
  // and consume the next tap on a HUD button or the camera shutter.
- for(const surface of [screenCanvas,joy])surface.addEventListener('touchstart',e=>{
+ for(const surface of [screenCanvas,joy,extra])surface.addEventListener('touchstart',e=>{
   if(e.cancelable&&!panelKey&&!creator&&activeScene!=='intro')e.preventDefault()
  },{passive:false});
  function moveStick(e){
@@ -372,15 +378,22 @@ function bindCampusEvents(){
  joy.addEventListener('pointerdown',e=>{
   if(stick.pointer!=null||e.button!==0)return;
   pad=null;
-  joy.setPointerCapture(e.pointerId);stick.pointer=e.pointerId;unlockAudio();moveStick(e)
+  joy.setPointerCapture(e.pointerId);stick.pointer=e.pointerId;joy.classList.add('pressed');unlockAudio();moveStick(e)
  });
  joy.addEventListener('pointermove',moveStick);
- dom('touchExtra').addEventListener('pointerdown',e=>{
-  const k=e.target.closest('[data-act="hold"]')?.dataset.val;if(!k||e.button!==0)return;
-  e.preventDefault();holds.set(e.pointerId,k);pressed.add(k);dom('touchExtra').setPointerCapture(e.pointerId)
+ extra.addEventListener('pointerdown',e=>{
+  const key=e.target.closest('button[data-act]');if(!key||key.disabled||e.button!==0)return;
+  const {act,val}=key.dataset;
+  // Secondary fingers do not produce click while a thumb steers. Capture
+  // on the persistent parent in case the player mounts or lands mid-touch.
+  if(e.pointerType==='touch'&&(act==='hop'||act==='sprint')){
+   e.preventDefault();extra.setPointerCapture(e.pointerId);dispatch(act);return
+  }
+  if(act!=='hold'||!val)return;
+  e.preventDefault();holds.set(e.pointerId,val);pressed.add(val);extra.setPointerCapture(e.pointerId)
  });
  for(let name of ['pointercancel','pointerup','lostpointercapture'])document.addEventListener(name,e=>{
-  if(e.pointerId===stick.pointer){stick.pointer=null;stick.x=stick.y=0;knob.style.transform=''}
+  if(e.pointerId===stick.pointer){stick.pointer=null;stick.x=stick.y=0;knob.style.transform='';joy.classList.remove('pressed')}
   const key=holds.get(e.pointerId);
   if(key){
    holds.delete(e.pointerId);
@@ -388,13 +401,9 @@ function bindCampusEvents(){
   }
  },true);
  window.addEventListener('blur',()=>{releaseMotion();cancelCapture()});
- if(window.visualViewport){
-  visualViewport.addEventListener('resize',fitChatInput);
-  visualViewport.addEventListener('scroll',fitChatInput);
- }
  window.addEventListener('resize',()=>{
   pad=null;
-  queueResize();if(panelKey==='map')paintMap();
+  mobileHUD.viewportChanged();if(panelKey==='map')paintMap();
   if(activeScene==='walk')updateHUD(true)
  });
  document.addEventListener('visibilitychange',()=>{
@@ -462,8 +471,16 @@ function sceneStep(t){
  const m=metrics;
  if(fieldRun&&(document.hidden||m.contextLost||panelKey||mode||creator||activeScene!=='walk'))fieldRun.prev=0;
  if(document.hidden||m.contextLost||firstFrame.busy||firstFrame.backlog())return;
+ if(m.turnPhone){
+  // Keep the room alive without advancing the film, avatar or GPU.
+  if(finished&&activeScene==='walk'&&t-m.prev>=160){
+   if(net.status().state!=='offline')net.update(localAvatar(),min(.2,(t-m.prev)*.001));
+   m.prev=t
+  }
+  return
+ }
  if(!creator&&(!finished||activeScene==='intro')){m.next=m.prev=m.start=0;return}
- const reading=activeScene==='walk'&&(panelKey||mode?.review&&(mode.kind==='wed'||mode.kind==='camera'));
+ const reading=activeScene==='walk'&&(panelKey||m.modal?.open||mode?.review&&(mode.kind==='wed'||mode.kind==='camera'));
  const focusLimit=mode?.kind==='focus'&&!dragging&&!m.screenDirty;
  const cap=m.recovering?min(profile.frames||60,30):profile.frames;
  const limit=creator?30:reading&&!m.screenDirty?15:focusLimit?min(cap||60,mode.quiet?12:24):cap;

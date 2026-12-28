@@ -108,7 +108,7 @@ async def run(args):
                     await r.abort()
             async def open_player(name,phone):
                 p=await browser.new_page(
-                    viewport=dict(width=390,height=760) if phone else dict(width=868,height=526),
+                    viewport=dict(width=760,height=390) if phone else dict(width=868,height=526),
                     has_touch=phone,is_mobile=phone,reduced_motion='reduce',ignore_https_errors=True)
                 p.set_default_timeout(240000)
                 p.on('pageerror',lambda e:errors.append(str(e)))
@@ -138,6 +138,15 @@ async def run(args):
                         await button.click()
                 assert await p.locator('#joinMode').is_visible()
                 if phone:
+                    await p.locator('#installHint [data-act=offlineInstall]').wait_for()
+                    assert await p.locator('link[rel=manifest]').get_attribute('crossorigin') == 'use-credentials'
+                    assert await p.evaluate("""async()=>{
+                      const r=await fetch(document.querySelector('link[rel=manifest]').href);
+                      const m=await r.json();
+                      if(!r.ok||m.start_url!=='/'||JSON.stringify(m).includes('/go/'))return false;
+                      for(const icon of m.icons)if(!(await fetch(icon.src)).ok)return false;
+                      return (await fetch('/campus-offline-worker.js')).status===404
+                    }""")
                     await press('#launchKey')
                     assert '需要联网打开' in await p.locator('#beforeTrip [data-campus-copy]').inner_text()
                     assert not await p.locator('#beforeTrip [data-act=offlineSave]').count()
@@ -145,6 +154,10 @@ async def run(args):
                 await press('#fastStart')
                 await p.wait_for_selector('#hud:not([hidden])')
                 await p.wait_for_function("JSON.parse(localStorage['dut.lingshui.walk.2']).last != null")
+                if phone:
+                    await press('#toggleHudHeader')
+                    await p.locator('#utilities [data-act=offlineInstall]').wait_for()
+                    await press('#toggleHudHeader')
                 await press('#utilities [data-act=online]')
                 await p.wait_for_selector('#campusSocial',timeout=90000)
                 await press('#campusSocial [data-act=inviteRoom]')
@@ -202,7 +215,9 @@ async def run(args):
                     assert saved['name']=='新同学' and saved['major']=='建筑学' and saved['motto']=='凌水再见'
                     assert saved['extras']['album']['framing']=={'west':2,'lake':3}
                     assert saved['photographs']==7 and not sockets[0].is_closed() and not errors,errors
-                await new.locator('#utilities [data-val=profile]').first.tap()
+                await new.locator('#toggleHudHeader').tap()
+                await new.locator('#utilities [data-act=handbook]').tap()
+                await new.locator('#tabs button:not(.tab-head)[data-val=profile]').tap()
                 assert await new.locator('.student-card header h3 span').inner_text()=='玉兰卡'
                 assert '建筑学' in await new.locator('.student-card').inner_text()
                 assert not errors,errors

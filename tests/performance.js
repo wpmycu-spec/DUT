@@ -1,6 +1,6 @@
 // Test-only helpers inserted into a temporary inspector. Nothing is added to
 // the exported application. The CPU counts below describe positions and
-// triangle submissions for visible static batches only, without occlusion.
+// triangle submissions for visible static batches, before and after culling.
 window.campusProfile=(()=>{
  const samples={
   ...testPts, rainbow:[-397,1.65,-448,-451.11,1.7,-421,64],
@@ -19,6 +19,7 @@ window.campusProfile=(()=>{
   elapsed=10;
   setLighting(periodKey);
   resize();gaze(x,h+y,z,tx,h+ty,tz,fov);
+  if(Math.abs(camera.aspect-innerWidth/innerHeight)>1e-6)throw Error('Camera and performance viewport differ');
   fitVisible(camera.position);
   frustum.setFromProjectionMatrix(matrix.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse));
  }
@@ -42,7 +43,14 @@ window.campusProfile=(()=>{
  }
  function measureCPU(){
   const baseline=staticBudget();
-  const submissions=staticBudget(new Set(campusSight.filter(camera)));
+  // Count the actual draw ranges while they are bound. The scene must
+  // return to full ranges before another camera or a reference render.
+  const render=renderer.render;
+  let submissions;
+  try{
+   renderer.render=()=>{submissions=staticBudget(new Set(staticStage.children))};
+   campusSight.draw()
+  }finally{renderer.render=render}
   if(baseline.tri<submissions.tri||baseline.calls<submissions.calls)throw Error('Visibility grew');
   submissions.uncut={tri:baseline.tri,calls:baseline.calls};
   for(let j=0;j<3;j++)fitVisible(camera.position);
@@ -63,11 +71,14 @@ window.campusProfile=(()=>{
   }
   fitVisible(camera.position);
   const cover=[];
-  for(let j=0;j<7;j++){
-   const t0=performance.now();
-   for(let k=0;k<5;k++)campusSight.filter(camera);
-   cover.push((performance.now()-t0)/5)
-  }
+  try{
+   renderer.render=()=>{};
+   for(let j=0;j<7;j++){
+    const t0=performance.now();
+    for(let k=0;k<5;k++)campusSight.draw();
+    cover.push((performance.now()-t0)/5)
+   }
+  }finally{renderer.render=render}
   return {...submissions,fitMs:round2(times.sort((a,b)=>a-b)[3]),moveMs:round2(moving.sort((a,b)=>a-b)[3]),
    sightMs:round2(cover.sort((a,b)=>a-b)[3])};
  }

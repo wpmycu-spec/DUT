@@ -79,9 +79,9 @@ const scenicWalk=(()=>{
  function go(id,keepLight=false){
   const view=SCENIC_VIEWS.find(row=>row.id===id);
   if(!view||activeScene!=='walk')return;
-  if(!home)home={...outsidePose(),season,period,sunSlot,fov:fovBase};
+  if(!home)home={...outsidePose(),season,period,sunSlot,fov:fovBase,...campusWeather.capture()};
   prepare();
-  if(!keepLight){modulesUI.day.manualTime();season=view.season;setLighting(view.time)}
+  if(!keepLight){modulesUI.day.manualTime();season=view.season;setLighting(view.time);campusWeather.restore()}
   if(revised(view)){
   const [x,,z]=view.camera;
   placeWalker(x,z);walker.third=false;
@@ -102,7 +102,7 @@ const scenicWalk=(()=>{
  function back(){
   if(!home)return;
   const s=home;home=null;prepare();
-  season=s.season;setLighting(s.period,s.sunSlot);
+  season=s.season;setLighting(s.period,s.sunSlot);campusWeather.restore(s);
   placeWalker(s.x,s.z,s.yaw,s.pitch,s.floor);walker.third=s.third;fovBase=s.fov;
   onTravel(locateName(walker.x,walker.z));queueDraw();saveProgress()
  }

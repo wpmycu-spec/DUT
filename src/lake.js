@@ -949,10 +949,18 @@ function* assembleLake(B) {
   // course of stone. It stops at the broad paved landing on the north.
   function northCove(f,L,n){
     snow?.bank(f,0,L,1,null,snow.mitres(lake,n));
-    const sample=randomSeed(1381615918+n),count=Math.ceil(L/.641);
+    // The running loop is almost level with the water under the red arch.
+    // Keep the short stone return visible from the opposite shore. The
+    // individual rushes still use their normal near and middle bands.
+    const bend=n===19||n===20;
+    const sample=randomSeed(1381615918+n),count=Math.ceil(L/(bend?.963:.641));
     for(let i=0;i<count;i++){
       const x=(i+.5)*L/count,h=.108+.029*sample();
-      f.box(x,h/2,.011,L/count-.013,h,.318,i%3?'#827660':'#968568',0,'lawn');
+      if(bend)f.continuous(()=>{
+        f.box(x,.062,.017,L/count+.003,.176,.368,'#645d50',0,'lawn');
+        f.box(x,.15+h*.37,.012,L/count-.012,h*.74,.419,i%3?'#b4a689':'#c1b498',0,'lawn')
+      });
+      else f.box(x,h/2,.011,L/count-.013,h,.318,i%3?'#827660':'#968568',0,'lawn');
       const density=.48+.351*sin(x*1.57+n)+.231*cos(x*2.073);
       rushes(f,[x-.32,0,-.216],[x+.32,0,-.216],Math.max(.04,density),sample,true);
       if(density>.671)reeds(f,x,.158,.91+.451*sample(),1,'plume',sample);
@@ -1152,7 +1160,7 @@ function* assembleLake(B) {
       const a=loop[n-1], b=loop[n], length=distance(a,b);
       const angle=bearing(a,b), x=a[0], z=a[1], f=plane.frame(x,z,angle);
       if(isLake&&n<=12){lakesideMargin(f,length,n);continue;}
-      if(isLake&&n>=21&&n<=23)northCove(f,length,n);
+      if(isLake&&n>=19&&n<=23)northCove(f,length,n);
       if(!isLake&&((n>=12&&n<=20)||(n>=24&&n<=27))){riverBank(f,length,n);continue;}
       const exposed = isLake && n>=24 && n<=26;
       const count = Math.max(1,Math.round(length/(isLake ? 1.02 : 2.7)));

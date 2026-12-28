@@ -15,14 +15,19 @@ WORKER = "/campus-offline-worker.js"
 SIZES = (180, 192, 512)
 
 
-def manifest():
+def manifest(base="/"):
+    # An explicit id resolves relative to the origin, even for a manifest
+    # hosted in a subdirectory. Omitting it on the portable site makes the
+    # resolved launch URL its identity, preserving neighbouring sites.
+    identity = {"id": "/"} if base == "/" else {}
     return json.dumps({
-        "id": "/", "start_url": "/", "scope": "/", "lang": "zh-CN",
+        **identity, "start_url": base, "scope": base, "lang": "zh-CN",
         "name": "云游大工 · 凌水校区", "short_name": "云游大工",
-        "description": "在凌水校园散步、上课、骑车，留下自己的大学纪念。",
-        "display": "standalone", "background_color": "#0a323e", "theme_color": "#0a323e",
+        "description": "永远不会毕业的大工。在凌水校园散步、上课、骑车，留下自己的大学纪念。",
+        "display": "standalone", "orientation": "landscape",
+        "background_color": "#14233d", "theme_color": "#14233d",
         "icons": [
-            {"src": f"/campus-{s}.png", "sizes": f"{s}x{s}", "type": "image/png",
+            {"src": f"{base}campus-{s}.png", "sizes": f"{s}x{s}", "type": "image/png",
              "purpose": "any maskable"} for s in SIZES if s != 180
         ],
     }, ensure_ascii=False, separators=(",", ":")).encode("utf-8")

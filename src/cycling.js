@@ -53,7 +53,7 @@ function ridingSpeed(p,run,reverse=false){
  const h0=floorAt(p.x-dx,p.z-dz,p.floor);
  const h1=floorAt(p.x+dx,p.z+dz,p.floor);
  const side=reverse?-1:1,rise=(h1-h0)*side;
- const speed=(run?13.8:9.5)*clamp(1-rise*1.25,.62,1.21);
+ const speed=(run?14.5:10)*clamp(1-rise*1.25,.62,1.21);
  // Long flights of steps should be crossed at walking pace, even at 7 Hz.
  const ahead=floorAt(p.x+2*side*dx,p.z+2*side*dz,p.floor);
  const grade=max(abs(rise)*.5,abs(ahead-(reverse?h0:h1)));

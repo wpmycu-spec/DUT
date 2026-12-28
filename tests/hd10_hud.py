@@ -30,30 +30,38 @@ SCAN = """() => {
  const get = id => document.getElementById(id);
  const rect = el => el.getBoundingClientRect();
  const tracks = [...document.querySelectorAll(
-   '#hudHeader button,#hudStar,#dayGuide,#objective,#minimap,#tutorial button,#chatLine,#chatBox .cross'
+   '#hudHeader button,#dayGuide,#objective,#minimap,#tutorial button,#chatDock,#chatLine,#chatBox .cross,'+
+   '#quickMenu,#touchExtra button,#joystick,#actionbar button,#hint,#also button'
  )].filter(el=>el.offsetWidth && getComputedStyle(el).visibility==='visible');
  const failures=[], controls={};
+ // Sum complete hit areas including transparent borders. A pill is a
+ // rectangle with two semicircular ends. Never subtract overlaps or fade.
+ let covered=0;
  for (const el of tracks) {
    const id = el.id || el.dataset.act, r = rect(el);
    controls[id]=[r.x,r.y,r.width,r.height].map(Math.round);
+   const br=getComputedStyle(el).borderTopLeftRadius;
+   const radius=Math.min(r.width/2,r.height/2,br.endsWith('%')?r.width*.01*parseFloat(br):parseFloat(br));
+   covered+=r.width*r.height-(4-Math.PI)*radius*radius;
    const points=[.2,.5,.8].flatMap(x=>[.2,.5,.8].map(y=>
      document.elementFromPoint(r.left+x*r.width,r.top+y*r.height)));
    if(points.some(p=>!el.contains(p))) failures.push(id+' covered');
  }
  const w=get('weather'), s=document.querySelector('#utilities [data-act=settings]');
  const a=rect(w), b=rect(s), place=rect(get('place'));
- const short = get('hud').classList.contains('isTouch')?44:40;
+ const touch = get('hud').classList.contains('isTouch'), short = touch?44:40;
  if(Math.abs((a.top+a.bottom-b.top-b.bottom)*.5)>1 || a.right>b.left ||
-    b.left-a.right>8 || place.right>a.left || place.left>=innerWidth*.5 ||
+    b.left-a.right>(touch?45:8) || (!touch&&(place.right>a.left||place.left>=innerWidth*.5)) ||
     b.right<innerWidth*.7 || a.height<short || b.height<short)failures.push('row');
  if(!w.textContent.trim() || !w.getAttribute('aria-label')?.includes(w.textContent) ||
     w.scrollWidth>w.clientWidth+1)failures.push('weather label');
  if(getComputedStyle(w.querySelector('.ico')).color!==getComputedStyle(w).color)
    failures.push('weather icon contrast');
- if(get('loc').getBoundingClientRect().width<42) failures.push('place collapsed');
+ if(!touch&&get('loc').getBoundingClientRect().width<42) failures.push('place collapsed');
+ if(touch && (get('here').offsetWidth || get('actionbar').offsetWidth)) failures.push('open toolbar');
  for(const el of [get('here'),get('utilities'),get('utilityActions'),get('hudHeader')])
    if(el.scrollWidth>el.clientWidth+1)failures.push(el.id+' overflow');
- return {controls,failures};
+ return {controls,failures,clear:1-covered/(innerWidth*innerHeight)};
 }"""
 
 
@@ -67,16 +75,31 @@ def check(page, out):
     page.wait_for_function("window.gameStarted || !fatal.hidden", timeout=180000)
     assert page.locator('#fatal').is_hidden(), page.locator('#fatalReason').text_content()
     js("profile.audio=false;profile.still=true;profile.quality=0;applyQuality();paintEntry()")
+    page.locator('#rotatePhone').wait_for()
+    assert page.evaluate("rotatePhone.contains(document.elementFromPoint(80,128))")
+    page.keyboard.press('Escape')
+    assert page.locator('#rotatePhone').is_visible()
+    page.set_viewport_size(dict(width=844,height=390))
+    page.locator('#rotatePhone').wait_for(state='hidden')
     tap('#fastStart')
     page.fill('#nick', '雪中漫步')
     tap('[data-act=saveLook]')
     js("tickTest();updateHUD(true)")
     assert js("activeScene==='walk' && touched")
     assert page.locator('#weather').text_content() == '初雪 · 蓝调'
+    js("dom('tutorial').hidden=true;paintMini()")
+    assert js("!inkPlan && nearbyInk.canvas.width<600")
+    assert js("dom('radar').width>=1.99*dom('radar').clientWidth")
     for sel, name in [('#weather', 'weather'), ('#utilities [data-act=settings]', 'settings'),
-                      ('#place', 'map')]:
+                      ('#minimap', 'map')]:
         tap(sel)
         assert js('panelKey') == name
+        for target in ('#joystick','#quickMenu','#touchExtra button','#minimap'):
+            assert not page.locator(target).first.is_visible(),target
+        if name=='map':
+            assert js("!inkPlan&&chartTiles.has(dom('plan'))")
+            tap('[data-act=wholeMap]')
+            assert js("!!inkPlan&&mapState.scale<.5")
         if name == 'weather':
             assert page.locator('#page .weather-swatch').count() == 8
             tap('[data-act=season][data-val="2"]')
@@ -88,6 +111,26 @@ def check(page, out):
     assert js('panelKey') == 'weather'
     page.keyboard.press('Escape')
     assert page.evaluate('document.activeElement===weather')
+    tap('#weather')
+    tap('[data-act=sky][data-val=rain]')
+    tap('[data-act=solar][data-val=sunrise]')
+    assert js("uniforms.uWeather.value.x===1&&uniforms.uSun.value.x>.85&&night<.5")
+    dawn = js("[...uniforms.uSun.value.toArray(),...uniforms.uDirect.value.toArray(),scene.fog.density]")
+    tap('[data-act=season][data-val="2"]')
+    assert js("[...uniforms.uSun.value.toArray(),...uniforms.uDirect.value.toArray(),scene.fog.density]")==dawn
+    tap('[data-act=solar][data-val=sunset]')
+    assert js("uniforms.uSun.value.x<-.85")
+    tap('[data-act=solar][data-val=auto]')
+    tap('#book>.cross')
+    js("campusWeather.update(30);saveProgress()")
+    assert js("cleanProgress(profile).skyHour===19&&profile.skyTime==='auto'&&profile.weather==='rain'")
+    assert js("cleanProgress({...profile,weather:'x',skyTime:[],skyHour:99}).skyTime==='fixed'")
+    tap('#weather')
+    tap('[data-act=season][data-val="3"]')
+    tap('[data-act=period][data-val="2"]')
+    tap('[data-act=sky][data-val=season]')
+    tap('#book>.cross')
+    assert js("campusWeather.clock==='fixed'&&campusWeather.weather==='season'&&night===.49")
     js("""window.originalState=net.status;window.online=false;
           net.worldAvailable=()=>true;
           net.status=()=>window.online?{...originalState(),online:true,count:128,state:'online'}:originalState();
@@ -97,6 +140,17 @@ def check(page, out):
         page.set_viewport_size(dict(width=width, height=height))
         page.evaluate("""arr=>['top','right','bottom','left'].forEach((e,i)=>
            document.documentElement.style.setProperty('--test-'+e,arr[i]+'px'))""", insets)
+        if width<height:
+            page.locator('#rotatePhone').wait_for()
+            assert js('metrics.turnPhone')
+            assert page.evaluate("rotatePhone.contains(document.elementFromPoint(innerWidth/2,innerHeight/2))")
+            # Exercise the same phone after a physical turn, including its notch.
+            width,height=height,width
+            insets=(0,insets[0],min(21,insets[2]),insets[0])
+            page.set_viewport_size(dict(width=width,height=height))
+            page.evaluate('''arr=>['top','right','bottom','left'].forEach((e,i)=>
+              document.documentElement.style.setProperty('--test-'+e,arr[i]+'px'))''', insets)
+        page.locator('#rotatePhone').wait_for(state='hidden')
         for state in ['welcome', 'walk', 'online', 'route', 'banner', 'typing', 'desktop']:
             js("""hideChat();clearRoute();dom('chatLine').hidden=true;dom('tutorial').hidden=true;
                   dom('messages').replaceChildren();""")
@@ -112,28 +166,55 @@ def check(page, out):
                 js("openChat()")
             record=page.evaluate(SCAN)
             y, right, _, left = insets
-            for name in ('weather','settings','place','hudStar'):
-                x, top, w, _ = record['controls'][name]
-                if x<left-1 or top<y-1 or x+w>width-right+1:
+            if state in ('walk','online'):
+                if record['clear']<.85:
+                    record['failures'].append('less than 85% visible')
+                mapping=record['controls']['minimap']
+                if mapping[0]>max(22,left+1) or mapping[1]>20 or mapping[2]<77:
+                    record['failures'].append('compass size/location')
+            for name,(x,top,w,h) in record['controls'].items():
+                if x<left-1 or top<y-1 or x+w>width-right+1 or top+h>height-insets[2]+1:
                     record['failures'].append(name+' unsafe')
             key=f'{width}-{height}-{state}'
             reports.append(dict(key=key,**record))
             if record['failures']:
                 print('CHECK',key,record,flush=True)
-            if out and (record['failures'] or width in (320,390,740,1440) and state in ('online','route')):
+            if out and (record['failures'] or width in (568,844,740,1440) and state in ('online','route')):
                 page.screenshot(path=out/(key+'.png'))
         assert page.locator('#toggleHudHeader').is_hidden()
         js("touched=true;updateHUD(true)")
         toggle=page.locator('#toggleHudHeader')
-        toggle.tap()
-        assert toggle.get_attribute('aria-expanded')=='false'
-        assert page.locator('#weather').is_hidden() and page.locator('#here').is_hidden()
-        for selector in ('#hudStar','#chatDock','#joystick','#actionbar'):
+        assert toggle.get_attribute('aria-expanded')=='false' and page.locator('#here').is_hidden()
+        for selector in ('#hudStar','#chatDock','#joystick','#quickMenu','#weather'):
             assert page.locator(selector).is_visible(), (width,selector)
-        js("updateHUD(true)")
-        assert page.locator('#utilityActions').is_hidden()
         toggle.tap()
-        assert toggle.get_attribute('aria-expanded')=='true' and page.locator('#weather').is_visible()
+        js("updateHUD(true)")
+        assert toggle.get_attribute('aria-expanded')=='true' and page.locator('#here').is_visible()
+        journal=page.locator('#utilities [data-act=handbook]')
+        assert journal.inner_text().strip()=='手册'
+        journal.tap()
+        assert js("panelKey==='map'")
+        tap('#book>.cross')
+        tap('#quickMenu')
+        assert page.locator('#actionbar').is_visible() and page.locator('#touchExtra').is_hidden()
+        tap('#quickMenu')
+        assert page.locator('#actionbar').is_hidden()
+    js("receiveMessage({id:'test',name:'同学',text:'湖边见！'})")
+    assert page.locator('#chatLine').is_visible()
+    page.locator('#chatLine').wait_for(state='hidden',timeout=7000)
+    page.wait_for_selector('#hud.at-rest',timeout=7000)
+    assert page.locator('#chatDock').is_visible()
+    page.touchscreen.tap(810,445)
+    assert not js("dom('hud').classList.contains('at-rest')")
+    tap('#touchExtra [data-act=sprint]')
+    assert js("sprintLock") and page.locator('#touchExtra [data-act=sprint]').get_attribute('aria-pressed')=='true'
+    tap('#touchExtra [data-act=sprint]')
+    assert not js("sprintLock")
+    tap('#settings')
+    tap('#page [data-act=unstuck]')
+    assert js("!panelKey&&walker.grounded&&passable(walker.x,walker.z,.4,walker.floor)")
+    print('Walk/online minimum clear area %.2f%%' % (100*min(r['clear'] for r in reports
+              if r['key'].endswith(('-walk','-online')))),flush=True)
     if out:
         (out/'layouts.json').write_text(json.dumps(reports,ensure_ascii=False,indent=1),encoding='utf-8')
     assert not any(r['failures'] for r in reports)

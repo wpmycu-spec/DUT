@@ -169,6 +169,72 @@ function locomotion(){
   console.log('Grounded frames',legFrames,'riding',rideFrames,'flying',240);
 }
 
+// Sample the rendered rig, independently of the action clocks. A copied
+// appearance can change height, but the chair and crank stay full size.
+function gestures(){
+  const a=buildAvatars(fixture()),p={...actor};
+  let t=0,checks=0;
+  const bone=name=>a.actor(p.id).getObjectByName(name);
+  const delta=(v,u)=>Math.atan2(Math.sin(v-u),Math.cos(v-u));
+  for(const hz of [22,30,60])for(const height of [1,7]){
+    const dt=1/hz;
+    function pose(action,speed=0){
+      p.action=action;p.z+=dt*speed;
+      a.update([p],t+=dt,dt);checks++;
+    }
+    a.update([],t,dt);p.look=height<<10;
+    pose('idle');
+    let last=bone('手1').position.clone(),low=Infinity,high=-Infinity;
+    for(let i=0;i<2*hz;i++){
+      pose(i<1.5*hz?'wave':'idle');
+      const hand=bone('手1').position;
+      assert(hand.distanceTo(last)<7/hz,'abrupt hand lift or release');
+      last.copy(hand);
+      if(i>=hz*.42&&i<hz*1.5){
+        assert(hand.y>.62,'hand did not reach head height');
+        const reach=hand.distanceTo(bone('小臂1').position);
+        assert(reach>.23&&reach<.25,'wave stretched the forearm');
+        low=Math.min(low,hand.x);high=Math.max(high,hand.x);
+      }
+    }
+    assert(high-low>.15&&last.y<0,'missing sweep or incomplete release');
+    p.activity='休息';
+    let lean=0;
+    for(let i=0;i<hz;i++){
+      pose('sit');
+      const body=bone('衣身');
+      lean=Math.max(lean,body.rotation.x);
+      if(!i)assert(body.position.z>.21&&body.position.y>.58,'started inside bench');
+      for(const side of [-1,1]){
+        const ankle=bone('鞋'+side).position;
+        assert(ankle.z>.23&&Math.abs(ankle.y-.091)<.003,'bench shoe left its support');
+      }
+    }
+    const body=bone('衣身');
+    assert(lean>.21&&body.rotation.x<.1&&body.position.y<.53,'missing seated weight shift');
+    p.activity='';
+    for(let i=0;i<hz*.5;i++)pose('idle');
+    assert(Math.abs(bone('鞋1').position.z-.024)<.001&&body.position.y>.59);
+
+    pose('bike');
+    const crank=bone('曲柄'),tyre=bone('前轮');
+    let bank=0;
+    for(let i=0;i<hz;i++){
+      const c=crank.rotation.x,r=tyre.rotation.x;
+      pose('bike',12);
+      const rpm=delta(crank.rotation.x,c)*hz*60/(2*Math.PI);
+      assert(rpm>60&&rpm<120,'excessive pedal cadence');
+      assert(Math.abs(delta(tyre.rotation.x,r)*.317-12/hz)<1e-5,'tyre slip');
+      bank=Math.max(bank,Math.abs(body.rotation.z));
+    }
+    const stopped=crank.rotation.x;
+    for(let i=0;i<hz;i++)pose('bike');
+    assert(bank>.018&&Math.abs(body.rotation.z)<.002,'pedalling continued at rest');
+    assert(Math.abs(delta(crank.rotation.x,stopped))<1e-6);
+  }
+  console.log('Wave, bench and cycling transitions',checks,'frames');
+}
+
 function handlebars(){
   const b=fixture(),a=buildAvatars(b),grip=a.handlebar,mesh=grip.children[0];
   const camera=new T.PerspectiveCamera(61,1,.045,500),v=new T.Vector3(),c=new T.Color();
@@ -354,6 +420,20 @@ function ambientCrowd(){
     if(i)assert(roads[i].riders>roads[i-1].riders);
   }
   assert.deepEqual(sample(undefined,2000,0,3),roads[3]);
+  const canopy=b.scene.getObjectByName('遮阳伞');
+  function umbrellas(rain){
+    b.advance(3,.02,{x:2000,z:0,h:8,night:.32,season:0,rain});
+    const open=b.traffic.walkers.filter(p=>p.umbrella);
+    assert(open.every(p=>p.role===0&&!p.luggage&&p.gear!==2));
+    assert.equal(canopy.count,open.length);
+    assert(canopy.count<=canopy.instanceMatrix.count&&canopy.instanceMatrix.array.every(Number.isFinite));
+    return open.map(p=>p.phase).sort();
+  }
+  assert.equal(umbrellas(0).length,0);
+  const drizzle=umbrellas(.35),rain=umbrellas(1);
+  assert(rain.length>drizzle.length&&drizzle.every(p=>rain.includes(p)));
+  assert.deepEqual(umbrellas(.35),drizzle,'changed umbrella owners as the shower passed');
+  assert.equal(umbrellas(0).length,0);
   scene('ride');
   assert.deepEqual(sample(.25,2000,0,3),roads[3],'arrival film thinned');
   assert.deepEqual(sample(.25,202,276,3),track[3]);
@@ -590,6 +670,7 @@ function streets(){
 
 preview();
 locomotion();
+gestures();
 handlebars();
 classroom();
 gates();

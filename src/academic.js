@@ -607,7 +607,7 @@ function* assembleAcademic(B){
       a.cyl(0,.691,0,.081,.082,.034,steel,10,'metal');
       for(const y of [.45,.602])a.cyl(0,y,0,.086,.088,.074,y>.52?'#e8b646':red,10,'metal');
       // Stay visible to pedestrians but keep the lane open for riding.
-      a.block(0,0,.16,.16);
+      a.block(0,0,.16,.16,0,.708);
     }
   }
   bollards(-66.98,-475.71,0,5.92,4);
@@ -1674,7 +1674,7 @@ function buildNavalEngineering(B,info) {
     edging.cyl(x,.436,0,0,.068,.067,'#dedfcf',4);
   }
   for(const y of [.097,.326])edging.box(0,y,-.048,3.751,.069,.071,chalk);
-  edging.block(0,0,3.72,.087);
+  edging.block(0,0,3.72,.087,0,.47);
   lower.path([[-width/2,2.736],[width/2,2.736]],5.519,'squaretile');
   lower.box(1.384,.509,2.971,3.282,.963,.746,'#c7baa7');
   lower.sign(1.384,.557,3.357,2.84,.362,'船舶工程学院','#934738',null,0,'kai');
@@ -1687,7 +1687,7 @@ function buildNavalEngineering(B,info) {
       const r=.145-k*.016;
       b.cyl(0,.134+.099*k,0,r-.016,r,.099,k%2?'#ece9df':'#2f5f98',9,'metal');
     }
-    b.block(0,0,.337,.347);
+    b.block(0,0,.337,.347,0,.679);
   }
   B.path([[-287.49,-214.85],[-289.03,-265.5]],6.298,'asphalt');
   B.path([[-292.528,-213.954],[-294.067,-265.1]],3.804,'pinkwalk');

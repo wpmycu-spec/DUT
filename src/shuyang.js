@@ -309,7 +309,9 @@ function* assembleShuyang(B){
     const edges=a< -59?count:1,strip=[];
     for(let j=0;j<=edges;j++)strip.push(pt(a+(b-a)*j/edges,d-.101));
     for(let j=edges;j>=0;j--)strip.push(pt(a+(b-a)*j/edges,d+.101));
-    B.barrier(strip);
+    // Only the lower runs by the pavement and between the flower boxes.
+    // Post caps stand 74 mm above the rail along this graded road.
+    B.barrier(strip,high<.7?high+.074:0);
   }
   function planter(x,pink) {
     const a=frame(x,0);

@@ -18,6 +18,7 @@ import room
 
 ROOT = Path(__file__).resolve().parent
 COOKIE = '__Host-dut-visit'
+APP_FILES = frozenset(('/campus-offline.webmanifest','/campus-180.png','/campus-192.png','/campus-512.png'))
 FIELDS = {'X-Campus-Session', 'X-Campus-Account', 'X-Campus-Patches',
           'X-Campus-Sync', 'X-Campus-Packed'}
 PID = re.compile(r'id=[a-zA-Z0-9_-]{8,32}')
@@ -212,6 +213,10 @@ def create_app(origin, dbdir, capacity=20, *, temporary=False):
         if req.method in ('GET','HEAD') and req.raw_path in ('/','/?lite=1'):
             await refresh_page()
             h['Accept-Encoding']=req.headers.get('Accept-Encoding','identity')
+            dest=req.raw_path
+        elif req.method in ('GET','HEAD') and req.raw_path in APP_FILES:
+            # Serve the fixed artwork and manifest after the same host,
+            # cookie and origin checks as the page. Never proxy a worker.
             dest=req.raw_path
         elif PID.fullmatch(req.query_string):
             if req.path=='/world-feed' and req.method=='GET':

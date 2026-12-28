@@ -6,8 +6,7 @@ const campusCopy=(()=>{
  const home=location.origin+'/',script=home+'campus-offline-worker.js';
  const prefix='dut.lingshui.public-home.1.';
  let meta=null,version='',digests=[],size='',started=false,busy='',issue='',note='';
- let saved='',partial=false,blocked=false,away=false,guide=false,prompt=null,installed=false;
- const ownLinks=[];
+ let saved='',partial=false,blocked=false,away=false;
  let badge='',badgeVersion='';
  const sw=()=>navigator.serviceWorker;
  const isLocal=()=>location.href===home&&net.worldAvailable()&&window.isSecureContext&&
@@ -91,21 +90,12 @@ const campusCopy=(()=>{
    if(badge)URL.revokeObjectURL(badge);
    badge='';badgeVersion=saved;
    if(saved){
-    // Show the installed artwork from this copy, including on a cold
-    // offline start. The initial settings page makes no icon requests.
+    // Show the saved artwork even on a cold offline start.
     const icon=await caches.match(files[2],{cacheName:prefix+saved});
     if(icon)badge=URL.createObjectURL(await icon.blob())
    }
   }
-  if(saved&&navigator.onLine!==false&&!away&&!ownLinks.length){
-   for(const [rel,href] of [['manifest',files[1]],['apple-touch-icon',files[2]]]){
-    const link=document.createElement('link');
-    link.rel=rel;link.href=href;
-    if(rel==='apple-touch-icon')link.sizes='180x180';
-    document.head.append(link);ownLinks.push(link)
-   }
-  }
-  if(!saved){ownLinks.splice(0).forEach(el=>el.remove());prompt=null;guide=false}
+  if(initial&&!away)campusInstall.init('public',draw)
  }
  function valid(response,i,rev){
   const h=response.headers;
@@ -201,16 +191,14 @@ const campusCopy=(()=>{
   let actions='';
   if(!blocked){
    if(!saved||stale)actions+=btn('offlineSave',saved?'更新离线校园':'保存离线校园','save','primary','',!!busy||!connected);
-   if(saved&&!installed)actions+=btn('offlineInstall',prompt?'安装到桌面':guide?'收起安装指引':'添加到桌面','home','minor','',!!busy);
    if(saved||partial)actions+=btn('offlineRemove','移除离线副本','','hollow','',!!busy)
   }
-  const tip=guide&&saved&&!installed?
-   '<p>iPhone 用 Safari 的「分享 → 添加到主屏幕」。安卓用浏览器菜单里的「安装应用」或「添加到主屏幕」。首次从桌面打开请联网，若存储独立，请在新窗口再保存一次。</p>':'';
+  if(campusInstall.available)actions+=btn('offlineInstall','添加到桌面','phone','minor');
   const art=badge?'<img src="'+esc(badge)+'" alt="" width="38" height="38" style="border-radius:10px">':'';
   const flag=saved?'<small style="color:var(--teal)">'+(stale?'有新版本':'已保存')+'</small>':'';
-  return '<div class="row wrap" style="gap:8px">'+art+'<strong>离线校园</strong>'+flag+'</div>'+
+  return '<div class="row wrap" style="gap:8px">'+art+'<strong>桌面与离线校园</strong>'+flag+'</div>'+
    '<p role="status" style="margin:6px 0 11px">'+esc(s)+'</p>'+
-   '<div class="row wrap" style="gap:8px">'+actions+'</div>'+tip
+   '<div class="row wrap" style="gap:8px">'+actions+'</div>'
  }
  function draw(){
   for(const box of document.querySelectorAll('[data-campus-copy]')){
@@ -224,17 +212,8 @@ const campusCopy=(()=>{
   return '<div data-campus-copy aria-live="polite" class="tile" style="margin:14px 0 8px;padding:14px;overflow-wrap:anywhere">'+body()+'</div>'
  }
  async function action(cmd){
+  if(cmd==='offlineDismiss'||cmd==='offlineInstall')return campusInstall.action(cmd);
   if(!started||busy||blocked||!isLocal())return;
-  if(cmd==='offlineInstall'&&saved){
-   if(!prompt){
-    guide=!guide;draw();
-    if(guide)for(const el of document.querySelectorAll('[data-campus-copy]'))el.scrollIntoView({block:'nearest'});
-    return
-   }
-   const p=prompt;prompt=null;
-   try{await p.prompt();await p.userChoice}catch(_){guide=true}
-   draw();return
-  }
   if(cmd!=='offlineRemove'&&cmd!=='offlineSave')return;
   const erase=cmd==='offlineRemove';
   if(erase?(!saved&&!partial):saved===version)return;
@@ -253,41 +232,46 @@ const campusCopy=(()=>{
   finally{busy='';draw()}
  }
  function init(){
-  if(started||!isLocal())return;
+  if(started||!window.isSecureContext||!['https:','http:'].includes(location.protocol))return;
+  if(!net.worldAvailable()&&!net.invite()&&document.querySelector('meta[name="campus-install"][content="static"]')&&
+     /\/(?:index\.html)?$/.test(location.pathname)&&!location.search&&!location.hash){
+   campusInstall.init('static',draw);
+   return
+  }
+  const lite=location.href===home+'?lite=1'&&net.worldAvailable();
+  if(!lite&&!isLocal())return;
   // The invitation gateway injects a private URL and requires a cookie.
   // Never offer its personalized response to the public-home cache.
   if(typeof openCampusFeed==='function'){
    started=blocked=true;
-   issue='这个分享链接需要联网打开，游戏进度仍会保存在本机。';
+   issue='这个分享链接需要联网打开，请保留原邀请链接。游戏进度仍会保存在本机。';
+   if(typeof campusGatewayInstall!=='undefined'&&campusGatewayInstall&&location.protocol==='https:'&&
+      document.querySelector('meta[name="campus-offline"]'))campusInstall.init('shared',draw);
    return
   }
   meta=document.querySelector('meta[name="campus-offline"]');
   const parts=meta?.content.split('.')||[];
   if(parts.length!==8||parts[0]!=='1'||!/^[a-f0-9]{24}$/.test(parts[1])||
      !/^[0-9]{1,9}$/.test(parts[2])||parts.slice(3).some(s=>!/^[a-f0-9]{64}$/.test(s)))return;
+  if(lite){campusInstall.init('lite',draw);return}
   version=parts[1];size=(Number(parts[2])/1e6).toFixed(1);digests=parts.slice(3);started=true;
   const nav=performance.getEntriesByType?.('navigation')?.[0];
   if(navigator.onLine===false||nav?.deliveryType==='cache-storage')offlineStart();
   try{
    if(!sw()||!window.caches||!window.crypto?.subtle)throw Error();
   }catch(_){
-   blocked=true;issue='本浏览器暂不支持离线副本。请用最新版浏览器的普通窗口打开。';return
+   blocked=true;issue='本浏览器暂不支持离线副本。请用最新版浏览器的普通窗口打开。';
+   if(!away)campusInstall.init('public',draw);return
   }
-  installed=matchMedia('(display-mode: standalone)').matches||!!navigator.standalone;
-  window.addEventListener('beforeinstallprompt',e=>{
-   if(!saved||blocked||installed||!ownLinks.length)return;
-   e.preventDefault();prompt=e;draw()
-  });
-  window.addEventListener('appinstalled',()=>{installed=true;prompt=null;draw()});
   // Losing the network after entry does not turn the running document into
   // an installed copy. The network client reports reconnection separately.
   for(const state of ['offline','online'])window.addEventListener(state,()=>{
-   if(saved){note='';draw()}
+   note='';if(away||!campusInstall.ready)draw()
   });
   busy='正在检查本机的离线副本…';
   refresh(true).catch(e=>{issue=problem(e)}).finally(()=>{busy='';draw()})
  }
- return {init,markup,action}
+ return {init,markup,action,get canInstall(){return campusInstall.available}}
 })();
 function initOffline(){campusCopy.init()}
 function offlineMarkup(){return campusCopy.markup()}

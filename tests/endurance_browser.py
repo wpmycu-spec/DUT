@@ -129,7 +129,7 @@ def run(opt):
             if opt.native_hd else view.launch(pw,'soft' if opt.webgl else 'cpu'))
         failures=[]
         try:
-            size=(390,640) if opt.touch else (1920,1080) if opt.native_hd else (816,472)
+            size=(640,390) if opt.touch else (1920,1080) if opt.native_hd else (816,472)
             p=browser.new_page(viewport=dict(zip(['width','height'],size)),has_touch=opt.touch)
             p.set_default_timeout(240000)
             p.on('pageerror',lambda exc:failures.append(str(exc)))

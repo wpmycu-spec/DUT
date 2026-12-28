@@ -40,7 +40,8 @@ function frame(x,z,season,indoor=''){
   }
   return count;
 }
-const points=[[-330.52,-288.38],[-386.31,-294.52],[-404.5,-391.35],[-395.7,-327.25],[-379.75,-339.50]];
+const points=[[-330.52,-288.38],[-386.31,-294.52],[-404.5,-391.35],[-395.7,-327.25],[-379.75,-339.50],
+  [-419.2,-377.4],[-418.28,-381.5]];
 for(const [x,z] of points){
   assert(passable(x,z,.25));
   controls.conserve=false;

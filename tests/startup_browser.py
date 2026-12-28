@@ -36,7 +36,7 @@ def test():
         thread.start()
         browser = view.launch(driver, 'cpu')
         try:
-            page = browser.new_page(viewport={'width': 390, 'height': 844}, has_touch=True)
+            page = browser.new_page(viewport={'width': 844, 'height': 390}, has_touch=True)
             errors = []
             page.on('pageerror', lambda e: errors.append(str(e)))
             page.goto(base+'cut')

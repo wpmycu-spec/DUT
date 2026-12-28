@@ -38,6 +38,7 @@ function makeNoise(){
 }
 const grain=makeNoise();
 reg('uGrain',grain);reg('uTime',0);reg('uSun',V3(1,1,1).normalize());
+reg('uWeather',new T.Vector4(0,0,0,0)); // rain, cloud, particle override, solar cycle
 for(let k of ['uZenith','uHorizon','uDirect','uAmbient','uHaze','uGround'])reg(k,V3());
 for(let k of ['uSeason','uNight','uEvening','uIndoor','uPhoto','uReflection','uLow','uShadowOn','uClip','uLevel'])reg(k,0);
 reg('uSurface',null);reg('uAO',null);reg('uStreet',null);reg('uOcc',null);reg('uLeaves',null);
@@ -83,7 +84,7 @@ const porchLights=(()=>{
  }
  function reflections(p){
   for(const tint of amber)tint.w=0;
-  if(season!==3||!high.length)return;
+  if((season!==3&&uniforms.uWeather.value.x<.001)||!high.length)return;
   const eye=p.y-terrain(p.x,p.z);
   if(eye<.35||eye>7.8)return;
   camera.getWorldDirection(look);
@@ -274,19 +275,20 @@ function setLighting(periodValue=period,slot=0){
  scene.fog=new T.FogExp2(a[4],.0013);
  lightChanges();
 }
-let lightingIndoor=null;
+let lightingIndoor=null,lightingRevision=0;
 function lightChanges(){
  const a=lightCue(),snow=season===3&&night>0;setU('uIndoor',indoor?1:0);
  hemi.color.set(indoor?'#fff8ee':night===1?'#a2b9f4':snow?'#ccdefe':night?'#e2dfea':'#fbfbff');
  hemi.groundColor.set(indoor?'#ead7c9':snow?a[5]:night===1?'#5065a1':'#d5c9bf');
  hemi.intensity=indoor?2.5:2.0-night*(snow?.54:.83);
  sunLamp.color.set(indoor?'#fff6ed':a[2]);sunLamp.intensity=indoor?1.16:1.99-night*1.32;
- lightingIndoor=indoor;
+ lightingIndoor=indoor;lightingRevision++;
 }
 
 
 const sharedGL=`
 uniform sampler2D uGrain, uSunMap, uAO, uStreet;
+uniform vec4 uWeather;
 uniform float uTime,uNight,uEvening,uSeason,uIndoor,uShadowOn,uTap,uReflection,uClip,uLow;
 #ifdef WINTER_GROUND
 #define uSeason 3.
@@ -297,15 +299,25 @@ uniform vec4 uMapSize;
 uniform vec2 uShadowPitch;
 float hash12(vec2 p){vec3 a=fract(vec3(p.xyx)*vec3(0.1031,0.11369,0.13787));a+=dot(a,a.yzx+19.19);return fract((a.x+a.y)*a.z);}
 float no(vec2 p){return texture2D(uGrain,p*0.001953125).r;}
+// Each strike lives inside its cell, expanding and fading before the
+// next impact. The caller rejects distant, sub-pixel ripples.
+vec2 rainRing(vec2 p){
+ vec3 seed=texture2D(uGrain,(floor(p)+.5)*.001953125,-5.).rgb;
+ float age=fract(seed.z+uTime*(.94+.44*seed.x));
+ vec2 radius=fract(p)-.5-(seed.xy-.5)*.46;
+ float r=length(radius),phase=r-.26*age;
+ float wave=phase*(1.-smoothstep(.0,.063,abs(phase)));
+ return radius/max(.001,r)*wave*(1.-age)*28.;
+}
 vec2 mapUV(vec2 xz){return vec2(0.,1.)+(xz-uMapSize.xy)/uMapSize.zw*vec2(1.,-1.);}
-bool snowDusk(){return uSeason>2.5&&uNight>.01&&uEvening>.5;}
+bool snowDusk(){return uWeather.w<.5&&uSeason>2.5&&uNight>.01&&uEvening>.5;}
 // At dusk the warm fluorescent and sodium fixtures stand out against
 // skylight on the snow. Keep coloured bridge LEDs and traffic lamps intact.
 vec3 lampSpill(vec3 source){
  if(uSeason<2.5)return source*uNight;
  float white=smoothstep(.37,.82,min(source.r,min(source.g,source.b))/max(.001,max(source.r,max(source.g,source.b))));
  vec3 tint=mix(vec3(1.),vec3(1.238,.99,.713),white);
- return source*tint*(uNight+.242*uEvening);
+ return source*tint*(uNight+.242*uEvening*smoothstep(.0,.27,uNight));
 }
 // Street luminaires are baked from their actual in-game mounting points.
 vec3 pavementLight(vec3 p,float height){
@@ -419,6 +431,7 @@ vec3 air(vec3 col,vec3 p){
  float sun=ds*ds;sun=sun*sun*ds;
  float sunset=uEvening*(1.-uNight*.52);
  float haze=1.-exp(-max(0.,r-6.)*(.00112+.00046*smoothstep(70.,670.,r)+.00076*uNight+.00037*uEvening+.00072*sun));
+ haze+=uWeather.y*(1.-haze)*smoothstep(6.,350.,r)*.53;
  vec3 clouds=mix(uHaze,uHorizon,.20+.47*sun);
  clouds+=vec3(.061,.007,-.048)*sunset*sun;
  if(snowDusk()){
@@ -591,7 +604,7 @@ void main(){
  float radius=length(ray-uSun);
  float moon=1.-smoothstep(.006,.0085,radius);
  float halo=exp(-radius*(24.+15.*uNight))*(.49-.23*uNight);
- if(uNight>.98&&uSeason>2.5){
+ if(uNight>.98&&uSeason>2.5&&uWeather.w<.5){
   vec3 east=normalize(cross(uSun,vec3(.0,1.,.0)));
   vec3 up=cross(east,uSun);
   vec2 face=vec2(dot(ray,east),dot(ray,up))/.0144;
@@ -606,11 +619,25 @@ void main(){
   moon=.0;
  }
  c+=mix(vec3(1.,.942,.783),vec3(.85,.95,1.),uNight)*(halo+moon*(1.37-.59*uNight))*(1.-.93*cut);
+ if(uWeather.w>.5&&uEvening>.04){
+  // The amber disk and its broad forward-scattered aureole fade behind
+  // the same clouds that shade the horizon.
+  float low=smoothstep(.04,.89,uEvening)*(1.-smoothstep(.16,.69,uNight));
+  float disk=1.-smoothstep(.015,.018,radius);
+  c+=vec3(1.,.57,.23)*low*(disk+.26*exp(-radius*7.))*(1.-cut);
+ }
  if(uNight>.05&&y>.03&&!snowDusk()){
   vec2 s=ray.xz/(y+.43)*381.;
   float star=hash12(floor(s));
   float light=step(.9953,star)*(1.-smoothstep(.03,.39,length(fract(s)-.5)))*(.46+.14*sin(star*97.+uTime*.86));
   c+=light*uNight*smoothstep(.05,.36,y)*(1.-cut);
+ }
+ if(uWeather.y>.001){
+  vec2 flow=uv*8.4+vec2(.012,.005)*uTime;
+  float fog=.65*no(flow)+.35*no(flow*2.27+shear);
+  vec3 deck=mix(uHorizon,uZenith,smoothstep(.0,.57,y+.125*(fog-.5)));
+  deck*=.846+.237*fog+.113*layer.g;
+  c=mix(c,deck,uWeather.y*(.94-.19*cut));
  }
  c+=(hash12(gl_FragCoord.xy)-.5)*.003;
  gl_FragColor=vec4(c,1.);
@@ -718,6 +745,17 @@ void main(){
  #ifndef PLANT_BATCH
  #ifndef PRIMITIVE
  // Only polygon batches carry tunnel coordinates or facade grids.
+ if(m==39.){
+  // Each stone around the gate windows carries its own grid coordinates.
+  // Integrate the grout over a pixel, including partial courses at a sill.
+  vec2 foot=max(fwidth(vUV),vec2(.0001)),gap=vec2(.015,.025);
+  vec2 edge=min(vUV,1.-vUV);
+  vec2 seam=clamp((.5*(gap+foot)-edge)/foot,vec2(0.),min(vec2(1.),gap/foot));
+  seam=mix(seam,gap,smoothstep(vec2(.46),vec2(1.),foot));
+  float bevel=clamp((.5*(.009+foot.y)-abs(.983-vUV.y))/foot.y,0.,min(1.,.009/foot.y));
+  c*=1.+.098*bevel-.507*(seam.x+seam.y-seam.x*seam.y);
+  m=34.;
+ }
  if(m==38.){
   float s=vUV.x-1.859947,depth=min(s,310.-s);
   float d=vUV.y,shade=smoothstep(-1.76,12.55,depth);
@@ -806,7 +844,7 @@ void main(){
   if(uSeason>2.5&&uNight>.01){
    float rim=exp(-12.4*max(.0,b));
    rebound=rim*smoothstep(.32,.526,seed)*(.151-.073*glass)*(.765+.235*uNight);
-   rebound*=1.-smoothstep(.104,.437,aa);
+   rebound*=(1.-smoothstep(.104,.437,aa))*smoothstep(.01,.42,uNight);
   }
   ao*=.77+.23*smoothstep(-.06,.015,b);
   ao*=1.-.18*(1.-smoothstep(.016,.065,abs(f.y-(.50-halfH))))*step(k.x,.035);
@@ -856,10 +894,15 @@ void main(){
   c=mix(tile,joint,amount);
   glint=.046*(1.-amount);
  }else if(m==1.){
-  vec2 u=uv*vec2(3.93,12.54);u.x+=.5*mod(floor(u.y),2.);
-  float k=hash12(floor(u));float rim=slim(u,vec2(.046,.106));
-  float closeUp=1.-smoothstep(.21,.67,length(fwidth(u)));
+  vec2 u=uv*vec2(3.93,12.54);
+  // Differentiate the continuous brick grid before staggering the row.
+  // The half-brick joint would otherwise erase detail on alternating pixels.
+  vec2 footprint=fwidth(u);
+  u.x+=.5*mod(floor(u.y),2.);
+  float k=hash12(floor(u));
   vec2 q=fract(u);
+  vec2 seam=smoothstep(vec2(.046,.106)*.42,vec2(.046,.106)+footprint*.55,min(q,1.-q));
+  float rim=min(seam.x,seam.y),closeUp=1.-smoothstep(.21,.67,length(footprint));
   float bevel=(smoothstep(.79,.928,q.y)-smoothstep(.928,.994,q.y))*.092
        -(1.-smoothstep(.103,.204,q.y))*.113;
   vec3 unit=c*(.907+.173*k+.098*granules.g+.055*tint+bevel);
@@ -869,15 +912,16 @@ void main(){
   vec2 u=uv*(m==4.?vec2(.65,.65):vec2(.97,1.78));
   if(m==14.){u=uv*vec2(4.1,6.7);u.x+=.5*mod(floor(u.y),2.);}
   float rim=1.-slim(u,vec2(.005,.011));
-  float cut=hash12(floor(u))-.5;
-  c*=1.-.19*rim*(1.-smoothstep(.07,.24,length(fwidth(u))))+.047*cut;
+  float span=length(fwidth(u));
+  float cut=(hash12(floor(u))-.5)*(1.-smoothstep(.38,.93,span));
+  c*=1.-.19*rim*(1.-smoothstep(.07,.24,span))+.047*cut;
   if(ds<53.&&uLow<.5){
    vec3 sandGrain=texture2D(uGrain,uv*.141).rgb-.5;
    float sand=sandGrain.r;
    float flake=(no(uv*8.+27.)-.5)*.10+(no(uv*2.24)-.5)*.068+.097*sand;
    float blemish=smoothstep(.749,.936,no(uv*vec2(23.,1.7))+.32*grit);
    float pores=smoothstep(.334,.593,granules.g-.68*sandGrain.g);
-   float lip=(1.-smoothstep(.008,.037,abs(fract(u.y+.5)-.5)))*(1.-smoothstep(.04,.16,length(fwidth(u))));
+   float lip=(1.-smoothstep(.008,.037,abs(fract(u.y+.5)-.5)))*(1.-smoothstep(.04,.16,span));
    float highlights=lip*sign(.5-fract(u.y))*.071;
    c*=1.+(flake-.066*blemish-.116*pores+highlights)*(1.-smoothstep(18.,53.,ds));
   }
@@ -996,6 +1040,11 @@ void main(){
    c+=vec3(.103,.124,.038)*smoothstep(.6,.972,surface)*fade;
   }
   #ifdef PLANT_BATCH
+  if(vUV.x>4.5&&uSeason<2.5){
+   float crown=smoothstep(-.81,.85,vUV.x-6.+.241*coarse.y);
+   c*=mix(vec3(.716,.823,.915),vec3(1.143,1.106,.943),crown);
+   n=normalize(n+.138*coarse);
+  }
   if(vUV.x>1.45&&vUV.x<4.5){
    // Fine, deep-green needles trail from each bent outer edge. The
    // grain mask is fixed to the branch, also in the lake reflection.
@@ -1089,6 +1138,18 @@ void main(){
   ao*=1.-.21*(1.-smoothstep(.0,.28,h))*upright*fade;
  }
  bool shrub=m==8.||m==30.||m==31.||m==35.;
+ #ifndef PLANT_BATCH
+ if(uWeather.x>.001&&uIndoor<.5&&ds<89.&&(m==0.||m==1.||m==2.||m==34.)){
+  float exposed=smoothstep(-.17,.23,shelterEdge(p));
+  float wet=uWeather.x*exposed*(1.-smoothstep(52.,89.,ds));
+  float pooling=smoothstep(.11,.91,n.y);
+  wet*=clamp(.51+.51*pooling+.35*tint,.0,1.);
+  c*=1.-wet*(m==1.?.25:.15);
+  float grazing=1.-abs(dot(n,rd));
+  c=mix(c,uHorizon,wet*grazing*grazing*(.081+.17*pooling));
+  glint+=.23*wet;
+ }
+ #endif
  if(uSeason>2.5&&(n.y>.21||shrub)&&m!=5.&&m!=6.&&uIndoor<.5&&m!=7.){
   // Snow catches on the roof and outer walk. Feather its edge just
   // inside the eaves, keeping the benches and central planks dry.
@@ -1174,6 +1235,25 @@ void main(){
  float sh=dot(n,uSun)>.001||glass>.003?directShadow(p,n):0.;
  vec3 o=illuminate(c,n,p,sh,ao);
  #ifndef PLANT_BATCH
+ // Light grazing the main entrance. The square pier spacing and the
+ // pendant positions match portico() in the building's local frame.
+ vec3 entry=p-uHallRoof.xyz;
+ if(ds<122.&&uIndoor<.5&&uNight>.001&&dot(entry.xz,entry.xz)<225.&&abs(entry.y)<8.){
+  float x=dot(entry.xz,uHallAxis.xy*vec2(1.,-1.));
+  float z=dot(entry.xz,uHallAxis.yx),h=entry.y+7.019;
+  if(z>-.21&&abs(x)<12.35){
+   float side=abs(x)-clamp(floor(abs(x)/4.018),0.,1.)*4.018-2.009;
+   float height=abs(h-4.298);
+   vec3 q=vec3(side*.91,max(0.,height-.54)*.48,z-4.728);
+   float column=1./(1.+2.23*dot(q,q));
+   float neck=smoothstep(5.84,6.66,h)*(1.-smoothstep(7.,7.88,h));
+   float ceiling=neck*(1.-smoothstep(4.37,5.89,z));
+   float porch=(1.-smoothstep(2.91,6.69,h))*(1.-smoothstep(3.22,8.44,z));
+   float band=column*(.311+.53*neck)+.163*ceiling+.101*porch;
+   band*=smoothstep(-.21,.33,z)*(1.-smoothstep(10.63,12.35,abs(x)));
+   o+=vec3(1.,.664,.339)*band*(c*.76+.27)*min(1.,1.48*uNight)*(1.-smoothstep(85.,122.,ds));
+  }
+ }
  if(m==1.&&uSeason>2.5&&uNight>.01&&ds<245.){
   vec2 delta=p.xz-uLingxiRoof.xy;
   if(abs(delta.x)<31.&&abs(delta.y)<70.){
@@ -1187,7 +1267,7 @@ void main(){
    spill*=.232+.616*smoothstep(.066,.563,bay.z);
    spill*=smoothstep(2.65,4.12,h)*(1.-smoothstep(22.26,23.24,h));
    float reveal=exp(-.514*abs(abs(wall.x)-10.98))*(1.-smoothstep(19.,24.,h));
-   float strength=facing*(.68+.32*uNight)*(1.-smoothstep(177.,245.,ds));
+   float strength=facing*(.68+.32*uNight)*smoothstep(.01,.42,uNight)*(1.-smoothstep(177.,245.,ds));
    o+=strength*c*(vec3(.231,.138,.103)+vec3(.248,.24,.123)*(spill+.53*reveal));
   }
  }
@@ -1249,6 +1329,10 @@ function geomOf(type){
  if(!shapeBank.has(type)){
   let g;
   if(type==='b')g=new T.BoxGeometry(1,1,1);
+  else if(type.startsWith('lamp-')){
+   const [part,level]=type.split(':');
+   g=lampTemplate(part==='lamp-glass',Number(level)||0);
+  }
   else if(type[0]==='o'){let n=+type.slice(1);g=new T.SphereGeometry(1,n,ceilN(n*.61))}
   else {let [,n,a,b]=type.split(':');g=new T.CylinderGeometry(a/20,b/20,1,+n)}
   shapeBank.set(type,g);
@@ -1289,6 +1373,15 @@ function flatGeom(p,n,c,uv,idx){
 // structural runs (LOD 8), borrowed bicycle parts or handmade silhouettes.
 function roundedDetail(o,original){
  if(o.kind.startsWith('dut-plant-')&&typeof courtPlantDetail==='function')return courtPlantDetail(o.kind,original);
+ if(o.kind.startsWith('lamp-')){
+  const levels=[original];
+  for(let i=1;i<4;i++){
+   const shape=geomOf(o.kind+':'+i),g=new T.BufferGeometry();
+   g.index=shape.index;g.attributes={...shape.attributes,finish:original.attributes.finish};
+   levels.push(g);
+  }
+  return levels;
+ }
  const ball=o.kind[0]==='o',pole=o.kind.startsWith('c:');
  if((!ball&&!pole)||o.lod===8||o.cycleRef)return;
  const n=ball?+o.kind.slice(1):+o.kind.split(':')[1];
@@ -1445,7 +1538,7 @@ async function commitGeometry(checkpoint){
   if(checkpoint&&!(++done%64))await checkpoint(done/total);
   compactStaticFaces(q);
   const geo=q.geometry();
-  if(q.cycleRef)q.cycleRef.attr=geo.attributes.position;
+  if(q.cycleRef){q.cycleRef.attr=geo.attributes.position;geo.userData.borrowable=true}
   staticItem(new T.Mesh(geo,solidMat),q.lod)
  }
  triBatches.clear();
@@ -1461,7 +1554,7 @@ function indexScenery(){
   info[j+5]=a.cellX||0;info[j+6]=a.cellZ||0;
   active[i]=a.obj.visible?1:0;
  }
- return sceneryIndex={info,active,near:count<65536?new Uint16Array(count):new Uint32Array(count)}
+ return sceneryIndex={info,active,bands:new Uint8Array(count),near:count<65536?new Uint16Array(count):new Uint32Array(count)}
 }
 const mirrorRanges=[287,91,47,135,500,250,80,302,222];
 // Keep the distance bands steady under small head bobs, touch corrections
@@ -1471,9 +1564,18 @@ const mirrorRanges=[287,91,47,135,500,250,80,302,222];
 const bandEye=V3(Infinity,Infinity,Infinity);
 function fitVisibleFrame(pos,isMirror=false){
  if(pos.x>4000||bandEye.distanceToSquared(pos)>.34*.34)bandEye.copy(pos);
- fitVisible(bandEye,isMirror)
+ fitVisible(bandEye,isMirror,!isMirror)
 }
-function fitVisible(pos,isMirror=false){
+// Upgrade to finer geometry immediately, but give a retreating camera a
+// small margin. Crossing the same boundary repeatedly can otherwise change
+// the shape of lamp caps, crowns and curved railings on every other frame.
+const roundBands=[17,48,118],terrainBands=[125,238,462,850];
+function steadyDetail(bands,i,level,distance,limits){
+ if(level&&bands[i]===level&&distance<limits[level-1]*1.055)level--;
+ bands[i]=level+1;
+ return level
+}
+function fitVisible(pos,isMirror=false,stable=false){
  let high=pos.y-terrain(pos.x,pos.z),inside=pos.x>4000;
  let base=quality===0?490:quality>1?1030:757;
  const saving=visualOptions.conserve;
@@ -1484,8 +1586,12 @@ function fitVisible(pos,isMirror=false){
  // Turning in place changes screen visibility, but not the distance bands.
  // Reapply lamp visibility above even when the camera stays completely still.
  if(last&&last.x===x&&last.y===y&&last.z===z&&last.high===high&&last.isMirror===isMirror&&
-    last.quality===quality&&last.detail===detail&&last.saving===saving&&last.season===season)return;
- index.last={x,y,z,high,isMirror,quality,detail,saving,season};
+    last.quality===quality&&last.detail===detail&&last.saving===saving&&last.season===season&&last.stable===stable)return;
+ index.last={x,y,z,high,isMirror,quality,detail,saving,season,stable};
+ if(stable&&(index.fidelity!==detail||index.tier!==quality||index.eco!==saving||
+    last&&(last.x-x)**2+(last.z-z)**2>32**2)){
+  index.bands.fill(0);index.fidelity=detail;index.tier=quality;index.eco=saving
+ }
  const groveRange=isMirror?125:(saving?79:quality===0?123:quality===1?188:271)*detail;
  let maxD=isMirror?mirrorRanges:[(saving?374:base)+high*3.3,saving?70:quality===0?104:187,saving?33:quality===0?56:98,quality===0?152:246,max(base+high*4.4,1280.),groveRange+128,quality===0?56:93,quality===0?387+min(max(0,high-12)*2.6,483):730+high*2,quality===0?315:quality===1?395:472];
  // Do not shorten the bridge, hillside contours or trunk proxy band below
@@ -1549,13 +1655,13 @@ function fitVisible(pos,isMirror=false){
    const h=max(0,high*.72-25);
    const meters2=(max(0,abs(b.x-pos.x)-b.w)**2+max(0,abs(b.z-pos.z)-b.h)**2+h*h)*fidelity*fidelity;
    const level=meters2<125**2?0:meters2<238**2?1:meters2<462**2?2:meters2<850**2?3:4;
-   a.obj.geometry.index=b.levels[level]
+   a.obj.geometry.index=b.levels[stable?steadyDetail(index.bands,i,level,sqrt(meters2),terrainBands):level]
   }else if(a.bareCount){
    obj.geometry.drawRange.count=season===3?a.bareCount:a.fullCount;
   }else if(a.rounded){
    const edge=max(0,sqrt(d)-a.r)*fidelity;
    const level=edge>118?3:edge>48?2:edge>17||quality===0&&a.lod!==0?1:0;
-   a.obj.geometry=a.rounded[level]
+   a.obj.geometry=a.rounded[stable?steadyDetail(index.bands,i,level,edge,roundBands):level]
   }
  }
  list.length=count;
@@ -1624,7 +1730,12 @@ function bakeStreetLight(){
 }
 function createGlows(){
  let a=[],b=[],c=[];
- for(let [x,y,z,r,col] of glows){a.push(x,y,z);b.push(r);c.push(...rgb(col))}
+ for(const [x,y,z,r,col,dx,dz] of glows){
+  if(dx===undefined){a.push(x,y,z);b.push(r);c.push(...rgb(col))}
+  else for(const s of [-1,1]){
+   a.push(x+s*dx,y,z+s*dz);b.push(r*.71);c.push(...rgb(col))
+  }
+ }
  const lamps=b.length;
  litBays(a,b,c);
  const all=b.length;
@@ -1643,10 +1754,10 @@ function createGlows(){
    if(vWindow>.5){
     if(z>215.||z<3.){gl_Position=vec4(2.,2.,2.,1.);return;}
     gl_PointSize=clamp(uLevel*(-strength)*3.26/z,2.,172.);
-    vHue=hue*(.113+.029*uNight)*smoothstep(3.,14.,z)*(1.-smoothstep(97.,215.,z));
+    vHue=hue*(.113+.029*uNight)*smoothstep(3.,14.,z)*(1.-smoothstep(97.,215.,z))*smoothstep(.02,.38,uNight);
     return;
    }
-   vHue=hue*(.15+uNight*.7)*(1.-smoothstep(90.,280.,z));
+   vHue=hue*(.15+uNight*.7)*(1.-smoothstep(90.,280.,z))*smoothstep(.02,.23,uNight);
    if(frost){
     float neutral=smoothstep(.37,.82,min(hue.r,min(hue.g,hue.b))/max(.001,max(hue.r,max(hue.g,hue.b))));
     vHue*=mix(vec3(1.),vec3(1.25,1.012,.77),neutral)*(1.34-.22*uNight);
@@ -1805,6 +1916,8 @@ async function drawSigns(checkpoint){
  }
 }
 let shadowRT,shadowX=1e7,shadowZ=1e7,shadowPreset=-1;
+const shadowDirection=V3();
+let lastShadowFrame=-1;
 const sunCam=new T.OrthographicCamera(-115,115,115,-115,1,550);
 sunCam.layers.set(2);
 const shadowMat=new T.MeshDepthMaterial({side:T.DoubleSide,depthPacking:T.BasicDepthPacking,colorWrite:false});
@@ -1849,7 +1962,14 @@ function refreshShadow(pos,force=false){
  setU('uShadowOn',1);
  const h=pos.y-terrain(pos.x,pos.z),span=h>42?min(560,188+h*.8):quality===2?123:quality===0?73:96;
  const targetX=pos.x,targetZ=pos.z,key=sunSlot*256+season*64+period*12+quality*2+(h>42?1:0);
- if(!force&&shadowPreset===key&&dist2(shadowX,shadowZ,targetX,targetZ)<(span*.3)**2)return;
+ if(!force&&shadowPreset===key&&dist2(shadowX,shadowZ,targetX,targetZ)<(span*.3)**2){
+  // In a time lapse, update only when the sun has visibly moved. The
+  // shadow camera and depth matrix stay paired between these passes.
+  const tolerance=quality===2?.0017:quality?.0034:.007;
+  if(shadowDirection.distanceToSquared(uniforms.uSun.value)<tolerance*tolerance||
+    elapsed>=lastShadowFrame&&elapsed-lastShadowFrame<(quality===2?.215:quality?.4:.87))return
+ }
+ shadowDirection.copy(uniforms.uSun.value);lastShadowFrame=elapsed;
  shadowPreset=key;shadowX=targetX;shadowZ=targetZ;
  const aim=V3(targetX,terrain(targetX,targetZ)+4,targetZ);
  sunCam.position.copy(aim).addScaledVector(uniforms.uSun.value,span+195);

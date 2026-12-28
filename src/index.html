@@ -5,11 +5,24 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#14233d">
 <meta name="referrer" content="no-referrer">
-<title>云游大工 · 凌水初雪 · HD 10.1</title>
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 44 44'%3E%3Ccircle cx='22' cy='22' r='22' fill='%23134853'/%3E%3Cpath d='M6 29h32M9 26v-9h5v-4h16v4h5v9M16 26v-6h12v6M19 24v-3m6 3v-3' fill='none' stroke='%23ffe39c' stroke-width='2'/%3E%3C/svg%3E">
+<title>云游大工 · 凌水校区 · HD 10.2</title>
+<link rel="icon" type="image/png" sizes="64x64" href="%%CAMPUS_ICON%%">
 <style>/*STYLE*/</style>
 </head>
 <body>
+<dialog id="rotatePhone" aria-labelledby="rotateTitle" aria-describedby="rotateHelp">
+ <div>
+  <svg viewBox="0 0 94 82" width="94" height="82" aria-hidden="true" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" fill="none">
+   <path d="M10 34A37 37 0 0 1 40 5m-10-2 11 2-5 10M84 48a37 37 0 0 1-30 29m10 2-11-2 5-10"/>
+   <g><rect x="16" y="24" width="62" height="34" rx="6"/><path d="M71 37v8" stroke-width="3.5"/></g>
+  </svg>
+  <h2 id="rotateTitle">请横屏游玩</h2>
+  <p id="rotateHelp">关闭竖屏锁定，将手机横过来</p>
+  <button type="button" class="gilded" id="turnScreen" hidden>全屏并旋转</button>
+  <button type="button" data-act="offlineInstall" hidden><span data-icon="phone"></span>添加到桌面</button>
+  <small>云游大工　·　永远不会毕业的大工</small>
+ </div>
+</dialog>
 <canvas id="view" tabindex="0" aria-label="凌水校园三维场景，拖动查看，WASD 移动"></canvas>
 <div id="overhead" aria-label="附近同学"></div>
 <div id="hud" hidden>
@@ -23,20 +36,21 @@
    <button id="hudStar" class="github-star" data-act="starProject" data-icon="star" title="在 GitHub 收藏云游大工" aria-label="在 GitHub 收藏云游大工" aria-haspopup="dialog" aria-controls="starCard"></button>
    <button data-act="weather" id="weather" aria-haspopup="dialog" aria-controls="panel"></button>
    <button id="settings" data-act="settings" class="compact circle-icon" aria-label="设置" title="设置" aria-haspopup="dialog" aria-controls="panel" data-icon="setting"></button>
-   <button id="toggleHudHeader" data-act="toggleHudHeader" class="compact circle-icon" aria-label="收起顶部工具栏" title="收起顶部工具栏" aria-expanded="true" aria-controls="here utilityActions weather settings dayGuide minimap tutorial" data-icon="right"></button>
+   <button id="toggleHudHeader" data-act="toggleHudHeader" class="compact circle-icon" aria-label="展开顶部工具栏" title="展开顶部工具栏" aria-expanded="false" aria-controls="here utilityActions" data-icon="menu"></button>
   </nav>
  </header>
  <button id="backUI" data-act="immersive" hidden aria-label="显示界面 H" data-icon="eye"></button><div id="fpsCounter" hidden></div><button id="paceReport" hidden></button>
  <button id="dayGuide" data-act="day" aria-label="校园任务"></button>
  <button id="objective" data-act="routeView" hidden></button>
  <button id="minimap" data-act="map" title="打开地图 M" aria-label="打开地图">
-  <canvas id="radar" width="360" height="360"></canvas><span>N</span><b data-icon="map"></b><kbd>M</kbd>
+  <canvas id="radar" width="360" height="360"></canvas><span aria-hidden="true">N</span><kbd>M</kbd>
  </button>
  <div id="reticle"></div>
  <div id="landmark" hidden></div>
  <section id="walkNote" hidden aria-label="本站导览"></section>
  <div id="interact"><button id="hint" hidden data-act="interact"></button><div id="also"></div></div>
  <div id="tutorial" hidden></div>
+ <button id="quickMenu" data-act="quickActions" aria-controls="actionbar" aria-expanded="false" aria-label="展开动作菜单" data-icon="grid"></button>
  <div id="actionbar" role="group" aria-label="漫游动作"></div>
  <div id="touchzone"><div id="joystick"><i></i><b></b></div><div id="touchExtra"></div></div>
  <div id="travel" hidden></div>
@@ -81,7 +95,8 @@
   <div class="salute">
    <div class="titleInk">
     <h1 aria-label="云游大工">%%WINTER_TITLE%%</h1>
-    <div class="subTitle"><i></i>凌水校区<span>LINGSHUI CAMPUS　·　HD 10.1</span><i></i></div>
+    <div class="subTitle"><i></i>永远不会毕业的大工<i></i></div>
+    <div class="edition">LINGSHUI CAMPUS　·　HD 10.2</div>
    </div>
    <div class="entryPoints">
     <button id="unseal" data-act="startNow" title="拆开通知书，乘车入校">
@@ -99,6 +114,10 @@
     <button id="enterGate" data-act="enterGate" hidden><span data-icon="pin"></span>回到西南门</button>
    </div>
   </div>
+  <aside id="installHint" hidden>
+   <button data-act="offlineInstall" aria-label="添加到桌面"><span data-icon="phone"></span><span>添加到桌面<small>独立窗口，横屏看得更远</small></span></button>
+   <button data-act="offlineDismiss" aria-label="收起安装提示" data-icon="x"></button>
+  </aside>
   <nav id="winterViews" aria-label="切换冬日风景">
    <button id="prevView" data-act="winterView" data-val="-1" aria-label="上一处风景" title="上一处风景" data-icon="left"></button>
    <div class="viewCaption">
@@ -149,14 +168,30 @@
  <div id="paperScroll" tabindex="0"><div role="status" id="paperMessage"></div><img hidden id="paperImage" alt=""></div>
 </dialog>
 <dialog id="beforeTrip" aria-labelledby="tripTitle"></dialog>
+<dialog id="installGuide" aria-labelledby="installTitle">
+ <article>
+  <form method="dialog"><button type="submit" aria-label="关闭安装指引" data-icon="x" autofocus></button></form>
+  <div class="app-badge"><img alt="" width="46" height="46"><div><h2 id="installTitle">添加到桌面</h2><small>云游大工 · 凌水校区</small></div></div>
+  <ol></ol>
+  <p>首次从桌面打开请保持联网。需要断网游玩时，可在设置中保存离线校园。</p>
+ </article>
+</dialog>
 <dialog id="starCard" aria-labelledby="starTitle" aria-describedby="starText">
  <article>
   <img id="starScene" alt="">
   <form method="dialog"><button type="submit" aria-label="关闭收藏卡片" data-icon="x" autofocus></button></form>
   <div>
-   <h2 id="starTitle">喜欢《云游大工》吗？</h2>
-   <p id="starText">游戏源码已在 GitHub 公开。如果逛得开心，帮我点一颗星星吧！</p>
-   <a href="https://github.com/wpmycu-spec/DUT" target="_blank" rel="noopener noreferrer"><span data-icon="star"></span>去 GitHub 点 Star</a>
+   <h2 id="starTitle">致每一位大工人</h2>
+   <div id="starText">
+    <p>大四这一年，我做了《云游大工》，为自己的大学时光留个纪念，也想为大家留下一座永远不会毕业的大工。</p>
+    <p class="wish">愿诸君走遍山海，归来仍是少年。</p>
+    <footer><span>发布于 <time datetime="2026-12-25">2026.12.25</time></span><strong>林语堂</strong></footer>
+    <p>你还记得校园里的哪些风景、哪些故事？欢迎一起共创。有任何想法，随时在 GitHub 联系我。</p>
+   </div>
+   <nav aria-label="参与共创">
+    <a href="https://github.com/wpmycu-spec/DUT" target="_blank" rel="noopener noreferrer"><span data-icon="star"></span>去 GitHub 点 Star</a>
+    <a class="ideas" href="https://github.com/wpmycu-spec/DUT/issues" target="_blank" rel="noopener noreferrer"><span data-icon="chat"></span>留下想法</a>
+   </nav>
   </div>
  </article>
 </dialog>
@@ -182,7 +217,7 @@
 <div id="messages" aria-live="polite"></div>
 <section id="preparing" hidden aria-label="正在进入校园" role="status">
  <img id="gpuView" alt="">
- <div><span>云游大工　·　凌水校区</span><strong id="gpuStage"></strong><output id="gpuPercent"></output><i><b id="gpuBar"></b></i></div>
+ <div><span class="campus-promise">永远不会毕业的大工</span><strong id="gpuStage"></strong><output id="gpuPercent"></output><i><b id="gpuBar"></b></i></div>
 </section>
 <div id="fatal" hidden role="alert"><strong>云游大工</strong><p id="fatalReason"></p><div class="row wrap"><button class="quiet" id="backToGate" hidden>从西南门重新入校</button><button class="quiet" id="rescue" hidden>省电重启</button><button class="gilded" id="reload">重新加载</button></div></div>
 <input id="importFile" type="file" accept=".json,application/json" hidden>
@@ -207,7 +242,7 @@
   const action=e.target.closest('[data-act]')?.dataset.act;
   if(action!=='skipIntro'&&action!=='startNow')return;
   queued=action;
-  label.textContent=action==='skipIntro'?'文件就绪后会跳过剧情':'文件就绪后会自动进入';
+  label.textContent=action==='skipIntro'?'文件就绪后会跳过剧情':'文件就绪后会自动拆信';
  };
  menu.addEventListener('click',queue);
  const slow=setTimeout(()=>{

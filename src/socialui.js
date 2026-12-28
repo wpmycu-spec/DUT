@@ -123,16 +123,22 @@ function channelMessages(){
  const current=chatChannel();
  return chatHistory.filter(c=>c.channel===current)
 }
+let previewTimer=0,previewMessage=null;
 function renderChatDock(){
  const dock=dom('chatDock');
  if(!dock)return;
  dock.hidden=!net.status().online;
+ if(dock.hidden||nowChatting||!profile.chatBanners){
+  previewMessage=null;clearTimeout(previewTimer);dock.classList.remove('preview')
+ }
  if(dock.hidden)return;
  const s=net.social();
  put('chatScope',indoor==='dorm'?'寝室频道':s.split?'第 '+s.line+' 线':'同学频道');
  put('chatVerb',s.invisible?'查看':'聊天');
  const rows=profile.chatBanners?channelMessages().slice(-3):[];
  const latest=rows.pop(),line=dom('chatLine');
+ if(latest!==previewMessage)dock.classList.remove('preview');
+ dock.setAttribute('aria-label',dom('chatScope').textContent+' · '+dom('chatVerb').textContent);
  const rowClass=c=>c?.own?'chat-summary own':'chat-summary';
  const summary=c=>'<b>'+esc(c.own?'我':c.name)+'</b><span>'+esc(c.text)+'</span>';
  dom('chatRecent').innerHTML=rows.map(c=>'<span class="'+rowClass(c)+'">'+summary(c)+'</span>').join('');
@@ -148,7 +154,16 @@ function receiveMessage(c){
  chatBubbles.set(c.id,{msg:c.text,until:performance.now()+5800});
  if(c.own)count('chat');
  if(nowChatting)showChatLog(c.own,c);
- else renderChatDock()
+ else{
+  renderChatDock();
+  if(touched&&profile.chatBanners&&!panelKey&&!mode&&activeScene==='walk'){
+   const dock=dom('chatDock');
+   if(!dock||dock.hidden)return;
+   previewMessage=c;dock.classList.add('preview');
+   clearTimeout(previewTimer);
+   previewTimer=setTimeout(()=>{dock.classList.remove('preview');previewMessage=null},4800)
+  }
+ }
 }
 function showChatLog(snap=false,added=null){
  const a=dom('chatHistory'),end=a.scrollHeight-a.scrollTop-a.clientHeight<66,old=a.scrollTop;
@@ -164,15 +179,15 @@ function showChatLog(snap=false,added=null){
 }
 function hideChat(){
  if(!nowChatting)return;
- nowChatting=false;dom('chatBox').hidden=true;dom('say').blur();dom('hud').classList.remove('typing');releaseMotion();
+ nowChatting=false;dom('chatBox').hidden=true;dom('say').blur();dom('hud').classList.remove('typing','chat-keyboard');releaseMotion();
  renderChatDock()
 }
 function fitChatInput(){
- if(!nowChatting||!window.visualViewport)return;
- const vv=window.visualViewport,box=dom('chatBox');
+ if(!nowChatting)return;
+ const vv=window.visualViewport||{height:innerHeight,offsetTop:0},box=dom('chatBox');
  dom('hud').classList.toggle('chat-keyboard',vv.height<390&&innerHeight-vv.height>48);
  box.style.setProperty('--keyboard',Math.floor(vv.height)+'px');
- box.style.setProperty('--shift',max(0,round(innerHeight-vv.height-vv.offsetTop))+'px');
+ box.style.setProperty('--shift',max(0,round(document.body.clientHeight-vv.height-vv.offsetTop))+'px');
 }
 function chatAllowed(){
  return activeScene==='walk'&&!creator&&(!mode||mode.kind==='dorm'&&mode.spot);
@@ -182,6 +197,7 @@ function openChat(){
  if(!net.status().online){openPage('online');return}
  if(!chatAllowed())return;
  freeMouse.release();closePage();releaseMotion();dom('chatLine').hidden=true;
+ clearTimeout(previewTimer);previewMessage=null;dom('chatDock')?.classList.remove('preview');
  nowChatting=true;dom('chatBox').hidden=false;dom('hud').classList.add('typing');
  const s=net.social();
  put('chatHeading',dom('chatScope').textContent);
@@ -536,7 +552,7 @@ function drawDistantPlayers(area,live,w,h,placed,refresh,s,blocked){
   markerViewport=viewport;
   // Read the HUD once per visibility pass, never per player or candidate.
   markerObstacles=['hudHeader','utilityActions','dayGuide','minimap','tutorial','objective',
-    'chatDock','chatBox','actionbar','joystick','touchExtra','travel','interact'].map(dom)
+    'chatDock','chatBox','actionbar','quickMenu','joystick','touchExtra','travel','interact'].map(dom)
    .filter(el=>el&&!el.hidden).map(el=>el.getBoundingClientRect()).filter(r=>r.width&&r.height);
  }
  const occupied=[];

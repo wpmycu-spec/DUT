@@ -65,6 +65,14 @@ def play(p, touch, errors, out, webgl, stride=0):
     def shot(key, draw=False):
         if draw and webgl:
             js("testDraw=true;try{renderWalk(.03,true)}finally{testDraw=false}")
+            # Resolve the actual scene even when --output is absent. A queued
+            # software GPU pass must finish before the next timed button tap.
+            # A successful command submission alone cannot detect a blank frame.
+            check("""(()=>{
+              const c=makeCanvas(30,18).getContext('2d',{willReadFrequently:true});
+              c.drawImage(screenCanvas,0,0,30,18);
+              return new Set(new Uint32Array(c.getImageData(0,0,30,18).data.buffer)).size>16
+            })()""")
             check("!renderer.getContext().isContextLost()&&renderer.getContext().getError()===0")
         if out:
             p.screenshot(path=out / (key + '.jpg'), quality=89, timeout=120000, animations='disabled')
@@ -160,7 +168,7 @@ def play(p, touch, errors, out, webgl, stride=0):
         js("updateHUD(true)")
         check("dom('objective').querySelector('.day-turn')?.textContent.length>0")
         if touch:
-            for width,height in ((320,568),(740,360),(390,844)):
+            for width,height in ((568,320),(740,360),(844,390)):
                 p.set_viewport_size(dict(width=width,height=height))
                 js('updateHUD(true)')
                 shot('journey-'+str(width))
@@ -199,7 +207,7 @@ def play(p, touch, errors, out, webgl, stride=0):
             # message in the same space as the first indoor tutorial.
             js("""profile.showTips=true;guideBrief('room',true);updateHUD(true);
               toast('抵达教室','flag',15000);void 0""")
-            for width,height in ((320,568),(740,360),(390,844)):
+            for width,height in ((568,320),(740,360),(844,390)):
                 p.set_viewport_size(dict(width=width,height=height))
                 check("""dom('tutorial').offsetWidth>0&&
                    dom('messages').querySelector('[data-field]')?.offsetWidth===0""")
@@ -213,7 +221,7 @@ def play(p, touch, errors, out, webgl, stride=0):
         click('day-do')
         check("panelKey==='school'")
         if touch:
-            p.set_viewport_size(dict(width=320,height=568))
+            p.set_viewport_size(dict(width=568,height=320))
         click('beginClass', 0)
         check("quizSession.kind==='class'&&"+run+'.course===null')
         if touch:
@@ -222,7 +230,7 @@ def play(p, touch, errors, out, webgl, stride=0):
         check(run+'.course===0')
         if touch:
             assert not p.locator('#messages .notice[data-field]:visible').count()
-            p.set_viewport_size(dict(width=390,height=844))
+            p.set_viewport_size(dict(width=844,height=390))
         close()
 
     def eat():
@@ -844,7 +852,7 @@ def main():
         server,url=view.local_preview(file)
         b=view.launch(pw,'soft' if args.webgl else 'cpu')
         try:
-            size=(390,844) if args.touch else (1280,800)
+            size=(844,390) if args.touch else (1280,800)
             page=b.new_page(viewport=dict(zip(('width','height'),size)),is_mobile=args.touch,has_touch=args.touch)
             errors=[]
             page.on('pageerror',lambda e:errors.append(str(e)))

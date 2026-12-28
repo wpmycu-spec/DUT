@@ -26,6 +26,8 @@ const profile={moments:[],extras:{},name:'游客',pets:[],still:false,look:0,
  fov:62,third:false,kp:0,walked:0,cycled:0,color:1,extra:0};
 const net=createCampusNetwork(eventsUI.onStatus,()=>{},eventsUI.onEvent);
 const setLighting=(p,slot=0)=>{period=p;sunSlot=slot}, playConcert=b=>concert=b;
+let weather='rain';
+const campusWeather={capture:()=>({weather}),restore:(s={})=>{weather=s.weather||'season'}};
 const campusArea=()=>'', publicActivity=()=>'', wearTitle=()=>'';
 const collect=(k,v)=>!profile[k].includes(v)&&!!profile[k].push(v);
 const empty=()=>{};
@@ -59,7 +61,7 @@ const step=dt=>{fixedTime+=dt*1000;frame(dt)};
 window.qa={
  open:()=>openPage('events'),connect:()=>net.connect(),events:()=>net.social().events,
  pose:localAvatar,walk:(x,z)=>{placeWalker(x,z);frame()},
- empty:()=>scene.children.length===baseline&&!concert&&period===2&&sunSlot===0&&season===1&&dom('ev-hud').hidden&&
+ empty:()=>scene.children.length===baseline&&!concert&&period===2&&sunSlot===0&&season===1&&weather==='rain'&&dom('ev-hud').hidden&&
   solids.items.length===solidCount&&solids.hash.size===cellCount,
  free:(x,z)=>passable(x,z),rewards:()=>rewards,
  setDate:iso=>{origin=Date.parse(iso)-fixedTime;frame()},

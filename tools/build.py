@@ -15,12 +15,12 @@ from xml.etree import ElementTree
 root = Path(__file__).resolve().parent.parent
 src, assets, review, target = (root / name for name in ("src", "assets", "review", "云游大工"))
 modules = """core atlas footprints shading sight grading maincourt teaching extra libraries xishan sports lake
-wedding rooms fifth life avatar cats ride score audio land blocks groves shrubs optics render streets content
+wedding rooms fifth life avatar cats ride score audio land blocks groves shrubs optics weather render streets content
 mobility dorms west shops shuyang southroad westwing academic avenue terraces arrival guards
 quad bus pointer cycling roommates east courts shilin training""".split()
-game = """icons bindings player network map school framing awards walkcard walkprint tours creator catcalling activities ui
-scenery diary story focus letters dayticket day catclub events camera bridgegame transfer socialui offline monitor launch curriculum takeaway secrets firstframe main""".split()
-styles = """activities base book bridgegame camera creator events focus framing hud secrets intro roommates social day curriculum tours""".split()
+game = """icons bindings player network map recovery school framing awards walkcard walkprint tours creator catcalling activities ui
+scenery diary story focus letters dayticket day catclub events camera bridgegame transfer socialui install offline monitor launch curriculum takeaway secrets firstframe mobile main""".split()
+styles = """activities base book bridgegame camera creator events focus framing hud secrets intro roommates social day curriculum tours mobile""".split()
 sounds = ["audio/lake", "audio/walk"] + ["voices/" + name for name in
                           "bell case duet1 duet2 duet3 kitty main welcome xi".split()]
 sounds += ["voices/arrival/" + name for name in """
@@ -83,23 +83,28 @@ def build(dev=False, dest=None, *, street=False):
     script += "const CAMPUS_SKY=" + json.dumps(uri(assets / 'clouds.webp', 'image/webp')) + ";\n"
     script += "".join(code(name) for name in modules)
     if dev or street:
+        # Give the inspector and street preview the same definite viewport
+        # as the game. Otherwise a percentage-height canvas in an auto-height
+        # body starts with its intrinsic 300:150 ratio and keeps it on resize.
         html = ('<!DOCTYPE html><meta charset="utf-8"><meta name="viewport" '
                 'content="width=device-width,initial-scale=1"><link rel="icon" href="data:,">'
-                '<title>云游大工 · 凌水</title><style>*{margin:0}#view{width:100%;height:100%;'
+                '<title>云游大工 · 凌水</title><style>*{margin:0}html,body,#view{width:100%;height:100%;'
                 'display:block}</style><canvas id="view"></canvas>\n<!--ENGINE-->')
         script += code("try" if street else "inspect")
         out = root / "云游大工-街景试玩.html" if street else review / "inspect.html"
     else:
         html = read(src / "index.html")
-        slots = ("/*STYLE*/", "%%CAMPUS_POSTCARD%%", "%%WINTER_TITLE%%", "%%WINTER_SCENES%%")
+        slots = ("/*STYLE*/", "%%CAMPUS_ICON%%", "%%CAMPUS_POSTCARD%%", "%%WINTER_TITLE%%", "%%WINTER_SCENES%%")
         if any(html.count(slot) != 1 for slot in slots):
             raise ValueError("Missing template slot")
         if set(styles) != {p.stem for p in src.glob("*.css")}:
             raise ValueError("CSS files and build manifest differ")
         html = html.replace("/*STYLE*/", "\n".join(read(src / (k + ".css")) for k in styles))
+        html = html.replace("%%CAMPUS_ICON%%", uri(assets / "favicon.png", "image/png"))
         html = html.replace("%%CAMPUS_POSTCARD%%", uri(assets / "postcard.webp", "image/webp"))
-        # Only decode the first landscape during startup. All three are local
-        # game captures. The gate remains the fixed start.
+        # Keep only the initial landscape ahead of the interactive title.
+        # The other full-size captures travel later in the same offline
+        # document. Their data isn't parsed as multi-megabyte DOM attributes.
         shots = json.loads(read(assets / "winter.json"))
         pictures = []
         if len({s["id"] for s in shots}) != len(shots) or len(shots) < 2:
@@ -112,14 +117,13 @@ def build(dev=False, dest=None, *, street=False):
                     and all(math.isfinite(n) for n in shot["camera"] + shot["target"])):
                 raise ValueError("Invalid winter camera")
             image = uri(assets / "winter" / (shot["id"] + ".webp"), "image/webp")
-            tall = uri(assets / "winter" / (shot["id"] + "-portrait.webp"), "image/webp")
-            prefix = 'data-' if i else ''
             mark = '' if i else ' class="current"'
-            priority = '' if i else ' fetchpriority="high"'
+            source = '' if i else f' fetchpriority="high" src="{image}"'
+            if i:
+                shot["image"] = image
             pictures.append(
                 f'<picture{mark} style="--focus:{shot["focus"]}%;--tablet:{shot["tablet"]}%">'
-                f'<source media="(max-aspect-ratio:4/5)" {prefix}srcset="{tall}">'
-                f'<img alt=""{priority} {prefix}src="{image}"></picture>')
+                f'<img alt=""{source}></picture>')
         html = html.replace("%%WINTER_TITLE%%", read(assets / "winter-title.svg"))
         html = html.replace("%%WINTER_SCENES%%", "".join(pictures))
         script += "const WINTER_VIEWS=" + json.dumps(shots, ensure_ascii=False) + ";\n"

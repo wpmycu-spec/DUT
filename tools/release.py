@@ -15,13 +15,15 @@ import os
 import re
 
 if __package__:
-    from . import build
+    from . import build, offline
 else:
     import build
+    import offline
 
 
 ROOT = build.root
 GAME = "云游大工.html"
+WEB = "云游大工-静态网站.zip"
 BUNDLE = "云游大工-联机整包.zip"
 HOST = ["room", "offline", "social", "lan_guide", "community_dorm", "community_events", "community_bridge", "community_study"]
 GUIDES = ["手机与离线", "联机", "联机部署", "寝室", "自习与室内", "校园活动", "校园任务", "造桥赛", "学期与实验", "操作与性能"]
@@ -78,6 +80,32 @@ def validate(html: bytes):
         raise ValueError("External executable or art dependency")
 
 
+def website(html):
+    """A link-playable static site scoped to its own hosting directory."""
+    marker = b'<meta name="campus-install" content="static">'
+    files = {"index.html": html.replace(b"</head>", marker+b"</head>", 1),
+             offline.MANIFEST[1:]: offline.manifest("./")}
+    for size in offline.SIZES:
+        name = f"campus-{size}.png"
+        files[name] = (ROOT / "assets/offline" / name).read_bytes()
+    return files
+
+
+def write_archive(archive, files, prefix=""):
+    with ZipFile(archive, "w") as bundle:
+        for path, content in sorted(files.items()):
+            item = ZipInfo(prefix + path, ZIP_TIME)
+            item.create_system = 3
+            item.external_attr = (0o100755 if path.endswith(".sh") else 0o100644) << 16
+            bundle.writestr(item, content, compress_type=ZIP_DEFLATED, compresslevel=9)
+    with ZipFile(archive) as bundle:
+        if bundle.testzip() or set(bundle.namelist()) != {prefix + k for k in files}:
+            raise ValueError("Archive integrity check failed")
+        for path, expected in files.items():
+            if bundle.read(prefix + path) != expected:
+                raise ValueError(f"Bad archive member {path}")
+
+
 def release(folder):
     out = Path(folder).resolve()
     out.mkdir(parents=True, exist_ok=True)
@@ -86,22 +114,12 @@ def release(folder):
         page = build.build(dest=stage / GAME)
         html = page.read_bytes()
         validate(html)
-        files = dict(members(html))
         archive = stage / BUNDLE
-        with ZipFile(archive, "w") as bundle:
-            for path, content in sorted(files.items()):
-                item = ZipInfo(HEADER + path, ZIP_TIME)
-                item.create_system = 3
-                item.external_attr = (0o100755 if path.endswith(".sh") else 0o100644) << 16
-                bundle.writestr(item, content, compress_type=ZIP_DEFLATED, compresslevel=9)
-        with ZipFile(archive) as bundle:
-            if bundle.testzip() or set(bundle.namelist()) != {HEADER + k for k in files}:
-                raise ValueError("Archive integrity check failed")
-            for path, expected in files.items():
-                if bundle.read(HEADER + path) != expected:
-                    raise ValueError(f"Bad archive member {path}")
+        web = stage / WEB
+        write_archive(archive, dict(members(html)), HEADER)
+        write_archive(web, website(html))
         records = []
-        for path in (page, archive):
+        for path in (page, archive, web):
             checksum = sha256(path.read_bytes()).hexdigest()
             records.append(f"{checksum}  {path.name}\n")
             os.replace(path, out / path.name)
@@ -113,7 +131,7 @@ def release(folder):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(
-        description="构建单人 HTML 和联机整包。游戏不预设公网服务器地址。",
+        description="构建单人 HTML、联机整包和静态网站。游戏不预设公网服务器地址。",
         epilog="完整解压后，房主可运行 start-world 脚本在本机开启主世界。局域网和 HTTPS 配置见 docs/联机部署.md。")
     parser.add_argument("--out", type=Path, default=ROOT / "dist", help="输出目录，默认为工程内的 dist")
     release(parser.parse_args().out)

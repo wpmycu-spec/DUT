@@ -1247,28 +1247,65 @@ function* libraryCourts(B) {
       site.face([at(l,t,.145),at(l,u,.145),at(r,u,.145),at(r,t,.145)],i%3?granite:stone,'granite');
       for(const d of [l,r])site.face([at(d,t,-.037),at(d,u,-.037),at(d,u,.145),at(d,t,.145)],'#928f87','granite');
     }
-    site.cyl(0,.066,0,1.11,1.13,.184,'#97867e',32,'granite');
-    site.cyl(0,.955,0,.693,.713,1.778,'#ad9588',32,'granite');
-    site.cyl(0,1.858,0,.702,.702,.057,'#c8b4a7',32,'granite');
-    site.block(0,0,1.309,1.309);
-    Array.from('屈伯川博士').forEach((ch,i)=>site.sign(0,1.426-i*.248,.721,.198,.211,ch,'#edcf89',null,0,'kai'));
-    const bronze='#425954';
-    site.rod([0,1.952,-.409],[0,1.952,.409],.071,bronze,10);
-    for(const s of both)for(let leaf=0;leaf<3;leaf++){
-      const page=(t,edge,depth=0)=>[s*t*(.627-leaf*.055),
-        1.948+.047*leaf+(.142+.055*leaf)*Math.sin(t*2.105)+(.097+.052*leaf)*t+depth,
-        edge*(.388-leaf*.014)];
-      const colour=[bronze,'#678179','#789189'][leaf];
-      const face=(points,c)=>site.face(s>0?points:points.reverse(),c,'metal');
-      const h=leaf===0?-.051:-.022;
-      for(let j=0;j<9;j++) {
-        const t=j/9,u=(j+1)/9;
-        face([page(t,1),page(u,1),page(u,-1),page(t,-1)],colour);
-        face([page(t,-1,h),page(u,-1,h),page(u,1,h),page(t,1,h)],bronze);
-        face([page(t,1,h),page(u,1,h),page(u,1),page(t,1)],'#8f987e');
-        face([page(u,-1,h),page(t,-1,h),page(t,-1),page(u,-1)],'#8f987e');
+    // Model the stepped plinth as joined rings, with one shared edge
+    // between stone and metal. No coincident circular caps at a distance.
+    const dark='#695655',rim='#cfb6a4',shaft='#9d8176',gold='#d4a458',bronze='#49635e';
+    const profile=[
+      [1.118,-.025],[1.118,.126,dark],[1.078,.164,rim],[.884,.164,shaft],
+      [.884,.207,dark],[.849,.244,rim],[.792,.244,shaft],[.789,.301,dark],
+      [.759,.328,gold],[.719,.328,dark],[.719,.392,shaft],[.693,.425,rim],
+      [.674,1.582,shaft],[.692,1.604,rim],[.692,1.633,dark],[.711,1.645,gold],
+      [.713,1.701,bronze],[.761,1.736,rim],[.761,1.798,shaft],[.719,1.833,rim],
+      [.45,1.833,dark],[.424,1.859,gold],[.397,1.886,bronze],[0,1.886,bronze]
+    ];
+    for(let k=1;k<profile.length;k++){
+      const [r,y,c]=profile[k],[rr,yy]=profile[k-1];
+      for(let i=0;i<32;i++){
+        const point=(size,h,j)=>[size*Math.sin(j*PI/16),h,size*Math.cos(j*PI/16)];
+        const f=[point(rr,yy,i),point(rr,yy,i+1),point(r,y,i+1)];
+        if(r)f.push(point(r,y,i));
+        site.face(f,c,c===gold||c===bronze?'bronze':'granite');
       }
-      face([page(1,1,h),page(1,-1,h),page(1,-1),page(1,1)],'#899b84');
+    }
+    site.block(0,0,1.309,1.309);
+    Array.from('屈伯川博士').forEach((ch,i)=>site.sign(0,1.448-i*.22,.699,.19,.198,ch,'#f6d691',null,0,'kai'));
+    // A raised magnolia above the inscribed base. Each petal has a dark
+    // turned edge and a bright central crease, not a floating decal.
+    const relief=(x,y,offset=0)=>[x,y,-(.7-.017*y)+.78*x*x-offset];
+    for(const side of [-1,1]){
+      for(const [dx,dy,w] of [[.074,.402,.087],[.253,.32,.098],[.346,.155,.082],[.268,-.076,.064]]){
+        const l=Math.hypot(dx,dy),petal=(t,d=0,h=0)=>relief(side*(dx*t-w*d*dy/l),.928+dy*t+w*d*dx/l,.011+h);
+        const v=petal(0),q=petal(.48,0,.051),t=petal(1);
+        for(const n of [-1,1]){
+          let a=petal(.4,n,.01),b=petal(.75,n*.8,.004);
+          for(const f of [[v,a,q],[a,b,q],[b,t,q]])site.face(f,side*n<0?'#f1c77e':'#b6814e','bronze');
+        }
+      }
+    }
+    site.beam(relief(0,.925,.01),relief(0,.649,.01),.019,.036,gold,'bronze');
+    site.rod([0,1.937,-.41],[0,1.937,.41],.082,bronze,12);
+    site.cyl(0,1.91,0,.203,.28,.049,bronze,12,'bronze');
+    for(const s of both){
+      site.rod([0,1.937,s*.41],[0,1.937,s*.425],.064,gold,10);
+      for(let leaf=0;leaf<4;leaf++){
+        const page=(t,edge,depth=0)=>[s*t*(.67-leaf*.049),
+          1.936+.028*leaf+(.158+.043*leaf)*Math.sin(t*2.225)+(.112+.048*leaf)*t+depth,
+          edge*(.412-leaf*.011)];
+        const colour=[bronze,'#839583','#72948c','#8eac9e'][leaf];
+        const face=(points,c)=>site.face(s>0?points:points.reverse(),c,'bronze');
+        const h=leaf===0?-.063:-.019;
+        for(let j=0;j<11;j++){
+          const t=j/11,u=(j+1)/11;
+          face([page(t,1),page(u,1),page(u,-1),page(t,-1)],colour);
+          face([page(t,-1,h),page(u,-1,h),page(u,1,h),page(t,1,h)],leaf?'#536c64':'#445e58');
+          for(let e of both)face([page(t,e,h),page(u,e,h),page(u,e),page(t,e)],leaf?gold:'#ad8143');
+          if(leaf===3&&j>1&&j<10){
+            for(const edge of [-.83,.83])face([page(t,edge,.004),page(u,edge,.004),
+              page(u,edge+.035,.004),page(t,edge+.035,.004)],'#f6d090');
+          }
+        }
+        face([page(1,1,h),page(1,-1,h),page(1,-1),page(1,1)],gold);
+      }
     }
     for(let j=0;j<28;j++) {
       const a=-1.169+j*.084,t=a+.084;
@@ -2502,20 +2539,13 @@ function* libraryCourts(B) {
         const x=z<33?44.03:s<0&&z>85?30.183:31.274;
         b.lamp(s*x,z,4.328);
         if(z>=108){
-          // Fitted pedestal, cast collars and overhanging caps on the
-          // existing paired lamps. All stay inside the existing lamp footprint.
+          // The library row has bronze collars and a granite plinth.
+          // Cups, caps and braces already belong to the shared casting.
           const f=b.frame(s*x,z,0,b.g(s*x,z));
           near(()=>{
             f.cyl(0,.061,0,.26,.283,.122,'#494947',12,'granite');
             for(const y of [.253,.718,3.624])
               f.cyl(0,y,0,y<.3?.174:.101,y<.3?.189:.12,.077,'#9f8052',10,'metal');
-            for(const k of both){
-              const u=k*.388;
-              f.cyl(u,4.061,0,.126,.087,.075,'#796044',10,'metal');
-              f.cyl(u,4.366,0,.106,.154,.052,'#4b514e',10,'metal');
-              f.cyl(u,4.405,0,.019,.106,.037,'#a08258',10,'metal');
-              f.rod([0,3.47,0],[u,3.978,0],.019,'#735c45');
-            }
           });
         }
       }

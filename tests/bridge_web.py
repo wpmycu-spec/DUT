@@ -192,11 +192,12 @@ def offline(p, shot):
 
 
 def mobile_touch(browser, url, shot):
-    p = browser.new_page(viewport={"width": 360, "height": 740}, is_mobile=True,
+    p = browser.new_page(viewport={"width": 740, "height": 360}, is_mobile=True,
                          has_touch=True, device_scale_factor=2)
     p.goto(url)
     p.evaluate("profile.still=true")
     choose(p, "preset", "blank")
+    p.locator(".trg-stage canvas").evaluate("el=>el.scrollIntoView({block:'center'})")
     for i in (0, 7):
         p.touchscreen.tap(*point(p, i))
     assert p.evaluate("profile.extras.bridgegame.layout") == [[0, 7, 1]]

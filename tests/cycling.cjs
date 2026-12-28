@@ -22,7 +22,7 @@ const game=Function('WORLD','THREE','matchMedia','navigator','document',code+`
    b.cycleRef.attr=a;
    return a.array;
  }
- return {walker,pressed,stick,travelSteps,changeTravel,placeWalker,B,ridingSpeed,passable,floorAt,park};
+ return {sprint:v=>sprintLock=v,walker,pressed,stick,travelSteps,changeTravel,placeWalker,B,ridingSpeed,passable,floorAt,park};
 `)(require(path.join(root,'assets/world.json')),require(path.join(root,'assets/three.min.js')),
   ()=>({matches:false}),{maxTouchPoints:0},{querySelector:()=>null});
 const {walker:p,pressed,stick,travelSteps:step,changeTravel,placeWalker,B,ridingSpeed,floorAt}=game;
@@ -33,7 +33,7 @@ function start(x,reverse=false){
   changeTravel('bike');
   assert(p.bike);
   pressed.add(reverse?'KeyS':'KeyW');
-  pressed.add('ShiftLeft');
+  game.sprint(true);
 }
 function brake(){
   const distances=[];
@@ -60,6 +60,20 @@ function brake(){
   pressed.add('Space');
   advance(60);
   assert.equal(p.speed,0,'touch brake failed to override thumbstick');
+}
+function turns(){
+  // Change heading while coasting at speed. From the first frame the
+  // displacement must agree with the tyre probes, including in reverse.
+  for(const hz of [7,12,24,30,60,120])for(const reverse of [false,true]){
+    start(-24,reverse);
+    advance(hz);
+    const {x,z:z0}=p;
+    p.yaw+=.37;
+    step(1/hz);
+    const dx=p.x-x,dz=p.z-z0;
+    assert(Math.abs(dx*Math.cos(p.yaw)+dz*Math.sin(p.yaw))<1e-6,'tyres slid sideways');
+    assert(Math.hypot(dx,dz)*hz>11,'lost momentum while steering');
+  }
 }
 function obstacles(){
   B.frame(12,z).block(0,0,1.8,5);
@@ -139,6 +153,7 @@ function uphill(){
   assert(forward<down&&Math.abs(forward-backward)<.001,'reversed slope while backing uphill');
 }
 brake();
+turns();
 obstacles();
 parking();
 uphill();

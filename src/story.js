@@ -82,11 +82,8 @@ async function changeWinterView(direction){
  const count=WINTER_VIEWS.length;
  const index=winterRequest=(winterRequest+direction+count)%count;
  const picture=dom('winterScenery').children[index];
- const source=picture.firstElementChild,image=picture.lastElementChild;
- if(!image.hasAttribute('src')){
-  source.srcset=source.dataset.srcset;
-  image.src=image.dataset.src
- }
+ const image=picture.lastElementChild;
+ if(!image.hasAttribute('src'))image.src=WINTER_VIEWS[index].image;
  try{
   if(image.decode)await image.decode();
   if(winterRequest!==index)return;
@@ -364,7 +361,8 @@ function arrive(resume=false){
  arrivalFilm.end();stopVoice();soundscape.land(resume);soundscape.pause(false);metrics.prev=metrics.start=0;
  dom('cinema').hidden=true;dom('prologue').hidden=true;
  activeScene='walk';dom('hud').hidden=false;
- season=profile.season;indoor='';setLighting(profile.period);modulesUI.day.restoreTime();
+ season=profile.season;indoor='';setLighting(profile.period);
+ campusWeather.restore(profile);modulesUI.day.restoreTime();
  const p=arrivalFilm.landing,old=resume&&profile.last;
  const t=old||p;placeWalker(t.x,t.z,t.yaw,t.pitch,t.floor);
  walker.third=!!(resume&&profile.third);
@@ -372,6 +370,8 @@ function arrive(resume=false){
  profile.arrived=true;saveProgress();updateHUD(true);
  if(!resume)visitStop('west',true);
  firstFrame.whenReady(()=>{
+  mobileHUD.wake();
+  if(!reduceMotion())dom('hud').animate?.([{opacity:.1},{opacity:1}],{duration:650,easing:'ease-out'});
   if(resume){toast('欢迎回来，'+profile.name,'heart');return}
   showLandmark('大连理工大学',returning?'欢迎回家 · 西南门':'凌水校区 · 西南门');
   guideBrief('welcome')
@@ -421,7 +421,7 @@ function toTitle(){
  freeMouse.release();releaseMotion();endQuarrel();stopVoice();playConcert(false);
  net.disconnect();if(activeCycle)useCycle(null);
  soundscape.enable(false);audioUp=false;
- activeScene='intro';indoor='';roomOrigin='';outdoorEntry=null;
+ activeScene='intro';indoor='';roomOrigin='';outdoorEntry=null;campusWeather.restore();
  dom('cinema').hidden=true;dom('hud').hidden=true;dom('landmark').hidden=true;
  dom('overhead').replaceChildren();dom('prologue').hidden=false;dom('parcel').hidden=false;dom('document').hidden=true;
  paintEntry();paintSoundButtons();introProgress(1,entryText())

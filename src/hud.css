@@ -2,7 +2,7 @@
    around. Only the buttons and the stick should intercept the camera. */
 #hud,#activity,#overhead,#flash{position:absolute;inset:0;pointer-events:none}
 #hud{
- --map:clamp(134px,11.5vw,172px);
+ --map:clamp(118px,11vw,168px);
  --glass:#0e1b31c4;--night-ink:#13243c;--ivory:#fffaf1;--lamplight:#ffe1a7;
  --shade:inset 0 0 0 1px #ffe8c129,0 3px 15px #040f2521;
  --rail:linear-gradient(115deg,#172943de,#0b192ed6);
@@ -12,19 +12,6 @@
  container:campus-hud / inline-size;padding-inline:var(--l) var(--r);
  z-index:4;color:var(--ivory)
 }
-#hud.isTouch{--tool:39px;--stick-inset:clamp(16px,5.7vmin,26px);--rail:linear-gradient(115deg,#172943cd,#0b192ec7)}
-#hud.isTouch #utilities{height:42px;gap:0;border-radius:11px}
-#hud.isTouch #utilities .ico{width:17px;height:17px}
-#hud.isTouch #utilities #weather{padding-inline:6px;gap:4px;font-size:12px;letter-spacing:.015em}
-#hud.isTouch #utilities #weather .ico:last-child{width:11px}
-/* Retain the full hit height without making the painted toolbar taller. */
-#hud.isTouch #weather,#hud.isTouch #settings{height:44px}
-#hud.isTouch #weather{border-block:3px solid transparent;background-clip:padding-box;box-shadow:none}
-#hud.isTouch #place{min-height:40px;font-size:15px;gap:5px}
-#hud.isTouch #place .locationMark{width:23px;height:23px}
-#hud.isTouch #place .ico{width:15px;height:15px}
-#hud.isTouch #dayGuide{min-height:36px;padding:5px 8px;gap:4px;font-size:11px}
-#hud.isTouch #dayGuide .ico{width:15px;height:15px}
 #hud button,#joystick,#activity button,#activity input,#activity textarea,#activity select,#activity a,#overhead button{pointer-events:auto}
 .fps #view,.freelook #view{cursor:crosshair}
 .fps #hud button,.fps #overhead button{pointer-events:none}
@@ -40,7 +27,7 @@
 #place .locationMark{flex:none;color:var(--lamplight);border-radius:50%;width:32px;height:32px;background:#10203b99;
  box-shadow:inset 0 0 0 1px #ffdf9a70,0 2px 9px #0a182730;transition:background-color .2s}
 #place .locationMark .ico{width:18px;height:18px}
-#weather{flex:none;gap:7px;min-height:var(--tool);padding:0 12px;font-size:14px;font-weight:600;letter-spacing:.045em;
+#weather{flex:none;font-variant-numeric:tabular-nums;gap:7px;min-height:var(--tool);padding:0 12px;font-size:14px;font-weight:600;letter-spacing:.045em;
  color:#172943;white-space:nowrap;border-radius:10px;background-color:#f5d59e;
  background-image:linear-gradient(116deg,#fff2d478,#fff8e200 65%);box-shadow:inset 0 0 0 1px #ffedca83,0 1px 6px #07162b32}
 #weather .ico:last-child{transform:rotate(90deg);stroke-width:2.4;transition:transform .16s}
@@ -86,22 +73,19 @@
 #objective b{font-weight:600;white-space:nowrap}
 #objective i,#objective b{flex-shrink:0}
 #objective span{max-width:125px;text-align:left;text-wrap:balance;line-height:1.25;overflow-wrap:anywhere}
-/* The radar is north-up. The graduations stay fixed while its field of
-   view and direction arrow rotate. Keep the entire canvas a map target. */
+/* The entire compass is a map button. Keep its ink unobstructed. */
 #minimap{
- width:var(--map);height:var(--map);bottom:var(--b);left:var(--l);padding:7px;border-radius:50%;
- background:var(--glass);box-shadow:var(--shade)
+ width:var(--map);height:var(--map);top:var(--t);left:var(--l);padding:2px;
+ border-radius:50%;background:#fff3d6;overflow:visible
 }
-#minimap:before{position:absolute;content:"";inset:2px;border-radius:50%;
- background:repeating-conic-gradient(from -0.5deg,#fff2caad 0 1deg,transparent 1deg 15deg)}
-#radar{position:relative;width:100%;height:100%;border-radius:50%;filter:saturate(.75)}
-#minimap span{position:absolute;top:-3px;left:50%;transform:translateX(-50%);width:20px;height:20px;
- border-radius:50%;font:700 11px/20px Georgia,serif;color:var(--lamplight);background:var(--night-ink)}
-#minimap b{display:grid;place-items:center;position:absolute;right:-17px;bottom:2px;width:53px;height:29px;
- padding-right:23px;background:var(--night-ink);border-radius:9px;color:var(--ivory)}
-#minimap b .ico{width:17px;height:17px}
-#minimap:hover b{color:var(--lamplight)}
-#hud #minimap kbd{position:absolute;right:-11px;bottom:7px}
+#radar{display:block;position:relative;width:100%;height:100%;border-radius:50%}
+#minimap span{
+ position:absolute;top:-3px;left:50%;transform:translateX(-50%);width:16px;height:16px;
+ border-radius:50%;font:700 10px/16px Georgia,serif;color:var(--lamplight);background:var(--night-ink)
+}
+#hud #minimap kbd{display:none}
+#hud:not(.isTouch):has(#minimap:not([hidden])) #hudHeader{left:calc(var(--l) + var(--map) + 13px)}
+#hud:not(.isTouch):has(#minimap:not([hidden])) #fpsCounter{left:calc(var(--l) + var(--map) + 13px)}
 #reticle{position:absolute;top:50%;left:50%;width:4px;height:4px;transform:translate(-50%,-50%);background:#fff;box-shadow:0 0 0 1px #0f2736a6,0 1px 3px #0005;border-radius:50%}
 #tutorial{right:var(--r);bottom:var(--b);width:max-content;max-width:312px;font-size:13px;line-height:1.72;display:flex;align-items:flex-start;gap:9px;padding:11px 14px;animation:rise .28s ease both}
 #tutorial>.ico{margin-top:3px}
@@ -136,14 +120,6 @@ body.reduced #landmark{animation:none}
 #touchExtra{position:absolute;bottom:calc(var(--b) + 59px);right:var(--r);display:flex;gap:5px;flex-direction:column;align-items:flex-end}
 #touchExtra .compact{font-size:11px;min-width:54px;padding:8px 10px;gap:4px;touch-action:none}
 #touchExtra .compact .ico{width:16px;height:16px}
-.isLeft #joystick{left:auto;right:calc(var(--r) + var(--stick-inset))}
-.isLeft #touchExtra{right:auto;left:var(--l);align-items:flex-start}
-#hud.isTouch #minimap,#hud.isTouch kbd{display:none}
-#hud.isTouch .mobile-map{display:inline-flex}
-#hud.isTouch #interact{bottom:calc(var(--b) + 190px)}
-#hud.isTouch #travel{bottom:calc(var(--b) + 78px)}
-#hud.isTouch #tutorial{bottom:auto;right:auto;top:calc(var(--t) + 54px);left:50%;translate:-50%;max-width:min(350px,100% - var(--l) - var(--r));padding:5px 8px;align-items:center;gap:5px;font-size:11px;line-height:1.5;animation:fadeIn .2s}
-#hud.isTouch #tutorial>.ico{margin-top:0}
 #hud.isTouch #tutorial>span{text-wrap:balance}
 #hud.isTouch #tutorial button{min-height:34px;font-size:11px}
 #hud.isTouch #landmark strong{font-size:clamp(18px,2.2vw,24px)}
@@ -151,10 +127,7 @@ body.reduced #landmark{animation:none}
 #hud.isTouch #hint{font-size:13px;min-height:36px;padding:7px 11px;gap:6px}
 #hud.isTouch #also button{font-size:11px;padding:5px 8px}
 #hud #tutorial .try-day{background:#ffe4b0;color:#362414;border-radius:8px}
-#hud.isTouch #landmark{top:max(20%,calc(var(--t) + 132px))}
-#hud.isTouch #objective{top:calc(var(--t) + 56px)}
 #hud.isTouch:has(#objective:not([hidden])) #tutorial{display:none}
-#hud.isTouch #actionbar .compact{padding:0 12px}
 #hud.isTouch #also button{min-height:34px}
 body.reduced *{animation-duration:.001s!important;transition:none!important}
 @media(max-width:1530px){#hud:has(#utilities .live) #objective{top:calc(var(--t) + 56px)}}
@@ -164,7 +137,7 @@ body.reduced *{animation-duration:.001s!important;transition:none!important}
  #tutorial{bottom:auto;top:calc(var(--t) + 74px)}
 }
 @media(max-width:900px){
- #hud{--map:126px}
+ #hud{--map:113px}
  #actionbar kbd{display:none}
  #actionbar .compact{padding:0 9px;font-size:13px}
  #hud:not(.isTouch) #tutorial{max-width:min(302px,43vw);top:calc(var(--t) + 52px)}
@@ -178,10 +151,10 @@ body.reduced *{animation-duration:.001s!important;transition:none!important}
 @media(max-width:660px),(max-height:490px){
  #hud{--map:84px}
  #hud #actionbar{min-height:43px;padding:3px}
- #hud #actionbar .compact,#hud.isTouch #actionbar .compact{padding:0 10px;gap:4px;min-height:41px;font-size:12px}
+ #hud #actionbar .compact{padding:0 10px;gap:4px;min-height:41px;font-size:12px}
  #utilities .photo-quick{display:none}
  #hud .mobile-camera{display:inline-flex}
- #hud #minimap,#hud:not(.isTouch) #tutorial{display:none}
+ #hud:not(.isTouch) #tutorial{display:none}
  #hud .mobile-map{display:inline-flex}
  #hud #fpsCounter{font-size:10px;padding:2px 5px;top:calc(var(--t) + 50px)}
  #hud #interact{max-width:92vw}
@@ -193,37 +166,21 @@ body.reduced *{animation-duration:.001s!important;transition:none!important}
  #objective{max-width:70vw;font-size:12px;padding:5px 10px;gap:6px}
 }
 @media(max-width:590px){
- #hud #actionbar .compact,#hud.isTouch #actionbar .compact{padding:4px 9px;flex-direction:column;gap:3px;min-width:53px;font-size:11px}
+ #hud #actionbar .compact{padding:4px 9px;flex-direction:column;gap:3px;min-width:53px;font-size:11px}
  #hud #actionbar .compact .ico{height:19px}
  #hud #actionbar .compact[data-act="angle"] span{font-size:0}
  #hud #actionbar .compact[data-act="angle"] span:after{content:'视角';font-size:11px}
  #hud #landmark{max-width:87vw;white-space:normal}
- #hud #touchExtra .compact{font-size:11px;min-width:48px;padding:8px;display:flex;flex-direction:column;min-height:50px}
- #hud #touchExtra:has([data-act=hold]) .compact{padding:4px 7px;min-height:44px}
- #hud.isTouch #interact{bottom:calc(var(--b) + 185px)}
- #hud.isTouch #travel{bottom:calc(var(--b) + 65px)}
-}
-@media(max-width:420px){
- #hud.isTouch #tutorial[data-hint=welcome]>span{max-width:13em}
 }
 @media(max-width:362px){
- #hud #actionbar .compact,#hud.isTouch #actionbar .compact{min-width:46px;padding:4px 5px}
-}
-@media(min-height:491px){
- #hud.isTouch:has(#tutorial[hidden]):has(#minimap:not([hidden])) #landmark{top:max(20%,calc(var(--t) + var(--radar-size) + 68px))}
+ #hud #actionbar .compact{min-width:46px;padding:4px 5px}
 }
 @media(max-height:490px){
  #hud.isTouch #interact,#hud #interact,#hud.isRiding #interact{bottom:calc(var(--b) + 55px);max-width:60vw}
  #hud:not(.isTouch):has(#travel:not([hidden])) #interact{bottom:calc(var(--b) + 96px)}
  #hud #dayGuide{min-height:34px;top:calc(var(--t) + 52px)}
- #hud.isTouch #landmark{top:28%}
- #hud.isTouch:has(#tutorial:not([hidden])) #landmark{top:calc(var(--t) + 104px)}
- #hud.isTouch #tutorial{top:calc(var(--t) + 52px);font-size:12px;padding-block:6px}
- #joystick{bottom:calc(var(--b) + 34px);width:85px}
- #touchExtra{bottom:calc(var(--b) + 8px)}
- #touchExtra .compact{min-width:50px}
  #hud #fpsCounter{display:none}
- #hud.isTouch #actionbar .compact,#hud #actionbar .compact{padding:0 6px;min-width:45px;flex-direction:column;gap:2px;font-size:10px}
+ #hud #actionbar .compact{padding:0 6px;min-width:45px;flex-direction:column;gap:2px;font-size:10px}
  #hud #actionbar .ico{width:17px;height:17px}
  #actionbar kbd{display:none}
  #hud #actionbar{min-height:38px}
@@ -232,82 +189,11 @@ body.reduced *{animation-duration:.001s!important;transition:none!important}
  #also{row-gap:0}
 }
 
-/* Keep a phone-sized compass clear of the steering pad and action buttons. */
-body{--radar-size:clamp(82px,22vmin,111px)}
-#hud.isTouch:not(.immersive) #minimap{display:block;top:calc(var(--t) + 60px);bottom:auto;width:var(--radar-size);height:var(--radar-size);padding:4px}
-#hud.isTouch #minimap span{font-size:10px;line-height:16px;width:16px;height:16px;top:0}
-#hud.isTouch #minimap b{width:23px;height:23px;right:-1px;bottom:0;padding:0;border-radius:50%}
-#hud.isTouch #minimap b .ico{width:13px;height:13px}
-#hud.isTouch:has(#tutorial:not([hidden])):has(#objective[hidden]) #minimap,#hud.isTouch.typing #minimap{visibility:hidden}
-#hud.isTouch #fpsCounter{top:auto;bottom:calc(var(--b) + 58px);left:50%;translate:-50%;white-space:nowrap;
- max-width:calc(100% - var(--l) - var(--r) - 212px);overflow:hidden;text-overflow:ellipsis}
-#hud.isTouch:has(#travel:not([hidden])) #fpsCounter{bottom:calc(var(--b) + 114px)}
-@media(max-width:550px){
- #hud.isTouch:has(#travel:not([hidden])) #fpsCounter{bottom:calc(var(--b) + 101px)}
-}
-@media(max-height:490px){
- body{--radar-size:clamp(65px,20vmin,90px)}
- #hud.isTouch:not(.immersive) #minimap{top:calc(var(--t) + 51px)}
- #hud.isTouch #travel{top:auto;bottom:calc(var(--b) + 57px);left:50%;font-size:10px}
- #hud.isTouch:not(.immersive) #fpsCounter{display:block;font-size:10px}
- #hud.isTouch:has(#travel:not([hidden])) #fpsCounter{bottom:calc(var(--b) + 90px)}
- #hud.isTouch:has(#fpsCounter:not([hidden])) #interact{bottom:calc(var(--b) + 84px)}
-}
-@media(max-height:320px){
- body{--radar-size:66px}
- #hud #touchExtra .compact{min-height:40px;padding:3px 7px;gap:2px}
-}
 @media(max-height:390px) and (min-width:500px){
  #hud:has(#hint:not([hidden])) #landmark{display:flex;align-items:center;flex-direction:row-reverse;gap:12px}
  #hud:has(#hint:not([hidden])) #landmark small{margin:0;letter-spacing:.08em}
  #hud:has(#hint:not([hidden])) #landmark strong{font-size:18px;letter-spacing:.1em}
  #hud:has(#hint:not([hidden])) #landmark:after{display:none}
-}
-/* A narrow split view has no space either side of the bottom toolbar. */
-@media(max-width:506px) and (max-height:490px){
- #hud.isTouch #joystick,#hud.isTouch #touchExtra{bottom:calc(var(--b) + 57px)}
- #hud.isTouch #joystick{bottom:calc(var(--b) + 70px);width:74px}
- #hud.isTouch #touchExtra .compact{min-height:40px;padding:3px 7px;gap:2px}
- #hud.isTouch #interact{max-width:calc(100% - 196px)}
- #hud.isTouch #hint{max-width:100%;gap:5px;padding:6px}
-}
-@media(max-width:506px) and (max-height:340px){
- #hud.isTouch.isLeft:has([data-act="hold"]) #minimap{visibility:hidden}
-}
-
-/* During navigation keep the compass in sight. Give longer destinations a
-   second line instead of losing the part after the building name. */
-#hud.isTouch #objective span{max-width:none}
-@media(max-width:790px){
- #hud.isTouch:has(#objective:not([hidden])) #objective{
-  left:calc(var(--l) + var(--radar-size) + 10px);transform:none;max-width:calc(100vw - var(--l) - var(--r) - var(--radar-size) - 122px)
- }
-}
-@media(min-width:791px){
- #hud.isTouch #objective{max-width:min(350px,100% - 2 * var(--r) - 416px)}
-}
-@media(max-width:506px) and (min-height:491px){
- #hud.isTouch:has(#objective:not([hidden])) #minimap{top:calc(var(--t) + 112px)}
- #hud.isTouch:has(#objective:not([hidden])) #objective{
-  left:var(--l);max-width:calc(100vw - var(--l) - var(--r) - 112px)
- }
-}
-@media(max-width:506px) and (max-height:490px){
- #hud.isTouch:has(#objective:not([hidden])) #objective{
-  left:calc(var(--l) + var(--radar-size) + 8px);top:calc(var(--t) + 52px);max-width:calc(100vw - var(--l) - var(--r) - var(--radar-size) - 116px);
-  padding:4px 7px;gap:3px;font-size:11px
- }
-}
-
-@media(max-width:506px) and (min-height:491px) and (max-height:568px){
- body{--radar-size:84px}
-}
-@media(max-width:365px) and (max-height:490px){
- #hud.isTouch #objective:not(:has(.day-turn)){
-  display:grid;grid-template-columns:auto minmax(0,1fr);gap:2px 4px
- }
- #hud.isTouch #objective:not(:has(.day-turn)) i{grid-row:1/3}
- #hud.isTouch #objective:not(:has(.day-turn)) b{text-align:left}
 }
 
 /* The bike computer stays visible on repeat trips. Never move a button
@@ -356,11 +242,11 @@ body{--radar-size:clamp(82px,22vmin,111px)}
 #hud #landmark strong:after{content:"";position:absolute;width:5px;height:5px;background:#ffe5b4;bottom:-12px;left:50%;transform:translate(-50%,-50%) rotate(45deg);box-shadow:0 1px 6px #f9cd8291}
 #hud #tutorial{font-weight:400;line-height:1.78}
 #hud #tutorial [data-act=lessTips]{font-weight:600;background:#ffdf9e14}
-#hud #minimap{box-shadow:inset 0 0 0 1px #fff1cd61,0 3px 16px #0e213634}
+#hud #minimap{box-shadow:0 0 0 1px #11274399,0 3px 12px #04172e55}
 #hud #minimap span{color:#fde3b6}
-#hud:not(.isTouch) #radar{filter:saturate(.62) contrast(.98) brightness(.99)}
+
 @media(min-width:980px) and (min-height:601px){
- #hud:not(.isTouch){--map:clamp(124px,10.45vw,164px)}
+ #hud:not(.isTouch){--map:clamp(132px,11.15vw,172px)}
  #hud:not(.isTouch) #utilities,#hud:not(.isTouch) #actionbar{border-radius:15px}
  #hud:not(.isTouch) #utilities .compact,#hud:not(.isTouch) #actionbar .compact{border-radius:11px}
  #hud:not(.isTouch) #actionbar .compact{font-size:13px;gap:9px;padding:0 15px}
@@ -382,10 +268,6 @@ body{--radar-size:clamp(82px,22vmin,111px)}
 #hud :is(#utilities,#actionbar,#tutorial,#touchExtra) button:focus-visible{outline:2px solid #ffe2ab;outline-offset:-2px}
 #hud #utilities #weather:focus-visible{outline-color:#15334f;outline-offset:-4px}
 #hud:not(.isTouch) #toggleHudHeader{display:none}
-#toggleHudHeader .ico{transform:rotate(-90deg);transition:transform .18s}
-#toggleHudHeader[aria-expanded=false] .ico{transform:rotate(90deg)}
-#hud.isTouch.header-folded #hudHeader{justify-content:flex-end}
-#hud.isTouch.header-folded :is(.hud-haze,#here,#utilityActions,#weather,#settings,#dayGuide,#tutorial,#minimap){display:none!important}
 
 /* Pin weather immediately beside settings. If all tools cannot fit, only the
    auxiliary actions move down. The visible place name consumes the free width. */
@@ -417,20 +299,14 @@ body{--radar-size:clamp(82px,22vmin,111px)}
  #weather{padding-inline:6px}
 }
 @container campus-hud (min-width:449px) and (max-width:555px){
- #hud.isTouch .chat-quick{display:none}
  #weather .ico:last-child{display:none}
  #place .locationMark{display:none}
 }
-@container campus-hud (min-width:330px) and (max-width:448px){
- #hud.isTouch #utilities .peopleCount.live .ico{display:inline-block;width:17px}
-}
 @container campus-hud (max-width:448px){
- #utilityActions{position:absolute;top:49px;left:0;padding:2px;background:var(--rail);box-shadow:var(--shade);border-radius:11px}
+ #hud:not(.isTouch) #utilityActions{position:absolute;top:49px;left:0;padding:2px;background:var(--rail);box-shadow:var(--shade);border-radius:11px}
  #hud #dayGuide{top:calc(var(--t) + 54px);min-height:calc(var(--tool) + 2px);max-width:calc(100% - var(--l) - var(--r) - 202px);padding:6px 8px;gap:4px}
  #hud #dayGuide kbd{display:none}
- #hud>:not(#hudHeader,#dayGuide,#backUI){--t:calc(var(--hud-top) + 50px)}
- #hud.isTouch:has(#objective:not([hidden])) #objective{left:var(--l);transform:none;max-width:calc(100% - var(--l) - var(--r))}
- #hud.isTouch:has(#objective:not([hidden])) #minimap{top:calc(var(--t) + 110px)}
+ #hud:not(.isTouch)>:not(#hudHeader,#dayGuide,#backUI){--t:calc(var(--hud-top) + 50px)}
 }
 
 /* A chat preview must leave the compass and controls usable. The chat sheet
@@ -462,23 +338,10 @@ body{--radar-size:clamp(82px,22vmin,111px)}
 #hud:is(.immersive,.typing)~#chatDock,body:has(#panel:not([hidden])) #chatDock,
 body:not(:has(.rm-seated)) #hud[hidden]~#chatDock{display:none}
 #hud~#chatDock{
- left:var(--l);bottom:calc(var(--b) + clamp(134px,11.5vw,172px) + 12px);
+ left:var(--l);bottom:var(--b);
  width:min(248px,30vw);min-height:112px
 }
 #hud~#chatDock:has(#chatLine[hidden]){width:min(186px,100% - var(--l) - var(--r));min-height:74px}
-#hud.isTouch~:is(#chatDock,#messages){
- --chat-top:102px;--chat-width:min(176px,100vw - var(--l) - var(--r) - var(--radar-size) - 10px)
-}
-#hud.isTouch~#chatDock{
- left:auto;right:var(--r);top:calc(var(--t) + var(--chat-top));bottom:auto;
- width:var(--chat-width);padding:8px 10px;gap:4px;font-size:11.5px;line-height:1.4;min-height:83px;border-radius:12px
-}
-#hud.isTouch~#chatDock:has(#chatLine[hidden]){min-height:62px;width:min(146px,var(--chat-width))}
-#hud.isTouch~#chatDock .chat-channel{padding-bottom:4px;gap:5px}
-#hud.isTouch~#chatDock .chat-prompt{font-size:11px}
-#hud.isTouch~#chatDock :is(.chat-key,#chatRecent .chat-summary:not(:last-child)){display:none}
-#hud.isTouch~#chatDock #chatRecent .chat-summary{margin:0;-webkit-line-clamp:1;line-clamp:1}
-#hud.isTouch:has(#tutorial:not([hidden])):has(#objective[hidden])~:is(#chatDock,#messages){--chat-top:143px}
 @media(max-width:900px){
  #hud:not(.isTouch)~#chatDock{width:min(206px,100% - var(--l) - var(--r));min-height:96px;bottom:calc(var(--b) + 139px)}
  #hud:not(.isTouch)~#chatDock #chatRecent .chat-summary:not(:last-child){display:none}
@@ -486,45 +349,12 @@ body:not(:has(.rm-seated)) #hud[hidden]~#chatDock{display:none}
 @media(max-width:660px){
  #hud:not(.isTouch)~#chatDock{bottom:calc(var(--b) + 124px)}
 }
-@media(max-width:660px) and (min-height:491px){
- #hud.isTouch:has(#objective:not([hidden]))~:is(#chatDock,#messages){--chat-top:167px}
-}
 @media(max-width:540px){
  #hud:not(.isTouch):not([hidden])~#chatBox{max-height:calc(var(--keyboard,100dvh) - var(--t) - var(--b) - 108px)}
- #hud.isTouch:has(#tutorial:not([hidden])):has(#objective[hidden])~:is(#chatDock,#messages){--chat-top:190px}
-}
-@media(max-width:472px){
- #hud.isTouch~#chatBox{--chat-clearance:108px}
-}
-@media(max-width:590px) and (min-height:491px){
- #hud.isTouch #actionbar .compact{min-height:40px;font-size:11px;min-width:clamp(42px,12.6vw,55px);padding:3px 4px;gap:2px}
- #hud.isTouch #actionbar .compact .ico{width:17px;height:17px}
- #hud.isTouch #touchExtra .compact{font-size:11px;min-width:45px;min-height:44px;padding:6px;gap:3px}
 }
 @media(max-height:490px){
- #hud:not(.isTouch)~#chatDock{bottom:auto;top:calc(var(--t) + 109px);width:210px}
- #hud.isTouch~#chatDock,#hud.isTouch~#chatDock:has(#chatLine[hidden]){
-  right:calc(var(--r) + 64px);width:min(164px,50vw - var(--r) - 76px);min-height:58px;padding:6px 8px;gap:3px
- }
- #hud.isTouch #actionbar .compact{min-width:41px;min-height:36px;padding-inline:5px}
- #hud.isTouch #actionbar .compact .ico{width:16px;height:16px}
- #hud.isTouch:has(#tutorial:not([hidden])):has(#objective[hidden])~#chatDock{--chat-top:128px}
+ #hud:not(.isTouch)~#chatDock{bottom:calc(var(--b) + 52px);width:210px}
  #chatDock #chatRecent{display:none}
- #hud.isTouch~#chatDock .chat-channel{padding-bottom:3px}
-}
-/* The tutorial hides the compass. Its free column can carry the welcome
-   title while the online chat preview remains readable on the other side. */
-@media(max-width:900px){
- body:has(#chatDock:not([hidden])) #hud.isTouch:has(#tutorial:not([hidden])):has(#objective[hidden]) #landmark{
-  left:var(--l);width:calc(50% - var(--l) - 6px);transform:none;white-space:normal
- }
- #hud.isTouch:has(#tutorial:not([hidden])):has(#objective[hidden]) #landmark strong{font-size:clamp(17px,5.6vw,21px);letter-spacing:.08em}
- #hud.isTouch:has(#tutorial:not([hidden])):has(#objective[hidden])~#chatDock{max-width:calc(50vw - var(--r) - 6px)}
-}
-@media(max-height:490px) and (max-width:472px){
- #hud.isTouch~#chatDock{right:var(--r);width:calc(50vw - var(--r) - 6px)}
- #hud.isTouch:not(.header-folded):has(#tutorial:not([hidden])):has(#objective[hidden])~#chatDock{--chat-top:178px}
- #hud.isTouch:not(.header-folded):has(#objective:not([hidden]))~#chatDock{--chat-top:162px}
 }
 /* The field timer replaces the task shortcut. Keep both the running timer
    and its final score in that slot, away from chat and from the flight keys. */
@@ -534,71 +364,14 @@ body:not(:has(.rm-seated)) #hud[hidden]~#chatDock{display:none}
  font-size:12px;line-height:1.32;letter-spacing:0;gap:4px;padding:4px
 }
 #hud.isTouch #paceReport[data-act=perfShow] .ico:first-child{display:none}
-@container campus-hud (min-width:449px) and (max-width:700px){
- #hud.isTouch:has(#paceReport:not([hidden])) #tutorial{
-  left:auto;right:calc(var(--r) + 110px);translate:none;max-width:calc(100% - var(--l) - var(--r) - 110px)
- }
-}
 body:has(.rm-seated) #hud~#chatDock{
  top:var(--t);left:var(--l);bottom:auto;right:auto;max-width:calc(100% - var(--l) - var(--r) - 92px)
-}
-
-/* Keep a single line of feedback below the chat dock in portrait. In
-   landscape use the gap between compass and joystick, away from the reticle. */
-#hud.isTouch:not([hidden])~#messages .notice:not(:last-child){display:none}
-body:not(:has(#ev-hud:not([hidden]))) #hud.isTouch:not([hidden],.immersive,.typing):has(#utilityActions .live)~#chatDock:not([hidden])~#panel[hidden]~#messages,
-body:not(:has(#ev-hud:not([hidden]))) #hud.isTouch:not([hidden],.immersive,.typing):has(#tutorial:not([hidden]))~#chatDock[hidden]~#panel[hidden]~#messages{
- top:var(--toast-top,calc(var(--t) + var(--chat-top) + 104px));margin:0;
- left:var(--toast-left,auto);right:var(--r);width:var(--toast-width,var(--chat-width));
- align-items:var(--toast-align,flex-end);transform:none
-}
-@media(max-height:490px){
- #hud.isTouch~#messages{
-  --toast-top:calc(var(--t) + var(--radar-size) + 57px);--toast-left:var(--l);
-  --toast-align:flex-start;--toast-width:min(300px,50vw - var(--toast-left) - 12px)
- }
- #hud.isTouch.isLeft~#messages{--toast-left:calc(var(--l) + 82px)}
-}
-@media(max-height:490px) and (max-width:590px){
- #hud.isTouch~#messages{--toast-left:calc(var(--l) + 103px)}
- #hud.isTouch~#chatDock:not([hidden])~#messages .notice:not(.cover-luck)>.ico{display:none}
-}
-@media(max-height:340px) and (min-width:473px){
- #hud:not(.isTouch).isRiding~#chatDock{top:calc(var(--t) + 74px)}
-}
-@media(max-height:324px) and (min-width:507px) and (max-width:590px){
- #hud.isTouch.isLeft~#chatDock,#hud.isTouch.isLeft~#chatDock:has(#chatLine[hidden]){
-  right:calc(var(--r) + 113px);width:min(160px,50vw - var(--r) - 125px)
- }
- #hud.isTouch:not(.isLeft)~#messages{--toast-top:calc(var(--t) + 111px);--toast-left:calc(var(--l) + 111px)}
-}
-@media(min-height:491px) and (max-height:620px) and (max-width:540px){
- #hud.isTouch:has(#tutorial:not([hidden])):has(#objective[hidden])~:is(#chatDock,#messages){--chat-top:178px}
- #hud.isTouch~#chatDock #chatRecent{display:none}
- #hud.isTouch~#chatDock{min-height:64px}
- #hud.isTouch~#messages{--toast-top:calc(var(--t) + var(--chat-top) + 86px)}
- #hud.isTouch:has(#objective[hidden])~#messages{
-  --toast-width:calc(100vw - var(--l) - var(--r));--toast-left:var(--l);--toast-align:center
- }
 }
 
 /* Temporary status messages live outside #hud. Leave the same room for the
    second row here, including when the route and the compass are both active. */
 @media(max-width:472px){
- #hud:not([hidden],.immersive,.typing)~#panel[hidden]~#messages{margin-top:56px}
- #hud.isTouch:not([hidden],.immersive):has(#tutorial:not([hidden])):has(#objective[hidden])~#panel[hidden]~#messages{margin-top:134px}
- #hud.isTouch:not([hidden],.immersive):has(#minimap:not([hidden])):has(#tutorial[hidden])~#panel[hidden]~#messages{
-  left:calc(var(--l) + var(--radar-size) + 10px);right:var(--r);width:auto;transform:none
- }
+ #hud:not([hidden],.isTouch,.immersive,.typing)~#panel[hidden]~#messages{margin-top:56px}
  #hud:not([hidden])~#ev-hud{top:calc(var(--t) + 110px)}
  body:has(#ev-hud:not([hidden])) #hud.isTouch #minimap{visibility:hidden}
 }
-
-/* Keep the invitation to chat and an active route accessible when folded. */
-#hud.isTouch.header-folded~#chatDock{
- left:var(--l);right:auto;top:var(--t);width:min(176px,100vw - var(--l) - var(--r) - 96px)
-}
-#hud.isTouch.header-folded:has(#objective:not([hidden])) #objective{
- top:var(--hud-top);left:var(--l);transform:none;max-width:calc(100% - var(--l) - var(--r) - 104px)
-}
-#hud.isTouch.header-folded:has(#objective:not([hidden]))~#chatDock{top:calc(var(--t) + 61px)}

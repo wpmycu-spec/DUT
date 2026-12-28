@@ -197,7 +197,7 @@ bothWays('湖心亭入口',pavilion.coords([[0,22.52],[0,17],[0,12],[0,4.2],[0,1
 bothWays('跑道与亭口交叉处',pavilion.coords([[-4.14,22.66],[.5,22.39],[4.14,22.37]]),[0,-.94,.94]);
 // Integrate real input in both directions at two frame rates. Start beyond
 // each abutment and press forward continuously. No steering or flight.
-const {walker,pressed,travelSteps}=vm.runInContext('({walker,pressed,travelSteps})',context);
+const {walker,pressed,travelSteps,sprint}=vm.runInContext('({walker,pressed,travelSteps,sprint:v=>sprintLock=v})',context);
 const rides=[];
 const speeds=vm.runInContext('ridingSpeed',context);
 const grade=(side)=>{
@@ -218,7 +218,7 @@ function travel(direction,offset,bike,run,hz){
   const start=-47*direction,[x,z]=site.pt(start,offset),floor=floorAt(x,z);
   const yaw=Math.PI*.5-site.a+(direction<0?Math.PI:0);
   Object.assign(walker,{x,z,y:floor,floor,yaw,bike,vy:0,vx:0,vz:0,speed:0,grounded:true,jump:0});
-  pressed.clear();pressed.add('KeyW');if(run)pressed.add('ShiftLeft');
+  pressed.clear();pressed.add('KeyW');sprint(run);
   let progress=-47,tick=0,peak=-Infinity,rise=0;
   for(;tick<hz*30&&progress<47;tick++){
     const y=walker.floor;

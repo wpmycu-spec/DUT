@@ -60,23 +60,44 @@
 #joinMode{border-radius:30px;font:500 14px var(--sans);padding:0 16px;letter-spacing:.05em}
 #joinMode .ico{width:18px}
 .postHeader button:hover,#winterViews button:hover{color:#ffe1a8;border-color:#ffe8b9;background:#08192e96}
-#starCard{margin:auto;padding:0;border:0;border-radius:20px;width:min(368px,100% - var(--l) - var(--r));max-width:none;max-height:calc(100dvh - var(--t) - var(--b));overflow:auto;overscroll-behavior:contain;background:#fffcf5;color:#162f45;box-shadow:0 16px 62px #04162b65}
+#starCard{margin:auto;padding:0;border:0;border-radius:20px;width:min(408px,100% - var(--l) - var(--r));max-width:none;max-height:calc(100dvh - var(--t) - var(--b));overflow:auto;overscroll-behavior:contain;background:#fffcf5;color:#162f45;box-shadow:0 16px 62px #04162b65}
 #starCard::backdrop{background:#041429a6;backdrop-filter:blur(5px)}
 #starCard article{position:relative}
+#starCard footer{display:flex;justify-content:space-between;align-items:baseline;color:#59707a;font-size:12px;letter-spacing:.06em;border-bottom:1px solid #dbcdae;padding-bottom:9px}
+#starCard footer strong{font:500 14px/1.5 var(--kai);letter-spacing:.09em;color:#3e5268}
+#starCard footer strong:before{content:"";display:inline-block;width:20px;border-top:1px solid #b8a989;vertical-align:middle;margin-right:8px}
+#starCard time{font:14px Georgia,serif}
 #starScene{width:100%;height:clamp(90px,21vh,154px);object-fit:cover;object-position:70% 49%;display:block}
 #starCard form{position:absolute;right:10px;top:10px}
 #starCard form button{width:36px;height:36px;color:#fffaf1;background:#0d233abb;border:1px solid #ffffff60;border-radius:50%}
 #starCard article>div{padding:22px 25px 24px}
 #starCard h2{font:700 22px/1.45 var(--song);letter-spacing:.035em}
-#starCard p{margin:8px 0 18px;color:#486171;font-size:14px;line-height:1.75}
+#starCard p{margin:9px 0;color:#405968;font-size:14px;line-height:1.75}
+#starCard .wish{font:600 16px/1.6 var(--song);color:#90592e;letter-spacing:.03em}
+#starCard nav{display:flex;flex-wrap:wrap;gap:7px;margin-top:15px}
+#starCard nav a{flex:1 0 auto;padding:0 12px}
 #starCard a{display:flex;align-items:center;justify-content:center;gap:8px;min-height:45px;border-radius:10px;background:#173650;color:#fffaf0;text-decoration:none;font:600 15px var(--sans)}
 #starCard a .ico{stroke:#ffda80;width:18px;height:18px}
 #starCard a:hover{background:#234964}
+#starCard .ideas{color:#19515a;background:#e8efeb;font-size:14px}
+#starCard .ideas .ico{stroke:currentColor}
+#starCard .ideas:hover{background:#e5efec}
 #starCard a:focus-visible,#starCard button:focus-visible{outline:2px solid #ffc85e;outline-offset:2px}
-@media(max-height:380px){
- #starScene{height:68px}
+@media(max-height:600px){
+ #starScene{height:58px}
  #starCard article>div{padding:12px 20px 16px}
- #starCard p{margin:4px 0 10px}
+ #starCard p{margin:5px 0}
+ #starCard nav{margin-top:10px}
+}
+@media(max-height:600px) and (min-width:540px){
+ #starCard{width:min(642px,100% - var(--l) - var(--r))}
+ #starCard article{display:grid;grid-template-columns:31% 1fr}
+ #starScene{height:100%;min-height:0;object-position:72% 50%}
+ #starCard form{left:10px;right:auto}
+ #starCard h2{font-size:19px}
+ #starCard p{font-size:13px;line-height:1.65}
+ #starCard .wish{font-size:15px}
+ #starCard a{font-size:14px}
 }
 #parcel{position:absolute;inset:0}
 .salute{
@@ -95,7 +116,9 @@
 .subTitle i{flex:1;height:1px;background:linear-gradient(90deg,transparent,#ffe8bda8);position:relative}
 .subTitle i:last-child{transform:rotate(180deg)}
 .subTitle i:after{content:'';position:absolute;height:5px;width:5px;background:var(--foil);right:0;top:-2px;transform:rotate(45deg)}
-.subTitle span{font:500 .74em/1.3 Georgia,serif;letter-spacing:.255em}
+.subTitle{animation:mottoIn 1.18s .32s both}
+.edition{text-align:center;letter-spacing:.235em;font:500 clamp(9px,.89vw,13px)/1.45 Georgia,serif;margin-top:6px;color:#fff1d5cf}
+@keyframes mottoIn{from{opacity:0;clip-path:inset(0 50%);translate:0 4px}to{opacity:1;clip-path:inset(-20% 0);translate:0 0}}
 /* Two routes share the same arrival and preserve the last saved location. */
 .entryPoints{
  display:grid;grid-template-columns:repeat(2,minmax(0,1fr));align-items:center;
@@ -324,7 +347,7 @@ body.reduced #prologue:after,body.reduced #prologue *,body.reduced #prologue *:a
  .campusSignature .emblem{width:32px}
  .campusSignature small{font-size:6.5px}
  .subTitle{font-size:12px;letter-spacing:.28em;gap:.7em}
- .subTitle span{font-size:9px;letter-spacing:.18em}
+ .edition{font-size:9px;letter-spacing:.18em}
  .postFooter{font-size:10.5px;letter-spacing:.04em}
 }
 @media(max-width:460px){
@@ -351,7 +374,7 @@ body.reduced #prologue:after,body.reduced #prologue *,body.reduced #prologue *:a
  .postHeader{top:var(--t)}
  .salute{top:48%;width:min(45vw,75vh)}
  .subTitle{margin-top:3px;letter-spacing:.17em;gap:.7em;font-size:11px}
- .subTitle span{letter-spacing:.1em}
+ .edition{letter-spacing:.12em;margin-top:2px}
  .entryPoints{margin-top:4vh;gap:7px;width:min(100%,315px,75vw)}
  #winterViews{gap:4px}
  .viewCaption{gap:6px;min-width:6.4em}
@@ -607,4 +630,75 @@ body.reduced #prologue:after,body.reduced #prologue *,body.reduced #prologue *:a
   background:linear-gradient(0deg,#05162bbc,transparent 18%,transparent 84%,#0a19305c),
     linear-gradient(90deg,#051631bb 0%,#0b20436b 24%,#10233e19 46%,transparent 58%)
  }
+}
+
+/* Installation is separate from the optional offline download. Keep both
+   entry buttons available even on a short phone in landscape. */
+#installHint{
+ position:absolute;display:flex;align-items:center;right:var(--right);top:calc(var(--t) + 62px);
+ border-radius:16px;background:#0c1e37dd;box-shadow:0 4px 18px #04132533,inset 0 0 0 1px #ffefcf36;
+ color:#fff5de;z-index:2
+}
+#installHint button{min-height:46px;font-size:13px;gap:9px;letter-spacing:.04em;text-align:left}
+#installHint button:first-child{padding:9px 4px 9px 13px}
+#installHint button:first-child .ico{color:#ffdd99;width:23px;height:23px}
+#installHint small{display:block;font-size:11px;margin-top:3px;color:#d7e1ed}
+#installHint [data-act=offlineDismiss]{width:42px;opacity:.8}
+#installHint [data-act=offlineDismiss] .ico{width:16px}
+#parcel.opening #installHint,#prologue.queued #installHint{display:none}
+@media(orientation:portrait),(max-aspect-ratio:11/10){
+ #installHint{top:auto;right:50%;translate:50%;width:max-content;bottom:calc(var(--foot) + clamp(126px,16vh,155px) + 100px)}
+}
+@media(orientation:landscape) and (max-width:590px){
+ #installHint{right:var(--r);top:calc(var(--t) + 45px)}
+ #installHint small{display:none}
+ #installHint button:first-child{padding-left:9px;gap:5px}
+}
+/* No extra loading step. The lettering and the light travel while the
+   renderer prepares the first outdoor frame. */
+#preparing .campus-promise{
+ font:600 clamp(16px,2.3vmin,23px)/1.55 var(--song);letter-spacing:.16em;
+ text-shadow:0 1px 8px #08172c;animation:mottoIn 1s ease-out both
+}
+#preparing>div{row-gap:8px}
+#preparing strong,#preparing output{font:500 13px/1.5 var(--sans)}
+#preparing i{position:relative;overflow:hidden}
+#preparing i:after{content:'';position:absolute;inset:0;background:linear-gradient(90deg,transparent 0%,#fff2ca 50%,transparent 100%);animation:horizon 2.6s ease-in-out infinite}
+@keyframes horizon{from{transform:translateX(-100%)}to{transform:translateX(100%)}}
+@media(prefers-reduced-motion:reduce){
+ #preparing i:after,#preparing .campus-promise{animation:none}
+}
+body.reduced #preparing i:after{display:none}
+#installHint:not(.expanded){background:#12243ab8;border-radius:24px}
+#installHint:not(.expanded) :is([data-act=offlineDismiss],small){display:none}
+#installHint:not(.expanded) button:first-child{min-height:40px;padding:8px 14px 8px 10px;gap:6px}
+#installHint:not(.expanded) button:first-child .ico{width:19px;height:19px}
+#installGuide{
+ margin:auto;max-height:calc(100dvh - var(--t) - var(--b));
+ width:min(432px,100vw - var(--l) - var(--r));max-width:none;
+ overflow:auto;background:#fffcf4;color:#153451;box-shadow:0 14px 40px #07163447;
+ border:0;border-radius:20px;padding:0;overscroll-behavior:contain
+}
+#installGuide::backdrop{background:#06193696}
+#installGuide article{padding:24px}
+#installGuide form button{
+ position:absolute;top:10px;right:10px;width:42px;height:42px;border-radius:50%;color:#244565
+}
+#installGuide .app-badge{display:flex;gap:13px;align-items:center}
+#installGuide img{border-radius:11px;background:#163a4c}
+#installGuide h2{font:700 21px/1.35 var(--song);letter-spacing:.09em}
+#installGuide small,#installGuide p{font-size:12px;color:#536b7b}
+#installGuide ol{list-style:none;counter-reset:step;font-size:14px;line-height:1.65;margin:18px 0}
+#installGuide li{position:relative;padding-left:30px;margin:10px 0}
+#installGuide li:before{
+ counter-increment:step;content:counter(step);position:absolute;left:0;top:1px;
+ border-radius:50%;width:21px;height:21px;background:#ebdfbe;font:700 14px/21px Georgia;
+ text-align:center;color:#5a4228
+}
+#installGuide p{border-top:1px solid #15345521;padding-top:10px}
+@media(max-height:380px){
+ #installGuide article{padding:15px 22px}
+ #installGuide{width:min(448px,100vw - var(--l) - var(--r))}
+ #installGuide ol{margin:10px 0}
+ #installGuide li{margin:6px 0}
 }

@@ -5,7 +5,7 @@ const firstFrame=(()=>{
  const enabled=!!(gl&&gl.fenceSync&&renderer.compile);
  let ready=!enabled,busy=false,failed=false,serial=0,pendingSince=0,foregroundAt=0;
  const pending=[];
- let welcome=null,entered=ready;
+ let welcome=null,entered=ready,reveal=null;
  // Submit only the known display-colour programs while the CPU assembles
  // the campus. No render target, texture, vertex or scene traversal is
  // needed. Check completion in separate tasks on drivers with KHR support.
@@ -44,7 +44,28 @@ const firstFrame=(()=>{
  }
  function reset(){
   ++serial;ready=!enabled;busy=failed=false;pending.length=0;pendingSince=0;compiling.clear();warmed=0;
+  reveal?.();
   dom('preparing').hidden=true
+ }
+ // Dissolve the existing poster over the completed framebuffer. Never
+ // lower the canvas opacity, which would expose a dark clear colour in
+ // between a bright loading photo and the first street view.
+ function finishPoster(panel){
+  function end(){
+   document.removeEventListener('pointerdown',end,true);
+   document.removeEventListener('keydown',end,true);
+   panel.hidden=true;panel.style.pointerEvents='';
+   dom('gpuView').removeAttribute('src');
+   reveal=null;
+   if(anim){anim.onfinish=anim.oncancel=null;anim.cancel()}
+  }
+  let anim;
+  if(!panel.animate||document.hidden||reduceMotion()){end();return}
+  panel.style.pointerEvents='none';
+  anim=panel.animate([{opacity:1},{opacity:0}],{duration:540,easing:'ease-out'});
+  anim.onfinish=anim.oncancel=reveal=end;
+  document.addEventListener('pointerdown',end,true);
+  document.addEventListener('keydown',end,true)
  }
  function check(id){
   if(id!==serial||gl.isContextLost())throw Error('WebGL 2 中断')
@@ -203,7 +224,7 @@ const firstFrame=(()=>{
   console.info('CAMPUS READY',JSON.stringify({ms:round(performance.now()-start),width:screenCanvas.width,height:screenCanvas.height,
    quality,shadow:shadowRT?.width||0,mirror:mirrorBuffer?.width||0,batches,maxCalls,maxFaces,programs:renderer.info.programs.length}));
   screenCanvas.dataset.stage='校园漫游';
-  panel.hidden=true;dom("gpuView").removeAttribute("src");ready=true;busy=false;entered=true;
+  finishPoster(panel);ready=true;busy=false;entered=true;
   if(activeScene==='walk')saveProgress();
   const show=welcome;welcome=null;show?.()
  }

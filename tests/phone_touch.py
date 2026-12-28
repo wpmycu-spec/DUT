@@ -104,6 +104,10 @@ class Touch:
             raise AssertionError('unreachable '+selector+' '+str(e)[:440])
         return locator
     def act(self,key,val=None,root=''):
+        if (root=='#actionbar' or key in ('bell','angle')) and not self.page.locator('#actionbar').is_visible():
+            self.tap('#quickMenu')
+        if key=='handbook' and not self.page.locator('#utilities .journal').is_visible():
+            self.tap('#toggleHudHeader')
         more='' if val is None else f'[data-val="{val}"]'
         return self.tap(f'{root} button[data-act="{key}"]{more}:visible')
     def event(self,kind,pts):
@@ -153,6 +157,12 @@ class Touch:
         self.wait('window.gameStarted||!dom("fatal").hidden',240000)
         assert self.js("dom('fatal').hidden&&touched")
         self.run("Object.assign(profile,{audio:false,still:true,quality:0,autoQuality:false});applyQuality();paintEntry()")
+        size=self.page.viewport_size
+        if size['width']<size['height']:
+            self.page.locator('#rotatePhone').wait_for()
+            self.snap('00-rotate','#rotatePhone')
+            self.page.set_viewport_size(dict(width=size['height'],height=size['width']))
+            self.page.locator('#rotatePhone').wait_for(state='hidden')
         self.snap('01-intro','#prologue')
         self.tap('#launchKey')
         self.snap('02-flight','#beforeTrip')
@@ -226,15 +236,47 @@ class Touch:
         self.swipe_view()
         self.act('angle')
         print('PASS first-person riding, bell, steering stick, brake and view switching')
+    def jump(self):
+        # Keep the left thumb on the stick. A second touch normally sends
+        # pointerdown without a compatibility mouse click in Chromium.
+        self.run("placeWalker(-6.881,137.544,0);updateHUD(true)")
+        x,y,w,h=self.box('#joystick')
+        stick=(x+w*.5,y+h*.11)
+        self.event('touchStart',[(x+w*.5,y+h*.5)])
+        self.event('touchMove',[stick])
+        def press(action):
+            a,b,c,d=self.box('#touchExtra [data-act='+action+']')
+            px,py=a+c*.5,b+d*.5
+            self.event('touchStart',[stick,(px,py)])
+            self.cdp.send('Input.dispatchTouchEvent',{'type':'touchEnd',
+                          'touchPoints':[dict(x=px,y=py,id=2)]})
+            assert self.js("stick.y<-.98")
+        for run in (True,False):
+            press('sprint')
+            assert self.js('sprintLock')==run
+        press('hop')
+        assert self.js('!walker.grounded&&walker.vy>0')
+        self.frame(27,35)
+        self.event('touchEnd',[])
+        assert self.js('walker.z<134.9&&walker.grounded&&!stick.y&&passable(walker.x,walker.z,.284,walker.floor)')
+        self.run("moveTo('west')")
+        print('PASS two-thumb sprint switching and jump over the main plaza bollard')
     def map(self):
         self.act('map',root='#actionbar')
+        assert self.js("mapState.fit==='here'&&mapState.scale>=.68")
+        self.act('placeInfo',root='#selection')
+        assert self.page.locator('#placeDescription').is_visible()
+        self.act('placeInfo',root='#selection')
+        assert not self.page.locator('#placeDescription').is_visible()
         self.snap('09-map','#panel')
         self.act('zoomIn')
         scale=self.js('mapState.scale')
         self.act('zoomOut')
         assert self.js('mapState.scale')<scale
         self.act('centerMap')
+        local=self.js('mapState.scale')
         self.act('wholeMap')
+        assert self.js('mapState.scale')<local*.5
         x,y,w,h=self.box('#plan')
         u=x+w*.45;v=y+min(h*.36,80)
         before=self.js('[mapState.x,mapState.scale]')
@@ -266,7 +308,15 @@ class Touch:
                   document.documentElement.style.setProperty('--test-'+key,a[i]+'px'))""",edges)
                 self.page.set_viewport_size(dict(width=width,height=height))
                 self.tick()
-                self.snap(f'{stage}-rotate-{width}','#hud')
+                if width<height:
+                    self.page.locator('#rotatePhone').wait_for()
+                    prev=self.js('[walker.x,walker.z,elapsed,route?.target.id]')
+                    self.frame(8)
+                    assert self.js('[walker.x,walker.z,elapsed,route?.target.id]')==prev
+                    self.snap(f'{stage}-rotate-{width}','#rotatePhone')
+                else:
+                    self.page.locator('#rotatePhone').wait_for(state='hidden')
+                    self.snap(f'{stage}-rotate-{width}','#hud')
         finally:
             self.page.evaluate("""()=>['top','right','bottom','left'].forEach(key=>
               document.documentElement.style.removeProperty('--test-'+key))""")
@@ -275,7 +325,9 @@ class Touch:
     def settings(self):
         yaw,pitch=self.swipe_view()
         assert min(yaw,pitch)>.01
-        self.act('page','profile','#utilities')
+        self.act('handbook',root='#utilities')
+        self.wait("panelKey==='map'")
+        self.act('page','profile','#tabs')
         self.wait("panelKey==='profile'")
         self.snap('12-book','#panel')
         self.swipe_strip('#tabs')
@@ -341,6 +393,7 @@ class Touch:
         print('PASS handbook, three sensitivity settings, 15s clock and performance JSON')
     def room(self):
         self.tap('#objective')
+        assert self.js("mapState.fit==='route'")
         self.snap('18-route-map','#panel')
         self.act('mapDoor','bo')
         self.frame()
@@ -393,7 +446,10 @@ def main():
     args=ap.parse_args()
     if args.output:args.output.mkdir(exist_ok=True,parents=True)
     with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
-        html=make_html(Path(tmp)/'phone.html',args.safe)
+        edges=args.safe
+        if edges and args.width<args.height:
+            edges=[0,max(edges),min(21,edges[2]),max(edges)]
+        html=make_html(Path(tmp)/'phone.html',edges)
         binary=shutil.which('chromium')
         channel='chrome' if not binary and sys.platform=='win32' and not Path(pw.chromium.executable_path).is_file() else None
         browser=pw.chromium.launch(headless=True,executable_path=binary,channel=channel,args=['--disable-gpu','--disable-webgl','--disable-software-rasterizer','--disable-background-networking','--disable-dev-shm-usage'])
@@ -406,7 +462,7 @@ def main():
             p.route('**/*',lambda r:r.fulfill(body=html,content_type='text/html;charset=utf-8') if r.request.url==url else r.continue_() if r.request.url.startswith(('blob:','data:')) else r.abort())
             p.goto(url,timeout=240000)
             test=Touch(p,args.output,args.realtime)
-            for unit in ('enter','bike','map','settings','room','camera'):
+            for unit in ('enter','bike','jump','map','settings','room','camera'):
                 try:getattr(test,unit)()
                 except Exception:
                     if args.output:p.screenshot(path=args.output/'error.png',timeout=30000)

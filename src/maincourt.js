@@ -143,19 +143,19 @@ function courtPlantTemplate(type,level=0){
   }else{
     // A six-sided mid-distance canopy still has the second shoulder and
     // separate facet normals. Only very distant clumps become a single fan.
-    const high=type==='cypress',count=level===0?8:level===3?5:6;
+    const high=type==='cypress',rounded=type==='shrub',count=level===0?8:level===3?5:6;
     const bottom=ring(count,(i,t)=>{
-      const r=high?.784+.141*sin(2.72*i):.914+.082*cos(2.83*i);
+      const r=high?.784+.141*sin(2.72*i):rounded?.745+.077*cos(2.83*i):.914+.082*cos(2.83*i);
       return [r*sin(t),-.764+.185*sin(4.157*i),r*cos(t)];
     });
     const edge=ring(count,(i,t)=>{
-      const r=(level>=2?1.045:level?.944:.903)+.118*cos(3.467*i);
-      const lift=level===3?.083:level===2&&!high?.405:.168;
+      const r=(level>=2?1.045:rounded?.986:level?.944:.903)+.081*cos(3.467*i);
+      const lift=level===3?.083:level===2&&!high?.405:rounded?.067:.168;
       return [r*sin(t+.257),lift+.137*sin(i*3.95),r*cos(t+.257)];
     });
     const top=ring(count,(i,t)=>{
-      const r=high?.49+.156*sin(2.156*i):.71+.114*cos(3.77*i);
-      return [r*sin(t+.387),.76+.119*sin(i*2.915),r*cos(t+.387)];
+      const r=high?.49+.156*sin(2.156*i):.71+.088*cos(3.77*i);
+      return [r*sin(t+.387),(rounded?.666:.76)+.102*sin(i*2.915),r*cos(t+.387)];
     });
     const crown=[.077,high?1.054:.986,-.053];
     for(let i=0;i<count;i++){
@@ -167,8 +167,8 @@ function courtPlantTemplate(type,level=0){
       }
       tri(bottom[i],bottom[j],edge[i],.62);tri(bottom[j],edge[j],edge[i],.57);
       if(level===2){tri(crown,edge[i],edge[j],.61);continue}
-      tri(edge[i],edge[j],top[i],.44);tri(edge[j],top[j],top[i],.35);
-      tri(crown,top[i],top[j],.33);
+      tri(edge[i],edge[j],top[i],rounded?.77:.44);tri(edge[j],top[j],top[i],rounded?.76:.35);
+      tri(crown,top[i],top[j],rounded?.84:.33);
       if(!level&&i%2===0){
         const p=edge[i],q=top[i];
         tri([p[0]*.8,p[1],p[2]*.8],[p[0]*1.08,.62,p[2]*1.08],q);
@@ -2273,7 +2273,7 @@ function* assembleMainCourt(B){
     ball.cyl(0,r*.451,0,r*.61,r*.689,r*.127,'#978a82',14,'granite');
     ball.oval(0,r*1.316,0,r,r,r,'#c8beb8','granite',18);
     winterBalls[z>0?0:1].push({ball,r});
-    garden.block(x,z,1.57*r,1.57*r);
+    garden.block(x,z,1.57*r,1.57*r,0,2.316*r-ball.g(0,0));
   }
   // Black and white no-parking cones along the west walk. Leave the
   // opening to the side path free. These movable objects are laid out
@@ -2282,7 +2282,7 @@ function* assembleMainCourt(B){
   lane.forEach((z,i)=>{
     const x=-27.617+.126*sin(i*4.62),q=garden.frame(x,z,.113*sin(i*1.107),garden.g(x,z));
     const rubber='#242b33';
-    q.block(0,0,.307,.307);
+    q.block(0,0,.307,.307,0,.711);
     q.box(0,.031,0,.389,.069,.379,rubber,0,'flat');
     q.cyl(0,.088,0,.137,.16,.072,rubber,10,'flat');
     q.cyl(0,.337,0,.066,.139,.437,'#edf3ef',10,'flat');
@@ -2309,7 +2309,7 @@ function* assembleMainCourt(B){
     };
     for(let i=0;i<6;i++)for(let j=0;j<10;j++)cone.face([edge(j,i),edge(j+1,i),
       edge(j+1,i+1),edge(j,i+1)],i%2?'#e9ece9':'#245498','flat');
-    cone.block(0,0,.335,.335);
+    cone.block(0,0,.335,.335,0,.666-cone.g(0,0));
   }
   // The university planting report shows a pale, scalloped bowl with
   // pink and red flowers and a taller group of violet spikes in the middle.
@@ -2891,7 +2891,7 @@ function* assembleMainCourt(B){
     for(const y of [.159,.561])q.box(0,y,0,l,.043,.058,cream);
     const halfCount=round(l/.591);
     for(let i=1-halfCount;i<halfCount;i++)if(i)q.box(i*.5*l/halfCount,.367,0,.031,.389,.032,cream);
-    q.block(0,0,l+.146,.172);
+    q.block(0,0,l+.146,.172,0,.654-q.g(0,0));
   }
   // Low sprays at the foot of the existing conifers along the two side
   // paths. Use the same openings as the screen in courtFringes.

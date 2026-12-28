@@ -2290,8 +2290,9 @@ function buildXishan(B) {
       q.box(-.314,1.066,.112,.148,.026,.031,'#c1c6c1',0,'metal');
     }
     const panels=['#e3d3b0','#e6d6b7','#e2d1af','#e4d5b3','#e2cfad','#e4d3b4','#e7d7b3'];
-    // Cut the dressed return stones to each wall facet. Their narrow
-    // recessed joints share a continuous backing, including at the bend.
+    // Keep the individual stone colours and the cut courses around each
+    // opening. Continuous faces let the shader filter the narrow joints
+    // without exposing dark one-pixel gaps on a moving low-resolution view.
     function facing(f,w,pane,side,i){
       const n=pane?1:Math.ceil(w/.978);
       function course(low,high,first,last){
@@ -2299,12 +2300,12 @@ function buildXishan(B) {
         // 2 mm cladding at the right-angled corners of the kiosk.
         f.box(0,(low+high)*.5,-.102,w,high-low,.17,joint,0,'white');
         for(let k=first;k<=last;k++){
-          const a=max(low,.562*k)+.007,t=min(high,.562*(k+1))-.007;
-          if(t-a<.001)continue;
+          const a=max(low,.562*k),t=min(high,.562*(k+1));
+          if(t-a<.015)continue;
+          const uv=[[0,a/.562-k],[1,a/.562-k],[1,t/.562-k],[0,t/.562-k]];
           for(let j=0;j<n;j++){
-            const x=((j+.5)/n-.5)*w,shade=panels[(3*i+2*k+5*j+side+1)%7];
-            cut(f,x,(a+t)*.5,.002,w/n-.013,t-a,shade,'granite');
-            cut(f,x,t-.003,.004,w/n-.016,.005,paleStone,'white');
+            const l=(j/n-.5)*w,r=((j+1)/n-.5)*w,shade=panels[(3*i+2*k+5*j+side+1)%7];
+            polygonFace([[l,a,.002],[r,a,.002],[r,t,.002],[l,t,.002]].map(p=>f.wp(p)),shade,'ashlar',uv);
           }
         }
       }

@@ -60,6 +60,9 @@ const hedgeTips=(()=>{
    if(x>3400||a[k+5]<.119||a[k+5]>1.046)continue;
    const radius=hypot(a[k],a[k+2]);
    if(radius<.23||radius>1.63)continue;
+   const depth=hypot(a[k+8],a[k+10]);
+   if(depth>.21&&depth<2.4&&a[k+13]-a[k+5]-terrain(x,z)<.28)
+    groundShade(x,z,1.42*radius,1.42*depth,atan2(-a[k+2],a[k]),.64);
    const tag=floor(x/step)*10000+floor(z/step);
    let entry=cells.get(tag);
    if(!entry){entry=[];cells.set(tag,entry)}

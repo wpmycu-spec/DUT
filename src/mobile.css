@@ -1,0 +1,256 @@
+/* The touch layout uses the current pointer, including on hybrid devices.
+   The hit areas are larger than their visible circles. */
+body{height:var(--game-height,100%)}
+@supports (height:100dvh){body{height:var(--game-height,100dvh)}}
+#hud:not(.isTouch) #quickMenu{display:none}
+#hud:not(.isTouch) .install-game span{display:none}
+#hud:not(.isTouch) #utilities .install-game{width:var(--tool);padding:0}
+#hud.isTouch{
+ --tool:44px;--key:46px;--edge:clamp(5px,2.6vmin,14px);
+ --stick:clamp(78px,23vmin,108px);--radar-size:clamp(80px,24vmin,116px);
+ --disc:#0c223cbf;--shade:inset 0 0 0 1px #d7edff50,0 2px 7px #03132128;
+ --tray:linear-gradient(142deg,#162f49f5,#0c2138f5);
+ --rail:#122941cb;
+}
+#hud.isTouch .hud-haze,#hud.isTouch kbd{display:none}
+#hud.isTouch #hudHeader{height:var(--tool);z-index:3}
+#hud.isTouch #utilities{display:flex;width:100%;height:100%;padding:0;gap:0;box-shadow:none;background:none}
+#hud.isTouch #utilityActions{position:static;padding:0;gap:0}
+#hud.isTouch:not(.isInside):has(#minimap:not([hidden])) #utilityActions{margin-left:calc(var(--radar-size) + 5px)}
+#hud.isTouch #utilities>:is(button),#hud.isTouch #utilities .peopleCount,#hud.isTouch #dayGuide{
+ flex:none;position:relative;min-width:0;width:var(--tool);height:var(--tool);min-height:0;
+ padding:0;border-radius:30px;border:4px solid transparent;background:var(--disc) padding-box;
+ color:#fffcf2;box-shadow:inset 0 0 0 1px #d2e9ff46
+}
+#hud.isTouch #utilities .ico{width:19px;height:19px}
+#hud.isTouch #utilities #weather{margin-left:auto;background-color:#122941d9;color:var(--lamplight)}
+#hud.isTouch #weather :is(span,.ico:last-child),#hud.isTouch #utilities .peopleCount.live .ico{display:none}
+#hud.isTouch #utilities .peopleCount{width:auto;min-width:44px;padding:0 9px;gap:6px;font-size:13px;letter-spacing:.02em;border-inline-width:1px}
+#hud.isTouch #utilities .peopleCount:not(.live) span{display:none}
+#hud.isTouch #utilities .peopleCount.live span{display:block;max-width:4ch}
+#hud.isTouch #hudStar .ico{width:16px;height:16px;stroke-width:1.8}
+#hud.isTouch #utilities #settings{order:1}
+#hud.isTouch #utilities #toggleHudHeader[aria-expanded=true]{background-color:#1c5265}
+#hud.isTouch #here,#hud.isTouch .tool-tray{display:none}
+#hud.isTouch[data-menu=tools] :is(#here,.tool-tray){
+ display:flex;position:absolute;right:4px;background:#0e253ef5;pointer-events:auto;
+ width:min(252px,100% - 8px);padding:4px 6px
+}
+#hud.isTouch #here{top:calc(100% + 5px);border-radius:16px 16px 0 0;border-bottom:1px solid #ffffff24}
+#hud.isTouch #place{width:100%;min-height:39px;font-size:15px;gap:7px;letter-spacing:.025em}
+#hud.isTouch #place .locationMark{width:26px;height:26px}
+#hud.isTouch #place .ico{width:16px;height:16px}
+#hud.isTouch #place:after{content:'地图';font:12px var(--sans);color:#ffdfa4;margin-left:auto;padding-right:7px;flex:none}
+#hud.isTouch .tool-tray{top:calc(100% + 53px);border-radius:0 0 16px 16px;justify-content:space-around}
+#hud.isTouch .tool-tray .compact,#hud.isTouch #actionbar .compact{
+ display:flex;flex-flow:column;gap:4px;font-size:12px;line-height:1.25;
+ min-width:0;width:auto;height:auto;min-height:56px;padding:4px;flex:1;letter-spacing:0
+}
+#hud.isTouch .tool-tray .compact span,#hud.isTouch #actionbar .compact span{display:inline}
+#hud.isTouch .tool-tray .install-game{flex:1.43}
+#hud.isTouch .tool-tray .compact .ico,#hud.isTouch #actionbar .ico{color:#ffdea0;width:21px;height:21px}
+#hud.isTouch .tool-tray .compact:active,#hud.isTouch #actionbar .compact:active{background:#ffffff20}
+
+/* Left-hand mode mirrors only thumb controls. The compass stays north-up. */
+#hud.isTouch #joystick{
+ bottom:calc(var(--b) + var(--edge));left:calc(var(--l) + var(--edge));
+ width:var(--stick);opacity:.52;background:#091c385e;border:1px solid #f8fbffd9;
+ touch-action:none;transition:opacity .38s
+}
+#hud.isTouch #joystick.pressed{opacity:1;transition-duration:.06s}
+#hud.isTouch #joystick b{width:40%;height:40%;background:#fff6dfed;border:1px solid #fffffff0}
+#hud.isTouch #touchExtra{inset:auto calc(var(--r) + var(--edge)) calc(var(--b) + var(--edge)) auto;width:calc(2 * var(--key) + 9px);height:calc(2 * var(--key) + 9px)}
+#hud.isTouch #touchExtra .compact,#hud.isTouch #quickMenu{
+ position:absolute;display:flex;width:var(--key);height:var(--key);min-width:0;min-height:0;padding:0;
+ border-radius:50%;background:#0c223b9c;color:#fff;box-shadow:var(--shade);
+ text-shadow:none;touch-action:none
+}
+#hud.isTouch #quickMenu{
+ bottom:calc(var(--b) + var(--edge));right:calc(var(--r) + var(--edge));
+ background:#102841d9;color:#ffe1a7
+}
+#hud.isTouch #quickMenu[aria-expanded=true],#hud.isTouch #touchExtra .lit,
+#hud.isTouch #touchExtra .compact:active{background:#ffe0a8;color:#19334c}
+#hud.isTouch #touchExtra button span{display:none}
+#hud.isTouch #touchExtra .ico{width:23px;height:23px}
+#hud.isTouch #touchExtra [data-act=sprint]{left:0;bottom:0}
+#hud.isTouch #touchExtra :is([data-act=hop],[data-val=Space]){right:0;top:0}
+#hud.isTouch #touchExtra [data-val=KeyC]{left:0;top:0}
+#hud.isTouch.isLeft #joystick{left:auto;right:calc(var(--r) + var(--edge))}
+#hud.isTouch.isLeft :is(#touchExtra,#quickMenu){left:calc(var(--l) + var(--edge));right:auto}
+#hud.isTouch.isLeft #touchExtra{transform:scaleX(-1)}
+#hud.isTouch.isLeft #touchExtra .ico{transform:scaleX(-1)}
+#hud.isTouch #actionbar{display:none}
+#hud.isTouch[data-menu=actions] #actionbar{
+ display:grid;grid-template-columns:repeat(3,minmax(0,1fr));padding:7px;gap:4px;
+ bottom:calc(var(--b) + var(--edge) + var(--key) + 10px);right:var(--r);
+ left:auto;transform:none;background:var(--tray);box-shadow:var(--shade);border-radius:17px;
+ width:min(250px,100% - var(--l) - var(--r));z-index:4;pointer-events:auto
+}
+#hud.isTouch.isLeft[data-menu=actions] #actionbar{left:var(--l);right:auto}
+#hud.isTouch #actionbar .lit .ico{color:inherit}
+#hud.isTouch[data-menu] :is(#dayGuide,#travel,#paceReport,#landmark,#objective,#interact,#touchExtra,#fpsCounter,#walkNote,#joystick),
+#hud.isTouch[data-menu]~#chatDock,#hud.isTouch.typing #quickMenu,
+#hud.isTouch.immersive #quickMenu{display:none}
+body:has(#panel:not([hidden]),#atelier:not([hidden]),#starCard[open],#installGuide[open]) #hud.isTouch,
+body:has(#panel:not([hidden]),#atelier:not([hidden]),#starCard[open],#installGuide[open]) #hud.isTouch~#chatDock{visibility:hidden}
+#hud.isTouch.immersive #touchExtra{display:none}
+#hud.isTouch #travel{bottom:calc(var(--b) + 50px);padding:3px 7px;font-size:11px}
+#hud.isTouch #fpsCounter{
+ display:block;top:auto;bottom:calc(var(--b) + 84px);left:50%;translate:-50%;white-space:nowrap;
+ max-width:calc(100% - var(--l) - var(--r) - 210px);overflow:hidden;text-overflow:ellipsis;font-size:10px
+}
+#hud.isTouch #interact,#hud.isTouch.isRiding #interact{
+ bottom:calc(var(--b) + 62px);max-width:min(420px,100% - var(--l) - var(--r) - 243px)
+}
+#hud.isTouch #hint{min-height:38px;max-width:100%;padding:6px 11px;gap:6px;font-size:13px}
+#hud.isTouch #also{gap:4px}
+#hud.isTouch #also button{max-width:100%;margin-top:4px;padding:5px 8px;font-size:12px}
+#hud.isTouch:has(#travel:not([hidden]),#fpsCounter:not([hidden])) #interact{bottom:calc(var(--b) + 108px)}
+#hud.isTouch #tutorial{
+ inset:calc(var(--t) + 52px) auto auto 50%;translate:-50%;
+ max-width:min(370px,100% - 2 * (max(var(--l),var(--r)) + var(--radar-size) + 7px));
+ padding:5px 8px;gap:6px;font-size:12px;align-items:center;line-height:1.45
+}
+#hud.isTouch #tutorial button{min-height:36px;padding:0 6px}
+#hud.isTouch #landmark{top:calc(var(--t) + 109px)}
+#hud.isTouch:has(#tutorial[hidden]) #landmark{top:calc(var(--t) + 58px)}
+#hud.isTouch #dayGuide{
+ position:absolute;right:var(--r);top:calc(var(--t) + 45px);gap:5px
+}
+#hud.isTouch #dayGuide .ico{width:18px;height:18px}
+#hud.isTouch #dayGuide:is(.in-day):after{
+ content:'';position:absolute;right:0;top:0;background:#ffcb72;border:1px solid #1a3142;
+ width:6px;height:6px;border-radius:50%
+}
+#hud.isTouch #dayGuide :is(span,b){display:none}
+#hud.isTouch.task-peek:has(#objective[hidden]) #dayGuide.in-day{
+ width:auto;max-width:calc(100% - var(--l) - var(--r) - var(--radar-size) - 10px);
+ padding:0 10px;font-size:12px
+}
+#hud.isTouch.task-peek #dayGuide.in-day :is(span,b){display:inline}
+#hud.isTouch #objective,#hud.isTouch:has(#objective:not([hidden])) #objective{
+ left:calc(var(--l) + var(--radar-size) + 9px);top:calc(var(--t) + 50px);
+ max-width:min(300px,100% - var(--l) - var(--r) - var(--radar-size) - 62px);
+ transform:none;font-size:12px;gap:4px;padding:5px 8px;min-height:39px
+}
+#hud.isTouch:has(#paceReport:not([hidden])) #objective{
+ max-width:min(300px,100% - var(--l) - var(--r) - var(--radar-size) - 123px)
+}
+#hud.isTouch #objective span{max-width:none;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#hud.isTouch #objective .day-turn{font-size:11px}
+#hud.isTouch:has(#objective:not([hidden])) #landmark{display:none}
+#hud.isTouch:not([hidden])~#messages .notice:not(:last-child){display:none}
+#hud.isTouch:not([hidden])~#panel[hidden]~#messages{
+ margin:0;top:calc(var(--t) + 99px);max-width:min(450px,100% - var(--l) - var(--r))
+}
+#hud.isTouch:has(#landmark:not([hidden]))~#panel[hidden]~#messages{top:calc(var(--t) + 161px)}
+#hud.isTouch:not([hidden])~#chatDock,#hud.isTouch:not([hidden])~#chatDock:has(#chatLine[hidden]){
+ top:auto;bottom:calc(var(--b) + 2px);left:50%;translate:-50%;width:44px;height:44px;min-height:0;
+ display:flex;align-items:center;justify-content:center;padding:0;gap:0;overflow:visible;
+ border-radius:50%;background:#0f2941ae;backdrop-filter:none;-webkit-backdrop-filter:none;
+ box-shadow:inset 0 0 0 1px #d7edff50,0 2px 7px #03132128
+}
+#hud.isTouch~#chatDock .chat-channel{padding:0;border:0}
+#hud.isTouch~#chatDock .chat-channel .ico{width:20px;height:20px}
+#hud.isTouch~#chatDock :is(.chat-channel strong,.chat-prompt,#chatRecent){display:none}
+#hud.isTouch~#chatDock #chatLine{
+ position:absolute;left:calc(100% + 7px);top:4px;display:flex;
+ max-width:min(216px,50vw - var(--r) - 155px);width:max-content;line-height:1.4;
+ font-size:12px;background:#0e253ed9;color:#fff;padding:9px 11px;border-radius:13px 13px 13px 3px;
+ visibility:hidden;opacity:0;transition:opacity .42s,visibility .42s;white-space:nowrap
+}
+#hud.isTouch~#chatDock #chatLine b{max-width:6em;flex:none}
+#hud.isTouch~#chatDock #chatLine>*{overflow:hidden;text-overflow:ellipsis}
+#hud.isTouch~#chatDock.preview #chatLine{visibility:visible;opacity:1}
+#hud.isTouch:is(.typing,.immersive,[data-menu])~#chatDock{display:none!important}
+#hud.isTouch #hudHeader,#hud.isTouch :is(#dayGuide,#quickMenu,#minimap,#touchExtra),#hud.isTouch~#chatDock{
+ transition:opacity .5s
+}
+#hud.isTouch.at-rest :is(#hudHeader,#dayGuide,#quickMenu,#touchExtra),
+#hud.isTouch.at-rest~#chatDock:not(.preview){opacity:.32}
+#hud.isTouch.at-rest #minimap{opacity:.6}
+#hud.isTouch.at-rest #joystick{opacity:.25}
+#hud.isTouch.at-rest #hudHeader:has(:focus-visible){opacity:1}
+@media(max-width:680px){
+ #hud.isTouch~#chatDock #chatLine{
+  left:50%;top:auto;bottom:calc(100% + 80px);translate:-50%;
+  max-width:calc(100vw - var(--l) - var(--r));border-radius:14px
+ }
+ #hud.isTouch:has(#interact #hint:not([hidden]))~#chatDock #chatLine{bottom:calc(100% + 154px)}
+ #hud.isTouch #interact,#hud.isTouch.isRiding #interact{bottom:calc(var(--b) + 130px);max-width:calc(100% - var(--l) - var(--r))}
+}
+@media(max-width:590px){
+ #hud.isTouch #tutorial>.ico{display:none}
+ #hud.isTouch #actionbar .compact[data-act=angle] span{font-size:12px}
+ #hud.isTouch #actionbar .compact[data-act=angle] span:after{content:none}
+ #hud.isTouch #tutorial[data-hint=welcome]>span{max-width:13em}
+}
+@media(max-width:380px),(max-height:345px){
+ #hud.isTouch{--edge:4px;--key:44px;--stick:74px;--radar-size:78px}
+ #hud.isTouch #utilities .peopleCount{font-size:12px;padding:0 6px}
+}
+@media(max-width:350px){
+ #hud.isTouch #utilities .peopleCount{gap:4px}
+ #hud.isTouch #hudStar{width:36px}
+ #hud.isTouch #utilities #hudStar .ico{width:15px}
+ #hud.isTouch #tutorial{font-size:11px;gap:4px}
+}
+@media(max-height:490px){
+ #hud.isTouch #landmark{top:calc(var(--t) + 101px)}
+ #hud.isTouch #interact,#hud.isTouch.isRiding #interact{bottom:calc(var(--b) + 54px);max-width:calc(100% - var(--l) - var(--r) - 230px)}
+ #hud.isTouch:has(#travel:not([hidden]),#fpsCounter:not([hidden])) #interact{bottom:calc(var(--b) + 107px)}
+ #hud.isTouch #also{flex-wrap:nowrap;overflow:auto;justify-content:flex-start;pointer-events:auto;touch-action:pan-x}
+ #hud.isTouch #also button{flex:none}
+}
+#hud.isTouch #minimap{width:var(--radar-size);height:var(--radar-size);padding:1px}
+@supports (width:round(nearest,10vw,2px)){
+ #hud.isTouch #minimap{width:round(nearest,var(--radar-size),2px);height:round(nearest,var(--radar-size),2px)}
+}
+#hud.isTouch #minimap span{width:13px;height:13px;font-size:9px;line-height:13px;top:-2px}
+#hud.isTouch:is(.typing,.immersive) #minimap{visibility:hidden}
+@media(max-width:820px),(max-height:550px){
+ /* This sheet covers the entire scene. Avoid compositing a full-screen
+    blur and two opacity animations on a mobile GPU. */
+ body:has(#hud.isTouch) :is(#book,#panel){animation:none;backdrop-filter:none;-webkit-backdrop-filter:none}
+}
+@container campus-hud (max-width:760px){
+ #hud:not(.isTouch) #utilities .peopleCount.live .ico{display:none}
+ #hud:not(.isTouch) #utilities .chat-quick{display:none}
+ #hud:not(.isTouch) #utilities #weather .ico:last-child{display:none}
+}
+@container campus-hud (max-width:570px){
+ #hud:not(.isTouch) #here .locationMark{display:none}
+ #hud:not(.isTouch) #utilityActions{position:absolute;top:47px;left:0;padding:2px;background:var(--rail);box-shadow:var(--shade);border-radius:11px}
+ #hud:not(.isTouch) #dayGuide{top:calc(var(--t) + 98px)}
+ #hud:not(.isTouch) #objective{top:calc(var(--t) + 144px)}
+}
+@container campus-hud (max-width:390px){
+ #hud:not(.isTouch) #weather span{display:none}
+ #hud:not(.isTouch) #utilities #weather{width:40px}
+}
+
+/* A rotation prompt is the only touch UI in portrait. The initial rule
+   covers a slow download before the scripts can make the dialog modal. */
+#rotatePhone{
+ margin:0;padding:var(--t) var(--r) var(--b) var(--l);border:0;
+ width:100%;height:100%;max-width:none;max-height:none;inset:0;
+ color:#fff9e9;text-align:center;
+ background:radial-gradient(ellipse at 50% 35%,#284b70,#12263f 68%,#0a1b33)
+}
+#rotatePhone::backdrop{background:#12263f}
+#rotatePhone[open]{display:grid;place-items:center}
+@media(orientation:portrait) and (pointer:coarse){
+ body:not(.orientation-ready):not(:has(#fatal:not([hidden]))) #rotatePhone{position:fixed;display:grid;place-items:center;z-index:98}
+}
+#rotatePhone svg{color:#ffe0a5}
+#rotatePhone svg g{transform-origin:center;animation:turnPhone 2.9s ease-in-out infinite}
+@keyframes turnPhone{0%,12%{transform:rotate(-90deg)}55%,100%{transform:rotate(0)}}
+body.reduced #rotatePhone svg g{animation:none}
+@media(prefers-reduced-motion:reduce){#rotatePhone svg g{animation:none}}
+#rotateTitle{font:600 26px var(--song);letter-spacing:.12em;margin:15px 0 8px}
+#rotateHelp{font-size:14px;color:#d2dff0}
+#rotatePhone button{display:flex;min-height:44px;margin:auto;font-size:14px}
+#rotatePhone #turnScreen{margin:24px auto 6px;min-width:153px}
+#rotatePhone [data-act=offlineInstall]{color:#ffdda2;margin-top:12px;padding:0 14px}
+#rotatePhone small{display:block;margin-top:8vh;color:#afc4dc;font-size:12px;letter-spacing:.1em}

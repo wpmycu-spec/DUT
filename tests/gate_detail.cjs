@@ -14,7 +14,7 @@ const source=['core','content','arrival','grading','terraces','xishan','west','m
   'southroad','mobility','cycling','shuyang'].map(n=>read('src/'+n+'.js')).join('\n');
 const api=vm.compileFunction(source+`
   fitStreetGrades();adjustXishanTerrain();adjustWestTerrain();indexCampusRoads();
-  return {B,Builder,scene,ticks,buildXishan,buildShuyang,westGateSnow,
+  return {B,Builder,scene,ticks,buildXishan,buildShuyang,westGateSnow,triBatches,MM,
     getLOD:()=>forcedLOD,setQuality:q=>{quality=q}};`,Object.keys(ctx))(...Object.values(ctx));
 const {B,Builder}=api;
 const gate=B.frame(-91.21,159.24,-1.349,B.g(-91.21,159.24));
@@ -57,6 +57,19 @@ try{
   Builder.prototype.box=boxes;Builder.prototype.face=faces;
 }
 assert.equal(api.getLOD(),0);
+// The kiosk joints are filtered in the shader. Each panel must span an
+// entire U interval. Window sills can truncate the V interval of a course.
+let panels=0,partial=0;
+for(const batch of api.triBatches.values()){
+  for(let i=0;i<batch.count;i++){
+    if(batch.c[i*4+3]!==api.MM.ashlar)continue;
+    const [a,b,c,d,e,f,g,h]=batch.uv.subarray(2*i,2*i+8);
+    assert(a===0&&c===1&&e===1&&g===0&&b===d&&f===h&&b>=0&&f<=1&&f>b);
+    if(b>0||f<1)partial++;
+    panels++;i+=3;
+  }
+}
+assert(panels>partial&&partial>0,'门房石材缺少整块或窗台截面');
 assert.equal(feet.length,4);assert.equal(readers.length,6);
 assert.equal(pads.length,2*readers.length);
 assert.equal(screens.size,pads.length);

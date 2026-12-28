@@ -158,7 +158,7 @@ def run(p, url, out):
     check('eligible')
     click('graduatePlan')
     expect("profile.owned.includes('degree')&&profile.owned.includes('diploma')&&profile.badge==='degree'")
-    for w,h in ((320,680),(390,844),(720,360),(1120,690)):
+    for w,h in ((680,320),(844,390),(720,360),(1120,690)):
         p.set_viewport_size({'width':w,'height':h})
         js("resize();openPage('curriculum');void 0")
         check('graduate-'+str(w))
@@ -207,7 +207,7 @@ def main():
         server,url = view.local_preview(html)
         browser = view.launch(pw,'soft')
         try:
-            p = browser.new_page(viewport=dict(width=390,height=844),has_touch=True,is_mobile=True)
+            p = browser.new_page(viewport=dict(width=844,height=390),has_touch=True,is_mobile=True)
             p.route('**/*',lambda r:r.continue_() if r.request.url.startswith((url,'blob:','data:')) else r.abort())
             run(p,url,args.out)
         except Exception:

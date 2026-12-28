@@ -35,6 +35,10 @@
     B.traffic.nearby.push(car);
     invariant(B.traffic.blocked(x,z,.31,0,y)&&!B.traffic.blocked(x,z,.31,0,y===lo?hi:lo),title+' traffic');
     B.traffic.nearby.pop();
+    dispatch('settings');dispatch('unstuck');
+    invariant(!panelKey&&abs(walker.floor-y)<1.8&&dist2(walker.x,walker.z,x,z)<12**2&&
+      passable(walker.x,walker.z,.4,walker.floor),title+' recovery changed layers');
+    placeWalker(x,z,0,0,y);
     const {status,act,social}=net;
     try{
      const online={...status(),online:true,id:'observer'};

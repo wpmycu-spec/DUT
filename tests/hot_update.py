@@ -169,6 +169,17 @@ async def scenario(folder, old, candidate, origin):
                 initial = await cli("check")
                 assert initial["sha256"] == base_hash and initial["pinned"] == pin.exists()
                 off1 = verify_offline(gateway)
+                for asset in one_world.APP_FILES:
+                    data, info = await read(up + asset)
+                    assert supplied.encode() not in data and b"/go/" not in data
+                    assert "no-store" in info["Cache-Control"] and "X-Campus-Offline" not in info
+                    if asset.endswith(".webmanifest"):
+                        assert json.loads(data)["start_url"] == "/"
+                    else:
+                        assert data.startswith(b"\x89PNG")
+                    await read(up + asset, common, status=404)
+                    await read(up + asset + "?key=unsafe", status=404)
+                await read(up + "/campus-offline-worker.js", status=404)
                 await cli("check", invite="0" * 64, ok=False)
                 for fields, status in ((common, 404), ({**h, "Cookie": "unused=1"}, 404),
                                        ({**h, "Origin": "https://other.example.org"}, 403)):

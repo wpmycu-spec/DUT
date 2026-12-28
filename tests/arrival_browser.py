@@ -338,8 +338,8 @@ def check_interface():
             assert js("activeScene==='ride'")
             js(WINDOW_TEST)
             sizes = [(1920,1080),(1280,720),(1024,768),(800,480),(880,476),(568,320),
-                     (640,280),(842,390),(1000,330),(700,560),(390,844),(320,740),
-                     (320,568),(276,720),(800,1200)]
+                     (640,280),(842,390),(1000,330),(700,560),(844,390),(740,320),
+                     (600,320),(720,276),(1200,800)]
             frames = 0
             for w, h in sizes:
                 page.set_viewport_size({'width': w, 'height': h})
@@ -348,8 +348,8 @@ def check_interface():
                 frames += result['n']
 
             cdp = page.context.new_cdp_session(page)
-            for w, h, t, touch in [(844,390,8.63,False),(390,844,10.09,True),
-                                   (320,568,38.9,True),(1366,768,41.19,False)]:
+            for w, h, t, touch in [(844,390,8.63,False),(844,390,10.09,True),
+                                   (568,320,38.9,True),(1366,768,41.19,False)]:
                 page.set_viewport_size({'width': w, 'height': h})
                 js(f"resize();pauseFilm(false);seekFilm({t},true);filmFrame(0)")
                 start, end = (round(w*.94),round(h*.29)), (round(w*.052),round(h*.67))

@@ -960,8 +960,10 @@ function buildLife(B) {
     return min(rise,.073)/size;
   }
 
-  function legs(frame,a,level,season,s,hipY,hipZ,ankleY,ankleZ,toe,run,ride){
+  function legs(frame,a,level,season,s,hipY,hipZ,ankleY,ankleZ,toe,run,ride,sway=0){
     const short=(run&&season!==3)||(season===1&&a.style===4),x=s*(a.electric?.106:ride?.126:.093);
+    const shift=sway*(ride?.36:.68);
+    if(!ride)hipY+=s*shift*.32;
     const [ky,kz]=hinge(hipY,hipZ,ankleY,ankleZ,ride?.345:.301,ride?.337:.293,1);
     const shape=level===2?spar:joint,shirt=short?a.skin:a.leg;
     link(shape,frame,x,ankleY,ankleZ,x,ky,kz,short?.103:.128,short?.106:.137,shirt,.061);
@@ -970,7 +972,7 @@ function buildLife(B) {
       // tucked behind the flap avoids a triangular break at toe-off.
       const covered=season===3?parkaHem(a):0;
       const end=covered?.043+covered:.009;
-      link(shape,frame,x,ky,kz,x*(covered?.761:.913),hipY-end,hipZ,covered?.139:.15,covered?.146:.159,a.leg,.061);
+      link(shape,frame,x,ky,kz,x*(covered?.761:.913)+shift,hipY-end,hipZ,covered?.139:.15,covered?.146:.159,a.leg,.061);
     }
     if(level===2){
       part(spar,frame,x,ankleY-.009,ankleZ+.045,.095,.184,.092,a.shoe,PI/2+toe);
@@ -979,7 +981,7 @@ function buildLife(B) {
     if(short){
       const u=run?.423:.268,y=ky+(hipY-ky)*u,z=kz+(hipZ-kz)*u;
       link(joint,frame,x,ky,kz,x,y,z,.111,.119,a.skin,.067);
-      link(joint,frame,x,y,z,x*.913,hipY-.009,hipZ,.162,.167,a.leg,.058);
+      link(joint,frame,x,y,z,x*.913+shift,hipY-.009,hipZ,.162,.167,a.leg,.058);
       link(joint,frame,x,ankleY,ankleZ,x,ankleY*.66+ky*.34,ankleZ*.66+kz*.34,.117,.119,lace,.027);
     }
     const foot=bone(frame,x,ankleY,ankleZ,toe);
@@ -995,8 +997,11 @@ function buildLife(B) {
   }
 
   function sunshade(body,a,level){
-    const h=1.336;
+    const folded=1-a.spread,h=1.336+.114*folded;
     const frame=bone(body,.248,h,.157,-.06,.125,-.014);
+    // The canopy and its ribs share a pivot. Keep the shaft attached to
+    // the hand and lift the tip slightly as the fabric draws inward.
+    if(folded>0)frame.scale(scale.set(1-.82*folded,1+1.32*folded,1-.82*folded));
     part(parasol,frame,0,0,0,1.108,1.108,1.108,umbrellas[a.style]);
     link(spar,body,.252,.285,.155,.248,h,.157,.014,.014,metal);
     if(level===2)return;
@@ -1050,7 +1055,7 @@ function buildLife(B) {
       [ey,ez]=hinge(shoulderY,shoulderZ,hy,hz,.292,.274,-1);
     }else{
       const swing=books?.106+.034*cos(phase):run?.219+s*.756*cos(phase-.374):.133+s*.363*cos(phase-.266);
-      const fore=books?-1.291:run?swing-1.42:swing-.307;
+      const fore=books?-1.291:swing-(run?1.42:.307)+s*(run?.127:.059)*sin(phase-.32);
       ey=shoulderY-.28*cos(swing);ez=shoulderZ-.28*sin(swing);
       hy=ey-.262*cos(fore);hz=ez-.262*sin(fore);
     }
@@ -1060,7 +1065,7 @@ function buildLife(B) {
     const drink=free&&s===1&&a.style===1&&!a.seat;
     const pocket=free&&!a.seat&&(a.style===4||s===-1&&(a.style===1||a.style===2));
     if(a.seat){
-      elbow=s*.244;palm=s*.113;ey=.211;ez=.126;hy=.163;hz=.274;
+      elbow=s*.244;palm=s*.113;ey=.211;ez=.126;hy=.163;hz=.274+.013*s;
       if(a.style%2===0&&s*a.pair<0){
         palm=s*.258;hy=-.014;hz=-.094;ez=-.074;
       }
@@ -1075,10 +1080,13 @@ function buildLife(B) {
       elbow=.261*s;palm=.135*s;ey=.2;ez=-.032;hy=.107-.47*parkaHem(a);hz=.111;
     }
     if(a.wave&&s===-1){
-      const w=a.wave;
-      hy+=(.667-hy)*w;hz+=(.182-hz)*w;
-      ey+=(.434-ey)*w;ez+=(.123-ez)*w;
-      elbow+=(-.366-elbow)*w;palm+=(-.405+.077*sin(a.gesture)-palm)*w;
+      // Fold the elbow forward on the way out of a pocket. The wave
+      // then describes an arc, keeping the forearm at a steady length.
+      const w=a.wave,lift=sin(PI*w),angle=.22-.446*sin(a.gesture);
+      const y=.458+.012*cos(a.gesture*.5);
+      hy+=(y+.237*cos(angle)-hy)*w;hz+=(.182-hz)*w+.143*lift;
+      ey+=(y-ey)*w;ez+=(.123-ez)*w;
+      elbow+=(-.37-elbow)*w-.079*lift;palm+=(-.37-.237*sin(angle)-palm)*w-.06*lift;
     }
     link(shape,body,palm,hy,hz,elbow,ey,ez,summer?.093:winter?.139:.117,summer?.096:winter?.144:.122,summer?a.skin:coat,.035);
     if(!summer||level===2)link(shape,body,elbow,ey,ez,side,shoulderY,shoulderZ,winter?.171:.144,winter?.176:.149,coat,.069);
@@ -1150,8 +1158,9 @@ function buildLife(B) {
     const dist=(a.travel??speed*clock)/sz,step=dist/(ride?5.13:run?1.89:1.116)+a.cycle;
     const phase=TAU*(step%1),bounce=cos(2*phase-(run?1.981:.87));
     const hipY=ride?(a.electric?.798:.902+.008*bounce):run?.683-.047*bounce:.651-.027*bounce;
-    const hipZ=ride?(a.electric?-.28:-.215):0,angle=ride?(a.electric?.213:.344):run?.176+.03*bounce:.05+.023*bounce;
-    const sway=(ride?.012:run?.018:.028)*sin(phase-.36);
+    const hipZ=ride?(a.electric?-.28:-.215):0,angle=ride?(a.electric?.213:.344+.014*bounce):run?.176+.03*bounce:.05+.023*bounce;
+    // A runner transfers weight earlier in the shorter support phase.
+    const sway=ride?(a.electric?.003*sin(clock*1.4):.012*sin(phase)):run?.018*sin(phase+.47):.028*sin(phase-.36);
     const ground=bone(null,x,y+.012,z,0,yaw,0,sz);
     if(ride){
       const dt=clock-a.lastSeen,follow=dt>0&&dt<.233;
@@ -1178,7 +1187,7 @@ function buildLife(B) {
       castSun(shadow,run);
       penumbra(shadow,body,0,.024,0,0,.467,0,.533,.89*cast);
       penumbra(shadow,body,0,.586,.016,0,.76,.022,.479,.878*cast);
-      if(a.umbrella)penumbra(shadow,body,.25,1.213,.158,.25,1.213,.158,1.321,.831*cast);
+      if(a.umbrella)penumbra(shadow,body,.25,1.213,.158,.25,1.213,.158,1.321*(.18+.82*a.spread),.831*cast);
     }
     for(const s of [-1,1]){
       arms(body,a,level,season,s,phase,angle,hipY,hipZ,run,ride,sway);
@@ -1192,12 +1201,14 @@ function buildLife(B) {
         let lift;
         if(run){
           const f=t/.336,u=clamp((t-.336)/.664);
-          az=t<.336?.217-.635*f:-.418+.635*smooth(u)-.134*sin(TAU*u);
+          // Match pavement speed at both ends of the swing. The cubic
+          // term has unit slope on takeoff and again on heel strike.
+          az=t<.336?.217-.635*f:-.418+.635*smooth(u)-1.89*.664*u*(1-u)*(1-2*u);
           lift=.252*sin(PI*u)*(1.5-.975*u);
-          toe=t<.336?-.061+.55*smooth((f-.56)/.44):.49*(1-u)+.59*sin(TAU*u);
+          toe=t<.336?-.061+.55*smooth((f-.56)/.44):.489-.55*smooth(u)+.59*sin(TAU*u);
         }else{
           const f=t/.595,u=clamp((t-.595)/.405);
-          az=t<.595?.322-.664*f:-.342+.664*smooth(u)-.049*sin(TAU*u);
+          az=t<.595?.322-.664*f:-.342+.664*smooth(u)-1.116*.405*u*(1-u)*(1-2*u);
           lift=.101*sin(PI*u)*(1.24-.58*u);
           toe=t<.595?-.124*(1-smooth(f*5))+.4*smooth((f-.76)/.24):.4-.524*smooth(u)+.15*sin(TAU*u);
         }
@@ -1224,7 +1235,7 @@ function buildLife(B) {
           penumbra(shadow,frame,0,.018,axle,0,.636,axle,.311,.669*cast);
         }
       }
-      legs(frame,a,level,season,s,hipY,hipZ,ay,az,toe,run,ride);
+      legs(frame,a,level,season,s,hipY,hipZ,ay,az,toe,run,ride,sway);
     }
   }
 
@@ -1519,7 +1530,12 @@ function buildLife(B) {
         const a=g.agent;
         const sunny=ctx.season===1&&ctx.night<.28&&a.cycle<.217;
         const snowfall=ctx.season===3&&a.cycle<.081;
-        a.umbrella=(sunny||snowfall)&&c.role===WALK&&!a.freshman&&!g.friend&&a.gear!==2;
+        // A stable per-person threshold staggers umbrellas as a shower
+        // moves in. No extra draw calls per walker or per-frame randomness.
+        const umbrellaHand=c.role===WALK&&!a.freshman&&!g.friend&&a.gear!==2;
+        const shower=ctx.rain>0&&a.cycle<.68?smooth((ctx.rain-.06-a.cycle*.86)*3.25):0;
+        a.spread=sunny||snowfall?1:shower;
+        a.umbrella=umbrellaHand&&a.spread>.006;
         f.speed=speed;
         steer(c,g,f,elapsed,ctx,s);
         f.g=g;f.c=c;
@@ -1546,6 +1562,7 @@ function buildLife(B) {
       for(let j=0;j<(f.g.friend?2:1);j++){
         const a=j?f.g.friend:f.g.agent;
         const x=f.x+co*a.pair,z=f.z-si*a.pair;
+        if(a.umbrella&&parasol.count===parasol.instanceMatrix.count)a.umbrella=false;
         if(inPath(x,f.y,z,a.role===RIDE?.726:a.umbrella?.598:a.luggage?.511:.333)||!roomAt(f.c,x,z,.282))continue;
         if(weddingZone(x,z,a.role===RIDE?.94:.34)||trafficInWay(x,f.y,z,a,si,co))continue;
         if(a.role===RIDE&&(!roomAt(f.c,x+si*.726,z+co*.726,.139)||!roomAt(f.c,x-si*.726,z-co*.726,.139)))continue;

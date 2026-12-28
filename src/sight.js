@@ -3,10 +3,33 @@
 // can cover cells. No gate, hedge, railing, tree card, parked cycle or
 // window cutout is approximated by an enclosing wall.
 const campusSight=(()=>{
- const W=64,H=36,depth=new Float64Array(W*H),point=new Float64Array(8);
- const ret=[],weights=new Float64Array(12);
+ const W=96,H=54,depth=new Float64Array(W*H),point=new Float64Array(8);
+ const ret=[],trimmed=[],weights=new Float64Array(12);
  const view=new T.Frustum(),pv=mat4(),halfW=W*.5,halfH=H*.5;
  let coverage=0,records=null;
+ // A block of railings or a facade can extend a long way past the screen.
+ // Preserve the original vertex order and one draw per batch. Only the
+ // ends of the submitted range can shrink, never an interior gap.
+ const faceStep=64*3;
+ function pack(out,i,x0,y0,z0,x1,y1,z1){
+  out[i]=(x0+x1)*.5;out[i+1]=(y0+y1)*.5;out[i+2]=(z0+z1)*.5;
+  out[i+3]=(x1-x0)*.5+.075;out[i+4]=(y1-y0)*.5+.075;out[i+5]=(z1-z0)*.5+.075
+ }
+ function faceBounds(geo){
+  const idx=geo.index.array,p=geo.attributes.position.array;
+  const out=new Float32Array(Math.ceil(idx.length/faceStep)*6);
+  for(let start=0,k=0;start<idx.length;start+=faceStep,k+=6){
+   let x0=Infinity,y0=Infinity,z0=Infinity,x1=-Infinity,y1=-Infinity,z1=-Infinity;
+   const end=min(idx.length,start+faceStep);
+   for(let i=start;i<end;i++){
+    const j=idx[i]*3,x=p[j],y=p[j+1],z=p[j+2];
+    x0=min(x0,x);y0=min(y0,y);z0=min(z0,z);
+    x1=max(x1,x);y1=max(y1,y);z1=max(z1,z)
+   }
+   pack(out,k,x0,y0,z0,x1,y1,z1)
+  }
+  return out
+ }
  // Include every detail mesh. An odd-sided pole and its coarser version
  // need not have identical extrema. Never retain source vertices here.
  async function prepare(checkpoint){
@@ -18,14 +41,16 @@ const campusSight=(()=>{
   }
   for(let i=0;i<savedMeshes.length;i++){
    if(checkpoint&&i%128===0)await checkpoint(i/savedMeshes.length);
-   const row=savedMeshes[i],o=row.obj;
+   const row=savedMeshes[i],o=row.obj,geo=o.geometry;
    o.userData.drawIndex=i;
    if(row.x>3800||!o.frustumCulled){items.push(null);continue}
-   const box=local(o.geometry).clone();
+   const box=local(geo).clone();
    if(row.rounded)for(const other of row.rounded)box.union(local(other));
    if(o.userData.localPatch)box.applyMatrix4(o.matrixWorld);
    let {x:x0,y:y0,z:z0}=box.min,{x:x1,y:y1,z:z1}=box.max;
    const walls=(!row.lod&&o.material===viewBoxMaterial&&!o.userData.borrowable)?[]:null;
+   const step=o.isInstancedMesh?(o.material===viewBoxMaterial?32:8):faceStep;
+   let runs=null;
    if(o.isInstancedMesh){
     // For an affine instanced transform, the absolute linear coefficients
     // map local half-extents directly to the world-aligned enclosing box.
@@ -33,6 +58,11 @@ const campusSight=(()=>{
     const rx=(x1-x0)*.5,ry=(y1-y0)*.5,rz=(z1-z0)*.5;
     x0=y0=z0=Infinity;x1=y1=z1=-Infinity;
     const v=o.instanceMatrix.array;
+    // Only fixed primitive batches. The bike pool edits transforms, and
+    // custom shaders can move a vertex beyond its original mesh bounds.
+    if(o.material.defines?.PRIMITIVE&&!o.userData.borrowable&&o.count===o.instanceMatrix.count&&o.count>=2*step)
+     runs=new Float32Array(Math.ceil(o.count/step)*6);
+    let a0=Infinity,b0=Infinity,c0=Infinity,a1=-Infinity,b1=-Infinity,c1=-Infinity,k=0;
     for(let j=0;j<v.length;j+=16){
      const x=v[j]*cx+v[j+4]*cy+v[j+8]*cz+v[j+12],
            y=v[j+1]*cx+v[j+5]*cy+v[j+9]*cz+v[j+13],
@@ -42,19 +72,28 @@ const campusSight=(()=>{
            dz=abs(v[j+2])*rx+abs(v[j+6])*ry+abs(v[j+10])*rz;
      x0=min(x0,x-dx);y0=min(y0,y-dy);z0=min(z0,z-dz);
      x1=max(x1,x+dx);y1=max(y1,y+dy);z1=max(z1,z+dz);
+     if(runs){
+      a0=min(a0,x-dx);b0=min(b0,y-dy);c0=min(c0,z-dz);
+      a1=max(a1,x+dx);b1=max(b1,y+dy);c1=max(c1,z+dz);
+      if((j+16)%(step*16)===0||j+16===v.length){
+       pack(runs,k,a0,b0,c0,a1,b1,c1);k+=6;
+       a0=b0=c0=Infinity;a1=b1=c1=-Infinity
+      }
+     }
      if(!walls||v[j+5]<2.7||abs(v[j+1])+abs(v[j+9])+abs(v[j+4])+abs(v[j+6])>1e-6)continue;
      const wx=v[j]*v[j]+v[j+2]*v[j+2],wz=v[j+8]*v[j+8]+v[j+10]*v[j+10];
      if(max(wx,wz)<4.6*4.6||min(wx,wz)<.08*.08)continue;
      const c=j+(wx>wz?0:8),d=c===j?c+8:c-8;
-     walls.push(x,y,z,v[c]*.487,v[c+2]*.487,v[j+5]*.487,v[d]*.5,v[d+2]*.5)
+     walls.push(x,y,z,v[c]*.487,v[c+2]*.487,v[j+5]*.487,v[d]*.487,v[d+2]*.487)
     }
-   }
+   }else if(o.material===solidMat&&geo.index?.count>=2*faceStep&&!geo.userData.borrowable&&!o.userData.localPatch&&
+            !row.rounded&&!row.bareCount&&!row.tile)runs=faceBounds(geo);
    // Include wind, snow on leaves, and up to half a metre of lateral
    // motion for a camera-facing twig. Allow for projection rounding too.
    const pad=row.lod===5||row.lod===7?.72:.075;
    items.push({x:(x0+x1)*.5,y:(y0+y1)*.5,z:(z0+z1)*.5,
     r:(x1-x0)*.5+pad,s:(y1-y0)*.5+pad,t:(z1-z0)*.5+pad,
-    walls:walls?.length?walls:null});
+    walls:walls?.length?walls:null,runs,step});
   }
   records=items
  }
@@ -62,9 +101,21 @@ const campusSight=(()=>{
  // from the edges. Store the farthest depth of that polygon rather than a sample.
  function stamp(x,y,z,s,t,h,u,v,p){
   const d=p[3]*x+p[7]*y+p[11]*z+p[15];
+  if(d>235||d-1.04*(abs(p[3]*s+p[11]*t)+abs(p[7]*h)+abs(p[3]*u+p[11]*v))<.8)return;
+  // Project the two inset walls towards the eye. At a corner, a single
+  // central plane would miss the entire side of a deep building.
+  const dx=camera.position.x-x,dz=camera.position.z-z;
+  const a=dx*u+dz*v>=0?1:-1;
+  face(x+a*u,y,z+a*v,s,t,h,p);
+  if(u*u+v*v>1.5){
+   const b=dx*s+dz*t>=0?1:-1;
+   face(x+b*s,y,z+b*t,u,v,h,p)
+  }
+ }
+ function face(x,y,z,s,t,h,p){
+  const d=p[3]*x+p[7]*y+p[11]*z+p[15];
   const du=p[3]*s+p[11]*t,dv=p[7]*h;
   const half=abs(du)+abs(dv);
-  if(d>235||d-1.04*half-abs(p[3]*u+p[11]*v)<.8)return;
   const back=d+half+.24;
   const a=p[0]*x+p[4]*y+p[8]*z+p[12],b=p[1]*x+p[5]*y+p[9]*z+p[13];
   const au=p[0]*s+p[8]*t,av=p[4]*h,bu=p[1]*s+p[9]*t,bv=p[5]*h;
@@ -108,11 +159,13 @@ const campusSight=(()=>{
   const near=w-dw;if(near<=.8)return false;
   const far=w+dw,A=p[0]*x+p[4]*y+p[8]*z+p[12],B=p[1]*x+p[5]*y+p[9]*z+p[13];
   const ax=abs(p[0])*r+abs(p[4])*s+abs(p[8])*t,ay=abs(p[1])*r+abs(p[5])*s+abs(p[9])*t;
-  const left=max(0,floor(halfW*(1+(A-ax)/(A-ax<0?near:far))));
-  const right=min(W-1,floor(halfW*(1+(A+ax)/(A+ax>0?near:far))));
-  const bot=max(0,floor(halfH*(1+(B-ay)/(B-ay<0?near:far))));
-  const top=min(H-1,floor(halfH*(1+(B+ay)/(B+ay>0?near:far))));
-  if(top<bot||right<left||(top-bot+1)*(right-left+1)>coverage)return false;
+  const left=floor(halfW*(1+(A-ax)/(A-ax<0?near:far)));
+  const right=floor(halfW*(1+(A+ax)/(A+ax>0?near:far)));
+  const bot=floor(halfH*(1+(B-ay)/(B-ay<0?near:far)));
+  const top=floor(halfH*(1+(B+ay)/(B+ay>0?near:far)));
+  // Keep the outermost cells. Clipping very thin, grazing triangles at
+  // the viewport boundary can change their sample coverage and depth.
+  if(left<=0||right>=W-1||bot<=0||top>=H-1||(top-bot+1)*(right-left+1)>coverage)return false;
   for(let v=bot;v<=top;v++)for(let u=left;u<=right;u++)if(depth[v*W+u]>=near)return false;
   return true
  }
@@ -123,7 +176,35 @@ const campusSight=(()=>{
   }
   return false
  }
- function filter(cam){
+ const part={x:0,y:0,z:0,r:0,s:0,t:0};
+ function clipped(a,i){
+  part.x=a[i];part.y=a[i+1];part.z=a[i+2];
+  part.r=a[i+3];part.s=a[i+4];part.t=a[i+5];
+  return outside(part,view.planes)||coverage>=10&&hidden(part,pv.elements)
+ }
+ function trim(o,b,apply){
+  const g=o.geometry,{runs,step}=b;
+  if(o.isInstancedMesh?o.count!==o.instanceMatrix.count:g.drawRange.start||g.drawRange.count!==Infinity)return true;
+  let end=runs.length;
+  while(end&&clipped(runs,end-6))end-=6;
+  if(!end)return false;
+  if(!apply)return true;
+  // WebGL2 instancing starts at zero. Indexed geometry can also skip
+  // leading triangles. Neither change uploads or reorders a GPU buffer.
+  if(o.isInstancedMesh){
+   if(end===runs.length)return true;
+   o.count=end/6*step
+  }else{
+   let first=0;
+   while(first<end-6&&clipped(runs,first))first+=6;
+   if(!first&&end===runs.length)return true;
+   const start=first/6*step;
+   g.setDrawRange(start,min(g.index.count,end/6*step)-start)
+  }
+  trimmed.push(o);
+  return true
+ }
+ function filter(cam,apply=false){
   const list=staticStage.children;
   if(indoor||!records||records.length!==savedMeshes.length)return list;
   view.setFromProjectionMatrix(pv.multiplyMatrices(cam.projectionMatrix,cam.matrixWorldInverse));
@@ -148,21 +229,29 @@ const campusSight=(()=>{
    }
    ret[n++]=o
   }
-  if(coverage>=10){
-   let k=0;
-   for(let i=0;i<n;i++){
-    const o=ret[i],b=records[o.userData.drawIndex];
-    if(!b||!hidden(b,p))ret[k++]=o
-   }
-   n=k
+  let k=0;
+  for(let i=0;i<n;i++){
+   const o=ret[i],b=records[o.userData.drawIndex];
+   if(b&&coverage>=10&&hidden(b,p))continue;
+   if(b?.runs&&!trim(o,b,apply))continue;
+   ret[k++]=o
   }
-  ret.length=n;
+  ret.length=k;
   return ret
  }
  function draw(cam=camera){
   const old=staticStage.children;
-  staticStage.children=filter(cam);
-  try{renderer.render(scene,cam)}finally{staticStage.children=old}
+  try{
+   staticStage.children=filter(cam,true);
+   renderer.render(scene,cam)
+  }finally{
+   staticStage.children=old;
+   for(const o of trimmed){
+    if(o.isInstancedMesh)o.count=o.instanceMatrix.count;
+    else o.geometry.setDrawRange(0,Infinity)
+   }
+   trimmed.length=0
+  }
  }
  return {prepare,filter,draw}
 })();
