@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import base64
 import gzip
 import json
 import os
@@ -25,7 +26,7 @@ from network_world import ROOT, SAMPLE, room, server
 from network_soak import Client, open_all, wait
 
 
-async def cache(browser, file):
+async def cache(context, file):
     with server(file) as h:
         seen=[]
 
@@ -38,17 +39,32 @@ async def cache(browser, file):
         h.RequestHandlerClass=Observe
         # Request routing disables Chromium's disk and memory caches. Observe
         # the loopback host directly rather than mocking or intercepting GETs.
-        page=await browser.new_page(java_script_enabled=False)
+        page=await context.new_page()
+        # The single-file game is larger than Chromium's default inspector
+        # response buffer. Keep both documents in a dedicated observer;
+        # never change the HTTP cache or make an extra request for the body.
+        network=await page.context.new_cdp_session(page)
+        size=max(2*len(h.page),2**20)
+        await network.send("Network.enable",dict(maxResourceBufferSize=size,maxTotalBufferSize=3*size))
+        documents=[]
+        def observed(event):
+            if event["type"]=="Document" and event["response"]["url"]==h.url:
+                documents.append(event["requestId"])
+        network.on("Network.responseReceived",observed)
+        async def document(index):
+            assert len(documents)==index+1 and len(set(documents))==len(documents)
+            result=await network.send("Network.getResponseBody",dict(requestId=documents[index]))
+            return base64.b64decode(result["body"]) if result["base64Encoded"] else result["body"].encode()
         external=[]
         page.on("request",lambda r:external.append(True) if not r.url.startswith((h.url,"data:","blob:","about:")) else None)
         try:
             first=await page.goto(h.url,timeout=60000)
             assert first.status==200 and first.headers.get("content-encoding")=="gzip"
             etag=first.headers["etag"]
-            assert (await first.body())==h.page
+            assert (await document(0))==h.page
             await page.goto("about:blank")
             second=await page.goto(h.url,timeout=60000)
-            assert second.headers["etag"]==etag and (await second.body())==h.page
+            assert second.headers["etag"]==etag and (await document(1))==h.page
             assert seen==[(200,False),(304,True)],seen
             assert not external and not h.peers
             old=len(gzip.compress(h.page, compresslevel=1, mtime=0))
@@ -167,11 +183,20 @@ async def run(opt):
         else:
             file.write_text("<!doctype html><html><head></head><body>云游大工</body></html>",encoding="utf-8")
         async with async_playwright() as pw:
-            browser=await pw.chromium.launch(executable_path=exe,headless=True,args=[
+            options=dict(executable_path=exe,headless=True,args=[
                 "--disable-gpu","--disable-background-networking","--disable-sync","--no-first-run",
                 "--no-proxy-server","--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1"])
+            # A normal disk cache can store the full game. An incognito
+            # context can evict it before the second visit. This test profile
+            # is isolated and removed with the rest of the temporary files.
+            context=await pw.chromium.launch_persistent_context(
+                Path(temp)/"profile",java_script_enabled=False,**options)
             try:
-                await cache(browser,file)
+                await cache(context,file)
+            finally:
+                await context.close()
+            browser=await pw.chromium.launch(**options)
+            try:
                 await idle(browser,file,opt.clients,22)
             finally:
                 await browser.close()

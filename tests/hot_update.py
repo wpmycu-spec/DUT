@@ -242,7 +242,16 @@ async def scenario(folder, old, candidate, origin):
                 assert db.stat().st_ino == identity and not ws.closed
                 print("PASS  original link, cookie, invites, offline hash, headers, gzip, HEAD, lite, WebSocket")
                 await sync()
-                assert (await cli("rollback"))["sha256"] == base_hash
+                history = dbdir / "html-releases"
+                for item in [history, history / (base_hash+".html"), history/"previous.json"]:
+                    info = item.stat()
+                    assert info.st_mode & 0o777 == (0o700 if item.is_dir() else 0o600)
+                    assert (info.st_uid,info.st_gid) == (link.stat().st_uid, link.stat().st_gid)
+                rollback = ["rollback", "--from-sha256", new_hash, "--to-sha256", base_hash]
+                await cli("rollback", ok=False)
+                assert (await cli(*rollback))["sha256"] == base_hash
+                await cli(*rollback, ok=False)
+                assert baseline.read_bytes()==old.read_bytes()
                 assert (await read(up + "/"))[0] == gateway
                 assert await activate_cookie() == h["Cookie"] and link.read_bytes() == original_link
                 await sync()

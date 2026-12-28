@@ -54,7 +54,8 @@ def run(folder,old,new,source):
     with socket.socket() as sock:
         sock.bind(('127.0.0.1',0))
         port=sock.getsockname()[1]
-    cmd=[sys.executable,'-B','one_world.py','--origin',example,'--port',str(port),'--data','../private data']
+    # The gateway normalizes HTTPS, its default port, and a trailing slash.
+    cmd=[sys.executable,'-B','one_world.py','--origin',example.upper()+':443/','--port',str(port),'--data','../private data']
     process=subprocess.Popen(cmd,cwd=app,stdout=subprocess.DEVNULL,stderr=subprocess.PIPE)
     try:
         link=data/'link.txt'

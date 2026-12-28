@@ -108,7 +108,8 @@ def gateway():
             if len(indices)!=1: continue
             i=indices[0]
             options=parser.parse_args(args[i+1:])
-            if not options.data or options.temporary or options.origin!=origin: continue
+            canonical={origin,origin+'/',origin+':443',origin+':443/'}
+            if not options.data or options.temporary or (options.origin or '').lower() not in canonical: continue
             cwd=proc.joinpath('cwd').resolve(strict=True)
             app=(cwd/args[i]).resolve(strict=True).parent
             data=(cwd/options.data).resolve(strict=True)

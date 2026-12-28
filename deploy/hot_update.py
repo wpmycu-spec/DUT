@@ -207,8 +207,7 @@ class Gateway:
             p = json.loads(read(self.pointer, 1024))
             require(p["current"] == version and SHA.fullmatch(p["previous"]),
                     "回滚记录不属于当前版本")
-            require((not args.from_sha256 or version == args.from_sha256)
-                    and (not args.to_sha256 or p["previous"] == args.to_sha256),
+            require(version == args.from_sha256 and p["previous"] == args.to_sha256,
                     "回滚版本与当前发布包不符，未覆盖页面")
             approved = p["previous"]
             target = read(self.history / (approved + ".html"))
@@ -220,10 +219,22 @@ class Gateway:
         if current == target:
             self.pin_current()
             return {**before, "pinned": True}
-        self.history.mkdir(mode=0o700, exist_ok=True)
+        # SSH can be running as root, while local rollback normally uses
+        # the service account. Keep the rollback chain readable by both.
+        service = (self.data / "link.txt").stat()
+        if not self.history.exists():
+            self.history.mkdir(mode=0o700)
+            with directory(self.history) as fd:
+                os.fchown(fd, service.st_uid, service.st_gid)
+                os.fchmod(fd, 0o700)
+                os.fsync(fd)
+        with directory(self.history) as fd:
+            info = os.fstat(fd)
+            require(info.st_uid == service.st_uid and info.st_mode & 0o777 == 0o700,
+                    "请核实备份目录仅由网关服务账户访问")
         backup = self.history / (before["sha256"] + ".html")
         if not backup.exists():
-            atomic(backup, current, new=True)
+            atomic(backup, current, owner=service, new=True)
         require(read(backup) == current, "原版备份校验失败")
         self.pin_current()
         require(read(self.file) == current and self.links(), "发布前文件发生变化")
@@ -233,7 +244,7 @@ class Gateway:
             after = self.check(target)
             require(after["pinned"] and after["offline"] == before["offline"], "固定邀请或离线能力变化")
             pointer = {"current": approved, "previous": before["sha256"]}
-            atomic(self.pointer, json.dumps(pointer).encode("ascii"))
+            atomic(self.pointer, json.dumps(pointer).encode("ascii"), owner=service)
             return {**after, "previous": before["sha256"]}
         except (Exception, KeyboardInterrupt):
             # Never overwrite an independent operator's subsequent deployment.
@@ -261,8 +272,8 @@ def main():
     publish.add_argument("--sha256", required=True)
     publish.add_argument("--from-sha256", required=True)
     rollback = actions.add_parser("rollback")
-    rollback.add_argument("--from-sha256", help="Only roll back this exact candidate")
-    rollback.add_argument("--to-sha256", help="Only restore this exact known version")
+    rollback.add_argument("--from-sha256", required=True, help="Only roll back this exact candidate")
+    rollback.add_argument("--to-sha256", required=True, help="Only restore this exact known version")
     args = parser.parse_args()
     require(1024 <= args.port <= 65535, "网关端口无效")
     with directory(args.data) as fd:

@@ -202,7 +202,7 @@ def console(room, read=input, show=print, launch=_open):
             show("\n局域网私有邀请，请复制含房间码的完整链接。重开房间需重新分享。")
         show(room.url)
         if room.public_world:
-            show("入校时默认加入「主世界」，公开游戏名片和活动。入校前可切换为「单人漫游」。")
+            show("入校时默认加入「主世界」，公开玉兰卡和活动。入校前可切换为「单人漫游」。")
         else:
             show("私有邀请需在「同学在线」选择「加入房间」。")
         if demo:
