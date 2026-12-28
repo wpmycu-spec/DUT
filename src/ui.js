@@ -94,6 +94,7 @@ function guardVoice(key,offset=0){
 }
 function playConcert(on){
  inConcert=on;
+ if(activeScene==='walk')tickSounds();
  if(!on){if(concert)concert.pause();concert=null;return}
  soundscape.hush();
  if(!CAMPUS_VOICE.lake)return;
@@ -124,6 +125,8 @@ function tickSounds(){
  if(!freeWalkMusic())soundscape.hush();
  const p=walker;
  soundscape.update({x:p.x,z:p.z,yaw:p.yaw,floor:p.floor,
+  walkMusic:profile.walkMusic&&!indoor&&!panelKey&&!creator&&!inConcert&&!calling&&
+    (!mode||mode.kind==='bus')&&!modulesUI.events?.playing(),
   traffic:!mode&&!indoor&&!panelKey&&!inConcert&&!p.fly?B.traffic?.nearby:null,
   speed:mode?.kind==='bus'?mode.sample?.speed||0:panelKey?0:p.speed,
   night,indoor,ride:mode?.kind==='bus',season,bike:p.bike,standing:p.grounded&&!p.fly})

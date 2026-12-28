@@ -66,7 +66,7 @@ function switchRow(k,note,description='',val=profile[k],cmd='togglePref'){
 const preferenceNames={
  controls:'操作',visual:'画面',audio:'声音',help:'按键',save:'存档与说明'
 };
-const preferenceKeys=['fullRide','invert','still','audio','autoQuality','showTags','showCompass','showTips','showLandmarks','subtitles','lens','shadows','reflections','meadows','chatBanners','dynamicLook','rawLook','toggleRun','showReticle','boolLeft','statsView'];
+const preferenceKeys=['fullRide','invert','still','audio','walkMusic','autoQuality','showTags','showCompass','showTips','showLandmarks','subtitles','lens','shadows','reflections','meadows','chatBanners','dynamicLook','rawLook','toggleRun','showReticle','boolLeft','statsView'];
 function graphicsStartup(){
  const local=devicePreferences(),changed=local.aa!==deviceBoot.aa||local.maps!==deviceBoot.maps;
  const pretty=['省内存','标准','高清'];
@@ -130,7 +130,7 @@ function settingsPage(){
    <p>菜单、建角和后台会暂停校园绘制。帧率以实际游玩时为准。</p></div>${testMarkup()}${graphicsStartup()}`
  }else if(tab==='audio'){
   html+=`<div class="chapter spread"><h3>校园声场</h3>${btn('resetPrefs','恢复声音默认值','restart','hollow small','audio')}</div><div class="tile pref-stack">
-  ${switchRow('audio','开启声音')+['volWorld','volFX','volVoice','volMusic'].map(settingRange).join('')+switchRow('subtitles','报到过场字幕')+settingRange('subtitleSize')}</div>
+  ${switchRow('audio','开启声音')+switchRow('walkMusic','漫游配乐《凌水午后》')+['volWorld','volFX','volVoice','volMusic'].map(settingRange).join('')+switchRow('subtitles','报到过场字幕')+settingRange('subtitleSize')}</div>
   <div class="row wrap chapter">${btn('testVolume','试听车铃','bell','minor small','bell')}${btn('testVolume','试听门卫欢迎语','chat','hollow small','welcome')}</div>
   <p class="muted">如果浏览器或手机正在静音，请同时检查系统媒体音量。</p>`
  }else if(tab==='help'){
@@ -167,7 +167,7 @@ function setDial(el){
  if(k==='scale'||k==='distance'||k==='crowd')queueQuality();
 }
 function resetPrefs(tab){
- const d=firstSave(),ids=tab==='controls'?['sensitivity','touchSensitivity','pace','fov',...Object.keys(extraControls),'invert','still','boolLeft','showTags','showTips','showCompass','showReticle','showLandmarks','chatBanners','dynamicLook','rawLook','toggleRun']:tab==='visual'?['autoQuality','quality','scale','distance','crowd','frames','goalFPS','shadowLimit','reflectionLimit','lens','reflections','shadows','meadows','statsView']:['audio','volWorld','volFX','volVoice','volMusic','subtitles','subtitleSize'];
+ const d=firstSave(),ids=tab==='controls'?['sensitivity','touchSensitivity','pace','fov',...Object.keys(extraControls),'invert','still','boolLeft','showTags','showTips','showCompass','showReticle','showLandmarks','chatBanners','dynamicLook','rawLook','toggleRun']:tab==='visual'?['autoQuality','quality','scale','distance','crowd','frames','goalFPS','shadowLimit','reflectionLimit','lens','reflections','shadows','meadows','statsView']:['audio','walkMusic','volWorld','volFX','volVoice','volMusic','subtitles','subtitleSize'];
  for(let k of ids)profile[k]=d[k];
  if(tab==='controls'){profile.tipRead=[];sprintLock=false}
  if(tab==='audio')setSound(profile.audio);

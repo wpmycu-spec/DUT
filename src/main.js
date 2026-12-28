@@ -139,7 +139,8 @@ function dispatch(cmd,v='',el=null){
   }
   if(cmd==='ride')beginEntry('ride');
   if(cmd==='enterGate')beginEntry('gate');
-  if(cmd==='startNow')beginEntry(gateEntryRequested?'gate':profile.arrived?'resume':'fresh');
+  if(cmd==='startNow'&&isNewArrival())return unseal();
+  if(cmd==='startNow'||cmd==='skipIntro')beginEntry(gateEntryRequested?'gate':profile.arrived?'resume':'fresh');
   if(cmd==='joinMode'&&net.worldAvailable()){
    joinCampus=!joinCampus;paintEntry();if(finished)introProgress(1,entryText());
    toast(joinCampus?'入校自动加入主世界，其他同学可看到你的玉兰卡和活动。':'已选单人漫游。入校后可从「同学在线」加入主世界。','people',4200);

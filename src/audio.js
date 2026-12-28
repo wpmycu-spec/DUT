@@ -323,6 +323,7 @@ function createAmbience() {
     state = {};
     if (!active) return;
     active.cueAt = 0;
+    active.walkAfter = active.ctx.currentTime + (resume ? 0 : natural ? 1.3 : 3.7);
     if (film) pauseVoices(active);
     if (suspended) active.score.stop();
     if (natural || resume || away || document.hidden || !musicGain) active.score.stop(natural ? 1.37 : .22);
@@ -336,11 +337,42 @@ function createAmbience() {
     if (heard.has(key)) return;
     const part = campusInterlude(id, dark);
     if (!part) return;
+    active.walkAfter = active.ctx.currentTime + 8;
+    syncWalkMusic(active);
     active.score.start('interlude', 0, 0, part);
     heard.add(key);
     nextInterlude = elapsed + 180;
   }
   function hush() { active?.score.hush(); }
+  // Decode only when the first outdoor walk actually needs the loop. It
+  // shares the score's voice ducking, master mute and suspended tab clock.
+  function syncWalkMusic(g) {
+    const t = g.ctx.currentTime;
+    const on = !!(state.walkMusic && musicGain && t >= g.walkAfter);
+    if (g.walkLevel) {
+      if (g.walkOn !== on) {
+        g.walkOn = on;
+        g.walkLevel.gain.setTargetAtTime(on ? .34 : 0, t, on ? .46 : .065);
+      }
+      return;
+    }
+    if (!on || g.walkRequested || !g.ctx.decodeAudioData) return;
+    g.walkRequested = true;
+    if (typeof CAMPUS_VOICE === 'undefined' || !CAMPUS_VOICE.walk) return;
+    const raw = atob(CAMPUS_VOICE.walk.split(',')[1]);
+    const bytes = new Uint8Array(raw.length);
+    for (let i = 0; i < raw.length; i++) bytes[i] = raw.charCodeAt(i);
+    g.ctx.decodeAudioData(bytes.buffer).then(buffer => {
+      if (g.stopping || active !== g) return;
+      const src = g.walkSource = g.ctx.createBufferSource();
+      const level = g.walkLevel = g.ctx.createGain();
+      src.buffer = buffer; src.loop = true;
+      level.gain.value = 0;
+      src.connect(level); level.connect(g.music);
+      src.start();
+      syncWalkMusic(g);
+    }).catch(() => { /* MP3 decoding is optional. Keep the ambient and entry audio. */ });
+  }
   // The car is still moving during the photograph. The second group of
   // cues follows the extra 31 seconds of uninterrupted driving in the long cut.
   const cabinCues = [[9.38,'camera'], [14.87,'turn'], [15.63,'turn'], [16.39,'turn'],
@@ -451,7 +483,7 @@ function createAmbience() {
     const t = ctx.currentTime;
     const g = {
       ctx, bus, master, rumbleCut, limit, ambience, effects, music, talkover,
-      score:createEntryScore(ctx,music), cueAt:0, nextWheel:0, voices: new Set(), next: Object.create(null),
+      score:createEntryScore(ctx,music), cueAt:0, nextWheel:0, walkAfter:0, voices: new Set(), next: Object.create(null),
       beds: {
         air: layer(86, 420, .829), leaves: layer(968, 3473, 1.207),
         creek: layer(417, 2359, .919), mist: layer(1585, 5786, .735),
@@ -570,6 +602,7 @@ function createAmbience() {
     const luggage = state.film && !ride && speed > .82 && state.clock >= 41.29 + extra;
     if (state.film) syncFilm(g, state.clock, extra);
     else if (state.letter && musicGain) g.score.start('letter');
+    syncWalkMusic(g);
     if (t - g.lastMix >= .08 || g.car && !state.traffic) {
       g.lastMix = t;
       passing(g,t,x,z);
@@ -684,6 +717,9 @@ function createAmbience() {
     const finish = () => {
       pauseVoices(g);
       forgetCar(g);
+      if (g.walkSource) {
+        g.walkSource.stop(); g.walkSource.disconnect(); g.walkLevel.disconnect();
+      }
       for (const b of Object.values(g.beds)) {
         try { b.src.stop(); } catch (_) {}
         b.src.disconnect(); b.hp.disconnect(); b.lp.disconnect(); b.gain.disconnect();
@@ -746,6 +782,7 @@ function createAmbience() {
     active.ambience.gain.setTargetAtTime(worldGain,t,.034);
     active.effects.gain.setTargetAtTime(effectsGain,t,.021);
     active.music.gain.setTargetAtTime(musicGain,t,.034);
+    syncWalkMusic(active);
     voice(speaking);
     if (!musicGain) active.score.stop(.136);
     else if (quiet) update(state);

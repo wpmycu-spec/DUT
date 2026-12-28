@@ -391,14 +391,21 @@ function arrive(resume=false){
 }
 
 const gateEntryRequested=new URLSearchParams(location.search).get('start')==='gate';
+function isNewArrival(){return !profile.arrived&&!gateEntryRequested}
 function paintEntry(){
  paintRideKey();
- const p=profile;
+ const p=profile,first=isNewArrival(),letter=dom('unseal'),walk=dom('fastStart');
+ // Keep the primary action first for touch, keyboard and screen readers.
+ const primary=first?letter:walk;
+ if(primary.parentElement.firstElementChild!==primary)primary.parentElement.prepend(primary);
+ letter.dataset.act='unseal';
+ walk.dataset.act=first?'skipIntro':'startNow';
  const resume=p.arrived&&!gateEntryRequested&&p.last;
- put('roamLabel',resume?'继续漫游':'开始漫游');
- dom('fastStart').title=resume?'回到上次的位置':'从西南门外步行入校';
+ put('openLabel',p.arrived?'重温报到':'新生报到');
+ put('roamLabel',first?'跳过剧情':resume?'继续漫游':'开始漫游');
+ walk.title=first?'跳过报到剧情，从西南门外步行入校':resume?'回到上次的位置':'从西南门外步行入校';
  dom('enterGate').hidden=!p.arrived||gateEntryRequested;
- dom('unseal').title=p.opened?'重读通知书，乘车入校':'拆开通知书，乘车入校';
+ letter.title=p.opened?'重读通知书，乘车入校':'拆开通知书，乘车入校';
  const b=dom('joinMode');b.hidden=!net.worldAvailable();
  if(!b.hidden){
   b.innerHTML=ico(joinCampus?'people':'person',18)+(joinCampus?'主世界':'单人漫游');

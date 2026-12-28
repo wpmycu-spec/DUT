@@ -27,6 +27,8 @@ https://github.com/ruihong1109-ctrl/DUT-Modeling
 
 《九月的回信》为本项目原创配乐，由 Web Audio 在本地演奏。新增的拆信、到校和「听见凌水」讲解词由本项目编写，采用 Kokoro v1.1-zh 通过 sherpa-onnx 离线合成。游戏只含合成音频，不含语音模型。
 
+漫游配乐《凌水午后》（`assets/audio/walk.mp3`）使用 OpenAI Sound 为本项目生成，剪辑并交叉淡化为 84 秒循环。游戏在本地解码播放。
+
 https://huggingface.co/hexgrad/Kokoro-82M-v1.1-zh
 https://github.com/k2-fsa/sherpa-onnx
 

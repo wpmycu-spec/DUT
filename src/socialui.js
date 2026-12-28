@@ -133,9 +133,11 @@ function renderChatDock(){
  put('chatVerb',s.invisible?'查看':'聊天');
  const rows=profile.chatBanners?channelMessages().slice(-3):[];
  const latest=rows.pop(),line=dom('chatLine');
+ const rowClass=c=>c?.own?'chat-summary own':'chat-summary';
  const summary=c=>'<b>'+esc(c.own?'我':c.name)+'</b><span>'+esc(c.text)+'</span>';
- dom('chatRecent').innerHTML=rows.map(c=>'<span class="chat-summary">'+summary(c)+'</span>').join('');
+ dom('chatRecent').innerHTML=rows.map(c=>'<span class="'+rowClass(c)+'">'+summary(c)+'</span>').join('');
  line.hidden=!latest;
+ line.className=rowClass(latest);
  line.innerHTML=latest?summary(latest):''
 }
 function receiveMessage(c){
@@ -182,6 +184,7 @@ function openChat(){
  freeMouse.release();closePage();releaseMotion();dom('chatLine').hidden=true;
  nowChatting=true;dom('chatBox').hidden=false;dom('hud').classList.add('typing');
  const s=net.social();
+ put('chatHeading',dom('chatScope').textContent);
  put('chatOnline',displayOnlineCount(net.status(),s)+' 人在线');
  put('chatNote',s.invisible?'隐身中，只能阅读消息。':indoor==='dorm'?'只发给同一间寝室的人。':s.split?'本线公开 · 每条最多 120 字':'全校公开 · 请勿发送个人隐私');
  dom('say').disabled=dom('chatForm').querySelector('button').disabled=!!s.invisible;showChatLog(true);

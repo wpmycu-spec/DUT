@@ -84,8 +84,7 @@
     <div class="subTitle"><i></i>凌水校区<span>LINGSHUI CAMPUS　·　HD 10.1</span><i></i></div>
    </div>
    <div class="entryPoints">
-    <button id="fastStart" data-act="startNow" title="从西南门出发"><span data-icon="compass" class="wayCompass" aria-hidden="true"></span><span id="roamLabel">开始漫游</span></button>
-    <button id="unseal" data-act="unseal">
+    <button id="unseal" data-act="startNow" title="拆开通知书，乘车入校">
      <span id="mail" aria-hidden="true">
       <svg viewBox="0 0 44 32" fill="none">
        <rect x="1" y="1" width="42" height="30" rx="2.5" fill="#af352b" stroke="#ffd5a0" stroke-width="1.5"/>
@@ -96,6 +95,7 @@
      </span>
      <span id="openLabel">新生报到</span>
     </button>
+    <button id="fastStart" data-act="skipIntro" title="跳过报到剧情，从西南门外步行入校"><span data-icon="compass" class="wayCompass" aria-hidden="true"></span><span id="roamLabel">跳过剧情</span></button>
     <button id="enterGate" data-act="enterGate" hidden><span data-icon="pin"></span>回到西南门</button>
    </div>
   </div>
@@ -170,7 +170,12 @@
  <span id="chatRecent"></span>
  <span id="chatLine" class="chat-summary" hidden></span>
 </button>
-<div id="chatBox" hidden><div class="chat-head"><strong>同学频道</strong><span id="chatOnline"></span><button class="cross" data-act="chatClose" title="收起聊天" data-icon="x"></button></div><div id="chatHistory" role="log" aria-live="polite"></div><form id="chatForm"><input id="say" autocomplete="off" maxlength="240" aria-label="聊天消息" placeholder="和房间里的同学打个招呼…"><button class="primary small">发送</button></form><div id="chatNote"></div></div>
+<section id="chatBox" aria-labelledby="chatHeading" hidden>
+ <div class="chat-head"><strong id="chatHeading">同学频道</strong><span id="chatOnline"></span><button class="cross" data-act="chatClose" aria-label="收起聊天" title="收起聊天" data-icon="x"></button></div>
+ <div id="chatHistory" role="log" aria-live="polite"></div>
+ <form id="chatForm"><input id="say" autocomplete="off" maxlength="240" aria-label="聊天消息" placeholder="和同学打个招呼…"><button class="primary small">发送</button></form>
+ <div id="chatNote"></div>
+</section>
 <div id="panel" role="dialog" aria-modal="true" aria-label="校园手册" hidden>
  <section id="book" tabindex="-1"><nav id="tabs"></nav><main id="page"></main><button class="cross" data-act="close" title="关闭 Esc" aria-label="关闭窗口" data-icon="x"></button></section>
 </div>
@@ -200,9 +205,9 @@
  const label=document.getElementById('loadingText'),menu=document.getElementById('parcel');
  const queue=e=>{
   const action=e.target.closest('[data-act]')?.dataset.act;
-  if(action!=='unseal'&&action!=='startNow')return;
+  if(action!=='skipIntro'&&action!=='startNow')return;
   queued=action;
-  label.textContent=action==='unseal'?'文件就绪后会自动拆信':'文件就绪后会自动进入';
+  label.textContent=action==='skipIntro'?'文件就绪后会跳过剧情':'文件就绪后会自动进入';
  };
  menu.addEventListener('click',queue);
  const slow=setTimeout(()=>{

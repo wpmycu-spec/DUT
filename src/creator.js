@@ -160,6 +160,7 @@ function openCreator(method='edit'){
  // A new arrival at the gate starts dressed for the selected season.
  // Registration and existing wardrobes keep their exact saved preferences.
  const winter=(method==='fresh'||method==='gate')&&!profile.enrolled;
+ const initialRole=profile.role||(!editing&&!profile.enrolled?'准大一新生':'');
  if(winter&&!profile.look)creator.look=styleWith(creator.look,'outfit',2);
  const box=dom('atelier');box.classList.toggle('winter',winter);box.hidden=false;
  const title=card?'编辑玉兰卡':editing?'更换装扮':'创建你的角色';
@@ -179,7 +180,7 @@ function openCreator(method='edit'){
    <h2>${title}</h2></header>
    <div class="idLine">
     <label>昵称<input id="nick" value="${esc(profile.name)}" placeholder="取个昵称" maxlength="16" required autocomplete="nickname"></label>
-    <label>身份<select id="role"><option value="">选填</option>${enrolmentRoles.map(m=>'<option'+(m===profile.role?' selected':'')+'>'+m+'</option>').join('')}</select></label>
+    <label>身份<select id="role"><option value="">选填</option>${enrolmentRoles.map(m=>'<option'+(m===initialRole?' selected':'')+'>'+m+'</option>').join('')}</select></label>
     ${method==='ride'?'<button id="returnVoice" data-act="returnVoice">'+ico('learn',17)+'<span></span></button>':''}
    </div>
    <div class="lookTabs" aria-label="装扮与档案">
