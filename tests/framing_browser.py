@@ -85,6 +85,7 @@ def challenge(browser, address, phone, args):
             p.keyboard.press('p')
         else:
             activate('.lc-shutter')
+        p.wait_for_function('!probe.exposing')
         if not p.evaluate('!!probe.m.review'):
             capture('unexpected')
             raise AssertionError((device, expected, errors, p.evaluate('probe.offsets()'), p.locator('#messages').text_content()))

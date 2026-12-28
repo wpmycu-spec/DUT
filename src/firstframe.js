@@ -71,7 +71,7 @@ const firstFrame=(()=>{
   if(id!==serial||gl.isContextLost())throw Error('WebGL 2 中断')
  }
  function submitted(){
-  if(!enabled||!ready||busy||pending.length>=1||document.hidden)return;
+  if(!enabled||!ready||busy||pending.length>=1||document.hidden||metrics.exposing)return;
   const fence=gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE,0);
   if(fence){pending.push(fence);pendingSince=performance.now()}
  }

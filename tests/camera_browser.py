@@ -53,6 +53,7 @@ window.probe={
  net,joinPhoto,replyInvite,inviteFriend,camera:cameraUI,placeWalker,profile,
  startCamera,resetActivity,openPage,closePage,moveTo,dispatch,visitKitty,
  dorm:(key,value)=>roomiesUI.action('dorm-'+key,value),
+ get exposing(){return metrics.exposing},
  get m(){return mode},get current(){return panelKey},
  get framing(){return [mode.spot,...net.peers()].map(p=>({
   room:p.room,x:p.x,y:p.y,z:p.z,action:p.action,ndc:V3(p.x,p.y+1.025,p.z).project(camera).toArray()
@@ -121,6 +122,8 @@ def click(p, cmd, value=None):
     if value is not None:
         sel += f'[data-val="{value}"]'
     p.locator(sel).first.click()
+    if cmd == 'snap':
+        p.wait_for_function('!probe.exposing')
 
 
 def frame(p, name='', captures=None):
@@ -299,6 +302,18 @@ def together(p,q,host=None):
     click(p,'theme','fun')
     click(p,'snap')
     assert p.evaluate('probe.profile.group===1')
+    # Verify the original 3D frame, before a caption or paper can cover
+    # a blank readback. It should still be a full-resolution local JPEG.
+    assert p.evaluate("""async()=>{
+      const img=new Image();
+      img.src=probe.camera.frameById(probe.m.review);
+      await img.decode();
+      const g=document.createElement('canvas').getContext('2d');
+      g.drawImage(img,0,0,64,36);
+      const channel=g.getImageData(0,0,64,36).data.filter((v,i)=>i%4===1);
+      return img.naturalWidth>=1440 && img.src.startsWith('data:image/jpeg;') &&
+        Math.max(...channel)-Math.min(...channel)>12;
+    }""")
     assert not q.locator('#lc-invite').count()
     p.fill('#lc-caption','这是私人题字')
     with p.expect_request(lambda r:'/act?' in r.url and 'posePhoto' in (r.post_data or '')) as request:
@@ -362,12 +377,14 @@ def dorm_portrait(p,q):
                         arg=q.evaluate('probe.m.spot'))
     count = p.evaluate('probe.profile.group')
     p.evaluate("probe.dorm('snap')")
+    p.wait_for_function("!probe.exposing")
     assert p.evaluate('probe.profile.group')==count+1,p.evaluate('[probe.current,probe.m.shot,probe.profile.photographs,probe.profile.portraits,probe.profile.group,probe.framing]')
     p.evaluate("probe.openPage('album')")
     click(p,'open')
     assert '坐在一起' in p.input_value('#lc-caption')
     p.evaluate("probe.closePage();probe.dorm('camera')")
     p.evaluate("probe.dorm('snap')")
+    p.wait_for_function("!probe.exposing")
     assert p.evaluate('probe.profile.group')==count+1
     print('PASS  dorm group portrait, seat change, local caption and no credit for a desk shot',flush=True)
 

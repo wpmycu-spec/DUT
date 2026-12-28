@@ -29,6 +29,7 @@ def play(p, touch, errors, out, webgl, stride=0):
     def act(cmd, val=''):
         if webgl and cmd=='snap':
             js('testDraw=true;try{dispatch("snap")}finally{testDraw=false}')
+            p.wait_for_function("sessionEval('!metrics.exposing')", timeout=120000)
             check('!renderer.getContext().isContextLost()&&renderer.getContext().getError()===0')
             # An empty backbuffer would also produce a valid JPEG. Inspect the
             # real photo in the review pane before allowing the task to pass.

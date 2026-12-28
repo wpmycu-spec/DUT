@@ -87,9 +87,27 @@ def run(p, errors):
     check("trace.join()==='paint,clear,paint'")
     print('PASS  Paused film, rapid resizing, first walk frame and reading view retain colour', flush=True)
     js("startCamera(true);tickTest(1,50);trace.length=0;cameraUI.snap();void 0")
+    p.wait_for_function("sessionEval('!metrics.exposing')", timeout=120000)
     check("mode.review&&trace.join()==='clear,paint'")
     js("dispatch('album-back');tickTest(1,50);void 0")
     check("trace.join()==='clear,paint,clear,paint'")
+    if js("!!renderer.calibration"):
+        # Hold a fence until the user cancels. Repeated shutter presses
+        # cannot earn a photograph or replace an in-flight frame.
+        js("""window.previewContext=renderer.getContext;
+          window.shutterCount=profile.photographs;window.fences=0;
+          renderer.getContext=()=>({...previewContext(),TIMEOUT_EXPIRED:3,
+            fenceSync(){fences++;return {}},clientWaitSync:()=>3,flush(){},deleteSync(){fences--}});
+          trace.length=0;cameraUI.snap();cameraUI.snap();tickTest(8,50);void 0""")
+        p.wait_for_selector("#photoWait[open]")
+        check("metrics.exposing&&fences===1&&trace.join()==='clear,paint'")
+        p.locator("#photoWait button").click()
+        p.wait_for_function("sessionEval('!metrics.exposing')")
+        check("!mode.review&&profile.photographs===shutterCount&&fences===0")
+        js("renderer.getContext=previewContext;cameraUI.snap();void 0")
+        check("mode.review&&profile.photographs===shutterCount+1")
+        js("dispatch('album-back');tickTest(1,50);void 0")
+        print('PASS  Slow shutter, cancel, released fence, no duplicate credit and retake', flush=True)
     js('trace.length=0;resetActivity();void 0')
     check("trace.length===0")
     js('tickTest(1,50)')

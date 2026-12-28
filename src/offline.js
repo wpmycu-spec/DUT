@@ -95,7 +95,6 @@ const campusCopy=(()=>{
     if(icon)badge=URL.createObjectURL(await icon.blob())
    }
   }
-  if(initial&&!away)campusInstall.init('public',draw)
  }
  function valid(response,i,rev){
   const h=response.headers;
@@ -257,8 +256,14 @@ const campusCopy=(()=>{
   version=parts[1];size=(Number(parts[2])/1e6).toFixed(1);digests=parts.slice(3);started=true;
   const nav=performance.getEntriesByType?.('navigation')?.[0];
   if(navigator.onLine===false||nav?.deliveryType==='cache-storage')offlineStart();
+  let enableInstall;
   try{
    if(!sw()||!window.caches||!window.crypto?.subtle)throw Error();
+   // Chromium inspects a second navigation during installation. Its
+   // manifest must be present by load, before any async cache lookups.
+   const controller=sw().controller;
+   if(!away&&(!controller||controller.scriptURL===script))
+    enableInstall=campusInstall.init('public',draw,!!controller)
   }catch(_){
    blocked=true;issue='本浏览器暂不支持离线副本。请用最新版浏览器的普通窗口打开。';
    if(!away)campusInstall.init('public',draw);return
@@ -269,7 +274,8 @@ const campusCopy=(()=>{
    note='';if(away||!campusInstall.ready)draw()
   });
   busy='正在检查本机的离线副本…';
-  refresh(true).catch(e=>{issue=problem(e)}).finally(()=>{busy='';draw()})
+  refresh(true).then(()=>{if(!away)enableInstall?.()})
+   .catch(e=>{issue=problem(e)}).finally(()=>{busy='';draw()})
  }
  return {init,markup,action,get canInstall(){return campusInstall.available}}
 })();

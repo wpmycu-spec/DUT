@@ -268,10 +268,13 @@ def install_flow(b, h, output, errors):
         try:
             p = c.new_page()
             p.on("pageerror", lambda e: errors.append(e))
+            p.add_init_script("""addEventListener("load",()=>{
+              window.installAtLoad = !!document.querySelector('link[rel=manifest]')
+            })""")
             if platform == "standalone":
                 p.add_init_script("Object.defineProperty(navigator,'standalone',{value:true})")
             p.goto(h.url)
-            p.wait_for_function("!!document.querySelector('link[rel=manifest]')")
+            assert p.evaluate("window.installAtLoad"), "The install navigation can miss a late manifest"
             hint = p.locator("#installHint")
             button = hint.locator("[data-act=offlineInstall]")
             if platform == "standalone":
@@ -357,12 +360,21 @@ def verify(p, c, h, output, errors):
     p.close()
     p = c.new_page()
     p.on("pageerror", lambda e: errors.append(e))
+    # A returning player can install even after saving an offline copy.
+    # Wait for the worker to confirm that this navigation reached the host.
+    p.add_init_script("""addEventListener("load",()=>{
+      window.installAtLoad=!!document.querySelector('link[rel=manifest]')
+    })""")
+    assert p.goto(url).from_service_worker and p.evaluate("window.installAtLoad")
+    p.locator("#installHint [data-act=offlineInstall]").wait_for()
+    assert js(p, "campusCopy.canInstall") and not h.peers
     p.add_init_script("window.testOfflineWorld=true")
     c.set_offline(True)
     res = p.goto(url)
     assert res.ok and res.from_service_worker
     p.wait_for_function("window.gameStarted||!document.getElementById('fatal').hidden", timeout=240000)
     assert p.locator("#fatal").is_hidden(), p.locator("#fatalReason").inner_text()
+    assert p.locator("#installHint").is_hidden() and not js(p, "campusCopy.canInstall")
     assert js(p, "joinCampus&&!net.status().online&&profile.kp===37&&profile.name==='凌水校园猫'&&profile.arrived")
     p.locator("#fastStart").tap()
     assert js(p, "activeScene==='walk'&&net.status().waiting&&!net.status().online&&passable(walker.x,walker.z,.3)")
@@ -492,6 +504,7 @@ def run(output):
             assert r.from_service_worker and p.title().startswith("v2 / ")
             draw_settings(p)
             assert js(p, "joinCampus&&!net.status().online&&profile.kp===41")
+            assert p.locator("#installHint").is_hidden() and not js(p, "campusCopy.canInstall")
             prev = p.evaluate("JSON.stringify(localStorage)")
             p.locator("[data-act=offlineRemove]").tap()
             p.wait_for_function("document.querySelector('[data-campus-copy]').textContent.includes('已移除')")

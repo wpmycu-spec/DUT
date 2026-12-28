@@ -34,7 +34,7 @@ const cameraUI=(()=>{
  const backRow=[.435,1.891,2.66,3.431,4.571,5.334,6.102,7.518,8.349];
  const openClass=m=>m?.kind==='wed'&&m.style==='class'&&m.classReady;
  const canJoin=()=>net.status().online&&net.social().enabled&&!net.social().invisible;
- let serial=0,chosen=0,draft=null,busy=false,initialized=false;
+ let serial=0,chosen=0,draft=null,initialized=false;
  const active=()=>mode?.kind==='camera'||mode?.kind==='wed';
  const inStudio=()=>mode?.kind==='wed';
  const suggestion=studio=>innerWidth<innerHeight?(studio?1:3):
@@ -87,7 +87,7 @@ const cameraUI=(()=>{
  // The viewfinder and exported frame have the same aspect, even on portrait
  // phones. The engine's regular resize() takes over again on leaving the camera.
  function fitFilm(){
-  if(busy||mode.review)return;
+  if(metrics.exposing||mode.review)return;
   const base=dom('lc-space');
   if(!base||!base.clientWidth||!base.clientHeight)return;
   if(!mode.customRatio&&mode.ratio!==suggestion(inStudio())){
@@ -291,8 +291,8 @@ const cameraUI=(()=>{
   if(inStudio())southView(m,list);
   else if(m.self)selfie(m,list);
   else freeView(m);
-  if(m.assignment&&!busy&&!m.review)framingUI.meter(m);
-  if(!busy&&!m.review&&performance.now()-m.lastCheck>350){
+  if(m.assignment&&!metrics.exposing&&!m.review)framingUI.meter(m);
+  if(!metrics.exposing&&!m.review&&performance.now()-m.lastCheck>350){
    let info=m.actors.length?(m.style==='wed'?'与新人合影':m.actors.length===1?'单人入镜':m.actors.length+' 人入镜'):'';
    if(inStudio()&&m.style==='class')info=m.part+(m.real.length?'在线 ':'本人 ')+(m.real.length+1)+' 人';
    else if(m.real.length)info+=(info?' · ':'')+'在线同学 '+m.real.length+' 人';
@@ -312,7 +312,7 @@ const cameraUI=(()=>{
  }
  function rotate(dx,dy,touch=false){
   if(!active())return false;
-  if(mode.review||mode.due)return true;
+  if(metrics.exposing||mode.review||mode.due)return true;
   // Studio and selfie shots move the eye around a fixed subject. A higher
   // eye looks down; a free camera instead raises the look target directly.
   if(touch){
@@ -332,7 +332,7 @@ const cameraUI=(()=>{
  const scaleLabel=m=>m.zoom.toFixed(m.assignment?2:1)+'×';
  const zoomLimit=m=>m.assignment?1.65:m.self||inStudio()?1.68:4;
  function setZoom(value){
-  if(!Number.isFinite(value))return;
+  if(metrics.exposing||!Number.isFinite(value))return;
   mode.zoom=clamp(value,.72,zoomLimit(mode));
   const input=dom('lc-zoom');if(input)input.value=String(round(mode.zoom*100));
   put('lc-scale',scaleLabel(mode))
@@ -576,22 +576,19 @@ const cameraUI=(()=>{
   if(active()&&mode.real.length)return '和你一起，走过凌水。';
   return ['把春天寄给你。','凌水的风，刚好吹到这里。','水杉又红了。','在大工，等一场雪。'][season]||'大工，你好。'
  }
- // Read the WebGL backbuffer immediately after the draw. Only the visible
- // Three.js image is captured. UI, chat and overhead nicknames stay private.
+ // The retained drawing buffer belongs to this shot until readback.
+ // Only the 3D image is captured. Chat and UI stay private.
  function takeFrame(){
   const aspect=camera.aspect,level=uniforms.uLevel.value;
   const longSide=thinDevice?1440:1920,area=thinDevice?1740000:3100000;
   const h=min(longSide,longSide/aspect,sqrt(area/aspect));
   const w=max(1,round(h*aspect)),height=max(1,round(h));
-  let cv;
   try{
    renderer.setDrawingBufferSize(w,height,1);setU('uLevel',height);
    renderWalk(.016,true);
    const gl=renderer.getContext();
    if(gl.isContextLost()||gl.drawingBufferWidth<1||gl.drawingBufferHeight<1)throw Error('Renderer');
-   cv=makeCanvas(gl.drawingBufferWidth,gl.drawingBufferHeight);
-   const g=cv.getContext('2d',{alpha:false});if(!g)throw Error('2D canvas');
-   g.drawImage(screenCanvas,0,0,cv.width,cv.height)
+   return gl
   }finally{
    // Keep the just-exposed frame visible through JPEG encoding and
    // review. The next live view owns the return to preview resolution.
@@ -599,12 +596,39 @@ const cameraUI=(()=>{
    setU('uLevel',level);
    camera.aspect=aspect;camera.updateProjectionMatrix()
   }
-  return cv
  }
- function expose(){
-  if(busy||!finished||activeScene!=='walk'||panelKey||active()&&mode.review)return;
+ // A synchronous drawImage can block networking for the entire GPU draw.
+ // Poll a fence without spinning. The existing room timers can then send
+ // heartbeats and process acknowledgements even on software renderers.
+ async function waitForFilm(gl,shot){
+  const fence=gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE,0);
+  if(!fence)throw Error('Camera fence');
+  const start=performance.now(),generation=metrics.restoreCount,panel=dom('photoWait');
+  let shown=false;
+  try{
+   gl.flush();
+   for(;;){
+    await new Promise(resolve=>setTimeout(resolve,shown?32:8));
+    if(generation!==metrics.restoreCount||gl.isContextLost()||shot!==mode||
+       activeScene!=='walk'||shown&&!panel.open)return false;
+    const result=gl.clientWaitSync(fence,0,0);
+    if(result===gl.ALREADY_SIGNALED||result===gl.CONDITION_SATISFIED)return true;
+    const ms=performance.now()-start;
+    if(result!==gl.TIMEOUT_EXPIRED||ms>90000)throw Error('Camera timeout');
+    if(ms>250&&!shown&&!document.hidden&&!metrics.turnPhone){
+     panel.showModal();shown=true
+    }
+   }
+  }finally{
+   if(shown&&panel.open)panel.close();
+   if(generation===metrics.restoreCount&&!gl.isContextLost())gl.deleteSync(fence)
+  }
+ }
+ async function expose(){
+  if(metrics.exposing||!finished||activeScene!=='walk'||panelKey||active()&&mode.review)return;
   if(active()){
-   mode.due=0;view();
+   if(mode.due){mode.due=0;drawActivity()}
+   view();
    if(mode.include&&!openClass(mode)&&!mode.real.length&&mode.partner){
     if(mode.style==='class'){
      mode.partner='';mode.include=false;drawActivity();
@@ -613,10 +637,15 @@ const cameraUI=(()=>{
     drawActivity();toast('同伴暂时离开了取景区。等对方回来，或切到单人模式。','people',4200);return
    }
   }
-  busy=true;
+  metrics.exposing=true;
   try{
    net.beforeCapture();
-   const raw=takeFrame(),place=inStudio()?'南门 · 连理':mode?.assignment?.name||todayPlace();
+   const gl=takeFrame();
+   if(gl.fenceSync&&!await waitForFilm(gl,mode))return;
+   const raw=makeCanvas(gl.drawingBufferWidth,gl.drawingBufferHeight);
+   const g=raw.getContext('2d',{alpha:false});if(!g)throw Error('2D canvas');
+   g.drawImage(screenCanvas,0,0,raw.width,raw.height);
+   const place=inStudio()?'南门 · 连理':mode?.assignment?.name||todayPlace();
    const item={id:++serial,place,date:dateCode(new Date()),text:defaultWords(),paper:inStudio()&&pairStyles(mode.style)?2:inStudio()&&mode.style==='grad'?3:0,
     title:mode?.assignment?'凌水寻景':inStudio()?themes[mode.style][1]:active()?selfStyle():place};
    item.light=seasons[season]+' '+(schoolLight[sunSlot]?.label||periods[period]);
@@ -645,10 +674,10 @@ const cameraUI=(()=>{
   }catch(e){
    console.warn('Camera capture failed',e);
    toast('暂时没拍成，请降低画质再试。','hint',3800)
-  }finally{busy=false}
+  }finally{metrics.exposing=false;metrics.prev=metrics.start=metrics.next=0}
  }
  function snap(){
-  if(busy||!finished||activeScene!=='walk'||panelKey)return;
+  if(metrics.exposing||!finished||activeScene!=='walk'||panelKey)return;
   if(active()){
    if(mode.review)return;
    if(mode.due){mode.due=0;drawActivity();return}

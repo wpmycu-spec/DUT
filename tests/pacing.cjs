@@ -135,6 +135,18 @@ for(let cap of [0,24,30,45,60,90,120]){
  s.api.applyQuality();assert.equal(s.stats().disposed,1)
 }
 // Input stays responsive while all existing GL submissions are in flight.
+// A self-timer can fire inside the update. Nothing else may replace that
+// frame until the shutter releases, but the room must keep getting poses.
+{
+ const s=simulated({online:true}),c=s.context;
+ c.pluginList.push({tick(){s.api.metrics.exposing=true}});
+ s.frames(1,17);
+ s.api.queueDraw();s.frames(2700,1000/60);
+ assert.equal(s.stats().draws,0);
+ assert.ok(s.stats().sends>=250);
+ c.pluginList.length=0;s.api.metrics.exposing=false;
+ s.frames(1,17);assert.equal(s.stats().draws,1);
+}
 // No duplicate draw or simulation debt should be issued during GPU startup.
 {
  const s=simulated({tier:2}),c=s.context;

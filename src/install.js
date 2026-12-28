@@ -83,19 +83,26 @@ const campusInstall=(()=>{
   if(instructions.open)instructions.close();
   changed()
  }
- function init(type,onChange){
+ function init(type,onChange,waitForSource=false){
   if(site)return;
   site=type;changed=onChange;
   if(site==='static')base='./';
   installed=matchMedia('(display-mode: standalone)').matches||!!navigator.standalone;
   window.addEventListener('beforeinstallprompt',e=>{
-   if(installed||!available)return;
+   if(installed||!available&&!waitForSource)return;
    e.preventDefault();prompt=e
   });
   window.addEventListener('appinstalled',installedApp);
   instructions.addEventListener('click',e=>{if(e.target===instructions)instructions.close()});
-  for(const state of ['offline','online'])window.addEventListener(state,()=>{offer();changed()});
-  attachManifest();offer()
+  for(const state of ['offline','online'])window.addEventListener(state,()=>{
+   if(!waitForSource)offer();
+   changed()
+  });
+  attachManifest();
+  if(!waitForSource){offer();return}
+  // A worker may have supplied a saved copy. Capture the browser's
+  // single-use prompt now, but only offer it on a live response.
+  return ()=>{waitForSource=false;offer()}
  }
  return {init,action,get ready(){return !!site},get available(){return available}}
 })();

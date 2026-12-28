@@ -12,10 +12,12 @@ import argparse
 import asyncio
 import base64
 import gzip
+from http.client import HTTPConnection
 import json
 import os
 from pathlib import Path
 import shutil
+import socket
 import tempfile
 import time
 from urllib.parse import urlsplit
@@ -24,6 +26,30 @@ from playwright.async_api import async_playwright
 
 from network_world import ROOT, SAMPLE, room, server
 from network_soak import Client, open_all, wait
+
+
+def slow_download(host):
+    """The real document must survive a transfer longer than the header timeout."""
+    connection = HTTPConnection(*host.server_address, timeout=30)
+    try:
+        connection.connect()
+        connection.sock.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 128 * 1024)
+        connection.request("GET", "/", headers={"Accept-Encoding": "gzip"})
+        response = connection.getresponse()
+        expected = memoryview(host.compressed)
+        assert response.status == 200 and int(response.headers["Content-Length"]) == len(expected)
+        rate = max(465 * 1024, len(expected) / 21)
+        start = time.monotonic()
+        received = 0
+        while received < len(expected):
+            chunk = response.read(64 * 1024)
+            assert chunk and chunk == expected[received:received+len(chunk)], (received, len(expected))
+            received += len(chunk)
+            time.sleep(max(0, start + received/rate - time.monotonic()))
+        assert not response.read(1)
+        print(f"PASS  paced download, {received} identical bytes in {time.monotonic()-start:.2f} s", flush=True)
+    finally:
+        connection.close()
 
 
 async def cache(context, file):
@@ -73,6 +99,8 @@ async def cache(context, file):
                   (len(h.page),old,room.GZIP_LEVEL,len(h.compressed)),flush=True)
         finally:
             await page.close()
+        if len(h.compressed) >= 6 * 1024**2:
+            await asyncio.to_thread(slow_download, h)
 
 
 async def idle(browser, file, count, seconds):

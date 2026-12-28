@@ -805,7 +805,22 @@ class Handler(BaseHTTPRequestHandler):
             self.send_header("Connection", "close")
         self.end_headers()
         if data and self.command != "HEAD":
-            self.wfile.write(data)
+            if page and len(data) > 128 * 1024:
+                # SocketWriter uses sendall: its timeout covers the entire
+                # argument, even when a phone keeps receiving data. Allow
+                # progress on a slow link without pinning a worker forever.
+                # Page responses close this socket after the final block.
+                deadline = time.monotonic() + 120
+                block = 128 * 1024
+                view = memoryview(data)
+                for start in range(0, len(view), block):
+                    left = deadline - time.monotonic()
+                    if left <= 0:
+                        raise TimeoutError("page transfer")
+                    self.connection.settimeout(min(15, left))
+                    self.wfile.write(view[start:start + block])
+            else:
+                self.wfile.write(data)
 
     def dispatch(self):
         server, ip = self.server, self.client_address[0]

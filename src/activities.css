@@ -4,9 +4,11 @@
 #activity .exit-activity{position:absolute;top:var(--t);right:var(--r);background:#112b3bc9;z-index:2;padding:9px 14px;box-shadow:0 1px 12px #09223024;pointer-events:auto}
 #activity .exit-activity:hover{background:#1c5161}
 #activity .exit-activity .ico{width:16px}
-#flash{z-index:22;background:#fff;opacity:0}
-#flash.fire{animation:snapShot .4s ease-out}
-@keyframes snapShot{0%{opacity:0}6%{opacity:.93}100%{opacity:0}}
+#photoWait{border:1px solid #ffe7b43b;border-radius:26px;background:#102837ed;color:#fff9eb;box-shadow:0 6px 26px #04172844;padding:5px 5px 5px 17px;margin:auto}
+#photoWait::backdrop{background:transparent}
+#photoWait form{display:flex;gap:9px;align-items:center;font-size:14px}
+#photoWait .ico{color:#ffdb98;width:20px}
+#photoWait button{background:#eff9ff1f;color:inherit;border-radius:22px;padding:9px 16px;margin-left:5px}
 .field-pane,.compact-field,#strideBar,.scope-title{position:absolute}
 .scope-title{top:var(--t);left:var(--l);text-shadow:0 2px 7px #021a29b5;color:#fffdee;max-width:calc(100% - 135px)}
 .scope-title strong{display:block;font:650 clamp(19px,2.1vw,30px)/1.48 var(--song);letter-spacing:.066em}

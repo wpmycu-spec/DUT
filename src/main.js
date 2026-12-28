@@ -11,7 +11,7 @@ const shortcuts={KeyV:'angle',KeyF:'fly',KeyB:'bike',KeyG:'bell',KeyX:'gestures'
  KeyO:'online',Enter:'chat',KeyM:'map',KeyR:'exit',KeyH:'immersive',KeyL:'lockView',KeyE:'interact'};
 const inField=el=>el?.matches?.('input,textarea,select,[contenteditable]');
 const metrics={fps:0,frames:0,points:[],slow:0,good:0,start:0,next:0,prev:0,startup:0,readyAt:0,tri:0,calls:0,
- scale:1,quality:1,cool:0,conserve:false,recovering:false,restoreCount:0,deferDisplay:false,viewportDirty:true,screenDirty:true,contextLost:false};
+ scale:1,quality:1,cool:0,conserve:false,recovering:false,restoreCount:0,deferDisplay:false,viewportDirty:true,screenDirty:true,contextLost:false,exposing:false};
 let debounceScale=0;
 function queueDraw(){metrics.screenDirty=true}
 // Changing a WebGL drawing buffer discards the retained colour image.
@@ -113,7 +113,7 @@ function dispatched(f){
  if(f?.catch)f.catch(e=>{console.error(e);toast('没能完成这次操作，请重试。','hint')})
 }
 function dispatch(cmd,v='',el=null){
- if(!cmd||firstFrame.busy)return;
+ if(!cmd||firstFrame.busy||metrics.exposing)return;
  if(cmd.startsWith('offline')){mobileHUD.close();return offlineAction(cmd)}
  if(cmd==='toggleHudHeader'||cmd==='quickActions')return mobileHUD.toggle(cmd);
  mobileHUD.close();
@@ -230,7 +230,7 @@ function bindCampusEvents(){
  dom('page').addEventListener('change',e=>{if(e.target.dataset.tune)saveProgress()});
  document.addEventListener('focusin',e=>{if(inField(e.target))releaseMotion()});
  document.addEventListener('keydown',e=>{
-  if(firstFrame.busy)return;
+  if(firstFrame.busy||metrics.exposing)return;
   if(metrics.turnPhone||dom('installGuide').open||dom('starCard').open||dom('beforeTrip').open||dom('letterReview')?.open||dom('walkZoom')?.open)return;
   if(e.isComposing||e.altKey||e.metaKey||e.keyCode===229)return;
   if(handleBinding(e)){e.preventDefault();return}
@@ -470,15 +470,17 @@ let lastSaveTime=0,lastAwardTime=0;
 function sceneStep(t){
  const m=metrics;
  if(fieldRun&&(document.hidden||m.contextLost||panelKey||mode||creator||activeScene!=='walk'))fieldRun.prev=0;
- if(document.hidden||m.contextLost||firstFrame.busy||firstFrame.backlog())return;
- if(m.turnPhone){
-  // Keep the room alive without advancing the film, avatar or GPU.
+ if(document.hidden||m.contextLost||firstFrame.busy)return;
+ if(m.turnPhone||m.exposing){
+  // Keep the room alive without advancing the film or overwriting a
+  // high-resolution photograph that the GPU is still drawing.
   if(finished&&activeScene==='walk'&&t-m.prev>=160){
    if(net.status().state!=='offline')net.update(localAvatar(),min(.2,(t-m.prev)*.001));
    m.prev=t
   }
   return
  }
+ if(firstFrame.backlog())return;
  if(!creator&&(!finished||activeScene==='intro')){m.next=m.prev=m.start=0;return}
  const reading=activeScene==='walk'&&(panelKey||m.modal?.open||mode?.review&&(mode.kind==='wed'||mode.kind==='camera'));
  const focusLimit=mode?.kind==='focus'&&!dragging&&!m.screenDirty;
@@ -513,6 +515,7 @@ function sceneStep(t){
  }
  if(activeScene!=='walk')return;
  for(const p of pluginList)p.tick?.(dt);
+ if(m.exposing)return; // the self-timer may have just fired
  refreshCommunity();
  if(!reading){
   elapsed+=dt;
