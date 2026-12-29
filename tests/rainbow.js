@@ -39,6 +39,7 @@ const dist=(a,b)=>hypot(a[0]-b[0],a[1]-b[1],a[2]-b[2]);
 const point=p=>p.map(k=>k.toFixed(3)).join(', ');
 const metal=[],caps=[],finials=[];
 const branches=[],cornerPosts=[],trackEnds=[];
+const braces=[],lids=[],haihanCrossing=[],markers=[];
 const pavilion=B.frame(-379.75,-339.50,-.923,B.g(-363,-324));
 function toWalk([X,Y,Z]){
  return [(X-pavilion.x)*pavilion.c-(Z-pavilion.z)*pavilion.s,Y-pavilion.y,
@@ -46,6 +47,7 @@ function toWalk([X,Y,Z]){
 }
 const originalBeam=Builder.prototype.beam,originalBox=Builder.prototype.box;
 Builder.prototype.beam=function(a,b,w,d,c,m,rod){
+  if(c==='#bfa076'&&m==='wood'&&w===.061&&d===.072)braces.push([this.wp(a),this.wp(b)]);
   if(m==='metal'&&!rod){
     const p=local(this.wp(a)),q=local(this.wp(b));
     if(c==='#bcc1bf'&&w===.061){
@@ -57,6 +59,9 @@ Builder.prototype.beam=function(a,b,w,d,c,m,rod){
   return originalBeam.apply(this,arguments);
 };
 Builder.prototype.box=function(x,y,z,w,h,d,c,a,m){
+  if(c==='#1c609b'&&w===.649&&h===.651&&hypot(this.x+295,this.z+439)<4)
+    haihanCrossing.push(this);
+  if(w===1.083&&h===.96&&d===.411)markers.push(this);
   if(m==='metal'&&c==='#bcc1bf'&&h===.058&&d===.094){
     for(const k of [-1,1]){
       const p=toWalk(this.wp([x+k*w*.5,y,z]));
@@ -71,7 +76,15 @@ Builder.prototype.box=function(x,y,z,w,h,d,c,a,m){
 buildLake(B);
 const {scene,ticks}=vm.runInContext('({scene,ticks})',context);
 const beforeAvenue=ticks.length;
-buildAvenue(B);
+const originalFace=Builder.prototype.face;
+Builder.prototype.face=function(p,c,m){
+  if(c==='#626861'&&m==='metal'){
+    assert.equal(detail(),2);
+    lids.push(p.map(q=>this.wp(q)));
+  }
+  return originalFace.apply(this,arguments);
+};
+try{buildAvenue(B)}finally{Builder.prototype.face=originalFace}
 Builder.prototype.beam=originalBeam;
 Builder.prototype.box=originalBox;
 
@@ -125,7 +138,29 @@ Builder.prototype.box=originalBox;
   const flowers=signs.filter(s=>s.style==='magnolia');
   assert.equal(flowers.filter(s=>s.text==='玉兰').length,12,'木格栅正面或两侧的玉兰花纹缺失');
   assert.equal(flowers.filter(s=>s.text==='玉兰花枝').length,1);
-  assert(signs.some(s=>s.text==='玉兰大道'&&s.slope< -1),'铭牌未贴合斜面');
+  const sign=signs.find(s=>s.text==='玉兰大道');
+  assert(sign&&sign.slope< -1,'铭牌未贴合斜面');
+  assert.equal(haihanCrossing.length,1,'海涵楼过街标志缺失');
+  assert.equal(markers.length,1);
+  const mast=haihanCrossing[0],marker=markers[0];
+  // Verify the actual two sight lines. The plaque should face a walker
+  // at the zebra and the crossing sign should face northbound traffic.
+  const view=(f,x,z)=>((x-f.x)*sin(f.a)+(z-f.z)*cos(f.a))/hypot(x-f.x,z-f.z);
+  const x=-296.11,z=-441.768;
+  assert(view(sign,x,z)>.95&&view(mast,-301.48,-425.38)>.86,'斜碑或过街牌朝向错误');
+  const dx=x-sign.x,dz=z-sign.z;
+  const gap=abs((mast.x-sign.x)*dz-(mast.z-sign.z)*dx)/hypot(dx,dz);
+  assert(gap>.88,'过街杆挡住玉兰大道题名');
+  assert(!mast.free(0,0,.01)&&!marker.free(0,0,.01),'铭牌或立杆缺少实体');
+  assert(braces.length>=16&&braces.length%4===0,'玉兰支撑数量不对');
+  for(const [[u,y,v],[,h]] of braces){
+    assert(abs(y-terrain(u,v)+.031)<.002&&h-y>1.25,'玉兰撑杆落点悬空');
+  }
+  assert.equal(lids.length,2);
+  for(const lid of lids)for(const [u,y,v] of lid){
+    assert(abs(y-floorAt(u,v)-.005)<.001,'检修盖偏离侧道铺装');
+    assert(passable(u,v,.34),'检修盖挡住步道');
+  }
 }
 
 // The continuous drain is separate from the high kerb at the gate.
@@ -289,6 +324,27 @@ bothWays('跑道与亭口交叉处',pavilion.coords([[-4.14,22.66],[.5,22.39],[4
 // Integrate real input in both directions at two frame rates. Start beyond
 // each abutment and press forward continuously. No steering or flight.
 const {walker,pressed,travelSteps,sprint}=vm.runInContext('({walker,pressed,travelSteps,sprint:v=>sprintLock=v})',context);
+// The blue sign's plinth belongs in the planted strip. Follow three
+// tracks at eye level on the adjoining pavement, and ride the near lane.
+{
+  const avenue=B.frame(-295.35,-437.75,-1.726);
+  let approaches=0;
+  for(const offset of [1.32,1.92,2.31,4.54])for(const direction of [-1,1]){
+    const path=avenue.coords([[-5,offset],[41.872,offset]]);
+    if(direction<0)path.reverse();
+    walk('海涵楼前',path,0,{stride:.063,radius:.365,limit:.11});
+    const [[x,z],[u,v]]=path,floor=floorAt(x,z);
+    Object.assign(walker,{x,z,y:floor,floor,yaw:atan2(u-x,z-v),bike:offset>3,
+      vy:0,vx:0,vz:0,speed:0,grounded:true,jump:0});
+    pressed.clear();pressed.add('KeyW');sprint(false);
+    for(let j=0;hypot(u-walker.x,v-walker.z)>.16;j++){
+      assert(j<60*19,'海涵楼前步道或车道无法连续通过 '+[offset,direction]);
+      travelSteps(1/60);
+    }
+    approaches++;
+  }
+  console.log('玉兰大道双向实走与骑行',approaches,'次，检修盖',lids.length,'块，斜撑',braces.length,'根');
+}
 const rides=[];
 const speeds=vm.runInContext('ridingSpeed',context);
 const grade=(side)=>{
