@@ -289,8 +289,8 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
     material.emissive.setRGB(n*.013,n*.011,n*.013);
   });
 
-  // Geometry is authored in joint-local coordinates. Binding a zero pose allows
-  // the legs and sleeves to stretch smoothly to their IK targets each frame.
+  // Most geometry is authored in joint-local coordinates. The fitted
+  // shoulders also use a torso-space bind to share the shirt's neckline.
   const joints=[],parents=[];
   function slot(label,parent=-1){parents.push(parent);joints.push(label);return joints.length-1}
   const trunk=slot('衣身'),head=slot('脑袋',trunk),hair=slot('发梢',head),mouth=slot('笑',head);
@@ -342,6 +342,7 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
   const shoeSides=24,shoePower=.784;
   // Joint centres are inside the sleeve cap. Both the pose solver and
   // the skin must use the same socket, including while reaching for props.
+  const sleeveLift=.108;
   const shoulderSpan=[.169,.151,.154,.175];
   const shoulderOf=s=>staff?.18:shoulderSpan[s.design.face];
   const lipLine=-.13;
@@ -640,7 +641,82 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
       near&&['body','bike','blueBike','yellowBike','handlebar'].includes(name)?[]:null;
     const cuffs=name==='handlebar'?[]:null;
     let sockets,summerPleats,flex,wrists,fingerSpans,sleeveCaps,faceSpan,crownSpan,collar;
-    let partID=0;
+    let partID=0,setIn;
+    // Stitch the sleeves to the shirt in torso coordinates. The opening
+    // shares its vertices and normals with the sloping shoulder seam.
+    function stitchSleeves(){
+      const {start,count,row,arms}=setIn,span=shoulderSpan[face];
+      const n=24;
+      for(const {s,bone,first,last,edge,width} of arms){
+        // Rebase the cuff and sleeve together.
+        for(let i=first;i<last;i++){
+          P[i*3]=s*span+.837*P[i*3];P[i*3+1]+=.384;P[i*3+2]*=.837;
+        }
+        const rim=[];
+        for(let i=0;i<n;i++){
+          // Follow the perimeter of a 6 by 6 opening, starting at
+          // the front and winding in the same direction as the cuff.
+          const k=(3+s*i+n)%n;
+          const v=clamp(min(k,18-k),0,6),u=clamp(min(k-6,24-k),0,6);
+          const id=start+(row+v)*count+(count+s*(count/4-3+u))%count;
+          const angle=TAU*i/n,h=sin(angle)*s,d=cos(angle);
+          const p=id*3;
+          P[p]=lerp(P[p],s*(span-.011-.014*h-.004*h*h),.71);
+          P[p+1]=lerp(P[p+1],.372+.087*h,.89);
+          P[p+2]=lerp(P[p+2],(.076+.004*d)*d,.81);
+          finish[2*id+1]=Math.round(122*smooth((.32-h)/1.22)+12);
+          rim.push(id);
+        }
+        // Follow the cross-section from the ribbing to the armhole.
+        // The same surface and weights carry the star on the right arm.
+        function sample(a,t,tone=cloth,bias=0){
+          const h=sin(a)*s,d=cos(a),q=1-t,top=max(0,h),inside=max(0,-h);
+          const col=a*width/TAU,b=Math.floor(col),u=col-b;
+          const seam=a*n/TAU,c=Math.floor(seam),v=seam-c;
+          const low=j=>lerp(P[3*(edge+b)+j],P[3*(edge+(b+1)%width)+j],u);
+          const high=j=>lerp(P[3*rim[c]+j],P[3*rim[(c+1)%n]+j],v);
+          const arc=(a,b,c,e)=>q*q*q*a+3*q*q*t*b+3*q*t*t*c+t*t*t*e;
+          const x=low(0),y=low(1),z=low(2),X=high(0),Y=high(1),Z=high(2);
+          const px=arc(x,x+.007*h*s,X+s*(.032+.051*top-.052*inside),X);
+          const py=arc(y,y+.044+.046*top,Y-.014+.052*inside*inside,Y);
+          const pz=arc(z,z+.014*d,Z+(.007+.008*inside)*d,Z);
+          const i=K.length,w=smooth(q+.034*top-.145*inside);
+          point(bone,px+bias*h,py,pz+bias*d,tone);
+          setIn.blends.push([i,Math.round(w*255)]);
+          finish[i*2+1]=Math.round(108*smooth((.1-h)/1.08)+20*smooth((t-.79)/.16));
+          return i;
+        }
+        let prev=Array.from({length:width},(_,i)=>edge+i);
+        for(const t of [.156,.343,.542,.733,.891,1]){
+          const ring=t===1?rim:Array.from({length:n},(_,i)=>sample(TAU*i/n,t));
+          for(let i=0,j=0;i<prev.length||j<n;){
+            const a=prev[i%prev.length],b=ring[j%n];
+            const c=(i+1)*n<=(j+1)*prev.length?prev[(++i)%prev.length]:ring[(++j)%n];
+            I.push(a,c,b);
+          }
+          prev=ring;
+        }
+        if(s>0&&outfit!==7){
+          // Thin embroidered edge, ivory inset and a five-point star.
+          const badge=(u,r,tone,lift)=>sample(.974+r*sin(u)/.061,.171+r*cos(u)/.227,tone,lift);
+          const p=K.length;
+          for(const [r,tone,lift] of [[.022,cuff,-.0015],[.021,cuff,.0016],[.0193,letters,.0017],[.0148,letters,.0023]]){
+            const start=K.length;
+            for(let i=0;i<16;i++){
+              const a=badge(TAU*i/16,r,tone,lift),b=start+(i+1)%16;
+              if(start>p)I.push(a-16,a,b-16,b-16,a,b);
+            }
+          }
+          let centre=badge(0,0,letters,.0027);
+          for(let i=0;i<16;i++)I.push(centre,centre-16+(i+1)%16,centre-16+i);
+          centre=badge(0,0,cuff,.0041);
+          for(let i=0;i<10;i++){
+            const a=badge(TAU*i/10,i%2?.0062:.014,cuff,.0037);
+            I.push(centre,centre+1+(i+1)%10,a);
+          }
+        }
+      }
+    }
     // Marker 255 is private to cached sections, cleared when packing.
     const tagged=name==='coat'?skin:name==='locks'?hairTone:null;
     function shoulderWidth(x,y){
@@ -759,7 +835,7 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
       }
       stamp(k,g,0,0,0,1,1,1,c);
     }
-    function loft(k,c,rows,count=n,power=.89,bottom=true,top=bottom,rise=0,armholes=false){
+    function loft(k,c,rows,count=n,power=.89,bottom=true,top=bottom,rise=0,armholes=null){
       if(reduced)count=min(count,k===head?(far?9:14):(far?6:9));
       // All rows at the same resolution use the same cross section.
       const key=count*16+power;
@@ -777,8 +853,9 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
         const [y,w,d,z=0,x=0,tone=c]=rows[j],a0=P.length/3;
         for(let i=0;i<count;i++)point(k,x+w*section[2*i],y,z+d*section[2*i+1],tone);
         if(j)for(let i=0;i<count;i++){
-          // Leave a four-by-four opening for each bound armhole.
-          if(armholes&&j>13&&j<=17&&i%10>=3&&i%10<7)continue;
+          // Leave each armhole open for the edging or the sleeve.
+          if(armholes&&j>armholes.row&&j<=armholes.row+armholes.width&&
+             abs((i+.5)%(count/2)-count/4)<armholes.width/2)continue;
           if(rise&&j>=rows.length-3){
             const column=rise>0?i:count-1-i;
             if(column>count/2&&column<count-1)continue;
@@ -2961,7 +3038,8 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
       ];
       const upper=varsityTop?[
         [-.11,.05,.055,.001,-a.s*.003],[-.089,.052,.057,.001,-a.s*.0008]
-      ]:[[-.108,.05,.054,.001,-a.s*.003],[-.075,.052,.059],[-.039,.053,.059],[.026,.04,.04]];
+      ]:setIn?[[-.113,.048,.052,.001,-a.s*.003],[-.098,.039,.041],[-.083,.017,.017]]:
+        [[-.108,.05,.054,.001,-a.s*.003],[-.075,.052,.059],[-.039,.053,.059],[.026,.04,.04]];
       for(const row of upper)row[0]+=.205;
       loft(a.elbow,skin,[...lower,...centre,...upper],n,.966,true,!varsityTop);
       (wrists??=[]).push([first,3*n,0,0,0,-.245]);
@@ -3812,9 +3890,11 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
       // A neckline dips in front and meets the shoulder high at each
       // side. Bend whole rings together so that a woven stripe follows
       // the same curve as the fabric below it.
-      function knit(rows,sides=near?20:12,tone=base,join=near){
+      function knit(rows,sides=near?20:12,tone=base,join=near,opening=-1){
         const start=P.length;
-        loft(trunk,tone,rows,sides,.89,true,!join,0,near&&varsityTop);
+        const holes=near&&varsityTop?{row:13,width:4}:null;
+        if(near&&opening>=0)setIn={start:start/3,count:sides,row:opening,width:6,arms:[],blends:[]};
+        loft(trunk,tone,rows,sides,.89,true,!join,0,opening>=0?setIn:holes);
         // Reduced meshes may use fewer sides than requested.
         const count=(P.length-start)/(3*rows.length);
         // Ease the rolled hem up at the side seams. The tuck tapers
@@ -3926,8 +4006,10 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
           [.368,.193,.134,0,0,cloth,.011],[.415,.197,.121,0,0,cloth,.028],
           [.442,.172,.114,0,0,cloth,.032],[.463,.129,.103,0,0,cloth,.036]
         ];
+        // The final six intervals of the body meet the sleeve head.
+        const opening=near?body.length-7:-1;
         if(hoodie){
-          knit([...body,[.471,.099,.087,0,0,cloth,.043],[.474,.046,.044,0,0,cloth,.046]],near?32:12,base,false);
+          knit([...body,[.471,.099,.087,0,0,cloth,.043],[.474,.046,.044,0,0,cloth,.046]],near?32:12,base,false,opening);
         }else{
           const rim=sport?stole:cuff;
           const edge=near?[
@@ -3936,7 +4018,7 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
             [.483,.096,.098,0,0,rim,.037],[.487,.086,.087,0,0,rim,.036],
             [.488,.072,.073,0,0,rim,.036],[.483,.049,.046,0,0,rim,.036]
           ]:[[.466,.124,.106,0,0,rim,.037],[.48,.105,.102,0,0,letters,.037],[.485,.048,.045,0,0,rim,.036]];
-          knit([...body,...edge],near?collarSides:12);
+          knit([...body,...edge],near?collarSides:12,base,near,opening);
         }
       }else if(!puff&&!sundress){
         const start=P.length;
@@ -4501,14 +4583,15 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
       // turn towards the inside of the elbow. Both sides of the moving
       // joint use radial normals, as at the wrist.
       function sleeve(bone,s,rows,sides=10,elbow=0,tone=cloth){
-        const start=P.length;
-        loft(bone,tone,rows,sides,.969,elbow>=0,true);
+        const start=P.length,joined=!!setIn&&elbow>=0;
+        loft(bone,tone,rows,sides,.969,elbow>=0,!joined);
+        if(joined)setIn.arms.push({s,bone,first:start/3,last:K.length,edge:K.length-sides,width:sides});
         const radial=wrists??=[];
         if(elbow){
           const ring=elbow>0?0:rows.length+elbow;
           radial.push([start/3+ring*sides,abs(elbow)*sides,0,s,elbow>0?1:-1]);
         }
-        if(elbow>=0)(sleeveCaps??=[]).push([start/3,P.length/3,s]);
+        if(!joined&&elbow>=0)(sleeveCaps??=[]).push([start/3,P.length/3,s]);
         for(let i=0;i<sides;i++){
           const x=s*sin(i*TAU/sides),z=cos(i*TAU/sides);
           for(let j=0;j<rows.length;j++){
@@ -4527,19 +4610,6 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
       for(const a of limbs){
         yield;
         const s=a.s,tee=outfit===1||sport||bridal,first=P.length/3;
-        if(casual&&s>0){
-          // An enamel star sewn to the outer face of the right sleeve.
-          const x=hoodie?.061:.064;
-          bar(a.upper,cuff,[x-.009,-.053,.036],[x,-.053,.042],.024,10);
-          bar(a.upper,letters,[x,-.053,.042],[x+.003,-.053,.044],.02,10);
-          const centre=P.length/3;
-          point(a.upper,x+.004,-.053,.045,cuff);
-          for(let i=0;i<10;i++){
-            const t=i*PI/5,r=i%2?.006:.015,u=r*sin(t);
-            point(a.upper,x+.004+.555*u,-.053+r*cos(t),.045-.832*u,cuff);
-            I.push(centre,centre+(i+1)%10+1,centre+i+1);
-          }
-        }
         if(varsityTop)sprintArm(a);
         else if(tee){
           if(near)bareArm(a);
@@ -4558,17 +4628,8 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
               band.push([-.1,w+.001,w+.001,0,0,cuff,-.006,.002],
                 [-.098,w+.002,w+.002,0,0,edge,-.006,.002],
                 [-.094,w+.002,w+.002,0,0,cloth,-.006,.002]);
-              sleeve(a.upper,s,[...band,
-                [-.086,.076,.077,0,-s*.001,cloth,-.008,-.001,.001],
-                [-.061,.077,.079,0,-s*.002,cloth,-.006,-.002,-.002],
-                [-.029,.08,.081,0,-s*.004,cloth,-.006,-.003],
-                [.002,.078,.081,0,-s*.008,cloth,-.008],
-                [.019,.074,.078,0,-s*.012,cloth,-.009],
-                [.033,.066,.071,0,-s*.015,cloth,-.006],
-                [.045,.05,.059,0,-s*.027,cloth,-.008],
-                [.055,.031,.041,0,-s*.044,cloth,-.006],
-                [.06,.015,.025,0,-s*.061,cloth,-.004]],16);
             }
+            if(setIn)sleeve(a.upper,s,band,16);
             else loft(a.upper,base,[...band,[-.068,w+.002,w+.004],[-.024,w+.005,w+.008,0,-s*.003],
               [.003,.076,.082,0,-s*.008],[.021,.069,.073,0,-s*.015],
               [.035,.052,.058,0,-s*.029],[.043,.029,.036,0,-s*.042]],near?12:6);
@@ -4602,11 +4663,7 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
             [-.141,.068,.069,0,0,cloth,-.01,-.004,-.002],[-.125,.073,.074,0,0,cloth,-.009,-.006,.003],
             [-.109,.072,.074,0,0,cloth,-.005,-.002],[-.102,.073,.075,0,0,cuff,-.004],
             [-.099,.073,.075,0,0,highlight,-.004],[-.095,.073,.075,0,0,highlight,-.004],
-            [-.093,.073,.075,0,0,cloth,-.004],[-.073,.073,.076,0,-s*.001],
-            [-.032,.079,.081,0,-s*.003,cloth,-.005],
-            [-.005,.081,.083,0,-s*.006,cloth,-.009],[.013,.077,.082,0,-s*.01,cloth,-.009],
-            [.03,.07,.075,0,-s*.016,cloth,-.008],[.044,.053,.063,0,-s*.026,cloth,-.008],
-            [.054,.033,.042,0,-s*.043,cloth,-.006],[.059,.017,.025,0,-s*.058,cloth,-.004]],14,3);
+            [-.093,.073,.075,0,0,cloth,-.004]],16,3);
           // Turn the ribbing back inside the cuff, then let the fleece
           // ease out over it without a separate cap across the wrist.
           sleeve(a.lower,s,[[-.191,.026,.026,0,0,cuff],[-.202,.047,.047,0,0,cuff],
@@ -5908,6 +5965,7 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
         }
       }
     }
+    if(setIn)stitchSleeves();
     // Sleeves occupy the tail of the index buffer. Showing the bare
     // forearms only changes the draw range, with no extra draw or rebind.
     yield;
@@ -5964,6 +6022,9 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
       const j=i*4;
       joints[j+1]=head;weights[j]=255-w;weights[j+1]=w;
     }
+    if(setIn)for(const [i,w] of setIn.blends){
+      joints[4*i+1]=trunk;weights[4*i]=w;weights[4*i+1]=255-w;
+    }
     g.setAttribute('color',new T.Uint16BufferAttribute(C,3,true));
     if(finish)g.setAttribute('portraitPart',new T.Uint8BufferAttribute(finish,2));
     g.setAttribute('skinIndex',new T.BufferAttribute(joints,4));
@@ -6002,7 +6063,8 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
     if(wrists)for(const [start,count,side,arm,sleeve,pivot] of wrists){
       const n=g.attributes.normal;
       for(let i=start;i<start+count;i++){
-        const x=P[3*i]-side*.0005,z=P[3*i+2]-(side?.002:0);
+        const offset=setIn&&sleeve>0?arm*shoulderSpan[face]:0;
+        const x=P[3*i]-side*.0005-offset,z=P[3*i+2]-(side?.002:0);
         // Match the two pressed halves of the sleeve in the relaxed pose.
         const dy=pivot==null?0:P[3*i+1]-pivot;
         const slope=sleeve?sleeve*(z*.153-x*arm*.112):dy?.48*dy*smooth((.019-abs(dy))/.014):0;
@@ -6102,9 +6164,18 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
         n.setXYZ(i,normal.x,normal.y,normal.z);
       }
     }
+    // Offset the bind point along the sleeve after computing normals.
+    // The offset cancels on rigid vertices. Along the seam it adds
+    // w(1-w)(I-R) times that offset to the arc of the raised sleeve.
+    if(setIn){
+      const pos=g.attributes.position;
+      for(const {first,last} of setIn.arms)for(let i=first;i<last;i++)
+        pos.setY(i,pos.getY(i)+sleeveLift);
+      for(const [i,w] of setIn.blends)pos.setY(i,pos.getY(i)+sleeveLift*w/255);
+    }
     packLocal(g,'position');
     if(!reduced)packLocal(g,'normal');
-    return {g,tones:new Uint8Array(D),bare:crownSpan?g.index.count:bare};
+    return {g,tones:new Uint8Array(D),bare:crownSpan?g.index.count:bare,sleeves:setIn?sleeveBind[face]:null};
   }
   function getGeometry(name,choice,lod,tone=0){
     const model=name==='streetBike'?'bike':name;
@@ -6288,9 +6359,12 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
     b.scale.y=d/length;
     b.quaternion.setFromUnitVectors(down,direction.multiplyScalar(1/d));
   }
-  // In the rest pose every joint is at the origin. The inverse matrices
-  // stay constant across all figures, but the bones and poses are private.
+  // The two set-in sleeves bind to the shoulder in torso space. All
+  // other parts use identity binds in their own joint coordinates.
   const bindPose=joints.map(()=>new T.Matrix4());
+  const sleeveBind=shoulderSpan.map(span=>limbs.map(a=>
+    new T.Matrix4().makeScale(1/.837,1,1/.837).setPosition(-a.s*span/.837,-.384-sleeveLift,0)));
+  const bound=new T.Matrix4();
   // A reflection and the street view can draw the very same pose. Three
   // counts them as separate renders. Propagate the rig once per pose and
   // honour explicit scene/parent updates even between simulation steps.
@@ -6304,7 +6378,7 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
     };
   }
   // Only student materials use this layout. Three's CPU skinning still
-  // uses the unmodified world matrices and the identity inverse binds.
+  // uses the same world matrices and inverse binds.
   class StudentRig extends T.Skeleton {
     init(){
       this.boneMatrices=new Float32Array(12*this.bones.length);
@@ -6314,7 +6388,8 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
       if(!preview&&this.poseRevision===revision)return;
       const {bones,boneMatrices:data,boneTexture}=this;
       for(let i=0,j=0;i<bones.length;i++,j+=12){
-        const m=bones[i].matrixWorld.elements;
+        const pose=bones[i].matrixWorld,bind=this.boneInverses[i];
+        const m=(bind===bindPose[i]?pose:bound.multiplyMatrices(pose,bind)).elements;
         data[j]=m[0];data[j+1]=m[1];data[j+2]=m[2];data[j+3]=m[12];
         data[j+4]=m[4];data[j+5]=m[5];data[j+6]=m[6];data[j+7]=m[13];
         data[j+8]=m[8];data[j+9]=m[9];data[j+10]=m[10];data[j+11]=m[14];
@@ -6986,6 +7061,13 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
       else count=outfit===3?handBones:legBones;
     }
     fitRig(s,count,dt);
+    if(s.skeleton.sleeves!==s.own.sleeves){
+      s.skeleton.sleeves=s.own.sleeves;
+      for(let i=0;i<2;i++){
+        const k=limbs[i].upper;
+        s.skeleton.boneInverses[k]=s.own.sleeves?.[i]||bindPose[k];
+      }
+    }
     const dy=p.y,theta=Number.isFinite(p.yaw)?p.yaw:0;
     const cs=cos(theta),sn=sin(theta);
     const outdoors=!preview&&!p.room&&p.x<4000&&typeof B.floor==='function';

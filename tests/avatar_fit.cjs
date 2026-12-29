@@ -250,6 +250,42 @@ function profiles(){
 collars();
 profiles();
 riding();
+// A set-in sleeve is a continuation of the shirt, even when the arm
+// points up. Check both the rest topology and the skinned edge lengths.
+function sleeveSeams(){
+  const crew=buildAvatars({},null,true),a=new T.Vector3(),b=new T.Vector3();
+  let seams=0;
+  for(const outfit of [0,1,7])for(let face=0;face<4;face++){
+    const p={...actor,look:face|(outfit<<13)|(1<<16)};
+    crew.update([p],.84);
+    const body=crew.actor(p.id).getObjectByName('body'),rig=body.skeleton;
+    const {skinIndex}=body.geometry.attributes,indices=body.geometry.index.array;
+    const torso=rig.bones.indexOf(rig.getBoneByName('衣身'));
+    for(const side of [-1,1]){
+      const arm=rig.bones.indexOf(rig.getBoneByName('衣袖'+side)),edges=new Map();
+      for(let i=0;i<indices.length;i+=3)for(let j=0;j<3;j++){
+        let u=indices[i+j],v=indices[i+(j+1)%3];
+        if(skinIndex.getX(v)===arm)[u,v]=[v,u];
+        if(skinIndex.getX(u)!==arm||skinIndex.getX(v)!==torso)continue;
+        const key=u*skinIndex.count+v;
+        if(!edges.has(key))edges.set(key,{u,v,uses:0});
+        edges.get(key).uses++;
+      }
+      assert(edges.size>=32,'missing sleeve seam');
+      for(const edge of edges.values())assert.equal(edge.uses,2,'open or doubled armhole');
+      for(const action of ['idle','wave','cheer','bike']){
+        p.action=action;crew.update([p],.84);crew.root.updateMatrixWorld(true);
+        for(const {u,v} of edges.values()){
+          body.getVertexPosition(u,a);body.getVertexPosition(v,b);
+          assert(a.distanceTo(b)<.055,'stretched sleeve in '+action);
+        }
+      }
+      seams++;
+    }
+  }
+  console.log(seams,'joined sleeves in four poses');
+}
+sleeveSeams();
 // Run the browser branch deterministically, allowing one modelling step per
 // idle callback. The Node headless path otherwise resolves each mesh inline.
 function classmates(){
