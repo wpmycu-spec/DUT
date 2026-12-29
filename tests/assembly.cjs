@@ -11,6 +11,7 @@ function part(name,start,end){
 }
 const build=Function('T',`
  const scene=new T.Scene(),batches=new Map(),triBatches=new Map(),savedMeshes=[];
+ const renderer={capabilities:{isWebGL2:true}};
  const surfaceVS='',solidMat=new T.MeshBasicMaterial(),makeShader=()=>solidMat;
  const {abs,round,min,max,sqrt}=Math;
  const shapeStats={faces:0},batchKey=()=>'',forcedLOD=0,cycleRecord=null,rgb=c=>c;
@@ -18,8 +19,9 @@ const build=Function('T',`
  ${part('core','class CampusFaces','let treeList=')}
  ${part('shading','async function maskRows','function packedMask')}
  ${part('shading','const shapeBank=','function indexScenery(')}
+ ${part('shading','const pairedSun=','if(compactTransforms&&!pairedSun)')}
  ${part('groves','const groveUnits=','const treeVS=')}
- return {maskRows,batches,triBatches,polygonFace,savedMeshes,commitGeometry,CampusBatch,CampusFaces,compactStaticFaces,groveIndex,grovePoint,groveHeight,groveUnits,roundSolid}
+ return {maskRows,batches,triBatches,polygonFace,savedMeshes,pairedBoxes,commitGeometry,CampusBatch,CampusFaces,compactStaticFaces,groveIndex,grovePoint,groveHeight,groveUnits,roundSolid}
 `);
 const game=build(T);
 let seed=667;
@@ -89,10 +91,14 @@ async function primitives(game,packed){
   game.batches.set(batch,item)
  }
  await game.commitGeometry();
- const seen=new Set();
+ const seen=new Set(),boxes=new Set(game.pairedBoxes);
+ assert(boxes.size>0,'Missing paired boxes');
  assert(game.savedMeshes.length>10,'Test skipped spatial partitioning');
  for(const entry of game.savedMeshes){
   const m=entry.obj,colors=m.geometry.attributes.finish;
+  // Only paired boxes on the compact path may alias the normal attribute.
+  const attr=m.geometry.attributes;
+  assert.equal(attr.sunFace,packed&&boxes.has(m)?attr.normal:undefined);
   assert.equal(m.count,m.instanceMatrix.count);
   assert.equal(m.instanceMatrix.itemSize,m.userData.borrowable||!packed?16:12);
   assert.equal(m.count,colors.count);
