@@ -75,7 +75,7 @@ function studentPortrait(p){
   }
   if(creator||!prepareStudio())return '';
   used=true;
-  const {s,r,cam,model}=studio,scale=studentDyes.height[(look>>>10)&7]/165;
+  const {s,r,cam,model}=studio,scale=studentModelScale((look>>>10)&7);
   r.setPixelRatio(1);r.setSize(240,288,false);
   cam.clearViewOffset();cam.fov=40;cam.aspect=5/6;cam.updateProjectionMatrix();
   // Keep the card framed on the eyes without clipping a bun or headband.
@@ -118,7 +118,7 @@ function drawCreatorFrame(dt){
  const still=reduceMotion(),ease=still?1:1-exp(-dt*14);
  const up=creator.focus=mix(creator.focus,+creator.close,ease);
  creator.turn=mix(creator.turn,nearAng(creator.turn,creator.yaw),creator.drag!=null?1:ease);
- const scale=studentDyes.height[(creator.look>>>10)&7]/165;
+ const scale=studentModelScale((creator.look>>>10)&7);
  // Keep the full-body podium above the buttons. In a close-up the image
  // continues to the frame edge, including the strip behind the controls.
  const crop=max(1,h-studio.margin*(1-up)),aspect=w/crop;

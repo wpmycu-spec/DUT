@@ -94,11 +94,24 @@ function studentScale(){
     b.advance(1,.016,{camera:cam,night:0});
     for(let i=0;i<8;i++){
       const size=studentDyes.height[i]/165;
-      const p={...actor,id,color:(i%4)*8+i,look:(i<<10)|(i<<13)|(i%4),extra:(i+2)%4};
+      const p={...actor,id,look:i<<10};
       const pose=action=>{
         a.update([{...p,action}],2,.033);
         a.root.updateMatrixWorld(true);frames++;
       };
+      // Measure the short-haired mesh itself before adding hats or a bun.
+      // The name tag and camera both follow the rig and can hide a bad scale.
+      pose('idle');
+      const plain=a.actor(id).getObjectByName('body');
+      plain.skeleton.update();
+      let top=-Infinity,sole=Infinity;
+      for(let k=0;k<plain.geometry.attributes.position.count;k++){
+        plain.getVertexPosition(k,point).applyMatrix4(plain.matrixWorld);
+        top=Math.max(top,point.y);sole=Math.min(sole,point.y);
+      }
+      assert(Math.abs(sole)<.01&&Math.abs(top-studentDyes.height[i]/100)<.02,
+        'standing height '+studentDyes.height[i]+' cm at '+distance+' m');
+      Object.assign(p,{color:(i%4)*8+i,look:(i<<10)|(i<<13)|(i%4),extra:(i+2)%4});
       pose('idle');
       const body=a.actor(id).getObjectByName('body'),eyes=at('眼睛1');
       assert(eyes.y/size>1.42&&eyes.y/size<1.52,'standing eye level');
@@ -136,6 +149,7 @@ function studentScale(){
       pose('photo');
       assert(at('手1').distanceTo(at('相机',.129,0,.002))<.015,'camera grip');
       assert(Math.abs(at('眼睛1').y-at('相机').y)<.055,'lowered viewfinder');
+      assert(at('眼睛-1').distanceTo(at('相机',0,.04,-.045))<.09,'viewfinder too far away');
     }
   }
   console.log('Student stature, mirror, accessories and photo props',frames,'frames');
@@ -583,10 +597,11 @@ function ambientCrowd(){
     b.advance(t,.02,{x,z,h:8,night:0,season:1});
     const ids=[];
     for(let i=0;i<jackets.count;i++){
-      // A person's height and clothes stay fixed as the skeleton turns.
+      // Ignore Float32 rotation noise when identifying coats by height and colour.
       const y=16*i+4,m=jackets.instanceMatrix.array,c=jackets.instanceColor.array;
-      ids.push([Math.hypot(m[y],m[y+1],m[y+2]).toFixed(6),...c.subarray(3*i,3*i+3)].join('/'));
+      ids.push([Math.hypot(m[y],m[y+1],m[y+2]).toFixed(4),...c.subarray(3*i,3*i+3)].join('/'));
     }
+    assert.equal(new Set(ids).size,ids.length,'ambiguous coat IDs in crowd fixture');
     const pairs=[];
     if(x===2000){
       const walkers=b.traffic.walkers;
@@ -603,6 +618,17 @@ function ambientCrowd(){
   };
   const levels=[.25,.5,.75,1];
   const roads=levels.map(n=>sample(n,2000,0,3));
+  // Match rendered face centres to pedestrians on level ground. Riders
+  // sit on different frames and the tallest hats vary with the season.
+  const faces=b.scene.getObjectByName('陶土面颊'),heights=[];
+  for(let i=0;i<faces.count;i++){
+    const m=faces.instanceMatrix.array,k=16*i;
+    const p=b.traffic.walkers.find(w=>Math.hypot(w.x-m[k+12],w.z-m[k+14])<.2);
+    if(p?.role===0)heights.push(m[k+13]-p.y);
+  }
+  const mean=heights.reduce((sum,h)=>sum+h,0)/heights.length;
+  assert(heights.length>=16&&Math.abs(mean-1.51)<.025,'street students out of scale');
+  assert(Math.max(...heights)-Math.min(...heights)>.12,'lost height variety');
   const track=levels.map(n=>sample(n,202,276,3));
   assert(roads[3].pairs.length>0);
   for(const [i,level] of levels.entries()){

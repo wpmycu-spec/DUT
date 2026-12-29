@@ -452,7 +452,9 @@ function buildLife(B) {
   function person(role,pair=0){
     const pony=rnd()<.46,electric=role===RIDE&&rnd()<.53;
     const gear=role===RUN?0:role===RIDE?(rnd()<.63?1:0):pick([1,1,1,1,2,3,0,0]);
-    const a={role,pony,pair,gear,electric,look:0,wave:0,size:(pony?.951:.996)+rnd()*.107,
+    // At unit scale walkers average 1.67 m. Centre the two builds on that
+    // scale while keeping the same height spread and seeded draw per person.
+    const a={role,pony,pair,gear,electric,look:0,wave:0,size:(pony?.922:.967)+rnd()*.107,
        coat:pick(role===RUN?teams:jackets),leg:pick(trousers),skin:pick(skins),bag:pick(bags),
        hair:pick(hairTones),shoe:pick([ink,lace,0xfbf8ef,0x3c485b,0x9a6b58]),
        accent:pick(straps),bike:electric?(rnd()<.66?0xe9ad2a:0x20a5db):pick(saddles),cap:role===RIDE||rnd()<(role===RUN?.26:.1),
