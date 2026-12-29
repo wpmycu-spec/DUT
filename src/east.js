@@ -19,7 +19,8 @@ function eastBoliuSeven(B,info){
  function wing(f,w,d,n,tall){
   const h=pitch*n;
   f.box(0,-1.32,0,w,2.68,d,'#938779');
-  f.box(0,h+.08,0,w+.22,.28,d+.22,'#827c74',0,'roof');
+  // Recess the slab 3 cm behind the pale fascia on both wings.
+  f.box(0,h+.08,0,w+.16,.28,d+.16,'#827c74',0,'roof');
   for(let side=0;side<4;side++){
    const angle=side*PI/2,L=side%2?d:w,R=(side%2?w:d)*.5;
    const v=f.frame(sin(angle)*R,cos(angle)*R,angle);

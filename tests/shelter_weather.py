@@ -84,15 +84,18 @@ window.cycleProbe=()=>{
   const p=V3(-109,terrain(-109,163)+1.72,163);
   const prev=uniforms.uSun.value.clone();
   let rain=0,snow=0,nightHours=0,leap=0,low=1,high=-1,angle=0;
-  for(let i=0;i<2880;i++){
+  const stepsPerHour=60*4; // 60 seconds of roaming, sampled four times a second.
+  for(let i=1;i<=24*stepsPerHour;i++){
    const old=night;
    w.update(.25);
+   const expected=Math.floor(i/stepsPerHour)%24+'点';
+   if(w.timeText()!==expected)throw Error('expected '+expected+' at step '+i+', got '+w.timeText());
    const sun=uniforms.uSun.value;
    if(Math.abs(sun.length()-1)>1e-6||sun.y<.04||
       sunLamp.position.clone().normalize().distanceTo(sun)>1e-6)throw Error('sun mismatch');
    if(!lightKeys.every(key=>uniforms[key].value.toArray().every(Number.isFinite)))throw Error('invalid light');
    if(w.fade<0||w.fade>1||!Number.isFinite(w.fade)||u.x<0||u.x>1)throw Error('invalid weather');
-   if(i===719&&sun.x<.8||i===2159&&sun.x>-.8)throw Error('sun did not cross campus');
+   if(i===6*stepsPerHour&&sun.x<.8||i===18*stepsPerHour&&sun.x>-.8)throw Error('sun did not cross campus');
    low=min(sun.y,low);high=max(sun.y,high);
    leap=max(leap,abs(old-night));angle=max(angle,prev.distanceTo(sun));prev.copy(sun);
    if(night>.99)nightHours++;
@@ -108,6 +111,37 @@ window.cycleProbe=()=>{
   if(!driftVisible(p)||floating.geometry!==initial||initial.drawRange.count>1500)throw Error('mobile budget');
   indoor='read';if(driftVisible(p))throw Error('indoor rain');indoor='';
  }
+ // A new walk gets clear skies before the first cloud front. Preserve
+ // the exact stage of a shower, including its light, across save/load.
+ season=1;setLighting(0);w.restore({weather:'auto',skyTime:'auto',skyHour:7.55,autoSeason:true});
+ w.update(120);if(u.x||u.y)throw Error('arrival clouded over');
+ w.update(90);
+ if(u.x<.95||u.y<.85)throw Error('storm missing');
+ const saved=w.capture(),wetLight=uniforms.uDirect.value.clone();
+ w.chooseSky('clear');w.restore(saved);
+ if(!w.autoSeason||u.x<.95||wetLight.distanceTo(uniforms.uDirect.value)>1e-6)throw Error('storm reset');
+ w.update(100);if(u.x||u.y)throw Error('sky did not clear');
+ const today=w.capture().weatherPhase;
+ w.update(1440);
+ if(abs(w.capture().weatherPhase-today)<.03)throw Error('rain repeats at the same hour every day');
+ season=1;setLighting(0);
+ // The clock may cross midnight without advancing the season. At 04:00
+ // the full terrain material and sun must agree on the next season.
+ w.restore({...saved,skyHour:23.75});
+ for(const expected of [2,3,0,1]){
+  w.update(15);
+  if(w.timeText()!=='0点'||season===expected)throw Error('early season change');
+  w.update(239.75);
+  if(season===expected)throw Error('season changed before 4');
+  w.update(.25);
+  if(w.timeText()!=='4点'||w.fade>.001||u.x>.001||u.y<.8||season!==expected||uniforms.uSeason.value!==season||
+     !!terrainMaterial.defines.WINTER_GROUND!==(season===3))throw Error('wrong season at dawn');
+  w.update(1185);
+ }
+ w.chooseTime('sunset');w.update(1440);
+ if(season!==1||w.timeText()!=='日落')throw Error('fixed time advanced');
+ w.chooseTime('auto');w.cycleSeasons(false);w.update(1440);
+ if(season!==1||w.timeText()!=='18点')throw Error('manual season changed');
  season=3;setLighting(0);w.restore({weather:'clear'});if(driftVisible(eye))throw Error('clear winter');
  w.restore();if(!driftVisible(V3(-109,1.72,163))||u.x||u.y||u.z||u.w)throw Error('winter restore');
  return stats

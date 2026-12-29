@@ -4,7 +4,7 @@
 const mapState={x:-220,z:-233,scale:0,group:'全部',query:'',chosen:'',pointer:null,last:[],lastZoom:0,fit:true};
 let route=null,routeJob=0;
 function clearRoute(){routeJob++;route=null;dom('objective').hidden=true}
-function nextTrailPoint(){
+function nextTrailPoint(resuming=false){
  const t=trailData.find(k=>k.id===profile.trail);
  if(!t)return;
  const s=t.stops.find(id=>!profile.visits.includes(id));
@@ -12,7 +12,7 @@ function nextTrailPoint(){
   toast('走完「'+t.name+'」了，去手册换上新称号吧','flag',4400);
   profile.trail='';clearRoute();saveProgress();return;
  }
- if(!indoor&&route?.target.id!==s)startRoute(stop(s));
+ if(!indoor&&route?.target.id!==s)startRoute(stop(s),resuming);
 }
 function pickTrail(key){
  if(key===profile.trail){profile.trail='';clearRoute();saveProgress();openPage('trails');return}
@@ -632,7 +632,7 @@ function drawNeighbourhood(g,x,z,w,h,d,scale,mini){
  // Anchoring to integer map texels makes the background identical across
  // tile boundaries. Turning the camera never rebuilds the scenery.
  const k=scale*d,a=round(x*k),b=round(z*k),pad=mini?.84:.61;
- const W=Math.ceil(w*d*pad),H=Math.ceil(h*d*pad);
+ const W=Math.ceil(w*d*pad),H=Math.ceil(h*d*pad),margin=mini?1:0;
  let tile=mini?nearbyInk:chartTiles.get(g.canvas);
  if(!tile||tile.canvas.width!==2*W||tile.canvas.height!==2*H){
   const canvas=makeCanvas(2*W,2*H);
@@ -640,7 +640,7 @@ function drawNeighbourhood(g,x,z,w,h,d,scale,mini){
   if(mini)nearbyInk=tile;else chartTiles.set(g.canvas,tile);
   canvas.addEventListener('contextrestored',()=>{tile.k=0;stillRadar=null;if(!mini)paintMap()})
  }
- if(tile.k!==k||abs(a-tile.a)+w*d*.5>W||abs(b-tile.b)+h*d*.5>H){
+ if(tile.k!==k||abs(a-tile.a)+w*d*.5>W-margin||abs(b-tile.b)+h*d*.5>H-margin){
   tile.a=a;tile.b=b;tile.k=k;
   const ctx=tile.canvas.getContext('2d',{alpha:false,willReadFrequently:true});
   ctx.setTransform(1,0,0,1,0,0);ctx.fillStyle='#c3d7bd';ctx.fillRect(0,0,2*W,2*H);
@@ -648,7 +648,10 @@ function drawNeighbourhood(g,x,z,w,h,d,scale,mini){
   cartography(ctx,{l:(a-W)/k,r:(a+W)/k,t:(b-H)/k,b:(b+H)/k,scale})
  }
  g.setTransform(1,0,0,1,0,0);
- g.drawImage(tile.canvas,round(w*d*.5)-W+tile.a-a,round(h*d*.5)-H+tile.b-b);
+ // Keep the cached tile on its grid, but scroll it by the same fractional
+ // distance as the radar markers. A walking step may move only 0.1 pixel.
+ const dx=mini?w*d*.5-x*k:round(w*d*.5)-a,dz=mini?h*d*.5-z*k:round(h*d*.5)-b;
+ g.drawImage(tile.canvas,tile.a-W+dx,tile.b-H+dz);
  g.setTransform(d,0,0,d,0,0)
 }
 function pointLabel(s){
@@ -656,8 +659,7 @@ function pointLabel(s){
  if(s.id==='pickup')return '外卖柜';
  return s.name.split(' · ')[0]
 }
-function mapDraw(c,cx,cz,scale,mini=false){
- const w=c.clientWidth,h=c.clientHeight;if(!w||!h)return;
+function mapDraw(c,cx,cz,scale,w,h,mini=false){
  const d=mini?min(432/w,clamp(devicePixelRatio||1,2,3)):min(2,devicePixelRatio||1,1680/max(w,h));
  if(c.width!==round(w*d)||c.height!==round(h*d)){c.width=round(w*d);c.height=round(h*d)}
  const g=c.getContext('2d',{alpha:false,willReadFrequently:true}),m=mapState;
@@ -742,9 +744,10 @@ function mapDraw(c,cx,cz,scale,mini=false){
    }
   }
  }
- if(!mini&&net.social().enabled)drawCommunityMap(g,X,Z,w,h,m);
- const known=net.social().enabled?new Set(net.social().people.filter(x=>x.canMeet).map(x=>x.id)):null;
- for(const a of net.peers()){
+ const peers=net.peers(),social=net.social();
+ if(!mini&&social.enabled)drawCommunityMap(g,X,Z,w,h,m);
+ const known=peers.length&&social.enabled?new Set(social.people.filter(x=>x.canMeet).map(x=>x.id)):null;
+ for(const a of peers){
   if(a.room||known&&!known.has(a.id))continue;const x=X(a.x),z=Z(a.z);if(!within(x,z))continue;
   dot(x,z,mini?3.1:6,avatars.colors[a.color%8]||'#6f679e','#fff');
   if(!mini&&scale>.61){
@@ -801,24 +804,24 @@ function paintMap(){
    m.x=a.x;m.z=a.z+dy/m.scale
   }
  }else{m.x=clamp(m.x,-1252,739);m.z=clamp(m.z,-1165,615)}
- mapDraw(c,m.x,m.z,m.scale);
+ mapDraw(c,m.x,m.z,m.scale,w,h);
 }
 // The radar has no animated ink. While alone and standing still, keep
 // its existing pixels. Never reuse a frame containing a route or a peer.
 let stillRadar=null;
 function paintMini(){
  if(!finished||indoor||!profile.showCompass||displayOff||mode||panelKey||dom('hud').hidden)return;
- const canvas=dom('radar'),w=canvas.clientWidth;
+ const canvas=dom('radar'),w=canvas.clientWidth,h=canvas.clientHeight;
+ if(!w||!h)return;
  const scale=w/(walker.fly?620:walker.bike?264:w>120?216:172);
  const {x,z,yaw}=walker,previous=stillRadar;
  const stationary=!route&&!net.peers().length;
  if(stationary&&previous&&previous.ink===nearbyInk&&previous.dpr===devicePixelRatio&&previous.canvas===canvas&&
     previous.x===x&&previous.z===z&&previous.yaw===yaw&&previous.scale===scale&&
     previous.visits===profile.visits&&previous.count===profile.visits.length&&
-    previous.width===canvas.clientWidth&&previous.height===canvas.clientHeight)return;
+    previous.width===w&&previous.height===h)return;
  stillRadar=null;
- if(!canvas.clientWidth||!canvas.clientHeight)return;
- mapDraw(canvas,x,z,scale,true);
+ mapDraw(canvas,x,z,scale,w,h,true);
  if(stationary)stillRadar={ink:nearbyInk,dpr:devicePixelRatio,canvas,x,z,yaw,scale,visits:profile.visits,
-    count:profile.visits.length,width:canvas.clientWidth,height:canvas.clientHeight}
+    count:profile.visits.length,width:w,height:h}
 }

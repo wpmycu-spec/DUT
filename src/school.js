@@ -764,7 +764,7 @@ function mealTime(){
  // A lunch mission stays lunch even when the sky is set manually.
  const day=profile.extras?.day?.run;
  if(day&&!day.paused&&day.lunch==null&&day.selected===2)return '午饭';
- return period===3||period===2||period===1?'晚饭':sunSlot===1?'早饭':'午饭'
+ return campusWeather.period!==0?'晚饭':campusWeather.sunSlot===1?'早饭':'午饭'
 }
 function lunchPage(){
  const five=fifthDining(indoor),dish=dishes[lunch?.n],when=mealTime();

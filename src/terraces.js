@@ -3085,7 +3085,8 @@ function xishanMarket(B){
       f.beam([x,7.013,v],[r,4.193,v],.371,.197,warm,'metal');
       for(let j=0;j<4;j++)f.beam([x,6.726-j*.216,v-.136],[r,3.897-j*.216,v-.136],.156,.099,'#786050','wood');
     }
-    for(let j=0;j<18;j++){
+    // The two slopes share a single ridge rib.
+    for(let j=s<0?0:1;j<18;j++){
       const u=j/18;
       f.box(x+s*10.581*u,7.014-2.82*u,-25.511,.073,.092,44.632,'#adb1af',0,'metal');
     }

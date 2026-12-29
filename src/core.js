@@ -165,6 +165,60 @@ function findFree(x,z,r=.36,limit=60,fromY=Infinity){
   if(ok(xx,zz))return [xx,zz]
  }return [x,z]
 }
+function outdoorCeiling(x,z){
+ const hall=typeof mainHallCeiling==='function'?mainHallCeiling(x,z):Infinity;
+ return min(hall,B.pavilionCeiling?.(x,z)??Infinity);
+}
+function canTakeOff(p){
+ return !Number.isFinite(outdoorCeiling(p.x,p.z))&&flightFloor(p.x,p.z)<p.y+2&&
+  !(typeof boyuanTube!=='undefined'&&boyuanTube.inside(p.x,p.z,p.y))
+}
+// The street preview and game use the same short takeoff, independent of
+// key-repeat and frame rate. Low flight leaves time to steer around a wall.
+function airSpeed(p,fast){
+ return mix(fast?16:8,fast?72:31,smooth((p.y-p.floor-2.5)/8))
+}
+function flightFloor(x,z,r=.26){
+ // Flight stays outside covered passages, even when approaching a portal
+ // horizontally. Walking and landing still select the appropriate deck.
+ const floor=floorAt(x,z);
+ let h=floor;
+ if(B.pavilionTop>h&&Number.isFinite(B.pavilionCeiling(x,z)))h=B.pavilionTop;
+ if(B.mainHallTop>h&&Number.isFinite(mainHallCeiling(x,z)))h=B.mainHallTop;
+ for(const b of objects.at(x,z)){
+  if(b.canopy&&b.canopy.h>h&&contains2(b.canopy,x,z,r))h=b.canopy.h;
+  // A custom footprint may include a walkable courtyard or arch.
+  if(b.roof>h&&contains2(b,x,z,r)&&!passable(x,z,r,floor))h=b.roof;
+ }
+ return h
+}
+function flyStep(p,dx,dz,dt,lift,fast,rate=1){
+ let rise=0;
+ if(lift<0&&p.y-p.floor>=.62)p.launch=1;
+ if(p.launch<1){
+  const before=p.launch;
+  const t=min(dt,(1-before)*.8);
+  p.launch=min(1,before+t/.8);
+  rise=2.5*(smooth(p.launch)-smooth(before));
+  dt-=t;
+ }
+ rise+=lift*dt*(fast?9:3)*rate;
+ // Sweep the footprint even on a long frame. Slide along facades instead
+ // of lifting the player to the roof the moment they fly into a wall.
+ function move(mx,mz){
+  const x=clamp(p.x+mx,groundBounds.west,groundBounds.east);
+  const z=clamp(p.z+mz,groundBounds.north,southLimit(x));
+  const h=flightFloor(x,z);
+  if(h>p.y+.28)return false;
+  p.x=x;p.z=z;p.floor=h;return true
+ }
+ if(dx||dz){
+  const n=Math.ceil(hypot(dx,dz)/.46),mx=dx/n,mz=dz/n;
+  for(let i=0;i<n;i++)if(!move(mx,mz)&&mx&&mz){move(mx,0);move(0,mz)}
+ }
+ const clearance=min(.62,2.5*smooth(p.launch));
+ p.y=clamp(p.y+rise,p.floor+clearance,344);
+}
 const scene=new T.Scene(),camera=new T.PerspectiveCamera(61,1,.045,5200);
 const hemi=new T.HemisphereLight('#fff7ed','#ced1d1',1.86),sunLamp=new T.DirectionalLight('#ffebcd',2.15);
 scene.add(hemi,sunLamp);

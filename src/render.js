@@ -44,6 +44,36 @@ function winterIce(plan){
  c.canvas.width=c.canvas.height=1;
  return packedMask(data,w,h,1)
 }
+// The beds share just two draw calls. Keep both resolutions in the same
+// vertex buffer, and only repack indices when the observer changes bands.
+function lilyRanges(batch){
+ const spans=batch.spans;
+ compactStaticFaces(batch);
+ const geometry=batch.geometry(),index=geometry.index;
+ const source=index.array.slice();
+ let x=Infinity,z=Infinity,previous=-1;
+ return {geometry,select(ctx){
+  const fine=quality===2&&!visualOptions.conserve&&!tinyDevice;
+  if(previous===fine&&dist2(ctx.x,ctx.z,x,z)<.25)return;
+  x=ctx.x;z=ctx.z;previous=fine;
+  let changed=false;
+  for(const s of spans){
+   const d=dist2(x,z,s.x,s.z);
+   const level=d>112**2?0:fine&&d<(s.level===2?23:20)**2?2:1;
+   if(level!==s.level){s.level=level;changed=true}
+  }
+  if(!changed)return;
+  let count=0;
+  for(const s of spans){
+   if(!s.level)continue;
+   const a=s.level===2?s.split:s.start,b=s.level===2?s.end:s.split;
+   index.array.set(source.subarray(a,b),count);
+   count+=b-a
+  }
+  geometry.setDrawRange(0,count);
+  index.needsUpdate=true
+ }}
+}
 function buildWater(){
  streams=new T.Group();scene.add(streams);
  // The low-cost skyline misses open structures. Project their measured
@@ -55,13 +85,17 @@ function buildWater(){
  reg('uBridgeDeck',new T.Vector4(bridge.deckHalf,bridge.deckWidth*.5,bridge.deckY,bridge.ribHalfWidth));
  if(B.lakePlants){
   for(const [key,batch] of Object.entries(B.lakePlants)){
-   compactStaticFaces(batch);
-   const mesh=new T.Mesh(batch.geometry(),solidMat);
+   const ranges=lilyRanges(batch);
+   const mesh=new T.Mesh(ranges.geometry,solidMat);
    mesh.name=key==='pads'?'凌水湖 · 荷叶':'凌水湖 · 荷花';
    B.add(mesh);
    B.tick((time,dt,ctx)=>{
     mesh.visible=!ctx.indoor&&ctx.season!==3&&(key==='pads'||ctx.season===1)&&
-     abs(ctx.x+371)<206&&abs(ctx.z+324)<230
+     abs(ctx.x+371)<206&&abs(ctx.z+324)<230;
+    if(mesh.visible){
+     ranges.select(ctx);
+     mesh.visible=mesh.geometry.drawRange.count>0
+    }
    })
   }
  }
@@ -225,9 +259,9 @@ function buildWater(){
   vec3 reflected=vec3(0.);
   if(amount>0.){
    reflected=texture2D(uMirrorMap,clamp(t,.001,.999)).rgb;
-   if(uSeason>2.5&&uNight>.01&&ice<.91){
+   if((uSeason>2.5||uFineLight>.5)&&uNight>.01&&ice<.91){
     // Small slopes stretch the lights vertically. Integrate two more
-    // facets only on open water in the existing winter reflection pass.
+    // facets only on open water, reusing the existing reflection texture.
     vec2 offset=vec2(.0018*waves.x,.006+.016*abs(ripple.b));
     vec3 streak=waterHighlight(texture2D(uMirrorMap,clamp(t+offset,.001,.999)).rgb)+
                 waterHighlight(texture2D(uMirrorMap,clamp(t-offset,.001,.999)).rgb);
@@ -258,6 +292,17 @@ function buildWater(){
   if(uSeason>2.5)fres+=.107*(1.-cosEye);
   // Daylight caught in wave crests and the long amber path below a low sun.
   vec3 o=mix(back,reflected*(.966-.163*shore),fres);
+  if(uFineLight>.5){
+   // Unresolved slopes broaden the reflected sun at grazing angles.
+   // Filter glints across the footprint to avoid isolated white pixels.
+   vec3 halfRay=uSun-view;
+   float spread=.032+.041*(1.-middle);
+   vec2 slope=halfRay.xz/max(.085,halfRay.y)-n.xz;
+   float peak=spread*spread/(spread*spread+dot(slope,slope));
+   float sparkle=peak*peak*(.32+.68*middle)*(1.-uWeather.y)*(1.-ice);
+   o+=uDirect*sparkle*(1.-uNight)*shadow*1.48;
+   o+=vec3(.008,.039,.061)*edge*(1.-ice)*(1.-uNight)*(.5+.5*swell.g);
+  }
   float specular=clamp(dot(ref,uSun),0.,1.);
   float glitter=pow(specular,695.)+.155*pow(specular,72.);
   o+=uDirect*glitter*shadow*(1.-.86*uNight)*(.61+.47*middle);
@@ -466,12 +511,15 @@ function prepareCampusView(dt,opts){
  // The street preview can switch season without changing the time.
  if(uniforms.uSeason.value!==season)setLighting(period,sunSlot);
  if(lightingIndoor!==indoor)lightChanges();
- campusWeather.update(dt);
+ campusWeather.update(activeScene==='ride'?0:dt);
+ setU('uFineLight',quality===2&&!tinyDevice&&!visualOptions.conserve?1:0);
  cloudDrift();
  porchLights.update(p);
  setU('uTime',elapsed);setU('uSeason',season);
  if(!indoor)detailPlan(p);
- if(!indoor&&night>0)bakeStreetLight();
+ // Match the pavement shader's threshold. A trace of dawn at arrival
+ // should not bake the whole campus light atlas on the first sunny frame.
+ if(!indoor&&night>=.01)bakeStreetLight();
  let ctx={camera,night,season,rain:uniforms.uWeather.value.x,x:p.x,z:p.z,h:p.y,indoor,...opts};
  for(let t of ticks)t(elapsed,dt,ctx);
  floating.visible=driftVisible(p);

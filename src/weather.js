@@ -1,6 +1,6 @@
 // Time and precipitation are local scenery. They never change collision,
 // campus events, or the room clock. The default preserves the four original
-// seasons and the task timetable. Only animated choices need ticking.
+// presets for older saves. Only animated choices need ticking.
 const campusWeather=(()=>{
  const weather=uniforms.uWeather.value;
  const colors=new WeakMap(),sky=V3(),moon=V3();
@@ -12,24 +12,33 @@ const campusWeather=(()=>{
   schoolLight[3].sky,daylight[1],sunset,blue,daylight[3],daylight[3]];
  const skyNames={season:'应季',clear:'晴朗',rain:'下雨',snow:'飘雪',auto:'自动天气'};
  const timeNames={fixed:'固定时段',sunrise:'日出',sunset:'日落',auto:'自动昼夜'};
+ // Offset the fronts from the day length. A shower on the first morning
+ // won't arrive at the same hour the next day.
+ const dayMinutes=24,secondsPerHour=dayMinutes*60/24,seasonHour=4,forecastSeconds=527;
  const horizonZ=[-.096,-.315,.156,.471];
  const dayWhite=new T.Color('#fbfbff'),nightWhite=new T.Color('#a2b9f4');
- let kind='season',mode='fixed',hour=10,front=0,fall=1,dirty=false,prevLight=-1;
+ let kind='season',mode='fixed',hour=10,front=0,rotate=false,fall=1,dirty=false,prevLight=-1;
  function inks(a){
   if(!colors.has(a))colors.set(a,a.slice(0,6).map(colV));
   return colors.get(a)
  }
- function capture(){return {weather:kind,skyTime:mode,skyHour:hour}}
+ function capture(){return {weather:kind,skyTime:mode,skyHour:hour,weatherPhase:front/forecastSeconds,autoSeason:rotate}}
  function restore(p={}){
   kind=Object.hasOwn(skyNames,p.weather)?p.weather:'season';
   mode=Object.hasOwn(timeNames,p.skyTime)?p.skyTime:'fixed';
-  hour=mode==='sunrise'?6:mode==='sunset'?18:Number.isFinite(p.skyHour)?clamp(p.skyHour,0,23.999):10;
-  front=0;dirty=true;
+  hour=mode==='sunrise'?6:mode==='sunset'?18:Number.isFinite(p.skyHour)&&p.skyHour>=0&&p.skyHour<24?p.skyHour:10;
+  rotate=p.autoSeason===true;
+  front=Number.isFinite(p.weatherPhase)&&p.weatherPhase>=0&&p.weatherPhase<1?p.weatherPhase*forecastSeconds:0;
+  dirty=true;
   update(0)
  }
  function chooseSky(value){
-  if(!Object.hasOwn(skyNames,value))return;
+  if(!Object.hasOwn(skyNames,value)||kind===value)return;
   kind=value;front=0;dirty=true;update(0)
+ }
+ function cycleSeasons(on){
+  rotate=on;
+  if(rotate&&mode!=='auto')chooseTime('auto')
  }
  function chooseTime(value){
   if(!Object.hasOwn(timeNames,value))return;
@@ -94,21 +103,41 @@ const campusWeather=(()=>{
   const moving=mode==='auto',variable=kind==='auto';
   // Re-selecting the current season or leaving a building also rewrites
   // the base lamps. Reapply the cloud cover and solar angle just once.
-  if(!dirty&&prevLight===lightingRevision&&!moving&&!variable)return;
-  if(moving)hour=(hour+dt/30)%24; // 12 real minutes per day.
+  if(!dirty&&prevLight===lightingRevision&&(!dt||!moving&&!variable))return;
+  if(moving&&dt>0){
+   // Advance only in simulation time. Change the landscape at the darkest
+   // part of the night, before dawn, even if a step crosses midnight.
+   const next=hour+dt/secondsPerHour;
+   const days=floor((next-seasonHour+1e-9)/24)-floor((hour-seasonHour+1e-9)/24);
+   hour=next%24;
+   if(rotate&&days){
+    season=(season+days)%4;
+    setLighting(period,sunSlot);
+    mirrorTime=-100
+   }
+  }
   let rain=kind==='rain'?1:0,cover=rain|| (kind==='snow'?.57:0);
   let particle=kind==='snow'?1:rain?2:0;
   fall=kind==='clear'&&season===3?0:1;
   if(variable){
-   // Cloud precedes precipitation and lingers as the front passes.
-   front=(front+dt)%240;
-   const cloud=smooth(front/36)*smooth((174-front)/45);
-   const shower=smooth((front-17)/29)*smooth((147-front)/46);
+   // Give the first walk a clear sky. A short shower passes between
+   // two longer sunny stretches. Thin cloud returns without a downpour.
+   front=(front+dt)%forecastSeconds;
+   const cloud=smooth((front-132)/57)*smooth((294-front)/55)
+    +.31*smooth((front-342)/42)*smooth((449-front)/51);
+   const shower=smooth((front-173)/25)*smooth((249-front)/29);
    rain=season===3?0:shower;
    cover=cloud*(season===3?.67:.94);
-   // Fade seasonal leaves out before switching the same particle buffer.
-   particle=season===3?1:front>=16&&front<149?2:0;
-   fall=particle?shower:max(smooth((16-front)/13),smooth((front-149)/22))
+   // Fade leaves out before reusing their particle buffer for rain.
+   // In winter leave a few flakes drifting in the clear light.
+   particle=season===3?1:front>=173&&front<249?2:0;
+   fall=season===3?.27+.73*shower:particle?shower:max(smooth((173-front)/19),smooth((front-249)/26));
+   if(rotate&&moving){
+    // Before dawn, thin cloud softens the change of canopy. Let the
+    // old particles settle before switching from leaves to snow or rain.
+    const veil=1-smooth(abs(hour-seasonHour)/.42);
+    cover=max(cover,.82*veil);rain*=1-veil;fall*=1-veil
+   }
   }
   weather.set(rain,cover,particle,mode!=='fixed'?1:0);
   if(kind==='season'&&mode==='fixed'){
@@ -119,10 +148,26 @@ const campusWeather=(()=>{
  function timeText(){
   if(mode==='fixed')return '';
   if(mode!=='auto')return timeNames[mode];
-  const m=floor(hour*60);
-  return String(floor(m/60)).padStart(2,'0')+':'+String(m%60).padStart(2,'0')
+  // Absorb floating-point drift at hour boundaries without rounding the saved time.
+  return floor(hour+1e-9)%24+'点'
  }
- return {capture,restore,chooseTime,chooseSky,update,timeText,skyNames,timeNames,
-  get weather(){return kind},get clock(){return mode},get fade(){return fall},
+ // Keep the stored fixed preset intact while the moving sun drives local
+ // activities, window lighting and achievements. The thresholds coincide
+ // with dawn, dinner, blue hour and night in the lighting curve above.
+ function currentPeriod(){
+  if(mode==='fixed')return period;
+  const h=hour+1e-9;
+  if(h<seasonHour||h>=19.65)return 3;
+  return h>=18.62?2:h>=16?1:0
+ }
+ function currentSlot(){
+  if(mode==='fixed')return sunSlot;
+  if(currentPeriod()!==0)return 0;
+  const h=hour+1e-9;
+  return h<10?1:h<14?2:3
+ }
+ return {capture,restore,chooseTime,chooseSky,cycleSeasons,update,timeText,skyNames,timeNames,dayMinutes,seasonHour,
+  get period(){return currentPeriod()},get sunSlot(){return currentSlot()},
+  get weather(){return kind},get clock(){return mode},get autoSeason(){return rotate},get fade(){return fall},
   get icon(){return weather.x>.05?'rain':weather.z===1&&fall>.04?'snow':weather.y>.22?'cloud':''}}
 })();

@@ -72,8 +72,8 @@ INSTALL = r"""(()=>{
       dispatch('angle');dispatch('bike');step();
       pressed.add('KeyW');for(let j=0;j<4;j++)step();pressed.clear();
       if(walker.bike)dispatch('bike');
-      dispatch('fly');step();
-      if(walker.fly)dispatch('fly');
+      dispatch('fly');hopUp();step();
+      if(walker.fly||walker.flyReady)dispatch('fly');
       dispatch('angle');
     }
     if(Object.hasOwn(doorDest,s.id)){

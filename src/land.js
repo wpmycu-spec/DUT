@@ -1249,9 +1249,11 @@ const lawnGL=`
   float dry=smoothstep(.026,.674,soil+.54*swath+.37*tuft-.33*field);
   if(mown)dry*=uSeason<1.5?.33:.62;
   vec3 tint;
-  if(uSeason<.5)tint=mix(vec3(.433,.59,.242),vec3(.59,.686,.324),dry);
-  else if(uSeason<1.5)tint=mix(vec3(.331,.466,.178),vec3(.529,.576,.243),dry);
-  else tint=mix(vec3(.484,.486,.229),vec3(.736,.63,.309),dry);
+  // Use the same restrained greens for the ground and the blade tips.
+  // Worn patches carry last season's straw through the new growth.
+  if(uSeason<.5)tint=mix(vec3(.358,.464,.239),vec3(.542,.585,.349),dry);
+  else if(uSeason<1.5)tint=mix(vec3(.293,.409,.215),vec3(.474,.514,.277),dry);
+  else tint=mix(vec3(.431,.446,.247),vec3(.663,.587,.355),dry);
   if(mown)return tint*vec3(.86,.94,.97)*(1.+.062*field+.054*swath+.113*tuft);
   return tint*(1.+.127*field+.132*swath+.137*tuft);
  }

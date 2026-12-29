@@ -69,6 +69,9 @@ def run(path, webgl, desktop):
                     assert data["draws"] < data["original"] and not data["diff"], data
                     assert data["mirror"] == (tier != 0), data
             else:
+                spans = page.evaluate("checkViewCycle()")
+                assert spans == [224, 224, 463.2, 224, 96], spans
+                print("PASS mirrored distance bands and height-aware shadows", spans, flush=True)
                 passes = page.evaluate("checkAuxBudget()")
                 for name in ("solids", "canopy", "mirror"):
                     data = passes[name]

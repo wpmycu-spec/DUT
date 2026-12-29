@@ -262,13 +262,29 @@ async function foliageSheet(checkpoint){
   for(const [x,y,u,v,w,s] of sticks){
    g.lineWidth=w;g.strokeStyle=pigment(s,255);g.beginPath();g.moveTo(x,y);g.lineTo(u,v);g.stroke()
   }
+  // A narrow pink base, shaded overlap and broad ivory lip fit in R.
+  // Preserve the independent magnolia mask (G) through the mip chain.
+  const open=randomSeed(21986);
+  function petal(angle,length,width,tone,curl){
+   g.save();g.rotate(angle);g.scale(width,length);
+   const light=g.createLinearGradient(-.48,0,.37,-1);
+   light.addColorStop(0,pigment(tone*.46,255,255));
+   light.addColorStop(.52,pigment(tone*.89,255,255));
+   light.addColorStop(.86,pigment(tone*1.17,255,255));
+   light.addColorStop(1,pigment(tone*.97,255,255));
+   g.fillStyle=light;g.beginPath();g.moveTo(0,.025);
+   g.bezierCurveTo(-.89,-.22,-1.56,-.93,curl,-1);
+   g.bezierCurveTo(1.07+curl,-.94,1.21,-.45,0,.025);
+   g.fill();g.restore()
+  }
   for(const [x,y,h,light] of buds){
-   g.save();g.translate(x,y);g.rotate(.37*sin(x+2.69*y));g.scale(h,h);
-   for(let k=-1;k<=1;k++){
-    const width=k?.152:.24,length=k?.367:.478;
-    g.fillStyle=pigment(light-21*k,255,255);g.beginPath();
-    g.ellipse(k*.217,-length+.045,width,length,k*.657,0,TAU);g.fill()
-   }
+   const spread=.21+.73*open(),size=h*(.89+.21*open());
+   g.save();g.translate(x,y);g.rotate(.41*sin(x+2.69*y));g.scale(size,size);
+   petal(-.17,1.01,.203,light,.23);
+   petal(.16,.911,.224,light*.85,-.31);
+   petal(-spread,.754,.189,light*1.05,-.37);
+   petal(spread*.87,.813,.215,light*.91,.31);
+   petal(.08,.63,.21,light*.96,-.2);
    g.restore()
   }
  }
@@ -612,8 +628,8 @@ function treeBoleMaterial(){
    // a pale rim where the edge has just lifted from the new wood.
    float map=plate.b+age*.101-.041*fibre;
    float width=min(.084,.5*fwidth(map));
-   vec3 flake=mix(vec3(.353,.335,.277),vec3(.541,.552,.423),smoothstep(.468-width,.531+width,map));
-   flake=mix(flake,vec3(.839,.773,.591),smoothstep(.602-width,.658+width,map));
+   vec3 flake=mix(vec3(.369,.352,.317),vec3(.528,.526,.451),smoothstep(.457-width,.553+width,map));
+   flake=mix(flake,vec3(.753,.71,.607),smoothstep(.588-width,.682+width,map));
    // The thin curled edge catches light above a narrow dark lip. Merge
    // the two when a pixel covers both, leaving only the larger plates.
    float lip=abs(map-.59),fade=.018/(.018+width);
@@ -793,14 +809,14 @@ async function createGroves(checkpoint){
   vec3 tint=col.rgb;
   if(met)tint=mix(tint,vec3(.261,.462,.149),.32);
   if(uSeason<.5){
-   tint*=vec3(1.08,1.078,.96);
-   if(type==6.)tint=vec3(1.,.964,.911)*(.898+.345*col.g);
-   if(flower)tint=mix(vec3(1.,.833,.87),vec3(.967,.507,.651),clamp(.41+warm*1.11,.0,1.))*(.67+.47*col.g);
+   tint*=vec3(1.036,.994,1.11);
+   if(type==6.)tint=mix(vec3(.682,.51,.518),vec3(.977,.952,.891),smoothstep(.39,.917,level))*(.73+.24*col.g);
+   if(flower)tint=mix(vec3(.964,.885,.875),vec3(.89,.577,.598),clamp(.41+warm*1.11,.0,1.))*(.65+.36*col.g);
   }else if(uSeason>1.5&&uSeason<2.5&&!pine){
    float g=clamp((col.g-.21)*1.54,.0,1.);
    float ripe=clamp(col.r*1.3+.38*pollen+.19*warm,.0,1.);
    vec3 orange=mix(vec3(.794,.246,.064),vec3(1.,.792,.193),ripe);
-   tint=ginkgo?mix(vec3(1.,.589,.044),vec3(1.,.878,.201),ripe)*(.42+.94*g):orange*(.46+.77*g);
+   tint=ginkgo?mix(vec3(.89,.496,.095),vec3(.941,.77,.211),ripe)*(.45+.83*g):orange*(.46+.74*g);
    if(willow)tint=mix(tint,col.rgb,.54);
    if(met)tint=mix(vec3(.491,.207,.094),vec3(.876,.52,.206),pollen*.41+.61*g+.23*warm);
   }
@@ -815,22 +831,21 @@ async function createGroves(checkpoint){
   // Broken direct light and a diffuse skylight return. Keep the underside
   // cool, letting only the translucent blade catch warm light from behind.
   float openSky=.414+.124*facing+.169*col.g;
-  if(uSeason>1.5&&uSeason<2.5&&ginkgo)openSky+=.135;
-  if(uSeason<.5&&type==6.)openSky+=.116*blade;
+  if(uSeason>1.5&&uSeason<2.5&&ginkgo)openSky+=.05;
   vec3 ambient=mix(uAmbient,vec3(1.),.28)*openSky;
-  vec3 direct=uDirect*(.196+.713*facing+.089*level)*sun;
+  vec3 direct=uDirect*(.13+.656*facing+.103*level)*sun;
   vec3 base=tint*(.387+.829*level)*(.822+.324*pollen);
   vec3 o=base*(ambient+direct)*(1.-uNight*.73);
   vec3 viewDir=normalize(vP-cameraPosition);
   float trans=max(0.,dot(viewDir,uSun));
   float glow=trans*trans*trans*blade*(.19+.81*sun)*(1.-uNight)*(1.-.79*uWeather.y);
   o+=vec3(.012,.027,.045)*(1.-sun)*(1.-uNight)*(.74+level*.38);
-  o+=tint*vec3(.88,.744,.364)*glow*(.46+.34*level);
+  o+=tint*vec3(.64,.573,.291)*glow*(.46+.34*level);
   // Soft transmission through thin leaves. The canopy's existing signal
   // separates woody twigs from blades without another alpha texture.
   float vein=blade*smoothstep(.32,.9,level)*(.56+.44*pollen);
   float rim=trans*trans*sun*vein*(1.-uNight);
-  o+=uDirect*vec3(.259,.202,.071)*rim*(.54+.96*uEvening);
+  o+=uDirect*vec3(.173,.143,.063)*rim*(.48+.75*uEvening);
   o=mix(o,o*vec3(.785,.882,.927)+uHorizon*.087*vein,uWeather.x);
   if(uNight>.01&&d<53.&&uLow<.5&&uReflection<.5){
    // The terrain channel uses the same encoding as gradeOf in atlas.js.
@@ -838,16 +853,16 @@ async function createGroves(checkpoint){
    float height=max(0.,vP.y-ground);
    o+=pavementLight(vP,height)*(.32*base+.051)*(1.-smoothstep(28.,53.,d));
   }
-  // Summer foliage in the south entrance film has deep greens and
-  // retains leaf colour on the bright, sky-facing tips. Roll off the
-  // brightest green and transmitted yellow light before atmospheric haze.
-  if(uSeason>.5&&uSeason<1.5){
-   float key=dot(o,vec3(.213,.715,.072));
-   float amount=(.54+.46*blade)*(1.-uNight);
-   vec3 leaves=mix(o,vec3(key),.093);
-   leaves*=vec3(.893,.902,.935)/(1.+.296*max(0.,key-.328));
-   o=mix(o,leaves,amount);
-  }
+  // Soft response to transmitted light. Compress all channels together
+  // so yellow ginkgo tips and pink petals retain their hue in sunlight.
+  bool blossom=uSeason<.5&&(flower||type==6.);
+  float key=dot(o,vec3(.213,.715,.072));
+  float peak=max(o.r,max(o.g,o.b));
+  float hot=max(0.,peak-(blossom?.648:.49));
+  float shoulder=1.-hot*hot/((.405+hot)*max(.001,peak));
+  float chroma=blossom?.037:mix(.092,.209,smoothstep(.19,.85,key));
+  vec3 toned=mix(o,vec3(key),chroma)*(blossom?vec3(1.):vec3(.956,.919,.991));
+  o=mix(o,toned*shoulder,(.58+.42*blade)*(1.-uNight));
   gl_FragColor=vec4(air(o,vP),coverage);
  }`,smoothLeaves?{
   // Coverage drives the MSAA mask, never the alpha sent to the page

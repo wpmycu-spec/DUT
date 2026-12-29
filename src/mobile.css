@@ -40,6 +40,8 @@ body{height:var(--game-height,100%);--touch-map:clamp(80px,24vmin,116px)}
 #hud.isTouch #utilities .ico{width:19px;height:19px}
 #hud.isTouch #utilities #weather{margin-left:auto;background-color:#122941d9;color:var(--lamplight)}
 #hud.isTouch #weather :is(span,.ico:last-child),#hud.isTouch #utilities .peopleCount.live .ico{display:none}
+#hud.isTouch #utilities #weather.timed{width:auto;padding-inline:8px;gap:4px;font-size:13px;letter-spacing:0}
+#hud.isTouch #utilities #weather.timed>span{display:inline}
 #hud.isTouch #utilities .peopleCount{width:auto;min-width:44px;padding:0 9px;gap:6px;font-size:13px;letter-spacing:.02em;border-inline-width:1px}
 #hud.isTouch #utilities .peopleCount:not(.live) span{display:none}
 #hud.isTouch #utilities .peopleCount.live span{display:block;max-width:4ch}
@@ -242,6 +244,12 @@ body.short-view #hud.isTouch{
 body.short-view #hud.isTouch:not([hidden]):has(#minimap:not([hidden]))~:is(#chatDock,#chatBox){
  --chat-drop:calc(var(--touch-map) + 5px)
 }
+/* Keep the action switch reachable beside the open tools when the
+   browser bars leave too little height to stack the two controls. */
+body.short-view #hud.isTouch:not(.isLeft)[data-menu=tools] :is(#here,.tool-tray){
+ right:calc(var(--key) + var(--key-reach) + 12px);
+ max-width:calc(100% - var(--key) - var(--key-reach) - 16px)
+}
 body.short-view #hud.isTouch[data-menu=actions] #actionbar{
  padding:3px;gap:2px;bottom:calc(var(--thumb-base) + var(--key) + 6px);
  max-height:calc(100% - var(--t) - var(--tool) - var(--thumb-base) - var(--key) - 6px)
@@ -271,6 +279,8 @@ body.short-view #hud.isTouch #actionbar .compact{min-height:44px;gap:2px;padding
 @container campus-hud (max-width:390px){
  #hud:not(.isTouch) #weather span{display:none}
  #hud:not(.isTouch) #utilities #weather{width:40px}
+ #hud:not(.isTouch) #utilities #weather.timed{width:auto}
+ #hud:not(.isTouch) #utilities #weather.timed>span{display:inline}
 }
 
 /* A rotation prompt is the only touch UI in portrait. The initial rule

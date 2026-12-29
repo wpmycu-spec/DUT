@@ -50,6 +50,8 @@ const dayUI=(()=>{
    hall:places[2].includes(r.hall)?r.hall:'five',
    mood:valid(r.mood,4)?r.mood:1,
    startPeriod:valid(r.startPeriod,4)?r.startPeriod:0,
+   startTime:['fixed','auto','sunrise','sunset'].includes(r.startTime)?r.startTime:null,
+   startHour:Number.isFinite(r.startHour)&&r.startHour>=0&&r.startHour<24?r.startHour:10,
    paused:r.paused===true
   };
   const aLetter=deskLetters[a.chapter];
@@ -80,7 +82,10 @@ const dayUI=(()=>{
    history,days,mail,
    run:r&&r.end==null?r:null,follow:raw.follow!==false,compact:raw.compact===true
   };
-  lightPending=!!(data.run&&!data.run.paused&&data.follow)
+  lightPending=!!(data.run&&!data.run.paused&&data.follow);
+  // Older in-progress days saved only the preset to return to. An
+  // explicit null in newer saves means the timetable hasn't started yet.
+  if(lightPending&&!Object.hasOwn(raw.run,'startTime'))r.startTime='fixed'
  }
  const active=()=>data?.run&&!data.run.paused&&owner===profile&&activeScene==='walk'?data.run:null;
  const nearby=(id,radius)=>!indoor&&!walker.fly&&dist2(walker.x,walker.z,stop(id).x,stop(id).z)<radius*radius;
@@ -97,6 +102,17 @@ const dayUI=(()=>{
   if(period===value&&sunSlot===slot)return;
   setLighting(value,slot);shadowPreset=-1;mirrorTime=-100;queueDraw();
  }
+ // Borrow only the clock. Preserve changes to weather and season while
+ // following a timetable, including after reloading an unfinished day.
+ function releaseClock(r){
+  if(!r.startTime)return;
+  const clock={period:r.startPeriod,skyTime:r.startTime,skyHour:r.startHour};
+  r.startTime=null;
+  if(eventsUI.restoreClock(clock))return;
+  setLighting(clock.period);
+  campusWeather.restore({...campusWeather.capture(),...clock});
+  shadowPreset=-1;mirrorTime=-100;queueDraw()
+ }
  // Called after a step, never from the camera's capture pass. Let the player
  // review a photo, finish lab work or leave a race before changing the light.
  let lightPending=false;
@@ -109,6 +125,10 @@ const dayUI=(()=>{
   lightPending=false;
   const r=active();
   if(!r||!data.follow)return;
+  if(!r.startTime){
+   const clock=campusWeather.capture();
+   r.startPeriod=period;r.startTime=clock.skyTime;r.startHour=clock.skyHour
+  }
   // Selecting a later errand doesn't fast-forward the rest of the day.
   const stage=next(r);
   changeLight(stage===5?3:stage===4?1:0,[1,1,2,3,0,0][stage])
@@ -116,6 +136,7 @@ const dayUI=(()=>{
  function updateLight(){if(lightPending)applyLight()}
  function manualTime(){
   if(!active()||!data.follow)return;
+  data.run.startTime=null;
   lightPending=false;data.follow=false;
   toast('已改用手选天色，可以在校园任务里重新开启。','sun')
  }
@@ -181,6 +202,7 @@ const dayUI=(()=>{
   if(!r||!writing||next(r)!==5||!home()||!(valid(id,endings.length)||id===endings.length&&line))return;
   if(line)r.line=line;
   if(route?.target.day)clearRoute();
+  if(data.follow)releaseClock(r);
   r.end=id;r.date=calendarDate();
   if(r.bookmark===2)data.mail++;
   data.history.unshift(r);data.history.length=min(7,data.history.length);
@@ -404,15 +426,14 @@ const dayUI=(()=>{
   if(key==='day-back'){review=-1;writing=showErrand=false;openPage('day');return}
   if(key==='day-clock'){
    data.follow=!data.follow;
-   if(active()&&!data.follow)changeLight(r.startPeriod);
+   if(active()&&!data.follow)releaseClock(r);
    schedule();saveProgress();openPage('day',{keep:true});return
   }
   if(!r||review!==-1)return;
   if(key==='day-pause'){
    r.paused=!r.paused;
    if(r.paused&&route?.target.day)clearRoute();
-   if(r.paused&&data.follow)changeLight(r.startPeriod);
-   if(!r.paused)r.startPeriod=period;
+   if(r.paused&&data.follow)releaseClock(r);
    schedule();saveProgress();openPage('day');return
   }
   if(!active())return;

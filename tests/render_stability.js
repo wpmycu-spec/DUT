@@ -76,6 +76,51 @@ window.checkWalk=fps=>{
 
 const auxiliaryPass=cam=>cam===mirrorCam?'mirror':cam.layers.isEnabled(3)?'canopy':'solids';
 
+// Alternating static views may reuse their visibility selections only if
+// their attachments, geometry, index buffers and draw ranges stay identical.
+window.checkViewCycle=()=>{
+ campusProfile.place('lake',2,0,1,false);
+ const p=camera.position,samples=[],snapshots=[];
+ function verify(reflected){
+  fitVisibleFrame(p,!!reflected);
+  const sample=sceneryIndex.last,list=staticStage.children;
+  if(!samples[reflected]){
+   samples[reflected]=sample;
+   snapshots[reflected]=list.map(m=>[m,m.geometry,m.geometry.index,m.geometry.drawRange.count]);
+   return
+  }
+  if(sample!==samples[reflected]||list.length!==snapshots[reflected].length)throw Error('unstable distance bands');
+  list.forEach((m,i)=>{
+   const [obj,g,index,count]=snapshots[reflected][i];
+   if(!m.visible||m.parent!==staticStage||m!==obj||m.geometry!==g||g.index!==index||g.drawRange.count!==count)
+    throw Error('different static batch '+i)
+  })
+ }
+ for(let i=0;i<3;i++){verify(0);verify(1)}
+ verify(0);
+ for(const change of [()=>season=3,()=>quality=1,()=>p.x+=.5,()=>visualOptions.distance=.8]){
+  change();fitVisibleFrame(p,true);fitVisibleFrame(p);
+  if(samples.includes(sceneryIndex.last))throw Error('stale distance bands');
+  samples[0]=sceneryIndex.last
+ }
+ visualOptions.distance=1;
+ const draw=campusSight.draw,bind=renderer.setRenderTarget;
+ try{
+  shadowRT={width:1024,depthTexture:null};visualOptions.shadowLimit=1024;
+  renderer.setRenderTarget=()=>{};
+  campusSight.draw=()=>{};
+  const base=terrain(p.x,p.z);
+  return [45,46,344,45,1.66].map(h=>{
+   p.y=base+h;refreshShadow(p);
+   return sunCam.right
+  })
+ }finally{
+  renderer.setRenderTarget=bind;campusSight.draw=draw;
+  shadowRT=null;shadowPreset=-1;
+  setU('uSunMap',null);setU('uShadowOn',0)
+ }
+};
+
 // Count static submissions on the actual light and reflected cameras.
 // The CPU inspector replaces only the framebuffer and Three's draw call.
 window.checkAuxBudget=()=>{

@@ -269,26 +269,62 @@ const eventsUI=(()=>{
   hud=document.createElement('aside');hud.id='ev-hud';hud.hidden=true;
   hud.setAttribute('aria-label','校园活动');document.body.append(hud);
  }
+ // A festival borrows the landscape. Only the settings explicitly edited
+ // by the player should cross from that scene into a save or the next walk.
+ function outsideSky(){
+  const s=session;
+  if(!s?.atmosphere)return null;
+  const a={period:s.period,season:s.season,...s.atmosphere};
+  const current=campusWeather.capture();
+  if(s.manualSky){a.weather=current.weather;a.weatherPhase=current.weatherPhase}
+  if(s.manualClock){a.period=period;a.skyTime=current.skyTime;a.skyHour=current.skyHour}
+  if(s.manualSeason){a.season=season;a.autoSeason=current.autoSeason}
+  return a
+ }
+ // Release a temporary setting before editing it. Enabling automatic
+ // daylight at a midnight event must resume the player's own clock.
+ function beginSkyEdit(key,rotate=false){
+  const s=session;
+  if(!s?.atmosphere)return;
+  const a=campusWeather.capture(),before=s.atmosphere;
+  if(key==='sky'&&!s.manualSky){
+   a.weather=before.weather;a.weatherPhase=before.weatherPhase;s.manualSky=true
+  }
+  const releaseTime=!s.manualClock&&(key==='period'||key==='solar'||key==='cycleSeasons'&&rotate);
+  const releaseSeason=!s.manualSeason&&(key==='season'||key==='cycleSeasons');
+  if(releaseSeason){
+   season=s.season;a.autoSeason=before.autoSeason;s.manualSeason=true
+  }
+  if(releaseTime){
+   a.skyTime=before.skyTime;a.skyHour=before.skyHour;s.manualClock=true;
+   setLighting(s.period,s.sunSlot)
+  }else if(releaseSeason)setLighting(period,sunSlot);
+  campusWeather.restore(a)
+ }
+ function restoreClock(clock){
+  const s=session;
+  if(!s?.atmosphere)return false;
+  s.period=clock.period;s.sunSlot=0;s.manualClock=false;
+  s.atmosphere.skyTime=clock.skyTime;s.atmosphere.skyHour=clock.skyHour;
+  return true
+ }
  function cancel(reason=''){
   const s=session;if(!s)return;
+  const sky=outsideSky();
   session=null;
   if(s.shared&&s.ready)net.act('events',{op:'leave',key:s.key,joined:s.joined});
   if(s.key==='concert')playConcert(false);
   if(s.key==='climb')sprintLock=false;
-  if(s.changedSeason&&season===s.newSeason)season=s.season;
-  if(s.changedTime){
-   if(period===s.newPeriod){
-    setLighting(s.period,s.sunSlot);
-    if(s.atmosphere)campusWeather.restore(s.atmosphere)
-   }
-   else if(s.changedSeason)setLighting(period,sunSlot);
+  if(sky){
+   season=sky.season;setLighting(sky.period,s.manualClock?0:s.sunSlot);
+   campusWeather.restore(sky);
    mirrorTime=-100;queueDraw()
   }
   if(s.third!=null&&walker.third===s.newThird)walker.third=s.third;
   if(s.art)s.art.dispose();
   if(hud){hud.hidden=true;hud.innerHTML='';hud.className=''}
   if(reason!=='travel'&&activeScene==='walk')updateHUD(true);
-  if(s.changedSeason||s.changedTime||(!s.practice&&s.done))saveProgress();
+  if(sky||(!s.practice&&s.done))saveProgress();
  }
  function expired(s,t=now()){
   if(s.practice||t>=s.begin&&t<s.end)return false;
@@ -335,9 +371,9 @@ const eventsUI=(()=>{
    s.third=walker.third;s.newThird=true;walker.third=true;
   }
   if(k==='snow'||k==='newyear'||k==='concert'){
-   s.newPeriod=k==='snow'?0:3;s.changedTime=true;
-   if(k!=='concert'){s.newSeason=3;s.changedSeason=true;season=3}
-   s.atmosphere=campusWeather.capture();setLighting(s.newPeriod);campusWeather.restore();
+   s.atmosphere=campusWeather.capture();
+   if(k!=='concert')season=3;
+   setLighting(k==='snow'?0:3);campusWeather.restore();
   }
   if(k==='climb'){
    walker.bike=true;walker.facing=PI-walker.yaw;
@@ -1304,5 +1340,5 @@ const eventsUI=(()=>{
  }
  return {initialize,page,mount,unmount,tick,action,keydown,offers,cancel,pose,onEvent,onStatus,
   commencement:()=>{if(profile.plan.date)begin('graduate',true,true)},
-  playing:()=>!!session,holdsLight:()=>!!session?.changedTime};
+  playing:()=>!!session,holdsLight:()=>!!session?.atmosphere,outsideSky,beginSkyEdit,restoreClock};
 })();

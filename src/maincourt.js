@@ -1678,6 +1678,7 @@ function* assembleMainCourt(B){
   buildMainHall(front.frame(0,0,0,base));
   yield 0.18;
   const roofY=top(6);
+  B.mainHallTop=front.y+roofY+4.253;
   // BC02 downward view. Two stairheads break the long rear parapet.
   for(const s of sides) {
     const x=s*8.41;

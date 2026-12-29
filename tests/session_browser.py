@@ -123,10 +123,10 @@ def run_browser(page, webgl, out, errors):
     verify("profile.arrived&&!walker.fly&&!walker.bike&&!indoor&&activeScene==='walk'&&passable(walker.x,walker.z,.31)")
     snap('04-landing', frame=True)
     # An unchanged minimap should only paint once. Turning, a changed
-    # checklist, a joining/leaving peer or a restored canvas invalidates it.
+    # checklist, a changed route, a peer or a restored canvas invalidates it.
     verify("""(()=>{
       const g=dom('radar').getContext('2d'),draw=g.drawImage,peers=net.peers,yaw=walker.yaw;
-      const visits=profile.visits;
+      const visits=profile.visits,oldRoute=route;
       let draws=0;
       g.drawImage=function(...a){draws++;return draw.apply(this,a)};
       try{
@@ -136,9 +136,11 @@ def run_browser(page, webgl, out, errors):
        walker.yaw+=.1;paintMini();profile.visits=[...visits];paintMini();
        net.peers=()=>[{room:'dorm'}];paintMini();paintMini();
        net.peers=peers;paintMini();paintMini();
-       return draws===6
+       route={outline:[],target:{x:walker.x+15,z:walker.z}};paintMini();
+       route.target.x+=5;paintMini();route=oldRoute;paintMini();paintMini();
+       return draws===9
       }finally{
-       g.drawImage=draw;net.peers=peers;walker.yaw=yaw;profile.visits=visits;paintMini()
+       g.drawImage=draw;net.peers=peers;route=oldRoute;walker.yaw=yaw;profile.visits=visits;paintMini()
       }
     })()""")
     page.keyboard.press("m")
@@ -152,6 +154,45 @@ def run_browser(page, webgl, out, errors):
     snap('05-map')
     act('teleport', 'main')
     verify("!panelKey&&profile.visits.includes('main')")
+    # Count real canvas repaints against the synthetic scene clock. Read
+    # the background before markers to catch snapping to whole pixels.
+    radar = js("""(()=>{
+      const c=dom('radar'),g=c.getContext('2d'),draw=g.drawImage,colors=new Set();
+      const {x,yaw}=walker,save=visualOptions.conserve,auto=profile.autoQuality;
+      let paints=0,sample=false;
+      g.drawImage=function(...a){
+       draw.apply(this,a);paints++;
+       if(sample){
+        const pixels=new Uint32Array(g.getImageData(0,0,c.width,c.height).data.buffer);
+        let hash=0;for(const color of pixels)hash=(hash*31+color)|0;
+        colors.add(hash)
+       }
+      };
+      function turn(hz,low){
+       visualOptions.conserve=low;updateHUD(true);paints=0;
+       let info=0;
+       for(let i=0;i<hz;i++){
+        const before=hudRefresh;
+        walker.yaw+=.01;tickTest(1,1000/hz);
+        if(before!==hudRefresh)info++
+       }
+       return [paints,info]
+      }
+      try{
+       profile.autoQuality=false;
+       const rates=[turn(30,false),turn(60,false),turn(120,false),turn(60,true)];
+       sample=true;
+       for(let i=1;i<=8;i++){walker.x=x+i/(8*nearbyInk.k);paintMini()}
+       return {rates,steps:colors.size}
+      }finally{
+       g.drawImage=draw;walker.x=x;walker.yaw=yaw;
+       visualOptions.conserve=save;profile.autoQuality=auto;updateHUD(true)
+      }
+    })()""")
+    assert [paints for paints, _ in radar['rates']] == [30, 60, 60, 30], radar
+    assert all(5 <= info <= 8 for _, info in radar['rates']), radar
+    assert radar['steps'] >= 6, radar
+    check_point('Minimap refresh, power saving, idle cache and subpixel scrolling')
     page.keyboard.down('w')
     js("tickTest(8,32)")
     verify("walkerAction()==='walk'&&walker.speed>5&&walker.speed<5.21")
@@ -186,13 +227,35 @@ def run_browser(page, webgl, out, errors):
     verify('walker.speed<.1')
     snap('06-bike', frame=True)
     page.keyboard.press('b')
+    js("walkingView();window.takeoff={...walker,eye:camera.position.clone(),flights:profile.flights}")
     page.keyboard.press('f')
-    verify('walker.fly&&walker.third&&walkingView()&&localAvatar().flying')
+    js("tickTest(24,40)")
+    verify("""walker.flyReady&&!walker.fly&&walker.grounded&&!localAvatar().flying&&walker.third&&
+      abs(walker.y-takeoff.y)<.002&&walker.pitch===takeoff.pitch&&profile.flights===takeoff.flights&&
+      walkingView()&&camera.position.distanceTo(takeoff.eye)<.002&&dom('travel').textContent.includes('空格')""")
+    page.keyboard.press('f')
+    verify("!walker.flyReady&&!walker.fly&&dom('travel').hidden&&profile.flights===takeoff.flights")
+    page.keyboard.press('f')
+    # Even a complete key press between frames should start a gentle climb.
+    page.keyboard.press('Space')
+    js("tickTest(4,50)")
+    verify("walker.y>takeoff.y&&walker.y<takeoff.y+1&&!walker.grounded")
+    js("tickTest(20,50);updateHUD(true)")
+    verify("""walker.fly&&!walker.flyReady&&walker.third&&walkingView()&&localAvatar().flying&&
+      abs(walker.y-takeoff.y-2.5)<.002&&profile.flights===takeoff.flights+1&&dom('travel').textContent.includes('2.5')""")
     snap('07-flight', frame=True)
     page.keyboard.press('v')
-    verify('!walker.third&&walker.fly')
+    verify('!walker.third&&walker.fly&&!walkingView()&&camera.position.y>walker.y+1.4')
+    page.keyboard.down('Space')
+    js('tickTest(10,50)')
+    page.keyboard.up('Space')
+    verify('abs(walker.y-takeoff.y-4)<.002')
+    page.keyboard.down('c')
+    js('tickTest(10,50)')
+    page.keyboard.up('c')
+    verify('abs(walker.y-takeoff.y-2.5)<.002')
     page.keyboard.press('f')
-    verify('!walker.fly&&passable(walker.x,walker.z,.28)')
+    verify('!walker.fly&&!walker.flyReady&&walker.grounded&&walker.y===walker.floor&&passable(walker.x,walker.z,.28)')
     check_point('FPS input, first and third person, bike, bell, brake, flight and landing')
     # Every public teleport and interior type including shared on-campus dorm.
     report = js("""(()=>{
@@ -233,6 +296,34 @@ def run_browser(page, webgl, out, errors):
     print(report, flush=True)
     assert not report['bad'] and len(report['seen']) == report['types']
     verify("profile.visits.length===STOPS.length&&profile.rooms.length===Object.keys(rooms).length")
+    # Track the real CanvasTextures, not a timer. The moving sun must
+    # change wall colour without repainting every room surface each frame.
+    verify("""(()=>{
+     const saved=campusWeather.capture();
+     enterRoom('dorm','xibed',true);
+     try{
+      const textures=new Set(),room=scene.getObjectByName('西山七舍 · 四人间');
+      room.traverse(o=>{if(o.material?.map?.isCanvasTexture)textures.add(o.material.map)});
+      const draw=ticks.find(t=>t.toString().includes('windowView'));
+      const frame=()=>{
+       campusWeather.update(1/60);
+       draw(elapsed,1/60,{camera,night,season,x:rooms.dorm.x,z:rooms.dorm.z,indoor:true})
+      };
+      const versions=()=>[...textures].reduce((sum,m)=>sum+m.version,0);
+      if(!draw||textures.size<4)return false;
+      for(const skyHour of [5.7,18.2]){
+       campusWeather.restore({skyTime:'auto',skyHour,weather:'auto'});
+       frame();
+       const stamp=versions(),first=night;
+       for(let i=0;i<20;i++)frame();
+       if(night===first||versions()-stamp>1)return false
+      }
+      const stamp=versions();
+      campusWeather.restore({skyTime:'auto',skyHour:23});frame();
+      return versions()>stamp
+     }finally{exitRoom();campusWeather.restore(saved)}
+    })()""")
+    check_point('Dawn and sunset keep dormitory textures cached until their lighting changes')
     act('mapDoor', 'one')
     act('elect')
     act('toggleCourse', 2)
@@ -311,11 +402,86 @@ def run_browser(page, webgl, out, errors):
     verify("mode.done&&mode.distance===400&&profile.lap===1&&profile.chain>50")
     act('done')
     check_point('Memorial PNG, meal and 400 m lap')
+    js("visitKitty(0);petCat();resetActivity();visitKitty(1);petCat()")
+    page.fill('#rename', '小雪')
+    page.press('#rename', 'Enter')
+    act('petInfo', 1)
+    act('catInfo', 0)
+    page.fill('#catBookName', '小橘')
+    page.locator('#page [data-act=nameCat]').click()
+    verify("profile.catNames[0]==='小橘'&&profile.catNames[1]==='小雪'")
+    page.fill('#catBookName', '橘子')
+    page.press('#catBookName', 'Enter')
+    verify("profile.catNames[0]==='橘子'&&profile.catNames[1]==='小雪'")
+    act('catInfo', 1)
+    page.fill('#catBookName', '雪团')
+    page.press('#catBookName', 'Enter')
+    act('close')
+    verify("dom('rename').value==='雪团'&&readProgress().catNames[0]==='橘子'")
+    act('petInfo', 1)
+    act('page', 'profile')
+    act('edit')
+    act('saveLook')
+    verify("!creator&&!mode&&dom('activity').hidden&&!dom('hud').hidden")
+    check_point('Independent names in the cat handbook and the underlying encounter')
     for season in range(4):
         act('season', season)
         act('period', season)
         verify(f"season==={season}&&period==={season}")
     act('close')
+    # The last fixed light is not the time of day during automatic play.
+    act('solar', 'sunrise')
+    verify("mealTime()==='早饭'&&campusWeather.sunSlot===1")
+    act('solar', 'auto')
+    js('campusWeather.update(campusWeather.dayMinutes*15)')
+    verify("mealTime()==='午饭'&&campusWeather.sunSlot===2")
+    act('solar', 'sunset')
+    js("visitStop('oldbridge',true)")
+    verify("mealTime()==='晚饭'&&profile.moments.includes('duskbridge')")
+    act('period', 1)
+    act('solar', 'auto')
+    js('campusWeather.update(campusWeather.dayMinutes*35)')
+    verify("period===1&&campusWeather.period===0&&mealTime()==='早饭'")
+    act('close')
+    act('season', 1)
+    act('period', 1)
+    act('sky', 'rain')
+    act('solar', 'auto')
+    act('close')
+    js("campusWeather.update(27);saveProgress()")
+    for festival in ('snow', 'concert', 'newyear'):
+        act('events-try', festival)
+        verify("eventsUI.holdsLight()")
+        js("saveProgress()")
+        verify("""(()=>{const p=readProgress();return p.season===1&&p.period===1&&
+           p.weather==='rain'&&p.skyTime==='auto'&&abs(p.skyHour-17.1)<1e-6})()""")
+        act('events-stop')
+    act('events-try', 'snow')
+    act('scenicGo', 'lake')
+    act('scenicBack')
+    verify("!eventsUI.playing()&&season===1&&period===1&&campusWeather.weather==='rain'&&campusWeather.timeText()==='17点'")
+    js("campusWeather.restore({weather:'auto',weatherPhase:.4,skyTime:'auto',skyHour:7.5,autoSeason:true});saveProgress()")
+    for cmd, arg in [('cycleSeasons',''),('solar','auto')]:
+        act('events-try', 'newyear')
+        act(cmd,arg)
+        verify("""(()=>{const p=readProgress();return p.season===1&&p.period===1&&p.skyTime==='auto'&&
+           p.skyHour===7.5&&p.autoSeason&&p.weatherPhase===.4})()""")
+        act('close')
+        act('events-stop')
+        verify("season===1&&campusWeather.timeText()==='7点'")
+    act('events-try', 'snow')
+    act('period', 1)
+    verify("""(()=>{const p=readProgress();return p.season===1&&p.period===1&&p.skyTime==='fixed'&&
+       p.weather==='auto'&&p.weatherPhase===.4&&p.autoSeason})()""")
+    act('close')
+    act('events-stop')
+    verify("season===1&&period===1&&campusWeather.weather==='auto'&&campusWeather.autoSeason")
+    act('events-try', 'newyear')
+    act('sky', 'rain')
+    act('close')
+    act('events-stop')
+    verify("season===1&&period===1&&campusWeather.weather==='rain'&&campusWeather.autoSeason")
+    check_point('Temporary event lighting survives neither an autosave nor a trip to a scenic viewpoint')
     act('teleport', 'west')
     act('settings')
     act('settingsTab', 'help')
@@ -405,9 +571,12 @@ def run_browser(page, webgl, out, errors):
     assert data['kp'] >= 120 and data['term'] == 5 and data['plan']['date']
     assert not {'invite', 'token', 'friends', 'chatHistory', 'roomCode'}.intersection(data)
     js("Object.assign(profile,{name:'替换前',sensitivity:.62,rawLook:false,shadowLimit:0,reflectionLimit:0});saveProgress();")
+    act('scenicGo', 'lake')
+    verify("!!scenicWalk.link()")
     page.set_input_files('#importFile', {'name':'save.json','mimeType':'application/json','buffer':file.read_bytes()})
     page.wait_for_selector("[data-act=confirmRestore]", timeout=30000)
     act('confirmRestore')
+    verify("!scenicWalk.link()&&!scenicWalk.active")
     verify('Math.abs(profile.sensitivity-1.61)<1e-8&&profile.pace===5.2&&profile.rawLook&&profile.shadowLimit===1024&&profile.reflectionLimit===10')
     verify("profile.name==='今天也在算力学'&&profile.quality===1&&profile.major==='工程力学'&&hasRecommendation()&&curriculumStatus().earned===18&&profile.term===5&&profile.cycled>0&&profile.goalFPS===60")
     page.set_input_files('#importFile', {'name':'x.json','mimeType':'application/json','buffer':b'{"version":99}'})

@@ -4,10 +4,12 @@
 // window cutout is approximated by an enclosing wall.
 const campusSight=(()=>{
  const W=96,H=54,depth=new Float64Array(W*H),point=new Float64Array(8);
- const ret=[],trimmed=[],starts=[],counts=[],weights=new Float64Array(12);
+ const weights=new Float64Array(12);
  const view=new T.Frustum(),pv=mat4(),halfW=W*.5,halfH=H*.5;
- const lastView=mat4(),lastProjection=mat4();
- let revision=null,layerMask=0;
+ // Keep the two perspective views and both first-frame depth layers
+ // independent. Only cache static batches and ranges, never pixels.
+ const pass=()=>({ret:[],trimmed:[],starts:[],counts:[],lastView:mat4(),lastProjection:mat4()});
+ const main=pass(),mirror=pass(),solids=pass(),canopy=pass();
  let coverage=0,records=null;
  // A block of railings or a facade can extend a long way past the screen.
  // Preserve the original vertex order and one draw per batch. Only the
@@ -104,7 +106,7 @@ const campusSight=(()=>{
     r:(x1-x0)*.5+pad,s:(y1-y0)*.5+pad,t:(z1-z0)*.5+pad,
     walls:walls?.length?walls:null,runs,step});
   }
-  records=items;revision=null
+  records=items;main.revision=mirror.revision=solids.revision=canopy.revision=null
  }
  // The eye is strictly outside the solid. The polygon is deliberately inset
  // from the edges. Store the farthest depth of that polygon rather than a sample.
@@ -219,7 +221,7 @@ const campusSight=(()=>{
   if(!record)return true;
   // WebGL2 instancing starts at zero. Indexed geometry can also skip
   // leading triangles. Neither change uploads or reorders a GPU buffer.
-  const i=trimmed.length;
+  const {trimmed,counts,starts}=record,i=trimmed.length;
   if(o.isInstancedMesh){
    if(end===runs.length)return true;
    counts[i]=end/6*step
@@ -233,8 +235,9 @@ const campusSight=(()=>{
   trimmed.push(o);
   return true
  }
- function filter(cam,record=false){
-  trimmed.length=0;revision=null;
+ function filter(cam,record=false,result=main){
+  const {ret,trimmed}=result;
+  trimmed.length=0;result.revision=null;
   const list=staticStage.children;
   if(indoor||!records||records.length!==savedMeshes.length)return list;
   view.setFromProjectionMatrix(pv.multiplyMatrices(cam.projectionMatrix,cam.matrixWorldInverse));
@@ -264,7 +267,7 @@ const campusSight=(()=>{
   for(let i=0;i<n;i++){
    const o=ret[i],b=records[o.userData.drawIndex];
    if(b&&coverage>=10&&hidden(b,p))continue;
-   if(b?.runs&&!trim(o,b,record))continue;
+   if(b?.runs&&!trim(o,b,record&&result))continue;
    ret[k++]=o
   }
   ret.length=k;
@@ -272,16 +275,16 @@ const campusSight=(()=>{
  }
  function draw(cam=camera){
   const old=staticStage.children;
-  // fitVisible replaces its last sample on every change to the static
-  // list, detail levels or season. Reuse the selected ranges only for
-  // an identical main-camera pose. Other passes invalidate this entry.
-  // Actors, wind, weather and the actual render still run every frame.
-  const sample=cam===camera&&!indoor&&viewBoxMaterial.visible&&sceneryIndex?.last;
-  const same=sample&&sample===revision&&layerMask===cam.layers.mask&&
+  // Reuse a view only for the exact pose, projection, layer mask and
+  // distance bands. Actors, wind, lighting and all draws still run.
+  const result=cam===camera?main:cam.isPerspectiveCamera?mirror:cam.layers.isEnabled(3)?canopy:solids;
+  const {ret,trimmed,starts,counts,lastView,lastProjection}=result;
+  const sample=!indoor&&viewBoxMaterial.visible&&sceneryIndex?.last;
+  const same=sample&&sample===result.revision&&result.layerMask===cam.layers.mask&&
     lastView.equals(cam.matrixWorldInverse)&&lastProjection.equals(cam.projectionMatrix);
-  const list=same?ret:filter(cam,true);
+  const list=same?ret:filter(cam,true,result);
   if(!same&&sample&&list===ret){
-   revision=sample;layerMask=cam.layers.mask;
+   result.revision=sample;result.layerMask=cam.layers.mask;
    lastView.copy(cam.matrixWorldInverse);lastProjection.copy(cam.projectionMatrix)
   }
   try{

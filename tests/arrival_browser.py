@@ -84,7 +84,20 @@ window.arrivalCheck=(full=false)=>{
      rays++;
    }
  }
- report.cabin={triangles,draws,rays};
+ // Looking down from the passenger seat must hit the trim or carpet, even
+ // across the empty driver's footwell. Test in local space while turning.
+ const eye=body.localToWorld(new T.Vector3());
+ let floorRays=0;
+ for(let i=0;i<32;i++){
+   const a=i*Math.PI/16;
+   for(const slope of [1.66,2.5,5]){
+     ray.set(eye,new T.Vector3(Math.sin(a),-slope,-Math.cos(a)).transformDirection(body.matrixWorld));
+     const hit=ray.intersectObject(body,true).find(h=>!h.object.material.transparent);
+     demand(hit&&body.worldToLocal(hit.point).y>-1.15,'open cabin floor',i,slope);
+     floorRays++;
+   }
+ }
+ report.cabin={triangles,draws,rays,floorRays};
  demand(arrivalFilm.duration===52.6,'changed short version');
  if(full){
    demand(film.duration===83.6&&abs(offset-31)<1e-6,'follow duration',film.duration,offset);

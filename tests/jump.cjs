@@ -11,7 +11,8 @@ const env={
  THREE:require(join(root,'assets/three.min.js')),WORLD:require(join(root,'assets/world.json')),
  matchMedia:()=>({matches:false}),navigator:{maxTouchPoints:0},document:{querySelector:()=>null},
  profile:{walked:0,cycled:0,pace:5.2,fov:62},elapsed:0,indoor:'',guards:[],panelKey:'',
- soundCue:()=>{},shadowPreset:0,mirrorTime:0,cats:null,fovBase:60,studentDyes:{height:[165]}
+ soundCue:()=>{},shadowPreset:0,mirrorTime:0,cats:null,fovBase:60,studentDyes:{height:[165]},
+ guideBrief:()=>{},updateHUD:()=>{},toast:()=>{},count:()=>{}
 };
 const game=Function(...Object.keys(env),source+`
  fitStreetGrades();indexCampusRoads();
@@ -20,7 +21,9 @@ const game=Function(...Object.keys(env),source+`
  const rooms={low:{x:5100,ceiling:()=>2.22}};
  let cameraZ,cameraY;
  function gaze(x,y,z){cameraZ=z;cameraY=y}
- return {B,walker,pressed,placeWalker,passable,floorAt,hopUp,travelSteps,releaseMotion,walkingView,
+ return {B,walker,pressed,placeWalker,passable,floorAt,hopUp,travelSteps,releaseMotion,walkingView,changeTravel,flightFloor,
+  bridge:(x,z,w,d,top)=>{B.step(x,z,w,d,top);walkable.items.at(-1).clearance=true},
+  wall:(x,z,w,d,roof)=>{const p=rectAt(x,z,w,d);B.barrier(p);objects.add({...bounds(p),p,roof},p)},
   sprint:v=>sprintLock=v,viewZ:()=>cameraZ,viewY:()=>cameraY,enter:()=>indoor='low'};
 `)(...Object.values(env));
 const {B,walker:p,pressed,placeWalker,passable,floorAt,hopUp,travelSteps,releaseMotion}=game;
@@ -154,6 +157,57 @@ placeWalker(518,-818,0);
 p.bike=true;pressed.add('KeyW');hopUp();
 for(let i=0;i<12;i++)travelSteps(1/7);
 assert(p.grounded&&!p.jump&&p.z>-819.1,'bike bypassed the rail');
+// Flight starts from the current deck. Arming it must neither change the view
+// nor turn an existing bicycle brake press into an ascent.
+const toggle=()=>game.changeTravel('fly');
+function advance(duration,step){
+ for(let t=0;t<duration-1e-10;t+=step)travelSteps(Math.min(step,duration-t));
+}
+game.wall(518,-828,12,1,108);
+for(const dt of times){
+ placeWalker(518,-818,0,.25);p.third=false;p.bike=true;
+ pressed.add('Space');toggle();advance(1,dt);
+ assert(p.flyReady&&!p.fly&&!p.bike&&p.grounded&&p.y===100&&p.pitch===.25);
+ pressed.clear();pressed.add('KeyW');advance(1,dt);
+ assert(p.z>-820&&!p.fly,'armed flight bypassed ground collisions');
+ toggle();assert(!p.flyReady&&!p.fly);
+ placeWalker(518,-823,0,.18);game.walkingView();
+ const eye=game.viewY();
+ toggle();hopUp();game.walkingView();
+ assert(p.fly&&!p.grounded&&p.y===100&&game.viewY()===eye,'instant takeoff or camera drop');
+ advance(.4,dt);game.walkingView();
+ assert(abs(game.viewY()-eye-1.25)<1e-7,'uneven ascent');
+ advance(1,dt);assert(abs(p.y-102.5)<1e-7,'tap hover');
+ pressed.add('KeyW');advance(1.1,dt);
+ assert(p.z>=-827.25&&p.z<-826.4&&abs(p.y-102.5)<1e-7,'low flight entered a wall');
+ releaseMotion();p.yaw=PI;p.third=true;game.walkingView();
+ assert(game.viewZ()>-827.5,'orbit crossed a wall');
+ p.yaw=0;pressed.add('Space');advance(3,dt);releaseMotion();
+ assert(abs(p.y-111.5)<1e-7,'held climb');
+ pressed.add('KeyW');advance(.7,dt);releaseMotion();
+ assert(p.z<-829,'high flight failed to clear a roof');
+ toggle();assert(p.grounded&&!p.fly&&p.y===p.floor&&passable(p.x,p.z,.284,p.floor));
+ placeWalker(518,-823,0);toggle();pressed.add('Space');hopUp();advance(1,dt);
+ assert(abs(p.y-103.1)<1e-7,'held takeoff rate');
+ pressed.clear();pressed.add('KeyC');advance(2,dt);
+ assert(abs(p.y-100.62)<1e-7,'descent clipped the deck');
+}
+// An open-sided pavilion and a footbridge allow walking below them. A
+// low flight may not slip in from the side and then rise through the roof.
+assert(game.flightFloor(-1.86,15.19)>=B.mainHallTop,'main lobby flight clearance');
+game.bridge(535,-828,6,2,106);
+B.pavilionTop=107;B.pavilionCeiling=(x,z)=>x>541&&z<-827?103:Infinity;
+for(const x of [535,545]){
+ placeWalker(x,-823,0);toggle();hopUp();advance(.9,.1);
+ pressed.add('KeyW');advance(.9,.1);releaseMotion();
+ assert(p.z>=-827&&p.z<-826,'entered a covered area in flight');
+ pressed.add('Space');advance(2,.1);releaseMotion();
+ pressed.add('KeyW');advance(.27,.1);releaseMotion();
+ assert(p.z<-828,'failed to pass above a roof');
+}
+placeWalker(545,-828,0);
+toggle();hopUp();advance(.8,.016);
+assert(p.flyReady&&!p.fly&&p.y===100,'took off through a roof');
 game.enter();
 B.block(5100,0,5,.16,0,.45);
 placeWalker(5100,2,0);p.third=false;

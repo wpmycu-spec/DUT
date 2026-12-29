@@ -32,6 +32,64 @@ def gestures(t):
             t.tick()
     print('PASS six immediate map taps after fast canvas and joystick swipes')
 
+    # With a thumb still steering, Chromium sends pointerup for the second
+    # finger but no click. Lift only that finger before checking the result.
+    x, y = middle('#joystick')
+    pad = x, y-23
+
+    def press_second(selector, dx=0):
+        x, y = middle(selector)
+        point = x+dx, y
+        t.event('touchStart', [pad])
+        t.wait('stick.y<-.4')
+        t.event('touchStart', [pad, point])
+        t.tick()
+        assert t.js('!mobileHUD.expanded && !panelKey && stick.y<-.4')
+        return point
+
+    def lift_second(point):
+        x, y = point
+        t.cdp.send('Input.dispatchTouchEvent', dict(type='touchEnd', touchPoints=[dict(x=x,y=y,id=2)]))
+        t.tick()
+
+    lift_second(press_second('#minimap'))
+    assert t.js("panelKey==='map' && stick.pointer===null && !stick.y && !dragging")
+    t.event('touchEnd', [])
+    t.act('close', root='#panel')
+    t.run("dom('quickMenu').addEventListener('pointerup',e=>window.tapId=e.pointerId,{once:true})")
+    lift_second(press_second('#quickMenu'))
+    assert t.js('mobileHUD.expanded && stick.pointer===null && !stick.y')
+    t.run("""dom('quickMenu').dispatchEvent(new PointerEvent('click',
+        {bubbles:true,detail:1,pointerType:'touch',pointerId:tapId}))""")
+    assert t.js('mobileHUD.expanded')
+    t.event('touchEnd', [])
+    t.tap('#quickMenu')
+    assert not t.js('mobileHUD.expanded')
+    # A release just past the rim is outside even within the tap tolerance.
+    x, y = press_second('#quickMenu', t.box('#quickMenu')[2]/2-3)
+    t.event('touchMove', [pad, (x+6, y)])
+    lift_second((x+6, y))
+    assert t.js('!mobileHUD.expanded && stick.y<-.4')
+    t.event('touchEnd', [])
+    # A returning swipe, long press or cancelled contact isn't a tap.
+    x, y = press_second('#quickMenu')
+    t.event('touchMove', [pad, (x-36, y)])
+    t.tick()
+    t.event('touchMove', [pad, (x, y)])
+    lift_second((x, y))
+    assert t.js('!mobileHUD.expanded && stick.y<-.4')
+    t.event('touchEnd', [])
+    point = press_second('#minimap')
+    t.page.wait_for_timeout(560)
+    lift_second(point)
+    assert t.js('!panelKey && stick.y<-.4')
+    t.event('touchEnd', [])
+    press_second('#minimap')
+    t.event('touchCancel', [])
+    t.wait('stick.pointer===null')
+    assert t.js('!panelKey && !mobileHUD.expanded')
+    print('PASS held joystick, second-finger HUD taps, duplicate click, drag, long press and cancel')
+
     # Toolbar updates between pointerdown and pointerup must keep focus,
     # the same button element and the user's pending action.
     t.run("""window.changes=0;
@@ -156,8 +214,13 @@ def layouts(t):
                 t.run('fieldRun.durations=[10,10,10];fieldRun.elapsed=3000;finishFieldTest()')
             assert page.locator('#paceReport').is_visible()
             t.snap(f'{w}-{stage}', '#hud')
-        t.run("""dom('paceReport').hidden=true;
-              for(let i=0;i<6;i++)receiveMessage({id:'test',name:'同学',text:'在主楼前见！'+i});
+        t.run("dom('paceReport').hidden=true;routeUpdate();updateHUD(true)")
+        assert page.locator('#objective').is_visible()
+        for toggle in ['#quickMenu','#toggleHudHeader']:
+            t.tap(toggle)
+            assert page.locator('#dayGuide').is_hidden()
+            t.tap(toggle)
+        t.run("""for(let i=0;i<6;i++)receiveMessage({id:'test',name:'同学',text:'在主楼前见！'+i});
               openChat()""")
         assert page.locator('#weather').is_visible()
         at_end = 'chatHistory.scrollHeight-chatHistory.clientHeight-chatHistory.scrollTop<=1'
@@ -231,6 +294,19 @@ def short_landscape(t):
         if h==390:
             page.evaluate("""()=>{delete visualViewport.height;visualViewport.dispatchEvent(new Event('resize'))}""")
             assert page.evaluate('joystick.getBoundingClientRect().bottom>340')
+    for w,h in [(568,205),(640,216)]:
+        page.set_viewport_size(dict(width=w,height=h))
+        page.evaluate("document.documentElement.style.setProperty('--test-bottom','0px')")
+        for left in ('false','true'):
+            t.run(f'profile.boolLeft={left};updateHUD(true)')
+            t.tap('#toggleHudHeader')
+            assert page.evaluate("""()=>{
+             const quick=quickMenu.getBoundingClientRect(),tools=document.querySelector('.tool-tray').getBoundingClientRect();
+             return tools.width&&quick.width&&(quick.top>=tools.bottom||quick.left>=tools.right||quick.right<=tools.left)
+            }"""),(w,h,left)
+            t.tap('#quickMenu')
+            assert t.js("dom('hud').dataset.menu==='actions'")
+            t.tap('#quickMenu')
     assert not t.failed, t.failed
     print('PASS short landscape browser bars, left and right hands, flight, chat and menu')
 

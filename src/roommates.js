@@ -937,7 +937,7 @@ function buildDormRoom(B){
   }
   // A single layer across four interchangeable lamps and shared decorations.
   // The number of geometry buffers and textures stays fixed through edits.
-  let current=null,lastKey='',lastLight='',lastWindow='',lastCanopy='',lastFloor='';
+  let current=null,lastKey='',lastLight='',lastWindow='',lastCanopy='',lastFloor='',lastDesks='';
   const ambient=canvas(128,96),tint=fromPaper(ambient);
   tint.transparent=true;tint.depthWrite=false;tint.depthTest=false;tint.fog=false;
   const shadePanel=new T.Mesh(planes,tint);shadePanel.frustumCulled=false;shadePanel.renderOrder=1234;
@@ -988,16 +988,21 @@ function buildDormRoom(B){
     root.visible=abs(ctx.x-X)<17;
     if(!root.visible)return;
     const s=ctx.season??1,n=ctx.night||0,type=current.decor.lighting;
-    const cue=period===1?4:sunSlot;
-    const skyKey=s+'/'+n+'/'+cue,lightKey=n+'/'+type,floorKey=lightKey+'/'+current.decor.rug+'/'+cue;
+    const cue=campusWeather.period===1?4:campusWeather.sunSlot;
+    // The sun moves continuously. Only repaint a canvas when its palette
+    // or cast shadow changes. Keep the lamp and wall uniforms continuous.
+    const dark=n>.66,skyKey=s+'/'+(dark?2:n>.1?1:0)+'/'+cue;
+    const lightKey=(n>.5)+'/'+type,deskKey=dark+'/'+type;
+    const beam=n<.66?min(.659,Math.round(n*24)/24):n>.68?1:dark?.67:.66;
+    const floorKey=type+'/'+current.decor.rug+'/'+cue+'/'+beam;
     if(skyKey!==lastWindow){lastWindow=skyKey;windowView(s,n,cue)}
-    if(floorKey!==lastFloor){lastFloor=floorKey;floorPlan(current,n,cue)}
+    if(floorKey!==lastFloor){lastFloor=floorKey;floorPlan(current,beam,cue)}
+    if(deskKey!==lastDesks){lastDesks=deskKey;paintDesks(n,type)}
+    plasterMat.color.setRGB(1-.24*n,1-.25*n,1-.19*n);
+    ceilingMat.color.setRGB(1-.083*n,1-.107*n,1-.125*n);
+    lampTint.set(1,type==='evening'?.72:.93,type==='moon'?1.3:type==='evening'?.38:.81,n);
     if(lightKey!==lastLight){
       lastLight=lightKey;
-      paintDesks(n,type);
-      plasterMat.color.setRGB(1-.24*n,1-.25*n,1-.19*n);
-      ceilingMat.color.setRGB(1-.083*n,1-.107*n,1-.125*n);
-      lampTint.set(1,type==='evening'?.72:.93,type==='moon'?1.3:type==='evening'?.38:.81,n);
       const c=ambient;c.clearRect(0,0,128,96);
       if(type==='evening')rect(c,0,0,128,96,'#f1973920');
       if(type==='moon')rect(c,0,0,128,96,'#1c2e6440');

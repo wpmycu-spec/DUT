@@ -225,7 +225,7 @@ const cameraUI=(()=>{
   });
  }
  function freeView(m){
-  const p=walker,head=p.fly?0:1.66;
+  const p=walker,head=p.fly?1.663*studentDyes.height[(profile.look>>>10)&7]/165:1.66;
   const y=p.y+head;
   const scenic=typeof scenicWalk!=='undefined'&&scenicWalk.active;
   const shot=scenic&&scenicWalk.framedLens(camera.aspect);
@@ -648,7 +648,7 @@ const cameraUI=(()=>{
    const place=inStudio()?'南门 · 连理':mode?.assignment?.name||todayPlace();
    const item={id:++serial,place,date:dateCode(new Date()),text:defaultWords(),paper:inStudio()&&pairStyles(mode.style)?2:inStudio()&&mode.style==='grad'?3:0,
     title:mode?.assignment?'凌水寻景':inStudio()?themes[mode.style][1]:active()?selfStyle():place};
-   item.light=seasons[season]+' '+(schoolLight[sunSlot]?.label||periods[period]);
+   item.light=seasons[season]+' '+(campusWeather.timeText()||schoolLight[sunSlot]?.label||periods[period]);
    if(!indoor&&season===3&&night>.98){
     const m=camera.position.clone().addScaledVector(uniforms.uSun.value,380).project(camera);
     if(m.z>0&&m.z<1&&abs(m.x)<=1&&abs(m.y)<=1)item.moon=[(m.x+1)*.5,(1-m.y)*.5]

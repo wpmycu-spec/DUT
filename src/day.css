@@ -26,7 +26,7 @@
  #dayGuide:not(.in-day) kbd{display:none}
 }
 #hud.isTouch:has(#tutorial:not([hidden])):has(#objective[hidden]) #dayGuide{display:none}
-#hud.isTouch:has(#objective:not([hidden])):has(#paceReport[hidden]):not(.typing) #dayGuide{display:flex}
+#hud.isTouch:has(#objective:not([hidden])):has(#paceReport[hidden]):not(.typing):not([data-menu]) #dayGuide{display:flex}
 body:has(#ev-hud:not([hidden])) #hud.isTouch #dayGuide{display:none!important}
 /* Recently collected stamps and rewards are already visible on the page.
    Keep storage warnings and peer messages visible above the book. */

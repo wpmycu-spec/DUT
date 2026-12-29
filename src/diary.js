@@ -136,8 +136,8 @@ function settingsPage(){
   <div class="row wrap chapter">${btn('testVolume','试听车铃','bell','minor small','bell')}${btn('testVolume','试听门卫欢迎语','chat','hollow small','welcome')}</div>
   <p class="muted">如果浏览器或手机正在静音，请同时检查系统媒体音量。</p>`
  }else if(tab==='help'){
-  const keys=[['W A S D','步行，骑车时 A 和 D 转向'],['鼠标 / L','点画面跟随鼠标，Esc 解除'],['方向键 · I K','前后移动、左右转头，抬头或低头'],['Shift','切换步行和奔跑，再按一次恢复'],['空格 · C','跳跃、骑车刹车，飞行时升降'],['Ctrl','蹲下'],['B · G','骑车或下车、响铃'],['V · F','切换人称、飞行或落地'],['E · R','周围互动、离开室内'],['M · J','打开地图、手册'],['T','校园任务 · 大工学生的一天'],['P · X','拍照、动作'],['O · 回车','同学在线、打开聊天或发送'],['H · Esc','沉浸模式、关闭当前界面']];
-  html+=`<div class="chapter"><h3>触屏</h3></div><p class="muted">横屏握住手机，推摇杆走路，另一只手滑动画面看四周。点左上角小地图选地点，右下角的四格菜单里可以骑车、拍照和做动作。点右上角三横线打开手册、全屏或将游戏添加到桌面。想和同学打招呼，点一下真人头顶昵称。</p>
+  const keys=[['W A S D','步行，骑车时 A 和 D 转向'],['鼠标 / L','点画面跟随鼠标，Esc 解除'],['方向键 · I K','前后移动、左右转头，抬头或低头'],['Shift','切换步行和奔跑，再按一次恢复'],['空格','跳跃、骑车刹车，飞行时起飞或继续上升'],['C','飞行时下降'],['Ctrl','蹲下'],['B · G','骑车或下车、响铃'],['V','切换人称'],['F','开启飞行模式，轻按空格起飞。再按 F 取消或落地'],['E · R','周围互动、离开室内'],['M · J','打开地图、手册'],['T','校园任务 · 大工学生的一天'],['P · X','拍照、动作'],['O · 回车','同学在线、打开聊天或发送'],['H · Esc','沉浸模式、关闭当前界面']];
+  html+=`<div class="chapter"><h3>触屏</h3></div><p class="muted">横屏握住手机，推摇杆走路，另一只手滑动画面看四周。点左上角小地图选地点，右下角的四格菜单里可以骑车、拍照和做动作。选飞行后点 ↑ 起飞，长按继续升高，按 ↓ 下降。点右上角三横线打开手册、全屏或将游戏添加到桌面。想和同学打招呼，点一下真人头顶昵称。</p>
   ${keyboardOptions()}<div class="chapter"><h3>键盘与鼠标</h3></div>${keys.map(([k,v])=>'<div class="record spread"><kbd>'+walkHelp(k)+'</kbd><span>'+walkHelp(v)+'</span></div>').join('')}`
  }else{
   html+=`<div class="chapter"><h3>带走我的手册</h3></div>
@@ -198,7 +198,8 @@ function diaryPage(k){
   return sectionTop('场景　/　此设备可见','四季与光线',btn('close','看风景','eye','primary small'))+
   '<section class="climate">'+options('sky',climate.skyNames,climate.weather,['leaf','sun','rain','snow','cloud'])+
   options('solar',climate.timeNames,climate.clock,['clock','sunrise','dusk','restart'])+
-  '<p>自动天气会在晴天和阵雨间变化，冬季下雪。自动昼夜每 12 分钟循环一次。</p></section>'+
+  `<p>自动天气会在晴天和阵雨间变化，冬季下雪。自动昼夜每 ${climate.dayMinutes} 分钟循环一次。</p>`+
+  switchRow('autoSeason','四季轮转',`自动昼夜下，每天凌晨 ${climate.seasonHour} 点换季。手选季节可固定。`,climate.autoSeason,'cycleSeasons')+'</section>'+
   [['选择季节',seasons,calendar,season],['一天之中',periods,day,climate.clock==='fixed'?period:-1]].map(([head,list,desc,idx],t)=>`<h3 class="chapter">${head}</h3><div class="swatches">${list.map((label,i)=>`<button class="weather-swatch tone-${i+4*t} ${idx===i?'chosen':''}" aria-pressed="${idx===i}" data-act="${t?'period':'season'}" data-val="${i}">${scenicWalk.drawing(i+4*t)}<span>${idx===i?ico('check',19):ico(t&&i>1?'moon':'sun',18)}</span><strong>${label}</strong><small>${desc[i]}</small></button>`).join('')}</div>`).join('')+
   scenicWalk.preview()+'<p class="muted">一起合影时，记得和同伴说好季节和天气。</p>';
  }
@@ -243,7 +244,7 @@ function diaryPage(k){
   if(a){
    const owned=p.pets.includes(watchCat);
    line=`<div class="tile cat-detail"><div class="spread"><h3>${esc(catName(watchCat))}</h3>${btn('catInfo','收起','x','hollow small',-1)}</div><p>${esc(a.story)}</p>
-    ${owned?'<div class="row wrap"><input id="rename" autocomplete="off" aria-label="新名字" value="'+esc(catName(watchCat))+'" maxlength="16">'+btn('nameCat','记下名字','heart','minor small',watchCat)+'</div>':''}
+    ${owned?'<div class="row wrap"><input id="catBookName" autocomplete="off" aria-label="新名字" value="'+esc(catName(watchCat))+'" maxlength="16">'+btn('nameCat','记下名字','heart','minor small',watchCat)+'</div>':''}
     <div class="row wrap">${btn('locate','看位置','pin','hollow small','cat'+watchCat)}${btn('teleport','去看看','cat','primary small','cat'+watchCat)}</div></div>`
   }
   return sectionTop('认识 '+p.pets.length+' / '+catSpots.length+'　·　拍过 '+p.photos.length+' 只','校园猫图鉴',btn('page','相册','camera','hollow small','album'))+line+
@@ -267,14 +268,21 @@ function diaryClick(cmd,v){
  else if(cmd==='scenery')openPage('scenery');
  else if(cmd==='scenicGo')scenicWalk.go(v);
  else if(cmd==='scenicBack')scenicWalk.back();
- else if(cmd==='sky'||cmd==='solar'){
+ else if(cmd==='sky'||cmd==='solar'||cmd==='cycleSeasons'){
+  const rotate=!campusWeather.autoSeason;
+  modulesUI.events.beginSkyEdit(cmd,rotate);
   if(cmd==='sky')campusWeather.chooseSky(v);
+  else if(cmd==='cycleSeasons'){
+   if(rotate)modulesUI.day.manualTime();
+   campusWeather.cycleSeasons(rotate)
+  }
   else{modulesUI.day.manualTime();campusWeather.chooseTime(v)}
   shadowPreset=-1;mirrorTime=-100;overlayStamp='';
   saveProgress();queueDraw();openPage('weather',{keep:true});soundCue('tick')
  }
  else if(cmd==='season'||cmd==='period'){
-  if(cmd==='season')season=+v;
+  modulesUI.events.beginSkyEdit(cmd);
+  if(cmd==='season'){campusWeather.cycleSeasons(false);season=+v}
   else{modulesUI.day.manualTime();campusWeather.chooseTime('fixed')}
   setLighting(cmd==='period'?+v:period,cmd==='season'?sunSlot:0);shadowPreset=-1;mirrorTime=-100;
   campusWeather.update(0);

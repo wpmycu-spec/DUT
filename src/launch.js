@@ -33,7 +33,7 @@ function openTrip(){
   <h2 id="tripTitle">${ride?'剧情与画面':'行前设置'}</h2></div>
   <button class="hollow" data-act="closeTrip" aria-label="关闭设置">${ico('x')}</button></header>
   <section tabindex="-1"><h3>画面方案</h3>
-  <div class="trip-presets chips">${btn('quickProfile','省电','leaf','','eco')}${btn('quickProfile','默认','setting','','normal')}${btn('quickProfile','精细','sun','','fine')}</div>
+  <div class="trip-presets chips">${btn('quickProfile','省电','leaf','','eco')}${btn('quickProfile',thinDevice?'轻量':'均衡','setting','','normal')}${btn('quickProfile','精细','sun','','fine')}</div>
   <p id="tripState" role="status"></p>
   <div class="pref-stack">${sw('autoQuality','自动调节画质')}${sw('statsView','漫游时显示帧率')}</div>
   <h3>报到与视角</h3><div class="pref-stack">

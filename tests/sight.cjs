@@ -188,6 +188,47 @@ async function ranges(){
  assert.equal(screens,5);
  api.filter(mirror);api.draw();full();
  assert.equal(screens,7);
+ // Alternating a lake reflection with a moving sun must not evict
+ // the still view. Occluded walls have different ranges in each pass.
+ const eyeSample=context.sceneryIndex.last,waterSample={},submissions={eye:0,mirror:0,sun:0};
+ context.renderer.render=(_,cam)=>{
+  const eye=cam===camera;
+  submissions[eye?'eye':cam===mirror?'mirror':'sun']++;
+  assert.equal(fixed.count,eye?32:64);
+  assert.deepEqual(wall.geometry.drawRange,{start:192,count:eye?192:384});
+  assert.equal(bike.count,81)
+ };
+ for(let i=0;i<120;i++){
+  if(i%20===0){
+   shadow.rotateY(.0001);shadow.updateMatrixWorld();api.draw(shadow);full()
+  }
+  if(i%2===0){
+   context.sceneryIndex.last=waterSample;
+   api.draw(mirror);full();
+   context.sceneryIndex.last=eyeSample
+  }
+  api.draw();full()
+ }
+ assert.deepEqual(submissions,{eye:120,mirror:60,sun:6});
+ assert.equal(screens,7+6+1);
+ context.sceneryIndex.last=waterSample;
+ mirror.rotateY(.0001);mirror.updateMatrixWorld();api.draw(mirror);full();
+ mirror.zoom=1.01;mirror.updateProjectionMatrix();api.draw(mirror);full();
+ context.sceneryIndex.last=eyeSample;api.draw();full();
+ assert.equal(screens,16);
+ // First-frame preparation submits many slices of the same two depth
+ // layers. Reuse their static ranges, but honour even a tiny sun rotation.
+ const beforeSun=screens;
+ for(let i=0;i<2;i++){
+  shadow.rotateY(.0001);shadow.updateMatrixWorld();
+  for(let j=0;j<10;j++){
+   shadow.layers.disable(3);api.draw(shadow);full();
+   shadow.layers.enable(3);api.draw(shadow);full()
+  }
+ }
+ assert.equal(screens-beforeSun,4);
+ assert.equal(submissions.sun,46);
+ console.log('PASS independent reflected and shadow batches, solar turns and first-frame replay');
  context.sceneryIndex=null;
  camera.zoom=1;camera.layers.set(0);camera.updateProjectionMatrix();
  api.view.setFromProjectionMatrix=project;

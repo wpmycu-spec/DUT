@@ -308,6 +308,9 @@ function enterGame(method,alumni=profile.role==='毕业生'){
 
  if(method==='ride'){
   activeScene='ride';unlockAudio();season=1;indoor='';setLighting(0);shadowPreset=-1;
+  // Match the sun on the last frame to the first walk. Seeking the film
+  // does not consume simulation time or change a returning player's save.
+  campusWeather.restore({skyTime:'auto',skyHour:arrivalHour,weather:'clear'});
   Object.assign(introState,{alumni,clock:0,paused:false,lookX:0,lookY:0,voice:false,greeted:false,dragResume:false});
   ride.edition(alumni);
   const cut=introState.film=profile.fullRide&&arrivalFilm.full||arrivalFilm;
@@ -327,7 +330,11 @@ function enterGame(method,alumni=profile.role==='毕业生'){
  }
  // Keep the original gate, heading and film endpoint for every new
  // student. A cover photograph must never change the actual entry path.
- if(method==='gate'||method==='fresh'&&!profile.arrived){profile.season=3;profile.period=2}
+ // Match the winter cover on a first direct walk. Returning through the
+ // gate only changes the spawn point, never the player's saved weather.
+ if(!profile.arrived&&(method==='gate'||method==='fresh')){
+  profile.season=3;profile.period=0;profile.skyHour=6.7
+ }
  arrive(method==='resume')
 }
 function introProgress(f,label){

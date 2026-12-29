@@ -2,6 +2,265 @@
 // Secondary buildings use their individual footprint edges, with varying heights,
 // roofs, bays, plinths, entrance canopies and dormitory balcony rails.
 function genericCampus(B,checkpoint){return assembleInStages(secondaryBlocks(B),checkpoint)}
+// Assign a construction type only after the surveyed models have had first
+// refusal. Unnamed footprints use their height and plan, never a made-up use.
+function blockType({k,n,l,c}){
+ if(k==='apartments'||k==='dormitory')return l<=3?'house':'flats';
+ if(!c)return l>=7?'tower':'annex';
+ if(/汽车实验室|机械工厂|铸造中心|起重实验室/.test(n))return 'workshop';
+ if(/实验|研究所/.test(n))return 'lab';
+ if(/食府|商店/.test(n))return 'shop';
+ if(/活动中心|训练中心|浴池/.test(n))return 'hall';
+ return n?'college':'annex'
+}
+// A real return, sill and head give the grouped windows depth in an oblique
+// view. Glazing reuses the existing night, reflection and room-light shaders.
+function projectingWindows(f,x,y,w,height,depth,columns,rows,stone){
+ // Keep the opening hollow. A solid backing directly behind the pane
+ // would fight it in the depth buffer in a long street or aerial view.
+ for(const s of [-1,1])f.box(x+s*w*.475,y+height*.5,depth*.5,w*.05,height,depth,stone);
+ f.facade([x-w*.45,y,depth-.042],[x+w*.45,y,depth-.042],height,columns,rows,'#677478',2);
+ for(const h of [y,y+height])f.box(x,h,depth*.56,w+.13,.135,depth*1.29,stone)
+}
+function residentialFront(f,len,bays,pitch,floors,type,terrace,red){
+ if(bays<4||floors<2)return;
+ const stride=len/bays,sunny=f.c>.24||abs(f.c)<=.24&&f.s>0;
+ const stone=red?'#d8c9b1':'#d5d7cf',small=type==='house',tower=type==='tower';
+ const count=small?2:clamp(round(len/(tower?21:16)),1,5);
+ if(sunny&&terrace){
+  // Open, sheltered loggias, separated at the party walls. The solid
+  // balcony edge and parapet stay together as the detail level changes.
+  const old=forcedLOD;forcedLOD=1;
+  const span=small?len*.79:len-.82;
+  for(let j=0;j<=count;j++)f.box((j/count-.5)*span,pitch*(floors+1)*.5,.421,
+    .134,pitch*(floors-1),.883,stone);
+  for(let j=1;j<floors;j++){
+   const y=j*pitch;
+   f.box(0,y,.43,span+.19,.18,.94,stone);
+   f.box(0,y+.45,.839,span+.10,.68,.111,red?'#a26450':'#a6ada6');
+   f.box(0,y+1.02,.839,span+.10,.072,.094,'#586161',0,'metal');
+   for(let i=1;i<bays;i++)f.box((i/bays-.5)*span,y+.886,.839,.056,.266,.061,'#596166',0,'metal');
+  }
+  forcedLOD=old;
+ }else{
+  // Paired sunrooms face the light. The other elevation shows a narrow
+  // vertical stair window with a separate light for each half landing.
+  const groups=small&&!sunny?1:count;
+  for(let i=0;i<groups;i++){
+   const x=((i+.5)/groups-.5)*len;
+   const w=min(len/groups*.62,stride*(sunny?(small?1.12:1.77):.89));
+   const first=small||sunny?1:0;
+   const sill=first?max(pitch,f.g(x,.4)+2.82):f.g(x,.2)+.45;
+   const h=pitch*floors-sill-.18;
+   if(h<1)continue;
+   projectingWindows(f,x,sill,w,h,sunny?.66:.227,sunny?2:1,(floors-first)*(sunny?1:2),stone);
+   if(!sunny||tower)continue;
+   const old=forcedLOD;forcedLOD=1;
+   f.box(x,sill+h*.5,.671,.082,h,.087,'#9ea5a2',0,'metal');
+   for(let j=1;j<floors-first;j++)f.box(x,sill+j*h/(floors-first),.706,w+.057,.192,.148,stone);
+   if(small)for(let j=0;j<floors-first;j++)f.box(x,sill+(j+.37)*h/(floors-first),.677,w*.9,.067,.098,'#a9aba4',0,'metal');
+   forcedLOD=old
+  }
+ }
+}
+// Low planting on the lawn side of the two-metre perimeter walk. Keep the
+// paved approach and road shoulder clear, using an independent local seed.
+function facadeGarden({front:f,len},entrance,id){
+ const r=randomSeed(id^round(f.x*137+f.z*263));
+ const inner=entrance*.5+1.36,outer=len*.5-1.11;
+ if(outer-inner<1.65)return;
+ const palette=['#4f6847','#4a603e','#637344','#405e45'];
+ for(const side of [-1,1]){
+  const n=min(6,floor((outer-inner)/.731)),start=min(outer-n*.73,inner+1.74*r());
+  const flowering=r()<.45;
+  for(let i=0;i<n;i++){
+   const x=side*(start+.735*(i+.5)),z=2.53+r()*.261;
+   const [a,b]=f.pt(x,z);
+   if(isRoad(a,b,2.22)||!passable(a,b,.6))continue;
+   const h=.18+r()*.09,y=f.g(x,z)+h*.8,rx=.48+r()*.137,rz=.392+r()*.095;
+   const color=pick(palette,r);
+   if(typeof courtClump==='function')courtClump(f,x,y,z,rx,h,rz,color,'leaf','juniper');
+   else f.oval(x,y,z,rx,h,rz,color,'leaf',8);
+   if(flowering&&i%2)f.oval(x+.093,y+h*.84,z+.054,.145,.101,.132,
+    side<0?'#bdc4d7':'#cbb4c7','hydrangea',7)
+  }
+ }
+}
+function blockFront(edge,type,pitch,floors,red,entrance){
+ const {front:f,len,nBays:bays}=edge,stride=len/bays,h=pitch*floors;
+ const stone=red?'#d6c5aa':'#d2d1c9',metal=red?'#624941':'#485c65';
+ if(edge.ribbon){
+  // A long corridor elevation has grouped lights and deeper spandrels.
+  // Upper dining rooms are shaded by a projecting brow on each floor.
+  const dining=type==='shop',spacing=dining?2:3;
+  for(let i=0;i<=bays;i+=spacing){
+   const x=(i-bays*.5)*stride;
+   f.box(x,(h+pitch)*.5,.141,dining?.205:.398,h-pitch,.384,stone);
+  }
+  for(let j=1;j<floors;j++){
+   const y=j*pitch;
+   f.box(0,y+.023,.089,len+.021,.572,.256,dining?'#9a7b68':'#bdb8ac');
+   f.box(0,y+.291,.148,len+.111,.098,.393,stone);
+   f.box(0,y+pitch*.91,dining?.338:.156,len+.08,.105,dining?.776:.40,metal,0,'metal')
+  }
+ }
+ if(type==='college'&&red){
+  f.box(0,h-.562,.128,len+.28,.288,.439,stone);
+  f.box(0,h-.374,.235,len+.38,.093,.526,'#a08b72');
+ }
+ if(type==='workshop'){
+  // Tall paired levels in the workshop, with a clerestory over the
+  // first transom and a separately glazed upper floor.
+  for(let i=0;i<=bays;i++){
+   const x=(i-bays*.5)*stride;
+   if(abs(x)<entrance*.5)continue;
+   const g=f.g(x,.2);
+   f.box(x,(g+h)*.5,.096,.38,h-g,.303,stone);
+  }
+  f.box(0,pitch*2,.166,len,.407,.459,stone);
+  f.box(0,pitch*1.39,.109,len,.169,.293,metal,0,'metal');
+  for(let i=0;i<bays;i++){
+   const x=(i+.5-bays*.5)*stride;
+   if(abs(x)>entrance*.5)f.box(x,pitch,.146,stride-.24,.128,.247,metal,0,'metal')
+  }
+  return
+ }
+ if(type==='shop'){
+  // Continuous glazed shopfronts meet the doorposts. Keep the head
+  // level across the hill, but step the stone plinth with the sidewalk.
+  const end=len*.5-.23,post=entrance*.5+.246,top=min(pitch-.25,f.g(0,0)+3.36);
+  for(const [a,b] of entrance?[[-end,-post],[post,end]]:[[-end,end]]){
+   const n=max(1,round((b-a)/3.72)),w=(b-a)/n;
+   for(let j=0;j<n;j++){
+    const x=a+w*(j+.5),bottom=f.g(x,.24)+.25;
+    if(top-bottom<1.2)continue;
+    f.box(x,(top+bottom)*.5,.134,w-.083,top-bottom,.095,'#476770',0,'glass');
+    f.box(x,bottom-.191,.112,w,.421,.254,'#8f897e');
+    f.box(x,top-.587,.188,w,.072,.094,metal,0,'metal');
+    for(const s of [-1,1])f.box(x+s*w/6,(top+bottom)*.5,.189,.059,top-bottom,.086,metal,0,'metal');
+    for(const s of [-1,1])f.box(x+s*(w-.046)*.5,(top+bottom)*.5,.133,.054,top-bottom,.213,metal,0,'metal')
+   }
+   f.box((a+b)*.5,top+.027,.586,b-a+.08,.142,1.22,stone);
+   f.box((a+b)*.5,top+.116,1.143,b-a+.096,.264,.124,metal,0,'metal');
+  }
+  return
+ }
+ if(type==='lab'||type==='hall'){
+  const old=forcedLOD;forcedLOD=1;
+  if(type==='hall'){
+   const bottom=max(pitch,h*.44),height=h-bottom-.32;
+   for(let i=0;i<bays;i++){
+    const x=(i+.5-bays*.5)*stride;
+    f.box(x,bottom+height*.5,.077,stride-.31,height,.165,'#446371',0,'glass');
+    f.box(x,bottom+height*.5,.289,.123,height,.51,stone);
+   }
+   for(let i=1;i<4;i++)f.box(0,bottom+i*height/4,.181,len,.144,.268,metal,0,'metal')
+  }else{
+   // Horizontal hoods and their end returns, with denser blades on
+   // the sunlit side. Leave the transoms and the door lettering clear.
+   for(let i=1;i<floors;i++){
+    const y=pitch*(i+.852);
+    f.box(0,y,.39,len+.125,.117,.866,stone);
+    if(f.c>.2)f.box(0,y-.263,.647,len,.059,.304,metal,0,'metal')
+   }
+   for(let i=0;i<=bays;i+=2)f.box((i-bays*.5)*stride,h*.5+pitch*.5,.278,
+    .133,h-pitch,.609,stone)
+  }
+  forcedLOD=old;
+ }
+ if((!entrance&&len<29)||floors<3)return;
+ // Stair lights divide the teaching blocks into wings. Place a single
+ // bright bay over a portal, paired bays on a long classroom frontage.
+ const count=entrance?1:clamp(round(len/30),1,4);
+ for(let i=0;i<count;i++){
+  const x=((i+.5)/count-.5)*len;
+  const bottom=entrance?f.g(0,0)+4.21:max(pitch,f.g(x,.46)+2.93);
+  const top=h+(entrance?.874:-.26);
+  if(top-bottom<2.5)continue;
+  const w=entrance?min(entrance*.8,6.1):min(4.4,stride*1.16);
+  projectingWindows(f,x,bottom,w,top-bottom,.584,entrance?3:2,red?2*floors-2:floors-1,stone);
+  if(entrance)for(const side of [-1,1]){
+   f.box(side*(w*.5+.07),(top+bottom)*.5,.376,.287,top-bottom+.26,.827,red?'#884b3c':stone,0,red?'brick':'stone')
+  }
+ }
+}
+function blockRoof(edge,p,type,level,color,red){
+ const {front:f,len}=edge;
+ const depth=max(...p.map(([x,z])=>(f.x-x)*f.s+(f.z-z)*f.c));
+ const fits=(x,z,w,d)=>{
+  const corners=rectAt(x,z,w,d);
+  if(p.length>4)corners.push([x,z],[x-w*.5,z],[x+w*.5,z],[x,z-d*.5],[x,z+d*.5]);
+  return corners.every(q=>inPoly(...f.pt(...q),p))
+ };
+ if((type==='house'||type==='annex')&&p.length===4&&depth>6&&depth<21&&
+   fits(0,-depth*.5,len-.91,depth-.91)){
+  // A hipped tile roof, aligned to the long wall rather than world axes.
+  const r=len*.5+.25,y=level+.215,top=y+min(2.54,depth*.182);
+  const s=max(.55,r-depth*.39),tint=red?'#795447':'#646b6c';
+  const a=[-r,y,.23],b=[r,y,.23],c=[r,y,-depth-.23],d=[-r,y,-depth-.23];
+  const u=[-s,top,-depth*.5],v=[s,top,-depth*.5];
+  for(const face of [[a,b,v,u],[b,c,v],[c,d,u,v],[d,a,u]])f.face(face,tint,'shingle');
+  for(const [i,j] of [[a,u],[b,v],[c,v],[d,u],[u,v]])f.beam(i,j,.115,.127,'#64615c','shingle');
+  for(const z of [.24,-depth-.24])f.box(0,y-.032,z,len+.64,.116,.143,'#686863',0,'metal');
+  // Two small exhaust stacks, flashed into the rear slope near the ridge.
+  for(const side of [-1,1]){
+   const x=side*s*.66,z=-depth*.59;
+   f.box(x,top-.178,z,.488,1.039,.586,red?'#8a503e':'#a5a6a1',0,red?'brick':'stone');
+   f.box(x,top+.379,z,.496,.159,.59,'#454f50',0,'metal');
+   f.box(x,top+.509,z,.648,.112,.714,'#c2c0b7')
+  }
+  return top-level+.57
+ }
+ if(type==='workshop'){
+  // Narrow, steep light faces and broad metal slopes. The footprint test
+  // keeps even the end returns inside the notch of an L-shaped hall.
+  const half=min(9.5,len*.19),n=max(1,floor((len-1.2)/(2*half+.8)));
+  let added=false;
+  for(let i=0;i<n;i++)for(let z=-3.6;z>-depth+2.9;z-=6.1){
+   const x=(i+.5-n*.5)*len/n;
+   if(!fits(x,z,2*half+.48,5.56))continue;
+   const v=f.frame(x,z,0,level);
+   const a=[-half,-.018,2.56],b=[half,-.018,2.56],c=[half,-.018,-2.56],d=[-half,-.018,-2.56];
+   const u=[-half,1.61,2.08],q=[half,1.61,2.08];
+   v.face([a,b,q,u],'#577987','smokedGlass');v.face([c,d,u,q],'#8b9698','metal');
+   for(const side of [[a,u,d],[b,c,q]])v.face(side,color,'metal');
+   v.box(0,1.62,2.08,2*half+.2,.104,.267,'#c3c5bb',0,'metal');
+   const old=forcedLOD;forcedLOD=1;
+   const m=max(1,round(half*.72));
+   for(let j=0;j<=m;j++){
+    const t=half*(2*j/m-1);
+    v.beam([t,.034,2.60],[t,1.618,2.12],.099,.104,'#d0d1cc','metal');
+    v.beam([t,.012,-2.56],[t,1.633,2.08],.058,.061,'#b0b7b6','metal')
+   }
+   forcedLOD=old;added=true
+  }
+  if(added){
+   if(n%2===0&&len/n-2*half>1.8)for(const z of [-depth*.25,-depth*.71]){
+    if(!fits(0,z,1.7,3.4))continue;
+    f.box(0,level+.411,z,1.53,.858,3.08,'#a7aaa5',0,'metal');
+    f.box(0,level+.86,z,1.66,.127,3.21,'#cecec6');
+    for(const s of [-1,1])f.cyl(0,level+.969,z+s*.699,.502,.502,.107,'#41484a',10,'metal')
+   }
+   return 1.69
+  }
+ }
+ if((type==='tower'||type==='flats'||type==='college')&&len>15){
+  // Stair enclosures sit back from the parapet, with a ventilated face
+  // under a projecting coping. Use the same groups as the street elevation.
+  const n=clamp(round(len/32),1,4);
+  let added=false;
+  for(let i=0;i<n;i++){
+   const x=len*((i+.5)/n-.5),z=-min(4.2,depth*.5);
+   if(!fits(x,z,5.32,3.86))continue;
+   f.box(x,level+1.04,z,4.66,2.15,3.21,red?'#ab705e':'#c6c2b6',0,red?'brick':'stone');
+   f.box(x,level+2.192,z,5.02,.20,3.56,'#d5d3c9',0,'roof');
+   f.box(x,level+1.09,z+1.616,2.816,.787,.089,'#5a6667',0,'metal');
+   added=true
+  }
+  if(added)return 2.3
+ }
+ return 0
+}
 function* secondaryBlocks(B){
  const r=randomSeed(1748),pick1=a=>pick(a,r);
  const limestone=['#d9c8ad','#dbc5a8','#d8cebb','#cbbca9','#e3daca','#ded4c5'];
@@ -11,7 +270,7 @@ function* secondaryBlocks(B){
  // Same opening proportions as the four facade materials. Keep the first
  // physical sill just below the painted frame, even on a sloping street.
  const sillW=[.692,.744,.998,.626],sillY=[.215,.207,.148,.194];
- function lowerStoreys(f,len,bays,pitch,floors,style,named,entrance){
+ function lowerStoreys(f,len,bays,pitch,floors,style,named,entrance,type){
   const stride=len/bays,old=forcedLOD,brown=style===3;
   const stone=brown?'#d3c4aa':'#c4c5bd',pipe=brown?'#7a6358':'#788381';
   forcedLOD=2;
@@ -19,7 +278,7 @@ function* secondaryBlocks(B){
   for(let j=0;j<bays;j++){
    const x=stride*(j+.5-bays/2),g=f.g(x,.3);
    const byDoor=entrance>0&&Math.abs(x)<entrance+stride*sillW[style]*.5;
-   if(!byDoor&&style!==2&&sill>g+.168)f.box(x,sill,.102,stride*sillW[style],.115,.297,stone);
+   if(!byDoor&&style!==2&&type!=='shop'&&sill>g+.168)f.box(x,sill,.102,stride*sillW[style],.115,.297,stone);
    if(named&&floors>2&&style!==2&&sill+pitch>g+.168&&(!byDoor||sill+pitch>f.g(0,0)+4.22))
     f.box(x,sill+pitch,.098,stride*sillW[style],.106,.281,stone);
    if(!byDoor&&g< -1.21&&j%2===0){
@@ -30,10 +289,11 @@ function* secondaryBlocks(B){
     f.box(x,y-.274,.082,1.22,.102,.276,stone);
    }
   }
-  if(style===2)for(let i=0;i<Math.min(floors,2);i++)f.box(0,sill+i*pitch,.162,len,.123,.321,stone);
+  if(type==='workshop')f.box(0,2*sill+.052,.162,len,.123,.321,stone);
+  else if(style===2)for(let i=type==='shop'?1:0;i<Math.min(floors,2);i++)f.box(0,sill+i*pitch,.162,len,.123,.321,stone);
   // Fall pipes are offset from the corner pilasters and run all the way
   // down to the local grade. Use one per short face and two on long walls.
-  if(named&&len>13)for(const s of len>42?[-1,1]:[1]){
+  if(named&&len>13)for(const s of len>42||type==='house'?[-1,1]:[1]){
    const x=s*(len*.5-.316),g=f.g(x,.421),top=pitch*floors-.194;
    f.box(x,(top+g)*.5,.218,.116,top-g,.126,pipe);
    f.box(x,g+.277,.237,.168,.618,.186,'#5b6360');
@@ -47,7 +307,12 @@ function* secondaryBlocks(B){
   if(!(++done%32))yield done/world.buildings.length;
   if(typeof alignNorthFootprint==='function')alignNorthFootprint(info);
   let {p,id,n,k,l,c}=info;
-  let bb=bounds(p);objects.add({...bb,p,id,n},p,6);
+  const bb=bounds(p);
+  // Keep the skyline estimate for bespoke buildings. Standard blocks
+  // replace it with the generated roof elevation below.
+  const height=n==='主楼'?24.6:l*(k==='dormitory'?3.11:3.86)+1.2;
+  const footprint={...bb,p,id,n,roof:terrain(bb.x,bb.z)+height};
+  objects.add(footprint,p,6);
   if(info.custom||ip.has(id))continue;
   let dorm=k==='dormitory'||k==='apartments',west=bb.x< -716&&c,lab=/研究|实验室|厂|船池|汽/.test(n);
   let red=west||/知.|博留|大工西山[12][0-9]舍/.test(n)||(c&&r()<.12&&!lab);
@@ -69,7 +334,12 @@ function* secondaryBlocks(B){
    if(info.door)doors++;
    continue;
   }
+  const type=blockType(info),workshop=type==='workshop',pitch=h/l;
+  const residential=dorm||type==='tower';
+  const bayWidth=workshop?5.13:type==='lab'?4.46:type==='house'?3.07:residential?3.28:
+   type==='shop'?3.13:type==='hall'?4.24:3.72;
   let roof=base+h+.18;
+  footprint.roof=roof+.19;
   let shape=p.map(t=>new T.Vector2(...t));
   let tris=T.ShapeUtils.triangulateShape(shape,[]);
   for(let tri of tris){
@@ -77,56 +347,76 @@ function* secondaryBlocks(B){
    if((a[1][0]-a[0][0])*(a[2][2]-a[0][2])-(a[2][0]-a[0][0])*(a[1][2]-a[0][2])>0)a.reverse();
    B.face(a,roofColor,'roof');
   }
-  let area=0;for(let i=0;i<p.length;i++){let a=p[i],b=p[(i+1)%p.length];area+=a[0]*b[1]-a[1]*b[0]}
+  let area=0,longest=0;
+  for(let i=0;i<p.length;i++){
+   const a=p[i],b=p[(i+1)%p.length];
+   area+=a[0]*b[1]-a[1]*b[0];longest=max(longest,hypot(b[0]-a[0],b[1]-a[1]))
+  }
+  let longFace;
   const edges=[],details=[];
   for(let i=0;i<p.length;i++){
    let a=p[i],b=p[(i+1)%p.length];if(area>0)[a,b]=[b,a];
    let dx=b[0]-a[0],dz=b[1]-a[1],len=hypot(dx,dz);if(len<.045)continue;
    let yaw=-atan2(dz,dx),cx=(a[0]+b[0])*.5,cz=(a[1]+b[1])*.5;
-   let front=B.frame(cx,cz,yaw,base);
-   if(len>2.85)B.facade([a[0],base,a[1]],[b[0],base,b[1]],h,max(1,round(len/(lab?4.7:dorm?3.28:3.72))),l,color,variant);
+   const front=B.frame(cx,cz,yaw,base);
+   const broad=len>=longest*.68,shopfront=type==='shop'&&len>10;
+   const ribbon=shopfront&&l>2||type==='college'&&!red&&l>=5&&len>20&&(min(bb.w,bb.d)<h||len>72);
+   const style=ribbon?2:variant;
+   const nBays=max(1,round(len/(ribbon?4.28:broad?bayWidth:bayWidth+.47)));
+   if(len===longest)longFace={len,front};
+   if(shopfront){
+    front.face([[-len*.5,0,0],[len*.5,0,0],[len*.5,pitch,0],[-len*.5,pitch,0]],color);
+    if(l>1)front.facade([-len*.5,pitch,0],[len*.5,pitch,0],h-pitch,nBays,l-1,color,style)
+   }else if(workshop&&len>10&&l>2){
+    front.facade([-len*.5,0,0],[len*.5,0,0],pitch*2,nBays,1,color,2);
+    front.facade([-len*.5,pitch*2,0],[len*.5,pitch*2,0],h-pitch*2,nBays,l-2,color,0);
+   }else if(len>2.85)B.facade([a[0],base,a[1]],[b[0],base,b[1]],h,nBays,l,color,style);
    else front.face([[-len*.5,0,0],[len*.5,0,0],[len*.5,h,0],[-len*.5,h,0]],color,red?'brick':'stone');
    front.face([[-len/2,low-base,0],[len/2,low-base,0],[len/2,.02,0],[-len/2,.02,0]],'#8d8579');
    front.box(0,h+.177,0,len+.22,.37,.36,red?'#ddd5c5':'#d3d2ca',0,'stone');
+   if(residential&&broad&&len>13)residentialFront(front,len,nBays,pitch,l,type,terrace,red);
    if(!c||len<3.6)continue;
    front.box(0,h-.15,.097,len+.23,.172,.395,red?'#673e36':'#b7a991');
-   front.box(0,.3,.07,len+.04,.62,.16,'#867c71');
+   if(!shopfront)front.box(0,.3,.07,len+.04,.62,.16,'#867c71');
    if(len>10){
-    let nBays=max(2,round(len/(dorm?3.28:lab?4.7:3.72))),stride=len/nBays;
+    const stride=len/nBays;
     let sx=sin(yaw),sz=cos(yaw),flag=0;
     for(let v=2;v<28;v+=2){
      if(isRoad(cx+sx*v,cz+sz*v,.3)){flag=30-v;break}
     }
     let valid=!inPoly(cx+sx*3,cz+sz*3,p)&&!overlaps(objects,cx+sx*4,cz+sz*4,1);
-    const edge={front,cx,cz,yaw,len,nBays,sc:flag+min(24,len*.5)+sz*3};
+    const edge={front,cx,cz,yaw,len,nBays,style,ribbon,sc:flag+min(24,len*.5)+sz*3};
     if(valid)edges.push(edge);
     details.push(edge);
-    if(!lab&&nBays>=3){
+    if(!workshop&&!ribbon&&type!=='lab'&&nBays>=3){
+     const lower=shopfront?pitch:0;
      for(let j=0;j<=nBays;j+=dorm?2:3){
-      front.box((j-nBays/2)*stride,h*.49,.062,.22,h*.98,.178,red?'#944d40':'#e6ddcc',0,red?'brick':'stone')
+      front.box((j-nBays/2)*stride,(h+lower)*.49,.062,.22,(h-lower)*.98,.178,red?'#944d40':'#e6ddcc',0,red?'brick':'stone')
      }
     }
-    for(let j=1;j<l;j++){
+    for(let j=workshop?3:1;!ribbon&&j<l;j++){
      let y=h*j/l;
      if(dorm||variant===2||j===1||j===l-1)front.box(0,y,.049,len+.075,variant===2?.3:.143,.243,dorm?'#e5dbc5':'#cdbead');
-    }
-    if(dorm&&terrace&&len>22&&abs(cos(yaw))>.25||c&&lab&&len>21){
-     forcedLOD=1;
-     for(let j=1;j<l;j++){
-      let y=h*j/l+.09;
-      front.box(0,y,.364,len-.65,.16,.8,'#d1cbbf');
-      front.box(0,y+.561,.724,len-.7,.52,.065,'#8b958f',0,'metal');
-      front.box(0,y+.917,.722,len-.72,.058,.058,'#ede6dd',0,'metal');
-     }
-     forcedLOD=0;
     }
    }
   }
   B.barrier(p);
+  // North-facing glass admits diffuse daylight into the tall workshop.
+  if(workshop)for(const edge of details){
+   if(edge.front.c<-.7&&(longFace.front.c>=-.7||edge.len>longFace.len))longFace=edge
+  }
+  const crown=longFace&&blockRoof(longFace,p,type,roof-base,roofColor,red);
+  if(crown)footprint.roof=roof+crown;
   if(!c)continue;
   const edge=edges.sort((a,b)=>b.sc-a.sc)[0];
   const entranceWidth=edge&&n?clamp(edge.len*.38,3.32,lab?9.4:dorm?5.2:7):0;
-  for(const s of details)lowerStoreys(s.front,s.len,s.nBays,h/l,l,variant,!!n,s===edge?entranceWidth*.5:0);
+  for(const s of details){
+   const door=s===edge?entranceWidth:0;
+   lowerStoreys(s.front,s.len,s.nBays,pitch,l,workshop?2:s.style,!!n,door*.5,type);
+   if(type==='house'||door&&(workshop||type==='lab'))facadeGarden(s,door,id);
+   if(!residential)blockFront(s,type,pitch,l,red,door)
+  }
+  if(entranceWidth&&!residential&&type!=='shop')footprint.roof=max(footprint.roof,base+h+1.01);
   if(entranceWidth){
    let {front:f,cx,cz,len,yaw}=edge;
    const width=entranceWidth,trim=dorm?'#345061':red?'#734637':'#485d65';
@@ -134,6 +424,10 @@ function* secondaryBlocks(B){
    const count=width>7?8:width>5.3?6:4,pitch=(width-.42)/count;
    const low=Math.min(f.g(width*.5,.38),f.g(-width*.5,.38),g)-.28;
    f.box(0,(g+3.29+low)/2,.183,width,g+3.29-low,.52,'#4e5652',0,'metal');
+   if(type==='house'||workshop||type==='lab'){
+    const sill=min(g+.085,max(g,f.g(width*.46,.62),f.g(-width*.46,.62))+.036);
+    f.box(0,(sill+low)*.5,.562,width+.064,sill-low,.296,'#958f85',0,'granite')
+   }
    for(let j=0;j<count;j++){
     const x=(j+.5-count/2)*pitch;
     f.box(x,g+1.251,.486,pitch-.073,2.315,.068,'#3d6172',0,'glass');
@@ -145,6 +439,17 @@ function* secondaryBlocks(B){
    f.box(0,g+3.393,1.073,width+.656,.273,2.437,'#c4c0b5');
    f.box(0,g+3.754,2.205,width+.8,.671,.21,trim);
    f.box(0,g+4.106,2.21,width+.918,.062,.303,'#d7d5c9');
+   // The porch is clear at walking height. Its projecting roof needs a
+   // separate clearance check when taking off just outside the doorway.
+   const canopy=f.coords(rectAt(0,1.18,width+.92,2.38));
+   footprint.canopy={...bounds(canopy),p:canopy,h:base+g+4.14};
+   if(workshop||type==='lab'){
+    for(const s of [-1,1]){
+     const x=s*width*.419;
+     f.rod([x,g+5.31,.19],[x,g+3.515,2.08],.049,'#5a696c',8,'metal');
+     f.box(x,g+5.31,.197,.246,.29,.136,trim,0,'metal')
+    }
+   }
    for(const s of [-1,1]){
     const x=s*width*.493;
     f.box(x,(g+3.25+low)*.5,.394,.293,g+3.25-low,.384,'#d7d3c9');
@@ -173,7 +478,9 @@ function* secondaryBlocks(B){
    forcedLOD=1;
    for(let j=0;j<plantCount;j++){
     let x=bb.x+bb.w*(r()-.5)*.73,z=bb.z+bb.d*(r()-.5)*.73;
+    if(crown)continue;
     if(!rectAt(x,z,3.83,2.48).every(q=>inPoly(...q,p)))continue;
+    footprint.roof=max(footprint.roof,roof+1.18);
     B.box(x,roof+.463,z,3.58,.98,2.13,'#bdbbb3');B.box(x,roof+1.005,z,3.76,.15,2.4,'#d9d7c9');
     for(let s of [-.85,.85])B.cyl(x+s,roof+1.13,z,.59,.59,.083,'#424c4a',10,'metal');
    }forcedLOD=0

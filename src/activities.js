@@ -166,11 +166,14 @@ function petCat(){
  soundCue('pet');drawActivity()
 }
 function nameKitten(i){
- const name=shortName(dom('rename')?.value);
+ // The field encounter can stay open underneath the handbook.
+ const book=panelKey==='cats';
+ const name=shortName(dom(book?'catBookName':'rename')?.value);
  if(!name)return toast('写下你给它取的名字吧','cat');
  if(!profile.pets.includes(i))return toast('先摸摸它，认识一下','cat');
  profile.catNames[i]=name;saveProgress();evaluateAwards();soundCue('stamp');toast('下次见，'+name,'heart');
- if(panelKey==='cats')openPage('cats',{keep:true});else drawActivity()
+ if(mode?.kind==='kitty'&&mode.i===i)drawActivity();
+ if(book)openPage('cats',{keep:true})
 }
 function takeSeat(b){
  const spot={x:b.x+.084*sin(b.a),y:b.y,z:b.z+.084*cos(b.a),yaw:b.a};

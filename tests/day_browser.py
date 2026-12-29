@@ -281,6 +281,8 @@ def play(p, touch, errors, out, webgl, stride=0):
         js("profile.showTips=false;dom('tutorial').hidden=true")
     guide()
     shot('welcome')
+    start = js('campusWeather.capture()')
+    assert start['skyTime']=='auto' and start['autoSeason'] and start['weather']=='auto', start
     click('day-start')
     shot('today')
     check(run+'.road===0&&period===0&&sunSlot===1&&uniforms.uSun.value.x>.6')
@@ -293,6 +295,10 @@ def play(p, touch, errors, out, webgl, stride=0):
     guide()
     click('day-pause')
     check('!route')
+    check("campusWeather.clock==='auto'&&campusWeather.autoSeason")
+    assert js('campusWeather.capture().skyHour')==start['skyHour']
+    js('campusWeather.update(33)')
+    resumed = js('campusWeather.capture().skyHour')
     close()
     act('mapDoor', 'one')
     act('beginClass', 0)
@@ -304,7 +310,7 @@ def play(p, touch, errors, out, webgl, stride=0):
     click('day-pause')
     close()
     act('fly')
-    js("pressed.add('KeyW');for(let i=0;i<65;i++)travelSteps(.06);releaseMotion()")
+    js("hopUp();pressed.add('KeyW');for(let i=0;i<65;i++)travelSteps(.06);releaseMotion()")
     check('walker.fly&&'+run+'.road===0')
     act('teleport', 'west')
     js("pressed.add('KeyW');for(let i=0;i<22;i++)travelSteps(.06);releaseMotion();saveProgress()")
@@ -317,6 +323,8 @@ def play(p, touch, errors, out, webgl, stride=0):
     p.reload(timeout=120000)
     load()
     check(run+'.road==='+str(dist)+'&&sunSlot===1')
+    check(run+".startTime==='auto'&&campusWeather.clock==='fixed'")
+    assert js(run+'.startHour')==resumed
     check("profile.extras.day.run.plan.slice(0,2).join('/')==='z1/z1'")
     guide()
     click('day-pin',1)
@@ -396,12 +404,14 @@ def play(p, touch, errors, out, webgl, stride=0):
     before=js('profile.gifts')
     check('profile.extras.day.days===0')
     assert finish(0)==before+12
+    check("campusWeather.clock==='auto'&&!campusWeather.autoSeason&&campusWeather.weather==='auto'")
+    assert js('campusWeather.capture().skyHour')==resumed
     check('profile.extras.day.days===1')
     keepsake(1,photo=True)
     print('PASS repeat class, lunch, library study, lake photo and unique reward')
     click('day-start')
     click('day-clock')
-    check("!profile.extras.day.follow")
+    check("!profile.extras.day.follow&&campusWeather.clock==='auto'")
     click('day-pin',3)
     click('day-place','lab')
     click('day-go')

@@ -42,7 +42,6 @@ const scenicWalk=(()=>{
    framingUI.link()+cards()+'<p class="muted view-caption">'+(touched?'点击拍照':'按 '+esc(keyName('P'))+' 拍照')+'，可以把眼前的校园做成封面，也能保存无字原片。</p>'
  }
  function prepare(){
-  modulesUI.events?.cancel?.('travel');
   resetActivity();closePage();hideChat();clearRoute();
   indoor='';roomOrigin='';outdoorEntry=null;
   dom('tutorial').hidden=true;
@@ -79,6 +78,8 @@ const scenicWalk=(()=>{
  function go(id,keepLight=false){
   const view=SCENIC_VIEWS.find(row=>row.id===id);
   if(!view||activeScene!=='walk')return;
+  // Capture the player's sky and pose after releasing any event override.
+  modulesUI.events?.cancel?.('travel');
   if(!home)home={...outsidePose(),season,period,sunSlot,fov:fovBase,...campusWeather.capture()};
   prepare();
   if(!keepLight){modulesUI.day.manualTime();season=view.season;setLighting(view.time);campusWeather.restore()}
@@ -101,6 +102,7 @@ const scenicWalk=(()=>{
  }
  function back(){
   if(!home)return;
+  modulesUI.events?.cancel?.('travel');
   const s=home;home=null;prepare();
   season=s.season;setLighting(s.period,s.sunSlot);campusWeather.restore(s);
   placeWalker(s.x,s.z,s.yaw,s.pitch,s.floor);walker.third=s.third;fovBase=s.fov;

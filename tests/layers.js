@@ -29,6 +29,7 @@
     profile.last=restored;
     arrive(true);check(y,'restore');
     invariant(near(routeFloor(outsidePose()),y),title+' navigation');
+    invariant(canTakeOff(walker)===(y===hi),title+' flight through bridge deck');
     walker.fly=true;walker.y=y+.76;
     changeTravel('fly');check(y,'land');
     const car={x,z,y,u:0,v:1,speed:0,width:1,half:2.2};

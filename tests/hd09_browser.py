@@ -111,7 +111,8 @@ def run(arg):
                 assert saved()['lens'] and abs(saved()['last']['x']+329.8)<.15
                 log('PASS v2 lake save without lens field')
             page.wait_for_timeout(510);shot('entry');ensure()
-            original=saved()['last']
+            initial=saved()
+            original=initial['last']
             assert original
             assert page.evaluate("document.getElementById('hud').classList.contains('isTouch')")==arg.touch
             if arg.all:
@@ -133,7 +134,8 @@ def run(arg):
                 tap('#weather');tap('[data-act=scenicBack]');page.wait_for_selector('#panel',state='hidden')
                 s=saved()
                 assert max(abs(s['last'][k]-original[k]) for k in ('yaw','pitch','x','z'))<.02,s['last']
-                assert s['season']==3 and s['period']==2
+                assert s['season']==initial['season']==3 and s['period']==initial['period']
+                assert s['skyTime']==initial['skyTime'] and s['weather']==initial['weather']
                 ensure();log('PASS nine views and return')
             if arg.recover and not arg.all:restore()
             if arg.repeat:

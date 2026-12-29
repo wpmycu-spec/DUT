@@ -328,12 +328,74 @@ function gates(){
     for(const g of staff)g.hello();
     b.advance(.1,.1,ctx);
     assert(staff.every(g=>g.duty==='salute'));
+    // Use the rendered uniform, not the declared character height. Check
+    // that the new cap still meets the fingertips on all nine attendants.
+    b.scene.traverseVisible(mesh=>{
+      if(!mesh.isSkinnedMesh)return;
+      mesh.skeleton.update();
+      const {skinIndex}=mesh.geometry.attributes,pt=new T.Vector3();
+      let chin=Infinity,cap=-Infinity,neck=-Infinity,sole=Infinity;
+      for(let i=0;i<skinIndex.count;i++){
+        const name=mesh.skeleton.bones[skinIndex.getX(i)].name;
+        const y=mesh.getVertexPosition(i,pt).applyMatrix4(mesh.matrixWorld).y;
+        if(name==='脑袋'){chin=Math.min(chin,y);cap=Math.max(cap,y)}
+        if(name==='衣身')neck=Math.max(neck,y);
+        if(name.startsWith('鞋'))sole=Math.min(sole,y);
+      }
+      const at=(name,...xyz)=>mesh.skeleton.getBoneByName(name).localToWorld(new T.Vector3(...xyz));
+      const heads=(cap-sole)/(cap-chin),eye=at('眼睛1').y;
+      assert(heads>6&&heads<7.4&&eye>1.44&&eye<1.62,'attendant proportions');
+      assert(neck>chin&&neck-chin<.08&&Math.abs(sole)<.006,'neck or shoe contact');
+      assert(at('手-1',0,.068,0).distanceTo(at('脑袋',-.208,.113,.218))<.052,'missed salute');
+    });
     ctx.season=3;
-    for(let k=2;k<=20;k++)b.advance(k/10,.1,ctx);
+    for(let k=2;k<=20;k++){
+      b.advance(k/10,.1,ctx);
+      b.scene.traverseVisible(mesh=>{
+        if(!mesh.isSkinnedMesh)return;
+        const p=name=>mesh.skeleton.getBoneByName(name).position;
+        for(const side of [-1,1]){
+          const elbow=p('小臂'+side);
+          for(const end of ['衣袖','手']){
+            const length=elbow.distanceTo(p(end+side));
+            assert(length>.22&&length<.32,'arm collapsed during greeting');
+          }
+        }
+      });
+    }
     assert(staff.every(g=>g.duty==='wave'));
     assert(checkSkeletons(b.scene)>=staff.length);
   }
   console.log('Gate greetings and uniforms',guards.length);
+}
+
+function arrivals(){
+  // Watch full strides on an incline. Measure the head and the actual
+  // grip and hand centres straight from the instanced street meshes.
+  const floor=(x,z)=>.046*(x+93)+.055*(z-160),b=fixture(floor);
+  b.g=floor;b.data={roads:[]};b.traffic.walkers=[];
+  const source=readFileSync(join(project,'src','life.js'),'utf8');
+  Function('THREE','visualOptions','B',source+'\n buildLife(B);')(T,{},b);
+  const instances=name=>{
+    const mesh=b.scene.getObjectByName(name);
+    return Array.from({length:mesh.count},(_,i)=>mesh.instanceMatrix.array.subarray(16*i,16*i+16));
+  };
+  const extent=(m,k)=>Math.hypot(m[k],m[k+1],m[k+2]);
+  for(let i=0;i<48;i++){
+    b.advance(i/20,.05,{x:-91.21,z:159.24,h:1.66,night:0,season:i%4});
+    const faces=instances('陶土面颊').filter(m=>extent(m,4)>.215);
+    assert(faces.length>=2);
+    for(const m of faces){
+      const h=extent(m,4),width=extent(m,0),eye=m[13]-floor(m[12],m[14]);
+      assert(h<.28&&width>.14&&width<.22&&eye/h>5.8&&eye/h<7.4,'street proportions');
+    }
+    const grips=instances('鞋履与随身物').filter(m=>extent(m,4)<.04&&Math.abs(extent(m,0)/extent(m,8)-.172/.042)<.001);
+    const hands=instances('发型与五官');
+    assert.equal(grips.length,2);
+    for(const m of grips)assert(hands.some(p=>
+      Math.hypot(p[12]-m[12],p[13]-m[13],p[14]-m[14])<.008),'lost suitcase grip');
+  }
+  console.log('Arrival proportions and suitcase grips on sloping pavement');
 }
 
 function calls(){
@@ -674,6 +736,7 @@ gestures();
 handlebars();
 classroom();
 gates();
+arrivals();
 calls();
 ambientCrowd();
 sidesteps();

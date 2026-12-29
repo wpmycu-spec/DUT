@@ -47,7 +47,7 @@ function guideBrief(k,always=false){
  if(!profile.showTips||displayOff||!dom('walkNote').hidden||!always&&profile.tipRead.includes(k))return;
  const hints={
  welcome:touched?'推摇杆移动，滑动看四周。':profile.dynamicLook?'WASD 走路，点击画面环顾\nEsc 释放鼠标\nM 地图与导览　T 校园任务':'WASD 走路，拖动鼠标环顾\nM 地图与导览　T 校园任务',
- fly:touched?'用摇杆移动，按箭头升降。再点落地就能回到地面。':'空格上升，C 下降。点按 Shift 切换加速，F 落地。',
+ fly:touched?'点 ↑ 起飞，长按继续升高。按 ↓ 下降，在动作菜单里落地。':'轻按空格起飞，按住继续升高。C 下降，F 取消或落地。',
  bike:touched?'摇杆转向，长按刹车。在动作菜单里下车。':'按 W 蹬车，A D 转向。下坡前按住空格刹车，按 B 下车。',
  room:touched?'靠近感兴趣的地方，点屏幕下方的提示。':'按 E 互动，靠近门口可以出门。也可以按 R 直接回到室外。',
  minimal:touched?'轻点右上角眼睛图标恢复界面。':'按 H 恢复界面，Esc 可以释放鼠标。',
@@ -212,10 +212,10 @@ function paintTools(id,html){
 }
 function renderTools(){
  refreshKeyTips();
- const p=walker,a=net.status(),home=net.worldAvailable();
+ const p=walker,a=net.status(),home=net.worldAvailable(),flight=p.flyReady||p.fly;
  const tutorial=dom('tutorial');
- if(!tutorial.hidden&&((tutorial.dataset.hint==='bike'&&!p.bike)||(tutorial.dataset.hint==='fly'&&!p.fly)||
-   (tutorial.dataset.hint==='welcome'&&(p.bike||p.fly))))tutorial.hidden=true;
+ if(!tutorial.hidden&&((tutorial.dataset.hint==='bike'&&!p.bike)||(tutorial.dataset.hint==='fly'&&!flight)||
+   (tutorial.dataset.hint==='welcome'&&(p.bike||flight))))tutorial.hidden=true;
  const onlineCount=displayOnlineCount(a,net.social());
  const staff=a.online?(!touched&&home&&innerWidth>660?'主世界 ':'')+onlineCount:
   a.waiting?'断网':a.state==='retrying'?'重连':a.state==='connecting'?'连接中':a.state==='error'?'未连接':home?'单人':'联机';
@@ -246,17 +246,17 @@ function renderTools(){
  renderChatDock();
  let items=[['map','地图','map','M','mobile-map'],['angle',p.third?'第一人称':'第三人称','viewpoint','V',p.third?'lit':'']];
  if(!indoor){
-  if(!p.fly)items.push(['bike',p.bike?'下车':'骑车','bike','B',p.bike?'lit':'']);
+  if(!flight)items.push(['bike',p.bike?'下车':'骑车','bike','B',p.bike?'lit':'']);
   if(p.bike)items.push(['bell',touched?'车铃':'响铃','bell','G','']);
-  else items.push(['fly',p.fly?'落地':'飞行','fly','F',p.fly?'lit':''])
+  else items.push(['fly',p.fly?'落地':p.flyReady?'取消':'飞行','fly','F',flight?'lit':''])
  }else items.push(['exit','回校园','door','R','']);
- if(!p.fly&&!p.bike)items.push(['gestures','动作','wave','X','']);
+ if(!flight&&!p.bike)items.push(['gestures','动作','wave','X','']);
  items.push(['camera','拍照','camera','P','mobile-camera']);
  paintTools('actionbar',items.map(row=>compactBtn(...row)).join(''));
  // A speed toggle can fire while the other thumb is holding a brake or
  // a flight key. Change pressed state in place, not the row of controls.
- let extra=compactBtn('sprint',p.bike||p.fly?'加速':'奔跑','run');
- if(p.fly)extra+=compactBtn('hold','上升','up','','','Space')+compactBtn('hold','下降','down','','','KeyC');
+ let extra=compactBtn('sprint',p.bike||flight?'加速':'奔跑','run');
+ if(flight)extra+=compactBtn('hold','上升','up','','','Space')+compactBtn('hold','下降','down','','','KeyC');
  else if(p.bike)extra+=compactBtn('hold','刹车','brake','','','Space');
  else extra+=compactBtn('hop','跳跃','jump');
  paintTools('touchExtra',extra);
@@ -264,12 +264,12 @@ function renderTools(){
  if(sprint.getAttribute('aria-pressed')!==String(sprintLock)){
   sprint.classList.toggle('lit',sprintLock);
   sprint.setAttribute('aria-pressed',String(sprintLock));
-  sprint.title=p.bike||p.fly?(sprintLock?'恢复常速':'加速'):(sprintLock?'切换为步行':'切换为奔跑')
+  sprint.title=p.bike||flight?(sprintLock?'恢复常速':'加速'):(sprintLock?'切换为步行':'切换为奔跑')
  }
  // Keep the legend mounted for the entire ride, including subsequent trips.
  // Real key labels come from the same bindings as the input router.
  const travel=dom('travel');
- travel.hidden=!p.fly&&!p.bike;
+ travel.hidden=!flight&&!p.bike;
  const key=k=>'<kbd>'+esc(keyName(k))+'</kbd>';
  const bikeKeys=touched?'':`<span class="pedal">${key('W')} 骑行</span>
   <span class="steer">${key('A')}${key('D')} 转向</span>
@@ -295,7 +295,7 @@ function renderTools(){
 }
 function updateSkyButton(){
  const weather=dom('weather'),clock=campusWeather.timeText();
- const sky=seasons[season]+' · '+(clock||schoolLight[sunSlot]?.label||periods[period]);
+ const prefix=seasons[season]+' · ',sky=prefix+(clock||schoolLight[sunSlot]?.label||periods[period]);
  const icon=campusWeather.icon||(clock?night>.71?'moon':campusWeather.clock==='sunrise'?'sunrise':night>.1?'dusk':'sun':
   period===0?'sun':period===3?'moon':'dusk');
  if(weather.textContent!==sky||weather.dataset.iconName!==icon||weather.dataset.sky!==campusWeather.weather){
@@ -304,19 +304,39 @@ function updateSkyButton(){
    weather.dataset.iconName=icon
   }
   weather.dataset.sky=campusWeather.weather;
-  weather.querySelector('span').textContent=sky;
+  const label=weather.querySelector('span'),timed=campusWeather.clock==='auto';
+  weather.classList.toggle('timed',timed);
+  if(timed){
+   // The compact toolbar has room for the hour, but not the season.
+   const seasonName=document.createElement('span');
+   seasonName.textContent=prefix;
+   label.replaceChildren(seasonName,clock)
+  }else label.textContent=sky;
   weather.title=campusWeather.skyNames[campusWeather.weather]+' · 切换季节、天气和光线';
   weather.setAttribute('aria-label',sky+'，'+weather.title)
  }
 }
 function updateHUD(force=false){
  if(!finished||activeScene!=='walk'||mode||panelKey||creator)return;
- const p=walker,now=performance.now();
- if(!force&&now<hudRefresh)return;
- hudRefresh=now+140;
+ // Use the scene's frame timestamp. Carry the radar deadline forward so
+ // rounding and high-refresh displays don't turn a 60 Hz target into 30 Hz.
+ const now=metrics.prev;
+ if(force||now>=hudRefresh){
+  hudRefresh=now+140;
+  updateWalkInfo(force)
+ }
+ if(!nowChatting&&(force||now+.8>=miniRefresh)){
+  const step=1000/(visualOptions.conserve?30:60);
+  if(force||!miniRefresh||now-miniRefresh>=step)miniRefresh=now;
+  miniRefresh+=step;
+  paintMini()
+ }
+}
+function updateWalkInfo(force){
+ const p=walker;
  modulesUI.day.updateLight();
  walkRecovery.remember();
- const a=net.status(),tag=[a.count,a.state,a.waiting,net.social().total,net.social().presenceCount,indoor,p.bike,p.fly,p.third,sprintLock,period,sunSlot,season,displayOff,profile.showCompass].join('|');
+ const a=net.status(),tag=[a.count,a.state,a.waiting,net.social().total,net.social().presenceCount,indoor,p.bike,p.flyReady,p.fly,p.third,sprintLock,period,sunSlot,season,displayOff,profile.showCompass].join('|');
  if(force||overlayStamp!==tag){renderTools();overlayStamp=tag}
  else if(campusWeather.clock==='auto'||campusWeather.weather==='auto')updateSkyButton();
  if(!indoor&&!p.fly){
@@ -329,11 +349,11 @@ function updateHUD(force=false){
  }
  put('loc',indoor?interiorName():locateName(p.x,p.z));
  scanActivities();routeUpdate();modulesUI.day.hud();toursUI.hud();
- if(force||now>miniRefresh){
-  const covered=touched&&nowChatting;
-  if(!covered){miniRefresh=now+225;paintMini()}
+ if(p.flyReady)put('travel',touched?'点 ↑ 起飞':'按空格起飞');
+ if(p.fly){
+  const height=max(0,p.y-p.floor);
+  put('travel','离地 '+(height<10?height.toFixed(1):round(height))+' m')
  }
- if(p.fly)put('travel','离地 '+round(p.y-terrain(p.x,p.z))+' m');
  if(p.bike){
   const speed=round(p.speed*3.6),travel=dom('travel');
   put('bikeSpeed',speed);

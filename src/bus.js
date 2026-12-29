@@ -375,6 +375,10 @@ function busInterior(B){
   for(let k=0;k<7;k++)box(-.592+k*.042,1.155,-2.082,.022,.058,.012,k<4?0x598c89:0xaf996d);
   rod([-.453,1.099,-2.221],[-.451,1.257,-1.945],.048,trim);
   ring(-.45,1.271,-1.952,.194,.018,trim,-.68);
+  for(const a of [.105,PI-.105,-PI/2]){
+    const at=r=>[-.45+r*cos(a),1.271+r*sin(a)*cos(.68),-1.952-r*sin(a)*sin(.68)];
+    rod(at(.041),at(.191),.019,door);
+  }
   bulb(-.45,1.271,-1.952,.094,.078,.043,door);
   for(const s of [-1,1]){
     rod([s*.773,1.132,-2.588],[s*1.062,1.368,-2.643],.018,trim);
@@ -390,30 +394,17 @@ function busInterior(B){
     box(x,1.126,z,.504,.688,.167,cloth,.11,0,0,true);
     box(x,1.245,z+.087,.45,.426,.051,0x344d59,.106,0,0,true);
     box(x,1.471,z+.034,.462,.156,.184,ivory,.113,0,0,true);
-    box(x,1.472,z+.13,.264,.064,.02,seat,.102,0,0,true);
+    // A recessed grab rail for the next passenger, under the headrest.
+    box(x,1.408,z+.112,.324,.096,.022,trim,.106,0,0,true);
+    rod([x-.149,1.418,z+.161],[x+.149,1.418,z+.161],.016,driver?metal:rope);
     for(const s of [-1,1]){
+      rod([x+s*.145,1.418,z+.161],[x+s*.145,1.418,z+.094],.014,trim);
       rod([x+s*.243,.871,z+.029],[x+s*.243,1.046,z-.025],.029,trim);
       box(x+s*.244,1.061,z-.152,.052,.041,.292,door,0,0,0,true);
     }
   }
   for(const x of [-.552,.552])for(const z of [-.621,.531,1.386,2.272])chair(x,z);
   chair(-.469,-1.326,true);
-  box(-.461,1.237,-1.608,.438,.575,.294,0x485568,.11,0,0,true);
-  bulb(-.46,1.696,-1.674,.181,.202,.183,0xe1ad8e);
-  bulb(-.46,1.75,-1.626,.194,.167,.197,0x3a3032);
-  // Driver's collar, short locks of hair and the diagonal three-point belt.
-  bulb(-.46,1.531,-1.607,.104,.071,.095,0xe1ad8e);
-  box(-.461,1.505,-1.599,.288,.062,.209,0x6b7a8d,-.075,0,0,true);
-  for(let k=-3;k<=3;k++){
-    bulb(-.46+k*.047,1.647+.006*k*k,-1.515-.008*k*k,.044,.073,.057,k%2?0x392f32:0x3e3336);
-  }
-  rod([-.701,1.523,-1.548],[-.244,1.059,-1.449],.026,trim);
-  for(const s of [-1,1]){
-    bulb(-.46+s*.181,1.666,-1.672,.029,.043,.038,0xdba183);
-    rod([-.461+s*.206,1.407,-1.606],[-.46+s*.232,1.189,-1.759],.068,0x485568);
-    rod([-.46+s*.232,1.189,-1.759],[-.45+s*.175,1.332,-1.96],.045,0xe1ad8e);
-    bulb(-.45+s*.175,1.332,-1.96,.044,.053,.055,0xe1ad8e);
-  }
   // Keep the door upright outside the LED's sightline from the first row.
   rod([.608,.433,-1.412],[.608,2.234,-1.412],.023,rope);
   rod([.592,1.071,-1.412],[.849,1.071,-1.412],.022,rope);
@@ -422,15 +413,19 @@ function busInterior(B){
   box(.581,1.153,-1.363,.131,.025,.018,0x97be71,-.08);
   box(.043,2.104,-2.483,1.176,.218,.076,trim,0,0,0,true);
   box(.871,2.067,-.431,.066,.139,.689,trim,0,0,0,true);
-  const rounded=new T.BoxGeometry(1,1,1,5,5,5);
-  const pos=rounded.attributes.position;
+  // Only the outside band curves. Omit the redundant central grid and
+  // use the same radial normal on both sides of each bevel seam.
+  const rounded=new T.BoxGeometry(1,1,1,3,3,3);
+  const {position:pos,normal}=rounded.attributes;
+  const extent=t=>Math.abs(t)<.49?Math.sign(t)*.3:t;
   for(let i=0;i<pos.count;i++){
-    const p=new T.Vector3().fromBufferAttribute(pos,i);
+    const p=new T.Vector3(extent(pos.getX(i)),extent(pos.getY(i)),extent(pos.getZ(i)));
     const mid=p.clone().clampScalar(-.354,.354);
-    p.sub(mid).normalize().multiplyScalar(.146).add(mid);
+    p.sub(mid).normalize();
+    normal.setXYZ(i,p.x,p.y,p.z);
+    p.multiplyScalar(.146).add(mid);
     pos.setXYZ(i,p.x,p.y,p.z);
   }
-  rounded.computeVertexNormals();
   const geometries=[new T.BoxGeometry(),new T.CylinderGeometry(1,1,1,10),new T.SphereGeometry(1,14,10),rounded];
   let rails;
   for(let i=0;i<4;i++){
@@ -457,15 +452,24 @@ function busInterior(B){
     side:T.DoubleSide,depthWrite:false})));
   // All eight handles are instanced rods. Rotate them around their actual
   // hinges under braking and turns, letting the straps settle at a stop.
-  let lean=0,swing=0,pitchRate=0,rollRate=0;
+  let lean=0,swing=0,pitchRate=0,rollRate=0,oldLean=0,oldSwing=0;
   const hinge=new T.Matrix4(),offset=new T.Matrix4(),matrix=new T.Matrix4();
   function rotateStraps(){
+    if(lean===oldLean&&swing===oldSwing)return;
+    if((lean||swing)&&Math.abs(lean-oldLean)<.0002&&Math.abs(swing-oldSwing)<.0002)return;
+    oldLean=lean;oldSwing=swing;
     for(const {x,y,z,start,end} of straps){
       hinge.makeRotationFromEuler(angles.set(lean,0,swing,'ZXY')).setPosition(x,y,z);
       hinge.multiply(offset.makeTranslation(-x,-y,-z));
       for(let i=start;i<end;i++)rails.setMatrixAt(i,matrix.multiplyMatrices(hinge,batches[1][i][0]));
     }
-    rails.instanceMatrix.needsUpdate=true;
+    const attr=rails.instanceMatrix;
+    if(attr.clearUpdateRanges){
+      attr.clearUpdateRanges();
+      const first=straps[0].start;
+      attr.addUpdateRange(16*first,16*(straps.at(-1).end-first));
+    }
+    attr.needsUpdate=true;
   }
   function reset(){
     lean=0;swing=0;pitchRate=0;rollRate=0;rotateStraps();

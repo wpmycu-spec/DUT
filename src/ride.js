@@ -35,33 +35,54 @@ async function buildRide(B,checkpoint) {
     g.putImageData(m,0,0);
   },false);
   grain.wrapS=grain.wrapT=T.RepeatWrapping;
-  const sun={value:0};
+  const sky=typeof uniforms==='undefined'?{}:uniforms;
+  const cabinSun=sky.uSun||{value:V(.37,.84,-.46).normalize()};
+  const turn=new T.Vector2(1,0),needle=new T.Matrix4();
   // Leather, rubber, brushed alloy, lacquer, woven linen and illuminated controls.
-  // View-relative specular response plus soft skylight, no dependence on world shadow cascades.
+  // Project the campus sun through the glass in vehicle coordinates.
+  // A turn moves the shadow of the A pillar across the dash and the seat.
   const material=new T.ShaderMaterial({
-    uniforms:{uGrain:{value:grain},uTime:sun},
+    uniforms:{uGrain:{value:grain},uSun:cabinSun,uLow:sky.uLow||{value:0},
+      uCar:{value:root.position},uTurn:{value:turn},uNeedle:{value:needle}},
     side:T.DoubleSide, toneMapped:false, fog:false,
     vertexShader:[
       '#include <common>', '#include <logdepthbuf_pars_vertex>',
-      'attribute vec4 coat; varying vec4 vCoat; varying vec3 vP,vN,vEye; void main(){',
-      'vCoat=coat; vP=position; vN=mat3(modelMatrix)*normal; vec4 wp=modelMatrix*vec4(position,1.0);',
-      'vEye=cameraPosition-wp.xyz; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0);',
+      'attribute vec4 coat; varying vec4 vCoat; varying vec3 vP,vN,vEye;',
+      'uniform mat4 uNeedle; uniform vec3 uCar; uniform vec2 uTurn; void main(){',
+      'vec4 q=vec4(position,1.0); if(coat.a>5.5)q=uNeedle*q;',
+      'vCoat=coat; vN=mat3(modelMatrix)*normal; vec4 wp=modelMatrix*q;',
+      'vec3 local=wp.xyz-uCar; vP=vec3(dot(local.xz,uTurn*vec2(1.,-1.)),local.y,dot(local.xz,uTurn.yx));',
+      'vEye=cameraPosition-wp.xyz; gl_Position=projectionMatrix*modelViewMatrix*q;',
       '#include <logdepthbuf_vertex>',
       '}'
     ].join('\n'),
     fragmentShader:[
       '#include <logdepthbuf_pars_fragment>',
-      'varying vec4 vCoat; varying vec3 vP,vN,vEye; uniform sampler2D uGrain; uniform float uTime;',
+      'varying vec4 vCoat; varying vec3 vP,vN,vEye; uniform sampler2D uGrain;',
+      'uniform vec3 uSun; uniform vec2 uTurn; uniform float uLow;',
+      'float throughGlass(vec3 p){',
+      ' vec3 l=vec3(dot(uSun.xz,uTurn*vec2(1.,-1.)),uSun.y,dot(uSun.xz,uTurn.yx));',
+      ' float dz=.893*l.y-l.z;',
+      ' vec3 q=p+l*max(0.,p.z-.893*p.y+.696)/max(.01,dz);',
+      ' float pane=smoothstep(-.388,-.33,q.y)*(1.-smoothstep(.261,.319,q.y));',
+      ' pane*=1.-smoothstep(.84,.935,abs(q.x+.403));',
+      ' q=p+l*max(0.,.932-sign(l.x)*(p.x+.403))/max(.01,abs(l.x));',
+      ' float side=smoothstep(-.271,-.209,q.y)*(1.-smoothstep(.239,.316,q.y));',
+      ' side*=smoothstep(.035,.126,q.z-.893*q.y+.696)*smoothstep(.049,.142,abs(q.z-.452));',
+      ' return max(pane*smoothstep(.01,.09,dz),side*(1.-smoothstep(1.09,1.29,q.z)));',
+      '}',
       'void main(){',
       ' #include <logdepthbuf_fragment>',
       ' vec3 N=normalize(vN), V=normalize(vEye); if(dot(N,V)<0.)N=-N;',
-      ' vec3 L=normalize(vec3(0.37,0.84,-.46)); float sky=clamp(N.y*.5+.5,0.,1.);',
+      ' vec3 L=uSun; float sky=clamp(N.y*.5+.5,0.,1.);',
       ' float incidence=max(0.,dot(N,L)), f=clamp(1.0-dot(N,V),0.,1.);',
       ' float silk=texture2D(uGrain,vec2(vP.x+vP.y*.57,vP.z-vP.y*.82)*4.9).r-.5;',
       ' float k=vCoat.a; vec3 C=vCoat.rgb;',
-      ' float dapple=.97+.03*sin(vP.x*9.+vP.z*4.+uTime*2.)*sin(vP.z*8.+uTime*1.5);',
-      ' vec3 light=vec3(.54,.574,.609)+vec3(.30,.334,.37)*sky+vec3(.31,.276,.218)*incidence;',
-      ' vec3 outC=C*light*dapple; float s=max(dot(reflect(-L,N),V),0.);',
+      ' float beam=uLow>.5?.42:throughGlass(vP);',
+      ' float openSky=.34+.66*smoothstep(-1.08,-.24,vP.y);',
+      ' vec3 light=(vec3(.42,.465,.52)+vec3(.254,.293,.331)*sky)*openSky;',
+      ' light+=vec3(.99,.827,.613)*incidence*beam;',
+      ' vec3 outC=C*light; float s=max(dot(reflect(-L,N),V),0.)*(.66+.34*beam);',
       ' if(k<.5){outC*=1.+silk*.25;outC+=.010*f*f+.007*pow(s,8.);}',
       ' else if(k<1.5){outC+=.004*f*f;}',
       ' else if(k<2.5){outC*=.74+sky*.38+silk*.05;outC+=.064*f+.21*pow(s,33.);}',
@@ -406,7 +427,9 @@ async function buildRide(B,checkpoint) {
   // Dashboard instrument hood and an understated, non-interactive route display.
   cabin.oval(-.81,-.372,-.908,.302,.149,.171,ink,0,25);
   if(checkpoint)await checkpoint(0.39);
-  const cluster=cabin.frame(-.811,-.321,-.789,-.13,.02);
+  const panel=[-.811,-.321,-.789,-.13,.02];
+  const cluster=cabin.frame(...panel);
+  const pivot=pose(...panel).multiply(pose(.111,0,.034)),zero=pivot.clone().invert(),sweep=new T.Matrix4();
   cluster.box(0,0,0,.42,.162,.051,ink,0,.056);
   cluster.box(0,0,.027,.395,.139,.008,'#131e24',3,.052);
   for(const k of [-1,1]){
@@ -416,7 +439,10 @@ async function buildRide(B,checkpoint) {
       const t=-.74+4.63*j/18,r=j%3?.054:.05;
       cluster.rod([x+r*cos(t),r*sin(t),.034],[x+.056*cos(t),.056*sin(t),.034],.0007,'#cedcce',5,4);
     }
-    cluster.rod([x,0,.034],[x-.043,.011,.034],.0014,'#de8b62',5);
+    const angle=k>0?PI+.74:PI-.265;
+    cluster.rod([x,0,.034],[x+.045*cos(angle),.045*sin(angle),.034],.00145,'#ec8953',k>0?6:5,6,.00089);
+    cluster.rod([x,0,.032],[x,0,.037],.0047,'#8b9190',2,10,.0037);
+    for(let j=0;j<3;j++)cluster.box(.008*k,-.009+j*.006,.032,.012,.0017,.001,'#859a9a',5);
   }
   cabin.box(-.424,-.395,-.81,.223,.058,.057,ink,1,.013);
   const screen=cabin.frame(-.424,-.314,-.769,-.109,-.067);
@@ -465,54 +491,52 @@ async function buildRide(B,checkpoint) {
   }
   s.rim(0,0,.05,.0208,.0027,alloy,2);
   s.box(0,-.109,0,.059,.096,.032,ash,1,.011);
+  for(const side of [-1,1]){
+    const arm=x=>[-.799+side*x,-.326+x*.156,-.685+x*.085];
+    cabin.rod(arm(.049),arm(.164),.008,ash,1);
+    cabin.rod(arm(.131),arm(.18),.013,rubber,1,10,.011);
+    cabin.rod(arm(.155),arm(.159),.0134,'#83898b',2,10);
+  }
 
   // The bank and the bus stop pass on the driver's side. Continue the cabin
   // all the way across that window so turning the head cannot reveal a gap.
   if(checkpoint)await checkpoint(0.55);
-  const driver=cabin.frame(-.799,-.022,.019);
-  const jacket='#425668',cloth='#597286',cuff='#c5d2d9',skin='#d69a75',hair='#302829';
-  driver.box(0,-.419,.169,.496,.764,.149,'#744f3d',0,.093);
-  driver.box(0,-.019,.172,.336,.251,.151,saddle,0,.067);
-  driver.oval(0,-.412,-.036,.231,.341,.154,jacket,4,22);
-  driver.rod([0,-.193,-.019],[0,-.119,-.031],.072,skin,0,14);
-  driver.oval(0,-.179,-.021,.127,.048,.129,cuff,4);
-  driver.oval(0,-.164,-.014,.117,.045,.123,jacket,4);
-  const head=driver.frame(0,.009,-.033,-.023,-.028);
-  head.oval(0,-.012,-.008,.144,.157,.144,skin,0,28);
-  head.oval(0,.034,.014,.155,.154,.149,hair,0,28);
-  head.oval(0,.082,-.056,.144,.083,.113,hair,0,24);
-  head.oval(.029,.114,-.079,.124,.052,.088,'#382f2c',0,24);
-  head.oval(0,-.035,-.148,.019,.015,.015,skin,0);
-  for(const k of [-1,1]){
-    head.oval(.139*k,-.026,-.004,.021,.031,.024,skin,0);
-    head.oval(.151*k,-.026,-.012,.009,.016,.014,'#ad745f',0);
-    head.oval(.121*k,.019,-.042,.021,.048,.04,hair,0);
-    head.oval(.073*k,-.01,-.132,.011,.015,.012,'#281f20',1);
-    head.oval(.077*k,-.005,-.142,.0031,.0035,.0028,'#fff1cb',5);
-    head.pipe([[.042*k,.019,-.151],[.072*k,.024,-.142],[.094*k,.02,-.122]],.005,hair,0);
-    head.rim(.068*k,-.013,-.152,.049,.0039,ink,2);
-    head.pipe([[.113*k,-.007,-.152],[.133*k,-.005,-.115],[.147*k,-.003,-.009]],.0039,ink,2);
-    const shoulder=[.169*k,-.242,-.061],elbow=[.224*k,-.413,-.255];
-    driver.rod(shoulder,elbow,.081,jacket,4,18,.067);
-    driver.oval(...shoulder,.081,.082,.081,jacket,4);
-    driver.oval(...elbow,.067,.069,.067,jacket,4);
-    driver.rod(elbow,[.178*k,-.277,-.499],.068,cloth,4,20,.045);
-    driver.rod([.179*k,-.284,-.493],[.173*k,-.265,-.529],.048,cuff,4,20,.046);
-    driver.rod([.177*k,-.277,-.513],[.161*k,-.239,-.598],.035,skin,0,16,.037);
-    // Hands share the wheel transform. The fingertips curl behind the rim.
-    const hand=s.frame(.161*k,.087,.021,0,0,.492*k);
-    hand.oval(.007*k,0,.004,.039,.047,.029,skin,0,20);
-    hand.oval(-.023*k,.017,.001,.019,.026,.017,'#dda281',0);
-    for(let j=0;j<4;j++){
-      const y=(j-1.5)*.018;
-      hand.pipe([[.028*k,y,.017],[.033*k,y,-.011],[.022*k,y,-.037],[0,y,-.047]],
-        .0105,skin,0,9);
-    }
+  // Upholstery, twin headrest posts and the stitched inner bolster.
+  const seat=cabin.frame(-.799,-.022,.019);
+  seat.box(0,-.419,.169,.496,.696,.149,'#744f3d',0,.093);
+  seat.box(0,.077,.172,.316,.196,.144,saddle,0,.067);
+  seat.box(0,-.731,-.014,.483,.107,.433,saddle,0,.053);
+  for(const side of [-1,1]){
+    const x=side*.096;
+    seat.rod([x,-.089,.161],[x,-.009,.161],.006,alloy,2,10);
+    seat.box(side*.196,-.436,.097,.097,.521,.073,saddle,0,.035);
+    seat.pipe([[side*.166,-.661,.0598],[side*.155,-.455,.0598],[side*.162,-.235,.0598]],.0021,'#c0966b',4,8);
+    seat.box(side*.163,-.923,-.027,.042,.251,.37,ink,1);
+    seat.box(side*.163,-1.041,-.057,.063,.028,.631,rubber,1);
   }
-  head.rod([-.024,-.006,-.151],[.024,-.006,-.151],.0038,ink,2,8);
-  head.pipe([[-.027,-.075,-.13],[0,-.079,-.137],[.027,-.075,-.13]],.0024,'#905348',0);
-  driver.ribbon([[-.264,-.127,.015],[-.167,-.208,-.13],[.023,-.413,-.194],[.153,-.647,-.161]],
-    [[-.211,-.127,.014],[-.121,-.201,-.132],[.071,-.409,-.191],[.204,-.647,-.134]],'#30373b',4);
+  // Close the footwells below the two doors. The raised transmission
+  // tunnel meets the rear of the dashboard, with no road under the pedals.
+  const carpet='#212427';
+  cabin.box(-.403,-1.079,.064,1.91,.051,2.45,carpet,4);
+  cabin.box(-.403,-.867,-.24,.297,.427,1.086,'#292e31',1);
+  cabin.box(-.403,-.666,-.195,.264,.038,.909,'#55595a',2);
+  cabin.box(-.403,-.649,-.402,.229,.017,.41,rubber,1);
+  cabin.box(-.403,-.589,.043,.29,.152,.47,'#6c4839',0,.041);
+  cabin.box(-.403,-.527,.043,.301,.057,.496,saddle,0,.022);
+  const consolePad=cabin.frame(-.403,-.64,-.443,-HALF);
+  consolePad.box(0,0,0,.156,.209,.009,'#878887',2,.032);
+  consolePad.box(0,0,.004,.143,.195,.007,ink,3,.028);
+  consolePad.rod([0,0,.007],[0,.021,.105],.022,rubber,1,12,.017);
+  consolePad.box(0,.013,.11,.069,.089,.052,ash,0,.023);
+  consolePad.box(0,.013,.134,.059,.072,.008,'#646d70',2,.019);
+  for(const x of [-.87,-.694]){
+    const brake=x<-.8;
+    const pedal=cabin.frame(x,-.936,-.776,-.545);
+    pedal.box(0,.098,-.051,.022,.224,.018,ash,1);
+    pedal.box(0,0,-.022,.028,.038,.05,ink,1);
+    pedal.box(0,0,0,brake?.11:.054,brake?.061:.102,.017,rubber,1);
+    for(let i=-2;i<=2;i++)pedal.box(0,i*.011,.01,brake?.09:.041,.002,.003,'#45494c',1);
+  }
 
   // Wide aperture and softly rounded A pillar. All borders are physical trim;
   // there is deliberately no transparent full-screen layer tinting the scenery.
@@ -556,7 +580,14 @@ async function buildRide(B,checkpoint) {
   cabin.ribbon(other(ledge),other(ledge,.075,-.041),ink,0);
   cabin.ribbon(other(ledge,.075,-.041),other(ledge,.086,-.193),ash,0);
   cabin.ribbon(other(ledge,.086,-.193),other(ledge,.089,-.7),saddle,0);
+  cabin.ribbon(other(ledge,.089,-.7),other(ledge,.104,-.865),carpet,4);
   cabin.pipe(other(ledge,.087,-.163),.008,alloy,2);
+  const latch=cabin.frame(-1.303,-.342,-.401,0,HALF,.017);
+  latch.box(0,0,0,.242,.075,.021,rubber,1,.024);
+  latch.box(.008,.006,.017,.167,.023,.023,alloy,2,.009);
+  latch.box(-.009,-.189,.038,.512,.053,.131,'#513d34',0,.021);
+  latch.box(-.009,-.157,.047,.507,.029,.118,ash,0,.013);
+  for(let j=-1;j<=1;j++)latch.box(j*.042,-.139,.071,.032,.013,.027,rubber,1);
   const leftWing=cabin.frame(-1.532,-.162,-.658,.009,.579,.001);
   leftWing.box(0,0,-.013,.247,.146,.058,rubber,1,.038);
   leftWing.decal(0,0,.017,.231,.133,.028,leftMirror);
@@ -569,11 +600,15 @@ async function buildRide(B,checkpoint) {
   cabin.pipe(shift(-.082,-.071),.0059,brass,2,8);
   cabin.ribbon(shift(-.086,-.076),shift(-.105,-.28),saddle,0);
   cabin.ribbon(shift(-.105,-.28),shift(-.092,-.77),ink,0);
-  for(let j=0;j<115;j++){
+  cabin.ribbon(shift(-.092,-.77),shift(-.121,-.865),carpet,4);
+  // Keep both rows of stitching against the curved upper door trim.
+  for(let j=0,k=1;j<115;j++){
     const z=-.768+j*.010;
-    const y=-.278+(z>.068?.049*(z-.068):0);
-    cabin.box(.505,y,z,.002,.00128,.00535,'#bdae8d',4);
-    cabin.box(.504,y-.006,z,.002,.0012,.00535,'#ac9d83',4);
+    while(ledge[k][2]<z)k++;
+    const a=ledge[k-1],b=ledge[k],u=(z-a[2])/(b[2]-a[2]);
+    const x=a[0]+u*(b[0]-a[0]),y=a[1]+u*(b[1]-a[1]);
+    cabin.box(x-.0789,y-.034,z,.002,.00128,.00535,'#bdae8d',4);
+    cabin.box(x-.0793,y-.040,z,.002,.0012,.00535,'#ac9d83',4);
   }
   if(checkpoint)await checkpoint(0.78);
   const pull=cabin.frame(.499,-.325,-.362,.0,-HALF,.039);
@@ -687,7 +722,9 @@ async function buildRide(B,checkpoint) {
     } else if(dt<0||dt>=.28||lastTime===null) {
       steer=0;swing=0;speed=0;
     }
-    sun.value=t;
+    turn.set(cos(yaw),sin(yaw));
+    // Right dial reads the sampled road speed in km/h, even when seeking.
+    needle.copy(pivot).multiply(sweep.makeRotationZ(-4.63*min(1,max(0,velocity)*3.6/180))).multiply(zero);
     wheel.rotation.z=steer;
     const sway=still?0:1;
     charm.rotation.y=.456+sway*(.055*sin(t*1.17)+swing*.3);

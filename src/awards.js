@@ -1,6 +1,7 @@
 // Persistent solo progress. A game save never contains invite keys, live chat,
 // coordinates from other players or photos. Unlocks are derived, not trusted.
 const SAVE_ID='dut.lingshui.walk.2';
+const arrivalHour=7.55;
 const scoreKeys=['focusCount','attended','skipped','answers','selfStudy','experiments','examPass','meals','lap','photographs','wedding','portraits','met','group','rides','flights','gestures','bell','guide','chat','viewings','dojo'];
 const topics=['visits','rooms','pets','photos','dishes','stamps','found','moments','terms','collections','tourMarks'];
 const taskTopics=['enrolled','opened','arrived','fullRide','third','invert','still','audio','walkMusic','autoQuality','showTags','showCompass','showTips','immersive','statsView','subtitles','lens','shadows','reflections','meadows','chatBanners','dynamicLook','rawLook','showReticle','boolLeft','showLandmarks'];
@@ -15,9 +16,10 @@ function firstSave(){
   fov:64,frames:0,goalFPS:0,shadowLimit:0,reflectionLimit:0,scale:1,crowd:1,distance:1,subtitleSize:1,touchSensitivity:1.14,volWorld:86,volVoice:90,volMusic:70,volFX:91,
   keyTurn:1,verticalSense:1,bikeTurn:1,flightSpeed:1,orbitDistance:1,deadZone:.085,
   lens:true,shadows:true,reflections:true,meadows:true,chatBanners:true,dynamicLook:true,rawLook:false,showReticle:true,boolLeft:false,showLandmarks:true,
-  quality:thinDevice?0:1,sensitivity:.55,autoQuality:thinDevice,invert:false,audio:true,walkMusic:true,still:matchMedia('(prefers-reduced-motion: reduce)').matches,
+  quality:defaultQuality,sensitivity:.55,autoQuality:true,invert:false,audio:true,walkMusic:true,still:matchMedia('(prefers-reduced-motion: reduce)').matches,
   immersive:false,showCompass:true,showTags:true,showTips:true,statsView:false,subtitles:true,
-  season:1,period:0,weather:'season',skyTime:'fixed',skyHour:10,kp:0,walked:0,cycled:0,term:1,plan:{papers:[],date:'',legacy:false},
+  season:1,period:0,weather:'auto',weatherPhase:0,skyTime:'auto',skyHour:arrivalHour,autoSeason:true,
+  kp:0,walked:0,cycled:0,term:1,plan:{papers:[],date:'',legacy:false},
   major:'',role:'',motto:'',college:'',year:'',look:0,pace:5.2,spent:0,gifts:0,extras:{},focusEarned:[],last:null,catNames:{},records:[],owned:[],trail:'',
   termDone:[],termSkip:[],questions:[],subjects:[0,1,2],studyCount:0,loadTests:[],labCorrect:false,
   bestRun:0,chain:0,article:0,tipRead:[],admittedDay:'',awardedDay:'',
@@ -75,9 +77,12 @@ function cleanProgress(d){
  for(const key of ['walked','cycled','bestRun'])p[key]=num(d[key],1e9);
  p.sensitivity=clamp(num(d.sensitivity,2.4)||.55,.2,2.4);p.fov=clamp(num(d.fov,88)||64,46,88);
  p.season=floor(num(d.season,3));p.period=floor(num(d.period,3));p.quality=floor(num(d.quality,2));
- if(['season','clear','rain','snow','auto'].includes(d.weather))p.weather=d.weather;
- if(['fixed','sunrise','sunset','auto'].includes(d.skyTime))p.skyTime=d.skyTime;
- if(Number.isFinite(d.skyHour)&&d.skyHour>=0&&d.skyHour<24)p.skyHour=d.skyHour;
+ // Saves from before dynamic skies retain their original fixed view.
+ p.weather=['season','clear','rain','snow','auto'].includes(d.weather)?d.weather:'season';
+ p.skyTime=['fixed','sunrise','sunset','auto'].includes(d.skyTime)?d.skyTime:'fixed';
+ p.skyHour=Number.isFinite(d.skyHour)&&d.skyHour>=0&&d.skyHour<24?d.skyHour:10;
+ p.autoSeason=d.autoSeason===true;
+ if(Number.isFinite(d.weatherPhase)&&d.weatherPhase>=0&&d.weatherPhase<1)p.weatherPhase=d.weatherPhase;
  p.term=max(1,floor(num(d.term,99)));p.labCorrect=d.labCorrect===true;
  for(const k of ['admittedDay','awardedDay'])p[k]=onText(d[k],26);
  for(const k of ['stamps','found','moments','dishes','tipRead','collections'])p[k]=[...new Set(list(d[k]).filter(x=>typeof x==='string').map(x=>onText(x,42)))];
@@ -191,8 +196,13 @@ function saveProgress(){
    const {x,z,yaw,pitch,floor}=outsidePose();
    if(x<1000)profile.last={x,z,yaw,pitch,floor}
   }
-  profile.period=period;profile.season=season;
-  if(typeof campusWeather!=='undefined'&&!eventsUI.holdsLight())Object.assign(profile,campusWeather.capture())
+  // Events can temporarily replace the whole sky, including the season.
+  const daylight=modulesUI.events?.outsideSky();
+  if(daylight)Object.assign(profile,daylight);
+  else{
+   profile.period=period;profile.season=season;
+   if(typeof campusWeather!=='undefined')Object.assign(profile,campusWeather.capture())
+  }
  }
  writeProgress()
 }
@@ -215,7 +225,7 @@ function confirmRestore(){
  if(!pendingSave)return;
  const loaded=pendingSave;
  modulesUI.events?.cancel?.();joinCampus=false;
- net.disconnect();resetActivity();clearRoute();closePage();
+ net.disconnect();resetActivity();clearRoute();closePage();scenicWalk.clear();
  profile=loaded;pendingSave=null;
  profile.owned=earned().map(a=>a[0]);
  writeProgress(true); // Only the explicit replacement confirmation takes ownership.
@@ -306,7 +316,7 @@ function points(amount,why){
 }
 function visitStop(id,quiet=false){
  const s=stop(id);if(!s)return;
- if(id==='oldbridge'&&period===1)collect('moments','duskbridge');
+ if(id==='oldbridge'&&campusWeather.period===1)collect('moments','duskbridge');
  if(collect('visits',s.id)){
   if(!quiet&&id!=='west')toast('已打卡　'+s.name,'pin');
   if(profile.trail)nextTrailPoint();

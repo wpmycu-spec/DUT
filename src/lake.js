@@ -1927,6 +1927,7 @@ function* assembleLake(B) {
     }
     // Leave the uncovered walk around the outside of the pillars open to
     // the weather. Under the eaves, keep the orbit below the light strips.
+    B.pavilionTop=f.y+profile.top+.111;
     B.pavilionCeiling=(x,z)=>{
       const dx=x-f.x,dz=z-f.z;
       if(Math.abs(dx)>4||Math.abs(dz)>4)return Infinity;
@@ -3161,27 +3162,72 @@ function* assembleLake(B) {
   // Separate the water plants from permanent shoreline stonework. Both
   // batches share the existing surface shader and drop out in the snow.
   const beds=B.lakePlants={pads:new CampusFaces(0),flowers:new CampusFaces(0)};
+  beds.pads.spans=[];beds.flowers.spans=[];
+  // Two contiguous index ranges per plant. Both variants use the same
+  // outline, water level and stem so the flower stays put across a switch.
+  function plantDetail(g,batch,make){
+    const start=batch.indexCount;
+    make(false);
+    const split=batch.indexCount;
+    make(true);
+    batch.spans.push({x:g.x,z:g.z,start,split,end:batch.indexCount,level:-1});
+  }
   function lily(g,y,r,d,leaf,bloom){
-    // Three folded sectors make the notch face a different way on each
-    // plant. Keep the outer rims above the water even on the shortest pads.
-    const origin=[0,y-.021,0],rim=[];
-    for(let i=0;i<=12;i++){
-      const t=.337+i*.488;
-      rim.push([r*cos(t),y+.013*cos(3.67*t)+.014*sin(t),d*sin(t)]);
-    }
-    for(let i=0;i<12;i+=4)g.face([origin,...rim.slice(i,i+5)],leaf,'leaf',beds.pads);
+    const origin=[0,y-.021,0];
+    plantDetail(g,beds.pads,fine=>{
+      const count=fine?24:12;
+      const point=(i,u)=>{
+        const t=.337+i*5.856/count;
+        const lift=.013*cos(3.67*t)+.014*sin(t);
+        const lip=fine?.016*cos(8*t+g.a):0;
+        const w=u*(1+lip);
+        return [r*w*cos(t),y-.021*(1-u)+u*lift+.008*u*u*sin(7*t),d*w*sin(t)];
+      };
+      for(let i=0;i<count;i++){
+        const a=point(i,1),b=point(i+1,1);
+        if(!fine){
+          g.face([origin,a,b],leaf,'leaf',beds.pads);
+          continue
+        }
+        const u=point(i,.72),v=point(i+1,.72);
+        g.face([origin,u,v],leaf,'leaf',beds.pads);
+        g.facets([u,a,b,v],i%4===0?'#88a65b':leaf,'leaf',beds.pads);
+        if(i%2===0){
+          const tip=[u[0],u[1]+.003,u[2]];
+          const fork=point(i+.14,.35);
+          fork[1]+=.005;
+          g.face([[0,y-.017,0],tip,fork],'#afbf69','leaf',beds.pads);
+        }
+      }
+    });
     if(!bloom)return;
     const h=y+.12;
-    g.face([[-.014,y-.022,0],[.014,y-.022,0],[.011,h,0],[-.011,h,0]],'#778a46','leaf',beds.flowers);
-    for(let k=0;k<9;k++){
-      const p=g.frame(0,0,k*TAU/9);
-      const inner=k%3===0;
-      const start=[0,h-.041,0],tip=[0,h+(inner?.123:.077),inner?.085:.151];
-      for(const a of sides)p.face([start,[a*.06,h+.012,.073],tip],
-                                  inner?'#f7d6d4':a===1?'#e78d9f':'#f2b2b5','flat',beds.flowers);
-    }
-    const heart=Array.from({length:8},(_,i)=>[.055*sin(i*TAU/8),h+.03,.055*cos(i*TAU/8)]);
-    for(let i=0;i<8;i++)g.face([heart[i],heart[(i+1)%8],[0,h+.069,0]],'#ecca64','flat',beds.flowers);
+    const face=(p,points,color)=>p.face(points,color,'flat',beds.flowers);
+    plantDetail(g,beds.flowers,fine=>{
+      for(let i=0;i<(fine?2:1);i++)
+        face(g.frame(0,0,i*TAU/4),[[-.012,y-.022,0],[.012,y-.022,0],[.01,h,0],[-.01,h,0]],'#778a46');
+      // Staggered whorls, rising towards the stamens. Lift both shoulders
+      // above the midrib to catch a narrow rim of light from the side.
+      for(let row=0;row<2;row++){
+        const n=row?5:7,reach=row?.091:.156;
+        for(let k=0;k<n;k++){
+          const p=g.frame(0,0,k*TAU/n+row*.37);
+          const base=[0,h-.041,0],tip=[0,h+(row?.129:.066)+.009*sin(k*4),reach];
+          const centre=[0,h+(row?.033:-.006),reach*.56];
+          for(const a of sides){
+            const edge=[a*(row?.039:.053),centre[1]+.027,reach*.55];
+            const tint=row?'#ffe1ce':a>0?'#ee93af':'#f6b7bf';
+            if(!fine){face(p,[base,edge,tip],tint);continue}
+            const curl=[edge[0]*.64,tip[1]-.014,reach*.87];
+            face(p,[base,edge,centre],row?'#ffb9a2':'#ce597f');
+            face(p,[edge,curl,centre],tint);
+            face(p,[centre,curl,tip],row?'#fff3d8':'#ffd6da');
+          }
+        }
+      }
+      const heart=Array.from({length:8},(_,i)=>[.043*sin(i*TAU/8),h+.044,.043*cos(i*TAU/8)]);
+      for(let i=0;i<8;i++)face(g,[heart[i],heart[(i+1)%8],[0,h+.074,0]],'#ffcb52');
+    });
   }
   function lotusCourt(){
     const f=gateway,edge=closed(lotusOutline),water=waterY-base+.176;

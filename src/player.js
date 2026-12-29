@@ -1,5 +1,5 @@
 // All movement, including the camera, uses metres in the campus tangent plane.
-const walker={x:0,y:0,z:0,yaw:0,pitch:0,facing:0,bike:false,fly:false,third:false,phase:0,
+const walker={x:0,y:0,z:0,yaw:0,pitch:0,facing:0,bike:false,fly:false,flyReady:false,launch:1,third:false,phase:0,
  speed:0,vx:0,vz:0,vy:0,bank:0,floor:0,stepOffset:0,stepVelocity:0,jump:0,jumpFrom:null,gesture:'',gestureUntil:0,grounded:true};
 const pressed=new Set(),stick={x:0,y:0,pointer:null};
 const reduceMotion=()=>profile?.still??matchMedia('(prefers-reduced-motion:reduce)').matches;
@@ -35,7 +35,7 @@ function placeWalker(x,z,yaw=0,pitch=0,fromY=Infinity){
   }
  }
  Object.assign(p,{x:xx,z:zz,y:f,floor:f,yaw,pitch:clamp(pitch,-1.34,1.36),facing:PI-yaw,
-  speed:0,vx:0,vz:0,vy:0,phase:0,stepOffset:0,stepVelocity:0,jump:0,jumpFrom:null,bank:0,grounded:true,fly:false,bike:false,gesture:'',gestureUntil:0});
+  speed:0,vx:0,vz:0,vy:0,phase:0,stepOffset:0,stepVelocity:0,jump:0,jumpFrom:null,bank:0,grounded:true,fly:false,flyReady:false,launch:1,bike:false,gesture:'',gestureUntil:0});
  sprintLock=false;releaseMotion();shadowPreset=-1;mirrorTime=-100;fovBase=profile.fov;
  cats?.focus(-1);
 }
@@ -58,7 +58,9 @@ function moveTo(id){
 function onTravel(name){
  if(!panelKey&&!mode&&typeof screenCanvas!=='undefined')screenCanvas.focus?.({preventScroll:true});
  toursUI.dismiss();soundCue('pop');showLandmark(name,indoor?'室内 · '+(stop(roomOrigin)?.name||'凌水'):'凌水校区　/　'+seasons[season]);
- updateHUD(true)
+ updateHUD(true);
+ // Re-visiting a stop or leaving a room does not trigger a new check-in.
+ if(!indoor&&profile.trail&&!route)nextTrailPoint(true)
 }
 function doorByStop(s){
  if(!s||!doorDest[s.id])return null;
@@ -142,7 +144,7 @@ async function meetPeer(id){
  }
  if(!found&&q.y>terrain(q.x,q.z)+4&&!indoor){
   placeWalker(q.x+2,q.z, -PI/2,0);
-  walker.fly=true;walker.y=clamp(q.y,terrain(walker.x,walker.z)+1,344);
+  walker.fly=true;walker.grounded=false;walker.y=clamp(q.y,walker.floor+.62,344);
  }else{
   const {x,z}=found||{x:q.x+2,z:q.z};
   placeWalker(x,z,atan2(q.x-x,z-q.z),-.173,q.y);
@@ -161,17 +163,19 @@ function changeTravel(key){
   if(!p.grounded)return;
   const source=p.bike?null:nearbyCycle(p,3.9);
   if(!p.bike&&!mountCycle(p)){toast('车头被挡住了，挪到空地再骑','bike');return}
-  p.bike=!p.bike;useCycle(source);p.gesture='';p.facing=PI-p.yaw;p.vx=p.vz=p.bank=p.speed=0;
+  p.flyReady=false;p.bike=!p.bike;useCycle(source);p.gesture='';p.facing=PI-p.yaw;p.vx=p.vz=p.bank=p.speed=0;
   if(p.bike){count('rides');soundCue('bell');guideBrief('bike')}
   else toast('已下车','bike')
  }else if(key==='fly'){
   if(!p.fly){
-   p.fly=true;p.bike=false;useCycle(null);p.gesture='';p.y+=15;p.pitch=-.44;p.facing=PI-p.yaw;
-   p.vy=p.jump=0;guideBrief('fly');count('flights')
+   // Keep ordinary walking, footing and camera until a fresh lift input.
+   if(p.bike){p.bike=false;useCycle(null);p.vx=p.vz=p.bank=p.speed=0}
+   p.flyReady=!p.flyReady;
+   if(p.flyReady){p.gesture='';guideBrief('fly')}
   }else{
    let [x,z]=findFree(p.x,p.z,.4,175,p.y);
    if(!passable(x,z,.31,floorAt(x,z,p.y))){toast('这里没有落脚点，请移到附近的路面');return}
-   placeWalker(x,z,p.yaw,.011,p.y);soundCue('land');toast('已落地','down')
+   placeWalker(x,z,p.yaw,p.pitch,p.y);soundCue('land');toast('已落地','down')
   }
  }
  updateHUD(true)
@@ -188,6 +192,11 @@ function doGesture(name,hold=false){
 function hopUp(){
  const p=walker;
  if(!p.grounded||p.bike||p.fly||mode||panelKey)return;
+ if(p.flyReady){
+  if(!canTakeOff(p)){toast('上方有遮挡，请走到开阔处起飞','fly');return}
+  p.flyReady=false;p.fly=true;p.grounded=false;p.launch=0;p.gesture='';
+  count('flights');updateHUD(true);return
+ }
  p.jump=.001;p.vy=4.15;p.grounded=false;p.gesture='';soundCue('jump')
 }
 // Only for a heel caught on descent. Scan once for nearby footing, not
@@ -222,7 +231,7 @@ function travelSteps(dt){
   p.bank=mix(p.bank,clamp((v+turn)*-.133,-.16,.16),1-exp(-dt*6.3));v=0;
  }
  if((u||v||air)&&p.gesture)p.gesture='';
- const speed=air?(run?72:31)*(profile.flightSpeed||1):bike?ridingSpeed(p,run,u<0):indoor?(run?5.2:3.2):run?8.4:(profile.pace||5.2);
+ const speed=air?airSpeed(p,run)*(profile.flightSpeed||1):bike?ridingSpeed(p,run,u<0):indoor?(run?5.2:3.2):run?8.4:(profile.pace||5.2);
  const brake=held('Space')&&bike,rate=brake?23.2:air?13:bike?5.8:22;
  const accel=1-exp(-dt*rate),sn=sin(p.yaw),cs=cos(p.yaw);
  const targetX=brake?0:(u*sn+v*cs)*speed,targetZ=brake?0:(v*sn-u*cs)*speed;
@@ -239,9 +248,8 @@ function travelSteps(dt){
  const dx=bike?targetX*dt+(vx-targetX)*accel/rate:p.vx*dt;
  const dz=bike?targetZ*dt+(vz-targetZ)*accel/rate:p.vz*dt;
  if(air){
-  p.x=clamp(p.x+dx,-1212,724);p.z=clamp(p.z+dz,-1147,southLimit(p.x,606));
   const lift=held('Space','PageUp')-held('KeyC','KeyQ','PageDown');
-  p.y=clamp(p.y+lift*dt*(run?38:15)*(profile.flightSpeed||1),terrain(p.x,p.z)+.62,344);
+  flyStep(p,dx,dz,dt,lift,run,profile.flightSpeed||1);
   const facing=hypot(p.vx,p.vz)>1?atan2(p.vx,p.vz):PI-p.yaw;
   p.facing=mix(p.facing,nearAng(p.facing,facing),1-exp(-dt*10));
  }else{
@@ -378,46 +386,69 @@ function walkerAction(){
  const fast=mode?.kind==='run'||sprintLock;
  return fast&&walker.speed>3.28?'run':walker.speed>.17?'walk':'idle'
 }
-function outdoorCeiling(x,z){
- const hall=typeof mainHallCeiling==='function'?mainHallCeiling(x,z):Infinity;
- return min(hall,B.pavilionCeiling?.(x,z)??Infinity);
-}
 // Widen the vertical lens gradually as the available horizontal view narrows.
 // Keep the player's own lens setting and the scenic camera bookmarks intact.
 function touchLens(fov){
  if(!touched)return fov;
  const aspect=camera.aspect;
  const normal=min(92,fov+15*smooth((1-aspect)/.54));
- if(indoor||walker.fly||aspect>=1.32)return normal;
+ if(indoor||aspect>=1.32||walker.fly&&walker.launch>=1)return normal;
  // Match the film handoff until the player turns away or walks toward the gate.
  const gate=arrivalFilm.landing;
  const distance=hypot(walker.x-gate.x,walker.z-gate.z);
  if(distance>=9)return normal;
  const facing=cos(walker.yaw-gate.yaw);
  const weight=smooth((9-distance)/8)*smooth((facing-.56)/.42);
- return mix(normal,max(normal,arrivalFilm.gateFov(aspect)),weight)
+ return mix(normal,max(normal,arrivalFilm.gateFov(aspect)),weight*(walker.fly?1-smooth(walker.launch):1))
+}
+// Sweep the camera's horizontal projection, including its endpoint. At a
+// steep pitch the eye can be metres above a wall but still on its near side.
+function orbitLimit(p,fx,fz,d,tilt,target,head,air){
+ const scale=cos(tilt),arm=d*scale,drop=Math.tan(tilt);
+ for(let t=.17;t<arm+.17;t+=.17){
+  const s=min(t,arm),x=p.x-fx*s,z=p.z-fz*s,y=target-s*drop-.145;
+  if(air){
+   if(flightFloor(x,z,.145)<=y)continue
+  }else{
+   const floor=floorAt(x,z,p.floor);
+   if(floor<=head+.46&&passable(x,z,.145,p.floor,y-floor))continue
+  }
+  return max(0,s-.20)/scale
+ }
+ return d
 }
 function walkingView(){
  const p=walker,fx=sin(p.yaw),fz=-cos(p.yaw);
  const fov=typeof scenicWalk!=='undefined'&&scenicWalk.active?fovBase:touchLens(fovBase);
- let d=p.third?(p.fly?4.93:indoor?2.34:p.bike?4.7:3.55)*(profile.orbitDistance||1):0;
+ const rise=p.fly?smooth(p.launch):0;
+ const distance=profile.orbitDistance||1;
+ let d=p.third?(indoor?2.34:p.bike?4.7:3.55)*distance:0;
  const ratio=studentDyes.height[(profile.look>>>10)&7]/165;
  const crouch=!p.fly&&!p.bike&&walkerAction()==='crouch';
- const head=p.fly?0:p.bike?1.66:(crouch?1.16:1.663)*ratio;
- const base=p.fly||p.bike?p.y:p.floor+p.stepOffset+p.jump;
+ const head=p.bike?1.66:(crouch?1.16:1.663)*ratio;
+ const ground=p.bike?p.y:p.floor+p.stepOffset+p.jump;
+ const base=p.fly?p.y:ground;
  const h=base+head,angle=p.pitch;
- const tilt=p.fly?clamp(angle-.14,-1.51,1.31):clamp(angle-.338,-1.31,.189);
- let target=base+(p.bike?1.05:crouch?.80:1.01);
- // A low rail below the camera arm should not force a first-person view.
- // When looking up the arm drops toward the ground, so test its height.
- const drop=d&&tilt>0?Math.tan(tilt):0;
- for(let s=.26;!p.fly&&s<d;s+=.17){
-  const nx=p.x-fx*s,nz=p.z-fz*s,floor=floorAt(nx,nz,p.floor);
-  if(floor>h+.46||!passable(nx,nz,.145,p.floor,target-s*drop-floor-.145)){
-   d=max(0,s-.20);break;
-  }
+ let tilt=clamp(angle-.338,-1.31,.189);
+ const chest=p.bike?1.05:crouch?.80:1.01;
+ let target=base+chest;
+ if(d&&rise<1){
+  d=orbitLimit(p,fx,fz,d,tilt,ground+chest,ground+head,false);
+  if(d<.73)d=0;
  }
- if(d<.73)d=0;
+ if(p.third&&rise){
+  // Solve both ends of the move before extending the camera past a fence.
+  // At a covered entrance, pull the eye out from under the roof first.
+  const reach=4.93*distance;
+  const skyTilt=min(clamp(angle-.14,-1.51,1.31),Math.asin(clamp((target-p.floor-.28)/reach,-1,1)));
+  let air=orbitLimit(p,fx,fz,reach,skyTilt,target,h,true);
+  if(air<.73)air=0;
+  const blend=air<d?smooth(rise/.4):rise;
+  const first=mix(d?0:1,air?0:1,blend);
+  d=mix(d,air,blend);
+  tilt=mix(mix(tilt,skyTilt,rise),angle,first);
+  target=mix(target,h,first);
+ }
  const bob=!reduceMotion()&&!p.fly&&!d&&p.grounded?sin(p.phase*2)*min(p.bike?.011:.026,p.speed*.005):0;
  let ay=h+bob;
  if(!d&&!p.fly&&p.jump>0)ay=min(ay,indoor?rooms[indoor].ceiling?.(p.x,p.z)??Infinity:outdoorCeiling(p.x,p.z));
@@ -427,19 +458,19 @@ function walkingView(){
   // under the HUD when a high landmark had been in view before mounting.
   const arm=d*cos(tilt);
   let py=target-d*sin(tilt),px=p.x-fx*arm,pz=p.z-fz*arm;
-  py=max(py,(p.fly?terrain(px,pz):floorAt(px,pz,p.floor))+.28);
+  py=max(py,(rise===1?terrain(px,pz):floorAt(px,pz,p.floor))+.28);
   // Keep the orbit arm below the lights, including when only one
   // end of it is still underneath a portal.
-  if(!p.fly&&typeof boyuanTube!=='undefined'&&
+  if(rise<1&&typeof boyuanTube!=='undefined'&&
     (boyuanTube.inside(px,pz,p.floor)||boyuanTube.inside(p.x,p.z,p.floor)))py=min(py,p.floor+4.54);
-  if(!p.fly)py=min(py,outdoorCeiling(px,pz),outdoorCeiling(p.x,p.z),outdoorCeiling((px+p.x)/2,(pz+p.z)/2));
+  if(rise<1)py=min(py,outdoorCeiling(px,pz),outdoorCeiling(p.x,p.z),outdoorCeiling((px+p.x)/2,(pz+p.z)/2));
   if(indoor)py=min(py,rooms[indoor].ceiling?.(px,pz)??p.y+2.78);
   // Aim above the back of the rider to expose the road ahead. Keep the
   // collision-tested camera position, and ease off in a confined room.
   if(touched)target+=arm*(.045+.13*smooth((1.4-camera.aspect)/.92))*smooth((d-1.9)/1.45);
   gaze(px,py,pz,p.x,target,p.z,clamp(fov,d<=2.34?64:49,touched?92:87));
  }
- return d>0
+ return d>=.73
 }
 function localAvatar(){
  let p=walker,action=walkerAction(),q={id:'self',name:profile.name,title:wearTitle(),x:p.x,y:p.y,z:p.z,

@@ -38,11 +38,11 @@ function origin(initial=JSON.stringify(base),denied=false){
         setItem:update,removeItem:k=>update(k,undefined)},
       setTimeout(fn,ms){jobs.set(fn,{page:tab,due:clock+ms});return fn},
       clearTimeout(fn){jobs.delete(fn)},Blob,activeScene:'walk',finished:true,walker:{fly:true},period:0,season:1,min:Math.min,
-      thinDevice:false,matchMedia:()=>({matches:false}),onText:(s,n)=>(s||'').slice(0,n),trailData:[],
+      defaultQuality:1,matchMedia:()=>({matches:false}),onText:(s,n)=>(s||'').slice(0,n),trailData:[],
       clamp:(n,a,b)=>Math.max(a,Math.min(n,b)),floor:Math.floor,round:Math.round,max:Math.max,
       checkedBinds:()=>({}),kittens:[],STOPS:[],roomNames:{},modulesUI:{},pluginList:[],TAU:Math.PI*2,
       toast(){},earned:()=>[],openPage(){},closePage(){},downloadFile:file=>tab.file=file,
-      net:{disconnect(){}},resetActivity(){},clearRoute(){},applyQuality(){},captionsStyle(){},
+      net:{disconnect(){}},scenicWalk:{clear(){}},resetActivity(){},clearRoute(){},applyQuality(){},captionsStyle(){},
       setSound:()=>tab.run('saveProgress()'),arrive:()=>tab.run('saveProgress()')
     };
     const ctx=vm.createContext(globals);

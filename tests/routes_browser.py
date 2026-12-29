@@ -222,9 +222,14 @@ NAVIGATION = r"""
   check(route?.target.id==='main'&&route.outline.length,'stale job replaced newer destination');
   move(spot('lake'));route.checkAt=elapsed-1;routeUpdate();await waitRoute();
   check(route.outline[0].x===walker.x&&route.target.id==='main','deviation did not trigger rerouting');
-  walker.fly=true;routeUpdate();
+  changeTravel('fly');routeUpdate();
+  check(walker.flyReady&&!walker.fly&&route.outline.length,'ground route lost before takeoff');
+  hopUp();routeUpdate();
   check(!route.outline.length&&dom('objective').textContent.includes('直线'),'flight still displays ground plan');
-  move(spot('west'));routeUpdate();await waitRoute();
+  const landing=spot('west');
+  Object.assign(walker,{x:landing.x,z:landing.z,y:landing.floor+2.5,floor:landing.floor});
+  changeTravel('fly');
+  routeUpdate();await waitRoute();
   check(route.outline[0].x===walker.x&&route.d>100,'missing plan after landing');
   const wall=solids.items.find(p=>p.x<700&&!p.clearance&&!p.underpass&&
     dist2(p.x,p.z,walker.x,walker.z)>400&&!passable(p.x,p.z,.284));
@@ -237,7 +242,17 @@ NAVIGATION = r"""
    move(spot(dest));routeUpdate()
   }
   check(!route&&!profile.trail,'trail did not finish');
-  return 'cancel, replace, deviate, fly, land, blocked goal, guided trail'
+  moveTo('west');pickTrail('fresh');await waitRoute();
+  const guides=profile.guide;
+  moveTo('west');await waitRoute();
+  check(route.target.id==='south'&&profile.trail==='fresh','revisited stop lost trail');
+  enterRoom('read','bo',true);
+  check(!route&&profile.trail==='fresh'&&indoor==='read','trail inside building');
+  exitRoom();await waitRoute();
+  check(route.target.id==='south'&&route.outline[0].x===walker.x&&profile.guide===guides,'trail after exit');
+  pickTrail('fresh');closePage();moveTo('west');
+  check(!profile.trail&&!route,'cancelled trail restarted');
+  return 'cancel, replace, deviate, fly, land, blocked goal, guided trail, revisit and exit'
  }
  window.routeAudit={pairs,dayPairs,check,controls};
 })()

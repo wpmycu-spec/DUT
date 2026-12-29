@@ -24,6 +24,10 @@ const thinDevice=tinyDevice||coarseScreen||innerWidth<760;
 const textureTier=min(tinyDevice||maxTex<3072?0:maxTex<4096?1:2,
  deviceBoot.maps<0?(thinDevice?1:2):deviceBoot.maps);
 const compactMaps=textureTier<2;
+// Leave headroom on phones and memory-limited desktops. The walking
+// performance sampler can still scale down or recover within this ceiling.
+const defaultQuality=thinDevice?0:!compactMaps&&maxTex>=8192&&
+ navigator.hardwareConcurrency>=8&&(navigator.deviceMemory||8)>=8?2:1;
 let quality=thinDevice?0:1,renderScale=1,activeScene='intro',season=0,period=0,night=0,elapsed=0,indoor='',fovBase=62;
 const visualOptions={shadows:true,reflections:true,shadowLimit:0,reflectionLimit:0,meadows:true,conserve:false,distance:1,crowd:1};
 const uniforms={};
@@ -46,6 +50,7 @@ reg('uSurface',null);reg('uAO',null);reg('uStreet',null);reg('uOcc',null);reg('u
 reg('uMapSize',new T.Vector4(-1500,-1360,2560,2200));
 reg('uShadowPitch',new T.Vector2(.1,.0017));reg('uSunMap',null);reg('uSunMatrix',mat4());reg('uTap',1/2048);
 reg('uMirrorMap',null);reg('uMirrorMatrix',mat4());reg('uMirrorOn',0);
+reg('uFineLight',0);
 reg('uPavilionRoof',new T.Vector4(0,0,0,0));reg('uPavilionAxis',new T.Vector2(1,0));
 reg('uHallRoof',new T.Vector4(0,-1e4,0,0));reg('uHallAxis',new T.Vector4(1,0,0,0));
 reg('uBochuanRoof',new T.Vector4(0,0,-1e4,-1e4));
@@ -291,6 +296,7 @@ const sharedGL=`
 uniform sampler2D uGrain, uSunMap, uAO, uStreet;
 uniform vec4 uWeather;
 uniform float uTime,uNight,uEvening,uSeason,uIndoor,uShadowOn,uTap,uReflection,uClip,uLow;
+uniform float uFineLight;
 #ifdef WINTER_GROUND
 #define uSeason 3.
 #endif
@@ -439,6 +445,13 @@ vec3 air(vec3 col,vec3 p){
  haze+=uWeather.y*(1.-haze)*smoothstep(6.,350.,r)*.53;
  vec3 clouds=mix(uHaze,uHorizon,.20+.47*sun);
  clouds+=vec3(.061,.007,-.048)*sunset*sun;
+ // Grazing light through successive layers of haze, clear of the near bank.
+ if(uFineLight>.5&&sunset>.01){
+  float low=1.-smoothstep(.02,.25,abs(v.y)/max(1.,r));
+  float dust=low*sunset*(1.-uWeather.y)*sun;
+  haze+=(1.-haze)*dust*smoothstep(12.,186.,r)*.46;
+  clouds+=vec3(.43,.208,.047)*dust;
+ }
  if(snowDusk()){
   clouds=mix(uHaze,uHorizon,.063+.54*sun);
   // Cool the distance slightly; shallow mist catches the last rose light
@@ -534,10 +547,10 @@ vec3 wornMark(vec3 paint,vec2 g,vec3 fleck,float distanceToEye){
 }
 float slim(vec2 uv,vec2 border){vec2 m=smoothstep(border*.42,border+fwidth(uv)*.55,min(fract(uv),1.-fract(uv)));return min(m.x,m.y);}
 vec3 leafPalette(vec3 c,float n){
- if(uSeason<.5)c=mix(c*vec3(1.11,1.08,.87),vec3(.68,.77,.32),n*.27);
- else if(uSeason>1.5&&uSeason<2.5)c=mix(c,vec3(.82,.44,.13)*(.72+.51*n),.55*n+.17);
+ if(uSeason<.5)c=mix(c*vec3(1.04,.971,1.036),vec3(.56,.623,.33),n*.235);
+ else if(uSeason>1.5&&uSeason<2.5)c=mix(c,vec3(.718,.427,.166)*(.72+.51*n),.55*n+.17);
  else if(uSeason>2.5)c=mix(c,vec3(.56,.62,.58),.55);
- return c;
+ return mix(c,vec3(dot(c,vec3(.213,.715,.072))),.091);
 }
 `;
 // Disk projection of the cloud layer with separate inscattering terms for
@@ -583,7 +596,7 @@ void main(){
  // Break up the optical depth at billow edges. Keep the day and low-sun
  // radiance premultiplied when displacing the same sample in all channels.
  float billow=.0;
- if(snowDusk()&&uLow<.5&&uReflection<.5){
+ if((snowDusk()||uFineLight>.5)&&uLow<.5&&uReflection<.5){
   vec3 wisps=texture2D(uGrain,wind*.000772).rgb-.5;
   vec3 curls=texture2D(uGrain,wind*.00531).rgb-.5;
   billow=.163*wisps.g+.093*shear.r+.051*curls.g;
@@ -595,6 +608,13 @@ void main(){
  if(cut>.002){
   vec3 puff=cloudColor(layer,ds,y);
   puff*=1.+.229*billow;
+  if(uFineLight>.5){
+   // Thin edges transmit more sunlight than the dense core.
+   float rim=4.*cut*(1.-cut);
+   float clearLight=(1.-uWeather.y)*(1.-uNight);
+   puff*=1.-.16*cut*clearLight;
+   puff+=mix(vec3(.46,.51,.59),vec3(1.,.51,.19),uEvening)*rim*ds*ds*clearLight;
+  }
   c=mix(c,puff,cut*(.974-.21*uNight));
  }
  if(snowDusk()){
@@ -602,7 +622,7 @@ void main(){
  }else if(uReflection<.5&&(uLow<.5||uEvening>.35)){
   // Fine wind-sheared strands above the lower deck. A warped projection
   // avoids streaks radiating out from a single point near the horizon.
-  vec2 jet=mat2(.935,.356,-.356,.935)*uv*vec2(8.8,29.2)-uTime*vec2(.003,.002);
+  vec2 jet=mat2(.935,.356,-.356,.935)*uv*vec2(11.7,19.1)-uTime*vec2(.003,.002);
   float cirrus;
   if(uLow>.5){
    // Reuse the lower cloud displacement for the low-cost sunset.
@@ -610,7 +630,7 @@ void main(){
    cirrus=.68*no(jet)+.32*no(jet*2.24+15.74);
   }else{
    vec2 bend=texture2D(uGrain,(jet*vec2(.28,.18)+41.3)*.001953125).gb-.5;
-   jet+=bend*vec2(.86,3.067);
+   jet+=bend*vec2(1.162,1.749);
    cirrus=.52*no(jet)+.305*no(jet*2.24+15.74)+.175*no(jet*5.31-3.1);
   }
   vec3 haze=mix(uHorizon,vec3(1.),.62*(1.-uNight));
@@ -618,9 +638,15 @@ void main(){
   float belt=smoothstep(.038,.129,y)*(1.-smoothstep(.264,.69,y));
   float scatter=amber*belt*(.18+.82*ds*ds*ds);
   vec3 blush=mix(vec3(.635,.414,.519),vec3(1.17,.554,.281),ds*ds);
-  float veil=(.171-.079*uNight)*smoothstep(.076,.411,y)+.76*scatter;
+  float veil=(.102-.053*uNight)*smoothstep(.076,.411,y)+.379*scatter;
   if(uLow>.5)veil*=smoothstep(.35,.71,uEvening);
   c=mix(c,mix(haze,blush,amber),smoothstep(.423,.752,cirrus)*veil*(1.-cut));
+ }
+ if(uFineLight>.5){
+  float belt=exp(-abs(y-.105)*6.5);
+  float low=uEvening*(1.-uWeather.y)*(1.-uNight);
+  c+=vec3(.31,.104,-.054)*belt*low*(.34+.66*ds*ds)*(1.-cut);
+  c-=vec3(.044,.023,.011)*smoothstep(.11,.52,y)*(1.-cut)*(1.-uNight);
  }
  c=rollWhite(c);
  float radius=length(ray-uSun);
@@ -1175,6 +1201,16 @@ void main(){
   float damp=(.055*age+.128*grit+.087*tint-.217)*dirt;
   c*=1.+(damp+.072*age)*upright*fade;
   ao*=1.-.21*(1.-smoothstep(.0,.28,h))*upright*fade;
+  #ifndef PLANT_BATCH
+  if(uFineLight>.5&&upright>.86&&glass<.99&&(m<2.5||m==34.||m>=18.&&m<30.)){
+   // A wall facing an open lawn receives more skylight than a recessed
+   // entry. Keep the darkening on the diffuse finish, off the windows.
+   vec2 outwards=n.xz*3.11,side=vec2(-outwards.y,outwards.x);
+   float mask=.46*courtyardMask(p,outwards*2.54)
+             +.27*(courtyardMask(p,outwards+side)+courtyardMask(p,outwards-side));
+   ao*=1.-.257*mask*fade*(1.-glass);
+  }
+  #endif
  }
  bool shrub=m==8.||m==30.||m==31.||m==35.;
  #ifndef PLANT_BATCH
@@ -1273,6 +1309,12 @@ void main(){
  }
  float sh=dot(n,uSun)>.001||glass>.003?directShadow(p,n):0.;
  vec3 o=illuminate(c,n,p,sh,ao);
+ // Warm transmission through backlit leaves, including their reflection.
+ if(uFineLight>.5&&m==8.&&uSeason<2.5&&uIndoor<.5){
+  float facing=max(0.,dot(rd,uSun));
+  float wrap=facing*facing*facing*(.38+.62*abs(dot(n,uSun)));
+  o+=c*vec3(.59,.48,.22)*wrap*ao*(1.-uNight)*(1.-uWeather.y);
+ }
  #ifndef PLANT_BATCH
  // Light grazing the main entrance. The square pier spacing and the
  // pendant positions match portico() in the building's local frame.
@@ -1677,9 +1719,17 @@ function fitVisible(pos,isMirror=false,stable=false){
  for(let s of lightMeshes)s.visible=!isMirror&&night>.02;
  // Turning in place changes screen visibility, but not the distance bands.
  // Reapply lamp visibility above even when the camera stays completely still.
- if(last&&last.x===x&&last.y===y&&last.z===z&&last.high===high&&last.isMirror===isMirror&&
-    last.quality===quality&&last.detail===detail&&last.saving===saving&&last.season===season&&last.stable===stable)return;
- index.last={x,y,z,high,isMirror,quality,detail,saving,season,stable};
+ const samePose=last&&last.x===x&&last.y===y&&last.z===z&&last.high===high&&
+    last.quality===quality&&last.saving===saving&&last.season===season;
+ if(samePose&&last.isMirror===isMirror&&last.detail===detail&&last.stable===stable)return;
+ // Re-entering the other view still restores attachments and detail below.
+ // An ordinary mirror does not write hysteresis bands, so its round trip at
+ // the same eye can retain both culling revisions. Never reuse across travel.
+ const swap=samePose&&last.isMirror!==isMirror&&!(isMirror?stable:last.stable);
+ const prior=swap&&index.other;
+ index.other=swap?last:null;
+ index.last=prior&&prior.detail===detail&&prior.stable===stable?prior:
+   {x,y,z,high,isMirror,quality,detail,saving,season,stable};
  if(stable&&(index.fidelity!==detail||index.tier!==quality||index.eco!==saving||
     last&&(last.x-x)**2+(last.z-z)**2>32**2)){
   index.bands.fill(0);index.fidelity=detail;index.tier=quality;index.eco=saving
@@ -2063,7 +2113,11 @@ function refreshShadow(pos,force=false){
  setU('uShadowOn',1);
  const h=pos.y-terrain(pos.x,pos.z),span=h>42?min(560,188+h*.8):quality===2?123:quality===0?73:96;
  const targetX=pos.x,targetZ=pos.z,key=sunSlot*256+season*64+period*12+quality*2+(h>42?1:0);
- if(!force&&shadowPreset===key&&dist2(shadowX,shadowZ,targetX,targetZ)<(span*.3)**2){
+ // A vertical flight changes the required footprint even when x and z
+ // stay fixed. Keep a margin so each metre of ascent does not re-render
+ // the map, and measure horizontal travel against the actual depth map.
+ if(!force&&shadowPreset===key&&abs(span-sunCam.right)<sunCam.right*.125&&
+    dist2(shadowX,shadowZ,targetX,targetZ)<(sunCam.right*.3)**2){
   // In a time lapse, update only when the sun has visibly moved. The
   // shadow camera and depth matrix stay paired between these passes.
   const tolerance=quality===2?.0017:quality?.0034:.007;

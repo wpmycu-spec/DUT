@@ -196,20 +196,34 @@ function bindCampusEvents(){
    updateHUD(true)
   }
  }
+ // Browsers may omit click for a second finger while a thumb steers.
+ // Leave primary taps, mouse and keyboard activation to the native button.
+ const hudTaps=new Map();
+ let handledTouch=null;
  document.addEventListener('pointerdown',e=>{
   // Switching the HUD rebuilds its buttons. Do not remove a pressed
   // control from the document before pointerup on a hybrid laptop.
   if(e.isPrimary&&!e.target.closest?.('button,a,input,select,textarea,[role="dialog"]'))
    inputMode(e.pointerType==='touch'||e.pointerType==='pen')
+  if(e.pointerType!=='touch'||e.button!==0)return;
+  if(e.isPrimary){handledTouch=null;return}
+  if(activeScene!=='walk'||mode||panelKey||creator||nowChatting)return;
+  const el=e.target.closest?.('#hud button[data-act],#chatDock');
+  if(!el||el.disabled||el.closest('#touchExtra'))return;
+  e.preventDefault();el.setPointerCapture(e.pointerId);
+  hudTaps.set(e.pointerId,{el,x:e.clientX,y:e.clientY,t:e.timeStamp,hint:el.id==='hint'?hintTag:null})
+ },true);
+ document.addEventListener('pointermove',e=>{
+  const tap=hudTaps.get(e.pointerId);
+  if(tap&&dist2(e.clientX,e.clientY,tap.x,tap.y)>100)tap.moved=true
  },true);
  document.addEventListener('keydown',e=>{
   if(!e.isComposing&&!inField(e.target)&&movingKeys.has(e.code))inputMode(false)
  },true);
  document.addEventListener('click',e=>{
   const el=e.target.closest?.('button[data-act]');if(!el||el.disabled)return;
-  // A touch jump or sprint has already fired on pointerdown. Keep mouse,
-  // keyboard and assistive click activation intact.
-  if(e.pointerType==='touch'&&e.detail&&el.closest('#touchExtra'))return;
+  // Some engines still send a compatibility click after our pointer event.
+  if(e.pointerType==='touch'&&e.detail&&(el.closest('#touchExtra')||e.pointerId===handledTouch))return;
   dispatch(el.dataset.act,el.dataset.val||'',el);
   if(e.detail>0&&document.activeElement===el)el.blur()
  });
@@ -260,7 +274,8 @@ function bindCampusEvents(){
     else e.target.blur();
     e.preventDefault()
    }
-   else if(k==='Enter'&&!e.repeat&&e.target.id==='rename'){nameKitten(mode?.kind==='kitty'?mode.i:watchCat);e.preventDefault()}
+   else if(k==='Enter'&&!e.repeat&&e.target.id==='catBookName'){nameKitten(watchCat);e.preventDefault()}
+   else if(k==='Enter'&&!e.repeat&&e.target.id==='rename'){nameKitten(mode?.i);e.preventDefault()}
    else if(k==='Enter'&&!e.repeat&&e.target.id==='recipient'){beginEntry('ride');e.preventDefault()}
    else if(k==='Enter'&&!e.repeat&&e.target.id==='joinText'){dispatch('connectURL');e.preventDefault()}
    return
@@ -306,7 +321,7 @@ function bindCampusEvents(){
    e.preventDefault();return
   }
   if(movingKeys.has(k)){
-   if(!e.repeat&&k==='Space')hopUp();
+   if(!e.repeat&&(k==='Space'||k==='PageUp'&&walker.flyReady))hopUp();
    pressed.add(k);e.preventDefault();return
   }
   if(shortcuts[k]){e.preventDefault();if(!e.repeat)dispatch(shortcuts[k])}
@@ -315,7 +330,7 @@ function bindCampusEvents(){
  dom('radar').addEventListener('contextrestored',()=>{stillRadar=null;miniRefresh=0});
  const views=new Map(),holds=new Map();
  let downTarget=null,pad=null;
- stick.cancelPointers=()=>{views.clear();holds.clear();downTarget=pad=null;joy.classList.remove('pressed')};
+ stick.cancelPointers=()=>{views.clear();holds.clear();hudTaps.clear();downTarget=pad=null;joy.classList.remove('pressed')};
  screenCanvas.addEventListener('pointerdown',e=>{
   if(panelKey||creator||activeScene==='intro')return;
   if(nowChatting){hideChat();return}
@@ -390,6 +405,7 @@ function bindCampusEvents(){
    e.preventDefault();extra.setPointerCapture(e.pointerId);dispatch(act);return
   }
   if(act!=='hold'||!val)return;
+  if(val==='Space'&&walker.flyReady)hopUp();
   e.preventDefault();holds.set(e.pointerId,val);pressed.add(val);extra.setPointerCapture(e.pointerId)
  });
  for(let name of ['pointercancel','pointerup','lostpointercapture'])document.addEventListener(name,e=>{
@@ -399,6 +415,16 @@ function bindCampusEvents(){
    holds.delete(e.pointerId);
    if(![...holds.values()].includes(key))pressed.delete(key)
   }
+  const tap=hudTaps.get(e.pointerId);
+  if(!tap)return;
+  hudTaps.delete(e.pointerId);
+  if(name!=='pointerup')return;
+  handledTouch=e.pointerId;
+  if(tap.moved||e.timeStamp-tap.t>520||dist2(e.clientX,e.clientY,tap.x,tap.y)>100)return;
+  if(tap.hint!=null&&tap.hint!==hintTag)return;
+  const {el}=tap;
+  if(!el.disabled&&el.contains(document.elementFromPoint(e.clientX,e.clientY)))
+   dispatch(el.dataset.act,el.dataset.val||'',el)
  },true);
  window.addEventListener('blur',()=>{releaseMotion();cancelCapture()});
  window.addEventListener('resize',()=>{

@@ -409,23 +409,6 @@ function* assembleMobility(B) {
     stats.racks++;stats.bicycles+=count;
   }
 
-  function motorWheel(b,x,z,R){
-    const side=Math.sign(x),y=R+.002;
-    b.axle?.(x,y,z,R);
-    function ring(off,r,d,c,n){line(b,[x+side*(off-d),y,z],[x+side*off,y,z],r,c,n)}
-    ring(.093,R,.202,tyre,16);
-    ring(.102,R*.768,.021,dark,16);
-    ring(.105,R*.673,.017,steel,14);
-    ring(.107,R*.588,.013,'#354147',12);
-    for(let i=0;i<5;i++){
-      const theta=i*TAU/5+.11,cy=cos(theta),sz=sin(theta);
-      line(b,[x+side*.112,y+.124*R*cy,z+.124*R*sz],
-        [x+side*.112,y+.603*R*cos(theta+.216),z+.603*R*sin(theta+.216)],R*.081,chrome,5);
-    }
-    ring(.129,R*.214,.036,chrome,10);
-    ring(.135,R*.095,.014,ink,8);
-    b.axle?.();
-  }
   function wheelArch(b,s,x,z,r,trim){
     // A slim painted return and a dark wheel well around the spinning rim.
     const point=(i,radius,offset)=>{
@@ -461,8 +444,21 @@ function* assembleMobility(B) {
     const rearFoot=suv?-1.908:-1.743;
     const left=[[-.78,.801+hood,rearFoot],[-.655,roofY,back],[-.64,roofY,front],[-.773,.804+hood,1.147]];
     const right=left.map(([x,y,z])=>[-x,y,z]);
-    b.face([left[0],right[0],right[1],left[1]],glass,'glass');
-    b.face([left[3],left[2],right[2],right[3]],glass,'glass');
+    // A shallow bow carries the sky reflection round each windscreen.
+    // Leave the two pillars and the edge of the roof in place.
+    const bow=(x,w)=>1-(x/w)**2;
+    function windscreen(foot,top,depth){
+      const [x,y,z]=left[foot],[u,v,w]=left[top];
+      const strip=t=>[[x*t,y,z+depth*(1-t*t)],[u*t,v,w+.008*Math.sign(depth)*(1-t*t)]];
+      let last=strip(1);
+      for(const t of [.5,0,-.5,-1]){
+        const next=strip(t);
+        b.face(depth>0?[last[0],last[1],next[1],next[0]]:[last[0],next[0],next[1],last[1]],glass,'glass');
+        last=next;
+      }
+    }
+    windscreen(0,1,-.038);
+    windscreen(3,2,.052);
     b.face([left[1],right[1],right[2],left[2]],color,'metal');
     b.box(0,roofY-.008,(front+back)*.5,1.307,.064,front-back+.022,color,0,'metal');
     b.box(0,roofY+.029,(front+back)*.5,.902,.016,(front-back)*.593,'#495f6b',0,'glass');
@@ -477,7 +473,7 @@ function* assembleMobility(B) {
         line(b,[s*.533,roofY+.062,back+.141],[s*.533,roofY+.062,front-.169],.021,chrome);
       }
       for(const z of [-1.385,1.368]){
-        motorWheel(b,s*.847,z,.326+high*.14);
+        b.wheel(s*.847,z,.326+high*.14);
         wheelArch(b,s,.922,z,.376+high*.14,suv?tyre:color);
       }
       for(const z of [-.962,-.161]){
@@ -488,7 +484,8 @@ function* assembleMobility(B) {
       line(b,[s*.758,.872+hood,.794],[s*.934,.954+hood,.787],.031,ink);
       b.oval(s*.954,.963+hood,.775,.11,.075,.112,color,'metal');
       line(b,[s*.921,.955+hood,.861],[s*1.01,.957+hood,.853],.008,chrome);
-      const wiper=(x,t)=>[s*x,.804+hood+t*(roofY-.804-hood),1.155+t*(front-1.147)];
+      const wiper=(x,t)=>[s*x,.804+hood+t*(roofY-.804-hood),
+        1.155+t*(front-1.147)+(.052-.044*t)*bow(x,.773-.133*t)];
       line(b,wiper(.109,.089),wiper(.541,.054),.009,dark);
       line(b,wiper(.223,.029),wiper(.354,.066),.009,ink);
       b.box(s*.959,.961+hood,.674,.137,.077,.016,ink,0,'glass');
@@ -547,7 +544,7 @@ function* assembleMobility(B) {
     for(let j=0;j<6;j++)b.box(0,2.673,-.305-.137*j,.733,.013,.042,steel);
     for(const s of [-1,1]){
       for(const z of [-1.723,1.667]){
-        motorWheel(b,s*.883,z,.353);
+        b.wheel(s*.883,z,.353);
         wheelArch(b,s,.986,z,.405,trim);
       }
       b.box(.959*s,.395,-.099,.024,.048,5.053,trim,0,'metal');
@@ -902,7 +899,7 @@ function trafficGeometry(draw,bodyColor,glassTag=2){
   // Index-only versions of the same body. Drop the smallest trim first.
   // Geometry, seat/glass tags and the outer contact ring never move when
   // an instance crosses a detail boundary.
-  const trim=[],mid=[],far=[];
+  const trim=[],mid=[],far=[],panels=new Map();
   function reduced(first,includeMid,includeFar,includeTrim=true){
     for(let j=first;j<idx.length;j++){
       if(includeTrim)trim.push(idx[j]);
@@ -913,7 +910,8 @@ function trafficGeometry(draw,bodyColor,glassTag=2){
   const mat=new T.Matrix4(),normal=new T.Matrix3(),point=new T.Vector3(),vec=new T.Vector3();
   const quat=new T.Quaternion(),axis=new T.Vector3(0,1,0),delta=new T.Vector3();
   let wheel=[0,0,0,0];
-  const tags=new Map([['#fcf6d9',3],['#b4363e',4],['#ff4936',5]]);
+  const tags=new Map([['#fcf6d9',3],['#b4363e',4],['#ff4936',5],['#e4dfc7',8],
+    ['#292c2f',9],['#a7afb4',10],['#43484a',11]]);
   function vertex(a,b,color,finish){
     const tag=finish==='glass'?glassTag:color===bodyColor?1:(tags.get(color)||0);
     p.push(a.x,a.y,a.z);n.push(b.x,b.y,b.z);c.push(...rgb(color),tag);axle.push(...wheel);
@@ -930,8 +928,80 @@ function trafficGeometry(draw,bodyColor,glassTag=2){
     for(const j of g.index.array)idx.push(start+j);
     reduced(first,includeMid,includeFar,includeTrim);
   }
+  // Build the tyre, rolled alloy rim and dished hub on a single axle.
+  // All four index sets use the same two tread rings, including the
+  // bottom contact at y = 2 mm. No stacks of hidden cylinder end caps.
+  function roadWheel(x,z,R){
+    const side=Math.sign(x),y=R+.002,N=20,tau=2*Math.PI;
+    wheel=[x,y,z,1/R];
+    const rubber='#292c2f',alloy='#a7afb4',brake='#43484a';
+    function ring(d,r,angle,color,count=N){
+      const start=p.length/3;
+      for(let i=0;i<count;i++){
+        const a=tau*i/count,cy=Math.cos(a),sz=side*Math.sin(a);
+        point.set(x+side*d,y+R*r*cy,z+R*r*sz);
+        vec.set(side*Math.sin(angle),cy*Math.cos(angle),sz*Math.cos(angle));
+        vertex(point,vec,color);
+      }
+      return start;
+    }
+    function band(list,a,b,step=1,count=N){
+      for(let i=0;i<count;i+=step){
+        const j=(i+step)%count;
+        list.push(a+i,a+j,b+i,b+i,a+j,b+j);
+      }
+    }
+    function disc(list,a,reverse,step=1,count=N){
+      for(let i=step;i<count-step;i+=step)
+        list.push(a,a+i+(reverse?step:0),a+i+(reverse?0:step));
+    }
+    const back=ring(-.109,.925,-1.11,rubber),inboard=ring(-.084,1,-.121,rubber),
+      tread=ring(.065,1,.129,rubber),shoulder=ring(.092,.938,.978,rubber),
+      bead=ring(.098,.731,1.68,rubber),lip=ring(.098,.731,.923,alloy),
+      edge=ring(.113,.657,1.424,alloy),inner=ring(.101,.592,2.43,alloy),
+      rotor=ring(.101,.592,1.571,brake),backCap=ring(-.109,.925,-1.571,rubber),
+      simpleBack=ring(-.084,1,-1.571,rubber),simpleFace=ring(.098,.731,1.571,alloy);
+    band(idx,back,inboard);disc(idx,backCap,true);
+    for(const list of [idx,trim,mid,far]){
+      const step=list===far||list===mid?2:1;
+      if(list!==idx)disc(list,simpleBack,true,step);
+      band(list,inboard,tread,step);
+      if(list===far){
+        band(list,tread,bead,step);disc(list,simpleFace,false,step);
+        continue;
+      }
+      if(list===trim)band(list,tread,bead);
+      else{band(list,tread,shoulder,step);band(list,shoulder,bead,step)}
+      if(list!==mid){band(list,lip,edge);band(list,edge,inner)}
+      else band(list,lip,inner,step);
+      disc(list,rotor,false,step);
+    }
+    const coach=glassTag===7;
+    const hub=ring(.109,coach?.324:.222,.529,alloy,10),cap=ring(.129,coach?.269:.179,1.39,alloy,10);
+    for(const list of [idx,trim]){
+      band(list,hub,cap,1,10);disc(list,cap,false,1,10);
+    }
+    // Five split spokes on the cars, a pressed rim with eight wider
+    // webs on the coach. Both tuck into the hub and outer lip.
+    const spokes=coach?[[.244,.116,0,.361],[.672,.107,0,.205]]:
+      [[.172,.116,.151,.145],[.672,.107,.183,.068]];
+    for(let i=0;i<(coach?8:10);i++){
+      const start=p.length/3,a=coach?i*tau/8:Math.floor(i*.5)*tau/5+.083,fork=i%2?1:-1;
+      for(const [r,d,centre,spread] of spokes){
+        for(const k of [-1,1]){
+          const t=a+centre*fork+k*spread,cy=Math.cos(t),sz=side*Math.sin(t);
+          point.set(x+side*d,y+R*r*cy,z+R*r*sz);
+          const slope=side*k*.41;
+          vec.set(side,-sz*slope,cy*slope).normalize();
+          vertex(point,vec,alloy);
+        }
+      }
+      for(const list of [idx,trim])list.push(start,start+2,start+1,start+1,start+2,start+3);
+    }
+    wheel=[0,0,0,0];
+  }
   const builder={
-    axle(x,y,z,r){wheel=r?[x,y,z,1/r]:[0,0,0,0]},
+    wheel:roadWheel,
     box(x,y,z,w,h,d,color,angle,finish){
       const area=w*h+d*(w+h);
       mat.makeRotationY(angle||0).scale(vec.set(w,h,d)).setPosition(x,y,z);
@@ -946,15 +1016,21 @@ function trafficGeometry(draw,bodyColor,glassTag=2){
       quat.setFromUnitVectors(axis,delta.normalize());
       mat.makeRotationFromQuaternion(quat).scale(vec.set(r,length,r));
       mat.setPosition((a[0]+b[0])*.5,(a[1]+b[1])*.5,(a[2]+b[2])*.5);
-      const rim=wheel[3]!==0&&color==='#88989d',rubber=wheel[3]!==0&&color==='#262a2f';
-      shape('c:'+sides+':20:20',color,finish,wheel[3]?rim||rubber:r>=.029,rubber,
-        wheel[3]?rim||rubber||color==='#cbd4d1'||color==='#354147':r>=.019);
+      shape('c:'+sides+':20:20',color,finish,r>=.029,false,r>=.019);
     },
     face(points,color,finish){
       const start=p.length/3;
       const [a,b,d]=points.map(q=>new T.Vector3(...q));
       vec.crossVectors(b.sub(a),d.sub(a)).normalize();
-      for(const q of points)vertex(point.set(...q),vec,color,finish);
+      // Cross section points are shared only within each continuous panel.
+      const smooth=!this.arch&&(color===bodyColor||finish==='glass'||color==='#e4dfc7');
+      for(const q of points){
+        if(smooth){
+          if(!panels.has(q))panels.set(q,[]);
+          panels.get(q).push(n.length);
+        }
+        vertex(point.set(...q),vec,color,finish);
+      }
       const first=idx.length;
       for(let i=2;i<points.length;i++)idx.push(start,start+i-1,start+i);
       reduced(first,true,!this.arch);
@@ -964,6 +1040,19 @@ function trafficGeometry(draw,bodyColor,glassTag=2){
     }
   };
   draw(builder);
+  // A highlight can follow the bonnet or a rounded bus corner without
+  // washing over the crisp edge of a sill, door or bumper.
+  for(const ids of panels.values()){
+    const normals=ids.map(i=>new T.Vector3().fromArray(n,i));
+    normals.forEach((face,j)=>{
+      vec.copy(face);
+      for(const other of normals){
+        const weight=face.dot(other);
+        if(other!==face&&weight>.33)vec.addScaledVector(other,weight*weight);
+      }
+      vec.normalize().toArray(n,ids[j]);
+    });
+  }
   const result=flatGeom(p,n,c,null,idx);
   result.setAttribute('axle',new T.Float32BufferAttribute(axle,4));
   result.userData.detail=[trim,mid,far];
@@ -1032,40 +1121,59 @@ function buildTraffic(B,familyCar,shuttle,palette,parkedRows){
   for(const [i,ch] of [...'校园公交'].entries())pen.fillText(ch,i*64+32,25);
   const vehicleMat=makeShader(`
     attribute vec4 finish,axle;attribute vec4 motion;
-    varying vec4 tint;varying vec3 vP,vN,pt,sight;varying float brake,cover;
+    varying vec4 tint;varying vec3 vP,vN,pt,sight,tyre;varying float brake,cover;
     vec2 spin(vec2 v,float a){
       float c=cos(a),s=sin(a);return vec2(c*v.x-s*v.y,s*v.x+c*v.y);
     }
     void main(){
       vec3 p=position,n=normal;
+      float inverseLength=motion.z<0.?inversesqrt(dot(instanceMatrix[2].xyz,instanceMatrix[2].xyz)):1.;
+      tyre=vec3(0.);
       if(axle.w>0.){
         p-=axle.xyz;
+        tyre=vec3(p.x*10.,p.yz*axle.w);
         if(motion.z<0.){
           // Short hatches and long estates: move the axle with the body,
           // keeping the tyre circular and its contact patch on the ground.
-          p.z/=length(instanceMatrix[2].xyz);
+          p.z*=inverseLength;n.z*=inverseLength;
         }else{
           float roll=motion.x*axle.w;
           p.yz=spin(p.yz,roll);n.yz=spin(n.yz,roll);
           if(axle.z>0.){p.xz=spin(p.xz,-motion.y);n.xz=spin(n.xz,-motion.y);}
         }
         p+=axle.xyz;
-      }
+      }else n.z*=inverseLength*inverseLength;
       pt=p;vP=(instanceMatrix*vec4(p,1.)).xyz;vN=mat3(instanceMatrix)*n;
       tint=finish;brake=motion.z;cover=motion.w;sight=(vP-cameraPosition)*mat3(instanceMatrix);
+      sight.z*=inverseLength*inverseLength;
       if(floor(finish.a*255.+.5)==1.)tint.rgb=instanceColor;
       gl_Position=projectionMatrix*viewMatrix*vec4(vP,1.);
     }`,sharedGL+`
-    uniform sampler2D board;
-    varying vec4 tint;varying vec3 vP,vN,pt,sight;varying float brake,cover;
-    // Project the seats and driver through tinted glass. The view ray is in
-    // vehicle coordinates, so their silhouettes line up from either side
-    // without transparent glass sorting or independent actor draw calls.
-    float cabinMask(vec3 center,vec3 radius){
-      vec3 v=(pt-center)/radius,dir=normalize(sight/radius);
-      vec3 d=v-dot(v,dir)*dir;
-      return (1.-smoothstep(.82,1.13,dot(d,d)))*step(dot(v,dir),0.);
+    uniform sampler2D board,uOcc;
+    varying vec4 tint;varying vec3 vP,vN,pt,sight,tyre;varying float brake,cover;
+    // Two filtered skyline samples pick up a row of trees or a nearby
+    // facade. Use the same roof, crown and grade encoding as campus glass.
+    vec3 roadside(vec3 sky,vec3 ref){
+      vec3 ground=mix(vec3(.232,.247,.255),vec3(.44,.483,.528),.6*uWeather.x);
+      vec3 env=mix(ground*(1.-.78*uNight),sky,smoothstep(-.14,.065,ref.y));
+      if(ref.y<.76&&ref.y>-.29){
+        for(int i=0;i<2;i++){
+          vec3 p=vP+ref*(i==0?23.:8.6);
+          vec4 field=texture2D(uOcc,mapUV(p.xz));
+          float h=p.y-(field.a*255.-64.)/3.;
+          float roof=smoothstep(1.92,4.22,field.r*94.44-h);
+          float crown=smoothstep(.38,3.6,field.g*36.43-h)*smoothstep(1.24,3.57,h);
+          float mask=max(roof,crown*(uSeason>2.5?.43:1.))*smoothstep(-.7,.46,h);
+          vec3 wall=mix(vec3(.384,.41,.421),vec3(.442,.307,.242),smoothstep(.4,.65,field.b));
+          vec3 leaf=leafPalette(vec3(.134,.242,.132),.51);
+          vec3 tint=mix(leaf,wall,roof)*(.72+.19*ref.y)*(1.-.72*uNight);
+          env=mix(env,tint,mask*(1.-smoothstep(.53,.76,ref.y)));
+        }
+      }
+      return env;
     }
+    // Tint and seat backs stay in vehicle space as the viewer moves.
+    // The opaque glazing avoids sorting separate transparent panes.
     float seatBack(vec3 center,vec3 radius,vec3 invDir){
       vec3 rayT=(center-pt)*invDir,halfT=radius*abs(invDir);
       vec3 entry=rayT-halfT,exitT=rayT+halfT;
@@ -1074,7 +1182,6 @@ function buildTraffic(B,familyCar,shuttle,palette,parkedRows){
       return smoothstep(-.036,.058,end-t);
     }
     vec3 cabin(vec3 col,bool bus,bool wagon){
-      vec3 driver=bus?vec3(.438,1.796,1.996):vec3(.365,wagon?1.266:1.126,.103);
       vec3 dir=normalize(sight);
       vec3 invDir=mix(vec3(-1.),vec3(1.),step(vec3(0.),dir))/max(abs(dir),vec3(.0001));
       float seat=0.;
@@ -1088,7 +1195,7 @@ function buildTraffic(B,familyCar,shuttle,palette,parkedRows){
           }
         }
       }else{
-        vec3 front=driver-vec3(0.,.389,.187);
+        vec3 front=vec3(.365,wagon?.877:.737,-.084);
         vec3 back=front-vec3(.0,.032,.905);
         for(int side=0;side<2;side++){
           seat=max(seat,seatBack(front,vec3(.212,.296,.089),invDir));
@@ -1099,28 +1206,8 @@ function buildTraffic(B,familyCar,shuttle,palette,parkedRows){
       }
       vec3 dark=vec3(.073,.116,.152)*(.92-.6*uNight);
       float base=bus?1.19:wagon?.975:.844;
-      col=mix(col,dark,max(.53*seat,.46*(1.-smoothstep(base,base+.24,pt.y))));
-      if(brake<0.)return col;
-      float coat=cabinMask(driver-vec3(.0,.313,.0),vec3(.24,.248,.152));
-      float head=cabinMask(driver,vec3(.169,.186,.168));
-      float hair=cabinMask(driver+vec3(.0,.039,-.018),vec3(.176,.171,.157));
-      // Seen through a darkened windscreen the rear hair mask otherwise
-      // covers the whole face. Shade the near side of the projected head.
-      if(cover>0.){
-        vec3 v=pt-driver,r=(v-dot(v,dir)*dir)/vec3(.169,.186,.168);
-        vec3 n=r-dir*sqrt(max(0.,1.-dot(r,r)));
-        float fringe=max(smoothstep(.35,.52,n.y+.44*(1.-n.z)),1.-smoothstep(.16,.47,n.z));
-        hair=mix(hair,head*fringe,smoothstep(0.,.8,cover));
-      }
-      col=mix(col,dark*vec3(1.,1.13,1.23),coat);
-      col=mix(col,vec3(.327,.26,.218)*(.93-.63*uNight),head);
-      col=mix(col,dark*vec3(1.12,.73,.56),hair*.82);
-      if(cover>0.&&dir.z<-.32){
-        vec2 rim=pt.xy+dir.xy*((.49-pt.z)/dir.z)-driver.xy+vec2(0.,.258);
-        float wheel=abs(length(rim/vec2(.193,.168))-1.);
-        col=mix(col,dark*.64,cover*(1.-smoothstep(.073,.193,wheel)));
-      }
-      return col;
+      float dash=1.-smoothstep(base,base+.24,pt.y);
+      return mix(col,dark,max(.56*seat,.49*dash));
     }
     void main(){
       if(uReflection>.5&&vP.y<uClip)discard;
@@ -1134,11 +1221,16 @@ function buildTraffic(B,familyCar,shuttle,palette,parkedRows){
         float fill=(.409+.234*max(0.,n.y)+.36*(cover-.90))*(.754+.246*smoothstep(.04,.66,pt.y));
         c=mix(c,tint.rgb*vec3(.91,.955,.972)*fill,roof);
       }
-      if(tag==1.||tag==2.||tag==6.||tag==7.){
+      float dist=length(vP-cameraPosition);
+      if(tag==1.||tag==2.||tag==6.||tag==7.||tag==8.){
         vec3 ref=reflect(ray,n);
         float f=pow(max(0.,1.+dot(ray,n)),3.);
         float shade=smoothstep(-.1,.3+.28*no(ref.xz*9.+vP.xz*.24),ref.y);
         vec3 env=mix(vec3(.14,.22,.18)*(1.-.64*uNight),skyLight(ref),shade);
+        if(uFineLight>.5&&uLow<.5&&uReflection<.5&&dist<30.&&roof<.99){
+          float near=1.-smoothstep(15.,30.,dist);
+          env=mix(env,roadside(skyReturn(ref),ref),near);
+        }
         if(cover>0.){
           // Mirror the two rows of strip lights on paint and windscreens.
           // Project into the same longitudinal frame as the carriageway.
@@ -1152,21 +1244,56 @@ function buildTraffic(B,familyCar,shuttle,palette,parkedRows){
           vec3 wall=vec3(.21,.225,.237)+vec3(.093,.09,.067)*smoothstep(-.26,.32,ref.y);
           env=mix(env,wall+glint*smoothstep(.13,.41,ref.y)*vec3(.88,.919,.915),roof);
         }
-        if(tag==1.)c=mix(c,env,.074+.29*f);
+        if(tag==1.||tag==8.){
+          // Clear coat over pigmented paint, slightly wetter at the belt.
+          float coat=.058+.408*f+.045*uWeather.x*(1.-roof);
+          c=mix(c,env,coat*(.72+.28*smoothstep(.216,.735,pt.y)));
+        }
         else{
-          if(dot(sight,sight)<2116.&&pt.y>.79&&pt.y<2.3){
-            float fade=1.-smoothstep(26.,46.,length(sight));
-            vec3 fill=mix(vec3(.255,.315,.331),vec3(.148,.168,.189),uNight);
-            vec3 inner=cabin(mix(c,fill,.62-.19*roof),tag==7.,tag==6.);
+          if(dist<46.&&pt.y>.79&&pt.y<2.3&&uReflection<.5){
+            float fade=1.-smoothstep(26.,46.,dist);
+            vec3 fill=mix(vec3(.172,.231,.252),vec3(.063,.088,.12),uNight);
+            vec3 inner=mix(c,fill,.62-.19*roof);
+            if(uLow<.5)inner=cabin(inner,tag==7.,tag==6.);
             c=mix(c,inner,fade);
           }
-          c=mix(c,env*vec3(.63,.76,.81),.29+.58*f);
+          c=mix(c,env*vec3(.697,.795,.842),.323+.578*f);
+          // Blue-green shade band beneath the roof, fading into the glass.
+          float top=tag==7.?2.35:tag==6.?1.628:1.451;
+          float band=smoothstep(top-.196,top-.061,pt.y)*(1.-smoothstep(top-.037,top,pt.y));
+          c*=1.-vec3(.263,.166,.142)*band*(1.-f);
         }
         c+=uDirect*sh*pow(max(0.,dot(uSun,ref)),97.)*.37*(1.-uNight)*(1.-roof);
+      }else if(tag>=9.&&uLow<.5&&uReflection<.5&&dist<16.){
+        float radial=length(tyre.yz),near=1.-smoothstep(6.,16.,dist);
+        if(tag==9.){
+          // The longitudinal channels move with the steering axle. Fade
+          // their contrast before the projected spacing falls below a pixel.
+          float x=(tyre.x+.083)*2.61,aa=max(.002,fwidth(x));
+          float groove=1.-smoothstep(.048,.097+aa*.48,abs(fract(x)-.5));
+          float tread=1.-smoothstep(.669,.862,abs(tyre.x+.085));
+          float ridge=(1.-smoothstep(.006,.024,abs(radial-.839)))*(1.-smoothstep(.031,.096,fwidth(radial)));
+          c*=1.+near*(.147*ridge-.39*groove*tread*(1.-smoothstep(.08,.47,aa)));
+        }else if(tag==10.){
+          float sky=smoothstep(-.24,.57,reflect(ray,n).y);
+          vec3 metal=mix(vec3(.113,.135,.157),uHorizon*.891,sky);
+          c=mix(c,metal,.37*near*(1.-roof));
+          c+=uDirect*sh*pow(max(0.,dot(uSun,reflect(ray,n))),42.)*.49*near*(1.-uNight)*(1.-roof);
+        }else c*=1.-.46*near*smoothstep(.39,.574,radial);
       }
       float beam=max(uNight,smoothstep(0.,.61,cover));
       if(tag==3.&&brake>=0.)c=mix(c,vec3(1.,.995,.875),.21+.79*beam);
-      else if(tag==4.&&brake>=0.)c=mix(c,vec3(1.,.115,.057),min(1.,.52*beam+.09*roof+.77*brake));
+      else if(tag==4.){
+        // A parked lamp is a reflector; moving buses and cars have
+        // separate running and brake levels, including in the underpass.
+        bool coach=abs(pt.z)>2.5;
+        vec2 lens=abs(vec2(abs(pt.x),pt.y)-(coach?vec2(.782,.742):vec2(.533,.61)));
+        lens/=coach?vec2(.0685,.1815):vec2(.1685,.0515);
+        float edge=max(lens.x,lens.y);
+        float band=smoothstep(.23,.55,edge)*(1.-smoothstep(.74,1.,edge));
+        c*=.8+.27*band;
+        if(brake>=0.)c=mix(c,vec3(1.,.148,.069),min(1.,(.31+.39*band)*beam+.09*roof+(.42+.32*band)*brake));
+      }
       else if(tag==5.){
         vec4 displayTex=texture2D(board,vec2(pt.x/.728+.5,(pt.y-2.211)/.119+.5));
         c=mix(vec3(.032,.053,.064),displayTex.rgb,displayTex.a);

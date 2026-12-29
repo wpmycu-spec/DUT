@@ -2,20 +2,22 @@
 // Individual characters, gestures and patrols are fictional.
 function buildGuards(B){
   const {sin,cos,abs,max,min,hypot,atan2,exp}=Math;
-  // Same clay faces, interchangeable skeleton and foot placement as players.
-  // Only this local cast can use the uniform and duty poses.
+  // The attendants share the player's gait and footing. Only the local
+  // duty cast uses these proportions, uniforms and hand signals.
+  const tones=[0xc89170,0xdba888];
   function uniform({trunk,head,limbs,near,mid,style,loft,bar,orb,cushion,arc}){
     const winter=style>1,second=style%2===1;
-    const navy=winter?0x202f45:0x253b60,cloth=winter?0x2b3e58:0x344f7a;
+    const navy=winter?0x202e40:0x263950,cloth=winter?0x2b3b50:0x384c66;
     const black=0x1b2637,vest=winter?0x243447:0x1f293d,shine=0xb8d2de;
-    const luminous=winter?0xd0d9dc:0xbde765,skin=0xffca9c,red=0xd53d36,gold=0xe1b66f;
-    const hands=winter?0x1b2431:skin,label=winter?0xe4ebe9:0xcff978;
+    const luminous=winter?0xc8d1d4:0xb1d162,skin=tones[style&1],red=0xb93b32,gold=0xcbab68;
+    const hands=winter?0x1b2431:skin,label=winter?0xe4ebe9:0xc2dc83;
     // Soft peaked patrol cap, bound seam, eyelets, small gold shield.
     loft(head,navy,[[.102,.246,.241],[.126,.264,.251],[.201,.257,.241],[.221,.238,.222],
       [.227,.207,.194],[.233,.019,.018]],near?24:14);
     loft(head,black,[[.099,.247,.244],[.119,.262,.251],[.134,.264,.252]],near?24:14);
     orb(head,navy,0,.103,.231,.223,.017,.138,.114,0,0,near?20:11,6);
     if(mid){
+      orb(head,skin,0,-.048,.215,.018,.026,.021,-.16);
       arc(head,cloth,[-.207,.096,.269],[0,.068,.439],[.207,.096,.269],.003,12);
       loft(head,gold,[[.118,.004,.003,.251],[.143,.031,.006,.252],[.168,.034,.006,.25],[.178,.013,.006,.248]]);
       orb(head,navy,0,.152,.258,.018,.019,.004);
@@ -30,7 +32,7 @@ function buildGuards(B){
         for(let s of [-1,1])arc(head,0x754d41,[s*.012,-.081,.207],[s*.052,-.069,.202],[s*.078,-.093,.187],.006);
       }
     }
-    orb(trunk,skin,0,.472,0,.082,.074,.077);
+    loft(trunk,skin,[[.44,.075,.069],[.489,.063,.058],[.56,.054,.052],[.588,.049,.049]]);
     loft(trunk,navy,[[-.033,.159,.108],[.034,.186,.136],[.219,.192,.148],[.36,.201,.141],
       [.414,.178,.12],[.462,.112,.11],[.482,.076,.074]],near?20:12);
     loft(trunk,vest,[[.058,.183,.139],[.12,.201,.154],[.322,.201,.157],[.374,.19,.142],
@@ -39,12 +41,16 @@ function buildGuards(B){
     // collar and narrow silver tape. Leave the hips free for a full stride.
     if(winter){
       loft(trunk,cloth,[[-.107,.203,.143],[-.095,.209,.148],[.043,.193,.144],[.084,.187,.137]],near?20:12);
-      loft(trunk,black,[[.382,.155,.12],[.43,.151,.126],[.466,.128,.111],[.475,.092,.087]],near?18:10);
+      loft(trunk,black,[[.382,.155,.12],[.43,.151,.126],[.48,.13,.111],[.515,.091,.086]],near?18:10);
       if(mid)for(const s of [-1,1]){
         bar(trunk,black,[s*.062,.008,.145],[s*.151,.044,.105],.012);
         bar(trunk,cloth,[s*.062,.012,.153],[s*.151,.048,.113],.006);
         bar(trunk,cloth,[s*.008,.392,.135],[s*.067,.461,.112],.017);
       }
+    }else{
+      loft(trunk,cloth,[[.428,.148,.114],[.458,.13,.11],[.505,.08,.074]],near?18:10);
+      if(mid)for(const s of [-1,1])
+        bar(trunk,navy,[s*.062,.483,.063],[s*.092,.435,.11],.017);
     }
     for(const y of winter?[.12,.195]:[.106,.204]){
       const d=winter?.012:.018;
@@ -92,28 +98,28 @@ function buildGuards(B){
       const s=a.s;
       // End the short sleeve above the elbow so the cuff does not cross
       // the raised forearm when the attendant salutes.
-      loft(a.upper,cloth,[[winter?-.211:-.151,.073,.072],[-.145,.081,.083],[-.042,.086,.083],[.029,.069,.073],[.059,.038,.039]]);
+      loft(a.upper,cloth,[[winter?-.211:-.151,.065,.066],[-.145,.071,.073],[-.042,.076,.075],[.029,.065,.068],[.059,.036,.037]]);
       const arm=winter?navy:skin;
-      if(!winter)loft(a.upper,arm,[[-.21,.059,.058],[-.13,.067,.066]]);
-      if(winter)loft(a.lower,cloth,[[-.199,.058,.061],[-.182,.069,.074],[-.089,.076,.078],[.004,.074,.074]]);
-      else loft(a.lower,arm,[[-.221,.047,.051],[-.112,.059,.062],[-.021,.064,.064],[0,.063,.062]]);
-      orb(a.lower,arm,0,0,0,.064,.058,.063);
-      loft(a.upper,s===1?red:navy,[[-.139,.083,.084],[-.117,.084,.085],[-.083,.086,.086]]);
+      if(!winter)loft(a.upper,arm,[[-.21,.048,.049],[-.13,.055,.056]]);
+      if(winter)loft(a.lower,cloth,[[-.199,.049,.051],[-.182,.057,.063],[-.089,.064,.066],[.004,.062,.064]]);
+      else loft(a.lower,arm,[[-.221,.032,.035],[-.112,.043,.047],[-.047,.049,.052],[0,.046,.047]]);
+      orb(a.lower,arm,0,0,0,winter?.062:.047,.047,winter?.061:.048);
+      loft(a.upper,s===1?red:navy,[[-.139,.073,.075],[-.117,.074,.076],[-.083,.076,.077]]);
       if(winter){
-        loft(a.lower,black,[[-.224,.054,.055],[-.186,.067,.069]]);
-        if(mid)loft(a.lower,luminous,[[-.146,.073,.077],[-.124,.075,.079]]);
+        loft(a.lower,black,[[-.224,.043,.044],[-.186,.057,.063]]);
+        if(mid)loft(a.lower,luminous,[[-.146,.061,.066],[-.124,.064,.068]]);
         if(near){
-          cushion(a.upper,navy,s*.084,-.107,.006,.021,.073,.074);
-          cushion(a.upper,shine,s*.096,-.103,.005,.007,.038,.044);
-          cushion(a.upper,navy,s*.101,-.103,.005,.006,.027,.035);
+          cushion(a.upper,navy,s*.075,-.107,.006,.021,.073,.074);
+          cushion(a.upper,shine,s*.087,-.103,.005,.007,.038,.044);
+          cushion(a.upper,navy,s*.092,-.103,.005,.006,.027,.035);
         }
       }
-      orb(a.palm,hands,0,0,0,.054,.066,.052);
-      if(mid)orb(a.palm,hands,-s*.038,-.006,.022,.026,.034,.027);
+      orb(a.palm,hands,0,0,0,.039,.073,.03);
+      if(mid)orb(a.palm,hands,-s*.029,-.006,.017,.017,.032,.018);
       loft(a.thigh,navy,[[-.28,.062,.064],[-.222,.078,.079],[-.042,.09,.091],[.057,.06,.07]]);
-      loft(a.shin,navy,[[-.263,.069,.076],[-.22,.074,.076],[-.045,.075,.081],[.036,.06,.069]]);
-      cushion(a.shoe,0x141c28,0,-.068,.03,.157,.045,.241);
-      loft(a.shoe,black,[[-.056,.075,.118,.033],[-.023,.076,.119,.034],[.014,.073,.104,.022],[.05,.061,.069]]);
+      loft(a.shin,navy,[[-.263,.06,.069],[-.22,.066,.07],[-.045,.072,.077],[.036,.06,.069]]);
+      cushion(a.shoe,0x141c28,0,-.068,.03,.134,.045,.241);
+      loft(a.shoe,black,[[-.056,.065,.118,.033],[-.023,.066,.119,.034],[.014,.063,.104,.022],[.05,.056,.069]]);
       if(mid){
         cushion(a.thigh,cloth,.082*s,-.112,-.008,.034,.115,.103);
         cushion(a.thigh,navy,.098*s,-.082,-.011,.019,.042,.111);
@@ -124,16 +130,24 @@ function buildGuards(B){
   function gesture(person,side,time){
     const {duty,weight}=person;
     if(!duty||weight<.003)return null;
-    const neutral=[.243,-.045,.04,.237,.178,0,-.12];
+    const neutral=[.243,-.145,.04,.237,.118,0,-.12,0];
     let target=neutral;
-    if(side<0&&duty==='salute')target=[.232,.789,.186,.429,.519,.127,-.61];
-    if(side<0&&duty==='guide')target=[.623,.409+.035*sin(time*2.19),.145,.388,.347,.114,-1.48];
-    if(side<0&&duty==='wave')target=[.401+.084*sin(time*8),.721,.128,.354,.492,.103,-.417];
-    if(side>0&&duty==='radio')target=[.099,.347,.213,.277,.201,.122,-1.31];
-    if(side>0&&duty==='guide')target=[.106,.089,.198,.258,.173,.053,-.94];
-    return neutral.map((v,i)=>v+(target[i]-v)*weight);
+    if(side<0&&duty==='salute')target=[.145,.693,.123,.35,.502,.163,-.29,-.762];
+    if(side<0&&duty==='guide')target=[.681,.388+.025*sin(time*2.19),.178,.414,.365,.148,.14,1.45];
+    if(side<0&&duty==='wave')target=[.411+.062*sin(time*8),.743,.135,.369,.493,.126,-.29,.27*sin(time*8)];
+    if(side>0&&duty==='radio')target=[.099,.347,.213,.29,.181,.134,-1.31,0];
+    if(side>0&&duty==='guide')target=[.106,.089,.198,.277,.164,.046,-.94,.69];
+    if(target===neutral)return neutral;
+    // Interpolate directions, then restore each segment's length. Pass
+    // the wrist in front of the elbow as the palm turns up to the cap.
+    const [x,y,z,ex,ey,ez,tilt,roll]=neutral.map((v,i)=>v+(target[i]-v)*weight);
+    const arc=sin(Math.PI*weight),ax=ex-.18+.09*arc,ay=ey-.384,az=ez+.049*arc;
+    const bx=x-ex,by=y-ey,bz=z-ez+(duty==='guide'?.096:.24)*arc;
+    const upper=.272/hypot(ax,ay,az),fore=.271/hypot(bx,by,bz);
+    const u=.18+upper*ax,v=.384+upper*ay,w=upper*az;
+    return [u+fore*bx,v+fore*by,w+fore*bz,u,v,w,tilt,roll];
   }
-  const actors=buildAvatars(B,{uniform,gesture}),guards=[],posts=[];
+  const actors=buildAvatars(B,{uniform,gesture,tones}),guards=[],posts=[];
   function post(gate,name,x,z,tx,tz,duty,patrol=null){
     const id=gate+'-'+(guards.filter(p=>p.gate===gate).length+1);
     const guard={id,name,gate,x,y:B.floor(x,z),z,yaw:atan2(tx-x,tz-z)};

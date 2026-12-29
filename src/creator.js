@@ -141,6 +141,7 @@ const studioChoices={
 const creatorBits={f:'face',q:'features',m:'mood',s:'skin',l:'height',o:'outfit',b:'bag',g:'frames',t:'tint'};
 function openCreator(method='edit'){
  const editing=activeScene==='walk',card=editing&&method==='card';
+ if(editing&&mode)resetActivity();
  closePage();hideChat();releaseMotion();
  // Enter on the letter can leave focus inside the name field behind
  // the dialog. Only transfer text focus when no touch keyboard is expected.

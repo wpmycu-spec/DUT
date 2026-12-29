@@ -55,6 +55,8 @@ SCAN = """() => {
     b.right<innerWidth*.7 || a.height<short || b.height<short)failures.push('row');
  if(!w.textContent.trim() || !w.getAttribute('aria-label')?.includes(w.textContent) ||
     w.scrollWidth>w.clientWidth+1)failures.push('weather label');
+ if(w.textContent.endsWith('点') && w.innerText!==(touch?w.textContent.split(' · ')[1]:w.textContent))
+   failures.push('clock hidden');
  if(getComputedStyle(w.querySelector('.ico')).color!==getComputedStyle(w).color)
    failures.push('weather icon contrast');
  if(!touch&&get('loc').getBoundingClientRect().width<42) failures.push('place collapsed');
@@ -86,7 +88,9 @@ def check(page, out):
     tap('[data-act=saveLook]')
     js("tickTest();updateHUD(true)")
     assert js("activeScene==='walk' && touched")
-    assert page.locator('#weather').text_content() == '初雪 · 蓝调'
+    assert page.locator('#weather').text_content() == '初雪 · 6点'
+    assert page.locator('#weather').inner_text() == '6点'
+    assert js("profile.autoSeason && profile.skyTime==='auto' && profile.weather==='auto'")
     js("dom('tutorial').hidden=true;paintMini()")
     assert js("!inkPlan && nearbyInk.canvas.width<600")
     assert js("dom('radar').width>=1.99*dom('radar').clientWidth")
@@ -102,7 +106,15 @@ def check(page, out):
             assert js("!!inkPlan&&mapState.scale<.5")
         if name == 'weather':
             assert page.locator('#page .weather-swatch').count() == 8
+            switch = page.locator('[data-act=cycleSeasons]')
+            assert switch.get_attribute('aria-checked') == 'true'
             tap('[data-act=season][data-val="2"]')
+            assert switch.get_attribute('aria-checked') == 'false'
+            assert js("!cleanProgress(profile).autoSeason&&campusWeather.clock==='auto'")
+            tap('[data-act=period][data-val="3"]')
+            switch.tap()
+            assert js("campusWeather.autoSeason&&campusWeather.clock==='auto'")
+            switch.tap()
             tap('[data-act=period][data-val="3"]')
         tap('#book>.cross')
     assert page.locator('#weather').text_content() == '金秋 · 星夜'
@@ -112,6 +124,7 @@ def check(page, out):
     page.keyboard.press('Escape')
     assert page.evaluate('document.activeElement===weather')
     tap('#weather')
+    assert '每 24 分钟循环一次' in page.locator('#page .climate').inner_text()
     tap('[data-act=sky][data-val=rain]')
     tap('[data-act=solar][data-val=sunrise]')
     assert js("uniforms.uWeather.value.x===1&&uniforms.uSun.value.x>.85&&night<.5")
@@ -122,15 +135,26 @@ def check(page, out):
     assert js("uniforms.uSun.value.x<-.85")
     tap('[data-act=solar][data-val=auto]')
     tap('#book>.cross')
-    js("campusWeather.update(30);saveProgress()")
+    js("campusWeather.update(30);updateSkyButton();saveProgress()")
+    assert page.locator('#weather').text_content() == '金秋 · 18点'
+    assert page.locator('#weather').inner_text() == '18点'
+    assert page.locator('#weather').get_attribute('aria-label').startswith('金秋 · 18点，')
+    assert js("cleanProgress(profile).skyHour===18.5")
+    js("campusWeather.restore(cleanProgress(profile));campusWeather.update(30);updateSkyButton();saveProgress()")
+    assert page.locator('#weather').text_content() == '金秋 · 19点'
     assert js("cleanProgress(profile).skyHour===19&&profile.skyTime==='auto'&&profile.weather==='rain'")
     assert js("cleanProgress({...profile,weather:'x',skyTime:[],skyHour:99}).skyTime==='fixed'")
+    assert js("""(()=>{const old=cleanProgress({version:2,season:2,period:1});
+           return !old.autoSeason&&old.skyTime==='fixed'&&old.weather==='season'&&old.period===1&&old.season===2})()""")
     tap('#weather')
     tap('[data-act=season][data-val="3"]')
     tap('[data-act=period][data-val="2"]')
     tap('[data-act=sky][data-val=season]')
     tap('#book>.cross')
     assert js("campusWeather.clock==='fixed'&&campusWeather.weather==='season'&&night===.49")
+    assert page.locator('#weather').text_content() == '初雪 · 蓝调'
+    assert page.locator('#weather').inner_text() == ''
+    js("campusWeather.chooseTime('auto');updateSkyButton()")
     js("""window.originalState=net.status;window.online=false;
           net.worldAvailable=()=>true;
           net.status=()=>window.online?{...originalState(),online:true,count:128,state:'online'}:originalState();

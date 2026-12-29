@@ -2792,7 +2792,7 @@ function* assembleRooms(B) {
       tr.rod([1.76*s,1.104,-.5],[1.76*s,1.104,.5],.063,steel,10);
       for(let j=0;j<=8;j++) {
         const x=-1.76+.44*j,y=j%2?2.02:1.16,z=s*.39;
-        tr.rod([x,y,-.392],[x,y,.392],.022,steel);
+        if(s===1)tr.rod([x,y,-.392],[x,y,.392],.022,steel);
         tr.rod([x,y,z-.04],[x,y,z+.04],.058,brass,10);
         if(j<8)tr.beam([x,y,z],[x+.44,j%2?1.16:2.02,z],.067,.053,'#d7723e');
         if(j<7)tr.beam([x,y,z],[x+.88,y,z],.06,.06,black);

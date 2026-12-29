@@ -95,6 +95,16 @@ function stampVault(ctx,plan,tint){
 const glazingGL=`
 uniform sampler2D uOcc,uSurface;
 float gradeOf(vec4 field){return (field.a*255.-64.)/3.;}
+// Sky visibility across a courtyard, using the same low skyline as the
+// windows. Sample away from the wall itself. A tree obscures only a
+// fraction of the hemisphere and admits more skylight after leaf fall.
+float courtyardMask(vec3 p,vec2 stepOut){
+ vec4 field=textureLod(uOcc,mapUV(p.xz+stepOut),0.);
+ float level=p.y-gradeOf(field);
+ float roof=smoothstep(1.2,11.8,94.44*field.r-level);
+ float crown=smoothstep(1.1,7.8,36.43*field.g-level);
+ return max(roof,crown*(uSeason>2.5?.19:.53));
+}
 // Low quality keeps the silhouette of nearby trees and roofs with two
 // filtered samples, without marching or shading the reflected surfaces.
 float skylineMask(vec3 q){

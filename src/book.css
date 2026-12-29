@@ -594,6 +594,8 @@ body.reduced .view-card img{transition:none;transform:none}
 .sky-options button[aria-pressed=true]{background:#173b55;color:#fff4d7}
 .sky-options button[aria-pressed=true] .ico{color:#ffcf7e}
 .climate p{color:#425c6a;font-size:13px;margin:10px 4px 0}
+.climate .switch-line{min-height:44px;padding:8px 4px 0;font-size:14px}
+.climate .switch-line small{font-size:12px;margin-top:1px}
 @media(max-width:750px),(max-height:480px){
  .climate{padding:8px}
  .climate p{font-size:12px;margin-top:6px}
