@@ -23,7 +23,8 @@ const game=vm.compileFunction(src+`
   indexCampusRoads();
   buildTeaching(B);
   buildAcademic(B);
-  return {B,walker,pressed,passable,floorAt,travelSteps,stop,doorByStop,trees:treeList,forcedLOD,terrain,groundPaint,inPoly,ticks,scene};
+  return {B,walker,pressed,passable,floorAt,travelSteps,stop,doorByStop,trees:treeList,
+          forcedLOD,terrain,groundPaint,inPoly,ticks,scene,signs,triBatches,MM};
 `,Object.keys(env))(...Object.values(env));
 const {B,walker,pressed,passable,floorAt,travelSteps,stop,doorByStop,trees}=game;
 assert.equal(game.forcedLOD,0,'二馆枝条影响了其他街区的绘制距离');
@@ -91,7 +92,54 @@ for(const [id,x,z,bearing,dx,y] of [
   }
  }
  routes.push({name:school.name+'地图起点',door,points:[[school.x,school.z],...local([[0,10],[0,2.74]])]});
- if(id==='one')continue;
+ if(id==='one'){
+  // The visible stones and the height sampler must agree. Catch missing
+  // or overlapping treads even when the collision strips still work.
+  const treadArea=new Map();
+  for(const q of game.triBatches.values())for(let i=0;i<q.indexCount;i+=3){
+   if(q.c[4*q.idx[i]+3]!==game.MM.walkStone)continue;
+   const points=[0,1,2].map(j=>{
+    const n=3*q.idx[i+j],u=q.p[n]-x,v=q.p[n+2]-z;
+    return [u*f.c-v*f.s,q.p[n+1]-f.y,u*f.s+v*f.c];
+   });
+   if(!points.every(([u,,v])=>Math.abs(u)<7.3&&v>1.32&&v<5.96))continue;
+   const [[a,h,b],[c,k,d],[e,m,g]]=points;
+   const area=Math.abs((c-a)*(g-b)-(e-a)*(d-b))/2;
+   assert(Math.abs(h-k)<.001&&Math.abs(h-m)<.001,'一馆石阶倾斜');
+   assert(Math.abs(h-f.floor((a+c+e)/3,(b+d+g)/3))<.001,'一馆踏面与落脚高度不同');
+   const level=Math.round(h*1000);
+   treadArea.set(level,(treadArea.get(level)||0)+area);
+  }
+  assert.equal(treadArea.size,5,'一馆平台及四道窄踏面');
+  for(const [level,area] of treadArea){
+   const expected=(14.56-.72)*((level===680?2.62:.4)-.098);
+   assert(Math.abs(area-expected)<.01,'一馆踏面缺口或重叠');
+  }
+  for(const [label,u] of [['第一教学馆',-4.8865],['A1区08',4.8865]]){
+   const [sx,sz]=f.pt(u,2.281);
+   assert(game.signs.some(p=>p.text===label&&Math.hypot(p.x-sx,p.z-sz)<.08),label+' 门牌错位');
+  }
+  const avenue=trees.filter(t=>t.z>z+11&&t.z<z+31&&Math.abs(t.x-x)<17&&
+   game.groundPaint.some(o=>o.type==='pinkwalk'&&game.inPoly(t.x,t.z,o.p)));
+  assert.equal(avenue.length,8,'一馆门前行道树');
+  for(const t of avenue){
+   const cover=game.groundPaint.filter(o=>!o.w&&game.inPoly(t.x,t.z,o.p));
+   assert.equal(cover.at(-1)?.type,'treewell','一馆砖带压住树根');
+  }
+  // Turn in from Shangshu Road, passing the staggered pair of trees
+  // and the ends of the parking row before crossing the forecourt.
+  for(const side of [-1,1]){
+   const lane=side<0?-18.8:16.38;
+   for(const offset of [-.46,.46]){
+    const u=lane+offset;
+    route('树下转入 '+u,[[u,30.75],[u,8.36],[side*dx,8.36],[side*dx,2.71]]);
+   }
+   route('廊前横穿 '+side,[[side*34,8.19],[0,8.19],[0,2.71]]);
+   route('平台横穿 '+side,[[side*dx,10],[side*dx,3.61],[-side*dx,3.61],[-side*dx,2.71]]);
+  }
+  route('东坡道',[[19.36,8.19],[19.36,2.76],[7.78,2.76],[6.96,3.48],[dx,3.48],[dx,2.71]]);
+  continue;
+ }
  for(const dir of [-1,1]){
   assert(!f.free(dir*31,5.4),'路灯杆可穿过');
   assert(!f.free(dir*24.8,6.69),'座椅间的桌子可穿过');
