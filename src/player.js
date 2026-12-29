@@ -549,7 +549,7 @@ function renderWalk(dt,force=false){
 }
 function lookAround(dx,dy){
  const touch=!!dragging?.touch;
- const sense=.00366*(touch?profile.touchSensitivity:profile.sensitivity);
+ const sense=turnSensitivity(touch);
  dy*=profile.verticalSense||1;
  if(touch&&profile.invert)dy=-dy;
  if(activeScene==='ride'){
@@ -560,27 +560,62 @@ function lookAround(dx,dy){
   introState.lookY=clamp(introState.lookY+dy*sense,-.46,.46);return;
  }
  if(mode&&rotateActivity(dx*sense,dy*sense,touch))return;
- const zoom=clamp(fovBase/64,.44,1.1);
+ const zoom=turnZoom();
  walker.yaw-=dx*sense*zoom;
  walker.pitch=clamp(walker.pitch+dy*sense*zoom*(profile.invert&&!touch?-1:1),-1.36,1.39)
 }
+function turnSensitivity(touch){return .00366*(touch?profile.touchSensitivity:profile.sensitivity)}
+function turnZoom(){return clamp(fovBase/64,.44,1.1)}
 // Android can deliver several samples together, then none on the following
 // display tick. Move on the first sample. Combine later samples per drawn
 // frame, without a separate rAF callback or another scene submission.
 function panWalk(view,dx,dy){
  if(!dx&&!dy)return;
- view.movedAt=performance.now();
  if(!view.started){
-  view.started=true;view.dx=view.dy=0;lookAround(-dx,-dy);return
+  // A thumb settling on a name tag can move a fraction of a CSS pixel.
+  // Keep that displacement for a deliberate drag without nudging a tap.
+  dx+=view.dx||0;dy+=view.dy||0;
+  if(dx*dx+dy*dy<2.25){view.dx=dx;view.dy=dy;return}
+  view.started=true;view.dx=view.dy=view.tailX=view.tailY=0;
+  view.firstX=dx;view.firstY=dy;
+  lookAround(-dx,-dy)
+ }else{
+  view.dx+=dx;view.dy+=dy
  }
- view.dx+=dx;view.dy+=dy;view.fresh=true
+ view.movedAt=performance.now()
+}
+function panTail(delta,tail,previous,blend,limit){
+ const total=tail+delta;
+ // Stop at the finger. Never predict past the latest sample, carry a
+ // stationary axis, or keep the old velocity across a decisive reversal.
+ if(!blend||delta*total<=0||previous*delta<0&&abs(delta)>=2)return 0;
+ const hold=tail+(delta-previous)*blend;
+ return total>0?clamp(hold,0,min(total*.5,limit)):clamp(hold,max(total*.5,-limit),0)
 }
 function stepWalkPan(view,dt=0){
- if(!view.dx&&!view.dy)return;
- const dx=view.dx,dy=view.dy,reach=max(abs(dx),abs(dy));
- // Bridge one missing sample at most. Limit the unapplied distance in CSS
- // pixels. On a slow frame, a stop or release, consume it all immediately.
- const keep=view.fresh&&dt>0&&dt<.032&&reach>.15?min(.45,exp(-dt/.012),4/reach):0;
- view.dx=dx*keep;view.dy=dy*keep;view.fresh=false;
- lookAround(view.dx-dx,view.dy-dy)
+ if(!view.started)return;
+ // A 60 fps cap on a 90 Hz display alternates short and long frames.
+ // Compare velocities over the actual draw interval. Blend up to 1/120 s
+ // of incoming motion and return any remainder on the first quiet frame.
+ const blend=dt>0&&dt<.032?min(1,1/(120*dt)):0;
+ const x=view.dx+view.tailX,y=view.dy+view.tailY;
+ const first=view.firstX!=null;
+ if(first){
+  view.vx=blend?view.firstX/dt:0;view.vy=blend?view.firstY/dt:0;
+  view.firstX=view.firstY=null
+ }
+ if(!x&&!y&&!view.dx&&!view.dy){
+  if(!first)view.vx=view.vy=0;
+  return
+ }
+ // A single scalar delay would let a fast horizontal swipe kick the
+ // vertical axis. Bound each independently to four pixels and one degree.
+ const unit=Math.PI/180/(turnSensitivity(true)*turnZoom());
+ view.tailX=panTail(view.dx,view.tailX,view.vx*dt,blend,min(4,unit));
+ view.tailY=panTail(view.dy,view.tailY,view.vy*dt,blend,min(4,unit/(profile.verticalSense||1)));
+ view.dx=view.dy=0;
+ const sx=x-view.tailX,sy=y-view.tailY;
+ view.vx=blend?view.vx*.25+sx/dt*.75:0;
+ view.vy=blend?view.vy*.25+sy/dt*.75:0;
+ if(sx||sy)lookAround(-sx,-sy)
 }
