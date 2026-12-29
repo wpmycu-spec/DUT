@@ -2841,20 +2841,36 @@ function* assembleLake(B) {
     const drops=new THREE.Points(foamGeo,new THREE.PointsMaterial({
       color:'#e9f6f7',size:.056,transparent:true,opacity:.65,depthWrite:false
     }));
-    drops.frustumCulled=false;
+    // Bound the whole trajectory once so each view can cull the spray independently.
+    const bounds=new THREE.Box3(),corner=new THREE.Vector3();
+    for(const [[x,h,z],w] of flow){
+      bounds.expandByPoint(corner.set(x-w,base,z-.055));
+      bounds.expandByPoint(corner.set(x+w,base+h,z+.055+.437+.43));
+    }
+    foamGeo.boundingSphere=bounds.getBoundingSphere(new THREE.Sphere());
+    foamGeo.boundingSphere.radius+=drops.material.size;
+    const offsets=Float64Array.from({length:48},(_,j)=>.055*sin(j*1.611));
     drops.renderOrder=4;
     B.add(falls);B.add(drops);
+    if(typeof firstFrame!=='undefined'&&firstFrame.anticipate){
+      firstFrame.anticipate(falls);
+      firstFrame.anticipate(drops);
+    }
     B.tick((t,dt,ctx)=>{
       const fade=smooth((103-Math.hypot(ctx.x+391,ctx.z+391))/16);
       falls.visible=drops.visible=!ctx.indoor&&ctx.season!==3&&fade>0;
       if(!falls.visible)return;
       falls.material.opacity=(.65-.39*ctx.night)*fade;
       drops.material.opacity=(.61-.33*ctx.night)*fade;
-      let i=0;
-      for(const [[x,h,z],w] of flow)for(let j=0;j<48;j++){
-        const u=(j*.732+t*2.391)%1;
-        attr.setXYZ(i++,x+w*sin(j*1.37+u*.674),base+(j%3?h-(h-.103)*u*u:.102+.48*u*(1-u)),
-                    z+.055*sin(j*1.611)+(j%3?.58*u:.437+.43*u));
+      // Every lip shares the same 48 phases. Keep the original per-lip vertex order.
+      for(let j=0;j<48;j++){
+        const u=(j*.732+t*2.391)%1,drift=sin(j*1.37+u*.674);
+        const advance=j%3?.58*u:.437+.43*u;
+        for(let i=0;i<flow.length;i++){
+          const [lip,w]=flow[i],h=lip[1];
+          attr.setXYZ(i*48+j,lip[0]+w*drift,base+(j%3?h-(h-.103)*u*u:.102+.48*u*(1-u)),
+                      lip[2]+offsets[j]+advance);
+        }
       }
       attr.needsUpdate=true;
     });
@@ -3665,6 +3681,7 @@ function* assembleLake(B) {
     }));
     glass.name='凌水河西岸 · 玻璃挡风板';
     glass.renderOrder=3;
+    if(typeof firstFrame!=='undefined')firstFrame.anticipate?.(glass);
     B.add(glass);B.tick((t,dt,c)=>{
       const fade=smooth((264-Math.hypot(c.x+483,c.z+526))/34);
       glass.visible=!c.indoor&&fade>0;
@@ -4600,6 +4617,13 @@ function* assembleLake(B) {
           return [rest,dive];
         });
         const circle=Array.from({length:spokes},(_,i)=>[cos(TAU*i/spokes),sin(TAU*i/spokes)]);
+        // Only the spine bends. Ring dimensions and the normal correction are fixed.
+        const profile=Array.from({length:rows+1},(_,n)=>{
+          const v=n/rows;
+          const radius=(chick?.074:.051)+.063*(1-v)**3+.009*v**5;
+          const slope=(.045*v**4-.189*(1-v)**2)/height;
+          return {radius,slope,scale:1/sqrt(1+slope*slope)};
+        });
         group.flex=(t,geom)=>{
           const u=t+group.shift,breath=sin(u*1.91);
           const r=Math.max(0,(cos(.336*u)-.779)/.221),dip=r*r*(3-2*r);
@@ -4609,19 +4633,18 @@ function* assembleLake(B) {
           for(let n=1;n<=rows;n++){
             const [a,b]=arc[n-1],v=n/rows,j=n*3;
             const pitch=mix(a,b,dip)+.047*breath*(1-dip);
-            const yaw=.633*turn*v,length=height/rows;
-            spine[j]=spine[j-3]+length*sin(pitch)*cos(yaw);
+            const yaw=.633*turn*v,length=height/rows,span=length*sin(pitch);
+            spine[j]=spine[j-3]+span*cos(yaw);
             spine[j+1]=spine[j-2]+length*cos(pitch);
-            spine[j+2]=spine[j-1]+length*sin(pitch)*sin(yaw);
+            spine[j+2]=spine[j-1]+span*sin(yaw);
           }
           for(let n=0;n<=rows;n++){
             const a=3*Math.max(n-1,0),b=3*Math.min(n+1,rows),j=n*3;
             let dx=spine[b]-spine[a],dy=spine[b+1]-spine[a+1],dz=spine[b+2]-spine[a+2];
             const length=Math.hypot(dx,dy,dz)||1;
             dx/=length;dy/=length;dz/=length;
-            const m=Math.hypot(dx,dy)||1,v=n/rows;
-            const radius=(chick?.074:.051)+.063*(1-v)**3+.009*v**5;
-            const slope=(.045*v**4-.189*(1-v)**2)/height,scale=1/sqrt(1+slope*slope);
+            const m=Math.hypot(dx,dy)||1;
+            const {radius,slope,scale}=profile[n];
             for(let k=0;k<spokes;k++){
               const [l,u]=circle[k];
               const nx=(l*dy-u*dz*dx)/m,ny=(-l*dx-u*dz*dy)/m,nz=u*m;
@@ -4695,6 +4718,7 @@ function* assembleLake(B) {
       mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
       B.add(mesh);
     }
+    if(typeof firstFrame!=='undefined')firstFrame.anticipate?.(flocks[0].mesh);
     // A translucent crest with both edges fading into the water. The
     // first rows trail the birds. Only active feeding ripples use the tail
     // of the same geometry, so they never require a second draw.
@@ -4749,6 +4773,7 @@ function* assembleLake(B) {
         wakeAttribute.setXYZ(k++,origin.x+s*x,waterY+.014,origin.z+s*z)
       }
     }
+    const pathPoint=new THREE.Vector3(),pathTangent=new THREE.Vector3();
     B.tick((elapsed,dt,ctx)=>{
       const nearby=!ctx.indoor&&Math.abs(ctx.x+364)<175&&Math.abs(ctx.z+344)<182;
       wakes.visible=nearby;
@@ -4766,7 +4791,8 @@ function* assembleLake(B) {
           let x,z,yaw;
           if(channel){
             const u=((phase+.27*sin(elapsed*.558))/channel.length+1)%1;
-            const p=channel.curve.getPointAt(u),v=channel.curve.getTangentAt(u);
+            const curve=channel.curve,param=curve.getUtoTmapping(u);
+            const p=curve.getPoint(param,pathPoint),v=curve.getTangent(param,pathTangent);
             const sway=i*.19*sin(elapsed*.773+i*.61);
             x=p.x-v.z*sway;z=p.z+v.x*sway;
             yaw=Math.atan2(-v.z,v.x);
@@ -4823,7 +4849,7 @@ function* assembleLake(B) {
     const spray=new THREE.Points(geo,new THREE.PointsMaterial({
       color:'#e6f6fc',size:.087,opacity:.67,transparent:true,depthWrite:false
     }));
-    spray.frustumCulled=false; spray.visible=false;
+    spray.visible=false;
     B.add(spray);
     for(const [x,z] of centers) {
       plane.cyl(x,.16,z,.47,.43,.19,'#404a4d',14,'metal');
@@ -4840,18 +4866,25 @@ function* assembleLake(B) {
           rim(k+.16,.412,.268),rim(k,.412,.268)],'#a4a7a2','metal');
       }
     }
+    // Each arc repeats. Its endpoints bound X/Z and its apex bounds Y.
+    const bounds=new THREE.Box3(),corner=new THREE.Vector3();
     const trajectories=Array.from({length:total},(_,i)=>{
       const t=TAU*rnd(), vel=1.19+rnd()*1.05;
-      return [centers[i%centers.length],cos(t)*vel,sin(t)*vel,3.1+rnd()*1.56,rnd()];
+      const [x,z]=centers[i%centers.length],dx=cos(t)*vel,dz=sin(t)*vel;
+      const v=3.1+rnd()*1.56,phase=rnd(),period=(v+Math.sqrt(v*v+4.25))/9.81;
+      bounds.expandByPoint(corner.set(x,waterY+.22+v*v/19.62,z));
+      bounds.expandByPoint(corner.set(x+dx*period,waterY+.22+period*(v-period*4.905),z+dz*period));
+      return {x,z,dx,dz,v,phase,period};
     });
+    geo.boundingSphere=bounds.getBoundingSphere(new THREE.Sphere());
+    geo.boundingSphere.radius+=spray.material.size;
     B.tick((t,dt,ctx)=>{
       const fade=smooth((137-Math.hypot(ctx.x+352,ctx.z+333))/19);
       spray.visible=!ctx.indoor&&ctx.season!==3&&fade>0;
       if(!spray.visible) return;
       spray.material.opacity=(.63-.43*ctx.night)*fade;
       for(let i=0;i<total;i++) {
-        const [[x,z],dx,dz,v,phase]=trajectories[i];
-        const period=(v+Math.sqrt(v*v+4.25))/9.81, u=(t+phase)%period;
+        const {x,z,dx,dz,v,phase,period}=trajectories[i],u=(t+phase)%period;
         buffer.setXYZ(i,x+dx*u,waterY+.22+u*(v-u*4.905),z+dz*u);
       }
       buffer.needsUpdate=true;

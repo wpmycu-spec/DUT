@@ -267,6 +267,8 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
   ],3));
   bead.setIndex([0,2,3,0,3,4,0,4,5,0,5,2, 1,3,2,1,4,3,1,5,4,1,2,5]);
   const empty=new T.BufferGeometry(),sections=new Map();
+  if(!staff&&!preview&&typeof firstFrame!=='undefined')
+    firstFrame.anticipate(new T.SkinnedMesh(empty,material));
   let starShape;
   const templates=new Map(),painted=new Map(),cacheColors=new Map();
   function rgb(hex){
@@ -647,7 +649,7 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
         return lerp(a[j+2],b[j+2],t)+f*(a[j+3]-a[j+2])+(d-f*a[1])/b[1]*(b[j+3]-b[j+2]);
       }
       const surface=carved?studentHead(face).surface:uniformSurface;
-      function skinTone(u,y,z,jawline){
+      function skinTone(u,y,z,jawline,paint,i){
         const warmth=spot((u-.123)/.073,(y+.067+.16*(.1-u))/.032);
         const nose=spot(u/.028,(y+apex)/.016),orbit=spot((u-.096)/.063,(y+.006)/.021);
         const light=smooth((z-.038)/.093);
@@ -658,17 +660,30 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
         const glow=.132*spot(u/.012,(y+apex-.003)/.007)+.057*spot(u/.014,(y+.048)/.031)
           +.092*spot((u-.126)/.039,(y+.052)/.012)+.043*spot(u/.039,(y+.162)/.009);
         finish[finish.length-1]=Math.round(255*light*clamp(glow*6.5+.055*spot(u/.037,(y+.036)/.042)));
-        const flush=(staff?.17:rosy?.79:masculine?.23:.48)*warmth+.28*nose+(masculine?.039:.192)*orbit;
-        glaze(skin,blush,light*flush+.053*jawline,1.021+light*(glow-shade)-.14*jawline-.058*(1-light));
+        const gain=1.021+light*(glow-shade)-.14*jawline-.058*(1-light);
+        if(paint){
+          const orbitTint=(masculine?.039:.192)*orbit;
+          paint.mix[i]=light*((masculine?.23:.48)*warmth+.28*nose+orbitTint)+.053*jawline;
+          paint.mix[i+1]=light*(.79*warmth+.28*nose+orbitTint)+.053*jawline;
+          paint.mix[i+2]=gain;
+          paint.shine[i/3]=finish[finish.length-1];
+        }else{
+          const flush=(staff?.17:rosy?.79:masculine?.23:.48)*warmth+.28*nose+(masculine?.039:.192)*orbit;
+          glaze(skin,blush,light*flush+.053*jawline,gain);
+        }
       }
       if(carved){
         const mesh=studentHead(face),{p,tri,ear}=mesh,start=cheekStart/3;
+        // Four fixed head shapes share lighting across complexions. Keep
+        // both blush strengths in double precision until the final glaze.
+        const cached=mesh.paint,paint=cached||{mix:new Float64Array(p.length),shine:new Uint8Array(p.length/3)};
         collar={mesh,start,weights:[]};
         for(let i=0;i<p.length;i+=3){
           const x=p[i],u=abs(x),y=p[i+1],z=p[i+2];
           point(head,x,y,z,skin);
-          const roll=smooth((-y-.056)/.14)*smooth((.206-z)/.173);
-          skinTone(u,y,z,roll);
+          if(!cached)skinTone(u,y,z,smooth((-y-.056)/.14)*smooth((.206-z)/.173),paint,i);
+          finish[finish.length-1]=paint.shine[i/3];
+          glaze(skin,blush,paint.mix[rosy?i+1:i],paint.mix[i+2]);
           if(i>=3*ear[0]&&i<3*ear[1]){
             // The source ear UVs resolve the folds much more precisely
             // than a generic circular shadow. Tint the relief with the
@@ -677,6 +692,7 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
             glaze(skin,skinShadow,.058+.831*shade,1.049-.318*shade);
           }
         }
+        if(!cached)mesh.paint=paint;
         for(const [i,d,w] of mesh.neck){
           K[start+i]=neckRoot;collar.weights.push([start+i,w]);
           glaze(skin,skinShadow,.78-.107*d,.717+.039*d,3*(start+i));
@@ -4584,6 +4600,7 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
       polygonOffset:true,polygonOffsetFactor:-1,polygonOffsetUnits:-2}),150);
   shadows.name='同学脚下的影子';shadows.count=0;shadows.frustumCulled=false;
   shadows.instanceMatrix.setUsage(T.DynamicDrawUsage);students.add(shadows);
+  if(!staff&&!preview&&typeof firstFrame!=='undefined')firstFrame.anticipate(shadows);
   const shadowMatrix=new T.Matrix4(),shadowScale=V(),shadowAngle=new T.Euler();
   function mark(x,y,z,yaw,w,d,pitch=0){
     shadowMatrix.makeRotationFromEuler(shadowAngle.set(pitch,yaw,0,'YXZ')).scale(shadowScale.set(w,1,d)).setPosition(x,y+.017,z);
@@ -4600,10 +4617,36 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
   // In the rest pose every joint is at the origin. The inverse matrices
   // stay constant across all figures, but the bones and poses are private.
   const bindPose=joints.map(()=>new T.Matrix4());
+  // A reflection and the street view can draw the very same pose. Three
+  // counts them as separate renders. Propagate the rig once per pose and
+  // honour explicit scene/parent updates even between simulation steps.
+  let serial=0,propagated=-1,revision=0;
+  if(!staff&&!preview){
+    const propagate=students.updateMatrixWorld;
+    students.updateMatrixWorld=function(force){
+      if(!force&&!this.matrixWorldNeedsUpdate&&propagated===serial)return;
+      propagate.call(this,force);
+      propagated=serial;revision++;
+    };
+  }
+  function updateBones(){
+    if(this.poseRevision===revision)return;
+    // Each inverse bind matrix is identity. Copy the current world matrices
+    // directly into Three's live buffer, which may have grown for a texture.
+    const {bones,boneMatrices,boneTexture}=this;
+    for(let i=0;i<bones.length;i++)bones[i].matrixWorld.toArray(boneMatrices,i*16);
+    if(boneTexture)boneTexture.needsUpdate=true;
+    this.poseRevision=revision;
+  }
+  function makeSkeleton(rig){
+    const skeleton=new T.Skeleton(rig,bindPose.slice(0,rig.length));
+    if(!staff&&!preview)skeleton.update=updateBones;
+    return skeleton;
+  }
   function newActor(){
     const obj=new T.Group(),rig=joints.slice(0,baseBones).map(label=>{const b=new T.Bone();b.name=label;return b});
     for(let i=0;i<baseBones;i++)(parents[i]<0?obj:rig[parents[i]]).add(rig[i]);
-    const skeleton=new T.Skeleton(rig,bindPose.slice(0,baseBones)),meshes=Object.create(null);
+    const skeleton=makeSkeleton(rig),meshes=Object.create(null);
     if(!staff)for(const a of limbs){
       rig[a.upper].scale.set(.837,1,.837);
       rig[a.lower].scale.set(.827,1,.827);
@@ -4650,7 +4693,7 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
       (parents[k]<0?s.obj:rig[parents[k]]).add(bone);
     }
     s.skeleton.dispose();
-    s.skeleton=new T.Skeleton(rig,bindPose.slice());
+    s.skeleton=makeSkeleton(rig);
     for(const mesh of Object.values(s.meshes))mesh.skeleton=s.skeleton;
   }
   const aim=V();
@@ -5573,7 +5616,6 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
   // A bounded pool keeps reconnects inexpensive. IDs remain opaque; no labels
   // or user-entered strings are ever rendered by these meshes.
   const active=new Map(),pool=[],seen=new Set(),closest=[];
-  let serial=0;
   function update(players,t=0,dt=.016667){
     ++serial;seen.clear();shadows.count=0;
     dt=clamp(Number.isFinite(dt)?dt:.016667,0,.111);

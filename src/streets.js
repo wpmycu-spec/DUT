@@ -2070,7 +2070,9 @@ function beichenPaintedFence(p,uv,idx){
   col+=localLight(vP,n,normalize(d),paint,length(d),.067);
   gl_FragColor=vec4(air(col,vP),1.);
  }`);
- staticItem(new T.Mesh(flatGeom(p,null,null,uv,idx),mat))
+ const mesh=new T.Mesh(flatGeom(p,null,null,uv,idx),mat);
+ staticItem(mesh);
+ if(typeof firstFrame!=='undefined')firstFrame.anticipate(mesh)
 }
 
 // East of Dongshan 5, the later photo shows a clear sky above the red

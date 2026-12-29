@@ -489,6 +489,7 @@ function* libraryCourts(B) {
     const glazingRoof=new THREE.Mesh(new THREE.PlaneGeometry(span,span),
       new THREE.MeshLambertMaterial({color:0x6186a3,transparent:true,opacity:.523,depthWrite:false,side:THREE.DoubleSide}));
     glazingRoof.rotation.x=-PI/2;
+    if(typeof firstFrame!=='undefined')firstFrame.anticipate(glazingRoof);
     glazingRoof.position.y=.076;
     roof.add(glazingRoof);
     const steelGrey='#889397', aluminium='#d4d9d4';

@@ -135,6 +135,10 @@ const campusSecrets=(()=>{
  }
  // Folded faces share one tiny vertex-colour mesh. Keeping the creases
  // separate gives the paper and the fan-shaped leaves their own highlights.
+ let paper;
+ function paperMaterial(){
+  return paper??=new T.MeshLambertMaterial({vertexColors:true,side:T.DoubleSide})
+ }
  function folds(){
   const positions=[],colours=[];
   function face(col,...a){
@@ -148,7 +152,7 @@ const campusSecrets=(()=>{
    g.setAttribute('position',new T.Float32BufferAttribute(positions,3));
    g.setAttribute('color',new T.Float32BufferAttribute(colours,3));
    g.computeVertexNormals();
-   const material=new T.MeshLambertMaterial({vertexColors:true,side:T.DoubleSide});
+   const material=paperMaterial();
    const m=count?new T.InstancedMesh(g,material,count):new T.Mesh(g,material);
    m.visible=false;m.name=name;B.add(m);return m
   }
@@ -271,5 +275,5 @@ const campusSecrets=(()=>{
    leaves??=ginkgoWings();leaves.step(p,dt,active)
   }else if(leaves)leaves.hide()
  }
- return {cover,tick,ground,shoe,pause}
+ return {cover,tick,ground,shoe,pause,paperMaterial}
 })();

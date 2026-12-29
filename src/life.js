@@ -198,6 +198,7 @@ function buildLife(B) {
     return batch('遮阳伞',g,36,new T.MeshLambertMaterial({side:T.DoubleSide,vertexColors:true}));
   }
   const parasol=canopy(),umbrellas=[0xd6e1e7,0x7ea4a8,0xdcb1a8,0x48556a,0xf3ecde,0xe0ab49];
+  if(typeof firstFrame!=='undefined')firstFrame.anticipate(parasol);
   const colorMap=new Map();
   function tint(hex){
     let c=colorMap.get(hex);
@@ -222,15 +223,42 @@ function buildLife(B) {
     if(pool.instanceColor)pool.setColorAt(i,tint(c));
     pool.count++;
   }
+  // The instance transform is affine. Write the three spatial rows
+  // directly, skipping the general 4x4 product and a second matrix copy.
+  function place(pool,parent,x,y,z,w,h,d,c,a) {
+    const j=pool.count;
+    if(j>=pool.instanceMatrix.count)return;
+    const p=parent.elements,m=pool.instanceMatrix.array,i=j*16;
+    if(a){
+      for(let k=0;k<3;k++){
+        m[i+k]=p[k]*a[0]+p[4+k]*a[1]+p[8+k]*a[2];
+        m[i+4+k]=p[k]*a[4]+p[4+k]*a[5]+p[8+k]*a[6];
+        m[i+8+k]=p[k]*a[8]+p[4+k]*a[9]+p[8+k]*a[10];
+      }
+    }else{
+      for(let k=0;k<3;k++){
+        m[i+k]=p[k]*w;m[i+4+k]=p[4+k]*h;m[i+8+k]=p[8+k]*d;
+      }
+    }
+    for(let k=0;k<3;k++)m[i+12+k]=p[k]*x+p[4+k]*y+p[8+k]*z+p[12+k];
+    m[i+3]=m[i+7]=m[i+11]=0;m[i+15]=1;
+    if(pool.instanceColor)pool.setColorAt(j,tint(c));
+    pool.count++;
+  }
   function part(pool,parent,x,y,z,w,h,d,c,rx=0,ry=0,rz=0) {
-    if(rx||ry||rz)child.makeRotationFromEuler(euler.set(rx,ry,rz,'YXZ')).scale(scale.set(w,h,d));
-    else child.makeScale(w,h,d);
-    child.setPosition(x,y,z);
-    emit(pool,hand.multiplyMatrices(parent,child),c);
+    const a=rx||ry||rz?child.makeRotationFromEuler(euler.set(rx,ry,rz,'YXZ')).scale(scale.set(w,h,d)).elements:null;
+    place(pool,parent,x,y,z,w,h,d,c,a);
   }
   function link(pool,parent,x1,y1,z1,x2,y2,z2,w,d,c,gap=0) {
     const x=x2-x1,y=y2-y1,z=z2-z1,k=sqrt(y*y+z*z),l=sqrt(k*k+x*x);
-    part(pool,parent,x1+x*.5,y1+y*.5,z1+z*.5,w,l+gap,d,c,atan2(z,y),0,-atan2(x,k));
+    // For YXZ with no yaw, the two normalized projections give the
+    // pitch and roll basis directly. Retain the original pole convention.
+    if(!k)return part(pool,parent,x1+x*.5,y1+y*.5,z1+z*.5,w,l+gap,d,c,atan2(z,y),0,-atan2(x,k));
+    const a=child.elements,cx=y/k,sx=z/k,cz=k/l,sz=-x/l,h=l+gap;
+    a[0]=cz*w;a[1]=cx*sz*w;a[2]=sx*sz*w;
+    a[4]=-sz*h;a[5]=cx*cz*h;a[6]=sx*cz*h;
+    a[8]=0;a[9]=-sx*d;a[10]=cx*d;
+    place(pool,parent,x1+x*.5,y1+y*.5,z1+z*.5,w,h,d,c,a);
   }
   // Soft contact shadows under the soles and tyres; no external textures.
   const n=48,mask=new Uint8Array(n*n*4);
@@ -313,6 +341,7 @@ function buildLife(B) {
       }
     `);
   };
+  if(typeof firstFrame!=='undefined')firstFrame.anticipate(shade);
   const projectionPlane=new T.Matrix4(),casterA=new T.Vector3(),casterB=new T.Vector3(),grip=new T.Vector3();
   function castSun(plane,run){
     // Painted crosswalks and lane separators sit 32 and 64 mm above ground.

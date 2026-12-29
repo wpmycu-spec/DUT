@@ -1438,6 +1438,11 @@ function buildTraffic(B,familyCar,shuttle,palette,parkedRows){
     mesh.setColorAt(0,new T.Color());
     mesh.instanceColor.setUsage(T.DynamicDrawUsage);
   }
+  // Parked and moving vehicles share a program with instance colours.
+  if(typeof firstFrame!=='undefined'){
+    firstFrame.anticipate(bodies[0]);
+    firstFrame.anticipate(shadow);
+  }
   // The camera packs visible cars into a short prefix. Compare what
   // actually reaches the GPU, even if a cut swapped the car in a slot.
   function writeSlot(attr,i,values){
