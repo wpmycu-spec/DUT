@@ -69,9 +69,36 @@ Builder.prototype.box=function(x,y,z,w,h,d,c,a,m){
   return originalBox.apply(this,arguments);
 };
 buildLake(B);
+const {scene,ticks}=vm.runInContext('({scene,ticks})',context);
+const beforeAvenue=ticks.length;
 buildAvenue(B);
 Builder.prototype.beam=originalBeam;
 Builder.prototype.box=originalBox;
+
+// The two climbing-rose runs keep their colour throughout the year.
+{
+  const groups=['蔷薇花墙','蔷薇复叶','花墙薄雪'].map(name=>scene.getObjectByName('修远路 · '+name));
+  assert(groups.every(Boolean),'花墙组成缺失');
+  const [flowers,leaves,snow]=groups;
+  assert(flowers.count>0&&leaves.count>0);
+  const cover=snow.geometry;
+  assert(cover.attributes.position.array.every(Number.isFinite));
+  assert(cover.index.count>0&&cover.index.count<30000,'积雪细节超出预算');
+  const update=(season,x=-405,indoor='')=>{
+    for(const tick of ticks.slice(beforeAvenue))tick(0,.016,{season,x,z:-447,indoor});
+    return groups.map(g=>g.visible);
+  };
+  for(const season of [3,0,1,2,3]){
+    assert.deepEqual(update(season),[true,true,season===3]);
+    assert.equal(snow.geometry,cover);
+    const near=flowers.geometry;
+    assert.deepEqual(update(season,-465),[true,true,false]);
+    assert.notEqual(near,flowers.geometry);
+    assert.deepEqual(update(season,-590),[false,false,false]);
+    assert.deepEqual(update(season,-405,'five'),[false,false,false]);
+  }
+  console.log('彩虹桥北侧四季花墙',flowers.count,'朵，冬季薄雪',cover.index.count/3,'个三角面');
+}
 
 // The photos place the lookout west of the naval school. Check the
 // seated camera in the game, not just the approximate map anchor.
@@ -226,6 +253,15 @@ const bothWays=(label,path,offsets)=>{
   }
 };
 bothWays('桥面',site.coords([[-48,0],[48,0]]),[0,3.6,-3.6,4.72,-4.72,5.13,-5.13,5.46,-5.46]);
+// Probe the granite joints at student walking width on both approaches.
+for(const end of [-1,1])for(const side of [-1,1]){
+  const points=site.coords([[42.6*end,5.1*side],[(end>0?44.52:45.88)*end,5.1*side]]);
+  let peak=0;
+  for(const offset of [-.44,0,.44])for(const path of [points,[...points].reverse()]){
+    peak=max(peak,walk('桥头石材接缝',path,offset,{stride:.025,radius:.335,limit:.05}));
+  }
+  console.log('桥头',end>0?'东':'西',side>0?'南':'北','最大相邻高差',(peak*100).toFixed(2),'厘米');
+}
 const towpaths=groundPaint.filter(({p,type,w})=>w===3.55&&type==='path'&&
   p.some(([x,z])=>hypot(x-site.x,z-site.z)<15.08));
 assert.equal(towpaths.length,2,'两岸应各有一条桥下步行道');

@@ -1385,7 +1385,19 @@ function* assembleLake(B) {
             f.beam([x,h+.159,z],[x,h+1.239,z+d*.022],terminal?.173:.117,terminal?.17:.144,railPale,'metal');
             f.box(x,h+.176,z,terminal?.274:.212,.099,.204,'#989f9e',0,'metal');
             f.box(x,h+.169,z,terminal?.3:.239,.018,.228,'#656864',0,'metal');
-            if(terminal)f.box(x,h+1.268,z,.206,.119,.172,'#f1f2ef',0,'metal');
+            if(terminal){
+              f.box(x,h+1.268,z,.206,.119,.172,'#f1f2ef',0,'metal');
+              // The cast cap overhangs the return; recess the joint and
+              // slope its top towards the water instead of a flat cut.
+              f.box(x,h+1.196,z,.183,.026,.186,'#899396',0,'metal');
+              const rim=(k,l,t)=>[x+k*(.112-t*.038),h+1.327+t*.027,z+l*(.096-t*.032)];
+              for(const s of sides){
+                f.face([rim(s,-1,0),rim(s,1,0),rim(s,1,1),rim(s,-1,1)],railPale,'metal');
+                f.face([rim(-1,s,0),rim(1,s,0),rim(1,s,1),rim(-1,s,1)],railPale,'metal');
+                f.box(x+s*.116,h+.239,z,.035,.031,.041,'#717979',0,'metal');
+              }
+              f.face([rim(-1,-1,1),rim(1,-1,1),rim(1,1,1),rim(-1,1,1)],'#e9ece8','metal');
+            }
           };
           post(a,u);
           if(i===N-1)post(b,v);
@@ -1424,29 +1436,48 @@ function* assembleLake(B) {
         f.deck(a+(b-a)*t,0,(b-a)/6+.015,12.69,u+(v-u)*t);
       }
     }
-    // Flush granite dropped kerbs on the plaza side of the west abutment.
-    // The DEM follows the driving lane at this junction. Without a ramp the
-    // last full-width step of each sidewalk drops almost 21 cm to the path.
-    for(const d of sides){
-      const along=t=>-half-2.66*t;
-      const vertex=(t,z,up=0)=>[along(t),(1-t)*(western+.102+up)+
-        t*(f.g(along(t),d*z)+.013),d*z];
-      for(let j=0;j<10;j++){
-        const a=j/10,b=(j+1)/10,t=(a+b)*.5;
-        for(const [v,w,h,c] of [[4.1,4.307,.043,'#d2caba'],[4.307,5.907,0,j%2?'#b99d8d':'#b59c8c'],
+    // The west apron drops to grade; the east end meets the raised
+    // sidewalk over the retaining wall. Match avenue.js's 0.84% crossfall
+    // there instead of following the lake bank below it.
+    for(const end of sides)for(const d of sides){
+      const east=end>0,length=east?1.36:2.66,count=east?6:10;
+      const along=t=>end*(half+length*t);
+      const approach=z=>{
+        const x=along(1),ground=f.g(x,d*z);
+        if(!east)return ground+.013;
+        return (d>0?Math.max(ground,f.g(x,0)-.0084*z):ground)+.15;
+      };
+      const vertex=(t,z,up=0)=>[along(t),(1-t)*((east?eastern:western)+.102+up)+
+        t*approach(z),d*z];
+      for(let j=0;j<count;j++){
+        const a=j/count,b=(j+1)/count,t=(a+b)*.5;
+        for(const [v,w,h,c] of [[4.1,4.307,.043,'#d2caba'],[4.307,5.907,0,'#81736a'],
                                 [5.907,6.317,.06,'#cec7b9']]){
-          f.face([vertex(a,v,h),vertex(a,w,h),vertex(b,w,h),vertex(b,v,h)],c,'lawn');
+          f.face([vertex(a,v,h),vertex(a,w,h),vertex(b,w,h),vertex(b,v,h)],c,h?'lawn':'flat');
         }
         for(const [v,h] of [[4.1,.043],[4.307,.043],[5.907,.06],[6.317,.06]]){
           const outer=v===4.1||v===6.317;
-          const toe=t=>outer?[along(t),f.g(along(t),v*d)-.048,v*d]:vertex(t,v);
+          const toe=t=>outer?[along(t),east?vertex(t,v)[1]-.209:f.g(along(t),v*d)-.048,v*d]:vertex(t,v);
           // At the end of the ramp both inner edges meet in a single point.
           const edge=[vertex(a,v,h),vertex(b,v,h)];
-          if(outer||j<9)edge.push(toe(b));
+          if(outer||j<count-1)edge.push(toe(b));
           f.face([...edge,toe(a)],'#a29e94','stone');
         }
-        f.step(along(t),d*5.218,.289,2.197,vertex(t,5.218)[1]+.008);
-        for(const u of [4.702,5.102,5.502])f.beam(vertex(a,u,.004),vertex(b,u,.004),.014,.01,'#857467','flat');
+        f.step(along(t),d*5.218,length/count+.023,2.197,vertex(t,5.218)[1]+.008);
+      }
+      // Continue the four courses at the bridge module. Leave the bedding
+      // visible in the narrow joints and taper the edge of the last slab.
+      const rows=count/2;
+      for(let j=0;j<rows;j++)for(let k=0;k<4;k++){
+        const a=j/rows+.004/length,b=(j+1)/rows-.004/length;
+        const v=4.31+k*.4,w=v+.394;
+        const p=(t,z)=>{const q=vertex(t,z);q[1]+=.006;return q};
+        f.face([p(a,v),p(a,w),p(b,w),p(b,v)],granite[(j*3+k+2+d)%granite.length],'lawn');
+      }
+      // A recessed strip and two steel edges turn across the footway.
+      for(const [a,b,c] of [[-.065,-.041,'#aaa9a1'],[-.041,.006,'#433f3b'],[.006,.029,'#96968f']]){
+        const point=(u,z)=>[along(u/length),u<0?level(along(u/length))+.112:vertex(u/length,z)[1]+.012,d*z];
+        f.face([point(a,4.307),point(a,5.907),point(b,5.907),point(b,4.307)],c,'metal');
       }
     }
     // A modular black and yellow speed cushion sits just before each rise.
