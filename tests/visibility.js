@@ -334,6 +334,33 @@ window.inspectShore=()=>{
    if(data[i+1]>90)leaves++;
   }
   if(!leaves||leaves>=opaque||opaque===width*height)throw Error('Expected both buildings and trees on shore');
+  // Independent column-by-column reference. The real pass now advances
+  // in range order and writes packed words. Verify all four channels,
+  // including the open gaps between the pavement and the leaves.
+  const occ=uniforms.uOcc.value.image,rows=height/2;
+  const ref=new Uint8Array(rows*width*4),eye=camera.position;
+  const above=max(.16,eye.y-state.x);
+  for(let i=0;i<width;i++){
+   const angle=(i+.5)*TAU/width;
+   const dx=cos(angle)*occ.width/2560,dz=-sin(angle)*occ.height/2200;
+   for(let d=262;d>5;d-=d>125?4.19:2.48){
+    const x=floor((eye.x+1500)*occ.width/2560+d*dx),z=floor((840-eye.z)*occ.height/2200+d*dz);
+    if(x<0||x>=occ.width||z<0||z>=occ.height)continue;
+    const k=4*(z*occ.width+x),ground=(occ.data[k+3]-64)/3-state.x;
+    const tree=occ.data[k+1]/7,roof=occ.data[k]>5?occ.data[k]/2.7:0;
+    if(ground<.38&&!tree&&!roof)continue;
+    const hue=roof?occ.data[k+2]:0;
+    const row=h=>round(sqrt((above+max(0,h))*(rows*rows/.64/d)));
+    const stop=min(rows,row(ground+max(tree,roof)));
+    for(let j=row(0);j<stop;j++){
+     const leaf=tree&&j>=row(ground+tree*.28);
+     if(!leaf&&!roof&&j>=row(ground))continue;
+     ref.set(leaf?[119+tree*2,255,0,213]:[roof?135+hue%37:98,0,hue,238],4*(j*width+i))
+    }
+   }
+  }
+  const start=(1-a)*ref.length;
+  if(!ref.every((value,i)=>value===data[start+i]))throw Error('Packed shoreline changed colour or coverage');
   for(const key of ['reflections','conserve']){
    visualOptions[key]=!visualOptions[key];view();
    if(state.x> -1e3||state.z!==0||map.version!==v+1)throw Error('Unneeded shore '+key);
@@ -341,7 +368,7 @@ window.inspectShore=()=>{
   }
   quality=1;view();
   if(state.x> -1e3||state.z!==0||map.version!==v+1)throw Error('Duplicate high-quality mirror');
-  return {width,height,opaque,leaves}
+  return {width,height,opaque,leaves,checked:ref.length}
  }finally{
   quality=saved.quality;indoor=saved.indoor;elapsed=saved.elapsed;
   Object.assign(visualOptions,saved.options);camera.copy(saved.cam);

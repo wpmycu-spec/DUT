@@ -137,6 +137,27 @@ EXERCISE = r"""
   jumps=max(jumps,changed);prior=frame
  }
  check(!jumps,'lens boundary '+JSON.stringify({peak,jumps}));
+ // An identical white patch is either on a building or at sky depth.
+ // Keep the shadow texture black to isolate optical flare from real
+ // scattering along the ray. A hidden sun must leave bloom unchanged.
+ wall.material.dispose();
+ wall.material=new T.ShaderMaterial({
+  vertexShader:'void main(){gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
+  fragmentShader:'void main(){float r=length(gl_FragCoord.xy-vec2(160.,118.));gl_FragColor=vec4(vec3(r<6.?1.:.28),1.);}'
+ });
+ uniforms.uSunMatrix.value.makeScale(.01,.01,.01);
+ const off=skim(2),roof=skim(0);
+ check(off.every((v,i)=>roof[i]===v),'radial light through an opaque roof '+JSON.stringify(delta(off,roof,320,180)));
+ const opticalDraws=renderer.info.render.calls;
+ wall.material.depthWrite=false;
+ const sunlit=skim(0),sunOff=skim(2);
+ const disc=delta(sunOff,sunlit,320,180);
+ check(disc.lit>180&&disc.count===0,'open disc did not scatter '+JSON.stringify(disc));
+ wall.material.depthWrite=true;
+ check(renderer.info.render.calls===opticalDraws,'extra flare draw');
+ const occluded=skim(0);
+ uniforms.uSunMatrix.value.makeScale(.1,.1,.1);
+ check(occluded.every((v,i)=>roof[i]===v),'occluded disc residue');
  wall.material.dispose();wall.material=material;box.visible=true;
  uniforms.uWeather.value.y=1;uniforms.uSun.value.set(0,1,0);
  // One amber lamp against a uniform wall. No bright material or sprite
@@ -220,7 +241,7 @@ EXERCISE = r"""
  gl.blitFramebuffer=()=>{attempts++;throw Error('unsupported format')};
  const fallback=image();gl.blitFramebuffer=original;image();
  check(attempts===1&&campusLens.active&&fallback.every((v,i)=>v===expected[i]),'colour fallback');
- return {samples:gl.getParameter(gl.SAMPLES),measured,motion,rays,far,edge:{peak,jumps},pool};
+ return {samples:gl.getParameter(gl.SAMPLES),measured,motion,rays,far,disc,edge:{peak,jumps},pool};
 """
 
 

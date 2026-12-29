@@ -217,11 +217,20 @@ async function maskTex(canvas,channel,aniso,checkpoint){
 // the decoded source lets Three recreate the texture after context loss.
 reg('uCloud',null);
 const cloudFlow=reg('uFlow',new T.Vector4(1,0,0,1)).value;
+const paneMip=reg('uPaneMip',1.88);
 let cloudBearing=0;
 function cloudDrift(){
  // Limit angular drift so the baked bright edges remain on the sun side.
  const a=cloudBearing+.156*sin(elapsed*.00335);
- cloudFlow.x=cos(a);cloudFlow.y=sin(a)
+ cloudFlow.x=cos(a);cloudFlow.y=sin(a);
+ // At the centre of a perspective image a pixel subtends 2/(h*f).
+ // The half-width of the cloud projection cancels that factor of two.
+ // Use the actual backing store, including dynamic scaling and photos.
+ const size=uniforms.uCloud.value?.image?.width;
+ if(size&&screenCanvas.height){
+  const focal=screenCanvas.height*camera.projectionMatrix.elements[5];
+  paneMip.value=1.88+Math.log2(size*(1-.167*uniforms.uBlueHour.value)/max(1,focal))
+ }
 }
 async function prepareSky(){
  if(typeof CAMPUS_SKY==='undefined')return;
@@ -313,19 +322,27 @@ function diffuseLight(){
  const open=1-night*.315,clear=(1-night)*(1-cloud);
  const direct=(.957+.224*dusk)*(1-.858*night)*(1-.42*u.uBlueHour.value);
  const low=(1-u.uSun.value.y)*clear;
+ // Open shade receives a larger share of the blue vault than a soffit
+ // does. Project the difference once, alongside the original light cues.
+ // Keep the snowy ground reflector and the blue-hour gate independent.
+ const dry=clear*(season===3?.23:1);
+ const keyLight=clear*(1-u.uBlueHour.value);
  for(let i=0;i<3;i++){
   const sky=u.uAmbient.value.getComponent(i),ground=u.uGround.value.getComponent(i);
   const sun=u.uDirect.value.getComponent(i),horizon=u.uHorizon.value.getComponent(i);
-  const floor=(.194+.806*mix(ground,sky,.24))*(.389+.036*cloud)*open*(1+.117*snow)+.043*sun*clear;
-  const wall=(.194+.806*mix(ground,sky,.62))*(.536+.028*cloud+.023*night)*open*(1+.18*snow);
-  const top=(.194+.806*sky)*.711*open*(1+.275*snow);
-  fill[i]=wall;
+  const vault=i===0?-.076:i===1?.009:.108;
+  const returnLight=i===0?.081:i===1?.043:.014;
+  const floor=(.194+.806*mix(ground,sky,.24))*(.389+.036*cloud)*open*(1+.117*snow)+sun*(.043*clear+returnLight*dry);
+  const wall=(.194+.806*mix(ground,sky,.65))*(.536+.028*cloud+.023*night)*open*(1+.18*snow);
+  const top=(.194+.806*sky)*.711*open*(1+.275*snow)*(1+vault*dry*.81);
+  const side=wall*(1+vault*dry*.67)+(.014+.021*cloud)*night*sky;
+  fill[i]=side;
   fill[i+3]=.5*(top-floor);
-  fill[i+6]=.5*(top+floor)-wall;
+  fill[i+6]=.5*(top+floor)-side;
   // Direct energy, diffuse return from a sunlit path behind the eye,
   // and a softer return from the band of sky just above the sun.
-  key[i]=(sun*direct)**2;
-  key[i+3]=(.032*ground+.059*sun)*clear;
+  key[i]=(sun*direct*(1+(.042-.029*i)*keyLight))**2;
+  key[i+3]=(.032*ground+.059*sun)*clear+returnLight*dry*ground;
   key[i+6]=horizon*low*(.027+.066*dusk)
  }
 }
@@ -452,6 +469,7 @@ float directShadow(vec3 p,vec3 n){
 }
 uniform vec4 uFlow;
 uniform sampler2D uCloud;
+uniform float uPaneMip;
 vec2 skyUV(vec3 ray);
 // Project the same sky that the player sees onto a high cloud deck.
 // Its low-frequency optical depth gives a broad penumbra that crosses
@@ -483,7 +501,7 @@ vec3 illuminate(vec3 c,vec3 n,vec3 p,float sh,float ao){
   // In the penumbra the sky is the principal light. Keep the return
   // from the ground warmer under a soffit than on horizontal paving.
   float cool=clear*up*(1.-min(exposure*2.,1.));
-  amb*=vec3(1.)+vec3(-.096,.002,.091)*cool;
+  amb*=vec3(1.)+vec3(-.052,.002,.044)*cool;
  }
  return c*sqrt(max(vec3(0.),amb*amb*(ao*ao)+uSunFill[0]*exposure));
 }
@@ -495,7 +513,12 @@ vec3 air(vec3 col,vec3 p){
  if(uIndoor>.5)return col;
  vec3 v=p-cameraPosition;
  float r=length(v);
- float ds=clamp(dot(v/max(r,.001),uSun),0.,1.);
+ float ds=clamp(dot(v,uSun)/max(r,.001),0.,1.);
+ float elevation=abs(v.y)/max(1.,r);
+ // The water material already applies air between the player and the
+ // ripple. On the mirrored view only integrate from that intersection
+ // to the far bank. The clip plane sits 4 cm below the water.
+ if(uReflection>.5)r*=clamp((p.y-uClip-.04)/max(.001,v.y),.0,1.);
  float sun=ds*ds;sun=sun*sun*ds;
  float sunset=uEvening*(1.-uNight*.52);
  float haze=1.-exp(-max(0.,r-6.)*(.00112+.00046*smoothstep(70.,670.,r)+.00076*uNight+.00037*uEvening+.00072*sun));
@@ -506,22 +529,29 @@ vec3 air(vec3 col,vec3 p){
  haze+=uWeather.y*(1.-haze)*smoothstep(6.,350.,r)*.53;
  vec3 clouds=mix(uHaze,uHorizon,.20+.47*sun);
  clouds+=vec3(.061,.007,-.048)*sunset*sun;
+ // At eye level the first row of trees and the distant bank see very
+ // different paths through the air. Backscatter cools the shaded side
+ // of the avenue, while forward scatter follows the actual sun.
+ float level=1.-smoothstep(.02,.267,elevation);
+ float layer=level*smoothstep(13.,154.,r)*(1.-smoothstep(205.,663.,r));
+ float dry=(1.-uWeather.y)*(1.-uBlueHour);
+ float glint=sunset*sun*dry;
+ haze+=(1.-haze)*layer*(.073*clearDay+.062*glint+.105*uNight*dry);
+ clouds+=vec3(.085,.029,-.027)*glint+vec3(-.112,-.031,.058)*(1.-ds)*clearDay;
  // A denser layer near eye level separates successive tree lines.
  // Roofs seen above it and the near bank keep their local contrast.
  if(uFineLight>.5){
-  float low=1.-smoothstep(.016,.219,abs(v.y)/max(1.,r));
-  float depth=smoothstep(25.,193.,r);
-  float dust=low*sunset*(1.-uWeather.y)*sun;
-  float drift=.077*clearDay*low*(1.-smoothstep(190.,560.,r));
-  haze*=1.-.17*(1.-low)*(1.-uWeather.y);
-  haze+=(1.-haze)*depth*(.401*dust+drift);
-  clouds+=vec3(.407,.192,.047)*dust;
+  float depth=smoothstep(52.,225.,r);
+  float dust=level*sunset*(1.-uWeather.y)*sun;
+  haze*=1.-.17*(1.-level)*(1.-uWeather.y);
+  haze+=(1.-haze)*depth*.243*dust;
+  clouds+=vec3(.38,.172,.044)*dust;
  }
  if(snowDusk()){
   clouds=mix(clouds,mix(uHaze,uHorizon,.063+.54*sun),uBlueHour);
   // Cool the distance slightly; shallow mist catches the last rose light
   // along the road while the top edges of the buildings remain distinct.
-  float low=1.-smoothstep(.015,.148,abs(v.y)/max(r,1.));
+  float low=1.-smoothstep(.015,.148,elevation);
   float veil=low*smoothstep(24.,178.,r);
   clouds+=vec3(.111,.053,.019)*veil*uBlueHour;
   haze*=mix(1.,.845+.13*smoothstep(90.,315.,r)+.30*veil,uBlueHour);
@@ -537,7 +567,8 @@ vec3 air(vec3 col,vec3 p){
 }
 vec3 skyLight(vec3 ray){
  float u=clamp(ray.y,.0,1.);
- float ds=clamp(dot(uSun,ray),0.,1.);
+ float alignment=dot(uSun,ray);
+ float ds=clamp(alignment,0.,1.);
  // Rayleigh and forward scattering are evaluated in the same view
  // direction for the sky, window reflections and the water fallback.
  // A deeper upper sky over the warm, narrow band seen from the east
@@ -545,6 +576,10 @@ vec3 skyLight(vec3 ray){
  float afterglow=uWeather.w*(1.-uBlueHour)*uEvening*(1.-smoothstep(-.83,-.29,uSun.x));
  float falloff=exp(-u*(3.31+afterglow*1.97));
  vec3 c=mix(uZenith,uHorizon,falloff);
+ // Deeper blue at right angles to the sun. Keep the horizon, cloudy
+ // weather and low sun neutral, including in glass and lake reflections.
+ float crossLight=(1.-alignment*alignment)*(1.-uWeather.y)*(1.-uEvening)*(1.-uNight);
+ c*=1.-vec3(.234,.106,.023)*crossLight*smoothstep(.018,.51,u);
  if(uBlueHour<.9999){
   float glow=pow(ds,6.)*.111+pow(ds,34.)*.224+pow(ds,105.)*.249;
   c+=uDirect*glow*(1.-uNight*.81)*(1.-.24*afterglow);
@@ -595,15 +630,22 @@ float cloudAlpha(float coverage,float y){
 // In blue hour the cloud deck reaches much lower. Start at zero opacity
 // on both presets so the horizon cannot cut a hard line across a pane.
 bool reflectedClouds(float y){return y>(snowDusk()?.022:.098);}
-vec3 skyReturn(vec3 ray){
+vec3 skyReturn(vec3 ray,bool pane){
  float ds=max(.0,dot(uSun,ray));
  vec3 c=skyLight(ray);
  if(reflectedClouds(ray.y)&&uLow<.5&&uReflection<.5){
-  vec3 depth=texture2D(uCloud,.5+.5*skyUV(ray),1.88).rgb;
+  // Neighbouring fragments at a muntin can shade stone or a different
+  // pane. Their rays cannot supply the derivatives of this reflection.
+  // Use the sphere projection's local scale for glass. Moving water
+  // still needs the wider footprint of the waves themselves.
+  vec2 uv=.5+.5*skyUV(ray);
+  vec3 depth=pane?textureLod(uCloud,uv,max(.0,uPaneMip-log2(1.+ray.y))).rgb
+                 :texture2D(uCloud,uv,1.88).rgb;
   c=mix(c,cloudColor(depth,ds,ray.y),cloudAlpha(depth.g,ray.y)*.89);
  }
  return c;
 }
+vec3 skyReturn(vec3 ray){return skyReturn(ray,false);}
 // Both the terrain plan and the slightly raised direction arrows use the
 // same worn thermoplastic finish. Breaks are stable in world space.
 vec3 wornMark(vec3 paint,vec2 g,vec3 fleck,float distanceToEye){
@@ -2188,18 +2230,35 @@ function bakeStreetLight(){
   }
   windowSpill.length=0
  }
+ // Reuse one small footprint per lamp colour instead of constructing a
+ // canvas gradient for each post on the first evening. A high street arm
+ // lights a broader pool than a wall sconce. Let adjacent pools overlap.
+ const stamps=new Map();
+ function lampStamp(r,green,b,street){
+  const id=(r<<16|green<<8|b)+(street?0x1000000:0);
+  if(stamps.has(id))return stamps.get(id);
+  const patch=makeCanvas(32),ctx=patch.getContext('2d');
+  const gradient=ctx.createRadialGradient(16,16,0,16,16,16);
+  const curve=street?[[0,1],[.19,.935],[.43,.611],[.68,.23],[.88,.042],[1,0]]:
+                     [[0,1],[.23,.81],[.56,.31],[.81,.066],[1,0]];
+  for(const [t,k] of curve)
+   gradient.addColorStop(t,'rgba('+r+','+green+','+b+','+k+')');
+  ctx.fillStyle=gradient;ctx.fillRect(0,0,32,32);
+  stamps.set(id,patch);return patch
+ }
+ g.save();
  for(const [x,y,z,r,col] of glows){
   if(x<-1500||x>1060||z<-1360||z>840||!Number.isFinite(x+y+z+r))continue;
   const height=y-terrain(x,z);
   if(height>32||height<-.1)continue;
-  const radius=clamp(.88*height+2.97*r,2.2,22),[a,b,c]=rgb(col);
-  const intensity=clamp((.16+.113*r)*(1.14-.013*height),.074,.54);
-  const blob=g.createRadialGradient(x,z,0,x,z,radius);
-  for(const [t,bri] of [[0,1],[.23,.81],[.56,.31],[.81,.066],[1,0]]){
-   blob.addColorStop(t,'rgba('+a+','+b+','+c+','+intensity*bri+')')
-  }
-  g.fillStyle=blob;g.fillRect(x-radius,z-radius,radius*2,radius*2)
+  const [a,b,c]=rgb(col);
+  const street=height>3.1&&height<10.6&&r>1.13&&r<2.45&&a>c+21&&b>168;
+  const radius=clamp((street?1.38:.88)*height+2.97*r,2.2,22);
+  g.globalAlpha=clamp((.16+.113*r)*(1.14-.013*height),.074,.54);
+  const patch=lampStamp(a,street?round(b*.932):b,street?round(c*.817):c,street);
+  g.drawImage(patch,x-radius,z-radius,2*radius,2*radius)
  }
+ g.restore();
  if(typeof sportsFloodlights==='function')sportsFloodlights(g);
  setU('uStreet',canvasTex(lights,false,1))
 }
@@ -2217,6 +2276,7 @@ function createGlows(){
  let geo=new T.BufferGeometry();geo.setAttribute('position',new T.Float32BufferAttribute(a,3));geo.setAttribute('strength',new T.Float32BufferAttribute(b,1));geo.setAttribute('hue',new T.Uint8BufferAttribute(c,3,true));
  const mat=makeShader(`
   attribute float strength;attribute vec3 hue;varying vec3 vHue;varying float vWindow;uniform float uNight,uSeason,uLevel;
+  uniform vec4 uWeather;
   void main(){
    vec4 p=modelViewMatrix*vec4(position,1.);
    // Bias toward the eye along the ray. The projected glow stays centred
@@ -2225,27 +2285,36 @@ function createGlows(){
    p.xyz*=1.-min(.2,(.19+.224*vWindow)/max(.15,-p.z));
    float z=max(.15,-p.z);
    bool frost=uSeason>2.5;
-   gl_Position=projectionMatrix*p;gl_PointSize=clamp(uLevel*strength*(frost?2.83:1.8)/z,2.,199.);
+   if(z>=280.){gl_Position=vec4(2.,2.,2.,1.);return;}
+   gl_Position=projectionMatrix*p;
    if(vWindow>.5){
     if(z>215.||z<3.){gl_Position=vec4(2.,2.,2.,1.);return;}
     gl_PointSize=clamp(uLevel*(-strength)*3.26/z,2.,172.);
     vHue=hue*(.113+.029*uNight)*smoothstep(3.,14.,z)*(1.-smoothstep(97.,215.,z))*smoothstep(.02,.38,uNight);
     return;
    }
+   // A wider aureole in humid air, anchored to the emitter in both
+   // a wide walking view and a longer photographic lens.
+   float spread=mix(1.87,2.74,uWeather.x);
+   float zoom=clamp(projectionMatrix[1][1]*.565,.77,1.71);
+   gl_PointSize=clamp(uLevel*strength*(frost?2.83:spread*zoom)/z,2.,199.);
    vHue=hue*(.15+uNight*.7)*(1.-smoothstep(90.,280.,z))*smoothstep(.02,.23,uNight);
    if(frost){
     float neutral=smoothstep(.37,.82,min(hue.r,min(hue.g,hue.b))/max(.001,max(hue.r,max(hue.g,hue.b))));
     vHue*=mix(vec3(1.),vec3(1.25,1.012,.77),neutral)*(1.34-.22*uNight);
    }
   }
- `,`varying vec3 vHue;varying float vWindow;uniform float uSeason;
+ `,`varying vec3 vHue;varying float vWindow;uniform float uSeason;uniform vec4 uWeather;
   void main(){
    float r=length(gl_PointCoord-.5)*2.;
-   float halo=pow(max(0.,1.-r),3.3);
+   float halo;
    if(vWindow>.5)halo=exp(-r*r*5.72)*(1.-smoothstep(.86,1.,r));
    else if(uSeason>2.5){
     float core=exp(-r*r*84.);
-    halo=(.74*halo+.32*core+.113*exp(-r*r*3.7))*(1.-smoothstep(.78,1.,r));
+    halo=(.74*pow(max(0.,1.-r),3.3)+.32*core+.113*exp(-r*r*3.7))*(1.-smoothstep(.78,1.,r));
+   }else{
+    float taper=max(0.,1.-r*r);
+    halo=taper*taper*(.86/(1.+31.*r*r)+(.115+.093*uWeather.x)/(1.+4.8*r*r));
    }
    gl_FragColor=vec4(vHue,halo);
   }`,

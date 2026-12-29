@@ -437,6 +437,8 @@ function makeGroundMaterial(winter){
   vec2 r=texture2D(uGrain,ground*.041).gb-.5;
   float rough=.82+.55*r.x+.54*grit.y+.32*patchiness;
   for(int i=0;i<8;i++){
+   // Fixtures are packed in descending order, with a zeroed tail.
+   if(uRoadTint[i].a<=.0)break;
    vec4 a=uRoadLight[i];
    vec2 delta=ground-a.xy;
    float across=dot(delta,a.wz*vec2(1.,-1.));
@@ -450,7 +452,11 @@ function makeGroundMaterial(winter){
    // A broken narrow image of the lamp over the broad return from
    // rough aggregate. Both travel with the same ground-plane reflection.
    float centre=max(.0,1.-rr*4.2);
-   sum+=uRoadTint[i].rgb*uRoadTint[i].a*(.95*spec+.69*centre*centre+.091*soft*soft);
+   // Rain stretches the glint along the line back to its own source.
+   // Interrupt it on drier grains rather than adding a uniform glow.
+   float streak=max(.0,1.-3.6*x*x-.19*y*y);
+   float ridge=streak*streak*uWeather.x*(.78+.52*r.x);
+   sum+=uRoadTint[i].rgb*uRoadTint[i].a*(.95*spec+.69*centre*centre+.091*soft*soft+ridge);
   }
   return sum*rough*(1.-smoothstep(23.,35.,d));
  }
@@ -1159,6 +1165,8 @@ function makeGroundMaterial(winter){
    float film=wet*clamp(.29+.69*asphalt+.49*paver,.0,1.)*coverage;
    float grazing=1.-clamp(dot(n,-ray),.0,1.);
    vec3 sheen=mix(uZenith,uHorizon,.41+.48*grazing)*(.53+.46*ao)*skyMask;
+   // Cool sky between warm lamp reflections on a wet carriageway.
+   sheen*=1.+vec3(.0,.14,.34)*uNight;
    float gleam=.043+.41*grazing*grazing+roadFilm*pools*(.078+.054*grazing*grazing);
    c=mix(c*(1.-.24*wet),sheen,film*gleam);
    if(d<13.&&uLow<.5){
@@ -1171,6 +1179,10 @@ function makeGroundMaterial(winter){
    vec3 glow=pavementLight(vP,0.);
    c+=vec3(.021,.015,.007)*(1.-grassy)*uNight;
    c+=glow*(base*.87+.144)*(.75+ao*.25);
+   // Rough asphalt and stone scatter light well outside the specular
+   // image. Keep lane markings legible and the snow's albedo intact.
+   float road=clamp(asphalt+.65*paver,0.,1.)*(1.-grassy);
+   if(uSeason<2.5)c+=glow*road*vec3(.19,.133,.079)*(1.-.44*uWeather.x);
    c+=localLight(vP,n,normalize(vP-cameraPosition),base,d,
      (.093+.077*asphalt+.49*melt)*(1.-.86*grassy)*(.83+.64*grit.y));
    if(melt>.001&&uReflection<.5){
@@ -1191,7 +1203,8 @@ function makeGroundMaterial(winter){
     c=mix(c,sheen,film*(.051+.46*graze*graze*graze));
     if(uLow<.5&&(uSeason>2.5||uWeather.x>.001)){
      vec3 gleam=reflectedLamps(g,d,grit,soilPatch);
-     c+=lampSpill(gleam)*melt*(.39+.54*breaks+.33*pools)*(.39+.56*graze);
+     float wetShine=(.39+.54*breaks+.33*pools)*(.39+.56*graze+.32*uWeather.x);
+     c+=lampSpill(gleam)*melt*wetShine*(1.-.44*uWeather.x*smoothstep(.37,.92,c.g));
     }
    }
   }

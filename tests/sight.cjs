@@ -16,7 +16,27 @@ assert.ok(source.includes(hook));
 const context=vm.createContext({T,camera,savedMeshes,staticStage,viewBoxMaterial,solidMat,indoor:'',sceneryIndex:null,
  mat4:()=>new T.Matrix4(),min:Math.min,max:Math.max,abs:Math.abs,floor:Math.floor,
  renderer:{render(){throw Error('lost context')}},scene:{}});
-const api=vm.runInContext(source.replace(hook,'return {prepare,filter,draw,depth,W,H,guard,view}')+'\ncampusSight',context);
+const api=vm.runInContext(source.replace(hook,'return {prepare,filter,draw,depth,W,H,guard,view,pack,clipped}')+'\ncampusSight',context);
+// The accelerator may keep an extra group, but must not clip even a
+// fraction of a 1/16 m cell from a padded building or moving branch.
+function quantizedBounds(){
+ const data=new Int16Array(6);
+ for(const pad of [.075,.72])for(let i=0;i<1024;i++){
+  const lo=[-1500+i*2.43,-11+i*.117,839-i*2.14];
+  const hi=lo.map((x,j)=>x+(j+1)*(i%17)*.718);
+  api.pack(data,0,...lo,...hi,pad);
+  for(let j=0;j<3;j++){
+   const a=lo[j]-pad-data[j]/16,b=data[j+3]/16-hi[j]-pad;
+   assert.ok(a>=-1e-10&&b>=-1e-10&&a<.06251&&b<.06251)
+  }
+ }
+ for(const [x,y,z] of [[-2048,0,0],[0,2048,0],[0,0,-3000]]){
+  api.pack(data,0,x,y,z,x+1,y+1,z+1);
+  assert.equal(api.clipped(data,0,5000),false,'overflow wrapped a culling bound')
+ }
+ console.log('PASS outward-rounded bounds and out-of-range fallback')
+}
+quantizedBounds();
 const shapes=[];
 function add(x,y,z,w,h,d,yaw,stable=true){
  const o=new T.InstancedMesh(new T.BoxGeometry(),viewBoxMaterial,1);
@@ -247,6 +267,93 @@ async function ranges(){
  record(camera,81,192,23);
  console.log('PASS indexed and instanced ranges, independent cameras, bike pool, context restoration')
 }
+// Strided views must point to the same first instance in both buffers.
+// In particular, test a short tail after switching the visible side and
+// a partial winter group in a cell using local Int16 coordinates.
+async function slices(){
+ savedMeshes.length=staticStage.children.length=0;
+ camera.position.set(0,0,0);camera.lookAt(0,0,-1);
+ camera.fov=60;camera.aspect=1.6;camera.updateProjectionMatrix();camera.updateMatrixWorld();
+ const groups=[];
+ for(const stride of [12,16]){
+  const count=89,g=new T.BoxGeometry(),o=new T.InstancedMesh(g,viewBoxMaterial,count);
+  const m=new Float32Array(stride*count),ink=new Uint8Array(4*count);
+  for(let j=0;j<count;j++){
+   const i=j*stride,col=stride/4;
+   m[i]=m[i+col+1]=m[i+2*col+2]=1;
+   m[i+3*col]=j<32?-44:j<48?0:44;m[i+3*col+2]=-5;
+   if(stride===16)m[i+15]=1;
+   ink[j*4]=j;ink[j*4+3]=255
+  }
+  o.instanceMatrix=new T.InstancedBufferAttribute(m,stride);
+  g.setAttribute('finish',new T.InstancedBufferAttribute(ink,4,true));
+  const alt=new T.BufferGeometry();
+  alt.index=g.index;alt.attributes={...g.attributes};
+  savedMeshes.push({x:0,y:0,z:-5,lod:1,obj:o,rounded:[g,alt]});
+  staticStage.children.push(o);groups.push({o,g,alt,m,ink,stride})
+ }
+ const p=[],idx=[];
+ for(let i=0;i<67;i++){
+  const x=i<32?-44:i>=64?44:0,j=4*i;
+  p.push(x*512,0,0,x*512+512,0,0,x*512+512,512,0,x*512,512,0);
+  idx.push(j,j+1,j+2,j,j+2,j+3)
+ }
+ const geo=new T.BufferGeometry();
+ geo.setAttribute('position',new T.Int16BufferAttribute(p,3));geo.setIndex(idx);
+ const shrub=new T.Mesh(geo,solidMat);
+ shrub.position.set(0,0,-5);shrub.scale.setScalar(1/512);
+ shrub.userData.localPatch=true;shrub.updateMatrixWorld();
+ geo.setDrawRange(0,35*6);savedMeshes.push({x:0,y:0,z:-5,lod:5,obj:shrub,bareCount:35*6});
+ staticStage.children.push(shrub);
+ await api.prepare();
+ context.sceneryIndex={last:{}};
+ function checkDraw(cam,first,count,start,faces,fail=false){
+  const old=geo.drawRange.count;
+  context.renderer.render=()=>{
+   assert.equal(staticStage.children.length,3);
+   for(const {o,m,ink,stride} of groups){
+    const matrix=o.instanceMatrix,tint=o.geometry.attributes.finish;
+    assert.equal(o.count,count);assert.equal(matrix.offset,first*stride);
+    assert.equal(tint.offset,first*4);assert.equal(tint.normalized,true);
+    assert.equal(matrix.array,m);assert.equal(tint.array,ink);
+    assert.equal(matrix.data.stride,stride);assert.equal(tint.data.stride,4);
+    assert.equal(tint.array[tint.offset],first)
+   }
+   assert.deepEqual(geo.drawRange,{start:start*6,count:faces*6});
+   if(fail)throw Error('lost context')
+  };
+  if(fail)assert.throws(()=>api.draw(cam),/lost context/);else api.draw(cam);
+  for(const {o,g,alt} of groups){
+   assert.equal(o.count,89);assert.equal(o.instanceMatrix.offset,0);
+   assert.equal(g.attributes.finish,alt.attributes.finish);assert.equal(g.attributes.finish.offset,0)
+  }
+  assert.deepEqual(geo.drawRange,{start:0,count:old})
+ }
+ checkDraw(camera,32,16,32,3,true);
+ checkDraw(camera,32,16,32,3);
+ for(const {o,alt} of groups)o.geometry=alt;
+ geo.setDrawRange(0,67*6);context.sceneryIndex.last={};
+ const mirror=camera.clone();mirror.lookAt(44,0,-5);mirror.updateMatrixWorld();
+ checkDraw(mirror,48,41,64,3);
+ checkDraw(camera,32,16,32,32);
+ checkDraw(mirror,48,41,64,3,true);
+ checkDraw(camera,32,16,32,32);
+ // A new pool can use exactly the previous camera. Only that pass may
+ // drop batches wholly below its clip, down to the padding on the cards.
+ context.mirrorCam=mirror;
+ context.uniforms={uClip:{value:1.73},uReflection:{value:1}};
+ for(const [line,n] of [[1.73,0],[1.71,1],[.57,3],[1.73,0]]){
+  context.uniforms.uClip.value=line;
+  context.renderer.render=()=>assert.equal(staticStage.children.length,n);
+  api.draw(mirror)
+ }
+ checkDraw(camera,32,16,32,32);
+ context.uniforms.uReflection.value=0;
+ checkDraw(mirror,48,41,64,3);
+ delete context.mirrorCam;delete context.uniforms;
+ context.sceneryIndex=null;
+ console.log('PASS strided matrices and tint, shared tree index, winter tail and mirror replay')
+}
 // Terrain tiles can share index buffers but not elevations. Conversely,
 // two levels of one tile may have the same index count in a different order.
 async function terrain(){
@@ -394,4 +501,4 @@ function mirrorGrid(){
  sim.season=3;assert.ok(update());assert.ok(!update());
  console.log('PASS reflected grid alignment',count,'axes, bounded shifts, resets and inverse projection')
 }
-check().then(ranges).then(terrain).then(mirrorSamples).then(mirrorGrid).catch(e=>{console.error(e);process.exitCode=1});
+check().then(ranges).then(slices).then(terrain).then(mirrorSamples).then(mirrorGrid).catch(e=>{console.error(e);process.exitCode=1});

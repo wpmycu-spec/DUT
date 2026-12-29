@@ -95,9 +95,27 @@ window.sampleLighting=()=>{
   throw Error('Ice and channel motion '+JSON.stringify({freeze,motion,drift}));
  setU('uMirrorOn',0);setU('uLow',1);
  if(change(render(sky,black,3,0),render(dark,black,3,0)).peak)throw Error('Disabled mirror sampled');
+ // With a moving low-detail observer the same map contains both the
+ // old and new shoreline. Verify each single-page endpoint against a
+ // uniform reference and ensure the short crossfade still interpolates.
+ season=1;setLighting(0);
+ const masonry=[166,0,217,238],foliage=[132,255,0,213];
+ const split=patch(256,128,(x,y)=>y<64?masonry:foliage);
+ const wall=patch(1,1,()=>masonry),trees=patch(1,1,()=>foliage);
+ const bank=uniforms.uShore.value;
+ bank.set(0,0,0);
+ const start=render(split,black,3,0);
+ if(change(start,render(wall,black,3,0)).peak)throw Error('New bank leaked into first profile');
+ bank.y=1;
+ const end=render(split,black,3,0);
+ if(change(end,render(trees,black,3,0)).peak)throw Error('Old bank left in second profile');
+ bank.y=.5;
+ const mid=render(split,black,3,0),span=change(start,end);
+ if(span.peak<10||change(start,mid).sum<span.sum*.2||change(end,mid).sum<span.sum*.2)
+  throw Error('Missing shoreline interpolation '+JSON.stringify(span));
  if(renderer.getContext().getError())throw Error('Water WebGL error');
  renderer.setRenderTarget(null);target.dispose();
- return {glints,covered,basicCovered,streak,direct,sunset,nudge,pan,freeze,motion,drift}
+ return {glints,covered,basicCovered,streak,direct,sunset,nudge,pan,freeze,motion,drift,span}
 };
 """
 

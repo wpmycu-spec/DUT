@@ -67,6 +67,30 @@ window.roadProbe=()=>{
   if(!same(render(sky,1),render(wall,1)))throw Error('Road reflection on rubber');
  }
  setU('uSurface',asphalt);setU('uLocalPlan',asphalt);
+ // Render one lamp image on wet aggregate, without an emitter sprite,
+ // street atlas, window spill or a second view. Its long axis must follow
+ // the line back to the observer. No streak on a dry road or low tier.
+ season=1;setLighting(3);setU('uStreet',solid(0,0,0));
+ const source=uniforms.uRoadLight.value[0],tint=uniforms.uRoadTint.value[0];
+ const off=render(sky,1),low=render(sky,1,0),dust=render(sky,0);
+ source.set(-59,-171,0,-1);tint.set(1,.76,.46,.68);
+ const pool=render(sky,1);
+ let arc=0,amber=0,blue=0,peak=0,centre=0,core=0;
+ for(let i=0;i<pool.length;i+=4){
+  const x=(i/4)%w+.5,d=pool[i]-off[i];
+  if(d<=3)continue;
+  arc++;amber+=d;blue+=pool[i+2]-off[i+2];peak=Math.max(peak,d);
+  centre+=d*x;if(Math.abs(x-w*.5)<w*.07)core+=d
+ }
+ const streak={pixels:arc,centre:centre/amber,concentration:core/amber,amber,blue,peak};
+ if(!(arc>100&&amber>blue*1.5&&blue>0&&peak>42&&
+     Math.abs(streak.centre-w*.5)<3&&streak.concentration>.60))
+  throw Error('Wet light footprint '+JSON.stringify(streak));
+ if(!same(low,render(sky,1,0))||!same(dust,render(sky,0)))throw Error('Unwanted lamp streak');
+ if(!same(pool,render(sky,1)))throw Error('Rain did not return to the same lamp');
+ tint.w=0;
+ if(!same(off,render(sky,1)))throw Error('Retired lamp left a streak');
+ uniforms.uWeather.value.x=0;
  season=3;setLighting(0);
  const snow=green(render(sky,0));
  setU('uLocalPlan',tracks);
@@ -115,9 +139,28 @@ window.roadProbe=()=>{
  if(footPixels<50||footPixels>w*h*.48)throw Error('Gate compaction area '+footPixels);
  base.y=-1e4;
  if(!same(fresh,sample()))throw Error('Gate tracks changed across frames');
+ // Three isolated fixtures in the margin of the atlas. Place them
+ // exactly on texel centres to compare the falloff at different heights.
+ const width=compactMaps?896:1280,height=round(width*2200/2560);
+ const z=2200*22.5/height-1360;
+ for(const i of [20,60,100]){
+  const x=2560*(i+.5)/width-1500;
+  glows.push([x,terrain(x,z)+(i===60?2:7),z,1.44,'#ffefc0'])
+ }
+ setU('uStreet',null);
+ bakeStreetLight();
+ const texture=uniforms.uStreet.value,ctx=texture.image.getContext('2d');
+ const pixel=i=>Array.from(ctx.getImageData(i,22,1,1).data).slice(0,3);
+ const centreLamp=pixel(20),spill=pixel(23),nearby=pixel(63);
+ if(centreLamp.some((c,i)=>Math.abs(c-pixel(100)[i])>1)||
+    !(centreLamp[0]>centreLamp[1]&&centreLamp[1]>centreLamp[2]&&
+      centreLamp[0]>spill[0]&&spill[0]>nearby[0]+8&&pixel(30)[0]===0))
+  throw Error('Light pools '+JSON.stringify({centreLamp,spill,nearby}));
+ bakeStreetLight();
+ if(texture!==uniforms.uStreet.value)throw Error('Redundant light map');
  if(renderer.getContext().getError())throw Error('Terrain WebGL error');
  renderer.setRenderTarget(null);target.dispose();plane.dispose();
- return {dry,covered,rain,facade,tree,snow,ruts,tyrePixels,jointPixels,footPixels};
+ return {dry,covered,rain,facade,tree,streak,centreLamp,spill,snow,ruts,tyrePixels,jointPixels,footPixels};
 };
 """
 
