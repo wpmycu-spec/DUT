@@ -11,7 +11,7 @@ const camera=new T.PerspectiveCamera(64,1.6,.18,5200);
 const savedMeshes=[],viewBoxMaterial=new T.MeshBasicMaterial(),solidMat=new T.MeshBasicMaterial(),staticStage={children:[]};
 viewBoxMaterial.defines={PRIMITIVE:1,BOX_VIEW:1};
 const source=fs.readFileSync(path.join(root,'src/sight.js'),'utf8');
-const hook='return {prepare,filter,draw}';
+const hook='return {prepare,filter,draw,bounds}';
 assert.ok(source.includes(hook));
 const context=vm.createContext({T,camera,savedMeshes,staticStage,viewBoxMaterial,solidMat,indoor:'',sceneryIndex:null,
  mat4:()=>new T.Matrix4(),min:Math.min,max:Math.max,abs:Math.abs,floor:Math.floor,

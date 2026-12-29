@@ -342,5 +342,6 @@ const campusSight=(()=>{
    }
   }
  }
- return {prepare,filter,draw}
+ function bounds(o){return records?.[o.userData.drawIndex]}
+ return {prepare,filter,draw,bounds}
 })();

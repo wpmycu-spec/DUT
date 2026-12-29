@@ -1602,12 +1602,49 @@ const closedMaterial=makeShader(surfaceVS,solidMat.fragmentShader,{side:T.FrontS
 const reflectedPrimitive=makeShader(surfaceVS,solidMat.fragmentShader,{defines:{PRIMITIVE:1}},'instances');
 // The box batches are axis-aligned in their own local frames. Keep the
 // three faces with positive normals, letting the vertex shader pick the side.
-// Mirrored transforms still use all six. Shadow depth uses full closed solids.
+// Mirrored transforms still use all six. The sun makes its own selection
+// in orthographic space, independent of the viewer and the lake camera.
 const viewBoxMaterial=makeShader(surfaceVS,solidMat.fragmentShader,{side:T.FrontSide,defines:{PRIMITIVE:1,BOX_VIEW:1}},'instances');
 // Open-sided plant clumps use neither window tracing nor interior lighting.
 // Preserve double-sided winding, textured foliage and snow on the canopy.
 const plantMaterial=makeShader(surfaceVS,solidMat.fragmentShader,{defines:{PRIMITIVE:1,PLANT_BATCH:1}},'instances');
-const pairedBoxes=[];
+const pairedBoxes=[],cutSolids=[];
+// A clipped triangle may land on the other side of a sample after
+// subpixel rounding. Keep whole boxes across the shadow-map boundary
+// and at the light's near plane, where the back face can be exposed.
+function prepareBoxDepth(cam){
+ if(!pairedSun){fullBoxDepth(true);return}
+ const v=cam.matrixWorldInverse.elements,m=cam.projectionMatrix.elements;
+ const width=(1-abs(m[12]))/abs(m[0]),height=(1-abs(m[13]))/abs(m[5]);
+ const vertical=abs(v[6])>.99999;
+ const full=geomOf('b').index;
+ function enclosed(p,r,s,t){
+  const x=v[0]*p.x+v[4]*p.y+v[8]*p.z+v[12];
+  const y=v[1]*p.x+v[5]*p.y+v[9]*p.z+v[13];
+  const z=v[2]*p.x+v[6]*p.y+v[10]*p.z+v[14];
+  const dx=s===undefined?r:abs(v[0])*r+abs(v[4])*s+abs(v[8])*t;
+  const dy=s===undefined?r:abs(v[1])*r+abs(v[5])*s+abs(v[9])*t;
+  const dz=s===undefined?r:abs(v[2])*r+abs(v[6])*s+abs(v[10])*t;
+  return abs(x)+dx<width-.03&&abs(y)+dy<height-.03&&
+   z+dz< -cam.near-.125&&z-dz> -cam.far+.125
+ }
+ for(const obj of pairedBoxes){
+  if(!obj.visible)continue;
+  if(!vertical&&!obj.userData.borrowable){
+   const ball=obj.boundingSphere;
+   if(enclosed(ball.center,ball.radius))continue;
+   const b=campusSight.bounds(obj);
+   if(b&&enclosed(b,b.r,b.s,b.t))continue
+  }
+  obj.geometry.index=full;
+  cutSolids.push(obj.geometry)
+ }
+}
+function restoreBoxDepth(){
+ if(!pairedSun){fullBoxDepth(false);return}
+ for(const g of cutSolids)g.index=boxSides;
+ cutSolids.length=0
+}
 let boxSides;
 function frontPairs(shape){
  if(boxSides)return boxSides;
@@ -1621,7 +1658,7 @@ function frontPairs(shape){
 }
 function fullBoxDepth(full){
  const index=full?geomOf('b').index:boxSides;
- for(const geo of pairedBoxes)geo.index=index
+ for(const obj of pairedBoxes)obj.geometry.index=index
 }
 // Primitive batches contain only affine transforms. Work directly on their
 // packed columns and skip already enclosed spheres before the union step.
@@ -1712,10 +1749,16 @@ async function commitGeometry(checkpoint){
    g.index=shape.index;g.attributes={...shape.attributes};g.boundingSphere=shape.boundingSphere;
    g.setAttribute('finish',new T.InstancedBufferAttribute(finish,4,true));
    const paired=closed&&o.kind==='b';
-   if(paired){g.index=frontPairs(shape);pairedBoxes.push(g)}
+   if(paired){
+    g.index=frontPairs(shape);
+    // Alias the existing normals, with no new vertex storage. Other
+    // instances get a zero vector in the shared depth shader.
+    if(pairedSun)g.setAttribute('sunFace',g.attributes.normal)
+   }
    // The builder already populated each matrix in GPU order. Avoid writing
    // a second full set of identities only to overwrite them immediately.
    const mesh=new T.InstancedMesh(g,paired?viewBoxMaterial:closed?closedMaterial:plant?plantMaterial:reflectedPrimitive,0);
+   if(paired)pairedBoxes.push(mesh);
    setPlacement(mesh,m,stride);
    if(ids){
     const rgba=new Uint32Array(finish.buffer),original=new Uint32Array(o.finishes.buffer);
@@ -2170,9 +2213,26 @@ let lastShadowFrame=-1;
 const sunCam=new T.OrthographicCamera(-115,115,115,-115,1,550);
 sunCam.layers.set(2);
 const shadowMat=new T.MeshDepthMaterial({side:T.DoubleSide,depthPacking:T.BasicDepthPacking,colorWrite:false});
-if(compactTransforms)shadowMat.onBeforeCompile=shader=>{
+const pairedSun=compactTransforms&&renderer.capabilities.isWebGL2;
+if(compactTransforms&&!pairedSun)shadowMat.onBeforeCompile=shader=>{
  shader.vertexShader=shader.vertexShader.replace('#include <project_vertex>',affineDepth)
 };
+if(pairedSun){
+ shadowMat.defaultAttributeValues={sunFace:[0,0,0]};
+ shadowMat.onBeforeCompile=shader=>{
+  // Orthographic rays are parallel. Only the face nearer the sun can
+  // supply the minimum depth of a closed box. Match r160's opposite
+  // vertex order, including the diagonal on each of its six quads.
+  shader.vertexShader='#ifdef USE_INSTANCING\nattribute vec3 sunFace;\n#endif\n'+
+   shader.vertexShader.replace('#include <project_vertex>',`
+    #ifdef USE_INSTANCING
+     vec3 face=abs(sunFace);vec3 axis=mat3(instanceMatrix)*face;
+     if(dot(face,face)==1.&&(mat3(modelViewMatrix)*axis).z<0.)
+      transformed*=face.y>.5?vec3(1.,-1.,-1.):vec3(-1.,1.,-1.);
+    #endif
+   `+affineDepth)
+ }
+}
 // Both passes only write depth. Three r160 accepts zero colour outputs on
 // its multiple render target, but may set up draw buffers again on rebind.
 function bindShadowTarget(target){
@@ -2243,12 +2303,13 @@ function refreshShadow(pos,force=false){
  projection.multiplyMatrices(sunCam.projectionMatrix,sunCam.matrixWorldInverse);
  uniforms.uShadowPitch.value.set(2*span/size,1/(sunCam.far-sunCam.near));
  scene.overrideMaterial=shadowMat;
- fullBoxDepth(true);
  try{
+  prepareBoxDepth(sunCam);
   bindShadowTarget(shadowRT);campusSight.draw(sunCam);renderer.setRenderTarget(null);
   if(typeof canopyPass==='function')canopyPass(false);
  }finally{
-  fullBoxDepth(false);scene.overrideMaterial=null;renderer.setRenderTarget(null)
+  restoreBoxDepth();
+  scene.overrideMaterial=null;renderer.setRenderTarget(null)
  }
  setU('uSunMap',shadowRT.depthTexture);
 }
