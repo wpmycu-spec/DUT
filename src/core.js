@@ -195,8 +195,11 @@ function canTakeOff(p){
  return !Number.isFinite(outdoorCeiling(p.x,p.z))&&flightFloor(p.x,p.z)<p.y+2&&
   !(typeof boyuanTube!=='undefined'&&boyuanTube.inside(p.x,p.z,p.y))
 }
-// Game and street preview share horizontal speeds in m/s. Hold the low
-// speed through takeoff, then ease to full cruise 10.5 m above the surface.
+// Shared by the game and street preview. Indoor corridors use shorter strides.
+function walkingSpeed(inside,fast,pace=5.6){
+ return inside?(fast?5.8:3.4):fast?9.4:pace
+}
+// Hold the low speed through takeoff, then ease to full cruise at 10.5 m.
 function airSpeed(p,fast){
  return mix(fast?62:27,fast?72:31,smooth((p.y-p.floor-2.5)/8))
 }

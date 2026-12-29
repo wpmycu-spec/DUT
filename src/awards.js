@@ -30,7 +30,7 @@ function firstSave(fresh=true){
   immersive:false,showCompass:true,showTags:true,showTips:true,statsView:false,subtitles:true,
   season:3,period:2,weather:'auto',weatherPhase:0,skyTime:'auto',skyHour:18.62,autoSeason:true,
   kp:0,walked:0,cycled:0,term:1,plan:{papers:[],date:'',legacy:false},
-  major:'',role:'',motto:'',college:'',year:'',look:0,pace:5.2,spent:0,gifts:0,extras:{},focusEarned:[],last:null,catNames:{},records:[],owned:[],trail:'',
+  major:'',role:'',motto:'',college:'',year:'',look:0,pace:5.6,paceVersion:1,spent:0,gifts:0,extras:{},focusEarned:[],last:null,catNames:{},records:[],owned:[],trail:'',
   termDone:[],termSkip:[],questions:[],subjects:[0,1,2],studyCount:0,loadTests:[],labCorrect:false,
   bestRun:0,chain:0,article:0,tipRead:[],admittedDay:'',awardedDay:'',
   ...Object.fromEntries(scoreKeys.map(k=>[k,0])),...Object.fromEntries(topics.map(k=>[k,[]]))}
@@ -65,9 +65,9 @@ function cleanProgress(d){
  p.scale=clamp(num(d.scale,1.28)||1,.55,1.28);p.touchSensitivity=clamp(num(d.touchSensitivity,3)||1.14,.38,3);
  for(const k of ['volWorld','volVoice','volMusic','volFX'])if(Number.isFinite(d[k]))p[k]=round(num(d[k],100));
  p.look=floor(num(d.look,8388607));
- // Older saves wrote the old default and the former Shift preference
- // together. An explicit slider choice of 4.9 on the new UI must round-trip.
- if(!(Object.hasOwn(d,'toggleRun')&&d.pace===4.9))
+ // Adopt the new default once. Subsequent slider choices of 4.9 or 5.2
+ // must round-trip even though they match a previous default.
+ if(d.paceVersion||!(d.pace===5.2||Object.hasOwn(d,'toggleRun')&&d.pace===4.9))
   p.pace=clamp(num(d.pace,6.4)||p.pace,2.1,6.4);
  for(const [key,[,lo,hi]] of Object.entries(extraControls)){
   if(Number.isFinite(d[key]))p[key]=clamp(d[key],lo,hi)

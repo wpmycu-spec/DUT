@@ -329,13 +329,7 @@ function bindCampusEvents(){
    return
   }
   if(k==='ShiftLeft'||k==='ShiftRight'){
-   if(!e.repeat){
-    pressed.add(k);
-    if(!walker.fly){
-     dispatch('sprint');
-     toast(walker.bike?(sprintLock?'已加速':'已恢复常速'):(sprintLock?'已切换为奔跑':'已切换为步行'),'run',1200)
-    }
-   }
+   if(!e.repeat)pressed.add(k);
    e.preventDefault();return
   }
   if(movingKeys.has(k)){

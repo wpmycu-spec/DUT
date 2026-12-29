@@ -10,7 +10,7 @@ const source=['core','grading','arrival','maincourt','academic','mobility','cycl
 const env={
  THREE:require(join(root,'assets/three.min.js')),WORLD:require(join(root,'assets/world.json')),
  matchMedia:()=>({matches:false}),navigator:{maxTouchPoints:0},document:{querySelector:()=>null},
- profile:{walked:0,cycled:0,pace:5.2,fov:62},elapsed:0,indoor:'',guards:[],panelKey:'',
+ profile:{walked:0,cycled:0,pace:5.6,fov:62},elapsed:0,indoor:'',guards:[],panelKey:'',
  soundCue:()=>{},shadowPreset:0,mirrorTime:0,cats:null,fovBase:60,studentDyes:{height:[165]},
  guideBrief:()=>{},updateHUD:()=>{},toast:()=>{},count:()=>{}
 };
@@ -133,7 +133,7 @@ for(const [x,z,yaw,dt,stop,side] of [
   if(t>stop){pressed.clear();if(side)pressed.add('KeyA')}
   const a=p.x,b=p.z;
   travelSteps(dt);
-  assert(Math.hypot(p.x-a,p.z-b)<=dt*8.4+.001,'jump pulled the player back on landing');
+  assert(Math.hypot(p.x-a,p.z-b)<=dt*9.4+.001,'jump pulled the player back on landing');
   assert(passable(p.x,p.z,.284,p.floor,p.jump),'stepped through a post');
   if(p.jumpFrom)crossed=true;
  }

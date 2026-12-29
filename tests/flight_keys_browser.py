@@ -195,41 +195,61 @@ def exercise(page, errors):
         land()
     print('PASS window blur and map opening clear held flight controls', flush=True)
 
+    for bike, normal, fast in [(False, 5.6, 9.4), (True, 10.8, 15.8)]:
+        plaza()
+        js('walker.yaw=2.6')
+        if bike:
+            keys.press('KeyB')
+            check('walker.bike')
+        keys.down('KeyW')
+
+        def ground_speed(expected, start=False):
+            # Settle the wheels after acceleration only. Keep the whole
+            # ride inside the level, unobstructed part of the plaza.
+            if bike and start:
+                js('tickTest(10,50)')
+            actual = speed()
+            assert abs(actual - expected) < .08, (bike, actual, expected)
+            if not bike:
+                check("walkerAction()==='" + ('run' if expected == fast else 'walk') + "'")
+
+        keys.press('ShiftLeft')
+        ground_speed(normal, True)
+        keys.down('ShiftRight')
+        keys.down('ShiftRight')
+        ground_speed(fast, True)
+        keys.down('ShiftLeft')
+        keys.up('ShiftRight')
+        ground_speed(fast)
+        keys.up('ShiftLeft')
+        js('tickTest(1,32)')
+        check(f'walker.speed<={normal + .01}&&!sprintLock')
+        ground_speed(normal)
+        keys.up('KeyW')
+        print('PASS', 'bike' if bike else 'on foot', normal, fast, 'm/s, repeat and overlapping holds', flush=True)
+
     plaza()
-    keys.down('KeyW')
-    walk = speed()
-    keys.press('ShiftLeft')
-    run = speed()
-    assert run > walk * 1.2, (walk, run)
-    check("walkerAction()==='run'")
-    keys.up('KeyW')
+    keys.down('ShiftLeft')
+    keys.press('KeyB')
+    check('walker.bike')
     takeoff()
     keys.down('KeyW')
-    flight_speed(False)
-    keys.down('ShiftLeft')
     flight_speed(True)
     keys.up('KeyW')
     land()
+    keys.down('KeyW')
+    assert abs(speed()-9.4)<.08
     keys.up('ShiftLeft')
-    keys.down('KeyW')
-    after = speed()
-    assert abs(after / walk - 1) < .10, (walk, after)
-    check("walkerAction()==='walk'")
+    assert abs(speed()-5.6)<.08
+    keys.down('ShiftRight')
+    page.evaluate("window.dispatchEvent(new Event('blur'))")
+    keys.down('ShiftRight')  # Ignore late autorepeat after losing focus.
     keys.up('KeyW')
-
-    plaza()
-    keys.press('KeyB')
-    check('walker.bike')
     keys.down('KeyW')
-    ride = speed()
-    keys.press('ShiftRight')
-    faster = speed()
-    keys.press('ShiftRight')
-    normal = speed()
+    assert abs(speed()-5.6)<.08
+    keys.up('ShiftRight')
     keys.up('KeyW')
-    assert ride > 1 and faster > max(ride, normal)*1.15, (ride, faster, normal)
-    check('walker.bike')
-    print('PASS walk and bike toggle, no sprint carried into or out of flight', flush=True)
+    print('PASS held across mounting, takeoff and landing, release, focus loss', flush=True)
 
 
 def main():
