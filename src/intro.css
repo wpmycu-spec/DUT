@@ -557,8 +557,9 @@ body.reduced #prologue:after,body.reduced #prologue *,body.reduced #prologue *:a
 @media (max-width:470px) and (orientation:landscape){
  .campusSignature small,.postHeader:has(#joinMode:not([hidden])) .campusSignature span:last-child{display:none}
  .postHeader:has(#joinMode:not([hidden])) .campusSignature .emblem{width:34px}
- .postFooter{bottom:var(--foot);min-height:14px;left:var(--l);right:var(--r);justify-content:center;max-width:none}
- #winterViews{bottom:calc(var(--foot) + 37px);left:50%;right:auto;transform:translateX(-50%)}
+ #prologue:has(#document[hidden]) .postFooter{bottom:var(--foot);min-height:14px;left:var(--left);right:calc(var(--right) + 212px);justify-content:flex-start;max-width:none}
+ #prologue:has(#document[hidden]) .entry-status{text-wrap:balance}
+ #winterViews{left:auto;right:var(--right);bottom:var(--foot);transform:none}
  .salute{top:47%;width:max(195px,49vw)}
  #mail{width:23px}
  .subTitle span{display:none}
@@ -640,9 +641,18 @@ body.reduced #prologue:after,body.reduced #prologue *,body.reduced #prologue *:a
  .salute:has(#enterGate:not([hidden])) .edition{display:none}
  #enterGate{min-height:32px}
 }
-@media(max-height:300px) and (max-width:470px) and (orientation:landscape){
- .salute{top:45%}
+@media(max-height:333px) and (max-width:470px) and (orientation:landscape){
+ .salute{top:46%}
  #winterViews .placeRow{display:none}
+}
+@media(max-height:270px) and (max-width:470px) and (orientation:landscape){
+ #prologue{--foot:max(5px,env(safe-area-inset-bottom))}
+}
+@media(max-height:255px) and (max-width:470px) and (orientation:landscape){
+ .salute:has(#enterGate:not([hidden])) .subTitle{display:none}
+}
+@media(max-width:415px) and (orientation:landscape){
+ .postFooter.done #pcExperience{display:none}
 }
 /* Keep the bridge and its reflection free of the title's blue scrim. */
 @media(min-aspect-ratio:11/10){
