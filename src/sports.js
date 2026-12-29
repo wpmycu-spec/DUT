@@ -6,6 +6,191 @@ const sportsSites={
   main:[202,276,0],
   west:[-1088,-496,-.226]
 };
+// Loose equipment and verge planting at the 77 pitches. Use just the
+// nearby surface batch, without changing the turf, gates or walk grid.
+function sevenFieldDetails(b){
+  const faces=new CampusFaces(2);
+  function tint(i,brightness){
+    for(let k=4*i;k<4*i+3;k++)faces.c[k]=round(faces.c[k]*brightness);
+  }
+  // Truncate an icosahedron a third of the way along each edge. The five
+  // neighbours of each vertex bound a dark panel; each face gives a hexagon.
+  function ball(x,z,tilt,ink){
+    const [cx,y,cz]=b.wp([x,b.g(x,z)+.027,z]),phi=(1+sqrt(5))/2;
+    const poles=[],rotation=new T.Euler(tilt,b.a+tilt*2,.37);
+    for(const s of [-1,1])for(const t of [-phi,phi])
+      poles.push(V3(0,s,t),V3(t,0,s),V3(s,t,0));
+    for(const p of poles)p.normalize().applyEuler(rotation);
+    const cut=(i,j)=>poles[i].clone().lerp(poles[j],1/3).normalize();
+    const point=(p,r)=>[cx+p.x*r,y+.108+p.y*r,cz+p.z*r];
+    function panel(corners,color){
+      const mid=V3(),light=corners.length===6;
+      for(const p of corners)mid.add(p);
+      mid.normalize();
+      // A projected midpoint rounds each edge. Recess the seam only on
+      // the ivory side of a dark panel so the joints stay fine at scale.
+      const ring=corners.flatMap((p,i)=>[p,p.clone().add(corners[(i+1)%corners.length]).normalize()]);
+      const rim=ring.map(p=>point(p,.109)),top=point(mid,.11);
+      const inner=light?ring.map(p=>p.clone().lerp(mid,.024).normalize()):ring;
+      const skin=light?inner.map(p=>point(p,.11)):rim;
+      // Close the fan with a repeated rim vertex so neighbouring
+      // triangles share the centre and their radial normals.
+      polygonFace([top,...skin,skin[0]],color,'flat',null,[mid,...inner,inner[0]],faces);
+      if(light)for(let i=0;i<ring.length;i++){
+        const j=(i+1)%ring.length;
+        polygonFace([rim[i],rim[j],skin[j],skin[i]],'#737a79','flat',null,
+          [ring[i],ring[j],inner[j],inner[i]],faces);
+      }
+    }
+    const start=faces.count;
+    poles.forEach((p,i)=>{
+      const u=V3(0,1,0).cross(p).normalize(),v=p.clone().cross(u);
+      const bearing=q=>atan2(q.dot(v),q.dot(u));
+      const near=poles.filter(q=>q!==p&&p.dot(q)>0).sort((a,b)=>bearing(a)-bearing(b)).map(q=>poles.indexOf(q));
+      panel(near.map(j=>cut(i,j)),ink);
+      near.forEach((j,h)=>{
+        const k=near[(h+1)%5];
+        if(i<j&&i<k)panel([cut(i,j),cut(j,i),cut(j,k),cut(k,j),cut(k,i),cut(i,k)],'#f7f5ea');
+      });
+    });
+    for(let i=start;i<faces.count;i++)tint(i,.69+.31*smooth((faces.p[i*3+1]-y)*9));
+    // Fade the contact into the raised strips of artificial turf.
+    const edge=a=>[cx+sin(a)*.154,y+.002,cz+cos(a)*.154];
+    for(let i=0;i<16;i++){
+      polygonFace([[cx,y+.002,cz],edge(i*TAU/16),edge((i+1)*TAU/16)],'#699635','lawn',null,null,faces);
+      tint(faces.count-3,.21);
+    }
+  }
+
+  // A small kit bag and flask share the north end of the east bench.
+  // The middle slats stay clear of the seated player and their hands.
+  function kit(q){
+    // Keep the small fittings on the same visibility range as their
+    // parent surfaces, even across a boundary between scenery tiles.
+    function trim(part,x,y,z,w,h,d,c,a=0,m='flat'){
+      const t=part.frame(x,z,a,y);
+      const ring=k=>[[-w,-d],[w,-d],[w,d],[-w,d]].map(([u,v])=>[u/2,k*h/2,v/2]);
+      const lo=ring(-1),hi=ring(1);
+      for(let i=0;i<4;i++){
+        const j=(i+1)%4;
+        t.face([lo[i],hi[i],hi[j],lo[j]],c,m,faces);
+      }
+      t.face(lo,c,m,faces);
+      t.face(hi.reverse(),c,m,faces);
+    }
+    const start=faces.count,bag=q.frame(-.547,-.079,-.065,.4815);
+    const navy='#223448',blue='#365767',web='#bd8950';
+    const profile=[[-.087,0],[.087,0],[.099,.026],[.093,.111],[.069,.151],[.03,.167],
+      [-.037,.167],[-.074,.147],[-.096,.099],[-.098,.026]];
+    function hoop(x,s=1){
+      return profile.map(([z,y])=>[x,.074+(y-.074)*s,z*s]);
+    }
+    const rings=[hoop(-.163,.85),hoop(-.144),hoop(.144),hoop(.163,.85)];
+    for(let i=0;i<3;i++)for(let j=0;j<profile.length;j++){
+      const a=rings[i],b=rings[i+1],k=(j+1)%profile.length;
+      bag.face([a[j],b[j],b[k],a[k]],i===1&&j>1?blue:navy,'flat',faces);
+    }
+    for(const s of [-1,1]){
+      bag.face(s<0?rings[0]:rings[3].slice().reverse(),navy,'flat',faces);
+      const a=hoop(.092*s-.012,1.021),b=hoop(.092*s+.012,1.021);
+      for(let j=1;j<9;j++)bag.face([a[j],b[j],b[j+1],a[j+1]],web,'flat',faces);
+      // Fold the two webbing handles above the zipper.
+      const loop=[[-.092,.153],[-.083,.194],[-.047,.224],[.049,.221],[.086,.193],[.092,.153]];
+      const edge=(j,t)=>[loop[j][0]+t*loop[j][0],loop[j][1]+t*(loop[j][1]-.16),s*(.054-(loop[j][1]-.153)*.39)];
+      for(let j=1;j<loop.length;j++)bag.face([edge(j-1,-.112),edge(j,-.112),edge(j,.112),edge(j-1,.112)],web,'flat',faces);
+    }
+    trim(bag,0,.169,0,.306,.006,.014,navy);
+    trim(bag,.068,.173,.01,.026,.005,.009,'#d5c9ae',.45,'metal');
+    trim(bag,0,.067,.099,.141,.073,.018,navy);
+    trim(bag,-.028,.076,.109,.051,.014,.003,'#e4d8bb');
+
+    const flask=q.frame(-.393,.114,.21,.4815);
+    const enamel='#b3553d',lid='#233239',steel='#ccc9bd';
+    const bands=[[0,.033],[.008,.038],[.031,.038],[.166,.038],[.187,.034],[.198,.025],
+      [.208,.025],[.21,.029],[.23,.029],[.238,.022]];
+    const colors=[lid,lid,enamel,enamel,enamel,steel,lid,lid,lid];
+    let last;
+    for(const [i,[h,r]] of bands.entries()){
+      const ring=Array.from({length:12},(_,k)=>flask.wp([r*sin(k*TAU/12),h,r*cos(k*TAU/12)]));
+      if(last){
+        const [y,w]=bands[i-1],ny=(w-r)/(h-y);
+        const normals=ring.map((_,k)=>V3(sin(flask.a+k*TAU/12),ny,cos(flask.a+k*TAU/12)).normalize());
+        for(let k=0;k<12;k++){
+          const j=(k+1)%12;
+          polygonFace([last[k],last[j],ring[j],ring[k]],colors[i-1],i===6?'metal':'flat',
+            null,[normals[k],normals[j],normals[j],normals[k]],faces);
+        }
+      }
+      last=ring;
+    }
+    polygonFace(last,lid,'flat',null,null,faces);
+    for(let i=start;i<faces.count;i++)tint(i,.64+.36*smooth((faces.p[3*i+1]-bag.y)*9));
+    trim(flask,0,.241,0,.037,.008,.014,steel,0,'metal');
+    // Wrap the scale around the two front facets of the bottle.
+    for(let i=0;i<3;i++)for(const s of [-1,1]){
+      const w=(.008+i*.003)*s,y=.096+i*.015,z=.039-abs(w)*.268;
+      flask.face([[0,y,.039],[w,y,z],[w,y+.004,z],[0,y+.004,.039]],'#f8e5ba','flat',faces);
+    }
+  }
+
+  // Alternate arching grasses with shorter, broad leaves around the
+  // trunks. A local seed keeps other landscaping and tree choices intact.
+  const rand=randomSeed(77082);
+  // Give each bend its own surface normal so the back of a seed
+  // head catches the same light as the stem below it.
+  function blade(t,root,low,high,tip,c,m){
+    t.face([root,low(-1),low(1)],c,m,faces);
+    t.face([low(-1),high(-1),high(1),low(1)],c,m,faces);
+    t.face([high(-1),tip,high(1)],c,m,faces);
+  }
+  function clump(x,z,h,broad){
+    const q=b.frame(x,z,0,b.g(x,z));
+    if(typeof groundShade==='function')groundShade(q.x,q.z,h*.91,h*.8,q.a,.68);
+    const green=broad?['#577c41','#6f984b','#81a353']:['#96aa4f','#99a84c','#779643','#b3bb5f'];
+    const phase=rand()*TAU,first=faces.count;
+    for(let i=0;i<(broad?9:13);i++){
+      const a=phase+i*2.4,u=sin(a),v=cos(a),height=h*(.57+rand()*.56);
+      const reach=h*(.32+rand()*.86),w=h*(broad?.175:.039)*(.76+.51*rand());
+      const p=(d,y,t=0)=>[u*d*reach+v*t*w,y*height,v*d*reach-u*t*w];
+      const end=1.108-.754*reach/h,tip=p(1,end),c=green[i%green.length];
+      if(broad){
+        const root=p(.082,-.043),fold=p(.526,.732);
+        for(const s of [-1,1]){
+          const lo=p(.343,.50,s*.82),hi=p(.759,.37+end*.49,s*.77);
+          q.facets([fold,root,lo,hi,tip],s<0?c:green[(i+1)%3],'leaf',faces);
+        }
+      }else{
+        // The longest blades bow down at the tips, keeping a full base.
+        const low=s=>p(.283,.50+end*.24,s),high=s=>p(.627,.426+end*.62,s*.69);
+        blade(q,p(.067,-.056),low,high,tip,c,'leaf');
+      }
+    }
+    for(let j=first;j<faces.count;j++)tint(j,.58+.42*smooth((faces.p[3*j+1]-q.y)*2/h));
+    if(broad)return;
+    for(let j=0;j<3;j++){
+      const t=q.frame(0,0,phase+j*2.1),r=h*(.22+rand()*.5),y=h*(.95+rand()*.44);
+      t.face([[-.004,-.01,0],[.004,-.01,0],[.0026,y,r],[-.0026,y,r]],'#96a158','leaf',faces);
+      t.face([[0,-.01,-.004],[0,-.01,.004],[0,y,r+.0026],[0,y,r-.0026]],'#879748','leaf',faces);
+      // Two crossed, tapering ribbons keep the seed heads visible end on.
+      const head=t.frame(0,r,.37,y),rise=.069+.047*rand();
+      const base=[0,0,0],tip=[0,rise,.092];
+      const low=s=>[s*.008,rise*.33,.02],high=s=>[s*.0065,rise*.78,.063];
+      blade(head,base,low,high,tip,'#e7d599','summerBloom');
+      head.face([base,[0,.51*rise,.027],tip,[0,.44*rise,.047]],'#dec78f','summerBloom',faces);
+    }
+  }
+  ball(25.18,-9.52,.26,'#172938');
+  ball(-18.32,7.98,-.64,'#164543');
+  kit(b.frame(30.38,-10.277,-PI/2,b.g(30.38,-10.277)));
+  for(const [x,z,n] of [[32.47,-14.38,4],[32.71,-8.12,6],[32.45,-5.34,5],
+      [32.58,9.33,4],[-33.18,9.49,5],[-32.55,12.28,3],[-32.89,-8.22,4]]){
+    for(let j=0;j<n;j++){
+      const u=x+.235*sin(j*2.41+z),v=z+(j-(n-1)*.5)*.297;
+      clump(u,v,.275+rand()*.194,j%3===1);
+    }
+  }
+  triBatches.set('七七足球场 · 训练间隙',faces);
+}
 // The bulbs light their own posts. Aim the overlapping beams infield as
 // well, once when baking the street-light map. Fade out at the touchlines.
 function sportsFloodlights(g){
@@ -2485,6 +2670,7 @@ function* assembleSports(B){
   yield 0.71;
   smallField(...sportsSites.fujia,75.3,79.7,'福佳足球场');
   smallField(...sportsSites.seven,63.05,69.6,'七七足球场',true);
+  sevenFieldDetails(local(...sportsSites.seven));
   yield 0.82;
   if(typeof beichenTennis==='function')beichenTennis(B,rail,()=>{secureNets();return wireMaterial});
   courts(-1109.8,-388.93,-.208,79.6,36.65,4,1,'tennis','西部网球场');

@@ -1053,6 +1053,13 @@ function* assembleShuyang(B){
   for(const [x,d] of [[-77.966,14.54],[-76.343,15.427],[-75.528,14.712],[-74.303,15.307],
     [-72.874,14.493],[-71.976,14.834],[-70.802,14.59]])hydrangea(x,d,true);
   westApproach(B,snow);
+  // Leave the inner lanes to through traffic. The outer path steps in
+  // around the notice boards on the north side, before the crossing.
+  for(const path of [
+    [pt(49,-12.59),pt(121,-12.59)],
+    [pt(150,-12.59),pt(166,-12.59),pt(170,-12.16),pt(177,-12.16),pt(181,-12.59),pt(195,-12.59)],
+    [pt(205,12.59),pt(261,12.59)]
+  ])B.studentWalks.push({path,shared:true});
   // At the southwest gate the fork feeds the west zebra. End the yellow
   // paint before its stop bar, leaving the wide turn in front of the
   // readers clear. The through lanes and their centre hatching start east.
