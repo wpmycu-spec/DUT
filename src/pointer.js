@@ -2,7 +2,14 @@
 // gesture. Restricted embedded browsers can still use free movement, without
 // holding a button. Touch and pen gestures remain independent.
 function createMouseLook(surface,allowed,look,notify=()=>{},raw=()=>false){
- let fallback=false,requested=false,granted=false,old=null,waiting=0,attempt=0,pending=false;
+ let fallback=false,requested=false,granted=false,waiting=0,attempt=0,pending=false;
+ let previous=false,oldX=0,oldY=0,limitX=0,limitY=0;
+ // Pointer lock can produce many samples between paints. Measure only
+ // on acquisition or resize, never while name tags are being moved.
+ function limits(){
+  limitX=max(448,innerWidth*.78);limitY=max(378,innerHeight*.78)
+ }
+ window.addEventListener('resize',()=>{limitX=0;previous=false});
  const locked=()=>document.pointerLockElement===surface;
  const active=()=>locked()||fallback;
  function haveFocus(){
@@ -11,7 +18,7 @@ function createMouseLook(surface,allowed,look,notify=()=>{},raw=()=>false){
  }
  function shut(){
   attempt++;pending=false;
-  fallback=requested=granted=false;old=null;clearTimeout(waiting);
+  fallback=requested=granted=previous=false;clearTimeout(waiting);
   document.body.classList.remove('fps','freelook');notify(false,false)
  }
  function release(){
@@ -22,7 +29,7 @@ function createMouseLook(surface,allowed,look,notify=()=>{},raw=()=>false){
   if(!requested||locked())return;
   requested=false;pending=false;fallback=allowed();
   if(!fallback)return;
-  old=null;document.body.classList.add('freelook');notify(true,true)
+  previous=false;document.body.classList.add('freelook');notify(true,true)
  }
  // Some browsers implement Pointer Lock but not unadjusted movement.
  // Promise and legacy event paths can both report the same rejection.
@@ -42,7 +49,7 @@ function createMouseLook(surface,allowed,look,notify=()=>{},raw=()=>false){
  function acquire(){
   if(!allowed()||requested||locked())return;
   if(fallback){release();return}
-  requested=true;surface.focus({preventScroll:true});clearTimeout(waiting);
+  limits();requested=true;surface.focus({preventScroll:true});clearTimeout(waiting);
   if(!surface.requestPointerLock){denied();return}
   waiting=setTimeout(denied,1250);
   request(!!raw())
@@ -56,21 +63,22 @@ function createMouseLook(surface,allowed,look,notify=()=>{},raw=()=>false){
   if(!allowed()||(!requested&&!fallback&&!granted)){release();return}
   if(granted)return;
   clearTimeout(waiting);
-  granted=true;pending=requested=fallback=false;old=null;
+  granted=true;pending=requested=fallback=previous=false;
   document.body.classList.remove('freelook');document.body.classList.add('fps');
   notify(true,false)
  });
  document.addEventListener('mousemove',e=>{
   if(!active())return;
   if(!haveFocus())return;
+  if(!limitX)limits();
   let dx=e.movementX,dy=e.movementY;
   if(fallback){
-   if(e.target!==surface){old=null;return}
-   const curr=[e.clientX,e.clientY],was=old;old=curr;
-   if(!was)return;
-   dx=curr[0]-was[0];dy=curr[1]-was[1];
+   if(e.target!==surface){previous=false;return}
+   dx=e.clientX-oldX;dy=e.clientY-oldY;
+   oldX=e.clientX;oldY=e.clientY;
+   if(!previous){previous=true;return}
   }
-  if(Number.isFinite(dx+dy)&&(dx||dy)&&abs(dx)<max(448,innerWidth*.78)&&abs(dy)<max(378,innerHeight*.78))look(dx,dy)
+  if(Number.isFinite(dx+dy)&&(dx||dy)&&abs(dx)<limitX&&abs(dy)<limitY)look(dx,dy)
  });
  surface.addEventListener('pointerdown',e=>{
   if(e.pointerType!=='mouse'||!allowed())return;

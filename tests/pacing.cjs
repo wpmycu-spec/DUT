@@ -207,10 +207,28 @@ for(let cap of [0,24,30,45,60,90,120]){
  c.firstFrame.busy=true;s.frames(150,16.7);
  assert.equal(s.stats().draws,0);
  c.firstFrame.busy=false;c.firstFrame.backlog=()=>true;
+ let thumb=0;
+ s.api.metrics.stickDraw=()=>{thumb++;s.api.metrics.stickDraw=null};
  s.frames(15,16.7);assert.equal(s.stats().draws,0);
+ assert.equal(thumb,1,'the touch control must follow the finger during a GPU stall');
  c.firstFrame.backlog=()=>false;
  s.frames(3,16.7);assert.equal(s.stats().draws,3);
  assert.equal(c.quality,2)
+}
+// A display-only tick may need to move a thumb, but must not query the
+// graphics driver. A missed deadline should be retried on the next tick.
+for(const [hz,fps] of [[90,60],[120,60],[144,60],[165,90],[240,120]]){
+ const s=simulated({fps}),c=s.context,dt=1000/hz;
+ let polls=0,wait=false,controls=0;
+ c.firstFrame.backlog=()=>{polls++;return wait};
+ s.api.metrics.stickDraw=()=>controls++;
+ s.frames(5*hz,dt);
+ assert.equal(controls,5*hz);
+ assert.equal(polls,s.stats().draws);
+ assert(Math.abs(polls-fps*5)<=1);
+ wait=true;s.api.queueDraw();s.frames(1,dt);
+ const before=s.stats().draws;wait=false;s.frames(1,dt);
+ assert.equal(s.stats().draws,before+1)
 }
 // Use the real loop and fence queue with a serial GPU clock. These are
 // decisions per display tick, not a measurement of hardware frame rates.

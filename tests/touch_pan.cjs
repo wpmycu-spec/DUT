@@ -147,4 +147,27 @@ for(const [ms,pan,auto,expected] of [[50,true,true,[1,1,1,.87]],[80,true,true,[1
  const sample=adaptive(ms,pan,auto);
  assert.deepEqual(expected.map(()=>sample()),expected);
 }
-console.log('PASS touch batching, reversal, final coordinates, handoff, cancelled gestures, tap intent, adaptive quality');
+{
+ const events={},style={},stick={pointer:null,x:0,y:0},metrics={};
+ let writes=0,measures=0,last='';
+ Object.defineProperty(style,'transform',{set(v){writes++;last=v}});
+ const target={addEventListener:(key,f)=>events[key]=f};
+ const joy={...target,clientWidth:100,setPointerCapture(){},classList:{add(){},remove(){}},
+  getBoundingClientRect(){measures++;return {left:0,top:0,width:100,height:100}}};
+ const ctx={stick,metrics,joy,knob:{style},profile:{deadZone:.1},pad:null,document:target,
+  hudTaps:new Map(),holds:new Map(),min:Math.min,max:Math.max,hypot:Math.hypot,unlockAudio(){}};
+ const actions=main.slice(main.indexOf('function stickBounds('),main.indexOf("extra.addEventListener('pointerdown'"));
+ const end=main.indexOf("for(let name of ['pointercancel','pointerup','lostpointercapture'])");
+ vm.runInNewContext(actions+main.slice(end,main.indexOf("window.addEventListener('blur'",end)),ctx);
+ const event=(type,x,id=4)=>events[type]({type,button:0,pointerId:id,clientX:x,clientY:50});
+ event('pointerdown',84);assert.equal(writes,1);assert.equal(stick.x,1);
+ for(let j=0;j<50;j++)event('pointermove',50-j);
+ event('pointermove',84,5);
+ assert.equal(stick.x,-1);assert.equal(writes,1);assert.equal(measures,1);
+ metrics.stickDraw();assert.equal(last,'translate(-34px,0px)');assert.equal(writes,2);
+ event('pointermove',84);ctx.pad=null;joy.clientWidth=150;
+ metrics.stickDraw();assert.equal(measures,2);assert.equal(last,'translate('+(150*.34)+'px,0px)');
+ event('pointermove',1);event('pointercancel',1);
+ assert.equal(metrics.stickDraw,null);assert.equal(last,'');assert.equal(stick.pointer,null);assert.equal(stick.x,0);
+}
+console.log('PASS touch batching, joystick display, reversal, final coordinates, handoff, cancellation, adaptive quality');
