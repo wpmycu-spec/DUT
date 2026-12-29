@@ -2349,6 +2349,20 @@ function seventhWalk(B){
       const q=f.frame(x,v,PI/2+seed()*.331-.088,f.g(x,v));
       if(!q.free(0,0,.599))continue;
       q.block(0,0,.557,1.673);
+      // Follow the parked wheel rather than the road axis. Both low
+      // hoops fit inside this bicycle's reserved space, even at a skew.
+      // The unused bay in each row stays clear all the way to the kerb.
+      for(const s of [-1,1]){
+        const u=s*.087;
+        const foot=v=>[u,q.g(u,v)+.022,v];
+        const toe=foot(.388),heel=foot(.777);
+        const shoulder=[u,.292,.657],elbow=[u,.307,.741];
+        q.rod(toe,shoulder,.016,'#7f8989',6);
+        q.rod(shoulder,elbow,.016,'#aab2b1',6);
+        q.rod(elbow,heel,.016,'#747e80',6);
+        for(const [a,y,b] of [toe,heel])
+          q.box(a,y-.008,b,.098,.032,.108,'#596361',0,'metal');
+      }
       (B.libraryBikes||=[]).push({frame:q,color:['#30505e','#853837','#369888','#406787','#515354'][k%5]});
     }
   }
