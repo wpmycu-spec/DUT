@@ -5,7 +5,8 @@ const assert=require('node:assert/strict');
 const {readFileSync}=require('node:fs'),{join}=require('node:path');
 const root=join(__dirname,'..'),T=require(join(root,'assets','three.min.js'));
 const source=readFileSync(join(root,'src','avatar.js'),'utf8');
-const {buildAvatars,studentDyes}=Function('THREE',source+'\nreturn {buildAvatars,studentDyes}')(T);
+const loan={electric:false,blue:false};
+const {buildAvatars,studentDyes}=Function('THREE','activeCycle',source+'\nreturn {buildAvatars,studentDyes}')(T,loan);
 const actor={id:'self',x:0,y:0,z:0,room:'',yaw:.18,look:0,color:0,extra:0,action:'idle'};
 
 function collars(){
@@ -49,4 +50,111 @@ function collars(){
   console.log('256 jaw / collar fits, exposed throat by outfit (mm, torso space)',
     range.map(([a,b])=>Number.isFinite(a)?Math.round(a*1000)+'–'+Math.round(b*1000):'bare shoulders'));
 }
+
+function riding(){
+  const ticks=[],V=(...a)=>new T.Vector3(...a);
+  const crew=buildAvatars({add(){},floor:()=>0,tick:fn=>ticks.push(fn)});
+  const camera=new T.PerspectiveCamera(64,16/9,.18,200),dt=1/30;
+  const p={...actor,action:'bike'},peer={...p,id:'peer',x:1.6};
+  const point=V(),color=new T.Color();
+  let time=0,checked=0,steer=0;
+  function advance(distance=2){
+    time+=dt;
+    camera.position.set(p.x,1.7,p.z+distance);
+    for(const tick of ticks)tick(time,dt,{camera,person:p,night:0});
+    crew.update([p,peer],time,dt);
+    crew.root.updateMatrixWorld(true);
+    crew.handlebar.updateMatrixWorld(true);
+  }
+  function checkHands(person,electric){
+    const o=crew.actor(person.id),bone=n=>o.getObjectByName(n);
+    const fork=bone('转向柱'),bike=bone('bike'),g=bike.geometry.attributes;
+    const local=fork.matrixWorld.clone().invert().multiply(bike.matrixWorld);
+    bike.skeleton.update();
+    steer=Math.max(steer,Math.abs(fork.rotation.y));
+    for(const side of [-1,1]){
+      const hand=bone('环握'+side),lower=bone('小臂'+side);
+      assert(bone('手'+side).scale.x<.001,'two palms on one grip');
+      const wrist=V(side*.028,.064,-.003).applyMatrix4(hand.matrixWorld);
+      assert(wrist.distanceTo(V(0,-.245,0).applyMatrix4(lower.matrixWorld))<.00004,'wrist slipped');
+      // Measure in the fork frame independent of rider height and steering.
+      const center=electric?V(side*.239,1.034+.006*61/129,.23123-.017*61/129):V(side*.219,.901,.386);
+      const axis=electric?V(side*.129,.006,-.017).normalize():V(side,0,0);
+      let thumb=false,skin=false,bridge=0,inside=Infinity;
+      const contacts=[false,false,false,false];
+      for(let i=0;i<g.position.count;i++){
+        const joint=bike.skeleton.bones[g.skinIndex.getX(i)];
+        if(joint===lower)bridge++;
+        if(joint!==hand)continue;
+        assert.equal(g.portraitPart.getX(i),1);
+        skin ||= color.fromBufferAttribute(g.color,i).getHex()===studentDyes.skin[person.look>>7&7];
+        bike.getVertexPosition(i,point).applyMatrix4(local).sub(center);
+        const along=point.dot(axis);
+        point.addScaledVector(axis,-along);
+        const r=point.length();
+        inside=Math.min(inside,r);
+        if(r>.023)continue;
+        if(along<-.04&&point.z<-.009)thumb=true;
+        if(point.z>.008&&point.y<.01){
+          const digit=Math.floor((along+.04)/.02);
+          if(digit>=0&&digit<4)contacts[digit]=true;
+        }
+      }
+      assert(thumb&&contacts.every(Boolean),'incomplete wrap '+[thumb,...contacts]);
+      assert(inside>.015&&inside<.0215,'pinched rubber or floating palm '+inside);
+      assert(skin&&bridge>=10,'wrong skin dye or disconnected forearm');
+      checked++;
+    }
+  }
+  crew.handlebar.visible=true;
+  for(const model of [0,1,2]){
+    loan.electric=model>0;loan.blue=model===1;
+    for(let h=0;h<8;h++){
+      p.look=h<<7|h<<10|h<<13;p.color=h;
+      peer.look=(7-h)<<7|(7-h)<<10|(7-h)<<13;
+      for(let i=0;i<12;i++){
+        p.yaw+=h%2?.093:-.093;
+        p.x+=.13*Math.sin(p.yaw);p.z+=.13*Math.cos(p.yaw);
+        peer.yaw=p.yaw;peer.x=p.x+1.6;peer.z=p.z;
+        advance();
+        if(i===0||i===11){
+          checkHands(p,loan.electric);
+          checkHands(peer,false);
+        }
+      }
+    }
+    // At maximum lean and both steering locks, even the sleeve edge must
+    // clear the outdoor near plane. The first-person rig is a separate mesh.
+    const bar=crew.handlebar,mesh=bar.children[0],{position,portraitPart}=mesh.geometry.attributes;
+    for(const fov of [46,64,92])for(const roll of [-.16,0,.16])for(const turn of [-.141,.141]){
+      camera.fov=fov;camera.updateProjectionMatrix();
+      advance();bar.rotation.set(.199,0,roll,'ZXY');mesh.rotation.y=turn;
+      bar.updateMatrixWorld(true);
+      let visible=0,total=0;
+      for(let i=0;i<position.count;i++){
+        const skin=portraitPart.getX(i)===1;
+        if(skin)total++;
+        point.fromBufferAttribute(position,i).applyMatrix4(mesh.matrixWorld);
+        const depth=-point.z;
+        point.applyMatrix4(camera.projectionMatrix);
+        if(Math.abs(point.y)>1||Math.abs(point.x)>1)continue;
+        assert(depth>camera.near,'handlebar near clipping');
+        if(skin)visible++;
+      }
+      assert(total>0&&visible>total*.55,'first-person hand framing');
+    }
+  }
+  assert(steer>.21,'missed steering motion');
+  for(const distance of [22,66]){
+    advance(distance);
+    const o=crew.actor(peer.id);
+    assert(!o.getObjectByName('bike').geometry.attributes.portraitPart);
+    assert(o.getObjectByName('手1').scale.x>.7,'distant hand still hidden');
+  }
+  p.action='wave';advance();
+  const self=crew.actor(p.id);
+  assert(!self.getObjectByName('bike').visible&&self.getObjectByName('手1').scale.x>.7);
+  console.log(checked,'steering hand fits and 54 first-person views');
+}
 collars();
+riding();

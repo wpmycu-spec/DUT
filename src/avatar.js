@@ -133,7 +133,10 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
   const hem=slot('裙摆'),waist=slot('袍腰',hem),letter=slot('录取通知书',trunk);
   const mortar=slot('学士帽',head),chignon=slot('发髻',head);
   const ped=[slot('左踏板'),slot('右踏板')];
-  if(!staff)for(const a of limbs)a.focus=slot('瞳孔'+a.s,a.eye);
+  if(!staff)for(const a of limbs){
+    a.focus=slot('瞳孔'+a.s,a.eye);
+    a.grasp=slot('环握'+a.s,fork);
+  }
   // Fit the garment to the natural rest length before posing it. Bone
   // extension then measures only stride and riding, not tailoring.
   const thighLength=staff?.26:.374,shinLength=staff?.255:.374;
@@ -178,6 +181,12 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
     if(!cacheColors.has(hex))cacheColors.set(hex,new T.Color(hex));
     return cacheColors.get(hex);
   }
+  const shadowsBySkin=[0xe89675,0xeab6a0,0xe4936e,0xda9169,0xbb7350,0x94543b,0x723b2c,0x4a251f];
+  const gripTints=[];
+  function gripInk(tone,tag){
+    const shades=gripTints[tone]??=[];
+    return shades[tag]??=rgb(studentDyes.skin[tone]).clone().lerp(rgb(shadowsBySkin[tone]),(tag-8)/31);
+  }
   function buildTemplate(name,style,lod,look=0,worn=null){
     // At medium and long distances eyewear and headgear are rigid to the
     // head. Build them into the very same indexed body, so an individual
@@ -188,7 +197,7 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
     const near=lod===0,mid=lod<=1,long=!staff&&style===1,bun=!staff&&style===2,cap=!!staff||style===3&&!graduate&&!bridal;
     const brunette=long||bun;
     const skin=staff?staff.tones[style&1]:studentDyes.skin[skinI];
-    const skinShadow=[0xe89675,0xeab6a0,0xe4936e,0xda9169,0xbb7350,0x94543b,0x723b2c,0x4a251f][skinI];
+    const skinShadow=shadowsBySkin[skinI];
     const hairTone=tint?studentDyes.tint[tint]:[0x39272a,0x64392b,0x472d31,0x282330][style];
     const hairLight=tint?[0,0x4c4553,0xa36041,0xe99560,0xf2ce98,0xc87698,0x707eb9,0xfcf1ee][tint]:[0x664137,0x914f35,0x7c4b3f,0x49333c][style];
     const n=near?12:mid?8:6,v=near?8:mid?5:4;
@@ -196,7 +205,9 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
     const quat=new T.Quaternion(),angles=new T.Euler(),axis=V(0,1,0);
     // Two bytes per near vertex identify a surface and a coordinate across
     // its strand. Skin and hair still share a single draw with the outfit.
-    const finish=near&&name==='body'?[]:null;
+    const finish=near&&['body','bike','blueBike','yellowBike','handlebar'].includes(name)?[]:null;
+    const cuffs=name==='handlebar'?[]:null;
+    let sockets;
     let partID=0;
     function point(k,x,y,z,tone){
       if(finish)finish.push(tone===skin?1:partID===3&&tone!==hairTone?0:partID,0);
@@ -210,7 +221,7 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
       const c=tone<0?swatches[0][-tone-1]:rgb(tone);
       P.push(x,y*fit[k],z);
       C.push(Math.round(c.r*65535),Math.round(c.g*65535),Math.round(c.b*65535));
-      const wrist=name==='handlebar'?(tone===skin?6:tone===navy?7:0):0;
+      const wrist=name==='handlebar'&&tone===navy?7:0;
       D.push(tone<0?-tone:wrist);K.push(k);
     }
     function stamp(k,g,x,y,z,w,h,d,tone,rx=0,ry=0,rz=0,q=null){
@@ -1705,10 +1716,162 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
         cushion(a.shoe,graduate||tux?0x211c25:sole,0,-.032,.033,.149,.116,.23);
       }
     }
+    // Local coordinates run out along the grip, up from the rubber and
+    // forward over the bar. A single palm branches into four bent fingers.
+    // Both camera views use the same anatomy, with fewer rings on a rider.
+    function wrapGrip(k,s,radius,first=false){
+      const reverse=first?s>0:s<0,segments=first?4:2;
+      const axis=V(),up=V(),ahead=V(),origin=V(),p=V();
+      if(first){
+        const start=V(s*.193,.016,.002),tip=V(s*.332,.021,.039);
+        origin.lerpVectors(start,tip,.425);
+        axis.subVectors(tip,start).normalize();
+        ahead.crossVectors(axis,V(0,1,0)).normalize().multiplyScalar(-s);
+        up.crossVectors(ahead,axis).multiplyScalar(-s);
+        const roll=axis.clone().multiplyScalar(s);
+        ahead.applyAxisAngle(roll,.59);up.applyAxisAngle(roll,.59);
+      }else{
+        axis.set(0,0,-1);up.set(s,0,0);ahead.set(0,-1,0);
+      }
+      function vertex(x,y,z,shade=0,tone=skin){
+        p.copy(origin).addScaledVector(axis,x).addScaledVector(up,y).addScaledVector(ahead,z);
+        point(k,p.x,p.y,p.z,tone);
+        if(tone===skin){
+          const step=Math.round(clamp(shade)*31);
+          D[D.length-1]=8+step;
+          glaze(skin,skinShadow,step/31);
+        }
+        return P.length/3-1;
+      }
+      let index=first?cuffs:I;
+      function tri(a,b,c){
+        if(reverse)index.push(a,c,b);
+        else index.push(a,b,c);
+      }
+      function bridge(a,b){
+        for(let i=0;i<a.length;i++){
+          const j=(i+1)%a.length;
+          tri(a[i],b[i],a[j]);tri(a[j],b[i],b[j]);
+        }
+      }
+      function end(ring,top){
+        for(let i=1;i<ring.length-1;i++){
+          if(top)tri(ring[0],ring[i+1],ring[i]);
+          else tri(ring[0],ring[i],ring[i+1]);
+        }
+      }
+      let last;
+      if(first){
+        // A tapered forearm and the turned edge of the sleeve follow the
+        // same arc into the wrist. Leave room for the thenar pad.
+        for(const [z,cx,y,w,d,c] of [
+          [-.263,.078,-.115,.054,.048,cloth],[-.189,.046,.006,.05,.046,cloth],
+          [-.123,.021,.024,.043,.038,cloth],
+          [-.097,.013,.027,.04,.036,cloth],[-.09,.01,.027,.036,.032,navy],
+          [-.077,.006,.028,.035,.031,navy],[-.074,.005,.028,.035,.031,cloth],
+          [-.07,.004,.028,.033,.029,cloth],[-.069,.004,.028,.024,.019,navy]
+        ]){
+          const ring=[];
+          for(let i=0;i<16;i++){
+            const a=TAU*i/16;
+            ring.push(vertex(cx+w*sin(a),y+d*cos(a),z,0,c));
+          }
+          if(last)bridge(last,ring);
+          else end(ring,false);
+          last=ring;
+        }
+      }
+      // Four slightly unequal fingers. The wrist starts round,
+      // then flattens at the palm heel and rises over the knuckles.
+      const edges=[-.039,-.0188,.0015,.0208,.0384],cols=4*segments;
+      index=I;last=null;
+      const palm=[
+        [-.087,.003,.023,.006,.05],[-.077,.003,.023,.007,.049],
+        [-.061,.003,.026,.007,.047],
+        [-.049,.001,.035,.004,.046],[-.032,0,.039,.003,.044],
+        [-.018,0,.039,.013,.043],[-.008,0,.039,.019,.041],
+        [0,0,.039,radius,.04]
+      ];
+      if(first){
+        palm.splice(0,2,[-.255,.076,.036,-.135,-.074],[-.189,.046,.032,-.017,.035],
+          [-.13,.024,.03,.001,.046],
+          [-.098,.013,.027,.007,.047],[-.077,.006,.025,.008,.046]);
+      }
+      for(let j=0;j<palm.length;j++){
+        if(!first&&(j===1||j===3||j===6))continue;
+        const [z,mid,w,lo,hi]=palm[j],ring=[],t=clamp((z+.077)/.077);
+        for(let i=0;i<=2*cols+1;i++){
+          const top=i<=cols,q=top?i:2*cols+1-i;
+          const f=min(3,Math.floor(q/segments)),u=q/segments-f,a=2*q/cols-1;
+          const along=lerp(edges[f],edges[f+1],u);
+          const digit=smooth((t-.21)/.79);
+          const x=lerp(mid+w*sin(a*1.47),along,digit);
+          const arch=lerp(sqrt(max(.001,1-((x-mid)/w)**2)),.76+.24*sin(u*PI),digit);
+          const soft=.5*(hi+lo)+.5*(top?1:-1)*(hi-lo)*arch;
+          const y=soft+(top?.0026*sin(u*PI)*t-.004*t*a*a:0);
+          const shadow=top?.25*digit*(1-sin(u*PI))+.23*abs(a)**4+.19*smooth((-z-.074)/.096):.32+.31*t;
+          ring.push(vertex(x,y,z,shadow));
+        }
+        if(last)bridge(last,ring);
+        else if(first)end(ring,false);
+        else (sockets??=[]).push({ring,s});
+        last=ring;
+      }
+      const bands=first?[.07,.188,.309,.379,.46,.581,.695,.76,.826,.923,.971,1]:
+        [.157,.31,.466,.636,.785,.932,1];
+      for(let digit=0;digit<4;digit++){
+        const i=digit*segments,j=i+segments;
+        let prev=last.slice(i,j+1).concat(last.slice(2*cols+1-j,2*cols+2-i));
+        const width=(edges[digit+1]-edges[digit])*.498;
+        const extent=[2.89,3.07,2.96,2.57][digit];
+        for(const t of bands){
+          const arc=t*extent,ring=[];
+          const x0=(edges[digit]+edges[digit+1])*.5+.0013*sin(t*PI);
+          const end=smooth((t-.904)/.105),scale=(1-.18*t)*(1-.82*end);
+          const joint=exp(-(((t-.38)/.09)**2))+exp(-(((t-.747)/.077)**2));
+          for(let q=0;q<prev.length;q++){
+            const a=TAU*(q+.5)/prev.length,outer=sin(a),side=-cos(a);
+            const x=x0+side*width*scale;
+            const r=radius+width*(.92-.18*t)+outer*width*scale*(.935+.074*joint);
+            const shadow=(.32+.26*t)*(1-outer)+.18*joint+.13*smooth((t-.87)/.13);
+            ring.push(vertex(x,r*cos(arc),r*sin(arc),shadow));
+          }
+          bridge(prev,ring);prev=ring;
+        }
+        end(prev,true);
+      }
+      // The thumb passes under the inner end of the grip, opposite the
+      // four fingers. Roll each cross-section with the local tangent.
+      const thumb=[
+        [-.01,.024,-.055,.008],[-.019,.022,-.046,.014],
+        [-.031,.017,-.037,.0165],[-.04,.01,-.031,.014],
+        [-.044,.001,-.03,.012],[-.044,-.012,-.026,.0116],
+        [-.043,-.022,-.018,.011],[-.04,-.029,-.009,.0095],
+        [-.037,-.031,-.003,.006],[-.036,-.031,0,.0027]
+      ];
+      const dir=V(),u=V(),v=V(),q=V();
+      last=null;
+      for(let i=0;i<thumb.length;i++){
+        if(!first&&(i===1||i===5||i===8))continue;
+        const row=thumb[i],ring=[],n=first?12:7;
+        dir.fromArray(thumb[min(i+1,thumb.length-1)]).sub(q.fromArray(thumb[max(i-1,0)])).normalize();
+        u.set(1,0,0).addScaledVector(dir,-dir.x).normalize();v.crossVectors(dir,u);
+        for(let j=0;j<n;j++){
+          const a=j*TAU/n;
+          q.fromArray(row).addScaledVector(u,row[3]*sin(a)).addScaledVector(v,row[3]*cos(a));
+          const shade=.1+.12*sin(i*1.47)**2+.52*smooth((.031-sqrt(q.y*q.y+q.z*q.z))/.015);
+          ring.push(vertex(q.x,q.y,q.z,shade));
+        }
+        if(last)bridge(last,ring);
+        else end(ring,false);
+        last=ring;
+      }
+      end(last,true);
+    }
     function drawBike(){
       const spoke=0xb9c7d0,paint=0xebb434;
       for(const k of [front,rear]){
-        const hoop=(r,w,c)=>stamp(k,new T.TorusGeometry(r,w,near?7:far?3:5,near?32:far?14:18),0,0,0,1,1,1,c,0,PI/2);
+        const hoop=(r,w,c)=>stamp(k,new T.TorusGeometry(r,w,near?(w<.01?4:7):far?3:5,near?32:far?14:18),0,0,0,1,1,1,c,0,PI/2);
         hoop(.294,.023,dark);
         if(mid)hoop(.266,.009,spoke);
         bar(k,navy,[-.054,0,0],[.054,0,0],.038);
@@ -1717,7 +1880,7 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
           const y=.272*cos(i*PI/count),z=.272*sin(i*PI/count);
           bar(k,spoke,[0,y,z],[0,-y,-z],.004,4);
         }
-        if(near)orb(k,bronze,0,.226,0,.014,.029,.013);
+        if(near)orb(k,bronze,0,.226,0,.014,.029,.013,0,0,0,7,5);
       }
       let joint=frame;
       const pipe=(y,z,Y,Z,r=.022,c=paint,x=0,X=x)=>bar(joint,c,[x,y,z],[X,Y,Z],r);
@@ -1732,8 +1895,9 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
       bar(fork,navy,[-.242,.901,.386],[.242,.901,.386],.017);
       for(const s of [-1,1]){
         pipe(.575,.359,.316,.496,.018,paint,0,.046*s);
-        bar(fork,dark,[s*.166,.901,.386],[s*.269,.901,.386],.026);
+        bar(fork,dark,[s*.166,.901,.386],[s*.269,.901,.386],near?.02:.026,near?12:5);
       }
+      if(near)for(const a of limbs)wrapGrip(a.grasp,a.s,.02);
       cushion(frame,navy,0,.752,-.126,.171,.067,.22);
       if(far){
         // A dark open-topped basket and its coloured plate remain legible
@@ -1756,13 +1920,13 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
         orb(fork,0xfff6bf,0,.615,.428,.045,.036,.039);
         if(near){
           for(const u of [-1,1]){
-            pipe(.888,.396,.876,.438,.008,navy,u*.158,u*.225);
+            pipe(.888,.396,.876,.466,.008,navy,u*.146,u*.225);
             arc(fork,dark,[u*.155,.89,.397],[u*.13,.903,.573],[u*.04,.636,.388],.0038);
           }
-          orb(fork,bronze,.139,.928,.386,.03,.024,.027);
+          orb(fork,bronze,.139,.928,.386,.03,.024,.027,0,0,0,10,6);
         }
         joint=frame;
-        orb(frame,0xf3494d,0,.71,-.213,.033,.023,.027);
+        orb(frame,0xf3494d,0,.71,-.213,.033,.023,.027,0,0,0,near?8:n,near?5:v);
         pipe(.372,.001,.342,-.49,.008,dark,.062);
         pipe(.218,.001,.29,-.49,.008,dark,.062);
       }
@@ -1778,13 +1942,13 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
       const rubber=0x252b32,steel=0x9eaeb8;
       for(const sign of [-1,1]){
         const k=sign>0?front:rear,parent=sign>0?fork:frame,z=sign*.496;
-        const disc=(r,w,tone)=>bar(k,tone,[-w,0,0],[w,0,0],r,near?24:12);
+        const disc=(r,w,tone)=>bar(k,tone,[-w,0,0],[w,0,0],r,near?(r<.08?16:24):12);
         disc(.196,.042,rubber);disc(.164,.044,trim);disc(.153,.046,paint);
         disc(.065,.063,dark);
-        stamp(k,new T.TorusGeometry(.186,.026,near?8:5,near?32:16),0,0,0,1,1,1,rubber,0,PI/2);
+        stamp(k,new T.TorusGeometry(.186,.026,near?7:5,near?32:16),0,0,0,1,1,1,rubber,0,PI/2);
         for(const s of [-1,1]){
           bar(parent,rubber,[s*.064,.213,z],[s*.064,.406,z-.11*sign],.022);
-          if(near)orb(k,bronze,.048*s,.103,.048,.006,.018,.031);
+          if(near)orb(k,bronze,.048*s,.103,.048,.006,.018,.031,0,0,0,7,5);
         }
         if(mid)for(const s of [-1,0,1]){
           const x=s*.044;
@@ -1799,13 +1963,14 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
       bar(frame,navy,[0,.224,.219],[0,.461,.405],.062);
       bar(fork,paint,[0,.426,.403],[0,.953,.291],.049);
       bar(fork,rubber,[0,.923,.302],[0,1.029,.271],.033);
+      if(near)for(const a of limbs)wrapGrip(a.grasp,a.s,.02);
       cushion(fork,rubber,0,1.043,.271,.136,.061,.105);
       for(const s of [-1,1]){
         bar(frame,trim,[s*.125,.264,-.219],[s*.125,.52,-.517],.016);
         bar(fork,rubber,[0,1.023,.272],[s*.225,1.034,.238],.016);
-        bar(fork,rubber,[s*.178,1.034,.244],[s*.307,1.04,.2],.024);
+        bar(fork,rubber,[s*.178,1.034,.23123],[s*.307,1.04,.21423],near?.02:.024,near?12:5);
         if(mid){
-          bar(fork,steel,[s*.204,1.033,.235],[s*.289,1.021,.278],.01);
+          bar(fork,steel,[s*.173,1.024,.246],[s*.281,1.015,.314],.006);
           bar(frame,rubber,[s*.088,.228,-.203],[s*.088,.213,-.496],.021);
           cushion(frame,trim,.123*s,.602,-.316,.008,.027,.211);
           bar(frame,trim,[s*.125,.565,-.308],[s*.125,.504,-.358],.012);
@@ -1880,34 +2045,21 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
         bend([.012*s,.001,0],[.118*s,.011,-.025],[.247*s,.018,.017],.013,grip);
         const tip=[s*.332,.021,.039];
         rod([.193*s,.016,.002],tip,.019,rubber,13);
-        rod([.185*s,.016,.001],[.205*s,.016,.005],.022,paint);
+        rod([.185*s,.016,.001],[.197*s,.016,.003],.022,paint);
         rod([.168*s,.014,-.009],[.183*s,.017,0],.021,alloy);
-        for(let j=0;j<6;j++)rod([s*(.288+.006*j),.021,.028+.0017*j],
+        for(let j=1;j<6;j++)rod([s*(.288+.006*j),.021,.028+.0017*j],
           [s*(.291+.006*j),.021,.029+.0017*j],.0204,grip,11);
         orb(frame,rubber,...tip,.021,.021,.022);
         bend([.176*s,.014,-.016],[.193*s,.015,-.073],[.289*s,.008,-.032],.0063,alloy);
         bend([.193*s,.013,-.031],[.094*s,.075,-.074],[.032*s,-.126,-.056],.003,0x31393f);
-        // Cuffs and rounded clay fingers close around the rubber grips.
-        const a=.244*s;
-        // The first-person hand occupies hundreds of pixels on a desktop.
-        // Align each cuff layer along the wrist and round its visible rim.
-        rod([.285*s,-.043,.107],[.346*s,-.131,.176],.057,cloth,22);
-        rod([.267*s,-.023,.08],[.29*s,-.051,.115],.051,navy,22);
-        rod([.259*s,-.013,.068],[.268*s,-.024,.082],.049,cloth,22);
-        rod([.257*s,-.011,.065],[.261*s,-.015,.071],.0465,cloth,22);
-        orb(frame,skin,a,.011,.043,.049,.039,.059,-.48,.21*s,0,24,16);
-        for(let i=0;i<4;i++){
-          const x=(.216+i*.019)*s;
-          orb(frame,skin,x,.025,.008+i*.004,.014,.022,.044,-.21,.18*s,0,15,10);
-        }
-        orb(frame,skin,.206*s,.004,.028,.021,.023,.042,-.47,-.23*s,0,20,14);
+        wrapGrip(frame,s,.019,true);
       }
       // Thumb-operated brass bell with a steel striker.
       rod([.124,.006,-.006],[.124,.032,-.015],.016,alloy);
       orb(frame,0x334354,.124,.034,-.015,.031,.023,.031);
       orb(frame,0xc7d3da,.124,.056,-.015,.007,.003,.007);
-      rod([.139,.035,.003],[.151,.028,.026],.006,alloy);
-      cushion(frame,rubber,.152,.026,.027,.023,.011,.016);
+      rod([.139,.035,.003],[.169,.028,.031],.006,alloy);
+      cushion(frame,rubber,.17,.026,.032,.023,.011,.016);
     }
     function drawHeart(){
       const outline=new T.Shape();
@@ -2109,7 +2261,10 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
     else if(name==='heart')drawHeart();
     else if(name==='photo')drawCamera();
     else if(name==='cheer')drawCheer();
-    const g=new T.BufferGeometry();
+    // Sleeves occupy the tail of the index buffer. Showing the bare
+    // forearms only changes the draw range, with no extra draw or rebind.
+    const g=new T.BufferGeometry(),bare=I.length;
+    if(cuffs)I.push(...cuffs);
     g.setIndex(I);
     g.setAttribute('position',new T.Float32BufferAttribute(P,3));
     // Rigid weights are exactly one or zero. Normalised attributes keep
@@ -2129,6 +2284,18 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
     g.setAttribute('skinIndex',new T.BufferAttribute(joints,4));
     g.setAttribute('skinWeight',new T.BufferAttribute(weights,4,true));
     g.computeVertexNormals();
+    // Make the wrist follow both joints. Form the normals on the relaxed
+    // hand, then express its innermost ring in elbow space, just beneath
+    // the sleeve. Neither a bend nor a turn opens the seam.
+    if(sockets)for(const {ring,s} of sockets){
+      const lower=limbs[s>0?1:0].lower,{position:p,normal:n}=g.attributes;
+      for(const i of ring){
+        joints[4*i]=lower;
+        p.setXYZ(i,(p.getX(i)-s*.028)/.827,-.222,(p.getZ(i)+.003)/.827);
+        normal.fromBufferAttribute(n,i);normal.y=-.13;normal.normalize();
+        n.setXYZ(i,normal.x,normal.y,normal.z);
+      }
+    }
     if(reduced){
       // Keep near-field normals at full precision. Normalized signed bytes
       // give the distant Phong shader the same [-1,1] range in a quarter
@@ -2137,25 +2304,25 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
       for(let i=0;i<a.length;i++)normal[i]=Math.round(a[i]*127);
       g.setAttribute('normal',new T.BufferAttribute(normal,3,true));
     }
-    return {g,tones:new Uint8Array(D)};
+    return {g,tones:new Uint8Array(D),bare};
   }
-  function getGeometry(name,choice,lod){
+  function getGeometry(name,choice,lod,tone=0){
     const model=name==='streetBody'?'body':name==='streetBike'?'bike':name;
     const fitted=model==='body'||model==='catband'||model==='headset';
     const style=fitted?choice>>3:0;
     if(model!=='body'&&model!=='bike'&&model!=='headset')choice=0;
-    const key=name+'-'+style+'-'+lod,dye=choice&7,uid=key+'-'+dye;
+    const key=name+'-'+style+'-'+lod,dye=choice&7,uid=key+'-'+dye+'-'+tone;
     if(painted.has(uid))return painted.get(uid);
     if(!templates.has(key))templates.set(key,buildTemplate(model,style,lod,0,model===name?null:{extra:0,frames:0}));
     const {g,tones}=templates.get(key);
-    if(dye===0){painted.set(uid,g);return g}
+    if(!dye&&!tone){painted.set(uid,g);return g}
     const out=new T.BufferGeometry();
     out.setIndex(g.index);
     for(const [k,v] of Object.entries(g.attributes))out.setAttribute(k,v);
     const tint=g.attributes.color.clone();
     for(let i=0;i<tones.length;i++){
       if(!tones[i])continue;
-      const c=swatches[dye][tones[i]-1];
+      const c=tones[i]>=8?gripInk(tone,tones[i]):swatches[dye][tones[i]-1];
       tint.setXYZ(i,c.r,c.g,c.b);
     }
     out.setAttribute('color',tint);
@@ -2235,7 +2402,7 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
     const asset=name==='extra'?extras[s.extra]:name==='frames'?frames[s.frames]:
       name==='bike'&&s.electric?(s.electric===1?'blueBike':'yellowBike'):
       name==='bike'&&s.pack&&s.lod===2?'streetBike':name;
-    const geometry=name==='body'?tailored(s):getGeometry(asset,s.style,s.lod);
+    const geometry=name==='body'?tailored(s):getGeometry(asset,s.style,s.lod,name==='bike'&&!s.lod?s.design.skin:0);
     if(!mesh){
       mesh=new T.SkinnedMesh(geometry,material);
       mesh.bind(s.skeleton,identity);
@@ -2279,10 +2446,21 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
     const a=limbs[i],b=s.rig,u=a.s;
     link(b[a.upper],u*shoulder,.384,0,u*elbowX,elbowY,elbowZ,.205);
     link(b[a.lower],u*elbowX,elbowY,elbowZ,u*X,Y,Z,.245);
-    b[a.palm].position.set(u*X,Y,Z);
-    // Local -Y runs along the fingers and +Z towards the thumb. Apply
-    // pronation about that long axis before aiming the hand at its grip.
-    b[a.palm].rotation.set(fx,twist,roll,order);
+    // The bicycle's palm centre is on the grip. The forearm ends
+    // behind it at the wrist, so hands() has already posed the palm.
+    if(A!=='bike'){
+      b[a.palm].position.set(u*X,Y,Z);
+      // Local -Y runs along the fingers and +Z towards the thumb. Apply
+      // pronation about that long axis before aiming the hand at its grip.
+      b[a.palm].rotation.set(fx,twist,roll,order);
+    }else if(!staff&&(!s.lod||u>0&&!s.pack&&s.lod===1&&(s.design.outfit===1||s.design.outfit===7))){
+      // Project the back of the hand onto the wrist cross-section so the
+      // watch follows pronation without shifting the elbow or wrist.
+      const arm=b[a.lower],back=gripTarget.set(1,0,0).applyQuaternion(b[a.palm].quaternion);
+      const x=direction.set(1,0,0).applyQuaternion(arm.quaternion).dot(back);
+      const z=direction.set(0,0,1).applyQuaternion(arm.quaternion).dot(back);
+      arm.rotateY(-atan2(z,x));
+    }
     if(!staff){
       const grip=A==='heart'||A==='bike';
       if(A==='cheer')b[a.palm].scale.set(1.19,.714,1);
@@ -2314,12 +2492,31 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
       // Place the wrists on the prop, including its rotation and pulse.
       // Desk and bicycle targets start outside the student's chest space.
       const chest=s.rig[trunk];
-      let pitch,roll,twist,prop;
+      let pitch,roll,twist,prop,flare;
       if(A==='bike'){
-        const steering=s.rig[fork];
-        gripTarget.set(u*(s.electric?.239:.219),s.electric?1.039:.907,s.electric?.224:.386)
-          .applyQuaternion(steering.quaternion).add(steering.position);
-        twist=-1.468*u;
+        const a=limbs[i],steering=s.rig[fork],palm=s.rig[a.palm];
+        const grasp=s.lod===0&&a.grasp!=null&&s.rig[a.grasp];
+        // First line up with the swept bar, then roll around its axis.
+        // In fork space +Z on the hand always points in towards the stem.
+        const sweep=s.electric?u*atan2(.017,.129):0;
+        const rise=s.electric?u*atan2(.006,sqrt(.129**2+.017**2)):0;
+        // As the outside grip moves away, roll the wrist forward and
+        // open the elbow. Let the inside elbow settle close to the ribs.
+        const open=max(0,(s.electric?.21:.32)-u*s.steer)**2;
+        const dip=s.electric?-.472+.77*open:-.012+.39*open;
+        flare=(s.electric?.125:.111)+1.5*open;
+        palm.rotation.set(dip-PI/2,sweep,rise,'YZX');
+        palm.rotateY(-u*PI/2);
+        palm.position.set(u*(s.electric?.239:.219),s.electric?1.039:.907,s.electric?.224:.386)
+          .applyQuaternion(steering.quaternion).add(steering.position)
+          .sub(chest.position).applyQuaternion(inverseChest).divide(chest.scale);
+        if(grasp){
+          grasp.quaternion.copy(palm.quaternion);
+          gripTarget.set(u*.028,.064,-.003).applyQuaternion(grasp.quaternion).add(grasp.position)
+            .applyQuaternion(steering.quaternion).add(steering.position)
+            .sub(chest.position).applyQuaternion(inverseChest).divide(chest.scale);
+        }else gripTarget.copy(palm.position);
+        palm.quaternion.premultiply(steering.quaternion).premultiply(inverseChest);
       }else if(s.studying){
         // Trace a line on the right page while the other hand holds the
         // opposite corner. Rise slightly towards the spine of the book.
@@ -2354,26 +2551,25 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
         }
         gripTarget.multiply(prop.scale).applyQuaternion(prop.quaternion).add(prop.position);
       }
-      if(A==='bike'||s.studying)gripTarget.sub(chest.position).applyQuaternion(inverseChest).divide(chest.scale);
+      if(s.studying)gripTarget.sub(chest.position).applyQuaternion(inverseChest).divide(chest.scale);
       // Splay the elbows to clear a desk or lift the arms, otherwise tuck
       // them down. Project the hint perpendicular to the shoulder-wrist line.
       const {x,y,z}=gripTarget,dx=x*u-shoulder,dy=y-.384,d2=max(.0001,dx*dx+dy*dy+z*z);
       const reach=clamp((d2+.272**2-forearm**2)/(2*d2));
-      const out=s.studying||raised||lap?1:s.fresh?.851:.45,down=s.studying?.17:raised?.25:lap?.595:1;
+      const out=A==='bike'?flare:s.studying||raised||lap?1:s.fresh?.851:.45;
+      const down=s.studying?.17:raised?.25:lap?.595:1;
       const along=(out*dx-down*dy-.12*z)/d2;
       const ax=out-along*dx,ay=-down-along*dy,az=-.12-along*z;
-      const bend=sqrt(max(0,.272**2-reach*reach*d2)/max(.0001,ax*ax+ay*ay+az*az));
+      // Keep a soft bend on the far arm as it nears full extension.
+      const slack=.272**2-reach*reach*d2;
+      const fold=A==='bike' ? .5*(slack+sqrt(slack*slack+.000022))+.000068 : max(0,slack);
+      const bend=sqrt(fold/max(.0001,ax*ax+ay*ay+az*az));
       const ex=shoulder+reach*dx+bend*ax,ey=.384+reach*dy+bend*ay,ez=reach*z+bend*az;
-      if(raised||A==='bike'){
-        // Stack the fist above the elbow. On a bike, let the wrists
-        // follow part of the steering arc, including the higher e-bike bar.
+      if(raised){
+        // Stack the fist above the elbow.
         pitch=-atan2(z-ez,ey-y);
         roll=atan2(x-u*ex,sqrt((y-ey)**2+(z-ez)**2));
-        if(raised)twist=-u*(A==='jump'?1.18:.42);
-        else{
-          pitch=lerp(pitch,s.electric?-1.59:-1.28,.632);
-          roll=lerp(roll,s.steer*.89,.534);
-        }
+        twist=-u*(A==='jump'?1.18:.42);
       }
       poseArms(s,i,A,x*u,y,z,ex,ey,ez,pitch,roll,twist);
       if(prop)s.rig[limbs[i].palm].quaternion.premultiply(prop.quaternion);
@@ -2871,6 +3067,10 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
     if(cycle){
       r[fork].rotation.y=s.steer;
       r[fork].position.set(-.353*sin(s.steer),0,.353*(1-cos(s.steer)));
+      if(!staff&&!s.lod)for(const a of limbs){
+        if(s.electric)r[a.grasp].position.set(a.s*.239,1.034+.006*61/129,.23123-.017*61/129);
+        else r[a.grasp].position.set(a.s*.219,.901,.386);
+      }
       r[front].position.set(0,radius+.001,.496);r[rear].position.set(0,radius+.001,-.496);
       r[front].rotation.x=r[rear].rotation.x=s.roll;
       r[crank].position.set(0,.295,0);r[crank].rotation.x=wheel;
@@ -2942,6 +3142,7 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
         r[a.focus].position.set(glance*.0032*(s.flair<0?-1:1),glance*.0017,0);
       }
       hands(s,i,A,time,g);
+      if(cycle&&!s.lod&&!staff)r[a.palm].scale.setScalar(.0001);
       const foot=g?g.feet[i]:null;
       let fy=.091,fz=.024,turn=0,spread=.094,heelRoll=0;
       if(cycle){
@@ -3150,15 +3351,16 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
     worn=id;
     const gripFit=grips[model]??=buildTemplate('handlebar',model,0);
     grip.geometry=gripFit.g;
-    const skin=rgb(studentDyes.skin[tone]),short=coat===1||coat===5||coat===7;
-    const sleeve=short?skin:coat===3?rgb(0x202638):coat===4?rgb(0x29324a):
+    const short=coat===1||coat===5||coat===7;
+    grip.geometry.setDrawRange(0,short?gripFit.bare:Infinity);
+    const sleeve=coat===3?rgb(0x202638):coat===4?rgb(0x29324a):
       coat===6?rgb(0xe9eced):swatches[dye][0];
-    const edge=short?skin:coat===3?swatches[dye][-stole-1]:coat===4||coat===6?rgb(cream):swatches[dye][1];
+    const edge=coat===3?swatches[dye][-stole-1]:coat===4||coat===6?rgb(cream):swatches[dye][1];
     const attr=gripFit.g.attributes.color;
     for(let i=0;i<gripFit.tones.length;i++){
       const tag=gripFit.tones[i];
       if(!tag)continue;
-      const c=tag===6?skin:tag===7?edge:sleeve;
+      const c=tag>=8?gripInk(tone,tag):tag===7?edge:sleeve;
       attr.setXYZ(i,c.r,c.g,c.b);
     }
     attr.needsUpdate=true;
@@ -3180,10 +3382,10 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
     const coverage=max(.25,.379/ctx.camera.aspect);
     // The outdoor camera uses an 18 cm near plane. Move the entire grip
     // assembly back into view at the same projected size, including at
-    // wide FOV. A portrait frame already has enough clearance.
-    const scale=max(min(.39,.18*fov/coverage),1.5*(ctx.camera.near||.045)*fov/coverage);
+    // wide FOV, full steering, or a lean into a turn.
+    const scale=max(min(.39,.18*fov/coverage),2.21*(ctx.camera.near||.045)*fov/coverage);
     grip.scale.setScalar(scale);
-    grip.position.set(0,-coverage*.789*scale,-coverage*scale/fov);
+    grip.position.set(0,-coverage*.719*scale,-coverage*scale/fov);
   });
   return {handlebar,...api};
 }
