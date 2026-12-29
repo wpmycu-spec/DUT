@@ -182,3 +182,37 @@ for(const b of seats){
   for(const d of [.79,1.2,2.304])assert(q.free(0,d,.319),'Obstructed reading seat '+[b.x,b.z,d]);
 }
 console.log('悦读时光二期两列银杏间保持通行，五个座位和合影机位均可用');
+// A6901: the red gable number is seen from the repaired brick apron,
+// while the usable door faces onto the next street.
+{
+  const apron=B.frame(-601.1,57.7,.133811);
+  const [x,z]=apron.pt(-3.868,.113);
+  const number=api.signs.filter(p=>p.text==='13'&&p.fg==='#bf2330'&&Math.hypot(x-p.x,z-p.z)<.12);
+  assert.equal(number.length,1,'十三舍南墙楼号');
+  assert(number[0].w>1.3,'楼号应能从路面辨认');
+  assert(!apron.free(-5.794,2.49,.05),'十三舍南侧栏杆缺失');
+  for(const dx of [-.34,0,.34]){
+    inspect(apron,[[-1.77+dx,6.89],[-1.77+dx,1.64],[1.64,1.64],[1.64,5.02]],.103);
+  }
+  frame(26);
+  const deck=B.frame(-661.9,-188.65,.08645);
+  for(const dz of [-.34,0,.34])inspect(deck,[[-8,-1.21+dz],[8,-1.21+dz]],.157);
+}
+
+// Looking west from 20: the training centre is on the north side.
+// Follow the six actual treads, then use the southern bypass on a bike.
+{
+  const lane=B.frame(-429.402,144.648,Math.PI/2-.01257);
+  for(const dx of [-.34,0,.34]){
+    const stairs=[[dx,5.66],[dx,0],[dx,-8.31],[dx,-41.32]];
+    assert.equal(inspect(lane,stairs,.18),6,'体测中心南侧应有六级连续台阶');
+    const side=[[dx,7],[dx,4.77],[-3.782+dx,2.73],[-3.69+dx,-2.17],
+      [-3.581+dx,-13.96],[dx,-13.96],[dx,-20.2]];
+    for(const bike of [false,true])inspect(lane,side,.205,bike);
+    for(const sign of [-1,1])assert(!lane.free(.861*sign,1.12,.05),'栏杆不得穿越');
+  }
+  assert(lane.free(-2.14,-13.96,.42)&&!lane.free(2.037,-13.96,.05),'护栏和南侧通道方位');
+  inspect(B,[[-469.7,144],[-477,141.6],[-484,137.3],[-505.4,137.5]],.15,true);
+  inspect(B,[[-479.49,81.35],[-478.417,124.68],[-478.803,130.321],[-482,144]],.13,true);
+}
+console.log('十三舍南墙楼号、二十六舍平台、体测中心南侧六级台阶与骑行绕行方向均通过');
