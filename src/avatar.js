@@ -2934,10 +2934,10 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
     let deltoids;
     function armhole(s,start){
       const ring=near?[
-        [.169,.295,0],[.162,.304,.045],[.145,.323,.076],[.123,.352,.096],
-        [.114,.386,.092],[.115,.414,.078],[.116,.434,.064],[.118,.453,.039],
-        [.121,.461,0],[.121,.454,-.039],[.12,.44,-.064],[.118,.419,-.079],
-        [.117,.386,-.092],[.123,.352,-.096],[.145,.323,-.076],[.162,.304,-.045]
+        [.155,.307,0],[.149,.312,.04],[.138,.328,.073],[.124,.353,.091],
+        [.117,.382,.094],[.115,.413,.083],[.117,.437,.064],[.12,.453,.035],
+        [.121,.46,0],[.121,.453,-.035],[.119,.437,-.064],[.117,.413,-.083],
+        [.118,.382,-.094],[.124,.353,-.091],[.138,.328,-.073],[.149,.312,-.04]
       ]:[
         [.167,.295,0],[.141,.323,.076],[.114,.386,.092],[.114,.42,.078],[.119,.449,.046],
         [.119,.461,0],[.119,.449,-.046],[.114,.42,-.078],[.114,.386,-.092],[.143,.323,-.076]
@@ -2984,6 +2984,8 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
     // the folds and the raised outseam of the shorts, including the hem.
     function raceTape(k,start,count,first,last,s){
       const side=(count+(k===trunk?2:Math.floor(count/4))*s)%count;
+      // Clear the deeper turn where the tape meets the armhole.
+      const scale=k===trunk?1.027:1.012;
       for(let row=first;row<=last;row++){
         const p=start+3*(row*count+side),q=p+3*s,i=P.length/3;
         const t=(row-first)/(last-first);
@@ -2993,9 +2995,9 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
         for(const u of [edge-width,edge]){
           const j=P.length;
           point(k,0,0,0,letters);
-          P[j]=1.012*lerp(P[p],P[q],u);
+          P[j]=scale*lerp(P[p],P[q],u);
           P[j+1]=lerp(P[p+1],P[q+1],u);
-          P[j+2]=1.012*lerp(P[p+2],P[q+2],u);
+          P[j+2]=scale*lerp(P[p+2],P[q+2],u);
           if(k!==trunk)P[j]+=.0016*s;
           if(k!==trunk&&row>=last-3)onRise(j/3,s*.087+P[j]*.919,P[j+1],P[j+2]*.919);
         }
@@ -3078,7 +3080,7 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
         [.077,.046,.051,.002,-a.s*.003]
       ];
       const upper=varsityTop?[
-        [-.11,.05,.055,.001,-a.s*.003],[-.089,.052,.057,.001,-a.s*.0008]
+        [-.11,.048,.053,.001,-a.s*.002],[-.089,.049,.055,.0005,-a.s*.0008]
       ]:setIn?[[-.113,.048,.052,.001,-a.s*.003],[-.098,.039,.041],[-.083,.017,.017]]:
         [[-.108,.05,.054,.001,-a.s*.003],[-.075,.052,.059],[-.039,.053,.059],[.026,.04,.04]];
       for(const row of upper)row[0]+=.205;
@@ -3126,13 +3128,14 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
       // Each ring defines (x,y) at the front, outside and inside,
       // followed by its depth and the three corresponding cap weights.
       const capRows=[
-        [0,-.074,.048,-.073,-.043,-.077,.051,4,23,7],
-        [.003,-.063,.055,-.054,-.04,-.073,.053,22,71,39],
-        [.006,-.051,.057,-.029,-.037,-.069,.056,53,121,80],
-        [.008,-.038,.054,-.005,-.033,-.066,.059,98,139,130],
-        [.007,-.024,.046,.016,-.031,-.064,.063,151,161,174],
-        [.002,-.01,.032,.032,-.027,-.062,.067,205,199,212],
-        [-.006,.002,.015,.045,-.025,-.061,.071,255,255,255]
+        [0,-.074,.043,-.073,-.04,-.077,.047,4,21,9],
+        [.001,-.062,.048,-.054,-.038,-.073,.048,17,64,41],
+        [.003,-.05,.05,-.032,-.036,-.069,.05,46,111,79],
+        [.005,-.037,.05,-.014,-.033,-.066,.053,88,138,125],
+        [.005,-.025,.047,.005,-.03,-.064,.058,137,158,164],
+        [.003,-.014,.04,.021,-.028,-.063,.063,182,183,195],
+        [0,-.005,.03,.033,-.026,-.062,.068,219,211,225],
+        [-.004,.003,.017,.0415,-.024,-.061,.073,255,255,255]
       ];
       // Increase the resolution only over the shoulder so its last
       // ring matches the sixteen stitches around the jersey opening.
@@ -3144,12 +3147,12 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
         const ring=P.length/3;
         for(let i=0;i<count;i++){
           const angle=i*TAU/count,u=s*sin(angle),v=cos(angle);
-          const px=through(u,x,xo,xi)*(masculine?1.095:1);
-          const py=through(u,y,yo,yi),pz=v*d*(masculine?1.072:1);
+          const px=through(u,x,xo,xi)*(masculine?1.158:1);
+          const py=through(u,y,yo,yi),pz=v*d*(masculine?1.116:1);
           point(a.upper,s*px,.205+py,pz,skin);
           const under=smooth(.4-.79*u),rim=smooth((w-81)/149);
           const cap=smooth((.023-abs(py+.018))/.023)*smooth(.5+.41*u+.38*v);
-          glaze(skin,skinShadow,.253*under+.155*rim,1+.054*cap-.064*rim-.093*under);
+          glaze(skin,skinShadow,.198*under+.082*rim,1+.041*cap-.023*rim-.072*under);
           finish[finish.length-1]=Math.round(116*cap);
           influence[ring+i-firstCap]=clamp(Math.round(through(u,w,wo,wi)),1,255);
         }
@@ -6226,7 +6229,7 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
         weights[k]=255-w;weights[k+1]=w;
         const angle=TAU*j/count,u=s*sin(angle),v=cos(angle);
         const t=smooth((ring-firstCap)/(top-firstCap));
-        normal.set(s*lerp(u,.41+.13*u,t),u*t+.046,v).normalize();
+        normal.set(s*lerp(u,.26+.184*u,t),u*t+.038+.064*t,v).normalize();
         n.setXYZ(i,normal.x,normal.y,normal.z);
       }
     }
@@ -6637,11 +6640,14 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
       cap.position.copy(upper.position);cap.scale.copy(upper.scale);
       aim.copy(down).applyQuaternion(upper.quaternion);
       const lift=smooth((.929+aim.y)/1.421),spread=lift*smooth((abs(aim.x)-.115)/.46);
-      cap.position.y+=.022*lift;
+      cap.position.y+=lift*(.005+.017*spread);
       cap.position.x+=a.s*(masculineFace(s.design.face)?.021:.01)*spread;
+      // A running arm swings fore and aft. Keep the clavicle close to
+      // the torso instead of copying the entire upper-arm reach.
+      cap.position.z+=.006*aim.z;
       cap.scale.x+=.82*spread;
-      cap.scale.y=lerp(cap.scale.y,.735,spread);
-      cap.quaternion.identity().slerp(upper.quaternion,.413);
+      cap.scale.y=lerp(lerp(1.18,cap.scale.y,.25),.735,spread);
+      cap.quaternion.identity().slerp(upper.quaternion,.314+.099*spread);
     }
     if(legs)roundBend(rig[a.leg],rig[a.knee],rig[a.thigh],rig[a.shin],true);
   }
