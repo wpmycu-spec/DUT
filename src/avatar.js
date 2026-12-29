@@ -2006,7 +2006,7 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
         [.112,.185,.119,.002],[-.166,.198,.128,.012],[-.214,.214,.128,.013],
         [-.217,.215,.129,.013,letters],[-.224,.217,.129,.013,letters],
         [-.226,.218,.13,.013],[-.244,.222,.131,.014],[-.248,.222,.13,.014,cuff],
-        [-.244,.217,.12,.012,cuff],[-.142,.128,.033,.002,stole]
+        [-.244,.217,.127,.012,cuff],[-.142,.128,.033,.002,stole]
       ]:far?[
         [.154,.129,.103,0,cuff],[.104,.186,.127,0,cloth],[-.241,.229,.151,.002,cloth],[-.142,.128,.033,0,stole]
       ]:[
@@ -2049,7 +2049,7 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
         return;
       }
       if(near)bareLeg(a);
-      else loft(k,skin,[[-.286,.042,.044],[-.242,.052,.055],[-.099,.068,.069]],n);
+      else loft(k,skin,[[-.286,.042,.044],[-.242,.052,.055],[-.099,.067,.067,-.002]],n);
       loft(k,lining,[[-.136,.07,.073,-.004],[-.132,.072,.075,-.004],
         [-.065,.07,.072,-.003,-s*.003],[.012,.059,.056,0,-s*.004]],near?12:n);
       if(!near)loft(a.shin,skin,[[-.267,.037,.041,0,0,cream],[-.201,.04,.045,-.003,0,cream],
@@ -3913,6 +3913,8 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
         const open=max(0,(s.electric?.21:.32)-u*s.steer)**2;
         const dip=s.electric?-.472+.77*open:-.012+.39*open;
         flare=(s.electric?.125:.111)+1.5*open;
+        // Open the inside elbow above the pleats without moving the grip.
+        if(sundress&&!s.electric)flare+=1.34*max(0,u*s.steer);
         palm.rotation.set(dip-PI/2,sweep,rise,'YZX');
         palm.rotateY(-u*PI/2);
         palm.position.set(u*(s.electric?.239:.219),s.electric?1.039:.907,s.electric?.224:.386)
@@ -4435,7 +4437,7 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
       // The back settles on the seat while each front panel follows its pedal.
       const lift=cycle?.109:crouch?.08:.087*seat;
       const offset=cycle?-.025:crouch?.046:.024*seat+(g?-.064:.015)*stride;
-      const pitch=s.flying?.24+.331*s.glide:cycle?-.715:crouch?-.44:-.034-.43*seat-.11*stride;
+      const pitch=s.flying?.17+.29*s.glide:cycle?-.715:crouch?-.44:-.034-.43*seat-.11*stride;
       const spread=s.flying?1.49:cycle?1.18:1+.1*seat+(g?1.255:1)*stride;
       fold.position.set(sway*.7,hipY+lift,hipZ+offset);
       fold.rotation.set(pitch,.042*twist,bodyRoll*.44);
