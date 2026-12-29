@@ -4,7 +4,7 @@ const firstFrame=(()=>{
  const gl=renderer.capabilities.isWebGL2&&renderer.getContext?.();
  const enabled=!!(gl&&gl.fenceSync&&renderer.compile);
  let ready=!enabled,busy=false,failed=false,serial=0,foregroundAt=0;
- let oldestAt=0,newestAt=0,drainUntil=0;
+ let oldestAt=0,newestAt=0,progressAt=0,drainUntil=0;
  const pending=[];
  let welcome=null,entered=ready,reveal=null;
  // Compile the display variants while the CPU assembles the campus.
@@ -79,7 +79,7 @@ const firstFrame=(()=>{
   if(ready)callback();else welcome=callback
  }
  function reset(){
-  ++serial;ready=!enabled;busy=failed=false;pending.length=0;oldestAt=newestAt=drainUntil=0;
+  ++serial;ready=!enabled;busy=failed=false;pending.length=0;oldestAt=newestAt=progressAt=drainUntil=0;
   compiling.clear();warmed=walkIndex=0;
   reveal?.();
   dom('preparing').hidden=true
@@ -112,11 +112,11 @@ const firstFrame=(()=>{
   const fence=gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE,0);
   if(!fence)return;
   newestAt=performance.now();
-  if(!pending.length)oldestAt=newestAt;
+  if(!pending.length)oldestAt=progressAt=newestAt;
   pending.push(fence)
  }
  function focusChanged(){
-  oldestAt=newestAt=foregroundAt=performance.now();
+  oldestAt=newestAt=progressAt=foregroundAt=performance.now();
   drainUntil=foregroundAt+100
  }
  // A context can already be unusable while the browser still has the
@@ -133,9 +133,11 @@ const firstFrame=(()=>{
     // and return to draining after a stall instead of queuing stale input.
     const now=performance.now(),age=now-oldestAt;
     if(age>=48)drainUntil=now+1000;
-    // If the older fence just cleared, part of the newer frame's age
-    // was spent waiting in line. Allow one skipped 60 Hz tick there.
-    if(age<30000)return !overlap||pending.length>1||age>(queued===2?36:24)||now<drainUntil
+    // Use submission age to limit latency, but time a hang from the
+    // last completed fence. A second submission must not extend this
+    // deadline, and time spent behind a slow first frame is not a hang.
+    if(queued>pending.length)progressAt=now;
+    if(now-progressAt<30000)return !overlap||pending.length>1||age>(queued===2?36:24)||now<drainUntil
    }
    gl.deleteSync(pending.shift());oldestAt=newestAt;
    if(status===gl.WAIT_FAILED||status===gl.TIMEOUT_EXPIRED){

@@ -284,6 +284,24 @@ for(const guard of ['camera','focus','wed','conserve','recovering','forced']){
  assert(!s.errors.length)
 }
 {
+ // A slow software renderer can complete two frames in 34 seconds.
+ // Only 17 seconds of that time belong to each command stream.
+ const s=delayedGPU(17000);
+ s.frames(2,17);assert.equal(s.live.size,2);
+ s.frames(1,17000);assert.equal(s.live.size,1);
+ s.frames(1,13000);
+ assert.equal(s.errors.length,0,'A completed frame is progress, even with a second fence in flight');
+ assert.equal(s.stats().draws,2);
+ s.frames(1,4000);assert.equal(s.stats().draws,3);assert.equal(s.live.size,1)
+}
+{
+ const s=delayedGPU(17000);
+ s.frames(2,17);s.frames(1,17000);
+ const [stuck]=s.live;stuck.done=Infinity;
+ s.frames(1,29999);assert.equal(s.errors.length,0);
+ s.frames(1,1);assert.equal(s.errors.length,1);assert.equal(s.live.size,0)
+}
+{
  const s=delayedGPU(Infinity);
  s.frames(2,17);s.frames(1,29983);
  assert.equal(s.errors.length,1,'A second fence must not reset the first timeout');
