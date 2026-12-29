@@ -21,7 +21,8 @@ window.testCoat=()=>{
  for(const kind of ['plain','crowd','skinned']){
   const mat=kind==='skinned'?new T.MeshPhongMaterial({vertexColors:true,shininess:11,specular:0x12131a}):
    new T.MeshLambertMaterial({color:0xffffff,vertexColors:kind==='crowd'});
-  if(kind!=='plain')campusClothingLight(mat);
+  if(kind==='skinned')campusClothingLight(mat);
+  if(kind==='crowd')campusClothingLight(mat,true,new Float32Array(16*3));
   if(kind==='skinned')portraitFinish(mat,false);
   let actor;
   if(kind==='skinned'){

@@ -58,7 +58,7 @@ function count(root,camera){
   frustum.setFromProjectionMatrix(projection.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse));
   root.updateMatrixWorld(true);
   seen.clear();
-  let calls=0,tri=0,rigs=0,upload=0;
+  let calls=0,tri=0,rigs=0,upload=0,boneUpload=0;
   root.traverseVisible(o=>{
     if(!o.isMesh||!o.layers.test(camera.layers)||!o.material.visible)return;
     if(o.frustumCulled&&!frustum.intersectsObject(o))return;
@@ -66,11 +66,11 @@ function count(root,camera){
     if(!n)return;
     tri+=n*visibleIndices(g)/3;
     calls++;
-    // Include the moving cloth and limb streams. Exclude texture uploads
-    // and initial allocation of static model data. Like Three, consume the
-    // ranges only for objects that actually reached the renderer.
+    // Count changed attribute ranges independently of bone textures.
+    // As in Three, only consume ranges on meshes reaching the renderer.
+    // Do not include the initial allocation of static model data.
     const a=g.attributes;
-    for(const buffer of [o.instanceMatrix,o.instanceColor,a.motion,a.position,a.normal,a.color,g.index]){
+    for(const buffer of [o.instanceMatrix,o.instanceColor,a.motion,a.position,a.normal,a.color,a.campusPart,a.directSun,g.index]){
       if(!buffer?.version||uploaded.get(buffer)===buffer.version)continue;
       uploaded.set(buffer,buffer.version);
       const ranges=buffer.updateRanges;
@@ -79,10 +79,19 @@ function count(root,camera){
       buffer.clearUpdateRanges?.();
     }
     if(o.skeleton&&!seen.has(o.skeleton)){
-      seen.add(o.skeleton);o.skeleton.update();rigs++;
+      const skeleton=o.skeleton;
+      seen.add(skeleton);skeleton.update();rigs++;
+      // r160 allocates the texture on first use. The body and its
+      // accessories share one texture and upload it once per new pose.
+      if(!skeleton.boneTexture)skeleton.computeBoneTexture();
+      const tex=skeleton.boneTexture;
+      if(uploaded.get(tex)!==tex.version){
+        uploaded.set(tex,tex.version);
+        boneUpload+=tex.image.data.byteLength;
+      }
     }
   });
-  return {calls,tri,rigs,upload};
+  return {calls,tri,rigs,upload,boneUpload};
 }
 function scenario(n,q,saver=false,back=false,west=false){
   const mode={kind:''},options={conserve:saver,reflections:q>0};
@@ -98,7 +107,7 @@ function scenario(n,q,saver=false,back=false,west=false){
     look:(i*542657+92575)&0x7fffff,extra:i%4,
     action:['wave','run','bike','heart','walk','bike','run','idle'][i%8]
   }));
-  const dt=1/30,stats=roots.map(()=>({calls:0,tri:0,rigs:0,upload:0,cpu:[],wall:[]}));
+  const dt=1/30,stats=roots.map(()=>({calls:0,tri:0,rigs:0,upload:0,boneUpload:0,cpu:[],wall:[]}));
   // The game has already drawn the campus when peers start arriving.
   for(const tick of jobs[0])tick(40,dt,ctx);
   let initial;
@@ -124,7 +133,7 @@ function scenario(n,q,saver=false,back=false,west=false){
       if(k===-12&&i===0)initial=round(cpu);
       if(k<0)continue;
       const m=stats[i];
-      m.cpu.push(cpu);m.wall.push(performance.now()-w);m.calls+=mesh.calls;m.tri+=mesh.tri;m.rigs+=mesh.rigs;m.upload+=mesh.upload;
+      m.cpu.push(cpu);m.wall.push(performance.now()-w);m.calls+=mesh.calls;m.tri+=mesh.tri;m.rigs+=mesh.rigs;m.upload+=mesh.upload;m.boneUpload+=mesh.boneUpload;
     }
     assert.equal(B.traffic.players.length,n);
     for(const p of people)assert(Number.isFinite(a.top(p.id)));
@@ -146,7 +155,8 @@ function scenario(n,q,saver=false,back=false,west=false){
     rec[['avatars','life','cars'][i]]={
       calls:round(m.calls/frames),tri:Math.round(m.tri/frames),rigs:round(m.rigs/frames),
       cpu:round(m.cpu.reduce((a,v)=>a+v,0)/frames),wallMedian:round(timings[frames>>1]),
-      MiB:round(bytes(roots[i])/1048576),upload:Math.round(m.upload/frames)
+      wallP95:round(timings[Math.ceil(frames*.95)-1]),
+      MiB:round(bytes(roots[i])/1048576),upload:Math.round(m.upload/frames),boneUpload:Math.round(m.boneUpload/frames)
     };
   }
   // A second camera must keep seeing people outside the primary frustum.

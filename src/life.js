@@ -4,26 +4,44 @@
 // Both instanced passers-by and the local skinned figure walk through
 // the same tree shadows and lamp pools. Only the standalone studio uses
 // its own portrait lighting. No new dynamic shadow maps are needed.
-function campusClothingLight(material,crowd=false){
+function campusClothingLight(material,crowd=false,origins=null){
   if(crowd)material.defaultAttributeValues={campusPart:[0]};
-  material.customProgramCacheKey=()=>crowd?'dut-crowd-1':'dut-students-3';
+  material.customProgramCacheKey=()=>crowd?'dut-crowd-2':'dut-students-3';
   material.onBeforeCompile=shader=>{
     for(const key of ['uSunMap','uSunMatrix','uShadowOn','uShadowPitch','uTap','uLow',
       'uReflection','uStreet','uMapSize','uNight','uIndoor','uSeason','uEvening',
       'uLampSite','uLampTone','uGrain'])shader.uniforms[key]=uniforms[key];
-    // portraitFinish attaches the part mask before compilation. The crowd,
+    // portraitFinish attaches the portrait mask before compilation. The crowd,
     // cats and uniforms share this hook but have no such vertex channel.
     const portrait=!!material.defaultAttributeValues?.portraitPart;
     if(portrait)for(const key of ['uSun','uWeather','uFineLight'])shader.uniforms[key]=uniforms[key];
-    // One static byte on the shared face and eye templates. The iris
-    // uses the same instance colour channel as the rest of the crowd.
+    // Faces and eyes have positive part IDs. Negative IDs address
+    // the 16 local origins of the near students' clothing.
     const part=crowd?'varying float vCampusPart;\n':'';
-    if(crowd)shader.vertexShader='attribute float campusPart;\n'+shader.vertexShader.replace(
-      '#include <color_vertex>',`#include <color_vertex>
-        vCampusPart=min(campusPart,2.);
-        #ifdef USE_INSTANCING_COLOR
-          if(campusPart>1.5)vColor.rgb=color.rgb+instanceColor.rgb*((campusPart-2.)*.01);
-        #endif`);
+    if(crowd){
+      shader.uniforms.uStudentOrigin={value:origins};
+      shader.vertexShader='attribute float campusPart; uniform vec3 uStudentOrigin[16];\n'+shader.vertexShader
+        .replace('#include <color_vertex>',`#include <color_vertex>
+          vCampusPart=min(campusPart,2.);
+          #ifdef USE_INSTANCING_COLOR
+            if(campusPart>1.5)vColor.rgb=color.rgb+instanceColor.rgb*((campusPart-2.)*.01);
+          #endif`)
+        .replace('#include <beginnormal_vertex>',`
+          #ifdef USE_INSTANCING
+            mat4 studentPose=instanceMatrix;
+            if(studentPose[3].w<0.){
+              vec3 cell=vec3(studentPose[0].w,studentPose[1].w,studentPose[2].w);
+              studentPose[0]=vec4(studentPose[0].xyz*(1./32768.),0.);
+              studentPose[1]=vec4(studentPose[1].xyz*(1./16384.),0.);
+              studentPose[2]=vec4(studentPose[2].xyz*(1./32768.),0.);
+              studentPose[3]=vec4(cell+studentPose[3].xyz*(1./32768.),1.);
+            }
+            #define instanceMatrix studentPose
+          #endif
+          #include <beginnormal_vertex>`)
+        .replace('#include <begin_vertex>',`#include <begin_vertex>
+          if(campusPart<0.)transformed=position*(1./16384.)+uStudentOrigin[int(-1.-campusPart)];`);
+    }
     const point=part+'varying vec4 studentPoint; varying vec2 threadUv; varying vec3 coatLight;\n';
     // The four-light fragment path combined with Three's Lambert / Phong
     // shaders can lose the D3D11 context even in an empty scene. Interpolate
@@ -51,11 +69,12 @@ function campusClothingLight(material,crowd=false){
     shader.vertexShader=point+coatVertex+shader.vertexShader.replace('#include <project_vertex>',`
       // Keep the grain attached to the part, including on the skinned
       // figure where position is still the undeformed local coordinate.
-      threadUv=position.xy+vec2(.76,.33)*position.z;
+      vec3 weavePoint=${crowd?'transformed':'position'};
+      threadUv=weavePoint.xy+vec2(.76,.33)*weavePoint.z;
       #ifdef USE_INSTANCING
         threadUv*=.143;
         studentPoint.xyz=(modelMatrix*instanceMatrix*vec4(transformed,1.)).xyz;
-        studentPoint.w=.73+.27*smoothstep(-.5,-.18,position.y);
+        studentPoint.w=.73+.27*smoothstep(-.5,-.18,weavePoint.y);
       #else
         threadUv*=.347;
         studentPoint=vec4((modelMatrix*vec4(transformed,1.)).xyz,1.);
@@ -208,15 +227,17 @@ function buildLife(B) {
     g.setAttribute('position',new T.Float32BufferAttribute(pos,3));g.setIndex(idx);g.computeVertexNormals();
     return g;
   }
-  // All templates occupy a unit bounding box. One shared lighting material,
+  // Reuse each template across the crowd. One shared lighting material,
   // no per-person draw calls and no additional moving sun shadow passes.
   const cloth=new T.MeshLambertMaterial({color:0xffffff,vertexColors:true});
-  campusClothingLight(cloth,true);
+  const origins=new Float32Array(16*3);
+  campusClothingLight(cloth,true,origins);
   const kit=[];
   function batch(name,g,cap,material=cloth,tinted=true){
     // Static local shading multiplies the per-person dye. Share the same
     // material and shader across the full crowd, including the face.
-    if(material===cloth){
+    if(material===cloth&&!g.attributes.color){
+      const shirt=name==='外套'||name==='远景外套';
       const pos=g.attributes.position,colors=new Uint8Array(pos.count*3);
       for(let i=0;i<pos.count;i++){
         const y=pos.getY(i),x=abs(pos.getX(i)),z=pos.getZ(i);
@@ -232,17 +253,17 @@ function buildLife(B) {
           const wave=sin(37*x+7*z);
           light=.618+.147*smooth((y+.5)/.49)+.073*wave;
           light+=.157*smooth(1-abs(y-.162-.043*wave)/.165);
-        }else if(name==='外套'||name==='羽绒服'){
+        }else if(shirt||name==='羽绒服'){
           light=.88+.12*smooth((y+.48)/.22)-.14*smooth((y-.27)/.23);
           if(name==='羽绒服'&&abs(x)+abs(z)<.631)light*=.922;
-          if(name==='外套'&&y<-.34)light*=y<-.397?.839:.964;
+          if(shirt&&y<-.34)light*=y<-.397?.839:.964;
         }
         colors.set([255*light,255*light*(1-.37*warm),255*light*(1-.23*warm)],3*i);
       }
       g.setAttribute('color',new T.Uint8BufferAttribute(colors,3,true));
     }
     const m=new T.InstancedMesh(g,material,cap);
-    m.name=name;m.count=0;m.frustumCulled=false;
+    m.name=name;m.count=0;m.frustumCulled=false;m.packed=false;
     m.receiveShadow=(material===cloth);
     m.instanceMatrix.setUsage(T.DynamicDrawUsage);
     if(tinted){
@@ -268,9 +289,9 @@ function buildLife(B) {
   const shell=batch('外套',loft(bodice.map(([h,w,d,z])=>[(h-.257)/.556,w,d,z]),columns,.87),100);
   // Distant coats can skip the shorter folds between the hem, waist
   // and shoulder. Reuse the original vertices, colours and normals.
-  const completeCoat=shell.geometry.index.count;
+  const completeCoat=shell.geometry.index.count,coatRows=[0,1,3,6,8,10];
   function coatIndices(){
-    const rows=[0,1,3,6,8,10],idx=[];
+    const rows=coatRows,idx=[];
     for(let r=1;r<rows.length;r++)for(let i=0;i<columns;i++){
       const next=(i+1)%columns,a=rows[r-1]*columns,b=rows[r]*columns;
       idx.push(a+i,a+next,b+i,a+next,b+next,b+i);
@@ -282,6 +303,29 @@ function buildLife(B) {
     return idx.length;
   }
   const distantCoat=coatIndices();
+  // In mixed crowds the nearest coat must keep all of its folds. Use
+  // the same landmarks on the existing distant LOD, preserving depth
+  // after sampling the profile at six rather than ten longitudes.
+  function farCoatTemplate(){
+    const n=6,g=loft(coatRows.map(i=>{
+      const [h,w,d,z]=bodice[i];
+      return [(h-.257)/.556,w,1.084*d,z];
+    }),n,.87);
+    // Match the broad lighting on the shoulders, even at the LOD seam.
+    const src=shell.geometry.attributes.normal,axis=new T.Vector3(),next=new T.Vector3();
+    for(let k=0;k<coatRows.length;k++)for(let j=0;j<n;j++){
+      const x=(j+.5)*columns/n-.5,lo=Math.floor(x),base=coatRows[k]*columns;
+      axis.fromBufferAttribute(src,base+lo);
+      next.fromBufferAttribute(src,base+(lo+1)%columns);
+      axis.lerp(next,x-lo).normalize();
+      g.attributes.normal.setXYZ(k*n+j,axis.x,axis.y,axis.z);
+    }
+    return g;
+  }
+  const farCoat=batch('远景外套',farCoatTemplate(),100);
+  // Only thin distant templates in the main view. A student close to
+  // the camera keeps the full profile even when the near budget is full.
+  let distant=false;
   // The winter parkas use a single continuous shell. Recessed rings at
   // the stitch lines let the curved quilting catch glancing light without
   // stacking separate jackets. Only a close winter view submits this batch.
@@ -316,9 +360,29 @@ function buildLife(B) {
     return g;
   }
   const spar=batch('车架与远景',tube(),2800);
+  // The busiest pools are compact parts. Their X/Z basis vectors fit
+  // in a metre and the long Y axis in two. Split world translations at
+  // integer metres to preserve sub-millimetre alignment all over campus.
+  // The spare bottom row holds signed metres and a -1 format tag.
+  // The last column stores the low 15 bits of each fixed-point position.
+  function unpackPose(index,target){
+    target.fromArray(this.instanceMatrix.array,index*16);
+    const p=target.elements;
+    for(let k=0;k<3;k++){
+      p[k]/=32768;p[k+4]/=16384;p[k+8]/=32768;
+      p[k+12]=p[4*k+3]+p[k+12]/32768;
+    }
+    p[3]=p[7]=p[11]=0;p[15]=1;
+  }
+  for(const m of [spar,joint,farCoat]){
+    const data=new Int16Array(m.instanceMatrix.count*16);
+    m.instanceMatrix=new T.InstancedBufferAttribute(data,16).setUsage(T.DynamicDrawUsage);
+    m.getMatrixAt=unpackPose;
+    m.packed=true;
+  }
   const ring=batch('车轮',new T.TorusGeometry(.477,.023,5,26).rotateY(PI/2),164);
   const crown=batch('发顶',loft([[-.5,.096,.136,.047],[-.453,.236,.282,.043],[-.342,.377,.401,.035],[-.213,.461,.476,.022],[-.119,.493,.499,.012],[-.042,.5,.505,.003],[.018,.5,.5],[.237,.46,.446,-.013],[.375,.357,.347,-.013],[.465,.225,.216,-.009],[.5,.077,.078]],20),48);
-  // One template for all 16 near and 28 middle-distance students.
+  // One head profile for up to 16 near and 28 middle-distance students.
   const faceRings=campusFaceRings();
   function faceTemplate(){
     const g=loft(faceRings,24,1,(row,i)=>{
@@ -357,6 +421,21 @@ function buildLife(B) {
   const cheeks=batch('陶土面颊',faceTemplate(),44);
   cheeks.geometry.setAttribute('campusPart',new T.Uint8BufferAttribute(
     new Uint8Array(cheeks.geometry.attributes.position.count).fill(1),1));
+  // Retain the same normals and colour transitions at middle distance.
+  // The simpler index buffer keeps the chin, nose and brow landmarks.
+  function midFaceTemplate(){
+    const g=new T.BufferGeometry(),idx=[];
+    const rows=[0,2,3,5,7,9,11,13,15,17];
+    for(let i=1;i<rows.length;i++)for(let j=0;j<24;j+=2){
+      const k=(j+2)%24,a=24*rows[i-1],b=24*rows[i];
+      idx.push(a+j,a+k,b+j,a+k,b+k,b+j);
+    }
+    for(let i=2;i<22;i+=2)idx.push(0,i+2,i);
+    for(const [name,attr] of Object.entries(cheeks.geometry.attributes))g.setAttribute(name,attr);
+    g.setIndex(idx);
+    return g;
+  }
+  const midFace=batch('中景面颊',midFaceTemplate(),28);
   const glasses=batch('眼镜',new T.TorusGeometry(.464,.036,5,15),32);
   // Sunshades in late-summer class-change photographs. Each rib supports
   // three shallow facets and the outer edge hangs lower between ribs.
@@ -457,7 +536,11 @@ function buildLife(B) {
   // 40 bands (20 fringe, four facial, 14 uniform, two shoes) uses six triangles.
   const sides=8,rings=2*(21+20+8)+2*11,patterns=40,limit=16*(rings+patterns)*sides;
   const limbGeo=new T.BufferGeometry();
-  limbGeo.setAttribute('position',new T.BufferAttribute(new Float32Array(limit*3),3));
+  // Fixed-point coordinates relative to each student's centre. At 1/16384 m
+  // the full four-metre box covers even a leaning rider or a raised hand.
+  const units=16384,owner=new T.BufferAttribute(new Int8Array(limit),1);
+  limbGeo.setAttribute('campusPart',owner);
+  limbGeo.setAttribute('position',new T.BufferAttribute(new Int16Array(limit*3),3));
   limbGeo.setAttribute('normal',new T.BufferAttribute(new Int8Array(limit*3),3,true));
   // The first rings of the two arms, legs, shoes and double-width
   // neckline start new strips rather than generating triangles.
@@ -470,7 +553,7 @@ function buildLife(B) {
   limbs.setColorAt(0,tint(0xffffff));
   const limbPos=limbGeo.attributes.position,limbNormal=limbGeo.attributes.normal;
   const limbColor=limbGeo.attributes.color,limbIndex=limbGeo.index;
-  for(const attr of [limbPos,limbNormal,limbColor,limbIndex])attr.setUsage(T.DynamicDrawUsage);
+  for(const attr of [limbPos,limbNormal,limbColor,limbIndex,owner])attr.setUsage(T.DynamicDrawUsage);
   function profile(n,power=1){
     const x=[],z=[];
     for(let j=0;j<n;j++){
@@ -493,8 +576,30 @@ function buildLife(B) {
     upload(a,a.pendingEnd-a.pendingStart,a.pendingStart);
     a.pendingEnd=0;
   }
+  // A negative part id selects a local origin. The map's elevation and
+  // coordinates never enter the short integers, including at the coast.
+  let slot=0,firstVertex=0,previousVertices=0,ox=0,oy=0,oz=0;
+  function endStudent(){
+    const id=-1-slot;
+    // Ids are monotonic within the previous active prefix.
+    if(nLimb>previousVertices||owner.array[firstVertex]!==id||owner.array[nLimb-1]!==id){
+      owner.array.fill(id,firstVertex,nLimb);
+      changed(owner,firstVertex,nLimb);
+    }
+  }
+  function studentOrigin(x,y,z){
+    if(nLimb)endStudent();
+    slot=nLimb?slot+1:0;
+    firstVertex=nLimb;
+    const i=3*slot;
+    origins[i]=x;origins[i+1]=y-limbBase;origins[i+2]=z;
+    ox=origins[i];oy=origins[i+1]+limbBase;oz=origins[i+2];
+  }
   function finishLimbs(){
     if(!nLimb)return;
+    endStudent();
+    previousVertices=nLimb;
+    flush(owner);
     limbs.count=1;
     limbGeo.setDrawRange(0,nIndex);
     upload(limbPos,nLimb);upload(limbNormal,nLimb);
@@ -524,18 +629,17 @@ function buildLife(B) {
         colors[i]=r;colors[i+1]=g;colors[i+2]=b;
       }
     }
-    const reverse=side<0?1:0;
+    const reverse=side<0?1:0,tx=m[12]-ox,ty=m[13]-oy,tz=m[14]-oz;
     for(let k=0;k<8;k++){
       const i=(k^reverse)*6,j=first+3*k;
       const x=t[i]*w*side,y=t[i+1]*h+dy,z=t[i+2]*d;
       const a=t[i+3]*side,l=t[i+4],f=t[i+5];
-      p[j]=m[0]*x+m[4]*y+m[8]*z+m[12];
-      p[j+1]=m[1]*x+m[5]*y+m[9]*z+m[13];
-      p[j+2]=m[2]*x+m[6]*y+m[10]*z+m[14];
+      p[j]=(m[0]*x+m[4]*y+m[8]*z+tx)*units;
+      p[j+1]=(m[1]*x+m[5]*y+m[9]*z+ty)*units;
+      p[j+2]=(m[2]*x+m[6]*y+m[10]*z+tz)*units;
       n[j]=110*(m[0]*a+m[4]*l+m[8]*f);
       n[j+1]=110*(m[1]*a+m[5]*l+m[9]*f);
       n[j+2]=110*(m[2]*a+m[6]*l+m[10]*f);
-      p[j+1]-=limbBase;
     }
     if(idx[nIndex]===nLimb&&idx[nIndex+1]===nLimb+2)nIndex+=18;
     else{
@@ -617,8 +721,10 @@ function buildLife(B) {
     }
     centre.addScaledVector(z,offset*bodyScale);
     if(lateral)centre.addScaledVector(x,lateral*bodyScale);
-    centre.y-=limbBase;
-    w*=bodyScale;d*=bodyScale;
+    centre.x=(centre.x-ox)*units;
+    centre.y=(centre.y-oy)*units;
+    centre.z=(centre.z-oz)*units;
+    w*=bodyScale*units;d*=bodyScale*units;
     const p=limbPos.array,n=limbNormal.array,colors=limbColor.array,idx=limbIndex.array;
     const count=shape.n;
     const tone=tint(c),light=255*gain,norm=127/sqrt(shape.r2+slope*slope);
@@ -632,16 +738,17 @@ function buildLife(B) {
         colors[i]=r;colors[i+1]=g;colors[i+2]=b;
       }
     }
-    const xs=shape.x,zs=shape.z;
-    for(let k=0;k<count;k++){
-      const u=xs[k],v=zs[k];
-      const a=w*u,h=d*v,pt=nLimb+k,i=pt*3;
-      p[i]=centre.x+a*x.x+h*z.x;
-      p[i+1]=centre.y+a*x.y+h*z.y;
-      p[i+2]=centre.z+a*x.z+h*z.z;
-      n[i]=(u*x.x+v*z.x+slope*y.x)*norm;
-      n[i+1]=(u*x.y+v*z.y+slope*y.y)*norm;
-      n[i+2]=(u*x.z+v*z.z+slope*y.z)*norm;
+    // The opposite half of every section shares its axial slope.
+    const xs=shape.x,zs=shape.z,half=count>>1;
+    const nx=slope*y.x,ny=slope*y.y,nz=slope*y.z;
+    for(let k=0;k<half;k++){
+      const u=xs[k],v=zs[k],a=w*u,h=d*v,i=start+k*3,j=i+half*3;
+      const dx=a*x.x+h*z.x,dy=a*x.y+h*z.y,dz=a*x.z+h*z.z;
+      p[i]=centre.x+dx;p[i+1]=centre.y+dy;p[i+2]=centre.z+dz;
+      p[j]=centre.x-dx;p[j+1]=centre.y-dy;p[j+2]=centre.z-dz;
+      const ax=u*x.x+v*z.x,ay=u*x.y+v*z.y,az=u*x.z+v*z.z;
+      n[i]=(nx+ax)*norm;n[i+1]=(ny+ay)*norm;n[i+2]=(nz+az)*norm;
+      n[j]=(nx-ax)*norm;n[j+1]=(ny-ay)*norm;n[j+2]=(nz-az)*norm;
     }
     // Adjacent frames typically have the same sleeves and trousers.
     // Only rebuild indices when a strip changes its number of stations.
@@ -677,7 +784,7 @@ function buildLife(B) {
       const x=rise[row][j][0]*s,z=rise[row][j][1],b=j===6||j>4&&row>0?1:mix;
       const u=seamNormals[j][0]*s,v=seamNormals[j][1];
       for(let q=0;q<3;q++){
-        const target=m[q]*x+m[4+q]*y+m[8+q]*z+m[12+q]-(q===1?limbBase:0);
+        const target=(m[q]*x+m[4+q]*y+m[8+q]*z+m[12+q]-(q===0?ox:q===1?oy:oz))*units;
         p[i+q]+=(target-p[i+q])*b;
         const normal=112*(m[q]*u+m[8+q]*v);
         n[i+q]+=(normal-n[i+q])*b;
@@ -827,8 +934,11 @@ function buildLife(B) {
   let at=0;
   function bone(parent,x,y,z,rx=0,ry=0,rz=0,size=1) {
     const out=bones[at++];
-    if(rx||ry||rz)out.makeRotationFromEuler(euler.set(rx,ry,rz,'YXZ'));
-    else out.identity();
+    if(!rx&&!rz){
+      if(ry)out.makeRotationY(ry);else out.identity();
+    }else if(!ry&&!rz)out.makeRotationX(rx);
+    else if(!rx&&!ry)out.makeRotationZ(rz);
+    else out.makeRotationFromEuler(euler.set(rx,ry,rz,'YXZ'));
     if(size!==1)out.scale(scale.set(size,size,size));
     out.setPosition(x,y,z);
     return parent?out.premultiply(parent):out;
@@ -870,9 +980,50 @@ function buildLife(B) {
     if(pool.instanceColor)dye(pool,j,c);
     pool.count++;
   }
+  // Compose the local YXZ basis directly into the fixed-point rows.
+  // Pitch is shared by the two arm axes, and only a few handlebars yaw.
+  function rod(pool,parent,x,y,z,w,h,d,c,cx,sx,cz,sz,cy,sy){
+    const j=pool.count;
+    if(j>=pool.instanceMatrix.count)return;
+    const p=parent.elements,m=pool.instanceMatrix.array,i=16*j;
+    const xx=cz*w*32768,xy=sz*w*32768,yx=-sz*h*16384,yy=cz*h*16384,zy=-sx*d*32768,zz=cx*d*32768;
+    for(let q=0;q<3;q++){
+      const a=p[q],b=p[4+q],e=p[8+q];
+      const r=a*cy-e*sy,v=e*cy+a*sy,yz=cx*b+sx*v;
+      m[i+q]=r*xx+yz*xy;
+      m[i+4+q]=r*yx+yz*yy;
+      m[i+8+q]=b*zy+v*zz;
+      const t=((a*x+b*y+e*z+p[12+q])*32768)|0;
+      m[i+4*q+3]=t>>15;m[i+12+q]=t&32767;
+    }
+    m[i+15]=-1;
+    dye(pool,j,c);pool.count++;
+  }
   function part(pool,parent,x,y,z,w,h,d,c,rx=0,ry=0,rz=0) {
-    const a=rx||ry||rz?child.makeRotationFromEuler(euler.set(rx,ry,rz,'YXZ')).scale(scale.set(w,h,d)).elements:null;
-    place(pool,parent,x,y,z,w,h,d,c,a);
+    if(pool.packed){
+      if(!rx&&!ry&&!rz){
+        const j=pool.count;
+        if(j>=pool.instanceMatrix.count)return;
+        const p=parent.elements,m=pool.instanceMatrix.array,i=16*j;
+        w*=32768;h*=16384;d*=32768;
+        for(let q=0;q<3;q++){
+          const r=p[q],u=p[q+4],v=p[q+8];
+          m[i+q]=r*w;m[i+4+q]=u*h;m[i+8+q]=v*d;
+          const t=((r*x+u*y+v*z+p[12+q])*32768)|0;
+          m[i+4*q+3]=t>>15;m[i+12+q]=t&32767;
+        }
+        m[i+15]=-1;dye(pool,j,c);pool.count++;
+        return;
+      }
+      return rod(pool,parent,x,y,z,w,h,d,c,rx?cos(rx):1,rx?sin(rx):0,
+        rz?cos(rz):1,rz?sin(rz):0,ry?cos(ry):1,ry?sin(ry):0);
+    }
+    if(!rx&&!ry&&!rz)return place(pool,parent,x,y,z,w,h,d,c,null);
+    if(!ry&&!rz)child.makeRotationX(rx);
+    else if(!rx&&!rz)child.makeRotationY(ry);
+    else if(!rx&&!ry)child.makeRotationZ(rz);
+    else child.makeRotationFromEuler(euler.set(rx,ry,rz,'YXZ'));
+    place(pool,parent,x,y,z,w,h,d,c,child.scale(scale.set(w,h,d)).elements);
   }
   function link(pool,parent,x1,y1,z1,x2,y2,z2,w,d,c,gap=0) {
     const x=x2-x1,y=y2-y1,z=z2-z1,k=sqrt(y*y+z*z),l=sqrt(k*k+x*x);
@@ -880,6 +1031,7 @@ function buildLife(B) {
     // pitch and roll basis directly. Retain the original pole convention.
     if(!k)return part(pool,parent,x1+x*.5,y1+y*.5,z1+z*.5,w,l+gap,d,c,atan2(z,y),0,-atan2(x,k));
     const a=child.elements,cx=y/k,sx=z/k,cz=k/l,sz=-x/l,h=l+gap;
+    if(pool.packed)return rod(pool,parent,x1+x*.5,y1+y*.5,z1+z*.5,w,h,d,c,cx,sx,cz,sz,1,0);
     a[0]=cz*w;a[1]=cx*sz*w;a[2]=sx*sz*w;
     a[4]=-sz*h;a[5]=cx*cz*h;a[6]=sx*cz*h;
     a[8]=0;a[9]=-sx*d;a[10]=cx*d;
@@ -1061,15 +1213,16 @@ function buildLife(B) {
   }
   function arcTable(p){
     if(p.length<2)return;
-    const d=[0];let x0=Infinity,x1=-Infinity,z0=Infinity,z1=-Infinity;
+    const d=[0],headings=[];let x0=Infinity,x1=-Infinity,z0=Infinity,z1=-Infinity;
     for(let i=0;i<p.length;i++){
       const [x,z]=p[i],b=p[(i+1)%p.length];
       d.push(d[i]+Math.hypot(x-b[0],z-b[1]));
+      headings.push(atan2(b[0]-x,b[1]-z));
       x0=min(x0,x);x1=max(x1,x);z0=min(z0,z);z1=max(z1,z);
     }
     const length=d[p.length];
     if(length<18)return;
-    return {d,p,length,x0,x1,z0,z1};
+    return {d,p,length,x0,x1,z0,z1,headings};
   }
   function circuit(p,role,gap,offset=0,pairs=false,fixed=0) {
     const arc=arcTable(p);
@@ -1435,10 +1588,12 @@ function buildLife(B) {
 
   // A two-link planar solver. Positive bend moves the knee forward;
   // negative bend folds an elbow behind the hand. Avoids floating feet.
+  const bendPoint=[0,0];
   function hinge(y,z,p,q,first,second,bend) {
     const v=p-y,w=q-z,d2=max(.0001,v*v+w*w);
     const u=(d2+first*first-second*second)/(2*d2),b=bend*sqrt(max(0,first*first/d2-u*u));
-    return [y+v*u+w*b,z+w*u-v*b];
+    bendPoint[0]=y+v*u+w*b;bendPoint[1]=z+w*u-v*b;
+    return bendPoint;
   }
   // The central ridge and two tapered facets follow the parting. The
   // highlight is narrower than a lock and stops above the eyebrows.
@@ -1529,7 +1684,7 @@ function buildLife(B) {
     head.scale(scale.set(round?1.026:.948+.023*(a.style%3),round?.958:.985,1));
     const skin=a.skin,hair=a.hair,cap=a.cap||season===3&&(a.style===0||a.style===3);
     const shape=level===0?crown:egg;
-    part(cheeks,head,0,0,0,.187,.238,.205,skin);
+    part(level===1&&distant?midFace:cheeks,head,0,0,0,.187,.238,.205,skin);
     const lid=season===3&&!ride?(a.style===0?a.bag:a.parka):ride?a.bike:(a.style&1?a.coat:a.bag);
     // Keep short hair inside every cap, including the shallow summer
     // crown. The separate ponytail or side locks start below the rim.
@@ -1759,7 +1914,7 @@ function buildLife(B) {
     const hem=winter?parkaHem(a):0;
     const insulated=winter&&!run&&a.style!==1&&a.style!==4&&level===0;
     const tall=winter&&!run&&!insulated?.067:0;
-    part(insulated?quilt:shell,body,0,.257-(hem+tall)*.5,0,wide,.556+hem+tall,lightWear?.22:winter?.289:.249,coat);
+    part(insulated?quilt:level===2&&distant?farCoat:shell,body,0,.257-(hem+tall)*.5,0,wide,.556+hem+tall,lightWear?.22:winter?.289:.249,coat);
     if(level===2){
       // Spend the single tapered piece on the jawline at a distance.
       // The neck and crown can share the template used by the limbs.
@@ -1893,7 +2048,8 @@ function buildLife(B) {
     if(!ride)hipY+=s*shift*.32;
     // Pedal and bench targets are fixed in the world. Lengthen the
     // standing stride above the planted shoe without moving either foot.
-    const [ky,kz]=hinge(hipY,hipZ,ankleY,ankleZ,ride?.364:.39,ride?.361:.383,1);
+    const knee=hinge(hipY,hipZ,ankleY,ankleZ,ride?.364:.39,ride?.361:.383,1);
+    const ky=knee[0],kz=knee[1];
     const shape=level===2?spar:joint,shirt=short?a.skin:a.leg;
     if(level===0){
       limb(frame,x,ankleY,ankleZ,x*(ride?.909:.838)+shift*.32,ky,kz,x*.837+shift,hipY,hipZ,true);
@@ -2134,6 +2290,7 @@ function buildLife(B) {
   function watchLake(a,level,clock,season){
     at=0;
     const {x,y,z,yaw}=a.seat,phase=clock*1.71+a.phase;
+    if(level===0)studentOrigin(x,y+.19,z);
     const frame=bone(null,x,y,z,0,yaw,0,a.size);
     const lean=.095+.059*sin(phase*.31),hip=.073;
     const body=bone(frame,0,hip,0,lean,-a.pair*.17,.017*cos(phase*.63));
@@ -2149,9 +2306,10 @@ function buildLife(B) {
     }
   }
 
-  function avatar(a,x,y,z,yaw,slope,level,clock,speed,season,cast=0) {
+  function avatar(a,x,y,z,yaw,slope,level,clock,speed,season,cast=0,si=sin(yaw),co=cos(yaw)) {
     at=0;
     const ride=a.role===RIDE,run=a.role===RUN;
+    if(level===0)studentOrigin(x,y+.84,z);
     // Keep the standing average at 1.67 m after raising the hips by
     // 37 mm for walkers and 42 mm for runners. Riders retain their
     // original scale so the hands and feet still match the bicycle.
@@ -2162,7 +2320,9 @@ function buildLife(B) {
     const hipZ=ride?(a.electric?-.28:-.215):0,angle=ride?(a.electric?.213:.344+.014*bounce):run?.176+.03*bounce:.05+.023*bounce;
     // A runner transfers weight earlier in the shorter support phase.
     const sway=ride?(a.electric?.003*sin(clock*1.4):.012*sin(phase)):run?.018*sin(phase+.47):.028*sin(phase-.36);
-    const ground=bone(null,x,y+.012,z,0,yaw,0,sz);
+    const sn=si*sz,csz=co*sz;
+    const ground=bones[at++].set(csz,0,sn,x, 0,sz,0,y+.012, -sn,0,csz,z, 0,0,0,1);
+    const cs=slope?cos(slope):1,grade=slope?sin(slope)/cs:0;
     if(ride){
       const dt=clock-a.lastSeen,follow=dt>0&&dt<.233;
       const delta=yaw-a.heading,rate=follow?atan2(sin(delta),cos(delta))/dt:0;
@@ -2191,7 +2351,7 @@ function buildLife(B) {
       penumbra(shadow,body,0,.616,.016,0,.779,.022,.27,.878*cast);
       if(a.umbrella)penumbra(shadow,body,.25,1.213,.158,.25,1.213,.158,1.321*(.18+.82*a.spread),.831*cast);
     }
-    for(const s of [-1,1]){
+    for(let s=-1;s<=1;s+=2){
       arms(body,a,level,season,s,phase,angle,hipY,hipZ,run,ride,sway);
       let ay,az,toe;
       const t=(step+(s<0?.5:0))%1;
@@ -2214,7 +2374,6 @@ function buildLife(B) {
           lift=.101*sin(PI*u)*(1.24-.58*u);
           toe=t<.595?-.124*(1-smooth(f*5))+.4*smooth((f-.76)/.24):.4-.524*smooth(u)+.15*sin(TAU*u);
         }
-        const cs=cos(slope),grade=sin(slope)/cs;
         // Support the two bevel rings of the rounded shoe on the slope.
         // The first edge touches when flat, the outer edge at toe-off.
         const ct=cos(toe),st=sin(toe),reach=max(.0945*ct+.055*st+.0942*abs(st),.09058*ct+.055*st+.11772*abs(st));
@@ -2242,22 +2401,34 @@ function buildLife(B) {
   }
 
   // The wing tip follows the inner wing with a delayed, shallower stroke.
-  const feathers=new T.MeshLambertMaterial({side:T.DoubleSide});
-  function wing(segments) {
-    const geom=new T.BufferGeometry();
-    geom.setAttribute('position',new T.Float32BufferAttribute(segments,3));
+  const feathers=new T.MeshLambertMaterial({side:T.DoubleSide,vertexColors:true});
+  function wing(name,segments){
+    const p=[],c=[],geom=new T.BufferGeometry();
+    for(const [points,color] of segments){
+      p.push(...points);
+      const {r,g,b}=tint(color);
+      for(let i=0;i<points.length;i+=3)c.push(r,g,b);
+    }
+    geom.setAttribute('position',new T.Float32BufferAttribute(p,3));
+    geom.setAttribute('color',new T.Float32BufferAttribute(c,3));
     geom.computeVertexNormals();
-    return geom;
+    return batch(name,geom,104,feathers,false);
   }
-  const wingA=batch('海鸥翼根',wing([0,0,-.1,.32,0,-.054,.302,0,.113,0,0,-.1,.302,0,.113,0,.01,.106]),104,feathers);
-  const wingB=batch('海鸥翼尖',wing([0,0,-.054,.236,-.013,-.113,.319,0,-.124,0,0,-.054,.319,0,-.124,.21,0,.044,0,0,-.054,.21,0,.044,-.018,0,.113]),104,feathers);
-  const wingC=batch('海鸥初级飞羽',wing([.21,0,.044,.319,0,-.124,.398,-.006,-.159,.21,0,.044,.398,-.006,-.159,.367,0,-.051]),104,feathers);
+  // Outer feathers share the wing-tip frame throughout the stroke.
+  const wingA=wing('海鸥翼根',[
+    [[0,0,-.1,.32,0,-.054,.302,0,.113,0,0,-.1,.302,0,.113,0,.01,.106],0xd8e0e6]
+  ]);
+  const wingB=wing('海鸥翼尖',[
+    [[0,0,-.054,.236,-.013,-.113,.319,0,-.124,0,0,-.054,.319,0,-.124,.21,0,.044,0,0,-.054,.21,0,.044,-.018,0,.113],0xc3d1da],
+    [[.21,0,.044,.319,0,-.124,.398,-.006,-.159,.21,0,.044,.398,-.006,-.159,.367,0,-.051],0x394c5b]
+  ]);
+  const wingFlip=new T.Matrix4().makeRotationZ(PI);
   const flocks=[
     [-9,21,94,64,44,7],[-370,-325,89,74,34,7],[-930,-410,123,82,42,5],
     [238,272,147,93,47,6],[91,-488,174,103,57,5],[-520,-135,133,99,61,5],
     [-3,83,33,35,13,3],[-359,-345,20,32,9,4],[203,276,30,61,12,4]
   ].map(([x,z,w,d,h,count])=>({x,z,w,d,y:B.g(x,z)+h,count,phase:rnd()*TAU}));
-  function birds(ctx,clock) {
+  function birds(ctx,clock,cull) {
     if(ctx.night>.72)return;
     for(const a of flocks){
       if((a.x-ctx.x)**2+(a.z-ctx.z)**2>(a.w+253)**2)continue;
@@ -2267,6 +2438,10 @@ function buildLife(B) {
         const X=a.w+sin(3.68*i)*i,Z=a.d+cos(3.68*i)*i;
         const x=a.x+X*cos(theta),z=a.z+Z*sin(theta),y=a.y+sin(clock*.497+i)+i*.77+(a.w<40?1.74:5)*cos(theta*2+i*.42);
         if((x-ctx.x)**2+(z-ctx.z)**2>255**2)continue;
+        if(cull){
+          bubble.center.set(x,y,z);
+          if(!frustum.intersectsSphere(bubble))continue;
+        }
         const heading=atan2(-X*sin(theta),Z*cos(theta));
         const frame=bone(null,x,y,z,.04,heading,-.132+.135*sin(theta*3+i*.23));
         const stroke=clock*16.72+i*2.731,effort=smooth(.442+sin(clock*.932+i*.64+a.phase));
@@ -2275,14 +2450,13 @@ function buildLife(B) {
         part(egg,frame,0,.034,.144,.104,.102,.11,white);
         part(rounded,frame,0,-.009,-.187,.165,.028,.124,0xdcdedb,.047);
         part(joint,frame,0,.026,.212,.031,.093,.03,0xebae47,PI/2);
-        for(const s of [-1,1]){
-          const alpha=.16+effort*.44*sin(stroke),beta=-.337+.51*effort*sin(stroke-.738);
+        const alpha=.16+effort*.44*sin(stroke),beta=-.337+.51*effort*sin(stroke-.738);
+        for(let s=-1;s<=1;s+=2){
           const inner=bone(frame,0,0,0,0,0,alpha*s);
           const outer=bone(inner,.32*s,0,0,0,0,beta*s);
           // Mirror the wing via a half-turn about local Z (no negative instance scales).
-          part(wingA,inner,0,0,0,1,1,1,0xd8e0e6,0,0,s<0?PI:0);
-          part(wingB,outer,0,0,0,1,1,1,0xc3d1da,0,0,s<0?PI:0);
-          part(wingC,outer,0,0,0,1,1,1,0x394c5b,0,0,s<0?PI:0);
+          if(s<0){inner.multiply(wingFlip);outer.multiply(wingFlip)}
+          emit(wingA,inner);emit(wingB,outer);
         }
       }
     }
@@ -2290,34 +2464,64 @@ function buildLife(B) {
 
   // Collect local passers-by, cull before solving any poses, then draw nearest first.
   const candidates=[],projection=new T.Matrix4(),frustum=new T.Frustum(),bubble=new T.Sphere(new T.Vector3(),1.52);
-  function locate(c,d,ctx,inView) {
-    let l=0,r=c.p.length;
-    while(r>l+1){const m=(r+l)>>1;if(c.d[m]<=d)l=m;else r=m}
+  // Project the frustum side planes onto XZ before sampling terrain.
+  // A nonnegative sum of two planes with opposite Y terms excludes
+  // only points the sphere test already rejects, at *any* elevation.
+  const leftClip=new T.Vector3(),rightClip=new T.Vector3();
+  function groundClip(side,result){
+    const n=side.normal;
+    let other=side;
+    for(const plane of frustum.planes)if(plane.normal.y*n.y<other.normal.y*n.y)other=plane;
+    const m=other.normal;
+    if(n.y!==0&&m.y*n.y>=0)return result.set(0,0,1);
+    const b=n.y===0?0:-n.y/m.y;
+    result.set(n.x+b*m.x,n.z+b*m.z,side.constant+b*other.constant+(1+b)*(bubble.radius+.001));
+  }
+  function outside(clip,c){
+    return clip.x*(clip.x>0?c.x1:c.x0)+clip.y*(clip.y>0?c.z1:c.z0)+clip.z<0;
+  }
+  function locate(c,g,d,ctx,inView) {
+    let l=g.segment||0;
+    if(d<c.d[l]||d>=c.d[l+1]){
+      let r=c.p.length;l=0;
+      while(r>l+1){const m=(r+l)>>1;if(c.d[m]<=d)l=m;else r=m}
+    }
+    g.segment=l;
     const a=c.p[l],b=c.p[(l+1)%c.p.length];
     const t=(d-c.d[l])/max(.0001,c.d[l+1]-c.d[l]);
     const x=a[0]+(b[0]-a[0])*t,z=a[1]+(b[1]-a[1])*t;
     const range=(x-ctx.x)**2+(z-ctx.z)**2;
     if(range>145**2)return;
+    if(inView&&(leftClip.x*x+leftClip.y*z+leftClip.z<0||rightClip.x*x+rightClip.y*z+rightClip.z<0))return;
     const y=streetHeight(c,x,z),d2=range+(ctx.h-y-.85)**2;
     if(d2>145**2)return;
     bubble.center.set(x,y+.83,z);
     if(inView&&!frustum.intersectsSphere(bubble))return;
-    const yaw=atan2(b[0]-a[0],b[1]-a[1]);
-    return {x,y,z,yaw,d2};
+    const f=g.sample||(g.sample={});
+    f.x=x;f.y=y;f.z=z;f.d2=d2;
+    f.yaw=c.headings[l];
+    return f;
   }
   // Steering queries each candidate several times. Outside the nearby
   // players' rectangle none of those queries can hit a student. Cats still
   // keep their own clearance, including when a student has left the room.
   let xMin,xMax,zMin,zMax;
-  function playerExtent(){
+  let carMinX,carMinZ,carMaxX,carMaxZ;
+  function trafficBounds(){
     xMin=zMin=Infinity;xMax=zMax=-Infinity;
+    carMinX=carMinZ=Infinity;carMaxX=carMaxZ=-Infinity;
+    for(const c of B.traffic?.nearby||[]){
+      carMinX=min(carMinX,c.x-11);carMaxX=max(carMaxX,c.x+11);
+      carMinZ=min(carMinZ,c.z-11);carMaxZ=max(carMaxZ,c.z+11);
+    }
     for(const p of B.traffic?.players||[]){
       xMin=min(xMin,p.x-3);xMax=max(xMax,p.x+3);
       zMin=min(zMin,p.z-3);zMax=max(zMax,p.z+3);
     }
   }
   function classmates(x,y,z,r){
-    if(B.traffic?.cats?.some(p=>(x-p.x)**2+(z-p.z)**2<(r+.34)**2))return true;
+    const cats=B.traffic?.cats;
+    if(cats)for(const p of cats)if((x-p.x)**2+(z-p.z)**2<(r+.34)**2)return true;
     if(x<xMin||x>xMax||z<zMin||z>zMax)return false;
     for(const p of B.traffic?.players||[]){
       if(abs(y-p.y)>2.12||abs(x-p.x)>3||abs(z-p.z)>3)continue;
@@ -2330,7 +2534,7 @@ function buildLife(B) {
   // large enough to protect both wheels also closes a parallel bike lane.
   function trafficInWay(x,y,z,a,u,v,lead=0,pair=false){
     const cars=B.traffic?.nearby;
-    if(!cars)return false;
+    if(!cars||x<carMinX||x>carMaxX||z<carMinZ||z>carMaxZ)return false;
     const rider=a.role===RIDE;
     const half=rider?1.014:pair?.573:a.umbrella?.639:a.luggage?.61:.366;
     const width=rider?.36:pair?.729:a.umbrella?.64:a.luggage?.55:.342;
@@ -2516,14 +2720,20 @@ function buildLife(B) {
       ctx.camera.updateMatrixWorld();
       projection.multiplyMatrices(ctx.camera.projectionMatrix,ctx.camera.matrixWorldInverse);
       frustum.setFromProjectionMatrix(projection);
+      groundClip(frustum.planes[0],leftClip);
+      groundClip(frustum.planes[1],rightClip);
     }
-    playerExtent();
+    trafficBounds();
     watchPath(ctx,elapsed,carScene);
-    birds(ctx,elapsed);
+    // The water camera can see gulls above the main view. Keep every
+    // flock for reflected frames and for callers without a camera.
+    const mirrorPossible=typeof visualOptions==='undefined'||visualOptions?.reflections!==false;
+    birds(ctx,elapsed,inView&&!mirrorPossible);
     for(const c of circuits){
       if(c.pavement&&arriving)continue;
       if(c.classes&&ctx.night>.55)continue;
       if(c.x0>ctx.x+146||c.x1<ctx.x-146||c.z0>ctx.z+146||c.z1<ctx.z-146)continue;
+      const offscreen=inView&&(outside(leftClip,c)||outside(rightClip,c));
       const metres=c.pace*elapsed;
       for(const g of c.group){
         if(g.cohort>=groups&&!g.agent.freshman)continue;
@@ -2546,8 +2756,9 @@ function buildLife(B) {
         }
         const s=g.wait?metres-c.pace*g.wait:metres;
         if(g.wait)g.agent.travel=s;
+        if(offscreen)continue;
         const along=g.reverse?(g.shift+c.length-s%c.length)%c.length:(s+g.shift)%c.length;
-        const f=locate(c,along,ctx,inView);
+        const f=locate(c,g,along,ctx,inView);
         if(!f)continue;
         if(g.reverse&&(c.role===RUN||f.d2>94*94))f.yaw+=PI;
         const a=g.agent;
@@ -2562,7 +2773,8 @@ function buildLife(B) {
         f.speed=speed;
         steer(c,g,f,elapsed,ctx,s);
         f.g=g;f.c=c;
-        f.vx=speed*sin(f.yaw);f.vz=speed*cos(f.yaw);
+        f.sn=sin(f.yaw);f.cs=cos(f.yaw);
+        f.vx=speed*f.sn;f.vz=speed*f.cs;
         f.radius=c.role===RIDE||a.umbrella?.68:g.friend?.69:a.luggage?.57:.332;
         candidates.push(f);
       }
@@ -2578,10 +2790,11 @@ function buildLife(B) {
     const zoom=ctx.camera?.fov?clamp(.567/Math.tan(ctx.camera.fov*PI/360),1,3):1;
     const close=low?min(23,(save?11.8:15.5)*zoom):23;
     const middle=low?min(56,(save?29:39)*zoom):56;
+    const regularView=inView&&!photo;
     let total=0,high=0,medium=0;
     for(const f of candidates){
       if(total>=98)break;
-      const co=cos(f.yaw),si=sin(f.yaw);
+      const co=f.cs,si=f.sn;
       for(let j=0;j<(f.g.friend?2:1);j++){
         const a=j?f.g.friend:f.g.agent;
         const x=f.x+co*a.pair,z=f.z-si*a.pair;
@@ -2594,6 +2807,7 @@ function buildLife(B) {
         if(carScene&&z>144&&(drivingLane(x,z)||(!a.freshman&&x< -41&&x> -107&&z<166)))continue;
         const near=f.d2<close*close||(bell&&f.d2<23**2&&hears(x,f.y,z,1.42));
         const level=near&&high<16?0:f.d2<middle*middle&&medium<28?1:2;
+        distant=regularView&&f.d2>=close*close;
         const y=a.pair?streetHeight(f.c,x,z):f.y;
         const slope=level===2?0:Math.atan(clamp((streetHeight(f.c,x+.46*si,z+.46*co)-streetHeight(f.c,x-.46*si,z-.46*co))/.92,-.28,.28));
         if(B.traffic&&a.role!==RUN&&f.d2<89**2)B.traffic.walkers.push({x,y,z,r:a.role===RIDE?.432:a.luggage||a.umbrella?.549:.308,
@@ -2618,7 +2832,7 @@ function buildLife(B) {
           }
         }
         const cast=level===0&&sun?smooth((361-f.d2)/192)*smooth((sun.y-.231)/.284):0;
-        avatar(a,x,y,z,f.yaw,slope,level,elapsed,f.speed,ctx.season,cast);
+        avatar(a,x,y,z,f.yaw,slope,level,elapsed,f.speed,ctx.season,cast,si,co);
         total++;if(level===0)high++;if(level===1)medium++;
       }
     }
@@ -2631,10 +2845,11 @@ function buildLife(B) {
       if(classmates(x,y,z,.24)||(x-ctx.x)**2+(z-ctx.z)**2<.36)continue;
       const near=d2<close*close&&high<16;
       if(!near&&medium>=28)continue;
+      distant=regularView&&d2>=close*close;
       watchLake(a,near?0:1,elapsed,ctx.season);
       total++;if(near)high++;else medium++;
     }
-    // A single draw for all coats. Keep every fold in the viewfinder
+    // The main coat batch keeps every fold in the viewfinder
     // or whenever even one student is within the close-detail budget.
     const detailed=photo||high>0;
     shell.geometry.setDrawRange(detailed?0:completeCoat,detailed?completeCoat:distantCoat);

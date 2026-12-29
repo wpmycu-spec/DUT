@@ -532,7 +532,7 @@ function foldedLimbs(){
           // Include both rigid borders of the fifteen knee or seven
           // elbow rings. Skin and twill have different cross sections.
           const knee=joint.name.startsWith('膝盖'),rings=knee?15:7;
-          const n=knee?(outfit===4?12:16):10;
+          const n=knee?(outfit===4?12:16):12;
           for(let j=start-n;j<start+rings*n;j++){
             mesh.getVertexPosition(j,lo).applyMatrix4(mesh.matrixWorld);
             mesh.getVertexPosition(j+n,hi).applyMatrix4(mesh.matrixWorld);

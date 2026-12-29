@@ -3465,14 +3465,85 @@ function* assembleRooms(B) {
 
   // Seated students and apron-clad servers. Their hand and leg placements
   // are expressed relative to the table so trays, books and stools line up.
-  function reader(R,x,z,yaw,outfit=0,task='study',y=0) {
-    const f=R.b.frame(x,z,yaw,y),server=task==='serve',eating=task==='eat',pony=outfit%3===1;
+  function reader(R,x,z,yaw,outfit=0,task='study',y=0,batch=null,sleeves=false) {
+    const f=(batch?B:R.b).frame(x,z,yaw,y),server=task==='serve',eating=task==='eat',pony=outfit%3===1;
     const skin=['#e1aa82','#f3c6a8','#e1b191','#efc8a3'][outfit%4];
     const hair=['#302435','#472837','#22202b','#513026','#282037','#443132'][outfit%6];
     const coat=server?'#f0f2e7':['#7b8fa5','#e1c2b7','#28566c','#eee2cf','#aa5438','#607d72'][outfit%6];
     const hip=server?.93:.538,torso=f.frame(0,0,0,hip),pants=outfit%3===0?'#4b5b65':'#242a34';
     const green='#346258',binding=server?'#d2dedb':['#576f87','#bb8681','#143f53','#dbb483','#813f31','#415e56'][outfit%6];
-    // Static, smooth rings go into the room's existing face batch. Each
+    // Rest an open hand on the raised textbook, thin worksheet or
+    // tray rim. In the two smaller dining halls the rice bowl is nearer.
+    const book=R.id==='class',nearBowl=R.id==='seven'||R.id==='five';
+    const top=server?({read:1.172,shuiyi:1.133,five:1.124}[R.id]||1.033):
+      eating?(R.id==='five'?.802:.824):book?.892:.793;
+    // Pitch the entire head about the neck so the gaze meets the page.
+    // Child frames for the fringe, eyes and glasses inherit the same tilt.
+    const skull=torso.frame(0,server?.075:eating?.084:.096,server?-.23:eating?.124:outfit%2?.089:-.065,server?.631:.618);
+    const pivot=new T.Vector3(...skull.wp([0,-.066,-.021]));
+    const pitch=server?.064:eating?.147:.247+.03*(outfit%3);
+    const tilt=new T.Quaternion().setFromAxisAngle(new T.Vector3(skull.c,0,-skull.s),pitch);
+    const up=new T.Vector3(0,1,0).applyQuaternion(tilt);
+    function nod(q){
+      const wp=p=>new T.Vector3(...q.wp(p)).sub(pivot).applyQuaternion(tilt).add(pivot).toArray();
+      return {wp,up,across:new T.Vector3(q.c,0,-q.s).applyQuaternion(tilt),
+        frame:(...args)=>nod(q.frame(...args)),
+        face:(points,c)=>polygonFace(points.map(wp),c,'flat',null,null,batch),
+        oval:(x,y,z,...args)=>B.oval(...wp([x,y,z]),...args)};
+    }
+    const head=nod(skull);
+    function pose(s){
+      const holding=eating&&s===1,writing=!eating&&!server&&s===1&&outfit!==0,h=top-hip;
+      const tracing=book&&s===1&&!writing;
+      const k=server?.105+.026*s:eating?(nearBowl?.216:.155):tracing?.098:.113;
+      const reach=server?.454-.043*s:eating?(nearBowl?.355:.454):book?(tracing?.503:.46+.012*s):.395+.018*s;
+      return {holding,writing,tracing,k,reach,h};
+    }
+    if(!batch){
+      // Keep small hand details, ties and props in the existing primitive
+      // batches. Register each full pose, including raised lecture seats.
+      for(const s of sides){
+        const {holding,writing,tracing,k,reach,h}=pose(s);
+        if(holding){
+          for(let j=0;j<3;j++)torso.oval(.098-.007*j,.397+.011*j,.24,.019,.007,.009,skin);
+          torso.oval(.078,.424,.236,.011,.018,.016,skin);
+        }else if(writing){
+          const palm=torso.frame(0,reach,0,h);
+          for(let j=0;j<3;j++){
+            const x=.095+.006*j,z=.021-.006*j,y=.027-.007*j;
+            palm.frame(x,z,-.887,y).oval(0,0,0,.008,.0085,.022-.002*j,skin);
+          }
+        }else{
+          const palm=torso.frame(s*(k-.005),reach+.011,-s*(server?.31:eating?.17:tracing?.5:.32),h+.011);
+          for(let j=0;j<4;j++){
+            const len=(tracing?[.043,.024,.021,.017]:[.035,.039,.036,.029])[j],dx=s*(j-1.5);
+            palm.frame(dx*.0132,0,dx*.061).oval(0,tracing&&j?.004:0,len*.66,.0076,.009,len,skin);
+          }
+          palm.frame(-s*.028,-.009,-s*.53).oval(0,.006,0,.009,.011,.026,skin);
+        }
+        if(eating)torso.rod([.097+s*.007,.406,.208],[.056+s*.003,.297,.399],.004,ash,5,'wood');
+      }
+      if(server)torso.box(0,.284,.173,.11,.047,.007,'#eddab9');
+      else if(pony){
+        const high=outfit===4;
+        head.oval(0,high?.068:.04,high?-.115:-.132,.04,.032,.041,binding);
+      }
+      // The geometry-only tools build rooms without the game shader.
+      if(R.root&&typeof solidMat!=='undefined'&&typeof compactStaticFaces==='function'){
+        // Torso and head depend on the activity, not the desk height.
+        // The sleeves must also match the table and the bowl position.
+        const spots=rooms.get(R.X).readers??=[];
+        const key=task+'/'+outfit;
+        const armKey=key+'/'+top+(eating&&nearBowl?'/near':'');
+        const body=readerShape(R.id,outfit,task,key,false);
+        const arms=readerShape(R.id,outfit,task,armKey,true);
+        const transform=new T.Matrix4().makeRotationY(yaw).setPosition(x,y,z);
+        const bounds=body.bounds.clone().union(arms.bounds).applyMatrix4(transform);
+        spots.push({pieces:[body,arms],x,y,z,yaw,bounds});
+        return;
+      }
+    }
+    // Static, smooth rings go into one indexed batch. Each
     // row holds the centre, radii and optional dye, lift, nose and crease.
     // The section planes ease around each bent elbow and knee.
     function cloth(frame,rows,color,bend=false,arc=PI,n=8){
@@ -3522,74 +3593,156 @@ function* assembleRooms(B) {
             return pair?[b[j+1],b[j],c[j],c[j+1],c[j+2],b[j+2],a[j+2],a[j+1],a[j],b[j]]:
               [a[j+1],a[j],b[j],b[j+1],b[j+2],a[j+2]];
           };
-          polygonFace(fan(verts),dye,'flat',null,fan(normal));
+          polygonFace(fan(verts),dye,'flat',null,fan(normal),batch);
         }
         i+=pair?2:1;
       }
-      if(closed&&top)polygonFace(verts[0].slice(0,n),ink(0),'flat');
-      if(closed&&bottom)polygonFace(verts[last].slice(0,n).reverse(),ink(last-1),'flat');
+      if(closed&&top)polygonFace(verts[0].slice(0,n),ink(0),'flat',null,null,batch);
+      if(closed&&bottom)polygonFace(verts[last].slice(0,n).reverse(),ink(last-1),'flat',null,null,batch);
     }
     const waist=pony?.139:.151,shoulder=pony?.163:.178,fold=server?0:.083;
-    cloth(torso,[
-      [0,.502,.05,.071,.071,binding],[0,.48,.048,.097,.079],
-      [0,.438,.042,shoulder*.93,.096],[0,.398,.04,shoulder,.113],
-      [0,.321,.035,shoulder*.973,.124],[0,.175,.021,waist,.103],
-      [0,.051,.009,.169,.118,coat,fold*.78],[0,.023,.006,.171,.117,binding,fold],
-      [0,.002,.004,.163,.112,coat,fold]
-    ],coat,false,PI,10);
+    if(sleeves||!batch){
+      for(const s of sides) {
+        const {holding,writing,k,reach,h}=pose(s);
+        const arm=s*(shoulder-.027);
+        const sleeve=[
+          [arm*.681,.43,.041,.014,.02],[arm*.844,.417,.043,.03,.037],
+          [arm*.976,.397,.049,.043,.047],[arm*1.078,.369,.059,.046,.051]
+        ];
+        // Round the outside of the elbow while keeping the cuff tangent
+        // to the forearm. The hand itself is placed against the page.
+        const elbow=holding?.153:server?h-.047:book?.239:h-.037;
+        const upper=[s*(pony?.174:.183),(.39+elbow)*.5,.078];
+        const joint=[s*(holding?.204:pony?.207:.215),elbow-.007,.139];
+        const fore=holding?[.175,.271,.209]:[s*(.141+k*.315),book?.337:h+.021,.228];
+        for(const t of [0,.18,.34,.458,.56,.686,.836,1]){
+          const u=1-t,r=.031+.014*u*u+.005*t*t+(t===.686?.002:0);
+          const p=upper.map((v,i)=>v*u*u+2*u*t*joint[i]+t*t*fore[i]);
+          const crease=t===.56?(holding?.015:.009):t===.458||t===.686?.003:0;
+          sleeve.push([...p,r,r+.003,coat,0,0,crease]);
+        }
+        if(holding){
+          sleeve.push([.154,.314,.201,.036,.038],[.136,.345,.205,.031,.033,binding],
+            [.125,.363,.208,.027,.029,skin],[.116,.382,.21,.022,.023,skin],
+            [.101,.411,.217,.031,.031,skin],[.088,.436,.221,.018,.019,skin],[.082,.443,.222,.01,.012]);
+        }else if(writing){
+          // The pen passes between thumb and index, with its point on the paper.
+          sleeve.push([.165,h+.034,reach-.129,.034,.035],
+            [.15,h+.036,reach-.101,.035,.035,coat,0,0,-.002],
+            [.137,h+.036,reach-.087,.029,.03,binding],
+            [.122,h+.035,reach-.065,.026,.026,skin],
+            [.115,h+.029,reach-.053,.021,.019,skin],
+            [.096,h+.024,reach-.014,.025,.021,skin],
+            [.09,h+.024,reach+.005,.019,.016,skin],
+            [.086,h+.021,reach+.013,.009,.01]);
+          const crease=['#c68d6f','#ddac8f','#ca997a','#dcae85'][outfit%4];
+          const palm=torso.frame(0,reach,0,h);
+          // The index curls around the front of the barrel. The pad of
+          // the thumb meets it from the other side, just above the tip.
+          cloth(palm,[
+            [.102,.035,-.009,.011,.012,crease],[.098,.049,.009,.011,.012],
+            [.089,.053,.024,.009,.009],[.084,.044,.035,.009,.009],
+            [.076,.035,.037,.008,.008],[.073,.032,.035,.0061,.005]
+          ],skin,true,PI,6);
+          cloth(palm,[
+            [.088,.031,-.019,.014,.013],[.071,.04,-.001,.013,.012],
+            [.061,.038,.014,.011,.011],[.062,.032,.023,.008,.009,crease],
+            [.065,.03,.024,.0061,.006]
+          ],skin,true,PI,6);
+          cloth(torso,[
+            [.149,h+.121,reach-.023,.005,.005,binding],
+            [.137,h+.108,reach-.016,.005,.005,'#274554'],
+            [.056,h+.012,reach+.04,.005,.005,'#daa863'],
+            [.047,h+.001,reach+.046,.001,.001]
+          ],'#274554',true,PI,6);
+        }else{
+          const drift=eating&&nearBowl?.22:1;
+          const cuff=s*(k+.036*drift);
+          const dz=(reach-.083-fore[2])/3;
+          sleeve.push([(2*fore[0]+cuff)/3,h+(book?.013:.032),fore[2]+dz,.036,.037],
+            [(fore[0]+2*cuff)/3,h+.032,fore[2]+2*dz,.033,.033],
+            [(fore[0]+6*cuff)/7,h+.036,reach-.083-.44*dz,.035,.036,coat,0,0,-.002],
+            [cuff,h+.035,reach-.083,.029,.03,binding],
+            [s*(k+.025*drift),h+.031,reach-.062,.026,.027,skin],
+            [s*(k+.018*drift),h+.029,reach-.05,.021,.019,skin],
+            [s*k,h+.017,reach,.031,.015,skin],[s*(k-.005),h+.012,reach+.023,.026,.009,skin],
+            [s*(k-.006),h+.011,reach+.036,.015,.005]);
+        }
+        cloth(torso,sleeve,coat,true);
+      }
+      if(sleeves)return;
+    }
+    // Let the neckband dip at the front. Shoulder height follows the top
+    // of the sleeve, with the fabric turning under the armhole.
+    const step=PI/5,limit=Math.sin(2*step);
+    const shirt=[
+      [0,.505,.052,.063,.061,binding,-.017],
+      [0,.483,.047,.092,.075,coat,-.016],
+      [0,.439,.043,shoulder*.891,.096,coat,-.007],
+      [0,.408,.041,shoulder*.983,.109],
+      [0,.373,.039,shoulder,.118],[0,.321,.035,shoulder*.976,.124],
+      [0,.175,.021,waist,.103],[0,.051,.009,.169,.118,coat,fold*.78],
+      [0,.023,.006,.171,.117,binding,fold],[0,.002,.004,.163,.112,coat,fold]
+    ];
+    cloth(torso,shirt,coat,false,PI,10);
     cloth(torso,[
       [0,.59,.069,.045,.044],[0,.543,.061,.039,.04],
-      [0,.51,.053,.046,.046],[0,.483,.052,.06,.059]
-    ],skin,false,PI,6);
+      [0,.51,.053,.046,.046],[0,.474,.052,.06,.059]
+    ],skin,false,PI,8);
+    // Interpolate the actual front panels instead of hanging a flat trim
+    // in front of the chest. This also keeps the V neck attached in profile.
+    function panel(points,dye,lift=.003){
+      function place([x,y]){
+        let u,v;
+        for(const row of shirt){
+          const dx=Math.abs(x)/row[3];
+          if(dx>limit)continue;
+          const a=dx>Math.sin(step)?step:0,b=a+step;
+          const t=(dx-Math.sin(a))/(Math.sin(b)-Math.sin(a));
+          const c=(1-t)*Math.cos(a)+t*Math.cos(b);
+          const h=row[1]+(row[6]||0)*(1+c)*.5,z=row[2]+row[4]*c;
+          if(h<=y)return [x,y,lift+(u===undefined?z:z+(v-z)*(y-h)/(u-h))];
+          u=h;v=z;
+        }
+        return [x,y,v+lift];
+      }
+      torso.face(points.map(place),dye,'flat',batch);
+    }
+    function ribbon(s,rows,color,lift){
+      let prev;
+      for(const [a,h,b,k=h] of rows){
+        const left=[s*a,h],right=[s*b,k];
+        if(prev)panel([prev[0],prev[1],right,left],color,lift);
+        prev=[left,right];
+      }
+    }
     if(!server){
       const trim='#f5e9d5';
-      if(pony){
-        for(const s of sides){
-          torso.face([[s*.014,.491,.13],[s*.066,.479,.12],[s*.083,.455,.122],
-            [s*.059,.414,.145],[s*.012,.469,.139]],trim,'flat');
-        }
-        torso.face([[-.008,.477,.135],[-.007,.399,.156],[.007,.399,.156],[.008,.477,.135]],binding,'flat');
-      }else if(outfit%3===2){
-        for(const s of sides){
-          torso.face([[s*.056,.487,.119],[s*.082,.478,.109],[s*.055,.443,.135],
-            [0,.391,.159],[0,.413,.154]],trim,'flat');
-          torso.face([[s*.084,.473,.113],[s*.096,.464,.108],
-            [0,.375,.161],[0,.386,.161]],binding,'flat');
-        }
-      }else{
-        for(const s of sides){
-          torso.face([[s*.03,.481,.13],[s*.035,.481,.13],[s*.049,.368,.153],[s*.043,.368,.153]],trim,'flat');
-          torso.face([[s*.042,.377,.154],[s*.049,.377,.154],[s*.05,.361,.154],[s*.043,.361,.154]],'#d6b47f','flat');
+      for(const s of sides){
+        if(pony){
+          ribbon(s,[[.009,.481,.045,.48],[.015,.465,.059,.467],
+            [.025,.448,.073,.455],[.046,.423,.055,.431]],trim,.007);
+          panel([[s*.009,.481],[s*.019,.467],[s*.046,.423],[s*.014,.461]],'#d9b699',.008);
+        }else if(outfit%3===2){
+          ribbon(s,[[.041,.478,.058,.476],[.037,.463,.061,.46],
+            [.029,.447,.054,.439],[.016,.432,.037,.419],[0,.417,0,.389]],trim,.006);
+          ribbon(s,[[.064,.458,.07,.456],[.061,.44,.066,.438],[.043,.416,.048,.413],[0,.383,0,.376]],binding,.008);
+        }else{
+          ribbon(s,[[.029,.472,.034],[.035,.445,.04],[.041,.405,.046],[.043,.369,.048]],trim);
+          panel([[s*.042,.377],[s*.049,.377],[s*.05,.361],[s*.043,.361]],'#d6b47f',.005);
         }
       }
-      const patch=torso.frame(.073,.148,.358,.334);
-      patch.face([[-.019,.018,0],[-.017,-.01,0],[0,-.022,0],[.017,-.01,0],[.019,.018,0]],binding,'flat');
-      patch.face([[-.012,.01,.001],[-.008,-.008,.001],[0,-.013,.001],[.009,-.008,.001],[.012,.01,.001]],'#e8d3a1','flat');
+      if(pony){
+        ribbon(1,[[-.007,.473,.007],[-.007,.443,.007],[-.006,.399,.006]],binding);
+        for(const h of [.45,.421])panel([[0,h+.004],[.004,h],[0,h-.004],[-.004,h]],trim,.005);
+      }
+      panel([[.054,.352],[.056,.324],[.073,.312],[.09,.324],[.092,.352]],binding,.005);
+      panel([[.061,.344],[.065,.326],[.073,.321],[.082,.326],[.085,.344]],'#e8d3a1',.008);
     }
     cloth(torso,[
       [0,.052,.018,.13,.104],[0,0,.018,.159,.123],
       [0,-.062,.018,.12,.092],[0,-.084,.018,.064,.053]
     ],pants);
-    // Rest an open hand on the raised textbook, thin worksheet or
-    // tray rim. In the two smaller dining halls the rice bowl is nearer.
-    const book=R.id==='class',nearBowl=R.id==='seven'||R.id==='five';
-    const top=server?({read:1.172,shuiyi:1.133,five:1.124}[R.id]||1.033):
-      eating?(R.id==='five'?.802:.824):book?.892:.793;
-    // Pitch the entire head about the neck so the gaze meets the page.
-    // Child frames for the fringe, eyes and glasses inherit the same tilt.
-    const skull=torso.frame(0,server?.075:eating?.084:.096,server?-.23:eating?.124:outfit%2?.089:-.065,server?.631:.618);
-    const pivot=new T.Vector3(...skull.wp([0,-.066,-.021]));
-    const pitch=server?.064:eating?.147:.247+.03*(outfit%3);
-    const tilt=new T.Quaternion().setFromAxisAngle(new T.Vector3(skull.c,0,-skull.s),pitch);
-    const up=new T.Vector3(0,1,0).applyQuaternion(tilt);
-    function nod(q){
-      const wp=p=>new T.Vector3(...q.wp(p)).sub(pivot).applyQuaternion(tilt).add(pivot).toArray();
-      return {wp,up,across:new T.Vector3(q.c,0,-q.s).applyQuaternion(tilt),
-        frame:(...args)=>nod(q.frame(...args)),
-        face:(points,c)=>polygonFace(points.map(wp),c,'flat'),
-        oval:(x,y,z,...args)=>B.oval(...wp([x,y,z]),...args)};
-    }
-    const head=nod(skull);
     function sculpt(grid,c,closed,top,bottom){
       const rings=grid.map(row=>row.map(pt=>new T.Vector3(...head.wp(pt))));
       surface(rings,c,closed,top,bottom);
@@ -3620,7 +3773,7 @@ function* assembleRooms(B) {
     }
     const view=head.across.clone().cross(head.up);
     function decal(q,c,h){
-      polygonFace(q.map(([x,y])=>head.wp([x,y,depth(x,y)+h])),c,'flat',null,view);
+      polygonFace(q.map(([x,y])=>head.wp([x,y,depth(x,y)+h])),c,'flat',null,view,batch);
     }
     function strip(n,c,h,edge){
       let prev;
@@ -3757,87 +3910,6 @@ function* assembleRooms(B) {
       strip(4,'#e9957c',.0017,t=>[.012*t,-.07+.0019*t*t,.0001+.0011*(1-t*t)]);
     }
     for(const s of sides) {
-      const holding=eating&&s===1,writing=!eating&&!server&&s===1&&outfit!==0,h=top-hip;
-      const tracing=book&&s===1&&!writing;
-      const k=server?.105+.026*s:eating?(nearBowl?.216:.155):tracing?.098:.113;
-      const reach=server?.454-.043*s:eating?(nearBowl?.355:.454):book?(tracing?.503:.46+.012*s):.395+.018*s;
-      const arm=s*(shoulder-.033);
-      const sleeve=[
-        [arm*.77,.423,.044,.017,.022],[arm,.418,.045,.033,.038],
-        [s*.16,.402,.053,.044,.046],[s*.174,.374,.066,.048,.052]
-      ];
-      // Round the outside of the elbow while keeping the cuff tangent
-      // to the forearm. The hand itself is placed against the page.
-      const elbow=holding?.153:server?h-.047:book?.213:h-.037;
-      const upper=[s*.194,(.387+elbow)*.5,.079];
-      const joint=[s*.224,elbow,.139];
-      const fore=holding?[.18,.271,.209]:[s*(.145+k*.315),book?.318:h+.021,.228];
-      for(const t of [0,.18,.34,.458,.56,.686,.836,1]){
-        const u=1-t,r=.034+.011*u*u+.004*t*t;
-        const p=upper.map((v,i)=>v*u*u+2*u*t*joint[i]+t*t*fore[i]);
-        const crease=t===.56?.011:t===.458||t===.686?.004:0;
-        sleeve.push([...p,r,r+.003,coat,0,0,crease]);
-      }
-      if(holding){
-        sleeve.push([.154,.314,.201,.038,.04],[.136,.345,.205,.033,.035,binding],
-          [.125,.363,.208,.03,.031,skin],[.116,.382,.21,.022,.023,skin],
-          [.101,.411,.217,.031,.031,skin],[.088,.436,.221,.018,.019,skin],[.082,.443,.222,.01,.012]);
-        for(let j=0;j<3;j++)torso.oval(.098-.007*j,.397+.011*j,.24,.019,.007,.009,skin);
-        torso.oval(.078,.424,.236,.011,.018,.016,skin);
-      }else if(writing){
-        // The pen passes between thumb and index, with its point on the paper.
-        sleeve.push([.166,h+.034,reach-.129,.036,.037],
-          [.15,h+.037,reach-.101,.039,.039,coat,0,0,-.003],
-          [.137,h+.036,reach-.087,.031,.032,binding],
-          [.122,h+.035,reach-.065,.028,.028,skin],
-          [.115,h+.029,reach-.053,.021,.019,skin],
-          [.096,h+.024,reach-.014,.025,.021,skin],
-          [.09,h+.024,reach+.005,.019,.016,skin],
-          [.086,h+.021,reach+.013,.009,.01]);
-        const crease=['#c68d6f','#ddac8f','#ca997a','#dcae85'][outfit%4];
-        const palm=torso.frame(0,reach,0,h);
-        // The index curls around the front of the barrel. The pad of
-        // the thumb meets it from the other side, just above the tip.
-        cloth(palm,[
-          [.102,.035,-.009,.011,.012,crease],[.098,.049,.009,.011,.012],
-          [.089,.053,.024,.009,.009],[.084,.044,.035,.009,.009],
-          [.076,.035,.037,.008,.008],[.073,.032,.035,.0061,.005]
-        ],skin,true,PI,6);
-        cloth(palm,[
-          [.088,.031,-.019,.014,.013],[.071,.04,-.001,.013,.012],
-          [.061,.038,.014,.011,.011],[.062,.032,.023,.008,.009,crease],
-          [.065,.03,.024,.0061,.006]
-        ],skin,true,PI,6);
-        for(let j=0;j<3;j++){
-          const x=.095+.006*j,z=.021-.006*j,y=.027-.007*j;
-          palm.frame(x,z,-.887,y).oval(0,0,0,.008,.0085,.022-.002*j,skin);
-        }
-        cloth(torso,[
-          [.149,h+.121,reach-.023,.005,.005,binding],
-          [.137,h+.108,reach-.016,.005,.005,'#274554'],
-          [.056,h+.012,reach+.04,.005,.005,'#daa863'],
-          [.047,h+.001,reach+.046,.001,.001]
-        ],'#274554',true,PI,6);
-      }else{
-        const drift=eating&&nearBowl?.22:1;
-        const cuff=s*(k+.036*drift);
-        const dz=(reach-.083-fore[2])/3;
-        sleeve.push([(2*fore[0]+cuff)/3,h+(book?.009:.032),fore[2]+dz,.038,.039],
-          [(fore[0]+2*cuff)/3,h+.033,fore[2]+2*dz,.036,.036],
-          [(fore[0]+6*cuff)/7,h+.038,reach-.083-.44*dz,.039,.04,coat,0,0,-.003],
-          [cuff,h+.035,reach-.083,.031,.032,binding],
-          [s*(k+.025*drift),h+.031,reach-.062,.029,.029,skin],
-          [s*(k+.018*drift),h+.029,reach-.05,.021,.019,skin],
-          [s*k,h+.017,reach,.031,.015,skin],[s*(k-.005),h+.012,reach+.023,.026,.009,skin],
-          [s*(k-.006),h+.011,reach+.036,.015,.005]);
-        const palm=torso.frame(s*(k-.005),reach+.011,-s*(server?.31:eating?.17:tracing?.5:.32),h+.011);
-        for(let j=0;j<4;j++){
-          const len=(tracing?[.043,.024,.021,.017]:[.035,.039,.036,.029])[j],dx=s*(j-1.5);
-          palm.frame(dx*.0132,0,dx*.061).oval(0,tracing&&j?.004:0,len*.66,.0076,.009,len,skin);
-        }
-        palm.frame(-s*.028,-.009,-s*.53).oval(0,.006,0,.009,.011,.026,skin);
-      }
-      cloth(torso,sleeve,coat,true);
       const footX=s*(server?.119:.114),footZ=server?.041*s:.319+.019*s;
       const leg=server?[
         [s*.078,.956,0,.062,.071],[s*.083,.835,.004,.085,.099],
@@ -3857,23 +3929,19 @@ function* assembleRooms(B) {
         [0,.065,.045,.059,.117],[0,.046,.05,.062,.129],
         [0,.027,.05,.061,.128,'#ded8c2'],[0,.006,.05,.059,.124]
       ],shoe,false,PI,6);
-      if(eating)torso.rod([.097+s*.007,.406,.208],[.056+s*.003,.297,.399],.004,ash,5,'wood');
     }
     if(server) {
       for(const s of sides){
-        const a=s*.065,b=s*.089;
-        torso.face([[s*.054,.489,.074],[s*.075,.489,.074],[b,.473,.11],[a,.473,.122]],green,'flat');
-        torso.face([[a,.473,.122],[b,.473,.11],[b,.409,.142],[a,.409,.155]],green,'flat');
-        torso.face([[a,.409,.155],[b,.409,.142],[b,.339,.161],[a,.339,.169]],green,'flat');
+        ribbon(s,[[.039,.489,.055,.487],[.049,.466,.069,.463],[.054,.449,.078,.444],
+          [.063,.41,.085],[.065,.35,.089]],green,.006);
       }
       cloth(torso,[
         [0,.355,.124,.116,.047],[0,.317,.118,.123,.055],
         [0,.2,.061,.163,.078],[0,.149,.042,.176,.091],
-        [0,.033,.023,.193,.127],[0,-.169,.021,.205,.132]
+        [0,.033,.03,.201,.135],[0,-.169,.024,.208,.133]
       ],green,false,1.22,6);
-      torso.box(0,.284,.173,.11,.047,.007,'#eddab9');
-      torso.face([[-.044,.298,.178],[-.021,.298,.178],[-.021,.271,.178],[-.044,.271,.178]],green,'flat');
-      for(const y of [.291,.28])torso.face([[-.012,y,.178],[.042,y,.178],[.042,y-.004,.178],[-.012,y-.004,.178]],green,'flat');
+      torso.face([[-.044,.298,.178],[-.021,.298,.178],[-.021,.271,.178],[-.044,.271,.178]],green,'flat',batch);
+      for(const y of [.291,.28])torso.face([[-.012,y,.178],[.042,y,.178],[.042,y-.004,.178],[-.012,y-.004,.178]],green,'flat',batch);
       cloth(head,[
         [0,.173,-.021,.039,.047],[0,.169,-.017,.075,.08],
         [0,.153,-.01,.106,.113],[0,.123,-.006,.121,.129],[0,.105,-.002,.114,.12,'#d6e5db'],
@@ -3893,7 +3961,6 @@ function* assembleRooms(B) {
       ],'#d6e8e5',false,1.556);
     } else if(pony) {
       const high=outfit===4;
-      head.oval(0,high?.068:.04,high?-.115:-.132,.04,.032,.041,binding);
       cloth(head,[
         [0,high?.088:.055,high?-.134:-.143,.012,.012],
         [0,high?.06:.022,high?-.155:-.152,.04,.032],
@@ -3919,6 +3986,124 @@ function* assembleRooms(B) {
       head.face([[-.012,-.008,.106],[.012,-.008,.106],[.012,-.01,.106],
         [-.012,-.01,.106]],frame);
     }
+  }
+  // Keep a single local-space copy of each pose. Coordinates are within
+  // one metre of the waist, so signed shorts resolve less than 0.04 mm.
+  function readerShape(id,outfit,task,key,sleeves){
+    const shapes=reader.shapes??=new Map();
+    const saved=shapes.get(key);
+    if(saved)return saved;
+    const q=reader.work??=new CampusFaces(0);
+    q.count=q.indexCount=0;
+    reader({id},0,0,0,outfit,task,0,q,sleeves);
+    compactStaticFaces(q);
+    const p=new Int16Array(q.count*3),n=new Int8Array(p.length);
+    for(let i=0;i<p.length;i++){
+      const v=q.p[i]-(i%3===1?.88:0);
+      if(Math.abs(v)>1)throw new RangeError('室内人物局部坐标超出范围');
+      p[i]=Math.round(v*32767);
+      n[i]=Math.round(q.n[i]*127/32767);
+    }
+    const bounds=new T.Box3().setFromArray(q.p.subarray(0,p.length)).expandByScalar(.002);
+    const shape={p,n,bounds,c:q.c.slice(0,4*q.count),idx:q.idx.slice(0,q.indexCount),count:q.count};
+    shapes.set(key,shape);
+    return shape;
+  }
+
+  // Only the current interior is attached. Its opaque character mesh and
+  // buffers can be shared across all the lecture halls and dining rooms.
+  function readerStage(){
+    let vertices=0,indices=0;
+    for(const room of rooms.values())if(room.readers){
+      let v=0,i=0;
+      for(const part of room.readers)for(const q of part.pieces){v+=q.count;i+=q.idx.length}
+      vertices=Math.max(vertices,v);indices=Math.max(indices,i);
+    }
+    const g=new T.BufferGeometry();
+    function attribute(Type,count,n,normalized=false){
+      return new T.BufferAttribute(new Type(count*n),n,normalized).setUsage(T.DynamicDrawUsage);
+    }
+    const pos=attribute(Float32Array,vertices,3),norm=attribute(Int8Array,vertices,3,true);
+    const finish=attribute(Uint8Array,vertices,4,true);
+    g.setAttribute('position',pos);
+    g.setAttribute('normal',norm);
+    g.setAttribute('finish',finish);
+    g.setIndex(attribute(vertices<65535?Uint16Array:Uint32Array,indices,1));
+    const envelope=new T.Box3();
+    g.boundingSphere=new T.Sphere();
+    const mesh=new T.Mesh(g,solidMat);
+    mesh.name='室内人物';
+    mesh.matrixAutoUpdate=false;
+    let parts,dirty=true;
+    const proj=new T.Matrix4(),prev=new T.Matrix4(),frustum=new T.Frustum();
+    // Use the camera of this draw. Moving the camera does not require
+    // any uploads unless an actor crosses a frustum plane.
+    mesh.onBeforeRender=(_,scene,camera)=>{
+      proj.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse).multiply(mesh.matrixWorld);
+      if(!dirty&&proj.equals(prev))return;
+      prev.copy(proj);
+      frustum.setFromProjectionMatrix(proj);
+      for(const part of parts){
+        const visible=frustum.intersectsBox(part.bounds);
+        if(visible!==part.visible){part.visible=visible;dirty=true}
+      }
+      if(!dirty)return;
+      let n=0;
+      const dest=g.index.array;
+      for(const part of parts)if(part.visible){
+        let first=part.first;
+        for(const q of part.pieces){
+          for(let i=0;i<q.idx.length;i++)dest[n++]=q.idx[i]+first;
+          first+=q.count;
+        }
+      }
+      g.setDrawRange(0,n);
+      if(n){
+        g.index.clearUpdateRanges();
+        g.index.addUpdateRange(0,n);
+        g.index.needsUpdate=true;
+      }
+      dirty=false;
+    };
+    return room=>{
+      if(mesh.parent===room.root)return;
+      parts=room.readers;
+      envelope.makeEmpty();
+      const p=pos.array,n=norm.array;
+      let first=0;
+      for(const part of parts){
+        const {x,y,z,yaw}=part,s=Math.sin(yaw),c=Math.cos(yaw);
+        const ax=c/32767,az=s/32767,straight=yaw===0||yaw===PI;
+        envelope.union(part.bounds);
+        part.first=first;
+        for(const q of part.pieces){
+          for(let j=0;j<q.p.length;j+=3){
+            const k=first*3+j;
+            p[k]=x+ax*q.p[j]+az*q.p[j+2];
+            p[k+1]=y+.88+q.p[j+1]/32767;
+            p[k+2]=z+ax*q.p[j+2]-az*q.p[j];
+            n[k+1]=q.n[j+1];
+            if(straight){
+              n[k]=c*q.n[j];
+              n[k+2]=c*q.n[j+2];
+            }else{
+              n[k]=Math.max(-127,Math.min(127,Math.round(c*q.n[j]+s*q.n[j+2])));
+              n[k+2]=Math.max(-127,Math.min(127,Math.round(c*q.n[j+2]-s*q.n[j])));
+            }
+          }
+          finish.array.set(q.c,first*4);
+          first+=q.count;
+        }
+      }
+      envelope.getBoundingSphere(g.boundingSphere);
+      for(const a of [pos,norm,finish]){
+        a.clearUpdateRanges();
+        a.addUpdateRange(0,first*a.itemSize);
+        a.needsUpdate=true;
+      }
+      dirty=true;
+      room.root.add(mesh);
+    };
   }
   let mist;
   function steamMaterial(){
@@ -4672,6 +4857,8 @@ function* assembleRooms(B) {
   // Keep draws and on-demand illustrations local to the visited floor.
   yield (interiors.length+1)/(interiors.length+2);
   buildFifthLevels({entries,shell,fern,reader,meal,steam,rect,foodSurface,counterShield,...fifthBoards});
+  // The individual rooms retain their packed poses, not the build scratch.
+  reader.shapes=reader.work=null;
   let active=null,lastLight=-1;
   const recent=[];
   function unload(room,next){
@@ -4684,6 +4871,7 @@ function* assembleRooms(B) {
       }
     }
   }
+  let showReaders;
   function switchRoom(next){
     const i=recent.indexOf(next);
     if(i>=0)recent.splice(i,1);
@@ -4697,6 +4885,10 @@ function* assembleRooms(B) {
     }
     active=next;
     if(!active){chamberProfile.value.set(0,0,0,0);return;}
+    if(active.readers){
+      showReaders??=readerStage();
+      showReaders(active);
+    }
     chamberProfile.value.copy(active.profile);
     openingsProfile.value.copy(active.openings);
     for(const m of active.materials)if(!m.map)artwork.get(m)?.();

@@ -26,7 +26,22 @@ function portraitStudio(){
   }
  };
  r.domElement.onpointerup=r.domElement.onpointercancel=r.domElement.onlostpointercapture=e=>{if(e.isPrimary&&creator)creator.drag=null};
- return {s,model,r,cam,stage,t:0,w:0,h:0}
+ // A paused preview may never submit a draw to discover a lost canvas.
+ // Leave the renderer alive so Three can rebuild the same context.
+ r.domElement.addEventListener('webglcontextlost',()=>{
+  if(!creator||studio?.r!==r)return;
+  studio.lost=true;hasNoPreview();
+ });
+ r.domElement.addEventListener('webglcontextrestored',()=>{
+  if(studio?.r!==r)return;
+  studio.measure=true;studio.w=0;
+  if(studio.lost&&creator){
+   studio.lost=false;
+   const host=dom('turntable');
+   host.replaceChildren(r.domElement);host.classList.remove('missingPreview');
+  }
+ });
+ return {s,model,r,cam,stage,t:0,w:0,h:0,settle:0}
 }
 // A card is rendered only when that one card opens. Store no nickname,
 // biography or network identifier in the cache. Studio and card are never
@@ -36,6 +51,7 @@ let studioTimer=0,studioRetryAt=0;
 function discardStudio(){
  clearTimeout(studioTimer);
  if(!studio)return;
+ studio.resize?.disconnect();
  const r=studio.r;studio=null;
  try{r.dispose();r.forceContextLoss?.()}catch(_){}
 }
@@ -76,8 +92,8 @@ function studentPortrait(p){
   if(creator||!prepareStudio())return '';
   used=true;
   const {s,r,cam,model}=studio,scale=studentModelScale((look>>>10)&7);
-  r.setPixelRatio(1);r.setSize(240,288,false);
-  cam.clearViewOffset();cam.fov=40;cam.aspect=5/6;cam.updateProjectionMatrix();
+  r.setDrawingBufferSize(240,288,1);
+  cam.fov=40;cam.aspect=5/6;cam.clearViewOffset();
   // Keep the card framed on the eyes without clipping a bun or headband.
   cam.position.set(0,1.491*scale,.768*scale);cam.lookAt(0,1.447*scale,0);
   model.update([{id:'self',x:0,y:0,z:0,yaw:.036,color,extra,look,action:'idle'}],.84,.016);
@@ -92,12 +108,12 @@ function studentPortrait(p){
 }
 window.addEventListener('pagehide',()=>{
  portraitCache.clear();
- if(!creator)discardStudio()
+ if(!creator)discardStudio();
+ else if(studio)studio.last=null;
 });
 function drawCreator(dt){
- if(!creator||!studio)return;
+ if(!creator||!studio||studio.lost)return;
  try{
-  if(studio.r.getContext?.()?.isContextLost?.())throw Error('lost');
   drawCreatorFrame(dt)
  }catch(_){
   discardStudio();studioRetryAt=Date.now()+10000;hasNoPreview()
@@ -105,39 +121,60 @@ function drawCreator(dt){
 }
 function drawCreatorFrame(dt){
  if(!creator||!studio)return;
- const {s,r,cam,model}=studio,canvas=r.domElement,w=canvas.clientWidth,h=canvas.clientHeight;
- if(!h||!w)return;
- const inspect=creator.tab===1;
+ // Direct renders (including card capture tools) can resize synchronously.
+ // While the workshop is open, read CSS sizes only after its layout changes.
+ const {s,r,cam,model}=studio,opts=creator,inspect=opts.tab===1;
+ let {w,h,margin}=studio;
+ if(!studio.resize||studio.measure){
+  w=r.domElement.clientWidth;h=r.domElement.clientHeight;
+  if(!h||!w)return;
+  margin=opts.orbit.offsetLeft?0:opts.orbit.offsetHeight;
+  studio.measure=false;
+ }
  const ratio=min(2,max(window.devicePixelRatio||1,inspect&&w>=320?1.5:1));
- if(studio.w!==w||studio.h!==h||r.getPixelRatio()!==ratio){
+ const resized=studio.w!==w||studio.h!==h||r.getPixelRatio()!==ratio;
+ if(resized){
   studio.w=w;studio.h=h;
-  r.setPixelRatio(ratio);r.setSize(w,h,false);
-  // On phones the buttons sit to the side, not under the feet.
-  studio.margin=creator.orbit.offsetLeft?0:creator.orbit.offsetHeight;
+  r.setDrawingBufferSize(w,h,ratio);
  }
  const still=reduceMotion(),ease=still?1:1-exp(-dt*14);
- const up=creator.focus=mix(creator.focus,+creator.close,ease);
- creator.turn=mix(creator.turn,nearAng(creator.turn,creator.yaw),creator.drag!=null?1:ease);
- const scale=studentModelScale((creator.look>>>10)&7);
- // Keep the full-body podium above the buttons. In a close-up the image
- // continues to the frame edge, including the strip behind the controls.
- const crop=max(1,h-studio.margin*(1-up)),aspect=w/crop;
- // A longer lens keeps the feet in proportion. Frame the plinth
- // and the tallest bun together without filling the top with sky.
- const distance=(4.735+2.62*(scale-1))*max(1,.569/aspect);
- // A longer lens and a level view keep the nose in proportion at 90°.
- // Shift the frame up in narrow panels without tilting the camera.
- cam.fov=inspect?mix(25,12,up):25;
- const lens=Math.tan(25*PI/360)/Math.tan(cam.fov*PI/360);
- cam.setViewOffset(w,crop,0,inspect?up*crop*clamp((.85-aspect)*.38,0,.083):0,w,h);
- const close=inspect?.848*max(1,.812/aspect):1.396*max(1,.64/aspect);
- cam.position.set(0,mix(1.128,(inspect?1.443:1.483)*scale,up),lens*mix(distance,close*scale,up));
- cam.lookAt(0,mix(.831+.663*(scale-1),(inspect?1.443:1.424)*scale,up),0);
- studio.t+=dt;
- const t=studio.t,opts=creator;
- model.update([{id:'self',x:0,y:0,z:0,yaw:opts.turn+(still||inspect?0:.094*sin(t*.72)),inspectFace:inspect,color:opts.color,...(opts.dressed||packWardrobe(opts)),
-  action:opts.next>t?opts.motion:'idle'}],t,dt);
+ const up=opts.focus=mix(opts.focus,+opts.close,ease);
+ opts.turn=mix(opts.turn,nearAng(opts.turn,opts.yaw),opts.drag!=null?1:ease);
+ const scale=studentModelScale((opts.look>>>10)&7),prev=studio.last;
+ const framing=resized||margin!==studio.margin||up!==studio.focus||scale!==studio.scale||inspect!==prev?.inspectFace;
+ if(framing){
+  studio.margin=margin;studio.focus=up;studio.scale=scale;
+  // Keep the full-body podium above the buttons. In a close-up the image
+  // continues to the frame edge, including the strip behind the controls.
+  const crop=max(1,h-studio.margin*(1-up)),aspect=w/crop;
+  // A longer lens keeps the feet in proportion. Frame the plinth
+  // and the tallest bun together without filling the top with sky.
+  const distance=(4.735+2.62*(scale-1))*max(1,.569/aspect);
+  // A longer lens and a level view keep the nose in proportion at 90°.
+  // Shift the frame up in narrow panels without tilting the camera.
+  cam.fov=inspect?mix(25,12,up):25;
+  const lens=Math.tan(25*PI/360)/Math.tan(cam.fov*PI/360);
+  cam.setViewOffset(w,crop,0,inspect?up*crop*clamp((.85-aspect)*.38,0,.083):0,w,h);
+  const close=inspect?.848*max(1,.812/aspect):1.396*max(1,.64/aspect);
+  cam.position.set(0,mix(1.128,(inspect?1.443:1.483)*scale,up),lens*mix(distance,close*scale,up));
+  cam.lookAt(0,mix(.831+.663*(scale-1),(inspect?1.443:1.424)*scale,up),0);
+ }
+ const t=studio.t+=dt,action=opts.next>t?opts.motion:'idle';
+ const yaw=opts.turn+(still||inspect?0:.094*sin(t*.72));
+ const {look,extra}=opts.dressed||packWardrobe(opts);
+ // Inspection locks the face, but breathing and hair motion continue.
+ // Only reuse an idle pose in reduced motion. After a turn the shoulder
+ // lean needs time to settle, even when the orbit snaps into position.
+ if(still&&prev){
+  if(!studio.still||prev.yaw!==yaw)studio.settle=t+1.8;
+  else if(!framing&&t>=studio.settle&&action==='idle'&&prev.action===action&&
+     prev.color===opts.color&&prev.look===look&&prev.extra===extra)return;
+ }
+ if(r.getContext?.()?.isContextLost?.())return;
+ const pose={id:'self',x:0,y:0,z:0,yaw,inspectFace:inspect,color:opts.color,look,extra,action};
+ model.update([pose],t,dt);
  r.render(s,cam);
+ studio.still=still;studio.last=pose;
 }
 const enrolmentRoles=['在校生','毕业生','准大一新生','游客'];
 const studioChoices={
@@ -253,7 +290,17 @@ function openCreator(method='edit'){
   photo.style.setProperty('--focus',focus+'%')
  }else photo=dom('studioCard').content.firstElementChild.cloneNode();
  box.querySelector('.turntable').prepend(photo);
- if(studio)dom('turntable').append(studio.r.domElement);else hasNoPreview();
+ if(studio){
+  const view=studio;
+  dom('turntable').append(view.r.domElement);
+  if(typeof ResizeObserver==='function'){
+   view.resize?.disconnect();
+   view.measure=true;
+   view.resize=new ResizeObserver(()=>{view.measure=true});
+   view.resize.observe(view.r.domElement);
+   view.resize.observe(creator.orbit);
+  }
+ }else hasNoPreview();
  if(method==='ride'){
   dom('role').onchange=paintStoryRole;
   paintStoryRole();
