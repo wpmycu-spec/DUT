@@ -10,6 +10,11 @@ const studentDyes={
   tint:[0x332429,0x201d26,0x703f2b,0xae6540,0xd8ad78,0x8c455c,0x424c75,0xd2ced1],
   height:[165,150,155,160,170,175,180,185]
 };
+// At unit scale the standing mesh measures 160 cm from sole to short hair.
+// The default selection (165 cm) is also a height, not the mesh's unit size.
+function studentModelScale(height){
+  return studentDyes.height[height]/160;
+}
 function decodeStyle(value){
   const fields={};
   for(const [key,[shift,bits]] of Object.entries(studentStyle))fields[key]=(value>>>shift)&((1<<bits)-1);
@@ -5223,7 +5228,7 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
   function animate(s,p,t,dt,fresh,immediate){
     const r=s.rig,A=actions.has(p.action)?p.action:'idle';
     const {face,features,mood,height,outfit}=s.design,masculine=!staff&&masculineFace(face);
-    const stature=staff?1.026+.015*sin(s.seed):studentDyes.height[height]/165;
+    const stature=staff?1.026+.015*sin(s.seed):studentModelScale(height);
     s.fresh=p.costume==='fresh'&&(A==='idle'||A==='crouch');
     s.studying=A==='sit'&&p.studying===true;
     const cycle=A==='bike',crouch=A==='crouch',sit=A==='sit',jump=A==='jump';
@@ -5486,7 +5491,7 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
     if(shutter){
       // Align the top of the camera with the open eye, leaving clearance
       // for the rims of the glasses and the underside of a baseball cap.
-      r[photo].position.set(-.034,r[head].position.y-.043,.215);
+      r[photo].position.set(-.034,r[head].position.y-.043,.19);
       r[photo].rotation.x=-.068;
       r[photo].scale.setScalar(.85);
       r[flash].position.set(.081,.045,.064);

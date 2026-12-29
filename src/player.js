@@ -540,7 +540,7 @@ function renderWalk(dt,force=false){
  if(visible)crowd.unshift(local);
  if(modulesUI.album)crowd=modulesUI.album.crowd(crowd,local);
  const tracking=season===3&&quality>0&&!visualOptions.conserve&&!indoor&&!p.fly&&(!mode||mode.kind==='run');
- snowTracks.begin(p,elapsed,tracking,visible,studentDyes.height[(profile.look>>>10)&7]/165);
+ snowTracks.begin(p,elapsed,tracking,visible,studentModelScale((profile.look>>>10)&7));
  avatars.update(crowd,elapsed,dt);
  snowTracks.finish(p);
  const handle=avatars.handlebar;
