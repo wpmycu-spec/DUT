@@ -11,7 +11,6 @@ function createCampusNetwork(onChange=()=>{},onChat=()=>{},onEvent=()=>{}){
   const rooms=new Set(['','read','lingread','lab','canteen','five','museum','shuiyi','future','seven',...centers.keys()]);
   const actions=new Set(['idle','walk','run','bike','crouch','jump','wave','heart','sit','cheer','photo']);
   const codes=Array.from(actions);
-  const coords=['x','y','z','yaw'];
   const periodMs=125, heartbeatMs=20000, legacyHeartbeatMs=5000, stallsMs=15000, awayMs=12000;
   const invalid=/[\p{Cc}\p{Cf}\p{Cs}\p{Zl}\p{Zp}<>"\\'&]/gu;
   const roster=new Map();
@@ -83,8 +82,9 @@ function createCampusNetwork(onChange=()=>{},onChat=()=>{},onEvent=()=>{}){
   }
 
   // Five separate lecture halls reuse the same local classroom geometry.
+  function coordinate(n){return Number.isFinite(n)&&Math.abs(n)<=10000}
   function inBounds(p){
-    if(!coords.every(k=>Number.isFinite(p[k])&&Math.abs(p[k])<=10000))return false;
+    if(!coordinate(p.x)||!coordinate(p.y)||!coordinate(p.z)||!coordinate(p.yaw))return false;
     const center=centers.get(p.room)??(link?.world?campusRooms.get(p.room):null);
     return !center||(Math.abs(p.x-center)<=16&&Math.abs(p.z)<=15&&p.y>=-1&&p.y<=10);
   }
@@ -136,64 +136,106 @@ function createCampusNetwork(onChange=()=>{},onChat=()=>{},onEvent=()=>{}){
   }
   // Render one short sample behind the sender. Teleports and changes between
   // indoor and outdoor coordinate frames must never sweep through the map.
+  function sample(slot,p,now,switched=false){
+    const v=slot.view,t=slot.target;
+    v.action=p.action;v.studying=!!p.studying;
+    // Another player's packet must not shorten this player's next interval.
+    if(!switched&&t.x===p.x&&t.y===p.y&&t.z===p.z&&t.yaw===p.yaw)return;
+    const dx=p.x-v.x,dy=p.y-v.y,dz=p.z-v.z;
+    if(switched||dx*dx+dy*dy+dz*dz>49){
+      v.x=p.x;v.y=p.y;v.z=p.z;v.yaw=p.yaw;
+      slot.age=1;
+    }else{
+      const u=slot.from,diff=p.yaw-v.yaw;
+      u.x=v.x;u.y=v.y;u.z=v.z;u.yaw=v.yaw;
+      slot.turn=Math.abs(diff)<=Math.PI?diff:Math.atan2(Math.sin(diff),Math.cos(diff));
+      slot.span=Math.max(.080,Math.min(.165,(now-slot.at)*.001));
+      slot.age=0;
+    }
+    t.x=p.x;t.y=p.y;t.z=p.z;t.yaw=p.yaw;
+    slot.at=now;
+  }
+  function receivedRoster(s,changed){
+    if(changed)list=Array.from(roster.values(),r=>r.view);
+    if(s.lastBody)s.attempt=0;
+    const count=s.world?Math.max(1,community.total):list.length+1;
+    announce('online',(s.world?'校园在线 ':'房间内共 ')+count+' 人',changed);
+  }
   function snapshot(s,data){
     if(s.world&&data?.m!==undefined)data=unpackMotion(data.m);
     if(!Array.isArray(data?.players)||data.players.length>(s.world?200:16))throw new Error('roster');
+    const now=performance.now();
+    let players=data.players;
     if(s.world){
-      if(!data.patch)s.remote.clear();
+      if(!data.patch){s.remote.clear();s.slots=null}
       if(data.patch){
         if(!Array.isArray(data.gone)||!Array.isArray(data.move)||data.move.length>200||data.gone.length>200)throw Error();
         // Compact movement references the previous frame's sorted IDs. Build
         // the table before removing classmates who have just walked away.
-        const slots=data.patch===2?Array.from(s.remote.keys()).sort():null;
+        const slots=data.patch===2?(s.slots??=Array.from(s.remote.keys()).sort()):null;
+        const membership=data.gone.length||players.length;
+        if(membership)s.slots=null;
+        let motionOnly=!membership&&s.remote.size===roster.size;
         for(const id of data.gone)s.remote.delete(id);
         for(let [id,x,y,z,yaw,action,studying] of data.move){
           if(slots){
             if(!Number.isInteger(id)||!Number.isInteger(action)||action<0||action>31)throw Error();
-            id=slots[id];x/=1000;y/=1000;z/=1000;yaw/=1000;
+            id=slots[id];
+            // No implicit conversion of null, strings or booleans to a pose.
+            if(Number.isSafeInteger(x)&&Number.isSafeInteger(y)&&Number.isSafeInteger(z)&&Number.isSafeInteger(yaw)){
+              x/=1000;y/=1000;z/=1000;yaw/=1000;
+            }else x=y=z=yaw=NaN;
             studying=!!(action&16);action=codes[action&15];
           }
           const old=s.remote.get(id);
-          if(!old||!actions.has(action))throw Error();
-          s.remote.set(id,{...old,x,y,z,yaw,action,studying});
+          if(old===undefined||!actions.has(action))throw Error();
+          if(old===null){motionOnly=false;continue}
+          // The room and identity were validated at admission. Only these
+          // six fields may change in place. Views and endpoints are separate.
+          old.x=x;old.y=y;old.z=z;old.yaw=yaw;old.action=action;old.studying=studying;
+          if(motionOnly&&(!roster.has(id)||!inBounds(old)))motionOnly=false;
+        }
+        if(motionOnly){
+          // Process the final absolute sample for each changed row only.
+          // Invalid bounds, hidden rows and roster changes take the full path.
+          for(const row of data.move){
+            const id=slots?slots[row[0]]:row[0];
+            sample(roster.get(id),s.remote.get(id),now);
+          }
+          return receivedRoster(s,false);
         }
       }
-      for(const p of data.players)if(valid(p))s.remote.set(p.id,p);
+      for(const p of players){
+        // Keep rejected identities out of views without shifting the sorted
+        // wire slots underneath the remaining classmates.
+        if(typeof p?.id!=='string')throw Error();
+        s.remote.set(p.id,valid(p)?p:null);
+      }
       if(s.remote.size>200)throw Error();
-      data.players=Array.from(s.remote.values());
+      players=s.remote.values();
     }
-    const seen=new Set(),now=performance.now();
+    const seen=new Set();
     let changed=false;
-    for(const p of data.players){
+    for(const p of players){
       if(!valid(p)||p.id===(s.uid||s.id)||seen.has(p.id)||seen.size>=(s.world?199:15))continue;
       seen.add(p.id);
       let slot=roster.get(p.id);
       if(!slot){
         const view={id:p.id,name:p.name,title:p.title,room:p.room,color:p.color,extra:p.extra??0,
           action:p.action,look:p.look??0,studying:!!p.studying,x:p.x,y:p.y,z:p.z,yaw:p.yaw};
-        roster.set(p.id,{view,target:p,from:view,at:now,span:.125,age:1});
+        const target={x:p.x,y:p.y,z:p.z,yaw:p.yaw};
+        roster.set(p.id,{view,target,from:{...target},turn:0,at:now,span:.125,age:1});
         changed=true;
         continue;
       }
       const v=slot.view, switched=v.room!==p.room;
       if(switched||p.name!==v.name||p.title!==v.title||p.color!==v.color||(p.extra??0)!==v.extra||(p.look??0)!==v.look)changed=true;
-      v.look=p.look??0;v.studying=!!p.studying;
-      v.name=p.name;v.title=p.title;v.color=p.color;v.extra=p.extra??0;v.room=p.room;v.action=p.action;
-      if(switched||Math.hypot(p.x-v.x,p.y-v.y,p.z-v.z)>7){
-        for(const k of coords)v[k]=p[k];
-        slot.age=1;
-      }else if(coords.some(k=>p[k]!==slot.target[k])){
-        slot.from={x:v.x,y:v.y,z:v.z,yaw:v.yaw};
-        slot.span=Math.max(.080,Math.min(.165,(now-slot.at)*.001));
-        slot.age=0;
-      }
-      slot.target=p;slot.at=now;
+      v.look=p.look??0;
+      v.name=p.name;v.title=p.title;v.color=p.color;v.extra=p.extra??0;v.room=p.room;
+      sample(slot,p,now,switched);
     }
     for(const id of roster.keys())if(!seen.has(id)){roster.delete(id);changed=true}
-    if(changed)list=Array.from(roster.values(),r=>r.view);
-    if(s.lastBody)s.attempt=0;
-    const count=s.world?Math.max(1,community.total):list.length+1;
-    announce('online',(s.world?'校园在线 ':'房间内共 ')+count+' 人',changed);
+    receivedRoster(s,changed);
   }
 
   function advance(dt){
@@ -203,8 +245,7 @@ function createCampusNetwork(onChange=()=>{},onChat=()=>{},onEvent=()=>{}){
       a.age+=step;
       const k=Math.min(1,a.age/a.span),v=a.view,u=a.from,t=a.target;
       v.x=u.x+(t.x-u.x)*k;v.y=u.y+(t.y-u.y)*k;v.z=u.z+(t.z-u.z)*k;
-      const diff=t.yaw-u.yaw;
-      v.yaw=k===1?t.yaw:u.yaw+k*Math.atan2(Math.sin(diff),Math.cos(diff));
+      v.yaw=k===1?t.yaw:u.yaw+k*a.turn;
     }
   }
 
@@ -220,7 +261,7 @@ function createCampusNetwork(onChange=()=>{},onChat=()=>{},onEvent=()=>{}){
   function stopStream(s){
     clearTimeout(s.retry);clearTimeout(s.stallTimer);s.retry=s.stallTimer=null;
     const stream=s.abort;
-    s.abort=null;stream?.abort();s.remote.clear();
+    s.abort=null;stream?.abort();s.remote.clear();s.slots=null;
     clearPeers();community=defaultSocial();
   }
   function retry(s,delay){

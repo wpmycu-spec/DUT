@@ -390,12 +390,15 @@ function mountCommunity(key){
  if(key==='contact'){contactStamp=contactState();return}
  if(key!=='online')return;
  const input=dom('peopleQuery');
- if(input)input.oninput=()=>{
-  socialFilter=input.value;
-  const list=dom('peopleList');
-  list._markup=peopleList(socialRows());
-  list.innerHTML=list._markup;
- };
+ if(input){
+  input.oninput=()=>{
+   socialFilter=input.value;
+   const list=dom('peopleList');
+   list._markup=peopleList(socialRows());
+   list.innerHTML=list._markup;
+  };
+  input.onblur=()=>{if(dom('campusSocial')?._markup===null)socialDirty=true};
+ }
  if(dom('shareCode')){
   const canvas=net.qr(187);
   if(canvas)dom('shareCode').append(canvas);
@@ -414,22 +417,35 @@ function refreshCommunity(){
   socialDirty=false;return
  }
  if(panelKey==='online'&&socialTab!=='invite'){
-  const a=net.status(),el=dom('campusSocial');
-  if(a.online&&el&&document.activeElement?.id==='peopleQuery'){
+  const a=net.status(),el=dom('campusSocial'),focus=document.activeElement;
+  // A directory replacement between pointerdown and click loses the tap.
+  if(a.online&&el?.querySelector('button:active'))return;
+  if(a.online&&el&&focus?.id==='peopleQuery'){
    // Keep search focus and IME composition while players arrive and leave.
    put('onlineTotal',displayOnlineCount(a,net.social()));
    put('friendTotal',net.social().friends.filter(p=>p.online).length);
    const list=dom('peopleList'),rows=peopleList(socialRows());
    if(list._markup!==rows){list.innerHTML=rows;list._markup=rows}
-   el._markup=null;
+   // The search results are current. Rebuild the rest once focus leaves
+   // the input, or refresh the results if a new directory arrives first.
+   el._markup=null;socialDirty=false;
    return
   }
-  if((!el||a.online)&&document.activeElement?.matches('input,textarea,select,[contenteditable]'))return;
+  if((!el||a.online)&&focus?.matches('input,textarea,select,[contenteditable]'))return;
   if(!el||!a.online){if(!dom('joinText')?.value)openPage('online',{keep:true});return}
   // Refresh only after the server's social snapshot actually changes. Movement
   // packets are handled independently, including while reading the handbook.
   const h=worldMarkup(net.social(),a);
-  if(el._markup!==h){el.innerHTML=h;el._markup=h;mountCommunity('online')}
+  if(el._markup!==h){
+   const button=el.contains(focus)&&focus.matches('button[data-act]')?focus:null;
+   const scope=button?.closest('#peopleList')?'#peopleList button[data-act]':'button[data-act]';
+   el.innerHTML=h;el._markup=h;mountCommunity('online');
+   if(button)for(const b of el.querySelectorAll(scope)){
+    if(b.dataset.act===button.dataset.act&&b.dataset.val===button.dataset.val){
+     b.focus({preventScroll:true});break
+    }
+   }
+  }
  }
  socialDirty=false;
 }
@@ -537,11 +553,14 @@ function nameVisible(x,y,z){
 }
 function playerTag(area,id,distant,group=false){
  let state=nameNodes.get(id);
- if(!state||state.b.parentNode!==area){
-  const b=document.createElement('button');
+ if(!state||state.anchor.parentNode!==area){
+  // Move a plain wrapper. The interactive button keeps its text, focus,
+  // form-control styles and hit target as the camera moves.
+  const anchor=document.createElement('div'),b=document.createElement('button');
+  anchor.className='tag-anchor';
   b.dataset.act=group?'page':'contact';b.dataset.val=group?'online':id;
-  state={b};nameNodes.set(id,state);
-  area.append(b)
+  state={anchor,b};nameNodes.set(id,state);
+  anchor.append(b);area.append(anchor)
  }
  if(state.distant!==distant){
   state.distant=distant;state.text=null;state.clear=undefined;
@@ -562,17 +581,8 @@ function drawDistantPlayers(area,live,w,h,placed,refresh,s,blocked){
  if(indoor||!profile.showTags||s.invisible||!s.beacons||!Array.isArray(s.openVisits)||!s.openVisits.length)return;
  // Use the same public, filtered directory as the teleport buttons. Markers
  // have no 3D model or occlusion test and stay visible across hills.
- const allowed=new Set(s.openVisits),team=new Set(s.team.map(p=>p.id)),friends=new Set(s.friends.map(p=>p.id));
+ let allowed,team,friends;
  const radius=touched?18:14,step=2*radius+4,edge=radius+4;
- const viewport=w+'x'+h+'-'+touched+'-'+nowChatting;
- if(refresh||viewport!==markerViewport){
-  markerViewport=viewport;
-  // Read the HUD once per visibility pass, never per player or candidate.
-  markerObstacles=['hudHeader','utilityActions','dayGuide','minimap','tutorial','objective',
-    'chatDock','chatBox','actionbar','quickMenu','joystick','touchExtra','travel','interact'].map(dom)
-   .filter(el=>el&&!el.hidden).map(el=>el.getBoundingClientRect()).filter(r=>r.width&&r.height);
-  if(touched&&dom('chatDock')?.classList.contains('preview'))markerObstacles.push(dom('chatLine').getBoundingClientRect())
- }
  const occupied=[];
  function available(x,y){
   if(x<edge||x>w-edge||y<edge||y>h-edge)return false;
@@ -586,8 +596,10 @@ function drawDistantPlayers(area,live,w,h,placed,refresh,s,blocked){
  const candidates=[];
  for(const p of s.people){
   const id=p.id,point=s.beacons[id];
-  if(live.has(id)||blocked.has(id)||p.online===false||p.invisible||!allowed.delete(id)||
+  if(live.has(id)||blocked.has(id)||p.online===false||p.invisible||
      !Array.isArray(point)||point.length!==3||!point.every(Number.isFinite))continue;
+  allowed??=new Set(s.openVisits);
+  if(!allowed.delete(id))continue;
   const [x,y,z]=point;
   const d=hypot(camera.position.x-x,camera.position.z-z);
   if(d<.8)continue;
@@ -597,6 +609,7 @@ function drawDistantPlayers(area,live,w,h,placed,refresh,s,blocked){
   if(abs(projection.x)>1||abs(projection.y)>1)continue;
   const ax=clamp(round((1+projection.x)*w*.5),edge,w-edge);
   const ay=clamp(round((1-projection.y)*h*.5),edge,h-edge);
+  team??=new Set(s.team.map(p=>p.id));friends??=new Set(s.friends.map(p=>p.id));
   const priority=team.has(id)?0:friends.has(id)?1:2;
   // Keep an existing dot in a near tie, so a small step does not reassign
   // the same tap target to another person in the crowd.
@@ -604,6 +617,17 @@ function drawDistantPlayers(area,live,w,h,placed,refresh,s,blocked){
   const distance=state?.distant&&abs(state.distance-d)<1?state.distance:d;
   const rank=distance-(state?.distant?2:0);
   candidates.push({id,name:p.name,ax,ay,d,distance,rank,priority})
+ }
+ // A room of nearby classmates already has names. Don't measure the HUD
+ // after moving those labels unless a distant marker needs an open spot.
+ if(!candidates.length){markerViewport='';return}
+ const viewport=w+'x'+h+'-'+touched+'-'+nowChatting;
+ if(refresh||viewport!==markerViewport){
+  markerViewport=viewport;
+  markerObstacles=['hudHeader','utilityActions','dayGuide','minimap','tutorial','objective',
+    'chatDock','chatBox','actionbar','quickMenu','joystick','touchExtra','travel','interact'].map(dom)
+   .filter(el=>el&&!el.hidden).map(el=>el.getBoundingClientRect()).filter(r=>r.width&&r.height);
+  if(touched&&dom('chatDock')?.classList.contains('preview'))markerObstacles.push(dom('chatLine').getBoundingClientRect())
  }
  candidates.sort((a,b)=>a.priority-b.priority||a.rank-b.rank||(a.id<b.id?-1:a.id>b.id?1:0));
  const groups=[];
@@ -639,11 +663,11 @@ function drawDistantPlayers(area,live,w,h,placed,refresh,s,blocked){
    b.setAttribute('aria-label',count?label:'查看玉兰卡 · '+label);
   }
   if(state.radius!==radius||state.sx!==sx||state.sy!==sy){
+   if(state.radius!==radius)b.style.setProperty('--reach',radius+'px');
+   if(state.sx!==sx&&!count)b.style.setProperty('--marker-x',sx+'px');
    state.radius=radius;state.sx=sx;state.sy=sy;
-   b.style.setProperty('--reach',radius+'px');
-   b.style.setProperty('--marker-x',sx+'px');
    b.classList.toggle('below',sy<radius+40);
-   b.style.transform='translate('+sx+'px,'+sy+'px) translate(-50%,-50%)'
+   state.anchor.style.transform='translate('+sx+'px,'+sy+'px) translate(-50%,-50%)'
   }
   tagList.push({id,sx,sy:sy-radius,bottom:sy+radius,width:radius,d,group:!!count})
  }
@@ -663,9 +687,11 @@ function refreshTags(){
   if(area.childElementCount)area.replaceChildren();nameNodes.clear();return;
  }
  const w=innerWidth,h=innerHeight,live=new Set(),expensive=now>nextTagTest;
- const s=net.social(),peers=net.peers(),blocked=new Set(s.blocked.map(p=>p.id));
+ const s=net.social(),peers=net.peers(),blocked=new Set();
+ for(const p of s.blocked)blocked.add(p.id);
  // A movement snapshot can briefly outlive a directory or privacy change.
- const visible=s.enabled&&peers.length?new Set(s.people.filter(p=>!p.invisible&&p.online!==false).map(p=>p.id)):null;
+ const visible=s.enabled&&peers.length?new Set():null;
+ if(visible)for(const p of s.people)if(!p.invisible&&p.online!==false)visible.add(p.id);
  if(expensive)nextTagTest=now+275;
  for(const [id,msg] of chatBubbles)if(msg.until<=now)chatBubbles.delete(id);
  let placed=[];
@@ -711,10 +737,10 @@ function refreshTags(){
    b.style.setProperty('--space-r',((w-sx-8)/scale)+'px');
   }
   const offset=touched?'clamp('+(8-sx)+'px,-50%,calc('+(w-sx-8)+'px - 100%))':'-50%';
-  b.style.transform='translate('+sx+'px,'+sy+'px) translate('+offset+',-100%) scale('+scale+')';
+  state.anchor.style.transform='translate('+sx+'px,'+sy+'px) translate('+offset+',-100%) scale('+scale+')';
  }
  drawDistantPlayers(area,live,w,h,placed,expensive,s,blocked);
- for(let [id,s] of nameNodes)if(!live.has(id)){s.b.remove();nameNodes.delete(id)}
+ for(let [id,s] of nameNodes)if(!live.has(id)){s.anchor.remove();nameNodes.delete(id)}
 }
 function pickStudent(x,y){
  let found;

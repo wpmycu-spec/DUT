@@ -91,6 +91,9 @@
 #chatForm .ico{width:18px;height:18px}
 #chatNote{flex:none;padding:0 11px 5px;color:#b2c5d3;font-size:calc(var(--chat-size) - 2px);line-height:1.45}
 #overhead{z-index:3;overflow:hidden}
+#overhead .tag-anchor{position:absolute;top:0;left:0;display:flex;width:max-content;transform-origin:center bottom}
+#overhead .tag-anchor:is(:hover,:focus-within){z-index:1}
+#overhead .tag-anchor>.tag{position:relative}
 /* Base buttons scale on press. Scaling the projection would move the hit
    target away from the pointer, especially near the right edge. */
 #overhead .tag{scale:none;transition:none;top:0;left:0;transform-origin:center bottom;border-radius:20px;line-height:1.25;gap:6px;padding:6px 12px;font:600 13px/1.4 var(--sans);background:#052b3bc2;white-space:nowrap;box-shadow:0 1px 6px #14283824;backdrop-filter:none}

@@ -724,8 +724,7 @@ function markerIds(peers,social){
  }
  return ids
 }
-function mapDraw(c,cx,cz,scale,w,h,markers=null){
- const mini=!!markers;
+function mapDraw(c,cx,cz,scale,w,h,mini=false){
  const d=mini?min(432/w,clamp(devicePixelRatio||1,2,3)):min(2,devicePixelRatio||1,1680/max(w,h));
  if(c.width!==round(w*d)||c.height!==round(h*d)){c.width=round(w*d);c.height=round(h*d)}
  const g=c.getContext('2d',{alpha:false,willReadFrequently:true}),m=mapState;
@@ -843,9 +842,8 @@ function mapDraw(c,cx,cz,scale,w,h,markers=null){
    }
   }
  }
- if(mini){
-  for(let i=0;i<markers.length;i+=3)dot(markers[i],markers[i+1],3.1,markers[i+2],'#fff')
- }else{
+ if(mini)return d;
+ else{
   const peers=net.peers(),social=net.social(),known=markerIds(peers,social);
   if(social.enabled)drawCommunityMap(g,X,Z,w,h,m);
   for(const a of peers){
@@ -871,7 +869,10 @@ function mapDraw(c,cx,cz,scale,w,h,markers=null){
    }
   }
  }
- g.save();g.translate(X(p.x),Z(p.z));g.rotate(p.yaw);
+ mapHeading(g,X(p.x),Z(p.z),p.yaw,w,d,false)
+}
+function mapHeading(g,x,z,yaw,w,d,mini){
+ g.save();g.translate(x,z);g.rotate(yaw);
  if(mini){
   const gr=g.createRadialGradient(0,0,0,0,0,w*.47);
   gr.addColorStop(0,'#035aea8c');gr.addColorStop(1,'#035aea00');g.fillStyle=gr;
@@ -945,25 +946,64 @@ function updateRadarDots(cx,cz,scale,w,h){
  if(n!==radarDots.length){radarDots.length=n;changed=true}
  return changed
 }
-let stillRadar=null;
+// Name tags move just before the radar paints. Reading clientWidth there
+// makes the browser resolve every pending tag style, even on a stationary
+// camera. Keep the same integer CSS dimensions until the canvas resizes.
+let stillRadar=null,radarSize=null,radarGround=null;
+function measureRadar(canvas){
+ if(typeof ResizeObserver!=='function')return canvas;
+ if(radarSize?.canvas!==canvas){
+  radarSize?.observer.disconnect();
+  const size=radarSize={canvas};
+  size.observer=new ResizeObserver(()=>{size.clientWidth=size.clientHeight=0});
+  size.observer.observe(canvas)
+ }
+ if(!radarSize.clientWidth||!radarSize.clientHeight){
+  radarSize.clientWidth=canvas.clientWidth;
+  radarSize.clientHeight=canvas.clientHeight
+ }
+ return radarSize
+}
 function paintMini(){
  if(!finished||indoor||!profile.showCompass||displayOff||mode||panelKey||dom('hud').hidden)return;
- const canvas=dom('radar'),w=canvas.clientWidth,h=canvas.clientHeight;
+ const canvas=dom('radar'),{clientWidth:w,clientHeight:h}=measureRadar(canvas);
  if(!w||!h)return;
  const scale=w/(walker.fly?620:walker.bike?264:w>120?216:172);
  const {x,z,yaw}=walker,previous=stillRadar;
  // Pathfinding publishes a new outline as a whole. Its cursor, mode and
  // moving destination may still change without a step from the player.
  const changed=updateRadarDots(x,z,scale,w,h);
- if(!changed&&previous&&previous.ink===nearbyInk&&previous.dpr===devicePixelRatio&&previous.canvas===canvas&&
-    previous.x===x&&previous.z===z&&previous.yaw===yaw&&previous.scale===scale&&
+ const same=previous&&previous.ink===nearbyInk&&previous.dpr===devicePixelRatio&&previous.canvas===canvas&&
+    previous.x===x&&previous.z===z&&previous.scale===scale&&
     previous.path===route?.outline&&previous.idx===route?.idx&&previous.off===route?.off&&
     previous.tx===route?.target.x&&previous.tz===route?.target.z&&
     previous.visits===profile.visits&&previous.count===profile.visits.length&&
-    previous.width===w&&previous.height===h)return;
+    previous.pets===profile.pets&&previous.petCount===profile.pets.length&&previous.width===w&&previous.height===h;
+ if(same&&!changed&&previous.yaw===yaw)return;
  stillRadar=null;
- mapDraw(canvas,x,z,scale,w,h,radarDots);
- stillRadar={ink:nearbyInk,dpr:devicePixelRatio,canvas,x,z,yaw,scale,visits:profile.visits,
+ // Drawing the place name on the live element forces a style flush for
+ // moving tags. Keep terrain, route and lettering on one detached canvas
+ // at the exact backing resolution. Never cache classmates on that layer.
+ if(!radarGround){
+  radarGround=makeCanvas(1);
+  radarGround.addEventListener('contextrestored',()=>{stillRadar=null})
+ }
+ const d=same?previous.d:mapDraw(radarGround,x,z,scale,w,h,true);
+ if(canvas.width!==radarGround.width||canvas.height!==radarGround.height){
+  canvas.width=radarGround.width;canvas.height=radarGround.height
+ }
+ const g=canvas.getContext('2d',{alpha:false,willReadFrequently:true});
+ g.setTransform(1,0,0,1,0,0);g.drawImage(radarGround,0,0);
+ g.setTransform(d,0,0,d,0,0);g.lineJoin=g.lineCap='round';
+ g.lineWidth=1.6;g.strokeStyle='#fff';
+ for(let i=0;i<radarDots.length;i+=3){
+  g.beginPath();g.arc(radarDots[i],radarDots[i+1],3.1,0,TAU);
+  g.fillStyle=radarDots[i+2];g.fill();g.stroke()
+ }
+ mapHeading(g,w*.5,h*.5,yaw,w,d,true);
+ if(same){previous.yaw=yaw;stillRadar=previous;return}
+ stillRadar={ink:nearbyInk,dpr:devicePixelRatio,canvas,x,z,yaw,scale,d,visits:profile.visits,
     path:route?.outline,idx:route?.idx,off:route?.off,tx:route?.target.x,tz:route?.target.z,
+    pets:profile.pets,petCount:profile.pets.length,
     count:profile.visits.length,width:w,height:h}
 }
