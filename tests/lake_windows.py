@@ -29,7 +29,9 @@ SWEEP = [0, .035, .07, .105, .14, .175, .21, .245, .28, 2.2, 4.9, 1.5, -2.1, -5.
 
 
 def report(rows, key, full):
-    samples = [r[key] for r in rows]
+    # Do not dilute reflection changes by counting repeats of the same
+    # 15 Hz texture during a 30 Hz pan.
+    samples = [r[key] for r in rows if not full or key != "reflection" or r["refreshed"]]
     if full:
         ds = sorted(abs(a-b) for p, q in zip(samples, samples[1:])
                     for a, b in zip(p, q) if a is not None and b is not None)
@@ -71,7 +73,10 @@ def main():
             pg.route("**/*", lambda r: r.continue_() if r.request.url == url else r.abort())
             pg.goto(url, timeout=120000)
             info = pg.evaluate("a=>lakeWindowTest(...a)", [args.scene, args.quality])
-            print("Depth bits", info["depth"], "panes", len(info["marks"]), flush=True)
+            print("Depth bits", info["depth"], "frame", info["W"], info["H"], flush=True)
+            if args.scene:
+                assert info["marks"], "No assembled lakeside windows"
+                print("Tracking", len(info["marks"]), "lakeside windows", flush=True)
             for key, pose in VIEWS.items():
                 if args.view and args.view != key:
                     continue
@@ -82,6 +87,8 @@ def main():
                     rows.append(row)
                     if args.out and png:
                         (args.out / f"{key}-{i:02}.png").write_bytes(base64.b64decode(png))
+                    if args.scene:
+                        print(key, i+1, "/", len(SWEEP), "yaw", delta, flush=True)
                 if args.out:
                     (args.out / f"{key}.json").write_text(json.dumps(
                         dict(info=info, pose=pose, frames=rows), indent=2))

@@ -286,6 +286,10 @@ function mirrorSamples(){
  const tex={scissor:new T.Vector4()},level=4.25;
  const water=[{l:-36,r:36,t:-37,b:-4,y:level},{l:41,r:58,t:-13,b:0,y:level+.176},
   {l:-500,r:500,t:-500,b:500,y:level+3}];
+ for(const s of water){
+  s.p=[[s.l,s.t],[s.r,s.t],[s.r,s.b],[s.l,s.b]];
+  s.waterIndices=[0,1,2,0,2,3]
+ }
  let reduced=0,samples=0;
  for(let i=0;i<960;i++){
   const [W,H]=[[960,600],[640,384],[384,384]][i%3];tex.width=W;tex.height=H;

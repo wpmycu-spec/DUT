@@ -32,11 +32,18 @@ window.lakeWindowTest=async (full,qualityLevel)=>{
  season=3;quality=qualityLevel;setLighting(2);resize();
  const W=gl.drawingBufferWidth,H=gl.drawingBufferHeight;
  const buffer=qualityLevel===2?new T.WebGLRenderTarget(960,600):new T.WebGLRenderTarget(640,384),marks=[];
- // Use the assembled panes, including those on the return wall. Sampling
- // the inner area avoids attributing a passing mullion to the whole room.
+ // The lakeside windows run along sides 3 to 6 of this footprint. Skip
+ // transoms, the north wall and other buildings inside its bounding box.
+ // Sample the inner area to exclude the mullions as the camera turns.
  function mark(pos,w,h){
-  if(bounds.containsPoint(pos)&&w.length()>.6&&h.y>1.2)
-   marks.push({pos,w,h})
+  if(!bounds.containsPoint(pos)||w.length()<.6||h.y<1.5)return;
+  for(let i=3;i<=6;i++){
+   const [x,z]=footprint[i],[u,v]=footprint[i+1],a=u-x,b=v-z;
+   const t=clamp(((pos.x-x)*a+(pos.z-z)*b)/(a*a+b*b),0,1);
+   if(hypot(pos.x-x-t*a,pos.z-z-t*b)<2){
+    marks.push({pos,w,h});return
+   }
+  }
  }
  if(full)for(const {obj} of savedMeshes){
   if(!layouts.has(obj.material))continue;

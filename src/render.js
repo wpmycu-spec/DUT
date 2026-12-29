@@ -256,17 +256,23 @@ function buildWater(){
    waves=mix(waves,plates.yz*.037,ice);
   }
   vec3 n=normalize(vec3(waves.x*.064,1.,waves.y*.084));
-  vec3 view=normalize(vP-cameraPosition),ref=reflect(view,n);
+  vec3 rayToWater=vP-cameraPosition;
+  float rayLength=length(rayToWater);
+  vec3 view=rayToWater/max(.0001,rayLength),ref=reflect(view,n);
+  vec3 flatRay=view*vec3(1.,-1.,1.);
   float cosEye=clamp(dot(n,-view),0.,1.);
   float shadow=directShadow(vP,vec3(0.,1.,0.));
   float amount=0.;
   vec2 t=vec2(.5);
   if(uMirrorOn>.002&&abs(uClip+.04-vP.y)<.2){
    vec4 h=uMirrorMatrix*vec4(vP,1.);
-   vec2 uv=h.xy/h.w*.5+.5;
-   // A small horizontal component prevents the reflection from smearing
-   // windows and the rails of the footbridge on calm days.
-   t=uv+waves*vec2(.0061,.0134)*(.73+.64*middle);
+   // A wave bends a ray in world space, not in the axes of a moving
+   // reflection texture. Project the change through the same lens that
+   // captured this map, also on frames between two mirror refreshes.
+   vec2 uv=h.xy/max(.001,h.w);
+   vec4 bend=uMirrorMatrix*vec4((ref-flatRay)*rayLength*(.031+.036*middle),0.);
+   vec2 drift=(bend.xy-uv*bend.w)*(.5/max(.001,h.w+bend.w));
+   t=uv*.5+.5+clamp(drift,vec2(-.019,-.038),vec2(.019,.038));
    amount=step(.001,h.w)*uMirrorOn*(1.-smoothstep(.462,.499,max(abs(t.x-.5),abs(t.y-.5))));
   }
   vec3 reflected=vec3(0.);
@@ -282,7 +288,6 @@ function buildWater(){
    }
   }
   if(amount<.999){
-   vec3 flatRay=view*vec3(1.,-1.,1.);
    vec3 silhouette=normalize(mix(flatRay,ref,.53));
    vec3 bank=shoreSky(vP,silhouette,waves.x);
    if(uShore.z>.5&&abs(uShore.x-vP.y)<.21){
@@ -464,9 +469,9 @@ const lowWaterline=(()=>{
 // every pond at the reflected height, since the camera may move between
 // mirror frames. Keep the actual lens, texel density and UVs unchanged.
 const mirrorWindow=(()=>{
- const polygon=()=>Array.from({length:8},()=>V3());
+ const polygon=()=>Array.from({length:7},()=>V3());
  const a=polygon(),b=polygon(),scope=mat4();
- // A rectangle clipped by four half-planes has at most eight corners.
+ // A triangle clipped by four half-planes has at most seven corners.
  // Each point stores clip-space X, Y and W (in z).
  function clip(src,n,dst,x,y,w){
   if(!n)return 0;
@@ -482,26 +487,32 @@ const mirrorWindow=(()=>{
  return function(target,lens,transform,level,surfaces){
   const m=transform.elements,W=target.width,H=target.height;
   // Include a ripple even if its undistorted UV falls outside the map.
-  // Each rain ring is bounded by .063/2 * 28. Together with the two
-  // wave bands and night streaks, UV movement stays below .026 by .067.
-  const ex=.03,ey=.075;
+  // Ray offsets are bounded by (.019,.038). Include the light streaks
+  // (.0018 * abs(waves.x), .006 + .016 * abs(ripple.b)) in heavy rain.
+  const ex=.027,ey=.069;
   let left=1,right=-1,bottom=1,top=-1;
   for(const s of surfaces){
    if(abs(s.y-level)>.201)continue;
-   for(let i=0;i<4;i++){
-    const x=i===1||i===2?s.r:s.l,z=i<2?s.t:s.b;
-    a[i].set(m[0]*x+m[4]*s.y+m[8]*z+m[12],m[1]*x+m[5]*s.y+m[9]*z+m[13],
-             m[3]*x+m[7]*s.y+m[11]*z+m[15])
-   }
-   let n=clip(a,4,b, 1,0,1+2*ex);
-   n=clip(b,n,a,-1,0,1+2*ex);
-   n=clip(a,n,b,0, 1,1+2*ey);
-   n=clip(b,n,a,0,-1,1+2*ey);
-   for(let i=0;i<n;i++){
-    const q=a[i];
-    if(q.z<=.0001){left=bottom=-1;right=top=1;break}
-    const x=q.x/q.z,y=q.y/q.z;
-    left=min(left,x);right=max(right,x);bottom=min(bottom,y);top=max(top,y)
+   // The banks curve around the player. The enclosing rectangle can
+   // contain the eye even when the nearest water is across the path.
+   // Clip the exact triangles already used by the water draw instead.
+   const idx=s.waterIndices;
+   for(let k=0;k<idx.length;k+=3){
+    for(let i=0;i<3;i++){
+     const p=s.p[idx[k+i]],x=p[0],z=p[1];
+     a[i].set(m[0]*x+m[4]*s.y+m[8]*z+m[12],m[1]*x+m[5]*s.y+m[9]*z+m[13],
+              m[3]*x+m[7]*s.y+m[11]*z+m[15])
+    }
+    let n=clip(a,3,b, 1,0,1+2*ex);
+    n=clip(b,n,a,-1,0,1+2*ex);
+    n=clip(a,n,b,0, 1,1+2*ey);
+    n=clip(b,n,a,0,-1,1+2*ey);
+    for(let i=0;i<n;i++){
+     const q=a[i];
+     if(q.z<=.0001){target.scissorTest=false;return lens}
+     const x=q.x/q.z,y=q.y/q.z;
+     left=min(left,x);right=max(right,x);bottom=min(bottom,y);top=max(top,y)
+    }
    }
   }
   // Leave two texels for filtering and rounding at the scissor edges.
