@@ -406,7 +406,8 @@ function seekFilm(sec,play=false){
  queueDraw()
 }
 function arrive(resume=false){
- const firstArrival=!profile.arrived;
+ leaveArrival();
+ const firstArrival=!profile.arrived&&!profile.last&&!profile.visits.length;
  const returning=activeScene==='ride'?introState.alumni:profile.role==='毕业生';
  arrivalFilm.end();stopVoice();soundscape.land(resume);soundscape.pause(false);metrics.prev=metrics.start=0;
  dom('cinema').hidden=true;dom('prologue').hidden=true;
@@ -424,8 +425,10 @@ function arrive(resume=false){
   if(!reduceMotion())dom('hud').animate?.([{opacity:.1},{opacity:1}],{duration:650,easing:'ease-out'});
   if(resume){toast('欢迎回来，'+profile.name,'heart');return}
   showLandmark('大连理工大学',returning?'欢迎回家 · 西南门':'凌水校区 · 西南门');
-  guideBrief('welcome');
-  if(firstArrival)arrivalHints.show()
+  if(firstArrival){
+   if(!returning&&!profile.extras.gate)offerStory();
+   guideBrief('welcome');arrivalHints.show()
+  }
  });
  if(resume&&profile.trail)nextTrailPoint();
  // Direct entry, a returning student and the end of either film all land
@@ -466,6 +469,7 @@ function paintEntry(){
  document.body.classList.toggle('reduced',p.still)
 }
 function toTitle(){
+ leaveArrival();
  arrivalHints.hide();
  modulesUI.gate?.leave();
  scenicWalk.clear();

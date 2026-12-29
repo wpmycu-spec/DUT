@@ -43,6 +43,22 @@ function showLandmark(title,label=''){
  a.getAnimations?.().forEach(anim=>anim.cancel());a.classList.remove('name-in');void a.offsetWidth;a.classList.add('name-in');
  clearTimeout(landmarkTimer);landmarkTimer=setTimeout(()=>a.hidden=true,3900)
 }
+// Only the first landing creates this invitation. A glance around or a
+// dismissed movement tip leaves it open. Walk away without starting a route.
+let arrivalStart=null;
+function offerStory(){
+ arrivalStart={x:walker.x,z:walker.z};
+ dom('arrivalChoice').hidden=false
+}
+function leaveArrival(){
+ if(!arrivalStart)return;
+ arrivalStart=null;
+ const choice=dom('arrivalChoice');
+ if(choice.contains(document.activeElement))screenCanvas.focus({preventScroll:true});
+ choice.hidden=true;
+ if(dom('tutorial').dataset.hint==='welcome')dom('tutorial').hidden=true;
+ arrivalHints.hide()
+}
 // Anchor the first-visit notes to the actual controls, including safe areas.
 // Measure only while visible, never on the animation loop.
 const arrivalHints=(()=>{
@@ -98,14 +114,11 @@ function guideBrief(k,always=false){
  };
  const t=dom('tutorial');if(!hints[k])return;
  if(k!=='welcome')arrivalHints.hide();
- const choice=k==='welcome'&&profile.role!=='毕业生'&&!profile.extras.gate;
- const start=choice?btn('gate-open','继续剧情','','try-day'):
-  k==='welcome'?btn('day','校园任务','','try-day'):'';
+ const start=k==='welcome'&&!arrivalStart?btn('day','校园任务','','try-day'):'';
  const tip=touched?esc(hints[k]):esc(walkHelp(hints[k])).replace(/[A-Z0-9][A-Za-z0-9]*/g,'<kbd>$&</kbd>');
- const dismiss=choice?btn('lessTips','自由漫游','','','roam'):btn('lessTips','知道了');
- t.innerHTML=ico('hint',17)+'<span>'+tip+'</span>'+start+dismiss;
+ t.innerHTML=ico('hint',17)+'<span>'+tip+'</span>'+start+btn('lessTips','知道了');
  t.dataset.hint=k;t.hidden=false;if(!profile.tipRead.includes(k))profile.tipRead.push(k);
- clearTimeout(guideTimer);guideTimer=setTimeout(()=>t.hidden=true,choice||k==='welcome'&&!touched?10400:6100)
+ clearTimeout(guideTimer);guideTimer=setTimeout(()=>t.hidden=true,k==='welcome'&&!touched?10400:6100)
 }
 function updateAudioMix(){
  soundscape.mixVolume(profile.volWorld/100,profile.volFX/100,profile.volMusic/100,profile.volVoice/100);
@@ -194,6 +207,7 @@ function pageMarkup(key){
 }
 function openPage(key,opts={}){
  if(activeScene!=='walk'||creator||!key)return;
+ if(key==='gate')leaveArrival();
  arrivalHints.hide();
  mobileHUD.close();
  if(!panelKey){
@@ -382,6 +396,8 @@ function updateHUD(force=false){
 }
 function updateWalkInfo(force){
  const p=walker;
+ if(arrivalStart&&(p.fly||p.flyReady||p.bike||indoor||route||profile.extras.gate||
+    dist2(p.x,p.z,arrivalStart.x,arrivalStart.z)>1.2**2))leaveArrival();
  modulesUI.day.updateLight();
  walkRecovery.remember();
  const a=net.status(),tag=[a.count,a.state,a.waiting,net.social().total,net.social().presenceCount,indoor,p.bike,p.flyReady,p.fly,p.third,sprintLock,period,sunSlot,season,displayOff,profile.showCompass].join('|');

@@ -48,7 +48,13 @@
  <div id="reticle"></div>
  <div id="landmark" hidden></div>
  <section id="walkNote" hidden aria-label="本站导览"></section>
- <div id="interact"><button id="hint" hidden data-act="interact"></button><div id="also"></div></div>
+ <div id="interact">
+  <button id="hint" hidden data-act="interact"></button><div id="also"></div>
+  <div id="arrivalChoice" role="group" aria-label="初到西南门" hidden>
+   <button data-act="gate-open" aria-haspopup="dialog"><span data-icon="book"></span>继续剧情</button>
+   <button data-act="roam">自由漫游</button>
+  </div>
+ </div>
  <div id="tutorial" hidden></div>
  <aside id="arrivalHints" aria-label="入校提示" hidden>
   <div id="mapHint"><span>点这里<b>查看全校</b></span></div>

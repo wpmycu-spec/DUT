@@ -195,7 +195,7 @@ class Touch:
         self.frame()
         assert self.js("profile.arrived&&activeScene==='walk'&&!walker.third")
         self.snap('07-arrival','#hud')
-        self.tap('#tutorial .try-day')
+        self.tap('#arrivalChoice [data-act=gate-open]')
         assert self.js("panelKey==='gate'&&!profile.extras.gate&&!profile.extras.day.run")
         self.snap('07-invitation','#panel')
         self.tap('#panel [data-act=close]')
