@@ -71,6 +71,33 @@ EXERCISE = r"""
   if(measured.length===1)firstTextures=renderer.info.memory.textures;
   else check(renderer.info.memory.textures===firstTextures,'resize texture leak')
  }
+ // Shift the projection by whole pixels. Compare the same patch of wall
+ // outside the silhouette, not a different pixel across a moving edge.
+ function sweep(dx,dy,angle){
+  const w=384,h=216;
+  view(w,h,.18);box.rotation.z=angle;
+  const scale=h*.5*camera.projectionMatrix.elements[5]/3.68;
+  const c=Math.cos(angle),s=Math.sin(angle),stride=4*(dy*w+dx);
+  let last,peak=0,total=0,count=0;
+  for(let step=-2;step<=2;step++){
+   camera.setViewOffset(w,h,-dx*step,dy*step,w,h);
+   const now=image();
+   if(last)for(let y=6;y<h-6;y++)for(let x=6;x<w-6;x++){
+    const u=x+.5-w*.5,v=y+.5-h*.5;
+    const a=abs(u*c+v*s)-scale*.625,b=abs(v*c-u*s)-scale*.825;
+    if(max(a,b)<1.5||max(a,b)>12||min(a,b)>-3)continue;
+    const i=4*(y*w+x)+stride*step,d=abs(now[i]-last[i-stride]);
+    peak=max(peak,d);total+=d;count++;
+   }
+   last=now
+  }
+  camera.clearViewOffset();box.rotation.z=0;
+  const stats={peak,mean:total/count};
+  check(count>10000&&stats.mean<1.85&&peak<=13,'moving shadow '+JSON.stringify(stats));
+  return stats
+ }
+ const motion=[sweep(1,0,0),sweep(0,1,0),sweep(1,1,.411),sweep(2,0,0)];
+ view(320,180,.18);
  // A lit path is brighter than the same ray interrupted by a roof. Use
  // identical pixels, moving only the occluder in sun-camera depth space.
  uniforms.uWeather.value.y=0;
@@ -122,7 +149,7 @@ EXERCISE = r"""
  gl.blitFramebuffer=()=>{attempts++;throw Error('unsupported format')};
  const fallback=image();gl.blitFramebuffer=original;image();
  check(attempts===1&&campusLens.active&&fallback.every((v,i)=>v===expected[i]),'colour fallback');
- return {samples:gl.getParameter(gl.SAMPLES),measured,rays,far,edge:{peak,jumps}};
+ return {samples:gl.getParameter(gl.SAMPLES),measured,motion,rays,far,edge:{peak,jumps}};
 """
 
 
