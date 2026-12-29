@@ -654,6 +654,65 @@ vec3 winterClouds(vec3 sky,vec3 ray,float sun,float y,float lower){
  vec3 cloud=mix(dusk,fringe,red);
  return mix(sky,cloud,bank*(.57+.23*sun));
 }
+// The atlas already contains the high and grazing sun solutions. Modulate
+// them with the thickness towards today's light, at the scales of a small
+// curl and of the bank behind it. Work in the wind-rotated sky projection
+// so the bright lip stays attached as the camera or its reflection moves.
+vec3 billowLight(vec3 puff,vec2 uv,float density,float cut,float ds){
+ float light=(1.-uWeather.y)*(1.-uNight+.24*uBlueHour);
+ if(light<.001)return puff;
+ vec2 toSun=.5+.5*skyUV(uSun)-uv;
+ vec2 stepSun=toSun*inversesqrt(.00056+dot(toSun,toSun));
+ float nearCloud=textureLod(uCloud,uv+stepSun*.0091,2.2).g;
+ float bank=textureLod(uCloud,uv+stepSun*.036,4.1).g;
+ float shade=smoothstep(.074,.93,.667*nearCloud+.333*bank);
+ float rim=4.*cut*(1.-cut);
+ float exposed=smoothstep(.035,.635,density-nearCloud);
+ vec3 pearl=mix(vec3(.46,.52,.61),vec3(.99,.57,.264),uEvening);
+ vec3 lining=mix(pearl,vec3(1.,.593,.508),uBlueHour);
+ float forward=ds*ds;
+ float glint=rim*(1.-.84*shade)*forward;
+ glint+=exposed*(.128+.432*forward+.237*uBlueHour)*(1.-.42*bank);
+ puff*=1.-vec3(.231,.206,.154)*cut*(.49+.923*shade)*light;
+ return puff+lining*(glint*light);
+}
+// Lunar markings use the tangent frame of the moving light. The noise
+// already has mipmaps. Keep only the frequencies resolved by a pixel.
+vec3 lunarSurface(vec3 ray,float width,vec3 sky){
+ vec3 east=normalize(cross(uSun,vec3(0.,1.,0.)));
+ vec3 up=cross(east,uSun);
+ vec2 face=vec2(dot(ray,east),dot(ray,up))/.0132;
+ vec3 n=vec3(face,sqrt(max(0.,1.-dot(face,face))));
+ float phase=dot(n,vec3(-.732,.194,.653));
+ float terminator=.043+width*.46;
+ float direct=smoothstep(-terminator,terminator,phase);
+ vec2 uv=face+vec2(.23,-.16)*n.z;
+ float lod=log2(max(.001,width));
+ float seas=textureLod(uGrain,(uv*2.47+17.11)*.001953125,max(.0,lod+1.30)).r;
+ vec2 hills=textureLod(uGrain,(uv*8.59+9.13)*.001953125,max(.0,lod+3.10)).gb;
+ float rock=smoothstep(.319,.646,.674*seas+.326*hills.x);
+ float albedo=.846+.121*rock+.096*(hills.y-.5)+.035*n.z;
+ vec3 sunlit=vec3(1.,.979,.917)*albedo*(.898+.102*sqrt(max(.0,phase)));
+ return mix(sky+vec3(.026,.033,.05)*albedo,sunlit,direct);
+}
+// A fixed star catalogue in a stereographic projection. Broaden
+// subpixel stars as the lens widens while conserving their light.
+vec3 starField(vec3 ray,float pixel){
+ vec2 st=ray.xz*(112./(1.+ray.y));
+ float star=hash12(floor(st));
+ if(star<.967)return vec3(0.);
+ float intensity=(star-.967)/.033;
+ vec2 offset=.33*(fract(star*vec2(331.7,797.31))-.5);
+ vec2 q=fract(st)-.5-offset;
+ float r2=dot(q,q);
+ float footprint=pixel*112./(1.+ray.y);
+ float core=.0031+.0045*intensity*intensity;
+ // Cap magnification in photo mode. A star stays a point source.
+ float variance=min(core+.139*footprint*footprint,.72*footprint*footprint);
+ float psf=exp(-.5*r2/variance)*min(1.,core/variance)*(1.-smoothstep(.062,.11,r2));
+ float radiance=.257+.475*intensity*intensity+.032*sin(1436.*star+uTime*.82);
+ return mix(vec3(.682,.823,1.),vec3(1.,.924,.78),fract(97.*star))*(radiance*psf);
+}
 void main(){
  vec3 ray=normalize(v);
  vec3 c=skyLight(ray);
@@ -671,19 +730,14 @@ void main(){
   billow=.163*wisps.g+.093*shear.r+.051*curls.g;
   shear=1.91*shear+4.8*wisps.rb+.917*curls.bg;
  }
- vec3 layer=texture2D(uCloud,.5+uv*.5+shear*.0017).rgb;
+ vec2 cloudUV=.5+uv*.5+shear*.0017;
+ vec3 layer=texture2D(uCloud,cloudUV).rgb;
  layer*=1.+4.*layer.g*(1.-layer.g)*billow;
  float cut=cloudAlpha(layer.g,y);
  if(cut>.002){
   vec3 puff=cloudColor(layer,ds,y);
   puff*=1.+.229*billow;
-  if(uFineLight>.5){
-   // Thin edges transmit more sunlight than the dense core.
-   float rim=4.*cut*(1.-cut);
-   float clearLight=(1.-uWeather.y)*(1.-uNight);
-   puff*=1.-.16*cut*clearLight;
-   puff+=mix(vec3(.46,.51,.59),vec3(1.,.51,.19),uEvening)*rim*ds*ds*clearLight;
-  }
+  if(uFineLight>.5)puff=billowLight(puff,cloudUV,layer.g,cut,ds);
   c=mix(c,puff,cut*(.974-.21*uNight));
  }
  if(snowDusk())c=mix(c,winterClouds(c,ray,ds,y,cut),uBlueHour);
@@ -720,19 +774,22 @@ void main(){
  float radius=length(ray-uSun);
  float moon=1.-smoothstep(.006,.0085,radius);
  float halo=exp(-radius*(24.+15.*uNight))*(.49-.23*uNight);
- if(uNight>.98&&uSeason>2.5&&uWeather.w<.5){
-  vec3 east=normalize(cross(uSun,vec3(.0,1.,.0)));
-  vec3 up=cross(east,uSun);
-  vec2 face=vec2(dot(ray,east),dot(ray,up))/.0144;
-  float d=radius/.0144;
-  float edge=max(.025,1.2*fwidth(d));
-  float disk=1.-smoothstep(1.-edge,1.+edge,d);
-  float phase=dot(vec3(face,sqrt(max(.0,1.-dot(face,face)))),vec3(-.597,.169,.784));
-  float maria=no(face*3.4+17.)*.61+no(face*13.+7.)*.39;
-  float moonlight=(.851+.189*maria)*smoothstep(-.13,.06,phase);
-  c=mix(c,mix(vec3(.298,.392,.557),vec3(1.,.965,.863),moonlight),disk*(1.-.84*cut));
-  halo=(.237*exp(-radius*22.)+.086*exp(-radius*5.4))*(1.-.805*disk);
-  moon=.0;
+ // In automatic time the same direction carries the last sunlight
+ // and then the moon. Fade the disc in continuously across twilight.
+ float lunar=smoothstep(.564,.943,uNight);
+ if(uFineLight<.5&&(uSeason<2.5||uWeather.w>.5))lunar=0.;
+ if(lunar>.0){
+  float footprint=max(length(dFdx(ray)),length(dFdy(ray)));
+  float edge=max(.00012,.68*footprint);
+  float disk=1.-smoothstep(.0132-edge,.0132+edge,radius);
+  float aureole=.176*exp(-radius*23.)+.067*exp(-radius*5.41);
+  if(disk>.0)c=mix(c,lunarSurface(ray,footprint/.0132,c+vec3(.82,.88,1.)*aureole),lunar*disk*(1.-cut));
+  halo=mix(halo,aureole*(1.-.95*disk),lunar);
+  moon*=1.-lunar;
+  if(uFineLight>.5&&y>.045&&radius>.018){
+   float visible=lunar*smoothstep(.045,.38,y)*(1.-cut)*(1.-uBlueHour);
+   c+=starField(ray,footprint)*visible*smoothstep(.018,.074,radius);
+  }
  }
  c+=mix(vec3(1.,.942,.783),vec3(.85,.95,1.),uNight)*(halo+moon*(1.37-.59*uNight))*(1.-.93*cut);
  if(uWeather.w>.5&&uEvening>.04){
@@ -742,7 +799,7 @@ void main(){
   float disk=1.-smoothstep(.015,.018,radius);
   c+=vec3(1.,.57,.23)*low*(disk+.26*exp(-radius*7.))*(1.-cut)*(1.-uBlueHour);
  }
- if(uNight>.05&&y>.03&&uBlueHour<.9999){
+ if(uFineLight<.5&&uNight>.05&&y>.03&&uBlueHour<.9999){
   vec2 s=ray.xz/(y+.43)*381.;
   float star=hash12(floor(s));
   float light=step(.9953,star)*(1.-smoothstep(.03,.39,length(fract(s)-.5)))*(.46+.14*sin(star*97.+uTime*.86));
