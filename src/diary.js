@@ -125,7 +125,7 @@ function settingsPage(){
    <div class="tile pref-stack">${['sensitivity','touchSensitivity','verticalSense','keyTurn','pace','fov','orbitDistance','bikeTurn','flightSpeed','deadZone'].map(settingRange).join('')}
    ${switchRow('dynamicLook','鼠标跟随视角','点一下场景进入第一人称鼠标控制。按 Esc 释放。关闭后按住拖动。')}
    ${p.dynamicLook?switchRow('rawLook','鼠标原始输入','锁定指针时请求关闭系统鼠标加速。设备不支持时自动使用常规输入。'):''}
-   <p class="muted">步行或骑车时点按 Shift 切换加速。飞行时按住左或右 Shift 加速，松开恢复。触屏点加速图标切换。</p>
+   <p class="muted">步行、骑车和飞行时，按住左或右 Shift 冲刺，松开恢复常速。触屏点加速图标切换。</p>
    ${switchRow('invert','反转上下视角')+switchRow('still','减弱晃动','减少步行、骑行时的镜头起伏，放缓报到剧情转镜。')+switchRow('boolLeft','摇杆放在右边','触屏时用右手移动、左手看向四周。')}</div>`;
   html+=`<div class="chapter"><h3>界面</h3></div><div class="tile pref-stack">
    ${switchRow('showCompass','显示小地图')+switchRow('showReticle','显示中心准星')+switchRow('showLandmarks','到达时显示地名')+switchRow('showTags','真人昵称与气泡')+switchRow('chatBanners','聊天栏消息预览')+switchRow('showTips','新手提示')}</div>`
@@ -168,7 +168,7 @@ function settingsPage(){
   <p class="muted">如果浏览器或手机正在静音，请同时检查系统媒体音量。</p>`
  }else if(tab==='help'){
   if(touched)html+='<div class="pref-tools">'+btn('handbook','校园手册','book','minor small')+tools+'</div>';
-  const keys=[['W A S D','步行，骑车时 A 和 D 转向'],['鼠标 / L','点画面跟随鼠标，Esc 解除'],['方向键 · I K','前后移动、左右转头，抬头或低头'],['Shift','步行、骑行时切换加速，飞行时按住加速'],['空格','跳跃、骑车刹车，飞行时上升'],['C','飞行时下降'],['Ctrl','蹲下'],['B · G','骑车或下车、响铃'],['V','切换人称'],['F','在开阔处起飞，悬停在离地 2.5 米处，再按 F 落地'],['E · R','周围互动、离开室内'],['M · J','打开全校地图、手册'],['T','校园任务 · 大工学生的一天'],['P · X','拍照、动作'],['O · 回车','同学在线、打开聊天或发送'],['H · Esc','沉浸模式、关闭当前界面']];
+  const keys=[['W A S D','步行，骑车时 A 和 D 转向'],['鼠标 / L','点画面跟随鼠标，Esc 解除'],['方向键 · I K','前后移动、左右转头，抬头或低头'],['Shift','按住冲刺，松开恢复常速'],['空格','跳跃、骑车刹车，飞行时上升'],['C','飞行时下降'],['Ctrl','蹲下'],['B · G','骑车或下车、响铃'],['V','切换人称'],['F','在开阔处起飞，悬停在离地 2.5 米处，再按 F 落地'],['E · R','周围互动、离开室内'],['M · J','打开全校地图、手册'],['T','校园任务 · 大工学生的一天'],['P · X','拍照、动作'],['O · 回车','同学在线、打开聊天或发送'],['H · Esc','沉浸模式、关闭当前界面']];
   html+=touched?[
     ['viewpoint','转向','一手推摇杆，另一手在空白处滑动看四周。'],
     ['map','地图','点左上角小地图，双指缩放，单指拖动。'],

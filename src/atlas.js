@@ -213,6 +213,7 @@ function stampVault(ctx,plan,tint){
 }
 const glazingGL=`
 uniform sampler2D uOcc,uSurface;
+uniform float uLevel;
 float gradeOf(vec4 field){return (field.a*255.-64.)/3.;}
 // Sky visibility across a courtyard, using the same low skyline as the
 // windows. Sample away from the wall itself. A tree obscures only a
@@ -235,44 +236,58 @@ float skylineMask(vec3 q){
 // Sparse tracing through the same campus footprint and canopy map used by
 // weathering. Keep the reflected detail aligned to the pane's tangent, so
 // looking down a row of trees does not smear all leaves along a diagonal.
-vec3 traceCourtyard(vec3 p,vec3 ref,vec2 side,vec3 sky){
+vec3 traceCourtyard(vec3 p,vec3 ref,vec2 side,vec3 sky,float dist){
  // Each ray can hit a different roof or return early. Keep texture
  // derivatives out of this divergent loop, including the grain samples.
  float range=4.6,transmit=1.;
+ float angular=1.12/max(96.,uLevel);
  vec3 result=vec3(0.);
  for(int i=0;i<11;i++){
   range=range*1.28+1.85;
   vec3 q=p+ref*range;
   vec4 field=textureLod(uOcc,mapUV(q.xz),0.);
   float h=q.y-gradeOf(field);
-  if(h<.02){
+  // The glass and the reflected object both contribute to the distance
+  // spanned by a pixel. Resolve partial hits front to back; a single
+  // coarse roof sample must not switch the entire pixel from wall to sky.
+  float footprint=(dist+range)*angular;
+  float edge=min(.93,.126+.022*max(.0,h)+.73*footprint);
+  if(h<edge){
    // The first marching step may be well beyond the foot of the door.
    // Project back onto the grade, and reuse the ground plan at that hit.
-   float along=ref.y<-.02?clamp(range-h/ref.y,.02,range):range;
+   float backtrack=clamp(-h/max(.02,-ref.y),.0,range-.02);
+   float along=range-backtrack*smoothstep(.0,.056,-ref.y);
    vec2 uv=mapUV(p.xz+ref.xz*along);
    vec3 ground=textureLod(uSurface,uv,1.).rgb;
    if(uSeason>2.5)ground=mix(ground,vec3(.856,.891,.919),smoothstep(.028,.085,ground.g-ground.r));
    ground*=.43+.27*textureLod(uAO,uv,0.).r;
-   result+=transmit*ground*(1.-.75*uNight);
-   return result;
+   float cover=1.-smoothstep(-edge,edge,h);
+   result+=transmit*cover*ground*(1.-.75*uNight);
+   transmit*=1.-cover;
+   if(transmit<.004)return result;
   }
   float height=field.r*94.44,crown=field.g*36.43;
   vec2 wall=vec2(dot(q.xz,side),h);
-  if(height>2.&&h<height){
+  if(height>1.63&&h<height+edge){
+   float cover=smoothstep(1.63,2.36,height)*smoothstep(-edge,edge,height-h);
    vec2 f=abs(fract(wall*vec2(.288,.273)+vec2(.13,.02))-.5);
-   vec2 pane=1.-smoothstep(vec2(.23,.247),vec2(.335,.327),f);
+   float width=min(.14,.124*footprint);
+   vec2 pane=1.-smoothstep(vec2(.23,.247)-width,vec2(.335,.327)+width,f);
    vec3 brick=mix(vec3(.67,.678,.65),vec3(.548,.334,.258),smoothstep(.428,.684,field.b));
    brick=mix(brick,vec3(.233,.32,.345),pane.x*pane.y*.91);
    float belt=smoothstep(.412,.48,f.y);
    vec3 lit=mix(brick*(.79-.142*belt),vec3(.087,.105,.148)+vec3(.246,.22,.163)*pane.x*pane.y,uNight);
-   return result+transmit*mix(lit,uHaze,.34*smoothstep(26.,146.,range));
+   result+=transmit*cover*mix(lit,uHaze,.34*smoothstep(26.,146.,range));
+   transmit*=1.-cover;
+   if(transmit<.004)return result;
   }
   if(crown>1.6&&h<crown+1.5){
    vec2 offset=vec2(field.r*127.5-1.,field.b*2.-1.);
    float lateral=abs(dot(offset,vec2(ref.z,-ref.x)));
    float stem=(1.-smoothstep(.02,.084,lateral))*(1.-smoothstep(.49,.91,dot(offset,offset)));
-   vec2 detail=textureLod(uGrain,wall*vec2(.019,.014),0.).rg;
-   float leaf=textureLod(uGrain,wall*(1.76/512.),0.).r-.5;
+   float lod=log2(max(1.,8.4*footprint));
+   vec2 detail=textureLod(uGrain,wall*vec2(.019,.014),lod).rg;
+   float leaf=textureLod(uGrain,wall*(1.76/512.),max(.0,lod-2.25)).r-.5;
    float high=h/crown+.27*leaf+.163*(detail.y-.5);
    // Bound the crown base in metres. At a filtered silhouette the sampled
    // tree is shorter, but its outer branches should not hang to the ground.
@@ -282,12 +297,12 @@ vec3 traceCourtyard(vec3 p,vec3 ref,vec2 side,vec3 sky){
    alpha*=smoothstep(.068,.346,detail.x+.49*leaf);
    vec3 tint=leafPalette(mix(vec3(.068,.122,.063),vec3(.37,.466,.244),detail.y*.73+.26*leaf),.5+leaf);
    if(uSeason>2.5)alpha*=.48;
-   float wood=stem*(1.-smoothstep(base+.31,base+1.7,h));
+   float wood=stem*(1.-smoothstep(base+.31,base+1.7,h))*smoothstep(1.6,2.27,crown);
    tint=mix(tint,vec3(.19,.162,.123),wood);
    alpha=max(alpha,wood);
    result+=transmit*alpha*tint*(1.-.689*uNight);
    transmit*=1.-alpha;
-   if(transmit<.024)return result;
+   if(transmit<.004)return result;
   }
  }
  return result+sky*transmit;
@@ -439,7 +454,6 @@ vec3 readingGlass(vec2 pos,vec2 slope,vec3 reflection,float fres,float dist){
 #endif
 #ifndef PRIMITIVE
 uniform sampler2D uDisplay;
-uniform float uLevel;
 vec3 displayRoom(vec2 co,vec2 ray,float dist,bool dining){
  // Recover shopWindow's shared origin. The longest wall is 36 m, so
  // wrapping the horizontal datum every 42.67 m leaves the centre unique.
@@ -528,7 +542,7 @@ vec3 glassTone(vec3 base,vec3 rd,vec3 n,vec3 p,float st){
  vec3 sky=skyReturn(ref);
  // On the phone preset keep the sky visible in nearby high windows.
  // One filtered lookup uses the existing cloud sheet. No ray march.
- if(uLow>.5&&uShadowOn>.5&&uReflection<.5&&ref.y>.09&&dist<62.&&uNight<.96){
+ if(uLow>.5&&uShadowOn>.5&&uReflection<.5&&reflectedClouds(ref.y)&&dist<62.&&uNight<1.){
   vec3 cloud=textureLod(uCloud,.5+.5*skyUV(ref),2.).rgb;
   float weight=cloudAlpha(cloud.g,ref.y)*(1.-smoothstep(27.,62.,dist))*(1.-uNight);
   sky=mix(sky,mix(uHorizon,vec3(.96,.927,.855),.53*cloud.r),.78*weight);
@@ -537,7 +551,7 @@ vec3 glassTone(vec3 base,vec3 rd,vec3 n,vec3 p,float st){
  sky=mix(sky,vec3(.275,.334,.288)*(1.-.71*uNight),floorMix);
  vec3 reflected=sky;
  if(detail&&dist<160.&&ref.y<.79){
-  vec3 nearby=traceCourtyard(p,ref,side,sky);
+  vec3 nearby=traceCourtyard(p,ref,side,sky,dist);
   reflected=mix(sky,nearby,(1.-smoothstep(89.,160.,dist))*(1.-smoothstep(.68,.79,ref.y)));
  }else if(uLow>.5&&uReflection<.5&&dist<56.&&ref.y<.48){
   float mask=max(skylineMask(p+ref*11.6),.77*skylineMask(p+ref*29.8));

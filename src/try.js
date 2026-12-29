@@ -7,17 +7,18 @@ body.riding #center{display:none}
 @media(max-width:760px),(pointer:coarse){body.riding #foot{left:auto;right:13px;bottom:45px}body.riding #foot #hint{font-size:0}body.riding #foot #hint:after{content:'下车';font-size:14px}}
 
 *{box-sizing:border-box}body{font:14px "Microsoft YaHei",system-ui;color:white;background:#234553;overflow:hidden;user-select:none}button,select{border:1px solid #fff5;border-radius:12px;color:white;background:#163c47d9;padding:11px 14px;font:inherit;cursor:pointer}button:hover{background:#255c60}option{background:#153744}#bar{z-index:2;position:fixed;top:17px;left:17px;display:flex;flex-wrap:wrap;align-items:center;gap:6px;max-width:96%}#foot{position:fixed;bottom:18px;left:50%;transform:translateX(-50%);text-align:center;max-width:92vw;width:max-content}#tips{background:#142933bd;border-radius:24px;padding:11px 25px;font-size:13px;letter-spacing:.03em}#hint{background:#fff2ca;color:#213e41;font-weight:700;margin:6px;border-radius:20px}#view{cursor:grab;touch-action:none}#view:active{cursor:grabbing}#cover{position:fixed;inset:0;color:#fff;background:radial-gradient(circle at 65% 0,#467486,#112e43);display:grid;place-content:center;text-align:center;letter-spacing:.24em}#cover h1{font:44px "STKaiti",KaiTi;letter-spacing:.22em;margin-bottom:20px}#brand{font:bold 22px 'STKaiti',serif;letter-spacing:.15em;text-shadow:0 2px 6px #123;margin:0 9px}#location{position:fixed;bottom:85px;right:24px;font-weight:700;text-shadow:0 1px 7px #000}#center{position:fixed;top:50%;left:50%;border:1px solid white;box-shadow:0 0 4px #0007;width:5px;height:5px;border-radius:50%;pointer-events:none}#flash{display:none;position:fixed;inset:0;background:white;pointer-events:none}#walk{position:fixed;display:none;left:25px;bottom:90px;touch-action:none} .fps #view,.freelook #view{cursor:crosshair}@media(max-width:760px),(pointer:coarse){#bar{left:10px;top:12px;gap:4px}#jumpTo{max-width:186px}#brand{display:none}#tips{display:none}#location{bottom:24px}#walk{bottom:22px;border-radius:30px;padding:16px}#foot{bottom:90px}#walk{display:block}#tips{font-size:11px}button,select{font-size:12px;padding:6px}}
-</style><div id="bar"><b id="brand">云游大工</b><button id="trySound">开启声音</button><select id="jumpTo" aria-label="地点"></select><button id="cycle">B · 骑车</button><button id="angle">V · 第三人称</button><button id="light">晴昼</button><button id="spring">春日</button><button id="catsBtn">找猫猫</button><button id="photo">拍照</button><button id="flyBtn">F · 飞行</button><button id="home" hidden>回到校园</button></div><div id="location"></div><div id="center"></div><button id="walk">按住前进</button><div id="foot"><button id="hint" hidden></button><div id="tips">WASD 移动　点击画面进入 FPS　Esc 释放鼠标　Shift 切换加速　E 互动　滚轮变焦　H 隐藏界面</div></div><div id="cover" style="z-index:3"><h1>云游大工</h1><p id="now">凌水校区 · 自由漫游试玩</p></div><div id="flash"></div>`);
+</style><div id="bar"><b id="brand">云游大工</b><button id="trySound">开启声音</button><select id="jumpTo" aria-label="地点"></select><button id="cycle">B · 骑车</button><button id="angle">V · 第三人称</button><button id="light">晴昼</button><button id="spring">春日</button><button id="catsBtn">找猫猫</button><button id="photo">拍照</button><button id="flyBtn">F · 飞行</button><button id="home" hidden>回到校园</button></div><div id="location"></div><div id="center"></div><button id="walk">按住前进</button><div id="foot"><button id="hint" hidden></button><div id="tips">WASD 移动　点击画面进入 FPS　Esc 释放鼠标　按住 Shift 冲刺　E 互动　滚轮变焦　H 隐藏界面</div></div><div id="cover" style="z-index:3"><h1>云游大工</h1><p id="now">凌水校区 · 自由漫游试玩</p></div><div id="flash"></div>`);
 let tp={x:0,z:0,y:0,yaw:0,pitch:0},before=null,closeMode='',viewI=0,catI=-1,pressed={},running=false,mouse=null,fly=false,third=false,bike=false,hintFn=null,ld=0;
 const opt=dom('jumpTo'),amb=createAmbience();
-let audible=false,fast=false,flyReady=false,blockedUntil=0;
+let audible=false,flyReady=false,blockedUntil=0;
 dom('flyBtn').insertAdjacentHTML('afterend','<button id="rise" hidden>↑ 起飞</button><button id="lower" hidden>↓ 下降</button>');
 function tryTakeoff(direct=false){
  if(indoor||fly||(!direct&&!flyReady))return;
  if(!canTakeOff(tp)){blockedUntil=elapsed+2;tryHints();return}
  if(bike){bike=false;useCycle(null)}
  blockedUntil=0;
- closeMode='';flyReady=false;fast=false;fly=true;tp.floor=floorAt(tp.x,tp.z,tp.y);tp.launch=0;
+ closeMode='';flyReady=false;fly=true;tp.floor=floorAt(tp.x,tp.z,tp.y);
+ startLift(tp,direct);
  setControls();tryHints()
 }
 for(const [id,key] of [['rise','Space'],['lower','KeyC']]){
@@ -33,7 +34,7 @@ for(const [id,key] of [['rise','Space'],['lower','KeyC']]){
 dom('trySound').onclick=()=>{audible=amb.enable(!audible);dom('trySound').textContent=audible?'静音':'开启声音';if(audible)amb.play('pop')};
 function updateMenu(){opt.innerHTML='<option value="">地图直达 · 选个地方</option>'+STOPS.map(t=>'<option value="'+t.id+'">'+t.name+'</option>').join('')+Object.keys(rooms).map(r=>'<option value="@'+r+'">室内 · '+roomNames[r]+'</option>').join('')}
 function goPoint(x,z,yaw,pitch=.03,fromY=Infinity){
- fast=false;blockedUntil=0;if(activeCycle)useCycle(null);
+ blockedUntil=0;if(activeCycle)useCycle(null);
  bike=flyReady=fly=false;[tp.x,tp.z]=findFree(x,z,.36,175,fromY);
  tp.y=tp.floor=floorAt(tp.x,tp.z,fromY);tp.yaw=yaw;tp.pitch=pitch;
  closeMode='';cats.focus(-1);fovBase=61;dom('home').hidden=!indoor;setControls();shadowPreset=-1
@@ -72,11 +73,10 @@ function tryStep(ts){
  if(bike){tp.yaw+=v*dt*1.95;v=0;if(k('Space'))u=0}
  let moving=u||v;tp.yaw+=2*dt*(k('ArrowRight')-k('ArrowLeft'));
  if(moving&&closeMode)resumeTry();
- // Ground sprint is a toggle. Flight uses the two physical keys independently.
- const airFast=fly&&k('ShiftLeft','ShiftRight');
- let mult=dt*(fly?airSpeed(tp,airFast):bike?ridingSpeed(tp,fast):indoor?(fast?5.2:3.2):fast?8.4:5.2)/max(1,hypot(u,v));
+ const fast=k('ShiftLeft','ShiftRight');
+ let mult=dt*(fly?airSpeed(tp,fast):bike?ridingSpeed(tp,fast,u<0):walkingSpeed(indoor,fast))/max(1,hypot(u,v));
  let dx=(u*sin(tp.yaw)+v*cos(tp.yaw))*mult,dz=(v*sin(tp.yaw)-u*cos(tp.yaw))*mult;
- if(fly)flyStep(tp,dx,dz,dt,k('Space','PageUp')-k('KeyC','KeyQ','PageDown'),airFast);
+ if(fly)flyStep(tp,dx,dz,dt,k('Space','PageUp')-k('KeyC','KeyQ','PageDown'),fast);
  else{
   let n=max(1,Math.ceil(hypot(dx,dz)/.132));
   for(let i=0;i<n;i++)for(let [a,b] of [[dx/n,0],[0,dz/n]]){if(!a&&!b)continue;let nx=tp.x+a,nz=tp.z+b;if(indoor&&(abs(nx-rooms[indoor].x)>16||abs(nz)>15))continue;if(passable(nx,nz,.294,tp.y)&&floorAt(nx,nz,tp.y)-floorAt(tp.x,tp.z,tp.y)<.29){tp.x=nx;tp.z=nz}}
@@ -106,9 +106,10 @@ function tryHints(){
  }
  dom('hint').hidden=!tag;dom('hint').textContent=tag;
  const blocked=(flyReady||elapsed<blockedUntil)&&!canTakeOff(tp);
- dom('location').textContent=blocked?'请走到开阔处起飞':flyReady?'按 F、空格或点 ↑ 起飞':locateName(x,z);
- dom('tips').textContent=fly?'WASD 飞行　空格上升　C 下降　按住 Shift 加速　F 落地'+(fps.active()?'　Esc 释放鼠标':''):
-  fps.active()?'移动鼠标看四周　Esc 释放鼠标　WASD 移动　Shift 切换加速　E 互动　H 隐藏界面':'WASD 移动　点击画面进入 FPS　Esc 释放鼠标　Shift 切换加速　E 互动　滚轮变焦　H 隐藏界面';
+ const note=fly&&flightSprintNote(tp);
+ dom('location').textContent=blocked?'请走到开阔处起飞':flyReady?'按 F、空格或点 ↑ 起飞':note||locateName(x,z);
+ dom('tips').textContent=fly?'WASD 飞行　空格上升　C 下降　'+(note?'':'按住 Shift 冲刺　')+'F 落地'+(fps.active()?'　Esc 释放鼠标':''):
+  fps.active()?'移动鼠标看四周　Esc 释放鼠标　WASD 移动　按住 Shift 冲刺　E 互动　H 隐藏界面':'WASD 移动　点击画面进入 FPS　Esc 释放鼠标　按住 Shift 冲刺　E 互动　滚轮变焦　H 隐藏界面';
 }
 dom('photo').title='P · 保存照片';opt.onchange=()=>opt.value&&hop(opt.value);dom('cycle').onclick=()=>{if(indoor){dom('location').textContent='先回室外再骑车';return}
  if(fly)goPoint(tp.x,tp.z,tp.yaw,tp.pitch,tp.y);
@@ -147,7 +148,6 @@ window.onkeydown=e=>{
  if(e.repeat)return;
  pressed[e.code]=true;
  if(e.code==='KeyG'&&bike){if(!audible)dom('trySound').click();amb.play('bell');return}
- if(e.code==='ShiftLeft'||e.code==='ShiftRight'){if(!fly)fast=!fast;return}
  if(e.code==='KeyF'){if(fly)dom('flyBtn').click();else tryTakeoff(true);return}
  if(rise){tryTakeoff();return}
  if(e.code==='KeyL'){fpsBtn.click();return}

@@ -390,3 +390,64 @@ function foldedLimbs(){
   console.log(frames,'frames with continuous inner elbow and knee rings');
 }
 foldedLimbs();
+
+// Project the skinned back into the plane of the shirt. From the
+// third-person camera the hair must cover the collar, and a veil must
+// hang behind the hair. This also catches gaps when the rider leans in.
+function backLayers(){
+  const crew=buildAvatars({add(){},tick(){},floor:()=>0});
+  const inv=new T.Matrix4(),v=new T.Vector3();
+  const dt=1/30;
+  let checks=0;
+  for(const outfit of [0,1,2,5,7]){
+    const p={...actor,look:1|outfit<<13|1<<16,color:8};
+    for(const action of ['idle','run','bike','wave']){
+      crew.update([],0,dt);
+      p.action=action;
+      for(let frame=0;frame<=32;frame++){
+        p.yaw=.24*Math.sin(frame*.117);
+        if(action==='run'||action==='bike')p.z+=.133;
+        crew.update([p],frame*dt,dt);
+        if(frame!==12&&frame!==30)continue;
+        crew.root.updateMatrixWorld(true);
+        const body=crew.actor(p.id).getObjectByName('body'),bones=body.skeleton.bones;
+        body.skeleton.update();
+        inv.copy(body.skeleton.getBoneByName('衣身').matrixWorld).invert().multiply(body.matrixWorld);
+        const {skinIndex,portraitPart}=body.geometry.attributes,index=body.geometry.index.array;
+        const layers=[[],[],[]],points=[];
+        for(let i=0;i<index.length;i+=3){
+          const a=index[i],name=bones[skinIndex.getX(a)].name;
+          const material=portraitPart.getX(a);
+          const layer=name==='衣身'&&material===0?0:name==='发梢'?(material===3?1:2):-1;
+          if(layer<0)continue;
+          for(let j=i;j<i+3;j++){
+            const k=index[j];
+            points[k]??=body.getVertexPosition(k,v).applyMatrix4(inv).clone();
+            layers[layer].push(points[k]);
+          }
+        }
+        for(const x of [-.045,0,.045]){
+          const y=.395;
+          const [cloth,hair,lace]=layers.map(points=>{
+            let z=Infinity;
+            for(let j=0;j<points.length;j+=3){
+              const a=points[j],b=points[j+1],c=points[j+2];
+              const det=(b.x-a.x)*(c.y-a.y)-(b.y-a.y)*(c.x-a.x);
+              if(Math.abs(det)<1e-10)continue;
+              const u=((x-a.x)*(c.y-a.y)-(y-a.y)*(c.x-a.x))/det;
+              const w=((b.x-a.x)*(y-a.y)-(b.y-a.y)*(x-a.x))/det;
+              if(u>=0&&w>=0&&u+w<=1)z=Math.min(z,a.z*(1-u-w)+b.z*u+c.z*w);
+            }
+            return z;
+          });
+          const id=outfit+' '+action+' '+frame+' '+x;
+          assert(Number.isFinite(cloth)&&Number.isFinite(hair)&&hair<cloth,'hair hidden by collar '+id);
+          if(outfit===5)assert(lace<hair,'veil through hair '+id);
+          checks++;
+        }
+      }
+    }
+  }
+  console.log(checks,'back views of long hair over collar and under veil');
+}
+backLayers();

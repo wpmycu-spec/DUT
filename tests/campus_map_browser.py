@@ -68,7 +68,7 @@ def exercise(page, touch, output):
     page.fill('#nick', '地图漫游')
     press('#atelier [data-act=saveLook]')
     js('tickTest();updateHUD(true)')
-    press('#tutorial [data-val=roam]')
+    press('#arrivalChoice [data-act=roam]')
     if touch:
         press('#minimap')
     else:

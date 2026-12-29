@@ -11,6 +11,50 @@ from playwright.sync_api import sync_playwright
 import build, view
 
 PROBE = r"""
+// Keep the real shader and material, substituting just a one-pixel height
+// atlas for deterministic ground, canopy and building coverage.
+window.seasonProbe=()=>{
+ const view=new T.Scene(),eye=new T.PerspectiveCamera(57,1,.06,60),n=128;
+ const rt=new T.WebGLRenderTarget(n,n),pixels=new Uint8Array(n*n*4);
+ const attr=new T.Float32BufferAttribute([.4,.12,.7],3);
+ const point=new T.Points(new T.BufferGeometry().setAttribute('position',attr),floating.material);
+ point.frustumCulled=false;view.add(point);
+ const atlas=new T.DataTexture(new Uint8Array([0,255,0,64]),1,1),actual=uniforms.uOcc.value;
+ const stream=floating.geometry.getAttribute('position');
+ renderer.setRenderTarget(rt);renderer.setClearColor(0,1);
+ setU('uOcc',atlas);setU('uLevel',2800);
+ function sample(s,time=0,light=s===1?1:0,wall=0,tree=255){
+  season=s;night=light;
+  setU('uTime',time);setU('uSeason',s);setU('uNight',night);
+  atlas.image.data.set([wall,tree]);atlas.needsUpdate=true;
+  const y=s===1?.62:2.28;
+  eye.position.set(14.8,y,29.9);eye.lookAt(14.8,y,25.9);
+  point.visible=driftVisible(eye.position);
+  if(point.visible&&(floating.geometry.drawRange.count!==360||
+     floating.geometry.getAttribute('position')!==stream))throw Error('changed drift budget');
+  renderer.clear();renderer.render(view,eye);
+  renderer.readRenderTargetPixels(rt,0,0,n,n,pixels);
+  let r=0,g=0,b=0,peak=0,count=0;
+  for(let i=0;i<pixels.length;i+=4){
+   peak=Math.max(peak,pixels[i],pixels[i+1],pixels[i+2]);
+   if(pixels[i]>2)count++;
+   r+=pixels[i];g+=pixels[i+1];b+=pixels[i+2];
+  }
+  return {r,g,b,peak,count}
+ }
+ try{
+  const spring=sample(0),autumn=sample(2),repeat=sample(0);
+  const summer=Array.from({length:20},(_,i)=>sample(1,i*.2).peak);
+  const hidden=[sample(1,0,0).peak,...[0,1,2].map(s=>sample(s,0,1,255).peak)];
+  indoor='lab';hidden.push(sample(0).peak,sample(1).peak,sample(2).peak);
+  indoor='';
+  return {spring,autumn,summer,repeat,hidden,open:sample(0,0,0,0,0),err:renderer.getContext().getError()}
+ }finally{
+  indoor='';setU('uOcc',actual);renderer.setRenderTarget(null);
+  point.geometry.dispose();rt.dispose();atlas.dispose();
+ }
+};
+
 window.weatherProbe=()=>{
  const sceneP=new T.Scene(),cam=new T.PerspectiveCamera(55,1,.06,60);
  const rt=new T.WebGLRenderTarget(48,48);
@@ -94,6 +138,15 @@ window.cycleProbe=()=>{
    if(Math.abs(sun.length()-1)>1e-6||sun.y<.04||
       sunLamp.position.clone().normalize().distanceTo(sun)>1e-6)throw Error('sun mismatch');
    if(!lightKeys.every(key=>uniforms[key].value.toArray().every(Number.isFinite)))throw Error('invalid light');
+   const sky=uniforms.uSkyFill.value.elements,key=uniforms.uSunFill.value.elements;
+   if(!sky.every(Number.isFinite)||!key.every(Number.isFinite))throw Error('invalid diffuse light');
+   const sunlight=uniforms.uDirect.value;
+   const gain=(.957+.224*uniforms.uEvening.value)*(1-.858*night)*(1-.42*uniforms.uBlueHour.value);
+   for(let j=0;j<3;j++){
+    if(abs(key[j]-(sunlight.getComponent(j)*gain)**2)>1e-6)throw Error('stale daylight');
+    const base=sky[j],top=base+sky[j+3]+sky[j+6],bottom=base-sky[j+3]+sky[j+6];
+    if(!(top>base&&base>bottom&&bottom>.0))throw Error('inverted sky and ground');
+   }
    if(w.fade<0||w.fade>1||!Number.isFinite(w.fade)||u.x<0||u.x>1)throw Error('invalid weather');
    if(i===6*stepsPerHour&&sun.x<.8||i===18*stepsPerHour&&sun.x>-.8)throw Error('sun did not cross campus');
    low=min(sun.y,low);high=max(sun.y,high);
@@ -187,6 +240,16 @@ def main():
             page.wait_for_function("window.ready || window.error", timeout=240000)
             if page.evaluate("window.error"):
                 raise RuntimeError(page.evaluate("window.error"))
+            drift = page.evaluate('seasonProbe()')
+            print('Seasonal fragments', drift)
+            assert not errors and not drift['err'], errors
+            petal, leaf = drift['spring'], drift['autumn']
+            assert petal == drift['repeat'] and petal['count'] > 40
+            assert petal['r'] > petal['g'] and petal['b'] > .5 * petal['r']
+            assert leaf['count'] > 40 and leaf['r'] > leaf['g'] > 2 * leaf['b']
+            assert max(drift['summer']) > 100 and min(drift['summer']) < 25
+            assert 0 < drift['open']['peak'] < .4 * petal['peak']
+            assert not any(drift['hidden'])
             report = page.evaluate("weatherProbe()")
             assert not errors, errors
             assert report['err'] == 0

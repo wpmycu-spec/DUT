@@ -1249,6 +1249,7 @@ function xishanClipped(q,length,depth,bottom,top,n,rnd){
       [x,h-.022*b,-l*.602],[x,h+.035*b,w*.639],[x,h-.137,w],[x,bottom+.05,w*.861]];
     if(k===0||k===n)q.face(knot,'#476a35','leaf');
     if(last){
+      if(typeof hedgeTips!=='undefined')hedgeTips.clipped(q,last,knot);
       for(let j=0;j<5;j++){
         const col=j===0||j===4?'#3b522e':j===2?(b>.4?'#647d3e':'#5d7839'):(a>.6?'#506e38':'#516734');
         q.face([last[j],knot[j],knot[j+1],last[j+1]],col,'leaf');

@@ -10,7 +10,7 @@ const source=['core','grading','arrival','maincourt','academic','mobility','cycl
 const env={
  THREE:require(join(root,'assets/three.min.js')),WORLD:require(join(root,'assets/world.json')),
  matchMedia:()=>({matches:false}),navigator:{maxTouchPoints:0},document:{querySelector:()=>null},
- profile:{walked:0,cycled:0,pace:5.2,fov:62},elapsed:0,indoor:'',guards:[],panelKey:'',
+ profile:{walked:0,cycled:0,pace:5.6,fov:62},elapsed:0,indoor:'',guards:[],panelKey:'',
  soundCue:()=>{},shadowPreset:0,mirrorTime:0,cats:null,fovBase:60,studentDyes:{height:[165]},
  guideBrief:()=>{},updateHUD:()=>{},toast:()=>{},count:()=>{}
 };
@@ -133,7 +133,7 @@ for(const [x,z,yaw,dt,stop,side] of [
   if(t>stop){pressed.clear();if(side)pressed.add('KeyA')}
   const a=p.x,b=p.z;
   travelSteps(dt);
-  assert(Math.hypot(p.x-a,p.z-b)<=dt*8.4+.001,'jump pulled the player back on landing');
+  assert(Math.hypot(p.x-a,p.z-b)<=dt*9.4+.001,'jump pulled the player back on landing');
   assert(passable(p.x,p.z,.284,p.floor,p.jump),'stepped through a post');
   if(p.jumpFrom)crossed=true;
  }
@@ -164,32 +164,57 @@ const toggle=()=>game.changeTravel('fly');
 function advance(duration,step,tick=travelSteps){
  for(let t=0;t<duration-1e-10;t+=step)tick(Math.min(step,duration-t));
 }
-// Measure actual horizontal travel on the same deck at all six frame rates.
-// Low-altitude tuning must leave the climb, high cruise and user scale intact.
-for(const dt of times)for(const fast of [false,true])for(const scale of [1,.75]){
- const speed=fast?19:9.5;
+// A long, level test strip leaves room for the fastest 1.75x pass.
+B.step(500,-735,360,6,100);
+for(const fast of [false,true]){
+ const low=fast?62:27,high=fast?72:31;
  const at=h=>game.airSpeed({y:100+h,floor:100},fast);
- assert.equal(at(.62),speed);assert.equal(at(2.5),speed);
- assert.equal(at(10.5),fast?72:31);
+ assert.equal(at(.62),low);assert.equal(at(2.5),low);
+ assert.equal(at(6.5),(low+high)/2);
+ assert.equal(at(10.5),high);assert.equal(at(50),high);
+ assert(at(2.51)-low<.0001&&high-at(10.49)<.0001,'abrupt cruise transition');
  for(let i=0;i<80;i++)assert(at(2.5+i*.1)<at(2.6+i*.1));
+}
+// Measure displacement, including acceleration and the first frame after
+// releasing Shift, instead of comparing the controller with its own target.
+for(const dt of times)for(const fast of [false,true])for(const scale of [.25,.75,1,1.75])for(const high of [false,true]){
+ const normal=high?31:27,speed=fast?(high?72:62):normal;
  env.profile.flightSpeed=scale;
- placeWalker(480,-775,PI/2);
+ placeWalker(365,-735,PI/2);
  toggle();hopUp();advance(.8,dt);
+ if(high){pressed.add('Space');advance(3/scale,dt);releaseMotion()}
  if(fast)pressed.add('ShiftLeft');
  pressed.add('KeyW');advance(1,dt);
- assert(abs(p.x-480-speed*scale*(1-(1-Math.exp(-13))/13))<1e-6,'flight run-up drift');
- assert(abs(p.y-102.5)<1e-7,'cruise changed hover height');
+ assert(abs(p.x-365-speed*scale*(1-(1-Math.exp(-13))/13))<1e-6,'flight run-up drift');
+ assert(abs(p.y-(high?111.5:102.5))<1e-7,'cruise changed hover height');
  // Keep the same speed setting while measuring inertia on W release.
  pressed.delete('KeyW');advance(1,dt);
- assert(abs(p.x-480-speed*scale)<.003,'flight stopping distance');
+ assert(abs(p.x-365-speed*scale)<.003,'flight stopping distance');
  if(fast){
   pressed.add('KeyW');advance(.5,dt);
   pressed.delete('ShiftLeft');
   const start=p.x;travelSteps(dt);
-  assert(abs((p.x-start)/dt-9.5*scale)<.001,'boost remained on the first frame after Shift release');
+  assert(abs((p.x-start)/dt-normal*scale)<.001,'boost remained on the first frame after Shift release');
  }
  toggle();assert(p.grounded&&p.y===100);
 }
+// At maximum boost one long frame can travel over 17 m. Approach a 6 cm
+// facade from both sides, head-on and at an angle, including after descent.
+B.step(605,-821,88,60,100);
+game.wall(605,-821,77,.06,108);
+env.profile.flightSpeed=1.75;
+for(const dt of times)for(const sign of [-1,1])for(const angle of [0,.37])for(const height of [.62,2.5]){
+ placeWalker(595,-821+sign*6,sign>0?angle:PI-angle);
+ game.changeTravel('fly',true);advance(.8,dt);
+ if(height<2.5){pressed.add('KeyC');advance(.6,dt);releaseMotion()}
+ pressed.add('ShiftRight');pressed.add('KeyW');advance(.3,dt);releaseMotion();
+ const gap=(p.z+821)*sign;
+ assert(gap>=.29-1e-6&&gap<.76,'low boost passed through a thin wall or stopped early');
+ assert(abs(p.y-100-height)<1e-6,'boost climbed the facade');
+ if(angle)assert(p.x>603,'blocked tangential flight along a wall');
+ toggle();assert(p.grounded&&passable(p.x,p.z,.284,p.floor));
+}
+console.log('Flight passed 96 scaled speed runs and 48 thin-wall approaches at 6 frame rates.');
 env.profile.flightSpeed=1;
 game.wall(518,-828,12,1,108);
 game.wall(502,-828,9,1,104);

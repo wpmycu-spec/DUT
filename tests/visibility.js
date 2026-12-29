@@ -86,7 +86,13 @@ window.inspectVisibility=()=>{
      const [x,y,z]=testPts[key],h=terrain(x,z)+y;
      compare(x,h,z,false);
      if(key.startsWith('lake')){
-      compare(x,h,z,true);compare(x,h,z,false)
+      // Reuse both selections, then invalidate one while the other is
+      // current. Check every attachment, level and draw range on return.
+      compare(x,h,z,true);compare(x,h,z,false);compare(x,h,z,true);
+      visualOptions.distance=range===1?.65:1;
+      compare(x,h,z,false);compare(x,h,z,true);
+      visualOptions.distance=range;season=3;
+      compare(x,h,z,false);compare(x,h,z,true);compare(x,h,z,false)
      }
     }
     for(let i=0;i<7;i++){

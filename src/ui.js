@@ -43,6 +43,22 @@ function showLandmark(title,label=''){
  a.getAnimations?.().forEach(anim=>anim.cancel());a.classList.remove('name-in');void a.offsetWidth;a.classList.add('name-in');
  clearTimeout(landmarkTimer);landmarkTimer=setTimeout(()=>a.hidden=true,3900)
 }
+// Only the first landing creates this invitation. A glance around or a
+// dismissed movement tip leaves it open. Walk away without starting a route.
+let arrivalStart=null;
+function offerStory(){
+ arrivalStart={x:walker.x,z:walker.z};
+ dom('arrivalChoice').hidden=false
+}
+function leaveArrival(){
+ if(!arrivalStart)return;
+ arrivalStart=null;
+ const choice=dom('arrivalChoice');
+ if(choice.contains(document.activeElement))screenCanvas.focus({preventScroll:true});
+ choice.hidden=true;
+ if(dom('tutorial').dataset.hint==='welcome')dom('tutorial').hidden=true;
+ arrivalHints.hide()
+}
 // Anchor the first-visit notes to the actual controls, including safe areas.
 // Measure only while visible, never on the animation loop.
 const arrivalHints=(()=>{
@@ -89,7 +105,7 @@ function guideBrief(k,always=false){
  if(!profile.showTips||displayOff||!dom('walkNote').hidden||!always&&profile.tipRead.includes(k))return;
  const hints={
  welcome:touched?'推摇杆移动，滑动看四周。':profile.dynamicLook?'WASD 走路，点击画面环顾\nEsc 释放鼠标\nM 地图与导览　T 校园任务':'WASD 走路，拖动鼠标环顾\nM 地图与导览　T 校园任务',
- fly:touched?'点 ↑ 起飞，长按继续升高。按 ↓ 下降，在动作菜单里落地。':'空格上升，C 下降。按住 Shift 加速，再按 F 落地。',
+ fly:touched&&!flightSprintNote(walker)?'点 ↑ 起飞，长按继续升高。按 ↓ 下降，在动作菜单里落地。':'空格上升，C 下降，再按 F 落地。',
  bike:touched?'摇杆转向，长按刹车。在动作菜单里下车。':'按 W 蹬车，A D 转向。下坡前按住空格刹车，按 B 下车。',
  room:touched?'靠近感兴趣的地方，点屏幕下方的提示。':'按 E 互动，靠近门口可以出门。也可以按 R 直接回到室外。',
  minimal:touched?'轻点右上角眼睛图标恢复界面。':'按 H 恢复界面，Esc 可以释放鼠标。',
@@ -98,14 +114,11 @@ function guideBrief(k,always=false){
  };
  const t=dom('tutorial');if(!hints[k])return;
  if(k!=='welcome')arrivalHints.hide();
- const choice=k==='welcome'&&profile.role!=='毕业生'&&!profile.extras.gate;
- const start=choice?btn('gate-open','继续剧情','','try-day'):
-  k==='welcome'?btn('day','校园任务','','try-day'):'';
+ const start=k==='welcome'&&!arrivalStart?btn('day','校园任务','','try-day'):'';
  const tip=touched?esc(hints[k]):esc(walkHelp(hints[k])).replace(/[A-Z0-9][A-Za-z0-9]*/g,'<kbd>$&</kbd>');
- const dismiss=choice?btn('lessTips','自由漫游','','','roam'):btn('lessTips','知道了');
- t.innerHTML=ico('hint',17)+'<span>'+tip+'</span>'+start+dismiss;
+ t.innerHTML=ico('hint',17)+'<span>'+tip+'</span>'+start+btn('lessTips','知道了');
  t.dataset.hint=k;t.hidden=false;if(!profile.tipRead.includes(k))profile.tipRead.push(k);
- clearTimeout(guideTimer);guideTimer=setTimeout(()=>t.hidden=true,choice||k==='welcome'&&!touched?10400:6100)
+ clearTimeout(guideTimer);guideTimer=setTimeout(()=>t.hidden=true,k==='welcome'&&!touched?10400:6100)
 }
 function updateAudioMix(){
  soundscape.mixVolume(profile.volWorld/100,profile.volFX/100,profile.volMusic/100,profile.volVoice/100);
@@ -194,6 +207,7 @@ function pageMarkup(key){
 }
 function openPage(key,opts={}){
  if(activeScene!=='walk'||creator||!key)return;
+ if(key==='gate')leaveArrival();
  arrivalHints.hide();
  mobileHUD.close();
  if(!panelKey){
@@ -317,6 +331,7 @@ function renderTools(){
  // Real key labels come from the same bindings as the input router.
  const travel=dom('travel');
  travel.hidden=!flight&&!p.bike;
+ if(travel.hidden)put('travel','');
  const key=k=>'<kbd>'+esc(keyName(k))+'</kbd>';
  const bikeKeys=touched?'':`<span class="pedal">${key('W')} 骑行</span>
   <span class="steer">${key('A')}${key('D')} 转向</span>
@@ -381,6 +396,8 @@ function updateHUD(force=false){
 }
 function updateWalkInfo(force){
  const p=walker;
+ if(arrivalStart&&(p.fly||p.flyReady||p.bike||indoor||route||profile.extras.gate||
+    dist2(p.x,p.z,arrivalStart.x,arrivalStart.z)>1.2**2))leaveArrival();
  modulesUI.day.updateLight();
  walkRecovery.remember();
  const a=net.status(),tag=[a.count,a.state,a.waiting,net.social().total,net.social().presenceCount,indoor,p.bike,p.flyReady,p.fly,p.third,sprintLock,period,sunSlot,season,displayOff,profile.showCompass].join('|');
@@ -398,8 +415,8 @@ function updateWalkInfo(force){
  scanActivities();routeUpdate();modulesUI.day.hud();toursUI.hud();
  if(p.flyReady)put('travel',touched?'点 ↑ 起飞':'按空格起飞');
  if(p.fly){
-  const height=max(0,p.y-p.floor);
-  put('travel','离地 '+(height<10?height.toFixed(1):round(height))+' m')
+  const height=max(0,p.y-p.floor),note=flightSprintNote(p);
+  put('travel','离地 '+(height<10?height.toFixed(1):round(height))+' m'+(note?'　'+note:''))
  }
  if(p.bike){
   const speed=round(p.speed*3.6),travel=dom('travel');

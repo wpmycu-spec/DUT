@@ -195,11 +195,21 @@ function canTakeOff(p){
  return !Number.isFinite(outdoorCeiling(p.x,p.z))&&flightFloor(p.x,p.z)<p.y+2&&
   !(typeof boyuanTube!=='undefined'&&boyuanTube.inside(p.x,p.z,p.y))
 }
-// The street preview and game use the same short takeoff, independent of
-// key-repeat and frame rate. Low flight leaves time to steer around a wall.
-function airSpeed(p,fast){
- return mix(fast?19:9.5,fast?72:31,smooth((p.y-p.floor-2.5)/8))
+// Shared by the game and street preview. Indoor corridors use shorter strides.
+function walkingSpeed(inside,fast,pace=5.6){
+ return inside?(fast?5.8:3.4):fast?9.4:pace
 }
+// Hold the low speed through takeoff, then ease to full cruise at 10.5 m.
+function airSpeed(p,fast){
+ return mix(fast?62:27,fast?72:31,smooth((p.y-p.floor-2.5)/8))
+}
+// Only a successful direct launch gets a short cue. It belongs to this
+// flight, not the one-time tutorial or the player's saved progress.
+function startLift(p,direct){
+ p.launch=0;
+ p.sprintNoteUntil=direct?elapsed+2.4:0
+}
+function flightSprintNote(p){return elapsed<p.sprintNoteUntil?'按住 Shift 冲刺':''}
 function flightFloor(x,z,r=.26){
  // Flight stays outside covered passages, even when approaching a portal
  // horizontally. Walking and landing still select the appropriate deck.

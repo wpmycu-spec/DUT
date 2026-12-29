@@ -30,7 +30,7 @@ function firstSave(fresh=true){
   immersive:false,showCompass:true,showTags:true,showTips:true,statsView:false,subtitles:true,
   season:3,period:2,weather:'auto',weatherPhase:0,skyTime:'auto',skyHour:18.62,autoSeason:true,
   kp:0,walked:0,cycled:0,term:1,plan:{papers:[],date:'',legacy:false},
-  major:'',role:'',motto:'',college:'',year:'',look:0,pace:5.2,spent:0,gifts:0,extras:{},focusEarned:[],last:null,catNames:{},records:[],owned:[],trail:'',
+  major:'',role:'',motto:'',college:'',year:'',look:0,pace:5.6,paceVersion:1,spent:0,gifts:0,extras:{},focusEarned:[],last:null,catNames:{},records:[],owned:[],trail:'',
   termDone:[],termSkip:[],questions:[],subjects:[0,1,2],studyCount:0,loadTests:[],labCorrect:false,
   bestRun:0,chain:0,article:0,tipRead:[],admittedDay:'',awardedDay:'',
   ...Object.fromEntries(scoreKeys.map(k=>[k,0])),...Object.fromEntries(topics.map(k=>[k,[]]))}
@@ -65,9 +65,9 @@ function cleanProgress(d){
  p.scale=clamp(num(d.scale,1.28)||1,.55,1.28);p.touchSensitivity=clamp(num(d.touchSensitivity,3)||1.14,.38,3);
  for(const k of ['volWorld','volVoice','volMusic','volFX'])if(Number.isFinite(d[k]))p[k]=round(num(d[k],100));
  p.look=floor(num(d.look,8388607));
- // Older saves wrote the old default and the former Shift preference
- // together. An explicit slider choice of 4.9 on the new UI must round-trip.
- if(!(Object.hasOwn(d,'toggleRun')&&d.pace===4.9))
+ // Adopt the new default once. Subsequent slider choices of 4.9 or 5.2
+ // must round-trip even though they match a previous default.
+ if(d.paceVersion||!(d.pace===5.2||Object.hasOwn(d,'toggleRun')&&d.pace===4.9))
   p.pace=clamp(num(d.pace,6.4)||p.pace,2.1,6.4);
  for(const [key,[,lo,hi]] of Object.entries(extraControls)){
   if(Number.isFinite(d[key]))p[key]=clamp(d[key],lo,hi)
@@ -121,6 +121,9 @@ function cleanProgress(d){
  p.visits=STOPS.filter(s=>list(d.visits).includes(s.id)).map(s=>s.id);
  p.tourMarks=p.visits.filter(id=>list(d.tourMarks).includes(id));
  for(const k of ['pets','photos'])p[k]=smallIDs(d[k],kittens.length);
+ // Keep a previously earned title only with a complete original roster.
+ // New residents still need to be met and photographed individually.
+ if(list(d.owned).includes('paws')&&p.pets.filter(i=>i<36).length===36)p.owned.push('paws');
  for(const k of ['subjects','termDone','termSkip','questions','loadTests','terms'])p[k]=smallIDs(d[k],k==='terms'?100:k==='loadTests'?3:k==='questions'?80:9);
  if(p.subjects.length!==3)p.subjects=[0,1,2];
  p.termDone=p.termDone.filter(i=>p.subjects.includes(i));
@@ -284,7 +287,7 @@ const awardList=[
  ['takeaway','柜门轻轻关','带饭搭子','从西南门校内侧的外卖柜取一份午饭',()=>+profile.moments.includes('west-meal'),1,'food'],
  ['kitten','伸出友谊之手','猫猫搭子','摸到第一只猫',()=>profile.pets.length,1,'cat'],
  ['kitty','食堂外的朋友圈','猫言猫语','认识 8 只不同的猫',()=>profile.pets.length,8,'cat'],
- ['paws','大工猫咪点名册','全校猫缘第一','摸过全部校园猫',()=>profile.pets.length,kittens.length,'cat'],
+ ['paws','大工猫咪点名册','全校猫缘第一','摸过全部校园猫',()=>profile.owned.includes('paws')?kittens.length:profile.pets.length,kittens.length,'cat'],
  ['names','今天有新名字啦','校园起名师','给 3 只猫取名',()=>Object.keys(profile.catNames).length,3,'heart'],
  ['portraits','请看镜头','猫咪摄影师','拍下 6 只不同的校园猫',()=>profile.photos.length,6,'photo'],
  ['couple','喜结连理','连理摄影师','帮南门的新人拍一张照片',()=>profile.wedding,1,'camera'],
