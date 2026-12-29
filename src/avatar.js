@@ -1497,7 +1497,7 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
       // rounder silhouette. Long hair still needs the separate lengths.
       const nape=near&&!staff&&!long;
       const count=near?48:mid?16:10;
-      const rows=nape?(graduate?11:cap?12:13):near?10:mid?7:5;
+      const rows=nape&&!graduate?(cap?12:13):near?10:mid?7:5;
       const hairline=P.length/3+count;
       const crop=!staff&&style===0&&masculine,swept=crop&&face===3;
       const crown=near,partX=swept?-.076:crop?-.021:long?.053:bun?.023:cap?0:.068;
@@ -1547,7 +1547,8 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
               const back=smooth((.11-v)/1.11);
               const tips=.006*sin(14*a+.89*sin(5*a))-.003*cos(9*a-.5);
               const edge=-.011-.09*smooth((.198-v)/.557)-.023*back+tips;
-              const w=smooth((.59-v)/.36)*(1-smooth((t-.29)/.45));
+              // Rejoin the fitted upper crown below the mortarboard.
+              const w=smooth((.59-v)/.36)*(graduate?1-smooth((y-.007)/.068):1-smooth((t-.29)/.45));
               const scale=(1+.037*depth)*(j?1:.54);
               const px=lerp(.213-.148*back,.247-.009*back,radius)*u*scale;
               const pz=lerp(.209-.194*back,.227,radius)*v*scale-.009+(j?0:.044*back);
