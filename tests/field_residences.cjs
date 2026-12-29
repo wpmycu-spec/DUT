@@ -78,6 +78,32 @@ for(const z of [.633,2.097])assert(!second.free(-5.22,z,.021),'Missing rail foot
 for(const offset of [-1.61,0,1.61])inspect(second,[[-23,12.36+offset],[20.031,13.877+offset]],.037,true);
 console.log('二舍侧坡、五级门阶与路口均可双向通行');
 
+// The pavilion photograph looks at the north end of Hall 3 obliquely.
+// Check all three faces of the five balcony guards in the actual map frame.
+{
+  const hall=log.halls.find(h=>h.i===3);
+  const [a,b]=ctx.WORLD.buildings.find(o=>o.id===543818289).p.slice(2,4);
+  const w=Math.hypot(a[0]-b[0],a[1]-b[1]);
+  const f=B.frame((a[0]+b[0])/2,(a[1]+b[1])/2,Math.atan2(a[1]-b[1],b[0]-a[0]),hall.base);
+  const across=(x,z)=>(x-f.x)*f.c-(z-f.z)*f.s,depth=(x,z)=>(x-f.x)*f.s+(z-f.z)*f.c;
+  assert.equal(hall.levels,6);
+  const number=api.signs.filter(s=>s.text==='3'&&s.fg==='#bf2330'&&Math.abs(depth(s.x,s.z))<.3&&Math.abs(across(s.x,s.z))<w/2);
+  assert.equal(number.length,1);
+  const offset=w/2+across(number[0].x,number[0].z);
+  assert(offset>number[0].w/2&&offset<.16*w,'三舍北墙楼号应靠东端');
+  const guards=Array.from({length:hall.levels-1},()=>[0,0,0]);
+  for(const {c,p,count,lod} of api.triBatches.values())for(let k=0;k<count;k++){
+    if(c[k*4]!==0xb6||c[k*4+1]!==0x5d||c[k*4+2]!==0x4a)continue;
+    const x=across(p[3*k],p[3*k+2])-w*.178,z=depth(p[3*k],p[3*k+2]);
+    if(Math.abs(x)>1.3||z<.3||z>1.5)continue;
+    const floor=Math.floor((p[3*k+1]-hall.base)/3.12);
+    assert(floor>0&&floor<hall.levels&&lod===0,'三舍栏板不得落地或随近景消失');
+    guards[floor-1][z>1.3?1:x<0?0:2]++;
+  }
+  for(const row of guards)assert.deepEqual(row,[16,32,16],'两侧各两枚，正面四枚八边形圆饰');
+  for(const d of [.81,1.63])assert.equal(inspect(f,[[-8,d],[8,d]],.05),0);
+}
+
 // The red numeral sits against brick between two upper windows. A front
 // view alone can hide the former overlap with the left sash.
 const seventh=frame(7);
@@ -156,3 +182,37 @@ for(const b of seats){
   for(const d of [.79,1.2,2.304])assert(q.free(0,d,.319),'Obstructed reading seat '+[b.x,b.z,d]);
 }
 console.log('悦读时光二期两列银杏间保持通行，五个座位和合影机位均可用');
+// A6901: the red gable number is seen from the repaired brick apron,
+// while the usable door faces onto the next street.
+{
+  const apron=B.frame(-601.1,57.7,.133811);
+  const [x,z]=apron.pt(-3.868,.113);
+  const number=api.signs.filter(p=>p.text==='13'&&p.fg==='#bf2330'&&Math.hypot(x-p.x,z-p.z)<.12);
+  assert.equal(number.length,1,'十三舍南墙楼号');
+  assert(number[0].w>1.3,'楼号应能从路面辨认');
+  assert(!apron.free(-5.794,2.49,.05),'十三舍南侧栏杆缺失');
+  for(const dx of [-.34,0,.34]){
+    inspect(apron,[[-1.77+dx,6.89],[-1.77+dx,1.64],[1.64,1.64],[1.64,5.02]],.103);
+  }
+  frame(26);
+  const deck=B.frame(-661.9,-188.65,.08645);
+  for(const dz of [-.34,0,.34])inspect(deck,[[-8,-1.21+dz],[8,-1.21+dz]],.157);
+}
+
+// Looking west from 20: the training centre is on the north side.
+// Follow the six actual treads, then use the southern bypass on a bike.
+{
+  const lane=B.frame(-429.402,144.648,Math.PI/2-.01257);
+  for(const dx of [-.34,0,.34]){
+    const stairs=[[dx,5.66],[dx,0],[dx,-8.31],[dx,-41.32]];
+    assert.equal(inspect(lane,stairs,.18),6,'体测中心南侧应有六级连续台阶');
+    const side=[[dx,7],[dx,4.77],[-3.782+dx,2.73],[-3.69+dx,-2.17],
+      [-3.581+dx,-13.96],[dx,-13.96],[dx,-20.2]];
+    for(const bike of [false,true])inspect(lane,side,.205,bike);
+    for(const sign of [-1,1])assert(!lane.free(.861*sign,1.12,.05),'栏杆不得穿越');
+  }
+  assert(lane.free(-2.14,-13.96,.42)&&!lane.free(2.037,-13.96,.05),'护栏和南侧通道方位');
+  inspect(B,[[-469.7,144],[-477,141.6],[-484,137.3],[-505.4,137.5]],.15,true);
+  inspect(B,[[-479.49,81.35],[-478.417,124.68],[-478.803,130.321],[-482,144]],.13,true);
+}
+console.log('十三舍南墙楼号、二十六舍平台、体测中心南侧六级台阶与骑行绕行方向均通过');

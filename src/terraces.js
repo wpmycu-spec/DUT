@@ -1483,25 +1483,13 @@ function westAvenue(B){
     q.cyl(0,3.071,-.136,.05,.072,.064,'#8a9998',9,'metal');
     for(let j=0;j<labels.length;j++){
       const [text,arrow]=labels[j],y=2.89-j*.4;
-      const plate=(z,w,h,c)=>q.face([[-w*.5,y-h,z],[w*.5,y-h,z],[w*.5,y+h,z],[-w*.5,y+h,z]],c,'flat');
-      q.box(0,y,0,2.29,.352,.078,'#9ba4a4',0,'metal');
-      plate(.042,2.281,.174,'#e5e1d4');
-      plate(.052,2.254,.161,j?'#20547e':'#1c4367');
-      q.sign(0,y,.061,Math.min(1.51,text.length*.327),.252,text,white);
-      // The font atlas can shrink a single arrow to a dot at the crossing.
-      const dx=arrow==='↑'?0:arrow==='←'?-1:1,dy=dx?0:1;
-      const point=(a,b)=>[(dx<0?-.921:.921)+a*dx-b*dy,y+a*dy+b*dx,.061];
-      q.face([point(-.112,-.027),point(.014,-.027),point(.014,.027),point(-.112,.027)],white,'flat');
-      q.face([point(.014,-.094),point(.122,0),point(.014,.094)],white,'flat');
-      // The reverse is bare aluminium with rolled channels and post clips.
-      for(const s of [-1,1]){
-        q.box(0,y+.105*s,-.063,2.105,.038,.047,'#bac1be',0,'metal');
-        q.box(0,y+.105*s,-.137,.143,.054,.164,'#737c7c',0,'metal');
-        for(const d of [-1,1]){
-          const x=d*.921;
-          q.face([[x-.015,y+.105*s,-.091],[x,y+.105*s+.017,-.091],
-            [x+.015,y+.105*s,-.091],[x,y+.105*s-.017,-.091]],'#596468','metal');
-        }
+      // Enclose the mounting channels around the post so the names on
+      // the return walk have the same contrast and height.
+      q.box(0,y,-.136,2.291,.352,.348,'#d5d9d6',0,'metal');
+      for(const reverse of [false,true]){
+        const face=q.frame(0,-.136,reverse?PI:0);
+        face.box(0,y,.176,2.254,.322,.019,j?'#20547e':'#1c4367',0,'metal');
+        campusGuideLabel(face,y,.199,2.291,text,arrow,reverse,white,white);
       }
     }
   };

@@ -20,6 +20,8 @@ const build=Function('THREE','WORLD','document',[read('core'),`
 `,lighting,read('land'),`
  for(const key of [...lightKeys,'uSun'])reg(key,V3());
  for(const key of ['uIndoor','uNight','uBlueHour','uEvening','uSeason'])reg(key,0);
+ // diffuseLight reads these matrices and the current cloud cover even
+ // when the ground material is built without a renderer.
  reg('uWeather',new T.Vector4(0,0,0,0));
  reg('uSkyFill',new T.Matrix3());reg('uSunFill',new T.Matrix3());
  meadowSheet=()=>new T.Texture();

@@ -88,6 +88,43 @@ for(const bench of spots){
   const x=bench.x+.807*Math.sin(bench.a),z=bench.z;
   routes.push({door:'',path:[[x,z],[x+1.32*Math.sin(bench.a),z]],ascending:false});
 }
+// East door glass and portal stay at the old sill. A short return along
+// the glass leaves the rest of the upper landing open on both sides.
+for(const s of [-1,1]){
+  const x=5.707*s;
+  assert(east.free(x,-2.69,.33)&&!east.free(x,-3.18,.33),'stone reveal depth');
+  assert(Math.abs(east.floor(x,-2.69)-4.373)<.001,'east landing');
+  add('令希图书馆 · 东门',east,[[s*7.41,-1.51],[s*3.91,-1.51],[s*1.3,-2.72]],false);
+}
+const garden=east.frame(55.56,-89.3);
+for(const x of [-.78,0,.78])add('',garden,[[x,-15.04],[x,45.27]],false);
+add('',garden,[[-20.11,-10.01],[-20.11,.04],[-15.3,.04],[0,.04],
+  [8.74,.04],[11.14,-1.19],[13.65,.37],[14.64,1.44],[20.54,1.54],[21.18,8.71]],false);
+add('',garden,[[-17.56,-3.05],[-6.53,8.64]],false);
+add('',garden,[[0,-5.13],[14.18,8.71]],false);
+add('',garden,[[13.05,-.84],[20.14,-7.08],[20.62,-.21]],false);
+add('',garden,[[-21.62,9.43],[22.62,9.43]],false);
+add('',garden,[[-20.43,-9.79],[-20.43,-1.13],[-23.83,-1.13],[-23.83,9.43]],false);
+const [gx,gz]=garden.pt(16,1.67);
+const stools=benchSpots.filter(p=>Math.hypot(p.x-gx,p.z-gz)<4.51);
+assert.equal(stools.length,6);
+for(const bench of stools){
+  const b=seat(bench),pt=(d,a=b.yaw)=>[b.x+d*Math.sin(a),b.z+d*Math.cos(a)];
+  assert(!passable(b.x,b.z,.27),'walk through stone stool');
+  assert(Math.abs(floorAt(b.x,b.z)-b.y)<.012,'stool off ground');
+  const [px,pz]=pt(.71);
+  for(const other of benchSpots)if(other!==bench)
+    assert(Math.hypot(other.x-px,other.z-pz)>.795,'nearer seat intercepts interaction');
+  for(const d of [.61,1.19,2.22]){
+    const [x,z]=pt(d);
+    assert(passable(x,z,.313)&&Math.abs(floorAt(x,z)-b.y)<.21,'stone stool approach blocked '+[x,z,d]);
+  }
+  for(let i=-29;i<=29;i++){
+    const [x,z]=pt(2.22,b.yaw+i*.05);
+    assert(passable(x,z,.172)&&floorAt(x,z)<b.y+.22,'portrait at stone stool blocked '+[i,x,z]);
+  }
+  routes.push({door:'',path:[pt(.65),pt(1.97)],ascending:false});
+}
 let walks=0,samples=0,peak=0,distance=0;
 for(const {door,path,ascending} of routes){
   for(let i=1;i<path.length;i++){
@@ -120,7 +157,7 @@ for(const {door,path,ascending} of routes){
   }
 }
 assert(peak<.287,'skipped tread');
-console.log('PASS',walks,'library walks,',distance.toFixed(1),'metres,',samples,'samples,',spots.length,'seats, peak step',peak.toFixed(3));
+console.log('PASS',walks,'library walks,',distance.toFixed(1),'metres,',samples,'samples,',spots.length+stools.length,'seats, peak step',peak.toFixed(3));
 
 // Check the in-game navigator independently of the hand-picked walking lines.
 async function verifyNavigator(){

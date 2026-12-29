@@ -9,9 +9,9 @@ function part(name,start,end){
  assert(a>=0&&b>a,'Cannot find '+start+' in '+name);
  return src.slice(a,b)
 }
-const build=Function('T',`
+const build=Function('T','webgl2',`
  const scene=new T.Scene(),batches=new Map(),triBatches=new Map(),savedMeshes=[];
- const renderer={capabilities:{isWebGL2:true}};
+ const renderer={capabilities:{isWebGL2:webgl2}};
  const surfaceVS='',solidMat=new T.MeshBasicMaterial(),makeShader=()=>solidMat;
  const {abs,round,min,max,sqrt}=Math;
  const shapeStats={faces:0},batchKey=()=>'',forcedLOD=0,cycleRecord=null,rgb=c=>c;
@@ -19,11 +19,12 @@ const build=Function('T',`
  ${part('core','class CampusFaces','let treeList=')}
  ${part('shading','async function maskRows','function packedMask')}
  ${part('shading','const shapeBank=','function indexScenery(')}
+ // The production check lives next to the depth shader, outside the slice above.
  ${part('shading','const pairedSun=','if(compactTransforms&&!pairedSun)')}
  ${part('groves','const groveUnits=','const treeVS=')}
  return {maskRows,batches,triBatches,polygonFace,savedMeshes,pairedBoxes,commitGeometry,CampusBatch,CampusFaces,compactStaticFaces,groveIndex,grovePoint,groveHeight,groveUnits,roundSolid}
 `);
-const game=build(T);
+const game=build(T,true);
 let seed=667;
 function random(){
  seed=(Math.imul(1664525,seed)+1013904223)>>>0;
@@ -63,7 +64,7 @@ function roundSolids(){
  }
  console.log('55 cylinder and cone templates preserve area, groups and winding.')
 }
-async function primitives(game,packed){
+async function primitives(game,packed,shared=packed){
  const matrices=[],colours=[],base=new T.Matrix4(),reference=new T.Matrix4();
  const loan={};
  let count=0;
@@ -96,9 +97,9 @@ async function primitives(game,packed){
  assert(game.savedMeshes.length>10,'Test skipped spatial partitioning');
  for(const entry of game.savedMeshes){
   const m=entry.obj,colors=m.geometry.attributes.finish;
-  // Only paired boxes on the compact path may alias the normal attribute.
+  // Only paired boxes on the compact WebGL2 path may share normals.
   const attr=m.geometry.attributes;
-  assert.equal(attr.sunFace,packed&&boxes.has(m)?attr.normal:undefined);
+  assert.equal(attr.sunFace,shared&&boxes.has(m)?attr.normal:undefined);
   assert.equal(m.count,m.instanceMatrix.count);
   assert.equal(m.instanceMatrix.itemSize,m.userData.borrowable||!packed?16:12);
   assert.equal(m.count,colors.count);
@@ -241,5 +242,7 @@ function groves(){
 }
 roundSolids();
 // Simulate a different Three.js release to exercise the full-matrix path.
-const fallback=build(Object.create(T,{REVISION:{value:'next'}}));
-primitives(game,true).then(()=>primitives(fallback,false)).then(facades).then(wideFaces).then(faceReuse).then(masks).then(groves).catch(e=>{console.error(e);process.exitCode=1});
+const fallback=build(Object.create(T,{REVISION:{value:'next'}}),false);
+primitives(game,true).then(()=>primitives(fallback,false))
+ .then(()=>primitives(build(T,false),true,false))
+ .then(facades).then(wideFaces).then(faceReuse).then(masks).then(groves).catch(e=>{console.error(e);process.exitCode=1});
