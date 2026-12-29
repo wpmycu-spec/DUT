@@ -110,3 +110,48 @@ for(let i=0;i<=40;i++){
   assert.equal(changes,11,'上下两段台阶应有 5 级和 6 级');
 }
 console.log('明德路校史馆 | 24 格门扇玻璃、6 排回纹、41 条纵向剖面，实走',runs,'次，最大高差',peak.toFixed(3),'米');
+
+// The lower bridge crosses the entrance. The street-facing canopy
+// rests on one flared column. Rays at the two ends of each tier should
+// see the steel, and a ray halfway up through the hub should see air.
+const [nw,,,sw]=plan(1381605740);
+const end=[nw[0]+(-324.7-nw[1])*(sw[0]-nw[0])/(sw[1]-nw[1]),-324.7];
+const terrace=west(nw,end,1.79).frame(47.88,0),column=terrace.frame(-5.743,6.815);
+const gallery=surfaces('2x-4');
+for(let i=0;i<24;i++){
+  const a=i*Math.PI/12,dx=Math.cos(a),dz=Math.sin(a);
+  assert(!column.free(dx*.854,dz*.854,.012));
+  assert(column.free(dx*1.295,dz*1.295,.284),'立柱周围净空不足');
+  for(const [h,r] of [[1.5,.555],[12.8,.78],[15.35,1.602],[19.85,4.639*Math.cos(Math.PI/24)-.089]]){
+    const q=gallery(column,0,h,0,dx,0,dz,r+.155);
+    assert(q&&q.finish===MM.metal&&Math.abs(q.d-r)<.128,'钢柱或格构环不连续 '+[h,i,q?.d]);
+  }
+}
+assert(!gallery(column,0,15.497,0,0,1,0,4.21),'树形柱网架中部被封住');
+assert(gallery(column,0,15.497,0,0,1,0,4.46),'柱网格构上方缺少屋顶');
+const savedRuns=runs;
+let samples=0,adjacent=0;
+for(let i=0;i<=220;i++){
+  const x=-21.14+.0935*i;
+  let prev=terrace.floor(x,9.26);
+  for(let j=0;j<=90;j++){
+    const z=9.26+j*.093;
+    assert(terrace.free(x,z,.284),'楼梯净空受阻 '+[x,z]);
+    const h=terrace.floor(x,z);
+    adjacent=Math.max(adjacent,Math.abs(h-prev),Math.abs(h-terrace.floor(x+.081,z+.081)));
+    prev=h;
+    samples++;
+  }
+}
+assert(adjacent<.181,'斜跨灯带时连续跨级 '+adjacent);
+for(let j=0;j<=110;j++){
+  const x=-19.1+j*.39;
+  assert(terrace.free(x,8.447)&&Math.abs(terrace.floor(x,8.447))<.004,'门厅平台中途跌落 '+x);
+}
+assert(!terrace.free(24.61,8,.024),'平台的临空端缺护栏');
+for(const x of [-20,-16.4,-10.8,-5.41,-1.76])
+  walk('大活西阶及连廊',terrace,[[x,19.19],[x,8.49],[-14,8.49],[-14,1.63]]);
+walk('大活南侧门厅',terrace,[[-17,8.49],[23.84,8.49],[13,8.49],[13,5.24]]);
+for(const sign of [-1,1])walk('大活斜向跨灯带',terrace,[
+  [-10.814+sign*8.46,19.13],[-10.814-sign*8.46,8.94]]);
+console.log('学生文化中心 | 24 向柱身与钢环、',samples,'处楼梯，实走',runs-savedRuns,'次，最大相邻高差',adjacent.toFixed(3),'米');
