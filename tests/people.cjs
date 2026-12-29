@@ -105,7 +105,19 @@ function studentScale(){
       assert(a.top(id)/size>1.58&&a.top(id)/size<1.76,'height with hair');
       let chin=Infinity,crown=-Infinity;
       body.skeleton.update();
-      const skin=body.geometry.attributes.skinIndex;
+      const {skinIndex:skin,portraitPart}=body.geometry.attributes;
+      if(distance===4){
+        assert.equal(portraitPart.count,skin.count,'missing portrait vertex');
+        assert.equal(portraitPart.itemSize,2);
+        const parts=new Set();
+        for(let j=0;j<skin.count;j++)parts.add(portraitPart.getX(j));
+        assert.deepEqual(parts,new Set([0,1,2,3]),'expected outfit, skin, eyes and hair');
+        for(const u of [-1,1]){
+          const iris=body.skeleton.getBoneByName('瞳孔'+u);
+          assert.equal(iris.parent,body.skeleton.getBoneByName('眼睛'+u));
+          assert(iris.position.length()<.005,'iris outside eyelid');
+        }
+      }else assert.equal(portraitPart,undefined,'uploaded portrait attributes on a distant mesh');
       for(let k=0;k<skin.count;k++){
         if(body.skeleton.bones[skin.getX(k)].name!=='脑袋')continue;
         body.getVertexPosition(k,point).applyMatrix4(body.matrixWorld);
