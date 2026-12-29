@@ -1126,6 +1126,31 @@ function* assembleResidences(B){
     m.box(0,h-.175,p*.53,w*.339,.029,.26,'#f8eed4',0,'lit');
     m.box(0,h-.189,p*.53,w*.342,.016,.029,'#c2c3b5',0,'metal');
     const saved=forcedLOD;forcedLOD=2;
+    // Keep the entry clear. The track tapers onto the existing landing
+    // and the two inner leaves share a recessed, ribbed wipe strip.
+    const sill=w*.36+.064;
+    m.face([[-sill,.026,.585],[-sill,.004,.641],
+      [sill,.004,.641],[sill,.026,.585]],'#bfc4bd','metal');
+    const half=w*.214;
+    m.box(0,.005,1.083,half*2+.072,.013,.857,'#878e89',0,'metal');
+    m.box(0,.012,1.083,half*2,.008,.806,'#394246',0,'flat');
+    for(let k=-8;k<=8;k++){
+      const z=1.072+k*.046;
+      m.face([[-half,.017,z],[-half,.017,z+.019],
+        [half,.017,z+.019],[half,.017,z]],k%3?'#646a68':'#737775','flat');
+    }
+    // The upper light and shadow gap wrap around the existing door head.
+    for(const k of [-2,-1,0,1,2]){
+      const x=k*w*.18;
+      dormPanel(m,x,2.849,.483,.012,.363,'#a19f95');
+    }
+    dormPanel(m,0,2.681,.482,w*.82,.026,'#777a74');
+    for(const side of signs){
+      const u=side*w*.18;
+      m.box(u,2.103,.462,.326,.071,.087,'#647377',0,'metal');
+      m.rod([u,2.129,.509],[u-side*.166,2.188,.508],.013,'#aab4b2',6);
+      m.box(u-side*.166,2.188,.48,.052,.038,.067,'#526266',0,'metal');
+    }
     for(const s of signs){
       const x=s*w*.468;
       m.box(s*1.156,h-.136,1.119,.018,.013,1.264,'#978f82',0,'white');
@@ -1140,6 +1165,17 @@ function* assembleResidences(B){
     m.box(x,1.901,p+.022,.231,.184,.057,'#b6b9b5',0,'metal');
     m.box(x,1.901,p+.054,.211,.164,.014,blue,0,'metal');
     m.sign(x,1.901,p+.068,.164,.116,'07',white);
+    for(const s of signs){
+      const u=s*w*.468;
+      // Return the reveals down both sides of the porch, above the
+      // stone skirting and clear of the small existing address plate.
+      for(const y of [.994,1.513,2.052,2.581]){
+        dormPanel(m,u,y,p+.006,.243,.012,'#a39f96');
+        m.box(u-s*.123,y,p*.5,.008,.012,p,'#a39f96',0,'flat');
+      }
+      m.box(u,.46,p+.048,.26,.019,.016,'#c6ceca',0,'metal');
+      m.box(u,.064,p+.052,.257,.028,.017,'#667071',0,'metal');
+    }
     forcedLOD=saved;
   }
   function courtPorch(m,w,h,p){
@@ -1654,6 +1690,21 @@ function* assembleResidences(B){
         board.box(cx,1.932,.286,1.314,.103,.018,'#416786',0,'metal');
         board.sign(cx,1.932,.299,.298,.075,'通知栏',white);
         for(const s of signs)board.box(cx,1.525+s*.537,.239,1.493,.036,.217,steel,0,'metal');
+        const old=forcedLOD;forcedLOD=2;
+        for(const s of signs){
+          board.box(cx+s*.708,1.524,.299,.034,1.044,.073,steel,0,'metal');
+          for(const y of [1.198,1.789])
+            board.box(cx+s*.708,y,.344,.045,.118,.029,'#697879',0,'metal');
+        }
+        board.box(cx,1.524,.304,.027,1.044,.059,'#8e999a',0,'metal');
+        board.box(cx,2.086,.321,1.515,.021,.167,'#778384',0,'metal');
+        for(let k=0;k<4;k++){
+          const u=cx+(.411*k-.608)*scale,y=1.483+.042*(k%2);
+          dormPanel(board,u,y+.173,.29,.032,.021,k%2?'#b5483c':'#42718b');
+          board.face([[u+.086,y-.192,.286],[u+.126,y-.152,.286],
+            [u+.086,y-.152,.31]],'#c2c1b3','flat');
+        }
+        forcedLOD=old;
       }
     }
     entryPath(hall,f,w,depth);
