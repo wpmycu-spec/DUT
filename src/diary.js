@@ -119,7 +119,7 @@ function settingsPage(){
    ${settingRange('scale')+settingRange('distance')+settingRange('crowd')}
    <p>距离调整远处的树冠、建筑与小件。学生密度只影响背景行人、骑手和跑步者，真人与剧情角色始终保留。</p>
    <div class="spread wrap fps-select"><span>帧率上限</span><div class="chips">${[0,24,30,45,60,90,120].map(i=>btn('capFPS',String(i||'不限'),'',i===p.frames?'chosen':'',i)).join('')}</div></div>
-   ${switchRow('lens','柔光与色调','柔化户外灯光和高光，保留雪地的纹理。均衡和精细档可用。')}
+   ${switchRow('lens','柔光与色调','均衡和精细档可柔化户外高光。精细档配合日光阴影时，在支持的设备上还会显示接触阴影和光束。')}
    ${switchRow('shadows','日光阴影')}
    ${p.shadows?`<div class="spread wrap fps-select"><span>阴影贴图上限</span><div class="chips">${[0,512,1024,2048].map(i=>btn('shadowLimit',String(i||'随画质'),'',i===p.shadowLimit?'chosen':'',i)).join('')}</div></div>
    <p>调低后阴影边缘会变软，可减少显存占用。轻量、均衡、精细档最高分别为 1024、2048、4096 像素。</p>`:''}

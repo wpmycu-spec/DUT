@@ -41,7 +41,7 @@ JOBS = {
         "network_https.py", "showcase_browser.py", "social_browser.py", "offline_browser.py",
     ],
     "render": [
-        "hd10_west.py", "render_stability.py --webgl", "render_stability.py --webgl --desktop",
+        "lens_browser.py", "road_material.py", "hd10_west.py", "render_stability.py --webgl", "render_stability.py --webgl --desktop",
         "shelter_weather.py", "winter_browser.py --webgl", "stability_browser.py --webgl", "session_browser.py --webgl", "day_browser.py --webgl", "arrival_browser.py --full --captures review/follow",
         "endurance_browser.py --webgl --touch --cycles 3",
         "performance.py --webgl --compare-boxes --compare-sight --compare-groves --quality 0 --width 768 --height 432 --views west,rainbow,lake,main,read",

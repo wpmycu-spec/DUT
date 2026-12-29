@@ -1,0 +1,123 @@
+"""Measure the actual fine-preset lens on an unlit, constant-colour depth step."""
+from pathlib import Path
+import sys
+from playwright.sync_api import sync_playwright
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / 'tools'))
+import view
+
+
+# Equal swatches make this a depth test. Colour-only edge enhancement cannot
+# darken the recessed wall or distinguish it from the face in front of it.
+SETUP = r"""
+const T=THREE,V3=(...v)=>new T.Vector3(...v),mat4=()=>new T.Matrix4();
+const {round,max,min,abs}=Math,smooth=x=>Math.min(1,Math.max(0,x));
+const screenCanvas=document.createElement('canvas');
+const renderer=new T.WebGLRenderer({canvas:screenCanvas,alpha:false,antialias:aa,
+ stencil:false,preserveDrawingBuffer:true});
+const gl=renderer.getContext(),camera=new T.PerspectiveCamera(55,1,.18,5200);
+const scene=new T.Scene(),material=new T.MeshBasicMaterial({color:0x999999});
+const wall=new T.Mesh(new T.PlaneGeometry(25,20),material);
+const box=new T.Mesh(new T.BoxGeometry(1.25,1.65,.32),material);
+wall.position.z=-4;box.position.z=-3.84;scene.add(wall,box);
+const tinyDevice=false,visualOptions={shadows:true,lens:true};
+let quality=2,season=1,night=0,indoor='';
+const uniform=value=>({value});
+const shadow=new T.DataTexture(new Uint8Array(16),2,2);shadow.needsUpdate=true;
+const uniforms={uWeather:uniform(new T.Vector4(0,1,0,0)),uSun:uniform(V3(0,1,0)),
+ uShadowOn:uniform(1),uSunMap:uniform(shadow),uSunMatrix:uniform(mat4().makeScale(.1,.1,.1)),
+ uEvening:uniform(0),uDirect:uniform(V3(1,.88,.68))};
+"""
+
+EXERCISE = r"""
+ function check(ok,msg){if(!ok)throw Error(msg)}
+ function view(width,height,near){
+  camera.near=near;camera.aspect=width/height;camera.updateProjectionMatrix();
+  renderer.setSize(width,height)
+ }
+ function image(withShadows=true){
+  visualOptions.shadows=withShadows;
+  renderer.render(scene,camera);
+  campusLens.draw();
+  check(!gl.isContextLost()&&!gl.getError(),'unhandled GL error');
+  check(renderer.getRenderTarget()===null&&renderer.autoClear&&renderer.info.autoReset,'state leak');
+  check(!gl.getParameter(gl.DRAW_FRAMEBUFFER_BINDING)&&!gl.getParameter(gl.READ_FRAMEBUFFER_BINDING),'framebuffer leak');
+  const w=screenCanvas.width,h=screenCanvas.height,rgba=new Uint8Array(w*h*4);
+  gl.readPixels(0,0,w,h,gl.RGBA,gl.UNSIGNED_BYTE,rgba);
+  check(!gl.getError(),'pixel readback');
+  return rgba
+ }
+ function delta(before,after,w,h){
+  let count=0,darkest=0,outside=0,lit=0;
+  for(let y=0;y<h;y++)for(let x=0;x<w;x++){
+   const i=(y*w+x)*4,d=before[i]-after[i];
+   if(d>=3)count++;
+   if(d<=-2)lit++;
+   darkest=max(d,darkest);
+   if(x<6||x>=w-6||y<6||y>=h-6||abs(x-w/2)<7&&abs(y-h/2)<7)outside=max(outside,abs(d));
+  }
+  return {count,darkest,outside,lit}
+ }
+ const measured=[];let firstTextures;
+ for(const [w,h,near] of [[320,180,.18],[181,259,.08],[320,180,.18]]){
+  view(w,h,near);
+  const before=image(false),after=image();
+  check(campusLens.active,'missing optical pass');
+  const d=delta(before,after,w,h);
+  check(d.count>h&&d.darkest>=7&&d.darkest<100&&d.outside<=1&&d.lit===0,JSON.stringify(d));
+  const imageCopy=image();check(after.every((v,i)=>v===imageCopy[i]),'fixed view shimmer');
+  measured.push(d);
+  if(measured.length===1)firstTextures=renderer.info.memory.textures;
+  else check(renderer.info.memory.textures===firstTextures,'resize texture leak')
+ }
+ // A lit path is brighter than the same ray interrupted by a roof. Use
+ // identical pixels, moving only the occluder in sun-camera depth space.
+ uniforms.uWeather.value.y=0;
+ uniforms.uSun.value.set(0,.25,-1.).normalize();uniforms.uEvening.value=.85;
+ const blocked=image();
+ shadow.image.data.fill(255);shadow.needsUpdate=true;
+ const clear=image(),rays=delta(blocked,clear,320,180);
+ check(rays.lit>16000&&rays.count===0,'blocked light path '+JSON.stringify(rays));
+ // No far-wall darkening across a discontinuity wider than the AO radius.
+ uniforms.uSun.value.set(0,1,0);uniforms.uEvening.value=0;
+ uniforms.uWeather.value.y=1;wall.position.z=-11;wall.scale.setScalar(4);
+ const far=delta(image(false),image(),320,180);
+ check(far.darkest<=1,'skyline halo '+JSON.stringify(far));
+ quality=1;image();check(renderer.info.memory.textures<firstTextures,'fine targets retained');
+ quality=2;image();check(renderer.info.memory.textures===firstTextures,'tier switch leak');
+ visualOptions.conserve=true;image();check(!campusLens.active,'economy lens');
+ visualOptions.conserve=false;quality=0;image();check(!campusLens.active,'light lens');
+ quality=2;visualOptions.lens=false;image();check(!campusLens.active,'preference ignored');
+ visualOptions.lens=true;
+ const expected=image(false);
+ const original=gl.blitFramebuffer;let attempts=0;
+ gl.blitFramebuffer=()=>{attempts++;throw Error('unsupported format')};
+ const fallback=image();gl.blitFramebuffer=original;image();
+ check(attempts===1&&campusLens.active&&fallback.every((v,i)=>v===expected[i]),'colour fallback');
+ return {samples:gl.getParameter(gl.SAMPLES),measured,rays,far};
+"""
+
+
+def run():
+    shader = (ROOT / 'src/shading.js').read_text()
+    bind = shader[shader.index('function bindShadowTarget'):shader.index('function makeShadowTarget')]
+    optics = (ROOT / 'src/optics.js').read_text()
+    with sync_playwright() as pw:
+        browser = view.launch(pw, 'soft')
+        try:
+            page = browser.new_page()
+            errors = []
+            page.on('pageerror', lambda e: errors.append(str(e)))
+            page.on('console', lambda m: errors.append(m.text) if m.type == 'error' else None)
+            page.add_script_tag(path=ROOT / 'assets/three.min.js')
+            for aa in (False, True):
+                result = page.evaluate('aa=>{' + SETUP + bind + optics + EXERCISE + '}', aa)
+                print('PASS', 'AA' if aa else 'no AA', result, flush=True)
+            assert not errors, errors
+        finally:
+            browser.close()
+
+
+if __name__ == '__main__':
+    run()

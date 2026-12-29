@@ -1,11 +1,10 @@
-// A small optical pass for outdoor views. The campus shaders emit display
-// colours, so the highlight filter works in the same space as the canvas.
-// Copy only colour, after MSAA resolve. No second scene, depth attachment
-// or multisampled off-screen buffer. The UI is drawn separately in the DOM.
+// The campus shaders emit display colours. Work on the resolved image, before
+// the DOM overlays. Fine mode can also use the original camera's depth and
+// sun map. No second view of the campus or off-screen MSAA scene is needed.
 const campusLens=(()=>{
  const supported=!!(renderer.capabilities.isWebGL2&&renderer.copyFramebufferToTexture&&T.FramebufferTexture);
  const origin=new T.Vector2(),sunRay=V3();
- let state=null,unavailable=false;
+ let state=null,unavailable=false,depthUnavailable=false;
  const vertex=`
   precision highp float;
   in vec3 position;
@@ -21,6 +20,92 @@ const campusLens=(()=>{
   uniform vec3 mood;
   uniform vec4 sunEdge;
   uniform float fine;
+  uniform highp sampler2D depths;
+  uniform vec4 frustum;
+  float distanceAt(vec2 uv){
+   return frustum.z/max(.000001,frustum.w-texture(depths,uv).x);
+  }
+ `;
+ // Short-range ambient occlusion and inscattering. Reconstruct metres from
+ // the actual projection, including the short near plane inside the car.
+ // At silhouettes take the derivative on the continuous side of each axis.
+ const contact=base+`
+  uniform highp sampler2D shade;
+  uniform mat4 eyeToSun;
+  uniform vec4 toLight;
+  vec3 direction(vec2 uv){return vec3((uv*2.-1.)*frustum.xy,-1.);}
+  vec3 point(vec2 uv){return direction(uv)*distanceAt(uv);}
+  vec3 tangent(vec3 p,vec2 q,vec2 h){
+   vec3 a=point(q+h)-p,b=p-point(q-h);
+   return abs(a.z)<abs(b.z)?a:b;
+  }
+  float shelter(vec3 p,vec2 q,vec2 px,float angle){
+   float z=-p.z;
+   if(z>98.)return 0.;
+   vec3 dx=tangent(p,q,vec2(px.x,0.)),dy=tangent(p,q,vec2(0.,px.y));
+   vec3 norm=cross(dx,dy);
+   norm*=inversesqrt(max(1.e-21,dot(norm,norm)));
+   // A small radius for upholstery, a broader one for plinths and eaves.
+   float radius=min(.095+.144*z,1.34+.013*z);
+   float span=clamp(radius/(2.*frustum.y*px.y*z),4.,max(4.,.063/px.y));
+   vec2 axis=vec2(cos(angle),sin(angle));
+   float sum=0.;
+   for(int i=0;i<12;i++){
+    float ring=(float(i)+.5)/12.;
+    vec2 offset=round(axis*(1.5+ring*ring*span));
+    vec3 delta=point(q+offset*px)-p;
+    float r2=dot(delta,delta);
+    float projection=dot(norm,delta)*inversesqrt(max(r2,.0000001));
+    sum+=max(0.,projection-.063)*max(0.,1.-r2/(radius*radius));
+    axis=mat2(-.73737,.67549,-.67549,-.73737)*axis;
+   }
+   return min(.75,sum/6.)*(1.-smoothstep(49.,98.,z));
+  }
+  // Integrate only the part of the view ray reaching the visible surface.
+  // The orthographic sun projection makes all increments affine. A shaft
+  // through the trees therefore stays put as the player turns or ducks.
+  float lightPath(vec3 dir,float z,float seed){
+   if(toLight.w<=.001)return 0.;
+   float forward=clamp(dot(normalize(dir),toLight.xyz),0.,1.);
+   float amount=toLight.w*(.16+.84*forward*forward*forward);
+   if(amount<.02)return 0.;
+   float span=min(z,45.);
+   vec3 start=eyeToSun[3].xyz*.5+.5;
+   vec3 stepRay=(mat3(eyeToSun)*dir)*(.5*span/12.);
+   vec3 pos=start+stepRay*(.19+.62*seed);
+   float acc=0.;
+   for(int i=0;i<12;i++){
+    float lit=step(pos.z,textureLod(shade,pos.xy,0.).x);
+    float border=max(abs(pos.x-.5),abs(pos.y-.5));
+    acc+=lit*(1.-smoothstep(.399,.496,border));
+    pos+=stepRay;
+   }
+   return (1.-exp(-span*.035))*amount*acc/12.;
+  }
+  // Only the unobstructed, luminous part of the solar disc can scatter
+  // through the aperture. A pale lintel or passing headlight is not sky.
+  float aperture(){
+   if(sunEdge.w<=.001||length((v-sunEdge.xy)*frustum.xy)>.118)return 0.;
+   float open=0.;
+   for(int j=-1;j<=1;j++)for(int i=-1;i<=1;i++){
+    vec2 q=sunEdge.xy+vec2(float(i),float(j))*.0038/frustum.xy;
+    float sky=step(.999996,textureLod(depths,q,0.).x);
+    vec3 c=textureLod(source,q,0.).rgb;
+    open+=sky*smoothstep(1.78,1.98,c.r+c.g);
+   }
+   return open/9.;
+  }
+  void main(){
+   vec2 px=stepUV;
+   vec2 q=(floor(v/px)+.5)*px;
+   float z=distanceAt(q);
+   vec3 dir=direction(q);
+   // Keep the sampling pattern stable for a fixed camera, including photos.
+   float seed=fract(52.982*fract(dot(gl_FragCoord.xy,vec2(.06711,.005837))));
+   float ao=shelter(z*dir,q,px,seed*6.283185);
+   float beam=lightPath(dir,z,seed);
+   pixel=vec4(ao,beam,log2(1.+min(z,254.))*.125,aperture());
+  }
  `;
  // Preserve only luminous windows, sky highlights and lamp filaments.
  // The soft knee avoids a hard outline as the sun moves behind a roof.
@@ -77,6 +162,37 @@ const campusLens=(()=>{
  `;
  const finish=base+`
   uniform sampler2D light;
+  uniform sampler2D relief;
+  uniform vec3 tint;
+  // Cross-bilateral reconstruction. A column close to the camera must
+  // never leave a dark halo in the sky or on a wall across the street.
+  vec3 resolve(vec2 uv,float z){
+   vec3 s=texture(relief,uv).rgb;
+   float delta=(s.b-z)*116.;
+   return vec3(s.rg,1.)/(1.+delta*delta);
+  }
+  vec2 incident(){
+   vec2 size=vec2(textureSize(relief,0));
+   vec2 q=v*size-.5,f=fract(q),uv=(floor(q)+.5)/size;
+   float z=log2(1.+min(254.,distanceAt(v)))*.125;
+   vec2 h=1./size;
+   vec3 a=mix(resolve(uv,z),resolve(uv+vec2(h.x,0.),z),f.x);
+   vec3 b=mix(resolve(uv+vec2(0.,h.y),z),resolve(uv+h,z),f.x);
+   vec3 s=mix(a,b,f.y);
+   return s.xy/max(s.z,.32);
+  }
+  // A short optical spread around the actual sun with a faint six-blade
+  // diffraction pattern. Angular units keep it in scale with the photo lens.
+  float sunBloom(){
+   vec2 q=(v-sunEdge.xy)*frustum.xy;
+   float r=length(q);
+   if(r>.11)return 0.;
+   vec2 p=abs(q);
+   float edge=min(p.y,abs(p.x*.8660254-p.y*.5));
+   float ray=1.-smoothstep(.0,.0028+.026*r,edge);
+   float veil=.81*exp(-34.*r)+.71*ray*ray*exp(-27.*r);
+   return texture(relief,v).a*veil*(1.-smoothstep(.072,.11,r))*sunEdge.w;
+  }
   void main(){
    vec3 c=texture(source,v).rgb;
    vec4 lit=texture(light,v);
@@ -85,6 +201,11 @@ const campusLens=(()=>{
    float night=mood.x;
    float winter=mood.z;
    float y=dot(c,vec3(.25,.62,.13));
+   if(frustum.z>.0){
+    vec2 local=incident();
+    c*=1.-local.x*(.58-.27*smoothstep(.63,.94,y))*(1.-.22*night);
+    c+=local.y*tint*(1.-c*.83);
+   }
    float openSky=smoothstep(.18,.61,c.b-c.r);
    // Soft toe in cool shadows, clear white detail on snow and stucco.
    float shade=(1.-smoothstep(.038,.49,y))*(.38+.62*night);
@@ -95,7 +216,10 @@ const campusLens=(()=>{
    c=mix(vec3(dot(c,vec3(.236,.661,.103))),c,.982+.027*dusk-.066*openSky);
    // A warm lamp keeps its own colour. Daylight diffusion is restrained.
    vec3 glow=aura*(.105+.25*night+.105*dusk);
-   if(sunEdge.w>.001)glow+=vec3(1.,.68,.36)*lit.a*sunEdge.w;
+   if(sunEdge.w>.001){
+    glow+=vec3(1.,.68,.36)*lit.a*sunEdge.w;
+    if(frustum.z>.0)glow+=vec3(1.,.78,.48)*sunBloom();
+   }
    c+=glow*(1.-c*.93);
    if(fine>.5){
     // The blurred light buffer already covers the bloom footprint.
@@ -119,8 +243,61 @@ const campusLens=(()=>{
    pixel=vec4(clamp(c,.0,1.),1.);
   }
  `;
+ function releaseDepth(s){
+  s.depth?.dispose();s.field?.dispose();
+  s.depth=s.field=null;
+  const u=s.uniforms;
+  u.frustum.value.z=0;
+  u.depths.value=u.relief.value=u.shade.value=null
+ }
+ // Three owns the depth texture. WebGL 2 can resolve the drawing buffer's
+ // depth without reading pixels back to JS. Some platforms use a different
+ // default depth format. Check once and keep the colour pass if unavailable.
+ function captureDepth(s,gl,w,h){
+  if(quality!==2||!visualOptions.shadows||!uniforms.uShadowOn.value||
+     depthUnavailable||!T.WebGLMultipleRenderTargets){
+   if(s.depth)releaseDepth(s);
+   return false
+  }
+  const fresh=!s.depth;
+  try{
+   if(fresh){
+    s.depth=new T.WebGLMultipleRenderTargets(w,h,0,{depthBuffer:true,stencilBuffer:true});
+    const tex=new T.DepthTexture(w,h,T.UnsignedInt248Type);
+    tex.format=T.DepthStencilFormat;
+    s.depth.depthTexture=tex
+   }
+   bindShadowTarget(s.depth);
+   if(fresh&&gl.checkFramebufferStatus(gl.FRAMEBUFFER)!==gl.FRAMEBUFFER_COMPLETE)
+    throw Error('深度缓冲不可用');
+   gl.bindFramebuffer(gl.READ_FRAMEBUFFER,null);
+   gl.blitFramebuffer(0,0,w,h,0,0,w,h,gl.DEPTH_BUFFER_BIT,gl.NEAREST);
+   if(fresh&&gl.getError()!==gl.NO_ERROR)throw Error('深度格式不匹配')
+  }catch(e){
+   depthUnavailable=true;
+   releaseDepth(s);
+   return false
+  }finally{renderer.setRenderTarget(null)}
+  if(fresh){
+   const div=max(2,w/920,h/578);
+   s.field=new T.WebGLRenderTarget(round(w/div),round(h/div),{
+    minFilter:T.NearestFilter,magFilter:T.NearestFilter,depthBuffer:false,stencilBuffer:false,generateMipmaps:false})
+  }
+  const u=s.uniforms,m=camera.projectionMatrix.elements;
+  u.frustum.value.set(1/m[0],1/m[5],-.5*m[14],.5*(1-m[10]));
+  u.depths.value=s.depth.depthTexture;
+  u.shade.value=uniforms.uSunMap.value;
+  u.eyeToSun.value.multiplyMatrices(uniforms.uSunMatrix.value,camera.matrixWorld);
+  const sun=uniforms.uSun.value,dusk=uniforms.uEvening.value;
+  sunRay.copy(sun).transformDirection(camera.matrixWorldInverse);
+  const transmission=(1.-uniforms.uWeather.value.y)*(1.-night);
+  u.toLight.value.set(sunRay.x,sunRay.y,sunRay.z,transmission*transmission*(.46+.53*dusk));
+  u.tint.value.copy(uniforms.uDirect.value).multiplyScalar(.22+.163*dusk);
+  return true
+ }
  function release(){
   if(!state?.copy)return;
+  releaseDepth(state);
   state.copy.dispose();state.a.dispose();state.b.dispose();
   state.copy=state.a=state.b=null;
   state.uniforms.source.value=state.uniforms.light.value=null
@@ -130,13 +307,15 @@ const campusLens=(()=>{
   const geometry=new T.BufferGeometry();
   geometry.setAttribute('position',new T.Float32BufferAttribute([-1,-1,0,3,-1,0,-1,3,0],3));
   const uniforms={source:{value:null},stepUV:{value:new T.Vector2()},mood:{value:V3()},light:{value:null},
-   fine:{value:0},sunEdge:{value:new T.Vector4()}};
+   fine:{value:0},sunEdge:{value:new T.Vector4()},
+   depths:{value:null},relief:{value:null},shade:{value:null},frustum:{value:new T.Vector4()},
+   eyeToSun:{value:mat4()},toLight:{value:new T.Vector4()},tint:{value:V3()}};
   const make=fragmentShader=>new T.RawShaderMaterial({uniforms,vertexShader:vertex,fragmentShader,
    glslVersion:T.GLSL3,depthTest:false,depthWrite:false,blending:T.NoBlending,toneMapped:false});
   const pick=make(gather),soften=make(blur),grade=make(finish);
   const stage=new T.Scene(),eye=new T.Camera(),quad=new T.Mesh(geometry,pick);
   quad.frustumCulled=false;stage.add(quad);
-  return state={stage,eye,quad,uniforms,pick,soften,grade}
+  return state={stage,eye,quad,uniforms,pick,soften,grade,occlude:make(contact)}
  }
  function enabled(){
   return supported&&!unavailable&&quality>0&&!tinyDevice&&!visualOptions.conserve&&visualOptions.lens!==false
@@ -160,6 +339,10 @@ const campusLens=(()=>{
      minFilter:T.LinearFilter,magFilter:T.LinearFilter,depthBuffer:false,stencilBuffer:false,generateMipmaps:false});
     s.a=target();s.b=target()
    }
+   // r160 skips the bind when the same texture is cached in slot zero.
+   // copyTexSubImage2D still writes to the *active* slot, which may hold
+   // the smaller bloom target left by a previous fullscreen pass.
+   renderer.state.activeTexture(gl.TEXTURE0);
    renderer.copyFramebufferToTexture(origin,s.copy);
    if(fresh&&!gl.isContextLost()){
     const status=gl.getError();
@@ -188,6 +371,10 @@ const campusLens=(()=>{
     renderer.render(s.stage,s.eye)
    }
    const dx=1/s.a.width,dy=1/s.a.height;
+   if(captureDepth(s,gl,w,h)){
+    pass(s.occlude,s.copy,s.field,1/w,1/h);
+    u.relief.value=s.field.texture
+   }
    pass(s.pick,s.copy,s.a,.25*dx,.25*dy);
    pass(s.soften,s.a.texture,s.b,dx*1.43,0);
    pass(s.soften,s.b.texture,s.a,0,dy*1.43);
@@ -203,5 +390,5 @@ const campusLens=(()=>{
    renderer.setRenderTarget(null);renderer.autoClear=auto;renderer.info.autoReset=reset
   }
  }
- return {draw,reset(){state=null;unavailable=false},get active(){return !!state?.copy}}
+ return {draw,reset(){state=null;unavailable=depthUnavailable=false},get active(){return !!state?.copy}}
 })();
