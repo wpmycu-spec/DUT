@@ -41,6 +41,7 @@
 .lookTabs .chosen{color:var(--blue);font-weight:700;background:linear-gradient(transparent,#dce5ec8a)}
 .lookTabs .chosen::after{content:"";position:absolute;height:3px;bottom:-1px;left:15%;right:15%;background:var(--teal);border-radius:3px}
 #lookPages{min-height:0;min-width:0;overflow:auto;scrollbar-width:thin;overscroll-behavior:contain;margin:0 -8px;padding:0 8px 3px;scroll-padding:7px;touch-action:pan-y;container:choices / size}
+#lookPages button:focus-visible{outline:2px solid #bf7024;outline-offset:-2px}
 .styleGroup,.heightTitle{margin-top:var(--space)}
 .looks,.dyes{grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;margin-top:5px}
 .chip{color:#465b5f;padding:6px 2px;border:1px solid #dfdfd4;border-radius:9px;font-size:14px;background:#fffdf7;min-height:calc(var(--row,41px) - 2px)}
@@ -237,6 +238,13 @@
 @media(max-height:320px),(max-height:400px) and (orientation:portrait){
  .wardrobe{padding-top:6px;padding-bottom:7px}
  #roleTip{font-size:10.5px;line-height:1.25;margin-top:3px}
+}
+/* On the shortest screens the alumni option can use the preview header.
+   Keep the avatar, the two name fields and both actions in their own areas. */
+@media(max-height:329px) and (orientation:landscape){
+ .workshop:has(#returnVoice) .proof{visibility:hidden}
+ #returnVoice{position:absolute;left:6px;top:5px;width:calc(36% - 12px);min-height:34px;line-height:1.2;padding:2px 4px;text-wrap:balance;z-index:1}
+ #returnVoice .ico{display:none}
 }
 @media(max-height:370px) and (orientation:portrait){
  .workshop{grid-template-rows:22% minmax(0,1fr)}
