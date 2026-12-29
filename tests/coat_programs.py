@@ -9,6 +9,7 @@ from playwright.sync_api import sync_playwright
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]/'tools'))
 import build
+import view
 
 PROBE="""
 window.testCoat=()=>{
@@ -19,8 +20,9 @@ window.testCoat=()=>{
  const geometry=new T.BoxGeometry();
  for(const kind of ['plain','crowd','skinned']){
   const mat=kind==='skinned'?new T.MeshPhongMaterial({vertexColors:true,shininess:11,specular:0x12131a}):
-   new T.MeshLambertMaterial({color:0xffffff});
+   new T.MeshLambertMaterial({color:0xffffff,vertexColors:kind==='crowd'});
   if(kind!=='plain')campusClothingLight(mat);
+  if(kind==='skinned')portraitFinish(mat,false);
   let actor;
   if(kind==='skinned'){
    actor=new T.SkinnedMesh(geometry,mat);
@@ -47,19 +49,24 @@ def run(channel):
         text=path.read_text(encoding='utf8')
         pos=text.index('window.onload=()=>initWorld()')
         path.write_text(text[:pos]+PROBE+'\n})();\n</script>',encoding='utf8')
-        browser=pw.chromium.launch(channel=channel,headless=True,args=['--disable-background-networking'])
+        browser=(view.launch(pw, 'soft') if channel=='soft' else
+                 pw.chromium.launch(channel=channel,headless=True,args=['--disable-background-networking']))
+        server,url=view.local_preview(path)
         try:
             page=browser.new_page(viewport={'width':200,'height':200})
             errors=[]
             page.on('pageerror',lambda e:errors.append(str(e)))
-            page.goto(path.as_uri())
+            page.goto(url)
             data=page.evaluate('()=>testCoat()')
             print(channel,browser.version,data,flush=True)
             page.wait_for_timeout(300)
             assert not errors and data['draws']==0 and len(data['results'])==3
             assert all(m['linked'] and m['error']==0 for m in data['results'])
             assert page.evaluate("()=>!view.getContext('webgl2').isContextLost()")
-        finally:browser.close()
+        finally:
+            browser.close()
+            server.shutdown()
+            server.server_close()
 if __name__=='__main__':
-    ap=argparse.ArgumentParser(description=__doc__);ap.add_argument('--channel',default='msedge')
+    ap=argparse.ArgumentParser(description=__doc__);ap.add_argument('--channel',default='msedge',help='Playwright browser channel or soft for software WebGL')
     run(ap.parse_args().channel)

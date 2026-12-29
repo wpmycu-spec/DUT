@@ -154,11 +154,28 @@ const cameraUI=(()=>{
  function me(){
   return {id:'self',name:profile.name,color:profile.color,extra:profile.extra,look:profile.look||0};
  }
- function classmate(i){
+ // Studio stand-ins keep the same face across seats and sessions. Build
+ // their wardrobe once. Player appearances and network packets stay untouched.
+ const classmates=Array.from({length:classSize},(_,i)=>{
   const colors=[13,2,16,27,5,12,19,7,14,1,21,8,26,0,20,22];
-  const look=[0,1,2,3][i%4]|([0,2,1,2,0,3,1][i%7]<<7)|([0,5,3,1,4,6,2][i%7]<<10)|
-    ([2,0,3,4,1,0][i%6]<<20);
-  return {id:'photo:classmate:'+i,color:colors[i%colors.length],extra:[0,1,0,2,0,3,0][i%7],look};
+  const pick=choices=>choices[i%choices.length];
+  const extra=pick([0,1,0,2,0,3,0]);
+  let look=styleWith(0,'face',i%4);
+  look=styleWith(look,'features',pick([3,0,2,0,1]));
+  look=styleWith(look,'mood',pick([0,0,7,0,0,2,0,0,0,0,6]));
+  look=styleWith(look,'skin',pick([0,2,1,2,0,3,1,4,2,5,0]));
+  look=styleWith(look,'height',pick([0,5,3,1,4,6,2]));
+  look=styleWith(look,'tint',pick([2,0,3,4,1,0,0,5,1,0,2,6,0]));
+  if(!extra&&i%3===0)look=styleWith(look,'frames',2);
+  const bag=pick([1,0,2,1,3,1,0,1,0]);
+  look=styleWith(look,'bag',bag);
+  const coat=pick([0,2,0,0,2,2,0]),summer=pick([1,7,0,1,1,0]);
+  return {id:'photo:classmate:'+i,color:pick(colors),extra,look,
+    winter:styleWith(look,'outfit',coat),summer:styleWith(look,'outfit',summer)};
+ });
+ function classmate(i){
+  const {id,color,extra,look,winter,summer}=classmates[i];
+  return {id,color,extra,look:season===3?winter:season===1?summer:look};
  }
  function group(m){
   const peers=companions(m),out=m.self?[me(),...peers]:[];

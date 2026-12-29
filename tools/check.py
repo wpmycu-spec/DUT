@@ -48,6 +48,7 @@ JOBS = {
         "entry_hd.py 云游大工/云游大工.html --fine --view 1 --recover --width 1024 --height 624",
         "entry_hd.py 云游大工/云游大工.html --touch --quick --width 844 --height 390 --dpr 2",
         "release_browser.py --recover --touch", "release_browser.py --offline",
+        "portrait_browser.py",
         "social_browser.py --webgl", "dorm_reunion.py --webgl", "camera_browser.py --webgl", "framing_browser.py --webgl",
     ],
     "deploy": ["hot_update.py", "ssh_release.py"],

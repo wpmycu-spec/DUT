@@ -121,10 +121,30 @@ function buildLife(B) {
   }
   // All templates occupy a unit bounding box. One shared lighting material,
   // no per-person draw calls and no additional moving sun shadow passes.
-  const cloth=new T.MeshLambertMaterial({color:0xffffff});
+  const cloth=new T.MeshLambertMaterial({color:0xffffff,vertexColors:true});
   campusClothingLight(cloth);
   const kit=[];
   function batch(name,g,cap,material=cloth,tinted=true){
+    // Static local shading multiplies the per-person dye. Share the same
+    // material and shader across the full crowd, including the face.
+    if(material===cloth){
+      const pos=g.attributes.position,colors=new Uint8Array(pos.count*3);
+      for(let i=0;i<pos.count;i++){
+        const y=pos.getY(i),x=abs(pos.getX(i)),z=pos.getZ(i);
+        let light=1,warm=0;
+        if(name==='陶土面颊'){
+          // Feather the cheek colour across the curved surface. Only the
+          // forward cheekbones catch it, never the back of the skull.
+          warm=smooth((z-.18)/.18)*smooth(1-abs(x-.29)/.205)*smooth(1-abs(y+.119)/.145);
+          light=.94+.06*smooth((y+.5)/.32)-.097*smooth((y-.08)/.212);
+        }else if(name==='外套'||name==='羽绒服'){
+          light=.88+.12*smooth((y+.48)/.22)-.14*smooth((y-.27)/.23);
+          if(name==='羽绒服'&&abs(x)+abs(z)<.631)light*=.922;
+        }
+        colors.set([255*light,255*light*(1-.37*warm),255*light*(1-.23*warm)],3*i);
+      }
+      g.setAttribute('color',new T.Uint8BufferAttribute(colors,3,true));
+    }
     const m=new T.InstancedMesh(g,material,cap);
     m.name=name;m.count=0;m.frustumCulled=false;
     m.receiveShadow=(material===cloth);
@@ -150,10 +170,10 @@ function buildLife(B) {
   // per gull. Share 2820 slots with the shoes, bags and accessories.
   const joint=batch('袖口与裤腿',loft([[-.5,.286,.285],[-.367,.393,.392],[.047,.482,.474],[.317,.49,.489],[.50,.345,.342]],7),1024);
   const rounded=batch('鞋履与随身物',loft([[-.50,.385,.4],[-.388,.5,.50],[.34,.50,.50],[.50,.39,.39]],8,.40),1796);
-  const egg=batch('发型与五官',loft([[-.5,.124,.169,.027],[-.332,.368,.394,.026],[-.042,.499,.499],[.199,.457,.455,-.019],[.408,.298,.321,-.009],[.5,.08,.081]],8),1160);
+  const egg=batch('发型与五官',loft([[-.5,.124,.169,.027],[-.332,.368,.394,.026],[-.042,.499,.499],[.199,.457,.455,-.019],[.408,.298,.321,-.009],[.5,.08,.081]],8),1536);
   const spar=batch('车架与远景',new T.CylinderGeometry(.50,.50,1,6,1),2800);
   const ring=batch('车轮',new T.TorusGeometry(.477,.023,5,26).rotateY(PI/2),164);
-  const cheeks=batch('陶土面颊',loft([[-.5,.096,.136,.047],[-.453,.224,.282,.043],[-.342,.363,.401,.035],[-.18,.467,.487,.018],[.018,.5,.5],[.237,.46,.446,-.013],[.412,.323,.312,-.013],[.499,.104,.089]],16),64);
+  const cheeks=batch('陶土面颊',loft([[-.5,.096,.136,.047],[-.453,.236,.282,.043],[-.342,.377,.401,.035],[-.213,.461,.476,.022],[-.119,.493,.499,.012],[-.042,.5,.505,.003],[.018,.5,.5],[.237,.46,.446,-.013],[.412,.323,.312,-.013],[.499,.104,.089]],20),64);
   const glasses=batch('眼镜',new T.TorusGeometry(.464,.036,5,15),36);
   // Sunshades in late-summer class-change photographs. Each rib supports
   // three shallow facets and the outer edge hangs lower between ribs.
@@ -339,7 +359,10 @@ function buildLife(B) {
   const trousers=[0x30323a,0x484755,0x31445c,0x4f6d8b,0x5f7488,0x262e38,0x242329,0x9f9485];
   const bags=[0x1e2730,0x444953,0x978067,0x314958,0xbe9e65,0x34484e,0x865558,0x415d90];
   const straps=[0xf9f4e6,0xffce70,0x7faacb,0xe4d7b2];
-  const skins=[0xd9ac8a,0xd3a58b,0xe9c6a7,0xc99d7e,0xbc8c6c,0xe2b595];
+  const skins=[0xe5b28f,0xd8a287,0xf5cfae,0xc58c6d,0xa86b50,0xf0bc9d];
+  const irises=[0x875534,0x416168,0x7e4d43,0x996037,0x584051,0x654435];
+  const hairShine=[0x473137,0x49342f,0x583d33,0x453744,0x684639,0x76503b];
+  const hairTones=[0x272123,0x292221,0x382321,0x201d29,0x483029,0x55352a];
   const saddles=[0x328698,0xc55041,0x4d80ac,0xeba93b,0x40566c,0x2b9679,0xd9e3dd];
   const ink=0x20252c,lace=0xf2ede3,light=0xc4cbd0,metal=0x8397a4;
   const WALK=0, RIDE=1, RUN=2;
@@ -348,9 +371,10 @@ function buildLife(B) {
     const gear=role===RUN?0:role===RIDE?(rnd()<.63?1:0):pick([1,1,1,1,2,3,0,0]);
     const a={role,pony,pair,gear,electric,look:0,wave:0,size:(pony?.951:.996)+rnd()*.107,
        coat:pick(role===RUN?teams:jackets),leg:pick(trousers),skin:pick(skins),bag:pick(bags),
-       hair:pick([0x272123,0x292221,0x332421,0x201d21,0x3d2f2a,0x493128]),shoe:pick([ink,lace,0xfbf8ef,0x3c485b,0x9a6b58]),
+       hair:pick(hairTones),shoe:pick([ink,lace,0xfbf8ef,0x3c485b,0x9a6b58]),
        accent:pick(straps),bike:electric?(rnd()<.66?0xe9ad2a:0x20a5db):pick(saddles),cap:role===RIDE||rnd()<(role===RUN?.26:.1),
        eyeglass:rnd()<.27,style:(rnd()*6)|0,phase:rnd()*TAU,cycle:rnd()};
+    a.sheen=hairShine[hairTones.indexOf(a.hair)];
     a.parka=role===RUN?a.coat:parkas[jackets.indexOf(a.coat)];
     return a;
   }
@@ -756,7 +780,8 @@ function buildLife(B) {
     // A 24 cm face and a narrower jaw. Hair, helmets, glasses and the
     // origin of a winter breath must turn and scale with the same skull.
     const head=bone(parent,0,.705,.023,up+nod,yaw,.021*sin(phase));
-    head.scale(scale.set(.911+.018*(a.style%3),.985,1));
+    const round=a.style===0||a.style===4;
+    head.scale(scale.set(round?1.026:.948+.023*(a.style%3),round?.958:.985,1));
     const skin=a.skin,hair=a.hair,cap=a.cap||season===3&&(a.style===0||a.style===3);
     const shape=level===0?cheeks:egg;
     part(shape,head,0,0,0,.187,.238,.205,skin);
@@ -767,7 +792,7 @@ function buildLife(B) {
       part(shape,head,0,.037,-.018,.198,.163,.191,hair,-.087);
       part(egg,head,0,-.021,-.064,.179,a.pony?.193:.155,.095,hair);
     }else{
-      part(shape,head,0,.065,-.024,.207,.179,.216,hair,-.195);
+      part(shape,head,0,.071,-.024,.213,.178,.222,hair,-.195);
       part(egg,head,0,.009,-.073,.189,a.pony?.241:.171,.108,hair,-.084);
     }
     if(cap){
@@ -777,17 +802,23 @@ function buildLife(B) {
           part(rounded,head,0,.066,-.132,.074,.017,.012,lace,-.16);
           part(rounded,head,0,.065,-.139,.038,.011,.008,0xfd6641,-.16);
         }
-        part(rounded,head,0,.159,.002,.031,.033,.156,lace,-.14);
+        part(rounded,head,0,.169,.002,.027,.021,.13,lace,-.14);
         if(level===0)for(const s of [-1,1]){
-          part(egg,head,.049*s,.139,.035,.028,.032,.131,ink,.42);
+          // Recessed vents flank the reflective strip. The lip follows
+          // the shell around the temple and leaves the brow visible.
+          part(egg,head,.041*s,.145,.064,.022,.024,.112,ink,.54,.18*s);
+          link(rounded,head,0,.051,.118,.068*s,.052,.092,.009,.013,ink,.004);
+          link(rounded,head,.068*s,.052,.092,.096*s,.052,.036,.009,.013,ink,.005);
+          link(rounded,head,.01*s,.099,.119,.053*s,.113,.098,.01,.008,lace,.002);
           link(spar,head,.098*s,.046,.031,.086*s,-.049,.036,.007,.01,ink);
           link(spar,head,.086*s,-.049,.036,.046*s,-.106,.043,.007,.01,ink);
           link(spar,head,.046*s,-.106,.043,0,-.116,.044,.008,.01,ink);
         }
       }else if(season===3){
-        part(joint,head,0,.06,-.006,.246,.065,.274,lid);
+        part(egg,head,0,.061,-.006,.238,.087,.273,lid);
+        part(egg,head,0,.046,-.006,.235,.043,.269,lid);
         if(level===0){
-          part(joint,head,0,.044,-.006,.239,.012,.269,a.style===3?a.accent:lid);
+          part(egg,head,0,.044,-.006,.237,.014,.271,a.accent);
           part(rounded,head,.049,.057,.107,.028,.021,.007,0xcfa776,-.04,.42);
           part(rounded,head,.05,.057,.111,.014,.006,.004,0x725340,-.04,.42);
         }
@@ -806,8 +837,19 @@ function buildLife(B) {
         for(const s of [-1,1]){
           part(egg,head,.084*s,.046,.019,.04,.094,.095,hair,.034,.184*s,.056*s);
         }
-        part(egg,head,-.026*sign,.068+lift,.083,.094,.026,.031,hair,-.214,-.315*sign,.381*sign);
-        part(egg,head,-.049*sign,.091+lift,.095,.058,.006,.004,0x764d3c,-.28,-.21*sign,.391*sign);
+        if(a.style===2||a.style===5){
+          // A low scalloped fringe with a tapered opening at the temple.
+          for(let j=-2;j<=2;j++)
+            part(egg,head,sign*j*.029,.067+lift*.36-.004*abs(j),.085-.005*j*j,
+              .053,.072-.007*abs(j),.047,hair,-.14,.16*j*sign,.31*sign);
+        }else{
+          part(egg,head,-.026*sign,.068+lift,.083,.094,.035,.037,hair,-.214,-.315*sign,.381*sign);
+          part(egg,head,.063*sign,.062,.062,.052,.081,.06,hair,.116,.32*sign,-.43*sign);
+        }
+        part(egg,head,-.049*sign,.091+lift,.095,.047,.006,.005,a.sheen,-.28,-.21*sign,.391*sign);
+        if(a.pony&&a.style===4){
+          for(let j=0;j<2;j++)part(rounded,head,.078,.062+j*.012,.064,.041,.006,.009,j?lace:a.accent,0,.83,-.32);
+        }
       }
     }
     if(a.pony){
@@ -823,28 +865,37 @@ function buildLife(B) {
       for(const s of [-1,1])part(egg,head,s*.035,-.004,.098,.023,.014,.01,hair);
       return;
     }
-    const blink=(clock+a.phase)%3.92<.138;
+    // Brows, lids and the smile follow the same greeting. Vary the
+    // blink period without consuming the seeded route generator.
+    const beat=(clock+a.phase)%(3.32+.19*a.style);
+    const blink=smooth(1-abs(beat-.095)/.095);
+    const smile=max(a.wave||0,chat*.78),wide=round?.038:.036;
+    const gaze=.004*clamp(yaw,-.6,.6),lift=smile*.004;
+    const eyeH=(a.style===1?.017:a.style===3?.015:.021)*(1-.82*blink);
+    const frame=a.style%2?ink:0x724832;
     if(winterEye&&!ride)exhale(head,a,clock,run);
-    part(egg,head,0,-.024,.102,.019,.032,.022,skin,-.27);
+    part(egg,head,0,-.024,.102,.019,.026,.018,skin,-.26);
     for(const s of [-1,1]){
       part(egg,head,s*.089,-.009,-.001,.032,.052,.034,skin);
-      part(egg,head,s*.036,.012,.092,.036,.006,.008,hair,0,.31*s,-.091*s);
-      if(blink){
-        part(egg,head,s*.036,-.006,.095,.024,.004,.008,hair,0,.28*s);
-      }else{
-        part(egg,head,s*.036,-.006,.094,.026,.014,.011,0x36292a,0,.29*s);
-        part(egg,head,s*.036,-.008,.098,.011,.009,.005,0x563728,0,.29*s);
-        part(egg,head,s*.036-.003,-.004,.101,.003,.003,.002,0xf4e2ce);
+      part(egg,head,s*.096,-.008,.011,.012,.029,.012,a.skin===skins[4]?0x8f5346:0xd88e72);
+      const x=s*wide+gaze,y=-.006+lift,tilt=.31*s;
+      part(egg,head,s*.038,.023+lift,.091,.036,.0058,.009,hair,0,tilt,-.094*s);
+      part(egg,head,x,y,.096,.026,eyeH,.012,0x281e27,0,tilt,.108*s);
+      if(blink<.64){
+        part(egg,head,x,y-.18*eyeH,.1,.016,eyeH*.56,.006,irises[a.style],0,tilt);
+        part(egg,head,x-.0035,y+.19*eyeH,.1025,.006,.006,.003,0xfff9e8,0,tilt);
+        if(a.pony)part(egg,head,x+s*.011,y+.32*eyeH,.093,.015,.004,.005,hair,0,tilt,.49*s);
       }
       if(a.eyeglass){
-        part(glasses,head,s*.038,-.005,.104,.062,.045,.06,ink,0,.257*s);
-        part(rounded,head,s*.085,.002,.046,.005,.005,.104,ink,0,-.307*s);
+        part(glasses,head,s*.038,-.005,.107,.064,.048,.06,frame,0,.257*s);
+        part(rounded,head,s*.085,.002,.046,.005,.005,.107,frame,0,-.307*s);
+        part(egg,head,s*.068,.001,.1,.008,.007,.007,0xe1bc7a);
       }
-      link(spar,head,.006*s,-.055,.098,.021*s,-.051,.097,.005,.005,0x753f39,.002);
+      link(spar,head,0,-.054,.102,.012*s,-.053,.101,.005,.005,0x803d3d,.001);
+      link(spar,head,.012*s,-.053,.101,.022*s,-.049+lift,.099,.0045,.0045,0x803d3d,.002);
     }
-    if(chat>.03)part(egg,head,0,-.056,.099,.021,.003+chat*.005*(1+sin(clock*11+a.phase)),.005,0x7f3f3a);
-    part(spar,head,0,-.055,.098,.005,.015,.005,0x753f39,0,0,PI/2);
-    if(a.eyeglass)part(rounded,head,0,.002,.111,.022,.004,.006,ink);
+    if(chat>.03)part(egg,head,0,-.055,.102,.022,.003+chat*.008*(1+sin(clock*11+a.phase)),.005,0x7f3f3a);
+    if(a.eyeglass)part(rounded,head,0,.002,.114,.022,.004,.006,frame);
   }
   function parkaHem(a){
     return a.role===WALK&&!a.seat?(a.style%2?.026:a.style===4?.067:.094):0;
@@ -865,7 +916,7 @@ function buildLife(B) {
       if(a.gear===1)part(rounded,body,0,.22,-.168,.268,.393,.139,bag);
       return;
     }
-    part(joint,body,0,.549,.012,.115,.183,.115,a.skin);
+    part(joint,body,0,.549,.012,.099,.183,.104,a.skin);
     if(winter&&!run){
       const scarf=a.style===0||a.style===5;
       // A folded anorak hood or a loose woollen scarf. The longer end
