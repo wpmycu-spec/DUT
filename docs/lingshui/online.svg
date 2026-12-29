@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 360 76" width="360" height="76" role="img" aria-labelledby="title">
+  <title id="title">在线游玩入口 · 云游大工</title>
+  <defs>
+    <linearGradient id="water" x1="0" y1="0" x2="1" y2="0.45">
+      <stop stop-color="#113946"/>
+      <stop offset="1" stop-color="#06696b"/>
+    </linearGradient>
+    <clipPath id="frame"><rect width="360" height="76" rx="18"/></clipPath>
+  </defs>
+  <g clip-path="url(#frame)">
+    <rect width="360" height="76" fill="url(#water)"/>
+    <g fill="none" stroke="#95d0bc" stroke-width="1.3" opacity=".42">
+      <path d="M220 71Q247 43 280 50T360 30M205 86Q255 52 288 59T365 39M257 81Q281 66 309 67T373 50"/>
+      <path d="M-30 72Q32 44 75 68T151 73M-30 80Q25 54 64 72T137 85"/>
+    </g>
+    <circle cx="49" cy="38" r="22" fill="#fee2a0"/>
+    <path d="M44 28.8q0-2 1.9-.9l14 8.8q2 1.3 0 2.6l-14 8.8q-1.9 1.2-1.9-.9Z" fill="#123d45"/>
+    <text x="183" y="46.5" text-anchor="middle" fill="#fffcf1" font-family="'PingFang SC','Microsoft YaHei','Noto Sans CJK SC','Source Han Sans SC',sans-serif" font-size="25" font-weight="700" letter-spacing="2">在线游玩入口</text>
+    <path d="M296 38h29m-11-11 11 11-11 11" stroke="#fee2a0" stroke-width="3.5" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+  </g>
+  <rect x=".8" y=".8" width="358.4" height="74.4" rx="17.2" stroke="#8abaaa" stroke-opacity=".7" stroke-width="1.6" fill="none"/>
+</svg>
