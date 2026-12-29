@@ -188,6 +188,7 @@ function buildLife(B) {
     m.instanceMatrix.setUsage(T.DynamicDrawUsage);
     if(tinted){
       m.instanceColor=new T.InstancedBufferAttribute(new Float32Array(3*cap),3).setUsage(T.DynamicDrawUsage);
+      m.userData.dye={slots:[],first:cap,end:0};
     }
     root.add(m);kit.push(m);
     return m;
@@ -261,6 +262,28 @@ function buildLife(B) {
     let c=colorMap.get(hex);
     if(!c){c=new T.Color(hex);colorMap.set(hex,c)}
     return c;
+  }
+  // A change in pose moves every part, but most slots keep the same
+  // colour. Compare by slot, not by student: distance sorting, umbrellas
+  // and changes of clothing can all shift the rest of a batch.
+  function dye(pool,i,hex){
+    const d=pool.userData.dye;
+    if(!d||i<d.slots.length&&d.slots[i]===hex)return;
+    pool.setColorAt(i,tint(hex));
+    d.slots[i]=hex;d.first=min(d.first,i);d.end=i+1;
+  }
+  function uploadDye(pool){
+    const d=pool.userData.dye;
+    if(!d?.end)return;
+    const a=pool.instanceColor;
+    // Three clears these ranges after upload. If a view was skipped,
+    // preserve the older dirty slots even when the group has shrunk.
+    const pending=a.updateRanges?.[0];
+    if(pending){
+      const end=max(pending.start+pending.count,d.end*3);
+      pending.start=min(pending.start,d.first*3);pending.count=end-pending.start;
+    }else a.addUpdateRange?.(d.first*3,(d.end-d.first)*3);
+    a.needsUpdate=true;d.first=a.count;d.end=0;
   }
   // Near walkers share one strip buffer. A ring at each elbow and knee
   // belongs to both segments, so a bend can't pull two capped pieces apart.
@@ -504,7 +527,7 @@ function buildLife(B) {
     const i=pool.count;
     if(i>=pool.instanceMatrix.count)return;
     pool.setMatrixAt(i,matrix);
-    if(pool.instanceColor)pool.setColorAt(i,tint(c));
+    dye(pool,i,c);
     pool.count++;
   }
   // The instance transform is affine. Write the three spatial rows
@@ -525,8 +548,9 @@ function buildLife(B) {
       }
     }
     for(let k=0;k<3;k++)m[i+12+k]=p[k]*x+p[4+k]*y+p[8+k]*z+p[12+k];
-    m[i+3]=m[i+7]=m[i+11]=0;m[i+15]=1;
-    if(pool.instanceColor)pool.setColorAt(j,tint(c));
+    // InstancedMesh initializes the fourth row to (0,0,0,1). All writes
+    // to this pool are affine, so that row stays valid across poses.
+    dye(pool,j,c);
     pool.count++;
   }
   function part(pool,parent,x,y,z,w,h,d,c,rx=0,ry=0,rz=0) {
@@ -1890,7 +1914,8 @@ function buildLife(B) {
   B.tick((elapsed,dt,ctx)=>{
     root.visible=!ctx.indoor;
     if(!root.visible)return;
-    if(sun)sunlight.array.fill(0);
+    const hadSun=!!sun;
+    if(hadSun)sunlight.array.fill(0);
     sun=(typeof uniforms!=='undefined'&&uniforms.uSun&&ctx.night<.15&&
          (typeof quality==='undefined'||quality!==0)&&visualOptions.shadows)?uniforms.uSun.value:null;
     for(const pool of kit)pool.count=0;
@@ -2027,10 +2052,14 @@ function buildLife(B) {
     }
     finishLimbs();
     shadeMaterial.opacity=.36-.18*ctx.night;
-    upload(sunlight,shade.count);
+    if(sun)upload(sunlight,shade.count);
+    else if(hadSun)upload(sunlight,sunlight.count);
     for(const m of kit){
       m.visible=!!m.count;
-      upload(m.instanceMatrix,m.count);upload(m.instanceColor,m.count);
+      // Limb positions change in the vertex stream. The one shared
+      // placement and white tint are constant for the whole walk.
+      if(m!==limbs)upload(m.instanceMatrix,m.count);
+      uploadDye(m);
     }
   });
 }

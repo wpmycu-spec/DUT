@@ -44,7 +44,7 @@ function bytes(parent){
   });
   return [...unique].reduce((s,a)=>s+a.byteLength,0);
 }
-const projection=new T.Matrix4(),frustum=new T.Frustum(),seen=new Set();
+const projection=new T.Matrix4(),frustum=new T.Frustum(),seen=new Set(),sent=new WeakMap();
 // Mirror Three.js main-pass visibility for these single-material meshes.
 // Compute matrices but do not issue GPU commands or simulate a shader.
 function count(root,camera){
@@ -59,13 +59,15 @@ function count(root,camera){
     if(!n)return;
     tri+=n*Math.min(g.index?.count||g.attributes.position.count,g.drawRange.count)/3;
     calls++;
-    // Dynamic inputs that the game refreshes every frame. Excludes
-    // first upload of a static geometry, textures and skeleton textures.
+    // Match WebGLAttributes. An unchanged buffer retains its version,
+    // and a submitted range is consumed before the following frame.
     if(o.isInstancedMesh){
       for(const a of [o.instanceMatrix,o.instanceColor,g.attributes.motion]){
-        if(!a?.version)continue;
+        if(!a?.version||sent.get(a)===a.version)continue;
+        sent.set(a,a.version);
         const changed=a.updateRanges?.length?a.updateRanges.reduce((v,r)=>v+r.count,0):a.array.length;
         upload+=changed*a.array.BYTES_PER_ELEMENT;
+        a.clearUpdateRanges?.();
       }
     }
     if(o.skeleton&&!seen.has(o.skeleton)){

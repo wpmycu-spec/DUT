@@ -4,7 +4,7 @@ import json
 import math
 from pathlib import Path
 import sys
-from playwright.sync_api import sync_playwright
+from playwright.sync_api import Error as PlaywrightError, sync_playwright
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]/'tools'))
 import view
@@ -159,6 +159,18 @@ if __name__ == '__main__':
         b=view.launch(pw, 'soft' if a.soft else 'native')
         try:
             run(b,addr,a)
+        except Exception:
+            # A blocking application error can otherwise look like an
+            # unrelated timeout clicking the map or another control.
+            for context in b.contexts:
+                for page in context.pages:
+                    try:
+                        if page.locator('#fatal').is_visible():
+                            print('CAMPUS ERROR', page.locator('#fatalReason').text_content(timeout=1500), flush=True)
+                    except PlaywrightError:
+                        pass  # Keep the original failure if the page closed.
+            raise
         finally:
             b.close()
             server.shutdown()
+            server.server_close()

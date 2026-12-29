@@ -697,8 +697,10 @@ function actualRender(dt=.016,force=false,opts={}){
  if(!indoor&&updateReflections(force))fitVisibleFrame(p);
  updateMeadow(p);hedgeTips.update(p);
  sky.position.copy(p);campusSight.draw();
- if(quality<2||!visualOptions.shadows)releaseViewDepth?.(false);
+ const keepDepth=quality===2&&visualOptions.shadows;
+ if(!keepDepth)releaseViewDepth?.(false);
  if(typeof campusLens!=='undefined')campusLens.draw();
+ if(keepDepth)releaseViewDepth?.(false);
  if(typeof firstFrame!=='undefined')firstFrame.submitted()
 }
 let wedding,rooms,cats,avatars,ride,campusBus;

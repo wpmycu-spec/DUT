@@ -174,6 +174,9 @@ def login(p,name,mobile):
     # Normal gameplay preferences, with audio and tutorial popovers off for evidence.
     js(p,"profile.audio=false;profile.still=true;profile.showTips=false;profile.autoQuality=false;paintEntry()")
     if mobile:
+        # Leaving the September film restores the player's saved season.
+        # Keep this client in summer and the desktop on its winter default.
+        js(p,"profile.season=1;profile.autoSeason=false")
         p.locator("#joinMode").tap()
         require(p,"!joinCampus&&!net.status().online")
         p.locator("#joinMode").tap()
@@ -193,7 +196,7 @@ def login(p,name,mobile):
     require(p,"!net.status().online&&!localStorage.getItem('dut.community.v2')")
     click(p,"saveLook",scope="#atelier")
     if mobile:
-        require(p,"activeScene==='ride'&&!net.status().online&&!localStorage.getItem('dut.community.v2')")
+        require(p,"activeScene==='ride'&&season===1&&!net.status().online&&!localStorage.getItem('dut.community.v2')")
         click(p,"leaveRide",scope="#cinema")
     ready(p,"activeScene==='walk'&&!creator&&net.status().online&&net.social().enabled")
     p.evaluate("""window.socialClock=setInterval(()=>{if(!window.manualSteps)tickTest(1,90)},90);void 0""")
@@ -248,7 +251,7 @@ def exercise(a,b,webgl,out,errors):
         click(p,"contact",scope="#peopleList")
         panel(p,"contact")
 
-    # Winter walks and the September film share the gate and peer radius.
+    # Different seasons share the gate and peer radius after the film.
     ready(a, "net.social().total===2&&net.social().people.length===1")
     require(a, "profile.visits.includes('west')&&season===3")
     require(b, "profile.visits.includes('west')&&season===1")

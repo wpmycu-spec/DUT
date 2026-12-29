@@ -60,7 +60,19 @@ def run(path, webgl, desktop):
             print("PASS mirror rotation and quality changes", sizes, flush=True)
             if webgl:
                 print("Driver", page.evaluate("campusProfile.initGL()"), flush=True)
+                print("PASS staged ground crossings", page.evaluate("checkPlanCrossings()"), flush=True)
                 assert not page.evaluate("window.check.renderer.getContext().getContextAttributes().antialias")
+                # A distant roof crosses the second column at this aspect.
+                # This exact viewport used to lose that sample when trimming.
+                page.set_viewport_size({"width": 368, "height": 208})
+                edge = page.evaluate("""() => {
+                    campusProfile.place('west', 1, 0, 1, false);
+                    campusProfile.draw(true);
+                    campusProfile.draw();
+                    return campusProfile.compareSight();
+                }""")
+                assert edge["pixels"] == 368 * 208 and not edge["diff"], edge
+                print("PASS clipped roof by the west entrance", edge, flush=True)
                 for key, tier in (("west", 0), ("lake", 1), ("lake2", 2)):
                     page.set_viewport_size({"width": 384, "height": 216} if not desktop else
                                            {"width": 352, "height": 198})
@@ -80,6 +92,7 @@ def run(path, webgl, desktop):
                     if name == "mirror":
                         assert 0 < data["drawn"] < data["pixels"], data
                     print("PASS static pass budget", name, data, flush=True)
+            print("PASS first visible entity poses", page.evaluate("checkEntityPoses()"), flush=True)
             assert not errors, errors
         finally:
             browser.close()

@@ -5,18 +5,20 @@
 const campusSight=(()=>{
  // One extra cell outside each screen edge. A wide wall can then
  // occlude a batch straddling an edge without relying on clipped pixels.
- const guard=1,W=96+2*guard,H=54+2*guard;
+ const guard=1,W=96+2*guard,H=54+2*guard,wallReach=235;
  const depth=new Float64Array(W*H),point=new Float64Array(8),inverse=new Float64Array(4);
  const weights=new Float64Array(12);
  const view=new T.Frustum(),pv=mat4(),halfW=W*.5-guard,halfH=H*.5-guard;
+ const shortlist=[],order=[],identity=mat4();
  // Keep the two perspective views and both first-frame depth layers
  // independent. Only cache static batches and ranges, never pixels.
- const pass=()=>({ret:[],trimmed:[],starts:[],counts:[],original:[],slices:[],lastView:mat4(),lastProjection:mat4()});
+ const pass=()=>({ret:[],trimmed:[],starts:[],counts:[],original:[],slices:[],gaps:[],split:0,joins:0,
+  lastView:mat4(),lastProjection:mat4()});
  const main=pass(),mirror=pass(),solids=pass(),canopy=pass();
  let coverage=0,records=null,nearClearance=.55;
  // A block of railings or a facade can extend a long way past the screen.
- // Preserve the original vertex order and one draw per batch. Only the
- // ends of the submitted range can shrink, never an interior gap.
+ // Preserve the original vertex order. Long indexed facades can also
+ // skip a large hidden section between their two visible ends.
  const faceStep=64*3;
  // Only culling boxes use a 1/16 m grid, never the campus vertices.
  // Round both ends outwards, including all motion and projection slack.
@@ -159,6 +161,8 @@ const campusSight=(()=>{
    items.push({x:(x0+x1)*.5,y:(y0+y1)*.5,z:(z0+z1)*.5,
     r:(x1-x0)*.5+pad,s:(y1-y0)*.5+pad,t:(z1-z0)*.5+pad,
     walls:walls?.length?walls:null,runs,step,cards,views:runs&&o.isInstancedMesh?instanceViews(row):null,
+    block:o.material===viewBoxMaterial?{o,slot:0,depth:0,fixed:!o.userData.borrowable&&o.matrixWorld.equals(identity)&&
+     o.instanceMatrix.itemSize===12&&geo.attributes.finish?.normalized&&geo.attributes.finish.itemSize===4}:null,
     waterClip:!!(row.tile||cards||geo.attributes.wood||o.material===solidMat||o.material.defines?.PRIMITIVE)});
   }
   records=items;main.revision=mirror.revision=solids.revision=canopy.revision=null
@@ -167,7 +171,7 @@ const campusSight=(()=>{
  // from the edges. Every cell must be entirely behind the inset face.
  function stamp(x,y,z,s,t,h,u,v,p){
   const d=p[3]*x+p[7]*y+p[11]*z+p[15];
-  if(d>235)return;
+  if(d>wallReach)return;
   const du=abs(p[3]*s+p[11]*t),dv=abs(p[7]*h),dw=abs(p[3]*u+p[11]*v);
   const extent=1.04*(du+dv+dw);
   if(d+extent<.8)return;
@@ -267,8 +271,9 @@ const campusSight=(()=>{
   const right=min(W-1,guard+floor(halfW*(1+(A+ax)/(A+ax>0?near:far))));
   const bot=max(0,guard+floor(halfH*(1+(B-ay)/(B-ay<0?near:far))));
   const top=min(H-1,guard+floor(halfH*(1+(B+ay)/(B+ay>0?near:far))));
-  // Keep grazing objects that only touch the outer pair of screen
-  // cells. Only larger projected overlaps use the offscreen guard.
+  // Keep distant subranges straddling a screen edge. Clipping an
+  // almost edge-on roof strip can change a subpixel depth sample.
+  if(b===part&&near>wallReach&&(left<guard||right>=W-guard||bot<guard||top>=H-guard))return false;
   if(right<guard+2||left>=W-guard-2||top<guard+2||bot>=H-guard-2||
      (top-bot+1)*(right-left+1)>coverage)return false;
   for(let v=bot;v<=top;v++)for(let u=left;u<=right;u++)if(depth[v*W+u]>=near)return false;
@@ -276,12 +281,13 @@ const campusSight=(()=>{
  }
  // The absolute normal projects box half-extents onto a plane. Cache
  // both signs once per camera, including during a continuous pan.
- const planes=new Float64Array(6*7);
+ const planes=new Float64Array(6*7),corner=new Uint8Array(6*7);
  function projectPlanes(){
   for(let k=0,i=0;k<6;k++,i+=7){
    const h=view.planes[k],n=h.normal;
    planes[i]=n.x;planes[i+1]=n.y;planes[i+2]=n.z;planes[i+3]=h.constant;
-   planes[i+4]=abs(n.x);planes[i+5]=abs(n.y);planes[i+6]=abs(n.z)
+   planes[i+4]=abs(n.x);planes[i+5]=abs(n.y);planes[i+6]=abs(n.z);
+   corner[i]=n.x<0?0:3;corner[i+1]=n.y<0?1:4;corner[i+2]=n.z<0?2:5
   }
  }
  function outside(b){
@@ -293,14 +299,42 @@ const campusSight=(()=>{
   return false
  }
  const part={x:0,y:0,z:0,r:0,s:0,t:0};
+ // Test each plane's positive corner in packed 1/16 m units.
  function clipped(a,i,line){
+  if(a[i]===-32768)return false;
+  if(a[i+4]<line*16)return true;
+  for(let k=0;k<42;k+=7){
+   if(planes[k]*a[i+corner[k]]+planes[k+1]*a[i+corner[k+1]]+
+      planes[k+2]*a[i+corner[k+2]]+planes[k+3]*16< -1e-7)return true;
+  }
+  if(coverage<10)return false;
   const x=a[i],y=a[i+1],z=a[i+2],u=a[i+3],v=a[i+4],w=a[i+5];
-  if(x===-32768)return false;
-  if(v<line*16)return true;
   part.x=(u+x)/32;part.y=(v+y)/32;part.z=(w+z)/32;
   part.r=(u-x)/32;part.s=(v-y)/32;part.t=(w-z)/32;
-  return outside(part)||coverage>=10&&hidden(part,pv.elements)
+  return hidden(part,pv.elements)
  }
+ // Probe every 12th group. Expand a hit only up to the first visible
+ // group on either side. One extra draw must save at least 768 faces.
+ // Both ranges share the original index buffer and material.
+ function splitFacade(o,runs,first,end,line,record){
+  const stride=12*6;
+  let gap=0,cut=0;
+  for(let i=first+stride;i<end-6;i+=max(stride,gap+6)){
+   if(!clipped(runs,i,line))continue;
+   let a=i;
+   while(a>first+6&&clipped(runs,a-6,line))a-=6;
+   i+=6;
+   while(i<end-6&&clipped(runs,i,line))i+=6;
+   if(i-a>gap){gap=i-a;cut=a}
+  }
+  if(gap<stride)return;
+  const part=record.gaps[record.split++]??={groups:[{materialIndex:0},{materialIndex:0}]};
+  part.obj=o;part.original=o.geometry.groups;
+  const a=part.groups[0],b=part.groups[1];
+  a.start=first/6*faceStep;a.count=(cut-first)/6*faceStep;
+  b.start=(cut+gap)/6*faceStep;b.count=min(o.geometry.index.count,end/6*faceStep)-b.start
+ }
+ const splitMaterial=[solidMat];
  function trim(o,b,record,line){
   const g=o.geometry,step=b.step;
   if(o.isInstancedMesh?o.count!==o.instanceMatrix.count:g.drawRange.start||!b.cards&&g.drawRange.count!==Infinity)return true;
@@ -329,6 +363,8 @@ const campusSight=(()=>{
    counts[i]=min(o.count,end/6*step)-skip;
    slices[i]=skip?sliceOf(b.views,skip):null
   }else{
+   if(end-first>=14*6&&o.material===solidMat&&!g.groups.length)
+    splitFacade(o,runs,first,end,line,record);
    if(!first&&end/6*step>=min(g.index.count,length))return true;
    starts[i]=first/6*step;
    counts[i]=min(g.index.count,length,end/6*step)-starts[i];
@@ -346,7 +382,7 @@ const campusSight=(()=>{
  }
  function filter(cam,projection=cam.projectionMatrix,record=false,result=main,line=waterLine(cam)){
   const {ret,trimmed}=result;
-  trimmed.length=0;result.revision=null;
+  trimmed.length=result.split=result.joins=0;result.revision=null;
   const list=staticStage.children;
   if(indoor||!records||records.length!==savedMeshes.length)return list;
   view.setFromProjectionMatrix(pv.multiplyMatrices(projection,cam.matrixWorldInverse));
@@ -363,31 +399,145 @@ const campusSight=(()=>{
     (1+guard/halfW+abs(m[8]))/m[0],(1+guard/halfH+abs(m[9]))/m[5]))
   }
   coverage=0;
+  const current=sceneryIndex?.current;
+  const ids=current?.size===list.length?current.ids:null;
   let n=0;
   for(let i=0;i<list.length;i++){
    const o=list[i];
    // Static batches have no descendants. Avoid testing buildings for the
    // canopy-only depth layer and vice versa.
    if(!occlude&&!o.layers.test(cam.layers))continue;
-   const b=records[o.userData.drawIndex];
-   if(!b){ret[n++]=o;continue}
+   const b=records[ids?ids[i]:o.userData.drawIndex];
+   if(!b){shortlist[n]=null;ret[n++]=o;continue}
    if(b.waterClip&&b.y+b.s<line||outside(b))continue;
    const g=b.walls;
    // Never rely on a wall that Three itself might cull.
    if(occlude&&g&&o.visible&&o.layers.test(cam.layers)&&o.material===viewBoxMaterial&&o.material.visible&&view.intersectsObject(o)){
     for(let j=0;j<g.length;j+=8)stamp(g[j],g[j+1],g[j+2],g[j+3],g[j+4],g[j+5],g[j+6],g[j+7],p)
    }
-   ret[n++]=o
+   shortlist[n]=b;ret[n++]=o
   }
   let k=0;
+  order.length=0;
   for(let i=0;i<n;i++){
-   const o=ret[i],b=records[o.userData.drawIndex];
+   const o=ret[i],b=shortlist[i];
    if(b&&coverage>=10&&hidden(b,p))continue;
    if(b?.runs&&!trim(o,b,record&&result,b.waterClip?line:-Infinity))continue;
+   if(b?.block){b.block.slot=k;order.push(b.block)}
    ret[k++]=o
   }
   ret.length=k;
   return ret
+ }
+ // Small opaque boxes use the same unit mesh and world-space shader.
+ // Keep Three r160's exact material/depth/id order (including coplanar
+ // trim). Leave large arrays and mutable bikes in their original slots.
+ const centre=new T.Vector3(),fullView=new T.Frustum(),projectionView=mat4();
+ const byDepth=(a,b)=>a.depth-b.depth||a.o.id-b.o.id;
+ function blockStream(capacity,slots){
+  const size=capacity*slots;
+  const matrix=new T.InstancedInterleavedBuffer(new Float32Array(size*12),12);
+  const tint=new T.InstancedInterleavedBuffer(new Uint8Array(size*4),4);
+  matrix.setUsage(T.DynamicDrawUsage);tint.setUsage(T.DynamicDrawUsage);
+  return {matrix,tint,batches:[]}
+ }
+ // Give each slot its own stable vertex bindings. Its leading object
+ // can change on every turn without rebinding the source VAOs.
+ function blockBatch(source,matrix,tint,base){
+  const g=new T.BufferGeometry();
+  g.index=source.index;g.attributes={...source.attributes};
+  g.attributes.finish=new T.InterleavedBufferAttribute(tint,4,base*4,true);
+  return {geometry:g,matrix:new T.InterleavedBufferAttribute(matrix,12,base*12),
+   sources:[],offsets:[],sizes:[]}
+ }
+ function uploadBlocks(data,first,end){
+  // Preserve writes still pending after a cancelled view or staged draw.
+  const old=data.updateRanges[0];
+  const a=first*data.stride,b=end*data.stride;
+  if(old){
+   const right=max(b,old.start+old.count);
+   old.start=min(old.start,a);old.count=right-old.start
+  }else data.addUpdateRange(a,b-a);
+  data.needsUpdate=true
+ }
+ function joinBlocks(result,cam,currentProjection){
+  if(T.REVISION!=='160'||!viewBoxMaterial.isShaderMaterial||renderer.sortObjects===false||
+     !cam.isPerspectiveCamera||scene.overrideMaterial||order.length<4)return;
+  // The scissored mirror has fewer batches but longer runs. Bound the
+  // two streams together to 7168 transforms and tints (364 KiB).
+  const capacity=result===main?128:256,slots=result===main?32:12;
+  const list=result.ret;
+  const direct=cam.projectionMatrix===currentProjection;
+  const lens=direct?pv:projectionView.multiplyMatrices(cam.projectionMatrix,cam.matrixWorldInverse);
+  const frustum=direct?view:fullView.setFromProjectionMatrix(lens);
+  let count=0;
+  for(let i=0;i<order.length;i++){
+   const block=order[i],o=block.o;
+   if(o.material!==viewBoxMaterial||!o.visible||!o.layers.test(cam.layers))continue;
+   if(o.renderOrder||!block.fixed&&!o.matrixWorld.equals(identity))return;
+   if(!frustum.intersectsSphere(o.boundingSphere))continue;
+   block.depth=centre.copy(o.boundingSphere.center).applyMatrix4(lens).z;
+   order[count++]=block
+  }
+  order.length=count;
+  order.sort(byDepth);
+  let firstDirty=Infinity,endDirty=0;
+  for(let i=0;i<order.length-1&&result.joins<slots;i++){
+   const head=order[i].o;
+   if(!order[i].fixed||head.count>=capacity)continue;
+   let end=i+1,count=head.count;
+   while(end<order.length){
+    const o=order[end].o;
+    if(count+o.count>capacity||!order[end].fixed||o.geometry.index!==head.geometry.index)break;
+    count+=o.count;end++
+   }
+   if(end===i+1)continue;
+   const {matrix,tint,batches}=result.stream??=blockStream(capacity,slots);
+   const slot=result.joins++,base=slot*capacity;
+   const job=batches[slot]??=blockBatch(head.geometry,matrix,tint,base);
+   job.head=head;job.count=count;
+   // A small turn may keep exactly the same runs in the same slots.
+   // Instance views have immutable offsets. A changed start, length or
+   // depth order invalidates both the placement and its matching paint.
+   const {sources,offsets,sizes}=job;
+   let to=base;
+   for(let j=i;j<end;j++){
+    const {o,slot}=order[j],m=o.instanceMatrix,k=j-i;
+    if(sources[k]!==m||offsets[k]!==to||sizes[k]!==o.count){
+     const c=o.geometry.attributes.finish,a=m.offset||0,b=c.offset||0;
+     matrix.array.set(o.count===m.count?m.array:m.array.subarray(a,a+12*o.count),12*to);
+     tint.array.set(o.count===c.count?c.array:c.array.subarray(b,b+4*o.count),4*to);
+     sources[k]=m;offsets[k]=to;sizes[k]=o.count;
+     firstDirty=min(firstDirty,to);endDirty=to+o.count
+    }
+    to+=o.count;
+    if(j!==i)list[slot]=null
+   }
+   sources.length=end-i;
+   i=end-1
+  }
+  if(!result.joins)return;
+  let n=0;
+  for(let i=0;i<list.length;i++)if(list[i])list[n++]=list[i];
+  list.length=n;
+  if(endDirty){
+   uploadBlocks(result.stream.matrix,firstDirty,endDirty);
+   uploadBlocks(result.stream.tint,firstDirty,endDirty)
+  }
+ }
+ // Three updates whole skeletons before it tests visibility. The campus
+ // root is stationary. Defer only invisible groups (or groups with no
+ // visible children) for this draw. Keep all animation ticks and let
+ // Three propagate the current pose on the first visible frame.
+ const sleeping=[],visibleChild=o=>o.visible;
+ function pauseHiddenGroups(){
+  if(!scene.matrixWorldAutoUpdate||scene.matrixAutoUpdate||scene.matrixWorldNeedsUpdate)return;
+  const roots=scene.children;
+  for(let i=0;i<roots.length;i++){
+   const o=roots[i];
+   if(!o.isGroup||!o.matrixWorldAutoUpdate||o.visible&&o.children.some(visibleChild))continue;
+   sleeping.push(o);o.matrixWorldAutoUpdate=false
+  }
  }
  function draw(cam=camera,projection=cam.projectionMatrix){
   const old=staticStage.children;
@@ -417,9 +567,30 @@ const campusSight=(()=>{
     }
     else o.geometry.setDrawRange(starts[i],counts[i])
    }
+   if(!same&&list===ret)joinBlocks(result,cam,projection);
+   for(let i=0;i<result.joins;i++){
+    const job=result.stream.batches[i],o=job.head;
+    job.oldMatrix=o.instanceMatrix;job.oldGeometry=o.geometry;job.oldCount=o.count;
+    o.instanceMatrix=job.matrix;o.geometry=job.geometry;o.count=job.count
+   }
+   for(let i=0;i<result.split;i++){
+    const {obj,groups}=result.gaps[i];
+    obj.geometry.groups=groups;obj.material=splitMaterial
+   }
+   pauseHiddenGroups();
    renderer.render(scene,cam)
   }finally{
+   for(let i=0;i<sleeping.length;i++)sleeping[i].matrixWorldAutoUpdate=true;
+   sleeping.length=0;
    staticStage.children=old;
+   for(let i=0;i<result.joins;i++){
+    const job=result.stream.batches[i],o=job.head;
+    o.instanceMatrix=job.oldMatrix;o.geometry=job.oldGeometry;o.count=job.oldCount
+   }
+   for(let i=0;i<result.split;i++){
+    const {obj,original}=result.gaps[i];
+    obj.geometry.groups=original;obj.material=solidMat
+   }
    for(let i=0;i<trimmed.length;i++){
     const o=trimmed[i];
     if(o.isInstancedMesh){

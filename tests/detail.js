@@ -134,7 +134,9 @@ for(const size of [1024,1536]){
  const sample=core.slice(core.indexOf('function outerHeight('),core.indexOf('function dist2('));
  const grid=file.slice(file.indexOf('function hillsGrid('),file.indexOf('function buildHills('));
  const cast=b=>new Int16Array(b.buffer,b.byteOffset,b.byteLength/2);
- const {pos,idx}=vm.runInNewContext(sample+grid+'\nhillsGrid()',{
+ const T=context.T;
+ const {pos,idx,horizonRange}=vm.runInNewContext(sample+grid+'\n({...hillsGrid(),horizonRange})',{
+  T,atan2:Math.atan2,TAU:2*Math.PI,
   dem,heights:cast(elevation),remotes:cast(Buffer.from(dem.far,'base64')),
   floor:Math.floor,min:Math.min,max:Math.max,abs:Math.abs,
   clamp:(x,l,r)=>Math.max(l,Math.min(r,x)),mix:(a,b,t)=>a+(b-a)*t,
@@ -181,5 +183,38 @@ for(const size of [1024,1536]){
  }
  assert.equal(joins,count);
  assert.ok(Math.abs(area-2*off*(x1-x0+z1-z0+2*off))<.001);
- console.log('远山接合通过。',joins,'个接点，',idx.length/3,'个三角形')
+ console.log('远山接合通过。',joins,'个接点，',idx.length/3,'个三角形');
+ // A rejection must put all three original vertices outside the same
+ // clip plane. Check arbitrary directions and the seam without using bins.
+ const g=new T.BufferGeometry().setAttribute('position',new T.Float32BufferAttribute(pos,3)).setIndex(idx);
+ const select=horizonRange(g),ids=g.index.array,n=idx.length;
+ assert.deepEqual(ids.subarray(n),ids.subarray(0,n));
+ const key=(a,i)=>(a[i]*N+a[i+1])*N+a[i+2];
+ const faces=new Set();
+ for(let i=0;i<n;i+=3)faces.add(key(idx,i));
+ for(let i=0;i<n;i+=3)assert(faces.delete(key(ids,i)));
+ assert.equal(faces.size,0);
+ const cam=new T.PerspectiveCamera(65,1,.18,5200),pv=new T.Matrix4();
+ const codes=new Uint8Array(N),v=new T.Vector4();
+ let wrapped=0,drawn=0,views=0;
+ for(const [x,y,z,aspect,tilt] of [[0,51,0,1.78,0],[-364,-8,-338,2.16,.3],
+     [-1223,36,592,.44,-.2],[739,208,-1167,3.4,0],[-312,1184,-293,1,-1.45],[3,30,25,1.6,1.48]]){
+  cam.position.set(x,y,z);cam.aspect=aspect;cam.updateProjectionMatrix();
+  for(let j=0;j<24;j++){
+   cam.rotation.set(tilt,j*Math.PI/12,0,'YXZ');cam.updateMatrixWorld();
+   select(cam);
+   const {start,count}=g.drawRange;
+   assert(count>=0&&start>=0&&count<=n&&start+count<=ids.length&&!(start%3||count%3));
+   wrapped+=start+count>n;drawn+=count;views++;
+   pv.multiplyMatrices(cam.projectionMatrix,cam.matrixWorldInverse);
+   for(let i=0;i<N;i++){
+    const {x,y,z,w}=v.fromBufferAttribute(g.attributes.position,i).setW(1).applyMatrix4(pv);
+    codes[i]=(x< -w)|((x>w)<<1)|((y< -w)<<2)|((y>w)<<3)|((z< -w)<<4)|((z>w)<<5)
+   }
+   for(let i=start+count;i<start+n;i+=3)
+    assert(codes[ids[i]]&codes[ids[i+1]]&codes[ids[i+2]],'Visible hill omitted')
+  }
+ }
+ assert(wrapped>0&&drawn<views*n*.6);
+ console.log('远山视锥通过。',views,'个视角，平均提交',Math.round(drawn/(views*3)),'个三角形')
 }

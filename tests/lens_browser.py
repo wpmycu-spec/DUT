@@ -61,9 +61,17 @@ EXERCISE = r"""
   return {count,darkest,outside,lit}
  }
  const measured=[];let firstTextures;
+ const resolve=gl.blitFramebuffer,copy=renderer.copyFramebufferToTexture;
+ const masks=[];let copies=0;
+ gl.blitFramebuffer=function(...args){masks.push(args[8]);return resolve.apply(this,args)};
+ renderer.copyFramebufferToTexture=function(...args){copies++;return copy.apply(this,args)};
  for(const [w,h,near] of [[320,180,.18],[181,259,.08],[320,180,.18]]){
   view(w,h,near);
-  const before=image(false),after=image();
+  const before=image(false);
+  masks.length=copies=0;
+  const after=image();
+  check(copies===0&&masks.length===1&&masks[0]===(gl.DEPTH_BUFFER_BIT|gl.COLOR_BUFFER_BIT),
+    'expected one colour/depth resolve '+JSON.stringify({masks,copies}));
   check(campusLens.active,'missing optical pass');
   const d=delta(before,after,w,h);
   check(d.count>h&&d.darkest>=7&&d.darkest<100&&d.outside<=1&&d.lit===0,JSON.stringify(d));
@@ -236,6 +244,23 @@ EXERCISE = r"""
  visualOptions.conserve=false;quality=0;image();check(!campusLens.active,'light lens');
  quality=2;visualOptions.lens=false;image();check(!campusLens.active,'preference ignored');
  visualOptions.lens=true;
+ // Emulate a default colour format incompatible with a combined blit.
+ // Retrying depth alone must preserve the image and remember this driver.
+ const combined=image();
+ image(false);
+ const blit=gl.blitFramebuffer,error=gl.getError;
+ let rejected=0,signal=false;
+ gl.blitFramebuffer=function(...args){
+  if(args[8]&gl.COLOR_BUFFER_BIT){rejected++;signal=true;return}
+  return blit.apply(this,args)
+ };
+ gl.getError=function(){if(signal){signal=false;return gl.INVALID_OPERATION}return error.call(this)};
+ masks.length=copies=0;
+ const separate=image(),separateNext=image();
+ gl.getError=error;gl.blitFramebuffer=resolve;renderer.copyFramebufferToTexture=copy;
+ check(rejected===1&&copies===2&&masks.length===2&&masks.every(m=>m===gl.DEPTH_BUFFER_BIT),
+  'separate colour retry '+JSON.stringify({rejected,copies,masks}));
+ check(combined.every((v,i)=>v===separate[i]&&v===separateNext[i]),'separate resolve differs from combined');
  const expected=image(false);
  const original=gl.blitFramebuffer;let attempts=0;
  gl.blitFramebuffer=()=>{attempts++;throw Error('unsupported format')};
@@ -246,8 +271,6 @@ EXERCISE = r"""
 
 
 def run():
-    shader = (ROOT / 'src/shading.js').read_text()
-    bind = shader[shader.index('function bindShadowTarget'):shader.index('function makeShadowTarget')]
     optics = (ROOT / 'src/optics.js').read_text()
     with sync_playwright() as pw:
         browser = view.launch(pw, 'soft')
@@ -258,7 +281,7 @@ def run():
             page.on('console', lambda m: errors.append(m.text) if m.type == 'error' else None)
             page.add_script_tag(path=ROOT / 'assets/three.min.js')
             for aa in (False, True):
-                result = page.evaluate('aa=>{' + SETUP + bind + optics + EXERCISE + '}', aa)
+                result = page.evaluate('aa=>{' + SETUP + optics + EXERCISE + '}', aa)
                 print('PASS', 'AA' if aa else 'no AA', result, flush=True)
             assert not errors, errors
         finally:
