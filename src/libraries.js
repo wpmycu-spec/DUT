@@ -3468,7 +3468,7 @@ function* libraryCourts(B) {
       }
       const y=f.g(u,v);
       courtClump(f,u,y+.546,v,.77,.806,.697,'#36532c','evergreen','juniper');
-      courtClump(f,u-.61,y+.24,v+.22,.57,.43,.479,'#b7b4aa','granite');
+      f.oval(u-.61,f.g(u-.61,v+.22)+.24,v+.22,.57,.43,.479,'#b7b4aa','granite');
     }
     for(let i=0;i<8;i++){
       const x=2.21+2.75*i,z=11.46,q=f.frame(x,z,0,f.g(x,z));
