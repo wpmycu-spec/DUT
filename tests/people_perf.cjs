@@ -44,37 +44,54 @@ function bytes(parent){
   });
   return [...unique].reduce((s,a)=>s+a.byteLength,0);
 }
-const projection=new T.Matrix4(),frustum=new T.Frustum(),seen=new Set(),sent=new WeakMap();
+const projection=new T.Matrix4(),frustum=new T.Frustum(),seen=new Set();
+// Only a new buffer version triggers a transfer. One frame can reuse
+// the same attributes for multiple passes or for several instances.
+const uploaded=new WeakMap();
+function visibleIndices(g){
+  const total=g.index?.count??g.attributes.position.count;
+  return Math.max(0,Math.min(total-g.drawRange.start,g.drawRange.count));
+}
 // Mirror Three.js main-pass visibility for these single-material meshes.
 // Compute matrices but do not issue GPU commands or simulate a shader.
 function count(root,camera){
   frustum.setFromProjectionMatrix(projection.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse));
   root.updateMatrixWorld(true);
   seen.clear();
-  let calls=0,tri=0,rigs=0,upload=0;
+  let calls=0,tri=0,rigs=0,upload=0,boneUpload=0;
   root.traverseVisible(o=>{
     if(!o.isMesh||!o.layers.test(camera.layers)||!o.material.visible)return;
     if(o.frustumCulled&&!frustum.intersectsObject(o))return;
     const g=o.geometry,n=o.isInstancedMesh?o.count:1;
     if(!n)return;
-    tri+=n*Math.min(g.index?.count||g.attributes.position.count,g.drawRange.count)/3;
+    tri+=n*visibleIndices(g)/3;
     calls++;
-    // Match WebGLAttributes. An unchanged buffer retains its version,
-    // and a submitted range is consumed before the following frame.
-    if(o.isInstancedMesh){
-      for(const a of [o.instanceMatrix,o.instanceColor,g.attributes.motion]){
-        if(!a?.version||sent.get(a)===a.version)continue;
-        sent.set(a,a.version);
-        const changed=a.updateRanges?.length?a.updateRanges.reduce((v,r)=>v+r.count,0):a.array.length;
-        upload+=changed*a.array.BYTES_PER_ELEMENT;
-        a.clearUpdateRanges?.();
-      }
+    // Count changed attribute ranges independently of bone textures.
+    // As in Three, only consume ranges on meshes reaching the renderer.
+    // Do not include the initial allocation of static model data.
+    const a=g.attributes;
+    for(const buffer of [o.instanceMatrix,o.instanceColor,a.motion,a.position,a.normal,a.color,a.campusPart,a.directSun,g.index]){
+      if(!buffer?.version||uploaded.get(buffer)===buffer.version)continue;
+      uploaded.set(buffer,buffer.version);
+      const ranges=buffer.updateRanges;
+      const changed=ranges?.length?ranges.reduce((v,r)=>v+r.count,0):buffer.array.length;
+      upload+=changed*buffer.array.BYTES_PER_ELEMENT;
+      buffer.clearUpdateRanges?.();
     }
     if(o.skeleton&&!seen.has(o.skeleton)){
-      seen.add(o.skeleton);o.skeleton.update();rigs++;
+      const skeleton=o.skeleton;
+      seen.add(skeleton);skeleton.update();rigs++;
+      // r160 allocates the texture on first use. The body and its
+      // accessories share one texture and upload it once per new pose.
+      if(!skeleton.boneTexture)skeleton.computeBoneTexture();
+      const tex=skeleton.boneTexture;
+      if(uploaded.get(tex)!==tex.version){
+        uploaded.set(tex,tex.version);
+        boneUpload+=tex.image.data.byteLength;
+      }
     }
   });
-  return {calls,tri,rigs,upload};
+  return {calls,tri,rigs,upload,boneUpload};
 }
 function scenario(n,q,saver=false,back=false,west=false){
   const mode={kind:''},options={conserve:saver,reflections:q>0};
@@ -90,7 +107,7 @@ function scenario(n,q,saver=false,back=false,west=false){
     look:(i*542657+92575)&0x7fffff,extra:i%4,
     action:['wave','run','bike','heart','walk','bike','run','idle'][i%8]
   }));
-  const dt=1/30,stats=roots.map(()=>({calls:0,tri:0,rigs:0,upload:0,cpu:[],wall:[]}));
+  const dt=1/30,stats=roots.map(()=>({calls:0,tri:0,rigs:0,upload:0,boneUpload:0,cpu:[],wall:[]}));
   // The game has already drawn the campus when peers start arriving.
   for(const tick of jobs[0])tick(40,dt,ctx);
   let initial;
@@ -116,7 +133,7 @@ function scenario(n,q,saver=false,back=false,west=false){
       if(k===-12&&i===0)initial=round(cpu);
       if(k<0)continue;
       const m=stats[i];
-      m.cpu.push(cpu);m.wall.push(performance.now()-w);m.calls+=mesh.calls;m.tri+=mesh.tri;m.rigs+=mesh.rigs;m.upload+=mesh.upload;
+      m.cpu.push(cpu);m.wall.push(performance.now()-w);m.calls+=mesh.calls;m.tri+=mesh.tri;m.rigs+=mesh.rigs;m.upload+=mesh.upload;m.boneUpload+=mesh.boneUpload;
     }
     assert.equal(B.traffic.players.length,n);
     for(const p of people)assert(Number.isFinite(a.top(p.id)));
@@ -128,7 +145,7 @@ function scenario(n,q,saver=false,back=false,west=false){
       r.traverseVisible(m=>{
         if(!m.isMesh)return;
         const n=m.isInstancedMesh?m.count:1,g=m.geometry;
-        dict[m.name]=(dict[m.name]||0)+n*(g.index?.count||g.attributes.position.count)/3;
+        dict[m.name]=(dict[m.name]||0)+n*visibleIndices(g)/3;
       });
       console.log(r.name,JSON.stringify(dict));
     }
@@ -138,7 +155,8 @@ function scenario(n,q,saver=false,back=false,west=false){
     rec[['avatars','life','cars'][i]]={
       calls:round(m.calls/frames),tri:Math.round(m.tri/frames),rigs:round(m.rigs/frames),
       cpu:round(m.cpu.reduce((a,v)=>a+v,0)/frames),wallMedian:round(timings[frames>>1]),
-      MiB:round(bytes(roots[i])/1048576),upload:Math.round(m.upload/frames)
+      wallP95:round(timings[Math.ceil(frames*.95)-1]),
+      MiB:round(bytes(roots[i])/1048576),upload:Math.round(m.upload/frames),boneUpload:Math.round(m.boneUpload/frames)
     };
   }
   // A second camera must keep seeing people outside the primary frustum.

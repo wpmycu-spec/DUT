@@ -537,7 +537,11 @@ function arrivals(){
   Function('THREE','visualOptions','B',source+'\n buildLife(B);')(T,{},b);
   const instances=name=>{
     const mesh=b.scene.getObjectByName(name);
-    return Array.from({length:mesh.count},(_,i)=>mesh.instanceMatrix.array.subarray(16*i,16*i+16));
+    return Array.from({length:mesh.count},(_,i)=>{
+      const matrix=new T.Matrix4();
+      mesh.getMatrixAt(i,matrix);
+      return matrix.elements;
+    });
   };
   const extent=(m,k)=>Math.hypot(m[k],m[k+1],m[k+2]);
   const submitted=new Map();
@@ -560,8 +564,14 @@ function arrivals(){
       }
       submitted.set(a,record);
       assert.deepEqual(record.data.subarray(0,o.count*3),a.array.subarray(0,o.count*3));
-      const m=o.instanceMatrix.array;
-      for(let k=0;k<o.count*16;k+=16)assert(m[k+3]===0&&m[k+7]===0&&m[k+11]===0&&m[k+15]===1)
+      // Packed rows carry the grid cell and sentinel until decoded.
+      // Both encodings must yield an affine transform for every slot.
+      const matrix=new T.Matrix4(),m=matrix.elements;
+      for(let j=0;j<o.count;j++){
+        if(o.packed)assert.equal(o.instanceMatrix.array[16*j+15],-1);
+        o.getMatrixAt(j,matrix);
+        assert(m[3]===0&&m[7]===0&&m[11]===0&&m[15]===1);
+      }
     });
     const faces=instances('陶土面颊').filter(m=>extent(m,4)>.215);
     assert(faces.length>=2);

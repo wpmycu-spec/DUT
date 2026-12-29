@@ -6,7 +6,8 @@ const {readFileSync}=require('node:fs'),{join}=require('node:path');
 const root=join(__dirname,'..'),T=require(join(root,'assets','three.min.js'));
 const source=['student_mesh','avatar'].map(name=>readFileSync(join(root,'src',name+'.js'),'utf8')).join('\n');
 const loan={electric:false,blue:false};
-const {buildAvatars,studentDyes,studentHead}=Function('THREE','activeCycle',source+'\nreturn {buildAvatars,studentDyes,studentHead}')(T,loan);
+const {buildAvatars,studentDyes,studentHead,packWardrobe,unpackWardrobe,decodeStyle}=
+  Function('THREE','activeCycle',source+'\nreturn {buildAvatars,studentDyes,studentHead,packWardrobe,unpackWardrobe,decodeStyle}')(T,loan);
 const actor={id:'self',x:0,y:0,z:0,room:'',yaw:.18,look:0,color:0,extra:0,action:'idle'};
 
 function collars(){
@@ -324,7 +325,6 @@ function classmates(){
 classmates();
 
 function wardrobeCodes(){
-  const {packWardrobe,unpackWardrobe,decodeStyle}=Function(source+'\nreturn {packWardrobe,unpackWardrobe,decodeStyle}')();
   // Round glasses alone have two equivalent legacy representations.
   // Neither pair may change its appearance on opening an old save.
   const used=new Set();
@@ -415,6 +415,87 @@ function wardrobeCodes(){
 }
 wardrobeCodes();
 
+// Change from a long gown to a sailor skirt on the same rig. Check
+// that the trailing pleats land on the seat while the front of the
+// skirt still clears the knees, even at the extremes of stature.
+function seatedCloth(){
+  const v=new T.Vector3();
+  let cases=0;
+  for(const lod of [0,1,2]){
+    const crew=buildAvatars({},null,true,lod);
+    for(const h of [0,7])for(const outfit of [5,3,1]){
+      const look=1|(h<<10)|(outfit<<13)|(1<<16),summer=outfit===1;
+      const person={...actor,...packWardrobe({look,extra:0,summer}),action:'sit',weight:1};
+      for(let i=0;i<45;i++)crew.update([person],i/60,1/60);
+      crew.root.updateMatrixWorld(true);
+      const body=crew.actor(person.id).getObjectByName('body'),rig=body.skeleton;
+      rig.update();
+      const toBody=rig.getBoneByName('衣身').matrixWorld.clone().invert().multiply(body.matrixWorld);
+      const hem=rig.bones.indexOf(rig.getBoneByName('裙摆'));
+      const {skinIndex,position}=body.geometry.attributes;
+      let front=-Infinity,back=Infinity,frontY,backY;
+      for(let i=0;i<position.count;i++){
+        if(skinIndex.getX(i)!==hem||position.getY(i)>-.208)continue;
+        body.getVertexPosition(i,v).applyMatrix4(toBody);
+        if(v.z>front){front=v.z;frontY=v.y}
+        if(v.z<back){back=v.z;backY=v.y}
+      }
+      const label='outfit '+outfit+', height '+h+', LOD '+lod;
+      assert(back<-.06&&backY>-.16&&backY<-.03,'misplaced back pleats: '+label);
+      if(summer){
+        assert(front>.23&&front<.34&&frontY>.014&&frontY<.073,'folded lap: '+label);
+        const band=rig.getBoneByName('袍腰');
+        assert(band.quaternion.w===1&&band.scale.z===1,'stale gown transform: '+label);
+      }else assert(front>.34&&front<.48&&frontY<0,'gown overhang: '+label);
+      cases++;
+    }
+  }
+  console.log(cases,'seated skirt and gown fits');
+}
+seatedCloth();
+
+// Sample a complete turn of the crank. Project each raised knee
+// forward onto the skinned gown, including its coarser silhouettes.
+function pedalClearance(){
+  const ray=new T.Ray(new T.Vector3(),new T.Vector3(0,0,1)),hit=new T.Vector3();
+  let samples=0;
+  for(const lod of [0,1,2])for(const outfit of [3,5]){
+    const crew=buildAvatars({},null,true,lod);
+    const p={...actor,yaw:0,action:'bike',look:1|(outfit<<13)|(1<<16)};
+    const points=[];
+    let least=Infinity,count=0;
+    for(let j=0;j<44;j++){
+      p.z+=4.83/32;
+      crew.update([p],j/30,1/30);
+      if(j<12)continue;
+      crew.root.updateMatrixWorld(true);
+      const mesh=crew.actor(p.id).getObjectByName('body'),rig=mesh.skeleton;
+      rig.update();
+      const g=mesh.geometry,indices=g.index.array,joints=g.attributes.skinIndex;
+      const hem=rig.bones.indexOf(rig.getBoneByName('裙摆'));
+      for(let i=0;i<joints.count;i++){
+        if(joints.getX(i)===hem)mesh.getVertexPosition(i,points[i]??=new T.Vector3()).applyMatrix4(mesh.matrixWorld);
+      }
+      for(const side of [-1,1]){
+        rig.getBoneByName('小腿'+side).getWorldPosition(ray.origin);
+        if(ray.origin.y<.71)continue;
+        let front=-Infinity;
+        for(let i=0;i<indices.length;i+=3){
+          const a=points[indices[i]],b=points[indices[i+1]],c=points[indices[i+2]];
+          if(a&&b&&c&&ray.intersectTriangle(a,b,c,false,hit))front=Math.max(front,hit.z);
+        }
+        least=Math.min(least,front-ray.origin.z);
+        count++;
+      }
+    }
+    // The joint sits roughly 5 cm behind the front of the kneecap.
+    assert(count>0&&least>.06,'exposed knee in outfit '+outfit+', LOD '+lod);
+    samples+=count;
+  }
+  console.log(samples,'raised knees covered by the riding gown');
+}
+pedalClearance();
+
 // A sharp elbow or knee can turn an inside ring back through its neighbour.
 // Measure the actually posed skin, including stretched IK and wrist roll.
 function foldedLimbs(){
@@ -448,8 +529,10 @@ function foldedLimbs(){
         rig.update();
         for(const [joint,start] of first){
           axis.set(0,1,0).transformDirection(joint.matrixWorld);
-          // Include the rigid border on each end of the blended rings.
-          const knee=joint.name.startsWith('膝盖'),rings=knee?11:7,n=knee&&outfit===4?12:10;
+          // Include both rigid borders of the fifteen knee or seven
+          // elbow rings. Skin and twill have different cross sections.
+          const knee=joint.name.startsWith('膝盖'),rings=knee?15:7;
+          const n=knee?(outfit===4?12:16):12;
           for(let j=start-n;j<start+rings*n;j++){
             mesh.getVertexPosition(j,lo).applyMatrix4(mesh.matrixWorld);
             mesh.getVertexPosition(j+n,hi).applyMatrix4(mesh.matrixWorld);
