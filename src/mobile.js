@@ -56,6 +56,8 @@ const mobileHUD=(()=>{
   if(key&&touched)taskTimer=setTimeout(()=>hud.classList.remove('task-peek'),4100)
  }
  function sync(){
+  if(touched&&hud.style.getPropertyValue('--thumb-scale')!==String(profile.thumbScale))
+   hud.style.setProperty('--thumb-scale',profile.thumbScale);
   if(!touched||displayOff){close();hud.classList.remove('at-rest')}
   if(touched!==touchMode){
    touchMode=touched;

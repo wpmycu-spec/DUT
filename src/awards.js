@@ -11,14 +11,22 @@ const extraControls={
  keyTurn:['键盘转头速度',.35,2.25,.05,'×'],
  verticalSense:['上下视角速度',.35,2.3,.05,'×'],bikeTurn:['骑车转向速度',.55,1.8,.05,'×'],
  flightSpeed:['飞行速度',.25,1.75,.05,'×'],orbitDistance:['第三人称镜头距离',.65,1.55,.05,'×'],
- deadZone:['摇杆中心死区',.025,.305,.01,'%']
+ deadZone:['摇杆中心死区',.025,.305,.01,'%'],thumbScale:['摇杆与动作键',.8,1.15,.05,'%']
 };
-function firstSave(){
+// This is a bundle of ordinary preferences, not another renderer tier.
+// Keep fine geometry and lettering. Spend less on pixels, shadows, the lake
+// and distant crowds. A phone browser may omit its CPU or memory hints.
+const phoneHD={quality:2,frames:60,scale:.94,autoQuality:true,goalFPS:0,shadowLimit:2048,reflectionLimit:15,
+ shadows:true,reflections:true,meadows:true,crowd:.75,distance:1};
+const defaultPhoneHD=matchMedia('(pointer:coarse)').matches&&!matchMedia('(any-pointer:fine)').matches&&
+ min(screen.width,screen.height)<600&&!tinyDevice&&textureTier>0&&maxTex>=8192;
+function firstSave(fresh=true){
  return {version:2,bindings:{},name:'',color:0,extra:0,badge:'',enrolled:false,opened:false,arrived:false,fullRide:false,third:false,
   fov:64,frames:0,goalFPS:0,shadowLimit:0,reflectionLimit:0,scale:1,crowd:1,distance:1,subtitleSize:1,touchSensitivity:1.14,volWorld:86,volVoice:90,volMusic:70,volFX:91,
-  keyTurn:1,verticalSense:1,bikeTurn:1,flightSpeed:1,orbitDistance:1,deadZone:.085,
+  keyTurn:1,verticalSense:1,bikeTurn:1,flightSpeed:1,orbitDistance:1,deadZone:.085,thumbScale:1,
   lens:true,shadows:true,reflections:true,meadows:true,chatBanners:true,dynamicLook:true,rawLook:false,showReticle:true,boolLeft:false,showLandmarks:true,
   quality:defaultQuality,sensitivity:.55,autoQuality:true,invert:false,audio:true,walkMusic:true,still:matchMedia('(prefers-reduced-motion: reduce)').matches,
+  ...(fresh&&defaultPhoneHD?phoneHD:{}),
   immersive:false,showCompass:true,showTags:true,showTips:true,statsView:false,subtitles:true,
   season:3,period:2,weather:'auto',weatherPhase:0,skyTime:'auto',skyHour:18.62,autoSeason:true,
   kp:0,walked:0,cycled:0,term:1,plan:{papers:[],date:'',legacy:false},
@@ -37,7 +45,8 @@ function calendarDate(){
 }
 function cleanProgress(d){
  if(!d||d.version!==2||typeof d!=='object'||Array.isArray(d))throw Error('请使用《云游大工》导出的存档文件');
- const p=firstSave(),num=(n,k)=>Number.isFinite(n)?clamp(n,0,k):0;
+ // Even a partial old save should keep its original fallbacks on import.
+ const p=firstSave(false),num=(n,k)=>Number.isFinite(n)?clamp(n,0,k):0;
  function list(items,n=120){return Array.isArray(items)?items.slice(0,n):[]}
  function smallIDs(items,limit){return [...new Set(list(items,limit).filter(x=>Number.isInteger(x)&&x>=0&&x<limit))]}
  p.bindings=checkedBinds(d.bindings);

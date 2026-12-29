@@ -564,3 +564,23 @@ function lookAround(dx,dy){
  walker.yaw-=dx*sense*zoom;
  walker.pitch=clamp(walker.pitch+dy*sense*zoom*(profile.invert&&!touch?-1:1),-1.36,1.39)
 }
+// Android can deliver several samples together, then none on the following
+// display tick. Move on the first sample. Combine later samples per drawn
+// frame, without a separate rAF callback or another scene submission.
+function panWalk(view,dx,dy){
+ if(!dx&&!dy)return;
+ view.movedAt=performance.now();
+ if(!view.started){
+  view.started=true;view.dx=view.dy=0;lookAround(-dx,-dy);return
+ }
+ view.dx+=dx;view.dy+=dy;view.fresh=true
+}
+function stepWalkPan(view,dt=0){
+ if(!view.dx&&!view.dy)return;
+ const dx=view.dx,dy=view.dy,reach=max(abs(dx),abs(dy));
+ // Bridge one missing sample at most. Limit the unapplied distance in CSS
+ // pixels. On a slow frame, a stop or release, consume it all immediately.
+ const keep=view.fresh&&dt>0&&dt<.032&&reach>.15?min(.45,exp(-dt/.012),4/reach):0;
+ view.dx=dx*keep;view.dy=dy*keep;view.fresh=false;
+ lookAround(view.dx-dx,view.dy-dy)
+}
