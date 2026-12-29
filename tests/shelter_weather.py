@@ -103,6 +103,20 @@ window.weatherProbe=()=>{
   stable['threshold'+sign]=[-2,-1,0,1,2].map(z=>energy(portal(z),portal(-6)));
  }
  const peak=Object.fromEntries(Object.entries(cases).map(([k,[eye,inP,outP]])=>[k,[energy(eye,inP),energy(eye,outP)]]));
+ // One live lamp is well away from the flake. The next slot still holds
+ // its last position after fading out. It must contribute nothing until
+ // its light actually rises, irrespective of the first lamp's brightness.
+ const sites=uniforms.uLampSite.value,tones=uniforms.uLampTone.value;
+ const saved=[...sites,...tones].map(v=>v.clone());
+ const [eye,,outP]=cases.doors,lit=()=>energy(eye,outP);
+ setU('uNight',1);night=1;
+ for(const tone of tones)tone.set(0,0,0,0);
+ const unlit=lit();
+ sites[0].set(500,500,500,1);tones[0].x=.53;
+ sites[1].set(outP[0],outP[1]+1,outP[2],1);
+ const lamps=[0,.08,.16,.24,.32].map(t=>{tones[1].x=t;return lit()});
+ [...sites,...tones].forEach((v,i)=>v.copy(saved[i]));
+ setU('uNight',0);night=0;
  const fade=[21,23,25,27,29,31,33].map(y=>{
   const p=new T.Vector3(0,y+terrain(0,0),0);
   return driftVisible(p)?uniforms.uDriftClip.value.w:0;
@@ -117,7 +131,7 @@ window.weatherProbe=()=>{
  const wet=Object.fromEntries(Object.entries(cases).map(([k,[eye,inP,outP]])=>[k,[energy(eye,inP),energy(eye,outP)]]));
  const err=renderer.getContext().getError();
  renderer.setRenderTarget(null);rt.dispose();point.geometry.dispose();
- return {peak,wet,stable,fade,fireflies,err};
+ return {peak,wet,stable,fade,fireflies,unlit,lamps,err};
 };
 
 window.cycleProbe=()=>{
@@ -259,6 +273,10 @@ def main():
                 assert inner == 0 and outer > 4, (name, inner, outer)
             for name, samples in report['stable'].items():
                 assert min(samples) > 70 and max(samples) - min(samples) <= 8, (name, samples)
+            lamps = report['lamps']
+            assert lamps[0] == report['unlit'] and lamps[-1] > lamps[0] + 20, lamps
+            assert all(a < b for a, b in zip(lamps, lamps[1:])), lamps
+            print('PASS snow with a fading lamp', lamps)
             for values in (report['fade'][::-1], report['fireflies']):
                 assert values[0] == 0 and values[-1] == 1, values
                 assert all(a < b for a, b in zip(values, values[1:])), values

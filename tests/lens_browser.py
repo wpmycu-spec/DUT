@@ -22,6 +22,7 @@ const wall=new T.Mesh(new T.PlaneGeometry(25,20),material);
 const box=new T.Mesh(new T.BoxGeometry(1.25,1.65,.32),material);
 wall.position.z=-4;box.position.z=-3.84;scene.add(wall,box);
 const tinyDevice=false,visualOptions={shadows:true,lens:true};
+const porchLights={lanterns:[]},campusWeather={fade:.8};
 let quality=2,season=1,night=0,indoor='';
 const uniform=value=>({value});
 const shadow=new T.DataTexture(new Uint8Array(16),2,2);shadow.needsUpdate=true;
@@ -138,6 +139,53 @@ EXERCISE = r"""
  check(!jumps,'lens boundary '+JSON.stringify({peak,jumps}));
  wall.material.dispose();wall.material=material;box.visible=true;
  uniforms.uWeather.value.y=1;uniforms.uSun.value.set(0,1,0);
+ // One amber lamp against a uniform wall. No bright material or sprite
+ // is present. A nearer occluder only covers the left half of the pool.
+ night=1;season=3;uniforms.uWeather.value.set(0,0,1,0);
+ box.position.set(-.625,0,-2.6);
+ const lamp={x:0,y:1.31,z:-5,r:1.1,width:1.31,rank:0};
+ const dark=image(),draws=renderer.info.render.calls;
+ porchLights.lanterns.push(lamp);
+ const warm=image();
+ check(renderer.info.render.calls===draws&&renderer.info.memory.textures===firstTextures,'extra lighting pass or target');
+ let red=0,green=0,blue=0,leak=0,area=0;
+ for(let y=0;y<180;y++)for(let x=0;x<320;x++){
+  const i=4*(y*320+x),d=warm[i]-dark[i];
+  if(x>104&&x<156&&y>45&&y<135)leak=max(leak,abs(d));
+  if(x>161&&d>=3){
+   area++;red+=d;green+=warm[i+1]-dark[i+1];blue+=warm[i+2]-dark[i+2]
+  }
+ }
+ const pool={red,green,blue,leak,area};
+ check(leak<=1&&area>600&&red>1.4*green&&green>1.5*blue&&blue>0,'lantern '+JSON.stringify(pool));
+ const again=image();
+ check(warm.every((v,i)=>again[i]===v),'lamp shimmer');
+ wall.position.z=-2;
+ const behind=image();
+ porchLights.lanterns.length=0;
+ check(image().every((v,i)=>behind[i]===v),'scattering through wall');
+ // Pan without moving the source. The centroid should follow the
+ // projected fixture, including on the oblique rays near the edge.
+ wall.position.z=-11;box.visible=false;
+ const shifts=[];
+ for(const angle of [-.43,0,.43]){
+  camera.rotation.y=angle;
+  const before=image();
+  porchLights.lanterns.push(lamp);
+  const after=image();
+  porchLights.lanterns.length=0;
+  let weight=0,sum=0;
+  for(let i=0;i<after.length;i+=4){
+   const d=max(0,after[i]-before[i]);
+   weight+=d;sum+=d*(i/4%320+.5)
+  }
+  const expected=(V3(0,0,lamp.z).project(camera).x+1)*160;
+  shifts.push(sum/weight-expected)
+ }
+ check(shifts.every(d=>abs(d)<4),'lamp drift '+JSON.stringify(shifts));
+ pool.shifts=shifts;
+ camera.rotation.y=0;box.visible=true;box.position.set(0,0,-3.84);
+ night=0;season=1;uniforms.uWeather.value.set(0,1,0,0);
  quality=1;image();check(renderer.info.memory.textures<firstTextures,'fine targets retained');
  quality=2;image();check(renderer.info.memory.textures===firstTextures,'tier switch leak');
  visualOptions.conserve=true;image();check(!campusLens.active,'economy lens');
@@ -149,7 +197,7 @@ EXERCISE = r"""
  gl.blitFramebuffer=()=>{attempts++;throw Error('unsupported format')};
  const fallback=image();gl.blitFramebuffer=original;image();
  check(attempts===1&&campusLens.active&&fallback.every((v,i)=>v===expected[i]),'colour fallback');
- return {samples:gl.getParameter(gl.SAMPLES),measured,motion,rays,far,edge:{peak,jumps}};
+ return {samples:gl.getParameter(gl.SAMPLES),measured,motion,rays,far,edge:{peak,jumps},pool};
 """
 
 

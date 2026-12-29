@@ -75,18 +75,22 @@ const porchLights=(()=>{
  const streaks=reg('uRoadLight',Array.from({length:8},()=>new T.Vector4())).value;
  const amber=reg('uRoadTint',Array.from({length:8},()=>new T.Vector4())).value;
  const high=[],look=V3();
- const close=[];
- let cx=1e5,cz=1e5;
+ const close=[],lanterns=[];
+ let cx=1e5,cz=1e5,hasLanterns=false;
  function gather(p){
-  cx=p.x;cz=p.z;close.length=high.length=0;
+  hasLanterns=quality===2;
+  cx=p.x;cz=p.z;close.length=high.length=lanterns.length=0;
   for(const g of glows){
    const x=g[0],z=g[2];
    const distance=dist2(cx,cz,x,z);
    if(distance>90*90)continue;
    const y=g[1],h=y-terrain(x,z),r=g[3];
-   if(h>2.2&&h<13.5&&r>1.14){
+   if(h>2.2&&h<13.5&&(r>1.14||hasLanterns&&r>.68)){
     const colour=rgb(g[4]);
-    high.push({x,z,h,r,colour,weight:0})
+    if(r>1.14)high.push({x,z,h,r,colour,weight:0});
+    // Keep the smaller amber lamps over the doors for the lens too.
+    // The wet road and the diffuse receiver keep their own selections.
+    if(hasLanterns&&colour[0]>colour[2])lanterns.push({x,y,z,r:min(1.55,r),width:min(h*.339,.73+r*.761),rank:0})
    }
    if(distance>35*35)continue;
    if(h<.04||h>12.6||!Number.isFinite(x+y+z+r))continue;
@@ -129,7 +133,7 @@ const porchLights=(()=>{
    if(amber[0].w)for(const t of amber)t.w=0;
    return
   }
-  if(dist2(cx,cz,p.x,p.z)>8*8)gather(p);
+  if(dist2(cx,cz,p.x,p.z)>8*8||quality===2&&!hasLanterns)gather(p);
   reflections(p);
   for(const a of close)a.rank=sqrt(dist2(a.x,a.z,p.x,p.z)+(p.y-a.y)**2)+a.cost;
   close.sort((a,b)=>a.rank-b.rank);
@@ -144,7 +148,7 @@ const porchLights=(()=>{
    tones[i].set(k*a.tint[0],k*a.tint[1],k*a.tint[2],smooth((a.h-.67)/1.5))
   }
  }
- return {update}
+ return {update,lanterns}
 })();
 // Subtract the eye before rotating into its basis. Multiplying projection
 // and view first loses the distinction between a pane and its backing when

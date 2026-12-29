@@ -4,6 +4,7 @@
 const campusLens=(()=>{
  const supported=!!(renderer.capabilities.isWebGL2&&renderer.copyFramebufferToTexture&&T.FramebufferTexture);
  const origin=new T.Vector2(),sunRay=V3();
+ const lampLimit=6;
  let state=null,unavailable=false,depthUnavailable=false;
  const vertex=`
   precision highp float;
@@ -34,6 +35,10 @@ const campusLens=(()=>{
   uniform highp sampler2D shade;
   uniform mat4 eyeToSun;
   uniform vec4 toLight;
+  uniform mat3 toWorld;
+  uniform int lampCount;
+  uniform vec4 lamp[${lampLimit}];
+  uniform vec2 strength[${lampLimit}];
   vec3 direction(vec2 uv){return vec3((uv*2.-1.)*frustum.xy,-1.);}
   vec3 point(vec2 uv){return direction(uv)*distanceAt(uv);}
   vec3 tangent(vec3 p,vec2 q,vec2 h){
@@ -96,12 +101,39 @@ const campusLens=(()=>{
    }
    return energy*acc/12.;
   }
+  // A softly falling pool of illuminated air below each lantern. Squash
+  // world height so each ellipsoid becomes a sphere. Along the ray its
+  // quadratic density integrates to a cubic (smoothstep) between the two
+  // intersections. Stop the integral at the nearest wall, railing or person.
+  float lampPath(vec3 dir,float z){
+   if(lampCount==0)return 0.;
+   vec3 ray=toWorld*dir;
+   ray.y*=.5;
+   float scale=length(ray);
+   ray/=scale;
+   float sum=0.;
+   for(int i=0;i<lampCount;i++){
+    vec4 p=lamp[i];
+    float t=dot(p.xyz,ray);
+    float span=t*t-strength[i].x;
+    if(span<=0.)continue;
+    float w=sqrt(span);
+    float f=w*p.w;
+    float lit=smoothstep(-w,w,z*scale-t)-smoothstep(-w,w,-t);
+    // Bias the lobe towards the bulb, with a wider, softer tail. The
+    // squared miss distance to the bulb is measured in the same space.
+    float drop=(p.y-t*ray.y)*p.w;
+    float miss=max(.0,1.1936-f*f+.88*drop);
+    float falloff=(.132+1.67/(1.+21.*miss))*smoothstep(-.82,-.41,drop);
+    sum+=strength[i].y*f*f*f*falloff*lit*(.27+.73*lit);
+   }
+   return sum/(1.+.34*sum);
+  }
   // Only the unobstructed, luminous part of the solar disc can scatter
   // through the aperture. A pale lintel or passing headlight is not sky.
   // Every pixel sees the same disc samples. Store the result once
   // in the first alpha texel of this view's existing lighting buffer.
   float aperture(){
-   if(sunEdge.w<=.001||gl_FragCoord.x>=1.||gl_FragCoord.y>=1.)return 0.;
    float open=0.;
    for(int j=-2;j<=2;j++)for(int i=-2;i<=2;i++){
     if(i*i+j*j>5)continue;
@@ -124,7 +156,8 @@ const campusLens=(()=>{
    float seed=fract(52.982*fract(dot(gl_FragCoord.xy,vec2(.06711,.005837))));
    float ao=shelter(z*dir,q,px,seed);
    float beam=lightPath(dir,z,seed);
-   pixel=vec4(ao,beam,log2(1.+min(z,254.))*.125,aperture());
+   bool disc=sunEdge.w>.001&&gl_FragCoord.x<1.&&gl_FragCoord.y<1.;
+   pixel=vec4(ao,beam,log2(1.+min(z,254.))*.125,disc?aperture():lampPath(dir,z));
   }
  `;
  // Preserve only luminous windows, sky highlights and lamp filaments.
@@ -183,20 +216,26 @@ const campusLens=(()=>{
   uniform vec3 tint;
   // Cross-bilateral reconstruction. A column close to the camera must
   // never leave a dark halo in the sky or on a wall across the street.
-  vec3 resolve(vec2 uv,float z){
-   vec3 s=texture(relief,uv).rgb;
+  vec4 resolve(vec2 uv,float z){
+   vec4 s=texture(relief,uv);
    float delta=(s.b-z)*116.;
-   return vec3(s.rg,1.)/(1.+delta*delta);
+   return vec4(s.rga,1.)/(1.+delta*delta);
   }
-  vec2 incident(){
+  vec3 incident(){
    // Four bilinear footprints overlap slightly. Filter the lighting
    // only, keeping the centre depth and the original colour at full size.
    vec2 h=.45/vec2(textureSize(relief,0));
    float z=log2(1.+min(254.,distanceAt(v)))*.125;
-   vec3 s=resolve(v-h,z)+resolve(v+h,z);
+   vec4 s=resolve(v-h,z)+resolve(v+h,z);
    h.y=-h.y;
    s+=resolve(v-h,z)+resolve(v+h,z);
-   return s.xy/max(s.z,1.28);
+   // The solar aperture occupies the very first alpha texel. Exclude
+   // its entire bilinear footprint from local scattering.
+   if(sunEdge.w>.001){
+    vec2 cell=v*vec2(textureSize(relief,0));
+    s.z*=smoothstep(1.96,3.,max(cell.x,cell.y));
+   }
+   return s.xyz/max(s.w,1.28);
   }
   // A short optical spread around the actual sun with a faint six-blade
   // diffraction pattern. Angular units keep it in scale with the photo lens.
@@ -218,9 +257,10 @@ const campusLens=(()=>{
    float winter=mood.z;
    float y=dot(c,vec3(.25,.62,.13));
    if(frustum.z>.0){
-    vec2 local=incident();
+    vec3 local=incident();
     c*=1.-local.x*(.58-.27*smoothstep(.63,.94,y))*(1.-.22*night);
     c+=local.y*tint*(1.-c*.83);
+    c+=local.z*vec3(.353,.232,.108)*(1.-c);
    }
    float openSky=smoothstep(.18,.61,c.b-c.r);
    // Soft toe in cool shadows, clear white detail on snow and stucco.
@@ -256,6 +296,37 @@ const campusLens=(()=>{
    pixel=vec4(clamp(c,.0,1.),1.);
   }
  `;
+ // Use the same physical fixtures as street lighting, but rank the
+ // visible pools independently. Fade both candidates at the last slot
+ // and reach zero before the cached 90 m neighbourhood is refreshed.
+ const lampEye=V3();
+ function lanterns(u){
+  u.lampCount.value=0;
+  if(night<.02)return;
+  const lamps=porchLights.lanterns,p=camera.position,m=camera.projectionMatrix.elements;
+  const weather=uniforms.uWeather.value;
+  const snow=season===3||weather.z===1?campusWeather.fade:0;
+  const light=smooth((night-.02)*2.8)*(.341+.457*max(weather.x,snow)+.103*weather.y);
+  for(const a of lamps){
+   const b=lampEye.set(a.x,a.y-a.width,a.z).applyMatrix4(camera.matrixWorldInverse);
+   const d=b.length();
+   const edge=-b.z-max(abs(b.x)*m[0],abs(b.y)*m[5]);
+   const visible=smooth((edge+1.73*a.width+.21*d)/(1.73*a.width+.27*d));
+   a.rank=visible*a.r*smooth((d-1.5)*.4)*smooth((77-d)/26)/(d+5);
+  }
+  lamps.sort((a,b)=>b.rank-a.rank);
+  const tail=lamps[lampLimit]?.rank||0;
+  for(let i=0;i<min(lamps.length,lampLimit);i++){
+   const a=lamps[i];
+   if(a.rank<=tail)break;
+   const x=a.x-p.x,y=(a.y-p.y-a.width)*.5,z=a.z-p.z;
+   const gain=a.rank*13*light*smooth((1-tail/a.rank)*6.2);
+   u.lamp.value[i].set(x,y,z,1/a.width);
+   u.strength.value[i].set(x*x+y*y+z*z-a.width*a.width,gain);
+   u.lampCount.value++;
+  }
+  u.toWorld.value.setFromMatrix4(camera.matrixWorld)
+ }
  function releaseDepth(s){
   s.depth?.dispose();s.field?.dispose();
   s.depth=s.field=null;
@@ -306,6 +377,7 @@ const campusLens=(()=>{
   const transmission=(1.-uniforms.uWeather.value.y)*(1.-night);
   u.toLight.value.set(sunRay.x,sunRay.y,sunRay.z,transmission*transmission*(.46+.53*dusk));
   u.tint.value.copy(uniforms.uDirect.value).multiplyScalar(.22+.163*dusk);
+  lanterns(u);
   return true
  }
  function release(){
@@ -322,6 +394,9 @@ const campusLens=(()=>{
   const uniforms={source:{value:null},stepUV:{value:new T.Vector2()},mood:{value:V3()},light:{value:null},
    fine:{value:0},sunEdge:{value:new T.Vector4()},bloomScale:{value:V3()},
    depths:{value:null},relief:{value:null},shade:{value:null},frustum:{value:new T.Vector4()},
+   lampCount:{value:0},toWorld:{value:new T.Matrix3()},
+   lamp:{value:Array.from({length:lampLimit},()=>new T.Vector4())},
+   strength:{value:Array.from({length:lampLimit},()=>new T.Vector2())},
    eyeToSun:{value:mat4()},toLight:{value:new T.Vector4()},tint:{value:V3()}};
   const make=fragmentShader=>new T.RawShaderMaterial({uniforms,vertexShader:vertex,fragmentShader,
    glslVersion:T.GLSL3,depthTest:false,depthWrite:false,blending:T.NoBlending,toneMapped:false});
