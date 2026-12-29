@@ -15,11 +15,22 @@ const env={
 };
 const src=['core','grading','maincourt','mobility','cycling','player']
   .map(name=>read('src/'+name+'.js')).join('\n');
-const {walker:p,pressed,floorAt,passable,travelSteps,walkingView,roof,hall,front,facade,blocks,MM}=Function(...Object.keys(env),src+`
+const {walker:p,pressed,floorAt,passable,travelSteps,walkingView,roof,hall,front,facade,blocks,MM,east,wings}=Function(...Object.keys(env),src+`
   // Keep the real room mesh but omit the browser canvas used by its painting.
   hallMaterial=()=>new T.MeshBasicMaterial({side:T.DoubleSide});
   fitStreetGrades();indexCampusRoads();buildMainCourt(B);
   return {walker,pressed,floorAt,passable,travelSteps,walkingView,roof:mainHallCeiling,hall:mainHallMesh(),
+    east:B.frame(69.07,31.95+(73.12-2.1)/24,PI/2,B.g(-2,25)),
+    wings:[0,1,2,8].flatMap(lod=>{
+      const k='1x0/',batch=triBatches.get(k+lod),boxes=batches.get(k+'b/'+lod),items=[];
+      const mat=new T.MeshBasicMaterial({side:T.DoubleSide});
+      if(batch)items.push(new T.Mesh(batch.geometry(),mat));
+      if(boxes){
+        const mesh=new T.InstancedMesh(new T.BoxGeometry(),mat,boxes.count);
+        mesh.instanceMatrix.array.set(boxes.m);mesh.userData.finish=boxes.a;items.push(mesh);
+      }
+      return items;
+    }),
     front:B.frame(-1.86,19.19,.0091,B.g(-2,25)),facade:triBatches.get('0x0/0').geometry(),blocks:batches.get('0x0/b/0'),MM};
 `)(...Object.values(env));
 
@@ -60,6 +71,36 @@ for(const col of [-1,0,1])for(const s of [-1,1]){
   assert.equal(galleryHit(col*3.752+s*.573,5,-3.613,1,0),3,'方格顶筒灯被梁遮挡');
 }
 console.log('主楼门厅几何与开口通过',g.index.count/3,'个三角形',size,'字节');
+
+// The east wing's three arcades are shared by the elevation and the
+// entrance below. Test a glass light, its bevel and the coffer over every
+// bay, in particular the recessed spots clear of the octagonal diffuser.
+function eastHit(x,y,z,up=false){
+  const r=new Raycaster(new Vector3(...east.wp([x,y,z])),
+    up?new Vector3(0,1,0):new Vector3(-east.s,0,-east.c),0,up?3.1:1.1);
+  const h=r.intersectObjects(wings,false)[0];
+  assert(h,'东侧楼构件缺失 '+[x,y,z]);
+  return {d:h.distance,finish:h.object.isInstancedMesh?h.object.userData.finish[4*h.instanceId+3]:
+    h.object.geometry.attributes.finish.array[4*h.face.a+3]};
+}
+for(const x of [-2.985,0,2.985]){
+  const lamp=eastHit(x,3,1.51,true);
+  assert.equal(lamp.finish,MM.lit);
+  for(const s of [-1,1]){
+    const pane=eastHit(x+s*.681,7.26,1),rim=eastHit(x+s*.987,7.26,1);
+    assert.equal(pane.finish,MM.glass);
+    assert(pane.d>rim.d+.034,'东侧楼窗边应突出于玻璃');
+    for(const t of [-1,1]){
+      const spot=eastHit(x+s*.998,3,1.51+t*.622,true);
+      assert.equal(spot.finish,MM.lit,'东侧楼灯罩或筒灯被顶板盖住');
+      assert(spot.d-lamp.d>.2);
+    }
+    const edge=eastHit(x+s*1.43,3,1.51,true);
+    assert.equal(edge.finish,MM.granite);
+    assert(edge.d>1.77&&edge.d<1.79,'内凹灯槽的收边高度异常');
+  }
+}
+console.log('东侧楼三处拱窗、三盏八角灯、十二盏筒灯和叠级檐口通过。');
 
 // From the square the main facade must stand on its own even when
 // curtains and frame details are culled. Check the submitted coarse

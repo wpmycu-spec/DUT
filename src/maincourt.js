@@ -1895,21 +1895,42 @@ function* assembleMainCourt(B){
     a.box(0,5.038,1.459,9.728,.089,2.554,trim);
     a.box(0,5.152,1.487,9.864,.159,2.613,granite);
     a.box(0,5.245,1.483,9.926,.062,2.708,pale);
-    a.box(0,4.85,1.49,9.246,.047,2.139,'#d3cbbb');
+    // The restored soffit has a stepped plaster reveal around the lamp
+    // and four recessed spots (A148335-003). Work from the street face,
+    // so the central diffuser stays above the full-height door heads.
+    a.box(0,4.859,1.49,9.246,.011,2.139,'#e2dcd1',0,'granite');
     for(const x of shafts){
       const q=a.frame(x,0);
+      const coffer=(i,t,h)=>[(i===0||i===3?-1:1)*(1.268+t),h,
+        1.51+(i<2?-1:1)*(.814+t)];
+      for(let j=0;j<4;j++){
+        const bevel=(r,h,R,H,c)=>q.face([coffer(j,r,h),coffer((j+1)%4,r,h),
+          coffer((j+1)%4,R,H),coffer(j,R,H)],c,'granite');
+        bevel(0,4.854,.037,4.814,'#bcb3a3');
+        bevel(.037,4.814,.098,4.814,'#f7f0de');
+        bevel(.098,4.814,.126,4.781,'#bfb6a6');
+        bevel(.126,4.781,.186,4.781,'#e7dfcd');
+        bevel(.186,4.781,.193,4.854,'#aaa18e');
+      }
       q.box(0,3.012,.412,1.975,3.744,.186,'#584739',0,'wood');
       for(const s of sides)timberLeaf(q.frame(s*.447,.535,0,base+.029),.891,2.378,-s,true);
       q.box(0,4.183,.531,1.793,1.123,.081,'#414d54',0,'glass');
       for(let j=-1;j<=1;j++)q.box(j*.442,4.157,.607,.056,1.083,.099,'#603b2d',0,'wood');
       for(let j=0;j<4;j++)q.box(0,3.637+j*.361,.633,1.856,.061,.078,'#744531',0,'wood');
+      // The raised outer rectangle overlaps the inner grid only at its
+      // mortises. Keep glass and timber distinctly separated on approach.
+      for(const s of sides){
+        q.box(s*.626,4.106,.677,.041,.679,.049,'#8c4d32',0,'wood');
+        q.box(0,4.106+s*.327,.677,1.268,.041,.049,'#8c4d32',0,'wood');
+      }
       q.box(0,base+.013,.652,1.861,.044,.329,bronze,0,'metal');
-      octagon(q,1.51,4.841,.43);
+      octagon(q,1.51,4.85,.517);
       for(const u of sides)for(const v of sides){
-        const spot=(r,y)=>Array.from({length:8},(_,j)=>[u*.741+r*sin(j*PI/4),y,
-          1.51+v*.65+r*cos(j*PI/4)]);
-        q.face(spot(.083,4.819),'#423a31','metal');
-        q.face(spot(.046,4.814),'#ffe7bb','lit');
+        const spot=(r,y)=>Array.from({length:12},(_,j)=>[u*.998+r*sin(j*PI/6),y,
+          1.51+v*.622+r*cos(j*PI/6)]);
+        q.face(spot(.096,4.849),'#88837b','metal');
+        q.face(spot(.083,4.839),'#302c28','metal');
+        q.face(spot(.039,4.835),'#ffe7bb','lit');
       }
       q.light(0,4.536,1.49,1.105,'#ffdb94');
       // Narrow piers run up to the semicircular head. An inset, stepped
@@ -1921,24 +1942,48 @@ function* assembleMainCourt(B){
       for(let j=0;j<2;j++){
         const y=7.259+j*pitch;
         q.box(0,y,.366,2.036,2.859,.143,dark,0,'metal');
-        q.box(0,y,.442,1.909,2.732,.054,'#53636c',0,'glass');
+        // The glazing is set into a deep, dark return. A single plane
+        // per opening leaves the bronze muntins proud of the glass.
+        panel(q,0,y,.447,1.909,2.732,'#53636c','glass',0);
+        for(const s of sides){
+          const l=s*.954,r=s*1.016;
+          const top=y+1.366,low=y-1.366;
+          const side=[[l,low,.448],[l,top,.448],[r,top,.554],[r,low,.554]];
+          q.face(s<0?side:side.reverse(),'#726658','granite');
+          q.box(r,y,.524,.038,2.782,.094,'#c8b9a3',0,'granite');
+        }
         for(const s of sides)steel(q,s*.366,y,.487,.061,2.739,.063,dark);
         for(const v of [-.597,.609])steel(q,0,y+v,.492,1.932,.066,.074,dark);
-        q.box(0,y-1.421,.442,2.102,.109,.378,trim);
+        q.box(0,y-1.421,.413,2.102,.109,.372,trim,0,'granite');
+        q.face([[-1.051,y-1.365,.445],[-1.051,y-1.387,.648],
+          [1.051,y-1.387,.648],[1.051,y-1.365,.445]],trim,'granite');
+        q.box(0,y-1.412,.634,2.101,.051,.043,'#b3a590',0,'granite');
         const h=y+2.016;
         q.box(0,h,.405,2.051,1.189,.281,'#d9ccb7');
         const w=.886,t=.476;
         q.face([[-w+.097,h-t,.561],[w-.097,h-t,.561],[w,h-t+.099,.561],
           [w,h+t-.099,.561],[w-.097,h+t,.561],[-w+.097,h+t,.561],
           [-w,h+t-.099,.561],[-w,h-t+.099,.561]],'#b7a58d');
-        for(const s of sides){
-          const line=[[0,.196],[.13,.196],[.13,.265],[.297,.265],[.297,.174],[.416,.174],
-            [.416,-.144],[.245,-.144],[.245,.063],[.146,.063],[.146,-.234],[.32,-.234]];
-          for(let k=1;k<line.length;k++){
-            const [u,v]=line[k-1],[p,r]=line[k];
-            panel(q,(u+p)*.5*s,h+(v+r)*.5,.574,Math.abs(p-u)+.037,Math.abs(r-v)+.037,'#e8dcc8');
+        // Mirrored rectangular scrolls in the six panels (A148335-001).
+        // Give the narrow stem a bevel visible in the raking light.
+        const saved=forcedLOD;
+        try{
+          forcedLOD=2;
+          for(const s of sides){
+            const scroll=[[0,.129],[.118,.129],[.118,.224],[.322,.224],[.322,.152],
+              [.39,.152],[.39,-.127],[.222,-.127],[.222,.043],[.084,.043],
+              [.084,-.229],[.318,-.229]];
+            for(let k=1;k<scroll.length;k++){
+              const [u,v]=scroll[k-1],[x,y]=scroll[k],horizontal=v===y;
+              const point=(a,b,t,d)=>[(a+(horizontal?0:t))*s,h+b+(horizontal?t:0),d];
+              const strip=(t,d,T,D,col)=>q.face([point(u,v,t,d),point(x,y,t,d),
+                point(x,y,T,D),point(u,v,T,D)],col,'granite');
+              strip(-.025,.567,-.012,.592,'#b9a489');
+              strip(-.012,.592,.012,.592,'#e7dcc6');
+              strip(.012,.592,.025,.567,'#c5b398');
+            }
           }
-        }
+        }finally{forcedLOD=saved}
       }
       // Four radial panes above a small fan. Use solid returns along
       // the arc so the depth remains visible on oblique approaches.
