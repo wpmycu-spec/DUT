@@ -12,7 +12,7 @@ import view
 # darken the recessed wall or distinguish it from the face in front of it.
 SETUP = r"""
 const T=THREE,V3=(...v)=>new T.Vector3(...v),mat4=()=>new T.Matrix4();
-const {round,max,min,abs}=Math,smooth=x=>Math.min(1,Math.max(0,x));
+const {round,max,min,abs}=Math,smooth=x=>(x=min(1,max(0,x)),x*x*(3-2*x));
 const screenCanvas=document.createElement('canvas');
 const renderer=new T.WebGLRenderer({canvas:screenCanvas,alpha:false,antialias:aa,
  stencil:false,preserveDrawingBuffer:true});
@@ -184,6 +184,29 @@ EXERCISE = r"""
  }
  check(shifts.every(d=>abs(d)<4),'lamp drift '+JSON.stringify(shifts));
  pool.shifts=shifts;
+ // Six nearby lamps compete with a seventh on an odd-sized buffer.
+ // Sweep past the tie, reverse and then remove them all. A changed
+ // selection must not leave a pool behind or double the next frame.
+ view(321,181,.18);camera.rotation.set(-.14,0,0);
+ const empty=image();
+ for(let i=-3;i<=3;i++)porchLights.lanterns.push({...lamp,x:i*1.16});
+ let last,first,change=0,gain=0;
+ for(const x of [-.18,-.12,-.06,0,.06,.12,.18,-.18]){
+  camera.position.x=x;
+  const now=image();
+  if(!first)first=now;
+  if(last&&x>-.18)for(let i=0;i<now.length;i+=4){
+   change=max(change,abs(now[i]-last[i]));gain=max(gain,now[i]-empty[i]);
+  }
+  last=now
+ }
+ check(first.every((v,i)=>last[i]===v),'moving pool did not return');
+ check(gain>6&&change<=6,'lamp slot transition '+JSON.stringify({change,gain}));
+ porchLights.lanterns.length=0;camera.position.x=0;
+ const afterLights=image();
+ check(afterLights.every((v,i)=>empty[i]===v),'lamp residue');
+ pool.transition={change,gain};
+ view(320,180,.18);camera.rotation.x=0;
  camera.rotation.y=0;box.visible=true;box.position.set(0,0,-3.84);
  night=0;season=1;uniforms.uWeather.value.set(0,1,0,0);
  quality=1;image();check(renderer.info.memory.textures<firstTextures,'fine targets retained');
