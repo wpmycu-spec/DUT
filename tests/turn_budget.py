@@ -4,7 +4,8 @@ python -B tests/turn_budget.py --out review/turn.json
 
 No hardware timing. A sample includes the main pass and, separately, a
 fresh mirror if water is visible. Render resolution and view distance do
-not change during the sweep. No actors, lens or sun updates are counted.
+not change during the sweep. The horizon is reported separately from the
+static stage. No actors, lens or sun updates are counted.
 """
 import argparse
 import json
@@ -20,6 +21,7 @@ window.turnBudget=(key,tier,n)=>{
  const [x,y,z,tx,ty,tz,f]=testPts[key],h=terrain(x,z);
  const dx=tx-x,dz=tz-z,pv=mat4(),frustum=new T.Frustum();
  const render=renderer.render,bind=renderer.setRenderTarget,rows=[];
+ const hills=scene.getObjectByName('校外山脊');
  camera.near=.18;camera.updateProjectionMatrix();
  try{
   renderer.setRenderTarget=()=>{};
@@ -31,15 +33,20 @@ window.turnBudget=(key,tier,n)=>{
    for(const o of staticStage.children){
     if(!o.visible||!o.layers.test(cam.layers)||o.frustumCulled&&!frustum.intersectsObject(o))continue;
     const g=o.geometry,d=g.drawRange;
-    const count=min((g.index?.count??g.attributes.position.count)-d.start,d.count);
+    const groups=Array.isArray(o.material)?g.groups:null;
+    const count=groups?groups.reduce((s,g)=>s+g.count,0):min((g.index?.count??g.attributes.position.count)-d.start,d.count);
     if(!(count>0&&count%3===0))throw Error('Empty or incomplete triangle in '+key);
-    calls++;tri+=count/3*(o.count??1)
+    calls+=groups?groups.length:1;tri+=count/3*(o.count??1)
    }
+   hills.onBeforeRender(renderer,scene,cam);
+   const horizon=hills.geometry.drawRange.count/3;
+   hills.onAfterRender();
+   if(horizon<0||horizon>hills.geometry.drawRange.count/3)throw Error('Invalid horizon range');
    if(mirror){
     const m=mirrorBuffer;
     const pixels=m.scissorTest?m.scissor.z*m.scissor.w:m.width*m.height;
-    row.mirror={calls,tri,pixels,area:m.width*m.height}
-   }else row.main={calls,tri}
+    row.mirror={calls,tri,horizon,pixels,area:m.width*m.height}
+   }else row.main={calls,tri,horizon}
   };
   for(let i=0;i<n;i++){
    const angle=2*PI*i/n,c=cos(angle),s=sin(angle);
@@ -86,9 +93,11 @@ def run(file, args):
                     group[name] = rows
                     calls = sum(r['main']['calls'] for r in rows)/len(rows)
                     tri = sum(r['main']['tri'] for r in rows)/len(rows)
+                    hills = sum(r['main']['horizon'] for r in rows)/len(rows)
+                    assert 0 < hills < 56622, (name, tier, hills)
                     mirrors = [r['mirror'] for r in rows if 'mirror' in r]
                     area = sum(m['pixels'] for m in mirrors)/max(1, sum(m['area'] for m in mirrors))
-                    print(f'Q{tier} {name:6} {calls:6.1f} calls {tri:8,.0f} tris '
+                    print(f'Q{tier} {name:6} {calls:6.1f} calls {tri:8,.0f} tris + {hills:6,.0f} horizon '
                           f'{len(mirrors):2} reflections {area:5.1%} area', flush=True)
             assert any('mirror' in row for row in result[1]['lake'])
             return result

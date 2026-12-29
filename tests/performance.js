@@ -25,8 +25,8 @@ window.campusProfile=(()=>{
  }
  function staticBudget(selected){
   const byLevel={},byType={};let calls=0,tri=0,active=0;
-  function tot(table,k,n){
-   const entry=table[k]??={tri:0,calls:0};entry.tri+=n;entry.calls++
+  function tot(table,k,n,draws){
+   const entry=table[k]??={tri:0,calls:0};entry.tri+=n;entry.calls+=draws
   }
   for(const row of savedMeshes){
    const m=row.obj;if(!m.visible||selected&&!selected.has(m))continue;
@@ -34,10 +34,12 @@ window.campusProfile=(()=>{
    if(m.frustumCulled&&!frustum.intersectsObject(m))continue;
    const g=m.geometry;
    const full=g.index?.count??g.attributes.position.count;
-   const n=(m.count??1)*min(full-g.drawRange.start,g.drawRange.count)/3;
+   const groups=Array.isArray(m.material)?g.groups:null,draws=groups?groups.length:1;
+   const count=groups?groups.reduce((s,g)=>s+g.count,0):min(full-g.drawRange.start,g.drawRange.count);
+   const n=(m.count??1)*count/3;
    const kind=row.tile?'terrain':m.userData.probeKind?.split(':')[0]??([5,7].includes(row.lod)?'trees':'custom');
    if(!(n>=0&&Number.isFinite(n)))throw Error('Invalid triangle count');
-   calls++;tri+=n;tot(byType,kind,n);tot(byLevel,row.lod,n)
+   calls+=draws;tri+=n;tot(byType,kind,n,draws);tot(byLevel,row.lod,n,draws)
   }
   return {tri,calls,active,byLevel,byType}
  }

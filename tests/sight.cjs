@@ -390,6 +390,76 @@ async function terrain(){
  }
  console.log('PASS shared terrain indices, changing levels, unknown topology and range restoration')
 }
+// A facade with both ends in view keeps the original triangles on each
+// side of a large gap. Adjacent opaque boxes share an upload without
+// changing the door/window paint order or absorbing a movable bicycle.
+async function groupedDraws(){
+ savedMeshes.length=staticStage.children.length=0;
+ camera.position.set(0,0,0);camera.rotation.set(0,0,0);camera.updateMatrixWorld();
+ context.sceneryIndex={last:{}};
+ const facade=new T.BufferGeometry(),faces=[];
+ facade.setAttribute('position',new T.Float32BufferAttribute([
+  -1,0,-6,1,0,-6,0,1,-6,70,0,-6,72,0,-6,71,1,-6],3));
+ for(let i=0;i<18*64;i++)faces.push(...(i<64||i>=17*64?[0,1,2]:[3,4,5]));
+ facade.setIndex(faces);
+ const wall=new T.Mesh(facade,solidMat),groups=facade.groups;
+ function save(o){
+  savedMeshes.push({x:0,y:0,z:-6,lod:1,obj:o});staticStage.children.push(o)
+ }
+ save(wall);
+ const mat=context.viewBoxMaterial=new T.ShaderMaterial({defines:{PRIMITIVE:1,BOX_VIEW:1}});
+ const shape=new T.BoxGeometry(),objects=[],expected=[];
+ for(const id of [5,3,1,2,4,0,6]){
+  const g=new T.BufferGeometry(),n=3+id,bike=id===3,stride=bike?16:12;
+  g.attributes={...shape.attributes};g.index=shape.index;
+  const o=new T.InstancedMesh(g,mat,0),z=-10-id;
+  o.userData.borrowable=bike;
+  const t=new Float32Array(n*stride),c=new Uint8Array(n*4);
+  for(let j=0;j<n;j++){
+   const a=j*stride;
+   t[a]=t[a+stride/4+1]=t[a+stride/2+2]=1;
+   t[a+stride*3/4]=j/16;t[a+stride*3/4+2]=z;
+   if(bike)t[a+15]=1;
+   c[j*4]=id;c[j*4+1]=j
+  }
+  o.count=n;o.instanceMatrix=new T.InstancedBufferAttribute(t,stride);
+  g.setAttribute('finish',new T.InstancedBufferAttribute(c,4,true));
+  o.boundingSphere=new T.Sphere(new T.Vector3(.25,0,z),1.5);
+  save(o);objects.push(o)
+ }
+ for(let id=0;id<7;id++)for(let j=0;j<3+id;j++)expected.push([id,j,j/16,-10-id]);
+ await api.prepare();
+ const old=objects.map(o=>[o.instanceMatrix,o.geometry,o.count]);
+ const mirror=camera.clone();
+ const original=staticStage.children;
+ for(const [cam,fail] of [[camera,true],[camera,false],[mirror,false],[camera,false]]){
+  context.renderer.render=()=>{
+   assert.equal(wall.material[0],solidMat);
+   assert.deepEqual(Array.from(facade.groups,g=>[g.start,g.count]),[[0,192],[17*192,192]]);
+   const ordered=staticStage.children.filter(o=>o!==wall).sort((a,b)=>b.boundingSphere.center.z-a.boundingSphere.center.z);
+   assert.equal(ordered.length,3);assert(ordered[1].userData.borrowable);
+   const actual=[];
+   for(const o of ordered){
+    const m=o.instanceMatrix,c=o.geometry.attributes.finish;
+    for(let j=0;j<o.count;j++){
+     const a=(m.offset||0)+(j+.75)*m.itemSize,b=(c.offset||0)+j*4;
+     actual.push([c.array[b],c.array[b+1],m.array[a],m.array[a+2]])
+    }
+   }
+   assert.deepEqual(actual,expected);
+   if(fail)throw Error('interrupted draw')
+  };
+  if(fail)assert.throws(()=>api.draw(cam),/interrupted draw/);
+  else api.draw(cam);
+  assert.equal(staticStage.children,original);
+  assert.equal(wall.material,solidMat);assert.equal(facade.groups,groups);
+  for(const [i,o] of objects.entries()){
+   assert.equal(o.instanceMatrix,old[i][0]);assert.equal(o.geometry,old[i][1]);assert.equal(o.count,old[i][2])
+  }
+ }
+ context.viewBoxMaterial=viewBoxMaterial;
+ console.log('PASS disjoint facade ranges, ordered box colours, moving bike and interrupted draw')
+}
 // Validate the reflection scissor independently by projecting water samples.
 // In particular the second, slightly higher pool still uses this texture.
 // Include camera roll, near-plane intersections, portrait and very wide views.
@@ -501,4 +571,4 @@ function mirrorGrid(){
  sim.season=3;assert.ok(update());assert.ok(!update());
  console.log('PASS reflected grid alignment',count,'axes, bounded shifts, resets and inverse projection')
 }
-check().then(ranges).then(slices).then(terrain).then(mirrorSamples).then(mirrorGrid).catch(e=>{console.error(e);process.exitCode=1});
+check().then(ranges).then(slices).then(terrain).then(groupedDraws).then(mirrorSamples).then(mirrorGrid).catch(e=>{console.error(e);process.exitCode=1});
