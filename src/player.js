@@ -1,6 +1,6 @@
 // All movement, including the camera, uses metres in the campus tangent plane.
 const walker={x:0,y:0,z:0,yaw:0,pitch:0,facing:0,bike:false,fly:false,third:false,phase:0,
- speed:0,vx:0,vz:0,vy:0,bank:0,floor:0,jump:0,jumpFrom:null,gesture:'',gestureUntil:0,grounded:true};
+ speed:0,vx:0,vz:0,vy:0,bank:0,floor:0,stepOffset:0,stepVelocity:0,jump:0,jumpFrom:null,gesture:'',gestureUntil:0,grounded:true};
 const pressed=new Set(),stick={x:0,y:0,pointer:null};
 const reduceMotion=()=>profile?.still??matchMedia('(prefers-reduced-motion:reduce)').matches;
 // A Windows touch digitizer (including virtual displays) does not imply
@@ -35,7 +35,7 @@ function placeWalker(x,z,yaw=0,pitch=0,fromY=Infinity){
   }
  }
  Object.assign(p,{x:xx,z:zz,y:f,floor:f,yaw,pitch:clamp(pitch,-1.34,1.36),facing:PI-yaw,
-  speed:0,vx:0,vz:0,vy:0,phase:0,jump:0,jumpFrom:null,bank:0,grounded:true,fly:false,bike:false,gesture:'',gestureUntil:0});
+  speed:0,vx:0,vz:0,vy:0,phase:0,stepOffset:0,stepVelocity:0,jump:0,jumpFrom:null,bank:0,grounded:true,fly:false,bike:false,gesture:'',gestureUntil:0});
  sprintLock=false;releaseMotion();shadowPreset=-1;mirrorTime=-100;fovBase=profile.fov;
  cats?.focus(-1);
 }
@@ -316,8 +316,23 @@ function travelSteps(dt){
    }
   }
   if(jumping&&p.jump<=0){p.jump=0;p.grounded=true;p.vy=0;soundCue('land')}
+  // Smooth only the change in footing, even in mid-air. The exact critically
+  // damped response keeps the view continuous across takeoff and landing
+  // without filtering the jump itself or changing collision heights.
+  if(bike)p.stepOffset=p.stepVelocity=0;
+  else{
+   const rate=30,decay=exp(-rate*dt),offset=p.stepOffset+(p.floor-floorY);
+   const v=p.stepVelocity+rate*offset;
+   p.stepOffset=(offset+v*dt)*decay;
+   p.stepVelocity=(p.stepVelocity-rate*v*dt)*decay;
+  }
   p.floor=floorY;
-  p.y=jumping?p.floor+p.jump:mix(p.y,p.floor,1-exp(-dt*32));
+  if(jumping){
+   // Let the airborne avatar follow the view, returning the feet to the
+   // real tread at contact. Never lower the shoes through a hurdle.
+   const lift=p.jump+clamp(p.stepOffset,-.28,.28)*smooth(p.jump/.42);
+   p.y=p.floor+max(p.jumpFrom?.top||0,lift);
+  }else p.y=mix(p.y,p.floor,1-exp(-dt*32));
  }
  const delta=hypot(p.x-x0,p.z-z0),previous=p.facing;
  p.speed=min(speed*1.16,delta/max(dt,.002));
@@ -389,9 +404,10 @@ function walkingView(){
  const ratio=studentDyes.height[(profile.look>>>10)&7]/165;
  const crouch=!p.fly&&!p.bike&&walkerAction()==='crouch';
  const head=p.fly?0:p.bike?1.66:(crouch?1.16:1.663)*ratio;
- const h=p.y+head,angle=p.pitch;
+ const base=p.fly||p.bike?p.y:p.floor+p.stepOffset+p.jump;
+ const h=base+head,angle=p.pitch;
  const tilt=p.fly?clamp(angle-.14,-1.51,1.31):clamp(angle-.338,-1.31,.189);
- let target=p.y+(p.bike?1.05:crouch?.80:1.01);
+ let target=base+(p.bike?1.05:crouch?.80:1.01);
  // A low rail below the camera arm should not force a first-person view.
  // When looking up the arm drops toward the ground, so test its height.
  const drop=d&&tilt>0?Math.tan(tilt):0;

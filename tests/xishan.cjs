@@ -9,19 +9,22 @@ const vm=require('node:vm');
 const assert=require('node:assert/strict');
 const root=path.join(__dirname,'..');
 const read=name=>fs.readFileSync(path.join(root,name),'utf8');
+let eyeY,aimY;
 const ctx={
   THREE:require(path.join(root,'assets/three.min.js')),
   WORLD:JSON.parse(read('assets/world.json')),
   atob:s=>Buffer.from(s,'base64').toString('latin1'),
-  profile:{cycled:0,walked:0,pace:4.9},guards:[],indoor:'',elapsed:0,
-  matchMedia:()=>({matches:false}),navigator:{maxTouchPoints:0}
+  profile:{cycled:0,walked:0,pace:4.9,still:true},guards:[],indoor:'',elapsed:0,
+  matchMedia:()=>({matches:false}),navigator:{maxTouchPoints:0},
+  panelKey:'',soundCue(){},studentDyes:{height:[165]},fovBase:62,gaze(x,y,z,tx,ty){eyeY=y;aimY=ty}
 };
 const source=['core','content','arrival','grading','terraces','xishan','dorms','shops','blocks','avenue','extra',
   'sports','lake','west','cycling','player','southroad','westwing','maincourt','mobility'].map(k=>read('src/'+k+'.js')).join('\n');
 const api=vm.compileFunction(source+`\nreturn ({B,Builder,stop,seventhLane,treeList,terrain,floorAt,passable,interacts,benchSpots,groundPaint,
   batches,inPoly,segD2,getLOD:()=>forcedLOD,fitStreetGrades,adjustXishanTerrain,adjustWestTerrain,indexCampusRoads,
   buildSports,buildExtra,buildXishan,buildLake,buildDorms,buildShops,genericCampus,
-  buildTerraces,buildAvenue,westApproach,walker,pressed,travelSteps})`,Object.keys(ctx))(...Object.values(ctx));
+  buildTerraces,buildAvenue,westApproach,walker,pressed,travelSteps,hopUp,walkingView,
+  sprint:v=>sprintLock=v})`,Object.keys(ctx))(...Object.values(ctx));
 const {B,Builder,floorAt,passable,walker,pressed,travelSteps}=api;
 api.fitStreetGrades();api.adjustXishanTerrain();api.adjustWestTerrain();api.indexCampusRoads();
 // Capture the two rail assemblies before the broader street tests.
@@ -56,6 +59,41 @@ Builder.prototype.beam=function(a,b,w,d,color,mat){
 };
 api.westApproach(B);api.buildTerraces(B);
 Builder.prototype.beam=original;api.buildAvenue(B);
+
+// Follow the actual treads north of Hall 8. Subtract only the jump arc so
+// the same bound applies while walking, at takeoff and across touchdown.
+{
+  const start={...walker},bottom=[-355.25,-173.61],top=[-368.06,-174.83];
+  for(const hz of [30,60,120])for(const run of [false,true])for(const up of [true,false]){
+    const [[x,z],[u,v]]=up?[bottom,top]:[top,bottom],floor=floorAt(x,z);
+    Object.assign(walker,start,{x,z,floor,y:floor,yaw:Math.atan2(u-x,z-v),pitch:.096,third:true});
+    api.sprint(run);pressed.add('KeyW');
+    api.walkingView();
+    const eye=eyeY-floor,aim=aimY-floor;
+    let last=floor,delta=0,peak=0,landings=0,treads=0;
+    for(let i=0;i<2*hz;i++){
+      if(i===Math.round(.25*hz)||i===Math.round(1.1*hz))api.hopUp();
+      const previous=walker.floor,air=!walker.grounded;
+      travelSteps(1/hz);
+      if(air&&walker.grounded){landings++;assert.equal(walker.y,walker.floor)}
+      if(air&&Math.abs(previous-walker.floor)>.09)treads++;
+      assert(api.walkingView(),'楼梯上第三人称镜头意外收回');
+      const feet=eyeY-eye,base=feet-walker.jump;
+      assert(Math.abs(base-walker.floor)<.3,'镜头未跟上楼梯坡度');
+      assert(Math.abs(aimY-aim-feet)<1e-6,'镜头俯仰随台阶变化');
+      if(walker.jump>.5)assert(Math.abs(walker.y-feet)<.03,'空中角色与镜头错位');
+      walker.third=false;api.walkingView();walker.third=true;
+      assert(Math.abs(eyeY-1.663-feet)<1e-6,'第一人称与第三人称高度不同步');
+      peak=Math.max(peak,Math.abs(base-last-delta));
+      delta=base-last;
+      last=base;
+    }
+    assert(landings===2&&treads>=10,'未连续跳过足够多的台阶');
+    assert(peak<1.5/hz,'八舍楼梯镜头突跳 '+JSON.stringify({hz,run,up,peak}));
+  }
+  pressed.clear();api.sprint(false);Object.assign(walker,start);
+}
+
 let last=[-164.06,139.38],length=0;
 for(const [[x,y,z],[u,h,v]] of rail){
   assert(Math.hypot(last[0]-x,last[1]-z)<1e-4,'校界护栏转角断开');
