@@ -5,6 +5,43 @@ const assert=require('node:assert/strict');
 const file=fs.readFileSync(path.join(__dirname,'../src/main.js'),'utf8');
 const methods=file.slice(file.indexOf('const metrics='),file.indexOf('function dispatched('))
   +'\n'+file.slice(file.indexOf('let lastSaveTime='),file.indexOf('function sceneLoop('));
+// Exercise the real drawing-buffer calculation without a GPU. A repeated
+// visualViewport notification must not resize (and clear) a paused canvas.
+{
+ const source=fs.readFileSync(path.join(__dirname,'../src/render.js'),'utf8');
+ const canvas={width:0,height:0,clientHeight:390};
+ let ratio=0,resizes=0;
+ const renderer={
+  getPixelRatio:()=>ratio,
+  setDrawingBufferSize(w,h,r){
+   resizes++;ratio=r;canvas.width=Math.floor(w*r);canvas.height=Math.floor(h*r)
+  }
+ };
+ const c=vm.createContext({
+  visualOptions:{reflections:true},maxTex:4096,quality:0,devicePixelRatio:3,renderScale:1,
+  innerWidth:844,innerHeight:390,screenCanvas:canvas,renderer,
+  tinyDevice:false,thinDevice:true,coarseScreen:true,textureTier:1,
+  camera:{updateProjectionMatrix(){}},setU(){},
+  max:Math.max,min:Math.min,sqrt:Math.sqrt,floor:Math.floor,
+  clamp:(n,a,b)=>Math.max(a,Math.min(b,n))
+ });
+ const resize=vm.runInContext(source.slice(source.indexOf('function resize('),source.indexOf('function gaze('))+'\nresize',c);
+ resize();resize();
+ assert.deepEqual([ratio,resizes,canvas.width,canvas.height],[1.125,1,949,438]);
+ for(const opts of [{coarseScreen:false},{tinyDevice:true},{textureTier:0},{devicePixelRatio:1},
+   {visualOptions:{reflections:true,conserve:true}},{visualOptions:{}}]){
+  const key=Object.keys(opts)[0],old=c[key];
+  Object.assign(c,opts);resize();assert.equal(ratio,1,key);c[key]=old
+ }
+ c.renderScale=.87;resize();assert.ok(ratio<1);
+ c.renderScale=1;
+ for(const [tier,cap] of [[1,1.42],[2,2]]){
+  c.quality=tier;resize();assert.equal(ratio,cap)
+ }
+ c.quality=0;c.innerWidth=1440;canvas.clientHeight=900;resize();
+ assert.ok(canvas.width*canvas.height<=984000);
+ console.log('PASS touch pixel budget, dense and low-memory displays, adaptive fallback and stable resize')
+}
 function simulated({fps=0,tier=1,auto=false,scale=1,touch=false,online=false}={}){
  let draws=0,forced=0,sends=0,disposed=0,uiFrames=0,t=0,largestStep=0,worldTime=0;
  const target=(width)=>({width,dispose:()=>disposed++});

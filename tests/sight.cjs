@@ -13,10 +13,10 @@ viewBoxMaterial.defines={PRIMITIVE:1,BOX_VIEW:1};
 const source=fs.readFileSync(path.join(root,'src/sight.js'),'utf8');
 const hook='return {prepare,filter,draw}';
 assert.ok(source.includes(hook));
-const context=vm.createContext({T,camera,savedMeshes,staticStage,viewBoxMaterial,solidMat,indoor:'',
+const context=vm.createContext({T,camera,savedMeshes,staticStage,viewBoxMaterial,solidMat,indoor:'',sceneryIndex:null,
  mat4:()=>new T.Matrix4(),min:Math.min,max:Math.max,abs:Math.abs,floor:Math.floor,
  renderer:{render(){throw Error('lost context')}},scene:{}});
-const api=vm.runInContext(source.replace(hook,'return {prepare,filter,draw,depth,W,H}')+'\ncampusSight',context);
+const api=vm.runInContext(source.replace(hook,'return {prepare,filter,draw,depth,W,H,view}')+'\ncampusSight',context);
 const shapes=[];
 function add(x,y,z,w,h,d,yaw,stable=true){
  const o=new T.InstancedMesh(new T.BoxGeometry(),viewBoxMaterial,1);
@@ -163,8 +163,73 @@ async function ranges(){
  record(mirror,64,64,128);
  record(camera,32,64,64,true);
  record(camera,32,64,64);
+ // An idle player should not trigger a new wall projection every tick.
+ // Validate the actual submitted ranges as well as the work skipped.
+ let screens=0,paints=0;
+ const project=api.view.setFromProjectionMatrix;
+ api.view.setFromProjectionMatrix=function(...args){screens++;return project.apply(this,args)};
+ context.sceneryIndex={last:{}};
+ context.renderer.render=()=>{
+  paints++;
+  assert.equal(fixed.count,32);assert.equal(bike.count,81);
+  assert.deepEqual(wall.geometry.drawRange,{start:192,count:192});
+  if(paints===30)throw Error('lost context')
+ };
+ for(let i=0;i<29;i++){api.draw();full()}
+ assert.equal(paints,29);assert.equal(screens,1);
+ assert.throws(()=>api.draw(),/lost context/);full();
+ camera.rotateY(.001);camera.updateMatrixWorld();api.draw();full();
+ assert.equal(screens,2);
+ camera.zoom=1.01;camera.updateProjectionMatrix();api.draw();full();
+ assert.equal(screens,3);
+ context.sceneryIndex.last={};api.draw();full();
+ assert.equal(screens,4);
+ camera.layers.enable(4);api.draw();full();
+ assert.equal(screens,5);
+ api.filter(mirror);api.draw();full();
+ assert.equal(screens,7);
+ context.sceneryIndex=null;
+ camera.zoom=1;camera.layers.set(0);camera.updateProjectionMatrix();
+ api.view.setFromProjectionMatrix=project;
+ console.log('PASS stationary replay, restoration, tiny turn, FOV, detail, layer and mirror invalidation')
  camera.lookAt(44,0,-5);camera.updateMatrixWorld();
  record(camera,81,192,23);
  console.log('PASS indexed and instanced ranges, independent cameras, bike pool, context restoration')
 }
-check().then(ranges).catch(e=>{console.error(e);process.exitCode=1});
+// Terrain tiles can share index buffers but not elevations. Conversely,
+// two levels of one tile may have the same index count in a different order.
+async function terrain(){
+ savedMeshes.length=staticStage.children.length=0;
+ camera.position.set(0,0,0);camera.lookAt(0,0,-1);camera.updateMatrixWorld();
+ const band=i=>Array.from({length:64*3},(_,j)=>i*3+j%3);
+ const first=new T.Uint16BufferAttribute([...band(0),...band(1)],1);
+ const next=new T.Uint16BufferAttribute([...band(1),...band(0)],1);
+ const levels=[first,next,next];
+ const tiles=[false,true].map(flip=>{
+  const g=new T.BufferGeometry(),p=[];
+  for(const y of flip?[0,40]:[40,0])p.push(-1,y,-4,1,y,-4,0,y+.1,-6);
+  g.setAttribute('position',new T.Float32BufferAttribute(p,3));g.setIndex(first);
+  const obj=new T.Mesh(g,solidMat);
+  savedMeshes.push({x:0,y:20,z:-5,lod:4,obj,tile:{levels}});
+  staticStage.children.push(obj);
+  return g
+ });
+ await api.prepare();
+ const old=staticStage.children;
+ for(const [idx,starts] of [[first,[192,0]],[next,[0,192]],[first,[192,0]],[first.clone(),null]]){
+  for(const g of tiles)g.setIndex(idx);
+  context.renderer.render=()=>{
+   assert.equal(staticStage.children.length,2);
+   for(const [i,g] of tiles.entries()){
+    assert.equal(g.index,idx);
+    assert.deepEqual(g.drawRange,starts?{start:starts[i],count:192}:{start:0,count:Infinity})
+   }
+   throw Error('lost context')
+  };
+  assert.throws(()=>api.draw(),/lost context/);
+  assert.equal(staticStage.children,old);
+  for(const g of tiles)assert.deepEqual(g.drawRange,{start:0,count:Infinity})
+ }
+ console.log('PASS shared terrain indices, changing levels, unknown topology and range restoration')
+}
+check().then(ranges).then(terrain).catch(e=>{console.error(e);process.exitCode=1});

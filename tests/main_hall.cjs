@@ -15,10 +15,35 @@ const env={
 };
 const src=['core','grading','maincourt','mobility','cycling','player']
   .map(name=>read('src/'+name+'.js')).join('\n');
-const {walker:p,pressed,floorAt,passable,travelSteps,walkingView,roof}=Function(...Object.keys(env),src+`
+const {walker:p,pressed,floorAt,passable,travelSteps,walkingView,roof,hall}=Function(...Object.keys(env),src+`
+  // Keep the real room mesh but omit the browser canvas used by its painting.
+  hallMaterial=()=>new T.MeshBasicMaterial({side:T.DoubleSide});
   fitStreetGrades();indexCampusRoads();buildMainCourt(B);
-  return {walker,pressed,floorAt,passable,travelSteps,walkingView,roof:mainHallCeiling};
+  return {walker,pressed,floorAt,passable,travelSteps,walkingView,roof:mainHallCeiling,hall:mainHallMesh()};
 `)(...Object.values(env));
+
+// A valid collision gap can still be concealed by the back of a visible
+// panel. Cast in the hall's own coordinates through the door and frames.
+const {Raycaster,Vector3}=env.THREE,g=hall.geometry;
+const size=g.index.array.byteLength+Object.values(g.attributes).reduce((sum,a)=>sum+a.array.byteLength,0);
+assert(g.attributes.position.array.every(Number.isFinite));
+assert(g.index.array.every(i=>i<g.attributes.position.count));
+assert(g.index.count/3<=14216&&size<=291312,'主楼门厅超出细化前的几何预算');
+function firstFinish(x,y,z,dir){
+  const r=new Raycaster(new Vector3(x,y,z),new Vector3(0,0,dir));
+  const hit=r.intersectObject(hall,false)[0];
+  return hit&&g.attributes.finish.array[hit.face.a*4+3];
+}
+for(const x of [-.5,0,.5]){
+  assert.equal(firstFinish(x,1.63,-4,1),undefined,'木门开口被遮挡');
+  assert.equal(firstFinish(x,2.371,-10,-1),4,'挂画被边框遮挡');
+}
+for(const s of [-1,1]){
+  assert.equal(firstFinish(s*4.41,1.68,-4,1),5,'玻璃被木框遮挡');
+  assert.equal(firstFinish(s*4.41,.34,-4,1),7,'门扇面板缺失');
+  assert.equal(firstFinish(s*1.53,2.371,-10,-1),6,'画框斜面缺失');
+}
+console.log('主楼门厅几何与开口通过',g.index.count/3,'个三角形',size,'字节');
 
 const c=Math.cos(.0091),s=Math.sin(.0091);
 const point=(x,z)=>[-1.86+c*x+s*z,19.19-s*x+c*z];

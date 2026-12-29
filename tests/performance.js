@@ -70,7 +70,7 @@ window.campusProfile=(()=>{
    moving.push((performance.now()-t0)/5)
   }
   fitVisible(camera.position);
-  const cover=[];
+  const cover=[],turn=[],heading=camera.quaternion.clone();
   try{
    renderer.render=()=>{};
    for(let j=0;j<7;j++){
@@ -78,9 +78,20 @@ window.campusProfile=(()=>{
     for(let k=0;k<5;k++)campusSight.draw();
     cover.push((performance.now()-t0)/5)
    }
-  }finally{renderer.render=render}
+   for(let j=0;j<7;j++){
+    const t0=performance.now();
+    for(let k=0;k<5;k++){
+     camera.rotateY(.003);camera.updateMatrixWorld();
+     campusSight.draw()
+    }
+    turn.push((performance.now()-t0)/5)
+   }
+  }finally{
+   camera.quaternion.copy(heading);camera.updateMatrixWorld();
+   renderer.render=render
+  }
   return {...submissions,fitMs:round2(times.sort((a,b)=>a-b)[3]),moveMs:round2(moving.sort((a,b)=>a-b)[3]),
-   sightMs:round2(cover.sort((a,b)=>a-b)[3])};
+   sightMs:round2(cover.sort((a,b)=>a-b)[3]),turnMs:round2(turn.sort((a,b)=>a-b)[3])};
  }
  let passes=null;
  function initGL(){

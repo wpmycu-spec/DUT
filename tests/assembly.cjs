@@ -19,12 +19,46 @@ const game=Function('T',`
  ${part('shading','async function maskRows','function packedMask')}
  ${part('shading','const shapeBank=','function indexScenery(')}
  ${part('groves','const groveUnits=','const treeVS=')}
- return {maskRows,batches,triBatches,polygonFace,savedMeshes,commitGeometry,CampusBatch,compactStaticFaces,groveIndex,grovePoint,groveHeight,groveUnits}
+ return {maskRows,batches,triBatches,polygonFace,savedMeshes,commitGeometry,CampusBatch,compactStaticFaces,groveIndex,grovePoint,groveHeight,groveUnits,roundSolid}
 `)(T);
 let seed=667;
 function random(){
  seed=(Math.imul(1664525,seed)+1013904223)>>>0;
  return seed/4294967296
+}
+// A cap may lose its centre, but not any of its area or its outward winding.
+function roundSolids(){
+ const face=new T.Triangle(),normal=new T.Vector3(),towards=new T.Vector3();
+ function area(g,group,validate){
+  let sum=0;
+  for(let k=group.start;k<group.start+group.count;k+=3){
+   const a=g.index.getX(k),b=g.index.getX(k+1),c=g.index.getX(k+2);
+   face.setFromAttributeAndIndices(g.attributes.position,a,b,c);
+   if(validate){
+    assert.ok(face.getArea()>0,'degenerate triangle');
+    towards.fromBufferAttribute(g.attributes.normal,a);
+    assert.ok(face.getNormal(normal).dot(towards)>0,'inverted triangle')
+   }
+   sum+=face.getArea()
+  }
+  return sum
+ }
+ for(const n of [3,4,5,6,7,8,9,11,16,24,48])for(const [top,bottom] of [[1,1],[1,.05],[0,1],[1,0],[.4,1]]){
+  const g=game.roundSolid(top,bottom,n),ref=new T.CylinderGeometry(top,bottom,1,n);
+  const cones=!top||!bottom;
+  assert.equal(g.index.count,(cones?2*n-2:4*n-4)*3);
+  assert.equal(g.groups.length,ref.groups.length);
+  let first=0;
+  for(const [i,group] of g.groups.entries()){
+   const original=ref.groups[i];
+   assert.equal(group.start,first);
+   assert.equal(group.materialIndex,original.materialIndex);
+   assert.ok(Math.abs(area(g,group,true)-area(ref,original,false))<1e-6);
+   first+=group.count
+  }
+  assert.equal(first,g.index.count)
+ }
+ console.log('55 cylinder and cone templates preserve area, groups and winding.')
 }
 async function primitives(){
  const matrices=[],colours=[],base=new T.Matrix4(),reference=new T.Matrix4();
@@ -168,4 +202,5 @@ function groves(){
  assert(error<=.001);
  console.log('Grove indices, six overflow boundaries and retained vertices verified. Max axis error',error*1000,'mm.')
 }
+roundSolids();
 primitives().then(facades).then(faceReuse).then(masks).then(groves).catch(e=>{console.error(e);process.exitCode=1});

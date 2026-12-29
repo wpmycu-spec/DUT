@@ -99,7 +99,8 @@ def run(config, file):
                     data['sampling'].append(row)
                     print(f"{tier:<3} {key:10} static  {budget['tri']:8} triangles"
                           f"  {budget['calls']:5} calls, distance {budget['fitMs']:5.2f} ms still"
-                          f" / {budget['moveMs']:4.2f} ms moving, sight {budget['sightMs']:4.2f} ms"
+                          f" / {budget['moveMs']:4.2f} ms moving, sight {budget['sightMs']:4.2f} ms still"
+                          f" / {budget['turnMs']:4.2f} ms turning"
                           f", before {budget['uncut']}", flush=True)
                     assert budget['tri'] > 150 and budget['calls'] > 2
                     if config.strict and tier in ('0', 'eco') and config.width / config.height <= 1.78:

@@ -607,10 +607,14 @@ function treeBoleMaterial(){
    // Thin islands of old grey bark peel away to buff and olive, with
    // a pale rim where the edge has just lifted from the new wood.
    float map=plate.b+age*.101-.041*fibre;
-   vec3 flake=mix(vec3(.381,.351,.303),vec3(.563,.551,.449),smoothstep(.469,.542,map));
-   flake=mix(flake,vec3(.797,.754,.613),smoothstep(.602,.658,map));
-   float rim=1.-smoothstep(.002,.019,abs(map-.632));
-   bark=mix(flake,bark,.25)*(.923+.151*plate.a+.096*rim);
+   float width=min(.084,.5*fwidth(map));
+   vec3 flake=mix(vec3(.353,.335,.277),vec3(.541,.552,.423),smoothstep(.468-width,.531+width,map));
+   flake=mix(flake,vec3(.839,.773,.591),smoothstep(.602-width,.658+width,map));
+   // The thin curled edge catches light above a narrow dark lip. Merge
+   // the two when a pixel covers both, leaving only the larger plates.
+   float lip=abs(map-.59),fade=.018/(.018+width);
+   float peel=smoothstep(.002,.023+width,lip)-smoothstep(.011,.034+width,abs(map-.628));
+   bark=mix(flake,bark,.198)*(.936+.129*plate.a+.218*fibre+.164*peel*fade);
   }else{
    bark*=1.+(cedar?1.046:.833)*fibre;
    if(cedar)bark=mix(bark,bark*vec3(1.089,.926,.798),plate.r);
@@ -618,20 +622,26 @@ function treeBoleMaterial(){
   float chalk=0.;
   if(white>0.){
    float edge=white+.031*fibre+.052*(age-.464)-(.151-fill)*(1.-smoothstep(.07,.265,relief))+wash;
-   float blur=.002+.0011*d;
+   float blur=clamp(.57*fwidth(h-edge),.002,.12);
    chalk=(1.-smoothstep(edge-blur,edge+blur,h))*smoothstep(.034,.292,plate.r+.016+fill)*(1.-chips);
-   float brush=.5+.5*sin(h*91.+plate.b*5.+age*2.);
-   vec3 lime=vec3(.896,.896,.864)*(.961+.318*fibre+.13*(plate.a-.5)+.119*(age-.5)+.04*brush);
+   float phase=h*91.+plate.b*5.+age*2.;
+   float brush=sin(phase)*(1.-smoothstep(.97,3.14,fwidth(phase)));
+   vec3 lime=vec3(.902,.895,.851)*(.98+.364*fibre+.153*(plate.a-.5)+.143*(age-.5)+.023*brush);
    bark=mix(bark,lime,chalk);
   }
   // Ridges face different directions all the way around, including the
   // shaded side. Keep their width stable as the camera approaches.
   vec3 tangent=vec3(n.z,0.,-n.x);
-  n=normalize(n+tangent*(plate.g-.502)*(plane?.43:cedar?1.41:1.13));
+  n=normalize(n+tangent*(plate.g-.502)*(plane?.68:cedar?1.41:1.13));
   float ground=smoothstep(.013,.29+.273*age,foot);
   float dirt=smoothstep(.0,.13+.51*plate.a,foot);
   bark*=.828+.174*age+.161*plate.a;
   bark*=mix(vec3(.512,.45,.356),vec3(1.),.56*ground+.44*dirt);
+  if(uWeather.x>.001){
+   // Water collects around root flutes and underneath loose bark.
+   float wet=uWeather.x*(1.-.45*chalk)*(.71+.29*(1.-ground)-.46*fibre);
+   bark*=1.-vec3(.299,.253,.21)*wet;
+  }
   if(uSeason>2.5){
    // Windblown powder catches in the flutes at the foot of the trunk.
    float lip=.008+.057*plate.b+.059*age+.062*fibre;
@@ -723,12 +733,13 @@ async function createGroves(checkpoint){
   float d=length(vP-cameraPosition);
   bool pine=type==1.,willow=type==2.,flower=type==3.,ginkgo=type==4.,met=type==7.;
   bool bare=uSeason>2.5&&!pine;
-  // Seen lengthwise a large fan can collapse to a bright one-pixel
-  // streak. Let the crossing needles behind it take over at grazing angles.
-  if(pine&&uLow<.5&&uReflection<.5){
-   vec3 face=cross(dFdx(vP),dFdy(vP));
-   float angle=abs(dot(face,vP-cameraPosition))/max(1.e-7,length(face)*d);
-   leaf*=mix(smoothstep(.012,.169,angle),1.,smoothstep(19.,43.,d));
+  // A spray seen edge-on can look like a bright straight rod. Measure
+  // foreshortening from the footprint within its square atlas tile,
+  // avoiding world-space cancellation on small, distant triangles.
+  if(!bare&&uReflection<.5&&d<43.){
+   vec2 x=dFdx(st)*vec2(2.,1.),y=dFdy(st)*vec2(2.,1.);
+   float ratio=abs(x.x*y.y-x.y*y.x)/max(1.e-12,dot(x,x)+dot(y,y));
+   leaf*=mix(smoothstep(.012,.127,ratio),1.,smoothstep(16.,43.,d));
   }
   float thresh=bare?mix(.29,.096,smoothstep(7.,76.,d)):mix(.51,.178,smoothstep(11.,146.,d));
   if(uSeason<.5&&type==6.)thresh=mix(.433,.287,smoothstep(7.,78.,d));

@@ -46,6 +46,13 @@ function winterIce(plan){
 }
 function buildWater(){
  streams=new T.Group();scene.add(streams);
+ // The low-cost skyline misses open structures. Project their measured
+ // sections in water fragments only, without a second scene or sampler.
+ const bridge=B.rainbow;
+ reg('uBridgeFrame',new T.Vector4(bridge.x,bridge.z,bridge.c,bridge.s));
+ reg('uBridgeArch',new T.Vector4(bridge.ribOffset,bridge.crown,
+  (bridge.crown-bridge.foot)/(bridge.span*bridge.span),bridge.ribHalfDepth));
+ reg('uBridgeDeck',new T.Vector4(bridge.deckHalf,bridge.deckWidth*.5,bridge.deckY,bridge.ribHalfWidth));
  if(B.lakePlants){
   for(const [key,batch] of Object.entries(B.lakePlants)){
    compactStaticFaces(batch);
@@ -67,6 +74,77 @@ function buildWater(){
  uniform mat4 uMirrorMatrix;
  uniform float uMirrorOn;
  uniform vec3 uShore;
+ uniform vec4 uBridgeFrame,uBridgeArch,uBridgeDeck,uPavilionRoof;
+ uniform vec2 uPavilionAxis;
+ // Trace both planes of the parabolic ribs in the bridge's frame.
+ // Width is measured along the normal to the curve. The near lip
+ // of the roadway obscures the far arch only where the two overlap.
+ vec3 bridgeReturn(vec3 colour,vec3 p,vec3 ray){
+  mat2 frame=mat2(uBridgeFrame.zw,-uBridgeFrame.w,uBridgeFrame.z);
+  vec2 q=frame*(p.xz-uBridgeFrame.xy),d=frame*ray.xz;
+  if(abs(d.y)<.055||q.y*d.y>uBridgeArch.x||dot(q,q)>47524.||ray.y<=.0)return colour;
+  // Skip the span for rays that miss even the full approach slab.
+  if(abs(q.x*d.y-q.y*d.x)>uBridgeDeck.x*abs(d.y)+8.*abs(d.x))return colour;
+  vec2 t=(vec2(-uBridgeArch.x,uBridgeArch.x)-q.y)/d.y;
+  vec2 x=q.x+t*d.x,k=2.*uBridgeArch.z*x;
+  vec2 error=p.y+t*ray.y-uBridgeArch.y+.5*k*x;
+  vec2 radius=uBridgeArch.w*sqrt(1.+k*k)+uBridgeDeck.w*abs((ray.y+k*d.x)/d.y);
+  vec2 blur=.13+.004*max(t,vec2(.0));
+  vec2 rib=1.-smoothstep(radius-blur,radius+blur,abs(error));
+  rib*=smoothstep(.0,.36,t)*(1.-smoothstep(102.,218.,t));
+  float road=(uBridgeDeck.z-1.49-p.y)/max(ray.y,.001);
+  vec2 edge=abs(q+road*d)-uBridgeDeck.xy;
+  float underside=1.-smoothstep(-.27,.27,max(edge.x,edge.y));
+  float front=(-sign(d.y)*uBridgeDeck.y-q.y)/d.y;
+  float height=p.y+front*ray.y-uBridgeDeck.z;
+  float fascia=(1.-smoothstep(.66,.94,abs(height+.73)))*step(.0,front)*
+               (1.-smoothstep(uBridgeDeck.x-6.,uBridgeDeck.x,abs(q.x+front*d.x)));
+  float deck=max(underside,fascia)*(1.-smoothstep(90.,165.,max(.0,front)));
+  vec3 stone=mix(vec3(.236,.244,.258),vec3(.576,.558,.525),fascia)*uDirect*(1.-.74*uNight);
+  stone+=vec3(.64,.44,.22)*uNight*fascia*(1.-smoothstep(.05,.42,abs(height+.33)));
+  colour=mix(colour,stone,.69*deck);
+  rib*=1.-deck*step(vec2(front),t)*step(.0,front);
+  float steel=max(rib.x,rib.y);
+  // Three ties span the gap between the ribs. At a shallow angle
+  // they disappear into the rim, so fade before the divide.
+  if(abs(d.x)>.14){
+   vec3 beams=vec3(-12.65,0.,12.65);
+   vec3 s=(beams-q.x)/d.x;
+   vec3 dh=abs(p.y+s*ray.y-uBridgeArch.y+.118+uBridgeArch.z*beams*beams);
+   vec3 metal=(1.-smoothstep(.29,.84+.52*abs(ray.y/d.x),dh))*
+              (1.-smoothstep(uBridgeArch.x-.42,uBridgeArch.x,abs(q.y+s*d.y)));
+   metal*=step(.0,s)*(1.-smoothstep(98.,206.,s));
+   steel=max(steel,.83*max(max(metal.x,metal.y),metal.z)*smoothstep(.14,.41,abs(d.x)));
+  }
+  vec3 red=mix(vec3(.713,.163,.186)*uDirect,vec3(.836,.223,.176),uNight);
+  return mix(colour,red,.85*steel*smoothstep(.055,.19,abs(d.y)));
+ }
+ // Project the two eaves and three opposing pairs of posts onto the
+ // tangent of the viewing ray. Gaps between the posts still show shore.
+ vec3 pavilionReturn(vec3 colour,vec3 p,vec3 ray){
+  vec2 centre=uPavilionRoof.xz-p.xz;
+  float depth=dot(centre,ray.xz)/max(.001,dot(ray.xz,ray.xz));
+  if(depth<=.0||depth>149.||ray.y<=.0)return colour;
+  vec2 side=normalize(vec2(ray.z,-ray.x));
+  float r=abs(dot(centre,side));
+  if(r>5.1)return colour;
+  vec2 axis=abs(mat2(uPavilionAxis,-uPavilionAxis.y,uPavilionAxis.x)*side);
+  float a=r/max(axis.x,.5*axis.x+.8660254*axis.y);
+  float h=p.y+depth*ray.y-uPavilionRoof.y;
+  float blur=.058+.0018*depth;
+  float eave=uPavilionRoof.w+.12-1.29*max(.0,h-.17);
+  float cap=2.67-2.14*max(.0,h-1.90);
+  float roof=1.-smoothstep(-blur,blur,max(max(.035-h,h-3.14),a-mix(eave,cap,smoothstep(1.18,1.46,h))));
+  vec2 post=axis*vec2(2.88,2.494);
+  float gap=min(abs(r-post.x),min(abs(r-.5*post.x-post.y),abs(r-abs(.5*post.x-post.y))));
+  float pole=(1.-smoothstep(.057,.206+blur,gap))*(1.-smoothstep(.0,.2,h));
+  float floorEdge=(1.-smoothstep(4.65,4.87,a))*(1.-smoothstep(-3.41,-3.14,h));
+  float light=1.-smoothstep(.02,.192+blur,min(abs(h-.12),abs(h-1.88)));
+  float facets=smoothstep(.29,.53,h)*(1.-smoothstep(1.06,1.32,h))+.61*smoothstep(2.,2.28,h);
+  vec3 metal=mix(vec3(.132,.164,.211),vec3(.459,.494,.541),facets)*uDirect*(1.-.66*uNight);
+  metal+=vec3(.94,.72,.44)*uNight*roof*light;
+  return mix(colour,metal,.87*max(roof,max(pole,floorEdge))*(1.-smoothstep(94.,149.,depth)));
+ }
  // Spread warm lamps and white highlights across neighbouring facets.
  // The much broader pink sky should retain its normal Fresnel falloff.
  vec3 waterHighlight(vec3 light){
@@ -159,7 +237,14 @@ function buildWater(){
   if(amount<.999){
    vec3 flatRay=view*vec3(1.,-1.,1.);
    vec3 silhouette=normalize(mix(flatRay,ref,.53));
-   reflected=mix(shoreSky(vP,silhouette,waves.x),reflected,amount);
+   vec3 bank=shoreSky(vP,silhouette,waves.x);
+   if(uShore.z>.5&&abs(uShore.x-vP.y)<.21){
+    vec3 ray=mix(flatRay,ref,.165+.053*uNight);
+    ray.xz+=waves*.012+ripple.gr*.005;
+    ray.y+=ripple.b*.009;
+    bank=pavilionReturn(bridgeReturn(bank,vP,ray),vP,ray);
+   }
+   reflected=mix(bank,reflected,amount);
   }
   vec3 daytime=mix(vec3(.135,.326,.319),vec3(.221,.344,.233),clamp(.29+bed.x*.61+.46*shore,0.,1.));
   daytime+=.048*bed.g+.023*swell.g;
@@ -288,7 +373,7 @@ const lowWaterline=(()=>{
   }
  }
  function update(p){
-  state.x=-1e4;
+  state.x=-1e4;state.z=0;
   if(indoor||quality||tinyDevice||!visualOptions.reflections||visualOptions.conserve||p.y>=56)return;
   let y=-1e4;
   waterView.setFromProjectionMatrix(waterProjection.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse));
@@ -311,6 +396,7 @@ const lowWaterline=(()=>{
    texture.needsUpdate=true
   }
   state.x=y;state.y=side?smooth((elapsed-changed)*5):1.-smooth((elapsed-changed)*5);
+  state.z=abs(y-B.rainbow.base)<.31?1:0;
   setU('uMirrorMap',texture)
  }
  return {update}
@@ -348,7 +434,12 @@ function updateReflections(force=false){
 }
 function resize(force=false){
  const w=max(1,innerWidth),h=max(1,screenCanvas.clientHeight||innerHeight);
- let dpr=min(devicePixelRatio,quality===0?1:quality===2?2:1.42);
+ // A little more sampling for lettering, branches and oblique edges on
+ // dense touch screens. One adaptive downshift returns to ~1 CSS pixel.
+ // Keep the economy preset, recovery path and existing area ceilings.
+ const extra=coarseScreen&&!tinyDevice&&textureTier>0&&!visualOptions.conserve&&
+  (visualOptions.shadows||visualOptions.reflections||visualOptions.meadows);
+ let dpr=min(devicePixelRatio,quality===0?(extra?1.125:1):quality===2?2:1.42);
  let px=quality===0?984000:quality===1?2230000:4790000;
  const hardLimit=tinyDevice?1430000:thinDevice?3420000:6200000;
  dpr=clamp(min(dpr,sqrt(px/(w*h)))*renderScale,.18,min(maxTex/max(w,h),sqrt(hardLimit/(w*h))));

@@ -1,6 +1,7 @@
 """Exercise the real entry path, true WebGL 2 and the first walk in a shipping HTML."""
 import argparse
 import json
+import math
 from pathlib import Path
 import sys
 from playwright.sync_api import sync_playwright
@@ -11,6 +12,7 @@ import view
 
 def run(browser, url, arg):
     page = browser.new_page(viewport={'width': arg.width, 'height': arg.height},
+                            is_mobile=arg.touch, has_touch=arg.touch,
                             device_scale_factor=arg.dpr, reduced_motion='reduce')
     errors, reports = [], []
     page.set_default_timeout(180000)
@@ -47,6 +49,16 @@ def run(browser, url, arg):
         if arg.fine:
             assert reports[-1]['quality'] == 2 and reports[-1]['shadow'] == 4096
             assert reports[-1]['mirror'] == 0
+        elif arg.touch and len(reports)==1:
+            w, h, memory, tex = page.evaluate("""()=>{
+              const c=document.getElementById('view'),gl=c.getContext('webgl2');
+              return [innerWidth,c.clientHeight,navigator.deviceMemory,gl.getParameter(gl.MAX_TEXTURE_SIZE)]
+            }""")
+            cap=1 if memory and memory<=2 or tex<3072 else 1.125
+            scale=min(arg.dpr,cap,math.sqrt(984000/(w*h)))
+            assert reports[-1]['quality']==0 and reports[-1]['mirror']==0
+            assert quality[:2]==[int(w*scale),int(h*scale)], (w,h,quality,scale)
+            print('PASS default touch resolution',w,h,arg.dpr,quality[:2],flush=True)
         # Inspect a frame from the real visible canvas before the compositor discards it.
         page.wait_for_function("""()=>{
           const c=document.createElement('canvas'); c.width=44;c.height=24;
@@ -122,6 +134,7 @@ if __name__ == '__main__':
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument('html', type=Path)
     p.add_argument('--soft', action='store_true')
+    p.add_argument('--touch', action='store_true', help='Emulate a phone in landscape at the given DPR')
     p.add_argument('--fine', action='store_true')
     p.add_argument('--quick', action='store_true')
     p.add_argument('--recover', action='store_true')

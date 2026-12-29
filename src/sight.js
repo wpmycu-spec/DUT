@@ -4,8 +4,10 @@
 // window cutout is approximated by an enclosing wall.
 const campusSight=(()=>{
  const W=96,H=54,depth=new Float64Array(W*H),point=new Float64Array(8);
- const ret=[],trimmed=[],weights=new Float64Array(12);
+ const ret=[],trimmed=[],starts=[],counts=[],weights=new Float64Array(12);
  const view=new T.Frustum(),pv=mat4(),halfW=W*.5,halfH=H*.5;
+ const lastView=mat4(),lastProjection=mat4();
+ let revision=null,layerMask=0;
  let coverage=0,records=null;
  // A block of railings or a facade can extend a long way past the screen.
  // Preserve the original vertex order and one draw per batch. Only the
@@ -15,8 +17,8 @@ const campusSight=(()=>{
   out[i]=(x0+x1)*.5;out[i+1]=(y0+y1)*.5;out[i+2]=(z0+z1)*.5;
   out[i+3]=(x1-x0)*.5+.075;out[i+4]=(y1-y0)*.5+.075;out[i+5]=(z1-z0)*.5+.075
  }
- function faceBounds(geo){
-  const idx=geo.index.array,p=geo.attributes.position.array;
+ function faceBounds(geo,index=geo.index){
+  const idx=index.array,p=geo.attributes.position.array;
   const out=new Float32Array(Math.ceil(idx.length/faceStep)*6);
   for(let start=0,k=0;start<idx.length;start+=faceStep,k+=6){
    let x0=Infinity,y0=Infinity,z0=Infinity,x1=-Infinity,y1=-Infinity,z1=-Infinity;
@@ -49,7 +51,7 @@ const campusSight=(()=>{
    if(o.userData.localPatch)box.applyMatrix4(o.matrixWorld);
    let {x:x0,y:y0,z:z0}=box.min,{x:x1,y:y1,z:z1}=box.max;
    const walls=(!row.lod&&o.material===viewBoxMaterial&&!o.userData.borrowable)?[]:null;
-   const step=o.isInstancedMesh?(o.material===viewBoxMaterial?32:8):faceStep;
+   const step=o.isInstancedMesh?(o.material===viewBoxMaterial?16:8):faceStep;
    let runs=null;
    if(o.isInstancedMesh){
     // For an affine instanced transform, the absolute linear coefficients
@@ -86,8 +88,14 @@ const campusSight=(()=>{
      const c=j+(wx>wz?0:8),d=c===j?c+8:c-8;
      walls.push(x,y,z,v[c]*.487,v[c+2]*.487,v[j+5]*.487,v[d]*.487,v[d+2]*.487)
     }
+   }else if(row.tile){
+    // All terrain levels share vertices but have different triangle
+    // order. Index buffers may be shared across tiles, so key locally.
+    // Leave unseen levels unallocated during the initial campus build.
+    runs=new Map();
+    for(const level of row.tile.levels)runs.set(level,null)
    }else if(o.material===solidMat&&geo.index?.count>=2*faceStep&&!geo.userData.borrowable&&!o.userData.localPatch&&
-            !row.rounded&&!row.bareCount&&!row.tile)runs=faceBounds(geo);
+            !row.rounded&&!row.bareCount)runs=faceBounds(geo);
    // Include wind, snow on leaves, and up to half a metre of lateral
    // motion for a camera-facing twig. Allow for projection rounding too.
    const pad=row.lod===5||row.lod===7?.72:.075;
@@ -95,7 +103,7 @@ const campusSight=(()=>{
     r:(x1-x0)*.5+pad,s:(y1-y0)*.5+pad,t:(z1-z0)*.5+pad,
     walls:walls?.length?walls:null,runs,step});
   }
-  records=items
+  records=items;revision=null
  }
  // The eye is strictly outside the solid. The polygon is deliberately inset
  // from the edges. Store the farthest depth of that polygon rather than a sample.
@@ -169,10 +177,21 @@ const campusSight=(()=>{
   for(let v=bot;v<=top;v++)for(let u=left;u<=right;u++)if(depth[v*W+u]>=near)return false;
   return true
  }
- function outside(b,planes){
-  for(let k=0;k<6;k++){
-   const h=planes[k],n=h.normal;
-   if(n.x*b.x+n.y*b.y+n.z*b.z+h.constant+abs(n.x)*b.r+abs(n.y)*b.s+abs(n.z)*b.t<0)return true
+ // The absolute normal projects box half-extents onto a plane. Cache
+ // both signs once per camera, including during a continuous pan.
+ const planes=new Float64Array(6*7);
+ function projectPlanes(){
+  for(let k=0,i=0;k<6;k++,i+=7){
+   const h=view.planes[k],n=h.normal;
+   planes[i]=n.x;planes[i+1]=n.y;planes[i+2]=n.z;planes[i+3]=h.constant;
+   planes[i+4]=abs(n.x);planes[i+5]=abs(n.y);planes[i+6]=abs(n.z)
+  }
+ }
+ function outside(b){
+  const {x,y,z,r,s,t}=b;
+  for(let i=0;i<42;i+=7){
+   if(planes[i]*x+planes[i+1]*y+planes[i+2]*z+planes[i+3]+
+      planes[i+4]*r+planes[i+5]*s+planes[i+6]*t<0)return true
   }
   return false
  }
@@ -180,34 +199,45 @@ const campusSight=(()=>{
  function clipped(a,i){
   part.x=a[i];part.y=a[i+1];part.z=a[i+2];
   part.r=a[i+3];part.s=a[i+4];part.t=a[i+5];
-  return outside(part,view.planes)||coverage>=10&&hidden(part,pv.elements)
+  return outside(part)||coverage>=10&&hidden(part,pv.elements)
  }
- function trim(o,b,apply){
-  const g=o.geometry,{runs,step}=b;
+ function trim(o,b,record){
+  const g=o.geometry,step=b.step;
   if(o.isInstancedMesh?o.count!==o.instanceMatrix.count:g.drawRange.start||g.drawRange.count!==Infinity)return true;
+  let runs=b.runs;
+  if(runs instanceof Map){
+   runs=b.runs.get(g.index);
+   if(runs===undefined)return true;
+   if(runs===null){
+    runs=faceBounds(g);b.runs.set(g.index,runs)
+   }
+  }
   let end=runs.length;
   while(end&&clipped(runs,end-6))end-=6;
   if(!end)return false;
-  if(!apply)return true;
+  if(!record)return true;
   // WebGL2 instancing starts at zero. Indexed geometry can also skip
   // leading triangles. Neither change uploads or reorders a GPU buffer.
+  const i=trimmed.length;
   if(o.isInstancedMesh){
    if(end===runs.length)return true;
-   o.count=end/6*step
+   counts[i]=end/6*step
   }else{
    let first=0;
    while(first<end-6&&clipped(runs,first))first+=6;
    if(!first&&end===runs.length)return true;
-   const start=first/6*step;
-   g.setDrawRange(start,min(g.index.count,end/6*step)-start)
+   starts[i]=first/6*step;
+   counts[i]=min(g.index.count,end/6*step)-starts[i]
   }
   trimmed.push(o);
   return true
  }
- function filter(cam,apply=false){
+ function filter(cam,record=false){
+  trimmed.length=0;revision=null;
   const list=staticStage.children;
   if(indoor||!records||records.length!==savedMeshes.length)return list;
   view.setFromProjectionMatrix(pv.multiplyMatrices(cam.projectionMatrix,cam.matrixWorldInverse));
+  projectPlanes();
   // The orthographic shadow and reflected camera have different clipping
   // rules. Reuse tight batch bounds there, never player-space occlusion.
   const occlude=cam===camera&&cam.near<=.5,p=pv.elements;
@@ -221,7 +251,7 @@ const campusSight=(()=>{
    if(!occlude&&!o.layers.test(cam.layers))continue;
    const b=records[o.userData.drawIndex];
    if(!b){ret[n++]=o;continue}
-   if(outside(b,view.planes))continue;
+   if(outside(b))continue;
    const g=b.walls;
    // Never rely on a wall that Three itself might cull.
    if(occlude&&g&&o.visible&&o.layers.test(cam.layers)&&o.material===viewBoxMaterial&&o.material.visible&&view.intersectsObject(o)){
@@ -233,7 +263,7 @@ const campusSight=(()=>{
   for(let i=0;i<n;i++){
    const o=ret[i],b=records[o.userData.drawIndex];
    if(b&&coverage>=10&&hidden(b,p))continue;
-   if(b?.runs&&!trim(o,b,apply))continue;
+   if(b?.runs&&!trim(o,b,record))continue;
    ret[k++]=o
   }
   ret.length=k;
@@ -241,8 +271,25 @@ const campusSight=(()=>{
  }
  function draw(cam=camera){
   const old=staticStage.children;
+  // fitVisible replaces its last sample on every change to the static
+  // list, detail levels or season. Reuse the selected ranges only for
+  // an identical main-camera pose. Other passes invalidate this entry.
+  // Actors, wind, weather and the actual render still run every frame.
+  const sample=cam===camera&&!indoor&&viewBoxMaterial.visible&&sceneryIndex?.last;
+  const same=sample&&sample===revision&&layerMask===cam.layers.mask&&
+    lastView.equals(cam.matrixWorldInverse)&&lastProjection.equals(cam.projectionMatrix);
+  const list=same?ret:filter(cam,true);
+  if(!same&&sample&&list===ret){
+   revision=sample;layerMask=cam.layers.mask;
+   lastView.copy(cam.matrixWorldInverse);lastProjection.copy(cam.projectionMatrix)
+  }
   try{
-   staticStage.children=filter(cam,true);
+   staticStage.children=list;
+   for(let i=0;i<trimmed.length;i++){
+    const o=trimmed[i];
+    if(o.isInstancedMesh)o.count=counts[i];
+    else o.geometry.setDrawRange(starts[i],counts[i])
+   }
    renderer.render(scene,cam)
   }finally{
    staticStage.children=old;
@@ -250,7 +297,6 @@ const campusSight=(()=>{
     if(o.isInstancedMesh)o.count=o.instanceMatrix.count;
     else o.geometry.setDrawRange(0,Infinity)
    }
-   trimmed.length=0
   }
  }
  return {prepare,filter,draw}

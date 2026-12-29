@@ -19,7 +19,8 @@ const renderer=new T.WebGLRenderer({canvas:screenCanvas,antialias:smoothEdges,po
 renderer.outputColorSpace=T.SRGBColorSpace;
 renderer.autoClear=true;
 const maxTex=renderer.capabilities.maxTextureSize;
-const thinDevice=tinyDevice||matchMedia('(pointer:coarse)').matches||innerWidth<760;
+const coarseScreen=matchMedia('(pointer:coarse)').matches;
+const thinDevice=tinyDevice||coarseScreen||innerWidth<760;
 const textureTier=min(tinyDevice||maxTex<3072?0:maxTex<4096?1:2,
  deviceBoot.maps<0?(thinDevice?1:2):deviceBoot.maps);
 const compactMaps=textureTier<2;
@@ -1325,6 +1326,30 @@ void main(){
 
 
 const shapeBank=new Map();
+// The many rails, posts and wheels share a few cylinder templates.
+// Both caps are planar with affine UVs: fan from a rim vertex to save
+// two triangles per end and all the repeated centre vertex transforms.
+// A pointed end also has one zero-area side triangle per segment.
+function roundSolid(top,bottom,sides){
+ const g=new T.CylinderGeometry(top,bottom,1,sides),index=g.index.array;
+ const compact=[];
+ for(const group of g.groups){
+  const {start,count,materialIndex}=group;
+  group.start=compact.length;
+  if(!materialIndex){
+   for(let i=start;i<start+count;i+=6){
+    if(top)compact.push(index[i],index[i+1],index[i+2]);
+    if(bottom)compact.push(index[i+3],index[i+4],index[i+5])
+   }
+  }else{
+   const anchor=index[start+(materialIndex===1?0:1)];
+   for(let i=start+3;i<start+count-3;i+=3)compact.push(anchor,index[i],index[i+1])
+  }
+  group.count=compact.length-group.start
+ }
+ g.setIndex(compact);
+ return g
+}
 function geomOf(type){
  if(!shapeBank.has(type)){
   let g;
@@ -1334,7 +1359,7 @@ function geomOf(type){
    g=lampTemplate(part==='lamp-glass',Number(level)||0);
   }
   else if(type[0]==='o'){let n=+type.slice(1);g=new T.SphereGeometry(1,n,ceilN(n*.61))}
-  else {let [,n,a,b]=type.split(':');g=new T.CylinderGeometry(a/20,b/20,1,+n)}
+  else {const [,n,a,b]=type.split(':');g=roundSolid(a/20,b/20,+n)}
   shapeBank.set(type,g);
  }
  return shapeBank.get(type);

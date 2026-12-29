@@ -309,6 +309,10 @@ window.inspectShore=()=>{
   view();
   const map=uniforms.uMirrorMap.value;
   if(!map?.isDataTexture||state.x< -1e3)throw Error('Missing skyline');
+  const arch=uniforms.uBridgeArch.value,frame=uniforms.uBridgeFrame.value,deck=uniforms.uBridgeDeck.value;
+  if(state.z!==1||frame.x!==B.rainbow.x||frame.y!==B.rainbow.z||deck.z!==B.rainbow.deckY||
+     Math.abs(arch.y-arch.z*B.rainbow.span**2-B.rainbow.foot)>.001||uniforms.uPavilionRoof.value.w<=0)
+   throw Error('Lake landmarks do not match their model frames');
   const v=map.version;
   for(let i=-7;i<=7;i++)view(0,i);
   if(map.version!==v)throw Error('Skyline changed when turning');
@@ -326,11 +330,11 @@ window.inspectShore=()=>{
   if(!leaves||leaves>=opaque||opaque===width*height)throw Error('Expected both buildings and trees on shore');
   for(const key of ['reflections','conserve']){
    visualOptions[key]=!visualOptions[key];view();
-   if(state.x> -1e3||map.version!==v+1)throw Error('Unneeded shore '+key);
+   if(state.x> -1e3||state.z!==0||map.version!==v+1)throw Error('Unneeded shore '+key);
    visualOptions[key]=!visualOptions[key]
   }
   quality=1;view();
-  if(state.x> -1e3||map.version!==v+1)throw Error('Duplicate high-quality mirror');
+  if(state.x> -1e3||state.z!==0||map.version!==v+1)throw Error('Duplicate high-quality mirror');
   return {width,height,opaque,leaves}
  }finally{
   quality=saved.quality;indoor=saved.indoor;elapsed=saved.elapsed;

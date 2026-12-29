@@ -344,6 +344,13 @@ vec3 glassTone(vec3 base,vec3 rd,vec3 n,vec3 p,float st){
  if(detail&&dist<76.)tilt+=.33*(texture2D(uGrain,co*.0017).rg-.5)*(1.-smoothstep(37.,76.,dist));
  ref=normalize(ref+vec3(side.x*tilt.x,tilt.y,side.y*tilt.x)*.018);
  vec3 sky=skyReturn(ref);
+ // On the phone preset keep the sky visible in nearby high windows.
+ // One filtered lookup uses the existing cloud sheet. No ray march.
+ if(uLow>.5&&uShadowOn>.5&&uReflection<.5&&ref.y>.09&&dist<62.&&uNight<.96){
+  vec3 cloud=textureLod(uCloud,.5+.5*skyUV(ref),2.).rgb;
+  float weight=cloudAlpha(cloud.g,ref.y)*(1.-smoothstep(27.,62.,dist))*(1.-uNight);
+  sky=mix(sky,mix(uHorizon,vec3(.96,.927,.855),.53*cloud.r),.78*weight);
+ }
  float floorMix=1.-smoothstep(-.134,.052,ref.y);
  sky=mix(sky,vec3(.275,.334,.288)*(1.-.71*uNight),floorMix);
  vec3 reflected=sky;
@@ -409,6 +416,33 @@ vec3 glassTone(vec3 base,vec3 rd,vec3 n,vec3 p,float st){
   inside=mix(inside,mix(vec3(.529,.571,.563)*(1.-uNight*.73),lamp,.76*lit),blind);
  }
  float amount=lobby?.207:mix(.302+.141*st,.821,coating);
+ #ifndef PRIMITIVE
+ // The main door's fanlights face five recessed bays. Intersect the
+ // reflected ray with the stone piers and soffit, in portico coordinates.
+ // This also keeps the skylight from floating over a dark ceiling.
+ if(vPane<-.01&&!grid&&!atrium&&!lobby&&dist<68.&&uReflection<.5){
+  vec3 q=p-uHallRoof.xyz;
+  float depth=dot(q.xz,uHallAxis.yx),x=dot(q.xz,uHallAxis.xy*vec2(1.,-1.));
+  if(abs(depth-.662)<.023&&abs(x)<9.61&&q.y> -2.59&&q.y<-.22){
+   float forward=max(.071,dot(ref.xz,uHallAxis.yx));
+   vec2 slope=vec2(dot(ref.xz,uHallAxis.xy*vec2(1.,-1.)),ref.y)/forward;
+   vec2 hit=vec2(x,q.y)+(4.11-depth)*slope;
+   float blur=.044+.003*dist;
+   float edge=abs(mod(hit.x,4.018)-2.009);
+   float pier=(1.-smoothstep(.34-blur,.43+blur,edge))*(1.-smoothstep(10.35,10.69,abs(hit.x)));
+   float shade=smoothstep(-.28-blur,-.13+blur,q.y+(uHallAxis.w-depth)*slope.y);
+   float pendant=abs(mod(x+(2.55-depth)*slope.x+2.009,4.018)-2.009);
+   float high=q.y+(2.55-depth)*slope.y+.41;
+   float fixture=1.-smoothstep(.18,.44+blur,length(vec2(pendant,high*1.57)));
+   vec3 ivory=vec3(.824,.783,.704)*mix(uAmbient,vec3(.61,.38,.194),uNight);
+   vec3 porch=mix(reflected,ivory,pier);
+   porch=mix(porch,ivory*.47,shade)+vec3(1.,.806,.51)*fixture*(.22+.81*uNight);
+   float near=1.-smoothstep(38.,68.,dist);
+   reflected=mix(reflected,porch,near);
+   amount=mix(amount,.508,near);
+  }
+ }
+ #endif
  amount=mix(amount,.946,fres)*(1.-.623*uNight);
  vec3 tint=mix(vec3(.772,.944,1.036),vec3(.793,1.012,1.121),coating);
  vec3 gl=mix(inside,reflected*tint,amount);
