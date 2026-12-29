@@ -55,7 +55,7 @@ function guideBrief(k,always=false){
  fallback:'浏览器未允许锁定。鼠标仍能转动视角，按 Esc 停止跟随。'
  };
  const t=dom('tutorial');if(!hints[k])return;
- const start=touched&&k==='welcome'?btn('day','校园任务','','try-day'):'';
+ const start=k==='welcome'?btn('day',profile.role==='毕业生'?'校园任务':'有人喊你','','try-day'):'';
  const tip=touched?esc(hints[k]):esc(walkHelp(hints[k])).replace(/[A-Z0-9][A-Za-z0-9]*/g,'<kbd>$&</kbd>');
  t.innerHTML=ico('hint',17)+'<span>'+tip+'</span>'+start+btn('lessTips','知道了','','');
  t.dataset.hint=k;t.hidden=false;if(!profile.tipRead.includes(k))profile.tipRead.push(k);
@@ -162,7 +162,7 @@ function openPage(key,opts={}){
  const oldKey=panelKey;panelKey=key;freeMouse.release();hideChat();releaseMotion();
  dom('tutorial').hidden=true;dom('landmark').hidden=true;dom('chatLine').hidden=true;dom('overhead').replaceChildren();
  if(oldKey!==key)soundCue('page');
- let section=({framing:'album',lesson:'school',curriculum:'school',elect:'school',lunch:'trails',restore:'settings',weather:'scenery',gestures:'profile',note:'trails',notes:'trails',bus:'trails',tours:'trails',contact:'online',report:'online',transfer:'online',focus:'school',bridgegame:'school',catclub:'cats'})[key]||key;
+ let section=({framing:'album',gate:'day',lesson:'school',curriculum:'school',elect:'school',lunch:'trails',restore:'settings',weather:'scenery',gestures:'profile',note:'trails',notes:'trails',bus:'trails',tours:'trails',contact:'online',report:'online',transfer:'online',focus:'school',bridgegame:'school',catclub:'cats'})[key]||key;
  const tabs=dom('tabs');
  if(!tabs.childElementCount)tabs.innerHTML='<button class="tab-head" data-act="page" data-val="profile">'+campusEmblem+'<strong>云游大工</strong></button>'+
   panelSections.map(([k,name,icon])=>btn('page',name,icon,'',k)).join('')+'<small>凌 水 校 区</small>';
