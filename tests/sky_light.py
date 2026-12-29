@@ -3,17 +3,11 @@
 Run python -B tests/sky_light.py. Draw the actual sky with a controlled
 optical-depth texture. No campus assembly, saved game or network is needed.
 """
-from pathlib import Path
-import sys
-from tempfile import TemporaryDirectory
-from unittest.mock import patch
-
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
-import build, view
+from light_probe import sample_lighting
 
 
 PROBE = r"""
-window.skyLightProbe=()=>{
+window.sampleLighting=()=>{
  const w=320,h=192,n=256;
  const room=new T.Scene(),eye=new T.PerspectiveCamera(52,w/h,.18,5200);
  const target=new T.WebGLRenderTarget(w,h,{depthBuffer:false});
@@ -84,33 +78,14 @@ window.skyLightProbe=()=>{
 
 
 def main():
-    with TemporaryDirectory() as d, view.sync_playwright() as pw:
-        code = build.code
-        hook = code("inspect").split("window.onload=")[0] + PROBE
-        with patch.object(build, "code", lambda k: hook if k == "inspect" else code(k)):
-            page = build.build(True, Path(d) / "sky.html")
-        browser = view.launch(pw, "soft")
-        server, url = view.local_preview(page)
-        try:
-            pg = browser.new_page(viewport={"width": 960, "height": 540})
-            errors = []
-            pg.on("pageerror", lambda e: errors.append(str(e)))
-            pg.on("console", lambda m: errors.append(m.text[:2000]) if m.type == "error" else None)
-            pg.route("**/*", lambda r: r.continue_() if r.request.url == url else r.abort())
-            pg.goto(url, timeout=120000)
-            result = pg.evaluate("skyLightProbe()")
-            assert not errors, errors
-            print(result)
-            assert result["open"]["mean"] > result["covered"]["mean"] + 12
-            disc = result["disc"]
-            assert disc["mean"] > 190 and disc["hi"] - disc["lo"] > 12
-            assert result["hidden"]["mean"] + 85 < disc["mean"]
-            assert result["range"] > 8 and result["peak"] < result["range"] * .4
-            print("PASS cloud side light, moon occlusion and moving stars")
-        finally:
-            browser.close()
-            server.shutdown()
-            server.server_close()
+    result = sample_lighting(PROBE)
+    print(result)
+    assert result["open"]["mean"] > result["covered"]["mean"] + 12
+    disc = result["disc"]
+    assert disc["mean"] > 190 and disc["hi"] - disc["lo"] > 12
+    assert result["hidden"]["mean"] + 85 < disc["mean"]
+    assert result["range"] > 8 and result["peak"] < result["range"] * .4
+    print("PASS cloud side light, moon occlusion and moving stars")
 
 
 if __name__ == "__main__":

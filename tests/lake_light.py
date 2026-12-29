@@ -2,16 +2,11 @@
 
 Run python3 -B tests/lake_light.py. No campus assembly or saved game is needed.
 """
-from pathlib import Path
-import sys
-from tempfile import TemporaryDirectory
-from unittest.mock import patch
+from light_probe import sample_lighting
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
-import build, view
 
 PROBE = r"""
-window.lakeProbe=()=>{
+window.sampleLighting=()=>{
  const w=224,h=136,target=new T.WebGLRenderTarget(w,h);
  const cam=new T.PerspectiveCamera(32,w/h,.08,180);
  function patch(width,height,ink){
@@ -108,27 +103,8 @@ window.lakeProbe=()=>{
 
 
 def main():
-    with TemporaryDirectory() as folder, view.sync_playwright() as pw:
-        page_file = Path(folder) / "water.html"
-        old = build.code
-        with patch.object(build, "code", lambda name: PROBE if name == "inspect" else old(name)):
-            build.build(True, page_file)
-        server, url = view.local_preview(page_file)
-        browser = view.launch(pw, "soft")
-        try:
-            page = browser.new_page(viewport=dict(width=320, height=240))
-            errors = []
-            page.on("pageerror", lambda err: errors.append(str(err)))
-            page.on("console", lambda msg: errors.append(msg.text[:1300]) if msg.type == "error" else None)
-            page.route("**/*", lambda r: r.continue_() if r.request.url == url else r.abort())
-            page.goto(url, timeout=120000)
-            report = page.evaluate("lakeProbe()")
-            assert not errors, errors
-            print("PASS lake material", report)
-        finally:
-            browser.close()
-            server.shutdown()
-            server.server_close()
+    report = sample_lighting(PROBE)
+    print("PASS lake material", report)
 
 
 if __name__ == "__main__":

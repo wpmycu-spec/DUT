@@ -1,14 +1,9 @@
 """Sample the campus entrance shader without assembling a campus or applying bloom."""
-from pathlib import Path
-import sys
-from tempfile import TemporaryDirectory
-from unittest.mock import patch
+from light_probe import sample_lighting
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
-import build, view
 
 PROBE = r"""
-window.porchProbe=()=>{
+window.sampleLighting=()=>{
  const stage=new T.Scene(),cam=new T.OrthographicCamera(-.02,.02,.02,-.02,.01,200);
  const W=8,target=new T.WebGLRenderTarget(W,W),buf=new Uint8Array(W*W*4);
  // Give the swatch enough width to fill the sensor even at a one-radian turn.
@@ -80,41 +75,23 @@ window.porchProbe=()=>{
 
 
 def main():
-    with TemporaryDirectory() as folder, view.sync_playwright() as pw:
-        doc = Path(folder) / "porch.html"
-        old = build.code
-        with patch.object(build, "code", lambda name: PROBE if name == "inspect" else old(name)):
-            build.build(True, doc)
-        server, url = view.local_preview(doc)
-        browser = view.launch(pw, "soft")
-        try:
-            page = browser.new_page(viewport=dict(width=320, height=240))
-            errors = []
-            page.on("pageerror", lambda err: errors.append(str(err)))
-            page.on("console", lambda m: errors.append(m.text[:1800]) if m.type == "error" else None)
-            page.route("**/*", lambda r: r.continue_() if r.request.url == url else r.abort())
-            page.goto(url, timeout=120000)
-            data = page.evaluate("porchProbe()")
-            assert not errors, errors
-            print(data)
-            west, porch = data["west"], data["porch"]
-            for site in (west, porch):
-                assert site["core"][1] > site["edge"][1] + 15
-            assert west["ink"] == west["untouched"]
-            assert min(west["tablet"]) > max(west["ink"]) + 65
-            assert west["centre"][0] > west["centre"][2]
-            assert west["shade"][0] < west["shade"][2]
-            assert west["low"][0][0] > west["low"][1][0] + 15
-            assert min(porch["bay"][0], porch["outer"][0]) > porch["shadow"][0] + 15
-            assert porch["tread"][0] > porch["riser"][0] + 10
-            for samples in (west["fade"], porch["turn"]):
-                assert samples[0] == samples[-1] and samples[0] > samples[-2] + 10
-                assert all(b <= a + 3 for a, b in zip(samples, samples[1:-1]))
-            assert all(active == off for active, off in data["day"])
-        finally:
-            browser.close()
-            server.shutdown()
-            server.server_close()
+    data = sample_lighting(PROBE)
+    print(data)
+    west, porch = data["west"], data["porch"]
+    for site in (west, porch):
+        assert site["core"][1] > site["edge"][1] + 15
+    assert west["ink"] == west["untouched"]
+    assert min(west["tablet"]) > max(west["ink"]) + 65
+    assert west["centre"][0] > west["centre"][2]
+    assert west["shade"][0] < west["shade"][2]
+    assert west["low"][0][0] > west["low"][1][0] + 15
+    assert min(porch["bay"][0], porch["outer"][0]) > porch["shadow"][0] + 15
+    assert porch["tread"][0] > porch["riser"][0] + 10
+    for samples in (west["fade"], porch["turn"]):
+        assert samples[0] == samples[-1] and samples[0] > samples[-2] + 10
+        assert all(b <= a + 3 for a, b in zip(samples, samples[1:-1]))
+    assert all(active == off for active, off in data["day"])
+    print("PASS gate plaque, lanterns, soffit, treads and daylight")
 
 
 if __name__ == "__main__":
