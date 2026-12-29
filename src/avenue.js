@@ -680,7 +680,7 @@ function* assembleAvenue(B){
 
 
   // The climbing roses grow along the northern fence of the east approach.
-  const buds=[],leaves=[];
+  const buds=[],leaves=[],snowLine=[];
   function roseTrellis(r,a,b,d,lateral){
     const p=r.at(a,lateral(a)),q=r.at(b,lateral(b));
     const length=hypot(p.x-q.x,p.z-q.z),mid=(a+b)*.5;
@@ -688,6 +688,7 @@ function* assembleAvenue(B){
     // Both ends use the SAME surveyed joints. Horizontal panels in a local
     // bounding box used to separate as soon as the approach turned downhill.
     const mount=(side,h)=>[side*length*.5,(q.y-p.y)*.5*side+h,0];
+    snowLine.push([f.wp(mount(-1,2.083)),f.wp(mount(1,2.083))]);
     f.continuous(()=>{
       f.beam(mount(-1,.089),mount(1,.089),.271,.26,'#adaeac','stone');
       for(const h of [.213,2.055])f.beam(mount(-1,h),mount(1,h),.071,.057,'#a3a4a1','metal');
@@ -712,7 +713,7 @@ function* assembleAvenue(B){
     const along=(p,q,u)=>p.map((v,i)=>v+(q[i]-v)*u);
     const tones=['#2e4830','#415f33','#396236','#568142','#779548'];
     function spray(origin,angle,size,k,yaw=0){
-      leaves.push([f.wp(origin),size,tones[k],f.a+yaw,shift()*1.075,angle]);
+      leaves.push([f.wp(origin),size,tones[k],f.a+yaw,shift()*1.075,angle,false,origin[1]>1.92]);
     }
     // Five shoots and seven branch sites keep the original seeded sequence
     // of street lamps, trees and stone facing beyond the trellis unchanged.
@@ -737,8 +738,8 @@ function* assembleAvenue(B){
         spray(fork,shift()*2.681,.352,0,shift());
       }
       const salmon=sin(t*.934+.147)>.923&&t>10.4;
-      const family=salmon?['#ec794e','#ff9d69','#df5f41']:
-        cos(t*1.482)>.046?['#c0115f','#de216c','#c81a4e']:['#d0184b','#df1e4b','#b00e3f'];
+      const family=salmon?['#ec794e','#ffa679','#df5f41']:
+        cos(t*1.482)>.046?['#bd1757','#ed508f','#cb2463']:['#d02350','#f04363','#ad153d'];
       // A few lateral canes climb through the bars, then arch back down
       // towards the viewer. Their tips stop at the outer edge of the path.
       const falls=r0()<.555,hand=r0()<.5?-1:1;
@@ -773,8 +774,9 @@ function* assembleAvenue(B){
         for(let i=0;i<amount;i++){
           const a=i*2.39+turn*6.28,w=i?.081+.047*s:0;
           const bud=[c[0]+w*cos(a),c[1]+w*sin(a),c[2]-.044*r0()];
+          const small=i>1&&i===amount-1;
           buds.push([f.wp(bud),radius*(i?.72+.321*r0():1),family[i%3],
-             f.a+.336+1.891*shift(),(trailing?.191:-.39)+1.231*shift(),a]);
+             f.a+.336+1.891*shift(),(trailing?.191:-.39)+1.231*shift(),a,small,top]);
         }
         spray(c,2.13+(accent??s)*2.21,.169+.051*sy,2,turn*.6);
       }
@@ -787,7 +789,10 @@ function* assembleAvenue(B){
     const pos=[],tint=[];
     function tri(p,q,r,a,b,c){
       pos.push(...p,...q,...r);
-      for(const v of [a,b,c])tint.push(v,v,v);
+      for(const v of [a,b,c]){
+        if(Array.isArray(v))tint.push(...v);
+        else tint.push(v,v,v);
+      }
     }
     if(bloom){
       const ring=(t,r,h)=>[r*cos(t),r*sin(t),h];
@@ -802,8 +807,14 @@ function* assembleAvenue(B){
           const c=ring(phi+3.9/n,.853*r,lift+.042);
           if(far)tri(base,a,c,.423,1.149,.92);
           else{
-            tri(base,a,b,.237,.711,1.386);
-            tri(base,b,c,.347,1.169,.779);
+            // Fold the broad petal back at the rim. A brighter, cooler
+            // edge separates overlapping whorls even in tree shade.
+            const fold=ring(phi-.083,.699*r,lift+.048);
+            tri(base,a,fold,.215,.763,.953);
+            const rim=[1.38,3.28,1.96];
+            tri(fold,a,b,.923,.814,rim);
+            tri(fold,b,c,.91,rim,.854);
+            tri(base,fold,c,.287,.953,.757);
           }
         }
       }
@@ -831,22 +842,71 @@ function* assembleAvenue(B){
     g.computeVertexNormals();
     return g;
   }
+  // One static snow mesh for both fences. Use a small crown of snow on
+  // exposed blooms, with a thinner ridge following the sloping steel rail.
+  function roseSnow(crowns){
+    const pos=[],index=[];
+    for(const [a,b] of snowLine){
+      const dx=b[0]-a[0],dz=b[2]-a[2],len=hypot(dx,dz);
+      for(let j=0;j<=8;j++){
+        const t=j/8,i=pos.length/3;
+        const h=.031+.008*sin(j*2.61+a[0]);
+        for(const [w,y] of [[-.034,0],[-.023,h],[.018,h+.004],[.034,0]])
+          pos.push(a[0]+dx*t-dz*w/len,a[1]+(b[1]-a[1])*t+y,a[2]+dz*t+dx*w/len);
+        if(j)for(let k=i;k<i+3;k++)index.push(k-4,k-3,k,k,k-3,k+1);
+      }
+    }
+    for(const {x,y,z,r} of crowns.values()){
+      const i=pos.length/3;
+      pos.push(x,y+r*.28,z);
+      for(let k=0;k<8;k++){
+        const a=k*PI/4+x,w=r*(.87+.19*sin(3*a+z)),u=w*cos(a),v=w*sin(a);
+        pos.push(x+u*.67,y+r*(.16+.06*sin(a+z)),z+v*.67,x+u,y-r*(.23+.14*cos(3*a+z)),z+v);
+        const j=i+1+k*2,l=i+1+((k+1)%8)*2;
+        index.push(i,l,j,j,l,l+1,j,l+1,j+1);
+      }
+    }
+    const g=new THREE.BufferGeometry();
+    g.setAttribute('position',new THREE.Float32BufferAttribute(pos,3));
+    g.setIndex(index);g.computeVertexNormals();
+    const snow=new THREE.Mesh(g,new THREE.MeshLambertMaterial({color:0xe4edf4,side:THREE.DoubleSide}));
+    snow.name='修远路 · 花墙薄雪';snow.visible=false;B.add(snow);
+    return snow;
+  }
   function roses(){
     if(!buds.length)return;
-    const o=new THREE.Object3D(),color=new THREE.Color();
+    const o=new THREE.Object3D(),color=new THREE.Color(),crowns=new Map();
     for(const [points,bloom] of [[leaves,false],[buds,true]]){
       const shape=[roseShape(bloom,false),roseShape(bloom,true)];
       const mat=new THREE.MeshLambertMaterial({vertexColors:true,side:THREE.DoubleSide});
       const group=new THREE.InstancedMesh(shape[0],mat,points.length);
-      points.forEach(([p,sz,tone,yaw,pitch,spin],i)=>{
-        o.position.set(...p);o.scale.set(sz,sz*(.949+.146*sin(i*1.34)),sz);
+      const v=new THREE.Vector3();
+      points.forEach(([p,sz,tone,yaw,pitch,spin,small,top],i)=>{
+        const width=small?sz*.52:sz;
+        o.position.set(...p);o.scale.set(width,width*(.949+.146*sin(i*1.34)),small?sz*.87:sz);
         o.rotation.set(pitch,yaw,spin,'YXZ');
         o.updateMatrix();group.setMatrixAt(i,o.matrix);
         group.setColorAt(i,color.set(tone));
+        if(top&&!small){
+          // Compete for the same patch so a leaf shading a bloom
+          // catches the snow in its place. Keep lower canes clear.
+          const vertices=shape[0].attributes.position;
+          for(let k=0;k<vertices.count;k++){
+            v.fromBufferAttribute(vertices,k).applyMatrix4(o.matrix);
+            const key=Math.floor(v.x*8);
+            if(!crowns.has(key)||v.y>crowns.get(key).peak){
+              // Settle on the blade, not beyond its pointed tip.
+              const inset=bloom?.11:.18;
+              crowns.set(key,{peak:v.y,x:v.x+(p[0]-v.x)*inset,y:v.y+(p[1]-v.y)*inset,
+                z:v.z+(p[2]-v.z)*inset,r:bloom?sz*1.11:sz*.179});
+            }
+          }
+        }
       });
       points.length=0;
       group.name='修远路 · '+(bloom?'蔷薇花墙':'蔷薇复叶');
       B.add(group);
+      const snow=bloom?roseSnow(crowns):null;
       let season=-1;
       B.tick((elapsed,dt,c)=>{
         const d=hypot(c.x+396.5,c.z+451.33,(c.h??8.55)-8.55);
@@ -855,12 +915,13 @@ function* assembleAvenue(B){
         const options=typeof visualOptions==='undefined'?null:visualOptions;
         const range=options?.conserve?70:typeof quality!=='undefined'&&quality===0?104:187;
         const end=min(110,range*(options?.distance||1)-23);
-        group.visible=!c.indoor&&c.season<(bloom?2:3)&&d<end;
+        group.visible=!c.indoor&&d<end;
+        if(snow)snow.visible=group.visible&&c.season===3&&d<min(48,end*.54);
         if(!group.visible)return;
         group.geometry=shape[d<min(48,end*.54)?0:1];
         if(!bloom&&season!==c.season){
           season=c.season;
-          mat.color.setHex(season===2?0xffb784:season===0?0xfffae5:0xffffff);
+          mat.color.setHex([0xfffae5,0xffffff,0xffce98,0xc6d9dc][season]);
         }
       });
     }
