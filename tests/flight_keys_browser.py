@@ -26,6 +26,12 @@ def exercise(page, errors):
         js("dispatch('teleport','main');tickTest()")
         check("!indoor && !panelKey && walker.grounded && canTakeOff(walker)")
 
+    def sprint_note(visible):
+        texts = page.locator('#travel:visible, #tutorial:visible, #messages:visible').all_inner_texts()
+        assert sum(t.count('按住 Shift 冲刺') for t in texts) == int(visible), texts
+        if visible:
+            assert sum(t.count('按住 Shift') for t in texts) == 1, texts
+
     def speed():
         # Measure displacement after acceleration settles. Neither the HUD
         # label nor a particular representation of the Shift state is assumed.
@@ -38,14 +44,20 @@ def exercise(page, errors):
 
     def takeoff():
         keys.press('KeyF')
+        sprint_note(True)
         js('tickTest(22,50)')
         check("walker.fly && !walker.grounded && Math.abs(walker.y-walker.floor-2.5)<.02")
+        # The southeast diagonal is a level 100 m lane. Facing the hall
+        # instead would hit the front steps partway through a boost test.
+        js('walker.yaw=2.6')
 
     def land():
         keys.press('KeyF')
+        sprint_note(False)
         js('tickTest(2,50)')
         check("!walker.fly && walker.grounded && Math.abs(walker.y-walker.floor)<.01 && "
-              "passable(walker.x,walker.z,.28,walker.floor) && dom('travel').hidden")
+              "passable(walker.x,walker.z,.28,walker.floor) && dom('travel').hidden && "
+              "!dom('travel').textContent")
 
     page.wait_for_function("window.gameStarted || !document.getElementById('fatal').hidden",
                            timeout=240000)
@@ -59,6 +71,8 @@ def exercise(page, errors):
     keys.down('KeyF')
     keys.down('KeyF')  # auto-repeat must not land immediately
     keys.up('KeyF')
+    sprint_note(True)
+    check("profile.tipRead.includes('fly') && !dom('tutorial').hidden")
     heights = js("""[4,4,4,10,10].map(n=>{
         tickTest(n,50);
         return walker.y-walker.floor
@@ -68,7 +82,20 @@ def exercise(page, errors):
     check("walker.fly && !walker.grounded && !dom('travel').hidden && "
           "dom('travel').textContent.includes('2.5')")
     assert js('profile.flights') == flights + 1
+    js('tickTest(26,50)')
+    sprint_note(False)
     land()
+    # Old saves have already consumed the guide. A quick second flight
+    # must still get a new cue, even with the beginner tutorials disabled.
+    check("cleanProgress(profile).extras && cleanProgress(profile).tipRead.includes('fly')")
+    takeoff()
+    check("dom('tutorial').hidden")
+    land()
+    js('profile.showTips=false')
+    takeoff()
+    check("dom('tutorial').hidden")
+    land()
+    print('PASS one short sprint cue per successful F, including repeat visits', flush=True)
 
     # This walkable lobby is part of the outdoor map. A check of the room
     # name alone would let the player fly through the main building's roof.
@@ -76,23 +103,21 @@ def exercise(page, errors):
     check("!indoor && walker.grounded && Number.isFinite(outdoorCeiling(walker.x,walker.z))")
     keys.press('KeyF')
     js('tickTest(22,50)')
+    sprint_note(False)
     check("walker.grounded && !walker.fly && Math.abs(walker.y-walker.floor)<.01")
-    assert js('profile.flights') == flights + 1
+    assert js('profile.flights') == flights + 3
     print('PASS one-key smooth takeoff, 2.5 m hover, landing and roof protection', flush=True)
 
     plaza()
     takeoff()
     keys.down('KeyW')
     cruise = speed()
-    assert cruise > 1, cruise
+    assert abs(cruise-27) < .2, cruise
 
     def flight_speed(fast):
         actual = speed()
         check('walker.fly')
-        if fast:
-            assert actual > cruise * 1.35, (actual, cruise)
-        else:
-            assert abs(actual / cruise - 1) < .10, (actual, cruise)
+        assert abs(actual-(62 if fast else 27)) < .25, (actual, cruise)
 
     # Keep each pass short enough to stay on open ground above the plaza.
     for left, right in [('ShiftLeft', 'ShiftRight'), ('ShiftRight', 'ShiftLeft')]:
@@ -115,6 +140,37 @@ def exercise(page, errors):
     keys.up('KeyW')
     land()
     print('PASS left and right Shift, release, repeat and overlapping holds', flush=True)
+
+    plaza()
+    takeoff()
+    keys.down('Space')
+    js('tickTest(60,50)')
+    keys.up('Space')
+    keys.down('KeyW')
+    normal = speed()
+    keys.down('ShiftLeft')
+    fast = speed()
+    keys.up('ShiftLeft')
+    keys.up('KeyW')
+    assert abs(normal-31)<.2 and abs(fast-72)<.2, (normal, fast)
+    land()
+    print('PASS measured low flight 27/62 m/s, high flight 31/72 m/s', flush=True)
+
+    plaza()
+    js('profile.flightSpeed=1.75')
+    keys.press('KeyF')
+    js('tickTest(20,50)')
+    altitude = js('walker.y')
+    keys.down('ShiftRight')
+    keys.down('KeyW')
+    js('tickTest(6,158)')
+    keys.up('KeyW')
+    keys.up('ShiftRight')
+    check("walker.fly && walker.z>19 && walker.z<20.5 && !Number.isFinite(outdoorCeiling(walker.x,walker.z))")
+    assert abs(js('walker.y')-altitude) < .02
+    land()
+    js('profile.flightSpeed=1')
+    print('PASS 1.75x low boost at 158 ms per frame stops outside the real hall', flush=True)
 
     for interrupt in ('blur', 'map'):
         plaza()

@@ -89,7 +89,7 @@ function guideBrief(k,always=false){
  if(!profile.showTips||displayOff||!dom('walkNote').hidden||!always&&profile.tipRead.includes(k))return;
  const hints={
  welcome:touched?'推摇杆移动，滑动看四周。':profile.dynamicLook?'WASD 走路，点击画面环顾\nEsc 释放鼠标\nM 地图与导览　T 校园任务':'WASD 走路，拖动鼠标环顾\nM 地图与导览　T 校园任务',
- fly:touched?'点 ↑ 起飞，长按继续升高。按 ↓ 下降，在动作菜单里落地。':'空格上升，C 下降。按住 Shift 加速，再按 F 落地。',
+ fly:touched&&!flightSprintNote(walker)?'点 ↑ 起飞，长按继续升高。按 ↓ 下降，在动作菜单里落地。':'空格上升，C 下降，再按 F 落地。',
  bike:touched?'摇杆转向，长按刹车。在动作菜单里下车。':'按 W 蹬车，A D 转向。下坡前按住空格刹车，按 B 下车。',
  room:touched?'靠近感兴趣的地方，点屏幕下方的提示。':'按 E 互动，靠近门口可以出门。也可以按 R 直接回到室外。',
  minimal:touched?'轻点右上角眼睛图标恢复界面。':'按 H 恢复界面，Esc 可以释放鼠标。',
@@ -317,6 +317,7 @@ function renderTools(){
  // Real key labels come from the same bindings as the input router.
  const travel=dom('travel');
  travel.hidden=!flight&&!p.bike;
+ if(travel.hidden)put('travel','');
  const key=k=>'<kbd>'+esc(keyName(k))+'</kbd>';
  const bikeKeys=touched?'':`<span class="pedal">${key('W')} 骑行</span>
   <span class="steer">${key('A')}${key('D')} 转向</span>
@@ -398,8 +399,8 @@ function updateWalkInfo(force){
  scanActivities();routeUpdate();modulesUI.day.hud();toursUI.hud();
  if(p.flyReady)put('travel',touched?'点 ↑ 起飞':'按空格起飞');
  if(p.fly){
-  const height=max(0,p.y-p.floor);
-  put('travel','离地 '+(height<10?height.toFixed(1):round(height))+' m')
+  const height=max(0,p.y-p.floor),note=flightSprintNote(p);
+  put('travel','离地 '+(height<10?height.toFixed(1):round(height))+' m'+(note?'　'+note:''))
  }
  if(p.bike){
   const speed=round(p.speed*3.6),travel=dom('travel');

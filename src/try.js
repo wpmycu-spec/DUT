@@ -17,7 +17,8 @@ function tryTakeoff(direct=false){
  if(!canTakeOff(tp)){blockedUntil=elapsed+2;tryHints();return}
  if(bike){bike=false;useCycle(null)}
  blockedUntil=0;
- closeMode='';flyReady=false;fast=false;fly=true;tp.floor=floorAt(tp.x,tp.z,tp.y);tp.launch=0;
+ closeMode='';flyReady=false;fast=false;fly=true;tp.floor=floorAt(tp.x,tp.z,tp.y);
+ startLift(tp,direct);
  setControls();tryHints()
 }
 for(const [id,key] of [['rise','Space'],['lower','KeyC']]){
@@ -106,8 +107,9 @@ function tryHints(){
  }
  dom('hint').hidden=!tag;dom('hint').textContent=tag;
  const blocked=(flyReady||elapsed<blockedUntil)&&!canTakeOff(tp);
- dom('location').textContent=blocked?'请走到开阔处起飞':flyReady?'按 F、空格或点 ↑ 起飞':locateName(x,z);
- dom('tips').textContent=fly?'WASD 飞行　空格上升　C 下降　按住 Shift 加速　F 落地'+(fps.active()?'　Esc 释放鼠标':''):
+ const note=fly&&flightSprintNote(tp);
+ dom('location').textContent=blocked?'请走到开阔处起飞':flyReady?'按 F、空格或点 ↑ 起飞':note||locateName(x,z);
+ dom('tips').textContent=fly?'WASD 飞行　空格上升　C 下降　'+(note?'':'按住 Shift 加速　')+'F 落地'+(fps.active()?'　Esc 释放鼠标':''):
   fps.active()?'移动鼠标看四周　Esc 释放鼠标　WASD 移动　Shift 切换加速　E 互动　H 隐藏界面':'WASD 移动　点击画面进入 FPS　Esc 释放鼠标　Shift 切换加速　E 互动　滚轮变焦　H 隐藏界面';
 }
 dom('photo').title='P · 保存照片';opt.onchange=()=>opt.value&&hop(opt.value);dom('cycle').onclick=()=>{if(indoor){dom('location').textContent='先回室外再骑车';return}

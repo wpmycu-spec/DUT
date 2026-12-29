@@ -36,7 +36,7 @@ function placeWalker(x,z,yaw=0,pitch=0,fromY=Infinity){
   }
  }
  Object.assign(p,{x:xx,z:zz,y:f,floor:f,yaw,pitch:clamp(pitch,-1.34,1.36),facing:PI-yaw,
-  speed:0,vx:0,vz:0,vy:0,phase:0,stepOffset:0,stepVelocity:0,jump:0,jumpFrom:null,bank:0,grounded:true,fly:false,flyReady:false,launch:1,bike:false,gesture:'',gestureUntil:0});
+  speed:0,vx:0,vz:0,vy:0,phase:0,stepOffset:0,stepVelocity:0,jump:0,jumpFrom:null,bank:0,grounded:true,fly:false,flyReady:false,launch:1,sprintNoteUntil:0,bike:false,gesture:'',gestureUntil:0});
  sprintLock=false;releaseMotion();shadowPreset=-1;mirrorTime=-100;fovBase=profile.fov;
  cats?.focus(-1);
 }
@@ -169,7 +169,7 @@ function changeTravel(key,directFlight=false){
   else toast('已下车','bike')
  }else if(key==='fly'){
   if(!p.fly){
-   if(directFlight)return takeOff();
+   if(directFlight)return takeOff(true);
    // Touch still waits for the separate up button.
    if(p.bike){p.bike=false;useCycle(null);p.vx=p.vz=p.bank=p.speed=0}
    p.flyReady=!p.flyReady;
@@ -191,14 +191,15 @@ function doGesture(name,hold=false){
  if(name)count('gestures');
  updateHUD(true)
 }
-function takeOff(){
+function takeOff(direct=false){
  const p=walker;
  if(!p.grounded||p.fly||indoor||mode||panelKey)return;
  if(!canTakeOff(p)){toast('上方有遮挡，请走到开阔处起飞','fly');return}
  if(p.bike){p.bike=false;useCycle(null);p.vx=p.vz=p.bank=p.speed=0}
  // The ascent is integrated by flyStep. A ground speed toggle never
  // carries into the air, even when taking off in the middle of a run.
- sprintLock=false;p.flyReady=false;p.fly=true;p.grounded=false;p.launch=0;p.gesture='';
+ sprintLock=false;p.flyReady=false;p.fly=true;p.grounded=false;p.gesture='';
+ startLift(p,direct);
  count('flights');guideBrief('fly');updateHUD(true)
 }
 function hopUp(){
