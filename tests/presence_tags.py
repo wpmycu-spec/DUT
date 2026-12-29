@@ -44,6 +44,78 @@ applyQuality();paintEntry();profile.enrolled=true;enterGame('fresh');tickTest(1,
 """
 
 
+def moving_friends(page, js):
+    # Only the three consenting markers and the heading change. The stationary
+    # background must not be rebuilt. Withdrawal must erase every peer pixel.
+    counts = js("""(()=>{
+      const s=crowd(3),yaw=walker.yaw,draw=mapDraw,c=dom('radar'),original=net.peers;
+      const peers=s.people.map((p,i)=>({...p,room:'',x:walker.x+35,z:walker.z+20*i}));
+      let paints=0;
+      mapDraw=(...args)=>{paints++;return draw(...args)};
+      try{
+        stillRadar=null;paintMini();
+        const base=c.toDataURL();
+        s.people=s.people.map(p=>({...p,canMeet:true}));
+        net.peers=()=>peers;
+        for(let i=0;i<120;i++){
+          walker.yaw+=.01;peers[0].x-=.051;paintMini();
+          if(radarDots.length!==9)throw Error('missing shared marker')
+        }
+        walker.yaw=yaw;paintMini();
+        const shown=c.toDataURL()!==base;
+        s.people=s.people.map(p=>({...p,canMeet:false}));paintMini();
+        return [paints,shown,!radarDots.length&&c.toDataURL()===base]
+      }finally{
+        mapDraw=draw;net.peers=original;walker.yaw=yaw;paintMini()
+      }
+    })()""")
+    assert counts == [1, True, True], counts
+    # The canvas can change CSS size independently of the viewport.
+    for width in [87, 118, 0]:
+        js(f"dom('radar').style.width={repr(str(width)+'px' if width else '')}")
+        page.evaluate("()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(()=>r())))")
+        assert js("paintMini();stillRadar.width===dom('radar').clientWidth")
+
+
+def roster_controls(page, js, touch):
+    js("crowd(3);socialTab='world';socialFilter='';openPage('online')")
+    query = page.locator('#peopleQuery')
+    query.fill('大工1')
+    counts = js("""(()=>{
+      const render=peopleList,field=dom('peopleQuery');
+      let n=0;
+      peopleList=rows=>{n++;return render(rows)};
+      try{
+        net.social().people[1].activity='打球';socialDirty=true;
+        for(let i=0;i<8;i++){communityTick=0;refreshCommunity()}
+        return [n,field===document.activeElement,field.value,dom('peopleList').textContent.includes('打球')]
+      }finally{peopleList=render}
+    })()""")
+    assert counts == [1, True, "大工1", True], counts
+    row = page.locator("#peopleList button.person-row")
+    row.focus()
+    assert js("communityTick=0;refreshCommunity();document.activeElement?.dataset.val==='student1'")
+    query.focus()
+    js("communityTick=0;socialDirty=true;refreshCommunity()")
+    row.scroll_into_view_if_needed()
+    rect = row.bounding_box()
+    x, y = rect["x"]+rect["width"]/2, rect["y"]+rect["height"]/2
+    if touch:
+        session = page.context.new_cdp_session(page)
+        session.send('Input.dispatchTouchEvent', dict(type='touchStart', touchPoints=[dict(x=x, y=y)]))
+    else:
+        page.mouse.move(x, y)
+        page.mouse.down()
+    js("communityTick=0;socialDirty=true;refreshCommunity()")
+    if touch:
+        session.send('Input.dispatchTouchEvent', dict(type='touchEnd', touchPoints=[]))
+        session.detach()
+    else:
+        page.mouse.up()
+    page.wait_for_function("sessionEval(\"panelKey==='contact'&&socialFocus==='student1'\")", timeout=5000)
+    js("closePage();socialFilter=''")
+
+
 def exercise(page, url, touch):
     def js(expr):
         return page.evaluate("expr=>window.sessionEval(expr)", expr)
@@ -55,6 +127,8 @@ def exercise(page, url, touch):
     page.wait_for_function("window.gameStarted||!document.getElementById('fatal').hidden", timeout=120000)
     js(FIXTURE)
     assert js("touched") == touch
+    moving_friends(page, js)
+    roster_controls(page, js, touch)
     jitter = js("""(()=>{
       const s=crowd(1),point=s.beacons.student0;
       const p={...s.people[0],room:myRoomId(),x:450,y:-3.1};
@@ -175,7 +249,7 @@ def exercise(page, url, touch):
     assert js("dom('fatal').hidden")
     print(f"PASS {page.viewport_size}: 0 flips, 0 rebuilds, 0 repeated wall checks, "
           f"13/13 eligible, 119 peers -> {len(first)} buttons, "
-          f"median {cost:.3f} ms per refresh, contact and full roster", flush=True)
+          f"median {cost:.3f} ms per refresh, radar privacy, search, hold and tap", flush=True)
 
 
 def main():

@@ -43,11 +43,53 @@ function showLandmark(title,label=''){
  a.getAnimations?.().forEach(anim=>anim.cancel());a.classList.remove('name-in');void a.offsetWidth;a.classList.add('name-in');
  clearTimeout(landmarkTimer);landmarkTimer=setTimeout(()=>a.hidden=true,3900)
 }
+// Anchor the first-visit notes to the actual controls, including safe areas.
+// Measure only while visible, never on the animation loop.
+const arrivalHints=(()=>{
+ let timer,observer;
+ function hide(){
+  if(!timer)return;
+  clearTimeout(timer);timer=0;observer?.disconnect();observer=null;
+  dom('arrivalHints').hidden=true
+ }
+ function place(){
+  if(dom('arrivalHints').hidden)return;
+  const rect=id=>dom(id).getBoundingClientRect();
+  const frame=rect('hud'),edge=rect('hudHeader'),chat=rect('chatDock'),day=rect('dayGuide'),choice=rect('tutorial');
+  for(const [id,target] of [['mapHint','minimap'],['weatherHint','weather']]){
+   const tip=dom(id),anchor=rect(target);
+   tip.hidden=!anchor.width;
+   if(tip.hidden)continue;
+   const w=tip.offsetWidth,y=anchor.bottom+16,cx=anchor.left+anchor.width/2;
+   let l=min(edge.left,anchor.left),r=edge.right;
+   if(id==='mapHint'){
+    if(chat.width&&chat.top<y+tip.offsetHeight&&chat.bottom>y)l=max(l,chat.right+5)
+   }else{
+    if(day.width&&day.top<y+tip.offsetHeight&&day.bottom>y)r=min(r,day.left-6);
+    if(touched&&choice.width)l=max(l,choice.right+5)
+   }
+   const x=clamp(cx-w/2,l,r-w);
+   tip.style.left=Math.round(x-frame.left)+'px';
+   tip.style.top=Math.round(y-frame.top)+'px';
+   tip.style.setProperty('--point',Math.round(clamp(cx-x,10,w-12))+'px')
+  }
+ }
+ function show(){
+  if(!profile.showTips||displayOff||panelKey||creator||activeScene!=='walk'||!dom('walkNote').hidden)return;
+  hide();dom('arrivalHints').hidden=false;place();
+  if(window.ResizeObserver){
+   observer=new ResizeObserver(place);
+   for(const id of ['hud','hudHeader','minimap','weather','tutorial','dayGuide','chatDock'])observer.observe(dom(id))
+  }
+  timer=setTimeout(hide,8000)
+ }
+ return {show,hide}
+})();
 function guideBrief(k,always=false){
  if(!profile.showTips||displayOff||!dom('walkNote').hidden||!always&&profile.tipRead.includes(k))return;
  const hints={
  welcome:touched?'推摇杆移动，滑动看四周。':profile.dynamicLook?'WASD 走路，点击画面环顾\nEsc 释放鼠标\nM 地图与导览　T 校园任务':'WASD 走路，拖动鼠标环顾\nM 地图与导览　T 校园任务',
- fly:touched?'点 ↑ 起飞，长按继续升高。按 ↓ 下降，在动作菜单里落地。':'轻按空格起飞，按住继续升高。C 下降，F 取消或落地。',
+ fly:touched?'点 ↑ 起飞，长按继续升高。按 ↓ 下降，在动作菜单里落地。':'空格上升，C 下降。按住 Shift 加速，再按 F 落地。',
  bike:touched?'摇杆转向，长按刹车。在动作菜单里下车。':'按 W 蹬车，A D 转向。下坡前按住空格刹车，按 B 下车。',
  room:touched?'靠近感兴趣的地方，点屏幕下方的提示。':'按 E 互动，靠近门口可以出门。也可以按 R 直接回到室外。',
  minimal:touched?'轻点右上角眼睛图标恢复界面。':'按 H 恢复界面，Esc 可以释放鼠标。',
@@ -55,6 +97,7 @@ function guideBrief(k,always=false){
  fallback:'浏览器未允许锁定。鼠标仍能转动视角，按 Esc 停止跟随。'
  };
  const t=dom('tutorial');if(!hints[k])return;
+ if(k!=='welcome')arrivalHints.hide();
  const choice=k==='welcome'&&profile.role!=='毕业生'&&!profile.extras.gate;
  const start=choice?btn('gate-open','继续剧情','','try-day'):
   k==='welcome'?btn('day','校园任务','','try-day'):'';
@@ -151,6 +194,7 @@ function pageMarkup(key){
 }
 function openPage(key,opts={}){
  if(activeScene!=='walk'||creator||!key)return;
+ arrivalHints.hide();
  mobileHUD.close();
  if(!panelKey){
   for(const el of dom('messages').querySelectorAll('[data-walk]'))el.remove();

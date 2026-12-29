@@ -116,6 +116,8 @@ function dispatched(f){
 }
 function dispatch(cmd,v='',el=null){
  if(!cmd||firstFrame.busy||metrics.exposing)return;
+ arrivalHints.hide();
+ if(cmd==='skipHints')return;
  if(cmd.startsWith('offline')){mobileHUD.close();return offlineAction(cmd)}
  if(cmd==='toggleHudHeader'||cmd==='quickActions')return mobileHUD.toggle(cmd);
  mobileHUD.close();
@@ -175,7 +177,7 @@ function dispatch(cmd,v='',el=null){
  else if(cmd==='day')openPage('day');
  else if(cmd==='settings'||cmd==='school'||cmd==='weather'||cmd==='gestures')openPage(cmd);
  else if(cmd==='camera')startCamera();
- else if(cmd==='angle'||cmd==='bike'||cmd==='fly')changeTravel(cmd);
+ else if(cmd==='angle'||cmd==='bike'||cmd==='fly')changeTravel(cmd,!touched||v==='keyboard');
  else if(cmd==='exit')exitRoom();
  else if(cmd==='sprint'){sprintLock=!sprintLock;updateHUD(true)}
  else if(cmd==='hop')hopUp();
@@ -322,14 +324,20 @@ function bindCampusEvents(){
    return
   }
   if(k==='ShiftLeft'||k==='ShiftRight'){
-   if(!e.repeat){dispatch('sprint');toast(sprintLock?(walker.bike||walker.fly?'已加速':'已切换为奔跑'):(walker.bike||walker.fly?'已恢复常速':'已切换为步行'),'run',1200)}
+   if(!e.repeat){
+    pressed.add(k);
+    if(!walker.fly){
+     dispatch('sprint');
+     toast(walker.bike?(sprintLock?'已加速':'已恢复常速'):(sprintLock?'已切换为奔跑':'已切换为步行'),'run',1200)
+    }
+   }
    e.preventDefault();return
   }
   if(movingKeys.has(k)){
    if(!e.repeat&&(k==='Space'||k==='PageUp'&&walker.flyReady))hopUp();
    pressed.add(k);e.preventDefault();return
   }
-  if(shortcuts[k]){e.preventDefault();if(!e.repeat)dispatch(shortcuts[k])}
+  if(shortcuts[k]){e.preventDefault();if(!e.repeat)dispatch(shortcuts[k],k==='KeyF'?'keyboard':'')}
  });
  document.addEventListener('keyup',e=>pressed.delete(mappedCode(e.code)));
  dom('radar').addEventListener('contextrestored',()=>{stillRadar=null;miniRefresh=0});

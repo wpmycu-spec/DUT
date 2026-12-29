@@ -30,7 +30,7 @@ SCAN = """() => {
  const get = id => document.getElementById(id);
  const rect = el => el.getBoundingClientRect();
  const tracks = [...document.querySelectorAll(
-   '#hudHeader button,#dayGuide,#objective,#minimap,#tutorial button,#chatDock,#chatLine,#chatBox .cross,'+
+   '#hudHeader button,#dayGuide,#objective,#minimap,#tutorial button,#skipHints,#chatDock,#chatLine,#chatBox .cross,'+
    '#quickMenu,#touchExtra button,#joystick,#actionbar button,#hint,#also button'
  )].filter(el=>el.offsetWidth && getComputedStyle(el).visibility==='visible');
  const failures=[], controls={};
@@ -46,6 +46,19 @@ SCAN = """() => {
    const points=[.2,.5,.8].flatMap(x=>[.2,.5,.8].map(y=>
      document.elementFromPoint(r.left+x*r.width,r.top+y*r.height)));
    if(points.some(p=>!el.contains(p))) failures.push(id+' covered');
+ }
+ if(!get('arrivalHints').hidden){
+   for(const [label,target] of [['weatherHint','weather'],['mapHint','minimap']]){
+     const tip=get(label),r=rect(tip),button=rect(get(target));
+     const x=r.x+parseFloat(tip.style.getPropertyValue('--point'));
+     if(!r.width || r.left<0 || r.right>innerWidth+1 || !(x>button.left && x<button.right) ||
+        Math.abs(r.top-button.bottom-16)>1) failures.push(label+' misplaced');
+     for(const key of ['tutorial','chatDock','dayGuide','joystick','quickMenu']){
+       const other=rect(get(key));
+       if(other.width && r.left<other.right && r.right>other.left && r.top<other.bottom &&
+          r.bottom>other.top)failures.push(label+' overlaps '+key);
+     }
+   }
  }
  const w=get('weather'), s=document.querySelector('#utilities [data-act=settings]');
  const a=rect(w), b=rect(s), place=rect(get('place'));
@@ -88,6 +101,12 @@ def check(page, out):
     tap('[data-act=saveLook]')
     js("tickTest();updateHUD(true)")
     assert js("activeScene==='walk' && touched")
+    assert page.locator('#mapHint').text_content() == '点这里查看全校'
+    assert page.locator('#weatherHint span').text_content() == '点这里切换天气'
+    assert not js("dom('arrivalHints').hidden")
+    js("dom('hud').classList.add('at-rest')")
+    assert js("['hudHeader','minimap'].every(k=>getComputedStyle(dom(k)).opacity==='1')")
+    js("mobileHUD.wake()")
     assert page.locator('#weather').text_content() == '初雪 · 18点'
     assert page.locator('#weather').inner_text() == '18点'
     assert js("profile.autoSeason && profile.skyTime==='auto' && profile.weather==='auto'")
@@ -98,10 +117,13 @@ def check(page, out):
                       ('#minimap', 'map')]:
         tap(sel)
         assert js('panelKey') == name
+        assert js("dom('arrivalHints').hidden")
         for target in ('#joystick','#quickMenu','#touchExtra button','#minimap'):
             assert not page.locator(target).first.is_visible(),target
         if name=='map':
-            assert js("!inkPlan&&chartTiles.has(dom('plan'))")
+            assert js("!!inkPlan&&mapState.fit==='campus'&&mapState.scale<.5")
+            tap('[data-act=centerMap]')
+            assert js("mapState.fit==='here'&&chartTiles.has(dom('plan'))")
             tap('[data-act=wholeMap]')
             assert js("!!inkPlan&&mapState.scale<.5")
         if name == 'weather':
@@ -175,13 +197,13 @@ def check(page, out):
             page.evaluate('''arr=>['top','right','bottom','left'].forEach((e,i)=>
               document.documentElement.style.setProperty('--test-'+e,arr[i]+'px'))''', insets)
         page.locator('#rotatePhone').wait_for(state='hidden')
-        for state in ['welcome', 'walk', 'online', 'route', 'banner', 'typing', 'desktop']:
-            js("""hideChat();clearRoute();dom('chatLine').hidden=true;dom('tutorial').hidden=true;
+        for state in ['welcome', 'welcomeOnline', 'walk', 'online', 'route', 'banner', 'typing', 'desktop']:
+            js("""arrivalHints.hide();hideChat();clearRoute();dom('chatLine').hidden=true;dom('tutorial').hidden=true;
                   dom('messages').replaceChildren();""")
             js(f"touched={str(state!='desktop').lower()};window.online={str(state not in ('welcome','walk')).lower()};updateHUD(true)")
             js("put('loc','大连理工大学西山生活区大学生服务中心')")
-            if state=='welcome':
-                js("guideBrief('welcome',true)")
+            if state.startswith('welcome'):
+                js("guideBrief('welcome',true);arrivalHints.show()")
             if state=='route':
                 js("startRoute(stop('bo'));routeUpdate();void 0")
             if state=='banner':

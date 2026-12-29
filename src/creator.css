@@ -18,13 +18,15 @@
 #faceScale{padding:6px 15px}
 .wardrobe{display:grid;grid-template-rows:auto auto auto minmax(0,1fr) auto;min-height:0;min-width:0;overflow:hidden;padding:clamp(16px,3.5vh,28px) clamp(24px,3.7vw,49px) 18px;--row:41px;--space:9px}
 .lookHeader{min-height:0}
-.kicker{color:#987447;letter-spacing:.17em;font-size:12px;font-weight:600}
+.kicker{color:#826035;letter-spacing:.17em;font-size:12px;font-weight:600}
 .wardrobe h2{font:700 clamp(24px,2.2vw,31px) var(--song);letter-spacing:.09em;margin:4px 0 14px}
+.wardrobe h2::before{content:"";display:inline-block;width:4px;height:.86em;border-radius:3px;margin-right:.45em;background:#ba8d4c;vertical-align:-.03em}
 .lookLabel,.idLine label,.lookActions,.heightTitle{display:block;font-size:14px;font-weight:600}
 .lookLabel small{font-size:12px;line-height:1;color:#60767c;font-weight:400;padding-left:7px}
 .idLine,.looks,.dyes,.lookActions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
 .idLine input,.idLine select{display:block;width:100%;font-size:16px;font-weight:500;border:1px solid #d1d7cc;outline-color:var(--teal);border-radius:9px;background:#fffef8;height:var(--row);padding:0 11px;color:var(--ink);margin-top:4px;min-width:0}
-.idLine input::placeholder{color:#718387;font-size:14px}
+.idLine input::placeholder{color:#61747d;font-size:14px}
+.idLine :is(input,select):focus{outline:2px solid var(--teal);outline-offset:0;border-color:#fffef8;background:white}
 #returnVoice{grid-column:1/-1;justify-self:start;gap:6px;min-height:32px;padding-inline:8px;color:var(--teal);background:#e1ece6;font-size:13px;letter-spacing:.02em;border-radius:6px}
 #returnVoice:hover{background-color:#e2eee8}
 #returnVoice[aria-pressed=true]{background-color:#ffebbb;color:#774620}
@@ -36,17 +38,18 @@
 .lookTabs{display:grid;grid-template-columns:repeat(4,1fr);border-bottom:1px solid var(--line);margin-top:11px}
 .lookTabs button{position:relative;min-height:40px;color:#526d72;letter-spacing:.09em;font-size:15px}
 .lookTabs button:hover{color:var(--teal)}
-.lookTabs .chosen{color:var(--blue);font-weight:700}
-.lookTabs .chosen::after{content:"";position:absolute;height:3px;bottom:-1px;left:23%;right:23%;background:var(--teal);border-radius:3px}
+.lookTabs .chosen{color:var(--blue);font-weight:700;background:linear-gradient(transparent,#dce5ec8a)}
+.lookTabs .chosen::after{content:"";position:absolute;height:3px;bottom:-1px;left:15%;right:15%;background:var(--teal);border-radius:3px}
 #lookPages{min-height:0;min-width:0;overflow:auto;scrollbar-width:thin;overscroll-behavior:contain;margin:0 -8px;padding:0 8px 3px;scroll-padding:7px;touch-action:pan-y;container:choices / size}
+#lookPages button:focus-visible{outline:2px solid #bf7024;outline-offset:-2px}
 .styleGroup,.heightTitle{margin-top:var(--space)}
 .looks,.dyes{grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;margin-top:5px}
 .chip{color:#465b5f;padding:6px 2px;border:1px solid #dfdfd4;border-radius:9px;font-size:14px;background:#fffdf7;min-height:calc(var(--row,41px) - 2px)}
 .chip:hover{border-color:#6b928f}
-.chip.chosen{color:var(--blue);font-weight:700;background:#dceae5;border:1px solid #467776}
+.chip.chosen{color:#fffdf7;font-weight:700;background:var(--teal);border-color:var(--blue);box-shadow:inset 0 1px #ffffff25}
 .dyes{grid-template-columns:repeat(8,minmax(0,1fr));gap:5px}
 .dye{margin:auto;aspect-ratio:1;width:min(100%,36px);background:var(--color);box-shadow:inset 0 0 0 1px #1025350e,inset 0 -5px 6px #10253513;border-radius:50%;border:3px solid var(--paper)}
-.dye.chosen{box-shadow:inset 0 0 0 1px #1025351c,inset 0 -6px 8px #10253514,0 0 0 1.8px var(--teal)}
+.dye.chosen{box-shadow:inset 0 0 0 1px #1025351c,inset 0 -6px 8px #10253514,0 0 0 2px var(--teal)}
 .dye.chosen:after{content:"";width:44%;height:25%;margin-top:-7%;border:solid white;border-width:0 0 2px 2px;transform:rotate(-45deg);filter:drop-shadow(0 1px 1px #0019259e)}
 .heightTitle{display:flex;justify-content:space-between}
 .heightTitle output{color:var(--teal);font-variant-numeric:tabular-nums}
@@ -55,8 +58,13 @@
 .stepHeight{font-size:21px;min-width:33px;min-height:33px;border:1px solid var(--line);background:#fffdf8;color:var(--teal);border-radius:50%}
 .lookFooter{padding-top:10px}
 .lookActions{grid-template-columns:42% 1fr}
-.lookActions button{padding:10px 5px}
-#roleTip{font-size:12px;line-height:1.44;color:#567075;margin-top:10px;text-align:center}
+.lookActions button{padding:10px 5px;border-radius:11px}
+.lookActions .hollow{background:#fffdf7;border-color:#c5cfcf}
+.lookActions .hollow:hover{background:#edf2f1}
+.lookActions .primary{background:linear-gradient(105deg,var(--blue),var(--teal))}
+.lookActions .primary:hover{background:var(--blue)}
+.lookActions .primary .ico{color:#f4d59f}
+#roleTip{font-size:12px;line-height:1.44;color:#567075;margin-top:10px;text-align:center;text-wrap:balance}
 #roleTip.warning{color:var(--red);font-weight:700}
 .cross{position:absolute;top:15px;right:16px;display:grid;place-items:center;width:36px;height:36px;font-size:20px;color:var(--ink);background:#ffffff96;border:1px solid #163a4621;border-radius:50%;z-index:2}
 .cross:hover{background:#e7ece6}
@@ -108,7 +116,7 @@
  .proof{padding:8px 0 0 10px;font-size:16px}
  .proof svg{width:29px}
  .idLine:not(.enrolment){padding-right:38px}
- .workshop .cross{top:12px;right:11px;width:32px;height:32px}
+ .workshop .cross{top:12px;right:11px;width:36px;height:36px}
  .lookTabs{margin-top:3px}
  .lookTabs button{min-height:31px;font-size:14px}
  .lookFooter{padding-top:7px}
@@ -138,7 +146,8 @@
 /* Use the available option pane, including safe areas and the story
    shortcut, to decide when to put labels alongside the controls. */
 @container choices (min-height:370px){
- .lookPage{--space:14px}
+ .lookPage{--space:clamp(12px,12cqh - 32px,21px);--row:42px}
+ .styleGroup .dye{width:min(100%,40px)}
 }
 @container choices (max-height:324px){
  .lookPage .styleGroup{display:grid;grid-template-columns:35px minmax(0,1fr);align-items:center;gap:4px}
@@ -162,21 +171,41 @@
  .lookPage .looks{row-gap:4px}
  .styleGroup .dye{width:min(100%,30px)}
 }
-@container choices (max-height:180px){
- #lookPage2{--space:3px}
- #lookPage2 .looks{row-gap:2px}
+/* After safe-area insets and the optional alumni voice button, fit four
+   rows on the first tab and five on the next two. Let shorter panes scroll. */
+@container choices (min-width:278px) and (max-height:259px){
+ #lookPage0,#lookPage1,#lookPage2{
+  --space:clamp(2px,5cqh - 4.5px,8px);
+  --row:clamp(25px,20cqh - var(--space) - .5px,40px)
+ }
+ #lookPage0{--row:clamp(30px,25cqh - var(--space) - .5px,42px)}
+ .lookPage .styleGroup{grid-template-columns:54px minmax(0,1fr);gap:6px;min-height:var(--row)}
+ .lookPage .styleGroup .looks{row-gap:var(--space)}
+ .lookPage .chip{min-height:var(--row);font-size:13px;padding:2px;border-radius:7px}
+ .lookPage .dyes{gap:3px}
+ .styleGroup .dye{width:min(100%,var(--row));border-width:2px}
+ .styleGroup .dye.chosen{box-shadow:inset 0 0 0 1px #1025351c,inset 0 -5px 6px #10253514,0 0 0 1.5px var(--teal)}
+ .heightScale .stepHeight{min-width:var(--row);min-height:var(--row);font-size:18px}
+ .heightScale input{height:var(--row)}
+ .styleGroup .heightTitle{line-height:1}
+ .styleGroup .heightTitle output{line-height:1.1;margin-top:1px}
 }
-@media(max-height:530px) and (min-width:740px) and (orientation:landscape){
- #lookPage0,#lookPage1,#lookPage2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));column-gap:12px;align-items:start}
- .lookPage .styleGroup{display:block}
- .styleGroup .looks,.styleGroup .dyes{margin-top:5px}
- .styleGroup .heightTitle{display:flex}
- .styleGroup .heightTitle output{font-size:12px}
- .heightScale{gap:4px}
- .styleGroup .dyes{gap:2px}
- .dye{border-width:2px}
- .enrolment{grid-template-columns:repeat(2,minmax(0,1fr))}
- .styleGroup .lookLabel small{display:inline;font-size:10px}
+@container choices (min-width:348px) and (max-height:259px){
+ .lookPage .styleGroup{grid-template-columns:62px minmax(0,1fr)}
+ .styleGroup .lookLabel small,.styleGroup .heightTitle output{display:block;font-size:11px;padding:0;line-height:1.1;margin-top:1px}
+ #lookPage2 .lookLabel small{display:none}
+}
+@container choices (min-width:395px) and (max-height:259px){
+ .styleGroup .lookLabel,.lookPage .chip{font-size:14px}
+ .lookPage .dyes{gap:5px}
+}
+@media(max-height:350px) and (orientation:landscape){
+ .idLine label{line-height:1.16}
+ #roleTip{margin-top:2px}
+}
+@media(min-height:351px) and (max-height:530px) and (orientation:landscape){
+ .idLine label{line-height:1.32}
+ .lookTabs button{min-height:35px}
 }
 @media(max-height:605px) and (orientation:portrait){
  .workshop{grid-template-rows:30% minmax(0,1fr)}
@@ -210,6 +239,13 @@
  .wardrobe{padding-top:6px;padding-bottom:7px}
  #roleTip{font-size:10.5px;line-height:1.25;margin-top:3px}
 }
+/* On the shortest screens the alumni option can use the preview header.
+   Keep the avatar, the two name fields and both actions in their own areas. */
+@media(max-height:329px) and (orientation:landscape){
+ .workshop:has(#returnVoice) .proof{visibility:hidden}
+ #returnVoice{position:absolute;left:6px;top:5px;width:calc(36% - 12px);min-height:34px;line-height:1.2;padding:2px 4px;text-wrap:balance;z-index:1}
+ #returnVoice .ico{display:none}
+}
 @media(max-height:370px) and (orientation:portrait){
  .workshop{grid-template-rows:22% minmax(0,1fr)}
  .turntable .proof{display:none}
@@ -227,21 +263,23 @@
  .wardrobe{padding-inline:10px}
  .idLine input,.idLine select{padding-inline:5px}
  .lookActions button .ico{display:none}
+}
+@container choices (width < 278px){
  .styleGroup .dyes{grid-template-columns:repeat(4,minmax(0,1fr));gap:4px}
- .styleGroup .dye{width:min(100%,28px)}
+ .styleGroup .dye{width:min(100%,32px)}
+}
+@container choices (width < 246px){
  .styleGroup .looks{grid-template-columns:repeat(2,minmax(0,1fr))}
 }
 
 /* Reflect the selected winter scene in the registration portrait. */
 #atelier.winter{
  --ink:#1b314c;--blue:#243e60;--teal:#294864;--paper:#fbf8f1;
- background:linear-gradient(105deg,#132e51a6,#0c192fe0);backdrop-filter:blur(9px)
+ background:linear-gradient(115deg,#1d3959fa,#152b48f5 58%,#0b1c34fa)
 }
 .winter .workshop{border-radius:16px;box-shadow:0 16px 56px #0511265e}
 .winter .turntable{background:linear-gradient(163deg,#b6c8e7,#fee2d4 44%,#cfd6eb 70%,#7293bc)}
-.winter .turntable>img{mask-image:linear-gradient(transparent,#000 29%,#000 68%,transparent);filter:blur(3px);opacity:.86;object-position:var(--focus) 50%}
+.winter .turntable>img{mask-image:linear-gradient(transparent,#000 29%,#000 68%,transparent);filter:blur(1.5px);opacity:.82;object-position:var(--focus) 50%}
 .winter .turntable:before{background:radial-gradient(ellipse at 48% 48%,#ffe2c98a,transparent 68%),linear-gradient(transparent 68%,#1f396757)}
 .winter .proof{color:#152c4f}
 .winter .orbitKeys button{background:#fff9edeb;color:#223655}
-.winter .lookActions .primary{background:#223e5c}
-.winter .lookActions .primary:hover{background:#375875}

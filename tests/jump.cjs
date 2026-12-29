@@ -175,11 +175,19 @@ for(const dt of times)for(const fast of [false,true])for(const scale of [1,.75])
  env.profile.flightSpeed=scale;
  placeWalker(480,-775,PI/2);
  toggle();hopUp();advance(.8,dt);
- game.sprint(fast);pressed.add('KeyW');advance(1,dt);
+ if(fast)pressed.add('ShiftLeft');
+ pressed.add('KeyW');advance(1,dt);
  assert(abs(p.x-480-speed*scale*(1-(1-Math.exp(-13))/13))<1e-6,'flight run-up drift');
  assert(abs(p.y-102.5)<1e-7,'cruise changed hover height');
- pressed.clear();advance(1,dt);
+ // Keep the same speed setting while measuring inertia on W release.
+ pressed.delete('KeyW');advance(1,dt);
  assert(abs(p.x-480-speed*scale)<.003,'flight stopping distance');
+ if(fast){
+  pressed.add('KeyW');advance(.5,dt);
+  pressed.delete('ShiftLeft');
+  const start=p.x;travelSteps(dt);
+  assert(abs((p.x-start)/dt-9.5*scale)<.001,'boost remained on the first frame after Shift release');
+ }
  toggle();assert(p.grounded&&p.y===100);
 }
 env.profile.flightSpeed=1;

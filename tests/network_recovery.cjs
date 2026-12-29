@@ -13,7 +13,7 @@ function phone({query='',replies=[],sync=[],chat=204,act=200,legacy=false}={}){
   const who={name:'测试员',x:1,y:1,z:2,yaw:0,action:'walk',room:''};
   let now=0,wall=Date.now(),watch;
   const ctx=vm.createContext({
-    URL,TextDecoder,TextEncoder,AbortController,ReadableStream,crypto:webcrypto,
+    URL,TextDecoder,TextEncoder,AbortController,ReadableStream,crypto:webcrypto,atob,
     performance:{now:()=>now},Date:class extends Date{static now(){return wall}},
     location,navigator:{onLine:true},
     document:{hidden:false,querySelector:q=>legacy?null:{content:q.includes('campus-world')?location.origin+'/':'2'}},
@@ -38,7 +38,7 @@ function phone({query='',replies=[],sync=[],chat=204,act=200,legacy=false}={}){
           s.push=line=>ctrl.enqueue(new TextEncoder().encode(line+'\n\n'));
           if(status==='pending')s.push(': keepalive');
           else if(legacy)s.push('data: {"players":[]}');
-          else s.push('data: '+JSON.stringify({welcome:{id:'mobileTest1',version:2,sync:100+events.length}}));
+          else s.push('data: '+JSON.stringify({welcome:{id:'mobileTest1',version:2,sync:100+events.length,packed:false}}));
         }
       })};
     }
@@ -181,5 +181,92 @@ test('throttled poses coalesce until the next full acknowledgement',async()=>{
   assert.equal(sent[2].headers['X-Campus-Sync'],'101');
   assert.equal(sent[3].headers['X-Campus-Sync'],'102');
   assert(p.net.status().online);
+  p.net.disconnect();
+});
+
+function classmate(id,x=0){
+  return {id,name:'同学',title:'',room:'',color:2,x,y:0,z:0,yaw:0,action:'walk'};
+}
+async function deliver(p,packet,ms=0){
+  p.advance(ms);
+  p.events.at(-1).push('data: '+JSON.stringify(packet));
+  await tick();
+}
+const motion=(...move)=>({patch:2,players:[],gone:[],move});
+const row=(slot,x,yaw=0,flags=1)=>[slot,x,0,0,yaw,flags];
+
+test('independent pose intervals, shortest turns and exact landing on intermittent packets',async()=>{
+  const p=phone();await p.connect();
+  const a={...classmate('studentA'),yaw:3.1},b=classmate('studentB');
+  await deliver(p,{players:[b,a]});
+  const peers=p.net.peers(),[second,first]=peers;
+  await deliver(p,motion(row(1,1000)),60);
+  await deliver(p,motion(row(0,1000,-3100)),65);
+  p.net.update(p.who,.0625);
+  assert.equal(first.x,.5);
+  assert(Math.abs(first.yaw-Math.PI)<1e-9);
+  assert(second.x>.5);
+  await deliver(p,motion(row(0,1000,-3100,2)),30);
+  p.net.update(p.who,.0625);
+  assert.equal(first.x,1);assert.equal(first.yaw,-3.1);assert.equal(first.action,'run');
+  assert.equal(second.x,1);assert.equal(p.net.peers(),peers);
+  await deliver(p,{patch:1,players:[],gone:[],move:[[a.id,44,0,0,0,'idle',false]]},125);
+  assert.equal(first.x,44);
+  p.net.disconnect();
+});
+
+test('mixed roster patches use the previous sorted IDs and invalidate them before packed movement',async()=>{
+  const p=phone();await p.connect();
+  const a=classmate('studentA'),b=classmate('studentB'),c=classmate('studentC');
+  await deliver(p,{players:[b,a]});
+  await deliver(p,motion(row(1,11000)),125);
+  await deliver(p,{...motion(row(1,23000)),gone:[a.id],players:[c]},125);
+  const [second,third]=p.net.peers();
+  assert.equal(second.id,b.id);assert.equal(second.x,23);assert.equal(third.id,c.id);
+  const bytes=Buffer.alloc(13);
+  bytes[0]=0;bytes.writeIntBE(-31000,1,3);bytes[12]=2;
+  await deliver(p,{m:bytes.toString('base64')},125);
+  assert.equal(second.x,-31);assert.equal(second.action,'run');assert.equal(third.x,0);
+  await deliver(p,{players:[c,a]},125);
+  await deliver(p,motion(row(0,21000)),125);
+  assert.equal(p.net.peers().find(v=>v.id===a.id).x,21);
+  assert.equal(third.x,0);
+  await deliver(p,{...motion(),players:[{...a,name:'新昵称',room:'read',x:5000}]},125);
+  const person=p.net.peers().find(v=>v.id===a.id);
+  assert.equal(person.name,'新昵称');assert.equal(person.x,5000);
+  await deliver(p,motion(row(0,5000000,0,24)),125);
+  assert(person.studying);assert.equal(person.action,'sit');
+  // An out-of-room coordinate must never reach a view. Keep the wire slot
+  // available for recovery when the next sample is valid again.
+  await deliver(p,motion(row(0,0)),125);
+  assert.equal(p.net.peers().length,1);assert.equal(p.net.peers()[0],third);
+  await deliver(p,motion(row(0,5001000)),125);
+  assert.equal(p.net.peers().find(v=>v.id===a.id).x,5001);
+  assert(p.net.status().online);p.net.disconnect();
+});
+
+test('movement never admits missing identities, invalid actions or non-numeric positions',async()=>{
+  for(const move of [row(2,9000),row(0,9000,0,15),row(0,9000,0,33)]){
+    const p=phone();await p.connect();
+    await deliver(p,{players:[classmate('studentA'),{...classmate('studentB'),name:'<bad>'}]});
+    assert.equal(p.net.peers().length,1);
+    await deliver(p,motion(move),125);
+    assert.equal(p.net.status().state,'retrying');assert.equal(p.net.peers().length,0);
+    p.net.disconnect();
+  }
+  const p=phone();await p.connect();
+  for(const x of ['NaN','1000',null,false,1.25]){
+    await deliver(p,{players:[classmate('studentA')]});
+    await deliver(p,motion(row(0,x)),125);
+    assert.equal(p.net.peers().length,0);
+    assert(p.net.status().online);
+  }
+  await deliver(p,{players:[{...classmate('studentA'),name:'<bad>'},classmate('studentB')]});
+  await deliver(p,motion(row(0,31000)),125);
+  const [b]=p.net.peers();
+  assert.equal(b.id,'studentB');assert.equal(b.x,0);
+  await deliver(p,motion(row(1,17000)),125);
+  assert.equal(b.x,17);
+  assert.equal(p.net.peers().length,1);
   p.net.disconnect();
 });

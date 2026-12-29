@@ -263,7 +263,8 @@ class Touch:
         print('PASS two-thumb sprint switching and jump over the main plaza bollard')
     def map(self):
         self.act('map',root='#actionbar')
-        assert self.js("mapState.fit==='here'&&mapState.scale>=.68")
+        assert self.js("mapState.fit==='campus'&&mapState.scale<.5")
+        full = self.js('[mapState.x,mapState.z,mapState.scale]')
         self.act('placeInfo',root='#selection')
         assert self.page.locator('#placeDescription').is_visible()
         self.act('placeInfo',root='#selection')
@@ -277,6 +278,7 @@ class Touch:
         local=self.js('mapState.scale')
         self.act('wholeMap')
         assert self.js('mapState.scale')<local*.5
+        assert self.js('[mapState.x,mapState.z,mapState.scale]') == full
         x,y,w,h=self.box('#plan')
         u=x+w*.45;v=y+min(h*.36,80)
         before=self.js('[mapState.x,mapState.scale]')

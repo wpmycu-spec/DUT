@@ -10,13 +10,15 @@ body.riding #center{display:none}
 </style><div id="bar"><b id="brand">云游大工</b><button id="trySound">开启声音</button><select id="jumpTo" aria-label="地点"></select><button id="cycle">B · 骑车</button><button id="angle">V · 第三人称</button><button id="light">晴昼</button><button id="spring">春日</button><button id="catsBtn">找猫猫</button><button id="photo">拍照</button><button id="flyBtn">F · 飞行</button><button id="home" hidden>回到校园</button></div><div id="location"></div><div id="center"></div><button id="walk">按住前进</button><div id="foot"><button id="hint" hidden></button><div id="tips">WASD 移动　点击画面进入 FPS　Esc 释放鼠标　Shift 切换加速　E 互动　滚轮变焦　H 隐藏界面</div></div><div id="cover" style="z-index:3"><h1>云游大工</h1><p id="now">凌水校区 · 自由漫游试玩</p></div><div id="flash"></div>`);
 let tp={x:0,z:0,y:0,yaw:0,pitch:0},before=null,closeMode='',viewI=0,catI=-1,pressed={},running=false,mouse=null,fly=false,third=false,bike=false,hintFn=null,ld=0;
 const opt=dom('jumpTo'),amb=createAmbience();
-let audible=false,fast=false,flyReady=false;
+let audible=false,fast=false,flyReady=false,blockedUntil=0;
 dom('flyBtn').insertAdjacentHTML('afterend','<button id="rise" hidden>↑ 起飞</button><button id="lower" hidden>↓ 下降</button>');
-function tryTakeoff(){
- if(!flyReady||indoor)return;
- if(!canTakeOff(tp)){dom('location').textContent='请走到开阔处起飞';return}
- closeMode='';flyReady=false;fly=true;tp.floor=floorAt(tp.x,tp.z,tp.y);tp.launch=0;
- setControls()
+function tryTakeoff(direct=false){
+ if(indoor||fly||(!direct&&!flyReady))return;
+ if(!canTakeOff(tp)){blockedUntil=elapsed+2;tryHints();return}
+ if(bike){bike=false;useCycle(null)}
+ blockedUntil=0;
+ closeMode='';flyReady=false;fast=false;fly=true;tp.floor=floorAt(tp.x,tp.z,tp.y);tp.launch=0;
+ setControls();tryHints()
 }
 for(const [id,key] of [['rise','Space'],['lower','KeyC']]){
  const btn=dom(id);btn.style.touchAction='none';
@@ -31,7 +33,7 @@ for(const [id,key] of [['rise','Space'],['lower','KeyC']]){
 dom('trySound').onclick=()=>{audible=amb.enable(!audible);dom('trySound').textContent=audible?'静音':'开启声音';if(audible)amb.play('pop')};
 function updateMenu(){opt.innerHTML='<option value="">地图直达 · 选个地方</option>'+STOPS.map(t=>'<option value="'+t.id+'">'+t.name+'</option>').join('')+Object.keys(rooms).map(r=>'<option value="@'+r+'">室内 · '+roomNames[r]+'</option>').join('')}
 function goPoint(x,z,yaw,pitch=.03,fromY=Infinity){
- fast=false;if(activeCycle)useCycle(null);
+ fast=false;blockedUntil=0;if(activeCycle)useCycle(null);
  bike=flyReady=fly=false;[tp.x,tp.z]=findFree(x,z,.36,175,fromY);
  tp.y=tp.floor=floorAt(tp.x,tp.z,fromY);tp.yaw=yaw;tp.pitch=pitch;
  closeMode='';cats.focus(-1);fovBase=61;dom('home').hidden=!indoor;setControls();shadowPreset=-1
@@ -41,7 +43,7 @@ function resumeTry(){if(closeMode){cats.focus(-1);closeMode='';dom('home').textC
 function setControls(){
  document.body.classList.toggle('riding',bike);dom('cycle').textContent=bike?'B · 下车':'B · 骑车';
  dom('walk').textContent=bike?'按住骑行':'按住前进';dom('angle').textContent=third?'V · 第一人称':'V · 第三人称';
- dom('flyBtn').textContent=fly?'F · 落地':flyReady?'F · 取消':'F · 飞行';
+ dom('flyBtn').textContent=fly?'F · 落地':flyReady?'取消待飞':'F · 飞行';
  dom('rise').hidden=dom('lower').hidden=!(flyReady||fly);dom('rise').textContent=fly?'↑ 上升':'↑ 起飞';
 }
 function cameraTry(){
@@ -70,9 +72,11 @@ function tryStep(ts){
  if(bike){tp.yaw+=v*dt*1.95;v=0;if(k('Space'))u=0}
  let moving=u||v;tp.yaw+=2*dt*(k('ArrowRight')-k('ArrowLeft'));
  if(moving&&closeMode)resumeTry();
- let mult=dt*(fly?airSpeed(tp,fast):bike?ridingSpeed(tp,fast):indoor?(fast?5.2:3.2):fast?8.4:5.2)/max(1,hypot(u,v));
+ // Ground sprint is a toggle. Flight uses the two physical keys independently.
+ const airFast=fly&&k('ShiftLeft','ShiftRight');
+ let mult=dt*(fly?airSpeed(tp,airFast):bike?ridingSpeed(tp,fast):indoor?(fast?5.2:3.2):fast?8.4:5.2)/max(1,hypot(u,v));
  let dx=(u*sin(tp.yaw)+v*cos(tp.yaw))*mult,dz=(v*sin(tp.yaw)-u*cos(tp.yaw))*mult;
- if(fly)flyStep(tp,dx,dz,dt,k('Space','PageUp')-k('KeyC','KeyQ','PageDown'),fast);
+ if(fly)flyStep(tp,dx,dz,dt,k('Space','PageUp')-k('KeyC','KeyQ','PageDown'),airFast);
  else{
   let n=max(1,Math.ceil(hypot(dx,dz)/.132));
   for(let i=0;i<n;i++)for(let [a,b] of [[dx/n,0],[0,dz/n]]){if(!a&&!b)continue;let nx=tp.x+a,nz=tp.z+b;if(indoor&&(abs(nx-rooms[indoor].x)>16||abs(nz)>15))continue;if(passable(nx,nz,.294,tp.y)&&floorAt(nx,nz,tp.y)-floorAt(tp.x,tp.z,tp.y)<.29){tp.x=nx;tp.z=nz}}
@@ -101,8 +105,10 @@ function tryHints(){
   if(indoor==='lab'&&hypot(x-5100,z+4.4)<4.3)offer('E · 加载砝码　'+ld+' kN',()=>rooms.lab.load(ld=(ld+1)%3));
  }
  dom('hint').hidden=!tag;dom('hint').textContent=tag;
- dom('location').textContent=flyReady?(canTakeOff(tp)?'按空格或点 ↑ 起飞':'请走到开阔处起飞'):locateName(x,z);
- dom('tips').textContent=fps.active()?'移动鼠标看四周　Esc 释放鼠标　WASD 移动　Shift 切换加速　E 互动　H 隐藏界面':fly?'WASD 飞行　空格上升　C 下降　Shift 切换加速　F 落地':'WASD 移动　点击画面进入 FPS　Esc 释放鼠标　Shift 切换加速　E 互动　滚轮变焦　H 隐藏界面';
+ const blocked=(flyReady||elapsed<blockedUntil)&&!canTakeOff(tp);
+ dom('location').textContent=blocked?'请走到开阔处起飞':flyReady?'按 F、空格或点 ↑ 起飞':locateName(x,z);
+ dom('tips').textContent=fly?'WASD 飞行　空格上升　C 下降　按住 Shift 加速　F 落地'+(fps.active()?'　Esc 释放鼠标':''):
+  fps.active()?'移动鼠标看四周　Esc 释放鼠标　WASD 移动　Shift 切换加速　E 互动　H 隐藏界面':'WASD 移动　点击画面进入 FPS　Esc 释放鼠标　Shift 切换加速　E 互动　滚轮变焦　H 隐藏界面';
 }
 dom('photo').title='P · 保存照片';opt.onchange=()=>opt.value&&hop(opt.value);dom('cycle').onclick=()=>{if(indoor){dom('location').textContent='先回室外再骑车';return}
  if(fly)goPoint(tp.x,tp.z,tp.yaw,tp.pitch,tp.y);
@@ -134,13 +140,27 @@ screenCanvas.onpointerdown=e=>{if(e.pointerType==='mouse')return;mouse=e;screenC
 screenCanvas.onpointermove=e=>{if(mouse){tp.yaw-=(e.clientX-mouse.clientX)*.004;tp.pitch=clamp(tp.pitch+(e.clientY-mouse.clientY)*.003,-1.28,1.31);mouse=e}};
 screenCanvas.onwheel=e=>{fovBase=clamp(fovBase+e.deltaY*.036,26,93)};
 dom('walk').onpointerdown=e=>{dom('walk').setPointerCapture(e.pointerId);pressed.KeyW=true};dom('walk').onpointerup=dom('walk').onpointercancel=()=>pressed.KeyW=false;
-window.onkeydown=e=>{if(!running||e.target===opt)return;pressed[e.code]=true;if(e.repeat)return;if(e.code==='KeyG'&&bike){if(!audible)dom('trySound').click();amb.play('bell');return}
- if(e.code==='ShiftLeft'||e.code==='ShiftRight'){fast=!fast;return}
- if(e.code==='Space'||e.code==='PageUp'){e.preventDefault();tryTakeoff();return}
+window.onkeydown=e=>{
+ if(!running||e.target===opt)return;
+ const rise=e.code==='Space'||e.code==='PageUp';
+ if(rise||e.code==='KeyF')e.preventDefault();
+ if(e.repeat)return;
+ pressed[e.code]=true;
+ if(e.code==='KeyG'&&bike){if(!audible)dom('trySound').click();amb.play('bell');return}
+ if(e.code==='ShiftLeft'||e.code==='ShiftRight'){if(!fly)fast=!fast;return}
+ if(e.code==='KeyF'){if(fly)dom('flyBtn').click();else tryTakeoff(true);return}
+ if(rise){tryTakeoff();return}
  if(e.code==='KeyL'){fpsBtn.click();return}
- const btn={KeyE:'hint',KeyB:'cycle',KeyV:'angle',KeyF:'flyBtn',KeyP:'photo'}[e.code];
+ const btn={KeyE:'hint',KeyB:'cycle',KeyV:'angle',KeyP:'photo'}[e.code];
  if(btn){dom(btn).click();e.preventDefault()}if(e.code==='Escape')resumeTry();if(e.code==='KeyH')for(let i of ['bar','foot','location','center'])dom(i).style.visibility=dom(i).style.visibility?'':'hidden'};
-window.onkeyup=e=>{pressed[e.code]=false};window.onblur=()=>pressed={};window.onresize=()=>resize();
+function releaseTryKeys(){pressed={};mouse=null}
+window.onkeyup=e=>{
+ // Space can also click the focused flight button on release.
+ if(e.code==='Space'&&pressed.Space)e.preventDefault();
+ pressed[e.code]=false
+};
+window.onblur=releaseTryKeys;window.onresize=()=>resize();
+document.addEventListener('visibilitychange',releaseTryKeys);
 initWorld(async(p,s)=>{dom('now').textContent=s+'　'+round(p*100)+'%';await waitFrame()}).then(()=>{
  updateMenu();season=1;dom('spring').textContent=seasons[season];hop('main');tryStep(performance.now());dom('cover').remove();running=true;window.previewReady=true
 }).catch(e=>{dom('now').textContent='加载失败 '+e.message;console.error(e.stack)});

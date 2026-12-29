@@ -1,7 +1,10 @@
 // Campus map shares the world coordinates, including moved paths and entrances.
 // Routing uses the walking collision volumes. Stairs are checked from the approach
 // side, testing both the street under the old footbridge and the deck above it.
-const mapState={x:-220,z:-233,scale:0,group:'全部',query:'',chosen:'',pointer:null,last:[],lastZoom:0,fit:true};
+const mapState={x:-220,z:-233,scale:0,group:'全部',query:'',chosen:'',pointer:null,last:[],lastZoom:0,fit:'campus'};
+// Use the painted atlas, including the south garden, not the current
+// search results or the player's location, as the campus boundary.
+const campusAtlas={left:-1280,top:-1216,width:2048,height:1888};
 let route=null,routeJob=0;
 function clearRoute(){routeJob++;route=null;dom('objective').hidden=true}
 function nextTrailPoint(resuming=false){
@@ -426,6 +429,9 @@ function routeView(){
  mapState.chosen=route.target.id;mapState.group=route.target.cat==null?'全部':'猫咪';mapState.query='';mapState.fit='route';
  openPage('map')
 }
+function catMarker(c,i){
+ return {...c,cat:i,id:'cat'+i,group:'猫咪',alias:catKinds[c.kind]+' '+c.name+' '+stop(c.place).name,name:profile.catNames[i]||c.name,desc:catKinds[c.kind]+' · '+cats.temper(i)+'　常在'+stop(c.place).name+'附近。'+(profile.pets.includes(i)?c.story:'蹲下来和它打声招呼。')}
+}
 function mapObjects(){
  // The guard's talking spot is separate from the gate's photo stop.
  // Keep it selectable only while guiding, without adding a new stamp.
@@ -433,7 +439,9 @@ function mapObjects(){
  if(t?.id==='gate-guard'&&(mapState.group==='全部'||mapState.group==='地标')){
   return [...STOPS,{...t,group:'地标',alias:'门卫 问路',desc:'在西南门岗亭前下车，和保安聊聊西山怎么走。'}]
  }
- return mapState.group==='猫咪'?catSpots.map((c,i)=>({...c,cat:i,id:'cat'+i,group:'猫咪',alias:catKinds[c.kind]+' '+c.name+' '+stop(c.place).name,name:profile.catNames[i]||c.name,desc:catKinds[c.kind]+' · '+cats.temper(i)+'　常在'+stop(c.place).name+'附近。'+(profile.pets.includes(i)?c.story:'蹲下来和它打声招呼。')})):STOPS
+ // Keep the active cat destination and its cancel button in the full list.
+ if(t?.cat!=null&&mapState.group==='全部'&&catSpots[t.cat])return [...STOPS,catMarker(catSpots[t.cat],t.cat)];
+ return mapState.group==='猫咪'?catSpots.map(catMarker):STOPS
 }
 function mapped(id){return mapObjects().find(d=>d.id===id)}
 function mapFiltered(){
@@ -477,20 +485,26 @@ function paintPlaceList(){
  dom('selection').hidden=!s;
  dom('selection').classList.remove('more')
 }
+function showMapSelection(){
+ paintPlaceList();paintMap();
+ dom('placeList').querySelector('.chosen')?.scrollIntoView({block:'nearest',inline:'nearest'})
+}
 function mapSelect(key,focus=true){
  const m=mapState,s=mapped(key);if(!s)return;
  m.chosen=key;
  if(focus){m.fit='point';m.scale=clamp(m.scale||1.3,1.4,5.6)}
- paintPlaceList();paintMap();
- const el=dom('placeList').querySelector('.chosen');el?.scrollIntoView({block:'nearest',inline:'nearest'});
+ showMapSelection()
+}
+function campusView(){
+ const {x,z}=outsidePose(),{s,d}=closestStop(x,z);
+ mapState.group='全部';mapState.query='';mapState.fit='campus';
+ mapState.chosen=route?.target.id||(d>=visitRadius(s)&&atLingshuiLake(x,z)?'lake':s.id)
 }
 function openMapAt(id=''){
- mapState.group=id.startsWith('cat')?'猫咪':'全部';mapState.query='';
- const {x,z}=outsidePose(),{s,d}=closestStop(x,z);
- mapState.chosen=id||route?.target.id||(d>=visitRadius(s)&&atLingshuiLake(x,z)?'lake':s.id);
- if(mapState.chosen.startsWith('cat'))mapState.group='猫咪';
- mapState.fit=id?'point':route?'route':'here';
- if(id)mapState.scale=1.4;
+ if(id){
+  mapState.group=id.startsWith('cat')?'猫咪':'全部';mapState.query='';
+  mapState.chosen=id;mapState.fit='point';mapState.scale=1.4
+ }else campusView();
  openPage('map');
 }
 function warpCat(i){
@@ -507,10 +521,13 @@ function mapClick(cmd,val){
   button.setAttribute('aria-expanded',String(show));
   button.setAttribute('aria-label',show?'收起地点介绍':'展开地点介绍');paintMap()
  }
- else if(cmd==='mapGroup'||cmd==='mapAll'){
+ else if(cmd==='wholeMap'||cmd==='mapGroup'&&val==='全部'){
+  campusView();dom('placeQuery').value='';dom('placeTabs').scrollLeft=0;
+  showMapSelection()
+ }else if(cmd==='mapGroup'||cmd==='mapAll'){
   m.group=cmd==='mapAll'?'全部':val;
   if(cmd==='mapGroup'){m.query='';dom('placeQuery').value=''}
-  m.chosen='';m.fit=true;paintPlaceList();paintMap();
+  m.chosen='';m.fit='matches';paintPlaceList();paintMap();
   if(cmd==='mapAll')dom('placeTabs').scrollLeft=0;
  }else if(cmd==='mapDoor'){if(doorDest[val]==='dorm')modulesUI.dorm?.enter();else if(doorDest[val])enterRoom(doorDest[val],val,true)}
  else if(cmd==='teleport'){if(val.startsWith('cat'))warpCat(+val.slice(3));else moveTo(val)}
@@ -531,18 +548,20 @@ function mapClick(cmd,val){
   if(m.chosen==='gate-guard')m.chosen='west';
   profile.trail='';clearRoute();saveProgress();paintPlaceList();paintMap()
  }
- else if(cmd==='wholeMap'){m.fit=true;paintMap()}
  else if(cmd==='centerMap'){m.fit='here';paintMap()}
  else if(cmd==='zoomIn'||cmd==='zoomOut')zoomPlan(cmd==='zoomIn'?1.52:1/1.52);
  else return false;return true;
 }
 function zoomPlan(f,clientX,clientY){
  const m=mapState,r=dom('plan').getBoundingClientRect();
- const s=clamp(m.scale*f,.045,6.4);
+ const s=clamp(m.scale*f,m.minScale,6.4);
  if(Number.isFinite(clientX)){
   m.x+=(clientX-r.left-r.width/2)*(1/m.scale-1/s);
   m.z+=(clientY-r.top-r.height/2)*(1/m.scale-1/s);
- }else m.z+=mapOffset(r.height)*(1/s-1/m.scale);
+ }else{
+  m.x+=m.dx*(1/s-1/m.scale);
+  m.z+=m.dy*(1/s-1/m.scale)
+ }
  m.fit=false;m.scale=s;paintMap()
 }
 function hookMap(){
@@ -576,11 +595,14 @@ function hookMap(){
   if(hit)mapSelect(hit[4],false)
  };
  c.addEventListener('wheel',e=>{e.preventDefault();zoomPlan(exp(-clamp(e.deltaY,-190,190)*.0025),e.clientX,e.clientY)},{passive:false});
- dom('placeQuery').oninput=e=>{m.query=e.target.value;m.chosen='';m.fit=true;paintPlaceList();paintMap()};
+ dom('placeQuery').oninput=e=>{
+  m.query=e.target.value;
+  if(!m.query&&m.group==='全部'){campusView();showMapSelection();return}
+  m.chosen='';m.fit='matches';paintPlaceList();paintMap()
+ };
  dom('placeQuery').onkeydown=e=>{if(e.key==='Enter'&&!e.isComposing)mapSelect(m.chosen)};
  for(let [b,txt] of [...document.querySelectorAll('.zoomers button')].map((v,i)=>[v,['放大','缩小','我的位置','全校'][i]])){b.title=txt;b.setAttribute('aria-label',txt)}
- paintPlaceList();paintMap();
- dom('placeList').querySelector('.chosen')?.scrollIntoView({block:'nearest',inline:'nearest'});
+ showMapSelection()
 }
 
 
@@ -647,12 +669,12 @@ function cartography(g,clip){
  }
 }
 function prepareInk(){
- const small=compactMaps||thinDevice||quality===0,n=small?1792:2944,k=n/2048,h=round(1888*k);
+ const a=campusAtlas,small=compactMaps||thinDevice||quality===0,n=small?1792:2944,k=n/a.width,h=round(a.height*k);
  inkPlan=makeCanvas(n,h);
  inkPlan.addEventListener('contextrestored',()=>{inkPlan=null;paintMap()});
  const g=inkPlan.getContext('2d',{alpha:false,willReadFrequently:true});
- g.setTransform(k,0,0,k,1280*k,1216*k);
- g.fillStyle='#d3e0cf';g.fillRect(-1281,-1217,2051,1890);
+ g.setTransform(k,0,0,k,-a.left*k,-a.top*k);
+ g.fillStyle='#d3e0cf';g.fillRect(a.left-1,a.top-1,a.width+2,a.height+2);
  cartography(g)
 }
 // The larger tile lives only while its map canvas is mounted.
@@ -702,8 +724,7 @@ function markerIds(peers,social){
  }
  return ids
 }
-function mapDraw(c,cx,cz,scale,w,h,markers=null){
- const mini=!!markers;
+function mapDraw(c,cx,cz,scale,w,h,mini=false){
  const d=mini?min(432/w,clamp(devicePixelRatio||1,2,3)):min(2,devicePixelRatio||1,1680/max(w,h));
  if(c.width!==round(w*d)||c.height!==round(h*d)){c.width=round(w*d);c.height=round(h*d)}
  const g=c.getContext('2d',{alpha:false,willReadFrequently:true}),m=mapState;
@@ -713,7 +734,8 @@ function mapDraw(c,cx,cz,scale,w,h,markers=null){
   if(!inkPlan)prepareInk();
   g.setTransform(d,0,0,d,0,0);g.fillStyle='#d2dfd4';g.fillRect(0,0,w,h);
   g.imageSmoothingEnabled=true;g.imageSmoothingQuality='medium';
-  g.drawImage(inkPlan,X(-1280),Z(-1216),2048*scale,1888*scale)
+  const a=campusAtlas;
+  g.drawImage(inkPlan,X(a.left),Z(a.top),a.width*scale,a.height*scale)
  }
  const within=(x,z,p=9)=>x>-p&&z>-p&&x<w+p&&z<h+p;
  function dot(x,y,r,c,outline='#fffcf3',lw=1.6){
@@ -730,11 +752,21 @@ function mapDraw(c,cx,cz,scale,w,h,markers=null){
   g.lineWidth=mini?4:6;g.strokeStyle='#fff9efde';g.stroke();g.strokeStyle='#c95e2d';g.lineWidth=mini?2:3;g.stroke();g.setLineDash([]);
   dot(X(route.target.x),Z(route.target.z),5.7,'#c95e2d')
  }
- const past=[];
+ const past=[],frame=!mini&&m.fit==='campus'&&m.frame,selected=mini?null:mapped(m.chosen);
+ let tag;
  if(!mini){
   m.last=[];
-  const selected=mapped(m.chosen);
-  if(selected)past.push({x:X(selected.x),z:Z(selected.z)-26});
+  if(selected){
+   const x=X(selected.x),z=Z(selected.z);
+   past.push({x,z});
+   g.font='600 13px sans-serif';
+   const half=g.measureText(selected.name).width/2+11,y=z<46?z+26:z-28;
+   const nearTools=frame&&y-14<frame.top;
+   const l=(nearTools?frame.left:0)+half+4,r=(nearTools?frame.right:w)-half-4;
+   if(!frame||y>=14&&y+14<=frame.bottom&&r>=l){
+    tag={x:clamp(x,l,r),z:y,half};past.push(tag)
+   }
+  }
   past.push({x:X(p.x),z:Z(p.z)});
   if(scale>.72){
    const marked=new Set();
@@ -748,8 +780,9 @@ function mapDraw(c,cx,cz,scale,w,h,markers=null){
    }
   }
  }
+ const points=mini?STOPS:mapFiltered(),radius=clamp(18*scale,2.2,4.6);
  let nearest=null,nearestR=w*.34;
- for(const s of mini?STOPS:mapFiltered()){
+ for(const s of points){
   if(!mini&&s.id===m.chosen)continue;
   const x=X(s.x),z=Z(s.z);if(!within(x,z))continue;
   const seen=s.cat!=null?profile.pets.includes(s.cat):profile.visits.includes(s.id);
@@ -764,13 +797,34 @@ function mapDraw(c,cx,cz,scale,w,h,markers=null){
    }
    continue
   }
-  dot(x,z,4.6,color,'#fcf9ef',1.8);
+  dot(x,z,radius,color,'#fcf9ef',radius*.4);
   m.last.push([x-9,z-10,x+9,z+9,s.id,x,z]);
-  g.font='600 12px sans-serif';let txt=pointLabel(s),tw=g.measureText(txt).width+12;
-  let right=x<tw*.5?tw*.5+3:min(w-tw*.5-3,x),y=z-17;
-  if(y<11||past.some(b=>abs(b.x-right)<tw*.5+32&&abs(b.z-y)<21)||m.last.some(b=>b[0]<right+tw*.5&&b[1]<y+9&&b[2]>right-tw*.5&&b[3]>y-9&&b[4]!==s.id))continue;
-  g.fillStyle='#fffef4cd';g.beginPath();g.roundRect(right-tw*.5,y-9,tw,18,5);g.fill();
-  g.fillStyle='#16434a';g.fillText(txt,right,y+.8);m.last.push([right-tw*.5,y-10,right+tw*.5,y+10,s.id]);
+ }
+ if(!mini){
+  // Reserve every marker before painting text. At campus scale a later
+  // stop can otherwise cover several letters of an earlier label.
+  g.font='600 12px sans-serif';
+  for(const s of points){
+   const x=X(s.x),z=Z(s.z);
+   if(s.id===m.chosen||!within(x,z))continue;
+   const txt=pointLabel(s),tw=g.measureText(txt).width+12,half=tw*.5;
+   const clear=(u,v)=>u>=half+2&&u<=w-half-2&&v>=11&&v<=h-11&&
+    (!frame||v+11<frame.bottom&&(v-11>=frame.top||u-half>frame.left&&u+half<frame.right))&&
+    !past.some(b=>abs(b.x-u)<half+(b.half||32)+2&&abs(b.z-v)<24)&&
+    !m.last.some(b=>b[4]!==s.id&&(b.length===7?
+     abs(b[5]-u)<half+radius+2&&abs(b[6]-v)<11+radius:
+     b[0]<u+half+2&&b[1]<v+11&&b[2]>u-half-2&&b[3]>v-11));
+   let u=clamp(x,half+3,w-half-3),v=z-17;
+   if(!clear(u,v)){
+    if(scale>=.24)continue;
+    if(clear(u,z+17))v=z+17;
+    else if(clear(x-half-9,z)){u=x-half-9;v=z}
+    else if(clear(x+half+9,z)){u=x+half+9;v=z}
+    else continue
+   }
+   g.fillStyle='#fffef4cd';g.beginPath();g.roundRect(u-half,v-9,tw,18,5);g.fill();
+   g.fillStyle='#16434a';g.fillText(txt,u,v+.8);m.last.push([u-half,v-10,u+half,v+10,s.id]);
+  }
  }
  if(nearest&&!route&&!walker.fly){
   // One short label, kept off the arrow and away from the circular rim.
@@ -788,9 +842,8 @@ function mapDraw(c,cx,cz,scale,w,h,markers=null){
    }
   }
  }
- if(mini){
-  for(let i=0;i<markers.length;i+=3)dot(markers[i],markers[i+1],3.1,markers[i+2],'#fff')
- }else{
+ if(mini)return d;
+ else{
   const peers=net.peers(),social=net.social(),known=markerIds(peers,social);
   if(social.enabled)drawCommunityMap(g,X,Z,w,h,m);
   for(const a of peers){
@@ -801,21 +854,25 @@ function mapDraw(c,cx,cz,scale,w,h,markers=null){
     g.fillStyle='#fffbec';g.fillText(a.name,x,z+16,126);
    }
   }
-  const s=mapped(m.chosen);
-  if(s){
-   const x=X(s.x),y=Z(s.z);
+  if(selected){
+   const x=X(selected.x),y=Z(selected.z);
    dot(x,y,12,'#c06a3d21','#c35e38');
    dot(x,y,7.5,'#c05632','#fffbea',2);
-   g.font='600 13px sans-serif';const tw=g.measureText(s.name).width+22;
-   const tx=clamp(x,tw/2+4,w-tw/2-4),ty=y<46?y+26:y-28;
    if(within(x,y)){
-    m.last.push([x-9,y-10,x+9,y+9,s.id,x,y]);
-    g.fillStyle='#a2442b';g.beginPath();g.roundRect(tx-tw/2,ty-13,tw,26,9);g.fill();
-    g.fillStyle='white';g.fillText(s.name,tx,ty+.4);m.last.push([tx-tw/2,ty-14,tx+tw/2,ty+14,s.id]);
+    m.last.push([x-9,y-10,x+9,y+9,selected.id,x,y]);
+    if(tag){
+     const {x:tx,z:ty,half}=tag;
+     g.font='600 13px sans-serif';
+     g.fillStyle='#a2442b';g.beginPath();g.roundRect(tx-half,ty-13,2*half,26,9);g.fill();
+     g.fillStyle='white';g.fillText(selected.name,tx,ty+.4);m.last.push([tx-half,ty-14,tx+half,ty+14,selected.id]);
+    }
    }
   }
  }
- g.save();g.translate(X(p.x),Z(p.z));g.rotate(p.yaw);
+ mapHeading(g,X(p.x),Z(p.z),p.yaw,w,d,false)
+}
+function mapHeading(g,x,z,yaw,w,d,mini){
+ g.save();g.translate(x,z);g.rotate(yaw);
  if(mini){
   const gr=g.createRadialGradient(0,0,0,0,0,w*.47);
   gr.addColorStop(0,'#035aea8c');gr.addColorStop(1,'#035aea00');g.fillStyle=gr;
@@ -826,19 +883,33 @@ function mapDraw(c,cx,cz,scale,w,h,markers=null){
  g.fillStyle=mini?'#045dea':'#036892';g.strokeStyle='#fffdf7';g.lineWidth=2;
  g.beginPath();g.moveTo(0,-10);g.lineTo(7,7);g.lineTo(0,4.4);g.lineTo(-7,7);g.closePath();g.fill();g.stroke();g.restore()
 }
-// Centre the selected area above the place card, not behind it. Include
-// only the remaining route; "全校" is always available for the wide view.
-function mapOffset(h){
- const card=dom('selection');
- return card.hidden?0:min(h*.24,(h-card.offsetTop)*.5)
+function fitCampus(c,w,h,bottom){
+ // Zoom buttons stack at the right on desktop and run across the top on
+ // phones. Use the larger clear rectangle, leaving the place card visible.
+ const m=mapState,a=campusAtlas,bar=c.parentElement.querySelector('.zoomers'),north=dom('northArrow');
+ const left=north.offsetLeft+north.offsetWidth,right=bar.offsetLeft;
+ const top=max(bar.offsetTop+bar.offsetHeight,north.offsetTop+north.offsetHeight);
+ const pad=clamp(min(w,bottom)*.04,4,16);
+ const fit=(width,height)=>min(max(1,width-2*pad)/a.width,max(1,height-2*pad)/a.height);
+ const beside=fit(right-left,bottom),below=fit(w,bottom-top);
+ m.frame={left,right,top,bottom};
+ m.scale=max(beside,below);
+ const half=a.width*m.scale/2+pad;
+ m.dx=beside>=below?w/2-clamp(w/2,left+half,right-half):0;
+ m.dy=(h-bottom+(beside>=below?0:-top))/2;
+ m.x=a.left+a.width/2+m.dx/m.scale;
+ m.z=a.top+a.height/2+m.dy/m.scale
 }
 function paintMap(){
  if(!dom('plan'))return;
  const c=dom('plan'),m=mapState,w=c.clientWidth,h=c.clientHeight;
  if(w<1||h<1)return;
  if(m.fit){
-  const dy=mapOffset(h),p=outsidePose();
-  if(m.fit==='here'||m.fit==='point'){
+  const card=dom('selection'),bottom=card.hidden?h:card.offsetTop;
+  const dy=min(h*.24,(h-bottom)*.5),p=outsidePose();
+  m.dx=0;m.dy=dy;
+  if(m.fit==='campus')fitCampus(c,w,h,bottom);
+  else if(m.fit==='here'||m.fit==='point'){
    const a=m.fit==='point'&&mapped(m.chosen)||p;
    if(m.fit==='here')m.scale=clamp(min(w/412,(h-2*dy)/178),.69,1.67);
    m.x=a.x;m.z=a.z+dy/m.scale
@@ -848,7 +919,14 @@ function paintMap(){
    m.scale=clamp(min((w-75)/max(185,a.w),(h-56-2*dy)/max(130,a.d)),.06,3);
    m.x=a.x;m.z=a.z+dy/m.scale
   }
- }else{m.x=clamp(m.x,-1252,739);m.z=clamp(m.z,-1165,615)}
+  // Allow at least one more zoom-out step even on short landscape screens.
+  m.minScale=min(.045,m.scale/2)
+ }else{
+  // Constrain the visible centre, not the canvas centre behind the card.
+  const a=campusAtlas,dx=m.dx/m.scale,dz=m.dy/m.scale;
+  m.x=clamp(m.x-dx,a.left,a.left+a.width)+dx;
+  m.z=clamp(m.z-dz,a.top,a.top+a.height)+dz
+ }
  mapDraw(c,m.x,m.z,m.scale,w,h);
 }
 // The network interpolates positions in place. Compare only the dots on
@@ -868,25 +946,64 @@ function updateRadarDots(cx,cz,scale,w,h){
  if(n!==radarDots.length){radarDots.length=n;changed=true}
  return changed
 }
-let stillRadar=null;
+// Name tags move just before the radar paints. Reading clientWidth there
+// makes the browser resolve every pending tag style, even on a stationary
+// camera. Keep the same integer CSS dimensions until the canvas resizes.
+let stillRadar=null,radarSize=null,radarGround=null;
+function measureRadar(canvas){
+ if(typeof ResizeObserver!=='function')return canvas;
+ if(radarSize?.canvas!==canvas){
+  radarSize?.observer.disconnect();
+  const size=radarSize={canvas};
+  size.observer=new ResizeObserver(()=>{size.clientWidth=size.clientHeight=0});
+  size.observer.observe(canvas)
+ }
+ if(!radarSize.clientWidth||!radarSize.clientHeight){
+  radarSize.clientWidth=canvas.clientWidth;
+  radarSize.clientHeight=canvas.clientHeight
+ }
+ return radarSize
+}
 function paintMini(){
  if(!finished||indoor||!profile.showCompass||displayOff||mode||panelKey||dom('hud').hidden)return;
- const canvas=dom('radar'),w=canvas.clientWidth,h=canvas.clientHeight;
+ const canvas=dom('radar'),{clientWidth:w,clientHeight:h}=measureRadar(canvas);
  if(!w||!h)return;
  const scale=w/(walker.fly?620:walker.bike?264:w>120?216:172);
  const {x,z,yaw}=walker,previous=stillRadar;
  // Pathfinding publishes a new outline as a whole. Its cursor, mode and
  // moving destination may still change without a step from the player.
  const changed=updateRadarDots(x,z,scale,w,h);
- if(!changed&&previous&&previous.ink===nearbyInk&&previous.dpr===devicePixelRatio&&previous.canvas===canvas&&
-    previous.x===x&&previous.z===z&&previous.yaw===yaw&&previous.scale===scale&&
+ const same=previous&&previous.ink===nearbyInk&&previous.dpr===devicePixelRatio&&previous.canvas===canvas&&
+    previous.x===x&&previous.z===z&&previous.scale===scale&&
     previous.path===route?.outline&&previous.idx===route?.idx&&previous.off===route?.off&&
     previous.tx===route?.target.x&&previous.tz===route?.target.z&&
     previous.visits===profile.visits&&previous.count===profile.visits.length&&
-    previous.width===w&&previous.height===h)return;
+    previous.pets===profile.pets&&previous.petCount===profile.pets.length&&previous.width===w&&previous.height===h;
+ if(same&&!changed&&previous.yaw===yaw)return;
  stillRadar=null;
- mapDraw(canvas,x,z,scale,w,h,radarDots);
- stillRadar={ink:nearbyInk,dpr:devicePixelRatio,canvas,x,z,yaw,scale,visits:profile.visits,
+ // Drawing the place name on the live element forces a style flush for
+ // moving tags. Keep terrain, route and lettering on one detached canvas
+ // at the exact backing resolution. Never cache classmates on that layer.
+ if(!radarGround){
+  radarGround=makeCanvas(1);
+  radarGround.addEventListener('contextrestored',()=>{stillRadar=null})
+ }
+ const d=same?previous.d:mapDraw(radarGround,x,z,scale,w,h,true);
+ if(canvas.width!==radarGround.width||canvas.height!==radarGround.height){
+  canvas.width=radarGround.width;canvas.height=radarGround.height
+ }
+ const g=canvas.getContext('2d',{alpha:false,willReadFrequently:true});
+ g.setTransform(1,0,0,1,0,0);g.drawImage(radarGround,0,0);
+ g.setTransform(d,0,0,d,0,0);g.lineJoin=g.lineCap='round';
+ g.lineWidth=1.6;g.strokeStyle='#fff';
+ for(let i=0;i<radarDots.length;i+=3){
+  g.beginPath();g.arc(radarDots[i],radarDots[i+1],3.1,0,TAU);
+  g.fillStyle=radarDots[i+2];g.fill();g.stroke()
+ }
+ mapHeading(g,w*.5,h*.5,yaw,w,d,true);
+ if(same){previous.yaw=yaw;stillRadar=previous;return}
+ stillRadar={ink:nearbyInk,dpr:devicePixelRatio,canvas,x,z,yaw,scale,d,visits:profile.visits,
     path:route?.outline,idx:route?.idx,off:route?.off,tx:route?.target.x,tz:route?.target.z,
+    pets:profile.pets,petCount:profile.pets.length,
     count:profile.visits.length,width:w,height:h}
 }

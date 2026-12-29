@@ -26,7 +26,7 @@ body:has(#panel:not([hidden]) .sheet-gate) #messages .notice[data-field]{display
  .gate-scene button{padding:8px;font-size:13px;min-height:36px}
 }
 @media(max-height:500px){.gate-scene{grid-template-columns:2fr 3fr}}
-@media(max-width:450px){.gate-scene{grid-template-columns:1fr}}
+@media(max-width:450px) and (orientation:portrait){.gate-scene{grid-template-columns:1fr}}
 
 .gate-links{display:flex;flex-direction:column;gap:5px;flex:none}
 @media(max-height:410px) and (orientation:landscape){
@@ -44,12 +44,35 @@ body:has(#panel:not([hidden]) .sheet-gate) #messages .notice[data-field]{display
 .gate-note small{display:flex;align-items:center;height:32px;color:#82512d;letter-spacing:.1em}
 #page .gate-note p{font:500 18px/32px var(--song);margin:0;padding:0}
 .gate-note .row{margin-top:12px}
+.gate-sketch{display:none;color:#275f60;pointer-events:none}
+@media(min-width:560px){
+ .gate-note{container-type:inline-size}
+ @container (min-width:420px){
+  .gate-sketch{display:block;width:min(18%,106px);height:58px;margin:-7px 0 -7px auto;transform:rotate(-5deg)}
+ }
+}
+.gate-hint{display:flex;align-items:center;gap:8px;margin-top:12px;padding:8px 12px;color:#295d56;background:#e7f1eb;border-radius:10px;font:600 15px/1.5 var(--sans)}
+.gate-hint .ico{flex:none}
 @media(max-height:500px){
+ .gate-hint{margin-top:6px;padding:5px 8px;gap:6px;font-size:13px}
  .gate-note .row{margin-top:6px}
+ .gate-sketch{height:44px;margin-block:-4px}
  .gate-note{padding:10px 16px;background:#fffdf5}
  .gate-note small{display:none}
  .gate-note button{min-height:36px;padding:7px 11px}
  #page .gate-note p{font:500 14px/1.52 var(--sans);margin:6px 0}
+}
+@media(max-width:520px) and (orientation:landscape){
+ .gate-scene{grid-template-columns:1fr 2.4fr;padding:6px 8px;gap:9px}
+ .gate-scene figcaption{font-size:11px;letter-spacing:0}
+ #page .gate-scene p{font-size:13px;line-height:1.42;margin:0 0 3px}
+}
+@media(max-height:305px) and (orientation:landscape){
+ #page.sheet-gate{padding-block:4px}
+ #page.sheet-gate .page-heading{margin-bottom:4px}
+ .gate-note{padding:5px 10px}
+ #page .gate-note p{line-height:1.38;margin:3px 0}
+ .gate-hint{margin-top:4px;padding:4px 7px}
 }
 .gate-recall{margin:12px 0;padding:12px 18px;background:#edf3ec;border-left:3px solid #3f756e;border-radius:0 12px 12px 0}
 .gate-recall small{display:flex;align-items:center;color:#356155}
