@@ -2067,7 +2067,8 @@ async function drawSigns(checkpoint){
     // segment, leaving the height of the original anchor unchanged.
     const lift=it.floor==='terrain'?terrain(px,pz)-terrain(cx,cz):it.floor?0:(v-.5)*hh;
     entry.p.push(px,cy+lift,pz);
-    entry.uv.push((x+(it.mirror?1-u:u)*w)/size,1-(y+(1-v)*h)/height);
+    // Store exact atlas texels. Even the largest sheet fits in 16 bits.
+    entry.uv.push(x+(it.mirror?1-u:u)*w,height-y-(1-v)*h);
     entry.ink.push(...ink);entry.back.push(...back);
    }
    entry.idx.push(n,n+1,n+2,n,n+2,n+3);
@@ -2080,35 +2081,64 @@ async function drawSigns(checkpoint){
  const signMat=makeShader(`varying vec2 st;varying vec3 vP;varying vec4 ink,back;
   attribute vec4 inkColor,backColor;
   void main(){ink=inkColor;back=backColor;st=uv;vP=position;gl_Position=projectionMatrix*viewMatrix*vec4(vP,1.);}`,sharedGL+`
-  varying vec2 st;varying vec3 vP;varying vec4 ink,back;uniform sampler2D atlas;
+  varying vec2 st;varying vec3 vP;varying vec4 ink,back;
+  uniform sampler2D atlas;
+  uniform vec2 atlasStep;
+  // Dark paint belongs in the same light as the stone behind it. An
+  // unconditional return to the original swatch makes charcoal as bright
+  // as shaded limestone at twilight. Only pale lettering reflects much
+  // of the diffuse fill. The backing has no independent light source.
+  vec3 lettering(vec3 pigment,vec3 light,float bounce){
+   float luma=dot(pigment,vec3(.239,.667,.094));
+   // Keep the return from a saturated red or blue front as well.
+   float peak=max(pigment.r,max(pigment.g,pigment.b));
+   float pale=smoothstep(.24,.71,max(luma,.62*peak+.71*(peak-luma)));
+   vec3 fill=mix(vec3(.986),uAmbient,.14+.07*uNight)*(1.-.29*uNight);
+   return pigment*mix(light,max(light,fill),pale*bounce);
+  }
   void main(){
    // The winding matches the visible face. Compute derivatives before
    // the alpha test, so letters at the edge of a quad have a stable normal.
    vec3 n=normalize(cross(dFdx(vP),dFdy(vP)));
+   bool plaque=uIndoor<.5&&n.y<=.8;
+   vec2 footprint=fwidth(st);
+   float span=max(min(footprint.x,footprint.y),.39*max(footprint.x,footprint.y));
+   float mask=texture2D(atlas,st*atlasStep,plaque?-.38:0.).r;
    if(uReflection>.5&&vP.y<uClip)discard;
-   float a=texture2D(atlas,st).r*ink.a;
-   float weight=a+back.a*(1.-a);if(weight<.26)discard;
-   vec3 paint=mix(back.rgb,ink.rgb,a/weight);
-   vec3 lit=paint;
-   if(uIndoor<.5){
-    bool pavement=n.y>.8;
+   float cut=.26;
+   if(plaque){
+    // Preserve fractional strokes as the view turns oblique. Fade out
+    // before the coarse atlas mips start mixing neighbouring notices.
+    float detail=1.-smoothstep(2.,6.,span);
+    mask+=mask*(1.-mask)*detail*(mask-.02);
+    // Suppress stray coverage from adjacent glyphs before fading. A
+    // fixed alpha test after the fade would make dark strokes pop off.
+    float edge=mix(.26,.045,detail);
+    mask*=smoothstep(.43*edge,edge,mask);
+    mask*=1.-smoothstep(5.5,11.,span);
+    cut=.004;
+   }
+   float a=mask*ink.a;
+   float weight=a+back.a*(1.-a);if(weight<cut)discard;
+   vec3 lit=mix(back.rgb,ink.rgb,a/weight);
+   if(plaque){
+    float sun=dot(n,uSun)>.001?directShadow(vP,n):0.;
+    vec3 light=illuminate(vec3(1.),n,vP,sun,1.)+.64*pavementLight(vP,2.5);
+    vec3 front=lettering(ink.rgb,light,.79);
+    lit=back.a>0.?mix(lettering(back.rgb,light,.23),front,a/weight):front;
+   }else if(uIndoor<.5){
+    // Paint on a track follows the grain and the shade of the running surface.
     float ao=texture2D(uAO,mapUV(vP.xz)).r;
-    float sun=directShadow(vP,n);
-    if(pavement){
-     // Paint on a track follows the grain and the shade of the running surface.
-     float granule=texture2D(uGrain,vP.xz*.216).g;
-     paint*=.89+.15*granule;
-     weight*=.67+.31*smoothstep(.09,.32,granule);
-    }
-    vec3 shade=illuminate(paint,n,vP,sun,pavement?ao:1.);
-    shade+=pavementLight(vP,pavement?0.:2.5)*(paint*.75+.14);
-    // Retain some fill on high-contrast wayfinding and backlit panels.
-    lit=pavement?shade:mix(paint*(1.-uNight*.29),shade,.41-.19*uNight);
+    float granule=texture2D(uGrain,vP.xz*.216).g;
+    lit*=.89+.15*granule;
+    weight*=.67+.31*smoothstep(.09,.32,granule);
+    lit=illuminate(lit,n,vP,directShadow(vP,n),ao)+pavementLight(vP,0.)*(lit*.75+.14);
    }
    gl_FragColor=vec4(air(lit,vP),weight);
-  }`,{uniforms:{...uniforms,atlas:{value:tex}},transparent:true,side:T.FrontSide},'signs');
+  }`,{uniforms:{...uniforms,atlas:{value:tex},atlasStep:{value:new T.Vector2(1/size,1/height)}},transparent:true,side:T.FrontSide},'signs');
  for(let item of list.values()){
-  const g=flatGeom(item.p,null,null,item.uv,item.idx);
+  const g=flatGeom(item.p,null,null,null,item.idx);
+  g.setAttribute('uv',new T.Uint16BufferAttribute(item.uv,2));
   g.setAttribute('inkColor',new T.Uint8BufferAttribute(item.ink,4,true));
   g.setAttribute('backColor',new T.Uint8BufferAttribute(item.back,4,true));
   staticItem(new T.Mesh(g,signMat),3,false)
