@@ -862,6 +862,65 @@ function northFence(B,points,bars=6,h=.95,style='iron'){
   B.block((p[0]+q[0])*.5,(p[1]+q[1])*.5,.109,hypot(q[0]-p[0],q[1]-p[1])+.023,atan2(q[0]-p[0],q[1]-p[1]));
  }
 }
+// 校方 1026/128464 图 2、3. Fit the running bond to the surveyed
+// grade, sharing cross sections even where the brick path widens.
+// World-space UVs keep the courses aligned through the curve.
+function beichenPavers(B,rows,shade,lift=()=>.016,stone=false){
+ const was=forcedLOD;
+ try{
+  forcedLOD=2;
+  const distance=(a,b)=>hypot(a[0]-b[0],a[1]-b[1]);
+  const lerp=(a,b,t)=>[mix(a[0],b[0],t),mix(a[1],b[1],t)];
+  const cells=Math.ceil(max(...rows.map(([a,b])=>distance(a,b)))/1.06);
+  const slice=(a,b)=>Array.from({length:cells+1},(_,k)=>{
+   const [x,z]=lerp(a,b,k/cells);
+   return [x,B.g(x,z)+lift(x,z),z];
+  });
+  let prev=slice(...rows[0]);
+  for(let i=1;i<rows.length;i++){
+   const [a,b]=rows[i-1],[c,d]=rows[i],steps=Math.ceil(max(distance(a,c),distance(b,d))/.96);
+   for(let j=1;j<=steps;j++){
+    const next=slice(lerp(a,c,j/steps),lerp(b,d,j/steps));
+    for(let k=0;k<cells;k++){
+     const p=[prev[k],next[k],next[k+1],prev[k+1]];
+     const [a,b,c]=p;
+     if((b[2]-a[2])*(c[0]-a[0])<(b[0]-a[0])*(c[2]-a[2]))p.reverse();
+     polygonFace(p,shade,stone?'walkStone':'walkBrick',p.map(([x,,z])=>[z+500,x-230]));
+    }
+    prev=next;
+   }
+  }
+ }finally{forcedLOD=was}
+}
+
+// Three rails cut at the actual bend stations. The cast feet and the
+// collision outline follow the same axis as the raised stone stringer.
+function beichenSafetyRail(B,points,rise=()=>0,dark=false){
+ const steel=dark?'#525958':'#a5adb1',edge=dark?'#8e9694':'#ccd1cc',was=forcedLOD;
+ try{
+  forcedLOD=1;
+  let prev;
+  for(let i=1;i<points.length;i++){
+   const [a,b]=points[i-1],[c,d]=points[i],n=max(1,round(hypot(c-a,d-b)/1.898));
+   for(let j=i>1?1:0;j<=n;j++){
+    const x=mix(a,c,j/n),z=mix(b,d,j/n),y=B.g(x,z)+rise(x,z);
+    const f=B.frame(x,z,atan2(c-a,d-b),y);
+    f.box(0,.522,0,.061,1.043,.061,steel,0,'metal');
+    f.box(0,.054,0,.135,.088,.144,edge,0,'metal');
+    f.box(0,1.044,0,.076,.022,.076,edge,0,'metal');
+    if(prev){
+     const [u,h,v]=prev,len=hypot(x-u,z-v),yaw=atan2(x-u,z-v);
+     B.block((x+u)/2,(z+v)/2,.206,len+.021,yaw);
+     B.beam([u,h-.068,v],[x,y-.068,z],.206,.177,'#aba79e','granite');
+     for(const height of [.31,.676,1.016])
+      B.beam([u,h+height,v],[x,y+height,z],height>1?.056:.039,.043,steel,'metal');
+     B.beam([u,h+1.039,v],[x,y+1.039,z],.048,.009,edge,'metal');
+    }
+    prev=[x,y,z];
+   }
+  }
+ }finally{forcedLOD=was}
+}
 function eastNeighborhood(B){
  const east=B.data.buildings.find(b=>b.id===1384290196),q=east.p;
  const wall=B.frame((q[1][0]+q[2][0])*.5,(q[1][1]+q[2][1])*.5,-.0102);
@@ -880,16 +939,28 @@ function eastNeighborhood(B){
   const top=j=>.022+.043*smooth((j-1)/3)*smooth((13-j)/3);
   B.beam([x,B.g(x,z)+top(i-1),z],[u,B.g(u,v)+top(i),v],.156,.09,'#c3c1b6','stone');
  }
- northFence(B,[[236.17,-519.8],[236.12,-502.1],[236.13,-496.19],[235.65,-494.32],[234.85,-493.11]],2,1.09,'silver');
- // Let the brick footway meet grade at both crossings. Consecutive panels
- // meet at the same height, including along the narrow pale border.
- const surface=z=>B.g(237.05,z)+.011+.08*smooth((z+516.61)/2.27)*smooth((-497-z)/2.27);
- for(let j=0;j<13;j++){
-  const z=-515.86+j*1.509,a=z-.7545,b=z+.7545;
-  B.beam([237.091,surface(a)-.096,a],[237.091,surface(b)-.096,b],1.87,.192,'#c18769','brick');
-  B.beam([236.308,surface(a)-.055,a],[236.308,surface(b)-.055,b],.29,.134,'#bab8ad','stone');
-  B.step(237.09,z,1.86,1.513,surface(z));
+ // The earlier rail cut across both bends, with the bottom course
+ // floating above a much lower path. Seat it on the same stone strip.
+ const rail=[[236.17,-519.8],[236.12,-502.1],[236.13,-496.19],[235.65,-494.32],[234.85,-493.11]];
+ const lift=(x,z)=>.014+.078*smooth((z+516.61)/2.27)*smooth((-497-z)/2.27);
+ beichenSafetyRail(B,rail,lift);
+ const border=rail.map(([x,z])=>[[x+.096,z],[x+.326,z]]);
+ beichenPavers(B,border,'#c4c4b9',(x,z)=>lift(x,z)+.006,true);
+ // Grade the approach in small steps, flush at the zebra. The actual
+ // light red brick texture continues around the granite radius.
+ for(let j=0;j<26;j++){
+  const z=-516.61+(j+.5)*.75425,a=z-.377125,b=z+.377125;
+  const surface=t=>B.g(237.091,t)+lift(237.091,t);
+  B.beam([237.091,surface(a)-.098,a],[237.091,surface(b)-.098,b],1.87,.174,'#bd785e','flat');
+  B.step(237.091,z,1.86,.755,surface(z));
  }
+ const path=border.map(([,p])=>[p,[238.026,p[1]]]);
+ path.push([[233.77,-491.91],[238.05,-491.91]],[[231.64,-490.56],[238.065,-490.56]]);
+ for(const [x,z] of curb){
+  const inset=max(0,1-(z+489.68)/.37);
+  path.push([[229.74+.67*inset,z],[x-.082,z]]);
+ }
+ beichenPavers(B,path,'#c3795d',lift);
  for(let x of [206.16,210.44,214.13,225.08,230.85]){
   if(northClear(x,-493.45,.8))B.tree(x,-493.45,7.52+sin(x),'decid');
   B.hedge(x,-493.45,2.57,.36,2.16);
@@ -1480,19 +1551,42 @@ function northTallLamp(a,blue=false,single=false){
   a.sign(.413,3.51,-.032,.509,1.191,'连理','#f7e7c5',null,PI,'kai');
  }
 }
-function northGuide(f,name,dir,alt){
- // Slim return on the sign face and a pair of bolts at each bracket.
- // Keep the three panels disjoint, including the bottom two edges.
- f.box(0,1.423,-.145,.107,2.882,.107,'#708186',0,'metal');
+function northGuide(f,name,dir,alt,back=null){
+ // The campus bus and Dongshan boards also face walkers arriving from
+ // the gate. Raise both sets of panels to clear the heads of cyclists.
+ const rise=back?.586:0;
+ f.box(0,1.423+rise/2,-.145,.107,2.882+rise,.107,'#708186',0,'metal');
  f.box(0,.024,-.145,.24,.078,.238,'#78878c',0,'metal');
- for(let [y,label,color,size] of [[2.67,name,'#205475',.384],[2.18,dir,'#526959',.27],[1.744,alt,'#526959',.269]]){
+ function panel(g,y,label,color,size){
   const w=2.62,h=size+.146;
-  f.box(0,y,0,w,h,.114,'#849396',0,'metal');
-  f.box(0,y,.057,w-.041,h-.035,.016,color,0,'metal');
-  f.box(0,y,-.081,w-.183,.072,.057,'#b2bdbf',0,'metal');
+  g.box(0,y,0,w,h,.114,'#849396',0,'metal');
+  g.box(0,y,.057,w-.041,h-.035,.016,color,0,'metal');
+  g.box(0,y,-.081,w-.183,.072,.057,'#b2bdbf',0,'metal');
+  if(!back||label===name){
+   g.sign(0,y,.072,2.38,size,label,'#faf7e6');
+   return;
+  }
+  if(!label.endsWith('↓')){
+   campusGuideLabel(g,y,.073,2.48,label.slice(0,-1).trim(),label.at(-1),false,'#faf7e6','#f6f1d8');
+   return;
+  }
+  // A student facing south has already passed the North Gate. Draw the
+  // return arrow explicitly so it cannot be read as stairs going down.
+  g.sign(-.47,y,.072,1.237,size,label.slice(0,-1).trim(),'#faf7e6');
+  const arc=(i,r)=>[.765+r*cos(PI*i/10),y+.038+r*sin(PI*i/10),.073];
+  for(let i=0;i<10;i++)
+   g.face([arc(i,.128),arc(i+1,.128),arc(i+1,.085),arc(i,.085)],'#faf7e6','white');
+  g.face([arc(0,.128),arc(0,.085),[.85,y-.139,.073],[.893,y-.139,.073]],'#faf7e6','white');
+  g.face([arc(10,.085),arc(10,.128),[.637,y-.058,.073],[.68,y-.058,.073]],'#faf7e6','white');
+  g.face([[.577,y-.05,.073],[.658,y-.154,.073],[.739,y-.05,.073]],'#faf7e6','white');
+ }
+ for(const [level,label,other,color,size] of [[2.67,name,name,'#205475',.384],
+  [2.18,dir,back?.[0],'#526959',.27],[1.744,alt,back?.[1],'#526959',.269]]){
+  const y=level+rise;
+  panel(f,y,label,color,size);
   f.box(0,y,-.156,.207,.119,.112,'#a2b0b2',0,'metal');
-  for(let s of [-1,1])f.box(s*.076,y,-.218,.026,.026,.022,'#53626a',0,'metal');
-  f.sign(0,y,.072,2.38,size,label,'#faf7e6');
+  if(back)panel(f.frame(0,-.29,PI),y,other,color,size);
+  else for(const s of [-1,1])f.box(s*.076,y,-.218,.026,.026,.022,'#53626a',0,'metal');
  }
  f.block(0,-.145,.147,.148);
 }
@@ -2187,6 +2281,77 @@ function beichenWalks(B,r){
  border(stop(-332.74),stop(-346.82),8.694,1.041,.689,.099,hedge);
 }
 
+// 校方 1026/128464 图 1、3. The level red paving turns west north
+// of Haishan. Keep the two original street trees, with clipped square
+// beds. The return, length of rail and six bays fit the in-game space
+// between the existing trees, campus minibus and the through road.
+function haishanNorthWalk(B){
+ const apron=[[[216.91,-796.36],[216.91,-791.98]],
+  [[229.76,-796.36],[229.76,-791.98]],[[231.41,-796.71],[231.41,-791.58]],
+  [[233.15,-797.73],[233.15,-790.4]],[[234.24,-799.641],[234.24,-788.573]]];
+ // Carry the same brick courses around the east end of the tower to
+ // the existing east court. Fit the last bend outside its stone plinth.
+ const bend=[[[177.119,-767.01],[177.119,-762.63]],[[185.52,-767.01],[187.1,-762.63]],
+  [[188.32,-769.07],[192.39,-766.89]],[[188.74,-791.46],[192.678,-789.64]],
+  [[193.05,-796.36],[194.88,-791.98]],apron[0]];
+ for(const rows of [bend,apron]){
+  B.ground([...rows.map(p=>p[0]),...rows.map(p=>p[1]).reverse()],'brick');
+  beichenPavers(B,rows,'#b8654f');
+ }
+ const side=[-803,-799.641,-788.573,-783.446].map(z=>[[234.24,z],[235.981,z]]);
+ beichenPavers(B,side,'#b8654f');
+ // The low parking rail stops before the minibus. No barriers cross
+ // the resurfaced walk. Retain the existing fleet and random car order.
+ const bay=2.658,z0=-791.086;
+ B.ground([[218.259,z0-.284],[229.093,z0-.284],[229.093,z0+6*bay+.292],
+  [218.973,z0+6*bay+.292],[220.931,-779.46],[220.961,-785.12],[218.259,-786.23]],'asphalt');
+ B.path([[222.56,-743.53],[222.56,-772.35],[221.821,-776.98]],5.186,'asphalt');
+ for(let i=0;i<=6;i++){
+  const z=z0+i*bay;
+  B.path([[223.594,z],[228.765,z]],.089,'white');
+  if(i<6)for(const s of [-1,1]){
+   const v=z+bay*.5+s*.698,f=B.frame(228.14,v,0,B.g(228.14,v));
+   f.box(0,.039,0,.16,.118,.523,'#4a4c4a',0,'flat');
+   f.box(0,.104,0,.145,.018,.214,'#d7ae4a',0,'flat');
+  }
+ }
+ B.path([[228.749,z0],[228.749,z0+6*bay]],.094,'white');
+ beichenSafetyRail(B,[[217.09,-791.83],[228.892,-791.83],[229.568,-791.155],[229.568,-781.145]],()=>0,true);
+ const post=B.frame(229.853,-791.767,0,B.g(229.853,-791.767));
+ northTallLamp(post,true,true);post.block(0,0,.465,.465);
+ const was=forcedLOD;
+ try{
+  forcedLOD=1;
+  for(let i=0;i<10;i++){
+   const z=-790.57+i*.927,f=B.frame(230.153,z,0,B.g(230.153,z));
+   f.box(0,.165,0,.769,.346,.94,'#435632',0,'evergreen');
+   courtClump(f,0,.34,0,.48,.19,.662,i%2?'#637932':'#526829','evergreen','juniper');
+  }
+ }finally{forcedLOD=was}
+}
+function haishanSquareBed(f){
+ const was=forcedLOD;
+ try{
+  forcedLOD=1;
+  f.box(0,.197,0,1.124,.39,1.161,'#47602d',0,'evergreen');
+  for(const u of [-.278,.278])for(const v of [-.281,.281])
+   courtClump(f,u,.372,v,.36,.157,.375,u*v>0?'#68812e':'#587438','evergreen','juniper');
+ }finally{forcedLOD=was}
+}
+function haishanLimit(a){
+ // The two symbols in photo 3 are legible. Omit the small captions.
+ a.box(0,2.909,0,1.498,1.012,.139,'#235391',0,'metal');
+ a.block(0,0,.136,.136);
+ for(const s of [-1,1]){
+  const x=s*.367;
+  a.oval(x,3.004,.085,.316,.316,.049,'#b83935','flat',18);
+  a.oval(x,3.004,.127,.252,.252,.028,'#edece5','flat',18);
+ }
+ a.sign(-.367,3.001,.162,.362,.295,'30','#24272b');
+ a.face([[.214,2.948,.16],[.307,2.948,.16],[.517,2.861,.16],
+  [.517,3.147,.16],[.307,3.06,.16],[.214,3.06,.16]],'#333435','flat');
+ a.beam([.16,3.198,.171],[.574,2.809,.171],.046,.045,'#ad3935','flat');
+}
 function beichenRoad(B){
  const id=33126631,src=B.data.roads.find(r=>r.id===id),r=northLine(B,src.p),station=r.tForZ;
  const start=station(-25),end=station(-821.6),skip=[id];
@@ -2249,7 +2414,9 @@ function beichenRoad(B){
     else if(z< -751&&z> -777)pit=-8.676;
    }
    if(pit!==v&&!northClear(...r.pt(t,pit),.656))pit=v;
-   northTreeWell(r.at(t,pit),9.9+1.75*sin(.7*k+side),k%11===3?'ginkgo':'decid',k%3===1&&z< -606);
+   const well=r.at(t,pit);
+   northTreeWell(well,9.9+1.75*sin(.7*k+side),k%11===3?'ginkgo':'decid',k%3===1&&z< -606);
+   if(s>0&&z< -786&&z> -801)haishanSquareBed(well);
    if(k%4===1&&s>0&&northClear(...r.pt(t+3.37,5.77),.8)&&!branch(t+3.37,s,.4)){
     const post=r.at(t+3.37,5.77);
     if(z< -255&&z> -354)northGardenLight(post,3.34);
@@ -2295,14 +2462,18 @@ function beichenRoad(B){
   [349,-820.23],[349,-803.24],[266.72,-803.38],[260.16,-798.17],[248,-780.77]],'asphalt');
  B.ground([[247.8,-774.5],[253.18,-776.98],[262,-778.3],[262,-792.6],[255.17,-789.8],[248,-784.19]],'squaretile');
  beichenWalks(B,r);
+ haishanNorthWalk(B);
  // Directional road signs sit outside the vehicle and pedestrian clearance.
- northGuide(B.frame(233.72,-766.42,-.036,B.g(233.72,-766.42)),'北辰路','海山楼  ←','研教楼  →');
- northGuide(B.frame(234.24,-492.51,.022,B.g(234.24,-492.51)),'北辰路','北门  ↑','东灰楼  ←');
+ northGuide(B.frame(233.72,-766.42,-.036,B.g(233.72,-766.42)),
+  '北辰路','海山楼  ←','研教楼  →',['海山楼  →','研教楼  ←']);
+ northGuide(B.frame(232.87,-492.51,.022,B.g(232.87,-492.51)),
+  '北辰路','北门  ↑','东灰楼  ←',['北门  ↓','东灰楼  →']);
  northGuide(B.frame(258.48,-327.64,PI,B.g(258.48,-327.64)),'北辰路','学生文化中心  →','体育馆  ↑');
  // Speed and no-stopping signs with a blue/white twin-arm lamp nearby.
  for(const t of [station(-803.2),station(-363)]){
   const a=r.at(t,5.78);
   a.cyl(0,1.71,0,.047,.061,3.42,'#aaaeaa',8,'metal');
+  if(a.z< -800){haishanLimit(a);continue}
   a.oval(0,3.09,0,.39,.39,.043,'#bd3e2e','flat',18);
   a.oval(0,3.09,.038,.308,.308,.032,'#ece5d4','flat',18);
   a.sign(0,3.08,.079,.46,.322,'20','#282f34');
@@ -2310,6 +2481,71 @@ function beichenRoad(B){
  }
 }
 
+// 校方 1022/143385 图 4 postdates the removal of the old bridge.
+// Keep the game's viaduct and both landings. Fit the new brick walk
+// and a few braced ginkgo saplings in the strip beside the west wall.
+// Alignment and planting intervals are adapted to that smaller strip.
+function haishanWestWalk(B){
+ const stations=[[74.1,-801.1,1.56],[72.35,-796.31,1.57],[68.54,-791.52,1.69],
+  [64.54,-785.77,1.548],[60.122,-778.77,1.437],[57.36,-771.51,1.36],
+  [55.15,-764.46,1.27],[54.18,-755.65,1.294]];
+ const rows=stations.map(([x,z,w])=>[[x-w,z],[x+w,z]]);
+ const was=forcedLOD;
+ try{
+  B.ground([...rows.map(p=>p[0]),...rows.map(p=>p[1]).reverse()],'brick');
+  beichenPavers(B,rows,'#ac6048');
+  // A short return connects the historic bridge apron to the through walk.
+  const junction=z=>[mix(rows[5][0][0],rows[6][0][0],(z+771.51)/7.05),z];
+  const join=[[[52.12,-769.8],[52.712,-772.257]],[junction(-768.032),junction(-770.51)]];
+  B.ground([...join.map(p=>p[0]),...join.map(p=>p[1]).reverse()],'brick');
+  beichenPavers(B,join,'#ac6048');
+  forcedLOD=1;
+  const edge=points=>{
+   const line=northLine(B,points);
+   for(let t=0;t<line.length;t+=1.06)
+    line.bar(t,min(line.length,t+1.047),0,.133,.102,-.003,'#c4c3b6','granite');
+  };
+  for(let k=1;k<rows.length;k++){
+   const [a,b]=rows[k-1],[c,d]=rows[k];
+   if(k===6){
+    edge([a,join[1][1]]);edge([join[1][0],c]);
+   }else edge([a,c]);
+   edge([b,d]);
+  }
+  for(const side of [0,1])edge(join.map(p=>p[side]));
+  // Keep the stakes off the brick path and seat all three feet at grade.
+  for(const [x,z] of [[58.09,-758.34],[58.219,-763.18],[59.71,-769.64],[61.79,-774.413],
+   [64.21,-778.318],[66.817,-781.776],[71.552,-786.21],[74.264,-790.892],[78.278,-795.024],
+   [56.757,-776.48],[60.71,-784.27],[63.302,-788.89],[67.53,-795.48]]){
+   if(!B.free(x,z,.657)||isRoad(x,z,.819))continue;
+   const f=B.frame(x,z,z*1.523,B.g(x,z));
+   f.tree(0,0,5.112+.298*sin(x*2.532),'ginkgo');
+   f.ground(rectAt(0,0,1.428,1.391),'treewell');
+   f.box(0,1.326,0,.212,.178,.212,'#74644b',0,'bark');
+   for(let k=0;k<3;k++){
+    const foot=f.frame(0,0,k*TAU/3),v=.764;
+    foot.beam([0,foot.g(0,v)-.022,v],[0,1.494,.059],.071,.068,'#806345','bark');
+    foot.box(0,foot.g(0,v)+.061,v,.07,.206,.083,'#6c5139',0,'wood');
+   }
+   f.box(0,1.347,0,.268,.055,.268,'#474837',0,'metal');
+  }
+ }finally{forcedLOD=was}
+}
+function haishanJunipers(B,points){
+ const line=northLine(B,points),n=round(line.length/1.052),was=forcedLOD;
+ try{
+  forcedLOD=1;
+  for(let k=0;k<n;k++){
+   const f=line.at((k+.5)*line.length/n,-.574),h=2.027+.363*sin(k*3.762)+.35*sin(k*.413);
+   if(!f.free(0,0,.167))continue;
+   f.box(0,.297,0,.094,.639,.094,'#554c39',0,'bark');
+   courtClump(f,0,.526*h,0,.403,h*.476,.459,
+    ['#406642','#507644','#3d6345','#497348','#466c47'][k%5],'evergreen','cypress');
+   if(k%3!==1)courtClump(f,-.152,.385*h,.285,.232,h*.305,.237,
+    k%2?'#48683b':'#52764b','evergreen','cypress');
+  }
+ }finally{forcedLOD=was}
+}
 // Former bridge frontage as seen from Software Park Road. Use the actual
 // frontage angles, and keep the walkway, crossing and bus lane independent.
 function bridgeStreet(B){
@@ -2374,8 +2610,12 @@ function bridgeStreet(B){
  }
  northCrosswalk(line,xToT(79.9),11.31,5.3);
  // Keep shade off the bridge. The southern rail belongs to the campus boundary.
- northFence(B,[[78.13,-799.76],[93.93,-802.6],[108.82,-805.63]],8,1.17);
+ const boundary=[[78.13,-799.76],[93.93,-802.6],[108.82,-805.63]];
+ northFence(B,boundary,8,1.17);
  northFence(B,[[-10.12,-784.84],[12.11,-788.8],[41.4,-794],[50,-795.58]],7,1.14);
+ haishanWestWalk(B);
+ haishanJunipers(B,boundary);
+ haishanJunipers(B,[[28.1,-791.638],[41.4,-794],[50,-795.58]]);
  for(const anchor of [[75.06,-829.44,-.21],[85.76,-803.83,PI-.21]]){
   const [x,z,a]=anchor,post=B.frame(x,z,a,B.g(x,z));
   post.cyl(0,1.651,0,.054,.071,3.362,'#828481',8);

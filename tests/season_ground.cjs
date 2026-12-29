@@ -19,6 +19,10 @@ const build=Function('THREE','WORLD','document',[read('core'),`
  }
 `,lighting,read('land'),`
  for(const key of [...lightKeys,'uSun','uIndoor','uNight','uBlueHour','uEvening','uSeason'])reg(key,V3());
+ // diffuseLight reads these matrices and the current cloud cover even
+ // when the ground material is built without a renderer.
+ reg('uSkyFill',new T.Matrix3());reg('uSunFill',new T.Matrix3());
+ reg('uWeather',new T.Vector4(0,0,0,0));
  meadowSheet=()=>new T.Texture();
  terrainMaterial=makeGroundMaterial(false);
  async function prepare(){
@@ -65,6 +69,7 @@ async function test(){
    assert.equal(terrainMaterial.version,version+Number(winter!==wasWinter),'redundant ground recompile');
    assert.equal(!!terrainMaterial.defines.WINTER_GROUND,winter);
    assert.equal(uniforms.uSeason.value,season);
+   for(const key of ['uSkyFill','uSunFill'])assert(uniforms[key].value.elements.every(Number.isFinite));
    assert.equal(uniforms.uMeadow.value,atlas,'new atlas on season change');
    const n=geo.instanceCount;
    assert(m.mesh.visible&&n>0&&n<=clumps.count&&n<=axes.count);

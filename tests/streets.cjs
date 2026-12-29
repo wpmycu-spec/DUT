@@ -9,9 +9,9 @@ const T=require(path.join(root,'assets/three.min.js'));
 const env={THREE:T,WORLD:require(path.join(root,'assets/world.json')),
   atob:s=>Buffer.from(s,'base64').toString('latin1'),profile:{walked:0,cycled:0,pace:4.9},
   elapsed:0,indoor:'',guards:[],navigator:{maxTouchPoints:0},matchMedia:()=>({matches:false})};
-const modules=['core','grading','arrival','maincourt','streets','sports','mobility','cycling','west','life','player'];
+const modules=['core','grading','arrival','maincourt','avenue','streets','sports','mobility','cycling','west','life','player'];
 const source=modules.map(name=>fs.readFileSync(path.join(root,'src',name+'.js'),'utf8')).join('\n');
-const {B,walker,pressed,passable,floorAt,travelSteps,paths,roads,mural,ticks,paving,rows}=vm.compileFunction(source+`
+const {B,walker,pressed,passable,floorAt,travelSteps,paths,roads,mural,ticks,paving,rows,data}=vm.compileFunction(source+`
   let mural;
   beichenPaintedFence=(p,uv,idx)=>{mural={p,uv,idx}};
   fitStreetGrades();adjustWestTerrain();indexCampusRoads();
@@ -39,7 +39,37 @@ const {B,walker,pressed,passable,floorAt,travelSteps,paths,roads,mural,ticks,pav
   polygonFace=face;Builder.prototype.box=box;
   const hall=world.buildings.find(b=>b.id===277568993);
   northBuilding(B,hall,bounds(hall.p));
-  cultureCourt(B);beichenRoad(B);eastNeighborhood(B);artsWalk(B);
+  const bricks=[],uprights=[],metal=[],turn=[],pointers=[],pave=beichenPavers;
+  const beam=Builder.prototype.beam,polygon=Builder.prototype.face;
+  beichenPavers=(...args)=>{
+    const start=forcedLOD;
+    polygonFace=function(p,c,m,uv){
+      if(m==='walkBrick'||m==='walkStone')bricks.push({p,m,uv,lod:forcedLOD});
+      return face.apply(this,arguments);
+    };
+    try{pave(...args)}finally{polygonFace=face}
+    if(forcedLOD!==start)throw Error('brick walk changed the following detail level');
+  };
+  Builder.prototype.face=function(p,c,m){
+    if(p.length===3&&c==='#faf7e6'&&m==='white')turn.push(p.map(x=>this.wp(x)));
+    if(p.length===3&&c==='#f6f1d8'&&m==='flat')pointers.push(p.map(x=>this.wp(x)));
+    return polygon.apply(this,arguments);
+  };
+  Builder.prototype.beam=function(a,b,w,d,c,m){
+    if(m==='metal'&&d===.043&&[.056,.039].includes(w))
+      metal.push([this.wp(a),this.wp(b)]);
+    return beam.apply(this,arguments);
+  };
+  Builder.prototype.box=function(x,y,z,w,h,d){
+    if(w===.061&&d===.061&&h===1.043)uprights.push(this.wp([x,y-h/2,z]));
+    return box.apply(this,arguments);
+  };
+  try{
+    dagongBridge(B);bridgeStreet(B);cultureCourt(B);beichenRoad(B);eastNeighborhood(B);artsWalk(B);
+  }finally{
+    beichenPavers=pave;Builder.prototype.beam=beam;Builder.prototype.face=polygon;Builder.prototype.box=box;
+  }
+  const data={bricks,uprights,metal,turn,pointers,trees:treeList,signs};
   const paths=groundPaint.filter(({p,type,w})=>w>1.6&&w<2.2&&(
     type==='path'&&p.every(([x,z])=>x>89&&x<135&&z> -466&&z< -248)||
     (type==='path'||type==='brick')&&p.every(([x,z])=>x>256&&x<286&&z> -354&&z< -318)
@@ -55,7 +85,7 @@ const {B,walker,pressed,passable,floorAt,travelSteps,paths,roads,mural,ticks,pav
   function paving(x,z){
     return groundPaint.findLast(({p,w})=>w?p.some((b,i)=>i&&segD2(x,z,p[i-1],b)<(w*.5)**2):inPoly(x,z,p))?.type
   }
-  return {B,walker,pressed,passable,floorAt,travelSteps,paths,roads,mural,ticks,paving,rows};
+  return {B,walker,pressed,passable,floorAt,travelSteps,paths,roads,mural,ticks,paving,rows,data};
 `,Object.keys(env))(...Object.values(env));
 
 // The street art must not span the break in the metal fence.
@@ -100,7 +130,100 @@ for(const x of [-3.25,0,3.25]){
   assert(!west.free(x,.262,.011),'walk through dining hall glass');
   for(let z=.781;z<5.4;z+=.1)assert(west.free(x,z,.331),'blocked dining hall approach');
 }
-const routes=[...paths,...roads,
+const walks=[
+  [[237.149,-519.34],[237.11,-497.41],[236.75,-493.181],[235.42,-489.03],[232.64,-487.14],[222.43,-487.14]],
+  [[235.208,-803.03],[235.154,-793.401],[235.092,-783.209],[235.182,-767.669]],
+  [[235.124,-794.18],[192.797,-794.19],[190.466,-790.538],[190.21,-767.98],[186.31,-764.82],[178.53,-764.82]],
+  [[74.1,-801.1],[72.35,-796.31],[68.54,-791.52],[64.54,-785.77],[60.122,-778.77],
+    [57.36,-771.51],[55.15,-764.46],[54.18,-755.65]],
+  [[221.868,-789.387],[221.793,-775.684],[222.56,-772.31],[222.56,-744.69]],
+  [[46.433,-770.42],[52.374,-770.88],[56.772,-768.93]]
+];
+// Check interior points on each side of the return, including the path
+// below the historic bridge. A teleport would select the upper deck.
+let pavingSamples=0,peak=0,raised=0;
+assert(data.bricks.length>500&&data.bricks.length<1600);
+for(const {p,uv,m,lod} of data.bricks){
+  assert.equal(lod,2,'long-range paving detail');
+  assert.equal(p.length,4);assert.equal(uv.length,4);
+  const [a,b,c]=p;
+  assert((b[2]-a[2])*(c[0]-a[0])>(b[0]-a[0])*(c[2]-a[2]),'flipped or folded paving');
+  for(const k of [2,3])for(let i=0;i<=5;i++)for(let j=0;j<=5-i;j++){
+    const [x,y,z]=p[0].map((v,w)=>(i*v+j*p[k-1][w]+(5-i-j)*p[k][w])/5);
+    const ground=B.g(x,z),offset=y-ground;
+    assert(offset>.003&&offset<.106,'buried or loose brick '+[x,y,z,offset]);
+    if(offset>.04){
+      assert(x>235&&z> -517&&z< -496,'raised brick outside the Dongshan terrace');
+      raised++;
+    }
+    peak=Math.max(peak,Math.abs(y-floorAt(x,z,ground)));
+    pavingSamples++;
+  }
+}
+assert(raised>100&&peak<.033,'waterfall at the end of the sloped path');
+assert(data.metal.length>60&&data.metal.length===3*(data.uprights.length-2));
+for(const [a,b] of data.metal){
+  const [x,z]=[(a[0]+b[0])*.5,(a[2]+b[2])*.5];
+  assert(!passable(x,z,.01),'a walk-through rail on Beichen Road');
+  for(const [u,y,v] of [a,b]){
+    assert(data.uprights.some(([x,h,z])=>Math.hypot(u-x,v-z)<.001&&y>h+.29&&y<h+1.04),
+      'floating rail away from the post');
+  }
+}
+assert(data.signs.some(t=>t.text==='30'&&t.z< -800&&t.x>235&&t.x<239),'missing north 30 sign');
+assert(data.trees.filter(t=>t.type==='ginkgo'&&t.z< -756&&t.x>40&&t.x<90).length>=8);
+for(let i=0;i<6;i++){
+  const z=-791.086+(i+.5)*2.658;
+  assert.equal(paving(226,z),'asphalt');
+  assert(passable(226,z,.94),'parking bay overlaps the shuttle or a tree');
+}
+console.log({pavingSamples,peak,railPosts:data.uprights.length});
+// A viewer standing in front of a plate looks down its negative Z.
+// Project the actual building footprints onto both viewing directions.
+const centre=id=>{
+  const {p}=B.data.buildings.find(b=>b.id===id);
+  return p.reduce(([x,z],[u,v])=>[x+u/p.length,z+v/p.length],[0,0]);
+};
+const targets={'海山楼':centre(1381605755),'研教楼':centre(277568583),
+  '东灰楼':centre(1381605759),'北门':[243.365,-831.855]};
+let arrows=0;
+for(const [x,z] of [[233.72,-766.42],[232.87,-492.51]]){
+  const boards=data.signs.filter(t=>Math.hypot(x-t.x,z-t.z)<1);
+  assert.equal(boards.length,6);
+  const names=boards.filter(t=>t.text==='北辰路');
+  assert.equal(names.length,2);
+  assert(Math.cos(names[0].a-names[1].a)<-.999,'two north-facing street signs');
+  for(const t of boards){
+    assert(t.y-t.h*.5-B.g(t.x,t.z)>2.1,'low board over a cycle route');
+    if(t.text==='北辰路')continue;
+    const key=t.text.split(' ')[0],[u,v]=targets[key];
+    const c=Math.cos(t.a),s=Math.sin(t.a);
+    const right=(u-t.x)*c-(v-t.z)*s,ahead=-(u-t.x)*s-(v-t.z)*c;
+    const expected=Math.abs(right)>Math.abs(ahead)?(right>0?'→':'←'):(ahead>0?'↑':'↓');
+    if(expected==='↓'){
+      // A U-turn has a drawn downward arrowhead. The reverse sign is
+      // intentionally free of a misleading straight-ahead text glyph.
+      assert.equal(t.text,'北门');
+      assert.equal(data.turn.length,1);
+      const [a,b,d]=data.turn[0];
+      assert(b[1]<a[1]&&b[1]<d[1]);
+      assert((b[0]-t.x)*c-(b[2]-t.z)*s>.7);
+      assert(Math.abs((b[0]-t.x)*s+(b[2]-t.z)*c)<.01);
+    }else{
+      const heads=data.pointers.filter(([,p])=>Math.abs((p[0]-t.x)*s+(p[2]-t.z)*c)<.01&&
+        Math.hypot(p[0]-t.x,p[2]-t.z)<1.41&&Math.abs(p[1]-t.y)<.14);
+      assert.equal(heads.length,1,'missing or doubled arrow for '+t.text);
+      const [a,b,d]=heads[0];
+      const dx=(b[0]-(a[0]+d[0])/2)*c-(b[2]-(a[2]+d[2])/2)*s;
+      const dy=b[1]-(a[1]+d[1])/2;
+      const actual=Math.abs(dx)>Math.abs(dy)?(dx>0?'→':'←'):(dy>0?'↑':'↓');
+      assert.equal(actual,expected,'wrong direction for '+t.text);
+    }
+    arrows++;
+  }
+}
+assert.equal(arrows,8);
+const routes=[...walks,...paths,...roads,
   [[280.844,-352.872],dorm.door],
   [court.pt(-14.3,-2.917),court.pt(1,-2.917)],
   [court.pt(7.3,-14),court.pt(7.3,15)],

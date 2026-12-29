@@ -2508,6 +2508,11 @@ function westGarden(B){
   (B.studentWalks??=[]).push({path:[...gardenWalk.slice(0,-1),[-88.39,145.9]]},
     {path:[.362,.807].map(t=>hillWalk[0].map((v,i)=>mix(v,hillWalk[1][i],t))),divided:true});
   B.path([[-143.878,140.798],[-138.863,141.114],[-124.087,140.367]],2.917,'paving');
+  // N159115 图 3. The two walking strips merge around the clipped
+  // flower bed. Keep both ends of the granite return short of the
+  // zebras on 1123482445 and 33126279.
+  const turn=[[-113.632,130.313],[-109.738,129.893],[-108.846,129.712],[-108.155,129.417],
+    [-107.645,129.033],[-107.323,128.57],[-107.226,128.015],[-107.311,127.437],[-107.533,126.859]];
   for(const path of [
     [[-127.193,-28.667],[-125.313,31.918]],
     [[-125.129,36.412],[-123.985,74.991]],
@@ -2517,10 +2522,59 @@ function westGarden(B){
     [[-135.383,-25.214],[-133.622,31.734]],
     [[-133.402,36.355],[-132.159,76.465],[-121.695,104.931],[-110.386,121.835]],
     [[-199.228,-28.564],[-141.286,126.793],[-138.541,131.036],[-133.626,132.428],[-118.616,130.828]],
-    [[-113.632,130.313],[-109.113,129.827],[-107.443,129.125],[-107.224,128.185],[-107.533,126.859]],
+    turn,
     [[-136.783,139.511],[-118.136,138.156]],
     [[-112.995,137.666],[-94.376,135.802],[-90.897,138.137],[-85.393,141.663],[-85.564,145.529]]
   ])edge(path);
+  // The nearer white edge follows the same tangents as the real curb.
+  // Use adjacent cross sections to avoid seams on the nose of the fork.
+  {
+    const path=[[-118.616,130.828],...turn,[-110.386,121.835],[-114.713,115.367]];
+    const paired=[[-118.619,127.544],[-113.632,127.076],[-111.95,126.897],
+      [-111.381,126.642],[-111.038,126.46],[-110.69,126.288],[-110.693,125.927],
+      [-110.703,125.343],[-111.07,124.687],[-111.46,123.998],[-113.618,120.921],[-117.802,114.977]];
+    B.ground([...path,...paired.slice().reverse()],'paving');
+    const stripe=(i,w)=>{
+      const [u,v]=path[max(0,i-1)],[a,b]=path[min(path.length-1,i+1)],len=hypot(a-u,b-v);
+      return pt([path[i][0]-(b-v)*w/len,path[i][1]+(a-u)*w/len],.016);
+    };
+    const old=forcedLOD;
+    try{
+      for(let i=1;i<path.length;i++){
+        if(i>1&&i<10){
+          forcedLOD=1;
+          B.face([stripe(i-1,.218),stripe(i,.218),stripe(i,.338),stripe(i-1,.338)],ivory,'flat');
+        }
+        forcedLOD=2;
+        const [a,b]=[paired[i-1],paired[i]],[c,d]=[path[i-1],path[i]];
+        const n=Math.ceil(max(hypot(a[0]-b[0],a[1]-b[1]),hypot(c[0]-d[0],c[1]-d[1]))/1.218);
+        const point=(k,j)=>pt([0,1].map(q=>mix(mix(a[q],b[q],k/n),mix(c[q],d[q],k/n),j/3)),.017);
+        for(let k=0;k<n;k++)for(let j=0;j<3;j++){
+          const p=[point(k,j),point(k,j+1),point(k+1,j+1),point(k+1,j)];
+          polygonFace(p,'#c8ae93','walkStone',p.map(([x,,z])=>[x+115,z-124]));
+        }
+      }
+    }finally{forcedLOD=old}
+    // Weighted blue-and-white marker on the upper shoulder. The white
+    // road line stops well before the pedestrian crossing.
+    const cone=at(-110.691,121.308,.591);
+    cone.block(0,0,.398,.398);
+    cone.box(0,.033,0,.398,.085,.398,'#454541',0,'flat');
+    cone.box(0,.092,0,.357,.036,.357,'#2c3032',0,'flat');
+    const profile=[[.11,.143],[.213,.126],[.51,.069],[.614,.046],[.692,.038]];
+    for(let k=0;k<4;k++){
+      const face=cone.frame(0,0,k*PI/2);
+      for(let i=1;i<profile.length;i++){
+        const [y,a]=profile[i-1],[t,b]=profile[i];
+        face.face([[-a,y,a],[a,y,a],[b,t,b],[-b,t,b]],i===2?'#246eae':i===3?ivory:'#32383a','flat');
+      }
+      for(const y of [.285,.419]){
+        const pt=(s,h)=>{const r=.126-.057*(h-.213)/.297;return [s*r,h,r+.003]};
+        face.face([pt(-1,y-.065),pt(1,y+.024),pt(1,y+.081),pt(-1,y-.008)],ivory,'flat');
+      }
+    }
+    cone.box(0,.694,0,.076,.022,.076,'#2a3438',0,'flat');
+  }
   // Both sides of this fork carry traffic. A raised edge here would leave
   // an isolated stone rib across the lanes in the first playable view.
   edge([[-78.181,145.612],[-77.713,145.166],[-76.431,145.246],[-69.533,146.737],[-60.797,148.641]],false,true,.132);
@@ -2672,7 +2726,7 @@ function westGarden(B){
   // Keep the tripods on the grass on both sides of the service drive.
   for(let j=0;j<4;j++)magnolia(-117.757+j*1.94,81.272+j*5.178);
   for(let j=0,x=-103.655+rng()*.067;j<3;j++)magnolia(x+2.066*j,106.386+j*3.254);
-  for(const [x,z,h,kind] of [[-116.646,116.949,8.642,'pine'],[-111.766,124.014,6.655,'decid'],
+  for(const [x,z,h,kind] of [[-116.646,116.949,8.642,'pine'],[-115.95,123.08,6.655,'decid'],
     [-120.976,122.465,8.624,'ginkgo'],[-134.588,119.982,12.041,'pine'],[-139.954,121.291,6.826,'pine'],
     [-114.995,88.628,11.228,'pine'],[-111.72,87.038,10.912,'pine'],[-109.622,83.992,8.835,'pine'],
     [-114.971,65.555,11.335,'pine'],[-114.66,62,10.845,'pine'],[-114.712,59.21,12.285,'pine'],
@@ -2698,17 +2752,22 @@ function westGarden(B){
   edge(rim,true,true,.099);
   bedding([[-130.523,128.273],[-116.47,126.91],[-112.083,126.439],[-111.347,125.963],[-111.396,125.506],[-115.816,118.708]],['#6f466e','#732755','#8a3f71','#794466']);
   bedding([[-129.6,127.699],[-115.57,126.186],[-112.839,125.871],[-112.299,125.176],[-115.726,120.14]],['#dfebe2','#ebe9dd','#c6d9b3']);
-  const noStop=at(-113.681,125.119,2.31);
+  // Workday plate and the lower "全路段" are legible in the 2026
+  // photograph. This is a historical streetscape, not live guidance.
+  const noStop=at(-116.645,126.794,1.898);
   noStop.cyl(0,1.677,0,.035,.041,3.39,'#b0b4ad',7,'metal');
   noStop.cyl(0,.037,0,.079,.133,.091,'#898b84',9,'metal');
-  noStop.box(0,3.186,.057,.684,.495,.048,ivory,0,'metal');
-  noStop.sign(0,3.244,.087,.609,.113,'禁止停车',iron);
-  noStop.sign(0,3.088,.087,.611,.109,'保持通畅',iron);
+  noStop.box(0,3.191,.057,.934,.661,.048,'#353d3d',0,'metal');
+  noStop.box(0,3.191,.081,.907,.631,.014,ivory,0,'white');
+  noStop.sign(0,3.407,.092,.836,.111,'机动车高峰期禁行','#2f3738');
+  noStop.sign(0,3.263,.092,.424,.119,'工作日','#2f3738');
+  noStop.sign(0,3.111,.092,.861,.092,'7:40-8:00、11:30-12:00','#2f3738');
+  noStop.sign(0,2.971,.092,.873,.092,'13:00-13:30、17:00-18:00','#2f3738');
   noStop.oval(0,2.467,.092,.359,.359,.041,'#a82829','metal',18);
   noStop.oval(0,2.467,.121,.308,.308,.031,blue,'metal',18);
   for(const s of [-1,1])noStop.beam([-.224,2.467-.224*s,.164],[.224,2.467+.224*s,.164],.058,.039,'#b83638');
   noStop.box(0,1.945,.054,.738,.204,.031,ivory,0,'metal');
-  noStop.sign(0,1.945,.081,.722,.181,'全 线 禁 停','#283135');
+  noStop.sign(0,1.945,.081,.558,.151,'全路段','#283135');
   // From the flower border the unpainted back of the pressed disc and
   // the two rails clamping it to the post are at eye level.
   const disc=Array.from({length:24},(_,i)=>[.354*cos(TAU*i/24),2.467+.354*sin(TAU*i/24),.046]);
@@ -2719,7 +2778,51 @@ function westGarden(B){
     for(const s of [-1,1])noStop.box(s*(w*.5-.032),y,.001,.021,.021,.014,'#636a69',0,'metal');
   }
   noStop.block(0,0,.14,.14);
-  for(const [x,z,a] of [[-111.26,123.268,1.006],[-121.94,99.182,-1.09],[-128.854,79.249,0],[-124.08,22.743,1.58],
+  // The blades follow the tangents of the two named roads, pointing
+  // into the actual branches. Their names come from the map. No small
+  // compass text can be read on the photograph.
+  const pole=at(-112.69,123.287);
+  pole.block(0,0,.206,.206);
+  pole.box(0,1.571,0,.143,3.208,.141,'#a7aba7',0,'metal');
+  pole.box(0,.089,0,.208,.191,.241,iron,0,'metal');
+  pole.box(0,3.201,0,.179,.139,.174,'#2472ac',0,'metal');
+  for(const [name,p,q,h] of [['修齐路',xi[4],xi[3],2.967],['汇英路',hui[3],hui[2],2.674]]){
+    const a=-atan2(q[1]-p[1],q[0]-p[0]);
+    const blade=pole.frame(.857*cos(a),-.857*sin(a),a,h);
+    blade.box(0,0,0,1.583,.279,.071,'#b8bfbe',0,'metal');
+    for(const angle of [0,PI]){
+      const g=blade.frame(0,0,angle);
+      g.box(0,0,.037,1.543,.248,.012,blue,0,'metal');
+      g.sign(0,0,.047,1.104,.183,name,'#f0f0e7');
+    }
+  }
+  // Single flared lantern, young braced tree and clipped dark foliage
+  // frame the opening between the two footways.
+  const lantern=at(-114.741,120.37);
+  lantern.block(0,0,.183,.183);
+  lantern.cyl(0,1.273,0,.039,.067,2.588,'#334842',8,'metal');
+  lantern.cyl(0,.152,0,.073,.108,.349,'#314640',8,'metal');
+  lantern.cyl(0,2.553,0,.128,.061,.141,'#2b3c39',8,'metal');
+  lantern.cyl(0,2.778,0,.222,.106,.314,'#efe2c1',8,'lit');
+  lantern.cyl(0,2.953,0,.256,.253,.061,'#32413f',8,'metal');
+  lantern.cyl(0,3.019,0,.065,.252,.084,'#374845',8,'metal');
+  lantern.light(0,2.794,0,.82);
+  const young=at(-115.95,123.08);
+  for(let i=0;i<3;i++){
+    const brace=young.frame(0,0,i*TAU/3+.126);
+    brace.beam([0,brace.g(0,1.16)-.034,1.16],[0,1.934,.068],.072,.069,'#896e4f','wood');
+    brace.beam([0,brace.g(0,1.16)-.034,1.16],[0,.793,.719],.084,.08,'#407c6e','metal');
+    brace.box(0,brace.g(0,1.16)+.125,1.16,.085,.295,.093,'#746142',0,'wood');
+  }
+  young.cyl(0,1.884,0,.149,.155,.113,'#444942',8,'metal');
+  for(const [x,z,h] of [[-120.128,124,4.466],[-121.943,124.31,5.846],[-123.81,123.971,5.118]]){
+    const g=at(x,z);
+    g.box(0,.528,0,.155,1.211,.149,'#5e5040',0,'bark');
+    g.block(0,0,.166,.163);
+    courtClump(g,0,h*.528,0,1.232,h*.47,1.146,'#436738','evergreen','cypress');
+    courtClump(g,.482,h*.421,.411,.963,h*.321,.787,'#527037','evergreen','cypress');
+  }
+  for(const [x,z,a] of [[-121.94,99.182,-1.09],[-128.854,79.249,0],[-124.08,22.743,1.58],
     [-95.779,130.04,.73],[-109.503,143.53,-1.47]]){
     if(B.free(x,z,.29)&&!isRoad(x,z,.294))B.lamp(x,z,4.731)
   }
