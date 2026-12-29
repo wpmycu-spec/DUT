@@ -34,7 +34,20 @@ function add(door,frame,points,ascending=true){
   }
   routes.push({door,path,ascending})
 }
+// BC03: six podium risers, eleven curved steps and seventeen straight
+// steps. Check the collision surface independently of the decorative lips.
+const rises=[];
+let previous=south.floor(0,14);
+for(let j=1;j<=300;j++){
+  const h=south.floor(0,14-j*.05);
+  if(Math.abs(h-previous)>.01)rises.push(Math.round((h-previous)*1000));
+  previous=h;
+}
+assert.deepEqual(rises,[...Array(6).fill(150),...Array(11).fill(158),...Array(17).fill(129)]);
+add('',south,[[-2.71,-1.25],[2.71,-1.25]]);
 for(const s of [-1,1]){
+  // Follow each coping, turn across the mat and enter at the centre.
+  add('伯川图书馆 · 南门',south,[[s*2.71,14],[s*2.71,-.94],[0,-.94]]);
   for(const a of [-.56,0,.56]){
     const x=s*(7.728+.526*a),z=-35.47+a;
     add('伯川图书馆 · 北门',north,[[s*(1.44+a*1.43),5],[s*(1.44+a*1.43),z],
