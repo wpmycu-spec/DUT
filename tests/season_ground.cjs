@@ -10,7 +10,7 @@ const lighting=shader.slice(shader.indexOf('const daylight='),shader.indexOf('co
 const build=Function('THREE','WORLD','document',[read('core'),`
  const uniforms={},renderer={},compactMaps=true,visualOptions={meadows:true};
  const canvasTex=()=>null,sharedGL='',shelterGL='',snowPathGL='';
- const cloudFlow={},cloudDrift=()=>{},colV=s=>V3(...rgb(s));
+ const cloudFlow={},cloudDrift=()=>{},colV=s=>V3(...rgb(s).map(i=>i/255));
  let season=0,quality=0,indoor='',period=0,night=0,cloudBearing;
  function reg(k,value){uniforms[k]={value}}
  function setU(k,v){uniforms[k].value=v}
@@ -18,11 +18,12 @@ const build=Function('THREE','WORLD','document',[read('core'),`
   return new T.ShaderMaterial({uniforms,vertexShader,fragmentShader,...opts})
  }
 `,lighting,read('land'),`
- for(const key of [...lightKeys,'uSun','uIndoor','uNight','uBlueHour','uEvening','uSeason'])reg(key,V3());
+ for(const key of [...lightKeys,'uSun'])reg(key,V3());
+ for(const key of ['uIndoor','uNight','uBlueHour','uEvening','uSeason'])reg(key,0);
  // diffuseLight reads these matrices and the current cloud cover even
  // when the ground material is built without a renderer.
- reg('uSkyFill',new T.Matrix3());reg('uSunFill',new T.Matrix3());
  reg('uWeather',new T.Vector4(0,0,0,0));
+ reg('uSkyFill',new T.Matrix3());reg('uSunFill',new T.Matrix3());
  meadowSheet=()=>new T.Texture();
  terrainMaterial=makeGroundMaterial(false);
  async function prepare(){
@@ -69,7 +70,10 @@ async function test(){
    assert.equal(terrainMaterial.version,version+Number(winter!==wasWinter),'redundant ground recompile');
    assert.equal(!!terrainMaterial.defines.WINTER_GROUND,winter);
    assert.equal(uniforms.uSeason.value,season);
-   for(const key of ['uSkyFill','uSunFill'])assert(uniforms[key].value.elements.every(Number.isFinite));
+   for(const key of ['uSkyFill','uSunFill']){
+    const terms=uniforms[key].value.elements;
+    assert(terms.every(Number.isFinite)&&terms.slice(0,3).every(v=>v>0&&v<=1),key+' daylight');
+   }
    assert.equal(uniforms.uMeadow.value,atlas,'new atlas on season change');
    const n=geo.instanceCount;
    assert(m.mesh.visible&&n>0&&n<=clumps.count&&n<=axes.count);

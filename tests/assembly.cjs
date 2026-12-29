@@ -11,6 +11,7 @@ function part(name,start,end){
 }
 const build=Function('T','webgl2',`
  const scene=new T.Scene(),batches=new Map(),triBatches=new Map(),savedMeshes=[];
+ const renderer={capabilities:{isWebGL2:webgl2}};
  const surfaceVS='',solidMat=new T.MeshBasicMaterial(),makeShader=()=>solidMat;
  const {abs,round,min,max,sqrt}=Math;
  const shapeStats={faces:0},batchKey=()=>'',forcedLOD=0,cycleRecord=null,rgb=c=>c;
@@ -18,11 +19,10 @@ const build=Function('T','webgl2',`
  ${part('core','class CampusFaces','let treeList=')}
  ${part('shading','async function maskRows','function packedMask')}
  ${part('shading','const shapeBank=','function indexScenery(')}
- // Production defines pairedSun next to the depth shader, outside
- // the source slice above. Exercise both compact and fallback layouts.
- const pairedSun=compactTransforms&&webgl2;
+ // The production check lives next to the depth shader, outside the slice above.
+ ${part('shading','const pairedSun=','if(compactTransforms&&!pairedSun)')}
  ${part('groves','const groveUnits=','const treeVS=')}
- return {maskRows,batches,triBatches,polygonFace,savedMeshes,commitGeometry,CampusBatch,CampusFaces,compactStaticFaces,groveIndex,grovePoint,groveHeight,groveUnits,roundSolid}
+ return {maskRows,batches,triBatches,polygonFace,savedMeshes,pairedBoxes,commitGeometry,CampusBatch,CampusFaces,compactStaticFaces,groveIndex,grovePoint,groveHeight,groveUnits,roundSolid}
 `);
 const game=build(T,true);
 let seed=667;
@@ -64,7 +64,7 @@ function roundSolids(){
  }
  console.log('55 cylinder and cone templates preserve area, groups and winding.')
 }
-async function primitives(game,packed){
+async function primitives(game,packed,shared=packed){
  const matrices=[],colours=[],base=new T.Matrix4(),reference=new T.Matrix4();
  const loan={};
  let count=0;
@@ -92,13 +92,14 @@ async function primitives(game,packed){
   game.batches.set(batch,item)
  }
  await game.commitGeometry();
- const seen=new Set();
- let paired=0;
+ const seen=new Set(),boxes=new Set(game.pairedBoxes);
+ assert(boxes.size>0,'Missing paired boxes');
  assert(game.savedMeshes.length>10,'Test skipped spatial partitioning');
  for(const entry of game.savedMeshes){
   const m=entry.obj,colors=m.geometry.attributes.finish;
-  const attrs=m.geometry.attributes;
-  if(attrs.sunFace){assert.equal(attrs.sunFace,attrs.normal);paired++}
+  // Only paired boxes on the compact WebGL2 path may share normals.
+  const attr=m.geometry.attributes;
+  assert.equal(attr.sunFace,shared&&boxes.has(m)?attr.normal:undefined);
   assert.equal(m.count,m.instanceMatrix.count);
   assert.equal(m.instanceMatrix.itemSize,m.userData.borrowable||!packed?16:12);
   assert.equal(m.count,colors.count);
@@ -121,7 +122,6 @@ async function primitives(game,packed){
    assert(Math.abs(actual-expected)<1e-9,'Mismatch in culling sphere')
   }
  }
- assert.equal(paired>0,packed,'Only compact WebGL2 boxes use shared sun normals');
  assert.equal(seen.size,count);assert.ok(loan.attr);
  console.log(count,packed?'affine':'fallback','objects in',game.savedMeshes.length,'batches match reference transforms, finishes and bounds.')
 }
@@ -243,4 +243,6 @@ function groves(){
 roundSolids();
 // Simulate a different Three.js release to exercise the full-matrix path.
 const fallback=build(Object.create(T,{REVISION:{value:'next'}}),false);
-primitives(game,true).then(()=>primitives(fallback,false)).then(facades).then(wideFaces).then(faceReuse).then(masks).then(groves).catch(e=>{console.error(e);process.exitCode=1});
+primitives(game,true).then(()=>primitives(fallback,false))
+ .then(()=>primitives(build(T,false),true,false))
+ .then(facades).then(wideFaces).then(faceReuse).then(masks).then(groves).catch(e=>{console.error(e);process.exitCode=1});

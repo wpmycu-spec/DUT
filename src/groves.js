@@ -1510,11 +1510,11 @@ function driftingLeaves(){
  g.setAttribute('position',new T.Float32BufferAttribute(a,3));
  reg('uDriftClip',new T.Vector4(0,0,1,1));
  let mat=makeShader(shelterGL+`
-  uniform float uTime,uLevel,uSeason;
+  uniform float uTime,uLevel,uSeason,uNight,uFineLight;
   varying float tt,phase,nearBlur,lamp;
   uniform vec4 uLampSite[4],uLampTone[4];
   uniform vec4 uDriftClip,uWeather;
-  uniform sampler2D uOcc;
+  uniform sampler2D uOcc,uStreet;
   uniform vec4 uMapSize;
   varying vec2 vFall,vLeaf;
   void main(){
@@ -1572,11 +1572,21 @@ function driftingLeaves(){
    gl_Position=campusClip(p);float d=length(p-cameraPosition);
    nearBlur=1.-smoothstep(.58,2.65,d);
    lamp=0.;
-   if((snow||rain)&&uLampTone[0].x>.0){
-    for(int j=0;j<4;j++){
-     vec3 r=uLampSite[j].xyz-p;
-     lamp=max(lamp,(1.-smoothstep(1.,24.,dot(r,r)))*smoothstep(-1.,1.,r.y));
+   if((snow||rain)&&uNight>.01){
+    // The same warm pools as the paving, including the smaller doorway
+    // lights beyond the four closest bulbs. Keep the upper air cool.
+    if(uFineLight>.5){
+     vec2 uv=vec2(0.,1.)+(p.xz-uMapSize.xy)/uMapSize.zw*vec2(1.,-1.);
+     float h=p.y-(texture2D(uOcc,uv).a*255.-64.)/3.;
+     lamp=.59*texture2D(uStreet,uv).r*(1.-smoothstep(1.4,6.2,h));
     }
+    if(uLampTone[0].r>.0)for(int j=0;j<4;j++){
+     vec3 r=uLampSite[j].xyz-p;
+     // The site may still hold its old position after the slot fades.
+     float gain=smoothstep(.0,.321,uLampTone[j].r);
+     lamp=max(lamp,gain*(1.-smoothstep(1.,24.,dot(r,r)))*smoothstep(-1.,1.,r.y));
+    }
+    lamp*=smoothstep(.01,.42,uNight);
    }
    float diameter=snow?.014+.024*size*size:.036+position.y*.071;
    if(insect)diameter=.107+.07*size;
@@ -1620,9 +1630,11 @@ function driftingLeaves(){
     float d=length(p);
     float opacity=1.-smoothstep(mix(.221,.052,nearBlur),.48,d);
     opacity*=1.-.28*nearBlur;
-    opacity+=.079*lamp*(1.-smoothstep(.16,.485,d));
+    opacity+=.079*lamp*(1.-opacity)*(1.-smoothstep(.16,.485,d));
     vec3 tint=mix(vec3(.923,.957,1.),vec3(1.,.905,.693),uEvening*.22+lamp*.77);
-    gl_FragColor=vec4(tint*(1.-uNight*.146+.21*lamp),min(1.,tt*(1.+.53*lamp))*opacity);
+    // Lift the dim flakes without clipping the lit centres to flat white.
+    float lit=tt+.84*lamp*tt*(1.-tt);
+    gl_FragColor=vec4(tint*(1.-uNight*.146+.132*lamp),lit*opacity);
     return;
    }
    if(uSeason>.5&&uSeason<1.5){

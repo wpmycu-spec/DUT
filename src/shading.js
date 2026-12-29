@@ -75,18 +75,22 @@ const porchLights=(()=>{
  const streaks=reg('uRoadLight',Array.from({length:8},()=>new T.Vector4())).value;
  const amber=reg('uRoadTint',Array.from({length:8},()=>new T.Vector4())).value;
  const high=[],look=V3();
- const close=[];
- let cx=1e5,cz=1e5;
+ const close=[],lanterns=[];
+ let cx=1e5,cz=1e5,hasLanterns=false;
  function gather(p){
-  cx=p.x;cz=p.z;close.length=high.length=0;
+  hasLanterns=quality===2;
+  cx=p.x;cz=p.z;close.length=high.length=lanterns.length=0;
   for(const g of glows){
    const x=g[0],z=g[2];
    const distance=dist2(cx,cz,x,z);
    if(distance>90*90)continue;
    const y=g[1],h=y-terrain(x,z),r=g[3];
-   if(h>2.2&&h<13.5&&r>1.14){
+   if(h>2.2&&h<13.5&&(r>1.14||hasLanterns&&r>.68)){
     const colour=rgb(g[4]);
-    high.push({x,z,h,r,colour,weight:0})
+    if(r>1.14)high.push({x,z,h,r,colour,weight:0});
+    // Keep the smaller amber lamps over the doors for the lens too.
+    // The wet road and the diffuse receiver keep their own selections.
+    if(hasLanterns&&colour[0]>colour[2])lanterns.push({x,y,z,r:min(1.55,r),width:min(h*.339,.73+r*.761),rank:0})
    }
    if(distance>35*35)continue;
    if(h<.04||h>12.6||!Number.isFinite(x+y+z+r))continue;
@@ -129,7 +133,7 @@ const porchLights=(()=>{
    if(amber[0].w)for(const t of amber)t.w=0;
    return
   }
-  if(dist2(cx,cz,p.x,p.z)>8*8)gather(p);
+  if(dist2(cx,cz,p.x,p.z)>8*8||quality===2&&!hasLanterns)gather(p);
   reflections(p);
   for(const a of close)a.rank=sqrt(dist2(a.x,a.z,p.x,p.z)+(p.y-a.y)**2)+a.cost;
   close.sort((a,b)=>a.rank-b.rank);
@@ -144,7 +148,7 @@ const porchLights=(()=>{
    tones[i].set(k*a.tint[0],k*a.tint[1],k*a.tint[2],smooth((a.h-.67)/1.5))
   }
  }
- return {update}
+ return {update,lanterns}
 })();
 // Subtract the eye before rotating into its basis. Multiplying projection
 // and view first loses the distinction between a pane and its backing when
@@ -650,6 +654,65 @@ vec3 winterClouds(vec3 sky,vec3 ray,float sun,float y,float lower){
  vec3 cloud=mix(dusk,fringe,red);
  return mix(sky,cloud,bank*(.57+.23*sun));
 }
+// The atlas already contains the high and grazing sun solutions. Modulate
+// them with the thickness towards today's light, at the scales of a small
+// curl and of the bank behind it. Work in the wind-rotated sky projection
+// so the bright lip stays attached as the camera or its reflection moves.
+vec3 billowLight(vec3 puff,vec2 uv,float density,float cut,float ds){
+ float light=(1.-uWeather.y)*(1.-uNight+.24*uBlueHour);
+ if(light<.001)return puff;
+ vec2 toSun=.5+.5*skyUV(uSun)-uv;
+ vec2 stepSun=toSun*inversesqrt(.00056+dot(toSun,toSun));
+ float nearCloud=textureLod(uCloud,uv+stepSun*.0091,2.2).g;
+ float bank=textureLod(uCloud,uv+stepSun*.036,4.1).g;
+ float shade=smoothstep(.074,.93,.667*nearCloud+.333*bank);
+ float rim=4.*cut*(1.-cut);
+ float exposed=smoothstep(.035,.635,density-nearCloud);
+ vec3 pearl=mix(vec3(.46,.52,.61),vec3(.99,.57,.264),uEvening);
+ vec3 lining=mix(pearl,vec3(1.,.593,.508),uBlueHour);
+ float forward=ds*ds;
+ float glint=rim*(1.-.84*shade)*forward;
+ glint+=exposed*(.128+.432*forward+.237*uBlueHour)*(1.-.42*bank);
+ puff*=1.-vec3(.231,.206,.154)*cut*(.49+.923*shade)*light;
+ return puff+lining*(glint*light);
+}
+// Lunar markings use the tangent frame of the moving light. The noise
+// already has mipmaps. Keep only the frequencies resolved by a pixel.
+vec3 lunarSurface(vec3 ray,float width,vec3 sky){
+ vec3 east=normalize(cross(uSun,vec3(0.,1.,0.)));
+ vec3 up=cross(east,uSun);
+ vec2 face=vec2(dot(ray,east),dot(ray,up))/.0132;
+ vec3 n=vec3(face,sqrt(max(0.,1.-dot(face,face))));
+ float phase=dot(n,vec3(-.732,.194,.653));
+ float terminator=.043+width*.46;
+ float direct=smoothstep(-terminator,terminator,phase);
+ vec2 uv=face+vec2(.23,-.16)*n.z;
+ float lod=log2(max(.001,width));
+ float seas=textureLod(uGrain,(uv*2.47+17.11)*.001953125,max(.0,lod+1.30)).r;
+ vec2 hills=textureLod(uGrain,(uv*8.59+9.13)*.001953125,max(.0,lod+3.10)).gb;
+ float rock=smoothstep(.319,.646,.674*seas+.326*hills.x);
+ float albedo=.846+.121*rock+.096*(hills.y-.5)+.035*n.z;
+ vec3 sunlit=vec3(1.,.979,.917)*albedo*(.898+.102*sqrt(max(.0,phase)));
+ return mix(sky+vec3(.026,.033,.05)*albedo,sunlit,direct);
+}
+// A fixed star catalogue in a stereographic projection. Broaden
+// subpixel stars as the lens widens while conserving their light.
+vec3 starField(vec3 ray,float pixel){
+ vec2 st=ray.xz*(112./(1.+ray.y));
+ float star=hash12(floor(st));
+ if(star<.967)return vec3(0.);
+ float intensity=(star-.967)/.033;
+ vec2 offset=.33*(fract(star*vec2(331.7,797.31))-.5);
+ vec2 q=fract(st)-.5-offset;
+ float r2=dot(q,q);
+ float footprint=pixel*112./(1.+ray.y);
+ float core=.0031+.0045*intensity*intensity;
+ // Cap magnification in photo mode. A star stays a point source.
+ float variance=min(core+.139*footprint*footprint,.72*footprint*footprint);
+ float psf=exp(-.5*r2/variance)*min(1.,core/variance)*(1.-smoothstep(.062,.11,r2));
+ float radiance=.257+.475*intensity*intensity+.032*sin(1436.*star+uTime*.82);
+ return mix(vec3(.682,.823,1.),vec3(1.,.924,.78),fract(97.*star))*(radiance*psf);
+}
 void main(){
  vec3 ray=normalize(v);
  vec3 c=skyLight(ray);
@@ -667,19 +730,14 @@ void main(){
   billow=.163*wisps.g+.093*shear.r+.051*curls.g;
   shear=1.91*shear+4.8*wisps.rb+.917*curls.bg;
  }
- vec3 layer=texture2D(uCloud,.5+uv*.5+shear*.0017).rgb;
+ vec2 cloudUV=.5+uv*.5+shear*.0017;
+ vec3 layer=texture2D(uCloud,cloudUV).rgb;
  layer*=1.+4.*layer.g*(1.-layer.g)*billow;
  float cut=cloudAlpha(layer.g,y);
  if(cut>.002){
   vec3 puff=cloudColor(layer,ds,y);
   puff*=1.+.229*billow;
-  if(uFineLight>.5){
-   // Thin edges transmit more sunlight than the dense core.
-   float rim=4.*cut*(1.-cut);
-   float clearLight=(1.-uWeather.y)*(1.-uNight);
-   puff*=1.-.16*cut*clearLight;
-   puff+=mix(vec3(.46,.51,.59),vec3(1.,.51,.19),uEvening)*rim*ds*ds*clearLight;
-  }
+  if(uFineLight>.5)puff=billowLight(puff,cloudUV,layer.g,cut,ds);
   c=mix(c,puff,cut*(.974-.21*uNight));
  }
  if(snowDusk())c=mix(c,winterClouds(c,ray,ds,y,cut),uBlueHour);
@@ -716,19 +774,22 @@ void main(){
  float radius=length(ray-uSun);
  float moon=1.-smoothstep(.006,.0085,radius);
  float halo=exp(-radius*(24.+15.*uNight))*(.49-.23*uNight);
- if(uNight>.98&&uSeason>2.5&&uWeather.w<.5){
-  vec3 east=normalize(cross(uSun,vec3(.0,1.,.0)));
-  vec3 up=cross(east,uSun);
-  vec2 face=vec2(dot(ray,east),dot(ray,up))/.0144;
-  float d=radius/.0144;
-  float edge=max(.025,1.2*fwidth(d));
-  float disk=1.-smoothstep(1.-edge,1.+edge,d);
-  float phase=dot(vec3(face,sqrt(max(.0,1.-dot(face,face)))),vec3(-.597,.169,.784));
-  float maria=no(face*3.4+17.)*.61+no(face*13.+7.)*.39;
-  float moonlight=(.851+.189*maria)*smoothstep(-.13,.06,phase);
-  c=mix(c,mix(vec3(.298,.392,.557),vec3(1.,.965,.863),moonlight),disk*(1.-.84*cut));
-  halo=(.237*exp(-radius*22.)+.086*exp(-radius*5.4))*(1.-.805*disk);
-  moon=.0;
+ // In automatic time the same direction carries the last sunlight
+ // and then the moon. Fade the disc in continuously across twilight.
+ float lunar=smoothstep(.564,.943,uNight);
+ if(uFineLight<.5&&(uSeason<2.5||uWeather.w>.5))lunar=0.;
+ if(lunar>.0){
+  float footprint=max(length(dFdx(ray)),length(dFdy(ray)));
+  float edge=max(.00012,.68*footprint);
+  float disk=1.-smoothstep(.0132-edge,.0132+edge,radius);
+  float aureole=.176*exp(-radius*23.)+.067*exp(-radius*5.41);
+  if(disk>.0)c=mix(c,lunarSurface(ray,footprint/.0132,c+vec3(.82,.88,1.)*aureole),lunar*disk*(1.-cut));
+  halo=mix(halo,aureole*(1.-.95*disk),lunar);
+  moon*=1.-lunar;
+  if(uFineLight>.5&&y>.045&&radius>.018){
+   float visible=lunar*smoothstep(.045,.38,y)*(1.-cut)*(1.-uBlueHour);
+   c+=starField(ray,footprint)*visible*smoothstep(.018,.074,radius);
+  }
  }
  c+=mix(vec3(1.,.942,.783),vec3(.85,.95,1.),uNight)*(halo+moon*(1.37-.59*uNight))*(1.-.93*cut);
  if(uWeather.w>.5&&uEvening>.04){
@@ -738,7 +799,7 @@ void main(){
   float disk=1.-smoothstep(.015,.018,radius);
   c+=vec3(1.,.57,.23)*low*(disk+.26*exp(-radius*7.))*(1.-cut)*(1.-uBlueHour);
  }
- if(uNight>.05&&y>.03&&uBlueHour<.9999){
+ if(uFineLight<.5&&uNight>.05&&y>.03&&uBlueHour<.9999){
   vec2 s=ray.xz/(y+.43)*381.;
   float star=hash12(floor(s));
   float light=step(.9953,star)*(1.-smoothstep(.03,.39,length(fract(s)-.5)))*(.46+.14*sin(star*97.+uTime*.86));
@@ -1443,25 +1504,51 @@ void main(){
  // A narrow sky opening remains below the cap, on either side of the arch.
  vec3 gate=p-uGateBase;
  if(uIndoor<.5&&ds<51.&&abs(gate.y)<7.2&&dot(gate.xz,gate.xz)<115.&&
-    (m==34.||m==11.||m==3.||m==0.)){
-  vec2 bay=abs(vec2(dot(gate.xz,uGateAxis*vec2(1.,-1.)),dot(gate.xz,uGateAxis.yx)));
+    (m==34.||m==11.||m==3.||m==0.||m==6.)){
+  float depth=dot(gate.xz,uGateAxis.yx);
+  vec2 bay=abs(vec2(dot(gate.xz,uGateAxis*vec2(1.,-1.)),depth));
   float lateral=abs(bay.x-5.642);
-  float side=abs(dot(n.xz,uGateAxis.yx));
   float y=gate.y;
-  float lip=smoothstep(5.38,5.83,y)*(1.-smoothstep(5.83,5.94,y));
-  float lintel=smoothstep(5.84,5.94,y)*(1.-smoothstep(6.55,6.67,y));
-  float roll=smoothstep(6.23,6.65,y);
-  float shaft=(1.-smoothstep(.606,.707,lateral))*smoothstep(.12,.94,y)*(1.-smoothstep(4.29,5.52,y));
-  float pier=shaft*(.34+.66*side)*(.83+.17*smoothstep(.67,.89,bay.y));
-  float skylight=(.074+.113*roll)*lintel*side+.136*pier;
-  float rim=(1.-smoothstep(.0,.076,abs(y-5.843)))+.83*smoothstep(6.51,6.68,y);
   float fade=(1.-smoothstep(29.,51.,ds))*(1.-smoothstep(7.24,7.62,bay.x))*(1.-smoothstep(1.44,1.7,bay.y));
-  float bounce=(1.-uNight)*(1.-.65*uWeather.y)*fade;
-  o*=1.-.21*lip*(1.-smoothstep(.74,1.36,bay.y))*fade;
-  o+=c*bounce*(vec3(.69,.73,.81)*skylight+uDirect*(.142*rim+.067*pier*side));
-  vec3 distanceToLamp=vec3(lateral,max(abs(y-4.216)-.29,.0),bay.y-1.035);
-  float spill=1./(1.+13.*dot(distanceToLamp,distanceToLamp));
-  o+=vec3(1.,.62,.25)*c*(.49*spill+.086*rim)*fade*smoothstep(.03,.61,uNight);
+  // The opal strip sits proud of the plaque on both faces. Its brass
+  // caps shade the ends. The hand-painted ink is a separate flat finish.
+  float lit=fade*smoothstep(.03,.61,uNight);
+  float height=abs(y-4.217);
+  if(m==6.){
+   if(lateral<.14&&height<.36){
+    float core=(1.-smoothstep(.072,.343,height))*(1.-.49*smoothstep(.074,.127,lateral));
+    c*=mix(vec3(1.),vec3(.63,.46,.35)+vec3(.43,.47,.44)*core,lit);
+   }
+  }else{
+   float side=abs(dot(n.xz,uGateAxis.yx));
+   float lip=smoothstep(5.38,5.83,y)*(1.-smoothstep(5.83,5.94,y));
+   float lintel=smoothstep(5.84,5.94,y)*(1.-smoothstep(6.55,6.67,y));
+   float roll=smoothstep(6.23,6.65,y);
+   float shaft=(1.-smoothstep(.606,.707,lateral))*smoothstep(.12,.94,y)*(1.-smoothstep(4.29,5.52,y));
+   float pier=shaft*(.34+.66*side)*(.83+.17*smoothstep(.67,.89,bay.y));
+   float skylight=(.074+.113*roll)*lintel*side+.136*pier;
+   float rim=(1.-smoothstep(.0,.076,abs(y-5.843)))+.83*smoothstep(6.51,6.68,y);
+   float bounce=(1.-uNight)*(1.-.65*uWeather.y)*fade;
+   o*=1.-.21*lip*(1.-smoothstep(.74,1.36,bay.y))*fade;
+   o+=c*bounce*(vec3(.69,.73,.81)*skylight+uDirect*(.142*rim+.067*pier*side));
+   vec3 q=vec3(lateral,max(height-.275,.0)*.77,bay.y-1.104);
+   float brass=(.18+.82*side)*smoothstep(.39,.84,bay.y)/(1.+8.4*dot(q,q));
+   // The short reverse plaque has a lower drip. A soft penumbra beneath
+   // each lip leaves room for the first brush stroke on the porcelain.
+   float below=(depth>.0?3.678:2.999)-y;
+   float drip=smoothstep(-.014,.03,below)*(1.-smoothstep(.03,.246,below));
+   brass*=1.-.72*drip*(1.-smoothstep(.304,.38,lateral));
+   // Return from the round downlight and the two short strips under
+   // the drip. The front of the lintel itself sees the open sky.
+   vec2 lamp=vec2(bay.x,bay.y*1.39);
+   vec2 strip=vec2(max(.0,abs(bay.x-6.713)-.32),bay.y-1.09);
+   float centre=(1.-smoothstep(5.47,5.87,y))/(1.+1.33*dot(lamp,lamp));
+   float wings=1./(1.+9.4*dot(strip,strip));
+   float soffit=smoothstep(5.12,5.46,y)*(1.-smoothstep(5.78,5.88,y));
+   float pool=(.41*centre+.28*wings)*soffit;
+   float cool=.32*lintel*side+.61*soffit+shaft*(1.-.73*side);
+   o+=c*lit*(vec3(1.,.607,.247)*(.62*brass+pool)+vec3(.034,.071,.148)*cool);
+  }
  }
  // Light grazing the main entrance. The square pier spacing and the
  // pendant positions match portico() in the building's local frame.
@@ -1470,16 +1557,42 @@ void main(){
   float x=dot(entry.xz,uHallAxis.xy*vec2(1.,-1.));
   float z=dot(entry.xz,uHallAxis.yx),h=entry.y+7.019;
   if(z>-.21&&abs(x)<12.35){
-   float side=abs(x)-clamp(floor(abs(x)/4.018),0.,1.)*4.018-2.009;
+   float side=abs(x)-min(floor(abs(x)/4.018),1.)*4.018-2.009;
    float height=abs(h-4.298);
-   vec3 q=vec3(side*.91,max(0.,height-.54)*.48,z-4.728);
-   float column=1./(1.+2.23*dot(q,q));
-   float neck=smoothstep(5.84,6.66,h)*(1.-smoothstep(7.,7.88,h));
-   float ceiling=neck*(1.-smoothstep(4.37,5.89,z));
-   float porch=(1.-smoothstep(2.91,6.69,h))*(1.-smoothstep(3.22,8.44,z));
-   float band=column*(.311+.53*neck)+.163*ceiling+.101*porch;
-   band*=smoothstep(-.21,.33,z)*(1.-smoothstep(10.63,12.35,abs(x)));
-   o+=vec3(1.,.664,.339)*band*(c*.76+.27)*min(1.,1.48*uNight)*(1.-smoothstep(85.,122.,ds));
+   float lit=smoothstep(.0,.67,uNight)*(1.-smoothstep(85.,122.,ds));
+   lit*=smoothstep(-.21,.33,z)*(1.-smoothstep(10.63,12.35,abs(x)));
+   if(m==6.){
+    // Light through the cylindrical milk glass falls off as the ray
+    // grazes the copper stiles. Retain the ivory centre of each pendant.
+    vec3 opal=vec3(.61,.43,.276);
+    if(z>4.3){
+     vec2 centre=vec2(side*sign(x),z-4.672);
+     vec2 ray=vec2(dot(rd.xz,uHallAxis.xy*vec2(1.,-1.)),dot(rd.xz,uHallAxis.yx));
+     float edge=abs(centre.x*ray.y-centre.y*ray.x);
+     float core=(1.-.74*smoothstep(.031,.222,edge))*(1.-.82*smoothstep(.054,.568,height));
+     // Leave headroom for the glow sprite, strongest on the lamp axis.
+     opal+=vec3(.327,.266,.303)*core;
+    }else opal+=vec3(.412,.431,.474)*(1.-smoothstep(6.53,6.794,h));
+    c*=mix(vec3(1.),opal,lit);
+   }else{
+    vec3 q=vec3(side,max(0.,height-.533)*.51,z-4.727);
+    float column=1./(1.+2.53*dot(q,q));
+    float front=max(.0,dot(n.xz,uHallAxis.yx));
+    float neck=smoothstep(5.64,6.64,h)*(1.-smoothstep(6.93,7.72,h));
+    // Five octagons on the centreline of the bays, offset by half a
+    // bay from the four wall lights. Keep the drip outside their pools.
+    float bay=abs(x)-min(floor(abs(x)/4.018+.5),2.)*4.018;
+    vec2 lamp=vec2(bay,z-2.55);
+    float ceiling=neck*(1.-smoothstep(4.15,5.37,z));
+    float pendant=1./(1.+1.67*dot(lamp,lamp));
+    float porch=(1.-smoothstep(2.91,6.69,h))*(1.-smoothstep(3.22,8.44,z));
+    float beam=column*(.405+.37*neck)*(.32+.68*front);
+    beam+=ceiling*(.074+.48*pendant)+.072*porch;
+    // Horizontal treads see the sconces. The risers face the square.
+    float steps=smoothstep(3.66,5.02,z)*(1.-smoothstep(5.04,8.04,z))*(1.-smoothstep(1.19,1.69,h));
+    beam+=steps*max(.0,n.y)*.151/(1.+.91*side*side);
+    o+=lit*((c*.84+.15)*vec3(1.,.63,.302)*beam+c*vec3(.033,.057,.094)*steps*front);
+   }
   }
  }
  if(m==1.&&uSeason>2.5&&uNight>.01&&ds<245.){

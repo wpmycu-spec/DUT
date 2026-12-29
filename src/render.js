@@ -192,13 +192,11 @@ function buildWater(){
   metal+=vec3(.94,.72,.44)*uNight*roof*light;
   return mix(colour,metal,.87*max(roof,max(pole,floorEdge))*(1.-smoothstep(94.,149.,depth)));
  }
- // Spread warm lamps and white highlights across neighbouring facets.
- // The much broader pink sky should retain its normal Fresnel falloff.
- vec3 waterHighlight(vec3 light){
-  float warm=smoothstep(.061,.273,light.r-light.b);
-  float hot=smoothstep(.67,.923,min(light.r,light.g));
-  float lamp=max(hot,warm*smoothstep(.397,.765,light.r));
-  return light*lamp;
+ // Spread the local contrast of a lamp across adjacent wave slopes.
+ // A broad, equally warm patch of sunset contributes no extra energy.
+ vec3 waterHighlight(vec3 light,vec3 centre){
+  float hot=smoothstep(.22,.63,dot(light,vec3(.48,.43,.09)));
+  return max(light-centre,vec3(0.))*hot;
  }
  // Use a gentle horizon gradient when real-time water is disabled or the
  // surface is outside the active profile. No isolated, opaque tree columns.
@@ -228,10 +226,11 @@ function buildWater(){
   float middle=1.-smoothstep(.143,1.36,footprint);
   vec3 bed=texture2D(uGrain,g*vec2(.00018,.00037)).rgb-.5;
   vec2 current=dir+bed.rg*.82;
-  vec3 swell=texture2D(uGrain,(current*vec2(.52,2.05)+vec2(.26,-.62)*uTime)/512.).rgb-.5;
-  vec3 ripple=texture2D(uGrain,(current*vec2(1.673,7.34)+vec2(.41,-1.38)*uTime)/512.).rgb-.5;
-  vec2 waves=swell.rg*vec2(.81,.87)+middle*ripple.gb*vec2(.68,.98);
-  waves.y+=.182*middle*sin(dot(current,vec2(.61,11.34))-uTime*1.81+2.47*swell.b);
+  vec3 swell=texture2D(uGrain,(current*vec2(.83,1.62)+vec2(.26,-.62)*uTime)/512.).rgb-.5;
+  vec3 ripple=texture2D(uGrain,(current*vec2(3.88,2.31)+vec2(-1.15,.32)*uTime)/512.).rgb-.5;
+  vec2 waves=swell.rg*vec2(.65,.87)+middle*ripple.gb*vec2(.89,.48);
+  float crest=1.-smoothstep(.13,.45,footprint);
+  waves.x+=.151*crest*sin(dot(current,vec2(8.96,3.14))-uTime*2.26+3.12*swell.b);
   waves+=fine*.482*(texture2D(uGrain,dir*vec2(.014,.061)+vec2(.0009,-.0037)*uTime).gb-.5);
   float shore=1.-texture2D(uAO,mapUV(g)).r;
   waves*=.94-.48*shore+.21*bed.b;
@@ -240,7 +239,7 @@ function buildWater(){
    if(uLow<.5)strike+=rainRing(g*1.87+vec2(68.71,3.47))*.63;
    waves+=strike*uWeather.x*(1.-smoothstep(.028,.154,footprint));
   }
-  float ice=0.,field=0.,dust=0.;
+  float ice=0.,field=0.,dust=0.,seam=0.;
   vec3 plates=vec3(0.); // Shared by winter sampling and the later ice highlight.
   if(uSeason>2.5){
    // Anchor the ice to the bank while ripples continue in the channel.
@@ -253,9 +252,19 @@ function buildWater(){
    field=rim+.37*bed.r+.32*plates.x+.19*grain.z;
    ice=smoothstep(.32,.50,field)*smoothstep(.09,.27,rim);
    dust=clamp(.63*plates.g+.44*bed.b+.38*grain.r,-1.,1.);
-   waves=mix(waves,plates.yz*.037,ice);
+   if(uFineLight>.5){
+    // A thin vein of trapped air where clear plates meet. Average its
+    // contrast over a pixel before the banks compress at a low angle.
+    float joint=plates.r+.31*bed.g+.068*grain.b;
+    float width=.036+fwidth(joint);
+    seam=(1.-smoothstep(.0,width,abs(joint)))*(.036/width)*middle;
+   }
+   waves=mix(waves,plates.yz*.048,ice);
+   ripple*=1.-ice;
   }
-  vec3 n=normalize(vec3(waves.x*.064,1.,waves.y*.084));
+  // Convert slopes in the wind frame back to the lake's world axes.
+  vec2 slope=mat2(.866,-.5,.5,.866)*(waves*vec2(.079,.064));
+  vec3 n=normalize(vec3(slope.x,1.,slope.y));
   vec3 rayToWater=vP-cameraPosition;
   float rayLength=length(rayToWater);
   vec3 view=rayToWater/max(.0001,rayLength),ref=reflect(view,n);
@@ -270,7 +279,8 @@ function buildWater(){
    // reflection texture. Project the change through the same lens that
    // captured this map, also on frames between two mirror refreshes.
    vec2 uv=h.xy/max(.001,h.w);
-   vec4 bend=uMirrorMatrix*vec4((ref-flatRay)*rayLength*(.031+.036*middle),0.);
+   float roughness=.042+.051*uFineLight+middle*(.069+.135*uFineLight);
+   vec4 bend=uMirrorMatrix*vec4((ref-flatRay)*rayLength*roughness,0.);
    vec2 drift=(bend.xy-uv*bend.w)*(.5/max(.001,h.w+bend.w));
    t=uv*.5+.5+clamp(drift,vec2(-.019,-.038),vec2(.019,.038));
    amount=step(.001,h.w)*uMirrorOn*(1.-smoothstep(.462,.499,max(abs(t.x-.5),abs(t.y-.5))));
@@ -281,10 +291,13 @@ function buildWater(){
    if((uSeason>2.5||uFineLight>.5)&&uNight>.01&&ice<.91){
     // Small slopes stretch the lights vertically. Integrate two more
     // facets only on open water, reusing the existing reflection texture.
-    vec2 offset=vec2(.0018*waves.x,.006+.016*abs(ripple.b));
-    vec3 streak=waterHighlight(texture2D(uMirrorMap,clamp(t+offset,.001,.999)).rgb)+
-                waterHighlight(texture2D(uMirrorMap,clamp(t-offset,.001,.999)).rgb);
-    reflected+=streak*(.211+.114*ripple.r)*(1.-ice)*smoothstep(.01,.4,uNight);
+    vec2 offset=vec2(.0018*waves.x,(.006+.016*abs(ripple.b))*(.75+.25*middle));
+    vec3 a=texture2D(uMirrorMap,clamp(t+offset,.001,.999)).rgb;
+    vec3 b=texture2D(uMirrorMap,clamp(t-offset,.001,.999)).rgb;
+    vec3 streak=waterHighlight(a,reflected)+waterHighlight(b,reflected);
+    vec3 core=waterHighlight(reflected,.5*(a+b));
+    float scatter=(1.-ice)*smoothstep(.01,.4,uNight);
+    reflected+=scatter*(.072*(a+b-2.*reflected)+streak*(.26+.22*uNight+.19*ripple.r)+.37*core);
    }
   }
   if(amount<.999){
@@ -310,31 +323,34 @@ function buildWater(){
   if(uSeason>2.5)fres+=.107*(1.-cosEye);
   // Daylight caught in wave crests and the long amber path below a low sun.
   vec3 o=mix(back,reflected*(.966-.163*shore),fres);
-  if(uFineLight>.5){
-   // Unresolved slopes broaden the reflected sun at grazing angles.
-   // Filter glints across the footprint to avoid isolated white pixels.
-   vec3 halfRay=uSun-view;
-   float spread=.032+.041*(1.-middle);
-   vec2 slope=halfRay.xz/max(.085,halfRay.y)-n.xz;
-   float peak=spread*spread/(spread*spread+dot(slope,slope));
-   float sparkle=peak*peak*(.32+.68*middle)*(1.-uWeather.y)*(1.-ice);
-   o+=uDirect*sparkle*(1.-uNight)*shadow*1.48;
-   o+=vec3(.008,.039,.061)*edge*(1.-ice)*(1.-uNight)*(.5+.5*swell.g);
-  }
   float specular=clamp(dot(ref,uSun),0.,1.);
-  float glitter=pow(specular,695.)+.155*pow(specular,72.);
-  o+=uDirect*glitter*shadow*(1.-.86*uNight)*(.61+.47*middle);
-  if(uNight>.01)o+=pavementLight(vP,.0)*(.18+.43*edge+.19*ripple.g);
+  float glitter;
+  if(uFineLight>.5){
+   // Squared angular distance from the reflected sun. Resolved waves
+   // catch a narrow bright glint, distant ripples return a softer band.
+   float spread=.026+.025*(1.-middle);
+   float peak=spread*spread/(spread*spread+2.*(1.-specular));
+   float sparkle=peak*(.36+peak*(.39+2.51*middle));
+   float visibility=mix(1.,smoothstep(.16,.69,reflected.r),amount);
+   glitter=(sparkle*(.53+.47*visibility)+.14*pow(specular,98.))*(1.-.83*uBlueHour);
+   o+=vec3(.008,.039,.061)*edge*(1.-ice)*(1.-uNight)*(.5+.5*swell.g);
+  }else glitter=(pow(specular,695.)+.155*pow(specular,72.))*(.61+.47*middle);
+  // Both the broad and the resolved glints need direct sun, including
+  // the smaller reflection on the surface of the ice.
+  glitter*=1.-uWeather.y;
+  o+=uDirect*glitter*shadow*(1.-.86*uNight);
+  vec3 lamps=pavementLight(vP,.0);
+  o+=lamps*(.18+.43*edge+.19*ripple.g);
   if(ice>.001){
-   float frost=smoothstep(.39,.94,field+.67*dust);
-   vec3 crust=mix(vec3(.324,.472,.578),vec3(.883,.927,.971),frost);
-   float margin=1.-smoothstep(.006,.043,abs(field-.48));
-   crust+=vec3(.079,.091,.104)*margin*(.56+.37*plates.g);
-   crust+=.104*dust+.096*(1.-smoothstep(.43,.54,field));
+   float frost=smoothstep(.41,.97,field+.79*dust);
+   vec3 crust=mix(vec3(.224,.412,.548),vec3(.883,.927,.971),frost);
+   float margin=1.-smoothstep(.008,.054,abs(field-.48));
+   crust+=vec3(.224,.252,.274)*(margin*(.62+.32*plates.g)+seam*(1.-.68*frost));
+   crust+=.142*dust+.083*(1.-smoothstep(.43,.54,field));
    vec3 lit=illuminate(crust,n,vP,shadow,.963);
-   float gloss=(.184+.506*edge*edge)*(1.-.79*frost);
+   float gloss=(.184+.553*edge*edge)*(1.-.84*frost)*(1.-.55*seam);
    lit=mix(lit,reflected,gloss)+.207*uDirect*glitter*shadow*(1.-uNight)*(1.-frost);
-   if(uNight>.01)lit+=pavementLight(vP,.0)*.291;
+   lit+=lamps*(.257+.162*frost);
    o=mix(o,lit,ice);
   }
   gl_FragColor=vec4(air(o,vP),1.);
