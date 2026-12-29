@@ -165,13 +165,35 @@ def check(page, out):
             if state=='typing':
                 js("openChat()")
             record=page.evaluate(SCAN)
-            y, right, _, left = insets
+            y, right, bottom, left = insets
             if state in ('walk','online'):
                 if record['clear']<.85:
                     record['failures'].append('less than 85% visible')
                 mapping=record['controls']['minimap']
-                if mapping[0]>max(22,left+1) or mapping[1]>20 or mapping[2]<77:
+                if mapping[0]>max(12,left+1) or mapping[1]>10 or mapping[2]<77:
                     record['failures'].append('compass size/location')
+                sx,sy,sw,sh=record['controls']['settings']
+                if width-sx-sw>max(12,right+1) or abs(sy-mapping[1])>1:
+                    record['failures'].append('corner toolbar inset')
+                stick,menu=(record['controls'][i] for i in ('joystick','quickMenu'))
+                edge=12 if height<=520 else 20
+                if (not 18<=stick[0]-max(left,edge)<=46 or
+                    not 13<=width-menu[0]-menu[2]-max(right,edge)<=37 or
+                    not 11<=height-menu[1]-menu[3]-max(bottom,edge)<=29 or
+                    min(stick[2:])<74 or min(menu[2:])<44):
+                    record['failures'].append('thumb reach or target size')
+            if state in ('online','banner','typing'):
+                mx,my,mw,mh=record['controls']['minimap']
+                if state=='typing':
+                    box=page.locator('#chatBox').bounding_box()
+                    gap=box['y']-my-mh
+                    aligned=abs(box['x']-mx)<=1
+                else:
+                    cx,cy,cw,ch=record['controls']['chatDock']
+                    gap=cy-my-mh
+                    aligned=abs((cx+cw/2)-(mx+mw/2))<=1 and min(cw,ch)>=44
+                if not aligned or not 5<=gap<=15:
+                    record['failures'].append('chat below compass')
             for name,(x,top,w,h) in record['controls'].items():
                 if x<left-1 or top<y-1 or x+w>width-right+1 or top+h>height-insets[2]+1:
                     record['failures'].append(name+' unsafe')

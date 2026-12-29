@@ -1,5 +1,5 @@
 #chatBox,#overhead .tag{position:absolute;color:#fef8eb;pointer-events:auto;box-shadow:var(--cast);border:1px solid #eff5df36}
-#chatDock,#chatBox{
+#chatDock{
  background:linear-gradient(140deg,rgba(12,32,53,.66),rgba(8,27,45,.51));
  backdrop-filter:blur(9px) saturate(115%);-webkit-backdrop-filter:blur(9px) saturate(115%);
  text-shadow:0 1px 3px #041224a8
@@ -24,25 +24,72 @@
 #chatDock:has(#chatLine[hidden]) .chat-prompt{width:100%;margin-left:0}
 #chatDock:hover{box-shadow:inset 0 0 0 1px #ffeac066,0 4px 15px #040f252b}
 .fps #chatDock{pointer-events:none}
-#chatBox{z-index:11;left:var(--l);bottom:var(--b);display:grid;grid-template-rows:auto minmax(0,1fr) auto auto;border-radius:17px;overflow:hidden;width:min(350px,90vw);height:min(366px,65dvh);background-color:#071d3626}
-.chat-head{position:relative;display:flex;gap:11px;align-items:center;border-bottom:1px solid #ffffff28;padding:11px 16px}
-.chat-head strong{font:600 19px var(--song);letter-spacing:.08em}
-#chatOnline{font-size:13px;color:#d3e5e0}
-#chatBox>.chat-head .cross{position:static;margin-left:auto;width:32px;height:32px;background:#17405e40;border-color:#e5faf734;color:#e7eff4}
-#chatHistory{overflow:auto;overscroll-behavior:contain;touch-action:pan-y;scrollbar-width:thin;padding:12px 15px}
-.chat-welcome{text-align:center;opacity:.8;font-size:13px;line-height:1.75;padding:20px}
-.say-line{display:flex;flex-direction:column;align-items:flex-start;gap:4px;margin:0 0 12px;text-align:left}
-.say-line.own{align-items:flex-end}
-.say-line>div{display:flex;align-items:center;gap:7px;font-size:12px;color:#d3dfdf}
-.say-line>div>button{font-size:13px;font-weight:600;color:#ffdf9d;text-align:left}
-.say-line small{font-size:10px;color:#d7e7ed}
-.say-line p{max-width:85%;white-space:pre-wrap;word-break:break-word;line-height:1.54;padding:8px 12px;border-radius:0 12px 12px 12px;background:#ecfcff1c;font-size:14px;user-select:text}
-.say-line.own p{border-radius:12px 0 12px 12px;color:#113b41;background:#def0e6e8;text-shadow:none}
-#chatForm{display:flex;gap:8px;padding:10px 13px 2px}
-#say{flex:1;min-width:0;padding:9px 12px;color:#143542;border-radius:14px;background:#f7fbf5;border:1px solid #fdfbee4f;font-size:16px}
-#chatForm button{background:#e6cd98;color:#393524;border-radius:14px;padding:0 15px}
+/* Only history scrolls. The channel grows with the conversation up to
+   a few visible rows, so a single reply never opens a large empty sheet. */
+#chatBox{
+ --chat-size:13px;--chat-cap:clamp(96px,26dvh,178px);
+ z-index:11;left:var(--l);bottom:var(--b);display:flex;flex-flow:column;overflow:hidden;
+ width:min(302px,100vw - var(--l) - var(--r));max-height:calc(var(--keyboard,100dvh) - 12px);
+ translate:0 calc(-1 * var(--shift,0px));font-size:var(--chat-size);
+ border:1px solid #e0f0ff38;border-radius:14px;box-shadow:0 4px 16px #00172235;
+ background:linear-gradient(138deg,#112b44e8,#0c1e34df)
+}
+.chat-head{
+ display:flex;align-items:center;flex:none;gap:6px;height:34px;
+ padding:0 1px 0 11px;border-bottom:1px solid #cee5fa21
+}
+.chat-head strong{font:600 calc(var(--chat-size) + 1px)/1.3 var(--sans);letter-spacing:.035em}
+.chat-head>[data-icon=chat]{color:#ffe0a6}
+.chat-head .ico{width:15px;height:15px}
+#chatOnline{
+ font-size:calc(var(--chat-size) - 2px);color:#c2d2dc;display:flex;
+ align-items:center;gap:4px;margin-left:3px
+}
+#chatOnline:before{content:'';width:5px;height:5px;background:#83dfbd;border-radius:50%}
+#chatBox>.chat-head .cross{
+ position:static;margin-left:auto;width:34px;height:34px;border:0;color:#e1eef9;background:none
+}
+#chatHistory{
+ flex:0 1 auto;min-height:0;max-height:var(--chat-cap);overflow:auto;padding:5px 10px;
+ overscroll-behavior:contain;touch-action:pan-y;scrollbar-width:thin;scrollbar-color:#d5e7f255 transparent
+}
+.chat-welcome{padding:1px;color:#c9d7e4;font-size:calc(var(--chat-size) - 1px);line-height:1.5}
+.say-line{
+ display:flex;position:relative;align-items:baseline;gap:7px;
+ padding:3px 31px 3px 0;line-height:1.52;text-align:left
+}
+.say-line>div{max-width:29%;flex:none;font-size:calc(var(--chat-size) - .5px)}
+.say-line>div>button{
+ display:block;max-width:100%;white-space:nowrap;text-overflow:ellipsis;overflow:hidden;
+ color:#ffdf9d;font-size:inherit;font-weight:600;line-height:1.52;padding:4px 0;margin:-4px 0
+}
+.say-line small{position:absolute;top:6px;right:0;color:#b2c6d5;font:10px/1.4 var(--sans)}
+.say-line p{
+ flex:1;min-width:0;white-space:pre-wrap;overflow-wrap:anywhere;color:#f6f9fc;
+ user-select:text;-webkit-user-select:text
+}
+.say-line.own>div{color:#a0eed2;font-weight:600}
+#chatForm{
+ display:flex;flex:none;height:35px;margin:1px 8px 3px;
+ background:#eff7ff12;border:1px solid #cad9e532;border-radius:10px
+}
+#chatForm:focus-within{border-color:#ffdf9eac}
+#say{
+ flex:1;padding:0 0 0 9px;background:transparent;border:0;outline:0;
+ font:calc(var(--chat-size) + 1px)/1.3 var(--sans);color:white;caret-color:#ffda9c
+}
+/* Safari zooms in on small input fields when the keyboard opens. */
+@supports (-webkit-touch-callout:none){#chatBox #say{font-size:16px}}
+#say::placeholder{font-size:var(--chat-size);color:#c0d0df;opacity:1}
+#chatForm button{
+ width:40px;min-height:0;padding:0;border-radius:9px;font-size:13px;
+ background:none;color:#ffdd9d;box-shadow:none
+}
+#chatBox button:focus-visible{outline:2px solid #ffdd9d;outline-offset:-2px}
 #chatForm button:disabled{opacity:.56;cursor:default}
-#chatNote{font-size:11px;padding:6px 17px 10px;color:#c8dcd7}
+#chatForm [data-icon=fly]{display:none}
+#chatForm .ico{width:18px;height:18px}
+#chatNote{flex:none;padding:0 11px 5px;color:#b2c5d3;font-size:calc(var(--chat-size) - 2px);line-height:1.45}
 #overhead{z-index:3;overflow:hidden}
 /* Base buttons scale on press. Scaling the projection would move the hit
    target away from the pointer, especially near the right edge. */
@@ -95,7 +142,6 @@
 }
 @media(max-width:620px),(pointer:coarse){
  body:has(#hud.typing) #messages>.notice:not(:last-child){display:none}
- #chatBox{width:min(330px,calc(100vw - 16px));height:min(342px,calc(var(--keyboard,100dvh) - 28px))}
  .world-status{padding:14px 16px;gap:11px}
  #page .world-status h3{font-size:24px}
  .world-status h3 span{font-size:13px}
@@ -105,27 +151,9 @@
  .person-row{gap:9px;padding:10px 2px}
  .person-row>i{width:32px;height:32px}
  .person-row em{font-size:13px}
- .login input,.report-form textarea,.share-card input,#say{font-size:16px}
+ .login input,.report-form textarea,.share-card input{font-size:16px}
  .login,.share-card{padding:20px;margin-top:12px}
 }
-@media(max-height:460px){
- #chatBox{height:calc(var(--keyboard,100dvh) - 13px);bottom:5px}
- #chatNote{padding:2px 15px 5px}
- .chat-head{padding:7px 13px}
- #chatForm{padding:3px 9px}
-}
-
-#chatBox{translate:0 calc(-1 * var(--shift,0px));max-height:calc(var(--keyboard,100dvh) - 12px)}
-@media(pointer:coarse){#chatBox #say{font-size:16px}}
-@media(pointer:coarse) and (min-height:491px){
- #chatBox{width:min(318px,100vw - var(--l) - var(--r));height:min(338px,58dvh);border-radius:16px}
- .chat-head{padding:10px 15px}
- .chat-head strong{font-size:17px}
- #chatHistory{padding:12px 14px}
- .say-line{margin-bottom:12px}
- .say-line p{font-size:13px;padding:7px 10px}
-}
-
 #campusSocial .roster-hint{margin:0 0 10px;font-size:13px;color:var(--dim)}
 #campusSocial .person-row>i{font:600 16px var(--song);color:white;text-shadow:0 1px 4px #09253288;background:linear-gradient(165deg,#09344240,#09344280),var(--avatar)}
 #campusSocial .person-row span small{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}

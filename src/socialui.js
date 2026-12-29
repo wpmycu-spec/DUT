@@ -123,7 +123,7 @@ function channelMessages(){
  const current=chatChannel();
  return chatHistory.filter(c=>c.channel===current)
 }
-let previewTimer=0,previewMessage=null;
+let previewTimer=0,previewMessage=null,dockMessages=null;
 function renderChatDock(){
  const dock=dom('chatDock');
  if(!dock)return;
@@ -131,18 +131,29 @@ function renderChatDock(){
  if(dock.hidden||nowChatting||!profile.chatBanners){
   previewMessage=null;clearTimeout(previewTimer);dock.classList.remove('preview')
  }
- if(dock.hidden)return;
+ if(dock.hidden){dockMessages=null;return}
  const s=net.social();
  put('chatScope',indoor==='dorm'?'寝室频道':s.split?'第 '+s.line+' 线':'同学频道');
  put('chatVerb',s.invisible?'查看':'聊天');
- const rows=profile.chatBanners?channelMessages().slice(-3):[];
- const latest=rows.pop(),line=dom('chatLine');
+ const rows=[],line=dom('chatLine');
+ if(profile.chatBanners){
+  const channel=chatChannel();
+  for(let i=chatHistory.length-1;i>=0&&rows.length<3;i--){
+   if(chatHistory[i].channel===channel)rows.unshift(chatHistory[i])
+  }
+ }
+ const latest=rows[rows.length-1];
  if(latest!==previewMessage)dock.classList.remove('preview');
- dock.setAttribute('aria-label',dom('chatScope').textContent+' · '+dom('chatVerb').textContent);
+ const label=dom('chatScope').textContent+' · '+dom('chatVerb').textContent;
+ if(dock.ariaLabel!==label)dock.setAttribute('aria-label',label);
+ line.hidden=!latest;
+ // Roster and movement updates refresh this dock too. Keep the same
+ // text nodes (and live-region announcements) until a message changes.
+ if(rows.length===dockMessages?.length&&rows.every((c,i)=>c===dockMessages[i]))return;
+ dockMessages=rows;
  const rowClass=c=>c?.own?'chat-summary own':'chat-summary';
  const summary=c=>'<b>'+esc(c.own?'我':c.name)+'</b><span>'+esc(c.text)+'</span>';
- dom('chatRecent').innerHTML=rows.map(c=>'<span class="'+rowClass(c)+'">'+summary(c)+'</span>').join('');
- line.hidden=!latest;
+ dom('chatRecent').innerHTML=rows.slice(0,-1).map(c=>'<span class="'+rowClass(c)+'">'+summary(c)+'</span>').join('');
  line.className=rowClass(latest);
  line.innerHTML=latest?summary(latest):''
 }
@@ -174,7 +185,7 @@ function showChatLog(snap=false,added=null){
  if(added&&a.firstElementChild?.classList.contains('say-line')){
   if(a.childElementCount>=history.length)a.firstElementChild.remove();
   a.insertAdjacentHTML('beforeend',row(added))
- }else a.innerHTML=history.map(row).join('')||'<p class="chat-welcome">和同学聊聊吧。聊天记录只在本次连接里显示。</p>';
+ }else a.innerHTML=history.map(row).join('')||'<p class="chat-welcome">聊天记录仅在本次连接期间保留。</p>';
  a.scrollTop=(snap||end)?a.scrollHeight:old;
 }
 function hideChat(){
@@ -185,9 +196,15 @@ function hideChat(){
 function fitChatInput(){
  if(!nowChatting)return;
  const vv=window.visualViewport||{height:innerHeight,offsetTop:0},box=dom('chatBox');
- dom('hud').classList.toggle('chat-keyboard',vv.height<390&&innerHeight-vv.height>48);
- box.style.setProperty('--keyboard',Math.floor(vv.height)+'px');
- box.style.setProperty('--shift',max(0,round(document.body.clientHeight-vv.height-vv.offsetTop))+'px');
+ const height=floor(vv.height),full=document.body.clientHeight;
+ const log=dom('chatHistory'),resize=box.style.getPropertyValue('--keyboard')!==height+'px';
+ // Keep following the latest reply as the keyboard opens. Do not jump to
+ // the bottom when someone is scrolling back through older messages.
+ const follow=resize&&log.scrollHeight-log.scrollTop-log.clientHeight<32;
+ dom('hud').classList.toggle('chat-keyboard',height<280||max(innerHeight,full)-height>48);
+ if(resize)box.style.setProperty('--keyboard',height+'px');
+ box.style.setProperty('--shift',max(0,round(full-vv.height-vv.offsetTop))+'px');
+ if(follow)log.scrollTop=log.scrollHeight
 }
 function chatAllowed(){
  return activeScene==='walk'&&!creator&&(!mode||mode.kind==='dorm'&&mode.spot);
@@ -554,6 +571,7 @@ function drawDistantPlayers(area,live,w,h,placed,refresh,s,blocked){
   markerObstacles=['hudHeader','utilityActions','dayGuide','minimap','tutorial','objective',
     'chatDock','chatBox','actionbar','quickMenu','joystick','touchExtra','travel','interact'].map(dom)
    .filter(el=>el&&!el.hidden).map(el=>el.getBoundingClientRect()).filter(r=>r.width&&r.height);
+  if(touched&&dom('chatDock')?.classList.contains('preview'))markerObstacles.push(dom('chatLine').getBoundingClientRect())
  }
  const occupied=[];
  function available(x,y){

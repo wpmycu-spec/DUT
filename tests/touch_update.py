@@ -81,11 +81,49 @@ def gestures(t):
     assert t.js("held('Space')")
     t.event('touchEnd', [])
     assert not t.js("held('Space')")
+    t.run("""window.cancelled=0;
+        window.countCancel=()=>window.cancelled++;
+        document.addEventListener('pointercancel',countCancel,true)""")
     t.event('touchStart', [middle('#joystick'), a, (x, y)])
+    t.wait("held('Space') && !!dragging && stick.pointer!==null")
     t.event('touchCancel', [])
+    # Dispatch through the compositor may return before Blink receives
+    # all three events. Check the state as soon as those events arrive.
+    t.wait('cancelled===3')
     assert t.js("!held('Space') && !dragging && stick.pointer===null")
+    t.run("document.removeEventListener('pointercancel',countCancel,true)")
     t.act('bike', root='#actionbar')
     print('PASS stable controls, camera handoff, tap intent, braking and pointer cancellation')
+
+
+def conversation(t):
+    # One-line replies should not reserve the same area as a full log.
+    page = t.page
+    t.run("""chatHistory.length=0;renderChatDock();
+          receiveMessage({id:'test',name:'小夏',text:'下课啦，凌水湖见！'})""")
+    t.tap('#chatDock')
+    x,y,w,h=t.box('#chatBox')
+    assert 210<=w<=250 and 100<=h<=141, (x,y,w,h)
+    assert page.evaluate("""()=>{
+       const entry=document.querySelector('.say-line p');
+       return parseFloat(getComputedStyle(entry).fontSize)<=12.5 &&
+         parseFloat(getComputedStyle(chatHeading).fontSize)<=14 &&
+         entry.clientHeight<22 && chatBox.scrollWidth<=chatBox.clientWidth &&
+         document.querySelector('#chatForm button svg').clientWidth>=16;
+    }""")
+    # An unbroken message, a long name and emoji should wrap inside the log.
+    t.run("""for(let i=0;i<8;i++)receiveMessage({
+          id:'test',name:'住在西山的同学',text:'🌊'+String(i).repeat(110)+'🌅',own:i%2===1})""")
+    assert page.evaluate("""()=>{
+       const area=chatBox.getBoundingClientRect(),log=chatHistory;
+       return area.height<=204 && log.scrollHeight>log.clientHeight*2 &&
+          log.scrollWidth<=log.clientWidth+1 && chatBox.scrollHeight<=chatBox.clientHeight+1 &&
+          log.scrollHeight-log.scrollTop-log.clientHeight<2;
+    }""")
+    t.tap('#chatBox .cross')
+    assert not t.js('nowChatting')
+    t.run('chatHistory.length=0;renderChatDock()')
+    print('PASS compact chat with one reply, long names, wrapping, emoji and auto-scroll')
 
 
 def layouts(t):
@@ -99,9 +137,18 @@ def layouts(t):
               guideBrief('welcome',true);showLandmark('大连理工大学','凌水校区 · 西南门');
               receiveMessage({id:'test',name:'同学',text:'去凌水湖拍雪景吗？'})""")
         assert page.evaluate("""()=>{
-            const a=landmark.querySelector('strong').getBoundingClientRect(),b=chatDock.getBoundingClientRect();
-            return a.width && b.width && (a.right<=b.left || a.bottom<=b.top || a.top>=b.bottom);
+            const notes=[landmark.querySelector('strong'),landmark.querySelector('small'),tutorial];
+            return notes.every(el=>[chatDock,chatLine].every(other=>{
+                const a=el.getBoundingClientRect(),b=other.getBoundingClientRect();
+                return a.width && b.width && (a.right<=b.left || b.right<=a.left || a.bottom<=b.top || a.top>=b.bottom);
+            }));
         }"""), w
+        # A roster refresh should not rebuild or re-announce old messages.
+        assert t.js("""(()=>{
+           const last=dom('chatLine').firstChild;
+           for(let i=0;i<5;i++){window.total++;updateHUD(true)}
+           return last&&last===dom('chatLine').firstChild
+        })()""")
         t.run("""dom('tutorial').hidden=dom('landmark').hidden=true;
               startRoute(stop('bo'));routeUpdate();startFieldTest();tickTest(1,60)""")
         for stage in ('timer', 'report'):
@@ -109,13 +156,18 @@ def layouts(t):
                 t.run('fieldRun.durations=[10,10,10];fieldRun.elapsed=3000;finishFieldTest()')
             assert page.locator('#paceReport').is_visible()
             t.snap(f'{w}-{stage}', '#hud')
-        t.run("dom('paceReport').hidden=true;openChat()")
+        t.run("""dom('paceReport').hidden=true;
+              for(let i=0;i<6;i++)receiveMessage({id:'test',name:'同学',text:'在主楼前见！'+i});
+              openChat()""")
         assert page.locator('#weather').is_visible()
+        at_end = 'chatHistory.scrollHeight-chatHistory.clientHeight-chatHistory.scrollTop<=1'
+        assert page.evaluate(at_end)
         keyboard_top = round(h*.54)
         page.evaluate("""height=>{
            Object.defineProperty(visualViewport,'height',{configurable:true,value:height});
            visualViewport.dispatchEvent(new Event('resize'))
         }""", keyboard_top)
+        assert page.evaluate(at_end)
         for selector in ('#chatBox .cross', '#say', '#chatForm button', '#chatNote'):
             x, y, dx, dy = t.box(selector)
             assert dx > 0 and dy > 0 and insets[3]-1 <= x and x+dx <= w-insets[1]+1, (w, selector)
@@ -126,10 +178,61 @@ def layouts(t):
             }"""), (w, selector)
         page.evaluate("""()=>{delete visualViewport.height;visualViewport.dispatchEvent(new Event('resize'))}""")
         assert page.locator('#weather').is_visible()
+        # Preserve the reader's place when the keyboard opens while they
+        # are looking at older messages. The visual viewport can pan too.
+        page.evaluate("""h=>{
+            chatHistory.scrollTop=0;
+            Object.defineProperties(visualViewport,{
+              height:{configurable:true,value:h},offsetTop:{configurable:true,value:12}
+            });
+            visualViewport.dispatchEvent(new Event('resize'))
+        }""", keyboard_top)
+        assert page.evaluate('chatHistory.scrollTop===0')
+        assert page.locator('#say').evaluate("""el=>{
+           const r=el.getBoundingClientRect(),v=visualViewport;
+           return r.top>=v.offsetTop && r.bottom<=v.height+v.offsetTop
+        }""")
+        page.evaluate("""()=>{
+           delete visualViewport.height;delete visualViewport.offsetTop;
+           visualViewport.dispatchEvent(new Event('resize'))
+        }""")
         t.run('hideChat()')
         t.snap(f'{w}-keyboard-dismissed', '#hud')
     assert not t.failed, t.failed
     print('PASS welcome, field timer, route, chat, keyboard and safe insets on four screens')
+
+
+def short_landscape(t):
+    page=t.page
+    for w,h,b in [(667,269,0),(568,232,0),(740,232,21),(844,390,21)]:
+        page.set_viewport_size(dict(width=w,height=h))
+        page.evaluate("""bottom=>document.documentElement.style.setProperty('--test-bottom',bottom+'px')""", b)
+        if h==390:
+            page.evaluate("""()=>{
+              Object.defineProperty(visualViewport,'height',{configurable:true,value:232});
+              visualViewport.dispatchEvent(new Event('resize'))
+            }""")
+        t.run("clearRoute();profile.statsView=false;dom('landmark').hidden=dom('tutorial').hidden=true")
+        for left in ('false','true'):
+            for flight in ('true','false'):
+                t.run(f"profile.boolLeft={left};walker.fly={flight};updateHUD(true);paintMini()")
+                t.run("receiveMessage({id:'test',name:'同学',text:'凌水湖旁边见'})")
+                t.snap(f'{w}-{h}-{left}-{flight}')
+                assert page.evaluate("""()=>{
+                   const dock=chatDock.getBoundingClientRect(),map=minimap.getBoundingClientRect();
+                   const bank=document.getElementById('touchExtra').getBoundingClientRect();
+                   const pad=joystick.getBoundingClientRect();
+                   return dock.top>=map.bottom+3 && dock.bottom<=Math.min(bank.top,pad.top) &&
+                      dock.width>=44 && pad.width>=74 && Math.max(bank.bottom,pad.bottom)<visualViewport.height;
+                }"""), (w,h,left,flight)
+        t.tap('#quickMenu')
+        assert page.evaluate("actionbar.scrollHeight<=actionbar.clientHeight+1")
+        t.tap('#quickMenu')
+        if h==390:
+            page.evaluate("""()=>{delete visualViewport.height;visualViewport.dispatchEvent(new Event('resize'))}""")
+            assert page.evaluate('joystick.getBoundingClientRect().bottom>340')
+    assert not t.failed, t.failed
+    print('PASS short landscape browser bars, left and right hands, flight, chat and menu')
 
 
 def main():
@@ -159,7 +262,9 @@ def main():
                    dom('tutorial').hidden=dom('landmark').hidden=true;
                    dom('messages').replaceChildren();updateHUD(true)""")
             gestures(t)
+            conversation(t)
             layouts(t)
+            short_landscape(t)
             assert not errors, errors
         finally:
             browser.close()

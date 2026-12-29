@@ -209,9 +209,9 @@
  <span id="chatLine" class="chat-summary" hidden></span>
 </button>
 <section id="chatBox" aria-labelledby="chatHeading" hidden>
- <div class="chat-head"><strong id="chatHeading">同学频道</strong><span id="chatOnline"></span><button class="cross" data-act="chatClose" aria-label="收起聊天" title="收起聊天" data-icon="x"></button></div>
+ <div class="chat-head"><span data-icon="chat"></span><strong id="chatHeading">同学频道</strong><span id="chatOnline"></span><button class="cross" data-act="chatClose" aria-label="收起聊天" title="收起聊天" data-icon="x"></button></div>
  <div id="chatHistory" role="log" aria-live="polite"></div>
- <form id="chatForm"><input id="say" autocomplete="off" maxlength="240" aria-label="聊天消息" placeholder="和同学打个招呼…"><button class="primary small">发送</button></form>
+ <form id="chatForm"><input id="say" autocomplete="off" enterkeyhint="send" maxlength="240" aria-label="聊天消息" placeholder="和同学打个招呼…"><button class="primary small" type="submit" aria-label="发送" title="发送"><span>发送</span><span data-icon="fly"></span></button></form>
  <div id="chatNote"></div>
 </section>
 <div id="panel" role="dialog" aria-modal="true" aria-label="校园手册" hidden>
