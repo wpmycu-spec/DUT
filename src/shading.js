@@ -53,6 +53,7 @@ for(let k of ['uSeason','uNight','uEvening','uIndoor','uPhoto','uReflection','uL
 reg('uSurface',null);reg('uAO',null);reg('uStreet',null);reg('uOcc',null);reg('uLeaves',null);
 reg('uMapSize',new T.Vector4(-1500,-1360,2560,2200));
 reg('uShadowPitch',new T.Vector2(.1,.0017));reg('uSunMap',null);reg('uSunMatrix',mat4());reg('uTap',1/2048);
+reg('uShadowBasis',new T.Matrix3());
 reg('uMirrorMap',null);reg('uMirrorMatrix',mat4());reg('uMirrorOn',0);
 reg('uFineLight',0);reg('uBlueHour',0);
 reg('uPavilionRoof',new T.Vector4(0,0,0,0));reg('uPavilionAxis',new T.Vector2(1,0));
@@ -318,6 +319,7 @@ uniform float uFineLight,uBlueHour;
 #endif
 uniform vec3 uDirect,uAmbient,uGround,uZenith,uHaze,uHorizon,uSun;
 uniform mat4 uSunMatrix;
+uniform mat3 uShadowBasis;
 uniform vec4 uMapSize;
 uniform vec2 uShadowPitch;
 float hash12(vec2 p){vec3 a=fract(vec3(p.xyx)*vec3(0.1031,0.11369,0.13787));a+=dot(a,a.yzx+19.19);return fract((a.x+a.y)*a.z);}
@@ -401,16 +403,17 @@ float filteredShadow(vec2 uv,float z,vec2 slope){
 float directShadow(vec3 p,vec3 n){
  if(uShadowOn<.5||uIndoor>.5)return 1.;
  float spacing=uShadowPitch.x;
- float ca=dot(n,uSun);
+ // The sun moves every frame, its depth grid does not. Transform the
+ // normal with the actual light camera that wrote the current map.
+ vec3 receiver=uShadowBasis*n;
+ float ca=receiver.z;
  float incidence=max(.001,abs(ca));
  float offset=min(.045,spacing*(.09+.31*(1.-incidence)));
  vec3 v=(uSunMatrix*vec4(p+n*offset,1.)).xyz*.5+.5;
  float border=max(abs(v.x-.5),abs(v.y-.5))*2.;
  if(border>.998||v.z>1.0||v.z<0.)return 1.;
- vec3 tangent=normalize(vec3(uSun.z,0.,-uSun.x));
- vec3 up=cross(uSun,tangent);
  float dz=spacing*uShadowPitch.y;
- vec2 slope=vec2(dot(tangent,n),dot(up,n))*sign(ca)*dz/max(incidence,.21);
+ vec2 slope=receiver.xy*(sign(ca)*dz/max(incidence,.21));
  float depth=v.z-.009*uShadowPitch.y-dz*(.114+.32*(1.-incidence));
  float res=uLow>.5||uReflection>.5?shTap(v.xy,depth,slope):filteredShadow(v.xy,depth,slope);
  return mix(res,1.,smoothstep(.80,1.,border));
@@ -564,10 +567,13 @@ float cloudAlpha(float coverage,float y){
  float alpha=smoothstep(.056,.924,coverage)*(.49+.51*coverage);
  return alpha*mix(uFlow.w,1.,.43*coverage)*mix(smoothstep(.098,.273,y),.91*smoothstep(.022,.144,y),uBlueHour);
 }
+// In blue hour the cloud deck reaches much lower. Start at zero opacity
+// on both presets so the horizon cannot cut a hard line across a pane.
+bool reflectedClouds(float y){return y>(snowDusk()?.022:.098);}
 vec3 skyReturn(vec3 ray){
  float ds=max(.0,dot(uSun,ray));
  vec3 c=skyLight(ray);
- if(ray.y>.084&&uLow<.5&&uReflection<.5){
+ if(reflectedClouds(ray.y)&&uLow<.5&&uReflection<.5){
   vec3 depth=texture2D(uCloud,.5+.5*skyUV(ray),1.88).rgb;
   c=mix(c,cloudColor(depth,ds,ray.y),cloudAlpha(depth.g,ray.y)*.89);
  }
@@ -2330,6 +2336,7 @@ function refreshShadow(pos,force=false){
  sunCam.position.copy(aim).addScaledVector(uniforms.uSun.value,span+195);
  sunCam.left=-span;sunCam.right=span;sunCam.bottom=-span;sunCam.top=span;sunCam.far=2*span+390;
  sunCam.lookAt(aim);sunCam.updateProjectionMatrix();sunCam.updateMatrixWorld();
+ uniforms.uShadowBasis.value.setFromMatrix4(sunCam.matrixWorldInverse);
  const projection=uniforms.uSunMatrix.value;
  projection.multiplyMatrices(sunCam.projectionMatrix,sunCam.matrixWorldInverse);
  // Pin the depth grid to the landscape. Crossing a tile boundary while
