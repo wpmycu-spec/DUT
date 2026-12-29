@@ -333,7 +333,7 @@ function* assembleTeaching(B){
   // Open centre and slotted edge panels over the exposed soil. Fit each
   // side individually to the slope down towards the crossing. The six
   // regular First Hall tree pits already have curbs in academic.js.
-  function hallGrate(f,x,z,side=.969){
+  function hallGrate(f,x,z,side=.969,ribs=10){
     closeDetail(()=>{
       const panel=f.frame(x,z,0,f.g(x,z));
       for(let j=0;j<4;j++){
@@ -347,9 +347,10 @@ function* assembleTeaching(B){
           b.face([at(-v,v,.047),at(-w,w,.047),at(w,w,.047),at(v,v,.047)],frame,'metal');
           b.face([at(-v,v,.011),at(-v,v,.047),at(v,v,.047),at(v,v,.011)],'#45494a','metal');
         }
-        for(let i=-10;i<=10;i++){
-          const u=i/11*inner;
-          strip(u-.015,u+.015,inner+.046,side-.053,.043,i%4?'#575b5a':'#78776e');
+        const halfBar=.015*11/(ribs+1);
+        for(let i=-ribs;i<=ribs;i++){
+          const u=i/(ribs+1)*inner;
+          strip(u-halfBar,u+halfBar,inner+.046,side-.053,.043,i%4?'#575b5a':'#78776e');
         }
         for(const s of signs){
           const u=s*(side-.106);
@@ -454,6 +455,133 @@ function* assembleTeaching(B){
     });
   }
 
+  // Mitred ends on the two offset tree wells and the beds flanking the
+  // entrance. The six regular wells have their own edges in academic.js.
+  function firstHallEdging(f,x,z,w,d,h){
+    const centre=f.frame(x,z);
+    for(let i=0;i<4;i++){
+      const b=centre.frame(0,0,i*PI/2),r=(i%2?d:w)/2,t=(i%2?w:d)/2;
+      const v=(x,z,y)=>[x,b.g(x,z)+y,z],inner=t-.134;
+      const n=Math.round(2*r/1.07);
+      for(let k=0;k<n;k++){
+        const u=-r+2*r*k/n,end=-r+2*r*(k+1)/n;
+        const a=v(u,t,h),c=v(end,t,h);
+        const top=[a,c,v(k===n-1?end-.134:end,inner,h),v(k?u:u+.134,inner,h)];
+        polygonFace(top.map(p=>b.wp(p)),(k+i)%3?'#c7c3b6':'#b8b3a4','ashlar',
+          [[0,0],[1,0],[1,1],[0,1]]);
+        b.face([v(u,t,-.044),v(end,t,-.044),c,a],'#928d80','granite');
+      }
+      b.face([v(-r+.134,inner,h),v(r-.134,inner,h),v(r-.134,inner,-.044),
+        v(-r+.134,inner,-.044)],'#746e63','granite');
+    }
+  }
+
+  function firstHallBed(f,side,z,treeZ){
+    const x=side*10.19,bed=f.frame(x,z,0,f.g(x,z));
+    court(f,x,z,3.93,3.14,'pinebed');
+    firstHallEdging(f,x,z,3.97,3.18,.157);
+    // Retain courtHedge's one colour draw and 4 x 3 height draws. Lower
+    // the outer shoulders and let the dark soil show beneath the pine.
+    const green=pick(['#436038','#496336','#516c3e','#4c6741','#426339']);
+    for(let i=0;i<4;i++)for(let j=0;j<3;j++){
+      const y=.376+.079*rand()-((i===3||j!==1)?.056:0);
+      if(i===3&&j===1)continue;
+      const u=(i-1.5)*.796+.093*Math.sin(j*4+i);
+      const colour=i===0&&j===1?'#3e5a35':(i+2*j)%4?green:'#577641';
+      courtClump(bed,side*u,y,(j-1)*.857+.094*Math.sin(i*4),
+        .597,y+.038,.627,colour,'evergreen');
+    }
+    f.tree(side*11.398,treeZ,5.46,'pine');
+  }
+
+  // From Shangshu Road the five long stone nosings lead up to the three
+  // red doorways. The last 40 cm are the existing level forecourt. Keep
+  // the same six walkable strips, including that ground contact.
+  function firstHallSteps(a,width,landing,height){
+    const run=.4,n=5,low=a.g(0,landing+n*run),rise=(height-low)/n;
+    const half=width/2,edge=half-.36;
+    for(let i=0;i<=n;i++){
+      const y=height-i*rise,back=i?landing+(i-1)*run:0,front=landing+i*run;
+      a.step(0,(back+front)/2,width,front-back+.006,y);
+      if(i===n)break;
+      // Use a single filtered row per tread. All strips meet edge to
+      // edge, so a turn at the foot of the stairs cannot expose decals.
+      const row=2*i+1,u=i%2,v=i?row:0,endV=i?row:2,span=i?9:15;
+      const surface=[[-edge,y,back],[-edge,y,front-.098],[edge,y,front-.098],[edge,y,back]];
+      polygonFace(surface.map(p=>a.wp(p)),i?'#c1bdb1':'#d1ccc0','walkStone',
+        [[u,v],[u,endV],[u+span,endV],[u+span,v]]);
+      const band=(z,h,t,k,c,r=half)=>a.face([[-r,y+h,front+z],[-r,y+k,front+t],
+        [r,y+k,front+t],[r,y+h,front+z]],c,'granite');
+      band(-.098,0,-.079,0,'#827e73',edge);
+      band(-.079,0,-.054,0,'#c5c1b3',edge);
+      band(-.054,0,-.035,0,'#827e73',edge);
+      band(-.035,0,-.016,0,'#d9d4c6');
+      band(-.016,0,0,-.016,'#e6dfce');
+      band(0,-.016,0,-.055,'#c9c3b5');
+      band(0,-.055,0,-.066,'#78756c');
+      band(0,-.066,0,-rise,'#9f998c');
+      for(const s of signs){
+        // Flush returns let the east ramp join the top landing directly.
+        const x=s*half,z=front-.035;
+        a.face([[s*edge,y,back],[s*edge,y,z],[x,y,z],[x,y,back]],'#ada99e','granite');
+        a.face([[x,low-.05,back],[x,y,back],[x,y,front-.016],
+          [x,y-.016,front],[x,low-.05,front]],'#a9a597','granite');
+      }
+    }
+  }
+
+  // The four piers have a darker shoe at walking height. The stone
+  // returns into each doorway, including the splayed top of the plinth.
+  function firstHallPier(a,x,ped,height){
+    const p=a.frame(x,0,0,ped);
+    slab(p,0,.44,.86,.83,.573,height-ped-.16,'#e6dccc');
+    slab(p,0,.48,.91,.95,0,.519,'#918774','granite');
+    const lip=[[-.46,.527,.96],[.46,.527,.96],[.46,.527,.011],[-.46,.527,.011]];
+    const cap=[[-.43,.599,.855],[.43,.599,.855],[.43,.599,.025],[-.43,.599,.025]];
+    for(const i of [0,1,3]){
+      const k=(i+1)%4;
+      p.face([lip[i],lip[k],cap[k],cap[i]],'#b8ab96','granite');
+    }
+    p.box(0,.518,.485,.92,.019,.95,'#706655',0,'metal');
+    p.box(0,.049,.486,.938,.094,.974,'#786d5e',0,'granite');
+    closeDetail(()=>{
+      for(const y of [.614,3.099]){
+        p.box(0,y,.447,.886,.036,.858,'#c4b69e',0,'granite');
+        p.box(0,y+.026,.44,.873,.019,.85,'#f0e6d3',0,'granite');
+      }
+    });
+  }
+
+  // The return is seen edge-on from the landing. Keep the original solid
+  // backing behind the glass so it still occludes the campus beyond it.
+  // Only the stone facing is cut to form jambs and spandrels.
+  function firstHallReturn(a,x,width,height,ped,pitch,levels,colour){
+    a.box(x,height/2,.038,width,height-.16,.173,colour);
+    const b=a.frame(x,.106),half=.527,side=width*.5-half;
+    const panel=(u,w,low,high)=>slab(b,u,.0715,w,.106,low,high,colour);
+    for(const s of signs)
+      panel(s*(half+side/2),side,.08,height-.08);
+    let bottom=.08;
+    for(let k=0;k<levels;k++){
+      const y=ped+pitch*(k+.5);
+      panel(0,2*half,bottom,y-1.216);
+      bottom=y+1.216;
+      page(b,0,y,.028,2*half,2.432,'#393833','flat');
+      page(b,0,y,.043,.927,2.319,tint(),'glass');
+      page(b,0,y+.541,.081,.95,.067,'#657173','metal');
+      page(b,0,y-.307,.076,.052,1.714,'#657173','metal');
+      b.box(0,y-1.282,.15,1.26,.132,.374,stone,0,'granite');
+      if(!k)closeDetail(()=>{
+        for(const s of signs){
+          page(b,s*.478,y,.084,.052,2.37,'#657173','metal');
+          page(b,s*.05,y-.346,.093,.036,.114,'#88877b','metal');
+          b.box(s*.098,y-.329,.123,.122,.023,.041,'#b7b9af',0,'metal');
+        }
+      });
+    }
+    panel(0,2*half,bottom,height-.08);
+  }
+
   // The two old teaching halls share a rhythm of bays but have different
   // end bays, roof finishes, porticos, lecture wings and planting.
   function teachingHall(second) {
@@ -536,8 +664,6 @@ function* assembleTeaching(B){
         if(j>0) {
           wing.box(px,(ped+cap)/2,.251,pier,cap-ped,.519,second?'#e7d8bf':'#ece3d5');
           wing.box(px,ped+.083,.251,pier+.117,.211,.619,'#d2c8b9');
-          if(!second)for(let k=1;k<=8;k++)
-            page(wing,px,ped+k*1.76,.516,pier,.017,'#b5aa99');
         }
         for(let k=0;k<levels;k++) {
           const y=ped+pitch*(k+.497), trans=y+.433, w=opening-.071;
@@ -552,7 +678,20 @@ function* assembleTeaching(B){
           page(wing,x,trans,.206,w+.04,.069,'#4d5350','metal');
           page(wing,x,y-.433,.208,.047,1.697,'#444c50','metal');
           page(wing,x,y+1.226,.207,w,.083,'#3b3b37','metal');
-          wing.box(x,y-1.362,.162,opening+.173,.136,.382,sill);
+          // The pale piers already supply the joints and both ends of
+          // the sill. Fold the drip over the face of the recess, leaving
+          // the glass and the grille behind the projecting stone.
+          const left=x-(opening+.107)/2,right=2*x-left;
+          const fold=(v,z,u,t,c)=>wing.face([[left,y+v,z],[left,y+u,t],
+            [right,y+u,t],[right,y+v,z]],c,'granite');
+          fold(-1.267,.096,-1.307,.498,'#e9e2d3');
+          fold(-1.307,.498,-1.413,.498,'#d9d2bf');
+          fold(-1.413,.498,-1.413,.089,'#988e80');
+          if(!j||j===bays-1){
+            const u=j?right:left;
+            wing.face([[u,y-1.267,.096],[u,y-1.307,.498],[u,y-1.413,.498],
+              [u,y-1.413,.089]],'#d4cbb9','granite');
+          }
           const bay=side<0?bays-1-j:j;
           if(k===1&&(bay===3||bay===4||bay===11)){
             airUnit(wing,x,y-1.907,.388,bay===4?-1:1,false,.504);
@@ -565,15 +704,16 @@ function* assembleTeaching(B){
             closeDetail(()=>{
               for(const side of signs){
                 const edge=x+side*(w*.5-.026);
-                wing.box(edge,y,.192,.061,2.57,.117,'#514b47',0,'metal');
-                for(const y0 of [y-.612,y+.612])wing.box(edge,y0,.269,.108,.083,.131,'#6c6156',0,'metal');
+                page(wing,edge,y,.243,.061,2.57,'#514b47','metal');
+                for(const y0 of [y-.612,y+.612]){
+                  wing.face([[edge-.046,y0+.053,.243],[edge-.028,y0+.016,.324],
+                    [edge+.028,y0+.016,.324],[edge+.046,y0+.053,.243]],'#82776b','metal');
+                }
               }
-              page(wing,x,y-1.405,.36,opening+.089,.026,'#958d82');
+              for(let m=-2;m<=2;m++)
+                page(wing,x+m*w/5,y-.011,.313,.027,2.499,'#464849','metal');
+              for(const s of signs)page(wing,x,y+s*.612,.323,w+.116,.035,'#434747','metal');
             });
-            const pairs=2;
-            for(let m=-pairs;m<=pairs;m++)
-              page(wing,x+m*w/(2*pairs+1),y-.011,.313,.024,2.499,'#464849','metal');
-            for(const s of signs)page(wing,x,y+s*.612,.323,w+.116,.035,'#434747','metal');
           }
         }
       }
@@ -639,10 +779,14 @@ function* assembleTeaching(B){
     }
     for(const s of signs){
       const u=s*(wings+5.48)*.5;
+      if(!second){
+        firstHallReturn(a,u,wings-5.5,height,ped,pitch,levels,relief);
+        continue;
+      }
       a.box(u,height/2,.038,wings-5.5,height-.16,.173,relief);
       for(let k=0;k<levels;k++) {
         const y=ped+pitch*(k+.5);
-        casement(a,u,y,.908,2.377,.172,second?'#d4d1c6':'#657173',1);
+        casement(a,u,y,.908,2.377,.172,'#d4d1c6',1);
         a.box(u,y-1.301,.212,1.26,.151,.279,stone);
       }
       for(let k=0;k<9;k++) page(a,u,ped+1.88*k,.135,wings-5.513,.022,'#a08d7c');
@@ -651,18 +795,18 @@ function* assembleTeaching(B){
     const supportX=dx*1.5;
     for(let i=0;i<=3;i++){
       const x=(i-1.5)*dx;
-      slab(a,x,.44,.86,.83,ped,height-.16,ivoryColor());
+      if(second)slab(a,x,.44,.86,.83,ped,height-.16,'#ded6c8');
+      else firstHallPier(a,x,ped,height);
       a.box(x,height-.41,.48,.98,.332,.94,sill);
-      a.box(x,ped+.29,.48,.91,.61,.95,'#938978');
+      if(second)a.box(x,ped+.29,.48,.91,.61,.95,'#938978');
       a.block(x,.43,.88,.9);
     }
-    function ivoryColor(){return second?'#ded6c8':'#e6dccc'}
     a.box(0,ped+3.26,.11,centreW-.16,.32,.42,stone);
     // Dark red joinery at the First Hall, pale painted doors at the Second.
     // Each entrance has separate leaves, upper lights and lower raised panels.
     const timber=second?'#d8d0bc':'#8f4331',recess=second?'#9b9485':'#572d27';
     const moulding=second?'#eee7d4':'#ac5a3d',pull=second?'#75736c':'#ccaf76';
-    function bead(b,cx,cy,w,h,z,rise) {
+    function bead(b,cx,cy,w,h,z,rise,seat=.271) {
       // Keep the mitres edge to edge. The bevel catches side light on
       // the walk up the ramp without adding a second coplanar panel.
       const corners=[[-1,-1],[1,-1],[1,1],[-1,1]];
@@ -671,7 +815,7 @@ function* assembleTeaching(B){
         const next=(i+1)%4;
         b.face([edge(i,0),edge(next,0),edge(next,.04),edge(i,.04)],moulding,'wood');
         if(rise<0){
-          const foot=i=>[cx+corners[i][0]*w/2,cy+corners[i][1]*h/2,.271];
+          const foot=i=>[cx+corners[i][0]*w/2,cy+corners[i][1]*h/2,seat];
           b.face([foot(i),foot(next),edge(next,0),edge(i,0)],timber,'wood');
         }
       }
@@ -684,20 +828,31 @@ function* assembleTeaching(B){
         b.box(cx,ped+1.187,.23,leaf,2.359,.084,timber,0,'wood');
         page(b,cx,ped+1.492,.28,leaf-.213,1.526,recess,'wood');
         doorGlass(b,cx,ped+1.492,.291,leaf-.289,1.424,ped);
-        if(second){
-          bead(b,cx,ped+1.492,leaf-.206,1.511,.322,-.03);
-          b.box(cx,ped+1.492,.298,.047,1.46,.046,timber,0,'wood');
-          b.box(cx,ped+1.795,.3,leaf-.25,.043,.056,timber,0,'wood');
-        }else{
-          page(b,cx,ped+1.492,.302,.047,1.476,timber,'wood');
-          page(b,cx,ped+1.795,.311,leaf-.26,.043,timber,'wood');
-        }
+        if(second)bead(b,cx,ped+1.492,leaf-.206,1.511,.322,-.03);
+        else closeDetail(()=>{
+          bead(b,cx,ped+1.492,leaf-.208,1.504,.321,-.03);
+          // Fold the upper light into the jamb and give the meeting
+          // stiles a fine shadow line beside the brass backplates.
+          bead(b,cx,ped+2.694,leaf-.03,.515,.259,-.033,.205);
+          b.box(s*.031,ped+1.199,.283,.025,2.341,.032,recess,0,'wood');
+          b.box(cx,ped+.659,.288,leaf-.274,.036,.048,moulding,0,'wood');
+          for(const v of [.801,1.496]){
+            page(b,s*.093,ped+v,.291,.019,.019,'#715538','metal');
+          }
+          if(s>0){
+            page(b,.093,ped+.654,.282,.059,.09,pull,'metal');
+            page(b,.093,ped+.656,.289,.012,.031,'#44352d','flat');
+          }
+        });
+        b.box(cx,ped+1.492,.298,.047,1.46,.046,timber,0,'wood');
+        b.box(cx,ped+1.795,.3,leaf-.25,.043,.056,timber,0,'wood');
         page(b,cx,ped+.364,.284,leaf-.207,.474,recess,'wood');
         if(second)bead(b,cx,ped+.364,leaf-.258,.402,.285,.018);
-        else page(b,cx,ped+.364,.292,leaf-.261,.409,moulding,'wood');
+        else closeDetail(()=>bead(b,cx,ped+.364,leaf-.257,.402,.285,.018));
         page(b,cx,ped+.364,.303,leaf-.337,.322,timber,'wood');
         doorGlass(b,cx,ped+2.694,.226,leaf-.073,.455,ped);
-        page(b,cx,ped+2.694,.239,.046,.458,recess,'wood');
+        if(second)page(b,cx,ped+2.694,.239,.046,.458,recess,'wood');
+        else b.box(cx,ped+2.694,.24,.046,.458,.038,timber,0,'wood');
         b.box(s*(w/2-.028),ped+1.507,.236,.093,3.014,.198,recess,0,'wood');
         for(const v of [.341,1.97])page(b,s*(w/2-.083),ped+v,.324,.046,.118,pull,'metal');
         for(const v of [.891,1.36])b.box(s*.091,ped+v,.31,.042,.054,.141,pull,0,'metal');
@@ -715,6 +870,15 @@ function* assembleTeaching(B){
     }
     a.box(0,ped+3.46,.64,centreW+1.3,.19,1.44,relief);
     a.box(0,ped+3.571,.64,centreW+1.366,.067,1.519,'#69655f',0,'metal');
+    if(!second)closeDetail(()=>{
+      // Drip edge on the soffit, and a recessed lintel above each fanlight.
+      a.box(0,ped+3.353,1.322,centreW+1.303,.04,.086,'#827567',0,'metal');
+      a.box(0,ped+3.394,1.369,centreW+1.303,.043,.035,'#e1d0b9',0,'granite');
+      for(const j of [-1,0,1]){
+        a.box(j*dx,ped+3.002,.444,dx-.88,.039,.192,'#54463e',0,'wood');
+        a.box(j*dx,ped+3.113,.409,dx-.852,.048,.33,'#a4927d',0,'granite');
+      }
+    });
     for(const s of signs){
       const x=s*(supportX+.046);
       a.box(x,ped+2.334,.918,.201,.602,.134,'#66584d',0,'metal');
@@ -734,7 +898,8 @@ function* assembleTeaching(B){
       }
     }
     const widthSteps=second?13.25:14.56,landing=second?2.97:2.62;
-    approach(a,widthSteps,landing,ped,5,.4,false,true);
+    if(second)approach(a,widthSteps,landing,ped,5,.4,false,true);
+    else firstHallSteps(a,widthSteps,landing,ped);
     // Keep the east-west footway fully open. The ramp follows the
     // building and meets a level turning area beside the top landing.
     const ramp=a.frame(widthSteps*.5,landing*.5+.118,PI*.5);
@@ -779,16 +944,32 @@ function* assembleTeaching(B){
       court(f,s*(offset+walkWidth/2-.025),(start+end)/2,walkWidth,end-start,'pinkwalk');
       f.path([[s*offset,8.72],[s*offset,second?end-.15:length-.67]],.382,'curb');
       if(second)hallCurb(f,s,offset);
+      else{
+        // Paint into the sloping walk, with one stretcher band on the
+        // parking side and a return where students turn to the steps.
+        for(const u of [.416,3.619])
+          court(f,s*(offset+u),20.81,.339,20.984,'rose');
+        court(f,s*(offset+4.014),10.491,7.661,.417,'rose');
+        court(f,s*(offset+4.014),10.827,7.661,.237,'curb');
+      }
       for(let i=1;i<4;i++) {
         const x=s*(offset+1.981),z=10.535+i*(second?5.39:6.115);
         court(f,x,z,2.16,2.28,'lawn');
         f.tree(x,z,(second?11.9:12.82)+1.245*Math.sin(i*7.4),i===2?'poplar':'decid');
         if(second)trunkFoot(f,x,z,.641);
-        hallGrate(f,x,z);
+        // Use fewer, wider ribs along the long oblique view past the cars.
+        hallGrate(f,x,z,.969,second?10:6);
       }
     }
     court(f,0,5.11,second?31:37,10.35,'paving');
     for(const s of signs) court(f,s*(width*.25+6.045),8.3,width*.5-4.09,3.74,'path');
+    if(!second){
+      // Connect the two brick walks across the flat apron. Keep the
+      // concrete strip under the bollards separate from the asphalt.
+      court(f,-1.05,10.121,24.53,.326,'curb');
+      court(f,0,6.764,14.56,.41,'curb');
+      for(const s of signs) court(f,s*7.104,8.256,.352,3.404,'curb');
+    }
     court(f,0,-back-2.3,22,4,'paving');
     f.path([[0,-back-2.4],[0,second?-49:-48]],3.6,'path');
     f.clear(0,length*.5,21.8,length+1);
@@ -814,7 +995,8 @@ function* assembleTeaching(B){
           const narrow=second&&s<0,cx=narrow?-16.61:s*u;
           court(f,cx,tz,narrow?1.71:2.16,2.28,'lawn');
           trunkFoot(f,s*u,tz,narrow?.486:.718);
-          if(!narrow)hallGrate(f,cx,tz);
+          if(!second)firstHallEdging(f,cx,tz,2.208,2.33,.079);
+          if(!narrow)hallGrate(f,cx,tz,.969,second?10:6);
         }else if(second&&s<0&&tx===22){
           court(f,-u,tz,2.16,2.28,'lawn');
           trunkFoot(f,-u,tz,.611);
@@ -832,10 +1014,7 @@ function* assembleTeaching(B){
       f.clear(s*9.3,4.4,7.2,9.3);
       const bedZ=s>0?5.647:3.216,treeZ=s>0?5.659:3.178;
       if(second)hallBed(f,s,bedZ,treeZ);
-      else{
-        courtHedge(f,s*10.19,bedZ,3.369,.789,2.84);
-        f.tree(s*11.398,treeZ,5.46,'pine');
-      }
+      else firstHallBed(f,s,bedZ,treeZ);
     }
     for(const s of signs) {
       if(second)f.tree(s*31.351,22.584,10.11,'magnolia');
