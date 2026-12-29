@@ -134,6 +134,14 @@ body:has(#panel:not([hidden]),#atelier:not([hidden]),#starCard[open],#installGui
  padding:5px 8px;gap:6px;font-size:12px;align-items:center;line-height:1.45
 }
 #hud.isTouch #tutorial button{min-height:36px;padding:0 6px}
+#hud.isTouch #arrivalHints>div{padding-left:9px;font-size:12px;letter-spacing:0}
+#hud.isTouch #mapHint{padding-right:9px}
+#hud.isTouch #skipHints{width:40px;height:40px}
+/* Keep the two choices clear of both arrows on compact landscapes. */
+@container campus-hud (max-width:550px){
+ #hud.isTouch #arrivalHints b{display:block}
+ #hud.isTouch #arrivalHints>div{min-height:40px;line-height:1.3;text-align:center}
+}
 #hud.isTouch #landmark{top:calc(var(--t) + 109px)}
 #hud.isTouch:has(#tutorial[hidden]) #landmark{top:calc(var(--t) + 58px)}
 #hud.isTouch #dayGuide{
@@ -209,6 +217,7 @@ body.short-view #hud.isTouch:has(:is(#tutorial,#landmark,#objective):not([hidden
 #hud.isTouch.at-rest :is(#hudHeader,#dayGuide,#quickMenu,#touchExtra),
 #hud.isTouch.at-rest~#chatDock:not(.preview){opacity:.32}
 #hud.isTouch.at-rest #minimap{opacity:.6}
+#hud.isTouch.at-rest:has(#arrivalHints:not([hidden])) :is(#hudHeader,#minimap){opacity:1}
 #hud.isTouch.at-rest #joystick{opacity:.25}
 #hud.isTouch.at-rest #hudHeader:has(:focus-visible){opacity:1}
 @media(max-width:590px){
@@ -227,6 +236,9 @@ body.short-view #hud.isTouch:has(:is(#tutorial,#landmark,#objective):not([hidden
  #hud.isTouch #hudStar{width:36px}
  #hud.isTouch #utilities #hudStar .ico{width:15px}
  #hud.isTouch #tutorial{font-size:11px;gap:4px}
+}
+@container campus-hud (max-width:500px){
+ #hud.isTouch #tutorial[data-hint=welcome]>span{max-width:7em}
 }
 @media(max-height:490px){
  #hud.isTouch #landmark{top:calc(var(--t) + 101px)}

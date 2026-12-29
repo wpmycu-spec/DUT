@@ -90,6 +90,24 @@
 #tutorial{right:var(--r);bottom:var(--b);width:max-content;max-width:312px;font-size:13px;line-height:1.72;display:flex;align-items:flex-start;gap:9px;padding:11px 14px;animation:rise .28s ease both}
 #tutorial>.ico{margin-top:3px}
 #tutorial>span{white-space:pre-line}
+/* The labels leave the scene interactive. Only the close button takes taps. */
+#arrivalHints{position:absolute;inset:0;pointer-events:none}
+#hud:is(.typing,[data-menu]) #arrivalHints{display:none}
+#arrivalHints>div{
+ position:absolute;display:flex;align-items:center;width:max-content;min-height:34px;padding:0 12px;
+ background:linear-gradient(110deg,#112c48ed,#0c1c32e6);color:#f5f8fd;
+ border-radius:11px;box-shadow:inset 0 0 0 1px #ffdfa750,0 2px 7px #06122138;
+ font:500 13px/1.4 var(--sans);letter-spacing:.025em;white-space:nowrap
+}
+#arrivalHints>div:before{
+ content:"";position:absolute;top:-14px;left:var(--point);margin-left:-7px;width:14px;height:17px;
+ background:#ffe0a3;clip-path:polygon(50% 0,100% 43%,89% 52%,59% 27%,59% 100%,41% 100%,41% 27%,11% 52%,0 43%)
+}
+#arrivalHints b{font-weight:600;color:var(--lamplight)}
+#arrivalHints #weatherHint{padding-right:0}
+#skipHints{width:36px;height:36px;color:#eff5ff;border-radius:10px}
+#skipHints .ico{width:15px;height:15px}
+#skipHints:hover{background:#ffe3aa20}
 #tutorial button{white-space:nowrap;color:var(--lamplight);min-height:30px;font-size:12px;padding:0 6px;border-radius:8px}
 #interact{left:50%;bottom:calc(var(--b) + 71px);transform:translateX(-50%);text-align:center;max-width:min(620px,74vw);width:max-content}
 #hud.isRiding #interact{bottom:calc(var(--b) + 105px)}
@@ -147,6 +165,9 @@ body.reduced *{animation-duration:.001s!important;transition:none!important}
 }
 @media(min-width:661px) and (max-width:900px) and (min-height:491px){
  #hud:not(.isTouch):has(#tutorial:not([hidden])) #landmark{top:calc(var(--t) + 159px)}
+}
+@media(max-width:1170px){
+ #hud:not(.isTouch) #tutorial[data-hint=welcome]{top:calc(var(--t) + 102px)}
 }
 @media(max-width:660px),(max-height:490px){
  #hud{--map:84px}
@@ -241,6 +262,16 @@ body.reduced *{animation-duration:.001s!important;transition:none!important}
 #hud #landmark strong{position:relative}
 #hud #landmark strong:after{content:"";position:absolute;width:5px;height:5px;background:#ffe5b4;bottom:-12px;left:50%;transform:translate(-50%,-50%) rotate(45deg);box-shadow:0 1px 6px #f9cd8291}
 #hud #tutorial{font-weight:400;line-height:1.78}
+#hud:not(.isTouch) #tutorial[data-hint=welcome]{
+ display:grid;grid-template-columns:auto 1fr 1fr;align-items:start;gap:9px;
+ width:min(284px,39vw);padding:12px 14px 13px
+}
+#hud:not(.isTouch) #tutorial[data-hint=welcome]>span{grid-column:2/4}
+#hud:not(.isTouch) #tutorial[data-hint=welcome] button{min-height:36px;letter-spacing:.05em}
+#hud:not(.isTouch) #tutorial[data-hint=welcome] .try-day{grid-column:2}
+@media(max-width:660px),(max-height:490px){
+ #hud:not(.isTouch) #tutorial[data-hint=welcome]{display:none}
+}
 #hud #tutorial [data-act=lessTips]{font-weight:600;background:#ffdf9e14}
 #hud #minimap{box-shadow:0 0 0 1px #11274399,0 3px 12px #04172e55}
 #hud #minimap span{color:#fde3b6}

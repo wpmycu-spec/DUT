@@ -13,6 +13,7 @@ const held=(...ks)=>+ks.some(k=>pressed.has(k));
 function releaseMotion(){
  stick.cancelPointers?.();
  pressed.clear();dragging=null;stick.x=stick.y=0;stick.pointer=null;
+ if(walker.fly)sprintLock=false;
  const b=document.querySelector('#joystick b');if(b)b.style.transform='';
  walker.vx=walker.vz=walker.speed=0
 }
@@ -151,7 +152,7 @@ async function meetPeer(id){
  }
  count('met');toast('已到 '+q.name+' 身旁，可以一起合影了','people',undefined,id);updateHUD(true);return true
 }
-function changeTravel(key){
+function changeTravel(key,directFlight=false){
  const p=walker;
  if(mode)resetActivity();
  if(key==='angle'){
@@ -168,7 +169,8 @@ function changeTravel(key){
   else toast('已下车','bike')
  }else if(key==='fly'){
   if(!p.fly){
-   // Keep ordinary walking, footing and camera until a fresh lift input.
+   if(directFlight)return takeOff();
+   // Touch still waits for the separate up button.
    if(p.bike){p.bike=false;useCycle(null);p.vx=p.vz=p.bank=p.speed=0}
    p.flyReady=!p.flyReady;
    if(p.flyReady){p.gesture='';guideBrief('fly')}
@@ -189,14 +191,20 @@ function doGesture(name,hold=false){
  if(name)count('gestures');
  updateHUD(true)
 }
+function takeOff(){
+ const p=walker;
+ if(!p.grounded||p.fly||indoor||mode||panelKey)return;
+ if(!canTakeOff(p)){toast('上方有遮挡，请走到开阔处起飞','fly');return}
+ if(p.bike){p.bike=false;useCycle(null);p.vx=p.vz=p.bank=p.speed=0}
+ // The ascent is integrated by flyStep. A ground speed toggle never
+ // carries into the air, even when taking off in the middle of a run.
+ sprintLock=false;p.flyReady=false;p.fly=true;p.grounded=false;p.launch=0;p.gesture='';
+ count('flights');guideBrief('fly');updateHUD(true)
+}
 function hopUp(){
  const p=walker;
  if(!p.grounded||p.bike||p.fly||mode||panelKey)return;
- if(p.flyReady){
-  if(!canTakeOff(p)){toast('上方有遮挡，请走到开阔处起飞','fly');return}
-  p.flyReady=false;p.fly=true;p.grounded=false;p.launch=0;p.gesture='';
-  count('flights');updateHUD(true);return
- }
+ if(p.flyReady)return takeOff();
  p.jump=.001;p.vy=4.15;p.grounded=false;p.gesture='';soundCue('jump')
 }
 // Only for a heel caught on descent. Scan once for nearby footing, not
@@ -218,7 +226,7 @@ function hurdleLanding(p,h,top){
 }
 function travelSteps(dt){
  const p=walker;
- const run=sprintLock;
+ const run=p.fly?held('ShiftLeft','ShiftRight')||touched&&sprintLock:sprintLock;
  let u=held('KeyW','ArrowUp')-held('KeyS','ArrowDown')-stick.y;
  let v=held('KeyD')-held('KeyA')+stick.x;
  let n=max(1,hypot(u,v));u/=n;v/=n;
@@ -232,6 +240,11 @@ function travelSteps(dt){
  }
  if((u||v||air)&&p.gesture)p.gesture='';
  const speed=air?airSpeed(p,run)*(profile.flightSpeed||1):bike?ridingSpeed(p,run,u<0):indoor?(run?5.2:3.2):run?8.4:(profile.pace||5.2);
+ // Release the boost on this frame, retaining direction and normal inertia.
+ if(air&&!run){
+  const current=hypot(p.vx,p.vz);
+  if(current>speed){p.vx*=speed/current;p.vz*=speed/current}
+ }
  const brake=held('Space')&&bike,rate=brake?23.2:air?13:bike?5.8:22;
  const accel=1-exp(-dt*rate),sn=sin(p.yaw),cs=cos(p.yaw);
  const targetX=brake?0:(u*sn+v*cs)*speed,targetZ=brake?0:(v*sn-u*cs)*speed;

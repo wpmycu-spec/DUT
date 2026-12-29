@@ -1,0 +1,201 @@
+"""Keyboard takeoff, landing and sprint in an isolated Chromium session.
+
+Run python -B tests/flight_keys_browser.py. The private build keeps campus
+collision, the movement integrator and the actual document event handlers.
+Touch controls are exercised separately by phone_touch.py.
+"""
+from pathlib import Path
+from tempfile import TemporaryDirectory
+
+from session_browser import private_build, sync_playwright, view
+
+
+def exercise(page, errors):
+    keys = page.keyboard
+
+    def js(script):
+        return page.evaluate('s=>sessionEval(s)', script)
+
+    def check(condition):
+        assert not errors, errors
+        assert js("dom('fatal').hidden && (" + condition + ")"), (
+            condition, js("[panelKey,walker.x,walker.z,walker.y-walker.floor,"
+                          "walker.grounded,walker.fly,walker.bike,dom('travel').textContent]"))
+
+    def plaza():
+        js("dispatch('teleport','main');tickTest()")
+        check("!indoor && !panelKey && walker.grounded && canTakeOff(walker)")
+
+    def speed():
+        # Measure displacement after acceleration settles. Neither the HUD
+        # label nor a particular representation of the Shift state is assumed.
+        return js("""(()=>{
+            tickTest(8,50);
+            const {x,z}=walker;
+            tickTest(4,50);
+            return Math.hypot(walker.x-x,walker.z-z)/.2
+        })()""")
+
+    def takeoff():
+        keys.press('KeyF')
+        js('tickTest(22,50)')
+        check("walker.fly && !walker.grounded && Math.abs(walker.y-walker.floor-2.5)<.02")
+
+    def land():
+        keys.press('KeyF')
+        js('tickTest(2,50)')
+        check("!walker.fly && walker.grounded && Math.abs(walker.y-walker.floor)<.01 && "
+              "passable(walker.x,walker.z,.28,walker.floor) && dom('travel').hidden")
+
+    page.wait_for_function("window.gameStarted || !document.getElementById('fatal').hidden",
+                           timeout=240000)
+    check('window.gameStarted')
+    js("""Object.assign(profile,{name:'广场试飞',arrived:true,enrolled:true,audio:false,
+          still:true,quality:0,autoQuality:false});applyQuality();paintEntry()""")
+    page.locator('#fastStart').click()
+    check("activeScene==='walk' && !creator")
+    plaza()
+    flights = js('profile.flights')
+    keys.down('KeyF')
+    keys.down('KeyF')  # auto-repeat must not land immediately
+    keys.up('KeyF')
+    heights = js("""[4,4,4,10,10].map(n=>{
+        tickTest(n,50);
+        return walker.y-walker.floor
+    })""")
+    assert 0 < heights[0] < heights[1] < heights[2] < 2.5, heights
+    assert all(abs(h-2.5) < .02 for h in heights[-2:]), heights
+    check("walker.fly && !walker.grounded && !dom('travel').hidden && "
+          "dom('travel').textContent.includes('2.5')")
+    assert js('profile.flights') == flights + 1
+    land()
+
+    # This walkable lobby is part of the outdoor map. A check of the room
+    # name alone would let the player fly through the main building's roof.
+    js("placeWalker(-1.86,15.19);updateHUD(true)")
+    check("!indoor && walker.grounded && Number.isFinite(outdoorCeiling(walker.x,walker.z))")
+    keys.press('KeyF')
+    js('tickTest(22,50)')
+    check("walker.grounded && !walker.fly && Math.abs(walker.y-walker.floor)<.01")
+    assert js('profile.flights') == flights + 1
+    print('PASS one-key smooth takeoff, 2.5 m hover, landing and roof protection', flush=True)
+
+    plaza()
+    takeoff()
+    keys.down('KeyW')
+    cruise = speed()
+    assert cruise > 1, cruise
+
+    def flight_speed(fast):
+        actual = speed()
+        check('walker.fly')
+        if fast:
+            assert actual > cruise * 1.35, (actual, cruise)
+        else:
+            assert abs(actual / cruise - 1) < .10, (actual, cruise)
+
+    # Keep each pass short enough to stay on open ground above the plaza.
+    for left, right in [('ShiftLeft', 'ShiftRight'), ('ShiftRight', 'ShiftLeft')]:
+        keys.up('KeyW')
+        land()
+        plaza()
+        takeoff()
+        keys.down('KeyW')
+        keys.down(left)
+        keys.down(left)
+        flight_speed(True)
+        keys.up(left)
+        flight_speed(False)
+        keys.down(left)
+        keys.down(right)
+        keys.up(left)
+        flight_speed(True)
+        keys.up(right)
+        flight_speed(False)
+    keys.up('KeyW')
+    land()
+    print('PASS left and right Shift, release, repeat and overlapping holds', flush=True)
+
+    for interrupt in ('blur', 'map'):
+        plaza()
+        takeoff()
+        keys.down('KeyW')
+        keys.down('ShiftRight')
+        flight_speed(True)
+        if interrupt == 'blur':
+            page.evaluate("window.dispatchEvent(new Event('blur'))")
+        else:
+            keys.press('KeyM')
+            check("panelKey==='map' && walker.fly")
+            keys.press('Escape')
+            check("!panelKey && walker.fly")
+        # A lost keyup must not leave either forward motion or boost active.
+        assert speed() < .05, interrupt
+        keys.up('KeyW')
+        keys.down('KeyW')
+        flight_speed(False)
+        keys.up('ShiftRight')
+        keys.up('KeyW')
+        land()
+    print('PASS window blur and map opening clear held flight controls', flush=True)
+
+    plaza()
+    keys.down('KeyW')
+    walk = speed()
+    keys.press('ShiftLeft')
+    run = speed()
+    assert run > walk * 1.2, (walk, run)
+    check("walkerAction()==='run'")
+    keys.up('KeyW')
+    takeoff()
+    keys.down('KeyW')
+    flight_speed(False)
+    keys.down('ShiftLeft')
+    flight_speed(True)
+    keys.up('KeyW')
+    land()
+    keys.up('ShiftLeft')
+    keys.down('KeyW')
+    after = speed()
+    assert abs(after / walk - 1) < .10, (walk, after)
+    check("walkerAction()==='walk'")
+    keys.up('KeyW')
+
+    plaza()
+    keys.press('KeyB')
+    check('walker.bike')
+    keys.down('KeyW')
+    ride = speed()
+    keys.press('ShiftRight')
+    faster = speed()
+    keys.press('ShiftRight')
+    normal = speed()
+    keys.up('KeyW')
+    assert ride > 1 and faster > max(ride, normal)*1.15, (ride, faster, normal)
+    check('walker.bike')
+    print('PASS walk and bike toggle, no sprint carried into or out of flight', flush=True)
+
+
+def main():
+    with TemporaryDirectory() as tmp, sync_playwright() as pw:
+        html = Path(tmp) / 'flight.html'
+        private_build(html, False)
+        browser = view.launch(pw, 'cpu')
+        server, url = view.local_preview(html)
+        try:
+            page = browser.new_page(viewport={'width': 1152, 'height': 648})
+            errors = []
+            page.on('pageerror', lambda e: errors.append(str(e)))
+            page.on('console', lambda m: errors.append(m.text[:500]) if m.type == 'error' else None)
+            page.route('**/*', lambda r: r.continue_()
+                       if r.request.url.startswith((url, 'data:', 'blob:')) else r.abort())
+            page.goto(url, timeout=150000)
+            exercise(page, errors)
+        finally:
+            browser.close()
+            server.shutdown()
+            server.server_close()
+
+
+if __name__ == '__main__':
+    main()

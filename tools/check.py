@@ -30,7 +30,8 @@ JOBS = {
     ],
     "browser": [
         "geometry.py --cpu --all --strict", "performance.py --strict --visibility", "resources_browser.py --touch --compare",
-        "hd10_hud.py", "hd10_bikes.py", "render_stability.py", "render_stability.py --desktop",
+        "hd10_hud.py", "campus_map_browser.py", "flight_keys_browser.py", "street_flight_browser.py",
+        "hd10_bikes.py", "render_stability.py", "render_stability.py --desktop",
         "startup_browser.py", "launch_browser.py", "gate_story_browser.py", "winter_browser.py", "shader_batches.py", "sound_browser.py", "voice_browser.py", "tours_browser.py", "stability_browser.py", "landscape_browser.py", "phone_touch.py 320 568", "phone_touch.py 390 844 --safe 47 0 34 0",
         "phone_touch.py 740 360 --safe 0 44 21 44", "touch_update.py", "tabs_browser.py", "routes_browser.py --all --day", "endurance_browser.py --touch",
         "session_browser.py", "day_browser.py --touch", "letter_browser.py", "arrival_browser.py", "arrival_browser.py --full", "arrival_browser.py --interface",

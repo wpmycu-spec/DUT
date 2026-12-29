@@ -254,16 +254,11 @@ def run_browser(page, webgl, out, errors):
     snap('06-bike', frame=True)
     page.keyboard.press('b')
     js("walkingView();window.takeoff={...walker,eye:camera.position.clone(),flights:profile.flights}")
+    # F starts the same eased lift as touch, with no extra press of Space.
     page.keyboard.press('f')
-    js("tickTest(24,40)")
-    verify("""walker.flyReady&&!walker.fly&&walker.grounded&&!localAvatar().flying&&walker.third&&
-      abs(walker.y-takeoff.y)<.002&&walker.pitch===takeoff.pitch&&profile.flights===takeoff.flights&&
-      walkingView()&&camera.position.distanceTo(takeoff.eye)<.002&&dom('travel').textContent.includes('空格')""")
-    page.keyboard.press('f')
-    verify("!walker.flyReady&&!walker.fly&&dom('travel').hidden&&profile.flights===takeoff.flights")
-    page.keyboard.press('f')
-    # Even a complete key press between frames should start a gentle climb.
-    page.keyboard.press('Space')
+    verify("""walker.fly&&!walker.flyReady&&!walker.grounded&&localAvatar().flying&&walker.third&&
+      abs(walker.y-takeoff.y)<.002&&walker.pitch===takeoff.pitch&&profile.flights===takeoff.flights+1&&
+      walkingView()&&camera.position.distanceTo(takeoff.eye)<.002""")
     js("tickTest(4,50)")
     verify("walker.y>takeoff.y&&walker.y<takeoff.y+1&&!walker.grounded")
     js("tickTest(20,50);updateHUD(true)")
