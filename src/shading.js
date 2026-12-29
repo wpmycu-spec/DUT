@@ -2017,18 +2017,24 @@ async function drawSigns(checkpoint){
  const data=new Uint8Array(size*height);
  const list=new Map();
  // Store the two colours per sign independently of the glyph mask.
- const sample=makeCanvas(1).getContext('2d',{willReadFrequently:true});
+ let sample;
  const swatches=new Map([[null,[0,0,0,0]]]);
  function rgba(color){
   if(color==null)return swatches.get(null);
   if(!swatches.has(color)){
-   sample.clearRect(0,0,1,1);sample.fillStyle='#fff';
-   sample.fillStyle=typeof color==='number'?'#'+color.toString(16).padStart(6,'0'):color;
-   sample.fillRect(0,0,1,1);swatches.set(color,Array.from(sample.getImageData(0,0,1,1).data))
+   // Reuse the model palette for opaque swatches. Reserve canvas
+   // readback for CSS colours with named components or transparency.
+   if(typeof color==='number'||/^#[a-f\d]{6}$/i.test(color))swatches.set(color,[...rgb(color),255]);
+   else{
+    sample??=makeCanvas(1).getContext('2d',{willReadFrequently:true});
+    sample.clearRect(0,0,1,1);sample.fillStyle='#fff';sample.fillStyle=color;
+    sample.fillRect(0,0,1,1);swatches.set(color,Array.from(sample.getImageData(0,0,1,1).data))
+   }
   }
   return swatches.get(color)
  }
- let done=0,top=0;
+ let done=0,top=0,font='';
+ ctx.fillStyle='#fff';ctx.textAlign='center';ctx.textBaseline='middle';
  const flush=bottom=>maskRows(ctx,data,3,size,height,top,bottom-top,
   checkpoint&&(()=>checkpoint(.96*done/max(1,order.length))));
  for(const slot of order){
@@ -2039,12 +2045,12 @@ async function drawSigns(checkpoint){
    top=y-pad
   }
   if(checkpoint&&!(++done%15))await checkpoint(.96*done/order.length);
-  ctx.save();ctx.translate(x+w/2,y+h/2-top);
   const chars=Array.from(text);
-  ctx.fillStyle='#fff';ctx.textAlign='center';ctx.textBaseline='middle';
   let fs=round(min(vertical?w*.89:h*.86,vertical?h*.92/chars.length:w*.98/(chars.length*.97)));
   fs=max(6,fs);
-  ctx.font=(style==='brush'?'normal ':'bold ')+fs+'px '+(fonts[style]||fonts.sans);
+  const next=(style==='brush'?'normal ':'bold ')+fs+'px '+(fonts[style]||fonts.sans);
+  if(next!==font)ctx.font=font=next;
+  ctx.save();ctx.translate(x+w/2,y+h/2-top);
   if(style==='dut'&&typeof DUT_SEAL==='string'&&typeof Path2D!=='undefined'){
    ctx.scale(w/187.02,h/187.02);ctx.translate(-105.795,-102.166);
    ctx.fill(new Path2D(DUT_SEAL))
