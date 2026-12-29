@@ -67,6 +67,19 @@ function magnoliaMarker(f){
   if(signs.length>n)signs[n].slope=-.41/.284;
   f.sign(0,.461,.216,.863,.791,'玉兰花枝',gold,null,0,'magnolia')
 }
+// Draw the arrows as raised enamel marks. A turn around the post
+// reverses both axes, keeping the destination fixed in campus space.
+function campusGuideLabel(frame,y,z,w,title,arrow,reverse,ink,accent){
+  const flip=reverse?-1:1;
+  const dx=(arrow==='←'?-1:arrow==='→'?1:0)*flip;
+  const dy=(arrow==='↑'?1:arrow==='↓'?-1:0)*flip;
+  const x=(dx<0?-1:1)*(w/2-.231);
+  const span=Math.min(w-.681,Math.max(.79,title.length*.304));
+  frame.sign(dx<0?.111:-.111,y,z,span,.255,title,ink);
+  const pt=(u,v)=>[x+u*dx-v*dy,y+u*dy+v*dx,z];
+  frame.face([pt(-.117,-.026),pt(.013,-.026),pt(.013,.026),pt(-.117,.026)],accent,'flat');
+  frame.face([pt(.013,-.097),pt(.126,0),pt(.013,.097)],accent,'flat');
+}
 function buildAvenue(B,checkpoint){return assembleInStages(assembleAvenue(B),checkpoint)}
 function* assembleAvenue(B){
   const {abs,min,max,hypot,sin,cos,atan2,PI}=Math;
@@ -630,30 +643,31 @@ function* assembleAvenue(B){
     post.cyl(0,1.66+lift*.5,0,.046,.077,3.21+lift,metal,9,'metal');
     post.cyl(0,3.351+lift,0,.038,.11,.116,'#d3dcd8',9,'metal');
     if(atRoses){
-      for(const y of [2.646,3.522])post.box(0,y,.302,.079,.072,.608,metal,0,'metal');
-      post.box(0,3.096,.608,.087,1.154,.069,metal,0,'metal');
+      // The brackets meet the gap and the upper lip, clear of the text.
+      for(const y of [2.809,3.777])post.box(0,y,.302,.079,.031,.608,metal,0,'metal');
+      post.box(0,3.266,.632,.087,1.072,.069,metal,0,'metal');
     }
     const g=atRoses?post.frame(0,.687,0,lift):post;
-    g.box(0,3.017,0,2.725,.522,.113,'#f0f2ed',0,'metal');
-    g.box(0,3.017,.062,2.66,.464,.037,navy,0,'flat');
-    g.sign(0,3.083,.087,1.263,.292,street,'#fffffa',null,0,'sans');
-    g.sign(0,2.862,.087,1.50,.096,street==='修齐路'?'XIUQI  LU':'XIUYUAN  LU','#e8e9dd',null,0);
-    const ns=street==='修齐路';
-    const left=ns?(d===1?'南':'北'):(d===1?'东':'西');
-    const right=ns?(d===1?'北':'南'):(d===1?'西':'东');
-    g.sign(-1.128,3.024,.088,.25,.213,left,'#f2f2e8',null,0);
-    g.sign(1.128,3.024,.088,.25,.213,right,'#f2f2e8',null,0);
-    for(let i=0;i<items.length;i++) {
-      const [label,dir]=items[i],h=2.487-i*.375;
-      g.box(0,h,0,2.611,.332,.091,'#31515e',0,'metal');
-      g.sign(-.132,h,.069,1.813,.236,label,'#f4f5ef',null,0);
-      g.sign(.98,h,.069,.29,.25,dir,'#f6d574',null,0);
+    g.box(0,3.017,0,2.725,.522,.197,'#e6ebea',0,'metal');
+    for(let i=0;i<items.length;i++)
+      g.box(0,2.487-i*.375,0,2.611,.332,.175,'#31515e',0,'metal');
+    for(const reverse of [false,true]){
+      const a=reverse?g.frame(0,0,PI):g;
+      a.box(0,3.017,.095,2.66,.464,.037,navy,0,'flat');
+      a.sign(0,3.083,.127,1.263,.292,street,'#fffffa');
+      a.sign(0,2.862,.127,1.50,.096,street==='修齐路'?'XIUQI  LU':'XIUYUAN  LU','#e8e9dd');
+      for(const s of signs){
+        const name=street==='修齐路'?(a.s*s>0?'北':'南'):(a.c*s>0?'东':'西');
+        a.sign(s*1.128,3.024,.128,.25,.213,name,'#f2f2e8');
+      }
+      items.forEach(([title,arrow],i)=>campusGuideLabel(a,2.487-i*.375,.105,
+        2.611,title,arrow,reverse,'#f4f5ef','#ffe290'));
     }
   }
   guide(west,21,-1,[['彩虹桥','→'],['凌水湖','→'],['令希图书馆','←']],'修远路');
   guide(west,west.L-17.8,1,[['令希图书馆','→'],['五史堂','←']],'修远路');
   guide(middle,24,-1,[['校友交流中心','→'],['西山生活区','←']],'修远路');
-  guide(middle,middle.station(-315,-455),1,[['凌水湖','↓'],['综合教学一号楼','←']],'修远路');
+  guide(middle,middle.station(-315,-455),1,[['凌水湖','↑'],['综合教学一号楼','←']],'修远路');
   guide(middle,middle.station(-263,-455),-1,[['综合教学一号楼','→'],['彩虹桥','←']],'修远路');
   guide(middle,middle.station(-83,-462),-1,[['理工路','→'],['凌水湖','←']],'修远路');
   guide(lake,20,1,[['新北门','→'],['凌水湖','←']],'修齐路');
