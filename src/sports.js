@@ -347,6 +347,7 @@ function* assembleSports(B){
     }
     const mesh=new T.Mesh(flatGeom(p,null,null,uv,idx),wireMaterial);
     mesh.name='球场围网';mesh.renderOrder=2;
+    if(typeof firstFrame!=='undefined')firstFrame.anticipate(mesh);
     staticItem(mesh,8,false);meshRuns=[];
   }
   // Group collisions by the entire rail. Leave each gate opening clear.

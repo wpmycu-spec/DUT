@@ -198,6 +198,7 @@ function buildLife(B) {
     return batch('遮阳伞',g,36,new T.MeshLambertMaterial({side:T.DoubleSide,vertexColors:true}));
   }
   const parasol=canopy(),umbrellas=[0xd6e1e7,0x7ea4a8,0xdcb1a8,0x48556a,0xf3ecde,0xe0ab49];
+  if(typeof firstFrame!=='undefined')firstFrame.anticipate(parasol);
   const colorMap=new Map();
   function tint(hex){
     let c=colorMap.get(hex);

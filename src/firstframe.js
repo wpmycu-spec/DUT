@@ -9,19 +9,39 @@ const firstFrame=(()=>{
  // Submit only the known display-colour programs while the CPU assembles
  // the campus. No render target, texture, vertex or scene traversal is
  // needed. Check completion in separate tasks on drivers with KHR support.
- const compiling=new Set();
- let warmed=0;
+ const compiling=new Set(),walkPrograms=[];
+ let warmed=0,walkIndex=0;
+ function canWarm(){
+  return enabled&&!gl.isContextLost()&&renderer.properties&&gl.getExtension('KHR_parallel_shader_compile')
+ }
+ function submit(probe){
+  renderer.compile(probe,camera,scene);
+  const props=renderer.properties.get(probe.material);
+  // A transparent double-sided pane may have a front and a back program.
+  for(const program of props.programs?.values()||[props.currentProgram]){
+   if(program?.isReady&&!compiling.has(program)){compiling.add(program);warmed++}
+  }
+ }
+ // The first pan can reveal an entire new program (a coloured fence,
+ // instanced umbrella, or a skinned classmate). Compile just the measured
+ // variants during construction, without attaching or drawing hidden objects.
+ // The original mesh keeps Three's instancing and vertex attribute flags.
+ function anticipate(probe){
+  if(!enabled||tinyDevice||walkPrograms.some(o=>o.material===probe.material&&
+    o.type===probe.type&&!!o.isInstancedMesh===!!probe.isInstancedMesh&&!!o.instanceColor===!!probe.instanceColor))return;
+  walkPrograms.push(probe);
+  warmWalk()
+ }
+ function warmWalk(){
+  if(walkIndex>=walkPrograms.length||!canWarm())return;
+  for(;walkIndex<walkPrograms.length;walkIndex++)submit(walkPrograms[walkIndex])
+ }
  function warm(secondary){
-  if(!enabled||gl.isContextLost()||!gl.getExtension('KHR_parallel_shader_compile')||
-     !solidMat.isRawShaderMaterial||!renderer.properties)return;
+  if(!canWarm()||!solidMat.isRawShaderMaterial)return;
   if(!terrainMaterial)terrainMaterial=makeGroundMaterial(!profile.arrived||profile.season===3);
   const empty=new T.BufferGeometry();
   function schedule(mat){
-   if(!mat)return;
-   const probe=new T.Mesh(empty,mat);
-   renderer.compile(probe,camera,scene);
-   const program=renderer.properties.get(mat).currentProgram;
-   if(program?.isReady){compiling.add(program);warmed++}
+   if(mat)submit(new T.Mesh(empty,mat))
   }
   if(secondary){
    schedule(canopyMaterial);schedule(streams.children[0]?.material);
@@ -43,7 +63,7 @@ const firstFrame=(()=>{
   if(ready)callback();else welcome=callback
  }
  function reset(){
-  ++serial;ready=!enabled;busy=failed=false;pending.length=0;pendingSince=0;compiling.clear();warmed=0;
+  ++serial;ready=!enabled;busy=failed=false;pending.length=0;pendingSince=0;compiling.clear();warmed=walkIndex=0;
   reveal?.();
   dom('preparing').hidden=true
  }
@@ -187,6 +207,7 @@ const firstFrame=(()=>{
   stage('准备校园视野',2);
   await waitFrame();await yieldTask();check(id);
   if(!warmed&&finished){warm(false);warm(true)}
+  warmWalk();
   let since=performance.now();
   while(compiling.size){
    if(document.hidden)since=performance.now();
@@ -228,6 +249,6 @@ const firstFrame=(()=>{
   if(activeScene==='walk')saveProgress();
   const show=welcome;welcome=null;show?.()
  }
- return {take,reset,warm,submitted,backlog,focusChanged,whenReady,get lost(){return lost()},
+ return {take,reset,warm,anticipate,submitted,backlog,focusChanged,whenReady,get lost(){return lost()},
   get pendingEntry(){return !entered},get busy(){return busy||failed}}
 })();

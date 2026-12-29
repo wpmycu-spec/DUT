@@ -267,6 +267,8 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
   ],3));
   bead.setIndex([0,2,3,0,3,4,0,4,5,0,5,2, 1,3,2,1,4,3,1,5,4,1,2,5]);
   const empty=new T.BufferGeometry(),sections=new Map();
+  if(!staff&&!preview&&typeof firstFrame!=='undefined')
+    firstFrame.anticipate(new T.SkinnedMesh(empty,material));
   let starShape;
   const templates=new Map(),painted=new Map(),cacheColors=new Map();
   function rgb(hex){
