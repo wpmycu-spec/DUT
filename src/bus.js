@@ -241,49 +241,50 @@ function buildCampusBus(B){
 // The curved blue hood follows the welcome film. A cream and green timetable
 // quotes the order of the old route; this is an in-game commemorative service.
 function busMarker(f,index,targets){
-  const dark='#235363',blue='#368aa5',green='#2f8166',pale='#faf1d7',steel='#80979d';
-  const box=(x,y,z,w,h,d,c)=>f.box(x,y,z,w,h,d,c,0,'metal');
-  const label=(x,y,w,h,text,col=dark)=>f.sign(x,y,.155,w,h,text,col);
+  const dark='#184550',blue='#348ba6',green='#14674f',pale='#fff9df',red='#bb3329';
+  const label=(x,y,w,h,text,col=dark)=>f.sign(x,y,.135,w,h,text,col);
   const old=forcedLOD;
   try{
     forcedLOD=1;
     f.block(0,0,.954,.434);f.clear(0,0,1.28,1.17);
-    box(0,.06,0,1.037,.241,.526,steel);
-    box(0,1.237,0,.963,2.23,.212,dark);
-    box(0,1.249,.107,.883,2.012,.026,pale);
-    box(0,1.287,-.111,.899,2.02,.024,blue);
-    f.sign(0,1.864,-.139,.714,.173,'校园公交',pale,null,Math.PI);
-    f.sign(0,1.603,-.139,.724,.106,targets[index][0],pale,null,Math.PI);
-    for(let j=0;j<9;j++){
-      const q=i=>[0,2.314+.397*Math.sin(i*Math.PI/18),.414-.414*Math.cos(i*Math.PI/18)];
-      f.beam(q(j),q(j+1),.974,.062,blue);
-    }
-    box(0,2.708,.423,.974,.062,.102,blue);
-    box(0,2.662,.413,.801,.022,.075,pale);
-    box(0,.285,.129,.897,.046,.097,steel);
-    label(0,2.106,.752,.087,'大连理工大学校园公交',green);
-    label(0,1.943,.658,.149,targets[index][0],'#ae4936');
-    label(0,1.804,.722,.052,'凌水校区  ·  旧线纪念');
-    box(0,1.524,.128,.824,.435,.021,green);
+    const {panel,disc}=busStopCase(f,.963,2.328,.411,.451,dark,blue);
+    f.sign(0,1.864,-.12,.714,.173,'校园公交',pale,null,Math.PI);
+    f.sign(0,1.603,-.12,.724,.106,targets[index][0],pale,null,Math.PI);
+    label(0,2.132,.752,.087,'大连理工大学校园公交',green);
+    label(0,1.968,Math.min(.74,.163*targets[index][0].length),.149,targets[index][0],red);
+    label(0,1.831,.568,.052,'凌水校区  ·  旧线纪念');
+    // The yellow column, red station name and map ring refer to the
+    // same stop. Leave room for the vertical five-character names.
+    panel(0,1.526,.12,.824,.47,green);
     for(const [i,[name]] of targets.entries()){
-      const x=(i-5.5)*.068;
-      if(i===index)box(x,1.527,.145,.065,.432,.011,'#eab352');
-      label(x,1.682,.053,.045,String(i+1),i===index?dark:pale);
-      label(x,1.482,.052,.312,name,i===index?dark:pale);
+      const x=(i-5.5)*.068,here=i===index;
+      if(here)panel(x,1.526,.126,.066,.47,'#ffca55');
+      label(x,1.707,.053,.045,String(i+1),here?dark:pale);
+      label(x,1.475,.052,.0624*name.length,name,here?dark:pale);
     }
-    label(0,1.222,.694,.064,'东山 － 教学区 － 西部校区');
-    const pts=[[.337,1.063],[.343,.966],[.35,.817],[.312,.647],[.196,.615],[.171,.842],
-      [.026,.807],[-.009,.958],[-.104,.944],[-.196,.956],[-.239,1.062],[-.339,.851]];
-    for(let i=0;i<pts.length;i++){
-      const [x,y]=pts[i];
-      if(i)f.rod([...pts[i-1],.139],[x,y,.139],.006,blue,6);
-      f.oval(x,y,.149,.018,.018,.007,i===index?'#d24830':dark);
-    }
+    label(0,1.219,.694,.064,'东山 － 教学区 － 西部校区');
     label(.21,1.064,.169,.039,'在水一方');
     label(-.249,.773,.188,.038,'能动学院');
-    label(.107,.735,.187,.042,'教学区');
-    label(0,.471,.628,.07,'文明乘车   共创和谐','#a56634');
-    label(0,.371,.675,.036,'LINGSHUI    /    CAMPUS BUS');
+    label(.049,.722,.187,.042,'教学区');
+    label(0,.462,.628,.07,'文明乘车   共创和谐','#985225');
+    label(0,.356,.675,.036,'LINGSHUI    /    CAMPUS BUS');
+    forcedLOD=2;
+    for(const y of [2.064,1.15,.548])panel(0,y,.121,.795,.007,green);
+    for(let j=1;j<12;j++)panel((j-6)*.068,1.526,.123,.003,.454,'#488c73');
+    panel(0,1.655,.124,.808,.005,'#74a987');
+    // Printed linework. Each stop covers the joins at acute bends.
+    const pts=[[.337,1.063],[.343,.966],[.35,.817],[.312,.647],[.196,.615],[.171,.842],
+      [.026,.807],[-.009,.958],[-.104,.944],[-.196,.956],[-.239,1.062],[-.339,.851]];
+    for(const [i,[x,y]] of pts.entries()){
+      if(i){
+        const [a,b]=pts[i-1],k=.006/Math.hypot(x-a,y-b),u=(y-b)*k,v=(a-x)*k;
+        f.face([[a-u,b-v,.12],[a+u,b+v,.12],[x+u,y+v,.12],[x-u,y-v,.12]],blue,'flat');
+      }
+      const here=i===index;
+      disc(x,y,.123,here?.034:.018,here?red:dark);
+      disc(x,y,.126,here?.023:.008,pale);
+      if(here)disc(x,y,.129,.015,red);
+    }
   }finally{forcedLOD=old}
 }
 
