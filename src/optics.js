@@ -6,7 +6,7 @@ const campusLens=(()=>{
  const origin=new T.Vector2(),sunRay=V3();
  const lampLimit=6;
  const zero=new Float32Array(4);
- let state=null,unavailable=false,depthUnavailable=false;
+ let state=null,unavailable=false,depthUnavailable=false,separateColour=false;
  const vertex=`
   precision highp float;
   in vec3 position;
@@ -412,28 +412,37 @@ const campusLens=(()=>{
   u.frustum.value.z=0;
   u.depths.value=u.relief.value=u.shade.value=null
  }
- // Three owns the depth texture. WebGL 2 can resolve the drawing buffer's
- // depth without reading pixels back to JS. Some platforms use a different
- // default depth format. Check once and keep the colour pass if unavailable.
+ // Resolve colour and depth together. The fine lens already needs both
+ // full-size images. One target saves a second resolve of the screen on
+ // tiled mobile GPUs and one full-resolution copy command on desktops.
  function captureDepth(s,gl,w,h){
   if(quality!==2||!visualOptions.shadows||!uniforms.uShadowOn.value||
-     depthUnavailable||!T.WebGLMultipleRenderTargets){
+     depthUnavailable||!T.DepthTexture){
    if(s.depth)releaseDepth(s);
    return false
   }
   const fresh=!s.depth;
   try{
    if(fresh){
-    s.depth=new T.WebGLMultipleRenderTargets(w,h,0,{depthBuffer:true,stencilBuffer:true});
+    s.copy?.dispose();s.copy=null;
+    s.depth=new T.WebGLRenderTarget(w,h,{depthBuffer:true,stencilBuffer:true,
+     minFilter:T.LinearFilter,magFilter:T.LinearFilter,generateMipmaps:false});
     const tex=new T.DepthTexture(w,h,T.UnsignedInt248Type);
     tex.format=T.DepthStencilFormat;
     s.depth.depthTexture=tex
    }
-   bindShadowTarget(s.depth);
+   renderer.setRenderTarget(s.depth);
    if(fresh&&gl.checkFramebufferStatus(gl.FRAMEBUFFER)!==gl.FRAMEBUFFER_COMPLETE)
     throw Error('深度缓冲不可用');
    gl.bindFramebuffer(gl.READ_FRAMEBUFFER,null);
-   gl.blitFramebuffer(0,0,w,h,0,0,w,h,gl.DEPTH_BUFFER_BIT,gl.NEAREST);
+   const mask=gl.DEPTH_BUFFER_BIT|(separateColour?0:gl.COLOR_BUFFER_BIT);
+   gl.blitFramebuffer(0,0,w,h,0,0,w,h,mask,gl.NEAREST);
+   // Some default framebuffers cannot resolve their colour format into
+   // RGBA8. Retain contact shadows there via the original separate copy.
+   if(fresh&&!separateColour&&gl.getError()!==gl.NO_ERROR){
+    separateColour=true;
+    gl.blitFramebuffer(0,0,w,h,0,0,w,h,gl.DEPTH_BUFFER_BIT,gl.NEAREST)
+   }
    if(fresh&&gl.getError()!==gl.NO_ERROR)throw Error('深度格式不匹配')
   }catch(e){
    depthUnavailable=true;
@@ -460,9 +469,9 @@ const campusLens=(()=>{
   return true
  }
  function release(){
-  if(!state?.copy)return;
+  if(!state?.a)return;
   releaseDepth(state);
-  state.copy.dispose();state.a.dispose();state.b.dispose();
+  state.copy?.dispose();state.a.dispose();state.b.dispose();
   state.copy=state.a=state.b=null;
   state.uniforms.source.value=state.uniforms.light.value=null
  }
@@ -500,24 +509,30 @@ const campusLens=(()=>{
   const auto=renderer.autoClear,reset=renderer.info.autoReset;
   const gl=renderer.getContext();
   try{
-   const fresh=!s.copy||s.copy.image.width!==w||s.copy.image.height!==h;
+   const fresh=!s.a||s.width!==w||s.height!==h;
    if(fresh){
     release();
-    s.copy=new T.FramebufferTexture(w,h);
-    s.copy.minFilter=s.copy.magFilter=T.LinearFilter;
+    s.width=w;s.height=h;
     const div=max(3,h/296,w/608);
     const target=()=>new T.WebGLRenderTarget(round(w/div),round(h/div),{
      minFilter:T.LinearFilter,magFilter:T.LinearFilter,depthBuffer:false,stencilBuffer:false,generateMipmaps:false});
     s.a=target();s.b=target()
    }
-   // r160 skips the bind when the same texture is cached in slot zero.
-   // copyTexSubImage2D still writes to the *active* slot, which may hold
-   // the smaller bloom target left by a previous fullscreen pass.
-   renderer.state.activeTexture(gl.TEXTURE0);
-   renderer.copyFramebufferToTexture(origin,s.copy);
-   if(fresh&&!gl.isContextLost()){
-    const status=gl.getError();
-    if(status!==gl.NO_ERROR)throw Error('颜色缓冲不可用 0x'+status.toString(16))
+   const depth=captureDepth(s,gl,w,h);
+   const allocate=!depth&&!s.copy;
+   if(allocate){
+    s.copy=new T.FramebufferTexture(w,h);
+    s.copy.minFilter=s.copy.magFilter=T.LinearFilter
+   }
+   const input=depth?s.depth.texture:s.copy;
+   if(!depth||separateColour){
+    // r160 copies to the active texture unit even on a cached bind.
+    renderer.state.activeTexture(gl.TEXTURE0);
+    renderer.copyFramebufferToTexture(origin,input);
+    if((fresh||allocate)&&!gl.isContextLost()){
+     const status=gl.getError();
+     if(status!==gl.NO_ERROR)throw Error('颜色缓冲不可用 0x'+status.toString(16))
+    }
    }
    renderer.autoClear=false;renderer.info.autoReset=false;
    u.mood.value.set(night,uniforms.uEvening.value,season===3?1:0);
@@ -549,15 +564,15 @@ const campusLens=(()=>{
     renderer.render(s.stage,s.eye)
    }
    const dx=1/s.a.width,dy=1/s.a.height;
-   if(captureDepth(s,gl,w,h)){
-    pass(s.occlude,s.copy,s.field,1/w,1/h);
+   if(depth){
+    pass(s.occlude,input,s.field,1/w,1/h);
     u.relief.value=s.field.texture
    }
-   pass(s.pick,s.copy,s.a,.25*dx,.25*dy);
+   pass(s.pick,input,s.a,.25*dx,.25*dy);
    pass(s.soften,s.a.texture,s.b,dx*1.43,0);
    pass(s.soften,s.b.texture,s.a,0,dy*1.43);
    u.light.value=s.a.texture;
-   pass(s.grade,s.copy,null,0,0)
+   pass(s.grade,input,null,0,0)
   }catch(e){
    if(!gl.isContextLost()){
     unavailable=true;
@@ -568,5 +583,5 @@ const campusLens=(()=>{
    renderer.setRenderTarget(null);renderer.autoClear=auto;renderer.info.autoReset=reset
   }
  }
- return {draw,reset(){state=null;unavailable=depthUnavailable=false},get active(){return !!state?.copy}}
+ return {draw,reset(){state=null;unavailable=depthUnavailable=separateColour=false},get active(){return !!state?.a}}
 })();
