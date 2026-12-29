@@ -163,6 +163,7 @@ function petCat(){
  modulesUI.catclub?.pet?.(m.i);modulesUI.day.event('cat',m.i);
  if(changed)toast(catName(m.i)+' 进了你的图鉴','cat');
  else toast(catName(m.i)+' 把耳朵贴到了你的手心','heart');
+ modulesUI.gate?.meet('cat',m.i);
  soundCue('pet');drawActivity()
 }
 function nameKitten(i){
@@ -186,6 +187,7 @@ function startCamera(wed=false,self=false,peer=''){
 function speakGuard(g,line=''){
  if(!line)line=g.gate==='west'?'welcome':g.gate;
  g.hello();collect('moments','guard-'+g.gate);
+ if(g.gate==='west')modulesUI.gate?.meet('guard',g.gate);
  if(mode?.kind!=='guard')startActivity({kind:'guard',g,line});
  else {mode.line=line;drawActivity()}
  if(g.gate==='west')guardVoice(line)
@@ -336,23 +338,26 @@ function activityView(){
  case 'lecture':gaze(6000,2.19,2.02,5999.54,1.05,-7.04,57);return false;
  }
 }
+function gateFollowUp(kind,id){
+ return modulesUI.gate?.ready(kind,id)?btn('gate-open','听小凌说','chat','gilded small'):''
+}
 function fieldControls(m){
  if(activityModule()?.controls)return activityModule().controls();
  const shot=btn('snap','拍照','camera','quiet small');
  switch(m.kind){
  case 'kitty':{
-  let name=catName(m.i),p=m.p;
+  const name=catName(m.i),p=m.p,follow=gateFollowUp('cat',m.i);
   return `<div class="scope-title"><small>${catKinds[p.kind]} · ${cats.temper(m.i)}</small><strong>${esc(name)}</strong></div>
-   <div class="field-pane"><p>${esc(p.story)}</p><div class="row center wrap">${btn('petCat',m.tapped?'再摸摸':'摸摸它','heart','gilded small')}${shot}${btn('petInfo','图鉴','cat','quiet small',m.i)}</div>
+   <div class="field-pane"><p>${esc(p.story)}</p><div class="row center wrap">${follow}${btn('petCat',m.tapped?'再摸摸':'摸摸它','heart',follow?'quiet small':'gilded small')}${shot}${btn('petInfo','图鉴','cat','quiet small',m.i)}</div>
    ${profile.pets.includes(m.i)?`<div class="row kittyName"><input id="rename" aria-label="给猫咪起名" placeholder="给它起个名字" maxlength="16" value="${esc(profile.catNames[m.i]||'')}">${btn('nameCat','取名','check','quiet small',m.i)}</div>`:''}
    ${modulesUI.catclub?.button?.(m.i)||''}</div>`;
  }
  case 'debate':return debateControls();
  case 'guard':{
-  const g=m.g,west=g.gate==='west';
+  const g=m.g,west=g.gate==='west',follow=gateFollowUp('guard',g.gate);
   return `<div class="field-pane"><small>${nameCardForGate[g.gate]}　/　${g.name}</small><h4>“${guardianLines[m.line]}”</h4>
-  <div class="row wrap center">${west?[['main','主楼怎么走'],['xi','西山远吗'],['case','我的行李'],['kitty','那只小橘']].map(([a,s])=>btn('askGuard',s,'','quiet small',a)).join(''):btn('askWay','帮我指路','route','quiet small',({south:'south',east:'gym',north:'grad'})[g.gate])}
-  ${btn('done','谢谢师傅','wave','gilded small')}</div></div>`
+  <div class="row wrap center">${follow}${west?[['main','主楼怎么走'],['xi','西山远吗'],['case','我的行李'],['kitty','那只小橘']].map(([a,s])=>btn('askGuard',s,'','quiet small',a)).join(''):btn('askWay','帮我指路','route','quiet small',({south:'south',east:'gym',north:'grad'})[g.gate])}
+  ${btn('done','谢谢师傅','wave',follow?'quiet small':'gilded small')}</div></div>`
  }
  case 'couple':return `<div class="field-pane wide"><small>南门　/　喜结连理</small><h4>“同学，能帮我们拍张照吗？”</h4><p>当年报到那天，我们就在这儿认识。今天想再站到「连理」中间去。</p>
  <div class="row center wrap">${btn('wedding','好呀，看镜头','camera','gilded small')}${btn('weddingTogether','一起合影','people','quiet small')}</div></div>`;

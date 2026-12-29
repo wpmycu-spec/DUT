@@ -37,6 +37,7 @@ const dayUI=(()=>{
    foot:Number.isFinite(r.foot)?clamp(r.foot,0,1e7):0,
    ride:Number.isFinite(r.ride)?clamp(r.ride,0,1e7):0,
    pet:onText(typeof r.pet==='string'?r.pet:'',16),
+   gate:['cat','guard'].includes(r.gate)?r.gate:null,
    chapter:valid(r.chapter,deskLetters.length)?r.chapter:0,
    bookmark:valid(r.course,syllabus.length)&&valid(r.bookmark,3)?r.bookmark:0,
    rode:r.rode===true,cat:valid(r.cat,kittens.length)?r.cat:null,bus:r.bus===true,
@@ -204,6 +205,7 @@ const dayUI=(()=>{
   if(route?.target.day)clearRoute();
   if(data.follow)releaseClock(r);
   r.end=id;r.date=calendarDate();
+  if(!data.days&&profile.extras.gate?.stage===3)r.gate=profile.extras.gate.path;
   if(r.bookmark===2)data.mail++;
   data.history.unshift(r);data.history.length=min(7,data.history.length);
   data.run=null;data.days++;writing=false;review=0;lightPending=false;
@@ -368,7 +370,7 @@ const dayUI=(()=>{
   return head+'<article class="day-letter day-fold"><section>'+
    '<small>'+ico('mail',17)+'　同桌小凌 · 游戏角色</small>'+
    (found&&a.replies?'<p class="day-answer">我写下了'+replyFor(r)+'</p>':'')+
-   '<p>“'+(found?response:a.invitation)+'”</p>'+
+   '<p>“'+(!found&&r.chapter===0&&data.mail===0?gateUI.memory():'')+(found?response:a.invitation)+'”</p>'+
    (accepted?'<h3>'+a.where+'</h3><p>'+a.directions+'</p>':'')+
    letterStamps(r)+'<small>'+(found?'回七舍时多领 3 张纪念券。'+future:
     '每个游戏日能完成一封，回七舍时多领 3 张纪念券。今天跳过，下一天还能接着帮忙。')+'</small>'+
@@ -599,6 +601,7 @@ const dayUI=(()=>{
   return sectionTop(info,heading,controls)+
    '<div class="day-letter"><section><small>'+esc(profile.name)+'　·　'+seasons[r.mood]+'</small><h3>从早八到晚归</h3>'+
    ((r.foot+r.ride)>.5?'<small class="day-meters">'+(r.foot>=.5?'步行 '+meters(r.foot)+'　':'')+(r.ride>=.5?'骑行 '+meters(r.ride):'')+'</small>':'')+
+   gateUI.journal(editing?(!data.days&&profile.extras.gate?.stage===3?profile.extras.gate.path:null):r.gate)+
    '<p>今天'+(r.rode?'骑上了单车':'是走着去上课的')+'。在'+stop(r.classroom).name+'听了节'+syllabus[r.course][0]+
    '，午饭在'+stop(r.hall).name+'吃到了'+dishes[r.lunch][0]+'。</p><p>'+
    (r.study==='lab'?'下午在力学楼交了简支梁实验报告，记得最清楚的是那根弯下去的钢梁。':r.study==='focus'?'难得有完整的二十五分钟，只听见翻书声。':'在'+stop(r.study).name+'读完了笔记。')+
@@ -622,12 +625,14 @@ const dayUI=(()=>{
   if(review>=0&&data.history[review])return journal(data.history[review],false,data.days-review);
   if(writing&&active()&&next(r)===5&&home())return journal(r,true);
   const intro=!r,paused=!!r?.paused;
+  const showGateFirst=(!r&&!data.days)||[1,2].includes(profile.extras.gate?.stage);
   const controls=btn(paused?'day-pause':'day-start',paused?'继续今天':data.days?'开启新的一天':'开始今天','play','gilded');
   const first=paused?banner(r,'歇一会儿，进度还在','暂停期间不记录任务。回来时从「'+titles[r.selected]+'」继续。',controls):
    banner(null,'从早八到晚归','赶一节课，试一道菜，再去湖边吹吹风。夜里回到西山七舍，把这一天写进日记。',controls);
   const n=r?progress(r):0;
   return sectionTop('校园任务　/　'+(data.days?'已写 '+data.days+' 篇日记':'凌水生活'),'大工学生的一天',
    r&&!paused?btn('day-pause','暂停','pause','hollow small'):data.days?btn('day-log','最近日记','book','hollow small',0):'')+
+   (showGateFirst?gateUI.card():'')+
    (intro||paused?first:live(r)+letterHint(r))+
    '<div class="day-grid"><section><div class="spread"><h3>今天的日程</h3><b>'+n+' / 6</b></div>'+
     '<small>'+(r&&!paused?'点选未完成的任务可更换指引。':'前五项顺序自由，进度随存档保留。')+'</small>'+
@@ -636,7 +641,7 @@ const dayUI=(()=>{
     toggle('clock',data.follow,'天色跟随日程')+
     (r?toggle('size',data.compact,'精简任务提示'):'')+
     '<small>时刻为游戏设定，不用等待。传送可以赶路，任务要自己完成。</small></div>'+
-    sideNotes(r)+framingUI.link()+shelf()+'</aside></div>'
+    sideNotes(r)+(showGateFirst?'':gateUI.card())+framingUI.link()+shelf()+'</aside></div>'
  }
  function unmount(destination){if(destination!=='day'){dayTicket.clear();writing=showErrand=false;review=-1}}
  return {initialize,page,mount:dayTicket.mount,unmount,action,offers,walk,event,turnHint,hud,manualTime,updateLight,restoreTime:schedule,followUp,bookAction}
