@@ -79,7 +79,7 @@ function studentPortrait(p){
   r.setPixelRatio(1);r.setSize(240,288,false);
   cam.clearViewOffset();cam.aspect=5/6;cam.updateProjectionMatrix();
   // Keep the card framed on the eyes without clipping a bun or headband.
-  cam.position.set(0,1.511*scale,.768*scale);cam.lookAt(0,1.466*scale,0);
+  cam.position.set(0,1.491*scale,.768*scale);cam.lookAt(0,1.447*scale,0);
   model.update([{id:'self',x:0,y:0,z:0,yaw:.036,color,extra,look,action:'idle'}],.84,.016);
   r.render(s,cam);
   const src=r.domElement.toDataURL('image/png');
@@ -121,22 +121,22 @@ function drawCreatorFrame(dt){
  // continues to the frame edge, including the strip behind the controls.
  const crop=max(1,h-studio.margin*(1-up)),aspect=w/crop;
  cam.setViewOffset(w,crop,0,0,w,h);
- cam.position.set(0,mix(1.11,1.507*scale,up),mix(3.32*max(1,.527/aspect),.862*scale*max(1,.64/aspect),up));
- cam.lookAt(0,mix(.921,1.436*scale,up),0);
+ cam.position.set(0,mix(1.11,1.49*scale,up),mix(3.32*max(1,.527/aspect),.862*scale*max(1,.64/aspect),up));
+ cam.lookAt(0,mix(.921,1.418*scale,up),0);
  studio.t+=dt;
  const t=studio.t,opts=creator;
- model.update([{id:'self',x:0,y:0,z:0,yaw:opts.turn+(still?0:.094*sin(t*.72)),color:opts.color,extra:opts.extra,look:opts.look,
+ model.update([{id:'self',x:0,y:0,z:0,yaw:opts.turn+(still?0:.094*sin(t*.72)),color:opts.color,...(opts.dressed||packWardrobe(opts)),
   action:opts.next>t?opts.motion:'idle'}],t,dt);
  r.render(s,cam);
 }
 const enrolmentRoles=['在校生','毕业生','准大一新生','游客'];
 const studioChoices={
  hair:['短发','长发','丸子头','棒球帽'],
- coats:['卫衣','短袖','羽绒服','学士服','西装','婚纱','实验服','运动装'],
+ coats:['卫衣','短袖','羽绒服','学士服','西装','婚纱','实验服','运动装','海风裙装','运动背心'],
  colors:['海蓝','杏黄','湖绿','樱粉','米白','藤紫','墨黑','枫红'],
  tint:['原发色','墨黑','栗棕','琥珀','浅金','梅子','靛蓝','银灰'],
  skin:['杏桃','象牙','暖白','蜜桃','小麦','琥珀','可可','黑檀'],
- face:['圆脸','瓜子脸','团子脸','方圆脸'],
+ face:['清俊','清雅','甜美','英朗'],
  features:['明眸','丹凤眼','星星眼','小雀斑'],
  mood:['微笑','大笑','眨眼','害羞','委屈','认真','惊讶','猫猫嘴'],
  bag:['双肩包','不背包','邮差包','登山包'],
@@ -160,7 +160,7 @@ function openCreator(method='edit'){
    return `<button class="dye" data-act="style" data-val="${key+i}" style="--color:${dye}" title="${n}" aria-label="${n+title}"></button>`;
   }).join(''),'dyes');
  const tabs=['形象','五官','穿搭','档案'];
- creator={editing,method,fromName,color:profile.color,extra:profile.extra,look:profile.look||0,yaw:.16,turn:.16,close:false,focus:0,tab:0,
+ creator={editing,method,fromName,color:profile.color,...unpackWardrobe(profile.look||0,profile.extra),yaw:.16,turn:.16,close:false,focus:0,tab:0,
   motion:'wave',next:(studio?.t||0)+1.72};
  // A new arrival at the gate starts dressed for the selected season.
  // Registration and existing wardrobes keep their exact saved preferences.
@@ -193,6 +193,7 @@ function openCreator(method='edit'){
    </div>
    <div id="lookPages">
     <div id="lookPage0" class="lookPage">
+     ${group('人物',row(['男生','女生'],'p'))}
      ${group('发型',row(opt.hair,'h'))}
      ${palette(opt.tint,studentDyes.tint,'t','发色')}
      ${palette(opt.colors,studentDyes.cloth,'c','服装配色')}
@@ -268,8 +269,10 @@ function paintStoryRole(){
 }
 function highlightStyle(){
  const c=creator,a=decodeStyle(c.look),h=studentDyes.height[a.height];
- const selected=new Set(['h'+(c.color>>3),'a'+c.extra,'c'+(c.color%8),'tab'+c.tab]);
+ c.dressed=packWardrobe(c);
+ const selected=new Set([masculineFace(a.face)?'p0':'p1','h'+(c.color>>3),'a'+c.extra,'c'+(c.color%8),'tab'+c.tab]);
  if(c.extra===1)a.frames=1;
+ if(c.summer)a.outfit=a.outfit===1?8:9;
  for(const [k,key] of Object.entries(creatorBits))selected.add(k+a[key]);
  for(const el of dom('atelier').querySelectorAll('[data-act="style"]')){
   const k=el.dataset.val,on=selected.has(k);
@@ -299,6 +302,11 @@ function creatorAction(cmd,k){
    const h=clamp(+dom('heightDial').value+(k==='taller'?5:-5),150,185);
    c.close=false;c.yaw=.096;c.look=styleWith(c.look,'height',studentDyes.height.indexOf(h));
   }else{
+   if(k[0]==='p'){
+    const face=decodeStyle(c.look).face;
+    if(masculineFace(face)!==(n===0))c.look=styleWith(c.look,'face',face^1);
+    c.yaw=.096;
+   }
    if(k[0]==='h')c.color=n*8+c.color%8;
    if(k[0]==='c')c.color=c.color-c.color%8+n;
    if(k[0]==='a'){
@@ -310,7 +318,8 @@ function creatorAction(cmd,k){
    if(field&&Number.isInteger(n)){
     if(field==='outfit'&&n>=3&&n<=5&&decodeStyle(c.look).bag===0)c.look=styleWith(c.look,'bag',1);
     if(field==='frames'&&c.extra===1)c.extra=0;
-    c.look=styleWith(c.look,field,n);
+    if(field==='outfit')c.summer=n===8||n===9;
+    c.look=styleWith(c.look,field,field==='outfit'&&c.summer?(n===8?1:7):n);
     if(field==='frames'&&c.extra===0&&n===1){c.extra=1;c.look=styleWith(c.look,field,0)}
     if(field==='bag'||field==='outfit')c.close=false;
     if(field==='frames')c.close=true;
@@ -327,6 +336,7 @@ function creatorAction(cmd,k){
   const random=n=>floor(Math.random()*n);
   c.color=random(32);c.extra=[0,0,2,3][random(4)];c.look=random(8388608);
   const a=decodeStyle(c.look);
+  c.summer=(a.outfit===1||a.outfit===7)&&random(2)===1;
   if(a.outfit>=3&&a.outfit<=5)c.look=styleWith(c.look,'bag',1);
   if(a.outfit===3)c.extra=0;
   c.motion='heart';c.close=false;c.next=(studio?.t||0)+1.93;c.yaw=0;highlightStyle();soundCue('pop')
@@ -342,7 +352,7 @@ function creatorAction(cmd,k){
    if(year&&!/^\d{4}$/.test(year)){
     c.tab=3;highlightStyle();warn('入学年份可留空，填写时请输入四位数字。','year');return
    }
-   Object.assign(profile,{enrolled:true,name:n,color:c.color,extra:c.extra,look:c.look,year,
+   Object.assign(profile,{enrolled:true,name:n,color:c.color,...packWardrobe(c),year,
     role:onText(dom('role').value,8),college:onText(dom('college').value,24),major:onText(dom('major').value,24),motto:onText(dom('motto').value,40)});
    if(!profile.admittedDay)profile.admittedDay=calendarDate();
    dom('recipient').value=n;
