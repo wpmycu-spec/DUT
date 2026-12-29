@@ -22,7 +22,7 @@ const build=Function('T','webgl2',`
  // The production check lives next to the depth shader, outside the slice above.
  ${part('shading','const pairedSun=','if(compactTransforms&&!pairedSun)')}
  ${part('groves','const groveUnits=','const treeVS=')}
- return {maskRows,batches,triBatches,polygonFace,savedMeshes,pairedBoxes,commitGeometry,CampusBatch,CampusFaces,compactStaticFaces,groveIndex,grovePoint,groveHeight,groveUnits,roundSolid}
+ return {maskRows,batches,triBatches,polygonFace,savedMeshes,pairedBoxes,commitGeometry,CampusBatch,CampusFaces,compactStaticFaces,facePalette,groveIndex,grovePoint,groveHeight,groveUnits,roundSolid}
 `);
 const game=build(T,true);
 let seed=667;
@@ -167,17 +167,18 @@ function faceReuse(){
  const points=[[0,0,0],[1,0,0],[1,1,0],[0,1,0]];
  const stamp=(skip,borrow,level)=>{
   for(let i=0;i<80;i++){
-   const uv=[[0,0],[2,0],[2,skip ? .75 : i%7],[0,i%7]];
+   const uv=[[skip&&i%11===0?-0:0,0],[skip?2+i%3*.25:2,0],[2,skip ? .75+i%7 : i%7],[0,i%7]];
    game.polygonFace(points,[i%3,5,6],i%2,uv,{x:0,y:0,z:i%5?1:-1})
   }
   const q=game.triBatches.values().next().value;game.triBatches.clear();
   q.lod=level;if(borrow)q.cycleRef={};
   return q
  };
- for(const [fraction,borrow,level] of [[false,false,0],[false,false,8],[true,false,0],[false,true,0],[false,false,2]]){
+ for(const [fraction,borrow,level] of [[false,false,0],[false,false,8],[true,false,0],[false,true,0],
+     [true,true,2],[false,false,2],[true,false,2],[true,false,1],[true,false,4]]){
   const a=stamp(fraction,borrow,level),b=stamp(fraction,borrow,level);
   game.compactStaticFaces(b);
-  if(fraction||borrow||level===2)assert.equal(a.count,b.count);
+  if(borrow)assert.equal(a.count,b.count);
   else assert.ok(b.count<a.count);
   const before=a.geometry(),after=b.geometry();
   assert.equal(before.index.count,after.index.count);
@@ -188,6 +189,26 @@ function faceReuse(){
    }
   }
  }
+}
+function faceColours(){
+ const palette=game.facePalette();
+ assert.equal(palette.texture(),null);
+ const face=words=>new T.BufferGeometry().setAttribute('finish',
+  new T.BufferAttribute(new Uint8Array(words.buffer),4,true));
+ const words=Uint32Array.from({length:65534},(_,i)=>Math.imul(i,0x9e3779b1));
+ const g=face(words);palette.encode(g);
+ const ids=g.attributes.finish,t=palette.texture();
+ assert.equal(ids.itemSize,1);assert.equal(ids.normalized,false);
+ assert.equal(ids.getX(0),2);assert.equal(ids.getX(words.length-1),65535);
+ assert.equal(t.generateMipmaps,false);assert.equal(t.flipY,false);
+ assert.deepEqual(t.image.data.slice(0,words.byteLength),new Uint8Array(words.buffer));
+ const overflow=face(Uint32Array.of(words[1],0x9e3779b1*65534));
+ const original=overflow.attributes.finish;palette.encode(overflow);
+ assert.equal(overflow.attributes.finish,original);
+ const known=face(Uint32Array.of(words[253],words[254],words[0]));
+ palette.encode(known);
+ assert.deepEqual([...known.attributes.finish.array],[255,256,2]);
+ console.log('Static RGBA table, row boundaries, full range and overflow fallback passed.')
 }
 async function masks(){
  // A strip can be shorter than the 64-line readback, a multiple of it,
@@ -244,5 +265,5 @@ roundSolids();
 // Simulate a different Three.js release to exercise the full-matrix path.
 const fallback=build(Object.create(T,{REVISION:{value:'next'}}),false);
 primitives(game,true).then(()=>primitives(fallback,false))
- .then(()=>primitives(build(T,false),true,false))
+ .then(()=>primitives(build(T,false),true,false)).then(faceColours)
  .then(facades).then(wideFaces).then(faceReuse).then(masks).then(groves).catch(e=>{console.error(e);process.exitCode=1});
