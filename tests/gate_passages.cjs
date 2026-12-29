@@ -178,5 +178,30 @@ for(const {frame,pts,bike} of routes){
     runs++;
   }
 }
+// Walk directly at the four New North Gate tablets. The toe of the
+// sill projects beyond both the lettering and the narrow stone return.
+const stops=[];
+for(const side of [-1,1])for(const face of [-1,1]){
+  const marker=xiuqi.frame(side*9.559,0,face>0?0:Math.PI);
+  for(const s of [-1,1]){
+    assert(!marker.free(s*.689,1.841,.003),'牌匾下压条可以穿入');
+    assert(!marker.free(s*.745,1.499,.003),'牌匾侧面压条可以穿入');
+    assert(marker.free(s*.792,1.601,.01),'门柱侧面出现隐墙');
+    assert(marker.free(s*1.074,1.806,.284),'门柱外角通道被挡');
+  }
+  for(const hz of [24,30,60,120]){
+    const [x,z]=marker.pt(0,4.22),floor=B.floor(x,z);
+    Object.assign(walker,origin,{x,z,floor,y:floor,yaw:Math.atan2(marker.x-x,z-marker.z)});
+    pressed.clear();pressed.add('KeyW');
+    for(let i=0;i<2*hz;i++)api.travelSteps(1/hz);
+    const [u,v]=local(marker,walker.x,walker.z);
+    // Axis sliding on the oblique wall can move a walker sideways.
+    // Still require contact in front of the 1.09 m tablet itself.
+    assert(Math.abs(u)<1.09/2&&v>=1.849+.284-.001&&v<2.145,
+      '行人穿过牌面或被提前阻挡 '+[side,face,hz,u,v]);
+    stops.push(v);
+  }
+}
 console.log({routes:routes.length,runs,samples,readers:readers.length,windows,kerbs:joints.length,
+  markerTests:stops.length,markerBounds:[Math.min(...stops),Math.max(...stops)],
   stripeQuads:paint.length,clearanceMM:[low,high].map(d=>Math.round(d*1000))});

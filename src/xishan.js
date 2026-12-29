@@ -3959,8 +3959,16 @@ function buildXishan(B) {
       gateStripe(b,s*7.69,-25.419,s*7.69,-.09,.116);
       gateStripe(b,s*1.418,-25.419,s*1.418,-.09,.116);
       const p=groundFrame(b,s*9.559,0);
-      p.block(0,0,2.79,2.744);
-      p.box(0,.07,0,2.968,.61,2.951,granite);
+      // At eye height the projecting lettering was outside the old
+      // rectangular solid. Trace both shoulders and the low sill under
+      // each tablet, leaving the recesses beside it available on foot.
+      const base={w:2.968,d:2.951},stem={w:1.518,z:1.276,d:.461},sill={w:1.417,z:1.591,d:.516};
+      const baseFront=base.d/2,shoulder=stem.z+stem.d/2;
+      const left=[[-base.w/2,baseFront],[-stem.w/2,baseFront],[-stem.w/2,shoulder],
+        [-sill.w/2,shoulder],[-sill.w/2,sill.z+sill.d/2]];
+      const front=left.concat(left.slice().reverse().map(([x,z])=>[-x,z]));
+      p.barrier(front.concat(front.map(([x,z])=>[-x,-z])));
+      p.box(0,.07,0,base.w,.61,base.d,granite);
       p.box(0,.457,0,2.858,.222,2.84,'#807565');
       p.box(0,2.596,0,2.68,4.18,2.65,cladding);
       for(let i=0;i<5;i++)p.box(0,.696+i*.905,0,2.702,.028,2.673,'#b3a792');
@@ -3970,12 +3978,12 @@ function buildXishan(B) {
       p.box(0,5.932,0,1.562,1.334,1.692,cladding);
       for(const t of [-1,1]){
         const f=p.frame(0,0,t>0?0:PI);
-        f.box(0,3.547,1.276,1.518,6.236,.461,cladding);
+        f.box(0,3.547,stem.z,stem.w,6.236,stem.d,cladding);
         f.box(0,3.384,1.529,1.272,4.921,.122,'#afa38e');
         f.box(0,3.385,1.617,1.09,4.692,.089,'#fff9eb');
         f.sign(0,3.37,1.704,.798,4.292,s>0?'大连理工大学':'大连理工大学研究生院','#30291e',null,0,'brush');
         f.box(0,5.861,1.581,1.449,.153,.528,trimStone);
-        f.box(0,.943,1.591,1.417,.127,.516,trimStone);
+        f.box(0,.943,sill.z,sill.w,.127,sill.d,trimStone);
         f.box(0,5.745,1.711,.975,.058,.17,'#ffeed0',0,'lit');
         f.light(0,5.631,1.846,.61);
         gateDetail(1,()=>{
