@@ -269,6 +269,7 @@ for(const guard of ['camera','focus','wed','conserve','recovering','forced']){
  const s=delayedGPU(Infinity);
  s.frames(2,17);s.frames(1,29983);
  assert.equal(s.errors.length,1,'A second fence must not reset the first timeout');
+ assert.equal(s.live.size,0,'No queued fence survives a fatal timeout');
  s.frames(20,17);assert.equal(s.stats().draws,2);assert.equal(s.errors.length,1)
 }
 {

@@ -140,6 +140,7 @@ const firstFrame=(()=>{
    gl.deleteSync(pending.shift());oldestAt=newestAt;
    if(status===gl.WAIT_FAILED||status===gl.TIMEOUT_EXPIRED){
     if(!gl.isContextLost()){
+     while(pending.length)gl.deleteSync(pending.pop());
      failed=true;
      window.campusError('画面暂停，显卡长时间未响应。可以用省电模式重新入校。')
     }
