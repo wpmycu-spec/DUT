@@ -11,7 +11,7 @@ const extraControls={
  keyTurn:['键盘转头速度',.35,2.25,.05,'×'],
  verticalSense:['上下视角速度',.35,2.3,.05,'×'],bikeTurn:['骑车转向速度',.55,1.8,.05,'×'],
  flightSpeed:['飞行速度',.25,1.75,.05,'×'],orbitDistance:['第三人称镜头距离',.65,1.55,.05,'×'],
- deadZone:['摇杆中心死区',.025,.305,.01,'%']
+ deadZone:['摇杆中心死区',.025,.305,.01,'%'],thumbScale:['摇杆与动作键',.8,1.15,.05,'%']
 };
 // This is a bundle of ordinary preferences, not another renderer tier.
 // Keep fine geometry and lettering. Spend less on pixels, shadows, the lake
@@ -23,7 +23,7 @@ const defaultPhoneHD=matchMedia('(pointer:coarse)').matches&&!matchMedia('(any-p
 function firstSave(fresh=true){
  return {version:2,bindings:{},name:'',color:0,extra:0,badge:'',enrolled:false,opened:false,arrived:false,fullRide:false,third:false,
   fov:64,frames:0,goalFPS:0,shadowLimit:0,reflectionLimit:0,scale:1,crowd:1,distance:1,subtitleSize:1,touchSensitivity:1.14,volWorld:86,volVoice:90,volMusic:70,volFX:91,
-  keyTurn:1,verticalSense:1,bikeTurn:1,flightSpeed:1,orbitDistance:1,deadZone:.085,
+  keyTurn:1,verticalSense:1,bikeTurn:1,flightSpeed:1,orbitDistance:1,deadZone:.085,thumbScale:1,
   lens:true,shadows:true,reflections:true,meadows:true,chatBanners:true,dynamicLook:true,rawLook:false,showReticle:true,boolLeft:false,showLandmarks:true,
   quality:defaultQuality,sensitivity:.55,autoQuality:true,invert:false,audio:true,walkMusic:true,still:matchMedia('(prefers-reduced-motion: reduce)').matches,
   ...(fresh&&defaultPhoneHD?phoneHD:{}),

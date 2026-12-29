@@ -29,6 +29,7 @@ for(const options of [{},{width:412,height:915},{width:844,height:390,maxTex:163
   assert.deepEqual(hud(loaded),hud(chosen),'a persisted choice wins over the new preset');
  }
  assert.deepEqual(hud(cleanProgress({version:2,quality:1})),[1,1,0,0,0,1,1,true]);
+ for(const [thumbScale,value] of [[undefined,1],[.9,.9],[0,.8],[99,1.15]])assert.equal(cleanProgress({version:2,thumbScale}).thumbScale,value);
 }
 for(const opts of [{tinyDevice:true},{textureTier:0},{maxTex:4096},{fine:true},{coarse:false},
  {width:1280,height:800,defaultQuality:1},{width:1920,height:1080,coarse:false,fine:true,defaultQuality:2}]){

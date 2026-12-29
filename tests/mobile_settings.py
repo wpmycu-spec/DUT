@@ -99,6 +99,21 @@ def exercise(p, out):
     t.act('settings')
     assert t.js('profile.touchSensitivity')==tuned
     assert p.locator('#tabs').is_hidden()
+    # Compare the preview with the real pad. Its transparent rim remains a
+    # hit target at both endpoints, even after changing hands or reopening.
+    for scale,edge in [(.8,.01),(1.15,.99),(1,.57)]:
+        t.act('showStick')
+        x,y,w,h=t.box('input[data-tune=thumbScale]')
+        p.touchscreen.tap(x+edge*w,y+h/2)
+        t.wait(f'profile.thumbScale==={scale}')
+        assert t.js(f'cleanProgress(JSON.parse(localStorage.getItem(SAVE_ID))).thumbScale==={scale}')
+        sizes=p.evaluate("()=>[...document.querySelectorAll('.thumb-sample>*')].map(e=>e.offsetWidth)")
+        if out and scale==1:
+            p.screenshot(path=out/'thumb.png',scale='css',animations='disabled')
+        t.tap('#book>.cross')
+        actual=p.evaluate("()=>[joystick.clientWidth,quickMenu.clientWidth,joystick.offsetWidth,quickMenu.offsetWidth]")
+        assert actual[2:]==[hud[0][1],hud[1][1]] and all(abs(x-y)<=2 for x,y in zip(actual,sizes)), (scale,actual,sizes)
+        t.act('settings')
     for size in SIZES:
         resize(size)
         for tab in ['controls','visual','audio','save','help']:

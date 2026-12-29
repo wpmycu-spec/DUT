@@ -54,7 +54,7 @@ const rangeSpecs={
 };
 function rangeCaption(k){
  const [,,end,step,unit]=rangeSpecs[k];
- return (k==='deadZone'?(profile[k]*100).toFixed(1):['scale','distance','crowd','subtitleSize'].includes(k)?round(profile[k]*100):profile[k].toFixed(step===1?0:step===.1?1:2))+unit
+ return (k==='deadZone'?(profile[k]*100).toFixed(1):['scale','distance','crowd','subtitleSize','thumbScale'].includes(k)?round(profile[k]*100):profile[k].toFixed(step===1?0:step===.1?1:2))+unit
 }
 function settingRange(k){
  const [name,lo,hi,delta]=rangeSpecs[k];
@@ -97,14 +97,18 @@ function phoneSettingsHeader(tab){
  const items=[['controls','操作','viewpoint','触控与视角'],['visual','画面','photo','画面方案'],
   ['audio','声音','sound','声音与字幕'],['help','帮助','hint','游玩帮助'],['save','存档','save','存档与说明']];
  const reset=['controls','visual','audio'].includes(tab)?btn('resetPrefs','恢复默认','restart','',tab):'';
- const test=tab==='visual'?btn('showBench','实测','clock'):'';
- return touchRail('漫游设置',items,tab)+`<div class="pref-head"><h3>${items.find(i=>i[0]===tab)[3]}</h3>${test}${reset}</div>`
+ const jump=tab==='visual'?btn('showBench','实测','clock'):tab==='controls'?btn('showStick','摇杆','compass'):'';
+ return touchRail('漫游设置',items,tab)+`<div class="pref-head"><h3>${items.find(i=>i[0]===tab)[3]}</h3>${jump}${reset}</div>`
 }
 function touchControls(tools){
+ const preview=matchMedia('(orientation:landscape) and (max-height:600px)').matches?
+  `<div class="pref-size" style="--thumb-scale:${profile.thumbScale}">
+    <div class="thumb-sample" aria-hidden="true"><i></i><span>${ico('jump',18)}</span></div>
+    ${settingRange('thumbScale')}</div>`:'';
  return `<div class="pref-stack pref-look">
   ${['touchSensitivity','verticalSense','fov','orbitDistance'].map(settingRange).join('')}
   <div class="pref-pair">${switchRow('invert','反转上下视角')+switchRow('still','减弱晃动')}</div></div>
-  <div class="chapter"><h3>移动与摇杆</h3></div><div class="pref-stack">
+  <div class="chapter" id="stickTitle"><h3>移动与摇杆</h3></div>${preview}<div class="pref-stack">
   ${switchRow('boolLeft','摇杆放在右边','用右手移动，左手控制视角。')}
   ${['deadZone','pace','bikeTurn','flightSpeed'].map(settingRange).join('')}</div>
   <div class="pref-tools">${tools}</div>`
@@ -199,6 +203,7 @@ function setDial(el){
  profile[k]=clamp(n,lo,hi);put('val-'+k,rangeCaption(k));
  el.style.setProperty('--progress',100*(profile[k]-lo)/(hi-lo)+'%');
  el.setAttribute('aria-valuetext',rangeCaption(k));
+ if(k==='thumbScale')el.closest('.pref-size')?.style.setProperty('--thumb-scale',profile[k]);
  if(k.startsWith('vol'))updateAudioMix();
  if(k==='fov')fovBase=profile.fov;
  if(k==='subtitleSize')captionsStyle();
@@ -341,6 +346,7 @@ function diaryClick(cmd,v){
  }else if(cmd==='resetKeys'||cmd==='capture')captureBinding(cmd,v);
  else if(cmd==='unstuck')walkRecovery.recover();
  else if(cmd==='showBench')dom('testTitle')?.scrollIntoView({block:'start'});
+ else if(cmd==='showStick')dom('stickTitle')?.scrollIntoView({block:'start'});
  else if(cmd==='perfStart'||cmd==='perfCancel'||cmd==='perfShow'||cmd==='perfSave')fieldAction(cmd);
  else if(cmd==='fullscreen'){
   mobileHUD.fullscreen()
