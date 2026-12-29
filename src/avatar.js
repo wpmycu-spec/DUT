@@ -179,7 +179,7 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
     0,1,0, 0,-1,0, 1,0,0, 0,0,-1, -1,0,0, 0,0,1
   ],3));
   bead.setIndex([0,2,3,0,3,4,0,4,5,0,5,2, 1,3,2,1,4,3,1,5,4,1,2,5]);
-  const empty=new T.BufferGeometry();
+  const empty=new T.BufferGeometry(),sections=new Map();
   let starShape;
   const templates=new Map(),painted=new Map(),cacheColors=new Map();
   function rgb(hex){
@@ -192,7 +192,39 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
     const shades=gripTints[tone]??=[];
     return shades[tag]??=rgb(studentDyes.skin[tone]).clone().lerp(rgb(shadowsBySkin[tone]),(tag-8)/31);
   }
+  // All stamped shells are indexed triangles. Accumulate their area normals
+  // directly into the upload buffer. No vector accessors in the face loop.
+  function surfaceNormals(g,reduced){
+    const index=g.index.array,p=g.attributes.position.array;
+    const v=new Float32Array(p.length);
+    for(let i=0;i<index.length;i+=3){
+      const a=index[i]*3,b=index[i+1]*3,c=index[i+2]*3;
+      const x=p[c]-p[b],y=p[c+1]-p[b+1],z=p[c+2]-p[b+2];
+      const u=p[a]-p[b],t=p[a+1]-p[b+1],w=p[a+2]-p[b+2];
+      const nx=y*w-z*t,ny=z*u-x*w,nz=x*t-y*u;
+      v[a]+=nx;v[a+1]+=ny;v[a+2]+=nz;
+      v[b]+=nx;v[b+1]+=ny;v[b+2]+=nz;
+      v[c]+=nx;v[c+1]+=ny;v[c+2]+=nz;
+    }
+    const out=reduced?new Int8Array(v.length):v;
+    for(let i=0;i<v.length;i+=3){
+      const x=v[i],y=v[i+1],z=v[i+2],m=1/(sqrt(x*x+y*y+z*z)||1);
+      if(reduced){
+        out[i]=Math.round(Math.fround(x*m)*127);
+        out[i+1]=Math.round(Math.fround(y*m)*127);
+        out[i+2]=Math.round(Math.fround(z*m)*127);
+      }else{out[i]=x*m;out[i+1]=y*m;out[i+2]=z*m}
+    }
+    g.setAttribute('normal',new T.BufferAttribute(out,3,reduced));
+  }
+
   function buildTemplate(name,style,lod,look=0,worn=null){
+    const steps=sew(name,style,lod,look,worn);
+    let part;
+    do part=steps.next();while(!part.done);
+    return part.value;
+  }
+  function* sew(name,style,lod,look=0,worn=null){
     // At medium and long distances eyewear and headgear are rigid to the
     // head. Build them into the very same indexed body, so an individual
     // keeps one skeleton and one body draw in both the main and mirror views.
@@ -232,12 +264,13 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
     function stamp(k,g,x,y,z,w,h,d,tone,rx=0,ry=0,rz=0,q=null){
       const start=P.length/3,p=g.attributes.position;
       if(q)matrix.makeRotationFromQuaternion(q);else matrix.makeRotationFromEuler(angles.set(rx,ry,rz,'YXZ'));
-      matrix.scale(scale.set(w,h,d));matrix.setPosition(x,y,z);
-      for(let i=0;i<p.count;i++){
-        normal.fromBufferAttribute(p,i).applyMatrix4(matrix);
-        point(k,normal.x,normal.y,normal.z,tone);
+      matrix.scale(scale.set(w,h,d));
+      const t=matrix.elements,xyz=p.array;
+      for(let i=0;i<xyz.length;i+=3){
+        const a=xyz[i],b=xyz[i+1],c=xyz[i+2];
+        point(k,t[0]*a+t[4]*b+t[8]*c+x,t[1]*a+t[5]*b+t[9]*c+y,t[2]*a+t[6]*b+t[10]*c+z,tone);
       }
-      if(g.index){for(let i=0;i<g.index.count;i++)I.push(start+g.index.getX(i))}
+      if(g.index){const f=g.index.array;for(let i=0;i<f.length;i++)I.push(start+f[i])}
       else for(let i=0;i<p.count;i++)I.push(start+i);
     }
     function orb(k,c,x,y,z,w,h,d,rx=0,ry=0,rz=0,u=n,a=v){
@@ -272,12 +305,21 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
     }
     function loft(k,c,rows,count=n,power=.89,bottom=true,top=bottom){
       if(reduced)count=min(count,k===head?(far?9:14):(far?6:9));
-      for(let j=0;j<rows.length;j++){
-        const [y,w,d,z=0,x=0,tone=c]=rows[j],a0=P.length/3;
+      // All rows at the same resolution use the same cross section.
+      const key=count*16+power;
+      let section=sections.get(key);
+      if(!section){
+        section=new Float64Array(count*2);
         for(let i=0;i<count;i++){
           const a=i*TAU/count,sn=sin(a),cs=cos(a);
-          point(k,x+w*Math.sign(sn)*abs(sn)**power,y,z+d*Math.sign(cs)*abs(cs)**power,tone);
+          section[2*i]=Math.sign(sn)*abs(sn)**power;
+          section[2*i+1]=Math.sign(cs)*abs(cs)**power;
         }
+        sections.set(key,section);
+      }
+      for(let j=0;j<rows.length;j++){
+        const [y,w,d,z=0,x=0,tone=c]=rows[j],a0=P.length/3;
+        for(let i=0;i<count;i++)point(k,x+w*section[2*i],y,z+d*section[2*i+1],tone);
         if(j)for(let i=0;i<count;i++){
           const a=a0-count+i,b=a0-count+(i+1)%count;
           I.push(a,b,a+count,b,b+count,a+count);
@@ -311,7 +353,7 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
       C[j+1]=Math.round(clamp(lerp(c.g,d.g,t)*light)*65535);
       C[j+2]=Math.round(clamp(lerp(c.b,d.b,t)*light)*65535);
     }
-    function drawHead(){
+    function* drawHead(){
       function joinRing(start,count,baseTip=false,endTip=false){
         for(let i=0;i<count;i++){
           const a=start-count+i,b=start-count+(i+1)%count;
@@ -441,9 +483,18 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
           }
         }
       }else{
+        const start=P.length;
         loft(head,skin,far?cut.filter((_,i)=>i!==1&&i!==6&&i!==8):cut,mid?16:10,.986);
-        if(!staff&&mid)orb(head,skin,0,-.061,.215,.021,.023,.022,0,0,0,7,5);
+        if(!staff)for(let i=start;i<P.length;i+=3){
+          const u=abs(P[i]),y=P[i+1],z=P[i+2];
+          if(z<.107)continue;
+          const ridge=u<.001&&y<0&&y>-.14;
+          if(ridge){P[i+2]+=.021;if(y===-.11)P[i+1]+=.014}
+          if(y===-.051&&u>.05)glaze(skin,blush,rosy?.53:.29,1,i);
+          else if(y>.01)glaze(skin,skinShadow,.28,1,i);
+        }
       }
+      yield;
       const iris=[0xffaf53,0x75f0d9,0xf595d6,0xffbe61][features];
       const twilight=[0x592e54,0x203c71,0x573575,0x75394b][features];
       const pupil=0x24182b;
@@ -456,6 +507,7 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
         }
       }
       for(const {s,eye,blink,focus} of limbs){
+        if(near)yield;
         partID=1;
         if(mid&&!near)orb(head,skin,s*.225,-.039,.01,.037,.055,.037,.19,.29*s,-.19*s,7,4);
         if(near){
@@ -588,10 +640,36 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
           sweep(blink,ink,[-.05,-.008,.003],[0,.035,.012],[.05,-.008,.003],.007,.003);
           if(lash)sweep(blink,ink,[s*.024,.007,.009],[s*.042,-.003,.006],[s*.057,.013,-.002],.003,.002,[0,0,1],6,4);
         }else{
-          orb(eye,pupil,0,.001,0,.033,.071,.014);
-          if(mid)orb(eye,iris,0,-.031,.008,.02,.035,.0065);
-          orb(eye,cream,-.007,.022,.013,.008,.016,.0047,0,0,0,8,5);
-          arc(blink,ink,[-.032,-.008,.004],[.002,.031,.01],[.032,-.008,.004],.007);
+          // The impression of the iris survives the transition to street
+          // distance. Weld the upper lid, white and shadow into one strip
+          // and use a small, graded fan instead of stacked spheres.
+          const steps=mid?8:6,wide=features===1?.027:.031;
+          const arch=t=>.006+(features===1?.058:.069)*(1-t*t);
+          for(let i=0;i<=steps;i++){
+            const j=P.length/3,t=2*i/steps-1,x=.053*t,d=1-t*t;
+            const z=.008-.007*t*t,y=arch(t);
+            point(eye,x,.006-.052*d,z,0xfff6ef);
+            point(eye,x,y,z,0xc0a7b7);
+            point(eye,x+.005*s*t*t,y+.016*(.7+.3*t*s),z,pupil);
+            if(i)for(let a=j;a<=j+1;a++)I.push(a-3,a,a+1,a-3,a+1,a-2);
+          }
+          const centre=P.length/3,n=mid?12:9;
+          point(focus,-.003*s,.016,.014,pupil);
+          for(let i=0;i<n;i++){
+            const a=i*TAU/n,x=wide*cos(a)-.003*s,y=min(.016+.061*sin(a),arch(x/.053)+.005);
+            point(focus,x,y,.011-.004*(x/wide)**2,pupil);
+            if(y<.012)glaze(twilight,iris,clamp(-y*18),.9);
+            I.push(centre,centre+1+i,centre+1+(i+1)%n);
+          }
+          const shine=P.length/3;
+          point(focus,-.017,.034,.0145,cream);point(focus,-.009,.015,.015,cream);
+          point(focus,-.001,.034,.015,cream);point(focus,-.009,.053,.0145,cream);
+          I.push(shine,shine+1,shine+2,shine,shine+2,shine+3);
+          ribbon(blink,ink,4,(t,h)=>[t*.047,.011-.018*t*t+.011*h,.009-.006*t*t]);
+          ribbon(head,hairTone,4,(t,h)=>{
+            const x=s*.093+.055*t,y=.034-.014*t*t+.002*t*s+.008*h*(1-.79*t*t);
+            return [x,y,.221-2.11*x*x];
+          });
         }
       }
       partID=1;
@@ -646,8 +724,8 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
         for(const s of [-1,1])arc(mouth,lips,[s*.034,.004,.002],[s*.018,-.022,-.006],[0,.004,.004],.0053);
       }else if(mood===4)arc(mouth,lips,[-.024,-.013,-.004],[.002,.011,.008],[.022,-.009,-.003],.0052);
       else if(mood===5)arc(mouth,lips,[-.02,-.006,.001],[0,-.009,0],[.021,-.004,.001],.005);
-      else arc(mouth,lips,[-.045,.006,.003],[0,-.012,.007],[.045,.006,.003],.0056);
-      partID=3;
+      else ribbon(mouth,0xa24a5b,6,(t,h)=>[.045*t,.008*t*t-.004+.0052*h*(1-.53*t*t),.004-.007*t*t]);
+      yield;partID=3;
       // A single hairline runs past the temples and ears to the nape.
       // Curl the part into a small, off-centre whorl. Folding the strand
       // coordinate back on itself keeps the fine grain within one byte.
@@ -804,6 +882,7 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
           }
         }
       }
+      yield;
       if(long){
         const part=near?[.048,.225,-.008]:[.053,.222,-.021];
         if(!far)tress(head,part,[-.088,.294,.084],[-.198,.142,.184],[-.215,.016,.094],.073,.028);
@@ -1503,7 +1582,7 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
         }
       }
     }
-    function drawOutfit(){
+    function* drawOutfit(){
       const robe=graduate||bridal,sport=outfit===7,coat=outfit===6,tux=outfit===4,puff=outfit===2;
       const base=graduate?0x202638:tux?0x29324a:bridal||coat?0xfffcf3:cloth;
       const trim=graduate?0x353d52:tux?0x141827:bridal?0xe9dbc9:coat?0xd4dfe6:cuff;
@@ -1973,11 +2052,12 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
           }
         }
       }
-      drawBag();
+      yield;drawBag();
       // Six sides cover the width of a classmate's sleeve at street
       // distance. Keep the authored cross-sections through each bend.
       const limbShape=(bone,tone,rows)=>loft(bone,tone,rows,near?10:6);
       for(const a of limbs){
+        yield;
         const s=a.s,tee=outfit===1||sport||bridal;
         if(near&&s>0&&(hoodie||outfit===1)){
           // An enamel star sewn to the outer face of the right sleeve.
@@ -2823,10 +2903,12 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
       bar(letter,foil,[-.08,-.071,.014],[.08,-.071,.014],.0026,5);
     }
     if(name==='body'){
-      drawHead();partID=0;
+      yield* drawHead();partID=0;yield;
       if(staff)staff.uniform({trunk,head,limbs,near,mid,style,loft,bar,orb,cushion,arc});
       else {
-        regalia();if(far)streetOutfit();else drawOutfit();
+        regalia();
+        if(far)streetOutfit();
+        else{yield;yield* drawOutfit()}
         if(worn){
           if(worn.extra===1||worn.frames===1)drawSpecs();
           if(worn.extra===2)drawCatBand();
@@ -2849,6 +2931,7 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
     else if(name==='cheer')drawCheer();
     // Sleeves occupy the tail of the index buffer. Showing the bare
     // forearms only changes the draw range, with no extra draw or rebind.
+    yield;
     const g=new T.BufferGeometry(),bare=I.length;
     if(cuffs)I.push(...cuffs);
     g.setIndex(I);
@@ -2869,7 +2952,7 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
     if(finish)g.setAttribute('portraitPart',new T.Uint8BufferAttribute(finish,2));
     g.setAttribute('skinIndex',new T.BufferAttribute(joints,4));
     g.setAttribute('skinWeight',new T.BufferAttribute(weights,4,true));
-    g.computeVertexNormals();
+    yield;surfaceNormals(g,reduced);
     // Make the wrist follow both joints. Form the normals on the relaxed
     // hand, then express its innermost ring in elbow space, just beneath
     // the sleeve. Neither a bend nor a turn opens the seam.
@@ -2882,26 +2965,20 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
         n.setXYZ(i,normal.x,normal.y,normal.z);
       }
     }
-    if(reduced){
-      // Keep near-field normals at full precision. Normalized signed bytes
-      // give the distant Phong shader the same [-1,1] range in a quarter
-      // of the space and leave all skin weights and colours unchanged.
-      const a=g.attributes.normal.array,normal=new Int8Array(a.length);
-      for(let i=0;i<a.length;i++)normal[i]=Math.round(a[i]*127);
-      g.setAttribute('normal',new T.BufferAttribute(normal,3,true));
-    }
     return {g,tones:new Uint8Array(D),bare};
   }
   function getGeometry(name,choice,lod,tone=0){
-    const model=name==='streetBody'?'body':name==='streetBike'?'bike':name;
-    const fitted=model==='body'||model==='catband'||model==='headset';
-    const style=fitted?choice>>3:0;
-    if(model!=='body'&&model!=='bike'&&model!=='headset')choice=0;
+    const model=name==='streetBike'?'bike':name;
+    const style=model==='catband'||model==='headset'?choice>>3:0;
+    if(model!=='bike'&&model!=='headset')choice=0;
     const key=name+'-'+style+'-'+lod,dye=choice&7,uid=key+'-'+dye+'-'+tone;
     if(painted.has(uid))return painted.get(uid);
     if(!templates.has(key))templates.set(key,buildTemplate(model,style,lod,0,model===name?null:{extra:0,frames:0}));
-    const {g,tones}=templates.get(key);
-    if(!dye&&!tone){painted.set(uid,g);return g}
+    const fit=templates.get(key);
+    const geometry=dye||tone?recolour(fit,dye,tone):fit.g;
+    painted.set(uid,geometry);return geometry;
+  }
+  function recolour({g,tones},dye,tone=0){
     const out=new T.BufferGeometry();
     out.setIndex(g.index);
     for(const [k,v] of Object.entries(g.attributes))out.setAttribute(k,v);
@@ -2912,34 +2989,111 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
       tint.setXYZ(i,c.r,c.g,c.b);
     }
     out.setAttribute('color',tint);
-    painted.set(uid,out);return out;
+    return out;
   }
 
-  // Millions of looks cannot sensibly live in a global template cache.
-  // Each customised player owns one current outfit and reuses its attributes
-  // for dye changes. Discard that outfit when the cut or LOD changes.
-  function tailored(s){
-    const look=s.look&~((7<<10)|(3<<18));
-    if(!look&&(!s.pack||(!s.extra&&!s.frames))){
-      if(s.own){s.own.g.dispose();s.own=null}
-      return getGeometry(s.pack?'streetBody':'body',s.style,s.lod);
+  // A look excludes height (a rig transform), the garment dye, and separate
+  // glasses. Index and shape buffers can then be shared by all matching
+  // classmates, even if they change colours while standing together.
+  const wardrobe=new Map(),spare=new Map(),pending=new Map();
+  let retained=0,scheduled=false;
+  function remember(look,style,lod,layers,sku,fit){
+    const g=fit.g;
+    fit.sku=sku;fit.look=look;fit.style=style;fit.lod=lod;fit.layers=layers;
+    fit.refs=0;fit.dyes=[g];fit.bytes=g.index.array.byteLength+fit.tones.byteLength;
+    for(const a of Object.values(g.attributes))fit.bytes+=a.array.byteLength;
+    wardrobe.set(sku,fit);
+    return fit;
+  }
+  // Keep recently vacated outfits for a return visit or an LOD reversal.
+  // Only unreferenced entries count against this small byte budget.
+  function park(fit){
+    spare.set(fit.sku,fit);retained+=fit.bytes;
+    while(retained>(preview?1100000:9000000)||spare.size>72){
+      const old=spare.values().next().value;
+      spare.delete(old.sku);wardrobe.delete(old.sku);retained-=old.bytes;
+      for(const g of old.dyes)if(g)g.dispose();
     }
-    const layers=s.pack?1+s.frames+4*s.extra:0;
-    const sku=look+(s.style>>3)*8388608+s.lod*33554432+layers*134217728;
-    if(s.own?.sku!==sku){
-      if(s.own)s.own.g.dispose();
-      s.own=buildTemplate('body',s.style>>3,s.lod,look,s.pack?s:null);
-      s.own.sku=sku;s.own.dye=0;
-    }
-    const {g,tones}=s.own,dye=s.style&7;
-    if(s.own.dye!==dye){
-      const tint=g.attributes.color;
-      for(let i=0;i<tones.length;i++)if(tones[i]){
-        const c=swatches[dye][tones[i]-1];tint.setXYZ(i,c.r,c.g,c.b);
+  }
+  function relinquish(s){
+    if(s.own&&!--s.own.refs)park(s.own);
+    s.own=null;
+  }
+  function paintedBody(fit,dye){
+    if(fit.dyes[dye])return fit.dyes[dye];
+    const out=recolour(fit,dye);
+    fit.bytes+=out.attributes.color.array.byteLength;
+    return fit.dyes[dye]=out;
+  }
+
+  // The camera, local player and special poses always resolve immediately.
+  // A new peer can wear the same outfit at street resolution while the
+  // detailed mesh is sewn between frames. One pending job per unique cut.
+  const idle=typeof requestIdleCallback==='function'?requestIdleCallback:null;
+  const staged=!preview&&!staff&&(idle||typeof requestAnimationFrame==='function');
+  function schedule(){
+    if(scheduled)return;
+    scheduled=true;
+    if(idle)idle(prepare,{timeout:48});
+    else requestAnimationFrame(()=>prepare(null));
+  }
+  function prepare(deadline){
+    scheduled=false;
+    const start=performance.now(),budget=deadline&&!deadline.didTimeout?3.5:2;
+    for(const [sku,job] of pending){
+      // Drop unused requests. Finish a partially built piece across short
+      // doorway and distance changes, without ever binding it to an ID.
+      if(job.frame!==serial&&(!job.steps||serial-job.frame>12)){
+        pending.delete(sku);continue;
       }
-      tint.needsUpdate=true;s.own.dye=dye;
+      job.steps??=sew('body',job.style,job.lod,job.look,job.worn);
+      let part;
+      do{
+        part=job.steps.next();
+        if(part.done){
+          park(remember(job.look,job.style,job.lod,job.layers,sku,part.value));
+          pending.delete(sku);
+        }
+        if(performance.now()-start>=budget||(deadline&&!deadline.didTimeout&&deadline.timeRemaining()<1)){
+          if(pending.size)schedule();
+          return;
+        }
+      }while(!part.done);
     }
-    return g;
+  }
+  function selectBody(s,lod,pack,gradual){
+    const look=s.look&~((7<<10)|(3<<18)),style=s.style>>3;
+    const layers=pack?1+s.frames+4*s.extra:0;
+    const sku=look+style*8388608+lod*33554432+layers*134217728;
+    let fit=s.own;
+    if(fit?.sku!==sku){
+      fit=wardrobe.get(sku);
+      if(!fit){
+        if(gradual&&lod<2){
+          let job=pending.get(sku);
+          if(!job){
+            job={look,style,lod,layers,worn:pack?{extra:s.extra,frames:s.frames}:null};
+            pending.set(sku,job);schedule();
+          }
+          job.frame=serial;
+          // Keep the current silhouette on screen when just the distance
+          // changes. A different outfit must show its own colours at once.
+          if(s.own&&s.own.look===look&&s.own.style===style&&
+             (!s.own.layers||s.own.layers===1+s.frames+4*s.extra)){
+            fit=s.own;lod=fit.lod;pack=!!fit.layers;
+          }else return selectBody(s,2,true,false);
+        }else{
+          pending.delete(sku);
+          const worn=pack?{extra:s.extra,frames:s.frames}:null;
+          fit=remember(look,style,lod,layers,sku,buildTemplate('body',style,lod,look,worn));
+        }
+      }
+      if(fit!==s.own){
+        if(spare.delete(fit.sku))retained-=fit.bytes;
+        relinquish(s);fit.refs++;s.own=fit;
+      }
+    }
+    s.lod=lod;s.pack=pack;
   }
 
   const px=new Uint8Array(42*42*4);
@@ -2967,11 +3121,13 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
     b.scale.y=d/length;
     b.quaternion.setFromUnitVectors(down,direction.multiplyScalar(1/d));
   }
+  // In the rest pose every joint is at the origin. The inverse matrices
+  // stay constant across all figures, but the bones and poses are private.
+  const bindPose=joints.map(()=>new T.Matrix4());
   function newActor(){
     const obj=new T.Group(),rig=joints.map(label=>{const b=new T.Bone();b.name=label;return b});
     for(let i=0;i<joints.length;i++)(parents[i]<0?obj:rig[parents[i]]).add(rig[i]);
-    obj.updateMatrixWorld(true);
-    const skeleton=new T.Skeleton(rig),meshes=Object.create(null);
+    const skeleton=new T.Skeleton(rig,bindPose.slice()),meshes=Object.create(null);
     if(!staff)for(const a of limbs){
       rig[a.upper].scale.set(.837,1,.837);
       rig[a.lower].scale.set(.827,1,.827);
@@ -2988,7 +3144,13 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
     const asset=name==='extra'?extras[s.extra]:name==='frames'?frames[s.frames]:
       name==='bike'&&s.electric?(s.electric===1?'blueBike':'yellowBike'):
       name==='bike'&&s.pack&&s.lod===2?'streetBike':name;
-    const geometry=name==='body'?tailored(s):getGeometry(asset,s.style,s.lod,name==='bike'&&!s.lod?s.design.skin:0);
+    const skin=name==='bike'&&!s.lod?s.design.skin:0,key=s.style+32*s.lod+128*skin;
+    let geometry;
+    if(name==='body')geometry=paintedBody(s.own,s.style&7);
+    else{
+      if(mesh&&mesh.userData.asset===asset&&mesh.userData.key===key){mesh.visible=true;return}
+      geometry=getGeometry(asset,s.style,s.lod,skin);
+    }
     if(!mesh){
       mesh=new T.SkinnedMesh(geometry,material);
       mesh.bind(s.skeleton,identity);
@@ -2999,6 +3161,7 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
       mesh.boundingSphere=new T.Sphere(V(0,.93,0),1.47);
       s.meshes[name]=mesh;s.obj.add(mesh);
     }
+    if(name!=='body'){mesh.userData.asset=asset;mesh.userData.key=key}
     if(mesh.geometry!==geometry)mesh.geometry=geometry;
     mesh.visible=true;
   }
@@ -3226,6 +3389,9 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
   }
 
   const actions=new Set(['idle','walk','run','bike','crouch','jump','wave','heart','sit','cheer','photo']);
+  const headHeight=[1,1.01,.974,.995],headWidth=[.411,.41,.414,.414],studyLift=[.011,.011,.006,.013];
+  const eyeSpacing=[.093,.096,.091,.092],eyeDepth=[.198,.196,.199,.198],hairTop=[.259,.261,.388,.298];
+  const irisWidth=[1,1.094,1.079,.981],irisHeight=[1,.954,1.13,.984];
   // Retain the selected level under a footbridge. Preview models have
   // no campus dependency and the indoor floor follows the room itself.
   const groundAt=(x,z,from)=>typeof floorAt==='function'?floorAt(x,z,from):B.floor(x,z);
@@ -3624,14 +3790,14 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
     }
     const angle=heart?.113*sin(time*2.95):cheery?.058*sin(time*9.4):lerp(.018*nod,.132+.022*sin(time*4.1),greeting);
     // Keep the eye line and the collar stable when switching face shape.
-    const faceY=staff?.566:[1,1.01,.974,.995][face]*.476;
+    const faceY=staff?.566:headHeight[face]*.476;
     // The raised winter collar needs a little more clearance when
     // looking down. Keep the IK shoulder sockets fixed in every outfit.
     const headY=staff?.656:outfit===2?.599:.59;
-    r[head].scale.set(staff?.393:[.411,.41,.414,.414][face],faceY,staff?.47:.456);
+    r[head].scale.set(staff?.393:headWidth[face],faceY,staff?.47:.456);
     // Reach a little forward over the book. The raised collar needs
     // different clearance under each jaw, especially at the back of the neck.
-    const lift=s.studying?(outfit===2?[.011,.011,.006,.013][face]:.008):0;
+    const lift=s.studying?(outfit===2?studyLift[face]:.008):0;
     r[head].position.set(0,headY+.0035*breath+lift,staff?.015:s.studying?.041:.022);
     // Occasionally look up from the path. In a portrait keep the gaze
     // on the lens and preserve intentional expressions through exposure.
@@ -3653,7 +3819,7 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
     r[hair].position.set(0,s.studying?.207*sin(r[hair].rotation.x):0,s.studying?-.017:0);
     r[hair].scale.y=s.studying?.904:1;
     if(staff)r[mouth].position.set(0,-.105,.201);
-    else r[mouth].position.set(0,s.lod?-.105:lipLine,.202);
+    else r[mouth].position.set(0,lipLine,s.lod?.207:.202);
     r[mouth].scale.set(cheery||wave||heart?1.055:1,cheery||wave?1.094:1,1);
     const blinkT=(time+9.6)%9.6;
     const closed=mood===1||mood===3||cheery;
@@ -3723,12 +3889,12 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
     if(!s.flying)mark(p.x,ground,p.z,theta,cycle?.77:.87,cycle?1.93:.82,pitch);
     for(let i=0;i<2;i++){
       const a=limbs[i],u=a.s,closing=(shutter||mood===2)&&i?1:blink;
-      const e=staff?.091:[.093,.096,.091,.092][features],t=staff?.201:[.198,.196,.199,.198][features];
+      const e=staff?.091:eyeSpacing[features],t=staff?.201:eyeDepth[features];
       r[a.eye].position.set(u*e,staff?-.019:features===3?-.026:-.031,t);
       r[a.eye].rotation.set(0,.38*u,(mood===5?-.111:mood===4?.102:features===1?.085:.015)*u);
       const open=closing>.78?.001:1;
-      r[a.eye].scale.set(open*[1,1.094,1.079,.981][features],
-        max(.001,1-closing)*[1,.954,1.13,.984][features]*(mood===5?.629:1)*(staff?1:s.studying?.319:.341),open);
+      r[a.eye].scale.set(open*irisWidth[features],
+        max(.001,1-closing)*irisHeight[features]*(mood===5?.629:1)*(staff?1:s.studying?.319:.341),open);
       r[a.blink].position.copy(r[a.eye].position);
       r[a.blink].rotation.copy(r[a.eye].rotation);
       r[a.blink].scale.setScalar(closing>.78?1:.001);
@@ -3823,7 +3989,7 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
       solveLeg(s,i,foot?hipY:hipY+u*balance*.36,hipZ,fy,fz,turn,spread,cycle,heelRoll,foot);
     }
     const style=s.style>>3;
-    let top=staff?.233:[.259,.261,.388,.298][style];
+    let top=staff?.233:hairTop[style];
     if(s.extra===2)top=max(top,style===3?.402:.368);
     if(s.extra===3)top=max(top,style===3?.354:.316);
     const capped=outfit===3&&p.hatAway!==true;
@@ -3889,18 +4055,15 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
       // Three.js walks child matrices even when a whole group is hidden.
       // Detach the dormant rig, retaining it for the next room or reconnect.
       s.obj.visible=false;students.remove(s.obj);active.delete(id);pool.push(s);
-      // Keep a small warm set for nearby room changes. When a whole class
-      // leaves, free individual outfits while retaining the light skeletons.
-      if(pool.length>6&&s.own){
-        s.own.g.dispose();s.own=null;s.meshes.body.geometry=empty;
-      }
+      relinquish(s);
+      s.meshes.body.geometry=empty;
     }
     for(const p of list){
       if(!p||!seen.has(p.id)||!Number.isFinite(p.x+p.y+p.z))continue;
       let s=active.get(p.id),fresh=!s;
       if(!s){
         s=pool.pop()||newActor();
-        students.add(s.obj);active.set(p.id,s);s.slot=p.id;
+        students.add(s.obj);active.set(p.id,s);s.slot=p.id;s.level=2;
         let h=0;for(const c of String(p.id))h=(h*31+c.charCodeAt(0))>>>0;
         s.seed=(h%967)*.0271;
       }
@@ -3918,8 +4081,10 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
       const d=camera?.position?camera.position.distanceToSquared(s.obj.position.set(p.x,p.y,p.z)):0;
       const busy=seen.size>16&&p.id!=='self';
       const near=busy?5.8*groupScale:11*zoom,mid=busy?17*groupScale:39*zoom;
-      s.lod=preview?previewLOD:d<=priority||d<(near+(s.lod===0?2:0))**2?0:d<(mid+(s.lod===1?4:0))**2?1:2;
-      s.pack=!special&&!p.costume&&p.id!=='self'&&s.lod>0;
+      const lod=preview?previewLOD:d<=priority||d<(near+(s.level===0?2:0))**2?0:d<(mid+(s.level===1?4:0))**2?1:2;
+      const peer=!special&&!p.costume&&p.id!=='self'&&p.id!=='me';
+      s.level=lod;
+      selectBody(s,lod,peer&&lod>0,staged&&peer);
       s.obj.visible=true;animate(s,p,t,dt,fresh,immediate);
     }
     shadows.visible=shadows.count>0;students.visible=active.size>0;

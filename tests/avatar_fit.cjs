@@ -190,3 +190,76 @@ function profiles(){
 collars();
 profiles();
 riding();
+// Run the browser branch deterministically, allowing one modelling step per
+// idle callback. The Node headless path otherwise resolves each mesh inline.
+function classmates(){
+  const jobs=[],ticks=[],mode={kind:''},camera=new T.PerspectiveCamera(60,1.8,.18,200);
+  const cast=Function('THREE','mode','requestIdleCallback',source+'\nreturn buildAvatars;')(T,mode,f=>jobs.push(f));
+  const crowd=cast({add(){},tick:f=>ticks.push(f),floor:()=>0,traffic:{players:[]}});
+  const step=()=>jobs.shift()({timeRemaining:()=>0});
+  const drain=()=>{
+    let count=0;
+    while(jobs.length){
+      assert.equal(jobs.length,1,'more than one idle callback queued');
+      assert(++count<500,'wardrobe queue did not empty');step();
+    }
+    return count;
+  };
+  let serial=0;
+  function update(list,z=3){
+    camera.position.set(0,1.6,z);
+    for(const tick of ticks)tick(++serial/60,1/60,{camera,night:0,person:actor});
+    crowd.update(list,serial/60,1/60);
+    crowd.root.updateMatrixWorld(true);
+    let visible=0;
+    crowd.root.traverseVisible(it=>{if(it.isSkinnedMesh&&it.name==='body')visible++});
+    assert.equal(visible,list.length,'waiting for detail hid a classmate');
+    for(const p of list)assert(Number.isFinite(crowd.top(p.id)));
+  }
+  const p={...actor,id:'a',look:1<<13,color:10},q={...p,id:'b',x:.72,yaw:1.4,look:p.look|(4<<10),action:'bike'};
+  const r={...p,id:'c',color:11,x:-.7,action:'wave'};
+  const people=[p,q,r],body=id=>crowd.actor(id).getObjectByName('body'),geometry=id=>body(id).geometry;
+  function compare(){
+    const a=geometry('a'),b=geometry('b'),c=geometry('c');
+    assert.equal(a,b,'duplicate cut at a different height');
+    assert.equal(a.attributes.position,c.attributes.position);
+    assert.equal(a.index,c.index);assert.notEqual(a.attributes.color,c.attributes.color);
+    assert.notDeepEqual(a.attributes.color.array,c.attributes.color.array);
+    assert.notEqual(body('a').skeleton,body('b').skeleton);
+    assert.notEqual(body('a').skeleton.bones[0],body('b').skeleton.bones[0]);
+    assert(crowd.actor('b').getObjectByName('bike')?.visible);
+    return a;
+  }
+  update(people);
+  const street=compare();
+  assert(!street.attributes.portraitPart);
+  step();update([]);update(people);assert(drain()>2);
+  update(people);const close=compare();
+  assert(close.attributes.portraitPart);
+  for(let i=0;i<4;i++){
+    update(people,65);assert.equal(compare(),street);
+    update(people);assert.equal(compare(),close);
+    update([]);update(people);assert.equal(compare(),close);
+  }
+  assert(!jobs.length,'cached LOD was rebuilt');
+  p.look=2<<13;update(people);step();
+  p.look=4<<13;update(people);drain();update(people);
+  const suit=geometry('a');
+  assert.notEqual(suit,close);assert(suit.attributes.portraitPart);
+  update([{...p,id:'self'}]);assert.equal(geometry('self'),suit,'old request replaced the new outfit');
+  update([{...q,look:5<<13}]);assert(jobs.length);
+  mode.kind='camera';update([{...q,look:5<<13}]);
+  const studio=geometry('b');assert(studio.attributes.portraitPart);
+  drain();update([{...q,look:5<<13}]);assert.equal(geometry('b'),studio);
+  mode.kind='';update(people);
+  let released=0,activeRelease=0;
+  close.addEventListener('dispose',()=>activeRelease++);
+  for(let j=0;j<40;j++){
+    update([q,{...actor,look:(j+1)*137}]);
+    geometry('self').addEventListener('dispose',()=>released++);
+  }
+  assert.equal(activeRelease,0,'released an outfit still in use');
+  assert(released>0,'unused wardrobe was unbounded');
+  console.log('Staged arrivals, independent poses, shared colours, LOD and wardrobe eviction passed');
+}
+classmates();
