@@ -71,6 +71,125 @@ function buildSkyline(){
  const data=new T.DataTexture(output,w,h,T.RGBAFormat);
  data.magFilter=data.minFilter=T.LinearFilter;data.needsUpdate=true;
  setU('uOcc',data);
+ reg('uDisplay',shopInteriors());
+}
+// Two streetside interiors, each split into a back wall and a transparent
+// row of furnishings. Independent sampling depths keep the view continuous
+// across all the door leaves as a pedestrian approaches from either side.
+function shopInteriors(){
+ const scale=compactMaps?.5:1,c=makeCanvas(768*scale,512*scale),g=c.getContext('2d');
+ const r=randomSeed(2656);
+ g.scale(scale,scale);
+ const slab=(x,y,w,h,color)=>{g.fillStyle=color;g.fillRect(x,y,w,h)};
+ function tone(x,y,w,h,a,b){
+  const k=g.createLinearGradient(x,y,x+w,y+h);k.addColorStop(0,a);k.addColorStop(1,b);return k
+ }
+ function pool(x,y,radius,color){
+  const k=g.createRadialGradient(x,y,0,x,y,radius);
+  k.addColorStop(0,color);k.addColorStop(1,'rgba(255,180,86,0)');
+  slab(x-radius,y-radius,radius*2,radius*2,k)
+ }
+ function shelves(x,y,w,rows,wood){
+  const colors=['#dad3bb','#9f492d','#bca15e','#5e8282','#d5d6c1','#776e57','#cc8653','#4b6571'];
+  slab(x,y,w,rows*14+4,wood?'#553425':'#263433');
+  for(let k=0;k<rows;k++){
+   const top=y+4+14*k;
+   slab(x+2,top,w-4,12,tone(0,top,0,12,wood?'#c48444':'#afae91','#3f3023'));
+   for(let a=3;a<w-9;){
+    const width=4+floor(r()*4),h=5+floor(r()*6);
+    slab(x+a,top+12-h,width-1,h,pick(colors,r));
+    slab(x+a,top+13-h,width-1,1,'#ffefbd90');
+    slab(x+a+1,top+10,width-2,2,'#22191554');
+    if(h<8)slab(x+a+1,top+10-h,width-3,2,'#f3da91');
+    a+=width+(r()<.18?5:0)
+   }
+   slab(x,top+12,w,1.7,wood?'#c48b50':'#beb8a1')
+  }
+ }
+ function planter(x){
+  for(let k=0;k<28;k++){
+   const a=(r()-.5)*1.68,len=14+r()*24;
+   g.fillStyle=pick(['#526045','#244034','#6a7845','#3e522d'],r);
+   g.beginPath();g.ellipse(x+sin(a)*len*.64,90-cos(a)*len*.64,2+r()*3,len*.78,a,0,TAU);g.fill()
+  }
+  slab(x-10,90,20,22,tone(x-10,0,20,0,'#b69776','#624d40'));
+  slab(x-11,89,22,3,'#c09d74')
+ }
+ for(let row=0;row<4;row++){
+  g.save();g.translate(0,row*128);g.beginPath();g.rect(0,0,768,128);g.clip();
+  const dining=row>=2,near=row%2;
+  if(!near){
+   slab(0,0,768,128,tone(0,0,0,128,dining?'#be8957':'#b5b7a3',dining?'#553424':'#364747'));
+   slab(0,87,768,41,'#3d3028');
+   for(let i=0;i<8;i++){
+    const x=i*96;
+    if(dining){
+     // Walnut battens framing a recessed linen panel above the banquette.
+     for(let j=0;j<15;j++)slab(x+j*6+3,13,4,95,j%3?'#67432e':'#865731');
+     slab(x+12,23,72,53,'#3f2d24');
+     slab(x+15,26,66,47,tone(0,26,0,47,'#deb77e','#99754d'));
+     // A continuous panorama in muted greens behind the framed linen.
+     for(let k=0;k<3;k++){
+      g.beginPath();g.moveTo(x+15,73);
+      for(let j=0;j<=66;j+=3){
+       const t=(x+j)*.057+k;
+       g.lineTo(x+15+j,46+8*k+7*sin(t*.73)+4*cos(t*1.94)+r()*2)
+      }
+      g.lineTo(x+81,73);g.fillStyle=['#a28561','#786342','#424637'][k];g.fill()
+     }
+     slab(x+5,81,86,24,'#673721');
+     slab(x+4,80,88,2,'#cf9964')
+    }else{
+     shelves(x+3,44,90,4,false);
+     if(i%3===1){
+      slab(x+3,30,90,76,'#89d3ff3d');
+      slab(x+45,30,4,76,'#2d3a41');
+      slab(x+3,30,90,9,'#cdf1ff')
+     }
+    }
+    slab(x,15,4,92,'#443a2f');
+    pool(x+48,16,57,'#ffe8afb5');
+    slab(x+4,14,88,2,'#fff0bf')
+   }
+   slab(0,107,768,9,'#231d1b')
+  }else for(let i=0;i<4;i++){
+   const x=i*192+96;
+   if(dining){
+    // A pair of chairs, narrow trestles and a glazed tea service.
+    for(const s of [-1,1]){
+     const a=x+s*55;
+     for(const t of [-16,16])slab(a+t,89,3,23,'#422b1e');
+     slab(a-16,77,34,17,tone(0,77,0,17,i%2?'#9b452f':'#64725b','#462f25'));
+     slab(a-17,77,36,1,'#c68149');
+     slab(x+s*34,87,4,26,'#38251a');
+     slab(x+s*19-4,80,8,4,'#eedaba');
+    }
+    slab(x-52,84,104,4,'#754326');slab(x-53,83,106,1.3,'#e2ad69');
+    slab(x-5,77,10,6,'#e4cfb3');slab(x-3,76,6,2,'#fff3d2')
+   }else{
+    shelves(x-74,50+(i%2)*14,148,4-i%2,true);
+    slab(x-74,109,148,6,'#452e1f');
+    slab(x-74,50+(i%2)*14,148,2,'#ffe0a1');
+    for(const s of [-1,1])slab(x+47*s,4,1,19,'#403631');
+    slab(x-63,22,126,4,'#415255');
+    slab(x-62,26,124,2,'#fff4c6');
+    continue
+   }
+   for(const side of [-1,1]){
+    const a=x+side*42,y=(i%2?35:30)+side*3;
+    slab(a-1,4,2,y-4,'#362d25');
+    pool(a,y,29,'#ffe5ab99');
+    g.fillStyle=tone(a-14,y,28,0,'#bf7e44','#5d321c');g.beginPath();
+    g.ellipse(a,y,14,8,0,PI,TAU);g.fill();
+    g.fillStyle='#fff2ba';g.beginPath();g.ellipse(a,y,14,2.4,0,0,TAU);g.fill()
+   }
+  }
+  if(near)for(const x of [211,557])planter(x);
+  g.restore()
+ }
+ const tex=canvasTex(c,false,2);
+ tex.wrapS=T.RepeatWrapping;tex.premultiplyAlpha=true;
+ return tex
 }
 // The rectangular sports hall plan includes a 6.18 m podium. Its curved
 // glazing is set well behind the podium edge. A full-height rectangle would
@@ -318,6 +437,57 @@ vec3 readingGlass(vec2 pos,vec2 slope,vec3 reflection,float fres,float dist){
  return mix(room,coat,mix(cool,.891,fres))+.143*tint;
 }
 #endif
+#ifndef PRIMITIVE
+uniform sampler2D uDisplay;
+uniform float uLevel;
+vec3 displayRoom(vec2 co,vec2 ray,float dist,bool dining){
+ // Recover shopWindow's shared origin. The longest wall is 36 m, so
+ // wrapping the horizontal datum every 42.67 m leaves the centre unique.
+ float door=step(127.5,vUV.y);
+ vec2 origin=vec2((mod(co.x*6.-vUV.x+128.,256.)-128.)/6.,co.y-(vUV.y-128.*door)/16.);
+ vec2 nearRow=origin+ray*(1.43+.3385*door);
+ vec2 rear=origin+ray*(4.71+.3385*door);
+ float footprint=.09*float(textureSize(uDisplay,0).x)/max(1.,uLevel);
+ float mip=clamp(log2(max(.1,dist*footprint)*(1.+.51*length(ray))),.0,3.);
+ float row=dining?.5:1.;
+ vec2 h=clamp(114.-33.*vec2(rear.y,nearRow.y),8.5,119.5)/512.;
+ vec3 wall=textureLod(uDisplay,vec2(rear.x/12.8,row-h.x),mip).rgb;
+ vec4 display=textureLod(uDisplay,vec2(nearRow.x/12.8,row-.25-h.y),mip);
+ float width=clamp(.002*dist,.01,.16);
+ // A recessed passage lines up with the entrance. Evaluate the rear
+ // doorway beyond its jamb, rather than painting a dark patch on a wall.
+ float arch=max(abs(rear.x)-1.09,rear.y-2.46);
+ vec2 farDoor=rear+ray*2.14;
+ float recess=max(abs(farDoor.x)-.76,farDoor.y-2.16);
+ vec3 passage=mix(vec3(.153,.144,.133),vec3(.41,.335,.227),smoothstep(-width,width,recess));
+ passage+=vec3(.42,.298,.153)*(1.-smoothstep(.017,.073+width,abs(arch+.081)));
+ vec3 room=mix(passage,wall,smoothstep(-width,width,arch));
+ // Rays above and below the rear wall land on horizontal planes.
+ float ceiling=smoothstep(3.13,3.26,rear.y);
+ float floorHit=1.-smoothstep(-.03,.09,rear.y);
+ if(ceiling+floorHit>.0){
+  float reach=abs(3.21*step(1.,rear.y)-origin.y)/max(.003,abs(ray.y));
+  vec2 slab=vec2(origin.x+ray.x*reach,reach-.3385*door);
+  float band=abs(mod(slab.y+.18,3.2)-1.6);
+  float glow=1.-smoothstep(.09,1.37,band);
+  float pool=1.-smoothstep(.14,1.56,abs(mod(slab.x,3.2)-1.6));
+  float strip=1.-smoothstep(.019,.065+width,band);
+  room=mix(room,vec3(.405,.329,.256)+vec3(.686,.598,.415)*pool*(strip+.261*glow),ceiling);
+  vec2 seam=abs(fract(slab/.78+.5)-.5);
+  float line=(1.-smoothstep(.0,.024+width,min(seam.x,seam.y)))*(1.-smoothstep(.031,.124,width));
+  vec3 tile=vec3(.385,.314,.246)*(.92+.36*glow-.22*line);
+  tile*=1.-.58*glow*pool*smoothstep(2.7,3.5,abs(slab.x));
+  room=mix(room,tile,floorHit);
+ }
+ // Keep the centre aisle open. The near row contains premultiplied
+ // colour so the outlines of chairs and pendants filter into the wall.
+ float aisle=max(smoothstep(3.15,3.25,abs(nearRow.x)),smoothstep(1.98,2.26,nearRow.y));
+ float occupied=aisle*smoothstep(-.09,.04,nearRow.y)*(1.-smoothstep(3.16,3.32,nearRow.y));
+ room=room*(1.-display.a*occupied)+display.rgb*occupied;
+ vec3 light=vec3(.31,.247,.153)*smoothstep(.74,.947,room.g);
+ return light+room*mix(vec3(.746,.767,.789),vec3(1.14,1.019,.908),uNight);
+}
+#endif
 vec3 glassTone(vec3 base,vec3 rd,vec3 n,vec3 p,float st){
  if(uIndoor>.5)return mix(base*1.1,vec3(.77,.87,.94),.24);
  vec2 side=vec2(n.z,-n.x),co=vec2(dot(p.xz,side),p.y);
@@ -331,6 +501,8 @@ vec3 glassTone(vec3 base,vec3 rd,vec3 n,vec3 p,float st){
  bool grid=vC.a*255.>19.5&&vC.a*255.<29.5;
  bool atrium=abs(vC.a*255.-17.)<.5;
  bool lobby=abs(vC.a*255.-5.)<.5&&vPane<-.01&&vUV.x>20.&&vUV.y>0.;
+ bool shop=abs(vC.a*255.-42.5)<.61;
+ if(shop)st=.59;
  #endif
  vec2 pitch=vec2(.0);
  if(abs(n.y)<.24&&(vPane>-.01||(grid&&detail&&dist<84.)))pitch=windowPitch(co);
@@ -420,6 +592,18 @@ vec3 glassTone(vec3 base,vec3 rd,vec3 n,vec3 p,float st){
   lamp=mix(vec3(.923,.987,.946),vec3(1.14,.922,.599),winterLight);
   lit=.71;
  }
+ float amount=lobby?.207:mix(.302+.141*st,.821,coating);
+ #ifndef PRIMITIVE
+ if(shop){
+  bool dining=vC.a*255.>42.5;
+  inside=mix(vec3(.263,.228,.192),vec3(.529,.378,.209),uNight);
+  if(dist<73.&&uReflection<.5){
+   vec2 ray=vec2(dot(rd.xz,side),rd.y)/max(.145,view);
+   inside=mix(inside,displayRoom(co,ray,dist,dining),1.-smoothstep(37.,73.,dist));
+  }
+  amount=.394;
+ }else
+ #endif
  if(!atrium&&uReflection<.5&&(detail||lobby)&&dist<84.&&abs(n.y)<.24){
   vec2 ray=vec2(dot(rd.xz,side),rd.y)/max(.195,view);
   inside=windowInterior(inside,co,ray,dist,st,lit,coating,lamp,pitch,lobby);
@@ -428,7 +612,6 @@ vec3 glassTone(vec3 base,vec3 rd,vec3 n,vec3 p,float st){
   float blind=smoothstep(.641,.81,st)*smoothstep(hem-.035,hem+.035,pitch.y<0.?1.-vUV.y:vUV.y);
   inside=mix(inside,mix(vec3(.529,.571,.563)*(1.-uNight*.73),lamp,.76*lit),blind);
  }
- float amount=lobby?.207:mix(.302+.141*st,.821,coating);
  #ifndef PRIMITIVE
  // The main door's fanlights face five recessed bays. Intersect the
  // reflected ray with the stone piers and soffit, in portico coordinates.

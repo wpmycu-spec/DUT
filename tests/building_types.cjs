@@ -16,7 +16,7 @@ const build=Function('THREE','WORLD',source+`
  let entry;
  blockType=info=>{
   const type=classify(info);
-  entry=records[info.id]={type,boxes:[],faces:[],windows:[],plants:[]};
+  entry=records[info.id]={type,boxes:[],faces:[],windows:[],plants:[],displays:[]};
   return type
  };
  const api=Builder.prototype,box=api.box,face=api.face,facade=api.facade,oval=api.oval;
@@ -29,6 +29,11 @@ const build=Function('THREE','WORLD',source+`
  };
  api.face=function(p,c,m){
   entry.faces.push({p:p.map(q=>this.wp(q)),m});return face.apply(this,arguments)
+ };
+ const polygon=polygonFace;
+ polygonFace=function(p,c,m,uv){
+  if(m===42||m===43)entry.displays.push({p,m,uv});
+  return polygon.apply(this,arguments)
  };
  api.facade=function(a,b,h,cols,rows,c,style){
   entry.windows.push({h,cols,rows,style,w:hypot(a[0]-b[0],a[2]-b[2])});return facade.apply(this,arguments)
@@ -57,7 +62,7 @@ for(const [type,id] of Object.entries(ids)){
   const {x,z}=obj.canopy,y=scene.floorAt(x,z);
   assert(passable(x,z,.28,y)&&!scene.canTakeOff({x,y,z}),b.n+' canopy clearance');
   assert(scene.canTakeOff({x:b.door[0],y:scene.floorAt(...b.door),z:b.door[1]}),b.n+' blocked takeoff');
-  assert(signs.some(s=>s.text===b.n.replace(/^大工/,'')),b.n+' missing original name');
+  assert(signs.some(s=>s.text===(type==='shop'?b.n:b.n.replace(/^大工/,''))),b.n+' missing original name');
  }
 }
 const get=k=>records[ids[k]];
@@ -67,7 +72,45 @@ for(const {p:[a,b,c]} of get('workshop').faces.filter(f=>f.m==='smokedGlass')){
  assert((b[0]-a[0])*(c[1]-a[1])<0,'workshop roof light faces south');
 }
 assert(get('house').faces.filter(f=>f.m==='shingle').length===4,'incomplete hipped roof');
-assert(get('shop').boxes.some(b=>b.m==='glass'&&b.w>2),'storefront display windows');
+for(const [record,finish] of [[get('shop'),42],[records[dining],43]]){
+ const panes=record.displays,doors=panes.filter(q=>q.uv[0][1]>=128);
+ assert.equal(doors.length,12,'six door leaves and their transoms');
+ assert(panes.length>doors.length+10,'missing display windows');
+ const origin=doors[0].uv[0];
+ for(const {p:[a,b,c,d],m,uv} of panes){
+  assert.equal(m,finish,'mixed dining and shop interiors');
+  assert.equal(uv.length,4);
+  for(const value of uv){
+   assert.deepEqual(value,uv[0]);
+   assert(value.every(n=>n===(n&255)),'shop datum does not fit packed UVs')
+  }
+  const [axis,level]=uv[0];
+  const w=Math.hypot(b[0]-a[0],b[2]-a[2]);
+  if(level>=128)assert.deepEqual(uv[0],origin,'doorway discontinuity');
+  else assert(w>2&&c[1]-a[1]>2,'narrow or short display');
+  const local=p=>{
+   const x=6*((b[0]-a[0])*p[0]+(b[2]-a[2])*p[2])/w-axis;
+   return (x-256*Math.floor((x+128)/256))/6
+  };
+  assert(Math.abs(local(b)-local(a)-w)<1e-5,'room wrapped inside a pane');
+  const floor=(level%128)/16;
+  assert(Math.abs(d[1]-c[1])<1e-5&&Math.abs(floor-scene.floorAt(a[0],a[2]))<1,'interior floated away from pavement')
+ }
+}
+for(const rec of Object.values(records))if(rec.type!=='shop')assert.equal(rec.displays.length,0,'display material leaked');
+for(const id of [ids.shop,dining]){
+ const {door,n}=world.buildings.find(b=>b.id===id);
+ const apron=scene.groundPaint.find(g=>g.type==='paving'&&!g.w&&g.p.length===4&&
+  Math.hypot(g.p[0][0]-door[0],g.p[0][1]-door[1])<5.5);
+ assert(apron,n+' missing forecourt');
+ const [a,b]=apron.p.slice(-2);
+ for(let i=0;i<=16;i++){
+  const x=a[0]+(b[0]-a[0])*i/16,z=a[1]+(b[1]-a[1])*i/16;
+  assert(!scene.isRoad(x,z,.275)&&scene.isRoad(x,z,1.575),n+' paving missed the pavement or covered the curb')
+ }
+}
+assert(get('shop').faces.some(f=>f.m==='flat'),'missing shop valance');
+assert(records[dining].boxes.some(b=>b.m==='wood'&&b.lod===1),'missing restaurant screens');
 assert(get('shop').windows.every(w=>w.w<=10||w.rows===1),'old windows overlap the display cases');
 assert(records[dining].windows.some(w=>w.w>15&&w.rows===2&&w.style===2),'upper dining room lost its glazing');
 assert(records[corridor].windows.some(w=>w.w>45&&w.rows===7&&w.style===2),'missing long corridor ribbons');

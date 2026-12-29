@@ -86,6 +86,15 @@ function facadeGarden({front:f,len},entrance,id){
   }
  }
 }
+// A display window sits in a deep metal frame, with no exposed glass
+// edges. The two bytes of every vertex hold one datum for the whole
+// facade. Keep the room level even where the pavement changes height.
+function shopWindow(f,x,low,high,w,dining,door=false){
+ const z=door?.52:.1815,l=x-w/2,r=x+w/2;
+ const pane=[[l,low,z],[r,low,z],[r,high,z],[l,high,z]];
+ const origin=[round(6*(f.c*f.x-f.s*f.z))&255,round(16*(f.y+f.g(0,0)))+(door?128:0)];
+ polygonFace(pane.map(p=>f.wp(p)),dining?'#697776':'#64787d',dining?43:42,[origin,origin,origin,origin])
+}
 function blockFront(edge,type,pitch,floors,red,entrance){
  const {front:f,len,nBays:bays}=edge,stride=len/bays,h=pitch*floors;
  const stone=red?'#d6c5aa':'#d2d1c9',metal=red?'#624941':'#485c65';
@@ -129,16 +138,39 @@ function blockFront(edge,type,pitch,floors,red,entrance){
   // Continuous glazed shopfronts meet the doorposts. Keep the head
   // level across the hill, but step the stone plinth with the sidewalk.
   const end=len*.5-.23,post=entrance*.5+.246,top=min(pitch-.25,f.g(0,0)+3.36);
+  const dining=floors>2,trim=dining?'#785742':'#365f72';
   for(const [a,b] of entrance?[[-end,-post],[post,end]]:[[-end,end]]){
    const n=max(1,round((b-a)/3.72)),w=(b-a)/n;
    for(let j=0;j<n;j++){
     const x=a+w*(j+.5),bottom=f.g(x,.24)+.25;
     if(top-bottom<1.2)continue;
-    f.box(x,(top+bottom)*.5,.134,w-.083,top-bottom,.095,'#476770',0,'glass');
+    shopWindow(f,x,bottom,top,w-.083,dining);
     f.box(x,bottom-.191,.112,w,.421,.254,'#8f897e');
     f.box(x,top-.587,.188,w,.072,.094,metal,0,'metal');
     for(const s of [-1,1])f.box(x+s*w/6,(top+bottom)*.5,.189,.059,top-bottom,.086,metal,0,'metal');
-    for(const s of [-1,1])f.box(x+s*(w-.046)*.5,(top+bottom)*.5,.133,.054,top-bottom,.213,metal,0,'metal')
+    for(const s of [-1,1])f.box(x+s*(w-.046)*.5,(top+bottom)*.5,.133,.054,top-bottom,.213,metal,0,'metal');
+    if(!entrance)continue;
+    const old=forcedLOD;forcedLOD=1;
+    // Frosted safety film sits on the glass below the metal dividers.
+    f.box(x,bottom+.855,.189,w-.09,.084,.009,dining?'#c9ae84':'#c1d1cf',0,'flat');
+    f.box(x,bottom+.772,.189,w-.09,.018,.009,trim,0,'flat');
+    f.box(x,top-.052,.747,min(1.43,w*.42),.056,.168,dining?'#ffdaa3':'#fff4dc',0,'lit');
+    if(dining){
+     // Slatted oak privacy screens at table height, set off the pavement.
+     const slats=max(4,round(w/.171));
+     for(let i=0;i<slats;i++)
+      f.box(x+w*((i+.5)/slats-.5),bottom+.304,.291,.067,.774,.079,'#80583e',0,'wood');
+     for(const y of [-.064,.69])f.box(x,bottom+y,.258,w,.058,.167,'#674635',0,'wood')
+    }else{
+     // Short cloth valances on the shop bays. Seams follow the mullions.
+     const y=top-.29;
+     f.face([[x-w/2,y,1.147],[x+w/2,y,1.147],
+       [x+w/2,top-.058,.254],[x-w/2,top-.058,.254]],trim,'flat');
+     f.box(x,y-.059,1.148,w-.018,.141,.032,trim,0,'flat');
+     f.box(x,y-.099,1.17,w-.018,.021,.013,'#d0c5ab',0,'flat');
+     for(const s of [-1,1])f.beam([x+s*w*.489,y,1.124],[x+s*w*.489,top-.063,.254],.035,.041,metal)
+    }
+    forcedLOD=old
    }
    f.box((a+b)*.5,top+.027,.586,b-a+.08,.142,1.22,stone);
    f.box((a+b)*.5,top+.116,1.143,b-a+.096,.264,.124,metal,0,'metal');
@@ -419,7 +451,7 @@ function* secondaryBlocks(B){
   if(entranceWidth&&!residential&&type!=='shop')footprint.roof=max(footprint.roof,base+h+1.01);
   if(entranceWidth){
    let {front:f,cx,cz,len,yaw}=edge;
-   const width=entranceWidth,trim=dorm?'#345061':red?'#734637':'#485d65';
+   const width=entranceWidth,trim=type==='shop'?(l>2?'#744b36':'#31586b'):dorm?'#345061':red?'#734637':'#485d65';
    let g=terrain(cx,cz)-base;
    const count=width>7?8:width>5.3?6:4,pitch=(width-.42)/count;
    const low=Math.min(f.g(width*.5,.38),f.g(-width*.5,.38),g)-.28;
@@ -430,8 +462,14 @@ function* secondaryBlocks(B){
    }
    for(let j=0;j<count;j++){
     const x=(j+.5-count/2)*pitch;
-    f.box(x,g+1.251,.486,pitch-.073,2.315,.068,'#3d6172',0,'glass');
-    f.box(x,g+2.867,.486,pitch-.073,.653,.068,'#5a7580',0,'glass');
+    if(type==='shop'){
+     shopWindow(f,x,g+.0935,g+2.4085,pitch-.073,l>2,true);
+     shopWindow(f,x,g+2.5405,g+3.1935,pitch-.073,l>2,true);
+     if(j)f.box(x-pitch*.5,g+1.648,.511,.074,3.112,.135,'#515952',0,'metal')
+    }else{
+     f.box(x,g+1.251,.486,pitch-.073,2.315,.068,'#3d6172',0,'glass');
+     f.box(x,g+2.867,.486,pitch-.073,.653,.068,'#5a7580',0,'glass')
+    }
     f.box(x,g+1.097,.553,pitch-.069,.08,.019,'#c0bdb4');
     f.box(x,g+.134,.545,pitch-.069,.152,.067,'#939d9c');
    }
@@ -459,7 +497,7 @@ function* secondaryBlocks(B){
     for(const y of [.808,1.518])f.box(s*.135,g+y,.579,.055,.051,.129,'#c7c4b7',0,'metal');
    }
    f.block(0,.238,width+.18,.522);
-   let label=n.replace(/^大连理工大学/,'').replace(/^大工/,'');
+   let label=type==='shop'?n:n.replace(/^大连理工大学/,'').replace(/^大工/,'');
    f.sign(0,g+3.754,2.333,min(width+.32,max(1.46,label.length*.48)),.495,label,'#fff6dc',null,0,'kai');
    let road;
    for(let i=3;i<22;i++){
@@ -468,6 +506,12 @@ function* secondaryBlocks(B){
    }
    // The diagonal path north of the east residences bends around No. 5/6.
    if(id===1384290170)B.path([f.pt(0,.3),[402.91,-369.05],[404.99,-373.5],[404.46,-388.52]],3.71,'paving');
+   else if(type==='shop'&&road){
+    // A round cap on these 7.21 m walks painted halfway across Mingde
+    // and Chuyang roads. Meet the existing 1.575 m pavement at a square end.
+    const edge=(width+.21)*.5,end=road-1.2;
+    f.ground([[-edge,.3],[edge,.3],[edge,end],[-edge,end]])
+   }
    else f.path([[0,.3],[0,road||4.2]],width+.21,'paving');
    doors++;
    if(dorm&&label.length<=11&&len>13)f.sign(width*.5+.92,g+1.96,.218,1.1,.636,label.replace('西山','').replace('北山',''),'#ffffff','#215080');

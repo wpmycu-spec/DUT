@@ -792,7 +792,7 @@ void main(){
  float m=floor(vC.a*255.+.5);vec3 c=vC.rgb;
  // Glazed spandrels use the same weather and shadow path as windows.
  // glassTone reads the unmodified finish to suppress a room behind them.
- if(m==40.)m=5.;
+ if(m==40.||m==42.||m==43.)m=5.;
  float st=hash12(floor(vec2(p.x*.28+p.z*.27+.52,p.y*.249+.18)));
  vec2 uv=(abs(n.y)>.55)?p.xz:vec2(abs(n.x)>.62?p.z:p.x,p.y);
  vec3 granules=texture2D(uGrain,uv*.116).rgb-.5;
