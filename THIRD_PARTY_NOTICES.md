@@ -41,6 +41,8 @@ https://github.com/k2-fsa/sherpa-onnx
 
 `src/student_mesh.js` 内含改编后的头面、耳廓、上颈及两款发型的网格数据。项目焊接了耳根、下颌与后脑的接缝，细分曲面，调整鼻尖、脸颊和发束，保留上颈的头骨权重。耳廓的明暗取自原模型贴图，按顶点采样后搭配游戏肤色。眼睑、嘴唇与衣领适配游戏骨架，使用游戏的顶点配色和实时着色。离线游戏不含完整 VRM 或原模型贴图。
 
+近景保安的头部同样使用上述两份头模，眉眼、帽下发束和衣领按制服重新适配。室外行人与室内人物的脸型由改编后的女性头模（`studentHead(1)`）抽取横截面后简化而成。两者共用 `src/life.js` 中的 `campusFaceRings()`，眉眼、发束、眼镜及口罩由游戏程序生成。
+
 另一款侧分短发取材于同一存档中标为 CC0 的 [Sakurada_Fumiriya](https://github.com/madjin/vrm-samples/blob/e16eb187100149a315ad92c3c9968f1d5baa6c7d/vroid/beta/Sakurada_Fumiriya.vrm) 发片中线。脸型设计另参考了 XNP-AnimeBase-CC0 v1.0.0 的 XNP-FACE-001_static-noeyes_R03.blend。其 CC0 范围以该版本文件清单和校验值为准。
 
 https://github.com/XN-PHL/XNP-AnimeBase-CC0/blob/ad0bc38ee609e4d56fe603f21a6cdd1905c3c80d/ASSET-MANIFEST.json

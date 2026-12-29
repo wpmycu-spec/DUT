@@ -5,83 +5,214 @@ function buildGuards(B){
   // The attendants share the player's gait and footing. Only the local
   // duty cast uses these proportions, uniforms and hand signals.
   const tones=[0xc89170,0xdba888];
-  function uniform({trunk,head,limbs,near,mid,style,loft,bar,orb,cushion,arc,sleeve,trouserLeg}){
+  function uniform({trunk,head,limbs,near,mid,style,loft,bar,orb,cushion,arc,sleeve,trouserLeg,panel}){
     const winter=style>1,second=style%2===1;
     const navy=winter?0x202e40:0x263950,cloth=winter?0x2b3b50:0x384c66;
     const black=0x1b2637,vest=winter?0x243447:0x1f293d,shine=0xb8d2de;
     const luminous=winter?0xc8d1d4:0xb1d162,skin=tones[style&1],red=0xb93b32,gold=0xcbab68;
     const hands=winter?0x1b2431:skin,label=winter?0xe4ebe9:0xc2dc83;
-    // Soft peaked patrol cap, bound seam, eyelets, small gold shield.
-    loft(head,navy,[[.102,.246,.241],[.126,.264,.251],[.201,.257,.241],[.221,.238,.222],
-      [.227,.207,.194],[.233,.019,.018]],near?24:14);
-    loft(head,black,[[.099,.247,.244],[.119,.262,.251],[.134,.264,.252]],near?24:14);
-    orb(head,navy,0,.103,.231,.223,.017,.138,.114,0,0,near?20:11,6);
-    if(mid){
-      arc(head,cloth,[-.207,.096,.269],[0,.068,.439],[.207,.096,.269],.003,12);
-      if(near){
-        // Bound peak, brass side pins and a fine woven cap cord.
-        for(const s of [-1,1]){
-          arc(head,0x44566b,[0,.093,.363],[s*.164,.094,.362],[s*.216,.103,.254],.0042,9);
-          arc(head,0xa99268,[s*.034,.121,.254],[s*.176,.106,.245],[s*.232,.132,.126],.0035,9);
-          orb(head,gold,s*.23,.131,.128,.01,.01,.01,0,0,0,8,5);
-          arc(head,cloth,[s*.146,.137,.215],[s*.137,.205,.212],[s*.091,.224,.174],.0036);
+    if(near){
+      // Higher at the badge, softer over the nape. The facing of each
+      // stitched panel runs over the same rings as the crown below it.
+      const cap=[
+        [.088,.23,.243,black],[.098,.254,.269,black],[.111,.257,.272,navy],
+        [.146,.257,.271,navy],[.149,.26,.274,black],[.155,.261,.276,cloth],
+        [.167,.26,.275,navy],[.194,.265,.276,navy],[.22,.254,.26,navy],
+        [.242,.224,.233,navy],[.259,.18,.188,navy],[.269,.128,.134,navy],
+        [.276,.061,.062,navy],[.282,0,0,navy]
+      ];
+      function crown(u,j,r=0,shade){
+        const [y,w,d,c]=cap[j],a=u*2*Math.PI;
+        return [(w+r)*sin(a),y+cos(a)*(.011+.018*j/cap.length)*w/.26+(j>8?r:0),
+          (d+r)*cos(a),shade??c];
+      }
+      panel(head,32,cap.length-1,crown,true,true);
+      for(const seam of [3,8,13,19,24,29]){
+        panel(head,2,8,(u,j)=>{
+          const k=j+5;
+          if(k===13)return [0,.2828,0,navy];
+          return crown(seam/32+(u-.5)*.00077/cap[k][1],k,.0011,u===.5?0x3d536b:navy);
+        },false,true);
+      }
+      // Curved stiffener. Upper and lower cloth meet at a bound seam.
+      const bill=[
+        [0,-.006,black],[.87,-.007,black],[1,-.004,black],[1,0,0x4e6177],
+        [.97,.002,0x425469],[.938,.003,black],[.82,.004,black],[.793,.0047,0x526378],
+        [.766,.004,black],[.46,.006,black],[0,.007,black]
+      ];
+      panel(head,32,bill.length-1,(u,j)=>{
+        const [t,h,c]=bill[j],a=(u-.5)*2.35,x=sin(a),z=cos(a);
+        const v=t*(1-(2*u-1)**2);
+        return [.253*x*(1+.214*v),.12-.027*x*x-.039*v+.017*v*(1-v)+h,.257*z+.143*v,c];
+      });
+      // The braided cord is fastened with brass side pins.
+      const cord=[0x684c37,0xd0a35a,0xffdf8a,0x946940];
+      for(const side of [-1,1]){
+        panel(head,16,3,(u,j)=>{
+          const t=side===1?u:1-u,a=.074+1.008*t;
+          const r=j===0||j===3?.0008:.0038;
+          return [side*(.257+r)*sin(a),.144-.017*sin(Math.PI*t)-.006*t+j*.0027,
+            (.272+r)*cos(a),cord[j]];
+        });
+        orb(head,gold,side*.229,.143,.13,.012,.011,.012,0,0,0,8,4);
+        for(const z of [-.078,.036]){
+          const x=side*(.265-1.77*z*z);
+          orb(head,shine,x,.188,z,.004,.009,.01,0,0,0,7,4);
+          orb(head,black,x+side*.004,.188,z,.003,.006,.007,0,0,0,7,4);
         }
       }
-      loft(head,gold,[[.118,.004,.003,.251],[.143,.031,.006,.252],[.168,.034,.006,.25],[.178,.013,.006,.248]]);
-      orb(head,navy,0,.152,.258,.018,.019,.004);
-      orb(head,gold,0,.154,.263,.008,.009,.003);
+      // A bevel catches the light around a dark enamel shield.
+      const crest=[[.036,.197],[.029,.205],[0,.212],[-.029,.205],[-.036,.197],
+        [-.033,.173],[-.024,.154],[0,.137],[.024,.154],[.033,.173]];
+      const inset=[[1,.269,0x866130],[1,.279,gold],[.873,.282,0xffdc81],
+        [.758,.282,gold],[.723,.28,black],[.587,.281,navy],[0,.283,navy]];
+      panel(head,10,inset.length-1,(u,j)=>{
+        const [s,z,c]=inset[j],[x,y]=crest[Math.round(10*u)];
+        return [s*x,.18+s*(y-.18),z-1.78*(s*x)**2,c];
+      },true,true);
+      panel(head,10,1,(u,j)=>{
+        const a=2*Math.PI*u-Math.PI/10,r=j?0:Math.round(10*u)%2?.019:.0088;
+        return [r*cos(a),.18+.85*r*sin(a),.284+j*.004,j?0xffefae:gold];
+      },true,true);
+      loft(trunk,navy,[[-.033,.159,.108],[.034,.186,.136],[.219,.192,.148]],20,.89,true,false);
+      if(winter){
+        loft(trunk,cloth,[[-.107,.203,.143],[-.095,.209,.148],[.043,.193,.144],[.084,.187,.137]],20);
+        for(const s of [-1,1]){
+          bar(trunk,black,[s*.062,.008,.145],[s*.151,.044,.105],.012);
+          bar(trunk,cloth,[s*.062,.012,.153],[s*.151,.048,.113],.006);
+        }
+      }
+      // Tailor the vest, shoulder yoke and raised collar on the same rings.
+      // Let the fall of each seam follow the slope into the chest and back.
+      const fold=winter?0x33455b:0x4b6580,edge=winter?0x42586e:0x7691a6;
+      const field=winter?black:cloth,inside=winter?0x121e2d:0x243348;
+      const neck=second?.91:1;
+      const yoke=[
+        [.052,.177,.135,vest],[.071,.194,.149,vest],[.12,.201,.154,vest],
+        [.233,.202,.157,vest],[.321,.202,.156,vest],                   // 4
+        [.375,.201,.151,vest,.012],[.411,.194,.14,vest,.027],
+        [.43,.184,.127,vest,.032],[.444,.166,.114,vest,.037],
+        [.451,.148,.105,vest,.036],[.455,.144,.103,black,.032],      // 10
+        [.46,.135,.101,navy,.031],[.472,.113,.094,navy,.029],
+        [.48,.095,.088,field,.027],[.493,.081,.081,field,.031,.01],
+        [.514,.074*neck,.075,field,.042,.016],                       // 15
+        [.524,.071*neck,.071,fold,.045,.02],
+        [.528,.066*neck,.067,edge,.044,.019],
+        [.526,.061*neck,.06,inside,.044,.018],
+        [.505,.05*neck,.049,inside,.04,.008],
+        [.489,.039,.04,inside,.038]
+      ];
+      if(winter)for(let j=12;j<19;j++){
+        const k=min(1,(j-12)/4);
+        yoke[j][0]+=.016*k;yoke[j][1]+=.009*k;yoke[j][2]+=.009*k;
+        yoke[j][5]=(yoke[j][5]||0)-.009*k;
+      }
+      function shell(a,j,lift=0){
+        const [h,w,d,tone,drop=0,rise=0]=yoke[j];
+        const x=sin(a),z=cos(a),f=max(0,z),b=max(0,-z);
+        const flat=j<10?.89:.977;
+        const y=h-drop*f*f+.19*drop*b*b+rise*b*b;
+        return [Math.sign(x)*abs(x)**flat*(w+lift),y+lift*(j>8?.67:.19),
+          Math.sign(z)*abs(z)**flat*(d+lift),tone];
+      }
+      panel(trunk,32,yoke.length-1,(u,j)=>shell(u*Math.PI*2,j),true);
+      // The folded shirt fronts and the inner shirt have an independent
+      // edge but are projected onto the same stitches as the jacket.
+      function follow(u,v,lift,tone){
+        const j=Math.floor(v),t=v-j,a=shell(u,j,lift),b=shell(u,j+1,lift);
+        return [a[0]+t*(b[0]-a[0]),a[1]+t*(b[1]-a[1]),a[2]+t*(b[2]-a[2]),tone];
+      }
+      if(!winter){
+        panel(trunk,10,10,(u,j)=>{
+          const v=j/10;
+          return follow((u-.5)*(.048+.868*v),6.1+10.6*v,.0017,0xc3d7e2);
+        });
+        const [x,h,z]=follow(0,12,.003);
+        orb(trunk,shine,x,h,z,.005,.005,.004,0,0,0,7,4);
+      }
       for(const s of [-1,1]){
-        orb(head,shine,.26*s,.157,.026,.004,.009,.009);
-        orb(head,navy,.264*s,.157,.026,.004,.005,.005);
-        orb(head,0x372d2b,s*.19,.069,.122,.043,.066,.051,0,0,.31*s);
-      }
-      if(second){
-        orb(head,0x30212a,0,.01,-.21,.112,.106,.093);
-        if(near){
-          orb(head,black,0,-.026,-.252,.098,.066,.059);
-          for(let j=-1;j<=1;j++)
-            arc(head,0x594044,[.041*j,.056,-.285],[.064*j,.011,-.319],[.041*j,-.05,-.302],.0035);
-        }
-      }else if(near){
-        // Follow the curved upper lip, including the turned three-quarter view.
-        for(const s of [-1,1]){
-          orb(head,0x503431,s*.037,-.08,.207,.041,.009,.006,.22,.19*s,-.16*s,12,6);
-          arc(head,0x654037,[s*.009,-.077,.216],[s*.046,-.076,.21],[s*.079,-.091,.194],.0044);
-        }
-      }
-    }
-    // Extend into the skull so the raised jaw never exposes the neck cap.
-    loft(trunk,skin,[[.44,.074,.068],[.489,.055,.053],[.54,.05,.049],[.581,.05,.049],
-      [.615,.045,.044,.007]]);
-    loft(trunk,navy,[[-.033,.159,.108],[.034,.186,.136],[.219,.192,.148],[.36,.201,.141],
-      [.414,.178,.12],[.462,.112,.11],[.482,.076,.074]],near?20:12);
-    loft(trunk,vest,[[.052,.177,.135],[.071,.194,.149],[.12,.201,.154],[.233,.202,.157],[.322,.201,.157],[.374,.19,.142],
-      [.423,.124,.109]],near?20:12);
-    // The January gate photograph has a dark padded jacket, a raised
-    // collar and narrow silver tape. Leave the hips free for a full stride.
-    if(winter){
-      loft(trunk,cloth,[[-.107,.203,.143],[-.095,.209,.148],[.043,.193,.144],[.084,.187,.137]],near?20:12);
-      loft(trunk,black,[[.382,.155,.12],[.43,.151,.126],[.48,.13,.111],[.515,.091,.086]],near?18:10);
-      if(mid)for(const s of [-1,1]){
-        bar(trunk,black,[s*.062,.008,.145],[s*.151,.044,.105],.012);
-        bar(trunk,cloth,[s*.062,.012,.153],[s*.151,.048,.113],.006);
-        bar(trunk,cloth,[s*.008,.392,.135],[s*.067,.461,.112],.017);
+        const shape=winter?[
+          [.023,.028,6,.003],[.042,.131,6.6,.006],[.097,.228,7,.009],
+          [.173,.371,8,.011],[.316,.592,10,.011],[.439,.825,12,.009],
+          [.59,1.16,14,.006],[.71,1.64,16,.003],[.81,1.75,17,.001]
+        ]:[
+          [.342,.347,6.45,.002],[.329,.376,6.7,.008],[.312,.441,7.22,.013],
+          [.278,.564,8,.014],[.263,.707,10,.015],[.282,.823,12,.012],
+          [.348,.982,14,.008],[.437,1.23,16,.005],[.483,1.45,17,.001]
+        ];
+        panel(trunk,10,shape.length-1,(u,j)=>{
+          const [a,b,v,h]=shape[j],hem=u===0||u===1;
+          const p=max(0,min(1,(Math.round(u*10)-1)/8)),t=s>0?p:1-p;
+          const lift=hem?-.0024:.00042+h*.331*sin(Math.PI*t)**.47;
+          const tone=hem?inside:t===0||t===1?field:t===.125?edge:fold;
+          return follow(s*(a+(b-a)*t),v,lift,tone);
+        });
+        // Carry the tape over the shoulder and down the back. Narrow the
+        // metallic highlight into the fold at each end.
+        const stripe=[[.574,4.25],[.581,5],[.619,6],[.693,7],[.816,8],[1.046,9],[1.36,9.2]];
+        for(const back of [true,false])panel(trunk,6,stripe.length-1,(u,j)=>{
+          const [a,v]=stripe[j],rim=u===0||u===1;
+          const t=s*(back?Math.PI-a:a)+(u-.5)*(.181+.068*(j/6)**2);
+          return follow(t,v,rim?-.0007:.0028,rim?navy:luminous);
+        });
+        panel(trunk,10,12,(u,j)=>{
+          const t=j/12,a=s*Math.PI/2+(u-.5)*.636;
+          const lift=.0058*(sin(Math.PI*u)*sin(Math.PI*t))**.385;
+          const tone=u===0||u===1||j===0||j===12?black:j===4||j===7?shine:navy;
+          return follow(a,7.24+t*4.84,lift-.0003,tone);
+        });
+        const [x,h,z]=follow(s*Math.PI/2,11.11,.0058);
+        orb(trunk,gold,x,h,z,.009,.005,.008,0,0,0,8,4);
       }
     }else{
-      loft(trunk,cloth,[[.428,.148,.114],[.458,.13,.11],[.505,.08,.074]],near?18:10);
+      // Soft peaked patrol cap, bound seam, eyelets, small gold shield.
+      loft(head,navy,[[.102,.246,.241],[.126,.264,.251],[.201,.257,.241],[.221,.238,.222],
+        [.227,.207,.194],[.233,.019,.018]],14);
+      loft(head,black,[[.099,.247,.244],[.119,.262,.251],[.134,.264,.252]],14);
+      orb(head,navy,0,.103,.231,.223,.017,.138,.114,0,0,11,6);
       if(mid){
-        loft(trunk,0xc3d7e2,[[.412,.007,.01,.126],[.477,.036,.012,.104],[.493,.033,.009,.09]],8);
-        if(near)orb(trunk,shine,0,.447,.132,.005,.005,.004,0,0,0,7,4);
+        arc(head,cloth,[-.207,.096,.269],[0,.068,.439],[.207,.096,.269],.003,12);
+        loft(head,gold,[[.118,.004,.003,.251],[.143,.031,.006,.252],[.168,.034,.006,.25],[.178,.013,.006,.248]]);
+        orb(head,navy,0,.152,.258,.018,.019,.004);
+        orb(head,gold,0,.154,.263,.008,.009,.003);
         for(const s of [-1,1]){
-          loft(trunk,0x526883,[[.406,.004,.005,.127,s*.068],[.449,.04,.013,.11,s*.074],
-            [.485,.027,.01,.087,s*.058],[.505,.009,.005,.068,s*.052]],8,.66);
-          if(near)bar(trunk,0x8495a5,[s*.066,.413,.132],[s*.038,.477,.105],.0027);
+          orb(head,shine,.26*s,.157,.026,.004,.009,.009);
+          orb(head,navy,.264*s,.157,.026,.004,.005,.005);
+          orb(head,0x372d2b,s*.19,.069,.122,.043,.066,.051,0,0,.31*s);
+        }
+        if(second)orb(head,0x30212a,0,.01,-.21,.112,.106,.093);
+      }
+      // Extend into the skull so the raised jaw never exposes the neck cap.
+      loft(trunk,skin,[[.44,.074,.068],[.489,.055,.053],[.54,.05,.049],[.581,.05,.049],
+        [.615,.045,.044,.007]]);
+      loft(trunk,navy,[[-.033,.159,.108],[.034,.186,.136],[.219,.192,.148],[.36,.201,.141],
+        [.414,.178,.12],[.462,.112,.11],[.482,.076,.074]],12);
+      loft(trunk,vest,[[.052,.177,.135],[.071,.194,.149],[.12,.201,.154],[.233,.202,.157],[.322,.201,.157],[.374,.19,.142],
+        [.423,.124,.109]],12);
+      // The January gate photograph has a dark padded jacket, a raised
+      // collar and narrow silver tape. Leave the hips free for a full stride.
+      if(winter){
+        loft(trunk,cloth,[[-.107,.203,.143],[-.095,.209,.148],[.043,.193,.144],[.084,.187,.137]],12);
+        loft(trunk,black,[[.382,.155,.12],[.43,.151,.126],[.48,.13,.111],[.515,.091,.086]],10);
+        if(mid)for(const s of [-1,1]){
+          bar(trunk,black,[s*.062,.008,.145],[s*.151,.044,.105],.012);
+          bar(trunk,cloth,[s*.062,.012,.153],[s*.151,.048,.113],.006);
+          bar(trunk,cloth,[s*.008,.392,.135],[s*.067,.461,.112],.017);
+        }
+      }else{
+        loft(trunk,cloth,[[.428,.148,.114],[.458,.13,.11],[.505,.08,.074]],10);
+        if(mid){
+          loft(trunk,0xc3d7e2,[[.412,.007,.01,.126],[.477,.036,.012,.104],[.493,.033,.009,.09]],8);
+          for(const s of [-1,1]){
+            loft(trunk,0x526883,[[.406,.004,.005,.127,s*.068],[.449,.04,.013,.11,s*.074],
+              [.485,.027,.01,.087,s*.058],[.505,.009,.005,.068,s*.052]],8,.66);
+          }
         }
       }
     }
     for(const y of winter?[.12,.195]:[.106,.204]){
       const d=winter?.012:.018;
-      loft(trunk,luminous,[[y-d,.204,.157],[y,.206,.16],[y+d,.204,.158]],near?20:12);
+      loft(trunk,luminous,[[y-d,.204,.157],[y,.206,.16],[y+d,.204,.158]],near?32:12);
     }
     loft(trunk,black,[[.004,.178,.137],[.016,.19,.14],[.055,.19,.143],[.062,.176,.13]]);
     if(mid){
@@ -92,13 +223,12 @@ function buildGuards(B){
       cushion(trunk,black,-.167,.038,.076,.094,.103,.069);
       cushion(trunk,navy,0,.222,.163,.016,.308,.012);
       cushion(trunk,shine,0,.35,.174,.014,.024,.007);
-      for(const s of [-1,1]){
+      if(!near)for(const s of [-1,1]){
         // Fold reflective tape over the shoulder, from vest to back.
         arc(trunk,luminous,[s*.121,.349,.139],[s*.14,.458,.142],[s*.134,.439,-.042],.016,8);
         bar(trunk,black,[s*.087,.416,-.077],[s*.161,.413,-.038],.018);
         cushion(trunk,navy,s*.133,.444,.012,.106,.019,.078);
         orb(trunk,gold,s*.103,.454,.027,.009,.006,.009);
-        if(near)for(let i=0;i<2;i++)cushion(trunk,shine,s*(.139+.019*i),.453,.011,.007,.005,.061);
       }
       cushion(trunk,black,.092,.334,.151,.077,.125,.059);
       bar(trunk,black,[.112,.373,.165],[.128,.466,.178],.008);

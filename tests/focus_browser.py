@@ -202,7 +202,7 @@ def server():
     src = ROOT / "src"
     styles = "\n".join((src / name).read_text(encoding="utf-8") for name in ("base.css", "focus.css"))
     library = (ROOT / "assets" / "three.min.js").read_text(encoding="utf-8")
-    names = ("core", "cycling", "avatar", "west", "rooms", "fifth", "icons", "focus", "network")
+    names = ("core", "cycling", "avatar", "west", "life", "rooms", "fifth", "icons", "focus", "network")
     source = "\n".join((src / (name + ".js")).read_text(encoding="utf-8-sig") for name in names)
     script = "!" + library + ';\n(()=>{"use strict";const WORLD={dem:{h:"",far:""}};\n' + source + SHELL + "\n})();"
     page = """<!DOCTYPE html><meta charset="UTF-8"><style>""" + styles + """

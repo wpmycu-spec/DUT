@@ -45,6 +45,13 @@ function bytes(parent){
   return [...unique].reduce((s,a)=>s+a.byteLength,0);
 }
 const projection=new T.Matrix4(),frustum=new T.Frustum(),seen=new Set();
+// Only a new buffer version triggers a transfer. One frame can reuse
+// the same attributes for multiple passes or for several instances.
+const uploaded=new WeakMap();
+function visibleIndices(g){
+  const total=g.index?.count??g.attributes.position.count;
+  return Math.max(0,Math.min(total-g.drawRange.start,g.drawRange.count));
+}
 // Mirror Three.js main-pass visibility for these single-material meshes.
 // Compute matrices but do not issue GPU commands or simulate a shader.
 function count(root,camera){
@@ -57,16 +64,19 @@ function count(root,camera){
     if(o.frustumCulled&&!frustum.intersectsObject(o))return;
     const g=o.geometry,n=o.isInstancedMesh?o.count:1;
     if(!n)return;
-    tri+=n*Math.min(g.index?.count||g.attributes.position.count,g.drawRange.count)/3;
+    tri+=n*visibleIndices(g)/3;
     calls++;
-    // Dynamic inputs that the game refreshes every frame. Excludes
-    // first upload of a static geometry, textures and skeleton textures.
-    if(o.isInstancedMesh){
-      for(const a of [o.instanceMatrix,o.instanceColor,g.attributes.motion]){
-        if(!a?.version)continue;
-        const changed=a.updateRanges?.length?a.updateRanges.reduce((v,r)=>v+r.count,0):a.array.length;
-        upload+=changed*a.array.BYTES_PER_ELEMENT;
-      }
+    // Include the moving cloth and limb streams. Exclude texture uploads
+    // and initial allocation of static model data. Like Three, consume the
+    // ranges only for objects that actually reached the renderer.
+    const a=g.attributes;
+    for(const buffer of [o.instanceMatrix,o.instanceColor,a.motion,a.position,a.normal,a.color,g.index]){
+      if(!buffer?.version||uploaded.get(buffer)===buffer.version)continue;
+      uploaded.set(buffer,buffer.version);
+      const ranges=buffer.updateRanges;
+      const changed=ranges?.length?ranges.reduce((v,r)=>v+r.count,0):buffer.array.length;
+      upload+=changed*buffer.array.BYTES_PER_ELEMENT;
+      buffer.clearUpdateRanges?.();
     }
     if(o.skeleton&&!seen.has(o.skeleton)){
       seen.add(o.skeleton);o.skeleton.update();rigs++;
@@ -126,7 +136,7 @@ function scenario(n,q,saver=false,back=false,west=false){
       r.traverseVisible(m=>{
         if(!m.isMesh)return;
         const n=m.isInstancedMesh?m.count:1,g=m.geometry;
-        dict[m.name]=(dict[m.name]||0)+n*(g.index?.count||g.attributes.position.count)/3;
+        dict[m.name]=(dict[m.name]||0)+n*visibleIndices(g)/3;
       });
       console.log(r.name,JSON.stringify(dict));
     }
