@@ -79,7 +79,7 @@ function studentPortrait(p){
   r.setPixelRatio(1);r.setSize(240,288,false);
   cam.clearViewOffset();cam.aspect=5/6;cam.updateProjectionMatrix();
   // Keep the card framed on the eyes without clipping a bun or headband.
-  cam.position.set(0,1.511*scale,.768*scale);cam.lookAt(0,1.466*scale,0);
+  cam.position.set(0,1.491*scale,.768*scale);cam.lookAt(0,1.447*scale,0);
   model.update([{id:'self',x:0,y:0,z:0,yaw:.036,color,extra,look,action:'idle'}],.84,.016);
   r.render(s,cam);
   const src=r.domElement.toDataURL('image/png');
@@ -121,8 +121,8 @@ function drawCreatorFrame(dt){
  // continues to the frame edge, including the strip behind the controls.
  const crop=max(1,h-studio.margin*(1-up)),aspect=w/crop;
  cam.setViewOffset(w,crop,0,0,w,h);
- cam.position.set(0,mix(1.11,1.507*scale,up),mix(3.32*max(1,.527/aspect),.862*scale*max(1,.64/aspect),up));
- cam.lookAt(0,mix(.921,1.436*scale,up),0);
+ cam.position.set(0,mix(1.11,1.49*scale,up),mix(3.32*max(1,.527/aspect),.862*scale*max(1,.64/aspect),up));
+ cam.lookAt(0,mix(.921,1.418*scale,up),0);
  studio.t+=dt;
  const t=studio.t,opts=creator;
  model.update([{id:'self',x:0,y:0,z:0,yaw:opts.turn+(still?0:.094*sin(t*.72)),color:opts.color,extra:opts.extra,look:opts.look,
