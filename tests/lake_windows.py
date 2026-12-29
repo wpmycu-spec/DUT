@@ -92,6 +92,10 @@ def main():
                 if args.out:
                     (args.out / f"{key}.json").write_text(json.dumps(
                         dict(info=info, pose=pose, frames=rows), indent=2))
+                if args.scene and args.quality and key in ("cover", "walk"):
+                    missing = [i for i, r in enumerate(rows) if "reflection" not in r]
+                    assert not missing, ("Missing mirror at frames", missing)
+                    assert sum(r["refreshed"] for r in rows) >= 2, "Frozen mirror"
                 for channel in ("main", "reflection", "water"):
                     if not all(channel in row for row in rows):
                         continue
@@ -99,6 +103,10 @@ def main():
                     print(key, channel, result, flush=True)
                     if not args.scene:
                         assert result["error"] < .018 and result["worst"] < .05, result
+                    elif key == "cover" and channel == "main" and args.quality == 1 and args.period == 2:
+                        # A lost lit pane used to change by more than 100
+                        # display levels. Allow small subpixel variations.
+                        assert result["peak"] < 50 and result["jumps"] < .01*result["n"], result
         finally:
             browser.close()
             server.shutdown()

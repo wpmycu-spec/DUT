@@ -7,7 +7,7 @@ const assert=require('node:assert/strict');
 const root=path.resolve(__dirname,'..'),T=require(path.join(root,'assets/three.min.js'));
 let seed=372822;
 function rand(){seed=(Math.imul(seed,1664525)+1013904223)>>>0;return seed/4294967296}
-const camera=new T.PerspectiveCamera(64,1.6,.05,5200);
+const camera=new T.PerspectiveCamera(64,1.6,.18,5200);
 const savedMeshes=[],viewBoxMaterial=new T.MeshBasicMaterial(),solidMat=new T.MeshBasicMaterial(),staticStage={children:[]};
 viewBoxMaterial.defines={PRIMITIVE:1,BOX_VIEW:1};
 const source=fs.readFileSync(path.join(root,'src/sight.js'),'utf8');
@@ -40,7 +40,9 @@ function hit(origin,u,limit){
   a=Math.max(a,Math.min(s,t));b=Math.min(b,Math.max(s,t));
   if(a>b)return false
  }
- return b>=camera.near&&a<=limit
+ // Only the entering face is drawn. The far face cannot stand in for
+ // a front surface cut by the near plane.
+ return a>=camera.near&&a<=limit
 }
 async function check(){
  await api.prepare();
@@ -83,6 +85,12 @@ async function check(){
   if(!count)empty++
  }
  inspect();
+ // Pan almost parallel to the long left wall, including points where
+ // the near rectangle reaches past the face on an ultrawide display.
+ camera.fov=98;camera.aspect=3.1;
+ for(const z of [-5.43,-5.21,-4.91,-4.71,-4.29]){
+  camera.position.set(-10,1,z);camera.lookAt(-17,1,-7.2);inspect()
+ }
  for(let i=0;i<168;i++){
   camera.fov=33+rand()*65;camera.aspect=[.4,.71,1.33,1.78,2.58,3.1][i%6];
   camera.position.set(-18+36*rand(),-1+10*rand(),-12+24*rand());

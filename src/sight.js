@@ -13,7 +13,7 @@ const campusSight=(()=>{
  // independent. Only cache static batches and ranges, never pixels.
  const pass=()=>({ret:[],trimmed:[],starts:[],counts:[],lastView:mat4(),lastProjection:mat4()});
  const main=pass(),mirror=pass(),solids=pass(),canopy=pass();
- let coverage=0,records=null;
+ let coverage=0,records=null,nearClearance=.55;
  // A block of railings or a facade can extend a long way past the screen.
  // Preserve the original vertex order and one draw per batch. Only the
  // ends of the submitted range can shrink, never an interior gap.
@@ -139,7 +139,7 @@ const campusSight=(()=>{
  // front of the eye, and only from outside the original closed box.
  function clipFace(x,y,z,s,t,h,u,v,side,p){
   const r=u*u+v*v;
-  if(abs(side)<=r/.974+.55*Math.sqrt(r))return;
+  if(abs(side)<=r/.974+nearClearance*Math.sqrt(r))return;
   const sign=side>0?1:-1;
   x+=sign*u;z+=sign*v;
   const d=p[3]*x+p[7]*y+p[11]*z+p[15],w=p[3]*s+p[11]*t;
@@ -277,7 +277,14 @@ const campusSight=(()=>{
   // The orthographic shadow and reflected camera have different clipping
   // rules. Reuse tight batch bounds there, never player-space occlusion.
   const occlude=cam===camera&&cam.near<=.5,p=pv.elements;
-  if(occlude)depth.fill(Infinity);
+  if(occlude){
+   depth.fill(Infinity);
+   // At very wide aspect ratios the corners of the near plane can
+   // reach a wall even when the centre ray still has ample clearance.
+   const m=projection.elements;
+   nearClearance=max(.55,cam.near*Math.hypot(1,
+    (1+guard/halfW+abs(m[8]))/m[0],(1+guard/halfH+abs(m[9]))/m[5]))
+  }
   coverage=0;
   let n=0;
   for(let i=0;i<list.length;i++){
