@@ -263,3 +263,76 @@ function classmates(){
   console.log('Staged arrivals, independent poses, shared colours, LOD and wardrobe eviction passed');
 }
 classmates();
+
+function wardrobeCodes(){
+  const {packWardrobe,unpackWardrobe,decodeStyle}=Function(source+'\nreturn {packWardrobe,unpackWardrobe,decodeStyle}')();
+  // Round glasses alone have two equivalent legacy representations.
+  // Neither pair may change its appearance on opening an old save.
+  const used=new Set();
+  for(let outfit=0;outfit<10;outfit++)for(const head of [0,2,3])for(let frames=0;frames<4;frames++){
+    const extra=!head&&frames===1?1:head,summer=outfit>=8;
+    const look=(outfit===8?1:outfit===9?7:outfit)<<13|(extra===1?0:frames)<<18;
+    for(const rest of [0,0x731fff,0x201215]){
+      const style={look:look|rest,extra,summer};
+      const saved=packWardrobe(style);
+      assert(saved.look>=0&&saved.look<=0x7fffff&&saved.extra>=0&&saved.extra<=3);
+      assert.deepEqual(unpackWardrobe(saved.look,saved.extra),style);
+      if(!summer)assert.deepEqual(saved,{look:style.look,extra:style.extra});
+      if(!rest){
+        const key=saved.look*4+saved.extra;
+        assert(!used.has(key),'summer code collision');used.add(key);
+      }
+    }
+  }
+  for(let outfit=0;outfit<8;outfit++){
+    const legacy=(outfit<<13)|(1<<18);
+    assert.equal(decodeStyle(unpackWardrobe(legacy,0).look).frames,1);
+    assert.deepEqual(packWardrobe(unpackWardrobe(legacy,0)),{look:legacy,extra:0});
+  }
+  const preview=buildAvatars({},null,true),ticks=[];
+  const cast=buildAvatars({tick:f=>ticks.push(f),floor:()=>0,add(){}});
+  const camera=new T.PerspectiveCamera(64,1.8,.18,180);
+  cast.handlebar.visible=true;
+  for(const outfit of [1,7]){
+    const common=(outfit<<13)|(1<<16)|1;
+    preview.update([{...actor,look:common}],.84);
+    const previous=preview.actor(actor.id).getObjectByName('body').geometry;
+    const p={...actor,...packWardrobe({look:common,extra:0,summer:true})};
+    preview.update([p],.84);
+    const current=preview.actor(actor.id).getObjectByName('body').geometry;
+    assert.notEqual(previous.index.count,current.index.count);
+    for(const extra of [0,1,2,3]){
+      const pair=packWardrobe({look:common|(extra===1?0:3)<<18,extra,summer:true});
+      const user={...actor,...pair};
+      preview.update([user],.84);
+      const who=preview.actor(actor.id);
+      assert.equal(who.getObjectByName('body').geometry,current);
+      assert.equal(!!who.getObjectByName('extra')?.visible,!!extra);
+      assert.equal(!!who.getObjectByName('frames')?.visible,extra!==1);
+      preview.update([{...user,costume:'graduate'}],.84);
+      assert(who.getObjectByName('学士帽').scale.x>.5);
+      for(const f of ticks)f(.84,1/60,{camera,night:0,person:user});
+      assert(Number.isFinite(cast.handlebar.children[0].geometry.drawRange.count),'long sleeves on summer handlebars');
+    }
+    for(const z of [2,25,70]){
+      camera.position.set(0,1.55,z);
+      for(const tick of ticks)tick(.84,1/60,{camera,night:0,person:p});
+      for(const action of ['idle','run','sit','bike','wave','crouch']){
+        cast.update([{...p,id:'classmate',action}],.84);
+        cast.root.updateMatrixWorld(true);
+        const body=cast.actor('classmate').getObjectByName('body');
+        body.skeleton.update();
+        const {skinWeight,position}=body.geometry.attributes;
+        assert(body.skeleton.boneMatrices.every(Number.isFinite));
+        if(action!=='bike')continue;
+        assert(position.array.every(Number.isFinite));
+        for(let i=0;i<skinWeight.count;i++){
+          const weight=skinWeight.getX(i)+skinWeight.getY(i)+skinWeight.getZ(i)+skinWeight.getW(i);
+          assert(Math.abs(weight-1)<1e-5,'non-unit skin weight');
+        }
+      }
+    }
+  }
+  console.log(used.size,'distinct outfits with glasses and headgear');
+}
+wardrobeCodes();
