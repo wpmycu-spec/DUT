@@ -6506,19 +6506,24 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
   class StudentRig extends T.Skeleton {
     init(){
       this.boneMatrices=new Float32Array(12*this.bones.length);
-      this.poseRevision=-1;
+      this.poseRevision=this.packedRevision=-1;
+    }
+    writeJoint(i){
+      const pose=this.bones[i].matrixWorld,bind=this.boneInverses[i];
+      const m=(bind===bindPose[i]?pose:bound.multiplyMatrices(pose,bind)).elements;
+      const data=this.boneMatrices,j=i*12;
+      data[j]=m[0];data[j+1]=m[1];data[j+2]=m[2];data[j+3]=m[12];
+      data[j+4]=m[4];data[j+5]=m[5];data[j+6]=m[6];data[j+7]=m[13];
+      data[j+8]=m[8];data[j+9]=m[9];data[j+10]=m[10];data[j+11]=m[14];
     }
     update(){
       if(!preview&&this.poseRevision===revision)return;
-      const {bones,boneMatrices:data,boneTexture}=this;
-      for(let i=0,j=0;i<bones.length;i++,j+=12){
-        const pose=bones[i].matrixWorld,bind=this.boneInverses[i];
-        const m=(bind===bindPose[i]?pose:bound.multiplyMatrices(pose,bind)).elements;
-        data[j]=m[0];data[j+1]=m[1];data[j+2]=m[2];data[j+3]=m[12];
-        data[j+4]=m[4];data[j+5]=m[5];data[j+6]=m[6];data[j+7]=m[13];
-        data[j+8]=m[8];data[j+9]=m[9];data[j+10]=m[10];data[j+11]=m[14];
+      // A newly visible actor (including one seen only by a mirror)
+      // always packs its current pose before the first draw.
+      if(preview||this.packedRevision!==revision){
+        for(let i=0;i<this.bones.length;i++)this.writeJoint(i);
       }
-      if(boneTexture)boneTexture.needsUpdate=true;
+      if(this.boneTexture)this.boneTexture.needsUpdate=true;
       this.poseRevision=revision;
     }
     computeBoneTexture(){
@@ -6534,13 +6539,37 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
   function poseBranch(){
     this.matrixWorld.copy(this.parent.matrixWorld);
     this.matrixWorldNeedsUpdate=false;
-    const bones=this.bones;
+    // For actors drawn on the last pass, write the texture rows while
+    // each world matrix is still hot. Hidden actors skip this work after
+    // one missed pose. Only update() can request a GPU upload.
+    const bones=this.bones,rig=this.poseRig;
+    const pack=!preview&&rig&&rig.poseRevision===revision;
+    if(rig)rig.packedRevision=pack?revision+1:-1;
     for(let i=0;i<bones.length;i++){
       const bone=bones[i];
       bone.matrix.compose(bone.position,bone.quaternion,bone.scale);
-      bone.matrixWorld.multiplyMatrices(bone.parent.matrixWorld,bone.matrix);
+      // The parent and the local transform are both affine. The
+      // homogeneous row is fixed along the entire hierarchy.
+      const a=bone.parent.matrixWorld.elements,b=bone.matrix.elements,c=bone.matrixWorld.elements;
+      const ax=a[0],ay=a[1],az=a[2],bx=a[4],by=a[5],bz=a[6],cx=a[8],cy=a[9],cz=a[10];
+      for(let j=0;j<12;j+=4){
+        const x=b[j],y=b[j+1],z=b[j+2];
+        c[j]=ax*x+bx*y+cx*z;
+        c[j+1]=ay*x+by*y+cy*z;
+        c[j+2]=az*x+bz*y+cz*z;
+      }
+      const {x,y,z}=bone.position;
+      c[12]=ax*x+bx*y+cx*z+a[12];
+      c[13]=ay*x+by*y+cy*z+a[13];
+      c[14]=az*x+bz*y+cz*z+a[14];
       bone.matrixWorldNeedsUpdate=false;
+      if(pack)rig.writeJoint(i);
     }
+  }
+  function newFoot(){
+    return {restX:0,restZ:0,x:0,z:0,yaw:0,dx:0,dz:0,da:0,release:0,
+      xLocal:0,zLocal:0,yawLocal:0,turn:0,weight:0,lift:0,
+      sx:0,sy:0,sz:0,yaw0:0,pitch:0,locked:false,landing:false,contact:null};
   }
   function newActor(){
     const obj=new T.Group(),rig=[],meshes=Object.create(null);
@@ -6548,9 +6577,18 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
     branch.visible=false;branch.matrixAutoUpdate=false;
     branch.bones=rig;branch.updateMatrixWorld=poseBranch;
     obj.add(branch);
+    // Use one actor layout for every first action, even when a cyclist
+    // reconnects as a student at a desk. The hot pose loop can then read
+    // the same fields on a mixed crowd without adding keys mid-stride.
     return {obj,branch,rig,skeleton:null,meshes,slot:null,stamp:-1,style:0,lod:2,yTop:0,retire:0,
-      raise:0,sitting:0,seat:0,pedal:0,shift:0,
-      stride:{time:0,pace:0,coast:0,feet:[{},{}]}};
+      own:null,appearance:-1,design:null,look:0,level:2,pack:false,frames:0,extra:0,
+      duty:undefined,weight:undefined,action:null,start:0,seed:0,flair:0,phase:0,
+      x:0,z:0,heading:0,roll:0,steer:0,tilt:0,turn:0,electric:0,
+      onBench:false,studying:false,fresh:false,flying:false,glide:0,strap:0,torsoHeight:1,
+      raise:0,sitting:0,seat:0,pedal:0,shift:0,lastBlink:-1,
+      stride:{time:0,pace:0,coast:0,feet:[newFoot(),newFoot()],
+        length:0,pivot:0,cross:0,corner:0,push:0,stop:0,support:0,amount:0,adjust:0,
+        jog:0,dash:0,walk:0,duration:0,lengthScale:0,reach:0,drive:0,follow:0,step:0,power:0}};
   }
   const extras=['','specs','catband','headset'],frames=['','specs','gold','sun'];
   const identity=new T.Matrix4();
@@ -6602,6 +6640,7 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
     }
     if(!skeleton){
       s.skeleton=new StudentRig(rig,bindPose.slice(0,rig.length));
+      s.branch.poseRig=s.skeleton;
       if(!staff)for(const a of limbs){
         rig[a.upper].scale.set(.837,1,.837);
         rig[a.lower].scale.set(.827,1,.827);
@@ -7181,9 +7220,32 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
   function electricLoan(){
     return typeof activeCycle!=='undefined'&&activeCycle?.electric?(activeCycle.blue?1:2):0
   }
-  function animate(s,p,t,dt,fresh,immediate){
+  // The head and gaze still move every frame. The eye sockets and
+  // eyelids have a fixed local pose between blinks and outfit changes.
+  function setEyelids(s,portraitFace,masculine,officer,shutter,blink){
+    const r=s.rig,{features,mood}=s.design;
+    for(let i=0;i<2;i++){
+      const a=limbs[i],u=a.s,closing=(shutter||mood===2)&&i?1:blink;
+      const coarse=staff&&s.lod,man=officer?portraitFace===3:masculine;
+      const e=coarse?.091:eyeSpacing[features],t=coarse?.201:eyeDepth[features]-(s.lod?0:.006);
+      r[a.eye].position.set(u*e,coarse?-.019:features===3?-.026:-.031,t);
+      r[a.eye].rotation.set(0,(s.lod?.38:man?.505:.54)*u,(mood===5?-.111:mood===4?.102:features===1?.085:.015)*u);
+      const open=closing>.78?.001:1;
+      r[a.eye].scale.set(open*irisWidth[features]*(s.lod?1:[1.019,1.075,.979,1.075][portraitFace]),
+        max(.001,1-closing)*irisHeight[features]*(mood===5?.629:1)*(coarse?1:s.studying?.319:.341)*
+        (s.lod?(masculine?.89:1.032):[1.069,1.032,1.147,.865][portraitFace]),open);
+      if(officer&&man){r[a.eye].scale.x*=.962;r[a.eye].scale.y*=.941}
+      r[a.blink].position.copy(r[a.eye].position);
+      r[a.blink].rotation.copy(r[a.eye].rotation);
+      r[a.blink].scale.setScalar(closing>.78?1:.001);
+      if(!coarse)r[a.blink].scale.y*=.508;
+    }
+  }
+  function animate(s,p,t,dt,fresh,immediate,changed){
     const r=s.rig,A=actions.has(p.action)?p.action:'idle';
-    const {face,features,mood,height,outfit}=s.design,masculine=!staff&&masculineFace(face);
+    const letterShown=s.fresh,reading=s.studying,vehicle=s.electric;
+    const switched=changed||s.action!==A;
+    const {face,mood,height,outfit}=s.design,masculine=!staff&&masculineFace(face);
     const stature=staff?1.026+.015*sin(s.seed):studentModelScale(height);
     s.fresh=p.costume==='fresh'&&(A==='idle'||A==='crouch');
     s.studying=A==='sit'&&p.studying===true;
@@ -7535,21 +7597,12 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
       const h=groundAt(p.x,p.z,dy);if(isFinite(h)&&dy-h<4&&dy>h)ground=h;
     }
     if(!s.flying)mark(p.x,ground,p.z,theta,cycle?.77:.87,cycle?1.93:.82,pitch);
+    if(switched||s.lastBlink!==blink||reading!==s.studying){
+      setEyelids(s,portraitFace,masculine,officer,shutter,blink);
+      s.lastBlink=blink;
+    }
     for(let i=0;i<2;i++){
-      const a=limbs[i],u=a.s,closing=(shutter||mood===2)&&i?1:blink;
-      const coarse=staff&&s.lod,man=officer?portraitFace===3:masculine;
-      const e=coarse?.091:eyeSpacing[features],t=coarse?.201:eyeDepth[features]-(s.lod?0:.006);
-      r[a.eye].position.set(u*e,coarse?-.019:features===3?-.026:-.031,t);
-      r[a.eye].rotation.set(0,(s.lod?.38:man?.505:.54)*u,(mood===5?-.111:mood===4?.102:features===1?.085:.015)*u);
-      const open=closing>.78?.001:1;
-      r[a.eye].scale.set(open*irisWidth[features]*(s.lod?1:[1.019,1.075,.979,1.075][portraitFace]),
-        max(.001,1-closing)*irisHeight[features]*(mood===5?.629:1)*(coarse?1:s.studying?.319:.341)*
-        (s.lod?(masculine?.89:1.032):[1.069,1.032,1.147,.865][portraitFace]),open);
-      if(officer&&man){r[a.eye].scale.x*=.962;r[a.eye].scale.y*=.941}
-      r[a.blink].position.copy(r[a.eye].position);
-      r[a.blink].rotation.copy(r[a.eye].rotation);
-      r[a.blink].scale.setScalar(closing>.78?1:.001);
-      if(!coarse)r[a.blink].scale.y*=.508;
+      const a=limbs[i],u=a.s;
       if(!staff){
         // Lead the idle glance with the eyes. Each iris travels under
         // the lid so a blink, wink or change of outfit cannot detach it.
@@ -7659,19 +7712,20 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
     if(capped)top=.319;
     if(outfit===5)top=max(.296,top);
     s.yTop=axleHeight+(hipY+shoulderLift)*s.obj.scale.y+((headY*cos(lean)+top*faceY)*upright-r[head].position.z*sin(lean))*stature+.007;
-    if(cycle||s.flying){
-      r[head].updateWorldMatrix(true,false);
-      s.yTop=r[head].matrixWorld.elements[13]+top*stature*faceY+.018;
-    }
-    if(capped){
-      // A mortarboard corner can become the highest point of a bowed head.
+    if(cycle||s.flying||capped){
       r[head].updateWorldMatrix(true,false);
       const e=r[head].matrixWorld.elements;
-      s.yTop=max(s.yTop,e[13]+e[5]*.282+max(abs(e[1])*.382,abs(e[9])*.373)+.008);
+      if(cycle||s.flying)s.yTop=e[13]+top*stature*faceY+.018;
+      // A mortarboard corner can become the highest point of a bowed head.
+      if(capped)s.yTop=max(s.yTop,e[13]+e[5]*.282+max(abs(e[1])*.382,abs(e[9])*.373)+.008);
     }
-    show(s,'frames',!s.pack&&s.frames>0&&s.extra!==1);show(s,'letter',s.fresh);
-    show(s,'body',true);show(s,'extra',!s.pack&&!!s.extra);show(s,'bike',cycle);show(s,'heart',heart);
-    show(s,'photo',shutter);show(s,'cheer',cheery);
+    // All parts share this actor's skeleton. A new pose alone needs no
+    // mesh lookup, re-binding or visibility changes.
+    if(switched||vehicle!==s.electric||letterShown!==s.fresh){
+      show(s,'frames',!s.pack&&s.frames>0&&s.extra!==1);show(s,'letter',s.fresh);
+      show(s,'body',true);show(s,'extra',!s.pack&&!!s.extra);show(s,'bike',cycle);show(s,'heart',heart);
+      show(s,'photo',shutter);show(s,'cheer',cheery);
+    }
   }
   // A bounded pool keeps reconnects inexpensive. IDs remain opaque; no labels
   // or user-entered strings are ever rendered by these meshes.
@@ -7731,6 +7785,7 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
       if(s.stamp===serial)continue;
       if(staff){s.duty=p.duty;s.weight=p.weight}
       else if(!preview&&B.traffic)B.traffic.players.push(p);
+      const previousFit=s.own,previousLook=s.design,previousStyle=s.style;
       s.stamp=serial;s.style=clamp(p.color|0,0,31);
       const raw=staff?0:clamp(p.look|0,0,0x7fffff),extra=staff?0:clamp(p.extra|0,0,3);
       const dress=p.costume==='graduate'?3:p.costume==='suit'?4:p.costume==='gown'?5:0;
@@ -7752,7 +7807,9 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
       const peer=!special&&!p.costume&&p.id!=='self'&&p.id!=='me';
       s.level=lod;
       selectBody(s,lod,peer&&lod>0,staged&&peer);
-      s.obj.visible=true;animate(s,p,t,dt,fresh,immediate);
+      // A staged or pooled mesh can change even with the same look.
+      const changed=fresh||previousFit!==s.own||previousLook!==s.design||previousStyle!==s.style;
+      s.obj.visible=true;animate(s,p,t,dt,fresh,immediate,changed);
     }
     shadows.visible=shadows.count>0;students.visible=active.size>0;
     if(lastMark){
