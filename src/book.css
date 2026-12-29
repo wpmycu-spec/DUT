@@ -1,18 +1,24 @@
 /* The handbook reuses the stationery colours of the admission letter. */
-#panel{position:absolute;inset:0;z-index:12;background:#071b2d7d;display:grid;place-items:center;backdrop-filter:blur(6px);animation:fadeIn .18s;pointer-events:auto}
+#panel{position:absolute;inset:0;z-index:12;background:#06192da3;display:grid;place-items:center;animation:fadeIn .18s;pointer-events:auto}
 #book{position:relative;width:min(1160px,95vw);height:min(752px,93vh);display:grid;grid-template-columns:clamp(161px,16.6vw,206px) minmax(0,1fr);grid-template-rows:minmax(0,1fr);overflow:hidden;border-radius:25px;box-shadow:0 22px 85px #00162870;background:var(--paper);animation:rise .22s ease-out;isolation:isolate}
 #book>.cross,#chatBox>.chat-head .cross{display:flex;width:37px;height:37px;border-radius:50%;background:#fffdf8e8;color:var(--ink);border:1px solid #163b4930}
-#book>.cross{position:absolute;top:17px;right:17px;z-index:8;box-shadow:0 2px 8px #132a370e}
+#book>.cross{position:absolute;top:15px;right:15px;width:41px;height:41px;z-index:8;box-shadow:0 2px 8px #132a371c}
 #book>.cross:hover{background:#dce8e4}
-#tabs{overflow:auto;padding:21px 14px;display:flex;flex-direction:column;gap:3px;background:linear-gradient(155deg,#1b5460,#113341 96%);color:#e9f0e9;scrollbar-width:thin;scrollbar-color:#f7e3bf64 transparent;touch-action:pan-y;overscroll-behavior:contain}
-#tabs button{flex-shrink:0;min-height:clamp(38px,6vh,50px);padding:9px 7px 9px clamp(15px,1.5vw,24px);justify-content:flex-start;gap:13px;border-radius:12px;letter-spacing:.03em;font-size:14px;font-weight:500;line-height:1.45;color:#edf7eff2}
-#tabs button .ico{width:19px;height:19px}
-#tabs button:hover{background:#ffffff0c}
-#tabs .is-active{color:#19434c;background:#f8ebcd;box-shadow:0 2px 12px #0f253426;font-weight:650}
+#tabs{overflow:auto;padding:21px 14px;display:flex;flex-direction:column;gap:3px;background:linear-gradient(155deg,#185867,#123b4c 48%,#102d40);color:#e9f0e9;scrollbar-width:thin;scrollbar-color:#f7e3bf64 transparent;touch-action:pan-y;overscroll-behavior:contain}
+#tabs button{position:relative;flex-shrink:0;min-height:clamp(38px,6vh,50px);padding:9px 7px 9px clamp(15px,1.5vw,24px);justify-content:flex-start;gap:13px;border-radius:10px;letter-spacing:.045em;font-size:14px;font-weight:500;line-height:1.45;color:#f1fbfc}
+#tabs button .ico{width:19px;height:19px;color:#bcdce1}
+#tabs button:hover{background:#ffffff13}
+#tabs .is-active{color:#153f4b;background:linear-gradient(105deg,#fff1d3,#f8e4bd);box-shadow:inset 0 1px #fff9e9,0 2px 8px #04172b26;font-weight:650}
+#tabs .is-active .ico{color:inherit}
+#tabs .is-active:after{content:"";width:6px;height:6px;background:#b87e32;transform:rotate(45deg);margin:0 9px 0 auto}
 #tabs button.is-active:hover{background:#fff0d5}
+#tabs button:focus-visible{outline:2px solid #ffdd9d;outline-offset:-2px}
+#tabs button.is-active:focus-visible{outline-color:#774c18}
+#book>.cross:focus-visible{outline:2px solid #926426;outline-offset:-4px}
 #tabs button.tab-head{font:600 20px/1.3 var(--song);letter-spacing:.092em;color:#f3d698;display:flex;justify-content:center;gap:11px;padding:8px 6px 12px;min-height:48px;white-space:nowrap;margin-bottom:9px}
 #tabs .tab-head svg{width:32px;height:32px}
-#tabs>small{font-size:11px;text-align:center;padding-top:13px;color:#c6d6d6a1;letter-spacing:.18em;margin-top:auto}
+#tabs .tab-head:after{content:"";position:absolute;inset:auto 4px 0;height:1px;background:linear-gradient(90deg,transparent,#ffda9173,transparent)}
+#tabs>small{font-size:11px;text-align:center;padding-top:13px;color:#b2cdd3;letter-spacing:.18em;margin-top:auto}
 #page{position:relative;background:linear-gradient(152deg,#fffdf4,#f4f3ea);padding:31px 34px 40px;overflow:auto;scrollbar-width:thin;overscroll-behavior:contain;scrollbar-color:#94b3ad transparent;touch-action:pan-y pinch-zoom;min-width:0;min-height:0;overflow-wrap:anywhere;color:var(--ink)}
 body:has(#panel:not([hidden])) #chatLine,body:has(#panel:not([hidden])) #tutorial,body:has(#panel:not([hidden])) #hud{visibility:hidden}
 #page :is(input,textarea,select):focus-visible{outline:2px solid #c08835;outline-offset:2px}
@@ -22,7 +28,7 @@ body:has(#panel:not([hidden])) #chatLine,body:has(#panel:not([hidden])) #tutoria
 #page p{line-height:1.78}
 #page small{font-size:12px}
 .page-heading{margin-bottom:24px;padding-right:41px;min-height:56px}
-.page-heading>div>small{display:block;color:var(--dim);letter-spacing:.11em;margin-bottom:4px}
+.page-heading>div>small{display:block;color:#47646c;letter-spacing:.115em;margin-bottom:5px;font-weight:500}
 .page-heading>button{max-width:48%}
 .settings-tools{flex-wrap:wrap;justify-content:flex-end;gap:7px}
 .settings-tools button{white-space:nowrap;min-height:40px}
@@ -181,38 +187,49 @@ body:has(#panel:not([hidden])) #chatLine,body:has(#panel:not([hidden])) #tutoria
 /* Map stays usable while a search or category produces zero matches. */
 #page.sheet-map{padding:0;overflow:hidden}
 .map-wrap{display:grid;grid-template-rows:minmax(0,1fr);height:100%;min-height:0;grid-template-columns:clamp(245px,26.5vw,310px) minmax(0,1fr)}
-.map-wrap aside{min-height:0;min-width:0;overflow:hidden;padding:24px 16px 0 21px;display:grid;grid-template-columns:minmax(0,1fr);grid-template-rows:auto auto auto minmax(0,1fr);gap:13px;background:#fffcf3}
+.map-wrap aside{min-height:0;min-width:0;overflow:hidden;padding:24px 16px 0 21px;display:grid;grid-template-columns:minmax(0,1fr);grid-template-rows:auto auto auto minmax(0,1fr);gap:13px;background:linear-gradient(#fbf8ed,#fffdf6 38%);box-shadow:inset -1px 0 #1036381f}
 #page .map-wrap h2{display:flex;align-items:center;gap:9px;flex-wrap:wrap;font-size:24px}
-.map-wrap h2 small{letter-spacing:.04em;font:600 13px var(--sans);color:var(--dim)}
+.map-wrap h2 small{letter-spacing:.025em;font:600 12px/1.5 var(--sans);font-variant-numeric:tabular-nums;color:#1e605f;border-radius:5px;background:#e3eee6;padding:1px 6px}
 .map-wrap h2 button{font:500 12px var(--sans);min-height:29px;padding:5px 9px;margin-left:auto}
-.find{display:flex;align-items:center;gap:9px;background:#eef0e9;color:#5d7979;border-radius:13px;padding:0 13px;border:1px solid #4b70671a}
+.find{display:flex;align-items:center;gap:9px;background:#fffef9;color:#426761;border-radius:10px;padding:0 12px;border:1px solid #32594c40}
 .find input{height:42px;flex:1;background:none;border:0;font-size:14px}
-.find:focus-within{outline:2px solid #7c9c94;outline-offset:-2px}
+.find input::placeholder{color:#5a7273}
+.find:focus-within{outline:2px solid #1f686e;outline-offset:-2px;background:white}
 #page .find input:focus-visible{outline:none}
-#placeTabs button{padding:5px 10px;font-size:12px;min-height:28px}
-#placeList{overflow:auto;scrollbar-width:thin;margin:0 -8px 0 -6px;padding:0 3px 10px 0;touch-action:pan-y}
-.point{display:flex;justify-content:flex-start;gap:9px;width:100%;padding:10px 8px;min-height:45px;border-radius:11px;text-align:left;font-size:14px;line-height:1.5}
+#placeTabs{gap:5px}
+#placeTabs button{padding:5px 8px;font-size:12px;min-height:34px;font-weight:500;border-radius:9px}
+#page #placeTabs .map-tours{min-height:34px;padding-inline:9px;border-radius:9px;background:#f9ebcd;color:#744c1b;box-shadow:inset 0 0 0 1px #c99f604d}
+#page #placeTabs .map-tours:hover{background:#f7dfb1}
+#placeTabs .chosen{font-weight:650;background:#115563;color:#fffaf0}
+#placeList{overflow:auto;scrollbar-width:thin;margin:0 -8px 0 -6px;padding:0 3px 10px 0;touch-action:pan-y;border-top:1px solid #38594620}
+.point{display:flex;justify-content:flex-start;gap:9px;width:100%;padding:10px;min-height:45px;border-radius:9px;text-align:left;font-size:14px;line-height:1.5}
 .point:hover{background:#d7e6dd99}
-.point.chosen{background:#f5e7cb;color:#673f21}
+.point.chosen{background:#f9ecd1;color:#633c18;box-shadow:inset 3px 0 #b47632;font-weight:600}
+.point.chosen :is(i,small){color:#744c20}
+.map-wrap button:focus-visible{outline:2px solid #b67729;outline-offset:-3px}
 .point i{display:inline-grid;place-items:center;color:#466d69}
 .point span{min-width:0;overflow-wrap:anywhere}
-.point small{margin-left:auto;color:var(--dim);white-space:nowrap;font-variant-numeric:tabular-nums}
+.point small{margin-left:auto;color:#47646b;white-space:nowrap;font-variant-numeric:tabular-nums;font-weight:500}
 .point span .ico{color:#319075;margin-left:5px}
 .chart{position:relative;overflow:hidden;background:#dbe5de;isolation:isolate;min-height:0;touch-action:none}
 #plan{position:absolute;inset:0;width:100%;height:100%;cursor:grab;touch-action:none}
 #plan:active{cursor:grabbing}
-.zoomers{position:absolute;right:17px;top:78px;display:grid;border-radius:16px;box-shadow:0 2px 13px #0930331c;background:#fffdf5f5}
-.zoomers button{width:38px;height:40px;border-radius:15px}
+.zoomers{position:absolute;right:15px;top:78px;display:grid;border-radius:13px;box-shadow:0 2px 10px #09303326,inset 0 0 0 1px #2b565318;background:#fffdf7fa}
+.zoomers button{width:41px;height:42px;border-radius:12px;position:relative}
+.zoomers button[data-act=centerMap]:before{position:absolute;content:"";inset:0 7px auto;height:1px;background:#264d5530}
+.zoomers button[data-act=wholeMap]{color:#0c5360;background:#17646813}
 .zoomers button:hover{background:#11383e17}
+.zoomers button:active{background:#cfe3df}
 #northArrow{position:absolute;top:15px;left:15px;display:grid;place-items:center;gap:2px;font:700 12px Georgia;color:#79402f;pointer-events:none}
 #northArrow svg{stroke-width:3}
 .map-credit{position:absolute;font-size:10px;bottom:0;right:0;padding:1px 7px;color:#17443f;background:#fffff0be}
-#selection{position:absolute;bottom:30px;left:21px;right:21px;padding:17px 20px;max-width:450px;box-shadow:0 7px 16px #14292726;border:1px solid #ffffffce;background:#fffff4f5;border-radius:18px}
-#selection p{color:var(--dim);margin:5px 0 12px;font-size:13px}
-#selection small{white-space:nowrap}
+#selection{position:absolute;bottom:30px;left:21px;right:21px;padding:17px 20px;max-width:450px;box-shadow:0 6px 16px #14292724,inset 0 1px #ffffff;border:1px solid #153b481a;background:#fffdf6fa;border-radius:16px}
+#selection p{color:#405d64;margin:5px 0 12px;font-size:13px}
+#selection small{white-space:nowrap;color:#345f63;font-variant-numeric:tabular-nums;font-weight:600}
+#selection h3{letter-spacing:.055em}
 #selection .row{gap:6px}
 #selection [data-act=placeInfo]{display:none}
-#selection .small{letter-spacing:.02em;padding:6px 12px}
+#selection .small{letter-spacing:.02em;padding:6px 12px;min-height:38px;border-radius:10px}
 @media(max-width:1000px){
  #book{width:97vw;grid-template-columns:152px minmax(0,1fr);height:96vh;border-radius:20px}
  #tabs{padding:12px 9px}
@@ -232,12 +249,13 @@ body:has(#panel:not([hidden])) #chatLine,body:has(#panel:not([hidden])) #tutoria
 @media(max-width:820px),(max-height:550px){
  #panel{padding:0;place-items:stretch}
  #book{height:100%;width:100%;border-radius:0;grid-template-columns:minmax(0,1fr);grid-template-rows:auto minmax(0,1fr)}
- #tabs{flex-direction:row;background-attachment:local;align-items:center;padding:calc(env(safe-area-inset-top) + 6px) 8px 6px max(8px,env(safe-area-inset-left));gap:4px;overflow-x:auto;overflow-y:hidden;touch-action:pan-x;scrollbar-width:none;border-right:calc(47px + env(safe-area-inset-right)) solid #123946}
- #tabs button{white-space:nowrap;padding:6px 10px;min-height:34px;font-size:12px;gap:5px;border-radius:9px}
+ #tabs{flex-direction:row;background-attachment:local;align-items:center;padding:calc(env(safe-area-inset-top) + 4px) 8px 4px max(8px,env(safe-area-inset-left));gap:4px;overflow-x:auto;overflow-y:hidden;touch-action:pan-x;scrollbar-width:none;border-right:calc(47px + env(safe-area-inset-right)) solid #102d40}
+ #tabs button{white-space:nowrap;padding:6px 10px;min-height:38px;font-size:12px;gap:5px;border-radius:9px}
  #tabs button .ico{width:16px;height:16px}
- #tabs button.tab-head,#tabs>small{display:none}
+ #tabs button.tab-head,#tabs>small,#tabs .is-active:after{display:none}
  #page{padding:21px max(18px,env(safe-area-inset-right)) max(32px,env(safe-area-inset-bottom)) max(18px,env(safe-area-inset-left));font-size:14px}
- #book>.cross{width:34px;height:34px;top:calc(env(safe-area-inset-top) + 6px);right:calc(env(safe-area-inset-right) + 7px);background:#ffffff1f;border-color:#fff4;color:white}
+ #book>.cross{width:38px;height:38px;top:calc(env(safe-area-inset-top) + 4px);right:calc(env(safe-area-inset-right) + 5px);background:#ffffff1f;border-color:#fff4;color:white}
+ #book>.cross:focus-visible{outline-color:#ffdc9d}
  #book>.cross:hover{background:#ffffff4a}
  #book>.cross>.ico{width:18px}
  .page-heading{min-height:39px;margin-bottom:13px;padding:0}
@@ -326,10 +344,10 @@ body:has(#panel:not([hidden])) #chatLine,body:has(#panel:not([hidden])) #tutoria
  #page #selection .small{font-size:12px;min-height:30px;padding:5px 10px}
  #placeTabs{max-height:76px;overflow-y:auto}
  .map-wrap aside{gap:6px;padding-top:10px}
- .map-wrap aside .find input{height:31px}
+ .map-wrap aside .find input{height:34px;font-size:16px}
  .zoomers button{height:32px;width:33px}
  #page .map-wrap h2{font-size:18px}
- .point{padding:6px 8px;min-height:36px;font-size:13px}
+ .point{padding:6px 9px;min-height:39px;font-size:13px}
  #page .page-heading{margin-bottom:12px}
 }
 @media(max-width:575px) and (max-height:600px){
@@ -339,7 +357,7 @@ body:has(#panel:not([hidden])) #chatLine,body:has(#panel:not([hidden])) #tutoria
  .zoomers{display:flex;top:6px}
  #selection .row{margin-top:5px;gap:4px}
  .map-wrap aside{padding-top:7px}
- .map-wrap aside #placeTabs{max-height:28px}
+ .map-wrap aside #placeTabs{max-height:34px}
 }
 /* Keep a scrollable list and an unobstructed map when a phone rotates. */
 @media(min-width:460px) and (max-height:490px){
@@ -359,7 +377,8 @@ body:has(#panel:not([hidden])) #chatLine,body:has(#panel:not([hidden])) #tutoria
  .map-wrap .chart{grid-row:auto}
  .map-wrap aside{padding-bottom:0}
  .zoomers{display:flex;top:7px}
- .zoomers button{width:37px;height:37px}
+ .zoomers button{width:39px;height:39px}
+ .zoomers button[data-act=centerMap]:before{inset:7px auto 7px 0;height:auto;width:1px}
  #placeTabs{flex-wrap:nowrap;overflow:auto;touch-action:pan-x;scrollbar-width:none}
  #placeTabs button{flex-shrink:0}
  #page .map-wrap aside h2{font-size:16px;gap:5px}
@@ -464,16 +483,26 @@ body:has(#panel:not([hidden])) #chatLine,body:has(#panel:not([hidden])) #tutoria
 .view-cards{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:clamp(10px,1.3vw,20px);margin:13px 0 10px}
 .view-card{display:block;position:relative;isolation:isolate;overflow:hidden;aspect-ratio:1.54;width:100%;text-align:left;border-radius:11px;color:#fffaf1;background:#23364d;box-shadow:0 1px 0 #12324828,0 4px 13px #14324912}
 .view-card:before,.view-card:after,.view-card img{position:absolute;inset:0;display:block;width:100%;height:100%}
-.view-card img{object-fit:cover;z-index:-2;transition:transform .46s cubic-bezier(.16,.77,.2,1)}
-.view-card:before{content:"";z-index:-1;background:linear-gradient(178deg,#071b3640,transparent 28%,#08152814 42%,#071428da)}
+.view-card img{object-fit:cover;z-index:-2}
+.view-card:before{content:"";z-index:-1;background:linear-gradient(178deg,#071b3638,transparent 29%,#08152818 44%,#081931a6 77%,#06162ee8)}
 .view-card:after{content:"";border-radius:inherit;box-shadow:inset 0 0 0 1px #0e274530;pointer-events:none}
-.view-card:hover img,.view-card:focus-visible img{transform:scale(1.043)}
+@media(hover:hover) and (prefers-reduced-motion:no-preference){
+ .view-card img{transition:transform .32s ease-out}
+ .view-card:hover img,.view-card:focus-visible img{transform:scale(1.025)}
+}
 .view-card:focus-visible{outline:3px solid var(--teal);outline-offset:2px}
-.view-no{position:absolute;top:10px;left:13px;color:#ffedc6;font:italic 14px Georgia,serif;letter-spacing:.12em;text-shadow:0 1px 3px #07182e}
-.view-legend{position:absolute;bottom:12px;left:15px;right:9px;text-shadow:0 1px 4px #09172c99}
+.view-no{position:absolute;top:10px;left:12px;padding:3px 7px;color:#ffedc6;font:italic 14px/1.25 Georgia,serif;letter-spacing:.07em;border-radius:5px;background:#0b223db8;box-shadow:inset 0 0 0 1px #ffdfa333}
+.view-legend{position:absolute;bottom:12px;left:15px;right:44px;text-shadow:0 1px 4px #05152dcc}
 .view-legend strong{display:block;font:600 clamp(16px,1.47vw,23px)/1.35 var(--song);letter-spacing:.085em}
-.view-legend small{display:block;color:#ffe4b5;font:500 11px/1.5 var(--sans);letter-spacing:.09em;padding-top:3px}
+.view-legend small{display:block;color:#ffe5b4;font:500 11px/1.5 var(--sans);letter-spacing:.09em;padding-top:3px}
 .view-arrow{position:absolute;right:12px;bottom:13px;display:flex;color:#fff0c5;align-items:center}
+.sheet-scenery .view-arrow{width:28px;height:28px;justify-content:center;border-radius:50%;border:1px solid #ffefc675;background:#0c234261}
+.sheet-scenery .view-card:is(:hover,:focus-visible) .view-arrow{background:#ffe5b4;color:#183850}
+.sheet-scenery .view-card[data-val=lake] img{object-position:71% 50%}
+.sheet-scenery .view-card[data-val=lianli] img{object-position:78% 50%}
+.sheet-scenery .frame-link{background:linear-gradient(115deg,#edf1e9,#e3edeb);border-color:#c3d7d5;color:#174f59}
+.sheet-scenery .frame-link strong{font-variant-numeric:tabular-nums}
+.sheet-scenery .frame-link:hover{border-color:#77a4a2}
 .view-heading{margin-top:15px;gap:5px}
 .view-heading h3{font:650 20px/1.4 var(--song);letter-spacing:.11em}
 .view-after{gap:6px 12px;margin:4px 0 15px}
@@ -507,6 +536,36 @@ body:has(#panel:not([hidden])) #chatLine,body:has(#panel:not([hidden])) #tutoria
  .view-after p,.view-caption{font-size:12px}
 }
 @media(max-width:355px){.view-legend strong{font-size:14px}.view-arrow{display:none}}
+/* Leave a full row of locations in view on landscape phones. The photo
+   challenge and the return link remain reachable above the gallery. */
+@media(orientation:landscape) and (max-height:550px){
+ #page.sheet-scenery{padding-top:10px}
+ #page.sheet-scenery .page-heading{min-height:38px;margin-bottom:4px}
+ .sheet-scenery .page-heading>div{display:flex;align-items:baseline;flex-wrap:wrap;gap:0 12px}
+ .sheet-scenery .page-heading h2{order:-1}
+ .sheet-scenery .page-heading>div>small{margin:0;font-size:11px}
+ .sheet-scenery .page-heading button,.sheet-scenery .view-after button{min-height:36px}
+ .sheet-scenery .view-after{margin:2px 0 8px}
+ .sheet-scenery .view-after p{font-size:12px}
+ #page.sheet-scenery .frame-link{margin:7px 0;gap:8px;padding:6px 12px;min-height:43px;border-radius:10px}
+ .sheet-scenery .frame-link span{display:flex;align-items:center;gap:12px}
+ .sheet-scenery .frame-link b{font-size:15px;white-space:nowrap}
+ .sheet-scenery .view-cards{grid-template-columns:repeat(3,minmax(0,1fr));gap:9px;margin:9px 0}
+ .sheet-scenery .view-card{aspect-ratio:auto;height:clamp(110px,40vh,176px);border-radius:9px}
+ .sheet-scenery .view-no{left:8px;top:7px;padding:2px 5px;font-size:12px}
+ .sheet-scenery .view-legend{left:10px;right:35px;bottom:8px}
+ .sheet-scenery .view-legend strong{font-size:clamp(14px,2vw,17px);letter-spacing:.04em}
+ #page.sheet-scenery .view-legend small{font-size:11px;letter-spacing:.03em;padding-top:1px}
+ .sheet-scenery .view-arrow{width:24px;height:24px;right:8px;bottom:9px}
+}
+@media(orientation:landscape) and (max-height:550px) and (max-width:555px){
+ .sheet-scenery .view-cards{grid-template-columns:repeat(2,minmax(0,1fr))}
+ .sheet-scenery .frame-link small,.sheet-scenery .page-heading>div>small{display:none}
+}
+@media(max-width:420px){
+ .sheet-scenery .view-legend{right:9px}
+ .sheet-scenery .view-arrow{display:none}
+}
 body.reduced .view-card img{transition:none;transform:none}
 @media(prefers-reduced-motion:reduce){.view-card img{transition:none;transform:none!important}}
 
@@ -539,6 +598,13 @@ body.reduced .view-card img{transition:none;transform:none}
  #page.sheet-weather .view-card{aspect-ratio:2.22}
  #page.sheet-weather .page-heading,#page.sheet-scenery .page-heading{margin-bottom:14px}
  #page.sheet-weather .view-after{margin-bottom:6px}
+}
+/* Reuse the horizontal rail's padding for larger targets. Its total height
+   stays fixed so the map canvas does not jump on a short, wide screen. */
+@media(min-width:761px) and (max-height:550px),(min-width:761px) and (max-width:820px){
+ #tabs{padding-block:calc(env(safe-area-inset-top) + 11px) 11px}
+ #tabs button:not(.tab-head){min-height:calc(clamp(36px,5.46vh,45px) + 8px)}
+ #book>.cross{top:calc(env(safe-area-inset-top) + max(12px,min(2.73vh,22.5px) - 6px));width:42px;height:42px;right:calc(env(safe-area-inset-right) + 3px)}
 }
 @media(min-width:761px) and (max-height:740px){
  #page.sheet-weather{padding-top:18px;padding-bottom:18px}
