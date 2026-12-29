@@ -470,6 +470,7 @@ function paintPlaceList(){
  if(s)dom('selection').innerHTML=`<div class="spread"><h3>${esc(s.name)}</h3><small>${meters(hypot(s.x-p.x,s.z-p.z))}</small>
   <button data-act="placeInfo" aria-expanded="false" aria-controls="placeDescription" aria-label="展开地点介绍">${ico('right',17)}</button></div><p id="placeDescription">${esc(s.desc)}</p>
   <div class="row wrap">${s.gateStory?'':btn('teleport','前往','pin','primary small',s.id)}
+  ${s.id==='west'&&!profile.extras.gate?btn('gate-open','校门故事','chat','minor small'):''}
   ${route?.target.id===s.id?btn('clearRoute','取消导航','x','minor small'):btn('navigate','指路','route','minor small',s.id)}
   ${s.id==='fountain'?btn('flagView','日出升旗','sunrise','hollow small','sunrise')+btn('flagView','日落降旗','dusk','hollow small','sunset'):''}
   ${doorDest[s.id]?btn('mapDoor','进室内','door','hollow small',s.id):''}${toursUI.mapButton(s.id)}</div>`;
