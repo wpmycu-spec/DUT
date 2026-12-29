@@ -54,6 +54,7 @@ reg('uSurface',null);reg('uAO',null);reg('uStreet',null);reg('uOcc',null);reg('u
 reg('uMapSize',new T.Vector4(-1500,-1360,2560,2200));
 reg('uShadowPitch',new T.Vector2(.1,.0017));reg('uSunMap',null);reg('uSunMatrix',mat4());reg('uTap',1/2048);
 reg('uShadowBasis',new T.Matrix3());
+reg('uSkyFill',new T.Matrix3());reg('uSunFill',new T.Matrix3());
 reg('uMirrorMap',null);reg('uMirrorMatrix',mat4());reg('uMirrorOn',0);
 reg('uFineLight',0);reg('uBlueHour',0);
 reg('uPavilionRoof',new T.Vector4(0,0,0,0));reg('uPavilionAxis',new T.Vector2(1,0));
@@ -296,7 +297,33 @@ function setLighting(periodValue=period,slot=0){
  cloudFlow.z=low?1:0;cloudFlow.w=[.9,1,.813,.887][season];cloudDrift();
  sunLamp.position.copy(uniforms.uSun.value).multiplyScalar(150);
  scene.fog=new T.FogExp2(a[4],.0013);
+ diffuseLight();
  lightChanges();
+}
+// Project the current sky onto ground, vertical and upward normals once
+// per lighting update. A quadratic through the three values keeps curved
+// stone and tree trunks smooth even where the normal crosses horizontal.
+function diffuseLight(){
+ const u=uniforms,fill=u.uSkyFill.value.elements,key=u.uSunFill.value.elements;
+ const snow=season===3?night:0,dusk=u.uEvening.value,cloud=u.uWeather.value.y;
+ const open=1-night*.315,clear=(1-night)*(1-cloud);
+ const direct=(.957+.224*dusk)*(1-.858*night)*(1-.42*u.uBlueHour.value);
+ const low=(1-u.uSun.value.y)*clear;
+ for(let i=0;i<3;i++){
+  const sky=u.uAmbient.value.getComponent(i),ground=u.uGround.value.getComponent(i);
+  const sun=u.uDirect.value.getComponent(i),horizon=u.uHorizon.value.getComponent(i);
+  const floor=(.194+.806*mix(ground,sky,.24))*(.389+.036*cloud)*open*(1+.117*snow)+.043*sun*clear;
+  const wall=(.194+.806*mix(ground,sky,.62))*(.536+.028*cloud+.023*night)*open*(1+.18*snow);
+  const top=(.194+.806*sky)*.711*open*(1+.275*snow);
+  fill[i]=wall;
+  fill[i+3]=.5*(top-floor);
+  fill[i+6]=.5*(top+floor)-wall;
+  // Direct energy, diffuse return from a sunlit path behind the eye,
+  // and a softer return from the band of sky just above the sun.
+  key[i]=(sun*direct)**2;
+  key[i+3]=(.032*ground+.059*sun)*clear;
+  key[i+6]=horizon*low*(.027+.066*dusk)
+ }
 }
 let lightingIndoor=null,lightingRevision=0;
 function lightChanges(){
@@ -320,6 +347,7 @@ uniform float uFineLight,uBlueHour;
 uniform vec3 uDirect,uAmbient,uGround,uZenith,uHaze,uHorizon,uSun;
 uniform mat4 uSunMatrix;
 uniform mat3 uShadowBasis;
+uniform mat3 uSkyFill,uSunFill;
 uniform vec4 uMapSize;
 uniform vec2 uShadowPitch;
 float hash12(vec2 p){vec3 a=fract(vec3(p.xyx)*vec3(0.1031,0.11369,0.13787));a+=dot(a,a.yzx+19.19);return fract((a.x+a.y)*a.z);}
@@ -436,35 +464,24 @@ float cloudSun(vec3 p){
 // shoulder below preserves texture in pale south-facing stone and winter snow.
 vec3 illuminate(vec3 c,vec3 n,vec3 p,float sh,float ao){
  float up=clamp(n.y*.5+.5,.0,1.);
- float sun=max(0.,dot(uSun,n));
- float warm=max(0.,dot(-uSun.xz,n.xz));
- vec3 bounce=mix(uGround,uAmbient,.24+.76*up);
- vec3 amb=(.456+.239*up+.058*warm)*mix(bounce,vec3(1.),.194);
- amb*=1.-.315*uNight;
- vec3 direct=uDirect*(.957+.224*uEvening)*(1.-.858*uNight);
- if(uSeason>2.5&&uNight>.01){
-  // Snow-lit horizontal surfaces receive more skylight. A low sun can
-  // still pick out the cornices without turning the entire wall orange.
-  amb*=1.+.275*uNight*(.33+.67*up);
-  direct*=1.-.42*uBlueHour;
+ if(uIndoor>.5){
+  float k=.69+.265*up+.135*max(0.,dot(normalize(vec3(-.23,.6,.5)),n));
+  return c*vec3(1.06,1.016,.965)*k;
  }
+ float face=dot(uSun.xz,n.xz);
+ float sun=max(0.,face+uSun.y*n.y);
+ vec3 amb=uSkyFill*vec3(1.,n.y,n.y*n.y);
+ amb+=uSunFill[1]*max(.0,-face)+uSunFill[2]*max(.0,face);
  float exposure=sun*sh*mix(.58,1.,ao);
- if(uFineLight>.5&&uIndoor<.5){
+ if(uFineLight>.5){
   float clear=(1.-uWeather.y)*(1.-uNight);
   if(exposure>.002&&clear>.02)exposure*=mix(1.,cloudSun(p),clear);
   // In the penumbra the sky is the principal light. Keep the return
   // from the ground warmer under a soffit than on horizontal paving.
   float cool=clear*up*(1.-min(exposure*2.,1.));
-  amb*=vec3(1.)+vec3(-.066,.001,.074)*cool;
+  amb*=vec3(1.)+vec3(-.096,.002,.091)*cool;
  }
- // A small diffuse return from sunlit paths on the opposite wall.
- amb+=uDirect*(.059*warm+.029*(1.-up))*(1.-uNight)*(.54+.46*sh);
- vec3 lit=c*sqrt(max(vec3(0.),amb*amb*ao*ao+direct*direct*exposure));
- if(uIndoor>.5){
-  float k=.69+.265*up+.135*max(0.,dot(normalize(vec3(-.23,.6,.5)),n));
-  lit=c*vec3(1.06,1.016,.965)*k;
- }
- return lit;
+ return c*sqrt(max(vec3(0.),amb*amb*(ao*ao)+uSunFill[0]*exposure));
 }
 vec3 rollWhite(vec3 c){
  vec3 high=max(c-.797,vec3(0.));
@@ -485,12 +502,16 @@ vec3 air(vec3 col,vec3 p){
  haze+=uWeather.y*(1.-haze)*smoothstep(6.,350.,r)*.53;
  vec3 clouds=mix(uHaze,uHorizon,.20+.47*sun);
  clouds+=vec3(.061,.007,-.048)*sunset*sun;
- // Grazing light through successive layers of haze, clear of the near bank.
- if(uFineLight>.5&&sunset>.01){
-  float low=1.-smoothstep(.02,.25,abs(v.y)/max(1.,r));
+ // A denser layer near eye level separates successive tree lines.
+ // Roofs seen above it and the near bank keep their local contrast.
+ if(uFineLight>.5){
+  float low=1.-smoothstep(.016,.219,abs(v.y)/max(1.,r));
+  float depth=smoothstep(25.,193.,r);
   float dust=low*sunset*(1.-uWeather.y)*sun;
-  haze+=(1.-haze)*dust*smoothstep(12.,186.,r)*.46;
-  clouds+=vec3(.43,.208,.047)*dust;
+  float drift=.077*clearDay*low*(1.-smoothstep(190.,560.,r));
+  haze*=1.-.17*(1.-low)*(1.-uWeather.y);
+  haze+=(1.-haze)*depth*(.401*dust+drift);
+  clouds+=vec3(.407,.192,.047)*dust;
  }
  if(snowDusk()){
   clouds=mix(clouds,mix(uHaze,uHorizon,.063+.54*sun),uBlueHour);
@@ -1363,11 +1384,13 @@ void main(){
   sheen*=1.-cover;
   glint*=1.-.83*cover;
  }
- float sh=dot(n,uSun)>.001||glass>.003?directShadow(p,n):0.;
+ float facingSun=dot(n,uSun);
+ float sh=facingSun>.001||glass>.003?directShadow(p,n):0.;
+ float glancing=sh*smoothstep(.001,.116,facingSun);
  vec3 o=illuminate(c,n,p,sh,ao);
  // The reflected sky has already been lit. Apply local occlusion to
  // the return, without multiplying it by the sun for a second time.
- o+=sheen*(.36+.64*ao)*(.69+.31*sh);
+ o+=sheen*(.36+.64*ao)*(.74+.26*glancing);
  // Warm transmission through backlit leaves, including their reflection.
  if(uFineLight>.5&&m==8.&&uSeason<2.5&&uIndoor<.5){
   float facing=max(0.,dot(rd,uSun));
@@ -1486,7 +1509,7 @@ void main(){
   float finish=m==3.?58.:m==34.?36.:24.;
   float power=mix(finish,24.,smoothstep(14.,56.,ds));
   float spec=pow(max(0.,dot(reflect(rd,n),uSun)),power);
-  o+=uDirect*spec*sh*glint*(.69+.31*power/24.);
+  o+=uDirect*spec*glancing*glint*(.69+.31*power/24.);
  }
  if(emission>.0)o=mix(o,c*1.2+vec3(.1,.06,.0),.18+.82*uNight);
  #endif

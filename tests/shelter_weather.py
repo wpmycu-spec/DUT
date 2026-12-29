@@ -94,6 +94,15 @@ window.cycleProbe=()=>{
    if(Math.abs(sun.length()-1)>1e-6||sun.y<.04||
       sunLamp.position.clone().normalize().distanceTo(sun)>1e-6)throw Error('sun mismatch');
    if(!lightKeys.every(key=>uniforms[key].value.toArray().every(Number.isFinite)))throw Error('invalid light');
+   const sky=uniforms.uSkyFill.value.elements,key=uniforms.uSunFill.value.elements;
+   if(!sky.every(Number.isFinite)||!key.every(Number.isFinite))throw Error('invalid diffuse light');
+   const sunlight=uniforms.uDirect.value;
+   const gain=(.957+.224*uniforms.uEvening.value)*(1-.858*night)*(1-.42*uniforms.uBlueHour.value);
+   for(let j=0;j<3;j++){
+    if(abs(key[j]-(sunlight.getComponent(j)*gain)**2)>1e-6)throw Error('stale daylight');
+    const base=sky[j],top=base+sky[j+3]+sky[j+6],bottom=base-sky[j+3]+sky[j+6];
+    if(!(top>base&&base>bottom&&bottom>.0))throw Error('inverted sky and ground');
+   }
    if(w.fade<0||w.fade>1||!Number.isFinite(w.fade)||u.x<0||u.x>1)throw Error('invalid weather');
    if(i===6*stepsPerHour&&sun.x<.8||i===18*stepsPerHour&&sun.x>-.8)throw Error('sun did not cross campus');
    low=min(sun.y,low);high=max(sun.y,high);
