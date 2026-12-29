@@ -41,7 +41,9 @@ const gateUI=(()=>{
  // chosen once, on a later visit, without replacing the first memory.
  const other=s=>s.plan==='bo'?'five':'bo';
  const atPlace=id=>id==='bo'?indoor==='read':id==='five'&&fifthDining(indoor);
- const returned=s=>s?.met&&s!==metHere;
+ // Leaving after the activity can happen before the conversation. Never
+ // skip that conversation or mark it kept on the player's behalf.
+ const returned=s=>s?.kept&&s!==metHere;
  function outing(s){
   if(!s?.again)return s;
   return {...s,plan:other(s),met:s.again>=2,kept:s.again===3}
@@ -50,13 +52,13 @@ const gateUI=(()=>{
   const s=state();
   if(!returned(s))return '';
   const library=s.plan==='bo';
-  // Older meetings did not record the shutter. Don't infer a missed shot.
-  let line=library?'伯川那排绿罩台灯，我一眼就认得出咱俩坐过的地方。':
-   '上西山那段坡走得我直喘气。进了五史堂，一抬头就看见小凌在挥筷子。';
-  if(s.photo===true)line=library?'在伯川拍完照片，小凌又把本子推过来。“等会儿，第三行是不是还差个负号？”':
-   '在五史堂拍完照片，我才腾出手来吃饭。小凌还举着筷子，问我下回占哪排。';
-  if(s.photo===false)line=library?'那天在伯川没拍照。倒是记住了那盏绿罩台灯，还有小凌一直没抄全的第三行。':
-   '上回在五史堂光顾着吃，没拍照。现在一上西山那段坡，就想起小凌隔着两排桌子朝我挥筷子。';
+  // Only a shutter in the first meeting is recorded. An ordinary camera
+  // or an older save tells us nothing about the player's photos.
+  const line=library?
+   (s.photo?'那天在伯川拍完照片，我翻过一页纸。':'伯川那盏绿罩台灯下，我翻过一页纸。')+
+    '小凌在第三行点的句号，隔着纸也摸得着。':
+   '五史堂里，餐盘碰得叮当响。隔着两排桌子，我还是听出了小凌的声音。'+
+    (s.photo?'拍完照片，小凌才肯把筷子放下。':'那双筷子，还举得老高。');
   const action=s.again?btn('gate-first','翻看那天','book','hollow small'):
    btn('gate-again',library?'这回约五史堂':'这回约伯川','chat','minor small');
   return '<aside class="gate-recall"><small>'+ico('book',16)+'　手账夹页 · '+stop(s.plan).name+'</small><p>'+
@@ -83,45 +85,79 @@ const gateUI=(()=>{
  function link(){
   const s=outing(state());
   if(!s?.room||s.kept)return '';
-  return btn('gate-talk',s.met?'和小凌碰头':s.plan?'看课后约定':'小凌在等你','chat','minor small')
+  return btn('gate-talk',s.met?'和小凌碰头':s.plan?'看课后约定 · '+(s.plan==='bo'?'伯川':'五史堂'):'小凌在等你','chat','minor small')
+ }
+ function instruction(icon,hint){
+  return hint?'<div class="gate-hint">'+ico(icon,17)+'<span>'+esc(hint)+'</span></div>':''
+ }
+ // The same doodle identifies a seat in class and in both memories.
+ function deskSketch(cat){
+  const drawing=cat?
+   '<path fill="#f6d198" d="M44 38q-1-20 18-19 20 0 19 18l-3 5H47z"/>'+
+   '<path fill="#fff7dc" d="M36 31l1-14 8 6q5-2 10 0l8-6-1 14c4 14-28 14-26 0Z"/>'+
+   '<path d="M40 31q2 2 4 0m9 0q2 2 4 0m-10 3h3m17-14-1 5m7-2-3 4M79 36q14 2 11-9-1-4-5-1M26 19h5l-6 6h5m-13-15 6-1-6 8 7-1"/>' :
+   '<path fill="#f6d198" d="M42 17l33 4-1 22-32-4z"/><path fill="#fff7dc" d="M42 17l8-5 32 4-7 5m7-5-1 21-7 6"/>'+
+   '<path d="M54 14l1-7 14 2-1 7M47 19l-1 20m24-18-1 19M32 24l-16-2m15 8-24-2m24 8-9-1M53 26l10 1v6l-11-1z"/>';
+  return '<svg aria-hidden="true" class="gate-sketch" viewBox="0 0 112 66" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">'+
+   '<path stroke="#b4563e" d="M27 46q22-3 61-1l-2 4-58 1zM34 51l-2 11m48-12 2 12M93 44l4-33 6 1-6 35-8 1"/>'+
+   drawing+'</svg>'
  }
  function afterClass(s){
-  const cat=s.path==='cat',library=s.plan==='bo',place=stop(s.room).name;
-  const here=atPlace(s.plan);
-  let lines,buttons;
+  const cat=s.path==='cat',library=s.plan==='bo',here=atPlace(s.plan);
+  const place=stop(s.plan||s.room).name;
+  let lines,buttons,hint='',title='下课，一起走吗？';
   if(!s.plan){
-   lines=[cat?'小凌把笔记本推过来。那把小椅子上多了一只睡得四仰八叉的猫。':'小凌把草稿纸折成一只小箱子，顺着桌面推过来。“看，这个能走直线。”',
-    '“你一会儿有课吗？我想去伯川补笔记，又有点饿。你呢？”'];
+   lines=[cat?'我一眼就认出了猫爪印便签。小椅子上蜷着一只猫。':
+    '过道边的座位果然空着。小凌推来一只纸折的小箱子。“看，能走直线。”',
+    '下课铃响了。小凌的肚子也响了。',
+    '“笔记第三行，你记全了吗？要不……先吃饭？”'];
    buttons=btn('gate-five','先去五史堂','food','primary')+btn('gate-bo','一起去伯川','book','minor')
   }else if(!s.met){
-   lines=library?['“伯川一楼见。你找绿罩台灯那排，我在那儿给你留个位置。”',
-    '进伯川图书馆的阅览室，读一篇笔记并答题。']:['“那我先去排队。你慢慢走，上西山那段坡还挺长的。”',
-    '走进五史堂，抽一道菜，再点「替五史堂试菜」。'];
-   buttons=here?btn('close',library?'去读笔记':'去试菜','arrow','primary'):
-    btn('gate-way','指路到'+stop(s.plan).name,'route','primary');
-   buttons+=btn('day','改天再去','back','minor')
+   title=s.again?'这回，换我留座':library?'绿罩台灯那一排':'找那双筷子';
+   lines=s.again?[library?'上回隔着两排桌子，小凌喊得半个食堂都回了头。':
+    '上回在伯川，咱俩趴在桌上对笔记，肚子叫了好几回。',
+    library?'我给小凌发了条消息。“这回去伯川补那半行。你找绿罩台灯，我给你留座。”':
+     '我给小凌发了条消息。“这回先吃。五史堂，我去占座！”']:
+    [library?'“伯川一楼，绿罩台灯那排。你带上本子，我给你留个位置。”':
+     '“五史堂见！上西山慢点走。人多找不着我的话，就看谁把筷子举得最高。”'];
+   // A reply might arrive after either outing. Let it change the current
+   // exchange, without changing a conversation already in the notebook.
+   if(s.reply===1&&cat)lines.push(s.again?'小凌发来一张歪嘴猫。“胡子还空着呢，今天带笔了吗？”':
+    '小凌又发来那张猫脸。“铅笔我带了，胡子可归你画。”');
+   if(s.reply===1&&!cat)lines.push(s.again?'小凌回我。“你带路我就放心了。走错了，咱俩再去问师傅。”':
+    '小凌发来一个向左拐的箭头。“说好你带路，可别跟着我的箱子走。”');
+   if(s.reply===2)lines.push(s.again?'小凌回了一个笑脸。“好，咱们都有空的时候见。”':'小凌又捎来一句。“你先忙，哪天有空都行。”');
+   hint=library?'进伯川阅览室，选「读一篇笔记」并答题。':'进五史堂，抽一道菜，再点「替五史堂试菜」。';
+   buttons=here?(library?btn('selfStudy','读一篇笔记','book','primary'):btn('lunch','五史堂试菜','food','primary')):
+    btn('gate-way','指路到'+place,'route','primary');
+   buttons+=btn('day','稍后再去','back','minor')
   }else{
-   lines=library?['我刚放下笔，小凌就把本子转了半圈。“第三行，我一直没跟上。你这儿怎么记的？”',
-    '我把那一行指给小凌看。我们拿同一支铅笔，把两份笔记拼成了完整的一页。']:
-    ['我端着餐盘找了半圈，才看见小凌举着筷子，隔着两排桌子朝我挥手。',
-     '“快坐。我刚跟对面说，这儿有人了。”报到那天还不敢开口问路的人，今天嗓门倒挺大。'];
+   title=s.again?'小凌，这儿！':'给你留了个位置';
    if(s.again){
-    lines=library?['小凌先到了，给我把旁边的椅子拉出来。“这回你没走错吧？”',
-     '“上次是你在五史堂喊我。这儿可不能喊。”我把声音压得很低，俩人还是笑了。']:
-     ['五史堂正赶上饭点。小凌把书包从旁边的椅子上拿下来，冲我招手。',
-      '“今天不用补笔记？”“补完了。第三行这回我可没落下。”']
-   }else lines.push(cat?'临走，小凌在我的课表上补了两只猫耳朵。':'临走，小凌把那只纸箱子塞给我。“拿着，今天不用两个人抬。”');
+    lines=library?['小凌在过道里东张西望。我刚想喊，才想起这儿可不是五史堂。',
+     cat?'我把画着小椅子的便签举过头顶，指了指身边的空座。':'我把那只小纸箱举过头顶，指了指身边的空座。',
+     '小凌挨着我坐下，在本子上写了四个字，推过来。“看见你啦。”']:
+     ['“小凌！这儿！”我举起筷子。报到那天是小凌喊我，这回轮到我了。',
+      '“上回在伯川那么小声，今天倒是整排都听见了。”小凌笑着指指空椅子。“这儿有人吗？”',
+      '“有啊。”我拉开椅子。“给你留的。”']
+   }else{
+    lines=library?['小凌把本子转了半圈。第三行只记了前半句。我低头一看，巧了，我只记了后半句。',
+     '两份笔记往灯下一拼，刚好凑成一行。小凌捏着铅笔，郑重地补了个句号。']:
+     ['我端着餐盘找了半圈。人堆里，忽然冒出来一双筷子。',
+      '“'+profile.name+'！这儿！”报到那天，我得回头才知道是谁在喊。今天，光听声音就认出来了。'];
+    lines.push(cat?'小凌把那张猫爪印便签贴到我的本子上。“座位给你，猫也归你。”':
+     '小凌把那只纸箱子塞给我。“拿着，这个不用两个人抬。”')
+   }
    buttons=btn(s.kept?'day':'gate-keep',s.kept?'回到校园任务':'收好这段回忆','check','primary');
-   if(here&&view!=='first'){
-    lines.push(library?'“拍张桌子的照片吧。下回还是这盏灯。”':'“把这排座位拍下来吧。下回谁先到，谁占座。”');
-    buttons+=btn('gate-photo','拍张留念','camera','minor')
+   if(here&&!s.kept){
+    buttons+=btn('gate-photo',s.photo&&!s.again?'再拍一张':'拍张留念','camera','minor')
    }
   }
-  const where=s.met?stop(s.plan).name:place;
-  return sectionTop('小凌　/　'+where,s.met?'给你留了个位置':'下课，一起走吗？',btn('day','返回任务','back','hollow small'))+
+  return sectionTop('小凌　/　'+place,title,btn('day','返回任务','back','hollow small'))+
    '<article class="gate-note"><small>'+ico(s.plan?(library?'book':'food'):'learn',18)+'　'+
-   esc(place)+' · 课后约定</small>'+lines.map(line=>'<p>'+esc(line)+'</p>').join('')+
-   '<div class="row wrap">'+buttons+'</div></article>'
+   esc(place)+' · '+(s.again?'第二次见面':s.met?'课后回忆':'课后约定')+'</small>'+lines.map(line=>'<p>'+esc(line)+'</p>').join('')+
+   instruction(library?'book':'food',hint)+
+   '<div class="row wrap">'+buttons+deskSketch(cat)+'</div></article>'
  }
  function action(key){
   const s=state();
@@ -129,7 +165,7 @@ const gateUI=(()=>{
    view='first';return openPage('gate')
   }
   if(key==='gate-again'&&panelKey==='day'&&returned(s)&&!s.again){
-   s.kept=true;s.again=1;saveProgress();view='class';return openPage('gate')
+   s.again=1;saveProgress();view='class';return openPage('gate')
   }
   if(key==='gate-talk'&&s?.room&&['day','lesson','lunch'].includes(panelKey)){
    view='class';return openPage('gate')
@@ -149,7 +185,7 @@ const gateUI=(()=>{
    }
    const visit=outing(s);
    if(visit.plan&&!visit.met&&key==='gate-way')return modulesUI.day.guideTo(visit.plan);
-   if(visit.met&&atPlace(visit.plan)&&key==='gate-photo'){
+   if(visit.met&&!visit.kept&&atPlace(visit.plan)&&key==='gate-photo'){
     startCamera();
     if(mode?.kind==='camera'&&!s.again)souvenirCameras.add(mode)
    }
@@ -172,16 +208,18 @@ const gateUI=(()=>{
  }
  function card(){
   const {path,stage}=state()||{},cat=path==='cat';
+  const visit=outing(state());
+  const memories=(stage===3?btn('gate-open','看回忆','right','hollow small'):'')+
+   (visit?.kept?btn('gate-talk','课后回忆 · '+(visit.plan==='bo'?'伯川':'五史堂'),'book','hollow small'):'');
   if(waiting())return '<aside class="gate-invite">'+ico('mail',22)+
    '<div><small>小凌的留言　/　西南门</small><strong>'+(cat?'它又盖了一枚章':'找到那只轮子了')+'</strong></div>'+
-   btn('gate-post','拆开看看','mail','minor small')+'</aside>';
+   '<div class="gate-links">'+btn('gate-post','拆开看看','mail','minor small')+memories+'</div></aside>';
   const line=stage===3?(cat?'沾了爪印的报到单':'只有一只轮子的箱子'):
    stage===2?'小凌有话对你说':stage===1?(cat?'和小凌去摸摸'+catName(kitten()):'陪小凌去找西南门保安'):
    profile.role==='毕业生'?'回忆报到那天':'“'+profile.name+'！等一下！”';
   return '<aside class="gate-invite">'+ico(cat?'cat':'chat',22)+
    '<div><small>西南门　/　第一次有人喊我</small><strong>'+esc(line)+'</strong></div>'+
-   '<div class="gate-links">'+btn('gate-open',stage===3?'看回忆':stage?'继续故事':'回头看看','right','minor small')+
-   (outing(state())?.kept?btn('gate-talk','课后回忆','book','hollow small'):'')+
+   '<div class="gate-links">'+(stage===3?memories:btn('gate-open',stage?'继续故事':'回头看看','right','minor small'))+
    (state()?.reply?btn('gate-post','看留言','mail','hollow small'):'')+'</div></aside>'
  }
  function page(){
@@ -189,46 +227,48 @@ const gateUI=(()=>{
   if(view==='class')return afterClass(outing(state()));
   const reading=view==='post';
   const {path='',stage=0}=state()||{},cat=path==='cat';
-  let text,actions,caption;
+  let text,actions,caption,hint='';
   if(reading){
    const reply=state().reply;
    caption=cat?'第二枚章　·　西南门':'失物招领　·　西南门';
-   text=cat?['“'+profile.name+'，我又碰见那位向导了。今天它踩在我笔记本上，左一枚，右一枚。”',
-    '“上回咱俩跟着它，这回它跟了我一路。下次一起去给它画张像？”']:
-    ['“'+profile.name+'，门卫师傅叫住我，从抽屉里摸出一只小轮子。你猜怎么着？还真是我箱子上的！”',
-     '“箱子能走直线了。我倒想绕个远，咱俩再走一趟那条路？”'];
+   text=cat?['“'+profile.name+'，那位向导又来了。在我笔记本上盖了个章。”',
+    '“这回它跟了我一路。下次一起给它画张像？”']:
+    ['“'+profile.name+'，找到小轮子了！师傅从抽屉里一掏，嘿，正好安上。”',
+     '“箱子能走直线了。我倒想绕个远，咱俩再走一趟？”'];
    const yes=cat?'我来画胡子':'这回我带路';
-   if(reply)text.push(reply===1?(cat?'我回了「我来画胡子」。小凌发来一张歪歪扭扭的猫脸，特地给我空了两边。':'我回了「这回我带路」。小凌说，好啊，走错了就再去问师傅。'):
-    '我回了「下回吧」。小凌说，好，反正以后顺路的日子还长。');
+   if(reply)text.push(reply===1?(cat?'我回了「我来画胡子」。小凌发来一张歪歪的猫脸，特地空着两边。':'我回了「这回我带路」。小凌说，走错了就再去问师傅。'):
+    '我回了「下回吧」。小凌说，好，以后顺路的日子还长。');
    actions=reply?btn('day','回到校园任务','back','primary'):
     btn('gate-yes',yes,'chat','primary')+btn('gate-later','下回吧','mail','minor')
   }else if(!stage){
    caption='报到那天　·　西南门外';
-   text=['“'+profile.name+'！你掉了一张报到单！”',
+   text=['“'+profile.name+'！等一下！你的报到单！”',
     '一个同学拖着箱子追上来。箱子只剩一只轮子，走两步，就往左拐。',
     '“我叫小凌。刚跟家里说我认得路……你知道怎么去西山吗？”'];
    actions=btn('gate-cat','跟那只猫走？','cat','primary')+btn('gate-guard','一起去问路','chat','minor')
   }else if(stage===1){
    caption='同行　·　'+(cat?'临时向导':'两个人的行李');
-   text=cat?['“好啊。要是它带咱俩去食堂呢？”','跟着指引找到'+catName(kitten())+'，靠近后选「看看」，再摸摸它。']:
-    ['“我扶箱子。你先问，还是我先问？”','跟着指引走到西南门保安身边，和他聊聊。'];
+   text=[cat?'“好啊。要是它带咱俩去食堂呢？”':'“我扶箱子。你先问，还是我先问？”'];
+   hint=cat?'找到'+catName(kitten())+'，靠近后选「看看」，再摸摸它。':'走到西南门保安身边，和他聊聊。';
    actions=btn('gate-guide','继续指路','route','primary')
   }else{
    caption='报到那天　·　'+(cat?'第一枚章':'一人一边');
-   text=cat?['报到单刚放到箱子上，一只猫爪就按了上去。','“得，咱俩还没进校，它先给你盖了个章。”',
-    '小凌在爪印旁边画了一把小椅子。“明早上课，看见这个记号就坐我旁边。”']:
-    ['“西山？”师傅一指坡顶，“箱子一人抬一边，省劲儿！”','小凌笑得直不起腰。我俩一人拎起箱子一边，走得比有轮子还快。',
-     '“明早上课，我给你留个座。靠过道的，放得下咱俩的箱子。”'];
+   text=cat?['报到单刚放到箱子上，一只猫爪就按了上去。','“还没报到，它先给你盖了个章。”小凌在爪印旁画了把小椅子。',
+    '“明早我也画一张，贴在旁边的桌上。你看见了就来坐。”']:
+    ['“推着车上去……”小凌低头看了看箱子。“师傅，独轮车也行吗？”',
+     '我笑着拎起另一头。“一、二，走！”这回，箱子总算走了条直线。',
+     '“明早上课，我给你留个座。过道边上，好找。”'];
    actions=stage===2?btn('gate-finish','说好了，明早见','check','primary'):btn('day','回到校园任务','back','primary')
   }
   return sectionTop('报到续篇　/　'+(reading?'回访':stage>=2?'尾声':stage?'同行':'初遇'),reading?'又在校门口':'第一次有人喊我',btn('day','返回任务','back','hollow small'))+
    '<article class="gate-scene"><figure>'+gateFilm(path,reading?1:stage)+'<figcaption>'+caption+'</figcaption></figure>'+
    '<section><small>小凌　·　新同学</small>'+text.map(t=>'<p>'+esc(t)+'</p>').join('')+
+   instruction('route',hint)+
    '<div class="row wrap">'+actions+'</div></section></article>'
  }
  function memory(){
-  if(state()?.stage!==3)return '';
-  return state().path==='cat'?'那张猫爪印便签，你一眼就认出来了吧？':'今天没带箱子，过道边的座位还是给你留着。'
+  if(!state()?.room)return '';
+  return state().path==='cat'?'那张猫爪印便签，你一眼就认出来了吧？':'过道边的座位好找吧？'
  }
  function journal(path){
   if(!path)return '';

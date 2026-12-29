@@ -630,7 +630,7 @@ const dayUI=(()=>{
   const showGateFirst=gateUI.waiting()||(!r&&!data.days&&!profile.extras.gate)||[1,2].includes(profile.extras.gate?.stage);
   const controls=btn(paused?'day-pause':'day-start',paused?'继续今天':data.days?'开启新的一天':'开始今天','play','gilded');
   const first=paused?banner(r,'歇一会儿，进度还在','暂停期间不记录任务。回来时从「'+titles[r.selected]+'」继续。',controls):
-   banner(null,'从早八到晚归',!data.days&&profile.extras.gate?.stage===3?
+   banner(null,'从早八到晚归',!data.days&&profile.extras.gate?.stage===3&&!profile.extras.gate.room?
     '小凌给你留了座。主楼背后就是一馆。点「开始今天」，再选「指路到第一教学馆」。下课记得看同桌的纸条。':
     '赶一节课，试一道菜，再去湖边吹吹风。夜里回到西山七舍，把这一天写进日记。',controls);
   const n=r?progress(r):0;
