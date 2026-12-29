@@ -50,13 +50,22 @@ def run(browser, url, arg):
             assert reports[-1]['quality'] == 2 and reports[-1]['shadow'] == 4096
             assert reports[-1]['mirror'] == 0
         elif arg.touch and len(reports)==1:
-            w, h, memory, tex = page.evaluate("""()=>{
+            w, h, memory, tex, short, cores, finger = page.evaluate("""()=>{
               const c=document.getElementById('view'),gl=c.getContext('webgl2');
-              return [innerWidth,c.clientHeight,navigator.deviceMemory,gl.getParameter(gl.MAX_TEXTURE_SIZE)]
+              return [innerWidth,c.clientHeight,navigator.deviceMemory,gl.getParameter(gl.MAX_TEXTURE_SIZE),
+                      Math.min(screen.width,screen.height),navigator.hardwareConcurrency,
+                      matchMedia('(pointer:coarse)').matches&&!matchMedia('(any-pointer:fine)').matches]
             }""")
-            cap=1 if memory and memory<=2 or tex<3072 else 1.125
-            scale=min(arg.dpr,cap,math.sqrt(984000/(w*h)))
-            assert reports[-1]['quality']==0 and reports[-1]['mirror']==0
+            small = bool(memory and memory<=2)
+            phone = finger and short<600 and not small and tex>=8192
+            tier = 2 if phone else int(tex>=16384 and (cores or 0)>=8 and (memory or 0)>=8)
+            cap = [1 if small or tex<3072 else 1.125,1.42,2][tier]
+            area = [984000,2230000,4790000][tier]
+            ratio = min(arg.dpr,cap,math.sqrt(area/(w*h)))*(.94 if phone else 1)
+            scale = min(ratio,tex/max(w,h),math.sqrt((1430000 if small else 3420000)/(w*h)))
+            assert reports[-1]['quality']==tier and reports[-1]['mirror']==0, reports[-1]
+            if phone:
+                assert reports[-1]['shadow']==2048, reports[-1]
             assert quality[:2]==[int(w*scale),int(h*scale)], (w,h,quality,scale)
             print('PASS default touch resolution',w,h,arg.dpr,quality[:2],flush=True)
         # Inspect a frame from the real visible canvas before the compositor discards it.

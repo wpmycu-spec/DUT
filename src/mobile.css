@@ -329,4 +329,204 @@ body.reduced #rotatePhone svg g{animation:none}
 #rotatePhone [data-act=offlineInstall]{color:#ffdda2;margin-top:12px;padding:0 14px}
 #rotatePhone small{display:block;margin-top:8vh;color:#afc4dc;font-size:12px;letter-spacing:.1em}
 
-#beforeTrip .trip-presets.with-phone{grid-template-columns:repeat(4,minmax(0,1fr))}
+/* Settings float over the scene, including when Android enters fullscreen.
+   Only the right pane scrolls. The existing book keeps owning focus, Escape,
+   scroll restoration and the close button. Leave other chapters untouched. */
+:is(#beforeTrip[open],#book[data-chapter=settings]).touch-settings{
+ --pref-vh:var(--game-height,100vh);--rail-size:clamp(98px,13.4vw,114px);
+ --head-size:clamp(40px,10.8vh,45px);--gutter:clamp(12px,2vw,18px);
+ --pref-height:min(268px,max(var(--pref-vh) * .66,min(234px,var(--pref-vh) * .82)),var(--pref-vh) - 2 * max(var(--t),var(--b)) - 8px);
+ --pref-row:clamp(36px,(var(--pref-height) - var(--head-size) - 10px) / 5,44px);
+ --accent:#12675f;--muted:#526b70;--rule:#174c5720;
+ display:grid;grid-template-columns:var(--rail-size) minmax(0,1fr);
+ grid-template-rows:var(--head-size) minmax(0,1fr);
+ width:min(566px,max(66vw,min(456px,84vw)),100vw - 2 * max(var(--l),var(--r)) - 12px);
+ height:var(--pref-height);
+ min-height:0;max-height:none;max-width:none;place-self:center;margin:auto;padding:0;
+ container:pref-window / size;overflow:hidden;border-radius:15px;border:1px solid #d4e2dc7a;background:#faf9f2;
+ box-shadow:0 16px 56px #03142463,0 3px 12px #0a213427;
+ color:var(--ink);font-size:13px;text-align:left;isolation:isolate;
+ -webkit-text-size-adjust:100%;text-size-adjust:100%
+}
+@supports (height:100dvh){
+ :is(#beforeTrip[open],#book[data-chapter=settings]).touch-settings{--pref-vh:var(--game-height,100dvh)}
+}
+#beforeTrip[open].touch-settings{top:calc(var(--pref-vh) * .5);bottom:auto;margin-block:0;transform:translateY(-50%)}
+#beforeTrip.touch-settings::backdrop{background:#03172c80}
+#book.touch-settings[data-chapter=settings] #tabs{display:none}
+#book.touch-settings #page.sheet-settings,#beforeTrip.touch-settings>.trip-scroll{
+ grid-area:2 / 2;min-height:0;min-width:0;overflow:auto;overscroll-behavior:contain;
+ touch-action:pan-y pinch-zoom;scrollbar-width:thin;scrollbar-color:#93b2aa transparent;
+ padding:0 var(--gutter) 18px;background:none;color:var(--ink);font-size:13px;
+ overflow-wrap:anywhere;scroll-padding-block:4px
+}
+/* Keep the rail and title positioned against #book while #page scrolls. */
+#book.touch-settings #page.sheet-settings{position:static}
+#beforeTrip.touch-settings>.trip-scroll{position:relative;padding-bottom:0;scroll-snap-type:y proximity}
+#beforeTrip.touch-settings .trip-scroll article{
+ min-height:100%;scroll-snap-align:start;scroll-snap-stop:normal;padding:0 0 6px
+}
+#beforeTrip.touch-settings .trip-scroll article+article{border-top:1px solid var(--rule)}
+#beforeTrip.touch-settings #tripWorld{font-size:13px;margin:12px 0;color:var(--accent)}
+.touch-settings .pref-rail{
+ position:absolute;inset:0 auto 0 0;width:var(--rail-size);display:flex;flex-direction:column;
+ background:radial-gradient(ellipse at 0 0,#246674,transparent 76%),linear-gradient(158deg,#133f52,#102c43);
+ color:#fff;isolation:isolate;overflow:hidden;container:pref-rail / size
+}
+.touch-settings .pref-rail>.yulan-branch{
+ position:absolute;width:133%;height:auto;bottom:-15%;right:-45%;z-index:-1;
+ color:#f9dea5;opacity:.11;pointer-events:none
+}
+#page .pref-rail h2,#beforeTrip .pref-rail h2{
+ min-height:var(--head-size);display:flex;justify-content:center;align-items:center;gap:6px;
+ color:#ffe2ab;font:700 clamp(14px,2vw,16px)/1.36 var(--song);letter-spacing:.04em;white-space:nowrap
+}
+.pref-rail h2 svg{width:20px;height:20px}
+.pref-rail nav{
+ min-height:0;display:flex;flex-direction:column;gap:1px;
+ overflow:auto;touch-action:pan-y;overscroll-behavior:contain;
+ scrollbar-width:thin;scrollbar-color:#ffedc34d transparent;
+ padding:1px clamp(6px,1vw,9px) 2px
+}
+.pref-rail button{
+ min-height:var(--pref-row);gap:8px;flex:none;color:#edf6f5;border-radius:8px;
+ font-size:13px;font-weight:500;letter-spacing:.045em;white-space:nowrap
+}
+.pref-rail button .ico,.pref-presets button .ico,.pref-head button .ico,.pref-tools button .ico{width:17px;height:17px}
+.pref-rail button[aria-pressed=true]{
+ background:linear-gradient(112deg,#fff3d2,#f5deac);color:#153d48;font-weight:700;
+ box-shadow:0 3px 8px #0318252b,inset 0 0 0 1px #fff5d494
+}
+.pref-rail button:active{background-color:#ffffff21}
+.pref-rail footer{margin-top:auto;padding:0 clamp(6px,1vw,9px) 4px}
+.pref-rail footer button{width:100%;gap:6px;background:#f6f6e912;border:1px solid #ffe2ab61;color:#ffe5b8;letter-spacing:.02em}
+.touch-settings .pref-head{
+ position:absolute;top:0;left:calc(var(--rail-size) + var(--gutter));right:var(--gutter);
+ display:flex;align-items:center;height:var(--head-size);gap:6px;
+ padding-right:36px;border-bottom:1px solid var(--rule);white-space:nowrap
+}
+#page .pref-head h3,#beforeTrip .pref-head h3{
+ margin:0 auto 0 0;font:700 16px/1.4 var(--sans);letter-spacing:.04em;color:#143a45
+}
+.pref-head button,.pref-head small{color:var(--muted);font-size:12px;line-height:1.35}
+.pref-head button{min-height:38px;gap:4px;padding-inline:5px}
+.pref-head button:active{color:var(--accent)}
+#book.touch-settings[data-chapter=settings]>.cross,#beforeTrip .pref-head .pref-cross{
+ width:40px;height:40px;position:absolute;top:calc((var(--head-size) - 40px) / 2);
+ right:calc(var(--gutter) - 7px);border:none;box-shadow:none;color:#244957;
+ border-radius:50%;background:radial-gradient(circle closest-side,#e7ede7 64%,transparent 67%);z-index:2
+}
+#beforeTrip .pref-head .pref-cross{right:-7px}
+.touch-settings .pref-presets{
+ display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;padding-top:13px
+}
+.pref-presets button{
+ position:relative;display:flex;align-items:center;gap:5px;min-height:38px;white-space:nowrap;
+ background:#fefdfa;border:1px solid #ccd9d4;border-radius:8px;color:#30525d;font:600 13px var(--sans)
+}
+.pref-presets button[aria-pressed=true]{
+ color:#fff;background:linear-gradient(110deg,#19796e,#0d5857);border-color:#176963;
+ box-shadow:0 3px 7px #12555421
+}
+.pref-presets button[aria-pressed=true] .ico{color:#ffe5a3}
+#page .pref-presets button small,#beforeTrip .pref-presets button small{
+ position:absolute;top:-9px;right:4px;font:600 10px/15px var(--sans);padding-inline:5px;
+ border-radius:5px;color:#6a4310;background:#fbe0a3
+}
+#beforeTrip.touch-settings #tripState,#book.touch-settings #tripState{
+ color:var(--accent);font-size:12px;line-height:1.5;margin:7px 0 4px;font-variant-numeric:tabular-nums
+}
+#page.sheet-settings .pref-head~.tile,#page.sheet-settings .pref-head~.pref-stack{
+ background:none;border:0;border-radius:0;padding:0
+}
+#page.sheet-settings .pref-head~.chapter{margin:9px 0 6px;gap:8px}
+#page.sheet-settings .pref-head~.chapter h3{font:650 14px/1.45 var(--sans);color:var(--accent)}
+#page.sheet-settings .pref-head~.chapter button{max-width:none}
+#book.touch-settings #page.sheet-settings p,#beforeTrip.touch-settings .trip-scroll p{
+ color:var(--muted);font-size:12px;line-height:1.55
+}
+#book.touch-settings #page.sheet-settings :is(.tune,.switch-line,.fps-select),
+#beforeTrip.touch-settings :is(.switch-line,.tune){
+ width:100%;display:flex;align-items:center;justify-content:space-between;gap:10px;
+ font-size:13px;min-height:var(--pref-row);padding:0;border:0;border-bottom:1px solid var(--rule)
+}
+#book.touch-settings #page.sheet-settings .switch-line,#beforeTrip.touch-settings .switch-line{padding:6px 0}
+#book.touch-settings #page.sheet-settings .switch-line small,#beforeTrip.touch-settings .switch-line small{
+ font-size:11px;line-height:1.45;color:var(--muted);margin-top:2px
+}
+:is(#beforeTrip,#book[data-chapter=settings]).touch-settings .switch-line[aria-checked=true] i{background:#14796a}
+:is(#beforeTrip,#book[data-chapter=settings]).touch-settings .switch-line i{width:40px;height:23px;background:#b0bfbb}
+:is(#beforeTrip,#book[data-chapter=settings]).touch-settings .switch-line i:after{width:17px;height:17px}
+:is(#beforeTrip,#book[data-chapter=settings]).touch-settings .switch-line[aria-checked=true] i:after{transform:translateX(17px)}
+#book.touch-settings #page.sheet-settings :is(h4,.record,.bind-list button){font-size:13px}
+#book.touch-settings #page.sheet-settings :is(.bench-grid b,.bind-list kbd){font-size:12px}
+#book.touch-settings #page.sheet-settings :is(.bench-chart small,.credit-panel pre){font-size:11px}
+#book.touch-settings #page.sheet-settings .pref-pair{
+ display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:clamp(12px,3vw,26px);border-top:0
+}
+#book.touch-settings #page.sheet-settings .pref-look :is(.tune,.switch-line){
+ min-height:max(36px,(var(--pref-height) - var(--head-size) - 6px) / 5);border-bottom:0;box-shadow:inset 0 -1px var(--rule)
+}
+.pref-tip{
+ display:grid;grid-template-columns:auto 3.3em minmax(0,1fr);align-items:start;
+ gap:8px;padding:8px 0;color:var(--muted);font-size:12px;line-height:1.6;border-bottom:1px solid var(--rule)
+}
+.pref-tip b,.pref-tip svg{color:var(--accent)}
+.pref-tip svg{margin-top:2px}
+#book.touch-settings #page.sheet-settings .tune>span,#beforeTrip.touch-settings .tune>span{
+ min-width:0;width:8em;flex-shrink:0;line-height:1.4
+}
+#book.touch-settings #page.sheet-settings .tune output,#beforeTrip.touch-settings .tune output{
+ min-width:4.4em;font-size:12px;font-weight:600;color:var(--accent)
+}
+#book.touch-settings #page.sheet-settings .tune input,#beforeTrip.touch-settings .tune input{
+ display:block;flex:1;width:100%;min-width:0;height:var(--pref-row);margin:0;appearance:none;
+ background:linear-gradient(to right,#16786d var(--progress),#d5e0db var(--progress)) center/100% 4px no-repeat;
+ accent-color:var(--accent)
+}
+:is(#beforeTrip,#book[data-chapter=settings]).touch-settings .tune input::-webkit-slider-thumb{
+ -webkit-appearance:none;width:18px;height:18px;border:2px solid #fff;
+ border-radius:50%;background:#137567;box-shadow:0 0 0 1px #12645355,0 1px 4px #001a1842
+}
+:is(#beforeTrip,#book[data-chapter=settings]).touch-settings .tune input:active::-webkit-slider-thumb{box-shadow:0 0 0 6px #1b947328}
+.touch-settings .pref-tools{display:flex;gap:7px;flex-wrap:wrap;margin:9px 0}
+#book.touch-settings #page.sheet-settings :is(.chips button,.small,summary){min-height:36px;font-size:12px;padding:6px 9px}
+#book.touch-settings #page.sheet-settings .chips{gap:4px}
+#book.touch-settings #page.sheet-settings .chips button{min-width:37px;border-radius:8px}
+#book.touch-settings #page.sheet-settings .fps-select{padding:8px 0}
+#book.touch-settings #page.sheet-settings .fps-select .chips{flex:1 1 auto;justify-content:flex-end}
+@media(max-width:695px){
+ .touch-settings .pref-rail h2>svg{width:21px;height:21px}
+ .touch-settings .pref-presets{gap:5px}
+ .touch-settings .pref-presets button{gap:4px}
+ #book.touch-settings #page.sheet-settings :is(.tune,.switch-line),#beforeTrip.touch-settings :is(.tune,.switch-line){gap:7px}
+ #book.touch-settings #page.sheet-settings .fps-select .chips{flex-basis:100%;justify-content:flex-start}
+}
+@media(max-width:530px){
+ :is(#beforeTrip[open],#book[data-chapter=settings]).touch-settings{--rail-size:90px;--gutter:10px}
+ .touch-settings .pref-rail h2>svg,.touch-settings .pref-presets button svg,.touch-settings .pref-head small,.touch-settings .pref-head button[data-act=resetPrefs] svg,.touch-settings .pref-head button[data-act=showBench]{display:none}
+ .touch-settings .pref-rail button{gap:5px;font-size:12px}
+ #page .pref-head h3,#beforeTrip .pref-head h3{font-size:14px;letter-spacing:0}
+ #book.touch-settings #page.sheet-settings .tune>span,#beforeTrip.touch-settings .tune>span{width:5em}
+ #book.touch-settings #page.sheet-settings .pref-pair{display:block}
+}
+/* The browser toolbars can leave far less room than a height query reports.
+   Use the actual rail height. Never strand the last destination off screen. */
+@container pref-window (max-height:222px){
+ #book.touch-settings #page.sheet-settings .pref-presets~.switch-line small,
+ #beforeTrip.touch-settings .pref-presets~.switch-line small{display:none}
+ .touch-settings .pref-presets{padding-top:12px}
+ #beforeTrip.touch-settings #tripState,#book.touch-settings #tripState{margin:5px 0}
+}
+@container pref-rail (max-height:228px){
+ #page .pref-rail h2,#beforeTrip .pref-rail h2{
+  position:absolute;height:1px;width:1px;min-height:0;overflow:hidden;clip-path:inset(50%)
+ }
+ .touch-settings .pref-rail nav{margin-block:auto}
+ .touch-settings .pref-rail footer{margin-top:0}
+}
+@container pref-rail (max-height:190px){
+ .touch-settings .pref-rail nav{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));padding-inline:5px;gap:3px}
+ .touch-settings .pref-rail nav button{flex-direction:column;font-size:12px;gap:3px;min-height:40px;letter-spacing:0}
+ .touch-settings .pref-rail footer{padding:0 5px 5px}
+}
