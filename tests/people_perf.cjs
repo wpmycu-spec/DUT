@@ -13,7 +13,7 @@ const T=require(join(root,'assets','three.min.js')),world=require(join(root,'ass
 const shading=read('shading');
 const defs=shading.slice(shading.indexOf('const shapeBank='),shading.indexOf('function roundedDetail('));
 const factory=Function('THREE','WORLD','document','quality','visualOptions','mode','activeScene','cycleRecord',
-  read('core')+'\n'+defs+'\n'+['avatar','life','mobility'].map(read).join('\n')+
+  read('core')+'\n'+defs+'\n'+['student_mesh','avatar','life','mobility'].map(read).join('\n')+
   `
   const sharedGL='',uniforms={},canvasTex=()=>null;
   const makeShader=()=>new T.MeshBasicMaterial(),isGrass=()=>false;

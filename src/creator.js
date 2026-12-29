@@ -107,9 +107,11 @@ function drawCreatorFrame(dt){
  if(!creator||!studio)return;
  const {s,r,cam,model}=studio,canvas=r.domElement,w=canvas.clientWidth,h=canvas.clientHeight;
  if(!h||!w)return;
- if(studio.w!==w||studio.h!==h){
+ const inspect=creator.tab===1;
+ const ratio=min(2,max(window.devicePixelRatio||1,inspect&&w>=320?1.5:1));
+ if(studio.w!==w||studio.h!==h||r.getPixelRatio()!==ratio){
   studio.w=w;studio.h=h;
-  r.setPixelRatio(min(2,window.devicePixelRatio||1));r.setSize(w,h,false);
+  r.setPixelRatio(ratio);r.setSize(w,h,false);
   // On phones the buttons sit to the side, not under the feet.
   studio.margin=creator.orbit.offsetLeft?0:creator.orbit.offsetHeight;
  }
@@ -123,12 +125,17 @@ function drawCreatorFrame(dt){
  // A longer lens keeps the feet in proportion. Frame the plinth
  // and the tallest bun together without filling the top with sky.
  const distance=(4.735+2.62*(scale-1))*max(1,.569/aspect);
- cam.fov=25;cam.setViewOffset(w,crop,0,0,w,h);
- cam.position.set(0,mix(1.128,1.483*scale,up),mix(distance,1.396*scale*max(1,.64/aspect),up));
- cam.lookAt(0,mix(.831+.663*(scale-1),1.424*scale,up),0);
+ // A longer lens and a level view keep the nose in proportion at 90°.
+ // Shift the frame up in narrow panels without tilting the camera.
+ cam.fov=inspect?mix(25,12,up):25;
+ const lens=Math.tan(25*PI/360)/Math.tan(cam.fov*PI/360);
+ cam.setViewOffset(w,crop,0,inspect?up*crop*clamp((.85-aspect)*.38,0,.083):0,w,h);
+ const close=inspect?.848*max(1,.812/aspect):1.396*max(1,.64/aspect);
+ cam.position.set(0,mix(1.128,(inspect?1.443:1.483)*scale,up),lens*mix(distance,close*scale,up));
+ cam.lookAt(0,mix(.831+.663*(scale-1),(inspect?1.443:1.424)*scale,up),0);
  studio.t+=dt;
  const t=studio.t,opts=creator;
- model.update([{id:'self',x:0,y:0,z:0,yaw:opts.turn+(still?0:.094*sin(t*.72)),color:opts.color,...(opts.dressed||packWardrobe(opts)),
+ model.update([{id:'self',x:0,y:0,z:0,yaw:opts.turn+(still||inspect?0:.094*sin(t*.72)),inspectFace:inspect,color:opts.color,...(opts.dressed||packWardrobe(opts)),
   action:opts.next>t?opts.motion:'idle'}],t,dt);
  r.render(s,cam);
 }
@@ -204,7 +211,7 @@ function openCreator(method='edit'){
      ${group('头饰',row(['自然','眼镜','猫耳','耳机'],'a'))}
     </div>
     <div id="lookPage1" class="lookPage" hidden>
-     ${group('脸型',row(opt.face,'f'))}
+     ${group('脸型<small>一键塑形</small>',row(opt.face,'f'))}
      ${group('五官',row(opt.features,'q'))}
      ${group('表情',row(opt.mood,'m'))}
      ${palette(opt.skin,studentDyes.skin,'s','肤色')}
@@ -280,6 +287,8 @@ function highlightStyle(){
  for(const [k,key] of Object.entries(creatorBits))selected.add(k+a[key]);
  for(const el of dom('atelier').querySelectorAll('[data-act="style"]')){
   const k=el.dataset.val,on=selected.has(k);
+  if(k==='h1')el.textContent=a.face===2&&a.outfit!==3&&a.outfit!==5?'双马尾':studioChoices.hair[1];
+  if(k==='h0')el.textContent=a.face===0?'碎发':a.face===3?'侧分':studioChoices.hair[0];
   if(k==='taller'||k==='shorter'){
    el.disabled=k==='taller'?h===185:h===150;el.setAttribute('aria-label',k==='taller'?'增高五厘米':'降低五厘米');continue;
   }
@@ -288,7 +297,7 @@ function highlightStyle(){
  }
  for(let i=0;i<4;i++)dom('lookPage'+i).hidden=i!==c.tab;
  dom('heightDial').value=h;put('heightValue',h+' cm');
- dom('faceScale').innerHTML=ico('focus',16)+(c.close?' 全身':' 半身');
+ dom('faceScale').innerHTML=ico('focus',16)+(c.close?' 全身':c.tab===1?' 特写':' 半身');
  dom('roleTip').classList.remove('warning');
  const tip=joinCampus&&net.worldAvailable()?'请用昵称。主世界同学可查看你的玉兰卡、寻找你并传送到身边，可在「隐私」中关闭。':
   joinCampus||net.status().online?'联机公开玉兰卡，请用昵称，勿填学号和联系方式。':
@@ -300,7 +309,7 @@ function creatorAction(cmd,k){
  if(cmd==='style'){
   const n=+k[1];
   if(k.startsWith('tab')){
-   c.tab=+k[3];c.close=c.tab===1;c.yaw=.064;c.next=0;
+   c.tab=+k[3];c.close=c.tab===1;c.yaw=c.close?0:.064;c.next=0;
    dom('lookPages').scrollTop=0;
   }else if(k==='shorter'||k==='taller'){
    const h=clamp(+dom('heightDial').value+(k==='taller'?5:-5),150,185);
@@ -309,7 +318,7 @@ function creatorAction(cmd,k){
    if(k[0]==='p'){
     const face=decodeStyle(c.look).face;
     if(masculineFace(face)!==(n===0)){
-     c.look=styleWith(c.look,'face',face^1);
+     c.look=styleWith(c.look,'face',face^2);
      // Only the first untouched presets have matching hair. Once the
      // player makes a choice, keep it through all subsequent changes.
      if(c.starterHair)c.color=n*8+c.color%8;
@@ -325,6 +334,7 @@ function creatorAction(cmd,k){
    const field=creatorBits[k[0]];
    if(field&&Number.isInteger(n)){
     if(field==='outfit'&&n>=3&&n<=5&&decodeStyle(c.look).bag===0)c.look=styleWith(c.look,'bag',1);
+    if(field==='face'&&c.starterHair)c.color=(masculineFace(n)?0:8)+c.color%8;
     if(field==='frames'&&c.extra===1)c.extra=0;
     if(field==='outfit')c.summer=n===8||n===9;
     c.look=styleWith(c.look,field,field==='outfit'&&c.summer?(n===8?1:7):n);
@@ -332,7 +342,8 @@ function creatorAction(cmd,k){
     if(field==='bag'||field==='outfit')c.close=false;
     if(field==='frames')c.close=true;
    }
-   c.motion=k[0]==='c'?'wave':'idle';c.next=(studio?.t||0)+1;c.yaw=k[0]==='b'?PI-.5:.096;
+   c.motion=k[0]==='c'?'wave':'idle';c.next=(studio?.t||0)+1;
+   if(c.tab!==1)c.yaw=k[0]==='b'?PI-.5:.096;
   }
   highlightStyle();soundCue('tick')
  }else if(cmd==='returnVoice'&&c.method==='ride'){
