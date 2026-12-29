@@ -1,6 +1,7 @@
-"""Replay landscape touch turns and count the actual static draw ranges.
+"""Replay landscape phone or desktop turns and count the actual static draw ranges.
 
 python -B tests/turn_budget.py --out review/turn.json
+python -B tests/turn_budget.py --desktop --out review/turn-desktop.json
 
 No hardware timing. A sample includes the main pass and, separately, a
 fresh mirror if water is visible. Render resolution and view distance do
@@ -72,15 +73,18 @@ def run(file, args):
         browser = performance.view.launch(pw, 'cpu')
         server, url = performance.view.local_preview(file)
         try:
-            size = {'width': 896, 'height': 414}
-            page = browser.new_page(viewport=size, has_touch=True, is_mobile=True, device_scale_factor=2.625)
+            touch = not args.desktop
+            size = {'width': 896, 'height': 414} if touch else {'width': 1440, 'height': 900}
+            page = browser.new_page(viewport=size, has_touch=touch, is_mobile=touch,
+                                    device_scale_factor=2.625 if touch else 1)
             errors = []
             page.on('pageerror', lambda e: errors.append(str(e)))
             page.route('**/*', lambda r: r.continue_() if r.request.url == url else r.abort())
             page.goto(url, wait_until='commit', timeout=120000)
             page.wait_for_function('window.ready||window.error', timeout=420000)
             assert not page.evaluate('window.error'), page.evaluate('window.error')
-            assert page.evaluate('innerWidth===896&&innerHeight===414&&matchMedia("(pointer:coarse)").matches')
+            assert page.evaluate('[innerWidth,innerHeight,matchMedia("(pointer:coarse)").matches]') == [
+                size['width'], size['height'], touch]
             result = {}
             for tier in (0, 1, 2):
                 group = result[tier] = {}
@@ -111,6 +115,7 @@ if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--angles', type=int, choices=range(4, 361), default=24, metavar='N')
     parser.add_argument('--out', type=Path)
+    parser.add_argument('--desktop', action='store_true', help='1440 × 900, fine pointer, DPR 1')
     options = parser.parse_args()
     with TemporaryDirectory() as folder:
         stats = run(Path(folder)/'pan.html', options)

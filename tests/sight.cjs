@@ -432,12 +432,16 @@ async function groupedDraws(){
  const old=objects.map(o=>[o.instanceMatrix,o.geometry,o.count]);
  const mirror=camera.clone();
  const original=staticStage.children;
+ const streams=new Map();
  for(const [cam,fail] of [[camera,true],[camera,false],[mirror,false],[camera,false]]){
   context.renderer.render=()=>{
    assert.equal(wall.material[0],solidMat);
    assert.deepEqual(Array.from(facade.groups,g=>[g.start,g.count]),[[0,192],[17*192,192]]);
    const ordered=staticStage.children.filter(o=>o!==wall).sort((a,b)=>b.boundingSphere.center.z-a.boundingSphere.center.z);
    assert.equal(ordered.length,3);assert(ordered[1].userData.borrowable);
+   const matrix=ordered[0].instanceMatrix.data;
+   if(streams.has(cam))assert.equal(matrix,streams.get(cam));
+   streams.set(cam,matrix);
    const actual=[];
    for(const o of ordered){
     const m=o.instanceMatrix,c=o.geometry.attributes.finish;
@@ -457,6 +461,28 @@ async function groupedDraws(){
    assert.equal(o.instanceMatrix,old[i][0]);assert.equal(o.geometry,old[i][1]);assert.equal(o.count,old[i][2])
   }
  }
+ // A slight camera move forces a new frustum test without changing
+ // the order of these objects. Reuse the buffer even across reflections.
+ const data=streams.get(camera),version=data.version;
+ assert.notEqual(data,streams.get(mirror));
+ data.clearUpdateRanges();
+ camera.position.x=.01;camera.updateMatrixWorld();api.draw();
+ assert.equal(data.version,version);assert.equal(data.updateRanges.length,0);
+ // Drop one group after the bicycle, then restore it. Only the second
+ // slot should be dirty. Simulate the driver consuming that short range.
+ const tail=objects[0];
+ tail.visible=false;camera.position.x=.02;camera.updateMatrixWorld();
+ const verify=context.renderer.render;
+ context.renderer.render=()=>{
+  assert.equal(data.updateRanges.length,1);
+  const span=data.updateRanges[0];
+  assert(span.start>0&&span.count>0&&span.count<data.array.length);
+  data.clearUpdateRanges()
+ };
+ api.draw();assert.equal(data.version,version+1);
+ tail.visible=true;context.renderer.render=verify;
+ camera.position.x=0;camera.updateMatrixWorld();api.draw();
+ assert.equal(data.version,version+2);
  context.viewBoxMaterial=viewBoxMaterial;
  console.log('PASS disjoint facade ranges, ordered box colours, moving bike and interrupted draw')
 }

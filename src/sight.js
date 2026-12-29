@@ -323,6 +323,7 @@ const campusSight=(()=>{
    if(!clipped(runs,i,line))continue;
    let a=i;
    while(a>first+6&&clipped(runs,a-6,line))a-=6;
+   i+=6;
    while(i<end-6&&clipped(runs,i,line))i+=6;
    if(i-a>gap){gap=i-a;cut=a}
   }
@@ -446,27 +447,41 @@ const campusSight=(()=>{
   const g=new T.BufferGeometry();
   g.index=source.index;g.attributes={...source.attributes};
   g.attributes.finish=new T.InterleavedBufferAttribute(tint,4,base*4,true);
-  return {geometry:g,matrix:new T.InterleavedBufferAttribute(matrix,12,base*12)}
+  return {geometry:g,matrix:new T.InterleavedBufferAttribute(matrix,12,base*12),
+   sources:[],offsets:[],sizes:[]}
  }
- function joinBlocks(result,cam){
+ function uploadBlocks(data,first,end){
+  // Preserve writes still pending after a cancelled view or staged draw.
+  const old=data.updateRanges[0];
+  const a=first*data.stride,b=end*data.stride;
+  if(old){
+   const right=max(b,old.start+old.count);
+   old.start=min(old.start,a);old.count=right-old.start
+  }else data.addUpdateRange(a,b-a);
+  data.needsUpdate=true
+ }
+ function joinBlocks(result,cam,currentProjection){
   if(T.REVISION!=='160'||!viewBoxMaterial.isShaderMaterial||renderer.sortObjects===false||
      !cam.isPerspectiveCamera||scene.overrideMaterial||order.length<4)return;
   // The scissored mirror has fewer batches but longer runs. Bound the
   // two streams together to 7168 transforms and tints (364 KiB).
   const capacity=result===main?128:256,slots=result===main?32:12;
   const list=result.ret;
-  fullView.setFromProjectionMatrix(projectionView.multiplyMatrices(cam.projectionMatrix,cam.matrixWorldInverse));
+  const direct=cam.projectionMatrix===currentProjection;
+  const lens=direct?pv:projectionView.multiplyMatrices(cam.projectionMatrix,cam.matrixWorldInverse);
+  const frustum=direct?view:fullView.setFromProjectionMatrix(lens);
   let count=0;
   for(let i=0;i<order.length;i++){
    const block=order[i],o=block.o;
    if(o.material!==viewBoxMaterial||!o.visible||!o.layers.test(cam.layers))continue;
-   if(o.renderOrder||!o.matrixWorld.equals(identity))return;
-   if(!fullView.intersectsSphere(o.boundingSphere))continue;
-   block.depth=centre.copy(o.boundingSphere.center).applyMatrix4(projectionView).z;
+   if(o.renderOrder||!block.fixed&&!o.matrixWorld.equals(identity))return;
+   if(!frustum.intersectsSphere(o.boundingSphere))continue;
+   block.depth=centre.copy(o.boundingSphere.center).applyMatrix4(lens).z;
    order[count++]=block
   }
   order.length=count;
   order.sort(byDepth);
+  let firstDirty=Infinity,endDirty=0;
   for(let i=0;i<order.length-1&&result.joins<slots;i++){
    const head=order[i].o;
    if(!order[i].fixed||head.count>=capacity)continue;
@@ -481,23 +496,33 @@ const campusSight=(()=>{
    const slot=result.joins++,base=slot*capacity;
    const job=batches[slot]??=blockBatch(head.geometry,matrix,tint,base);
    job.head=head;job.count=count;
+   // A small turn may keep exactly the same runs in the same slots.
+   // Instance views have immutable offsets. A changed start, length or
+   // depth order invalidates both the placement and its matching paint.
+   const {sources,offsets,sizes}=job;
    let to=base;
    for(let j=i;j<end;j++){
-    const {o,slot}=order[j],m=o.instanceMatrix,c=o.geometry.attributes.finish;
-    const a=m.offset||0,b=c.offset||0;
-    matrix.array.set(o.count===m.count?m.array:m.array.subarray(a,a+12*o.count),12*to);
-    tint.array.set(o.count===c.count?c.array:c.array.subarray(b,b+4*o.count),4*to);
+    const {o,slot}=order[j],m=o.instanceMatrix,k=j-i;
+    if(sources[k]!==m||offsets[k]!==to||sizes[k]!==o.count){
+     const c=o.geometry.attributes.finish,a=m.offset||0,b=c.offset||0;
+     matrix.array.set(o.count===m.count?m.array:m.array.subarray(a,a+12*o.count),12*to);
+     tint.array.set(o.count===c.count?c.array:c.array.subarray(b,b+4*o.count),4*to);
+     sources[k]=m;offsets[k]=to;sizes[k]=o.count;
+     firstDirty=min(firstDirty,to);endDirty=to+o.count
+    }
     to+=o.count;
     if(j!==i)list[slot]=null
    }
+   sources.length=end-i;
    i=end-1
   }
   if(!result.joins)return;
   let n=0;
-  for(const o of list)if(o)list[n++]=o;
+  for(let i=0;i<list.length;i++)if(list[i])list[n++]=list[i];
   list.length=n;
-  for(const data of [result.stream.matrix,result.stream.tint]){
-   data.clearUpdateRanges();data.addUpdateRange(0,result.joins*capacity*data.stride);data.needsUpdate=true
+  if(endDirty){
+   uploadBlocks(result.stream.matrix,firstDirty,endDirty);
+   uploadBlocks(result.stream.tint,firstDirty,endDirty)
   }
  }
  function draw(cam=camera,projection=cam.projectionMatrix){
@@ -528,7 +553,7 @@ const campusSight=(()=>{
     }
     else o.geometry.setDrawRange(starts[i],counts[i])
    }
-   if(!same&&list===ret)joinBlocks(result,cam);
+   if(!same&&list===ret)joinBlocks(result,cam,projection);
    for(let i=0;i<result.joins;i++){
     const job=result.stream.batches[i],o=job.head;
     job.oldMatrix=o.instanceMatrix;job.oldGeometry=o.geometry;job.oldCount=o.count;
