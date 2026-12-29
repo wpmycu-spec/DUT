@@ -18,16 +18,22 @@ const campusSight=(()=>{
  // Preserve the original vertex order and one draw per batch. Only the
  // ends of the submitted range can shrink, never an interior gap.
  const faceStep=64*3;
+ // Only culling boxes use a 1/16 m grid, never the campus vertices.
+ // Round both ends outwards, including all motion and projection slack.
+ // An unrepresentable range must stay visible instead of wrapping around.
  function pack(out,i,x0,y0,z0,x1,y1,z1,pad=.075){
-  out[i]=(x0+x1)*.5;out[i+1]=(y0+y1)*.5;out[i+2]=(z0+z1)*.5;
-  out[i+3]=(x1-x0)*.5+pad;out[i+4]=(y1-y0)*.5+pad;out[i+5]=(z1-z0)*.5+pad
+  if(!(min(x0,y0,z0)-pad>-2048&&max(x1,y1,z1)+pad<=32767/16)){
+   out[i]=-32768;return
+  }
+  out[i]=floor((x0-pad)*16);out[i+1]=floor((y0-pad)*16);out[i+2]=floor((z0-pad)*16);
+  out[i+3]=Math.ceil((x1+pad)*16);out[i+4]=Math.ceil((y1+pad)*16);out[i+5]=Math.ceil((z1+pad)*16)
  }
  // All tree cells share the same index prefix. Measure complete groups
  // of cards in their own buffer. The final winter group may end early.
  // Keep the same slack as the cell for wind, snow and camera-facing stems.
  function treeBounds(o){
   const p=o.geometry.attributes.position.array,span=faceStep/6*4*3;
-  const out=new Float32Array(Math.ceil(p.length/span)*6);
+  const out=new Int16Array(Math.ceil(p.length/span)*6);
   const {position:b,scale:s}=o;
   for(let start=0,k=0;start<p.length;start+=span,k+=6){
    const end=min(p.length,start+span);
@@ -42,7 +48,7 @@ const campusSight=(()=>{
  }
  function faceBounds(geo,index=geo.index){
   const idx=index.array,p=geo.attributes.position.array;
-  const out=new Float32Array(Math.ceil(idx.length/faceStep)*6);
+  const out=new Int16Array(Math.ceil(idx.length/faceStep)*6);
   for(let start=0,k=0;start<idx.length;start+=faceStep,k+=6){
    let x0=Infinity,y0=Infinity,z0=Infinity,x1=-Infinity,y1=-Infinity,z1=-Infinity;
    const end=min(idx.length,start+faceStep);
@@ -112,7 +118,7 @@ const campusSight=(()=>{
     // custom shaders can move a vertex beyond its original mesh bounds.
     if((o.material.defines?.PRIMITIVE||geo.attributes.wood||o.userData.parked!=null)&&
        !o.userData.borrowable&&o.count===o.instanceMatrix.count&&o.count>=2*step)
-     runs=new Float32Array(Math.ceil(o.count/step)*6);
+     runs=new Int16Array(Math.ceil(o.count/step)*6);
     let a0=Infinity,b0=Infinity,c0=Infinity,a1=-Infinity,b1=-Infinity,c1=-Infinity,k=0;
     for(let j=0;j<v.length;j+=stride){
      const b=j+col,h=b+col,p=h+col;
@@ -288,9 +294,11 @@ const campusSight=(()=>{
  }
  const part={x:0,y:0,z:0,r:0,s:0,t:0};
  function clipped(a,i,line){
-  if(a[i+1]+a[i+4]<line)return true;
-  part.x=a[i];part.y=a[i+1];part.z=a[i+2];
-  part.r=a[i+3];part.s=a[i+4];part.t=a[i+5];
+  const x=a[i],y=a[i+1],z=a[i+2],u=a[i+3],v=a[i+4],w=a[i+5];
+  if(x===-32768)return false;
+  if(v<line*16)return true;
+  part.x=(u+x)/32;part.y=(v+y)/32;part.z=(w+z)/32;
+  part.r=(u-x)/32;part.s=(v-y)/32;part.t=(w-z)/32;
   return outside(part)||coverage>=10&&hidden(part,pv.elements)
  }
  function trim(o,b,record,line){

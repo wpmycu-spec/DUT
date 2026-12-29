@@ -16,7 +16,27 @@ assert.ok(source.includes(hook));
 const context=vm.createContext({T,camera,savedMeshes,staticStage,viewBoxMaterial,solidMat,indoor:'',sceneryIndex:null,
  mat4:()=>new T.Matrix4(),min:Math.min,max:Math.max,abs:Math.abs,floor:Math.floor,
  renderer:{render(){throw Error('lost context')}},scene:{}});
-const api=vm.runInContext(source.replace(hook,'return {prepare,filter,draw,depth,W,H,guard,view}')+'\ncampusSight',context);
+const api=vm.runInContext(source.replace(hook,'return {prepare,filter,draw,depth,W,H,guard,view,pack,clipped}')+'\ncampusSight',context);
+// The accelerator may keep an extra group, but must not clip even a
+// fraction of a 1/16 m cell from a padded building or moving branch.
+function quantizedBounds(){
+ const data=new Int16Array(6);
+ for(const pad of [.075,.72])for(let i=0;i<1024;i++){
+  const lo=[-1500+i*2.43,-11+i*.117,839-i*2.14];
+  const hi=lo.map((x,j)=>x+(j+1)*(i%17)*.718);
+  api.pack(data,0,...lo,...hi,pad);
+  for(let j=0;j<3;j++){
+   const a=lo[j]-pad-data[j]/16,b=data[j+3]/16-hi[j]-pad;
+   assert.ok(a>=-1e-10&&b>=-1e-10&&a<.06251&&b<.06251)
+  }
+ }
+ for(const [x,y,z] of [[-2048,0,0],[0,2048,0],[0,0,-3000]]){
+  api.pack(data,0,x,y,z,x+1,y+1,z+1);
+  assert.equal(api.clipped(data,0,5000),false,'overflow wrapped a culling bound')
+ }
+ console.log('PASS outward-rounded bounds and out-of-range fallback')
+}
+quantizedBounds();
 const shapes=[];
 function add(x,y,z,w,h,d,yaw,stable=true){
  const o=new T.InstancedMesh(new T.BoxGeometry(),viewBoxMaterial,1);
