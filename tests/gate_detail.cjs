@@ -22,6 +22,7 @@ const gate=B.frame(-91.21,159.24,-1.349,B.g(-91.21,159.24));
 const boxes=Builder.prototype.box,faces=Builder.prototype.face,beams=Builder.prototype.beam;
 const arms=new Map();
 const gullies=new Map(),covers=new Map(),screens=new Map(),feet=[],readers=[],pads=[];
+const ribs=new Map(),ledges=new Map(),lamps=new Map();
 let wells=0;
 const append=(map,key,value)=>{
   if(!map.has(key))map.set(key,[]);
@@ -49,6 +50,13 @@ Builder.prototype.box=function(x,y,z,w,h,d,c,a,m){
   return boxes.apply(this,arguments);
 };
 Builder.prototype.face=function(points,c,m){
+  if(m==='metal'&&c==='#e3e6e1'){
+    assert.equal(api.getLOD(),8,'拱形铝肋应整条显隐');
+    const [a,b]=points;
+    append(ribs,Math.round((a[0]+b[0])*500),points);
+  }
+  if(m==='white'&&c==='#b68c5b')ledges.set(this,points);
+  if(m==='lit'&&c==='#ffdea1')lamps.set(this,points);
   if(c==='#2d4853'||c==='#284753'){
     const xs=points.map(p=>p[0]);
     append(screens,this,[Math.min(...xs),Math.max(...xs)]);
@@ -66,6 +74,27 @@ try{
   Builder.prototype.box=boxes;Builder.prototype.face=faces;Builder.prototype.beam=beams;
 }
 assert.equal(api.getLOD(),0);
+// Each exposed longitudinal flange must be continuous across all ten
+// changes of pitch. The fascia closes both ends of the section.
+assert.equal(ribs.size,9);
+for(const run of ribs.values()){
+  assert.equal(run.length,10);
+  for(let i=1;i<run.length;i++){
+    assert.deepEqual(run[i-1][3],run[i][0],'雨棚铝肋断缝');
+    assert.deepEqual(run[i-1][2],run[i][1],'雨棚铝肋断缝');
+  }
+  for(const [p,z] of [[run[0][0],-4.057],[run.at(-1)[3],.52]])
+    assert(Math.abs(p[2]-z)<.04&&Math.abs(p[1]-2.683)<.088,'雨棚肋条穿出封板');
+}
+assert.equal(ledges.size,4);assert.equal(lamps.size,2);
+for(const [frame,lens] of lamps){
+  const [left,right,back]=ledges.get(frame);
+  assert(left[2]-back[2]>.17,'岗亭窗台深度不足');
+  for(const [x,y,z] of lens){
+    assert(x>left[0]&&x<right[0]&&y>left[1]&&y<2.04,'台灯穿过窗框');
+    assert(z<left[2]&&z>back[2],'台灯穿出窗外或藏入背景');
+  }
+}
 // The kiosk joints are filtered in the shader. Each panel must span an
 // entire U interval. Window sills can truncate the V interval of a course.
 let panels=0,partial=0;
@@ -100,6 +129,26 @@ for(const x of [-2.025,0,2.025])for(let j=0;j<=100;j++){
   assert(Math.abs(gate.floor(x,z)-gate.g(x,z))<.015,'闸道增加了台阶');
   traversed++;
 }
+// Inspect the live seasonal mesh in gate coordinates. All three passages
+// must remain free of low snow, including the width of a rolling case.
+const deposited={crown:0,arch:0,apron:0};
+for(const obj of api.scene.children){
+  if(!obj.name?.includes('檐雪'))continue;
+  const p=obj.geometry.attributes.position;
+  for(let i=0;i<p.count;i++){
+    const dx=p.getX(i)-gate.x,dz=p.getZ(i)-gate.z;
+    const x=Math.abs(dx*gate.c-dz*gate.s),z=dx*gate.s+dz*gate.c;
+    if(x>7.6||z< -5.4||z>3.2)continue;
+    const y=p.getY(i)-gate.y;
+    if(y>6.68&&Math.abs(z)<1.6)deposited.crown++;
+    if(y>2.8&&y<3.3&&z< -1.5&&z> -3.9&&x<5)deposited.arch++;
+    if(y<.45){
+      assert(x>.57&&Math.abs(x-2.025)>.57,'铲雪堆侵入闸机通道');
+      if(y>.052&&x<5&&z>.74)deposited.apron++;
+    }
+  }
+}
+for(const [zone,n] of Object.entries(deposited))assert(n>0,'未发现门区积雪 '+zone);
 assert.equal(gullies.size,33);assert.equal(wells,gullies.size);
 let joints=0;
 for(const parts of gullies.values()){

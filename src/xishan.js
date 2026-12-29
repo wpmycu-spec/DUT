@@ -2387,6 +2387,15 @@ function buildXishan(B) {
       const l=x-w*.5,r=x+w*.5,t=y+h*.5,d=y-h*.5;
       f.face([[l,d,z],[r,d,z],[r,t,z],[l,t,z]],c,m);
     };
+    // Join the actual edges, including the mitres at the corners. A folded
+    // return has both a sunlit arris and a dark underside when seen from below.
+    function foldedRim(f,a,b,tones,m='metal'){
+      for(let i=0;i<a.length;i++){
+        const j=(i+1)%a.length;
+        f.face([a[i],a[j],b[j],b[i]],typeof tones==='string'?tones:tones[i],m);
+      }
+    }
+    const surround=(r,y,h,z)=>[[-r,y-h,z],[r,y-h,z],[r,y+h,z],[-r,y+h,z]];
     function closeBy(fn){
       const old=forcedLOD;
       forcedLOD=2;
@@ -2471,6 +2480,11 @@ function buildXishan(B) {
           side.face([[-.012,.64,.111],[.058,.64,.111],[.023,.68,.111]],ivory,'flat');
         });
         closeBy(()=>{
+          // Brushed screen bezel with a raised lower edge. The lit LCD
+          // itself stays recessed and clear of the card confirmation icon.
+          foldedRim(f,surround(.093,1.449,.124,.05),surround(.08,1.449,.1125,.054),
+            ['#909d9f','#49575d','#384348','#647174']);
+          for(let i=0;i<4;i++)cut(f,0,.153+i*.019,.71,.09,.007,rim,'flat');
           for(const k of [-1,1]){
             cut(side,k*.476,.695,.102,.064,.036,'#1a2429','flat');
             cut(side,k*.333,.47,.101,.009,.744,rim);
@@ -2546,6 +2560,9 @@ function buildXishan(B) {
           }
           f.box(0,y+h*.5+.029,.901,.724,.042,.214,paleStone,0,'white');
           f.box(0,y+h*.5+.011,.996,.703,.019,.042,'#958772',0,'metal');
+          foldedRim(f,surround(.303,y,h*.5,.946),surround(.29,y,h*.5-.0145,.958),
+            ['#b2a082','#cfbf9f','#e4d4b3','#c4b495']);
+          cut(f,0,y-h*.5-.013,.921,.61,.012,'#5a5040');
           if(outer)snow?.cap(f,0,y+h*.5+.05,.952,.718,.121,.029);
         });
         f.box(0,y-.005,.86,.626,h+.018,.119,'#928673',0,'granite');
@@ -2560,6 +2577,20 @@ function buildXishan(B) {
         f.box(0,4.216,.867,.291,.806,.126,'#42392c',0,'metal');
         f.box(0,4.217,.962,.249,.695,.167,'#f1cd91',0,'lit');
         f.light(0,4.204,1.124,.87,'#ffdfae');
+        gateDetail(1,()=>{
+          // Folded bronze end caps over the ribbed opal lens. The diffuser
+          // extends just past the inner glass but sits behind both stiles.
+          const ring=(y,w,z)=>[[-w,y,z],[w,y,z],[w,y,.873],[-w,y,.873]];
+          foldedRim(f,ring(4.589,.174,1.11),ring(4.67,.104,1.018),'#886b47');
+          foldedRim(f,ring(4.556,.155,1.078),ring(4.589,.174,1.11),'#a88c5e');
+          foldedRim(f,ring(3.799,.108,1.023),ring(3.855,.165,1.096),'#66523d');
+          f.face(ring(4.67,.104,1.018),'#5f5342','metal');
+          f.face(ring(3.799,.108,1.023).reverse(),'#735e44','metal');
+          for(const k of [-1,0,1]){
+            cut(f,k*.082,4.217,1.048,.049,.498,'#ffe4ab','lit');
+            cut(f,k*.082,4.217,1.05,.017,.407,'#fff4d5','lit');
+          }
+        });
         for(const a of [-1,1]){
           f.box(.139*a,4.218,.985,.029,.756,.179,'#594839',0,'metal');
           f.box(.041*a,4.218,1.054,.013,.737,.022,iron,0,'metal');
@@ -2614,13 +2645,36 @@ function buildXishan(B) {
       const n=rear?2:1,span=(w-.13)/n,du=round(span*32);
       for(let i=0;i<n;i++){
         const l=.065-w/2+i*span,r=l+span;
-        for(const [a,b,z] of [[1.297,2.061,-.046],[2.106,2.736,-.061]]){
+        for(const [a,b,z] of [[1.297,2.061,rear?-.046:-.236],[2.106,2.736,-.061]]){
           const h=y=>round(105+(y-2.017)*64);
           const p=[[l,a,z],[r,a,z],[r,b,z],[l,b,z]];
           polygonFace(p.map(point=>f.wp(point)),'#4b595b','glass',
             [[128-du,h(a)],[128+du,h(a)],[128+du,h(b)],[128-du,h(b)]]);
         }
       }
+    }
+    function dutyDesk(f,side){
+      // Open ledger and file spines have real depth behind the sliding
+      // sash. Keep the lower half of the left-hand transfer slot free.
+      const x=side>0?-.274:.189;
+      for(let j=0;j<3;j++){
+        const u=x+.069*j,h=.361+.024*j,z=-.131-.009*j;
+        f.box(u,1.319+h*.5,z,.063,h,.134,['#405575','#8c6947','#917e63'][j],0,'flat');
+        cut(f,u,1.596,z+.069,.044,.093,'#ded2b8','flat');
+        cut(f,u,1.605,z+.071,.031,.011,'#7a7770','flat');
+      }
+      const a=side>0?.224:-.201;
+      f.box(a,1.333,-.151,.174,.028,.11,'#3f4545',0,'metal');
+      const hinge=[a+.099*side,1.613,-.159],pin=[a-.061*side,1.853,-.137];
+      f.beam([a,1.344,-.155],hinge,.021,.021,'#384341');
+      f.beam(hinge,pin,.019,.022,'#606b67');
+      const u=pin[0],shade=(r,y,d)=>[[u-r,y,d-.137],[u+r,y,d-.137],[u+r,y,-.137-d],[u-r,y,-.137-d]];
+      foldedRim(f,shade(.109,1.738,.078),shade(.039,1.846,.04),
+        ['#50625d','#384540','#464f4b','#6f7a73']);
+      f.face(shade(.039,1.846,.04),'#80857c','metal');
+      f.face(shade(.106,1.735,.076).reverse(),'#ffdfa1','lit');
+      cut(f,u,1.734,-.06,.21,.014,'#ffdea1','lit');
+      f.box(u-.097*side,1.328,-.123,.182,.019,.122,'#d6b77c',.042*side,'white');
     }
     // The transfer wicket follows the arrow on the north wall.
     function handover(f,w){
@@ -2702,14 +2756,7 @@ function buildXishan(B) {
           if(!on)return;
           cut(f,0,2.417,-.041,w-.218,.035,'#ffdda1','lit');
           f.light(0,2.414,.069,.54,'#ffddb4');
-          const x=side>0?-.207:.207;
-          // A lamp, a warm strip at the sash and a stack of folders at
-          // the edge of the counter. Keep the service hatch unobstructed.
-          cut(f,0,1.883,-.034,w-.188,.026,'#e5c394','lit');
-          for(let j=0;j<3;j++){
-            cut(f,x+.071*j,1.48,-.039,.067,.397+.027*j,['#425773','#856852','#b09b83'][j],'flat');
-            cut(f,x+.071*j,1.625,-.036,.05,.048,'#dfdacc','flat');
-          }
+          dutyDesk(f,side);
         });
       }else course(.32,3.942,0,7);
       const plinth=(a,b)=>{
@@ -2734,7 +2781,7 @@ function buildXishan(B) {
       // A little depth matters when walking tangentially past the
       // faceted corner. The upper vent is set back behind the sash.
       const frame='#525e5f',gasket='#273335';
-      f.box(0,2.02,-.121,w-.014,1.628,.089,gasket,0,'metal');
+      f.box(0,2.02,front?-.311:-.121,w-.014,1.628,.089,gasket,0,'metal');
       kioskPane(f,w,!front);
       for(const s of [-1,1]){
         f.box(s*(w*.5-.021),2.02,-.076,.052,1.608,.169,yellowStone,0,'white');
@@ -2752,6 +2799,10 @@ function buildXishan(B) {
         for(let x=-1;x<=1;x++)f.box(x*1.19,2.02,-.042,.048,1.617,.069,dark,0,'metal');
         return;
       }
+      // Extend the opening through the stone. A real sill catches the
+      // fanlight glow and the recess masks the desk at oblique angles.
+      const profile=z=>surround(w*.5-.087,1.685,.366,z);
+      foldedRim(f,profile(-.051),profile(-.239),['#b68c5b','#74664d','#554a3b','#8e7755'],'white');
       const x=w*.5-.134;
       f.box(x,1.644,-.02,.047,.188,.064,'#454947',0,'metal');
       f.box(x,1.647,.03,.019,.124,.043,'#88928f',0,'metal');
@@ -2765,11 +2816,16 @@ function buildXishan(B) {
       pier(b.frame(x,0,0,b.g(x,0)),s);
       const wing=b.frame(7.332*s,0);
       wing.box(0,4.128,0,3.031,.274,1.593,yellowStone);
-      snow?.cap(wing,0,4.265,0,3.031,1.59,.081);
+      snow?.cap(wing,0,4.265,0,3.08,1.642,.099);
       // A cleared central passage with two small ridges at the side steps.
       snow?.bank(wing,s*1.101,1.206,.713,.398,.156);
       snow?.bank(wing,s*.936,1.306,.646,.297,.122,-s*.71);
       snow?.bank(wing,-s*1.419,1.031,.67,.487,.183);
+      // Taper the swept ridges into the grate and leave three clear
+      // walking tracks across the exposed threshold, inside and out.
+      snow?.bank(b,s*4.174,.896,1.462,.322,s<0?.124:.091,-s*.096);
+      snow?.bank(b,s*5.69,2.721,1.18,.408,.096,s*.114);
+      snow?.bank(b,s*4.736,-4.826,s<0?1.257:.977,.497,.141,-s*.692);
       wing.box(0,4.003,0,3.071,.076,1.631,paleStone);
       wing.cyl(0,3.891,0,.148,.148,.176,dark,12,'metal');
       wing.cyl(0,3.793,0,.114,.122,.041,'#ffefc8',10,'lit');
@@ -2795,7 +2851,16 @@ function buildXishan(B) {
     b.box(0,6.23,0,14.526,.741,2.765,'#988c77',0,'white');
     for(let i=0;i<14;i++)b.box((i-6.5)*1.04,6.23,0,1.029,.763,2.813,ashlar[(i*2)%7],0,'granite');
     b.box(0,6.631,0,14.598,.045,2.851,'#d1c5ad',0,'white');
-    snow?.cap(b,0,6.653,0,14.642,2.93,.132);
+    gateDetail(1,()=>{
+      // Thin zinc flashing with a projecting drip. Take the folds around
+      // the ends as well, so the profile holds up from the bus window.
+      const cap=(x,y,z)=>[[-x,y,z],[x,y,z],[x,y,-z],[-x,y,-z]];
+      const a=cap(7.277,6.587,1.41),d=cap(7.361,6.635,1.477),e=cap(7.361,6.676,1.477);
+      foldedRim(b,a,d,'#968976');
+      foldedRim(b,d,e,'#c5b79c');
+      b.face(e,'#b5ad9e','metal');
+    });
+    snow?.cap(b,0,6.676,0,14.763,2.995,.159);
     for(const s of [-1,1]){
       const f=b.frame(0,0,s===1?0:PI);
       f.box(0,5.823,1.069,14.49,.064,.661,'#c6baa4',0,'white');
@@ -2805,10 +2870,20 @@ function buildXishan(B) {
       f.box(0,6.578,1.41,14.55,.032,.061,'#ae9d84',0,'granite');
       f.box(0,5.852,1.391,14.535,.054,.064,'#dbc7a3',0,'white');
       cut(f,0,5.877,1.409,14.516,.024,'#998873','granite');
+      gateDetail(1,()=>{
+        for(let i=0;i<14;i++){
+          // Each block has a shallow dressed face. Leave the original
+          // 11 mm open joints in shadow, visible from either side.
+          const x=(i-6.5)*1.04,c=ashlar[((s>0?i:13-i)*2)%7];
+          const front=(r,h,z)=>surround(r,6.224,h,z).map(([u,v,t])=>[x+u,v,t]);
+          const edge=front(.5145,.335,1.4065),face=front(.49,.309,1.426);
+          foldedRim(f,edge,face,['#beaf98','#d2c6ae',paleStone,'#c9baa3'],'granite');
+          f.face(face,c,'granite');
+        }
+      });
       closeBy(()=>{
         for(let i=-6;i<=6;i++){
           f.box(i*1.04,5.796,1.073,.014,.022,.546,'#9b886b',0,'white');
-          cut(f,i*1.04+.013,6.231,1.411,.008,.678,paleStone,'white');
         }
         for(const k of [-1,1]){
           f.box(6.713*k,5.792,1.09,.896,.051,.148,'#807460',0,'metal');
@@ -2896,9 +2971,12 @@ function buildXishan(B) {
         b.box(x,y-.013,end,.144,.117,.14,'#aebbb7',0,'metal');
       }
     }
-    // The arched translucent roof reads silver-blue in winter. Alternate
-    // the infill between extrusions, with an exposed flange at each seam.
-    // A single opaque sheet per bay keeps the roof in the metal batch.
+    // The arch is one continuous pressed aluminium section per rib.
+    // Share each change of pitch instead of sealing two boxes at every
+    // seam. The front and rear fascias close the ends of all nine ribs.
+    const section=[[-.048,.034],[-.048,.003],[-.03,-.009],[-.03,-.082],
+      [.03,-.082],[.03,-.009],[.048,.003],[.048,.034]];
+    const tones=['#a2acae','#bec7c7','#879190','#adb9ba','#919e9f','#d3dad6','#b0babc','#e3e6e1'];
     for(let j=0;j<10;j++){
       const a=depth(j),c=depth(j+1);
       for(let k=-4;k<=3;k++){
@@ -2906,11 +2984,12 @@ function buildXishan(B) {
         const tone=['#bccad0','#b5c1c6','#c6d1d3','#c3ced0'][(k+4)%4];
         b.face([[l,h(j),a],[l,h(j+1),c],[r,h(j+1),c],[r,h(j),a]],tone,'metal');
       }
-      for(let k=-4;k<=4;k++){
-        const x=k*1.247;
-        b.beam([x,h(j)-.039,a],[x,h(j+1)-.039,c],.061,.085,trim);
-        b.beam([x,h(j)+.015,a],[x,h(j+1)+.015,c],.096,.038,'#e3e6e1');
-      }
+      B.continuous(()=>{
+        for(let k=-4;k<=4;k++){
+          const rib=i=>section.map(([u,v])=>[k*1.247+u,h(i)+v,depth(i)]);
+          foldedRim(b,rib(j),rib(j+1),tones);
+        }
+      });
       if(j>0&&j%2===0)b.box(0,h(j)-.022,a,10.197,.037,.037,'#838f91',0,'metal');
     }
     for(const s of [-1,1]){
@@ -2919,8 +2998,11 @@ function buildXishan(B) {
       b.box(x,ties[2][0]-.117,ties[2][1],1.862,.026,.106,'#fff1d4',0,'lit');
       b.light(x,ties[2][0]-.157,ties[2][1],.815,'#ffeed1');
     }
+    // Snow follows the curve from the exposed back edge to the shelter
+    // of the lintel. Split the run so it follows the crown of the arch.
+    for(const z of [-3.43,-2.25])
+      snow?.cap(b,0,(_,v)=>h((z+v-depth(0))/.458)+.018,z,10.213,1.199,.092);
     for(const z of [.52,-4.057]){
-      // Only the inward lip is exposed. The lintel shelters the outer end.
       if(z<0)snow?.cap(b,0,2.768,z+.049,10.296,.262,.068);
       b.box(0,2.683,z,10.29,.176,.098,trim,0,'metal');
       b.box(0,2.631,z+Math.sign(z)*.053,10.28,.025,.028,'#737979',0,'metal');
@@ -3057,7 +3139,16 @@ function buildXishan(B) {
       // Leave room for the recessed upper panes on the campus side.
       room.box(0,1.924,-.51,4.917,3.965,3.144,yellowStone);
       const eave=wall.map(([x,z])=>[x*1.104,z*1.126]);
-      snow?.roof(room,eave,4.213);
+      const outline=eave[0][0]<eave[1][0]?eave:eave.slice().reverse();
+      const lip=(r,y)=>outline.map(([x,z])=>[x*r,y,z*r]);
+      gateDetail(1,()=>{
+        const fascia=lip(1.028,4.153),drip=lip(1.039,4.194);
+        foldedRim(room,lip(1,4.106),fascia,'#827767','granite');
+        foldedRim(room,fascia,drip,'#bcb093','granite');
+        foldedRim(room,drip,lip(1.039,4.227),'#d5cbb7');
+        foldedRim(room,lip(1.039,4.227),lip(.99,4.198),'#988e7c');
+      });
+      snow?.roof(room,eave.map(([x,z])=>[x*1.021,z*1.021]),4.229);
       snow?.bank(room,-.637*side,-2.428,3.684,.657,.273);
       snow?.bank(room,-1.827*side,-2.54,1.853,.59,.243,-.23*side);
       snow?.bank(room,-.423*side,2.18,2.281,.674,.218,.123*side);
@@ -3072,6 +3163,12 @@ function buildXishan(B) {
       });
       edges(room,wall,(f,w,i)=>{
         if(side>0)f=f.frame(0,0,PI);
+        if(i===(side<0?1:5))gateDetail(1,()=>{
+          // The fixture is tucked under the overhang, flush with the
+          // soffit. Reuse the duty room light rather than another glow.
+          f.box(0,3.898,.105,.568,.047,.146,'#746d5a',0,'metal');
+          f.box(0,3.869,.105,.514,.016,.103,'#ffdaa3',0,'lit');
+        });
         const pane=i===1||i===5||i===8;
         if(i===8&&side<0){
           facing(f.frame((1.302-w)/2,0),1.302,false,side,i);
