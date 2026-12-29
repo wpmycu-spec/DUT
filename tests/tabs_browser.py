@@ -63,7 +63,67 @@ def run(context, url):
     assert js(a, "[walker.yaw,walker.pitch]") == after
     print('PASS button-free FPS mouse movement, Escape, lock granted:', locked, flush=True)
 
-    js(a, "dispatch('settings');void 0")
+    # A free cursor must stay free when closing settings. Use the real
+    # fullscreen request where available, including in headless Chromium.
+    a.keyboard.press('Tab')
+    assert js(a, "panelKey==='settings'&&!freeMouse.active()")
+    js(a, "mobileHUD.fullscreen()")
+    full = js(a, "!!document.fullscreenElement")
+    if full:
+        hint = a.locator('#fullscreenHint')
+        hint.wait_for(state='visible', timeout=5000)
+        text = hint.inner_text()
+        assert 'Tab' in text and 'L' in text, text
+    a.keyboard.press('Tab')
+    assert js(a, "!panelKey&&!freeMouse.active()")
+
+    a.keyboard.press('l')
+    a.wait_for_function("sessionEval('freeMouse.active()')")
+    a.keyboard.down('Tab')
+    a.keyboard.down('Tab')  # autorepeat must neither close nor move focus
+    a.keyboard.up('Tab')
+    a.wait_for_function("!sessionEval('freeMouse.active()')")
+    assert js(a, "panelKey==='settings'&&document.activeElement===dom('book')")
+    assert js(a, "!!document.fullscreenElement") == full
+    press(a, 'settingsTab', 'visual')
+    press(a, 'settingsTab', 'controls')
+    a.keyboard.press('Tab')
+    assert js(a, "!panelKey")
+    a.wait_for_function("sessionEval('freeMouse.active()')")
+    assert js(a, "!!document.fullscreenElement") == full
+    a.keyboard.press('l')
+    a.wait_for_function("!sessionEval('freeMouse.active()')")
+    if full:
+        js(a, "document.exitFullscreen()")
+        hint.wait_for(state='hidden', timeout=5000)
+    print('PASS Tab toggles settings, restores prior mouse control, L releases, fullscreen:', full, flush=True)
+
+    js(a, """{const status=net.status;
+          try{net.status=()=>({...status(),online:true});openChat()}finally{net.status=status}}""")
+    a.keyboard.press('Tab')
+    assert js(a, "nowChatting&&!panelKey&&dom('chatBox').contains(document.activeElement)")
+    js(a, "hideChat()")
+    a.keyboard.press('m')
+    a.keyboard.press('Tab')
+    assert js(a, "panelKey==='map'&&dom('book').contains(document.activeElement)")
+    a.keyboard.press('m')
+    a.locator('#view').focus()
+    a.keyboard.press('Tab')
+    a.keyboard.press('Shift+Tab')
+    assert js(a, "panelKey==='settings'&&document.activeElement.matches('#book button')")
+    a.keyboard.press('Tab')
+    assert js(a, "panelKey==='settings'&&document.activeElement.matches('#book button')")
+    a.locator('#page input[data-tune="sensitivity"]').focus()
+    a.keyboard.press('Tab')
+    assert js(a, "panelKey==='settings'&&dom('book').contains(document.activeElement)"
+                 "&&!document.activeElement.matches('[data-tune=sensitivity]')")
+    press(a, 'settingsTab', 'help')
+    press(a, 'capture', 'W')
+    assert js(a, "captureKey==='W'")
+    a.keyboard.press('Tab')
+    assert js(a, "panelKey==='settings'&&!captureKey&&keyName('W')==='W'")
+    print('PASS Tab navigation in chat, map, settings, inputs and key capture', flush=True)
+
     press(a, 'settingsTab', 'visual')
     press(a, 'textureTier', 0)
     press(a, 'deviceToggle', 'antiAlias')

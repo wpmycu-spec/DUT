@@ -2,7 +2,7 @@
 // gesture. Restricted embedded browsers can still use free movement, without
 // holding a button. Touch and pen gestures remain independent.
 function createMouseLook(surface,allowed,look,notify=()=>{},raw=()=>false){
- let fallback=false,requested=false,old=null,waiting=0,attempt=0,pending=false;
+ let fallback=false,requested=false,granted=false,old=null,waiting=0,attempt=0,pending=false;
  const locked=()=>document.pointerLockElement===surface;
  const active=()=>locked()||fallback;
  function haveFocus(){
@@ -11,7 +11,7 @@ function createMouseLook(surface,allowed,look,notify=()=>{},raw=()=>false){
  }
  function shut(){
   attempt++;pending=false;
-  fallback=false;requested=false;old=null;clearTimeout(waiting);
+  fallback=requested=granted=false;old=null;clearTimeout(waiting);
   document.body.classList.remove('fps','freelook');notify(false,false)
  }
  function release(){
@@ -49,10 +49,14 @@ function createMouseLook(surface,allowed,look,notify=()=>{},raw=()=>false){
  }
  document.addEventListener('pointerlockerror',()=>{if(!pending)denied()});
  document.addEventListener('pointerlockchange',()=>{
+  // Events report the current lock, not the transition that queued them.
+  // A quick menu toggle can deliver the old unlock during the new request,
+  // or report the same new lock twice.
+  if(!locked()){if(granted)shut();return}
+  if(!allowed()||(!requested&&!fallback&&!granted)){release();return}
+  if(granted)return;
   clearTimeout(waiting);
-  if(!locked()){shut();return}
-  if(!allowed()||(!requested&&!fallback)){release();return}
-  pending=requested=fallback=false;old=null;
+  granted=true;pending=requested=fallback=false;old=null;
   document.body.classList.remove('freelook');document.body.classList.add('fps');
   notify(true,false)
  });

@@ -64,6 +64,22 @@ async function run(){
   const f=mock(()=>undefined);f.go();f.expire();assert.ok(f.flags.has('freelook'));f.grant();
   assert.deepEqual([...f.flags],['fps']);f.disallow();f.step(1,1);assert.equal(f.moves.length,0);assert.equal(f.view.active(),false)
  }
+ {
+  // A rapid Tab open/close can queue both pointerlockchange events until
+  // after the new lock is granted. Both then report the same canvas.
+  const f=mock(()=>Promise.resolve());
+  f.document.exitPointerLock=()=>{f.document.pointerLockElement=null};
+  f.go();f.grant();f.view.release();f.view.acquire();f.grant();
+  const changes=f.log.length;
+  f.document.send('pointerlockchange');
+  assert.ok(f.view.locked());assert.equal(f.log.length,changes);
+  f.view.release();f.view.acquire();
+  f.document.send('pointerlockchange'); // earlier unlock before the new grant
+  f.grant();assert.ok(f.view.locked());
+  f.view.release();f.view.acquire();f.expire();
+  f.document.send('pointerlockchange'); // delayed unlock after a fallback
+  assert.ok(f.view.active()&&!f.view.locked())
+ }
  console.log('PASS · 原始输入、拒绝回退、旧浏览器、超时与迟到授权、菜单、失焦和 Esc')
 }
 run().catch(e=>{console.error(e);process.exitCode=1});
