@@ -92,12 +92,12 @@ function portraitFinish(material,studio){
           float lock=sin(.156*u+1.7*warp);
           float detail=1.-smoothstep(1.5,5.,fwidth(u));
           float reed=detail*sin(1.17*u+.52*warp);
-          float band=abs(y-.137+.006*warp+.006*lock+.002*reed);
+          float band=abs(y-.14+.007*warp+.007*lock+.002*reed);
           float sheen=(1.-smoothstep(.005,.034,band))*(.67+.15*lock+.14*warp+.11*reed);
           float silk=(1.-smoothstep(.002,.007,band))*.08;
-          vec3 satin=vec3(.057,.044,.067)+diffuseColor.rgb*.38;
+          vec3 satin=vec3(.074,.056,.079)+diffuseColor.rgb*.472;
           finish=finish*(1.+.056*lock+.042*reed+.027*warp)+satin*(sheen+silk)*viewDot;
-          finish=(finish+rim*vec3(.024,.021,.029))*(1.-.57*outline);
+          finish=(finish+rim*vec3(.024,.021,.029))*(1.-.454*outline);
         }
         outgoingLight=mix(outgoingLight,finish,closeUp);
       }
@@ -242,8 +242,66 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
     g.setAttribute('normal',new T.BufferAttribute(out,3,reduced));
   }
 
+  // Distant sections have no shared vertices. Keep a bounded cache of their
+  // finished attributes and shift only the indices when packing a crowd.
+  let streetPieces;
+  function streetBody(style,look,worn,hairTone){
+    streetPieces??=new Map();
+    const {face,features,mood,skin,tint,outfit,bag}=decodeStyle(look);
+    const male=masculineFace(face),cap=style===3&&outfit!==3&&outfit!==5;
+    const kinds=[],colors=[];
+    let size=0,length=0;
+    function add(type,key,tone){
+      const tag=type+key;
+      let cut=streetPieces.get(tag);
+      if(!cut){
+        cut=finishTemplate(sew(type,style,2,look,worn));
+        if(streetPieces.size===60)streetPieces.delete(streetPieces.keys().next().value);
+        streetPieces.set(tag,cut);
+      }
+      size+=cut.tones.length;length+=cut.bare;kinds.push(cut);colors.push(tone);
+    }
+    add('mask',(look&1023)*32+tint*4+(tint?0:style));
+    add('locks',[style,style===0&&male?face:'x',outfit===3,cap],hairTone);
+    add('coat',[outfit,bag,male,bag===0&&(style===1||style===2),!!(look&0x800000)],studentDyes.skin[skin]);
+    if(worn.extra===1||worn.frames===1)add('specs',0);
+    if(worn.extra===2)add('catband',+cap);
+    if(worn.extra===3)add('headset',style+4*cap);
+    if(worn.frames>1)add(worn.frames===3?'sun':'gold',0);
+    const g=new T.BufferGeometry(),tones=new Uint8Array(size);
+    const Index=size<65536?T.Uint16BufferAttribute:T.Uint32BufferAttribute;
+    g.setIndex(new Index(length,1));
+    const fields=Object.keys(kinds[0].g.attributes);
+    for(const k of fields){
+      const a=kinds[0].g.attributes[k];
+      const n=size*a.itemSize;
+      g.setAttribute(k,new a.constructor(a.constructor===T.BufferAttribute?new a.array.constructor(n):n,a.itemSize,a.normalized));
+    }
+    const index=g.index.array,ink=g.attributes.color.array;
+    let start=0,next=0;
+    for(let i=0;i<kinds.length;i++){
+      const cut=kinds[i],p=cut.g;
+      for(const k of fields){
+        const a=p.attributes[k];
+        g.attributes[k].array.set(a.array,start*a.itemSize);
+      }
+      tones.set(cut.tones,start);
+      const idx=p.index.array;
+      for(let j=0;j<idx.length;j++)index[next++]=start+idx[j];
+      if(colors[i]!=null){
+        const c=rgb(colors[i]),r=Math.round(c.r*65535),b=Math.round(c.b*65535),green=Math.round(c.g*65535);
+        for(let j=start;j<start+cut.tones.length;j++)if(tones[j]===255){
+          tones[j]=0;ink[j*3]=r;ink[j*3+1]=green;ink[j*3+2]=b;
+        }
+      }
+      start+=cut.tones.length;
+    }
+    return {g,tones,bare:length};
+  }
   function buildTemplate(name,style,lod,look=0,worn=null){
-    const steps=sew(name,style,lod,look,worn);
+    return finishTemplate(sew(name,style,lod,look,worn));
+  }
+  function finishTemplate(steps){
     let part;
     do part=steps.next();while(!part.done);
     return part.value;
@@ -261,6 +319,7 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
     const skin=staff?staff.tones[style&1]:studentDyes.skin[skinI];
     const skinShadow=shadowsBySkin[skinI];
     const hairTone=tint?studentDyes.tint[tint]:[0x39272a,0x64392b,0x472d31,0x282330][style];
+    if(far&&name==='body'&&worn.crowded&&!staff)return streetBody(style,look,worn,hairTone);
     const hairLight=tint?[0,0x4c4553,0xa36041,0xe99560,0xf2ce98,0xc87698,0x707eb9,0xfcf1ee][tint]:[0x664137,0x914f35,0x7c4b3f,0x49333c][style];
     const n=near?12:mid?8:6,v=near?8:mid?5:4;
     const P=[],C=[],D=[],K=[],I=[],matrix=new T.Matrix4(),scale=V(),normal=V();
@@ -271,6 +330,8 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
     const cuffs=name==='handlebar'?[]:null;
     let sockets,summerPleats,flex,wrists;
     let partID=0;
+    // Marker 255 is private to cached sections, cleared when packing.
+    const tagged=name==='coat'?skin:name==='locks'?hairTone:null;
     function point(k,x,y,z,tone){
       if(finish)finish.push(tone===skin?1:partID===3&&tone!==hairTone?0:partID,0);
       // Let the cloth of a mortarboard press the crown of the hair down.
@@ -289,7 +350,7 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
       P.push(x,y*fit[k],z);
       C.push(Math.round(c.r*65535),Math.round(c.g*65535),Math.round(c.b*65535));
       const wrist=name==='handlebar'&&tone===navy?7:0;
-      D.push(tone<0?-tone:wrist);K.push(k);
+      D.push(tone===tagged?255:tone<0?-tone:wrist);K.push(k);
     }
     function stamp(k,g,x,y,z,w,h,d,tone,rx=0,ry=0,rz=0,q=null){
       const start=P.length/3,p=g.attributes.position;
@@ -468,6 +529,8 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
           joinRing(first,sides,j===1);
         }
       }
+      const spot=(x,y)=>exp(-x*x-y*y);
+      if(name==='locks')return yield* drawLocks(joinRing,sweep,spot,lustre);
       // Each section has its own centre. The jaw comes forward underneath
       // the lips as it narrows, leaving a separate turn into the neck.
       partID=1;
@@ -484,7 +547,7 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
       // face forward from the ear, keeping the back of the jaw in place.
       const carved=near&&!staff;
       if(carved){
-        const front=masculine?[.18,.208,.218,.222,.215,.219,.216]:[.171,.201,.217,.222,.215,.218,.216];
+        const front=masculine?[.185,.208,.219,.224,.215,.219,.216]:[.184,.212,.222,.226,.215,.218,.216];
         for(let i=0;i<front.length;i++){
           const row=cut[i],move=(front[i]-row[2]-row[3])*.5;
           row[2]+=move;row[3]+=move;
@@ -492,7 +555,6 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
       }
       const rosy=mood===2||mood===3;
       const blush=[0xf18977,0xfc9486,0xff998a,0xe68269,0xd47756,0xbe6f52,0x995043,0x854343][skinI];
-      const spot=(x,y)=>exp(-x*x-y*y);
       // Midpoints of the cheek, lip and brow follow the same cross section
       // in all views. Extra samples are concentrated on the front of the face.
       function profile(y){
@@ -528,9 +590,10 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
         const [,w,d,z]=profile(y);
         return z+d*sqrt(max(0,1-(x/w)**2))+sculpt(abs(x),y);
       }
+      const cheekStart=P.length;
       if(near){
         const rows=cut.concat([angle+.003,angle+.008,angle+.027,-.148,-.139,-.133,-.128,-.121,-.104,-.099,-.095,
-          -.091,-.085,-.078,-.067,-.037,-.022,-.006,.035].map(profile)).sort((a,b)=>a[0]-b[0]);
+          -.091,-.085,-.078,-.067,-.037,-.022,-.006,.035,.055].map(profile)).sort((a,b)=>a[0]-b[0]);
         const angles=[0,.039,.084,.138,.207,.287,.38,.485,.6,.72,.85,.99,
           1.14,1.30,1.47,1.64,1.83,2.06,2.33,2.7,PI];
         const count=2*(angles.length-1);
@@ -539,16 +602,20 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
           for(let i=0;i<count;i++){
             const a=i<angles.length?angles[i]:-angles[count-i],x=w*sin(a),u=abs(x),front=cos(a)>0;
             const z=offset+d*cos(a)+(front?sculpt(u,y):0);
-            const jawline=smooth((-y-.073)/.122)*smooth((.204-z)/.193);
-            point(head,x,y+(staff?.026:.042)*jawline,z,skin);
+            // Give the angle of the jaw room to turn up behind the ear.
+            // Two overlapping arcs keep the underside of the chin round.
+            const jawline=smooth((-y-.036)/.16)*(.56*smooth((.21-z)/.215)+.44*smooth((.15-z)/.135));
+            const lift=staff?.026*smooth((-y-.073)/.122)*smooth((.204-z)/.193):
+              (masculine?.098:.09)*jawline;
+            point(head,x,y+lift,z,skin);
             if(front){
               const warmth=spot((u-.124)/.063,(y+.061)/.029),nose=spot(u/.03,(y+.091)/.021);
-              const shade=.198*smooth((y-.017)/.078)+.233*spot((u-.092)/.054,(y+.003)/.021)
-                +.163*spot((u-.016)/.006,(y+.099)/.004)+.076*spot((u-.028)/.016,(y+.055)/.035)
+              const shade=.109*smooth((y-.026)/.081)+.254*spot((u-.094)/.058,(y+.005)/.019)
+                +.217*spot((u-.017)/.006,(y+.099)/.0037)+.106*spot((u-.027)/.016,(y+.055)/.031)
                 +.115*spot(u/.032,(y-lipLine+.014)/.006)+.057*spot((u-.162)/.051,(y+.122)/.051);
-              const glow=.089*spot(u/.012,(y+.085)/.009)+.043*spot((u-.123)/.048,(y+.051)/.013);
+              const glow=.112*spot(u/.009,(y+.085)/.009)+.039*spot(u/.015,(y+.052)/.04)+.061*spot((u-.123)/.048,(y+.051)/.013);
               finish[finish.length-1]=Math.round(255*clamp(glow*6.8+.055*spot(u/.037,(y+.036)/.042)));
-              glaze(skin,blush,(staff?.17:rosy?.79:masculine?.27:.54)*warmth+.252*nose,1.025+glow-shade-.11*jawline);
+              glaze(skin,blush,(staff?.17:rosy?.79:masculine?.27:.54)*warmth+.252*nose,1.021+glow-shade-.217*jawline);
             }
           }
           if(j)joinRing(first,count);
@@ -568,10 +635,11 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
           else if(y>.01)glaze(skin,skinShadow,.28,1,i);
         }
       }
+      const cheekEnd=P.length;
       yield;
       const iris=[0xffaf53,0x75f0d9,0xf595d6,0xffbe61][features];
       const twilight=[0x592e54,0x203c71,0x573575,0x75394b][features];
-      const pupil=0x24182b;
+      const pupil=0x211625,lipsTint=skinI>4?0x854240:0xc36760;
       // Thin ribbons curl around the same surface as the underlying eye.
       function ribbon(k,c,steps,outline){
         for(let i=0;i<=steps;i++){
@@ -594,9 +662,9 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
             const [r,h,shade]=ear[j],first=P.length/3;
             for(let i=0;i<sides;i++){
               const a=s*TAU*i/sides,v=r*sin(a),u=.041*r*cos(a)*(1+.15*v);
-              const d=h-.003*v+.004*cos(a);
+              const d=h-.003*v+.004*cos(a)-(long&&s>0?.012:.004);
               point(head,s*(.222+.56*u+.829*d+.007*v),-.039+.055*v,.007-.829*u+.56*d-.009*v,skin);
-              glaze(skin,skinShadow,shade,.992+.056*v);
+              glaze(skin,skinShadow,shade,.969+.051*v);
             }
             if(j)joinRing(first,sides);
             if(j===ear.length-1)for(let i=1;i<sides-1;i++)I.push(first,first+i,first+i+1);
@@ -613,10 +681,10 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
             // A lower, straighter brow and an angled tail sit closer to
             // the eye, as in the CC0 VRoid HairSample_Male profile.
             const u=t*s,x=s*(.097+(masculine?.067:.059)*u);
-            const arch=masculine?.007+.008*u-.003*u*u-.015*max(0,u-.51):
+            const arch=masculine?.007+(face===3?.008:.005)*u-.004*u*u-.016*max(0,u-.54):
               (features===1?.011:.013)*(1-u*u)+.001*u;
-            const thick=masculine?(face===3?.015:.0125):staff?.011:.0075;
-            const y=(masculine?.008:.024)+arch+brow*(.46-.73*u)+(h-.5)*thick*sqrt(max(0,1-u*u))*(1-.42*u);
+            const thick=masculine?(face===3?.0134:.011):staff?.011:.0073;
+            const y=(masculine?(face===3?.007:.011):.022)+arch+brow*(.46-.73*u)+(h-.5)*thick*sqrt(max(0,1-u*u))*(1-.42*u);
             return [x,y,surface(x,y)+.0022];
           });
           for(let j=0;j<=12;j++)for(const h of [0,1]){
@@ -637,7 +705,7 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
           }
           partID=2;
           const depth=(x,y)=>.008-2.65*x*x-.251*y*y;
-          const upper=t=>.006+(features===1?.058:.069)*(1-t*t)**(masculine?.59:.69)*(1+(masculine?.105:-.035)*t*s);
+          const upper=t=>.006+(features===1?.06:.072)*(1-t*t)**(masculine?.608:.69)*(1+(masculine?.105:-.035)*t*s);
           const lower=t=>.006-.05*(1-t*t)**.87*(1+.13*t*s);
           const white=0xfffaf3;
           for(let i=0;i<=16;i++){
@@ -655,14 +723,17 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
           for(const radius of [.346,.415,.55,.727,.872,.954,1]){
             const first=P.length/3;
             for(let j=0;j<count;j++){
-              const a=TAU*j/count,x=(features===1?.026:masculine?.0275:.031)*radius*cos(a)-.0033*s;
-              const y=clamp(.017+.063*radius*sin(a),lower(x/.052)+.001,upper(x/.052)-.001);
-              const arc=smooth(.31-.75*sin(a)),grain=.074*cos(11*a+radius*2)+.06*sin(7*a);
+              const a=TAU*j/count,x=(features===1?.0275:masculine?.0286:.0324)*radius*cos(a)-.0033*s;
+              const y=clamp(.017+.065*radius*sin(a),lower(x/.052)+.001,upper(x/.052)-.001);
+              const arc=smooth(.29-.84*sin(a)),grain=.16*cos(11*a+radius*3.6)+.074*sin(7*a);
+              const flare=spot((cos(a)+.39*s)/.55,(sin(a)+.87)/.39);
               const core=radius<.4||radius>.95,band=radius<.5?.17:radius<.6?.51:radius>.8?.4:1;
-              const strength=(.053+arc*(.95+grain)+grain*.34)*band;
+              const strength=(.079+arc*(.87+grain)+.23*flare+grain*.26)*band;
               point(focus,x,y,depth(x,y)+.0015+.0012*(1-radius),pupil);
-              if(!core)glaze(twilight,iris,clamp(strength),.65+.43*arc+.14*grain);
-              else glaze(pupil,twilight,.43*smooth(sin(a)));
+              if(!core){
+                glaze(twilight,iris,clamp(strength),.706+.48*arc+.26*grain);
+                if(radius===.727&&arc>.84)glaze(iris,0xfff3c9,.21+.42*flare);
+              }else glaze(pupil,twilight,.37*smooth(sin(a)));
             }
             if(first===start+1)for(let j=0;j<count;j++)I.push(start,first+j,first+(j+1)%count);
             else for(let j=0;j<count;j++){
@@ -680,18 +751,22 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
               point(focus,-.01+r*cos(a),.033+2.21*gleam*r*sin(a),.0114,cream);
               I.push(first,first+1+j,first+1+(j+1)%8);
             }
-          }else orb(focus,white,-.011,.033,.0109,.0062,.013*gleam,.0015,0,0,0,8,4);
+          }else orb(focus,white,-.011,.034,.0111,.0067,.014*gleam,.0016,0,0,0,8,4);
           orb(focus,0xffe5c1,.012,-.016,.0106,.0036,.0066*gleam,.0014,0,0,0,6,3);
           ribbon(focus,0xfff4df,7,(u,h)=>{
             const x=.008*u-.0033*s,y=-.029+.0046*u*u+h*.0041*(1-u*u);
             return [x,y,depth(x,y)+.0026];
           });
           orb(focus,0xfee7c7,-.013,-.025,.011,.002,.0036,.0012,0,0,0,5,3);
-          const lash=!masculine;
+          const lash=!masculine,liner=P.length/3;
           ribbon(eye,pupil,16,(t,h)=>{
             const x=.052*t,y=upper(t)-.002+h*(lash?.026:.017)*(.93+.49*t*s)*sqrt(1-t*t);
             return [x,y,depth(x,upper(t))+.0036];
           });
+          for(let j=0;j<=16;j++)for(let h=0;h<2;h++){
+            const f=(j/8-1)*s;
+            glaze(pupil,lipsTint,h*.15+.57*smooth((-f-.54)/.46),1,3*(liner+j*2+h));
+          }
           ribbon(eye,skinShadow,14,(t,h)=>{
             const x=.052*t,y=upper(t)+(.038+.006*h)*(1-t*t);
             return [x,y,depth(x,upper(t))+.0002];
@@ -750,7 +825,7 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
         }
       }
       partID=1;
-      const lips=skinI===7?0xad6059:skinI>4?0x954958:masculine?0xb96960:0xd46c78;
+      const lips=skinI===7?0xad6059:skinI>4?0x954958:masculine?0xbc7266:0xd66373;
       if(staff)arc(mouth,0x7e4037,[-.046,.006,.003],[0,-.008,.007],[.046,.006,.003],.004);
       else if(near){
         // Set the corners back against the cheek. The upper lip turns
@@ -765,15 +840,26 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
           const start=P.length/3;
           ribbon(mouth,tone,18,(t,h)=>{
             const y=smile(t)+curve(t,h),x=width*t;
-            const lift=h===outer?.0001:push;
-            return [x,y,surface(x,y+lipLine)-.202+.00073+lift*(1-t*t)];
+            const lift=h===outer?.00033:push;
+            return [x,y,surface(x,y+lipLine)-.202+.00087+lift*(1-t*t)];
           });
           if(outer!=null)for(let j=0;j<=18;j++)glaze(tone,skin,.403,1,(start+j*2+outer)*3);
         }
-        lip(lips,(t,h)=>h*bow(t)*(1-t*t),.0012,1);
-        lip(open?0x752738:0x85333e,(t,h)=>(h-1)*dip(t),.00135);
-        if(laugh)lip(cream,(t,h)=>-.36*dip(t)*(1-h),.0026);
-        lip(skinI>4?0xb76d66:masculine?0xeb9b88:0xf49391,(t,h)=>-dip(t)+(h-1)*(masculine?.0048:.0067)*(1-t*t),.0016,0);
+        lip(lips,(t,h)=>h*bow(t)*(masculine?.73:1)*(1-t*t),.0012,1);
+        if(open){
+          // The open mouth follows the cheek in depth as well as width.
+          // Short, curved strips keep the centre clear of the moving jaw.
+          for(let j=0;j<4;j++){
+            const first=P.length/3;
+            lip(0x5d2036,(t,h)=>(j+h-4)*.25*dip(t),.0018);
+            for(let i=0;i<=18;i++)for(let h=0;h<2;h++){
+              const glow=smooth((2.3-j-h)/2.4)*(1-.68*(i/9-1)**2);
+              glaze(0x5d2036,0xf78e98,glow,1,(first+i*2+h)*3);
+            }
+          }
+          if(laugh)lip(cream,(t,h)=>-.316*dip(t)*(1-h),.003);
+        }else lip(masculine?0x7c433d:0x85333e,(t,h)=>(h-1)*dip(t),.00135);
+        lip(skinI>4?0xb76d66:masculine?0xeea28f:0xf78c8f,(t,h)=>-dip(t)+(h-1)*(masculine?.0048:.0067)*(1-t*t),.0016,0);
         if(!surprise&&!masculine){
           ribbon(mouth,skinI>4?0xe29179:0xffc2aa,8,(u,h)=>{
             const t=.241*u-.12,x=width*t,y=smile(t)-dip(t)-.003+.002*h*(1-u*u);
@@ -802,7 +888,12 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
       }else if(mood===4)arc(mouth,lips,[-.024,-.013,-.004],[.002,.011,.008],[.022,-.009,-.003],.0052);
       else if(mood===5)arc(mouth,lips,[-.02,-.006,.001],[0,-.009,0],[.021,-.004,.001],.005);
       else ribbon(mouth,0xa24a5b,6,(t,h)=>[.045*t,.008*t*t-.004+.0052*h*(1-.53*t*t),.004-.007*t*t]);
-      yield;partID=3;
+      if(name==='mask')return;
+      yield;
+      yield* drawLocks(joinRing,sweep,spot,lustre,cheekStart,cheekEnd);
+    }
+    function* drawLocks(joinRing,sweep,spot,lustre,cheekStart,cheekEnd){
+      partID=3;
       // A single hairline runs past the temples and ears to the nape.
       // Curl the part into a small, off-centre whorl. Folding the strand
       // coordinate back on itself keeps the fine grain within one byte.
@@ -821,7 +912,8 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
           const part=crop?(face===3?.133:-.066):brunette?(bun?.1:-.05):.34;
           const fringe=(cap?.028:crop?.059:.056)*smooth((v-.65)/.35)*max(0,1-abs(u-part));
           const rear=smooth((.88-v)/1.25);
-          const temple=crown&&!long?(crop?.046:.07)*spot((v-.074)/.285,0):0;
+          const temple=crown&&!long?(crop?.046:.068)*spot((v-.074)/.31,0):
+            crown&&u<0?.017*spot((v-.072)/.274,0):0;
           const rim=(cap?.072:.061)+fringe+temple-(long?.061:crop?.205:.221)*smooth((.88-v)/1.87);
           // Roll the inside edge of the short cut into the nape.
           const tuck=crop?smooth((.31-v)/1.14)*(1-smooth(t/.46)):0;
@@ -979,12 +1071,10 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
         tress(head,[.008,.21,.119],[-.049,.174,.241],[-.069,.108,.252],[-.125,.042,.21],.013,.008,null,true);
         tress(head,[.076,.193,.112],[.09,.168,.249],[.089,.093,.217],[.12,.054,.201],.012,.006,null,true);
         tress(head,[-.084,.201,.108],[-.162,.151,.202],[-.216,.058,.163],[-.173,-.066,.158],.016,.009,null,true);
-        if(near)for(const side of [-1,1]){
-          tress(head,[.123*side,.185,.067],[.253*side,.083,.147],[.274*side,-.044,.066],
-            [.25*side,-.125,.079],.03,.018,[.83*side,0,.49],true);
-        }
+        if(near)tress(head,[.123,.185,.067],[.253,.083,.147],[.274,-.044,.066],
+          [.25,-.125,.079],.03,.018,[.83,0,.49],true);
         if(near&&!graduate&&!bridal){
-          arc(head,bronze,[-.213,.051,.155],[-.176,.076,.207],[-.14,.091,.209],.004,5,4);
+          arc(head,bronze,[-.205,.055,.156],[-.176,.076,.206],[-.151,.088,.204],.004,5,4);
           arc(head,cream,[-.195,.09,.164],[-.18,.077,.194],[-.164,.053,.202],.0026,4,4);
           blossom([-.178,.075,.192],-.745,.19,.36,.033);
         }
@@ -1005,10 +1095,15 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
               const thin=layer*(1-t**5),r=.25+curl+.012*wave-.052*thin-.006*(j===rows);
               const x=r*sin(turn)*(1+.073*t*t);
               const fringe=.036*cos(14*a+1.43*sin(6*a))+.013*sin(7*a)-.019*wave;
-              const y=bag===0||bag===3?-(bag===3?.298:.354)*t+(.042*abs(u)+.48*fringe)*t**3:
-                -.539*t+(.091*u*u+fringe*.75)*t**4;
+              const y=bag===0||bag===3?-(bag===3?.306:.359)*t+(.042*abs(u)+.48*fringe)*t**3:
+                -.547*t+(.091*u*u+fringe*.75)*t**4;
               const z=-.017+(r-.035*thin)*cos(turn)-.127*t*t;
-              point(j===1?head:hair,x,y,z,hairTone);
+              const tucked=u<0?smooth((v+.52)/.79)*(1-.69*t):0;
+              const cover=u>0?smooth((v+.5)/.76)*smooth(1-t*2.9):0;
+              const waveTip=smooth((t-.61)/.39);
+              const tail=.034*sin(17*a+.8*t)*waveTip;
+              point(j===1?head:hair,x+.033*tucked+.018*cover,y+tail-.051*tucked*waveTip,
+                z-.109*tucked+.023*cover+.41*tail,hairTone);
               finish[finish.length-1]=comb(a,-t);
               glaze(hairTone,lustre,(.019+.02*wave)*sin(PI*t)**2,.78+.18*wave-.22*layer);
               continue;
@@ -1033,6 +1128,25 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
         }
         for(const s of [-1,1]){
           const front=[s*.43,.02,1],side=[s,0,.27];
+          if(near&&s<0){
+            // Tuck one side behind the ear. Keep the tendrils nearest
+            // the hairpin fixed while the loose lengths drift freely.
+            tress(head,[-.058,.219,.081],[-.254,.146,.148],[-.268,.034,-.021],
+              [-.236,-.118,-.122],.044,.027,side);
+            tress(hair,[-.119,.207,-.012],[-.286,.14,.027],[-.297,-.155,-.19],
+              [-.24,-.425,-.135],.046,.028,side);
+            tress(head,[-.157,.116,.164],[-.239,.041,.167],[-.188,-.081,.132],
+              [-.161,-.174,.154],.017,.011,front,true);
+            tress(head,[-.194,.1,.117],[-.237,.08,.141],[-.232,-.064,.096],
+              [-.188,-.113,.098],.01,.008,front,true);
+            tress(hair,[-.191,.071,-.012],[-.313,-.069,-.134],[-.257,-.24,.041],
+              [-.139,-.36,-.044],.024,.014,side,true);
+            tress(hair,[-.226,.04,-.039],[-.261,-.093,-.104],[-.182,-.193,-.005],
+              [-.097,-.239,-.122],.014,.011,side,true);
+            tress(hair,[-.221,.053,-.053],[-.234,-.095,-.111],[-.183,-.188,-.141],
+              [-.204,-.268,-.104],.016,.011,side,true);
+            continue;
+          }
           const end=s>0?.142:.115;
           tress(hair,[s*.136,.198,.103],[s*.276,.065,.194],
             [s*.221,-.244,.094],[s*end,-.48,.287],.044,.029,front);
@@ -1207,6 +1321,26 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
         }
       }
       if(crown&&!graduate)layers();
+      if(crown){
+        // Project the lower edge of the actual fringe into head space.
+        // A short penumbra shades the brow and temples. This is baked at
+        // fitting time and needs no shadow texture, pass or pose update.
+        const edge=new Float32Array(35).fill(.108);
+        for(let i=3*(hairline-count);i<P.length;i+=3){
+          const x=P[i],y=P[i+1],z=P[i+2];
+          if(y<-.056||y>.144||abs(x)>.202||z<.181-1.82*x*x)continue;
+          const u=17+Math.round(x*80);
+          edge[u]=min(edge[u],y-.011-.34*max(0,z-.212));
+        }
+        for(let i=cheekStart;i<cheekEnd;i+=3){
+          const x=P[i],y=P[i+1],z=P[i+2];
+          if(z<.096||y<-.054||y>.162||abs(x)>.198)continue;
+          const u=17+Math.round(x*80);
+          const rim=.5*edge[u]+.25*(min(edge[u-1],edge[u]+.026)+min(edge[u+1],edge[u]+.026));
+          const f=smooth((y-rim+.032)/.047)*smooth((y+.052)/.039);
+          C[i]*=1-.216*f;C[i+1]*=1-.342*f;C[i+2]*=1-.291*f;
+        }
+      }
     }
     // A cupped enamel flower in the local tangent plane of its hairpin.
     // Each petal has a warm throat, a raised porcelain edge and a back.
@@ -1579,11 +1713,13 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
           const a=i*TAU/count,u=sin(a),v=cos(a),front=max(0,v);
           const y=height-drop*front*front;
           const hollow=near?front**4*.003*smooth((.49-y)/.06):0;
-          point(trunk,w*u,y,z+d*v-hollow,skin);
+          const taper=near&&!staff&&!masculine?1-.1*smooth((height-.49)/.022):1;
+          point(trunk,w*u*taper,y,z+d*v*(.59+.41*taper)-hollow,skin);
           if(near){
-            const occlusion=.56*smooth((y-.462)/.071)+.12*(1-front);
+            const shade=smooth((y-.476)/.041);
+            const occlusion=.805*shade+.16*(1-front);
             const tendon=.05*exp(-(((abs(u)-.54-.16*v)/.17)**2+((y-.482)/.028)**2));
-            const light=1+tendon-.23*smooth((y-.466)/.06);
+            const light=1+tendon-.264*shade;
             glaze(skin,skinShadow,occlusion,light);
           }
           if(j){
@@ -2071,20 +2207,8 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
       }
     }
     function summerStreet(){
-      neck();
-      loft(trunk,0xfffcf6,[[.111,.117,.093],[.291,.174,.142],[.403,.19,.132],
-        [.416,.19,.135,0,0,cloth],[.476,.078,.074,0,0,cloth]],6);
-      summerSkirt();
-      if(bag===2)cushion(trunk,0xab7344,-.167,.032,-.04,.126,.215,.23);
-      else if(bag!==1)cushion(trunk,bag===3?0x395d57:brunette?0x8e5f43:0x344762,0,.194,-.166,.304,.39,.155);
-      for(const a of limbs){
-        loft(a.upper,skin,[[-.218,.047,.05],[-.086,.048,.05],[-.087,.082,.084,0,0,0xfffcf6],
-          [.044,.07,.075,0,-a.s*.018,0xfffcf6]],5);
-        loft(a.lower,skin,[[-.212,.041,.042],[.022,.049,.051]],5);
-        orb(a.palm,skin,0,-.01,0,.036,.079,.043);
-        summerLeg(a);
-        cushion(a.shoe,sole,0,-.032,.033,.149,.116,.23);
-      }
+      // The sailor collar follows the blouse down to the front knot.
+      return [[.111,.118,.095],[.291,.177,.141],[.398,.192,.136],[.41,.194,.136,0,0,cloth]];
     }
     function* drawOutfit(){
       const robe=graduate||bridal,sport=outfit===7,coat=outfit===6,tux=outfit===4,puff=outfit===2;
@@ -2927,46 +3051,149 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
     // pixels. Colours, cuffs, hat, satchel and both feet still travel with
     // their own joints. Keep the same moving hem on gowns and robes.
     function streetOutfit(){
-      if(sundress)return summerStreet();
-      const sport=outfit===7,coat=outfit===6,tux=outfit===4,short=sport||outfit===1||bridal;
-      const robe=graduate||bridal;
-      const base=graduate?0x202638:tux?0x29324a:coat||bridal?cream:cloth;
-      const pants=graduate||tux?0x263048:bridal?cream:denim;
-      const r=outfit===2?.218:.182;
-      loft(trunk,base,[[-.03,r,.142],[.263,r,.152],[.397,r,.133],[outfit===2?.49:.477,.08,.074]]);
-      neck();
+      const sport=outfit===7,coat=outfit===6,tux=outfit===4,puff=outfit===2,hood=outfit===0;
+      const robe=graduate||bridal,formal=graduate||tux,short=sport||outfit===1||bridal;
+      const base=graduate?0x202638:tux?0x29324a:coat||bridal?cream:sundress?0xfffcf6:cloth;
+      const pants=formal?0x263048:bridal?cream:outfit===1?0x506985:denim;
+      const trim=graduate?stole:tux?0x171d2d:coat?0xaebed0:bridal?cloth:cuff;
+      const opening=puff?.495:.482,neckW=puff?.058:varsityTop||sundress?.072:.064;
+      const collar=formal?cream:coat?0x82a4bb:0;
+      const w=puff?.216:hood?.202:varsityTop?.184:.19;
+      const body=sundress?summerStreet():[
+        [coat?-.102:robe?.015:-.03,bridal?.18:puff?.213:coat?.219:.201,.143,0,0,hood||puff?trim:base],
+        [.143,puff?.209:hood?.188:.175,.142]];
+      if(puff)body.push([.237,.203,.142],[.246,.214,.145,0,0,highlight],
+        [.316,.214,.145,0,0,highlight],[.325,.205,.142]);
+      if(!sundress)body.push([.391,w,.142]);
+      if(hood)body.push([.451,.166,.108,0,0,trim]);
+      if(collar)body.push([.413,.179,.136],[.444,.102,.094,0,0,collar]);
+      if(varsityTop)body.push([.463,.1,.083]);
+      if(bridal)body.push([.42,.174,.122],[.42,.167,.116,0,0,skin],[.452,.109,.083,0,0,skin]);
+      const rim=puff||hood?trim:varsityTop?letters:bridal?skin:sundress?cloth:collar||base;
+      body.push([opening,neckW,neckW-.006,0,0,rim]);
+      loft(trunk,base,body,6,.68,true,false);
+      // Stop both surfaces at the same sloping neckline. Duplicate the
+      // edge to keep the shirt's colours and normals separate from skin.
+      const seam=P.length,stride=6*3;
+      function dip(row,dy){P[seam-row*stride+1]-=dy}
+      if(collar)dip(2,.023);
+      if(hood||varsityTop)dip(2,hood?.044:.056);
+      if(sundress){dip(2,.054);dip(3,.054)}
+      if(bridal){dip(2,.021);dip(3,.03);dip(4,.03)}
+      loft(trunk,skin,[[opening,neckW,neckW-.006],[.583,.041,.046,.01]],6,.68,false);
+      const drop=puff?.018:varsityTop?.044:formal||coat?.025:.033;
+      for(let i=0;i<6;i++){
+        const j=seam+3*i+1;
+        P[j]-=i===0?drop:i===1||i===5?drop*.56:.005;
+        P[j-stride]=P[j];
+      }
+      if(sundress)summerSkirt();
       if(robe){
         const radius=bridal?.383:.263;
-        loft(hem,base,[[-.47,radius,.23],[-.156,.22,.173],[.057,.166,.124]],9);
+        loft(hem,base,[[-.47,radius,.23],[-.156,.22,.173],[.057,.166,.124]],6);
       }
-      if(graduate||tux){
-        for(const u of [-1,1])bar(trunk,graduate?0xffda4d:cream,[u*.116,.405,.089],[0,.227,.152],.018);
-      }else if(outfit===0||outfit===2)orb(trunk,cuff,0,.431,-.081,.187,.087,.14);
-      if(bridal)cushion(trunk,cloth,0,.057,.135,.29,.058,.027);
-      if(varsityTop)binding(cream,[[-.08,.17],[0,.17],[.08,.17]],.045,x=>.152-4.8*x*x);
+      if(hood||puff)loft(trunk,trim,[[.322,.112,.074,-.104],[.414,.189,.126,-.085],
+        [.473,.178,.105,-.081],[.507,.099,.081,-.07]],5,.78);
+      // Flat, wide strokes bend at the centre of the chest. They read
+      // even on the first frame, before the embroidered version loads.
+      function band(tone,xy,rise=0,z=.146){
+        for(let i=0;i<xy.length;i+=2){
+          const x=xy[i],y=xy[i+1],k=P.length/3;
+          point(trunk,x,y+rise,z-.299*abs(x),tone);
+          if(i>=4){
+            const dx=xy[i-2]-xy[i-4],dy=xy[i-1]-xy[i-3];
+            if(dx*(y-xy[i-3])>dy*(x-xy[i-4]))I.push(k-2,k-1,k);
+            else I.push(k-1,k-2,k);
+          }
+        }
+      }
+      if(hood||sport||outfit===1&&!sundress){
+        const y=sport?.257:hood?.211:.23;
+        band(letters,[-.088,0,-.073,.015,-.088,.075,-.073,.06,-.052,.075,-.058,.06,
+          -.037,.06,-.052,.054,-.037,.015,-.052,.021,-.052,0,-.058,.015,-.088,0,-.073,.015],y);
+        band(letters,[-.011,.075,-.026,.075,-.011,.015,-.026,0,0,.015,0,0,.01,.015,.025,0,.01,.075,.025,.075],y,.148);
+        band(letters,[.035,.06,.035,.075,.089,.06,.089,.075],y);
+        band(letters,[.054,0,.07,0,.054,.06,.07,.06],y);
+      }
+      if(puff)band(trim,[-.008,-.026,.008,-.026,-.008,.395,.008,.395],0,.151);
+      if(sport){
+        band(cream,[-.09,.099,-.09,.217,0,.099,0,.217,.09,.099,.09,.217]);
+        band(navy,[-.04,.119,-.024,.119,-.04,.197,-.024,.197],0,.151);
+        band(navy,[-.039,.197,-.043,.177,-.074,.151,-.051,.163,-.01,.151,-.01,.163],0,.151);
+        band(navy,[.009,.197,.025,.182,.009,.145,.025,.16,.067,.145,.051,.16,
+          .067,.197,.051,.182,.009,.197,.025,.182],0,.151);
+        band(navy,[.051,.119,.067,.119,.051,.145,.067,.145],0,.151);
+      }
+      if(sundress)for(const s of [-1,1])
+        band(stole,[0,.36,s*.027,.354,s*.033,.266,s*.055,.273],0,.145);
+      if(collar){
+        const w=graduate?.097:.079;
+        band(collar,[-w,.41,0,.19,0,.413,w,.41]);
+        for(const s of [-1,1]){
+          band(graduate?0xffda4d:coat?0xc3d5df:0x131a2e,
+            [0,.19,s*.016,.186,s*w,.41,s*(w+.034),.41],0,.148);
+          if(formal)band(0xb92138,[0,.375,0,.408,s*.068,.36,s*.068,.422],0,.154);
+        }
+        if(coat)band(0xb9c4cf,[-.009,-.096,.009,-.096,-.009,.19,.009,.19]);
+      }
+      if(bridal)loft(trunk,cloth,[[.024,.191,.152],[.047,.19,.159],[.099,.184,.151]],6,.68);
       if(bag===2)cushion(trunk,0xab7344,-.167,.032,-.04,.126,.215,.23);
       else if(bag!==1){
-        const trail=bag===3;
-        cushion(trunk,trail?0x395d57:brunette?0x8e5f43:0x344762,0,.194,trail?-.205:-.166,
+        const trail=bag===3&&!sundress;
+        cushion(trunk,bag===3?0x395d57:brunette?0x8e5f43:0x344762,0,.194,trail?-.205:-.166,
           trail?.343:.304,trail?.429:.39,trail?.194:.155);
       }
+      // A shallow fan facing down from the joint ring rounds the elbow
+      // and knee at large bends, with only two more faces than a flat cap.
+      function tip(k,c,first,y,n=5){
+        const pole=P.length/3;
+        point(k,0,y,0,c);
+        for(let i=0;i<n;i++)I.push(pole,first+(i+1)%n,first+i);
+      }
       for(const a of limbs){
-        if(varsityTop){
-          loft(a.upper,skin,[[-.218,.045,.046],[-.005,.063,.065],[.042,.033,.035,0,-a.s*.014]],5);
-          loft(a.lower,skin,[[-.231,.035,.037],[.028,.047,.048]],5);
-          orb(a.palm,skin,0,-.01,0,.036,.079,.043);
-          loft(a.thigh,skin,[[-.278,.05,.052],[-.132,.069,.071],
-            [-.128,.083,.085,0,0,navy],[.048,.081,.082,0,0,navy]],5);
-          loft(a.shin,skin,[[-.255,.043,.044],[-.092,.057,.061],[.032,.053,.054]],4);
-          loft(a.shoe,sole,[[-.09,.07,.11,.034],[-.05,.074,.117,.034],[.022,.05,.07,-.004]],5,.59);
-          continue;
+        const s=a.s,elbow=P.length/3;
+        if(varsityTop)loft(a.upper,skin,[[-.207,.045,.047],[-.004,.065,.067],[.043,.04,.042,0,-s*.024]],5,.89,false,true);
+        else if(short){
+          const y=sundress?-.085:bridal?-.112:-.128;
+          const sleeve=[[-.207,.045,.047,0,0,skin],[y,.05,.053,0,0,skin]];
+          if(outfit===1){
+            const edge=sundress?cloth:letters;
+            sleeve.push([y,.082,.085,0,0,edge],[y+.017,.082,.085,0,0,edge]);
+          }
+          sleeve.push([outfit===1?y+.02:y,.082,.085],[-.009,.084,.081,0,-s*.005],
+            [.04,.044,.045,0,-s*.03]);
+          loft(a.upper,base,sleeve,5,.89,false,true);
+        }else{
+          const r=puff?.098:.079;
+          loft(a.upper,base,[[-.207,r-.019,r-.017],[-.023,r,r,0,-s*.003],
+            [.022,r*.83,r*.83,0,-s*.015],[.044,r*.49,r*.5,0,-s*.036]],5,.89,false,true);
         }
-        loft(a.upper,base,[[-.218,.062,.064],[-.026,.081,.079],[.057,.054,.05]]);
-        loft(a.lower,short?skin:base,[[-.212,graduate?.098:.052,.054],[.028,.065,.064]]);
-        orb(a.palm,skin,0,-.01,0,.036,.079,.043);
-        loft(a.thigh,sport?navy:pants,[[-.278,.058,.06],[.048,.081,.082]]);
-        loft(a.shin,sport?skin:pants,[[-.255,.064,.058],[.036,.066,.068]]);
-        cushion(a.shoe,graduate||tux?0x211c25:sole,0,-.032,.033,.149,.116,.23);
+        tip(a.upper,short?skin:base,elbow,short?-.231:-.239);
+        if(short)loft(a.lower,skin,[[-.237,.035,.037],[.012,.046,.047]],5);
+        else{
+          const w=graduate?.092:puff?.065:.05;
+          loft(a.lower,base,[[-.227,w,w,0,0,trim],[-.148,w+.01,w+.01],
+            [.013,puff?.073:.057,puff?.075:.059]],5);
+        }
+        const palm=P.length/3;
+        loft(a.palm,skin,[[-.057,.024,.037,.005,-s*.003],[.026,.03,.039]],4,.89,false,true);
+        tip(a.palm,skin,palm,-.081,4);
+        if(sundress)summerLeg(a);
+        else{
+          const knee=P.length/3;
+          if(sport)loft(a.thigh,skin,[[-.261,.05,.052],[-.147,.068,.07],
+            [-.144,.084,.085,0,0,navy],[.025,.078,.08,0,-s*.006,navy]],5,.89,false,true);
+          else loft(a.thigh,pants,[[-.261,.055,.058],[.025,.08,.082,-.002,-s*.006]],5,.89,false,true);
+          tip(a.thigh,sport?skin:pants,knee,-.287);
+          loft(a.shin,sport?skin:pants,[[-.26,sport?.041:.049,sport?.043:.052],
+            [-.093,.061,.064,-.008],[.012,.052,.054]],sport?4:5,.89,false,true);
+        }
+        const foot=P.length;
+        loft(a.shoe,formal?0x211c25:sole,[[-.09,.071,.122,.029,0,formal?0x18151e:0x888691],
+          [-.061,.075,.124,.029],[.023,.053,.069,-.003,0,formal?pants:bridal?cream:silver]],5,.58);
+        // Ease the two front corners around the toe and lower the vamp.
+        for(let j=foot;j<foot+30;j+=15){P[j+5]+=.032;P[j+14]+=.032}
+        P[foot+31]-=.034;
       }
     }
     // Local coordinates run out along the grip, up from the rubber and
@@ -3504,6 +3731,8 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
         }
       }
     }
+    else if(name==='mask'||name==='locks')yield* drawHead();
+    else if(name==='coat'){regalia();streetOutfit()}
     else if(name==='gold')angularFrames(false);
     else if(name==='sun')angularFrames(true);
     else if(name==='letter')drawLetter();
@@ -3705,7 +3934,7 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
           }else return selectBody(s,2,true,false);
         }else{
           pending.delete(sku);
-          const worn=pack?{extra:s.extra,frames:s.frames}:null;
+          const worn=pack?{extra:s.extra,frames:s.frames,crowded:seen.size>16}:null;
           fit=remember(look,style,lod,layers,sku,buildTemplate('body',style,lod,look,worn));
         }
       }
