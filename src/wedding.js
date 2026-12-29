@@ -1123,7 +1123,7 @@ async function buildWedding(B,checkpoint) {
       for(const t of half){
         oval(complexion,t*.229,-.046,-.002,.033,.051,.033);
         dot('#eb9981',t*.241,-.049,.017,.017,.028,.017);
-        oval(cheek,t*.146,-.078,.158,.046,.019,.012,.293,t*.688,.072*t);
+        oval(cheek,t*.145,-.076,.158,.04,.014,.011,.293,t*.688,.072*t);
         if(detailed) {
           for(let i=0;i<3;i++) {
             const xx=t*(.134+i*.013);
@@ -1133,18 +1133,26 @@ async function buildWedding(B,checkpoint) {
         }
         if(girl)dot(champagne,t*.247,-.084,.018,.012,.013,.013);
       }
-      arc('#9d4853',.0069,[[-.032,-.097,.207],[.001,-.111,.199],[.032,-.098,.207]],8);
+      dot(complexion,0,-.06,.214,.015,.016,.014);
+      arc('#923e4a',.0058,[[-.037,-.098,.204],[0,-.109,.203],[.037,-.098,.204]],8);
       hair(d,girl,shade);
     });
     const eyes=group(p,0,-.031,0);
     kit(eyes,({oval,dot,arc})=>{
       for(const t of half) {
         const x=t*.091;
-        oval(black,x,0,.205,.029,.039,.014,0,t*.37,0);
-        dot('#885138',x,-.015,.215,.018,.015,.006,0,t*.37,0);
+        // Keep every catchlight and lash on the eyelid pivot. The cool
+        // upper iris gives way to a warm reflected crescent below.
+        oval('#fff4ec',x,0,.202,.04,.037,.012,0,t*.37,0);
+        oval(black,x,0,.205,.031,.039,.014,0,t*.37,0);
+        dot(girl?'#9d5544':'#665065',x,-.011,.214,.023,.024,.006,0,t*.37,0);
+        dot(black,x,.002,.217,.015,.023,.004,0,t*.37,0);
+        arc(girl?'#fbb46f':'#d48e76',.003,[[x-.012,-.021,.222+t*.004],
+          [x,-.026,.219],[x+.012,-.021,.222-t*.004]],6,4);
         dot(glint,x-.008,.013,.219+(t===1?.002:-.003),.009,.009,.006);
         dot(glint,x+.007,-.013,.22-(t===1?.002:-.003),.0044,.0044,.0037);
-        if(girl)arc(black,.005,[[x,.031,.215],[x+t*.022,.029,.199],[x+t*.036,.041,.187]],5);
+        arc(black,.0045,[[x-t*.028,.019,.219],[x,.036,.21],[x+t*.031,.022,.196]],7,5);
+        if(girl)arc(black,.0048,[[x+t*.015,.031,.205],[x+t*.028,.028,.198],[x+t*.043,.039,.189]],5);
       }
     });
     return {pivot:p,eyes};
@@ -1304,8 +1312,11 @@ async function buildWedding(B,checkpoint) {
       arc(stitch,.0027,[[t*.012,.823,.128],[t*.09,.986,.124],[t*.157,1.058,.097]],8,4);
       patch('#fffdf8',[[[0,1.116,.128],[t*.063,1.059,.144]],
         [[t*.038,1.17,.084],[t*.095,1.129,.108]]]);
-      oval(velvet,.041*t,1.093,.151,.047,.027,.016,0,0,.219*t);
-      oval('#ad4653',.046*t,1.098,.164,.029,.006,.004,0,0,.19*t);
+      // Pinch the centre of each wing into the velvet knot.
+      patch(velvet,[[[t*.012,1.08,.157],[t*.073,1.061,.148],[t*.082,1.065,.14]],
+        [[t*.013,1.094,.167],[t*.061,1.096,.166],[t*.083,1.095,.148]],
+        [[t*.012,1.108,.157],[t*.076,1.129,.152],[t*.082,1.124,.142]]]);
+      arc('#af4559',.003,[[t*.019,1.097,.167],[t*.049,1.105,.166],[t*.074,1.117,.156]],6,4);
       arc(lapel,.008,[[t*.088,.752,.117],[t*.134,.748,.092],[t*.153,.753,.069]],5,5);
     }
     dot('#972f41',0,1.093,.169,.022,.023,.017);
@@ -1496,8 +1507,9 @@ async function buildWedding(B,checkpoint) {
     hGroom.pivot.rotation.set(side?.112:.019*sway,(side?-.367:.076)+.025*sway,side?.094:.086+.018*tilt);
     hBride.pivot.position.y=brideHead+.005*sin(2.164*t);
     hGroom.pivot.position.y=groomHead+.005*sin(1.903*t);
-    hBride.eyes.scale.y=1-.938*pow(Math.max(0,cos(1.71*t+2.638)),129);
-    hGroom.eyes.scale.y=1-.945*pow(Math.max(0,cos(1.92*t+1.716)),132);
+    const posing=typeof mode!=='undefined'&&(mode?.kind==='wed'||mode?.kind==='camera');
+    hBride.eyes.scale.y=posing?1:1-.938*pow(Math.max(0,cos(1.71*t+2.638)),129);
+    hGroom.eyes.scale.y=posing?1:1-.945*pow(Math.max(0,cos(1.92*t+1.716)),132);
     veil.rotation.z=.017*sway;veil.rotation.x=.018*tilt;
     veil.position.x=.024*tilt;veil.position.y=1.515+.006*sway;
     const b0=shoulder(bride,-1,1.006,.165),b1=shoulder(bride,1,1.006,.165);

@@ -3,10 +3,13 @@
 let creator=null,studio=null;
 function portraitStudio(){
  const s=new T.Scene(),cam=new T.PerspectiveCamera(40,1,.05,15);
- const model=buildAvatars(B,null,true),hemiLight=new T.HemisphereLight(0xfff7ed,0xd8dcec,2.21);
- const key=new T.DirectionalLight(0xfff5df,2.12),edge=new T.DirectionalLight(0xfaffff,2.57);
- key.position.set(-3,6,4);edge.position.set(2,4,-5);
- s.add(model.root,key,edge,hemiLight);
+ // Keep a cool outline on dark hair and a soft bounce under the chin.
+ // A lower overhead contribution preserves the seams of ivory outfits.
+ const model=buildAvatars(B,null,true),hemiLight=new T.HemisphereLight(0xfff7ef,0xf2dbdc,1.59);
+ const key=new T.DirectionalLight(0xfff2e4,1.67),edge=new T.DirectionalLight(0xdceaff,2.19);
+ const fill=new T.DirectionalLight(0xe4f1ff,.67);
+ key.position.set(-4,4,5);edge.position.set(3,3,-5);fill.position.set(4,.2,5);
+ s.add(model.root,key,edge,fill,hemiLight);
  const stage=new T.Mesh(new T.CylinderGeometry(.536,.548,.046,64),new T.MeshStandardMaterial({color:0xe0d7be,roughness:.72}));
  stage.position.y=-.025;s.add(stage);
  const ring=new T.Mesh(new T.TorusGeometry(.516,.009,8,90),new T.MeshStandardMaterial({color:0xddaf65,metalness:.66,roughness:.3}));
@@ -76,7 +79,7 @@ function studentPortrait(p){
   r.setPixelRatio(1);r.setSize(240,288,false);
   cam.clearViewOffset();cam.aspect=5/6;cam.updateProjectionMatrix();
   // Keep the card framed on the eyes without clipping a bun or headband.
-  cam.position.set(0,1.478*scale,1.014*scale);cam.lookAt(0,1.409*scale,0);
+  cam.position.set(0,1.513*scale,.848*scale);cam.lookAt(0,1.465*scale,0);
   model.update([{id:'self',x:0,y:0,z:0,yaw:.036,color,extra,look,action:'idle'}],.84,.016);
   r.render(s,cam);
   const src=r.domElement.toDataURL('image/png');
@@ -118,8 +121,8 @@ function drawCreatorFrame(dt){
  // continues to the frame edge, including the strip behind the controls.
  const crop=max(1,h-studio.margin*(1-up)),aspect=w/crop;
  cam.setViewOffset(w,crop,0,0,w,h);
- cam.position.set(0,mix(1.11,1.448*scale,up),mix(3.32*max(1,.527/aspect),1.208*scale*max(1,.76/aspect),up));
- cam.lookAt(0,mix(.921,1.343*scale,up),0);
+ cam.position.set(0,mix(1.11,1.507*scale,up),mix(3.32*max(1,.527/aspect),.956*scale*max(1,.64/aspect),up));
+ cam.lookAt(0,mix(.921,1.435*scale,up),0);
  studio.t+=dt;
  const t=studio.t,opts=creator;
  model.update([{id:'self',x:0,y:0,z:0,yaw:opts.turn+(still?0:.094*sin(t*.72)),color:opts.color,extra:opts.extra,look:opts.look,
