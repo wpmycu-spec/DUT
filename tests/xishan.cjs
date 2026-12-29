@@ -393,6 +393,21 @@ console.log('主坡双向 24 次，支路、石阶和蘑菇亭双向实走完成
   const door=food.find(p=>p.level===2);
   assert(door&&food.length===4&&food.filter(p=>p.level===1).length===3);
   const high=floorAt(door.x,door.z);
+  // Keep the meeting point and both flanks of the landing clear. Two
+  // classmates can stand together while the centre door stays accessible.
+  const [dx,dz]=ramp.pt(0,2.16);
+  assert(Math.hypot(dx-door.x,dz-door.z)<.001,'五史堂正门交互点偏移');
+  for(const side of [-1,1]){
+    for(const x of [1.72,2.66]){
+      for(const z of [1.52,2.16,2.96]){
+        const [u,v]=ramp.pt(side*x,z);
+        assert(passable(u,v,.39,high)&&Math.abs(floorAt(u,v)-high)<.01,
+          '五史堂门前并肩等候区受阻 '+[x*side,z]);
+      }
+    }
+  }
+  for(const z of [1.52,3.6,6.1])both([ramp.pt(-2.96,z),ramp.pt(2.96,z)]);
+  both([ramp.pt(0,6.1),[door.x,door.z]]);
   for(const p of food){
     const dy=high-floorAt(p.x,p.z);
     assert(passable(p.x,p.z,.33)&&(p.level===2?dy===0:dy>3.85&&dy<4.15),
