@@ -269,7 +269,7 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
     // its strand. Skin and hair still share a single draw with the outfit.
     const finish=near&&['body','bike','blueBike','yellowBike','handlebar'].includes(name)?[]:null;
     const cuffs=name==='handlebar'?[]:null;
-    let sockets,summerPleats,flex;
+    let sockets,summerPleats,flex,wrists;
     let partID=0;
     function point(k,x,y,z,tone){
       if(finish)finish.push(tone===skin?1:partID===3&&tone!==hairTone?0:partID,0);
@@ -1834,6 +1834,7 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
       for(const row of lower)row[0]*=fit[tip];
       for(const row of upper)row[0]=length+row[0]*fit[leg?a.thigh:a.upper];
       loft(mid,skin,[...lower,...centre,...upper],n,.966,true,!leg);
+      if(!leg)(wrists??=[]).push([first,n,0]);
       const start=first+lower.length*n,end=start+centre.length*n;
       const split=start+(centre.length>>1)*n;
       K.fill(tip,first,split);K.fill(root,split);
@@ -2674,7 +2675,10 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
         }
         // Round the heel of the hand so the wrist can turn back on the
         // forearm for a photograph without leaving a pointed cap exposed.
-        if(!tee)limbShape(a.lower,skin,[[-.247,.021,.022],[-.222,.029,.03],[-.189,.031,.033]]);
+        if(!tee){
+          if(near)(wrists??=[]).push([P.length/3,10,0]);
+          limbShape(a.lower,skin,[[-.247,.021,.022],[-.222,.029,.03],[-.189,.031,.033]]);
+        }
         if(near){
           // Carry each knuckle across the palm and split the last ring into
           // four closed loops. Adjacent fingers still share the web edge.
@@ -2693,8 +2697,9 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
             for(let j=0;j<ring.length;j++)I.push(ring[j],tip,ring[(j+1)%ring.length]);
           };
           const edges=[.041,.021,.0005,-.019,-.0365];
-          const wrist=vertex(0,.034,.001,.16);
-          const pad=[[.021,.016,.018,0],[.004,.0215,.03,.09],
+          const wrist=vertex(0,.034,.001,.04);
+          wrists.push([wrist+1,13,s]);
+          const pad=[[.019,.018,.022,0],[.004,.0215,.028,.09],
             [-.017,.0215,.039,.52],[-.04,.0155,.041,1]];
           let palm,thumb;
           for(let row=0;row<pad.length;row++){
@@ -2708,7 +2713,7 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
               const width=lerp(w*sin(arc),w*(1-.31*notch-.23*u**6),t);
               const cup=.001+.008*t-.001*u*u;
               const x=(i<13?width:-width)+s*cup;
-              const shade=t*(.32*notch+.11*u*u)+(s*x<0?.13:0);
+              const shade=t*(.32*notch+.11*u*u)+(s*x<0?.13*smooth(t*1.8):0);
               ring.push(vertex(x,y+t*(.004*u+.0045*u*u)-.008*base,z,shade));
             }
             if(!palm)cap(ring.slice().reverse(),wrist);
@@ -3535,6 +3540,15 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
     g.setAttribute('skinIndex',new T.BufferAttribute(joints,4));
     g.setAttribute('skinWeight',new T.BufferAttribute(weights,4,true));
     yield;surfaceNormals(g,reduced);
+    // The forearm and palm turn independently. Give both overlapping
+    // rings radial normals to soften the lighting across their end caps.
+    if(wrists)for(const [start,count,side] of wrists){
+      const n=g.attributes.normal;
+      for(let i=start;i<start+count;i++){
+        normal.set(P[3*i]-side*.0005,0,P[3*i+2]-(side?.002:0)).normalize();
+        n.setXYZ(i,normal.x,normal.y,normal.z);
+      }
+    }
     if(flex){
       const ramp=[29,103,188,255,188,103,29];
       for(const {start,mid,n} of flex){
