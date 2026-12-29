@@ -2124,8 +2124,9 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
             [-.147,.085,.086,-.004],[-.083,.085,.089,-.005,-s*.004],[.031,.077,.077,-.003,-s*.004]];
           limbShape(a.thigh,pants,shorts);
           if(near)crease(a.thigh,letters,shorts,s);
-          limbShape(a.shin,cream,[[-.267,.036,.042],...(mid?[[-.196,.041,.045,-.004]]:[]),[-.181,.046,.048,-.005],
-            [-.179,.046,.048,-.005,0,cloth],[-.173,.047,.049,-.005,0,cloth],[-.172,.047,.049,-.005],
+          limbShape(a.shin,near?0xf2fcfe:cream,[[-.267,.036,.042,0,0,near?0xc2cede:cream],
+            ...(mid?[[-.196,.041,.045,-.004]]:[]),[-.181,.046,.048,-.005],
+            [-.179,.046,.048,-.005,0,near?cuff:cloth],[-.173,.047,.049,-.005,0,cloth],[-.172,.047,.049,-.005],
             [-.166,.047,.05,-.005],[-.165,.043,.046,-.005,0,skin],[-.087,.056,.062,-.009,s*.003,skin],
             [-.014,.05,.052,0,0,skin],[.014,.045,.046,0,0,skin],[.034,.022,.022,0,0,skin]]);
         }else{
@@ -2137,10 +2138,11 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
             [-.128,.078,.087,-.007,s*.003],[-.059,.081,.085,-.006,-s*.006],[.023,.074,.077,-.004,-s*.009]];
           limbShape(a.thigh,twill,thigh);
           const hemY=summer?-.197:rolled?-.215:puff?-.226:-.237;
-          const sock=formal?0x1b2030:cream,fold=summer?0x8298b4:rolled?0x516b88:puff?0x19273d:twill;
+          const sock=formal?0x1b2030:near?0xf0fcff:cream,fold=summer?0x8298b4:rolled?0x516b88:puff?0x19273d:twill;
           const w=puff?.047:formal?.059:.054;
           const bottom=mid&&!reduced&&!bridal?[
-            [-.267,.037,.041,0,0,sock],[hemY,.041,.045,-.001,0,sock],[hemY,w-.005,w,-.001,0,fold],
+            [-.267,.037,.041,0,0,near&&!formal?0xc1cddd:sock],
+            [hemY,.041,.045,-.001,0,sock],[hemY,w-.005,w,-.001,0,fold],
             [hemY+.003,w+.001,w+.006,-.001,0,fold],[hemY+.017,w+.002,w+.007,-.002,0,fold],
             [hemY+.019,w,w+.005,-.002,0,twill],[hemY+.021,w-.003,w+.002,-.002]
           ]:[[-.267,.038,.044],[hemY,w,w+.005]];
@@ -2180,54 +2182,89 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
         if(mid&&sneaker)bar(k,cuff,[-.031,.003,-.073],[.031,.003,-.073],.011,4);
         return;
       }
-      const start=P.length,trim=sneaker?cuff:leather?0x302735:0xe9c396;
-      loft(k,upper,[[-.082,.071,.117,.034,0,welt],[-.064,.069,.115,.034,0,welt],[-.061,.067,.114,.034],
+      const start=P.length,runner=outfit===7,winter=outfit===2,lab=outfit===6;
+      const leatherTone=graduate?0x573c40:0x333849;
+      const body=leather?leatherTone:bridal?0xfff6ee:winter?0xc3d0e1:0xfafcff;
+      const band=leather?0x24202d:bridal?0xebc699:lab?0x899fb4:winter?0x36435c:cuff;
+      const lining=leather?0x14131c:bridal?0xd8b89c:0x354257;
+      const shadow=leather?0x211e2b:bridal?0xecd5be:winter?0x657c96:0xd0d9e5;
+      loft(k,body,[[-.082,.071,.117,.034,0,welt],[-.064,.069,.115,.034,0,welt],[-.061,.067,.114,.034,0,shadow],
         [-.043,.067,.113,.033],[-.031,.061,.102,.024],[-.017,.057,.089,.013],[.006,.054,.073,-.002],
-        [.017,.052,.065,-.006,0,trim],[.022,.047,.057,-.006,0,trim],[.017,.028,.031,0,0,trim]],n,.77,false);
-      // Follow the instep, including its changing width and slope. Each
-      // column spans two heights on the upper's twelve-sided rings.
-      function panel(tone,columns,lift=.001){
-        const first=P.length/3;
-        for(const [u,low,high] of columns){
-          const i=Math.floor(u),t=u-i;
-          for(const v of [low,high]){
-            const j=Math.floor(v),r=v-j,stride=n*3,b=start+j*stride;
+        [.017,.052,.065,-.006,0,band],[.022,.047,.057,-.006,0,band],[.017,.028,.031,0,0,lining]],n,.77,false);
+      // Sample the same diagonal as the instep on both edges of each
+      // overlay. The two edges can taper independently around the shoe.
+      function panel(tone,columns,lift=.001,top=tone){
+        const first=P.length/3,stride=n*3;
+        for(const [u,low,high,tip=u] of columns){
+          for(let side=0;side<2;side++){
+            const x0=side?tip:u,y0=side?high:low;
+            const i=Math.floor(x0),t=x0-i,j=Math.floor(y0),r=y0-j,b=start+j*stride;
             const p=b+3*((n+i)%n),q=b+3*((n+i+1)%n);
             function at(d){
-              // Sample the same diagonal as loft, even around the toe.
               return t+r<=1?P[p+d]*(1-t-r)+P[q+d]*t+P[p+stride+d]*r:
                 P[q+stride+d]*(t+r-1)+P[q+d]*(1-r)+P[p+stride+d]*(1-t);
             }
             const x=at(0),z=at(2);
-            point(k,x*(1+lift*15),at(1)+lift,z+(z-.026)*lift*10,tone);
+            point(k,x*(1+lift*15),at(1)+lift,z+(z-.026)*lift*10,side?top:tone);
           }
           const f=P.length/3-4;
           if(f>=first)I.push(f,f+2,f+1,f+2,f+3,f+1);
         }
       }
       if(bridal){
-        panel(bronze,[[-2,3,3.39],[-1.5,4.24,4.58],[-1,4.96,5.3],[0,5.22,5.57],
-          [1,4.96,5.3],[1.5,4.24,4.58],[2,3,3.39]]);
-        orb(k,cream,0,-.005,.092,.014,.012,.013,0,0,0,8,4);
+        // Fold the same satin as the sash towards a small gold clasp.
+        panel(0xd9a464,[[-2,3.2,3.4],[-1.5,4.17,4.43],[-1,4.86,5.16],[0,5.02,5.37],
+          [1,4.86,5.16],[1.5,4.17,4.43],[2,3.2,3.4]],.0014,0xffdfaa);
+        const bow=[[-1,4.86,5.2],[-.82,4.68,5.19],[0,5.04,5.2],[.82,4.68,5.19],[1,4.86,5.2]];
+        panel(cuff,bow,.0027,highlight);
+        panel(highlight,bow.map(([u,low,fold])=>[u,fold,2*fold-low]),.0027,cloth);
+        stamp(k,bead,0,-.009,.101,.0095,.009,.01,bronze,.315,.28,.32);
         return;
       }
-      if(sneaker){
-        for(let j=4;j<7;j++)panel(cloth,[[4.6,j,j+1],[5,j,j+1],[6,j,j+1],[7,j,j+1],[7.4,j,j+1]]);
-        panel(sole,[[5.3,5.1,5.39],[6,5.1,5.39],[6.7,5.1,5.39]],.002);
-        const accent=[[1.91,2.31,3],[2,2.28,3.1],[2.33,2.5,3.31],[2.66,2.77,3.77],
-          [3,3,4.22],[3.5,3.78,5.54],[4,5,6.7]];
-        panel(cloth,accent,.0018);
-        panel(cloth,accent.map(([u,a,b])=>[-u,a,b]).reverse(),.0018);
+      // Turn each strip up over the ridge at the centre of the tongue.
+      function lace(width,y,h,slope=0){
+        return [[-width,y-slope,y+h-slope],[0,y+.18,y+h+.18],[width,y+slope,y+h+slope]];
       }
-      panel(leather?0x302334:0xe0d6ce,[[-1.86,2.74,2.89],[-1.71,3,3.15],[-1.42,3.45,3.6],
-        [-1,3.81,4],[0,3.96,4.15],[1,3.81,4],[1.42,3.45,3.6],[1.71,3,3.15],[1.86,2.74,2.89]],.0015);
-      for(let i=0;i<3;i++)for(const sign of [-1,1]){
-        const v=4.49+i*.74,tape=[];
-        for(let j=-2;j<=2;j++){
-          const y=v+sign*j*.144;
-          tape.push([j*.475,y,y+.197]);
+      if(leather){
+        // Light rolls across a polished toe, ending at the cap seam.
+        for(let i=-2;i<=2;i++)glaze(body,0xe0e4ff,i===-1?.053:i===0?.037:.008,1,start+3*(4*n+(n+i)%n));
+        panel(shadow,[[-2,2.6,2.72],[-1.5,3.03,3.16],[-1,3.6,3.74],[0,3.78,3.92],
+          [1,3.6,3.74],[1.5,3.03,3.16],[2,2.6,2.72]],.0015);
+        if(graduate){
+          panel(0x32232a,[[-2,3,3.59],[-1.5,4,4.58],[-1,4.81,5.43],[0,5.02,5.62],
+            [1,4.81,5.43],[1.5,4,4.58],[2,3,3.59]],.0017,0x613d42);
+          panel(0xbe8647,[[-.62,5.07,5.29],[0,5.18,5.4],[.62,5.07,5.29]],.0029,0xffdf95);
+        }else{
+          for(let i=0;i<4;i++)panel(0x121323,lace(.78,4.42+i*.49,.14),.0017);
         }
-        panel(leather?0x241c27:0xc8bcb2,tape,sign>0?.0024:.0014);
+        return;
+      }
+      const casual=lab||outfit===1,stripe=lab?0x93adbf:cloth;
+      const tongue=winter?0x587399:runner?0x55647e:lab?0xacc4d3:0xaeaec0;
+      // Let the quarter sweep up into a coloured heel counter. The
+      // reflective chevron stays visible from the walking camera.
+      const edge=runner?2.77:winter?3.1:3.47;
+      const curve=casual?[[3.32,4.65,5.03],[3.55,4.39,5.69],[4,4.05,6.21],[5,3.71,6.49],[6,3.41,6.36]]:
+        [[1.79,2.52,2.65],[2,2.59,3],[2.5,2.76,3.38],[3,3,runner?4.44:4.04],
+          [3.5,3.22,runner?4.89:5.18],[4,edge,5.94],[5,edge,6.49],[6,edge-.2,6.36]];
+      panel(lab?0x627f97:cuff,[...curve,...curve.slice(0,-1).reverse().map(([u,a,b])=>[n-u,a,b])],.0021,stripe);
+      panel(sole,[[5.38,5.09,5.42],[6,4.78,5.15],[6.62,5.09,5.42]],.0035);
+      const toeSeam=winter?0x94a5b9:runner?0xa0aec0:0xc9d1da;
+      panel(toeSeam,[[-1.91,2.57,2.68],[-1.52,2.99,3.15],[-1,3.38,3.54],[0,3.71,3.87],
+        [1,3.38,3.54],[1.52,2.99,3.15],[1.91,2.57,2.68]],.0014);
+      // Taper the tongue where it disappears under the collar.
+      panel(tongue,[[-.82,3.99,5,-1],[0,4.14,5],[.82,3.99,5,1]],.0007);
+      panel(tongue,[[-1,5,6],[0,5,6],[1,5,6]],.0007);
+      panel(tongue,[[-1,6,6.79,-.87],[0,6,7],[1,6,6.79,.87]],.0007,band);
+      if(casual){
+        for(let i=0;i<4;i++)panel(0xc9d8eb,lace(.86,4.29+i*.64,.26),.0018,0xffffff);
+      }else{
+        panel(0xd2ddef,lace(.82,4.23,.25),.0017,0xffffff);
+        for(let i=0;i<2;i++){
+          const y=4.71+i*.96;
+          panel(0xb7c5df,lace(.82,y,.246,-.48),.0018,0xffffff);
+          panel(0xe1eaf7,lace(.82,y,.246,.48),.0027,0xffffff);
+        }
       }
     }
 
