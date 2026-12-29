@@ -546,6 +546,9 @@ function* assembleShuyang(B){
   blade(62.82,10.589,'书阳路','SHUYANG ROAD','汇英路','HUIYING ROAD');
   blade(143.34,-10.232,'书阳路','SHUYANG ROAD','育才路','YUCAI ROAD');
   blade(400.91,-10.131,'书阳路','SHUYANG ROAD');
+  // Same post position as the original East Gate marker. Align WEST
+  // and EAST to the terminal segment of 31159412, not to the gate face.
+  B.continuous(()=>blade(439.817,16.857,'书阳路','SHUYANG ROAD'));
   yield 0.41;
   // Square blue pedestrian signs on the approach side of zebra crossings.
   function crossingSign(x,dir) {
