@@ -484,12 +484,13 @@ const mirrorWindow=(()=>{
   }
   return j
  }
- return function(target,lens,transform,level,surfaces){
+ return function(target,lens,transform,level,surfaces,streaks){
   const m=transform.elements,W=target.width,H=target.height;
   // Include a ripple even if its undistorted UV falls outside the map.
-  // Ray offsets are bounded by (.019,.038). Include the light streaks
-  // (.0018 * abs(waves.x), .006 + .016 * abs(ripple.b)) in heavy rain.
-  const ex=.027,ey=.069;
+  // The shader clamps the ray offsets. Only lit water can sample the
+  // two additional streaks: allow .008 in X even during heavy rain and
+  // .006 + .016 * .5 in Y (ripple.b comes from a centred UNORM texel).
+  const ex=streaks?.027:.019,ey=streaks?.052:.038;
   let left=1,right=-1,bottom=1,top=-1;
   for(const s of surfaces){
    if(abs(s.y-level)>.201)continue;
@@ -527,6 +528,7 @@ const mirrorWindow=(()=>{
  }
 })();
 const mirrorDirection=V3(),mirrorUp=V3();
+let mirrorStreaks=false;
 function aimMirror(eye,level,align=false){
  const p=eye.position,previous=mirrorCam.projectionMatrix.elements;
  const lastX=previous[8],lastY=previous[9];
@@ -579,7 +581,10 @@ function updateReflections(force=false){
  const age=elapsed-mirrorTime;
  const continuous=!force&&age>=0&&reflectionLevel===level&&mirrorBuffer?.width===mw&&
   mirrorCam.aspect===camera.aspect;
- if(continuous&&age+1e-5<interval)return;
+ // A preset or time change can enable lamp streaks between captures.
+ // Never read the wider offsets from a previous, daylight-only window.
+ const streaks=(season===3||quality===2)&&night>.0099;
+ if(continuous&&age+1e-5<interval&&(!streaks||mirrorStreaks))return;
  // Beyond 12 cm, parallax can exceed the correction. A zoom or pause
  // also starts a fresh grid without changing the mirror refresh rate.
  const q=mirrorCam.position;
@@ -590,7 +595,8 @@ function updateReflections(force=false){
  else if(mirrorBuffer.width!==mw)mirrorBuffer.setSize(mw,mh);
  aimMirror(camera,level,align);
  uniforms.uMirrorMatrix.value.multiplyMatrices(mirrorCam.projectionMatrix,mirrorCam.matrixWorldInverse);
- const scope=mirrorWindow(mirrorBuffer,mirrorCam.projectionMatrix,uniforms.uMirrorMatrix.value,level,ponds);
+ const scope=mirrorWindow(mirrorBuffer,mirrorCam.projectionMatrix,uniforms.uMirrorMatrix.value,level,ponds,streaks);
+ mirrorStreaks=streaks;
  streams.visible=false;setU('uReflection',1);setU('uClip',level-.04);
  let vis=floating.visible;floating.visible=false;
  fitVisibleFrame(p,true);sky.position.copy(mirrorCam.position);
