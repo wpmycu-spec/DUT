@@ -46,6 +46,7 @@ JOBS = {
         "network_https.py", "showcase_browser.py", "social_browser.py", "offline_browser.py",
     ],
     "render": [
+        "lighting_browser.py", "sky_light.py", "porch_light.py", "window_light.py", "lake_light.py",
         "lens_browser.py", "road_material.py", "hd10_west.py", "render_stability.py --webgl", "render_stability.py --webgl --desktop",
         "shelter_weather.py", "winter_browser.py --webgl", "stability_browser.py --webgl", "session_browser.py --webgl", "day_browser.py --webgl", "arrival_browser.py --full --captures review/follow",
         "endurance_browser.py --webgl --touch --cycles 3",

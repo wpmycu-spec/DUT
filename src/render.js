@@ -208,7 +208,13 @@ function buildWater(){
   if(abs(uShore.x-p.y)>.21||slope>.64)return base;
   float azimuth=atan(ray.z,ray.x)*.159154943+chop*.0013;
   vec2 uv=vec2(azimuth,clamp(.625*sqrt(slope),.00391,.49609));
-  vec4 band=mix(texture2D(uMirrorMap,uv),texture2D(uMirrorMap,uv+vec2(0.,.5)),uShore.y);
+  // Between bank updates every pixel uses just one of the two profiles.
+  // The blend is uniform for the entire draw and lasts only 0.2 seconds.
+  vec4 band;
+  if(uShore.y<=0.||uShore.y>=1.)
+   band=texture2D(uMirrorMap,uv+vec2(0.,.5*uShore.y));
+  else band=mix(texture2D(uMirrorMap,uv),texture2D(uMirrorMap,uv+vec2(0.,.5)),uShore.y);
+  if(band.a==0.)return base;
   vec3 masonry=mix(vec3(.525,.531,.503),vec3(.567,.293,.224),smoothstep(.45,.63,band.b));
   vec3 leaves=leafPalette(vec3(.251,.389,.158),.46);
   vec3 tone=mix(masonry,leaves,band.g)*(.38+1.03*band.r+.111*chop);
@@ -411,43 +417,49 @@ const lowWaterline=(()=>{
  const columns=256,rows=64,page=columns*rows*4;
  const state=reg('uShore',V3(-1e4,0,0)).value;
  let texture=null,px=0,py=0,pz=0,level=-1e4,side=0,changed=-1e3;
+ // Build the two material ramps in RGBA byte order on first use. Copy
+ // whole texels through a native view without assuming host endianness.
+ let tones,dx,dz;
+ function bearings(width,height){
+  dx=new Float64Array(columns);dz=new Float64Array(columns);
+  tones=new Uint32Array(513);
+  const rgba=new Uint8Array(tones.buffer);
+  rgba.set([98,0,0,238]);
+  for(let i=0;i<columns;i++){
+   const a=(i+.5)*TAU/columns;
+   dx[i]=cos(a)*width/2560;dz[i]=-sin(a)*height/2200;
+   rgba.set([135+i%37,0,i,238],4*(i+1));
+   rgba.set([119+i/7*2,255,0,213],4*(i+257))
+  }
+ }
  function paint(p,y,out,offset){
   const {data,width,height}=uniforms.uOcc.value.image;
+  if(!tones)bearings(width,height);
   const x0=(p.x+1500)*width/2560,z0=(840-p.z)*height/2200;
   const heightAbove=max(.16,p.y-y);
-  out.fill(0,offset,offset+page);
-  // A ray leaves the mirrored eye, crosses the water at slope h/d and
-  // continues towards the far bank. Ignore everything below that slope,
-  // especially the near bank between the camera and the water.
+  const band=new Uint32Array(out.buffer,out.byteOffset+offset,columns*rows);
+  band.fill(0);
+  // March the whole horizon at one range before moving closer. The
+  // water intersection is common to all 256 bearings. Once it leaves
+  // the last row, no nearer point can contribute from this eye height.
   const k=rows*rows/.64;
-  for(let i=0;i<columns;i++){
-   const a=(i+.5)*TAU/columns,dx=cos(a)*width/2560,dz=-sin(a)*height/2200;
-   const column=offset+4*i;
-   // The full span is about 260 metres. Paint far to near, with openings
-   // under the crowns. The red and blue channels encode facade brightness
-   // and terracotta, the green channel records the canopy.
-   for(let d=262;d>5;d-=d>125?4.19:2.48){
-    const x=floor(x0+d*dx),z=floor(z0+d*dz);
+  for(let d=262;d>5;d-=d>125?4.19:2.48){
+   const scale=k/d,first=round(sqrt(heightAbove*scale));
+   if(first>=rows)break;
+   for(let i=0;i<columns;i++){
+    const x=floor(x0+d*dx[i]),z=floor(z0+d*dz[i]);
     if(x<0||x>=width||z<0||z>=height)continue;
     const index=4*(z*width+x),base=(data[index+3]-64)/3-y;
-    const tree=data[index+1]/7,roof=data[index]>5?data[index]/2.7:0;
+    const crown=data[index+1],tree=crown/7,roof=data[index]>5?data[index]/2.7:0;
     if(base<.38&&!tree&&!roof)continue;
-    const scale=k/d,first=round(sqrt(heightAbove*scale));
-    if(first>=rows)continue;
-    const hue=roof?data[index+2]:0;
-    const ground=round(sqrt((heightAbove+max(0,base))*scale));
     const top=min(rows,round(sqrt((heightAbove+max(0,base+max(roof,tree)))*scale)));
-    const branch=tree?round(sqrt((heightAbove+max(0,base+tree*.28))*scale)):rows;
-    const brightness=roof?135+(hue%37):98;
-    let b=column+first*columns*4;
-    for(let j=first;j<top;j++,b+=columns*4){
-     const leaves=j>=branch;
-     if(!leaves&&j>=ground&&!roof)continue;
-     out[b]=leaves?119+tree*2:brightness;
-     out[b+1]=leaves?255:0;
-     out[b+2]=leaves?0:hue;
-     out[b+3]=leaves?213:238;
-    }
+    if(top<=first)continue;
+    // Keep the gap under an elevated crown unless a wall fills it.
+    const branch=tree?min(top,round(sqrt((heightAbove+max(0,base+tree*.28))*scale))):top;
+    const ground=roof?branch:min(branch,round(sqrt((heightAbove+max(0,base))*scale)));
+    const solid=tones[roof?data[index+2]+1:0],leaf=tones[crown+257];
+    for(let j=first;j<ground;j++)band[j*columns+i]=solid;
+    for(let j=branch;j<top;j++)band[j*columns+i]=leaf
    }
   }
  }
