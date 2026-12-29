@@ -368,9 +368,13 @@ function routeUpdate(){
  }
  const L=r.outline;
  let d=hypot(t.x-p.x,t.z-p.z),aim=t;
+ const gateTip=t.gateStory&&!p.fly&&d<11?
+  (p.bike?'先下车，':'')+(t.cat!=null?'选「看看」，再摸摸它':'和西南门保安聊聊'):'';
  const sees=(a,h)=>abs(canWalkSegment(p.x,p.z,p.floor,a.x,a.z,.301,.098)-h)<.16;
  if(!p.fly&&d<(t.reach??(t.cat!=null?2.92:5.3))&&sees(t,routeFloor(t))){
-  clearRoute();if(!t.tour)toast('到了，'+t.name,'flag');
+  clearRoute();
+  if(gateTip)toast('到了，'+gateTip+'。','flag',4300);
+  else if(!t.tour)toast('到了，'+t.name,'flag');
   if(stop(t.id))visitStop(t.id);else if(t.cat!=null)cats?.focus(t.cat);
   if(t.tour)toursUI.reached(t.tour);
   return;
@@ -404,7 +408,7 @@ function routeUpdate(){
  }
  r.aim=aim;r.d=d;r.angle=atan2(aim.x-p.x,p.z-aim.z)-p.yaw;
  if(!el.querySelector('i'))el.innerHTML='<i>'+ico('up',21)+'</i><span></span><b></b>';
- const turn=t.day?modulesUI.day.turnHint(r):'';
+ const turn=t.day?modulesUI.day.turnHint(r):gateTip;
  let sub=el.querySelector('.day-turn');
  if(turn){
   if(!sub){sub=document.createElement('small');sub.className='day-turn';el.append(sub)}
@@ -423,6 +427,12 @@ function routeView(){
  openPage('map')
 }
 function mapObjects(){
+ // The guard's talking spot is separate from the gate's photo stop.
+ // Keep it selectable only while guiding, without adding a new stamp.
+ const t=route?.target;
+ if(t?.id==='gate-guard'&&(mapState.group==='全部'||mapState.group==='地标')){
+  return [...STOPS,{...t,group:'地标',alias:'门卫 问路',desc:'在西南门岗亭前下车，和保安聊聊西山怎么走。'}]
+ }
  return mapState.group==='猫咪'?catSpots.map((c,i)=>({...c,cat:i,id:'cat'+i,group:'猫咪',alias:catKinds[c.kind]+' '+c.name+' '+stop(c.place).name,name:profile.catNames[i]||c.name,desc:catKinds[c.kind]+' · '+cats.temper(i)+'　常在'+stop(c.place).name+'附近。'+(profile.pets.includes(i)?c.story:'蹲下来和它打声招呼。')})):STOPS
 }
 function mapped(id){return mapObjects().find(d=>d.id===id)}
@@ -459,7 +469,7 @@ function paintPlaceList(){
  const s=mapped(m.chosen);
  if(s)dom('selection').innerHTML=`<div class="spread"><h3>${esc(s.name)}</h3><small>${meters(hypot(s.x-p.x,s.z-p.z))}</small>
   <button data-act="placeInfo" aria-expanded="false" aria-controls="placeDescription" aria-label="展开地点介绍">${ico('right',17)}</button></div><p id="placeDescription">${esc(s.desc)}</p>
-  <div class="row wrap">${btn('teleport','前往','pin','primary small',s.id)}
+  <div class="row wrap">${s.gateStory?'':btn('teleport','前往','pin','primary small',s.id)}
   ${route?.target.id===s.id?btn('clearRoute','取消导航','x','minor small'):btn('navigate','指路','route','minor small',s.id)}
   ${doorDest[s.id]?btn('mapDoor','进室内','door','hollow small',s.id):''}${toursUI.mapButton(s.id)}</div>`;
  dom('selection').hidden=!s;
@@ -503,7 +513,10 @@ function mapClick(cmd,val){
  }else if(cmd==='mapDoor'){if(doorDest[val]==='dorm')modulesUI.dorm?.enter();else if(doorDest[val])enterRoom(doorDest[val],val,true)}
  else if(cmd==='teleport'){if(val.startsWith('cat'))warpCat(+val.slice(3));else moveTo(val)}
  else if(cmd==='navigate'){profile.trail='';saveProgress();startRoute(mapped(val))}
- else if(cmd==='clearRoute'){profile.trail='';clearRoute();saveProgress();paintPlaceList();paintMap()}
+ else if(cmd==='clearRoute'){
+  if(m.chosen==='gate-guard')m.chosen='west';
+  profile.trail='';clearRoute();saveProgress();paintPlaceList();paintMap()
+ }
  else if(cmd==='wholeMap'){m.fit=true;paintMap()}
  else if(cmd==='centerMap'){m.fit='here';paintMap()}
  else if(cmd==='zoomIn'||cmd==='zoomOut')zoomPlan(cmd==='zoomIn'?1.52:1/1.52);

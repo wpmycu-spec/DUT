@@ -185,9 +185,11 @@ function startCamera(wed=false,self=false,peer=''){
  if(mode)resetActivity();closePage();modulesUI.album.begin(wed,self,peer)
 }
 function speakGuard(g,line=''){
- if(!line)line=g.gate==='west'?'welcome':g.gate;
+ if(!line){
+  line=g.gate==='west'?(modulesUI.gate?.asking(g)?'xi':'welcome'):g.gate
+ }
  g.hello();collect('moments','guard-'+g.gate);
- if(g.gate==='west')modulesUI.gate?.meet('guard',g.gate);
+ if(g.gate==='west')modulesUI.gate?.meet('guard',g);
  if(mode?.kind!=='guard')startActivity({kind:'guard',g,line});
  else {mode.line=line;drawActivity()}
  if(g.gate==='west')guardVoice(line)
@@ -354,7 +356,7 @@ function fieldControls(m){
  }
  case 'debate':return debateControls();
  case 'guard':{
-  const g=m.g,west=g.gate==='west',follow=gateFollowUp('guard',g.gate);
+  const g=m.g,west=g.gate==='west',follow=gateFollowUp('guard',g);
   return `<div class="field-pane"><small>${nameCardForGate[g.gate]}　/　${g.name}</small><h4>“${guardianLines[m.line]}”</h4>
   <div class="row wrap center">${follow}${west?[['main','主楼怎么走'],['xi','西山远吗'],['case','我的行李'],['kitty','那只小橘']].map(([a,s])=>btn('askGuard',s,'','quiet small',a)).join(''):btn('askWay','帮我指路','route','quiet small',({south:'south',east:'gym',north:'grad'})[g.gate])}
   ${btn('done','谢谢师傅','wave',follow?'quiet small':'gilded small')}</div></div>`

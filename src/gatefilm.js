@@ -84,11 +84,11 @@ function gateFilm(path,stage){
    box(-17,-91,37,22,'#20394455',6)+line('M-12-85h26',ivory)+box(-5,-108,12,7,ivory,1);
  }
  const kitten=shadow(41)+
-  '<g class="gf-tail">'+line('M14-10q33 6 28-22t10-25','#d9692d',10)+line('M46-53q2-5 6-4',ivory,10)+'</g>'+
-  dot(4,-21,24,'#ec8b3f',20)+dot(-5,-19,13,ivory,18)+dot(12,-5,9,ivory,4)+dot(-16,-5,8,ivory,4)+
-  shape('M-34-45l-2-24 16 11Q-9-62 2-58l16-11-3 27q1 18-24 18t-25-21','#e67b2e')+
+  '<g class="gf-tail">'+line('M14-10q33 6 28-22t10-25','#937871',13)+line('M46-53q2-5 6-4',ivory,13)+'</g>'+
+  dot(4,-21,24,'#eedcc4',20)+dot(-5,-19,13,ivory,18)+dot(12,-5,9,ivory,4)+dot(-16,-5,8,ivory,4)+
+  shape('M-34-45l-2-24 16 11Q-9-62 2-58l16-11-3 27 5 7-6-1 3 6q-26 13-54 0l4-7-6 1z','#c1a596')+
   shape('M-33-63l9 7-8 5M13-62l-8 6 8 4','#ffb099')+
-  dot(-11,-36,14,ivory,9)+line('M-17-57l3 5m5-6v6m6-6-2 6','#af4a29',3)+
+  dot(-11,-36,14,ivory,9)+line('M-17-57l3 5m5-6v6m6-6-2 6','#685253',3)+
   line('M-28-43q4-7 9 0m13 0q4-7 9 0M-16-36q2 4 5-1 2 5 5 1',ink)+dot(-11,-38,2,red);
  const cast=end?
   at(320,253,.82,luggage)+at(258,260,.9,friend(ivory,teal),true)+at(382,260,.9,friend(gold,red))+
@@ -98,7 +98,7 @@ function gateFilm(path,stage){
   at(193,217,.59,guard)+at(388,291,1.28,student)+at(319,296,1.29,luggage)+at(490,282,1.06,kitten);
  const leaf=shape('M0 0Q-14-18-22-11l4 6-6 1Q-18 7 0 0',gold);
  const caption=end?'两位新同学一起提着箱子走进西南门。'+(cat?'报到单上并排留着猫爪印和一把小椅子。':'门卫师傅目送两人。'):
-  close?cat?'小橘猫在行李箱旁眯起了眼睛':'门卫师傅抬手指路':'西南门前，拉着行李箱的同学挥了挥报到单';
+  close?cat?'长毛猫在行李箱旁眯起了眼睛':'门卫师傅抬手指路':'西南门前，拉着行李箱的同学挥了挥报到单';
  return `<svg xmlns="http://www.w3.org/2000/svg" class="gate-film" viewBox="0 0 640 320" role="img" aria-label="${caption}" stroke-linecap="round" stroke-linejoin="round">
  <style>
  @keyframes gf-wave{20%,60%{transform:rotate(11deg)}40%,80%{transform:rotate(-5deg)}}
