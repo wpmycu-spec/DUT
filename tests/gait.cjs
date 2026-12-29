@@ -40,7 +40,7 @@ function frame(dt,peer=null){
     const gap=min(...rim.map(pt=>pt.y-deck));
     assert(gap>=-.001&&gap<.33,actor.action+' sole gap '+gap);
     return {rim,down:gap<.004,shoe:b.position.clone(),hand:bone('手'+side).position.clone(),
-      hip:bone('大腿'+side).position.clone(),
+      elbow:bone('小臂'+side).position.clone(),hip:bone('大腿'+side).position.clone(),
       shoulder:bone('衣袖'+side).position.clone().applyMatrix4(bone('衣身').matrix),
       knee:bone('小腿'+side).position.clone(),stretch:bone('大腿'+side).scale.y};
   }
@@ -54,12 +54,22 @@ function cruise(hz,speed,height){
   else pressed.add('KeyW');
   game.sprint(speed>6.4);
   const contacts=[];
+  let wristHeight=-Infinity,armLength;
   let previous,flight=0,counter=0,maxSlide=0,opposed=0,single=0,balanced=0;
   const n=3*hz;
   for(let i=-hz;i<n;i++){
     const current=frame(1/hz);
     if(i>=0){
       const [a,b]=current.feet;
+      // Wrist and elbow both live in chest space. The palm clears the
+      // shirt on the return stroke without stretching the forearm.
+      for(const {elbow,hand} of current.feet){
+        const reach=hand.distanceTo(elbow);
+        armLength??=reach;
+        assert(abs(reach-armLength)<.0001,'forearm stretches during a stride');
+        if(speed>4&&abs(hand.z)<.055)assert(abs(hand.x)>.201,'hand crossed the hem');
+        wristHeight=max(wristHeight,hand.y);
+      }
       if(!a.down&&!b.down)flight++;
       if((b.hand.z-a.hand.z)*(b.shoe.z-a.shoe.z)<0)counter++;
       if((b.shoulder.z-a.shoulder.z)*(b.hip.z-a.hip.z)<0)opposed++;
@@ -80,6 +90,7 @@ function cruise(hz,speed,height){
     previous=current;
   }
   assert(abs(speed-p.speed)<.001,'travel speed changed');
+  if(speed>4)assert(wristHeight>.251,'running wrist never reached the chest');
   assert(counter/n>.66,'arm and opposite leg lost their rhythm');
   assert(opposed/n>.87,'hips and shoulders failed to counter-rotate');
   assert(single>0&&balanced/single>.88,'weight shifted off the supporting foot');

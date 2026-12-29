@@ -6722,9 +6722,9 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
   }
   function closeHand(s,a,A,g){
     const r=s.rig,u=a.s;
-    const run=g?g.jog*g.amount:0;
+    const run=g?g.jog*g.amount*(.905+.064*g.dash):0;
     const hold=A==='cheer'?1.162:A==='photo'?.41:s.fresh?.19:A==='heart'?.23:
-      u<0&&s.strap?.48*s.strap:u>0&&s.raise?-.184*s.raise:.67*run;
+      u<0&&s.strap?.48*s.strap:u>0&&s.raise?-.184*s.raise:run;
     const thumb=max(0,min(1,hold));
     fingerBend(r[a.knuckles],.001*u,-.055,0,0,0,-u*1.13*hold);
     fingerBend(r[a.digits],.002*u,-.088,0,0,0,-u*1.382*hold);
@@ -6847,8 +6847,12 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
     const male=masculineFace(s.design.face),forearm=staff?.268:male?.236:.223;
     const rest=.062+u*(.03*cos(time*1.47-.09)+.03*s.flair)+.013*sin(time*2.06)
       +.088*weight-.064*free;
-    const flex=g?g.amount*(.122+.941*g.jog+.154*g.dash):0;
-    const theta=g?lerp(rest,.128+.138*g.jog+.064*g.dash,g.amount)
+    const curl=g?g.jog*g.amount:0;
+    // The rear hand passes the hip and the leading thumb rises towards
+    // the chest. The elbow folds most at the front of the swing.
+    const flex=g?g.amount*(.122+.941*g.jog+.154*g.dash)+
+      curl*(.208-.132*u*g.drive):0;
+    const theta=g?lerp(rest,.128-.023*g.jog+.064*g.dash,g.amount)
       +u*g.drive*g.power*(.703+.19*g.jog+.053*s.flair):rest;
     // The forearm and wrist trail the shoulder at the two reversals.
     const tip=theta-.231-.178*free-.069*weight-flex+(g?u*g.power*(.445*(g.follow-g.drive)+(.161-.053*g.jog)*g.drive):0);
@@ -6861,15 +6865,21 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
       (padded?.04:outfit===0?.017:outfit===6?.012:0)+(s.design.bag===3?.027:0);
     // A relaxed upper arm hangs close to the ribs. Give the wrist more
     // room than the elbow over flared hems, and less under a heavy sleeve.
-    const elbow=staff?.241:shoulder+.033+room*(satchel?.87:padded?.94:.52)+.006*weight+.004*free;
+    const elbow=staff?.241:shoulder+.033+.017*curl+room*(satchel?.87:padded?.94:.52)+.006*weight+.004*free;
     const upper=staff?.271:sqrt((male?.257:.246)**2-(elbow-shoulder)**2);
-    const y=.384-upper*cos(theta),z=-upper*sin(theta);
+    const y=.384-upper*cos(theta),z=-upper*sin(theta),swing=-sin(tip);
     const tuck=g?g.power*(.029+.012*g.jog-(.025+.019*g.jog)*u*g.drive):0;
-    const x=(staff?.24:male?.209:.197)+room+.009*weight-(room?.008:male?.012:.021)*free-tuck*((satchel||robe)?.21:1);
-    const curl=g?g.jog*g.amount:0;
-    const twist=staff?0:-u*(.537+.19*free+.044*weight+.118*curl+(g ? .12*g.follow*g.power : 0));
-    const bank=staff?0:u*clamp((x-elbow)/forearm,-.213,.085);
-    const pitch=tip+(staff?-.093:.042-.057*curl+.134*free+.044*weight);
+    let x=(staff?.24:male?.209:.197)+room+.009*weight-(room?.008:male?.012:.021)*free-tuck*((satchel||robe)?.21:1);
+    // Trace an arc around the hem. At chest height the hand can cross
+    // in front of the body again, without changing the length of the arm.
+    if(!staff&&g){
+      const across=smooth((.356-abs(z+(forearm+.046)*swing))/.286);
+      const clear=satchel?.308:padded?.263:sundress?.25:outfit===5?.294:robe?.273:outfit===6?.258:.225+.013*curl;
+      x+=max(0,clear-x)*across*g.amount;
+    }
+    const twist=staff?0:-u*(.537+.19*free+.044*weight-.252*curl+(g ? .095*g.follow*g.power : 0));
+    const bank=staff?0:u*clamp((x-elbow)/forearm,-.251,.13);
+    const pitch=tip+(staff?-.093:.042+.012*curl+.134*free+.044*weight);
     if(i&&s.raise){
       // Lift the elbow before the hand. Rotate a constant-length forearm
       // through a forward arc, then sweep it sideways around the elbow.
@@ -6913,7 +6923,8 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
       if(w)palm.scale.set(1+.14*w,1-.2*w,1);
       return;
     }
-    poseArms(s,i,A,x,y-forearm*cos(tip),z-forearm*sin(tip),elbow,y,z,pitch,bank,twist);
+    const radius=staff?forearm:sqrt(forearm*forearm-(x-elbow)**2);
+    poseArms(s,i,A,x,y-radius*cos(tip),z+radius*swing,elbow,y,z,pitch,bank,twist);
     if(g&&!staff&&s.lod){
       const palm=s.rig[limbs[i].palm];
       palm.scale.set(1+.22*curl,1-.26*curl,1);
