@@ -570,7 +570,12 @@ function makeGroundMaterial(winter){
   vec2 local=(g-uPlanCenter)/96.;
   float fine=1.-smoothstep(.335,.475,max(abs(local.x),abs(local.y)));
   vec4 closePlan=texture2D(uLocalPlan,g*vec2(1.,-1.)/96.);
-  vec3 base=mix(texture2D(uSurface,coord).rgb,closePlan.rgb,fine);
+  // At street level most visible paving is entirely within the detailed
+  // plan. Skip the other anisotropic map there. Take derivatives before
+  // branching so the transition and distant markings keep their mip.
+  vec2 du=dFdx(coord),dv=dFdy(coord);
+  vec3 base=closePlan.rgb;
+  if(fine<1.)base=mix(textureGrad(uSurface,coord,du,dv).rgb,base,fine);
   float contact=mix(1.,max(.42,closePlan.a),fine);
   float ao=texture2D(uAO,coord).r;
   vec3 n=normalize(vN);if(n.y<.0)n=-n;

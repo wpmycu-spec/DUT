@@ -1,6 +1,19 @@
 
 const mirrorCam=new T.PerspectiveCamera();
 let mirrorBuffer,mirrorTime=-1,reflectionLevel=-999,streams;
+// On tile GPUs the colour image must survive presentation and photos,
+// but unused depth need not be written back to shared memory. Never
+// discard a partial first frame or the source of the fine lens pass.
+const releaseViewDepth=(()=>{
+ const gl=coarseScreen&&renderer.capabilities.isWebGL2&&renderer.getContext?.();
+ if(!gl?.invalidateFramebuffer)return null;
+ const screen=[gl.DEPTH],reflection=[gl.DEPTH_ATTACHMENT];
+ return mirror=>{
+  if(typeof firstFrame!=='undefined'&&firstFrame.busy)return;
+  if(renderer.getRenderTarget()!==(mirror?mirrorBuffer:null))return;
+  gl.invalidateFramebuffer(gl.FRAMEBUFFER,mirror?reflection:screen)
+ }
+})();
 // The snow preset shows partial ice, not a walkable deck. Paint a small
 // field from the original lake outlines on first use. Its UVs increase
 // southwards, like map Z and the source canvas, so no row flip is needed.
@@ -546,6 +559,7 @@ function updateReflections(force=false){
  fitVisibleFrame(p,true);sky.position.copy(mirrorCam.position);
  try{
   renderer.setRenderTarget(mirrorBuffer);campusSight.draw(mirrorCam,scope);
+  releaseViewDepth?.(true);
   setU('uMirrorMap',mirrorBuffer.texture)
  }finally{
   renderer.setRenderTarget(null);setU('uReflection',0);streams.visible=true;floating.visible=vis
@@ -612,6 +626,7 @@ function actualRender(dt=.016,force=false,opts={}){
  if(!indoor&&updateReflections(force))fitVisibleFrame(p);
  updateMeadow(p);hedgeTips.update(p);
  sky.position.copy(p);campusSight.draw();
+ if(quality<2||!visualOptions.shadows)releaseViewDepth?.(false);
  if(typeof campusLens!=='undefined')campusLens.draw();
  if(typeof firstFrame!=='undefined')firstFrame.submitted()
 }

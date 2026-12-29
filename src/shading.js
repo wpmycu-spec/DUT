@@ -744,12 +744,16 @@ void main(){
  // One of each pair of opposite faces can face a perspective camera.
  // Rotate the positive face by a half-turn about a tangent when the
  // observer is on the other side. The winding and outward normal agree.
- if(dot(m*normal,cameraPosition-instanceMatrix[3].xyz)<0.){
+ // Box normals use one axis. Inverse scaling would multiply the
+ // result by a positive scalar that the later normalize discards.
+ norm=m*normal;
+ if(dot(norm,cameraPosition-instanceMatrix[3].xyz)<0.){
   p.xyz*=2.*normal.zxy-1.;
-  norm=-normal;
+  norm=-norm;
  }
- #endif
+ #else
  norm=m*(norm/max(vec3(.000001),vec3(dot(m[0],m[0]),dot(m[1],m[1]),dot(m[2],m[2]))));
+ #endif
  // An affine position always has w=1, including the three-component
  // columns used for the fixed geometry. Do not propagate a padded w.
  p=vec4((instanceMatrix*p).xyz,1.);
