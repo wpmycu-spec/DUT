@@ -424,6 +424,7 @@ def browser_test(url, python_room=None, *, tls_fixture=False):
         # Check the real skinned models using only their geometry and bones.
         # No second copy of the full campus or WebGL framebuffer is needed.
         a.add_script_tag(path=ROOT / "assets/three.min.js")
+        a.add_script_tag(path=ROOT / "src/student_mesh.js")
         a.add_script_tag(path=ROOT / "src/avatar.js")
         assert a.evaluate("""()=>{
           const group=new THREE.Group(),camera=new THREE.PerspectiveCamera();

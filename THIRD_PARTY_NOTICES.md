@@ -19,7 +19,7 @@ https://github.com/tilezen/joerd/blob/master/docs/attribution.md
 
 ## 观察资料与游戏内容
 
-校方公开图文、校园全景、视频和校友照片用于核对地标形态、视线与行走关系。另参考 ruihong1109-ctrl/DUT-Modeling 的地理位置和空间量级。游戏建筑、道路及其他物件由本项目程序重建。发布包没有嵌入外部照片、视频、Blender 工程、网格或贴图。具体出处见源码中的 campus 文档。
+校方公开图文、校园全景、视频和校友照片用于核对地标形态、视线与行走关系。另参考 ruihong1109-ctrl/DUT-Modeling 的地理位置和空间量级。游戏建筑、道路及其他物件由本项目程序重建。校园建筑与道路没有使用外部照片、视频、Blender 工程、网格或贴图。具体出处见源码中的 campus 文档。
 
 https://github.com/ruihong1109-ctrl/DUT-Modeling
 
@@ -32,13 +32,16 @@ https://github.com/ruihong1109-ctrl/DUT-Modeling
 https://huggingface.co/hexgrad/Kokoro-82M-v1.1-zh
 https://github.com/k2-fsa/sherpa-onnx
 
-## 学生角色的发束和脸部比例
+## 学生角色的头部和发型
 
-两款男生短发分别取自 VRoid Beta 样本 HairSample_Male.vrm 和 Sakurada_Fumiriya.vrm 的局部发片。项目把发片中线拟合成曲线，按校园角色的头型调整刘海、鬓角和发旋，重新生成网格与着色。两份文件的 VRM 元数据均标为 CC0，作者字段留空。样本存档见下列固定版本。
+近景学生模型直接改编自 VRoid Beta 的 HairSample_Female.vrm 和 HairSample_Male.vrm。两份文件的 VRM 元数据均标为 CC0，作者字段为空。下列链接固定到使用的存档版本。
 
-https://github.com/madjin/vrm-samples/tree/e16eb187100149a315ad92c3c9968f1d5baa6c7d/vroid/beta
+- [HairSample_Female](https://github.com/madjin/vrm-samples/blob/e16eb187100149a315ad92c3c9968f1d5baa6c7d/vroid/beta/HairSample_Female.vrm) 的 SHA-256 为 `adfd242317aaabc773f31f7fff7b013979fbb5baa47e97427a78913d9cb4e979`。
+- [HairSample_Male](https://github.com/madjin/vrm-samples/blob/e16eb187100149a315ad92c3c9968f1d5baa6c7d/vroid/beta/HairSample_Male.vrm) 的 SHA-256 为 `7aeca142dabbc26ba0f5b9c998c8f3cb6df341287d67788427ac837223785a3f`。
 
-脸部造型参考上述样本库中标为 CC0 的男女脸部截面和眉眼比例，以及 XNP-AnimeBase-CC0 v1.0.0 清单内的 XNP-FACE-001_static-noeyes_R03.blend。XNP 的 CC0 许可范围以该版本文件清单和校验值为准。游戏使用自行构建的脸部曲面和骨骼，运行时无需下载或加载上述文件。
+`src/student_mesh.js` 内含改编后的头面、耳廓、上颈及两款发型的网格数据。项目焊接了耳根、下颌与后脑的接缝，细分曲面，调整鼻尖、脸颊和发束，保留上颈的头骨权重。耳廓的明暗取自原模型贴图，按顶点采样后搭配游戏肤色。眼睑、嘴唇与衣领适配游戏骨架，使用游戏的顶点配色和实时着色。离线游戏不含完整 VRM 或原模型贴图。
+
+另一款侧分短发取材于同一存档中标为 CC0 的 [Sakurada_Fumiriya](https://github.com/madjin/vrm-samples/blob/e16eb187100149a315ad92c3c9968f1d5baa6c7d/vroid/beta/Sakurada_Fumiriya.vrm) 发片中线。脸型设计另参考了 XNP-AnimeBase-CC0 v1.0.0 的 XNP-FACE-001_static-noeyes_R03.blend。其 CC0 范围以该版本文件清单和校验值为准。
 
 https://github.com/XN-PHL/XNP-AnimeBase-CC0/blob/ad0bc38ee609e4d56fe603f21a6cdd1905c3c80d/ASSET-MANIFEST.json
 https://creativecommons.org/publicdomain/zero/1.0/

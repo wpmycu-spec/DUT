@@ -8,7 +8,7 @@ const {readFileSync}=require('node:fs');
 const {join}=require('node:path');
 const project=join(__dirname,'..');
 const T=require(join(project,'assets','three.min.js'));
-const source=['avatar','guards','cats','catcalling']
+const source=['student_mesh','avatar','guards','cats','catcalling']
   .map(name=>readFileSync(join(project,'src',name+'.js'),'utf8')).join('\n');
 const createCast=Function('THREE','roadHash','waters','overlaps','quality','mode','reduceMotion',source+
   '\nreturn {buildAvatars,buildCats,buildGuards,decodeStyle,styleWith,quarrels,studentDyes}'

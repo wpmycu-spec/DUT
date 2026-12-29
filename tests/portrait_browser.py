@@ -93,7 +93,7 @@ def check(out):
             page.on('console', lambda msg: errors.append(msg.text) if msg.type == 'error' else None)
             page.add_script_tag(path=ROOT / 'assets/three.min.js')
             page.add_script_tag(content=PROBE)
-            for name in ('avatar', 'creator'):
+            for name in ('student_mesh', 'avatar', 'creator'):
                 page.add_script_tag(path=ROOT / 'src' / (name + '.js'))
             images = page.evaluate(CHECK, bool(out))
             assert not errors, errors
