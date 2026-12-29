@@ -861,14 +861,16 @@ const eventsUI=(()=>{
     }
     orb(d,shirt,0,.778,0,.388,.473,.291);cyl(d,cream,0,1.123,0,.251,.104);
     orb(d,skin,0,1.606,0,.476,.473,.433);
+    orb(d,skin,0,1.503,.417,.03,.041,.031);
     orb(d,hair,0,1.77,-.084,.514,.427,.475);
     for(let j=-2;j<=2;j++)orb(d,hair,j*.176,1.855-.03*j*j,.278-.036*j*j,.174,.151,.151);
     for(const j of sides){
-     orb(d,ink,j*.167,1.554,.417,.038,.063,.028);
-     orb(d,'#ff9c95',j*.265,1.477,.354,.07,.035,.029);
+     // Press the eyes and blush into the clay along the cheek normal.
+     part(d,'ball',ink,j*.167,1.554,.396,.041,.063,.019,new T.Quaternion().setFromAxisAngle(W,.34*j));
+     part(d,'ball','#ff9c95',j*.265,1.477,.326,.078,.035,.015,new T.Quaternion().setFromAxisAngle(W,.65*j));
      orb(d,hair,j*.436,1.656,.019,.112,.229,.13);
     }
-    orb(d,'#913e46',0,1.437,.416,.054,.033,.029);
+    part(d,'ball','#913e46',0,1.437,.396,.054,.033,.017,0,.35);
     if(i===1){
      pole(p,ink,[0,.02,.57],[0,1.34,.57],.028);cyl(p,ink,0,.036,.57,.19,.043);
      pole(p,ink,[0,1.34,.57],[0,1.46,.41],.062);orb(p,'#8f9694',0,1.45,.43,.084);

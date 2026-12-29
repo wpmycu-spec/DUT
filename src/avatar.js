@@ -68,14 +68,47 @@ function studentHead(face){
   if(faceSheets[face])return faceSheets[face];
   const mesh=studentMesh(+masculineFace(face)),p=new Float32Array(mesh.p.length);
   const {tri}=mesh;
+  const smooth=t=>{t=Math.max(0,Math.min(1,t));return t*t*(3-2*t)};
+  const bell=t=>Math.exp(-t*t);
   for(let i=0;i<p.length;i+=3){
     const x=mesh.p[i]*.0001,y=mesh.p[i+1]*.0001,z=mesh.p[i+2]*.0001;
-    const u=Math.abs(x),jaw=Math.min(1,Math.max(0,(-y-.063)/.133)),front=Math.min(1,Math.max(0,(z-.084)/.079));
-    const gain=jaw*jaw*(3-2*jaw)*front*front*(3-2*front);
-    p[i]=x*(1+gain*[-.049,-.047,-.023,.112][face]);
-    p[i+1]=y+gain*[-.002,0,-.002,-.003][face];
-    p[i+2]=z+gain*[.002,.001,.0004,.003][face]
-      +front*[0,0,.003,-.001][face]*Math.exp(-(((u-.109)/.079)**2+((y+.084)/.031)**2));
+    const u=Math.abs(x),front=smooth((z-.084)/.079),jaw=smooth((-y-.063)/.133)*front;
+    // Turn the sockets with the eyes. Keep the bridge and temples fixed
+    // while rolling the outer corners back into the sides of the head.
+    const orbit=front*Math.exp(-(((u-.101)/.078)**4+((y+.031)/.047)**4));
+    const cheek=front*bell((u-.109)/.079)*bell((y+.084)/.031);
+    // Leave a small break below the tip and the lower lip. Fit the actual
+    // skin before projecting the nostrils and the moving lip ribbons.
+    const nose=front*bell(u/.029)*(.003*bell((y+.092)/.014)-.005*bell((y+.116)/.010));
+    const chin=smooth((-y-.128)/.067)*front;
+    const fold=front*bell(u/.049)*bell((y+.149)/.012);
+    // Bring the underside of the jaw back towards the ear and blend into
+    // the shared throat ring. The shirt opening stays in torso coordinates.
+    const throat=smooth((-y-.087)/.083)*(1-smooth((z-.105)/.095));
+    const tip=smooth((-y-.17)/.027)*front;
+    p[i]=x*(1+jaw*[-.049,-.047,-.023,.112][face]+.08*chin);
+    p[i+1]=y+jaw*[-.002,0,-.002,-.003][face]+.008*chin+.018*throat;
+    p[i+2]=z+jaw*[.002,.001,.0004,.003][face]+cheek*[0,0,.003,-.001][face]
+      -orbit*(.006+.265*(u-.091))+nose-.0038*fold-.005*chin-.033*throat-.012*tip;
+  }
+  // The two source heads have different triangle spacing at the jaw hinge.
+  // Relax just that crease, leaving the ear folds and open neck rim intact.
+  const hinge=new Map();
+  for(let i=0;i<mesh.ear[0];i++){
+    const weight=smooth((-p[3*i+1]-.063)/.052)*smooth((.167-p[3*i+2])/.074);
+    if(weight)hinge.set(i,{weight,adj:[]});
+  }
+  for(let i=0;i<tri.length;i+=3)for(let j=0;j<3;j++)
+    hinge.get(tri[i+j])?.adj.push(3*tri[i+(j+1)%3]);
+  const prev=p.slice();
+  for(let step=0;step<3;step++){
+    prev.set(p);
+    for(const [index,{weight,adj}] of hinge)for(let k=0;k<3;k++){
+      const i=index*3+k;
+      let sum=0;
+      for(const j of adj)sum+=prev[j+k];
+      p[i]+=.58*weight*(sum/adj.length-prev[i]);
+    }
   }
   // Only the forward-facing triangles under the painted details are queried.
   // Project the lip and brow ribbons when tailoring the outfit.
@@ -626,14 +659,21 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
         [.029,-.205,.078,.143,.192,.224],[.024,-.201,.069,.132,.182,.223],
         [.032,-.193,.087,.154,.201,.233],[.046,-.207,.107,.166,.207,.232]
       ][face];
-      const cut=[[angle,chin,.052,.091],[angle+.013,jaw,.102,.071],
-        [face===3?-.165:-.156,lower,.159,.03],[-.11,upper,.191,.015],
+      // Keep a distinct chin, lip line and nose tip even on a coarse head.
+      // The attendants' smile and moustache sit higher on their own rig.
+      const cut=[[angle+.011,chin,.032,.149],[angle+.022,jaw,.081,.119],
+        [face===3?-.161:-.155,lower,.148,.057],
+        ...(staff?[[-.11,upper,.191,.015],[-.073,.216,.201,.012]]:
+          [[lipLine,(upper+lower)/2,.176,.041],[-.096,upper,.2,.019]]),
         [-.051,cheek,.206,.01],[.016,.232,.21,.008],[.078,.224,.197,.005],
         [.138,.19,.161,0],[.188,.133,.109,0],[.216,.039,.038,0]];
       const carved=near&&!staff;
       const rosy=mood===2||mood===3;
       const blush=[0xf18977,0xfc9486,0xff998a,0xe68269,0xd47756,0xbe6f52,0x995043,0x854343][skinI];
-      const tipWidth=[.019,.018,.019,.021][face],apex=.098;
+      const tipWidth=[.019,.018,.019,.021][face],apex=staff?.051:.098;
+      const liftJaw=(y,z)=>.032*smooth((-y-.045)/.108)*smooth((.174-z)/.204);
+      const ridge=(x,y)=>staff?.023*spot(x/.017,(y+apex)/.018):
+        .024*spot(x/.023,(y+.096)/.016)+.01*spot(x/.019,(y+.051)/.023);
       const cheekStart=P.length;
       let rows;
       // Follow the same triangles as the skin. The intersection of the
@@ -699,7 +739,8 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
         }
         for(let i=0;i<tri.length;i++)I.push(start+tri[i]);
       }else if(near){
-        rows=cut.map(([y,w,d,z])=>[y,w,z-d,...faceColumns.map(r=>z+d*sqrt(1-r*r))]);
+        rows=cut.map(([y,w,d,z])=>[y,w,z-d,...faceColumns.map(r=>
+          z+d*sqrt(1-r*r)+ridge(w*r,y))]);
         const side=faceColumns.length-1,half=side+8,count=2*half;
         for(let j=0;j<rows.length;j++){
           const row=rows[j],[y,w,rear]=row,first=P.length/3;
@@ -708,8 +749,7 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
             const u=w*(front?faceColumns[a]:cos(q)),x=i<=half?u:-u;
             const z=front?row[a+3]:lerp(row[side+3],rear,sin(q));
             const jawline=smooth((-y-.036)/.16)*(.56*smooth((.21-z)/.215)+.44*smooth((.15-z)/.135));
-            const lift=.026*smooth((-y-.073)/.122)*smooth((.204-z)/.193);
-            point(head,x,y+lift,z,skin);
+            point(head,x,y+liftJaw(y,z),z,skin);
             if(front)skinTone(u,y,z,jawline);
           }
           if(j)for(let k=0;k<half;k++)for(const sign of [1,-1]){
@@ -723,12 +763,13 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
         }
       }else{
         const start=P.length;
-        loft(head,skin,far?cut.filter((_,i)=>i!==1&&i!==6&&i!==8):cut,mid?16:10,.986);
-        if(!staff)for(let i=start;i<P.length;i+=3){
+        loft(head,skin,far?cut.filter((_,i)=>i!==1&&i!==7&&i!==9):cut,mid?16:10,.986);
+        for(let i=start;i<P.length;i+=3){
           const u=abs(P[i]),y=P[i+1],z=P[i+2];
+          P[i+1]+=liftJaw(y,z);
           if(z<.107)continue;
-          const ridge=u<.001&&y<0&&y>-.14;
-          if(ridge){P[i+2]+=.021;if(y===-.11)P[i+1]+=.014}
+          if(u<.001)P[i+2]+=ridge(u,y);
+          if(staff)continue;
           if(y===-.051&&u>.05)glaze(skin,blush,rosy?.53:.29,1,i);
           else if(y>.01)glaze(skin,skinShadow,.28,1,i);
         }
@@ -1126,7 +1167,7 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
           const part=swept?-.285:crop?-.066:brunette?(bun?.1:-.05):.34;
           const fringe=(cap?.028:swept?.098:crop?.059:.056)*smooth((v-.65)/.35)*max(0,1-abs(u-part));
           const rear=smooth((.88-v)/1.25);
-          const temple=crown&&!long?(crop?.046:.068)*spot((v-.074)/.31,0):
+          const temple=crown&&!long?(crop||cap?.046:.056)*spot((v-.074)/.31,0):
             crown&&u<0?.017*spot((v-.072)/.274,0):0;
           const rim=(cap?.072:.061)+fringe+temple-(long&&!tails?.061:crop?.205:.221)*smooth((.88-v)/1.87)
             -(crown&&long&&u<0?.04*spot((v-.37)/.262,0):0);
@@ -1150,13 +1191,13 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
             // the crown above it. Stay inside the lower band of the cap.
             const pad=graduate?1+.134*smooth((y-.042)/.059)*(1-smooth((y-.15)/.058))*(.56+.44*smooth((v+.65)/.56)):1;
             const fold=cap&&masculine&&!j?1-.39*smooth((.24-v)/.31):1;
-            if(taper&&j<3&&v<-.034){
+            if(taper&&j<3&&v<.135){
               // The inner edge rolls into the lifted jaw. Taper the next
               // two rings to a shallower, broken outline behind the ears.
-              const fade=smooth((-.034-v)/.569),back=smooth((-.196-v)/.805);
+              const fade=smooth((.135-v)/.42),back=smooth((-.196-v)/.805);
               const ends=.008*back*sin(14*a+.89*sin(5*a))-.004*cos(9*a-.5);
-              const edge=-.049-(crop?.083:bun?.066:.061)*back+ends+.002*flow;
-              const depth=.216-.115*back*back;
+              const edge=-.08-(crop?.052:bun?.035:.041)*back+ends+.002*flow;
+              const depth=.218-.117*back*back;
               const w=j===0?.15-.128*back:j===1?depth-.054*back:.222-.065*back;
               const h=j===0?edge+.023:j===1?edge:edge*.745;
               point(head,fold*lerp(x*pad,w*u,fade),lerp(y,h,fade),fold*lerp(z*pad,w*v-.012,fade),hairTone);
@@ -4256,7 +4297,7 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
         [inner,.006,color],[inner,-.004,color]]:[[1,-.004,color],[1,.006,color],[inner,.006,color]];
       const width=profile.length;
       for(const s of [-1,1]){
-        const v=(u,y,d=0)=>[s*(.094+u),y,.237-u*.296-u*u*.76+d];
+        const v=(u,y,d=0)=>[s*(.094+u),y,.228-u*.329-u*u*.76+d];
         const start=P.length/3;
         for(let i=0;i<steps;i++){
           const a=TAU*i/steps,x=sin(a),y=cos(a);
@@ -4280,7 +4321,7 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
             if(s>0)I.push(center,b,a);else I.push(center,a,b);
           }
         }
-        arc(head,color,[0,.005,.26],v(-.053,.009),v(-.065,-.002),.0056);
+        arc(head,color,[0,.005,.251],v(-.053,.009),v(-.065,-.002),.0056);
         if(mid){
           arc(head,color,v(.066,.012),[s*.231,.009,.163],[s*.256,-.003,.012],.0059);
           bar(head,sun?0x849fb2:0xffecd7,v(.021,.013,.009),v(.042,-.008,.009),.0034,5);
@@ -5380,7 +5421,7 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
     // Reach a little forward over the book. The raised collar needs
     // different clearance under each jaw, especially at the back of the neck.
     const lift=s.studying?(outfit===2?studyLift[face]:.008):0;
-    const depth=staff?.015:s.lod?.012:headDepth;
+    const depth=staff?.015:headDepth;
     r[head].position.set(0,headY+.0035*breath+lift,depth+(s.studying?.029:0));
     if(!staff&&!s.lod){
       r[neckRoot].scale.copy(r[head].scale);
@@ -5417,8 +5458,8 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
       r[hair].position.set(0,s.studying?.207*sin(r[hair].rotation.x):0,s.studying?-.017:0);
       r[hair].scale.y=s.studying?.904:1;
     }
-    if(staff)r[mouth].position.set(0,-.105,.201);
-    else r[mouth].position.set(0,lipLine,s.lod?.207:.202);
+    if(staff)r[mouth].position.set(0,-.105,.204);
+    else r[mouth].position.set(0,lipLine,s.lod?.219:.202);
     r[mouth].scale.set(cheery||wave||heart?1.055:1,cheery||wave?1.094:1,1);
     const blinkT=(time+9.6)%9.6;
     const closed=mood===1||mood===3||cheery;
@@ -5488,11 +5529,11 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
     if(!s.flying)mark(p.x,ground,p.z,theta,cycle?.77:.87,cycle?1.93:.82,pitch);
     for(let i=0;i<2;i++){
       const a=limbs[i],u=a.s,closing=(shutter||mood===2)&&i?1:blink;
-      const e=staff?.091:eyeSpacing[features],t=staff?.201:eyeDepth[features];
+      const e=staff?.091:eyeSpacing[features],t=staff?.201:eyeDepth[features]-(s.lod?0:.006);
       r[a.eye].position.set(u*e,staff?-.019:features===3?-.026:-.031,t);
-      r[a.eye].rotation.set(0,(staff||s.lod?.38:masculine?.268:.302)*u,(mood===5?-.111:mood===4?.102:features===1?.085:.015)*u);
+      r[a.eye].rotation.set(0,(staff||s.lod?.38:masculine?.505:.54)*u,(mood===5?-.111:mood===4?.102:features===1?.085:.015)*u);
       const open=closing>.78?.001:1;
-      r[a.eye].scale.set(open*irisWidth[features]*(staff||s.lod?1:[.926,.977,.89,.977][face]),
+      r[a.eye].scale.set(open*irisWidth[features]*(staff||s.lod?1:[1.019,1.075,.979,1.075][face]),
         max(.001,1-closing)*irisHeight[features]*(mood===5?.629:1)*(staff?1:s.studying?.319:.341)*
         (s.lod?(masculine?.89:1.032):[1.069,1.032,1.147,.865][face]),open);
       r[a.blink].position.copy(r[a.eye].position);
