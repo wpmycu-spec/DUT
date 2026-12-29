@@ -37,6 +37,42 @@ function quantizedBounds(){
  console.log('PASS outward-rounded bounds and out-of-range fallback')
 }
 quantizedBounds();
+function hiddenGroups(){
+ const scene=new T.Scene(),room=new T.Group(),cats=new T.Group(),manual=new T.Group();
+ const desk=new T.Mesh(),bone=new T.Bone();
+ scene.matrixAutoUpdate=false;manual.matrixWorldAutoUpdate=false;
+ room.add(desk);cats.add(bone);scene.add(room,cats,manual);
+ room.visible=false;bone.visible=false;
+ const previous=context.scene,render=context.renderer.render;
+ context.scene=scene;
+ let visits=0;
+ const update=bone.updateMatrixWorld;
+ bone.updateMatrixWorld=function(force){visits++;update.call(this,force)};
+ try{
+  context.renderer.render=s=>s.updateMatrixWorld();
+  for(let i=1;i<=30;i++){
+   room.position.x=i;desk.position.y=i+1;
+   cats.position.z=-i;bone.position.x=i+2;
+   api.draw()
+  }
+  assert.equal(visits,0);assert.equal(desk.matrixWorld.elements[12],0);
+  assert.ok(room.matrixWorldAutoUpdate&&cats.matrixWorldAutoUpdate);
+  room.visible=bone.visible=true;
+  api.draw();
+  assert.equal(visits,1);
+  assert.deepEqual(desk.matrixWorld.elements.slice(12,15),[30,31,0]);
+  assert.deepEqual(bone.matrixWorld.elements.slice(12,15),[32,0,-30]);
+  // Even a hidden branch must inherit an explicit change at the root.
+  room.visible=bone.visible=false;scene.position.x=4;scene.updateMatrix();
+  api.draw();assert.equal(visits,2);assert.equal(desk.matrixWorld.elements[12],34);
+  context.renderer.render=()=>{assert.equal(cats.matrixWorldAutoUpdate,false);throw Error('interrupted')};
+  assert.throws(()=>api.draw(),/interrupted/);
+  assert.ok(room.matrixWorldAutoUpdate&&cats.matrixWorldAutoUpdate);
+  assert.equal(manual.matrixWorldAutoUpdate,false)
+ }finally{context.scene=previous;context.renderer.render=render}
+ console.log('PASS hidden groups, first visible pose, root motion and interrupted matrix updates')
+}
+hiddenGroups();
 const shapes=[];
 function add(x,y,z,w,h,d,yaw,stable=true){
  const o=new T.InstancedMesh(new T.BoxGeometry(),viewBoxMaterial,1);
@@ -390,6 +426,102 @@ async function terrain(){
  }
  console.log('PASS shared terrain indices, changing levels, unknown topology and range restoration')
 }
+// A facade with both ends in view keeps the original triangles on each
+// side of a large gap. Adjacent opaque boxes share an upload without
+// changing the door/window paint order or absorbing a movable bicycle.
+async function groupedDraws(){
+ savedMeshes.length=staticStage.children.length=0;
+ camera.position.set(0,0,0);camera.rotation.set(0,0,0);camera.updateMatrixWorld();
+ context.sceneryIndex={last:{}};
+ const facade=new T.BufferGeometry(),faces=[];
+ facade.setAttribute('position',new T.Float32BufferAttribute([
+  -1,0,-6,1,0,-6,0,1,-6,70,0,-6,72,0,-6,71,1,-6],3));
+ for(let i=0;i<18*64;i++)faces.push(...(i<64||i>=17*64?[0,1,2]:[3,4,5]));
+ facade.setIndex(faces);
+ const wall=new T.Mesh(facade,solidMat),groups=facade.groups;
+ function save(o){
+  savedMeshes.push({x:0,y:0,z:-6,lod:1,obj:o});staticStage.children.push(o)
+ }
+ save(wall);
+ const mat=context.viewBoxMaterial=new T.ShaderMaterial({defines:{PRIMITIVE:1,BOX_VIEW:1}});
+ const shape=new T.BoxGeometry(),objects=[],expected=[];
+ for(const id of [5,3,1,2,4,0,6]){
+  const g=new T.BufferGeometry(),n=3+id,bike=id===3,stride=bike?16:12;
+  g.attributes={...shape.attributes};g.index=shape.index;
+  const o=new T.InstancedMesh(g,mat,0),z=-10-id;
+  o.userData.borrowable=bike;
+  const t=new Float32Array(n*stride),c=new Uint8Array(n*4);
+  for(let j=0;j<n;j++){
+   const a=j*stride;
+   t[a]=t[a+stride/4+1]=t[a+stride/2+2]=1;
+   t[a+stride*3/4]=j/16;t[a+stride*3/4+2]=z;
+   if(bike)t[a+15]=1;
+   c[j*4]=id;c[j*4+1]=j
+  }
+  o.count=n;o.instanceMatrix=new T.InstancedBufferAttribute(t,stride);
+  g.setAttribute('finish',new T.InstancedBufferAttribute(c,4,true));
+  o.boundingSphere=new T.Sphere(new T.Vector3(.25,0,z),1.5);
+  save(o);objects.push(o)
+ }
+ for(let id=0;id<7;id++)for(let j=0;j<3+id;j++)expected.push([id,j,j/16,-10-id]);
+ await api.prepare();
+ const old=objects.map(o=>[o.instanceMatrix,o.geometry,o.count]);
+ const mirror=camera.clone();
+ const original=staticStage.children;
+ const streams=new Map();
+ for(const [cam,fail] of [[camera,true],[camera,false],[mirror,false],[camera,false]]){
+  context.renderer.render=()=>{
+   assert.equal(wall.material[0],solidMat);
+   assert.deepEqual(Array.from(facade.groups,g=>[g.start,g.count]),[[0,192],[17*192,192]]);
+   const ordered=staticStage.children.filter(o=>o!==wall).sort((a,b)=>b.boundingSphere.center.z-a.boundingSphere.center.z);
+   assert.equal(ordered.length,3);assert(ordered[1].userData.borrowable);
+   const matrix=ordered[0].instanceMatrix.data;
+   if(streams.has(cam))assert.equal(matrix,streams.get(cam));
+   streams.set(cam,matrix);
+   const actual=[];
+   for(const o of ordered){
+    const m=o.instanceMatrix,c=o.geometry.attributes.finish;
+    for(let j=0;j<o.count;j++){
+     const a=(m.offset||0)+(j+.75)*m.itemSize,b=(c.offset||0)+j*4;
+     actual.push([c.array[b],c.array[b+1],m.array[a],m.array[a+2]])
+    }
+   }
+   assert.deepEqual(actual,expected);
+   if(fail)throw Error('interrupted draw')
+  };
+  if(fail)assert.throws(()=>api.draw(cam),/interrupted draw/);
+  else api.draw(cam);
+  assert.equal(staticStage.children,original);
+  assert.equal(wall.material,solidMat);assert.equal(facade.groups,groups);
+  for(const [i,o] of objects.entries()){
+   assert.equal(o.instanceMatrix,old[i][0]);assert.equal(o.geometry,old[i][1]);assert.equal(o.count,old[i][2])
+  }
+ }
+ // A slight camera move forces a new frustum test without changing
+ // the order of these objects. Reuse the buffer even across reflections.
+ const data=streams.get(camera),version=data.version;
+ assert.notEqual(data,streams.get(mirror));
+ data.clearUpdateRanges();
+ camera.position.x=.01;camera.updateMatrixWorld();api.draw();
+ assert.equal(data.version,version);assert.equal(data.updateRanges.length,0);
+ // Drop one group after the bicycle, then restore it. Only the second
+ // slot should be dirty. Simulate the driver consuming that short range.
+ const tail=objects[0];
+ tail.visible=false;camera.position.x=.02;camera.updateMatrixWorld();
+ const verify=context.renderer.render;
+ context.renderer.render=()=>{
+  assert.equal(data.updateRanges.length,1);
+  const span=data.updateRanges[0];
+  assert(span.start>0&&span.count>0&&span.count<data.array.length);
+  data.clearUpdateRanges()
+ };
+ api.draw();assert.equal(data.version,version+1);
+ tail.visible=true;context.renderer.render=verify;
+ camera.position.x=0;camera.updateMatrixWorld();api.draw();
+ assert.equal(data.version,version+2);
+ context.viewBoxMaterial=viewBoxMaterial;
+ console.log('PASS disjoint facade ranges, ordered box colours, moving bike and interrupted draw')
+}
 // Validate the reflection scissor independently by projecting water samples.
 // In particular the second, slightly higher pool still uses this texture.
 // Include camera roll, near-plane intersections, portrait and very wide views.
@@ -501,4 +633,4 @@ function mirrorGrid(){
  sim.season=3;assert.ok(update());assert.ok(!update());
  console.log('PASS reflected grid alignment',count,'axes, bounded shifts, resets and inverse projection')
 }
-check().then(ranges).then(slices).then(terrain).then(mirrorSamples).then(mirrorGrid).catch(e=>{console.error(e);process.exitCode=1});
+check().then(ranges).then(slices).then(terrain).then(groupedDraws).then(mirrorSamples).then(mirrorGrid).catch(e=>{console.error(e);process.exitCode=1});

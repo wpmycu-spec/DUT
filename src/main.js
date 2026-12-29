@@ -413,7 +413,7 @@ function bindCampusEvents(){
  dom('radar').addEventListener('contextrestored',()=>{stillRadar=null;miniRefresh=0});
  const views=new Map(),holds=new Map();
  let downTarget=null,pad=null;
- stick.cancelPointers=()=>{views.clear();holds.clear();hudTaps.clear();downTarget=pad=null;joy.classList.remove('pressed')};
+ stick.cancelPointers=()=>{views.clear();holds.clear();hudTaps.clear();downTarget=pad=metrics.stickDraw=null;joy.classList.remove('pressed')};
  screenCanvas.addEventListener('pointerdown',e=>{
   if(panelKey||creator||activeScene==='intro')return;
   if(nowChatting){hideChat();return}
@@ -475,21 +475,34 @@ function bindCampusEvents(){
  for(const surface of [screenCanvas,joy,extra])surface.addEventListener('touchstart',e=>{
   if(e.cancelable&&!panelKey&&!creator&&activeScene!=='intro')e.preventDefault()
  },{passive:false});
+ // Keep the latest analogue value immediately. Only the visual knob
+ // waits for a paint, independently of the world cap and GPU backlog.
+ function stickBounds(){
+  return pad??={rect:joy.getBoundingClientRect(),radius:max(1,joy.clientWidth*.34)}
+ }
+ function paintStick(){
+  metrics.stickDraw=null;
+  if(stick.pointer==null)return;
+  const r=stickBounds().radius;
+  knob.style.transform='translate('+stick.x*r+'px,'+stick.y*r+'px)'
+ }
  function moveStick(e){
   if(e.pointerId!==stick.pointer)return;
   // Avoid synchronously measuring the HUD on every thumb movement.
   // The phone's transparent border expands the hit area, not the stick travel.
-  const b=pad??={rect:joy.getBoundingClientRect(),radius:max(1,joy.clientWidth*.34)};
+  const b=stickBounds();
   const r=b.radius,dx=(e.clientX-b.rect.left-b.rect.width*.5)/r,dy=(e.clientY-b.rect.top-b.rect.height*.5)/r;
   const d=hypot(dx,dy);
   const factor=d>profile.deadZone?(min(1,d)-profile.deadZone)/(1-profile.deadZone)/d:0;
-  stick.x=dx*factor;stick.y=dy*factor;
-  knob.style.transform='translate('+stick.x*r+'px,'+stick.y*r+'px)'
+  const x=dx*factor,y=dy*factor;
+  if(stick.x===x&&stick.y===y)return;
+  stick.x=x;stick.y=y;metrics.stickDraw=paintStick
  }
  joy.addEventListener('pointerdown',e=>{
   if(stick.pointer!=null||e.button!==0)return;
   pad=null;
-  joy.setPointerCapture(e.pointerId);stick.pointer=e.pointerId;joy.classList.add('pressed');unlockAudio();moveStick(e)
+  joy.setPointerCapture(e.pointerId);stick.pointer=e.pointerId;joy.classList.add('pressed');unlockAudio();moveStick(e);
+  metrics.stickDraw?.()
  });
  joy.addEventListener('pointermove',moveStick);
  extra.addEventListener('pointerdown',e=>{
@@ -505,7 +518,9 @@ function bindCampusEvents(){
   e.preventDefault();holds.set(e.pointerId,val);pressed.add(val);extra.setPointerCapture(e.pointerId)
  });
  for(let name of ['pointercancel','pointerup','lostpointercapture'])document.addEventListener(name,e=>{
-  if(e.pointerId===stick.pointer){stick.pointer=null;stick.x=stick.y=0;knob.style.transform='';joy.classList.remove('pressed')}
+  if(e.pointerId===stick.pointer){
+   stick.pointer=pad=metrics.stickDraw=null;stick.x=stick.y=0;knob.style.transform='';joy.classList.remove('pressed')
+  }
   const key=holds.get(e.pointerId);
   if(key){
    holds.delete(e.pointerId);
@@ -525,6 +540,7 @@ function bindCampusEvents(){
  window.addEventListener('blur',()=>{releaseMotion();cancelCapture()});
  window.addEventListener('resize',()=>{
   pad=null;
+  if(stick.pointer!=null)metrics.stickDraw=paintStick;
   mobileHUD.viewportChanged();if(panelKey==='map')paintMap();
   if(activeScene==='walk')updateHUD(true)
  });
@@ -591,6 +607,7 @@ function bindCampusEvents(){
 let lastSaveTime=0,lastAwardTime=0;
 function sceneStep(t){
  const m=metrics;
+ m.stickDraw?.();
  if(fieldRun&&(document.hidden||m.contextLost||panelKey||mode||creator||activeScene!=='walk'))fieldRun.prev=0;
  if(document.hidden||m.contextLost||firstFrame.busy)return;
  if(m.turnPhone||m.exposing){
@@ -602,21 +619,25 @@ function sceneStep(t){
   }
   return
  }
- if(firstFrame.backlog())return;
  if(!creator&&(!finished||activeScene==='intro')){m.next=m.prev=m.start=0;return}
  const reading=activeScene==='walk'&&(panelKey||m.modal?.open||mode?.review&&(mode.kind==='wed'||mode.kind==='camera'));
  const focusLimit=mode?.kind==='focus'&&!dragging&&!m.screenDirty;
  const cap=m.recovering?min(profile.frames||60,30):profile.frames;
  const limit=creator?30:reading&&!m.screenDirty?15:focusLimit?min(cap||60,mode.quiet?12:24):cap;
- // Each early redraw consumes the old deadline. Never accumulate debt
- // while the user scrubs a paused film or continuously resizes a menu.
+ // On high-refresh displays many ticks only update the touch controls.
+ // Poll GL only when the scene is due. A blocked draw must not consume
+ // the deadline or add simulation debt after a resize or a paused film.
+ let next=0;
  if(limit){
   const step=1000/limit;
-  if(m.limit!==limit||!m.next||t-m.next>=step||m.screenDirty&&m.next>t+.8)m.next=t;
-  if(t+.8<m.next)return;
-  m.next+=step
- }else m.next=0;
- m.limit=limit;
+  const reset=m.limit!==limit||!m.next||t-m.next>=step||m.screenDirty&&m.next>t+.8;
+  const due=reset?t:m.next;
+  if(t+.8<due)return;
+  next=due+step
+ }
+ const walking=activeScene==='walk'&&!creator&&!mode&&!reading&&!m.screenDirty&&!m.conserve&&!m.recovering&&!nowChatting;
+ if(firstFrame.backlog(walking))return;
+ m.next=next;m.limit=limit;
  if(m.phone)commitPhoneStep(t,creator||reading||mode||activeScene==='ride'&&introState.paused);
  if(m.deferDisplay&&!creator&&activeScene!=='intro')syncDisplay();
  const gap=m.prev?max(.02,t-m.prev):16,dt=min(.158,gap*.001);

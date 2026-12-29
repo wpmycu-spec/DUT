@@ -537,11 +537,42 @@ function arrivals(){
   Function('THREE','visualOptions','B',source+'\n buildLife(B);')(T,{},b);
   const instances=name=>{
     const mesh=b.scene.getObjectByName(name);
-    return Array.from({length:mesh.count},(_,i)=>mesh.instanceMatrix.array.subarray(16*i,16*i+16));
+    return Array.from({length:mesh.count},(_,i)=>{
+      const matrix=new T.Matrix4();
+      mesh.getMatrixAt(i,matrix);
+      return matrix.elements;
+    });
   };
   const extent=(m,k)=>Math.hypot(m[k],m[k+1],m[k+2]);
+  const submitted=new Map();
+  let reused=0,changed=0;
   for(let i=0;i<48;i++){
     b.advance(i/20,.05,{x:-91.21,z:159.24,h:1.66,night:0,season:i%4});
+    // Some view changes happen before the previous colours are consumed.
+    // Replay only the actual dirty ranges into a simulated GPU buffer.
+    if(i%5!==2)b.scene.traverseVisible(o=>{
+      const a=o.instanceColor;
+      if(!a||!o.count)return;
+      const record=submitted.get(a)??{data:a.array.slice()};
+      if(record.version===a.version)reused++;
+      else{
+        for(const {start,count} of a.updateRanges){
+          assert(start>=0&&count>0&&start+count<=a.array.length);
+          record.data.set(a.array.subarray(start,start+count),start);
+        }
+        record.version=a.version;changed++;a.clearUpdateRanges();
+      }
+      submitted.set(a,record);
+      assert.deepEqual(record.data.subarray(0,o.count*3),a.array.subarray(0,o.count*3));
+      // Packed rows carry the grid cell and sentinel until decoded.
+      // Both encodings must yield an affine transform for every slot.
+      const matrix=new T.Matrix4(),m=matrix.elements;
+      for(let j=0;j<o.count;j++){
+        if(o.packed)assert.equal(o.instanceMatrix.array[16*j+15],-1);
+        o.getMatrixAt(j,matrix);
+        assert(m[3]===0&&m[7]===0&&m[11]===0&&m[15]===1);
+      }
+    });
     const faces=instances('陶土面颊').filter(m=>extent(m,4)>.215);
     assert(faces.length>=2);
     for(const m of faces){
@@ -554,7 +585,8 @@ function arrivals(){
     for(const m of grips)assert(hands.some(p=>
       Math.hypot(p[12]-m[12],p[13]-m[13],p[14]-m[14])<.008),'lost suitcase grip');
   }
-  console.log('Arrival proportions and suitcase grips on sloping pavement');
+  assert(reused>0&&changed>submitted.size);
+  console.log('Arrival proportions, stable instance colours and suitcase grips on sloping pavement');
 }
 
 function calls(){

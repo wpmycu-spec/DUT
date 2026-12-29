@@ -207,11 +207,115 @@ for(let cap of [0,24,30,45,60,90,120]){
  c.firstFrame.busy=true;s.frames(150,16.7);
  assert.equal(s.stats().draws,0);
  c.firstFrame.busy=false;c.firstFrame.backlog=()=>true;
+ let thumb=0;
+ s.api.metrics.stickDraw=()=>{thumb++;s.api.metrics.stickDraw=null};
  s.frames(15,16.7);assert.equal(s.stats().draws,0);
+ assert.equal(thumb,1,'the touch control must follow the finger during a GPU stall');
  c.firstFrame.backlog=()=>false;
  s.frames(3,16.7);assert.equal(s.stats().draws,3);
  assert.equal(c.quality,2)
 }
+// A display-only tick may need to move a thumb, but must not query the
+// graphics driver. A missed deadline should be retried on the next tick.
+for(const [hz,fps] of [[90,60],[120,60],[144,60],[165,90],[240,120]]){
+ const s=simulated({fps}),c=s.context,dt=1000/hz;
+ let polls=0,wait=false,controls=0;
+ c.firstFrame.backlog=()=>{polls++;return wait};
+ s.api.metrics.stickDraw=()=>controls++;
+ s.frames(5*hz,dt);
+ assert.equal(controls,5*hz);
+ assert.equal(polls,s.stats().draws);
+ assert(Math.abs(polls-fps*5)<=1);
+ wait=true;s.api.queueDraw();s.frames(1,dt);
+ const before=s.stats().draws;wait=false;s.frames(1,dt);
+ assert.equal(s.stats().draws,before+1)
+}
+// Use the real loop and fence queue with a serial GPU clock. These are
+// decisions per display tick, not a measurement of hardware frame rates.
+function delayedGPU(cost,options){
+ const s=simulated(options),c=s.context,live=new Set(),errors=[];
+ let available=0,peak=0,fail=false;
+ const gl={SYNC_GPU_COMMANDS_COMPLETE:1,TIMEOUT_EXPIRED:2,WAIT_FAILED:3,ALREADY_SIGNALED:4,
+  isContextLost:()=>false,
+  fenceSync(){
+   available=Math.max(available,c.performance.now())+cost;
+   const sync={done:available};
+   live.add(sync);peak=Math.max(peak,live.size);
+   return sync
+  },
+  clientWaitSync(sync,flags,timeout){
+   assert(live.has(sync));assert.equal(flags,0);assert.equal(timeout,0);
+   return fail?3:c.performance.now()<sync.done?2:4
+  },
+  deleteSync(sync){assert(live.delete(sync))}
+ };
+ Object.assign(c.renderer,{capabilities:{isWebGL2:true},compile(){},getContext:()=>gl});
+ c.window={campusError:x=>errors.push(x)};
+ c.firstFrame=vm.runInContext(fs.readFileSync(path.join(__dirname,'../src/firstframe.js'),'utf8')
+   .replace('const firstFrame=','').replace('let ready=!enabled','let ready=true'),c);
+ const draw=c.renderWalk;
+ c.renderWalk=(...args)=>{draw(...args);c.firstFrame.submitted()};
+ return {...s,live,errors,peak:()=>peak,fail(){fail=true}}
+}
+for(const hz of [60,90,120]){
+ const step=1000/hz,s=delayedGPU(step*1.1);
+ s.frames(hz*10,step);
+ assert.equal(s.peak(),2);
+ assert(s.stats().draws>hz*8.9&&s.stats().draws<=hz*10/1.1+2);
+ s.context.panelKey='map';s.frames(15,step);
+ assert.equal(s.live.size,0)
+}
+for(const guard of ['camera','focus','wed','conserve','recovering','forced']){
+ const s=delayedGPU(19);
+ if(guard==='conserve'||guard==='recovering')s.api.metrics[guard]=true;
+ else if(guard!=='forced')s.context.mode={kind:guard};
+ for(let i=0;i<90;i++){
+  if(guard==='forced')s.api.queueDraw();
+  s.frames(1,1000/60)
+ }
+ assert.equal(s.peak(),1,guard)
+}
+{
+ const s=delayedGPU(85);
+ s.frames(4,17);assert.equal(s.stats().draws,2);
+ s.frames(6,17);assert.equal(s.stats().draws,2);
+ s.frames(1,17);assert.equal(s.live.size,1);
+ s.frames(2,17);assert.equal(s.live.size,1);
+ assert(!s.errors.length)
+}
+{
+ // A slow software renderer can complete two frames in 34 seconds.
+ // Only 17 seconds of that time belong to each command stream.
+ const s=delayedGPU(17000);
+ s.frames(2,17);assert.equal(s.live.size,2);
+ s.frames(1,17000);assert.equal(s.live.size,1);
+ s.frames(1,13000);
+ assert.equal(s.errors.length,0,'A completed frame is progress, even with a second fence in flight');
+ assert.equal(s.stats().draws,2);
+ s.frames(1,4000);assert.equal(s.stats().draws,3);assert.equal(s.live.size,1)
+}
+{
+ const s=delayedGPU(17000);
+ s.frames(2,17);s.frames(1,17000);
+ const [stuck]=s.live;stuck.done=Infinity;
+ s.frames(1,29999);assert.equal(s.errors.length,0);
+ s.frames(1,1);assert.equal(s.errors.length,1);assert.equal(s.live.size,0)
+}
+{
+ const s=delayedGPU(Infinity);
+ s.frames(2,17);s.frames(1,29983);
+ assert.equal(s.errors.length,1,'A second fence must not reset the first timeout');
+ assert.equal(s.live.size,0,'No queued fence survives a fatal timeout');
+ s.frames(20,17);assert.equal(s.stats().draws,2);assert.equal(s.errors.length,1)
+}
+{
+ const s=delayedGPU(100000),c=s.context;
+ s.frames(1,17);c.document.hidden=true;
+ s.frames(1,70000);c.document.hidden=false;c.firstFrame.focusChanged();
+ s.frames(2,17);assert.equal(s.stats().draws,1);assert(!s.errors.length);
+ s.fail();s.frames(2,17);assert.equal(s.errors.length,1)
+}
+console.log('PASS bounded, nonblocking fence overlap, overload, focus, timeouts and single-frame modes');
 // A real device may report loss in the middle of a draw or a frame
 // before it dispatches webglcontextlost. A distinct JS error must still
 // report the failure and stop rendering, even after successful recovery.

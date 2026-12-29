@@ -18,12 +18,27 @@ function mock(mode){
  const context=vm.createContext({document,window,innerHeight:720,innerWidth:1024,abs:Math.abs,max:Math.max,
   setTimeout(f){timer=f;return 1},clearTimeout(){timer=null}});
  const view=vm.runInContext(script+'\ncreateMouseLook',context)(canvas,()=>can,(x,y)=>moves.push([x,y]),(...a)=>log.push(a),()=>raw);
- return {view,document,window,canvas,flags,log,calls,moves,
+ return {view,document,window,canvas,flags,log,calls,moves,context,
   grant(){document.pointerLockElement=canvas;document.send('pointerlockchange')},
   go(){canvas.send('pointerdown',mouse)},disallow(){can=false},defaultInput(){raw=false},expire(){timer?.()},
   step(x,y,target=canvas){document.send('mousemove',{target,clientX:x,clientY:y,movementX:x,movementY:y})}}
 }
 async function run(){
+ {
+  const f=mock(()=>undefined);
+  let reads=0,w=1024;
+  Object.defineProperties(f.context,{
+   innerWidth:{get(){reads++;return w}},innerHeight:{get(){reads++;return 720}}
+  });
+  f.go();f.grant();
+  for(let i=0;i<8000;i++)f.step(.125,-.25);
+  f.step(850,1);
+  assert.equal(f.moves.length,8000);
+  assert.equal(reads,2,'measured viewport in high-rate mouse loop');
+  assert.equal(f.moves.reduce((n,v)=>n+v[0],0),1000);
+  w=1920;f.window.send('resize');f.step(850,1);
+  assert.deepEqual(f.moves.at(-1),[850,1]);assert.equal(reads,4);
+ }
  {
   const f=mock(opts=>opts?Promise.reject(Error('unsupported')):Promise.resolve());
   f.go();f.go();f.document.send('pointerlockerror');await Promise.resolve();

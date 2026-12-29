@@ -267,7 +267,7 @@ function buildLife(B) {
     m.receiveShadow=(material===cloth);
     m.instanceMatrix.setUsage(T.DynamicDrawUsage);
     if(tinted){
-      m.dyes=new Uint32Array(cap);
+      m.dyes=new Uint32Array(cap).fill(0xffffffff);
       m.instanceColor=new T.InstancedBufferAttribute(new Float32Array(3*cap),3).setUsage(T.DynamicDrawUsage);
     }
     root.add(m);kit.push(m);
@@ -2703,7 +2703,8 @@ function buildLife(B) {
   B.tick((elapsed,dt,ctx)=>{
     root.visible=!ctx.indoor;
     if(!root.visible)return;
-    if(sun)sunlight.array.fill(0);
+    const hadSun=!!sun;
+    if(hadSun)sunlight.array.fill(0);
     sun=(typeof uniforms!=='undefined'&&uniforms.uSun&&ctx.night<.15&&
          (typeof quality==='undefined'||quality!==0)&&visualOptions.shadows)?uniforms.uSun.value:null;
     for(const pool of kit)pool.count=0;
@@ -2855,7 +2856,8 @@ function buildLife(B) {
     shell.geometry.setDrawRange(detailed?0:completeCoat,detailed?completeCoat:distantCoat);
     finishLimbs();
     shadeMaterial.opacity=.36-.18*ctx.night;
-    upload(sunlight,shade.count);
+    if(sun)upload(sunlight,shade.count);
+    else if(hadSun)upload(sunlight,sunlight.count);
     for(const m of kit){
       m.visible=!!m.count;
       if(m===limbs)continue; // fixed translation; finishLimbs uploads the moving vertices

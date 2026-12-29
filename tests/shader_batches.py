@@ -17,7 +17,8 @@ CHECK_BATCHES = r"""(()=>{
   new T.Matrix4().makeTranslation(-roof.x,23.297-roof.z,-roof.y));
  const curtain=new T.Box3(V3(-10.989,3.88,-5.473),V3(10.989,20.34,-5.369));
  const m=mat4(),bounds=new T.Box3();
- const count={boxes:0,closed:0,plants:0,windows:0,surfaces:0,strided:0};
+ const count={boxes:0,closed:0,plants:0,windows:0,surfaces:0,strided:0,indexed:0};
+ const table=uniforms.uFacePalette.value.image.data;
  function perInstance(attr){
   if(!attr)return false;
   if(attr.isInstancedBufferAttribute)return attr.meshPerAttribute===1;
@@ -27,6 +28,17 @@ CHECK_BATCHES = r"""(()=>{
  if(solidMat.defines.PRIMITIVE||!roof.z)throw Error('Missing full shader or Lingxi anchor');
  for(const row of savedMeshes){
   const o=row.obj,flag=o.material.defines?.PRIMITIVE;
+  const g=o.geometry,bytes=g.userData.directFinish;
+  if(bytes){
+   const attr=g.attributes.finish;
+   if(g.userData.borrowable||o.isInstancedMesh||attr.itemSize!==1||attr.normalized||
+      !(attr.array instanceof Uint16Array)||attr.count*4!==bytes.length)throw Error('Invalid static finish');
+   for(let i=0;i<attr.count;i++){
+    const at=4*(attr.array[i]-2);
+    for(let j=0;j<4;j++)if(bytes[4*i+j]!==table[at+j])throw Error('Changed finish or material');
+   }
+   count.indexed+=attr.count
+  }
   const box=o.material===viewBoxMaterial,closed=o.material===closedMaterial||o.material===reflectedPrimitive;
   const plant=o.material===plantMaterial;
   if(!flag&&!box&&!closed&&!plant)continue;
@@ -97,6 +109,11 @@ def main():
     with TemporaryDirectory() as folder, sync_playwright() as p:
         page_file = Path(folder) / 'batches.html'
         private_build(page_file, False)
+        # Keep the raw finish only in this temporary page.
+        source = page_file.read_text(encoding='utf-8')
+        hook = 'const source=g.attributes.finish.array;'
+        assert source.count(hook) == 1
+        page_file.write_text(source.replace(hook, hook + 'g.userData.directFinish=source;'), encoding='utf-8')
         server, url = view.local_preview(page_file)
         browser = view.launch(p, 'soft')
         try:

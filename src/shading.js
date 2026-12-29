@@ -46,7 +46,7 @@ function makeNoise(){
  t.minFilter=T.LinearMipmapLinearFilter;t.generateMipmaps=true;t.needsUpdate=true;return t
 }
 const grain=makeNoise();
-reg('uGrain',grain);reg('uTime',0);reg('uSun',V3(1,1,1).normalize());
+reg('uFacePalette',null);reg('uGrain',grain);reg('uTime',0);reg('uSun',V3(1,1,1).normalize());
 reg('uWeather',new T.Vector4(0,0,0,0)); // rain, cloud, particle override, solar cycle
 for(let k of ['uZenith','uHorizon','uDirect','uAmbient','uHaze','uGround'])reg(k,V3());
 for(let k of ['uSeason','uNight','uEvening','uIndoor','uPhoto','uReflection','uLow','uShadowOn','uClip','uLevel'])reg(k,0);
@@ -860,6 +860,9 @@ void main(){
 const sky=new T.Mesh(new T.SphereGeometry(2200,24,12),skyMat);sky.renderOrder=200;sky.frustumCulled=false;scene.add(sky);
 const surfaceVS=`
 attribute vec4 finish;
+#if __VERSION__ >= 300 && !defined(USE_INSTANCING)
+ uniform highp sampler2D uFacePalette;
+#endif
 varying vec4 vC;
 varying vec3 vN,vP;
 varying vec2 vUV;
@@ -892,7 +895,16 @@ void main(){
   vec3 a=fract(vec3(cell.xyx)*vec3(.1031,.11369,.13787));a+=dot(a,a.yzx+19.19);vPane=fract((a.x+a.y)*a.z);
  }
  #endif
- vC=finish;vUV=uv;vN=normalize(mat3(modelMatrix)*norm);
+ vC=finish;
+ #if __VERSION__ >= 300 && !defined(USE_INSTANCING)
+  // Ordinary normalized RGBA attributes never exceed one. Static faces
+  // can instead supply a single unnormalized 16-bit swatch number.
+  if(finish.x>=2.){
+   int id=int(finish.x)-2;
+   vC=texelFetch(uFacePalette,ivec2(id&255,id>>8),0);
+  }
+ #endif
+ vUV=uv;vN=normalize(mat3(modelMatrix)*norm);
  vP=(modelMatrix*p).xyz;
  gl_Position=campusClip(vP);
 }`;
@@ -1945,33 +1957,67 @@ function batchSphere(mesh){
  }
  mesh.boundingSphere=target
 }
-// Adjacent railings and facade strips often repeat an entire vertex. Keep
-// only the last candidate per slot and compare every attribute bit for bit.
-// A collision can only miss a reuse. Moving bicycles keep their full ranges.
+// Adjacent railings, facade strips and the rings of a seated student's
+// coat often repeat a complete vertex. Every fixed detail level can share
+// those corners. Keep both words of floating UVs, including signed zero.
+// A hash collision can only miss a reuse. Borrowable bikes edit vertices
+// by their original offsets and must keep the full ranges.
 function compactStaticFaces(q){
- if(q.count<128||q.cycleRef||q.lod!==0&&q.lod!==8||q.uv&&!(q.uv instanceof Uint8Array))return;
+ if(q.count<128||q.cycleRef)return;
  const p=new Uint32Array(q.p.buffer),n=q.n,c=new Uint32Array(q.c.buffer);
- const uv=q.uv&&new Uint16Array(q.uv.buffer);
+ const wide=q.uv instanceof Float32Array;
+ const uv=q.uv&&(wide?new Uint32Array(q.uv.buffer):new Uint16Array(q.uv.buffer));
  const slots=new Uint32Array(1024),remap=new q.idx.constructor(q.count);
  let used=0;
  for(let i=0;i<q.count;i++){
   const a=i*3,slot=Math.imul((p[a]*17+p[a+1]*7+p[a+2])^c[i],0x9e3779b1)>>>22;
   const j=slots[slot]-1,b=j*3;
   if(j>=0&&c[i]===c[j]&&p[a]===p[b]&&p[a+1]===p[b+1]&&p[a+2]===p[b+2]&&
-     n[a]===n[b]&&n[a+1]===n[b+1]&&n[a+2]===n[b+2]&&(!uv||uv[i]===uv[j])){
+     n[a]===n[b]&&n[a+1]===n[b+1]&&n[a+2]===n[b+2]&&
+     (!uv||(wide?uv[i*2]===uv[j*2]&&uv[i*2+1]===uv[j*2+1]:uv[i]===uv[j]))){
    remap[i]=j;continue
   }
   if(i!==used){
    const k=used*3;
    p[k]=p[a];p[k+1]=p[a+1];p[k+2]=p[a+2];
    n[k]=n[a];n[k+1]=n[a+1];n[k+2]=n[a+2];
-   c[used]=c[i];if(uv)uv[used]=uv[i]
+   c[used]=c[i];
+   if(wide){uv[used*2]=uv[i*2];uv[used*2+1]=uv[i*2+1]}
+   else if(uv)uv[used]=uv[i]
   }
   slots[slot]=used+1;remap[i]=used++
  }
  if(used===q.count)return;
  for(let i=0;i<q.indexCount;i++)q.idx[i]=remap[q.idx[i]];
  q.count=used
+}
+// Reuse an exact four-byte finish across static vertices. Preserve the
+// direct RGBA path for mutable meshes and palettes too large for a word.
+function facePalette(){
+ const ids=new Map(),words=[];
+ function encode(g){
+  const source=g.attributes.finish.array;
+  const packed=new Uint32Array(source.buffer,source.byteOffset,source.length/4);
+  const codes=new Uint16Array(packed.length);
+  for(let i=0;i<codes.length;i++){
+   const word=packed[i];
+   let id=ids.get(word);
+   if(id===undefined){
+    if(words.length>=65534)return;
+    id=words.length+2;ids.set(word,id);words.push(word)
+   }
+   codes[i]=id
+  }
+  g.setAttribute('finish',new T.BufferAttribute(codes,1))
+ }
+ function texture(){
+  if(!words.length)return null;
+  const h=Math.ceil(words.length/256),rgba=new Uint8Array(h*256*4);
+  new Uint32Array(rgba.buffer).set(words);
+  const t=new T.DataTexture(rgba,256,h,T.RGBAFormat);t.needsUpdate=true;
+  return t
+ }
+ return {encode,texture}
 }
 async function commitGeometry(checkpoint){
  let done=0,total=batches.size+triBatches.size;
@@ -2018,14 +2064,17 @@ async function commitGeometry(checkpoint){
   o.transforms=o.finishes=null;
  }
  batches.clear();
+ const palette=renderer.capabilities.isWebGL2===false?null:facePalette();
  for(let q of triBatches.values()){
   if(checkpoint&&!(++done%64))await checkpoint(done/total);
   compactStaticFaces(q);
   const geo=q.geometry();
   if(q.cycleRef){q.cycleRef.attr=geo.attributes.position;geo.userData.borrowable=true}
+  if(!q.cycleRef)palette?.encode(geo);
   staticItem(new T.Mesh(geo,solidMat),q.lod)
  }
  triBatches.clear();
+ if(palette){const texture=palette.texture();if(texture)setU('uFacePalette',texture)}
 }
 // Keep double precision for checks at the exact edge of a visibility band.
 // Do not touch the far-away mesh objects when the player takes a step.

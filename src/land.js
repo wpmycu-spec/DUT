@@ -107,8 +107,7 @@ function wheelPaths(ctx,line,w,curbs=false){
  ctx.restore()
 }
 // A one-cell move replaces one whole row or column of the 4 x 4 atlas.
-// A jump, a diagonal or a non-WebGL2 context uses the full CanvasTexture.
-// Keep the complete canvas as the backing image for context restoration.
+// Keep a synchronous path for teleports, cold starts and restoration.
 let planStrip;
 const planOffset=new T.Vector2();
 function uploadPlan(ctx,dx,dz){
@@ -128,31 +127,89 @@ function uploadPlan(ctx,dx,dz){
   renderer.copyTextureToTexture(planOffset.set(x,size-y-h),planStrip,closeTex)
  }finally{planStrip.image=null}
 }
-// Keep each 24 m square in a fixed tile of the repeating local texture.
-// Only the newly exposed cells need rasterising. Matching clip rectangles,
-// transforms and draw order make a cell independent of the arrival route.
-function detailPlan(p){
- const ox=closeCentre.x,oz=closeCentre.y;
- if(p.x>4000||max(abs(p.x-ox),abs(p.z-oz))<16)return;
- const cx=round(p.x/24)*24,cz=round(p.z/24)*24;
+function paintPlanCell(ctx,x,z){
+ const tile=closeSurface.width/4,s=tile/24,bx=floor(x/96)*96,bz=floor(z/96)*96;
+ ctx.save();
+ ctx.setTransform(1,0,0,1,0,0);
+ ctx.beginPath();ctx.rect((x-bx)*s,(z-bz)*s,tile,tile);ctx.clip();
+ ctx.setTransform(s,0,0,s,-bx*s,-bz*s);
+ ctx.fillStyle=surfaceColors.lawn;ctx.fillRect(x-1,z-1,26,26);
+ for(const it of pavement.at(x+12,z+12)){
+  if(it.r<x-1||it.l>x+25||it.b<z-1||it.t>z+25)continue;
+  stamp(ctx,it.p,it.c,it.w,it.square);
+  if(it.lane)wheelPaths(ctx,it.lane.p,it.lane.w,true);
+  else if(it.w>0&&(it.c===surfaceColors.road||it.c===surfaceColors.asphalt))wheelPaths(ctx,it.p,it.w)
+ }
+ if(!tinyDevice)groundContacts(ctx,x+12,z+12);
+ ctx.restore()
+}
+// From 12 to 16 m the next centre is already known, but the current
+// texture is still in use. Prepare at most one square per frame. Paint
+// at its final pixel coordinates (even a whole-tile translation can
+// change antialiasing), restoring the backing canvas before returning.
+let approachingPlan;
+function preparePlanCell(ox,oz,cx,cz){
+ let plan=approachingPlan;
+ if(!plan||plan.cx!==cx||plan.cz!==cz||plan.ox!==ox||plan.oz!==oz){
+  const cells=[],tile=closeSurface.width/4;
+  for(let x=cx-48;x<cx+48;x+=24)for(let z=cz-48;z<cz+48;z+=24){
+   if(x>=ox-48&&x<ox+48&&z>=oz-48&&z<oz+48)continue;
+   cells.push({x,z,u:((x/24)&3)*tile,v:((z/24)&3)*tile})
+  }
+  plan=approachingPlan={cx,cz,ox,oz,cells,n:0}
+ }
+ if(plan.n===plan.cells.length)return;
  const ctx=closeSurface.getContext('2d',{willReadFrequently:true});
- const tile=closeSurface.width/4,s=tile/24;
+ const cell=plan.cells[plan.n],{x,z,u,v}=cell,tile=closeSurface.width/4;
+ const old=ctx.getImageData(u,v,tile,tile);
+ try{
+  paintPlanCell(ctx,x,z);
+  cell.pixels=ctx.getImageData(u,v,tile,tile);plan.n++
+ }finally{ctx.putImageData(old,u,v)}
+}
+function applyPlanCells(ctx,cells){
+ const mip=closeTex.generateMipmaps;
+ // An uninitialized or restored texture must be allocated with its full
+ // mip chain before the first partial update. Rebuild it once at the end.
+ renderer.initTexture(closeTex);
+ planStrip??=new T.Texture();
+ try{
+  for(let i=0;i<cells.length;i++){
+   // A sprint or a sharp turn may outrun the prediction. Finish only
+   // the missing cells and still use one mipmap rebuild.
+   const {x,z,u,v,pixels}=cells[i],tile=closeSurface.width/4;
+   if(pixels)ctx.putImageData(pixels,u,v);
+   else paintPlanCell(ctx,x,z);
+   closeTex.generateMipmaps=mip&&i===cells.length-1;
+   planStrip.image=pixels||ctx.getImageData(u,v,tile,tile);
+   renderer.copyTextureToTexture(planOffset.set(u,closeSurface.width-v-tile),planStrip,closeTex)
+  }
+ }catch(e){
+  // A lost context can interrupt an upload after only part of a row.
+  // Start with all sixteen tiles when the renderer comes back.
+  closeCentre.set(10000,10000);closeTex.needsUpdate=true;throw e
+ }finally{planStrip.image=null;closeTex.generateMipmaps=mip}
+}
+function detailPlan(p){
+ const ox=closeCentre.x,oz=closeCentre.y,d=max(abs(p.x-ox),abs(p.z-oz));
+ if(p.x>4000||d<10){approachingPlan=null;return}
+ if(d<12)return;
+ const cx=round(p.x/24)*24,cz=round(p.z/24)*24;
+ if(d<16){
+  if(!tinyDevice&&renderer.capabilities.isWebGL2&&renderer.initTexture&&renderer.copyTextureToTexture&&
+     (cx!==ox||cz!==oz))preparePlanCell(ox,oz,cx,cz);
+  return
+ }
+ const ctx=closeSurface.getContext('2d',{willReadFrequently:true});
+ const plan=approachingPlan;
+ approachingPlan=null;
+ if(plan&&plan.cx===cx&&plan.cz===cz&&plan.ox===ox&&plan.oz===oz){
+  applyPlanCells(ctx,plan.cells);
+  closeCentre.set(cx,cz);return
+ }
  for(let x=cx-48;x<cx+48;x+=24)for(let z=cz-48;z<cz+48;z+=24){
   if(x>=ox-48&&x<ox+48&&z>=oz-48&&z<oz+48)continue;
-  const bx=floor(x/96)*96,bz=floor(z/96)*96;
-  ctx.save();
-  ctx.setTransform(1,0,0,1,0,0);
-  ctx.beginPath();ctx.rect((x-bx)*s,(z-bz)*s,tile,tile);ctx.clip();
-  ctx.setTransform(s,0,0,s,-bx*s,-bz*s);
-  ctx.fillStyle=surfaceColors.lawn;ctx.fillRect(x-1,z-1,26,26);
-  for(const it of pavement.at(x+12,z+12)){
-   if(it.r<x-1||it.l>x+25||it.b<z-1||it.t>z+25)continue;
-   stamp(ctx,it.p,it.c,it.w,it.square);
-   if(it.lane)wheelPaths(ctx,it.lane.p,it.lane.w,true);
-   else if(it.w>0&&(it.c===surfaceColors.road||it.c===surfaceColors.asphalt))wheelPaths(ctx,it.p,it.w)
-  }
-  if(!tinyDevice)groundContacts(ctx,x+12,z+12);
-  ctx.restore()
+  paintPlanCell(ctx,x,z)
  }
  closeCentre.set(cx,cz);
  uploadPlan(ctx,cx-ox,cz-oz)
@@ -1293,6 +1350,55 @@ function hillsGrid(){
  }
  return {pos,idx}
 }
+// The hills surround the entire campus. Group complete triangles by bearing
+// only after computing their shared normals, including the inner DEM seam.
+// Bounds use the actual three vertices, never just their midpoint. A few
+// radial slices keep the boxes tight even from the edge of the campus.
+function horizonRange(g){
+ const sectors=64,steps=5,points=g.attributes.position.array,src=g.index.array,n=src.length;
+ const cx=dem.x0+dem.step*(dem.nx-1)*.5,cz=dem.z0+dem.step*(dem.nz-1)*.5;
+ const boxes=Array.from({length:sectors*steps},()=>new T.Box3()),v=new T.Vector3();
+ const bins=new Uint8Array(n/3),offset=new Uint32Array(sectors+1);
+ for(let i=0;i<n;i+=3){
+  const a=3*src[i],b=3*src[i+1],c=3*src[i+2];
+  const x=(points[a]+points[b]+points[c])/3-cx,z=(points[a+2]+points[b+2]+points[c+2])/3-cz;
+  const k=floor((atan2(z,x)/TAU+.5)*sectors)&(sectors-1);
+  bins[i/3]=k;offset[k+1]+=3;
+  const r=max(abs(x),abs(z)),box=boxes[k*steps+(r<1550?0:r<2100?1:r<2850?2:r<3900?3:4)];
+  for(let j=i;j<i+3;j++)box.expandByPoint(v.fromArray(points,3*src[j]))
+ }
+ for(let k=0;k<sectors;k++)offset[k+1]+=offset[k];
+ // Repeat just the indices. An arc crossing the seam can then be submitted
+ // in a single draw with no index uploads or extra vertices during a turn.
+ const ids=new src.constructor(2*n),next=offset.slice();
+ for(let i=0;i<n;i+=3){
+  const k=bins[i/3],j=next[k];
+  ids[j]=src[i];ids[j+1]=src[i+1];ids[j+2]=src[i+2];next[k]+=3
+ }
+ ids.set(ids.subarray(0,n),n);
+ g.setIndex(new T.BufferAttribute(ids,1));g.setDrawRange(0,n);
+ for(const box of boxes)if(!box.isEmpty())box.expandByScalar(.5);
+ const frustum=new T.Frustum(),pv=new T.Matrix4();
+ return function(cam){
+  frustum.setFromProjectionMatrix(pv.multiplyMatrices(cam.projectionMatrix,cam.matrixWorldInverse));
+  // Drop the longest fully invisible gap on the circle. A steep aerial
+  // view may need the entire ring. A view straight up may need none.
+  let first=-1,end=0,gap=0,start=0;
+  for(let k=0;k<sectors;k++){
+   const limit=(k+1)*steps;
+   for(let i=k*steps;i<limit;i++){
+    const box=boxes[i];
+    if(box.isEmpty()||!frustum.intersectsBox(box))continue;
+    if(first<0)first=offset[k];
+    else if(offset[k]-end>gap){gap=offset[k]-end;start=offset[k]}
+    end=offset[k+1];break
+   }
+  }
+  if(first<0)g.setDrawRange(0,0);
+  else if(n-end+first>=gap)g.setDrawRange(first,end-first);
+  else g.setDrawRange(start,n-gap)
+ }
+}
 function buildHills(){
  const {pos,idx}=hillsGrid(),g=flatGeom(pos,null,null,null,idx);g.computeVertexNormals();
  const mat=makeShader(`varying vec3 vP,vN;
@@ -1316,7 +1422,12 @@ function buildHills(){
   vec3 remote=mix(o,mix(uHaze,uHorizon,.35),.44+.545*smoothstep(475.,4160.,d));
   gl_FragColor=vec4(mix(local,remote,smoothstep(54.,850.,depth)),1.);
  }`,{},'hills');
- const mesh=new T.Mesh(g,mat);mesh.matrixAutoUpdate=false;scene.add(mesh)
+ const mesh=new T.Mesh(g,mat),select=horizonRange(g),count=idx.length;
+ mesh.name='校外山脊';
+ mesh.matrixAutoUpdate=false;
+ mesh.onBeforeRender=(renderer,scene,cam)=>select(cam);
+ mesh.onAfterRender=()=>g.setDrawRange(0,count);
+ scene.add(mesh)
 }
 
 

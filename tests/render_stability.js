@@ -1,3 +1,71 @@
+// Cross seams on both axes. Check the actual texture (including mipmaps)
+// against a cold redraw, not just the canvas or the list of update calls.
+window.checkPlanCrossings=()=>{
+ const gl=renderer.getContext(),fbo=gl.createFramebuffer(),width=closeSurface.width;
+ const saved=gl.getParameter(gl.FRAMEBUFFER_BINDING);
+ const ctx=closeSurface.getContext('2d',{willReadFrequently:true});
+ const read=()=>new Uint32Array(ctx.getImageData(0,0,width,width).data.buffer);
+ const same=(a,b,label)=>{
+  for(let i=0;i<a.length;i++)if(a[i]!==b[i])throw Error(label+' at '+i)
+ };
+ function capture(){
+  renderer.initTexture(closeTex);
+  const texture=renderer.properties.get(closeTex).__webglTexture,levels=[];
+  gl.bindFramebuffer(gl.FRAMEBUFFER,fbo);
+  try{
+   for(let s=width,k=0;s>=1;s>>=1,k++){
+    gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT0,gl.TEXTURE_2D,texture,k);
+    const data=new Uint8Array(s*s*4);
+    if(gl.checkFramebufferStatus(gl.FRAMEBUFFER)!==gl.FRAMEBUFFER_COMPLETE)throw Error('Missing mip '+k);
+    gl.readPixels(0,0,s,s,gl.RGBA,gl.UNSIGNED_BYTE,data);
+    levels.push(new Uint32Array(data.buffer))
+   }
+  }finally{gl.bindFramebuffer(gl.FRAMEBUFFER,saved)}
+  if(gl.getError())throw Error('Error reading ground texture');
+  return levels
+ }
+ const old=renderer.copyTextureToTexture;
+ let uploads=0,mips=0;
+ renderer.copyTextureToTexture=function(offset,source,target){
+  if(target===closeTex){uploads++;if(target.generateMipmaps)mips++}
+  return old.call(this,offset,source,target)
+ };
+ try{
+  detailPlan({x:-312,z:-360});renderer.initTexture(closeTex);
+  for(const [dx,dz,steps] of [[1,0,9],[-1,0,5],[0,-1,6],[-1,-1,8],[1,1,10],[0,1,2],[6,-7,0]]){
+   const ox=closeCentre.x,oz=closeCentre.y,before=read(),v=closeTex.version;
+   const x=ox+24*dx,z=oz+24*dz;
+   uploads=mips=0;
+   // Approach from the wrong direction first. A turn without going
+   // back through the centre must discard the old prediction.
+   for(let j=0;j<5;j++)detailPlan({x:ox-13-j*.2,z:oz});
+   for(let i=0;i<steps;i++)detailPlan({x:ox+dx*(13+i*.25),z:oz+dz*(13+i*.25)});
+   if(uploads||closeTex.version!==v||closeCentre.x!==ox||closeCentre.y!==oz)throw Error('Early tile commit');
+   same(before,read(),'Preview changed current plan');
+   detailPlan({x,z});
+   if(steps&&(uploads!==(dx&&dz?7:4)||mips!==1))throw Error('Plan uploads '+uploads+' / '+mips);
+   const pixels=read(),live=capture();
+   closeCentre.set(10000,10000);detailPlan({x,z});
+   same(pixels,read(),'Ground after crossing');
+   const reference=capture();
+   for(let i=0;i<reference.length;i++)same(live[i],reference[i],'Ground mip '+i)
+  }
+  // Interrupt the second transfer and check the full rebuild at the
+  // original position, including the texture's mip policy.
+  const x=closeCentre.x,z=closeCentre.y,source=read();
+  for(let j=0;j<5;j++)detailPlan({x:x+13+j*.25,z});
+  let calls=0;
+  renderer.copyTextureToTexture=function(...args){
+   if(++calls===2)throw Error('interrupted plan upload');
+   return old.apply(this,args)
+  };
+  try{detailPlan({x:x+24,z})}catch(e){if(e.message!=='interrupted plan upload')throw e}
+  if(calls!==2||!closeTex.generateMipmaps||planStrip.image)throw Error('Incomplete plan recovery');
+  detailPlan({x,z});same(source,read(),'Recovered plan');capture();
+  return {width}
+ }finally{renderer.copyTextureToTexture=old;gl.deleteFramebuffer(fbo)}
+};
+
 // Count distance-band transitions directly on the real batches. Exclude
 // ordinary frustum changes caused by the movement of the actual camera.
 window.checkBands=tier=>{
@@ -119,6 +187,43 @@ window.checkViewCycle=()=>{
   shadowRT=null;shadowPreset=-1;
   setU('uSunMap',null);setU('uShadowOn',0)
  }
+};
+
+// Check the very first pose after changing rooms or entering a portrait.
+// Run the same Three update with every hidden parent enabled afterwards.
+window.checkEntityPoses=()=>{
+ const draw=renderer.render,rows=[];
+ scene.updateMatrixWorld();
+ try{
+  for(const key of ['road','class','lake','dorm','portrait','road','portrait']){
+   if(key==='portrait'){
+    const shot=wedding.views[0];indoor='';
+    gaze(...shot.eye,...shot.look,shot.fov)
+   }else if(key==='dorm'){
+    indoor='room';gaze(6300,1.6,2.7,6300,1.3,0)
+   }else campusProfile.place(key,1,0,1,false);
+   elapsed+=.07;prepareCampusView(.07,{});
+   const roots=scene.children.map(o=>[o,o.matrixWorldAutoUpdate]),pose=new Map();
+   let skipped=0;
+   renderer.render=()=>{
+    for(const [o,enabled] of roots)if(enabled&&!o.matrixWorldAutoUpdate){
+     o.traverseVisible(item=>{
+      if(item.isMesh||item.isLight||item.isLine||item.isPoints)throw Error('Visible object paused')
+     });
+     o.traverse(item=>{if(item.matrixAutoUpdate)skipped++})
+    }
+    scene.updateMatrixWorld();
+    for(const [o] of roots)if(o!==staticStage)o.traverseVisible(item=>pose.set(item,item.matrixWorld.clone()))
+   };
+   campusSight.draw();
+   if(!skipped||!pose.size||roots.some(([o,on])=>o.matrixWorldAutoUpdate!==on))
+    throw Error('Missing or unrecovered hidden group in '+key);
+   scene.updateMatrixWorld();
+   for(const [o,world] of pose)if(!o.matrixWorld.equals(world))throw Error('First visible pose in '+key+' '+o.name);
+   rows.push([key,skipped,pose.size])
+  }
+  return rows
+ }finally{renderer.render=draw}
 };
 
 // Count static submissions on the actual light and reflected cameras.
