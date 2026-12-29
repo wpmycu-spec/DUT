@@ -2737,6 +2737,7 @@ function gardenFountain(b){
   const mat=new T.LineBasicMaterial({color:0xe7fbff,transparent:true,opacity:.86,depthWrite:false});
   const fountain=new T.LineSegments(g,mat);
   b.add(fountain);
+  if(typeof firstFrame!=='undefined')firstFrame.anticipate(fountain);
   let last=-2;
   b.tick((t,dt,ctx)=>{
     const d=dist2(ctx.x,ctx.z,b.x,b.z);

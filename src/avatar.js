@@ -4586,6 +4586,7 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
       polygonOffset:true,polygonOffsetFactor:-1,polygonOffsetUnits:-2}),150);
   shadows.name='同学脚下的影子';shadows.count=0;shadows.frustumCulled=false;
   shadows.instanceMatrix.setUsage(T.DynamicDrawUsage);students.add(shadows);
+  if(!staff&&!preview&&typeof firstFrame!=='undefined')firstFrame.anticipate(shadows);
   const shadowMatrix=new T.Matrix4(),shadowScale=V(),shadowAngle=new T.Euler();
   function mark(x,y,z,yaw,w,d,pitch=0){
     shadowMatrix.makeRotationFromEuler(shadowAngle.set(pitch,yaw,0,'YXZ')).scale(shadowScale.set(w,1,d)).setPosition(x,y+.017,z);

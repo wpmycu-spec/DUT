@@ -107,6 +107,9 @@ function buildCats(B,spots){
       `);
     };
   }
+  // All coats share one skinned program. Keep the actual cat geometry lazy.
+  if(spots.length&&typeof firstFrame!=='undefined')
+    firstFrame.anticipate?.(new T.SkinnedMesh(new T.BufferGeometry(),furMaterial));
   const templates=new Map();
 
   function template(kind,close){

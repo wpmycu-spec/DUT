@@ -4,15 +4,22 @@
 const fs=require('node:fs'),vm=require('node:vm'),path=require('node:path');
 const assert=require('node:assert/strict');
 const source=fs.readFileSync(path.join(__dirname,'../src/firstframe.js'),'utf8')
- .replace('return {take,reset,warm,','return {warmWalk,compiling,take,reset,warm,');
+ .replace('return {take,reset,warm,','return {warmWalk,warmReflection,compiling,take,reset,warm,');
 function stage({tiny=false,parallel=true,lost=false,enabled=true}={}){
- const compiled=[],camera={},scene={},gl={
+ const compiled=[],reflected=[],camera={},scene={},mirrorBuffer={},mirrorCam={},display={},gl={
   isContextLost:()=>lost,fenceSync:enabled?()=>{}:null,
   getExtension:id=>parallel&&id==='KHR_parallel_shader_compile'
  };
  const props=new WeakMap();
+ let current=display;
  const renderer={capabilities:{isWebGL2:true},getContext:()=>gl,properties:props,
+  getRenderTarget:()=>current,setRenderTarget:t=>current=t,
   compile(mesh,cam,target){
+   if(cam===mirrorCam){
+    assert.equal(target,scene);assert.equal(current,mirrorBuffer);
+    if(mesh.fail)throw Error('compile failed');
+    reflected.push(mesh);return
+   }
    assert.equal(cam,camera);assert.equal(target,scene);compiled.push(mesh);
    const mat=mesh.material,programs=props.get(mat)?.programs||new Map();
    const currentProgram={isReady:()=>true};
@@ -21,13 +28,14 @@ function stage({tiny=false,parallel=true,lost=false,enabled=true}={}){
    props.set(mat,{programs,currentProgram})
   }
  };
- const f=vm.runInNewContext(source+'\nfirstFrame',{renderer,camera,scene,tinyDevice:tiny,dom:()=>({})});
- return {f,compiled,props,restore(){lost=false}}
+ const world={renderer,camera,scene,mirrorBuffer,mirrorCam,tinyDevice:tiny,dom:()=>({})};
+ const f=vm.runInNewContext(source+'\nfirstFrame',world);
+ return {f,compiled,reflected,world,props,display,restore(){lost=false}}
 }
 const glass={material:{sides:2},type:'Mesh'};
 for(const options of [{tiny:true},{parallel:false},{enabled:false}]){
- const s=stage(options);s.f.anticipate(glass);s.f.warmWalk();
- assert.equal(s.compiled.length,0)
+ const s=stage(options);s.f.anticipate(glass);s.f.warmWalk();s.f.warmReflection();
+ assert.equal(s.compiled.length,0);assert.equal(s.reflected.length,0)
 }
 {
  const {f,compiled,props}=stage();
@@ -50,4 +58,14 @@ for(const options of [{tiny:true},{parallel:false},{enabled:false}]){
  f.anticipate(glass);assert.equal(compiled.length,0);
  f.reset();restore();f.warmWalk();assert.equal(compiled.length,1)
 }
-console.log('PASS representative meshes, instancing flags, both pane sides, unsupported devices and GL context recovery');
+{
+ const {f,reflected,world,display}=stage(),buffer=world.mirrorBuffer;
+ f.anticipate(glass);f.anticipate({type:'Mesh',material:{isRawShaderMaterial:true}});
+ world.mirrorBuffer=null;f.warmReflection();assert.equal(reflected.length,0);
+ world.mirrorBuffer=buffer;f.warmReflection();assert.deepEqual(reflected,[glass]);
+ assert.equal(world.renderer.getRenderTarget(),display);
+ f.anticipate({type:'Points',material:{},fail:true});
+ assert.throws(()=>f.warmReflection(),/compile failed/);
+ assert.equal(world.renderer.getRenderTarget(),display)
+}
+console.log('PASS representative meshes, instancing, pane sides, mirror target restoration, unsupported devices and GL recovery');

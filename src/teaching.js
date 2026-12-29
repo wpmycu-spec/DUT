@@ -1941,9 +1941,11 @@ function* assembleTeaching(B){
     glassRoof.setAttribute('position',new THREE.Float32BufferAttribute(pos,3));
     glassRoof.setIndex(idx);
     glassRoof.computeVertexNormals();
-    a.add(new THREE.Mesh(glassRoof,new THREE.MeshLambertMaterial({
+    const roofPane=new THREE.Mesh(glassRoof,new THREE.MeshLambertMaterial({
       color:0x8db4bc,transparent:true,opacity:.293,depthWrite:false,side:THREE.DoubleSide,forceSinglePass:true
-    })));
+    }));
+    a.add(roofPane);
+    if(typeof firstFrame!=='undefined')firstFrame.anticipate(roofPane);
     a.beam([0,ridge,front],[0,ridge,end],.181,.176,trim);
     a.box(0,(ridge+gutter)/2,front,.123,ridge-gutter,.139,alu,0,'metal');
     for(let j=0;j<6;j++){
