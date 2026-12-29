@@ -24,7 +24,7 @@ const game=vm.compileFunction(src+`
   buildTeaching(B);
   buildAcademic(B);
   return {B,walker,pressed,passable,floorAt,travelSteps,stop,doorByStop,trees:treeList,
-          forcedLOD,terrain,groundPaint,inPoly,ticks,scene,signs,triBatches,MM};
+          forcedLOD,terrain,groundPaint,inPoly,ticks,scene,signs,triBatches,batches,MM};
 `,Object.keys(env))(...Object.values(env));
 const {B,walker,pressed,passable,floorAt,travelSteps,stop,doorByStop,trees}=game;
 assert.equal(game.forcedLOD,0,'二馆枝条影响了其他街区的绘制距离');
@@ -140,6 +140,66 @@ for(const [id,x,z,bearing,dx,y] of [
   route('东坡道',[[19.36,8.19],[19.36,2.76],[7.78,2.76],[6.96,3.48],[dx,3.48],[dx,2.71]]);
   continue;
  }
+ // Inspect the actual transformed south elevation of the second hall.
+ // Count front stones independently of their returns into the recesses.
+ const inWing=(u,v)=>Math.abs(u)>10.77&&Math.abs(u)<50.24&&v>.08&&v<.59;
+ const relative=(u,h,v)=>[(u-x)*f.c-(v-z)*f.s,h-f.y,(u-x)*f.s+(v-z)*f.c];
+ let facing=0,area=0,slopes=0,open=0;
+ const cols=new Set();
+ for(const q of game.triBatches.values())for(let i=0;i<q.indexCount;i+=3){
+  const material=q.c[q.idx[i]*4+3];
+  if(![game.MM.ashlar,game.MM.granite,game.MM.glass].includes(material))continue;
+  const indices=q.idx.subarray(i,i+3),p=Array.from(indices,n=>relative(...q.p.subarray(n*3,n*3+3)));
+  if(!p.every(([u,,v])=>inWing(u,v)))continue;
+  const [[u,h,a],[r,k,b],[t,m,c]]=p;
+  const low=Math.min(a,b,c),high=Math.max(a,b,c);
+  if(material===game.MM.ashlar&&Math.abs(low-.511)<.0001){
+   const uv=Array.from(indices,n=>q.uv[n*2]);
+   assert(Math.min(...uv)===0&&Math.max(...uv)===1,'二馆壁柱分缝穿过整块石面');
+   cols.add(Math.round(Math.min(u,r,t)*1000));
+   area+=Math.abs((r-u)*(m-h)-(t-u)*(k-h))/2;
+   facing++;
+  }
+  if(material===game.MM.granite&&Math.abs(low-.089)<.0001&&Math.abs(high-.558)<.0001){
+   const yAt=v=>p.find(pt=>pt[2]===v)[1];
+   assert(Math.abs(yAt(low)-yAt(high)-.048)<.0001,'二馆窗台反坡');
+   slopes++;
+  }
+  if(material===game.MM.glass&&high-low>.05){
+   assert(low>.17&&high<.48,'二馆窗扇穿出壁柱');
+   open++;
+  }
+ }
+ const pitch=(109.8/2-10.78-4.67)/17;
+ assert.equal(cols.size,36);
+ assert.equal(facing,36*24*2);
+ assert(Math.abs(area-34*(pitch*.465-.107)*(3.94*4+.34-.63-.189))<.01,'二馆石面重叠或缺缝');
+ assert.equal(slopes,2*17*4*2,'二馆窗台数量');
+ assert(open>0&&open%2===0,'二馆缺少半开的窗扇');
+ // The lever bases on both moving and fixed leaves must touch a stile.
+ // Use the local axes of the built instances, including the hinge angle.
+ const plates=[],stiles=[];
+ for(const batch of game.batches.values()){
+  if(batch.kind!=='b')continue;
+  const a=batch.m;
+  for(let i=0;i<a.length;i+=16){
+   const [u,,v]=relative(a[i+12],a[i+13],a[i+14]);
+   if(!inWing(u,v))continue;
+   const w=Math.hypot(a[i],a[i+2]),h=a[i+5],d=Math.hypot(a[i+8],a[i+10]);
+   const part={x:a[i+12],y:a[i+13],z:a[i+14],c:a[i]/w,s:-a[i+2]/w,w,h,d};
+   if(Math.abs(w-.035)<.0001&&Math.abs(h-.136)<.0001)plates.push(part);
+   if(Math.abs(w-.05)<.0001&&Math.abs(h-.991)<.0001)stiles.push(part);
+  }
+ }
+ assert.equal(plates.length,136);assert.equal(stiles.length,plates.length);
+ for(const p of plates){
+  assert(stiles.some(r=>{
+   const dx=p.x-r.x,dz=p.z-r.z,depth=dx*r.s+dz*r.c;
+   return Math.abs(dx*r.c-dz*r.s)<(r.w-p.w)/2&&Math.abs(p.y-r.y)<(r.h-p.h)/2&&
+     depth>r.d/2&&depth<(r.d+p.d)/2&&p.c*r.c+p.s*r.s>.9999;
+  }),'二馆窗把手悬空或脱离开启扇');
+ }
+ console.log('二馆壁柱',cols.size,'道，坡窗台',slopes/2,'组，微启窗扇',open/2,'扇，把手',plates.length,'个。');
  for(const dir of [-1,1]){
   assert(!f.free(dir*31,5.4),'路灯杆可穿过');
   assert(!f.free(dir*24.8,6.69),'座椅间的桌子可穿过');
@@ -148,6 +208,8 @@ for(const [id,x,z,bearing,dx,y] of [
    route('玉兰树下 '+dir+' / '+v,[[dir*51.6,v],[dir*dx,v],[dir*dx,2.71]]);
   }
   route('展品 '+dir,[[dir*dx,13],[dir*dx,3.53],[dir*4.72,3.53]],false);
+  route('沿窗下转入正门 '+dir,[[dir*49.13,1.63],[dir*19.82,1.63],[dir*19.82,8.93],
+    [dir*dx,8.93],[dir*dx,2.71]]);
  }
  route('初阳路斑马线',[[-.53,41.2],[-.32,31],[0,13],[0,2.71]]);
  route('西侧车位边',[[-19.93,28.94],[-19.93,9.39],[-dx,9.39],[-dx,2.73]]);

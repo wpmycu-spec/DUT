@@ -254,18 +254,25 @@ function* assembleTeaching(B){
     root.tree(0,0,side<0?7.31:7.68,'magnolia');
     root.clear(0,0,3.1,3.1);
     trunkFoot(f,x,z,.61);
-    const flowers=new CampusFaces(0),bark='#564436';
-    function cup([x,y,z],angle){
-      const h=.108+.083*r(),w=h*(.26+.36*r());
-      const lean=(r()-.5)*.108;
+    const flowers=new CampusFaces(0),bark='#564436',sprig=randomSeed(1262555888+side);
+    function cup([x,y,z],angle,draw=r,scale=1){
+      const h=(.126+.078*draw())*scale,w=h*(.319+.301*draw());
+      const lean=(draw()-.5)*.093;
       for(let j=0;j<5;j++){
         const a=angle+j*TAU/5,dx=cos(a),dz=sin(a),d=w*(j%2?.72:1);
         const point=(u,v,b)=>[x+u*dx-b*dz+lean*v,y+v*h,z+u*dz+b*dx];
-        const tip=.85+.21*r();
-        // Fan from the outer shoulder rather than the base of a petal.
-        root.facets([point(d*.69,.47,.027),[x,y,z],point(d*.69,.47,-.027),
-                     point(d,tip,-.016),point(d,tip+.024,.016)],
-                    j%2?'#f5e1d5':'#fff8eb','flat',flowers);
+        const tip=.88+.19*draw(),breadth=h*.211;
+        // A rounded tip and shared normals soften the inward turn at
+        // the lip. Six vertices per petal, all in the spring-only mesh.
+        const petal=[point(d*.916,.54,breadth),[x,y,z],point(d*.916,.54,-breadth),
+          point(d*.827,tip,-breadth*.59),point(d*.757,tip+.096,0),point(d*.827,tip+.024,breadth*.59)];
+        const normal=(t,v)=>{
+          const u=dx-t*dz,w=dz+t*dx;
+          return V3(root.c*u+root.s*w,v,root.c*w-root.s*u).normalize();
+        };
+        polygonFace(petal.map(p=>root.wp(p)),j%2?'#f7e6dc':'#fffaf0','flat',null,
+          [normal(.56,.09),normal(0,-.475),normal(-.56,.09),normal(-.33,.296),
+            normal(0,.427),normal(.33,.296)],flowers);
       }
     }
     // Draw all twigs in one distance band so there can be no disconnected
@@ -289,6 +296,12 @@ function* assembleTeaching(B){
             const bud=[base[0]+.141*sin(yaw),base[1]+.109+.191*r(),base[2]-.141*cos(yaw)];
             root.rod(base,bud,.008,bark,6,'bark');
             cup(bud,yaw+.933);
+            // Lower sprays in 二馆玉兰 spread along the window. Use a
+            // separate stream so the original fork positions stay fixed.
+            const a=yaw-1.647,reach=.153+.107*sprig();
+            const end=[base[0]+reach*cos(a),base[1]+.134+.175*sprig(),base[2]+reach*sin(a)];
+            root.rod(base,end,.008,bark,6,'bark');
+            cup(end,a,sprig,.82+.26*sprig());
           }
           p=q;
         }
@@ -613,45 +626,87 @@ function* assembleTeaching(B){
     f.box(0,height+.36,-(back+depth)*.5,4.96,.21,4.58,slate,0,'metal');
     const sideRear=f.frame(0,-back,PI);
     row(sideRear,13,4,4,{...opt,key:1,pitch:pitch-.25});
-    // The close view through the white magnolias resolves a single
-    // transom and two offset pairs of lights on the second hall.
-    function paleSash(wing,x,y,opening,j,k) {
-      const w=opening-.044, split=x+w*.096, paint='#e5ddc9';
-      const top=y+.663, rail=y-.359, bottom=y-1.26;
-      page(wing,x,y,.108,opening+.101,2.631,'#554f48','flat');
-      page(wing,x,y,.134,opening+.066,2.588,paint,'metal');
-      page(wing,x,y,.157,w,2.485,tint(),'glass');
-      // Retain a few of the half-lowered roller shades. Leave the
-      // recess and sill visible even at a grazing angle from the walk.
-      const q=(j*13+k*23+1)%11;
+    // 二馆玉兰 (see campus/教学馆.md): one fanlight over two offset
+    // pairs of lights. The apparent inner rim on the wider sash is
+    // modelled as a rebated leaf. Opening angles and shade drops are
+    // estimates, confined to the space behind the front of the pier.
+    function paleSash(wing,x,y,opening,j,k,side){
+      const w=opening-.044,left=x-w/2,split=x+w*.103,paint='#ede5d5';
+      const top=y+.729,rail=y-.296,bottom=y-1.231,pane=tint();
+      const q=(j*13+k*23+(side>0?3:1))%11;
+      const angle=k<2&&(q===6||q===8)?(q===6?.156:.228):0;
+      page(wing,x,y,.104,opening+.102,2.608,'#544d43','flat');
+      page(wing,x,y,.128,opening+.057,2.555,paint,'metal');
+      page(wing,x,y,.143,w+.024,2.492,'#373e41','flat');
+      if(angle){
+        page(wing,x,(y+1.231+top)/2,.157,w,y+1.231-top,pane,'glass');
+        page(wing,x,(bottom+rail)/2,.157,w,rail-bottom,pane,'glass');
+        page(wing,(split+x+w/2)/2,(rail+top)/2,.157,x+w/2-split,top-rail,pane,'glass');
+      }else page(wing,x,y,.157,w,2.462,pane,'glass');
       if(q<3){
-        const drop=.38+.29*q;
-        page(wing,x,y+1.24-drop/2,.174,w-.032,drop,q===1?'#98978c':'#b6ad9f','flat');
+        const drop=.34+.27*q,b=y+1.231-drop;
+        page(wing,x,b+drop/2,.165,w-.026,drop,q===1?'#98978c':'#bbb5a8','flat');
+        page(wing,x,b,.168,w-.025,.029,'#d1cbbc','flat');
       }
-      // Only the near two storeys need the side edges of the rails.
       if(k<2){
-        wing.box(split,(bottom+top)/2,.191,.067,top-bottom,.082,paint,0,'metal');
-        for(const v of [rail,top])wing.box(x,v,.192,w+.026,.072,.108,paint,0,'metal');
-        closeDetail(()=>{
-          for(const s of signs){
-            const edge=x+s*(w*.5+.009);
-            wing.box(edge,y,.194,.056,2.511,.121,paint,0,'metal');
-            page(wing,edge-s*.037,y,.18,.016,2.493,'#534f49','metal');
-            // Two opposing lever handles in each lower opening.
-            wing.box(split+s*.081,rail+.43,.224,.042,.136,.051,'#8d8a7f',0,'metal');
-            wing.rod([split+s*.081,rail+.451,.249],[split+s*.169,rail+.395,.276],.012,iron,6);
-          }
-          page(wing,x,y-1.246,.244,w,.042,paint,'metal');
-          page(wing,x,y-1.406,.584,opening+.093,.026,'#a39888');
-        });
+        // Both handle plates meet their actual stiles. For the broad
+        // leaf the hinge, lock and glass rotate together about the jamb.
+        const leaf=wing.frame(left,.17,-angle,rail),span=split-left,h=top-rail;
+        if(angle)page(leaf,span/2,h/2,.009,span,h-.041,pane,'glass');
+        wing.box(split,(bottom+rail)/2,.189,.076,rail-bottom,.08,paint,0,'metal');
+        for(const v of [rail,top])wing.box(x,v,.193,w+.026,.077,.094,paint,0,'metal');
+        for(const s of signs){
+          const edge=x+s*(w*.5+.009);
+          wing.box(edge,y,.181,.06,2.529,.104,paint,0,'metal');
+          const a=s<0?leaf:wing.frame(split,.17,0,rail),u=s<0?span-.025:.025;
+          a.box(u,h/2,.048,.05,h-.034,.084,paint,0,'flat');
+          closeDetail(()=>{
+            page(wing,edge-s*.039,y,.181,.014,2.447,'#534f49','metal');
+            a.box(u,.466,.096,.035,.136,.032,'#8d8a7f',0,'metal');
+            a.beam([u,.492,.106],[u+s*.094,.457,.159],.024,.018,iron);
+          });
+        }
+        for(const v of [.042,h-.042])leaf.box(span/2,v,.051,span,.066,.078,paint,0,'flat');
+        leaf.box(.026,h/2,.047,.054,h-.058,.082,paint,0,'flat');
+        wing.box(x,bottom,.19,w+.041,.083,.099,paint,0,'flat');
       }else{
-        page(wing,split,(bottom+top)/2,.204,.067,top-bottom,paint,'metal');
-        for(const v of [rail,top])page(wing,x,v,.229,w+.026,.072,paint,'metal');
+        page(wing,split,(bottom+top)/2,.191,.081,top-bottom,paint,'metal');
+        for(const v of [bottom,rail,top])page(wing,x,v,.209,w+.026,.077,paint,'metal');
       }
-      // Deep jambs come from the continuous piers. The lintel casts
-      // its shadow into the opening, the sill projects past the front face.
-      wing.box(x,y+1.362,.187,opening+.129,.128,.491,'#d3c3ac');
-      wing.box(x,y-1.372,.251,opening+.162,.132,.661,'#e5dbc7');
+      // A shallow outward fall, a bevel and a returned edge under the
+      // sill. Keep the lintel tucked behind the face of the stone pier.
+      const l=x-(opening+.107)/2,r=2*x-l;
+      const fold=(a,z,b,d,c)=>wing.face([[l,y+a,z],[l,y+b,d],[r,y+b,d],[r,y+a,z]],c,'granite');
+      fold(1.271,.089,1.282,.454,'#b4a68e');
+      fold(1.282,.454,1.401,.454,'#dacebc');
+      fold(1.401,.454,1.412,.089,'#ede0c8');
+      fold(-1.254,.089,-1.302,.558,'#eee2c9');
+      fold(-1.302,.558,-1.321,.579,'#f3e8d2');
+      fold(-1.321,.579,-1.413,.579,'#ddd1bb');
+      fold(-1.413,.579,-1.413,.089,'#a59884');
+      for(const u of [l,r])wing.face([[u,y-1.296,.51],[u,y-1.302,.558],
+        [u,y-1.321,.579],[u,y-1.413,.579],[u,y-1.413,.51]],'#c2b8a8','granite');
+    }
+    // The photograph shows horizontal joints across the complete pier
+    // width. Give each stone its own UV rectangle so that a street-aligned
+    // vertical joint cannot slice a narrow column in half.
+    function palePier(wing,x,w,cap){
+      const l=x-w/2,r=x+w/2,z=.511,rows=levels*6;
+      const base=ped+.189,pitch=(cap-base)/rows;
+      const tones=['#e6dac4','#e2d5c1','#e8dbc5','#e5d6c0','#e4d5c2'];
+      const stone=(p,c)=>polygonFace(p.map(a=>wing.wp(a)),c,'ashlar',[[0,0],[1,0],[1,1],[0,1]]);
+      for(let i=0;i<rows;i++){
+        const y=base+i*pitch,t=base+(i+1)*pitch;
+        const face=[[l,y,z],[r,y,z],[r,t,z],[l,t,z]];
+        stone(face,tones[(i+Math.round(Math.abs(x)*12))%tones.length]);
+        if(i<12)for(const u of [l,r])
+          stone([[u,y,0],[u,y,z],[u,t,z],[u,t,0]],'#d5c4ac');
+      }
+      for(const u of [l,r]){
+        const y=base+12*pitch;
+        wing.face([[u,y,0],[u,y,z],[u,cap,z],[u,cap,0]],'#d5c4ac','granite');
+      }
+      wing.box(x,ped+.083,.251,w+.052,.212,.619,'#cfc4b2',0,'granite');
     }
     // Pale continuous piers with a *single* tall sash in each narrow bay.
     // Counted on BC02's north-facing view and the 2016 archive photograph.
@@ -660,14 +715,18 @@ function* assembleTeaching(B){
       const pier=delta-opening-.107, cap=height-.63;
       for(let j=0;j<bays;j++) {
         const x=(j+.5-bays/2)*delta, px=x-delta*.5;
-        wing.box(x,(ped+cap)/2,.036,opening+.105,cap-ped,.106,second?'#d0bca2':'#a98976');
+        if(second)page(wing,x,(ped+cap)/2,.089,opening+.107,cap-ped,'#d0bca2','granite');
+        else wing.box(x,(ped+cap)/2,.036,opening+.105,cap-ped,.106,'#a98976');
         if(j>0) {
-          wing.box(px,(ped+cap)/2,.251,pier,cap-ped,.519,second?'#e7d8bf':'#ece3d5');
-          wing.box(px,ped+.083,.251,pier+.117,.211,.619,'#d2c8b9');
+          if(second)palePier(wing,px,pier,cap);
+          else{
+            wing.box(px,(ped+cap)/2,.251,pier,cap-ped,.519,'#ece3d5');
+            wing.box(px,ped+.083,.251,pier+.117,.211,.619,'#d2c8b9');
+          }
         }
         for(let k=0;k<levels;k++) {
           const y=ped+pitch*(k+.497), trans=y+.433, w=opening-.071;
-          if(second){paleSash(wing,x,y,opening,j,k);continue}
+          if(second){paleSash(wing,x,y,opening,j,k,side);continue}
           page(wing,x,y,.117,opening+.09,2.658,'#514644','flat');
           page(wing,x,y,.158,w,2.55,tint(),'glass');
           const q=(j*13+k*23)%11;
@@ -719,7 +778,7 @@ function* assembleTeaching(B){
       }
       if(second)for(const s of signs){
         const x=s*(mainW*.5-pier*.25);
-        wing.box(x,(ped+cap)/2,.251,pier*.5,cap-ped,.519,'#e7d8bf');
+        palePier(wing,x,pier*.5,cap);
       }
       wing.box(0,cap+.077,.234,mainW,.176,.613,'#e3d9c8');
       wing.box(0,cap+.301,.244,mainW,.084,.626,'#b1a18f');
