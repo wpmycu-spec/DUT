@@ -189,6 +189,43 @@ window.checkViewCycle=()=>{
  }
 };
 
+// Check the very first pose after changing rooms or entering a portrait.
+// Run the same Three update with every hidden parent enabled afterwards.
+window.checkEntityPoses=()=>{
+ const draw=renderer.render,rows=[];
+ scene.updateMatrixWorld();
+ try{
+  for(const key of ['road','class','lake','dorm','portrait','road','portrait']){
+   if(key==='portrait'){
+    const shot=wedding.views[0];indoor='';
+    gaze(...shot.eye,...shot.look,shot.fov)
+   }else if(key==='dorm'){
+    indoor='room';gaze(6300,1.6,2.7,6300,1.3,0)
+   }else campusProfile.place(key,1,0,1,false);
+   elapsed+=.07;prepareCampusView(.07,{});
+   const roots=scene.children.map(o=>[o,o.matrixWorldAutoUpdate]),pose=new Map();
+   let skipped=0;
+   renderer.render=()=>{
+    for(const [o,enabled] of roots)if(enabled&&!o.matrixWorldAutoUpdate){
+     o.traverseVisible(item=>{
+      if(item.isMesh||item.isLight||item.isLine||item.isPoints)throw Error('Visible object paused')
+     });
+     o.traverse(item=>{if(item.matrixAutoUpdate)skipped++})
+    }
+    scene.updateMatrixWorld();
+    for(const [o] of roots)if(o!==staticStage)o.traverseVisible(item=>pose.set(item,item.matrixWorld.clone()))
+   };
+   campusSight.draw();
+   if(!skipped||!pose.size||roots.some(([o,on])=>o.matrixWorldAutoUpdate!==on))
+    throw Error('Missing or unrecovered hidden group in '+key);
+   scene.updateMatrixWorld();
+   for(const [o,world] of pose)if(!o.matrixWorld.equals(world))throw Error('First visible pose in '+key+' '+o.name);
+   rows.push([key,skipped,pose.size])
+  }
+  return rows
+ }finally{renderer.render=draw}
+};
+
 // Count static submissions on the actual light and reflected cameras.
 // The CPU inspector replaces only the framebuffer and Three's draw call.
 window.checkAuxBudget=()=>{

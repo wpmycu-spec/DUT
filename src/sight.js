@@ -525,6 +525,20 @@ const campusSight=(()=>{
    uploadBlocks(result.stream.tint,firstDirty,endDirty)
   }
  }
+ // Three updates whole skeletons before it tests visibility. The campus
+ // root is stationary. Defer only invisible groups (or groups with no
+ // visible children) for this draw. Keep all animation ticks and let
+ // Three propagate the current pose on the first visible frame.
+ const sleeping=[],visibleChild=o=>o.visible;
+ function pauseHiddenGroups(){
+  if(!scene.matrixWorldAutoUpdate||scene.matrixAutoUpdate||scene.matrixWorldNeedsUpdate)return;
+  const roots=scene.children;
+  for(let i=0;i<roots.length;i++){
+   const o=roots[i];
+   if(!o.isGroup||!o.matrixWorldAutoUpdate||o.visible&&o.children.some(visibleChild))continue;
+   sleeping.push(o);o.matrixWorldAutoUpdate=false
+  }
+ }
  function draw(cam=camera,projection=cam.projectionMatrix){
   const old=staticStage.children;
   // Reuse a view only for the exact pose, projection, layer mask and
@@ -563,8 +577,11 @@ const campusSight=(()=>{
     const {obj,groups}=result.gaps[i];
     obj.geometry.groups=groups;obj.material=splitMaterial
    }
+   pauseHiddenGroups();
    renderer.render(scene,cam)
   }finally{
+   for(let i=0;i<sleeping.length;i++)sleeping[i].matrixWorldAutoUpdate=true;
+   sleeping.length=0;
    staticStage.children=old;
    for(let i=0;i<result.joins;i++){
     const job=result.stream.batches[i],o=job.head;

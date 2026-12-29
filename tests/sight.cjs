@@ -37,6 +37,42 @@ function quantizedBounds(){
  console.log('PASS outward-rounded bounds and out-of-range fallback')
 }
 quantizedBounds();
+function hiddenGroups(){
+ const scene=new T.Scene(),room=new T.Group(),cats=new T.Group(),manual=new T.Group();
+ const desk=new T.Mesh(),bone=new T.Bone();
+ scene.matrixAutoUpdate=false;manual.matrixWorldAutoUpdate=false;
+ room.add(desk);cats.add(bone);scene.add(room,cats,manual);
+ room.visible=false;bone.visible=false;
+ const previous=context.scene,render=context.renderer.render;
+ context.scene=scene;
+ let visits=0;
+ const update=bone.updateMatrixWorld;
+ bone.updateMatrixWorld=function(force){visits++;update.call(this,force)};
+ try{
+  context.renderer.render=s=>s.updateMatrixWorld();
+  for(let i=1;i<=30;i++){
+   room.position.x=i;desk.position.y=i+1;
+   cats.position.z=-i;bone.position.x=i+2;
+   api.draw()
+  }
+  assert.equal(visits,0);assert.equal(desk.matrixWorld.elements[12],0);
+  assert.ok(room.matrixWorldAutoUpdate&&cats.matrixWorldAutoUpdate);
+  room.visible=bone.visible=true;
+  api.draw();
+  assert.equal(visits,1);
+  assert.deepEqual(desk.matrixWorld.elements.slice(12,15),[30,31,0]);
+  assert.deepEqual(bone.matrixWorld.elements.slice(12,15),[32,0,-30]);
+  // Even a hidden branch must inherit an explicit change at the root.
+  room.visible=bone.visible=false;scene.position.x=4;scene.updateMatrix();
+  api.draw();assert.equal(visits,2);assert.equal(desk.matrixWorld.elements[12],34);
+  context.renderer.render=()=>{assert.equal(cats.matrixWorldAutoUpdate,false);throw Error('interrupted')};
+  assert.throws(()=>api.draw(),/interrupted/);
+  assert.ok(room.matrixWorldAutoUpdate&&cats.matrixWorldAutoUpdate);
+  assert.equal(manual.matrixWorldAutoUpdate,false)
+ }finally{context.scene=previous;context.renderer.render=render}
+ console.log('PASS hidden groups, first visible pose, root motion and interrupted matrix updates')
+}
+hiddenGroups();
 const shapes=[];
 function add(x,y,z,w,h,d,yaw,stable=true){
  const o=new T.InstancedMesh(new T.BoxGeometry(),viewBoxMaterial,1);

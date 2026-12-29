@@ -92,6 +92,7 @@ def run(path, webgl, desktop):
                     if name == "mirror":
                         assert 0 < data["drawn"] < data["pixels"], data
                     print("PASS static pass budget", name, data, flush=True)
+            print("PASS first visible entity poses", page.evaluate("checkEntityPoses()"), flush=True)
             assert not errors, errors
         finally:
             browser.close()
