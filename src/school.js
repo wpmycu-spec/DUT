@@ -520,7 +520,7 @@ function lessonPage(){
    opts.map((v,k)=>btn('answer','ABC'[k]+'　'+v,answered?correct===k?'check':q.answer===k?'x':'':'','option '+(answered?correct===k?'correct':q.answer===k?'wrong':'':''),k,answered)).join('')+'</div>'+
   (answered?'<div class="study-feedback"><div class="reason '+(ok?'':'try-again')+'" role="status"><h4>'+title+
     (q.bonus?'　+'+q.bonus+' 学识点':'')+'</h4><p>'+reason+'</p>'+(!exam&&(!ok||redo)?'<p>订正只更新错题本，不额外加学识点。</p>':'')+'</div>'+
-    '<div class="row wrap">'+actions+(read||q.kind==='class'||q.backToClass?modulesUI.day.followUp(read?3:1):'')+
+    '<div class="row wrap">'+(q.gate?modulesUI.gate.link():'')+actions+(read||q.kind==='class'||q.backToClass?modulesUI.day.followUp(read?3:1):'')+
     (q.kind==='class'?btn('page','培养方案','tasks','minor small','curriculum'):'')+(!exam?(!ok?btn('correctItem',redo?'再试一次':'去订正','restart','minor small',courseCodes[i][j]):'')+btn('close',read?'结束自习':'下课','','hollow small'):'')+
     '</div></div>':'')+'</article></div>';
 }
@@ -540,7 +540,10 @@ function answerLesson(n){
  }else if(q.kind==='class'&&correct&&collect('questions',id)){
   q.bonus=5;points(q.bonus,'课堂答题');
  }
- if(q.kind==='class'||q.kind==='read')modulesUI.day.event(q.kind,i);
+ if(q.kind==='class'||q.kind==='read'){
+  q.gate=modulesUI.gate?.record(q.kind);
+  modulesUI.day.event(q.kind,i)
+ }
  saveProgress();openPage('lesson',{keep:true});showInSheet('.study-feedback')
 }
 function nextQuestion(){
@@ -775,7 +778,7 @@ function lunchPage(){
  <h2>${dish?dish[0]:when+'盲盒'}</h2><p>${dish?lunch.tasted?dish[1]:'这份'+when+'合胃口吗？':five?'听说每个人都能在五史堂抽到一份答辩。你抽到的也许是锅包肉。':'先抽一份，再决定吃不吃。'}</p></div>
  <div class="row center wrap">${btn('drawMeal',dish?'再抽一次':'抽取'+when,'restart',dish?'hollow':'primary')}
  ${dish?btn('taste',lunch.tasted?'已经尝过了':five?'替五史堂试菜':'开吃','food','primary','',lunch.tasted):''}
- ${lunch?.tasted?modulesUI.day.followUp(2):''}</div>
+ ${lunch?.gate?modulesUI.gate.link():''}${lunch?.tasted?modulesUI.day.followUp(2):''}</div>
  <div class="chapter spread"><h3>饭卡足迹</h3><small>已尝 ${profile.dishes.length} / ${dishes.length}　·　五史堂 ${profile.dojo} 次</small></div>
  <div class="chips">${dishes.map(([d])=>`<span class="${profile.dishes.includes(d)?'chosen':''}">${profile.dishes.includes(d)?d:'未尝'}</span>`).join('')}</div><p class="muted">菜单和试菜故事为游戏创作。</p>`
 }
@@ -845,7 +848,8 @@ function schoolClick(cmd,v){
  }else if(cmd==='taste'&&foodPlaces.includes(indoor)){
   if(lunch&&!lunch.tasted){
    lunch.tasted=true;count('meals');collect('dishes',dishes[lunch.n][0]);
-   if(fifthDining(indoor))count('dojo');modulesUI.day.event('taste',lunch.n);soundCue('stamp');openPage('lunch',{keep:true})
+   if(fifthDining(indoor))count('dojo');
+   lunch.gate=modulesUI.gate?.record('taste');modulesUI.day.event('taste',lunch.n);soundCue('stamp');openPage('lunch',{keep:true})
   }
  }else return false;
  return true;

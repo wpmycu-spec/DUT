@@ -70,6 +70,22 @@ function cleanProgress(d){
   const json=JSON.stringify(o);if(json.length>48200)continue;
   p.extras[k]=JSON.parse(json,(key,value)=>['__proto__','prototype','constructor'].includes(key)?undefined:value)
  }
+ const gate=d.extras?.gate;
+ if(gate&&typeof gate==='object'&&!Array.isArray(gate)&&['cat','guard'].includes(gate.path)&&[1,2,3].includes(gate.stage)){
+  p.extras.gate={path:gate.path,stage:gate.stage};
+  const saved=p.extras.gate;
+  if(gate.stage===3&&[1,2].includes(gate.reply))saved.reply=gate.reply;
+  if(gate.stage===3&&['one','two','z1','z2','grad'].includes(gate.room)){
+   saved.room=gate.room;
+   if(['bo','five'].includes(gate.plan)){
+    saved.plan=gate.plan;
+    if(gate.met===true){
+     saved.met=true;
+     if(gate.kept===true)saved.kept=true
+    }
+   }
+  }
+ }
  // HD 10 preserves extras.album across a rollback, even though that
  // version does not display the new composition challenges.
  if(p.extras.album?.framing!=null)p.extras.album.framing=framingUI.clean(p.extras.album.framing);

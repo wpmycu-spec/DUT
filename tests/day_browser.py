@@ -333,6 +333,12 @@ def play(p, touch, errors, out, webgl, stride=0):
     close()
     # Seasonal festivities can override the light temporarily. On return
     # both terrain and sky should agree with the prior season and time.
+    # New arrivals start in winter. Set a contrasting season explicitly
+    # so this still exercises both the override and the return to summer.
+    act('weather')
+    act('season','1')
+    close()
+    check('season===1&&sunSlot===1&&uniforms.uSeason.value===1')
     act('events-try','snow')
     check('season===3&&sunSlot===0&&uniforms.uSeason.value===3')
     shot('winter-event',True)
