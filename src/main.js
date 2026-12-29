@@ -397,7 +397,9 @@ function bindCampusEvents(){
  function moveStick(e){
   if(e.pointerId!==stick.pointer)return;
   // Avoid synchronously measuring the HUD on every thumb movement.
-  const b=pad??=joy.getBoundingClientRect(),r=b.width*.34,dx=(e.clientX-b.left-b.width*.5)/r,dy=(e.clientY-b.top-b.height*.5)/r;
+  // The phone's transparent border expands the hit area, not the stick travel.
+  const b=pad??={rect:joy.getBoundingClientRect(),radius:max(1,joy.clientWidth*.34)};
+  const r=b.radius,dx=(e.clientX-b.rect.left-b.rect.width*.5)/r,dy=(e.clientY-b.rect.top-b.rect.height*.5)/r;
   const d=hypot(dx,dy);
   const factor=d>profile.deadZone?(min(1,d)-profile.deadZone)/(1-profile.deadZone)/d:0;
   stick.x=dx*factor;stick.y=dy*factor;
