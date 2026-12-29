@@ -1,7 +1,7 @@
 // Test-only renderer. Keep the real glass, mullions, backing and source draw
 // order. Compare identical rays against the same geometry with a nearer depth
 // range. This reference camera is never used for playing or exported frames.
-window.lakeWindowTest=async (full,qualityLevel)=>{
+window.lakeWindowTest=async (full,qualityLevel,stillWater=false)=>{
  if(full)await initWorld();
  else{
   fitStreetGrades();adjustXishanTerrain();indexCampusRoads();
@@ -125,14 +125,23 @@ window.lakeWindowTest=async (full,qualityLevel)=>{
   const [x,y,z,a,b,c,f]=pose,ground=terrain(x,z);
   const yaw=atan2(a-x,z-c)+delta*deg,r=hypot(a-x,z-c);
   if(!index)setLighting(period);
-  elapsed=13.64+index/30;
+  elapsed=13.64+(stillWater?0:index/30);
   gaze(x,y+ground,z,x+sin(yaw)*r,b+ground,z-cos(yaw)*r,f);
   let row,png;
   if(full){
-   actualRender(index?1/30:.03,!index);
+   if(stillWater){
+    // Change only the view. Keep the sun, scene and waves at one instant
+    // and make just the mirror clock eligible for its next real update.
+    if(!index){
+     prepareCampusView(0,{});refreshShadow(camera.position,true)
+    }else mirrorTime=elapsed-(qualityLevel===2?1/30:1/15);
+    if(!updateReflections(!index))throw Error('Expected fresh mirror');
+    fitVisibleFrame(camera.position);renderer.render(streams,camera)
+   }else actualRender(index?1/30:.03,!index);
    const pixels=new Uint8Array(W*H*4);
    gl.readPixels(0,0,W,H,gl.RGBA,gl.UNSIGNED_BYTE,pixels);
-   row={main:read(pixels,false),water:read(pixels,true),mirror:uniforms.uMirrorOn.value};
+   row={water:read(pixels,true),mirror:uniforms.uMirrorOn.value};
+   if(!stillWater)row.main=read(pixels,false);
    // A covered mirror texel is distinct from the animated water in the
    // final frame. Reuse the matrix that produced this particular map.
    if(mirrorBuffer&&row.mirror>0){

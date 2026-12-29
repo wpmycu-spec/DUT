@@ -2,10 +2,12 @@
 
 python -B tests/lake_windows.py
 python -B tests/lake_windows.py --scene --view cover --out review/lake-pan
+python -B tests/lake_windows.py --still-water --view cover --out review/held-pan
 
 The default isolates depth ordering in both projections. --scene exports
 unmodified full WebGL frames and per-pane readings. Reflected regions include
 water motion, so their brightness is reported separately from the facade.
+--still-water isolates the water pass with the waves and clock held fixed.
 """
 import argparse
 import base64
@@ -48,13 +50,19 @@ def report(rows, key, full):
 
 def main():
     cli = argparse.ArgumentParser(description=__doc__)
-    cli.add_argument("--scene", action="store_true")
+    mode = cli.add_mutually_exclusive_group()
+    mode.add_argument("--scene", action="store_true")
+    mode.add_argument("--still-water", action="store_true")
     cli.add_argument("--view", choices=VIEWS)
     cli.add_argument("--out", type=Path)
     cli.add_argument("--period", type=int, choices=range(4), default=LAKE["time"])
     cli.add_argument("--quality", type=int, choices=range(3), default=1)
     cli.add_argument("--device", choices=("soft", "native"), default="soft")
     args = cli.parse_args()
+    if args.still_water and not args.quality:
+        cli.error("--still-water needs a quality level with real-time reflections")
+    scene = args.scene or args.still_water
+    angles = SWEEP[::2] if args.still_water and args.quality == 1 else SWEEP
     if args.out:
         args.out.mkdir(parents=True, exist_ok=True)
     with TemporaryDirectory() as tmp, view.sync_playwright() as pw:
@@ -72,36 +80,36 @@ def main():
             pg.on("console", lambda m: errors.append(m.text[:1600]) if m.type == "error" else None)
             pg.route("**/*", lambda r: r.continue_() if r.request.url == url else r.abort())
             pg.goto(url, timeout=120000)
-            info = pg.evaluate("a=>lakeWindowTest(...a)", [args.scene, args.quality])
+            info = pg.evaluate("a=>lakeWindowTest(...a)", [scene, args.quality, args.still_water])
             print("Depth bits", info["depth"], "frame", info["W"], info["H"], flush=True)
-            if args.scene:
+            if scene:
                 assert info["marks"], "No assembled lakeside windows"
                 print("Tracking", len(info["marks"]), "lakeside windows", flush=True)
             for key, pose in VIEWS.items():
                 if args.view and args.view != key:
                     continue
                 rows = []
-                for i, delta in enumerate(SWEEP):
+                for i, delta in enumerate(angles):
                     row, png = pg.evaluate("a=>panLake(a)", [pose, delta, i, args.period])
                     assert not errors, errors
                     rows.append(row)
                     if args.out and png:
                         (args.out / f"{key}-{i:02}.png").write_bytes(base64.b64decode(png))
-                    if args.scene:
-                        print(key, i+1, "/", len(SWEEP), "yaw", delta, flush=True)
+                    if scene:
+                        print(key, i+1, "/", len(angles), "yaw", delta, flush=True)
                 if args.out:
                     (args.out / f"{key}.json").write_text(json.dumps(
                         dict(info=info, pose=pose, frames=rows), indent=2))
-                if args.scene and args.quality and key in ("cover", "walk"):
+                if scene and args.quality and key in ("cover", "walk"):
                     missing = [i for i, r in enumerate(rows) if "reflection" not in r]
                     assert not missing, ("Missing mirror at frames", missing)
                     assert sum(r["refreshed"] for r in rows) >= 2, "Frozen mirror"
                 for channel in ("main", "reflection", "water"):
                     if not all(channel in row for row in rows):
                         continue
-                    result = report(rows, channel, args.scene)
+                    result = report(rows, channel, scene)
                     print(key, channel, result, flush=True)
-                    if not args.scene:
+                    if not scene:
                         assert result["error"] < .018 and result["worst"] < .05, result
                     elif key == "cover" and channel == "main" and args.quality == 1 and args.period == 2:
                         # A lost lit pane used to change by more than 100

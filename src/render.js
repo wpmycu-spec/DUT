@@ -527,25 +527,44 @@ const mirrorWindow=(()=>{
  }
 })();
 const mirrorDirection=V3(),mirrorUp=V3();
-function aimMirror(eye,level){
- const p=eye.position;
+function aimMirror(eye,level,align=false){
+ const p=eye.position,previous=mirrorCam.projectionMatrix.elements;
+ const lastX=previous[8],lastY=previous[9];
  mirrorCam.copy(eye);mirrorCam.position.set(p.x,2*level-p.y,p.z);
+ const m=mirrorCam.projectionMatrix.elements;
  const direction=eye.getWorldDirection(mirrorDirection);direction.y*=-1;
  const up=mirrorUp.set(0,1,0).applyQuaternion(eye.quaternion);up.y*=-1;
  mirrorCam.up.copy(up);mirrorCam.lookAt(direction.add(mirrorCam.position));mirrorCam.updateMatrixWorld();
+ // During a turn a distant window can be only two mirror texels wide.
+ // Move the central ray by whole texels in the previous map's basis.
+ // The same off-axis projection is used for drawing and water lookup,
+ // so no geometry moves and the adjustment never exceeds half a texel.
+ if(align){
+  const old=uniforms.uMirrorMatrix.value.elements,d=mirrorCam.matrixWorld.elements;
+  const w=-(old[3]*d[8]+old[7]*d[9]+old[11]*d[10]);
+  // Reset after turns larger than about 11 degrees per capture.
+  if(w>.98)for(let i=0;i<2;i++){
+   const pixels=i?mirrorBuffer.height:mirrorBuffer.width;
+   const prior=-(old[i]*d[8]+old[i+4]*d[9]+old[i+8]*d[10])/w;
+   const drift=(prior+m[i+8])*.5*pixels;
+   const next=m[i+8]+(round(drift)-drift)*2/pixels;
+   // Avoid invalidating a stationary culling cache through round-off.
+   const last=i?lastY:lastX;
+   m[i+8]=abs(next-last)<1e-12?last:next
+  }
+ }
  // The reflected eye is under water. No point above the water clip can
  // lie nearer than the vertical separation divided by the longest corner
  // ray. Use that empty space for more depth precision across the lake.
  // Preserve the exact lateral projection, including an off-centre lens.
- const m=mirrorCam.projectionMatrix.elements;
  const length=hypot(1,(1+abs(m[8]))/m[0],(1+abs(m[9]))/m[5]);
  const near=min(4,(p.y-level-.06)/length);
  if(near>mirrorCam.near){
   const far=mirrorCam.far;
   mirrorCam.near=near;
   m[10]=-(far+near)/(far-near);m[14]=-2*far*near/(far-near);
-  mirrorCam.projectionMatrixInverse.copy(mirrorCam.projectionMatrix).invert()
  }
+ if(align||near>eye.near)mirrorCam.projectionMatrixInverse.copy(mirrorCam.projectionMatrix).invert()
 }
 function updateReflections(force=false){
  const p=camera.position,water=mirrorTarget(camera);
@@ -557,12 +576,19 @@ function updateReflections(force=false){
  // resolution for ripples and lights, without shading a landscape-width map.
  const mw=quality===2?960:thinDevice&&camera.aspect<1?384:640,mh=quality===2?600:384;
  const interval=max(quality===2?1/30:1/15,1/(visualOptions.reflectionLimit||30));
- if(reflectionLevel===level&&mirrorBuffer?.width===mw&&mirrorCam.aspect===camera.aspect&&
-    elapsed-mirrorTime+1e-5<interval&&!force)return;
+ const age=elapsed-mirrorTime;
+ const continuous=!force&&age>=0&&reflectionLevel===level&&mirrorBuffer?.width===mw&&
+  mirrorCam.aspect===camera.aspect;
+ if(continuous&&age+1e-5<interval)return;
+ // Beyond 12 cm, parallax can exceed the correction. A zoom or pause
+ // also starts a fresh grid without changing the mirror refresh rate.
+ const q=mirrorCam.position;
+ const align=continuous&&age<.25&&mirrorCam.fov===camera.fov&&mirrorCam.zoom===camera.zoom&&
+  (p.x-q.x)**2+(p.y+q.y-2*level)**2+(p.z-q.z)**2<.12**2;
  mirrorTime=elapsed;reflectionLevel=level;
  if(!mirrorBuffer)mirrorBuffer=new T.WebGLRenderTarget(mw,mh,{colorSpace:T.SRGBColorSpace});
  else if(mirrorBuffer.width!==mw)mirrorBuffer.setSize(mw,mh);
- aimMirror(camera,level);
+ aimMirror(camera,level,align);
  uniforms.uMirrorMatrix.value.multiplyMatrices(mirrorCam.projectionMatrix,mirrorCam.matrixWorldInverse);
  const scope=mirrorWindow(mirrorBuffer,mirrorCam.projectionMatrix,uniforms.uMirrorMatrix.value,level,ponds);
  streams.visible=false;setU('uReflection',1);setU('uClip',level-.04);
