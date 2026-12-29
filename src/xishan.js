@@ -828,6 +828,9 @@ function buildXishan(B) {
       strip(k*leaf+.031,6.576,.482,.012,5.016,'#809293');
     }
     f.box(0,sill+.011,.422,6.865,.034,.243,'#899597',0,'metal');
+    // Bevel the metal track down to the first granite course.
+    f.face([[-3.432,sill+.028,.543],[3.432,sill+.028,.543],
+      [3.432,sill+.006,.579],[-3.432,sill+.006,.579]],steel,'metal');
     strip(0,sill+.014,.55,6.858,.012,'#d2d7d2');
     const pane=[[58,5],[198,5],[198,200],[58,200]];
     for(const k of [-2,0,2]){
@@ -837,6 +840,9 @@ function buildXishan(B) {
       polygonFace(pane.map(([u,v])=>f.wp([center+u/64-2,sill+v/64,.401])),'#344953','glass',pane);
       f.box(center,5.354,.426,.063,2.534,.075,seal,0,'metal');
       f.box(center,6.586,.427,2.172,.123,.077,'#4c575a',0,'metal');
+      // Deep return under the transom, aligned with each pair of doors.
+      f.box(center,6.642,.478,2.171,.046,.136,'#617176',0,'metal');
+      strip(center,6.61,.532,2.114,.017,'#1d2b31');
       for(const s of [-1,1]){
         const x=center+s*leaf*.5, grip=center+s*.149, hinge=center+s*1.052;
         f.box(x,4.158,.427,1.057,.131,.084,'#667173',0,'metal');
@@ -855,6 +861,7 @@ function buildXishan(B) {
         for(const y of [4.923,5.641]){
           f.box(grip,y,.427,.078,.087,.054,'#67787c',0,'metal');
           f.rod([grip,y,.449],[grip,y,.553],.017,steel);
+          f.cyl(grip,y,.553,.027,.027,.046,'#798686',6,'metal');
         }
         // Estimate the safety markings and the 10 cm pull plates.
         strip(x,5.231,.412,1.018,.062,'#546c76','flat');
@@ -899,9 +906,30 @@ function buildXishan(B) {
     }
     f.box(0,9.188,1.666,6.355,.062,.129,'#f1e8d5',0,'lit');
     f.light(0,8.889,1.572,.889);
+    // A thin reflected wash on the wall behind the freestanding letters.
+    // Keep the dark strokes legible from the foot of the ramp at night.
+    diningLights.wash(f,[-4.119,9.572,.044],[4.119,9.572,.044],[0,2.326,0],'#d4b184');
+    for(const s of [-1,1]){
+      const x=s*3.877;
+      diningLights.wash(f,[x-.386,9.176,1.213],[x+.386,9.176,1.213],
+        [0,-4.591,0],'#a0815d',.095);
+    }
     const saved=forcedLOD;
     try{
       forcedLOD=2;
+      // Folded aluminium soffit cassettes. Break each joint at the
+      // existing light channel rather than cutting through its diffuser.
+      for(let j=-4;j<=4;j++){
+        const x=j*.852;
+        for(const [a,b] of [[.478,1.594],[1.738,2.06]]){
+          f.box(x,9.216,(a+b)*.5,.014,.019,b-a,'#606768',0,'metal');
+        }
+      }
+      f.box(0,9.211,2.047,8.307,.025,.037,'#555f61',0,'metal');
+      for(const z of [1.588,1.746])
+        f.box(0,9.19,z,6.432,.069,.027,'#546165',0,'metal');
+      for(const k of [-1,1])
+        f.box(k*leaf,9.184,1.666,.038,.083,.142,'#6e7777',0,'metal');
       // Thin canopy front-edge metal coping, shadow reveal and side return trims.
       f.box(0,9.566,2.094,8.584,.024,.068,'#d7dcdb',0,'metal');
       strip(0,9.512,2.095,8.552,.018,'#5d696d');
@@ -1027,7 +1055,18 @@ function buildXishan(B) {
     // with the sill and catches the light from the vestibule.
     const endCap=[[-w/2,upper,-.012],[-w/2,upper,start],[w/2,upper,start],[w/2,upper,-.012]];
     polygonFace(endCap.map(p=>f.wp(p)),'#dcc0ae','walkStone',[[0,0],[0,7],[8,7],[8,0]]);
-    f.box(0,upper+.002,.728,6.887,.007,.323,'#9d998d',0,'granite');
+    // Six sill stones share the door grid. Leave a recessed bed between
+    // them, with narrow anti-slip cuts clear of the standing area.
+    f.box(0,upper+.001,.728,6.887,.004,.323,'#676663',0,'flat');
+    const pitch=6.887/6;
+    for(let j=0;j<6;j++){
+      const x=(j-2.5)*pitch;
+      f.box(x,upper+.005,.728,pitch-.009,.006,.318,j%2?'#b4aea2':'#aba69c',0,'granite');
+      for(const z of [.768,.809,.85]){
+        const l=x-pitch*.46,r=x+pitch*.46,y=upper+.01;
+        f.face([[l,y,z],[l,y,z+.011],[r,y,z+.011],[r,y,z]],'#686762','flat');
+      }
+    }
     for(const s of [-1,1]){
       f.block(s*(w/2-.021),start/2,.128,start+.014);
       const x=s*w/2;
