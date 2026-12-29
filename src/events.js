@@ -981,7 +981,7 @@ const eventsUI=(()=>{
      }
     }
     const hat=group(root),square=group(hat,0,0,0,PI/4);
-    const ratio=studentDyes.height[(profile.look>>>10)&7]/165;
+    const ratio=studentModelScale((profile.look>>>10)&7);
     hat.scale.setScalar(ratio);
     box(square,'#1f243b',0,.022,0,.541,.036,.528);
     cyl(hat,'#262c43',0,-.054,0,.226,.122);
