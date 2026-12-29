@@ -26,7 +26,7 @@ function fitBackBuffer(){
  if(mode?.kind==='wed'||mode?.kind==='camera'){mode.layout=null;return}
  resize()
 }
-function syncDisplay(){
+function syncDisplay(inFrame=false){
  const m=metrics;m.deferDisplay=false;
  visualOptions.conserve=m.conserve;
  visualOptions.distance=m.conserve?min(.8,profile.distance||1):(profile.distance||1);
@@ -37,6 +37,13 @@ function syncDisplay(){
  visualOptions.shadowLimit=profile.shadowLimit||0;
  visualOptions.reflectionLimit=profile.reflectionLimit||0;
  visualOptions.meadows=profile.meadows&&!m.conserve;
+ // Spare the lettering and foreground first. These temporary limits can
+ // only lower the requested costs. The user's preset stays intact.
+ if(m.phone?.step){
+  visualOptions.distance=max(.65,visualOptions.distance*.90);
+  visualOptions.shadowLimit=min(2048,visualOptions.shadowLimit||4096);
+  visualOptions.reflectionLimit=min(10,visualOptions.reflectionLimit||30)
+ }
  renderScale=max(.55,min(m.recovering?.78:1.28,m.scale*profile.scale));
  const shadowWidth=min(maxTex,visualOptions.shadowLimit||4096,quality===0?1024:quality===2?4096:2048);
  if(shadowRT&&(!visualOptions.shadows||shadowRT.width!==shadowWidth)){
@@ -45,14 +52,23 @@ function syncDisplay(){
  if(mirrorBuffer&&(!visualOptions.reflections||!quality||(mirrorBuffer.width===960)!==(quality===2))){
   mirrorBuffer.dispose();mirrorBuffer=null;setU('uMirrorMap',null);setU('uMirrorOn',0)
  }
- shadowPreset=-1;mirrorTime=-100;
- queueResize()
+ if(inFrame){
+  // A mobile step is already inside a live draw. The shadow and mirror
+  // passes track tier and target changes themselves. Keep their caches
+  // when only the viewport changes.
+  m.viewportDirty=true
+ }else{
+  shadowPreset=-1;mirrorTime=-100;
+  queueResize()
+ }
 }
 function applyQuality(protect=false){
  clearTimeout(debounceScale);
  const m=metrics;
  m.recovering=protect===true;
  m.scale=1;quality=m.quality=m.recovering?0:profile.quality;m.conserve=m.recovering;
+ m.phone=thinDevice&&profile.autoQuality&&quality===2&&defaultPhoneHD&&devicePixelRatio>=2&&profile.scale>=.85?
+  {step:0,next:null,panAt:-Infinity,riseAt:-Infinity,retryAt:0}:null;
  m.cool=performance.now()+2500;m.next=m.prev=m.start=0;m.good=m.slow=0;
  m.points.length=0;
  syncDisplay()
@@ -71,6 +87,45 @@ function frameGoal(){
  const goal=profile.goalFPS||(thinDevice?30:45);
  return min(profile.frames||60,metrics.recovering?30:60,goal)
 }
+// Fine, balanced and light start at 2, 1.42 and 1.125 pixels per CSS px
+// on dense phones. Reset the multiplier at those boundaries so a tier
+// change doesn't also compound the previous resolution cuts.
+const phoneSteps=[
+ [2,1],[2,1],[2,.92],[2,.84],[2,.77],
+ [1,1],[1,.91],[1,.83],
+ [0,1],[0,.90],[0,.81],[0,.73],[0,.65],[0,.58],[0,.58,true]
+];
+function planPhoneStep(t,target,median,count){
+ const m=metrics,p=m.phone;
+ if(p.next!==null)return;
+ const severe=median>1000/(target*.55),turning=t-p.panAt<140;
+ const drop=severe&&p.step&&count>=4?1:turning&&!severe?3:2;
+ if(m.slow>=drop&&p.step<phoneSteps.length-1){
+  // At very low frame rates take a real pixel saving on the first step.
+  p.next=severe&&!p.step?2:p.step+1;
+  p.deadline=t+(severe?0:450)
+ }else if(p.step&&m.good>=(m.fps>=target*1.2?3:5)&&t>=p.retryAt){
+  p.next=p.step-1;
+  p.deadline=t+850
+ }
+}
+function commitPhoneStep(t,paused){
+ const m=metrics,p=m.phone;
+ if(dragging?.pan&&dragging.movedAt!=null)p.panAt=dragging.movedAt;
+ if(paused||!m.prev||!m.start||!profile.autoQuality){
+  p.next=null;m.good=m.slow=0;return
+ }
+ // Prefer a quiet moment between swipes. Bound the wait in both
+ // directions so an unbroken drag can still regain full clarity.
+ if(p.next===null||t<p.deadline&&t-p.panAt<140)return;
+ if(p.next<p.step)p.riseAt=t;
+ else if(t-p.riseAt<6500)p.retryAt=t+12000;
+ p.step=p.next;p.next=null;
+ const [tier,scale,conserve=false]=phoneSteps[p.step];
+ quality=m.quality=tier;m.scale=scale;m.conserve=conserve;
+ m.good=m.slow=m.start=0;m.cool=t+(scale===1&&tier===2?1800:1000);
+ syncDisplay(true)
+}
 function recordPerformance(t,gap){
  const m=metrics;
  m.calls=renderer.info.render.calls;m.tri=renderer.info.render.triangles;
@@ -79,8 +134,8 @@ function recordPerformance(t,gap){
  if(t-m.start<1190)return;
  m.fps=1000*m.frames/max(1,t-m.start);m.start=t;m.frames=0;
  if(profile.statsView)put('fpsCounter',performanceText());
- // Ignore a single slow shader compile or photo. Lower the resolution before
- // sacrificing draw distance, with a longer grace period to raise it again.
+ // Use sustained sampling windows so an isolated shader compile or photo
+ // doesn't decide the next quality level.
  const sorted=m.points.sort((a,b)=>a-b);m.points=[];
  if(!profile.autoQuality||m.cool>t||mode?.kind==='focus'||mode?.kind==='wed'||mode?.kind==='camera'||!sorted.length){
   m.slow=m.good=0;return
@@ -93,6 +148,10 @@ function recordPerformance(t,gap){
  const sluggish=median>1000/(target*.78)||stutters;
  m.slow=sluggish?m.slow+1:0;
  m.good=!sluggish&&m.fps>=target*.955?m.good+1:0;
+ if(m.phone){
+  if(!mode)planPhoneStep(t,target,median,sorted.length);
+  return
+ }
  // Give a brief touch turn one more sample window before reallocating the
  // viewport. Sustained stalls and severe slowdowns keep the normal fallback.
  if(dragging?.pan&&t-dragging.movedAt<120&&
@@ -551,6 +610,7 @@ function sceneStep(t){
   m.next+=step
  }else m.next=0;
  m.limit=limit;
+ if(m.phone)commitPhoneStep(t,creator||reading||mode||activeScene==='ride'&&introState.paused);
  if(m.deferDisplay&&!creator&&activeScene!=='intro')syncDisplay();
  const gap=m.prev?max(.02,t-m.prev):16,dt=min(.158,gap*.001);
  m.prev=t;
