@@ -258,7 +258,7 @@ function buildLife(B) {
         }else if(shirt||name==='羽绒服'){
           light=.88+.12*smooth((y+.48)/.22)-.14*smooth((y-.27)/.23);
           if(name==='羽绒服'&&abs(x)+abs(z)<.631)light*=.922;
-          if(shirt&&y<-.34)light*=y<-.395?.755:y<-.35?.964:.817;
+          if(shirt&&y<-.315)light*=y<-.392?.67:y<-.354?.946:.752;
           if(shirt){
             const waist=smooth(1-abs(y+.156)/.222);
             light-=.14*waist*smooth((x-.22)/.22);
@@ -284,11 +284,11 @@ function buildLife(B) {
   // The rib cage widens into the shoulder and the jersey falls over the
   // waistband. Keep the lower seam above the point where the legs part.
   const bodice=[
-    [.034,.464,.447,-.006],[.057,.489,.475,-.004],[.074,.478,.454,-.006],
-    [.096,.453,.454,-.005],[.143,.414,.406,-.009],[.206,.372,.38,-.003],
-    [.249,.391,.416,.004],[.326,.45,.477,.022],[.374,.465,.491,.023],
-    [.428,.472,.459,.012],[.472,.49,.413,.001],[.506,.432,.35,-.003],
-    [.532,.249,.246,.008],[.538,.167,.165,.033]
+    [.034,.458,.445,-.006],[.054,.49,.473,-.004],[.068,.486,.465,-.006],
+    [.087,.458,.45,-.005],[.131,.435,.426,-.009],[.203,.388,.402,-.003],
+    [.256,.403,.426,.004],[.326,.437,.476,.022],[.374,.46,.495,.023],
+    [.429,.472,.471,.012],[.47,.492,.432,.001],[.503,.432,.37,-.003],
+    [.523,.326,.257,.008],[.535,.182,.166,.026]
   ],columns=10;
   // At most 98 students plus the last walking companion. Allow space for
   // 16 near, 28 medium, 55 distant figures and the 46 birds sharing these
@@ -300,9 +300,9 @@ function buildLife(B) {
     // Stagger the two folds over the hip, keeping the chest panels flush.
     for(let i=columns;i<columns*5;i++){
       const x=position.getX(i),z=position.getZ(i),row=Math.floor(i/columns);
-      const fold=sin(x*6+z*3+row*.54);
-      position.setY(i,position.getY(i)+fold*(row===1?.003:.011));
-      position.setZ(i,z*(1+.014*fold));
+      const fold=sin(x*7.5+z*2.48+row*.59);
+      position.setY(i,position.getY(i)+fold*(row<3?.008:.021));
+      position.setZ(i,z*(1+.031*fold));
     }
     g.computeVertexNormals();
     for(let i=0;i<position.count;i++){
@@ -939,9 +939,9 @@ function buildLife(B) {
       elbowRings(cloth,true,1);
       section(1+cut-.02,.045,.049,.002,cloth,.707);
       const edge=run||a.style===4?a.accent:a.style===5?0x33495f:lace;
-      section(1+cut,.054,.056,0,edge,.696,-1.22);
-      section(1+cut+.027,.058,.061,0,edge,1.034,-.069);
-      section(1+cut+.061,.056,.058,0,coat,.903,.155);
+      section(1+cut,.052,.055,0,edge,.725,-1.22);
+      section(1+cut+.038,.058,.061,0,edge,1.061,-.183);
+      section(1+cut+.067,.057,.061,0,coat,.794,.17);
     }else{
       const cuff=winter?a.bag:a.style%3?coat:a.accent,scale=winter?1.194:1;
       section(-.014,.023,.03,0,hand,.82);
@@ -955,11 +955,11 @@ function buildLife(B) {
     const r=winter?.08:summer?.061:.065;
     // One soft roll from the sleeve into the shoulder. The cap draws
     // inwards as it climbs so the shoulder seam follows the collarbone.
-    section(1.788,r*.971,r*1.018,-.003,coat,.978,-.104);
-    section(1.921,r,r*1.061,-.005,coat,1,.031);
-    section(2.034,r*.934,r*.961,-.005,coat,1,.51,0,roundRing,-s*.003);
-    section(2.134,r*.689,r*.691,-.004,coat,1,1.059,0,roundRing,-s*.008);
-    section(2.183,0,0,-.003,coat,.988,7,0,roundRing,-s*.024);
+    section(1.763,r*.981,r*1.04,-.003,coat,.963,-.091);
+    section(1.921,r,r*1.092,-.005,coat,.941,.087);
+    section(2.036,r*.919,r*1.071,-.005,coat,.939,.558,0,roundRing,-s*.006);
+    section(2.106,r*.704,r*.847,-.004,coat,.978,1.274,0,roundRing,-s*.019);
+    section(2.147,0,0,-.003,coat,.96,5,0,roundRing,-s*.042);
   }
   const hand=new T.Matrix4(), child=new T.Matrix4(), scale=new T.Vector3(), euler=new T.Euler(0,0,0,'YXZ');
   const bones=Array.from({length:32},()=>new T.Matrix4());
@@ -1859,22 +1859,23 @@ function buildLife(B) {
   }
   const crest=front([[.286,.397,.62],[.29,.368,.617],[.312,.343,.593],[.44,.328,.465]],.005);
   const enamel=front([[.325,.391,.574],[.328,.368,.57],[.353,.348,.549],[.44,.337,.464]],.006);
-  const initial=front([[.39,.384,.497],[.39,.379,.503],[.385,.355,.469],[.385,.352,.441]],.007);
+  const initial=front([[.425,.385,.451],[.385,.37,.502],[.412,.368,.466],[.425,.348,.431]],.008);
   const drawstring=front([[.218,.501,.261],[.194,.449,.235],[.201,.407,.241],[.218,.366,.255]],.005);
+  const blouseFold=front([[.212,.519,.564,.52,.003],[.168,.497,.57,.493,.004],[.108,.472,.427,.455,.006],[.029,.449,.219,.443]],.009);
   const placket=front([[-.109,.513,.109],[-.058,.489,.058],[-.049,.444,.049],[-.045,.408,.045]],.005);
-  const lapel=front([[.154,.525,.36,.522],[.061,.503,.348,.493],[.168,.478,.332,.465],[.326,.443,.335,.443]],.008);
-  const collar=front([[.36,.522,.64,.51],[.348,.493,.59,.491],[.332,.465,.464,.462],[.335,.443,.34,.444]],.008);
+  const lapel=front([[.102,.518,.36,.514,.004],[.038,.496,.348,.493,.007],[.161,.474,.332,.465,.004],[.326,.44,.335,.44]],.011);
+  const collar=front([[.36,.514,.64,.509,.004],[.348,.493,.59,.491,.007],[.332,.465,.464,.462,.004],[.335,.44,.34,.441]],.011);
   const slash=front([[.439,.177,.496],[.542,.144,.6],[.652,.106,.71],[.75,.09,.804]],.009);
-  const zipper=front([[-.027,.519,.027],[-.024,.472,.024],[-.025,.427,.025],[-.026,.374,.026]],.004);
+  const zipper=front([[-.027,.515,.027,.515,.01],[-.024,.487,.024,.487,.004],[-.025,.427,.025],[-.026,.374,.026]],.007);
   const midZip=front([[-.026,.374,.026],[-.026,.326,.026],[-.03,.249,.03],[-.03,.185,.03]],.004);
   const lowerZip=front([[-.03,.185,.03,.185,-.005],[-.03,.12,.03],[-.03,.079,.03],[-.03,.036,.03]],.009);
   const undershirt=front([[-.346,.517,.346],[-.268,.474,.268],[-.157,.428,.157],[-.032,.385,.032]],.008);
-  const necktie=front([[-.082,.504,.082],[-.061,.478,.061],[-.092,.374,.092],[-.004,.351,.004]],.012);
+  const necktie=front([[-.082,.505,.082],[-.051,.477,.051,.477,.004],[-.091,.344,.091,.344,.001],[-.004,.322,.004]],.012);
   const tieKnot=front([[-.117,.518,.117],[-.108,.507,.108,.507,.004],[-.074,.483,.074,.483,.003],[-.06,.481,.06]],.017);
   const tiePin=front([[-.071,.412,-.07,.418],[-.038,.415,-.038,.421],[.038,.423,.038,.429],[.07,.426,.07,.432]],.017);
-  const knot=front([[-.057,.503,.057],[-.077,.497,.077,.497,.004],[-.069,.48,.069,.48,.005],[-.056,.476,.056]],.02);
-  const ribbon=front([[.027,.5,.307,.514],[.019,.49,.364,.5,.005],[.023,.482,.35,.472,.002],[.039,.475,.307,.46]],.014);
-  const stream=front([[0,.49,.109],[.022,.466,.153],[.086,.439,.233],[.149,.411,.291,.425]],.01);
+  const knot=front([[-.031,.503,.031],[-.077,.495,.077,.495,.011],[-.065,.481,.065,.481,.009],[-.025,.475,.025]],.022);
+  const ribbon=front([[.015,.5,.312,.508],[.019,.492,.39,.494,.011],[.022,.483,.38,.47,.002],[.036,.477,.321,.458,.008]],.014);
+  const stream=front([[-.019,.486,.114],[.008,.449,.157,.454,.003],[.071,.42,.246,.431,.008],[.133,.393,.278,.412]],.01);
   const stripe=front([[0,.305,0,.33],[.36,.334,.36,.36],[.831,.379,.831,.401],[.984,.393,.984,.415]],.008);
   const stripeEdge=front([[0,.29,0,.299],[.36,.319,.36,.327],[.831,.363,.831,.372],[.984,.376,.984,.385]],.008);
   const sidePanel=front([[.939,.338,.989],[.842,.206,.982],[.849,.143,.976],[.878,.092,.968]],.013);
@@ -1914,14 +1915,16 @@ function buildLife(B) {
       }else if(summer&&a.style!==3){
         // A rolled bow or a folded tie sits between the two lapels.
         const scarf=a.pony&&a.style===2,tie=!a.pony&&a.style===5;
-        const bow=a.bag===0xbe9e65||a.bag===0x978067?0x573349:0x8c3449;
-        sew(body,scarf?knot:tie?necktie:placket,scarf?0x532238:tie?0x385878:thread,1,w,1,d);
+        const plum=a.bag===0xbe9e65||a.bag===0x978067;
+        const bow=plum?0x763856:0xa43958;
+        sew(body,scarf?knot:tie?necktie:placket,scarf?0xdda650:tie?0x385878:thread,1,w,1,d);
         if(tie){
           sew(body,tieKnot,0x29445d,1,w,1,d);
           sew(body,tiePin,0xe5be85,1,w,1,d);
         }
         for(const s of [-1,1]){
-          sew(body,scarf?stream:lapel,scarf?bow:tie?0x49647d:thread,s,w,1,d);
+          if(scarf)sew(body,blouseFold,0xdce1db,s,w,1,d);
+          sew(body,scarf?stream:lapel,scarf?(plum?0x562946:0x802943):tie?0x49647d:thread,s,w,1,d);
           sew(body,scarf?ribbon:collar,scarf?bow:tie?0x3b546b:thread,s,w,1,d);
         }
       }else{
@@ -1944,17 +1947,17 @@ function buildLife(B) {
     if(collar){
       // A crew neck sits lower than an anorak. The ribbing turns into
       // the neckline on a shared edge, with no skin poking through it.
-      section(.085,.083,.06,-.012,collar,.78,-.84,5,collarRing);
+      section(.085,.091,.072,-.012,collar,.71,-.84,5,collarRing);
       const {x,y,z}=axes[5];
-      z.addScaledVector(y,-.246).normalize();
+      z.addScaledVector(y,crew?-.342:-.269).normalize();
       y.crossVectors(z,x);
       const fold=crew?0:.07;
-      section(.215+fold,.102,.089,-.005,collar,.765,-.69,5,collarRing);
-      section(.262+fold,.102,.086,-.005,collar,.93,.213,5,collarRing);
-      section(.309+fold,.087,.076,-.005,collar,1,1.89,5,collarRing);
-      section(.339+fold,.079,.068,-.006,collar,.835,1.51,5,collarRing);
-      section(.347+fold,.075,.065,-.006,a.skin,.762,.97,5,collarRing);
-      section(.422+fold*.6,.054*slim,.053,-.003,a.skin,.976,.63,5,collarRing);
+      section(.244+fold,.102,.092,-.005,collar,.643,-.99,5,collarRing);
+      section(.264+fold,.102,.091,-.005,collar,.995,.176,5,collarRing);
+      section(.301+fold,.087,.08,-.005,collar,1,1.49,5,collarRing);
+      section(.315+fold,.083,.075,-.006,collar,.825,1.96,5,collarRing);
+      section(.325+fold,.078,.068,-.006,a.skin,.737,1.21,5,collarRing);
+      section(.407+fold*.6,.054*slim,.053,-.003,a.skin,.952,.625,5,collarRing);
       upright(body);
     }else section(.21,.072,.064,.002,a.skin,.74,-.4,5,collarRing);
     section(.514,.044*slim,.044,-.003,a.skin,.918,.31,5,collarRing);
