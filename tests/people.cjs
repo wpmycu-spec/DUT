@@ -8,7 +8,7 @@ const {readFileSync}=require('node:fs');
 const {join}=require('node:path');
 const project=join(__dirname,'..');
 const T=require(join(project,'assets','three.min.js'));
-const source=['avatar','guards','cats','catcalling']
+const source=['student_mesh','avatar','guards','cats','catcalling']
   .map(name=>readFileSync(join(project,'src',name+'.js'),'utf8')).join('\n');
 const createCast=Function('THREE','roadHash','waters','overlaps','quality','mode','reduceMotion',source+
   '\nreturn {buildAvatars,buildCats,buildGuards,decodeStyle,styleWith,quarrels,studentDyes}'
@@ -873,6 +873,92 @@ function streets(){
   console.log('Street samples',walkers,'walking,',riders,'riding');
 }
 
+// Run the authored pavements with their real trees, barriers and surface
+// heights. Compare the traffic records, without exposing internal NPCs.
+function sidewalkStudents(){
+  const names=['core','content','arrival','grading','terraces','xishan','west','maincourt',
+    'southroad','mobility','cycling','shuyang','shops','libraries','academic','life'];
+  const code=names.map(n=>readFileSync(join(project,'src',n+'.js'),'utf8')).join('\n');
+  const world=JSON.parse(readFileSync(join(project,'assets','world.json'),'utf8'));
+  const opts={crowd:1,conserve:false};
+  const {B,base,current,segD2,paved,scene}=Function('THREE','WORLD','quality','visualOptions',code+`
+    const solidMat={};
+    let activeScene='walk';
+    fitStreetGrades();adjustXishanTerrain();adjustWestTerrain();indexCampusRoads();
+    buildMainCourt(B);buildLibraries(B);buildAcademic(B);buildXishan(B);
+    buildShops(B);buildLingshui(B);buildShuyang(B);
+    const paint=new Spatial();
+    for(const s of groundPaint)paint.add(s,s.p,s.w*.5+.02);
+    const paved=(x,z)=>paint.at(x,z).findLast(({p,w})=>w?
+      p.some((q,i)=>i&&segD2(x,z,p[i-1],q)<(w*.5)**2):inPoly(x,z,p))?.type;
+    ticks.length=0;
+    B.traffic={nearby:[],players:[],walkers:[],blocked:()=>false};
+    const paths=B.studentWalks;
+    B.studentWalks=null;buildLife(B);
+    B.studentWalks=paths;buildLife(B);
+    return {B,base:ticks[0],current:ticks[1],segD2,paved,scene:s=>activeScene=s};
+  `)(T,world,0,opts);
+  assert.equal(B.studentWalks.length,6);
+  const tick=(run,t,ctx)=>{run(t,.1,ctx);return B.traffic.walkers.slice()};
+  const tiles=new Set(['paving','pinkwalk','squaretile','rose','path']);
+  let samples=0;
+  for(const {path,shared,divided} of B.studentWalks){
+    const [x,z]=path[0].map((v,i)=>(v+path.at(-1)[i])*.5);
+    const ctx={x,z,h:B.floor(x,z)+5,night:0,season:1};
+    const distance=p=>Math.sqrt(Math.min(...path.slice(1).map((q,i)=>segD2(p.x,p.z,path[i],q))));
+    scene('ride');
+    assert.deepEqual(tick(current,0,ctx),tick(base,0,ctx),'changed arrival cast');
+    scene('walk');
+    const check=(t,n)=>{
+      const was=tick(base,t,ctx),known=new Set(was.map(p=>p.phase));
+      const actual=tick(current,t,ctx);
+      assert.deepEqual(actual.filter(p=>known.has(p.phase)),was,'diverted existing traffic');
+      const local=actual.filter(p=>!known.has(p.phase)&&distance(p)<1.1);
+      assert.equal(local.length,n,'unexpected number of students at '+[x,z,t]);
+      for(const p of local){
+        assert.equal(p.role,0);
+        assert(p.speed>=0&&p.speed<1.46&&Number.isFinite(p.yaw));
+        assert(B.free(p.x,p.z,.31)&&Math.abs(p.y-B.floor(p.x,p.z))<1e-5);
+        assert(tiles.has(paved(p.x,p.z)),'outside pavement at '+[p.x,p.z]);
+        if(divided){
+          // The blue lamp bases on Xiuqi Road are visual geometry.
+          for(const [u,v] of [[-167.828,51.225],[-156.30,82.167]])
+            assert(Math.hypot(p.x-u,p.z-v)>.55,'clipped a lamp on the hill');
+        }
+        samples++;
+      }
+      return local;
+    };
+    opts.crowd=.25;
+    const start=check(2,1)[0];
+    opts.crowd=1;
+    const next=check(2.1,shared?1:2).find(p=>p.phase===start.phase);
+    assert(next&&Math.hypot(next.x-start.x,next.z-start.z)>.07,'stationary or replaced student');
+    if(divided){
+      // A classmate blocking one side should cause a smooth turn. Do not
+      // switch sides through the lamp posts or disappear at the obstacle.
+      const straight=check(9,2).find(p=>path.every(([x,z])=>Math.hypot(p.x-x,p.z-z)>4));
+      assert(straight);
+      const u=Math.sin(straight.yaw),v=Math.cos(straight.yaw);
+      B.traffic.players.push({x:straight.x+3*u,y:straight.y,z:straight.z+3*v,action:'idle'});
+      let prev=straight,stopped=false;
+      for(let j=1;j<=32;j++){
+        const p=check(9+j*.1,2).find(q=>q.phase===straight.phase);
+        assert(p&&Math.hypot(prev.x-p.x,prev.z-p.z)<.15);
+        assert(Math.abs((p.x-straight.x)*v-(p.z-straight.z)*u)<.05);
+        if(p.speed<.02)stopped=true;
+        prev=p;
+      }
+      assert(stopped&&prev.speed>1&&Math.cos(prev.yaw-straight.yaw)<-.94);
+      B.traffic.players.length=0;
+    }
+    for(let j=1;j<=60;j++)check(13+j*2.4,shared?1:2);
+    ctx.night=.7;
+    check(160,1);
+  }
+  console.log('Sidewalk students on six paved routes, samples',samples);
+}
+
 preview();
 studentScale();
 portraits();
@@ -889,3 +975,4 @@ sidesteps();
 cycleBrake();
 bridgeWalkers();
 streets();
+sidewalkStudents();

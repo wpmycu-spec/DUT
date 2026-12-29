@@ -5,7 +5,7 @@
 const assert=require('node:assert/strict');
 const {readFileSync}=require('node:fs'),{join}=require('node:path');
 const root=join(__dirname,'..');
-const source=['core','avatar','player'].map(file=>readFileSync(join(root,'src',file+'.js'),'utf8')).join('\n');
+const source=['core','student_mesh','avatar','player'].map(file=>readFileSync(join(root,'src',file+'.js'),'utf8')).join('\n');
 const T=require(join(root,'assets/three.min.js'));
 const game=Function('THREE','WORLD','matchMedia','navigator',source+`
   B.step(0,0,120,120,100);

@@ -4,9 +4,9 @@
 const assert=require('node:assert/strict');
 const {readFileSync}=require('node:fs'),{join}=require('node:path');
 const root=join(__dirname,'..'),T=require(join(root,'assets','three.min.js'));
-const source=readFileSync(join(root,'src','avatar.js'),'utf8');
+const source=['student_mesh','avatar'].map(name=>readFileSync(join(root,'src',name+'.js'),'utf8')).join('\n');
 const loan={electric:false,blue:false};
-const {buildAvatars,studentDyes}=Function('THREE','activeCycle',source+'\nreturn {buildAvatars,studentDyes}')(T,loan);
+const {buildAvatars,studentDyes,studentHead}=Function('THREE','activeCycle',source+'\nreturn {buildAvatars,studentDyes,studentHead}')(T,loan);
 const actor={id:'self',x:0,y:0,z:0,room:'',yaw:.18,look:0,color:0,extra:0,action:'idle'};
 
 function collars(){
@@ -22,7 +22,18 @@ function collars(){
     const bones=body.skeleton.bones;
     const inverse=body.skeleton.getBoneByName('衣身').matrixWorld.clone().invert().multiply(body.matrixWorld);
     const contact=new Map();
-    let chin=Infinity,nape=-Infinity;
+    let chin=Infinity,nape=-Infinity,left=Infinity,right=-Infinity;
+    // The top of the neck shares vertices with the skull. Measure that
+    // physical seam in the posed mesh, including both sides under the ears.
+    const index=body.geometry.index.array;
+    const head=bones.findIndex(b=>b.name==='脑袋'),neck=bones.findIndex(b=>b.name==='颈根');
+    for(let i=0;i<index.length;i+=3){
+      if(skinIndex.getX(index[i])!==neck&&skinIndex.getX(index[i+1])!==neck&&skinIndex.getX(index[i+2])!==neck)continue;
+      for(let j=i;j<i+3;j++)if(skinIndex.getX(index[j])===head){
+        body.getVertexPosition(index[j],p).applyMatrix4(inverse);
+        nape=Math.max(nape,p.y);left=Math.min(left,p.x);right=Math.max(right,p.x);
+      }
+    }
     for(let k=0;k<position.count;k++){
       const name=bones[skinIndex.getX(k)].name,skin=portraitPart.getX(k)===1;
       if(name==='脑袋'&&skin){
@@ -31,12 +42,12 @@ function collars(){
       }else if(name==='衣身'){
         p.fromBufferAttribute(position,k);
         if(p.y<.418)continue;
-        if(skin)nape=Math.max(nape,p.y);
         const key=p.toArray().join(',');
         contact.set(key,(contact.get(key)||0)|(skin?1:2));
       }
     }
     const id='style '+style+', '+studentDyes.height[h]+' cm, outfit '+outfit;
+    assert(left<-.04&&right>.04,'neck missing a shared under-ear seam: '+id);
     assert(nape>chin+.035&&nape<chin+.117,'jaw not seated on neck: '+id);
     if(outfit===5)continue; // A continuous bare shoulder, no shirt collar.
     const edges=[...contact].filter(([,flags])=>flags===3);
@@ -158,6 +169,13 @@ function riding(){
 }
 
 function profiles(){
+  // The final neck cut must not invalidate the exclusive end of the ear
+  // range. Both ears are sampled from the source material on the same mesh.
+  for(const face of [0,2]){
+    const {ear,earShade,neck}=studentHead(face);
+    assert(ear[0]>0&&ear[1]===neck[0][0]&&earShade.length===ear[1]-ear[0],
+      'lost ear shading when joining the neck');
+  }
   const preview=buildAvatars({},null,true);
   let minBridge=Infinity,maxBridge=0;
   for(let style=0;style<4;style++)for(let face=0;face<4;face++)for(let features=0;features<4;features++){
@@ -179,6 +197,9 @@ function profiles(){
     const mouth=depth(front,-.135,-.125),chin=depth(front,-.177,-.157);
     const relief=depth(cheek,-.081,-.055)-depth(cheek,-.039,-.017);
     minBridge=Math.min(minBridge,bridge);maxBridge=Math.max(maxBridge,bridge);
+    // The forehead should still bow out above the brow after fitting
+    // the fringe. Check the centre profile of the actual posed head.
+    assert(depth(front,.052,.103)>.23,'receding forehead under the fringe');
     assert(bridge>.02&&bridge<.038&&tip>mouth+.008,'bridge and nose tip');
     assert(chin>.213&&mouth>chin+.005,'profile below lower lip');
     assert(relief>.004&&relief<.034,'cheek / orbital rim');
