@@ -77,7 +77,7 @@ function studentPortrait(p){
   used=true;
   const {s,r,cam,model}=studio,scale=studentDyes.height[(look>>>10)&7]/165;
   r.setPixelRatio(1);r.setSize(240,288,false);
-  cam.clearViewOffset();cam.aspect=5/6;cam.updateProjectionMatrix();
+  cam.clearViewOffset();cam.fov=40;cam.aspect=5/6;cam.updateProjectionMatrix();
   // Keep the card framed on the eyes without clipping a bun or headband.
   cam.position.set(0,1.491*scale,.768*scale);cam.lookAt(0,1.447*scale,0);
   model.update([{id:'self',x:0,y:0,z:0,yaw:.036,color,extra,look,action:'idle'}],.84,.016);
@@ -120,9 +120,12 @@ function drawCreatorFrame(dt){
  // Keep the full-body podium above the buttons. In a close-up the image
  // continues to the frame edge, including the strip behind the controls.
  const crop=max(1,h-studio.margin*(1-up)),aspect=w/crop;
- cam.setViewOffset(w,crop,0,0,w,h);
- cam.position.set(0,mix(1.11,1.49*scale,up),mix(3.32*max(1,.527/aspect),.862*scale*max(1,.64/aspect),up));
- cam.lookAt(0,mix(.921,1.418*scale,up),0);
+ // A longer lens keeps the feet in proportion. Frame the plinth
+ // and the tallest bun together without filling the top with sky.
+ const distance=(4.735+2.62*(scale-1))*max(1,.569/aspect);
+ cam.fov=25;cam.setViewOffset(w,crop,0,0,w,h);
+ cam.position.set(0,mix(1.128,1.483*scale,up),mix(distance,1.396*scale*max(1,.64/aspect),up));
+ cam.lookAt(0,mix(.831+.663*(scale-1),1.424*scale,up),0);
  studio.t+=dt;
  const t=studio.t,opts=creator;
  model.update([{id:'self',x:0,y:0,z:0,yaw:opts.turn+(still?0:.094*sin(t*.72)),color:opts.color,...(opts.dressed||packWardrobe(opts)),
@@ -161,6 +164,7 @@ function openCreator(method='edit'){
   }).join(''),'dyes');
  const tabs=['形象','五官','穿搭','档案'];
  creator={editing,method,fromName,color:profile.color,...unpackWardrobe(profile.look||0,profile.extra),yaw:.16,turn:.16,close:false,focus:0,tab:0,
+  starterHair:!editing&&!profile.enrolled&&!profile.look&&!profile.color&&!profile.extra,
   motion:'wave',next:(studio?.t||0)+1.72};
  // A new arrival at the gate starts dressed for the selected season.
  // Registration and existing wardrobes keep their exact saved preferences.
@@ -304,10 +308,14 @@ function creatorAction(cmd,k){
   }else{
    if(k[0]==='p'){
     const face=decodeStyle(c.look).face;
-    if(masculineFace(face)!==(n===0))c.look=styleWith(c.look,'face',face^1);
-    c.yaw=.096;
+    if(masculineFace(face)!==(n===0)){
+     c.look=styleWith(c.look,'face',face^1);
+     // Only the first untouched presets have matching hair. Once the
+     // player makes a choice, keep it through all subsequent changes.
+     if(c.starterHair)c.color=n*8+c.color%8;
+    }
    }
-   if(k[0]==='h')c.color=n*8+c.color%8;
+   if(k[0]==='h'){c.starterHair=false;c.color=n*8+c.color%8}
    if(k[0]==='c')c.color=c.color-c.color%8+n;
    if(k[0]==='a'){
     if(n===1)c.look=styleWith(c.look,'frames',0);
@@ -334,6 +342,7 @@ function creatorAction(cmd,k){
  else if(cmd==='portrait'){c.close=!c.close;highlightStyle()}
  else if(cmd==='randomLook'){
   const random=n=>floor(Math.random()*n);
+  c.starterHair=false;
   c.color=random(32);c.extra=[0,0,2,3][random(4)];c.look=random(8388608);
   const a=decodeStyle(c.look);
   c.summer=(a.outfit===1||a.outfit===7)&&random(2)===1;
