@@ -17,6 +17,8 @@ const campusWeather=(()=>{
  const dayMinutes=24,secondsPerHour=dayMinutes*60/24,seasonHour=4,forecastSeconds=527;
  const horizonZ=[-.096,-.315,.156,.471];
  const dayWhite=new T.Color('#fbfbff'),nightWhite=new T.Color('#a2b9f4');
+ const winterSun=V3(...winterEvenings[2][6]).normalize();
+ const winterBearing=atan2(1.73,-3.88)-atan2(winterSun.z,winterSun.x);
  let kind='season',mode='fixed',hour=10,front=0,rotate=false,fall=1,dirty=false,prevLight=-1;
  function inks(a){
   if(!colors.has(a))colors.set(a,a.slice(0,6).map(colV));
@@ -60,22 +62,29 @@ const campusWeather=(()=>{
   moon.set(cos(arc),.119+max(0,-alt)*.79,mix(south,-.47,max(0,-alt))).normalize();
   uniforms.uSun.value.copy(sky).lerp(moon,smooth(-alt/.175)).normalize()
  }
- function illuminate(cover){
+ function illuminate(cover,twilight){
   let a=lightCue(),b=a,k=0;
+  const u=uniforms;
   if(mode!=='fixed'){
    let i=1;while(i<times.length-1&&hour>times[i])i++;
    a=cues[i-1];b=cues[i];k=smooth((hour-times[i-1])/(times[i]-times[i-1]));
    sunPosition();
+   if(twilight)u.uSun.value.lerp(winterSun,twilight).normalize();
    // Change the light on the clouds without spinning the whole sky.
-   cloudBearing=.13;
-   cloudFlow.z=1-smooth((uniforms.uSun.value.y-.12)*2.1);
-   sunLamp.position.copy(uniforms.uSun.value).multiplyScalar(150)
+   cloudBearing=mix(.13,winterBearing,twilight);
+   cloudFlow.z=1-(1-twilight)*smooth((u.uSun.value.y-.12)*2.1);
+   sunLamp.position.copy(u.uSun.value).multiplyScalar(150)
   }
-  night=mix(a[7],b[7],k);
-  setU('uNight',night);setU('uEvening',mix(a[8],b[8],k)*(1-cover*.76));
+  const blueHour=winterEvenings[2];
+  night=mix(mix(a[7],b[7],k),blueHour[7],twilight);
+  const evening=mix(mix(a[8],b[8],k),blueHour[8],twilight);
+  setU('uNight',night);setU('uEvening',evening*(1-cover*.76));
+  setU('uBlueHour',mode==='fixed'?+(season===3&&period===2):twilight);
   const left=inks(a),right=inks(b);
-  for(let i=0;i<lightKeys.length;i++)uniforms[lightKeys[i]].value.copy(left[i]).lerp(right[i],k);
-  const u=uniforms;
+  for(let i=0;i<lightKeys.length;i++){
+   const v=u[lightKeys[i]].value.copy(left[i]).lerp(right[i],k);
+   if(twilight)v.lerp(inks(blueHour)[i],twilight)
+  }
   if(cover>0){
    sky.set(.43,.535,.653).multiplyScalar(1-.78*night);
    u.uZenith.value.lerp(sky,.93*cover);
@@ -116,6 +125,10 @@ const campusWeather=(()=>{
     mirrorTime=-100
    }
   }
+  // Let the first snow linger long enough to cross the gate. Blending
+  // by local hour makes the same blue hour recur every winter and resume
+  // at the correct point, including when the player skips the film.
+  const twilight=moving&&season===3?smooth((hour-17.08)/1.54)*smooth((20.87-hour)/1.72):0;
   let rain=kind==='rain'?1:0,cover=rain|| (kind==='snow'?.57:0);
   let particle=kind==='snow'?1:rain?2:0;
   fall=kind==='clear'&&season===3?0:1;
@@ -131,7 +144,7 @@ const campusWeather=(()=>{
    // Fade leaves out before reusing their particle buffer for rain.
    // In winter leave a few flakes drifting in the clear light.
    particle=season===3?1:front>=173&&front<249?2:0;
-   fall=season===3?.27+.73*shower:particle?shower:max(smooth((173-front)/19),smooth((front-249)/26));
+   fall=season===3?mix(.27+.48*twilight,1,shower):particle?shower:max(smooth((173-front)/19),smooth((front-249)/26));
    if(rotate&&moving){
     // Before dawn, thin cloud softens the change of canopy. Let the
     // old particles settle before switching from leaves to snow or rain.
@@ -142,7 +155,7 @@ const campusWeather=(()=>{
   weather.set(rain,cover,particle,mode!=='fixed'?1:0);
   if(kind==='season'&&mode==='fixed'){
    if(dirty)setLighting(period,sunSlot)
-  }else illuminate(cover);
+  }else illuminate(cover,twilight);
   dirty=false;prevLight=lightingRevision
  }
  function timeText(){

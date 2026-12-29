@@ -2253,6 +2253,10 @@ function buildXishan(B) {
   // Southwest pedestrian gate, looking east from the 406 stop.
   function westGate() {
     const b=at(-91.21,159.24,-1.349);
+    if(typeof uniforms!=='undefined'&&uniforms.uGateBase){
+      uniforms.uGateBase.value.set(b.x,b.y,b.z);
+      uniforms.uGateAxis.value.set(b.c,b.s);
+    }
     const snow=typeof westGateSnow==='function'?westGateSnow(B):null;
     const yellowStone='#d8cfba',paleStone='#ece5d2',iron='#4e493d',joint='#756755';
     const ashlar=['#d8cfb8','#dcd1be','#d6cbb6','#dcd3c0','#d7cdb9','#d9d1bd','#ded6c3'];

@@ -117,9 +117,18 @@ def run_browser(page, webgl, out, errors):
             page.locator('#scrub').evaluate("""el=>{el.value=9.8;for(let t of ['input','change'])el.dispatchEvent(new Event(t,{bubbles:true}))}""")
             verify('!introState.paused&&introState.clock===9.8')
         if t > 44:
-            verify('introState.voice')
+            verify("introState.voice&&season===3&&uniforms.uBlueHour.value>.999&&campusWeather.timeText()==='18点'")
+        else:
+            verify("season===1&&night<.01&&campusWeather.timeText()==='7点'")
         snap(f'03-ride-{t}', frame=True)
-    js("introState.clock=arrivalFilm.duration-.001;filmFrame(.04);tickTest()")
+    # Scrub back into September, then return to the snow. The transition
+    # is shared by both cuts and must leave a new player's saved clock alone.
+    js("introState.clock=35.6;filmFrame(0)")
+    verify("season===1&&!introState.atGate&&profile.season===3&&uniforms.uBlueHour.value===0")
+    js("introState.clock=arrivalFilm.duration-.001;filmFrame(0)")
+    verify("introState.atGate&&season===3&&profile.skyHour===campusWeather.capture().skyHour")
+    js("filmFrame(.04);tickTest()")
+    verify("season===3&&uniforms.uBlueHour.value>.999&&campusWeather.timeText()==='18点'")
     verify("profile.arrived&&!walker.fly&&!walker.bike&&!indoor&&activeScene==='walk'&&passable(walker.x,walker.z,.31)")
     snap('04-landing', frame=True)
     # An unchanged minimap should only paint once. Turning, a changed
