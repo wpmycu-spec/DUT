@@ -178,8 +178,8 @@ const hedgeTips=(()=>{
   for(let u=floor((x-r)/step);u<=floor((x+r)/step);u++)for(let v=floor((z-r)/step);v<=floor((z+r)/step);v++){
    const items=cells.get(u*10000+v);if(!items)continue;
    for(let j=0;j<items.length;j+=2){
-    const batch=items[j],i=items[j+1],a=batch.instanceMatrix.array,k=i*16;
-    const d=dist2(x,z,a[k+12],a[k+14]);
+    const batch=items[j],i=items[j+1],mat=batch.instanceMatrix,k=(i+.75)*mat.itemSize;
+    const d=dist2(x,z,mat.array[k],mat.array[k+2]);
     if(d<r*r)list.push({batch,i,d})
    }
   }
@@ -189,11 +189,12 @@ const hedgeTips=(()=>{
   let count=0;
   for(let j=0;j<min(limit,list.length);j++){
    const {batch,i}=list[j];
-   const a=batch.instanceMatrix.array,c=batch.geometry.attributes.finish.array,k=i*16;
-   const x0=a[k+12],z0=a[k+14],rx=hypot(a[k],a[k+2]),rz=hypot(a[k+8],a[k+10]);
+   const a=batch.instanceMatrix.array,c=batch.geometry.attributes.finish.array;
+   const col=batch.instanceMatrix.itemSize/4,k=i*4*col,p=k+3*col;
+   const x0=a[p],z0=a[p+2],rx=hypot(a[k],a[k+2]),rz=hypot(a[k+2*col],a[k+2*col+2]);
    const seed=(x0*3.759+z0*17.345)%TAU;
-   origin.setXYZW(count,x0,a[k+13],z0,atan2(-a[k+2],a[k]));
-   sizeSeed.setXYZW(count,rx,a[k+5],rz,seed);
+   origin.setXYZW(count,x0,a[p+1],z0,atan2(-a[k+2],a[k]));
+   sizeSeed.setXYZW(count,rx,a[k+col+1],rz,seed);
    coat.setXYZ(count,c[i*4]/255,c[i*4+1]/255,c[i*4+2]/255);
    count++
   }

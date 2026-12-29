@@ -11,19 +11,28 @@ const ctx={
   solidMat:{},quality:0,visualOptions:{conserve:false}
 };
 const source=['core','content','arrival','grading','terraces','xishan','west','maincourt',
-  'southroad','mobility','cycling','shuyang'].map(n=>read('src/'+n+'.js')).join('\n');
+  'southroad','mobility','cycling','shuyang','shops'].map(n=>read('src/'+n+'.js')).join('\n');
 const api=vm.compileFunction(source+`
   fitStreetGrades();adjustXishanTerrain();adjustWestTerrain();indexCampusRoads();
-  return {B,Builder,scene,ticks,buildXishan,buildShuyang,westGateSnow,triBatches,MM,
+  return {B,Builder,scene,ticks,buildXishan,buildShuyang,buildShops,buildLingshui,
+    buildSouthThreshold,lingshuiDrive,westGateSnow,triBatches,MM,
     getLOD:()=>forcedLOD,setQuality:q=>{quality=q}};`,Object.keys(ctx))(...Object.values(ctx));
 const {B,Builder}=api;
 const gate=B.frame(-91.21,159.24,-1.349,B.g(-91.21,159.24));
-const boxes=Builder.prototype.box,faces=Builder.prototype.face;
+const boxes=Builder.prototype.box,faces=Builder.prototype.face,beams=Builder.prototype.beam;
+const arms=new Map();
 const gullies=new Map(),covers=new Map(),screens=new Map(),feet=[],readers=[],pads=[];
 let wells=0;
 const append=(map,key,value)=>{
   if(!map.has(key))map.set(key,[]);
   map.get(key).push(value);
+};
+Builder.prototype.beam=function(a,b,w,d){
+  if(w===.088&&d===.116&&a[2]===.302&&b[2]===.302){
+    assert.equal(api.getLOD(),8,'抬杆的蓝白段必须同时可见');
+    append(arms,this,[this.wp(a),this.wp(b)]);
+  }
+  return beams.apply(this,arguments);
 };
 Builder.prototype.box=function(x,y,z,w,h,d,c,a,m){
   if(w===.837&&d===.489){
@@ -54,7 +63,7 @@ Builder.prototype.face=function(points,c,m){
 try{
   api.buildXishan(B);api.buildShuyang(B);
 }finally{
-  Builder.prototype.box=boxes;Builder.prototype.face=faces;
+  Builder.prototype.box=boxes;Builder.prototype.face=faces;Builder.prototype.beam=beams;
 }
 assert.equal(api.getLOD(),0);
 // The kiosk joints are filtered in the shader. Each panel must span an
@@ -126,4 +135,89 @@ for(const [q,save,range] of [[0,true,19],[0,false,27],[2,false,49]]){
   assert(!visible(3.1));assert(!visible(.2));assert(visible(-.1));
   assert(!visible(-1,3,true));assert(visible(-.1));assert(!visible(-1,0));
 }
-console.log({passable:traversed,readerPads:pads.length,gullyJoints:joints,covers:covers.size,snowBands:3});
+// The six raised poles pivot inwards, including the three mirrored ones.
+// Compare the actual world-space beam endpoints with each gate's axis.
+assert.equal(arms.size,6);
+for(const [x,z,yaw,width,off] of [[435.5,148.47,1.595,5.538,-.113],
+  [243.365,-831.855,Math.PI+.0137,5.28,-.385],[-323.4,-688.7,Math.PI+.181,8.119,-2.32]]){
+  const q=B.frame(x,z,yaw);
+  for(const side of [-1,1]){
+    const [u,v]=q.pt(side*width,off);
+    const arm=[...arms.keys()].find(f=>Math.hypot(f.x-u,f.z-v)<.01);
+    assert(arm,'缺少道闸杆 '+[u,v]);
+    let last=arm.wp([0,1.043,.302]);
+    for(const [a,b] of arms.get(arm)){
+      assert(Math.hypot(...last.map((t,i)=>t-a[i]))<1e-5,'道闸杆脱离转轴或出现断缝');
+      assert(b[1]>a[1]&&side*((b[0]-a[0])*q.c-(b[2]-a[2])*q.s)<0,'抬杆方向错误');
+      last=b;
+    }
+    assert(last[1]-arm.y>4.56);
+    for(let z=-8;z<=7;z+=.1)assert(q.free(side*2.65,z,.36),'校门内车道阻塞');
+  }
+}
+// The curved entrance canopy consists of cut sheet metal. All adjacent
+// panels of an entrance must share a pitch, even at its short outer ends.
+const slopes=new Map();
+Builder.prototype.face=function(p,c,m){
+  if(c==='#9a8d79'&&m==='metal'){
+    const [a,b,d,e]=p;
+    for(const [base,lip] of [[a,b],[e,d]]){
+      const slope=(base[1]-lip[1])/(lip[2]-base[2]);
+      assert(slope>0&&slope<.2,'金属雨棚的坡向或坡度错误');
+      append(slopes,this,slope);
+    }
+  }
+  if(c==='#e4d0ba'){
+    const [a,b,d]=p;
+    assert(Math.abs((b[0]-a[0])*(d[1]-a[1])-(b[1]-a[1])*(d[0]-a[0]))>1e-7,
+      '月门尖端退化为线段');
+  }
+  return faces.apply(this,arguments);
+};
+try{api.buildShops(B)}finally{Builder.prototype.face=faces}
+assert.equal(slopes.size,2);
+for(const slope of slopes.values()){
+  assert.equal(slope.length,12);
+  assert(Math.max(...slope)-Math.min(...slope)<1e-6,'弧形金属雨棚面片扭曲');
+}
+const starts=new Map(Array.from(api.triBatches.values(),b=>[b,b.indexCount]));
+api.buildLingshui(B);
+assert.equal(api.getLOD(),0);
+// Test the interior of every generated street paving triangle against
+// the actual terrain, including the two sharp changes of crossfall.
+let pavers=0,samples=0;
+for(const b of api.triBatches.values()){
+  for(let i=starts.get(b)||0;i<b.indexCount;i+=3){
+    const indices=b.idx.subarray(i,i+3);
+    if(![api.MM.walkBrick,api.MM.walkStone].includes(b.c[indices[0]*4+3]))continue;
+    assert.equal(b.lod,2,'地砖只应在近处绘制');
+    const [a,c,d]=Array.from(indices,j=>b.p.subarray(3*j,3*j+3));
+    for(let u=0;u<=5;u++)for(let v=0;v<=5-u;v++){
+      const at=k=>(a[k]*u+c[k]*v+d[k]*(5-u-v))/5;
+      const x=at(0),z=at(2),gap=at(1)-B.g(x,z);
+      assert(gap>.001&&gap<.039,'人行道穿地或悬空 '+[x,z,gap]);
+      samples++;
+    }
+    pavers++;
+  }
+}
+assert(pavers>1000&&pavers<5000,'检查凌水路的铺砖覆盖和细分量');
+for(let s=19;s<553;s+=.16){
+  const {x,z}=api.lingshuiDrive(s,6.86);
+  assert(B.free(x,z,.36),'凌水路盲道被遮挡 '+[s,x,z]);
+}
+api.buildSouthThreshold(B);
+const south=B.frame(325.19,537.83,.5759);
+assert(!south.free(0,-3.7,.01)&&!south.free(-7.56,-3.015,.01),'南门岗亭或柱体可以穿过');
+assert(!south.free(-2.21,.509,.01),'不能穿过落下的道闸');
+for(const x of [-6.211,2.24,6.251]){
+  for(let i=0;i<=260;i++){
+    assert(south.free(x,8.9-.1*i,.36),'南门开闸一侧或步道被挡住 '+[x,i]);
+    traversed++;
+  }
+}
+assert(!B.free(-100.945,145.4,.08),'不能穿过警务岗亭');
+for(let x=-103.6;x<=-98.35;x+=.1)assert(B.free(x,148.13,.66),'警务岗亭前取餐通道不足');
+assert.equal(api.getLOD(),0);
+console.log({passable:traversed,readerPads:pads.length,gullyJoints:joints,covers:covers.size,
+  snowBands:3,arms:arms.size,canopies:slopes.size,pavers,samples});

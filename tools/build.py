@@ -71,6 +71,15 @@ def viewpoints():
 
 
 def build(dev=False, dest=None, *, street=False):
+    # Keep a single offline document. Stream non-critical data after the
+    # engine's closing tag so construction can overlap the remaining bytes.
+    media = []
+
+    def defer(key, data_url):
+        if not re.fullmatch(r'[a-z0-9_-]+', key) or not data_url.isascii():
+            raise ValueError(f"Invalid media entry: {key}")
+        media.append(f'<script type="text/plain" id="media-{key}" data-size="{len(data_url)}">{data_url}</script>\n')
+
     data = read(assets / "world.json")
     world = json.loads(data)
     if not all(world.get(k) for k in ("dem", "areas", "roads", "buildings")):
@@ -81,6 +90,12 @@ def build(dev=False, dest=None, *, street=False):
         lib = lib[lib.index("/**"):]
     script = "const WORLD=JSON.parse(document.getElementById('campus-data').textContent);\n"
     script += "const CAMPUS_SKY=" + json.dumps(uri(assets / 'clouds.webp', 'image/webp')) + ";\n"
+    # The forecourt and the admission keepsake share this one outline.
+    # Include it in inspector captures as well as the offline game.
+    seal = ElementTree.parse(assets / 'dut-seal.svg').getroot()
+    if len(seal) != 1 or seal[0].tag != '{http://www.w3.org/2000/svg}path':
+        raise ValueError("Expected one outline in dut-seal.svg")
+    script += "const DUT_SEAL=" + json.dumps(seal[0].attrib['d']) + ";\n"
     script += "".join(code(name) for name in modules)
     if dev or street:
         # Give the inspector and street preview the same definite viewport
@@ -102,9 +117,8 @@ def build(dev=False, dest=None, *, street=False):
         html = html.replace("/*STYLE*/", "\n".join(read(src / (k + ".css")) for k in styles))
         html = html.replace("%%CAMPUS_ICON%%", uri(assets / "favicon.png", "image/png"))
         html = html.replace("%%CAMPUS_POSTCARD%%", uri(assets / "postcard.webp", "image/webp"))
-        # Keep only the initial landscape ahead of the interactive title.
-        # The other full-size captures travel later in the same offline
-        # document. Their data isn't parsed as multi-megabyte DOM attributes.
+        # The first landscape can be painted before the engine is available.
+        # Smaller scenic previews allow browsing while full-size views arrive.
         shots = json.loads(read(assets / "winter.json"))
         pictures = []
         if len({s["id"] for s in shots}) != len(shots) or len(shots) < 2:
@@ -120,7 +134,7 @@ def build(dev=False, dest=None, *, street=False):
             mark = '' if i else ' class="current"'
             source = '' if i else f' fetchpriority="high" src="{image}"'
             if i:
-                shot["image"] = image
+                defer("view-" + shot["id"], image)
             pictures.append(
                 f'<picture{mark} style="--focus:{shot["focus"]}%;--tablet:{shot["tablet"]}%">'
                 f'<img alt=""{source}></picture>')
@@ -131,13 +145,15 @@ def build(dev=False, dest=None, *, street=False):
         for place in views:
             place['image'] = uri(assets / 'views' / (place['id'] + '.webp'), 'image/webp')
         script += "const SCENIC_VIEWS=" + json.dumps(views, ensure_ascii=False, separators=(',', ':')) + ";\n"
-        # Reuse the original vector outline in keepsakes without loading an
-        # external image or racing an asynchronous SVG decode on mobile.
-        seal = ElementTree.parse(assets / 'dut-seal.svg').getroot()
-        if len(seal) != 1 or seal[0].tag != '{http://www.w3.org/2000/svg}path':
-            raise ValueError("Expected one outline in dut-seal.svg")
-        script += "const DUT_SEAL=" + json.dumps(seal[0].attrib['d']) + ";\n"
-        voices = {Path(k).name: uri(assets / (k + ".mp3"), "audio/mpeg") for k in sounds}
+        voices = {}
+        for k in sounds:
+            key = Path(k).name
+            sound = uri(assets / (k + ".mp3"), "audio/mpeg")
+            if key in ("letter", "return"):
+                voices[key] = sound
+            else:
+                voices[key] = None
+                defer("voice-" + key, sound)
         script += "const CAMPUS_VOICE=" + json.dumps(voices, separators=(",", ":")) + ";\n"
         script += "".join(code(name) for name in game)
         out = target / "云游大工.html"
@@ -147,7 +163,7 @@ def build(dev=False, dest=None, *, street=False):
     content = ('<script type="text/plain" id="campus-credits">' + block(notices) + '</script>\n'
                '<script type="application/json" id="campus-data">' + data.replace("<", "\\u003c")
                + '</script>\n<script>' + block(js) + '</script>')
-    html = html.replace("<!--ENGINE-->", content)
+    html = html.replace("<!--ENGINE-->", content + "".join(media))
     if dest:
         out = Path(dest)
     out.parent.mkdir(parents=True, exist_ok=True)

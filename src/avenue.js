@@ -21,6 +21,52 @@ function buildXiuyuanLight(f,d,h=7.71){
   });
 }
 
+// White magnolia linework on the slatted enclosures at Haihan. Draw a
+// single mask in the sign atlas, then reuse it on the front and returns.
+function magnoliaMask(ctx,w,h,spray){
+  ctx.scale(w/100,h/100);ctx.translate(-50,-50);
+  ctx.lineJoin=ctx.lineCap='round';ctx.strokeStyle='#fff';
+  ctx.lineWidth=Math.max(1.38,98/Math.min(w,h));
+  const bloom=(x,y,scale,tilt)=>{
+    ctx.save();ctx.translate(x,y);ctx.rotate(tilt);ctx.scale(scale,scale);
+    const petal=(angle,l,w,b)=>{
+      ctx.save();ctx.rotate(angle);ctx.beginPath();ctx.moveTo(0,0);
+      ctx.bezierCurveTo(-w,-l*.13,-w+b,-l*.77,b,-l);
+      ctx.bezierCurveTo(w+b,-l*.76,w,-l*.19,0,0);
+      if(spray)ctx.fill();else ctx.stroke();
+      ctx.restore()
+    };
+    petal(-1.39,44,19,-3);petal(1.51,38,17,3);petal(-.74,42,13,2);
+    petal(.72,49,14,4);petal(-.12,52,14,-2);
+    if(!spray){
+      petal(-2.43,31,15,2);petal(2.24,27,11,3);
+      ctx.beginPath();ctx.moveTo(-19,-24);ctx.bezierCurveTo(-8,-19,-14,-5,-1,-1);
+      ctx.moveTo(0,-39);ctx.bezierCurveTo(8,-33,10,-22,3,-19);ctx.stroke();
+      for(let i=-3;i<=3;i++){
+        ctx.beginPath();ctx.moveTo(0,0);ctx.quadraticCurveTo(i*2,-5,i*2.4,-9-i*i*.43);ctx.stroke()
+      }
+    }
+    ctx.restore()
+  };
+  if(!spray){bloom(52,64,1.06,-.09);return}
+  ctx.stroke(new Path2D('M47 95 Q50 67 28 34 M46 80 Q58 56 78 49 M40 57 L20 59'));
+  ctx.fill(new Path2D('M47 82 Q43 65 18 72 Q29 88 47 82 M49 78 Q65 72 81 77 Q59 89 49 78 M53 68 Q48 52 53 45 Q64 55 53 68'));
+  bloom(28,35,.52,-.35);bloom(75,51,.415,.46);bloom(18,58,.242,-1.3)
+}
+function magnoliaMarker(f){
+  const rust='#904931',gold='#f6edda';
+  f.box(0,.414,0,1.083,.96,.411,rust,0,'metal');
+  for(const s of [-1,1]){
+    const u=s*.541;
+    f.face([[u,.89,-.205],[u,1.176,-.205],[u,.892,.205]],'#7b3926','metal')
+  }
+  f.face([[-.542,1.176,-.205],[.542,1.176,-.205],[.542,.892,.205],[-.542,.892,.205]],'#ae6950','metal');
+  f.face([[-.542,.891,-.205],[-.542,1.176,-.205],[.542,1.176,-.205],[.542,.891,-.205]],rust,'metal');
+  const n=signs.length;
+  f.sign(0,1.055,.007,.885,.202,'玉兰大道',gold,null,0,'kai');
+  if(signs.length>n)signs[n].slope=-.41/.284;
+  f.sign(0,.461,.216,.863,.791,'玉兰花枝',gold,null,0,'magnolia')
+}
 function buildAvenue(B,checkpoint){return assembleInStages(assembleAvenue(B),checkpoint)}
 function* assembleAvenue(B){
   const {abs,min,max,hypot,sin,cos,atan2,PI}=Math;
@@ -1194,18 +1240,19 @@ function* assembleAvenue(B){
           for(let i=0;i<count;i++){
             const b=i+1===count?end:(i+.769+.468*rock())*end/count;
             const joint=(j,t)=>line(j,t);
-            const cut=.021+.036*rock(),mid=.5*(a+b);
-            const v=side*(width*.5+.006+.013*rock());
+            const cut=min(.016+.043*rock(),.184*(b-a),h*.071);
+            const mid=.5*(a+b)+min(.035,.106*(b-a))*sin(4*j+5*b);
+            const v=side*(width*.5+.006+.026*rock());
             const low=t=>joint(j,t)+.005+.005*rock(),high=t=>joint(j+1,t)-.004-.004*rock();
             const A=a+.006,B=b-.006;
             const rim=[[A,low(A)+cut],[A+cut,low(A)],[mid,low(mid)],[B-cut,low(B)],
               [B,low(B)+cut],[B,high(B)-.81*cut],[B-1.28*cut,high(B)],
               [mid,high(mid)],[A+1.43*cut,high(A)],[A,high(A)-cut]];
             const tint=skin[Math.floor(rock()*skin.length)];
-            const face=rim.map(([u,t])=>at(u,t,v+side*(rock()-.5)*.012));
+            const face=rim.map(([u,t],i)=>at(u,t,v+side*((rock()-.5)*.022+(i===2||i===7?.017:0))));
             // Use three shallow facets instead of a prominent centre peak.
             for(const ids of [[0,1,2,7,8,9],[2,3,6,7],[3,4,5,6]]){
-              const slab=ids.map(i=>face[i]);g.face(side>0?slab:slab.reverse(),tint,'granite');
+              const slab=ids.map(i=>face[i]);g.facets(side>0?slab:slab.reverse(),tint,'granite');
             }
             a=b;
           }
@@ -1249,7 +1296,9 @@ function* assembleAvenue(B){
       t.block(0,0,.58,.58);
       t.cyl(0,.531,0,.041,.048,1.097,dark,8,'metal');
       t.cyl(0,.043,0,.138,.151,.074,dark,8,'metal');
-      t.cyl(0,1.064,0,.347,.34,.057,iron,15,'metal');
+      t.cyl(0,1.064,0,.347,.34,.057,iron,18,'metal');
+      t.cyl(0,1.097,0,.336,.347,.012,'#394045',18,'metal');
+      t.cyl(0,1.008,0,.156,.079,.058,'#353b3c',9,'metal');
       for(const s of signs){
         const a=x+.841*s,v=-1.56;
         const f=q.frame(a,v,-.38*s,deck(a,v));
@@ -1257,7 +1306,7 @@ function* assembleAvenue(B){
         // A high stool is 27 cm above the standard 46 cm seat. The same
         // sit/stand interaction uses its own seat height and facing angle.
         benchSpots.push({x:f.x,z:f.z,a:f.a,y:f.y+.276});
-        f.cyl(0,.724,0,.224,.212,.043,iron,13,'metal');
+        f.cyl(0,.724,0,.224,.212,.043,'#34393c',13,'metal');
         for(const u of signs){
           f.rod([.166*u,-.024,-.137],[.166*u,.715,-.116],.014,dark);
           f.rod([.166*u,-.024,.137],[.166*u,.715,.116],.014,dark);
@@ -1265,8 +1314,24 @@ function* assembleAvenue(B){
           f.rod([-.164,.28,u*.133],[.164,.28,u*.133],.012,dark);
         }
         f.rod([0,.696,-.157],[0,1.022,-.221],.022,dark);
-        f.box(0,1.018,-.203,.327,.117,.054,dark,0,'metal');
-        for(const u of signs)f.oval(.149*u,1.019,-.201,.096,.092,.042,dark,'metal');
+        // Bowed double-lobed back. One bent sheet replaces two spheres
+        // and a straight block, without moving the seating point.
+        const section=i=>{
+          const u=cos(i*PI/12),r=.062*sin(i*PI/12)*(1.+2.31*u*u);
+          const x=u*.231,y=1.026+.008*u*u,z=-.213+.063*u*u;
+          return [[x,y-r,z+.016+.056*r],[x,y+r,z+.016-.056*r],
+                  [x,y+r,z-.015-.038*r],[x,y-r,z-.015+.038*r]]
+        };
+        let a0=section(0);
+        for(let i=1;i<=12;i++){
+          const a1=section(i);
+          for(let j=0;j<4;j++){
+            const k=(j+1)%4,pts=[a0[j],a1[j],a1[k],a0[k]];
+            if(!(j%2)&&(i===1||i===12))pts.splice(i===1?3:2,1);
+            f.face(pts,j===1?'#464b4e':j===0?'#2c3233':dark,'metal')
+          }
+          a0=a1
+        }
       }
     }
 
@@ -1421,14 +1486,14 @@ function* assembleAvenue(B){
             for(let l=0;l<10;l++){
               const s=(rand()-.5)*.473,t=(rand()-.5)*w+v;
               const u=x+dx*s-dz*t,p=z+dx*t+dz*s,y=q.g(u,p);
-              const top=y+k*(.795+.345*rand()-.643*(t/w)**2);
+              const top=max(y+k*.48+.087,y+k*(.795+.345*rand()-.643*(t/w)**2));
               const ra=TAU*rand(),du=cos(ra),dv=sin(ra),a=.048+rand()*.041;
               const stem=y+k*.48,offset=.038+.032*rand();
               const shade=l%3?leaf:'#6e8942';
               for(const d of signs){
                 const U=u+d*du*a,V=p+d*dv*a;
-                q.face([[u-.023*dv,stem,p+.023*du],[u+.032*dv,stem+.05,p-.032*du],
-                  [U+.021*dv,top-offset*.86,V-.021*du],[U,top+.012,V]],shade,'evergreen');
+                q.facets([[u-.023*dv,stem,p+.023*du],[u+.032*dv,stem+.016,p-.032*du],
+                  [U+.021*dv,top-offset*.42,V-.021*du],[U,top+.012,V]],shade,'evergreen');
               }
               if(bloom&&(rand()<.792||l===0)){
                 const c=tones[Math.floor(rand()*4)];
@@ -1478,22 +1543,32 @@ function* assembleAvenue(B){
       if(nextToAnything(p.x,p.z,.86)||isRoad(p.x,p.z,1.01))continue;
       const f=lake.frame(t,u);
       f.tree(0,0,5.193+.711*sin(t*.73),'magnolia');
+      f.cyl(0,1.516,0,.132,.144,.169,'#38695e',8,'metal');
       for(let j=0;j<3;j++){
         const a=j*PI*2/3-.117;
-        f.rod([.729*sin(a),-.02,.729*cos(a)],[.041*sin(a),1.572,.041*cos(a)],.029,'#bda073',6,'wood');
+        const foot=(r,h)=>[r*sin(a),h,r*cos(a)];
+        f.rod(foot(.746,-.027),foot(.092,1.569),.032,'#c6ae85',6,'wood');
+        f.rod(foot(.151,1.419),foot(.102,1.547),.038,'#396954',6,'metal');
       }
       if(t<=67&&t!==19.17){
-        // Slatted larch screens enclose the outdoor compressors, clear of the footway.
+        // The compressor sits behind a ventilated screen. The narrow end
+        // is the face seen on the walk south, with its own magnolia.
         const m=f.frame(-2.491,-1.03,0,f.g(-2.491,-1.03));
-        m.box(0,.58,0,1.986,1.292,.714,'#644432',0,'wood');
-        for(let k=-7;k<=7;k++)m.box(k*.132,.615,.413,.07,1.336,.106,
-                                      k%2?'#aa6840':'#b57445',0,'wood');
-        for(let k=0;k<5;k++){
-          const a=k*PI*.4+.412;
-          m.rod([0,.613,.48],[.446*cos(a),.61+.402*sin(a),.48],.013,'#e8cba3',5);
-          m.rod([.446*cos(a),.61+.402*sin(a),.48],[.151*cos(a+.48),.61+.194*sin(a+.48),.48],.011,'#edcfaa',4);
+        m.box(0,.513,-.047,1.592,1.02,.532,'#4e5656',0,'metal');
+        // Thin slats leave daylight between them at an oblique angle.
+        // The two stretcher bars sit behind the open ends of the screen.
+        for(const y of [.151,1.096])m.box(0,y,0,1.824,.069,.711,'#895434',0,'metal');
+        for(let k=-8;k<=8;k++)m.box(k*.106,.615,.386,.041,1.336,.058,
+                                      k%2?'#cb8149':'#dc9453',0,'wood');
+        m.sign(0,.634,.425,1.713,1.133,'玉兰',mark,null,0,'magnolia');
+        for(const s of signs){
+          for(const v of signs)m.box(s*.945,.615,v*.378,.124,1.336,.104,'#d08244',0,'wood');
+          for(let j=-3;j<=3;j++)m.box(.968*s,.615,j*.095,.056,1.336,.038,
+                                     j%2?'#c68449':'#b06c39',0,'wood');
+          m.sign(1.017*s,.656,0,.736,1.095,'玉兰',mark,null,s*PI/2,'magnolia');
         }
         m.block(0,0,1.95,.852);
+        if(typeof groundShade==='function')groundShade(m.x,m.z,1.614,.798,m.a,.76);
       }
     }
     for(const [t0,t1,u] of [[16,37,-9.16],[48,66,-9.26],[90.2,103,-7.81],[111,142.6,-8.32],
@@ -1506,11 +1581,18 @@ function* assembleAvenue(B){
       }
     }
     const f=lake.frame(16,-6.098,.056,.297);
-    f.box(0,.59,0,1.12,1.22,.412,'#894833',0,'metal');
-    f.sign(0,.963,.222,.911,.194,'玉兰大道','#f0eadd',null,0,'kai');
-    for(let k=0;k<3;k++)for(let j=0;j<5;j++){
-      const a=2*j*PI/5+.487;
-      f.oval((k-1)*.292+.076*cos(a),.351+k*.109+.089*sin(a),.221,.059,.067,.018,'#ebe9d9','flat',6);
+    magnoliaMarker(f);
+    // Low ribbons of phlox and hydrangea keep the sloping inscription
+    // readable. Use the shared flower templates and their seasonal colours.
+    if(typeof courtClump==='function'){
+      const r=randomSeed(30677);
+      for(let i=0;i<36;i++){
+        const x=(i%2?1:-1)*(.656+(i%9)*.221+.14*r()),z=-.13-r()*.95;
+        const y=f.g(x,z),h=.197+.171*r();
+        courtClump(f,x,y+.43*h,z,.247,h*.58,.24,'#56733e');
+        courtClump(f,x,y+.927*h,z,.196,.086,.193,
+          i%3?'#be75a2':'#a377c1',i%7?'summerBloom':'hydrangea','bloom')
+      }
     }
     f.block(0,0,1.05,.426);
   }

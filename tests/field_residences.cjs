@@ -1,0 +1,158 @@
+// Exercise the model builders and real player without a canvas or WebGL.
+'use strict';
+const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),vm=require('node:vm');
+const root=path.join(__dirname,'..'),read=p=>fs.readFileSync(path.join(root,p),'utf8');
+const ctx={THREE:require('../assets/three.min.js'),WORLD:JSON.parse(read('assets/world.json')),
+  shapeBank:new Map(),atob:s=>Buffer.from(s,'base64').toString('latin1'),profile:{pace:4.9,still:true,walked:0,cycled:0},
+  guards:[],indoor:'',elapsed:0,matchMedia:()=>({matches:false}),navigator:{maxTouchPoints:0},
+  panelKey:'',soundCue(){},studentDyes:{height:[165]},fovBase:62};
+const modules=['core','grading','terraces','dorms','maincourt','west','xishan','cycling','player'];
+const code=modules.map(name=>read('src/'+name+'.js')).join('\n');
+const api=vm.compileFunction(code+`
+fitStreetGrades();adjustXishanTerrain();adjustWestTerrain();indexCampusRoads();
+const log=buildDorms(B);xishanPocketCourts(B);seventhWalk(B);boyuanResidenceGreen(B);
+return {B,MM,log,walker,travelSteps,pressed,benchSpots,signs,passable,floorAt,batches,triBatches,lod:forcedLOD}`,
+  Object.keys(ctx))(...Object.values(ctx));
+const {B,log,walker,travelSteps,pressed,passable,floorAt}=api;
+const frame=id=>{
+  const entry=log.gates.find(g=>g.i===id);
+  assert(entry&&passable(entry.x,entry.z,.339),'Blocked dormitory door '+id);
+  return B.frame(...entry.wall,entry.yaw,B.g(...entry.wall));
+};
+assert.equal(api.lod,0);
+for(const id of [1,2,4,7,13,19,24,27])frame(id);
+// The paving at 1/4 is one slab with a common joint grid. Keep its grade
+// below the surface, including along the uphill side of the apron.
+const apron=B.frame(-546.46,-149.6,.104,B.g(-546.46,-149.6));
+for(let i=-6;i<=6;i++)for(let j=-4;j<=4;j++)
+  assert(Math.abs(apron.g(i*8.829/6,j*5.4655/4))<.007,'Paving detached from terrace');
+const second=frame(2);
+function walk(p,hz,bike){
+  const [x,z]=p[0],floor=floorAt(x,z);
+  Object.assign(walker,{x,z,y:floor,floor,grounded:true,bike,speed:0,vx:0,vy:0,vz:0,jump:0});
+  pressed.add('KeyW');
+  let frames=0;
+  for(const [u,v] of p.slice(1)){
+    while(Math.hypot(u-walker.x,v-walker.z)>(bike?.58:.216)){
+      walker.yaw=Math.atan2(u-walker.x,walker.z-v);
+      travelSteps(1/hz);
+      assert(++frames<hz*22,'Interrupted at '+[walker.x,walker.z]);
+    }
+  }
+  pressed.clear();
+}
+function inspect(q,stations,limit,bike=false){
+  const p=q.coords(stations);
+  let previous=floorAt(...p[0]),steps=0,peak=0;
+  for(let j=1;j<p.length;j++){
+    const [a,b]=p[j-1],[x,z]=p[j],n=Math.ceil(Math.hypot(x-a,z-b)/.043);
+    for(let i=0;i<=n;i++){
+      const u=a+(x-a)*i/n,v=b+(z-b)*i/n,y=floorAt(u,v);
+      assert(passable(u,v,.34),'Path too narrow at '+[u,v]);
+      const dy=Math.abs(y-previous);
+      if(dy>.072)steps++;
+      peak=Math.max(peak,dy);
+      previous=y;
+    }
+  }
+  assert(peak<limit,'Maximum step '+peak);
+  for(const hz of [30,60]){
+    walk(p,hz,bike);walk([...p].reverse(),hz,bike);
+  }
+  return steps;
+}
+
+// Both routes arrive at the same upper landing. A small cross-track offset
+// catches lips hidden in the ground or a rail intruding on the turn.
+for(const dx of [-.286,0,.286]){
+  const path=[[-6.747,12.57],[-6.79,9.071],[-7.505,7.2],[-7.969,6.09],
+              [-8.57,4.32],[-8.61,1.366]].map(([x,z])=>[x+dx,z]);
+  path.push([-8.31+dx,1.36-dx],[-1.344,1.36-dx]);
+  assert.equal(inspect(second,path,.034),0);
+  const x=dx*5;
+  assert.equal(inspect(second,[[x,1.312],[x,12.73]],.161),5);
+}
+assert(second.floor(0,1.36)-second.floor(-8.62,1.36)>.36,'Missing side ramp');
+for(const x of [-8.61,-7.4,-5.3,-3.081])assert(second.free(x,1.36,.588),'Ramp clearance');
+for(const z of [.633,2.097])assert(!second.free(-5.22,z,.021),'Missing rail footprint');
+for(const offset of [-1.61,0,1.61])inspect(second,[[-23,12.36+offset],[20.031,13.877+offset]],.037,true);
+console.log('二舍侧坡、五级门阶与路口均可双向通行');
+
+// The red numeral sits against brick between two upper windows. A front
+// view alone can hide the former overlap with the left sash.
+const seventh=frame(7);
+const number=api.signs.find(p=>p.text==='7'&&p.fg==='#bf2330'&&Math.hypot(p.x-seventh.x,p.z-seventh.z)<6);
+assert(number);
+const facade=ctx.WORLD.buildings.find(b=>b.n==='大工西山7舍');
+const [x,z]=facade.p[1],[u,v]=facade.p[2],length=Math.hypot(u-x,v-z);
+const along=((number.x-x)*(u-x)+(number.z-z)*(v-z))/length;
+const bay=length/Math.round(length/3.58);
+assert(Math.abs(along-Math.round(along/bay)*bay)+number.w*.5<.229*bay,'Number covers a pane');
+// The inlet has no back cap inside the metal housing. Preserve the normal
+// and cover the same polygon when using the perimeter in place of a hub.
+const fan=ctx.shapeBank.get('dorm-vent'),triangle=new ctx.THREE.Triangle();
+assert(fan.index.count/3<=12);
+let area=0;
+for(let i=0;i<fan.index.count;i+=3){
+  const idx=fan.index.array;
+  triangle.setFromAttributeAndIndices(fan.attributes.position,idx[i],idx[i+1],idx[i+2]);
+  assert(triangle.getNormal(new ctx.THREE.Vector3()).z>.999);
+  area+=triangle.getArea();
+}
+assert(Math.abs(area-3)<.00001,'Lost part of the fan grille');
+let discs=0;
+for(const b of api.batches.values()){
+  if(b.kind!=='dorm-vent')continue;
+  assert([1,2].includes(b.lod));
+  discs+=b.count;
+}
+assert(discs>log.ac,'Shared grille template missing on a residence');
+console.log('七舍墙号避开开启窗，空调进风口共用',discs,'个实例');
+const forms=['','-1','-2','-3'].map(s=>ctx.shapeBank.get('dut-plant-mondo'+s));
+for(let j=0;j<forms.length;j++){
+  const {position,normal}=forms[j].attributes;
+  assert(position.count===normal.count&&position.count%3===0);
+  if(j)assert(forms[j-1].attributes.position.count>position.count);
+  for(const value of normal.array)assert(Number.isFinite(value));
+}
+// Validate the packed triangles as drawn, including the second half of
+// each quad. Concave fan blades and tightly turning hedges used to fold
+// across their shared diagonal or copy a normal from a perpendicular face.
+const origin=new ctx.THREE.Vector3(),edge=new ctx.THREE.Vector3(),other=new ctx.THREE.Vector3();
+const normal=new ctx.THREE.Vector3();
+let stone=0,faces=0;
+for(const b of api.triBatches.values()){
+  for(let j=0;j<b.indexCount;j+=3){
+    const index=b.idx[j]*3;
+    origin.fromArray(b.p,index);
+    edge.fromArray(b.p,3*b.idx[j+1]).sub(origin);
+    other.fromArray(b.p,3*b.idx[j+2]).sub(origin);
+    edge.cross(other);
+    const area=edge.length();
+    const cosine=edge.dot(normal.fromArray(b.n,index))/(32767*area);
+    assert(area>=1e-7&&cosine>=(area>.01?.65:0),'Surface normal mismatch near '+origin.toArray());
+    faces++;
+  }
+  for(let i=0;i<b.count;i++)if(b.c[i*4+3]===api.MM.ashlar){
+    assert.equal(b.lod,2,'Distant masonry should stay on the facade shader');
+    assert(Math.hypot(...b.n.subarray(3*i,3*i+3))>32765,'Invalid cut stone normal');
+    for(let k=0;k<2;k++)assert(b.uv[2*i+k]===0||b.uv[2*i+k]===1,'Missing masonry UV');
+    stone++;
+  }
+}
+assert(stone>1200);
+console.log('宿舍与阅读园',faces,'个三角面的面积、朝向和法线通过检查');
+
+// Check the original footway and each seating pose, including the default
+// portrait eye 2.22 metres in front of the seated avatar.
+const garden=B.frame(-683,-265.7,Math.atan2(-21.6,83.3)),lane=garden.frame(21.34,-56.28,.344);
+for(const x of [-.53,0,.53])inspect(lane,[[x,-4],[x,43]],.012);
+const centre=lane.pt(2.857,31.685);
+const seats=api.benchSpots.filter(b=>Math.hypot(b.x-centre[0],b.z-centre[1])<2.633);
+assert.equal(seats.length,5);
+for(const b of seats){
+  const q=B.frame(b.x,b.z,b.a,b.y);
+  assert(!q.free(0,0,.02)&&Math.abs(q.g(0,0))<.033);
+  for(const d of [.79,1.2,2.304])assert(q.free(0,d,.319),'Obstructed reading seat '+[b.x,b.z,d]);
+}
+console.log('悦读时光二期两列银杏间保持通行，五个座位和合影机位均可用');

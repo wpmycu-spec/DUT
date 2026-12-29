@@ -727,6 +727,12 @@ function buildWest(B) {
           continue next;
         }
       }
+      // Tangency to a DEM corner can clip off a sub-millimetre triangle
+      // whose three points collapse onto a line in the Float32 position buffer.
+      if(p.length===3){
+        const [[a],[b],[c]]=p;
+        if(abs((b[0]-a[0])*(c[2]-a[2])-(c[0]-a[0])*(b[2]-a[2]))<1e-7)continue;
+      }
       polygonFace(p.map(a=>a[0]),colour,type,paved?p.map(a=>a[1]):null);
     }
   }

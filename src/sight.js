@@ -59,34 +59,35 @@ const campusSight=(()=>{
     const cx=(x0+x1)*.5,cy=(y0+y1)*.5,cz=(z0+z1)*.5;
     const rx=(x1-x0)*.5,ry=(y1-y0)*.5,rz=(z1-z0)*.5;
     x0=y0=z0=Infinity;x1=y1=z1=-Infinity;
-    const v=o.instanceMatrix.array;
+    const v=o.instanceMatrix.array,stride=o.instanceMatrix.itemSize,col=stride/4;
     // Only fixed primitive batches. The bike pool edits transforms, and
     // custom shaders can move a vertex beyond its original mesh bounds.
     if(o.material.defines?.PRIMITIVE&&!o.userData.borrowable&&o.count===o.instanceMatrix.count&&o.count>=2*step)
      runs=new Float32Array(Math.ceil(o.count/step)*6);
     let a0=Infinity,b0=Infinity,c0=Infinity,a1=-Infinity,b1=-Infinity,c1=-Infinity,k=0;
-    for(let j=0;j<v.length;j+=16){
-     const x=v[j]*cx+v[j+4]*cy+v[j+8]*cz+v[j+12],
-           y=v[j+1]*cx+v[j+5]*cy+v[j+9]*cz+v[j+13],
-           z=v[j+2]*cx+v[j+6]*cy+v[j+10]*cz+v[j+14];
-     const dx=abs(v[j])*rx+abs(v[j+4])*ry+abs(v[j+8])*rz,
-           dy=abs(v[j+1])*rx+abs(v[j+5])*ry+abs(v[j+9])*rz,
-           dz=abs(v[j+2])*rx+abs(v[j+6])*ry+abs(v[j+10])*rz;
+    for(let j=0;j<v.length;j+=stride){
+     const b=j+col,h=b+col,p=h+col;
+     const x=v[j]*cx+v[b]*cy+v[h]*cz+v[p],
+           y=v[j+1]*cx+v[b+1]*cy+v[h+1]*cz+v[p+1],
+           z=v[j+2]*cx+v[b+2]*cy+v[h+2]*cz+v[p+2];
+     const dx=abs(v[j])*rx+abs(v[b])*ry+abs(v[h])*rz,
+           dy=abs(v[j+1])*rx+abs(v[b+1])*ry+abs(v[h+1])*rz,
+           dz=abs(v[j+2])*rx+abs(v[b+2])*ry+abs(v[h+2])*rz;
      x0=min(x0,x-dx);y0=min(y0,y-dy);z0=min(z0,z-dz);
      x1=max(x1,x+dx);y1=max(y1,y+dy);z1=max(z1,z+dz);
      if(runs){
       a0=min(a0,x-dx);b0=min(b0,y-dy);c0=min(c0,z-dz);
       a1=max(a1,x+dx);b1=max(b1,y+dy);c1=max(c1,z+dz);
-      if((j+16)%(step*16)===0||j+16===v.length){
+      if((j+stride)%(step*stride)===0||j+stride===v.length){
        pack(runs,k,a0,b0,c0,a1,b1,c1);k+=6;
        a0=b0=c0=Infinity;a1=b1=c1=-Infinity
       }
      }
-     if(!walls||v[j+5]<2.7||abs(v[j+1])+abs(v[j+9])+abs(v[j+4])+abs(v[j+6])>1e-6)continue;
-     const wx=v[j]*v[j]+v[j+2]*v[j+2],wz=v[j+8]*v[j+8]+v[j+10]*v[j+10];
+     if(!walls||v[b+1]<2.7||abs(v[j+1])+abs(v[h+1])+abs(v[b])+abs(v[b+2])>1e-6)continue;
+     const wx=v[j]*v[j]+v[j+2]*v[j+2],wz=v[h]*v[h]+v[h+2]*v[h+2];
      if(max(wx,wz)<4.6*4.6||min(wx,wz)<.08*.08)continue;
-     const c=j+(wx>wz?0:8),d=c===j?c+8:c-8;
-     walls.push(x,y,z,v[c]*.487,v[c+2]*.487,v[j+5]*.487,v[d]*.487,v[d+2]*.487)
+     const c=wx>wz?j:h,d=wx>wz?h:j;
+     walls.push(x,y,z,v[c]*.487,v[c+2]*.487,v[b+1]*.487,v[d]*.487,v[d+2]*.487)
     }
    }else if(row.tile){
     // All terrain levels share vertices but have different triangle

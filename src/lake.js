@@ -828,7 +828,7 @@ function* assembleLake(B) {
     for(let i=0;i<8;i++){
       const [a,b,c]=p[i],[d,e,g]=p[(i+1)%8];
       f.face([a,d,e,b],dark,'lawn');
-      f.face([b,e,g,c],i===5?dark:shade,'lawn');
+      f.facets([b,e,g,c],i===5?dark:shade,'lawn');
       f.face([c,g,ridge],i===3||i===4?shade:lit,'lawn');
     }
     snow?.stone(f,x,z,ridge,p,1,2,Math.min(.145,.21*Math.min(rx,rz)));
@@ -851,8 +851,9 @@ function* assembleLake(B) {
       const yaw=Math.atan2(c[2]-a[2],c[0]-a[0])+1.45;
       const A=pair(a,.65,yaw-.49),B0=pair(b,1,yaw-.14),C=pair(c,.55,yaw+.35);
       reedFace(f,[A[0],A[1],B0[1],B0[0]],clr);
-      // Fan from the shoulder so its two vertices also serve the tip.
-      reedFace(f,[C[0],B0[0],B0[1],C[1],d],clr);
+      // At the bend the tip faces away from the lower part of the leaf.
+      reedFace(f,[C[0],B0[0],B0[1],C[1]],clr);
+      reedFace(f,[C[0],C[1],d],clr);
     };
     const stalk=(px,pz,h,sway,lean,bloom)=>{
       const p=t=>[px+sway*(.54*t+.46*t*t),.041+h*t,pz+lean*t*t];
@@ -952,7 +953,7 @@ function* assembleLake(B) {
           const [X,Y,Z]=p(1,0),tilt=.09+.083*sample();
           const tip=(k,d)=>[X+tilt*k+.087*k*k+d,Y+.32*k-.111*k*k-d*.53,Z+.062*k+.61*d];
           const body=i%2?'#e8d2ae':'#ecd4a2';
-          f.face([tip(0,0),tip(.32,-.013),tip(.66,-.009),tip(1,0),tip(.41,.012)],body,'flat');
+          f.facets([tip(.41,.012),tip(0,0),tip(.32,-.013),tip(.66,-.009),tip(1,0)],body,'flat');
           for(let j=0;j<9;j++){
             const t=.081*j,side=j%2?1:-1;
             f.face([tip(t,.0),tip(t+.085,.009*side),tip(t+.334,.046*side*(1-.49*t))],
@@ -986,7 +987,7 @@ function* assembleLake(B) {
           for(let k=0;k<4;k++){
             const b=a+1.57*k,tint=['#fff5dc','#f6dfb6','#e3c592','#ffefc4'][k];
             const r=(.029+.04*sample())*(1-.531*t),length=.104+.104*sample();
-            f.face([p,plume(t+length*.45,.59*r,b-.21),plume(t+length,r,b),
+            f.facets([p,plume(t+length*.45,.59*r,b-.21),plume(t+length,r,b),
               plume(t+.076,.39*r,b+.32)],tint,'flat');
           }
         }
@@ -1156,18 +1157,18 @@ function* assembleLake(B) {
     });
     for(let i=0;i<p.length;i++){
       const [a,b,c,d]=edge[i],[u,v,w,t]=edge[(i+1)%p.length];
-      f.face([a,u,v,b],clay,'lawn');
+      f.facets([a,u,v,b],clay,'lawn');
       const bed=i===4||i===1?'#afa189':stone;
       if((i===5||i===1)&&h>.31&&sin(x*8.81+z+i)>.026){
         // A shallow lamination splits the long faces, tapering at the ends.
         const cut=(a,b,t)=>a.map((u,k)=>u+(b[k]-u)*t);
         const k=.52+.19*cos(z+5.23*x),m=.5+.16*sin(5.13*z);
         const l=cut(b,c,k),r=cut(v,w,m),tip=cut(v,w,m+.112);
-        f.face([b,v,r,l],bed,'lawn');
+        f.facets([b,v,r,l],bed,'lawn');
         f.face([l,r,tip],'#82705a','lawn');
-        f.face([l,tip,w,c],stone,'lawn');
-      }else f.face([b,v,w,c],bed,'lawn');
-      f.face([c,w,t,d],i%3?stone:'#dbcba9','lawn');
+        f.facets([l,tip,w,c],stone,'lawn');
+      }else f.facets([b,v,w,c],bed,'lawn');
+      f.facets([c,w,t,d],i%3?stone:'#dbcba9','lawn');
     }
     f.face(edge.map(q=>q[3]),stone,'lawn');
     if(exposed)snow?.stone(f,x,z,[x,y+h,z],edge,2,3,Math.min(.12,.184*Math.min(rx,rz)));
@@ -1439,7 +1440,10 @@ function* assembleLake(B) {
         for(const [v,h] of [[4.1,.043],[4.307,.043],[5.907,.06],[6.317,.06]]){
           const outer=v===4.1||v===6.317;
           const toe=t=>outer?[along(t),f.g(along(t),v*d)-.048,v*d]:vertex(t,v);
-          f.face([vertex(a,v,h),vertex(b,v,h),toe(b),toe(a)],'#a29e94','stone');
+          // At the end of the ramp both inner edges meet in a single point.
+          const edge=[vertex(a,v,h),vertex(b,v,h)];
+          if(outer||j<9)edge.push(toe(b));
+          f.face([...edge,toe(a)],'#a29e94','stone');
         }
         f.step(along(t),d*5.218,.289,2.197,vertex(t,5.218)[1]+.008);
         for(const u of [4.702,5.102,5.502])f.beam(vertex(a,u,.004),vertex(b,u,.004),.014,.01,'#857467','flat');
@@ -1646,9 +1650,21 @@ function* assembleLake(B) {
             if(h>Math.max(h0,h1)-.226)break;
             const split=j%2?.628:.279;
             for(const [m,l] of [[.004,split-.012],[split+.005,.993]]){
-              const stamp=(t,v)=>[a+(b-a)*t,Math.min(v,h0+(h1-h0)*t-.284),z+k*(.015+.024*((n+j)%3))];
               const stone=['#b9afa3','#adaba1','#a49d93','#ada292','#c1b5a2'][(n+2*j+(l>.8?2:0))%5];
-              f.face([stamp(m+.059,h+.019),stamp(l-.04,h+.011),stamp(l,h+.228),stamp(l-.068,h+.299),stamp(m+.04,h+.317),stamp(m,h+.13)],stone,'lawn');
+              // Clip the top course at the sloping coping. Clamping all
+              // six vertices to the same line left folded or empty stones.
+              const corners=[[m+.059,.019],[l-.04,.011],[l,.228],[l-.068,.299],[m+.04,.317],[m,.13]];
+              const p=[],depth=z+k*(.015+.024*((n+j)%3));
+              for(let i=0;i<corners.length;i++){
+                const [u,y]=corners[i],[v,q]=corners[(i+1)%corners.length];
+                const du=h+y+.284-h0-(h1-h0)*u,dv=h+q+.284-h0-(h1-h0)*v;
+                if(du<=0)p.push([a+(b-a)*u,h+y,depth]);
+                if(du*dv<0){
+                  const t=du/(du-dv);
+                  p.push([a+(b-a)*(u+t*(v-u)),h+y+t*(q-y),depth]);
+                }
+              }
+              if(p.length>=3)f.face(p,stone,'lawn');
             }
           }
           if(n%4===1){
@@ -2551,6 +2567,26 @@ function* assembleLake(B) {
       F.box(-34.6+j*5.754,1.605,4.778,.283,3.32,.39,ivory);
       F.block(-34.6+j*5.754,4.778,.28,.391);
     }
+    // Seen across the boardwalk in the 2026 north-bank still. The top
+    // light breaks at the projecting glass lift. Only the west canopy and
+    // the entrance portal carry that reveal down to the lower floors.
+    const line=(x,y,end,h,z,width=.289)=>{
+      const half=width*.5,dx=x===end?half:0,dy=y===h?half:0;
+      const vertices=[[x-dx,y-dy,z],[end-dx,h-dy,z],[end+dx,h+dy,z],[x+dx,y+dy,z]];
+      polygonFace(vertices.map(p=>F.wp(p)),'#ffba66','trimLight',[[0,0],[1,0],[1,1],[0,1]]);
+    };
+    line(-35.53,15.948,13.621,15.948,.726);
+    line(16.885,15.948,35.53,15.948,.726);
+    line(-32.72,11.569,13.608,11.569,.913,.181);
+    line(-35.24,3.379,-11.061,3.379,5.181);
+    line(-4.599,7.646,7.859,7.646,2.363);
+    line(13.661,16.421,16.841,16.421,3.232);
+    for(const d of sides){
+      const end=35.438*d,x=1.63+5.921*d,u=15.251+1.574*d;
+      line(end,11.801,end,15.81,.748,.215);
+      line(x,.14,x,7.479,2.313,.241);
+      line(u,.112,u,16.266,3.219,.159);
+    }
     F.ground([[-35.7,.1],[34,.1],[34,9],[-35.4,9]],'paving');
     // The first seating tier overhangs the north bank. Match the rear
     // treads to the last riser, clear of both white edges of the curved lane.
@@ -3242,12 +3278,12 @@ function* assembleLake(B) {
             const leaf=(base,u,v,w)=>{
               const mid=[u-.086,v+.03,w*.67],tip=[u,v,w];
               const a=[u-.068,v+.019,w*.34],b=[u-.143,v+.01,w*.83];
-              g.face([mid,base,a,tip],tone,'leaf',green);
-              g.face([mid,tip,b,base],k%2?'#64883e':'#466537','leaf',green);
+              g.facets([mid,base,a,tip],tone,'leaf',green);
+              g.facets([mid,tip,b,base],k%2?'#64883e':'#466537','leaf',green);
             };
             leaf(fork,x+.157,y-.016,.126*s);
             leaf([.33*x,.36*y,.008],x+.118,y*.53,.198*s);
-            g.face([fork,[x-.051,y-.064,s*.113],[x-.094,y-.08,s*.21],
+            g.facets([fork,[x-.051,y-.064,s*.113],[x-.094,y-.08,s*.21],
               [x-.166,y-.115,s*.118]],tone,'leaf',green);
           }
           if(k>1||k&&seed()<.4)continue;
@@ -3518,8 +3554,8 @@ function* assembleLake(B) {
           const tip=[dx+.083*u,y+.115+.057*sin(2.615*a),dz+.067*v];
           const start=[dx-.079*u,y-.082,dz-.081*v];
           const mid=[dx+.037*u,y+.073,dz+.047*v];
-          g.face([mid,start,[dx+.058*v,y+.013,dz-.058*u],tip],palette[(k+j)%5],'leaf');
-          g.face([mid,tip,[dx-.061*v,y+.069,dz+.061*u],start],palette[(k+j+1)%5],'leaf');
+          g.facets([mid,start,[dx+.058*v,y+.013,dz-.058*u],tip],palette[(k+j)%5],'leaf');
+          g.facets([mid,tip,[dx-.061*v,y+.069,dz+.061*u],start],palette[(k+j+1)%5],'leaf');
         }
       }finally{forcedLOD=previous}
     };
@@ -4958,8 +4994,10 @@ function lakesideBuilding(B,info,bb) {
       // Five rows of exterior windows. The tall lab bays cover the two lower
       // storeys visible from the road. Tile and white ribs sit proud of glass.
       const floorY=[0,6.78,10.584,14.39,18.19,h];
-      const shade=side?'#e2e1d8':'#bdbeb5';
-      f.box(0,h*.5,-.127,w+.035,h,.249,shade);
+      // The ground-floor laboratory windows on the promenade have a
+      // charcoal sash set into grey brick, between projecting white piers.
+      const shade=side?'#e2e1d8':west?'#929b9e':'#bdbeb5';
+      f.box(0,h*.5,-.127,w+.035,h,.249,shade,0,west?'brick':'stone');
       f.box(0,.052,.036,w+.05,.525,.098,'#827f75');
       for(let j=0;j<5;j++) {
         const lo=floorY[j],hi=floorY[j+1],hh=hi-lo;
@@ -4970,10 +5008,34 @@ function lakesideBuilding(B,info,bb) {
           const x=spacing*(k+.5)-r;
           if(side&&k!==1)continue;
           const a=spacing*(side?.269:.366);
-          f.box(x,v,.035,2*a+.174,windowH+.14,.154,'#515c61',0,'metal');
-          f.box(x,v,.122,a*2,windowH,.057,(j+k)%6===4?'#657d8c':'#446171',0,'glass');
-          f.box(x,v,.156,.064,windowH,.063,'#9aa7a8',0,'metal');
-          f.box(x,v+windowH*.28,.157,a*2,.075,.065,'#aab1b1',0,'metal');
+          const tone=(j+k)%6===4?'#657d8c':'#446171';
+          if(west){
+            // Recess the pane inside its frame. The closed brick back
+            // and planar glazing save five hidden faces per window.
+            const y=v-windowH*.5,t=v+windowH*.5,frame='#343e46';
+            f.box(x,v,.041,2*a+.184,windowH+.18,.142,frame,0,'metal');
+            f.face([[x-a,y,.118],[x+a,y,.118],[x+a,t,.118],[x-a,t,.118]],tone,'glass');
+            f.box(x,v,.142,.081,windowH,.087,frame,0,'metal');
+            f.box(x,v+windowH*(j?.246:.276),.139,a*2,.088,.071,frame,0,'metal');
+            if(!j){
+              f.box(x,y+.741,.14,2*a,.081,.069,frame,0,'metal');
+              f.box(x,y-.116,.149,2*a+.393,.092,.318,'#bcc1bc');
+              f.face([[x-a,y-.328,.023],[x+a,y-.328,.023],[x+a,y-.167,.023],[x-a,y-.167,.023]],'#798588','brick');
+              // Narrow ventilation joints just beneath the beam.
+              const saved=forcedLOD;
+              forcedLOD=2;
+              for(let m=0;m<3;m++)for(let s=-6;s<=6;s+=2){
+                const u=x+s*.221+(m%2?.091:-.091),z=.009,b=t+.27+m*.159;
+                f.face([[u,b,z],[u+.176,b,z],[u+.176,b+.038,z],[u,b+.038,z]],'#556066','metal');
+              }
+              forcedLOD=saved;
+            }
+          }else{
+            f.box(x,v,.035,2*a+.174,windowH+.14,.154,'#515c61',0,'metal');
+            f.box(x,v,.122,a*2,windowH,.057,tone,0,'glass');
+            f.box(x,v,.156,.064,windowH,.063,'#9aa7a8',0,'metal');
+            f.box(x,v+windowH*.28,.157,a*2,.075,.065,'#aab1b1',0,'metal');
+          }
           if(!side&&j&&i!==10&&(k*7+j)%5===1)cooler(f,x+.472,lo+.172,.32);
         }
       }

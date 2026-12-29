@@ -88,6 +88,7 @@ async function primitives(){
  for(const entry of game.savedMeshes){
   const m=entry.obj,colors=m.geometry.attributes.finish;
   assert.equal(m.count,m.instanceMatrix.count);
+  assert.equal(m.instanceMatrix.itemSize,m.userData.borrowable?16:12);
   assert.equal(m.count,colors.count);
   assert.equal(colors.normalized,true);
   if(m.userData.borrowable){assert.equal(loan.attr,m.instanceMatrix);assert.equal(m.count,600)}
@@ -95,7 +96,12 @@ async function primitives(){
    const rgba=colors.array.subarray(i*4,i*4+4),index=rgba[0]+256*rgba[1];
    assert(!seen.has(index),'Duplicate object '+index);seen.add(index);
    assert.deepEqual(rgba,colours[index]);
-   assert.deepEqual(m.instanceMatrix.array.subarray(i*16,i*16+16),matrices[index])
+   m.getMatrixAt(i,base);
+   assert.deepEqual(Float32Array.from(base.elements),matrices[index]);
+   m.setMatrixAt(i,reference.identity());
+   m.getMatrixAt(i,reference);
+   assert.deepEqual(reference.elements,new T.Matrix4().elements);
+   m.setMatrixAt(i,base)
   }
   m.computeBoundingSphere();
   const ref=m.boundingSphere;

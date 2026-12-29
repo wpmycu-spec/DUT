@@ -1456,13 +1456,16 @@ function* assembleExtra(B){
         face(a,0,h*.5,.038,w,h,field);
         // Four glazed bays and six rows, with the small returning square
         // pattern picked out against the much heavier horizontal members.
-        const W=6.89,H=9.56,cy=9.05,frame='#e7e0d2';
+        const W=6.89,H=9.56,cy=9.05,frame='#e6e8df';
+        const sheets=['#455e6c','#506a77','#4c6170','#435967'];
         a.box(0,cy,.139,W+.38,H+.37,.29,'#786e61');
         for(let j=0;j<4;j++){
           const x=(j-1.5)*W/4;
           for(let k=0;k<6;k++){
             const y=cy+(k-2.5)*H/6;
-            face(a,x,y,.297,W/4-.024,H/6-.026,'#425456','glass');
+            // The continuous stair window has paired lights at each
+            // landing. Keep the colours on the same bay across each pair.
+            face(a,x,y,.297,W/4-.024,H/6-.026,sheets[(Math.min(j,3-j)+Math.floor(k/2))%4],'glass');
             if(j===0||j===3){
               for(const s of S){
                 a.box(x+s*.518,y,.356,.039,1.173,.092,frame,0,'metal');
@@ -1492,8 +1495,11 @@ function* assembleExtra(B){
         a.box(0,16.685,-1.97,15.43,.092,6.46,limestone);
         a.box(0,16.22,.91,14.82,.098,.22,'#ab9781');
         a.box(0,13.99,.818,14.76,.224,.495,ivory);
-        a.sign(0,15.078,.911,4.97,1.34,'校 史 馆','#826a55',null,0,'brush');
-        a.sign(0,15.129,.939,4.97,1.34,'校 史 馆','#f7ebd1',null,0,'brush');
+        a.sign(.031,15.078,.911,4.97,1.34,'校 史 馆','#403f3e',null,0,'brush');
+        a.sign(0,15.129,.939,4.97,1.34,'校 史 馆','#c3cdd1',null,0,'brush');
+        // Shadow line and drip mould above the field of lettering.
+        a.box(0,16.446,.969,15.04,.067,.222,'#95806b');
+        a.box(0,16.475,1.066,15.156,.043,.178,'#d4c6aa');
         for(const s of S) {
           a.box(5.44*s,6.98,-2,3.8,13.98,5.16,tan);
           for(let k=0;k<5;k++){
@@ -1517,12 +1523,15 @@ function* assembleExtra(B){
           for(const s of S){
             const x=u+s*.543;
             a.box(x,1.29,.648,1.058,2.512,.155,timber,0,'wood');
+            face(a,x,.136,.738,.993,.118,'#8f683d','bronze');
             for(const y of [.499,1.217,1.988]){
               face(a,x,y,.741,.84,.586,'#63301d','wood');
               face(a,x,y,.753,.699,.411,'#324549','glass');
+              face(a,x,y+.228,.765,.762,.039,'#4a2a21','wood');
               a.box(x,y-.24,.776,.828,.045,.054,'#ad6543',0,'wood');
             }
             const pull=u+s*.179;
+            face(a,pull,1.277,.787,.087,.754,'#503927','metal');
             a.rod([pull,.976,.867],[pull,1.59,.867],.021,honey);
             for(const y of [.987,1.57])a.box(pull,y,.794,.067,.058,.137,honey,0,'metal');
           }
@@ -1534,10 +1543,18 @@ function* assembleExtra(B){
         a.box(0,3.804,1.16,9.74,.601,2.375,tan);
         a.box(0,4.165,1.197,10.01,.142,2.555,ivory);
         a.box(0,4.298,1.202,10.28,.134,2.744,'#c0ab8c');
+        a.box(0,4.469,2.464,9.621,.087,.155,ivory);
+        a.box(0,3.258,2.413,10.058,.067,.151,'#baa88b');
         for(let j=-2;j<=2;j++){
           const x=j*1.891;
           face(a,x,3.82,2.36,1.76,.496,'#94826d');
-          for(const s of S)a.box(x+s*.454,3.815,2.389,.748,.314,.09,ivory);
+          for(const s of S){
+            // Clipped corners on the ten recessed stone panels.
+            const u=x+s*.454;
+            const plaque=[[-.31,-.159],[.31,-.159],[.377,-.083],[.377,.083],
+              [.31,.159],[-.31,.159],[-.377,.083],[-.377,-.083]];
+            a.face(plaque.map(([x,y])=>[u+x,3.815+y,2.434]),ivory);
+          }
           a.box(x,4.334,2.404,1.716,.154,.35,'#cabcab');
         }
         for(let j=0;j<6;j++){
@@ -1578,6 +1595,22 @@ function* assembleExtra(B){
       f.block(x,3.02,7.53,3.64);
       f.tree(s*9.41,3.21,15.72,'pine');
       f.tree(s*14.95,4.26,12.1,'decid');
+      // Continue the two low limestone wings behind the installations.
+      // The east-west path turns sooner on the south side. End before
+      // that fork, keeping the north-south walk and the tree wells open.
+      const start=13.216,run=s<0?7.186:4.147,n=s<0?6:4;
+      f.block(s*(start+run*.5),4.828,run,.242);
+      for(let j=0;j<n;j++){
+        const u=s*(start+run*(j+.5)/n),w=run/n;
+        const bottom=Math.min(f.g(u-.5*w,4.82),f.g(u+.5*w,4.82))-.085;
+        const top=-.174;
+        plate(f,u,4.828,w-.009,.231,bottom,Math.max(.025,top-bottom),j%3?tan:'#cdb899');
+        f.box(u,top+.045,4.828,w-.005,.095,.297,ivory);
+        face(f,u,top-.052,4.949,w-.012,.027,'#af997a');
+      }
+      const post=s*(start+run-.061),foot=f.g(post,4.83)-.119;
+      plate(f,post,4.828,.38,.364,foot,Math.max(.02,-.038-foot),limestone);
+      f.box(post,.002,4.828,.441,.093,.409,ivory);
       // Two free-standing installations flank the steps, on stone plinths
       // embedded into the cross-slope just short of the north-south path.
       const u=s*8.52,top=Math.max(f.g(u-2.39,5.41),f.g(u+2.39,5.41))+.136;
@@ -1587,14 +1620,17 @@ function* assembleExtra(B){
       t.block(0,0,4.89,.701);
       const blue='#334f5e';
       if(s<0){
-        const bar=(x,y,w,h)=>t.box(x,y,0,w,h,.281,blue,0,'metal');
+        const bar=(x,y,w,h)=>{
+          t.box(x,y,0,w,h,.281,blue,0,'metal');
+          face(t,x,y,.146,w-.016,h-.016,'#ddd6b6','metal')
+        };
         bar(-1.424,.781,.205,1.343);
         for(const y of [.219,1.347])bar(-1.104,y,.76,.217);
         for(const side of S)t.beam([-.801,.783+side*.56,0],[-.542,.783+side*.299,0],.206,.265,blue);
         bar(-.542,.781,.198,.664);
         for(const x of [-.274,.533])bar(x,.898,.198,1.124);
         bar(.134,.219,.618,.218);
-        for(const side of S)t.beam([.134+side*.259,.211,0],[.134+side*.399,.402,0],.189,.256,blue);
+        for(const side of S)t.beam([.134+side*.259,.211,0],[.134+side*.399,.402,0],.189,.256,'#dad6c3');
         bar(1.294,.761,.214,1.303);
         bar(1.294,1.35,1.063,.214);
         t.box(-1.961,.806,0,.644,1.356,.179,'#dadbd1');
@@ -1612,15 +1648,46 @@ function* assembleExtra(B){
         t.sign(-1.241,.713,.181,1.978,.93,'传承',blue,null,0,'kai');
         t.sign(1.413,.972,.181,1.264,.529,'红 色',blue,null,0,'kai');
         t.sign(1.413,.449,.181,1.264,.529,'基 因',blue,null,0,'kai');
-        t.rod([.242,.714,.075],[.242,.714,.192],.612,blue,16);
-        t.rod([.242,.714,.173],[.242,.714,.218],.529,ivory,16);
-        t.sign(.242,.714,.245,.85,.402,'大工',blue,null,0,'kai');
+        // Two enamel rings frame the existing typographic roundel.
+        t.rod([.242,.714,.075],[.242,.714,.192],.612,blue,24);
+        t.rod([.242,.714,.173],[.242,.714,.218],.564,ivory,24);
+        t.rod([.242,.714,.201],[.242,.714,.224],.437,blue,24);
+        t.rod([.242,.714,.216],[.242,.714,.236],.389,ivory,24);
+        t.sign(.242,.782,.246,.622,.303,'大工',blue,null,0,'kai');
+        t.sign(.242,.551,.246,.37,.117,'1949',blue,null,0,'serif');
       }
     }
     f.rod([0,16.61,-.33],[0,21.12,-.33],.049,steel,8,'metal');
     f.face([[0,20.76,-.33],[.776,19.13,-.24],[.576,18.07,-.28],[0,19.44,-.33]],'#7786a3','flat');
     rooftop(194.17,-25.52,roof,.012,8.57,11.41,'#baac93',1.47);
-    B.path([[156,-41.29],[177,-41.37]],4.39,'paving');
+    // The 2026 museum view looks across Mingde Road, not along a
+    // pavement drawn over the east traffic lane. The ends of the crossing
+    // follow the local 8 m carriageway and meet both lowered kerbs.
+    const angle=Math.atan2(.9,94.5),road=B.frame(156.244,-41.253,angle);
+    // The centreline turns at (156.3,-35.4). Intersect its two parallel
+    // offsets so the stone follows the bend rather than cutting across it.
+    const bend=5.853/Math.cos(angle),turn=Math.atan2(4.4,44.1)-angle;
+    const slab=(a,b,c,d,ink)=>road.ground([[a,c],[b,c],[b,d],[a,d]],ink);
+    slab(4,20.8,-2.196,2.196,'paving');
+    slab(-6.81,-4,-1.618,1.618,'pinkwalk');
+    for(let j=0;j<8;j++){
+      const x=(j-3.5)*.96;
+      slab(x-.217,x+.217,-1.998,1.998,'white');
+    }
+    // The last block slopes into the crossing. Follow each end's own
+    // terrain height and leave the centre flush for bikes and walkers.
+    for(const s of S)for(let j=0;j<10;j++){
+      const z=s*(2.21+j*1.48),v=z+s*1.475;
+      const corner=(x,z,h)=>{
+        x+=Math.tan(turn)*Math.max(0,z-bend+x*Math.tan(turn*.5));
+        return [x,road.g(x,z)+h,z];
+      };
+      const a=corner(4,z,j?.112:.012),b=corner(4,v,.112);
+      const c=corner(4.202,v,.112),d=corner(4.202,z,j?.112:.012);
+      road.face([a,b,c,d],j%3?'#d0c9b7':'#c8c4ba');
+      road.face([a,corner(4,z,-.06),corner(4,v,-.06),b],'#a39c8e');
+      road.face([c,corner(4.202,v,-.06),corner(4.202,z,-.06),d],'#b6ad9e');
+    }
     B.path([[177.2,-42],[172.31,-45.21],[172.09,-59.2],[177.27,-65.57],[177.32,-119],[193.24,-122.66]],3.21,'path');
     B.clear(173,-77,19,85);
     for(let i=0;i<6;i++){
@@ -2439,10 +2506,20 @@ function* assembleExtra(B){
     // Project the actual perimeter onto the ridge so the west roof
     // follows both changes in the width of the hall.
     const corners=p.map(([x,z])=>[(x-f.x)*f.c-(z-f.z)*f.s,7.95,(x-f.x)*f.s+(z-f.z)*f.c]);
+    // The end walls are slightly oblique. Both roof slopes must share
+    // the point where each gable meets the ridge, including the short
+    // return halfway along the west side.
+    const ridge=corners.map(a=>[a[0],9.714,-8.864]);
     for(let i=0;i<corners.length;i++){
-      const a=corners[i],b=corners[(i+1)%corners.length];
-      const section=[a,b,[b[0],9.714,-8.864],[a[0],9.714,-8.864]];
-      const end=Math.abs(b[0]-a[0])<1;
+      const j=(i+1)%corners.length,a=corners[i],b=corners[j];
+      if(Math.abs(b[0]-a[0])>=1)continue;
+      const k=(-8.864-a[2])/(b[2]-a[2]);
+      ridge[i]=ridge[j]=[a[0]+(b[0]-a[0])*(k>=0&&k<=1?k:.5),9.714,-8.864];
+    }
+    for(let i=0;i<corners.length;i++){
+      const j=(i+1)%corners.length,a=corners[i],b=corners[j];
+      const end=ridge[i]===ridge[j];
+      const section=end?[a,b,ridge[i]]:[a,b,ridge[j],ridge[i]];
       f.face(section,end?wall:'#858883',end?'stone':'roof');
       if(!end)f.face(section.map(([x,y,z])=>[x,y-.098,z]).reverse(),'#d4d4c9','metal');
       f.beam(a,b,.241,.199,steel);

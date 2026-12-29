@@ -243,7 +243,7 @@ function* libraryCourts(B) {
         for(let j=-6;j<=6;j++) {
           const x=j*.191, y=1.782+.556*Math.cos(.53*j)+.239*Math.cos(.95*j);
           const z=.281+(j+6)%4*.033, top=Math.min(3.036,y+.371), u=x*.38;
-          q.face([xy(u-.036,.955,.29),xy(u+.019,.945,.28),xy(x+.059,top,z),xy(x-.093,top-.111,z-.044)],
+          q.facets([xy(u-.036,.955,.29),xy(u+.019,.945,.28),xy(x+.059,top,z),xy(x-.093,top-.111,z-.044)],
             j%2?'#78a6ab':'#5292ad','metal');
           for(let k=0;k<4;k++) {
             const v=top-k*.246, t=x-.103*k*x, h=.144+.057*Math.cos(j+k);

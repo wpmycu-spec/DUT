@@ -22,7 +22,7 @@ const game=vm.compileFunction(src+`
   const solidMat=new T.MeshBasicMaterial();
   fitStreetGrades();adjustXishanTerrain();adjustWestTerrain();indexCampusRoads();
   buildExtra(B);buildShilin(B);buildQuadrangle(B);genericCampus(B);buildAcademic(B);
-  return {B,world,walker,pressed,passable,floorAt,travelSteps,interacts,forcedLOD};
+  return {B,world,walker,pressed,passable,floorAt,travelSteps,interacts,forcedLOD,groundPaint};
 `,Object.keys(env))(...Object.values(env));
 const {B,world,walker,pressed,passable,floorAt,travelSteps}=game;
 assert.equal(game.forcedLOD,0,'遮挡物影响后续楼群的绘制距离');
@@ -56,6 +56,26 @@ route('停车带外步道',f,[[200.35,0],[200.35,90]]);
 const history=front(1381605738,14,true);
 route('明德路至校史馆',history,[[0,25.4],[0,2.19]],museum);
 route('校史馆前横向步道',history,[[-21,7.93],[21,7.93]]);
+// Check that the museum's approach ends at the actual road edge and
+// that the crossing goes all the way across both lanes, in either direction.
+const mingde=world.roads.find(r=>r.id===33126282);
+const left=mingde.p.at(-3),right=mingde.p.at(-2);
+const tangent=Math.atan2(right[0]-left[0],right[1]-left[1]);
+const cross=B.frame(...left,tangent).frame(0,(-41.253-left[1])/Math.cos(tangent));
+const marking=game.groundPaint.filter(g=>!g.w&&g.p.every(([x,z])=>
+  Math.abs(z-cross.z)<2.56&&x>cross.x-7&&x<cross.x+21.3));
+const toLocal=([x,z])=>[(x-cross.x)*cross.c-(z-cross.z)*cross.s,
+  (x-cross.x)*cross.s+(z-cross.z)*cross.c];
+const stripes=marking.filter(g=>g.type==='white');
+assert.equal(stripes.length,8,'校史馆前缺少过街标线');
+for(const stripe of stripes){
+  const local=stripe.p.map(toLocal);
+  assert(local.every(([x,z])=>Math.abs(x)<mingde.w/2&&Math.abs(Math.abs(z)-2)<.03));
+  assert(Math.abs(local[1][0]-local[0][0])>.39,'过街线过窄');
+}
+const approach=marking.find(g=>g.type==='paving');
+assert(approach&&approach.p.map(toLocal).every(([x])=>x>=mingde.w/2-.005),'铺装盖过明德路车道');
+for(const v of [-1.44,0,1.44])route('明德路双向过街',cross,[[-5.72,v],[13.37,v]]);
 route('海岸实验室正门',front(1381605734,0),[[0,18.54],[0,1.71]]);
 route('海岸实验室后勤入口',front(1381605734,3),[[0,7.21],[0,1.1]]);
 route('海洋工程研究所',front(1381605736,0),[[.326,12.3],[.326,6.947],[0,4.893],[0,1.287]]);

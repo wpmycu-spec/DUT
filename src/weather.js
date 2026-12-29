@@ -5,7 +5,7 @@ const campusWeather=(()=>{
  const weather=uniforms.uWeather.value;
  const colors=new WeakMap(),sky=V3(),moon=V3();
  const dawn=['#4668a0','#ffdaa8','#ffb476','#b7c5ed','#ecbfb1','#c88d76',null,.16,.98];
- const sunset=['#3c508b','#ffd7aa','#ff9854','#a6b4e0','#e7b5a5','#c5816e',null,.27,1];
+ const sunset=['#193971','#ffd2a5','#ff8846','#9bacdc','#d8958c','#ba7362',null,.27,1];
  const blue=['#162e65','#d7a8b4','#fa966b','#96b0de','#919bbe','#796282',null,.68,.63];
  const times=[0,4.7,5.45,6,7.6,10,12.15,14.65,16.65,18,18.62,19.65,24];
  const cues=[daylight[3],daylight[3],blue,dawn,schoolLight[1].sky,daylight[0],schoolLight[2].sky,

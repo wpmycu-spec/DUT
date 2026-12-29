@@ -709,7 +709,13 @@ function* assembleSports(B){
     // below the chin intact when seen from the sides of the square.
     const lift=1.974,patina='#393939',edge='#4d4a45',shade='#282828';
     const v=(x,y,z)=>[x*.001,lift+y*.001,z*.001];
-    const part=(pts,c=patina)=>p.face(pts.map(a=>v(...a)),c,'bronze');
+    const part=(pts,c=patina)=>{
+      // These patches are cut from a frontal outline. Ear clipping
+      // keeps the concave corners of the lapels inside the cast.
+      const contour=pts.map(([x,y])=>new T.Vector2(x,y));
+      for(const tri of T.ShapeUtils.triangulateShape(contour,[]))
+        p.face(tri.map(i=>v(...pts[i])),c,'bronze');
+    };
     const seam=(pts,r,c)=>{for(let i=1;i<pts.length;i++)p.rod(v(...pts[i-1]),v(...pts[i]),r*.001,c,6,'bronze')};
     // Reuse the local terrain batch. Smooth the cast sections, keeping
     // the broad planes of the lapels and the ridges around the eyes sharp.
@@ -729,7 +735,9 @@ function* assembleSports(B){
         const k=(i+1)%n,corners=g=>[g[j][i],g[j][k],g[j+1][k],g[j+1][i]];
         polygonFace(corners(mesh),c,'bronze',null,corners(normals));
       }
-      polygonFace(mesh[mesh.length-1],c,'bronze');
+      const top=mesh[mesh.length-1];
+      const centre=[0,1,2].map(k=>top.reduce((sum,v)=>sum+v[k],0)/n);
+      for(let i=0;i<n;i++)polygonFace([centre,top[i],top[(i+1)%n]],c,'bronze');
     }
     const previous=forcedLOD;
     try{

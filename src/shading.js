@@ -432,6 +432,10 @@ vec3 air(vec3 col,vec3 p){
  float sun=ds*ds;sun=sun*sun*ds;
  float sunset=uEvening*(1.-uNight*.52);
  float haze=1.-exp(-max(0.,r-6.)*(.00112+.00046*smoothstep(70.,670.,r)+.00076*uNight+.00037*uEvening+.00072*sun));
+ // Preserve contrast across sunlit courts while the distant residential
+ // ridges still recede in haze. The effect falls away in rain and dusk.
+ float clearDay=(1.-uWeather.y)*(1.-uNight)*(1.-.73*uEvening);
+ haze*=1.-clearDay*(.168+.127*smoothstep(15.,97.,cameraPosition.y))*(1.-smoothstep(315.,971.,r));
  haze+=uWeather.y*(1.-haze)*smoothstep(6.,350.,r)*.53;
  vec3 clouds=mix(uHaze,uHorizon,.20+.47*sun);
  clouds+=vec3(.061,.007,-.048)*sunset*sun;
@@ -458,7 +462,10 @@ vec3 skyLight(vec3 ray){
  float ds=clamp(dot(uSun,ray),0.,1.);
  // Rayleigh and forward scattering are evaluated in the same view
  // direction for the sky, window reflections and the water fallback.
- float falloff=exp(-u*3.31);
+ // A deeper upper sky over the warm, narrow band seen from the east
+ // lawns at sunset. Apply the same gradient to water and glass.
+ float afterglow=uWeather.w*uEvening*(1.-smoothstep(-.83,-.29,uSun.x));
+ float falloff=exp(-u*(3.31+afterglow*1.97));
  vec3 c=mix(uZenith,uHorizon,falloff);
  if(snowDusk()){
   // Cold upper air above a belt of rose-coloured backscatter. The
@@ -471,9 +478,10 @@ vec3 skyLight(vec3 ray){
   c+=vec3(.347,.324,.163)*pow(ds,21.)+vec3(.26,.202,.173)*pow(ds,126.);
  }else{
   float glow=pow(ds,6.)*.111+pow(ds,34.)*.224+pow(ds,105.)*.249;
-  c+=uDirect*glow*(1.-uNight*.81);
+  c+=uDirect*glow*(1.-uNight*.81)*(1.-.24*afterglow);
   float band=exp(-abs(ray.y-.068)*6.32);
   c+=vec3(.236,.066,-.104)*uEvening*band*pow(ds,2.47);
+  c+=vec3(.23,-.047,-.108)*afterglow*ds*ds*exp(-abs(u-.126)*9.);
   c+=vec3(.097,.092,.073)*(1.-uNight)*u*(1.-u);
  }
  return c;
@@ -591,15 +599,28 @@ void main(){
  }
  if(snowDusk()){
   c=winterClouds(c,ray,ds,y,cut);
- }else if(uLow<.5&&uReflection<.5){
+ }else if(uReflection<.5&&(uLow<.5||uEvening>.35)){
   // Fine wind-sheared strands above the lower deck. A warped projection
   // avoids streaks radiating out from a single point near the horizon.
   vec2 jet=mat2(.935,.356,-.356,.935)*uv*vec2(8.8,29.2)-uTime*vec2(.003,.002);
-  vec2 bend=texture2D(uGrain,(jet*vec2(.28,.18)+41.3)*.001953125).gb-.5;
-  jet+=bend*vec2(.86,3.067);
-  float cirrus=.52*no(jet)+.305*no(jet*2.24+15.74)+.175*no(jet*5.31-3.1);
+  float cirrus;
+  if(uLow>.5){
+   // Reuse the lower cloud displacement for the low-cost sunset.
+   jet+=shear*vec2(.62,1.88);
+   cirrus=.68*no(jet)+.32*no(jet*2.24+15.74);
+  }else{
+   vec2 bend=texture2D(uGrain,(jet*vec2(.28,.18)+41.3)*.001953125).gb-.5;
+   jet+=bend*vec2(.86,3.067);
+   cirrus=.52*no(jet)+.305*no(jet*2.24+15.74)+.175*no(jet*5.31-3.1);
+  }
   vec3 haze=mix(uHorizon,vec3(1.),.62*(1.-uNight));
-  c=mix(c,haze,smoothstep(.455,.789,cirrus)*(.171-.079*uNight)*smoothstep(.076,.411,y)*(1.-cut));
+  float amber=uEvening*(1.-uNight)*(1.-uWeather.y);
+  float belt=smoothstep(.038,.129,y)*(1.-smoothstep(.264,.69,y));
+  float scatter=amber*belt*(.18+.82*ds*ds*ds);
+  vec3 blush=mix(vec3(.635,.414,.519),vec3(1.17,.554,.281),ds*ds);
+  float veil=(.171-.079*uNight)*smoothstep(.076,.411,y)+.76*scatter;
+  if(uLow>.5)veil*=smoothstep(.35,.71,uEvening);
+  c=mix(c,mix(haze,blush,amber),smoothstep(.423,.752,cirrus)*veil*(1.-cut));
  }
  c=rollWhite(c);
  float radius=length(ray-uSun);
@@ -666,7 +687,9 @@ void main(){
  }
  #endif
  norm=m*(norm/max(vec3(.000001),vec3(dot(m[0],m[0]),dot(m[1],m[1]),dot(m[2],m[2]))));
- p=instanceMatrix*p;
+ // An affine position always has w=1, including the three-component
+ // columns used for the fixed geometry. Do not propagate a padded w.
+ p=vec4((instanceMatrix*p).xyz,1.);
  if(abs(finish.a*255.-5.)<.5){
   vec2 cell=floor(vec2(dot(instanceMatrix[3].xz,vec2(.31,.29)),instanceMatrix[3].y*.26));
   vec3 a=fract(vec3(cell.xyx)*vec3(.1031,.11369,.13787));a+=dot(a,a.yzx+19.19);vPane=fract((a.x+a.y)*a.z);
@@ -737,6 +760,9 @@ void main(){
  vec3 n=normalize(vN);if(!gl_FrontFacing)n=-n;
  vec3 p=vP, rd=normalize(p-cameraPosition);float ds=length(p-cameraPosition);
  float m=floor(vC.a*255.+.5);vec3 c=vC.rgb;
+ // Glazed spandrels use the same weather and shadow path as windows.
+ // glassTone reads the unmodified finish to suppress a room behind them.
+ if(m==40.)m=5.;
  float st=hash12(floor(vec2(p.x*.28+p.z*.27+.52,p.y*.249+.18)));
  vec2 uv=(abs(n.y)>.55)?p.xz:vec2(abs(n.x)>.62?p.z:p.x,p.y);
  vec3 granules=texture2D(uGrain,uv*.116).rgb-.5;
@@ -745,6 +771,18 @@ void main(){
  float ao=1.,glass=0.,glint=0.,emission=0.,rebound=0.;
  #ifndef PLANT_BATCH
  #ifndef PRIMITIVE
+ if(m==41.){
+  // A thin warm strip in a pale metal channel. Integrate the filament
+  // across its footprint so the reflected roofline survives mip scale.
+  float pitch=max(.01,fwidth(vUV.y)),r=abs(vUV.y-.5);
+  float strip=clamp((.5*(.34+pitch)-r)/pitch,0.,min(1.,.34/pitch));
+  float halo=(1.-smoothstep(.06,.52,r))*.32;
+  vec3 rail=illuminate(vec3(.764,.767,.752),n,p,directShadow(p,n),.931);
+  float level=smoothstep(.097,.527,uNight)*(.69+.31*smoothstep(.004,.512,uNight));
+  vec3 hot=c*vec3(1.35,1.24,1.13)*(strip+halo);
+  gl_FragColor=vec4(air(rail*(1.-.52*strip*level)+hot*level,p),1.);
+  return;
+ }
  // Only polygon batches carry tunnel coordinates or facade grids.
  if(m==39.){
   // Each stone around the gate windows carries its own grid coordinates.
@@ -1477,6 +1515,34 @@ function fullBoxDepth(full){
 // Primitive batches contain only affine transforms. Work directly on their
 // packed columns and skip already enclosed spheres before the union step.
 // This preserves Three's insertion order, safe outer radius and LOD distances.
+// Three r160 binds a mat4 as four consecutive attributes. With a 12-float
+// buffer each column receives xyz exactly (no half precision or rounding).
+// WebGL fills the fourth component with 1, so both the colour and depth
+// passes must explicitly restore the affine bottom row. Keep full matrices
+// if changing the bundled engine ever alters the binding or depth path.
+const affineDepth=T.ShaderChunk.project_vertex.replace(
+ 'mvPosition = instanceMatrix * mvPosition;',
+ 'mvPosition = vec4( (instanceMatrix * mvPosition).xyz, 1.0 );');
+const compactTransforms=T.REVISION==='160'&&affineDepth!==T.ShaderChunk.project_vertex&&
+ T.ShaderLib.depth.vertexShader.includes('#include <project_vertex>');
+function readAffine(i,m){
+ const a=this.instanceMatrix.array,k=i*12;
+ m.set(a[k],a[k+3],a[k+6],a[k+9],a[k+1],a[k+4],a[k+7],a[k+10],
+       a[k+2],a[k+5],a[k+8],a[k+11],0,0,0,1);
+}
+function writeAffine(i,m){
+ const a=this.instanceMatrix.array,t=m.elements;
+ for(let k=i*12,j=0;j<16;j+=4,k+=3){a[k]=t[j];a[k+1]=t[j+1];a[k+2]=t[j+2]}
+}
+function packPlacement(mesh){
+ if(!compactTransforms||mesh.userData.borrowable||mesh.instanceMatrix.itemSize!==16)return;
+ const a=mesh.instanceMatrix.array,out=new Float32Array(mesh.count*12);
+ for(let j=0,k=0;j<a.length;j+=4,k+=3){
+  out[k]=a[j];out[k+1]=a[j+1];out[k+2]=a[j+2]
+ }
+ mesh.instanceMatrix=new T.InstancedBufferAttribute(out,12);
+ mesh.getMatrixAt=readAffine;mesh.setMatrixAt=writeAffine
+}
 function batchSphere(mesh){
  const source=mesh.geometry.boundingSphere,center=source.center;
  const a=mesh.instanceMatrix.array,target=new T.Sphere(),one=new T.Sphere();
@@ -1554,6 +1620,7 @@ async function commitGeometry(checkpoint){
    if((o.kind[0]==='o'||o.kind==='dut-plant-shrub')&&typeof hedgeTips!=='undefined')hedgeTips.record(mesh);
    batchSphere(mesh);
    staticItem(mesh,o.lod);
+   packPlacement(mesh);
    savedMeshes[savedMeshes.length-1].rounded=roundedDetail(o,g)
   }
   o.transforms=o.finishes=null;
@@ -1701,10 +1768,11 @@ function litBays(positions,sizes,colours){
  for(const {obj} of savedMeshes){
   if(!obj.isInstancedMesh||obj.material!==viewBoxMaterial)continue;
   const finish=obj.geometry.attributes.finish.array,t=obj.instanceMatrix.array;
+  const stride=obj.instanceMatrix.itemSize,sy=stride/4,sz=2*sy,origin=3*sy;
   for(let i=0;i<obj.count;i++){
    if(finish[i*4+3]!==5)continue;
-   const j=i*16,x=t[j+12],y=t[j+13],z=t[j+14],h=t[j+5];
-   if(x>1100||h<1.05||h>4.1||t[j+8]**2+t[j+10]**2>.079)continue;
+   const j=i*stride,k=j+origin,x=t[k],y=t[k+1],z=t[k+2],h=t[j+sy+1];
+   if(x>1100||h<1.05||h>4.1||t[j+sz]**2+t[j+sz+2]**2>.079)continue;
    const w=hypot(t[j],t[j+2]);
    if(w<.72||w>4.76)continue;
    const cell=floor(x*.31+z*.29),storey=floor(y*.26);
@@ -1817,6 +1885,7 @@ async function drawSigns(checkpoint){
   const vertical=h>w*1.5&&Array.from(text).length>1;
   let oh=round(clamp(h*108,36,178)),ow=round(clamp(oh*w/h,42,1160));
   if(h>w*1.5){oh=round(clamp(text.length*54,60,644));ow=round(clamp(oh*w/h,45,147))}
+  if(style==='dut')ow=oh=180;
   const k=[text,style,ow,oh,vertical].join('\0');
   let slot=unique.get(k);
   if(!slot){slot={text,style,ow,oh,vertical,copies:[]};unique.set(k,slot)}
@@ -1875,7 +1944,11 @@ async function drawSigns(checkpoint){
   let fs=round(min(vertical?w*.89:h*.86,vertical?h*.92/chars.length:w*.98/(chars.length*.97)));
   fs=max(6,fs);
   ctx.font=(style==='brush'?'normal ':'bold ')+fs+'px '+(fonts[style]||fonts.sans);
-  if(vertical){for(let i=0;i<chars.length;i++)ctx.fillText(chars[i],0,(i-(chars.length-1)/2)*h/chars.length)}
+  if(style==='dut'&&typeof DUT_SEAL==='string'&&typeof Path2D!=='undefined'){
+   ctx.scale(w/187.02,h/187.02);ctx.translate(-105.795,-102.166);
+   ctx.fill(new Path2D(DUT_SEAL))
+  }else if(style==='magnolia')magnoliaMask(ctx,w,h,text==='玉兰花枝');
+  else if(vertical){for(let i=0;i<chars.length;i++)ctx.fillText(chars[i],0,(i-(chars.length-1)/2)*h/chars.length)}
   else if(w>h*chars.length*.91&&chars.length>1&&/[\u4e00-\u9fff]/.test(text)){
    let gap=(w-fs*.96)/(chars.length-1);
    for(let i=0;i<chars.length;i++)ctx.fillText(chars[i],(i-(chars.length-1)/2)*gap,h*.025)
@@ -1946,6 +2019,9 @@ let lastShadowFrame=-1;
 const sunCam=new T.OrthographicCamera(-115,115,115,-115,1,550);
 sunCam.layers.set(2);
 const shadowMat=new T.MeshDepthMaterial({side:T.DoubleSide,depthPacking:T.BasicDepthPacking,colorWrite:false});
+if(compactTransforms)shadowMat.onBeforeCompile=shader=>{
+ shader.vertexShader=shader.vertexShader.replace('#include <project_vertex>',affineDepth)
+};
 // Both passes only write depth. Three r160 accepts zero colour outputs on
 // its multiple render target, but may set up draw buffers again on rebind.
 function bindShadowTarget(target){

@@ -983,6 +983,14 @@ function* assembleShuyang(B){
     spur.face([tip(u,z),tip(u+.434,z),tip(u+.434,z+.154),tip(u,z+.154)],white,'flat');
   }
   spur.face([tip(-3.494,-6.915),tip(-3.494,-1.661),tip(-3.379,-1.661),tip(-3.379,-6.915)],white,'flat');
+  // Both arms of the fork are visible in the worn white arrow before
+  // the yield triangle in the walking footage. Leave the zebra clear.
+  const stroke=p=>spur.face(p.map(([x,z])=>tip(x-1.823,z-7.84)),'#d8d7ce','flat');
+  stroke([[-.114,-1.412],[-.114,.074],[.114,.074],[.114,-1.412]]);
+  for(const s of both){
+    stroke([[0,.074],[0,.304],[s*.573,.304],[s*.573,.074]]);
+    stroke([[s*.573,-.117],[s*1.274,.19],[s*.573,.486]]);
+  }
   snow?.bank(spur,-4.122,-3.302,3.141,.563,.21,HALF);
 
   // The two survey grids differ by a fraction of a degree. Carry the
@@ -1014,5 +1022,27 @@ function* assembleShuyang(B){
     gate.beam([x+.006,-.037,-5.754],[x+10.104/9-.006,-.037,-5.754],
       .169,.106,j%2?'#a49d93':'#a8a196','granite');
   }
+  // Two small iron lids sit just beyond the north booth (walk 00:11).
+  // The narrow teeth and lifting slots are visible from the accessible
+  // landing. Follow the local crossfall without adding a walking lip.
+  const previous=forcedLOD;
+  try{
+    forcedLOD=2;
+    for(const [u,v,r] of [[-3.811,-7.241,.398],[-2.724,-11.146,.348]]){
+      const q=gate.frame(u,v,.286),p=(x,z,h)=>[r*x,q.g(r*x,r*z)+h,r*z];
+      const ring=(j,k,h)=>p(k*Math.sin(j*TAU/24),k*Math.cos(j*TAU/24),h);
+      for(const [k,h,col] of [[1,.012,'#494b4a'],[.939,.015,'#91847a'],[.812,.018,'#49484a'],[.744,.021,'#766c64']]){
+        q.face(Array.from({length:24},(_,j)=>ring(j,k,h)),col,'metal');
+      }
+      for(let j=0;j<24;j++){
+        q.face([ring(j,.857,.017),ring(j+.383,.857,.017),
+          ring(j+.383,.933,.017),ring(j,.933,.017)],'#535658','flat');
+      }
+      for(const s of both){
+        const a=.516*s;
+        q.face([p(a-.046,-.129,.024),p(a-.046,.129,.024),p(a+.046,.129,.024),p(a+.046,-.129,.024)],black,'flat');
+      }
+    }
+  }finally{forcedLOD=previous}
   snow?.finish();
 }

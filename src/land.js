@@ -759,16 +759,29 @@ function makeGroundMaterial(winter){
     courtTile=true;
     tiles=court*(12./6.39)+.5;
     joint=vec2(.014);
-    shade=.096;
-    if(granite>.54){
-     vec2 cut=abs(mod(court+3.195,6.39)-3.195);
-     if(abs(court.y)>12.77&&abs(court.y)<15.83){
+    shade=.115;depth=.297;
+    // The raster plan loses the narrow courses beyond the 96 m detail
+    // tile. Reconstruct the 10 by 4 grid from the actual stone widths in
+    // maincourt.js. Filter each axis independently even above the court.
+    vec2 cut=abs(mod(court+3.195,6.39)-3.195);
+    vec2 aa=clamp(.52*fwidth(court),vec2(.004),vec2(.39));
+    float diagonal=abs(abs(court.y)-14.3005);
+    if(abs(court.x)<32.43&&court.y> -25.929&&court.y<19.54){
+     vec2 band=1.-smoothstep(vec2(.4305,.369)-aa,vec2(.4305,.369)+aa,cut);
+     float border=1.-smoothstep(1.5205-aa.y,1.5205+aa.y,diagonal);
+     float graniteBand=max(max(band.x,band.y),border);
+     float frame=1.-smoothstep(.076,.135,min(abs(cut.x-.346),abs(cut.y-.296)));
+     vec3 rose=mix(vec3(.733,.556,.442),vec3(.652,.471,.369),frame*.49);
+     base=mix(vec3(.754,.738,.689),rose,graniteBand);
+     vec2 inset=1.-smoothstep(vec2(.244)-aa,vec2(.244)+aa,cut);
+     base=mix(base,vec3(.845,.793,.681),inset.x*inset.y);
+     // Keep separated slab joints in the aerial view. At grazing angles
+     // the unresolved courses fade into a single continuous strip.
+     pattern=max(pattern,1.-smoothstep(.08,.32,length(aa)));
+     if(diagonal<1.5205){
       tiles=mat2(1.,-1.,1.,1.)*court*(8./6.39);
       joint=vec2(.019);
      }
-     float broad=1.-smoothstep(.248,.32,cut.x);
-     base=mix(base,vec3(.761,.563,.497),.36+.46*broad);
-     base=mix(base,vec3(.82,.772,.68),1.-smoothstep(.22,.28,max(cut.x,cut.y)));
     }
    }else if(g.x< -342.&&abs(g.y+100.)<62.8&&paver>.05&&abs(dot(g+vec2(359.161773,100.),vec2(.993974,-.10962)))<5.66){
     // Ginkgo avenue. Align the paving joints with the kerb and the red
@@ -933,21 +946,36 @@ function makeGroundMaterial(winter){
    }
   }
   if(uSeason>1.5&&uSeason<2.5){
-   // In seventhWalk the kerbs are 2.775 m from the centreline. Keep a
-   // swept centre, with windrows collecting along the kerbs and tree pits.
+   // The unswept autumn walk at No. 7 fills with yellow fans between
+   // the two kerbs. The paved footways and the open ends stay sparser.
    vec2 lane=g+vec2(359.161773,100.);
    float across=abs(dot(lane,vec2(.993974,-.10962)));
    float along=dot(lane,vec2(.10962,.993974));
    float alley=(1.-smoothstep(3.98,5.98,across))*(1.-smoothstep(54.,63.,abs(along)));
    float gust=.53*f+.89*f2+.44*soilPatch;
-   float curb=1.-smoothstep(.051,max(.11,.341+.23*gust),abs(across-2.721));
-   // There is a break in the kerb at the crosswalk between the halls.
-   curb*=smoothstep(2.984,3.321,abs(along-.053));
-   float verge=smoothstep(1.27,2.78,across);
-   float row=alley*clamp(.081+.23*verge+.82*curb+(.176+.41*verge)*gust,.014,1.);
-   if(row>.0){
+   float row=.0;
+   if(alley>.0){
+    float curb=1.-smoothstep(.051,max(.11,.341+.23*gust),abs(across-2.721));
+    // There is a break in the kerb at the crosswalk between the halls.
+    curb*=smoothstep(2.984,3.321,abs(along-.053));
+    float verge=smoothstep(1.27,2.78,across);
+    float peak=smoothstep(1.5,1.9,uSeason)*(1.-smoothstep(2.2,2.5,uSeason));
+    float carpet=peak*(1.-smoothstep(2.642,2.77,across));
+    float worn=(1.-smoothstep(.66,3.81,abs(along)))*.19;
+    float drift=.081+.23*verge+.82*curb+(.176+.41*verge)*gust;
+    // Keep patches of deeper and thinner litter visible when the fan
+    // shapes themselves have already disappeared into the mip chain.
+    float patches=no(g*vec2(1.631,1.258)+.37*grit.xy)-.5;
+    row=alley*clamp(mix(drift,.841+.132*verge+.156*curb+.373*gust+.279*patches-worn,carpet),.014,1.);
     float scatter=uLow>.5?.55+.6*speckle+.34*grit.x:.45;
-    base=mix(base,vec3(.879,.604,.136),row*row*clamp(scatter+.14*f2,.0,.9));
+    float cover=mix(row*row*clamp(scatter+.14*f2,.0,.9),
+                    row*clamp(.867+.417*speckle+.26*grit.x+.251*f2,.36,1.),carpet);
+    vec3 gold=vec3(.879,.604,.136)+carpet*(vec3(.052,.077,.049)+vec3(.18,.26,.143)*grit.g+.119*gust);
+    base=mix(base,gold,cover);
+    if(uLow>.5&&uReflection<.5&&carpet>.01&&d<17.){
+     vec3 fans=rainOfGold(base,g*.452,row,smoothstep(3.,14.,d),.56+soilPatch);
+     base=mix(base,fans,carpet*(1.-smoothstep(10.,17.,d)));
+    }
    }
    if(d<24.&&uLow<.5&&uReflection<.5){
     // G of the existing skyline stores the height of tree crowns. A
@@ -1233,9 +1261,9 @@ const lawnGL=`
 // receives the same clumps, even when it leaves and re-enters the grid.
 let meadow;
 function meadowSheet(){
- // Six strips share the original 768 x 192 allocation. The outer margins
- // are transparent so neighbouring tufts do not bleed across the mip chain.
- const width=128,height=192,canvas=makeCanvas(width*6,height);
+ // Transparent margins prevent neighbouring tufts bleeding across mips.
+ // A seventh strip adds seed heads without another draw or sampler.
+ const width=128,height=192,canvas=makeCanvas(width*7,height);
  const g=canvas.getContext('2d',{willReadFrequently:true}),rand=randomSeed(80313);
  const leafInk=v=>'rgb('+v+','+v+','+v+')';
  for(let k=0;k<6;k++){
@@ -1283,6 +1311,36 @@ function meadowSheet(){
   }
   g.restore()
  }
+ // Fine pappus filaments gather into a pale rim at eye level. In the
+ // distance the normal mip chain integrates them into the grass.
+ g.save();g.translate(width*6,0);
+ for(let j=0;j<18;j++){
+  const x=37+rand()*57;
+  g.strokeStyle=leafInk(round(79+rand()*109));g.lineWidth=1+rand()*3;
+  g.beginPath();g.moveTo(x,191);g.quadraticCurveTo(x,155,x+rand()*33-16,87+rand()*72);g.stroke()
+ }
+ for(const [x,y,size] of [[28,77,11],[83,36,15.6]]){
+  g.beginPath();g.moveTo(57,192);g.quadraticCurveTo(x-8,120,x,y);
+  g.lineWidth=3.15;g.strokeStyle=leafInk(211);g.stroke();
+  g.save();g.translate(x,y);g.scale(size,size*1.43);
+  const glow=g.createRadialGradient(0,0,.05,0,0,1.08);
+  // The blue channel encodes transmission on the seed head. Keep a
+  // visible brown receptacle, sparse middle and translucent halo.
+  glow.addColorStop(0,'#e04d1aff');glow.addColorStop(.32,'#ef535fab');
+  glow.addColorStop(.56,'#ff36814a');glow.addColorStop(.81,'#ff2adf9a');
+  glow.addColorStop(1,'#ff42ff00');
+  g.fillStyle=glow;g.fillRect(-1.1,-1.1,2.2,2.2);
+  for(let j=0;j<54;j++){
+   const a=j*2.4,r=.63+.398*rand(),u=cos(a)*r,v=sin(a)*r;
+   g.strokeStyle=j%3?'#ff2bd5b8':'#ff31a379';g.lineWidth=.031;
+   g.beginPath();g.moveTo(u*.25,v*.25);g.lineTo(u,v);g.stroke();
+   g.strokeStyle='#ff24ffef';g.lineWidth=.053;
+   g.beginPath();g.moveTo(u*1.07-v*.093,v*1.07+u*.093);g.lineTo(u,v);
+   g.lineTo(u*1.092+v*.079,v*1.092-u*.079);g.stroke();
+  }
+  g.restore()
+ }
+ g.restore();
  return canvasTex(canvas,false,1)
 }
 function createMeadow(){
@@ -1311,10 +1369,12 @@ function createMeadow(){
  `+lawnGL+`
  void main(){
   vec3 root=clump.xyz;
-  float seed=clump.w;
+  float seed=fract(clump.w);
+  bool library=clump.w>1.;
   vec3 offset=root-cameraPosition;
   float d=length(offset);
-  float fade=1.-smoothstep(uGrassRange*.67,uGrassRange,d);
+  float reach=clump.w>3.?uGrassRange*1.61:uGrassRange;
+  float fade=1.-smoothstep(reach*.67,reach,d);
   // Avoid looking up the plan and turf under clumps behind the viewer.
   vec3 back=vec3(viewMatrix[0].z,viewMatrix[1].z,viewMatrix[2].z);
   if(fade<.015||dot(back,offset)>.46){gl_Position=vec4(2.,2.,2.,1.);return;}
@@ -1343,7 +1403,9 @@ function createMeadow(){
   bool mown=deckLawn(g,across);
   if(!mown&&uSeason<1.5&&fract(seed*29.37)<.006+bloom*(uSeason<.5?.086:.038))
    k=seed>.716?5.:4.;
+  if(library&&uSeason<1.5&&fract(seed*31.61)<.124+bloom*.346+(clump.w>3.?.37:0.))k=6.;
   float height=(.115+.068*fract(seed*6.67)+.022*sin(root.x*.93+root.z*.468))*(k>=4.?1.31:1.);
+  if(k>5.5)height=.196+.141*fract(seed*31.8);
   if(mown)height*=.49;
   bool winter=uSeason>2.5;
   if(winter){
@@ -1358,7 +1420,7 @@ function createMeadow(){
   vec3 p=root+axis*position.x*trim;
   p.y+=position.y*height*fade*(1.-.54*thinned)-(winter?.049:.017);
   p.xz+=vec2(.028,.015)*fade*(sin(phase)*.43+sin(phase*.67+seed)*.41)*position.y*(winter?.24:1.);
-  coord=vec2((k+position.x+.5)/6.,position.y);
+  coord=vec2((k+position.x+.5)/7.,position.y);
   float strength=(.804+.476*position.y)*(.951+.101*seed);
   // Match ground contact through the edge fade of the local plan.
   float fine=1.-smoothstep(.335,.475,max(abs(local.x),abs(local.y)));
@@ -1388,6 +1450,11 @@ function createMeadow(){
   hue+=vec3(.067,.028,.008)*coord.y;
   float flower=smoothstep(.175,.668,leaf.r-leaf.g);
   hue=mix(hue,leaf.b>.26?vec3(.949,.924,.823):vec3(.978,.754,.098),flower);
+  bool seedHead=coord.x>6./7.;
+  if(seedHead){
+   vec3 fluff=mix(vec3(.482,.313,.126),vec3(.972,.954,.875),smoothstep(.09,.87,leaf.b));
+   hue=mix(hue,fluff,flower);
+  }
   vec3 n=groundNormal;
   float sh=directShadow(worldPos,n);
   float ao=texture2D(uAO,mapUV(g)).r;
@@ -1395,40 +1462,60 @@ function createMeadow(){
   hue=mix(vec3(.352,.311,.157),hue,.23+.77*growth);
   coverage*=.54+.46*growth;
   vec3 o=illuminate(hue,n,worldPos,sh,ao*.96)+hue*pavementLight(worldPos,0.);
+  if(seedHead){
+   float back=max(0.,dot(normalize(worldPos-cameraPosition),uSun));
+   o+=vec3(1.,.838,.623)*(.08+.41*back*back)*flower*leaf.b*(1.-uNight)*(1.-uWeather.y);
+  }
   gl_FragColor=vec4(air(o*bladeTint.a,worldPos),coverage);
  }`,{alphaToCoverage:soft,defines:soft?{SOFT_GRASS:1}:{}});
  const mesh=new T.Mesh(geo,mat);mesh.frustumCulled=false;
  mesh.visible=false;mesh.name='草地与白车轴草';scene.add(mesh);
  return {mesh,geo,clumps,axes,x:1e4,z:1e4,r:0}
 }
+// Lingxi's east lawns share the library's rotated frame. reserved keeps
+// trees out of the vista, but should not suppress grass on the four beds.
+function lingxiLawn(x,z){
+ if(x< -862||x> -755||z< -470||z> -417)return false;
+ const dx=x+925,dz=z+470;
+ const across=.223882*dx-.974616*dz,along=.974616*dx+.223882*dz;
+ return abs(across)<14.11&&along>69.64&&along<169.52
+}
 function plantMeadow(data,cx,cz,radius){
  const winter=season===3;
- data.x=cx;data.z=cz;data.r=radius;data.winter=winter;
+ data.x=cx;data.z=cz;data.r=radius;data.season=season;
  const a=data.clumps.array,b=data.axes.array,r=radius+3;
+ // Continue a single root per metre into the next bed. Even in the
+ // largest circle this is under 14,300 tufts in the 16,641-slot buffer.
+ const east=season<2&&cx>-910&&cx<-710&&cz>-516&&cz<-369;
+ const reach=east?Math.ceil(radius*1.61)+3:r;
  let count=0;
- for(let i=cx-r;i<=cx+r;i++)for(let j=cz-r;j<=cz+r;j++){
-  if((i-cx)**2+(j-cz)**2>r*r||!isGrass(i+.5,j+.5))continue;
+ for(let i=cx-reach;i<=cx+reach;i++)for(let j=cz-reach;j<=cz+reach;j++){
+  const d2=(i-cx)**2+(j-cz)**2,outer=d2>r*r;
+  if(d2>reach*reach||outer&&!lingxiLawn(i+.5,j+.5)||!isGrass(i+.5,j+.5))continue;
   const ix=i+.5,iz=j+.5;
   if(overlaps(waters,ix,iz,.44)||overlaps(walkable,ix,iz,.22))continue;
   // Lakeside clearance keeps tree trunks off the sight line. Low clover
   // can still grow on the grass strip between the red walk and the water.
   const waterfront=i>-522&&i<-235&&j>-458&&j<-197&&overlaps(waters,ix,iz,9);
-  if(overlaps(waterfront?solids:reserved,ix,iz,.12))continue;
+  const library=lingxiLawn(ix,iz);
+  if(overlaps(waterfront||library?solids:reserved,ix,iz,.12))continue;
   let bits=Math.imul(i+4507,0x9e3779b9)^Math.imul(j-517,0x7f4a7c15);
-  for(let k=0;k<9;k++){
+  for(let k=0;k<(outer?1:9);k++){
    bits=Math.imul(bits^(bits>>>16),0x45d9f3b)+612737;
    // Keep the same roots across seasons. Reject buried clumps before
    // sampling three terrain heights or uploading instance attributes.
    if(winter&&((bits^(bits>>>13))&31)>2)continue;
    const x=i+(k%3+(bits&255)/256)/3,z=j+(floor(k/3)+((bits>>>8)&255)/256)/3;
-   const angle=(bits>>>16)*.00009587;
+   const angle=library?1.777+((bits>>>16)-32768)*.000031:(bits>>>16)*.00009587;
    const seed=((bits>>>5)&32767)/32768;
+   // The first clump is retained through the outer distance fade.
+   if(library&&k&&((bits>>>27)&3)!==0)continue;
    const w=.278+seed*.127,dx=cos(angle)*w,dz=sin(angle)*w;
    const c=terrain(x,z),l0=terrain(x-.5*dx,z-.5*dz),l1=terrain(x+.5*dx,z+.5*dz);
    // Keep both ends and the centre buried where two terrain triangles meet.
    const mid=.5*(l0+l1),y=min(mid,c-.2*(mid-c)),slope=l1-l0;
    const v=count*4,l=count*3;
-   a[v]=x;a[v+1]=y;a[v+2]=z;a[v+3]=seed;
+   a[v]=x;a[v+1]=y;a[v+2]=z;a[v+3]=library?seed+(!k&&east?4:2):seed;
    b[l]=dx;b[l+1]=slope;b[l+2]=dz;count++
   }
  }
@@ -1444,7 +1531,7 @@ function updateMeadow(p){
  if(!enabled)return;
  const data=meadow||(meadow=createMeadow()),winter=season===3;
  const r=winter?(quality===2?12:8):(quality===2?18:12);
- if(winter!==data.winter||r!==data.r||abs(data.x-p.x)>1.8||abs(data.z-p.z)>1.8){
+ if(season!==data.season||r!==data.r||abs(data.x-p.x)>1.8||abs(data.z-p.z)>1.8){
   setU('uGrassRange',r);
   plantMeadow(data,round(p.x/3)*3,round(p.z/3)*3,r)
  }

@@ -110,7 +110,7 @@ function settingsPage(){
  }else if(tab==='visual'){
   html+=`<div class="chapter spread"><h3>渲染与流畅度</h3>${btn('resetPrefs','恢复画面默认值','restart','hollow small','visual')}</div>
    <div class="tile"><div class="spread wrap"><h4>画质上限</h4><div class="chips">${['轻量','均衡','精细'].map((n,i)=>btn('quality',n,'',i===p.quality?'chosen':'',i)).join('')}</div></div>
-   <p>轻量档保留路面、桥栏和建筑轮廓，缩短远景细节距离，水面改用天空反射。</p>
+   <p>轻量档缩短远景细节距离。开启倒影后，凌水湖会显示简化的岸线、彩虹桥和湖心亭倒影。</p>
    <div class="spread wrap"><span>轻量 · 30 FPS · 78%</span>${btn('energySaver','一键省电','leaf','minor small')}</div>
    <p>关闭实时阴影、水面倒影和近处草丛，背景学生减半。可在上方恢复画面默认值。</p>
    ${switchRow('autoQuality','自动调节画质','持续掉帧时降低分辨率和远景精度，流畅后逐级恢复。')}

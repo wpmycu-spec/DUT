@@ -32,9 +32,9 @@ https://github.com/ruihong1109-ctrl/DUT-Modeling
 https://huggingface.co/hexgrad/Kokoro-82M-v1.1-zh
 https://github.com/k2-fsa/sherpa-onnx
 
-## 纪念图片校徽
+## 校园场景与纪念图片中的校徽
 
-大连理工大学校徽仅用于校园纪念图片，相关标识权利归原权利人。矢量轮廓由 DuTeX 中的 DUTLOGO.pdf 转换，保留其许可声明。游戏不代表校方。
+校园纪念图片、未来学习中心与知行书院的铭牌使用了大连理工大学校徽，相关标识权利归原权利人。矢量轮廓由 DuTeX 中的 DUTLOGO.pdf 转换，保留其许可声明。游戏不代表校方。
 
 https://github.com/SN-WANG/DuTeX/blob/0dd3035021df3faec1d34c8b0001e561aa38e67e/figs/DUTLOGO.pdf
 

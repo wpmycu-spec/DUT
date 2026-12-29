@@ -210,15 +210,19 @@ async function foliageSheet(checkpoint){
   // the four tips without moving other twigs or changing later tiles.
   const jitter=pine&&randomSeed(422517);
   function fascicle(x,y,a,l,w,light){
-   const warm=52+171*r(),radius=.721+.082*w;
+   // Avoid merging every tuft into one opaque plate in the mip chain.
+   // Needle length and density vary in small groups along each stem.
+   const warm=52+171*r(),radius=.482+.069*w;
+   const reach=l*(.838+.245*jitter());
+   const bud=.873+.184*jitter()+.129*(1-y/512);
    for(let face=0;face<2;face++){
-    g.fillStyle=pigment(light*(face?1.178:.625),warm*.83+face*11,255);
+    g.fillStyle=pigment(light*bud*(face?1.216:.493),warm*.71+face*46,255);
     g.beginPath();
     for(let i=0;i<2;i++){
      const t=(2*i+face+.17+.66*jitter())/4-.5;
-     const angle=a+t*1.226,k=cos(angle),j=sin(angle);
-     const length=l*(.765+.468*jitter());
-     const u=x-j*t*3.4,v=y+k*t*3.4;
+     const angle=a+t*1.071,k=cos(angle),j=sin(angle);
+     const length=reach*(.578+.572*jitter());
+     const u=x-j*t*2.8,v=y+k*t*2.8;
      g.moveTo(u-j*radius,v+k*radius);
      g.lineTo(u+k*length,v+j*length);
      g.lineTo(u+j*radius,v-k*radius);
@@ -240,7 +244,7 @@ async function foliageSheet(checkpoint){
     for(let k=0;k<count;k++){
      const m=(.42+k)/count,b=a+(k%2?1:-1)*(.43+r()*.74);
      const xx=mix(u,ex,m),yy=mix(v,ey,m);
-     const h=(.71+.47*sin(PI*m))*(21+r()*(pine?52:45));
+     const h=(.71+.47*sin(PI*m))*(21+r()*(pine?46:45));
      const dx=cos(b)*h,dy=sin(b)*h;
      twig(xx,yy,xx+dx,yy+dy,1.71,148);
      const shade=105+56*r()+43*t+28*m;
@@ -699,7 +703,7 @@ function newBoles(){
     });
     const mesh=new T.InstancedMesh(levels[0],material,0);
     mesh.count=batch.count;mesh.instanceMatrix=new T.InstancedBufferAttribute(batch.m.slice(),16);
-    batchSphere(mesh);staticItem(mesh,1);
+    batchSphere(mesh);staticItem(mesh,1);packPlacement(mesh);
     savedMeshes[savedMeshes.length-1].rounded=levels
    }
    maps[k].clear()
@@ -742,6 +746,7 @@ async function createGroves(checkpoint){
    leaf*=mix(smoothstep(.012,.127,ratio),1.,smoothstep(16.,43.,d));
   }
   float thresh=bare?mix(.29,.096,smoothstep(7.,76.,d)):mix(.51,.178,smoothstep(11.,146.,d));
+  if(pine&&uSeason<2.5)thresh=mix(.464,.182,smoothstep(11.,124.,d));
   if(uSeason<.5&&type==6.)thresh=mix(.433,.287,smoothstep(7.,78.,d));
   float coverage=1.;
   #ifdef SOFT_LEAVES
@@ -800,6 +805,12 @@ async function createGroves(checkpoint){
    if(met)tint=mix(vec3(.491,.207,.094),vec3(.876,.52,.206),pollen*.41+.61*g+.23*warm);
   }
   tint*=1.+vec3(.232,.061,-.113)*warm;
+  if(pine){
+   // Deep cool wood and warmer needle tips. Use the stored shoot
+   // luminance and position in the spray, stable in wind and in shadow.
+   float bud=clamp(.63*level+.59*fract(2.*st.y)+.38*warm-.2,0.,1.);
+   tint*=mix(vec3(.69,.91,1.07),vec3(1.48,1.25,.88),bud);
+  }
   tint=mix(vec3(.329,.244,.165),tint,blade);
   // Broken direct light and a diffuse skylight return. Keep the underside
   // cool, letting only the translucent blade catch warm light from behind.
@@ -1069,7 +1080,7 @@ async function createGroves(checkpoint){
     const sub=grovePoint(o,p,cx+u*left+v*ux+uv*fx,cy+dy*u+uy*v+uv*fy,cz+u*back+v*uz+uv*fz);
     o.uv[b]=2*(kind%4)+(u*flip>0?1:0)+((sub&7)<<3)+(sub&192);
     o.uv[b+1]=2*(1-floor(kind/4))+(v>0?1:0)+((sub&56)>>1)+((sub&256)>>3);
-    const g=shade*(1+v*.126);
+    const g=shade*(1+v*(pine?.214:.126));
     o.c[d]=min(255,round(c[0]*g));o.c[d+1]=min(255,round(c[1]*g));
     o.c[d+2]=min(255,round(c[2]*g));o.c[d+3]=packed
    }

@@ -1,5 +1,5 @@
-// The badge is reserved for keepsakes. Its blue and aspect ratio are
-// unchanged. Path bounds centre the artwork within its source page.
+// The keepsake and campus nameplate share the original outline.
+// Path bounds centre the artwork within its source page.
 let universityMark;
 function universitySeal(g,x,y,size){
  if(!universityMark)universityMark=new Path2D(DUT_SEAL);

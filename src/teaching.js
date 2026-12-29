@@ -262,9 +262,10 @@ function* assembleTeaching(B){
         const a=angle+j*TAU/5,dx=cos(a),dz=sin(a),d=w*(j%2?.72:1);
         const point=(u,v,b)=>[x+u*dx-b*dz+lean*v,y+v*h,z+u*dz+b*dx];
         const tip=.85+.21*r();
-        root.face([[x,y,z],point(d*.69,.47,-.027),point(d,tip,-.016),
-                   point(d,tip+.024,.016),point(d*.69,.47,.027)],
-                  j%2?'#f5e1d5':'#fff8eb','flat',flowers);
+        // Fan from the outer shoulder rather than the base of a petal.
+        root.facets([point(d*.69,.47,.027),[x,y,z],point(d*.69,.47,-.027),
+                     point(d,tip,-.016),point(d,tip+.024,.016)],
+                    j%2?'#f5e1d5':'#fff8eb','flat',flowers);
       }
     }
     // Draw all twigs in one distance band so there can be no disconnected

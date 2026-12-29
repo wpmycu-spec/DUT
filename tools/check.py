@@ -23,6 +23,7 @@ JOBS = {
         "node gate_detail.cjs", "node hd10_lake.cjs", "node hd10_plaza.cjs", "node hd10_secrets.cjs",
         "node research_walks.cjs", "node streets.cjs",
         "node gait.cjs", "node people.cjs", "node people_perf.cjs --quick", "node hedges.cjs",
+        "node field_residences.cjs", "node field_future.cjs",
         "bridgegame.py", "community_dorm.py", "community_study.py", "community_events.py",
         "network.py --roster", "network_privacy.py", "network_blocks.py", "network_lines.py", "network_delivery.py", "network_world.py --extensions", "network_deploy.py",
         "network_guide.py", "network_sync.py", "network_transfer.py", "distribution.py",

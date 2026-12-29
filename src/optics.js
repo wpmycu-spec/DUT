@@ -4,7 +4,7 @@
 // or multisampled off-screen buffer. The UI is drawn separately in the DOM.
 const campusLens=(()=>{
  const supported=!!(renderer.capabilities.isWebGL2&&renderer.copyFramebufferToTexture&&T.FramebufferTexture);
- const origin=new T.Vector2();
+ const origin=new T.Vector2(),sunRay=V3();
  let state=null,unavailable=false;
  const vertex=`
   precision highp float;
@@ -19,6 +19,7 @@ const campusLens=(()=>{
   uniform sampler2D source;
   uniform vec2 stepUV;
   uniform vec3 mood;
+  uniform vec4 sunEdge;
  `;
  // Preserve only luminous windows, sky highlights and lamp filaments.
  // The soft knee avoids a hard outline as the sun moves behind a roof.
@@ -33,25 +34,47 @@ const campusLens=(()=>{
   void main(){
    vec2 d=stepUV;
    vec3 a=radiance(v-d)+radiance(v+d)+radiance(v+d*vec2(1.,-1.))+radiance(v+d*vec2(-1.,1.));
-   pixel=vec4(a*.25,1.);
+   // Store the luminous openings between branches in the unused alpha
+   // of this reduced image. A covered light source has no bright core.
+   float mask=.0;
+   if(sunEdge.w>.001){
+    vec2 r=(v-sunEdge.xy)*vec2(sunEdge.z,1.);
+    mask=(1.-smoothstep(.006,.087,dot(r,r)))*smoothstep(1.57,3.73,a.r+.33*a.g);
+   }
+   pixel=vec4(a*.25,mask);
   }
  `;
  // Seven-tap separable Gaussian, bilinear taps at fractional offsets.
  const blur=base+`
   void main(){
-   vec3 c=.19648255*texture(source,v).rgb;
+   vec4 c=.19648255*texture(source,v);
    vec2 a=stepUV*1.4117647,b=stepUV*3.2941176,d=stepUV*5.1764706;
-   c+=.29690696*(texture(source,v-a).rgb+texture(source,v+a).rgb);
-   c+=.0944704*(texture(source,v-b).rgb+texture(source,v+b).rgb);
-   c+=.01038136*(texture(source,v-d).rgb+texture(source,v+d).rgb);
-   pixel=vec4(c,1.);
+   c+=.29690696*(texture(source,v-a)+texture(source,v+a));
+   c+=.0944704*(texture(source,v-b)+texture(source,v+b));
+   c+=.01038136*(texture(source,v-d)+texture(source,v+d));
+   // Six radial samples in the horizontal pass only. Keep the vertical
+   // pass Gaussian so bright gaps do not turn into hard or noisy streaks.
+   if(sunEdge.w>.001&&stepUV.x>.0){
+    vec2 toward=sunEdge.xy-v,r=toward*vec2(sunEdge.z,1.);
+    float beam=.0;
+    if(dot(r,r)<.55){
+     for(int i=0;i<6;i++){
+      vec2 uv=v+toward*(.19+.147*float(i));
+      float border=max(abs(uv.x-.5),abs(uv.y-.5));
+      beam+=texture(source,uv).a*(1.-smoothstep(.48,.5,border));
+     }
+    }
+    c.a=beam*(1.-smoothstep(.018,.55,dot(r,r)))/6.;
+   }
+   pixel=c;
   }
  `;
  const finish=base+`
   uniform sampler2D light;
   void main(){
    vec3 c=texture(source,v).rgb;
-   vec3 aura=texture(light,v).rgb;
+   vec4 lit=texture(light,v);
+   vec3 aura=lit.rgb;
    float dusk=mood.y;
    float night=mood.x;
    float winter=mood.z;
@@ -66,6 +89,7 @@ const campusLens=(()=>{
    c=mix(vec3(dot(c,vec3(.236,.661,.103))),c,1.038+.047*dusk-.04*openSky);
    // A warm lamp keeps its own colour. Daylight diffusion is restrained.
    vec3 glow=aura*(.105+.25*night+.105*dusk);
+   glow+=vec3(1.,.68,.36)*lit.a*sunEdge.w;
    c+=glow*(1.-c*.93);
    vec2 p=v*2.-1.;
    float falloff=smoothstep(.28,1.86,dot(p,p));
@@ -83,7 +107,8 @@ const campusLens=(()=>{
   if(state)return state;
   const geometry=new T.BufferGeometry();
   geometry.setAttribute('position',new T.Float32BufferAttribute([-1,-1,0,3,-1,0,-1,3,0],3));
-  const uniforms={source:{value:null},stepUV:{value:new T.Vector2()},mood:{value:V3()},light:{value:null}};
+  const uniforms={source:{value:null},stepUV:{value:new T.Vector2()},mood:{value:V3()},light:{value:null},
+   sunEdge:{value:new T.Vector4()}};
   const make=fragmentShader=>new T.RawShaderMaterial({uniforms,vertexShader:vertex,fragmentShader,
    glslVersion:T.GLSL3,depthTest:false,depthWrite:false,blending:T.NoBlending,toneMapped:false});
   const pick=make(gather),soften=make(blur),grade=make(finish);
@@ -120,6 +145,18 @@ const campusLens=(()=>{
    }
    renderer.autoClear=false;renderer.info.autoReset=false;
    u.mood.value.set(night,uniforms.uEvening.value,season===3?1:0);
+   const edge=u.sunEdge.value.set(.5,.5,camera.aspect,0);
+   if(quality===2&&night<.55&&visualOptions.shadows){
+    const sun=uniforms.uSun.value;
+    sunRay.copy(sun).transformDirection(camera.matrixWorldInverse);
+    if(sunRay.z<-.32&&sun.y<.69){
+     sunRay.applyMatrix4(camera.projectionMatrix);
+     const fade=smooth((1.16-max(abs(sunRay.x),abs(sunRay.y)))*3.2);
+     const dry=1.-uniforms.uWeather.value.y;
+     edge.x=sunRay.x*.5+.5;edge.y=sunRay.y*.5+.5;
+     edge.w=.183*fade*dry*dry*smooth((.69-sun.y)*2.21)*smooth((.55-night)*3.8)
+    }
+   }
    function pass(material,input,target,x,y){
     s.quad.material=material;u.source.value=input;u.stepUV.value.set(x,y);
     renderer.setRenderTarget(target);

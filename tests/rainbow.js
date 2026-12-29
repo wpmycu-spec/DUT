@@ -73,6 +73,61 @@ buildAvenue(B);
 Builder.prototype.beam=originalBeam;
 Builder.prototype.box=originalBox;
 
+// The photos place the lookout west of the naval school. Check the
+// seated camera in the game, not just the approximate map anchor.
+{
+  const {benchSpots,ponds,inPoly,signs}=vm.runInContext('({benchSpots,ponds,inPoly,signs})',context);
+  const stools=benchSpots.filter(({x,y,z})=>x>-305&&x<-296&&z>-253&&z<-230&&y-floorAt(x,z)>.22);
+  assert.equal(stools.length,10,'口袋公园高脚椅位置变化');
+  for(const {x,y,z,a} of stools){
+    const seat=B.frame(x,z,a),eye=y+1.22;
+    assert(seat.free(0,-.78,.3)||seat.free(.78,0,.3)||seat.free(-.78,0,.3),'不能接近 '+x);
+    // A clear ray over the road and bank to a patch of the lake or river.
+    let visible=false;
+    for(let d=15;d<=69&&!visible;d++){
+      const water=ponds.find(b=>inPoly(...seat.pt(0,d),b.p));
+      if(!water)continue;
+      visible=true;
+      for(let t=.234;t<d;t+=.25){
+        const h=eye+(water.y-eye)*(t-.234)/(d-.234);
+        if(terrain(...seat.pt(0,t))>=h){visible=false;break}
+      }
+    }
+    assert(visible,'高脚椅正前方的地形遮住水面 '+point([x,y,z]));
+  }
+  const flowers=signs.filter(s=>s.style==='magnolia');
+  assert.equal(flowers.filter(s=>s.text==='玉兰').length,12,'木格栅正面或两侧的玉兰花纹缺失');
+  assert.equal(flowers.filter(s=>s.text==='玉兰花枝').length,1);
+  assert(signs.some(s=>s.text==='玉兰大道'&&s.slope< -1),'铭牌未贴合斜面');
+}
+
+// The continuous drain is separate from the high kerb at the gate.
+// Hold every rib to the sloping terrain and preserve the full cycle lane.
+{
+  const {fifthGutter,world}=vm.runInContext('({fifthGutter,world})',context);
+  const lane=world.roads.find(r=>r.id===544369563);
+  const [[x,z],[u,v]]=lane.p.slice(2,4);
+  const f=B.frame(x,z,atan2(u-x,v-z)),face=Builder.prototype.face;
+  let ribs=0,slots=0;
+  Builder.prototype.face=function(p,c,m,...args){
+    if(m==='metal'&&detail()===2){
+      for(const [a,y,b] of p){
+        assert(a>0&&a<.66,'格栅伸入车道');
+        assert(abs(y-this.g(a,b)-.13)<.007,'格栅脱离地面');
+      }
+      ribs++;
+    }
+    if(c==='#303536')slots++;
+    return face.call(this,p,c,m,...args);
+  };
+  try{fifthGutter(B)}finally{Builder.prototype.face=face}
+  assert.equal(detail(),0);
+  assert.equal(slots,6);
+  assert(ribs>350&&ribs<500,'排水篦缺失或近景细节超预算');
+  for(let i=0;i<=200;i++)for(let k of [-1,0,1])
+    assert(f.free(k*(lane.w/2-.5),14+i*.09,.34),'五食堂东侧车道受阻');
+}
+
 let joints=0,bars=0,returns=0;
 // Follow each handrail out to its final cap, including the long east wall.
 // Checking the initial joint alone misses a loose panel farther down the bend.

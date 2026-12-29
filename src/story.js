@@ -57,6 +57,39 @@ function prepareStationery(){
 
 // The cover photographs can change independently of the original gate arrival.
 let winterView=0,winterRequest=0;
+// The inline engine runs while the browser is still reading the rest of
+// the offline file. Only the letter and its narration are needed up front.
+// Do not start the ride with incomplete voice data, even on a slow link.
+function receiveCampusMedia(){
+ return new Promise(resolve=>{
+  function read(id,mime){
+   const node=dom('media-'+id),url=node?.textContent;
+   if(!url||url.length!==Number(node.dataset.size)||!url.startsWith('data:'+mime+';base64,'))throw Error(id);
+   node.remove();
+   return url
+  }
+  function finish(){
+   try{
+    for(const key of Object.keys(CAMPUS_VOICE)){
+     if(CAMPUS_VOICE[key]===null)CAMPUS_VOICE[key]=read('voice-'+key,'audio/mpeg')
+    }
+    for(let i=1;i<WINTER_VIEWS.length;i++){
+     const view=WINTER_VIEWS[i];
+     view.image=read('view-'+view.id,'image/webp');
+     // Browser keeps the decoded preview on screen until replacement.
+     const img=dom('winterScenery').children[i].lastElementChild;
+     if(img.hasAttribute('src'))img.src=view.image;
+    }
+    resolve(true)
+   }catch{
+    window.campusError('游戏文件没有完整加载。请重新加载，或将离线包解压后，用浏览器打开云游大工.html。');
+    resolve(false)
+   }
+  }
+  if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',finish,{once:true});
+  else finish()
+ })
+}
 function revealWinter(index){
  const view=WINTER_VIEWS[index],pictures=dom('winterScenery').children;
  const old=winterView;
@@ -83,9 +116,17 @@ async function changeWinterView(direction){
  const index=winterRequest=(winterRequest+direction+count)%count;
  const picture=dom('winterScenery').children[index];
  const image=picture.lastElementChild;
- if(!image.hasAttribute('src'))image.src=WINTER_VIEWS[index].image;
+ const view=WINTER_VIEWS[index];
+ if(!image.hasAttribute('src'))image.src=view.image||SCENIC_VIEWS.find(s=>s.id===view.id).image;
+ const requested=image.src;
  try{
-  if(image.decode)await image.decode();
+  if(image.decode){
+   try{await image.decode()}
+   catch(e){
+    if(requested===image.src)throw e;
+    await image.decode()
+   }
+  }
   if(winterRequest!==index)return;
   if(activeScene==='intro'&&!creator&&!introState.transition&&!introState.queue&&dom('document').hidden)revealWinter(index);
   else winterRequest=winterView
@@ -259,7 +300,7 @@ function beginEntry(method){
  enterGame(method)
 }
 function enterGame(method,alumni=profile.role==='毕业生'){
- if(!finished){
+ if(!window.gameStarted){
   introState.queue=method;dom('prologue').classList.add('queued');introProgress(null,'正在准备，完成后自动进入…');
   dom('prologue').hidden=false;return;
  }

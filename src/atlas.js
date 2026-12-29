@@ -318,7 +318,7 @@ vec3 glassTone(vec3 base,vec3 rd,vec3 n,vec3 p,float st){
  #ifdef PRIMITIVE
  const bool grid=false,atrium=false,lobby=false;
  #else
- bool grid=vC.a*255.>19.5;
+ bool grid=vC.a*255.>19.5&&vC.a*255.<29.5;
  bool atrium=abs(vC.a*255.-17.)<.5;
  bool lobby=abs(vC.a*255.-5.)<.5&&vPane<-.01&&vUV.x>20.&&vUV.y>0.;
  #endif
@@ -362,6 +362,9 @@ vec3 glassTone(vec3 base,vec3 rd,vec3 n,vec3 p,float st){
   mask*=(1.-smoothstep(32.,56.,dist))*(1.-smoothstep(.33,.48,ref.y));
   reflected=mix(sky,vec3(.194,.246,.228)*(1.-.72*uNight),.733*mask);
  }
+ // Opaque backing on a shop fascia reflects passing trees and sky,
+ // without lit ceilings or desks appearing behind the lettering.
+ if(abs(vC.a*255.-40.)<.5)return base*(.48-.27*uNight)+reflected*(.248+.249*fres);
  float lit=mix(smoothstep(.365,.629,st),.54+.41*st,coating)*min(1.,uNight+.42*uEvening);
  vec3 lamp=mix(vec3(1.,.754,.47),vec3(.992,.957,.889),smoothstep(.276,.854,fract(st*6.36)));
  // The original winter cards are fixed at blue hour or later. During

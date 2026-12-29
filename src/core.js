@@ -170,7 +170,7 @@ const hemi=new T.HemisphereLight('#fff7ed','#ced1d1',1.86),sunLamp=new T.Directi
 scene.add(hemi,sunLamp);
 // The root stays at the origin. Descendants manage their own updates.
 scene.matrixAutoUpdate=false;
-const MM={stone:0,brick:1,wood:2,metal:3,roof:4,glass:5,lit:6,flat:7,leaf:8,track:9,lawn:10,white:11,bark:12,petal:13,shingle:14,plane:15,cedar:16,atrium:17,tile:18,soldier:19,evergreen:30,summerBloom:31,walkBrick:32,walkStone:33,granite:34,hydrangea:35,bronze:36,gardenWalk:37,tunnel:38,ashlar:39};
+const MM={stone:0,brick:1,wood:2,metal:3,roof:4,glass:5,lit:6,flat:7,leaf:8,track:9,lawn:10,white:11,bark:12,petal:13,shingle:14,plane:15,cedar:16,atrium:17,tile:18,soldier:19,evergreen:30,summerBloom:31,walkBrick:32,walkStone:33,granite:34,hydrangea:35,bronze:36,gardenWalk:37,tunnel:38,ashlar:39,smokedGlass:40,trimLight:41};
 const palette=new Map();
 function rgb(c){
  if(palette.has(c))return palette.get(c);
@@ -328,6 +328,12 @@ class Builder{
  }
  rod(a,b,r,c,s=8,m='metal'){this.beam(a,b,r,r,c,m,s)}
  face(p,c,m='stone',batch=null){polygonFace(p.map(t=>this.wp(t)),c,m,null,null,batch)}
+ // A curved blade or chipped stone can bend across its diagonal. The
+ // triangles share positions, but their light-facing normals differ.
+ facets(p,c,m='stone',batch=null){
+  const v=p.map(t=>this.wp(t));
+  for(let i=2;i<v.length;i++)polygonFace([v[0],v[i-1],v[i]],c,m,null,null,batch)
+ }
  facade(a,b,h,bays,floors,color,variant=0){
   let p=[a,b,[b[0],b[1]+h,b[2]],[a[0],a[1]+h,a[2]]].map(t=>this.wp(t));
   polygonFace(p,color,20+variant,[[0,0],[bays,0],[bays,floors],[0,floors]]);shapeStats.facades++

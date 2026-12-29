@@ -20,7 +20,7 @@ async function buildWedding(B,checkpoint) {
   // two-level footprint and its street collision, so no duplicate ground shell.
   function conferenceCenter(){
     const u=B.frame(395.7,442.787,.01625,B.g(349.25,435.5)+8.02);
-    const white='#d9d9d2',warm='#cbc9c0',seam='#b9b8b2',blue='#224f74',steel='#4d677d';
+    const white='#e2e2de',warm='#cbc9c0',seam='#b9b8b2',blue='#2b638e',steel='#466681';
     const span=35.492,depth=19.422,pitch=3.347,h=pitch*10;
     const add=(a,x,y,z,w,height,d,color)=>a.box(x,y,z,w,height,d,color,0,'metal');
     function curtain(a,x,y,z,w,h,n,m) {
@@ -36,7 +36,7 @@ async function buildWedding(B,checkpoint) {
       a.box(x,y-.791,.16,1.764,.078,.29,'#ccc8be');
       a.box(x,y+.808,.127,1.727,.063,.238,white);
     }
-    u.box(0,h/2-.089,0,span,h+.182,depth,'#d5c8bd');
+    u.box(0,h/2-.089,0,span,h+.182,depth,'#dbd9d4',0,'white');
     for(const t of half) {
       const a=u.frame(0,t*depth/2,t===1?0:PI);
       const west=t*-15.746,east=t*15.58;
@@ -535,9 +535,9 @@ async function buildWedding(B,checkpoint) {
   // Use asymmetrical washed stones with an exposed crown and a shaded rim.
   // The two levels share transforms and colours. Only nearby stones need
   // the second ring at the shoulder, where the silhouettes separate.
-  function riverStone(near){
+  function riverStone(near,n=8){
     const verts=[0,near?1:.827,0],norm=[0,1,0],tint=[1.025,1.02,1.017],faces=[];
-    const rings=near?2:1,n=8;
+    const rings=near?2:1;
     for(let j=0;j<rings;j++)for(let k=0;k<n;k++){
       // Stagger the rings for a rounder profile at the same triangle count.
       const crown=near&&!j,a=(k+(crown?.5:0))*TAU/n;
@@ -558,7 +558,7 @@ async function buildWedding(B,checkpoint) {
     for(const [k,data] of [['position',verts],['normal',norm],['color',tint]])stone.setAttribute(k,new T.Float32BufferAttribute(data,3));
     stone.setIndex(faces);return stone
   }
-  const roundedStones=riverStone(true),simpleStones=riverStone(false);
+  const roundedStones=riverStone(true),simpleStones=riverStone(false),distantStones=riverStone(false,5);
   const riverMat=new T.MeshLambertMaterial({vertexColors:true});
   riverMat.customProgramCacheKey=()=> 'dut-washed-pebble-2';
   riverMat.onBeforeCompile=shader=>{
@@ -647,7 +647,13 @@ async function buildWedding(B,checkpoint) {
   plaza.step(0,apron+frontStep/2,width*2-2.87,frontStep,ledge+.031);
   for(let j=2;j<28;j++) {
     const d=(width*2+.21)/30, x=(j-14.5)*d;
-    plaza.box(x,.052,apron+frontStep/2,d-.008,.312,frontStep,j%3===0?'#c0bcb2':'#c7c2b9',0,'white');
+    // The transverse joint is visible from the photo spot. A darker
+    // lower course closes the gap between the two pale granite slabs.
+    plaza.box(x,.027,apron+frontStep/2,d-.004,.262,frontStep,'#a09d93',0,'granite');
+    for(const k of half){
+      plaza.box(x,.179,apron+frontStep*(.5+.25*k),d-.008,.058,frontStep*.5-.007,
+        (j+k)%3===0?'#c9bfb3':'#d0c7bc',0,'granite');
+    }
     plaza.box(x,.179,apron+frontStep-.028,d-.006,.071,.102,'#d3cdbf',0,'white');
     plaza.box(x,.133,apron+frontStep-.002,d-.008,.018,.033,'#a6a093',0,'white');
   }
@@ -758,7 +764,9 @@ async function buildWedding(B,checkpoint) {
   // The hotel forecourt has three masts. The cloth is a local, two-sided
   // fabric mesh pinned to the halyard, with the stars drawn parametrically.
   function forecourt(){
-    const flagZ=-37.46,q=plaza.frame(3.122,flagZ,0,plaza.g(3.122,flagZ)),h=12.15;
+    // From the pedestrian apron the mast tops and the flag clear the
+    // orchard, as seen looking across the stone from Lingshui Road.
+    const flagZ=-37.46,q=plaza.frame(3.122,flagZ,0,plaza.g(3.122,flagZ)),h=17.42;
     q.box(0,.064,0,9.984,.171,3.259,'#a7a39a');
     q.step(0,0,9.984,3.259,.149);
     q.box(0,.214,0,9.572,.144,2.828,'#b6b2aa');
@@ -769,7 +777,7 @@ async function buildWedding(B,checkpoint) {
       const x=j*3.431,u=h-.39*Math.abs(j);
       q.block(x,0,.479,.483);
       q.cyl(x,.846,0,.164,.292,.768,'#a2aaac',12,'metal');
-      q.cyl(x,u/2,0,.052,.106,u,'#bcc4c5',11,'metal');
+      q.cyl(x,u/2,0,.059,.116,u,'#bcc4c5',11,'metal');
       q.oval(x,u+.046,0,.121,.123,.121,'#d3b574','metal');
     }
     const canvas=document.createElement('canvas');canvas.width=450;canvas.height=300;
@@ -816,6 +824,27 @@ async function buildWedding(B,checkpoint) {
   }
   crown.setAttribute('color',new T.Float32BufferAttribute(ct,3));
   const bloom=new T.InstancedMesh(crown,new T.MeshLambertMaterial({vertexColors:true}),1920);
+  // The approach from across the road resolves the scarlet and copper
+  // of the whole bed but the tiny petals no longer cover individual
+  // pixels. Fold their colour into six shoulders at that distance.
+  function distantBloom(){
+    const p=[0,1,0,0,-.938,0],n=[0,1,0,0,-1,0],idx=[];
+    const tint=[1.54,.46,.67,.063,.69,.23];
+    for(let i=0;i<6;i++){
+      const a=i*PI/3,x=cos(a),z=-sin(a),u=2+i,v=2+(i+1)%6;
+      p.push(x*1.067,.015+.121*(i%2),z*1.067);
+      n.push(.94*x,.342,.94*z);
+      tint.push(.841+.113*(i%2),.52,.42);
+      idx.push(0,u,v,1,v,u);
+    }
+    const g=new T.BufferGeometry();
+    g.setAttribute('position',new T.Float32BufferAttribute(p,3));
+    g.setAttribute('normal',new T.Float32BufferAttribute(n,3));
+    g.setAttribute('color',new T.Float32BufferAttribute(tint,3));
+    g.setIndex(idx);
+    return g;
+  }
+  const farCrown=distantBloom();
   // One tiny local texture supplies the five rounded lobes, pale pollen,
   // and folds. Each corolla cups towards its own axis, above the foliage.
   const tissue=new Uint8Array(64*64*4);
@@ -870,12 +899,17 @@ async function buildWedding(B,checkpoint) {
     const near=Math.abs(x+3.023)<3.72&&z<1.621;
     const radius=(j<3?.141:.118)+.047*flowerRng(),rh=.122+.04*flowerRng()+.028*Math.exp(-.818*j);
     const y=bank(z)-lift+.097+.052*flowerRng()+.087*Math.exp(-.343*j);
-    scratch.position.set(x,y,z);
+    // Break up the lines between nursery trays without intruding into
+    // the clear portrait strip or moving the bulbs in the granite step.
+    const free=Math.min(1,Math.max(0,(center-margin)*5));
+    const u=x+free*(.056*sin(j*2.81)+.021*sin(.756*k+2.78*j));
+    scratch.position.set(u,y+.013*cos(2.37*x+5.39*z),z+free*.033*sin(2.347*k+1.77*j));
     scratch.rotation.set(.204*bud(),flowerRng()*PI,(bud()-.5)*.312);
     scratch.scale.set(radius,rh,.132+.045*bud());scratch.updateMatrix();
     bloom.setMatrixAt(buds,scratch.matrix);
-    const pink=j<3,tint=pink?['#a05268','#8b544e','#995260']:['#723d29','#66513a','#712c20','#543a1e'];
-    bloom.setColorAt(buds,pc.set(tint[Math.floor(bud()*tint.length)]));
+    const pink=j<3,tint=pink?['#a05268','#8b544e','#995260']:['#9b4227','#a85231','#a63823','#874025'];
+    const warmth=.824+.148*sin(.773*x+1.117*z)+.101*cos(3.32*x-2.21*z);
+    bloom.setColorAt(buds,pc.set(tint[Math.floor(bud()*tint.length)]).multiplyScalar(warmth));
     scratch.rotation.set(-.217+.523*bud(),(flowerRng()-.5)*1.761,(bud()-.5)*.735);
     scratch.updateMatrix();flowers.setMatrixAt(buds,scratch.matrix);
     const colors=pink?['#f4bfe6','#efb1de','#f1bece','#d3b1de']:['#a17254','#b56f4c','#c27860','#965656','#ba6359'];
@@ -1528,7 +1562,8 @@ async function buildWedding(B,checkpoint) {
     bloom.visible=d2<111**2&&studio!=='class'&&studio!=='stone'&&(ctx.season===2||graduation||ctx.season===1&&!studio);
     flowers.visible=bloom.visible&&d2<27**2;
     detail.visible=bloom.visible&&d2<13.1**2;
-    pebbles.geometry=d2<(quality?23:13)**2?roundedStones:simpleStones;
+    bloom.geometry=d2<(quality?24:16)**2?crown:farCrown;
+    pebbles.geometry=d2<(quality?23:13)**2?roundedStones:d2<(quality?31:22)**2?simpleStones:distantStones;
     softbox.value=.155+.595*(ctx.night||0);
     if(cast.visible){elapsed=t;poseAt(t)}
   });

@@ -1,4 +1,4 @@
-"""Stream a real letter before its engine, truncate a response and suppress RAF."""
+"""Stream the letter, engine and media separately, including truncated replies."""
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -13,22 +13,33 @@ def test():
         private_build(file, False)
         body = file.read_bytes()
         cut = body.index(b'<script type="application/json" id="campus-data">')
+        media = body.index(b'<script type="text/plain" id="media-view-')
+        tail = body.rindex(b'data:audio/mpeg;base64,') + 512
+        assert cut < media < tail < len(body)
+        assert body.index(b'startCampus().catch') < media
         ready = Event()
+        download = Event()
 
         class Stream(BaseHTTPRequestHandler):
             def log_message(self, *args):
                 pass
 
             def do_GET(self):
-                short = self.path == '/cut'
+                size = {'/cut': cut, '/cut-media': tail}.get(self.path, len(body))
                 self.send_response(200)
                 self.send_header('Content-Type', 'text/html; charset=UTF-8')
-                self.send_header('Content-Length', str(cut if short else len(body)))
+                self.send_header('Content-Length', str(size))
                 self.end_headers()
+                if size < len(body):
+                    self.wfile.write(body[:size])
+                    return
                 self.wfile.write(body[:cut])
                 self.wfile.flush()
-                if not short and ready.wait(timeout=45):
-                    self.wfile.write(body[cut:])
+                if ready.wait(timeout=45):
+                    self.wfile.write(body[cut:media])
+                    self.wfile.flush()
+                    if download.wait(timeout=120):
+                        self.wfile.write(body[media:])
 
         server = ThreadingHTTPServer(('127.0.0.1', 0), Stream)
         base = f'http://127.0.0.1:{server.server_port}/'
@@ -42,22 +53,36 @@ def test():
             page.goto(base+'cut')
             assert page.locator('#fatal').is_visible()
             assert '完整加载' in page.locator('#fatalReason').inner_text()
-            print('PASS incomplete download offers retry')
+            page.goto(base+'cut-media', timeout=60000)
+            assert page.locator('#fatal').is_visible()
+            assert '完整加载' in page.locator('#fatalReason').inner_text()
+            assert not page.evaluate('!!window.gameStarted')
+            print('PASS incomplete engine or final sound offers retry')
             page.goto(base+'?lite=1', wait_until='commit')
             page.locator('#unseal').tap(timeout=15000)
             assert page.locator('#loadingText').text_content() == '文件就绪后会自动拆信'
             assert page.evaluate('!!window.campusRescue')
             page.evaluate('window.requestAnimationFrame=()=>1')
             ready.set()
+            page.wait_for_function("""!!window.sessionEval && !document.getElementById('document').hidden &&
+                parseFloat(document.getElementById('loadingNum').textContent)>2""",
+                polling=200, timeout=60000)
+            assert page.evaluate("""document.readyState==='loading'&&!window.gameStarted&&
+                sessionEval('!!CAMPUS_VOICE.letter && !CAMPUS_VOICE.walk && !WINTER_VIEWS[1].image')""")
+            print('PASS unsealed and assembling with',len(body)-media,'bytes still on hold')
+            download.set()
             page.wait_for_function("window.gameStarted || !document.getElementById('fatal').hidden",
                                    polling=200, timeout=120000)
             assert not errors, errors
             assert page.evaluate('!!window.gameStarted'), page.locator('#fatalReason').inner_text()
             assert page.evaluate("!document.getElementById('document').hidden")
             assert page.evaluate("sessionEval('!!metrics.recovering')")
+            assert page.evaluate("""sessionEval('Object.values(CAMPUS_VOICE).every(Boolean) && WINTER_VIEWS.slice(1).every(v=>v.image)')""")
+            assert not page.locator('script[id^="media-"]').count()
             print('PASS early tap, deferred frames, lightweight entry and automatic unsealing')
         finally:
             ready.set()
+            download.set()
             browser.close()
             server.shutdown()
             server.server_close()

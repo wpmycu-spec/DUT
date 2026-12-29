@@ -144,7 +144,7 @@ function dispatch(cmd,v='',el=null){
   if(cmd==='startNow'&&isNewArrival())return unseal();
   if(cmd==='startNow'||cmd==='skipIntro')beginEntry(gateEntryRequested?'gate':profile.arrived?'resume':'fresh');
   if(cmd==='joinMode'&&net.worldAvailable()){
-   joinCampus=!joinCampus;paintEntry();if(finished)introProgress(1,entryText());
+   joinCampus=!joinCampus;paintEntry();if(window.gameStarted)introProgress(1,entryText());
    toast(joinCampus?'入校自动加入主世界，其他同学可看到你的玉兰卡和活动。':'已选单人漫游。入校后可从「同学在线」加入主世界。','people',4200);
   }
   return
@@ -427,7 +427,7 @@ function bindCampusEvents(){
  });
  function updateEntryNetwork(){
   if(activeScene==='walk')return;
-  if(activeScene==='intro'&&finished&&!introState.queue)introProgress(1,entryText());
+  if(activeScene==='intro'&&window.gameStarted&&!introState.queue)introProgress(1,entryText());
   put('tripWorld',worldEntryNote())
  }
  window.addEventListener('online',updateEntryNetwork);
@@ -549,6 +549,7 @@ function sceneLoop(t){
 }
 async function startCampus(){
  const start=performance.now();
+ const media=receiveCampusMedia();
  introProgress(.01,'准备校园');
  prepareStationery();applyQuality(tinyDevice&&(rescueBoot||profile.autoQuality));updateAudioMix();paintSoundButtons();initOffline();paintEntry();
  bindCampusEvents();requestAnimationFrame(sceneLoop);
@@ -565,6 +566,8 @@ async function startCampus(){
   // can otherwise hold the letter seal closed for the whole build.
   await new Promise(resolve=>setTimeout(resolve,0))
  });
+ if(document.readyState==='loading')introProgress(.96,'正在载入语音和相册');
+ if(!await media)return;
  for(const p of pluginList)p.initialize?.();
  metrics.startup=performance.now()-start;metrics.readyAt=performance.now();
  window.gameStarted=true;introProgress(1,entryText());
