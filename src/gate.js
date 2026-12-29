@@ -4,12 +4,13 @@ const gateUI=(()=>{
  const state=()=>profile.extras.gate;
  // No timer or calendar check. A fresh page or a trip back to the title
  // screen ends the visit, even if the player returns on the same day.
- let finishedHere=null,view='';
+ let finishedHere=null,metHere=null,view='';
+ const souvenirCameras=new WeakSet();
  function waiting(){
   const s=state();
   return s?.stage===3&&s!==finishedHere&&!s.reply
  }
- function leave(){finishedHere=null}
+ function leave(){finishedHere=metHere=null}
  function unmount(destination){if(destination!=='gate')view=''}
  const gateGuard=()=>guards.find(g=>g.gate==='west'&&g.name==='西南门保安');
  const kitten=()=>catSpots.findIndex(c=>c.place==='west'&&c.name==='团长');
@@ -36,28 +37,57 @@ const gateUI=(()=>{
   return startRoute({x,z,id:cat?'cat'+i:'gate-guard',cat:cat?i:null,
    name:cat?catName(i):target.name,reach:cat?2.8:2,gateStory:true})
  }
- // Listen to submitted work, never to a room change or an opened menu.
- // The invitation stays available even if the player skips the timetable.
+ // The original destination never changes. The other stop can be
+ // chosen once, on a later visit, without replacing the first memory.
+ const other=s=>s.plan==='bo'?'five':'bo';
+ const atPlace=id=>id==='bo'?indoor==='read':id==='five'&&fifthDining(indoor);
+ const returned=s=>s?.met&&s!==metHere;
+ function outing(s){
+  if(!s?.again)return s;
+  return {...s,plan:other(s),met:s.again>=2,kept:s.again===3}
+ }
+ function recall(){
+  const s=state();
+  if(!returned(s))return '';
+  const library=s.plan==='bo';
+  // Older meetings did not record the shutter. Don't infer a missed shot.
+  let line=library?'伯川那排绿罩台灯，我一眼就认得出咱俩坐过的地方。':
+   '上西山那段坡走得我直喘气。进了五史堂，一抬头就看见小凌在挥筷子。';
+  if(s.photo===true)line=library?'在伯川拍完照片，小凌又把本子推过来。“等会儿，第三行是不是还差个负号？”':
+   '在五史堂拍完照片，我才腾出手来吃饭。小凌还举着筷子，问我下回占哪排。';
+  if(s.photo===false)line=library?'那天在伯川没拍照。倒是记住了那盏绿罩台灯，还有小凌一直没抄全的第三行。':
+   '上回在五史堂光顾着吃，没拍照。现在一上西山那段坡，就想起小凌隔着两排桌子朝我挥筷子。';
+  const action=s.again?btn('gate-first','翻看那天','book','hollow small'):
+   btn('gate-again',library?'这回约五史堂':'这回约伯川','chat','minor small');
+  return '<aside class="gate-recall"><small>'+ico('book',16)+'　手账夹页 · '+stop(s.plan).name+'</small><p>'+
+   line+'</p>'+action+'</aside>'
+ }
+ function photo(){
+  const s=state();
+  if(!s?.met||s.again||s.photo||!atPlace(s.plan)||!souvenirCameras.has(mode))return;
+  s.photo=true;saveProgress()
+ }
+ // Only completed activities count, even with the timetable paused.
  function record(kind){
   const s=state();
-  if(s?.stage!==3||s.met)return false;
+  if(s?.stage!==3||s.met&&s.again!==1)return false;
   if(kind==='class'&&indoor==='class'&&!s.room&&doorDest[roomOrigin]==='class'){
    s.room=roomOrigin;return true
   }
-  if(s.plan==='bo'&&kind==='read'&&indoor==='read'||
-     s.plan==='five'&&kind==='taste'&&fifthDining(indoor)){
-   s.met=true;saveProgress();return true
-  }
-  return false
+  const {plan}=outing(s);
+  if(!atPlace(plan)||kind!==(plan==='bo'?'read':'taste'))return false;
+  if(s.again)s.again=2;
+  else {s.met=true;s.photo=false;metHere=s}
+  saveProgress();return true
  }
  function link(){
-  const s=state();
+  const s=outing(state());
   if(!s?.room||s.kept)return '';
   return btn('gate-talk',s.met?'和小凌碰头':s.plan?'看课后约定':'小凌在等你','chat','minor small')
  }
  function afterClass(s){
   const cat=s.path==='cat',library=s.plan==='bo',place=stop(s.room).name;
-  const here=library?indoor==='read':fifthDining(indoor);
+  const here=atPlace(s.plan);
   let lines,buttons;
   if(!s.plan){
    lines=[cat?'小凌把笔记本推过来。那把小椅子上多了一只睡得四仰八叉的猫。':'小凌把草稿纸折成一只小箱子，顺着桌面推过来。“看，这个能走直线。”',
@@ -75,11 +105,16 @@ const gateUI=(()=>{
     '我把那一行指给小凌看。我们拿同一支铅笔，把两份笔记拼成了完整的一页。']:
     ['我端着餐盘找了半圈，才看见小凌举着筷子，隔着两排桌子朝我挥手。',
      '“快坐。我刚跟对面说，这儿有人了。”报到那天还不敢开口问路的人，今天嗓门倒挺大。'];
-   lines.push(cat?'临走，小凌在我的课表上补了两只猫耳朵。':'临走，小凌把那只纸箱子塞给我。“拿着，今天不用两个人抬。”');
+   if(s.again){
+    lines=library?['小凌先到了，给我把旁边的椅子拉出来。“这回你没走错吧？”',
+     '“上次是你在五史堂喊我。这儿可不能喊。”我把声音压得很低，俩人还是笑了。']:
+     ['五史堂正赶上饭点。小凌把书包从旁边的椅子上拿下来，冲我招手。',
+      '“今天不用补笔记？”“补完了。第三行这回我可没落下。”']
+   }else lines.push(cat?'临走，小凌在我的课表上补了两只猫耳朵。':'临走，小凌把那只纸箱子塞给我。“拿着，今天不用两个人抬。”');
    buttons=btn(s.kept?'day':'gate-keep',s.kept?'回到校园任务':'收好这段回忆','check','primary');
-   if(here){
+   if(here&&view!=='first'){
     lines.push(library?'“拍张桌子的照片吧。下回还是这盏灯。”':'“把这排座位拍下来吧。下回谁先到，谁占座。”');
-    buttons+=btn('camera','拍张留念','camera','minor')
+    buttons+=btn('gate-photo','拍张留念','camera','minor')
    }
   }
   const where=s.met?stop(s.plan).name:place;
@@ -90,6 +125,12 @@ const gateUI=(()=>{
  }
  function action(key){
   const s=state();
+  if(key==='gate-first'&&panelKey==='day'&&s?.again){
+   view='first';return openPage('gate')
+  }
+  if(key==='gate-again'&&panelKey==='day'&&returned(s)&&!s.again){
+   s.kept=true;s.again=1;saveProgress();view='class';return openPage('gate')
+  }
   if(key==='gate-talk'&&s?.room&&['day','lesson','lunch'].includes(panelKey)){
    view='class';return openPage('gate')
   }
@@ -106,8 +147,16 @@ const gateUI=(()=>{
    if(!s.plan&&(key==='gate-bo'||key==='gate-five')){
     s.plan=key.slice(5);saveProgress();return openPage('gate')
    }
-   if(s.plan&&!s.met&&key==='gate-way')return modulesUI.day.guideTo(s.plan);
-   if(s.met&&key==='gate-keep'){s.kept=true;saveProgress();openPage('day')}
+   const visit=outing(s);
+   if(visit.plan&&!visit.met&&key==='gate-way')return modulesUI.day.guideTo(visit.plan);
+   if(visit.met&&atPlace(visit.plan)&&key==='gate-photo'){
+    startCamera();
+    if(mode?.kind==='camera'&&!s.again)souvenirCameras.add(mode)
+   }
+   if(visit.met&&!visit.kept&&key==='gate-keep'){
+    if(s.again)s.again=3;else s.kept=true;
+    saveProgress();openPage('day')
+   }
    return
   }
   if(!s&&(key==='gate-cat'||key==='gate-guard'))return guide(key.slice(5));
@@ -132,11 +181,12 @@ const gateUI=(()=>{
   return '<aside class="gate-invite">'+ico(cat?'cat':'chat',22)+
    '<div><small>西南门　/　第一次有人喊我</small><strong>'+esc(line)+'</strong></div>'+
    '<div class="gate-links">'+btn('gate-open',stage===3?'看回忆':stage?'继续故事':'回头看看','right','minor small')+
-   (state()?.kept?btn('gate-talk','课后回忆','book','hollow small'):'')+
+   (outing(state())?.kept?btn('gate-talk','课后回忆','book','hollow small'):'')+
    (state()?.reply?btn('gate-post','看留言','mail','hollow small'):'')+'</div></aside>'
  }
  function page(){
-  if(view==='class')return afterClass(state());
+  if(view==='first')return afterClass({...state(),again:0});
+  if(view==='class')return afterClass(outing(state()));
   const reading=view==='post';
   const {path='',stage=0}=state()||{},cat=path==='cat';
   let text,actions,caption;
@@ -185,5 +235,5 @@ const gateUI=(()=>{
   return '<p>'+(path==='cat'?'报到单上多了一枚爪印。我没舍得擦。':'一人拎一边，原来一只坏箱子也能走直线。')+
    '通知书里说的，第一次喊我名字的朋友，我知道是谁了。小凌。</p>'
  }
- return {page,action,card,meet,asking,ready,memory,journal,waiting,leave,unmount,record,link}
+ return {page,action,card,meet,asking,ready,memory,journal,waiting,leave,unmount,record,link,recall,photo}
 })();

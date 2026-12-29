@@ -1,4 +1,4 @@
-"""Play the west gate story from two independent first-visit saves.
+"""Play both west gate stories and discover the invitation during a free walk.
 
 Run python -B tests/gate_story_browser.py from the project root.
 The private session build keeps the real UI, route planner and save handling.
@@ -7,7 +7,8 @@ import argparse
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from session_browser import private_build, sync_playwright, view
+from phone_touch import make_html
+from session_browser import sync_playwright, view
 
 
 def play(page, path, touch, output):
@@ -51,6 +52,22 @@ def play(page, path, touch, output):
         if output:
             page.screenshot(path=output / f'{path}-{name}.png', animations='disabled')
 
+    def meet_at(destination, second=False):
+        # Walking into the building and opening a book or drawing a dish
+        # must not count as submitting an answer or tasting the meal.
+        pending = 'profile.extras.gate.again===1' if second else '!profile.extras.gate.met'
+        if destination == 'bo':
+            js("dispatch('mapDoor','bo');dispatch('selfStudy')")
+            check("indoor==='read' && quizSession.kind==='read' && " + pending)
+            press('#page [data-act=answer][data-val="2"]')
+            check("profile.extras.day.run.study==='bo' && profile.selfStudy===1")
+        else:
+            js("dispatch('mapDoor','five');dispatch('lunch')")
+            action('drawMeal')
+            check("indoor==='five' && !lunch.tasted && " + pending)
+            action('taste')
+            check("lunch.tasted && profile.extras.day.run.lunch===lunch.n && profile.dojo===1")
+
     def story():
         if touch:
             press('#tutorial .try-day' if page.locator('#tutorial .try-day').is_visible() else '#dayGuide')
@@ -78,7 +95,33 @@ def play(page, path, touch, output):
     loaded()
     check("""[null, [], {path:'cat',stage:4}, {path:'guard',stage:'2'}, {path:'other',stage:1}]
         .every(gate=>!cleanProgress({version:2,extras:{gate}}).extras.gate)""")
+    check("""(()=>{
+        const saved=fields=>cleanProgress({version:2,extras:{gate:{
+          path:'cat',stage:3,room:'one',plan:'bo',met:true,kept:true,...fields}}}).extras.gate;
+        const old=saved({}), malformed=saved({photo:'false',again:4});
+        return old.met && old.kept && !('photo' in old) && !('again' in old) &&
+          !('photo' in malformed) && !('again' in malformed) &&
+          !('again' in saved({again:1,kept:false})) && !('photo' in saved({met:false,photo:true}))
+    })()""")
     js("Object.assign(profile,{audio:false,still:true,quality:0,autoQuality:false});applyQuality();paintEntry()")
+    if path == 'map':
+        # Skipping the arrival film must still leave both choices on the map.
+        press('#fastStart')
+        page.fill('#nick', '随便走走')
+        press('#atelier [data-act=saveLook]')
+        js('tickTest();updateHUD(true)')
+        check("activeScene==='walk' && !panelKey && !profile.extras.gate?.stage")
+        press('#minimap')
+        press('#placeList [data-act=place][data-val=west]')
+        check("panelKey==='map' && mapState.chosen==='west'")
+        capture('west')
+        press('#selection [data-act=gate-open]')
+        check("panelKey==='gate' && !profile.extras.gate?.stage")
+        for choice in ('cat', 'guard'):
+            assert page.locator(f'#page [data-act=gate-{choice}]').is_visible()
+        print('PASS direct walk, west gate map invitation and both choices', flush=True)
+        return
+
     press('#unseal')
     page.fill('#recipient', '初到凌水')
     press('#document [data-act=ride]')
@@ -240,17 +283,7 @@ def play(page, path, touch, output):
     check("!profile.extras.gate.met && !profile.extras.gate.kept")
     capture('appointment')
     back_to_day()
-    if plan == 'bo':
-        js("dispatch('mapDoor','bo');dispatch('selfStudy')")
-        check("indoor==='read' && quizSession.kind==='read' && !profile.extras.gate.met")
-        press('#page [data-act=answer][data-val="2"]')
-        check("profile.extras.day.run.study==='bo' && profile.selfStudy===1")
-    else:
-        js("dispatch('mapDoor','five');dispatch('lunch')")
-        action('drawMeal')
-        check("indoor==='five' && !lunch.tasted && !profile.extras.gate.met")
-        action('taste')
-        check("lunch.tasted && profile.extras.day.run.lunch===lunch.n && profile.dojo===1")
+    meet_at(plan)
     check("profile.extras.gate.met===true && !profile.extras.gate.kept")
     check("JSON.parse(localStorage.getItem(SAVE_ID)).extras.gate.met===true")
     action('day')
@@ -259,12 +292,22 @@ def play(page, path, touch, output):
     check("panelKey==='gate'")
     capture('reunion')
     photos = js('profile.photographs')
-    action('camera')
+    action('gate-photo')
     check("!panelKey && mode?.kind==='camera' && !mode.review")
     assert page.locator('#activity [data-act=album-snap]').is_visible()
     assert js('profile.photographs') == photos
+    check('!profile.extras.gate.photo')
+    if plan == 'bo':
+        press('#activity [data-act=album-snap]')
+        page.wait_for_function("sessionEval('!metrics.exposing')", timeout=30000)
+        check("!!mode.review && profile.extras.gate.photo===true")
+        assert js('profile.photographs') == photos + 1
+        capture('photo')
     press('#activity .exit-activity')
     check("!mode&&!profile.extras.gate.kept")
+    if plan == 'five':
+        check('!profile.extras.gate.photo')
+        assert js('profile.photographs') == photos
     press('#dayGuide')
     action('gate-talk')
     action('gate-keep')
@@ -274,8 +317,54 @@ def play(page, path, touch, output):
     assert js('[profile.extras.gate,profile.gifts,profile.kp]') == saved
     check(f"cleanProgress(profile).extras.gate.kept===true && profile.extras.gate.reply==={reply}")
     check("JSON.parse(localStorage.getItem(SAVE_ID)).extras.gate.kept===true")
+    check("!document.querySelector('.gate-recall')")
+    assert js('cleanProgress(profile).extras.gate.photo') is (plan == 'bo')
+
+    # The next visit remembers what happened without automatically moving
+    # the player. Accept a second invitation and try the other activity.
+    js('toTitle()')
+    press('#fastStart')
+    js('tickTest();updateHUD(true)')
+    check("activeScene==='walk' && !panelKey && !mode && !route")
+    press('#dayGuide')
+    check("panelKey==='day'")
+    recall = page.locator('.gate-recall')
+    assert recall.is_visible()
+    assert ('照片' if plan == 'bo' else '没拍照') in recall.inner_text()
+    capture('recall')
+    position = js('[walker.x,walker.z,indoor]')
+    action('gate-again')
+    check("panelKey==='gate' && profile.extras.gate.again===1 && !route")
+    check("JSON.parse(localStorage.getItem(SAVE_ID)).extras.gate.again===1")
+    assert js('[walker.x,walker.z,indoor]') == position
+    capture('again')
+    back_to_day()
+    other = 'five' if plan == 'bo' else 'bo'
+    meet_at(other, second=True)
+    check("profile.extras.gate.again===2 && cleanProgress(profile).extras.gate.again===2")
+    action('day')
+    action('gate-talk')
+    check("panelKey==='gate'")
+    capture('second-meeting')
+    action('gate-keep')
+    check("panelKey==='day' && profile.extras.gate.again===3")
+    check("JSON.parse(localStorage.getItem(SAVE_ID)).extras.gate.again===3")
+    check(f"cleanProgress(profile).extras.gate.plan==='{plan}'")
+    assert js('cleanProgress(profile).extras.gate.photo') is (plan == 'bo')
+    saved = js('[profile.extras.gate,profile.gifts,profile.kp]')
+    js("dispatch('gate-keep');dispatch('gate-again');dispatch('gate-again')")
+    check("panelKey==='day' && !document.querySelector('#page [data-act=gate-again]')")
+    action('gate-first')
+    original = '本子转了半圈' if plan == 'bo' else '端着餐盘'
+    assert original in page.locator('.gate-note').inner_text()
+    assert not page.locator('#page [data-act=gate-keep], #page [data-act=gate-photo]').count()
+    back_to_day()
+    action('gate-talk')
+    assert original not in page.locator('.gate-note').inner_text()
+    back_to_day()
+    assert js('[profile.extras.gate,profile.gifts,profile.kp]') == saved
     print('PASS', path, 'touch' if touch else 'desktop',
-          'arrival, route map, resume, interaction, classroom letter, return visit and meeting at', plan,
+          'arrival, route map, resume, classroom letter, return, photo choice and meetings at', plan, other,
           flush=True)
 
 
@@ -287,11 +376,11 @@ def main():
         output.mkdir(parents=True, exist_ok=True)
     with TemporaryDirectory() as tmp, sync_playwright() as pw:
         html = Path(tmp) / 'gate.html'
-        private_build(html, False)
+        html.write_text(make_html(html, None), encoding='utf-8')
         browser = view.launch(pw, 'cpu')
         server, url = view.local_preview(html)
         try:
-            for path, touch in [('guard', True), ('cat', False)]:
+            for path, touch in [('guard', True), ('cat', False), ('map', False)]:
                 size = (844, 390) if touch else (1280, 800)
                 page = browser.new_page(viewport=dict(zip(('width', 'height'), size)),
                                         is_mobile=touch, has_touch=touch)

@@ -81,7 +81,11 @@ function cleanProgress(d){
     saved.plan=gate.plan;
     if(gate.met===true){
      saved.met=true;
-     if(gate.kept===true)saved.kept=true
+     if(typeof gate.photo==='boolean')saved.photo=gate.photo;
+     if(gate.kept===true){
+      saved.kept=true;
+      if([1,2,3].includes(gate.again))saved.again=gate.again
+     }
     }
    }
   }

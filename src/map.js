@@ -471,7 +471,7 @@ function paintPlaceList(){
   <button data-act="placeInfo" aria-expanded="false" aria-controls="placeDescription" aria-label="展开地点介绍">${ico('right',17)}</button></div><p id="placeDescription">${esc(s.desc)}</p>
   <div class="row wrap">${s.gateStory?'':btn('teleport','前往','pin','primary small',s.id)}
   ${route?.target.id===s.id?btn('clearRoute','取消导航','x','minor small'):btn('navigate','指路','route','minor small',s.id)}
-  ${doorDest[s.id]?btn('mapDoor','进室内','door','hollow small',s.id):''}${toursUI.mapButton(s.id)}</div>`;
+  ${doorDest[s.id]?btn('mapDoor','进室内','door','hollow small',s.id):''}${s.id==='west'&&!profile.extras.gate?btn('gate-open','校门故事','chat','minor small'):''}${toursUI.mapButton(s.id)}</div>`;
  dom('selection').hidden=!s;
  dom('selection').classList.remove('more')
 }

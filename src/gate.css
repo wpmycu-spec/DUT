@@ -51,3 +51,10 @@ body:has(#panel:not([hidden]) .sheet-gate) #messages .notice[data-field]{display
  .gate-note button{min-height:36px;padding:7px 11px}
  #page .gate-note p{font:500 14px/1.52 var(--sans);margin:6px 0}
 }
+.gate-recall{margin:12px 0;padding:12px 18px;background:#edf3ec;border-left:3px solid #3f756e;border-radius:0 12px 12px 0}
+.gate-recall small{display:flex;align-items:center;color:#356155}
+#page .gate-recall p{margin:6px 0;font:500 16px/1.6 var(--song)}
+@media(max-height:470px){
+ .gate-recall{margin:7px 0;padding:7px 12px}
+ #page .gate-recall p{font-size:14px}
+}

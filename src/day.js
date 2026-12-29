@@ -160,6 +160,7 @@ const dayUI=(()=>{
   if(r.road>=commute)mark(r,0)
  }
  function event(kind,id){
+  if(kind==='photo')gateUI.photo();
   const r=active();if(!r)return;
   const place=i=>places[i].find(k=>doorDest[k]===indoor);
   if(kind==='class'&&indoor==='class'&&r.course==null&&profile.subjects.includes(id)){
@@ -614,7 +615,7 @@ const dayUI=(()=>{
    btn('day-write','写进日记','check','primary small')+'</div>'+
    '<small>日记仅写入个人存档。手册保留最近 7 篇。</small></fieldset>':
    '<div class="day-seal"><b>今日事毕</b><span>6 / 6　·　支线 '+extra(r)+' / 3　·　已领 '+reward(r)+' 张纪念券</span></div>')+
-   '</div><div class="row center wrap day-finish">'+
+   '</div>'+(editing?'':gateUI.recall())+'<div class="row center wrap day-finish">'+
    (editing?'':(!data.run?btn('day-start','再过一天','sun','primary'):'')+btn('day-ticket','制作纪念票','mail','minor')+btn('page','成就称号','trophy','hollow small','awards')+btn('close','回校园','arrow','hollow'))+'</div>'
  }
  function page(){
@@ -625,6 +626,7 @@ const dayUI=(()=>{
   if(review>=0&&data.history[review])return journal(data.history[review],false,data.days-review);
   if(writing&&active()&&next(r)===5&&home())return journal(r,true);
   const intro=!r,paused=!!r?.paused;
+  const meeting=gateUI.link(),bothKept=profile.extras.gate?.again===3;
   const showGateFirst=gateUI.waiting()||(!r&&!data.days&&!profile.extras.gate)||[1,2].includes(profile.extras.gate?.stage);
   const controls=btn(paused?'day-pause':'day-start',paused?'继续今天':data.days?'开启新的一天':'开始今天','play','gilded');
   const first=paused?banner(r,'歇一会儿，进度还在','暂停期间不记录任务。回来时从「'+titles[r.selected]+'」继续。',controls):
@@ -635,7 +637,8 @@ const dayUI=(()=>{
   return sectionTop('校园任务　/　'+(data.days?'已写 '+data.days+' 篇日记':'凌水生活'),'大工学生的一天',
    r&&!paused?btn('day-pause','暂停','pause','hollow small'):data.days?btn('day-log','最近日记','book','hollow small',0):'')+
    (showGateFirst?gateUI.card():'')+
-   (profile.extras.gate?.room&&!profile.extras.gate.kept?'<div class="gate-next">'+gateUI.link()+'</div>':'')+
+   (bothKept?'':gateUI.recall())+
+   (meeting?'<div class="gate-next">'+meeting+'</div>':'')+
    (intro||paused?first:live(r)+letterHint(r))+
    '<div class="day-grid"><section><div class="spread"><h3>今天的日程</h3><b>'+n+' / 6</b></div>'+
     '<small>'+(r&&!paused?'点选未完成的任务可更换指引。':'前五项顺序自由，进度随存档保留。')+'</small>'+
@@ -644,7 +647,7 @@ const dayUI=(()=>{
     toggle('clock',data.follow,'天色跟随日程')+
     (r?toggle('size',data.compact,'精简任务提示'):'')+
     '<small>时刻为游戏设定，不用等待。传送可以赶路，任务要自己完成。</small></div>'+
-    sideNotes(r)+(showGateFirst?'':gateUI.card())+framingUI.link()+shelf()+'</aside></div>'
+    sideNotes(r)+(showGateFirst?'':gateUI.card())+(bothKept?gateUI.recall():'')+framingUI.link()+shelf()+'</aside></div>'
  }
  function unmount(destination){if(destination!=='day'){dayTicket.clear();writing=showErrand=false;review=-1}}
  return {initialize,page,guideTo,mount:dayTicket.mount,unmount,action,offers,walk,event,turnHint,hud,manualTime,updateLight,restoreTime:schedule,followUp,bookAction}
