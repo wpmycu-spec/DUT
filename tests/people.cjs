@@ -79,6 +79,56 @@ function preview(){
   console.log('Preview poses',n,'with 96 additional appearances and 4 photo outfits');
 }
 
+// Check the rendered jaw and crown at all three distances. Farther away
+// a classmate's accessories are folded into the skinned body.
+function studentScale(){
+  const b=fixture(),a=buildAvatars(b),id='classmate';
+  const cam=new T.PerspectiveCamera(61,1.75,.045,180),reflection=cam.clone();
+  const at=(joint,...p)=>new T.Vector3(...p).applyMatrix4(a.actor(id).getObjectByName(joint).matrixWorld);
+  const point=new T.Vector3();
+  let frames=0;
+  for(const distance of [4,26,66]){
+    cam.position.set(0,1.66,distance);cam.lookAt(0,.96,0);cam.updateMatrixWorld();
+    reflection.position.set(0,-1.66,distance);
+    reflection.up.set(0,-1,0);reflection.lookAt(0,-.96,0);reflection.updateMatrixWorld();
+    b.advance(1,.016,{camera:cam,night:0});
+    for(let i=0;i<8;i++){
+      const size=studentDyes.height[i]/165;
+      const p={...actor,id,color:(i%4)*8+i,look:(i<<10)|(i<<13)|(i%4),extra:(i+2)%4};
+      const pose=action=>{
+        a.update([{...p,action}],2,.033);
+        a.root.updateMatrixWorld(true);frames++;
+      };
+      pose('idle');
+      const body=a.actor(id).getObjectByName('body'),eyes=at('眼睛1');
+      assert(eyes.y/size>1.42&&eyes.y/size<1.52,'standing eye level');
+      assert(a.top(id)/size>1.58&&a.top(id)/size<1.76,'height with hair');
+      let chin=Infinity,crown=-Infinity;
+      body.skeleton.update();
+      const skin=body.geometry.attributes.skinIndex;
+      for(let k=0;k<skin.count;k++){
+        if(body.skeleton.bones[skin.getX(k)].name!=='脑袋')continue;
+        body.getVertexPosition(k,point).applyMatrix4(body.matrixWorld);
+        if(point.z>.035)chin=Math.min(chin,point.y);
+        crown=Math.max(crown,point.y);
+      }
+      assert((eyes.y-chin)/size<.136&&chin<eyes.y-.07*size,'oversized jaw');
+      assert(crown>eyes.y+.092*size&&crown<a.top(id)+.019,'name above the hair');
+      for(const camera of [cam,reflection]){
+        const frustum=new T.Frustum().setFromProjectionMatrix(
+          new T.Matrix4().multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse));
+        assert(frustum.intersectsObject(body),'lost player in normal or reflected view');
+      }
+      pose('heart');
+      assert(at('手1').distanceTo(at('爱心',.116,-.025,-.005))<.022,'heart grip');
+      pose('photo');
+      assert(at('手1').distanceTo(at('相机',.129,0,.002))<.015,'camera grip');
+      assert(Math.abs(at('眼睛1').y-at('相机').y)<.055,'lowered viewfinder');
+    }
+  }
+  console.log('Student stature, mirror, accessories and photo props',frames,'frames');
+}
+
 function locomotion(){
   // 24.6% plane, curved paths, three time steps and a heading wrap at ±π.
   const gx=.233,gz=-.08,plane=(x,z)=>8+x*gx+z*gz;
@@ -731,6 +781,7 @@ function streets(){
 }
 
 preview();
+studentScale();
 locomotion();
 gestures();
 handlebars();
