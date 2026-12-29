@@ -68,7 +68,7 @@ for(const hz of [24,30,45,60,90,120,144]){
 {
  // Uneven groups with the same underlying speed. Compare RMS jitter against
  // the previous direct-delta path at the same display tick.
- function stream(hz,events){
+ function stream(hz,events,limit){
   const s=input();s.event('pointerdown',0);let x=0,last=0,raw=0,pan=0,peak=0;
   const mean=events.reduce((a,b)=>a+b)/events.length;
   for(let i=0;i<240;i++){
@@ -80,11 +80,51 @@ for(const hz of [24,30,45,60,90,120,144]){
   }
   s.event('pointerup',x);close(s.yaw(),x);
   assert.ok(peak<=4.00001);assert.ok(pan<raw*.75);
+  assert.ok(Math.sqrt(pan/240)*sense*180/Math.PI<limit);
   console.log('Synthetic',hz,'Hz, degrees/step RMS error:',
    ...[raw,pan].map(v=>(Math.sqrt(v/240)*sense*180/Math.PI).toFixed(3)),
    'max queued CSS px',peak.toFixed(2))
  }
- stream(60,[2,12,6,10,4,8]);stream(120,[6,0])
+ stream(60,[2,12,6,10,4,8],.37);stream(120,[6,0],.08);
+ stream(90,[4,0,4],.11);stream(60,[9,11,20,10,10,20],.52)
+}
+// Real update intervals can alternate even at a constant frame cap.
+// Equal finger speed must produce equal yaw per second, without a heartbeat
+// from the longer refresh intervals or a delayed kick at release.
+for(const times of [[1/90,2/90],[2/165,3/165,3/165,3/165],[1/120,1/60,1/90,1/45]]){
+ const s=input();s.event('pointerdown',0);
+ let x=0;
+ for(let i=0;i<200;i++){
+  const dt=times[i%times.length];x+=dt*400;
+  s.event('pointermove',x);s.tick(dt);close(s.yaw(),x)
+ }
+ s.event('pointerup',x);close(s.yaw(),x)
+}
+{
+ const s=input();
+ // A slightly noisy tap stays put. A slow drag still includes its lead-in.
+ s.event('pointerdown',350,190);s.event('pointermove',350.7,189.4);s.tick(1/60);
+ s.event('pointerup',351,190.2);close(s.yaw(),0);close(s.pitch(),0);assert.equal(s.picks(),1);
+ s.event('pointerdown',350);
+ for(let i=1;i<=24;i++){s.event('pointermove',350+i*.4);s.tick(1/90)}
+ s.event('pointerup',359.6);close(s.yaw(),9.6);assert.equal(s.picks(),1)
+}
+{
+ const a=input(),b=input();
+ for(const s of [a,b]){
+  s.ctx.profile.touchSensitivity=3;s.ctx.profile.verticalSense=2.3;
+  s.ctx.fovBase=88;s.event('pointerdown',0,0)
+ }
+ // A fast horizontal pan must not disturb a slower vertical sweep.
+ for(let i=1;i<=60;i++){
+  const x=Math.sin(i*.5)*72,y=Math.sin(i*.18)*23,dt=i%3?1/120:1/60;
+  a.event('pointermove',x,y);b.event('pointermove',0,y);a.tick(dt);b.tick(dt);
+  close(a.pitch(),b.pitch());
+  const wanted=.00366*3*1.1;
+  assert.ok(Math.abs(a.ctx.walker.yaw-x*wanted)<=Math.PI/180+1e-9);
+  assert.ok(Math.abs(a.ctx.walker.pitch+y*wanted*2.3)<=Math.PI/180+1e-9)
+ }
+ a.event('pointerup',0,0);a.tick(1/120);close(a.yaw(),0);close(a.pitch(),0)
 }
 // Short turns can wait for a third sustained slow sampling window. Very low
 // frame rates, other inputs and manual quality locks retain normal behaviour.
