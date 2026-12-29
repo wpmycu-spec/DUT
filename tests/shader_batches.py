@@ -17,7 +17,13 @@ CHECK_BATCHES = r"""(()=>{
   new T.Matrix4().makeTranslation(-roof.x,23.297-roof.z,-roof.y));
  const curtain=new T.Box3(V3(-10.989,3.88,-5.473),V3(10.989,20.34,-5.369));
  const m=mat4(),bounds=new T.Box3();
- const count={boxes:0,closed:0,plants:0,windows:0,surfaces:0};
+ const count={boxes:0,closed:0,plants:0,windows:0,surfaces:0,strided:0};
+ function perInstance(attr){
+  if(!attr)return false;
+  if(attr.isInstancedBufferAttribute)return attr.meshPerAttribute===1;
+  return attr.isInterleavedBufferAttribute&&attr.data.isInstancedInterleavedBuffer&&
+    attr.data.meshPerAttribute===1&&attr.data.stride===attr.itemSize&&attr.offset===0
+ }
  if(solidMat.defines.PRIMITIVE||!roof.z)throw Error('Missing full shader or Lingxi anchor');
  for(const row of savedMeshes){
   const o=row.obj,flag=o.material.defines?.PRIMITIVE;
@@ -31,8 +37,18 @@ CHECK_BATCHES = r"""(()=>{
   if(!flag||!o.isInstancedMesh||box!==!!o.material.defines.BOX_VIEW)
    throw Error('Unexpected PRIMITIVE or BOX_VIEW assignment');
   const finish=o.geometry.getAttribute('finish');
-  if(!finish?.normalized||!finish.isInstancedBufferAttribute||finish.count!==o.count)
+  if(!finish?.normalized||!perInstance(finish)||finish.count!==o.count||
+     finish.itemSize!==4||!(finish.array instanceof Uint8Array))
    throw Error('Expected a normalized finish per instance');
+  const matrix=o.instanceMatrix;
+  if(!perInstance(matrix)||matrix.count!==o.count||![12,16].includes(matrix.itemSize)||
+     !(matrix.array instanceof Float32Array)||!!matrix.isInterleavedBufferAttribute!==!!finish.isInterleavedBufferAttribute)
+   throw Error('Instance matrix and finish must agree');
+  if(finish.isInterleavedBufferAttribute){
+   if(o.userData.borrowable||row.rounded?.some(g=>g.attributes.finish!==finish))
+    throw Error('Stale or movable instance view');
+   count.strided+=o.count
+  }
   let road=false;
   for(let i=0;i<o.count;i++){
    const id=round(255*finish.getW(i));
