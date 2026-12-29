@@ -1074,10 +1074,14 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
       if(imported){
         partID=3;
         const {p,tri,tails:tailStart}=studentMesh(2+Number(masculine)),start=P.length/3;
+        const tucked=tails&&(look&tuckedHair);
         for(let i=0;i<p.length;i+=5){
           if(i&&i%4500===0)yield;
           const x=p[i]*.0001,y=p[i+1]*.0001,z=p[i+2]*.0001,t=sin(.55*p[i+3]);
-          point(i/5>=tailStart?hair:head,x,y,z,hairTone);
+          // Sweep back from the ties around the outside of the earcups.
+          const tail=i/5>=tailStart;
+          const clearance=tucked&&tail?.132*smooth((.176-y)/.142)*(.71+.29*smooth((y+.29)/.21)):0;
+          point(tail?hair:head,x,y,z-clearance,hairTone);
           finish[finish.length-1]=p[i+3];
           const light=.053*spot((y-.133-.01*t)/.041,0)+.023*smooth((y-.044)/.13);
           glaze(hairTone,lustre,light,p[i+4]*.005);
@@ -1129,6 +1133,7 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
             // Keep the temple covered where the mortarboard compresses
             // the crown above it. Stay inside the lower band of the cap.
             const pad=graduate?1+.134*smooth((y-.042)/.059)*(1-smooth((y-.15)/.058))*(.56+.44*smooth((v+.65)/.56)):1;
+            const fold=cap&&masculine&&!j?1-.39*smooth((.24-v)/.31):1;
             if(taper&&j<3&&v<-.034){
               // The inner edge rolls into the lifted jaw. Taper the next
               // two rings to a shallower, broken outline behind the ears.
@@ -1138,8 +1143,8 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
               const depth=.216-.115*back*back;
               const w=j===0?.15-.128*back:j===1?depth-.054*back:.222-.065*back;
               const h=j===0?edge+.023:j===1?edge:edge*.745;
-              point(head,lerp(x*pad,w*u,fade),lerp(y,h,fade),lerp(z*pad,w*v-.012,fade),hairTone);
-            }else point(head,x*pad,y,z*pad,hairTone);
+              point(head,fold*lerp(x*pad,w*u,fade),lerp(y,h,fade),fold*lerp(z*pad,w*v-.012,fade),hairTone);
+            }else point(head,x*pad*fold,y,z*pad*fold,hairTone);
             finish[finish.length-1]=comb(a,t);
             const gleam=exp(-(((y-.14+.014*depth)/.031)**2));
             glaze(hairTone,lustre,(.033+.045*max(0,flow))*gleam,.73+.17*smooth(t*2.2)+.14*depth);
@@ -4460,6 +4465,7 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
   // A look excludes height (a rig transform), the garment dye, and separate
   // glasses. Index and shape buffers can then be shared by all matching
   // classmates, even if they change colours while standing together.
+  const tuckedHair=1<<18;
   const wardrobe=new Map(),spare=new Map(),pending=new Map();
   let retained=0,scheduled=false;
   function remember(look,style,lod,layers,sku,fit){
@@ -4527,7 +4533,11 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
     }
   }
   function selectBody(s,lod,pack,gradual){
-    const look=s.look&~((7<<10)|(3<<18)),style=s.style>>3;
+    const style=s.style>>3;
+    // Glasses are separate meshes. Reuse one of their masked-out bits
+    // only in the local cut, so loose and tucked tails can coexist.
+    const tuck=!lod&&s.extra===3&&style===1&&s.design.face===2;
+    const look=(s.look&~((7<<10)|(3<<18)))|(tuck?tuckedHair:0);
     const layers=pack?1+s.frames+4*s.extra:0;
     // The extra bit for summer clothing lives only in this local cache.
     const sku=look+0x1000000*(style+4*(lod+3*layers));
