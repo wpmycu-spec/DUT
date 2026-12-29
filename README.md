@@ -1,23 +1,17 @@
-<h1 align="center">云游大工</h1>
-
-<p align="center"><strong>永远不会毕业的大工</strong></p>
-
 <p align="center">
-  <a href="https://github.com/wpmycu-spec/DUT/releases/latest"><img src="docs/lingshui/campus-server.svg" width="330" alt="大工校园公开服"></a>
+  <a href="https://47.93.230.250/play">
+    <picture>
+      <source media="(max-width: 640px)" srcset="docs/lingshui/cover-mobile.webp">
+      <img width="100%" src="docs/lingshui/cover.webp" alt="云游大工 · 永远不会毕业的大工｜公开服 · 点此进入">
+    </picture>
+  </a>
 </p>
 
 <p align="center">
-  <strong>玩家自建 · 免下载 · 手机请横屏</strong><br>
-  点开后选择页首的同名链接，西南门见！
+  <a href="https://github.com/wpmycu-spec/DUT/releases/latest/download/DUT-play.zip"><img width="31%" height="48" src="docs/lingshui/download.svg" alt="单人下载"></a>
+  <a href="https://github.com/wpmycu-spec/DUT/releases/latest/download/DUT-LAN.zip"><img width="31%" height="48" src="docs/lingshui/lan.svg" alt="联机下载"></a>
+  <a href="docs/开始游玩.md"><img width="31%" height="48" src="docs/lingshui/guide.svg" alt="新手指南"></a>
 </p>
-
-<p align="center">
-  <a href="https://github.com/wpmycu-spec/DUT/releases/latest/download/DUT-play.zip"><strong>下载单人版</strong></a>　·　
-  <a href="https://github.com/wpmycu-spec/DUT/releases/latest/download/DUT-LAN.zip">下载联机版</a>　·　
-  <a href="docs/开始游玩.md">第一次玩</a>
-</p>
-
-![游戏实景，初雪后的凌水湖，湖心亭和红色彩虹桥倒映在晚霞里](docs/lingshui/lake.webp)
 
 如果再给你一个下午，你会约谁回大工走走？
 
@@ -27,7 +21,7 @@
 
 | 想怎么玩 | 从这里开始 |
 | --- | --- |
-| 和大家一起逛 | 打开 **[大工校园公开服](https://github.com/wpmycu-spec/DUT/releases/latest)**，点页首的同名链接进校。按 **O** 或点在线人数找同学。 |
+| 和大家一起逛 | 点 **[大工校园公开服](https://47.93.230.250/play)** 直接进校。手机请横屏。按 **O** 或点在线人数找同学。 |
 | 一个人随便逛 | 下载 **[DUT-play.zip](https://github.com/wpmycu-spec/DUT/releases/latest/download/DUT-play.zip)**，解压后用支持 WebGL 2 的 Chrome 或 Edge 打开 `云游大工.html`。 |
 | 和室友一起玩 | 房主安装 Python 3.10 或更新版本，再完整解压 **[DUT-LAN.zip](https://github.com/wpmycu-spec/DUT/releases/latest/download/DUT-LAN.zip)**。Windows 双击 `start-lan.cmd`，macOS 或 Linux 运行 `sh ./start-lan.sh`。按提示选网卡和「主世界首页」，把地址发给同一局域网的同学。[联机指南](docs/联机.md) |
 | 已有同学的邀请 | 在浏览器里打开完整链接。用主世界首页时保留「主世界」，带房间码的私有邀请需在「同学在线」点「加入房间」。按 **O** 或点在线人数找人。手机请横屏。[手机与离线](docs/手机与离线.md) |
@@ -121,4 +115,4 @@ Windows 可运行 `py -3 -B tools/build.py`，再双击 `start-world.cmd`。本�
 
 分享前请检查并移除个人信息、存档、联机邀请码和房主数据库。
 
-以上校园场景图片均为游戏实机截图。校方实拍、全景、视频及其他人的 Blender 项目仅用于比对。地图数据 © OpenStreetMap 贡献者，遵循 ODbL。引擎、地形和其他来源见[第三方声明](THIRD_PARTY_NOTICES.md)。原创代码和素材允许非商业使用、修改和分享。商业使用需另行取得书面授权，详见[非商业使用许可](LICENSE)。
+封面取自[凌水湖畔实景截图](docs/lingshui/lake.webp)，题字沿用游戏原画。以上校园场景图片均为游戏实机截图。校方实拍、全景、视频及其他人的 Blender 项目仅用于比对。地图数据 © OpenStreetMap 贡献者，遵循 ODbL。引擎、地形和其他来源见[第三方声明](THIRD_PARTY_NOTICES.md)。原创代码和素材允许非商业使用、修改和分享。商业使用需另行取得书面授权，详见[非商业使用许可](LICENSE)。
