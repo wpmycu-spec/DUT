@@ -10,6 +10,10 @@ function campusClothingLight(material){
     for(const key of ['uSunMap','uSunMatrix','uShadowOn','uShadowPitch','uTap','uLow',
       'uReflection','uStreet','uMapSize','uNight','uIndoor','uSeason','uEvening',
       'uLampSite','uLampTone','uGrain'])shader.uniforms[key]=uniforms[key];
+    // portraitFinish attaches the part mask before compilation. The crowd,
+    // cats and uniforms share this hook but have no such vertex channel.
+    const portrait=!!material.defaultAttributeValues?.portraitPart;
+    if(portrait)for(const key of ['uSun','uWeather','uFineLight'])shader.uniforms[key]=uniforms[key];
     const point='varying vec4 studentPoint; varying vec2 threadUv; varying vec3 coatLight;\n';
     // The four-light fragment path combined with Three's Lambert / Phong
     // shaders can lose the D3D11 context even in an empty scene. Interpolate
@@ -49,7 +53,7 @@ function campusClothingLight(material){
       coatLight=coatIrradiance(studentPoint.xyz,inverseTransformDirection(transformedNormal,viewMatrix));
       #include <project_vertex>
     `);
-    shader.fragmentShader=point+sharedGL+shader.fragmentShader.replace('#include <opaque_fragment>',`
+    shader.fragmentShader=(portrait?'#define CAMPUS_PORTRAIT\n':'')+point+sharedGL+shader.fragmentShader.replace('#include <opaque_fragment>',`
       if(uIndoor<.5){
         vec3 p=studentPoint.xyz;
         float d2=dot(vViewPosition,vViewPosition),reach=uLow>.5?576.:3136.;
@@ -70,7 +74,7 @@ function campusClothingLight(material){
         outgoingLight+=(diffuseColor.rgb*.134+.014)*rim*rim*(1.-.63*uNight);
         if(uSeason>2.5){
           // Soft snow bounce and the warm edge on hats and woollen sleeves.
-          float facing=clamp(normal.y*.5+.5,.0,1.);
+          float facing=clamp(dot(normal,viewMatrix[1].xyz)*.5+.5,.0,1.);
           outgoingLight+=diffuseColor.rgb*vec3(.097,.105,.137)*uNight*(1.05-.43*facing);
           outgoingLight+=vec3(.047,.025,.011)*rim*rim*facing*uEvening;
         }
@@ -80,7 +84,36 @@ function campusClothingLight(material){
         }
         if(d2<64.&&uLow<.5&&uReflection<.5){
           vec2 grain=texture2D(uGrain,threadUv).rg-.5;
-          outgoingLight*=1.+(.148*grain.x+.062*grain.y)*(1.-smoothstep(16.,64.,d2));
+          float nearView=1.-smoothstep(16.,64.,d2);
+          float weave=.148*grain.x+.062*grain.y;
+          #ifdef CAMPUS_PORTRAIT
+            // The rest-pose cloth coordinates also span the head. Keep the
+            // weave off skin, eyes and hair, which have their own finish.
+            float part=vPortraitPart.x;
+            weave*=1.-smoothstep(.05,.85,part);
+            if(uFineLight>.5){
+              float top=clamp(.5+.5*dot(normal,viewMatrix[1].xyz),.0,1.);
+              float sun=dot(normal,mat3(viewMatrix)*uSun);
+              float clear=light*(1.-uNight)*(1.-uWeather.y);
+              float shade=1.-smoothstep(.09,.61,dot(outgoingLight,vec3(.3,.57,.13)));
+              // Sky on the crown, warm grazing light towards the low sun.
+              // Use the current shadow map and the existing lamp irradiance.
+              vec3 sky=vec3(.016,.024,.046)*top*(1.-.58*uNight);
+              vec3 edge=sky+clear*vec3(.094,.067,.041)*smoothstep(-.28,.67,sun);
+              edge+=coatLight*uNight*.22;
+              vec3 fill=edge*rim*rim*(part>2.5?1.46:.77);
+              if(part>.5&&part<1.5){
+                // Low-frequency return around the cheek and neck. Preserve
+                // the albedo of each skin tone and the contrast in the eyes.
+                float wrap=clear*max(.0,1.-abs(sun+.08));
+                float ambient=(.058+.116*uNight+.057*uEvening)*(.53+.47*top);
+                vec3 bounce=vec3(1.04,1.,.97)*ambient+vec3(.123,.068,.047)*wrap;
+                fill+=shade*(diffuseColor.rgb*bounce+sky*.19);
+              }
+              outgoingLight+=fill*nearView;
+            }
+          #endif
+          outgoingLight*=1.+weave*nearView;
         }
         outgoingLight*=studentPoint.w;
       }
