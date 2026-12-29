@@ -271,8 +271,6 @@ EXERCISE = r"""
 
 
 def run():
-    shader = (ROOT / 'src/shading.js').read_text()
-    bind = shader[shader.index('function bindShadowTarget'):shader.index('function makeShadowTarget')]
     optics = (ROOT / 'src/optics.js').read_text()
     with sync_playwright() as pw:
         browser = view.launch(pw, 'soft')
@@ -283,7 +281,7 @@ def run():
             page.on('console', lambda m: errors.append(m.text) if m.type == 'error' else None)
             page.add_script_tag(path=ROOT / 'assets/three.min.js')
             for aa in (False, True):
-                result = page.evaluate('aa=>{' + SETUP + bind + optics + EXERCISE + '}', aa)
+                result = page.evaluate('aa=>{' + SETUP + optics + EXERCISE + '}', aa)
                 print('PASS', 'AA' if aa else 'no AA', result, flush=True)
             assert not errors, errors
         finally:
