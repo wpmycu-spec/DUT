@@ -5,7 +5,7 @@ const assert=require('node:assert/strict');
 const {readFileSync}=require('node:fs'),{join}=require('node:path');
 const root=join(__dirname,'..'),T=require(join(root,'assets/three.min.js'));
 const src=['core','maincourt','shrubs'].map(f=>readFileSync(join(root,'src',f+'.js'),'utf8')).join('\n');
-const {template,mask,record,visit}=Function('THREE','WORLD',src+`
+const build=Function('THREE','WORLD',src+`
  const uniforms={},sharedGL='',tinyDevice=false,visualOptions={meadows:true,conserve:false};
  let quality=0,indoor='';
  function makeShader(vertexShader,fragmentShader,opts){return new T.ShaderMaterial({vertexShader,fragmentShader,...opts})}
@@ -16,7 +16,9 @@ const {template,mask,record,visit}=Function('THREE','WORLD',src+`
   return scene.children.find(o=>o.isMesh)
  }
  return {template:i=>courtPlantTemplate('shrub',i),mask:fillHedgeMask,record:hedgeTips.record,visit}
-`)(T,require(join(root,'assets/world.json')));
+`);
+const world=require(join(root,'assets/world.json'));
+const {template,mask,record,visit}=build(T,world);
 
 // Coarse meshes borrow the near mesh's culling sphere. Check all levels
 // and the surface orientation before the fragment shader flips back faces.
@@ -68,6 +70,20 @@ for(let i=0;i<batch.count;i++){
 }
 record(batch);
 assert(!visit(0,0)&&!visit(0,2,true),'shoots allocated on lightweight preset');
+// The CPU/older-engine layout has a fourth component per column. Each
+// seed and shoot must match when the same anchor uses affine columns.
+const packed=build(T,world),full=batch.instanceMatrix.array;
+const affine=full.filter((_,i)=>i%4!==3);
+packed.record({count:batch.count,geometry:g,instanceMatrix:new T.InstancedBufferAttribute(affine,12)});
+for(const x of [-19,-7,0,4,17]){
+ const a=visit(x,2),b=packed.visit(x,2);
+ assert.equal(b.geometry.instanceCount,a.geometry.instanceCount);
+ for(const [name,attr] of Object.entries(a.geometry.attributes)){
+  if(!attr.isInstancedBufferAttribute)continue;
+  const n=a.geometry.instanceCount*attr.itemSize;
+  assert.deepEqual(b.geometry.attributes[name].array.subarray(0,n),attr.array.subarray(0,n),name)
+ }
+}
 for(const tier of [1,2]){
  let last,low=Infinity,high=0;
  for(let i=-424;i<=160;i++){

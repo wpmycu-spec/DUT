@@ -24,10 +24,14 @@ const thinDevice=tinyDevice||coarseScreen||innerWidth<760;
 const textureTier=min(tinyDevice||maxTex<3072?0:maxTex<4096?1:2,
  deviceBoot.maps<0?(thinDevice?1:2):deviceBoot.maps);
 const compactMaps=textureTier<2;
-// Leave headroom on phones and memory-limited desktops. The walking
-// performance sampler can still scale down or recover within this ceiling.
-const defaultQuality=thinDevice?0:!compactMaps&&maxTex>=8192&&
- navigator.hardwareConcurrency>=8&&(navigator.deviceMemory||8)>=8?2:1;
+// Pick a starting ceiling for new profiles only. A touch screen by itself
+// says little about GPU capacity, especially on tablets and laptops.
+function initialDetail(cores,memory){
+ if(tinyDevice||!textureTier)return 0;
+ if(thinDevice)return maxTex>=16384&&cores>=8&&memory>=8?1:0;
+ return !compactMaps&&maxTex>=8192&&cores>=8&&(memory||8)>=8?2:1
+}
+const defaultQuality=initialDetail(navigator.hardwareConcurrency,navigator.deviceMemory);
 let quality=thinDevice?0:1,renderScale=1,activeScene='intro',season=0,period=0,night=0,elapsed=0,indoor='',fovBase=62;
 const visualOptions={shadows:true,reflections:true,shadowLimit:0,reflectionLimit:0,meadows:true,conserve:false,distance:1,crowd:1};
 const uniforms={};
@@ -1507,19 +1511,20 @@ function roundedDetail(o,original){
 // distant flowerbed across the road no longer forces every tiny screw on
 // a 96 m block to be submitted. Do not split a guardrail or a borrowable bike.
 function detailParts(o){
- if(o.count<124||o.cycleRef||o.lod!==1&&o.lod!==2||o.transforms[12]>3800)return [null];
- const t=o.transforms,out=[];
+ const t=o.transforms,stride=o.stride,origin=3*stride/4;
+ if(o.count<124||o.cycleRef||o.lod!==1&&o.lod!==2||t[origin]>3800)return [null];
+ const out=[];
  function partition(list,depth){
   let x0=Infinity,x1=-Infinity,z0=Infinity,z1=-Infinity;
   for(let i of list){
-   const x=t[i*16+12],z=t[i*16+14];
+   const k=i*stride+origin,x=t[k],z=t[k+2];
    x0=min(x0,x);x1=max(x1,x);z0=min(z0,z);z1=max(z1,z)
   }
   const w=x1-x0,h=z1-z0;
   if(list.length<124||max(w,h)<(list.length>430?24:41)||depth===4){out.push(depth?list:null);return}
-  const axis=w>h?12:14,middle=(w>h?x0+x1:z0+z1)*.5;
+  const axis=w>h?origin:origin+2,middle=(w>h?x0+x1:z0+z1)*.5;
   const a=[],b=[];
-  for(const i of list)(t[i*16+axis]<middle?a:b).push(i);
+  for(const i of list)(t[i*stride+axis]<middle?a:b).push(i);
   if(!a.length||!b.length){out.push(depth?list:null);return}
   partition(a,depth+1);partition(b,depth+1)
  }
@@ -1576,26 +1581,24 @@ function writeAffine(i,m){
  const a=this.instanceMatrix.array,t=m.elements;
  for(let k=i*12,j=0;j<16;j+=4,k+=3){a[k]=t[j];a[k+1]=t[j+1];a[k+2]=t[j+2]}
 }
-function packPlacement(mesh){
- if(!compactTransforms||mesh.userData.borrowable||mesh.instanceMatrix.itemSize!==16)return;
- const a=mesh.instanceMatrix.array,out=new Float32Array(mesh.count*12);
- for(let j=0,k=0;j<a.length;j+=4,k+=3){
-  out[k]=a[j];out[k+1]=a[j+1];out[k+2]=a[j+2]
- }
- mesh.instanceMatrix=new T.InstancedBufferAttribute(out,12);
- mesh.getMatrixAt=readAffine;mesh.setMatrixAt=writeAffine
+function setPlacement(mesh,transforms,stride){
+ mesh.instanceMatrix=new T.InstancedBufferAttribute(transforms,stride);
+ mesh.count=mesh.instanceMatrix.count;
+ if(stride===12){mesh.getMatrixAt=readAffine;mesh.setMatrixAt=writeAffine}
 }
 function batchSphere(mesh){
  const source=mesh.geometry.boundingSphere,center=source.center;
  const a=mesh.instanceMatrix.array,target=new T.Sphere(),one=new T.Sphere();
- for(let i=0;i<a.length;i+=16){
-  const sx=a[i]**2+a[i+1]**2+a[i+2]**2,sy=a[i+4]**2+a[i+5]**2+a[i+6]**2;
-  const sz=a[i+8]**2+a[i+9]**2+a[i+10]**2;
+ const stride=mesh.instanceMatrix.itemSize,col=stride/4;
+ for(let i=0;i<a.length;i+=stride){
+  const j=i+col,k=j+col,p=k+col;
+  const sx=a[i]**2+a[i+1]**2+a[i+2]**2,sy=a[j]**2+a[j+1]**2+a[j+2]**2;
+  const sz=a[k]**2+a[k+1]**2+a[k+2]**2;
   one.radius=source.radius*sqrt(max(sx,sy,sz));
   one.center.set(
-   a[i]*center.x+a[i+4]*center.y+a[i+8]*center.z+a[i+12],
-   a[i+1]*center.x+a[i+5]*center.y+a[i+9]*center.z+a[i+13],
-   a[i+2]*center.x+a[i+6]*center.y+a[i+10]*center.z+a[i+14]);
+   a[i]*center.x+a[j]*center.y+a[k]*center.z+a[p],
+   a[i+1]*center.x+a[j+1]*center.y+a[k+1]*center.z+a[p+1],
+   a[i+2]*center.x+a[j+2]*center.y+a[k+2]*center.z+a[p+2]);
   const margin=target.radius-one.radius;
   if(margin>=0&&target.center.distanceToSquared(one.center)<=margin*margin)continue;
   target.union(one)
@@ -1639,9 +1642,9 @@ async function commitGeometry(checkpoint){
   if(!shape.boundingSphere)shape.computeBoundingSphere();
   for(const ids of detailParts(o)){
    const n=ids?ids.length:o.count,g=new T.BufferGeometry();
-   const reuse=o.capacity===n;
-   const finish=ids?new Uint8Array(n*4):reuse?o.finishes:o.finishes.slice(0,n*4);
-   const m=ids?new Float32Array(n*16):reuse?o.transforms:o.transforms.slice(0,n*16);
+   const reuse=o.capacity===n,stride=o.stride;
+   const finish=ids?new Uint8Array(n*4):reuse?o.finishes:resizeBatch(o.finishes,Uint8Array,n*4);
+   const m=ids?new Float32Array(n*stride):reuse?o.transforms:resizeBatch(o.transforms,Float32Array,n*stride);
    g.index=shape.index;g.attributes={...shape.attributes};g.boundingSphere=shape.boundingSphere;
    g.setAttribute('finish',new T.InstancedBufferAttribute(finish,4,true));
    const paired=closed&&o.kind==='b';
@@ -1649,20 +1652,18 @@ async function commitGeometry(checkpoint){
    // The builder already populated each matrix in GPU order. Avoid writing
    // a second full set of identities only to overwrite them immediately.
    const mesh=new T.InstancedMesh(g,paired?viewBoxMaterial:closed?closedMaterial:plant?plantMaterial:reflectedPrimitive,0);
-   mesh.instanceMatrix=new T.InstancedBufferAttribute(m,16);
-   mesh.count=n;
+   setPlacement(mesh,m,stride);
    if(ids){
     const rgba=new Uint32Array(finish.buffer),original=new Uint32Array(o.finishes.buffer);
     for(let i=0;i<n;i++){
      const source=ids[i];rgba[i]=original[source];
-     for(let j=0;j<16;j++)m[i*16+j]=o.transforms[source*16+j]
+     for(let j=0;j<stride;j++)m[i*stride+j]=o.transforms[source*stride+j]
     }
    }
    if(o.cycleRef){o.cycleRef.attr=mesh.instanceMatrix;mesh.userData.borrowable=true}
    if((o.kind[0]==='o'||o.kind==='dut-plant-shrub')&&typeof hedgeTips!=='undefined')hedgeTips.record(mesh);
    batchSphere(mesh);
    staticItem(mesh,o.lod);
-   packPlacement(mesh);
    savedMeshes[savedMeshes.length-1].rounded=roundedDetail(o,g)
   }
   o.transforms=o.finishes=null;

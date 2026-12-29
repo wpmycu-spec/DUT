@@ -244,27 +244,43 @@ function batchKey(x,z){return x>4000?'r'+round(x/100):floor((x+48)/96)+'x'+floor
 // half a million transforms would otherwise retain millions of boxed
 // coordinates until the last draw call was assembled.
 class CampusBatch{
- constructor(kind,lod){this.kind=kind;this.lod=lod;this.count=0;this.capacity=0}
- get m(){return this.transforms.subarray(0,this.count*16)}
+ constructor(kind,lod,mutable=false){
+  this.kind=kind;this.lod=lod;this.count=0;this.capacity=0;
+  // Decide the layout before allocating. Borrowable bicycles edit full
+  // matrices in place. CPU-only scene builders also use the full layout.
+  this.stride=!mutable&&typeof compactTransforms!=='undefined'&&compactTransforms?12:16
+ }
+ get m(){return this.transforms.subarray(0,this.count*this.stride)}
  get a(){return this.finishes.subarray(0,this.count*4)}
  grow(){
   const capacity=8+Math.trunc(this.capacity*1.4);
-  const transforms=new Float32Array(capacity*16),finishes=new Uint8Array(capacity*4);
-  if(this.count){transforms.set(this.transforms);finishes.set(this.finishes)}
-  this.transforms=transforms;this.finishes=finishes;this.capacity=capacity
+  this.transforms=resizeBatch(this.transforms,Float32Array,capacity*this.stride);
+  this.finishes=resizeBatch(this.finishes,Uint8Array,capacity*4);
+  this.capacity=capacity
  }
  append(a,w,h,d,x,y,z,col,m){
   if(w*h*d<0)this.mirrored=true;
   if(this.count===this.capacity)this.grow();
-  let j=this.count*16,k=this.count*4;
-  const t=this.transforms,c=this.finishes;
-  t[j]=a[0]*w;t[j+1]=a[1]*w;t[j+2]=a[2]*w;
-  t[j+4]=a[4]*h;t[j+5]=a[5]*h;t[j+6]=a[6]*h;
-  t[j+8]=a[8]*d;t[j+9]=a[9]*d;t[j+10]=a[10]*d;
-  t[j+12]=x;t[j+13]=y;t[j+14]=z;t[j+15]=1;
+  const step=this.stride/4,k=this.count*4,t=this.transforms,c=this.finishes;
+  let j=this.count*this.stride;
+  t[j]=a[0]*w;t[j+1]=a[1]*w;t[j+2]=a[2]*w;j+=step;
+  t[j]=a[4]*h;t[j+1]=a[5]*h;t[j+2]=a[6]*h;j+=step;
+  t[j]=a[8]*d;t[j+1]=a[9]*d;t[j+2]=a[10]*d;j+=step;
+  t[j]=x;t[j+1]=y;t[j+2]=z;if(step===4)t[j+3]=1;
   c[k]=col[0];c[k+1]=col[1];c[k+2]=col[2];c[k+3]=m;
   this.count++
  }
+}
+// Builders own these arrays until upload. Moving large buffers while
+// growing or trimming also releases the old storage before the next GC.
+// A Uint16 -> Uint32 index upgrade must convert values, not raw bytes.
+function resizeBatch(source,Type,length){
+ if(source&&source.constructor===Type){
+  if(source.byteLength>=16384&&source.buffer.transferToFixedLength)
+   return new Type(source.buffer.transferToFixedLength(length*Type.BYTES_PER_ELEMENT));
+  if(source.length>length)return source.slice(0,length)
+ }
+ const array=new Type(length);if(source)array.set(source);return array
 }
 function instance(kind,x,y,z,w,h,d,c,yaw,m,lod=0,quat=null){
  if(!Number.isFinite(x+y+z+w+h+d)||!Number.isFinite(yaw)||
@@ -277,7 +293,7 @@ function instance(kind,x,y,z,w,h,d,c,yaw,m,lod=0,quat=null){
  if(level!==8&&!cycleRecord&&x<3800&&m==='metal'&&kind==='b'&&
     min(abs(w),abs(d))<=.16&&tall>=.418&&tall<5.6&&y-terrain(x,z)<4.65)level=8;
  let id=batchKey(x,z)+'/'+kind+'/'+level+(cycleRecord?'/park':''),o=batches.get(id);
- if(!o){o=new CampusBatch(kind,level);batches.set(id,o)}
+ if(!o){o=new CampusBatch(kind,level,!!cycleRecord);batches.set(id,o)}
  if(cycleRecord)cycleRange(o,o.count*16,16,true);
  if(quat)tmpMat.makeRotationFromQuaternion(quat);else tmpMat.makeRotationY(yaw);
  o.append(tmpMat.elements,w,h,d,x,y,z,rgb(c),MM[m]??0);
@@ -290,14 +306,11 @@ class CampusFaces{
  ensure(n,needsUV){
   if(this.count+n>this.capacity){
    const size=max(this.count+n,32+Math.trunc(this.capacity*1.55));
-   const grow=(source,type,length)=>{
-    const value=new type(length);if(source)value.set(source);return value
-   };
-   this.p=grow(this.p,Float32Array,size*3);
-   this.n=grow(this.n,Int16Array,size*3);
-   this.c=grow(this.c,Uint8Array,size*4);
-   this.idx=grow(this.idx,size<65535?Uint16Array:Uint32Array,size*3);
-   if(this.uv)this.uv=grow(this.uv,this.uv.constructor,size*2);
+   this.p=resizeBatch(this.p,Float32Array,size*3);
+   this.n=resizeBatch(this.n,Int16Array,size*3);
+   this.c=resizeBatch(this.c,Uint8Array,size*4);
+   this.idx=resizeBatch(this.idx,size<65535?Uint16Array:Uint32Array,size*3);
+   if(this.uv)this.uv=resizeBatch(this.uv,this.uv.constructor,size*2);
    this.capacity=size
   }
   // Window UVs count whole bays and floors. WebGL reads unnormalised
@@ -308,7 +321,7 @@ class CampusFaces{
   const g=new T.BufferGeometry(),n=this.count;
   function attribute(a,size,count,norm=false){
    const end=size*count;
-   return new T.BufferAttribute(a.length>end*1.08?a.slice(0,end):a.subarray(0,end),size,norm)
+   return new T.BufferAttribute(a.length>end*1.08?resizeBatch(a,a.constructor,end):a.subarray(0,end),size,norm)
   }
   g.setAttribute('position',attribute(this.p,3,n));
   g.setAttribute('normal',attribute(this.n,3,n,true));

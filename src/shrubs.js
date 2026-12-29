@@ -58,15 +58,16 @@ const hedgeTips=(()=>{
  function record(batch){
   if(tinyDevice)return;
   const a=batch.instanceMatrix.array,c=batch.geometry.attributes.finish.array;
+  const col=batch.instanceMatrix.itemSize/4;
   for(let i=0;i<batch.count;i++){
    if(c[i*4+3]!==8)continue;
-   const k=16*i,x=a[k+12],z=a[k+14];
-   if(x>3400||a[k+5]<.119||a[k+5]>1.046)continue;
+   const k=4*col*i,p=k+3*col,x=a[p],z=a[p+2],height=a[k+col+1];
+   if(x>3400||height<.119||height>1.046)continue;
    const radius=hypot(a[k],a[k+2]);
    if(radius<.23||radius>1.63)continue;
-   const depth=hypot(a[k+8],a[k+10]);
+   const depth=hypot(a[k+2*col],a[k+2*col+2]);
    if(depth<.001)continue;
-   if(depth>.21&&depth<2.4&&a[k+13]-a[k+5]-terrain(x,z)<.28)
+   if(depth>.21&&depth<2.4&&a[p+1]-height-terrain(x,z)<.28)
     groundShade(x,z,1.42*radius,1.42*depth,atan2(-a[k+2],a[k]),.64);
    const tag=floor(x/step)*10000+floor(z/step);
    let entry=cells.get(tag);

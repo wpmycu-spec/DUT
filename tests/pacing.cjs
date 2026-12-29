@@ -5,6 +5,23 @@ const assert=require('node:assert/strict');
 const file=fs.readFileSync(path.join(__dirname,'../src/main.js'),'utf8');
 const methods=file.slice(file.indexOf('const metrics='),file.indexOf('function dispatched('))
   +'\n'+file.slice(file.indexOf('let lastSaveTime='),file.indexOf('function sceneLoop('));
+{
+ const source=fs.readFileSync(path.join(__dirname,'../src/shading.js'),'utf8');
+ const choose=source.slice(source.indexOf('function initialDetail('),source.indexOf('const defaultQuality='));
+ function tier(tinyDevice,thinDevice,textureTier,maxTex,cores,ram){
+  const select=vm.runInNewContext(choose+'\ninitialDetail',{tinyDevice,thinDevice,textureTier,maxTex,compactMaps:textureTier<2});
+  return select(cores,ram)
+ }
+ assert.equal(tier(true,true,1,16384,8,8),0,'recovery must stay light');
+ assert.equal(tier(false,true,1,16384,8,8),1,'capable tablet');
+ for(const args of [[8192,8,8],[16384,4,8],[16384,8,4],[16384,8,undefined]])
+  assert.equal(tier(false,true,1,...args),0,'limited touch device');
+ assert.equal(tier(false,false,0,16384,12,8),0,'minimal texture budget');
+ assert.equal(tier(false,false,2,16384,8,4),1,'limited desktop memory');
+ assert.equal(tier(false,false,2,16384,4,8),1,'ordinary desktop');
+ assert.equal(tier(false,false,2,16384,8,8),2,'fine desktop');
+ console.log('PASS default detail levels on ten hardware profiles')
+}
 // Exercise the real drawing-buffer calculation without a GPU. A repeated
 // visualViewport notification must not resize (and clear) a paused canvas.
 {

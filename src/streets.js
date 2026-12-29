@@ -76,6 +76,7 @@ function northBuilding(B,info,bb){
   const dx=b[0]-a[0],dz=b[1]-a[1],w=hypot(dx,dz),yaw=-atan2(dz,dx);
   const f=B.frame((a[0]+b[0])*.5,(a[1]+b[1])*.5,yaw,grade);
   const bays=max(1,round(w/width)),stride=w/bays;
+  let recesses;
   const px=w/2,cap=type==='garden'||type==='red'?'#dbc3a4':'#ded9c8';
   f.face([[-px,low-grade,0],[px,low-grade,0],[px,.04,0],[-px,.04,0]],'#9f9383');
   // Basement windows are revealed where the flank crosses the hillside.
@@ -89,6 +90,8 @@ function northBuilding(B,info,bb){
    f.box(w*.254,h*.5,.12,4.96,h+.63,.74,'#b2afa7');
    f.facade([-w*.46,.16,.028],[-w*.327,.16,.028],h-.39,1,floors,'#cac7bc');
    for(let j=1;j<floors;j++)f.box(0,pitch*j,.079,w,.084,.114,'#b4b2aa');
+  }else if(type==='garden'&&floors===6&&bays>=7&&abs(f.c)>.8){
+   recesses=dongshanBays(f,bays,stride,style)
   }else if(w>5.2)f.facade([-px,0,0],[px,0,0],h,bays,floors,paint,variant);
   else f.box(0,h*.5,-.09,w,h,.18,paint);
   f.box(0,h+.15,0,w+.19,.33,.32,cap);
@@ -97,7 +100,7 @@ function northBuilding(B,info,bb){
    f.box(0,.692,.118,w+.061,.069,.164,'#c4c0b0');
   }else f.box(0,.248,.046,w+.02,.54,.1,type==='hill'?'#aa6046':'#928679');
   if(w<5.2||type==='dining')continue;
-  northFacade(f,w,h,bays,stride,style,i);
+  northFacade(f,w,h,bays,stride,style,i,recesses);
   if(type==='tower'||type==='annex')continue;
   if(type==='crest'&&cos(yaw)>.8&&w>110)northRoofSign(f,h,w);
   if(w<11)continue;
@@ -123,16 +126,86 @@ function northBuilding(B,info,bb){
    a.box(0,1.65,0,5.55,.18,4.5,'#a6a49b');
    a.box(0,.75,2.13,2.94,.92,.07,'#50565b',0,'metal');
    for(let k=0;k<4;k++)a.box(0,.47+k*.19,2.19,2.94,.08,.09,'#8a8981',0,'metal');
+   if(type==='garden'&&floors===6){
+    // The surveyed grade can differ from the centre height used in the
+    // general estimate. Clear the actual mechanical penthouse when flying.
+    const shell=objects.at(x,z).find(b=>b.p===p);
+    if(shell)shell.roof=roof+1.74
+   }
   }
  }
  return true;
 }
+// Six-storey Dongshan rows. Infer the enclosed sunrooms and half-landing
+// windows from the existing brick bays, leaving the entrance level intact.
+// Cut out each opening rather than laying glass over the old window plane.
+function dongshanBays(f,bays,s,{num,paint,pitch,floors,variant}){
+ const south=f.c>0,profile=num%4,half=floor(bays/2);
+ const span=south&&bays>=8&&!(profile%2)?2:1;
+ const first=min(south?[1,1,3,2][profile]:floor(bays/5),half-span-1);
+ const starts=[first,bays-first-span];
+ if(bays>=19||south&&bays>=15&&profile===1){
+  const inner=half-span-1;
+  starts.splice(1,0,inner,bays-inner-span)
+ }
+ const h=pitch*floors,depth=south?.46+.09*profile:.236;
+ const trim=['#dfd1bb','#cbb897','#d0c9b9','#dfceb3'][profile];
+ const panels=['#cdbb9d','#b7775b','#cdcac0','#af785f'][profile];
+ const edge=i=>(i-bays*.5)*s,occupied=new Set();
+ // Keep UVs in the original wall grid so lights and curtains don't start
+ // repeating from window zero every time a run of brickwork is split.
+ function strip(i,j,y,top,z,colour,style,columns=j-i,rows=floors-1){
+  const l=edge(i),r=edge(j),v=y?1:0;
+  const p=[[l,y,z],[r,y,z],[r,top,z],[l,top,z]];
+  polygonFace(p.map(q=>f.wp(q)),colour,20+style,
+   [[i,v],[i+columns,v],[i+columns,v+rows],[i,v+rows]]);
+  shapeStats.facades++
+ }
+ strip(0,bays,0,pitch,0,paint,variant,bays,1);
+ let start=0;
+ for(const i of starts){
+  const end=i+span,l=edge(i),r=edge(end),x=(l+r)*.5;
+  for(let k=i;k<end;k++)occupied.add(k);
+  strip(start,i,pitch,h,0,paint,variant);
+  strip(i,end,pitch,h,-depth,south?'#9ba5a7':trim,south?2:0,
+   south?span*2:1,(floors-1)*(south?1:2));
+  start=end;
+  f.face([[l,pitch,0],[l,pitch,-depth],[l,h,-depth],[l,h,0]],trim);
+  f.face([[r,pitch,-depth],[r,pitch,0],[r,h,0],[r,h,-depth]],trim);
+  // The double-sided roof already closes the head. A second horizontal
+  // face up there would flicker in aerial views. Only stair bays need a
+  // separate sill, as the sunrooms have an opaque knee wall below.
+  for(const a of [l,r])f.box(a,(h+pitch)*.5,.037,.172,h-pitch,.149,trim);
+  if(!south){
+   f.face([[l,pitch,-depth],[l,pitch,0],[r,pitch,0],[r,pitch,-depth]],trim);
+   continue
+  }
+  for(let j=1;j<floors;j++){
+   const y=j*pitch;
+   f.box(x,y+.422,.006-depth*.5,r-l+.04,.846,depth+.092,panels);
+   const old=forcedLOD;forcedLOD=1;
+   f.box(x,y+.863,.103,r-l-.15,.077,.158,trim);
+   forcedLOD=old
+  }
+  // Two low, capped exhaust stacks on the outer service lines. Keep
+  // both below the central roof enclosure and back from the parapet.
+  if(i===first||end===bays-first){
+   const t=.71+.187*((num+i)%4),z=-1.85-.23*profile;
+   f.box(x,h+t*.5,z,1.17,t,.918,paint,0,'brick');
+   f.box(x,h+t+.084,z,1.02,.172,.831,'#474b48',0,'metal');
+   f.box(x,h+t+.24,z,1.38,.158,1.1,trim)
+  }
+ }
+ strip(start,bays,pitch,h,0,paint,variant);
+ return occupied
+}
 // Local depth in the lintels, balcony rails and air conditioners only costs
 // geometry in nearby blocks. The original shader still draws distant windows.
-function northFacade(f,w,h,bays,s,style,index){
+function northFacade(f,w,h,bays,s,style,index,recesses){
  const {type,floors,pitch,paint,num}=style,W=w*.5,cream='#ede7d8',metal='#606368';
  const hill=type==='hill',court=type==='court',old=type==='red',gdn=type==='garden';
  const brick=old||gdn,grey=type==='grey',boliu=type==='boliu';
+ const gardenRow=gdn&&floors===6;
  const R=randomSeed(6379+index*977+(num||0)*117);
  if(grey||brick||court||boliu||type==='crest'||type==='tower')
   f.box(0,h-.15,.12,w+.22,.24,.4,brick?'#896752':cream);
@@ -206,6 +279,7 @@ function northFacade(f,w,h,bays,s,style,index){
  for(let k=0;k<bays;k++){
   let x=s*(k+.5-bays*.5),bw=s*(brick?.542:.619),bh=pitch*(brick?.642:.606);
   const inset=court&&(k===1||k===bays-2)&&w>18;
+  const recessed=recesses?.has(k);
   const last=hill||grey||old||inset?floors:min(floors,3);
   for(let j=0;j<last;j++){
    const y=pitch*(j+.516),sill=y-bh*.5;
@@ -234,14 +308,18 @@ function northFacade(f,w,h,bays,s,style,index){
     }else if(hill&&(k===1||k===bays-2)){
      for(const side of [-1,1])f.box(x+side*bw*.232,y,.058,.052,bh,.078,'#f2e8d5',0,'metal');
     }
-   }else if(gdn)f.box(x,sill-.025,.088,bw+.17,.11,.219,'#d7c2a2');
-   if(j<1||j>3||inset||old||grey||R()>(gdn?.16:.076))continue;
-   const ax=x+bw*.55+.084;
+   }else if(gdn&&(!j||!recessed))f.box(x,sill-.025,.088,bw+.17,.11,.219,'#d7c2a2');
+   if(j<1||j>3||inset||old||grey||R()>(gdn?.16:.076)||recessed)continue;
+   // Small residential condensers sit on a solid brick pier, clear of
+   // both glazing and the entrance sign. Keep the original random draws.
+   const ax=gardenRow?x+s*.5:x+bw*.55+.084;
+   if(gardenRow&&(k===bays-1||recesses?.has(k+1)||f.c>.8&&j===1&&abs(ax)<3))continue;
+   const reach=gardenRow?.45:1;
    // The uphill side of a hillside block can meet a second-storey sill.
-   if(sill-.164<f.g(ax,.539)+1.92)continue;
-   f.box(ax,sill+.172,.285,.82,.55,.48,'#dedaca',0,'metal');
-   f.oval(ax-.087,sill+.18,.539,.215,.216,.028,'#777978','metal',9);
-   f.box(ax,sill-.13,.19,.85,.067,.68,metal,0,'metal');
+   if(sill-.164<f.g(ax,.539*reach)+1.92)continue;
+   f.box(ax,sill+.172,.285*reach,.82,.55,.48*reach,'#dedaca',0,'metal');
+   f.oval(ax-.087,sill+.18,.539*reach,.215,.216,.028*reach,'#777978','metal',9);
+   f.box(ax,sill-.13,.19*reach,.85,.067,.68*reach,metal,0,'metal');
   }
  }
  forcedLOD=0;

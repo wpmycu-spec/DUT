@@ -413,7 +413,6 @@ void main(){
   float azimuth=floor(code*.125)*.26179939;
   float type=mod(code,8.);
   col.a=type;
-  facing=.5+.5*dot(uSun,vec3(.94*sin(azimuth),.341,.94*cos(azimuth)));
   // Each axis uses just two coordinates per tile. Expand the corner
   // indices to the original rounded U16 values (inset 0.009 at each edge).
   vec2 corner=mod(uv,vec2(8.,4.)),tile=floor(corner*.5);
@@ -421,6 +420,15 @@ void main(){
   vec2 grid=vec2(4.,2.);
   vec2 local=fract(st*grid);
   bool hanging=type==2.&&tile.x==2.&&tile.y==1.;
+  // Light the two shoulders of a spray separately. Point the upper
+  // corners towards the sky, keeping the normal fixed as the eye turns.
+  vec3 outward=vec3(.94*sin(azimuth),.341,.94*cos(azimuth));
+  if(uSeason<2.5&&!hanging){
+   outward.xz+=vec2(outward.z,-outward.x)*(local.x-.5)*(type==1.?1.04:1.69);
+   outward.y+=.57*local.y;
+   outward=normalize(outward);
+  }
+  facing=.5+.5*dot(uSun,outward);
   if(uSeason>2.5&&!hanging)st=(local+vec2(type==1.?3.:2.,0.))/grid;
   else if(uSeason>.5&&(type==3.||type==6.)&&tile.y==0.&&tile.x==0.)st.y+=.5;
   float tip=hanging?1.29*(1.-local.y):local.y;
@@ -718,8 +726,8 @@ function newBoles(){
      g.boundingSphere=sphere;g.setAttribute('wood',colors);return g
     });
     const mesh=new T.InstancedMesh(levels[0],material,0);
-    mesh.count=batch.count;mesh.instanceMatrix=new T.InstancedBufferAttribute(batch.m.slice(),16);
-    batchSphere(mesh);staticItem(mesh,1);packPlacement(mesh);
+    setPlacement(mesh,batch.m.slice(),batch.stride);
+    batchSphere(mesh);staticItem(mesh,1);
     savedMeshes[savedMeshes.length-1].rounded=levels
    }
    maps[k].clear()
@@ -750,16 +758,19 @@ async function createGroves(checkpoint){
   }
   float type=floor(col.a+.5);
   vec4 leaf=sprig(uSeason);
+  // Receiver-plane filtering needs the actual slope of the branch.
+  // Capture both derivatives before the coverage test discards pixels.
+  vec3 dx=dFdx(vP),dy=dFdy(vP);
   float d=length(vP-cameraPosition);
   bool pine=type==1.,willow=type==2.,flower=type==3.,ginkgo=type==4.,met=type==7.;
   bool bare=uSeason>2.5&&!pine;
   // A spray seen edge-on can look like a bright straight rod. Measure
   // foreshortening from the footprint within its square atlas tile,
   // avoiding world-space cancellation on small, distant triangles.
-  if(!bare&&uReflection<.5&&d<43.){
+  if(!bare&&uReflection<.5&&d<96.){
    vec2 x=dFdx(st)*vec2(2.,1.),y=dFdy(st)*vec2(2.,1.);
    float ratio=abs(x.x*y.y-x.y*y.x)/max(1.e-12,dot(x,x)+dot(y,y));
-   leaf*=mix(smoothstep(.012,.127,ratio),1.,smoothstep(16.,43.,d));
+   leaf*=mix(smoothstep(.028,.162,ratio),1.,smoothstep(32.,96.,d));
   }
   float thresh=bare?mix(.29,.096,smoothstep(7.,76.,d)):mix(.51,.178,smoothstep(11.,146.,d));
   if(pine&&uSeason<2.5)thresh=mix(.464,.182,smoothstep(11.,124.,d));
@@ -767,7 +778,9 @@ async function createGroves(checkpoint){
   float coverage=1.;
   #ifdef SOFT_LEAVES
    if(uReflection<.5){
-    float band=thresh*(bare?.71:.34);
+    // Broaden the transition over steep alpha gradients, preserving
+    // thin twigs in the winter map and full coverage inside each leaf.
+    float band=bare?thresh*.71:max(thresh*.48,min(.30,.68*fwidth(leaf.a)));
     coverage=smoothstep(thresh-band,thresh+band,leaf.a);
     if(coverage<.044)discard;
    }else
@@ -777,7 +790,10 @@ async function createGroves(checkpoint){
   float level=clamp(signal.r,.23,1.);
   float warm=signal.g-.5,blade=smoothstep(.1,.73,signal.b);
   if(uSeason<.5&&(flower||type==6.))warm=level-.683;
-  float sun=directShadow(vP,vec3(0.,1.,0.));
+  // Both faces cast shadows. Point the depth offset towards the sun.
+  vec3 plane=cross(dx,dy);
+  plane*=(dot(plane,uSun)<0.?-1.:1.)*inversesqrt(max(dot(plane,plane),1.e-20));
+  float sun=directShadow(vP,plane);
   float pollen=no(vP.xz*.72+vP.y*.18);
   if(uSeason>2.5){
    // Coverage and snow load are both prefiltered in the atlas. Keep a
@@ -826,6 +842,12 @@ async function createGroves(checkpoint){
    // luminance and position in the spray, stable in wind and in shadow.
    float bud=clamp(.63*level+.59*fract(2.*st.y)+.38*warm-.2,0.,1.);
    tint*=mix(vec3(.69,.91,1.07),vec3(1.48,1.25,.88),bud);
+  }
+  // Group the uppermost leaves into warm tips and cooler half-shade.
+  // This variation is fixed to the tree and uses its existing grain tap.
+  if(uSeason<1.5&&!(uSeason<.5&&(flower||type==6.))){
+   float tips=smoothstep(.18,.83,pollen+.25*warm);
+   tint*=mix(vec3(.776,.813,.932),vec3(1.046,.994,.919),tips)*(1.-.327*max(0.,col.g-.33));
   }
   tint=mix(vec3(.329,.244,.165),tint,blade);
   // Broken direct light and a diffuse skylight return. Keep the underside

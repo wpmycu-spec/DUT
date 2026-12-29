@@ -11,7 +11,7 @@ const env={THREE:T,WORLD:require(path.join(root,'assets/world.json')),
   elapsed:0,indoor:'',guards:[],navigator:{maxTouchPoints:0},matchMedia:()=>({matches:false})};
 const modules=['core','grading','arrival','maincourt','streets','sports','mobility','cycling','west','life','player'];
 const source=modules.map(name=>fs.readFileSync(path.join(root,'src',name+'.js'),'utf8')).join('\n');
-const {B,walker,pressed,passable,floorAt,travelSteps,paths,roads,mural,ticks,paving}=vm.compileFunction(source+`
+const {B,walker,pressed,passable,floorAt,travelSteps,paths,roads,mural,ticks,paving,rows}=vm.compileFunction(source+`
   let mural;
   beichenPaintedFence=(p,uv,idx)=>{mural={p,uv,idx}};
   fitStreetGrades();adjustWestTerrain();indexCampusRoads();
@@ -19,10 +19,26 @@ const {B,walker,pressed,passable,floorAt,travelSteps,paths,roads,mural,ticks,pav
   for(const info of world.buildings){
     alignNorthFootprint(info);markPoly(objects,info.p)
   }
-  for(const id of [1384290189,277568993]){
+  // Compare three adjacent Dongshan blocks with the same 15-bay frontage.
+  // Capture the actual wall polygons before they are batched by map tile.
+  const rows=[],face=polygonFace,box=Builder.prototype.box;
+  for(const id of [1384290189,1384290190,1384290191]){
     const info=world.buildings.find(b=>b.id===id);
-    northBuilding(B,info,bounds(info.p));
+    const row={panes:[],top:-Infinity},bb=bounds(info.p);
+    polygonFace=function(p,c,m,uv){
+      if(m>=20&&m<=23&&p[1][0]>p[0][0]+1)row.panes.push({p,m,uv});
+      return face.apply(this,arguments)
+    };
+    Builder.prototype.box=function(x,y,z,w,h){
+      row.top=max(row.top,this.y+y+h*.5);
+      return box.apply(this,arguments)
+    };
+    northBuilding(B,info,bb);
+    row.roof=flightFloor(bb.x,bb.z);rows.push(row);
   }
+  polygonFace=face;Builder.prototype.box=box;
+  const hall=world.buildings.find(b=>b.id===277568993);
+  northBuilding(B,hall,bounds(hall.p));
   cultureCourt(B);beichenRoad(B);eastNeighborhood(B);artsWalk(B);
   const paths=groundPaint.filter(({p,type,w})=>w>1.6&&w<2.2&&(
     type==='path'&&p.every(([x,z])=>x>89&&x<135&&z> -466&&z< -248)||
@@ -39,7 +55,7 @@ const {B,walker,pressed,passable,floorAt,travelSteps,paths,roads,mural,ticks,pav
   function paving(x,z){
     return groundPaint.findLast(({p,w})=>w?p.some((b,i)=>i&&segD2(x,z,p[i-1],b)<(w*.5)**2):inPoly(x,z,p))?.type
   }
-  return {B,walker,pressed,passable,floorAt,travelSteps,paths,roads,mural,ticks,paving};
+  return {B,walker,pressed,passable,floorAt,travelSteps,paths,roads,mural,ticks,paving,rows};
 `,Object.keys(env))(...Object.values(env));
 
 // The street art must not span the break in the metal fence.
@@ -60,6 +76,18 @@ for(let x=256.64;x<261.85;x+=.1)assert.equal(paving(x,-332.507),'brick','broken 
 // The east gate connects to the recessed entry of Dongshan 8.
 const dorm=B.data.buildings.find(info=>info.id===1384290189);
 const entry=B.frame(...dorm.door,dorm.face).frame(0,-3.53);
+const patterns=new Set();
+for(const {panes,top,roof} of rows){
+  assert(roof>=top-1e-6,'roof detail above flight clearance');
+  const base=panes.find(({uv})=>uv[2][1]===1);
+  const width=({p})=>Math.hypot(p[1][0]-p[0][0],p[1][2]-p[0][2]);
+  const upper=panes.filter(({uv})=>uv[0][1]===1);
+  assert(base&&Math.abs(upper.reduce((sum,p)=>sum+width(p),0)-width(base))<1e-5,'missing or doubled upper wall');
+  const glass=upper.filter(p=>p.m===22);
+  assert(glass.length>=2&&glass.every(g=>g.uv[2][1]===6),'incomplete sunrooms');
+  patterns.add(glass.map(({uv})=>uv[0][0]).join(','));
+}
+assert.equal(patterns.size,rows.length,'adjacent building fronts repeated');
 assert(!entry.free(0,.337,.011),'walk through glass');
 for(const side of [-1,1])assert(!entry.free(side*1.88,.54,.011),'walk through jamb');
 for(let z=.78;z<=3.54;z+=.06){

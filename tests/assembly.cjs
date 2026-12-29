@@ -9,7 +9,7 @@ function part(name,start,end){
  assert(a>=0&&b>a,'Cannot find '+start+' in '+name);
  return src.slice(a,b)
 }
-const game=Function('T',`
+const build=Function('T',`
  const scene=new T.Scene(),batches=new Map(),triBatches=new Map(),savedMeshes=[];
  const surfaceVS='',solidMat=new T.MeshBasicMaterial(),makeShader=()=>solidMat;
  const {abs,round,min,max,sqrt}=Math;
@@ -19,8 +19,9 @@ const game=Function('T',`
  ${part('shading','async function maskRows','function packedMask')}
  ${part('shading','const shapeBank=','function indexScenery(')}
  ${part('groves','const groveUnits=','const treeVS=')}
- return {maskRows,batches,triBatches,polygonFace,savedMeshes,commitGeometry,CampusBatch,compactStaticFaces,groveIndex,grovePoint,groveHeight,groveUnits,roundSolid}
-`)(T);
+ return {maskRows,batches,triBatches,polygonFace,savedMeshes,commitGeometry,CampusBatch,CampusFaces,compactStaticFaces,groveIndex,grovePoint,groveHeight,groveUnits,roundSolid}
+`);
+const game=build(T);
 let seed=667;
 function random(){
  seed=(Math.imul(1664525,seed)+1013904223)>>>0;
@@ -60,7 +61,7 @@ function roundSolids(){
  }
  console.log('55 cylinder and cone templates preserve area, groups and winding.')
 }
-async function primitives(){
+async function primitives(game,packed){
  const matrices=[],colours=[],base=new T.Matrix4(),reference=new T.Matrix4();
  const loan={};
  let count=0;
@@ -68,8 +69,9 @@ async function primitives(){
  // distant indoor coordinates, rotated cylinders and a borrowable bicycle.
  for(const [kind,lod,size] of [['b',8,1],['o6',3,8],['b',0,19],['c:9:1:3',1,411],
      ['b',1,905],['c:11:0:20',2,2167],['o12',1,948],['b',8,600],['b',1,1998],['o9',1,502]]){
-  const item=new game.CampusBatch(kind,lod),batch=game.batches.size;
-  if(size===600)item.cycleRef=loan;
+  const borrow=size===600,expected=packed&&!borrow?12:16;
+  const item=new game.CampusBatch(kind,lod,borrow),batch=game.batches.size;
+  if(borrow)item.cycleRef=loan;
   for(let k=0;k<size;k++){
    const id=count++,sx=(size===905&&k===3?-1:1)*(random()*10+.002),sy=random()*2+.001,sz=random()*4+.01;
    const x=(size===502?6300:-1067)+random()*96,y=random()*43,z=-900+random()*96;
@@ -80,6 +82,10 @@ async function primitives(){
    matrices.push(Float32Array.from(reference.elements,v=>v===0?0:v));colours.push(new Uint8Array([...rgb,finish]));
    item.append(base.elements,sx,sy,sz,x,y,z,rgb,finish)
   }
+  // Check the staging arrays too. Building in 16-float columns and
+  // compressing just before upload would have identical final pixels.
+  assert.equal(item.transforms.length,item.capacity*expected);
+  assert.equal(item.m.length,size*expected);
   game.batches.set(batch,item)
  }
  await game.commitGeometry();
@@ -88,7 +94,7 @@ async function primitives(){
  for(const entry of game.savedMeshes){
   const m=entry.obj,colors=m.geometry.attributes.finish;
   assert.equal(m.count,m.instanceMatrix.count);
-  assert.equal(m.instanceMatrix.itemSize,m.userData.borrowable?16:12);
+  assert.equal(m.instanceMatrix.itemSize,m.userData.borrowable||!packed?16:12);
   assert.equal(m.count,colors.count);
   assert.equal(colors.normalized,true);
   if(m.userData.borrowable){assert.equal(loan.attr,m.instanceMatrix);assert.equal(m.count,600)}
@@ -110,7 +116,26 @@ async function primitives(){
   }
  }
  assert.equal(seen.size,count);assert.ok(loan.attr);
- console.log(count,'objects in',game.savedMeshes.length,'batches match reference transforms, finishes and bounds.')
+ console.log(count,packed?'affine':'fallback','objects in',game.savedMeshes.length,'batches match reference transforms, finishes and bounds.')
+}
+// The same builder may grow past the Uint16 index limit and shrink
+// again on upload. Preserve the values, including already written UVs.
+function wideFaces(){
+ const q=new game.CampusFaces(0);
+ q.ensure(32000,true);
+ q.count=32000;q.p[6]=1.25;q.n[7]=-7167;q.c[4]=136;q.uv[8]=196;
+ q.idx[0]=31786;q.idx[1]=2;
+ assert(q.idx instanceof Uint16Array);
+ q.ensure(34000,true);
+ q.count=66000;q.idx[2]=65999;q.indexCount=3;
+ const g=q.geometry(),a=g.attributes;
+ assert(g.index.array instanceof Uint32Array);
+ assert.deepEqual([...g.index.array],[31786,2,65999]);
+ assert.equal(a.position.getX(2),1.25);
+ assert.equal(a.normal.array[7],-7167);
+ assert.equal(a.finish.array[4],136);
+ assert.equal(a.uv.array[8],196);
+ assert.equal(a.uv.array.at(-1),0)
 }
 function facades(){
  const points=[[0,0,0],[1,0,0],[1,1,0],[0,1,0]];
@@ -209,4 +234,6 @@ function groves(){
  console.log('Grove indices, six overflow boundaries and retained vertices verified. Max axis error',error*1000,'mm.')
 }
 roundSolids();
-primitives().then(facades).then(faceReuse).then(masks).then(groves).catch(e=>{console.error(e);process.exitCode=1});
+// Simulate a different Three.js release to exercise the full-matrix path.
+const fallback=build(Object.create(T,{REVISION:{value:'next'}}));
+primitives(game,true).then(()=>primitives(fallback,false)).then(facades).then(wideFaces).then(faceReuse).then(masks).then(groves).catch(e=>{console.error(e);process.exitCode=1});
