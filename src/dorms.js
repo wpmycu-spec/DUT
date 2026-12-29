@@ -592,6 +592,66 @@ function* assembleResidences(B){
     stats.windows+=25;
   }
 
+  // The lake-side view of No. 3 shows the red number beside the east
+  // corner and the same two rows of insets returning around each balcony.
+  // See team-lingshui-2026-pavilion and the Xishan renovation photographs.
+  function thirdGable(f,w,n,stride){
+    const shaft=f.frame(w*.178,0),plaster='#eee7d8',edge='#e1dccc',tile='#ad6050';
+    const board='#b65d4a',post='#eeeadd';
+    unitNumber(f,-w*.405,1.649,3,1.811,.132);
+    for(const side of signs){
+      shaft.box(.995*side,n*stride*.5,.129,.617,n*stride,.281,plaster,0,'flat');
+      shaft.box(.708*side,n*stride*.5,.245,.067,n*stride,.124,edge,0,'flat');
+    }
+    function guard(b,len,panels){
+      // The brick panels sit behind the uprights. Keep the circular
+      // inserts in the same mesh at lake distance, including on the ends.
+      const bay=len/panels;
+      b.box(0,.563,-.04,len,.406,.042,plaster,0,'flat');
+      b.box(0,1.228,0,len+.119,.128,.172,post,0,'flat');
+      b.box(0,.783,0,len,.071,.127,edge,0,'flat');
+      for(let k=0;k<panels;k++){
+        const x=(k+.5)*bay-len*.5;
+        b.box(x,.994,-.008,bay-.079,.36,.084,tile,0,'flat');
+        // Tile the front in one plane. A separate disk hovering above
+        // the infill would shimmer against it from the far bank.
+        const border=[],disk=[];
+        for(const [u,v] of [[1,0],[1,1],[0,1],[-1,1],[-1,0],[-1,-1],[0,-1],[1,-1]]){
+          const r=.106/hypot(u,v);
+          border.push([x+u*bay*.5,.563+v*.203,.056]);
+          disk.push([x+u*r,.563+v*r,.056]);
+        }
+        for(let j=0;j<8;j++){
+          const next=(j+1)%8;
+          b.face([disk[j],border[j],border[next],disk[next]],plaster,'flat');
+        }
+        b.face(disk,board,'flat');
+      }
+      for(let k=1;k<panels;k++)
+        b.box(k*bay-len*.5,.771,.014,.087,.828,.141,post,0,'flat');
+    }
+    for(let j=0;j<n;j++){
+      const b=shaft.frame(0,0,0,stride*j);
+      // Recess the glazing between the masonry reveals, keeping the
+      // whole aperture free of any near-coplanar backing.
+      b.box(0,.166,.129,1.381,.332,.281,plaster,0,'flat');
+      b.box(0,(stride+2.676)/2,.129,1.381,stride-2.676,.281,plaster,0,'flat');
+      b.box(0,1.504,.157,1.363,2.362,.04,'#405971',0,'glass');
+      b.box(0,2.105,.196,1.365,.067,.075,post,0,'metal');
+      b.box(0,1.501,.193,.056,2.345,.067,post,0,'metal');
+      b.box(0,.352,.23,1.439,.063,.175,edge,0,'flat');
+      if(!j)continue;
+      stats.balconies++;
+      b.box(0,.207,.767,2.463,.295,1.27,plaster,0,'flat');
+      b.box(0,.324,.793,2.502,.074,1.287,edge,0,'flat');
+      guard(b.frame(0,1.322),2.32,4);
+      for(const s of signs){
+        guard(b.frame(s*1.16,.792,s*PI/2),1.06,2);
+        b.box(s*1.16,.77,1.322,.136,.851,.136,post,0,'flat');
+      }
+    }
+  }
+
   function buildElevation(hall,edge,base,under,h,door){
     const {i,levels:n,style:a,p}=hall,{x,z,yaw,w}=edge;
     const f=B.frame(x,z,yaw,base),stride=a.storey;
@@ -603,7 +663,7 @@ function* assembleResidences(B){
     const court=front&&i===24,second=front&&i===2,gallery=front&&i===13;
     const academyWing=i===19&&(edge.i===0||edge.i===2);
     const reading=i===27&&w>40&&f.s<-.9;
-    const balconies=i===27&&edge.i===3||i===3&&short&&f.c<-.92;
+    const balconies=i===27&&edge.i===3,thirdNorth=i===3&&short&&f.c<-.92;
     const roomCount=max(1,round(w/(compact?4.69:attic?3.83:redSet?3.58:3.91)));
     const bay=w/roomCount,low=under-base;
     forcedLOD=0;
@@ -755,9 +815,10 @@ function* assembleResidences(B){
     }else{
       const courtEnd=attic&&front&&short;
       f.face([[-w/2,0,0],[w/2,0,0],[w/2,h,0],[-w/2,h,0]],
-        courtEnd?'#d2ac98':a.walls,courtEnd?'shingle':redSet?'brick':'stone');
+        thirdNorth?'#b66d60':courtEnd?'#d2ac98':a.walls,courtEnd?'shingle':redSet?'brick':'stone');
       if(short&&w>7){
-        if(balconies){
+        if(thirdNorth)thirdGable(f,w,n,stride);
+        else if(balconies){
           // Small projecting landings on the north gable. Red insets between
           // pale square posts are readable from the near wheel path.
           const u=w*.178;
@@ -765,7 +826,6 @@ function* assembleResidences(B){
           for(let j=0;j<n;j++){
             const y=stride*j;
             casement(f,u,y+1.485,.184,1.335,2.387);
-            if(i===3&&j===0)continue;
             stats.balconies++;
             f.box(u,y+.212,.722,2.458,.287,1.282,'#f0e8da');
             f.box(u,y+1.104,1.309,2.468,.132,.148,'#e8e5da');
@@ -810,6 +870,7 @@ function* assembleResidences(B){
     }
     if(short&&!compact){
       if(redSet)f.box(0,h-1.48,.025,w+.116,2.806,.051,'#e3ded0');
+      if(thirdNorth)return;
       for(const s of signs)f.box(s*(w*.5-.236),h*.5,.111,.417,h,.193,a.trim);
       if(!front&&i!==1&&i!==4&&i!==12&&!(i===27&&edge.i===3))unitNumber(f,-w*.241,4.68,i,1.811);
       if(attic||redSet)for(let j of [1,n-1])f.box(0,j*stride,.051,w,.174,.084,a.trim);

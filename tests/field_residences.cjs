@@ -78,6 +78,32 @@ for(const z of [.633,2.097])assert(!second.free(-5.22,z,.021),'Missing rail foot
 for(const offset of [-1.61,0,1.61])inspect(second,[[-23,12.36+offset],[20.031,13.877+offset]],.037,true);
 console.log('二舍侧坡、五级门阶与路口均可双向通行');
 
+// The pavilion photograph looks at the north end of Hall 3 obliquely.
+// Check all three faces of the five balcony guards in the actual map frame.
+{
+  const hall=log.halls.find(h=>h.i===3);
+  const [a,b]=ctx.WORLD.buildings.find(o=>o.id===543818289).p.slice(2,4);
+  const w=Math.hypot(a[0]-b[0],a[1]-b[1]);
+  const f=B.frame((a[0]+b[0])/2,(a[1]+b[1])/2,Math.atan2(a[1]-b[1],b[0]-a[0]),hall.base);
+  const across=(x,z)=>(x-f.x)*f.c-(z-f.z)*f.s,depth=(x,z)=>(x-f.x)*f.s+(z-f.z)*f.c;
+  assert.equal(hall.levels,6);
+  const number=api.signs.filter(s=>s.text==='3'&&s.fg==='#bf2330'&&Math.abs(depth(s.x,s.z))<.3&&Math.abs(across(s.x,s.z))<w/2);
+  assert.equal(number.length,1);
+  const offset=w/2+across(number[0].x,number[0].z);
+  assert(offset>number[0].w/2&&offset<.16*w,'三舍北墙楼号应靠东端');
+  const guards=Array.from({length:hall.levels-1},()=>[0,0,0]);
+  for(const {c,p,count,lod} of api.triBatches.values())for(let k=0;k<count;k++){
+    if(c[k*4]!==0xb6||c[k*4+1]!==0x5d||c[k*4+2]!==0x4a)continue;
+    const x=across(p[3*k],p[3*k+2])-w*.178,z=depth(p[3*k],p[3*k+2]);
+    if(Math.abs(x)>1.3||z<.3||z>1.5)continue;
+    const floor=Math.floor((p[3*k+1]-hall.base)/3.12);
+    assert(floor>0&&floor<hall.levels&&lod===0,'三舍栏板不得落地或随近景消失');
+    guards[floor-1][z>1.3?1:x<0?0:2]++;
+  }
+  for(const row of guards)assert.deepEqual(row,[16,32,16],'两侧各两枚，正面四枚八边形圆饰');
+  for(const d of [.81,1.63])assert.equal(inspect(f,[[-8,d],[8,d]],.05),0);
+}
+
 // The red numeral sits against brick between two upper windows. A front
 // view alone can hide the former overlap with the left sash.
 const seventh=frame(7);
