@@ -908,6 +908,37 @@ function* libraryCourts(B) {
       front(b,2.04*j,15.583,1.069,1.882,.041,'#fdd59f','lit');
     }
     curtain(b,0,-2.339,22.89,.43,7.60,18,3,'#8b958d',.091);
+    // 南门实拍《伯川图书馆正门流云》：整层玻璃前有一排上悬气窗。
+    // Each light fits between two curtain posts. Leave the dark reveal
+    // visible behind an open sash, even when seen from the side stairs.
+    const pitch=22.89/18;
+    for(const s of both){
+      for(let i=4;i<9;i++){
+        const x=s*(i+.5)*pitch,l=x-.58,r=x+.58;
+        const open=i===(s>0?6:5)||i===8;
+        const lip=open?-1.854:-2.195;
+        front(b,x,5.007,-2.262,1.181,.692,'#20343c');
+        b.face([[l,4.747,lip],[r,4.747,lip],[r,5.323,-2.215],[l,5.323,-2.215]],
+          open?'#7c96aa':'#364956','glass');
+        front(b,x,4.733,lip+.014,1.178,.047,iron,'metal');
+        if(open)for(const u of [l,r]){
+          b.face([[u,4.736,lip],[u,5.323,-2.215],[u,4.736,-2.224]],'#293840');
+          b.beam([u,4.731,lip],[u,5.333,-2.215],.032,.042,stainless);
+        }
+      }
+      // Recessed service doors under the two stone returns. Keep them on
+      // the curtain line, well behind the columns and off the entry route.
+      const x=s*4.0;
+      front(b,x,1.421,-2.137,.854,2.84,'#23303a');
+      for(const j of both)
+        b.box(x+j*.401,1.418,-2.084,.048,2.836,.091,ash,0,'metal');
+      for(const h of [.127,2.245,2.81])front(b,x,h,-2.026,.848,.066,ash,'metal');
+      front(b,x,1.185,-2.11,.748,2.041,'#304750','glass');
+      front(b,x,1.087,-2.085,.748,.051,'#b2c5c5');
+      const pull=x-s*.288;
+      b.rod([pull,.821,-2.011],[pull,1.315,-2.011],.019,stainless,6);
+      for(const y of [.849,1.287])b.rod([pull,y,-2.12],[pull,y,-2.011],.016,stainless,6);
+    }
     b.box(0,13.016,-2.343,22.96,2.298,.187,'#324653',0,'flat');
     for(let i=-9;i<=9;i++){
       front(b,i*1.146,13.016,-2.227,.083,2.221,'#1d272e','metal');
@@ -980,9 +1011,11 @@ function* libraryCourts(B) {
     b.face([[-inner,entrance,joint],[-inner,entrance,nose],[inner,entrance,nose],[inner,entrance,joint]],cap);
     b.step(0,(nose-2.31)/2,inner*2,nose+2.31,entrance);
     doors(b,0,-2.124,entrance,8,chalk,.791);
-    b.box(0,7.495,-1.307,6.612,.175,1.80,'#51493e',0,'metal');
-    front(b,0,7.501,-.393,6.612,.12,'#ac906b','metal');
-    b.box(0,7.38,-.489,6.532,.067,.146,'#ffe5ae',0,'lit');
+    // Keep the lintel back against the doors. The inclined tiled soffit
+    // above it continues across the entrance between the projecting fins.
+    b.box(0,7.495,-1.909,6.612,.175,.688,'#797d79',0,'metal');
+    front(b,0,7.501,-1.553,6.612,.081,cap,'metal');
+    b.box(0,7.389,-1.639,6.532,.041,.098,'#ffe5ae',0,'lit');
     for(const s of both){
       const px=s*3.123;
       b.box(px,6.105,-1.882,.082,2.486,.083,'#665c50',0,'metal');
@@ -991,9 +1024,37 @@ function* libraryCourts(B) {
     b.block(0,-2.229,8.469,.518);
     b.box(0,entrance+2.114,-2.041,6.321,.106,.084,chalk,0,'metal');
     for(const x of [-2.4,0,2.4]){
-      b.cyl(x,7.904,-1.101,.155,.155,.072,iron,10,'metal');
-      b.cyl(x,7.858,-1.101,.109,.109,.032,warm,10,'lit');
-      b.light(x,7.759,-1.101,1.136,'#ffdbac');
+      b.cyl(x,7.936,-.872,.155,.155,.113,iron,10,'metal');
+      b.cyl(x,7.869,-.872,.109,.109,.032,warm,10,'lit');
+      b.light(x,7.759,-.872,1.136,'#ffdbac');
+    }
+    near(()=>{
+      // Hardware sits clear of the shared glass UVs and the push bars.
+      for(let i=0;i<8;i++){
+        const hand=i%2?1:-1,x=(i-3.5)*.791;
+        const hinge=x+hand*.327;
+        for(const h of [.33,1.871])
+          b.box(hinge,entrance+h,-1.963,.076,.146,.061,'#707d82',0,'metal');
+        b.box(x+.173*hand,entrance+2.012,-1.945,.298,.092,.113,iron,0,'metal');
+        b.rod([x+.102*hand,entrance+2.051,-1.885],
+          [x-.119*hand,entrance+2.118,-1.876],.016,stainless,6);
+        front(b,x,entrance+2.171,-2.024,.684,.021,'#35464c');
+      }
+    });
+    // Reader notices on the outer leaves, away from the centre of a
+    // group photo. The folded corner lifts off the backing at the foot.
+    for(const s of both){
+      const x=s*2.812,y=entrance+1.593;
+      front(b,x,y,-2.044,.375,.507,'#26434f');
+      front(b,x,y,-2.035,.349,.479,'#f2eee0');
+      front(b,x,y+.145,-2.027,.349,.112,s<0?'#325d71':'#7b4936');
+      b.sign(x,y+.145,-2.012,.302,.072,s<0?'入馆须知':'安静阅览','#fff8e4');
+      for(let k=0;k<6;k++){
+        const w=k%3===2?.171:.273;
+        front(b,x-.136+w/2,y+.043-k*.037,-2.026,w,.011,'#656560');
+      }
+      b.face([[x+.106,y-.239,-2.028],[x+.174,y-.171,-2.028],
+        [x+.109,y-.176,-1.998]],'#c5bda7');
     }
     near(()=>{
       b.box(0,entrance+.008,-1.147,6.118,.021,1.233,'#7b7f78',0,'flat');
@@ -1039,6 +1100,14 @@ function* libraryCourts(B) {
       const v=i===16?fan:z+run;
       b.face([[-inner,y-.129,z],[-inner,y-.129,v],[inner,y-.129,v],[inner,y-.129,z]],i%3?stone:granite);
       b.step(0,(z+v)*.5,inner*2,v-z,y-.129);
+      // Paired grooves sit just behind the leading edge of each tread.
+      if(i<16)near(()=>{
+        const h=y-.125;
+        for(const offset of [.048,.083]){
+          const u=v-offset;
+          b.face([[-inner,h,u],[-inner,h,u+.014],[inner,h,u+.014],[inner,h,u]],'#827f76','flat');
+        }
+      });
     }
     // Eleven rises. An entire convex half-ellipse is also the collision
     // footprint, avoiding the coarse stair approximations at the two ends.
@@ -1085,7 +1154,13 @@ function* libraryCourts(B) {
       // the existing side wall so that the walkable stair stays unchanged.
       const at=(t,lift)=>[s*3.362,5.666-2.172*t+lift,nose+4.928*t];
       b.rod(at(0,.235),at(1,.235),.037,'#b3966a',8);
-      for(let i=0;i<=4;i++)b.rod(at(i/4,.08),at(i/4,.242),.026,'#6f6251',6);
+      const end=[s*3.362,5.901,-1.684];
+      b.rod(end,at(0,.235),.037,'#b3966a',8);
+      for(const p of [end,[s*3.362,5.901,-.342],...Array.from({length:5},(_,i)=>at(i/4,.235))]){
+        const [x,y,z]=p;
+        b.rod([x,y-.168,z],p,.026,'#6f6251',6);
+        near(()=>b.box(x,y-.134,z,.138,.032,.135,bronze,0,'metal'));
+      }
       for(let i=0;i<3;i++){
         const y=1.208+i*.844;
         front(b,s*3.362,y,5.954,.312,.151,'#46443d','metal');
