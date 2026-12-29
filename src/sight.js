@@ -3,9 +3,12 @@
 // can cover cells. No gate, hedge, railing, tree card, parked cycle or
 // window cutout is approximated by an enclosing wall.
 const campusSight=(()=>{
- const W=96,H=54,depth=new Float64Array(W*H),point=new Float64Array(8);
+ // One extra cell outside each screen edge. A wide wall can then
+ // occlude a batch straddling an edge without relying on clipped pixels.
+ const guard=1,W=96+2*guard,H=54+2*guard;
+ const depth=new Float64Array(W*H),point=new Float64Array(8);
  const weights=new Float64Array(12);
- const view=new T.Frustum(),pv=mat4(),halfW=W*.5,halfH=H*.5;
+ const view=new T.Frustum(),pv=mat4(),halfW=W*.5-guard,halfH=H*.5-guard;
  // Keep the two perspective views and both first-frame depth layers
  // independent. Only cache static batches and ranges, never pixels.
  const pass=()=>({ret:[],trimmed:[],starts:[],counts:[],lastView:mat4(),lastProjection:mat4()});
@@ -112,7 +115,16 @@ const campusSight=(()=>{
  // from the edges. Store the farthest depth of that polygon rather than a sample.
  function stamp(x,y,z,s,t,h,u,v,p){
   const d=p[3]*x+p[7]*y+p[11]*z+p[15];
-  if(d>235||d-1.04*(abs(p[3]*s+p[11]*t)+abs(p[7]*h)+abs(p[3]*u+p[11]*v))<.8)return;
+  if(d>235)return;
+  const du=abs(p[3]*s+p[11]*t),dv=abs(p[7]*h),dw=abs(p[3]*u+p[11]*v);
+  const extent=1.04*(du+dv+dw);
+  if(d+extent<.8)return;
+  if(d-extent<.8){
+   const dx=camera.position.x-x,dz=camera.position.z-z;
+   clipFace(x,y,z,s,t,h,u,v,dx*u+dz*v,p);
+   if(u*u+v*v>1.5)clipFace(x,y,z,u,v,h,s,t,dx*s+dz*t,p);
+   return
+  }
   // Project the two inset walls towards the eye. At a corner, a single
   // central plane would miss the entire side of a deep building.
   const dx=camera.position.x-x,dz=camera.position.z-z;
@@ -122,6 +134,23 @@ const campusSight=(()=>{
    const b=dx*s+dz*t>=0?1:-1;
    face(x+b*s,y,z+b*t,u,v,h,p)
   }
+ }
+ // A long wall can pass behind the camera. Only trust the part in
+ // front of the eye, and only from outside the original closed box.
+ function clipFace(x,y,z,s,t,h,u,v,side,p){
+  const r=u*u+v*v;
+  if(abs(side)<=r/.974+.55*Math.sqrt(r))return;
+  const sign=side>0?1:-1;
+  x+=sign*u;z+=sign*v;
+  const d=p[3]*x+p[7]*y+p[11]*z+p[15],w=p[3]*s+p[11]*t;
+  const zMin=.8+abs(p[7]*h),half=abs(w);
+  if(d+half<=zMin)return;
+  if(d-half<zMin){
+   const scale=.5+.5*(d-zMin)/half;
+   const shift=w>0?1-scale:scale-1;
+   x+=s*shift;z+=t*shift;s*=scale;t*=scale
+  }
+  face(x,y,z,s,t,h,p)
  }
  function face(x,y,z,s,t,h,p){
   const d=p[3]*x+p[7]*y+p[11]*z+p[15];
@@ -135,7 +164,7 @@ const campusSight=(()=>{
   for(let j=0;j<4;j++){
     const m=j===0||j===3?-1:1,n=j<2?-1:1;
     const w=1/(d+m*du+n*dv);
-    const xx=halfW*(1+(a+m*au+n*av)*w),yy=halfH*(1+(b+m*bu+n*bv)*w);
+    const xx=guard+halfW*(1+(a+m*au+n*av)*w),yy=guard+halfH*(1+(b+m*bu+n*bv)*w);
     l=min(l,xx);r=max(r,xx);bot=min(bot,yy);top=max(top,yy);
     point[j*2]=xx;point[j*2+1]=yy
   }
@@ -170,13 +199,16 @@ const campusSight=(()=>{
   const near=w-dw;if(near<=.8)return false;
   const far=w+dw,A=p[0]*x+p[4]*y+p[8]*z+p[12],B=p[1]*x+p[5]*y+p[9]*z+p[13];
   const ax=abs(p[0])*r+abs(p[4])*s+abs(p[8])*t,ay=abs(p[1])*r+abs(p[5])*s+abs(p[9])*t;
-  const left=floor(halfW*(1+(A-ax)/(A-ax<0?near:far)));
-  const right=floor(halfW*(1+(A+ax)/(A+ax>0?near:far)));
-  const bot=floor(halfH*(1+(B-ay)/(B-ay<0?near:far)));
-  const top=floor(halfH*(1+(B+ay)/(B+ay>0?near:far)));
-  // Keep the outermost cells. Clipping very thin, grazing triangles at
-  // the viewport boundary can change their sample coverage and depth.
-  if(left<=0||right>=W-1||bot<=0||top>=H-1||(top-bot+1)*(right-left+1)>coverage)return false;
+  // Pad the real viewport by one occlusion cell. A box crossing
+  // an edge is safe to skip only when the offscreen guard is covered too.
+  const left=max(0,guard+floor(halfW*(1+(A-ax)/(A-ax<0?near:far))));
+  const right=min(W-1,guard+floor(halfW*(1+(A+ax)/(A+ax>0?near:far))));
+  const bot=max(0,guard+floor(halfH*(1+(B-ay)/(B-ay<0?near:far))));
+  const top=min(H-1,guard+floor(halfH*(1+(B+ay)/(B+ay>0?near:far))));
+  // Keep grazing objects that only touch the outer pair of screen
+  // cells. Only larger projected overlaps use the offscreen guard.
+  if(right<guard+2||left>=W-guard-2||top<guard+2||bot>=H-guard-2||
+     (top-bot+1)*(right-left+1)>coverage)return false;
   for(let v=bot;v<=top;v++)for(let u=left;u<=right;u++)if(depth[v*W+u]>=near)return false;
   return true
  }

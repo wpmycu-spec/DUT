@@ -16,7 +16,7 @@ assert.ok(source.includes(hook));
 const context=vm.createContext({T,camera,savedMeshes,staticStage,viewBoxMaterial,solidMat,indoor:'',sceneryIndex:null,
  mat4:()=>new T.Matrix4(),min:Math.min,max:Math.max,abs:Math.abs,floor:Math.floor,
  renderer:{render(){throw Error('lost context')}},scene:{}});
-const api=vm.runInContext(source.replace(hook,'return {prepare,filter,draw,depth,W,H,view}')+'\ncampusSight',context);
+const api=vm.runInContext(source.replace(hook,'return {prepare,filter,draw,depth,W,H,guard,view}')+'\ncampusSight',context);
 const shapes=[];
 function add(x,y,z,w,h,d,yaw,stable=true){
  const o=new T.InstancedMesh(new T.BoxGeometry(),viewBoxMaterial,1);
@@ -45,7 +45,7 @@ function hit(origin,u,limit){
 async function check(){
  await api.prepare();
  let checked=0,dropped=0,empty=0,views=0;
- const {W,H,depth}=api,up=new T.Vector3(),right=new T.Vector3(),forward=new T.Vector3(),dir=new T.Vector3();
+ const {W,H,guard,depth}=api,up=new T.Vector3(),right=new T.Vector3(),forward=new T.Vector3(),dir=new T.Vector3();
  const grid=new Uint8Array(W*H);
  function inspect(){
   camera.updateProjectionMatrix();camera.updateMatrixWorld();
@@ -65,7 +65,9 @@ async function check(){
     if(!Number.isFinite(depth[j])||grid[j])continue;
     let corners=0;
     for(let k=0;k<4;k++){
-     const u=2*(j%W+(k&1))/W-1,v=2*(Math.floor(j/W)+(k>>1))/H-1;
+     // Include the offscreen guard. Its corners lie outside [-1,1].
+     const u=2*(j%W+(k&1)-guard)/(W-2*guard)-1;
+     const v=2*(Math.floor(j/W)+(k>>1)-guard)/(H-2*guard)-1;
      dir.copy(forward).addScaledVector(up,v).addScaledVector(right,u);
      if(!hit(origin,dir,depth[j]))break;
      corners++
