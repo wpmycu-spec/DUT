@@ -212,6 +212,73 @@ for(let cap of [0,24,30,45,60,90,120]){
  s.frames(3,16.7);assert.equal(s.stats().draws,3);
  assert.equal(c.quality,2)
 }
+// Use the real loop and fence queue with a serial GPU clock. These are
+// decisions per display tick, not a measurement of hardware frame rates.
+function delayedGPU(cost,options){
+ const s=simulated(options),c=s.context,live=new Set(),errors=[];
+ let available=0,peak=0,fail=false;
+ const gl={SYNC_GPU_COMMANDS_COMPLETE:1,TIMEOUT_EXPIRED:2,WAIT_FAILED:3,ALREADY_SIGNALED:4,
+  isContextLost:()=>false,
+  fenceSync(){
+   available=Math.max(available,c.performance.now())+cost;
+   const sync={done:available};
+   live.add(sync);peak=Math.max(peak,live.size);
+   return sync
+  },
+  clientWaitSync(sync,flags,timeout){
+   assert(live.has(sync));assert.equal(flags,0);assert.equal(timeout,0);
+   return fail?3:c.performance.now()<sync.done?2:4
+  },
+  deleteSync(sync){assert(live.delete(sync))}
+ };
+ Object.assign(c.renderer,{capabilities:{isWebGL2:true},compile(){},getContext:()=>gl});
+ c.window={campusError:x=>errors.push(x)};
+ c.firstFrame=vm.runInContext(fs.readFileSync(path.join(__dirname,'../src/firstframe.js'),'utf8')
+   .replace('const firstFrame=','').replace('let ready=!enabled','let ready=true'),c);
+ const draw=c.renderWalk;
+ c.renderWalk=(...args)=>{draw(...args);c.firstFrame.submitted()};
+ return {...s,live,errors,peak:()=>peak,fail(){fail=true}}
+}
+for(const hz of [60,90,120]){
+ const step=1000/hz,s=delayedGPU(step*1.1);
+ s.frames(hz*10,step);
+ assert.equal(s.peak(),2);
+ assert(s.stats().draws>hz*8.9&&s.stats().draws<=hz*10/1.1+2);
+ s.context.panelKey='map';s.frames(15,step);
+ assert.equal(s.live.size,0)
+}
+for(const guard of ['camera','focus','wed','conserve','recovering','forced']){
+ const s=delayedGPU(19);
+ if(guard==='conserve'||guard==='recovering')s.api.metrics[guard]=true;
+ else if(guard!=='forced')s.context.mode={kind:guard};
+ for(let i=0;i<90;i++){
+  if(guard==='forced')s.api.queueDraw();
+  s.frames(1,1000/60)
+ }
+ assert.equal(s.peak(),1,guard)
+}
+{
+ const s=delayedGPU(85);
+ s.frames(4,17);assert.equal(s.stats().draws,2);
+ s.frames(6,17);assert.equal(s.stats().draws,2);
+ s.frames(1,17);assert.equal(s.live.size,1);
+ s.frames(2,17);assert.equal(s.live.size,1);
+ assert(!s.errors.length)
+}
+{
+ const s=delayedGPU(Infinity);
+ s.frames(2,17);s.frames(1,29983);
+ assert.equal(s.errors.length,1,'A second fence must not reset the first timeout');
+ s.frames(20,17);assert.equal(s.stats().draws,2);assert.equal(s.errors.length,1)
+}
+{
+ const s=delayedGPU(100000),c=s.context;
+ s.frames(1,17);c.document.hidden=true;
+ s.frames(1,70000);c.document.hidden=false;c.firstFrame.focusChanged();
+ s.frames(2,17);assert.equal(s.stats().draws,1);assert(!s.errors.length);
+ s.fail();s.frames(2,17);assert.equal(s.errors.length,1)
+}
+console.log('PASS bounded, nonblocking fence overlap, overload, focus, timeouts and single-frame modes');
 // A real device may report loss in the middle of a draw or a frame
 // before it dispatches webglcontextlost. A distinct JS error must still
 // report the failure and stop rendering, even after successful recovery.

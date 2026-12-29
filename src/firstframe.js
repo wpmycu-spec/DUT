@@ -3,7 +3,8 @@
 const firstFrame=(()=>{
  const gl=renderer.capabilities.isWebGL2&&renderer.getContext?.();
  const enabled=!!(gl&&gl.fenceSync&&renderer.compile);
- let ready=!enabled,busy=false,failed=false,serial=0,pendingSince=0,foregroundAt=0;
+ let ready=!enabled,busy=false,failed=false,serial=0,foregroundAt=0;
+ let oldestAt=0,newestAt=0,drainUntil=0;
  const pending=[];
  let welcome=null,entered=ready,reveal=null;
  // Compile the display variants while the CPU assembles the campus.
@@ -78,7 +79,8 @@ const firstFrame=(()=>{
   if(ready)callback();else welcome=callback
  }
  function reset(){
-  ++serial;ready=!enabled;busy=failed=false;pending.length=0;pendingSince=0;compiling.clear();warmed=walkIndex=0;
+  ++serial;ready=!enabled;busy=failed=false;pending.length=0;oldestAt=newestAt=drainUntil=0;
+  compiling.clear();warmed=walkIndex=0;
   reveal?.();
   dom('preparing').hidden=true
  }
@@ -106,26 +108,43 @@ const firstFrame=(()=>{
   if(id!==serial||gl.isContextLost())throw Error('WebGL 2 中断')
  }
  function submitted(){
-  if(!enabled||!ready||busy||pending.length>=1||document.hidden||metrics.exposing)return;
+  if(!enabled||!ready||busy||pending.length>=2||document.hidden||metrics.exposing)return;
   const fence=gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE,0);
-  if(fence){pending.push(fence);pendingSince=performance.now()}
+  if(!fence)return;
+  newestAt=performance.now();
+  if(!pending.length)oldestAt=newestAt;
+  pending.push(fence)
  }
- function focusChanged(){pendingSince=foregroundAt=performance.now()}
+ function focusChanged(){
+  oldestAt=newestAt=foregroundAt=performance.now();
+  drainUntil=foregroundAt+100
+ }
  // A context can already be unusable while the browser still has the
  // webglcontextlost event queued. Do not submit even an unfenced frame.
  function lost(){return !!gl&&gl.isContextLost()}
- function backlog(){
+ function backlog(overlap=false){
   if(failed||lost())return true;
-  if(!pending.length)return false;
-  const status=gl.clientWaitSync(pending[0],0,0);
-  if(status===gl.TIMEOUT_EXPIRED&&performance.now()-pendingSince<30000)return true;
-  gl.deleteSync(pending.shift());
-  if(status===gl.WAIT_FAILED||status===gl.TIMEOUT_EXPIRED){
-   if(!gl.isContextLost()){
-    failed=true;
-    window.campusError('画面暂停，显卡长时间未响应。可以用省电模式重新入校。')
+  const queued=pending.length;
+  while(pending.length){
+   const status=gl.clientWaitSync(pending[0],0,0);
+   if(status===gl.TIMEOUT_EXPIRED){
+    // A late signal at vsync can halve the walking cadence. Let one
+    // short frame overlap the next submission. Bound both depth and age
+    // and return to draining after a stall instead of queuing stale input.
+    const now=performance.now(),age=now-oldestAt;
+    if(age>=48)drainUntil=now+1000;
+    // If the older fence just cleared, part of the newer frame's age
+    // was spent waiting in line. Allow one skipped 60 Hz tick there.
+    if(age<30000)return !overlap||pending.length>1||age>(queued===2?36:24)||now<drainUntil
    }
-   return true
+   gl.deleteSync(pending.shift());oldestAt=newestAt;
+   if(status===gl.WAIT_FAILED||status===gl.TIMEOUT_EXPIRED){
+    if(!gl.isContextLost()){
+     failed=true;
+     window.campusError('画面暂停，显卡长时间未响应。可以用省电模式重新入校。')
+    }
+    return true
+   }
   }
   return false
  }

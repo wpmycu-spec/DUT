@@ -602,7 +602,9 @@ function sceneStep(t){
   }
   return
  }
- if(firstFrame.backlog())return;
+ const walking=activeScene==='walk'&&finished&&!creator&&!mode&&!panelKey&&!m.modal?.open&&
+  !m.screenDirty&&!m.conserve&&!m.recovering&&!nowChatting;
+ if(firstFrame.backlog(walking))return;
  if(!creator&&(!finished||activeScene==='intro')){m.next=m.prev=m.start=0;return}
  const reading=activeScene==='walk'&&(panelKey||m.modal?.open||mode?.review&&(mode.kind==='wed'||mode.kind==='camera'));
  const focusLimit=mode?.kind==='focus'&&!dragging&&!m.screenDirty;
