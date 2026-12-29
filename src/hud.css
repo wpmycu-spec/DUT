@@ -111,6 +111,29 @@
 #tutorial button{white-space:nowrap;color:var(--lamplight);min-height:30px;font-size:12px;padding:0 6px;border-radius:8px}
 #interact{left:50%;bottom:calc(var(--b) + 71px);transform:translateX(-50%);text-align:center;max-width:min(620px,74vw);width:max-content}
 #hud.isRiding #interact{bottom:calc(var(--b) + 105px)}
+/* This small pair shares the interaction lane between the thumb controls.
+   It remains available even on short windows where tips are suppressed. */
+#arrivalChoice{
+ display:flex;justify-content:center;align-items:stretch;gap:4px;margin:0 auto;
+ width:max-content;max-width:100%;padding:4px;border-radius:16px;
+ background:#0c2036ed;color:var(--ivory);box-shadow:var(--shade)
+}
+#hint:not([hidden])~#arrivalChoice{margin-top:7px}
+#arrivalChoice button{
+ gap:6px;min-height:40px;padding:7px 16px;white-space:nowrap;
+ border-radius:12px;font-size:14px;font-weight:600
+}
+#hud #arrivalChoice [data-act=gate-open]{background:#ffe1a7;color:#322211}
+#hud #arrivalChoice [data-act=gate-open]:hover{background:#fff0cf}
+#arrivalChoice button:hover{background:#ffffff17}
+#arrivalChoice .ico{width:17px;height:17px}
+@container campus-hud (max-width:640px){
+ #arrivalChoice button{padding:6px 10px;min-height:37px;font-size:13px}
+}
+@container campus-hud (max-width:460px){
+ #arrivalChoice button{padding-inline:7px;font-size:12px}
+ #arrivalChoice span{display:none}
+}
 #hint{background:#ffe4b0;color:#322211;font-size:15px;font-weight:650;letter-spacing:.02em;padding:10px 17px;min-height:44px;gap:10px;border-radius:12px;box-shadow:var(--shade);animation:rise .24s both}
 #hud #hint:hover{color:#632e08;background:#ffebc8}
 #hud #hint kbd{color:#493319;background:#5535121a;font-size:12px}

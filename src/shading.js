@@ -843,7 +843,7 @@ float shelterEdge(vec3 p){
 }`;
 // Geometry checks can load these shaders without the play-session track map.
 const snowPathGL=typeof trackGL==='string'?trackGL:'float trackMark(vec3 p,float d){return 0.;}';
-const solidMat=makeShader(surfaceVS,sharedGL+shelterGL+snowPathGL+`
+const solidMat=makeShader(surfaceVS,sharedGL+shrubPaletteGL()+shelterGL+snowPathGL+`
 uniform vec3 uGateBase;
 uniform vec2 uGateAxis;
 varying vec4 vC;
@@ -1137,36 +1137,67 @@ void main(){
  if(m==31.||m==35.){
   // The hydrangea and border flower clusters stay small green buds in
   // spring, bronze seedheads in autumn and dark beneath winter snow.
-  if(uSeason<.5)c=vec3(.408,.553,.273);
-  else if(uSeason>2.5)c=vec3(.337,.334,.246);
-  else if(uSeason>1.5)c=vec3(.564,.436,.277);
-  else if(m==35.&&ds<8.&&uLow<.5&&uReflection<.5){
-   // Four cupped sepals per floret on the summer hydrangeas. Break up
-   // the grid in world space and soften it before it becomes sub-pixel.
+  float lip=smoothstep(-.584,.947,n.y+.33*tint);
+  #ifdef PLANT_BATCH
+  if(vUV.x>4.5)lip=smoothstep(-.124,.674,vUV.x-6.+.21*tint);
+  #endif
+  if(uSeason>2.5)c=vec3(.337,.334,.246);
+  else if(uSeason<.5){
+   vec3 bud=mix(vec3(.297,.428,.211),vec3(.532,.619,.319),lip);
+   // A touch of the rose's own colour shows through the opening bud.
+   float blush=m==31.?smoothstep(.248,.566,c.r-c.g)*smoothstep(.503,.973,lip):0.;
+   c=mix(bud,mix(c,vec3(.932,.721,.658),.587),blush);
+  }
+  else if(uSeason>1.5)c=mix(vec3(.386,.274,.169),vec3(.697,.534,.326)+.126*c,lip);
+  else c=mix(c*.813,c*.961+vec3(.094,.074,.079),lip);
+  if(m==35.&&uSeason<2.5&&ds<8.&&uLow<.5&&uReflection<.5){
+   // Compact green buds open to four cupped sepals in summer. In
+   // autumn the centres dry first, leaving a pale, papery outline.
    vec2 q=uv*30.7+texture2D(uGrain,uv*.044).gb*.536;
    vec2 a=floor(q);
    float theta=hash12(a+3.48)*1.57;
    float ca=cos(theta),sa=sin(theta);
    vec2 r=mat2(ca,-sa,sa,ca)*(fract(q)-.5);
-   vec2 f=abs(r);
+   vec2 f=abs(r)*(uSeason<.5?1.326:1.);
    float l=length(vec2(max(f.x,f.y)-.229,min(f.x,f.y)*1.271));
    float rim=1.-smoothstep(.132,.256,l),pollen=1.-smoothstep(.023,.109,length(r));
    float amount=(1.-smoothstep(2.,8.,ds))*(1.-smoothstep(.126,.46,length(fwidth(q))));
-   c=mix(c,c*(.734+rim*.28+hash12(a)*.145)+vec3(.064,.059,.066)*rim+vec3(.32,.28,.19)*pollen,amount);
+   vec3 heart=uSeason<.5?vec3(.12,.127,.038):uSeason<1.5?vec3(.338,.289,.16):-c*.553;
+   vec3 sepal=c*(.737+.283*rim+.145*hash12(a))+vec3(.069,.061,.071)*rim;
+   c=mix(c,sepal+heart*pollen,amount);
+   // Tilt the four sepals independently. Undo the floret rotation and
+   // use the same projection plane as its UVs to carry the fold around.
+   vec2 ridge=f.x>f.y?vec2(sign(r.x),0.):vec2(0.,sign(r.y));
+   vec2 slope=mat2(ca,sa,-sa,ca)*(r-.229*ridge);
+   vec3 fold=abs(n.y)>.55?vec3(slope.x,0.,slope.y):abs(n.x)>.62?
+    vec3(0.,slope.y,slope.x):vec3(slope,0.);
+   n=normalize(n+fold*(1.79*amount*rim));
   }
   c*=.98+.132*no(p.xz*5.37)+.081*granules.y;
  }
+ #ifdef PLANT_BATCH
+ else if(m==13.&&uSeason<2.5&&vUV.x>4.5){
+  // Only the modelled bedding flowers carry the local calyx height.
+  // Other petal finishes include indoor ornaments and the lotus pond.
+  float y=vUV.x-6.,lip=smoothstep(-.104,.641,y+.19*tint);
+  vec3 edge=uSeason<.5?vec3(.211,.168,.133):uSeason<1.5?vec3(.085,.068,.041):vec3(.124,.076,.018);
+  if(uSeason>1.5)c=mix(c,vec3(.648,.375,.144),.642-.278*lip);
+  c=mix(c*.682,c*.946+edge,lip);
+  c=mix(c,vec3(.284,.382,.164),1.-smoothstep(-.549,-.152,y));
+ }
+ #endif
  #endif
  else if(m==8.||m==30.){
   // A single planar grid streaks down the sides of an oval. Fade between
   // the three projections with the actual (inverse scaled) surface normal.
   vec3 coarse=texture2D(uGrain,vec2(.61*p.x+.83*p.z,p.y+.78*p.x-.47*p.z)*.0063).rgb-.5;
   float shrubTone=no(p.xz*.137);
-  if(m==8.)c=leafPalette(c,shrubTone);
+  if(m==8.)c=shrubPalette(c,shrubTone,.379+.227*n.y+.42*coarse.r+.33*coarse.g);
   else if(uSeason>2.5)c*=vec3(.86,.88,.96);
   c*=.986+.211*coarse.x+.238*coarse.b+.126*grit+.067*n.y;
   if(ds<27.&&uReflection<.5){
-   vec3 q=p*.657+coarse*.023;
+   bool deciduous=m==8.&&uSeason<2.5&&uIndoor<.5;
+   vec3 q=p*(deciduous?.454:.657)+coarse*.023;
    vec3 w=n*n;w*=w;w/=max(.001,w.x+w.y+w.z);
    float surface;
    if(uLow>.5){
@@ -1177,8 +1208,17 @@ void main(){
     surface=dot(foliage,w);
    }
    float fade=1.-smoothstep(11.,27.,ds);
-   c*=1.+(surface-.494)*1.036*fade;
-   c+=vec3(.103,.124,.038)*smoothstep(.6,.972,surface)*fade;
+   if(deciduous){
+    // Read the folds and veins of the existing leaf stamp on the sides
+    // as well as on the sunlit crown. Its mipmaps fade to a neutral mean.
+    float edge=smoothstep(.539,.882,surface)*fade;
+    vec3 rim=uSeason<.5?vec3(.098,.142,.047):uSeason<1.5?
+     vec3(.081,.139,.063):mix(vec3(.16,.124,.034),vec3(.218,.061,.017),shrubTone);
+    c=c*(1.+(surface-.494)*1.194*fade)+rim*edge;
+   }else{
+    c*=1.+(surface-.494)*1.036*fade;
+    c+=vec3(.103,.124,.038)*smoothstep(.6,.972,surface)*fade;
+   }
   }
   #ifdef PLANT_BATCH
   if(vUV.x>4.5&&uSeason<2.5){
@@ -1812,7 +1852,10 @@ async function commitGeometry(checkpoint){
     }
    }
    if(o.cycleRef){o.cycleRef.attr=mesh.instanceMatrix;mesh.userData.borrowable=true}
-   if((o.kind[0]==='o'||o.kind==='dut-plant-shrub')&&typeof hedgeTips!=='undefined')hedgeTips.record(mesh);
+   if(typeof hedgeTips!=='undefined'){
+    const mophead=o.kind==='dut-plant-mophead';
+    if(mophead||o.kind[0]==='o'||o.kind==='dut-plant-shrub')hedgeTips.record(mesh,mophead)
+   }
    batchSphere(mesh);
    staticItem(mesh,o.lod);
    savedMeshes[savedMeshes.length-1].rounded=roundedDetail(o,g)

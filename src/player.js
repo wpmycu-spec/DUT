@@ -10,6 +10,8 @@ let touched=matchMedia('(pointer:coarse)').matches||
 let outdoorEntry=null,roomOrigin='',mode=null,dragging=null,sprintLock=false,displayOff=false,glassAim=null;
 let gestureClock=0,lastGuardAt=-120;
 const held=(...ks)=>+ks.some(k=>pressed.has(k));
+// Only the on-screen control latches. Each physical Shift releases independently.
+const sprinting=()=>sprintLock||pressed.has('ShiftLeft')||pressed.has('ShiftRight');
 function releaseMotion(){
  stick.cancelPointers?.();
  pressed.clear();dragging=null;stick.x=stick.y=0;stick.pointer=null;
@@ -36,7 +38,7 @@ function placeWalker(x,z,yaw=0,pitch=0,fromY=Infinity){
   }
  }
  Object.assign(p,{x:xx,z:zz,y:f,floor:f,yaw,pitch:clamp(pitch,-1.34,1.36),facing:PI-yaw,
-  speed:0,vx:0,vz:0,vy:0,phase:0,stepOffset:0,stepVelocity:0,jump:0,jumpFrom:null,bank:0,grounded:true,fly:false,flyReady:false,launch:1,bike:false,gesture:'',gestureUntil:0});
+  speed:0,vx:0,vz:0,vy:0,phase:0,stepOffset:0,stepVelocity:0,jump:0,jumpFrom:null,bank:0,grounded:true,fly:false,flyReady:false,launch:1,sprintNoteUntil:0,bike:false,gesture:'',gestureUntil:0});
  sprintLock=false;releaseMotion();shadowPreset=-1;mirrorTime=-100;fovBase=profile.fov;
  cats?.focus(-1);
 }
@@ -169,7 +171,7 @@ function changeTravel(key,directFlight=false){
   else toast('已下车','bike')
  }else if(key==='fly'){
   if(!p.fly){
-   if(directFlight)return takeOff();
+   if(directFlight)return takeOff(true);
    // Touch still waits for the separate up button.
    if(p.bike){p.bike=false;useCycle(null);p.vx=p.vz=p.bank=p.speed=0}
    p.flyReady=!p.flyReady;
@@ -177,7 +179,11 @@ function changeTravel(key,directFlight=false){
   }else{
    let [x,z]=findFree(p.x,p.z,.4,175,p.y);
    if(!passable(x,z,.31,floorAt(x,z,p.y))){toast('这里没有落脚点，请移到附近的路面');return}
-   placeWalker(x,z,p.yaw,p.pitch,p.y);soundCue('land');toast('已落地','down')
+   // Clear movement and the touch toggle on landing, keeping a physical hold.
+   const shifts=['ShiftLeft','ShiftRight'].filter(k=>pressed.has(k));
+   placeWalker(x,z,p.yaw,p.pitch,p.y);
+   for(const k of shifts)pressed.add(k);
+   soundCue('land');toast('已落地','down')
   }
  }
  updateHUD(true)
@@ -191,14 +197,15 @@ function doGesture(name,hold=false){
  if(name)count('gestures');
  updateHUD(true)
 }
-function takeOff(){
+function takeOff(direct=false){
  const p=walker;
  if(!p.grounded||p.fly||indoor||mode||panelKey)return;
  if(!canTakeOff(p)){toast('上方有遮挡，请走到开阔处起飞','fly');return}
  if(p.bike){p.bike=false;useCycle(null);p.vx=p.vz=p.bank=p.speed=0}
  // The ascent is integrated by flyStep. A ground speed toggle never
  // carries into the air, even when taking off in the middle of a run.
- sprintLock=false;p.flyReady=false;p.fly=true;p.grounded=false;p.launch=0;p.gesture='';
+ sprintLock=false;p.flyReady=false;p.fly=true;p.grounded=false;p.gesture='';
+ startLift(p,direct);
  count('flights');guideBrief('fly');updateHUD(true)
 }
 function hopUp(){
@@ -226,7 +233,7 @@ function hurdleLanding(p,h,top){
 }
 function travelSteps(dt){
  const p=walker;
- const run=p.fly?held('ShiftLeft','ShiftRight')||touched&&sprintLock:sprintLock;
+ const run=sprinting();
  let u=held('KeyW','ArrowUp')-held('KeyS','ArrowDown')-stick.y;
  let v=held('KeyD')-held('KeyA')+stick.x;
  let n=max(1,hypot(u,v));u/=n;v/=n;
@@ -239,9 +246,9 @@ function travelSteps(dt){
   p.bank=mix(p.bank,clamp((v+turn)*-.133,-.16,.16),1-exp(-dt*6.3));v=0;
  }
  if((u||v||air)&&p.gesture)p.gesture='';
- const speed=air?airSpeed(p,run)*(profile.flightSpeed||1):bike?ridingSpeed(p,run,u<0):indoor?(run?5.2:3.2):run?8.4:(profile.pace||5.2);
+ const speed=air?airSpeed(p,run)*(profile.flightSpeed||1):bike?ridingSpeed(p,run,u<0):walkingSpeed(indoor,run,profile.pace);
  // Release the boost on this frame, retaining direction and normal inertia.
- if(air&&!run){
+ if(!run){
   const current=hypot(p.vx,p.vz);
   if(current>speed){p.vx*=speed/current;p.vz*=speed/current}
  }
@@ -396,7 +403,7 @@ function walkerAction(){
  if(!walker.grounded)return 'jump';
  if(walker.gesture)return walker.gesture;
  if(held('ControlLeft','ControlRight'))return 'crouch';
- const fast=mode?.kind==='run'||sprintLock;
+ const fast=mode?.kind==='run'||sprinting();
  return fast&&walker.speed>3.28?'run':walker.speed>.17?'walk':'idle'
 }
 // Widen the vertical lens gradually as the available horizontal view narrows.

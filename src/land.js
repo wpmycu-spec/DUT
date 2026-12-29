@@ -512,7 +512,10 @@ function makeGroundMaterial(winter){
   float keep=mix(rank,density,fade);
   float leaf=mask.x*2.-1.;
   float gold=clamp(mix(leaf*1.44+.56*tone-.595,.53+.37*tone,fade),.0,1.);
-  vec3 tint=mix(vec3(.749,.374,.079),vec3(1.18,.929,.25),gold);
+  // Folded fans have an ochre underside. A few late leaves still
+  // carry a yellow-green cast between the ribs.
+  vec3 tint=mix(vec3(.668,.304,.065),vec3(1.13,.906,.226),gold);
+  tint+=vec3(-.116,.032,.028)*smoothstep(.69,.92,tone);
   vec3 shadow=base*(1.-.67*keep*max(-leaf,0.));
   return mix(shadow,tint,keep*smoothstep(.0,.58,leaf));
  }
@@ -1095,7 +1098,7 @@ function makeGroundMaterial(winter){
     // G of the existing skyline stores the height of tree crowns. A
     // building shadow alone should not fill the pavement with leaves.
     float crown=smoothstep(.022,.168,texture2D(uOcc,coord).g);
-    float stray=clamp(.012+.021*gust+crown*(.132+.62*(1.-ao)+.26*gust),.0,.64);
+    float stray=clamp(.008+.016*gust+crown*(.157+.63*(1.-ao)+.31*gust),.0,.64);
     // Wheels clear the centre of the tracks. Loose leaves settle at the kerb.
     stray=clamp(stray*(1.-.43*tyres)+.075*kerb*crown,.0,.64);
     float density=mix(stray,row,alley);
@@ -1365,13 +1368,25 @@ async function lawnDetailTexture(checkpoint){
    s.stroke()
   }
  }
- const mask=s.getImageData(0,0,n,n).data;
- for(let i=0;i<data.length;i+=4){data[i+2]=mask[i];data[i+3]=mask[i+1]}
+ packLawnLitter(data,s.getImageData(0,0,n,n).data,n);
  paper.width=paper.height=1;
  const t=new T.DataTexture(data,n,n,T.RGBAFormat);
  t.wrapS=t.wrapT=T.RepeatWrapping;t.magFilter=T.LinearFilter;t.minFilter=T.LinearMipmapLinearFilter;
  t.anisotropy=min(4,renderer.capabilities.getMaxAnisotropy());t.generateMipmaps=true;t.needsUpdate=true;
  return t
+}
+// Bake opposing light and shade on curled edges and veins. Wrap the
+// vertical neighbours and leave both the contact shadow and rank intact.
+function packLawnLitter(data,mask,n){
+ const wrapMask=mask.length-1;
+ for(let i=0;i<data.length;i+=4){
+  let leaf=mask[i];
+  if(leaf>148){
+   const lip=mask[(i+4*n)&wrapMask]-mask[(i-4*n)&wrapMask];
+   leaf=clamp(leaf+.244*lip,149,255)
+  }
+  data[i+2]=leaf;data[i+3]=mask[i+1]
+ }
 }
 // The ground and upright blades must agree on the dry areas and the
 // seasonal palette. Neither the sampler nor the colour depends on the eye.
@@ -1404,9 +1419,9 @@ const lawnGL=`
   vec3 tint;
   // Use the same restrained greens for the ground and the blade tips.
   // Worn patches carry last season's straw through the new growth.
-  if(uSeason<.5)tint=mix(vec3(.358,.464,.239),vec3(.542,.585,.349),dry);
-  else if(uSeason<1.5)tint=mix(vec3(.293,.409,.215),vec3(.474,.514,.277),dry);
-  else tint=mix(vec3(.431,.446,.247),vec3(.663,.587,.355),dry);
+  if(uSeason<.5)tint=mix(vec3(.381,.527,.247),vec3(.581,.599,.329),dry);
+  else if(uSeason<1.5)tint=mix(vec3(.233,.404,.215),vec3(.407,.516,.246),dry);
+  else tint=mix(vec3(.417,.439,.226),vec3(.706,.574,.307),dry);
   if(mown)return tint*vec3(.86,.94,.97)*(1.+.062*field+.054*swath+.113*tuft);
   return tint*(1.+.127*field+.132*swath+.137*tuft);
  }
@@ -1417,8 +1432,9 @@ const lawnGL=`
 let meadow;
 function meadowSheet(){
  // Transparent margins prevent neighbouring tufts bleeding across mips.
- // A seventh strip adds seed heads without another draw or sampler.
- const width=128,height=192,canvas=makeCanvas(width*7,height);
+ // Eight strips share the same mip chain and draw. Keep a separate
+ // silhouette for the seed-bearing panicles among the upright tufts.
+ const width=128,height=192,canvas=makeCanvas(width*8,height);
  const g=canvas.getContext('2d',{willReadFrequently:true}),rand=randomSeed(80313);
  const leafInk=v=>'rgb('+v+','+v+','+v+')';
  for(let k=0;k<6;k++){
@@ -1439,59 +1455,98 @@ function meadowSheet(){
    }
   }
   if(k===2||k===4){
-   // The three leaflets sit below the flower, each with a lighter lip.
+   // The three leaflets have a dented tip and a pale V across the blade.
    for(let i=0;i<12;i++){
     const x=16+rand()*95,y=92+rand()*68,r=3.7+rand()*3.;
     g.strokeStyle='#777';g.lineWidth=1.69;g.beginPath();g.moveTo(x+7,height);g.lineTo(x,y);g.stroke();
     for(let j=0;j<3;j++){
-     const a=j*TAU/3+x;
-     g.fillStyle=leafInk(111+round(rand()*112));g.beginPath();
-     g.ellipse(x+cos(a)*r,y+sin(a)*r,r*.82,r*.67,a,0,TAU);g.fill()
+     g.save();g.translate(x,y);g.rotate(j*TAU/3+x);g.scale(r,r);
+     g.fillStyle=leafInk(96+round(rand()*94));g.beginPath();g.moveTo(0,0);
+     g.bezierCurveTo(.63,-1.06,2.16,-.91,1.56,0);
+     g.bezierCurveTo(2.16,.91,.63,1.06,0,0);g.fill();
+     g.strokeStyle='#ddd';g.lineWidth=.17;g.beginPath();
+     g.moveTo(.74,-.51);g.lineTo(1.06,0);g.lineTo(.74,.51);g.stroke();g.restore()
     }
    }
   }
   if(k>=4){
-   // Saturated channels distinguish white clover and yellow dandelions.
+   // Red marks petals. Blue gives the lightness of individual florets.
    for(let j=0;j<(k===4?3:2);j++){
     const x=26+rand()*74,y=28+rand()*53,r=4.4+rand()*1.94;
     g.beginPath();g.strokeStyle='#9e9e9e';g.lineWidth=2.17;
     g.moveTo(x+4,height);g.quadraticCurveTo(x-5,y+61,x,y);g.stroke();
-    for(let m=0;m<12;m++){
-     const a=m*TAU/12;
-     g.fillStyle=k===4?'#ff2794':'#ff3104';g.beginPath();
-     g.ellipse(x+cos(a)*r*.5,y+sin(a)*r*1.26,r*.32,r*.69,a,0,TAU);g.fill()
+    g.save();g.translate(x,y);g.rotate(.19*sin(x));g.scale(r,r*1.58);
+    if(k===4){
+     // A rounded white clover head. The older, lower flowers turn down.
+     for(let m=0;m<24;m++){
+      const a=m*2.4,d=sqrt(1.-m/24),v=sin(a)*d;
+      g.fillStyle='rgb(255,41,'+round(149-84*v+21*cos(a))+')';g.beginPath();
+      g.ellipse(cos(a)*d,v,.416,.265,a,0,TAU);g.fill()
+     }
+    }else{
+     // Two overlapping whorls of narrow rays around the golden disc.
+     for(let m=0;m<30;m++){
+      const a=m*TAU/30,d=m%2?.777:1.12;
+      g.fillStyle=m%2?'#fb3538':'#ff2eba';g.beginPath();
+      g.ellipse(cos(a)*d,sin(a)*d*.676,.609,.174,a,0,TAU);g.fill()
+     }
+     g.fillStyle='#ef4718';g.beginPath();g.ellipse(0,.04,.565,.361,0,0,TAU);g.fill()
     }
-    g.fillStyle=k===4?'#f04493':'#ee4310';g.beginPath();g.ellipse(x,y,r*.31,r*.71,0,0,TAU);g.fill()
+    g.restore()
    }
   }
   g.restore()
  }
- // Fine pappus filaments gather into a pale rim at eye level. In the
- // distance the normal mip chain integrates them into the grass.
+ // Leave actual gaps in the pappus. A translucent disc behind the
+ // filaments would become solid with a hard fragment coverage test.
  g.save();g.translate(width*6,0);
  for(let j=0;j<18;j++){
   const x=37+rand()*57;
   g.strokeStyle=leafInk(round(79+rand()*109));g.lineWidth=1+rand()*3;
   g.beginPath();g.moveTo(x,191);g.quadraticCurveTo(x,155,x+rand()*33-16,87+rand()*72);g.stroke()
  }
- for(const [x,y,size] of [[28,77,11],[83,36,15.6]]){
+ for(const [x,y,size] of [[28,77,7.7],[83,36,10.3]]){
   g.beginPath();g.moveTo(57,192);g.quadraticCurveTo(x-8,120,x,y);
-  g.lineWidth=3.15;g.strokeStyle=leafInk(211);g.stroke();
-  g.save();g.translate(x,y);g.scale(size,size*1.43);
-  const glow=g.createRadialGradient(0,0,.05,0,0,1.08);
-  // The blue channel encodes transmission on the seed head. Keep a
-  // visible brown receptacle, sparse middle and translucent halo.
-  glow.addColorStop(0,'#e04d1aff');glow.addColorStop(.32,'#ef535fab');
-  glow.addColorStop(.56,'#ff36814a');glow.addColorStop(.81,'#ff2adf9a');
-  glow.addColorStop(1,'#ff42ff00');
-  g.fillStyle=glow;g.fillRect(-1.1,-1.1,2.2,2.2);
-  for(let j=0;j<54;j++){
-   const a=j*2.4,r=.63+.398*rand(),u=cos(a)*r,v=sin(a)*r;
-   g.strokeStyle=j%3?'#ff2bd5b8':'#ff31a379';g.lineWidth=.031;
-   g.beginPath();g.moveTo(u*.25,v*.25);g.lineTo(u,v);g.stroke();
-   g.strokeStyle='#ff24ffef';g.lineWidth=.053;
-   g.beginPath();g.moveTo(u*1.07-v*.093,v*1.07+u*.093);g.lineTo(u,v);
-   g.lineTo(u*1.092+v*.079,v*1.092-u*.079);g.stroke();
+  g.lineWidth=2.04;g.strokeStyle=leafInk(174);g.stroke();
+  g.save();g.translate(x,y);g.scale(size,size*1.92);
+  g.fillStyle='#d34f27';g.beginPath();g.ellipse(0,.089,.196,.18,0,0,TAU);g.fill();
+  for(let j=0;j<44;j++){
+   const a=j*2.4+rand()*.16,r=.481+.517*sqrt(rand()),u=cos(a)*r,v=sin(a)*r;
+   // Some seeds have already blown free from the shorter stem.
+   if(x<50&&u<-.32&&v<-.12)continue;
+   const light=round(111+66*rand()-35*v);
+   g.strokeStyle='rgba(237,51,'+light+',.64)';g.lineWidth=.055;
+   g.beginPath();g.moveTo(.15*u,.08+.15*v);g.quadraticCurveTo(u*.61,v*.61+.078,u,v);g.stroke();
+   g.strokeStyle='rgba(251,45,'+(light+42)+',.87)';g.lineWidth=.064;
+   g.beginPath();g.moveTo(u*1.08-v*.104,v*1.08+u*.104);g.lineTo(u,v);
+   g.lineTo(u*1.1+v*.091,v*1.1-u*.091);g.stroke()
+  }
+  g.restore()
+ }
+ g.restore();
+ // Green foxtail. Taper the curved spike towards the tip, leaving
+ // fine awns outside the darker grain. Autumn reuses these same stems.
+ g.save();g.translate(width*7,0);
+ for(const [foot,x,y,lean] of [[47,37,67,-.46],[76,68,84,.12],[83,89,56,.55]]){
+  g.strokeStyle='#adadad';g.lineWidth=2.21;g.beginPath();
+  g.moveTo(foot,height);g.quadraticCurveTo(x-23*lean,y+53,x,y);g.stroke();
+  for(let i=0;i<3;i++){
+   // Start the leaf sheath on the stem's quadratic arc.
+   const side=i%2?1:-1,t=.34+.196*i;
+   const u=x+(foot-x)*t*t-46*lean*t*(1-t),h=y+(height-y)*t*t+106*t*(1-t);
+   g.fillStyle=i===1?'#c4c4c4':'#777';g.beginPath();g.moveTo(u,h);
+   g.quadraticCurveTo(u+side*17,h-46,u+side*29,h-34);
+   g.quadraticCurveTo(u+side*17,h-39,u,h+13);g.fill()
+  }
+  g.save();g.translate(x,y);g.rotate(lean);
+  for(let j=0;j<42;j++){
+   const t=(j+.6*rand())/42,mid=7*lean*t*t,side=j%2?1:-1;
+   const span=(2.31+1.7*sin(t*PI))*(1.-.57*t*t)*(.84+.31*rand()),v=-42*t;
+   const light=round(37+73*rand()+39*t-14*side);
+   g.strokeStyle='rgba(245,61,'+(light+74)+',.73)';g.lineWidth=.72;g.beginPath();g.moveTo(mid,v);
+   g.lineTo(mid+side*span*(1.42+.62*rand()),v-5-rand()*6);g.stroke();
+   g.fillStyle='rgb(242,44,'+light+')';g.beginPath();
+   g.ellipse(mid+side*span*.53,v,span*.68,1.71,-side*.87,0,TAU);g.fill()
   }
   g.restore()
  }
@@ -1552,15 +1607,24 @@ function createMeadow(){
   }
   float phase=dot(root.xz,vec2(.67,.52))+uTime*1.8;
   float k=floor(fract(seed*38.561)*4.);
-  // Blossoms cluster in the greener patches and thin out in summer.
+  // The same open patches flower in spring, then bear green spikes
+  // which dry on their stems in autumn. Keep the short deck turf clear.
   float bloom=smoothstep(-.08,.24,f2+.56*tuft-.37*soil);
   float across;
   bool mown=deckLawn(g,across);
-  if(!mown&&uSeason<1.5&&fract(seed*29.37)<.006+bloom*(uSeason<.5?.086:.038))
-   k=seed>.716?5.:4.;
-  if(library&&uSeason<1.5&&fract(seed*31.61)<.124+bloom*.346+(clump.w>3.?.37:0.))k=6.;
+  if(!mown&&uSeason<2.5){
+   float sprout=fract(seed*29.37);
+   if(sprout<.014+.128*bloom)k=uSeason<.5?(seed>.716?5.:4.):7.;
+   else if(uSeason>.5&&uSeason<1.5&&sprout>.991-.029*bloom)k=4.;
+  }
+  if(library&&uSeason<1.5){
+   float ripe=.054+.208*bloom+(clump.w>3.?.22:0.);
+   if(fract(seed*31.61)<ripe*(uSeason<.5?1.:.47))k=6.;
+  }
   float height=(.115+.068*fract(seed*6.67)+.022*sin(root.x*.93+root.z*.468))*(k>=4.?1.31:1.);
-  if(k>5.5)height=.196+.141*fract(seed*31.8);
+  if(k>6.5)height=.274+.158*fract(seed*31.8);
+  else if(k>5.5)height=.196+.141*fract(seed*31.8);
+  else if(!mown&&uSeason>.5&&uSeason<1.5)height*=1.18;
   if(mown)height*=.49;
   bool winter=uSeason>2.5;
   if(winter){
@@ -1574,8 +1638,16 @@ function createMeadow(){
   float trim=smoothstep(.024,.073,edge.g-edge.r)*(1.-smoothstep(.365,.42,edge.b));
   vec3 p=root+axis*position.x*trim;
   p.y+=position.y*height*fade*(1.-.54*thinned)-(winter?.049:.017);
-  p.xz+=vec2(.028,.015)*fade*(sin(phase)*.43+sin(phase*.67+seed)*.41)*position.y*(winter?.24:1.);
-  coord=vec2((k+position.x+.5)/7.,position.y);
+  p.xz+=vec2(.028,.015)*fade*(sin(phase)*.43+sin(phase*.67+seed)*.41)*position.y*(winter?.24:k>6.5?1.63:1.);
+  float acrossSheet=position.x;
+  if(k>5.5){
+   // Mirror and lean individual clumps in a stable direction. Bending
+   // only the tops keeps the same footprint on the edge of the lawn.
+   float habit=fract(seed*17.43)-.5;
+   p.xz+=axis.xz*(habit*.287*position.y*fade*trim);
+   if(habit<.0)acrossSheet=-acrossSheet;
+  }
+  coord=vec2((k+acrossSheet+.5)/8.,position.y);
   float strength=(.804+.476*position.y)*(.951+.101*seed);
   // Match ground contact through the edge fade of the local plan.
   float fine=1.-smoothstep(.335,.475,max(abs(local.x),abs(local.y)));
@@ -1604,11 +1676,17 @@ function createMeadow(){
   vec3 hue=bladeTint.rgb*(.774+.454*gloss);
   hue+=vec3(.067,.028,.008)*coord.y;
   float flower=smoothstep(.175,.668,leaf.r-leaf.g);
-  hue=mix(hue,leaf.b>.26?vec3(.949,.924,.823):vec3(.978,.754,.098),flower);
-  bool seedHead=coord.x>6./7.;
-  if(seedHead){
-   vec3 fluff=mix(vec3(.482,.313,.126),vec3(.972,.954,.875),smoothstep(.09,.87,leaf.b));
-   hue=mix(hue,fluff,flower);
+  // Strips 4 to 7 carry clover, golden rays, seed fluff and foxtail.
+  bool seedHead=coord.x>6./8.&&coord.x<7./8.;
+  if(flower>.0){
+   vec3 tip;
+   if(coord.x>7./8.){
+    tip=uSeason<1.5?mix(vec3(.311,.396,.136),vec3(.792,.802,.407),leaf.b):
+     mix(vec3(.538,.317,.139),vec3(.949,.779,.448),leaf.b);
+   }else if(seedHead)tip=mix(vec3(.447,.294,.148),vec3(.911,.895,.812),smoothstep(.08,.91,leaf.b));
+   else if(coord.x<5./8.)tip=mix(vec3(.812,.553,.503),vec3(1.,.991,.879),leaf.b);
+   else tip=mix(vec3(.927,.517,.036),vec3(1.,.915,.226),leaf.b);
+   hue=mix(hue,tip,flower);
   }
   vec3 n=groundNormal;
   float sh=directShadow(worldPos,n);
@@ -1619,7 +1697,7 @@ function createMeadow(){
   vec3 o=illuminate(hue,n,worldPos,sh,ao*.96)+hue*pavementLight(worldPos,0.);
   if(seedHead){
    float back=max(0.,dot(normalize(worldPos-cameraPosition),uSun));
-   o+=vec3(1.,.838,.623)*(.08+.41*back*back)*flower*leaf.b*(1.-uNight)*(1.-uWeather.y);
+   o+=vec3(1.,.838,.623)*(.023+.172*back*back)*flower*leaf.b*sh*(1.-uNight)*(1.-uWeather.y);
   }
   gl_FragColor=vec4(air(o*bladeTint.a,worldPos),coverage);
  }`,{alphaToCoverage:soft,defines:soft?{SOFT_GRASS:1}:{}});

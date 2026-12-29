@@ -44,14 +44,15 @@ function frame(dt,peer=null){
       shoulder:bone('衣袖'+side).position.clone().applyMatrix4(bone('衣身').matrix),
       knee:bone('小腿'+side).position.clone(),stretch:bone('大腿'+side).scale.y};
   }
-  return {feet:[limb(-1),limb(1)],yaw:actor.yaw,lean:bone('衣身').rotation.x,action:actor.action};
+  return {feet:[limb(-1),limb(1)],yaw:actor.yaw,lean:bone('衣身').rotation.x,action:actor.action,speed:p.speed};
 }
 function cruise(hz,speed,height){
   reset(height,height%4,height);
-  profile.pace=max(2.1,min(speed,5.2));
-  if(speed<2.1)stick.y=-speed/profile.pace;
+  profile.pace=max(2.1,min(speed,6.4));
+  if(speed>6.4&&speed<9.4)stick.y=-speed/9.4;
+  else if(speed<2.1)stick.y=-speed/profile.pace;
   else pressed.add('KeyW');
-  game.sprint(speed>5.2);
+  game.sprint(speed>6.4);
   const contacts=[];
   let previous,flight=0,counter=0,maxSlide=0,opposed=0,single=0,balanced=0;
   const n=3*hz;
@@ -89,14 +90,16 @@ function cruise(hz,speed,height){
   assert(rate>=1.8&&rate<=5,'cadence '+rate);
   return {rate,flight:flight/n,lean:previous.lean,maxSlide};
 }
-function changes(hz,height){
+function changes(hz,height,legacy=false){
   reset(height,height%4,height);
-  profile.pace=5.2;
+  profile.pace=legacy?5.2:5.6;
   let last;
   for(const key of ['KeyW','fast','KeyW','KeyS','KeyW','KeyD','KeyA','']){
     pressed.clear();
+    stick.y=0;
     game.sprint(key==='fast');
-    if(key==='fast')pressed.add('KeyW');
+    if(key==='fast'&&legacy)stick.y=-8.4/9.4;
+    else if(key==='fast')pressed.add('KeyW');
     else if(key)pressed.add(key);
     for(let j=0;j<Math.ceil(.64*hz);j++){
       const current=frame(1/hz);
@@ -106,7 +109,10 @@ function changes(hz,height){
         for(const [i,f] of current.feet.entries()){
           assert(f.stretch<1.15);
           for(const joint of ['shoe','hand','knee']){
-            assert(f[joint].distanceTo(last.feet[i][joint])<9.6/hz,'abrupt '+joint+' at '+key);
+            // A planted shoe moves back at ground speed in avatar space.
+            // Keep the same 1.2 m/s headroom above the old 8.4 m/s run.
+            const extra=joint==='shoe'?max(0,current.speed-8.4,last.speed-8.4):0;
+            assert(f[joint].distanceTo(last.feet[i][joint])<(9.6+extra)/hz,'abrupt '+joint+' at '+key);
           }
         }
       }
@@ -117,12 +123,13 @@ function changes(hz,height){
   for(const f of last.feet)assert(f.down&&abs(f.shoe.z-.024)<.001,'incomplete stop');
 }
 for(const hz of [22,30,60]){
-  const results=[1.45,2.1,5.2,8.4].map(speed=>cruise(hz,speed,0));
+  const results=[1.45,2.1,5.6,9.4].map(speed=>cruise(hz,speed,0));
+  for(const previous of [5.2,8.4])cruise(hz,previous,0);
   for(let j=1;j<results.length;j++){
     assert(results[j].rate>results[j-1].rate);
     assert(results[j].lean>results[j-1].lean);
   }
-  for(let i=0;i<8;i++)changes(hz,i);
+  for(let i=0;i<8;i++){changes(hz,i,true);changes(hz,i)}
   console.log(hz+' Hz',results.map(x=>x.rate.toFixed(2)).join(' / '),'steps per second, all heights');
 }
 // A brief gap in an interpolated network stream should not reset the walk.

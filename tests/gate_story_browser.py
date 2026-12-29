@@ -98,10 +98,21 @@ def play(page, path, touch, output, alternate=False):
         if alternate:
             check("!profile.extras.day.run")
 
+    def invitation():
+        assert page.locator('#arrivalChoice button').all_inner_texts() == ['继续剧情', '自由漫游']
+        assert not page.locator('#tutorial [data-act=gate-open],#tutorial [data-act=roam]').count()
+        check("""!dom('arrivalChoice').hidden && !dom('arrivalChoice').contains(document.activeElement)
+            && [...dom('arrivalChoice').children].every(b=>{
+              const r=b.getBoundingClientRect();
+              return r.height>=34 && r.x>0 && r.right<innerWidth && r.top>innerHeight/2 &&
+                r.bottom<=innerHeight && b.scrollWidth<=b.clientWidth+1 &&
+                [.18,.5,.82].every(x=>b.contains(document.elementFromPoint(r.x+r.width*x,r.y+r.height/2)))
+            })""")
+
     def story():
-        if touch and page.locator('#tutorial [data-act=gate-open]').is_visible():
-            press('#tutorial [data-act=gate-open]')
-            check("panelKey==='gate' && !profile.extras.gate")
+        if page.locator('#arrivalChoice [data-act=gate-open]').is_visible():
+            press('#arrivalChoice [data-act=gate-open]')
+            check("panelKey==='gate' && dom('arrivalChoice').hidden && !profile.extras.gate")
         else:
             if touch:
                 press('#dayGuide')
@@ -132,10 +143,12 @@ def play(page, path, touch, output, alternate=False):
         press('#atelier [data-act=saveLook]')
         js('tickTest();updateHUD(true)')
         check("activeScene==='walk' && !panelKey && !profile.extras.gate?.stage")
-        assert page.locator('#tutorial button').all_inner_texts()==['继续剧情','自由漫游']
+        invitation()
         check("!dom('arrivalHints').hidden && !dom('arrivalHints').contains(document.activeElement)")
-        press('#tutorial [data-val=roam]')
-        check("dom('arrivalHints').hidden && dom('tutorial').hidden && !panelKey && !route && !profile.extras.gate")
+        press('#tutorial [data-act=lessTips]')
+        invitation()
+        press('#arrivalChoice [data-act=roam]')
+        check("dom('arrivalChoice').hidden && dom('tutorial').hidden && !panelKey && !route && !profile.extras.gate")
         press('#minimap')
         press('#placeList [data-act=place][data-val=west]')
         check("panelKey==='map' && mapState.chosen==='west'")
@@ -144,6 +157,16 @@ def play(page, path, touch, output, alternate=False):
         check("panelKey==='gate' && !profile.extras.gate?.stage")
         for choice in ('cat', 'guard'):
             assert page.locator(f'#page [data-act=gate-{choice}]').is_visible()
+        # No state in the story and an unread tutorial cannot turn a
+        # returning profile into a new student, even on a complete replay.
+        js("toTitle();profile.tipRead=[];paintEntry()")
+        press('#enterGate')
+        check("activeScene==='walk' && dom('arrivalChoice').hidden")
+        js("toTitle();enterGame('ride');introState.clock=introState.film.duration-.01;filmFrame(.05)")
+        check("activeScene==='walk' && dom('arrivalChoice').hidden && !profile.extras.gate")
+        js("toTitle();profile=cleanProgress({version:2,name:'往届',enrolled:true,arrived:true});paintEntry()")
+        press('#fastStart')
+        check("activeScene==='walk' && dom('arrivalChoice').hidden")
         print('PASS direct walk, west gate map invitation and both choices', flush=True)
         return
 
@@ -152,16 +175,45 @@ def play(page, path, touch, output, alternate=False):
     press('#document [data-act=ride]')
     press('#atelier [data-act=saveLook]')
     check("activeScene==='ride'")
+    if alternate:
+        js("profile.showTips=false")
     if touch:
         press('#cinema [data-act=leaveRide]')
     else:
         js("introState.clock=introState.film.duration-.001;filmFrame(.04)")
     js('tickTest();updateHUD(true)')
     check("activeScene==='walk' && profile.arrived && !panelKey && !profile.extras.gate?.stage")
-    check("!dom('arrivalHints').hidden && !dom('arrivalHints').contains(document.activeElement)")
-    press('#skipHints')
+    invitation()
+    capture('landing')
+    if alternate:
+        check("dom('tutorial').hidden && dom('arrivalHints').hidden")
+    else:
+        check("!dom('arrivalHints').hidden && !dom('arrivalHints').contains(document.activeElement)")
+        press('#skipHints')
     check("dom('arrivalHints').hidden && !panelKey && !profile.extras.gate")
-    assert page.locator('#tutorial button').all_inner_texts()==['继续剧情','自由漫游']
+    if touch and not alternate:
+        # The current hint expires on real browser time. Neither it nor
+        # changing the viewport may dismiss the separate decision.
+        page.wait_for_function("document.getElementById('tutorial').hidden", timeout=15000)
+        for width, height in [(480,270), (568,320), (740,360), (844,390)]:
+            page.set_viewport_size(dict(width=width, height=height))
+            page.evaluate("()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)))")
+            invitation()
+            capture('landing-'+str(width))
+    if not touch and alternate:
+        page.keyboard.down('ArrowLeft')
+        js("tickTest(3,50)")
+        page.keyboard.up('ArrowLeft')
+        invitation()
+        page.keyboard.down('w')
+        js("tickTest(11,50)")
+        page.keyboard.up('w')
+        check("dom('arrivalChoice').hidden && !panelKey && !mode && !route && !profile.extras.gate")
+        js("dispatch('teleport','west');tickTest()")
+        check("dom('arrivalChoice').hidden")
+        print('PASS walking away freely, returning through the task list', flush=True)
+    else:
+        invitation()
     story()
     check("!document.querySelector('#page [data-act=gate-finish]:enabled')")
     action('gate-' + path)
@@ -197,7 +249,7 @@ def play(page, path, touch, output, alternate=False):
     loaded()
     press('#fastStart')
     js('tickTest();updateHUD(true)')
-    check("activeScene==='walk' && !panelKey && dom('arrivalHints').hidden")
+    check("activeScene==='walk' && !panelKey && dom('arrivalHints').hidden && dom('arrivalChoice').hidden")
     stage(1)
     story()
     action('gate-guide')
