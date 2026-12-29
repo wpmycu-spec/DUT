@@ -90,8 +90,11 @@ const steps = east.triangles.filter(t => t.finish===MM.walkStone &&
   t.points.every(([x,y,z]) => Math.abs(x)<14 && z>=37.302 && z<=45.391 && y<=2.521));
 assert.equal(steps.length,17*3*2,'east podium should use three quads per step');
 assert(steps.every(t => !t.lod && t.uv.every(([u,v]) => Number.isInteger(u) && v%2===1)));
-const plaque = east.labels.find(l => l.text==='令希图书馆' && l.p[0]<-5 && l.p[2]>0);
-assert(plaque && close(plaque.yaw,0) && plaque.p[2]<.2,'east jamb plaque');
+// The door jambs sit 3.1 m inside the facade. Measure the sign from their face.
+const jambZ = -3.1;
+const plaque = east.labels.find(l => l.text==='令希图书馆' && close(l.p[0],-5.639));
+assert(plaque && close(plaque.yaw,0) && close(plaque.p[1],5.941) &&
+  close(plaque.p[2]-jambZ,.062),'east jamb plaque');
 console.log('PASS Lingxi glazing, door UVs, 17 bevelled treads and mounted name');
 
 const letters = south.labels.filter(({p:[x,y,z]}) =>
