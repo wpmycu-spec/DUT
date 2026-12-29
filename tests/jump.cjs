@@ -19,12 +19,13 @@ const game=Function(...Object.keys(env),source+`
  buildMainCourt(B);buildNavalEngineering(B,world.buildings.find(b=>b.id===1381605728));
  buildAcademic(B);buildShuyang(B);
  const rooms={low:{x:5100,ceiling:()=>2.22}};
- let cameraZ,cameraY;
- function gaze(x,y,z){cameraZ=z;cameraY=y}
- return {B,walker,pressed,placeWalker,passable,floorAt,hopUp,travelSteps,releaseMotion,walkingView,changeTravel,flightFloor,
+ let eye;
+ function gaze(x,y,z,tx,ty,tz,fov){eye=[x,y,z,fov]}
+ return {B,walker,pressed,placeWalker,passable,floorAt,hopUp,travelSteps,releaseMotion,walkingView,changeTravel,flightFloor,flyStep,airSpeed,
   bridge:(x,z,w,d,top)=>{B.step(x,z,w,d,top);walkable.items.at(-1).clearance=true},
   wall:(x,z,w,d,roof)=>{const p=rectAt(x,z,w,d);B.barrier(p);objects.add({...bounds(p),p,roof},p)},
-  sprint:v=>sprintLock=v,viewZ:()=>cameraZ,viewY:()=>cameraY,enter:()=>indoor='low'};
+  gate:arrivalFilm.landing,touch:(v,aspect)=>{touched=v;camera.aspect=aspect},
+  sprint:v=>sprintLock=v,viewZ:()=>eye[2],viewY:()=>eye[1],eye:()=>eye,enter:()=>indoor='low'};
 `)(...Object.values(env));
 const {B,walker:p,pressed,placeWalker,passable,floorAt,hopUp,travelSteps,releaseMotion}=game;
 const times=[.158,1/7,1/12,1/24,1/60,1/120];
@@ -160,11 +161,97 @@ assert(p.grounded&&!p.jump&&p.z>-819.1,'bike bypassed the rail');
 // Flight starts from the current deck. Arming it must neither change the view
 // nor turn an existing bicycle brake press into an ascent.
 const toggle=()=>game.changeTravel('fly');
-function advance(duration,step){
- for(let t=0;t<duration-1e-10;t+=step)travelSteps(Math.min(step,duration-t));
+function advance(duration,step,tick=travelSteps){
+ for(let t=0;t<duration-1e-10;t+=step)tick(Math.min(step,duration-t));
 }
+// Measure actual horizontal travel on the same deck at all six frame rates.
+// Low-altitude tuning must leave the climb, high cruise and user scale intact.
+for(const dt of times)for(const fast of [false,true])for(const scale of [1,.75]){
+ const speed=fast?19:9.5;
+ const at=h=>game.airSpeed({y:100+h,floor:100},fast);
+ assert.equal(at(.62),speed);assert.equal(at(2.5),speed);
+ assert.equal(at(10.5),fast?72:31);
+ for(let i=0;i<80;i++)assert(at(2.5+i*.1)<at(2.6+i*.1));
+ env.profile.flightSpeed=scale;
+ placeWalker(480,-775,PI/2);
+ toggle();hopUp();advance(.8,dt);
+ game.sprint(fast);pressed.add('KeyW');advance(1,dt);
+ assert(abs(p.x-480-speed*scale*(1-(1-Math.exp(-13))/13))<1e-6,'flight run-up drift');
+ assert(abs(p.y-102.5)<1e-7,'cruise changed hover height');
+ pressed.clear();advance(1,dt);
+ assert(abs(p.x-480-speed*scale)<.003,'flight stopping distance');
+ toggle();assert(p.grounded&&p.y===100);
+}
+env.profile.flightSpeed=1;
 game.wall(518,-828,12,1,108);
+game.wall(502,-828,9,1,104);
+// Back into a wall while looking up. Keep the camera outside the wall
+// and move continuously to eye height as the avatar leaves the frame.
+placeWalker(518,-824.1,PI,1.36);p.third=true;pressed.add('KeyS');
+assert(game.walkingView());
+for(let i=0;i<64;i++){
+ const [x,y,z]=game.eye();
+ travelSteps(1/60);game.walkingView();
+ const [u,v,w]=game.eye();
+ assert(w>-827.5&&Math.hypot(u-x,v-y,w-z)<.33,'orbit jumped while backing up');
+}
+assert(!game.walkingView(),'avatar obstructed the eye at a wall');
+// Lift beside a post, a low roof, the main hall canopy and the mobile
+// entrance. Changing the input mode alone must not move the eye or zoom.
+const gate=game.gate;
+for(const [x,z,yaw,pitch,phone] of [
+ [528,-821.6,0,0],[502,-825.305,PI,-.14],[-1.86,20.19,PI,-1.34],
+ [gate.x,gate.z,gate.yaw,gate.pitch,true]
+]){
+ game.touch(!!phone,phone ? .43 : 1.78);
+ placeWalker(x,z,yaw,pitch);p.third=true;
+ game.walkingView();let previous=game.eye();
+ toggle();game.walkingView();assert.deepEqual(game.eye(),previous,'arming moved the camera');
+ hopUp();game.walkingView();assert.deepEqual(game.eye(),previous,'takeoff moved the camera before lift');
+ for(let i=0;i<48;i++){
+  travelSteps(1/60);game.walkingView();
+  const eye=game.eye();
+  assert(Math.hypot(...eye.slice(0,3).map((v,k)=>v-previous[k]))<.33,'camera jumped during lift '+JSON.stringify({x,z,i,previous,eye}));
+  if(phone)assert(abs(eye[3]-previous[3])<1,'mobile gate zoom jumped during lift');
+  if(x===502)assert(eye[2]>-827.5||eye[1]>104,'camera passed through a low roof');
+  previous=eye;
+ }
+ assert(p.fly&&abs(p.y-p.floor-2.5)<1e-6,'third-person takeoff height');
+}
+game.touch(false,1.78);
+// The horizontal reach of a steeply pitched orbit can be much shorter
+// than the camera distance. A wall behind the eye should not pull it in.
+placeWalker(518,-825.7,PI,-1.18);p.third=true;
+toggle();hopUp();advance(.8,1/60);
+assert(game.walkingView()&&game.viewY()>108&&game.viewZ()>-827.5,'false wall hit looking down');
+placeWalker(534,-811,0,1.36);toggle();hopUp();advance(.8,1/60);
+for(const altitude of [2.5,.62]){
+ if(altitude===.62){pressed.add('KeyC');advance(1,1/60);releaseMotion()}
+ assert(abs(p.y-p.floor-altitude)<1e-7);
+ assert(game.walkingView()&&game.viewZ()-p.z>3&&game.viewY()>=p.floor+.279,'orbit collapsed looking up');
+}
 for(const dt of times){
+ // A brief descent takes control immediately. Releasing C must not restart
+ // the automatic climb, and landing must allow a fresh full takeoff.
+ placeWalker(534,-811,0);p.third=true;toggle();hopUp();advance(17/60,dt);
+ game.walkingView();const [x,y,z]=game.eye(),altitude=p.y;
+ pressed.add('KeyC');travelSteps(1/60);game.walkingView();
+ const [u,v,w]=game.eye();
+ assert(Math.hypot(u-x,v-y,w-z)<.15,'early descent snapped the camera');
+ releaseMotion();advance(.8,dt);
+ assert(abs(p.y-altitude+.05)<1e-7,'automatic lift resumed after descent');
+ toggle();assert(p.grounded&&p.y===100);
+ toggle();hopUp();advance(.8,dt);
+ assert(abs(p.y-102.5)<1e-7,'second takeoff lost lift');
+ // The street preview reuses its object and only resets the height and
+ // launch clock. Exercise the shared controller with that same lifecycle.
+ const preview={x:534,z:-811,y:100,floor:100,launch:0};
+ const flight=lift=>t=>game.flyStep(preview,0,0,t,lift,false);
+ advance(.3,dt,flight(0));advance(.25,dt,flight(-1));
+ assert(abs(preview.y-100.62)<1e-7&&preview.launch<1,'preview descent interrupted camera easing');
+ preview.y=preview.floor;preview.launch=0;
+ advance(.8,dt,flight(0));
+ assert(abs(preview.y-102.5)<1e-7,'second preview takeoff lost lift');
  placeWalker(518,-818,0,.25);p.third=false;p.bike=true;
  pressed.add('Space');toggle();advance(1,dt);
  assert(p.flyReady&&!p.fly&&!p.bike&&p.grounded&&p.y===100&&p.pitch===.25);

@@ -176,7 +176,7 @@ function canTakeOff(p){
 // The street preview and game use the same short takeoff, independent of
 // key-repeat and frame rate. Low flight leaves time to steer around a wall.
 function airSpeed(p,fast){
- return mix(fast?16:8,fast?72:31,smooth((p.y-p.floor-2.5)/8))
+ return mix(fast?19:9.5,fast?72:31,smooth((p.y-p.floor-2.5)/8))
 }
 function flightFloor(x,z,r=.26){
  // Flight stays outside covered passages, even when approaching a portal
@@ -194,13 +194,18 @@ function flightFloor(x,z,r=.26){
 }
 function flyStep(p,dx,dz,dt,lift,fast,rate=1){
  let rise=0;
- if(lift<0&&p.y-p.floor>=.62)p.launch=1;
  if(p.launch<1){
   const before=p.launch;
+  // Both modes reuse their pilot. A new launch restores automatic lift.
+  // Descending interrupts the climb but keeps the camera easing for .8 s.
+  if(!before)p.cancelLift=false;
+  if(lift<0&&p.y-p.floor>=.62)p.cancelLift=true;
   const t=min(dt,(1-before)*.8);
   p.launch=min(1,before+t/.8);
-  rise=2.5*(smooth(p.launch)-smooth(before));
-  dt-=t;
+  if(!p.cancelLift){
+   rise=2.5*(smooth(p.launch)-smooth(before));
+   dt-=t;
+  }
  }
  rise+=lift*dt*(fast?9:3)*rate;
  // Sweep the footprint even on a long frame. Slide along facades instead

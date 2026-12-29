@@ -197,6 +197,7 @@ body:has(#panel:not([hidden]),#atelier:not([hidden]),#starCard[open],#installGui
  left:calc(50% - var(--chat-centre,22px));top:calc(100% + 4px);
  max-width:min(218px,50vw - var(--l) - 124px)
 }
+body.tight-view #hud.isTouch.isLeft~#chatDock #chatLine,
 body.short-view #hud.isTouch:has(:is(#tutorial,#landmark,#objective):not([hidden]))~#chatDock #chatLine{
  left:auto;right:2px;top:2px;padding:0;width:10px;height:10px;font-size:0;
  border-radius:50%;border:1px solid #0c223b;background:#ffcd75;overflow:hidden
@@ -243,6 +244,14 @@ body.short-view #hud.isTouch{
 }
 body.short-view #hud.isTouch:not([hidden]):has(#minimap:not([hidden]))~:is(#chatDock,#chatBox){
  --chat-drop:calc(var(--touch-map) + 5px)
+}
+/* On a short left-handed screen the two action keys occupy the space
+   below the map. Move chat and the route, keeping both thumbs in place. */
+body.tight-view #hud.isTouch.isLeft:not([hidden]):has(#minimap:not([hidden]))~#chatDock{
+ top:var(--t);left:50%
+}
+body.tight-view #hud.isTouch.isLeft #objective{
+ margin-left:calc(var(--keys) + var(--key-reach) - var(--touch-map))
 }
 /* Keep the action switch reachable beside the open tools when the
    browser bars leave too little height to stack the two controls. */

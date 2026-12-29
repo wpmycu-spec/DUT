@@ -126,7 +126,7 @@ def run_browser(page, webgl, out, errors):
     # checklist, a changed route, a peer or a restored canvas invalidates it.
     verify("""(()=>{
       const g=dom('radar').getContext('2d'),draw=g.drawImage,peers=net.peers,yaw=walker.yaw;
-      const visits=profile.visits,oldRoute=route;
+      const visits=profile.visits,oldRoute=route,social=net.social;
       let draws=0;
       g.drawImage=function(...a){draws++;return draw.apply(this,a)};
       try{
@@ -134,13 +134,30 @@ def run_browser(page, webgl, out, errors):
        for(let i=0;i<30;i++)paintMini();
        if(draws!==1)return false;
        walker.yaw+=.1;paintMini();profile.visits=[...visits];paintMini();
-       net.peers=()=>[{room:'dorm'}];paintMini();paintMini();
+       const peer={id:'A',x:walker.x+12,z:walker.z,color:1,room:'dorm'};
+       const remote={id:'B',x:walker.x+985,z:walker.z,color:4};
+       let people=[{id:'A',canMeet:true},{id:'B',canMeet:true}];
+       net.peers=()=>[peer,remote];net.social=()=>({enabled:true,people});
+       for(let i=0;i<60;i++){remote.x++;paintMini()}
+       if(draws!==3)return false;
+       peer.room='';paintMini();paintMini();
+       if(draws!==4||radarDots.length!==3)return false;
+       peer.x+=.001;paintMini();
+       peer.color=2;paintMini();
+       if(draws!==6)return false;
+       people=[{id:'A',canMeet:false}];paintMini();
+       if(draws!==7||radarDots.length)return false;
        net.peers=peers;paintMini();paintMini();
-       route={outline:[],target:{x:walker.x+15,z:walker.z}};paintMini();
-       route.target.x+=5;paintMini();route=oldRoute;paintMini();paintMini();
-       return draws===9
+       route={idx:0,off:false,outline:[],target:{x:walker.x+15,z:walker.z}};paintMini();
+       for(let i=0;i<60;i++)paintMini();
+       if(draws!==8)return false;
+       route.target.x+=5;paintMini();
+       route.outline=[{x:walker.x,z:walker.z+8},route.target];paintMini();
+       route.idx++;paintMini();route.off=true;paintMini();
+       route=oldRoute;paintMini();paintMini();
+       return draws===13
       }finally{
-       g.drawImage=draw;net.peers=peers;route=oldRoute;walker.yaw=yaw;profile.visits=visits;paintMini()
+       g.drawImage=draw;net.peers=peers;net.social=social;route=oldRoute;walker.yaw=yaw;profile.visits=visits;paintMini()
       }
     })()""")
     page.keyboard.press("m")

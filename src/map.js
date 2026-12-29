@@ -411,9 +411,11 @@ function routeUpdate(){
   if(sub.textContent!==turn)sub.textContent=turn
  }else sub?.remove();
  el.querySelector('i').style.transform='rotate('+r.angle+'rad)';
- el.querySelector('span').textContent=t.name;
- el.querySelector('b').textContent=r.pending?'规划中':r.off?'偏离路线':(p.fly||!L.length?'直线 ':'')+meters(d);
- el.hidden=false;
+ const label=el.querySelector('span'),value=el.querySelector('b');
+ const text=r.pending?'规划中':r.off?'偏离路线':(p.fly||!L.length?'直线 ':'')+meters(d);
+ if(label.textContent!==t.name)label.textContent=t.name;
+ if(value.textContent!==text)value.textContent=text;
+ if(el.hidden)el.hidden=false;
 }
 function routeView(){
  if(!route)return;
@@ -659,7 +661,22 @@ function pointLabel(s){
  if(s.id==='pickup')return '外卖柜';
  return s.name.split(' · ')[0]
 }
-function mapDraw(c,cx,cz,scale,w,h,mini=false){
+// The network replaces the card array on every roster or permission change.
+// Movement packets alone don't require rebuilding the list of visible IDs.
+const mapRosters=new WeakMap();
+function markerIds(peers,social){
+ if(!peers.length||!social.enabled)return null;
+ const people=social.people;
+ let ids=mapRosters.get(people);
+ if(!ids){
+  ids=new Set();
+  for(const p of people)if(p.canMeet)ids.add(p.id);
+  mapRosters.set(people,ids)
+ }
+ return ids
+}
+function mapDraw(c,cx,cz,scale,w,h,markers=null){
+ const mini=!!markers;
  const d=mini?min(432/w,clamp(devicePixelRatio||1,2,3)):min(2,devicePixelRatio||1,1680/max(w,h));
  if(c.width!==round(w*d)||c.height!==round(h*d)){c.width=round(w*d);c.height=round(h*d)}
  const g=c.getContext('2d',{alpha:false,willReadFrequently:true}),m=mapState;
@@ -677,7 +694,7 @@ function mapDraw(c,cx,cz,scale,w,h,mini=false){
   if(lw){g.lineWidth=lw;g.strokeStyle=outline;g.stroke()}
  }
  g.lineCap='round';g.lineJoin='round';g.textAlign='center';g.textBaseline='middle';
- const p=outsidePose();
+ const p=mini?walker:outsidePose();
  if(route){
   const L=route.outline;
   g.beginPath();g.moveTo(X(p.x),Z(p.z));
@@ -744,18 +761,19 @@ function mapDraw(c,cx,cz,scale,w,h,mini=false){
    }
   }
  }
- const peers=net.peers(),social=net.social();
- if(!mini&&social.enabled)drawCommunityMap(g,X,Z,w,h,m);
- const known=peers.length&&social.enabled?new Set(social.people.filter(x=>x.canMeet).map(x=>x.id)):null;
- for(const a of peers){
-  if(a.room||known&&!known.has(a.id))continue;const x=X(a.x),z=Z(a.z);if(!within(x,z))continue;
-  dot(x,z,mini?3.1:6,avatars.colors[a.color%8]||'#6f679e','#fff');
-  if(!mini&&scale>.61){
-   g.font='600 13px sans-serif';g.strokeStyle='#0d3135';g.lineWidth=3.5;g.strokeText(a.name,x,z+16,126);
-   g.fillStyle='#fffbec';g.fillText(a.name,x,z+16,126);
+ if(mini){
+  for(let i=0;i<markers.length;i+=3)dot(markers[i],markers[i+1],3.1,markers[i+2],'#fff')
+ }else{
+  const peers=net.peers(),social=net.social(),known=markerIds(peers,social);
+  if(social.enabled)drawCommunityMap(g,X,Z,w,h,m);
+  for(const a of peers){
+   if(a.room||known&&!known.has(a.id))continue;const x=X(a.x),z=Z(a.z);if(!within(x,z))continue;
+   dot(x,z,6,avatars.colors[a.color%8]||'#6f679e','#fff');
+   if(scale>.61){
+    g.font='600 13px sans-serif';g.strokeStyle='#0d3135';g.lineWidth=3.5;g.strokeText(a.name,x,z+16,126);
+    g.fillStyle='#fffbec';g.fillText(a.name,x,z+16,126);
+   }
   }
- }
- if(!mini){
   const s=mapped(m.chosen);
   if(s){
    const x=X(s.x),y=Z(s.z);
@@ -806,8 +824,23 @@ function paintMap(){
  }else{m.x=clamp(m.x,-1252,739);m.z=clamp(m.z,-1165,615)}
  mapDraw(c,m.x,m.z,m.scale,w,h);
 }
-// The radar has no animated ink. While alone and standing still, keep
-// its existing pixels. Never reuse a frame containing a route or a peer.
+// The network interpolates positions in place. Compare only the dots on
+// this canvas, in paint order, so a distant rider can't force a redraw.
+const radarDots=[];
+function updateRadarDots(cx,cz,scale,w,h){
+ const peers=net.peers(),known=peers.length&&markerIds(peers,net.social());
+ let n=0,changed=false;
+ for(const a of peers){
+  if(a.room||known&&!known.has(a.id))continue;
+  const x=w*.5+(a.x-cx)*scale,z=h*.5+(a.z-cz)*scale;
+  if(!(x> -9&&z> -9&&x<w+9&&z<h+9))continue;
+  const color=avatars.colors[a.color%8]||'#6f679e';
+  if(x!==radarDots[n]||z!==radarDots[n+1]||color!==radarDots[n+2])changed=true;
+  radarDots[n++]=x;radarDots[n++]=z;radarDots[n++]=color
+ }
+ if(n!==radarDots.length){radarDots.length=n;changed=true}
+ return changed
+}
 let stillRadar=null;
 function paintMini(){
  if(!finished||indoor||!profile.showCompass||displayOff||mode||panelKey||dom('hud').hidden)return;
@@ -815,13 +848,18 @@ function paintMini(){
  if(!w||!h)return;
  const scale=w/(walker.fly?620:walker.bike?264:w>120?216:172);
  const {x,z,yaw}=walker,previous=stillRadar;
- const stationary=!route&&!net.peers().length;
- if(stationary&&previous&&previous.ink===nearbyInk&&previous.dpr===devicePixelRatio&&previous.canvas===canvas&&
+ // Pathfinding publishes a new outline as a whole. Its cursor, mode and
+ // moving destination may still change without a step from the player.
+ const changed=updateRadarDots(x,z,scale,w,h);
+ if(!changed&&previous&&previous.ink===nearbyInk&&previous.dpr===devicePixelRatio&&previous.canvas===canvas&&
     previous.x===x&&previous.z===z&&previous.yaw===yaw&&previous.scale===scale&&
+    previous.path===route?.outline&&previous.idx===route?.idx&&previous.off===route?.off&&
+    previous.tx===route?.target.x&&previous.tz===route?.target.z&&
     previous.visits===profile.visits&&previous.count===profile.visits.length&&
     previous.width===w&&previous.height===h)return;
  stillRadar=null;
- mapDraw(canvas,x,z,scale,w,h,true);
- if(stationary)stillRadar={ink:nearbyInk,dpr:devicePixelRatio,canvas,x,z,yaw,scale,visits:profile.visits,
+ mapDraw(canvas,x,z,scale,w,h,radarDots);
+ stillRadar={ink:nearbyInk,dpr:devicePixelRatio,canvas,x,z,yaw,scale,visits:profile.visits,
+    path:route?.outline,idx:route?.idx,off:route?.off,tx:route?.target.x,tz:route?.target.z,
     count:profile.visits.length,width:w,height:h}
 }

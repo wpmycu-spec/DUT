@@ -243,10 +243,10 @@ function travelSteps(dt){
  const vx=bike?rolling*sn:p.vx,vz=bike?-rolling*cs:p.vz;
  p.vx=mix(vx,targetX,accel);p.vz=mix(vz,targetZ,accel);
  if(hypot(p.vx,p.vz)<.028)p.vx=p.vz=0;
- // Integrate the same exponential response over the entire frame. A held
- // accelerator must not creep through the brake, even on a slow device.
- const dx=bike?targetX*dt+(vx-targetX)*accel/rate:p.vx*dt;
- const dz=bike?targetZ*dt+(vz-targetZ)*accel/rate:p.vz*dt;
+ // Integrate velocity over the whole frame for wheels and flight. Even a
+ // long frame should give the same run-up and stopping distance by a wall.
+ const dx=bike||air?targetX*dt+(vx-targetX)*accel/rate:p.vx*dt;
+ const dz=bike||air?targetZ*dt+(vz-targetZ)*accel/rate:p.vz*dt;
  if(air){
   const lift=held('Space','PageUp')-held('KeyC','KeyQ','PageDown');
   flyStep(p,dx,dz,dt,lift,run,profile.flightSpeed||1);
@@ -404,18 +404,26 @@ function touchLens(fov){
 // Sweep the camera's horizontal projection, including its endpoint. At a
 // steep pitch the eye can be metres above a wall but still on its near side.
 function orbitLimit(p,fx,fz,d,tilt,target,head,air){
- const scale=cos(tilt),arm=d*scale,drop=Math.tan(tilt);
- for(let t=.17;t<arm+.17;t+=.17){
-  const s=min(t,arm),x=p.x-fx*s,z=p.z-fz*s,y=target-s*drop-.145;
+ const scale=cos(tilt),drop=sin(tilt);
+ let limit=d,step=.17;
+ for(let t=step;t<d+step;t+=step){
+  const s=min(t,d),arm=s*scale,x=p.x-fx*arm,z=p.z-fz*arm,y=target-s*drop-.145;
   if(air){
-   if(flightFloor(x,z,.145)<=y)continue
+   const roof=flightFloor(x,z,.145);
+   if(roof<=y){
+    // Ease back out as the sightline clears the top edge of a wall.
+    if(roof>p.floor+.28&&y-roof<1.5)limit=min(limit,mix(max(0,s-.2),d,smooth((y-roof)/1.5)));
+    continue
+   }
   }else{
    const floor=floorAt(x,z,p.floor);
    if(floor<=head+.46&&passable(x,z,.145,p.floor,y-floor))continue
   }
-  return max(0,s-.20)/scale
+  // A full sample near the head would pop between first and third person.
+  if(s<1.5&&step>.05){t-=step;step*=.5;continue}
+  return min(limit,max(0,s-.20))
  }
- return d
+ return limit
 }
 function walkingView(){
  const p=walker,fx=sin(p.yaw),fz=-cos(p.yaw);
@@ -431,26 +439,38 @@ function walkingView(){
  const h=base+head,angle=p.pitch;
  let tilt=clamp(angle-.338,-1.31,.189);
  const chest=p.bike?1.05:crouch?.80:1.01;
- let target=base+chest;
+ let target=base+chest,ceiling=Infinity,first=0;
  if(d&&rise<1){
   d=orbitLimit(p,fx,fz,d,tilt,ground+chest,ground+head,false);
-  if(d<.73)d=0;
+  first=1-smooth((d-.32)/.96);
+  d*=1-first;
  }
  if(p.third&&rise){
   // Solve both ends of the move before extending the camera past a fence.
   // At a covered entrance, pull the eye out from under the roof first.
-  const reach=4.93*distance;
+  const reach=4.93*distance,arm=d*cos(tilt);
   const skyTilt=min(clamp(angle-.14,-1.51,1.31),Math.asin(clamp((target-p.floor-.28)/reach,-1,1)));
   let air=orbitLimit(p,fx,fz,reach,skyTilt,target,h,true);
-  if(air<.73)air=0;
-  const blend=air<d?smooth(rise/.4):rise;
-  const first=mix(d?0:1,air?0:1,blend);
+  const visible=smooth((air-.32)/.96);
+  air*=visible;
+  let blend=rise;
+  if(rise<1&&arm){
+   const cap=outdoorCeiling(p.x-fx*arm,p.z-fz*arm);
+   if(Number.isFinite(cap)){
+    blend=smooth(p.launch/.4);
+    ceiling=mix(cap,max(cap,h,target-air*sin(skyTilt)),smooth((p.launch-.4)/.6));
+   }
+  }
+  first=mix(first,1-visible,blend);
   d=mix(d,air,blend);
-  tilt=mix(mix(tilt,skyTilt,rise),angle,first);
-  target=mix(target,h,first);
+  tilt=mix(tilt,skyTilt,blend);
  }
+ // Backing into a wall brings the eye up to first-person height before
+ // the arm runs out of room. Hide the avatar while the eye is inside it.
+ tilt=mix(tilt,angle,first);
+ target=mix(target,h,first);
  const bob=!reduceMotion()&&!p.fly&&!d&&p.grounded?sin(p.phase*2)*min(p.bike?.011:.026,p.speed*.005):0;
- let ay=h+bob;
+ let ay=min(h+bob,ceiling);
  if(!d&&!p.fly&&p.jump>0)ay=min(ay,indoor?rooms[indoor].ceiling?.(p.x,p.z)??Infinity:outdoorCeiling(p.x,p.z));
  if(!d)gaze(p.x,ay,p.z,p.x+fx,ay+Math.tan(angle),p.z+fz,fov);
  else{
@@ -463,12 +483,13 @@ function walkingView(){
   // end of it is still underneath a portal.
   if(rise<1&&typeof boyuanTube!=='undefined'&&
     (boyuanTube.inside(px,pz,p.floor)||boyuanTube.inside(p.x,p.z,p.floor)))py=min(py,p.floor+4.54);
-  if(rise<1)py=min(py,outdoorCeiling(px,pz),outdoorCeiling(p.x,p.z),outdoorCeiling((px+p.x)/2,(pz+p.z)/2));
+  if(rise<1)py=min(py,ceiling,outdoorCeiling(px,pz),outdoorCeiling(p.x,p.z),outdoorCeiling((px+p.x)/2,(pz+p.z)/2));
   if(indoor)py=min(py,rooms[indoor].ceiling?.(px,pz)??p.y+2.78);
   // Aim above the back of the rider to expose the road ahead. Keep the
   // collision-tested camera position, and ease off in a confined room.
   if(touched)target+=arm*(.045+.13*smooth((1.4-camera.aspect)/.92))*smooth((d-1.9)/1.45);
-  gaze(px,py,pz,p.x,target,p.z,clamp(fov,d<=2.34?64:49,touched?92:87));
+  const minFov=mix(mix(fov,64,smooth(d/.73)),49,smooth((d-2.34)/1.21));
+  gaze(px,py,pz,p.x,target,p.z,clamp(fov,minFov,touched?92:87));
  }
  return d>=.73
 }

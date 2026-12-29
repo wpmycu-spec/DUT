@@ -150,7 +150,7 @@ const mobileHUD=(()=>{
    fitChatInput();
    if(!touched){
     document.body.style.removeProperty('--game-height');
-    document.body.classList.remove('short-view');
+    document.body.classList.remove('short-view','tight-view');
     return
    }
    if(inField(document.activeElement)||nowChatting)return;
@@ -159,6 +159,7 @@ const mobileHUD=(()=>{
    // in. A CSS height query alone would leave the full-size controls.
    const height=vv&&Math.abs(vv.scale-1)<.01?Math.round(vv.height):innerHeight;
    document.body.classList.toggle('short-view',height<320);
+   document.body.classList.toggle('tight-view',height<232);
    if(vv&&Math.abs(vv.scale-1)<.01){
     // Prefer native dvh during rotation. A pixel measurement from the
     // previous orientation can otherwise survive for a frame.

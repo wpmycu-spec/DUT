@@ -294,11 +294,22 @@ def short_landscape(t):
         if h==390:
             page.evaluate("""()=>{delete visualViewport.height;visualViewport.dispatchEvent(new Event('resize'))}""")
             assert page.evaluate('joystick.getBoundingClientRect().bottom>340')
-    for w,h in [(568,205),(640,216)]:
+    # Browser bars can leave less room than the two thumb rows plus
+    # minimap and chat. Reach the actual controls, even with a route open.
+    for w,h,b in [(568,205,0),(640,216,0),(844,205,21)]:
         page.set_viewport_size(dict(width=w,height=h))
-        page.evaluate("document.documentElement.style.setProperty('--test-bottom','0px')")
+        page.evaluate("b=>document.documentElement.style.setProperty('--test-bottom',b+'px')", b)
+        t.run("startRoute(stop('bo'));routeUpdate();walker.flyReady=true")
         for left in ('false','true'):
             t.run(f'profile.boolLeft={left};updateHUD(true)')
+            assert page.evaluate("""()=>{
+             const buttons=[chatDock,...document.querySelectorAll('#touchExtra [data-act=hold]')];
+             return buttons.length===3&&buttons.every(el=>{
+               const r=el.getBoundingClientRect();
+               return r.width>=44&&r.height>=44&&[.15,.5,.85].every(u=>[.15,.5,.85].every(v=>
+                  el.contains(document.elementFromPoint(r.left+u*r.width,r.top+v*r.height))));
+             });
+            }"""),(w,h,left,'chat and flight')
             t.tap('#toggleHudHeader')
             assert page.evaluate("""()=>{
              const quick=quickMenu.getBoundingClientRect(),tools=document.querySelector('.tool-tray').getBoundingClientRect();
@@ -307,6 +318,7 @@ def short_landscape(t):
             t.tap('#quickMenu')
             assert t.js("dom('hud').dataset.menu==='actions'")
             t.tap('#quickMenu')
+        t.run("walker.flyReady=false;clearRoute();updateHUD(true)")
     assert not t.failed, t.failed
     print('PASS short landscape browser bars, left and right hands, flight, chat and menu')
 
