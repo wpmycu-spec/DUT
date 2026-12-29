@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 360 76" width="360" height="76" role="img" aria-labelledby="title">
-  <title id="title">在线游玩入口 · 云游大工</title>
+  <title id="title">大工校园公开服</title>
   <defs>
     <linearGradient id="water" x1="0" y1="0" x2="1" y2="0.45">
       <stop stop-color="#113946"/>
@@ -14,8 +14,11 @@
       <path d="M-30 72Q32 44 75 68T151 73M-30 80Q25 54 64 72T137 85"/>
     </g>
     <circle cx="49" cy="38" r="22" fill="#fee2a0"/>
-    <path d="M44 28.8q0-2 1.9-.9l14 8.8q2 1.3 0 2.6l-14 8.8q-1.9 1.2-1.9-.9Z" fill="#123d45"/>
-    <text x="183" y="46.5" text-anchor="middle" fill="#fffcf1" font-family="'PingFang SC','Microsoft YaHei','Noto Sans CJK SC','Source Han Sans SC',sans-serif" font-size="25" font-weight="700" letter-spacing="2">在线游玩入口</text>
+    <g fill="none" stroke="#123d45" stroke-width="2.5" stroke-linecap="round">
+      <circle cx="46" cy="32.8" r="5.1"/>
+      <path d="M36 48a10 8 0 0 1 20 0M55 28.5a5 5 0 0 1 0 9M58 41q4 1.7 4 6.5"/>
+    </g>
+    <text x="182" y="46.5" text-anchor="middle" fill="#fffcf1" font-family="'PingFang SC','Microsoft YaHei','Noto Sans CJK SC','Source Han Sans SC',sans-serif" font-size="25" font-weight="700" letter-spacing="1.3">大工校园公开服</text>
     <path d="M296 38h29m-11-11 11 11-11 11" stroke="#fee2a0" stroke-width="3.5" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
   </g>
   <rect x=".8" y=".8" width="358.4" height="74.4" rx="17.2" stroke="#8abaaa" stroke-opacity=".7" stroke-width="1.6" fill="none"/>

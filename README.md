@@ -3,12 +3,12 @@
 <p align="center"><strong>永远不会毕业的大工</strong></p>
 
 <p align="center">
-  <a href="https://github.com/wpmycu-spec/DUT/releases/latest"><img src="docs/lingshui/online.svg" width="330" alt="▶ 在线游玩入口 · 云游大工"></a>
+  <a href="https://github.com/wpmycu-spec/DUT/releases/latest"><img src="docs/lingshui/campus-server.svg" width="330" alt="大工校园公开服"></a>
 </p>
 
 <p align="center">
-  <strong>免下载 · 多人主世界 · 手机请横屏</strong><br>
-  点开后选择「立即在线游玩」，西南门见！
+  <strong>玩家自建 · 免下载 · 手机请横屏</strong><br>
+  点开后选择页首的同名链接，西南门见！
 </p>
 
 <p align="center">
@@ -27,7 +27,7 @@
 
 | 想怎么玩 | 从这里开始 |
 | --- | --- |
-| 直接进校园 | 打开 **[在线游玩入口](https://github.com/wpmycu-spec/DUT/releases/latest)**，点「立即在线游玩」。这是作者自建的公开主世界，无需自己开服。 |
+| 和大家一起逛 | 打开 **[大工校园公开服](https://github.com/wpmycu-spec/DUT/releases/latest)**，点页首的同名链接进校。按 **O** 或点在线人数找同学。 |
 | 一个人随便逛 | 下载 **[DUT-play.zip](https://github.com/wpmycu-spec/DUT/releases/latest/download/DUT-play.zip)**，解压后用支持 WebGL 2 的 Chrome 或 Edge 打开 `云游大工.html`。 |
 | 和室友一起玩 | 房主安装 Python 3.10 或更新版本，再完整解压 **[DUT-LAN.zip](https://github.com/wpmycu-spec/DUT/releases/latest/download/DUT-LAN.zip)**。Windows 双击 `start-lan.cmd`，macOS 或 Linux 运行 `sh ./start-lan.sh`。按提示选网卡和「主世界首页」，把地址发给同一局域网的同学。[联机指南](docs/联机.md) |
 | 已有同学的邀请 | 在浏览器里打开完整链接。用主世界首页时保留「主世界」，带房间码的私有邀请需在「同学在线」点「加入房间」。按 **O** 或点在线人数找人。手机请横屏。[手机与离线](docs/手机与离线.md) |
