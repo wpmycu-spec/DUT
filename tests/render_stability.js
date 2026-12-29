@@ -129,9 +129,15 @@ window.checkAuxBudget=()=>{
  try{
   shadowRT={width:1024,depthTexture:null};visualOptions.shadowLimit=1024;
   renderer.setRenderTarget=()=>{};
-  campusSight.draw=cam=>{
+  campusSight.draw=(cam,scope)=>{
    const stats=report[auxiliaryPass(cam)]??={views:0,dropped:0,droppedTri:0,total:0,tri:0};
-   const selected=new Set(campusSight.filter(cam));
+   const selected=new Set(campusSight.filter(cam,scope));
+   if(cam===mirrorCam){
+    const {width,height,scissor,scissorTest}=mirrorBuffer;
+    const area=width*height;
+    stats.pixels=(stats.pixels||0)+area;
+    stats.drawn=(stats.drawn||0)+(scissorTest?scissor.z*scissor.w:area)
+   }
    f.setFromProjectionMatrix(pv.multiplyMatrices(cam.projectionMatrix,cam.matrixWorldInverse));
    stats.views++;
    for(const m of staticStage.children){
@@ -170,8 +176,20 @@ window.checkAuxiliary=(key,q)=>{
  const report={draws:0,original:0,triangles:0,fullTriangles:0,diff:0,mirror:false,passes:{}};
  prepareCampusView(.016,{});
  function capture(full,record=true){
-  campusSight.draw=cam=>{
-   if(full)renderer.render(scene,cam);else draw(cam);
+  campusSight.draw=(cam,scope)=>{
+   if(cam===mirrorCam){
+    const limited=mirrorBuffer.scissorTest;
+    mirrorBuffer.scissorTest=false;
+    renderer.setRenderTarget(mirrorBuffer);
+    if(!full&&limited){
+     // A stale full-size frame must never hide an out-of-bounds tap.
+     // Poison unused texels, then let the mirror draw only its window.
+     const clear=renderer.getClearColor(new T.Color()),alpha=renderer.getClearAlpha();
+     renderer.setClearColor(0xff00ff,1);renderer.clear();renderer.setClearColor(clear,alpha);
+     mirrorBuffer.scissorTest=true;renderer.setRenderTarget(mirrorBuffer)
+    }
+   }
+   if(full)renderer.render(scene,cam);else draw(cam,scope);
    if(record){
     const name=auxiliaryPass(cam);
     const {calls,triangles}=renderer.info.render;

@@ -133,7 +133,10 @@ window.cycleProbe=()=>{
   if(w.timeText()!=='0点'||season===expected)throw Error('early season change');
   w.update(239.75);
   if(season===expected)throw Error('season changed before 4');
-  w.update(.25);
+  if(expected===3){
+   prepareCampusView(.25,{});
+   if(!winterField.value)throw Error('missing shoreline on the first winter frame');
+  }else w.update(.25);
   if(w.timeText()!=='4点'||w.fade>.001||u.x>.001||u.y<.8||season!==expected||uniforms.uSeason.value!==season||
      !!terrainMaterial.defines.WINTER_GROUND!==(season===3))throw Error('wrong season at dawn');
   w.update(1185);

@@ -77,6 +77,8 @@ def run(path, webgl, desktop):
                     data = passes[name]
                     assert 0 < data["dropped"] < data["total"], data
                     assert 0 < data["droppedTri"] < data["tri"], data
+                    if name == "mirror":
+                        assert 0 < data["drawn"] < data["pixels"], data
                     print("PASS static pass budget", name, data, flush=True)
             assert not errors, errors
         finally:

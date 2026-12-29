@@ -446,6 +446,63 @@ const lowWaterline=(()=>{
  }
  return {update}
 })();
+// Water samples a subset of the reflection. Clip the horizontal bounds
+// before dividing by W, including when a bank passes behind the eye. Use
+// every pond at the reflected height, since the camera may move between
+// mirror frames. Keep the actual lens, texel density and UVs unchanged.
+const mirrorWindow=(()=>{
+ const polygon=()=>Array.from({length:8},()=>V3());
+ const a=polygon(),b=polygon(),scope=mat4();
+ // A rectangle clipped by four half-planes has at most eight corners.
+ // Each point stores clip-space X, Y and W (in z).
+ function clip(src,n,dst,x,y,w){
+  if(!n)return 0;
+  let p=src[n-1],u=p.x*x+p.y*y+p.z*w,j=0;
+  for(let i=0;i<n;i++){
+   const q=src[i],v=q.x*x+q.y*y+q.z*w;
+   if((u<0)!==(v<0))dst[j++].lerpVectors(p,q,u/(u-v));
+   if(v>=0)dst[j++].copy(q);
+   p=q;u=v
+  }
+  return j
+ }
+ return function(target,lens,transform,level,surfaces){
+  const m=transform.elements,W=target.width,H=target.height;
+  // Include a ripple even if its undistorted UV falls outside the map.
+  // Each rain ring is bounded by .063/2 * 28. Together with the two
+  // wave bands and night streaks, UV movement stays below .026 by .067.
+  const ex=.03,ey=.075;
+  let left=1,right=-1,bottom=1,top=-1;
+  for(const s of surfaces){
+   if(abs(s.y-level)>.201)continue;
+   for(let i=0;i<4;i++){
+    const x=i===1||i===2?s.r:s.l,z=i<2?s.t:s.b;
+    a[i].set(m[0]*x+m[4]*s.y+m[8]*z+m[12],m[1]*x+m[5]*s.y+m[9]*z+m[13],
+             m[3]*x+m[7]*s.y+m[11]*z+m[15])
+   }
+   let n=clip(a,4,b, 1,0,1+2*ex);
+   n=clip(b,n,a,-1,0,1+2*ex);
+   n=clip(a,n,b,0, 1,1+2*ey);
+   n=clip(b,n,a,0,-1,1+2*ey);
+   for(let i=0;i<n;i++){
+    const q=a[i];
+    if(q.z<=.0001){left=bottom=-1;right=top=1;break}
+    const x=q.x/q.z,y=q.y/q.z;
+    left=min(left,x);right=max(right,x);bottom=min(bottom,y);top=max(top,y)
+   }
+  }
+  // Leave two texels for filtering and rounding at the scissor edges.
+  const x=max(0,floor(W*(.5+.5*left-ex))-2),y=max(0,floor(H*(.5+.5*bottom-ey))-2);
+  const w=min(W,Math.ceil(W*(.5+.5*right+ex))+2)-x,h=min(H,Math.ceil(H*(.5+.5*top+ey))+2)-y;
+  target.scissorTest=w>0&&h>0&&(w<W||h<H);
+  if(!target.scissorTest)return lens;
+  target.scissor.set(x,y,w,h);
+  // The tighter frustum is only for selecting static batches. Three still
+  // projects onto the full target, including for the staged first frame.
+  return scope.set(W/w,0,0,(W-w-2*x)/w,0,H/h,0,(H-h-2*y)/h,0,0,1,0,0,0,0,1).multiply(lens)
+ }
+})();
+const mirrorDirection=V3(),mirrorUp=V3();
 function updateReflections(force=false){
  const p=camera.position,water=mirrorTarget(camera);
  lowWaterline.update(p);
@@ -462,15 +519,16 @@ function updateReflections(force=false){
  if(!mirrorBuffer)mirrorBuffer=new T.WebGLRenderTarget(mw,mh,{colorSpace:T.SRGBColorSpace});
  else if(mirrorBuffer.width!==mw)mirrorBuffer.setSize(mw,mh);
  mirrorCam.copy(camera);mirrorCam.position.set(p.x,2*level-p.y,p.z);
- let direction=V3();camera.getWorldDirection(direction);direction.y*=-1;
- let up=V3(0,1,0).applyQuaternion(camera.quaternion);up.y*=-1;
+ const direction=camera.getWorldDirection(mirrorDirection);direction.y*=-1;
+ const up=mirrorUp.set(0,1,0).applyQuaternion(camera.quaternion);up.y*=-1;
  mirrorCam.up.copy(up);mirrorCam.lookAt(direction.add(mirrorCam.position));mirrorCam.updateMatrixWorld();
  uniforms.uMirrorMatrix.value.multiplyMatrices(mirrorCam.projectionMatrix,mirrorCam.matrixWorldInverse);
+ const scope=mirrorWindow(mirrorBuffer,mirrorCam.projectionMatrix,uniforms.uMirrorMatrix.value,level,ponds);
  streams.visible=false;setU('uReflection',1);setU('uClip',level-.04);
  let vis=floating.visible;floating.visible=false;
  fitVisibleFrame(p,true);sky.position.copy(mirrorCam.position);
  try{
-  renderer.setRenderTarget(mirrorBuffer);campusSight.draw(mirrorCam);
+  renderer.setRenderTarget(mirrorBuffer);campusSight.draw(mirrorCam,scope);
   setU('uMirrorMap',mirrorBuffer.texture)
  }finally{
   renderer.setRenderTarget(null);setU('uReflection',0);streams.visible=true;floating.visible=vis
@@ -507,11 +565,12 @@ function prepareCampusView(dt,opts){
  // the far end of a street. Avoid continuously varying it with head bob.
  const near=opts.ride?.08:indoor?.065:.18;
  if(camera.near!==near){camera.near=near;camera.updateProjectionMatrix()}
- if(season===3&&!indoor&&!winterField.value&&B.winterShore)winterField.value=winterIce(B.winterShore);
  // The street preview can switch season without changing the time.
  if(uniforms.uSeason.value!==season)setLighting(period,sunSlot);
  if(lightingIndoor!==indoor)lightChanges();
  campusWeather.update(activeScene==='ride'?0:dt);
+ // An automatic change can reach winter during this very frame.
+ if(season===3&&!indoor&&!winterField.value&&B.winterShore)winterField.value=winterIce(B.winterShore);
  setU('uFineLight',quality===2&&!tinyDevice&&!visualOptions.conserve?1:0);
  cloudDrift();
  porchLights.update(p);

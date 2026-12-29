@@ -235,12 +235,12 @@ const campusSight=(()=>{
   trimmed.push(o);
   return true
  }
- function filter(cam,record=false,result=main){
+ function filter(cam,projection=cam.projectionMatrix,record=false,result=main){
   const {ret,trimmed}=result;
   trimmed.length=0;result.revision=null;
   const list=staticStage.children;
   if(indoor||!records||records.length!==savedMeshes.length)return list;
-  view.setFromProjectionMatrix(pv.multiplyMatrices(cam.projectionMatrix,cam.matrixWorldInverse));
+  view.setFromProjectionMatrix(pv.multiplyMatrices(projection,cam.matrixWorldInverse));
   projectPlanes();
   // The orthographic shadow and reflected camera have different clipping
   // rules. Reuse tight batch bounds there, never player-space occlusion.
@@ -273,7 +273,7 @@ const campusSight=(()=>{
   ret.length=k;
   return ret
  }
- function draw(cam=camera){
+ function draw(cam=camera,projection=cam.projectionMatrix){
   const old=staticStage.children;
   // Reuse a view only for the exact pose, projection, layer mask and
   // distance bands. Actors, wind, lighting and all draws still run.
@@ -281,11 +281,11 @@ const campusSight=(()=>{
   const {ret,trimmed,starts,counts,lastView,lastProjection}=result;
   const sample=!indoor&&viewBoxMaterial.visible&&sceneryIndex?.last;
   const same=sample&&sample===result.revision&&result.layerMask===cam.layers.mask&&
-    lastView.equals(cam.matrixWorldInverse)&&lastProjection.equals(cam.projectionMatrix);
-  const list=same?ret:filter(cam,true,result);
+    lastView.equals(cam.matrixWorldInverse)&&lastProjection.equals(projection);
+  const list=same?ret:filter(cam,projection,true,result);
   if(!same&&sample&&list===ret){
    result.revision=sample;result.layerMask=cam.layers.mask;
-   lastView.copy(cam.matrixWorldInverse);lastProjection.copy(cam.projectionMatrix)
+   lastView.copy(cam.matrixWorldInverse);lastProjection.copy(projection)
   }
   try{
    staticStage.children=list;

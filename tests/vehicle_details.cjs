@@ -30,6 +30,7 @@ for(const [kind,{obj,rounded}] of parked.entries()){
   for(const [lod,g] of rounded.entries()){
     const {position,normal,axle,finish,motion}=g.attributes;
     assert.equal(position,fleet[kind].geometry.attributes.position);
+    assert(position.count<=[5756,5916,6556][kind],'excessive exterior vertices');
     assert.equal(motion.getZ(0),-1,'parked lamp must be unlit');
     assert(g.index.count/3<=budgets[kind][lod]);
     const wheels=new Map(),tags=new Set();
@@ -60,10 +61,31 @@ for(const [kind,{obj,rounded}] of parked.entries()){
   }
 }
 
+// A continuous lower trim strip used to cross the minibus wheel arches.
+// Probe at the height of the strip and at the shoulder from both sides.
+const coach=new T.Mesh(parked[2].rounded[0],new T.MeshBasicMaterial({side:T.DoubleSide}));
+for(const side of [-1,1])for(const z of [-1.723,1.667])for(const sign of [-1,1]){
+  for(const [height,offset] of [[.395,.346],[.649,.189]]){
+    const origin=new T.Vector3(side*2,height,z+sign*offset);
+    const ray=new T.Raycaster(origin,new T.Vector3(-side,0,0));
+    const [hit]=ray.intersectObject(coach,false);
+    const color=coach.geometry.attributes.finish;
+    assert(hit&&color.getX(hit.face.a)<.25,'body paint or trim visible through tyre');
+  }
+}
+
 const parts=cabin.root.children;
 assert.equal(parts.length,7,'unexpected extra cabin mesh');
 const tris=parts.reduce((sum,m)=>sum+m.geometry.index.count/3*(m.isInstancedMesh?m.count:1),0);
 assert(tris<22000,'excessive interior geometry');
+const seats=parts.find(m=>m.geometry.type==='BoxGeometry'&&m.geometry.index.count>36);
+const {position,normal}=seats.geometry.attributes,seams=new Map();
+for(let i=0;i<position.count;i++){
+  const key=a.fromBufferAttribute(position,i).toArray().join();
+  const n=b.fromBufferAttribute(normal,i).toArray();
+  if(seams.has(key))assert.deepEqual(n,seams.get(key),'hard seam across rounded upholstery');
+  seams.set(key,n);
+}
 const rails=parts.find(m=>m.geometry.type==='CylinderGeometry').instanceMatrix;
 const rest=rails.array.slice(),before=rails.version;
 const display=()=>cabin.display('大工商店',false,'体育场');

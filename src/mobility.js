@@ -417,7 +417,9 @@ function* assembleMobility(B) {
     };
     b.arch=true;
     for(let i=0;i<12;i++){
-      b.face([point(i,r,0),point(i+1,r,0),point(i+1,r-.049,.004),point(i,r-.049,.004)],tyre,'metal');
+      // Return behind the tyre shoulder so the paint cannot show
+      // through the opening when the wheel is seen obliquely.
+      b.face([point(i,r,0),point(i+1,r,0),point(i+1,r-.113,-.021),point(i,r-.113,-.021)],tyre,'metal');
       b.face([point(i,r+.013,-.014),point(i+1,r+.013,-.014),point(i+1,r,0),point(i,r,0)],trim,'metal');
     }
     b.arch=false;
@@ -547,7 +549,8 @@ function* assembleMobility(B) {
         b.wheel(s*.883,z,.353);
         wheelArch(b,s,.986,z,.405,trim);
       }
-      b.box(.959*s,.395,-.099,.024,.048,5.053,trim,0,'metal');
+      for(const [start,end] of [[-2.625,-2.14],[-1.306,1.25],[2.084,2.428]])
+        b.box(.959*s,.395,(start+end)/2,.024,.048,end-start,trim,0,'metal');
       b.box(.961*s,.782,-.074,.019,.029,5.112,trim,0,'metal');
       b.box(.957*s,1.149,-.03,.021,.054,5.198,seal,0,'metal');
       b.box(.936*s,2.328,-.009,.027,.044,4.969,seal,0,'metal');
@@ -854,12 +857,21 @@ function campusLaneBuilder(B){
       }
     }
     if(!open)point(pts[0].x,pts[0].z);
-    function at(s){
+    // Bracket the exact piecewise-linear segment every two metres.
+    // A curved section can contain several edges in a bin. At a vertex,
+    // use the incoming edge, as in the original lower-bound search.
+    const edge=new Uint16Array(1+Math.floor(length/2));
+    for(let k=0,j=1;k<edge.length;k++){
+      while(pts[j].s<k*2)j++;
+      edge[k]=j;
+    }
+    function at(s,out={}){
       s=open?min(length,max(0,s)):((s%length)+length)%length;
-      let i=0,j=pts.length-1;
-      while(j>i+1){const k=(i+j)>>1;if(pts[k].s<s)i=k;else j=k}
-      const a=pts[i],b=pts[j],t=(s-a.s)/(b.s-a.s);
-      return {x:a.x+(b.x-a.x)*t,z:a.z+(b.z-a.z)*t};
+      let j=edge[(s*.5)|0];
+      while(pts[j].s<s)j++;
+      const a=pts[j-1],b=pts[j],t=(s-a.s)/(b.s-a.s);
+      out.x=a.x+(b.x-a.x)*t;out.z=a.z+(b.z-a.z)*t;
+      return out;
     }
     // Used only at the start of a ride and on camera cuts. Project onto
     // the rounded lane, including the turning arc at the bus stop.
@@ -1131,7 +1143,7 @@ function buildTraffic(B,familyCar,shuttle,palette,parkedRows){
       tyre=vec3(0.);
       if(axle.w>0.){
         p-=axle.xyz;
-        tyre=vec3(p.x*10.,p.yz*axle.w);
+        tyre=vec3(p.x*sign(axle.x)*10.,p.yz*axle.w);
         if(motion.z<0.){
           // Short hatches and long estates: move the axle with the body,
           // keeping the tyre circular and its contact patch on the ground.
@@ -1174,40 +1186,39 @@ function buildTraffic(B,familyCar,shuttle,palette,parkedRows){
     }
     // Tint and seat backs stay in vehicle space as the viewer moves.
     // The opaque glazing avoids sorting separate transparent panes.
-    float seatBack(vec3 center,vec3 radius,vec3 invDir){
-      vec3 rayT=(center-pt)*invDir,halfT=radius*abs(invDir);
-      vec3 entry=rayT-halfT,exitT=rayT+halfT;
-      float t=max(0.,max(entry.x,max(entry.y,entry.z)));
-      float end=min(exitT.x,min(exitT.y,exitT.z));
-      return smoothstep(-.036,.058,end-t);
+    float seatBack(vec3 center,vec3 radius,vec3 dir){
+      // Closest approach in seat coordinates, with softly rounded corners.
+      vec3 delta=(center-pt)/radius,axis=dir/radius;
+      vec3 gap=delta-axis*max(0.,dot(delta,axis)/dot(axis,axis));
+      gap*=gap;
+      return 1.-smoothstep(.38,1.16,dot(gap,gap));
     }
     vec3 cabin(vec3 col,bool bus,bool wagon){
       vec3 dir=normalize(sight);
-      vec3 invDir=mix(vec3(-1.),vec3(1.),step(vec3(0.),dir))/max(abs(dir),vec3(.0001));
       float seat=0.;
       if(bus){
+        // Same four bench positions as the ride interior (forward is
+        // +Z here, -Z in the cabin). Only the seat backs show through.
         for(int row=0;row<4;row++){
-          float z=-2.1+.948*float(row);
+          float z=row==0?.621:row==1?-.531:row==2?-1.386:-2.272;
           for(int side=0;side<2;side++){
-            vec3 c=vec3((float(side)*2.-1.)*.487,1.218,z);
-            seat=max(seat,seatBack(c,vec3(.264,.34,.091),invDir));
-            seat=max(seat,seatBack(c+vec3(0.,.397,0.),vec3(.184,.105,.073),invDir));
+            vec3 c=vec3((float(side)*2.-1.)*.552,1.167,z);
+            seat=max(seat,seatBack(c,vec3(.25,.408,.095),dir));
           }
         }
       }else{
-        vec3 front=vec3(.365,wagon?.877:.737,-.084);
-        vec3 back=front-vec3(.0,.032,.905);
+        vec3 front=vec3(.365,wagon?.937:.797,-.084);
+        vec3 back=front-vec3(.0,.092,.905);
         for(int side=0;side<2;side++){
-          seat=max(seat,seatBack(front,vec3(.212,.296,.089),invDir));
-          seat=max(seat,seatBack(front+vec3(.0,.376,-.037),vec3(.127,.092,.072),invDir));
-          seat=max(seat,seatBack(back,vec3(.218,.346,.103),invDir));
+          seat=max(seat,seatBack(front,vec3(.212,.367,.089),dir));
+          seat=max(seat,seatBack(back,vec3(.218,.346,.103),dir));
           front.x=-front.x;back.x=-back.x;
         }
       }
       vec3 dark=vec3(.073,.116,.152)*(.92-.6*uNight);
       float base=bus?1.19:wagon?.975:.844;
       float dash=1.-smoothstep(base,base+.24,pt.y);
-      return mix(col,dark,max(.56*seat,.49*dash));
+      return mix(col,dark,max(.48*seat,.49*dash));
     }
     void main(){
       if(uReflection>.5&&vP.y<uClip)discard;
@@ -1265,20 +1276,31 @@ function buildTraffic(B,familyCar,shuttle,palette,parkedRows){
         }
         c+=uDirect*sh*pow(max(0.,dot(uSun,ref)),97.)*.37*(1.-uNight)*(1.-roof);
       }else if(tag>=9.&&uLow<.5&&uReflection<.5&&dist<16.){
-        float radial=length(tyre.yz),near=1.-smoothstep(6.,16.,dist);
+        float radial=length(tyre.yz),pixel=fwidth(radial),near=1.-smoothstep(6.,16.,dist);
         if(tag==9.){
           // The longitudinal channels move with the steering axle. Fade
           // their contrast before the projected spacing falls below a pixel.
           float x=(tyre.x+.083)*2.61,aa=max(.002,fwidth(x));
           float groove=1.-smoothstep(.048,.097+aa*.48,abs(fract(x)-.5));
           float tread=1.-smoothstep(.669,.862,abs(tyre.x+.085));
-          float ridge=(1.-smoothstep(.006,.024,abs(radial-.839)))*(1.-smoothstep(.031,.096,fwidth(radial)));
+          float ridge=(1.-smoothstep(.006,.024,abs(radial-.839)))*(1.-smoothstep(.031,.096,pixel));
           c*=1.+near*(.147*ridge-.39*groove*tread*(1.-smoothstep(.08,.47,aa)));
         }else if(tag==10.){
           float sky=smoothstep(-.24,.57,reflect(ray,n).y);
           vec3 metal=mix(vec3(.113,.135,.157),uHorizon*.891,sky);
           c=mix(c,metal,.37*near*(1.-roof));
           c+=uDirect*sh*pow(max(0.,dot(uSun,reflect(ray,n))),42.)*.49*near*(1.-uNight)*(1.-roof);
+          if(tyre.x>1.216){
+            // Five recessed wheel nuts. Project onto the closest of the
+            // five directions instead of evaluating an angle per fragment.
+            vec2 p=vec2(tyre.y,abs(tyre.z));
+            float along=max(p.x,max(dot(p,vec2(.309,.951)),dot(p,vec2(-.809,.588))));
+            float d2=dot(p,p)+.134*.134-.268*along;
+            float nut=1.-smoothstep(.00012,.00032,d2);
+            float socket=1.-smoothstep(.00052,.00106,d2);
+            float cap=1.-smoothstep(.004,.016,abs(radial-.076));
+            c*=1.+near*(.54*nut-.65*socket-.37*cap)*(1.-smoothstep(.012,.038,pixel));
+          }
         }else c*=1.-.46*near*smoothstep(.39,.574,radial);
       }
       float beam=max(uNight,smoothstep(0.,.61,cover));
@@ -1341,7 +1363,37 @@ function buildTraffic(B,familyCar,shuttle,palette,parkedRows){
     group('校园公交',trafficGeometry(shuttle,muted,7),vehicleMat)
   ];
   const shadow=group('车底与近光',new T.PlaneGeometry(5.4,12,1,12).rotateX(-Math.PI/2).translate(0,.019,2.5),shadowMat);
-  for(const mesh of bodies)mesh.setColorAt(0,new T.Color());
+  for(const mesh of bodies){
+    mesh.setColorAt(0,new T.Color());
+    mesh.instanceColor.setUsage(T.DynamicDrawUsage);
+  }
+  // The camera packs visible cars into a short prefix. Compare what
+  // actually reaches the GPU, even if a cut swapped the car in a slot.
+  function writeSlot(attr,i,values){
+    const dst=attr.array,n=attr.itemSize,k=i*n;
+    for(let j=0;j<n;j++){
+      if(Object.is(dst[k+j],values[j]))continue;
+      dst.set(values,k);
+      // Keep a single pending range until the renderer consumes it.
+      // A hidden batch can shrink or grow before its next draw.
+      const pending=attr.updateRanges?.[0];
+      if(pending){
+        const start=min(pending.start,k);
+        pending.count=max(pending.start+pending.count,k+n)-start;
+        pending.start=start;
+      }else attr.addUpdateRange?.(k,n);
+      attr.needsUpdate=true;
+      return;
+    }
+  }
+  const transform=new Float32Array(16),motion=new Float32Array(4),color=new Float32Array(3);
+  function submit(mesh,x,y,z,w,paint){
+    const i=mesh.count++;
+    motion[0]=x;motion[1]=y;motion[2]=z;motion[3]=w;
+    writeSlot(mesh.instanceMatrix,i,transform);
+    writeSlot(mesh.geometry.attributes.motion,i,motion);
+    if(paint)writeSlot(mesh.instanceColor,i,paint.toArray(color));
+  }
   // For groups containing only distant underpass cars, reuse the parking
   // silhouettes but retain the headlamps (tag 3) and tail lights (tag 4).
   // Just swap element indices. Vertices, wheel axles and materials stay shared.
@@ -1446,20 +1498,24 @@ function buildTraffic(B,familyCar,shuttle,palette,parkedRows){
     bound.center.set(p.x,p.y+1.1,p.z);
     if(!frustum.intersectsSphere(bound))return;
     matrix.makeRotationFromEuler(rotation.set(-p.pitch,atan2(p.u,p.v),-p.roll,'YXZ')).setPosition(p.x,p.y,p.z);
-    const mesh=bodies[2],i=mesh.count++,j=shadow.count++;
-    mesh.setMatrixAt(i,matrix);mesh.geometry.attributes.motion.setXYZW(i,0,0,1,0);
-    shadow.setMatrixAt(j,matrix);shadow.geometry.attributes.motion.setXYZW(j,p.half,0,0,0);
+    matrix.toArray(transform);
+    submit(bodies[2],0,0,1,0);
+    submit(shadow,p.half,0,0,0);
   }
   // Front-to-back distance to the next car, crossing pedestrians and players.
   // Braking distance is continuous even when the viewer stops on a zebra.
   const crossings=[{x:52.3,z:152.5},{x:135.3,z:151.7}];
   const northJunction=[{x:243.2,z:-481.1}];
+  // Only numeric coordinates escape advance(), so all cars can share these samples.
+  const center={},behind={},ahead={},lookAhead={};
   function advance(c,dt,ctx,carScene){
     const {lane,s,leader}=c,L=lane.length;
-    const here=lane.at(s),before=lane.at(s-1.52),after=lane.at(s+1.52);
+    const here=lane.at(s,center),before=lane.at(s-1.52,behind),after=lane.at(s+1.52,ahead);
     const a=atan2(after.x-before.x,after.z-before.z);
-    const u=sin(a),v=cos(a);
-    const preview=lane.at(s+7.5),b=atan2(preview.x-after.x,preview.z-after.z)-a;
+    const close=(here.x-ctx.x)**2+(here.z-ctx.z)**2<245**2;
+    const junction=c.id<4||c.id===7;
+    const u=close||junction?sin(a):0,v=close||junction?cos(a):0;
+    const preview=lane.at(s+7.5,lookAhead),b=atan2(preview.x-after.x,preview.z-after.z)-a;
     const bend=abs(atan2(sin(b),cos(b)));
     const gap=(leader.s-s+L)%L;
     // Gently restore spacing after a delay at an entrance rather than
@@ -1472,7 +1528,7 @@ function buildTraffic(B,familyCar,shuttle,palette,parkedRows){
     // The outer lane around the stadium crosses the main loop at two
     // junctions. Reserve each crossing until the previous car has cleared it.
     // The two halves of the north loop meet on Beichen Road as a figure 8.
-    if(c.id<4||c.id===7)for(const cross of c.id===2||c.id===3?northJunction:crossings){
+    if(junction)for(const cross of c.id===2||c.id===3?northJunction:crossings){
       const dx=cross.x-here.x,dz=cross.z-here.z,d2=dx*dx+dz*dz;
       const heading=dx*u+dz*v;
       if(cross.owner===c){
@@ -1483,30 +1539,38 @@ function buildTraffic(B,familyCar,shuttle,palette,parkedRows){
         else free=min(free,sqrt(d2)-13.2);
       }
     }
-    const close=(here.x-ctx.x)**2+(here.z-ctx.z)**2<245**2;
     if(close){
-      const y=B.floor(here.x,here.z);
-      function giveWay(x,z,r){
+      // A height probe is only necessary for an obstacle actually on the
+      // projected lane. All such probes share the vehicle's ground height.
+      let floorY;
+      function giveWay(x,z,r,h,limit){
         const dx=x-here.x,dz=z-here.z,d=dx*u+dz*v;
         if(d<0||d>28||abs(dx*v-dz*u)>c.width+r)return;
-        free=min(free,d-c.half-r-.85);
+        const gap=d-c.half-r-.85;
+        if(gap>=free)return;
+        if(h!==undefined||limit!==undefined){
+          // Walkers include the height boundary and may lack an elevation.
+          const dy=abs(h-(floorY??=B.floor(here.x,here.z)));
+          if(limit===undefined?dy>2.65:!(dy<limit))return;
+        }
+        free=min(free,gap);
       }
-      if(abs(ctx.h-y)<3.14)giveWay(ctx.x,ctx.z,carScene?1.31:.55);
-      if(following&&abs(ctx.h-y)<3.14){
+      giveWay(ctx.x,ctx.z,carScene?1.31:.55,ctx.h,3.14);
+      if(following){
         // The view is at the right-hand seat. Brake for the rear bumper,
         // including the last half metre as the car pulls into the kerb.
         const {position:p,rotation:r}=ride.root;
         const u=-sin(r.y),v=-cos(r.y);
-        giveWay(p.x+.403*v-1.31*u,p.z-.403*u-1.31*v,1.06);
+        giveWay(p.x+.403*v-1.31*u,p.z-.403*u-1.31*v,1.06,ctx.h,3.14);
       }
-      if(service&&abs(service.y-y)<2.65){
-        for(const d of [-2.11,0,2.11])giveWay(service.x+d*service.u,service.z+d*service.v,1.12);
+      if(service){
+        for(const d of [-2.11,0,2.11])giveWay(service.x+d*service.u,service.z+d*service.v,1.12,service.y,2.65);
       }
-      if(ctx.person&&abs(ctx.person.y-y)<2.5){
-        giveWay(ctx.person.x,ctx.person.z,ctx.person.action==='bike'?.96:.52);
+      if(ctx.person){
+        giveWay(ctx.person.x,ctx.person.z,ctx.person.action==='bike'?.96:.52,ctx.person.y,2.5);
       }
-      for(const p of traffic.players)if(abs(p.y-y)<2.5)giveWay(p.x,p.z,p.action==='bike'?.96:.52);
-      for(const p of walkers)if(!(abs(p.y-y)>2.65))giveWay(p.x,p.z,p.r);
+      for(const p of traffic.players)giveWay(p.x,p.z,p.action==='bike'?.96:.52,p.y,2.5);
+      for(const p of walkers)giveWay(p.x,p.z,p.r,p.y);
       // Reserve the inside of the turn until the family car is clear.
       if(following&&ctx.x>293)giveWay(307.7,563.5,9.4);
     }
@@ -1516,7 +1580,7 @@ function buildTraffic(B,familyCar,shuttle,palette,parkedRows){
     const delta=min(max(0,free),c.speed*dt);
     c.s=(s+delta)%L;c.roll+=delta;
     if(!close)return;
-    const p=lane.at(c.s),start=lane.at(c.s-1.52),end=lane.at(c.s+1.52);
+    const p=lane.at(c.s,center),start=lane.at(c.s-1.52,behind),end=lane.at(c.s+1.52,ahead);
     const heading=atan2(end.x-start.x,end.z-start.z);
     c.x=p.x;c.z=p.z;c.u=sin(heading);c.v=cos(heading);
     if(service){
@@ -1534,18 +1598,16 @@ function buildTraffic(B,familyCar,shuttle,palette,parkedRows){
     // A teleport or a cut can place the virtual camera inside a vehicle.
     if(abs(ctx.h-y)<2.72&&abs((ctx.x-p.x)*c.v-(ctx.z-p.z)*c.u)<c.width+.1&&
       abs((ctx.x-p.x)*c.u+(ctx.z-p.z)*c.v)<c.half+.16)return;
+    if(shadow.count>=shadow.instanceMatrix.count)return;
     const pitch=-atan2(front-back,3.04);
     const roll=atan2(B.floor(p.x+c.v,p.z-c.u)-B.floor(p.x-c.v,p.z+c.u),2);
     matrix.makeRotationFromEuler(rotation.set(pitch,heading,roll,'YXZ')).setPosition(p.x,y,p.z);
-    const mesh=bodies[c.kind],i=mesh.count++;
-    mesh.setMatrixAt(i,matrix);mesh.setColorAt(i,c.paint);
     const turn=atan2(end.x-p.x,end.z-p.z)-atan2(p.x-start.x,p.z-start.z);
-    mesh.geometry.attributes.motion.setXYZW(i,c.roll,sin(turn)*1.32,c.brake?1:0,0);
-    const j=shadow.count++;
-    shadow.setMatrixAt(j,matrix);
+    matrix.toArray(transform);
+    submit(bodies[c.kind],c.roll,sin(turn)*1.32,c.brake?1:0,0,c.paint);
     const correction=d=>ctx.night>.01?min(.48,max(-.48,
       B.floor(p.x+c.u*d,p.z+c.v*d)-y+sin(pitch)*d+.011)):0;
-    shadow.geometry.attributes.motion.setXYZW(j,c.half,correction(4.5),correction(8.5),0);
+    submit(shadow,c.half,correction(4.5),correction(8.5),0);
   }
   // Match actors to a lane using their own deck height, including at the
   // mouths where the covered road and a plaza share the same xz footprint.
@@ -1630,29 +1692,18 @@ function buildTraffic(B,familyCar,shuttle,palette,parkedRows){
       // dipped beams. The slight modulation follows the 7.38 m luminaires.
       const cover=smooth((depth+7)/13)*(.91-.09*cos((s-north)*.85127));
       matrix.makeRotationFromEuler(rotation.set(pitch,yaw,roll,'YXZ')).setPosition(x,y,z);
-      const i=mesh.count++,j=shadow.count++;
-      mesh.setMatrixAt(i,matrix);mesh.setColorAt(i,c.paint);
       const turn=atan2(bx-x,bz-z)-atan2(x-ax,z-az);
-      mesh.geometry.attributes.motion.setXYZW(i,c.roll,sin(turn)*1.32,c.brake?1:0,cover);
+      matrix.toArray(transform);
+      submit(mesh,c.roll,sin(turn)*1.32,c.brake?1:0,cover,c.paint);
       const correction=t=>ctx.night>.01||cover>0?
         floor(s+dir*t*2.753/span,d)-y+sin(pitch)*t+.017:0;
-      shadow.setMatrixAt(j,matrix);
-      shadow.geometry.attributes.motion.setXYZW(j,c.half,correction(4.5),correction(8.5),cover);
+      submit(shadow,c.half,correction(4.5),correction(8.5),cover);
     }
     const low=range<120;
     for(let i=0;i<2;i++)if(nearest[i]>0&&nearest[i]<Infinity){
       const lod=nearest[i]>(low?45:79)**2?2:nearest[i]>(low?10:18)**2?1:0;
       bodies[i].geometry.setIndex(detail[i][lod]);
     }
-  }
-  // A street usually has only a few of the 48 slots in view. Update the
-  // occupied prefix, including when a photo or reflection draws it again.
-  function upload(attr,n){
-    if(!attr)return;
-    if(attr.clearUpdateRanges){
-      attr.clearUpdateRanges();attr.addUpdateRange(0,attr.itemSize*n);
-    }
-    attr.needsUpdate=true;
   }
   B.tick((t,dt,ctx)=>{
     root.visible=!ctx.indoor;nearby.length=0;
@@ -1663,15 +1714,10 @@ function buildTraffic(B,familyCar,shuttle,palette,parkedRows){
     const carScene=typeof ride!=='undefined'&&ride?.root.visible;
     arrivalSlot(carScene,ctx.x,ctx.z);
     serviceAtStop(ctx);
-    for(const c of all)advance(c,min(.15,dt),ctx,carScene);
-    if(tube)flowUnderpass(ctx,min(.15,dt));
-    for(const mesh of groups){
-      mesh.visible=mesh.count>0;
-      if(!mesh.visible)continue;
-      upload(mesh.geometry.attributes.motion,mesh.count);
-      upload(mesh.instanceMatrix,mesh.count);
-      upload(mesh.instanceColor,mesh.count);
-    }
+    const step=min(.15,dt);
+    for(const c of all)advance(c,step,ctx,carScene);
+    if(tube)flowUnderpass(ctx,step);
+    for(const mesh of groups)mesh.visible=mesh.count>0;
   });
 }
 

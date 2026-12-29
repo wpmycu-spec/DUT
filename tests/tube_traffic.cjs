@@ -29,6 +29,17 @@ const base=build(false);
 const signatures=fleet=>fleet.all.map(c=>[c.id,c.kind,c.s,c.speed,c.cruise,c.paint.getHex()]);
 assert.deepEqual(signatures(traffic),signatures(base.traffic),'changed the campus routes');
 assert.equal(traffic.lanes.length,8);assert.equal(traffic.all.length,88);
+for(const lane of traffic.lanes){
+  const scratch={},start=lane.at(0),L=lane.length;
+  for(const s of [L-.01,2,L/2,-1.52,0,L+1.52,-L,3*L]){
+    const p=lane.at(s);
+    assert.equal(lane.at(s,scratch),scratch);
+    assert.deepEqual(scratch,p);
+    assert(Number.isFinite(p.x+p.z));
+  }
+  assert.deepEqual(lane.at(-L),start);
+  assert.deepEqual(lane.at(L),lane.open?lane.at(L+1):start);
+}
 assert.equal(base.traffic.tube,undefined,'standalone mobility needs no tunnel');
 assert(tube&&traffic.tube?.length,'missing underpass');
 const {tube:cars,nearby,blocked,players,walkers}=traffic;
@@ -47,12 +58,39 @@ function view(s,d,a,b,dt=.125,person){
   const [x,z]=t.pt(s,d);
   tick(x,t.floor(s,d)+1.65,z,...t.pt(a,b),dt,person);
 }
+// Emulate the renderer consuming updates only on drawn frames. A camera
+// cut can shrink a batch, reuse its slots and grow it again between draws.
+const copies=new Map();
+for(const mesh of root.children){
+  for(const attr of [mesh.instanceMatrix,mesh.instanceColor,mesh.geometry.attributes.motion]){
+    if(attr)copies.set(attr,{mesh,version:attr.version,data:attr.array.slice()});
+  }
+}
+let paintChanges=0;
+function draw(){
+  for(const [attr,copy] of copies){
+    const {mesh,data}=copy;
+    if(!mesh.visible)continue;
+    if(attr.version!==copy.version){
+      assert.equal(attr.updateRanges.length,1,'expected one merged vehicle update');
+      const [{start,count}]=attr.updateRanges;
+      assert(start>=0&&count>0&&start+count<=data.length);
+      data.set(attr.array.subarray(start,start+count),start);
+      copy.version=attr.version;
+      attr.clearUpdateRanges();
+      if(attr===mesh.instanceColor)paintChanges++;
+    }
+    const n=mesh.count*attr.itemSize;
+    assert.deepEqual(data.subarray(0,n),attr.array.subarray(0,n),'stale vehicle instance');
+  }
+}
 let covers=0,lit=0,arrivals=0,departures=0,maxGap=0,minHeadway=Infinity;
 for(let i=0;i<1200;i++){
   const dir=i%4<2?-1:1,s=t.first+(i*97%934);
   preset(i%3===0?1:0,i%3===2);
   const previous=cars.map(c=>c.s);
   view(s,12.19*dir,s+(i%2?31:-31),dir*6.53);
+  if(i%13>=4)draw();
   for(const [j,c] of cars.entries()){
     const delta=(c.s-previous[j])*c.dir,L=t.last-t.first;
     const ahead=((c.leader.s-c.s)*c.dir+L)%L;
@@ -86,6 +124,7 @@ for(let i=0;i<1200;i++){
   }
 }
 assert(arrivals>30&&departures>30&&minHeadway>7&&maxGap<.025&&covers>60&&lit>60);
+assert(paintChanges>0,'no paint slots reused');
 for(const [i,d] of lanes.entries()){
   // Start the actor ahead of the nearest car, outside its braking gap.
   const car=cars.filter(c=>c.d===d).sort((a,b)=>abs(a.s-150)-abs(b.s-150))[0];
@@ -142,5 +181,13 @@ for(const c of cars)if(c.s>55&&c.s<242){
 const before=cars.map(c=>c.s);
 tick(-935,17,-475,-960,-485,.1);
 assert.deepEqual(cars.map(c=>c.s),before,'unnecessary remote simulation');
+const parked=cars.find(c=>c.s>55&&c.s<242);
+const still=()=>view(parked.s-12*parked.dir,parked.d,parked.s,parked.d,0);
+still();still();draw();
+assert(glow.count>0,'empty still camera fixture');
+const versions=()=>Array.from(copies.keys(),a=>a.version);
+const frozen=versions();
+still();
+assert.deepEqual(versions(),frozen,'re-uploaded stationary vehicle data');
 console.log('PASS  88 campus vehicles, 6 lanes, %d south and %d north exits, %d mm wheel deviation, 6 stops',
   arrivals,departures,Math.round(maxGap*1000));

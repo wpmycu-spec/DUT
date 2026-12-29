@@ -273,4 +273,48 @@ async function terrain(){
  }
  console.log('PASS shared terrain indices, changing levels, unknown topology and range restoration')
 }
-check().then(ranges).then(terrain).catch(e=>{console.error(e);process.exitCode=1});
+// Validate the reflection scissor independently by projecting water samples.
+// In particular the second, slightly higher pool still uses this texture.
+// Include camera roll, near-plane intersections, portrait and very wide views.
+function mirrorSamples(){
+ const file=fs.readFileSync(path.join(root,'src/render.js'),'utf8');
+ const source=file.slice(file.indexOf('const mirrorWindow='),file.indexOf('const mirrorDirection='));
+ const windowFor=vm.runInNewContext(source+'\nmirrorWindow',{...context,V3:()=>new T.Vector3()});
+ const cam=new T.PerspectiveCamera(64,1.6,.18,5200),pv=new T.Matrix4(),q=new T.Vector4();
+ const tex={scissor:new T.Vector4()},level=4.25;
+ const water=[{l:-36,r:36,t:-37,b:-4,y:level},{l:41,r:58,t:-13,b:0,y:level+.176},
+  {l:-500,r:500,t:-500,b:500,y:level+3}];
+ let reduced=0,samples=0;
+ for(let i=0;i<960;i++){
+  const [W,H]=[[960,600],[640,384],[384,384]][i%3];tex.width=W;tex.height=H;
+  cam.position.set(rand()*94-42,level-.05-rand()**3*21,rand()*56-25);
+  cam.lookAt(rand()*65-24,level+rand()*8-4,rand()*33-34);
+  cam.aspect=[.45,1.78,2.6][i%3];cam.fov=42+rand()*48;cam.rotateZ(rand()-.5);
+  cam.updateProjectionMatrix();cam.updateMatrixWorld();
+  pv.multiplyMatrices(cam.projectionMatrix,cam.matrixWorldInverse);
+  const lens=windowFor(tex,cam.projectionMatrix,pv,level,water);
+  if(!tex.scissorTest){assert.equal(lens,cam.projectionMatrix);continue}
+  const {x,y,z:w,w:h}=tex.scissor;reduced++;
+  assert(x>=0&&x+w<=W&&w>0&&y>=0&&y+h<=H&&h>0);
+  // The culling frustum and the GPU window must project to the same edges.
+  const matrix=lens.clone().multiply(cam.projectionMatrixInverse.clone());
+  for(const u of [-1,1])for(const v of [-1,1]){
+   q.set((2*x+w*(u+1))/W-1,(2*y+h*(v+1))/H-1,.5,1).applyMatrix4(matrix);
+   assert(Math.abs(q.x-u)<1e-8&&Math.abs(q.y-v)<1e-8)
+  }
+  for(const s of water.slice(0,2))for(let j=0;j<=8;j++)for(let k=0;k<=8;k++){
+   q.set(s.l+(s.r-s.l)*j/8,s.y,s.t+(s.b-s.t)*k/8,1).applyMatrix4(pv);
+   if(q.w<.001)continue;
+   const u=W*(.5+.5*q.x/q.w),v=H*(.5+.5*q.y/q.w);
+   if(u<-.026*W||u>1.026*W||v<-.067*H||v>1.067*H)continue;
+   assert(x===0||u-.026*W>x+1);
+   assert(y===0||v-.067*H>y+1);
+   assert(x+w===W||u+.026*W<x+w-1);
+   assert(y+h===H||v+.067*H<y+h-1);
+   samples++
+  }
+ }
+ assert(reduced>400&&samples>8000);
+ console.log('PASS 960 mirror poses,',reduced,'smaller draw areas,',samples,'water samples with wave and streak margins')
+}
+check().then(ranges).then(terrain).then(mirrorSamples).catch(e=>{console.error(e);process.exitCode=1});
