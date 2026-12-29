@@ -359,7 +359,7 @@ function* assembleLake(B) {
   // junction to the gazebo. Its west stairs meet the upper canteen road.
   const crossing=plane.frame(-462,-374,.267);
   const bluff=plane.frame(-442.85,-326.8,1.9635);
-  const pier=plane.frame(-406.7,-300.9,1.735);
+  const pier=plane.frame(-406.7,-300.9,1.735),pierHalf=8.36;
   const westPath=[
     crossing.pt(1.18,8.79),crossing.pt(1.21,10.68),[-453.5,-354.1],bluff.pt(20,2.73),
     bluff.pt(12,2.32),bluff.pt(0,2.35),bluff.pt(-14,2.45),bluff.pt(-19,3.28),
@@ -1247,7 +1247,15 @@ function* assembleLake(B) {
         const edge=!isLake&&n>=9&&n<=12;
         if(!exposed&&rnd()<(edge?.46:isLake?.23:.034)) {
           const offset=isLake&&n>=19&&n<=23?.54:.18;
-          reeds(f,t*capLength,(isLake?1:-1)*(offset+.47*rnd()),.87+.48*rnd(),isLake?1:-1);
+          // The paved landing spans the straight section of 1381615917.
+          // Slide its clumps along that bank, keeping the same random draws.
+          let along=t*capLength;
+          if(!isLake&&n===11){
+            const side=(px-pier.x)*pier.c-(pz-pier.z)*pier.s;
+            if(Math.abs(side)<pierHalf+1.12)
+              along+=(Math.sign(side)*(pierHalf+1.12+Math.abs(side)*.18)-side)/(f.c*pier.c+f.s*pier.s);
+          }
+          reeds(f,along,(isLake?1:-1)*(offset+.47*rnd()),.87+.48*rnd(),isLake?1:-1);
         }
       }
     }
@@ -2892,12 +2900,13 @@ function* assembleLake(B) {
 
   // The white railing along the river differs from the vertical pickets on
   // the running track. A tubular top rail follows each stair pitch.
-  function riverRail(f,a,b,z,y0,y1=y0) {
+  function riverRail(f,a,b,z,y0,y1=y0,ends=true) {
     const n=Math.max(1,Math.ceil((b-a)/1.72)),color='#e2e6e5';
     f.continuous(()=>{
       for(const h of [.17,.42,.665,.882,1.075])
         f.beam([a,y0+h,z],[b,y1+h,z],h>1?.079:.041,h>1?.067:.038,color,'metal');
-      for(let j=0;j<=n;j++){
+      // A return can reuse both corner posts of the transverse rails.
+      for(let j=ends?0:1;j<=(ends?n:n-1);j++){
         const x=a+(b-a)*j/n,y=y0+(y1-y0)*j/n;
         f.box(x,y+.532,z,.068,1.097,.068,color,0,'metal');
         f.box(x,y+.032,z,.125,.065,.136,'#a2b0b7',0,'metal');
@@ -2917,10 +2926,22 @@ function* assembleLake(B) {
     const n=Math.ceil(Math.abs(hi-lo)/.155),pitch=(b-a)/n;
     for(let i=0;i<n;i++){
       const y=lo+(hi-lo)*(i+.5)/n, x=a+pitch*(i+.5);
-      f.box(x,y*.5-.08,z,pitch+.008,y+.16,w,wood?'#553f38':choose(granite),0,wood?'wood':'stone');
-      if(wood)for(let j=0;j<3;j++)
-        f.box(x+(j-1)*pitch/3,y+.009,z,pitch/3-.006,.025,w+.016,'#6f5447',0,'wood');
-      f.box(x+Math.sign(lo-hi)*(pitch*.5-.052),y+.005,z,.036,.011,w-.13,'#8f908d');
+      if(wood){
+        // On the long west-bank treads keep the tops flush with the feet.
+        // Only the bevel and the leading edge of each board are exposed.
+        const count=Math.ceil(pitch/.197),left=z-w/2,right=z+w/2;
+        const surface=(a,h,b,k,c)=>f.face([[a,h,left],[a,h,right],[b,k,right],[b,k,left]],c,'wood');
+        f.box(x,y/2-.087,z,pitch,y+.146,w,'#473c38',0,'wood');
+        for(let j=0;j<count;j++){
+          const u=x-pitch/2+j*pitch/count,v=u+pitch/count;
+          surface(u+.002,y,v-.008,y,['#695247','#70574b','#664f46','#6b5449'][(i+j)%4]);
+          surface(v-.008,y,v-.002,y-.005,'#887368');
+          surface(v-.002,y-.005,v-.002,y-.014,'#513f37');
+        }
+      }else{
+        f.box(x,y*.5-.08,z,pitch+.008,y+.16,w,choose(granite));
+        f.box(x+Math.sign(lo-hi)*(pitch*.5-.052),y+.005,z,.036,.011,w-.13,'#8f908d');
+      }
       f.step(x,z,pitch+.023,w+.005,y);
     }
     if(guard)for(const d of sides) {
@@ -3987,33 +4008,81 @@ function* assembleLake(B) {
   slopeGarden();yield 0.82;
 
   function riverSteps(){
-    const f=pier,w=16.72,upper=2.59,lower=.725;
+    const f=pier,w=2*pierHalf,upper=2.59,lower=.725;
     const run=f.frame(0,0,-Math.PI/2);
     f.clear(0,-16.5,22.71,43.7);
-    // Upper access from the canteen. Stairs point out toward the lake;
-    // the long landing frames the pavilion rather than ending in a wall.
-    landing(run,-36.8,-33.83,0,7.79,4.18);
-    stairs(run,-33.83,-25.92,0,7.79,4.18,upper,true,true);
-    landing(run,-25.92,-15.98,0,7.79,upper);
-    landing(run,-15.98,-11.92,0,w,upper);
-    stairs(run,-11.92,-4.19,0,5.07,upper,lower,true,true);
+    // Across the pavilion the stairs appear between horizontal white
+    // railings. The two flights above the planted tiers are separated by a
+    // stone gallery. Its south end stops short of the rising roadside bank.
+    const gallery=3.41,wing=10.32,mid=2.98,foot=2.535,south=6.34,north=8.64;
+    function terrace(left,right,back,front,h){
+      const x=(left+right)/2,z=(back+front)/2,W=right-left,D=front-back;
+      // The solid footing continues 30 cm below grade. Keep the whole
+      // retaining wall in one opaque box, right up to the recessed joint.
+      const baseY=-.30,topY=h-.134;
+      f.box(x,(topY+baseY)/2,z,W-.056,topY-baseY,D-.056,'#757573',0,'granite');
+      f.box(x,h-.099,z,W-.037,.073,D-.037,'#676966',0,'metal');
+      f.box(x,h-.033,z,W,.066,D,'#c4c4be');
+      f.step(x,z,W,D,h);
+      // Vertical granite panels sit slightly back from the coping. Keep
+      // their joints in the existing stone batch, including at the returns.
+      for(const [a,b] of [[[left,front],[right,front]],[[right,front],[right,back]],
+                          [[right,back],[left,back]],[[left,back],[left,front]]]){
+        const l=distance(a,b),wall=f.frame(...a,bearing(a,b));
+        const count=Math.ceil(l/.62);
+        for(let i=0;i<count;i++){
+          const u=i*l/count+.005,v=(i+1)*l/count-.005;
+          const tone=['#b8b9b7','#b9b9b6','#b4b5b4','#babbb9','#b7b9b8'][(i*3)%5];
+          wall.face([[u,-.076,-.012],[v,-.076,-.012],[v,h-.132,-.012],[u,h-.132,-.012]],tone,'granite');
+        }
+      }
+    }
+    // Extend the sill to the flush part of the street on the existing DEM.
+    landing(run,-37.6,-33.83,0,7.79,4.18);
+    stairs(run,-33.83,-27.4,0,7.79,4.18,gallery,true,true);
+    terrace(-south,north,-27.4,-23.92,gallery);
+    terrace(-wing,wing,-23.92,-11.92,upper);
+    stairs(run,-23.92,-16.33,0,2*mid,gallery,upper,false,true);
+    stairs(run,-11.92,-4.19,0,2*foot,upper,lower,false,true);
     landing(run,-4.19,0,0,w,lower);
     landing(run,0,4.53,0,w,lower,true);
     for(const d of sides){
-      riverRail(run,-25.92,-15.98,d*3.86,upper);
-      riverRail(run,-15.94,-11.92,d*w/2,upper);
-      riverRail(f,d<0?-w/2:2.54,d<0?-2.54:w/2,-11.92,upper);
-      riverRail(f,d<0?-w/2:3.9,d<0?-3.9:w/2,-15.94,upper);
-      riverRail(run,-.68,4.48,d*w/2,lower);
+      const lip=d<0?south:north;
+      const frontRail=(a,b,z,h)=>riverRail(f,d<0?-b:a,d<0?-a:b,z,h);
+      frontRail(3.895,lip,-27.4,gallery);
+      riverRail(run,-27.4,-23.92,-d*lip,gallery,gallery,false);
+      frontRail(mid,lip,-23.92,gallery);
+      frontRail(lip,wing,-23.92,upper);
+      riverRail(run,-23.92,-11.92,-d*wing,upper,upper,false);
+      frontRail(foot,wing,-11.92,upper);
+      riverRail(run,-.9,4.48,-d*pierHalf,lower,lower,false);
+      // A low cheek against the raised treads leaves the stair face
+      // unobstructed. The walk on either side remains at bench level.
+      run.block(-20.125,-d*mid,7.59,.105);
+      run.beam([-23.92,gallery-.016,-d*mid],[-16.33,upper-.016,-d*mid],.128,.145,'#a6a49e','granite');
+      for(const x of [5.22,8.23])buildBench(f.frame(d*x,-14.76,0,upper));
       const approach=f.frame(d*w/2,-2.53,d>0?0:Math.PI);
       stairs(approach,0,3.27,0,3.26,lower,.087,false);
       riverRail(approach,0,3.27,.5*d*3.26,lower,.087);
+      // Stop the back rail one tread before the path bends uphill.
+      riverRail(approach,0,3.27*.8,-.5*d*3.26,lower,mix(lower,.087,.8));
       f.path([[d*11.67,-2.56],[d*12.02,-5.24],[d*10.9,-6.83]],3.1,'gravel');
-      // Wide alternating seats and low planted tiers beside the centre flight.
+      // The second stone course doubles as a walk in front of the upper
+      // seat. Its open end meets the seventh and eighth timber treads.
+      const center=d*(foot+pierHalf)/2,depth=7.73/4,span=pierHalf-foot;
       for(let k=0;k<4;k++){
         const x=d*5.49,z=-5.177-1.925*k,y=lower+.41+k*.457;
-        f.box(x,y*.5-.061,z,5.63,y+.123,1.933,'#614b42',0,'wood');
-        f.box(x,y-.023,z,5.71,.093,1.956,'#7f6557',0,'wood');
+        const t=-4.19-(k+.5)*depth;
+        f.box(center,y*.5-.061,t,span,y+.123,depth,'#9a9b99',0,'granite');
+        f.box(center,y-.023,t,span,.093,depth,'#babcb8',0,'granite');
+        if(k===1){
+          const aisle=1.14,reach=t+(aisle-depth)/2,end=d*(pierHalf-.083);
+          f.step(center,reach,span,aisle,y+.0235);
+          f.block(center,t+aisle/2,span,depth-aisle);
+          f.box(end,y+.19,reach,.166,.38,aisle,'#9fa19e',0,'granite');
+          f.box(end,y+.392,reach,.18,.048,aisle,'#ceccc6',0,'granite');
+          f.block(end,reach,.166,aisle);
+        }else f.block(center,t,span,depth);
         if(k%2===0){
           for(let n=0;n<6;n++) f.box(x,y+.061,z+.781-n*.092,5.44,.074,.082,
             n%2?'#855d48':'#89664d',0,'wood');
@@ -4022,16 +4091,20 @@ function* assembleLake(B) {
             benchSpots.push({x:a,z:b,a:f.a,y:f.y+y-.364});
           }
         } else {
-          f.box(x,y+.123,z,5.2,.293,1.457,'#687e3d',0,'leaf');
-          for(let n=0;n<13;n++)f.oval(x+(n-6)*.387,y+.253,z,.389,.176+.07*rnd(),.693,
-            n%3?'#657e38':'#718641','leaf',8);
+          const bed=k===1?t+.57:z,r=k===1?.254:.621;
+          f.box(x,y+.094,bed,5.12,.174,r*1.9,'#516638',0,'leaf');
+          for(let n=0;n<13;n++){
+            const t=n*1.85+k+2*d;
+            f.oval(x+(n-6)*.387,y+.165,bed+.062*sin(t),.404,.143+.086*rnd(),r+.056*cos(t),
+              n%3?'#61793e':'#6c8046','leaf',8);
+          }
         }
       }
-      f.block(d*5.56,-8.07,5.71,7.61);
       const seat=f.frame(d*5.068,-2.29,0,lower);
       buildBench(seat);
       for(const z of [-13.8,-22.71]){
         const x=d*(z< -16?3.46:7.41);
+        f.block(x,z,.126,.126);
         f.cyl(x,upper+1.61,z,.041,.063,3.18,'#7b8386',9,'metal');
         f.cyl(x,upper+3.27,z,.186,.152,.182,'#fff3d2',8,'lit');
         f.cyl(x,upper+3.4,z,.052,.251,.108,'#626b70',8,'metal');
