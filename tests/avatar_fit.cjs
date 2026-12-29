@@ -156,5 +156,37 @@ function riding(){
   assert(!self.getObjectByName('bike').visible&&self.getObjectByName('手1').scale.x>.7);
   console.log(checked,'steering hand fits and 54 first-person views');
 }
+
+function profiles(){
+  const preview=buildAvatars({},null,true);
+  let minBridge=Infinity,maxBridge=0;
+  for(let style=0;style<4;style++)for(let face=0;face<4;face++)for(let features=0;features<4;features++){
+    const look=face|(features<<2)|((style+face)<<7)|(1<<13);
+    preview.update([{...actor,look,color:8*style+features}],.87,1/60);
+    preview.root.updateMatrixWorld(true);
+    const body=preview.actor(actor.id).getObjectByName('body');
+    const {position,skinIndex,portraitPart}=body.geometry.attributes;
+    const bones=body.skeleton.bones;
+    const cheek=[],front=[];
+    for(let i=0;i<position.count;i++){
+      if(bones[skinIndex.getX(i)].name!=='脑袋'||portraitPart.getX(i)!==1)continue;
+      const x=Math.abs(position.getX(i)),y=position.getY(i),z=position.getZ(i);
+      if(x<.001&&z>.13)front.push([y,z]);
+      if(x>.089&&x<.113&&z>.13)cheek.push([y,z]);
+    }
+    const depth=(points,y0,y1)=>Math.max(...points.filter(([y])=>y>=y0&&y<=y1).map(([,z])=>z));
+    const tip=depth(front,-.099,-.081),bridge=tip-depth(front,-.042,-.018);
+    const mouth=depth(front,-.135,-.125),chin=depth(front,-.177,-.157);
+    const relief=depth(cheek,-.081,-.055)-depth(cheek,-.039,-.017);
+    minBridge=Math.min(minBridge,bridge);maxBridge=Math.max(maxBridge,bridge);
+    assert(bridge>.02&&bridge<.038&&tip>mouth+.008,'bridge and nose tip');
+    assert(chin>.213&&mouth>chin+.005,'profile below lower lip');
+    assert(relief>.004&&relief<.034,'cheek / orbital rim');
+  }
+  console.log('64 sculpted profiles, nose bridge rise (mm)',
+    (minBridge*456).toFixed(1)+'–'+(maxBridge*456).toFixed(1));
+}
+
 collars();
+profiles();
 riding();
