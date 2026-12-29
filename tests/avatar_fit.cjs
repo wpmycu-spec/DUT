@@ -336,3 +336,57 @@ function wardrobeCodes(){
   console.log(used.size,'distinct outfits with glasses and headgear');
 }
 wardrobeCodes();
+
+// A sharp elbow or knee can turn an inside ring back through its neighbour.
+// Measure the actually posed skin, including stretched IK and wrist roll.
+function foldedLimbs(){
+  const crew=buildAvatars({tick(){},add(){},floor:()=>0});
+  const p={...actor,extra:2},axis=new T.Vector3(),lo=new T.Vector3(),hi=new T.Vector3();
+  const body=()=>crew.actor(p.id).getObjectByName('body');
+  crew.update([p],0,1/30);
+  assert(!body().skeleton.getBoneByName('肘弯1'),'hidden joints on a long sleeve');
+  let rig,first,frames=0;
+  for(const motion of ['idle','walk','run','wave','cheer','heart','photo','sit','crouch','bike','read']){
+    for(let vehicle=0;vehicle<(motion==='bike'?3:1);vehicle++)for(let h=0;h<8;h++){
+      loan.electric=vehicle>0;loan.blue=vehicle===1;
+      p.look=(7<<13)|(h<<10)|(1<<16);
+      p.studying=motion==='read';p.action=p.studying?'sit':motion;
+      for(let i=0;i<24;i++){
+        if(p.action==='bike')p.yaw+=.149*Math.sin(i*.23);
+        p.z+=p.action==='sit'?0:.098;
+        crew.update([p],i/30,1/30);crew.root.updateMatrixWorld(true);
+        const mesh=body();
+        if(!rig){
+          rig=mesh.skeleton;
+          first=new Map();
+          const {skinIndex,skinWeight}=mesh.geometry.attributes;
+          for(let j=0;j<skinWeight.count;j++){
+            const bone=rig.bones[skinIndex.getY(j)];
+            if(skinWeight.getY(j)>0&&/^(膝盖|肘弯)/.test(bone.name)&&!first.has(bone))first.set(bone,j);
+          }
+          assert.equal(first.size,4,'both elbows and knees must blend');
+        }
+        assert.equal(mesh.skeleton,rig);
+        rig.update();
+        for(const [joint,start] of first){
+          axis.set(0,1,0).transformDirection(joint.matrixWorld);
+          // Seven blended rings bordered by two rigid rings, ten vertices each.
+          for(let j=start-10;j<start+70;j++){
+            mesh.getVertexPosition(j,lo).applyMatrix4(mesh.matrixWorld);
+            mesh.getVertexPosition(j+10,hi).applyMatrix4(mesh.matrixWorld);
+            assert(hi.sub(lo).dot(axis)>0,motion+' folded '+joint.name);
+          }
+        }
+        frames++;
+      }
+    }
+  }
+  for(const outfit of [2,1,5,7]){
+    p.look=outfit<<13;
+    crew.update([p],1,1/30);
+    for(const mesh of crew.actor(p.id).children)if(mesh.isSkinnedMesh)assert.equal(mesh.skeleton,rig);
+  }
+  loan.electric=loan.blue=false;
+  console.log(frames,'frames with continuous inner elbow and knee rings');
+}
+foldedLimbs();
