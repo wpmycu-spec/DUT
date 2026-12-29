@@ -1578,6 +1578,98 @@ function* assembleTeaching(B){
         a.box(x,origin+h*.5,.16,.088,h,.19,'#c7c8bd',0,'metal');
       }
     }
+    // 综一二楼玻璃窗.jpg is an inside view. The photo identifies the
+    // pale mullions, stainless rail and top-hung vents, but not which
+    // corner it is. Fit those parts to the four existing glazed cuts in
+    // 631277947, retaining their wall planes, end piers and overall height.
+    const skin=[],skinIndex=[];
+    function cornerGlass(a,w,cols){
+      const span=w/cols,half=span/2,bottom=.84,height=eaves-1.33;
+      const opening=height-3*pitch,frame='#c9d1ce',seal='#384449';
+      // Keep the original five tint rows. Four address the floor bays,
+      // the last one shades the bottom strip of metal under each pane.
+      const tones=Array.from({length:5},()=>Array.from({length:cols},tint));
+      page(a,0,bottom+height/2,.014,w,height,'#3e484d','metal');
+      for(let i=0;i<=2*cols;i++){
+        const x=(i-cols)*half;
+        a.box(x,bottom+height/2,.184,i%2?.059:.083,height,.117,frame,0,'metal');
+      }
+      // In this outward-facing frame the optical backing is at 27 mm,
+      // then the handrail at 76 mm, then the outer clear lite at 177 mm.
+      // The guard therefore remains visible through the lower glazing.
+      for(let level=0;level<4;level++){
+        const y0=bottom+level*pitch,b=a.frame(0,0,0,y0);
+        const lo=.458,hi=1.534,glass=.177;
+        function pane(l,r,y,t,depth=glass,head=glass){
+          const n=skin.length/3;
+          for(const p of [[l,y,depth],[r,y,depth],[r,t,head],[l,t,head]])skin.push(...b.wp(p));
+          skinIndex.push(n,n+1,n+2,n,n+2,n+3);
+        }
+        // The head and dark floor plinth follow the adjacent lecture
+        // floors. Keep the main rails behind the white window frame.
+        b.box(0,.012,.114,w,.119,.226,'#707a7f',0,'metal');
+        b.box(0,opening-.012,.154,w,.107,.137,frame,0,'metal');
+        if(level)page(b,0,(opening-pitch)/2,.113,w,pitch-opening,'#47565c','metal');
+        for(const y of [lo,hi]){
+          b.box(0,y,.175,w,.071,.105,frame,0,'metal');
+          page(b,0,y-.046,.191,w,.023,seal,'flat');
+        }
+        // Continuous folded rail profiles. The upper rail is wider and
+        // its polished shoulder catches the light even from the court.
+        for(const y of [.191,.374,.627,.881]){
+          const r=y===.881?.031:.012;
+          const rail=(v,z)=>[[-w/2,v,z],[w/2,v,z]];
+          const [l,u]=rail(y-r,.076),[p,q]=rail(y,.076+r),[s,t]=rail(y+r,.076);
+          b.face([l,u,q,p],'#526365','metal');
+          b.face([p,q,t,s],'#b3c2c1','metal');
+        }
+        for(let j=0;j<cols;j++){
+          const x=(j+.5-cols/2)*span;
+          page(b,x,opening/2,.027,span-.016,opening-.073,tones[level][j],'glass');
+          page(b,x,.017,.23,span-.088,.077,tones[4][j],'metal');
+          const post=x-span/2+.127;
+          page(b,post,.454,.077,.047,.862,'#7b9092','metal');
+          page(b,post-.013,.462,.079,.012,.844,'#c0cdcd','metal');
+          page(b,post,.082,.089,.107,.042,'#56696c','metal');
+          // Subdivide the clear sheet only at the movable lights.
+          // Only a few second-storey vents are ajar. The amount of
+          // opening is inferred and never projects into a walk at grade.
+          for(const sign of signs){
+            const u=x+sign*half/2,l=u-half/2,r=u+half/2;
+            const vent=level<2&&sign===(j%2?1:-1)&&j%3!==0;
+            if(!vent){pane(l,r,.037,opening-.037);continue}
+            const raised=level===1&&(j===1||j===cols-1);
+            const out=raised?.19:0,top=hi-.074,base=lo+.074;
+            const low=top-Math.sqrt((top-base)**2-out**2);
+            const edge=half/2-.064,depth=.208;
+            pane(l,r,.037,lo);
+            pane(l,r,hi,opening-.037);
+            pane(u-edge,u+edge,low,top,glass+out);
+            const bar=half-.084,front=depth+.036;
+            page(b,u,top,front,bar,.068,'#d6d9d2','metal');
+            page(b,u,low,front+out,bar,.071,frame,'metal');
+            const lip=(v,z)=>[[u-bar/2,v,z],[u+bar/2,v,z]];
+            const [p,q]=lip(low-.035,front+out),[c,d]=lip(low-.035,glass+out-.009);
+            b.face([p,q,d,c],'#7d8588','metal');
+            for(const s of signs){
+              const v=u+s*edge;
+              const z=front+out;
+              b.face([[v-.024,low+.035,z],[v+.024,low+.035,z],
+                [v+.024,top-.034,front],[v-.024,top-.034,front]],frame,'metal');
+              const x=v+s*.024;
+              b.face([[x,low,z],[x,low,z-.073],[x,top,front-.073],[x,top,front]],'#929d9f','metal');
+              if(raised){
+                const a=base+.32,h=low+.118,z=depth+out*.866;
+                b.face([[v-.012,a,.168],[v+.012,a,.168],[v+.012,h,z],[v-.012,h,z]],iron,'metal');
+                b.face([[v,a-.012,.168],[v,a+.012,.168],[v,h+.012,z],[v,h-.012,z]],steel,'metal');
+              }
+              page(b,u+s*(edge-.044),top+.038,front+.003,.074,.025,seal,'metal');
+            }
+            page(b,u,low+.048,.168+out,.087,.04,frame,'metal');
+          }
+        }
+      }
+    }
     // The 2025 renewal has dark spandrels above and below the pale grid.
     // The central façade sits behind the open arcade, with no curtain wall
     // rising out of its gable. The two returns have long bands of windows.
@@ -1657,8 +1749,12 @@ function* assembleTeaching(B){
       page(a,0,(eaves-2.3)*.5,0,w,eaves+2.3,edge?shades:lecture?stucco:brick);
       if(!edge) {
         if(cut && w>7 && w<15) {
-          curtain(a,w-.64,eaves-1.33,5,Math.round(w/1.88),.84);
-          for(const k of signs)a.box(k*(w*.5-.22),eaves*.5,.17,.45,eaves,.57,stone);
+          cornerGlass(a,w-.89,Math.round(w/1.88));
+          for(const k of signs){
+            const u=k*(w*.5-.22);
+            a.box(u,eaves*.5,.17,.45,eaves,.57,stone);
+            a.block(u,.2275,.45,.455);
+          }
         }else{
           const columns=Math.max(1,Math.round(w/(lecture?3.78:3.32)));
           row(a,w,columns,4,{pitch,plinth:y,frac:lecture?.58:.62,h:lecture?2.13:2.01,
@@ -1670,6 +1766,17 @@ function* assembleTeaching(B){
       if(w>14 && Math.abs(x)>7) {
         a.rod([w*.5-.24,.12,.42],[w*.5-.24,eaves,.42],.102,'#807467');
       }
+    }
+    if(skin.length){
+      // One inexpensive surface for all four corners. Share the roof's
+      // glass lighting model and the existing classroom reflections.
+      const g=new THREE.BufferGeometry();
+      g.setAttribute('position',new THREE.Float32BufferAttribute(skin,3));
+      g.setIndex(skinIndex);g.computeVertexNormals();
+      const windows=new THREE.Mesh(g,new THREE.MeshLambertMaterial({
+        color:0x91b1bb,transparent:true,opacity:.15,depthWrite:false,side:T.DoubleSide,forceSinglePass:true
+      }));
+      windows.name='综一 · 折角窗外玻璃';B.add(windows);
     }
     // The wing above the fourth cornice stops at the courtyard.
     cover([...plan.slice(0,3),...plan.slice(7)],eaves,'#808689');

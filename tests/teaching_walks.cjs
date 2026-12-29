@@ -216,6 +216,56 @@ for(const [id,x,z,bearing,dx,y] of [
  route('东侧树列',[[16.62,28.86],[16.62,8.83],[dx,8.83],[dx,2.73]]);
  route('东坡道',[[19.72,8.1],[19.72,2.73],[7.53,2.73],[7.35,3.52],[dx,3.52],[dx,2.7]]);
 }
+// 综一. Project the installed outer glazing onto the four original
+// OSM cuts. Z increases from the guard towards the public lawn.
+{
+ const plan=B.data.buildings.find(o=>o.id===631277947).p;
+ const base=B.g(-136,-349.2),wall=game.scene.children.find(o=>o.name==='综一 · 折角窗外玻璃');
+ assert(wall?.material.transparent&&!wall.material.depthWrite,'综一外窗挡住窗内护栏');
+ const glass=wall.geometry.attributes.position;
+ let panes=0,ajar=0,bars=0;
+ for(const i of [27,29,57,59]){
+  const [x,z]=plan[i],[u,v]=plan[i+1],w=Math.hypot(u-x,v-z);
+  const f=B.frame((x+u)/2,(z+v)/2,-Math.atan2(v-z,u-x),base);
+  const toLocal=(a,h,b)=>[(a-f.x)*f.c-(b-f.z)*f.s,h-f.y,(a-f.x)*f.s+(b-f.z)*f.c];
+  const count=[0,0,0,0],lines=new Set();
+  let open=0;
+  for(let n=0;n<glass.count;n+=4){
+   const p=[n,n+1,n+2,n+3].map(j=>toLocal(glass.getX(j),glass.getY(j),glass.getZ(j)));
+   if(!p.every(([a,,b])=>Math.abs(a)<w/2&&b>0&&b<.48))continue;
+   const [[l,y,d],[r,,e],[,h,t],[,,s]]=p;
+   const k=Math.floor((y-.84)/3.94);
+   assert(k>=0&&k<4&&r>l&&h>y&&h<.84+3.94*k+3.16,'综一玻璃跨层或反面朝外');
+   assert(Math.abs(t-.177)<.001&&Math.abs(s-t)<.001&&Math.abs(e-d)<.001,'综一窗顶脱离铰链');
+   if(d-t>.01){
+    assert(k===1&&Math.abs(Math.hypot(d-t,h-y)-.928)<.001,'开窗伸长或侵入首层步道');
+    open++;
+   }
+   count[k]++;panes++;
+  }
+  assert(count.every(n=>n>=10)&&open===2,'综一角窗缺片 '+i);
+  ajar+=open;
+  for(const q of game.triBatches.values())for(let n=0;n<q.count;n++){
+   const start=4*n;
+   if(q.c[start+3]!==game.MM.metal||q.c[start]!==179||q.c[start+1]!==194||q.c[start+2]!==193)continue;
+   const [a,h,b]=toLocal(...q.p.subarray(n*3,n*3+3));
+   if(Math.abs(a)>w/2||Math.abs(b)>.4)continue;
+   assert(b>.074&&b<.11,'综一护栏穿过外玻璃');
+   if(Math.abs(b-.076)<.001)lines.add(Math.round(h*1000));
+  }
+  assert.equal(lines.size,16,'每层应有一条扶手和三根横杆');
+  bars+=lines.size;
+  for(const s of [-1,1])assert(!f.free(s*(w/2-.22),.449,.003),'角窗侧柱缺少碰撞');
+  for(const d of [.434,1.23]){
+   const points=[-.316,0,.316].map(t=>f.pt(w*t,d));
+   routes.push({name:'综一斜窗 '+i+' / '+d,points});
+  }
+ }
+ assert.equal(panes*4,glass.count,'综一玻璃偏离原有四段角窗');
+ const f=B.frame(-136,-349.2,.015),door=doorByStop(stop('z1'));
+ routes.push({name:'综一穿廊入门',door,points:[f.pt(.278,9),f.pt(.278,.12),[door.x,door.z]]});
+ console.log('综一外玻璃',panes,'片，二层开启扇',ajar,'片，窗内横杆',bars,'道。');
+}
 let runs=0,total=0,maxDelta=0;
 for(const {name,points,door} of routes)for(const hz of [30,60])for(const dir of [1,-1]){
  const route=dir===1?points:points.slice().reverse();
