@@ -97,6 +97,7 @@ const campusWeather=(()=>{
    u.uDirect.value.multiplyScalar(1-.75*cover);
    u.uGround.value.multiplyScalar(1-.12*cover)
   }
+  diffuseLight();
   if(scene.fog){
    const haze=u.uHaze.value;
    scene.fog.color.setRGB(haze.x,haze.y,haze.z,T.SRGBColorSpace);

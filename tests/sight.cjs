@@ -312,7 +312,8 @@ function mirrorSamples(){
    cam.projectionMatrixInverse.copy(cam.projectionMatrix).invert()
   }
   pv.multiplyMatrices(cam.projectionMatrix,cam.matrixWorldInverse);
-  const lens=windowFor(tex,cam.projectionMatrix,pv,level,water);
+  const streaks=!!(i&1),du=streaks?.027:.019,dv=streaks?.052:.038;
+  const lens=windowFor(tex,cam.projectionMatrix,pv,level,water,streaks);
   if(!tex.scissorTest){assert.equal(lens,cam.projectionMatrix);continue}
   const {x,y,z:w,w:h}=tex.scissor;reduced++;
   assert(x>=0&&x+w<=W&&w>0&&y>=0&&y+h<=H&&h>0);
@@ -326,11 +327,11 @@ function mirrorSamples(){
    q.set(s.l+(s.r-s.l)*j/8,s.y,s.t+(s.b-s.t)*k/8,1).applyMatrix4(pv);
    if(q.w<.001)continue;
    const u=W*(.5+.5*q.x/q.w),v=H*(.5+.5*q.y/q.w);
-   if(u<-.026*W||u>1.026*W||v<-.067*H||v>1.067*H)continue;
-   assert(x===0||u-.026*W>x+1);
-   assert(y===0||v-.067*H>y+1);
-   assert(x+w===W||u+.026*W<x+w-1);
-   assert(y+h===H||v+.067*H<y+h-1);
+   if(u< -du*W||u>(1+du)*W||v< -dv*H||v>(1+dv)*H)continue;
+   assert(x===0||u-du*W>x+1);
+   assert(y===0||v-dv*H>y+1);
+   assert(x+w===W||u+du*W<x+w-1);
+   assert(y+h===H||v+dv*H<y+h-1);
    samples++
   }
  }
@@ -345,7 +346,7 @@ function mirrorGrid(){
  const level=4.73,previous=new T.Matrix4(),vp=new T.Matrix4();
  const sim={...context,camera:eye,mirrorCam:mirror,mirrorBuffer:null,mirrorTime:-100,reflectionLevel:-999,
   uniforms:{uMirrorMatrix:{value:vp}},V3:()=>new T.Vector3(),hypot:Math.hypot,round:Math.round,
-  visualOptions:{},thinDevice:true,quality:1,elapsed:3,mirrorTarget:()=>({y:level,strength:1}),
+  visualOptions:{},thinDevice:true,quality:1,elapsed:3,season:1,night:0,mirrorTarget:()=>({y:level,strength:1}),
   lowWaterline:{update(){}},setU(){},mirrorWindow(){},ponds:[],streams:{},floating:{},sky:{position:new T.Vector3()},
   fitVisibleFrame(){},renderer:{setRenderTarget(){}},campusSight:{draw(){}},releaseViewDepth:null};
  const update=vm.runInNewContext(source+'\nupdateReflections',sim);
@@ -385,6 +386,12 @@ function mirrorGrid(){
   sim.elapsed-=.5;eye.rotateY(.012);sample(true);
   eye.rotateY(.012);sample(true,true)
  }
+ // Switch on a wider footprint before another refresh would normally
+ // be due. The map must be repainted once, even at the same timestamp.
+ sim.night=.3;assert.ok(update());assert.ok(!update());
+ sim.quality=1;sim.night=0;sample(true);
+ sim.night=.3;assert.ok(!update());
+ sim.season=3;assert.ok(update());assert.ok(!update());
  console.log('PASS reflected grid alignment',count,'axes, bounded shifts, resets and inverse projection')
 }
 check().then(ranges).then(terrain).then(mirrorSamples).then(mirrorGrid).catch(e=>{console.error(e);process.exitCode=1});

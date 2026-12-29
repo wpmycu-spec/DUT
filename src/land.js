@@ -435,20 +435,22 @@ function makeGroundMaterial(winter){
   if(uRoadTint[0].w<=.0||d>35.)return vec3(.0);
   vec3 sum=vec3(.0);
   vec2 r=texture2D(uGrain,ground*.041).gb-.5;
-  float rough=.79+.42*r.x+.43*grit.y+.27*patchiness;
+  float rough=.82+.55*r.x+.54*grit.y+.32*patchiness;
   for(int i=0;i<8;i++){
    vec4 a=uRoadLight[i];
    vec2 delta=ground-a.xy;
    float across=dot(delta,a.wz*vec2(1.,-1.));
    float along=dot(delta,a.zw);
    float reach=max(.4,d-along);
-   float x=(across+.19*r.y+.137*grit.r)/(.089+.043*reach);
+   float x=(across+.247*r.y+.156*grit.r)/(.082+.041*reach);
    float y=along/(.56+.387*reach);
    float rr=x*x+y*y;
    float soft=max(.0,1.-.089*rr);
    float spec=soft*soft/(1.+rr*1.82);
-   float centre=max(.0,1.-rr*3.5);
-   sum+=uRoadTint[i].rgb*uRoadTint[i].a*(spec+.36*centre*centre);
+   // A broken narrow image of the lamp over the broad return from
+   // rough aggregate. Both travel with the same ground-plane reflection.
+   float centre=max(.0,1.-rr*4.2);
+   sum+=uRoadTint[i].rgb*uRoadTint[i].a*(.95*spec+.69*centre*centre+.091*soft*soft);
   }
   return sum*rough*(1.-smoothstep(23.,35.,d));
  }
@@ -1135,8 +1137,13 @@ function makeGroundMaterial(winter){
     vec3 crown=mix(vec3(1.),vec3(.28,.404,.489),shade.y*(uSeason>2.5?.36:.89));
     skyMask=mix(vec3(1.),min(wall,crown),reach);
     float graze=1.-clamp(dot(n,-sight),0.,1.);
-    float gloss=uSeason>2.5?.224*melt:.037+.046*tyres;
-    vec3 sky=mix(uZenith,uHorizon,.41+.48*graze)*(.53+.46*ao);
+    // Smooth depressions see the sky through the tree line. The dark
+    // binder between them stays diffuse. Reuse the wheel and pore masks
+    // so the edges stay in place on a moving or reflected camera.
+    float film=clamp(.66*pools+.22*tyres+.18*kerb,.0,1.);
+    float gloss=uSeason>2.5?melt*(.085+.344*film):.028+.038*tyres+.042*film;
+    c*=1.-reach*melt*(.067+.107*film);
+    vec3 sky=mix(uZenith,uHorizon,.26+.59*graze)*(.47+.51*ao);
     c=mix(c,sky*skyMask,reach*(1.-uWeather.x)*gloss*(.044+graze*graze*graze));
    }
   }
@@ -1176,12 +1183,12 @@ function makeGroundMaterial(winter){
      vec3 ray=reflect(normalize(vP-cameraPosition),n);
      float facing=pow(max(.0,dot(ray,uSun)),3.);
      vec3 afterglow=mix(vec3(.47,.56,.79),uHorizon,.24+.71*facing);
-     sheen=mix(sheen,afterglow*skyMask,.53*ao*uBlueHour);
+     sheen=mix(sheen,afterglow*skyMask,.61*ao*uBlueHour);
     }
     c=mix(c,sheen,film*(.051+.46*graze*graze*graze));
     if(uLow<.5&&(uSeason>2.5||uWeather.x>.001)){
      vec3 gleam=reflectedLamps(g,d,grit,soilPatch);
-     c+=lampSpill(gleam)*melt*(.54+.52*breaks)*(.37+.415*graze);
+     c+=lampSpill(gleam)*melt*(.39+.54*breaks+.33*pools)*(.39+.56*graze);
     }
    }
   }
