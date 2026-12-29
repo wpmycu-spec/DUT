@@ -39,3 +39,15 @@ body:has(#panel:not([hidden]) .sheet-gate) #messages .notice[data-field]{display
  #page .gate-scene p{margin:0 0 5px}
  .gate-scene .row{margin-top:6px}
 }
+.gate-next{margin-bottom:10px}
+.gate-note{max-width:680px;margin:auto;padding:clamp(20px,4vw,44px);background:repeating-linear-gradient(#fffdf5 0 31px,#dce4dc 31px 32px);background-origin:content-box;border-left:4px solid #b5553f;box-shadow:0 5px 15px #62380912}
+.gate-note small{display:flex;align-items:center;height:32px;color:#82512d;letter-spacing:.1em}
+#page .gate-note p{font:500 18px/32px var(--song);margin:0;padding:0}
+.gate-note .row{margin-top:12px}
+@media(max-height:500px){
+ .gate-note .row{margin-top:6px}
+ .gate-note{padding:10px 16px;background:#fffdf5}
+ .gate-note small{display:none}
+ .gate-note button{min-height:36px;padding:7px 11px}
+ #page .gate-note p{font:500 14px/1.52 var(--sans);margin:6px 0}
+}

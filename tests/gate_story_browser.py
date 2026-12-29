@@ -39,6 +39,10 @@ def play(page, path, touch, output):
     def action(name):
         press(f'#page button[data-act="{name}"]')
 
+    def back_to_day():
+        press('#page .page-heading [data-act=day]')
+        check("panelKey==='day'")
+
     def stage(number):
         check(f"profile.extras.gate?.path==='{path}' && profile.extras.gate.stage==={number}")
         check(f"JSON.parse(localStorage.getItem(SAVE_ID)).extras.gate.stage==={number}")
@@ -92,6 +96,19 @@ def play(page, path, touch, output):
     check('!panelKey && !mode && !!route')
     page.wait_for_function("sessionEval('route && !route.pending')", timeout=45000)
     check("route.outline.length>1 && !dom('objective').hidden")
+    press('#objective')
+    check("panelKey==='map' && mapState.chosen===route.target.id && route.target.gateStory")
+    cancel = page.locator('#selection [data-act=clearRoute]')
+    assert cancel.is_visible() and cancel.is_enabled()
+    if path == 'guard':
+        assert not page.locator('#selection [data-act=teleport]').count()
+        assert page.locator('#selection h3').inner_text() == '西南门保安'
+    capture('map')
+    if path == 'guard':
+        press('#selection [data-act=clearRoute]')
+        check("!route && mapState.chosen==='west' && profile.extras.gate.stage===1")
+    press('#book>.cross')
+    check('!panelKey')
     stage(1)
 
     # A similar encounter elsewhere must not advance the story.
@@ -99,6 +116,9 @@ def play(page, path, touch, output):
         js("visitKitty(catSpots.findIndex(c=>c.place!=='west'));petCat();resetActivity()")
     else:
         js("speakGuard(guards.find(g=>g.gate==='south'));resetActivity()")
+        js("speakGuard(guards.find(g=>g.name==='迎新引导员'))")
+        check("mode.line==='welcome' && !document.querySelector('#activity [data-act=gate-open]')")
+        js('resetActivity()')
     js("dispatch('gate-finish')")
     stage(1)
     page.reload(timeout=150000)
@@ -136,8 +156,8 @@ def play(page, path, touch, output):
     assert walk[0] and walk[1]>1, (path, walk)
     print('Walked', round(walk[1], 1), 'm to', path, flush=True)
     choices = js('offers.map(o=>o.s)')
-    names = ['团长'] if path == 'cat' else js("guards.filter(g=>g.gate==='west').map(g=>g.name)")
-    index = next((i for i, text in enumerate(choices) if any(n in text for n in names)), None)
+    name = '团长' if path == 'cat' else '西南门保安'
+    index = next((i for i, text in enumerate(choices) if name in text), None)
     assert index is not None, (path, walk, choices)
     stage(1)
     press('#hint' if index == 0 else f'#also [data-val="{index}"]')
@@ -146,7 +166,7 @@ def play(page, path, touch, output):
         stage(1)
         press('#activity [data-act=petCat]')
     else:
-        check("mode?.kind==='guard' && mode.g.gate==='west'")
+        check("mode?.kind==='guard' && mode.g.name==='西南门保安' && mode.line==='xi'")
     stage(2)
     assert page.locator('#activity [data-act=gate-open]').is_visible()
     capture('encounter')
@@ -167,9 +187,21 @@ def play(page, path, touch, output):
     assert js('[profile.gifts,profile.kp]') == rewards
     check("cleanProgress(profile).extras.gate.stage===3 && !profile.extras.day.run")
     action('day-start')
-    js("closePage();dispatch('mapDoor','one');dispatch('beginClass','0');dispatch('answer','0')")
-    check("profile.extras.day.run.course===0")
-    js("openPage('day')")
+    js("closePage();dispatch('mapDoor','one');dispatch('beginClass','0')")
+    check("panelKey==='lesson' && quizSession.kind==='class' && !profile.extras.gate.plan")
+    press('#page [data-act=answer][data-val="0"]')
+    check("panelKey==='lesson' && profile.extras.day.run.course===0")
+    capture('class')
+    action('gate-talk')
+    check("panelKey==='gate' && !profile.extras.gate.plan")
+    capture('conversation')
+    plan = 'bo' if path == 'cat' else 'five'
+    action('gate-' + plan)
+    check(f"panelKey==='gate' && indoor==='class' && !route && profile.extras.gate.plan==='{plan}'")
+    check(f"JSON.parse(localStorage.getItem(SAVE_ID)).extras.gate.plan==='{plan}'")
+    capture('plan')
+    back_to_day()
+    check("!route && !profile.extras.gate.met")
     action('day-letter')
     phrase = '猫爪印' if path == 'cat' else '过道边的座位'
     assert phrase in page.locator('.day-letter').inner_text()
@@ -198,7 +230,52 @@ def play(page, path, touch, output):
     press('.gate-scene [data-act=day]')
     action('gate-post')
     check("!document.querySelector('[data-act=gate-yes]')&&profile.extras.day.run.course===0")
-    print('PASS', path, 'touch' if touch else 'desktop', 'arrival, route, resume, interaction, classroom letter and return visit',
+
+    # The return message and the after-class invitation are independent.
+    # Opening either should leave the original choice and position intact.
+    back_to_day()
+    action('gate-talk')
+    check(f"panelKey==='gate' && cleanProgress(profile).extras.gate.plan==='{plan}' && !route")
+    js("dispatch('gate-keep')")
+    check("!profile.extras.gate.met && !profile.extras.gate.kept")
+    capture('appointment')
+    back_to_day()
+    if plan == 'bo':
+        js("dispatch('mapDoor','bo');dispatch('selfStudy')")
+        check("indoor==='read' && quizSession.kind==='read' && !profile.extras.gate.met")
+        press('#page [data-act=answer][data-val="2"]')
+        check("profile.extras.day.run.study==='bo' && profile.selfStudy===1")
+    else:
+        js("dispatch('mapDoor','five');dispatch('lunch')")
+        action('drawMeal')
+        check("indoor==='five' && !lunch.tasted && !profile.extras.gate.met")
+        action('taste')
+        check("lunch.tasted && profile.extras.day.run.lunch===lunch.n && profile.dojo===1")
+    check("profile.extras.gate.met===true && !profile.extras.gate.kept")
+    check("JSON.parse(localStorage.getItem(SAVE_ID)).extras.gate.met===true")
+    action('day')
+    check("panelKey==='day'")
+    action('gate-talk')
+    check("panelKey==='gate'")
+    capture('reunion')
+    photos = js('profile.photographs')
+    action('camera')
+    check("!panelKey && mode?.kind==='camera' && !mode.review")
+    assert page.locator('#activity [data-act=album-snap]').is_visible()
+    assert js('profile.photographs') == photos
+    press('#activity .exit-activity')
+    check("!mode&&!profile.extras.gate.kept")
+    press('#dayGuide')
+    action('gate-talk')
+    action('gate-keep')
+    check("panelKey==='day' && profile.extras.gate.kept===true")
+    saved = js('[profile.extras.gate,profile.gifts,profile.kp]')
+    js("dispatch('gate-keep');dispatch('gate-keep')")
+    assert js('[profile.extras.gate,profile.gifts,profile.kp]') == saved
+    check(f"cleanProgress(profile).extras.gate.kept===true && profile.extras.gate.reply==={reply}")
+    check("JSON.parse(localStorage.getItem(SAVE_ID)).extras.gate.kept===true")
+    print('PASS', path, 'touch' if touch else 'desktop',
+          'arrival, route map, resume, interaction, classroom letter, return visit and meeting at', plan,
           flush=True)
 
 
@@ -214,7 +291,7 @@ def main():
         browser = view.launch(pw, 'cpu')
         server, url = view.local_preview(html)
         try:
-            for path, touch in [('cat', False), ('guard', True)]:
+            for path, touch in [('guard', True), ('cat', False)]:
                 size = (844, 390) if touch else (1280, 800)
                 page = browser.new_page(viewport=dict(zip(('width', 'height'), size)),
                                         is_mobile=touch, has_touch=touch)

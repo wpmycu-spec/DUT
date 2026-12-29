@@ -629,12 +629,13 @@ const dayUI=(()=>{
   const controls=btn(paused?'day-pause':'day-start',paused?'继续今天':data.days?'开启新的一天':'开始今天','play','gilded');
   const first=paused?banner(r,'歇一会儿，进度还在','暂停期间不记录任务。回来时从「'+titles[r.selected]+'」继续。',controls):
    banner(null,'从早八到晚归',!data.days&&profile.extras.gate?.stage===3?
-    '小凌给你留了座。进教室答完第一道题，看看同桌递来的纸条。今晚回七舍，把今天写进日记。':
+    '小凌给你留了座。主楼背后就是一馆。点「开始今天」，再选「指路到第一教学馆」。下课记得看同桌的纸条。':
     '赶一节课，试一道菜，再去湖边吹吹风。夜里回到西山七舍，把这一天写进日记。',controls);
   const n=r?progress(r):0;
   return sectionTop('校园任务　/　'+(data.days?'已写 '+data.days+' 篇日记':'凌水生活'),'大工学生的一天',
    r&&!paused?btn('day-pause','暂停','pause','hollow small'):data.days?btn('day-log','最近日记','book','hollow small',0):'')+
    (showGateFirst?gateUI.card():'')+
+   (profile.extras.gate?.room&&!profile.extras.gate.kept?'<div class="gate-next">'+gateUI.link()+'</div>':'')+
    (intro||paused?first:live(r)+letterHint(r))+
    '<div class="day-grid"><section><div class="spread"><h3>今天的日程</h3><b>'+n+' / 6</b></div>'+
     '<small>'+(r&&!paused?'点选未完成的任务可更换指引。':'前五项顺序自由，进度随存档保留。')+'</small>'+
@@ -646,5 +647,5 @@ const dayUI=(()=>{
     sideNotes(r)+(showGateFirst?'':gateUI.card())+framingUI.link()+shelf()+'</aside></div>'
  }
  function unmount(destination){if(destination!=='day'){dayTicket.clear();writing=showErrand=false;review=-1}}
- return {initialize,page,mount:dayTicket.mount,unmount,action,offers,walk,event,turnHint,hud,manualTime,updateLight,restoreTime:schedule,followUp,bookAction}
+ return {initialize,page,guideTo,mount:dayTicket.mount,unmount,action,offers,walk,event,turnHint,hud,manualTime,updateLight,restoreTime:schedule,followUp,bookAction}
 })();
