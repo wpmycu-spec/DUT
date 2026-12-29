@@ -1803,15 +1803,43 @@ async function commitGeometry(checkpoint){
 // Keep double precision for checks at the exact edge of a visibility band.
 // Do not touch the far-away mesh objects when the player takes a step.
 function indexScenery(){
- const count=savedMeshes.length,info=new Float64Array(count*7),active=new Uint8Array(count);
+ const count=savedMeshes.length,info=new Float64Array(count*7),kind=new Uint8Array(count),objects=[];
+ const ids=()=>count<65536?new Uint16Array(count):new Uint32Array(count);
+ // One byte per batch: zero means detached, positive values give the
+ // selected level plus one. Keep two lists so returning from the lake
+ // never needs to solve the same distance selection a second time.
+ const selection=()=>({ids:ids(),level:new Uint8Array(count),size:0});
+ const current=selection();
  for(let i=0,j=0;i<count;i++,j+=7){
   const a=savedMeshes[i];
   info[j]=a.x;info[j+1]=a.y;info[j+2]=a.z;info[j+3]=a.r;
   info[j+4]=a.tile?-1:a.lod;
   info[j+5]=a.cellX||0;info[j+6]=a.cellZ||0;
-  active[i]=a.obj.visible?1:0;
+  objects.push(a.obj);
+  kind[i]=a.x>4000?0:a.tile?1:a.bareCount?2:a.rounded?3:0;
+  if(a.obj.visible){current.level[i]=255;current.ids[current.size++]=i}
  }
- return sceneryIndex={info,active,bands:new Uint8Array(count),near:count<65536?new Uint16Array(count):new Uint32Array(count)}
+ return sceneryIndex={info,kind,objects,current,next:selection(),bands:new Uint8Array(count),near:ids()}
+}
+function applySelection(index){
+ const {current,next,objects,kind}=index,list=staticStage.children;
+ for(let k=0;k<current.size;k++){
+  const i=current.ids[k];
+  if(!next.level[i]){objects[i].visible=false;objects[i].parent=null}
+ }
+ for(let k=0;k<next.size;k++){
+  const i=next.ids[k],obj=objects[i],was=current.level[i],level=next.level[i];
+  list[k]=obj;
+  if(was===level)continue;
+  if(!was){obj.visible=true;obj.parent=staticStage}
+  if(!kind[i])continue;
+  const a=savedMeshes[i];
+  if(kind[i]===1)obj.geometry.index=a.tile.levels[level-1];
+  else if(kind[i]===2)obj.geometry.drawRange.count=level===2?a.bareCount:a.fullCount;
+  else obj.geometry=a.rounded[level-1]
+ }
+ list.length=next.size;
+ index.current=next;index.next=current
 }
 const mirrorRanges=[287,91,47,135,500,250,80,302,222];
 // Keep the distance bands steady under small head bobs, touch corrections
@@ -1853,6 +1881,7 @@ function fitVisible(pos,isMirror=false,stable=false){
  index.other=swap?last:null;
  index.last=prior&&prior.detail===detail&&prior.stable===stable?prior:
    {x,y,z,high,isMirror,quality,detail,saving,season,stable};
+ if(index.last===prior)return applySelection(index);
  if(stable&&(index.fidelity!==detail||index.tier!==quality||index.eco!==saving||
     last&&(last.x-x)**2+(last.z-z)**2>32**2)){
   index.bands.fill(0);index.fidelity=detail;index.tier=quality;index.eco=saving
@@ -1868,7 +1897,7 @@ function fitVisible(pos,isMirror=false,stable=false){
   maxD[8]=max(315,maxD[8]*detail);
  }
  const fidelity=isMirror?1.36:(saving?1.47:quality===0?1:quality===1?.64:.39)/detail;
- const {info,active,near,anchor}=index,list=staticStage.children;
+ const {info,kind,near,anchor,next}=index;
  const height2=high*high*.52,grove2=groveRange*groveRange;
  // A conservative list shared by the normal and mirror passes, still in
  // scene order. A mesh can only enter if its anchor distance is below the
@@ -1884,7 +1913,8 @@ function fitVisible(pos,isMirror=false,stable=false){
   const ranges=maxD.map((d,i)=>max(abs(d),mirrorRanges[i])+12);
   index.anchor={x,y,z,inside,ranges};index.nearCount=0
  }
- const total=reuse?index.nearCount:active.length;
+ const total=reuse?index.nearCount:kind.length;
+ next.level.fill(0);
  let count=0;
  for(let k=0;k<total;k++){
   const i=reuse?near[k]:k,j=i*7,cx=info[j],lod=info[j+4];
@@ -1904,32 +1934,26 @@ function fitVisible(pos,isMirror=false,stable=false){
     visible=far===(lod===7)
    }
   }
-  if(!visible){
-   if(active[i]){
-    const obj=savedMeshes[i].obj;
-    obj.visible=false;obj.parent=null;active[i]=0
-   }
-   continue
-  }
-  const a=savedMeshes[i],obj=a.obj;
-  if(!active[i]){active[i]=1;obj.visible=true;obj.parent=staticStage}
-  list[count++]=obj;
-  if(inside)continue;
-  if(a.tile){
-   const b=a.tile;
+  if(!visible)continue;
+  next.ids[count++]=i;
+  let lodIndex=0;
+  if(kind[i]===1){
+   const b=savedMeshes[i].tile;
    const h=max(0,high*.72-25);
-   const meters2=(max(0,abs(b.x-pos.x)-b.w)**2+max(0,abs(b.z-pos.z)-b.h)**2+h*h)*fidelity*fidelity;
+   const meters2=(max(0,abs(b.x-x)-b.w)**2+max(0,abs(b.z-z)-b.h)**2+h*h)*fidelity*fidelity;
    const level=meters2<125**2?0:meters2<238**2?1:meters2<462**2?2:meters2<850**2?3:4;
-   a.obj.geometry.index=b.levels[stable?steadyDetail(index.bands,i,level,sqrt(meters2),terrainBands):level]
-  }else if(a.bareCount){
-   obj.geometry.drawRange.count=season===3?a.bareCount:a.fullCount;
-  }else if(a.rounded){
-   const edge=max(0,sqrt(d)-a.r)*fidelity;
-   const level=edge>118?3:edge>48?2:edge>17||quality===0&&a.lod!==0?1:0;
-   a.obj.geometry=a.rounded[stable?steadyDetail(index.bands,i,level,edge,roundBands):level]
+   lodIndex=stable?steadyDetail(index.bands,i,level,sqrt(meters2),terrainBands):level
+  }else if(kind[i]===2){
+   lodIndex=season===3?1:0
+  }else if(kind[i]===3){
+   const edge=max(0,sqrt(d)-info[j+3])*fidelity;
+   const level=edge>118?3:edge>48?2:edge>17||quality===0&&lod!==0?1:0;
+   lodIndex=stable?steadyDetail(index.bands,i,level,edge,roundBands):level
   }
+  next.level[i]=lodIndex+1
  }
- list.length=count;
+ next.size=count;
+ applySelection(index)
 }
 const lightMeshes=[],windowSpill=[];
 // Read packed glazing once, using the same bay seed as surfaceVS. Ignore
