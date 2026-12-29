@@ -19,6 +19,7 @@ const campusLens=(()=>{
   uniform vec2 stepUV;
   uniform vec3 mood;
   uniform vec4 sunEdge;
+  uniform vec3 bloomScale;
   uniform float fine;
   uniform highp sampler2D depths;
   uniform vec4 frustum;
@@ -84,18 +85,20 @@ const campusLens=(()=>{
   }
   // Only the unobstructed, luminous part of the solar disc can scatter
   // through the aperture. A pale lintel or passing headlight is not sky.
-  // Every pixel sees the same nine disc samples. Store the result once
+  // Every pixel sees the same disc samples. Store the result once
   // in the first alpha texel of this view's existing lighting buffer.
   float aperture(){
    if(sunEdge.w<=.001||gl_FragCoord.x>=1.||gl_FragCoord.y>=1.)return 0.;
    float open=0.;
-   for(int j=-1;j<=1;j++)for(int i=-1;i<=1;i++){
-    vec2 q=sunEdge.xy+vec2(float(i),float(j))*.0038/frustum.xy;
+   for(int j=-2;j<=2;j++)for(int i=-2;i<=2;i++){
+    if(i*i+j*j>5)continue;
+    vec2 q=sunEdge.xy+vec2(float(i),float(j))*.00235/frustum.xy;
+    if(max(abs(q.x-.5),abs(q.y-.5))>.5)continue;
     float sky=step(.999996,textureLod(depths,q,0.).x);
     vec3 c=textureLod(source,q,0.).rgb;
     open+=sky*smoothstep(1.78,1.98,c.r+c.g);
    }
-   return open/9.;
+   return open/21.;
   }
   void main(){
    vec2 px=stepUV;
@@ -122,19 +125,9 @@ const campusLens=(()=>{
   void main(){
    vec2 d=stepUV;
    vec4 a=radiance(v-d)+radiance(v+d)+radiance(v+d*vec2(1.,-1.))+radiance(v+d*vec2(-1.,1.));
-   // Store the luminous openings between branches in the unused alpha
-   // of this reduced image. A covered light source has no bright core.
-   float mask=.0;
-   if(sunEdge.w>.001){
-    vec2 r=(v-sunEdge.xy)*vec2(sunEdge.z,1.);
-    mask=(1.-smoothstep(.006,.087,dot(r,r)))*smoothstep(1.57,3.73,a.r+.33*a.g);
-   }
-   // Reuse the four filtered samples for gentle local contrast. Keep
-   // the original beam mask whenever the sun is in the lens.
-   if(fine>.5&&sunEdge.w<=.001){
-    mask=a.a*.25;
-   }
-   pixel=vec4(a.rgb*.25,mask);
+   // Always keep luminance in alpha. Switching it to a beam mask as
+   // the sun crosses the frame used to change contrast on the whole street.
+   pixel=a*.25;
   }
  `;
  // Seven-tap separable Gaussian, bilinear taps at fractional offsets.
@@ -147,17 +140,24 @@ const campusLens=(()=>{
    c+=.01038136*(texture(source,v-d)+texture(source,v+d));
    // Six radial samples in the horizontal pass only. Keep the vertical
    // pass Gaussian so bright gaps do not turn into hard or noisy streaks.
-   if(sunEdge.w>.001&&stepUV.x>.0){
+   if(bloomScale.y>.0&&stepUV.x>.0){
     vec2 toward=sunEdge.xy-v,r=toward*vec2(sunEdge.z,1.);
+    float r2=dot(r,r);
     float beam=.0;
-    if(dot(r,r)<.55){
+    if(r2<.55){
      for(int i=0;i<6;i++){
-      vec2 uv=v+toward*(.19+.147*float(i));
+      float t=.19+.147*float(i);
+      vec2 uv=v+toward*t;
+      vec2 core=texture(source,uv).rg;
+      float gap=smoothstep(.3925,.9325,core.r+.33*core.g);
       float border=max(abs(uv.x-.5),abs(uv.y-.5));
-      beam+=texture(source,uv).a*(1.-smoothstep(.48,.5,border));
+      beam+=gap*(1.-smoothstep(.006,.087,r2*(1.-t)*(1.-t)))*(1.-smoothstep(.48,.5,border));
      }
     }
-    c.a=beam*(1.-smoothstep(.018,.55,dot(r,r)))/6.;
+    beam*=(1.-smoothstep(.018,.55,r2))/6.;
+    // Both contributions receive the same vertical Gaussian. Store
+    // their weighted mean in RGB so the 8-bit target cannot clip it.
+    c.rgb=mix(c.rgb,vec3(1.,.68,.36)*beam,bloomScale.y);
    }
    pixel=c;
   }
@@ -198,7 +198,6 @@ const campusLens=(()=>{
   void main(){
    vec3 c=texture(source,v).rgb;
    vec4 lit=texture(light,v);
-   vec3 aura=lit.rgb;
    float dusk=mood.y;
    float night=mood.x;
    float winter=mood.z;
@@ -217,16 +216,13 @@ const campusLens=(()=>{
    c+=mid*(vec3(.019,.012,.006)+winter*vec3(.002,.005,.014));
    c=mix(vec3(dot(c,vec3(.236,.661,.103))),c,.982+.027*dusk-.066*openSky);
    // A warm lamp keeps its own colour. Daylight diffusion is restrained.
-   vec3 glow=aura*(.105+.216*night+.092*dusk);
-   if(sunEdge.w>.001){
-    glow+=vec3(1.,.68,.36)*lit.a*sunEdge.w;
-    if(frustum.z>.0)glow+=vec3(1.,.78,.48)*sunBloom();
-   }
+   vec3 glow=lit.rgb*bloomScale.x;
+   if(sunEdge.w>.001&&frustum.z>.0)glow+=vec3(1.,.78,.48)*sunBloom();
    c+=glow*(1.-c*.93);
    if(fine>.5){
     // The blurred light buffer already covers the bloom footprint.
     // Sharpen midtones only, keeping lettering and bright edges clean.
-    float detail=sunEdge.w>.001?0.:clamp(dot(c,vec3(.299,.587,.114))-lit.a,-.095,.095);
+    float detail=clamp(dot(c,vec3(.299,.587,.114))-lit.a,-.095,.095);
     float toe=1.-smoothstep(.03,.53,y);
     float warm=smoothstep(.43,.88,y)*(1.-night);
     c+=detail*mid*.132*(1.-dusk);
@@ -234,7 +230,7 @@ const campusLens=(()=>{
     c+=vec3(-.007,.008,.026)*toe*(1.-.67*night);
     c+=vec3(.026,.009,-.012)*warm*(.49+.51*dusk);
     // Red-orange diffusion only around bright sources on a dark field.
-    c+=vec3(.133,.044,.012)*max(.0,aura.r-y)*(.37+.63*night);
+    c+=vec3(.133,.044,.012)*max(.0,min(1.,lit.r*bloomScale.z)-y)*(.37+.63*night);
     // Keep detail in pale walls, blossoms and sunlit snow after bloom.
     vec3 high=max(c-.81,vec3(.0));
     c-=high*high*.91*(1.-.74*night);
@@ -309,7 +305,7 @@ const campusLens=(()=>{
   const geometry=new T.BufferGeometry();
   geometry.setAttribute('position',new T.Float32BufferAttribute([-1,-1,0,3,-1,0,-1,3,0],3));
   const uniforms={source:{value:null},stepUV:{value:new T.Vector2()},mood:{value:V3()},light:{value:null},
-   fine:{value:0},sunEdge:{value:new T.Vector4()},
+   fine:{value:0},sunEdge:{value:new T.Vector4()},bloomScale:{value:V3()},
    depths:{value:null},relief:{value:null},shade:{value:null},frustum:{value:new T.Vector4()},
    eyeToSun:{value:mat4()},toLight:{value:new T.Vector4()},tint:{value:V3()}};
   const make=fragmentShader=>new T.RawShaderMaterial({uniforms,vertexShader:vertex,fragmentShader,
@@ -357,7 +353,7 @@ const campusLens=(()=>{
    if(quality===2&&night<.55&&visualOptions.shadows){
     const sun=uniforms.uSun.value;
     sunRay.copy(sun).transformDirection(camera.matrixWorldInverse);
-    if(sunRay.z<-.32&&sun.y<.69){
+    if(sunRay.z<-.01&&sun.y<.69){
      sunRay.applyMatrix4(camera.projectionMatrix);
      const fade=smooth((1.16-max(abs(sunRay.x),abs(sunRay.y)))*3.2);
      const dry=1.-uniforms.uWeather.value.y;
@@ -365,6 +361,9 @@ const campusLens=(()=>{
      edge.w=.183*fade*dry*dry*smooth((.69-sun.y)*2.21)*smooth((.55-night)*3.8)
     }
    }
+   const diffusion=.105+.216*night+.092*u.mood.value.y;
+   const shafts=max(0,edge.w-.001),total=diffusion+shafts;
+   u.bloomScale.value.set(total,shafts/total,total/diffusion);
    function pass(material,input,target,x,y){
     s.quad.material=material;u.source.value=input;u.stepUV.value.set(x,y);
     renderer.setRenderTarget(target);

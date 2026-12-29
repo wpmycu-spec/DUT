@@ -84,6 +84,33 @@ EXERCISE = r"""
  uniforms.uWeather.value.y=1;wall.position.z=-11;wall.scale.setScalar(4);
  const far=delta(image(false),image(),320,180);
  check(far.darkest<=1,'skyline halo '+JSON.stringify(far));
+ // Pan a low sun just past the edge of a shaded facade. Neither the
+ // stripe texture nor the light reaching the camera changes. Turning
+ // the shaft mask on must not switch local contrast across the frame.
+ box.visible=false;
+ wall.material=new T.ShaderMaterial({
+  vertexShader:'void main(){gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
+  fragmentShader:'void main(){float y=fract(gl_FragCoord.x/16.)>.5?.558:.361;gl_FragColor=vec4(vec3(y),1.);}'
+ });
+ shadow.image.data.fill(0);shadow.needsUpdate=true;
+ uniforms.uWeather.value.y=0;
+ function skim(x){
+  uniforms.uSun.value.set(x/camera.projectionMatrix.elements[0],.16,-1.).normalize();
+  return image()
+ }
+ let prior=skim(1.18),peak=0,jumps=0;
+ for(let step=1;step<=10;step++){
+  const frame=skim(1.18-.01*step);
+  let changed=0;
+  for(let i=0;i<frame.length;i+=4){
+   const d=abs(frame[i]-prior[i]);
+   peak=max(peak,d);changed+=d>1;
+  }
+  jumps=max(jumps,changed);prior=frame
+ }
+ check(!jumps,'lens boundary '+JSON.stringify({peak,jumps}));
+ wall.material.dispose();wall.material=material;box.visible=true;
+ uniforms.uWeather.value.y=1;uniforms.uSun.value.set(0,1,0);
  quality=1;image();check(renderer.info.memory.textures<firstTextures,'fine targets retained');
  quality=2;image();check(renderer.info.memory.textures===firstTextures,'tier switch leak');
  visualOptions.conserve=true;image();check(!campusLens.active,'economy lens');
@@ -95,7 +122,7 @@ EXERCISE = r"""
  gl.blitFramebuffer=()=>{attempts++;throw Error('unsupported format')};
  const fallback=image();gl.blitFramebuffer=original;image();
  check(attempts===1&&campusLens.active&&fallback.every((v,i)=>v===expected[i]),'colour fallback');
- return {samples:gl.getParameter(gl.SAMPLES),measured,rays,far};
+ return {samples:gl.getParameter(gl.SAMPLES),measured,rays,far,edge:{peak,jumps}};
 """
 
 
