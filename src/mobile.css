@@ -328,3 +328,5 @@ body.reduced #rotatePhone svg g{animation:none}
 #rotatePhone #turnScreen{margin:24px auto 6px;min-width:153px}
 #rotatePhone [data-act=offlineInstall]{color:#ffdda2;margin-top:12px;padding:0 14px}
 #rotatePhone small{display:block;margin-top:8vh;color:#afc4dc;font-size:12px;letter-spacing:.1em}
+
+#beforeTrip .trip-presets.with-phone{grid-template-columns:repeat(4,minmax(0,1fr))}
