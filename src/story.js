@@ -464,6 +464,7 @@ function paintEntry(){
  document.body.classList.toggle('reduced',p.still)
 }
 function toTitle(){
+ modulesUI.gate?.leave();
  scenicWalk.clear();
  fieldRun=null;dom('paceReport').hidden=true;
  toursUI.dismiss();saveProgress();modulesUI.events?.cancel?.('travel');resetActivity();hideChat();closePage();clearRoute();

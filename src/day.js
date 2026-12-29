@@ -501,9 +501,9 @@ const dayUI=(()=>{
  function hud(){
   if(!data)return;
   const r=active(),el=dom('dayGuide'),k=keyName('T');
-  const short=!r||data.compact;
+  const short=!r||data.compact,mail=gateUI.waiting();
   const helping=nearbyLetter(r);
-  const id=r?[k,r.selected,r.selected===0?floor(r.road):'',progress(r),r.plan[r.selected],+short,r.bookmark,r.chapter,+!!helping,indoor].join('.'):[k,!!data.run,data.days].join('.');
+  const id=r?[k,+mail,r.selected,r.selected===0?floor(r.road):'',progress(r),r.plan[r.selected],+short,r.bookmark,r.chapter,+!!helping,indoor].join('.'):[k,+mail,!!data.run,data.days].join('.');
   if(stamp===id)return;
   stamp=id;
   const s=r?.selected;
@@ -511,9 +511,9 @@ const dayUI=(()=>{
   const count=r?progress(r)+' / 6':'';
   el.className=r?'in-day':'';
   mobileHUD.task(r&&!short?[s,r.chapter,count,!!helping].join('/'):'');
-  const title='大工学生的一天　'+brief+(r?'　'+count:'');
+  const title=(mail?'小凌有新留言　':'')+'大工学生的一天　'+brief+(r?'　'+count:'');
   el.title=title+'　'+k;el.setAttribute('aria-label',title);
-  el.innerHTML=ico(r?icons[s]:'tasks',17)+'<span>'+(short&&r?'任务':brief)+'</span>'+
+  el.innerHTML=ico(mail?'mail':r?icons[s]:'tasks',17)+'<span>'+(short&&r?'任务':!r&&mail?'小凌留言':brief)+'</span>'+
    (r?'<b>'+count+'</b>':'')+'<kbd>'+k+'</kbd>';
  }
  // A small two-colour woodcut of the main entrance, drawn at booklet size.
@@ -625,10 +625,12 @@ const dayUI=(()=>{
   if(review>=0&&data.history[review])return journal(data.history[review],false,data.days-review);
   if(writing&&active()&&next(r)===5&&home())return journal(r,true);
   const intro=!r,paused=!!r?.paused;
-  const showGateFirst=(!r&&!data.days)||[1,2].includes(profile.extras.gate?.stage);
+  const showGateFirst=gateUI.waiting()||(!r&&!data.days&&!profile.extras.gate)||[1,2].includes(profile.extras.gate?.stage);
   const controls=btn(paused?'day-pause':'day-start',paused?'继续今天':data.days?'开启新的一天':'开始今天','play','gilded');
   const first=paused?banner(r,'歇一会儿，进度还在','暂停期间不记录任务。回来时从「'+titles[r.selected]+'」继续。',controls):
-   banner(null,'从早八到晚归','赶一节课，试一道菜，再去湖边吹吹风。夜里回到西山七舍，把这一天写进日记。',controls);
+   banner(null,'从早八到晚归',!data.days&&profile.extras.gate?.stage===3?
+    '小凌给你留了座。进教室答完第一道题，看看同桌递来的纸条。今晚回七舍，把今天写进日记。':
+    '赶一节课，试一道菜，再去湖边吹吹风。夜里回到西山七舍，把这一天写进日记。',controls);
   const n=r?progress(r):0;
   return sectionTop('校园任务　/　'+(data.days?'已写 '+data.days+' 篇日记':'凌水生活'),'大工学生的一天',
    r&&!paused?btn('day-pause','暂停','pause','hollow small'):data.days?btn('day-log','最近日记','book','hollow small',0):'')+

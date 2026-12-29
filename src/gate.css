@@ -27,3 +27,15 @@ body:has(#panel:not([hidden]) .sheet-gate) #messages .notice[data-field]{display
 }
 @media(max-height:500px){.gate-scene{grid-template-columns:2fr 3fr}}
 @media(max-width:450px){.gate-scene{grid-template-columns:1fr}}
+
+.gate-links{display:flex;flex-direction:column;gap:5px;flex:none}
+@media(max-height:410px) and (orientation:landscape){
+ #page.sheet-gate{padding-top:8px;padding-bottom:8px}
+ #page.sheet-gate .page-heading{margin-bottom:7px;min-height:32px}
+ #page.sheet-gate .page-heading small{display:none}
+ #page.sheet-gate h2{font-size:19px}
+ .gate-scene{padding:9px 11px;gap:12px}
+ .gate-scene section>small{display:none}
+ #page .gate-scene p{margin:0 0 5px}
+ .gate-scene .row{margin-top:6px}
+}

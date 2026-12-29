@@ -72,7 +72,8 @@ function cleanProgress(d){
  }
  const gate=d.extras?.gate;
  if(gate&&typeof gate==='object'&&!Array.isArray(gate)&&['cat','guard'].includes(gate.path)&&[1,2,3].includes(gate.stage)){
-  p.extras.gate={path:gate.path,stage:gate.stage}
+  p.extras.gate={path:gate.path,stage:gate.stage};
+  if(gate.stage===3&&[1,2].includes(gate.reply))p.extras.gate.reply=gate.reply
  }
  // HD 10 preserves extras.album across a rollback, even though that
  // version does not display the new composition challenges.

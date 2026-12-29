@@ -4,7 +4,6 @@ Run python -B tests/gate_story_browser.py from the project root.
 The private session build keeps the real UI, route planner and save handling.
 """
 import argparse
-import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
@@ -67,7 +66,7 @@ def play(page, path, touch, output):
               return r.width>0 && r.height>0 && r.left>=-1 && r.right<=innerWidth+1 &&
                 p.scrollWidth<=p.clientWidth+1 && [...p.querySelectorAll('button')].every(b=>{
                   const a=b.getBoundingClientRect();
-                  return !a.width || (a.left>=r.left-1 && a.right<=r.right+1 &&
+                  return !a.width || (a.left>=r.left-1 && a.right<=r.right+1 && a.bottom<=r.bottom+1 &&
                     b.scrollWidth<=b.clientWidth+1);
                 })
             })()""")
@@ -94,7 +93,6 @@ def play(page, path, touch, output):
     page.wait_for_function("sessionEval('route && !route.pending')", timeout=45000)
     check("route.outline.length>1 && !dom('objective').hidden")
     stage(1)
-    endpoint = js('route.outline.at(-1)')
 
     # A similar encounter elsewhere must not advance the story.
     if path == 'cat':
@@ -109,14 +107,38 @@ def play(page, path, touch, output):
     js('tickTest();updateHUD(true)')
     check("activeScene==='walk' && !panelKey")
     stage(1)
+    story()
+    action('gate-guide')
+    page.wait_for_function("sessionEval('route && !route.pending')", timeout=45000)
+    check("route.outline.length>1 && route.target.gateStory")
+    stage(1)
 
-    # Visit the actual end of the planned route. Check that the game offers
-    # the right encounter there, including secondary actions at a busy gate.
-    js('{const q=' + json.dumps(endpoint) + ';placeWalker(q.x,q.z,0,0,q.y);updateHUD(true);scanActivities()}')
+    # Follow the route on foot. Stop when the HUD declares arrival, so
+    # a marker that disappears beyond interaction range fails this test.
+    walk = js("""(()=>{
+        const plan=route, start=profile.walked;
+        try{
+          for(const goal of plan.outline.slice(1)){
+            releaseMotion();pressed.add('KeyW');
+            const distance=()=>hypot(goal.x-walker.x,goal.z-walker.z);
+            let limit=Math.ceil(distance()/.04)+60;
+            while(distance()>.009&&limit-->0&&route===plan){
+              walker.yaw=atan2(goal.x-walker.x,walker.z-goal.z);
+              travelSteps(min(.018,distance()/profile.pace));
+              routeUpdate()
+            }
+            if(route!==plan||distance()>.011)break;
+          }
+          updateHUD(true);
+          return [!route,profile.walked-start,walker.x,walker.z]
+        }finally{releaseMotion()}
+    })()""")
+    assert walk[0] and walk[1]>1, (path, walk)
+    print('Walked', round(walk[1], 1), 'm to', path, flush=True)
     choices = js('offers.map(o=>o.s)')
     names = ['团长'] if path == 'cat' else js("guards.filter(g=>g.gate==='west').map(g=>g.name)")
     index = next((i for i, text in enumerate(choices) if any(n in text for n in names)), None)
-    assert index is not None, (path, endpoint, choices)
+    assert index is not None, (path, walk, choices)
     stage(1)
     press('#hint' if index == 0 else f'#also [data-val="{index}"]')
     if path == 'cat':
@@ -152,7 +174,31 @@ def play(page, path, touch, output):
     phrase = '猫爪印' if path == 'cat' else '过道边的座位'
     assert phrase in page.locator('.day-letter').inner_text()
     capture('letter')
-    print('PASS', path, 'touch' if touch else 'desktop', 'arrival, route, resume, interaction and ending',
+    check("!gateUI.waiting()")
+    # A second visit offers a private note, without taking over the screen.
+    js("toTitle()")
+    press('#fastStart')
+    js('tickTest();updateHUD(true)')
+    check("activeScene==='walk'&&!mode&&!panelKey&&gateUI.waiting()")
+    check("dom('dayGuide').title.includes('小凌有新留言')")
+    press('#dayGuide')
+    action('gate-post')
+    phrase = '笔记本' if path == 'cat' else '小轮子'
+    assert phrase in page.locator('.gate-scene').inner_text()
+    capture('return')
+    action('day')
+    check("gateUI.waiting()&&!profile.extras.gate.reply")
+    action('gate-post')
+    action('gate-later' if touch else 'gate-yes')
+    capture('reply')
+    reply = 2 if touch else 1
+    check(f"!gateUI.waiting()&&cleanProgress(profile).extras.gate.reply==={reply}")
+    js("dispatch('gate-yes');dispatch('gate-later')")
+    check(f"JSON.parse(localStorage.getItem(SAVE_ID)).extras.gate.reply==={reply}")
+    press('.gate-scene [data-act=day]')
+    action('gate-post')
+    check("!document.querySelector('[data-act=gate-yes]')&&profile.extras.day.run.course===0")
+    print('PASS', path, 'touch' if touch else 'desktop', 'arrival, route, resume, interaction, classroom letter and return visit',
           flush=True)
 
 
