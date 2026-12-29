@@ -442,7 +442,7 @@ void main(){
   }
   p.xz+=vec2(1.,.48)*breeze*tip*(uSeason>2.5?.24:1.);
  }
- vP=p;gl_Position=projectionMatrix*viewMatrix*vec4(p,1.);
+ vP=p;gl_Position=campusClip(p);
 }`;
 const treeClip=`
 uniform sampler2D uLeaves;
@@ -596,7 +596,7 @@ function treeBoleMaterial(){
   vec2 seed=fract(origin.xz*vec2(3.592,5.071));
   float turns=max(1.,floor(sizes.x*2.33+.5));
   vBark=vec3(uv.x*turns+seed.x,h*mix(.731,.461,cedar)+seed.y,h);
-  gl_Position=projectionMatrix*viewMatrix*vec4(p,1.);
+  gl_Position=campusClip(p);
  }`,sharedGL+`
  uniform sampler2D uBark;
  varying vec3 vP,vN;
@@ -1459,7 +1459,7 @@ function driftingLeaves(){
     p.z+=.38*sin(1.22*uTime)*cos(position.x*17.-wind*5.1);
    }
    p=mod(p-anchor+vec3(18.5,9.5,18.5),vec3(37.,19.,37.))-vec3(18.5,9.5,18.5)+anchor;
-   gl_Position=projectionMatrix*viewMatrix*vec4(p,1.);float d=length(p-cameraPosition);
+   gl_Position=campusClip(p);float d=length(p-cameraPosition);
    nearBlur=1.-smoothstep(.58,2.65,d);
    lamp=0.;
    if((snow||rain)&&uLampTone[0].x>.0){

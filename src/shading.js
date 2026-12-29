@@ -144,12 +144,22 @@ const porchLights=(()=>{
  }
  return {update}
 })();
+// Subtract the eye before rotating into its basis. Multiplying projection
+// and view first loses the distinction between a pane and its backing when
+// the camera pans across the lake. Keep the projection as the last step
+// for both the player's view and the reflected view, including low detail.
+const worldVertex=`
+vec4 campusClip(vec3 point){
+ vec3 eye=mat3(viewMatrix)*(point-cameraPosition);
+ return projectionMatrix*vec4(eye,1.);
+}
+`;
 // The large campus shaders already return display colours. They have no
 // Three fog, lighting or output-transform chunks. Declare their inputs
 // explicitly so the screen and mirror can share one WebGL 2 program.
 // ShaderMaterial would compile the same code again on the first lake visit.
 function makeShader(vs,fs,opts={},layout=''){
- const base={vertexShader:vs,fragmentShader:fs,uniforms,side:T.DoubleSide,...opts};
+ const base={vertexShader:worldVertex+vs,fragmentShader:fs,uniforms,side:T.DoubleSide,...opts};
  if(!layout||!renderer.capabilities.isWebGL2||!T.RawShaderMaterial)return new T.ShaderMaterial(base);
  const instanced=layout==='instances'||layout==='traffic';
  const mat=new T.RawShaderMaterial({...base,glslVersion:T.GLSL3});
@@ -750,7 +760,7 @@ void main(){
  #endif
  vC=finish;vUV=uv;vN=normalize(mat3(modelMatrix)*norm);
  vP=(modelMatrix*p).xyz;
- gl_Position=projectionMatrix*viewMatrix*vec4(vP,1.);
+ gl_Position=campusClip(vP);
 }`;
 // Settling snow and airborne particles use the same roof outlines.
 const shelterGL=`
@@ -2086,7 +2096,7 @@ async function drawSigns(checkpoint){
  const tex=packedMask(data,size,height,8);
  const signMat=makeShader(`varying vec2 st;varying vec3 vP;varying vec4 ink,back;
   attribute vec4 inkColor,backColor;
-  void main(){ink=inkColor;back=backColor;st=uv;vP=position;gl_Position=projectionMatrix*viewMatrix*vec4(vP,1.);}`,sharedGL+`
+  void main(){ink=inkColor;back=backColor;st=uv;vP=position;gl_Position=campusClip(vP);}`,sharedGL+`
   varying vec2 st;varying vec3 vP;varying vec4 ink,back;
   uniform sampler2D atlas;
   uniform vec2 atlasStep;

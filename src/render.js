@@ -101,7 +101,7 @@ function buildWater(){
  }
  const shader=makeShader(`
   varying vec3 vP;
-  void main(){vP=position;gl_Position=projectionMatrix*viewMatrix*vec4(position,1.);}
+  void main(){vP=position;gl_Position=campusClip(position);}
  `,sharedGL+`
  varying vec3 vP;
  uniform sampler2D uMirrorMap,uLakeIce;
@@ -503,6 +503,26 @@ const mirrorWindow=(()=>{
  }
 })();
 const mirrorDirection=V3(),mirrorUp=V3();
+function aimMirror(eye,level){
+ const p=eye.position;
+ mirrorCam.copy(eye);mirrorCam.position.set(p.x,2*level-p.y,p.z);
+ const direction=eye.getWorldDirection(mirrorDirection);direction.y*=-1;
+ const up=mirrorUp.set(0,1,0).applyQuaternion(eye.quaternion);up.y*=-1;
+ mirrorCam.up.copy(up);mirrorCam.lookAt(direction.add(mirrorCam.position));mirrorCam.updateMatrixWorld();
+ // The reflected eye is under water. No point above the water clip can
+ // lie nearer than the vertical separation divided by the longest corner
+ // ray. Use that empty space for more depth precision across the lake.
+ // Preserve the exact lateral projection, including an off-centre lens.
+ const m=mirrorCam.projectionMatrix.elements;
+ const length=hypot(1,(1+abs(m[8]))/m[0],(1+abs(m[9]))/m[5]);
+ const near=min(4,(p.y-level-.06)/length);
+ if(near>mirrorCam.near){
+  const far=mirrorCam.far;
+  mirrorCam.near=near;
+  m[10]=-(far+near)/(far-near);m[14]=-2*far*near/(far-near);
+  mirrorCam.projectionMatrixInverse.copy(mirrorCam.projectionMatrix).invert()
+ }
+}
 function updateReflections(force=false){
  const p=camera.position,water=mirrorTarget(camera);
  lowWaterline.update(p);
@@ -518,10 +538,7 @@ function updateReflections(force=false){
  mirrorTime=elapsed;reflectionLevel=level;
  if(!mirrorBuffer)mirrorBuffer=new T.WebGLRenderTarget(mw,mh,{colorSpace:T.SRGBColorSpace});
  else if(mirrorBuffer.width!==mw)mirrorBuffer.setSize(mw,mh);
- mirrorCam.copy(camera);mirrorCam.position.set(p.x,2*level-p.y,p.z);
- const direction=camera.getWorldDirection(mirrorDirection);direction.y*=-1;
- const up=mirrorUp.set(0,1,0).applyQuaternion(camera.quaternion);up.y*=-1;
- mirrorCam.up.copy(up);mirrorCam.lookAt(direction.add(mirrorCam.position));mirrorCam.updateMatrixWorld();
+ aimMirror(camera,level);
  uniforms.uMirrorMatrix.value.multiplyMatrices(mirrorCam.projectionMatrix,mirrorCam.matrixWorldInverse);
  const scope=mirrorWindow(mirrorBuffer,mirrorCam.projectionMatrix,uniforms.uMirrorMatrix.value,level,ponds);
  streams.visible=false;setU('uReflection',1);setU('uClip',level-.04);

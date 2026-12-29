@@ -415,7 +415,7 @@ function labSnowSketch(){
 function makeGroundMaterial(winter){
  return makeShader(`
  varying vec3 vP,vN;
- void main(){vN=normal;vP=position;gl_Position=projectionMatrix*viewMatrix*vec4(position,1.);}
+ void main(){vN=normal;vP=position;gl_Position=campusClip(position);}
  `,sharedGL+shelterGL+snowPathGL+lawnGL+`
  varying vec3 vP,vN;
  uniform sampler2D uSurface,uBlade,uLocalPlan;
@@ -1258,7 +1258,7 @@ function hillsGrid(){
 function buildHills(){
  const {pos,idx}=hillsGrid(),g=flatGeom(pos,null,null,null,idx);g.computeVertexNormals();
  const mat=makeShader(`varying vec3 vP,vN;
- void main(){vP=position;vN=normal;gl_Position=projectionMatrix*viewMatrix*vec4(position,1.);}`,sharedGL+`
+ void main(){vP=position;vN=normal;gl_Position=campusClip(position);}`,sharedGL+`
  varying vec3 vP,vN;
  void main(){
   if(uReflection>.5&&vP.y<uClip)discard;
@@ -1561,7 +1561,7 @@ function createMeadow(){
   vec3 straw=mix(vec3(.523,.416,.306),vec3(.758,.677,.542),seed);
   bladeTint=vec4((winter?straw:turfTint(soil,f,f2,tuft,mown))*strength,contact);
   groundNormal=normalize(vec3(-axis.x*axis.y,dot(axis.xz,axis.xz),-axis.z*axis.y));
-  worldPos=p;gl_Position=projectionMatrix*viewMatrix*vec4(p,1.);
+  worldPos=p;gl_Position=campusClip(p);
  }`,sharedGL+`
  uniform sampler2D uMeadow;
  varying vec2 coord;

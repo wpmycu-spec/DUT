@@ -146,7 +146,7 @@ const hedgeTips=(()=>{
      vec3 outward=normalize(root/(sizeSeed.xyz*sizeSeed.xyz));
      vN=turnHedge(normalize(n*.71+outward*.891),origin.w);
      vC=coat*(.759+.463*uv.y+.278*uv.x)+uv.x*vec3(.056,.067,.015);
-     gl_Position=projectionMatrix*viewMatrix*vec4(vP,1.);
+     gl_Position=campusClip(vP);
     }`,sharedGL+`
     varying vec3 vP,vC,vN;
     void main(){
