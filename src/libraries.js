@@ -1764,9 +1764,31 @@ function* libraryCourts(B) {
       squad.add(mesh);
       return mesh;
     }
-    const taper=batch(new T.CylinderGeometry(.5,.42,1,12),24);
-    const oval=batch(new T.SphereGeometry(.5,10,7),28);
-    const bar=batch(new T.BoxGeometry(),30);
+    // Align the flats on the sleeves, bands and boot soles.
+    const flat=1/cos(PI/8);
+    const taper=batch(new T.CylinderGeometry(.5,.47,1,8,1,false,PI/8).scale(flat,1,flat),22);
+    const oval=batch(new T.SphereGeometry(.5,10,7),20);
+    const bar=batch(new T.BoxGeometry(),39);
+    // A broad crown and a tapered end give the wool, gloves and leather
+    // a single rounded section. Scale it along the local Y axis of a limb.
+    const section=[],faces=[];
+    for(const [y,r] of [[-.5,.298],[-.45,.352],[.026,.436],[.294,.5],[.428,.457],[.5,.258]]){
+      const k=section.length/3;
+      for(let i=0;i<8;i++){
+        const a=TAU*(i+.5)/8;
+        section.push(r*flat*sin(a),y,r*flat*cos(a));
+        if(k){
+          const p=k-8+i,q=k-8+(i+1)%8;
+          faces.push(p,q,p+8,q,q+8,p+8);
+        }
+      }
+    }
+    const last=section.length/3-8;
+    for(let i=1;i<7;i++)faces.push(0,i+1,i,last,last+i,last+i+1);
+    const cut=new T.BufferGeometry();
+    cut.setAttribute('position',new T.Float32BufferAttribute(section,3));
+    cut.setIndex(faces);cut.computeVertexNormals();
+    const fitted=batch(cut,18);
     const disk=new T.CircleGeometry(.5,16).rotateX(-PI/2);
     const fade=new Float32Array(4*disk.attributes.position.count);
     fade[3]=.55;
@@ -1775,49 +1797,72 @@ function* libraryCourts(B) {
     const body=mat4(),head=mat4(),local=mat4(),matrix=mat4(),angles=new T.Euler(),scale=V3(),color=new T.Color();
     const green=0x334838,trim=0x172c2a,red=0xcd2425,gold=0xffcc58,black=0x121a23,white=0xfffcf2;
     const skinTones=[0xf1b990,0xe5a879,0xf4bf99,0xdba27a,0xecaf88];
-    let painted=false;
+    const cuts=[[],[]];
+    let painted=false,record;
     function part(mesh,frame,c,x,y,z,w,h,d,pitch=0,roll=0,yaw=0) {
       if(pitch||roll||yaw)local.makeRotationFromEuler(angles.set(pitch,yaw,roll)).scale(scale.set(w,h,d));
       else local.makeScale(w,h,d);
       local.setPosition(x,y,z);
+      if(record)record.push({mesh,frame,offset:local.clone()});
       if(!painted&&mesh!==shadow)mesh.setColorAt(mesh.count,color.setHex(c));
       mesh.setMatrixAt(mesh.count++,matrix.multiplyMatrices(frame,local));
     }
-    function link(c,x,y,z,u,v,w,width,overlap=0){
+    // Rounded ends overlap at a joint. The sewn bands follow the same
+    // axis and terminate exactly at the two specified points.
+    function link(c,x,y,z,u,v,w,width,overlap=0,depth=width){
       const dx=x-u,dy=y-v,dz=z-w;
-      part(taper,body,c,(x+u)/2,(y+v)/2,(z+w)/2,width,hypot(dx,dy,dz)+overlap,width,
+      part(overlap?fitted:taper,body,c,(x+u)/2,(y+v)/2,(z+w)/2,width,hypot(dx,dy,dz)+overlap,depth,
         atan2(dz,dy),-atan2(dx,hypot(dy,dz)));
     }
+    // Fit both faces of the white cross-belt over the chest and shoulder.
+    // Cache each tangent in coat space so the two sides always meet.
+    const strap=[];
+    for(const s of both){
+      const path=[[-.115,.132,.104],[-.04,.247,.127],[.049,.373,.134],
+        [.104,.451,.126],[.136,.499,.098],[.147,.523,0]];
+      for(let j=1;j<path.length;j++){
+        const [x,y,z]=path[j-1],[u,v,w]=path[j];
+        const dx=u-x,dy=v-y,dz=(w-z)*s;
+        strap.push([(x+u)/2,(y+v)/2,.002+(z+w)*s/2,.039,hypot(dx,dy,dz)+.004,.011,
+          atan2(dz,dy),-atan2(dx,hypot(dy,dz))]);
+      }
+    }
     function tunic(skin,lift,woman) {
-      // Both cuts have the same high collar, belt, braid and insignia.
-      if(woman)part(taper,body,green,0,0,0,.419,.242,.273,PI);
-      else part(taper,body,green,0,.018,0,.387,.206,.262,PI);
-      part(taper,body,green,0,.299,0,.422,.392,.265);
-      part(oval,body,green,0,.48,0,.441,.122,.266);
-      part(taper,body,trim,0,.536,0,.212,.08,.186);
-      part(taper,body,skin,0,.591,0,.136,.088,.13);
-      part(taper,body,white,0,.121,0,.387,.067,.255);
-      part(bar,body,gold,0,.12,.126,.087,.055,.019);
-      part(bar,body,red,0,.12,.137,.036,.032,.006);
-      for(let j=0;j<4;j++)part(oval,body,gold,0,.198+.079*j,.12+j*.004,.02,.02,.012);
-      for(const s of both){
-        // The white leather strap wraps from belt to shoulder on both sides.
-        part(bar,body,white,-.08,.189,.109*s,.043,.185,.016,.312*s,-.608);
-        part(bar,body,white,.02,.327,.131*s,.043,.179,.016,0,-.628);
-        part(bar,body,white,.112,.455,.108*s,.043,.16,.016,-.37*s,-.593);
-        part(bar,body,gold,s*.167,.513,0,.156,.023,.078,0,-s*.18);
-        part(bar,body,red,s*.056,.53,.084,.066,.038,.022,0,s*.29);
-        part(bar,body,gold,s*.056,.53,.096,.038,.01,.005,0,s*.29);
-        part(bar,body,trim,s*.092,.343,.119,.103,.029,.018);
-      }
-      part(bar,body,gold,.091,.393,.122,.079,.022,.017);
-      part(bar,body,red,.091,.393,.132,.041,.017,.004);
-      // Braided cords loop down from the right shoulder.
-      for(let j=0;j<5;j++){
-        const a=(j-2)*.57;
-        part(bar,body,gold,-.126+.089*sin(a),.466-.116*cos(a),.127-.047*max(0,-sin(a)),.069,.014,.022,0,a);
-      }
       head.makeRotationX(-.24*lift).setPosition(0,.709,.018).premultiply(body);
+      // Store the rigid fittings once per cut. Reuse the same local
+      // matrices when the wearer moves, including the tilt of the head.
+      const parts=cuts[woman?1:0];
+      if(painted){
+        for(const {mesh,frame,offset} of parts)mesh.setMatrixAt(mesh.count++,matrix.multiplyMatrices(frame,offset));
+        return;
+      }
+      record=parts.length?null:parts;
+      // Turn the coat over the hips and carry the diagonal Sam Browne
+      // belt around the chest. The two halves share the same waistline.
+      const waist=woman?.346:.352,hem=woman?.381:.364;
+      part(taper,body,green,0,woman?-.002:.009,.011,hem,woman?.202:.171,.292,PI);
+      part(fitted,body,green,0,.305,.002,woman?.39:.406,.46,.258);
+      part(taper,body,trim,0,.534,0,.195,.073,.173);
+      part(taper,body,skin,0,.591,0,.136,.088,.13);
+      part(taper,body,white,0,.12,.007,waist,.053,.268,PI);
+      part(bar,body,gold,0,.119,.139,.074,.05,.014);
+      part(bar,body,red,0,.119,.148,.03,.028,.005);
+      for(let j=0;j<4;j++)part(taper,body,gold,0,.195+.08*j,.108+j*.009,.018,.009,.018,PI/2);
+      for(const strip of strap)part(bar,body,white,...strip);
+      for(const s of both){
+        part(bar,body,gold,s*.154,.517,0,.136,.018,.067,0,-s*.178);
+        part(bar,body,red,s*.052,.532,.084,.063,.036,.019,0,s*.29);
+        part(bar,body,gold,s*.052,.532,.095,.036,.009,.004,0,s*.29);
+        part(bar,body,trim,s*.092,.34,.11,.088,.023,.014,0,0,s*.394);
+        part(bar,body,gold,s*.092,.336,.12,.012,.012,.007,0,0,s*.394);
+      }
+      part(bar,body,gold,.116,.386,.108,.068,.022,.012,0,0,.435);
+      part(bar,body,red,.116,.386,.115,.033,.016,.006,0,0,.435);
+      // The cord follows the rounded front of the right shoulder.
+      for(let j=0;j<9;j++){
+        const a=(j-4)*.331;
+        part(bar,body,gold,-.115+.073*sin(a),.472-.104*cos(a),.141-.069*max(0,-sin(a)),.035,.009,.012,0,a,-.494*max(0,-sin(a)));
+      }
       // Tip the long axis forward at the chin, clear of the high collar.
       part(oval,head,skin,0,0,.007,.221,.282,.2,-.435);
       if(woman){
@@ -1845,33 +1890,42 @@ function* libraryCourts(B) {
         part(oval,head,black,0,.066,.019,.351,.046,.352,.087);
         part(oval,head,green,0,.077,.018,.337,.048,.339,.087);
       }else{
-        part(taper,head,green,0,.153,.01,.313,.087,.313,-.113);
+        part(taper,head,green,0,.162,-.006,.291,.083,.299,-.113);
         part(oval,head,black,0,.055,.106,.229,.028,.186,.157);
       }
-      part(taper,head,gold,0,.08,0,.269,.014,.274);
-      part(oval,head,gold,0,.126,.144,.062,.06,.018);
-      part(oval,head,red,0,.126,.153,.036,.039,.009);
+      part(taper,head,gold,0,.08,0,.268,.014,.278);
+      part(oval,head,gold,0,.127,.149,.062,.06,.018);
+      part(oval,head,red,0,.127,.158,.036,.039,.009);
+      record=null;
     }
+    const glove=mat4();
     function arm(s,swing,gesture,handler,pull,carry){
       const g=carry>0?1:handler||s<0?gesture:0;
       // The returning glove clears the rope while the other hand grips.
       const release=max(0,-s*sin(pull));
-      const x=s*mix(.241,handler?mix(.017+.081*release,.133,carry):.171,g);
-      const y=mix(.47-.62*cos(swing),handler?mix(.424+.231*s*cos(pull),.372,carry):.772,g);
+      const x=s*mix(.227,handler?mix(.017+.081*release,.133,carry):.159,g);
+      const y=mix(.47-.62*cos(swing),handler?mix(.424+.231*s*cos(pull),.372,carry):.794,g);
       const z=mix(.021+.62*sin(swing),handler?mix(.44-.075*release,.318,carry):.141,g)+.262*sin(PI*g);
-      const dx=x-s*.215,dy=y-.47,d2=dx*dx+dy*dy+z*z;
-      // Bend the elbow outwards for the salute and down for the pull.
-      const ax=s*(.087+g-.73*carry),ay=handler?-g:0,az=-1+g;
-      const dot=(ax*dx+ay*dy+az*z)/d2;
-      const bx=ax-dot*dx,by=ay-dot*dy,bz=az-dot*z;
-      const bend=sqrt(max(0,.314**2-d2*.25))/max(.001,hypot(bx,by,bz));
-      const ex=s*.215+.5*dx+bend*bx,ey=.47+.5*dy+bend*by,ez=.5*z+bend*bz;
-      part(oval,body,green,s*.215,.47,0,.14,.127,.153);
-      link(green,s*.215,.47,0,ex,ey,ez,.144,.048);
-      link(green,ex,ey,ez,x,y,z,.126,.031);
-      link(red,mix(.215*s,ex,.23),mix(.47,ey,.23),.23*ez,mix(.215*s,ex,.42),mix(.47,ey,.42),.42*ez,.15);
-      link(gold,mix(x,ex,.33),mix(y,ey,.33),mix(z,ez,.33),mix(x,ex,.24),mix(y,ey,.24),mix(z,ez,.24),.124);
-      part(oval,body,white,x,y,z,.079,handler?.135:.171,.083,mix(-swing,PI/2,carry),handler?0:-1.054*g);
+      // Solve for the wrist, leaving the fingertips free to meet the
+      // brim. During the handover keep the palm centred on the halyard.
+      const pitch=handler?mix(-swing,-1.384,g):-swing,roll=handler?0:1.356*g;
+      const grip=handler?.052:.064;
+      const u=x-grip*sin(roll),v=y+grip*cos(pitch)*cos(roll),w=z+grip*sin(pitch)*cos(roll);
+      const shoulder=s*.19,dx=u-shoulder,dy=v-.466,d2=dx*dx+dy*dy+w*w;
+      const ax=s*(.088+g-.73*carry),ay=handler?-g:0,az=-1+g;
+      const dot=(ax*dx+ay*dy+az*w)/d2;
+      const bx=ax-dot*dx,by=ay-dot*dy,bz=az-dot*w;
+      const t=.5+(.296**2-.275**2)/(2*d2);
+      const bend=sqrt(max(0,.296**2-d2*t*t))/max(.001,hypot(bx,by,bz));
+      const ex=shoulder+t*dx+bend*bx,ey=.466+t*dy+bend*by,ez=t*w+bend*bz;
+      link(green,shoulder,.466,0,ex,ey,ez,.13,.092,.146);
+      link(green,ex,ey,ez,u,v,w,.109,.038,.121);
+      link(red,mix(shoulder,ex,.233),mix(.466,ey,.233),.233*ez,mix(shoulder,ex,.394),mix(.466,ey,.394),.394*ez,.135,0,.153);
+      link(gold,mix(u,ex,.244),mix(v,ey,.244),mix(w,ez,.244),mix(u,ex,.166),mix(v,ey,.166),mix(w,ez,.166),.098,0,.109);
+      link(green,mix(u,ex,.169),mix(v,ey,.169),mix(w,ez,.169),u,v,w,.096,0,.107);
+      glove.makeRotationFromEuler(angles.set(pitch,0,roll)).setPosition(x,y,z).premultiply(body);
+      part(fitted,glove,white,0,0,0,.06,handler?.129:.15,.085);
+      part(taper,glove,white,-s*.017,.013,.033,.028,.061,.03,-.32,s*.22);
     }
     const stepHeight=z=>.309*smooth((1.59-z)/.47);
     function leg(s,stride,weight,hip,handler,z,dir) {
@@ -1882,11 +1936,17 @@ function* libraryCourts(B) {
       const ay=.091-hip+.219*weight*sin(PI*u)+(handler?stepHeight(z+dir*az)-stepHeight(z):0);
       const bend=sqrt(max(0,.416**2/(ay*ay+az*az)-.25));
       const ky=.5*ay+bend*az,kz=.5*az-bend*ay,x=s*.089;
-      link(trim,x,0,0,x,ky,kz,.181,.073);
-      link(trim,x,ky,kz,x,ay,az,.151,.056);
-      link(black,x,mix(ay,ky,.69),mix(az,kz,.69),x,ay,az,.156,.058);
-      part(oval,body,black,x,ay-.023,az+.046,.149,.121,.271);
-      part(bar,body,0x0c1119,x,ay-.074,az+.044,.134,.034,.259);
+      link(trim,x,-.044,0,x,ky,kz,.159,.065,.171);
+      link(trim,x,ky,kz,x,ay,az,.129,.063,.142);
+      const top=mix(ay,ky,.729),back=mix(az,kz,.729);
+      link(black,x,top,back,x,ay,az,.137,.069,.148);
+      link(0x253142,x,top,back,x,mix(ay,ky,.681),mix(az,kz,.681),.137,0,.149);
+      // The sole rests on the existing planted point. Extend the toe
+      // ahead of the heel and lift it slightly at the end of the step.
+      const pitch=-.159*weight*sin(PI*u);
+      part(fitted,body,0x1d2836,x,ay-.026,az+.042,.125,.264,.087,PI/2+pitch);
+      part(fitted,body,0x0c1119,x,ay-.071,az+.043,.131,.273,.04,PI/2+pitch);
+      part(bar,body,0x0c1119,x,ay-.077,az-.038,.096,.028,.088,pitch);
     }
     return ({phase,progress,elapsed,lowering,carry})=>{
       squad.visible=phase!=='hidden';

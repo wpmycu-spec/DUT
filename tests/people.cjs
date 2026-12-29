@@ -341,6 +341,7 @@ function gestures(){
     }
     a.update([],t,dt);p.look=height<<10;
     pose('idle');
+    const stance=[bone('鞋-1'),bone('鞋1')].map(b=>b.position.clone());
     let last=bone('手1').position.clone(),low=Infinity,high=-Infinity;
     for(let i=0;i<2*hz;i++){
       pose(i<1.5*hz?'wave':'idle');
@@ -371,7 +372,8 @@ function gestures(){
     assert(lean>.21&&body.rotation.x<.1&&body.position.y<.53,'missing seated weight shift');
     p.activity='';
     for(let i=0;i<hz*.5;i++)pose('idle');
-    assert(Math.abs(bone('鞋1').position.z-.024)<.001&&body.position.y>.59);
+    assert(body.position.y>.59);
+    for(const [i,u] of [-1,1].entries())assert(bone('鞋'+u).position.distanceTo(stance[i])<.001);
 
     pose('bike');
     const crank=bone('曲柄'),tyre=bone('前轮');
