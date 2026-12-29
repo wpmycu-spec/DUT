@@ -318,13 +318,25 @@ function bindCampusEvents(){
   if(firstFrame.busy||metrics.exposing)return;
   if(metrics.turnPhone||dom('installGuide').open||dom('starCard').open||dom('beforeTrip').open||dom('letterReview')?.open||dom('walkZoom')?.open)return;
   if(e.isComposing||e.altKey||e.metaKey||e.keyCode===229)return;
+  if(e.code==='Tab'&&e.ctrlKey)return;
+  // Only the scene and the settings panel itself own the shortcut.
+  // Shift+Tab enters the controls, where Tab keeps its usual focus order.
+  if(e.code==='Tab'&&!e.shiftKey&&!captureKey&&activeScene==='walk'&&
+     !creator&&!mode&&!nowChatting&&!mobileHUD.expanded&&(!panelKey||panelKey==='settings')&&
+     (e.target===document.body||e.target===screenCanvas||e.target===dom('book'))){
+   e.preventDefault();
+   if(e.repeat)return;
+   if(panelKey)closePage({resumeLook:true});
+   else openPage('settings');
+   return
+  }
   if(handleBinding(e)){e.preventDefault();return}
   const k=activeScene==='walk'&&!mode&&!creator&&!nowChatting?mappedCode(e.code):e.code;
   if(k==='Tab'&&(creator||panelKey||nowChatting)){
    const stage=creator?'atelier':nowChatting?'chatBox':'book';
    const all=[...dom(stage).querySelectorAll('button:not([disabled]), input, a, select, textarea')].filter(a=>a.offsetWidth&&a.offsetHeight);
    if(!all.length)return;
-   if((creator&&!dom(stage).contains(e.target))||
+   if(!dom(stage).contains(e.target)||
       (e.shiftKey&&(e.target===all[0]||e.target===dom(stage)))||(!e.shiftKey&&e.target===all.at(-1))){
     e.preventDefault();all[e.shiftKey?all.length-1:0].focus()
    }

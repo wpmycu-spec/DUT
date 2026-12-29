@@ -180,7 +180,15 @@ const mobileHUD=(()=>{
    if(document.hidden)close();
    else{fit();wake()}
   });
+  const fullMode=matchMedia('(display-mode: fullscreen)'),hint=dom('fullscreenHint');
+  let hintTimer;
   function refreshFullscreen(){
+   clearTimeout(hintTimer);
+   hint.hidden=touched||activeScene!=='walk'||!(full()||fullMode.matches);
+   if(!hint.hidden){
+    hint.textContent=walkHelp(profile.dynamicLook?'Tab 开关设置　｜　L 释放鼠标':'Tab 开关设置');
+    hintTimer=setTimeout(()=>hint.hidden=true,4200)
+   }
    if(panelKey==='settings'){
     const key=dom('page').querySelector('[data-act=fullscreen]');
     if(key)key.innerHTML=ico(full()?'exitFull':'full',18)+(full()?'退出全屏':'全屏')
@@ -188,6 +196,7 @@ const mobileHUD=(()=>{
    fit()
   }
   for(const name of ['fullscreenchange','webkitfullscreenchange'])document.addEventListener(name,refreshFullscreen);
+  fullMode.addEventListener?.('change',refreshFullscreen);
   fit()
  }
  return {close,toggle,task,sync,bind,fullButton,fullscreen,wake,viewportChanged,get expanded(){return !!menu}}

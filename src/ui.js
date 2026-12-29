@@ -1,6 +1,6 @@
 // Pointer, key and touch controls all drive the same actions. Keep the campus
 // free of floating objectives until the player asks for a walk.
-let panelKey='',previousFocus=null,landmarkTimer=0,guideTimer=0,overlayStamp='',hudRefresh=0,miniRefresh=0;
+let panelKey='',previousFocus=null,resumeSettingsLook=false,landmarkTimer=0,guideTimer=0,overlayStamp='',hudRefresh=0,miniRefresh=0;
 let audioUp=false,voiceNow=null,concert=null,inConcert=false;
 const soundscape=createAmbience();
 const panelSections=[
@@ -104,13 +104,13 @@ const arrivalHints=(()=>{
 function guideBrief(k,always=false){
  if(!profile.showTips||displayOff||!dom('walkNote').hidden||!always&&profile.tipRead.includes(k))return;
  const hints={
- welcome:touched?'推摇杆移动，滑动看四周。':profile.dynamicLook?'WASD 走路，点击画面环顾\nEsc 释放鼠标\nM 地图与导览　T 校园任务':'WASD 走路，拖动鼠标环顾\nM 地图与导览　T 校园任务',
+ welcome:touched?'推摇杆移动，滑动看四周。':profile.dynamicLook?'WASD 走路，点击画面环顾\nTab 设置　L 释放鼠标\nM 地图与导览　T 校园任务':'WASD 走路，拖动鼠标环顾\nTab 设置　M 地图　T 校园任务',
  fly:touched&&!flightSprintNote(walker)?'点 ↑ 起飞，长按继续升高。按 ↓ 下降，在动作菜单里落地。':'空格上升，C 下降，再按 F 落地。',
  bike:touched?'摇杆转向，长按刹车。在动作菜单里下车。':'按 W 蹬车，A D 转向。下坡前按住空格刹车，按 B 下车。',
  room:touched?'靠近感兴趣的地方，点屏幕下方的提示。':'按 E 互动，靠近门口可以出门。也可以按 R 直接回到室外。',
- minimal:touched?'轻点右上角眼睛图标恢复界面。':'按 H 恢复界面，Esc 可以释放鼠标。',
- fps:'鼠标已接管视角，按 Esc 释放。按 M 打开地图，按 T 领校园任务。',
- fallback:'浏览器未允许锁定。鼠标仍能转动视角，按 Esc 停止跟随。'
+ minimal:touched?'轻点右上角眼睛图标恢复界面。':'按 H 恢复界面，按 Tab 打开设置。',
+ fps:'移动鼠标环顾四周。\nTab 打开设置　L 释放鼠标',
+ fallback:'浏览器未允许锁定，鼠标仍能转动视角。\nTab 打开设置　L 停止跟随'
  };
  const t=dom('tutorial');if(!hints[k])return;
  if(k!=='welcome')arrivalHints.hide();
@@ -220,6 +220,8 @@ function openPage(key,opts={}){
  toursUI.dismiss();
  cancelCapture();modulesUI[panelKey]?.unmount?.(key);
  const p=dom('page'),wrapper=dom('panel'),sy=opts.keep?p.scrollTop:0;
+ // Settings redraws (e.g. switching tabs) must preserve the original mouse state.
+ if(key!==panelKey)resumeSettingsLook=!panelKey&&key==='settings'&&freeMouse.active();
  const oldKey=panelKey;panelKey=key;freeMouse.release();hideChat();releaseMotion();
  dom('tutorial').hidden=true;dom('landmark').hidden=true;dom('chatLine').hidden=true;dom('overhead').replaceChildren();
  if(oldKey!==key)soundCue('page');
@@ -245,7 +247,7 @@ function openPage(key,opts={}){
  }
  tickSounds()
 }
-function closePage(){
+function closePage({resumeLook=false}={}){
  if(!panelKey)return;
  cancelCapture();const old=panelKey;panelKey='';
  modulesUI[old]?.unmount?.();if(old==='map')mapState.pointer=null;
@@ -253,7 +255,9 @@ function closePage(){
  dom('panel').hidden=true;dom('page').replaceChildren();releaseMotion();
  if(previousFocus?.isConnected&&previousFocus!==document.body)previousFocus.focus({preventScroll:true});
  previousFocus=null;
- if(!mode&&activeScene==='walk')updateHUD(true)
+ if(!mode&&activeScene==='walk')updateHUD(true);
+ if(resumeLook&&resumeSettingsLook)freeMouse.acquire();
+ resumeSettingsLook=false
 }
 function setImmersive(on){
  displayOff=!!on;profile.immersive=displayOff;saveProgress();

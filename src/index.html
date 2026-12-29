@@ -35,7 +35,7 @@
    <div id="utilityActions"></div>
    <button id="hudStar" class="github-star" data-act="starProject" data-icon="star" title="在 GitHub 收藏云游大工" aria-label="在 GitHub 收藏云游大工" aria-haspopup="dialog" aria-controls="starCard"></button>
    <button data-act="weather" id="weather" aria-haspopup="dialog" aria-controls="panel"></button>
-   <button id="settings" data-act="settings" class="compact circle-icon" aria-label="设置" title="设置" aria-haspopup="dialog" aria-controls="panel" data-icon="setting"></button>
+   <button id="settings" data-act="settings" class="compact circle-icon" aria-label="设置" title="设置 Tab" aria-keyshortcuts="Tab" aria-haspopup="dialog" aria-controls="panel" data-icon="setting"></button>
    <button id="toggleHudHeader" data-act="toggleHudHeader" class="compact circle-icon" aria-label="展开顶部工具栏" title="展开顶部工具栏" aria-expanded="false" aria-controls="here utilityActions" data-icon="menu"></button>
   </nav>
  </header>
@@ -228,6 +228,7 @@
  <section id="book" tabindex="-1"><nav id="tabs"></nav><main id="page"></main><button class="cross" data-act="close" title="关闭 Esc" aria-label="关闭窗口" data-icon="x"></button></section>
 </div>
 <div id="messages" aria-live="polite"></div>
+<div id="fullscreenHint" class="notice" role="status" hidden></div>
 <section id="preparing" hidden aria-label="正在进入校园" role="status">
  <img id="gpuView" alt="">
  <div><span class="campus-promise">永远不会毕业的大工</span><strong id="gpuStage"></strong><output id="gpuPercent"></output><i><b id="gpuBar"></b></i></div>
