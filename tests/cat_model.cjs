@@ -49,12 +49,31 @@ function verify(mesh,near){
   }
   assert(uses.every(x=>x>=2),'unused vertex or detached triangular hair');
 }
+// Looking at the pet from the default portrait camera, an animated lid,
+// tongue or paw can be correctly scaled but still buried under the fur.
+function inView(m,name,x,y,z){
+  const eye=m.parent.position.clone();
+  eye.x+=.045;eye.y=.393;eye.z+=1.23;
+  const target=m.skeleton.getBoneByName(name).localToWorld(new T.Vector3(x,y,z));
+  const [hit]=new T.Raycaster(eye,target.sub(eye).normalize()).intersectObject(m,false);
+  assert(hit,'missing portrait landmark '+name);
+  const id=m.geometry.attributes.skinIndex.getX(hit.face.a);
+  assert.equal(m.skeleton.bones[id].name,name,'occluded portrait landmark '+name);
+}
 const coats=new Set(),near=[],far=[];
 for(let i=0;i<spots.length;i++){
   cats.focus(-1);
   const distant=frame(i,10,1);
   far.push(distant.geometry);
   verify(distant,false);
+  // The hysteresis band should reuse both templates, even if the
+  // viewer reverses direction just after crossing the boundary.
+  const close=frame(i,6.7,1).geometry;
+  for(const [z,expected] of [[7.4,close],[7.7,far[i]],[7.1,far[i]],[6.7,close]]){
+    const again=frame(i,z,1);
+    assert(again===distant,'swapped cat mesh at '+z);
+    assert(again.geometry===expected,'unstable cat detail at '+z);
+  }
   cats.focus(i);
   const m=frame(i,1.2,1.1);
   near.push(m.geometry);
@@ -62,12 +81,17 @@ for(let i=0;i<spots.length;i++){
   const colors=m.geometry.attributes.color.array;
   coats.add(colors.reduce((sum,x)=>sum+x,0));
   const bone=name=>m.skeleton.getBoneByName(name);
+  for(const side of [-1,1])inView(m,'eye'+side,0,0,.009);
   for(let k=1;k<=14;k++)frame(i,1.2,1.1+.1*k,.1);
   assert(Math.max(bone('paw11').position.y,bone('paw-11').position.y)>.16);
+  const raised=bone('paw11').position.y>.16?'paw11':'paw-11';
+  inView(m,raised,0,-.0215,-.002);
   cats.pet(i);
   for(let k=1;k<=6;k++)frame(i,1.2,2.5+.1*k,.1);
   assert(bone('eye1').scale.y<.01&&bone('blink1').scale.y>.99);
   assert(bone('tongue').scale.y>.1);
+  for(const side of [-1,1])inView(m,'blink'+side,0,.008,.008);
+  inView(m,'tongue',0,-.005,.008);
 }
 assert.equal(coats.size,8);
 assert.equal(new Set(near).size,8);
@@ -106,4 +130,26 @@ for(let k=0;k<48;k++){
   }
 }
 assert(cats.loc(0)[1]>.4);
+// With one stair between the front and back paws, keep the pads level
+// on their own treads and the curled tail clear of the next riser.
+const stairs=new T.Scene(),floor=(x,z)=>z<-.19?.04:z>.01?-.04:0;
+let pose;
+const sitter=build({floor,free:()=>true,add:o=>stairs.add(o),tick:f=>pose=f},
+  [{name:'seated',kind:1,x:0,z:0}]);
+sitter.focus(0);
+pose(1.4,0,{x:0,z:1.23,h:.393});
+stairs.updateMatrixWorld(true);
+const seated=stairs.getObjectByProperty('isSkinnedMesh',true),pads=new Map();
+seated.skeleton.update();
+const joints=seated.geometry.attributes.skinIndex;
+for(let i=0;i<joints.count;i++){
+  const part=seated.skeleton.bones[joints.getX(i)].name;
+  if(!/^(paw|tail)/.test(part))continue;
+  seated.getVertexPosition(i,v).applyMatrix4(seated.matrixWorld);
+  const clearance=v.y-floor(v.x,v.z);
+  assert(clearance>-.001,part+' intersects a stair');
+  if(part.startsWith('paw'))pads.set(part,Math.min(clearance,pads.get(part)??Infinity));
+}
+assert.equal(pads.size,4);
+for(const h of pads.values())assert(h<.001,'paw floats above its tread');
 console.log('All 8 coats passed both distances, reusable geometry, waving, petting and a full gait check.');
