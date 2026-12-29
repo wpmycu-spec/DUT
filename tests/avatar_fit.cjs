@@ -355,11 +355,30 @@ function wardrobeCodes(){
   for(const outfit of [1,7]){
     const common=(outfit<<13)|(1<<16)|1;
     preview.update([{...actor,look:common}],.84);
-    const previous=preview.actor(actor.id).getObjectByName('body').geometry;
+    const model=preview.actor(actor.id).getObjectByName('body'),previous=model.geometry,rig=model.skeleton;
+    assert(!rig.getBoneByName('肩峰1'),'covered shoulder should not need a cap joint');
     const p={...actor,...packWardrobe({look:common,extra:0,summer:true})};
     preview.update([p],.84);
     const current=preview.actor(actor.id).getObjectByName('body').geometry;
     assert.notEqual(previous.index.count,current.index.count);
+    assert.equal(preview.actor(actor.id).getObjectByName('body').skeleton,rig);
+    if(outfit===7){
+      const {skinIndex,skinWeight}=current.attributes;
+      for(const side of [-1,1]){
+        const cap=rig.getBoneByName('肩峰'+side),upper=rig.getBoneByName('衣袖'+side);
+        assert(cap&&upper);
+        let count=0;
+        for(let i=0;i<skinIndex.count;i++)if(rig.bones[skinIndex.getY(i)]===cap){
+          assert.equal(rig.bones[skinIndex.getX(i)],upper);
+          assert(skinWeight.getY(i)>0);count++;
+        }
+        assert(count>0,'the exposed shoulder must follow its cap');
+        preview.update([{...p,action:'cheer'}],1.2);
+        const lift=cap.position.y-upper.position.y;
+        assert(lift>0&&lift<.03,'shoulder should rise gently when cheering');
+        assert(cap.quaternion.angleTo(upper.quaternion)>.1,'cap follows only part of the arm rotation');
+      }
+    }
     for(const extra of [0,1,2,3]){
       const pair=packWardrobe({look:common|(extra===1?0:3)<<18,extra,summer:true});
       const user={...actor,...pair};
@@ -404,35 +423,36 @@ function foldedLimbs(){
   const body=()=>crew.actor(p.id).getObjectByName('body');
   crew.update([p],0,1/30);
   assert(!body().skeleton.getBoneByName('肘弯1'),'hidden joints on a long sleeve');
-  let rig,first,frames=0;
-  for(const motion of ['idle','walk','run','wave','cheer','heart','photo','sit','crouch','bike','read']){
+  let rig,first,cut,frames=0;
+  for(const outfit of [7,4])for(const motion of ['idle','walk','run','wave','cheer','heart','photo','sit','crouch','bike','read']){
     for(let vehicle=0;vehicle<(motion==='bike'?3:1);vehicle++)for(let h=0;h<8;h++){
       loan.electric=vehicle>0;loan.blue=vehicle===1;
-      p.look=(7<<13)|(h<<10)|(1<<16);
+      p.look=(outfit<<13)|(h<<10)|(1<<16);
       p.studying=motion==='read';p.action=p.studying?'sit':motion;
       for(let i=0;i<24;i++){
         if(p.action==='bike')p.yaw+=.149*Math.sin(i*.23);
         p.z+=p.action==='sit'?0:.098;
         crew.update([p],i/30,1/30);crew.root.updateMatrixWorld(true);
         const mesh=body();
-        if(!rig){
-          rig=mesh.skeleton;
+        if(cut!==outfit){
+          cut=outfit;rig??=mesh.skeleton;
           first=new Map();
           const {skinIndex,skinWeight}=mesh.geometry.attributes;
           for(let j=0;j<skinWeight.count;j++){
             const bone=rig.bones[skinIndex.getY(j)];
             if(skinWeight.getY(j)>0&&/^(膝盖|肘弯)/.test(bone.name)&&!first.has(bone))first.set(bone,j);
           }
-          assert.equal(first.size,4,'both elbows and knees must blend');
+          assert.equal(first.size,outfit===7?4:2,'both knees and any exposed elbows must blend');
         }
         assert.equal(mesh.skeleton,rig);
         rig.update();
         for(const [joint,start] of first){
           axis.set(0,1,0).transformDirection(joint.matrixWorld);
-          // Seven blended rings bordered by two rigid rings, ten vertices each.
-          for(let j=start-10;j<start+70;j++){
+          // Include the rigid border on each end of the blended rings.
+          const knee=joint.name.startsWith('膝盖'),rings=knee?11:7,n=knee&&outfit===4?12:10;
+          for(let j=start-n;j<start+rings*n;j++){
             mesh.getVertexPosition(j,lo).applyMatrix4(mesh.matrixWorld);
-            mesh.getVertexPosition(j+10,hi).applyMatrix4(mesh.matrixWorld);
+            mesh.getVertexPosition(j+n,hi).applyMatrix4(mesh.matrixWorld);
             assert(hi.sub(lo).dot(axis)>0,motion+' folded '+joint.name);
           }
         }

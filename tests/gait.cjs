@@ -22,7 +22,7 @@ function reset(height=0,bag=0,outfit=7){
   Object.assign(p,{x:0,y:deck,z:0,yaw:Math.PI,facing:0,speed:0,vx:0,vz:0,floor:deck,third:true});
   profile.look=height<<10|bag<<16|outfit<<13;
   pressed.clear();game.sprint(false);stick.y=0;avatars.update([],t);
-  frame(1/60);
+  return frame(1/60).feet;
 }
 function frame(dt,peer=null){
   if(!peer)travelSteps(dt);
@@ -90,8 +90,16 @@ function cruise(hz,speed,height){
   assert(rate>=1.8&&rate<=5,'cadence '+rate);
   return {rate,flight:flight/n,lean:previous.lean,maxSlide};
 }
+function settled(feet,rest){
+  // Each shoe has its own offset in the relaxed stance. Check both
+  // coordinates against the initial planted pose after a stop.
+  for(const [i,f] of feet.entries()){
+    assert(f.down&&f.shoe.distanceTo(rest[i].shoe)<.001,'incomplete stop');
+  }
+  assert(abs((feet[0].shoe.z+feet[1].shoe.z)*.5-.024)<.001);
+}
 function changes(hz,height,legacy=false){
-  reset(height,height%4,height);
+  const rest=reset(height,height%4,height);
   profile.pace=legacy?5.2:5.6;
   let last;
   for(const key of ['KeyW','fast','KeyW','KeyS','KeyW','KeyD','KeyA','']){
@@ -120,7 +128,7 @@ function changes(hz,height,legacy=false){
     }
   }
   assert.equal(last.action,'idle');
-  for(const f of last.feet)assert(f.down&&abs(f.shoe.z-.024)<.001,'incomplete stop');
+  settled(last.feet,rest);
 }
 for(const hz of [22,30,60]){
   const results=[1.45,2.1,5.6,9.4].map(speed=>cruise(hz,speed,0));
@@ -135,7 +143,9 @@ for(const hz of [22,30,60]){
 // A brief gap in an interpolated network stream should not reset the walk.
 // A stopped stream, a reused slot and a teleport should not carry a foot lock.
 reset();
-const remote={...localAvatar(),id:'classmate',yaw:0,action:'walk'};
+const remote={...localAvatar(),id:'classmate',yaw:0,action:'idle'};
+const remoteRest=frame(1/60,remote).feet;
+remote.action='walk';
 for(let i=0;i<36;i++){remote.z+=.07;frame(1/60,remote)}
 const heldPose=frame(0,remote);
 for(const [i,f] of frame(0,remote).feet.entries()){
@@ -146,10 +156,10 @@ for(let i=0;i<3;i++){
   assert(sample.lean>.065&&heldPose.lean>.065,'single missing snapshot reset movement');
 }
 for(let i=0;i<30;i++)frame(1/60,remote);
-for(const f of frame(1/60,remote).feet)assert(f.down&&abs(f.shoe.z-.024)<.001);
+settled(frame(1/60,remote).feet,remoteRest);
 for(let i=0;i<36;i++){remote.z+=.08;frame(1/60,remote)}
 remote.z+=14;
-for(const f of frame(1/60,remote).feet)assert(f.down&&abs(f.shoe.z-.024)<.001);
+settled(frame(1/60,remote).feet,remoteRest);
 // Heading follows the resolved displacement when moving along a wall.
 reset();
 game.B.block(0,1.75,16,.25);

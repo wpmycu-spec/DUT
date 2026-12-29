@@ -192,7 +192,11 @@ function buildLife(B) {
     root.add(m);kit.push(m);
     return m;
   }
-  const shell=batch('外套',loft([[-.50,.463,.469],[-.441,.494,.493],[-.24,.463,.465],[.128,.482,.498],[.332,.502,.474],[.433,.436,.389],[.501,.227,.288]],10,.84),124);
+  const shell=batch('外套',loft([
+    [-.5,.494,.495,-.01],[-.446,.5,.498,-.012],
+    [-.129,.417,.415,-.005],[.146,.479,.5,.016],
+    [.337,.49,.456,-.002],[.426,.419,.383,-.008],[.499,.222,.264]
+  ],10,.908),124);
   // The winter parkas use a single continuous shell. Recessed rings at
   // the stitch lines let the curved quilting catch glancing light without
   // stacking separate jackets. Only a close winter view submits this batch.
@@ -202,9 +206,8 @@ function buildLife(B) {
     [.023,.492,.495],[.056,.462,.457],[.087,.487,.497],[.214,.497,.502],
     [.247,.464,.457],[.283,.504,.505],[.36,.502,.462],[.428,.443,.391],[.50,.243,.291]
   ],12,.822),16);
-  // Budget for 16 limb and neck pieces per near or mid-distance student,
-  // two extra insteps up close, one head per distant student and a beak
-  // per gull. Share 2820 slots with the shoes, bags and accessories.
+  // Mid-distance limbs, collars and distant heads share the same
+  // tapered profile. The near limbs below use a continuous surface.
   const joint=batch('袖口与裤腿',loft([[-.5,.286,.285],[-.367,.393,.392],[.047,.482,.474],[.317,.49,.489],[.50,.345,.342]],7),1024);
   const rounded=batch('鞋履与随身物',loft([[-.50,.385,.4],[-.388,.5,.50],[.34,.50,.50],[.50,.39,.39]],8,.40),1796);
   const egg=batch('发型与五官',loft([[-.5,.124,.169,.027],[-.332,.368,.394,.026],[-.042,.499,.499],[.199,.457,.455,-.019],[.408,.298,.321,-.009],[.5,.08,.081]],8),1536);
@@ -258,6 +261,233 @@ function buildLife(B) {
     let c=colorMap.get(hex);
     if(!c){c=new T.Color(hex);colorMap.set(hex,c)}
     return c;
+  }
+  // Near walkers share one strip buffer. A ring at each elbow and knee
+  // belongs to both segments, so a bend can't pull two capped pieces apart.
+  // Per side, allow 21 arm rings, 19 leg rings and 8 for the shoe.
+  const sides=8,limit=16*2*(21+19+8)*sides;
+  const limbGeo=new T.BufferGeometry();
+  limbGeo.setAttribute('position',new T.BufferAttribute(new Float32Array(limit*3),3));
+  limbGeo.setAttribute('normal',new T.BufferAttribute(new Int8Array(limit*3),3,true));
+  limbGeo.setIndex(new T.BufferAttribute(new Uint16Array(limit*6),1));
+  const limbs=batch('近景衣袖与双腿',limbGeo,1);
+  // The campus dips to -6.65 m. Keep every ring above the shared
+  // shader's local hem falloff, even down on the lakeside paths.
+  const limbBase=-8;
+  limbs.setMatrixAt(0,new T.Matrix4().makeTranslation(0,limbBase,0));
+  limbs.setColorAt(0,tint(0xffffff));
+  const limbPos=limbGeo.attributes.position,limbNormal=limbGeo.attributes.normal;
+  const limbColor=limbGeo.attributes.color,limbIndex=limbGeo.index;
+  for(const attr of [limbPos,limbNormal,limbColor,limbIndex])attr.setUsage(T.DynamicDrawUsage);
+  const crossX=[],crossZ=[],soleX=[],soleZ=[];
+  for(let j=0;j<sides;j++){
+    crossX.push(sin(TAU*j/sides));crossZ.push(cos(TAU*j/sides));
+    const a=(j+.5)*TAU/sides;
+    soleX.push(Math.sign(sin(a))*abs(sin(a))**.45);
+    soleZ.push(Math.sign(cos(a))*abs(cos(a))**.45);
+  }
+  // All eight corners of the footwear profile have equal radius.
+  const soleRadius2=soleX[0]**2+soleZ[0]**2;
+  let nLimb=0,nIndex=0,beginStrip=0,bodyScale=1,topologyChanged=false,dyeChanged=false;
+  function finishLimbs(){
+    if(!nLimb)return;
+    limbs.count=1;
+    limbGeo.setDrawRange(0,nIndex);
+    upload(limbPos,nLimb);upload(limbNormal,nLimb);
+    if(dyeChanged)upload(limbColor,nLimb);
+    if(topologyChanged)upload(limbIndex,nIndex);
+    topologyChanged=dyeChanged=false;
+  }
+  const line=[new T.Vector3(),new T.Vector3(),new T.Vector3()];
+  const axes=Array.from({length:6},()=>({x:new T.Vector3(),y:new T.Vector3(),z:new T.Vector3()}));
+  const turn=new T.Quaternion(),centre=new T.Vector3();
+  // The end frames are parallel-transported from the bend bisector. This
+  // keeps the inside of a knee from turning into the outside during a stride.
+  function limb(parent,x0,y0,z0,x1,y1,z1,x2,y2,z2){
+    beginStrip=nLimb;
+    line[0].set(x0,y0,z0).applyMatrix4(parent);
+    line[1].set(x1,y1,z1).applyMatrix4(parent);
+    line[2].set(x2,y2,z2).applyMatrix4(parent);
+    const a=axes[0],b=axes[1],c=axes[2];
+    a.y.subVectors(line[1],line[0]).normalize();
+    c.y.subVectors(line[2],line[1]).normalize();
+    b.y.addVectors(a.y,c.y).normalize();
+    b.x.setFromMatrixColumn(parent,0);
+    bodyScale=b.x.length();
+    if(abs(b.y.dot(b.x))>.965*bodyScale)b.x.setFromMatrixColumn(parent,2);
+    b.z.crossVectors(b.x,b.y).normalize();
+    b.x.crossVectors(b.y,b.z).normalize();
+    axes[3].y.addVectors(a.y,b.y).normalize();
+    axes[4].y.addVectors(b.y,c.y).normalize();
+    for(let k=0;k<5;k++){
+      if(k===1)continue;
+      const axis=axes[k];
+      turn.setFromUnitVectors(b.y,axis.y);
+      axis.x.copy(b.x).applyQuaternion(turn);axis.z.copy(b.z).applyQuaternion(turn);
+    }
+  }
+  // Rotate a ring back to local up for the waistband and shoe soles.
+  function upright(frame){
+    const {x,y,z}=axes[5];
+    x.setFromMatrixColumn(frame,0).normalize();
+    y.setFromMatrixColumn(frame,1).normalize();
+    z.setFromMatrixColumn(frame,2).normalize();
+  }
+  // A station of 0 marks the wrist/ankle, 1 the hinge and 2 the root.
+  // The slope gives an artist-set normal across the bevel of a cuff or shoe.
+  function section(t,w,d,offset,c,gain=1,slope=0,axis=0,shoe=false){
+    const low=t<1,j=low?0:1;
+    const {x,y,z}=axes[axis||(t===1?1:low?0:2)];
+    centre.lerpVectors(line[j],line[j+1],t-j).addScaledVector(z,offset*bodyScale);
+    centre.y-=limbBase;
+    w*=bodyScale;d*=bodyScale;
+    const p=limbPos.array,n=limbNormal.array,colors=limbColor.array,idx=limbIndex.array;
+    const tone=tint(c),light=255*gain,norm=127/sqrt((shoe?soleRadius2:1)+slope*slope);
+    const r=min(255,light*tone.r+.5)|0,g=min(255,light*tone.g+.5)|0,b=min(255,light*tone.b+.5)|0;
+    const start=3*nLimb;
+    if(colors[start]!==r||colors[start+1]!==g||colors[start+2]!==b){
+      dyeChanged=true;
+      for(let i=start;i<start+3*sides;i+=3){
+        colors[i]=r;colors[i+1]=g;colors[i+2]=b;
+      }
+    }
+    const xs=shoe?soleX:crossX,zs=shoe?soleZ:crossZ;
+    for(let k=0;k<sides;k++){
+      const u=xs[k],v=zs[k];
+      const a=w*u,h=d*v,pt=nLimb+k,i=pt*3;
+      p[i]=centre.x+a*x.x+h*z.x;
+      p[i+1]=centre.y+a*x.y+h*z.y;
+      p[i+2]=centre.z+a*x.z+h*z.z;
+      n[i]=(u*x.x+v*z.x+slope*y.x)*norm;
+      n[i+1]=(u*x.y+v*z.y+slope*y.y)*norm;
+      n[i+2]=(u*x.z+v*z.z+slope*y.z)*norm;
+    }
+    // Adjacent frames typically have the same sleeves and trousers.
+    // Only rebuild indices when a strip changes its number of stations.
+    if(nLimb!==beginStrip){
+      if(idx[nIndex+2]===nLimb)nIndex+=sides*6;
+      else{
+        topologyChanged=true;
+        for(let k=0;k<sides;k++){
+          const pt=nLimb+k,next=k===sides-1?nLimb:pt+1;
+          idx[nIndex++]=pt-sides;idx[nIndex++]=next-sides;idx[nIndex++]=pt;
+          idx[nIndex++]=next-sides;idx[nIndex++]=next;idx[nIndex++]=pt;
+        }
+      }
+    }
+    nLimb+=sides;
+  }
+  function trouser(frame,a,short,run,ride,covered){
+    const c=a.leg,k=a.skin,cut=run?.364:.245;
+    const width=a.pony?.969:1;
+    if(short){
+      section(-.018,.032,.035,0,lace,.8);
+      section(.173,.037,.04,-.004,lace);
+      section(.215,.041,.044,-.005,lace);
+      section(.238,.041,.044,-.005,lace,.9);
+      section(.246,.038,.041,-.005,k,.87);
+      section(.441,.047*width,.051,-.009,k);
+      section(.638,.052*width,.056,-.01,k);
+      section(.917,.044*width,.045,-.002,k,1,0,3);
+      section(1,.045,.048,.001,k);
+      section(1.085,.051,.055,.002,k,1,0,4);
+      section(1+cut-.02,.061,.067,0,k,.87);
+      section(1+cut,.071,.073,0,c,.74,-.8);
+      section(1+cut+.022,.078,.081,0,c,1.05);
+      section(1+cut+.066,.077,.081,.002,c,.9);
+    }else{
+      section(-.028,.048,.051,-.001,c,.72,-.5);
+      section(.021,.055,.058,0,c);
+      section(.078,.056,.057,.001,c,1.06);
+      section(.114,.052,.056,-.002,c,.88);
+      section(.35,.057,.062,-.005,c);
+      section(.609,.061,.067,-.009,c);
+      section(.91,.056,.06,-.002,c,1,0,3);
+      section(1,.058,.064,.003,c,.95);
+      section(1.09,.062,.065,0,c,1,0,4);
+      section(1.415,.073,.079,.004,c);
+    }
+    if(ride||a.seat){
+      section(1.635,.079,.089,.006,c);
+      section(1.84,.082,.095,0,c);
+      section(1.99,.077,.084,-.003,c,.84,.25);
+      section(2.088,.052,.058,-.003,c,.78,.74);
+      section(2.13,0,0,0,c,.74,5);
+    }else{
+      // Ease the upper thigh upright under the moving hem. At toe-off
+      // a ring still perpendicular to the femur would breach the jacket.
+      upright(frame);
+      const tuck=covered*1.75,upper=axes[2],vertical=axes[5];
+      upper.z.lerp(vertical.z,.248).normalize();
+      upper.y.lerp(vertical.y,.248).normalize();
+      section(1.635-.37*tuck,short?.084:.079,.089,.005,c);
+      upper.z.lerp(vertical.z,.412).normalize();
+      upper.y.lerp(vertical.y,.412).normalize();
+      section(1.806-.69*tuck,.08,.086,0,c);
+      section(1.923-tuck,.071,.073,0,c,.89,.22,5);
+      section(2.016-tuck,.044,.045,0,c,.75,.81,5);
+      section(2.062-tuck,0,0,0,c,.74,5,5);
+    }
+  }
+  function sneaker(foot,a){
+    beginStrip=nLimb;
+    upright(foot);
+    line[0].setFromMatrixPosition(foot);
+    line[1].copy(line[0]).addScaledVector(axes[5].y,bodyScale);
+    const c=a.shoe;
+    section(-.064,.046,.104,.055,c,.77,-.27,5,true);
+    section(-.058,.053,.117,.055,c,.93,.11,5,true);
+    section(-.039,.053,.116,.055,c,1,.22,5,true);
+    section(-.025,.052,.106,.045,c,1,.91,5,true);
+    section(-.02,.051,.08,.024,c,1,.86,5,true);
+    section(.013,.05,.064,.007,c,.97,.39,5,true);
+    section(.018,.047,.055,.002,c,.86,1.4,5,true);
+    section(.017,.029,.032,0,c,.74,4,5,true);
+  }
+  function sleeve(a,coat,summer,winter,run,hand,wave,reveal){
+    const cloth=summer?a.skin:coat;
+    if(reveal>.01){
+      const palm=.026+.013*wave,side=.038-.018*wave;
+      const m=(run?.737:1)*reveal;
+      section(-.505*m,0,0,.002,hand,.86,-7);
+      section(-.452*m,palm*.75,side*.766,.002,hand,.95,-.53);
+      section(-.27*m,palm,side,.001,hand);
+      section(-.133*m,palm*.964,side*.93,0,hand);
+    }
+    if(summer){
+      const cut=run?.52:.323;
+      section(-.013,.023,.03,0,hand);
+      section(.047,.024,.03,-.001,cloth);
+      section(.33,.031,.034,-.003,cloth);
+      section(.681,.039,.042,-.004,cloth);
+      section(.917,.036,.038,-.003,cloth,1,0,3);
+      section(1,.034,.037,-.002,cloth,.95);
+      section(1.088,.038,.041,.001,cloth,1,0,4);
+      section(1+cut-.018,.044,.048,.003,cloth,.8);
+      section(1+cut,.06,.061,0,coat,.74,-1.4);
+      section(1+cut+.018,.064,.065,0,coat,1.07);
+      section(1+cut+.061,.063,.064,0,coat,.97);
+      section(1.728,.061,.063,0,coat);
+    }else{
+      const cuff=winter?a.bag:a.style%3?coat:a.accent,scale=winter?1.194:1;
+      section(-.014,.023,.03,0,hand,.82);
+      section(.006,.034*scale,.036*scale,0,cuff,.77,-1.09);
+      section(.033,.038*scale,.041*scale,0,cuff);
+      section(.147,.039*scale,.043*scale,0,cuff,.94);
+      section(.162,.044*scale,.047*scale,0,coat,.85,-.64);
+      section(.25,.053*scale,.055*scale,-.001,coat);
+      section(.62,.057*scale,.058*scale,-.004,coat);
+      section(.885,.055*scale,.057*scale,-.003,coat,.96,0,3);
+      section(1,.053*scale,.056*scale,0,coat,.94);
+      section(1.123,.06*scale,.062*scale,0,coat,1,0,4);
+      section(1.618,.063*scale,.067*scale,0,coat);
+    }
+    const r=winter?.082:summer?.064:.068;
+    section(1.854,r,r*1.07,-.004,coat);
+    section(1.977,r*.943,r*1.018,-.006,coat,1,.247);
+    section(2.108,r*.756,r*.791,-.005,coat,.98,.841);
+    section(2.172,r*.387,r*.424,-.004,coat,.97,1.595);
+    section(2.197,0,0,-.003,coat,.96,7);
   }
   const hand=new T.Matrix4(), child=new T.Matrix4(), scale=new T.Vector3(), euler=new T.Euler(0,0,0,'YXZ');
   const bones=Array.from({length:32},()=>new T.Matrix4());
@@ -452,8 +682,8 @@ function buildLife(B) {
   function person(role,pair=0){
     const pony=rnd()<.46,electric=role===RIDE&&rnd()<.53;
     const gear=role===RUN?0:role===RIDE?(rnd()<.63?1:0):pick([1,1,1,1,2,3,0,0]);
-    // At unit scale walkers average 1.67 m. Centre the two builds on that
-    // scale while keeping the same height spread and seeded draw per person.
+    // Share the same height spread across all builds and travel modes.
+    // Use one seeded draw per person so the cohorts stay together.
     const a={role,pony,pair,gear,electric,look:0,wave:0,size:(pony?.922:.967)+rnd()*.107,
        coat:pick(role===RUN?teams:jackets),leg:pick(trousers),skin:pick(skins),bag:pick(bags),
        hair:pick(hairTones),shoe:pick([ink,lace,0xfbf8ef,0x3c485b,0x9a6b58]),
@@ -1003,10 +1233,10 @@ function buildLife(B) {
   function outfit(body,a,level,season,phase,ride,run){
     const winter=season===3,lightWear=run||season===1;
     const coat=winter?a.parka:lightWear&&!run&&a.style===5?0xede9e1:a.coat,bag=a.bag,trim=a.accent;
-    const wide=(a.pony?.36:.389)+(winter&&!run?.047:0);
+    const wide=(a.pony?.338:.378)+(winter&&!run?.053:0);
     const hem=winter?parkaHem(a):0;
     const insulated=winter&&!run&&a.style!==1&&a.style!==4&&level===0;
-    part(insulated?quilt:shell,body,0,.257-hem/2,0,wide,.556+hem,lightWear?.234:winter?.289:.25,coat);
+    part(insulated?quilt:shell,body,0,.257-hem/2,0,wide,.556+hem,lightWear?.22:winter?.289:.249,coat);
     if(level===2){
       // Spend the single tapered piece on the jawline at a distance.
       // The neck and crown can share the template used by the limbs.
@@ -1046,22 +1276,22 @@ function buildLife(B) {
       }
     }
     if(run){
-      part(rounded,body,0,.34,.096,wide*.772,.045,.04,trim);
+      part(rounded,body,0,.34,.094,wide*.688,.035,.037,trim);
       part(rounded,body,0,.273,-.106,.171,.13,.03,lace);
       for(let i=-1;i<=1;i++)part(rounded,body,i*.04,.272,-.125,.018,.071,.008,0x2365a8);
     }else if(a.style===1||winter){
-      part(rounded,body,0,.211-hem*.5,winter?.14:.12,.016,.451+hem,.022,bag);
+      part(rounded,body,0,.211-hem*.5,winter?.14:.115,.014,.451+hem,.035,bag);
       if(level===0&&winter){
         part(rounded,body,.006,.435,.155,.017,.045,.011,metal,0,0,.261);
         for(const s of [-1,1]){
           link(rounded,body,.158*s,.041-hem*.47,.094,.096*s,.161-hem*.47,.135,.024,.021,bag);
           link(rounded,body,.152*s,.036-hem*.47,.099,.091*s,.156-hem*.47,.141,.016,.014,coat);
         }
-      }else if(level===0)for(const s of [-1,1])part(rounded,body,.107*s,.117,.101,.022,.129,.018,bag,.01,.59*s,-.456*s);
+      }else if(level===0)for(const s of [-1,1])part(rounded,body,.107*s,.117,.091,.019,.129,.015,bag,.01,.59*s,-.456*s);
     }else if(a.style===4){
-      for(let i=0;i<3;i++)part(rounded,body,0,.311-i*.044,.096,wide*(.704-i*.04),.022,.049,i===1?bag:trim);
+      for(let i=0;i<3;i++)part(rounded,body,0,.311-i*.037,.094-i*.005,wide*(.68-i*.04),.019,.032,i===1?bag:trim);
     }else{
-      part(rounded,body,.074,.359,.111,.058,.053,.022,trim,.05,.235);
+      part(rounded,body,.074,.359,lightWear?.101:.114,.053,.045,.013,trim,.05,.305);
     }
     if(a.gear===1){
       part(rounded,body,0,.208,-.176,.291,.397,.168,bag,-.056);
@@ -1124,35 +1354,38 @@ function buildLife(B) {
     if(!ride)hipY+=s*shift*.32;
     // Pedal and bench targets are fixed in the world. Lengthen the
     // standing stride above the planted shoe without moving either foot.
-    const [ky,kz]=hinge(hipY,hipZ,ankleY,ankleZ,ride?.345:a.seat?.301:.374,ride?.337:a.seat?.293:.361,1);
+    const [ky,kz]=hinge(hipY,hipZ,ankleY,ankleZ,ride?.364:.39,ride?.361:.383,1);
     const shape=level===2?spar:joint,shirt=short?a.skin:a.leg;
-    link(shape,frame,x,ankleY,ankleZ,x,ky,kz,short?.096:.123,short?.103:.132,shirt,.074);
-    if(!short||level===2){
+    if(level===0){
+      limb(frame,x,ankleY,ankleZ,x*.909+shift*.32,ky,kz,x*.837+shift,hipY,hipZ);
+      trouser(frame,a,short,run,ride,season===3?parkaHem(a):0);
+    }else link(shape,frame,x,ankleY,ankleZ,x,ky,kz,short?.096:.123,short?.103:.132,shirt,.074);
+    if(level!==0&&(!short||level===2)){
       // The trouser leg emerges at the coat hem. Keeping its upper end
       // tucked behind the flap avoids a triangular break at toe-off.
       const covered=season===3?parkaHem(a):0;
-      const end=covered?.043+covered:.009;
-      link(shape,frame,x,ky,kz,x*(covered?.761:.913)+shift,hipY-end,hipZ,covered?.139:.144,covered?.146:.154,a.leg,.061);
+      const end=covered?.043+covered:.029;
+      link(shape,frame,x,ky,kz,x*.837+shift,hipY-end,hipZ,covered?.139:.152,covered?.146:.163,a.leg,.061);
     }
     if(level===2){
       part(spar,frame,x,ankleY-.045,ankleZ+.055,.106,.231,.098,a.shoe,PI/2+toe);
       return;
     }
-    if(short){
-      const u=run?.423:.268,y=ky+(hipY-ky)*u,z=kz+(hipZ-kz)*u;
+    if(level===1&&short){
+      const u=run?.364:.245,y=ky+(hipY-ky)*u,z=kz+(hipZ-kz)*u;
       link(joint,frame,x,ky,kz,x,y,z,.105,.114,a.skin,.055);
-      link(joint,frame,x,y,z,x*.913+shift,hipY-.009,hipZ,.162,.167,a.leg,.058);
-      link(joint,frame,x,ankleY,ankleZ,x,ankleY*.66+ky*.34,ankleZ*.66+kz*.34,.097,.105,lace,.027);
+      link(joint,frame,x,y,z,x*.837+shift,hipY-.031,hipZ,.159,.166,a.leg,.057);
+      link(joint,frame,x,ankleY,ankleZ,x,ankleY*.752+ky*.248,ankleZ*.752+kz*.248,.09,.097,lace,.025);
     }
     const foot=bone(frame,x,ankleY,ankleZ,toe);
     // A low toe box merges into a raised instep. The outsole and pedal
     // reference point remain the same on bicycles and electric scooters.
-    part(rounded,foot,0,-.042,.055,.108,.06,.24,a.shoe,.075);
+    if(level===1)part(rounded,foot,0,-.042,.055,.108,.06,.24,a.shoe,.075);
     part(rounded,foot,0,-.077,.055,soleWidth,.035,.243,run?a.accent:lace);
     if(level===0){
-      part(joint,foot,0,-.011,.014,.116,.076,.158,a.shoe,.322);
-      for(const u of [-1,1])link(spar,foot,.027*u,.013,.046,-.027*u,.003,.067,.006,.006,lace);
-      part(rounded,foot,0,-.02,-.058,.063,.035,.012,a.accent);
+      sneaker(foot,a);
+      for(const u of [-1,1])link(spar,foot,.023*u,.011,.069,-.023*u,-.014,.098,.008,.008,lace);
+      part(rounded,foot,0,-.02,-.058,.061,.036,.013,a.accent);
     }
   }
 
@@ -1203,8 +1436,9 @@ function buildLife(B) {
     const summer=season===1||(run&&season!==3),books=a.gear===2&&s===1;
     const winter=season===3&&!run,coat=winter?a.parka:summer&&!run&&a.style===5?0xede9e1:a.coat;
     const shape=level===2?spar:joint;
-    const side=s*(a.pony?.173:.185);let elbow=s*(a.pony?.217:.231),palm=s*(books?.197:ride?.216:run?.185:.22);
-    const shoulderY=.452,shoulderZ=.012;
+    const side=s*((a.pony?.149:.168)+(winter?.021:0));
+    let elbow=s*((a.pony?.19:.203)+(winter?.024:0)),palm=s*(books?.197:ride?.216:run?.179:a.pony?.209:.226);
+    const shoulderY=.447,shoulderZ=.004;
     let ey,ez,hy,hz;
     if(ride){
       // Solve the elbows after the fork turns and the torso sways.
@@ -1227,7 +1461,7 @@ function buildLife(B) {
     const drink=free&&s===1&&a.style===1&&!a.seat;
     const pocket=free&&!a.seat&&(a.style===4||s===-1&&(a.style===1||a.style===2));
     if(a.seat){
-      elbow=s*.244;palm=s*.113;ey=.211;ez=.126;hy=.163;hz=.274+.013*s;
+      elbow=s*.213;palm=s*.103;ey=.173;ez=.106;hy=.121;hz=.294+.013*s;
       if(a.style%2===0&&s*a.pair<0){
         palm=s*.258;hy=-.014;hz=-.094;ez=-.074;
       }
@@ -1254,33 +1488,32 @@ function buildLife(B) {
       ey+=(y-ey)*w;ez+=(.123-ez)*w;
       elbow+=(-.37-elbow)*w-.079*lift;palm+=(-.37-.237*sin(angle)-palm)*w-.06*lift;
     }
-    link(shape,body,palm,hy,hz,elbow,ey,ez,summer?.084:winter?.131:.109,summer?.089:winter?.138:.116,summer?a.skin:coat,.044);
-    if(!summer||level===2)link(shape,body,elbow,ey,ez,side,shoulderY,shoulderZ,winter?.165:.138,winter?.171:.143,coat,.069);
-    if(level===2)return;
-    if(summer){
-      // A short sleeve ends above the elbow. Leave room for the same skin
-      // link on a bent wrist, a raised hand and the handlebars.
-      const u=run?.47:.29,x=elbow+(side-elbow)*u,y=ey+(shoulderY-ey)*u,z=ez+(shoulderZ-ez)*u;
-      link(joint,body,elbow,ey,ez,x,y,z,.088,.094,a.skin,.046);
-      link(joint,body,x,y,z,side,shoulderY,shoulderZ,.131,.137,coat,.079);
-    }else if(level===0){
-      const v=.16;
-      link(joint,body,palm,hy,hz,palm*(1-v)+elbow*v,hy*(1-v)+ey*v,hz*(1-v)+ez*v,
-        winter?.133:.094,winter?.137:.093,winter?a.bag:a.style%3?coat:a.accent);
+    const grasp=ride||books||drink||s===1&&(a.luggage||a.umbrella),handColor=season===3?a.bag:a.skin;
+    // As the hand comes out to wave, reveal the glove past the pocket.
+    const wave=s<0?a.wave:0,reveal=pocket?smooth(wave*6):1;
+    if(level===0){
+      limb(body,palm,hy,hz,elbow,ey,ez,side,shoulderY,shoulderZ);
+      sleeve(a,coat,summer,winter,run,handColor,wave,grasp?0:reveal);
+    }else{
+      link(shape,body,palm,hy,hz,elbow,ey,ez,summer?.084:winter?.131:.109,summer?.089:winter?.138:.116,summer?a.skin:coat,.044);
+      if(!summer||level===2)link(shape,body,elbow,ey,ez,side,shoulderY,shoulderZ,winter?.165:.138,winter?.171:.143,coat,.069);
+      if(level===2)return;
+      if(summer){
+        const u=run?.52:.323,x=elbow+(side-elbow)*u,y=ey+(shoulderY-ey)*u,z=ez+(shoulderZ-ez)*u;
+        link(joint,body,elbow,ey,ez,x,y,z,.088,.094,a.skin,.046);
+        link(joint,body,x,y,z,side,shoulderY,shoulderZ,.131,.137,coat,.079);
+      }
     }
     if(level===0)grip.set(palm,hy,hz);
-    // As the hand comes out to wave, reveal the glove past the pocket.
-    const reveal=pocket?(s<0?smooth(a.wave*6):0):1;
     if(pocket&&reveal<.94&&level===0){
       const k=1-reveal;
       part(egg,body,.119*s,hy+.014,.129,.034*k,.047*k,.029*k,a.bag,-.21,0,.49*s);
     }
     if(reveal<.01)return;
-    const grasp=ride||books||drink||s===1&&(a.luggage||a.umbrella),handColor=season===3?a.bag:a.skin;
-    part(egg,body,palm,grasp?hy:hy+(hy-ey)*.138,grasp?hz:hz+(hz-ez)*.138,
+    if(level!==0||grasp)part(egg,body,palm,grasp?hy:hy+(hy-ey)*.138,grasp?hz:hz+(hz-ez)*.138,
       (grasp?.077:.059)*reveal,(grasp?.105:.152)*reveal,.076*reveal,handColor,atan2(hz-ez,hy-ey));
-    if(level===0&&!ride&&!drink&&!books&&!a.umbrella&&!a.luggage){
-      part(egg,body,palm-.022*s,hy,hz+.023,.024*reveal,.054*reveal,.026*reveal,handColor,atan2(hz-ez,hy-ey));
+    if(level===0&&!grasp){
+      part(egg,body,palm-.023*s,hy+(hy-ey)*.187,hz+(hz-ez)*.187+.018,.024*reveal,.057*reveal,.027*reveal,handColor,atan2(hz-ez,hy-ey));
     }
     if(drink){
       const x=palm-.055,y=hy+.032,z=hz+.022;
@@ -1308,7 +1541,7 @@ function buildLife(B) {
     const lean=.095+.059*sin(phase*.31),hip=.073;
     const body=bone(frame,0,hip,0,lean,-a.pair*.17,.017*cos(phase*.63));
     part(shade,frame,0,.006,-.037,.545,1,.338,null);
-    part(rounded,body,0,0,0,.274,.129,.186,a.leg);
+    part(egg,body,0,.005,-.001,.309,.155,.19,a.leg);
     outfit(body,a,level,season,phase,false,false);
     face(body,a,level,clock,season,false,false,phase);
     for(const s of [-1,1]){
@@ -1321,10 +1554,14 @@ function buildLife(B) {
 
   function avatar(a,x,y,z,yaw,slope,level,clock,speed,season,cast=0) {
     at=0;
-    const ride=a.role===RIDE,run=a.role===RUN,sz=a.size;
+    const ride=a.role===RIDE,run=a.role===RUN;
+    // Keep the standing average at 1.67 m after raising the hips by
+    // 37 mm for walkers and 42 mm for runners. Riders retain their
+    // original scale so the hands and feet still match the bicycle.
+    const sz=ride?a.size:a.size*1.67/(run?1.712:1.707);
     const dist=(a.travel??speed*clock)/sz,step=dist/(ride?5.13:run?1.89:1.116)+a.cycle;
     const phase=TAU*(step%1),bounce=cos(2*phase-(run?1.981:.87));
-    const hipY=ride?(a.electric?.798:.902+.008*bounce):run?.815-.043*bounce:.795-.024*bounce;
+    const hipY=ride?(a.electric?.798:.902+.008*bounce):run?.857-.043*bounce:.832-.024*bounce;
     const hipZ=ride?(a.electric?-.28:-.215):0,angle=ride?(a.electric?.213:.344+.014*bounce):run?.176+.03*bounce:.05+.023*bounce;
     // A runner transfers weight earlier in the shorter support phase.
     const sway=ride?(a.electric?.003*sin(clock*1.4):.012*sin(phase)):run?.018*sin(phase+.47):.028*sin(phase-.36);
@@ -1347,7 +1584,7 @@ function buildLife(B) {
       else bicycle(frame,a,phase,level,dist);
     }
     const body=bone(frame,sway,hipY,hipZ,angle,ride?0:(run?.159:.102)*cos(phase-.3),sway*.925);
-    part(level===2?spar:rounded,body,0,.001,0,.273,.126,.178,a.leg);
+    part(level===2?spar:joint,body,0,-.017,0,.306,.139,.18,a.leg);
     outfit(body,a,level,season,phase,ride,run);
     if(level!==2)face(body,a,level,clock,season,ride,run,phase);
     if(shadow){
@@ -1657,6 +1894,7 @@ function buildLife(B) {
     sun=(typeof uniforms!=='undefined'&&uniforms.uSun&&ctx.night<.15&&
          (typeof quality==='undefined'||quality!==0)&&visualOptions.shadows)?uniforms.uSun.value:null;
     for(const pool of kit)pool.count=0;
+    nLimb=nIndex=0;
     candidates.length=0;
     const carScene=typeof ride!=='undefined'&&ride?.root.visible;
     arriving=carScene||typeof activeScene!=='undefined'&&activeScene==='ride';
@@ -1787,6 +2025,7 @@ function buildLife(B) {
       watchLake(a,near?0:1,elapsed,ctx.season);
       total++;if(near)high++;else medium++;
     }
+    finishLimbs();
     shadeMaterial.opacity=.36-.18*ctx.night;
     upload(sunlight,shade.count);
     for(const m of kit){

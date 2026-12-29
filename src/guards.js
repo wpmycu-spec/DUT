@@ -5,7 +5,7 @@ function buildGuards(B){
   // The attendants share the player's gait and footing. Only the local
   // duty cast uses these proportions, uniforms and hand signals.
   const tones=[0xc89170,0xdba888];
-  function uniform({trunk,head,limbs,near,mid,style,loft,bar,orb,cushion,arc}){
+  function uniform({trunk,head,limbs,near,mid,style,loft,bar,orb,cushion,arc,sleeve,trouserLeg}){
     const winter=style>1,second=style%2===1;
     const navy=winter?0x202e40:0x263950,cloth=winter?0x2b3b50:0x384c66;
     const black=0x1b2637,vest=winter?0x243447:0x1f293d,shine=0xb8d2de;
@@ -51,11 +51,11 @@ function buildGuards(B){
       }
     }
     // Extend into the skull so the raised jaw never exposes the neck cap.
-    loft(trunk,skin,[[.44,.075,.069],[.489,.063,.058],[.56,.054,.052],[.588,.049,.049],
+    loft(trunk,skin,[[.44,.074,.068],[.489,.055,.053],[.54,.05,.049],[.581,.05,.049],
       [.615,.045,.044,.007]]);
     loft(trunk,navy,[[-.033,.159,.108],[.034,.186,.136],[.219,.192,.148],[.36,.201,.141],
       [.414,.178,.12],[.462,.112,.11],[.482,.076,.074]],near?20:12);
-    loft(trunk,vest,[[.058,.183,.139],[.12,.201,.154],[.322,.201,.157],[.374,.19,.142],
+    loft(trunk,vest,[[.052,.177,.135],[.071,.194,.149],[.12,.201,.154],[.233,.202,.157],[.322,.201,.157],[.374,.19,.142],
       [.423,.124,.109]],near?20:12);
     // The January gate photograph has a dark padded jacket, a raised
     // collar and narrow silver tape. Leave the hips free for a full stride.
@@ -125,56 +125,101 @@ function buildGuards(B){
     }
     for(const a of limbs){
       const s=a.s;
-      // End the short sleeve above the elbow so the cuff does not cross
-      // the raised forearm when the attendant salutes.
-      loft(a.upper,cloth,[[winter?-.211:-.151,.065,.066],[-.145,.071,.073],[-.042,.076,.075],[.029,.065,.068],[.059,.036,.037]]);
-      const arm=winter?navy:skin;
-      if(!winter)loft(a.upper,arm,[[-.21,.048,.049],[-.13,.055,.056]]);
-      if(winter)loft(a.lower,cloth,[[-.199,.049,.051],[-.182,.057,.063],[-.089,.064,.066],[.004,.062,.064]]);
-      else loft(a.lower,arm,[[-.221,.032,.035],[-.112,.043,.047],[-.047,.049,.052],[0,.046,.047]]);
-      orb(a.lower,arm,0,0,0,winter?.062:.047,.047,winter?.061:.048);
-      loft(a.upper,s===1?red:navy,[[-.139,.073,.075],[-.117,.074,.076],[-.083,.076,.077]]);
-      if(winter){
-        loft(a.lower,black,[[-.224,.043,.044],[-.186,.057,.063]]);
-        if(mid)loft(a.lower,luminous,[[-.146,.061,.066],[-.124,.064,.068]]);
-        if(near){
-          cushion(a.upper,navy,s*.075,-.107,.006,.021,.073,.074);
-          cushion(a.upper,shine,s*.087,-.103,.005,.007,.038,.044);
-          cushion(a.upper,navy,s*.092,-.103,.005,.006,.027,.035);
+      const band=s===1?red:navy;
+      if(near){
+        // From cuff to shoulder in elbow space. Keep the reflective
+        // tape and the rolled summer hem flush with the outer sleeve.
+        const cuff=winter?[
+          [-.218,.041,.041,0,0,black],[-.213,.047,.047,0,0,black],
+          [-.184,.049,.05,0,0,black],[-.179,.054,.055],[-.166,.056,.058],
+          [-.148,.055,.058],[-.144,.056,.059,0,0,luminous],[-.128,.058,.06,0,0,luminous],
+          [-.124,.058,.06],[-.109,.058,.061,.002]
+        ]:[
+          [-.222,.019,.023,0,0,skin],[-.207,.028,.032,0,0,skin],[-.198,.029,.032,0,0,skin],
+          [-.148,.032,.036,.001,0,skin],[-.104,.04,.043,.002,0,skin]
+        ];
+        const bend=winter?[
+          [-.073,.062,.064,.002],[-.046,.059,.063,.002],[-.018,.06,.062],
+          [0,.06,.062,-.002],[.018,.059,.061,-.001],[.044,.061,.064],[.067,.065,.066]
+        ]:[
+          [-.073,.043,.046,.002,0,skin],[-.046,.043,.045,.002,0,skin],
+          [-.018,.039,.042,.001,0,skin],[0,.038,.04,-.002,0,skin],
+          [.018,.04,.042,0,0,skin],[.036,.043,.046,0,0,skin],[.049,.047,.048,0,0,skin],
+          [.052,.053,.055,0,0,black],[.053,.062,.063,0,0,black],[.061,.063,.064]
+        ];
+        const upper=[
+          [.073,.066,.068],[.076,.068,.069,0,0,band],[.115,.071,.072,0,0,band],
+          [.118,.071,.072,0,0,band],[.121,.069,.071],[.157,.07,.073],
+          [.201,.067,.068,.001,-.004*s],[.226,.058,.059,0,-.009*s],
+          [.244,.042,.043,0,-.014*s],[.252,.022,.024,0,-.019*s]
+        ];
+        sleeve(a,cloth,[...cuff,...bend,...upper],cuff.length);
+        if(winter){
+          cushion(a.upper,navy,s*.069,-.107,.006,.018,.068,.064);
+          cushion(a.upper,shine,s*.079,-.103,.005,.006,.036,.039);
+          cushion(a.upper,navy,s*.083,-.103,.005,.005,.025,.031);
         }
+      }else{
+        loft(a.upper,cloth,[[winter?-.214:-.152,.061,.065],[-.133,.069,.071,0,0,band],
+          [-.087,.071,.073,0,0,band],[-.082,.071,.073],[.007,.067,.07],[.047,.031,.035,0,-s*.013]],8);
+        if(!winter)loft(a.upper,skin,[[-.218,.039,.04],[-.124,.052,.054]],7);
+        const w=winter?.058:.04;
+        loft(a.lower,winter?cloth:skin,[[-.217,w*.74,w*.79],[-.072,w*1.11,w*1.16],[.015,w,w]],8);
+        if(winter&&mid)loft(a.lower,luminous,[[-.146,.059,.061],[-.124,.061,.063]],8);
       }
-      orb(a.palm,hands,0,0,0,.039,.073,.03);
-      if(mid)orb(a.palm,hands,-s*.029,-.006,.017,.017,.032,.018);
-      loft(a.thigh,navy,[[-.28,.062,.064],[-.222,.078,.079],[-.042,.09,.091],[.057,.06,.07]]);
-      loft(a.shin,navy,[[-.263,.06,.069],[-.22,.066,.07],[-.045,.072,.077],[.036,.06,.069]]);
-      cushion(a.shoe,0x141c28,0,-.068,.03,.134,.045,.241);
-      loft(a.shoe,black,[[-.056,.065,.118,.033],[-.023,.066,.119,.034],[.014,.063,.104,.022],[.05,.056,.069]]);
+      // The origin is at the palm centre. A single curved finger block
+      // is enough for distant guards, with separate tips at close range.
+      loft(a.palm,hands,[[-.062,.022,.027],[-.043,.026,.033],
+        [-.009,.024,.039],[.018,.021,.038],[near?.028:.07,near?.017:.012,near?.035:.022]],near?10:6);
+      if(mid)loft(a.palm,hands,[[-.042,.012,.016,.015,-s*.011],
+        [-.013,.014,.019,.028,-s*.017],[.014,.011,.014,.038,-s*.019],[.025,.007,.009,.038,-s*.02]],7);
+      if(near)for(let j=0;j<4;j++){
+        const z=(j-1.5)*.018,reach=[.057,.071,.078,.072][j],curl=-s*(.019-.003*j);
+        loft(a.palm,hands,[[.013,.012,.01,z],[.038,.01,.009,z,curl*.34],
+          [reach-.006,.009,.008,z*1.023,curl],[reach,.005,.005,z*1.02,curl*1.14]],6);
+      }
+      if(near)trouserLeg(a,navy,false,false,false);
+      else{
+        loft(a.thigh,navy,[[-.278,.054,.057],[-.208,.067,.071],[-.068,.084,.093,-.006],[.026,.077,.078,-.006,-s*.01]],8);
+        loft(a.shin,navy,[[-.26,.052,.058],[-.218,.059,.061],[-.118,.065,.073,-.006],[-.019,.058,.063],[.021,.052,.058]],8);
+      }
+      const heel=0x101925;
+      loft(a.shoe,heel,[[-.0905,.056,.113,.03],[-.086,.065,.124,.03],[-.068,.065,.124,.03],
+        [-.064,.063,.121,.03,0,cloth]],near?14:8,.62);
+      loft(a.shoe,black,[[-.065,.064,.12,.03],[-.043,.063,.119,.031],[-.025,.061,.106,.022],
+        [.012,.055,.078,.004],[.048,.051,.056,-.005],[.076,.053,.055,-.006,0,black]],near?14:8,.75);
       if(mid){
-        cushion(a.thigh,cloth,.082*s,-.112,-.008,.034,.115,.103);
-        cushion(a.thigh,navy,.098*s,-.082,-.011,.019,.042,.111);
-        if(near)for(let i=0;i<2;i++)bar(a.shoe,0x516277,[-.037,.026-i*.009,.047+i*.022],[.037,.026-i*.009,.047+i*.022],.005);
+        cushion(a.thigh,cloth,.077*s,-.11,-.009,.03,.097,.094);
+        cushion(a.thigh,navy,.09*s,-.085,-.009,.018,.033,.101);
+        if(near){
+          orb(a.thigh,0x66788e,s*.1,-.088,-.009,.003,.005,.006,0,0,0,6,4);
+          for(let j=0;j<4;j++){
+            const y=.035-j*.018,z=.054+j*.016;
+            arc(a.shoe,0x47556b,[-.031,y,z-.005],[0,y+.013,z+.019],[.031,y,z-.005],.0034,4,4);
+          }
+        }
       }
     }
   }
   function gesture(person,side,time){
     const {duty,weight}=person;
     if(!duty||weight<.003)return null;
-    const neutral=[.243,-.145,.04,.237,.118,0,-.12,0];
+    const neutral=[.243,-.145,.04,.237,.118,0];
     let target=neutral;
-    if(side<0&&duty==='salute')target=[.145,.693,.123,.35,.502,.163,-.29,-.762];
-    if(side<0&&duty==='guide')target=[.681,.388+.025*sin(time*2.19),.178,.414,.365,.148,.14,1.45];
-    if(side<0&&duty==='wave')target=[.411+.062*sin(time*8),.743,.135,.369,.493,.126,-.29,.27*sin(time*8)];
-    if(side>0&&duty==='radio')target=[.099,.347,.213,.29,.181,.134,-1.31,0];
-    if(side>0&&duty==='guide')target=[.106,.089,.198,.277,.164,.046,-.94,.69];
+    if(side<0&&duty==='salute')target=[.145,.693,.123,.35,.502,.163];
+    if(side<0&&duty==='guide')target=[.681,.388+.025*sin(time*2.19),.178,.414,.365,.148];
+    if(side<0&&duty==='wave')target=[.411+.062*sin(time*8),.743,.135,.369,.493,.126];
+    if(side>0&&duty==='radio')target=[.099,.347,.213,.29,.181,.134];
+    if(side>0&&duty==='guide')target=[.106,.089,.198,.277,.164,.046];
     if(target===neutral)return neutral;
     // Interpolate directions, then restore each segment's length. Pass
     // the wrist in front of the elbow as the palm turns up to the cap.
-    const [x,y,z,ex,ey,ez,tilt,roll]=neutral.map((v,i)=>v+(target[i]-v)*weight);
+    const [x,y,z,ex,ey,ez]=neutral.map((v,i)=>v+(target[i]-v)*weight);
     const arc=sin(Math.PI*weight),ax=ex-.18+.09*arc,ay=ey-.384,az=ez+.049*arc;
     const bx=x-ex,by=y-ey,bz=z-ez+(duty==='guide'?.096:.24)*arc;
     const upper=.272/hypot(ax,ay,az),fore=.271/hypot(bx,by,bz);
     const u=.18+upper*ax,v=.384+upper*ay,w=upper*az;
-    return [u+fore*bx,v+fore*by,w+fore*bz,u,v,w,tilt,roll];
+    return [u+fore*bx,v+fore*by,w+fore*bz,u,v,w];
   }
   const actors=buildAvatars(B,{uniform,gesture,tones}),guards=[],posts=[];
   function post(gate,name,x,z,tx,tz,duty,patrol=null){
