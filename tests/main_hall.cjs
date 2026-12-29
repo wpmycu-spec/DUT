@@ -15,11 +15,12 @@ const env={
 };
 const src=['core','grading','maincourt','mobility','cycling','player']
   .map(name=>read('src/'+name+'.js')).join('\n');
-const {walker:p,pressed,floorAt,passable,travelSteps,walkingView,roof,hall}=Function(...Object.keys(env),src+`
+const {walker:p,pressed,floorAt,passable,travelSteps,walkingView,roof,hall,front,facade,blocks,MM}=Function(...Object.keys(env),src+`
   // Keep the real room mesh but omit the browser canvas used by its painting.
   hallMaterial=()=>new T.MeshBasicMaterial({side:T.DoubleSide});
   fitStreetGrades();indexCampusRoads();buildMainCourt(B);
-  return {walker,pressed,floorAt,passable,travelSteps,walkingView,roof:mainHallCeiling,hall:mainHallMesh()};
+  return {walker,pressed,floorAt,passable,travelSteps,walkingView,roof:mainHallCeiling,hall:mainHallMesh(),
+    front:B.frame(-1.86,19.19,.0091,B.g(-2,25)),facade:triBatches.get('0x0/0').geometry(),blocks:batches.get('0x0/b/0'),MM};
 `)(...Object.values(env));
 
 // A valid collision gap can still be concealed by the back of a visible
@@ -43,7 +44,58 @@ for(const s of [-1,1]){
   assert.equal(firstFinish(s*4.41,.34,-4,1),7,'门扇面板缺失');
   assert.equal(firstFinish(s*1.53,2.371,-10,-1),6,'画框斜面缺失');
 }
+// Each gallery panel has three pairs of crossed bars. Check the bars
+// themselves and the openings beside them at both heights.
+function galleryHit(x,y,z,dy,dz){
+  const ray=new Raycaster(new Vector3(x,y,z),new Vector3(0,dy,dz),0,2.24);
+  const hit=ray.intersectObject(hall,false)[0];
+  return hit&&g.attributes.finish.array[hit.face.a*4+3];
+}
+for(const bay of [-1.5,-.5,.5,1.5])for(const k of [-1,0,1])for(const y of [4.46,4.736]){
+  const x=bay*2.554+k*.558;
+  assert.equal(galleryHit(x,y,-4,0,-1),0,'栏板交叉杆缺失');
+  for(const side of [-1,1])assert.equal(galleryHit(x+.147*side,y,-4,0,-1),undefined,'栏板透孔被封住');
+}
+for(const col of [-1,0,1])for(const s of [-1,1]){
+  assert.equal(galleryHit(col*3.752+s*.573,5,-3.613,1,0),3,'方格顶筒灯被梁遮挡');
+}
 console.log('主楼门厅几何与开口通过',g.index.count/3,'个三角形',size,'字节');
+
+// From the square the main facade must stand on its own even when
+// curtains and frame details are culled. Check the submitted coarse
+// faces and solid blocks in the same local frame as the entrance.
+const T=env.THREE,material=hall.material;
+const skin=new T.Mesh(facade,material),boxes=new T.InstancedMesh(new T.BoxGeometry(),material,blocks.count);
+boxes.instanceMatrix.array.set(blocks.m);
+const finishes=blocks.a;
+function sample(x,y,z=.82,dx=0){
+  const direction=dx?new Vector3(dx*front.c,0,-dx*front.s):new Vector3(-front.s,0,-front.c);
+  const ray=new Raycaster(new Vector3(...front.wp([x,y,z])),direction,0,.82);
+  const hit=ray.intersectObjects([skin,boxes],false)[0];
+  assert(hit,'立面缺口 '+[x,y,z]);
+  const kind=hit.object===skin?facade.attributes.finish.array[4*hit.face.a+3]:finishes[4*hit.instanceId+3];
+  return {kind,d:hit.distance};
+}
+for(let k=-5;k<=5;k++){
+  const end=Math.abs(k)===5,x=end?Math.sign(k)*19.634:k*4.018;
+  const wall=sample(x,16.82);
+  assert.equal(wall.kind,MM.granite,'窗间墙缺失');
+  for(const s of [-1,1]){
+    const u=x+s*(end?.28:.816);
+    for(const y of [11.2,14.95,18.72,22.04,23.77]){
+      const pane=sample(u,y);
+      assert.equal(pane.kind,MM.glass,'南立面玻璃被遮挡 '+[u,y]);
+      assert(pane.d>wall.d+.1,'窗洞退深不足');
+    }
+    const side=sample(x+s*(end?.45:1.2),14.95,.312,s);
+    assert.equal(side.kind,MM.ashlar,'窗侧缺少石柱返面');
+    assert(side.d>.16&&side.d<.26,'窗侧错位');
+  }
+  assert.equal(sample(x,18.72).kind,end?MM.glass:MM.granite,'两端单窗和中部双窗分格不符');
+  assert.equal(sample(x+.11,23.77).kind,MM.glass,'顶层通长上亮被遮挡');
+  assert.equal(sample(x,24.27).kind,MM.granite,'顶层窗上实墙缺失');
+}
+console.log('主楼南立面九组双窗、两端单窗、上亮和两侧石柱返面通过。');
 
 const c=Math.cos(.0091),s=Math.sin(.0091);
 const point=(x,z)=>[-1.86+c*x+s*z,19.19-s*x+c*z];
