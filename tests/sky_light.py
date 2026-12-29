@@ -71,8 +71,19 @@ window.sampleLighting=()=>{
   prior=next
  }
  eye.clearViewOffset();renderer.setRenderTarget(null);
+ // A flat window at the edge of a jamb cannot borrow a reflected
+ // direction from the wall. Test the actual pixel and lens scale used
+ // to select its cloud mip. Doubling either resolves one finer level.
+ function glass(height,zoom){
+  renderer.setSize(w,height,false);
+  camera.zoom=zoom;camera.updateProjectionMatrix();cloudDrift();
+  return uniforms.uPaneMip.value
+ }
+ const normal=glass(h,1),tele=glass(h,2),dense=glass(2*h,1);
+ if(abs(normal-tele-1)>1e-6||abs(dense-tele)>1e-6||glass(h,1)!==normal)
+  throw Error('Unstable window reflection '+[normal,tele,dense]);
  target.dispose();cloud.dispose();
- return {open,covered,disc,hidden,peak,range}
+ return {open,covered,disc,hidden,peak,range,normal,tele,dense}
 };
 """
 

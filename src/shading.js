@@ -217,11 +217,20 @@ async function maskTex(canvas,channel,aniso,checkpoint){
 // the decoded source lets Three recreate the texture after context loss.
 reg('uCloud',null);
 const cloudFlow=reg('uFlow',new T.Vector4(1,0,0,1)).value;
+const paneMip=reg('uPaneMip',1.88);
 let cloudBearing=0;
 function cloudDrift(){
  // Limit angular drift so the baked bright edges remain on the sun side.
  const a=cloudBearing+.156*sin(elapsed*.00335);
- cloudFlow.x=cos(a);cloudFlow.y=sin(a)
+ cloudFlow.x=cos(a);cloudFlow.y=sin(a);
+ // At the centre of a perspective image a pixel subtends 2/(h*f).
+ // The half-width of the cloud projection cancels that factor of two.
+ // Use the actual backing store, including dynamic scaling and photos.
+ const size=uniforms.uCloud.value?.image?.width;
+ if(size&&screenCanvas.height){
+  const focal=screenCanvas.height*camera.projectionMatrix.elements[5];
+  paneMip.value=1.88+Math.log2(size*(1-.167*uniforms.uBlueHour.value)/max(1,focal))
+ }
 }
 async function prepareSky(){
  if(typeof CAMPUS_SKY==='undefined')return;
@@ -460,6 +469,7 @@ float directShadow(vec3 p,vec3 n){
 }
 uniform vec4 uFlow;
 uniform sampler2D uCloud;
+uniform float uPaneMip;
 vec2 skyUV(vec3 ray);
 // Project the same sky that the player sees onto a high cloud deck.
 // Its low-frequency optical depth gives a broad penumbra that crosses
@@ -620,15 +630,22 @@ float cloudAlpha(float coverage,float y){
 // In blue hour the cloud deck reaches much lower. Start at zero opacity
 // on both presets so the horizon cannot cut a hard line across a pane.
 bool reflectedClouds(float y){return y>(snowDusk()?.022:.098);}
-vec3 skyReturn(vec3 ray){
+vec3 skyReturn(vec3 ray,bool pane){
  float ds=max(.0,dot(uSun,ray));
  vec3 c=skyLight(ray);
  if(reflectedClouds(ray.y)&&uLow<.5&&uReflection<.5){
-  vec3 depth=texture2D(uCloud,.5+.5*skyUV(ray),1.88).rgb;
+  // Neighbouring fragments at a muntin can shade stone or a different
+  // pane. Their rays cannot supply the derivatives of this reflection.
+  // Use the sphere projection's local scale for glass. Moving water
+  // still needs the wider footprint of the waves themselves.
+  vec2 uv=.5+.5*skyUV(ray);
+  vec3 depth=pane?textureLod(uCloud,uv,max(.0,uPaneMip-log2(1.+ray.y))).rgb
+                 :texture2D(uCloud,uv,1.88).rgb;
   c=mix(c,cloudColor(depth,ds,ray.y),cloudAlpha(depth.g,ray.y)*.89);
  }
  return c;
 }
+vec3 skyReturn(vec3 ray){return skyReturn(ray,false);}
 // Both the terrain plan and the slightly raised direction arrows use the
 // same worn thermoplastic finish. Breaks are stable in world space.
 vec3 wornMark(vec3 paint,vec2 g,vec3 fleck,float distanceToEye){

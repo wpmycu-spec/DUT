@@ -612,7 +612,7 @@ vec3 glassTone(vec3 base,vec3 rd,vec3 n,vec3 p,float st){
  vec2 tilt=vec2(st-.5,fract(st*16.91)-.5);
  if(detail&&dist<76.)tilt+=.33*(texture2D(uGrain,co*.0017).rg-.5)*(1.-smoothstep(37.,76.,dist));
  ref=normalize(ref+vec3(side.x*tilt.x,tilt.y,side.y*tilt.x)*.018);
- vec3 sky=skyReturn(ref);
+ vec3 sky=skyReturn(ref,true);
  // Put the sun on the sky side of the courtyard trace so the leaves and
  // opposite roof can occlude its image just as they occlude the clouds.
  float glint=pow(max(0.,dot(ref,uSun)),391.);

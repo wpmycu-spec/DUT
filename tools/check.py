@@ -51,6 +51,7 @@ JOBS = {
         "shelter_weather.py", "winter_browser.py --webgl", "stability_browser.py --webgl", "session_browser.py --webgl", "day_browser.py --webgl", "arrival_browser.py --full --captures review/follow",
         "endurance_browser.py --webgl --touch --cycles 3",
         "performance.py --webgl --compare-boxes --compare-sight --compare-groves --quality 0 --width 768 --height 432 --views west,rainbow,lake,main,read",
+        "performance.py --webgl --compare-sight --quality 1 --width 456 --height 258 --views gate --frames 1",
         "entry_hd.py 云游大工/云游大工.html --fine --view 1 --recover --width 1024 --height 624",
         "entry_hd.py 云游大工/云游大工.html --touch --quick --width 844 --height 390 --dpr 2",
         "release_browser.py --recover --touch", "release_browser.py --offline",
