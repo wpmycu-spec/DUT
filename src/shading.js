@@ -1504,25 +1504,51 @@ void main(){
  // A narrow sky opening remains below the cap, on either side of the arch.
  vec3 gate=p-uGateBase;
  if(uIndoor<.5&&ds<51.&&abs(gate.y)<7.2&&dot(gate.xz,gate.xz)<115.&&
-    (m==34.||m==11.||m==3.||m==0.)){
-  vec2 bay=abs(vec2(dot(gate.xz,uGateAxis*vec2(1.,-1.)),dot(gate.xz,uGateAxis.yx)));
+    (m==34.||m==11.||m==3.||m==0.||m==6.)){
+  float depth=dot(gate.xz,uGateAxis.yx);
+  vec2 bay=abs(vec2(dot(gate.xz,uGateAxis*vec2(1.,-1.)),depth));
   float lateral=abs(bay.x-5.642);
-  float side=abs(dot(n.xz,uGateAxis.yx));
   float y=gate.y;
-  float lip=smoothstep(5.38,5.83,y)*(1.-smoothstep(5.83,5.94,y));
-  float lintel=smoothstep(5.84,5.94,y)*(1.-smoothstep(6.55,6.67,y));
-  float roll=smoothstep(6.23,6.65,y);
-  float shaft=(1.-smoothstep(.606,.707,lateral))*smoothstep(.12,.94,y)*(1.-smoothstep(4.29,5.52,y));
-  float pier=shaft*(.34+.66*side)*(.83+.17*smoothstep(.67,.89,bay.y));
-  float skylight=(.074+.113*roll)*lintel*side+.136*pier;
-  float rim=(1.-smoothstep(.0,.076,abs(y-5.843)))+.83*smoothstep(6.51,6.68,y);
   float fade=(1.-smoothstep(29.,51.,ds))*(1.-smoothstep(7.24,7.62,bay.x))*(1.-smoothstep(1.44,1.7,bay.y));
-  float bounce=(1.-uNight)*(1.-.65*uWeather.y)*fade;
-  o*=1.-.21*lip*(1.-smoothstep(.74,1.36,bay.y))*fade;
-  o+=c*bounce*(vec3(.69,.73,.81)*skylight+uDirect*(.142*rim+.067*pier*side));
-  vec3 distanceToLamp=vec3(lateral,max(abs(y-4.216)-.29,.0),bay.y-1.035);
-  float spill=1./(1.+13.*dot(distanceToLamp,distanceToLamp));
-  o+=vec3(1.,.62,.25)*c*(.49*spill+.086*rim)*fade*smoothstep(.03,.61,uNight);
+  // The opal strip sits proud of the plaque on both faces. Its brass
+  // caps shade the ends. The hand-painted ink is a separate flat finish.
+  float lit=fade*smoothstep(.03,.61,uNight);
+  float height=abs(y-4.217);
+  if(m==6.){
+   if(lateral<.14&&height<.36){
+    float core=(1.-smoothstep(.072,.343,height))*(1.-.49*smoothstep(.074,.127,lateral));
+    c*=mix(vec3(1.),vec3(.63,.46,.35)+vec3(.43,.47,.44)*core,lit);
+   }
+  }else{
+   float side=abs(dot(n.xz,uGateAxis.yx));
+   float lip=smoothstep(5.38,5.83,y)*(1.-smoothstep(5.83,5.94,y));
+   float lintel=smoothstep(5.84,5.94,y)*(1.-smoothstep(6.55,6.67,y));
+   float roll=smoothstep(6.23,6.65,y);
+   float shaft=(1.-smoothstep(.606,.707,lateral))*smoothstep(.12,.94,y)*(1.-smoothstep(4.29,5.52,y));
+   float pier=shaft*(.34+.66*side)*(.83+.17*smoothstep(.67,.89,bay.y));
+   float skylight=(.074+.113*roll)*lintel*side+.136*pier;
+   float rim=(1.-smoothstep(.0,.076,abs(y-5.843)))+.83*smoothstep(6.51,6.68,y);
+   float bounce=(1.-uNight)*(1.-.65*uWeather.y)*fade;
+   o*=1.-.21*lip*(1.-smoothstep(.74,1.36,bay.y))*fade;
+   o+=c*bounce*(vec3(.69,.73,.81)*skylight+uDirect*(.142*rim+.067*pier*side));
+   vec3 q=vec3(lateral,max(height-.275,.0)*.77,bay.y-1.104);
+   float brass=(.18+.82*side)*smoothstep(.39,.84,bay.y)/(1.+8.4*dot(q,q));
+   // The short reverse plaque has a lower drip. A soft penumbra beneath
+   // each lip leaves room for the first brush stroke on the porcelain.
+   float below=(depth>.0?3.678:2.999)-y;
+   float drip=smoothstep(-.014,.03,below)*(1.-smoothstep(.03,.246,below));
+   brass*=1.-.72*drip*(1.-smoothstep(.304,.38,lateral));
+   // Return from the round downlight and the two short strips under
+   // the drip. The front of the lintel itself sees the open sky.
+   vec2 lamp=vec2(bay.x,bay.y*1.39);
+   vec2 strip=vec2(max(.0,abs(bay.x-6.713)-.32),bay.y-1.09);
+   float centre=(1.-smoothstep(5.47,5.87,y))/(1.+1.33*dot(lamp,lamp));
+   float wings=1./(1.+9.4*dot(strip,strip));
+   float soffit=smoothstep(5.12,5.46,y)*(1.-smoothstep(5.78,5.88,y));
+   float pool=(.41*centre+.28*wings)*soffit;
+   float cool=.32*lintel*side+.61*soffit+shaft*(1.-.73*side);
+   o+=c*lit*(vec3(1.,.607,.247)*(.62*brass+pool)+vec3(.034,.071,.148)*cool);
+  }
  }
  // Light grazing the main entrance. The square pier spacing and the
  // pendant positions match portico() in the building's local frame.
@@ -1531,16 +1557,42 @@ void main(){
   float x=dot(entry.xz,uHallAxis.xy*vec2(1.,-1.));
   float z=dot(entry.xz,uHallAxis.yx),h=entry.y+7.019;
   if(z>-.21&&abs(x)<12.35){
-   float side=abs(x)-clamp(floor(abs(x)/4.018),0.,1.)*4.018-2.009;
+   float side=abs(x)-min(floor(abs(x)/4.018),1.)*4.018-2.009;
    float height=abs(h-4.298);
-   vec3 q=vec3(side*.91,max(0.,height-.54)*.48,z-4.728);
-   float column=1./(1.+2.23*dot(q,q));
-   float neck=smoothstep(5.84,6.66,h)*(1.-smoothstep(7.,7.88,h));
-   float ceiling=neck*(1.-smoothstep(4.37,5.89,z));
-   float porch=(1.-smoothstep(2.91,6.69,h))*(1.-smoothstep(3.22,8.44,z));
-   float band=column*(.311+.53*neck)+.163*ceiling+.101*porch;
-   band*=smoothstep(-.21,.33,z)*(1.-smoothstep(10.63,12.35,abs(x)));
-   o+=vec3(1.,.664,.339)*band*(c*.76+.27)*min(1.,1.48*uNight)*(1.-smoothstep(85.,122.,ds));
+   float lit=smoothstep(.0,.67,uNight)*(1.-smoothstep(85.,122.,ds));
+   lit*=smoothstep(-.21,.33,z)*(1.-smoothstep(10.63,12.35,abs(x)));
+   if(m==6.){
+    // Light through the cylindrical milk glass falls off as the ray
+    // grazes the copper stiles. Retain the ivory centre of each pendant.
+    vec3 opal=vec3(.61,.43,.276);
+    if(z>4.3){
+     vec2 centre=vec2(side*sign(x),z-4.672);
+     vec2 ray=vec2(dot(rd.xz,uHallAxis.xy*vec2(1.,-1.)),dot(rd.xz,uHallAxis.yx));
+     float edge=abs(centre.x*ray.y-centre.y*ray.x);
+     float core=(1.-.74*smoothstep(.031,.222,edge))*(1.-.82*smoothstep(.054,.568,height));
+     // Leave headroom for the glow sprite, strongest on the lamp axis.
+     opal+=vec3(.327,.266,.303)*core;
+    }else opal+=vec3(.412,.431,.474)*(1.-smoothstep(6.53,6.794,h));
+    c*=mix(vec3(1.),opal,lit);
+   }else{
+    vec3 q=vec3(side,max(0.,height-.533)*.51,z-4.727);
+    float column=1./(1.+2.53*dot(q,q));
+    float front=max(.0,dot(n.xz,uHallAxis.yx));
+    float neck=smoothstep(5.64,6.64,h)*(1.-smoothstep(6.93,7.72,h));
+    // Five octagons on the centreline of the bays, offset by half a
+    // bay from the four wall lights. Keep the drip outside their pools.
+    float bay=abs(x)-min(floor(abs(x)/4.018+.5),2.)*4.018;
+    vec2 lamp=vec2(bay,z-2.55);
+    float ceiling=neck*(1.-smoothstep(4.15,5.37,z));
+    float pendant=1./(1.+1.67*dot(lamp,lamp));
+    float porch=(1.-smoothstep(2.91,6.69,h))*(1.-smoothstep(3.22,8.44,z));
+    float beam=column*(.405+.37*neck)*(.32+.68*front);
+    beam+=ceiling*(.074+.48*pendant)+.072*porch;
+    // Horizontal treads see the sconces. The risers face the square.
+    float steps=smoothstep(3.66,5.02,z)*(1.-smoothstep(5.04,8.04,z))*(1.-smoothstep(1.19,1.69,h));
+    beam+=steps*max(.0,n.y)*.151/(1.+.91*side*side);
+    o+=lit*((c*.84+.15)*vec3(1.,.63,.302)*beam+c*vec3(.033,.057,.094)*steps*front);
+   }
   }
  }
  if(m==1.&&uSeason>2.5&&uNight>.01&&ds<245.){
