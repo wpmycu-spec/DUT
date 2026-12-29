@@ -503,7 +503,12 @@ vec3 air(vec3 col,vec3 p){
  if(uIndoor>.5)return col;
  vec3 v=p-cameraPosition;
  float r=length(v);
- float ds=clamp(dot(v/max(r,.001),uSun),0.,1.);
+ float ds=clamp(dot(v,uSun)/max(r,.001),0.,1.);
+ float elevation=abs(v.y)/max(1.,r);
+ // The water material already applies air between the player and the
+ // ripple. On the mirrored view only integrate from that intersection
+ // to the far bank. The clip plane sits 4 cm below the water.
+ if(uReflection>.5)r*=clamp((p.y-uClip-.04)/max(.001,v.y),.0,1.);
  float sun=ds*ds;sun=sun*sun*ds;
  float sunset=uEvening*(1.-uNight*.52);
  float haze=1.-exp(-max(0.,r-6.)*(.00112+.00046*smoothstep(70.,670.,r)+.00076*uNight+.00037*uEvening+.00072*sun));
@@ -517,27 +522,26 @@ vec3 air(vec3 col,vec3 p){
  // At eye level the first row of trees and the distant bank see very
  // different paths through the air. Backscatter cools the shaded side
  // of the avenue, while forward scatter follows the actual sun.
- float level=1.-smoothstep(.023,.314,abs(v.y)/max(1.,r));
+ float level=1.-smoothstep(.02,.267,elevation);
  float layer=level*smoothstep(13.,154.,r)*(1.-smoothstep(205.,663.,r));
  float dry=(1.-uWeather.y)*(1.-uBlueHour);
  float glint=sunset*sun*dry;
- haze+=(1.-haze)*layer*(.081*clearDay+.137*glint+.118*uNight*dry);
- clouds+=vec3(.18,.064,-.046)*glint+vec3(-.112,-.031,.058)*(1.-ds)*clearDay;
+ haze+=(1.-haze)*layer*(.073*clearDay+.062*glint+.105*uNight*dry);
+ clouds+=vec3(.085,.029,-.027)*glint+vec3(-.112,-.031,.058)*(1.-ds)*clearDay;
  // A denser layer near eye level separates successive tree lines.
  // Roofs seen above it and the near bank keep their local contrast.
  if(uFineLight>.5){
-  float low=1.-smoothstep(.016,.219,abs(v.y)/max(1.,r));
-  float depth=smoothstep(25.,193.,r);
-  float dust=low*sunset*(1.-uWeather.y)*sun;
-  haze*=1.-.17*(1.-low)*(1.-uWeather.y);
-  haze+=(1.-haze)*depth*.291*dust;
-  clouds+=vec3(.407,.192,.047)*dust;
+  float depth=smoothstep(52.,225.,r);
+  float dust=level*sunset*(1.-uWeather.y)*sun;
+  haze*=1.-.17*(1.-level)*(1.-uWeather.y);
+  haze+=(1.-haze)*depth*.243*dust;
+  clouds+=vec3(.38,.172,.044)*dust;
  }
  if(snowDusk()){
   clouds=mix(clouds,mix(uHaze,uHorizon,.063+.54*sun),uBlueHour);
   // Cool the distance slightly; shallow mist catches the last rose light
   // along the road while the top edges of the buildings remain distinct.
-  float low=1.-smoothstep(.015,.148,abs(v.y)/max(r,1.));
+  float low=1.-smoothstep(.015,.148,elevation);
   float veil=low*smoothstep(24.,178.,r);
   clouds+=vec3(.111,.053,.019)*veil*uBlueHour;
   haze*=mix(1.,.845+.13*smoothstep(90.,315.,r)+.30*veil,uBlueHour);

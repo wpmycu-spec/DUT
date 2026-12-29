@@ -33,12 +33,18 @@ PROBE = r"""
  depth.needsUpdate=true;
  Object.assign(uniforms,{uShadowOn:U(1),uTap:U(1/32),uSunMap:U(depth),uShadowBasis:U(new T.Matrix3()),
   uSunMatrix:U(new T.Matrix4().makeScale(1/16,1/16,-1/16)),uShadowPitch:U(new T.Vector2(1,1/32)),
+  uHaze:U(V(.80,.82,.86)),uReflection:U(0),uClip:U(2.96),uFineLight:U(0),
   shadowTest:U(0)});
  const material=new T.ShaderMaterial({uniforms,depthTest:false,depthWrite:false,
   vertexShader:'void main(){gl_Position=vec4(position.xy,0.,1.);}',
   fragmentShader:shared+windows+`
    uniform float shadowTest;
    void main(){
+    if(shadowTest>1.25){
+     vec3 ray=vec3(-gl_FragCoord.x,6.,gl_FragCoord.y);
+     gl_FragColor=vec4(air(vec3(.184,.124,.09),ray*(shadowTest-1.)),1.);
+     return;
+    }
     if(shadowTest>.5){
      vec3 receiver=vec3((gl_FragCoord.x-128.)*.051,0.,(gl_FragCoord.y-48.)*.067);
      vec3 normal=normalize(vec3(.88,.1,.34));
@@ -89,6 +95,26 @@ PROBE = r"""
  const left=receiver(0),right=receiver(.006);
  if(gl.getError()||gl.isContextLost())throw Error('shadow readback');
  stats.shade={changed:left.filter((s,i)=>s!==right[i]).length,levels:new Set(left).size};
+ // The camera is at zero, the water at 3 m, the wall at 6 m. In a
+ // mirror only the half-ray beyond the water should have accumulated
+ // haze. Compare it with the same half in the normal view.
+ function haze(scale,mirror){
+  uniforms.shadowTest.value=1+scale;
+  uniforms.uReflection.value=mirror;
+  return receiver(-.8)
+ }
+ stats.haze=[];
+ for(const fine of [0,1])for(const winter of [0,1]){
+  uniforms.uFineLight.value=fine;uniforms.uBlueHour.value=winter;
+  const full=haze(1,0),half=haze(.5,0),bank=haze(1,1);
+  let delta=0,contrast=0;
+  for(let i=0;i<half.length;i++){
+   delta=Math.max(delta,Math.abs(bank[i]-half[i]));
+   contrast=Math.max(contrast,Math.abs(full[i]-half[i]))
+  }
+  if(delta>1||contrast<8||gl.getError())throw Error('Mirror haze '+[delta,contrast]);
+  stats.haze.push({delta,contrast})
+ }
  renderer.dispose();
  return stats
 }
