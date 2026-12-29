@@ -69,13 +69,17 @@ def play(page, path, touch, output):
             check("lunch.tasted && profile.extras.day.run.lunch===lunch.n && profile.dojo===1")
 
     def story():
-        if touch:
-            press('#tutorial .try-day' if page.locator('#tutorial .try-day').is_visible() else '#dayGuide')
+        if touch and page.locator('#tutorial [data-act=gate-open]').is_visible():
+            press('#tutorial [data-act=gate-open]')
+            check("panelKey==='gate' && !profile.extras.gate")
         else:
-            page.keyboard.press('t')
-        check("panelKey==='day'")
-        capture('task-'+str(js('profile.extras.gate?.stage||0')))
-        action('gate-open')
+            if touch:
+                press('#dayGuide')
+            else:
+                page.keyboard.press('t')
+            check("panelKey==='day'")
+            capture('task-'+str(js('profile.extras.gate?.stage||0')))
+            action('gate-open')
         check("panelKey==='gate'")
         sizes = [(568, 320), (740, 360), (844, 390)] if touch else [(1280, 800)]
         for width, height in sizes:
@@ -111,6 +115,9 @@ def play(page, path, touch, output):
         press('#atelier [data-act=saveLook]')
         js('tickTest();updateHUD(true)')
         check("activeScene==='walk' && !panelKey && !profile.extras.gate?.stage")
+        assert page.locator('#tutorial button').all_inner_texts()==['继续剧情','自由漫游']
+        press('#tutorial [data-val=roam]')
+        check("dom('tutorial').hidden && !panelKey && !route && !profile.extras.gate")
         press('#minimap')
         press('#placeList [data-act=place][data-val=west]')
         check("panelKey==='map' && mapState.chosen==='west'")

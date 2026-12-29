@@ -165,7 +165,10 @@ function dispatch(cmd,v='',el=null){
   if(v==='map')openMapAt();else openPage(v)
  }
  else if(cmd==='close')closePage();
- else if(cmd==='lessTips')dom('tutorial').hidden=true;
+ else if(cmd==='lessTips'){
+  dom('tutorial').hidden=true;
+  if(v==='roam')toast(touched?'想看剧情，点小地图 → 西南门 → 校门故事':'随时按 '+keyName('T')+'，在校园任务里继续剧情。','hint',4200)
+ }
  else if(cmd==='map')openMapAt();
  else if(cmd==='routeView')routeView();
  else if(cmd==='handbook')openMapAt();

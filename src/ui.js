@@ -55,11 +55,14 @@ function guideBrief(k,always=false){
  fallback:'浏览器未允许锁定。鼠标仍能转动视角，按 Esc 停止跟随。'
  };
  const t=dom('tutorial');if(!hints[k])return;
- const start=k==='welcome'?btn('day',profile.role==='毕业生'?'校园任务':'有人喊你','','try-day'):'';
+ const choice=k==='welcome'&&profile.role!=='毕业生'&&!profile.extras.gate;
+ const start=choice?btn('gate-open','继续剧情','','try-day'):
+  k==='welcome'?btn('day','校园任务','','try-day'):'';
  const tip=touched?esc(hints[k]):esc(walkHelp(hints[k])).replace(/[A-Z0-9][A-Za-z0-9]*/g,'<kbd>$&</kbd>');
- t.innerHTML=ico('hint',17)+'<span>'+tip+'</span>'+start+btn('lessTips','知道了','','');
+ const dismiss=choice?btn('lessTips','自由漫游','','','roam'):btn('lessTips','知道了');
+ t.innerHTML=ico('hint',17)+'<span>'+tip+'</span>'+start+dismiss;
  t.dataset.hint=k;t.hidden=false;if(!profile.tipRead.includes(k))profile.tipRead.push(k);
- clearTimeout(guideTimer);guideTimer=setTimeout(()=>t.hidden=true,k==='welcome'&&!touched?10400:6100)
+ clearTimeout(guideTimer);guideTimer=setTimeout(()=>t.hidden=true,choice||k==='welcome'&&!touched?10400:6100)
 }
 function updateAudioMix(){
  soundscape.mixVolume(profile.volWorld/100,profile.volFX/100,profile.volMusic/100,profile.volVoice/100);
