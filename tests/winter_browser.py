@@ -104,8 +104,8 @@ def exercise(page, url, webgl, output):
         page.locator('#nick').fill('雪后赶课')
         page.locator('[data-act=saveLook]').click()
         expect("activeScene==='walk'&&profile.arrived&&profile.enrolled&&season===3"
-               "&&campusWeather.timeText()==='6点'&&campusWeather.autoSeason&&campusWeather.weather==='auto'"
-               "&&night<.3&&profile.visits.includes('west')")
+               "&&campusWeather.timeText()==='18点'&&campusWeather.autoSeason&&campusWeather.weather==='auto'"
+               "&&Math.abs(night-.49)<.001&&uniforms.uBlueHour.value>.999&&campusWeather.fade>.72&&profile.visits.includes('west')")
         expect("passable(walker.x,walker.z,.36)&&abs(walker.y-floorAt(walker.x,walker.z))<.01"
                "&&dist2(walker.x,walker.z,arrivalFilm.landing.x,arrivalFilm.landing.z)<.01&&abs(walker.yaw-arrivalFilm.landing.yaw)<.001")
         expect("profile.last&&Math.abs(profile.last.yaw-walker.yaw)<.001&&profile.season===3")

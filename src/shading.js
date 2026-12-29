@@ -54,9 +54,10 @@ reg('uSurface',null);reg('uAO',null);reg('uStreet',null);reg('uOcc',null);reg('u
 reg('uMapSize',new T.Vector4(-1500,-1360,2560,2200));
 reg('uShadowPitch',new T.Vector2(.1,.0017));reg('uSunMap',null);reg('uSunMatrix',mat4());reg('uTap',1/2048);
 reg('uMirrorMap',null);reg('uMirrorMatrix',mat4());reg('uMirrorOn',0);
-reg('uFineLight',0);
+reg('uFineLight',0);reg('uBlueHour',0);
 reg('uPavilionRoof',new T.Vector4(0,0,0,0));reg('uPavilionAxis',new T.Vector2(1,0));
 reg('uHallRoof',new T.Vector4(0,-1e4,0,0));reg('uHallAxis',new T.Vector4(1,0,0,0));
+reg('uGateBase',V3(0,-1e4,0));reg('uGateAxis',new T.Vector2(1,0));
 reg('uBochuanRoof',new T.Vector4(0,0,-1e4,-1e4));
 reg('uLingxiRoof',new T.Vector4(0,0,-1e4,0));
 reg('uTrainingFrame',new T.Vector4(-1e4,-1e4,1,0));
@@ -272,6 +273,7 @@ function setLighting(periodValue=period,slot=0){
  }
  period=periodValue;sunSlot=period===0&&schoolLight[slot]?slot:0;
  const cue=schoolLight[sunSlot],a=lightCue();
+ setU('uBlueHour',+(season===3&&period===2));
  night=a[7];setU('uNight',night);setU('uSeason',season);setU('uEvening',a[8]);
  for(let i=0;i<6;i++)uniforms[lightKeys[i]].value.copy(colV(a[i]));
  uniforms.uSun.value.set(...(period===0?(cue?.sun||seasonalSun)[season]:a[6])).normalize();
@@ -300,7 +302,7 @@ const sharedGL=`
 uniform sampler2D uGrain, uSunMap, uAO, uStreet;
 uniform vec4 uWeather;
 uniform float uTime,uNight,uEvening,uSeason,uIndoor,uShadowOn,uTap,uReflection,uClip,uLow;
-uniform float uFineLight;
+uniform float uFineLight,uBlueHour;
 #ifdef WINTER_GROUND
 #define uSeason 3.
 #endif
@@ -321,7 +323,7 @@ vec2 rainRing(vec2 p){
  return radius/max(.001,r)*wave*(1.-age)*28.;
 }
 vec2 mapUV(vec2 xz){return vec2(0.,1.)+(xz-uMapSize.xy)/uMapSize.zw*vec2(1.,-1.);}
-bool snowDusk(){return uWeather.w<.5&&uSeason>2.5&&uNight>.01&&uEvening>.5;}
+bool snowDusk(){return uBlueHour>.0001;}
 // At dusk the warm fluorescent and sodium fixtures stand out against
 // skylight on the snow. Keep coloured bridge LEDs and traffic lamps intact.
 vec3 lampSpill(vec3 source){
@@ -403,6 +405,19 @@ float directShadow(vec3 p,vec3 n){
  float res=uLow>.5||uReflection>.5?shTap(v.xy,depth,slope):filteredShadow(v.xy,depth,slope);
  return mix(res,1.,smoothstep(.80,1.,border));
 }
+uniform vec4 uFlow;
+uniform sampler2D uCloud;
+vec2 skyUV(vec3 ray);
+// Project the same sky that the player sees onto a high cloud deck.
+// Its low-frequency optical depth gives a broad penumbra that crosses
+// the lawns and buildings continuously. Keep the projection world-fixed
+// so turning around or using the mirrored camera cannot move a shadow.
+float cloudSun(vec3 p){
+ vec3 ray=normalize(uSun*max(72.,458.-p.y)+vec3(p.x,0.,p.z)*uSun.y);
+ vec2 uv=.5+.5*skyUV(ray);
+ float cover=textureLod(uCloud,uv,4.25).g;
+ return 1.064-.367*smoothstep(.084,.84,cover)*smoothstep(.1,.36,uSun.y);
+}
 // Swatches are stored as display colours. Sum direct light, ground return
 // and open-sky illumination in an approximate linear-light space. The soft
 // shoulder below preserves texture in pale south-facing stone and winter snow.
@@ -418,9 +433,17 @@ vec3 illuminate(vec3 c,vec3 n,vec3 p,float sh,float ao){
   // Snow-lit horizontal surfaces receive more skylight. A low sun can
   // still pick out the cornices without turning the entire wall orange.
   amb*=1.+.275*uNight*(.33+.67*up);
-  if(snowDusk())direct*=.58;
+  direct*=1.-.42*uBlueHour;
  }
  float exposure=sun*sh*mix(.58,1.,ao);
+ if(uFineLight>.5&&uIndoor<.5){
+  float clear=(1.-uWeather.y)*(1.-uNight);
+  if(exposure>.002&&clear>.02)exposure*=mix(1.,cloudSun(p),clear);
+  // In the penumbra the sky is the principal light. Keep the return
+  // from the ground warmer under a soffit than on horizontal paving.
+  float cool=clear*up*(1.-min(exposure*2.,1.));
+  amb*=vec3(1.)+vec3(-.066,.001,.074)*cool;
+ }
  // A small diffuse return from sunlit paths on the opposite wall.
  amb+=uDirect*(.059*warm+.029*(1.-up))*(1.-uNight)*(.54+.46*sh);
  vec3 lit=c*sqrt(max(vec3(0.),amb*amb*ao*ao+direct*direct*exposure));
@@ -457,13 +480,13 @@ vec3 air(vec3 col,vec3 p){
   clouds+=vec3(.43,.208,.047)*dust;
  }
  if(snowDusk()){
-  clouds=mix(uHaze,uHorizon,.063+.54*sun);
+  clouds=mix(clouds,mix(uHaze,uHorizon,.063+.54*sun),uBlueHour);
   // Cool the distance slightly; shallow mist catches the last rose light
   // along the road while the top edges of the buildings remain distinct.
   float low=1.-smoothstep(.015,.148,abs(v.y)/max(r,1.));
   float veil=low*smoothstep(24.,178.,r);
-  clouds+=vec3(.111,.053,.019)*veil;
-  haze*=.845+.13*smoothstep(90.,315.,r)+.30*veil;
+  clouds+=vec3(.111,.053,.019)*veil*uBlueHour;
+  haze*=mix(1.,.845+.13*smoothstep(90.,315.,r)+.30*veil,uBlueHour);
  }
  // Keep blacks legible under the canopy, with cool open shadows. Neutral
  // concrete stays grey; the warm shift is concentrated in sunlit values.
@@ -481,19 +504,10 @@ vec3 skyLight(vec3 ray){
  // direction for the sky, window reflections and the water fallback.
  // A deeper upper sky over the warm, narrow band seen from the east
  // lawns at sunset. Apply the same gradient to water and glass.
- float afterglow=uWeather.w*uEvening*(1.-smoothstep(-.83,-.29,uSun.x));
+ float afterglow=uWeather.w*(1.-uBlueHour)*uEvening*(1.-smoothstep(-.83,-.29,uSun.x));
  float falloff=exp(-u*(3.31+afterglow*1.97));
  vec3 c=mix(uZenith,uHorizon,falloff);
- if(snowDusk()){
-  // Cold upper air above a belt of rose-coloured backscatter. The
-  // brightest horizon stays to the south-west, including in reflections.
-  float west=ds*ds;
-  vec3 low=mix(vec3(.625,.641,.858),uHorizon,.23+.77*west);
-  c=mix(uZenith,vec3(.253,.473,.827),exp(-2.12*u));
-  c=mix(c,low,exp(-3.39*u*u-2.72*u));
-  c+=vec3(.218,.048,-.161)*exp(-abs(u-.101)*7.6)*(.31+.69*west);
-  c+=vec3(.347,.324,.163)*pow(ds,21.)+vec3(.26,.202,.173)*pow(ds,126.);
- }else{
+ if(uBlueHour<.9999){
   float glow=pow(ds,6.)*.111+pow(ds,34.)*.224+pow(ds,105.)*.249;
   c+=uDirect*glow*(1.-uNight*.81)*(1.-.24*afterglow);
   float band=exp(-abs(ray.y-.068)*6.32);
@@ -501,13 +515,22 @@ vec3 skyLight(vec3 ray){
   c+=vec3(.23,-.047,-.108)*afterglow*ds*ds*exp(-abs(u-.126)*9.);
   c+=vec3(.097,.092,.073)*(1.-uNight)*u*(1.-u);
  }
+ if(snowDusk()){
+  // Cold upper air above a belt of rose-coloured backscatter. The
+  // brightest horizon stays to the south-west, including in reflections.
+  float west=ds*ds;
+  vec3 low=mix(vec3(.625,.641,.858),uHorizon,.23+.77*west);
+  vec3 blue=mix(uZenith,vec3(.253,.473,.827),exp(-2.12*u));
+  blue=mix(blue,low,exp(-3.39*u*u-2.72*u));
+  blue+=vec3(.218,.048,-.161)*exp(-abs(u-.101)*7.6)*(.31+.69*west);
+  blue+=vec3(.347,.324,.163)*pow(ds,21.)+vec3(.26,.202,.173)*pow(ds,126.);
+  c=mix(c,blue,uBlueHour);
+ }
  return c;
 }
-uniform vec4 uFlow;
-uniform sampler2D uCloud;
 vec2 skyUV(vec3 ray){
  vec2 uv=ray.xz/(1.+max(.0,ray.y));
- return mat2(uFlow.x,uFlow.y,-uFlow.y,uFlow.x)*uv*(snowDusk()?.833:1.);
+ return mat2(uFlow.x,uFlow.y,-uFlow.y,uFlow.x)*uv*(1.-.167*uBlueHour);
 }
 vec3 cloudColor(vec3 layer,float ds,float y){
  float gain=1./max(.059,layer.g);
@@ -519,16 +542,17 @@ vec3 cloudColor(vec3 layer,float ds,float y){
  vec3 dim=mix(vec3(.049,.072,.136),vec3(.213,.272,.371),.64*bright+.35*ds);
  vec3 puff=mix(dusk,dim,uNight);
  puff+=uDirect*pow(ds,9.)*(.093+.225*(1.-layer.g))*(1.-uNight);
+ puff=mix(uHorizon,puff,.41+.59*smoothstep(.116,.503,y));
  if(snowDusk()){
   vec3 shade=mix(vec3(.315,.354,.597),vec3(.195,.298,.56),smoothstep(.13,.59,y));
   vec3 lit=mix(vec3(1.04,.603,.672),vec3(1.31,.693,.403),ds*ds);
-  return mix(shade,lit,soft*(.573+.493*ds));
+  puff=mix(puff,mix(shade,lit,soft*(.573+.493*ds)),uBlueHour);
  }
- return mix(uHorizon,puff,.41+.59*smoothstep(.116,.503,y));
+ return puff;
 }
 float cloudAlpha(float coverage,float y){
  float alpha=smoothstep(.056,.924,coverage)*(.49+.51*coverage);
- return alpha*mix(uFlow.w,1.,.43*coverage)*(snowDusk()?.91*smoothstep(.022,.144,y):smoothstep(.098,.273,y));
+ return alpha*mix(uFlow.w,1.,.43*coverage)*mix(smoothstep(.098,.273,y),.91*smoothstep(.022,.144,y),uBlueHour);
 }
 vec3 skyReturn(vec3 ray){
  float ds=max(.0,dot(uSun,ray));
@@ -621,9 +645,8 @@ void main(){
   }
   c=mix(c,puff,cut*(.974-.21*uNight));
  }
- if(snowDusk()){
-  c=winterClouds(c,ray,ds,y,cut);
- }else if(uReflection<.5&&(uLow<.5||uEvening>.35)){
+ if(snowDusk())c=mix(c,winterClouds(c,ray,ds,y,cut),uBlueHour);
+ if(uBlueHour<.9999&&uReflection<.5&&(uLow<.5||uEvening>.35)){
   // Fine wind-sheared strands above the lower deck. A warped projection
   // avoids streaks radiating out from a single point near the horizon.
   vec2 jet=mat2(.935,.356,-.356,.935)*uv*vec2(11.7,19.1)-uTime*vec2(.003,.002);
@@ -644,7 +667,7 @@ void main(){
   vec3 blush=mix(vec3(.635,.414,.519),vec3(1.17,.554,.281),ds*ds);
   float veil=(.102-.053*uNight)*smoothstep(.076,.411,y)+.379*scatter;
   if(uLow>.5)veil*=smoothstep(.35,.71,uEvening);
-  c=mix(c,mix(haze,blush,amber),smoothstep(.423,.752,cirrus)*veil*(1.-cut));
+  c=mix(c,mix(haze,blush,amber),smoothstep(.423,.752,cirrus)*veil*(1.-cut)*(1.-uBlueHour));
  }
  if(uFineLight>.5){
   float belt=exp(-abs(y-.105)*6.5);
@@ -676,13 +699,13 @@ void main(){
   // the same clouds that shade the horizon.
   float low=smoothstep(.04,.89,uEvening)*(1.-smoothstep(.16,.69,uNight));
   float disk=1.-smoothstep(.015,.018,radius);
-  c+=vec3(1.,.57,.23)*low*(disk+.26*exp(-radius*7.))*(1.-cut);
+  c+=vec3(1.,.57,.23)*low*(disk+.26*exp(-radius*7.))*(1.-cut)*(1.-uBlueHour);
  }
- if(uNight>.05&&y>.03&&!snowDusk()){
+ if(uNight>.05&&y>.03&&uBlueHour<.9999){
   vec2 s=ray.xz/(y+.43)*381.;
   float star=hash12(floor(s));
   float light=step(.9953,star)*(1.-smoothstep(.03,.39,length(fract(s)-.5)))*(.46+.14*sin(star*97.+uTime*.86));
-  c+=light*uNight*smoothstep(.05,.36,y)*(1.-cut);
+  c+=light*uNight*smoothstep(.05,.36,y)*(1.-cut)*(1.-uBlueHour);
  }
  if(uWeather.y>.001){
   vec2 flow=uv*8.4+vec2(.012,.005)*uTime;
@@ -780,6 +803,8 @@ float shelterEdge(vec3 p){
 // Geometry checks can load these shaders without the play-session track map.
 const snowPathGL=typeof trackGL==='string'?trackGL:'float trackMark(vec3 p,float d){return 0.;}';
 const solidMat=makeShader(surfaceVS,sharedGL+shelterGL+snowPathGL+`
+uniform vec3 uGateBase;
+uniform vec2 uGateAxis;
 varying vec4 vC;
 varying vec3 vN,vP;
 varying vec2 vUV;
@@ -1320,6 +1345,31 @@ void main(){
   o+=c*vec3(.59,.48,.22)*wrap*ao*(1.-uNight)*(1.-uWeather.y);
  }
  #ifndef PLANT_BATCH
+ // Light returned by the open apron and the pair of brass lanterns at the
+ // southwest gate. Use the actual pier and lintel coordinates in westGate.
+ // A narrow sky opening remains below the cap, on either side of the arch.
+ vec3 gate=p-uGateBase;
+ if(uIndoor<.5&&ds<51.&&abs(gate.y)<7.2&&dot(gate.xz,gate.xz)<115.&&
+    (m==34.||m==11.||m==3.||m==0.)){
+  vec2 bay=abs(vec2(dot(gate.xz,uGateAxis*vec2(1.,-1.)),dot(gate.xz,uGateAxis.yx)));
+  float lateral=abs(bay.x-5.642);
+  float side=abs(dot(n.xz,uGateAxis.yx));
+  float y=gate.y;
+  float lip=smoothstep(5.38,5.83,y)*(1.-smoothstep(5.83,5.94,y));
+  float lintel=smoothstep(5.84,5.94,y)*(1.-smoothstep(6.55,6.67,y));
+  float roll=smoothstep(6.23,6.65,y);
+  float shaft=(1.-smoothstep(.606,.707,lateral))*smoothstep(.12,.94,y)*(1.-smoothstep(4.29,5.52,y));
+  float pier=shaft*(.34+.66*side)*(.83+.17*smoothstep(.67,.89,bay.y));
+  float skylight=(.074+.113*roll)*lintel*side+.136*pier;
+  float rim=(1.-smoothstep(.0,.076,abs(y-5.843)))+.83*smoothstep(6.51,6.68,y);
+  float fade=(1.-smoothstep(29.,51.,ds))*(1.-smoothstep(7.24,7.62,bay.x))*(1.-smoothstep(1.44,1.7,bay.y));
+  float bounce=(1.-uNight)*(1.-.65*uWeather.y)*fade;
+  o*=1.-.21*lip*(1.-smoothstep(.74,1.36,bay.y))*fade;
+  o+=c*bounce*(vec3(.69,.73,.81)*skylight+uDirect*(.142*rim+.067*pier*side));
+  vec3 distanceToLamp=vec3(lateral,max(abs(y-4.216)-.29,.0),bay.y-1.035);
+  float spill=1./(1.+13.*dot(distanceToLamp,distanceToLamp));
+  o+=vec3(1.,.62,.25)*c*(.49*spill+.086*rim)*fade*smoothstep(.03,.61,uNight);
+ }
  // Light grazing the main entrance. The square pier spacing and the
  // pendant positions match portico() in the building's local frame.
  vec3 entry=p-uHallRoof.xyz;

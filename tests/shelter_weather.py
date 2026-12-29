@@ -111,7 +111,22 @@ window.cycleProbe=()=>{
   if(!driftVisible(p)||floating.geometry!==initial||initial.drawRange.count>1500)throw Error('mobile budget');
   indoor='read';if(driftVisible(p))throw Error('indoor rain');indoor='';
  }
- // A new walk gets clear skies before the first cloud front. Preserve
+ // The first winter walk must match the snow preset in both directions
+ // and colours. Leave enough time to walk the threshold before nightfall.
+ season=3;setLighting(2);w.restore();
+ const frozen=lightKeys.concat('uSun').map(key=>uniforms[key].value.clone());
+ w.restore({weather:'auto',skyTime:'auto',skyHour:18.62,autoSeason:true});
+ if(w.timeText()!=='18点'||w.period!==2||w.fade<.7||night!==.49||u.z!==1||
+    lightKeys.concat('uSun').some((key,i)=>uniforms[key].value.distanceTo(frozen[i])>1e-6))
+  throw Error('blue hour mismatch');
+ w.update(30);
+ if(uniforms.uBlueHour.value<.99||night>.5)throw Error('brief winter dusk');
+ const blue=w.capture();
+ w.update(120);
+ if(uniforms.uBlueHour.value!==0||night<.99)throw Error('frozen clock');
+ w.restore(blue);
+ if(uniforms.uBlueHour.value<.99||night>.5)throw Error('blue hour reload');
+ // A summer walk gets clear skies before the first cloud front. Preserve
  // the exact stage of a shower, including its light, across save/load.
  season=1;setLighting(0);w.restore({weather:'auto',skyTime:'auto',skyHour:7.55,autoSeason:true});
  w.update(120);if(u.x||u.y)throw Error('arrival clouded over');

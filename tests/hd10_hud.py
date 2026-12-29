@@ -88,8 +88,8 @@ def check(page, out):
     tap('[data-act=saveLook]')
     js("tickTest();updateHUD(true)")
     assert js("activeScene==='walk' && touched")
-    assert page.locator('#weather').text_content() == '初雪 · 6点'
-    assert page.locator('#weather').inner_text() == '6点'
+    assert page.locator('#weather').text_content() == '初雪 · 18点'
+    assert page.locator('#weather').inner_text() == '18点'
     assert js("profile.autoSeason && profile.skyTime==='auto' && profile.weather==='auto'")
     js("dom('tutorial').hidden=true;paintMini()")
     assert js("!inkPlan && nearbyInk.canvas.width<600")

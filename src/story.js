@@ -299,6 +299,15 @@ function beginEntry(method){
  if(!profile.enrolled){openCreator(method);return}
  enterGame(method)
 }
+function arrivalLight(walking){
+ // Both editions fade at the door. Seeking across that cut must restore
+ // the same light in either direction without advancing the saved clock.
+ introState.atGate=walking;
+ season=walking?profile.season:1;
+ setLighting(walking?profile.period:0);
+ campusWeather.restore(walking?profile:{skyTime:'auto',skyHour:arrivalHour,weather:'clear'});
+ shadowPreset=-1;mirrorTime=-100
+}
 function enterGame(method,alumni=profile.role==='毕业生'){
  if(!window.gameStarted){
   introState.queue=method;dom('prologue').classList.add('queued');introProgress(null,'正在准备，完成后自动进入…');
@@ -307,10 +316,7 @@ function enterGame(method,alumni=profile.role==='毕业生'){
  introState.queue='';dom('prologue').classList.remove('queued');dom('prologue').hidden=true;
 
  if(method==='ride'){
-  activeScene='ride';unlockAudio();season=1;indoor='';setLighting(0);shadowPreset=-1;
-  // Match the sun on the last frame to the first walk. Seeking the film
-  // does not consume simulation time or change a returning player's save.
-  campusWeather.restore({skyTime:'auto',skyHour:arrivalHour,weather:'clear'});
+  activeScene='ride';unlockAudio();indoor='';arrivalLight(false);
   Object.assign(introState,{alumni,clock:0,paused:false,lookX:0,lookY:0,voice:false,greeted:false,dragResume:false});
   ride.edition(alumni);
   const cut=introState.film=profile.fullRide&&arrivalFilm.full||arrivalFilm;
@@ -328,13 +334,7 @@ function enterGame(method,alumni=profile.role==='毕业生'){
   dom('cinema').hidden=false;dom('captions').hidden=!profile.subtitles;dom('playKey').innerHTML=ico('pause');dom('playKey').title='暂停';dom('playKey').setAttribute('aria-label','暂停');
   fitBackBuffer();filmFrame(0);return;
  }
- // Keep the original gate, heading and film endpoint for every new
- // student. A cover photograph must never change the actual entry path.
- // Match the winter cover on a first direct walk. Returning through the
- // gate only changes the spawn point, never the player's saved weather.
- if(!profile.arrived&&(method==='gate'||method==='fresh')){
-  profile.season=3;profile.period=0;profile.skyHour=6.7
- }
+ // Direct entry and the end of either film share the saved campus view.
  arrive(method==='resume')
 }
 function introProgress(f,label){
@@ -351,6 +351,7 @@ function filmFrame(dt){
  const film=s.film,welcome=film.welcome??43.82;
  if(s.clock>=film.duration){arrive(false);return}
  const info=film.sample(s.clock,s.lookX,s.lookY,profile.still,s.alumni);
+ if(s.atGate!==info.walking)arrivalLight(info.walking);
  if(!s.paused&&!dragging){
   s.lookX*=exp(-dt*1.22);s.lookY*=exp(-dt*1.22)
  }

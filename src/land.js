@@ -452,6 +452,17 @@ function makeGroundMaterial(winter){
   vec3 diff=abs(surface*255.-reference);
   return max(max(diff.x,diff.y),diff.z)<3.5;
  }
+ // R and G of the campus silhouette atlas are roof and treetop heights.
+ // The reflected ray can pass under a crown or over a lower street.
+ vec2 roadHorizon(vec3 p){
+  vec4 item=textureLod(uOcc,mapUV(p.xz),0.);
+  float h=p.y-(item.a*255.-64.)/3.;
+  vec2 top=item.rg*vec2(94.44,36.43);
+  vec2 mask=smoothstep(vec2(1.78,1.36),vec2(5.1,10.23),top)*
+            smoothstep(vec2(-1.52),vec2(2.43),top-h);
+  mask.y*=smoothstep(1.39,3.64,h);
+  return mask*smoothstep(-.71,.53,h);
+ }
  float snowVerge(vec3 paint){
   // Both road paints lie close to the same chroma line, even as they
   // fade into asphalt. Exclude it so a centreline never grows two drifts.
@@ -635,8 +646,13 @@ function makeGroundMaterial(winter){
    }
    base=mix(base,grass,grassy);
   }
-  float asphalt=(1.-smoothstep(.478,.551,base.r))*step(.01,base.b-base.r)*(1.-grassy);
-  float paver=0.;
+  // Both asphalt paints are slightly blue-grey. The saturated blue and
+  // green running tracks must stay matte even on the high setting.
+  float blue=base.b-base.r;
+  float asphalt=(1.-smoothstep(.478,.551,base.r))*step(.01,blue)*
+                (1.-smoothstep(.05,.11,blue))*(1.-grassy);
+  float paver=0.,tyres=0.,kerb=0.,pools=0.;
+  vec2 ripple=vec2(0.);
   if(grassy<.9){
    // Mortar lines disappear in the distance. Only cut stone and brick receive a joint grid.
    float red=base.r-base.g;
@@ -825,18 +841,37 @@ function makeGroundMaterial(winter){
    }
    if(asphalt>.01){
     vec3 crush=texture2D(uGrain,g*.068).rgb-.5;
-    vec3 tar=texture2D(uGrain,(g*.89+soilPatch*.72)/512.).rgb-.5;
-    vec3 dust=texture2D(uGrain,(g*vec2(.27,.79)+vec2(.78,12.13))/512.).rgb-.5;
-    // Patches of sealed binder, exposed aggregate and a little oxidised dust.
-    // Use other channels of the same three samples at every quality tier.
-    float binder=smoothstep(.26,.331,dust.z+.51*soilPatch+.14*tar.g+.045*speckle);
+    vec2 binder=mat2(2.27,-1.31,1.31,2.27)*g+vec2(soilPatch,f2)*1.64;
+    vec3 tar=texture2D(uGrain,binder/512.).rgb-.5;
+    vec3 dust=texture2D(uGrain,(mat2(.51,.21,-.31,.64)*g+vec2(.78,12.13))/512.).rgb-.5;
+    // Follow the curved wear marks baked into the two road colours.
+    // The same tracks polish the binder, collect water and pack down snow.
+    float grade=mix(108.,116.,step(6.5,(closePlan.b-closePlan.r)*255.));
+    tyres=smoothstep(.87,8.1,grade-closePlan.r*255.)*fine;
+    if(uFineLight>.5&&uReflection<.5&&d<29.){
+     // The lower mip gives the shoulder a soft contact band. Reject the
+     // two stripe colours so a yellow line never acquires a dirty gutter.
+     vec4 edge=textureLod(uLocalPlan,g*vec2(1.,-1.)/96.,3.76);
+     vec3 delta=edge.rgb-closePlan.rgb;
+     float lip=smoothstep(.012,.066,delta.b)*smoothstep(.002,.014,abs(delta.b-.822*delta.r));
+     kerb=min(1.,6.8*(1.-edge.a)+lip)*fine*(1.-smoothstep(16.,29.,d));
+    }
+    // The broad depressions break into small, irregular wet margins.
+    float pore=.19*f2+.17*soilPatch+.386*tar.g+.324*dust.z+.112*crush.b+.088*speckle;
+    pools=smoothstep(-.13,.23,pore+.077*tyres+.122*kerb);
+    ripple=.046*tar.gb+.034*dust.rb+.024*crush.br+.016*grit.gb;
+    // Small stones catch light over a darker binder. Roll off their
+    // contrast before they turn to shimmer at a low viewing angle.
     float chip=smoothstep(.33,.65,crush.g+.61*grit.g-.34*speckle);
-    float gritLight=.165*grit.y+.157*speckle+.141*crush.g+.088*tar.r+.067*dust.r;
-    gritLight+=chip*.132-.113*binder+.065*soilPatch;
+    float fineStone=.107*grit.y+.062*speckle+.086*crush.g+.119*chip;
+    float gritLight=fineStone*(1.-.34*tyres)*(1.-smoothstep(3.,19.,d));
+    gritLight+=.059*tar.r+.061*dust.r+.046*soilPatch-.049*pools;
     float hd=pow(1.-clamp(dot(n,normalize(cameraPosition-vP)),0.,1.),4.);
-    vec3 road=base*vec3(.912,.932,.944)*(1.+gritLight)
-      +vec3(.063,.072,.082)*hd*(1.-uNight)*(.93+.48*tar.b+.51*binder)
-      +vec3(.044,.005,-.028)*(dust.g+.48*soilPatch);
+    vec3 road=base*vec3(.936,.949,.967)*(1.+gritLight)
+      +vec3(.062,.071,.078)*hd*(1.-uNight)*(.84+.32*tar.b+.37*tyres)
+      +vec3(.035,.009,-.016)*(dust.g+.43*soilPatch);
+    road+=vec3(.046,.022,-.006)*kerb*(.72+.68*tar.r+.86*grit.b);
+    road*=1.-kerb*kerb*.148;
     // The worn asphalt facing the Xiuqi pocket garden has exposed warm
     // aggregate. Feather into the darker binder north and south of it.
     vec2 park=g-vec2(-313.29,-234.53);
@@ -855,25 +890,22 @@ function makeGroundMaterial(winter){
     vec3 rind=texture2D(uGrain,g*vec2(.0034,.0051)).rgb-.5;
     float gust=.38*f+.57*f2+.44*soilPatch+.484*rind.x+.21*speckle+.13*grit.b;
     float fluff=smoothstep(-.277,.31,gust);
-    float compressed=.0,bank=.0;
-    if(asphalt>.01&&fine>.01){
-     float binder=mix(108.,116.,step(6.5,(closePlan.b-closePlan.r)*255.));
-     compressed=smoothstep(.87,8.1,binder-closePlan.r*255.)*fine;
-     if(uLow<.5&&uReflection<.5&&d<34.){
-      // Snow is pushed towards the kerb. The nearby plan distinguishes
-      // the warm stone and planted verge from the white markings.
-      vec2 uv=g*vec2(1.,-1.)/96.;
-      vec2 edge=vec2(.36+.17*rind.y,.34+.14*rind.z)/96.;
-      vec3 a=texture2D(uLocalPlan,uv+edge).rgb;
-      vec3 b=texture2D(uLocalPlan,uv-edge).rgb;
-      bank=max(snowVerge(a),snowVerge(b))*(1.-smoothstep(20.,34.,d))*fine;
-     }
+    float bank=.0;
+    if(asphalt>.01&&fine>.01&&uLow<.5&&uReflection<.5&&d<34.){
+     // Snow is pushed towards the kerb. The nearby plan distinguishes
+     // the warm stone and planted verge from the white markings.
+     vec2 uv=g*vec2(1.,-1.)/96.;
+     vec2 edge=vec2(.36+.17*rind.y,.34+.14*rind.z)/96.;
+     vec3 a=texture2D(uLocalPlan,uv+edge).rgb;
+     vec3 b=texture2D(uLocalPlan,uv-edge).rgb;
+     bank=max(snowVerge(a),snowVerge(b))*(1.-smoothstep(20.,34.,d))*fine;
     }
     // Powder survives in the shallow trough between the swept wheel paths.
     float drift=smoothstep(-.11,.244,gust+.28*rind.b+.061*grit.r);
-    float road=(.109+.283*fluff+.154*drift+.56*bank)*(.99-.923*compressed);
-    // Shovelled slush and small patches of grit follow the local lane mask.
-    road+=.072*smoothstep(.07,.37,rind.g+.32*speckle)*(.98-compressed);
+    // A fine, windblown skin of snow over slush, thinner in wheel paths.
+    float slush=smoothstep(-.18,.28,.46*rind.g+.48*soilPatch+.27*f2+.13*speckle);
+    float road=(.154+.194*fluff+.113*drift+.49*bank+.093*kerb)*(.99-.913*tyres);
+    road+=.118*slush*(1.-.71*tyres)-.066*pools*(1.-tyres);
     road=clamp(road,.018,.945);
     float cover=mix(.382+.502*fluff,road,asphalt);
     cover=mix(cover,.38+.207*fluff,rubber);
@@ -939,7 +971,7 @@ function makeGroundMaterial(winter){
     #endif
     float exposed=smoothstep(-.39,.04,shelterEdge(vP)+.14*gust);
     cover*=exposed*(1.-.808*prints)*(1.-.928*letters.x);
-    float crust=.992+.069*rind.g+.062*speckle+.079*grit.x+.053*f2;
+    float crust=.992+.069*rind.g+(.062*speckle+.079*grit.x)*(1.-.5*asphalt)+.053*f2;
     base=mix(base,vec3(.929,.955,.988)*crust,cover);
     base*=1.-(.198*prints+.234*letters.x-.204*letters.y)*exposed;
     melt=clamp(1.-cover,.0,1.)*exposed*(.28+.72*asphalt+.53*paver)*(1.-grassy);
@@ -982,6 +1014,8 @@ function makeGroundMaterial(winter){
     // building shadow alone should not fill the pavement with leaves.
     float crown=smoothstep(.022,.168,texture2D(uOcc,coord).g);
     float stray=clamp(.012+.021*gust+crown*(.132+.62*(1.-ao)+.26*gust),.0,.64);
+    // Wheels clear the centre of the tracks. Loose leaves settle at the kerb.
+    stray=clamp(stray*(1.-.43*tyres)+.075*kerb*crown,.0,.64);
     float density=mix(stray,row,alley);
     float fade=smoothstep(4.3,15.,d),proximity=1.-smoothstep(11.,24.,d);
     float hue=no(g*3.72);
@@ -993,21 +1027,43 @@ function makeGroundMaterial(winter){
   }
   float sh=directShadow(vP,n);vec3 c=illuminate(base,n,vP,sh,ao);
   c*=.965+.041*no(g*.032);
+  vec3 skyMask=vec3(1.);
   if(asphalt>.02){
-   float hl=pow(max(0.,dot(reflect(normalize(vP-cameraPosition),n),uSun)),24.);
-   c+=uDirect*.106*hl*sh*asphalt*(.86+.46*grit.y);
+   vec3 sight=normalize(vP-cameraPosition);
+   vec3 ref=reflect(sight,n);
+   float hl=pow(max(0.,dot(ref,uSun)),24.);
+   c+=uDirect*.106*hl*sh*asphalt*(.77+.31*tyres+.37*grit.y);
+   if(uFineLight>.5&&uReflection<.5&&d<36.){
+    // Average three distances along the broken sky reflection so that a
+    // single crown cannot black out the entire lane. No secondary draw.
+    vec3 bump=normalize(n+vec3(ripple.x,0.,ripple.y));
+    vec3 ray=reflect(sight,bump);
+    vec2 shade=.34*roadHorizon(vP+ray*7.6)+.37*roadHorizon(vP+ray*16.9)+
+               .29*roadHorizon(vP+ray*31.8);
+    float reach=asphalt*(1.-smoothstep(16.,36.,d));
+    vec3 wall=mix(vec3(1.),vec3(.47,.57,.69),shade.x);
+    vec3 crown=mix(vec3(1.),vec3(.28,.404,.489),shade.y*(uSeason>2.5?.36:.89));
+    skyMask=mix(vec3(1.),min(wall,crown),reach);
+    float graze=1.-clamp(dot(n,-sight),0.,1.);
+    float gloss=uSeason>2.5?.224*melt:.037+.046*tyres;
+    vec3 sky=mix(uZenith,uHorizon,.41+.48*graze)*(.53+.46*ao);
+    c=mix(c,sky*skyMask,reach*(1.-uWeather.x)*gloss*(.044+graze*graze*graze));
+   }
   }
   if(uWeather.x>.001&&uReflection<.5){
    vec3 ray=normalize(vP-cameraPosition);
    float wet=uWeather.x*(1.-grassy)*smoothstep(-.33,.09,shelterEdge(vP));
    float wetMask=smoothstep(-.29,.15,.62*f2+.52*soilPatch+.21*speckle+.24*grit.g);
-   float film=wet*clamp(.29+.65*asphalt+.49*paver,.0,1.)*(.49+.51*wetMask);
+   float roadFilm=asphalt*(1.-smoothstep(7.,31.,d));
+   float coverage=mix(.49+.51*wetMask,.435+.565*pools,roadFilm);
+   float film=wet*clamp(.29+.69*asphalt+.49*paver,.0,1.)*coverage;
    float grazing=1.-clamp(dot(n,-ray),.0,1.);
-   vec3 sheen=mix(uZenith,uHorizon,.41+.48*grazing)*(.53+.46*ao);
-   c=mix(c*(1.-.24*wet),sheen,film*(.043+.41*grazing*grazing));
+   vec3 sheen=mix(uZenith,uHorizon,.41+.48*grazing)*(.53+.46*ao)*skyMask;
+   float gleam=.043+.41*grazing*grazing+roadFilm*pools*(.078+.054*grazing*grazing);
+   c=mix(c*(1.-.24*wet),sheen,film*gleam);
    if(d<13.&&uLow<.5){
     vec2 ring=rainRing(g*1.73);
-    c+=sheen*abs(ring.x+.84*ring.y)*film*(1.-smoothstep(6.,13.,d))*.31;
+    c+=sheen*abs(ring.x+.84*ring.y)*film*(1.-smoothstep(6.,13.,d))*(.31+.12*roadFilm*pools);
    }
    melt=max(melt,film);
   }
@@ -1025,12 +1081,12 @@ function makeGroundMaterial(winter){
     float film=melt*clamp(.715+.6*soilPatch+.42*speckle+.267*grit.y,.13,1.);
     float breaks=smoothstep(-.237,.18,.73*f2+.41*soilPatch+.44*speckle+.22*grit.g);
     film*=.41+.59*breaks;
-    vec3 sheen=mix(uZenith,uHaze,.69)*(.62+.38*ao)+glow*.67;
+    vec3 sheen=mix(uZenith,uHaze,.69)*(.62+.38*ao)*skyMask+glow*.67;
     if(snowDusk()){
      vec3 ray=reflect(normalize(vP-cameraPosition),n);
      float facing=pow(max(.0,dot(ray,uSun)),3.);
      vec3 afterglow=mix(vec3(.47,.56,.79),uHorizon,.24+.71*facing);
-     sheen=mix(sheen,afterglow,.48*ao);
+     sheen=mix(sheen,afterglow,.48*ao*uBlueHour);
     }
     c=mix(c,sheen,film*(.051+.46*graze*graze*graze));
     if(uLow<.5&&(uSeason>2.5||uWeather.x>.001)){

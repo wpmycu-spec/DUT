@@ -1,6 +1,8 @@
 // Persistent solo progress. A game save never contains invite keys, live chat,
 // coordinates from other players or photos. Unlocks are derived, not trusted.
 const SAVE_ID='dut.lingshui.walk.2';
+// The September drive and the first steps in the snow meet at the existing
+// fade when the passenger steps out. The walk then follows the regular clock.
 const arrivalHour=7.55;
 const scoreKeys=['focusCount','attended','skipped','answers','selfStudy','experiments','examPass','meals','lap','photographs','wedding','portraits','met','group','rides','flights','gestures','bell','guide','chat','viewings','dojo'];
 const topics=['visits','rooms','pets','photos','dishes','stamps','found','moments','terms','collections','tourMarks'];
@@ -18,7 +20,7 @@ function firstSave(){
   lens:true,shadows:true,reflections:true,meadows:true,chatBanners:true,dynamicLook:true,rawLook:false,showReticle:true,boolLeft:false,showLandmarks:true,
   quality:defaultQuality,sensitivity:.55,autoQuality:true,invert:false,audio:true,walkMusic:true,still:matchMedia('(prefers-reduced-motion: reduce)').matches,
   immersive:false,showCompass:true,showTags:true,showTips:true,statsView:false,subtitles:true,
-  season:1,period:0,weather:'auto',weatherPhase:0,skyTime:'auto',skyHour:arrivalHour,autoSeason:true,
+  season:3,period:2,weather:'auto',weatherPhase:0,skyTime:'auto',skyHour:18.62,autoSeason:true,
   kp:0,walked:0,cycled:0,term:1,plan:{papers:[],date:'',legacy:false},
   major:'',role:'',motto:'',college:'',year:'',look:0,pace:5.2,spent:0,gifts:0,extras:{},focusEarned:[],last:null,catNames:{},records:[],owned:[],trail:'',
   termDone:[],termSkip:[],questions:[],subjects:[0,1,2],studyCount:0,loadTests:[],labCorrect:false,
