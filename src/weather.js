@@ -20,12 +20,15 @@ const campusWeather=(()=>{
  const winterSun=V3(...winterEvenings[2][6]).normalize();
  const winterBearing=atan2(1.73,-3.88)-atan2(winterSun.z,winterSun.x);
  let kind='season',mode='fixed',hour=10,front=0,rotate=false,fall=1,dirty=false,prevLight=-1;
+ // Selecting the same dawn or dusk again can restart a local performance.
+ let clockRevision=0;
  function inks(a){
   if(!colors.has(a))colors.set(a,a.slice(0,6).map(colV));
   return colors.get(a)
  }
  function capture(){return {weather:kind,skyTime:mode,skyHour:hour,weatherPhase:front/forecastSeconds,autoSeason:rotate}}
  function restore(p={}){
+  clockRevision++;
   kind=Object.hasOwn(skyNames,p.weather)?p.weather:'season';
   mode=Object.hasOwn(timeNames,p.skyTime)?p.skyTime:'fixed';
   hour=mode==='sunrise'?6:mode==='sunset'?18:Number.isFinite(p.skyHour)&&p.skyHour>=0&&p.skyHour<24?p.skyHour:10;
@@ -44,6 +47,7 @@ const campusWeather=(()=>{
  }
  function chooseTime(value){
   if(!Object.hasOwn(timeNames,value))return;
+  clockRevision++;
   if(mode==='fixed')hour=[10,16.65,18.38,21][period];
   mode=value;
   if(mode==='sunrise'||mode==='sunset')hour=mode==='sunrise'?6:18;
@@ -181,6 +185,7 @@ const campusWeather=(()=>{
  }
  return {capture,restore,chooseTime,chooseSky,cycleSeasons,update,timeText,skyNames,timeNames,dayMinutes,seasonHour,
   get period(){return currentPeriod()},get sunSlot(){return currentSlot()},
+  get hour(){return hour},get clockRevision(){return clockRevision},
   get weather(){return kind},get clock(){return mode},get autoSeason(){return rotate},get fade(){return fall},
   get icon(){return weather.x>.05?'rain':weather.z===1&&fall>.04?'snow':weather.y>.22?'cloud':''}}
 })();

@@ -461,6 +461,7 @@ function paintPlaceList(){
   <button data-act="placeInfo" aria-expanded="false" aria-controls="placeDescription" aria-label="展开地点介绍">${ico('right',17)}</button></div><p id="placeDescription">${esc(s.desc)}</p>
   <div class="row wrap">${btn('teleport','前往','pin','primary small',s.id)}
   ${route?.target.id===s.id?btn('clearRoute','取消导航','x','minor small'):btn('navigate','指路','route','minor small',s.id)}
+  ${s.id==='fountain'?btn('flagView','日出升旗','sunrise','hollow small','sunrise')+btn('flagView','日落降旗','dusk','hollow small','sunset'):''}
   ${doorDest[s.id]?btn('mapDoor','进室内','door','hollow small',s.id):''}${toursUI.mapButton(s.id)}</div>`;
  dom('selection').hidden=!s;
  dom('selection').classList.remove('more')
@@ -502,6 +503,18 @@ function mapClick(cmd,val){
   if(cmd==='mapAll')dom('placeTabs').scrollLeft=0;
  }else if(cmd==='mapDoor'){if(doorDest[val]==='dorm')modulesUI.dorm?.enter();else if(doorDest[val])enterRoom(doorDest[val],val,true)}
  else if(cmd==='teleport'){if(val.startsWith('cat'))warpCat(+val.slice(3));else moveTo(val)}
+ else if(cmd==='flagView'&&(val==='sunrise'||val==='sunset')){
+  // Arrive outside the marching file, with the masthead and the party in view.
+  moveTo('fountain');
+  placeWalker(101.8,195.6,-.172,.225);
+  walker.third=false;
+  modulesUI.day.manualTime();
+  const moving=campusWeather.clock==='auto';
+  campusWeather.chooseTime(val);
+  if(moving)campusWeather.chooseTime('auto');
+  showLandmark(val==='sunrise'?'日出升旗':'日落降旗','音乐喷泉 · 升旗广场');
+  updateHUD(true);queueDraw();saveProgress()
+ }
  else if(cmd==='navigate'){profile.trail='';saveProgress();startRoute(mapped(val))}
  else if(cmd==='clearRoute'){profile.trail='';clearRoute();saveProgress();paintPlaceList();paintMap()}
  else if(cmd==='wholeMap'){m.fit=true;paintMap()}

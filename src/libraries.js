@@ -1456,6 +1456,186 @@ function* libraryCourts(B) {
     b.path([[35.02,-20.13],[35.02,3.198]],4.85,'path');
   }
 
+  // One colour buffer per shape, shared across the five members. Poses
+  // are functions of the ceremony clock so arriving mid-raise works too.
+  function courtHonorGuard(p) {
+    const squad=new T.Group(),uniform=new T.MeshLambertMaterial({alphaHash:true});
+    if(typeof campusClothingLight==='function')campusClothingLight(uniform);
+    squad.name='音乐喷泉 · 国旗护卫队';
+    squad.visible=false;
+    p.add(squad);
+    function batch(geometry,perPerson,mat=uniform){
+      const mesh=new T.InstancedMesh(geometry,mat,5*perPerson);
+      mesh.instanceMatrix.setUsage(T.DynamicDrawUsage);
+      mesh.boundingSphere=new T.Sphere(V3(0,1,9),11);
+      mesh.count=0;
+      squad.add(mesh);
+      return mesh;
+    }
+    const taper=batch(new T.CylinderGeometry(.5,.42,1,12),24);
+    const oval=batch(new T.SphereGeometry(.5,10,7),28);
+    const bar=batch(new T.BoxGeometry(),30);
+    const disk=new T.CircleGeometry(.5,16).rotateX(-PI/2);
+    const fade=new Float32Array(4*disk.attributes.position.count);
+    fade[3]=.55;
+    disk.setAttribute('color',new T.BufferAttribute(fade,4));
+    const shadow=batch(disk,1,new T.MeshBasicMaterial({vertexColors:true,transparent:true,depthWrite:false}));
+    const body=mat4(),head=mat4(),local=mat4(),matrix=mat4(),angles=new T.Euler(),scale=V3(),color=new T.Color();
+    const green=0x334838,trim=0x172c2a,red=0xcd2425,gold=0xffcc58,black=0x121a23,white=0xfffcf2;
+    const skinTones=[0xf1b990,0xe5a879,0xf4bf99,0xdba27a,0xecaf88];
+    let painted=false;
+    function part(mesh,frame,c,x,y,z,w,h,d,pitch=0,roll=0) {
+      if(pitch||roll)local.makeRotationFromEuler(angles.set(pitch,0,roll)).scale(scale.set(w,h,d));
+      else local.makeScale(w,h,d);
+      local.setPosition(x,y,z);
+      if(!painted&&mesh!==shadow)mesh.setColorAt(mesh.count,color.setHex(c));
+      mesh.setMatrixAt(mesh.count++,matrix.multiplyMatrices(frame,local));
+    }
+    function link(c,x,y,z,u,v,w,width,overlap=0){
+      const dx=x-u,dy=y-v,dz=z-w;
+      part(taper,body,c,(x+u)/2,(y+v)/2,(z+w)/2,width,hypot(dx,dy,dz)+overlap,width,
+        atan2(dz,dy),-atan2(dx,hypot(dy,dz)));
+    }
+    function tunic(skin,lift,woman) {
+      // Both cuts have the same high collar, belt, braid and insignia.
+      if(woman)part(taper,body,green,0,0,0,.419,.242,.273,PI);
+      else part(taper,body,green,0,.018,0,.387,.206,.262,PI);
+      part(taper,body,green,0,.299,0,.422,.392,.265);
+      part(oval,body,green,0,.48,0,.441,.122,.266);
+      part(taper,body,trim,0,.536,0,.212,.08,.186);
+      part(taper,body,skin,0,.591,0,.136,.088,.13);
+      part(taper,body,white,0,.121,0,.387,.067,.255);
+      part(bar,body,gold,0,.12,.126,.087,.055,.019);
+      part(bar,body,red,0,.12,.137,.036,.032,.006);
+      for(let j=0;j<4;j++)part(oval,body,gold,0,.198+.079*j,.12+j*.004,.02,.02,.012);
+      for(const s of both){
+        // The white leather strap wraps from belt to shoulder on both sides.
+        part(bar,body,white,-.08,.189,.109*s,.043,.185,.016,.312*s,-.608);
+        part(bar,body,white,.02,.327,.131*s,.043,.179,.016,0,-.628);
+        part(bar,body,white,.112,.455,.108*s,.043,.16,.016,-.37*s,-.593);
+        part(bar,body,gold,s*.167,.513,0,.156,.023,.078,0,-s*.18);
+        part(bar,body,red,s*.056,.53,.084,.066,.038,.022,0,s*.29);
+        part(bar,body,gold,s*.056,.53,.096,.038,.01,.005,0,s*.29);
+        part(bar,body,trim,s*.092,.343,.119,.103,.029,.018);
+      }
+      part(bar,body,gold,.091,.393,.122,.079,.022,.017);
+      part(bar,body,red,.091,.393,.132,.041,.017,.004);
+      // Braided cords loop down from the right shoulder.
+      for(let j=0;j<5;j++){
+        const a=(j-2)*.57;
+        part(bar,body,gold,-.126+.089*sin(a),.466-.116*cos(a),.127-.047*max(0,-sin(a)),.069,.014,.022,0,a);
+      }
+      head.makeRotationX(-.24*lift).setPosition(0,.709,.018).premultiply(body);
+      part(oval,head,skin,0,0,0,.221,.281,.231);
+      if(woman){
+        // Swept temples and a low chignon, tucked below the rolled brim.
+        part(oval,head,0x211822,0,.012,-.054,.247,.251,.194);
+        part(oval,head,0x372933,0,-.046,-.13,.139,.111,.081);
+        part(oval,head,0x1b1620,0,-.059,-.17,.171,.145,.142);
+        for(const s of both){
+          part(oval,head,0x28202a,s*.097,.027,.024,.046,.132,.138,-.56,0);
+          part(oval,head,0x382836,s*.061,.057,.071,.115,.045,.062,0,s*.32);
+        }
+      }else part(oval,head,black,0,.032,-.043,.23,.231,.185);
+      for(const s of both) {
+        part(oval,head,skin,s*.103,-.018,0,.04,.065,.038);
+        part(oval,head,black,s*.043,-.003,.107,.022,woman?.026:.02,.013);
+        part(bar,head,black,s*.043,.022,.108,.044,woman?.006:.008,.008,0,s*(woman?.17:.098));
+        if(woman)part(oval,head,white,s*.04,.001,.114,.006,.007,.004);
+      }
+      part(oval,head,skin,0,-.025,.11,.028,.043,.035);
+      part(oval,head,woman?0xa44749:0x8c5142,0,-.065,.102,.052,woman?.013:.008,.009);
+      part(taper,head,trim,0,.092,0,.263,.068,.266);
+      if(woman){
+        part(oval,head,green,0,.139,0,.295,.114,.297);
+        part(oval,head,black,0,.066,.019,.351,.046,.352,.087);
+        part(oval,head,green,0,.077,.018,.337,.048,.339,.087);
+      }else{
+        part(taper,head,green,0,.153,.01,.313,.087,.313,-.113);
+        part(oval,head,black,0,.055,.106,.229,.028,.186,.157);
+      }
+      part(taper,head,gold,0,.08,0,.269,.014,.274);
+      part(oval,head,gold,0,.126,.144,.062,.06,.018);
+      part(oval,head,red,0,.126,.153,.036,.039,.009);
+    }
+    function arm(s,swing,gesture,handler,pull,carry){
+      const g=carry>0?1:handler||s<0?gesture:0;
+      // The returning glove clears the rope while the other hand grips.
+      const release=max(0,-s*sin(pull));
+      const x=s*mix(.241,handler?mix(.017+.081*release,.133,carry):.171,g);
+      const y=mix(.47-.62*cos(swing),handler?mix(.424+.231*s*cos(pull),.372,carry):.772,g);
+      const z=mix(.021+.62*sin(swing),handler?mix(.44-.075*release,.318,carry):.141,g)+.262*sin(PI*g);
+      const dx=x-s*.215,dy=y-.47,d2=dx*dx+dy*dy+z*z;
+      // Bend the elbow outwards for the salute and down for the pull.
+      const ax=s*(.087+g-.73*carry),ay=handler?-g:0,az=-1+g;
+      const dot=(ax*dx+ay*dy+az*z)/d2;
+      const bx=ax-dot*dx,by=ay-dot*dy,bz=az-dot*z;
+      const bend=sqrt(max(0,.314**2-d2*.25))/max(.001,hypot(bx,by,bz));
+      const ex=s*.215+.5*dx+bend*bx,ey=.47+.5*dy+bend*by,ez=.5*z+bend*bz;
+      part(oval,body,green,s*.215,.47,0,.14,.127,.153);
+      link(green,s*.215,.47,0,ex,ey,ez,.144,.048);
+      link(green,ex,ey,ez,x,y,z,.126,.031);
+      link(red,mix(.215*s,ex,.23),mix(.47,ey,.23),.23*ez,mix(.215*s,ex,.42),mix(.47,ey,.42),.42*ez,.15);
+      link(gold,mix(x,ex,.33),mix(y,ey,.33),mix(z,ez,.33),mix(x,ex,.24),mix(y,ey,.24),mix(z,ez,.24),.124);
+      part(oval,body,white,x,y,z,.079,handler?.135:.171,.083,mix(-swing,PI/2,carry),handler?0:-1.054*g);
+    }
+    const stepHeight=z=>.309*smooth((1.59-z)/.47);
+    function leg(s,stride,weight,hip,handler,z,dir) {
+      // Plant the boot for half a cycle. The other leg swings forward
+      // over the paving, clearing the plinth on the final step.
+      const t=(stride+(s<0?1:0))%2,u=max(0,t-1);
+      const az=.68*weight*(t<1?.5-t:smooth(u)-.5);
+      const ay=.091-hip+.219*weight*sin(PI*u)+(handler?stepHeight(z+dir*az)-stepHeight(z):0);
+      const bend=sqrt(max(0,.416**2/(ay*ay+az*az)-.25));
+      const ky=.5*ay+bend*az,kz=.5*az-bend*ay,x=s*.089;
+      link(trim,x,0,0,x,ky,kz,.181,.073);
+      link(trim,x,ky,kz,x,ay,az,.151,.056);
+      link(black,x,mix(ay,ky,.69),mix(az,kz,.69),x,ay,az,.156,.058);
+      part(oval,body,black,x,ay-.023,az+.046,.149,.121,.271);
+      part(bar,body,0x0c1119,x,ay-.074,az+.044,.134,.034,.259);
+    }
+    return ({phase,progress,elapsed,lowering,carry})=>{
+      squad.visible=phase!=='hidden';
+      if(!squad.visible)return;
+      for(const mesh of squad.children)mesh.count=0;
+      const enter=phase==='enter',leave=phase==='leave';
+      // 20 synchronized steps at 120/min, with one second to pivot.
+      const march=enter?sat(1.1*progress):leave?sat(1.1*progress-.1):0;
+      const stride=20*march,weight=smooth(stride)*smooth(20-stride);
+      const remaining=13.6*(enter?1-march:march);
+      const turn=enter?smooth(11*progress-10):leave?1-smooth(11*progress):1;
+      const gesture=phase==='hoist'?1:phase==='salute'?smooth(2*progress-.41):
+        phase==='stand'?smooth(1.59-2*progress):0;
+      const pull=phase==='hoist'?TAU*12*progress*(lowering?-1:1):0;
+      uniform.opacity=shadow.material.opacity=smooth(14*(enter?progress:leave?1-progress:1));
+      for(let i=-2;i<=2;i++){
+        const handler=i===0,x=2.156*i,z=.62+1.516*abs(i)+remaining;
+        const yaw=mix(leave?(x>0?TAU:0):PI,PI+atan2(x,z),turn);
+        const hip=.921-.056*weight*cos(PI*stride)**2+.003*sin(2.35*elapsed+i);
+        const ground=.05+(handler?stepHeight(z):0);
+        // The two women flank the formation. Vary stature about the sole,
+        // keeping the full forward stride and the same footfall clock.
+        const woman=abs(i)===2,stature=woman?(i<0?.949:.963):1;
+        body.makeRotationY(yaw).scale(scale.set(woman?.911:1,stature,1)).setPosition(x,ground+hip*stature,z);
+        part(shadow,body,0,0,.004-hip,0,.774,1,.707+.389*weight);
+        tunic(skinTones[i+2],gesture,woman);
+        if(handler){
+          // The folded cloth rests on both gloves on the way to the
+          // halyard at dawn, and on the way back at dusk.
+          const fold=max(.001,carry**2);
+          for(let j=0;j<3;j++)part(bar,body,j===1?0xbc101b:0xf01c21,
+            0,.411+(.014+.026*j)*fold,mix(.44,.318,carry),(.46-.01*j)*fold,.027*fold,.212*fold);
+        }
+        for(const s of both){
+          leg(s,stride,weight,hip,handler,z,leave?1:-1);
+          arm(s,-s*.618*weight*cos(PI*stride),gesture,handler,pull,handler?carry:0);
+        }
+      }
+      painted=true;
+      for(const mesh of squad.children)mesh.instanceMatrix.needsUpdate=true;
+    };
+  }
+
   function flagCourt(b) {
     // Flag-raising square sits between the pool and Shuyang Road.
     patch(b,-21.58,-47.8,21.58,-13.66);
@@ -1464,15 +1644,22 @@ function* libraryCourts(B) {
     b.path([[-23.5,-27.2],[-28.5,-31.9],[-36.85,-32.05]],4.95,'paving');
     b.path([[-23.55,-10.211],[-31.6,-8.41],[-36.168,-7.78]],4.568,'path');
     b.path([[19.707,-19.55],[26.43,-12.047],[26.24,4.16],[34.76,9.395]],4.56,'paving');
-    for(let i=-6;i<=6;i++) {
-      const x=i*3.416, top=-Math.sqrt(Math.max(0,22.221**2-x*x));
-      b.box(x,.018,(top-47.58)/2,.146,.036,47.58+top,'#87938f');
-    }
-    for(let j=0;j<8;j++){
-      const z=-46.71+j*3.419;
-      b.box(0,.022,z,43.084,.044,.148,'#8b9492');
-    }
+    // A single level walk for the colour party, with the inlaid studs
+    // outside the marching lanes. Keep both side entrances open.
+    slab(b,0,-34.9,12.8,25.5,.05,'#d2cbbd',-.04,true);
     for(const s of both) {
+      b.box(s*6.65,.01,-34.9,.50,.08,25.5,'#547576',0,'granite');
+      for(const x of [6.33,6.98])b.box(s*x,.024,-34.9,.085,.068,25.5,'#c69b5d',0,'bronze');
+      for(let j=0;j<6;j++){
+        const z=-45.16+4.28*j;
+        b.box(s*6.65,.043,z,.54,.03,.54,'#d4b075',PI/4,'bronze');
+        b.box(s*6.65,.057,z,.31,.022,.31,warm,PI/4,'lit');
+        b.light(s*6.65,.12,z,.43,warm);
+        b.box(s*14.32,.003,z,14.463,.032,.098,'#959f9c');
+      }
+      // Turn the flower beds towards the ceremony and the two walks.
+      fountainBorder(b.frame(s*12.35,-44.54,PI),9.36,14.8);
+      fountainBorder(b.frame(s*15.18,-34.68,s*PI/2),8.23,13.4);
       courtHedge(b,s*16.49,-47.58,10.497,.566,1.82);
       courtHedge(b,s*23.84,-36.26,1.29,.816,12.124);
       for(let i=0;i<6;i++) {
@@ -1499,31 +1686,191 @@ function* libraryCourts(B) {
     const p=b.frame(0,-45.157);
     for(const s of [-1,0,1]) {
       const x=s*3.944,h=s?13.981:15.612;
-      p.box(x,.139,0,2.818,.278,2.572,'#946e68');
-      p.box(x,.315,0,2.727,.088,2.49,'#9e7770');
-      p.cyl(x,h*.5,0,.052,.121,h,'#a1aaaf',12,'metal');
-      p.oval(x,h+.05,0,.116,.132,.116,'#c4b793','metal');
+      p.box(x,.139,0,2.818,.278,2.572,'#925e53',0,'granite');
+      p.box(x,.251,0,2.826,.032,2.58,'#d2a563',0,'bronze');
+      p.box(x,.315,0,2.727,.088,2.49,'#bb8774',0,'granite');
+      p.cyl(x,.44,0,.196,.289,.162,'#918779',16,'metal');
+      p.continuous(()=>p.cyl(x,h*.5,0,.052,.121,h,'#c0c9ca',12,'metal'));
+      p.cyl(x,.557,0,.169,.18,.077,'#d5ac63',12,'bronze');
+      p.oval(x,h+.05,0,.116,.132,.116,'#dab36e','bronze');
+      p.cyl(x,.352,1.125,.112,.137,.028,warm,12,'lit');
       p.block(x,0,2.85,2.617);
       p.light(x,.414,1.125,.726);
     }
-    // A small, correctly proportioned static flag. Both sides of the star pattern share the fabric.
-    function cloth(x,y,offset=0) {
-      return [.079+.099*x,15.382-.103*y-.0051*x,.019*x+offset];
+    flagCeremony(p);
+    fountainWalk(b);
+  }
+
+  // Concentric courses of granite. The two tones of each magnolia petal
+  // meet at a brass vein and echo the eight lobes of the pool.
+  function fountainWalk(b){
+    const radius=22.14, floor=.04, count=96;
+    markPoly(walkable,b.coords(circle(0,0,radius,count)),b.y+floor);
+    const at=(r,i,y=floor)=>[r*Math.sin(i*TAU/count),y,r*Math.cos(i*TAU/count)];
+    const brass='#c39c63',teal='#4d7678',cream='#e4dece';
+    const paving=['#cbc8bb','#d4d1c6','#d8d3c6','#d4d1c6'];
+    const courses=[[13.4],[13.75,teal],[13.84,brass],[14.29,cream],
+      [18.69],[18.78,brass],[19.18,teal],[19.31,cream],[21.69,'#c1bdb1'],[radius,'#999d97']];
+    for(let i=0;i<count;i++){
+      for(let k=1;k<courses.length;k++){
+        const r=courses[k-1][0], [u,colour]=courses[k];
+        const tint=colour||paving[Math.floor((i+3)/6)%paving.length];
+        b.face([at(r,i),at(u,i),at(u,i+1),at(r,i+1)],tint,colour===brass?'bronze':colour?'granite':'stone');
+      }
+      b.face([at(radius,i),at(radius,i+1),at(radius,i+1,0),at(radius,i,0)],'#928c81','granite');
     }
-    p.face([cloth(0,0),cloth(30,0),cloth(30,20),cloth(0,20)],'#df2928','flat');
-    for(const [x,y,r] of [[5,5,3],[10,2,1],[12,4,1],[12,7,1],[10,9,1]]) {
-      const start=x===5?-PI/2:Math.atan2(5-y,5-x);
-      for(const s of both) for(let i=0;i<10;i++){
-        const point=j=>cloth(x+Math.cos(start+PI*j/5)*r*(j%2?.382:1),y+Math.sin(start+PI*j/5)*r*(j%2?.382:1),s*.013);
-        p.face([cloth(x,y,s*.013),point(i),point(i+1)],'#ffda4e','flat');
+    for(let i=0;i<16;i++){
+      const petal=b.frame(0,0,i*TAU/16),large=i%2===0;
+      const point=(x,t)=>[x*(large?1:.57),floor+.011,14.42+(large?4.12:2.76)*t];
+      const root=point(0,0),tip=point(0,1);
+      for(const side of both){
+        const heart=point(side*.088,.53);
+        const edge=[root,point(.93*side,.31),point(1.09*side,.53),point(.81*side,.77),tip];
+        const hue=large?(side>0?'#699092':teal):(side>0?'#b4bcb2':'#839f9b');
+        for(let j=0;j<4;j++)petal.face([heart,edge[j],edge[j+1]],hue,'granite');
+        petal.face([root,heart,tip],brass,'bronze');
       }
     }
-    // White stone outer steps, radiating granite strips and the smaller scalloped inner pool.
-    for(let i=0;i<3;i++)ring(b,0,0,21.425-i*.462,.054+.014*i,.449,.113,'#bebdb5',88);
-    for(let j=0;j<16;j++) {
-      const a=TAU*j/16, c=Math.cos(a),s=Math.sin(a);
-      b.beam([10.58*c,.027,10.58*s],[20.257*c,.027,20.257*s],.241,.053,'#73807f','stone');
+    // The breaks align with the two library walks, the south path and
+    // the map arrival on the east. A continuous inner circuit stays open.
+    for(const s of both)for(const angle of [23,57,96,151]){
+      const a=s*angle*PI/180,r=20.74;
+      const bed=b.frame(r*Math.sin(a),r*Math.cos(a),a);
+      fountainBorder(bed,6.22,r);
+      if(angle===23||angle===96)buildBench(bed.frame(0,-1.58,PI,floor));
     }
+  }
+
+  // Arc length runs along the border. The edging, the plants and the
+  // walk collision all follow the same curve, even on the tighter returns.
+  function fountainBorder(b,length,radius){
+    const point=(x,z)=>[(radius+z)*Math.sin(x/radius),(radius+z)*Math.cos(x/radius)-radius];
+    const half=length/2,sections=Math.ceil(length/.84);
+    const edge=side=>Array.from({length:sections+1},(_,j)=>point(-half+length*j/sections,side*.94));
+    b.barrier([...edge(-1),...edge(1).reverse()]);
+    const bed=(x,z)=>b.frame(...point(x,z),x/radius);
+    for(let i=0;i<sections;i++){
+      const left=-half+length*i/sections,right=-half+length*(i+1)/sections;
+      const p=(x,z,y)=>{const [u,v]=point(x,z);return [u,y,v]};
+      const band=(z,y,w,h,colour)=>b.face([p(left,z,y),p(right,z,y),p(right,w,h),p(left,w,h)],colour,'granite');
+      band(-.88,.257,.88,.257,'#594b39');
+      for(const s of both){
+        band(s*.89,-.01,s*.94,.262,'#777970');
+        band(s*.94,.262,s*.94,.353,'#bbb6aa');
+        band(s*.94,.353,s*.76,.353,i%3?'#ded6c4':'#d7cbb7');
+        band(s*.76,.353,s*.76,.256,'#aaa492');
+      }
+    }
+    for(const s of both){
+      const end=bed(s*(half-.105),0);
+      end.box(0,.165,0,.21,.376,1.865,'#d5cbb8',0,'granite');
+      // Bronzed caps on the two frosted lanterns, set into the end stones.
+      const lamp=bed(s*(half-.286),0);
+      lamp.box(0,.435,0,.337,.4,.337,'#425251',0,'metal');
+      lamp.box(0,.755,0,.24,.262,.24,warm,0,'lit');
+      lamp.box(0,.911,0,.344,.065,.344,'#a98552',0,'bronze');
+      lamp.light(0,.764,0,.884,warm);
+    }
+    const n=Math.round((length-1)/.65),r=randomSeed(Math.round((b.x+b.z)*127));
+    for(let j=0;j<n;j++){
+      const x=(length-1)*((j+.5)/n-.5),f=bed(x,0);
+      const green=j%3?'#51783f':'#6c863c',h=.48+.087*r();
+      courtClump(f,0,.45,-.21,.528,h-.225,.596,green,'evergreen');
+      courtClump(f,0,.523,.38,.562,.297+.199*Math.sin(PI*j/n),.496,'#3f6547','evergreen','juniper');
+      for(let k=0;k<4;k++){
+        const u=(k%2-.5)*.33+.095*(r()-.5),z=k<2?-.463:-.127;
+        const colour=k<2?(j%3?'#ffddaa':'#fffbdd'):(j%4<2?'#d63c61':'#ef8293');
+        courtClump(f,u,h+.185+.046*r(),z,.195,.158,.193,colour,'petal','bloom');
+      }
+      courtClump(f,.096,.769+.162*Math.sin(PI*j/n),.352,.246,.142,.255,
+        j%2?'#a698df':'#c4b8f0','summerBloom','bloom');
+    }
+  }
+
+  function flagCeremony(p){
+    const top=15.46,low=3.58;
+    p.rod([0,1.05,.18],[0,15.51,.18],.012,'#ebe4cc');
+    p.rod([0,15.51,.18],[0,15.54,0],.024,bronze);
+    p.rod([0,1.05,.18],[0,1.12,0],.022,bronze);
+    p.cyl(0,1.08,0,.131,.131,.074,bronze,12,'metal');
+    const guard=courtHonorGuard(p);
+    const cloth=new T.PlaneGeometry(3.24,2.16,28,14);
+    const flag=new T.Mesh(cloth,new T.MeshLambertMaterial({map:nationalFlagMap(),side:T.DoubleSide}));
+    flag.name='音乐喷泉 · 五星红旗';
+    flag.position.set(0,top,.18);
+    cloth.boundingSphere=new T.Sphere(V3(1.5,-1.08,0),2.35);
+    const {position,uv}=cloth.attributes;
+    position.setUsage(T.DynamicDrawUsage);
+    p.add(flag);
+
+    // A moving sky determines the entire ceremony, even if the camera
+    // arrives midway through the ascent. A still sunrise/sunset plays once
+    // on approach, and can be replayed by selecting the same sky again.
+    const stages=[['enter',11],['salute',3],['hoist',24],['stand',3],['leave',11]];
+    const state={phase:'hidden',progress:0,elapsed:0,lowering:false,carry:0};
+    let revision=-1,started=0,last=-1;
+    B.tick((t,dt,ctx)=>{
+      const d=dist2(ctx.x,ctx.z,p.x,p.z),sky=ctx.climate;
+      const wasActive=state.phase!=='hidden';
+      state.phase='hidden';
+      if(ctx.indoor||d>450**2){
+        flag.visible=false;
+        if(wasActive)guard(state);
+        return;
+      }
+      let sec=-1,lowering=false,raised=!sky||sky.period!==3;
+      if(sky?.clock==='auto'){
+        lowering=sky.hour>=18;
+        raised=sky.hour>=6&&!lowering;
+        sec=(sky.hour-(lowering?18:6))*sky.dayMinutes*60/24;
+      }else if(sky?.clock==='sunrise'||sky?.clock==='sunset'){
+        lowering=sky.clock==='sunset';
+        if(revision!==sky.clockRevision&&d<81**2){
+          revision=sky.clockRevision;started=t;
+        }
+        sec=revision===sky.clockRevision?max(0,t-started):0;
+        raised=!lowering;
+      }
+      let height=raised?1:0,open=height;
+      if(sec>=0){
+        state.elapsed=sec;state.lowering=lowering;
+        for(const [phase,length] of stages){
+          if(sec<length){
+            state.phase=phase;state.progress=sec/length;
+            // Keep the lower corner clear of the platform as it unfolds.
+            const progress=state.progress;
+            const lift=phase==='hoist'?progress:phase==='stand'||phase==='leave'?1:0;
+            height=lowering?1-lift:lift;
+            open=lowering?(phase==='leave'?0:phase==='stand'?1-smooth(progress):1):
+              phase==='enter'?0:phase==='salute'?smooth(progress):1;
+            break;
+          }
+          sec-=length;
+        }
+      }
+      if(d>135**2)state.phase='hidden';
+      state.carry=1-open;
+      if(wasActive||state.phase!=='hidden')guard(state);
+      const visible=flag.visible;
+      flag.visible=open>.001;
+      if(!flag.visible)return;
+      flag.position.y=mix(1.82,low,open)+(top-low)*height;
+      if(visible&&open===1&&t>=last&&t-last<(d>135**2?.1:.016))return;
+      last=t;
+      // The hoist edge is pinned to the halyard. Broad folds travel from
+      // the staff to the fly and smaller creases catch the grazing sun.
+      const wind=1+.18*sin(.91*t),flow=3.62*t+.61*sin(t*.87);
+      for(let i=0;i<position.count;i++){
+        const u=uv.getX(i),v=1-uv.getY(i),wave=9.42*u-flow+.71*v;
+        const crease=2.11*wave-1.7*v+.38*cos(.93*t);
+        const fold=wind*(.215*sin(wave)+.042*sin(crease))*(1-exp(-4*u));
+        position.setXYZ(i,open*u*(3.12+.047*cos(wave)),
+          open*(-2.16*v-.139*u*u+.076*u*sin(wave+.56)+.025*u*cos(crease)),
+          open*(fold+u*(.21+.34*sin(.72*t+.38*v))));
+      }
+      position.needsUpdate=true;
+      cloth.computeVertexNormals();
+    });
   }
 
   function musicFountain() {
@@ -1538,113 +1885,262 @@ function* libraryCourts(B) {
     });
     b.barrier(petals);
     b.water(petals,waterY);
-    const line=(a,c,y,w,d,col)=>b.beam([a[0],y,a[1]],[c[0],y,c[1]],w,d,col,'stone');
+    const line=(a,c,y,w,d,col,mat='granite')=>b.beam([a[0],y,a[1]],[c[0],y,c[1]],w,d,col,mat);
+    // Splayed granite coping and an inset bronze band follow the original
+    // scallops. Use the same edge vertices for adjoining stones at the cusps.
     for(let j=0;j<petals.length;j++) {
       const p=petals[j],q=petals[(j+1)%petals.length];
-      line(p,q,.219,.551,.447,'#958f80');
-      line(p,q,.48,.741,.111,'#e9e4d4');
-      if (j%6===0) b.light(p[0]*.971,.416,p[1]*.971,.571,j%12?'#84d1ec':'#f4ab9c');
+      const edge=(v,r,y)=>{
+        const f=1+r/hypot(...v);
+        return [v[0]*f,y,v[1]*f];
+      };
+      const band=(a,y,c,h,col,m='granite')=>b.face([edge(p,a,y),edge(q,a,y),edge(q,c,h),edge(p,c,h)],col,m);
+      band(-.35,.39,-.35,.54,'#857d71');
+      band(-.35,.54,.19,.54,j%3?'#eee8d8':'#e2dac8');
+      band(.19,.54,.24,.54,'#cd9950','bronze');
+      band(.24,.54,.39,.54,'#ded7c7');
+      band(.39,.54,.39,.42,'#d4ccb8');
+      band(.39,.42,.29,.37,'#948263');
+      band(.29,.37,.29,.315,'#ffe3a2','trimLight');
+      band(.29,.315,.29,.02,'#516c70');
+      if(j%6===0)b.light(...edge(p,-.42,.422),.57,j%12?'#7ed1ed':'#fee3ac');
     }
     const star=Array.from({length:16},(_,i)=>{
       const r=i%2?3.273:4.519;
-      return [r*Math.cos(TAU*i/16),r*Math.sin(TAU*i/16)];
+      return [r*cos(TAU*i/16),r*sin(TAU*i/16)];
     });
+    const innerY=.784;
+    b.water(star,innerY);
     for(let i=0;i<16;i++) {
       const p=star[i],q=star[(i+1)%16];
-      b.face([[0,.667,0],[p[0],.667,p[1]],[q[0],.667,q[1]]],'#a6b4b1');
-      line(p,q,.473,.551,.67,'#99998b');
-      line(p,q,.855,.734,.094,'#e4ded2');
+      line(p,q,.542,.52,.54,'#516f76');
+      line(p,q,.752,.595,.044,'#efc07e','bronze');
+      line(p,q,.855,.686,.094,'#e4ded2');
+      if(!(i%2))b.light(p[0],.91,p[1],.69,'#ffdfa0');
     }
-    b.cyl(0,.612,0,.935,1.075,.471,iron,24,'metal');
-    b.cyl(0,.869,0,.838,.838,.112,'#bad9de',24,'lit');
-    const groups = [
-      [0,1,0,7.326,1.06], [.592,7,1.85,3.59,1.59],
-      [5.31,13,1.91,1.86,1.26], [7.19,19,2.26,1.56,1.50], [10.16,27,-1.61,1.53,1.34]
-    ];
+    b.cyl(0,.755,0,1.07,1.14,.22,iron,32,'metal');
+    b.cyl(0,.889,0,.983,.983,.057,'#577881',32,'metal');
+    ring(b,0,0,.974,.926,.069,.042,'#dbb475',32,'bronze');
+    fountainDisplay(b,waterY,innerY);
+  }
+
+  function fountainDisplay(b,waterY,innerY){
+    // The six circuits share one pump state per nozzle. Distances below
+    // are metres, the eight sectors line up with the lobes of the basin.
     const jets=[];
-    for (let k=0;k<groups.length;k++) {
-      const [r,n,reach,lift,frequency]=groups[k];
-      for(let i=0;i<n;i++) {
-        const a=TAU*i/n+.217*k, c=Math.cos(a), s=Math.sin(a);
-        jets.push({x:r*c,z:r*s,c,s,reach,lift,frequency,phase:a*3+k*1.88,k});
-        b.cyl(r*c,k<2?.765:.384,r*s,.071,.167,.15,iron,8,'metal');
-        if (i%3===0) b.light(r*c,.455,r*s,.73,k%2?'#d7f0ff':'#89d1fa');
+    const circuit=(k,n,r,width,offset=0)=>{
+      const y=k<3?innerY:waterY;
+      for(let i=0;i<n;i++){
+        const angle=TAU*i/n+offset,c=cos(angle),s=sin(angle),x=r*c,z=r*s;
+        const lip=k<2?.992:y+.106;
+        jets.push({k,i,c,s,angle,x,z,y:y-waterY,width,rise:lip-y,phase:0});
+        b.cyl(x,lip-.08,z,width*.92,width*1.72,.178,iron,9,'metal');
+        b.cyl(x,lip-.016,z,width*1.29,width*1.29,.039,'#dbb77b',9,'bronze');
       }
+    };
+    circuit(0,1,0,.204);          // tall central plume
+    circuit(1,6,.441,.09);
+    circuit(2,8,1.233,.079,PI/8);
+    circuit(3,16,5.286,.066,PI/16);
+    circuit(4,24,7.48,.054);
+    circuit(5,24,10.46,.066);
+
+    const attribute=n=>new T.InstancedBufferAttribute(new Float32Array(jets.length*n),n);
+    const nozzle=attribute(4),arc=attribute(4),lamp=attribute(4);
+    arc.setUsage(T.DynamicDrawUsage);lamp.setUsage(T.DynamicDrawUsage);
+    jets.forEach((j,i)=>nozzle.setXYZW(i,j.x,j.y,j.z,j.width));
+    const group=new T.Group();
+    group.name='音乐喷泉 · 水柱';
+    group.position.y=waterY;
+    b.add(group);
+    const params={clock:{value:0},dusk:{value:0},pixels:typeof uniforms==='undefined'?{value:900}:uniforms.uLevel};
+    // Launch and impact positions are shared by the stream, the freely
+    // falling spray and the interference rings on the water. Only the
+    // pump parameters and lamp colours need uploading each frame.
+    const path=`
+      uniform float clock,dusk,pixels;
+      attribute vec4 nozzle,arc,lamp;
+      varying vec3 hue;
+      vec3 jet(float t){
+        return nozzle.xyz+vec3(arc.x*t,(4.*arc.y*t+arc.w)*(1.-t),arc.z*t);
+      }
+      float seed(){return dot(nozzle.xz,vec2(1.24,3.11));}
+    `;
+    function layer(source,vs,fs,points=false,additive=false){
+      const g=new T.InstancedBufferGeometry().copy(source);
+      g.instanceCount=jets.length;
+      g.setAttribute('nozzle',nozzle);g.setAttribute('arc',arc);g.setAttribute('lamp',lamp);
+      g.boundingSphere=new T.Sphere(V3(0,4,0),15);
+      const material=new T.ShaderMaterial({uniforms:params,vertexShader:path+vs,
+        fragmentShader:'varying vec3 hue; uniform float clock,dusk;\n'+fs,
+        transparent:true,depthWrite:false,side:T.DoubleSide,
+        blending:additive?T.AdditiveBlending:T.NormalBlending});
+      material.forceSinglePass=true;
+      const mesh=points?new T.Points(g,material):new T.Mesh(g,material);
+      mesh.renderOrder=1+group.children.length;
+      group.add(mesh);
+      return mesh;
     }
-    // All sixty-seven water jets are drawn with a single transparent line mesh and one spray cloud.
-    // The arcs are ballistic, their pulses are phase-offset to make successive ripples travel outwards.
-    const slices=16, drops=19, ripple=10;
-    const linePos=new THREE.BufferAttribute(new Float32Array(jets.length*6*(slices+ripple)),3).setUsage(THREE.DynamicDrawUsage);
-    const dotPos=new THREE.BufferAttribute(new Float32Array(jets.length*3*drops),3).setUsage(THREE.DynamicDrawUsage);
-    const stream=new THREE.BufferGeometry(), spray=new THREE.BufferGeometry();
-    stream.setAttribute('position',linePos);
-    spray.setAttribute('position',dotPos);
-    for(const g of [stream,spray]) g.boundingSphere=new THREE.Sphere(new THREE.Vector3(0,3,0),19);
-    const thread = new THREE.LineBasicMaterial({color:0xe2f9ff,transparent:true,opacity:.75,depthWrite:false});
-    // Soft spray, entirely procedural. No sprites or network textures are fetched.
-    const rgba=new Uint8Array(24*24*4);
-    for (let i=0;i<576;i++) {
-      const u=((i%24)-11.5)/11.5, v=(Math.floor(i/24)-11.5)/11.5;
-      rgba[4*i]=rgba[4*i+1]=rgba[4*i+2]=255;
-      rgba[4*i+3]=Math.round(255*Math.max(0,1-u*u-v*v)**2);
-    }
-    const sprite=new THREE.DataTexture(rgba,24,24);
-    sprite.magFilter=sprite.minFilter=THREE.LinearFilter;
-    sprite.needsUpdate=true;
-    const mist = new THREE.PointsMaterial({color:0xf1fcff,map:sprite,transparent:true,opacity:.94,depthWrite:false,size:.141,sizeAttenuation:true});
-    const cloud=new THREE.Group();
-    cloud.name='音乐喷泉 · 水柱';
-    cloud.position.set(x,ground+waterY,z);
-    cloud.add(new THREE.LineSegments(stream,thread),new THREE.Points(spray,mist));
-    B.add(cloud);
-    let last=-5;
+    // Two horizontal splashes per arc. Glints spread from the moving
+    // landing point while the underwater lamp stays at the nozzle.
+    const discs=new T.BufferGeometry();
+    discs.setAttribute('position',new T.Float32BufferAttribute([
+      -1,-1,0, 1,-1,0, 1,1,0, -1,1,0, -1,-1,1, 1,-1,1, 1,1,1, -1,1,1
+    ],3));
+    discs.setIndex([0,1,2,0,2,3,4,5,6,4,6,7]);
+    const wakes=layer(discs,`
+      varying vec4 ripple;
+      void main(){
+        float hit=position.z;
+        vec3 p=jet(hit);p.y=nozzle.y+.015;
+        p.xz+=position.xy*mix(1.32,.77,hit);
+        gl_Position=projectionMatrix*modelViewMatrix*vec4(p,1.);
+        ripple=vec4(position.xy,hit,seed());
+        hue=mix(lamp.rgb,vec3(.72,.93,1.),hit*.42);
+      }`,`
+      varying vec4 ripple;
+      void main(){
+        vec2 q=ripple.xy;
+        float r=length(q);
+        float wave=r+.018*sin(q.x*17.+clock*3.)*sin(q.y*21.-clock*3.);
+        float foam=pow(.5+.5*cos(27.*wave-clock*11.+ripple.w),7.);
+        float falloff=max(0.,1.-r);
+        float glow=pow(falloff,2.6)*mix(.26+.66*dusk,.58,ripple.z);
+        float rings=foam*ripple.z*falloff*.59;
+        gl_FragColor=vec4(hue,glow+rings);
+      }`,false,true);
+
+    // A camera-facing cross section swept along the ballistic path gives
+    // the stream a soft, refractive edge even when viewed down its axis.
+    layer(new T.PlaneGeometry(1,1,1,32),`
+      varying vec3 water;
+      void main(){
+        float u=uv.y,side=2.*uv.x-1.;
+        vec4 eye=modelViewMatrix*vec4(jet(u),1.);
+        vec3 tangent=mat3(modelViewMatrix)*vec3(arc.x,4.*arc.y*(1.-2.*u)-arc.w,arc.z);
+        vec3 axis=cross(eye.xyz,tangent);
+        float flow=(u-lamp.w)*69.11504+seed();
+        float width=nozzle.w*(1.+.47*u+1.38*u*u)*(.97+.081*sin(flow));
+        eye.xyz+=side*max(width,-eye.z/pixels)*axis*inversesqrt(max(.00001,dot(axis,axis)));
+        gl_Position=projectionMatrix*eye;
+        water=vec3(u,side,flow);
+        hue=mix(lamp.rgb,vec3(.89,.969,1.),(.19+.28*u)*(1.-.4*dusk));
+      }`,`
+      varying vec3 water;
+      void main(){
+        float u=water.x,f=water.z;
+        float x=water.y+.083*sin(f+water.y*3.);
+        float d=abs(x);
+        float gleam=.5+.5*sin(9.*x+f)*cos(21.*x-8./11.*f);
+        float core=1.-smoothstep(.09,.48,d);
+        float mist=1.-smoothstep(.15,1.,d);
+        float bubbles=smoothstep(.18,.93,u);
+        float body=.18+.57*core+.29*gleam;
+        vec3 color=mix(hue,vec3(.99,1.,1.),core*(.14+.5*gleam));
+        gl_FragColor=vec4(color,mist*body*(1.-bubbles*.63));
+      }`);
+
+    // Mist and individual droplets travel with the stream. A taller
+    // parabola takes longer to traverse under the same gravity.
+    const particles=new T.BufferGeometry(),seeds=[],rng=randomSeed(1673);
+    for(let i=0;i<88;i++)seeds.push(rng(),rng()*TAU,rng());
+    particles.setAttribute('position',new T.Float32BufferAttribute(seeds,3));
+    const spray=layer(particles,`
+      varying float density;
+      void main(){
+        float a=position.y+seed(),v=position.z;
+        float u=fract(position.x+lamp.w+seed());
+        vec2 axis=vec2(cos(a),sin(a));
+        vec3 p=jet(u);
+        float fan=nozzle.w*(1.+5.6*u*u);
+        p.xz+=axis*(fan*v+.046*u);
+        p.y+=sin(7.*a)*v*fan*.77;
+        float size=(.047+.069*v)*(1.+nozzle.w*3.);
+        density=.81;
+        if(v<.24){
+          float age=fract(position.x+clock*(1.91+v));
+          p=jet(1.);
+          p.xz+=axis*age*(.31+v*1.23);
+          p.y+=age*(1.-age)*(.61+v*2.63);
+          density=1.-age*.7;
+        }else if(v>.83){
+          size=fan*3.5;
+          density=.071+.035*dusk;
+        }
+        vec4 eye=modelViewMatrix*vec4(p,1.);
+        gl_Position=projectionMatrix*eye;
+        gl_PointSize=clamp(size*pixels*.5*projectionMatrix[1][1]/max(.2,-eye.z),1.,96.);
+        hue=mix(lamp.rgb,vec3(1.),.22+.53*position.x);
+      }`,`
+      varying float density;
+      void main(){
+        vec2 p=2.*gl_PointCoord-1.;
+        float falloff=max(0.,1.-dot(p,p));
+        gl_FragColor=vec4(hue,density*falloff*falloff);
+      }`,true);
+
+    // Three eight-second phrases: a rising crown, crossing fans and a
+    // chase around the rim. Ease between them over the last two beats.
+    const colours=[
+      [[1,.83,.49],[.32,.89,1],[.14,.67,1],[.35,1,.88],[.35,.69,1]],
+      [[.83,.88,1],[.85,.52,1],[.36,.64,1],[1,.53,.71],[.24,.94,1]],
+      [[1,.91,.67],[1,.61,.41],[.92,.43,.66],[.28,.85,1],[.52,.51,1]]
+    ];
+    let last=-1;
     B.tick((t,dt,ctx)=>{
-      const dist=(ctx.x-x)**2+(ctx.z-z)**2;
-      cloud.visible=!ctx.indoor&&ctx.season!==3&&dist<300*300;
-      if (!cloud.visible || t-last < (dist>130*130 ? .075 : .022)) return;
-      last=t;
-      let p=0,q=0;
-      const wind=.045*Math.sin(t*.723),pulse=.59+.41*Math.sin(t*.58);
-      for (const j of jets) {
-        const wave=Math.sin(j.phase+t*j.frequency);
-        const H=j.lift*(.72+.23*wave+.157*pulse);
-        const range=j.reach*(.79+.11*wave+.09*pulse);
-        const x0=j.x,z0=j.z,base=j.k<2?.37:0;
-        let px=x0,py=.07+base,pz=z0;
-        for(let n=1;n<=slices;n++) {
-          const u=n/slices;
-          linePos.setXYZ(p++,px,py,pz);
-          const h=4*H*u*(1-u);
-          px=x0+j.c*range*u+wind*h;
-          pz=z0+j.s*range*u+.018*h;
-          py=h+.069*(1-u)+base;
-          linePos.setXYZ(p++,px,py,pz);
+      const d=dist2(ctx.x,ctx.z,b.x,b.z);
+      group.visible=!ctx.indoor&&ctx.season!==3&&d<300**2;
+      if(!group.visible)return;
+      const lite=typeof quality!=='undefined'&&quality===0;
+      spray.visible=d<135**2;wakes.visible=d<112**2;
+      spray.geometry.setDrawRange(0,d>72**2?28:lite?50:88);
+      params.clock.value=t;
+      const light=smooth(ctx.night/.57);
+      if(t>last&&t-last<(d>130**2?.083:.015)&&abs(light-params.dusk.value)<.01)return;
+      const step=last<0?0:clamp(t-last,0,.25);
+      last=t;params.dusk.value=light;
+      const part=floor(t/8)%3,blend=smooth(t%8-7),next=(part+1)%3;
+      const crown=(part===0?1-blend:next===0?blend:0);
+      const weave=(part===1?1-blend:next===1?blend:0);
+      const chase=1-crown-weave;
+      const beat=t*PI,breath=.5+.5*cos(beat*.5),swell=.5+.5*sin(beat*.25);
+      const wind=.18*sin(t*.71);
+      for(let n=0;n<jets.length;n++){
+        const {k,i,c,s,angle,rise}=jets[n];
+        const wave=.5+.5*cos(2*angle-beat*.5),pulse=.5+.5*sin(4*angle-beat);
+        const pair=i%2?1:-1;
+        let reach,twist,height;
+        if(k===0){
+          height=6.7+2.48*swell+1.46*crown+.85*breath;
+          reach=.16+wind;twist=.18;
+        }else if(k===1){
+          height=4.6+1.84*swell+1.25*crown+.87*wave;
+          reach=.64+.79*breath;twist=.51*sin(.72*t);
+        }else if(k===2){
+          height=2.72+1.27*wave+1.31*crown+.43*breath;
+          reach=.93+.42*breath;twist=.56*sin(.74*t);
+        }else if(k===3){
+          height=2.15+1.14*swell+1.41*weave+1.67*chase*wave+.35*pair*sin(beat);
+          reach=3.05+.77*breath;
+          twist=2.14*weave*pair+1.36*sin(t*.786);
+        }else if(k===4){
+          height=.48+.95*pulse+2.33*chase*wave**2+.47*weave;
+          reach=.52+.56*wave;twist=.45*sin(beat*.5+angle*3);
+        }else{
+          const peak=i%3===0?1:0;
+          height=1.2+.94*peak+.62*breath+.48*wave+1.54*weave+chase*pulse;
+          reach=-2.27-1.22*swell-.65*peak;
+          twist=pair*(.56+1.95*weave)+1.41*sin(beat*.25);
         }
-        // The surface ring and lower droplets follow the jet's changing point of impact.
-        const hitX=px,hitZ=pz, age=(t*1.83+j.phase*.119)%1;
-        const spread=.082+.29*age;
-        px=hitX+spread;pz=hitZ;
-        for(let n=1;n<=ripple;n++){
-          linePos.setXYZ(p++,px,.016+base,pz);
-          px=hitX+spread*Math.cos(n*TAU/ripple);
-          pz=hitZ+spread*Math.sin(n*TAU/ripple);
-          linePos.setXYZ(p++,px,.016+base,pz);
-        }
-        for(let n=0;n<drops-7;n++){
-          const u=(n/(drops-7)+t*(.89+.033*j.k)+j.phase*.183)%1;
-          const h=4*H*u*(1-u),rad=.038+.204*u*u;
-          const angle=j.phase+n*5.42+t*2.17;
-          dotPos.setXYZ(q++,x0+range*u*j.c+wind*h+Math.sin(angle)*rad,h+.054+base,z0+range*u*j.s+.018*h+Math.cos(angle)*rad);
-        }
-        for(let n=0;n<7;n++) {
-          const u=(t*2.39+n*.143+j.phase*.21)%1, a=n*2.416+j.phase;
-          dotPos.setXYZ(q++,hitX+.399*u*Math.cos(a),.021+base+.86*u*(1-u),hitZ+.399*u*Math.sin(a));
-        }
+        arc.setXYZW(n,c*reach-s*twist+wind,height,s*reach+c*twist,rise);
+        // Integrate the changing flight rate (1 / sqrt(8h/g)) so a
+        // pressure change cannot jump the droplets after a long session.
+        jets[n].phase=(jets[n].phase+step*sqrt(1.226/height))%1;
+        const key=max(0,k-1),a=colours[part][key],q=colours[next][key];
+        lamp.setXYZW(n,mix(.52,mix(a[0],q[0],blend),light),
+          mix(.86,mix(a[1],q[1],blend),light),mix(.98,mix(a[2],q[2],blend),light),jets[n].phase);
       }
-      thread.color.setRGB(.81-ctx.night*(.31+.22*pulse),.958-ctx.night*(.33-.29*pulse),1);
-      mist.color.setRGB(1-.25*ctx.night,.986-.162*ctx.night,1);
-      linePos.needsUpdate=true;
-      dotPos.needsUpdate=true;
+      arc.needsUpdate=lamp.needsUpdate=true;
     });
   }
 

@@ -579,7 +579,7 @@ function prepareCampusView(dt,opts){
  // Match the pavement shader's threshold. A trace of dawn at arrival
  // should not bake the whole campus light atlas on the first sunny frame.
  if(!indoor&&night>=.01)bakeStreetLight();
- let ctx={camera,night,season,rain:uniforms.uWeather.value.x,x:p.x,z:p.z,h:p.y,indoor,...opts};
+ let ctx={camera,night,season,climate:campusWeather,rain:uniforms.uWeather.value.x,x:p.x,z:p.z,h:p.y,indoor,...opts};
  for(let t of ticks)t(elapsed,dt,ctx);
  floating.visible=driftVisible(p);
  sky.visible=!indoor;
