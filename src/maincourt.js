@@ -1261,13 +1261,24 @@ function* assembleMainCourt(B){
       const yy = delta*(stairs-i), zz = z+(i+.5)*stepDepth;
       const wi = w+i*spread;
       if(cutStone){
-        // Stagger the polished slabs. Dark bedding shows only in the joints.
+        // A whole slab runs from tread to riser. The bedding just below
+        // it closes the joints and holds the silhouette beyond detail LOD.
         const count=i%2?20:19,pitch=wi/count;
-        a.box(0,(yy-.198)/2,zz,wi-.016,yy+.082,stepDepth-.008,'#816e62',0,'granite');
+        a.box(0,(yy-.152)/2,zz-.007,wi-.014,yy+.132,stepDepth+.002,'#918477',0,'granite');
         for(let j=0;j<count;j++){
-          const c=['#c2b4a7','#b8aa9e','#bfb0a4','#c4b6a9'][(i*3+j)%4],x=(j+.5-count*.5)*pitch;
-          a.box(x,yy-.041,zz,pitch-.008,.082,stepDepth+.006,c,0,'granite');
-          a.box(x,yy-.039,zz+stepDepth*.5,pitch-.009,.051,.034,'#d8cabc',0,'granite');
+          const c=['#c2b4a7','#baaea2','#bfb1a4','#c7b9ac'][(i*3+j)%4],x=(j+.5-count*.5)*pitch;
+          a.box(x,yy-(delta-.011)/2,zz,pitch-.008,delta-.011,stepDepth,c,0,'granite');
+        }
+        // The bevel catches the sun, with a narrow shadow beneath it.
+        // Follow the front edge exactly without adding a walkable lip.
+        const x=wi/2-.005,front=zz+stepDepth*.5;
+        const edge=(y,d)=>[x,yy-y,front+d],left=(y,d)=>[-x,yy-y,front+d];
+        a.face([left(0,0),left(.019,.021),edge(.019,.021),edge(0,0)],'#d9cdbe','granite');
+        a.face([left(.019,.021),left(.059,.021),edge(.059,.021),edge(.019,.021)],'#c9b9a7','granite');
+        a.face([left(.059,.021),left(.064,0),edge(.064,0),edge(.059,.021)],'#847466','granite');
+        for(const s of sides){
+          const p=s<0?left:edge;
+          a.face([p(0,0),p(.019,.021),p(.059,.021),p(.064,0)],granite,'granite')
         }
       }else{
         a.box(0, (yy-.14)/2, zz, wi, yy+.14, stepDepth, i%2 ? granite : '#c2b4a6');
@@ -1478,17 +1489,63 @@ function* assembleMainCourt(B){
     }
     a.box(0,2.02,.465,3.049,.117,.289,sill);
   }
+  // The six south piers are clad in pale courses. The joints return
+  // around the corners. Two crossed blocks leave the four arrises free
+  // for a real diagonal face to catch the sun from the side.
+  function porchPier(a,x,k){
+    const z=4.11,low=base+.6,high=6.75,course=(high-low)/8;
+    const stone=['#e0cfb5','#ddc9aa','#e4d2b4','#e1cdb0'];
+    a.block(x,z,.96,.96);
+    a.box(x,base+.212,z,.96,.424,.96,'#aa9481',0,'granite');
+    a.box(x,base+.471,z,.915,.094,.915,'#c2af97',0,'granite');
+    a.box(x,base+.559,z,.862,.082,.862,sill,0,'granite');
+    a.box(x,(low+high)/2,z,.759,high-low,.759,'#a18c73',0,'granite');
+    for(let j=0;j<8;j++){
+      const y=low+(j+.5)*course,c=stone[(3*j+k)%4];
+      a.box(x,y,z,.751,course-.012,.794,c,0,'granite');
+      a.box(x,y,z,.794,course-.012,.751,c,0,'granite');
+    }
+    for(const s of sides)for(const t of sides){
+      const l=x+s*.3755,r=x+s*.397,u=z+t*.397,v=z+t*.3755;
+      a.face([[l,low,u],[r,low,v],[r,high,v],[l,high,u]],'#e8d9bf','granite');
+    }
+    a.box(x,6.806,z,.869,.112,.869,'#efdec3',0,'granite');
+  }
+  // Four milk-glass sconces with spun copper hoods. Leave the centre of
+  // each diffuser uninterrupted. The light anchors also drive the existing
+  // night spill in the local coordinates of the porch.
+  function porchLamp(a,x){
+    const y=4.298,z=4.672;
+    a.box(x,y,4.565,.494,1.354,.135,'#59402f',0,'bronze');
+    a.cyl(x,y,z,.227,.227,1.148,'#fff3df',10,'lit');
+    a.oval(x,y+.594,z,.233,.171,.233,'#956042','bronze');
+    for(const s of sides){
+      a.box(x+s*.228,y,4.673,.022,1.146,.231,'#895936',0,'bronze');
+      a.cyl(x,y+s*.593,z,.251,.251,.071,'#754734',10,'bronze');
+      a.cyl(x,y+s*.553,z,.242,.242,.016,'#c39159',10,'bronze');
+    }
+    a.cyl(x,y-.675,z,.213,.213,.096,'#5f3e31',10,'bronze');
+    a.cyl(x,y-.729,z,.167,.167,.022,'#a47648',10,'bronze');
+    a.light(x,y,4.947,1.474,'#ffd699');
+  }
   function portico(a) {
     const porch=4.92,ww=23.92,cover=21.82;
     if(typeof uniforms!=='undefined'&&uniforms.uHallRoof){
       uniforms.uHallRoof.value.set(a.x,a.y+7.019,a.z,hallPlan.rear);
       uniforms.uHallAxis.value.set(a.c,a.s,cover/2,porch+.8);
     }
-    a.box(0,.53,porch/2-.017,ww-.033,1.32,porch+.034,granite);
-    for (const z of [1.12,4.61]) steel(a,0,base+.01,z,23.74,.025,.096,'#8e7a60');
+    // Match the joints on the landing to the top flight without raising
+    // the threshold. The substrate remains in place at long range.
+    a.box(0,.524,porch/2-.017,ww-.033,1.308,porch+.034,'#938577',0,'granite');
+    const slab=(ww-.033)/19,row=porch/5;
+    for(let i=-9;i<=9;i++)for(let j=0;j<5;j++){
+      const c=['#cbbdad','#c9baab','#cebfaf','#c5b8a9'][(i*3+j+27)%4];
+      a.box(i*slab,base-.033,(j+.5)*row,slab-.009,.066,row-.009,c,0,'granite');
+    }
+    for(const z of [1.12,4.61])steel(a,0,base+.001,z,23.74,.009,.053,'#8e7a60');
     a.step(0,porch/2,ww,porch,base);
     staircase(a,porch,ww+.03,7,.419,.17,.16,true);
-    for (let i=0;i<7;i++) steel(a,0,base-i*.17+.005,porch+.35+i*.419,ww-.1+i*.16,.013,.063,'#857568');
+    for(let i=0;i<7;i++)steel(a,0,base-i*.17+.001,porch+.35+i*.419,ww-.1+i*.16,.009,.038,'#857568');
     for(const s of sides) {
       a.box(s*11.916,.7,2.51,.525,1.51,5.02,foot);
       a.box(s*11.916,1.458,2.51,.62,.115,5.07,sill);
@@ -1533,44 +1590,23 @@ function* assembleMainCourt(B){
       if(Math.abs(k)<2)mainDoor(q,k===0);
       else noticeWindow(q,k<0?-1:1);
       porchTransoms(q,k);
+      // From the square, a narrow band of daylight separates the two
+      // stone beams. It is open through to the recessed timber fanlights.
+      q.box(0,5.706,4.101,3.249,.327,.631,'#dfc9a8',0,'granite');
+      q.box(0,5.559,4.437,3.232,.034,.086,'#b19a7b',0,'granite');
+      q.box(0,6.603,4.104,3.249,.505,.727,'#d5c09e',0,'granite');
       q.box(0,6.818,2.55,1.052,.125,1.045,'#b6a592');
       octagon(q,2.55,6.772,.457);
       q.light(0,6.489,2.55,1.306,'#ffd29a');
     }
     for(let k=0;k<=5;k++) {
       const x=(k-2.5)*4.018;
-      col(a,x,4.11,base,.78,7.03);
-      // Dressed stone arrises and a stepped neck below the porch beam.
-      for(const s of sides){
-        a.box(x+s*.345,4.182,4.515,.061,4.601,.081,'#ecdfc3',0,'granite');
-        a.box(x+s*.397,4.182,4.109,.037,4.601,.671,'#d3bea1',0,'granite');
-      }
-      for(const [y,w,h,c] of [[1.91,.911,.083,'#d8c6ab'],[6.407,.856,.084,'#bba589'],
-        [6.506,.964,.114,'#f3dfbb'],[6.617,1.031,.109,'#c7b394'],[6.785,1.206,.137,'#f0e3ca']])
-        a.box(x,y,4.11,w,h,w,c,0,'granite');
+      porchPier(a,x,k);
       a.box(x,4.032,.525,.806,5.724,.531,cream);
       a.box(x,base+.236,.581,.926,.462,.587,granite);
-      for(const dx of [-.271,.271]) a.box(x+dx,4.041,4.499,.041,4.675,.041,'#bfaf96');
-      if(k>0&&k<5) {
-        const mid=4.298,brass='#8a683d';
-        steel(a,x,mid,4.549,.406,1.476,.124,'#68533d');
-        a.cyl(x,mid,4.728,.194,.194,1.257,'#ffedce',10,'lit');
-        for(const t of sides){
-          const y=mid+t*.644;
-          a.cyl(x,y,4.728,.219,.219,.084,brass,10,'metal');
-          a.cyl(x,y+t*.068,4.728,.173,.173,.071,'#604936',10,'metal');
-          steel(a,x+t*.143,mid,4.861,.026,1.238,.024,brass);
-        }
-        // The visible face of the lamp has a slim brass cage. Let the
-        // glass extend a little past the inner collar, behind each rib.
-        for(const t of sides){
-          steel(a,x+t*.069,mid,4.912,.011,1.238,.016,'#997044');
-          a.cyl(x,mid+t*.576,4.728,.201,.201,.018,'#835f39',12,'metal');
-        }
-        a.light(x,mid,4.947,1.474,'#ffd699');
-      }
+      if(k>0&&k<5)porchLamp(a,x);
       if(k===0 || k===5) {
-        a.box(x,base+1.6,4.565,.597,1.393,.067,'#674b31',0,'metal');
+        a.box(x,base+1.6,4.544,.597,1.393,.091,'#674b31',0,'metal');
         a.box(x,base+1.6,4.607,.549,1.348,.048,'#c7a268',0,'metal');
         for(const end of sides){
           panel(a,x+.244*end,base+1.6,4.635,.009,1.282,bronze,'metal');
@@ -3067,10 +3103,14 @@ function* assembleMainCourt(B){
   function crownLamp(a,x,z,h) {
     const q=a.frame(x,z);
     const navy='#17406d',blue='#2b6897',ivory='#e1e4da';
-    q.cyl(0,.145,0,.392,.474,.318,'#aaa39a',12,'granite');
-    q.cyl(0,.315,0,.403,.403,.071,'#c6c3b9',12,'granite');
-    q.cyl(0,.823,0,.207,.31,.943,navy,12,'metal');
-    q.cyl(0,h*.44,0,.117,.192,h*.817,ivory,12,'metal');
+    // Keep the mast, arms, cups and globes together. Only the small
+    // collars and base screws may disappear on the walk across the square.
+    q.continuous(()=>{
+      q.cyl(0,.145,0,.392,.474,.318,'#aaa39a',12,'granite');
+      q.cyl(0,.315,0,.403,.403,.071,'#c6c3b9',12,'granite');
+      q.cyl(0,.823,0,.207,.31,.943,navy,12,'metal');
+      q.cyl(0,h*.44,0,.117,.192,h*.817,ivory,12,'metal');
+    });
     for(const [height,radius,width] of [[.408,.343,.101],[1.204,.241,.073],[1.286,.222,.086],
         [h-1.827,.184,.174],[h-1.703,.198,.069],[h-.489,.353,.111]]){
       q.cyl(0,height,0,radius,radius,width,blue,12,'metal');
@@ -3080,18 +3120,20 @@ function* assembleMainCourt(B){
       p.beam([0,.458,.296],[0,1.177,.212],.039,.025,blue);
       p.box(0,.383,.36,.042,.058,.041,'#787d7b',0,'metal');
     }
-    q.cyl(0,h-.936,0,.366,.194,1.624,blue,12,'metal');
-    q.cyl(0,h-.163,0,.611,.364,.378,navy,16,'metal');
-    for(let j=0;j<11;j++){
-      // Three staggered tiers of milk-glass globes on curved blue arms.
-      const arm=q.frame(0,0,j*TAU/10),r=!j?0:j%2?.792:1.108;
-      const ht=h+(!j?1.146:j%2?.791:.418),radius=j?.238:.273;
-      const elbow=[0,h-.118,r*.901];
-      arm.rod([0,h-.306,0],elbow,.069,navy);
-      arm.rod(elbow,[0,ht-.206,r],.058,blue);
-      arm.cyl(0,ht-.221,r,.151,.113,.168,blue,10,'metal');
-      arm.oval(0,ht,r,radius,radius*1.06,radius,'#ffedc9','lit',10);
-    }
+    q.continuous(()=>{
+      q.cyl(0,h-.936,0,.366,.194,1.624,blue,12,'metal');
+      q.cyl(0,h-.163,0,.611,.364,.378,navy,16,'metal');
+      for(let j=0;j<11;j++){
+        // Three staggered tiers of milk-glass globes on curved blue arms.
+        const arm=q.frame(0,0,j*TAU/10),r=!j?0:j%2?.792:1.108;
+        const ht=h+(!j?1.146:j%2?.791:.418),radius=j?.238:.273;
+        const elbow=[0,h-.118,r*.901];
+        arm.rod([0,h-.306,0],elbow,.069,navy);
+        arm.rod(elbow,[0,ht-.206,r],.058,blue);
+        arm.cyl(0,ht-.221,r,.151,.113,.168,blue,10,'metal');
+        arm.oval(0,ht,r,radius,radius*1.06,radius,'#ffedc9','lit',10);
+      }
+    });
     q.light(0,h+.588,0,3.19,'#ffdc9b');
     q.block(0,0,.672,.672);
   }
@@ -3099,13 +3141,18 @@ function* assembleMainCourt(B){
   // Black feet stand clear of the side lanes, benches and branch paths.
   function lowRail(s,z0,z1){
     const q=garden.frame(s*31.15,(z0+z1)*.5,half),l=z1-z0,cream='#d5dddb';
-    for(const x of [-l*.5,0,l*.5]){
-      steel(q,x,.062,0,.339,.109,.372,'#394043');
-      q.box(x,.325,0,.082,.536,.082,cream);
+    const posts=[-l*.5,0,l*.5];
+    q.continuous(()=>{
+      for(const x of posts){
+        steel(q,x,.052,0,.339,.109,.372,'#394043');
+        q.box(x,.325,0,.082,.536,.082,cream);
+      }
+      for(const y of [.159,.561])q.box(0,y,0,l,.043,.058,cream);
+    });
+    for(const x of posts){
       steel(q,x,.548,0,.094,.063,.094,'#41769b');
       q.box(x,.613,0,.123,.081,.121,cream);
     }
-    for(const y of [.159,.561])q.box(0,y,0,l,.043,.058,cream);
     const halfCount=round(l/.591);
     for(let i=1-halfCount;i<halfCount;i++)if(i)q.box(i*.5*l/halfCount,.367,0,.031,.389,.032,cream);
     q.block(0,0,l+.146,.172,0,.654-q.g(0,0));
