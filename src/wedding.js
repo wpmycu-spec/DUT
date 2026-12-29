@@ -780,20 +780,7 @@ async function buildWedding(B,checkpoint) {
       q.cyl(x,u/2,0,.059,.116,u,'#bcc4c5',11,'metal');
       q.oval(x,u+.046,0,.121,.123,.121,'#d3b574','metal');
     }
-    const canvas=document.createElement('canvas');canvas.width=450;canvas.height=300;
-    const g=canvas.getContext('2d');
-    g.scale(15,15);g.fillStyle='#d72421';g.fillRect(0,0,30,20);
-    g.fillStyle='#ffdc52';
-    for(const [x,y,r] of [[5,5,3],[10,2,1],[12,4,1],[12,7,1],[10,9,1]]){
-      const a=r===3?-PI/2:Math.atan2(5-y,5-x);
-      g.beginPath();
-      for(let i=0;i<10;i++){
-        const b=a+i*PI/5,rad=r*(i%2?.381966:1);
-        g.lineTo(x+rad*cos(b),y+rad*sin(b));
-      }
-      g.fill();
-    }
-    const map=new T.CanvasTexture(canvas);map.colorSpace=T.SRGBColorSpace;
+    const map=nationalFlagMap();
     const cloth=new T.PlaneGeometry(3.216,2.144,18,8);
     const mesh=new T.Mesh(cloth,new T.MeshLambertMaterial({map,side:T.DoubleSide}));
     mesh.position.set(3.172,h-.291+q.y-Y,flagZ);stage.add(mesh);

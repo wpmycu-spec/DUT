@@ -39,6 +39,28 @@ function buildSections(B,steps,checkpoint){
 }
 const waitFrame=()=>new Promise(r=>requestAnimationFrame(()=>r()));
 function makeCanvas(w,h=w){const c=document.createElement('canvas');c.width=w;c.height=h;return c}
+// Both forecourts use one double-sided 30 x 20 flag pattern. The small
+// stars each point at the centre of the large star.
+let nationalFlagTexture;
+function nationalFlagMap(){
+ if(nationalFlagTexture)return nationalFlagTexture;
+ if(typeof document==='undefined')return null; // headless geometry checks
+ const canvas=makeCanvas(600,400),g=canvas.getContext('2d');
+ g.scale(20,20);g.fillStyle='#df2121';g.fillRect(0,0,30,20);
+ g.fillStyle='#ffdc52';
+ for(const [x,y,r] of [[5,5,3],[10,2,1],[12,4,1],[12,7,1],[10,9,1]]){
+  const a=r===3?-PI/2:atan2(5-y,5-x);
+  g.beginPath();
+  for(let i=0;i<10;i++){
+   const b=a+i*PI/5,rad=r*(i%2?.381966:1);
+   g.lineTo(x+rad*cos(b),y+rad*sin(b));
+  }
+  g.fill();
+ }
+ nationalFlagTexture=new T.CanvasTexture(canvas);
+ nationalFlagTexture.colorSpace=T.SRGBColorSpace;
+ return nationalFlagTexture
+}
 function fromB64(str){let bin=atob(str),buf=new Uint8Array(bin.length);for(let i=0;i<bin.length;i++)buf[i]=bin.charCodeAt(i);return new Int16Array(buf.buffer)}
 const world=WORLD,dem=world.dem,heights=fromB64(dem.h),remotes=fromB64(dem.far);
 function terrain(x,z){
