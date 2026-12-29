@@ -635,8 +635,13 @@ body.reduced #prologue:after,body.reduced #prologue *,body.reduced #prologue *:a
  #winterViews :is(#prevView,#nextView){min-height:36px;min-width:36px}
  #winterViews #viewIndex{gap:0}
 }
+@media(max-height:300px) and (orientation:landscape){
+ .salute:has(#enterGate:not([hidden])){top:46%}
+ .salute:has(#enterGate:not([hidden])) .edition{display:none}
+ #enterGate{min-height:32px}
+}
 @media(max-height:300px) and (max-width:470px) and (orientation:landscape){
- .salute{top:43%}
+ .salute{top:45%}
  #winterViews .placeRow{display:none}
 }
 /* Keep the bridge and its reflection free of the title's blue scrim. */
