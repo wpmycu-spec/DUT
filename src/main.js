@@ -93,6 +93,10 @@ function recordPerformance(t,gap){
  const sluggish=median>1000/(target*.78)||stutters;
  m.slow=sluggish?m.slow+1:0;
  m.good=!sluggish&&m.fps>=target*.955?m.good+1:0;
+ // Give a brief touch turn one more sample window before reallocating the
+ // viewport. Sustained stalls and severe slowdowns keep the normal fallback.
+ if(dragging?.pan&&t-dragging.movedAt<120&&
+    (m.good>=7||m.slow===2&&m.fps>=target*.6))return;
  let change=false;
  if(m.slow>=2){
   if(m.scale>.77&&renderScale>.62){m.scale=max(.74,m.scale-.13);change=true}
@@ -355,24 +359,35 @@ function bindCampusEvents(){
   downTarget=dragging?null:{id:e.pointerId,x,y,t:performance.now(),locked:freeMouse.locked()};
   if(!touch&&!mode&&activeScene==='walk'&&profile.dynamicLook)return;
   screenCanvas.setPointerCapture(e.pointerId);
-  const view={pointer:e.pointerId,x:e.clientX,y:e.clientY,touch};
+  const view={pointer:e.pointerId,x:e.clientX,y:e.clientY,touch,pan:e.pointerType==='touch'&&activeScene==='walk'&&!mode};
   views.set(e.pointerId,view);
   if(!dragging)dragging=view
  });
- screenCanvas.addEventListener('pointermove',e=>{
+ function dragMove(e){
   const view=views.get(e.pointerId);if(!view)return;
   const dx=e.clientX-view.x,dy=e.clientY-view.y;
   view.x=e.clientX;view.y=e.clientY;
   if(view!==dragging)return;
-  if(downTarget&&!downTarget.locked&&dist2(view.x,view.y,downTarget.x,downTarget.y)>=49)downTarget=null;
+  if(downTarget&&!downTarget.locked){
+   const a=downTarget;
+   if(dist2(view.x,view.y,a.x,a.y)>=49||view.pan&&e.getCoalescedEvents?.().some(s=>dist2(s.clientX,s.clientY,a.x,a.y)>=49))
+    downTarget=null
+  }
+  if(view.pan&&!mode&&activeScene==='walk'){panWalk(view,dx,dy);return}
   // Touch steers the camera in the swipe direction, as with pointer lock.
   const direction=dragging.touch?-1:1;
   lookAround(dx*direction,dy*direction);
   // A drag only changes the view. The regular frame loop already moves
   // the camera. Forcing a full pass here would redraw every shadow map.
   if(activeScene==='ride'&&introState.paused)queueDraw()
- });
+ }
+ screenCanvas.addEventListener('pointermove',dragMove,{passive:true});
  function dragEnd(e){
+  if(e.type==='pointerup'&&dragging?.pointer===e.pointerId&&dragging.pan&&activeScene==='walk'&&!mode){
+   // Some browsers put the last position only on pointerup. Never reuse
+   // cancellation coordinates, or carry motion over to a different finger.
+   dragMove(e);stepWalkPan(dragging)
+  }
   views.delete(e.pointerId);
   if(dragging?.pointer===e.pointerId)dragging=views.values().next().value||null;
   if(downTarget?.id!==e.pointerId)return;
@@ -560,7 +575,10 @@ function sceneStep(t){
  refreshCommunity();
  if(!reading){
   elapsed+=dt;
-  if(!mode&&!nowChatting)travelSteps(dt);
+  if(!mode&&!nowChatting){
+   if(dragging?.pan)stepWalkPan(dragging,dt);
+   travelSteps(dt)
+  }
   tickActivities(dt);updateDebate(dt);if(typeof campusSecrets!=='undefined')campusSecrets.tick(dt);
   fitBackBuffer();renderWalk(dt,m.screenDirty);updateHUD();recordPerformance(t,gap);if(fieldRun&&!mode)testFrame(t);
   m.screenDirty=false;

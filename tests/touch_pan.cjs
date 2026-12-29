@@ -1,0 +1,110 @@
+// node tests/touch_pan.cjs — exercise the shipped input handlers with a
+// deterministic display clock. These are angle and event checks, not GPU FPS.
+'use strict';
+const assert=require('node:assert/strict'),vm=require('node:vm'),fs=require('node:fs'),path=require('node:path');
+const read=name=>fs.readFileSync(path.join(__dirname,'../src',name+'.js'),'utf8');
+const player=read('player'),main=read('main'),sense=.00366*1.14;
+const handlers=main.slice(main.indexOf('const views=new Map()'),main.indexOf("screenCanvas.addEventListener('wheel'"));
+const pan=player.slice(player.indexOf('function lookAround('));
+const close=(a,b)=>assert.ok(Math.abs(a-b)<1e-8,a+' != '+b);
+function input(){
+ const events={};let now=0,targets=0;
+ const ctx={
+  screenCanvas:{setPointerCapture(){},addEventListener:(key,fn)=>events[key]=fn},
+  performance:{now:()=>now},freeMouse:{locked:()=>false},pickStudent(){targets++},unlockAudio(){},
+  panelKey:'',nowChatting:false,creator:null,mode:null,dragging:null,stick:{},activeScene:'walk',
+  walker:{yaw:0,pitch:0},fovBase:64,profile:{touchSensitivity:1.14,verticalSense:1,sensitivity:.55},
+  max:Math.max,min:Math.min,abs:Math.abs,hypot:Math.hypot,exp:Math.exp,
+  dist2:(x,y,u,v)=>(x-u)**2+(y-v)**2,clamp:(x,a,b)=>Math.max(a,Math.min(b,x))
+ };
+ vm.runInNewContext(pan+'\n'+handlers,ctx);
+ function event(type,x,y=0,id=1,opts={}){
+  events[type]({type,button:0,pointerType:'touch',pointerId:id,clientX:x,clientY:y,...opts})
+ }
+ function tick(dt){
+  now+=1000*dt;
+  if(ctx.dragging?.pan)ctx.stepWalkPan(ctx.dragging,dt)
+ }
+ return {ctx,event,tick,picks:()=>targets,yaw:()=>ctx.walker.yaw/sense,pitch:()=>ctx.walker.pitch/sense}
+}
+for(const hz of [24,30,45,60,90,120,144]){
+ const s=input(),{ctx,event,tick}=s;
+ event('pointerdown',120,225);event('pointermove',129,226);
+ close(s.yaw(),9); // first motion is visible immediately
+ for(let i=1;i<=16;i++)event('pointermove',129+i*3,226+i);
+ close(s.yaw(),9);
+ tick(1/hz);assert.ok(s.yaw()>=53&&s.yaw()<=57);
+ if(hz<=30)close(s.yaw(),57);
+ tick(1/hz);close(s.yaw(),57);close(s.pitch(),-17);
+ // An opposite swipe plus a final segment reported only at pointerup.
+ event('pointermove',80,215);tick(1/hz);event('pointerup',79,213);
+ close(s.yaw(),-41);close(s.pitch(),12);
+ for(let i=0;i<14;i++)tick(1/hz);
+ close(s.yaw(),-41);close(s.pitch(),12);assert.equal(s.picks(),0);
+ assert.equal(ctx.dragging,null);
+}
+{
+ const s=input(),{event,ctx,tick}=s;
+ ctx.profile.invert=true;ctx.profile.verticalSense=1.4;ctx.fovBase=48;
+ event('pointerdown',190,8);event('pointerup',230,28);
+ close(s.yaw(),30);close(s.pitch(),21);assert.equal(s.picks(),0);
+ event('pointerdown',150);event('pointermove',151,0,1,{getCoalescedEvents:()=>[{clientX:215,clientY:0}]});
+ event('pointerup',151);assert.equal(s.picks(),0);
+ event('pointerdown',151);event('pointerup',151);assert.equal(s.picks(),1);
+ for(const reason of ['lostpointercapture','pointercancel']){
+  event('pointerdown',110);event('pointermove',132);event('pointermove',160);
+  const last=s.yaw();event(reason,0);tick(.016);close(s.yaw(),last);
+  event('pointerup',199);close(s.yaw(),last)
+ }
+}
+{
+ const s=input(),{event,tick}=s;
+ event('pointerdown',300);event('pointermove',345);event('pointermove',355);tick(1/60);
+ event('pointerdown',460,0,2);event('pointermove',421,0,2);
+ event('pointerup',360);close(s.yaw(),60);
+ event('pointermove',441,0,2);event('pointerup',445,0,2);
+ close(s.yaw(),84);assert.equal(s.picks(),0)
+}
+{
+ // Uneven groups with the same underlying speed. Compare RMS jitter against
+ // the previous direct-delta path at the same display tick.
+ function stream(hz,events){
+  const s=input();s.event('pointerdown',0);let x=0,last=0,raw=0,pan=0,peak=0;
+  const mean=events.reduce((a,b)=>a+b)/events.length;
+  for(let i=0;i<240;i++){
+   const dx=events[i%events.length];x+=dx;
+   if(dx)s.event('pointermove',x);
+   s.tick(1/hz);
+   const out=s.yaw();peak=Math.max(peak,Math.abs(out-x));
+   raw+=(dx-mean)**2;pan+=(out-last-mean)**2;last=out
+  }
+  s.event('pointerup',x);close(s.yaw(),x);
+  assert.ok(peak<=4.00001);assert.ok(pan<raw*.75);
+  console.log('Synthetic',hz,'Hz, degrees/step RMS error:',
+   ...[raw,pan].map(v=>(Math.sqrt(v/240)*sense*180/Math.PI).toFixed(3)),
+   'max queued CSS px',peak.toFixed(2))
+ }
+ stream(60,[2,12,6,10,4,8]);stream(120,[6,0])
+}
+// Short turns can wait for a third sustained slow sampling window. Very low
+// frame rates, other inputs and manual quality locks retain normal behaviour.
+function adaptive(ms,pan,autoQuality=true){
+ const code=main.slice(main.indexOf('const metrics='),main.indexOf('function dispatched('));
+ const ctx={profile:{frames:60,quality:2,autoQuality},thinDevice:true,quality:2,renderScale:.94,
+ renderer:{info:{render:{}}},mode:null,dragging:pan?{pan:true}:null,max:Math.max,min:Math.min};
+ const api=vm.runInNewContext(code+'\n({recordPerformance,metrics})',ctx);
+ let t=1;
+ return ()=>{
+  const start=api.metrics.start;
+  do{
+   if(ctx.dragging)ctx.dragging.movedAt=t;
+   api.recordPerformance(t,ms);t+=ms
+  }while(api.metrics.start===start);
+  return api.metrics.scale
+ }
+}
+for(const [ms,pan,auto,expected] of [[50,true,true,[1,1,1,.87]],[80,true,true,[1,1,.87]],[50,false,true,[1,1,.87]],[80,true,false,[1,1,1,1]]]){
+ const sample=adaptive(ms,pan,auto);
+ assert.deepEqual(expected.map(()=>sample()),expected);
+}
+console.log('PASS touch batching, reversal, final coordinates, handoff, cancelled gestures, tap intent, adaptive quality');
