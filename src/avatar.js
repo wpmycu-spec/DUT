@@ -4603,10 +4603,36 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
   // In the rest pose every joint is at the origin. The inverse matrices
   // stay constant across all figures, but the bones and poses are private.
   const bindPose=joints.map(()=>new T.Matrix4());
+  // A reflection and the street view can draw the very same pose. Three
+  // counts them as separate renders. Propagate the rig once per pose and
+  // honour explicit scene/parent updates even between simulation steps.
+  let serial=0,propagated=-1,revision=0;
+  if(!staff&&!preview){
+    const propagate=students.updateMatrixWorld;
+    students.updateMatrixWorld=function(force){
+      if(!force&&!this.matrixWorldNeedsUpdate&&propagated===serial)return;
+      propagate.call(this,force);
+      propagated=serial;revision++;
+    };
+  }
+  function updateBones(){
+    if(this.poseRevision===revision)return;
+    // Each inverse bind matrix is identity. Copy the current world matrices
+    // directly into Three's live buffer, which may have grown for a texture.
+    const {bones,boneMatrices,boneTexture}=this;
+    for(let i=0;i<bones.length;i++)bones[i].matrixWorld.toArray(boneMatrices,i*16);
+    if(boneTexture)boneTexture.needsUpdate=true;
+    this.poseRevision=revision;
+  }
+  function makeSkeleton(rig){
+    const skeleton=new T.Skeleton(rig,bindPose.slice(0,rig.length));
+    if(!staff&&!preview)skeleton.update=updateBones;
+    return skeleton;
+  }
   function newActor(){
     const obj=new T.Group(),rig=joints.slice(0,baseBones).map(label=>{const b=new T.Bone();b.name=label;return b});
     for(let i=0;i<baseBones;i++)(parents[i]<0?obj:rig[parents[i]]).add(rig[i]);
-    const skeleton=new T.Skeleton(rig,bindPose.slice(0,baseBones)),meshes=Object.create(null);
+    const skeleton=makeSkeleton(rig),meshes=Object.create(null);
     if(!staff)for(const a of limbs){
       rig[a.upper].scale.set(.837,1,.837);
       rig[a.lower].scale.set(.827,1,.827);
@@ -4653,7 +4679,7 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
       (parents[k]<0?s.obj:rig[parents[k]]).add(bone);
     }
     s.skeleton.dispose();
-    s.skeleton=new T.Skeleton(rig,bindPose.slice());
+    s.skeleton=makeSkeleton(rig);
     for(const mesh of Object.values(s.meshes))mesh.skeleton=s.skeleton;
   }
   const aim=V();
@@ -5576,7 +5602,6 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
   // A bounded pool keeps reconnects inexpensive. IDs remain opaque; no labels
   // or user-entered strings are ever rendered by these meshes.
   const active=new Map(),pool=[],seen=new Set(),closest=[];
-  let serial=0;
   function update(players,t=0,dt=.016667){
     ++serial;seen.clear();shadows.count=0;
     dt=clamp(Number.isFinite(dt)?dt:.016667,0,.111);
