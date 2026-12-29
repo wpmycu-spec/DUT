@@ -176,7 +176,8 @@ function profiles(){
     assert(ear[0]>0&&ear[1]===neck[0][0]&&earShade.length===ear[1]-ear[0],
       'lost ear shading when joining the neck');
   }
-  const preview=buildAvatars({},null,true);
+  const preview=buildAvatars({},null,true),point=new T.Vector3();
+  const depth=(points,y0,y1)=>Math.max(...points.filter(([y])=>y>=y0&&y<=y1).map(([,z])=>z));
   let minBridge=Infinity,maxBridge=0;
   for(let style=0;style<4;style++)for(let face=0;face<4;face++)for(let features=0;features<4;features++){
     const look=face|(features<<2)|((style+face)<<7)|(1<<13);
@@ -185,14 +186,28 @@ function profiles(){
     const body=preview.actor(actor.id).getObjectByName('body');
     const {position,skinIndex,portraitPart}=body.geometry.attributes;
     const bones=body.skeleton.bones;
-    const cheek=[],front=[];
+    const {surface,p,rim}=studentHead(face);
+    const local=body.skeleton.getBoneByName('脑袋').matrixWorld.clone().invert().multiply(body.matrixWorld);
+    body.skeleton.update();
+    const cheek=[],front=[],irises=[[],[]],lips=[];
     for(let i=0;i<position.count;i++){
-      if(bones[skinIndex.getX(i)].name!=='脑袋'||portraitPart.getX(i)!==1)continue;
+      const joint=bones[skinIndex.getX(i)].name;
+      // Seen from the side, iris width is the depth span of the posed
+      // vertices. Measure both eyes and the moving lips against the skin.
+      if(joint==='瞳孔1'||joint==='瞳孔-1'||joint==='笑'){
+        body.getVertexPosition(i,point).applyMatrix4(local);
+        const gap=point.z-surface(point.x,point.y);
+        if(joint==='笑')lips.push(gap);
+        else{
+          assert(gap>0&&gap<.022,'iris clipping or floating off the eye socket');
+          irises[joint==='瞳孔1'?1:0].push(point.z);
+        }
+      }
+      if(joint!=='脑袋'||portraitPart.getX(i)!==1)continue;
       const x=Math.abs(position.getX(i)),y=position.getY(i),z=position.getZ(i);
       if(x<.001&&z>.13)front.push([y,z]);
       if(x>.089&&x<.113&&z>.13)cheek.push([y,z]);
     }
-    const depth=(points,y0,y1)=>Math.max(...points.filter(([y])=>y>=y0&&y<=y1).map(([,z])=>z));
     const tip=depth(front,-.099,-.081),bridge=tip-depth(front,-.042,-.018);
     const mouth=depth(front,-.135,-.125),chin=depth(front,-.177,-.157);
     const relief=depth(cheek,-.081,-.055)-depth(cheek,-.039,-.017);
@@ -203,9 +218,32 @@ function profiles(){
     assert(bridge>.02&&bridge<.038&&tip>mouth+.008,'bridge and nose tip');
     assert(chin>.213&&mouth>chin+.005,'profile below lower lip');
     assert(relief>.004&&relief<.034,'cheek / orbital rim');
+    for(const iris of irises){
+      const width=Math.max(...iris)-Math.min(...iris);
+      assert(width>.026&&width<.045,'side view of iris');
+    }
+    assert(lips.length&&Math.min(...lips)>.0004&&Math.max(...lips)<.005,'lip fit');
+    const throat=Math.max(...rim.map(i=>p[3*i+2]));
+    assert(surface(0,-.16)-throat>.108,'neck hides the jaw');
   }
   console.log('64 sculpted profiles, nose bridge rise (mm)',
     (minBridge*456).toFixed(1)+'–'+(maxBridge*456).toFixed(1));
+  // The street meshes use a much smaller set of cross sections. Check
+  // that the front of the jaw and the nose survive both distance changes.
+  for(const lod of [1,2]){
+    const crowd=buildAvatars({},null,true,lod);
+    for(let face=0;face<4;face++){
+      crowd.update([{...actor,look:face}],.87,1/60);
+      const body=crowd.actor(actor.id).getObjectByName('body');
+      const {position,skinIndex}=body.geometry.attributes,front=[];
+      for(let i=0;i<position.count;i++){
+        if(body.skeleton.bones[skinIndex.getX(i)].name==='脑袋'&&Math.abs(position.getX(i))<.001)
+          front.push([position.getY(i),position.getZ(i)]);
+      }
+      const tip=depth(front,-.104,-.084),mouth=depth(front,-.14,-.12),jaw=depth(front,-.17,-.15);
+      assert(tip>mouth+.015&&tip<mouth+.036&&mouth>jaw&&jaw>.19,'street profile');
+    }
+  }
 }
 
 collars();

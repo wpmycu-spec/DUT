@@ -3474,13 +3474,19 @@ function* assembleRooms(B) {
     torso.cyl(0,.202,.006,.17,.153,.389,coat,10,'flat');
     torso.oval(0,.399,.024,.231,.104,.122,coat,'flat',10);
     torso.cyl(0,.503,.052,.055,.066,.156,skin,8,'flat');
-    const head=torso.frame(0,.064,server?-.23:outfit%2?.11:-.092,.631);
-    head.oval(0,0,0,.104,.137,.109,skin,'flat',12);
+    const head=torso.frame(0,.076,server?-.23:outfit%2?.11:-.092,.631);
+    // Centre the nine-sided skull on the bridge and seat the eyes on
+    // the two sloping facets. Keep the chin ahead of the throat.
+    head.frame(0,0,PI/18).oval(0,0,0,.106,.13,.106,skin);
+    if(!server){
+      head.oval(0,-.045,.096,.008,.013,.011,skin);
+      head.oval(0,-.065,.092,.016,.0036,.004,'#90473f');
+    }
     head.oval(0,.059,-.029,.116,.107,.126,hair,'flat',12);
     head.oval(0,.018,-.072,.106,.106,.076,hair,'flat',10);
-    head.oval(.019,.07,.071,.081,.043,.045,hair,'flat',10);
+    head.oval(.008,.074,.067,.087,.054,.051,hair,'flat',10);
     for(const s of sides) {
-      head.oval(.04*s,-.023,.102,.009,.01,.005,hair);
+      head.frame(.04*s,.087,.35*s).oval(0,-.023,0,.009,.011,.007,hair);
       head.oval(.097*s,-.014,0,.013,.026,.016,skin);
       head.oval(.092*s,.022,.012,.018,.054,.045,hair);
       const elbow=[s*.234,server?.063:.289,server?.136:.106],hand=[s*.097,eating&&s===1?.42:server?.136:.357,eating&&s===1?.217:.389];
@@ -3499,13 +3505,16 @@ function* assembleRooms(B) {
       torso.box(0,.109,.148,.31,.478,.021,'#346258');
       torso.box(0,.176,.166,.135,.063,.012,'#eddab9');
       head.cyl(0,.155,0,.124,.117,.111,'#fffdf0',12);
-      head.oval(0,-.061,.081,.089,.056,.049,'#d6e8e5');
+      head.oval(0,-.074,.074,.089,.047,.048,'#d6e8e5');
     } else if(pony) {
       head.oval(0,.051,-.129,.059,.062,.067,hair);
       head.oval(0,-.096,-.153,.05,.148,.052,hair);
     } else if(outfit%2===0) {
-      for(const s of sides)head.rod([s*.083,-.004,.083],[s*.013,-.005,.118],.005,'#283a3b',5);
-      head.rod([-.02,-.003,.118],[.02,-.003,.118],.005,'#283a3b',5);
+      for(const s of sides){
+        head.rod([s*.093,-.006,.012],[s*.078,-.01,.081],.003,'#283a3b',5);
+        head.rod([s*.078,-.01,.081],[s*.013,-.011,.107],.004,'#283a3b',5);
+      }
+      head.rod([-.015,-.011,.107],[.015,-.011,.107],.004,'#283a3b',5);
     }
   }
   let mist;

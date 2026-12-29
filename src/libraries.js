@@ -1776,8 +1776,8 @@ function* libraryCourts(B) {
     const green=0x334838,trim=0x172c2a,red=0xcd2425,gold=0xffcc58,black=0x121a23,white=0xfffcf2;
     const skinTones=[0xf1b990,0xe5a879,0xf4bf99,0xdba27a,0xecaf88];
     let painted=false;
-    function part(mesh,frame,c,x,y,z,w,h,d,pitch=0,roll=0) {
-      if(pitch||roll)local.makeRotationFromEuler(angles.set(pitch,0,roll)).scale(scale.set(w,h,d));
+    function part(mesh,frame,c,x,y,z,w,h,d,pitch=0,roll=0,yaw=0) {
+      if(pitch||roll||yaw)local.makeRotationFromEuler(angles.set(pitch,yaw,roll)).scale(scale.set(w,h,d));
       else local.makeScale(w,h,d);
       local.setPosition(x,y,z);
       if(!painted&&mesh!==shadow)mesh.setColorAt(mesh.count,color.setHex(c));
@@ -1818,7 +1818,8 @@ function* libraryCourts(B) {
         part(bar,body,gold,-.126+.089*sin(a),.466-.116*cos(a),.127-.047*max(0,-sin(a)),.069,.014,.022,0,a);
       }
       head.makeRotationX(-.24*lift).setPosition(0,.709,.018).premultiply(body);
-      part(oval,head,skin,0,0,0,.221,.281,.231);
+      // Tip the long axis forward at the chin, clear of the high collar.
+      part(oval,head,skin,0,0,.007,.221,.282,.2,-.435);
       if(woman){
         // Swept temples and a low chignon, tucked below the rolled brim.
         part(oval,head,0x211822,0,.012,-.054,.247,.251,.194);
@@ -1831,12 +1832,13 @@ function* libraryCourts(B) {
       }else part(oval,head,black,0,.032,-.043,.23,.231,.185);
       for(const s of both) {
         part(oval,head,skin,s*.103,-.018,0,.04,.065,.038);
-        part(oval,head,black,s*.043,-.003,.107,.022,woman?.026:.02,.013);
-        part(bar,head,black,s*.043,.022,.108,.044,woman?.006:.008,.008,0,s*(woman?.17:.098));
-        if(woman)part(oval,head,white,s*.04,.001,.114,.006,.007,.004);
+        // Turn the outer corners back along the cheek on both sides.
+        part(oval,head,black,s*.043,-.003,.1,.025,woman?.026:.02,.012,0,0,s*.56);
+        part(bar,head,black,s*.043,.022,.091,.043,woman?.006:.008,.008,0,s*(woman?.17:.098),s*.56);
+        if(woman)part(oval,head,white,s*.04,.001,.108,.006,.007,.004);
       }
-      part(oval,head,skin,0,-.025,.11,.028,.043,.035);
-      part(oval,head,woman?0xa44749:0x8c5142,0,-.065,.102,.052,woman?.013:.008,.009);
+      part(oval,head,skin,0,-.031,.11,.025,.046,.028,-.3);
+      part(oval,head,woman?0xa44749:0x8c5142,0,-.065,.107,.052,woman?.013:.008,.009,.25);
       part(taper,head,trim,0,.092,0,.263,.068,.266);
       if(woman){
         part(oval,head,green,0,.139,0,.295,.114,.297);
