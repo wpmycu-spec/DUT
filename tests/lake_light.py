@@ -62,12 +62,12 @@ window.sampleLighting=()=>{
  beam.set(0,0,0);
  const glints=change(dusk,render(sky));
  beam.copy(colour);uniforms.uWeather.value.y=1;
- const clouds=render(sky);
+ const clouds=render(sky),basic=render(sky,black,3,0);
  beam.set(0,0,0);
- const covered=change(clouds,render(sky));
+ const covered=change(clouds,render(sky)),basicCovered=change(basic,render(sky,black,3,0));
  beam.copy(colour);uniforms.uWeather.value.y=0;
- if(glints.count<20||glints.centre<glints.sum*.66||glints.peak<32||covered.peak>1)
-  throw Error('Sun glints '+JSON.stringify({glints,covered}));
+ if(glints.count<20||glints.centre<glints.sum*.66||glints.peak<32||covered.peak>1||basicCovered.peak>1)
+  throw Error('Sun glints '+JSON.stringify({glints,covered,basicCovered}));
  // Hold the same wave slopes and sun direction while enabling the extra taps.
  setLighting(3);
  setU('uNight',0);
@@ -97,7 +97,7 @@ window.sampleLighting=()=>{
  if(change(render(sky,black,3,0),render(dark,black,3,0)).peak)throw Error('Disabled mirror sampled');
  if(renderer.getContext().getError())throw Error('Water WebGL error');
  renderer.setRenderTarget(null);target.dispose();
- return {glints,covered,streak,direct,sunset,nudge,pan,freeze,motion,drift}
+ return {glints,covered,basicCovered,streak,direct,sunset,nudge,pan,freeze,motion,drift}
 };
 """
 

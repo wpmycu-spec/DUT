@@ -332,9 +332,12 @@ function buildWater(){
    float peak=spread*spread/(spread*spread+2.*(1.-specular));
    float sparkle=peak*(.36+peak*(.39+2.51*middle));
    float visibility=mix(1.,smoothstep(.16,.69,reflected.r),amount);
-   glitter=(sparkle*(.53+.47*visibility)+.14*pow(specular,98.))*(1.-uWeather.y)*(1.-.83*uBlueHour);
+   glitter=(sparkle*(.53+.47*visibility)+.14*pow(specular,98.))*(1.-.83*uBlueHour);
    o+=vec3(.008,.039,.061)*edge*(1.-ice)*(1.-uNight)*(.5+.5*swell.g);
   }else glitter=(pow(specular,695.)+.155*pow(specular,72.))*(.61+.47*middle);
+  // Both the broad and the resolved glints need direct sun, including
+  // the smaller reflection on the surface of the ice.
+  glitter*=1.-uWeather.y;
   o+=uDirect*glitter*shadow*(1.-.86*uNight);
   vec3 lamps=pavementLight(vP,.0);
   o+=lamps*(.18+.43*edge+.19*ripple.g);
