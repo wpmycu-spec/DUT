@@ -647,6 +647,21 @@ function buildLife(B) {
     seed=prev;
   }
 
+  // Add one local walker alongside the long routes, two on otherwise
+  // empty paths. Do not reshuffle the original cast or their timing.
+  if(B.studentWalks){
+    const prev=seed;seed=406071;
+    for(const [i,{path,shared,divided}] of B.studentWalks.entries()){
+      const span=shared?.76:divided?1.42:1.12;
+      const c=circuit(laneLoop(path,span*.5),WALK,0,0,false,shared?1:2);
+      if(!c)continue;
+      c.pavement={pass:divided?0:span};
+      c.group[0].cohort=0;
+      if(!shared)c.group[1].cohort=1+i%3;
+    }
+    seed=prev;
+  }
+
   // The north bank's timber seats are registered by the lake builder.
   // Sample both feet only once, after stair and board heights are final.
   // Keep these choices independent of the seeded routes and gulls.
@@ -1487,8 +1502,8 @@ function buildLife(B) {
       return !inPath(x,f.y,z,radius,true);
     };
     let target=0;
-    const obstructed=!clear(0,look)||!clear(0,look*.46)||!clear(0,0);
-    if(obstructed){
+    const open=side=>clear(side,look)&&clear(side,look*.46)&&clear(side,0);
+    if(!open(0)){
       let prefer=g.slide>0?1:-1;
       if(hears(f.x,f.y,f.z,radius+.43)&&abs(g.slide||0)<.42){
         // Step onto the nearer shoulder instead of crossing the cyclist.
@@ -1496,10 +1511,15 @@ function buildLife(B) {
         prefer=side*(cs*bell.v+sn*bell.u)>0?1:-1;
       }
       let blocked=true;
-      for(let distance=.68;distance<2.6&&blocked;distance+=.55){
+      // laneLoop winds inward on the positive side. On a narrow walk only
+      // step across to its return track, never over the kerb or a guardrail.
+      if(c.pavement){
+        const {pass}=c.pavement;
+        if(pass&&open(pass)){target=pass;blocked=false}
+      }else for(let distance=.68;distance<2.6&&blocked;distance+=.55){
         for(let side=1;side>=-1;side-=2){
           const lateral=distance*side*prefer;
-          if(clear(lateral,look)&&clear(lateral,look*.46)&&clear(lateral,0)){
+          if(open(lateral)){
             target=lateral;blocked=false;break;
           }
         }
@@ -1510,7 +1530,7 @@ function buildLife(B) {
         g.shift=(g.shift+2*direction*progress)%c.length;
         g.shift=(g.shift+c.length)%c.length;
         g.turnUntil=t+.85;
-        if(ride&&!arriving&&continuous)g.brake=t;
+        if((ride||c.pavement)&&!arriving&&continuous)g.brake=t;
         target=g.slide||0;
       }
     }
@@ -1569,15 +1589,19 @@ function buildLife(B) {
     watchPath(ctx,elapsed,carScene);
     birds(ctx,elapsed);
     for(const c of circuits){
+      if(c.pavement&&arriving)continue;
       if(c.classes&&ctx.night>.55)continue;
       if(c.x0>ctx.x+146||c.x1<ctx.x-146||c.z0>ctx.z+146||c.z1<ctx.z-146)continue;
       const metres=c.pace*elapsed;
       for(const g of c.group){
         if(g.cohort>=groups&&!g.agent.freshman)continue;
+        if(c.pavement&&g.cohort&&ctx.night>.55)continue;
         if(ctx.night>.84&&g.agent.style===0)continue;
-        // Avoid rolling backward while pivoting at a blocked junction.
-        // Pause the pedals through the first quarter-turn. Integrating
-        // the restart ramp keeps tyres, pedals and arc length in sync.
+        // After a replay a turn cooldown from a later time must not
+        // prevent a pedestrian from giving way on a narrow strip.
+        if(c.pavement&&elapsed<g.prev)g.turnUntil=0;
+        // Stop through the first quarter-turn at a blocked junction,
+        // keeping footsteps and pedals in sync with the restart ramp.
         let speed=c.pace;
         if((g.wait||g.brake!==undefined)&&(arriving||elapsed<g.prev)){
           g.brake=g.wait=g.paused=g.agent.travel=undefined;

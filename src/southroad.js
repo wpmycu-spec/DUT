@@ -2501,7 +2501,12 @@ function westGarden(B){
     B.path(path,2.458,'paving');
     B.path(path,.376,'pinkwalk')
   }
-  B.path([[-135.158,141.192],[-109.395,138.796],[-94.728,137.525],[-87.987,141.472],[-88.512,147.745]],2.651,'paving');
+  const gardenWalk=[[-135.158,141.192],[-109.395,138.796],[-94.728,137.525],[-87.987,141.472],[-88.512,147.745]];
+  B.path(gardenWalk,2.651,'paving');
+  // Stop before the gate crossing and the bench partway up the hill.
+  // A row of blue lamp posts divides the uphill pavement lengthways.
+  (B.studentWalks??=[]).push({path:[...gardenWalk.slice(0,-1),[-88.39,145.9]]},
+    {path:[.362,.807].map(t=>hillWalk[0].map((v,i)=>mix(v,hillWalk[1][i],t))),divided:true});
   B.path([[-143.878,140.798],[-138.863,141.114],[-124.087,140.367]],2.917,'paving');
   for(const path of [
     [[-127.193,-28.667],[-125.313,31.918]],
@@ -2773,6 +2778,8 @@ function westStreetCorner(B,snow=null){
   const path=[p(0)];
   step(0,to,1.735,(_,s)=>path.push(p(s)));
   B.path(path,12.072,'asphalt');
+  // Follow the same bend as the paving by the 10 / 406 bus stop.
+  (B.studentWalks??=[]).push({path:[28,44,48,50,52,54,57,59,74,93].map(s=>p(s,7.805))});
   for(const k of [-1,1]){
     const side=[p(k>0?12.67:16.8,7.805*k)];
     step(k>0?12.67:16.8,to,1.674,(_,s)=>side.push(p(s,7.805*k)));
