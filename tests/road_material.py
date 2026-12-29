@@ -15,7 +15,8 @@ window.roadProbe=()=>{
  const road=new T.Scene(),cam=new T.PerspectiveCamera(57,w/h,.08,64);
  const plane=new T.PlaneGeometry(68,62).rotateX(-Math.PI/2).translate(-59,0,-195);
  terrainMaterial=makeGroundMaterial(false);
- road.add(new T.Mesh(plane,terrainMaterial));
+ const ground=new T.Mesh(plane,terrainMaterial);
+ road.add(ground);
  const solid=(r,g,b,a=255)=>{
   const t=new T.DataTexture(new Uint8Array([r,g,b,a]),1,1);
   t.needsUpdate=true;return t
@@ -32,6 +33,9 @@ window.roadProbe=()=>{
   setU('uOcc',occ);setU('uFineLight',detail);setU('uLow',1-detail);
   uniforms.uWeather.value.x=rain;
   cam.position.set(-59,1.67,-166+offset);cam.lookAt(-59,.19,-172+offset);
+  return sample()
+ }
+ function sample(){
   const px=new Uint8Array(w*h*4);
   renderer.render(road,cam);
   if(renderer.info.render.calls!==1)throw Error('Expected a single road submission');
@@ -68,9 +72,52 @@ window.roadProbe=()=>{
  setU('uLocalPlan',tracks);
  const ruts=green(render(sky,0));
  if(!(snow>ruts&&ruts>10))throw Error('Missing snow compaction');
+ // Drive the same material across the bend and then across the threshold.
+ // Use uniform patches to separate the shader from plan and mesh changes.
+ // The ground shader consumes world-space vertices directly.
+ let ox=-59,oz=-195;
+ const place=(x,z,ink)=>{
+  plane.translate(x-ox,0,z-oz);ox=x;oz=z;
+  setU('uPlanCenter',new T.Vector2(x,z));
+  setU('uLocalPlan',ink);setU('uSurface',ink)
+ };
+ const difference=(a,b)=>{
+  let n=0;
+  for(let i=0;i<a.length;i+=4)
+   if(Math.abs(a[i+1]-b[i+1])>1)n++;
+  return n
+ };
+ const turn=uniforms.uWestTurn.value;
+ setU('uWestRadius',4.56);
+ function atTurn(x,z,ink){
+  place(x,z,ink);cam.position.set(x-2.4,1.66,z+.34);cam.lookAt(x+.36,0,z);
+  turn.set(-71.8,154.9,-2.5/11.4,-2.6/46.9);
+  const on=sample();turn.x=-1e4;
+  return difference(on,sample())
+ }
+ const tyrePixels=atTurn(-63,156.8,asphalt);
+ season=1;setLighting(0);
+ const walk=solid(...rgb(surfaceColors.pinkwalk));
+ const jointPixels=atTurn(-72,165.45,walk);
+ if(tyrePixels<50||jointPixels<100)throw Error('Missing west bend '+[tyrePixels,jointPixels]);
+ const c=Math.cos(-1.349),s=Math.sin(-1.349);
+ const gate=(x,y,z)=>[-91.21+c*x+s*z,y,159.24-s*x+c*z];
+ place(-91.21,159.24,walk);
+ cam.position.set(...gate(.3,1.66,10.6));cam.lookAt(...gate(.3,0,5.4));
+ const base=uniforms.uGateBase.value;
+ uniforms.uGateAxis.value.set(c,s);base.set(...gate(0,0,0));
+ const bare=sample();base.y=-1e4;
+ if(!same(bare,sample()))throw Error('Gate powder in summer');
+ ground.material=terrainMaterial=makeGroundMaterial(true);
+ season=3;setLighting(2);
+ const fresh=sample();base.y=0;
+ const walked=sample(),footPixels=difference(walked,fresh);
+ if(footPixels<50||footPixels>w*h*.48)throw Error('Gate compaction area '+footPixels);
+ base.y=-1e4;
+ if(!same(fresh,sample()))throw Error('Gate tracks changed across frames');
  if(renderer.getContext().getError())throw Error('Terrain WebGL error');
  renderer.setRenderTarget(null);target.dispose();plane.dispose();
- return {dry,covered,rain,facade,tree,snow,ruts};
+ return {dry,covered,rain,facade,tree,snow,ruts,tyrePixels,jointPixels,footPixels};
 };
 """
 

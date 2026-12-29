@@ -133,11 +133,19 @@ function* assembleShuyang(B){
   const well=surfaces.treewell?'treewell':'dirt',rose=surfaces.rose?'rose':walk;
   let seed=31159412;
   const rand=()=>((seed=Math.imul(seed,1664525)+1013904223>>>0)/4294967296);
+  const blendRadius=i=>Math.min(5,.4*(line[i][0]-line[i-1][0]),.4*(line[i+1][0]-line[i][0]));
+  // Give the pavement the very same tangent change as the tree pits and
+  // kerb. The join at the end of the fork is vertex 3 of way 31159412.
+  if(typeof uniforms!=='undefined'&&uniforms.uWestTurn&&line.length>4){
+    const [x,z]=line[3],[l,a]=line[2],[r,b]=line[4];
+    uniforms.uWestTurn.value.set(x,z,(z-a)/(x-l),(b-z)/(r-x));
+    uniforms.uWestRadius.value=blendRadius(3);
+  }
   function centre(x) {
     // Quadratic fillets preserve the tangents either side of the bend.
     for(let i=1;i<line.length-1;i++) {
       const [a,z]=line[i],[x0,y0]=line[i-1],[x1,y1]=line[i+1];
-      const r=Math.min(5,.4*(a-x0),.4*(x1-a));
+      const r=blendRadius(i);
       if(Math.abs(x-a)>r)continue;
       const t=(x-a+r)/(2*r),m0=(z-y0)/(a-x0),m1=(y1-z)/(x1-a);
       return [z+(x-a)*m0+r*(m1-m0)*t*t,m0+(m1-m0)*t];
@@ -394,6 +402,9 @@ function* assembleShuyang(B){
   }
   // Local furniture is aligned to the road, with the display face looking inward.
   const streetFrame=(x,d)=>frame(x,d,d>0?PI:0);
+  // In the long sight line through the gate, keep the support and the
+  // object it carries in one distance band. Drop clamps and screws first.
+  const westSpan=(x,build)=>x< -53?B.continuous(build):build();
   function tallLamp(x,side,flags=false){
     const d=9.837*side;
     if(!vacant(x,d,.273))return;
@@ -401,30 +412,36 @@ function* assembleShuyang(B){
     a.block(0,0,.368,.368);
     // The blue foot extends past the inspection cover on the white shaft.
     // The lamp arm and the bottom rail of the banners face different ways.
-    a.cyl(0,.045,0,.226,.258,.114,'#aba99f',10);
-    a.cyl(0,.131,0,.178,.192,.067,'#25558a',10,'metal');
-    a.cyl(0,.883,0,.115,.158,1.491,'#195b9a',10,'metal');
-    a.cyl(0,4.528,0,.067,.112,5.86,'#e7e8e2',10,'metal');
+    westSpan(x,()=>{
+      a.cyl(0,.045,0,.226,.258,.114,'#aba99f',10);
+      a.cyl(0,.131,0,.178,.192,.067,'#25558a',10,'metal');
+      a.cyl(0,.883,0,.115,.158,1.491,'#195b9a',10,'metal');
+      a.cyl(0,4.528,0,.067,.112,5.86,'#e7e8e2',10,'metal');
+    });
     for(const y of [.196,1.601])a.cyl(0,y,0,y<1?.168:.132,y<1?.165:.132,.064,'#1f538d',9,'metal');
     metal(a,0,.79,.137,.113,.394,.021,'#204f7f');
     for(const y of [.635,.944])metal(a,0,y,.155,.018,.018,.016,'#adb6b9');
     const p=[[0,7.392,0],[0,7.852,.134],[0,8.229,.458],[0,8.477,.945],[0,8.576,1.484],[0,8.578,2.523]];
-    for(let k=1;k<p.length;k++)a.rod(p[k-1],p[k],.061,'#e2e4df',8);
-    a.rod([0,7.198,.066],[0,8.539,1.592],.023,'#c9d1d0',6);
-    a.oval(0,8.563,2.63,.27,.117,.686,'#256392','metal',9);
+    westSpan(x,()=>{
+      for(let k=1;k<p.length;k++)a.rod(p[k-1],p[k],.061,'#e2e4df',8);
+      a.rod([0,7.198,.066],[0,8.539,1.592],.023,'#c9d1d0',6);
+      a.oval(0,8.563,2.63,.27,.117,.686,'#256392','metal',9);
+      a.oval(0,8.473,2.741,.226,.048,.517,'#fff3d3','lit',9);
+    });
     if(x<42)snow?.hood(a,0,8.563,2.63,.272,.117,.69,.084);
-    a.oval(0,8.473,2.741,.226,.048,.517,'#fff3d3','lit',9);
     a.light(0,8.341,2.733,2.61,'#ffda95');
     if(!flags)return;
     const flag=a.frame(0,0,HALF);
     for(const y of [3.22,4.941]){
-      flag.rod([-.814,y,0],[.814,y,0],.024,'#637580');
+      westSpan(x,()=>flag.rod([-.814,y,0],[.814,y,0],.024,'#637580'));
       flag.cyl(0,y,0,.124,.124,.079,'#7f8e91',8,'metal');
     }
     for(const s of both){
       const f=flag.frame(.458*s,0);
-      f.box(0,4.078,0,.592,1.665,.033,'#ac3739',0,'flat');
-      f.box(0,4.091,0,.527,1.363,.043,'#fff1dc',0,'flat');
+      westSpan(x,()=>{
+        f.box(0,4.078,0,.592,1.665,.033,'#ac3739',0,'flat');
+        f.box(0,4.091,0,.527,1.363,.043,'#fff1dc',0,'flat');
+      });
       for(const rot of [0,PI]){
         const b=f.frame(0,0,rot);
         b.sign(0,4.094,.038,.316,.877,s>0?'大工':'连理','#9b272e',null,0,'brush');
@@ -443,18 +460,21 @@ function* assembleShuyang(B){
   function blade(x,offset,name,roman,sideRoad,roadPinyin) {
     const a=frame(x,offset);
     const post=frame(x,offset,HALF);
+    const westEntry=x===-69.32;
     // The face in campus-shuyang-road.jpg is about 522 × 145. A flush
     // full-height coupler, three countersunk bolts, blue finial and a
     // short recessed dark band are visible between the ginkgo shadows.
     a.block(0,0,.326,.326);
     const stem=sideRoad?2.082:2.426;
-    a.box(0,stem*.5,0,.316,stem,.307,'#e6e5de');
-    a.box(0,.092,0,.398,.218,.387,'#99978e');
-    metal(a,0,.225,0,.334,.096,.329,'#7c888d');
     const steel='#aaa8a0',enamel='#114c9c';
-    metal(a,0,sideRoad?2.841:3.013,0,.322,sideRoad?1.518:1.174,.318,steel);
-    metal(a,0,3.638,0,.272,.082,.269,'#354348');
-    metal(a,0,3.875,0,.344,.395,.34,'#155397');
+    westSpan(x,()=>{
+      a.box(0,stem*.5,0,.316,stem,.307,'#e6e5de');
+      a.box(0,.092,0,.398,.218,.387,'#99978e');
+      metal(a,0,.225,0,.334,.096,.329,'#7c888d');
+      metal(a,0,sideRoad?2.841:3.013,0,.322,sideRoad?1.518:1.174,.318,steel);
+      metal(a,0,3.638,0,.272,.082,.269,'#354348');
+      metal(a,0,3.875,0,.344,.395,.34,'#155397');
+    });
     if(x<0){
       snow?.cap(a,0,4.073,0,.357,.353,.074);
       snow?.bank(a,-.082,0,1.123,.738,.211,.149);
@@ -466,14 +486,47 @@ function* assembleShuyang(B){
       }
     }
     function tablet(b,y,txt,py,dir){
-      const x=1.342;
-      metal(b,x,y,0,2.187,.607,.073,enamel);
-      if(b.x<0)snow?.cap(b,x,y+.304,0,2.206,.104,.046);
-      metal(b,.205,y,0,.09,.609,.085,'#bfbbb3');
+      const mid=1.342;
+      westSpan(x,()=>{
+        metal(b,mid,y,0,2.187,.607,.073,enamel);
+        metal(b,.205,y,0,.09,.609,.085,'#bfbbb3');
+      });
+      if(b.x<0)snow?.cap(b,mid,y+.304,0,2.206,.104,.046);
       for(const h of [-.215,0,.215])for(const s of both)
         b.oval(.191,y+h,.044*s,.014,.014,.006,'#696762','metal',7);
+      if(westEntry){
+        // Recesses around the six existing bolt heads. At 46 mm the ring
+        // sits between the face of the coupler and the head of the bolt.
+        const previous=forcedLOD;
+        try{
+          forcedLOD=2;
+          for(const h of [-.215,0,.215])for(const s of both){
+            const ring=Array.from({length:8},(_,i)=>[
+              .191+.021*Math.cos(i*TAU/8),y+h+.021*Math.sin(i*TAU/8)*s,.046*s]);
+            b.face(ring,'#484e50','metal');
+          }
+        }finally{forcedLOD=previous}
+      }
       for(const t of [0,PI]){
-        const q=b.frame(x,0,t);
+        const q=b.frame(mid,0,t);
+        if(westEntry)B.continuous(()=>{
+          // Rolled aluminium around the original 522:145 enamel face.
+          // The two returns meet the plate and stop short of its lettering.
+          const edge=(d,z)=>{
+            const r=1.091-d,h=.301-d;
+            return [[-r,y-h,z],[r,y-h,z],[r,y+h,z],[-r,y+h,z]];
+          };
+          const fold=(a,b,c)=>{
+            for(let i=0;i<4;i++){
+              const j=(i+1)%4;
+              q.face([a[i],a[j],b[j],b[i]],c,'metal');
+            }
+          };
+          const outer=edge(.006,.043),inner=edge(.02,.043);
+          fold(edge(0,.0365),outer,'#abb4b5');
+          fold(outer,inner,'#e0e0d5');
+          fold(inner,edge(.024,.0365),'#8d999e');
+        });
         q.sign(0,y+.082,.047,.927,.301,txt,cream,null,0,'sans');
         q.sign(.027,y-.181,.047,.979,.109,py,white,null,0,'sans');
         for(const s of both){
@@ -499,12 +552,14 @@ function* assembleShuyang(B){
     const q=frame(x-3.974*dir,9.756*dir,-dir*HALF);
     if(!q.free(0,0,.352))return;
     q.block(0,0,.186,.184);
-    q.cyl(0,1.388,0,.048,.069,2.853,zinc,9,'metal');
+    westSpan(x,()=>{
+      q.cyl(0,1.388,0,.048,.069,2.853,zinc,9,'metal');
+      metal(q,0,2.682,0,.817,.817,.073,zinc);
+      metal(q,0,2.682,.046,.783,.783,.035,cobalt);
+      q.face([[-.344,2.443,.069],[.345,2.443,.069],[0,3.019,.069]],white,'flat');
+    });
     for(let i=0;i<3;i++)q.cyl(0,.261+i*.229,0,.077,.077,.117,'#e9a235',9,'metal');
-    metal(q,0,2.682,0,.817,.817,.073,zinc);
     if(x<0)snow?.cap(q,0,3.091,0,.826,.127,.054);
-    metal(q,0,2.682,.046,.783,.783,.035,cobalt);
-    q.face([[-.344,2.443,.069],[.345,2.443,.069],[0,3.019,.069]],white,'flat');
     q.oval(.016,2.847,.088,.043,.046,.012,graphite,'flat',7);
     for(const [a,b] of [[[.014,2.799],[-.042,2.644]],[[-.042,2.644],[.105,2.504]],[[-.042,2.644],[-.161,2.504]],[[.005,2.747],[.126,2.653]],[[.01,2.755],[-.126,2.673]]])
       q.rod([...a,.092],[...b,.092],.021,graphite,5);
@@ -636,14 +691,15 @@ function* assembleShuyang(B){
       for(let j=0;j<17;j++){
         const x=(j-8)*.236;
         const ink=['#87453d','#34687c','#d5d0b4','#519182','#eee1bf','#c6b888'][Math.floor(rand()*6)];
-        q.box(x,y+.19,.804,.205,.282,.117,ink,0,'flat');
-        q.box(x,y+.261,.873,.158,.049,.016,cream,0,'flat');
-        q.box(x,y+.171,.873,.117,.071,.015,'#c5b29f',0,'flat');
+        const centre=y+.069/2+.282/2;
+        q.box(x,centre,.804,.205,.282,.117,ink,0,'flat');
+        q.box(x,centre+.071,.870,.158,.049,.016,cream,0,'flat');
+        q.box(x,centre-.019,.870,.117,.071,.015,'#c5b29f',0,'flat');
       }
       metal(q,0,y+.071,1.016,4.092,.048,.039,'#d4d4c8');
     }
     q.box(0,1.149,1.116,4.916,.092,.836,'#d1bb99',0,'wood');
-    for(let j=0;j<5;j++)q.box(.964,1.222+j*.028,1.298,.472,.029,.351,j%2?'#e2d6b9':'#dddcd5',0,'flat');
+    for(let j=0;j<5;j++)q.box(.964,1.2095+j*.029,1.298,.472,.029,.351,j%2?'#e2d6b9':'#dddcd5',0,'flat');
     metal(q,0,3.137,0,5.391,.213,3.181,'#1b4f4b');
     snow?.cap(q,0,3.244,0,5.421,3.244,.121);
     snow?.cap(q,0,(u,v)=>2.434-.352*v,1.965,4.931,.228,.053);
@@ -786,12 +842,43 @@ function* assembleShuyang(B){
   // Square, shallow basins like the ones under the roadside ginkgos in
   // BC04. The kerb, inboard lip and exposed root area follow the grade.
   const grove=randomSeed(31159412);
-  function basin(f,side,covered=false) {
+  // The plane at the inside of the bend has a flared root at the kerb.
+  // Sweep a 97 mm chamfered stone around it. At a mitre both neighbouring
+  // faces use the same cross section, even on the sloping footway.
+  function westBasinRim(f,outline) {
+    const normal=outline.map(([x,z],i)=>{
+      const [a,b]=outline[(i+1)%outline.length],len=Math.hypot(a-x,b-z);
+      return [(b-z)/len,(x-a)/len];
+    });
+    const profile=[[-.0485,-.034],[-.0485,.041],[-.0395,.05],[.0395,.05],[.0485,.041],[.0485,-.034]];
+    const joints=outline.map(([x,z],i)=>{
+      const [nx,nz]=normal[i],[px,pz]=normal[(i+normal.length-1)%normal.length];
+      const k=1/(1+nx*px+nz*pz);
+      return profile.map(([offset,h])=>{
+        const u=x+offset*(px+nx)*k,v=z+offset*(pz+nz)*k;
+        return [u,f.g(u,v)+h,v];
+      })
+    });
+    for(let i=0;i<joints.length;i++){
+      const j=(i+1)%joints.length,a=joints[i],b=joints[j];
+      const tint=i%2?'#bcb8ad':'#c7c0ae';
+      for(let k=0;k<a.length-1;k++){
+        f.face([a[k],b[k],b[k+1],a[k+1]],k===1||k===3?'#d7d0c0':tint,'granite');
+      }
+      if(typeof groundShade==='function'){
+        const [x,z]=outline[i],[u,v]=outline[j];
+        groundShade(...f.pt((x+u)/2,(z+v)/2),Math.hypot(x-u,z-v)*.84,.166,f.a+Math.atan2(z-v,u-x),.54);
+      }
+    }
+  }
+  function basin(f,side,covered=false,flared=false) {
     const along=.739,front=-side*.372,back=side*.872;
     const corners=[[-along,front],[along,front],[along,back],[-along,back]];
+    if(flared)corners.splice(1,0,[-.565,front],[-.31,-.516],[.31,-.516],[.565,front]);
     f.ground(corners,well);
     const point=([x,z],lift=0)=>[x,f.g(x,z)+lift,z];
-    for(let i=0;i<4;i++) {
+    if(flared)westBasinRim(f,corners);
+    else for(let i=0;i<4;i++) {
       const a=point(corners[i],.008),b=point(corners[(i+1)%4],.008);
       f.beam(a,b,.097,.084,i%2?'#bcb8ad':'#c7c0ae','stone');
     }
@@ -844,7 +931,7 @@ function* assembleShuyang(B){
     if(!vacant(x,d,.521)||!clearOfTrees(...pt(x,d),3.883))continue;
     const f=frame(x,d);
     f.tree(0,0,h,'decid');
-    if(Math.abs(d)<13.253)basin(f,Math.sign(d));
+    if(Math.abs(d)<13.253)basin(f,Math.sign(d),false,x===-74.248);
     else f.ground([[-.82,-.678],[.82,-.678],[.91,.984],[-.884,.928]],'lawn');
   }
   treeRow(-1);treeRow(1);

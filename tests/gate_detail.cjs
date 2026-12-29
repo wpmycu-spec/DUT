@@ -20,22 +20,60 @@ const api=vm.compileFunction(source+`
 const {B,Builder}=api;
 const gate=B.frame(-91.21,159.24,-1.349,B.g(-91.21,159.24));
 const boxes=Builder.prototype.box,faces=Builder.prototype.face,beams=Builder.prototype.beam;
+const cylinders=Builder.prototype.cyl,ovals=Builder.prototype.oval;
+const street={shaft:0,arm:0,head:0,rail:0,post:0,sign:0};
+const isWestLamp=f=>Math.hypot(f.x+70.81,f.z-164.882)<.03;
+const isCrossing=f=>Math.hypot(f.x+59.834,f.z-164.008)<.03;
+function oneSpan(key){
+  assert.equal(api.getLOD(),8,'西南门路口支承与主体不能分档裁剪 '+key);
+  street[key]++;
+}
+const shelves=[],issues=[],labels=[],papers=[];
+let counter;
 const arms=new Map();
 const gullies=new Map(),covers=new Map(),screens=new Map(),feet=[],readers=[],pads=[];
 const ribs=new Map(),ledges=new Map(),lamps=new Map();
+const threshold=[],kerbs=[],roadFrames=new Map(),signBody=[];
 let wells=0;
 const append=(map,key,value)=>{
   if(!map.has(key))map.set(key,[]);
   map.get(key).push(value);
 };
 Builder.prototype.beam=function(a,b,w,d){
+  if(isWestLamp(this)){
+    if(w===.061)oneSpan('arm');
+    if(w===.024&&(a[1]===3.22||a[1]===4.941))oneSpan('rail');
+  }
+  if(w===.169&&d===.106&&a[2]===-5.754)kerbs.push([a,b]);
   if(w===.088&&d===.116&&a[2]===.302&&b[2]===.302){
     assert.equal(api.getLOD(),8,'抬杆的蓝白段必须同时可见');
     append(arms,this,[this.wp(a),this.wp(b)]);
   }
   return beams.apply(this,arguments);
 };
+Builder.prototype.cyl=function(x,y,z,r0,r1,h){
+  if(isWestLamp(this)&&[.045,.131,.883,4.528].includes(y))oneSpan('shaft');
+  if(isCrossing(this)&&h===2.853)oneSpan('post');
+  return cylinders.apply(this,arguments);
+};
+Builder.prototype.oval=function(x,y){
+  if(isWestLamp(this)&&(y===8.563||y===8.473))oneSpan('head');
+  return ovals.apply(this,arguments);
+};
 Builder.prototype.box=function(x,y,z,w,h,d,c,a,m){
+  if(isCrossing(this)&&y===2.682)oneSpan('sign');
+  if(Math.hypot(this.x+65.2,this.z-169.1)<.2){
+    if(w===4.124&&h===.069)shelves.push(y+h/2);
+    if(w===.205&&h===.282)issues.push({x,y,bottom:y-h/2,front:z+d/2});
+    if(w===.158&&h===.049||w===.117&&h===.071)labels.push({x,y,back:z-d/2});
+    if(w===4.916)counter=y+h/2;
+    if(w===.472&&d===.351)papers.push({bottom:y-h/2,top:y+h/2});
+  }
+  // Use the pole's ground anchor. The blade extends east in this frame.
+  if(z===0&&Math.hypot(this.x+68.3765,this.z-164.9677)<.01){
+    assert.equal(api.getLOD(),8,'书阳路西端牌身和支柱必须同时可见');
+    signBody.push({x,w,h});
+  }
   if(w===.837&&d===.489){
     for(const u of [-w/2,w/2])for(const v of [-d/2,d/2]){
       const ground=this.g(x+u,z+v);
@@ -50,6 +88,13 @@ Builder.prototype.box=function(x,y,z,w,h,d,c,a,m){
   return boxes.apply(this,arguments);
 };
 Builder.prototype.face=function(points,c,m){
+  if(m==='granite'&&points.length===4&&points.every(([x,y,z])=>
+    Math.abs(x)<8.42&&z> -5.67&&z< -5.207&&Math.abs(y-.013)<.0001))
+    threshold.push(points);
+  if(m==='metal'&&c==='#e0e0d5'){
+    assert.equal(api.getLOD(),8,'书阳路牌压边和牌身必须同时可见');
+    append(roadFrames,this,points);
+  }
   if(m==='metal'&&c==='#e3e6e1'){
     assert.equal(api.getLOD(),8,'拱形铝肋应整条显隐');
     const [a,b]=points;
@@ -72,8 +117,47 @@ try{
   api.buildXishan(B);api.buildShuyang(B);
 }finally{
   Builder.prototype.box=boxes;Builder.prototype.face=faces;Builder.prototype.beam=beams;
+  Builder.prototype.cyl=cylinders;Builder.prototype.oval=ovals;
 }
 assert.equal(api.getLOD(),0);
+assert.deepEqual(street,{shaft:4,arm:5,head:2,rail:2,post:1,sign:2});
+assert.equal(shelves.length,3);assert.equal(issues.length,51);assert.equal(labels.length,102);
+for(const book of issues){
+  assert(shelves.some(top=>Math.abs(top-book.bottom)<.001),'刊物悬空或陷入搁板');
+  const ink=labels.filter(label=>label.x===book.x&&Math.abs(label.y-book.y)<.141);
+  assert.equal(ink.length,2);
+  for(const label of ink)assert(Math.abs(label.back-book.front)<.001,'封面和书体分离');
+}
+assert.equal(papers.length,5);
+for(const [i,p] of papers.entries())
+  assert(Math.abs(p.bottom-(i?papers[i-1].top:counter))<.001,'报纸与柜台或前一叠断开');
+// The central nine joints align with the flush stones in Shuyang,
+// leaving three equally spaced courses at each side of the gate.
+assert.equal(kerbs.length,9);assert.equal(threshold.length,15);
+for(const [i,top] of threshold.entries()){
+  const [l,r]=[top[0][0],top[2][0]];
+  if(i>0)assert(Math.abs(l-threshold[i-1][2][0]-.028)<1e-5,'入口石缝宽度不一致');
+  if(i>=3&&i<12){
+    const [a,b]=kerbs[i-3];
+    assert(Math.abs(l+r-a[0]-b[0])<1e-5,'书阳路路缘与门槛石错缝');
+    assert(Math.abs(top[0][1]-(a[1]+.106/2))<.004,'门槛石与路缘高差过大');
+  }
+}
+// The rolled returns on both faces of the west sign must clear the
+// text and direction arrows. The other intersections retain their signs.
+assert.equal(signBody.filter(p=>p.x===0).length,6,'路牌立柱、底座或顶冠不完整');
+const blade=signBody.find(p=>p.w>2);
+assert(blade&&Math.abs(blade.w/blade.h-522/145)<.01,'路牌比例偏离近照');
+assert(signBody.some(p=>p.x>0&&p.x<.25&&p.x+p.w/2>=blade.x-blade.w/2),'路牌支架与牌体断开');
+assert.equal(roadFrames.size,2);
+for(const [frame,parts] of roadFrames){
+  assert(frame.x< -65&&frame.x> -70&&frame.z>164&&frame.z<166);
+  assert.equal(parts.length,4);
+  for(const p of parts)for(const [x,y,z] of p){
+    assert(z>.0365&&z<.047,'路牌压边埋入底板或越过面字');
+    assert(Math.abs(x)>1.01||Math.abs(y-3.089)>.24,'路牌压边遮住文字或箭头');
+  }
+}
 // Each exposed longitudinal flange must be continuous across all ten
 // changes of pitch. The fascia closes both ends of the section.
 assert.equal(ribs.size,9);
@@ -95,17 +179,40 @@ for(const [frame,lens] of lamps){
     assert(z<left[2]&&z>back[2],'台灯穿出窗外或藏入背景');
   }
 }
+// Isolate the angled duty window. Check both sets of UVs against the
+// desk so the projected vertical light stays outside the lamp shade.
+const [desk,lens]=[...lamps].find(([,p])=>p[0][0]>0);
+const aperture=[];
+function inDesk([x,y,z]){
+  return [(x-desk.x)*desk.c-(z-desk.z)*desk.s,y-desk.y,
+          (x-desk.x)*desk.s+(z-desk.z)*desk.c];
+}
 // The kiosk joints are filtered in the shader. Each panel must span an
 // entire U interval. Window sills can truncate the V interval of a course.
 let panels=0,partial=0;
 for(const batch of api.triBatches.values()){
   for(let i=0;i<batch.count;i++){
+    if(batch.c[i*4+3]===api.MM.glass&&batch.uv){
+      const [x,y,z]=inDesk(batch.p.subarray(i*3,i*3+3));
+      if(Math.abs(x)<.57&&y>1.29&&y<2.74&&z<0&&z>-.24)
+        aperture.push([x,batch.uv[i*2]]);
+    }
     if(batch.c[i*4+3]!==api.MM.ashlar)continue;
     const [a,b,c,d,e,f,g,h]=batch.uv.subarray(2*i,2*i+8);
     assert(a===0&&c===1&&e===1&&g===0&&b===d&&f===h&&b>=0&&f<=1&&f>b);
     if(b>0||f<1)partial++;
     panels++;i+=3;
   }
+}
+assert.equal(aperture.length,8);
+const uu=aperture.map(([x,u])=>u-64*x);
+assert(Math.max(...uu)-Math.min(...uu)<1,'上悬窗与下窗投影断开');
+const [eyeX,,eyeZ]=inDesk(gate.wp([8.25,1.65,4.3]));
+for(const [x,,z] of lens){
+  const ray=(x-eyeX)/(eyeZ-z),paneX=x+ray*(z+.236);
+  // windowInterior() uses 64 UV units per metre and a 5.086 m deep lobby.
+  const hit=Math.max(...uu)/64-2+paneX+5.086*ray;
+  assert(Math.abs(hit)<1.139-.05,'窗景灯带穿过台灯');
 }
 assert(panels>partial&&partial>0,'门房石材缺少整块或窗台截面');
 assert.equal(feet.length,4);assert.equal(readers.length,6);

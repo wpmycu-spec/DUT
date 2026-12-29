@@ -2680,7 +2680,7 @@ function buildXishan(B) {
     }
     // One continuous view behind the lower pane and fanlight, using
     // the shared room projection. A mullion divides the long back wall.
-    function kioskPane(f,w,rear){
+    function kioskPane(f,w,rear,centreU){
       const n=rear?2:1,span=(w-.13)/n,du=round(span*32);
       for(let i=0;i<n;i++){
         const l=.065-w/2+i*span,r=l+span;
@@ -2688,7 +2688,7 @@ function buildXishan(B) {
           const h=y=>round(105+(y-2.017)*64);
           const p=[[l,a,z],[r,a,z],[r,b,z],[l,b,z]];
           polygonFace(p.map(point=>f.wp(point)),'#4b595b','glass',
-            [[128-du,h(a)],[128+du,h(a)],[128+du,h(b)],[128-du,h(b)]]);
+            [[centreU-du,h(a)],[centreU+du,h(a)],[centreU+du,h(b)],[centreU-du,h(b)]]);
         }
       }
     }
@@ -2778,7 +2778,10 @@ function buildXishan(B) {
       if(pane){
         course(.32,1.224,0,2);
         course(2.802,3.942,4,7);
-        kioskGlass(f,w,i!==8);
+        // The angled south window looks directly past the desk lamp.
+        // Shift its room projection by 27/64 m so the vertical wall light
+        // misses the shade. Both the fanlight and sash use the same room.
+        kioskGlass(f,w,i!==8,side>0&&i===5?128-27:128);
         // Recessed fanlight with its rolled blind. Only the transfer
         // window and the adjacent duty desk have the work light on.
         if(i!==8)closeBy(()=>{
@@ -2816,12 +2819,12 @@ function buildXishan(B) {
         f.sign(-.338,1.563,-.017,.322,.074,'请到窗口',ivory);
       }
     }
-    function kioskGlass(f,w,front){
+    function kioskGlass(f,w,front,centreU){
       // A little depth matters when walking tangentially past the
       // faceted corner. The upper vent is set back behind the sash.
       const frame='#525e5f',gasket='#273335';
       f.box(0,2.02,front?-.311:-.121,w-.014,1.628,.089,gasket,0,'metal');
-      kioskPane(f,w,!front);
+      kioskPane(f,w,!front,centreU);
       for(const s of [-1,1]){
         f.box(s*(w*.5-.021),2.02,-.076,.052,1.608,.169,yellowStone,0,'white');
         f.box(s*(w*.5-.062),2.02,-.042,.043,1.546,.069,frame,0,'metal');
@@ -3057,18 +3060,32 @@ function buildXishan(B) {
     // The dressed stone threshold turns with the gate. Continue the
     // same courses to the side steps and seat the grates on the last row.
     closeBy(()=>{
-      function paving(l,r,start,end,u,v,c){
+      function paving(l,r,start,end,u,v,c,lift=.013){
         const p=[[l,start],[l,end],[r,end],[r,start]];
-        const points=p.map(([x,z])=>b.wp([x,b.g(x,z)+.013,z]));
+        const points=p.map(([x,z])=>b.wp([x,b.g(x,z)+lift,z]));
         if(v)polygonFace(points,c,'walkStone',[[0,0],[0,v],[u,v],[u,0]]);
         else polygonFace(points,c,'granite');
       }
       paving(-5.052,5.052,-5.207,2.904,9,6,'#d4cec0');
-      paving(-5.052,5.052,-5.67,-5.207,0,0,'#a59f97');
       for(const s of [-1,1]){
         const l=s<0?-8.42:5.052,r=s<0?-5.052:8.42;
-        paving(l,r,-2.503,2.904,3,4,'#cec4b4');
+        paving(l,r,-5.207,2.904,3,6,'#cec4b4');
         paving(l,r,2.904,3.371,0,0,'#aba69b');
+      }
+      // The nine flush kerbstones in Shuyang end at z=-5.67. Run their
+      // joints into the apron and continue three courses to each kiosk.
+      // Recess the bed and bevel down into it without raising the walk.
+      paving(-8.42,8.42,-5.67,-5.207,0,0,'#776e65',.006);
+      const pitch=10.104/9;
+      for(let i=-7;i<=7;i++){
+        const x=i*pitch;
+        const edge=(inset,h)=>{
+          const r=pitch*.5-inset,a=-5.67+inset,d=-5.207-inset;
+          return [[x-r,a],[x-r,d],[x+r,d],[x+r,a]].map(([u,v])=>[u,b.g(u,v)+h,v]);
+        };
+        const top=edge(.014,.013);
+        foldedRim(b,edge(.004,.006),top,'#bfb6a8','granite');
+        b.face(top,['#aca69e','#a59f97','#a9a39b'][(i+7)%3],'granite');
       }
       paving(-5.052,5.052,2.904,2.977,0,0,'#847e73');
     });

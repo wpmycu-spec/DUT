@@ -15,6 +15,7 @@ const pavement=new Spatial(128);
 const closeSurface=makeCanvas(compactMaps?1024:1536);
 const closeTex=canvasTex(closeSurface,true,6), closeCentre=new T.Vector2(10000,10000);
 reg('uLocalPlan',closeTex);reg('uPlanCenter',closeCentre);
+reg('uWestTurn',new T.Vector4(-1e4,0,0,0));reg('uWestRadius',1);
 // A short penumbra where trunks and kerbs actually meet the ground. Reuse
 // the local plan's alpha, with the same 24 m update and edge fade as the
 // colour. The metre-resolution world map still supplies broad shadows.
@@ -422,6 +423,12 @@ function makeGroundMaterial(winter){
  uniform sampler2D uLabSketch;
  #endif
  uniform vec2 uPlanCenter;
+ uniform vec4 uWestTurn;
+ uniform float uWestRadius;
+ #ifdef WINTER_GROUND
+ uniform vec3 uGateBase;
+ uniform vec2 uGateAxis;
+ #endif
  uniform sampler2D uOcc;
  uniform vec4 uRoadLight[8],uRoadTint[8];
  vec3 reflectedLamps(vec2 ground,float d,vec3 grit,float patchiness){
@@ -451,6 +458,19 @@ function makeGroundMaterial(winter){
  bool swatch(vec3 surface,vec3 reference){
   vec3 diff=abs(surface*255.-reference);
   return max(max(diff.x,diff.y),diff.z)<3.5;
+ }
+ // Metres along and across the west turn of Shuyang Road. Interpolate
+ // between the normals at the ends of the quadratic centreline fillet.
+ // The integral of 1 + slope²/2 loses under 2 mm over this 9.12 m bend.
+ vec2 westStation(vec2 p){
+  float a=uWestTurn.z,b=uWestTurn.w,r=uWestRadius;
+  float lo=-r-a*(p.y+r*a),hi=r-b*(p.y-r*b);
+  float t=clamp((p.x-lo)/(hi-lo),0.,1.);
+  float x=r*(2.*t-1.),m=mix(a,b,t);
+  vec2 d=p-vec2(x,a*x+r*(b-a)*t*t);
+  vec2 q=mat2(1.,-m,m,1.)*d*inversesqrt(1.+m*m);
+  q.x+=(x+r)*(1.+(a*a+a*m+m*m)/6.);
+  return q;
  }
  // R and G of the campus silhouette atlas are roof and treetop heights.
  // The reflected ray can pass under a crown or over a lower street.
@@ -665,7 +685,27 @@ function makeGroundMaterial(winter){
    vec2 tiles=g*vec2(1.28,1.92),joint=vec2(.007,.012);
    float shade=.067,depth=.175;
    bool courtTile=false;
-   if(g.x> -72.&&g.x< -35.&&g.y>165.&&g.y<202.&&swatch(base,vec3(179.,173.,155.))){
+   vec2 bend=g-uWestTurn.xy;
+   bool west=bend.x> -14.&&bend.x<32.6&&abs(bend.y)<18.&&uReflection<.5&&d<50.;
+   vec2 lane=vec2(0.);
+   if(west)lane=westStation(bend);
+   if(west&&lane.y>9.015&&lane.y<13.59&&
+      (swatch(base,vec3(195.,169.,152.))||swatch(base,vec3(181.,136.,121.))||swatch(base,vec3(170.,169.,157.)))){
+    // At the newsstand the running bond meets a single rose border.
+    // Stop each course on the actual edge instead of printing an
+    // unrelated world-space grid through the border and tree pit.
+    float across=lane.y;
+    courtTile=true;
+    if(across<9.392||across>=11.071&&across<11.349){
+     tiles=vec2(lane.x/(across<9.392?1.33:.558),
+                across<9.392?(across-9.067)/.325:(across-11.071)/.278);
+     joint=vec2(.005,.014);shade=.061;depth=.274;
+    }else{
+     float row=across<11.071?(across-9.392)*(14./1.679):(across-11.349)*(16./1.904);
+     tiles=vec2(lane.x/.242+.5*mod(floor(row),2.),row);
+     joint=vec2(.012,.023);shade=.088;depth=.316;
+    }
+   }else if(g.x> -72.&&g.x< -35.&&g.y>165.&&g.y<202.&&swatch(base,vec3(179.,173.,155.))){
     // Northwest of Bochuan the sand-coloured rectangular blocks turn
     // ninety degrees every two modules. Align the bond to the tree bed.
     vec2 r=mat2(.998596,-.052975,.052975,.998596)*(g-vec2(-52.395,185.299));
@@ -848,6 +888,15 @@ function makeGroundMaterial(winter){
     // The same tracks polish the binder, collect water and pack down snow.
     float grade=mix(108.,116.,step(6.5,(closePlan.b-closePlan.r)*255.));
     tyres=smoothstep(.87,8.1,grade-closePlan.r*255.)*fine;
+    if(west&&abs(lane.y)<8.85){
+     // The broad asphalt patch at the junction covers the original road
+     // paint. Restore wheel wear at the four lane centres, tapering into
+     // the fork instead of continuing the paths into the turnstiles.
+     float w=abs(lane.y+.085*soilPatch+.036*tar.g);
+     float path=min(abs(w-2.346),abs(w-5.946));
+     float run=smoothstep(-4.,3.,bend.x)*(1.-smoothstep(24.,32.,bend.x));
+     tyres=max(tyres,.81*run*fine*(1.-smoothstep(38.,50.,d))*(1.-smoothstep(.068,.472,abs(path-.724))));
+    }
     if(uFineLight>.5&&uReflection<.5&&d<29.){
      // The lower mip gives the shoulder a soft contact band. Reject the
      // two stripe colours so a yellow line never acquires a dirty gutter.
@@ -912,6 +961,32 @@ function makeGroundMaterial(winter){
     // The stripes and arrows must still be readable from the bike.
     if(stripe)cover*=.43;
     float prints=stamped;
+    #ifdef WINTER_GROUND
+    vec2 apron=g-uGateBase.xz;
+    if(d<19.&&uReflection<.5&&dot(apron,apron)<338.&&abs(vP.y-uGateBase.y)<.42){
+     // Both lanes actually used by the arriving students lead through
+     // the gate to the same fork. Foot traffic packs a broad, broken
+     // strip into the powder. The wheels leave much finer, parallel cuts.
+     vec2 q=mat2(uGateAxis.x,uGateAxis.y,-uGateAxis.y,uGateAxis.x)*apron;
+     float scuff=.041*rind.g+.063*gust;
+     float u=q.x+scuff;
+     float track=min(abs(u),abs(u-1.90));
+     float run=smoothstep(2.98,3.64,q.y)*(1.-smoothstep(6.12,7.12,q.y))+
+               smoothstep(5.69,6.44,-q.y)*(1.-smoothstep(12.8,16.,-q.y));
+     float nearSnow=(1.-smoothstep(10.,19.,d))*run;
+     float swept=1.-smoothstep(.29,.95,track+.09*gust);
+     float ridge=1.-smoothstep(.076,.278,abs(track-.91+.15*gust));
+     cover=mix(cover,clamp(cover*(1.-.52*swept)+.087*ridge,.032,.91),nearSnow);
+     if(uLow<.5&&track<.75&&nearSnow>.001){
+      float aa=clamp(.5*length(fwidth(q)),.004,.053);
+      float foot=solePrint(vec2(q.x-.058*sin(.84*q.y),q.y),.658,4.23,aa);
+      foot+=solePrint(vec2(q.x-1.90+.035*sin(q.y),-q.y),.596,9.82,aa);
+      float wheel=abs(abs(q.x-.357+.025*sin(.78*q.y))-.109);
+      float roll=(1.-smoothstep(.003,.017+aa,wheel))*min(1.,.011/aa);
+      prints=max(prints,nearSnow*(.39+.28*fluff)*max(foot,.72*roll));
+     }
+    }
+    #endif
     if(abs(g.x+7.)<3.6&&abs(g.y-135.)<7.&&asphalt<.5){
      vec2 path=mat2(.999071,-.043087,.043087,.999071)*(g-vec2(-5.38,100.75));
      float onAxis=(1.-smoothstep(1.48,2.04,abs(path.x)+.17*gust))*(1.-smoothstep(3.68,5.8,abs(path.y-34.4)));
