@@ -416,7 +416,7 @@ body.reduced #rotatePhone svg g{animation:none}
  --pref-vh:var(--game-height,100vh);--rail-size:clamp(98px,13.4vw,114px);
  --head-size:clamp(40px,10.8vh,45px);--gutter:clamp(12px,2vw,18px);
  --pref-height:min(268px,max(var(--pref-vh) * .66,min(234px,var(--pref-vh) * .82)),var(--pref-vh) - 2 * max(var(--t),var(--b)) - 8px);
- --pref-row:clamp(36px,(var(--pref-height) - var(--head-size) - 10px) / 5,44px);
+ --pref-row:clamp(36px,(var(--pref-height) - var(--head-size) - 14px) / 5,44px);
  --accent:#12675f;--muted:#526b70;--rule:#174c5720;
  display:grid;grid-template-columns:var(--rail-size) minmax(0,1fr);
  grid-template-rows:var(--head-size) minmax(0,1fr);

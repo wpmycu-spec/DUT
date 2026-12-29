@@ -130,6 +130,10 @@ function closeTrip(allowResume=true){
  if(allowResume&&tripResume&&activeScene==='ride'&&!metrics.contextLost&&!document.hidden)pauseFilm(false);
  tripResume=false
 }
+function saveTripSettings(){
+ saveProgress();
+ put('tripSave',localSaves?'自动保存到本机':'本机保存不可用')
+}
 function quickAction(cmd,v,el){
  if(cmd==='closeTrip')return closeTrip();
  if(cmd==='tripSection')return selectTripSection(dom('beforeTrip').querySelector('section'),v);
@@ -143,7 +147,7 @@ function quickAction(cmd,v,el){
   if(v==='still'||v==='subtitles'){captionsStyle();queueDraw()}
   el?.setAttribute('aria-checked',String(profile[v]))
  }else return;
- launchSummary();saveProgress()
+ launchSummary();saveTripSettings()
 }
 function bindLaunch(){
  const d=dom('beforeTrip');
@@ -152,7 +156,7 @@ function bindLaunch(){
   if(e.target.dataset.tune)setDial(e.target);
   if(e.target.dataset.tune==='volMusic'&&activeScene==='intro')unlockAudio()
  });
- d.addEventListener('change',e=>{if(e.target.dataset.tune)saveProgress()});
+ d.addEventListener('change',e=>{if(e.target.dataset.tune)saveTripSettings()});
  d.addEventListener('click',e=>{
   if(e.target!==d)return;
   const r=d.getBoundingClientRect();
