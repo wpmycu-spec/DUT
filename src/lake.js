@@ -1028,6 +1028,13 @@ function* assembleLake(B) {
       if(density>.671)reeds(f,x,lip+.287,.91+.451*sample(),1,'plume',sample);
       if(density>.59&&i%2===0)reedDrift(f,x,-.013,turf,density+.16,1.371,211*n+i);
     }
+    // The plumes in N159115-002 are on the lake side of the
+    // ginkgos. Leave the strip below the rescue reel open.
+    if(bend){
+      const beds=n===19?[[.18,2.83,.95],[.54,3.1,1.01],[.87,2.75,1.13]]:
+                        [[.067,1.54,1.02],[.64,3.49,1.086],[.886,1.58,.97]];
+      for(const [t,w,h] of beds)reedDrift(f,t*L,-.015,.578,h,w,159115+n*1000+Math.round(t*100));
+    }
   }
 
   // Narrow earth lip, broken by grass down to the high-water line.
@@ -2590,14 +2597,24 @@ function* assembleLake(B) {
     rear(-24.68,-8.76,21.67,7);
     rear(22.46,-8.76,26.10,8);
     rear(-1.86,-14.77,22.61,7);
+    // A130015-020, 2025-11-05. Ground-floor shopfronts flank the lift.
+    const shops=[[9.43,13.49,'玉兰书苑'],[17.01,23.49,'LAWSON']];
     for(let row=0;row<4;row++) {
       const y=row*3.86;
-      F.box(0,y+.428,.3,W+.14,.887,.73,ivory);
+      // The two storefronts have glazed doors down to the paving.
+      if(row)F.box(0,y+.428,.3,W+.14,.887,.73,ivory);
+      else{
+        let x=-W/2-.07;
+        for(const [a,b] of [...shops,[W/2+.07]]){
+          F.box((x+a)/2,.428,.3,a-x,.887,.73,ivory);
+          x=b;
+        }
+      }
       F.box(0,y+3.741,.27,W+.068,.401,.637,fascia);
       F.box(0,y+3.493,.389,W,.125,.204,reveal,0,'metal');
       for(let n=0;n<22;n++) {
         const x=(n-10.5)*3.201;
-        if(Math.abs(x-1.6)<4.81 && row<2) continue;
+        if((Math.abs(x-1.6)<4.81&&row<2)||(!row&&shops.some(([a,b])=>x>=a&&x<=b)))continue;
         const accent=row>0&&((row===1 && [2,4,10,16,19].includes(n)) ||
                              (row===2 && [1,6,11,15,20].includes(n)) ||
                              (row===3 && [4,8,12,17].includes(n)));
@@ -2631,7 +2648,28 @@ function* assembleLake(B) {
     F.box(1.63,3.721,1.193,11.32,.88,.463,ivory);
     F.sign(1.63,3.777,1.46,4.97,.578,'校友交流中心','#554332',null,0,'brush');
     F.block(1.63,.558,15.35,1.17);
-    const lift=F.frame(15.251,1.64), liftGlass='#5198af';
+    // Recess the shop glazing behind the existing frame.
+    for(const [left,right,label] of shops){
+      const g=F.frame((left+right)/2,.356),w=right-left;
+      const pane=(x,y,w,h,z,c,m)=>g.face([[x-w/2,y-h/2,z],[x+w/2,y-h/2,z],
+        [x+w/2,y+h/2,z],[x-w/2,y+h/2,z]],c,m);
+      g.box(0,3.403,.144,w,.606,.322,'#969388',0,'metal');
+      g.box(0,3.104,.153,w,.053,.443,'#5c5c57',0,'metal');
+      g.sign(0,3.411,.332,Math.min(3.124,w-.36),.438,label,'#fff9e7');
+      const side=(w-2.148)/2;
+      pane(0,1.544,w,3.088,.018,'#263740','metal');
+      for(const d of sides){
+        pane(d*(1.074+side/2),1.574,side-.094,2.944,.032,'#466873','glass');
+        pane(.537*d,1.328,.998,2.534,.032,'#314b51','glass');
+        pane(.537*d,2.851,1.006,.37,.032,'#466773','glass');
+        g.box(1.074*d,1.564,.074,.068,3.116,.095,'#485659',0,'metal');
+        g.box(.104*d,1.269,.125,.033,.562,.048,'#c2c3b9',0,'metal');
+      }
+      pane(0,.127,w,.172,.062,'#505a5a','metal');
+      pane(0,2.623,w,.055,.062,'#27393e','metal');
+      g.block(0,-.155,w,.477);
+    }
+    const lift=F.frame(15.251,1.64), liftGlass='#3c7979';
     lift.box(0,8.264,0,3.187,16.529,3.014,liftGlass,0,'glass');
     lift.block(0,0,3.188,3.014);
     for(const s of sides) {
@@ -2640,6 +2678,8 @@ function* assembleLake(B) {
     }
     lift.box(0,8.271,1.541,.092,16.529,.067,'#c3d2d7',0,'metal');
     for(let k=0;k<9;k++)lift.box(0,k*2.058+.12,0,3.309,.082,3.121,'#93b5c4',0,'metal');
+    // Run the dark mullions through the eight bands of glazing.
+    for(const d of sides)lift.box(d*.757,8.271,1.52,.048,16.529,.026,'#27494b',0,'metal');
     F.box(0,15.837,.318,W+.339,.632,.71,fascia);
     F.box(-23.14,3.389,2.674,24.251,.454,4.98,ivory);
     for(let j=0;j<5;j++) {
@@ -2728,6 +2768,35 @@ function* assembleLake(B) {
     const landing=back-5*tread-1.19;
     s.box(10.48,-.046,landing,6.27,.303,2.389,'#d4d0c4');
     s.step(10.48,landing,6.27,2.391,.1055);
+    // The small white lawn sign is visible from the water, above
+    // the eastern end of the steps. It stands clear of the red loop.
+    const marker=s.frame(10.572,-5.436,-.058,s.g(10.572,-5.436));
+    marker.box(0,.091,0,4.822,.223,.412,'#858782',0,'granite');
+    marker.block(0,0,4.835,.42);
+    marker.continuous(()=>{
+      marker.box(0,.207,0,4.87,.048,.424,'#cdcabb',0,'granite');
+      for(let j=0;j<6;j++)marker.box(.381+(j-2.5)*.637,.533,.005,.036,.633,.071,'#696961',0,'metal');
+      for(const y of [.283,.577])marker.box(.381,y,.046,3.815,.035,.086,'#62645f',0,'metal');
+      // Folded white band and raised red heart at the left end.
+      const tint='#edece4';
+      for(let j=0;j<10;j++){
+        const p=i=>[-1.98+.383*cos(i*Math.PI/10),.345+.642*sin(i*Math.PI/10),.07];
+        marker.beam(p(j),p(j+1),.085,.095,tint);
+      }
+      for(const d of sides)marker.box(-1.98+d*.383,.292,.07,.085,.133,.095,tint,0,'metal');
+      const half=[[0,1.305],[.067,1.359],[.133,1.362],[.192,1.326],[.221,1.267],
+                  [.222,1.211],[.207,1.166],[.156,1.102],[0,.979]];
+      for(const d of sides){
+        const tip=(j,z)=>[-1.98+d*half[j][0],half[j][1],z];
+        for(let j=1;j<half.length;j++){
+          for(const z of [.023,.125])
+            marker.face([[-1.98,1.167,z],tip(j-1,z),tip(j,z)],'#db333c','flat');
+          marker.face([tip(j-1,.023),tip(j-1,.125),tip(j,.125),tip(j,.023)],'#aa2932','metal');
+        }
+      }
+    });
+    marker.sign(.381,.861,.101,3.824,.61,'校友交流中心','#fffef3');
+    marker.sign(.381,.411,.102,3.734,.173,'Alumni Communication Center','#fffef3');
     // The stepped sandstone cascades in the dance photographs. Water leaves
     // each lip horizontally and accelerates in a shallow arc down to the lake.
     const sheets=[],tints=[],flow=[];
@@ -3932,23 +4001,68 @@ function* assembleLake(B) {
     f.clear(0,-2.2,44,16.8);
     const grade=z=>.69-.414*z;
     const length=18.64;
-    for(let i=-18;i<18;i++) {
-      const z=.064+.084*cos(i*.206);
-      f.box(i+.5,.298,z,1.002,.812,.491,i%3?'#aaa69a':'#999993');
-      f.box(i+.5,.688,z,1.004,.081,.59,'#d2d1c9');
-      if(i===-1||i===0||Math.abs(i)>16)continue;
-      const t=f.frame(i+.5,z,-.018*sin(i*.206));
-      for(let k=0;k<5;k++)t.box(0,.513,.255+k*.098,1.007,.059,.091,
-        k%2?'#865c44':'#886851',0,'wood');
-      for(let k=0;k<4;k++)t.box(0,.571+k*.104,.208-k*.012,1.013,.096,.058,
-        k%2?'#815a47':'#795c4c',0,'wood');
-      t.box(-.34,.249,.436,.071,.517,.377,'#4b5051',0,'metal');
-      if(i%2===0){
-        const [x,z]=t.pt(0,.494);
-        benchSpots.push({x,z,a:t.a,y:t.y+.078});
+    // N159115-001/002. The exposed stone break is between U and T.
+    // Keep the timber on the retaining wall in long straight courses.
+    // Each separate seat panel sits level over the local paving.
+    const offset=x=>.064+.084*cos(.206*(x-.5));
+    const section=(x,y)=>(h,d)=>[x,h+y,d+offset(x)];
+    const walnut=['#4a3832','#503c34','#4e3a33','#463630','#564036'];
+    const edge='#302828',rock='#c0bdb5';
+    const course=(a,b,h,d,k,e,c,m='wood')=>f.face([a(h,d),b(h,d),b(k,e),a(k,e)],c,m);
+    const footprint=[[-17.9,-.41]];
+    for(const [lo,hi,timber] of [[-17.9,5.5,true],[5.5,7.5,false],[7.5,17.9,true]]){
+      const n=Math.ceil((hi-lo)/2.5);
+      const wall=x=>section(x,1.106-.0097*x);
+      let a=wall(lo);
+      for(let i=0;i<=n;i++){
+        const x=lo+(hi-lo)*i/n,b=wall(x);
+        footprint.push([x,offset(x)+(timber?.666:.103)]);
+        if(!i)continue;
+        course(a,b,-1.29,.103,-.094,.103,rock,'stone');
+        course(a,b,-.094,.103,-.094,-.236,'#dad6cd','stone');
+        course(a,b,-.094,-.236,-1.29,-.236,rock,'stone');
+        if(timber){
+          course(a,b,-.837,.143,-.012,.107,edge);
+          for(let k=0;k<8;k++){
+            const y=-.824+.103*k,d=.192-.006*k;
+            course(a,b,y,d,y+.094,d-.006,walnut[k%5]);
+            course(a,b,y+.094,d-.006,y+.096,d-.039,walnut[(k+2)%5]);
+          }
+          course(a,b,-.009,.147,-.009,.031,walnut[2]);
+          course(a,b,-.009,.031,-.143,.031,edge);
+          if(i===1||i===n){
+            const p=i===1?a:b;
+            f.face([p(-.837,.041),p(-.837,.19),p(-.009,.147),p(-.009,.041)],edge,'wood');
+          }
+        }
+        a=b;
       }
     }
-    f.block(0,.264,35.8,.813);
+    f.barrier([...footprint,[17.9,-.41]]);
+    function seatBay(left,x,right,sit=true){
+      const z=offset(x)+.461,y=(f.g(x,z+.399)+f.g(x,z+.592))*.5;
+      const a=section(left+.006,y),b=section(right-.006,y);
+      course(a,b,-.235,.644,.452,.644,edge);
+      course(a,b,.445,.644,.445,.14,edge);
+      for(let k=0;k<4;k++){
+        const h=.021+.102*k;
+        course(a,b,h,.652,h+.092,.652,walnut[k]);
+      }
+      for(let k=0;k<5;k++){
+        const d=.173+.1*k;
+        course(a,b,.469,d,.469,d+.093,walnut[k]);
+        course(a,b,.469,d+.093,.442,d+.093,edge);
+      }
+      for(const p of [a,b])f.face([p(-.235,.104),p(-.235,.65),p(.469,.65),p(.469,.104)],edge,'wood');
+      if(sit){
+        const [u,v]=f.pt(x,z);
+        benchSpots.push({x:u,z:v,a:f.a+.0173*sin(.206*(x-.5)),y:f.y+y});
+      }
+    }
+    seatBay(-17.9,-17.2,-16.5,false);
+    for(let x=-15.5;x<=16.5;x+=2){
+      if(x!==6.5)seatBay(x-1,x,x===16.5?17.9:x+1);
+    }
     // A sloping turf skin smooths the 4 m elevation grid without flattening
     // the street, which is about four metres above the water at this point.
     const turf=(x,z)=>[x,grade(z),z];
@@ -3959,26 +4073,38 @@ function* assembleLake(B) {
       if(d===1)f.face([[x,grade(-8.48),-8.48],[-x,grade(-8.48),-8.48],
               [-x,3.63,-9.38],[x,3.63,-9.38]],'#789245','lawn');
     }
-    // Matched outlines keep the counter of the D open. The U has a round
-    // lower return and the T has a single wide cap across the top.
+    // Matched outlines keep the counter of the D open. Smooth clipped
+    // shoulders use the two seeded samples of each old tuft. Nothing
+    // downstream, including the waterfowl, changes its random sequence.
     function privet(outer,inner,closed=false){
       const point=([x,z],y)=>[x,grade(z)+y,z];
-      const outline=(p,q)=>{
-        f.face([point(p,-.042),point(q,-.042),point(q,.805),point(p,.805)],'#374d27','lawn');
+      const inset=(p,q,r=.063)=>[mix(p[0],q[0],r),mix(p[1],q[1],r)];
+      const outline=(p,q,u,v)=>{
         const n=Math.ceil(distance(p,q)/.44);
-        for(let j=0;j<n;j++){
-          const t=(j+.5)/n, x=p[0]+(q[0]-p[0])*t, z=p[1]+(q[1]-p[1])*t;
-          f.oval(x,grade(z)+.737,z,.267,.102+rnd()*.07,.17,
-            choose(['#526a2e','#4e682d','#536c31','#617934']),'lawn',6);
+        const row=(t,h)=>{
+          const a=inset(p,q,t),b=inset(u,v,t);
+          return [point(a,-.044),point(a,h-.104),point(b,.733)];
+        };
+        let a=row(0,.72);
+        for(let j=1;j<=n;j++){
+          const h=.688+rnd()*.061,b=row(j/n,j===n?.72:h);
+          const c=choose(['#486127','#405b24','#475e26','#425c22']);
+          f.face([a[0],b[0],b[1],a[1]],'#293f20','lawn');
+          f.face([a[1],b[1],b[2],a[2]],c,'lawn');
+          a=b;
         }
       };
       const count=outer.length;
       for(let i=0;i<(closed?count:count-1);i++) {
         const [a,b,c,d]=[outer[i],outer[(i+1)%count],inner[(i+1)%count],inner[i]];
-        f.face([point(a,.809),point(b,.809),point(c,.809),point(d,.809)],'#596e32','lawn');
-        outline(a,b);outline(d,c);
+        const u=inset(a,d),v=inset(b,c),w=inset(c,b),t=inset(d,a);
+        f.face([u,v,w,t].map(p=>point(p,.733)),'#4a6128','lawn');
+        outline(a,b,u,v);outline(d,c,t,w);
       }
-      if(!closed){outline(outer[0],inner[0]);outline(outer[count-1],inner[count-1]);}
+      if(!closed)for(const i of [0,count-1]){
+        const a=outer[i],b=inner[i];
+        outline(a,b,inset(a,b),inset(b,a));
+      }
     }
     privet([[-14.9,-7.92],[-9.24,-7.92],[-7.58,-7.62],[-6.57,-6.43],[-6.51,-2.29],
             [-7.44,-1.14],[-9.18,-.74],[-14.9,-.74]],
@@ -3989,21 +4115,19 @@ function* assembleLake(B) {
            [[-2.09,-7.92],[-2.09,-3.01],[-1.85,-2.31],[-1.26,-2.06],[1.21,-2.06],
             [1.91,-2.31],[2.14,-3.01],[2.14,-7.92]]);
     privet([[6.27,-7.92],[15.82,-7.92]],[[6.27,-6.58],[15.82,-6.58]]);
-    privet([[10.01,-6.65],[10.01,-.74]],[[12.11,-6.65],[12.11,-.74]]);
+    privet([[10.01,-6.58],[10.01,-.74]],[[12.11,-6.58],[12.11,-.74]]);
     f.block(0,-4.19,31.9,7.61);
     for(const x of [-15.6,-5.1,5.4,16.1]){
-      const y=f.g(x,4.52);
-      f.cyl(x,y+.077,4.52,.182,.23,.197,'#777875',8);
-      f.cyl(x,y+1.93,4.52,.044,.072,3.79,'#dadbd7',9,'metal');
-      f.cyl(x,y+3.85,4.52,.165,.109,.184,'#faf3d8',10,'lit');
-      f.cyl(x,y+3.986,4.52,.106,.214,.118,'#dfdfd8',10,'metal');
-      f.light(x,y+3.8,4.52,1.38,'#fff0c9');
+      lakeLamp(f.frame(x,4.52,0,f.g(x,4.52)),3.974,true);
+      f.block(x,4.52,.21,.21);
     }
-    for(const [x,z,h,species] of [[-18.55,6.83,5.9,'ginkgo'],[-5.74,7.67,4.64,'ginkgo'],
-       [6.6,7.55,4.71,'ginkgo'],[18.45,7.41,5.37,'ginkgo'],[21.94,-3.43,8.6,'pine']]) {
-      const [u,v]=f.pt(x,z);
-      if(B.free(u,v,.97))f.tree(x,z,h,species);
+    // The aerial separates the ginkgos and dark lamps by the red path
+    // from the pale lamps on this bank. Keep the channel unobstructed.
+    for(const [x,z,h] of [[-415.26,-348.36,5.9],[-423.65,-353.67,4.64],
+                           [-425.61,-359.37,4.71],[-418.78,-362.13,5.37]]){
+      if(B.free(x,z,.97)&&distanceToLine(x,z,circuit)>2.89)B.tree(x,z,h,'ginkgo');
     }
+    if(f.free(21.94,-3.43,.97))f.tree(21.94,-3.43,8.6,'pine');
   }
   slopeGarden();yield 0.82;
 
@@ -4162,7 +4286,8 @@ function* assembleLake(B) {
     if(inWater(x,z,lake)||inWater(x,z,river)||inWater(x,z,inlet))continue;
     if(z< -439)B.lamp(x,z,3.98);
     else{
-      lakeLamp(B.frame(x,z,0,B.g(x,z)),3.69,x< -401);
+      const byRedPath=x> -425&&x< -413&&z> -380&&z< -345;
+      lakeLamp(B.frame(x,z,0,B.g(x,z)),3.69,x< -401&&!byRedPath);
       B.block(x,z,.151,.151);
     }
   }
