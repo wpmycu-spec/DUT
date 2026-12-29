@@ -160,14 +160,32 @@ function portraitFinish(material,studio){
     // Most vertices follow just one joint. Blend only nonzero weights,
     // then reuse that transform for both the point and the normal.
     // These meshes bind at identity and do not have tangent maps.
-    shader.vertexShader=shader.vertexShader.replace('#include <skinbase_vertex>',`
+    // StudentRig stores the translation in the spare components of the
+    // three basis vectors. Keep world coordinates in full precision, even
+    // for classrooms several kilometres from the origin.
+    shader.vertexShader=shader.vertexShader.replace('#include <skinning_pars_vertex>',`
+      #ifdef USE_SKINNING
+        uniform mat4 bindMatrixInverse;
+        uniform highp sampler2D boneTexture;
+        mat4 getBoneMatrix(float index){
+          int row=int(index);
+          vec4 a=texelFetch(boneTexture,ivec2(0,row),0);
+          vec4 b=texelFetch(boneTexture,ivec2(1,row),0);
+          vec4 c=texelFetch(boneTexture,ivec2(2,row),0);
+          return mat4(vec4(a.xyz,0.),vec4(b.xyz,0.),vec4(c.xyz,0.),vec4(a.w,b.w,c.w,1.));
+        }
+      #endif
+    `).replace('#include <skinbase_vertex>',`
       #ifdef USE_SKINNING
         mat4 pose=getBoneMatrix(skinIndex.x);
         if(skinWeight.x<1.){
           pose*=skinWeight.x;
           if(skinWeight.y>0.)pose+=skinWeight.y*getBoneMatrix(skinIndex.y);
           if(skinWeight.z>0.)pose+=skinWeight.z*getBoneMatrix(skinIndex.z);
-          if(skinWeight.w>0.)pose+=skinWeight.w*getBoneMatrix(skinIndex.w);
+          // A short vertex attribute reads as (x,0,0,1), (x,y,0,1) or
+          // (x,y,z,1). A real fourth weight leaves at least 1/255 free.
+          if(skinWeight.w>0.&&skinWeight.x+skinWeight.y+skinWeight.z<.999)
+            pose+=skinWeight.w*getBoneMatrix(skinIndex.w);
         }
       #endif
     `).replace('#include <skinnormal_vertex>',`
@@ -425,6 +443,31 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
     const packed=new Int16Array(a.length);
     for(let i=0;i<a.length;i++)packed[i]=Math.round(a[i]*32767);
     g.setAttribute(key,new T.BufferAttribute(packed,3,true));
+  }
+  // Accessories and most street outfits follow just one bone per vertex.
+  // Omit unused channels, retaining zeroes for Three's CPU-side Vector4
+  // reads (ray casting, fitting and skinning). No weight is requantised.
+  class JointAttribute extends T.BufferAttribute {
+    getY(i){return this.itemSize>1?super.getY(i):0}
+    getZ(i){return this.itemSize>2?super.getZ(i):0}
+    getW(){return 0}
+    getComponent(i,k){return k<this.itemSize?super.getComponent(i,k):0}
+  }
+  function packSkin(g){
+    const {skinIndex,skinWeight}=g.attributes;
+    const weights=skinWeight.array,indices=skinIndex.array;
+    let width=1;
+    for(let i=0;i<weights.length;i+=4){
+      if(weights[i+3])return;
+      if(weights[i+2])width=3;
+      else if(width===1&&weights[i+1])width=2;
+    }
+    const bones=new Uint8Array(skinIndex.count*width),blend=new Uint8Array(bones.length);
+    for(let i=0,j=0;i<weights.length;i+=4)for(let k=0;k<width;k++,j++){
+      bones[j]=indices[i+k];blend[j]=weights[i+k];
+    }
+    g.setAttribute('skinIndex',new JointAttribute(bones,width));
+    g.setAttribute('skinWeight',new JointAttribute(blend,width,true));
   }
   // All stamped shells are indexed triangles. Accumulate their area normals
   // directly into the upload buffer. No vector accessors in the face loop.
@@ -6069,7 +6112,11 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
     if(model!=='bike'&&model!=='headset')choice=0;
     const key=name+'-'+style+'-'+lod,dye=choice&7,uid=key+'-'+dye+'-'+tone;
     if(painted.has(uid))return painted.get(uid);
-    if(!templates.has(key))templates.set(key,buildTemplate(model,style,lod,0,model===name?null:{extra:0,frames:0}));
+    if(!templates.has(key)){
+      const cut=buildTemplate(model,style,lod,0,model===name?null:{extra:0,frames:0});
+      packSkin(cut.g);
+      templates.set(key,cut);
+    }
     const fit=templates.get(key);
     const geometry=dye||tone?recolour(fit,dye,tone):fit.g;
     painted.set(uid,geometry);return geometry;
@@ -6096,6 +6143,8 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
   let retained=0,scheduled=false;
   function remember(look,style,lod,layers,sku,fit){
     const g=fit.g;
+    // Cached street sections are joined at full stride before this pass.
+    packSkin(g);
     fit.sku=sku;fit.look=look;fit.style=style;fit.lod=lod;fit.layers=layers;
     fit.refs=0;fit.dyes=[g];fit.bytes=g.index.array.byteLength+fit.tones.byteLength;
     for(const a of Object.values(g.attributes))fit.bytes+=a.array.byteLength;
@@ -6254,29 +6303,30 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
       propagated=serial;revision++;
     };
   }
-  function updateBones(){
-    if(this.poseRevision===revision)return;
-    // Each inverse bind matrix is identity. Copy the current world matrices
-    // directly into Three's live buffer, which may have grown for a texture.
-    const {bones,boneMatrices,boneTexture}=this;
-    for(let i=0;i<bones.length;i++)bones[i].matrixWorld.toArray(boneMatrices,i*16);
-    if(boneTexture)boneTexture.needsUpdate=true;
-    this.poseRevision=revision;
-  }
-  // Three r160 fetches four consecutive texels per matrix, using
-  // textureSize for the row stride. One full-precision row per bone
-  // fits the original shader and avoids uploading a padded square.
-  function boneTexture(){
-    const tex=new T.DataTexture(this.boneMatrices,4,this.bones.length,T.RGBAFormat,T.FloatType);
-    tex.needsUpdate=true;
-    this.boneTexture=tex;
-    return this;
-  }
-  function makeSkeleton(rig){
-    const skeleton=new T.Skeleton(rig,bindPose.slice(0,rig.length));
-    skeleton.computeBoneTexture=boneTexture;
-    if(!preview)skeleton.update=updateBones;
-    return skeleton;
+  // Only student materials use this layout. Three's CPU skinning still
+  // uses the unmodified world matrices and the identity inverse binds.
+  class StudentRig extends T.Skeleton {
+    init(){
+      this.boneMatrices=new Float32Array(12*this.bones.length);
+      this.poseRevision=-1;
+    }
+    update(){
+      if(!preview&&this.poseRevision===revision)return;
+      const {bones,boneMatrices:data,boneTexture}=this;
+      for(let i=0,j=0;i<bones.length;i++,j+=12){
+        const m=bones[i].matrixWorld.elements;
+        data[j]=m[0];data[j+1]=m[1];data[j+2]=m[2];data[j+3]=m[12];
+        data[j+4]=m[4];data[j+5]=m[5];data[j+6]=m[6];data[j+7]=m[13];
+        data[j+8]=m[8];data[j+9]=m[9];data[j+10]=m[10];data[j+11]=m[14];
+      }
+      if(boneTexture)boneTexture.needsUpdate=true;
+      this.poseRevision=revision;
+    }
+    computeBoneTexture(){
+      this.boneTexture=new T.DataTexture(this.boneMatrices,3,this.bones.length,T.RGBAFormat,T.FloatType);
+      this.boneTexture.needsUpdate=true;
+      return this;
+    }
   }
   // A rig contains no renderables. Keep its hierarchy for lookups,
   // IK and getWorldPosition, but let camera and shadow passes skip it.
@@ -6352,14 +6402,13 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
       if(skeleton){skeleton.bones.push(bone);skeleton.boneInverses.push(bindPose[k])}
     }
     if(!skeleton){
-      s.skeleton=makeSkeleton(rig);
+      s.skeleton=new StudentRig(rig,bindPose.slice(0,rig.length));
       if(!staff)for(const a of limbs){
         rig[a.upper].scale.set(.837,1,.837);
         rig[a.lower].scale.set(.827,1,.827);
       }
     }else{
       skeleton.dispose();skeleton.init();
-      skeleton.poseRevision=-1;
     }
   }
   const aim=V();

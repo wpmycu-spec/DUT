@@ -12,11 +12,37 @@ const crowd=build({add:m=>scene.add(m),tick:f=>ticks.push(f),floor:()=>0});
 const people=Array.from({length:36},(_,i)=>({id:'p'+i,room:'',color:i%32,extra:i%4,
  look:(92575+i*542657)&0x7fffff,x:i%6-2.5,z:-3-4*Math.floor(i/6),y:0,yaw:0,action:'idle'}));
 const reference=new T.Skeleton(),identity=new T.Matrix4();
+// Decode the three texture columns in shader order. Check all 16 values
+// against an independent Three.js update, including the implicit last row.
+function checkPose(rig){
+ const {data,width,height}=rig.boneTexture.image;
+ assert.equal(width,3);assert.equal(height,rig.bones.length);
+ assert.equal(data,rig.boneMatrices);assert.equal(data.length,12*height);
+ reference.bones=rig.bones;reference.boneInverses=rig.boneInverses;
+ reference.boneMatrices=new Float32Array(16*height);
+ reference.update();
+ const order=[0,1,2,-1,4,5,6,-1,8,9,10,-1,3,7,11,-1];
+ for(let i=0;i<height;i++)for(let j=0;j<16;j++){
+  const value=order[j]<0?Number(j===15):data[12*i+order[j]];
+  assert.equal(value,reference.boneMatrices[16*i+j],'transform of '+rig.bones[i].name);
+ }
+}
 let samples=0,serial=0;
-const textures=new Map(),highest=new WeakMap();
+const textures=new Map(),highest=new WeakMap(),strides=new Set();
 function highestJoint(g){
  if(!highest.has(g)){
-  const index=g.attributes.skinIndex.array;
+  const {skinIndex,skinWeight}=g.attributes,index=skinIndex.array;
+  assert.equal(skinIndex.itemSize,skinWeight.itemSize);
+  strides.add(skinIndex.itemSize);
+  const w=new T.Vector4(),joint=new T.Vector4();
+  for(let i=0;i<skinIndex.count;i++){
+   w.fromBufferAttribute(skinWeight,i);joint.fromBufferAttribute(skinIndex,i);
+   assert(Math.abs(w.manhattanLength()-1)<1e-6,'lost a skin weight');
+   for(let j=skinIndex.itemSize;j<4;j++){
+    assert.equal(w.getComponent(j),0);
+    assert.equal(joint.getComponent(j),0);
+   }
+  }
   let k=0;
   for(let i=0;i<index.length;i++)k=Math.max(k,index[i]);
   highest.set(g,k);
@@ -29,20 +55,13 @@ function draw(list,changed){
   const actor=crowd.actor(p.id),body=actor.getObjectByName('body'),rig=body.skeleton;
   assert(body.visible&&actor.visible);
   if(!rig.boneTexture)rig.computeBoneTexture();
-  const {width,height}=rig.boneTexture.image;
-  assert.equal(width,4);assert.equal(height,rig.bones.length);
-  assert.equal(rig.boneMatrices.length,16*height);
+  const {height}=rig.boneTexture.image;
   const version=rig.boneTexture.version;
   rig.update();
   assert.equal(rig.boneTexture.version,version+Number(changed));
   if(changed)textures.set(rig,rig.boneTexture.version);
   else assert.equal(textures.get(rig),rig.boneTexture.version);
-  reference.bones=rig.bones;reference.boneInverses=rig.boneInverses;
-  reference.boneMatrices=new Float32Array(rig.boneMatrices.length);
-  reference.update();
-  assert.equal(rig.boneMatrices,rig.boneTexture.image.data);
-  for(let j=0;j<reference.boneMatrices.length;j++)
-    assert(rig.boneMatrices[j]===reference.boneMatrices[j],'world transform mismatch');
+  checkPose(rig);
   actor.traverseVisible(o=>{
    if(!o.isSkinnedMesh)return;
    assert.equal(o.skeleton,rig);assert(o.bindMatrix.equals(identity));
@@ -72,6 +91,7 @@ scene.updateMatrixWorld(true);draw(people,true);
 frame([],0);assert.equal(crowd.root.children.length,1);
 frame(people.slice(0,4),0);
 for(let i=0;i<5;i++){p.look=(i*1495341)&0x7fffff;frame(people,i-2)}
+for(const width of [1,3,4])assert(strides.has(width),'missing skin stride '+width);
 console.log('PASS mirror and display share one bone upload per pose, including forced transforms, LOD, outfits and pool reuse',samples);
 
 // Walk away long enough to retire the hand and knee joints. A brief
