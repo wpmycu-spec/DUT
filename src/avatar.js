@@ -2676,37 +2676,88 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
         // forearm for a photograph without leaving a pointed cap exposed.
         if(!tee)limbShape(a.lower,skin,[[-.247,.021,.022],[-.222,.029,.03],[-.189,.031,.033]]);
         if(near){
-          // A continuous pad curves into four lobes. Each fingertip shares
-          // its edge with the next, even in the compressed gripping pose.
-          const ends=[.013,.006,.005,.009,.001,0,.006,.002,.003,.009,.008,.009,.017];
-          const pad=[
-            [-.086,.003,.034,.008,1],[-.081,.011,.036,.007,.97],
-            [-.067,.016,.037,.004,.77],[-.045,.021,.04,.001,.32],
-            [-.021,.025,.042,0,0],[.003,.027,.036,0,0],
-            [.024,.023,.026,0,0],[.034,.011,.013,0,0]
-          ];
+          // Carry each knuckle across the palm and split the last ring into
+          // four closed loops. Adjacent fingers still share the web edge.
+          const vertex=(x,y,z,shade)=>{
+            point(a.palm,x,y,z,skin);
+            glaze(skin,skinShadow,shade);
+            return P.length/3-1;
+          };
+          const join=(upper,lower)=>{
+            for(let i=0;i<upper.length;i++){
+              const j=(i+1)%upper.length;
+              I.push(upper[i],lower[i],upper[j],upper[j],lower[i],lower[j]);
+            }
+          };
+          const cap=(ring,tip)=>{
+            for(let j=0;j<ring.length;j++)I.push(ring[j],tip,ring[(j+1)%ring.length]);
+          };
+          const edges=[.041,.021,.0005,-.019,-.0365];
+          const wrist=vertex(0,.034,.001,.16);
+          const pad=[[.021,.016,.018,0],[.004,.0215,.03,.09],
+            [-.017,.0215,.039,.52],[-.04,.0155,.041,1]];
+          let palm,thumb;
           for(let row=0;row<pad.length;row++){
-            const [y,w,d,curl,groove]=pad[row],start=P.length/3;
-            for(let i=0;i<24;i++){
-              const j=min(i,24-i),u=1-j/6;
-              const r=w*sqrt(1-u*u)*(j%3===0?1-.25*groove:1);
-              point(a.palm,(i<12?r:-r)-s*curl,y+ends[j]*groove,.003+d*u,skin);
-              if(row){
-                const p=start+i,q=start+(i+1)%24;
-                I.push(p-24,q-24,p,q-24,q,p);
+            const [y,w,d,t]=pad[row],ring=[];
+            for(let i=0;i<26;i+=row<2?2:1){
+              const q=i<13?i:25-i,u=q/6-1;
+              const f=min(3,Math.floor(q/3)),v=q/3-f;
+              const arc=(q+.5)*PI/13,notch=1-sin(PI*v);
+              const base=row===2?smooth(1-q/3):0;
+              const z=lerp(.002+d*cos(arc),lerp(edges[f],edges[f+1],v),t)-.0036*base;
+              const width=lerp(w*sin(arc),w*(1-.31*notch-.23*u**6),t);
+              const cup=.001+.008*t-.001*u*u;
+              const x=(i<13?width:-width)+s*cup;
+              const shade=t*(.32*notch+.11*u*u)+(s*x<0?.13:0);
+              ring.push(vertex(x,y+t*(.004*u+.0045*u*u)-.008*base,z,shade));
+            }
+            if(!palm)cap(ring.slice().reverse(),wrist);
+            else if(palm.length===ring.length)join(palm,ring);
+            else{
+              // Double the resolution near the knuckles, leaving an
+              // eight-sided opening for the base of the thumb.
+              for(let i=1;i<palm.length-1;i++){
+                const a=palm[i],b=palm[i+1],m=ring[2*i+1];
+                I.push(a,ring[2*i],m,a,m,b,b,m,ring[2*i+2]);
               }
+              thumb=[palm[0],palm[1],ring[2],ring[1],ring[0],ring[25],ring[24],palm[12]];
             }
-            // Close each fingertip straight across the palm, preserving
-            // the notches that would disappear under a single fan.
-            if(!row||row===pad.length-1)for(let j=0;j<12;j++){
-              const p=start+j,q=start+(24-j)%24,u=start+j+1,v=start+23-j;
-              if(j<11)I.push(p,row?u:v,row?v:u);
-              if(j)I.push(p,row?v:q,row?q:v);
-            }
+            palm=ring;
           }
-          loft(a.palm,skin,[[-.044,.004,.005,.04,-s*.024],[-.041,.009,.01,.041,-s*.024],
-            [-.034,.013,.014,.041,-s*.024],[-.022,.014,.016,.038,-s*.021],[-.003,.017,.02,.027,-s*.016],
-            [.012,.012,.015,.019,-s*.011]],8);
+          // Curl increases towards the little finger. Tilt the cross
+          // sections with that curve so the fingertips remain rounded.
+          const fingers=[[-.04,-.091,.0075,.0017],[-.041,-.097,.008,.0006],
+            [-.039,-.093,.009,-.0007],[-.034,-.08,.011,-.0026]];
+          const taper=[[.23,1.045],[.49,.99],[.735,.94],[.884,.87],[.965,.57]];
+          for(let f=0;f<4;f++){
+            const i=f*3,half=(edges[f]-edges[f+1])*.5,z0=edges[f]-half;
+            let prev=palm.slice(i,i+4).concat(palm.slice(22-i,26-i));
+            const [y0,y1,bend,fan]=fingers[f];
+            for(const [t,r] of taper){
+              const ring=[],w=half*r,curl=s*(.009+.0026*sin(t*PI)-bend*t*t);
+              const y=lerp(y0,y1,t),z=z0+fan*t;
+              for(let j=0;j<8;j++){
+                const angle=TAU*(j+.5)/8,side=cos(angle);
+                const x=sin(angle)*w*(1.24-.2*t);
+                const shade=(.46-.29*t)*abs(side)+.16*t+(x*s<0?.07:0);
+                ring.push(vertex(x+curl,y-s*x*.23*t,z+side*w,shade));
+              }
+              join(prev,ring);prev=ring;
+            }
+            cap(prev,vertex(s*(.009-bend),y1,z0+fan,.24));
+          }
+          // Fan the thumb out from the heel and turn it in at the tip.
+          for(const [y,z,x,w,d,tilt] of [[-.016,.045,.0005,.0135,.012,1.12],
+            [-.027,.052,.0025,.0122,.0115,.67],[-.036,.054,.004,.011,.0107,.24],
+            [-.044,.054,.005,.01,.009,-.09],[-.049,.053,.006,.006,.0055,-.18]]){
+            const ring=[],dy=d*sin(tilt),dz=d*cos(tilt);
+            for(let j=0;j<8;j++){
+              const angle=TAU*j/8,side=cos(angle);
+              ring.push(vertex(w*sin(angle)-s*x,y+dy*side,z+dz*side,.23-.2*side));
+            }
+            join(thumb,ring);thumb=ring;
+          }
+          cap(thumb,vertex(-s*.006,-.051,.052,.18));
         }else{
           loft(a.palm,skin,[[-.075,.014,.026,.006,-s*.004],[-.057,.021,.036,.004,-s*.002],[-.038,.025,.041,.004],
             [-.012,.027,.043,.005],[.017,.029,.039],[.037,.018,.019]],5);
