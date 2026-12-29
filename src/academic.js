@@ -1429,11 +1429,27 @@ function academicBuilding(B,info,bb) {
   Array.from('海宇楼').forEach((ch,i)=>marker.sign(0,1.958-i*.421,.122,.365,.374,ch,'#fffcf6'));
   planting(south,-42.293,6.837,3.341);planting(south,24.661,42.815,3.39);
   for(const [x,w] of [[-18.494,50.116],[33.54,17.982]])lot(south,x,10.628,w,11.944,'asphalt');
-  // West end of the teaching block, seen from the crown of Ligong Road.
+  // C127164-002, from the turn on Ligong Road. The pair of dark
+  // balconies and the narrow glazed stairwell identify the west entrance.
+  function hopper(f,x,top,z,w,h){
+    const a=f.frame(x,z,0,top),l=-w/2,r=w/2,d=.309;
+    a.face([[l,-h,d],[r,-h,d],[r,0,0],[l,0,0]],'#465e6b','glass');
+    a.box(0,-h,d,w+.044,.058,.093,iron,0,'metal');
+    a.box(0,.012,.011,w+.044,.049,.081,dark,0,'metal');
+    for(const u of [l,r]){
+      a.beam([u,0,0],[u,-h,d],.052,.062,iron);
+      a.face([[u,0,0],[u,-h,d],[u,-h,0]],'#29383f','metal');
+      a.beam([u,-h+.296,0],[u,-h+.084,d-.017],.023,.023,cap);
+    }
+  }
   const side=western.frame(5.034,0);
   ribbon(western,-8.112,9.871,.277,5.693,19.405,4,true);
   for(let i=1;i<11;i++)western.box(-8.112,i*1.779,.348,5.731,.077,.125,iron,0,'metal');
   ribbon(side,0,4.057,.318,8.121,7.449,5,true);
+  for(const [j,k] of [[0,3],[1,6],[1,8],[3,8]])
+    hopper(western,-8.112+(j-1.5)*5.693/4,k*1.779-.038,.393,1.312,1.196);
+  for(const j of [-1,1])hopper(side,j*1.624,5.241,.396,1.485,.892);
+  for(const j of [-2,0,2])hopper(south,corner+j*9.817/6,4.671,.333,1.48,.982);
   side.block(0,.318,8.234,.079);
   gate(side,5.323,3.19,4,.521);canopy(side,6.781,2.267,3.402);
   levels(side,5.486,1.744,-.381,2);
@@ -1443,14 +1459,78 @@ function academicBuilding(B,info,bb) {
   for(let i=0;i<2;i++){
     const y=8.142+i*3.88;
     ribbon(western,.727,y+1.23,.223,1.37,2.516,1);
-    western.box(.471,y,1.093,3.089,.249,2.234,iron,0,'metal');
-    western.box(.471,y+.519,2.185,3.123,1.031,.128,'#607076',0,'metal');
-    for(const s of sides)for(let j=0;j<=2;j++)western.box(.471+s*1.491,y+.338+j*.323,1.238,.059,.063,1.877,iron,0,'metal');
+    const deck=western.frame(.471,0,0,y);
+    deck.box(0,0,1.093,3.089,.249,2.234,iron,0,'metal');
+    deck.box(0,.573,2.185,3.123,1.269,.163,'#566168',0,'metal');
+    deck.box(0,1.225,2.185,3.137,.047,.206,cap,0,'metal');
+    for(let j=1;j<6;j++)deck.box((j-3)*.512,.573,2.271,.015,1.246,.021,'#343e45',0,'metal');
+    for(let j=0;j<2;j++)deck.box(0,.36+j*.411,2.271,3.093,.015,.021,iron,0,'metal');
+    for(const s of sides){
+      deck.box(1.298*s,-.212,1.069,.127,.188,2.157,iron,0,'metal');
+      deck.box(1.485*s,.296,1.074,.142,.357,2.123,iron,0,'metal');
+      for(let j=0;j<=2;j++){
+        deck.box(1.481*s,.457+j*.347,1.134,.054,.052,2.163,j===2?cap:iron,0,'metal');
+        deck.box(1.481*s,.789,.217+j*.839,.044,.776,.051,iron,0,'metal');
+      }
+    }
+    condenser(deck,-.741,.606,.545,white);
+    deck.box(-.741,.163,.482,1.092,.101,.681,iron,0,'metal');
   }
-  for(let i=0;i<4;i++)condenser(western,-1.158,.453+i*.807,.456,white);
+  // Keep the lower compressor rack and its return pipes out of the
+  // walking envelope. The open space on the right leads to the 602 door.
+  const rack=western.frame(-1.622,0);
+  for(const [x,y] of [[.49,1.048],[.49,1.882],[.49,2.714],[-.62,.926],[-.62,2.138]])
+    condenser(rack,x,y,.456,white);
+  for(const x of [-1.077,-.036,.925]){
+    rack.box(x,1.67,.158,.063,3.216,.337,'#666d70',0,'metal');
+    for(let j=0;j<3;j++)rack.box(x,.619+.893*j,.368,.052,.064,.694,iron,0,'metal');
+  }
+  rack.block(-.061,.357,2.182,.726);
+  for(let i=0;i<2;i++){
+    const x=-.311+.102*i;
+    western.rod([x,.036,.147],[x,7.81,.147],.039,cap,6);
+    western.rod([x,7.81,.147],[x+.662,8.432,.147],.039,cap,6);
+  }
+  // Tapered blue and white pylon on the approach. Reuse the existing
+  // building name on both faces, with no timetable or event text.
+  const id=western.frame(-3.494,1.332,0,western.g(-3.494,1.332));
+  id.box(0,.083,0,1.368,.219,.676,'#929799',0,'granite');
+  id.block(0,0,1.369,.68);
+  const points=[[.028,.184],[.631,2.527],[.447,2.701],[-.562,2.719],[-.561,.184]];
+  for(const s of sides){
+    const p=points.map(([x,y])=>[x,y,s*.129]);
+    id.face(s===1?p:p.reverse(),white,'metal');
+    const q=id.frame(0,0,s===1?0:PI);
+    q.box(-.245*s,1.415,.178,.596,2.398,.09,'#1d528d',0,'metal');
+    for(const [i,ch] of Array.from('海宇楼').entries())
+      q.sign(-.245*s,2.076-i*.612,.239,.428,.463,ch,'#fcfefa');
+  }
+  for(let i=0;i<points.length;i++){
+    const [x,y]=points[i],[u,v]=points[(i+1)%points.length];
+    id.face([[x,y,.129],[x,y,-.129],[u,v,-.129],[u,v,.129]],'#c4cdd2','metal');
+  }
   for(let i=0;i<=2;i++)western.box(0,15.897+i*3.479,.529,depth+1.109,1.77,1.288,ivory);
   for(let j=0;j<2;j++)ribbon(western,0,17.577+j*3.385,.302,depth-.71,1.646,14);
+  // The top galleries have a pale rail in front of the dark glazing.
+  for(const y of [16.784,20.263]){
+    western.box(0,y+.473,.963,21.363,.051,.054,cap,0,'metal');
+    for(let k=-8;k<=8;k++)western.box(1.3*k,y+.225,.963,.054,.495,.051,cap,0,'metal');
+  }
   fill(western,depth*.5-.972,.555,1.94,roof+1,-1,ivory,1.171);
+  // Carry one grid of ivory facing tiles around the corner pier.
+  const pier=western.frame(depth*.5-.972,0);
+  const strips=48,unit=(roof+.12)/strips;
+  for(let j=0;j<strips;j++){
+    const low=unit*j-.12,high=low+unit;
+    const tile=(x,z,u,v)=>polygonFace([[x,low,z],[u,low,v],[u,high,v],[x,high,z]].map(k=>pier.wp(k)),
+      ivory,'ashlar',[[0,0],[1,0],[1,1],[0,1]]);
+    for(let k=-2;k<2;k++)tile(.49*k,1.157,.49*(k+1),1.157);
+    for(let k=0;k<2;k++){
+      const u=k*.5785,v=u+.5785;
+      tile(.98,v,.98,u);
+      tile(-.98,u,-.98,v);
+    }
+  }
   western.block(depth*.5-.972,.555,1.94,1.171);
   fill(western,-depth*.5+.488,.559,.973,roof+1,-1,ivory,1.201);
   western.block(-depth*.5+.488,.559,.973,1.201);

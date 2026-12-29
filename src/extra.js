@@ -1907,7 +1907,171 @@ function* assembleExtra(B){
   function maths(){
     const p=find(1381605744).p, base=floorAt(p,5,.59),f=side(p,5,base).f;
     const grey='#56616c',metal='#495763',frame='#3f484f',beige='#ded7c9',white='#ede8d9',bisque='#d4c9bb';
-    const rng=(()=>{let q=83197;return ()=>((q=Math.imul(q,1664525)+1013904223>>>0)/4294967296)})();
+    // N131125-020. Runners follow the dark ventilation strips, branch
+    // along the spandrels and turn down over a few corners of the glazing.
+    // Batch wood, foliage and close leaves in that order for one draw.
+    function ivy(a,w,pitch,bays){
+      if(typeof solidMat==='undefined')return;
+      const r=randomSeed(83197),patch=new CampusFaces(0),sprays=[];
+      const dx=w/bays,left=-w/2;
+      const green=['#334d28','#496832','#5f7333','#425b2d','#617b40','#657f34','#3b582f'];
+      const autumn=['#7a2629','#a8312c','#bb4c2e','#91502a','#a07131','#757032','#515128'];
+      const spring=['#4a682d','#598141','#749346','#557534','#849845','#83a454','#567438'];
+      const clampX=x=>Math.min(w/2-.044,Math.max(left+.044,x));
+      function branch(from,to,thickness){
+        const [x,y,z]=from,[u,v,h]=to;
+        const q=thickness/Math.max(.001,Math.hypot(u-x,v-y)),s=(v-y)*q,t=(x-u)*q;
+        a.face([[x+s,y+t,z],[u+s,v+t,h],[u-s,v-t,h],[x-s,y-t,z]],'#634537','bark',patch);
+      }
+      function runner(points,width,ratio){
+        for(let i=1;i<points.length;i++){
+          const from=points[i-1],to=points[i];
+          branch(from,to,.018-.009*i/points.length);
+          const [x,y,z]=to;
+          // Leave a fine, forked tendril at the edge of each spray.
+          if(i%3===1){
+            const angle=r()*2*PI,tip=[clampX(x+.532*Math.cos(angle)),y+.534*Math.sin(angle),z+.017];
+            branch(to,tip,.009);
+            branch(tip,[clampX(tip[0]+r()*.53-.265),tip[1]-.237,z+.036],.006);
+          }
+          const u=(x-left)/dx,v=y/pitch;
+          // Red below the exposed south windows, amber at the top and
+          // a bank of olive leaves over the lower north windows.
+          const stain=Math.sin(.83*u+.78*v)+Math.cos(.34*u-1.15*v);
+          const shade=Math.max(0,Math.min(6,Math.floor((u-3.71)*.49+.6*stain+r()*1.9)));
+          const scale=(.66+.52*r())*width;
+          sprays.push([x,y,z,scale,scale*ratio,shade]);
+        }
+      }
+      for(let j=1;j<bays;j++){
+        const y0=j<4?1.88:j<8?1.05:.28;
+        const y1=[0,2.24,2.36,2.64,2.46,3.04,3.64,3.44,5.83,5.896,5.807,5.946,5.951,5.867,5.802,5.932][j];
+        const points=[],count=Math.max(1,Math.ceil((y1-y0)*pitch/.542));
+        for(let i=0;i<=count;i++){
+          const y=(y0+(y1-y0)*i/count)*pitch;
+          const x=left+j*dx+.065+.157*Math.sin(y*1.56+j)+.158*(r()-.5);
+          points.push([x,y,.424+.045*r()]);
+        }
+        if(j>=4){
+          const x=left+j*dx+.064;
+          let from=[x,a.g(x,.168),.142];
+          for(let k=1;k<=6;k++){
+            const to=k===6?points[0]:[x+.108*Math.sin(k*1.776+j),points[0][1]*k/6,.136+.037*k];
+            branch(from,to,.024);from=to;
+          }
+        }
+        runner(points,j<4?.21:j<8?.486:.69,1.14);
+      }
+      for(let k=1;k<=5;k++){
+        const first=[0,1.48,.14,4.31,7.41,4.56][k],last=bays-.107;
+        const count=Math.ceil((last-first)*dx/.617),points=[];
+        for(let i=0;i<=count;i++){
+          const x=left+(first+(last-first)*i/count)*dx;
+          const y=k*pitch+.533+.185*Math.sin(.89*x+k)+.196*(r()-.5);
+          points.push([x,y,.493+.042*r()]);
+        }
+        runner(points,k===2?.616:.514,.818);
+      }
+      const bare=patch.indexCount,start=patch.count;
+      // A thin, uneven bed hidden by the outer leaves. Only span the
+      // middle of each spray so that it breaks up against the wall.
+      for(const [x,y,z,s,t,id] of sprays){
+        const center=[x,y,z+.084+r()*.073],edge=[];
+        for(let i=0;i<7;i++){
+          const angle=i*2*PI/7,q=.39+.354*r();
+          edge.push([clampX(x+Math.cos(angle)*s*q),y+Math.sin(angle)*t*q,z+.013+r()*.04]);
+        }
+        for(let i=0;i<7;i++)a.face([center,edge[i],edge[(i+1)%7]],green[id],'evergreen',patch);
+      }
+      const middle=patch.indexCount;
+      // Fold the two halves of the leaf around its raised central vein.
+      for(const [x,y,z,s,t,id] of sprays){
+        for(let i=0;i<4;i++){
+          const angle=(i+r())*PI*.5,q=.32+.71*r(),size=.108+r()*.097;
+          const u=clampX(x+Math.cos(angle)*s*q),v=y+Math.sin(angle)*t*q;
+          const dz=z+.118+.104*(1-q)+r()*.062,tilt=(r()-.5)*1.57;
+          const point=(a,b,d)=>[u+size*(a*Math.cos(tilt)+b*Math.sin(tilt)),
+            v+size*(a*Math.sin(tilt)-b*Math.cos(tilt)),dz+d*size];
+          const col=green[Math.max(0,Math.min(6,id+(i%3-1)))];
+          for(const side of S){
+            const pts=[point(0,0,.14),point(0,1,.283),point(.681*side,.447,.079),
+              point(.371*side,-.068,.023)];
+            a.face(side>0?pts:pts.reverse(),col,'evergreen',patch);
+          }
+        }
+      }
+      // Borrow the campus leaf atlas for the fine fringe. Each pair of
+      // sprays emerges from the wall in a different direction. Their
+      // roots stay fixed while the tips move in the same breeze as the trees.
+      const cards=sprays.length*2,leaf=new THREE.BufferGeometry();
+      const pos=new Float32Array(cards*12),uv=new Uint8Array(cards*8),tint=new Uint8Array(cards*16);
+      const indices=new Uint16Array(cards*6);
+      // The evergreen colour mode preserves the chosen red and
+      // olive tints. Use broad leaves and shed them entirely in winter.
+      const code=8*((Math.round(a.a*12/PI)+24)%24)+1;
+      const colorsBySpray=Uint8Array.from(sprays,v=>v[5]);
+      for(let i=0;i<cards;i++){
+        const [x,y,z,s,t,id]=sprays[i%sprays.length],turn=i<sprays.length?-1:1;
+        const angle=turn*(.37+.96*r()),u=Math.sin(angle),v=Math.cos(angle);
+        const wide=s*(.731+.382*r()),long=t*(1.17+.54*r());
+        for(let k=0;k<4;k++){
+          const j=4*i+k,side=(k===1||k===2)?1:-1;
+          const across=side*wide,along=(k>1?.908:-.237)*long;
+          const p=[clampX(x+v*across+u*along),y+u*across-v*along,
+            z+(k>1?.202:.082)+.047*side*turn];
+          pos.set(a.wp(p),3*j);
+          uv[j*2]=+(side*turn>0);uv[j*2+1]=2+(k>1);
+          tint.set(rgb(green[id]),j*4);
+          tint[j*4+3]=code;
+        }
+        const j=i*4;
+        indices.set([j,j+1,j+2,j,j+2,j+3],6*i);
+      }
+      leaf.setIndex(new THREE.BufferAttribute(indices,1));
+      leaf.setAttribute('position',new THREE.BufferAttribute(pos,3));
+      leaf.setAttribute('uv',new THREE.BufferAttribute(uv,2));
+      leaf.setAttribute('shade',new THREE.BufferAttribute(tint,4,true));
+      leaf.computeBoundingSphere();
+      const tips=new THREE.Mesh(leaf,solidMat);
+      tips.layers.enable(3);tips.visible=false;tips.name='数学科学学院 · 藤梢';
+      B.add(tips);
+      const g=patch.geometry(),mesh=new THREE.Mesh(g,solidMat);
+      const finish=g.attributes.finish,colors=finish.array,index=new Uint8Array(finish.count-start);
+      const ids=new Map(green.map((c,i)=>[parseInt(c.slice(1),16),i]));
+      for(let i=start;i<finish.count;i++){
+        const j=i*4;
+        index[i-start]=ids.get(colors[j]*65536+colors[j+1]*256+colors[j+2]);
+      }
+      const palettes=[spring,green,autumn].map(p=>p.map(rgb));
+      g.computeBoundingSphere();
+      mesh.name='数学科学学院 · 东墙爬山虎';
+      mesh.visible=false;
+      B.add(mesh);
+      let coat=1;
+      B.tick((time,dt,ctx)=>{
+        const x=ctx.x-a.x,z=ctx.z-a.z,along=Math.max(0,Math.abs(x*a.c-z*a.s)-w*.5);
+        const away=x*a.s+z*a.c,d2=along*along+away*away;
+        mesh.visible=!ctx.indoor&&away>-.32&&d2<150*150;
+        const season=ctx.season,detail=typeof quality==='undefined'||quality>0;
+        tips.visible=!!(mesh.visible&&season!==3&&d2<104*104&&typeof canopyMaterial!=='undefined'&&canopyMaterial);
+        if(!mesh.visible)return;
+        if(tips.visible){
+          tips.material=canopyMaterial;
+          leaf.setDrawRange(0,detail&&d2<59*59?cards*6:cards*3);
+        }
+        if(season!==3&&season!==coat){
+          const palette=palettes[season];
+          for(let j=0;j<index.length;j++)colors.set(palette[index[j]],(j+start)*4);
+          for(let i=0;i<cards;i++){
+            const c=palette[colorsBySpray[i%colorsBySpray.length]];
+            for(let k=0;k<4;k++)tint.set(c,i*16+k*4);
+          }
+          leaf.attributes.shade.needsUpdate=true;
+          finish.needsUpdate=true;coat=season;
+        }
+        g.setDrawRange(0,season===3?bare:detail&&d2<54*54?g.index.count:middle);
+      });
+    }
     const roof=shell(p,base,6,3.65,true,(a,w,i,h,n,pitch)=>{
       const south=i===5, east=i===6;
       if(!south&&!east){
@@ -1933,38 +2097,42 @@ function* assembleExtra(B){
           if(k===0&&south&&j===4) continue;
           face(b,0,y,.089,wt+.17,ht+.17,frame,'metal');
           face(b,0,y,.126,wt,ht,glass,'glass');
-          face(b,.17,y,.158,.067,ht,frame,'metal');
-          face(b,0,y+.45,.171,wt,.087,frame,'metal');
+          // A wider fixed pane, narrow casement and high transom
+          // alternate with the graphite louvres on the ivy wall.
+          if(east&&k){
+            const lite=y+.572;
+            b.box(.337,y-.208,.17,.073,1.578,.086,frame,0,'metal');
+            b.box(0,lite,.173,wt,.07,.092,frame,0,'metal');
+            for(const s of S)b.box(s*(wt+.06)/2,y,.175,.092,ht+.11,.203,'#564d48',0,'metal');
+            b.box(.357,y-.117,.223,.039,.177,.052,'#b8b0a5',0,'metal');
+          }else{
+            face(b,.17,y,.158,.067,ht,frame,'metal');
+            face(b,0,y+.45,.171,wt,.087,frame,'metal');
+          }
           if(k>0){
             const finX=-(dx*.5-.05),finWidth=ledge?.93:.66;
             b.box(finX,(k+.5)*pitch,.16,finWidth,pitch-.03,ledge?.67:.41,grey,0,'metal');
-            if(!ledge&&k%2===0)for(let r=0;r<5;r++)
+            if(east){
+              const low=k*pitch+.068,slot=finWidth-.076;
+              face(b,finX,low+1.745,.378,slot,3.515,'#3f4243','metal');
+              if(j<=8)for(let r=0;r<24;r++)
+                face(b,finX,low+.138+r*.143,.391,slot,.055,'#696967','metal');
+            }else if(!ledge&&k%2===0)for(let r=0;r<5;r++)
               face(b,finX,(k+.5)*pitch+.26*(r-2),.388,finWidth-.12,.036,'#394a52','metal');
             b.box(0,y-ht*.5-.09,.144,wt+.21,.11,.344,metal,0,'metal');
             if(south && j%3===0 && k>1 && k<5)
               face(b,-.527,y,.17,.509,ht-.15,'#7f8281');
           }
         }
-        if(east&&j>=2){
-          // Cable-like stems and leaf clusters occupy the masonry, leaving
-          // the openings visible. Density increases towards the north end.
-          for(let k=1;k<=5;k++) {
-            const y=k*pitch+.5,u=j*.98-8.47;
-            if(u+Math.sin(k*1.48+j*.51)*1.76+k*.71<-.73)continue;
-            const green=['#3b622f','#436c36','#426130','#506a2e','#597c33'];
-            for(let l=0;l<4;l++) {
-              const y1=y-.18+l*1.06, x1=-dx*.49+(rng()-.5)*.39;
-              if(y1>h-.26)continue;
-              b.oval(x1,y1,.537,.64+rng()*.31,.6+rng()*.38,.21+rng()*.21,green[Math.floor(rng()*green.length)],'leaf',7);
-              if(l<3)b.oval(-.9+.95*l,y-.11+rng()*.31,.39,.91,.55+rng()*.36,.29,green[Math.floor(rng()*green.length)],'leaf',7);
-            }
-            if(j>10&&k%2===0){
-              b.box(.76,y+.31,.457,.84,.51,.41,'#dbd6c6',0,'metal');
-              face(b,.76,y+.34,.69,.59,.35,grey,'metal');
-            }
-          }
+        if(east&&j>10&&j%2===1)for(let k=1;k<=5;k++){
+          const y=k*pitch+.827;
+          b.box(.732,y,.527,.809,.598,.38,'#dbdad1',0,'metal');
+          b.box(.692,y-.31,.523,.964,.062,.486,'#9c9e95',0,'metal');
+          b.face(Array.from({length:12},(_,i)=>[.633+.229*Math.cos(i*PI/6),y+.228*Math.sin(i*PI/6),.726]),'#6f746f','metal');
+          face(b,.98,y,.726,.128,.365,'#c4c3bb','metal');
         }
       }
+      if(east)ivy(a,w,pitch,bays);
       a.box(0,h-.16,.14,w+.15,.33,.34,white);
       for(const s of S) {
         a.rod([s*(w*.5-.11),0,.34],[s*(w*.5-.11),h-.05,.34],.063,grey);

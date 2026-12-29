@@ -701,37 +701,46 @@ function buildQuadrangle(B) {
       stairs(end,6.172,4.61,t>0?10:20,4);
     }
     const stone=f.frame(35.787,12.081,0,f.g(35.787,12.081));
-    stone.box(0,.106,0,12.998,.592,1.541,'#4f5255',0,'granite');
-    stone.box(0,.427,0,13.085,.092,1.618,'#777979',0,'granite');
-    stone.box(0,1.219,0,12.581,1.564,1.054,'#f0eee5',0,'granite');
+    stone.box(0,.106,0,12.998,.592,1.541,'#c3c1b8',0,'granite');
+    stone.box(0,.427,0,13.085,.092,1.618,'#d0cfc7',0,'granite');
+    stone.box(0,1.219,0,12.581,1.564,1.054,'#eceae3',0,'granite');
     stone.box(0,2.012,0,12.632,.046,1.119,'#e9e8e0',0,'granite');
-    // A small geometric gear and diamond beside the two lines of lettering.
-    const navy='#203953',ink='#252e35';
-    const cog=(a,r)=>[-5.258+r*cos(a),1.228+r*sin(a),.539];
-    for(let i=0;i<24;i++){
-      const a=TAU*i/24,b=TAU*(i+1)/24,R=i%2?.422:.521;
-      stone.face([cog(a,.34),cog(a,R),cog(b,R),cog(b,.34)],navy,'metal');
+    // N131125-003. The two marks share a baseline with a single bilingual
+    // inscription. Keep the seal legible from the street on the east.
+    const navy='#233d56',ink='#203548';
+    stone.sign(-5.274,1.265,.553,.947,.947,'DUT',navy,null,0,'dut');
+    const emblem=stone.frame(-4.192,.533,0,1.363);
+    for(const path of [
+      [[-.341,-.18],[-.294,.198],[.053,.407],[.336,.202],[.002,-.006],[.003,-.341],[.31,-.167]],
+      [[-.188,-.244],[-.139,.111],[.186,.31]],
+      [[.009,-.186],[.303,-.013]]
+    ]){
+      for(let i=1;i<path.length;i++){
+        const [x0,y0]=path[i-1],[x1,y1]=path[i];
+        const dx=x1-x0,dy=y1-y0,q=.021/Math.hypot(dx,dy);
+        emblem.beam([x0-dx*q,y0-dy*q,.021],[x1+dx*q,y1+dy*q,.021],.053,.044,navy);
+      }
     }
-    stone.face([0,1,2,3].map(i=>cog(i*half,.291)),ink,'metal');
-    stone.sign(-2.579,1.382,.558,3.662,.76,'大连理工大学',ink,null,0,'brush');
-    stone.sign(-2.579,.878,.558,3.875,.242,'Dalian University of Technology',navy);
-    stone.sign(2.657,1.379,.558,5.759,.747,'机械工程学院',ink);
-    stone.sign(2.657,.869,.558,6.173,.267,'SCHOOL OF MECHANICAL ENGINEERING',navy);
-    stone.block(0,0,12.872,1.458);
-    const petals=['#e5b138','#f8d34a','#ab5e77','#87609d'];
-    for(let i=-26;i<=26;i++){
-      const x=i*.245,z=.94+.154*verge();
-      if(Math.abs(x-4*Math.round(x/4))<.242)continue;
-      const y=stone.g(x,z),h=.196+.103*verge();
-      courtClump(stone,x,y+.112,z,.277,h,.229,'#586438','leaf','shrub');
-      courtClump(stone,x,y+h+.103,z,.227,.106,.174,petals[Math.floor(i/4+8)%4],'summerBloom','bloom');
-    }
-    for(let x of [-4,0,4]){
-      const y=stone.g(x,.973);
-      stone.box(x,y+.078,.973,.223,.241,.201,granite);
-      stone.box(x,y+.22,.973,.32,.142,.264,iron,0,'metal');
-      stone.box(x,y+.293,.973,.252,.022,.184,'#ffdfae',0,'lit');
-      stone.light(x,y+.348,.977,.566,warm);
+    stone.sign(-4.186,.825,.558,.603,.194,'DUT',navy,null,0,'serif');
+    const legend=(x,w,text,style='sans')=>{
+      stone.sign(x+.012,1.381,.538,w,.716,text,'#747a7e',null,0,style);
+      stone.sign(x,1.401,.565,w,.716,text,ink,null,0,style);
+    };
+    legend(-1.587,3.471,'大连理工大学','brush');
+    legend(2.396,4.187,'机械工程学院');
+    stone.sign(-.054,.859,.558,6.575,.269,'SCHOOL OF MECHANICAL ENGINEERING',navy);
+    stone.box(3.519,.874,.546,.013,.319,.034,navy,0,'metal');
+    stone.sign(4.097,.876,.558,.875,.358,'DUT',navy,null,0,'serif');
+    stone.block(0,0,13.085,1.618);
+    // Leave the sight line across the lawn open below the lettering.
+    for(let x of [-5.796,-2.101,1.873,5.645]){
+      const y=stone.g(x,.947);
+      stone.box(x,y+.041,.939,.253,.085,.152,granite);
+      stone.beam([x-.136,y+.065,.921],[x-.136,y+.209,.984],.031,.032,iron);
+      stone.beam([x+.136,y+.065,.921],[x+.136,y+.209,.984],.031,.032,iron);
+      stone.box(x,y+.166,.951,.231,.139,.086,iron,0,'metal');
+      stone.box(x,y+.211,.919,.206,.027,.081,'#ffedc6',0,'lit');
+      stone.light(x,y+.267,.976,.491,warm);
     }
     courtSnow(B,'知方楼台阶',121218,(bank,rnd)=>{
       stairSnow(f.frame(0,6.235),26.72,7.192,16,10,bank,rnd);
