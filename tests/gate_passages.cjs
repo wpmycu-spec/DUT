@@ -22,7 +22,7 @@ const east=B.frame(435.5,148.47,1.595),north=B.frame(243.365,-831.855,Math.PI+.0
 function local(f,x,z){return [(x-f.x)*f.c-(z-f.z)*f.s,(x-f.x)*f.s+(z-f.z)*f.c]}
 const readers=[],shrubs=[],paint=[],box=Builder.prototype.box,face=Builder.prototype.face;
 const signs=new Map(),cyl=Builder.prototype.cyl,beam=Builder.prototype.beam;
-const joints=[];
+const joints=[],shoes=[],panels=[],folded=[],strips=[];
 Builder.prototype.cyl=function(x,y,z,r0,r1,h){
   if(h===2.86||h===4.36){
     const [u,v]=this.pt(x,z);
@@ -43,12 +43,28 @@ Builder.prototype.box=function(x,y,z,w,h,d,c,a,m){
   const [u,v]=this.pt(x,z);
   if(signs.has(this)&&[.78,.72].includes(h))signs.get(this).edge=d/2;
   if(w===.198&&h===1.143&&d===1.416)readers.push([u,v]);
+  if(w===.228&&h===.134&&d===1.458){
+    const f=this.frame(x,z,a);
+    for(const x of [-w/2,w/2])for(const z of [-d/2,d/2]){
+      assert(f.g(x,z)>y-h/2&&f.g(x,z)<y+h/2,'北门闸机底座悬空或埋入地面');
+    }
+    readers.push([u,v]);shoes.push(f);
+  }
+  if(h===.387&&w===.221&&Math.hypot(u-north.x,v-north.z)<16)
+    panels.push({f:this.frame(x,z,a),front:d/2,back:-d/2,skins:[]});
   if(m==='leaf'&&Math.hypot(u-east.x,v-east.z)<22)
     shrubs.push({f:this.frame(x,z,a),w,d});
   return box.apply(this,arguments);
 };
 Builder.prototype.face=function(points,c,m){
   if(m==='flat'&&(c==='#eeeae0'||c==='#e5b353'))paint.push(points.map(p=>this.wp(p)));
+  if(c==='#51627e'&&panels.length){
+    const screen=panels.at(-1);
+    const [x,,z]=this.wp(points[0]);
+    screen.skins.push(local(screen.f,x,z)[1]);
+  }
+  if(c==='#9daeb2'&&m==='metal')folded.push(points.map(([x,,z])=>this.pt(x,z)));
+  if(c==='#58ef9a'&&m==='lit')strips.push(points.map(([x,,z])=>this.pt(x,z)));
   if(c==='#155b9e')for(const [f,s] of signs){
     if(f.x===this.x&&f.z===this.z){
       const [u,,v]=this.wp(points[0]);
@@ -78,6 +94,29 @@ for(const id of ['east','north','newnorth']){
 }
 assert.equal(readers.length,10);
 for(const p of readers)assert(!B.free(...p,.01),'闸机机身缺少碰撞 '+p);
+// The two screen skins face opposite directions. Each shoe carries two
+// green strips and only the ten inner sides carry a folded swing leaf.
+assert.equal(shoes.length,6);assert.equal(panels.length,shoes.length);
+assert.equal(strips.length,12);assert.equal(folded.length,10);
+for(const {front,back,skins} of panels){
+  assert.equal(skins.length,2);
+  const [a,b]=skins.sort((u,v)=>u-v);
+  assert(a<back&&a>back-.006&&b>front&&b<front+.006,'闸机屏幕嵌入机壳或离开背板');
+}
+for(const f of shoes){
+  for(const s of [-1,1]){
+    assert(!f.free(s*.111,s*.725,.001),'闸机石座边缘可穿入');
+    assert(f.free(s*.121,0,.001),'闸机石座两侧出现隐墙');
+  }
+}
+for(const p of [...strips,...folded].flat()){
+  assert(shoes.some(f=>{
+    const [x,z]=local(f,...p);
+    return Math.abs(x)<.114&&Math.abs(z)<.729;
+  }),'北门收起的玻璃翼或指示灯侵入闸道');
+}
+assert(!north.free(-5.204,-1.649,.01),'北门车行识别机可穿入');
+assert(!north.free(-14.19,-5.6,.01),'北门不锈钢护栏可穿入');
 assert(!xiuqi.free(0,-.75)&&!xiuqi.free(0,2.175),'岗亭或前花池缺少碰撞');
 const seat=api.benchSpots.find(p=>Math.hypot(p.x-east.x,p.z-east.z)<12);
 assert(seat&&!B.free(seat.x,seat.z,.01),'东门的长椅及其碰撞必须保留');

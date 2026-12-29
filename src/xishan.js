@@ -2355,30 +2355,31 @@ function buildXishan(B) {
       f.box(k * s, .114, 0, .136, .016, s * 2 - .13, capC);
     }
   }
-  function gateWhiteFence(b, x0, z0, x1, z1, h = .88) {
+  function gateFence(b, x0, z0, x1, z1, h = .88, stainless = false) {
     const dx = x1 - x0, dz = z1 - z0, len = Math.hypot(dx, dz);
     if (len < .4) return;
     const yaw = -Math.atan2(dz, dx);
     const spans = Math.max(1, Math.ceil(len / 2.2));
     const f = b.frame((x0 + x1) * .5, (z0 + z1) * .5, yaw);
     f.block(0, 0, len, .14);
+    const post=stainless?'#aeb3b2':'#f2f0e8';
     gateDetail(1, () => {
       for (let i = 0; i <= spans; i++) {
         const u = (i / spans - .5) * len, y0 = f.g(u, 0);
         f.box(u, y0 + .045, 0, .14, .09, .18, '#535e63', 0, 'metal');
-        f.box(u, y0 + h * .5, 0, .062, h, .062, '#f2f0e8', 0, 'metal');
-        f.box(u, y0 + h * .78, 0, .074, .095, .074, '#1b5f9e', 0, 'metal');
-        f.box(u, y0 + h + .022, 0, .086, .05, .086, '#f6f4ec', 0, 'metal');
+        f.box(u, y0 + h * .5, 0, .062, h, .062, post, 0, 'metal');
+        if(!stainless)f.box(u, y0 + h * .78, 0, .074, .095, .074, '#1b5f9e', 0, 'metal');
+        f.box(u, y0 + h + .022, 0, .086, .05, .086, stainless?'#cfd4d0':'#f6f4ec', 0, 'metal');
         if (i < spans) {
           const v = ((i + 1) / spans - .5) * len, y1 = f.g(v, 0);
           for (const ry of [.19, h - .06]) {
-            f.beam([u, y0 + ry, 0], [v, y1 + ry, 0], .042, .052, ry < .25 ? '#2c6da3' : '#f2f0e8', 'metal');
+            f.beam([u, y0 + ry, 0], [v, y1 + ry, 0], .042, .052, ry < .25&&!stainless?'#2c6da3':post, 'metal');
           }
           gateDetail(2, () => {
-            const div = Math.max(4, Math.round((v - u) / .24));
+            const div = Math.max(4, Math.round((v - u) / (stainless?.16:.24)));
             for (let k = 1; k < div; k++) {
               const px = u + (v - u) * k / div, py = f.g(px, 0);
-              f.box(px, py + .19 + (h - .25) * .5, 0, .022, h - .25, .026, '#ebe9e1', 0, 'metal');
+              f.box(px, py + .19 + (h - .25) * .5, 0, .022, h - .25, .026, stainless?post:'#ebe9e1', 0, 'metal');
             }
           });
         }
@@ -3653,6 +3654,79 @@ function buildXishan(B) {
       f.block(x,0,.206,1.414);
     }
   }
+  // 2025 校方北门改造图 4. Six stainless frames surround five lanes.
+  // Model swinging leaves in the open position, folded along the frame.
+  // The lane centres, cabinet length and clearance are gameplay dimensions.
+  function northReaders(b) {
+    const steel='#bcb9b1',chrome='#d8d6cb',rubber='#303237';
+    for(let k=0;k<6;k++){
+      const p=groundFrame(b,-10.52+(k-2.5)*1.197,-4.563,PI);
+      p.block(0,0,.228,1.458);
+      gateDetail(1,()=>{
+        // Seat each plinth separately on the crossfall.
+        p.box(0,.012,0,.228,.134,1.458,'#a8a396',0,'granite');
+        p.box(0,.179,0,.171,.206,1.363,'#726964',0,'metal');
+        p.box(0,1.056,0,.205,.106,1.397,steel,0,'metal');
+        p.box(0,1.127,0,.207,.041,1.409,rubber,0,'metal');
+        p.box(0,1.259,.311,.081,.264,.081,'#606565',0,'metal');
+        p.box(0,1.54,.311,.221,.387,.112,'#22252c',0,'metal');
+        for(const s of [-1,1]){
+          const f=p.frame(0,0,s>0?0:PI);
+          f.box(0,.552,.624,.192,.959,.161,steel,0,'metal');
+          gatePanel(f,0,1.035,.706,.184,.021,'#58ef9a','lit');
+          gatePanel(f,0,1.538,.059+s*.311,.18,.257,'#51627e');
+          gateDetail(2,()=>{
+            gatePanel(f,0,.543,.706,.157,.901,chrome,'metal');
+            gatePanel(f,0,.158,.708,.06,.011,'#5e6464');
+            gatePanel(f,0,.737,.709,.136,.343,'#d3dedb');
+            f.face(Array.from({length:12},(_,i)=>[.064*cos(i*PI/6),.737+.064*sin(i*PI/6),.711]),'#286b95','flat');
+            f.face([[-.034,.742,.713],[.034,.742,.713],[0,.781,.713]],'#f5f5ee','white');
+            gatePanel(f,0,.721,.713,.023,.048,'#f5f5ee','white');
+            const z=.063+s*.311;
+            gatePanel(f,0,1.696,z,.068,.025,'#13171d');
+            gatePanel(f,0,1.696,z+.002,.012,.011,'#6b89a3');
+            gatePanel(f,0,1.445,z,.159,.037,'#89b5cd');
+            for(const t of [-1,1]){
+              gatePanel(f,t*.055,1.553,z,.008,.113,'#acccdd');
+              gatePanel(f,0,1.553+t*.057,z,.118,.008,'#acccdd');
+            }
+            // Shallow card pad on the cap and a folded blade in each lane.
+            f.box(0,1.159,.542,.15,.026,.17,'#344248',0,'flat');
+            f.box(0,1.175,.542,.079,.009,.038,'#a3c2c6',0,'flat');
+            if(s===1?k>0:k<5){
+              const side=f.frame(0,0,PI/2);
+              side.box(-.137,.641,.076,.027,.739,.047,'#646e72',0,'metal');
+              gatePanel(side,0,.627,.095,.274,.626,'#9daeb2','metal');
+              gatePanel(side,0,.627,.097,.228,.617,'#cbd5d3');
+              gatePanel(side,-.057,.627,.099,.009,.617,'#e4ede8');
+            }
+          });
+        }
+      });
+    }
+  }
+  function northScanner(b) {
+    const f=groundFrame(b,-5.204,-1.649,PI);
+    f.block(0,0,.698,.631);
+    gateDetail(1,()=>{
+      f.box(0,.053,0,.698,.242,.631,'#dda921',0,'flat');
+      f.box(0,.966,0,.435,1.584,.353,'#41494c',0,'metal');
+      f.box(0,1.697,.163,.452,.142,.123,'#23292e',0,'metal');
+      f.box(0,1.249,.184,.361,.724,.037,'#152029',0,'metal');
+      gateDetail(2,()=>{
+        for(const a of [0,PI]){
+          const q=f.frame(0,0,a);
+          for(const x of [-.227,0,.227])gatePanel(q,x,.071,.317,.112,.203,'#31312c');
+          for(const x of [-.208,0,.208])gatePanel(q.frame(0,0,PI/2),x,.071,.351,.102,.203,'#31312c');
+        }
+        gatePanel(f,0,1.252,.206,.324,.594,'#10191e');
+        gatePanel(f,0,1.49,.208,.076,.025,'#707d87');
+        gatePanel(f,0,.59,.179,.148,.158,'#23282b');
+        for(let i=-1;i<=1;i++)for(let j=-1;j<=1;j++)
+          gatePanel(f,i*.036,.59+j*.036,.182,.027,.024,'#bcc5bf');
+      });
+    });
+  }
   function raisedPole(b,side) {
     b.block(0,0,.437,.426);
     // Each raised arm pivots inwards over its own lane. The hinge is
@@ -3693,14 +3767,21 @@ function buildXishan(B) {
       const offset=(p,r)=>p.map((v,i)=>i===axis?v+r:i===1?v+(r?-.002:.058):v);
       const l=offset(a,0),r=offset(c,0);
       b.face([offset(a,-.045),l,r,offset(c,-.045)],'#354d66','roof');
-      b.face([l,offset(a,.045),offset(c,.045),r],'#506d88','roof');
+      b.face([l,offset(a,.045),offset(c,.045),r],'#567b99','roof');
+      b.face([offset(a,-.045),l,offset(a,.045)],'#283f55','roof');
     }
     for (const s of [-1,1]){
       b.face([[-x,y,z*s],[x,y,z*s],[rx,y+h,0],[-rx,y+h,0]],blue,'roof');
       b.face([[x*s,y,-z],[x*s,y,z],[rx*s,y+h,0]],blue,'roof');
-      b.box(0,y-.026,s*z,width+.061,.134,.097,'#33495c',0,'metal');
-      b.box(s*x,y-.026,0,.097,.134,depth+.061,'#33495c',0,'metal');
+      b.box(0,y-.022,s*z,width+.061,.084,.097,'#344e6a',0,'metal');
+      b.box(s*x,y-.022,0,.097,.084,depth+.061,'#344e6a',0,'metal');
       gateDetail(1,()=>{
+        // Short, overlapping cross courses on both long slopes.
+        for(let i=1;i<11;i++){
+          const t=i/11,span=x-t*rz,ty=y+t*h,tz=s*z*(1-t);
+          b.face([[-span,ty+.011,tz],[span,ty+.011,tz],
+            [span-.031,ty+.04,tz-s*.028],[-span+.031,ty+.04,tz-s*.028]],'#263f5c','roof');
+        }
         for(let j=-27;j<=27;j++){
           const u=x*j/28,cf=Math.min(1,(x-Math.abs(u))/rz);
           fold([u,y,s*z],[u,y+cf*h,s*z*(1-cf)],0);
@@ -3748,12 +3829,53 @@ function buildXishan(B) {
           bay.box(0,.977,.328,2.106,.042,.058,'#88877e',0,'flat');
           bay.box(0,2.988,.152,2.153,.038,.356,'#c5bbab',0,'granite');
           bay.box(0,2.813,.127,1.819,.034,.246,'#5b5851',0,'flat');
+          if(s<0){
+            // Pale aluminium outer sashes and a half-height screen in
+            // the left bay are visible looking out from Beichen Road.
+            for(const x of [-.88,0,.88])bay.box(x,1.94,.227,.062,1.718,.061,'#e6e0d7',0,'metal');
+            if(u<0)gateDetail(2,()=>{
+              for(const t of [-1,1]){
+                const x=t*.442;
+                bay.box(x,1.623,.242,.848,.047,.048,'#d9d6cb',0,'metal');
+                for(let j=-10;j<11;j++)
+                  gatePanel(bay,x+j*.039,1.354,.249,.012,.499,'#b1b1a7','metal');
+              }
+            });
+          }
         });
       }
       side.box(0,2.745,2.529,.801,.681,.352,'#dbd5c9',0,'metal');
       gateDetail(2,()=>{
-        gatePanel(side,-.032,2.741,2.709,.611,.513,'#515c60');
-        for(let j=0;j<8;j++)side.box(-.032,2.512+j*.065,2.721,.616,.026,.036,'#a8afad',0,'flat');
+        if(s>0){
+          gatePanel(side,-.032,2.741,2.709,.611,.513,'#515c60');
+          for(let j=0;j<8;j++)side.box(-.032,2.512+j*.065,2.721,.616,.026,.036,'#a8afad',0,'flat');
+        }else{
+          const fan=side.frame(-.082,2.709,0,2.747);
+          const spoke=(a,r,z)=>[r*cos(a),r*sin(a),z];
+          const disc=(r,z,c)=>fan.face(Array.from({length:20},(_,j)=>spoke(j*PI/10,r,z)),c,'metal');
+          disc(.291,0,'#949891');disc(.269,.003,'#303738');
+          for(let i=0;i<5;i++){
+            const a=i*PI*.4;
+            fan.face([spoke(a,.037,.006),spoke(a+.23,.237,.006),
+              spoke(a+.858,.201,.006),spoke(a+.81,.041,.006)],'#5c6463','flat');
+          }
+          for(let i=0;i<22;i++){
+            const a=i*PI/11;
+            fan.face([spoke(a,.043,.009),spoke(a,.271,.009),
+              spoke(a+.044,.271,.009),spoke(a+.044,.043,.009)],'#c3c5bc','metal');
+          }
+          disc(.053,.012,'#d6d6c8');
+          gatePanel(side,.29,2.861,2.709,.141,.062,'#7d939e');
+          for(let j=0;j<4;j++)gatePanel(side,.293,2.508+.027*j,2.709,.118,.012,'#b4b0a3');
+          // Conduit and junction box between the counter and the porch.
+          side.box(-2.97,1.048,2.429,.383,.635,.152,'#9c9b95',0,'metal');
+          gatePanel(side,-2.97,1.048,2.508,.328,.579,'#bdbdb4');
+          gatePanel(side,-2.855,1.053,2.511,.037,.096,'#4a5051');
+          side.box(-2.97,2.326,2.376,.031,1.954,.052,'#afa998',0,'metal');
+          side.box(-2.047,3.303,2.376,1.875,.031,.052,'#afa998',0,'metal');
+          side.box(-1.095,3.222,2.397,.133,.189,.143,'#e5e0d6',0,'metal');
+          gatePanel(side,-1.095,3.201,2.472,.096,.081,'#283335');
+        }
         for(const x of [-.261,.261]){
           side.box(x,2.384,2.54,.051,.044,.396,zinc,0,'metal');
           side.beam([x,2.093,2.354],[x,2.371,2.641],.036,.031,zinc);
@@ -3774,10 +3896,11 @@ function buildXishan(B) {
       side.box(0,.594,2.412,6.991,.061,.142,'#a49b8f',0,'granite');
       side.box(0,3.489,2.404,6.918,.203,.112,'#9e735c',0,'soldier');
       side.box(0,3.598,2.431,7.018,.073,.165,jamb,0,'granite');
-      side.box(1.32*s,3.75,2.865,10.413,.137,.104,'#536d83',0,'flat');
+      side.box(1.32*s,3.741,2.865,10.413,.179,.104,'#e0dfd6',0,'flat');
       b.light(3.11,3.219,s*1.717,.63);
-      side.box(-2.941,1.583,2.439,.628,.324,.151,'#264e72',0,'metal');
-      side.sign(-2.94,1.58,2.563,.532,.237,name,ivory);
+      const tag=s>0?-2.941:2.952;
+      side.box(tag,1.845,2.439,.493,.257,.151,'#264e72',0,'metal');
+      side.sign(tag,1.845,2.521,.403,.187,name,ivory);
     }
     blueRoof(b,10.36,5.73,3.897);
     const entry=b.frame(2.214,-.308,PI/2);
@@ -3810,28 +3933,54 @@ function buildXishan(B) {
     for(const s of [-1,1]){
       // Stop the edging short of both cabinets and ramp down at the
       // crossing. Don't carry a kerb across the entrance to the lodge.
-      gateKerb(b,...end(s*5.057),s*5.04,-.722);
+      gateKerb(b,...end(s*5.057),s*5.04,s<0?-2.022:-.722);
       gateKerb(b,s*5.04,-.038,s*5.04,4.441,.211,.124,false,true);
-      gateStripe(b,...end(s*4.74),s*4.738,-1.1,.127);
-      gateStripe(b,s*4.738,-1.1,s*4.738,6.65,.127);
+      if(s>0){
+        gateStripe(b,...end(4.74),4.738,-1.1,.127);
+        gateStripe(b,4.738,-1.1,4.738,6.65,.127);
+      }else{
+        // The edge line sweeps in to clear the striped scanner plinth.
+        // Shared cross-sections keep the bends continuous on the grade.
+        gateStripe(b,...end(-4.74),-4.738,-4.1,.127);
+        const point=(i,side)=>{
+          const a=i*PI/8,x=-4.738+.228*(1-cos(a))+side*.0635,z=-4.1+i*.309;
+          return [x,b.g(x,z)+.015,z];
+        };
+        for(let i=0;i<16;i++)
+          b.face([point(i,-1),point(i+1,-1),point(i+1,1),point(i,1)],'#eeeae0','flat');
+        gateStripe(b,-4.738,.844,-4.738,6.65,.127);
+      }
     }
     tiledLodge(groundFrame(b,-11.1,0),'北门');
-    turnstiles(groundFrame(b,-10.52,-4.563),5);
+    northReaders(b);
+    northScanner(b);
     raisedPole(groundFrame(b,-5.28,-.385),1);
     raisedPole(groundFrame(b,5.28,-.385),-1);
     const marker=groundFrame(b,6.66,.49);
     marker.block(0,0,2.04,1.59);
     marker.box(0,2.146,0,2.049,4.55,1.602,'#986f61');
     marker.box(0,4.421,0,2.123,.118,1.679,'#bf9181');
-    for(const s of [-1,1]){
-      const face=marker.frame(0,0,s>0?0:PI);
-      face.box(0,3.327,.822,1.887,.701,.111,'#bfcbca',0,'lit');
-      gateLantern(face,3.327,.889,1.918,.689,9);
-      face.box(0,3.781,.84,2.047,.197,.157,'#af8b7d');
-      face.sign(0,2.136,.861,1.817,.471,'大连理工大学',ivory,null,0,'brush');
-      face.sign(0,1.485,.863,.96,.399,'北门',ivory,null,0,'kai');
-      face.light(0,3.361,.896,.76);
-    }
+    marker.box(0,3.327,.822,1.887,.701,.111,'#bfcbca',0,'lit');
+    gateLantern(marker,3.327,.889,1.918,.689,9);
+    marker.box(0,3.781,.84,2.047,.197,.157,'#af8b7d');
+    marker.sign(0,2.136,.861,1.817,.471,'大连理工大学',ivory,null,0,'brush');
+    marker.sign(0,1.485,.863,.96,.399,'北门',ivory,null,0,'kai');
+    marker.light(0,3.361,.896,.76);
+    // The campus photograph shows uninterrupted rose stone below a
+    // small corner lantern. Keep the lettering on the street side.
+    const inner=marker.frame(0,0,PI);
+    gateDetail(1,()=>{
+      for(let j=0;j<6;j++){
+        const y=.357+j*.728;
+        for(const t of [-1,1])
+          gatePanel(inner,t*.512,y,.805,1.018,.718,(j+(t>0))%2?'#997565':'#a37d6d','granite');
+      }
+      inner.box(.72,3.29,.814,.597,.672,.06,'#b2c5c5',0,'lit');
+      inner.box(1.025,3.29,.597,.044,.672,.437,'#a4b8be',0,'lit');
+      inner.box(.739,3.716,.658,.746,.18,.484,'#b28c7d',0,'granite');
+      inner.box(.733,2.951,.641,.695,.055,.426,'#886856',0,'granite');
+    });
+    inner.light(.712,3.326,.853,.76);
     courtHedge(b,12.732,-.986,9.615,.674,1.379);
     const tablet=groundFrame(b,11.735,.652);
     tablet.block(0,0,8.17,.899);
@@ -3853,7 +4002,7 @@ function buildXishan(B) {
     poleBanners(groundFrame(b,8.41,-5.016),3.18,'团结进取','求实创新');
     b.lamp(-15.104,-6.17,4.591);
     // Inner carriageway lamps flanking Beichen Road with paired red campus banners.
-    for(const [lx,lz,w1,w2] of [[-6.0,-7.8,'海纳百川','自强不息'],[5.8,-7.8,'学在大工','求实创新']]){
+    for(const [lx,lz,w1,w2] of [[-6.1,-12.1,'海纳百川','自强不息'],[5.8,-7.8,'学在大工','求实创新']]){
       const [wx,wz]=b.pt(lx,lz);
       if(b.free(lx,lz,.35)&&!isRoad(wx,wz,.35)){
         b.lamp(lx,lz,5.1);
@@ -3886,41 +4035,30 @@ function buildXishan(B) {
         sig.sign(0,2.66,-.096,.74,.2,'北门出口','#e8eef5',null,PI);
       });
     }
-    // Silver-grey angled traffic monitoring cantilever pole spanning the carriageway.
-    // Pole base sits outside the kerb; minimum overhead arm clearance is 5.95 m (> 5.3 m).
-    {
-      const [wx,wz]=b.pt(10.5,2.3);
-      if(b.free(10.5,2.3,.35)&&!isRoad(wx,wz,.35)){
-        const g=groundFrame(b,10.5,2.3);
-        g.block(0,0,.42,.42);
-        const silver='#b5bcc0',jointC='#858e92';
-        g.box(0,.09,0,.44,.18,.44,'#878b89');
-        g.cyl(0,.34,0,.17,.2,.38,jointC,10,'metal');
-        g.cyl(0,3.18,0,.115,.158,6.22,silver,10,'metal');
-        g.cyl(0,6.24,0,.13,.13,.12,jointC,10,'metal');
-        // Upward-sloping arm reaching over the lane centre (lowest point 5.95 m, strut 5.38 m).
-        g.rod([0,5.95,0],[-11.8,8.45,0],.082,silver,10);
-        g.rod([0,5.38,0],[-1.55,6.28,0],.052,jointC,8);
-        gateDetail(1,()=>{
-          g.box(.2,2.55,0,.26,.58,.38,'#c6ccc9',0,'metal');
-          g.box(.335,2.55,0,.02,.48,.28,'#9ea6a8',0,'metal');
-          // Top camera housing at arm tip (x = -11.8, y = 8.45 -> 8.88 m).
-          g.rod([-11.8,8.45,0],[-11.8,8.82,0],.036,jointC,8);
-          g.box(-11.8,8.94,.06,.24,.22,.46,'#dce0dc',0,'metal');
-          g.box(-11.8,9.06,.11,.27,.036,.54,'#f0f1ea',0,'metal');
-          g.box(-11.8,8.93,.295,.16,.13,.024,'#1b242a',0,'glass');
-          g.box(-11.8,8.86,.295,.14,.024,.022,'#d94b45',0,'lit');
-          // Secondary mid-span lane monitoring camera (y = 7.45 m).
-          g.rod([-7.2,7.48,0],[-7.2,7.76,0],.028,jointC,6);
-          g.box(-7.2,7.84,.05,.19,.17,.34,'#d6dad7',0,'metal');
-          g.box(-7.2,7.83,.225,.13,.1,.02,'#1b242a',0,'glass');
-        });
+    // The silver cantilever rises just behind the stone pier in the
+    // photograph. Seat the mast on its cap, with no post across the
+    // street-side inscription. The offset and clearance are estimated.
+    marker.continuous(()=>{
+      marker.box(0,4.521,0,.424,.103,.398,'#838b8c',0,'metal');
+      marker.box(0,5.134,0,.191,1.137,.187,'#b3bcbd',0,'metal');
+      marker.beam([0,5.476,0],[-7.817,5.476,1.53],.113,.151,'#abb5b9','metal');
+      marker.beam([0,5.047,0],[-1.035,5.46,.203],.067,.083,'#869396','metal');
+    });
+    gateDetail(1,()=>{
+      for(const t of [.628,1]){
+        const camera=marker.frame(-7.817*t,1.53*t,PI);
+        camera.box(0,5.619,0,.055,.175,.077,'#979fa1',0,'metal');
+        camera.box(0,5.764,.059,.226,.197,.411,'#d8ddd8',0,'metal');
+        camera.box(0,5.871,.104,.255,.027,.51,'#eceee6',0,'metal');
+        gatePanel(camera,0,5.764,.268,.173,.137,'#263035');
+        gatePanel(camera,0,5.764,.27,.066,.062,'#15212a');
       }
-    }
-    // White pedestrian guardrails outside the brick lodge (street edge & inner lane edge),
-    // keeping turnstile access, porch entry and carriageway unobstructed.
-    gateWhiteFence(b,-15.4,5.35,-9.8,5.35,.88);
-    gateWhiteFence(b,-5.65,-7.6,-5.65,-2.4,.88);
+    });
+    gateFence(b,-15.4,5.35,-9.8,5.35,.88);
+    // Stainless balusters frame the readers, with a free cross aisle
+    // between the machine backs and the two brick window bays.
+    gateFence(b,-5.65,-7.6,-5.65,-2.4,1.021,true);
+    gateFence(b,-14.19,-8.67,-14.19,-2.719,1.021,true);
     for(const s of [-1,1]){
       for(let k=0;k<2;k++){
         const z=5.7+k*.556;
