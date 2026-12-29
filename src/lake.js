@@ -1006,15 +1006,27 @@ function* assembleLake(B) {
     const sample=randomSeed(1381615918+n),count=Math.ceil(L/(bend?.963:.641));
     for(let i=0;i<count;i++){
       const x=(i+.5)*L/count,h=.108+.029*sample();
-      if(bend)f.continuous(()=>{
-        f.box(x,.062,.017,L/count+.003,.176,.368,'#645d50',0,'lawn');
-        f.box(x,.15+h*.37,.012,L/count-.012,h*.74,.419,i%3?'#b4a689':'#c1b498',0,'lawn')
-      });
-      else f.box(x,h/2,.011,L/count-.013,h,.318,i%3?'#827660':'#968568',0,'lawn');
+      // The low course just breaks the water. Use the same bed at both
+      // sides of a joint, with a chipped arris only on the exposed side.
+      const half=L/count*.5,l=x-half+.007,r=x+half-.007;
+      const top=bend?.15+h*.74:h,back=bend?-.198:-.148;
+      const lip=(bend?.222:.17)+.018*sin(i*7.31+n),cut=.012+.012*cos(i*1.97)**2;
+      const tone=bend?(i%3?'#b4a689':'#c1b498'):(i%3?'#827660':'#968568');
+      const a=[l,top,lip-cut],b=[r,top,lip-cut*.6],c=[r,top-cut,lip],d=[l,top-cut,lip];
+      const foot=bend?.148:.046;
+      f.face([[l,top,back],a,b,[r,top,back]],tone,'lawn');
+      f.face([[l,foot,back],[l,top,back],[r,top,back],[r,foot,back]],'#706450','lawn');
+      f.face([a,d,c,b],bend?'#aa997d':'#786e58','lawn');
+      f.face([d,[l,foot,lip],[r,foot,lip],c],bend?'#83745e':'#605747','lawn');
+      for(const u of [l,r])f.face([[u,foot,back],[u,foot,lip],[u,top-cut,lip],
+        u===l?a:b,[u,top,back]],'#554e41','lawn');
+      if(bend)f.continuous(()=>f.box(x,.062,.017,L/count+.003,.176,.368,'#645d50',0,'lawn'));
       const density=.48+.351*sin(x*1.57+n)+.231*cos(x*2.073);
-      rushes(f,[x-.32,0,-.216],[x+.32,0,-.216],Math.max(.04,density),sample,true);
-      if(density>.671)reeds(f,x,.158,.91+.451*sample(),1,'plume',sample);
-      if(density>.59&&i%2===0)reedDrift(f,x,-.013,-.39,density+.16,1.371,211*n+i);
+      // Leave room for the root spread on each side of the coping.
+      const turf=back-.265;
+      rushes(f,[x-.32,0,turf],[x+.32,0,turf],Math.max(.04,density),sample,true);
+      if(density>.671)reeds(f,x,lip+.287,.91+.451*sample(),1,'plume',sample);
+      if(density>.59&&i%2===0)reedDrift(f,x,-.013,turf,density+.16,1.371,211*n+i);
     }
   }
 
@@ -1234,7 +1246,8 @@ function* assembleLake(B) {
         }
         const edge=!isLake&&n>=9&&n<=12;
         if(!exposed&&rnd()<(edge?.46:isLake?.23:.034)) {
-          reeds(f,t*capLength,(isLake?1:-1)*(.18+.47*rnd()),.87+.48*rnd(),isLake?1:-1);
+          const offset=isLake&&n>=19&&n<=23?.54:.18;
+          reeds(f,t*capLength,(isLake?1:-1)*(offset+.47*rnd()),.87+.48*rnd(),isLake?1:-1);
         }
       }
     }
@@ -1841,9 +1854,11 @@ function* assembleLake(B) {
     }
     for(const d of sides) {
       const from=d<0?heel:toe,to=d<0?low:high;
-      for(let k=1;k<5;k++){
-        const t=k*.2;
-        beam(along(from,ridge,t),along(to,ridge,t),.033,.033,'#677986');
+      // The dark hips in team-lingshui-2026-pavilion have narrow ribs
+      // either side of the pale centre panel.
+      for(let k=1;k<=5;k++){
+        const t=k/6;
+        beam(along(from,ridge,t),along(to,ridge,t),.019,.026,'#566678');
       }
     }
     const foot=corner(post,wall-.053);
@@ -2009,6 +2024,13 @@ function* assembleLake(B) {
         g.beam([u,wall-.617,z],[u-d*.557,wall-.109,z],.098,.095,ink,'metal');
         g.beam([u,wall-.405,z],[u-d*.32,wall-.12,z],.055,.049,'#a88860','metal');
         g.box(u-d*.533,wall-.167,z,.219,.072,.173,blue,0,'metal');
+        // Both cheeks meet the collar and the diagonal, leaving the
+        // centre of the truss open when looking up from a seat.
+        for(const side of sides){
+          const v=z+side*.054;
+          g.face([[u,wall-.613,v],[u,wall-.407,v],
+            [u-d*.181,wall-.407,v],[u-d*.093,wall-.548,v]],'#465662','metal');
+        }
       }
       g.box(0,wall-.064,z,post,.171,.226,ink,0,'metal');
       g.box(0,wall-.172,z,1.685,.054,.188,'#92775c',0,'metal');
@@ -2022,6 +2044,7 @@ function* assembleLake(B) {
       g.block(x,z,.245,.245);
       if(i) {
         rail(g,0,D-.025,R,.91);
+        g.box(0,deck+.066,D-.025,R,.116,.057,'#453f3a',0,'metal');
         railLights(g.frame(0,D-.025),R,deck,deck,1,i*R,false);
         g.block(0,D-.025,R,.083);
         const width=post-.34;
@@ -2032,6 +2055,7 @@ function* assembleLake(B) {
       } else {
         for(const s of sides) {
           rail(g,1.932*s,D-.025,.89,deck);
+          g.box(1.932*s,deck+.066,D-.025,.89,.116,.057,'#453f3a',0,'metal');
           g.block(1.932*s,D-.025,.89,.077);
         }
       }
@@ -2083,13 +2107,28 @@ function* assembleLake(B) {
         const angle=bearing([x,z],[xx,next]),len=Math.hypot(xx-x,next-z);
         f.block((x+xx)*.5,(z+next)*.5,len,.096,angle);
         railLights(f.frame((x+xx)*.5,(z+next)*.5,angle),len,h,level(next),-dir,z,n%2===0);
-        if(n%3===0)f.cyl(x*.79,h*.5-.29,z,.157,.186,h+.19,'#83817e',8);
+        // Square piles in team-lingshui-2026-bridge. One bent spans both
+        // stringers. Sample both sides at the same station, as the rail
+        // ends meet the running track at different angles.
+        if(dir===1&&n%3===0){
+          const [left,right]=cut(z,0),mid=(left[0]+right[0])*.5,w=right[0]-left[0];
+          f.box(mid,h-.327,z,w,.157,.307,'#696962',0,'stone');
+          for(const side of sides){
+            const px=mid+side*(w*.5-.322),top=h-.402;
+            f.box(px,(top-.09)*.5,z,.332,top+.09,.332,'#99988b');
+            f.box(px,.051,z,.344,.204,.344,'#494b43');
+            f.box(px,top-.042,z,.405,.091,.388,'#767671');
+          }
+        }
         // Close the cut ends between the top boards and the girder,
         // including the two tapered sides of the viewing bay.
         const trim=(u,y,v,drop)=>[u+dir*.043,y-drop,v];
         f.face([trim(x,h,z,.005),trim(xx,level(next),next,.005),
           trim(xx,level(next),next,.112),trim(x,h,z,.112)],'#684a3d','wood');
         f.box(x,h+.027,z,.107,.065,.124,'#58646d',0,'metal');
+        // A folded shoe clamps the edge board to the outside of the beam.
+        f.box(x+dir*.086,h-.078,z,.026,.212,.107,railInk,0,'metal');
+        f.box(x+dir*.061,h+.022,z,.063,.032,.107,'#59646a',0,'metal');
         f.box(x,h+.546,z,.071,1.073,.071,railInk,0,'metal');
         for(const dh of [1.081,.929,.127,-.166])
           f.beam([x,h+dh,z],[xx,level(next)+dh,next],dh<0?.16:.061,dh<0?.18:.052,

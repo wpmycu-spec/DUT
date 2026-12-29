@@ -104,6 +104,25 @@ function walk(from,to,hz){
   walks++;
 }
 const seats=benchSpots.filter(b=>hypot(b.x-f.x,b.z-f.z)<4);
+// Follow the actual bend and ramp out to the red running track. Probe
+// both edges of the widened bay as well as the centre of the entrance.
+for(const offset of [-1.08,0,1.08]){
+  let last=f.floor(offset,3.9);
+  for(let i=0;i<=400;i++){
+    const z=3.9+i*.04;
+    const t=Math.max(0,Math.min(1,(z-8.61)/2.62,(18.1-z)/2.54));
+    const x=offset-.42*t,h=f.floor(x,z);
+    assert(f.free(x,z,.32),'栈桥通路受阻 '+[x,z]);
+    assert(abs(h-last)<.012,'栈桥铺板落差 '+[x,z,h-last]);
+    if(z<12.8)assert(abs(h-.91)<.002,'亭台与栈桥没有齐平');
+    last=h;
+  }
+  assert(last>.708&&last<.76,'未接近跑道标高');
+}
+for(const s of [-1,1]){
+  assert(!f.free(-.42+s*1.897,12.5,.26),'观景处护栏缺口');
+  assert(!f.free(s*1.487,5,.26),'亭前护栏缺口');
+}
 assert.equal(seats.length,5,'入口留空，其余五边应有座位');
 for(const b of seats){
   const [x,z]=[b.x+.76*sin(b.a),b.z+.76*cos(b.a)];
