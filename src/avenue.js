@@ -1067,6 +1067,24 @@ function* assembleAvenue(B){
   hillside(west,56,west.L-14.62,1);
   hillside(middle,6.75,25.78,-1,'rose');
   hillside(middle,33.4,48,-1,'rose');
+  // The zebra at 29.7 lands on the north footway. Only the south bank
+  // has an entrance. Join the existing stone posts on the outside bend
+  // without repeating the end caps or reseeding the rest of the street.
+  {
+    const lateral=t=>-width(middle,t)-sideWidth(middle,t,-1)-.372;
+    const savedSeed=seed,old=forcedLOD;
+    try{
+      seed=29701;forcedLOD=1;
+      let a=25.78;
+      for(let i=1;i<=5;i++){
+        const b=25.78+(33.4-25.78)*i/5;
+        const p=middle.at(a,lateral(a)),q=middle.at(b,lateral(b));
+        roseTrellis(middle,a,b,-1,lateral);
+        B.block((p.x+q.x)/2,(p.z+q.z)/2,hypot(q.x-p.x,q.z-p.z)+.042,.102,atan2(p.z-q.z,q.x-p.x));
+        a=b;
+      }
+    }finally{seed=savedSeed;forcedLOD=old}
+  }
   yield 0.57;
   hillside(middle,48,93,-1,'wall');
   hillside(middle,29.5,43.72,1);

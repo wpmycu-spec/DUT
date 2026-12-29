@@ -121,6 +121,9 @@ function cleanProgress(d){
  p.visits=STOPS.filter(s=>list(d.visits).includes(s.id)).map(s=>s.id);
  p.tourMarks=p.visits.filter(id=>list(d.tourMarks).includes(id));
  for(const k of ['pets','photos'])p[k]=smallIDs(d[k],kittens.length);
+ // Keep a previously earned title only with a complete original roster.
+ // New residents still need to be met and photographed individually.
+ if(list(d.owned).includes('paws')&&p.pets.filter(i=>i<36).length===36)p.owned.push('paws');
  for(const k of ['subjects','termDone','termSkip','questions','loadTests','terms'])p[k]=smallIDs(d[k],k==='terms'?100:k==='loadTests'?3:k==='questions'?80:9);
  if(p.subjects.length!==3)p.subjects=[0,1,2];
  p.termDone=p.termDone.filter(i=>p.subjects.includes(i));
@@ -284,7 +287,7 @@ const awardList=[
  ['takeaway','柜门轻轻关','带饭搭子','从西南门校内侧的外卖柜取一份午饭',()=>+profile.moments.includes('west-meal'),1,'food'],
  ['kitten','伸出友谊之手','猫猫搭子','摸到第一只猫',()=>profile.pets.length,1,'cat'],
  ['kitty','食堂外的朋友圈','猫言猫语','认识 8 只不同的猫',()=>profile.pets.length,8,'cat'],
- ['paws','大工猫咪点名册','全校猫缘第一','摸过全部校园猫',()=>profile.pets.length,kittens.length,'cat'],
+ ['paws','大工猫咪点名册','全校猫缘第一','摸过全部校园猫',()=>profile.owned.includes('paws')?kittens.length:profile.pets.length,kittens.length,'cat'],
  ['names','今天有新名字啦','校园起名师','给 3 只猫取名',()=>Object.keys(profile.catNames).length,3,'heart'],
  ['portraits','请看镜头','猫咪摄影师','拍下 6 只不同的校园猫',()=>profile.photos.length,6,'photo'],
  ['couple','喜结连理','连理摄影师','帮南门的新人拍一张照片',()=>profile.wedding,1,'camera'],

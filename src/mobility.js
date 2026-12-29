@@ -1,3 +1,81 @@
+// Both campus stop signs use the swept blue sheet from the welcome film.
+// Keep the folded hood, case and face together in one distance band.
+// Beyond the curb only the printing and small fittings drop out.
+function busStopCase(f,w,cap,rise,reach,body,blue){
+  const half=w*.5,r=reach+.087,skin=.049,silver='#b2c7c8',rubber='#1a434e';
+  const panel=(x,y,z,width,height,color,material='flat')=>{
+    const a=x-width*.5,b=x+width*.5,l=y-height*.5,h=y+height*.5;
+    f.face([[a,l,z],[b,l,z],[b,h,z],[a,h,z]],color,material);
+  };
+  const disc=(x,y,z,r,c,material='flat')=>{
+    f.face(Array.from({length:8},(_,j)=>[x+r*Math.cos(j*Math.PI/4),y+r*Math.sin(j*Math.PI/4),z]),c,material);
+  };
+  f.box(0,(cap+.177)*.5,0,w,cap-.143,.212,body,0,'metal');
+  // A joined quarter ellipse with a darker return and a rolled front.
+  // Vertex normals follow the sheet, including at the tangent to the lip.
+  function section(a,t){
+    const s=Math.sin(a),c=Math.cos(a);
+    const p=x=>[x,cap+(rise-t)*s,reach-(r-t)*c];
+    const n=V3(-f.s*(rise-t)*c,(r-t)*s,-f.c*(rise-t)*c).normalize();
+    return {edge:[p(-half),p(half)],normal:t?n.negate():n};
+  }
+  let outer=section(0,0),inner=section(0,skin);
+  function sheet(a,b,col){
+    const p=[a.edge[0],b.edge[0],b.edge[1],a.edge[1]];
+    polygonFace(p.map(v=>f.wp(v)),col,'metal',null,[a.normal,b.normal,b.normal,a.normal]);
+  }
+  for(let j=1;j<=10;j++){
+    const a=j*Math.PI/20,u=section(a,0),v=section(a,skin);
+    sheet(outer,u,blue);sheet(v,inner,'#29657b');
+    for(const k of [0,1])f.face([outer.edge[k],u.edge[k],v.edge[k],inner.edge[k]],'#68b1c0','metal');
+    outer=u;inner=v;
+  }
+  const tip=cap+rise;
+  for(const [a,b,c] of [[0,.012,blue],[.012,.04,'#519db1'],[.04,skin,silver]])
+    panel(0,tip-(a+b)*.5,reach,w,b-a,c,'metal');
+  const lamp=half-.083;
+  const lens=[[-lamp,tip-.064,reach-.08],[lamp,tip-.064,reach-.08],
+    [lamp,tip-.064,reach-.014],[-lamp,tip-.064,reach-.014]];
+  f.face(lens,'#fff0c9','lit');
+  for(let j=0;j<4;j++){
+    const a=lens[j],b=lens[(j+1)%4];
+    f.face([a,b,[b[0],tip-.044,b[2]],[a[0],tip-.044,a[2]]],silver,'metal');
+  }
+  // Mitred metal frame. A narrow seal sits behind the raised inner edge.
+  const rim=(dx,dy,z)=>[[-half+dx,.241+dy,z],[half-dx,.241+dy,z],
+    [half-dx,cap-.052-dy,z],[-half+dx,cap-.052-dy,z]];
+  let prev=rim(.012,0,.107);
+  for(const [d,z,c] of [[.024,.132,blue],[.031,.132,silver],[.04,.115,rubber]]){
+    const next=rim(d,d-.012,z);
+    for(let i=0;i<4;i++){
+      const j=(i+1)%4;
+      f.face([prev[i],prev[j],next[j],next[i]],c,'metal');
+    }
+    prev=next;
+  }
+  panel(0,(cap+.189)*.5,.116,w-.079,cap-.348,'#fcf4da');
+  panel(0,(cap+.189)*.5,-.11,w-.072,cap-.35,blue,'metal');
+  // Lapped mounting collar, plinth and recessed maintenance door.
+  f.box(0,.084,0,w+.074,.206,w*.49,'#697981',0,'metal');
+  f.box(0,.192,0,w+.04,.043,w*.4,silver,0,'metal');
+  const saved=forcedLOD;
+  try{
+    forcedLOD=2;
+    for(const s of [-1,1]){
+      for(const h of [.369,cap-.182]){
+        disc(s*(half-.056),h,.122,.009,silver,'metal');
+        disc(s*(half-.056),h,-.116,.009,silver,'metal');
+      }
+      panel(s*(half-.041),.624,-.114,.012,.463,rubber);
+    }
+    for(const h of [.39,.856])panel(0,h,-.114,w-.075,.009,rubber);
+    for(let j=0;j<4;j++)panel(0,.51+.039*j,-.116,w*.39,.017,body);
+    disc(half-.105,.763,-.117,.019,silver,'metal');
+    panel(half-.105,.763,-.12,.006,.018,body);
+  }finally{forcedLOD=saved}
+  return {panel,disc};
+}
+
 // Small streetside details. These are illustrative parking pockets, not a
 // claim about exact rack positions or a real campus transport timetable.
 function buildMobility(B,checkpoint){
@@ -87,26 +165,19 @@ function* assembleMobility(B) {
   // Blue, swept-cap pick-up marker seen in the university welcome film.
   function busStop(b,x,z){
     const f=b.frame(x,z),base='#167d9b',edge='#55aaca';
-    f.box(0,.085,0,.865,.17,.374,'#818d91',0,'metal');
-    f.box(0,1.257,0,.779,2.296,.217,base,0,'metal');
-    f.box(0,1.274,.117,.697,2.166,.014,pale);
-    f.box(0,1.947,.131,.682,.741,.022,base,0,'metal');
+    const {panel,disc}=busStopCase(f,.779,2.39,.392,.443,base,edge);
+    panel(0,1.93,.124,.681,.718,base,'metal');
     f.sign(0,2.16,.151,.57,.105,'校园公交',pale,null,0,'sans');
     f.sign(0,2.009,.151,.53,.065,'CAMPUS BUS',pale,null,0,'sans');
     f.sign(0,1.743,.15,.572,.113,'招手即停',pale,null,0,'sans');
     f.sign(0,1.405,.15,.585,.094,'大连理工大学',blue,null,0,'kai');
+    panel(-.207,.951,.121,.013,.67,edge);
     for(let i=0;i<5;i++){
-      const y=1.25-.164*i;
-      f.box(-.207,y,.135,.017,.153,.012,edge);
-      f.oval(-.207,y+.031,.149,.033,.033,.004,base);
-      f.box(.052,y+.034,.136,.339,.039,.011,i===2?orange:steel);
+      const y=1.281-.164*i;
+      disc(-.207,y,.125,.031,base);
+      disc(-.207,y,.13,.017,i===2?orange:pale);
+      panel(.043,y,.121,.326,.031,i===2?orange:steel);
     }
-    for(let j=0;j<8;j++){
-      const q=i=>[0,2.398+.359*sin(i*PI/16),.365-.365*cos(i*PI/16)];
-      f.beam(q(j),q(j+1),.783,.053,edge);
-    }
-    f.box(0,2.753,.401,.782,.058,.102,edge,0,'metal');
-    f.box(0,2.708,.382,.651,.039,.084,pale,0,'lit');
     f.block(0,0,.82,.338);
   }
   function post(b,x,z,cycle=true,boarding=false){
