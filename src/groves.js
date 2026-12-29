@@ -866,8 +866,12 @@ async function createGroves(checkpoint){
   // Soft transmission through thin leaves. The canopy's existing signal
   // separates woody twigs from blades without another alpha texture.
   float vein=blade*smoothstep(.32,.9,level)*(.56+.44*pollen);
-  float rim=trans*trans*sun*vein*(1.-uNight);
-  o+=uDirect*vec3(.173,.143,.063)*rim*(.48+.75*uEvening);
+  float rim=trans*trans*sun*vein*(1.-uNight)*(1.-.77*uWeather.y);
+  // The underside carries diffuse sky colour, while direct light
+  // passes through the thinnest parts of a blade at a low sun angle.
+  float lowSun=uEvening*trans*trans;
+  o+=uDirect*vec3(.174,.151,.067)*rim*(.48+.75*uEvening+.82*lowSun);
+  o+=uAmbient*vec3(.029,.051,.069)*vein*(1.-sun)*(.91-.63*uNight);
   o=mix(o,o*vec3(.785,.882,.927)+uHorizon*.087*vein,uWeather.x);
   if(uNight>.01&&d<53.&&uLow<.5&&uReflection<.5){
    // The terrain channel uses the same encoding as gradeOf in atlas.js.

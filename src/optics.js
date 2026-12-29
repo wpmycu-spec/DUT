@@ -217,7 +217,7 @@ const campusLens=(()=>{
    c+=mid*(vec3(.019,.012,.006)+winter*vec3(.002,.005,.014));
    c=mix(vec3(dot(c,vec3(.236,.661,.103))),c,.982+.027*dusk-.066*openSky);
    // A warm lamp keeps its own colour. Daylight diffusion is restrained.
-   vec3 glow=aura*(.105+.25*night+.105*dusk);
+   vec3 glow=aura*(.105+.216*night+.092*dusk);
    if(sunEdge.w>.001){
     glow+=vec3(1.,.68,.36)*lit.a*sunEdge.w;
     if(frustum.z>.0)glow+=vec3(1.,.78,.48)*sunBloom();
@@ -230,7 +230,7 @@ const campusLens=(()=>{
     float toe=1.-smoothstep(.03,.53,y);
     float warm=smoothstep(.43,.88,y)*(1.-night);
     c+=detail*mid*.132*(1.-dusk);
-    c+=c*(1.-c)*(c-.44)*.411;
+    c+=c*(1.-c)*(c-.44)*(.411-.181*toe);
     c+=vec3(-.007,.008,.026)*toe*(1.-.67*night);
     c+=vec3(.026,.009,-.012)*warm*(.49+.51*dusk);
     // Red-orange diffusion only around bright sources on a dark field.

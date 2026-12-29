@@ -838,6 +838,7 @@ void main(){
  float grit=granules.r;
  float tint=no(uv*.92+2.45)+.33*no(uv*4.6)-.665;
  float ao=1.,glass=0.,glint=0.,emission=0.,rebound=0.;
+ vec3 sheen=vec3(0.);
  #ifndef PLANT_BATCH
  #ifndef PRIMITIVE
  if(m==41.){
@@ -1047,8 +1048,11 @@ void main(){
    c*=1.+close*(.106*crystal.b+.061*crystal.g-.214*mica+.117*feldspar);
    c+=close*vec3(.038,.016,.012)*crystal.x;
   }
-  c=mix(c,skyLight(reflect(rd,n)),.019+.124*fres);
-  glint=.117+.056*fres;
+  vec3 ray=reflect(rd,n);
+  float polish=(.024+.173*fres)*(1.+close*(.153*granules.g+.109*tint));
+  sheen=mix(uGround*(.49-.23*uNight),skyLight(ray),smoothstep(-.17,.15,ray.y))*polish;
+  c*=1.-polish;
+  glint=.114+.072*fres;
  }else if(m==2.){
   float knot=no(uv*vec2(1.37,2.52));
   float grain=no(uv*vec2(1.82,59.)+vec2(.0,knot*3.21));
@@ -1089,9 +1093,11 @@ void main(){
   #endif
  }else if(m==3.){
   float fres=pow(clamp(1.-abs(dot(rd,n)),0.,1.),3.);
-  c=mix(c,skyLight(reflect(rd,n)),.081+.178*fres);
+  vec3 ray=reflect(rd,n);
   float rough=.091*granules.g+.058*tint;
-  c*=1.+rough;
+  float polish=(.087+.223*fres)*(1.+rough);
+  sheen=mix(uGround*(.54-.23*uNight),skyLight(ray),smoothstep(-.21,.17,ray.y))*polish;
+  c*=(1.+rough)*(1.-polish);
   glint=.261*(1.+rough*1.87);
  }
  else if(m==5.||m==17.){glass=1.;if(vPane>-.01)st=vPane;}
@@ -1348,10 +1354,14 @@ void main(){
    stamped=trackMark(p,ds)*smoothstep(.013,.31,cover);
   cover*=1.-.807*stamped;
   c=mix(c,vec3(.929,.955,.988)*(1.+dust),cover)*(1.-.188*stamped);
+  sheen*=1.-cover;
   glint*=1.-.83*cover;
  }
  float sh=dot(n,uSun)>.001||glass>.003?directShadow(p,n):0.;
  vec3 o=illuminate(c,n,p,sh,ao);
+ // The reflected sky has already been lit. Apply local occlusion to
+ // the return, without multiplying it by the sun for a second time.
+ o+=sheen*(.36+.64*ao)*(.69+.31*sh);
  // Warm transmission through backlit leaves, including their reflection.
  if(uFineLight>.5&&m==8.&&uSeason<2.5&&uIndoor<.5){
   float facing=max(0.,dot(rd,uSun));
@@ -1466,7 +1476,12 @@ void main(){
   o*=rough;
   glint=.302;
  }
- if(glint>.0)o+=uDirect*pow(max(0.,dot(reflect(rd,n),uSun)),24.)*sh*glint;
+ if(glint>.0){
+  float finish=m==3.?58.:m==34.?36.:24.;
+  float power=mix(finish,24.,smoothstep(14.,56.,ds));
+  float spec=pow(max(0.,dot(reflect(rd,n),uSun)),power);
+  o+=uDirect*spec*sh*glint*(.69+.31*power/24.);
+ }
  if(emission>.0)o=mix(o,c*1.2+vec3(.1,.06,.0),.18+.82*uNight);
  #endif
  gl_FragColor=vec4(air(o,p),1.);

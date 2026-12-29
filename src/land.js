@@ -1108,6 +1108,16 @@ function makeGroundMaterial(winter){
   float sh=directShadow(vP,n);vec3 c=illuminate(base,n,vP,sh,ao);
   c*=.965+.041*no(g*.032);
   vec3 skyMask=vec3(1.);
+  if(uFineLight>.5&&uReflection<.5&&paver>.015&&uSeason<2.5&&d<66.){
+   // A rough stone slab reflects a broad patch of the sky near the
+   // horizon. Keep mortar, planting, rubber and powder diffuse.
+   vec3 ray=reflect(normalize(vP-cameraPosition),n);
+   float graze=1.-clamp(ray.y,0.,1.);
+   float rough=clamp(.76+.31*grit.g+.24*soilPatch,.37,1.);
+   float amount=paver*rough*(1.-uWeather.x)*(1.-smoothstep(28.,66.,d));
+   vec3 sky=mix(uZenith,uHorizon,.29+.59*graze)*(.51+.39*ao);
+   c=mix(c,sky,amount*(.019+.136*graze*graze*graze));
+  }
   if(asphalt>.02){
    vec3 sight=normalize(vP-cameraPosition);
    vec3 ref=reflect(sight,n);
@@ -1160,13 +1170,13 @@ function makeGroundMaterial(winter){
     float graze=1.-slope;
     float film=melt*clamp(.715+.6*soilPatch+.42*speckle+.267*grit.y,.13,1.);
     float breaks=smoothstep(-.237,.18,.73*f2+.41*soilPatch+.44*speckle+.22*grit.g);
-    film*=.41+.59*breaks;
+    film*=.29+.71*breaks;
     vec3 sheen=mix(uZenith,uHaze,.69)*(.62+.38*ao)*skyMask+glow*.67;
     if(snowDusk()){
      vec3 ray=reflect(normalize(vP-cameraPosition),n);
      float facing=pow(max(.0,dot(ray,uSun)),3.);
      vec3 afterglow=mix(vec3(.47,.56,.79),uHorizon,.24+.71*facing);
-     sheen=mix(sheen,afterglow,.48*ao*uBlueHour);
+     sheen=mix(sheen,afterglow*skyMask,.53*ao*uBlueHour);
     }
     c=mix(c,sheen,film*(.051+.46*graze*graze*graze));
     if(uLow<.5&&(uSeason>2.5||uWeather.x>.001)){
