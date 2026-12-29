@@ -442,7 +442,7 @@ void main(){
   }
   p.xz+=vec2(1.,.48)*breeze*tip*(uSeason>2.5?.24:1.);
  }
- vP=p;gl_Position=projectionMatrix*viewMatrix*vec4(p,1.);
+ vP=p;gl_Position=campusClip(p);
 }`;
 const treeClip=`
 uniform sampler2D uLeaves;
@@ -596,7 +596,7 @@ function treeBoleMaterial(){
   vec2 seed=fract(origin.xz*vec2(3.592,5.071));
   float turns=max(1.,floor(sizes.x*2.33+.5));
   vBark=vec3(uv.x*turns+seed.x,h*mix(.731,.461,cedar)+seed.y,h);
-  gl_Position=projectionMatrix*viewMatrix*vec4(p,1.);
+  gl_Position=campusClip(p);
  }`,sharedGL+`
  uniform sampler2D uBark;
  varying vec3 vP,vN;
@@ -866,8 +866,12 @@ async function createGroves(checkpoint){
   // Soft transmission through thin leaves. The canopy's existing signal
   // separates woody twigs from blades without another alpha texture.
   float vein=blade*smoothstep(.32,.9,level)*(.56+.44*pollen);
-  float rim=trans*trans*sun*vein*(1.-uNight);
-  o+=uDirect*vec3(.173,.143,.063)*rim*(.48+.75*uEvening);
+  float rim=trans*trans*sun*vein*(1.-uNight)*(1.-.77*uWeather.y);
+  // The underside carries diffuse sky colour, while direct light
+  // passes through the thinnest parts of a blade at a low sun angle.
+  float lowSun=uEvening*trans*trans;
+  o+=uDirect*vec3(.174,.151,.067)*rim*(.48+.75*uEvening+.82*lowSun);
+  o+=uAmbient*vec3(.029,.051,.069)*vein*(1.-sun)*(.91-.63*uNight);
   o=mix(o,o*vec3(.785,.882,.927)+uHorizon*.087*vein,uWeather.x);
   if(uNight>.01&&d<53.&&uLow<.5&&uReflection<.5){
    // The terrain channel uses the same encoding as gradeOf in atlas.js.
@@ -1459,7 +1463,7 @@ function driftingLeaves(){
     p.z+=.38*sin(1.22*uTime)*cos(position.x*17.-wind*5.1);
    }
    p=mod(p-anchor+vec3(18.5,9.5,18.5),vec3(37.,19.,37.))-vec3(18.5,9.5,18.5)+anchor;
-   gl_Position=projectionMatrix*viewMatrix*vec4(p,1.);float d=length(p-cameraPosition);
+   gl_Position=campusClip(p);float d=length(p-cameraPosition);
    nearBlur=1.-smoothstep(.58,2.65,d);
    lamp=0.;
    if((snow||rain)&&uLampTone[0].x>.0){

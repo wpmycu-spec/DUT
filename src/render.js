@@ -1,6 +1,19 @@
 
 const mirrorCam=new T.PerspectiveCamera();
 let mirrorBuffer,mirrorTime=-1,reflectionLevel=-999,streams;
+// On tile GPUs the colour image must survive presentation and photos,
+// but unused depth need not be written back to shared memory. Never
+// discard a partial first frame or the source of the fine lens pass.
+const releaseViewDepth=(()=>{
+ const gl=coarseScreen&&renderer.capabilities.isWebGL2&&renderer.getContext?.();
+ if(!gl?.invalidateFramebuffer)return null;
+ const screen=[gl.DEPTH],reflection=[gl.DEPTH_ATTACHMENT];
+ return mirror=>{
+  if(typeof firstFrame!=='undefined'&&firstFrame.busy)return;
+  if(renderer.getRenderTarget()!==(mirror?mirrorBuffer:null))return;
+  gl.invalidateFramebuffer(gl.FRAMEBUFFER,mirror?reflection:screen)
+ }
+})();
 // The snow preset shows partial ice, not a walkable deck. Paint a small
 // field from the original lake outlines on first use. Its UVs increase
 // southwards, like map Z and the source canvas, so no row flip is needed.
@@ -101,7 +114,7 @@ function buildWater(){
  }
  const shader=makeShader(`
   varying vec3 vP;
-  void main(){vP=position;gl_Position=projectionMatrix*viewMatrix*vec4(position,1.);}
+  void main(){vP=position;gl_Position=campusClip(position);}
  `,sharedGL+`
  varying vec3 vP;
  uniform sampler2D uMirrorMap,uLakeIce;
@@ -243,17 +256,23 @@ function buildWater(){
    waves=mix(waves,plates.yz*.037,ice);
   }
   vec3 n=normalize(vec3(waves.x*.064,1.,waves.y*.084));
-  vec3 view=normalize(vP-cameraPosition),ref=reflect(view,n);
+  vec3 rayToWater=vP-cameraPosition;
+  float rayLength=length(rayToWater);
+  vec3 view=rayToWater/max(.0001,rayLength),ref=reflect(view,n);
+  vec3 flatRay=view*vec3(1.,-1.,1.);
   float cosEye=clamp(dot(n,-view),0.,1.);
   float shadow=directShadow(vP,vec3(0.,1.,0.));
   float amount=0.;
   vec2 t=vec2(.5);
   if(uMirrorOn>.002&&abs(uClip+.04-vP.y)<.2){
    vec4 h=uMirrorMatrix*vec4(vP,1.);
-   vec2 uv=h.xy/h.w*.5+.5;
-   // A small horizontal component prevents the reflection from smearing
-   // windows and the rails of the footbridge on calm days.
-   t=uv+waves*vec2(.0061,.0134)*(.73+.64*middle);
+   // A wave bends a ray in world space, not in the axes of a moving
+   // reflection texture. Project the change through the same lens that
+   // captured this map, also on frames between two mirror refreshes.
+   vec2 uv=h.xy/max(.001,h.w);
+   vec4 bend=uMirrorMatrix*vec4((ref-flatRay)*rayLength*(.031+.036*middle),0.);
+   vec2 drift=(bend.xy-uv*bend.w)*(.5/max(.001,h.w+bend.w));
+   t=uv*.5+.5+clamp(drift,vec2(-.019,-.038),vec2(.019,.038));
    amount=step(.001,h.w)*uMirrorOn*(1.-smoothstep(.462,.499,max(abs(t.x-.5),abs(t.y-.5))));
   }
   vec3 reflected=vec3(0.);
@@ -269,7 +288,6 @@ function buildWater(){
    }
   }
   if(amount<.999){
-   vec3 flatRay=view*vec3(1.,-1.,1.);
    vec3 silhouette=normalize(mix(flatRay,ref,.53));
    vec3 bank=shoreSky(vP,silhouette,waves.x);
    if(uShore.z>.5&&abs(uShore.x-vP.y)<.21){
@@ -451,9 +469,9 @@ const lowWaterline=(()=>{
 // every pond at the reflected height, since the camera may move between
 // mirror frames. Keep the actual lens, texel density and UVs unchanged.
 const mirrorWindow=(()=>{
- const polygon=()=>Array.from({length:8},()=>V3());
+ const polygon=()=>Array.from({length:7},()=>V3());
  const a=polygon(),b=polygon(),scope=mat4();
- // A rectangle clipped by four half-planes has at most eight corners.
+ // A triangle clipped by four half-planes has at most seven corners.
  // Each point stores clip-space X, Y and W (in z).
  function clip(src,n,dst,x,y,w){
   if(!n)return 0;
@@ -469,26 +487,32 @@ const mirrorWindow=(()=>{
  return function(target,lens,transform,level,surfaces){
   const m=transform.elements,W=target.width,H=target.height;
   // Include a ripple even if its undistorted UV falls outside the map.
-  // Each rain ring is bounded by .063/2 * 28. Together with the two
-  // wave bands and night streaks, UV movement stays below .026 by .067.
-  const ex=.03,ey=.075;
+  // Ray offsets are bounded by (.019,.038). Include the light streaks
+  // (.0018 * abs(waves.x), .006 + .016 * abs(ripple.b)) in heavy rain.
+  const ex=.027,ey=.069;
   let left=1,right=-1,bottom=1,top=-1;
   for(const s of surfaces){
    if(abs(s.y-level)>.201)continue;
-   for(let i=0;i<4;i++){
-    const x=i===1||i===2?s.r:s.l,z=i<2?s.t:s.b;
-    a[i].set(m[0]*x+m[4]*s.y+m[8]*z+m[12],m[1]*x+m[5]*s.y+m[9]*z+m[13],
-             m[3]*x+m[7]*s.y+m[11]*z+m[15])
-   }
-   let n=clip(a,4,b, 1,0,1+2*ex);
-   n=clip(b,n,a,-1,0,1+2*ex);
-   n=clip(a,n,b,0, 1,1+2*ey);
-   n=clip(b,n,a,0,-1,1+2*ey);
-   for(let i=0;i<n;i++){
-    const q=a[i];
-    if(q.z<=.0001){left=bottom=-1;right=top=1;break}
-    const x=q.x/q.z,y=q.y/q.z;
-    left=min(left,x);right=max(right,x);bottom=min(bottom,y);top=max(top,y)
+   // The banks curve around the player. The enclosing rectangle can
+   // contain the eye even when the nearest water is across the path.
+   // Clip the exact triangles already used by the water draw instead.
+   const idx=s.waterIndices;
+   for(let k=0;k<idx.length;k+=3){
+    for(let i=0;i<3;i++){
+     const p=s.p[idx[k+i]],x=p[0],z=p[1];
+     a[i].set(m[0]*x+m[4]*s.y+m[8]*z+m[12],m[1]*x+m[5]*s.y+m[9]*z+m[13],
+              m[3]*x+m[7]*s.y+m[11]*z+m[15])
+    }
+    let n=clip(a,3,b, 1,0,1+2*ex);
+    n=clip(b,n,a,-1,0,1+2*ex);
+    n=clip(a,n,b,0, 1,1+2*ey);
+    n=clip(b,n,a,0,-1,1+2*ey);
+    for(let i=0;i<n;i++){
+     const q=a[i];
+     if(q.z<=.0001){target.scissorTest=false;return lens}
+     const x=q.x/q.z,y=q.y/q.z;
+     left=min(left,x);right=max(right,x);bottom=min(bottom,y);top=max(top,y)
+    }
    }
   }
   // Leave two texels for filtering and rounding at the scissor edges.
@@ -503,6 +527,45 @@ const mirrorWindow=(()=>{
  }
 })();
 const mirrorDirection=V3(),mirrorUp=V3();
+function aimMirror(eye,level,align=false){
+ const p=eye.position,previous=mirrorCam.projectionMatrix.elements;
+ const lastX=previous[8],lastY=previous[9];
+ mirrorCam.copy(eye);mirrorCam.position.set(p.x,2*level-p.y,p.z);
+ const m=mirrorCam.projectionMatrix.elements;
+ const direction=eye.getWorldDirection(mirrorDirection);direction.y*=-1;
+ const up=mirrorUp.set(0,1,0).applyQuaternion(eye.quaternion);up.y*=-1;
+ mirrorCam.up.copy(up);mirrorCam.lookAt(direction.add(mirrorCam.position));mirrorCam.updateMatrixWorld();
+ // During a turn a distant window can be only two mirror texels wide.
+ // Move the central ray by whole texels in the previous map's basis.
+ // The same off-axis projection is used for drawing and water lookup,
+ // so no geometry moves and the adjustment never exceeds half a texel.
+ if(align){
+  const old=uniforms.uMirrorMatrix.value.elements,d=mirrorCam.matrixWorld.elements;
+  const w=-(old[3]*d[8]+old[7]*d[9]+old[11]*d[10]);
+  // Reset after turns larger than about 11 degrees per capture.
+  if(w>.98)for(let i=0;i<2;i++){
+   const pixels=i?mirrorBuffer.height:mirrorBuffer.width;
+   const prior=-(old[i]*d[8]+old[i+4]*d[9]+old[i+8]*d[10])/w;
+   const drift=(prior+m[i+8])*.5*pixels;
+   const next=m[i+8]+(round(drift)-drift)*2/pixels;
+   // Avoid invalidating a stationary culling cache through round-off.
+   const last=i?lastY:lastX;
+   m[i+8]=abs(next-last)<1e-12?last:next
+  }
+ }
+ // The reflected eye is under water. No point above the water clip can
+ // lie nearer than the vertical separation divided by the longest corner
+ // ray. Use that empty space for more depth precision across the lake.
+ // Preserve the exact lateral projection, including an off-centre lens.
+ const length=hypot(1,(1+abs(m[8]))/m[0],(1+abs(m[9]))/m[5]);
+ const near=min(4,(p.y-level-.06)/length);
+ if(near>mirrorCam.near){
+  const far=mirrorCam.far;
+  mirrorCam.near=near;
+  m[10]=-(far+near)/(far-near);m[14]=-2*far*near/(far-near);
+ }
+ if(align||near>eye.near)mirrorCam.projectionMatrixInverse.copy(mirrorCam.projectionMatrix).invert()
+}
 function updateReflections(force=false){
  const p=camera.position,water=mirrorTarget(camera);
  lowWaterline.update(p);
@@ -513,15 +576,19 @@ function updateReflections(force=false){
  // resolution for ripples and lights, without shading a landscape-width map.
  const mw=quality===2?960:thinDevice&&camera.aspect<1?384:640,mh=quality===2?600:384;
  const interval=max(quality===2?1/30:1/15,1/(visualOptions.reflectionLimit||30));
- if(reflectionLevel===level&&mirrorBuffer?.width===mw&&mirrorCam.aspect===camera.aspect&&
-    elapsed-mirrorTime+1e-5<interval&&!force)return;
+ const age=elapsed-mirrorTime;
+ const continuous=!force&&age>=0&&reflectionLevel===level&&mirrorBuffer?.width===mw&&
+  mirrorCam.aspect===camera.aspect;
+ if(continuous&&age+1e-5<interval)return;
+ // Beyond 12 cm, parallax can exceed the correction. A zoom or pause
+ // also starts a fresh grid without changing the mirror refresh rate.
+ const q=mirrorCam.position;
+ const align=continuous&&age<.25&&mirrorCam.fov===camera.fov&&mirrorCam.zoom===camera.zoom&&
+  (p.x-q.x)**2+(p.y+q.y-2*level)**2+(p.z-q.z)**2<.12**2;
  mirrorTime=elapsed;reflectionLevel=level;
  if(!mirrorBuffer)mirrorBuffer=new T.WebGLRenderTarget(mw,mh,{colorSpace:T.SRGBColorSpace});
  else if(mirrorBuffer.width!==mw)mirrorBuffer.setSize(mw,mh);
- mirrorCam.copy(camera);mirrorCam.position.set(p.x,2*level-p.y,p.z);
- const direction=camera.getWorldDirection(mirrorDirection);direction.y*=-1;
- const up=mirrorUp.set(0,1,0).applyQuaternion(camera.quaternion);up.y*=-1;
- mirrorCam.up.copy(up);mirrorCam.lookAt(direction.add(mirrorCam.position));mirrorCam.updateMatrixWorld();
+ aimMirror(camera,level,align);
  uniforms.uMirrorMatrix.value.multiplyMatrices(mirrorCam.projectionMatrix,mirrorCam.matrixWorldInverse);
  const scope=mirrorWindow(mirrorBuffer,mirrorCam.projectionMatrix,uniforms.uMirrorMatrix.value,level,ponds);
  streams.visible=false;setU('uReflection',1);setU('uClip',level-.04);
@@ -529,6 +596,7 @@ function updateReflections(force=false){
  fitVisibleFrame(p,true);sky.position.copy(mirrorCam.position);
  try{
   renderer.setRenderTarget(mirrorBuffer);campusSight.draw(mirrorCam,scope);
+  releaseViewDepth?.(true);
   setU('uMirrorMap',mirrorBuffer.texture)
  }finally{
   renderer.setRenderTarget(null);setU('uReflection',0);streams.visible=true;floating.visible=vis
@@ -595,6 +663,7 @@ function actualRender(dt=.016,force=false,opts={}){
  if(!indoor&&updateReflections(force))fitVisibleFrame(p);
  updateMeadow(p);hedgeTips.update(p);
  sky.position.copy(p);campusSight.draw();
+ if(quality<2||!visualOptions.shadows)releaseViewDepth?.(false);
  if(typeof campusLens!=='undefined')campusLens.draw();
  if(typeof firstFrame!=='undefined')firstFrame.submitted()
 }

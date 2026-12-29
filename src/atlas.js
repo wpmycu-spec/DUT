@@ -639,7 +639,12 @@ vec3 glassTone(vec3 base,vec3 rd,vec3 n,vec3 p,float st){
   }
  }
  #endif
- amount=mix(amount,.946,fres)*(1.-.623*uNight);
+ // A dark classroom reveals the reflected sky and opposite tree line.
+ // Keep the existing transmission through lit rooms. Use the room's
+ // own light level, so turning cannot switch between two treatments.
+ float vacant=1.-smoothstep(.035,.47,lit);
+ float room=1.-uNight*(.623-.347*vacant);
+ amount=mix(amount*room,.946*(room+.153*uNight),fres);
  vec3 tint=mix(vec3(.772,.944,1.036),vec3(.793,1.012,1.121),coating);
  vec3 gl=mix(inside,reflected*tint,amount);
  // A rain film makes the skylight a little stronger on each pane.

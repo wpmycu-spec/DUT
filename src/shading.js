@@ -144,12 +144,22 @@ const porchLights=(()=>{
  }
  return {update}
 })();
+// Subtract the eye before rotating into its basis. Multiplying projection
+// and view first loses the distinction between a pane and its backing when
+// the camera pans across the lake. Keep the projection as the last step
+// for both the player's view and the reflected view, including low detail.
+const worldVertex=`
+vec4 campusClip(vec3 point){
+ vec3 eye=mat3(viewMatrix)*(point-cameraPosition);
+ return projectionMatrix*vec4(eye,1.);
+}
+`;
 // The large campus shaders already return display colours. They have no
 // Three fog, lighting or output-transform chunks. Declare their inputs
 // explicitly so the screen and mirror can share one WebGL 2 program.
 // ShaderMaterial would compile the same code again on the first lake visit.
 function makeShader(vs,fs,opts={},layout=''){
- const base={vertexShader:vs,fragmentShader:fs,uniforms,side:T.DoubleSide,...opts};
+ const base={vertexShader:worldVertex+vs,fragmentShader:fs,uniforms,side:T.DoubleSide,...opts};
  if(!layout||!renderer.capabilities.isWebGL2||!T.RawShaderMaterial)return new T.ShaderMaterial(base);
  const instanced=layout==='instances'||layout==='traffic';
  const mat=new T.RawShaderMaterial({...base,glslVersion:T.GLSL3});
@@ -734,12 +744,16 @@ void main(){
  // One of each pair of opposite faces can face a perspective camera.
  // Rotate the positive face by a half-turn about a tangent when the
  // observer is on the other side. The winding and outward normal agree.
- if(dot(m*normal,cameraPosition-instanceMatrix[3].xyz)<0.){
+ // Box normals use one axis. Inverse scaling would multiply the
+ // result by a positive scalar that the later normalize discards.
+ norm=m*normal;
+ if(dot(norm,cameraPosition-instanceMatrix[3].xyz)<0.){
   p.xyz*=2.*normal.zxy-1.;
-  norm=-normal;
+  norm=-norm;
  }
- #endif
+ #else
  norm=m*(norm/max(vec3(.000001),vec3(dot(m[0],m[0]),dot(m[1],m[1]),dot(m[2],m[2]))));
+ #endif
  // An affine position always has w=1, including the three-component
  // columns used for the fixed geometry. Do not propagate a padded w.
  p=vec4((instanceMatrix*p).xyz,1.);
@@ -750,7 +764,7 @@ void main(){
  #endif
  vC=finish;vUV=uv;vN=normalize(mat3(modelMatrix)*norm);
  vP=(modelMatrix*p).xyz;
- gl_Position=projectionMatrix*viewMatrix*vec4(vP,1.);
+ gl_Position=campusClip(vP);
 }`;
 // Settling snow and airborne particles use the same roof outlines.
 const shelterGL=`
@@ -824,6 +838,7 @@ void main(){
  float grit=granules.r;
  float tint=no(uv*.92+2.45)+.33*no(uv*4.6)-.665;
  float ao=1.,glass=0.,glint=0.,emission=0.,rebound=0.;
+ vec3 sheen=vec3(0.);
  #ifndef PLANT_BATCH
  #ifndef PRIMITIVE
  if(m==41.){
@@ -1033,8 +1048,11 @@ void main(){
    c*=1.+close*(.106*crystal.b+.061*crystal.g-.214*mica+.117*feldspar);
    c+=close*vec3(.038,.016,.012)*crystal.x;
   }
-  c=mix(c,skyLight(reflect(rd,n)),.019+.124*fres);
-  glint=.117+.056*fres;
+  vec3 ray=reflect(rd,n);
+  float polish=(.024+.173*fres)*(1.+close*(.153*granules.g+.109*tint));
+  sheen=mix(uGround*(.49-.23*uNight),skyLight(ray),smoothstep(-.17,.15,ray.y))*polish;
+  c*=1.-polish;
+  glint=.114+.072*fres;
  }else if(m==2.){
   float knot=no(uv*vec2(1.37,2.52));
   float grain=no(uv*vec2(1.82,59.)+vec2(.0,knot*3.21));
@@ -1075,9 +1093,11 @@ void main(){
   #endif
  }else if(m==3.){
   float fres=pow(clamp(1.-abs(dot(rd,n)),0.,1.),3.);
-  c=mix(c,skyLight(reflect(rd,n)),.081+.178*fres);
+  vec3 ray=reflect(rd,n);
   float rough=.091*granules.g+.058*tint;
-  c*=1.+rough;
+  float polish=(.087+.223*fres)*(1.+rough);
+  sheen=mix(uGround*(.54-.23*uNight),skyLight(ray),smoothstep(-.21,.17,ray.y))*polish;
+  c*=(1.+rough)*(1.-polish);
   glint=.261*(1.+rough*1.87);
  }
  else if(m==5.||m==17.){glass=1.;if(vPane>-.01)st=vPane;}
@@ -1334,10 +1354,14 @@ void main(){
    stamped=trackMark(p,ds)*smoothstep(.013,.31,cover);
   cover*=1.-.807*stamped;
   c=mix(c,vec3(.929,.955,.988)*(1.+dust),cover)*(1.-.188*stamped);
+  sheen*=1.-cover;
   glint*=1.-.83*cover;
  }
  float sh=dot(n,uSun)>.001||glass>.003?directShadow(p,n):0.;
  vec3 o=illuminate(c,n,p,sh,ao);
+ // The reflected sky has already been lit. Apply local occlusion to
+ // the return, without multiplying it by the sun for a second time.
+ o+=sheen*(.36+.64*ao)*(.69+.31*sh);
  // Warm transmission through backlit leaves, including their reflection.
  if(uFineLight>.5&&m==8.&&uSeason<2.5&&uIndoor<.5){
   float facing=max(0.,dot(rd,uSun));
@@ -1452,7 +1476,12 @@ void main(){
   o*=rough;
   glint=.302;
  }
- if(glint>.0)o+=uDirect*pow(max(0.,dot(reflect(rd,n),uSun)),24.)*sh*glint;
+ if(glint>.0){
+  float finish=m==3.?58.:m==34.?36.:24.;
+  float power=mix(finish,24.,smoothstep(14.,56.,ds));
+  float spec=pow(max(0.,dot(reflect(rd,n),uSun)),power);
+  o+=uDirect*spec*sh*glint*(.69+.31*power/24.);
+ }
  if(emission>.0)o=mix(o,c*1.2+vec3(.1,.06,.0),.18+.82*uNight);
  #endif
  gl_FragColor=vec4(air(o,p),1.);
@@ -1588,12 +1617,49 @@ const closedMaterial=makeShader(surfaceVS,solidMat.fragmentShader,{side:T.FrontS
 const reflectedPrimitive=makeShader(surfaceVS,solidMat.fragmentShader,{defines:{PRIMITIVE:1}},'instances');
 // The box batches are axis-aligned in their own local frames. Keep the
 // three faces with positive normals, letting the vertex shader pick the side.
-// Mirrored transforms still use all six. Shadow depth uses full closed solids.
+// Mirrored transforms still use all six. The sun makes its own selection
+// in orthographic space, independent of the viewer and the lake camera.
 const viewBoxMaterial=makeShader(surfaceVS,solidMat.fragmentShader,{side:T.FrontSide,defines:{PRIMITIVE:1,BOX_VIEW:1}},'instances');
 // Open-sided plant clumps use neither window tracing nor interior lighting.
 // Preserve double-sided winding, textured foliage and snow on the canopy.
 const plantMaterial=makeShader(surfaceVS,solidMat.fragmentShader,{defines:{PRIMITIVE:1,PLANT_BATCH:1}},'instances');
-const pairedBoxes=[];
+const pairedBoxes=[],cutSolids=[];
+// A clipped triangle may land on the other side of a sample after
+// subpixel rounding. Keep whole boxes across the shadow-map boundary
+// and at the light's near plane, where the back face can be exposed.
+function prepareBoxDepth(cam){
+ if(!pairedSun){fullBoxDepth(true);return}
+ const v=cam.matrixWorldInverse.elements,m=cam.projectionMatrix.elements;
+ const width=(1-abs(m[12]))/abs(m[0]),height=(1-abs(m[13]))/abs(m[5]);
+ const vertical=abs(v[6])>.99999;
+ const full=geomOf('b').index;
+ function enclosed(p,r,s,t){
+  const x=v[0]*p.x+v[4]*p.y+v[8]*p.z+v[12];
+  const y=v[1]*p.x+v[5]*p.y+v[9]*p.z+v[13];
+  const z=v[2]*p.x+v[6]*p.y+v[10]*p.z+v[14];
+  const dx=s===undefined?r:abs(v[0])*r+abs(v[4])*s+abs(v[8])*t;
+  const dy=s===undefined?r:abs(v[1])*r+abs(v[5])*s+abs(v[9])*t;
+  const dz=s===undefined?r:abs(v[2])*r+abs(v[6])*s+abs(v[10])*t;
+  return abs(x)+dx<width-.03&&abs(y)+dy<height-.03&&
+   z+dz< -cam.near-.125&&z-dz> -cam.far+.125
+ }
+ for(const obj of pairedBoxes){
+  if(!obj.visible)continue;
+  if(!vertical&&!obj.userData.borrowable){
+   const ball=obj.boundingSphere;
+   if(enclosed(ball.center,ball.radius))continue;
+   const b=campusSight.bounds(obj);
+   if(b&&enclosed(b,b.r,b.s,b.t))continue
+  }
+  obj.geometry.index=full;
+  cutSolids.push(obj.geometry)
+ }
+}
+function restoreBoxDepth(){
+ if(!pairedSun){fullBoxDepth(false);return}
+ for(const g of cutSolids)g.index=boxSides;
+ cutSolids.length=0
+}
 let boxSides;
 function frontPairs(shape){
  if(boxSides)return boxSides;
@@ -1607,7 +1673,7 @@ function frontPairs(shape){
 }
 function fullBoxDepth(full){
  const index=full?geomOf('b').index:boxSides;
- for(const geo of pairedBoxes)geo.index=index
+ for(const obj of pairedBoxes)obj.geometry.index=index
 }
 // Primitive batches contain only affine transforms. Work directly on their
 // packed columns and skip already enclosed spheres before the union step.
@@ -1698,10 +1764,16 @@ async function commitGeometry(checkpoint){
    g.index=shape.index;g.attributes={...shape.attributes};g.boundingSphere=shape.boundingSphere;
    g.setAttribute('finish',new T.InstancedBufferAttribute(finish,4,true));
    const paired=closed&&o.kind==='b';
-   if(paired){g.index=frontPairs(shape);pairedBoxes.push(g)}
+   if(paired){
+    g.index=frontPairs(shape);
+    // Alias the existing normals, with no new vertex storage. Other
+    // instances get a zero vector in the shared depth shader.
+    if(pairedSun)g.setAttribute('sunFace',g.attributes.normal)
+   }
    // The builder already populated each matrix in GPU order. Avoid writing
    // a second full set of identities only to overwrite them immediately.
    const mesh=new T.InstancedMesh(g,paired?viewBoxMaterial:closed?closedMaterial:plant?plantMaterial:reflectedPrimitive,0);
+   if(paired)pairedBoxes.push(mesh);
    setPlacement(mesh,m,stride);
    if(ids){
     const rgba=new Uint32Array(finish.buffer),original=new Uint32Array(o.finishes.buffer);
@@ -2017,18 +2089,24 @@ async function drawSigns(checkpoint){
  const data=new Uint8Array(size*height);
  const list=new Map();
  // Store the two colours per sign independently of the glyph mask.
- const sample=makeCanvas(1).getContext('2d',{willReadFrequently:true});
+ let sample;
  const swatches=new Map([[null,[0,0,0,0]]]);
  function rgba(color){
   if(color==null)return swatches.get(null);
   if(!swatches.has(color)){
-   sample.clearRect(0,0,1,1);sample.fillStyle='#fff';
-   sample.fillStyle=typeof color==='number'?'#'+color.toString(16).padStart(6,'0'):color;
-   sample.fillRect(0,0,1,1);swatches.set(color,Array.from(sample.getImageData(0,0,1,1).data))
+   // Reuse the model palette for opaque swatches. Reserve canvas
+   // readback for CSS colours with named components or transparency.
+   if(typeof color==='number'||/^#[a-f\d]{6}$/i.test(color))swatches.set(color,[...rgb(color),255]);
+   else{
+    sample??=makeCanvas(1).getContext('2d',{willReadFrequently:true});
+    sample.clearRect(0,0,1,1);sample.fillStyle='#fff';sample.fillStyle=color;
+    sample.fillRect(0,0,1,1);swatches.set(color,Array.from(sample.getImageData(0,0,1,1).data))
+   }
   }
   return swatches.get(color)
  }
- let done=0,top=0;
+ let done=0,top=0,font='';
+ ctx.fillStyle='#fff';ctx.textAlign='center';ctx.textBaseline='middle';
  const flush=bottom=>maskRows(ctx,data,3,size,height,top,bottom-top,
   checkpoint&&(()=>checkpoint(.96*done/max(1,order.length))));
  for(const slot of order){
@@ -2039,12 +2117,12 @@ async function drawSigns(checkpoint){
    top=y-pad
   }
   if(checkpoint&&!(++done%15))await checkpoint(.96*done/order.length);
-  ctx.save();ctx.translate(x+w/2,y+h/2-top);
   const chars=Array.from(text);
-  ctx.fillStyle='#fff';ctx.textAlign='center';ctx.textBaseline='middle';
   let fs=round(min(vertical?w*.89:h*.86,vertical?h*.92/chars.length:w*.98/(chars.length*.97)));
   fs=max(6,fs);
-  ctx.font=(style==='brush'?'normal ':'bold ')+fs+'px '+(fonts[style]||fonts.sans);
+  const next=(style==='brush'?'normal ':'bold ')+fs+'px '+(fonts[style]||fonts.sans);
+  if(next!==font)ctx.font=font=next;
+  ctx.save();ctx.translate(x+w/2,y+h/2-top);
   if(style==='dut'&&typeof DUT_SEAL==='string'&&typeof Path2D!=='undefined'){
    ctx.scale(w/187.02,h/187.02);ctx.translate(-105.795,-102.166);
    ctx.fill(new Path2D(DUT_SEAL))
@@ -2067,7 +2145,8 @@ async function drawSigns(checkpoint){
     // segment, leaving the height of the original anchor unchanged.
     const lift=it.floor==='terrain'?terrain(px,pz)-terrain(cx,cz):it.floor?0:(v-.5)*hh;
     entry.p.push(px,cy+lift,pz);
-    entry.uv.push((x+(it.mirror?1-u:u)*w)/size,1-(y+(1-v)*h)/height);
+    // Store exact atlas texels. Even the largest sheet fits in 16 bits.
+    entry.uv.push(x+(it.mirror?1-u:u)*w,height-y-(1-v)*h);
     entry.ink.push(...ink);entry.back.push(...back);
    }
    entry.idx.push(n,n+1,n+2,n,n+2,n+3);
@@ -2079,36 +2158,65 @@ async function drawSigns(checkpoint){
  const tex=packedMask(data,size,height,8);
  const signMat=makeShader(`varying vec2 st;varying vec3 vP;varying vec4 ink,back;
   attribute vec4 inkColor,backColor;
-  void main(){ink=inkColor;back=backColor;st=uv;vP=position;gl_Position=projectionMatrix*viewMatrix*vec4(vP,1.);}`,sharedGL+`
-  varying vec2 st;varying vec3 vP;varying vec4 ink,back;uniform sampler2D atlas;
+  void main(){ink=inkColor;back=backColor;st=uv;vP=position;gl_Position=campusClip(vP);}`,sharedGL+`
+  varying vec2 st;varying vec3 vP;varying vec4 ink,back;
+  uniform sampler2D atlas;
+  uniform vec2 atlasStep;
+  // Dark paint belongs in the same light as the stone behind it. An
+  // unconditional return to the original swatch makes charcoal as bright
+  // as shaded limestone at twilight. Only pale lettering reflects much
+  // of the diffuse fill. The backing has no independent light source.
+  vec3 lettering(vec3 pigment,vec3 light,float bounce){
+   float luma=dot(pigment,vec3(.239,.667,.094));
+   // Keep the return from a saturated red or blue front as well.
+   float peak=max(pigment.r,max(pigment.g,pigment.b));
+   float pale=smoothstep(.24,.71,max(luma,.62*peak+.71*(peak-luma)));
+   vec3 fill=mix(vec3(.986),uAmbient,.14+.07*uNight)*(1.-.29*uNight);
+   return pigment*mix(light,max(light,fill),pale*bounce);
+  }
   void main(){
    // The winding matches the visible face. Compute derivatives before
    // the alpha test, so letters at the edge of a quad have a stable normal.
    vec3 n=normalize(cross(dFdx(vP),dFdy(vP)));
+   bool plaque=uIndoor<.5&&n.y<=.8;
+   vec2 footprint=fwidth(st);
+   float span=max(min(footprint.x,footprint.y),.39*max(footprint.x,footprint.y));
+   float mask=texture2D(atlas,st*atlasStep,plaque?-.38:0.).r;
    if(uReflection>.5&&vP.y<uClip)discard;
-   float a=texture2D(atlas,st).r*ink.a;
-   float weight=a+back.a*(1.-a);if(weight<.26)discard;
-   vec3 paint=mix(back.rgb,ink.rgb,a/weight);
-   vec3 lit=paint;
-   if(uIndoor<.5){
-    bool pavement=n.y>.8;
+   float cut=.26;
+   if(plaque){
+    // Preserve fractional strokes as the view turns oblique. Fade out
+    // before the coarse atlas mips start mixing neighbouring notices.
+    float detail=1.-smoothstep(2.,6.,span);
+    mask+=mask*(1.-mask)*detail*(mask-.02);
+    // Suppress stray coverage from adjacent glyphs before fading. A
+    // fixed alpha test after the fade would make dark strokes pop off.
+    float edge=mix(.26,.045,detail);
+    mask*=smoothstep(.43*edge,edge,mask);
+    mask*=1.-smoothstep(5.5,11.,span);
+    cut=.004;
+   }
+   float a=mask*ink.a;
+   float weight=a+back.a*(1.-a);if(weight<cut)discard;
+   vec3 lit=mix(back.rgb,ink.rgb,a/weight);
+   if(plaque){
+    float sun=dot(n,uSun)>.001?directShadow(vP,n):0.;
+    vec3 light=illuminate(vec3(1.),n,vP,sun,1.)+.64*pavementLight(vP,2.5);
+    vec3 front=lettering(ink.rgb,light,.79);
+    lit=back.a>0.?mix(lettering(back.rgb,light,.23),front,a/weight):front;
+   }else if(uIndoor<.5){
+    // Paint on a track follows the grain and the shade of the running surface.
     float ao=texture2D(uAO,mapUV(vP.xz)).r;
-    float sun=directShadow(vP,n);
-    if(pavement){
-     // Paint on a track follows the grain and the shade of the running surface.
-     float granule=texture2D(uGrain,vP.xz*.216).g;
-     paint*=.89+.15*granule;
-     weight*=.67+.31*smoothstep(.09,.32,granule);
-    }
-    vec3 shade=illuminate(paint,n,vP,sun,pavement?ao:1.);
-    shade+=pavementLight(vP,pavement?0.:2.5)*(paint*.75+.14);
-    // Retain some fill on high-contrast wayfinding and backlit panels.
-    lit=pavement?shade:mix(paint*(1.-uNight*.29),shade,.41-.19*uNight);
+    float granule=texture2D(uGrain,vP.xz*.216).g;
+    lit*=.89+.15*granule;
+    weight*=.67+.31*smoothstep(.09,.32,granule);
+    lit=illuminate(lit,n,vP,directShadow(vP,n),ao)+pavementLight(vP,0.)*(lit*.75+.14);
    }
    gl_FragColor=vec4(air(lit,vP),weight);
-  }`,{uniforms:{...uniforms,atlas:{value:tex}},transparent:true,side:T.FrontSide},'signs');
+  }`,{uniforms:{...uniforms,atlas:{value:tex},atlasStep:{value:new T.Vector2(1/size,1/height)}},transparent:true,side:T.FrontSide},'signs');
  for(let item of list.values()){
-  const g=flatGeom(item.p,null,null,item.uv,item.idx);
+  const g=flatGeom(item.p,null,null,null,item.idx);
+  g.setAttribute('uv',new T.Uint16BufferAttribute(item.uv,2));
   g.setAttribute('inkColor',new T.Uint8BufferAttribute(item.ink,4,true));
   g.setAttribute('backColor',new T.Uint8BufferAttribute(item.back,4,true));
   staticItem(new T.Mesh(g,signMat),3,false)
@@ -2120,9 +2228,26 @@ let lastShadowFrame=-1;
 const sunCam=new T.OrthographicCamera(-115,115,115,-115,1,550);
 sunCam.layers.set(2);
 const shadowMat=new T.MeshDepthMaterial({side:T.DoubleSide,depthPacking:T.BasicDepthPacking,colorWrite:false});
-if(compactTransforms)shadowMat.onBeforeCompile=shader=>{
+const pairedSun=compactTransforms&&renderer.capabilities.isWebGL2;
+if(compactTransforms&&!pairedSun)shadowMat.onBeforeCompile=shader=>{
  shader.vertexShader=shader.vertexShader.replace('#include <project_vertex>',affineDepth)
 };
+if(pairedSun){
+ shadowMat.defaultAttributeValues={sunFace:[0,0,0]};
+ shadowMat.onBeforeCompile=shader=>{
+  // Orthographic rays are parallel. Only the face nearer the sun can
+  // supply the minimum depth of a closed box. Match r160's opposite
+  // vertex order, including the diagonal on each of its six quads.
+  shader.vertexShader='#ifdef USE_INSTANCING\nattribute vec3 sunFace;\n#endif\n'+
+   shader.vertexShader.replace('#include <project_vertex>',`
+    #ifdef USE_INSTANCING
+     vec3 face=abs(sunFace);vec3 axis=mat3(instanceMatrix)*face;
+     if(dot(face,face)==1.&&(mat3(modelViewMatrix)*axis).z<0.)
+      transformed*=face.y>.5?vec3(1.,-1.,-1.):vec3(-1.,1.,-1.);
+    #endif
+   `+affineDepth)
+ }
+}
 // Both passes only write depth. Three r160 accepts zero colour outputs on
 // its multiple render target, but may set up draw buffers again on rebind.
 function bindShadowTarget(target){
@@ -2193,12 +2318,13 @@ function refreshShadow(pos,force=false){
  projection.multiplyMatrices(sunCam.projectionMatrix,sunCam.matrixWorldInverse);
  uniforms.uShadowPitch.value.set(2*span/size,1/(sunCam.far-sunCam.near));
  scene.overrideMaterial=shadowMat;
- fullBoxDepth(true);
  try{
+  prepareBoxDepth(sunCam);
   bindShadowTarget(shadowRT);campusSight.draw(sunCam);renderer.setRenderTarget(null);
   if(typeof canopyPass==='function')canopyPass(false);
  }finally{
-  fullBoxDepth(false);scene.overrideMaterial=null;renderer.setRenderTarget(null)
+  restoreBoxDepth();
+  scene.overrideMaterial=null;renderer.setRenderTarget(null)
  }
  setU('uSunMap',shadowRT.depthTexture);
 }

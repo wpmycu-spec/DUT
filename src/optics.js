@@ -84,8 +84,10 @@ const campusLens=(()=>{
   }
   // Only the unobstructed, luminous part of the solar disc can scatter
   // through the aperture. A pale lintel or passing headlight is not sky.
+  // Every pixel sees the same nine disc samples. Store the result once
+  // in the first alpha texel of this view's existing lighting buffer.
   float aperture(){
-   if(sunEdge.w<=.001||length((v-sunEdge.xy)*frustum.xy)>.118)return 0.;
+   if(sunEdge.w<=.001||gl_FragCoord.x>=1.||gl_FragCoord.y>=1.)return 0.;
    float open=0.;
    for(int j=-1;j<=1;j++)for(int i=-1;i<=1;i++){
     vec2 q=sunEdge.xy+vec2(float(i),float(j))*.0038/frustum.xy;
@@ -191,7 +193,7 @@ const campusLens=(()=>{
    float edge=min(p.y,abs(p.x*.8660254-p.y*.5));
    float ray=1.-smoothstep(.0,.0028+.026*r,edge);
    float veil=.81*exp(-34.*r)+.71*ray*ray*exp(-27.*r);
-   return texture(relief,v).a*veil*(1.-smoothstep(.072,.11,r))*sunEdge.w;
+   return texelFetch(relief,ivec2(0),0).a*veil*(1.-smoothstep(.072,.11,r))*sunEdge.w;
   }
   void main(){
    vec3 c=texture(source,v).rgb;
@@ -215,7 +217,7 @@ const campusLens=(()=>{
    c+=mid*(vec3(.019,.012,.006)+winter*vec3(.002,.005,.014));
    c=mix(vec3(dot(c,vec3(.236,.661,.103))),c,.982+.027*dusk-.066*openSky);
    // A warm lamp keeps its own colour. Daylight diffusion is restrained.
-   vec3 glow=aura*(.105+.25*night+.105*dusk);
+   vec3 glow=aura*(.105+.216*night+.092*dusk);
    if(sunEdge.w>.001){
     glow+=vec3(1.,.68,.36)*lit.a*sunEdge.w;
     if(frustum.z>.0)glow+=vec3(1.,.78,.48)*sunBloom();
@@ -228,7 +230,7 @@ const campusLens=(()=>{
     float toe=1.-smoothstep(.03,.53,y);
     float warm=smoothstep(.43,.88,y)*(1.-night);
     c+=detail*mid*.132*(1.-dusk);
-    c+=c*(1.-c)*(c-.44)*.411;
+    c+=c*(1.-c)*(c-.44)*(.411-.181*toe);
     c+=vec3(-.007,.008,.026)*toe*(1.-.67*night);
     c+=vec3(.026,.009,-.012)*warm*(.49+.51*dusk);
     // Red-orange diffusion only around bright sources on a dark field.

@@ -7,16 +7,16 @@ const assert=require('node:assert/strict');
 const root=path.resolve(__dirname,'..'),T=require(path.join(root,'assets/three.min.js'));
 let seed=372822;
 function rand(){seed=(Math.imul(seed,1664525)+1013904223)>>>0;return seed/4294967296}
-const camera=new T.PerspectiveCamera(64,1.6,.05,5200);
+const camera=new T.PerspectiveCamera(64,1.6,.18,5200);
 const savedMeshes=[],viewBoxMaterial=new T.MeshBasicMaterial(),solidMat=new T.MeshBasicMaterial(),staticStage={children:[]};
 viewBoxMaterial.defines={PRIMITIVE:1,BOX_VIEW:1};
 const source=fs.readFileSync(path.join(root,'src/sight.js'),'utf8');
-const hook='return {prepare,filter,draw}';
+const hook='return {prepare,filter,draw,bounds}';
 assert.ok(source.includes(hook));
 const context=vm.createContext({T,camera,savedMeshes,staticStage,viewBoxMaterial,solidMat,indoor:'',sceneryIndex:null,
  mat4:()=>new T.Matrix4(),min:Math.min,max:Math.max,abs:Math.abs,floor:Math.floor,
  renderer:{render(){throw Error('lost context')}},scene:{}});
-const api=vm.runInContext(source.replace(hook,'return {prepare,filter,draw,depth,W,H,view}')+'\ncampusSight',context);
+const api=vm.runInContext(source.replace(hook,'return {prepare,filter,draw,depth,W,H,guard,view}')+'\ncampusSight',context);
 const shapes=[];
 function add(x,y,z,w,h,d,yaw,stable=true){
  const o=new T.InstancedMesh(new T.BoxGeometry(),viewBoxMaterial,1);
@@ -40,12 +40,14 @@ function hit(origin,u,limit){
   a=Math.max(a,Math.min(s,t));b=Math.min(b,Math.max(s,t));
   if(a>b)return false
  }
- return b>=camera.near&&a<=limit
+ // Only the entering face is drawn. The far face cannot stand in for
+ // a front surface cut by the near plane.
+ return a>=camera.near&&a<=limit
 }
 async function check(){
  await api.prepare();
  let checked=0,dropped=0,empty=0,views=0;
- const {W,H,depth}=api,up=new T.Vector3(),right=new T.Vector3(),forward=new T.Vector3(),dir=new T.Vector3();
+ const {W,H,guard,depth}=api,up=new T.Vector3(),right=new T.Vector3(),forward=new T.Vector3(),dir=new T.Vector3();
  const grid=new Uint8Array(W*H);
  function inspect(){
   camera.updateProjectionMatrix();camera.updateMatrixWorld();
@@ -65,7 +67,9 @@ async function check(){
     if(!Number.isFinite(depth[j])||grid[j])continue;
     let corners=0;
     for(let k=0;k<4;k++){
-     const u=2*(j%W+(k&1))/W-1,v=2*(Math.floor(j/W)+(k>>1))/H-1;
+     // Include the offscreen guard. Its corners lie outside [-1,1].
+     const u=2*(j%W+(k&1)-guard)/(W-2*guard)-1;
+     const v=2*(Math.floor(j/W)+(k>>1)-guard)/(H-2*guard)-1;
      dir.copy(forward).addScaledVector(up,v).addScaledVector(right,u);
      if(!hit(origin,dir,depth[j]))break;
      corners++
@@ -81,6 +85,12 @@ async function check(){
   if(!count)empty++
  }
  inspect();
+ // Pan almost parallel to the long left wall, including points where
+ // the near rectangle reaches past the face on an ultrawide display.
+ camera.fov=98;camera.aspect=3.1;
+ for(const z of [-5.43,-5.21,-4.91,-4.71,-4.29]){
+  camera.position.set(-10,1,z);camera.lookAt(-17,1,-7.2);inspect()
+ }
  for(let i=0;i<168;i++){
   camera.fov=33+rand()*65;camera.aspect=[.4,.71,1.33,1.78,2.58,3.1][i%6];
   camera.position.set(-18+36*rand(),-1+10*rand(),-12+24*rand());
@@ -284,6 +294,10 @@ function mirrorSamples(){
  const tex={scissor:new T.Vector4()},level=4.25;
  const water=[{l:-36,r:36,t:-37,b:-4,y:level},{l:41,r:58,t:-13,b:0,y:level+.176},
   {l:-500,r:500,t:-500,b:500,y:level+3}];
+ for(const s of water){
+  s.p=[[s.l,s.t],[s.r,s.t],[s.r,s.b],[s.l,s.b]];
+  s.waterIndices=[0,1,2,0,2,3]
+ }
  let reduced=0,samples=0;
  for(let i=0;i<960;i++){
   const [W,H]=[[960,600],[640,384],[384,384]][i%3];tex.width=W;tex.height=H;
@@ -291,6 +305,12 @@ function mirrorSamples(){
   cam.lookAt(rand()*65-24,level+rand()*8-4,rand()*33-34);
   cam.aspect=[.45,1.78,2.6][i%3];cam.fov=42+rand()*48;cam.rotateZ(rand()-.5);
   cam.updateProjectionMatrix();cam.updateMatrixWorld();
+  // Exercise both half-texel limits of the off-axis mirror projection.
+  if(i%3){
+   cam.projectionMatrix.elements[8]+=(i&1?1:-1)/W;
+   cam.projectionMatrix.elements[9]+=(i&2?1:-1)/H;
+   cam.projectionMatrixInverse.copy(cam.projectionMatrix).invert()
+  }
   pv.multiplyMatrices(cam.projectionMatrix,cam.matrixWorldInverse);
   const lens=windowFor(tex,cam.projectionMatrix,pv,level,water);
   if(!tex.scissorTest){assert.equal(lens,cam.projectionMatrix);continue}
@@ -317,4 +337,54 @@ function mirrorSamples(){
  assert(reduced>400&&samples>8000);
  console.log('PASS 960 mirror poses,',reduced,'smaller draw areas,',samples,'water samples with wave and streak margins')
 }
-check().then(ranges).then(terrain).then(mirrorSamples).catch(e=>{console.error(e);process.exitCode=1});
+function mirrorGrid(){
+ const file=fs.readFileSync(path.join(root,'src/render.js'),'utf8');
+ const source=file.slice(file.indexOf('const mirrorDirection='),file.indexOf('function resize('));
+ const eye=new T.PerspectiveCamera(62,16/9,.18,5200),mirror=new T.PerspectiveCamera();
+ eye.position.set(-322,6.4,-360);
+ const level=4.73,previous=new T.Matrix4(),vp=new T.Matrix4();
+ const sim={...context,camera:eye,mirrorCam:mirror,mirrorBuffer:null,mirrorTime:-100,reflectionLevel:-999,
+  uniforms:{uMirrorMatrix:{value:vp}},V3:()=>new T.Vector3(),hypot:Math.hypot,round:Math.round,
+  visualOptions:{},thinDevice:true,quality:1,elapsed:3,mirrorTarget:()=>({y:level,strength:1}),
+  lowWaterline:{update(){}},setU(){},mirrorWindow(){},ponds:[],streams:{},floating:{},sky:{position:new T.Vector3()},
+  fitVisibleFrame(){},renderer:{setRenderTarget(){}},campusSight:{draw(){}},releaseViewDepth:null};
+ const update=vm.runInNewContext(source+'\nupdateReflections',sim);
+ const ray=new T.Vector4(),oldRay=ray.clone();
+ let count=0;
+ function sample(reset=false,force=false){
+  sim.elapsed+=.08;
+  previous.copy(vp);
+  const lens=eye.projectionMatrix.clone();
+  assert.ok(update(force));assert.ok(!update());
+  assert.ok(eye.projectionMatrix.equals(lens));
+  const m=mirror.projectionMatrix,undo=m.clone().multiply(mirror.projectionMatrixInverse);
+  assert.ok(undo.elements.every((v,i)=>Math.abs(v-+(i%5===0))<1e-9));
+  oldRay.set(0,0,-1,0).applyMatrix4(mirror.matrixWorld);
+  ray.copy(oldRay).applyMatrix4(vp);oldRay.applyMatrix4(previous);
+  for(const [i,pixels] of [[0,sim.mirrorBuffer.width],[1,sim.mirrorBuffer.height]]){
+   const shift=(m.elements[8+i]-lens.elements[8+i])*pixels*.5;
+   assert.ok(Math.abs(shift)<.500001);
+   if(reset)assert.equal(shift,0);
+   else{
+    const move=(ray.getComponent(i)/ray.w-oldRay.getComponent(i)/oldRay.w)*pixels*.5;
+    assert.ok(Math.abs(move-Math.round(move))<1e-8);count++
+   }
+  }
+ }
+ for(const [aspect,tier] of [[2.16,1],[.5,1],[1.77,2]]){
+  eye.rotation.set(.07,-1.44,0,'YXZ');
+  sim.quality=tier;eye.aspect=aspect;eye.updateProjectionMatrix();sample(true);
+  for(const angle of [.035,.07,.14,.28,2.2,4.9,1.5,-2.1,-5.2,-2.1,1.5,4.9,0]){
+   eye.rotation.set(.07+angle*.002,-1.44+angle*Math.PI/180,0,'YXZ');sample()
+  }
+  const stable=vp.clone();sample();assert.ok(vp.equals(stable));
+  eye.position.x+=.4;sample(true);
+  eye.rotateY(.4);sample(true);
+  eye.zoom+=.1;eye.updateProjectionMatrix();assert.ok(!update());sample(true);
+  sim.elapsed+=.3;eye.rotateY(.012);sample(true);
+  sim.elapsed-=.5;eye.rotateY(.012);sample(true);
+  eye.rotateY(.012);sample(true,true)
+ }
+ console.log('PASS reflected grid alignment',count,'axes, bounded shifts, resets and inverse projection')
+}
+check().then(ranges).then(terrain).then(mirrorSamples).then(mirrorGrid).catch(e=>{console.error(e);process.exitCode=1});

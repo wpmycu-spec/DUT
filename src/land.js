@@ -415,7 +415,7 @@ function labSnowSketch(){
 function makeGroundMaterial(winter){
  return makeShader(`
  varying vec3 vP,vN;
- void main(){vN=normal;vP=position;gl_Position=projectionMatrix*viewMatrix*vec4(position,1.);}
+ void main(){vN=normal;vP=position;gl_Position=campusClip(position);}
  `,sharedGL+shelterGL+snowPathGL+lawnGL+`
  varying vec3 vP,vN;
  uniform sampler2D uSurface,uBlade,uLocalPlan;
@@ -570,7 +570,12 @@ function makeGroundMaterial(winter){
   vec2 local=(g-uPlanCenter)/96.;
   float fine=1.-smoothstep(.335,.475,max(abs(local.x),abs(local.y)));
   vec4 closePlan=texture2D(uLocalPlan,g*vec2(1.,-1.)/96.);
-  vec3 base=mix(texture2D(uSurface,coord).rgb,closePlan.rgb,fine);
+  // At street level most visible paving is entirely within the detailed
+  // plan. Skip the other anisotropic map there. Take derivatives before
+  // branching so the transition and distant markings keep their mip.
+  vec2 du=dFdx(coord),dv=dFdy(coord);
+  vec3 base=closePlan.rgb;
+  if(fine<1.)base=mix(textureGrad(uSurface,coord,du,dv).rgb,base,fine);
   float contact=mix(1.,max(.42,closePlan.a),fine);
   float ao=texture2D(uAO,coord).r;
   vec3 n=normalize(vN);if(n.y<.0)n=-n;
@@ -1103,6 +1108,16 @@ function makeGroundMaterial(winter){
   float sh=directShadow(vP,n);vec3 c=illuminate(base,n,vP,sh,ao);
   c*=.965+.041*no(g*.032);
   vec3 skyMask=vec3(1.);
+  if(uFineLight>.5&&uReflection<.5&&paver>.015&&uSeason<2.5&&d<66.){
+   // A rough stone slab reflects a broad patch of the sky near the
+   // horizon. Keep mortar, planting, rubber and powder diffuse.
+   vec3 ray=reflect(normalize(vP-cameraPosition),n);
+   float graze=1.-clamp(ray.y,0.,1.);
+   float rough=clamp(.76+.31*grit.g+.24*soilPatch,.37,1.);
+   float amount=paver*rough*(1.-uWeather.x)*(1.-smoothstep(28.,66.,d));
+   vec3 sky=mix(uZenith,uHorizon,.29+.59*graze)*(.51+.39*ao);
+   c=mix(c,sky,amount*(.019+.136*graze*graze*graze));
+  }
   if(asphalt>.02){
    vec3 sight=normalize(vP-cameraPosition);
    vec3 ref=reflect(sight,n);
@@ -1155,13 +1170,13 @@ function makeGroundMaterial(winter){
     float graze=1.-slope;
     float film=melt*clamp(.715+.6*soilPatch+.42*speckle+.267*grit.y,.13,1.);
     float breaks=smoothstep(-.237,.18,.73*f2+.41*soilPatch+.44*speckle+.22*grit.g);
-    film*=.41+.59*breaks;
+    film*=.29+.71*breaks;
     vec3 sheen=mix(uZenith,uHaze,.69)*(.62+.38*ao)*skyMask+glow*.67;
     if(snowDusk()){
      vec3 ray=reflect(normalize(vP-cameraPosition),n);
      float facing=pow(max(.0,dot(ray,uSun)),3.);
      vec3 afterglow=mix(vec3(.47,.56,.79),uHorizon,.24+.71*facing);
-     sheen=mix(sheen,afterglow,.48*ao*uBlueHour);
+     sheen=mix(sheen,afterglow*skyMask,.53*ao*uBlueHour);
     }
     c=mix(c,sheen,film*(.051+.46*graze*graze*graze));
     if(uLow<.5&&(uSeason>2.5||uWeather.x>.001)){
@@ -1258,7 +1273,7 @@ function hillsGrid(){
 function buildHills(){
  const {pos,idx}=hillsGrid(),g=flatGeom(pos,null,null,null,idx);g.computeVertexNormals();
  const mat=makeShader(`varying vec3 vP,vN;
- void main(){vP=position;vN=normal;gl_Position=projectionMatrix*viewMatrix*vec4(position,1.);}`,sharedGL+`
+ void main(){vP=position;vN=normal;gl_Position=campusClip(position);}`,sharedGL+`
  varying vec3 vP,vN;
  void main(){
   if(uReflection>.5&&vP.y<uClip)discard;
@@ -1561,7 +1576,7 @@ function createMeadow(){
   vec3 straw=mix(vec3(.523,.416,.306),vec3(.758,.677,.542),seed);
   bladeTint=vec4((winter?straw:turfTint(soil,f,f2,tuft,mown))*strength,contact);
   groundNormal=normalize(vec3(-axis.x*axis.y,dot(axis.xz,axis.xz),-axis.z*axis.y));
-  worldPos=p;gl_Position=projectionMatrix*viewMatrix*vec4(p,1.);
+  worldPos=p;gl_Position=campusClip(p);
  }`,sharedGL+`
  uniform sampler2D uMeadow;
  varying vec2 coord;
