@@ -736,8 +736,8 @@ function makeGroundMaterial(winter){
      }
      detail=(blades-.45)*pattern;
     }
-    grass*=1.+stripe+.199*grit.x+.079*speckle+1.16*detail.x;
-    grass+=vec3(.102,.037,.018)*detail.y;
+    grass*=1.+stripe+.146*grit.x+.061*speckle+1.28*detail.x;
+    grass+=vec3(.124,.069,.026)*detail.y;
     float worn=smoothstep(.248,.67,wear+.52*tuft);
     // The baked tree occlusion falls away from the trunks. Use the same
     // footprint for exposed earth, with a broken margin at blade scale.
@@ -1194,20 +1194,24 @@ function makeGroundMaterial(winter){
      base=mix(base,fans,carpet*(1.-smoothstep(10.,17.,d)));
     }
    }
-   if(d<24.&&uLow<.5&&uReflection<.5){
-    // G of the existing skyline stores the height of tree crowns. A
-    // building shadow alone should not fill the pavement with leaves.
-    float crown=smoothstep(.022,.168,texture2D(uOcc,coord).g);
-    float stray=clamp(.008+.016*gust+crown*(.157+.63*(1.-ao)+.31*gust),.0,.64);
-    // Wheels clear the centre of the tracks. Loose leaves settle at the kerb.
-    stray=clamp(stray*(1.-.43*tyres)+.075*kerb*crown,.0,.64);
-    float density=mix(stray,row,alley);
-    float fade=smoothstep(4.3,15.,d),proximity=1.-smoothstep(11.,24.,d);
-    float hue=no(g*3.72);
-    vec2 p=g+vec2(f2,soilPatch)*.51;
-    vec3 layer=rainOfGold(base,p*.452,density,fade,hue);
-    if(row>.02)layer=rainOfGold(layer,mat2(.362,.429,-.429,.362)*p+.31,row*.7,fade,1.-hue);
-    base=mix(base,layer,proximity);
+   float reach=uLow>.5?16.:24.;
+   if(d<reach&&uReflection<.5&&(uLow<.5||alley<1.)){
+    // Only ginkgos drop golden fans. Keep a single, broken layer on
+    // ordinary pavements and thinner wheel tracks through the middle.
+    float crown=1.-textureLod(uSurface,coord,0.).a;
+    float bed=smoothstep(.004,.253,crown)*clamp(asphalt+paver+.52*grassy,.0,1.);
+    float stray=bed*clamp(.154+.18*gust+.05*(1.-ao)+.081*kerb,.047,.258)*(1.-.61*tyres);
+    // On low detail the dense avenue already has its own close layer.
+    // Fade the stray leaves in across the verge without a second carpet.
+    float density=uLow>.5?stray*(1.-alley):mix(stray,row,alley);
+    if(density>.001){
+     float fade=smoothstep(4.3,15.,d),proximity=1.-smoothstep(uLow>.5?7.5:11.,reach,d);
+     float hue=uLow>.5?.56+soilPatch:no(g*3.72);
+     vec2 p=g+vec2(f2,soilPatch)*.51;
+     vec3 layer=rainOfGold(base,p*.452,density,fade,hue);
+     if(row>.02&&uLow<.5)layer=rainOfGold(layer,mat2(.362,.429,-.429,.362)*p+.31,row*.7,fade,1.-hue);
+     base=mix(base,layer,proximity);
+    }
    }
   }
   vec3 eyeRay=(vP-cameraPosition)/max(.0001,d);
@@ -1306,6 +1310,27 @@ function makeGroundMaterial(winter){
   gl_FragColor=vec4(air(c*contact,vP,d),1.);
  }`,{defines:winter?{WINTER_GROUND:1}:{}},'terrain');
 }
+// Reserve the base plan's unused alpha for a soft, tree-sized footprint.
+// The colour plan and its local, high-resolution contact shadows remain
+// independent. The distance mask is baked once, after all groves exist.
+function mapGinkgoFall(plan,trees){
+ const brush=makeCanvas(48),ink=brush.getContext('2d');
+ const fall=ink.createRadialGradient(24,24,0,24,24,24);
+ for(const [t,a] of [[0,.927],[.44,.77],[.73,.373],[1,0]])fall.addColorStop(t,'rgba(0,0,0,'+a+')');
+ ink.fillStyle=fall;ink.fillRect(0,0,48,48);
+ // Composite the grove once. Repeatedly reducing the premultiplied
+ // colour of a road under overlapping crowns can change its material.
+ const layer=makeCanvas(1024,880),ctx=projected(layer);
+ for(const tree of trees){
+  if(tree.type!=='ginkgo')continue;
+  const r=clamp(tree.h*.46+1.4,3.4,7.35);
+  ctx.drawImage(brush,tree.x-r,tree.z-r,2*r,2*r);
+ }
+ const out=projected(plan);
+ out.save();out.globalAlpha=.3;out.globalCompositeOperation='destination-out';
+ out.drawImage(layer,-1500,-1360,2560,2200);out.restore();
+ layer.width=layer.height=1;
+}
 async function createRelief(checkpoint){
  shapeStats.aoTexels=aoMap.width*aoMap.height;
  const ao=await maskTex(aoMap,0,2,checkpoint&&((v)=>checkpoint(.21*v)));aoMap=aoG=null;
@@ -1336,6 +1361,7 @@ async function createRelief(checkpoint){
   if(t.shadeRadius>.52)treeShade(t.x,t.z,3.28*t.shadeRadius,.119)
  }
  setU('uAO',ao);
+ mapGinkgoFall(basePlan,treeList);
  if(checkpoint)await checkpoint(.27);
  reg('uBlade',await lawnDetailTexture(checkpoint));
  reg('uLabSketch',labSnowSketch());
@@ -1584,9 +1610,9 @@ const lawnGL=`
   vec3 tint;
   // Use the same restrained greens for the ground and the blade tips.
   // Worn patches carry last season's straw through the new growth.
-  if(uSeason<.5)tint=mix(vec3(.381,.527,.247),vec3(.581,.599,.329),dry);
-  else if(uSeason<1.5)tint=mix(vec3(.233,.404,.215),vec3(.407,.516,.246),dry);
-  else tint=mix(vec3(.417,.439,.226),vec3(.706,.574,.307),dry);
+  if(uSeason<.5)tint=mix(vec3(.372,.542,.282),vec3(.629,.651,.365),dry);
+  else if(uSeason<1.5)tint=mix(vec3(.217,.401,.25),vec3(.426,.559,.296),dry);
+  else tint=mix(vec3(.394,.444,.264),vec3(.724,.593,.353),dry);
   if(mown)return tint*vec3(.86,.94,.97)*(1.+.062*field+.054*swath+.113*tuft);
   return tint*(1.+.127*field+.132*swath+.137*tuft);
  }
@@ -1605,16 +1631,23 @@ function meadowSheet(){
  for(let k=0;k<6;k++){
   g.save();g.translate(k*width,0);g.beginPath();g.rect(3,4,width-6,height-5);g.clip();
   const lean=(rand()-.5)*31;
-  // Leave gaps along the foot of each strip, especially visible from above.
-  let crown;
-  for(let j=0;j<21;j++){
-   if(j%3===0)crown=13+rand()*102;
-   const foot=crown+9*(rand()-.5),vigour=.43+.57*rand(),y=height-9-rand()*17;
-   const size=(k===1?158:k>=3?106:131)*vigour*(1.-.51*abs(foot-64)/62);
-   for(let i=0;i<4;i++){
-    const x=foot+3*(rand()-.5),length=size*(.34+.72*rand()),w=.74+1.39*rand();
-    const bend=length*(rand()-.5)*.53+lean*length/158;
-    g.fillStyle=leafInk(round(66+rand()*173));
+  // A few fans of blades share each root. Keep clear notches between
+  // them after minification, so the bottom never reads as one solid strip.
+  for(let j=0;j<5;j++){
+   const foot=16+j*23.8+14*(rand()-.5),vigour=.52+.48*rand(),y=height-6-rand()*14;
+   const size=(k===1?158:k>=3?106:131)*vigour*(1.-.44*abs(foot-64)/62);
+   const tilt=lean/158+(rand()-.5)*.36;
+   for(let i=0;i<9;i++){
+    const fan=(i-4)*.25;
+    const x=foot+5*fan+3*(rand()-.5),length=size*(.58+.56*rand()-.19*fan*fan),w=1.04+1.17*rand();
+    const bend=length*(.31*fan+tilt+.127*(rand()-.5));
+    // Fold a pale leading edge towards the light. Bake it into the
+    // strip, where blade-width features filter out with its silhouette.
+    const light=round(82+rand()*129),ridge=g.createLinearGradient(x-w,y,x+w+bend*.5,y-length);
+    ridge.addColorStop(0,leafInk(round(48+light*.429)));
+    ridge.addColorStop(.62,leafInk(light));
+    ridge.addColorStop(1,leafInk(min(255,light+51)));
+    g.fillStyle=ridge;
     g.beginPath();g.moveTo(x-w,height);g.quadraticCurveTo(x-w*.41+bend*.13,y-length*.68,x+bend,y-length);
     g.quadraticCurveTo(x+w*.48+bend*.18,y-length*.61,x+w,height);g.fill()
    }
@@ -1779,8 +1812,8 @@ function createMeadow(){
   bool mown=deckLawn(g,across);
   if(!mown&&uSeason<2.5){
    float sprout=fract(seed*29.37);
-   if(sprout<.014+.128*bloom)k=uSeason<.5?(seed>.716?5.:4.):7.;
-   else if(uSeason>.5&&uSeason<1.5&&sprout>.991-.029*bloom)k=4.;
+   if(sprout<.012+.148*bloom)k=uSeason<.5?(seed>.716?5.:4.):7.;
+   else if(uSeason>.5&&uSeason<1.5&&sprout>.988-.041*bloom)k=4.;
   }
   if(library&&uSeason<1.5){
    float ripe=.054+.208*bloom+(clump.w>3.?.22:0.);
@@ -1789,7 +1822,7 @@ function createMeadow(){
   float height=(.115+.068*fract(seed*6.67)+.022*sin(root.x*.93+root.z*.468))*(k>=4.?1.31:1.);
   if(k>6.5)height=.274+.158*fract(seed*31.8);
   else if(k>5.5)height=.196+.141*fract(seed*31.8);
-  else if(!mown&&uSeason>.5&&uSeason<1.5)height*=1.18;
+  else if(!mown)height*=1.+(.149+.26*bloom)*(uSeason<.5?.813:uSeason<1.5?1.207:.934);
   if(mown)height*=.49;
   bool winter=uSeason>2.5;
   if(winter){
@@ -1813,7 +1846,7 @@ function createMeadow(){
    if(habit<.0)acrossSheet=-acrossSheet;
   }
   coord=vec2((k+acrossSheet+.5)/8.,position.y);
-  float strength=(.804+.476*position.y)*(.951+.101*seed);
+  float strength=(.874+.342*position.y)*(.944+.102*seed);
   // Match ground contact through the edge fade of the local plan.
   float fine=1.-smoothstep(.335,.475,max(abs(local.x),abs(local.y)));
   float contact=mix(1.,max(.42,surface.a),fine);
@@ -1831,15 +1864,15 @@ function createMeadow(){
   vec4 leaf=texture2D(uMeadow,coord);
   float coverage=1.;
   #ifdef SOFT_GRASS
-   coverage=smoothstep(.145,.632,leaf.a);
+   coverage=smoothstep(.118,.676,leaf.a);
    if(coverage<.05)discard;
   #else
    if(leaf.a<.292)discard;
   #endif
   vec2 g=worldPos.xz;
   float gloss=clamp(leaf.g/max(leaf.a,.54),0.,1.);
-  vec3 hue=bladeTint.rgb*(.774+.454*gloss);
-  hue+=vec3(.067,.028,.008)*coord.y;
+  vec3 hue=bladeTint.rgb*(.804+.396*gloss);
+  hue+=vec3(.077,.061,.021)*coord.y;
   float flower=smoothstep(.175,.668,leaf.r-leaf.g);
   // Strips 4 to 7 carry clover, golden rays, seed fluff and foxtail.
   bool seedHead=coord.x>6./8.&&coord.x<7./8.;
@@ -1880,15 +1913,35 @@ function lingxiLawn(x,z){
 }
 function plantMeadow(data,cx,cz,radius){
  const winter=season===3;
- data.x=cx;data.z=cz;data.r=radius;data.season=season;
  const a=data.clumps.array,b=data.axes.array,r=radius+3;
  // Continue a single root per metre into the next bed. Even in the
  // largest circle this is under 14,300 tufts in the 16,641-slot buffer.
  const east=season<2&&cx>-910&&cx<-710&&cz>-516&&cz<-369;
  const reach=east?Math.ceil(radius*1.61)+3:r;
+ // On a three-metre step most cells are unchanged. Reuse their exact
+ // slopes and roots, but still check paths, water and temporary props.
+ // One index holds an offset and a four-bit count for up to nine roots.
+ // The inner circle spans at most 43 cells so the 64-cell wrap is unique.
+ const cells=winter?null:(data.cells??=new Uint32Array(64*64));
+ const ox=data.x,oz=data.z,n=data.geo.instanceCount;
+ const reuse=cells&&n&&data.season===season&&data.r===radius&&data.east===east&&
+  (cx-ox)**2+(cz-oz)**2<r*r;
+ let old;
+ if(reuse){
+  // Read only the last compact prefix. Grow the CPU scratch space in
+  // chunks, leaving both GPU attributes and their upload ranges intact.
+  if(!data.previous||data.previous.length<7*n)data.previous=new Float32Array(Math.ceil(n/2048)*2048*7);
+  old=data.previous;old.set(a.subarray(0,4*n));old.set(b.subarray(0,3*n),4*n)
+ }
+ data.x=cx;data.z=cz;data.r=radius;data.season=season;data.east=east;
  let count=0;
  for(let i=cx-reach;i<=cx+reach;i++)for(let j=cz-reach;j<=cz+reach;j++){
   const d2=(i-cx)**2+(j-cz)**2,outer=d2>r*r;
+  // The extended library ring has just one tuft per cell. Never reuse
+  // that root as the whole cell as it crosses the inner distance band.
+  const key=outer||winter?-1:((i&63)<<6)|(j&63);
+  const entry=key>=0?cells[key]:0;
+  if(key>=0)cells[key]=0;
   if(d2>reach*reach||outer&&!lingxiLawn(i+.5,j+.5)||!isGrass(i+.5,j+.5))continue;
   const ix=i+.5,iz=j+.5;
   if(overlaps(waters,ix,iz,.44)||overlaps(walkable,ix,iz,.22))continue;
@@ -1897,6 +1950,17 @@ function plantMeadow(data,cx,cz,radius){
   const waterfront=i>-522&&i<-235&&j>-458&&j<-197&&overlaps(waters,ix,iz,9);
   const library=lingxiLawn(ix,iz);
   if(overlaps(waterfront||library?solids:reserved,ix,iz,.12))continue;
+  const start=count;
+  if(reuse&&entry&&(i-ox)**2+(j-oz)**2<=r*r){
+   const first=entry>>>4,roots=entry&15;
+   cells[key]=(count<<4)|roots;
+   for(let k=first;k<first+roots;k++,count++){
+    const u=k*4,v=4*n+k*3,p=count*4,q=count*3;
+    a[p]=old[u];a[p+1]=old[u+1];a[p+2]=old[u+2];a[p+3]=old[u+3];
+    b[q]=old[v];b[q+1]=old[v+1];b[q+2]=old[v+2]
+   }
+   continue
+  }
   let bits=Math.imul(i+4507,0x9e3779b9)^Math.imul(j-517,0x7f4a7c15);
   for(let k=0;k<(outer?1:9);k++){
    bits=Math.imul(bits^(bits>>>16),0x45d9f3b)+612737;
@@ -1916,6 +1980,7 @@ function plantMeadow(data,cx,cz,radius){
    a[v]=x;a[v+1]=y;a[v+2]=z;a[v+3]=library?seed+(!k&&east?4:2):seed;
    b[l]=dx;b[l+1]=slope;b[l+2]=dz;count++
   }
+  if(key>=0)cells[key]=(start<<4)|(count-start)
  }
  data.geo.instanceCount=count;
  for(const v of [data.clumps,data.axes]){

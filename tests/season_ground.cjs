@@ -36,9 +36,14 @@ const build=Function('THREE','WORLD','document',[read('core'),`
   updateMeadow({x,y:terrain(x,z)+height,z});
   return meadow
  }
- return {packLawnLitter,terrainMaterial,prepare,frame,uniforms}
+ function fresh(s,q,x,z){
+  season=s;quality=q;
+  const data={geo:{instanceCount:0},clumps:meadow.clumps.clone(),axes:meadow.axes.clone()};
+  plantMeadow(data,x,z,q===2?18:12);return data
+ }
+ return {packLawnLitter,terrainMaterial,prepare,frame,uniforms,fresh}
 `].join('\n'));
-const {packLawnLitter,terrainMaterial,prepare,frame,uniforms}=build(T,world,{createElement:()=>({})});
+const {packLawnLitter,terrainMaterial,prepare,frame,uniforms,fresh}=build(T,world,{createElement:()=>({})});
 
 // Two opposite folds on the wrap seam. Only the leaf lightness changes.
 const side=8,stride=4*side,mask=new Uint8ClampedArray(stride*side);
@@ -93,6 +98,17 @@ async function test(){
    assert.equal(clumps.version,upload,'stationary buffer upload')
   }
   assert(reference.get(true)[0].length<.12*reference.get(false)[0].length,'too many stems in snow')
+  // Every moving prefix must be identical to a fresh visit. Include a
+  // reversal, wrapping negative coordinates and the outer library band.
+  for(const [x,z] of [[0,0],[3,0],[6,3],[3,0],[-3,-3],[-63,-63],[-66,-60],
+    [-819,-450],[-822,-453],[-825,-453],[-819,-450],[0,0]]){
+   const moved=frame(1,q,x,z),cold=fresh(1,q,x,z);
+   assert.equal(moved.geo.instanceCount,cold.geo.instanceCount);
+   for(const key of ['clumps','axes']){
+    const n=moved.geo.instanceCount*moved[key].itemSize;
+    assert.deepEqual(moved[key].array.subarray(0,n),cold[key].array.subarray(0,n),key+' at '+[q,x,z]);
+   }
+  }
  }
  console.log('PASS curled litter and rank, warm seasons, sparse snow, stable roots and meadow buffers')
 }

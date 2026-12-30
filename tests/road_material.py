@@ -10,7 +10,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
 import build, view
 
 PROBE = r"""
-window.roadProbe=()=>{
+window.roadProbe=async()=>{
  const w=128,h=80,target=new T.WebGLRenderTarget(w,h);
  const road=new T.Scene(),cam=new T.PerspectiveCamera(57,w/h,.08,64);
  const plane=new T.PlaneGeometry(68,62).rotateX(-Math.PI/2).translate(-59,0,-195);
@@ -56,6 +56,35 @@ window.roadProbe=()=>{
  if(!(dry>covered&&rain>tree&&rain-facade>dry-covered))throw Error('Missing wet skyline');
  if(same(wet,render(sky,1,1,-.076))||!same(wet,render(sky,1)))throw Error('Unstable road after camera motion');
  if(!same(render(sky,1,0),render(wall,1,0)))throw Error('Skyline on low detail');
+ // Use the real plan projection and ranked fan mask. A tree beside this
+ // ordinary road should leave a sparse, stable patch only in autumn.
+ function planted(type){
+  const canvas=makeCanvas(1792,1540),ctx=projected(canvas);
+  ctx.fillStyle=surfaceColors.asphalt;ctx.fillRect(-1500,-1360,2560,2200);
+  mapGinkgoFall(canvas,[{x:-57.2,z:-170,h:10,type},{x:38,z:-171,h:12,type:'ginkgo'}]);
+  return canvasTex(canvas,false,1)
+ }
+ const plain=planted('pine'),gold=planted('ginkgo'),blades=await lawnDetailTexture();
+ setU('uBlade',blades);
+ const fans=[];
+ for(const detail of [0,1]){
+  setU('uOcc',sky);setU('uFineLight',detail);setU('uLow',1-detail);
+  uniforms.uWeather.value.x=0;
+  cam.position.set(-58,.89,-168);cam.lookAt(-58,.04,-169.41);
+  const probe=plan=>{setU('uSurface',plan);return sample()};
+  season=2;setLighting(0);
+  const bare=probe(asphalt),other=probe(plain),near=probe(gold);
+  if(!same(bare,other)||!same(near,probe(gold)))throw Error('Leaves under a pine or moving with the camera');
+  let count=0;
+  for(let i=0;i<near.length;i+=4)
+   if(near[i]-bare[i]>9&&near[i+2]<bare[i+2])count++;
+  if(count<10||count>w*h*.12)throw Error('Ginkgo coverage '+[detail,count]);
+  fans.push(count);
+  season=1;setLighting(0);
+  if(!same(probe(plain),probe(gold)))throw Error('Ginkgo litter in summer');
+ }
+ setU('uBlade',asphalt);setU('uSurface',asphalt);
+ plain.dispose();gold.dispose();blades.dispose();
  setU('uReflection',1);setU('uClip',-1);
  const mirror=render(sky,1);
  if(green(mirror)<10||!same(mirror,render(wall,1)))throw Error('Skyline in mirror pass');
@@ -160,7 +189,7 @@ window.roadProbe=()=>{
  if(texture!==uniforms.uStreet.value)throw Error('Redundant light map');
  if(renderer.getContext().getError())throw Error('Terrain WebGL error');
  renderer.setRenderTarget(null);target.dispose();plane.dispose();
- return {dry,covered,rain,facade,tree,streak,centreLamp,spill,snow,ruts,tyrePixels,jointPixels,footPixels};
+ return {dry,covered,rain,facade,tree,streak,centreLamp,spill,snow,ruts,tyrePixels,jointPixels,footPixels,fans};
 };
 """
 

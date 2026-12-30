@@ -1674,7 +1674,10 @@ function driftingLeaves(){
    }
    float diameter=snow?.014+.024*size*size:.036+position.y*.071;
    if(insect)diameter=.107+.07*size;
-   gl_PointSize=clamp(uLevel*diameter/max(.25,gl_Position.w),snow?3.8:insect?4.5:1.,snow||insect?22.:32.);
+   // Enlarge the resolved flake, including the small-screen minimum.
+   // Leave its seed, settling speed and near-camera fade unchanged.
+   float pixels=uLevel*diameter/max(.25,gl_Position.w);
+   gl_PointSize=snow?1.1*clamp(pixels,3.8,22.):clamp(pixels,insect?4.5:1.,insect?22.:32.);
    vLeaf=vec2(size,1./gl_PointSize);
    tt=(1.-smoothstep(10.,18.,d))*smoothstep(.24,1.9,d)*local;
    vFall=vec2(0.,1.);
