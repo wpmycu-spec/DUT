@@ -113,10 +113,31 @@ function buildWater(){
   }
  }
  const shader=makeShader(`
-  varying vec3 vP;
-  void main(){vP=position;gl_Position=campusClip(position);}
+  uniform mat4 uMirrorMatrix;
+  uniform vec3 uHorizon,uSun;
+  uniform float uNight,uEvening,uSeason,uBlueHour;
+  uniform vec4 uWeather;
+  varying vec3 vP,vMirror;
+  varying vec4 vPool;
+  void main(){
+   vP=position;
+   gl_Position=campusClip(position);
+   // Project the undisturbed sheet once per shoreline vertex. Preserve
+   // the homogeneous depth until after perspective interpolation.
+   vMirror=(uMirrorMatrix*vec4(position,1.)).xyw;
+   // Open water picks up the colour of the open sky. Its suspended
+   // sediment warms in autumn, and the cool sky takes over at dusk.
+   vec3 pool=vec3(.118,.344,.381)+vec3(.023,-.008,-.018)*(uSeason-1.);
+   float warm=uEvening*(1.-uWeather.y);
+   pool=mix(pool,uHorizon*vec3(.327,.344,.409),warm*.72);
+   pool=mix(pool,vec3(.179,.293,.352),uWeather.y*.66);
+   if(uSeason>2.5)pool=vec3(.135,.326,.319);
+   vPool=vec4(mix(pool,vec3(.035,.094,.145),uNight),
+     warm*(1.-uBlueHour)*(1.-smoothstep(.14,.53,uSun.y)));
+  }
  `,sharedGL+`
- varying vec3 vP;
+ varying vec3 vP,vMirror;
+ varying vec4 vPool;
  uniform sampler2D uMirrorMap,uLakeIce;
  uniform mat4 uMirrorMatrix;
  uniform float uMirrorOn;
@@ -227,20 +248,32 @@ function buildWater(){
   // Swells and capillary ripples travel in different directions. Filter
   // wavelengths by pixel footprint, so the far bank stays still when walking.
   vec2 dir=mat2(.866,.5,-.5,.866)*g;
-  float footprint=length(fwidth(dir));
+  vec2 dx=dFdx(dir),dy=dFdy(dir);
+  float footprint=length(abs(dx)+abs(dy));
   float fine=1.-smoothstep(.024,.18,footprint);
   float middle=1.-smoothstep(.143,1.36,footprint);
   vec3 bed=texture2D(uGrain,g*vec2(.00018,.00037)).rgb-.5;
   vec2 current=dir+bed.rg*.82;
   vec3 swell=texture2D(uGrain,(current*vec2(.83,1.62)+vec2(.26,-.62)*uTime)/512.).rgb-.5;
-  vec3 ripple=texture2D(uGrain,(current*vec2(3.88,2.31)+vec2(-1.15,.32)*uTime)/512.).rgb-.5;
-  vec2 waves=swell.rg*vec2(.65,.87)+middle*ripple.gb*vec2(.89,.48);
-  float crest=1.-smoothstep(.13,.45,footprint);
-  waves.x+=.151*crest*sin(dot(current,vec2(8.96,3.14))-uTime*2.26+3.12*swell.b);
-  waves+=fine*.482*(texture2D(uGrain,dir*vec2(.014,.061)+vec2(.0009,-.0037)*uTime).gb-.5);
+  // A distant pixel can cover metres of water. Stop sampling each band
+  // once its filter is closed, including its effect on the lamp trails.
+  vec2 scale=vec2(3.88,2.31)/512.;
+  vec2 rx=dFdx(current)*scale,ry=dFdy(current)*scale;
+  vec3 ripple=vec3(0.);
+  if(middle>0.)
+   ripple=middle*(textureGrad(uGrain,current*scale+vec2(-1.15,.32)*(uTime/512.),rx,ry).rgb-.5);
+  vec2 waves=swell.rg*vec2(.65,.87)+ripple.gb*vec2(.89,.48);
+  if(footprint<.45){
+   float crest=1.-smoothstep(.13,.45,footprint);
+   waves.x+=(.151+.11*bed.b)*crest*sin(dot(current,vec2(8.96,3.14))-uTime*2.26+3.12*swell.b);
+  }
+  if(fine>0.){
+   vec2 grain=vec2(.014,.061);
+   waves+=fine*.482*(textureGrad(uGrain,dir*grain+vec2(.0009,-.0037)*uTime,dx*grain,dy*grain).gb-.5);
+  }
   float shore=1.-texture2D(uAO,mapUV(g)).r;
   waves*=.94-.48*shore+.21*bed.b;
-  if(uWeather.x>.001&&middle>.001){
+  if(uWeather.x>.001&&footprint<.154){
    vec2 strike=rainRing(g*1.21);
    if(uLow<.5)strike+=rainRing(g*1.87+vec2(68.71,3.47))*.63;
    waves+=strike*uWeather.x*(1.-smoothstep(.028,.154,footprint));
@@ -280,16 +313,15 @@ function buildWater(){
   float amount=0.;
   vec2 t=vec2(.5);
   if(uMirrorOn>.002&&abs(uClip+.04-vP.y)<.2){
-   vec4 h=uMirrorMatrix*vec4(vP,1.);
    // A wave bends a ray in world space, not in the axes of a moving
    // reflection texture. Project the change through the same lens that
    // captured this map, also on frames between two mirror refreshes.
-   vec2 uv=h.xy/max(.001,h.w);
-   float roughness=.042+.051*uFineLight+middle*(.069+.135*uFineLight);
+   vec2 uv=vMirror.xy/max(.001,vMirror.z);
+   float roughness=.051+.042*uFineLight+middle*(.105+.099*uFineLight);
    vec4 bend=uMirrorMatrix*vec4((ref-flatRay)*rayLength*roughness,0.);
-   vec2 drift=(bend.xy-uv*bend.w)*(.5/max(.001,h.w+bend.w));
+   vec2 drift=(bend.xy-uv*bend.w)*(.5/max(.001,vMirror.z+bend.w));
    t=uv*.5+.5+clamp(drift,vec2(-.019,-.038),vec2(.019,.038));
-   amount=step(.001,h.w)*uMirrorOn*(1.-smoothstep(.462,.499,max(abs(t.x-.5),abs(t.y-.5))));
+   amount=step(.001,vMirror.z)*uMirrorOn*(1.-smoothstep(.462,.499,max(abs(t.x-.5),abs(t.y-.5))));
   }
   vec3 reflected=vec3(0.);
   if(amount>0.){
@@ -317,9 +349,9 @@ function buildWater(){
    }
    reflected=mix(bank,reflected,amount);
   }
-  vec3 daytime=mix(vec3(.135,.326,.319),vec3(.221,.344,.233),clamp(.29+bed.x*.61+.46*shore,0.,1.));
-  daytime+=.048*bed.g+.023*swell.g;
-  vec3 back=mix(daytime,vec3(.035,.094,.145),uNight)*(.71+.31*shadow-.22*shore);
+  float sand=clamp(.29+bed.x*.61+.46*shore,0.,1.);
+  vec3 back=vPool.rgb+(vec3(.086,.018,-.086)*sand+.048*bed.g+.023*swell.g)*(1.-uNight);
+  back*=.71+.31*shadow-.22*shore;
   if(uSeason>2.5&&uNight>.01){
    vec3 cool=mix(vec3(.111,.194,.318),vec3(.033,.072,.141),uNight)*(.72+.28*shadow-.22*shore);
    back=mix(back,cool,smoothstep(.01,.4,uNight));
@@ -341,6 +373,16 @@ function buildWater(){
    glitter=(sparkle*(.53+.47*visibility)+.14*pow(specular,98.))*(1.-.83*uBlueHour);
    o+=vec3(.008,.039,.061)*edge*(1.-ice)*(1.-uNight)*(.5+.5*swell.g);
   }else glitter=(pow(specular,695.)+.155*pow(specular,72.))*(.61+.47*middle);
+  // At grazing incidence a long, narrow path of facets catches light
+  // towards the sun. Respect the lights and gaps of the reflected bank.
+  if(vPool.w>.001&&specular>.65&&ice<1.){
+   float across=dot(ref.xz,vec2(uSun.z,-uSun.x));
+   vec2 angle=vec2(across,ref.y-uSun.y)*vec2(13.,4.7);
+   float path=1./(1.+dot(angle,angle));
+   float opening=mix(1.,smoothstep(.21,.7,reflected.r),amount);
+   float facets=smoothstep(.04,.4,abs(waves.x+.63*waves.y));
+   glitter+=vPool.w*opening*path*path*(.158+.337*facets)*(1.-ice);
+  }
   // Both the broad and the resolved glints need direct sun, including
   // the smaller reflection on the surface of the ice.
   glitter*=1.-uWeather.y;
@@ -375,6 +417,12 @@ const waterView=new T.Frustum(),waterProjection=mat4();
 // three vertices are strictly beyond the same view plane.
 function waterInView(s,view){
  const planes=view.planes,codes=s.outcodes,idx=s.waterIndices;
+ // Test the corner furthest inside each plane before visiting a long
+ // shoreline. The four-corner canal pools go straight to the exact test.
+ if(s.p.length>8)for(let k=0;k<6;k++){
+  const h=planes[k],n=h.normal;
+  if(n.x*(n.x>=0?s.r:s.l)+n.y*s.y+n.z*(n.z>=0?s.b:s.t)+h.constant<-.015)return false
+ }
  for(let i=0;i<s.p.length;i++){
   const p=s.p[i];let code=0;
   for(let k=0;k<6;k++){
@@ -387,6 +435,23 @@ function waterInView(s,view){
  for(let i=0;i<idx.length;i+=3)if(!(codes[idx[i]]&codes[idx[i+1]]&codes[idx[i+2]]))return true;
  return false
 }
+// The river's 612 m bounding box also contains streets more than 200 m
+// from the nearest bank. Measure its reflection falloff against the real
+// outline. One edge inside the full-strength band is enough to stop.
+function waterFade(a,p,d2,limit){
+ const band=limit*.16;
+ if(!a.localRadius&&max(a.w,a.d)>limit){
+  const near=(limit-band)**2,ring=a.p;
+  let bank=Infinity;
+  for(let i=0,j=ring.length-1;i<ring.length;j=i++){
+   bank=min(bank,segD2(p.x,p.z,ring[i],ring[j]));
+   if(bank<=near)return 1
+  }
+  if(!d2&&inPoly(p.x,p.z,ring))return 1;
+  d2=bank
+ }
+ return smooth((limit-sqrt(d2))/band)
+}
 function mirrorTarget(cam){
  const p=cam.position;
  if(!visualOptions.reflections||indoor||!quality||p.y>=104)return null;
@@ -397,17 +462,27 @@ function mirrorTarget(cam){
   if(p.y<=a.y)continue;
   const dx=max(0,abs(p.x-a.x)-a.w*.5),dz=max(0,abs(p.z-a.z)-a.d*.5);
   const d2=dx*dx+dz*dz,limit=a.localRadius||165;
-  if(d2>=limit*limit||d2>=nearest)continue;
+  const shared=best?.y===a.y;
+  if(d2>=limit*limit||d2>=nearest&&(!shared||strength===1))continue;
   // Gradually fade very small, distant fountains to the sky reflection.
   // Avoid rendering a second campus for just a few pixels of water.
   const dy=p.y-a.y,range2=d2+dy*dy;
   const size=a.area*dy*zoom/max(.0001,range2*sqrt(range2));
-  const fade=smooth((size-.00016)/.0011)*smooth((limit-sqrt(d2))/(limit*.16));
-  if(fade<=.002||!waterInView(a,waterView))continue;
-  best=a;strength=fade;nearest=d2
+  const projected=smooth((size-.00016)/.0011);
+  if(projected<=.002||!waterInView(a,waterView))continue;
+  const fade=projected*waterFade(a,p,d2,limit);
+  if(fade<=.002)continue;
+  // The lake and river use one mirror. A distant branch of the river
+  // must not attenuate the same map on a nearby part of the lake.
+  strength=shared?max(strength,fade):fade;
+  if(d2<nearest){best=a;nearest=d2}
  }
  if(best)best.strength=strength;
  return best
+}
+// Match gradeOf() for the two DEM scales packed by buildSkyline().
+function skylineGrade(code){
+ return (code-64+4*max(0,code-193))/3
 }
 // On the light preset, trace the low skyline only when the eye has moved.
 // Two 256 x 64 angular profiles share the existing mirror sampler. Their
@@ -449,7 +524,7 @@ const lowWaterline=(()=>{
    for(let i=0;i<columns;i++){
     const x=floor(x0+d*dx[i]),z=floor(z0+d*dz[i]);
     if(x<0||x>=width||z<0||z>=height)continue;
-    const index=4*(z*width+x),base=(data[index+3]-64)/3-y;
+    const index=4*(z*width+x),base=skylineGrade(data[index+3])-y;
     const crown=data[index+1],tree=crown/7,roof=data[index]>5?data[index]/2.7:0;
     if(base<.38&&!tree&&!roof)continue;
     const top=min(rows,round(sqrt((heightAbove+max(0,base+max(roof,tree)))*scale)));

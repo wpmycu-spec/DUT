@@ -135,6 +135,15 @@ window.weatherProbe=()=>{
  const sites=uniforms.uLampSite.value,tones=uniforms.uLampTone.value;
  const saved=[...sites,...tones].map(v=>v.clone());
  const [eye,,outP]=cases.doors,lit=()=>energy(eye,outP);
+ // Read the actual point diameter from the vertex shader. Check both
+ // limits on one seed, independent of the soft edge and the lamp fade.
+ const appearance=point.material;
+ const ruler=new T.ShaderMaterial({uniforms:appearance.uniforms,vertexShader:appearance.vertexShader,
+   fragmentShader:`varying vec2 vLeaf;
+     void main(){gl_FragColor=vec4(1./(32.*vLeaf.y),0.,0.,1.);}`});
+ point.material=ruler;
+ const flake=[96,16384].map(level=>{setU('uLevel',level);return lit()*32/255});
+ point.material=appearance;ruler.dispose();setU('uLevel',512);
  setU('uNight',1);night=1;
  for(const tone of tones)tone.set(0,0,0,0);
  const unlit=lit();
@@ -158,7 +167,7 @@ window.weatherProbe=()=>{
  const coachRain=coach();
  const err=renderer.getContext().getError();
  renderer.setRenderTarget(null);rt.dispose();point.geometry.dispose();
- return {peak,wet,stable,fade,fireflies,unlit,lamps,coachSnow,coachRain,err};
+ return {peak,wet,stable,fade,fireflies,unlit,lamps,coachSnow,coachRain,flake,err};
 };
 
 window.cycleProbe=()=>{
@@ -319,6 +328,9 @@ def main():
             report = page.evaluate("weatherProbe()")
             assert not errors, errors
             assert report['err'] == 0
+            for diameter, original in zip(report['flake'], (3.8, 22)):
+                assert abs(diameter - original * 1.10) < .08, report['flake']
+            print('PASS minimum and maximum snow diameter', report['flake'])
             for kind in ('coachSnow', 'coachRain'):
                 coach = report[kind]
                 for aisle, street, seat, outside in coach['samples']:

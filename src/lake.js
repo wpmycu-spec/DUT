@@ -4236,11 +4236,11 @@ function* assembleLake(B) {
           }
         } else {
           const bed=k===1?t+.57:z,r=k===1?.254:.621;
-          f.box(x,y+.094,bed,5.12,.174,r*1.9,'#516638',0,'leaf');
+          f.leafBed(x,y+.094,bed,5.12,.174,r*1.9,'#516638');
           for(let n=0;n<13;n++){
             const t=n*1.85+k+2*d;
-            f.oval(x+(n-6)*.387,y+.165,bed+.062*sin(t),.404,.143+.086*rnd(),r+.056*cos(t),
-              n%3?'#61793e':'#6c8046','leaf',8);
+            f.hedgeCrown(x+(n-6)*.387,y+.165,bed+.062*sin(t),.404,.143+.086*rnd(),r+.056*cos(t),
+              n%3?'#61793e':'#6c8046');
           }
         }
       }

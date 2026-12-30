@@ -91,6 +91,7 @@ def challenge(browser, address, phone, args):
             raise AssertionError((device, expected, errors, p.evaluate('probe.offsets()'), p.locator('#messages').text_content()))
         p.wait_for_function("document.getElementById('lc-print')?.naturalWidth>1000")
         assert p.locator('.frame-result .lit').count() == expected, errors
+        assert p.locator('.lc-paper .frame-margin').count() == int(bool(expected))
         assert p.locator('.lc-fresh').evaluate('e=>e.scrollWidth<=e.clientWidth+1')
         assert visible('.frame-result button'), (device, p.viewport_size)
 
@@ -105,9 +106,21 @@ def challenge(browser, address, phone, args):
     assert p.locator('.yulan-branch').is_visible()
     assert p.locator('.student-card').get_attribute('aria-label') == '凌水之春的玉兰卡'
     capture('card')
+    # Free roaming still offers the original challenge without story pages.
     p.evaluate("probe.openPage('day')")
+    assert '认路册' not in p.locator('.frame-link').inner_text()
     activate('#page [data-act=framing-book]')
     assert p.locator('.frame-card').count() == 5
+    assert not p.locator('.frame-booklet,.frame-margin').count()
+    path, clue = ('cat', '团长') if phone else ('guard', '箱子')
+    p.evaluate("path=>{probe.profile.extras.gate={path,stage:3};probe.openPage('day')}", path)
+    assert p.locator('.frame-link').count() == 1
+    assert '认路册' in p.locator('.frame-link').inner_text()
+    activate('#page [data-act=framing-book]')
+    assert p.locator('.frame-card').count() == 5
+    assert clue in p.locator('.frame-booklet').inner_text()
+    assert not p.locator('.frame-card .frame-margin').count()
+    assert not p.locator('.frame-turns').count()
     capture('book')
     place = p.evaluate('probe.here()')
     for i, (key, target) in enumerate([('west',100), ('main',110), ('bochuan',120), ('lake',100), ('ling',130)]):
@@ -186,6 +199,20 @@ def challenge(browser, address, phone, args):
     activate('.frame-result [data-act=framing-book]')
     assert p.locator('.frame-card .lit').count() == 15
     assert '凌水取景师' in p.locator('.frame-intro').inner_text()
+    assert '又一个九月' in p.locator('.frame-booklet').inner_text()
+    assert p.locator('.frame-card .frame-margin').count() == 5
+    assert ('团长' if phone else '轮子') in p.locator('.frame-card[data-val=west]').inner_text()
+    capture('book-finished')
+    # The shortcut to the next shot must not make earlier pages unreadable.
+    prev, nxt = '.frame-turns [aria-label="上一页"]', '.frame-turns [aria-label="下一页"]'
+    assert p.locator(nxt).is_disabled()
+    for phrase in ('封面', '地图', '爪印' if phone else '备用', '第一张', clue):
+        activate(prev)
+        assert phrase in p.locator('.frame-booklet p').inner_text()
+    assert p.locator(prev).is_disabled()
+    for _ in range(5):
+        activate(nxt)
+    assert p.locator(nxt).is_disabled() and '又一个九月' in p.locator('.frame-booklet p').inner_text()
     assert p.evaluate("""()=>{const {extras}=probe.cleanProgress(JSON.parse(probe.stored));
       return JSON.stringify(extras.album.framing)===JSON.stringify(probe.profile.extras.album?.framing)&&!probe.stored.includes('data:image/')
     }""")
@@ -203,6 +230,12 @@ def challenge(browser, address, phone, args):
         assert p.locator('.lc-tiles button').count()==0
         activate('#page [data-act=framing-book]')
         assert p.locator('.frame-card .lit').count()==15
+        assert p.locator('.frame-card .frame-margin').count()==5
+        p.evaluate("probe.profile.extras.gate.stage=2;probe.openPage('framing')")
+        assert not p.locator('.frame-booklet,.frame-margin').count()
+        assert p.locator('.frame-card .lit').count()==15
+        p.evaluate("probe.profile.extras.gate.stage=3;probe.openPage('framing')")
+        assert p.locator('.frame-card .frame-margin').count()==5
     assert not errors, errors
     p.close()
     print('PASS', device, 'zero stars, replay, best scores, title, save, no embedded JPEG, return to start',flush=True)

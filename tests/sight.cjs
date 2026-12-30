@@ -17,7 +17,7 @@ const context=vm.createContext({T,camera,savedMeshes,staticStage,viewBoxMaterial
  mat4:()=>new T.Matrix4(),min:Math.min,max:Math.max,abs:Math.abs,floor:Math.floor,
  renderer:{render(){throw Error('lost context')}},scene:{}});
 const api=vm.runInContext(source.replace(hook,
- 'return {prepare,filter,draw,depth,W,H,guard,view,pack,clipped,uploadBlocks,hidden,fill(d){depth.fill(d);coverage=Number.isFinite(d)?depth.length:0}}')+'\ncampusSight',context);
+ 'return {prepare,filter,draw,depth,W,H,guard,view,pack,clipped,uploadBlocks,hidden,part,fill(d){depth.fill(d);coverage=Number.isFinite(d)?depth.length:0}}')+'\ncampusSight',context);
 // Cover one, two and several cells. Exposing even an interior sample
 // must keep the whole range, including at equal occluder depth.
 function smallOccluders(){
@@ -36,8 +36,22 @@ function smallOccluders(){
    depth[k]=.9
   }
  }
- api.fill(Infinity);
+ roofEdge(0);
  console.log('PASS occlusion rectangles, opposite corners and interior openings')
+}
+function roofEdge(inset){
+ // At the west gate, a roof strip roughly 170 m away skims the left
+ // edge. Keep the whole range until both ends are inside the screen.
+ const {W,H,guard}=api,p=new T.Matrix4().elements,half=W/2-guard;
+ p[15]=170;p[0]=170/half;p[5]=170/(H/2-guard);
+ api.fill(167);
+ const strip=Object.assign(api.part,{x:0,y:0,z:0,r:7,s:.25,t:.125});
+ assert.ok(api.hidden(strip,p));
+ for(const side of [-1,1]){
+  strip.x=side*(half-6-inset);
+  assert.equal(api.hidden(strip,p),false)
+ }
+ api.fill(Infinity);
 }
 smallOccluders();
 // The accelerator may keep an extra group, but must not clip even a
@@ -196,7 +210,7 @@ async function check(){
  // the near rectangle reaches past the face on an ultrawide display.
  camera.fov=98;camera.aspect=3.1;
  for(const z of [-5.43,-5.21,-4.91,-4.71,-4.29]){
-  camera.position.set(-10,1,z);camera.lookAt(-17,1,-7.2);inspect();inspect(.148)
+  camera.position.set(-10,1,z);camera.lookAt(-17,1,-7.2);inspect();inspect(.148);inspect(.168)
  }
  for(let i=0;i<168;i++){
   camera.fov=33+rand()*65;camera.aspect=[.4,.71,1.33,1.78,2.58,3.1][i%6];
@@ -575,11 +589,12 @@ async function groupedDraws(){
  context.viewBoxMaterial=viewBoxMaterial;
  console.log('PASS disjoint facade ranges, ordered box colours, moving bike and interrupted draw')
 }
-async function middleRanges(){
+async function middleRanges(name='finish'){
  savedMeshes.length=staticStage.children.length=0;
  camera.position.set(0,0,0);camera.rotation.set(0,0,0);camera.updateMatrixWorld();
  context.sceneryIndex={last:{}};
- const paint=context.viewBoxMaterial=new T.ShaderMaterial({defines:{PRIMITIVE:1,BOX_VIEW:1}});
+ const paint=new T.ShaderMaterial(name==='wood'?{}:{defines:{PRIMITIVE:1,BOX_VIEW:1}});
+ if(name==='finish')context.viewBoxMaterial=paint;
  const rows=[0,1,2].map(id=>{
   // Two visible ends, two completely offscreen runs, partial final group.
   const g=new T.BoxGeometry(),n=211,t=new Float32Array(n*12),ink=new Uint8Array(n*4);
@@ -592,19 +607,19 @@ async function middleRanges(){
   }
   if(id===2)g.setIndex(null);
   o.instanceMatrix=new T.InstancedBufferAttribute(t,12);o.count=n;
-  g.setAttribute('finish',new T.InstancedBufferAttribute(ink,4,true));
+  g.setAttribute(name,new T.InstancedBufferAttribute(ink,4,true));
   o.boundingSphere=new T.Sphere(new T.Vector3(0,0,-9-id),92);
   savedMeshes.push({x:0,y:0,z:-9-id,lod:1,obj:o});staticStage.children.push(o);
   return o
  });
  await api.prepare();
- const original=rows.map(o=>[o.instanceMatrix,o.geometry.attributes.finish]);
+ const original=rows.map(o=>[o.instanceMatrix,o.geometry.attributes[name]]);
  const expected=Array.from({length:211},(_,i)=>i).filter(i=>i<24||i>=88&&i<128||i>=184);
  const old=staticStage.children;
  let stream,fail=false;
  context.renderer.render=(_,cam)=>{
   for(let i=0;i<rows.length;i++){
-   const o=rows[i],m=o.instanceMatrix,c=o.geometry.attributes.finish;
+   const o=rows[i],m=o.instanceMatrix,c=o.geometry.attributes[name];
    if(!o.visible||!staticStage.children.includes(o))continue;
    if(cam!==camera){assert.equal(m,original[i][0]);continue}
    assert.equal(o.count,expected.length);
@@ -622,7 +637,7 @@ async function middleRanges(){
   assert.equal(staticStage.children,old);
   for(const [i,o] of rows.entries()){
    assert.equal(o.instanceMatrix,original[i][0]);assert.equal(o.count,211);
-   assert.equal(o.geometry.attributes.finish,original[i][1])
+   assert.equal(o.geometry.attributes[name],original[i][1])
   }
  };
  api.draw();clean();
@@ -635,7 +650,7 @@ async function middleRanges(){
  staticStage.children=old;context.sceneryIndex.last={};api.draw();clean();
  assert(stream.version>version);
  context.viewBoxMaterial=viewBoxMaterial;
- console.log('PASS interior spans, shared transforms and paint, cached turns and interrupted draws')
+ console.log('PASS interior spans, shared transforms and paint, cached turns and interrupted draws',name)
 }
 // Rooms are stored several kilometres east of the campus. At that
 // distance 16-bit bounds would wrap a chair row into the opposite wall.
@@ -690,7 +705,8 @@ async function faceRanges(){
   p.push(-1,y,-8,1,y,-8,0,y+.1,-8);
  }
  const band=i=>Array.from({length:i===30?27:192},(_,j)=>i*3+j%3);
- const orders=[runs,[...runs.slice(0,30).reverse(),30]];
+ // The short level retains only 219 of its 1179 indices.
+ const orders=[runs,[...runs.slice(0,30).reverse(),30],[0,4,5,6,7,8,30]];
  const levels=orders.map(order=>new T.Uint16BufferAttribute(order.flatMap(band),1));
  const meshes=[false,true].map(tile=>{
   const g=new T.BufferGeometry();
@@ -732,6 +748,7 @@ async function faceRanges(){
  fail=true;assert.throws(()=>api.draw(),/cancelled/);check();
  assert(stream.version>before);
  fail=false;api.draw();check();
+ level=2;meshes[1].setIndex(levels[2]);context.sceneryIndex.last={};api.draw();check();
  console.log('PASS packed facade and terrain indices, changing levels, mirrored and interrupted draws')
 }
 // The reprojected frustum must include every visible vertex, even at
@@ -817,6 +834,37 @@ async function shortTurns(){
    direct()
   }
   assert.ok(skipped-start>46);
+  // Keep the current view covered while reserving extra room in the
+  // direction of travel. A reversal can leave that border immediately.
+  for(const axis of ['rotateY','rotateX'])for(const side of [-1,1]){
+   context.sceneryIndex.last={stable:true};
+   camera.position.set(0,0,0);camera.rotation.set(0,0,0);assert.equal(direct(),1);
+   const before=skipped;
+   for(let i=0;i<36;i++){camera[axis](side*.003);direct()}
+   assert.ok(skipped-before>=29,'steady pan failed to reuse the reserved edge');
+   context.sceneryIndex.last={stable:true};assert.equal(direct(),1);
+   camera[axis](side*.003);assert.equal(direct(),1);
+   // A shifted viewport edge may still be several cells inside the
+   // conservative lens. It needs the same care as a stationary edge.
+   roofEdge(3.5);
+   camera[axis](-side*.006);assert.equal(direct(),1)
+  }
+  // Moving through a new distance band must always retraverse. Between
+  // bands verify near-screen corners through steps, bob and reversals.
+  camera.near=.18;camera.updateProjectionMatrix();
+  for(const step of [.093,.186,.27]){
+   let band=-Infinity;
+   const before=skipped;
+   for(let i=0;i<48;i++){
+    const t=(step*i)%2.8,x=t<1.4?t-.7:2.1-t;
+    camera.position.set(x,.02*Math.sin(.3*i),.12*x);
+    camera.rotation.set(.001*Math.cos(.12*i),.00042*(i-24),0);
+    if(Math.abs(x-band)>.34){
+     band=x;context.sceneryIndex.last={stable:true};assert.equal(direct(),1)
+    }else direct()
+   }
+   assert.ok(skipped-before>10,'short walks should reuse a conservative selection')
+  }
   camera.position.x+=.36;assert.equal(direct(),1);
   context.sceneryIndex.last={};camera.position.set(0,0,0);assert.equal(direct(),1);
   camera.position.x=.001;assert.equal(direct(),1);
@@ -832,6 +880,160 @@ async function shortTurns(){
   context.sceneryIndex=null
  }
  console.log('PASS short turns',painted,'views,',skipped,'reused,',tests,'corner probes')
+}
+// A sidestep replaces an interior range with another the same length.
+// A joined draw must refresh both its transforms and paint even though
+// the source buffer, its offset and its count are identical.
+async function joinedSlices(){
+ const saved=camera.clone(),previous=context.renderer.render,stage=staticStage.children;
+ savedMeshes.length=stage.length=0;
+ context.sceneryIndex={last:{}};
+ camera.position.set(-1.5,0,0);camera.rotation.set(0,0,0);
+ camera.fov=32;camera.aspect=camera.zoom=1;camera.near=.18;
+ camera.clearViewOffset();camera.updateProjectionMatrix();camera.updateMatrixWorld();
+ const mat=context.viewBoxMaterial=new T.ShaderMaterial({defines:{PRIMITIVE:1,BOX_VIEW:1}});
+ const shape=new T.BoxGeometry(),x=k=>k<12||k>=84?0:k<36?-4:k<60?60:4;
+ for(let i=0;i<4;i++){
+  const g=new T.BufferGeometry(),v=new Float32Array(96*12),tone=new Uint8Array(96*4);
+  g.attributes={...shape.attributes};g.index=shape.index;
+  const o=new T.InstancedMesh(g,mat,0),z=-10-i*.1;
+  for(let k=0;k<96;k++){
+   const j=k*12;
+   v[j]=v[j+4]=v[j+8]=.04;v[j+9]=x(k);v[j+11]=z;
+   tone[4*k]=i;tone[4*k+1]=k
+  }
+  o.count=96;o.instanceMatrix=new T.InstancedBufferAttribute(v,12);
+  g.setAttribute('finish',new T.InstancedBufferAttribute(tone,4,true));
+  o.boundingSphere=new T.Sphere(new T.Vector3(0,0,z),64);
+  savedMeshes.push({x:0,y:0,z,lod:1,obj:o});stage.push(o)
+ }
+ await api.prepare();
+ const original=stage.map(o=>[o.instanceMatrix,o.geometry]);
+ let stream,fail=false;
+ context.renderer.render=()=>{
+  assert.equal(staticStage.children.length,1);
+  const o=staticStage.children[0],m=o.instanceMatrix,c=o.geometry.attributes.finish;
+  assert.equal(o.count,4*48);
+  if(stream)assert.equal(stream,m.data);
+  stream=m.data;
+  const gap=camera.position.x>0?12:36;
+  for(let j=0;j<o.count;j++){
+   const i=j%48,k=i<gap?i:i+48;
+   assert.equal(m.array[m.offset+12*j+9],x(k));
+   assert.equal(c.array[c.offset+4*j],Math.floor(j/48));
+   assert.equal(c.array[c.offset+4*j+1],k)
+  }
+  if(fail)throw Error('cancelled')
+ };
+ const clean=()=>{
+  assert.equal(staticStage.children,stage);
+  for(const [i,o] of stage.entries()){
+   assert.equal(o.count,96);assert.equal(o.instanceMatrix,original[i][0]);assert.equal(o.geometry,original[i][1])
+  }
+ };
+ try{
+  api.draw();clean();
+  const version=stream.version;
+  api.draw();clean();assert.equal(stream.version,version);
+  camera.position.x=1.5;camera.updateMatrixWorld();
+  fail=true;assert.throws(()=>api.draw(),/cancelled/);clean();
+  assert.ok(stream.version>version);
+  fail=false;api.draw();clean()
+ }finally{
+  camera.copy(saved);context.renderer.render=previous;
+  context.viewBoxMaterial=viewBoxMaterial;context.sceneryIndex=null
+ }
+ console.log('PASS joined equal-length ranges, paint refresh and cancellation')
+}
+// Only adjacent, far rows with the same template may share a draw.
+// Let a dense facade reclaim the borrowed space, then verify the plants
+// and their paint on return, including a template switch in the same slot.
+async function joinedPlants(){
+ const saved=camera.clone(),previous=context.renderer.render,stage=staticStage.children;
+ savedMeshes.length=stage.length=0;
+ context.sceneryIndex={last:{}};
+ camera.position.set(0,0,0);camera.rotation.set(0,0,0);
+ camera.fov=55;camera.aspect=camera.zoom=1;camera.clearViewOffset();
+ camera.updateProjectionMatrix();camera.updateMatrixWorld();
+ context.viewBoxMaterial=new T.ShaderMaterial({defines:{PRIMITIVE:1,BOX_VIEW:1}});
+ const plant=context.plantMaterial=new T.ShaderMaterial({defines:{PRIMITIVE:1,PLANT_BATCH:1}});
+ const shapes=[new T.BoxGeometry(),new T.BoxGeometry(2,1,1)];
+ const dense=new T.ShaderMaterial({defines:{PRIMITIVE:1}});
+ function add(id,n,material){
+  const shape=shapes[id<5?0:1],v=new Float32Array(n*12),tone=new Uint8Array(n*4);
+  const z=-10-id;
+  for(let j=0;j<n;j++){
+   const k=j*12;
+   v[k]=v[k+4]=v[k+8]=.25;v[k+11]=z;
+   v[k+9]=j>=12&&j<52?90:id/16;
+   tone[4*j]=id;tone[4*j+1]=j
+  }
+  const finish=new T.InstancedBufferAttribute(tone,4,true);
+  const level=()=>{
+   const g=new T.BufferGeometry();
+   g.attributes={...shape.attributes,finish};g.index=shape.index;
+   return g
+  };
+  const near=level(),far=level();
+  const o=new T.InstancedMesh(id===2?near:far,material,0);
+  o.instanceMatrix=new T.InstancedBufferAttribute(v,12);o.count=n;
+  o.boundingSphere=new T.Sphere(new T.Vector3(0,0,z),92);
+  savedMeshes.push({x:0,y:0,z,lod:1,obj:o,rounded:[near,near,near,far]});
+  stage.push(o)
+ }
+ for(let i=0;i<7;i++)add(i,i?1:64,plant);
+ add(7,9600,dense);
+ await api.prepare();
+ const facade=stage.pop(),original=stage.map(o=>[o.instanceMatrix,o.geometry.attributes.finish]);
+ let fail=false,stream;
+ context.renderer.render=(_,cam)=>{
+  const unjoined=cam!==camera||stage.includes(facade),split=stage[2].geometry===savedMeshes[2].rounded[0];
+  const plants=staticStage.children.filter(o=>o.material===plant);
+  const groups=unjoined?stage.slice(0,7).map((_,i)=>[i]):
+   split?[[0,1],[2],[3,4],[5,6]]:[[0,1,2,3,4],[5,6]];
+  assert.equal(plants.length,groups.length);
+  for(const [i,ids] of groups.entries()){
+   const o=plants[i],m=o.instanceMatrix,g=o.geometry,c=g.attributes.finish;
+   assert.equal(g.attributes.position,shapes[ids[0]<5?0:1].attributes.position);
+   if(ids.length>1||!ids[0]&&cam===camera){
+    stream??=m.data;assert.equal(m.data,stream);
+    assert.equal(stream.count,12288)
+   }
+   let k=0;
+   for(const id of ids)for(let j=0;j<(id?1:64);j++){
+    if(cam===camera&&j>=12&&j<52)continue;
+    assert.equal(m.array[(m.offset||0)+k*12+9],j>=12&&j<52?90:id/16);
+    assert.equal(c.array[(c.offset||0)+k*4],id);
+    assert.equal(c.array[(c.offset||0)+k*4+1],j);
+    k++
+   }
+   assert.equal(o.count,k)
+  }
+  if(fail)throw Error('cancelled')
+ };
+ function check(){
+  assert.equal(staticStage.children,stage);
+  for(let i=0;i<7;i++){
+   const o=stage[i];
+   assert.equal(o.instanceMatrix,original[i][0]);assert.equal(o.count,i?1:64);
+   assert.equal(o.geometry.attributes.finish,original[i][1])
+  }
+ }
+ try{
+  api.draw();check();const version=stream.version;
+  api.draw(camera.clone());api.draw();check();assert.equal(stream.version,version);
+  for(const level of [3,0]){
+   stage[2].geometry=savedMeshes[2].rounded[level];context.sceneryIndex.last={};
+   api.draw();check()
+  }
+  stage.push(facade);context.sceneryIndex.last={};fail=true;
+  assert.throws(()=>api.draw(),/cancelled/);check();fail=false;
+  stage.pop();context.sceneryIndex.last={};api.draw();check()
+ }finally{
+  camera.copy(saved);context.renderer.render=previous;context.sceneryIndex=null;
+  context.viewBoxMaterial=viewBoxMaterial;delete context.plantMaterial
+ }
+ console.log('PASS far plant order, template changes, mirror, shared capacity and interrupted draws')
 }
 // Validate the reflection scissor independently by projecting water samples.
 // In particular the second, slightly higher pool still uses this texture.
@@ -944,4 +1146,6 @@ function mirrorGrid(){
  sim.season=3;assert.ok(update());assert.ok(!update());
  console.log('PASS reflected grid alignment',count,'axes, bounded shifts, resets and inverse projection')
 }
-check().then(ranges).then(slices).then(terrain).then(groupedDraws).then(middleRanges).then(diningRoom).then(faceRanges).then(shortTurns).then(mirrorSamples).then(mirrorGrid).catch(e=>{console.error(e);process.exitCode=1});
+check().then(ranges).then(slices).then(terrain).then(groupedDraws)
+ .then(()=>middleRanges()).then(()=>middleRanges('wood')).then(diningRoom).then(faceRanges)
+ .then(shortTurns).then(joinedSlices).then(joinedPlants).then(mirrorSamples).then(mirrorGrid).catch(e=>{console.error(e);process.exitCode=1});

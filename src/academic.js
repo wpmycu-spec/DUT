@@ -1181,7 +1181,7 @@ function academicBuilding(B,info,bb) {
   if(info.id===1381605725)return buildArchitectureGallery(B,info);
   if(info.id===1381605728)return buildNavalEngineering(B,info);
   if(info.id!==1381605733)return false;
-  const p=info.p, ivory='#dedcd4', white='#ecece5', joint='#b8b8b1', iron='#353e42',
+  const p=info.p, ivory='#dedcd4', white='#ecece5', iron='#353e42',
     cap='#acb1ae', dark='#31454e', stone='#bab7ae', sides=[-1,1];
   const [a,b,c,d,e,q]=p, yaw=-atan2(c[1]-b[1],c[0]-b[0]);
   const base=B.g(bb.x,bb.z)-.19, south=B.frame((b[0]+c[0])/2,(b[1]+c[1])/2,yaw,base);
@@ -1197,21 +1197,35 @@ function academicBuilding(B,info,bb) {
   const lot=(f,x,z,w,d,mat)=>f.ground([[x-w/2,z-d/2],[x+w/2,z-d/2],[x+w/2,z+d/2],[x-w/2,z+d/2]],mat);
   const wall=(f,x,z,w,h,y,col=ivory)=>f.face([[x-w/2,y,z],[x+w/2,y,z],[x+w/2,y+h,z],[x-w/2,y+h,z]],col);
   const level=(fn,n=1)=>{const prev=forcedLOD;forcedLOD=n;try{fn()}finally{forcedLOD=prev}};
-  function seam(f,x,z,w,h,y,step=.557){
-    level(()=>{
-      const cols=round(w/step), rows=round(h/step);
-      for(let i=1;i<cols;i++)f.box(x+(i/cols-.5)*w,y+h/2,z,.017,h,.01,joint);
-      for(let j=1;j<rows;j++)f.box(x,y+h*j/rows,z,w,.017,.012,joint);
-    },2);
+  // Model the reveal, with a filtered tile grid on the exposed face.
+  // Thin boxes a few millimetres above the wall shimmer across the court.
+  function cladding(f,x,z,w,h,y,col,d,step=.557,wrap=false){
+    const l=x-w/2,r=x+w/2,a=z-d/2,b=z+d/2,top=y+h;
+    const rows=max(1,round(h/step));
+    function side(u,v,s,t,tiled){
+      const pts=[[u,y,v],[s,y,t],[s,top,t],[u,top,v]];
+      if(!tiled)return f.face(pts,col);
+      const cols=max(1,round(hypot(s-u,t-v)/step));
+      polygonFace(pts.map(p=>f.wp(p)),col,'ashlar',[[0,0],[cols,0],[cols,rows],[0,rows]]);
+    }
+    side(l,b,r,b,true);side(r,b,r,a,wrap);side(l,a,l,b,wrap);
+    if(a>0)side(r,a,l,a,false);
+    f.face([[l,top,b],[r,top,b],[r,top,a],[l,top,a]],col);
+    f.face([[l,y,a],[r,y,a],[r,y,b],[l,y,b]],col);
   }
   function ribbon(f,x,y,z,w,h,n,tall=false) {
     const pitch=w/n;
-    f.box(x,y,z-.043,w+.113,h+.129,.079,iron,0,'metal');
+    // Glass and mullion infill share edges only. A continuous metal back
+    // just 3.5 mm behind the panes wins the depth test from across campus.
+    const pane=(l,r,c,m)=>f.face([[l,y-h/2,z],[r,y-h/2,z],[r,y+h/2,z],[l,y+h/2,z]],c,m);
+    let edge=x-w/2-.0565;
     for(let j=0;j<n;j++){
       const u=x+(j-(n-1)/2)*pitch, blind=rand()<.17;
       const colour=tall?'#375061':blind?'#809093':glass();
       const l=u-pitch/2+.033, r=u+pitch/2-.033;
-      f.face([[l,y-h/2,z],[r,y-h/2,z],[r,y+h/2,z],[l,y+h/2,z]],colour,'glass');
+      pane(edge,l,iron,'metal');
+      pane(l,r,colour,'glass');
+      edge=r;
       level(()=>{
         f.box(l-.031,y,z+.037,.065,h+.12,.097,iron,0,'metal');
         if(tall)f.box(u,y+.141,z+.045,pitch,.073,.12,iron,0,'metal');
@@ -1223,6 +1237,7 @@ function academicBuilding(B,info,bb) {
         }
       });
     }
+    pane(edge,x+w/2+.0565,iron,'metal');
     for(const s of sides)f.box(x,y+s*(h*.5+.022),z+.033,w+.113,.079,.142,iron,0,'metal');
   }
   function condenser(f,x,y,z,col=ivory){
@@ -1272,7 +1287,7 @@ function academicBuilding(B,info,bb) {
       for(const edge of [z-.678,z+.673]){
         f.beam([u,f.g(u,edge)+.003,edge],[v,f.g(v,edge)+.003,edge],.167,.266,stone,'stone');
         const bush=edge+(edge<z?.273:-.273),h=edge<z?.799:.524;
-        f.box(x,f.g(x,bush)+h*.41,bush,pitch,h*.786,.586,edge<z?'#435934':'#64833c',0,'leaf');
+        f.leafBed(x,f.g(x,bush)+h*.41,bush,pitch,h*.786,.586,edge<z?'#435934':'#64833c');
         for(let k=-1;k<=1;k++){
           const u=x+k*pitch*.334;
           courtClump(f,u,f.g(u,bush)+h*.693,bush,pitch*.253,h*(.309+rand()*.123),.367,k?'#59733a':'#517438');
@@ -1320,8 +1335,7 @@ function academicBuilding(B,info,bb) {
   for(let k=1;k<=4;k++){
     const y=k*pitch,left=k===4?-width/2:-32.482,right=width/2;
     const span=right-left,x=(right+left)/2;
-    fill(south,x,.582,span,1.804,y-.251,ivory,1.187);
-    seam(south,x,1.182,span,1.804,y-.251);
+    cladding(south,x,.582,span,1.804,y-.251,ivory,1.187);
     ribbon(south,x,y+2.559,.872,span-.843,2.042,round(span/1.784));
     for(const side of sides)fill(south,x+side*(span/2-.217),.567,.434,2.107,y+1.53,ivory,1.13);
     south.box(x,y+1.553,1.133,span,.129,.252,'#888d89',0,'metal');
@@ -1336,14 +1350,13 @@ function academicBuilding(B,info,bb) {
   }
   for(let i=0;i<5;i++){
     const y=i*pitch;
-    if(i>=1&&i<4)ribbon(south.frame(-32.36,.386,-PI/2),0,y+2.56,.138,.779,1.997,1);
+    if(i>=1&&i<4)ribbon(south.frame(-32.36,.386,-PI/2),0,y+2.56,.205,.779,1.997,1);
     if(i>=1)south.box(-32.387,y+.611,1.134,.11,1.72,.158,cap,0,'metal');
   }
   ribbon(south,0,21.481,.119,width-.764,2.684,44);
   fill(south,0,.571,width,1.059,19.065,ivory,1.201);
-  fill(south,0,.579,width,1.317,22.302,ivory,1.181);
+  cladding(south,0,.579,width,1.317,22.302,ivory,1.181);
   south.box(0,23.694,.59,width+.164,.143,1.297,white);
-  seam(south,0,1.174,width,1.306,22.302);
   for(let i=0;i<=11;i++){
     const x=(i-5.5)*(width-.803)/11;
     south.cyl(x,21.219,.614,.339,.356,2.209,white,12);
@@ -1353,8 +1366,7 @@ function academicBuilding(B,info,bb) {
   // A white tiled screen has an asymmetric slot and a single vertical light.
   const screen=south.frame(rampX,1.165);
   function panel(l,r,bot,top){
-    fill(screen,(l+r)/2,.564,r-l,top-bot,bot,white,1.111);
-    seam(screen,(l+r)/2,1.126,r-l,top-bot,bot,2.3);
+    cladding(screen,(l+r)/2,.564,r-l,top-bot,bot,white,1.111,2.3);
   }
   panel(-10.213,10.213,7.376,8.562);
   panel(-10.213,-8.999,8.562,10.814);
@@ -1432,8 +1444,10 @@ function academicBuilding(B,info,bb) {
     }
   }
   const side=western.frame(5.034,0);
-  ribbon(western,-8.112,9.871,.277,5.693,19.405,4,true);
-  for(let i=1;i<11;i++)western.box(-8.112,i*1.779,.348,5.731,.077,.125,iron,0,'metal');
+  // Terminate the stairwell inside the solid spandrel. The galleries
+  // above have their own glazing, only 25 mm ahead of the old stairwell.
+  ribbon(western,-8.112,7.73,.277,5.693,15.123,4,true);
+  for(let i=1;i<=8;i++)western.box(-8.112,i*1.779,.348,5.731,.077,.125,iron,0,'metal');
   ribbon(side,0,4.057,.318,8.121,7.449,5,true);
   for(const [j,k] of [[0,3],[1,6],[1,8],[3,8]])
     hopper(western,-8.112+(j-1.5)*5.693/4,k*1.779-.038,.393,1.312,1.196);
@@ -1505,21 +1519,8 @@ function academicBuilding(B,info,bb) {
     western.box(0,y+.473,.963,21.363,.051,.054,cap,0,'metal');
     for(let k=-8;k<=8;k++)western.box(1.3*k,y+.225,.963,.054,.495,.051,cap,0,'metal');
   }
-  fill(western,depth*.5-.972,.555,1.94,roof+1,-1,ivory,1.171);
-  // Carry one grid of ivory facing tiles around the corner pier.
-  const pier=western.frame(depth*.5-.972,0);
-  const strips=48,unit=(roof+.12)/strips;
-  for(let j=0;j<strips;j++){
-    const low=unit*j-.12,high=low+unit;
-    const tile=(x,z,u,v)=>polygonFace([[x,low,z],[u,low,v],[u,high,v],[x,high,z]].map(k=>pier.wp(k)),
-      ivory,'ashlar',[[0,0],[1,0],[1,1],[0,1]]);
-    for(let k=-2;k<2;k++)tile(.49*k,1.157,.49*(k+1),1.157);
-    for(let k=0;k<2;k++){
-      const u=k*.5785,v=u+.5785;
-      tile(.98,v,.98,u);
-      tile(-.98,u,-.98,v);
-    }
-  }
+  // Carry one continuous grid around the pier, without a second skin.
+  cladding(western,depth*.5-.972,.5635,1.96,roof+1,-1,ivory,1.187,.49,true);
   western.block(depth*.5-.972,.555,1.94,1.171);
   fill(western,-depth*.5+.488,.559,.973,roof+1,-1,ivory,1.201);
   western.block(-depth*.5+.488,.559,.973,1.201);
@@ -1529,10 +1530,8 @@ function academicBuilding(B,info,bb) {
   const front=wing.frame(wingW*.5,0);
   ribbon(front,0,2.004,.234,wingW-1.263,4.008,23,true);
   ribbon(front,0,9.631,.215,wingW-.634,1.971,23,true);
-  fill(front,0,.39,wingW,4.432,4.106,ivory,.875);
-  fill(front,0,.371,wingW,2.158,10.684,ivory,.862);
-  seam(front,0,.832,wingW,4.423,4.112);
-  seam(front,0,.809,wingW,2.112,10.687);
+  cladding(front,0,.39,wingW,4.432,4.106,ivory,.875);
+  cladding(front,0,.371,wingW,wingH-10.684,10.684,ivory,.742);
   for(const y of [4.081,8.502,10.723])front.box(0,y,.684,wingW,.207,.378,'#898f8e');
   for(const s of sides){
     const x=s*(wingW*.5-.396);

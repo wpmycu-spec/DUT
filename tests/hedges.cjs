@@ -5,8 +5,11 @@ const assert=require('node:assert/strict');
 const {readFileSync}=require('node:fs'),{join}=require('node:path');
 const root=join(__dirname,'..'),T=require(join(root,'assets/three.min.js'));
 const src=['core','maincourt','shrubs'].map(f=>readFileSync(join(root,'src',f+'.js'),'utf8')).join('\n');
-const build=Function('THREE','WORLD',src+`
- const shapeBank=new Map();
+const lighting=readFileSync(join(root,'src','shading.js'),'utf8');
+const textureFactory=lighting.slice(lighting.indexOf('function packedMask('),lighting.indexOf('async function maskTex('));
+const build=Function('THREE','WORLD','compactTransforms',src+textureFactory+`
+ const shapeBank=new Map(),cycleRecord=null;
+ const renderer={capabilities:{isWebGL2:true,getMaxAnisotropy:()=>4}};
  const uniforms={},sharedGL='',tinyDevice=false,visualOptions={meadows:true,conserve:false};
  let quality=0,indoor='';
  function makeShader(vertexShader,fragmentShader,opts){return new T.ShaderMaterial({vertexShader,fragmentShader,...opts})}
@@ -22,14 +25,81 @@ const build=Function('THREE','WORLD',src+`
   shape.setAttribute('finish',new T.InstancedBufferAttribute(new Uint8Array(4),4,true));
   return courtPlantDetail('dut-plant-'+type,shape)
  }
- return {family,mask:fillHedgeMask,record:hedgeTips.record,visit}
+ function row(court,...args){
+  if(court)courtHedge(B,...args);else B.hedge(...args);
+  return {batches,next:rand(),occupied:solids.items.length+reserved.items.length+walkable.items.length}
+ }
+ return {family,mask:fillHedgeMask,record:hedgeTips.record,visit,row,terrain,randomSeed,B,batches,rand}
 `);
 const world=require(join(root,'assets/world.json'));
-const {family,mask,record,visit}=build(T,world);
+const {family,mask,record,visit,randomSeed}=build(T,world);
+const shrubs=family('shrub'),g=shrubs[0];
 
+// The bookstall, hillside and stadium beds cover both planting axes.
+// A change in the number of visual crowns must not move later scenery.
+for(const args of [[-62.956,171.957,7.865,.703,.93,.136],[-512.73,-339.3,1.54,.89,42.63,.09],
+ [268.49,218.36,1.46,.51,7.23,0]]){
+ const [x,z,w,h,d,yaw]=args,wide=w>d,c=Math.cos(yaw),s=Math.sin(yaw);
+ const legacy=Math.min(24,Math.max(1,Math.round(w/.86)))*Math.min(5,Math.max(1,Math.round(d/.88)));
+ const stream=randomSeed(19490415);
+ for(let i=0;i<=legacy;i++)stream();
+ const expected=stream(),runs=[];
+ for(const compact of [false,true]){
+  const sample=build(T,world,compact),{batches,next,occupied}=sample.row(compact,...args);
+  assert.equal(next,expected,'hedge moved the campus random stream');
+  assert.equal(occupied,0,'decorative crowns changed collision or planting');
+  const crowns=[],order=[],colors=new Set();
+  for(const b of batches.values()){
+   assert.equal(b.kind,'dut-plant-shrub','angular plinth under the leaves');
+   const step=b.stride/4;
+   for(let i=0;i<b.count;i++){
+    const k=i*b.stride,cols=[];
+    for(let j=0;j<4;j++)cols.push(...b.m.slice(k+j*step,k+j*step+3));
+    const [u,y,v]=cols.slice(9),ry=cols[4],base=sample.terrain(u,v);
+    assert(y-ry<=base+.01&&y+ry>=base+.35*h,'floating or buried crown');
+    const tint=b.a.slice(i*4,i*4+4);
+    assert.equal(tint[3],8);colors.add(tint.join());
+    order.push(...cols,...tint);
+    // Measure the actual yaw and projection, even at the coarsest level.
+    for(const shape of [shrubs[0],shrubs[3]]){
+     const p=shape.attributes.position;
+     let lo=Infinity,hi=-Infinity;
+     for(let j=0;j<p.count;j++){
+      const dx=u-x+p.getX(j)*cols[0]+p.getZ(j)*cols[6];
+      const dz=v-z+p.getX(j)*cols[2]+p.getZ(j)*cols[8];
+      const a=dx*c-dz*s,b=dx*s+dz*c;
+      assert(Math.abs(a)<w*.5+.28&&Math.abs(b)<d*.5+.28,'crown over pavement');
+      lo=Math.min(lo,wide?a:b);hi=Math.max(hi,wide?a:b)
+     }
+     if(shape===shrubs[3]&&b.lod===0)crowns.push({lo,hi})
+    }
+   }
+  }
+  assert(colors.size>1,'uniform hedge tint');
+  if(wide)assert(order.length/16<=15,'bookstall hedge budget');
+  for(let i=-49;i<=49;i++){
+   const t=i*Math.max(w,d)/100;
+   assert(crowns.some(c=>c.lo<t&&c.hi>t),'break in distant hedge');
+  }
+  runs.push(order)
+ }
+ assert.deepEqual(runs[0],runs[1],'court and street hedges differ across GPU layouts')
+}
+// The library's raised planters stay on the slab, not on the terrain
+// below. Neither these nor the locally seeded gate hedges use world RNG.
+{
+ const {B,batches,rand}=build(T,world,true);
+ B.frame(17,22,1.43,4).leafBed(0,3.407,0,2.998,.325,6.467,'#638146');
+ for(const b of batches.values()){
+  assert.equal(b.kind,'dut-plant-shrub');
+  for(let i=10;i<b.m.length;i+=12)assert(Math.abs(b.m[i]-7.407)<1e-5)
+ }
+ assert(batches.size);
+ B.hedge(0,0,3.631,.78,1.25,0,randomSeed(435101));
+ assert.equal(rand(),randomSeed(19490415)())
+}
 // Coarse meshes borrow the near mesh's culling sphere. Check all levels
 // and the surface orientation before the fragment shader flips back faces.
-const shrubs=family('shrub'),g=shrubs[0];
 for(let i=0;i<4;i++){
  const {position:p,normal:n}=shrubs[i].attributes,order=shrubs[i].index.array;
  assert(p.count<=[24,17,11,7][i]);
@@ -147,6 +217,17 @@ for(let k=0;k<bytes.length;k+=4){
 }
 assert(mean>124&&mean<132,'incorrect average leaf brightness for distant mipmaps');
 assert(energy-mean*mean>35**2,'flat leaf texture');
+// Clustering the same number of leaves can leave large bare patches even
+// when mean and contrast are right. Inspect 8 by 8 tiles on the close mip.
+let blank=0;
+for(let y=0;y<512;y+=8)for(let x=0;x<512;x+=8){
+ let filled=false;
+ for(let row=y;row<y+8&&!filled;row++)for(let col=x;col<x+8;col++){
+  if(bytes[(row*512+col)*4+3]!==61){filled=true;break}
+ }
+ if(!filled)blank++;
+}
+assert(blank<20,'gaps between stems '+blank);
 
 // Move from an open stretch to a dense garden. The range may change by
 // no more than the distance travelled when a new set enters the buffer.
@@ -159,6 +240,21 @@ for(let i=0;i<batch.count;i++){
 }
 record(batch);
 assert(!visit(0,0)&&!visit(0,2,true),'shoots allocated on lightweight preset');
+// Both shoots occupy a folded diamond. A clear margin along all four
+// sides lets the bilinear sampler and mips taper down to individual tips.
+const texture=visit(0,1).material.uniforms.uSprays.value;
+assert(texture.format===T.RedFormat&&texture.generateMipmaps);
+const {width,height,data}=texture.image;
+assert.deepEqual([width,height,data.byteLength],[256,128,32768]);
+let coverage=[0,0],different=0;
+for(let y=0;y<128;y++)for(let x=0;x<128;x++){
+ const k=y*width+x;
+ if(Math.abs(x-64)+Math.abs(y-64)>61)assert.equal(data[k]|data[k+128],0,'clipped outer leaf');
+ for(const i of [0,1])if(data[k+128*i]>85)coverage[i]++;
+ if(Math.abs(data[k]-data[k+128])>55)different++
+}
+assert(coverage.every(n=>n>2600&&n<6700)&&different>1200,'indistinct shoots '+coverage+' / '+different);
+assert.equal(visit(0,2).material.uniforms.uSprays.value,texture,'new texture on quality change');
 // The CPU/older-engine layout has a fourth component per column. Each
 // seed and shoot must match when the same anchor uses affine columns.
 const packed=build(T,world),full=batch.instanceMatrix.array;

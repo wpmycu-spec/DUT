@@ -2267,7 +2267,7 @@ function* assembleRooms(B) {
     }
     function cup(p,x,z,y) {
       p.cyl(x,y+.069,z,.047,.033,.138,white,10);
-      p.cyl(x,y+.066,z,.042,.038,.046,'#a57241',10);
+      p.cyl(x,y+.066,z,.044,.04,.046,'#a57241',10);
       p.cyl(x,y+.142,z,.048,.049,.014,dark,10);
     }
     const stand=b.frame(-2.767,-5.619);
@@ -2295,7 +2295,7 @@ function* assembleRooms(B) {
     for(const s of sides)for(let row=0;row<5;row++) {
       const x=2.262*s,z=-3.133+row*1.794,p=b.frame(x,z);
       p.box(0,.761,0,2.85,.038,.638,'#f0efea');
-      p.box(0,.733,0,2.849,.021,.638,ochre,0,'wood');
+      p.box(0,.733,0,2.84,.021,.628,ochre,0,'wood');
       p.box(0,.586,0,2.727,.26,.062,'#b7beba',0,'metal');
       for(const end of sides) {
         p.box(1.256*end,.388,0,.066,.711,.089,'#bdc5c3',0,'metal');

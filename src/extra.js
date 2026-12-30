@@ -1588,8 +1588,8 @@ function* assembleExtra(B){
         }
       }
       const hedge='#51673c';
-      garden.box(0,.41,13.59,gw-.219,.45,2.485,hedge,0,'leaf');
-      for(let j=0;j<36;j++)garden.oval((j-17.5)*(gw-.844)/35,.593,14.141,.544,.361+.067*Math.sin(j*2.34),.647,j%3===0?'#4d763e':hedge,'leaf');
+      garden.leafBed(0,.41,13.59,gw-.219,.45,2.485,hedge);
+      for(let j=0;j<36;j++)garden.hedgeCrown((j-17.5)*(gw-.844)/35,.593,14.141,.544,.361+.067*Math.sin(j*2.34),.647,j%3===0?'#4d763e':hedge);
       for(const y of [.413,1.232])garden.box(0,y,11.51,gw,.063,.063,dim,0,'metal');
       for(let j=0;j<=66;j++)garden.box(gw*(j/66-.5),.712,11.51,.055,1.06,.05,dim,0,'metal');
       const stoneWidth=gw-.29,hTop=2.968,stone=garden.frame(0,16.27,0,garden.g(0,17.43));

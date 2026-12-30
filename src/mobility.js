@@ -2391,7 +2391,7 @@ function buildTraffic(B,familyCar,shuttle,palette,parkedRows){
       const s=(j+(id===0&&j===0?.48:.21+.51*random()))*lane.length/count[id];
       const paint=new T.Color(palette[(random()*palette.length)|0]).convertLinearToSRGB();
       const car={id,lane,s,kind,paint,speed,cruise:speed*(.94+.072*random()),roll:0,
-        pose:{s:-1,x:0,z:0,heading:0,back:{},front:{}},
+        pose:{s:-1,x:0,z:0,heading:0,back:{x:0,z:0},front:{x:0,z:0},u:0,v:0,free:0,floorY:undefined},
         half:kind===2?2.76:2.23,width:kind===2?1.14:1.05};
       group.push(car);all.push(car);
     }
@@ -2478,7 +2478,7 @@ function buildTraffic(B,familyCar,shuttle,palette,parkedRows){
   const northJunction=[{x:243.2,z:-481.1}];
   // The end of this step is the start of the next one. Keep the exact
   // wheelbase samples, invalidating on any movement or film camera cut.
-  const lookAhead={};
+  const lookAhead={x:0,z:0};
   function sampleAxles(c){
     const {pose,lane,s}=c;
     if(pose.s!==s){
@@ -2488,6 +2488,24 @@ function buildTraffic(B,familyCar,shuttle,palette,parkedRows){
       pose.s=s
     }
     return pose
+  }
+  // Reuse a car's current pose for all obstacle probes on that step.
+  // Store the floor height only once a person is in the braking lane.
+  function giveWay(c,x,z,r,h,limit){
+    const p=c.pose,dx=x-p.x,dz=z-p.z,d=dx*p.u+dz*p.v;
+    if(d<0||d>28||abs(dx*p.v-dz*p.u)>c.width+r)return;
+    const gap=d-c.half-r-.85;
+    if(gap>=p.free)return;
+    if(h!==undefined||limit!==undefined){
+      // Walkers include the height boundary and may lack an elevation.
+      const dy=abs(h-(p.floorY??=B.floor(p.x,p.z)));
+      if(limit===undefined?dy>2.65:!(dy<limit))return;
+    }
+    p.free=min(p.free,gap);
+  }
+  const busOffsets=[-2.11,0,2.11];
+  function beamHeight(c,slope,d){
+    return min(.48,max(-.48,B.floor(c.x+c.u*d,c.z+c.v*d)-c.y+slope*d+.011));
   }
   function advance(c,dt,ctx,carScene){
     const {lane,s,leader}=c,L=lane.length;
@@ -2522,39 +2540,26 @@ function buildTraffic(B,familyCar,shuttle,palette,parkedRows){
       }
     }
     if(close){
-      // A height probe is only necessary for an obstacle actually on the
-      // projected lane. All such probes share the vehicle's ground height.
-      let floorY;
-      function giveWay(x,z,r,h,limit){
-        const dx=x-here.x,dz=z-here.z,d=dx*u+dz*v;
-        if(d<0||d>28||abs(dx*v-dz*u)>c.width+r)return;
-        const gap=d-c.half-r-.85;
-        if(gap>=free)return;
-        if(h!==undefined||limit!==undefined){
-          // Walkers include the height boundary and may lack an elevation.
-          const dy=abs(h-(floorY??=B.floor(here.x,here.z)));
-          if(limit===undefined?dy>2.65:!(dy<limit))return;
-        }
-        free=min(free,gap);
-      }
-      giveWay(ctx.x,ctx.z,carScene?1.31:.55,ctx.h,3.14);
+      here.u=u;here.v=v;here.floorY=undefined;here.free=free;
+      giveWay(c,ctx.x,ctx.z,carScene?1.31:.55,ctx.h,3.14);
       if(following){
         // The view is at the right-hand seat. Brake for the rear bumper,
         // including the last half metre as the car pulls into the kerb.
         const {position:p,rotation:r}=ride.root;
         const u=-sin(r.y),v=-cos(r.y);
-        giveWay(p.x+.403*v-1.31*u,p.z-.403*u-1.31*v,1.06,ctx.h,3.14);
+        giveWay(c,p.x+.403*v-1.31*u,p.z-.403*u-1.31*v,1.06,ctx.h,3.14);
       }
       if(service){
-        for(const d of [-2.11,0,2.11])giveWay(service.x+d*service.u,service.z+d*service.v,1.12,service.y,2.65);
+        for(const d of busOffsets)giveWay(c,service.x+d*service.u,service.z+d*service.v,1.12,service.y,2.65);
       }
       if(ctx.person){
-        giveWay(ctx.person.x,ctx.person.z,ctx.person.action==='bike'?.96:.52,ctx.person.y,2.5);
+        giveWay(c,ctx.person.x,ctx.person.z,ctx.person.action==='bike'?.96:.52,ctx.person.y,2.5);
       }
-      for(const p of traffic.players)giveWay(p.x,p.z,p.action==='bike'?.96:.52,p.y,2.5);
-      for(const p of walkers)giveWay(p.x,p.z,p.r,p.y);
+      for(const p of traffic.players)giveWay(c,p.x,p.z,p.action==='bike'?.96:.52,p.y,2.5);
+      for(const p of walkers)giveWay(c,p.x,p.z,p.r,p.y);
       // Reserve the inside of the turn until the family car is clear.
-      if(following&&ctx.x>293)giveWay(307.7,563.5,9.4);
+      if(following&&ctx.x>293)giveWay(c,307.7,563.5,9.4);
+      free=here.free;
     }
     desired=min(desired,sqrt(max(0,free)*4.1));
     c.brake=desired<c.speed-.165||c.speed<.36;
@@ -2586,9 +2591,10 @@ function buildTraffic(B,familyCar,shuttle,palette,parkedRows){
     const turn=atan2(end.x-p.x,end.z-p.z)-atan2(p.x-start.x,p.z-start.z);
     matrix.toArray(transform);
     submit(bodies[c.kind],c.roll,sin(turn)*1.32,c.brake?1:0,0,c.paint);
-    const correction=d=>ctx.night>.01?min(.48,max(-.48,
-      B.floor(p.x+c.u*d,p.z+c.v*d)-y+sin(pitch)*d+.011)):0;
-    submit(shadow,c.half,correction(4.5),correction(8.5),0);
+    if(ctx.night>.01){
+      const slope=sin(pitch);
+      submit(shadow,c.half,beamHeight(c,slope,4.5),beamHeight(c,slope,8.5),0);
+    }else submit(shadow,c.half,0,0,0);
   }
   // Match actors to a lane using their own deck height, including at the
   // mouths where the covered road and a plaza share the same xz footprint.
@@ -2680,7 +2686,8 @@ function buildTraffic(B,familyCar,shuttle,palette,parkedRows){
     root.visible=!ctx.indoor;nearby.length=0;
     if(!root.visible)return;
     for(const m of groups)m.count=0;
-    ctx.camera.updateMatrixWorld();
+    // The game has already prepared its view when selecting mirrorWater.
+    if(ctx.mirrorWater===undefined)ctx.camera.updateMatrixWorld();
     frustum.setFromProjectionMatrix(matrix.multiplyMatrices(ctx.camera.projectionMatrix,ctx.camera.matrixWorldInverse));
     const carScene=typeof ride!=='undefined'&&ride?.root.visible;
     arrivalSlot(carScene,ctx.x,ctx.z);

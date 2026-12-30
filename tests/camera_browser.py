@@ -51,7 +51,7 @@ PROBE = r"""
 Object.assign(profile,{audio:false,still:true,quality:0,autoQuality:false,enrolled:true,showTips:false});
 window.probe={
  start(name){profile.name=name;joinCampus=false;enterGame('fresh');moveTo('south')},
- net,joinPhoto,replyInvite,inviteFriend,camera:cameraUI,placeWalker,profile,
+ net,joinPhoto,replyInvite,inviteFriend,camera:cameraUI,placeWalker,profile,floorAt,
  startCamera,resetActivity,openPage,closePage,moveTo,dispatch,visitKitty,
  inspectTripods(){
   const results={};
@@ -274,13 +274,19 @@ def class_portrait(p, q, host):
         return [(uid if a['id']=='self' else a['id'],a['x'],a['z']) for a in actors]
     ready(p,1)
     assert len([i for i,*_ in seats(p) if not i.startswith('photo:')])==2
+    # The southern plaza is below the main building's datum. Stand on
+    # each actual paving sample so the vertical proximity check applies.
+    spots=p.evaluate("""()=>Array.from({length:28},(_,i)=>{
+      const x=349+i%5,z=544+Math.floor(i/5)*.32;
+      return [x,probe.floorAt(x,z),z]
+    })""")
     with contextlib.ExitStack() as stack:
         others=[]
-        for i in range(28):
+        for i,(x,y,z) in enumerate(spots):
             peer=Student(host)
             stack.callback(peer.close)
             peer.move(name=f'同学{i}',activity='参加南门班照',action='photo',area='南门',
-                      color=i, x=349+i%5,y=-2,z=544+i//5*.32)
+                      color=i,x=x,y=y,z=z)
             others.append(peer)
         for page in (p,q):
             ready(page,29)

@@ -11,7 +11,7 @@ const code=modules.map(name=>read('src/'+name+'.js')).join('\n');
 const api=vm.compileFunction(code+`
 fitStreetGrades();adjustXishanTerrain();adjustWestTerrain();indexCampusRoads();
 const log=buildDorms(B);xishanPocketCourts(B);seventhWalk(B);boyuanResidenceGreen(B);
-return {B,MM,log,walker,travelSteps,pressed,benchSpots,signs,passable,floorAt,batches,triBatches,lod:forcedLOD}`,
+return {B,MM,log,seventhLane,walker,travelSteps,pressed,benchSpots,signs,passable,floorAt,batches,triBatches,lod:forcedLOD}`,
   Object.keys(ctx))(...Object.values(ctx));
 const {B,log,walker,travelSteps,pressed,passable,floorAt}=api;
 const frame=id=>{
@@ -153,6 +153,79 @@ console.log('二舍侧坡、五级门阶与路口均可双向通行');
   }
   for(const row of guards)assert.deepEqual(row,[16,32,16],'两侧各两枚，正面四枚八边形圆饰');
   for(const d of [.81,1.63])assert.equal(inspect(f,[[-8,d],[8,d]],.05),0);
+}
+
+// Test both rows by the bench and cycle racks against the graded kerbs,
+// including the tips of bent sprays at their highest resolution.
+{
+  const lane=api.seventhLane(B);
+  const span=(x,z)=>(x-lane.x)*lane.c-(z-lane.z)*lane.s;
+  const along=(x,z)=>(x-lane.x)*lane.s+(z-lane.z)*lane.c;
+  const kind='dut-plant-privet',near=ctx.shapeBank.get(kind);
+  let last=Infinity;
+  for(const suffix of ['','-1','-2','-3']){
+    const g=ctx.shapeBank.get(kind+suffix),n=g.index.count;
+    assert(n<last&&n<=72&&n>=g.userData.crown,'Avenue spray detail budget');
+    assert.equal(g.attributes.position,near.attributes.position);
+    for(let i=0;i<n;i++)
+      assert.equal(g.attributes.uv.getX(g.index.getX(i))<-.5,i>=g.userData.crown,'A cutout casts a solid shadow');
+    last=n;
+  }
+  const beds=[
+    [-6.903,-5.45,[[-60.6,-3.788],[3.819,41.118]]],
+    [5.886,7.188,[[-59.147,-38.6],[-29.06,-15.731],[5.598,12.774],[22.647,42.267]]]
+  ];
+  // Both ends of a stone can be visible while the middle disappears
+  // under a ridge. Check the actual top and bottom faces along each beam.
+  const stone=new ctx.THREE.Matrix4(),probe=new ctx.THREE.Vector3();
+  let kerbs=0;
+  for(const b of api.batches.values())if(b.kind==='b')for(let i=0;i<b.count;i++){
+    stone.fromArray(b.transforms,b.stride*i);
+    probe.setFromMatrixScale(stone);
+    if(Math.abs(probe.x-.079)>.0001||Math.abs(probe.z-.141)>.0001)continue;
+    probe.setFromMatrixPosition(stone);
+    const u=span(probe.x,probe.z),v=along(probe.x,probe.z);
+    if(!beds.some(([lo,hi,runs])=>u>=lo-.01&&u<=hi+.01&&runs.some(([a,b])=>v>=a-.01&&v<=b+.01)))continue;
+    kerbs++;
+    for(let j=-16;j<=16;j++)for(const side of [-1,1]){
+      probe.set(0,j/32,.5*side*Math.sign(stone.elements[9])).applyMatrix4(stone);
+      assert(side*(probe.y-B.g(probe.x,probe.z))>.01,'Buried or floating stone along Ginkgo Avenue');
+    }
+  }
+  assert(kerbs>=57,'Missing bed edging along Ginkgo Avenue');
+  for(const [left,right,runs] of beds)for(const [l,r] of runs){
+    const crowns=new Float32Array(Math.floor((r-l)*2)),shell=[];
+    let shoots=0;
+    for(const b of api.triBatches.values())for(let i=0;i<b.indexCount;i+=3){
+      if(b.lod!==1||b.c[4*b.idx[i]+3]!==api.MM.leaf)continue;
+      const vertex=k=>new ctx.THREE.Vector3().fromArray(b.p,b.idx[i+k]*3);
+      const a=vertex(0),{x,y,z}=a,u=span(x,z),v=along(x,z);
+      if(u<left-.16||u>right+.16||v<l||v>r)continue;
+      assert(u>=left&&u<=right,'Ginkgo hedge over the paving');
+      shell.push([a,vertex(1),vertex(2)]);
+      const j=Math.min(crowns.length-1,Math.floor(crowns.length*(v-l)/(r-l)));
+      crowns[j]=Math.max(crowns[j],y-B.g(x,z));
+    }
+    const mat=new ctx.THREE.Matrix4(),p=new ctx.THREE.Vector3(),ray=new ctx.THREE.Ray();
+    ray.direction.set(0,1,0);
+    for(const b of api.batches.values())if(b.kind===kind)for(let i=0;i<b.count;i++){
+      mat.fromArray(b.transforms,i*16);
+      p.setFromMatrixPosition(mat);
+      const v=along(p.x,p.z);
+      if(v<l||v>r||span(p.x,p.z)*left<0)continue;
+      shoots++;
+      const a=near.attributes.position;
+      ray.origin.fromBufferAttribute(a,0).applyMatrix4(mat);
+      assert(shell.some(([a,b,c])=>ray.intersectTriangle(a,b,c,false,p)),'Detached shoot above the crown');
+      for(let k=0;k<a.count;k++){
+        p.fromBufferAttribute(a,k).applyMatrix4(mat);
+        const x=span(p.x,p.z),z=along(p.x,p.z);
+        assert(x>=left&&x<=right&&z>=l&&z<=r,'Spray reaches the bench or bicycles');
+      }
+    }
+    const high=Math.max(...crowns),low=Math.min(...crowns);
+    assert(low>.35&&high<1.32&&high-low>.16&&shoots>6,'Missing terrain-following crown or sprays');
+  }
 }
 
 // The red numeral sits against brick between two upper windows. A front

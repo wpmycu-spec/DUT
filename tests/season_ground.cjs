@@ -25,6 +25,9 @@ const build=Function('THREE','WORLD','document',[read('core'),`
  reg('uWeather',new T.Vector4(0,0,0,0));
  reg('uSkyFill',new T.Matrix3());reg('uSunFill',new T.Matrix3());
  meadowSheet=()=>new T.Texture();
+ let calls=0;
+ const sampleGround=terrain;
+ terrain=(x,z)=>{calls++;return sampleGround(x,z)};
  terrainMaterial=makeGroundMaterial(false);
  async function prepare(){
   plantMask=await groundMask([{w:4,p:[[-50,0],[50,0]],c:surfaceColors.asphalt}]);
@@ -36,9 +39,14 @@ const build=Function('THREE','WORLD','document',[read('core'),`
   updateMeadow({x,y:terrain(x,z)+height,z});
   return meadow
  }
- return {packLawnLitter,terrainMaterial,prepare,frame,uniforms}
+ function fresh(s,q,x,z){
+  season=s;quality=q;
+  const data={geo:{instanceCount:0},clumps:meadow.clumps.clone(),axes:meadow.axes.clone()};
+  plantMeadow(data,x,z,s===3?(q===2?12:8):(q===2?18:12));return data
+ }
+ return {packLawnLitter,terrainMaterial,prepare,frame,uniforms,fresh,samples:()=>calls}
 `].join('\n'));
-const {packLawnLitter,terrainMaterial,prepare,frame,uniforms}=build(T,world,{createElement:()=>({})});
+const {packLawnLitter,terrainMaterial,prepare,frame,uniforms,fresh,samples}=build(T,world,{createElement:()=>({})});
 
 // Two opposite folds on the wrap seam. Only the leaf lightness changes.
 const side=8,stride=4*side,mask=new Uint8ClampedArray(stride*side);
@@ -93,6 +101,19 @@ async function test(){
    assert.equal(clumps.version,upload,'stationary buffer upload')
   }
   assert(reference.get(true)[0].length<.12*reference.get(false)[0].length,'too many stems in snow')
+  // Every moving prefix must be identical to a fresh visit. Include a
+  // reversal, wrapping negative coordinates and the outer library band.
+  for(const s of [1,3])for(const [x,z] of [[0,0],[3,0],[6,3],[3,0],[-3,-3],[-63,-63],[-66,-60],
+    [-819,-450],[-822,-453],[-825,-453],[-819,-450],[0,0]]){
+   const begin=samples(),moved=frame(s,q,x,z),hot=samples()-begin;
+   const before=samples(),cold=fresh(s,q,x,z);
+   if(x===3&&z===0)assert(hot*2<samples()-before,'lost root reuse during a short step '+[q,s]);
+   assert.equal(moved.geo.instanceCount,cold.geo.instanceCount);
+   for(const key of ['clumps','axes']){
+    const n=moved.geo.instanceCount*moved[key].itemSize;
+    assert.deepEqual(moved[key].array.subarray(0,n),cold[key].array.subarray(0,n),key+' at '+[q,s,x,z]);
+   }
+  }
  }
  console.log('PASS curled litter and rank, warm seasons, sparse snow, stable roots and meadow buffers')
 }

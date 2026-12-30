@@ -324,6 +324,22 @@ def play(page, path, touch, output, alternate=False):
     action('gate-finish')
     check("panelKey==='day'")
     stage(3)
+    walk_link = page.locator('#page [data-act=framing-book]')
+    assert walk_link.count() == 1
+    assert ('团长' if path=='cat' else '箱子') in page.locator('.day-hero').inner_text()
+    assert walk_link.inner_text() == '和小凌去拍照'
+    for w,h in ([(480,270),(568,320),(844,390)] if touch else [(1280,800)]):
+        page.set_viewport_size(dict(width=w,height=h))
+        assert walk_link.evaluate("""e=>{
+          const a=e.getBoundingClientRect(),b=e.previousElementSibling.getBoundingClientRect();
+          return a.bottom<=innerHeight && a.top<b.bottom && a.right<=innerWidth &&
+            e.contains(document.elementFromPoint(a.left+a.width/2,a.top+a.height/2));
+        }"""), (w,h,path)
+        capture(f'{w}-walk-offer')
+    action('framing-book')
+    check("panelKey==='framing' && !profile.extras.day.run")
+    assert ('团长' if path=='cat' else '箱子') in page.locator('.frame-booklet').inner_text()
+    js("openPage('day')")
     rewards = js('[profile.gifts,profile.kp]')
     js("dispatch('gate-finish');dispatch('gate-finish')")
     stage(3)
