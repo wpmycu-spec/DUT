@@ -65,7 +65,28 @@ function gardenBatch(type,count,budget){
 gardenBatch('rosette',386,[56,14,10,8]);
 const cover=gardenBatch('groundcover',310,[18,10,10,10]);
 const flowers=plants(gardenBatch('mophead',64,[110,48,18,10]).batch,MM.hydrangea);
-const bases=plants(cover.batch,MM.evergreen).filter(o=>flowers.some(({p})=>p.x===o.p.x&&p.z===o.p.z));
+const evergreen=plants(cover.batch,MM.evergreen);
+const bases=evergreen.filter(o=>flowers.some(({p})=>p.x===o.p.x&&p.z===o.p.z));
+// The raised beds have rectangular soil slabs and the basin a circular one.
+// The 244 mm clumps and deciduous crowns sit on other plants instead.
+const soil=[...garden.values()].flatMap(b=>plants(b,MM.lawn).map(o=>({
+ ...o,g:b.kind==='b'?new T.BoxGeometry():new T.CylinderGeometry(1,1,1,48)
+})));
+const branch=o=>o.matrix.elements[5]===Math.fround(.244);
+const rooted=evergreen.filter(o=>!branch(o)),upper=evergreen.filter(branch).concat(plants(cover.batch,MM.leaf));
+assert.equal(rooted.length,218);assert.equal(upper.length,92);
+for(const g of cover.shapes){
+ for(const {p,matrix} of rooted)
+  assert(soil.some(s=>height(p,matrix,1,g)<=height(p,s.matrix,-1,s.g)),'unseated root '+p.toArray());
+ // Test the centre and the shoulder towards the supporting plant.
+ // A side shoot can also be held by a neighbouring, supported crown.
+ const touches=(a,b)=>a.p.distanceToSquared(b.p)<2.3&&[0,.25].some(t=>{
+  const p=a.p.clone().lerp(b.p,t);
+  return height(p,a.matrix,1,g)<=height(p,b.matrix,-1,g)&&height(p,b.matrix,1,g)<=height(p,a.matrix,-1,g);
+ });
+ const held=upper.filter(a=>rooted.some(b=>touches(a,b)));
+ for(const a of upper)assert(held.includes(a)||held.some(b=>touches(a,b)),'isolated crown '+a.p.toArray());
+}
 assert.equal(flowers.length,64);
 assert.equal(bases.length,48);
 for(const {p,matrix} of flowers){

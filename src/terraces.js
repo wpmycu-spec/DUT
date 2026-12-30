@@ -2765,7 +2765,7 @@ function qingyunBed(q,w,d,tall,seed,{slot}){
     for(let i=0;i<clumps;i++){
       const x=(i+.5-clumps*.5)*(len-.6)/clumps+.046*(rnd()-.5),z=-.461-.107*rnd();
       const h=.178+.056*sin(i*1.2)+.062*rnd();
-      courtClump(p,x,h*.82,z,.429,h*.679,.363,pick(border,rnd),'evergreen','groundcover');
+      courtClump(p,x,h*.691,z,.429,h*.852,.363,pick(border,rnd),'evergreen','groundcover');
       courtClump(p,x,h*1.67-.071,z+.106,.407,.235,.346,pick(border,rnd),'evergreen','rosette');
       const colors=cos(i*.724+q.z)>-.163?pink:white;
       for(let k=0;k<2;k++){

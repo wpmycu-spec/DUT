@@ -193,8 +193,6 @@ function courtPlantTemplate(type,level=0){
   // The low salvia along the garden walk has a much smaller head
   // than the tall racemes. Reuse their next coarser silhouette.
   if(type==='salvia')return courtFlower('spike',min(level+1,3));
-  // The small mounds sit under separately modelled leaves and flowers.
-  if(type==='groundcover')return courtPlantTemplate('shrub',min(level+2,3));
   if(type==='spike'||type==='bloom')return courtFlower(type,level);
   const positions=[],uv=[],normals=[],ids=new Map(),index=[];
   function tri(a,b,c,soft=0){
@@ -217,7 +215,7 @@ function courtPlantTemplate(type,level=0){
         uv.push(3+p[0],p[2]);
       }else if(type==='mophead'){
         uv.push(6+p[0],p[2]);
-      }else if(type==='twig'||type==='juniper'||type==='boxwood'||type==='shrub'||type==='rosette'){
+      }else if(type==='twig'||type==='juniper'||type==='boxwood'||type==='shrub'||type==='rosette'||type==='groundcover'){
         uv.push(6+p[1],p[3]??p[0]);
       }else uv.push(p[0]*.5+.5,p[2]*.5+.5);
       normals.push(n.x,n.y,n.z);
@@ -289,19 +287,45 @@ function courtPlantTemplate(type,level=0){
       tri(l,p,point(-.23,tip+.15,.392),.5);
       tri(p,r,point(.217,tip+.23,.318),.49);
     }
+  }else if(type==='groundcover'){
+    // Broad shoulders under the folded leaves. The nearer mound adds
+    // four offset lower lobes, keeping its skirt down in the planter.
+    const foot=[0,-1.222,0],tip=[.081,.966,-.052];
+    const rim=ring(5,(i,a)=>{
+      const r=(level?1.064:1.029)+.056*cos(3*a+.728);
+      return [r*sin(a),(level?.197:.356)+.117*sin(2*a+1)+.061*cos(a),r*cos(a)];
+    });
+    for(let i=0;i<5;i++){
+      const k=(i+1)%5;
+      tri(tip,rim[i],rim[k],.91);
+      if(level)tri(foot,rim[k],rim[i],.94);
+    }
+    if(!level){
+      const skirt=ring(4,(i,t)=>{
+        const a=t+.157,r=.938+.044*sin(3*a+.414);
+        return [r*sin(a),-.649+.074*cos(a+.255)+.059*cos(2*a),r*cos(a)];
+      });
+      for(let i=0;i<4;i++){
+        const k=(i+1)%4;
+        tri(foot,skirt[k],skirt[i],.94);
+        tri(skirt[i],skirt[k],rim[i+1],.92);
+        tri(skirt[i],rim[i+1],rim[i],.92);
+      }
+      tri(skirt[0],rim[0],rim[4],.92);
+    }
   }else if(type==='rosette'){
     // Broad leaves share a root. Separate shoulders curl back down
     // from the midrib, with a shorter, upright crop in the middle.
     const count=[9,6,5,4][level],root=[0,-.916,0];
     for(let i=0;i<count;i++){
       const a=i*2.39996,u=i/count,c=cos(a),s=sin(a);
-      const length=1.128-.527*u,top=.282+.731*u+.164*cos(i*2.219);
-      const curl=.31*sin(1.513*i),width=(.142+.043*sin(i*3.71))*(1+.32*level);
+      const length=1.205-.581*u,top=.311+.682*u+.164*cos(i*2.219);
+      const curl=.31*sin(1.513*i),width=(.185+.058*sin(i*3.71))*(1+.32*level);
       const point=(t,h,d=0)=>{
         const x=length*t,z=d+curl*t*t;
         return [c*x+s*z,h,s*x-c*z,-4+.88*t];
       };
-      const end=point(1,top-.68*(1-u)),l=point(.45,top-.216,-width);
+      const end=point(1,top-.831*(1-u)),l=point(.45,top-.216,-width);
       const r=point(.47,top-.292,width);
       if(!level&&i%2===0){
         const mid=point(.43,top-.14),rib=point(.741,top-.143);
