@@ -15,7 +15,7 @@ function build(west){
     const n=ticks.length;
     buildMobility(B);
     const update=ticks.slice(n),root=scene.getObjectByName('通勤车流');
-    return {traffic:B.traffic,camera,root,update,
+    return {traffic:B.traffic,camera,root,update,ground:B.floor.bind(B),
       tube:typeof boyuanTube==='undefined'?null:boyuanTube,
       preset(q,saver){quality=q;visualOptions.conserve=saver}
     };
@@ -189,5 +189,61 @@ const versions=()=>Array.from(copies.keys(),a=>a.version);
 const frozen=versions();
 still();
 assert.deepEqual(versions(),frozen,'re-uploaded stationary vehicle data');
+
+// Test traffic on open roads as well as in the tunnel. A distant group
+// should drop wheel details without losing or doubling any lamps. Zoom
+// should restore detail in the very same frame, even for a stationary car.
+{
+  const {root,camera,traffic,ground,update,preset}=base;
+  const meshes=root.children.slice(0,3),lights=mesh=>{
+    const {finish}=mesh.geometry.attributes,ids=mesh.geometry.index.array,result=[];
+    for(let j=0;j<ids.length;j+=3){
+      const tag=finish.array[ids[j]*4+3];
+      if(tag===3||tag===4)result.push(ids[j]+'-'+ids[j+1]+'-'+ids[j+2]);
+    }
+    return result.sort()
+  };
+  const before=meshes.map(lights),full=meshes.map(m=>m.geometry.index.count);
+  const seen=meshes.map(()=>new Set());
+  let reduced=0,original=0,zoomed=0;
+  for(const q of [0,1,2]){
+    preset(q,false);
+    for(const car of traffic.all){
+      const p=car.lane.at(car.s),y=ground(p.x,p.z);
+      for(const distance of [5,19,54,145]){
+        const x=p.x+distance*.6,z=p.z-distance*.8,h=y+1.7;
+        camera.position.set(x,h,z);camera.lookAt(p.x,y+1,p.z);
+        const draw=fov=>{
+          camera.fov=fov;camera.updateProjectionMatrix();
+          for(const fn of update)fn(0,0,{x,h,z,camera,night:1});
+        };
+        draw(62);
+        const normal=meshes.map(m=>m.count?m.geometry.index.count:0);
+        for(const [i,m] of meshes.entries())if(m.count){
+          const index=m.geometry.index;
+          if(!seen[i].has(index)){
+            assert(before[i].length>0);
+            assert.deepEqual(lights(m),before[i],'lights changed with silhouette');
+            seen[i].add(index);
+          }
+          original+=full[i]*m.count;reduced+=index.count*m.count;
+        }
+        // Zooming can also cull a nearby vehicle at the side. Check the
+        // model containing the subject when it is the only one in view.
+        const target=meshes[car.kind];
+        if(target.count!==1)continue;
+        const first=target.instanceMatrix.array.slice(12,15);
+        draw(12);
+        if(target.count!==1||!first.every((x,i)=>x===target.instanceMatrix.array[i+12]))continue;
+        assert(target.geometry.index.count>=normal[car.kind],'dropped detail when zooming');
+        if(target.geometry.index.count>normal[car.kind])zoomed++;
+      }
+    }
+  }
+  assert(zoomed>20,'zoom fixture missed distant cars');
+  assert(seen.every(s=>s.size===4),'missing road detail band');
+  assert(reduced<original*.78,'stuck on near models at long range');
+}
+
 console.log('PASS  88 campus vehicles, 6 lanes, %d south and %d north exits, %d mm wheel deviation, 6 stops',
   arrivals,departures,Math.round(maxGap*1000));

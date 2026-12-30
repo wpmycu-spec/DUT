@@ -16,6 +16,23 @@
 .scope-title .meter{width:100%;min-width:min(36vw,160px);height:4px;margin-top:6px}
 .field-pane,.compact-field{bottom:calc(var(--b) + 7px);left:50%;translate:-50%;border:1px solid #fff6da42;background:linear-gradient(140deg,#143945f5,#0a2135eb);box-shadow:var(--cast);border-radius:22px;backdrop-filter:blur(12px);padding:20px 25px;width:min(92%,505px);text-align:center;font-size:15px;animation:rise .28s;max-height:56%;overflow:auto;touch-action:pan-y;pointer-events:auto;overscroll-behavior:contain}
 .field-pane.wide{width:min(92%,622px)}
+.doing-guard .field-pane{width:min(94%,632px)}
+/* Keep collection and award notices clear of the speaker's face. */
+#activity:not([hidden]):is(.doing-guard,.doing-kitty,.doing-couple,.doing-debate)~#panel[hidden]~#messages{
+ left:var(--l);top:var(--t);transform:none;width:min(32vw,340px);align-items:flex-start;text-align:left
+}
+#activity:not([hidden]):is(.doing-kitty,.doing-debate)~#panel[hidden]~#messages{top:calc(var(--t) + 64px)}
+#activity:not([hidden]):is(.doing-guard,.doing-kitty,.doing-couple,.doing-debate)~#panel[hidden]~#messages .notice{
+ max-width:100%;overflow-wrap:anywhere
+}
+@media(max-width:620px),(max-aspect-ratio:1/1),(max-height:390px){
+ #activity:not([hidden]):is(.doing-guard,.doing-kitty,.doing-couple,.doing-debate)~#panel[hidden]~#messages .notice:not(:last-child){display:none}
+}
+@media(max-aspect-ratio:1/1){
+ #activity:not([hidden]):is(.doing-guard,.doing-kitty,.doing-couple,.doing-debate)~#panel[hidden]~#messages{
+  width:calc(100% - var(--l) - var(--r) - 92px)
+ }
+}
 .field-pane h4{font:500 clamp(17px,1.8vw,22px)/1.55 var(--song);margin:5px 0 13px;letter-spacing:.04em}
 .field-pane h3{font:650 clamp(22px,2.4vw,30px)/1.45 var(--song)}
 .field-pane h2{font:600 41px/1.4 var(--song);color:#ffe3a2}
@@ -55,6 +72,8 @@
 }
 @media(max-height:465px){
  .field-pane{width:min(580px,80%);padding:12px 19px;max-height:55%}
+ .doing-guard .field-pane{padding:7px 12px}
+ .doing-guard .field-pane h4{margin-bottom:7px}
  .doing-lab .field-pane{max-height:48%}
  .field-pane h4{font-size:16px}
  .field-pane p{margin:3px auto 6px}

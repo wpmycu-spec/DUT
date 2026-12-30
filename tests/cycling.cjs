@@ -14,7 +14,7 @@ const game=Function('WORLD','THREE','matchMedia','navigator','document',code+`
  const count=()=>{},soundCue=()=>{},toast=()=>{},guideBrief=()=>{},updateHUD=()=>{};
  function park(x,z){
    const b={};
-   parkCycle(B.frame(x,z,0,floorAt(x,z)));
+   cycleRecord=parkCycle(B.frame(x,z,0,floorAt(x,z)));
    cycleRange(b,0,32,true);
    cycleRecord=null;
    const a=new THREE.InstancedBufferAttribute(new Float32Array(32),16);

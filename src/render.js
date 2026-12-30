@@ -693,6 +693,12 @@ function gaze(x,y,z,tx,ty,tz,fov=60){
  camera.position.set(x,y,z);camera.up.set(0,1,0);camera.lookAt(tx,ty,tz);
  if(abs(camera.fov-fov)>.001){camera.fov=fov;camera.updateProjectionMatrix()}camera.updateMatrixWorld()
 }
+// Distance along the optical axis, including when a subject is off centre.
+function portraitFocus(x,y,z,amount){
+ const m=camera.matrixWorldInverse.elements;
+ const distance=-(m[2]*x+m[6]*y+m[10]*z+m[14]);
+ return {distance,amount}
+}
 function prepareCampusView(dt,opts){
  let p=camera.position;
  // Preserve space for the dashboard and close indoor interactions. Outside,
@@ -734,10 +740,11 @@ function actualRender(dt=.016,force=false,opts={}){
  refreshShadow(p,force);
  if(!indoor&&updateReflections(force,ctx.mirrorWater))fitVisibleFrame(p);
  updateMeadow(p);hedgeTips.update(p);
+ if(indoor==='dorm')rooms.dorm?.reflect?.(force,opts.mirrorOnly);
  sky.position.copy(p);campusSight.draw();
  const keepDepth=quality===2&&visualOptions.shadows;
  if(!keepDepth)releaseViewDepth?.(false);
- if(typeof campusLens!=='undefined')campusLens.draw();
+ if(typeof campusLens!=='undefined')campusLens.draw(opts.focus,opts.shutter,opts.shutter!=null&&opts.ride?ride?.root:null);
  if(keepDepth)releaseViewDepth?.(false);
  if(typeof firstFrame!=='undefined')firstFrame.submitted()
 }

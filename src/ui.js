@@ -372,7 +372,7 @@ function renderTools(){
 }
 function updateSkyButton(){
  const weather=dom('weather'),clock=campusWeather.timeText();
- const prefix=seasons[season]+' · ',sky=prefix+(clock||schoolLight[sunSlot]?.label||periods[period]);
+ const prefix=seasons[season]+' · ',sky=prefix+campusWeather.lightText(clock);
  const icon=campusWeather.icon||(clock?night>.71?'moon':campusWeather.clock==='sunrise'?'sunrise':night>.1?'dusk':'sun':
   period===0?'sun':period===3?'moon':'dusk');
  if(weather.textContent!==sky||weather.dataset.iconName!==icon||weather.dataset.sky!==campusWeather.weather){

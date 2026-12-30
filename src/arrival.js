@@ -32,7 +32,7 @@ const entranceDrive=arrivalRoad([...lingshuiAxis(),[321.7,554.4],[333.4,550.4],[
   [375.8,550.0],[399.3,552.4],[418,556.8]],[0,7,9.5,9.5,10.35,4.375,6.389,4.812,8.663,6.419,0]);
 
 const arrivalFilm=(()=>{
-  const doorX=-91.21,doorZ=159.24,gate=1.349,walkStart=40.4,duration=52.6;
+  const doorX=-91.21,doorZ=159.24,gate=1.349,walkStart=40.4,welcome=43.82,duration=52.6;
   const throughGate=(d,u=0)=>[doorX+d*sin(gate)+u*cos(gate),doorZ-d*cos(gate)+u*sin(gate)];
   // The film and direct entry hand over before the turnstiles. A straight
   // walk from this point goes through the centre of the accessible lane.
@@ -60,13 +60,36 @@ const arrivalFilm=(()=>{
       }
       points.push(p);
     }
-    const path=new T.CatmullRomCurve3(points);
+    // The road samples become the control polygon of a cubic B-spline.
+    // Both direction and curvature then pass smoothly through the joins.
+    // Extrapolate one point at either end to preserve the exact stops.
+    const n=points.length-1,path=new T.Curve();
+    const before=points[0].clone().multiplyScalar(2).sub(points[1]);
+    const after=points[n].clone().multiplyScalar(2).sub(points[n-1]);
+    function evaluate(t,out,heading){
+      const i=min(n-1,floor(t*n)),u=t*n-i,v=1-u;
+      const a=points[i-1]||before,b=points[i],c=points[i+1],d=points[i+2]||after;
+      if(heading){
+        return out.copy(a).multiplyScalar(-v*v).addScaledVector(b,u*(3*u-4))
+          .addScaledVector(c,v*(4-3*v)).addScaledVector(d,u*u).normalize();
+      }
+      return out.copy(a).multiplyScalar(v*v*v/6).addScaledVector(b,(4-6*u*u+3*u*u*u)/6)
+        .addScaledVector(c,(4-6*v*v+3*v*v*v)/6).addScaledVector(d,u*u*u/6);
+    }
+    path.getPoint=(t,out=new T.Vector3())=>evaluate(t,out,false);
+    path.getTangent=(t,out=new T.Vector3())=>evaluate(t,out,true);
     path.arcLengthDivisions=points.length*subdivisions;
     const length=path.getLength(),p=new T.Vector3(),v=new T.Vector3();
+    const rear=new T.Vector3(),front=new T.Vector3();
     return (d,speed)=>{
       const f=sat(d/length);
       path.getPointAt(f,p);path.getTangentAt(f,v);
-      return {x:p.x,z:p.z,dx:-v.x,dz:-v.z,s:start-d,speed};
+      // Measure the change in heading over one wheelbase. A seek, a slow
+      // frame and a full-speed pass must all put the hands at the same angle.
+      path.getTangentAt(sat(f-1.32/length),rear);
+      path.getTangentAt(sat(f+1.32/length),front);
+      const bend=atan2(front.x*rear.z-front.z*rear.x,front.dot(rear));
+      return {x:p.x,z:p.z,dx:-v.x,dz:-v.z,s:start-d,speed,bend};
     };
   }
   function follow(at,initial,legs){
@@ -135,7 +158,7 @@ const arrivalFilm=(()=>{
     [39.21,'西南门外'],
     [walkStart,'西南门'],
     [walkStart+.51,'西南门',['luggage','妈，箱子给我吧。'],['fast','今儿怎么这么快就到了？']],
-    [43.82,'西南门',['welcome','“哎，新同学，来，进来吧！”','门卫'],['reunion','“回来看看啊？欢迎回家！”','门卫']],
+    [welcome,'西南门',['welcome','“哎，新同学，来，进来吧！”','门卫'],['reunion','“回来看看啊？欢迎回家！”','门卫']],
     [47.36,'西南门'],
     [48.33,'西南门外',['hello','大工，你好啊。'],['back','大工，我回来了。']],
     [51.85,'西南门外']
@@ -194,7 +217,7 @@ const arrivalFilm=(()=>{
     ride.root.visible=!walking;
     const newPose=ease(8.29,9.03)*(1-ease(14.1,14.91));
     if(pose!==newPose){pose=newPose;wedding.pose(pose>0?1:0,pose)}
-    let speed;
+    let speed,focus=null;
     if(!walking){
       const p=t>=stationTime?gateLane(t-stationTime):continuous?throughLane(clock):
         t<mergeTime?wallLane(t):campusLane(t-mergeTime);
@@ -210,7 +233,13 @@ const arrivalFilm=(()=>{
       // Slide a little nearer the glass while turning to look out. The camera
       // remains on the passenger side, including at the tightest framing.
       const across=.132*see-.103*bank,forward=.022*see;
-      ride.update(p.x,y,p.z,yaw,clock,still,across,speed);
+      // Brief glances between breaths. Both edits share the local
+      // time of each spoken line, including a seek into its middle.
+      const lineTime=clock-cue,driver=speaker==='妈妈'&&!still;
+      const glance=voice==='stop'?1-smooth(abs(lineTime-2.68)/.56):
+        voice==='paper'?1-smooth(abs(lineTime-.62)/.59):0;
+      ride.update(p.x,y,p.z,yaw,clock,still,across,speed,p.bend,
+        driver?voiceMotion(voice,lineTime):0,driver?glance:0);
       const x=p.x+across*p.dz-forward*p.dx,z=p.z-across*p.dx-forward*p.dz;
       const eye=y+.012*see+sway*.0014*sin(1.72*clock);
       const lean=v*.0022*sin(s*.47);
@@ -257,6 +286,7 @@ const arrivalFilm=(()=>{
       pan=clamp(pan+(1-.98*close)*lookX,-.87,2.052);
       pitch=clamp(pitch+(1-.988*close)*lookY,-.435,.293);
       gaze(x,eye,z,x+sin(pan-yaw),eye+Math.tan(pitch),z-cos(pan-yaw),fov);
+      if(close>0)focus=portraitFocus(...wedding.views[1].look,close*close);
     } else {
       // Step away from the car, stop to greet the guide and face the gate.
       // Leave the entire walk through the turnstiles to the player.
@@ -268,35 +298,48 @@ const arrivalFilm=(()=>{
       const eye=floorAt(x,z)+1.67+sway*.028*sin(7.78*progress*travel)*walk;
       const hello=still?ease(41.59,44.18)*(1-ease(46.32+.251*mobile,50.37)):
         ease(42.01,44.18)*(1-ease(46.32+.251*mobile,48.92+.24*mobile));
-      const guide=B.dutyPosts?.find(p=>p.id==='west-1')||{x:-93.54,z:156.24,y:0};
+      const guide=B.dutyPosts?.find(p=>p.id==='west-1')||{x:-93.69,z:155.58,y:0};
       const dx=guide.x-x,dz=z-guide.z;
       const face=atan2(dx,dz);
-      const gazeHeight=atan2(guide.y+1.102-eye,hypot(dx,dz));
+      // Reserve the pause controls even in motion. Frame from just above
+      // the cap to the pavement without moving the eye on pause.
+      const {bottom}=framing(aspect),distance=hypot(dx,dz);
+      const span=max(2*distance*Math.tan(((still?22:12.3)+8*mobile)*deg*.5),2.15/(bottom-.095));
+      const aim=min(1.102,(bottom-.5)*span-.065);
+      const gazeHeight=atan2(guide.y+aim-eye,distance);
       const free=(1-ease(50,duration))*(1-.925*hello);
       const ahead=landing.yaw-.153*(1-progress);
-      const entryShift=max(0,.691-framing(aspect).bottom)*1.274*(1-ease(41.63,44.36));
+      const entryShift=max(0,.691-bottom)*1.274*(1-ease(41.63,44.36));
       const yaw=mix(ahead,face,hello)+free*lookX;
       const pitch=mix(landing.pitch-entryShift,gazeHeight,hello)+sway*.002*sin(progress*travel*7.78)*walk+free*lookY;
       const walkingFov=gateFov(aspect);
       const entranceFov=clamp(2*Math.atan(.595/aspect)/deg,walkingFov,116);
       const approach=mix(entranceFov,walkingFov,ease(41,43.65));
-      const fov=mix(approach,(still?25:21)+8*mobile,hello);
+      // Ease magnification rather than degrees. The last part of a zoom
+      // otherwise accelerates precisely when the attendant raises his hand.
+      const target=2*Math.atan(.5*span/distance)/deg;
+      const fov=Math.exp(mix(Math.log(approach),Math.log(target),hello));
       gaze(x,eye,z,x+sin(yaw),eye+Math.tan(pitch),z-cos(yaw),fov);
+      if(hello>0)focus=portraitFocus(guide.x,guide.y+1.102,guide.z,hello*hello);
     }
-    return {location,caption,speaker,voice,cue,speed,walking,fade};
+    // The skip buttons land after the dissolves, but the selected chapter
+    // changes at the edit so a paused shot is labelled immediately.
+    const chapter=walking?4:t>=stationTime?3:clock>=mergeTime?2:t>=7.05?1:0;
+    const until=cues[i+1]?.[0]??(continuous?duration+added:duration);
+    return {location,caption,speaker,voice,cue,until,chapter,speed,walking,fade,focus,welcomeTime:t-welcome};
   }
   function sample(t,lookX=0,lookY=0,still=false,alumni=false){
     return frame(t,lookX,lookY,still,false,alumni);
   }
   function end(){
-    if(ride)ride.root.visible=false;
+    if(ride){ride.root.visible=false;ride.release?.()}
     if(wedding)wedding.pose(0);
     pose=-1;
   }
   const full={
-    duration:duration+added,chapters:[0,7.05,21.1,27.3+added,41.05+added],welcome:43.82+added,
+    duration:duration+added,chapters:[0,7.05,21.1,27.3+added,41.05+added],welcome:welcome+added,
     sample(t,lookX=0,lookY=0,still=false,alumni=false){return frame(t,lookX,lookY,still,true,alumni)},
     landing,end
   };
-  return {duration,sample,landing,gateFov,end,full};
+  return {duration,sample,landing,gateFov,end,full,welcome};
 })();

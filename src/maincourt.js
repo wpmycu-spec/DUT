@@ -1,24 +1,219 @@
 /* 阳光下的主楼。足迹来自 OSM，开间和立面色调参考校园南向照片。
    建筑与广场的轴线并不平行，连廊后面还藏着一个扇形体块。 */
 
+// A closed, fluted crown for the columnar evergreens. Even the low camera
+// under a juniper sees a dark skirt over the spreading roots. Attached fans
+// start inside that skirt and share the campus needle atlas and draw.
+function cypressCrown(type,level){
+  const small=type==='spire',twig=type==='fan';
+  const n=(twig?[7,6,5,4]:small?[9,7,6,5]:[14,9,7,5])[level];
+  const heights=twig?[[-.683,-.004,.56],[-.473,.401],[-.392,.405],[-.046]][level]:
+   small?[[-.785,-.427,.129,.576,.843],[-.66,-.026,.602],[-.44,.417],[-.43,.416]][level]:[
+    [-.844,-.714,-.473,-.196,.074,.34,.586,.786,.932],
+    [-.785,-.427,.129,.576,.843],[-.68,-.011,.674],[-.437,.402]
+  ][level];
+  const p=[0,-.94,0],uv=[5.06,3],idx=[];
+  function radius(y){
+    return .9*pow(max(0,1-((y-.038)/.987)**2),.444)*(1-.207*y)
+  }
+  function flute(a,y){
+    return .055*sin(6*a+.744*y)+.042*sin(3*a-3.04*y)+.024*sin(9*a+.897);
+  }
+  for(let j=0;j<heights.length;j++){
+    const h=heights[j];
+    for(let i=0;i<n;i++){
+      const a=TAU*(i+.224*(j%2))/n;
+      const y=h+.05*(1-h*h)*sin(5.27*i+j*1.718);
+      const ridge=flute(a,y),r=radius(y)*(1+ridge);
+      p.push(r*sin(a)+.051*y*y,y,r*cos(a)-.047*y);
+      uv.push(6+y,3.6*ridge+3.41);
+      const u=1+j*n+i,v=1+j*n+(i+1)%n;
+      if(j)idx.push(u-n,v-n,u,v-n,v,u);
+      else idx.push(0,v,u)
+    }
+  }
+  const k=p.length/3;
+  p.push(.051,1.027,-.047);uv.push(7.027,3.82);
+  for(let i=0;i<n;i++)idx.push(k,k-n+i,k-n+(i+1)%n);
+  const solid=idx.length,body=k+1;
+  // Tilt each fan independently around its rising midrib. The tips widen
+  // near the base and turn upwards as they approach the leading shoot.
+  const r=randomSeed(841),count=(twig?[44,11,0,0]:small?[78,14,0,0]:[306,74,0,0])[level];
+  const axes=[];
+  const skirt=twig?0:(small?[12,4,0,0]:[39,12,0,0])[level];
+  for(let j=0;j<count+skirt;j++){
+    const a=j*2.399963+.937*(r()-.5),s=sin(a),c=cos(a);
+    const lower=j>=count,t=lower?0:(j+r())/count;
+    const h=lower?-.759+.174*r():-.768+1.604*t+.108*(r()-.5);
+    const length=(.214+.232*r()-.079*t)*(twig?1.753:small?1.166:1);
+    const reach=(.126+.144*r())*(twig?1.062:1),size=(.163+.15*r()-.067*t)*(twig?1.443:small?1.16:1);
+    const twist=(r()-.5)*1.24,lean=(r()-.5)*.344;
+    const heel=lower?h+.058:max(-.813,h-.369*length);
+    // A low fan must meet the sloping underside even at the coarsest
+    // ring spacing. Tuck the end of the stem inside that first ring.
+    const w=radius(h+.166*length);
+    const foot=(heel+.902)*radius(heights[0])/(heights[0]+.94);
+    const base=min(foot*.793,radius(heel)*(lower?.756:twig?.731:.805));
+    const rise=lower?-.221+.216*r():length;
+    const tip=w+reach*(lower?.368:1-.212*t)+flute(a,h),offset=p.length/3;
+    const split=!twig&&level===0&&(lower||j%2)?2:1;
+    for(let i=0;i<=split;i++){
+      const u=2*i/split-1;
+      for(let b=0;b<2;b++){
+        const x=u*size*(b?1:.843)+b*lean;
+        const z=(b?tip:base)+twist*x-.051*u*u;
+        const y=heel+b*rise-.022*u*u+.081*u*twist;
+        p.push(z*s+x*c+.051*h*h,y,z*c-x*s-.047*h);
+        uv.push(-1.5+.488*u,.011+b*.978);
+        axes.push([s,c,u,b,h,twist]);
+      }
+      if(i){
+        const q=offset+2*i;
+        idx.push(q-2,q,q-1,q,q+1,q-1);
+      }
+    }
+  }
+  if(twig){
+    for(let k=0;k<p.length;k+=3){
+      p[k]+=.093*p[k+1];p[k+2]=p[k+2]*.849+.365*p[k+1];
+    }
+  }
+  const geo=new T.BufferGeometry();
+  geo.setAttribute('position',new T.Float32BufferAttribute(p,3));
+  geo.setAttribute('uv',new T.Float32BufferAttribute(uv,2));
+  geo.setIndex(idx);geo.computeVertexNormals();
+  const normals=geo.attributes.normal;
+  for(let i=0;i<axes.length;i++){
+    const [s,c,u,b,h,twist]=axes[i],dx=u*.417-twist*.474;
+    const v=V3(s+c*dx,.025+.962*h+.321*b,c-s*dx).normalize();
+    normals.setXYZ(body+i,v.x,v.y,v.z)
+  }
+  geo.userData.crown=solid;
+  return geo
+}
+
+// Three cupped impatiens turn independently towards the light. Keep a
+// continuous throat; the curled rim and the pollen share its local UVs.
+function courtFlower(type,level){
+  const p=[],uv=[],idx=[];
+  function point(x,y,z,u,v){
+    p.push(x,y,z);uv.push(u,v);return p.length/3-1;
+  }
+  if(type==='spike'){
+    // A narrow raceme of violet florets winds up a green stem. The rim
+    // turns upwards, exposing a pale lip above a darker, recessed throat.
+    const rings=[9,6,5,3][level],lobes=[6,4,3,3][level];
+    const base=point(0,-1.164,0,4.836,-4);
+    let last=[];
+    for(let i=0;i<rings;i++){
+      const t=i/(rings-1),h=-.856+1.71*t,offset=(level<2?.233:.67)*i;
+      const w=.84+.109*sin(4*t)-.46*t*t;
+      const stem=[],n=level<2?2*lobes:lobes;
+      for(let k=0;k<n;k++){
+        const a=TAU*k/n+offset;
+        const r=w*(level>1?.977:k%2?.338:.295);
+        const y=h+.041*sin(5.317*k+i);
+        stem.push(point(r*sin(a),y,r*cos(a),6+y,-2.42))
+      }
+      for(let k=0;k<n;k++){
+        const m=(k+1)%n;
+        if(!i)idx.push(base,stem[m],stem[k]);
+        else idx.push(last[k],last[m],stem[k],last[m],stem[m],stem[k]);
+      }
+      last=stem;
+      if(level>1)continue;
+      for(let j=0;j<lobes;j++){
+        const a=TAU*j/lobes+offset+.318,s=sin(a),c=cos(a);
+        const l=w*(1.078+.183*sin(a*5.76+h*4)),y=h+.036*sin(4.783*j+i);
+        const floret=(u,v,b,d)=>point(s*v+c*u,y+b,c*v-s*u,6+y+b,d);
+        const center=floret(0,.648*l,.062,-1.21);
+        const lip=floret(.044,l,.188,.887);
+        const left=floret(-.396*w,.847*l,.096,.455),right=floret(.397*w,.822*l,.076,.447);
+        const bud=floret(0,.206*w,.017,-1.78);
+        idx.push(bud,left,center,center,left,lip,lip,right,center,center,right,bud);
+      }
+    }
+    const tip=point(0,1.069,0,7.069,.78);
+    for(let k=0;k<last.length;k++)idx.push(tip,last[k],last[(k+1)%last.length]);
+  }else{
+    const centers=level===3?[[0,.249,0,.13]]:[[-.485,.192,.149,.103],[.324,.033,.392,.741],[.172,.276,-.454,1.224]];
+    const count=[20,10,5,7][level];
+    for(const [x,y,z,phase] of centers){
+      const h=y+.035,base=point(x,h,z,10,0);
+      const mid=[],rim=[];
+      function petal(t,r,y0){
+        const a=t+phase,scale=level===3?1.031:.569;
+        const height=y0+.082*sin(a+phase)+.047*cos(a*2-phase);
+        return point(x+scale*r*sin(a),h+height,z+scale*r*cos(a),10+r*sin(t),r*cos(t))
+      }
+      for(let j=0;j<count;j++){
+        const t=TAU*j/count,k=t+.064*sin(2*t+.57);
+        const wave=.5+.5*cos(5*t),split=(level<=1?wave:.64);
+        const r=level<2?1.137:.935+.045*cos(k*3+phase);
+        rim.push(petal(k,r,.456-.193*split+.092*sin(3*k+phase)));
+      }
+      if(!level){
+        for(let j=0;j<10;j++)mid.push(petal(TAU*j/10,.452+.044*(j%2),.152+(j%2?.016:-.061)));
+        for(let j=0;j<mid.length;j++){
+          const a=mid[j],b=mid[(j+1)%mid.length],t=2*j;
+          const r=rim[t],s=rim[t+1],v=rim[(t+2)%count];
+          idx.push(base,a,b,a,r,s,a,s,b,b,s,v);
+        }
+      }else{
+        for(let j=0;j<count;j++)idx.push(base,rim[j],rim[(j+1)%count])
+      }
+      if(level<2){
+        // Separate green sepals meet the flower just under the throat.
+        const heel=point(x*.629,-1.272,z*.629,8.643,-1.913);
+        const neck=point(x,h,z,8.643,-.478),sepal=[];
+        for(let j=0;j<(level?3:5);j++){
+          const a=phase+TAU*j/(level?3:5);
+          const r=j%2?.058:.087;
+          sepal.push(point(x+r*sin(a),h-.084,z+r*cos(a),8.643,-.45));
+        }
+        for(let j=0;j<sepal.length;j++){
+          const a=sepal[j],b=sepal[(j+1)%sepal.length];
+          idx.push(heel,b,a,neck,a,b);
+        }
+      }
+    }
+  }
+  if(type==='spike')for(let i=1;i<uv.length;i+=2)uv[i]+=6;
+  const g=new T.BufferGeometry();
+  g.setAttribute('position',new T.Float32BufferAttribute(p,3));
+  g.setAttribute('uv',new T.Float32BufferAttribute(uv,2));
+  g.setIndex(idx);g.computeVertexNormals();return g
+}
+
 // Reuse a small set of solid facets for the many shrubs, sprays and
 // impatiens. The templates enter the same instancing, seasonal palette,
 // reflection, lighting, shadow and distance pipeline as the architecture.
 function courtPlantTemplate(type,level=0){
-  const positions=[],uv=[],normals=[];
+  if(type==='cypress'||type==='spire'||type==='fan')return cypressCrown(type,level);
+  if(type==='spike'||type==='bloom')return courtFlower(type,level);
+  const positions=[],uv=[],normals=[],ids=new Map(),index=[];
   function tri(a,b,c,soft=0){
     const normal=V3(b[0]-a[0],b[1]-a[1],b[2]-a[2]).cross(V3(c[0]-a[0],c[1]-a[1],c[2]-a[2])).normalize();
     for(const p of [a,b,c]){
       const n=normal.clone();
       if(soft)n.lerp(V3(p[0],p[1]*.85,p[2]).normalize(),soft).normalize();
-      positions.push(...p);
+      if(type==='fir')n.set(p[0]*1.48,1,p[2]*.54).normalize();
+      const id=ids.get(p);
+      if(id!==undefined){
+        const k=id*3;
+        normals[k]+=n.x;normals[k+1]+=n.y;normals[k+2]+=n.z;
+        index.push(id);continue
+      }
+      ids.set(p,ids.size);index.push(positions.length/3);
+      positions.push(p[0],p[1],p[2]);
       // The shared foliage shader needs the local shoulder height even
       // on a steeply scaled juniper. No additional vertex stream.
       if(type==='fir'){
         uv.push(3+p[0],p[2]);
-        n.set(p[0]*1.48,1,p[2]*.54).normalize();
-      }else if(type==='twig'||type==='juniper'||type==='boxwood'||type==='shrub'||type==='bloom'||type==='cypress'){
-        uv.push(6+p[1],p[0]);
+      }else if(type==='mophead'){
+        uv.push(6+p[0],p[2]);
+      }else if(type==='twig'||type==='juniper'||type==='boxwood'||type==='shrub'){
+        uv.push(6+p[1],p[3]??p[0]);
       }else uv.push(p[0]*.5+.5,p[2]*.5+.5);
       normals.push(n.x,n.y,n.z);
     }
@@ -53,25 +248,6 @@ function courtPlantTemplate(type,level=0){
       const a=tip[i],b=tip[(i+1)%tip.length];
       tri([.036,.728,.064],a,b,.19);
       if(level!==3)tri([-.016,-.592,-.048],b,a,.17);
-    }
-  }else if(type==='bloom'){
-    // Three folded corollas overlap in a single instance. Different
-    // centre heights and alternating lobes catch light on both sides.
-    const centers=level===3?[[0,.249,0,.13]]:[[-.439,.192,.117,.103],[.308,.014,.373,.741],[.149,.282,-.367,1.224]];
-    const count=level===0?9:level===2?4:level===3?6:5;
-    for(const [x,y,z,phase] of centers){
-      const petals=ring(count,(i,t)=>{
-        const split=level===0?i%3===0:i%2!==0;
-        const a=t+phase+(level===0?.081*sin(3*t):0);
-        const r=(level===3?.991:level===2?.678:split?(level?.526:.396):.636)+.032*cos(3*a);
-        const lift=(split?.196:.427)+.207*sin(a+phase)+.082*cos(2*a);
-        return [x+r*sin(a),y+lift,z+r*cos(a)];
-      });
-      const throat=[x,y-.156,z];
-      for(let i=0;i<count;i++)tri(throat,petals[i],petals[(i+1)%count],.291);
-      if(level>1)continue;
-      // The calyx tapers away into the foliage, even in lightweight mode.
-      tri([x-.151,y-.036,z+.156],[x*.62,-.918,z*.62],[x+.134,y-.067,z-.091],.138);
     }
   }else if(type==='twig'){
     // An ascending fan of scale-leaved sprays. At street level the open
@@ -108,16 +284,38 @@ function courtPlantTemplate(type,level=0){
       tri(l,p,point(-.23,tip+.15,.392),.5);
       tri(p,r,point(.217,tip+.23,.318),.49);
     }
+  }else if(type==='mophead'&&level<2){
+    // A round support for the cupped sepals. Keep closed rings at
+    // grazing angles, with a single pole at either end.
+    const n=level?8:11,rows=level?4:6;
+    const lo=[0,-1,0],hi=[0,1,0];
+    let last;
+    for(let j=1;j<rows;j++){
+      const h=PI*(j/rows-.5);
+      const rim=ring(n,(i,t)=>{
+        const a=t+.287*(j%2),r=cos(h)*(1+.028*sin(3*a+j));
+        return [r*sin(a),sin(h)+.023*cos(4.68*i+2*j),r*cos(a)];
+      });
+      for(let i=0;i<n;i++){
+        const k=(i+1)%n;
+        if(!last)tri(lo,rim[k],rim[i],.93);
+        else{
+          tri(last[i],last[k],rim[i],.93);tri(last[k],rim[k],rim[i],.93)
+        }
+        if(j===rows-1)tri(hi,rim[i],rim[k],.93)
+      }
+      last=rim;
+    }
   }else if(type==='boxwood'||type==='juniper'){
     // Clipped boxwood. The rounded core remains at every quality level.
     // Short shoots leave small irregularities along the sunlit silhouette.
     const loose=type==='juniper';
-    const sectors=(loose?[7,6,5,4]:[11,9,7,6])[level];
-    const rows=(loose?[4,3,3,2]:[6,5,4,3])[level];
+    const sectors=(loose?[11,7,6,5]:[18,11,8,6])[level];
+    const rows=(loose?[6,4,3,2]:[10,6,4,3])[level];
     let prev;
     for(let j=0;j<=rows;j++){
       const lat=PI*(j/rows-.5),row=ring(sectors,(i,a)=>{
-        const t=a+(j%2)*.292,r=cos(lat)*(1+(loose?.108:.036)*sin(5*t+j));
+        const t=a+(j%2)*.292,r=cos(lat)*(1+(loose?.084:.021)*sin(5*t+j));
         return [r*sin(t),sin(lat),r*cos(t)];
       });
       if(j)for(let i=0;i<sectors;i++){
@@ -127,27 +325,39 @@ function courtPlantTemplate(type,level=0){
       }
       prev=row;
     }
-    const tips=(loose?[16,6,0,0]:[112,23,0,0])[level];
+    const tips=(loose?[19,6,0,0]:[92,19,0,0])[level];
     for(let i=0;i<tips;i++){
       const a=i*2.4,y=(i+.25)*1.84/tips-.885,d=Math.sqrt(1-y*y);
       const p=(scale,w,h)=>[scale*sin(a)*d+w*cos(a),y*scale+h,scale*cos(a)*d-w*sin(a)];
       if(!loose){
-        const variation=sin(i*13.55);
-        tri(p(.89,-.063,-.042),p(.934,.066,-.028),p(1.042+.024*variation,.038*variation,.057),.81);
+        // Opposite folded leaves. The tangent and its perpendicular
+        // stay on the surface even close to the upper pole.
+        function leaf(u,v,h,k){
+          const r=d*h-y*v;
+          return [sin(a)*r+cos(a)*u,y*h+v*d,cos(a)*r-sin(a)*u,k];
+        }
+        const variation=sin(i*13.55),base=leaf(0,0,.936,-4.72);
+        for(const s of [-1,1]){
+          const lean=.061*s+.024*variation,raise=.044+.024*cos(i*2.383+s);
+          const tip=leaf(lean,raise,1.03+.021*sin(4.244*i+s),-3.097);
+          const left=leaf(lean*.499+.029,raise*.515-.02*s,1.012,-3.9);
+          const right=leaf(lean*.507-.029,raise*.461+.02*s,1.008,-3.723);
+          tri(base,left,tip,.744);tri(base,tip,right,.744)
+        }
         continue;
       }
       const left=p(.948,-.116,-.053),right=p(.953,.106,-.044);
       tri(left,right,p(1.174,.073,.204),.374);
       if(!level)tri(left,p(.97,.065,.085),p(1.206,-.083,.021),.479);
     }
-  }else if(type==='shrub'){
+  }else{
     // A broad equator and a second shoulder round off the clipped top.
     // Keep 44 / 30 / 18 / 10 triangles, including the phone mesh.
     const band=(n,h,r,phase)=>ring(n,(i,a)=>{
       const t=a+phase,q=r*(1+.018*sin(3*t+h)+.013*cos(5*t-2*h));
       return [q*sin(t),h+.032*sin(4*t+2*h)+.019*cos(t),q*cos(t)]
     });
-    const waist=band([9,7,6,5][level],level===2?.285:.038,level<2?1.034:1.056,.269);
+    const waist=band([8,7,6,5][level],level===2?.285:.038,level<2?1.034:1.056,.269);
     const tip=[.037,.99,-.024];
     // Join unequal rings by advancing the next angular interval. Blending
     // towards a radial normal keeps the winter snow line continuous.
@@ -159,51 +369,21 @@ function courtPlantTemplate(type,level=0){
         else tri(p,b[++j%m],q,.922)
       }
     }
-    if(level<3)join(band(6,-.756,.747,.023),waist);
-    else for(let i=0;i<5;i++)tri([.036,-.872,.061],waist[(i+1)%5],waist[i],.82);
-    let top=level<2?band(level?5:6,level?.751:.582,level?.741:.874,.397):waist;
+    const low=[.036,-.967,.061],base=level<3?band(level===2?3:4,-.687,.798,.034):waist;
+    for(let i=0;i<base.length;i++)tri(low,base[(i+1)%base.length],base[i],.88);
+    if(level<3)join(base,waist);
+    let top=level<2?band(level?4:6,level?.751:.582,level?.741:.874,.397):waist;
     if(level<2)join(waist,top);
     if(!level){
       const shoulder=band(4,.909,.486,.549);
       join(top,shoulder);top=shoulder
     }
     for(let i=0;i<top.length;i++)tri(tip,top[i],top[(i+1)%top.length],.947)
-  }else{
-    const high=type==='cypress',count=level===0?8:level===3?5:6;
-    const bottom=ring(count,(i,t)=>{
-      const r=high?.784+.141*sin(2.72*i):.914+.082*cos(2.83*i);
-      return [r*sin(t),-.764+.185*sin(4.157*i),r*cos(t)];
-    });
-    const edge=ring(count,(i,t)=>{
-      const r=(level>=2?1.045:level?.944:.903)+.081*cos(3.467*i);
-      const lift=level===3?.083:level===2&&!high?.405:.168;
-      return [r*sin(t+.257),lift+.137*sin(i*3.95),r*cos(t+.257)];
-    });
-    const top=ring(count,(i,t)=>{
-      const r=high?.49+.156*sin(2.156*i):.71+.088*cos(3.77*i);
-      return [r*sin(t+.387),.76+.102*sin(i*2.915),r*cos(t+.387)];
-    });
-    const crown=[.077,high?1.054:.986,-.053];
-    for(let i=0;i<count;i++){
-      const j=(i+1)%count;
-      if(level===3){
-        tri([.036,-.872,.061],edge[j],edge[i],.63);
-        tri(crown,edge[i],edge[j],.65);
-        continue;
-      }
-      tri(bottom[i],bottom[j],edge[i],.62);tri(bottom[j],edge[j],edge[i],.57);
-      if(level===2){tri(crown,edge[i],edge[j],.61);continue}
-      tri(edge[i],edge[j],top[i],.44);tri(edge[j],top[j],top[i],.35);
-      tri(crown,top[i],top[j],.33);
-      if(!level&&i%2===0){
-        const p=edge[i],q=top[i];
-        tri([p[0]*.8,p[1],p[2]*.8],[p[0]*1.08,.62,p[2]*1.08],q);
-      }
-    }
   }
   const geo=new T.BufferGeometry();
   geo.setAttribute('position',new T.Float32BufferAttribute(positions,3));
   geo.setAttribute('normal',new T.Float32BufferAttribute(normals,3));
+  geo.setIndex(index);geo.normalizeNormals();
   geo.setAttribute('uv',new T.Float32BufferAttribute(uv,2));
   return geo;
 }
@@ -216,7 +396,15 @@ function courtPlantDetail(kind,original){
     const key=kind+'-'+i;
     if(!shapeBank.has(key))shapeBank.set(key,courtPlantTemplate(type,i));
     const source=shapeBank.get(key),g=new T.BufferGeometry();
-    g.attributes={...source.attributes};
+    if(source.userData.envelope!==original.boundingSphere){
+      // A coarse tip can extend outside the detailed crown. Expand the
+      // shared sphere once, before building the very first batch bounds.
+      source.userData.envelope=original.boundingSphere;
+      const b=original.boundingSphere,v=V3(),p=source.attributes.position;
+      for(let j=0;j<p.count;j++)b.radius=max(b.radius,v.fromBufferAttribute(p,j).distanceTo(b.center));
+    }
+    g.attributes={...source.attributes};g.index=source.index;
+    if(source.userData.crown)g.userData.crown=source.userData.crown;
     g.setAttribute('finish',original.attributes.finish);
     result.push(g);
   }
@@ -224,6 +412,8 @@ function courtPlantDetail(kind,original){
 }
 function courtClump(frame,x,y,z,rx,ry,rz,color,tint='leaf',type='shrub'){
   if(typeof shapeBank==='undefined'){frame.oval(x,y,z,rx,ry,rz,color,tint);return}
+  if(type==='twig'&&tint==='evergreen')type='fan';
+  if(type==='cypress'&&ry<=1.226)type='spire';
   const key='dut-plant-'+type;
   if(!shapeBank.has(key))shapeBank.set(key,courtPlantTemplate(type));
   const [u,v]=frame.pt(x,z),r=max(rx,ry,rz),phase=sin(17.476*u+v*23.117+y*11.38);
@@ -2049,12 +2239,10 @@ function* assembleMainCourt(B){
     // The service unit on the foundation and the rain pipes stand clear
     // of the timber doors and the public notice board.
     const unit=a.frame(-8.266,0);
-    unit.box(0,1.388,.213,1.032,.682,.242,'#d7d3cb',0,'metal');
-    const fan=(i,r,z)=>[-.16+r*sin(i*PI/8),1.388+r*cos(i*PI/8),z];
-    unit.face(Array.from({length:16},(_,i)=>fan(i,.273,.341)),'#556063','metal');
-    unit.face(Array.from({length:16},(_,i)=>fan(i,.109,.353)),'#8e9797','metal');
-    for(let i=0;i<16;i+=2)unit.face([fan(i-.2,.102,.357),fan(i+.2,.102,.357),fan(i,.261,.357)],'#c4c7c6','metal');
-    for(let j=-2;j<=2;j++)panel(unit,.324,1.38+j*.066,.349,.251,.021,'#8b9297','metal');
+    unit.airUnit(0,1.388,.213,1.032,.682,.242,'#d7d3cb');
+    unit.wallShoes(0,1.047,1.032,-.015,.319);
+    unit.rod([.501,1.205,.172],[.576,1.204,.168],.023,'#909492');
+    unit.rod([.571,1.205,.168],[.612,1.158,.008],.028,'#dedbd0');
     rect(a,0,4.582,22.876,8.914,'paving');
     rect(a,0,10.016,7.85,8.052,'squaretile');
     for(const s of sides){
@@ -2157,10 +2345,8 @@ function* assembleMainCourt(B){
       for(let k=-2;k<=2;k++){
         const x=k*1.731,w=1.006+rand()*.322,h=1.326;
         steel(a,x,y+.229+h*.5,z,w,h,.861,'#d7dadd');
-        steel(a,x,y+h+.216,z,w+.041,.041,.905,'#dee1de');
+        a.extractor(x,y+h+.216,z,w+.041,.041,.905,'#dee1de');
         for(let j=0;j<6;j++)panel(a,x-w*.311,y+.459+j*.161,z+.435,w*.239,.097,'#60696f','metal');
-        const fan=Array.from({length:12},(_,i)=>[x+.346*sin(i*PI/6),y+h+.244,z+.346*cos(i*PI/6)]);
-        a.face(fan,'#545c62','metal');
       }
     }
   }
@@ -2280,7 +2466,7 @@ function* assembleMainCourt(B){
         const p=z+(i-5)*.295;
         courtClump(garden,x,.82,p,.526,.19,.338,'#4f6236');
         for(const sign of sides){
-          const xx=x+sign*(.119+rand()*.205),y=.906+rand()*.076;
+          const xx=x+sign*(.119+rand()*.205),y=.986+rand()*.058;
           courtClump(garden,xx,y,p+rand()*.13,.215,.094+rand()*.058,.194,cl[Math.floor(rand()*3)],'summerBloom','bloom');
           if(i%2===0)courtClump(garden,xx-sign*.114,y+.041,p-.067,.114,.088,.108,cl[2],'summerBloom','bloom');
         }
@@ -2731,7 +2917,7 @@ function* assembleMainCourt(B){
     for(let i=0;i<9;i++){
       const t=i*2.4,u=sin(t)*r*.334,v=cos(t)*r*.334,h=1.341+.108*sin(i*1.17);
       q.rod([u*.69,.989,v*.69],[u,h,v],.008,'#55743e',6,'lawn');
-      courtClump(q,u,h,v,.049,.143,.051,'#714d96','summerBloom','cypress');
+      courtClump(q,u,h,v,.049,.143,.051,'#714d96','summerBloom','spike');
     }
     q.block(0,0,1.59*r,1.59*r);
   }
@@ -2821,7 +3007,7 @@ function* assembleMainCourt(B){
     // stream keeps the more open western specimen distinct from the east.
     const r=randomSeed(84+s),colors=['#475f34','#415a3a','#4f663a','#59743b','#41643c'];
     const old=forcedLOD,scale=s<0?1.098:1.141;
-    courtClump(tree,0,2.423,0,1.382,2.039,1.317,'#315334','lawn','cypress');
+    courtClump(tree,0,2.423,0,1.382,2.039,1.317,'#315334','evergreen','cypress');
     try{
       forcedLOD=1;
       for(let k=0;k<14;k++){
@@ -3318,7 +3504,7 @@ function* assembleMainCourt(B){
           const t=k*2.4+j,h=.752+r()*.877;
           const q=f.frame(.433*sin(t),.433*cos(t),t);
           courtClump(q,0,h,0,.274+r()*.168,.413+r()*.297,.679+r()*.209,
-            k%3?'#345c37':'#446b42','evergreen','spray');
+            k%3?'#345c37':'#446b42','evergreen','fan');
         }
       }
     }finally{forcedLOD=old}

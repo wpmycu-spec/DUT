@@ -306,19 +306,14 @@ function buildFifthLevels({entries,shell,fern,reader,meal,steam,rect,foodSurface
       const xx=k*(w*.5-.132);
       p.beam([xx,.021,j*.366],[xx*.894,.688,j*.304],.047,.046,dark);
       floor.contact(x+xx,z+j*.366,.142);
-      const u=k*w*.243,v=j*.735,q=p.frame(u,v,j>0?0:pi);
-      q.box(0,.444,0,.418,.052,.413,top?'#86664f':'#cca976',0,'wood');
-      for(const m of side){
-       q.rod([m*.19,0,.184],[m*.166,.777,.176],.015,dark,6);
-       q.rod([m*.19,0,-.177],[m*.173,.436,-.151],.016,dark,6);
-       floor.contact(x+u+m*.19,z+v,.146);
-      }
-      q.box(0,.747,.169,.411,.154,.047,top?'#613a32':'#bf8c50',0,'wood');
+      const u=k*w*.243,v=j*.735;
+      R.chair(x+u,z+v,j,top?'#82604c':'#b78553');
+      floor.contact(x+u,z+v,.295,.28,.68);
      }
      R.block(x,z,w,1.904);
      if((s===1?1:0)+i+(x0>8?1:0)===(top?3:2)){
       reader(R,x-w*.243,z+.735,pi,(i+3+(top?2:0))%6,'eat');
-      meal(p,-w*.243,.163,.793);smoke.push([x-w*.243-.087,.905,z+.163]);
+      meal(R,x-w*.243,z+.163,.779);smoke.push([x-w*.243-.087,.905,z+.163]);
      }else if(i===1||i===3){
       p.box(0,.862,0,.212,.165,.126,'#efefe7');
       p.box(0,.966,0,.153,.06,.037,white);

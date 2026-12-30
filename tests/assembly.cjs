@@ -261,9 +261,42 @@ function groves(){
  assert(error<=.001);
  console.log('Grove indices, six overflow boundaries and retained vertices verified. Max axis error',error*1000,'mm.')
 }
+// Distinct diameters, colours and orientations must travel together.
+// Leave pointed ends, other cells and the WebGL1 depth path untouched.
+async function profiles(active){
+ const game=build(T,active),mat=new T.Matrix4(),expected=[];
+ for(const [spec,lod,x] of [
+   ['12:20',1,0],['20:20',1,0],['20:4',1,0],['0:20',1,0],['14:20',1,96],['9:20',8,0]
+ ]){
+  const b=new game.CampusBatch('c:7:'+spec,lod);
+  const [top,bottom]=spec.split(':').map(Number);
+  for(let i=0;i<5;i++){
+   const id=expected.length;
+   mat.makeRotationZ(id*.195);
+   b.append(mat.elements,.11,i+.031,.11,x+i,2,-3,[id,30,60],3);
+   expected.push({slope:bottom-top,packed:active&&top>0&&x===0&&lod===1,
+      transform:b.m.slice(i*b.stride)})
+  }
+  game.batches.set(x+'x0/'+b.kind+'/'+lod,b)
+ }
+ await game.commitGeometry();
+ assert.equal(game.savedMeshes.length,active?4:6);
+ for(const {obj} of game.savedMeshes){
+  const {finish,taper}=obj.geometry.attributes;
+  for(let i=0;i<obj.count;i++){
+   const id=finish.array[4*i],want=expected[id];
+   assert(want);
+   assert.equal(taper?.getX(i),want.packed?want.slope:undefined);
+   const a=obj.instanceMatrix,d=a.itemSize;
+   assert.deepEqual(a.array.subarray(i*d,(i+1)*d),want.transform);
+   expected[id]=null
+  }
+ }
+ assert.ok(expected.every(x=>!x))
+}
 roundSolids();
 // Simulate a different Three.js release to exercise the full-matrix path.
 const fallback=build(Object.create(T,{REVISION:{value:'next'}}),false);
 primitives(game,true).then(()=>primitives(fallback,false))
- .then(()=>primitives(build(T,false),true,false)).then(faceColours)
+ .then(()=>primitives(build(T,false),true,false)).then(()=>profiles(true)).then(()=>profiles(false)).then(faceColours)
  .then(facades).then(wideFaces).then(faceReuse).then(masks).then(groves).catch(e=>{console.error(e);process.exitCode=1});

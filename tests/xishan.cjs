@@ -214,7 +214,7 @@ for(const side of [-1,1]){
 for(const path of walks)for(const bike of [false,true])for(const hz of [30,60]){
   follow(path,bike,hz);follow([...path].reverse(),bike,hz);
 }
-for(const [x,z] of [[-109,163],[-93.54,156.24],[-91.51,164.05]]){
+for(const [x,z] of [[-109,163],[-93.69,155.58],[-91.51,164.05]]){
   assert(B.free(x,z,.43),'传送点或迎新人员被遮挡');
 }
 console.log('西南门三条通道、两处岗亭外弧，步行和骑行双向 40 次。');

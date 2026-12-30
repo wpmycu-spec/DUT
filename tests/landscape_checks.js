@@ -1,5 +1,42 @@
 // Runs only inside the temporary application built by landscape_browser.py.
 (()=>{
+ // At both resolutions a hand is one closed surface, including each
+ // finger web. Every edge needs precisely two opposite traversals.
+ if(dollHands.length!==10)throw Error('Missing hands');
+ for(const hand of dollHands)for(const ids of [hand.index.array,hand.userData.far]){
+  const edges=new Map(),vertices=new Set(),p=hand.attributes.position;
+  for(let i=0;i<ids.length;i+=3)for(let j=0;j<3;j++){
+   const a=ids[i+j],b=ids[i+(j+1)%3];
+   if(a===b||a>=p.count||!Number.isFinite(p.getX(a)+p.getY(a)+p.getZ(a)))throw Error('Invalid knuckle');
+   const id=Math.min(a,b)*p.count+Math.max(a,b);
+   const edge=edges.get(id)||[0,0];
+   edge[0]++;edge[1]+=a<b?1:-1;edges.set(id,edge);vertices.add(a);
+  }
+  if([...edges.values()].some(([count,winding])=>count!==2||winding)||
+     vertices.size-edges.size+ids.length/3!==2)throw Error('Open or folded palm');
+ }
+ {
+  const {ranges,bloom,flowers,detail,buds}=portraitSet;
+  const lens=new T.PerspectiveCamera(55,1.7,.12,600);
+  function frame(distance,fov){
+   lens.position.fromArray(wedding.stagePoint(-3,distance,1.8));
+   lens.lookAt(...wedding.stagePoint(-3,.65,1.6));
+   lens.fov=fov;lens.updateProjectionMatrix();lens.updateMatrixWorld();
+   const {x,y:h,z}=lens.position;
+   weddingTest(12,.02,{x,z,h,camera:lens,season:1,night:0,indoor:''});
+  }
+  frame(32,55);
+  if(!ranges.length||ranges.some(({g,fine,coarse})=>g.drawRange.start!==fine||
+     g.drawRange.count!==coarse||coarse>=fine||fine+coarse!==g.index.count))throw Error('Street detail');
+  frame(16,11.4);
+  if(ranges.some(({g,fine})=>g.drawRange.start||g.drawRange.count!==fine))throw Error('Telephoto detail');
+  if(!flowers.count||flowers.count>=buds||!bloom.count||bloom.count>=buds)throw Error('Full-width bed submitted');
+  const versions=()=>[bloom,flowers,detail].map(m=>m.instanceMatrix.version+':'+m.instanceColor.version).join();
+  const first=versions();frame(16,11.4);
+  if(first!==versions())throw Error('Stationary portrait uploaded again');
+  frame(16,92);
+  if(versions()===first||bloom.count!==buds||flowers.count!==buds)throw Error('Lost rows when zooming out');
+ }
  const north=B.frame(southStone.x,southStone.z,southStone.a,-2);
  const left=B.frame(325.19,537.83,.5759,-2),right=B.frame(379.74,538.67,-.3346,-2);
  const q=B.frame(-301.55403228,-236.45217524,-1.408990398565,0);

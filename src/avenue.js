@@ -1,23 +1,9 @@
 // 修远路 · 修齐路。坐标与高程沿主地图，彩虹桥的桥面与栏杆由 lake.js 负责。
 // 修远路近桥路灯。蓝底、白色弯臂、短灯头朝人行道，长灯头照车道。
 function buildXiuyuanLight(f,d,h=7.71){
+  const scale=h/7.71;
   f.continuous(()=>{
-  const blue='#256082',white='#e3e7e6';
-  f.box(0,.069,0,.277,.142,.272,blue,0,'metal');
-  f.cyl(0,.86,0,.088,.137,1.711,blue,9,'metal');
-  f.cyl(0,1.68,0,.104,.116,.156,'#2a6081',9,'metal');
-  f.cyl(0,(1.72+h-.97)/2,0,.056,.086,h-2.68,white,9,'metal');
-  const control=[[0,h-.97,0],[0,h-.146,0],[0,h-.12,-d*.962]];
-  const shoulder=t=>control[0].map((v,i)=>v*(1-t)**2+2*control[1][i]*t*(1-t)+control[2][i]*t*t);
-  for(let i=0;i<6;i++)f.rod(shoulder(i/6),shoulder((i+1)/6),.052,white,7);
-  f.rod(shoulder(1),[0,h,-d*1.836],.048,white,7);
-  f.rod([0,h-2.425,0],[0,h-1.989,d*.923],.042,white,7);
-  f.rod([0,h-1.79,0],[0,h-2.212,d*.501],.019,white,6);
-  for(const [z,y,reach,dy] of [[-1.57,h-.019,-2.311,.098],[.77,h-2.063,1.367,.246]]){
-    f.beam([0,y,z*d],[0,y+dy,reach*d],.263,.124,blue,'metal');
-    f.beam([0,y-.072,z*d],[0,y+dy-.072,reach*d],.216,.029,'#fff4ce','lit');
-    f.light(0,y-.072,(z+reach)*.5*d,1.46,'#fff1c8');
-  }
+    f.streetLight('bridge',d>0?0:Math.PI,scale);
   });
 }
 
@@ -570,23 +556,7 @@ function* assembleAvenue(B){
     const nearBridge=r===middle&&t<118||r===west&&t>west.L-57;
     if(nearBridge)buildXiuyuanLight(g,d,7.94);
     else {
-    // Blue lower poles, twin swept white light arms and blue edge trims.
-    g.cyl(0,.127,0,.164,.225,.255,navy,10,'metal');
-    g.cyl(0,.521,0,.118,.162,.65,'#205580',10,'metal');
-    g.cyl(0,1.59,0,.067,.103,1.96,navy,10,'metal');
-    g.cyl(0,4.472,0,.064,.083,4.991,porcelain,10,'metal');
-    for(const h of [.301,.81,2.407,5.23,6.612])g.cyl(0,h,0,.112,.112,.073,h>2.5?navy:porcelain,9,'metal');
-    g.cyl(0,7.054,0,.038,.115,.22,navy,9,'metal');
-    for(const side of signs) {
-      const v=d*side, outer=side<0, reach=outer?1.716:1.249;
-      const y=outer?6.96:6.63;
-      const pts=[[0,5.694,0],[0,y-.68,.231*v],[0,y-.226,reach*.55*v],[0,y,reach*v]];
-      for(let i=1;i<pts.length;i++)g.rod(pts[i-1],pts[i],.061,porcelain,7);
-      g.rod([0,6.402,0],[0,y-.12,reach*.827*v],.035,navy,7);
-      g.box(0,y+.018,reach*v,.287,.121,.72,navy,0,'metal');
-      g.box(0,y-.059,reach*v,.249,.063,.635,'#fff5d7',0,'lit');
-      g.light(0,y-.083,reach*v,1.44,'#ffefc0');
-    }
+      g.streetLight('twin',d>0?0:PI);
     }
     // The three poles inside the garden have bare arms in the aerial view.
     if(byPark(r,t)){g.block(0,0,.249,.249);return}
@@ -1643,20 +1613,19 @@ function* assembleAvenue(B){
       const p=lake.at(t,u);
       if(nextToAnything(p.x,p.z,.86)||isRoad(p.x,p.z,1.01))continue;
       const f=lake.frame(t,u);
-      f.tree(0,0,5.193+.711*sin(t*.73),'magnolia');
+      const height=5.193+.711*sin(t*.73);
+      f.tree(0,0,height,'magnolia',t<=67?'staked':undefined);
       if(t<=67){
         // 校方 1022/119284 图 2. A teal trunk wrap and four angled
         // stakes in the grass between the wooden magnolia screens.
         const old=forcedLOD;
         try{
           forcedLOD=1;
-          f.cyl(0,.727,0,.118,.145,1.503,'#296866',8,'flat');
-          for(const y of [.157,1.259,1.429])
-            f.cyl(0,y,0,.149,.149,.056,'#304d46',8,'metal');
+          const radius=fitTreeGuard(f,height,true),offset=f.g(0,0);
           for(let k=0;k<4;k++){
             const q=f.frame(0,0,k*PI/2+.614);
-            q.beam([0,q.g(0,1.049)-.031,1.049],[0,1.467,.111],.061,.072,'#bfa076','wood');
-            q.box(0,1.387,.149,.086,.132,.057,'#59756a',0,'flat');
+            q.beam([0,q.g(0,1.049)-.031,1.049],[0,1.407+offset,radius],.061,.072,'#bfa076','wood');
+            q.box(0,1.388+offset,1.088*radius+.012,.091,.084,.059,'#59756a',0,'flat');
           }
         }finally{forcedLOD=old}
       }else{

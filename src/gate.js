@@ -261,7 +261,7 @@ const gateUI=(()=>{
    actions=stage===2?btn('gate-finish','说好了，明早见','check','primary'):btn('day','回到校园任务','back','primary')
   }
   return sectionTop('报到续篇　/　'+(reading?'回访':stage>=2?'尾声':stage?'同行':'初遇'),reading?'又在校门口':'第一次有人喊我',btn('day','返回任务','back','hollow small'))+
-   '<article class="gate-scene"><figure>'+gateFilm(path,reading?1:stage)+'<figcaption>'+caption+'</figcaption></figure>'+
+   '<article class="gate-scene"><figure>'+gateFilm(path,reading?1:stage,reading)+'<figcaption>'+caption+'</figcaption></figure>'+
    '<section><small>小凌　·　新同学</small>'+text.map(t=>'<p>'+esc(t)+'</p>').join('')+
    instruction('route',hint)+
    '<div class="row wrap">'+actions+'</div></section></article>'

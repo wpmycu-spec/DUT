@@ -922,12 +922,20 @@ function buildCats(B,spots){
 // while the player is visiting this stationary resident.
 function kittyBackdrop(x,y,z){
   const triangles=[],center=V3(x,y,z),a=V3(),b=V3(),c=V3(),instance=mat4();
-  function collect(g,m){
+  function collect(g,m,taper=0){
     const p=g.attributes.position,index=g.index?.array;
+    function corner(out,j){
+      out.fromBufferAttribute(p,index?index[j]:j);
+      // Use the same rim as the surface and depth shaders. A merged
+      // post's conservative cylinder could otherwise reject a clear ray.
+      if(taper){
+        const radius=1-max(0,out.y*.1*taper);
+        out.x*=radius;out.z*=radius
+      }
+      out.applyMatrix4(m).sub(center)
+    }
     for(let j=0;j<(index?index.length:p.count);j+=3){
-      a.fromBufferAttribute(p,index?index[j]:j).applyMatrix4(m).sub(center);
-      b.fromBufferAttribute(p,index?index[j+1]:j+1).applyMatrix4(m).sub(center);
-      c.fromBufferAttribute(p,index?index[j+2]:j+2).applyMatrix4(m).sub(center);
+      corner(a,j);corner(b,j+1);corner(c,j+2);
       if(max(a.y,b.y,c.y)<.18||min(a.y,b.y,c.y)>1.03||
          max(a.x,b.x,c.x)<-2.12||min(a.x,b.x,c.x)>2.12||
          max(a.z,b.z,c.z)<-2.12||min(a.z,b.z,c.z)>2.12)continue;
@@ -943,7 +951,8 @@ function kittyBackdrop(x,y,z){
     if(!g.boundingSphere)g.computeBoundingSphere();
     for(let j=0;j<o.count;j++){
       o.getMatrixAt(j,instance);
-      if(ball.copy(g.boundingSphere).applyMatrix4(instance).intersectsSphere(scope))collect(g,instance);
+      if(ball.copy(g.boundingSphere).applyMatrix4(instance).intersectsSphere(scope))
+        collect(g,instance,g.attributes.taper?.getX(j));
     }
   }
   return {x,y,z,triangles};

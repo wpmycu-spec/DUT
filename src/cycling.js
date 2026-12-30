@@ -1,17 +1,19 @@
-// Real parked bicycles are part of the same static batches as the street.
-// Keep buffer ranges, not 100 extra Object3Ds per bicycle. Borrowing one sinks
-// just its own geometry. On dismount, the campus pool returns it to its stand.
+// The loan record outlives the builder. Each bicycle occupies exactly one
+// transform, shared by all its resolutions. Move that transform only, so
+// neighbours still render in the street, the mirror and the shadow pass.
 const cycleIndex=new Spatial(10),parkedCycles=cycleIndex.items;
 let cycleRecord=null,activeCycle=null;
 function parkCycle(frame,electric=false,blue=false,dock=''){
- cycleRecord={x:frame.x,y:frame.y,z:frame.z,a:frame.a,electric,blue,dock,ranges:new Map()};
- cycleIndex.add(cycleRecord,[[frame.x,frame.z]],4)
+ const bike={x:frame.x,y:frame.y,z:frame.z,a:frame.a,electric,blue,dock,ranges:new Map()};
+ cycleIndex.add(bike,[[frame.x,frame.z]],4);
+ return bike
 }
-function cycleRange(batch,start,n,instanced){
+// The same range mechanism also drives movable geometry such as door leaves.
+function cycleRange(batch,start,n,instanced,bike=cycleRecord){
  const ref=batch.cycleRef||(batch.cycleRef={});
- let q=cycleRecord.ranges.get(ref);
+ let q=bike.ranges.get(ref);
  if(q){q.end=start+n;return}
- cycleRecord.ranges.set(ref,{start,end:start+n,instanced,backup:null})
+ bike.ranges.set(ref,{start,end:start+n,instanced,backup:null})
 }
 function cyclePrompt(c){
  return c.blue?(c.electric?'骑小蓝共享电动车':'骑小蓝共享自行车'):'骑走这辆单车'

@@ -5,7 +5,7 @@
 const campusSight=(()=>{
  // One extra cell outside each screen edge. A wide wall can then
  // occlude a batch straddling an edge without relying on clipped pixels.
- const guard=1,W=96+2*guard,H=54+2*guard,wallReach=235;
+ const guard=1,W=144+2*guard,H=81+2*guard,wallReach=312,edgeReach=235;
  const depth=new Float64Array(W*H),point=new Float64Array(8),inverse=new Float64Array(4);
  const weights=new Float64Array(12);
  const view=new T.Frustum(),pv=mat4(),halfW=W*.5-guard,halfH=H*.5-guard;
@@ -15,16 +15,19 @@ const campusSight=(()=>{
  const pass=()=>({ret:[],trimmed:[],starts:[],counts:[],original:[],slices:[],gaps:[],split:0,joins:0,
   lastView:mat4(),lastProjection:mat4()});
  const main=pass(),mirror=pass(),solids=pass(),canopy=pass();
- let coverage=0,records=null,nearClearance=.55;
+ let coverage=0,records=null,nearClearance=.55,edgeDistance=0,inset=0;
  // A block of railings or a facade can extend a long way past the screen.
  // Preserve the original vertex order. Long indexed facades can also
  // skip a large hidden section between their two visible ends.
- const faceStep=64*3;
+ // Each bound represents sixteen triangles or eight foliage cards.
+ // Long gaps can still fall back to two draws without a staging buffer.
+ const faceStep=16*3,splitGroups=768*3/faceStep;
+ const packedCapacity=12288,indexCapacity=294912;
  // Only culling boxes use a 1/16 m grid, never the campus vertices.
  // Round both ends outwards, including all motion and projection slack.
  // An unrepresentable range must stay visible instead of wrapping around.
  function pack(out,i,x0,y0,z0,x1,y1,z1,pad=.075){
-  if(!(min(x0,y0,z0)-pad>-2048&&max(x1,y1,z1)+pad<=32767/16)){
+  if(out.BYTES_PER_ELEMENT===2&&!(min(x0,y0,z0)-pad>-2048&&max(x1,y1,z1)+pad<=32767/16)){
    out[i]=-32768;return
   }
   out[i]=floor((x0-pad)*16);out[i+1]=floor((y0-pad)*16);out[i+2]=floor((z0-pad)*16);
@@ -48,9 +51,9 @@ const campusSight=(()=>{
   }
   return out
  }
- function faceBounds(geo,index=geo.index){
+ function faceBounds(geo,index=geo.index,Bounds=Int16Array){
   const idx=index.array,p=geo.attributes.position.array;
-  const out=new Int16Array(Math.ceil(idx.length/faceStep)*6);
+  const out=new Bounds(Math.ceil(idx.length/faceStep)*6);
   for(let start=0,k=0;start<idx.length;start+=faceStep,k+=6){
    let x0=Infinity,y0=Infinity,z0=Infinity,x1=-Infinity,y1=-Infinity,z1=-Infinity;
    const end=min(idx.length,start+faceStep);
@@ -70,7 +73,9 @@ const campusSight=(()=>{
  function instanceViews(row){
   const o=row.obj,attrs=o.geometry.attributes;
   const name=attrs.wood?'wood':'finish',tone=attrs[name],matrix=o.instanceMatrix;
-  if(T.REVISION!=='160'||o.instanceColor||!tone?.isInstancedBufferAttribute||
+  // The two-buffer view cannot shift a third per-instance stream.
+  // Tapered fittings can still drop a trailing run of instances.
+  if(T.REVISION!=='160'||o.instanceColor||attrs.taper||!tone?.isInstancedBufferAttribute||
     !matrix.isInstancedBufferAttribute||matrix.meshPerAttribute!==1||tone.meshPerAttribute!==1||
     tone.count!==o.count||row.rounded?.some(g=>g.attributes[name]!==tone))return null;
   function view(attr){
@@ -100,14 +105,21 @@ const campusSight=(()=>{
    if(checkpoint&&i%128===0)await checkpoint(i/savedMeshes.length);
    const row=savedMeshes[i],o=row.obj,geo=o.geometry;
    o.userData.drawIndex=i;
-   if(row.x>3800||!o.frustumCulled){items.push(null);continue}
+   const room=row.x>3800;
+   if(!o.frustumCulled||room&&!o.material.defines?.PRIMITIVE&&o.material!==solidMat){items.push(null);continue}
+   // Rooms use isolated coordinates several km beyond the outdoor map.
+   // Keep their complete world positions on the same 1/16 metre grid.
+   const Bounds=room?Int32Array:Int16Array;
    const box=local(geo).clone();
    if(row.rounded)for(const other of row.rounded)box.union(local(other));
    if(o.userData.localPatch)box.applyMatrix4(o.matrixWorld);
    let {x:x0,y:y0,z:z0}=box.min,{x:x1,y:y1,z:z1}=box.max;
-   const walls=(!row.lod&&o.material===viewBoxMaterial&&!o.userData.borrowable)?[]:null;
+   const walls=(!room&&!row.lod&&o.material===viewBoxMaterial&&!o.userData.borrowable)?[]:null;
    const cards=row.lod===5||row.lod===7;
-   const step=o.isInstancedMesh?(o.userData.parked!=null?1:geo.attributes.wood?2:o.material===viewBoxMaterial?8:4):faceStep;
+   // A camera can see just the head of a lamp or the end of a row.
+   // Cull curved fittings individually and nearby posts in pairs.
+   const step=!o.isInstancedMesh?faceStep:o.userData.parked!=null?1:
+    room?(o.material===viewBoxMaterial?3:1):geo.attributes.wood||o.material===viewBoxMaterial?2:1;
    let runs=null;
    if(o.isInstancedMesh){
     // For an affine instanced transform, the absolute linear coefficients
@@ -120,7 +132,7 @@ const campusSight=(()=>{
     // custom shaders can move a vertex beyond its original mesh bounds.
     if((o.material.defines?.PRIMITIVE||geo.attributes.wood||o.userData.parked!=null)&&
        !o.userData.borrowable&&o.count===o.instanceMatrix.count&&o.count>=2*step)
-     runs=new Int16Array(Math.ceil(o.count/step)*6);
+     runs=new Bounds(Math.ceil(o.count/step)*6);
     let a0=Infinity,b0=Infinity,c0=Infinity,a1=-Infinity,b1=-Infinity,c1=-Infinity,k=0;
     for(let j=0;j<v.length;j+=stride){
      const b=j+col,h=b+col,p=h+col;
@@ -154,7 +166,7 @@ const campusSight=(()=>{
     runs=new Map();
     for(const level of row.tile.levels)runs.set(level,null)
    }else if(o.material===solidMat&&geo.index?.count>=2*faceStep&&!geo.userData.borrowable&&!o.userData.localPatch&&
-            !row.rounded&&!row.bareCount)runs=faceBounds(geo);
+            !row.rounded&&!row.bareCount)runs=faceBounds(geo,geo.index,Bounds);
    // Include wind, snow on leaves, and up to half a metre of lateral
    // motion for a camera-facing twig. Allow for projection rounding too.
    const pad=cards?.72:.075;
@@ -165,6 +177,7 @@ const campusSight=(()=>{
      o.instanceMatrix.itemSize===12&&geo.attributes.finish?.normalized&&geo.attributes.finish.itemSize===4}:null,
     waterClip:!!(row.tile||cards||geo.attributes.wood||o.material===solidMat||o.material.defines?.PRIMITIVE)});
   }
+  pan.objects.length=pan.blocks.length=pan.slots.length=0;pan.ready=false;
   records=items;main.revision=mirror.revision=solids.revision=canopy.revision=null
  }
  // The eye is strictly outside the solid. The polygon is deliberately inset
@@ -175,7 +188,8 @@ const campusSight=(()=>{
   const du=abs(p[3]*s+p[11]*t),dv=abs(p[7]*h),dw=abs(p[3]*u+p[11]*v);
   const extent=1.04*(du+dv+dw);
   if(d+extent<.8)return;
-  if(d-extent<.8){
+  if(inset||d-extent<.8){
+   if(inset&&abs(s*u+t*v)>1e-5*Math.sqrt((s*s+t*t)*(u*u+v*v)))return;
    const dx=camera.position.x-x,dz=camera.position.z-z;
    clipFace(x,y,z,s,t,h,u,v,dx*u+dz*v,p);
    if(u*u+v*v>1.5)clipFace(x,y,z,u,v,h,s,t,dx*s+dz*t,p);
@@ -195,7 +209,19 @@ const campusSight=(()=>{
  // front of the eye, and only from outside the original closed box.
  function clipFace(x,y,z,s,t,h,u,v,side,p){
   const r=u*u+v*v;
-  if(abs(side)<=r/.974+nearClearance*Math.sqrt(r))return;
+  const radius=Math.sqrt(r);
+  if(abs(side)<=r/.974+nearClearance*radius)return;
+  if(inset){
+   // Keep the depth of thin walls. A displaced ray hits the same plane
+   // at most inset / cos(angle) away. Bound the slope along each axis
+   // over the whole face, using the farthest edge from the eye.
+   const eye=camera.position,run=Math.sqrt(s*s+t*t),gap=abs(side)/radius-radius;
+   const a=(abs((eye.x-x)*s+(eye.z-z)*t)/run+run)/gap,b=(abs(eye.y-y)+h)/gap;
+   const k=1-inset*Math.sqrt(1+a*a)/run;
+   h-=inset*Math.sqrt(1+b*b);
+   if(k<=0||h<=0)return;
+   s*=k;t*=k
+  }
   const sign=side>0?1:-1;
   x+=sign*u;z+=sign*v;
   const d=p[3]*x+p[7]*y+p[11]*z+p[15],w=p[3]*s+p[11]*t;
@@ -247,10 +273,19 @@ const campusSight=(()=>{
   const closest=d-half+.24;
   for(let yy=bot;yy<top;yy++){
    const row=base+dy*yy;
-   const c=weights[1]*yy+weights[2],f=weights[4]*yy+weights[5],i=weights[7]*yy+weights[8],m=weights[10]*yy+weights[11];
-   for(let xx=l;xx<r;xx++){
+   // Intersect the four inset half-planes once per scanline. A
+   // closed interval of integer cells is safe only if all four of
+   // their corners passed the same tests as a point-by-point scan.
+   let from=l,to=r;
+   for(let e=0;e<12;e+=3){
+    const slope=weights[e],edge=weights[e+1]*yy+weights[e+2];
+    if(slope>0)from=max(from,Math.ceil(-edge/slope));
+    else if(slope<0)to=min(to,1+floor(-edge/slope));
+    else if(edge<0){to=from;break}
+   }
+   for(let xx=from;xx<to;xx++){
     const idx=yy*W+xx;
-    if(depth[idx]<=closest||c+xx*weights[0]<0||f+xx*weights[3]<0||i+xx*weights[6]<0||m+xx*weights[9]<0)continue;
+    if(depth[idx]<=closest)continue;
     if(depth[idx]===Infinity)coverage++;
     const inv=row+dx*xx;
     depth[idx]=min(depth[idx],inv>0?min(back,1/inv+.24):back)
@@ -264,18 +299,27 @@ const campusSight=(()=>{
   const w=p[3]*x+p[7]*y+p[11]*z+p[15],dw=abs(p[3])*r+abs(p[7])*s+abs(p[11])*t;
   const near=w-dw;if(near<=.8)return false;
   const far=w+dw,A=p[0]*x+p[4]*y+p[8]*z+p[12],B=p[1]*x+p[5]*y+p[9]*z+p[13];
+  // A clear cell at the projected centre disproves full coverage. This
+  // cheap rejection must never replace the full rectangle for a hit.
+  if(b===part){
+   const iw=1/w;
+   const u=min(W-1,max(0,floor(W*.5+halfW*A*iw)));
+   const v=min(H-1,max(0,floor(H*.5+halfH*B*iw)));
+   if(depth[v*W+u]>=near)return false
+  }
   const ax=abs(p[0])*r+abs(p[4])*s+abs(p[8])*t,ay=abs(p[1])*r+abs(p[5])*s+abs(p[9])*t;
   // Exposed sky or ground at the first corner already disproves
   // coverage. A visible batch needn't project the opposite corner.
   const left=max(0,guard+floor(halfW*(1+(A-ax)/(A-ax<0?near:far))));
   const bot=max(0,guard+floor(halfH*(1+(B-ay)/(B-ay<0?near:far))));
-  if(left>=W-guard-2||bot>=H-guard-2||depth[bot*W+left]>=near)return false;
+  if(left>=W-guard-3||bot>=H-guard-3||depth[bot*W+left]>=near)return false;
   const right=min(W-1,guard+floor(halfW*(1+(A+ax)/(A+ax>0?near:far))));
   const top=min(H-1,guard+floor(halfH*(1+(B+ay)/(B+ay>0?near:far))));
   // Keep distant subranges straddling a screen edge. Clipping an
   // almost edge-on roof strip can change a subpixel depth sample.
-  if(b===part&&near>wallReach&&(left<guard||right>=W-guard||bot<guard||top>=H-guard))return false;
-  if(right<guard+2||top<guard+2||(top-bot+1)*(right-left+1)>coverage||
+  if((b===part&&near>edgeReach||near<edgeDistance)&&
+     (left<guard||right>=W-guard||bot<guard||top>=H-guard))return false;
+  if(right<guard+3||top<guard+3||(top-bot+1)*(right-left+1)>coverage||
      depth[top*W+right]>=near)return false;
   // Both ends of a one- or two-cell row were checked above.
   if(top===bot&&right-left<=1)return true;
@@ -324,11 +368,11 @@ const campusSight=(()=>{
   part.r=(u-x)/32;part.s=(v-y)/32;part.t=(w-z)/32;
   return hidden(part,pv.elements)
  }
- // Probe every 12th group. Expand a hit only up to the first visible
+ // Probe once per minimum gap. Grow a hit up to the first visible
  // group on either side. One extra draw must save at least 768 faces.
  // Both ranges share the original index buffer and material.
  function splitFacade(o,runs,first,end,line,record,mask){
-  const stride=12*6;
+  const stride=splitGroups*6;
   let gap=0,cut=0;
   for(let i=first+stride;i<end-6;i+=max(stride,gap+6)){
    if(!clipped(runs,i,line,mask))continue;
@@ -346,6 +390,109 @@ const campusSight=(()=>{
   b.start=(cut+gap)/6*faceStep;b.count=min(o.geometry.index.count,end/6*faceStep)-b.start
  }
  const splitMaterial=[solidMat];
+ // A row of windows can have both ends in view and most of its middle
+ // behind another building. Keep the original order, including coplanar
+ // trim. Only the main view uses this staging area. Its contents survive
+ // mirror and shadow passes, just like the saved draw ranges.
+ const spans=[];
+ function interior(runs,first,end,line,step,limit,mask){
+  let n=0,kept=0,start=first/6*step;
+  // Probe alternate bounds outside, then walk to both edges of
+  // each gap. Unprobed groups keep their original triangles.
+  const stride=indoor?6:12;
+  let prev=first;
+  for(let k=first+stride;k<end-6;k+=stride){
+   if(!clipped(runs,k,line,mask)){prev=k;continue}
+   let left=k;
+   while(left>prev+6&&clipped(runs,left-6,line,mask))left-=6;
+   const stop=left/6*step;
+   spans[n++]=start;spans[n++]=stop;kept+=stop-start;
+   do{k+=6}while(k<end-6&&clipped(runs,k,line,mask));
+   start=k/6*step;prev=k
+  }
+  if(!n)return limit-start;
+  spans[n++]=start;spans[n++]=limit;spans.length=n;
+  return kept+limit-start
+ }
+ // Retain a slot without another upload only when its input, destination
+ // and every contributing range match. Invalidate unused trailing slots.
+ function sameSpans(slot,source,base){
+  const ids=slot.ids;
+  let same=slot.source===source&&slot.base===base&&ids.length===spans.length;
+  for(let j=0;j<spans.length;j++){
+   if(ids[j]!==spans[j])same=false;
+   ids[j]=spans[j]
+  }
+  ids.length=spans.length;slot.source=source;slot.base=base;
+  return same
+ }
+ function packInstances(o,b,first,end,line,limit,i){
+  const {views,step,runs}=b,start=first/6*step,n=limit-start;
+  // Leave small boxes to joinBlocks. Only immutable 3x4 transforms
+  // paired with four normalized material bytes qualify.
+  if(!views||views.name!=='finish'||views.base.itemSize!==12||
+     views.tint.itemSize!==4||!views.tint.normalized||n<(b.block&&!indoor?64:12))return false;
+  const cost=o.geometry.index?.count??o.geometry.attributes.position.count,base=main.used;
+  if(n*cost<(indoor?684:1056)||base>=packedCapacity)return false;
+  const count=interior(runs,first,end,line,step,limit,b.planes);
+  if((n-count)*cost<(indoor?384:576)||base+count>packedCapacity)return false;
+  const {matrix,tint,batches}=main.packed??=blockStream(packedCapacity);
+  const slot=batches[main.slots++]??={ids:[]};
+  if(slot.base!==base){
+   slot.matrix=new T.InterleavedBufferAttribute(matrix,12,12*base);
+   slot.tone=new T.InterleavedBufferAttribute(tint,4,4*base,true)
+  }
+  slot.views=views;
+  if(!sameSpans(slot,views,base)){
+   let to=base;
+   const v=views.base.array,t=views.tint.array,m=matrix.array,c=tint.array;
+   for(let j=0;j<spans.length;j+=2){
+    const a=spans[j],z=spans[j+1];
+    // Short spans dominate partial rows. Avoid two temporary views each.
+    if(z-a>48){
+     m.set(v.subarray(12*a,12*z),12*to);
+     c.set(t.subarray(4*a,4*z),4*to)
+    }else{
+     for(let k=12*a,h=12*to;k<12*z;k++)m[h++]=v[k];
+     for(let k=4*a,h=4*to;k<4*z;k++)c[h++]=t[k]
+    }
+    to+=z-a
+   }
+   main.begin=min(main.begin,base);main.end=to
+  }
+  main.used+=count;
+  main.counts[i]=count;main.slices[i]=slot;
+  return true
+ }
+ // Geometry with shared vertices needs only a list of visible indices.
+ // Keep its 16-bit indices (including terrain level changes) exact and
+ // limit staging to 576 KiB. On overflow retain the original ranges.
+ function packFaces(g,runs,first,end,line,limit,i,mask){
+  const index=g.index,base=main.written,n=limit-first/6*faceStep;
+  if(T.REVISION!=='160'||g.groups.length||index.array.BYTES_PER_ELEMENT!==2||
+     base>=indexCapacity||n<2048)return false;
+  const count=interior(runs,first,end,line,faceStep,limit,mask);
+  // A smaller gap could not pay for a second draw either. Keep the
+  // split fallback for overflow and unsupported index formats.
+  if(n-count<768)return null;
+  if(base+count>indexCapacity)return false;
+  const stream=main.faces??={
+   data:new T.BufferAttribute(new Uint16Array(indexCapacity),1).setUsage(T.DynamicDrawUsage),jobs:[]
+  };
+  const job=stream.jobs[main.parts++]??={ids:[]};
+  if(!sameSpans(job,index,base)){
+   let to=base;
+   for(let j=0;j<spans.length;j+=2){
+    const a=spans[j],z=spans[j+1];
+    stream.data.array.set(index.array.subarray(a,z),to);
+    to+=z-a
+   }
+   main.lo=min(main.lo,base);main.hi=to
+  }
+  main.starts[i]=base;main.counts[i]=count;main.slices[i]=index;
+  main.written+=count;
+  return true
+ }
  function trim(o,b,record,line){
   const mask=b.planes;
   if(!mask&&coverage<10&&b.y-b.s>=line)return true;
@@ -369,6 +516,9 @@ const campusSight=(()=>{
   if(!o.isInstancedMesh||b.views)
    while(first<end-6&&clipped(runs,first,line,mask))first+=6;
   if(o.isInstancedMesh){
+   if(record===main&&packInstances(o,b,first,end,line,min(o.count,end/6*step),i)){
+    trimmed.push(o);return true
+   }
    // Avoid a new vertex binding to save only a handful of triangles.
    let skip=first/6*step;
    if(skip*(g.index?.count??g.attributes.position.count)<384)skip=0;
@@ -376,7 +526,12 @@ const campusSight=(()=>{
    counts[i]=min(o.count,end/6*step)-skip;
    slices[i]=skip?sliceOf(b.views,skip):null
   }else{
-   if(end-first>=14*6&&o.material===solidMat&&!g.groups.length)
+   slices[i]=null;
+   const packed=record===main&&packFaces(g,runs,first,end,line,min(g.index.count,length,end/6*step),i,mask);
+   if(packed){
+    original[i]=length;trimmed.push(o);return true
+   }
+   if(packed!==null&&end-first>=(splitGroups+2)*6&&o.material===solidMat&&!g.groups.length)
     splitFacade(o,runs,first,end,line,record,mask);
    if(!first&&end/6*step>=min(g.index.count,length))return true;
    starts[i]=first/6*step;
@@ -393,23 +548,34 @@ const campusSight=(()=>{
   return typeof mirrorCam!=='undefined'&&cam===mirrorCam&&uniforms.uReflection.value>.5?
    uniforms.uClip.value:-Infinity
  }
- function filter(cam,projection=cam.projectionMatrix,record=false,result=main,line=waterLine(cam)){
+ function filter(cam,projection=cam.projectionMatrix,record=false,result=main,line=waterLine(cam),margin=0){
   const {ret,trimmed}=result;
   trimmed.length=result.split=result.joins=0;result.revision=null;
   const list=staticStage.children;
-  if(indoor||!records||records.length!==savedMeshes.length)return list;
+  if(!records||records.length!==savedMeshes.length)return list;
   view.setFromProjectionMatrix(pv.multiplyMatrices(projection,cam.matrixWorldInverse));
+  // The Minkowski sum with a ball of possible eye positions lies
+  // inside these translated planes, including the two depth planes.
+  inset=margin;edgeDistance=0;
+  if(margin)for(const plane of view.planes)plane.constant+=margin;
   projectPlanes();
   // The orthographic shadow and reflected camera have different clipping
   // rules. Reuse tight batch bounds there, never player-space occlusion.
-  const occlude=cam===camera&&cam.near<=.5,p=pv.elements;
+  const occlude=!indoor&&cam===camera&&cam.near<=.5,p=pv.elements;
   if(occlude){
    depth.fill(Infinity);
    // At very wide aspect ratios the corners of the near plane can
    // reach a wall even when the centre ray still has ample clearance.
    const m=projection.elements;
    nearClearance=max(.55,cam.near*Math.hypot(1,
-    (1+guard/halfW+abs(m[8]))/m[0],(1+guard/halfH+abs(m[9]))/m[5]))
+    (1+guard/halfW+abs(m[8]))/m[0],(1+guard/halfH+abs(m[9]))/m[5]));
+   if(margin){
+    // The eye can approach the supporting wall by the full margin.
+    // Do not use screen-edge occlusion until the offscreen guard is
+    // wide enough to cover that same movement at the nearest depth.
+    nearClearance+=margin;
+    edgeDistance=margin*max(halfW*Math.hypot(1,m[0]),halfH*Math.hypot(1,m[5]))/guard
+   }
   }
   coverage=0;
   const current=sceneryIndex?.current;
@@ -432,12 +598,27 @@ const campusSight=(()=>{
   }
   let k=0;
   order.length=0;
+  result.used=result.slots=result.end=0;result.begin=Infinity;
+  result.written=result.parts=result.hi=0;result.lo=Infinity;
   for(let i=0;i<n;i++){
    const o=ret[i],b=shortlist[i];
    if(b&&coverage>=10&&hidden(b,p))continue;
    if(b?.runs&&!trim(o,b,record&&result,b.waterClip?line:-Infinity))continue;
    if(b?.block){b.block.slot=k;order.push(b.block)}
    ret[k++]=o
+  }
+  if(result.packed){
+   const {batches,matrix,tint}=result.packed;
+   for(let k=result.slots;k<batches.length&&batches[k].source;k++)batches[k].source=null;
+   if(result.end){
+    uploadBlocks(matrix,result.begin,result.end);
+    uploadBlocks(tint,result.begin,result.end)
+   }
+  }
+  if(result.faces){
+   const {jobs}=result.faces;
+   for(let k=result.parts;k<jobs.length&&jobs[k].source;k++)jobs[k].source=null;
+   if(result.hi)uploadBlocks(result.faces.data,result.lo,result.hi)
   }
   ret.length=k;
   return ret
@@ -447,7 +628,7 @@ const campusSight=(()=>{
  // trim). Leave large arrays and mutable bikes in their original slots.
  const centre=new T.Vector3(),fullView=new T.Frustum(),projectionView=mat4();
  const byDepth=(a,b)=>a.depth-b.depth||a.o.id-b.o.id;
- function blockStream(capacity,slots){
+ function blockStream(capacity,slots=1){
   const size=capacity*slots;
   const matrix=new T.InstancedInterleavedBuffer(new Float32Array(size*12),12);
   const tint=new T.InstancedInterleavedBuffer(new Uint8Array(size*4),4);
@@ -466,7 +647,7 @@ const campusSight=(()=>{
  function uploadBlocks(data,first,end,gapStart,gapEnd){
   // Preserve writes still pending after a cancelled view or staged draw.
   const old=data.updateRanges[0];
-  const a=first*data.stride,b=end*data.stride;
+  const stride=data.stride||1,a=first*stride,b=end*stride;
   if(old){
    const last=data.updateRanges.at(-1);
    const right=max(b,last.start+last.count);
@@ -481,9 +662,9 @@ const campusSight=(()=>{
  function joinBlocks(result,cam,currentProjection){
   if(T.REVISION!=='160'||!viewBoxMaterial.isShaderMaterial||renderer.sortObjects===false||
      !cam.isPerspectiveCamera||scene.overrideMaterial||order.length<4)return;
-  // The scissored mirror has fewer batches but longer runs. Bound the
-  // two streams together to 7168 transforms and tints (364 KiB).
-  const capacity=result===main?128:256,slots=result===main?32:12;
+  // Bound the main and scissored mirror streams together to 9216
+  // transforms and tints (468 KiB), independent of campus size.
+  const capacity=256,slots=result===main?24:12;
   const list=result.ret;
   const direct=cam.projectionMatrix===currentProjection;
   const lens=direct?pv:projectionView.multiplyMatrices(cam.projectionMatrix,cam.matrixWorldInverse);
@@ -494,6 +675,7 @@ const campusSight=(()=>{
    if(o.material!==viewBoxMaterial||!o.visible||!o.layers.test(cam.layers))continue;
    if(o.renderOrder||!block.fixed&&!o.matrixWorld.equals(identity))return;
    if(!frustum.intersectsSphere(o.boundingSphere))continue;
+   block.packed=!!result.packed&&o.instanceMatrix.data===result.packed.matrix;
    block.depth=centre.copy(o.boundingSphere.center).applyMatrix4(lens).z;
    order[count++]=block
   }
@@ -504,11 +686,11 @@ const campusSight=(()=>{
   let firstDirty=Infinity,endDirty=0,gapStart=0,gapEnd=0;
   for(let i=0;i<order.length-1&&result.joins<slots;i++){
    const head=order[i].o;
-   if(!order[i].fixed||head.count>=capacity)continue;
+   if(!order[i].fixed||order[i].packed||head.count>=capacity)continue;
    let end=i+1,count=head.count;
    while(end<order.length){
     const o=order[end].o;
-    if(count+o.count>capacity||!order[end].fixed||o.geometry.index!==head.geometry.index)break;
+    if(count+o.count>capacity||!order[end].fixed||order[end].packed||o.geometry.index!==head.geometry.index)break;
     count+=o.count;end++
    }
    if(end===i+1)continue;
@@ -560,16 +742,86 @@ const campusSight=(()=>{
    sleeping.push(o);o.matrixWorldAutoUpdate=false
   }
  }
+ // A short turn can reuse a conservative selection without re-testing
+ // thousands of bounds. Never reuse a pixel or a depth ordering. The
+ // projection and all distance bands must stay fixed.
+ const pan={ready:false,margin:0,objects:[],blocks:[],slots:[],anchor:mat4(),previous:mat4(),pad:mat4(),delta:mat4()};
+ const widen=1.024;
+ // Return the normal or expanded lens for a fresh traversal. A fully
+ // contained turn needs neither, but must still sort for the actual eye.
+ function turnLens(cam,projection,unchanged){
+  if(!unchanged||indoor||!cam.isPerspectiveCamera||projection!==cam.projectionMatrix)return projection;
+  const p=projection.elements,a=cam.matrixWorld.elements,b=pan.previous.elements;
+  if(p[8]||p[9]||p[1]||p[4]||p[3]||p[7]||p[11]!==-1||p[15]||
+     !(p[0]>0&&p[5]>0&&p[10]<-1&&p[14]<0))return projection;
+  const step=(a[12]-b[12])**2+(a[13]-b[13])**2+(a[14]-b[14])**2;
+  const u=1/p[0],v=1/p[5];
+  // Only normal gameplay uses stable distance bands. Keep cuts, the
+  // passenger camera, fast travel and unusual near planes independent.
+  if(step&&(!main.revision.stable||step>0.01||cam.near<.12||
+     cam.near*Math.hypot(1,u,v)>.6))return projection;
+  const r=pan.delta.multiplyMatrices(main.lastView,cam.matrixWorld).elements;
+  // The trace is 1 + 2 cos(angle). Skip large or sudden turns.
+  if(!(r[0]+r[5]+r[10]>2.99986))return projection;
+  if(pan.ready){
+   pan.delta.multiplyMatrices(pan.anchor,cam.matrixWorld);
+   // A perspective frustum is convex. Test both ends of all four
+   // corner rays in the expanded frustum, leaving numerical slack.
+   let covered=pan.margin?r[12]**2+r[13]**2+r[14]**2<(pan.margin-.002)**2:!step;
+   for(let i=0;covered&&i<4;i++){
+    const x=i&1?u:-u,y=i&2?v:-v,w=r[10]-r[2]*x-r[6]*y;
+    if(!(w>.921&&w<1.079&&abs(r[0]*x+r[4]*y-r[8])<(widen-.0001)*u*w&&
+         abs(r[1]*x+r[5]*y-r[9])<(widen-.0001)*v*w)){covered=false;break}
+   }
+   if(covered)return null
+  }
+  const n=.92*p[14]/(p[10]-1),f=1.08*p[14]/(p[10]+1);
+  const x=widen*u*n,y=widen*v*n;
+  pan.margin=step?min(.168,max(.046,4.2*Math.sqrt(step))):0;
+  pan.pad.makePerspective(-x,x,y,-y,n,f);
+  pan.anchor.copy(cam.matrixWorldInverse);
+  return pan.pad
+ }
+ // joinBlocks compacts the list and overwrites the shared sort scratch.
+ // Retain the original slots, including objects rejected by the previous
+ // exact frustum, even if reflections or shadow passes intervene.
+ function saveTurn(list){
+  const {objects,blocks,slots}=pan;
+  objects.length=list.length;
+  for(let i=0;i<list.length;i++)objects[i]=list[i];
+  blocks.length=slots.length=order.length;
+  for(let j=0;j<order.length;j++){
+   blocks[j]=order[j];slots[j]=order[j].slot
+  }
+ }
+ function restoreTurn(){
+  const {objects,blocks,slots}=pan;
+  main.joins=0;
+  main.ret.length=objects.length;
+  for(let i=0;i<objects.length;i++)main.ret[i]=objects[i];
+  order.length=blocks.length;
+  for(let j=0;j<blocks.length;j++){
+   order[j]=blocks[j];order[j].slot=slots[j]
+  }
+  return main.ret
+ }
  function draw(cam=camera,projection=cam.projectionMatrix){
   const old=staticStage.children;
-  // Reuse a view only for the exact pose, projection, layer mask and
-  // distance bands. Actors, wind, lighting and all draws still run.
+  // Reuse sorted draws only for an exact pose, projection, layer mask
+  // and distance bands. Actors, wind, lighting and all draws still run.
   const result=cam===camera?main:cam.isPerspectiveCamera?mirror:cam.layers.isEnabled(3)?canopy:solids;
   const {ret,trimmed,starts,counts,original,slices,lastView,lastProjection}=result;
-  const sample=!indoor&&viewBoxMaterial.visible&&sceneryIndex?.last,line=waterLine(cam);
-  const same=sample&&sample===result.revision&&result.layerMask===cam.layers.mask&&result.line===line&&
-    lastView.equals(cam.matrixWorldInverse)&&lastProjection.equals(projection);
-  const list=same?ret:filter(cam,projection,true,result,line);
+  const sample=viewBoxMaterial.visible&&sceneryIndex?.last,line=waterLine(cam);
+  const unchanged=sample&&sample===result.revision&&result.layerMask===cam.layers.mask&&result.line===line&&
+    lastProjection.equals(projection);
+  const same=unchanged&&lastView.equals(cam.matrixWorldInverse);
+  const lens=result===main&&!same?turnLens(cam,projection,unchanged):projection;
+  const list=same?ret:lens?filter(cam,lens,true,result,line,lens===pan.pad?pan.margin:0):restoreTurn();
+  if(result===main&&!same){
+   pan.ready=lens!==projection&&list===ret;
+   pan.previous.copy(cam.matrixWorld);
+   if(pan.ready&&lens)saveTurn(list)
+  }
   if(!same&&sample&&list===ret){
    result.revision=sample;result.layerMask=cam.layers.mask;result.line=line;
    lastView.copy(cam.matrixWorldInverse);lastProjection.copy(projection)
@@ -586,9 +838,12 @@ const campusSight=(()=>{
       o.geometry.attributes[cut.views.name]=cut.tone
      }
     }
-    else o.geometry.setDrawRange(starts[i],counts[i])
+    else{
+     if(slices[i])o.geometry.index=result.faces.data;
+     o.geometry.setDrawRange(starts[i],counts[i])
+    }
    }
-   if(!same&&list===ret)joinBlocks(result,cam,projection);
+   if(!same&&list===ret)joinBlocks(result,cam,lens);
    for(let i=0;i<result.joins;i++){
     const job=result.stream.batches[i],o=job.head;
     job.oldMatrix=o.instanceMatrix;job.oldGeometry=o.geometry;job.oldCount=o.count;
@@ -622,7 +877,10 @@ const campusSight=(()=>{
      }
      o.count=o.instanceMatrix.count
     }
-    else o.geometry.setDrawRange(0,original[i])
+    else{
+     if(slices[i])o.geometry.index=slices[i];
+     o.geometry.setDrawRange(0,original[i])
+    }
    }
   }
  }

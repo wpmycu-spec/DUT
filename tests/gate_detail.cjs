@@ -20,8 +20,8 @@ const api=vm.compileFunction(source+`
 const {B,Builder}=api;
 const gate=B.frame(-91.21,159.24,-1.349,B.g(-91.21,159.24));
 const boxes=Builder.prototype.box,faces=Builder.prototype.face,beams=Builder.prototype.beam;
-const cylinders=Builder.prototype.cyl,ovals=Builder.prototype.oval;
-const street={shaft:0,arm:0,head:0,rail:0,post:0,sign:0};
+const cylinders=Builder.prototype.cyl,streetLight=Builder.prototype.streetLight;
+const street={lamp:0,rail:0,post:0,sign:0};
 const isWestLamp=f=>Math.hypot(f.x+70.81,f.z-164.882)<.03;
 const isCrossing=f=>Math.hypot(f.x+59.834,f.z-164.008)<.03;
 function oneSpan(key){
@@ -41,7 +41,6 @@ const append=(map,key,value)=>{
 };
 Builder.prototype.beam=function(a,b,w,d){
   if(isWestLamp(this)){
-    if(w===.061)oneSpan('arm');
     if(w===.024&&(a[1]===3.22||a[1]===4.941))oneSpan('rail');
   }
   if(w===.169&&d===.106&&a[2]===-5.754)kerbs.push([a,b]);
@@ -52,13 +51,15 @@ Builder.prototype.beam=function(a,b,w,d){
   return beams.apply(this,arguments);
 };
 Builder.prototype.cyl=function(x,y,z,r0,r1,h){
-  if(isWestLamp(this)&&[.045,.131,.883,4.528].includes(y))oneSpan('shaft');
   if(isCrossing(this)&&h===2.853)oneSpan('post');
   return cylinders.apply(this,arguments);
 };
-Builder.prototype.oval=function(x,y){
-  if(isWestLamp(this)&&(y===8.563||y===8.473))oneSpan('head');
-  return ovals.apply(this,arguments);
+Builder.prototype.streetLight=function(style,yaw=0,scale=1){
+  if(isWestLamp(this)){
+    oneSpan('lamp');
+    assert.deepEqual([style,yaw,scale],['west',0,1]);
+  }
+  return streetLight.apply(this,arguments);
 };
 Builder.prototype.box=function(x,y,z,w,h,d,c,a,m){
   if(isCrossing(this)&&y===2.682)oneSpan('sign');
@@ -117,10 +118,10 @@ try{
   api.buildXishan(B);api.buildShuyang(B);
 }finally{
   Builder.prototype.box=boxes;Builder.prototype.face=faces;Builder.prototype.beam=beams;
-  Builder.prototype.cyl=cylinders;Builder.prototype.oval=ovals;
+  Builder.prototype.cyl=cylinders;Builder.prototype.streetLight=streetLight;
 }
 assert.equal(api.getLOD(),0);
-assert.deepEqual(street,{shaft:4,arm:5,head:2,rail:2,post:1,sign:2});
+assert.deepEqual(street,{lamp:1,rail:2,post:1,sign:2});
 assert.equal(shelves.length,3);assert.equal(issues.length,51);assert.equal(labels.length,102);
 for(const book of issues){
   assert(shelves.some(top=>Math.abs(top-book.bottom)<.001),'刊物悬空或陷入搁板');

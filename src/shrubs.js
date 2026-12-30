@@ -77,8 +77,8 @@ vec3 shrubPalette(vec3 c,float bedTone,float tip){
 // ellipsoids and rounded shrub templates as anchors. A single buffer covers
 // only the nearest crowns, without changing seeds or collision footprints.
 const hedgeTips=(()=>{
- const cells=new Map(),hydrangeas=new WeakSet(),step=16,maxCount=108,flowerReach=5.2;
- let pool=null;
+ const cells=new Map(),hydrangeas=new WeakSet(),step=16,maxCount=108,flowerReach=3.65;
+ let pool=null,headShape=null;
  function index(x,z,batch,anchor){
   const key=floor(x/step)*10000+floor(z/step);
   let entry=cells.get(key);
@@ -98,7 +98,7 @@ const hedgeTips=(()=>{
  }
  function record(batch,mophead=false){
   if(tinyDevice)return;
-  if(mophead)hydrangeas.add(batch);
+  if(mophead){hydrangeas.add(batch);headShape=batch.geometry}
   const a=batch.instanceMatrix.array,c=batch.geometry.attributes.finish.array;
   const col=batch.instanceMatrix.itemSize/4;
   for(let i=0;i<batch.count;i++){
@@ -117,6 +117,22 @@ const hedgeTips=(()=>{
  }
  function create(){
   const r=randomSeed(648912),base=[],delta=[],normal=[],uv=[],bud=[],idx=[];
+  // All flower heads use the same indexed near mesh. Measure the root
+  // of each floret against that exact surface once, before applying any
+  // instance's yaw or non-uniform scale.
+  function seat(dir,axis,j){
+   if(!headShape?.index)return .94;
+   const ray=new T.Ray(V3(),dir.clone().addScaledVector(axis,j*.168).normalize());
+   const a=V3(),b=V3(),c=V3(),hit=V3();
+   const idx=headShape.index.array,p=headShape.attributes.position;
+   for(let i=0;i<idx.length;i+=3){
+    a.fromBufferAttribute(p,idx[i]);
+    b.fromBufferAttribute(p,idx[i+1]);
+    c.fromBufferAttribute(p,idx[i+2]);
+    if(ray.intersectTriangle(a,b,c,false,hit))return hit.length()
+   }
+   return .94
+  }
   // Opposite pairs of leaves, each folded along its rib. The blades
   // share a buried root, so even a small crown cannot expose a cut stem.
   for(let i=0;i<22;i++){
@@ -130,12 +146,16 @@ const hedgeTips=(()=>{
     const side=axis.clone().addScaledVector(up,j*.43).cross(end).normalize();
     const norm=end.clone().cross(side).normalize();
     if(norm.dot(dir)<0)norm.negate();
-    const k=base.length/3,shade=r();
+    const k=base.length/3,shade=r(),radius=seat(dir,axis,j);
     for(const [along,across,rib] of [[0,0,0],[.47,-.278,0],[.49,0,1],[.53,.292,0],[1,0,0]]){
      const pos=dir.clone().multiplyScalar(along?collar+.042*along:.796);
      const dv=end.clone().multiplyScalar(length*along).addScaledVector(side,length*across);
      dv.addScaledVector(dir,length*(.094*rib+.112*abs(across)));
-     base.push(...pos.toArray());delta.push(...dv.toArray());
+     // Both members of the pair can carry a full four-lobed floret.
+     // Sign selects the member, integer part selects one of the five
+     // corners, fraction stores the distance to the flower head.
+     delta.push(...dv.toArray(),j*(1+base.length/3-k+.5*radius));
+     base.push(...pos.toArray());
      normal.push(...norm.clone().addScaledVector(side,.949*across).normalize().toArray());
      uv.push(along,.842*shade+.158*rib);
      // Four shoots can open on a hedge. On the much smaller hydrangea
@@ -154,7 +174,7 @@ const hedgeTips=(()=>{
   const g=new T.InstancedBufferGeometry();
   g.setAttribute('position',new T.Float32BufferAttribute(base,3));
   g.setAttribute('normal',new T.Float32BufferAttribute(normal,3));
-  g.setAttribute('blade',new T.Float32BufferAttribute(delta,3));
+  g.setAttribute('blade',new T.Float32BufferAttribute(delta,4));
   g.setAttribute('bud',new T.Int8BufferAttribute(bud,4));
   g.setAttribute('uv',new T.Float32BufferAttribute(uv,2));
   g.setIndex(idx);g.instanceCount=0;
@@ -165,17 +185,17 @@ const hedgeTips=(()=>{
   });
   const mat=makeShader(`
     uniform float uSeason,uHedgeReach;
-    attribute vec3 blade;
+    attribute vec4 blade;
     attribute vec4 origin,sizeSeed,coat,bud;
     varying vec3 vP,vN;
-    varying vec4 vC;
+    varying vec4 vC;varying vec2 floret;
     vec3 turnHedge(vec3 v,float a){
      float c=cos(a),s=sin(a);
      return vec3(c*v.x+s*v.z,v.y,c*v.z-s*v.x);
     }
     void main(){
      vec3 root=turnHedge(position,sizeSeed.w)*sizeSeed.xyz;
-     vec3 limb=turnHedge(blade,sizeSeed.w);
+     vec3 limb=turnHedge(blade.xyz,sizeSeed.w);
      vec3 n=turnHedge(normal,sizeSeed.w);
      float tip=uv.x*uv.x;
      vC=vec4(coat.rgb*(.759+.463*uv.y+.278*uv.x)+uv.x*vec3(.056,.067,.015),.673*uv.x+.327*uv.y);
@@ -187,17 +207,27 @@ const hedgeTips=(()=>{
      bool head=coat.a>1.5;
      float reach=head?min(uHedgeReach,${flowerReach}):uHedgeReach;
      float detail=1.-smoothstep((head?.72:.61)*reach,reach,d);
+     floret=vec2(3.);
      if(head){
-      // Two overlapping whorls emerge from the head. Keep the centre
-      // low and let the rims catch light against the silhouette.
-      vec3 lip=turnHedge(bud.xyz*.0005,sizeSeed.w);
-      limb=lip*(uSeason<.5?.397:uSeason<1.5?.664:.514);
-      n=normalize(root)-limb*17.;
-      vec3 petal=uSeason<.5?vec3(.579,.682,.341):uSeason<1.5?
-       mix(coat.rgb,vec3(.969,.947,.998),.183+.244*uv.y):vec3(.768,.621,.425);
-      vec3 heart=uSeason<.5?vec3(.386,.459,.219):uSeason<1.5?
-       vec3(.78,.746,.446):vec3(.426,.288,.138);
-      vC=vec4(mix(heart,petal,smoothstep(.018,.049,length(lip)))*(.859+.196*uv.y),-1.);
+      // Fold each pair over the curved flower head rather than pushing
+      // two thin diamonds out along the same radial line.
+      vec3 ray=normalize(position);
+      vec3 side=normalize(vec3(-ray.z,0.,ray.x));
+      vec3 d=normalize(ray+side*(.168*sign(blade.w)));
+      vec3 across=normalize(cross(d,side));
+      vec3 tangent=cross(across,d);
+      float v=floor(abs(blade.w));
+      floret=v<1.5?vec2(-1.,-1.):v<2.5?vec2(-1.,1.):
+              v<3.5?vec2(0.):v<4.5?vec2(1.,-1.):vec2(1.);
+      float petal=abs(floret.x);
+      float open=uSeason<.5?.016:uSeason<1.5?.023:.019;
+      root=d*sizeSeed.xyz*(2.*fract(abs(blade.w)));
+      vec3 lip=tangent*floret.x+across*floret.y;
+      limb=lip*open+d*(-.00074+.009*petal);
+      n=normalize(d-lip*.224);
+      vec3 colour=uSeason<.5?vec3(.633,.732,.416):uSeason<1.5?
+       mix(coat.rgb,vec3(.969,.947,.998),.124+.233*uv.y):vec3(.768,.621,.425);
+      vC=vec4(colour*(.824+.237*uv.y),-1.);
      }else if(uSeason<.5){
       // Keep the darker, blue-green hydrangea leaves vegetative. The
       // flowering heads on those beds have their own placement and tint.
@@ -236,10 +266,18 @@ const hedgeTips=(()=>{
      gl_Position=campusClip(vP);
     }`,sharedGL+shrubPaletteGL()+`
     varying vec3 vP,vN;
-    varying vec4 vC;
+    varying vec4 vC;varying vec2 floret;
     void main(){
      vec3 n=normalize(vN);
      vec3 base=vC.w<0.?vC.rgb:shrubPalette(vC.rgb,no(vP.xz*.137),vC.w);
+     if(floret.x<1.5){
+      vec2 q=abs(floret);
+      float d=length(vec2(max(q.x,q.y)-.434,1.166*min(q.x,q.y)));
+      if(d>.454)discard;
+      float lip=smoothstep(.276,.454,d);
+      float gold=1.-smoothstep(.082,.191,length(q));
+      base=mix(base+.116*lip,vec3(.959,.813,.477),gold);
+     }
      if(uSeason>2.5){
       // Match snow on the underlying clipped hedge. Snow sits on the
       // upward leaves. Below the cap a few dark tips remain exposed.

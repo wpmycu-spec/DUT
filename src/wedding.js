@@ -241,34 +241,89 @@ async function buildWedding(B,checkpoint) {
         'outgoingLight += diffuseColor.rgb * uBounce * vec3(1.,.92,.88) * (.55 + .45 * abs(normal.z));\n'+rim+'\n#include <opaque_fragment>');
     };
   }
-  const ball=new T.SphereGeometry(1,14,10), bead=new T.SphereGeometry(1,8,6);
+  // No UVs on the hand-painted figures. Share both poles and the
+  // longitudinal seam. The distant silhouette uses the same vertices.
+  function globe(n,m) {
+    const g=new T.BufferGeometry(),v=[0,1,0];
+    for(let j=1;j<m;j++){
+      const a=j*PI/m,r=sin(a);
+      for(let i=0;i<n;i++)v.push(-cos(i*TAU/n)*r,cos(a),sin(i*TAU/n)*r);
+    }
+    const last=v.length/3;
+    v.push(0,-1,0);
+    function faces(step){
+      const ix=[];
+      for(let j=0;j<m;j+=step)for(let i=0;i<n;i+=step){
+        const k=(i+step)%n,top=(j-1)*n+1,bottom=top+n*step;
+        const a=j?top+i:0,d=j+step===m?last:bottom+k;
+        if(j)ix.push(top+k,a,d);
+        if(j+step<m)ix.push(a,bottom+i,d);
+      }
+      return ix;
+    }
+    const unit=new T.Float32BufferAttribute(v,3);
+    g.setAttribute('position',unit);g.setAttribute('normal',unit);
+    g.setIndex(faces(1));g.userData.far=faces(2);
+    return g;
+  }
+  const ball=globe(14,10),bead=globe(8,6),pin=globe(6,4),coiffure=globe(18,12);
+  const ranges=[];
+  // Parametric grids can shed alternate strips without changing their
+  // outline, end points or UV-free normals. Retain open edges on both sides.
+  function strips(n,m,closed,sx,sy){
+    const ix=[];
+    for(let j=0;j<m-1;j+=sy)for(let i=0;i<(closed?n:n-1);i+=sx){
+      const dx=closed?(i+sx)%n:Math.min(n-1,i+sx),next=Math.min(m-1,j+sy)*n;
+      ix.push(j*n+i,j*n+dx,next+i,j*n+dx,next+dx,next+i);
+    }
+    return ix;
+  }
   const cube=new T.BoxGeometry(1,1,1), tube=new T.CylinderGeometry(1,1,1,10);
   const v=new V(), mat4=new T.Matrix4(), nm=new T.Matrix3(), q=new T.Quaternion(), up=new V(0,1,0);
   const colors=new Map();
   // Bake each rigid object into one indexed draw. The moving parts keep
   // their local pivots but don't pay a draw call for each bead or petal.
   function kit(parent,build,material=porcelain) {
-    const pos=[],norm=[],rgb=[],ix=[];
+    const figures=material===porcelain||material===tulle;
+    const pos=[],norm=[],rgb=[],ix=[],far=[];
+    // Guest cameras, bags and stationary limbs share the same draw.
+    let frame;
+    function mount(p,rotation,scale,draw){
+      const turn=rotation.isQuaternion?rotation:new T.Quaternion().setFromEuler(new T.Euler(...rotation,'YXZ'));
+      frame=new T.Matrix4().compose(new V(...p),turn,new V(...scale));
+      draw();frame=null;
+    }
     function put(g,color,x=0,y=0,z=0,w=1,h=1,d=1,ax=0,ay=0,az=0) {
       if(!colors.has(color))colors.set(color,new T.Color(color));
       const co=colors.get(color),i0=pos.length/3;
       if(ax?.isQuaternion)q.copy(ax);
       else q.setFromEuler(new T.Euler(ax,ay,az,'YXZ'));
       mat4.compose(new V(x,y,z),q,new V(w,h,d));
+      if(frame)mat4.premultiply(frame);
       nm.getNormalMatrix(mat4);
       const P=g.attributes.position,N=g.attributes.normal;
       for(let i=0;i<P.count;i++){
         v.fromBufferAttribute(P,i).applyMatrix4(mat4);
         pos.push(v.x,v.y,v.z);
         v.fromBufferAttribute(N,i).applyNormalMatrix(nm);
-        norm.push(v.x,v.y,v.z);
-        rgb.push(co.r,co.g,co.b);
+        if(figures){
+          norm.push(Math.round(v.x*32767),Math.round(v.y*32767),Math.round(v.z*32767));
+          const light=65535*(g.userData.shade?.[i]??1);
+          rgb.push(Math.round(co.r*light),Math.round(co.g*light),Math.round(co.b*light));
+        }else{
+          norm.push(v.x,v.y,v.z);rgb.push(co.r,co.g,co.b);
+        }
       }
+      const start=ix.length;
       if(g.index)for(const i of g.index.array)ix.push(i+i0);
       else for(let i=0;i<P.count;i++)ix.push(i+i0);
+      if(figures){
+        if(g.userData.far)for(const i of g.userData.far)far.push(i+i0);
+        else for(let i=start;i<ix.length;i++)far.push(ix[i]);
+      }
     }
-    const oval=(...args)=>put(ball,...args);
-    const dot=(...args)=>put(bead,...args);
+    const oval=(...args)=>put(args[4]>.09?coiffure:ball,...args);
+    const dot=(...args)=>put(Math.max(args[4],args[5],args[6])<.012?pin:bead,...args);
     const box=(...args)=>put(cube,...args);
     function line(color,a,b,r){
       const vec=new V().subVectors(new V(...b),new V(...a)),l=vec.length();
@@ -278,19 +333,18 @@ async function buildWedding(B,checkpoint) {
     }
     function arc(color,r,pts,n=12,sides=6) {
       const curve=new T.CatmullRomCurve3(pts.map(p=>new V(...p)));
-      put(new T.TubeGeometry(curve,n,r,sides,false),color);
+      const g=new T.TubeGeometry(curve,n,r,sides,false);
+      g.userData.far=strips(sides+1,n+1,false,sides>=6?2:1,2).reverse();
+      put(g,color);
     }
-    function patch(color,rows,closed=false){
-      const g=new T.BufferGeometry(),verts=[],idx=[],n=rows[0].length;
-      for(let j=0;j<rows.length;j++)for(let i=0;i<n;i++){
-        verts.push(...rows[j][i]);
-        if(j>0&&(closed||i<n-1)){
-          const a=(j-1)*n+i,b=(j-1)*n+(i+1)%n;
-          idx.push(a,b,a+n,b,b+n,a+n);
-        }
-      }
+    function patch(color,rows,closed=false,stride=1,shade){
+      const g=new T.BufferGeometry(),verts=[],n=rows[0].length;
+      for(const row of rows)for(const p of row)verts.push(...p);
+      const sx=closed?n>=12&&n%2===0?2:1:n>=4?2:1;
+      if(shade)g.userData.shade=shade.flatMap(k=>new Array(n).fill(k));
+      if(figures&&(sx>1||stride>1))g.userData.far=strips(n,rows.length,closed,sx,stride);
       g.setAttribute('position',new T.Float32BufferAttribute(verts,3));
-      g.setIndex(idx);g.computeVertexNormals();put(g,color);
+      g.setIndex(strips(n,rows.length,closed,1,1));g.computeVertexNormals();put(g,color);
     }
     // Rings in ascending order, [height, half width, depth, z offset, pleat, x offset].
     function cloth(color,rings,n=24,folds=0,range=PI) {
@@ -299,12 +353,24 @@ async function buildWedding(B,checkpoint) {
         const k=1+pleat*(cos(folds*a)+.2*sin((folds+3)*a));
         return [x+sin(a)*rx*k,y+pleat*.042*cos(folds*a),z+cos(a)*rz*k];
       }));
-      patch(color,grid,range===PI);
+      patch(color,grid,range===PI);return grid;
     }
-    build({put,oval,dot,box,line,arc,patch,cloth});
+    build({put,oval,dot,box,line,arc,patch,cloth,mount});
     const g=new T.BufferGeometry();
-    for(const [name,data] of [['position',pos],['normal',norm],['color',rgb]])g.setAttribute(name,new T.Float32BufferAttribute(data,3));
-    g.setIndex(ix);g.computeBoundingSphere();
+    g.setAttribute('position',new T.Float32BufferAttribute(pos,3));
+    // Keep dark hair and the small differences in ivory fabric in linear RGB.
+    if(figures){
+      g.setAttribute('normal',new T.BufferAttribute(new Int16Array(norm),3,true));
+      g.setAttribute('color',new T.Uint16BufferAttribute(rgb,3,true));
+    }else{
+      g.setAttribute('normal',new T.Float32BufferAttribute(norm,3));
+      g.setAttribute('color',new T.Float32BufferAttribute(rgb,3));
+    }
+    if(figures&&far.length<ix.length*.84){
+      g.setIndex(ix.concat(far));g.setDrawRange(0,ix.length);
+      ranges.push({g,fine:ix.length,coarse:far.length});
+    }else g.setIndex(ix);
+    g.computeBoundingSphere();
     const obj=new T.Mesh(g,material);
     obj.receiveShadow=true;obj.castShadow=material!==tulle;parent.add(obj);
     return obj;
@@ -908,6 +974,64 @@ async function buildWedding(B,checkpoint) {
   }
   bloom.count=flowers.count=buds;detail.count=nearBuds;
   bloom.receiveShadow=flowers.receiveShadow=detail.receiveShadow=true;backdrop.add(bloom,flowers,detail);
+  // A portrait through the passenger window covers only part of the bed.
+  // Cull contiguous runs of each row, in planting order. These three
+  // opaque/alpha-tested batches receive shadows, but never cast them.
+  // Keep the original envelope for Three and do not touch GPU buffers
+  // until the visible set changes. Defer the copies until the first close-up.
+  function flowerRows(mesh,shapes=[mesh.geometry]){
+    let radius=0;
+    for(const g of shapes){
+      const p=g.attributes.position;
+      for(let i=0;i<p.count;i++)radius=Math.max(radius,v.fromBufferAttribute(p,i).length());
+    }
+    const envelope=new T.Box3(),extent=new V();
+    const rows=[],m=mesh.instanceMatrix.array.slice(),c=mesh.instanceColor.array.slice();
+    const box=new T.Box3();
+    let run;
+    for(let k=0;k<mesh.count;k++){
+      mat4.fromArray(m,k*16);v.setFromMatrixPosition(mat4);
+      if(!run||v.x<run.x-.25||run.count>=8){
+        run={x:v.x,start:k,count:0,bounds:new T.Box3(),visible:true};rows.push(run);
+      }
+      run.count++;
+      box.setFromCenterAndSize(v,extent.setScalar(2*radius*mat4.getMaxScaleOnAxis()+.012));
+      run.bounds.union(box);envelope.union(box);
+    }
+    mesh.boundingSphere=envelope.getBoundingSphere(new T.Sphere());
+    return frustum=>{
+      let changed=false;
+      for(const row of rows){
+        const visible=frustum.intersectsBox(row.bounds);
+        if(visible!==row.visible){row.visible=visible;changed=true}
+      }
+      if(!changed)return;
+      let n=0;
+      for(const {start,count,visible} of rows)if(visible){
+        const end=start+count;
+        mesh.instanceMatrix.array.set(m.subarray(16*start,16*end),16*n);
+        mesh.instanceColor.array.set(c.subarray(3*start,3*end),3*n);
+        n+=count;
+      }
+      mesh.count=n;
+      if(n)for(const attribute of [mesh.instanceMatrix,mesh.instanceColor]){
+        attribute.clearUpdateRanges();
+        attribute.addUpdateRange(0,n*attribute.itemSize);
+        attribute.needsUpdate=true;
+      }
+    };
+  }
+  const bedView=new T.Matrix4(),bedFrustum=new T.Frustum();
+  let selectCrown,selectBloom,selectDetail;
+  function frameFlowers(camera){
+    if(!camera.projectionMatrix)return;
+    backdrop.updateWorldMatrix(true,false);
+    bedView.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse).multiply(backdrop.matrixWorld);
+    bedFrustum.setFromProjectionMatrix(bedView);
+    (selectCrown??=flowerRows(bloom,[crown,farCrown]))(bedFrustum);
+    if(flowers.visible)(selectBloom??=flowerRows(flowers))(bedFrustum);
+    if(detail.visible)(selectDetail??=flowerRows(detail))(bedFrustum);
+  }
   for(let j=-5;j<=5;j++){
     const x=j*2.145;
     const h=j>=-2&&j<=4?5.619+rnd()*1.49:6.81+rnd()*1.982;
@@ -1059,18 +1183,61 @@ async function buildWedding(B,checkpoint) {
   const skin='#ffd1b0',cheek='#f69187',cream='#fff7ee',silk='#fdfcfa',rose='#df536b';
   const champagne='#d6ae73',petal='#ffab9a',navy='#22283a',dark='#151827',black='#311f27';
   const moon='#ffefc2',glint='#ffffff',A=PI/2;
-  const couple=group(cast,-3.023,.093+lift,.704);
+  // Rest the soles and the lower folds of the skirt at the crowns
+  // of the washed stones. The two figures share this moving frame.
+  const couple=group(cast,-3.023,.055+lift,.704);
   const petalSet=['#d73656','#fb765d','#ffe9c8','#fff4ee','#ca1642'];
-  function flower(d,x,y,z,r,color,petals=5) {
-    for(let j=0;j<petals;j++){
-      const a=j*TAU/petals;
-      d.dot(color,x+r*.52*sin(a),y+r*.52*cos(a),z,r*.462,r*.548,r*.482,-.14,0,-a);
+  // The outer petals roll away from the cup. Shade the roots where the
+  // sheets overlap, leaving a lighter rim along each scalloped edge.
+  function flower(d,x,y,z,r,color,petals=5,azimuth=0,tilt=A) {
+    const u=cos(azimuth),v=sin(azimuth),a=sin(tilt),b=cos(tilt);
+    function point(rad,angle,h) {
+      const dx=cos(angle)*rad,dy=sin(angle)*rad,dz=a*h-b*dy;
+      return [x+r*(u*dx+v*dz),y+r*(a*dy+b*h),z+r*(u*dz-v*dx)];
     }
-    d.dot(moon,x,y,z+.399*r,r*.456,r*.456,r*.251);
+    const phase=37*x+43*y-9*z;
+    for(let layer=0;layer<2;layer++){
+      const n=petals-layer,size=layer?.59:1;
+      for(let i=0;i<n;i++) {
+        const theta=phase+TAU*i/n+.68*layer;
+        const rows=[[.082,-.5,.74],[.67,-.148,1.29],[.842,.216,1.34],[1,.244,1.14]].map(([w,h,arc],j)=>
+          [-1,-.7,-.36,0,.36,.7,1].map(t=>{
+            const angle=theta+PI/n*t*arc+j*.124;
+            const radius=w*size*(1-.19*t*t+.087*t+.039*cos(theta*3));
+            const lift=h-.151*t*t+.093*sin(theta)+.045*sin(5*t+theta);
+            return point(radius,angle,lift*size+.208*layer);
+          }));
+        d.patch(color,rows,false,2,[.32,.69,.914,1]);
+      }
+    }
+    // A single curled ribbon closes the bud. The ends descend into the cup.
+    const core=[[],[],[]];
+    for(let i=0;i<=14;i++){
+      const a=phase+i*.707,w=.012+i*.025;
+      core[0].push(point(w*.71,a,-.265));
+      core[1].push(point(w,a,.318));
+      core[2].push(point(w*1.1,a,.5+.046*sin(2*a)-.084*Math.max(0,i-11)));
+    }
+    d.patch(color,core,false,1,[.38,.7,1]);
+    const h=petals===5?.476:.293;
+    d.dot(petals===5?moon:color,...point(0,0,h),.126*r,.126*r,.128*r);
   }
   function hair(d,girl,shade) {
     const {oval,dot,arc}=d;
     oval(shade,0,.034,-.052,.252,.244,.198);
+    // Taper the locks into the crown and tuck the tips under the nape.
+    for(let i=-5;i<=5;i++){
+      const u=i*.236;
+      const path=Array.from({length:12},(_,j)=>{
+        const p=j/11,s=sin(p*PI),a=-1.23+2.43*p+.086*cos(i*2)*s;
+        const mid=u*(1.016-(girl?.65:.298)*p)+.085*sin(6*p+i*.49)-.114*s;
+        return [-1,-.46,.09,.65,1].map(k=>{
+          const b=mid+k*(.076+.092*s),r=.976+s*(.062-.067*k*k+.008*cos(i*3));
+          return [.252*r*cos(a)*sin(b),.034+.244*r*sin(a),-.052-.198*r*cos(a)*cos(b)];
+        });
+      });
+      d.patch(shade,path,false,2);
+    }
     for(const t of half) {
       oval(shade,t*.208,.016,-.001,.051,.147,.12,.063,0,t*.15);
       oval(shade,t*.193,.127,.063,.067,.124,.104,0,.49*t,t*.365);
@@ -1082,6 +1249,7 @@ async function buildWedding(B,checkpoint) {
         oval(shade,t*.112,.174,.114,.14,.061,.076,-.14,t*.487,-.58*t);
         arc('#78503c',.005,[[0,.219,.184],[t*.107,.154,.184],[t*.188,.117,.138],[t*.231,.062,.074]]);
         arc(shade,.018,[[t*.199,.082,.114],[t*.219,-.018,.082],[t*.218,-.107,.094],[t*.237,-.141,.116]]);
+        dot(shade,t*.237,-.141,.116,.018,.018,.018);
         dot(moon,t*.244,-.1,.013,.014,.023,.014);
       }
       for(let j=-4;j<=4;j++) {
@@ -1090,7 +1258,7 @@ async function buildWedding(B,checkpoint) {
       }
       arc(champagne,.0065,[[-.191,.184,.136],[-.119,.224,.17],[0,.245,.181],[.119,.224,.17],[.19,.175,.132]]);
       for(const [x,y,z,r,col] of [[-.181,.166,.176,.043,cream],[-.14,.208,.164,.033,petal],[-.212,.124,.144,.027,'#fff1d1'],[.19,.155,.168,.026,cream]])
-        flower(d,x,y,z,r,col);
+        flower(d,x,y,z+.016,r,col,5,x*2.42);
     } else {
       oval(shade,-.041,.188,.041,.216,.094,.159,-.11,-.09,.279);
       for(let j=0;j<6;j++){
@@ -1118,8 +1286,8 @@ async function buildWedding(B,checkpoint) {
             const xx=t*(.134+i*.013);
             dot('#ea776d',xx,-.079,.178-i*.011,.0032,.009,.003,.21,t*.53,-.3);
           }
-          arc(shade,.006,[[t*.061,.047,.211],[t*.092,.063,.199],[t*.123,.057,.187]],5);
         }
+        arc(shade,.006,[[t*.061,.047,.211],[t*.092,.063,.199],[t*.123,.057,.187]],5);
         if(girl)dot(champagne,t*.247,-.084,.018,.012,.013,.013);
       }
       dot(complexion,0,-.066,.216,.014,.027,.014,-.45);
@@ -1154,21 +1322,37 @@ async function buildWedding(B,checkpoint) {
   const hBride=head(bride,true,brideHead),hGroom=head(groom,false,groomHead,'#fac7a2');
   hBride.pivot.scale.set(.873,.899,.877);
   hGroom.pivot.scale.set(.821,.855,.832);
-  // Separate translucent tulle layers leave the train visible through the veil.
+  // Both scalloped selvages are taken from the tulle itself, including
+  // its pleats. The train and the shorter shoulder layer sway as one.
   const veil=group(bride,0,1.515,-.117);
   veil.scale.set(.966,1.081,.96);
+  let train,mantle;
   kit(veil,({cloth})=>{
-    cloth('#f6faff',[[-1.31,.404,.303,-.13,.075],[-1.19,.36,.332,-.121,.108],
+    train=cloth('#f6faff',[[-1.31,.404,.303,-.13,.075],[-1.19,.36,.332,-.121,.108],
       [-.8,.301,.227,-.088,.12],[-.48,.271,.186,-.046,.064],[-.219,.276,.15,.018,.048],
       [-.039,.201,.096,.023,.069],[.02,.11,.095,.031,.043]],52,13,1.747);
-    cloth('#fff7fd',[[-.652,.34,.16,.006,.13],[-.518,.298,.17,-.021,.119],
+    mantle=cloth('#fff7fd',[[-.652,.34,.16,.006,.13],[-.518,.298,.17,-.021,.119],
       [-.302,.292,.15,.029,.084],[-.056,.215,.137,.056,.041],[.027,.092,.056,.043,.056]],36,8,1.66);
   },tulle);
-  kit(veil,({dot,arc})=>{
-    for(const t of half)arc('#f4efe1',.006,[[t*.12,.012,.08],[t*.254,-.202,.063],[t*.263,-.555,-.019],[t*.32,-.883,-.105],[t*.414,-1.294,-.107]],16,5);
-    for(let k=0;k<20;k++) {
-      const a=PI-1.552+3.104*k/19;
-      dot('#ebe2d3',sin(a)*.41,-1.294,-.13+.3*cos(a),.009,.009,.009);
+  kit(veil,({dot,arc,patch})=>{
+    for(const layer of [train,mantle]){
+      const edge=layer[0],r=layer===train?.005:.003;
+      const lace=[[],[],[]];
+      for(let i=0;i<=(edge.length-1)*4;i++){
+        const j=Math.min(i>>2,edge.length-2),t=.25*i-j;
+        const [x,y,z]=edge[j].map((v,k)=>mix(v,edge[j+1][k],t));
+        const drop=r*(.86+2.14*sin(PI*t));
+        lace[0].push([x,y+r,z]);
+        lace[1].push([x,y-.54*drop,z-.002]);
+        lace[2].push([x,y-drop,z]);
+        if(i%12===6)dot(moon,x,y-drop,z,r*1.266,r*1.439,r*1.23);
+      }
+      patch('#fff9ed',lace,false,1,[.8,1,.83]);
+      for(const i of [0,edge.length-1]){
+        const selvedge=layer.map(row=>row[i]);
+        arc('#eee4d0',r,selvedge,24,5);
+        for(const p of selvedge.slice(1,-1))dot(silk,...p,r*1.6,r*2.6,r*1.5);
+      }
     }
   });
   function dress(p,color,bridal) {
@@ -1183,12 +1367,37 @@ async function buildWedding(B,checkpoint) {
         [.591,.158,.137,-.012,.025],[.659,.116,.09,0,.001],[.768,.144,.102],[.826,.156,.105],
         [.876,.158,.099],[.895,.129,.076],[.881,.036,.041]],64,14);
       cloth(bridal?'#ecd8ba':'#aa859e',[[.04,hem+.004,hem*.979,-.047,.04],[.061,hem+.005,hem*.983,-.047,.043]],64,14);
-      cloth(bridal?champagne:'#a67a99',[[.633,.135,.109,-.007],[.674,.131,.103]],30);
+      cloth(bridal?champagne:'#a67a99',[[.628,.137,.114,-.006],[.631,.143,.119,-.006],
+        [.655,.126,.103,-.002],[.674,.124,.101],[.677,.12,.095]],40);
       for(const t of half){
         oval(color,t*.15,.871,0,.074,.064,.077,0,0,.401*t);
         arc(bridal?cream:'#c69eb2',.016,[[0,.852,.112],[t*.092,.867,.09],[t*.14,.897,.057]],8);
       }
+      if(!bridal){
+        const ribbon='#ac7895';
+        for(const t of half){
+          arc('#ebc2c7',.007,[[0,.872,-.101],[t*.083,.886,-.09],[t*.139,.901,-.077]],10);
+          for(let i=0;i<4;i++){
+            const y=.702+i*.043;
+            dot(cream,t*.027,y,-.102,.006,.006,.007);
+            arc('#f6d2cd',.0028,[[t*.027,y,-.1],[0,y+.024,-.109],[-t*.027,y+.042,-.099]],6,4);
+          }
+          const loop=[],sash=[];
+          for(let j=0;j<=12;j++){
+            const f=j/12,h=sin(PI*f);
+            loop.push([-1,-.36,0,.47,1].map(k=>[t*(.013+.087*h),.644+.024*h+.021*sin(TAU*f)+k*(.01+.019*h),
+              -.129-.026*sin(PI*f)-.018*sin(TAU*f)+.011*k*k]));
+            sash.push([-1,-.5,0,.5,1].map(k=>[t*(.016+.056*f+.019*k),.643-f*(.214-.026*t)+(j===12?.016*(1-Math.abs(k)):0),
+              -.134-.062*f-.024*h-.01*k*sin(8*f)]));
+          }
+          d.patch(ribbon,sash,false,2);
+          d.patch('#c790a4',loop,false,2);
+        }
+        flower(d,0,.648,-.16,.037,cream,6,PI);
+        flower(d,.066,.646,.099,.029,'#ffd2c5',6,.55);
+      }
       if(bridal) {
+        dot(moon,0,.857,.116,.014,.013,.013);
         for(let j=-6;j<=6;j++) {
           const f=j*.164;
           dot(cream,.117*sin(f),.908+.039*(1-cos(f)),.096*cos(f),.0092,.0092,.0092);
@@ -1213,7 +1422,7 @@ async function buildWedding(B,checkpoint) {
           arc('#d6b387',.0038,edge,7,4);
           dot('#daa365',...edge[2],.008,.011,.007);
         }
-        flower(d,-.062,.647,.082,.038,cream);
+        flower(d,-.067,.647,.101,.038,cream,5,-.46);
         for(const t of half)oval(silk,t*.085,.633,-.127,.107,.061,.039,.1,.015,.304*t);
       }
     });
@@ -1223,7 +1432,7 @@ async function buildWedding(B,checkpoint) {
   dress(gown,silk,true);
   function guestSuit(p,color,shirt){
     kit(p,d=>{
-      const {oval,cloth,dot,box,patch,line}=d;
+      const {oval,cloth,dot,box,patch,line,arc}=d;
       for(const t of half) {
         oval('#241d27',t*.085,.052,.035,.083,.052,.137,0,.1*t,0);
         oval('#463c40',t*.084,.031,.03,.087,.025,.14,0,.1*t,0);
@@ -1231,6 +1440,10 @@ async function buildWedding(B,checkpoint) {
         oval(color,t*.084,.143,0,.077,.033,.076);
       }
       oval(skin,0,1.005,.001,.081,.103,.075);
+      for(const t of half){
+        arc('#534236',.003,[[t*.095,.101,.127],[t*.126,.105,.12],[t*.143,.079,.102]],7,4);
+        for(let i=0;i<3;i++)line('#3e3535',[t*.06,.099+i*.008,.092-i*.015],[t*.121,.099+i*.008,.092-i*.015],.003);
+      }
       cloth(color,[[.473,.043,.031],[.482,.177,.116],[.541,.183,.128],[.715,.156,.12],
         [.889,.19,.129],[.943,.194,.109],[.979,.133,.092],[.986,.071,.068]],24);
       patch(shirt,[[[-.013,.65,.122],[.014,.65,.122]],[[-.08,.886,.133],[.08,.886,.133]],[[-.092,.984,.07],[.092,.984,.07]]]);
@@ -1240,9 +1453,17 @@ async function buildWedding(B,checkpoint) {
         patch(shirt,[[[t*.007,.937,.113],[t*.039,.877,.142]],[[t*.066,.995,.078],[t*.099,.906,.118]]]);
         oval(rose,.042*t,.914,.149,.049,.028,.018,0,0,.2*t);
       }
+      const seam=color==='#556d63'?'#435b53':'#b29579';
+      cloth(shirt,[[.954,.089,.085],[.988,.086,.084],[1.014,.082,.079]],18);
+      arc(seam,.0024,[[0,.496,-.119],[0,.546,-.128],[0,.718,-.12],[0,.888,-.129],[0,.935,-.111]],20,5);
+      for(const t of half){
+        arc(seam,.0027,[[0,.884,-.129],[t*.058,.9,-.12],[t*.12,.914,-.093],[t*.164,.933,-.058]],11,5);
+        arc(seam,.0025,[[t*.126,.5,-.085],[t*.119,.546,-.096],[t*.101,.719,-.091]],8,4);
+      }
       dot(rose,0,.916,.164,.027,.026,.022);
       for(let i=0;i<3;i++) dot('#ba9566',-.011,.684-.079*i,.13,.009,.009,.007);
-      box(shirt,.133,.788,.105,.064,.016,.018,0,.34,.089);
+      patch(shirt,[[[.081,.782,.113],[.14,.788,.075]],[[.1,.814,.11],[.129,.816,.084]]]);
+      arc(seam,.006,[[.08,.782,.112],[.121,.784,.095],[.143,.786,.072]],6,5);
     });
   }
   // A higher trouser break and a shaped waist leave room between the
@@ -1287,9 +1508,9 @@ async function buildWedding(B,checkpoint) {
       [.829,.157,.121],[.974,.178,.134],[1.078,.208,.129],[1.118,.201,.111],
       [1.145,.139,.099],[1.157,.082,.081]],32);
     cloth(silk,[[1.107,.087,.087],[1.152,.092,.086],[1.179,.078,.079]],24);
-    patch(silk,[[[-.002,.842,.125],[.002,.842,.125]],[[-.065,1.001,.14],[.065,1.001,.14]],
-      [[-.088,1.106,.13],[.088,1.106,.13]],[[-.083,1.13,.121],[.083,1.13,.121]],
-      [[-.074,1.154,.092],[.074,1.154,.092]]]);
+    patch(silk,[[[-.004,.843,.125],[.004,.843,.125]],[[-.05,.975,.137],[.05,.975,.137]],
+      [[-.069,1.059,.133],[.069,1.059,.133]],[[-.079,1.112,.124],[.079,1.112,.124]],
+      [[-.072,1.155,.101],[.072,1.155,.101]],[[-.065,1.168,.091],[.065,1.168,.091]]]);
     for(const t of half){
       // Roll, notch and peak of a satin lapel. Keep the outer corners
       // attached to the curved chest under oblique views.
@@ -1306,7 +1527,8 @@ async function buildWedding(B,checkpoint) {
         [[t*.013,1.094,.167],[t*.061,1.096,.166],[t*.083,1.095,.148]],
         [[t*.012,1.108,.157],[t*.076,1.129,.152],[t*.082,1.124,.142]]]);
       arc('#af4559',.003,[[t*.019,1.097,.167],[t*.049,1.105,.166],[t*.074,1.117,.156]],6,4);
-      arc(lapel,.008,[[t*.088,.752,.117],[t*.134,.748,.092],[t*.153,.753,.069]],5,5);
+      arc(lapel,.006,[[t*.075,.755,.108],[t*.088,.752,.115],[t*.131,.748,.092],
+        [t*.149,.751,.069],[t*.146,.753,.056]],9,6);
     }
     dot('#972f41',0,1.093,.169,.022,.023,.017);
     for(const [y,z] of [[.812,.125],[.732,.136]]){
@@ -1318,29 +1540,147 @@ async function buildWedding(B,checkpoint) {
     arc(lapel,.007,[[.094,.951,.121],[.134,.952,.099],[.163,.956,.069]],5,5);
     oval('#526347',.147,1.029,.108,.016,.037,.012,0,.44,-.53);
     oval('#75906b',.117,1.011,.128,.011,.024,.009,0,.32,.5);
-    flower(d,.131,1.034,.131,.03,rose,7);
-    flower(d,.141,1.039,.145,.014,'#fb8c88',5);
+    flower(d,.13,1.034,.142,.03,rose,7,.34);
+    flower(d,.15,1.046,.149,.014,'#fb8c88',5);
   });
+  // Roll the palm into four fingers with shared webs and a thumb opening.
+  // Local coordinates are millimetres. At street scale we skip intermediate
+  // rings, preserving all five points of contact without extra meshes.
+  function portraitHand(d,role){
+    const flower=role==='flowers',jacket=role==='jacket',front=role==='bride',back=role==='groom';
+    const base=flower?-41:-6,dir=flower||front||role==='left'?1:-1,side=back?-1:1;
+    const color=back||jacket?'#fac6a1':skin;
+    const relief=flower?13:jacket?-4:3;
+    const pos=[],shade=[],fine=[],far=[];
+    function vertex(x,y,z,k){
+      pos.push(dir*(base+x)*.001,y*.001,side*z*.001);
+      shade.push(k);
+      return shade.length-1;
+    }
+    const connect=(a,b,ix,opening=false)=>{
+      for(let i=0;i<a.length;i++){
+        if(opening&&(i>=23||i<2))continue;
+        const j=(i+1)%a.length;
+        ix.push(a[i],a[j],b[i],a[j],b[j],b[i]);
+      }
+    };
+    function close(last,id,ix){
+      for(let i=0;i<last.length;i++)ix.push(last[i],last[(i+1)%last.length],id);
+    }
+    const wrist=vertex(-37,-2,0,.75);
+    let palm,baseRing,thumb;
+    for(const [x,y,z,w,h,f] of [
+      [-34,-2,0,17,12,0],[-24,-1,2,27,21,.03],[-9,0,6,32,23,.17],
+      [10,0,12,35,18,.4],[17,0,18,36,14,.69],[23,0,22,35,10,1]
+    ]){
+      const ring=[];
+      for(let j=0;j<26;j++){
+        const i=j<13?j:25-j,a=TAU*(j+.5)/26,web=i%3===0;
+        const yy=y+mix(w*cos(a),35.2-i*17.6/3,f);
+        const spread=f*f,ridge=(web?.41:.96)*(j<13?1:-1);
+        const zz=z+f*relief+h*mix(sin(a),ridge,spread);
+        ring.push(vertex(x-.0016*yy*yy,yy,zz,.956-.084*web*spread-.093*(j>=13)));
+      }
+      if(palm){
+        const open=x===10;
+        if(open)thumb=[23,24,25,0,1,2].map(i=>palm[i]).concat([2,1,0,25,24,23].map(i=>ring[i]));
+        connect(palm,ring,fine,open);
+        if(x!==-24&&x!==17){connect(baseRing,ring,far,open);baseRing=ring}
+      }else{
+        for(const ix of [fine,far])close(ring.slice().reverse(),wrist,ix);
+        baseRing=ring;
+      }
+      palm=ring;
+    }
+    for(let f=0;f<4;f++){
+      const j=f*3,len=[.931,1,.966,.816][f],mid=26.4-f*17.6;
+      let row=palm.slice(j,j+4).concat(palm.slice(22-j,26-j)),simple=row;
+      const band=[];
+      for(const [x,z,w,bend,keep] of [
+        [29,24,1,.194],[35,25,.974,.116,1],[42,26,1,0],
+        [51,24,.952,-.32,1],[59,19,.939,-.587],[66,13,.825,-.86,1],[69,9,.518,-.947]
+      ]){
+        const ring=[],gold=[];
+        const cx=23+(x-23)*len-.0016*mid*mid,cy=mid-(x-23)*.071;
+        for(let k=0;k<8;k++){
+          const a=TAU*(k+.5)/8,h=8.98*cos(a)*w,r=10*sin(a)*w;
+          const point=s=>[cx-s*r*sin(bend),cy+s*h,z+relief+s*r*cos(bend)];
+          ring.push(vertex(...point(1),.963+.033*sin(a)-.084*Math.abs(cos(a))));
+          if(f===2&&(front||back)&&x<=35){
+            const [u,v,t]=point(1.122);
+            gold.push([dir*(base+u)*.001,v*.001,side*t*.001]);
+          }
+        }
+        if(gold.length)band.push(gold);
+        connect(row,ring,fine);row=ring;
+        if(keep){connect(simple,ring,far);simple=ring}
+      }
+      const tip=vertex(23+48*len-.0016*mid*mid,mid-3,6+relief,.88);
+      close(row,tip,fine);close(simple,tip,far);
+      if(band.length){
+        d.patch(champagne,band,true);
+        if(front){
+          d.dot(champagne,.025,-.009,.038,.006,.006,.004);
+          d.dot(silk,.025,-.009,.041,.004,.004,.003);
+        }
+      }
+    }
+    // Turn from the saddle of the thumb across the index finger.
+    let simple=thumb;
+    for(const [x,y,z,r,bend,keep] of [
+      [1,31,7,14,.27],[6,36,10,14,.72,1],[13,39,11,13,1.09],
+      [22,41,11,12,1.48,1],[30,41,9,11,1.71],[36,39,6,8,1.95,1],[39,38,4,5,2]
+    ]){
+      const ring=[];
+      for(let k=0;k<12;k++){
+        const a=TAU*(k+.5)/12,h=r*sin(a),c=cos(a);
+        ring.push(vertex(x-h*cos(bend),y+h*sin(bend),z-r*c-(flower?.89*x:0),.945-.045*c));
+      }
+      connect(thumb,ring,fine);thumb=ring;
+      if(keep){connect(simple,ring,far);simple=ring}
+    }
+    const end=vertex(41,37,flower?-34:3,.92);
+    close(thumb,end,fine);close(simple,end,far);
+    const g=new T.BufferGeometry();
+    g.setAttribute('position',new T.Float32BufferAttribute(pos,3));
+    if(dir*side<0){fine.reverse();far.reverse()}
+    g.setIndex(fine);g.computeVertexNormals();g.userData.shade=shade;g.userData.far=far;
+    d.put(g,color);
+  }
   // Reusable upper-arm + forearm rig. Endpoints are articulated in the
   // subject's own frame, and eased to keep the wrists joined in every pose.
-  function arm(p,color,kind=0) {
-    const upper=kit(p,({cloth,oval})=>{
+  function arm(p,color,kind=0,role) {
+    function sleeve({cloth}){
       const r=kind===0?.045:.069;
-      cloth(color,[[-.02,r*.28,r*.28],[0,r,r],[.82,r*.963,r*.963],[1,r*.878,r*.878],[1.044,r*.451,r*.451]],12);
-      oval(color,0,0,0,r,.187,r);
-    });
-    const lower=kit(p,({cloth,oval})=>{
-      const r=kind===0?.039:.061;
-      cloth(color,[[-.022,r*.61,r*.61],[0,r,r],[.64,r*.866,r*.866],[.946,r*.79,r*.79],[.997,r*.79,r*.79]],12);
-      oval(color,0,0,0,r,.182,r);
-      if(kind)cloth(cream,[[.871,r*.83,r*.83],[.959,r*.82,r*.82]],12);
-      if(!kind)cloth(champagne,[[.73,r*.89,r*.89],[.784,r*.91,r*.91]],12);
-    });
-    const glove=kit(p,({oval,dot})=>{
-      oval(skin,0,0,0,.048,.058,.041);
-      dot(skin,.028,-.022,.004,.028,.034,.032);
-      if(!kind)dot(champagne,-.024,.019,.031,.01,.01,.007);
-    });
+      cloth(color,[[-.156,.001,.001],[-.116,r*.731,r*.731],[0,r,r],[.82,r*.963,r*.963],
+        [.975,r*.921,r*.921],[1.072,r*.85,r*.85],[1.142,r*.664,r*.664],
+        [1.18,r*.372,r*.372],[1.192,.001,.001]],role?16:12);
+    }
+    function cuff({cloth,dot}){
+      if(kind){
+        cloth(color,[[-.024,.053,.053],[0,.061,.061],[.5,.055,.055],[.789,.051,.051],
+          [.817,.049,.049],[.817,.039,.039]],16);
+        cloth(cream,[[.781,.046,.046],[.867,.046,.046],[.882,.043,.043],[.881,.029,.029]],16);
+        if(role)dot(champagne,0,.84,.046,.006,.022,.004);
+      }else{
+        cloth(champagne,[[.714,.034,.034],[.717,.035,.035],[.761,.035,.035],[.773,.032,.032]],16);
+        if(role)for(let i=0;i<16;i++){
+          const a=TAU*i/16;
+          dot(cream,.034*sin(a),.78,.034*cos(a),.006,.026,.006);
+        }
+      }
+      cloth(kind?'#fac6a1':skin,[[0,.039,.039],[.063,.04,.04],[.67,.034,.034],
+        [.846,.032,.032],[.963,.027,.027],[1.039,.018,.018],[1.061,.002,.002]],14);
+    }
+    if(!role)return (d,a,b,e,t,rotation)=>{
+      function place(from,to,draw){
+        const axis=new V(...to).sub(new V(...from)),length=axis.length();
+        d.mount(from,new T.Quaternion().setFromUnitVectors(up,axis.normalize()),[1,length,1],()=>draw(d));
+      }
+      place(a,b,sleeve);place(b,e,cuff);
+      d.mount(e,rotation,[.925,.918,.915],()=>portraitHand(d,t<0?'left':'right'));
+    };
+    const upper=kit(p,sleeve),lower=kit(p,cuff),glove=kit(p,d=>portraitHand(d,role));
     function align(mesh,p1,p2) {
       v.set(p2[0]-p1[0],p2[1]-p1[1],p2[2]-p1[2]);
       mesh.position.fromArray(p1);mesh.scale.y=v.length();
@@ -1348,33 +1688,76 @@ async function buildWedding(B,checkpoint) {
     }
     return (a,b,e)=>{
       align(upper,a,b);align(lower,b,e);
-      glove.position.fromArray(e);glove.quaternion.copy(lower.quaternion);
+      glove.position.fromArray(e);
+      if(role==='flowers'){
+        glove.position.copy(bouquet.position);
+        glove.quaternion.copy(bouquet.quaternion);
+      }else if(role==='jacket')glove.rotation.set(0,0,current===2?.044:.46);
+      else{
+        const front=role==='bride',dir=front?1:-1,h=current===2?.58:heartLift;
+        glove.rotation.set(0,(front?-.1:.14)-.254*h,dir*mix(-.55,.23,h));
+        glove.position.z+=(front?.005:-.011)+h*(front?.004:.042);
+      }
     };
   }
-  const bL=arm(couple,skin), bR=arm(couple,skin), gL=arm(couple,navy,1), gR=arm(couple,navy,1);
+  const bL=arm(couple,skin,0,'flowers'), bR=arm(couple,skin,0,'bride');
+  const gL=arm(couple,navy,1,'groom'), gR=arm(couple,navy,1,'jacket');
   const bouquet=kit(couple,d=>{
-    const {oval,line,arc}=d;
+    const {dot,line,arc,patch}=d;
     for(let k=0;k<18;k++) {
       const a=k*2.3999,r=.131*sqrt(k/18),x=sin(a)*r,z=cos(a)*r;
       const y=.231-.57*r+.018*rnd();
-      line('#718356',[0,-.095,.003],[x,y,z],.007);
-      if(k>10)oval('#578063',x*1.19,y-.058,z*1.18,.032,.077,.02,.72*cos(a),a,-.52*sin(a));
-      flower(d,x,y,z,.031+rnd()*.021,pick(petalSet),6);
+      line('#67805a',[.016*sin(a),.057,.016*cos(a)],[x,y-.009,z],.0042);
+      if(k>10){
+        const blade=[0,.22,.53,.83,1].map(t=>[-1,0,1].map(w=>{
+          const radius=.022+r*1.31*t+.023*sin(PI*t)-.009*(1-w*w)*sin(PI*t);
+          const side=(w*.032+.009*cos(a))*sin(PI*t+.01);
+          return [radius*sin(a)+side*cos(a),.067+(y-.072)*t+.018*sin(PI*t),radius*cos(a)-side*sin(a)];
+        }));
+        patch(k%2?'#598768':'#416f57',blade,false,2,[.32,.68,1,.94,.78]);
+        arc('#88a269',.0011,blade.map(v=>v[1]),5,4);
+      }
+      flower(d,x,y,z,.031+rnd()*.021,pick(petalSet),6,a,.16+6.95*r);
     }
     for(let k=0;k<8;k++) {
       const a=k*TAU/8,x=.141*sin(a),z=.141*cos(a);
-      line('#466644',[0,.044,.002],[x,.191,z],.0035);
-      dotPetals(d,x,.191,z);
+      line('#527054',[0,.065,.002],[x,.191,z],.0029);
+      for(const [dx,dy,dz] of [[-.008,-.008,0],[.009,.002,.005],[.002,.013,-.005]])
+        dot('#fff6d7',x+dx,.191+dy,z+dz,.008,.009,.008);
     }
-    function dotPetals(d,x,y,z){
-      for(const [a,b,c] of [[-.008,-.008,0],[.009,.002,.005],[.002,.013,-.005]])
-        d.dot('#fff6d7',x+a,y+b,z+c,.009,.009,.009);
+    // Silk binding, a gathered bow and two independently twisted fishtails.
+    d.cloth('#f1d4af',[[-.064,.026,.026],[-.06,.03,.03],[.063,.032,.032],[.076,.029,.029]],16);
+    for(let i=0;i<7;i++){
+      const a=TAU*i/7;
+      line('#627353',[.017*sin(a),-.084+.005*cos(a*3),.017*cos(a)],[.015*sin(a),-.055,.015*cos(a)],.0065);
     }
-    line('#e7d4aa',[0,-.063,0],[0,.073,0],.042);
+    for(const y of [-.06,.064])d.cloth(champagne,[[y,.032,.032],[y+.004,.032,.032]],16);
+    d.cloth(rose,[[.042,.035,.035],[.055,.039,.049],[.079,.045,.059]],20);
+    dot(rose,0,.065,.058,.025,.018,.032);
     for(const t of half){
-      oval(rose,t*.053,.065,.035,.058,.025,.02,0,0,.396*t);
-      arc('#e36a78',.012,[[0,.063,.056],[t*.064,-.039,.063],[t*.067,-.141,.038],[t*.106,-.203,.073]]);
+      const loop=[],tail=[],hem=[];
+      for(let k=0;k<=16;k++){
+        const p=k/16,a=PI*p,l=sin(a);
+        loop.push([-1,-.46,0,.56,1].map(w=>[
+          t*(.011+.087*l+.009*w*sin(2*a)+.007*cos(2.92*w)*l),
+          .068+.016*l+.017*sin(2*a)+w*(.009+.016*l),
+          .08+.019*sin(2*a)+.012*l+.008*w*w+.003*cos(w*5+p*4)]));
+        const twist=.12*t+.595*sin(p*6+t*.83);
+        const dx=.016*cos(twist),dz=.016*sin(twist);
+        const rx=t*(.004+.106*p+.016*sin(6.1*p)),rz=.081+.021*sin(p*7+t*.83);
+        tail.push([-1,-.82,0,.82,1].map(w=>[
+          rx+w*dx,.063-p*(.252+.018*t)+(k===16?.015*(1-Math.abs(w)):0)+.003*w,
+          rz+w*dz-.002*w*w]));
+        hem.push(tail[k][4]);
+      }
+      patch('#e55f75',tail,false,2);
+      arc('#f7b7a6',.0012,hem,16,4);
+      patch('#e05270',loop,false,2);
+      arc('#ffc0ab',.0011,loop.map(v=>v[4]),16,4);
     }
+    dot('#b52d50',0,.067,.095,.021,.018,.017);
+    dot(champagne,0,.066,.108,.012,.012,.009);
+    dot(silk,0,.067,.113,.008,.008,.006);
   });
   function heart(parent,color,size){
     const d=new T.Shape();
@@ -1401,39 +1784,113 @@ async function buildWedding(B,checkpoint) {
     const coat=photographer?'#556d63':girl?'#d4a8bb':'#bfa283';
     const h=head(p,girl,girl?1.187:1.257,photographer?'#e8b28d':'#ffcaab',girl?'#72462f':'#392d2b',false);
     if(girl)dress(p,coat,false);else guestSuit(p,coat,'#fcf2da');
-    const l=arm(p,girl?skin:coat,girl?0:1),r=arm(p,girl?skin:coat,girl?0:1);
-    if(photographer) {
-      kit(p,d=>{
-        const {box,oval,line,arc}=d;
-        // A compact camera with interference-tinted lens rings and neck strap.
-        box('#171d28',0,1.225,.309,.303,.195,.129);
-        box('#414551',0,1.318,.32,.286,.041,.151);
-        box('#1b2331',-.046,1.355,.326,.127,.059,.096);
-        box('#f5f5ec',-.043,1.362,.381,.087,.04,.021);
-        box('#343943',.13,1.22,.319,.078,.189,.181);
-        for (const [z1,z2,rad,col] of [[.363,.421,.091,'#1b2029'],[.421,.49,.079,'#373e48'],[.49,.536,.083,'#181b24'],
-          [.536,.546,.081,'#b07c40'],[.546,.562,.077,'#19212e'],[.562,.567,.061,'#243f5c']])
-          line(col,[-.031,1.219,z1],[-.031,1.219,z2],rad);
-        oval('#74a5b9',-.053,1.242,.568,.022,.012,.004);
-        arc('#3e3128',.018,[[-.137,1.241,.315],[-.193,.883,.148],[.048,.749,.132],[.18,.958,.14],[.136,1.27,.31]]);
-        box('#815432',-.171,.536,-.107,.199,.161,.111,.01,-.4,.13);
-        box('#9d744f',-.171,.571,-.148,.217,.099,.05,.01,-.4,.13);
-        arc('#845b3e',.025,[[-.178,.539,-.147],[.152,.973,-.081],[.16,.939,.08],[-.175,.539,.087]]);
-      });
-      l([-.174,.904,0],[-.204,.983,.246],[-.119,1.178,.406]);
-      r([.174,.904,0],[.233,1.009,.187],[.173,1.221,.306]);
-    } else if (girl){
-      kit(p,({box,dot})=>{
-        box('#7d535c',-.085,1.076,.348,.117,.205,.026,-.082,0,.075);
-        box('#deb69a',-.085,1.076,.355,.11,.198,.023,-.082,0,.075);
-        for(const x of [-.115,-.084])dot('#483e40',x,1.148,.37,.012,.012,.009);
-      });
-      l([-.167,.883,0],[-.214,.772,.182],[-.148,1.021,.308]);
-      r([.167,.883,0],[.154,.767,.188],[-.027,1.017,.308]);
-    } else {
-      l([-.18,.91,0],[-.256,.736,.098],[-.034,.856,.319]);
-      r([.18,.91,0],[.225,.748,.113],[.051,.883,.319]);
-    }
+    const place=arm(p,girl?skin:coat,girl?0:1);
+    kit(p,d=>{
+      const {line,arc,box,dot,patch,mount}=d;
+      // Radiused corners, rolled edges, and flat front and rear faces.
+      function pad(c,x,y,z,w,h,depth,r,b){
+        const ring=(dz,inset,k=1)=>{
+          const row=[];
+          for(let j=0;j<4;j++)for(let i=0;i<=3;i++){
+            const a=(j+i/3)*PI/2;
+            row.push([x+k*((j===0||j===3?1:-1)*(w*.5-r)+(r-inset)*cos(a)),
+              y+k*((j<2?1:-1)*(h*.5-r)+(r-inset)*sin(a)),z+dz]);
+          }
+          return row;
+        };
+        const t=depth*.5;
+        patch(c,[ring(-t,b,0),ring(-t,b),ring(b-t,0),ring(t-b,0),ring(t,b),ring(t,b,0)],
+          true,1,[.89,.91,.82,.89,1,.96]);
+      }
+      // A folded strap with a dark edge and a continuous highlight.
+      function strap(c,points,width,axis){
+        const curve=new T.CatmullRomCurve3(points.map(a=>new V(...a)));
+        patch(c,curve.getSpacedPoints(32).map((o,i)=>{
+          const t=curve.getTangentAt(i/32),n=new V().crossVectors(t,axis).normalize(),w=new V().crossVectors(n,t);
+          return [[1,0],[.87,1],[-.87,1],[-1,0],[-.87,-1],[.87,-1]].map(([a,b])=>
+            o.clone().addScaledVector(w,width*a).addScaledVector(n,.0034*b).toArray());
+        }),true,2);
+      }
+      if(photographer){
+        const chrome='#939997',rubber='#242833',leather='#865035',trim='#552e26';
+        mount([0,1.225,.312],[0,0,0],[1,1,1],()=>{
+          pad('#1b222b',0,0,0,.304,.193,.133,.025,.009);
+          pad('#4f5660',0,.082,0,.301,.042,.134,.017,.004);
+          pad(rubber,.124,-.006,.03,.082,.18,.142,.029,.012);
+          pad('#222937',-.041,.119,.011,.112,.054,.097,.014,.005);
+          pad('#d9cbae',-.041,.119,.061,.086,.036,.009,.007,.002);
+          for(let i=-1;i<=1;i++)box('#fffbef',-.041,.119+.009*i,.066,.071,.006,.002);
+          for(const x of [-.111,.095]){
+            line(rubber,[x,.102,0],[x,.119,0],.027);
+            line(chrome,[x,.118,0],[x,.123,0],.021);
+          }
+          line('#181c24',[.129,.084,.067],[.129,.098,.067],.018);
+          line(champagne,[.129,.098,.067],[.129,.102,.067],.013);
+          pad(rubber,-.014,-.009,-.067,.193,.132,.012,.012,.003);
+          pad('#43617a',-.014,-.009,-.073,.182,.119,.005,.009,.001);
+          for(let i=-1;i<=1;i++)dot(i===1?'#ce624d':chrome,.113,i*.033,-.068,.009,.009,.004);
+          // The leading lip, iris and double reflection share the lens axis.
+          for(const [c,rings] of [
+            [rubber,[[.066,.088],[.077,.094],[.093,.094],[.098,.081],[.207,.078]]],
+            [chrome,[[.099,.081],[.103,.083],[.108,.083]]],
+            ['#393f4b',[[.114,.081],[.118,.084],[.157,.084],[.161,.081]]],
+            [champagne,[[.188,.078],[.19,.08],[.196,.08],[.197,.078]]],
+            ['#171f2d',[[.199,.078],[.207,.082],[.222,.082],[.226,.079],[.226,.067],[.222,.063],[.207,.057]]],
+            ['#304a68',[[.208,.06],[.212,.052],[.214,.023],[.214,0]]]
+          ])patch(c,rings.map(([z,r])=>Array.from({length:24},(_,i)=>{
+            const a=TAU*i/24;return [-.031+r*cos(a),-.005+r*sin(a),z];
+          })),true);
+          dot('#182535',-.031,-.005,.214,.033,.033,.003);
+          dot('#8bbdc9',-.056,.018,.217,.021,.011,.003,0,0,-.32);
+          dot('#638eaa',-.007,-.036,.217,.009,.005,.002);
+          dot('#cf5552',.072,.047,.068,.007,.007,.003);
+        });
+        strap('#402d28',[[-.146,1.25,.308],[-.134,1.184,.303],[-.095,.966,.195],[.008,.8,.165],
+          [.13,.927,.181],[.133,1.162,.265],[.139,1.268,.312]],.011,new V(1,.3,.29));
+        strap(leather,[[-.117,.626,-.222],[.019,.816,-.15],[.14,.976,-.086],[.152,.993,.027],
+          [.152,.931,.099],[.033,.748,.143],[-.156,.601,.091],[-.267,.585,-.091]],.018,new V(1,-.93,.067));
+        mount([-.181,.538,-.149],[.035,.447,.114],[1,1,1],()=>{
+          pad(trim,0,.005,0,.224,.157,.105,.032,.014);
+          pad(leather,0,-.012,-.025,.222,.152,.094,.032,.014);
+          pad(trim,0,.033,-.065,.23,.117,.037,.029,.01);
+          pad('#ae7148',0,.037,-.074,.229,.114,.029,.025,.009);
+          arc('#edbc82',.0015,[[-.104,.056,-.089],[-.103,.001,-.089],[-.089,-.011,-.089],
+            [0,-.012,-.089],[.089,-.011,-.089],[.103,.001,-.089],[.104,.056,-.089]],24,4);
+          pad(trim,0,.036,.001,.105,.14,.044,.019,.006);
+          for(const t of half){
+            const x=.068*t;
+            pad(trim,x,-.011,-.084,.033,.098,.022,.013,.005);
+            pad(leather,x,-.008,-.094,.025,.086,.011,.011,.003);
+            pad(champagne,x,-.016,-.099,.033,.025,.008,.006,.002);
+            pad(trim,x,-.016,-.104,.024,.011,.005,.004,.001);
+            dot(champagne,x,-.037,-.1,.005,.005,.003);
+          }
+        });
+        place(d,[-.174,.904,0],[-.204,.967,.234],[-.107,1.147,.445],-1,[-.06,-.19,-.211]);
+        place(d,[.174,.904,0],[.233,1.009,.187],[.171,1.236,.395],1,[.01,.121,-.186]);
+      }else if(girl){
+        mount([-.085,1.076,.348],[-.082,0,.075],[1,1,1],()=>{
+          pad('#985965',0,0,0,.117,.205,.024,.02,.005);
+          pad('#f1c4aa',0,0,.007,.113,.202,.014,.018,.004);
+          pad('#263049',0,0,-.011,.109,.197,.007,.016,.002);
+          pad('#607f96',0,.012,-.015,.103,.149,.003,.011,.001);
+          dot(cream,0,-.077,-.016,.009,.009,.002);
+          box(champagne,.058,.021,0,.004,.033,.008);
+          pad('#ac776c',-.022,.069,.017,.062,.046,.013,.015,.003);
+          for(const x of [-.036,-.009]){
+            line(champagne,[x,.071,.022],[x,.071,.026],.013);
+            dot('#21243a',x,.071,.026,.011,.011,.003);
+            dot('#9fc7e0',x-.003,.074,.029,.003,.002,.001);
+          }
+          dot(cream,.021,.074,.015,.006,.006,.002);
+        });
+        place(d,[-.167,.883,0],[-.214,.772,.182],[-.151,1.026,.356],-1,[-.11,-.187,.19]);
+        place(d,[.167,.883,0],[.154,.767,.188],[-.016,1.017,.358],1,[-.12,.15,-.23]);
+      }else{
+        place(d,[-.18,.91,0],[-.256,.736,.098],[-.031,.856,.319],-1,[.135,.22,1.11]);
+        place(d,[.18,.91,0],[.225,.748,.113],[.038,.874,.309],1,[.1,-.09,-1.08]);
+      }
+    });
     p.scale.setScalar(photographer?.984:girl?.966:.95);
     changes.push((t,posing)=>{
       const nod=photographer||posing?0:smooth((sin(t*.937+x)-.65)/.35);
@@ -1459,13 +1916,26 @@ async function buildWedding(B,checkpoint) {
   shadeMap.needsUpdate=true;shadeMap.magFilter=T.LinearFilter;
   const shadeMat=new T.MeshBasicMaterial({color:0x362735,map:shadeMap,transparent:true,opacity:.82,depthWrite:false});
   const shadow=new T.InstancedMesh(new T.PlaneGeometry(1,1).rotateX(-A),shadeMat,6);
-  const shadows=[[-3.353,.126+lift,.691,1.142,.941],[-2.712,.123+lift,.732,.781,.554],[-3.047,.119+lift,.54,1.822,.921],
+  const shadows=[[-3.353,.092+lift,.691,1.142,.941],[-2.712,.091+lift,.732,.781,.554],[-3.047,.087+lift,.54,1.822,.921],
     [.423,.039,5.622,.801,.588],[-6.338,.228,4.371,.844,.716],[2.285,.228,4.353,.804,.71]];
   shadows.forEach(([x,y,z,w,d],i)=>{
     scratch.position.set(x,y,z); scratch.rotation.set(0,0,0);scratch.scale.set(w,1,d);scratch.updateMatrix();shadow.setMatrixAt(i,scratch.matrix);
   });
   cast.add(shadow);
-  const petals=new T.InstancedMesh(new T.SphereGeometry(1,6,4),new T.MeshLambertMaterial(),44);
+  // One curled, cleft petal, instanced along the original paths.
+  const driftPetal=new T.BufferGeometry(),petalVertices=[];
+  for(const [height,r] of [[-1,.083],[-.565,.479],[.164,.902],[.715,1],[.98,.483]]){
+    for(const u of [-1,-.53,0,.53,1]){
+      const x=r*u;
+      const curl=.62*x*x+.15*height*height+.236*u*height;
+      const cleft=height>.9?.17*(1-Math.abs(u))**2:0;
+      petalVertices.push(x+.1*height,curl,height-cleft-.12*x*x);
+    }
+  }
+  driftPetal.setAttribute('position',new T.Float32BufferAttribute(petalVertices,3));
+  driftPetal.setIndex(strips(5,5,false,1,1));
+  driftPetal.computeVertexNormals();
+  const petals=new T.InstancedMesh(driftPetal,new T.MeshLambertMaterial({side:T.DoubleSide}),44);
   const falling=Array.from({length:44},(_,i)=>{
     petals.setColorAt(i,pc.set(pick(['#f89190','#f9c9b1','#ffd7d8','#fdede7','#f8d1cd'])));
     return [rnd()*6-6,rnd()*5,rnd()*1.817+.072,rnd()*TAU,rnd()*.01+.0118];
@@ -1487,6 +1957,11 @@ async function buildWedding(B,checkpoint) {
     const along=(distance*distance+upper*upper-forearm*forearm)/(2*distance);
     joint.multiplyScalar(sqrt(Math.max(0,upper*upper-along*along))).addScaledVector(axis,along).add(v);
     draw(from,joint.toArray(elbow),to);
+  }
+  const handle=new V(),gripPoint=[];
+  function holdFlowers(shoulder,pole){
+    handle.set(-.051,0,-.003).applyQuaternion(bouquet.quaternion).add(bouquet.position);
+    reach(bL,shoulder,handle.toArray(gripPoint),pole,.22,.217);
   }
   function poseAt(t){
     const tilt=sin(t*1.163), sway=sin(t*2.022), pulse=.5+.5*sin(t*2.328);
@@ -1512,10 +1987,10 @@ async function buildWedding(B,checkpoint) {
     if(side){
       reach(bR,b1,[-.031,.875,.162],[-.121,.711,.034],.218,.217);
       reach(gL,g0,[.034,.879,.169],[.133,.71,.042],.238,.231);
-      reach(bL,b0,[-.085,.879,.258],[-.457,.618,.312],.22,.217);
       reach(gR,g1,[.084,.891,.258],[.455,.63,.337],.238,.231);
       bouquet.position.set(-.012,.891+.006*sway,.203);
       bouquet.rotation.set(.236,.047*tilt,-.075+.034*sway);
+      holdFlowers(b0,[-.457,.618,.312]);
     }else{
       // Both wrists travel along the same eased arc. Pin the two palms
       // to the lower lobes, including the very first frame of the lift.
@@ -1526,8 +2001,8 @@ async function buildWedding(B,checkpoint) {
       reach(bR,b1,[mix(-.029,-.098,h),wrist,depth],[-.136,.629,.011],.218,.217);
       reach(gL,g0,[mix(.03,.096,h),wrist+.002,depth+.008],[.139,.649,-.001],.238,.231);
       const bx=mix(-.474,-.513,h),by=mix(.904,.766,h)+.009*sway;
-      reach(bL,b0,[bx,by,.297],[-.684,.669,.091],.22,.217);
       bouquet.position.set(bx,by,.304);bouquet.rotation.set(.32,.058*tilt,.332+.096*sway);
+      holdFlowers(b0,[-.684,.669,.091]);
       reach(gR,g1,[groom.position.x+.146,.742+.005*tilt,.135],[groom.position.x+.293,.737,.008],.238,.231);
     }
     spark1.position.set(side?.047:-.035,1.751+.033*tilt,.052);
@@ -1547,6 +2022,8 @@ async function buildWedding(B,checkpoint) {
     petals.instanceMatrix.needsUpdate=true;
   }
   poseAt(0);
+  const focus=world(-3.023,1+lift,.704);
+  let reduced=false;
   B.tick((t,dt,ctx)=>{
     const d2=Math.min((ctx.x-X)**2+(ctx.z-Z)**2,(ctx.camera.position.x-X)**2+(ctx.camera.position.z-Z)**2);
     backdrop.visible=!ctx.indoor && d2<360**2;
@@ -1564,11 +2041,25 @@ async function buildWedding(B,checkpoint) {
     // photos also document the uncovered pebble slope used for portraits.
     bloom.visible=d2<111**2&&studio!=='class'&&studio!=='stone'&&(ctx.season===2||graduation||ctx.season===1&&!studio);
     flowers.visible=bloom.visible&&d2<27**2;
-    detail.visible=bloom.visible&&d2<13.1**2;
+    // A long lens can frame both faces from across the road. Use the
+    // image scale for portrait detail, keeping a band to avoid flicker.
+    const {position:eye,fov}=ctx.camera;
+    const close=cast.visible||flowers.visible;
+    const span2=close?((eye.x-focus[0])**2+(eye.y-focus[1])**2+(eye.z-focus[2])**2)
+      *Math.tan((fov||50)*PI/360)**2:Infinity;
+    detail.visible=flowers.visible&&(d2<13.1**2||quality===2&&span2<(detail.visible?3.1:2.8)**2);
+    if(bloom.visible)frameFlowers(ctx.camera);
     bloom.geometry=d2<(quality?24:16)**2?crown:farCrown;
     pebbles.geometry=d2<(quality?23:13)**2?roundedStones:d2<(quality?31:22)**2?simpleStones:distantStones;
     softbox.value=.155+.595*(ctx.night||0);
-    if(cast.visible){elapsed=t;poseAt(t)}
+    if(cast.visible){
+      const distant=studio!=='wed'&&span2>(reduced?5.2:6)**2;
+      if(distant!==reduced){
+        reduced=distant;
+        for(const {g,fine,coarse} of ranges)g.setDrawRange(distant?fine:0,distant?coarse:fine);
+      }
+      elapsed=t;poseAt(t)
+    }
   });
   const spot=world(-4.52,0,6.58);
   const shots=[

@@ -173,7 +173,7 @@ function buildCampusBus(B){
     while(left>.00001){
       const step=min(.05,left);left-=step;
       const before=speed;travel(step);
-      cabin.motion(step,(speed-before)/step,speed*(body.yawRate||0));
+      cabin.motion(step,(speed-before)/step,speed*(body.yawRate||0),speed);
     }
     const next=finished?last:last+dir,to=dir>0?stops.length-1:0;
     const remaining=max(0,station(next)-s);
@@ -232,8 +232,8 @@ function buildCampusBus(B){
     }
     return parked[i]||null;
   }
-  const api={stops,board,sample,leave,skip,vehicle,get active(){return active},get direction(){return dir}};
-  if(typeof renderer!=='undefined'&&renderer?.software)api.cabin=cabin.root;
+  const api={stops,board,sample,leave,skip,vehicle,cabin:cabin.root,
+    get active(){return active},get direction(){return dir}};
   if(B.traffic)B.traffic.service=api;
   return api;
 }
@@ -289,7 +289,8 @@ function busMarker(f,index,targets){
 }
 
 // Geometry in the seated passenger's coordinate system. Forward is -Z. All
-// fittings share four instanced meshes, glazing and two linked LED panels.
+// fittings share three instanced meshes, the driver's station, glazing
+// and two linked LED panels.
 function busInterior(B){
   const T=THREE,{PI,sin,cos}=Math;
   const root=new T.Group();root.name='凌水旧线 · 校车内舱';root.visible=false;B.add(root);
@@ -297,21 +298,43 @@ function busInterior(B){
   const {trim,door,ivory,rope,seat,metal}=colors;
   const straps=[],batches=[[],[],[],[]],rot=new T.Quaternion(),angles=new T.Euler(),up=new T.Vector3(0,1,0);
   const mat=new T.MeshLambertMaterial({emissive:0x12110f});
-  function put(id,pos,s,c,q){
-    const m=new T.Matrix4().compose(pos,q,new T.Vector3(...s));batches[id].push([m,c]);
+  // Approximate the six ceiling lights in cabin space. Shade the vertices
+  // once per passenger draw without adding lights to the outside world.
+  function ceilingLight(shader){
+    shader.uniforms.coachNight=typeof uniforms!=='undefined'&&uniforms.uNight||{value:0};
+    shader.vertexShader='uniform float coachNight; varying vec2 vCoachLight;\n'+
+      shader.vertexShader.replace('#include <project_vertex>',`
+        #include <project_vertex>
+        vCoachLight=vec2(0.);
+        if(coachNight>.001){
+          vec3 p=transformed;
+          #ifdef USE_INSTANCING
+            p=(instanceMatrix*vec4(p,1.)).xyz;
+          #endif
+          float dz=1.38*clamp(floor(p.z/1.38+.5),-1.,1.)-p.z;
+          vec3 shift=vec3(.127*sign(p.x)-p.x,2.28-p.y,dz*.54);
+          float incidence=max(0.,dot(normalize(transformedNormal),normalize(mat3(modelViewMatrix)*shift)));
+          float pool=(.13+.57*incidence)/(1.+.84*dot(shift,shift));
+          vCoachLight=vec2(pool,1.)*smoothstep(.04,.91,coachNight);
+        }`);
+    shader.fragmentShader='varying vec2 vCoachLight;\n'+
+      shader.fragmentShader.replace('#include <emissivemap_fragment>',`
+        #include <emissivemap_fragment>
+        totalEmissiveRadiance+=diffuseColor.rgb*vec3(1.,.72,.48)*vCoachLight.x;`);
+  }
+  mat.onBeforeCompile=ceilingLight;
+  function put(id,pos,s,c,q,section=0){
+    const m=new T.Matrix4().compose(pos,q,new T.Vector3(...s));batches[id].push([m,c,section]);
   }
   const box=(x,y,z,w,h,d,c,rx=0,ry=0,rz=0,round=false)=>{
-    put(round?3:0,new T.Vector3(x,y,z),[w,h,d],c,rot.setFromEuler(angles.set(rx,ry,rz,'YXZ')));
+    put(round?3:0,new T.Vector3(x,y,z),[w,h,d],c,rot.setFromEuler(angles.set(rx,ry,rz,'YXZ')),
+      round===true?0:round);
   };
   const rod=(a,b,r,c)=>{
     const p=new T.Vector3(...a),v=new T.Vector3(...b).sub(p);
     put(1,p.addScaledVector(v,.5),[r,v.length(),r],c,rot.setFromUnitVectors(up,v.normalize()));
   };
   const bulb=(x,y,z,w,h,d,c)=>put(2,new T.Vector3(x,y,z),[w,h,d],c,rot.identity());
-  const ring=(x,y,z,r,w,c,tilt=0)=>{
-    const at=i=>[x+r*cos(i*PI/13),y+r*sin(i*PI/13)*cos(tilt),z+r*sin(i*PI/13)*sin(tilt)];
-    for(let i=0;i<26;i++)rod(at(i),at(i+1),w,c);
-  };
   box(0,.364,0,1.87,.181,5.18,door);
   for(let i=-6;i<=6;i++)box(.124*i,.458,0,.116,.019,5.1,0x67747b);
   box(0,2.38,0,1.91,.174,5.24,ivory);
@@ -339,9 +362,13 @@ function busInterior(B){
     box(0,1.04,-s*2.582,1.861,.105,.1,trim);
     box(0,2.233,-s*2.565,1.846,.176,.126,ivory);
     box(.731*s,2.288,0,.391,.117,5.144,0xb5b1a8,0,0,s*.143,true);
-    for(let i=0;i<9;i++)box(.579*s,2.209,-2.175+.52*i,.12,.026,.147,door,0,0,0,true);
-    rod([s*.314,2.125,-2.398],[s*.314,2.125,2.417],.024,rope);
-    for(const z of [-2.253,-.68,1.123,2.22]){
+    for(let i=0;i<9;i++){
+      const z=-2.175+.52*i;
+      box(.579*s,2.209,z,.12,.026,.147,trim);
+      for(let j=-1;j<=1;j++)box(.579*s,2.194,z+.033*j,.087,.006,.011,metal);
+    }
+    rod([s*.314,2.125,-1.939],[s*.314,2.125,2.417],.024,rope);
+    for(const z of [-1.891,-.68,1.123,2.22]){
       rod([s*.314,2.291,z],[s*.314,2.116,z],.023,trim);
       bulb(s*.314,2.125,z,.038,.036,.036,metal);
     }
@@ -353,7 +380,7 @@ function busInterior(B){
       straps.push({start,end:batches[1].length,x:s*.314,y:2.1,z});
     }
     for(const z of [-1.382,0,1.366]){
-      box(s*.127,2.273,z,.101,.045,.924,0xffefd0,0,0,0,true);
+      box(s*.127,2.273,z,.101,.045,.924,0xffefd0,0,0,0,6);
       box(s*.194,2.274,z,.025,.035,.967,metal);
     }
   }
@@ -364,8 +391,12 @@ function busInterior(B){
   box(.874,1.492,.471,.052,.139,.037,door,0,0,0,true);
   box(.84,1.49,.449,.021,.082,.059,metal,0,0,0,true);
   box(.849,1.566,-.823,.079,.25,.096,0x5d3835,0,0,0,true);
+  box(.807,1.509,-.823,.046,.031,.081,0x302e36);
+  box(.804,1.589,-.823,.044,.014,.061,0x302e36);
   rod([.8,1.462,-.823],[.8,1.635,-.823],.019,0xe85739);
   rod([.8,1.636,-.887],[.8,1.636,-.754],.031,0xe85739);
+  rod([.8,1.636,-.766],[.8,1.636,-.753],.0317,0xad362b);
+  rod([.8,1.636,-.755],[.8,1.636,-.742],.018,metal);
   // Driver area, steering column, radio and mirrors.
   box(0,.734,2.588,1.81,.67,.086,door);
   box(0,.695,-2.519,1.81,.77,.21,door);
@@ -375,12 +406,6 @@ function busInterior(B){
   box(-.441,1.153,-2.11,.381,.123,.04,0x172530);
   for(let k=0;k<7;k++)box(-.592+k*.042,1.155,-2.082,.022,.058,.012,k<4?0x598c89:0xaf996d);
   rod([-.453,1.099,-2.221],[-.451,1.257,-1.945],.048,trim);
-  ring(-.45,1.271,-1.952,.194,.018,trim,-.68);
-  for(const a of [.105,PI-.105,-PI/2]){
-    const at=r=>[-.45+r*cos(a),1.271+r*sin(a)*cos(.68),-1.952-r*sin(a)*sin(.68)];
-    rod(at(.041),at(.191),.019,door);
-  }
-  bulb(-.45,1.271,-1.952,.094,.078,.043,door);
   for(const s of [-1,1]){
     rod([s*.773,1.132,-2.588],[s*1.062,1.368,-2.643],.018,trim);
     box(s*1.079,1.535,-2.664,.143,.307,.055,trim,.03,-s*.314,0,true);
@@ -391,15 +416,20 @@ function busInterior(B){
   function chair(x,z,driver=false){
     const cloth=driver?door:seat;
     box(x,.651,z-.137,.228,.39,.234,trim);
-    box(x,.878,z-.217,.505,.144,.478,cloth,0,0,0,true);
-    box(x,1.126,z,.504,.688,.167,cloth,.11,0,0,true);
-    box(x,1.245,z+.087,.45,.426,.051,0x344d59,.106,0,0,true);
-    box(x,1.471,z+.034,.462,.156,.184,ivory,.113,0,0,true);
+    box(x,.878,z-.217,.505,.144,.478,cloth,0,0,0,1);
+    box(x,1.111,z-.002,.504,.65,.167,cloth,.11,0,0,2);
+    box(x,1.201,z+.087,.45,.389,.066,0x415d69,.106,0,0,4);
+    box(x,1.477,z+.034,.5,.166,.203,ivory,.113,0,0,3);
+    // The pocket opens at the top and lies flush along its bottom seam.
+    if(!driver){
+      box(x,1.147,z+.122,.349,.155,.028,0x33515e,.19,0,0,5);
+      box(x,1.218,z+.148,.31,.013,.014,0x68929e,.19);
+    }
     // A recessed grab rail for the next passenger, under the headrest.
-    box(x,1.408,z+.112,.324,.096,.022,trim,.106,0,0,true);
-    rod([x-.149,1.418,z+.161],[x+.149,1.418,z+.161],.016,driver?metal:rope);
+    box(x,1.354,z+.133,.329,.065,.028,trim,.106);
+    rod([x-.146,1.36,z+.187],[x+.146,1.36,z+.187],.015,driver?metal:rope);
     for(const s of [-1,1]){
-      rod([x+s*.145,1.418,z+.161],[x+s*.145,1.418,z+.094],.014,trim);
+      rod([x+s*.144,1.36,z+.19],[x+s*.144,1.36,z+.121],.017,trim);
       rod([x+s*.243,.871,z+.029],[x+s*.243,1.046,z-.025],.029,trim);
       box(x+s*.244,1.061,z-.152,.052,.041,.292,door,0,0,0,true);
     }
@@ -412,8 +442,9 @@ function busInterior(B){
   box(.577,1.235,-1.436,.228,.271,.143,0x315865,-.087,0,0,true);
   box(.581,1.262,-1.357,.188,.157,.016,0x819898,-.087);
   box(.581,1.153,-1.363,.131,.025,.018,0x97be71,-.08);
-  box(.043,2.104,-2.483,1.176,.218,.076,trim,0,0,0,true);
-  box(.871,2.067,-.431,.066,.139,.689,trim,0,0,0,true);
+  const frontY=2.036,sideY=2.012;
+  box(.043,frontY,-2.483,1.176,.236,.076,trim,0,0,0,true);
+  box(.871,sideY,-.49,.066,.143,.689,trim,0,0,0,true);
   // Only the outside band curves. Omit the redundant central grid and
   // use the same radial normal on both sides of each bevel seam.
   const rounded=new T.BoxGeometry(1,1,1,3,3,3);
@@ -427,10 +458,173 @@ function busInterior(B){
     p.multiplyScalar(.146).add(mid);
     pos.setXYZ(i,p.x,p.y,p.z);
   }
-  const geometries=[new T.BoxGeometry(),new T.CylinderGeometry(1,1,1,10),new T.SphereGeometry(1,14,10),rounded];
+  // The driver's station, handwheel and rail collars are one indexed
+  // surface. Positive weights turn with the steering column, negative
+  // weights look into the bend. Sleeves blend to a fixed elbow.
+  const wheelCentre=new T.Vector3(-.45,1.271,-1.952);
+  const driverLook=new T.Vector4(1,0,1,0);
+  function driverStation(){
+    const verts=[],normals=[],paint=[],idx=[],weights=[];
+    function add(g,c,weight=0){
+      const base=verts.length/3,{position:p,normal:n}=g.attributes,key=new T.Color(c);
+      for(let i=0;i<p.count;i++){
+        verts.push(p.getX(i),p.getY(i),p.getZ(i));
+        normals.push(n.getX(i),n.getY(i),n.getZ(i));
+        paint.push(key.r,key.g,key.b);
+        weights.push(weight===2?Math.min(1,Math.max(0,(-p.getZ(i)-1.715)/.19)):weight);
+      }
+      for(const j of g.index.array)idx.push(base+j);
+      g.dispose();
+    }
+    const oval=(x,y,z,w,h,d,c,f=0,n=9,r=5)=>
+      add(new T.SphereGeometry(1,n,r).scale(w,h,d).translate(x,y,z),c,f);
+    function line(a,b,r,s,c,f=0,n=8,caps=false){
+      const mid=new T.Vector3(...a),v=new T.Vector3(...b).sub(mid);
+      mid.addScaledVector(v,.5);
+      const g=new T.CylinderGeometry(s,r,v.length(),n,1,!caps);
+      g.applyQuaternion(rot.setFromUnitVectors(up,v.normalize()));
+      add(g.translate(mid.x,mid.y,mid.z),c,f);
+    }
+    const tilt=.68,at=(x,y,z=0)=>[wheelCentre.x+x,wheelCentre.y+y*cos(tilt)+z*sin(tilt),
+      wheelCentre.z-y*sin(tilt)+z*cos(tilt)];
+    add(new T.TorusGeometry(.194,.017,7,32).rotateX(-tilt)
+      .translate(wheelCentre.x,wheelCentre.y,wheelCentre.z),trim,1);
+    for(const a of [.105,PI-.105,-PI/2]){
+      const point=r=>at(r*cos(a),r*sin(a));
+      line(point(.047),point(.193),.025,.016,door,1);
+    }
+    oval(...at(0,0),.086,.067,.059,door,1,12,7);
+    oval(...at(0,0,.052),.036,.02,.022,metal,1);
+    const ink=0x162634,uniform=0x366688,sleeve=0x325978,edge=0x90aeca;
+    const skin=0xd8996e,shadow=0xaa6146,hair=0x2d2929;
+    // Keep the waist inside the seat and the shoulders clear of its
+    // headrest. The driving position is visible from the right rear.
+    oval(-.461,1.207,-1.566,.198,.302,.151,uniform,0,15,9);
+    oval(-.46,1.423,-1.55,.228,.104,.137,uniform,0,13,7);
+    line([-.459,1.459,-1.554],[-.46,1.628,-1.591],.073,.065,skin,0,12);
+    line([-.46,1.468,-1.55],[-.46,1.521,-1.561],.116,.087,ink,0,14);
+    line([-.46,1.497,-1.558],[-.46,1.527,-1.566],.108,.094,edge,0,14);
+    oval(-.46,1.663,-1.587,.113,.138,.122,skin,-1,20,13);
+    oval(-.46,1.695,-1.559,.119,.126,.114,hair,-1,18,11);
+    oval(-.46,1.679,-1.689,.017,.028,.03,skin,-1,8);
+    // A short peaked cap with a woven band, crown button and piping.
+    oval(-.46,1.788,-1.585,.137,.078,.144,ink,-1,18,9);
+    oval(-.46,1.761,-1.693,.139,.016,.117,ink,-1,16,6);
+    line([-.46,1.747,-1.583],[-.46,1.777,-1.583],.138,.15,ink,-1,24,true);
+    line([-.46,1.767,-1.583],[-.46,1.773,-1.583],.148,.15,0x9ca8aa,-1,24);
+    oval(-.46,1.864,-1.585,.016,.008,.016,sleeve,-1,8);
+    for(const k of [-1,1]){
+      const x=-.46+k*.109;
+      oval(x,1.658,-1.578,.019,.032,.021,skin,-1,10,7);
+      oval(x+.015*k,1.658,-1.58,.005,.017,.012,shadow,-1,7);
+      line([x+k*.007,1.688,-1.571],[x-k*.018,1.682,-1.679],.0044,.0042,ink,-1,6);
+      line([x-k*.018,1.682,-1.679],[-.46+.048*k,1.681,-1.71],.0042,.0041,ink,-1,6);
+      line([-.46+.073*k,1.504,-1.552],[-.46+.213*k,1.475,-1.578],.026,.019,ink);
+      line([-.46+.17*k,1.488,-1.575],[-.46+.178*k,1.486,-1.576],.023,.023,0xe4ba66);
+      const shoulder=[-.46+k*.175,1.413,-1.569],elbow=[-.46+k*.242,1.189,-1.728];
+      const wrist=at(k*.199,.051,.095),hand=at(k*.188,.058,.019);
+      oval(...shoulder,.083,.085,.096,uniform,0,11,6);
+      line(shoulder,elbow,.081,.061,sleeve,0,11);
+      oval(...elbow,.061,.064,.062,sleeve,0,10,6);
+      line(elbow,wrist,.062,.039,sleeve,2,11);
+      line(at(k*.205,.042,.117),wrist,.045,.043,edge,1,10,true);
+      line(wrist,hand,.034,.033,skin,1,9);
+      oval(...hand,.03,.043,.037,skin,1);
+      for(let j=0;j<4;j++){
+        const y=.087-.018*j,x=k*Math.sqrt(.194**2-y*y);
+        line(at(x+.003*k,y,.026),at(x+.024*k,y,.004),.009,.0094,skin,1,6);
+        line(at(x+.024*k,y,.004),at(x+.009*k,y,-.024),.0098,.0086,skin,1,6,true);
+      }
+      oval(...at(k*.164,.057,.022),.016,.033,.014,skin,1,8);
+      line([-.46+.101*k,1.023,-1.592],[-.46+.127*k,.992,-1.927],.09,.078,ink);
+      line([-.46+.127*k,.992,-1.927],[-.46+.114*k,.568,-2.09],.081,.046,ink);
+    }
+    const belt=[[-.715,1.527,-1.437],[-.597,1.516,-1.611],[-.54,1.443,-1.702],
+      [-.335,1.216,-1.713],[-.262,.99,-1.573]];
+    for(let i=1;i<belt.length;i++)line(belt[i-1],belt[i],.023,.023,trim,0,7);
+    for(const [m,c] of batches[2])add(new T.SphereGeometry(1,8,5).applyMatrix4(m),c);
+    const g=new T.BufferGeometry();
+    g.setAttribute('position',new T.Float32BufferAttribute(verts,3));
+    g.setAttribute('normal',new T.Float32BufferAttribute(normals,3));
+    g.setAttribute('color',new T.Float32BufferAttribute(paint,3));
+    g.setAttribute('steering',new T.Float32BufferAttribute(weights,1));g.setIndex(idx);
+    const coat=new T.MeshLambertMaterial({vertexColors:true,emissive:0x090807});
+    coat.onBeforeCompile=shader=>{
+      ceilingLight(shader);
+      shader.uniforms.coachPose={value:driverLook};
+      shader.vertexShader=`
+        attribute float steering;
+        uniform vec4 coachPose;
+        vec3 coachRotate(vec3 v){
+          vec3 axis=steering<0.?vec3(0.,1.,0.):vec3(0.,.628793,.777573);
+          vec2 cs=steering<0.?coachPose.zw:coachPose.xy;
+          vec3 p=cs.x*v+cs.y*cross(axis,v)+(1.-cs.x)*dot(v,axis)*axis;
+          return mix(v,p,abs(steering));
+        }
+      `+shader.vertexShader.replace('#include <beginnormal_vertex>',
+        'vec3 objectNormal=coachRotate(normal);').replace('#include <begin_vertex>',`
+        vec3 centre=steering<0.?vec3(-.46,1.65,-1.587):vec3(-.45,1.271,-1.952);
+        vec3 transformed=centre+coachRotate(position-centre);`);
+    };
+    const driver=new T.Mesh(g,coat);
+    driver.name='校车驾驶位';root.add(driver);
+  }
+  // Authored in seat coordinates. The stitch pattern fades before two
+  // stitches fall in one pixel. All rows share the same geometry and pass.
+  rounded.setAttribute('seatPart',new T.InstancedBufferAttribute(
+    new Uint8Array(batches[3].map(entry=>entry[2])),1));
+  const upholstery=mat.clone();
+  upholstery.onBeforeCompile=shader=>{
+    ceilingLight(shader);
+    shader.vertexShader='attribute float seatPart; varying vec4 vSeat;\n'+
+      shader.vertexShader.replace('#include <begin_vertex>',`
+        #include <begin_vertex>
+        vSeat=vec4(position,seatPart);`);
+    shader.fragmentShader='varying vec4 vSeat;\n'+
+      shader.fragmentShader.replace('#include <color_fragment>',`
+        #include <color_fragment>
+        float part=floor(vSeat.w+.5);
+        vec2 uv=part==1.?vSeat.xz:vSeat.xy;
+        vec2 footprint=fwidth(uv);
+        if(part==6.){
+          float lens=1.-smoothstep(.28,.49,abs(uv.x));
+          totalEmissiveRadiance+=vec3(1.,.827,.54)*(.64+.32*lens)*vCoachLight.y;
+        }else if(part>.5){
+          bool cap=part==3.,shell=part==4.,pocket=part==5.;
+          float aa=max(.002,max(footprint.x,footprint.y));
+          vec2 q=abs(uv)-vec2(shell?.33:.314,cap?.238:.306);
+          float edge=length(max(q,0.))+min(max(q.x,q.y),0.)-(cap?.075:.06);
+          float seam=1.-smoothstep(.003,.006+aa,abs(edge));
+          float highlight=1.-smoothstep(.002,.007+aa,abs(edge+.012));
+          float spacing=q.x>q.y?uv.y*(cap||pocket?98.:290.):uv.x*235.;
+          float stitch=mix(.47,smoothstep(-.49,.34,cos(spacing)),1.-smoothstep(.004,.014,aa));
+          float value=1.-(cap?.087:.274)*smoothstep(-.08,.113,edge);
+          if(shell){
+            // Recess and rubber shadows under the handhold and the pocket.
+            value-=.31*(1.-smoothstep(0.,.165,abs(uv.y-.316)))*(1.-smoothstep(.31,.43,abs(uv.x)));
+            value+=.095*smoothstep(-.38,.29,uv.y);
+            float bolt=length(vec2(abs(uv.x)-.323,uv.y-.256));
+            value+=.48*(1.-smoothstep(.009,.011+aa,bolt));
+          }else{
+            float thread=(sin(uv.x*1270.)*sin(uv.y*(cap||pocket?420.:1100.)));
+            value+=.058*thread*(1.-smoothstep(.001,.006,aa));
+            if(!cap&&!pocket){
+              float inset=1.-smoothstep(.23,.318,abs(uv.x));
+              value+=.18*inset-.27*(1.-smoothstep(.002,.027+aa,abs(abs(uv.x)-.307)));
+              value-=.34*smoothstep(.282,.458,uv.y);
+            }
+          }
+          float facing=part==1.?abs(vSeat.y):abs(vSeat.z);
+          float relief=(1.-smoothstep(.012,.046,aa))*(cap?.66:.85)*smoothstep(.39,.475,facing);
+          value+=relief*((stitch*.72-.52)*seam+.14*highlight);
+          diffuseColor.rgb*=value;
+        }`);
+  };
+  const geometries=[new T.BoxGeometry(),new T.CylinderGeometry(1,1,1,8),null,rounded];
   let rails;
   for(let i=0;i<4;i++){
-    const mesh=new T.InstancedMesh(geometries[i],mat,batches[i].length);
+    if(i===2){driverStation();continue}
+    const mesh=new T.InstancedMesh(geometries[i],i===3?upholstery:mat,batches[i].length);
     if(i===1){rails=mesh;rails.instanceMatrix.setUsage(T.DynamicDrawUsage)}
     batches[i].forEach(([m,c],j)=>{mesh.setMatrixAt(j,m);mesh.setColorAt(j,new T.Color(c))});
     mesh.frustumCulled=false;root.add(mesh);
@@ -450,7 +644,7 @@ function busInterior(B){
   pane.setAttribute('position',new T.Float32BufferAttribute(P,3));
   pane.setAttribute('color',new T.Float32BufferAttribute(C,4));pane.setIndex(I);
   root.add(new T.Mesh(pane,new T.MeshBasicMaterial({vertexColors:true,transparent:true,
-    side:T.DoubleSide,depthWrite:false})));
+    side:T.DoubleSide,depthWrite:false,forceSinglePass:true})));
   // All eight handles are instanced rods. Rotate them around their actual
   // hinges under braking and turns, letting the straps settle at a stop.
   let lean=0,swing=0,pitchRate=0,rollRate=0,oldLean=0,oldSwing=0;
@@ -472,10 +666,17 @@ function busInterior(B){
     }
     attr.needsUpdate=true;
   }
+  let steer=0;
   function reset(){
+    steer=0;driverLook.set(1,0,1,0);
     lean=0;swing=0;pitchRate=0;rollRate=0;rotateStraps();
   }
-  function motion(dt,longitudinal,lateral){
+  function motion(dt,longitudinal,lateral,speed=6){
+    // Infer curvature from lateral acceleration, fading into a steady
+    // wheel at low speed. Ease the head by a fraction of the wheel angle.
+    const target=Math.max(-.47,Math.min(.47,-6.1*lateral/Math.max(8,speed*speed)));
+    steer+=(target-steer)*(1-Math.exp(-8.3*dt));
+    driverLook.set(cos(steer),sin(steer),cos(.28*steer),sin(.28*steer));
     const bounded=a=>Math.max(-.245,Math.min(.245,-a/9.81));
     pitchRate+=(47*(bounded(longitudinal)-lean)-4.31*pitchRate)*dt;
     rollRate+=(43*(bounded(lateral)-swing)-4.08*rollRate)*dt;
@@ -485,7 +686,7 @@ function busInterior(B){
   const text=led.getContext('2d'),texture=new T.CanvasTexture(led);
   texture.colorSpace=T.SRGBColorSpace;
   const ledMaterial=new T.MeshBasicMaterial({map:texture});
-  for(const [x,y,z,width,yaw] of [[.043,2.104,-2.439,1.109,0],[.831,2.067,-.431,.63,-PI/2]]){
+  for(const [x,y,z,width,yaw] of [[.043,frontY,-2.439,1.109,0],[.831,sideY,-.49,.63,-PI/2]]){
     const light=new T.Mesh(new T.PlaneGeometry(width,width*.162),ledMaterial);
     light.position.set(x,y,z);light.rotation.y=yaw;root.add(light);
   }

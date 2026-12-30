@@ -3,7 +3,7 @@
 // follow the relief, sharing the same triangles as the collision sampler.
 const surfaceColors={
  // The metasequoia walk, needle bed, dorm courts and cycle bays.
- keyblock:'#b3ad9b',pinebed:'#71563e',grovepath:'#b99d8d',clayset:'#b09883',cyclepaver:'#a3b5a4',
+ keyblock:'#b3ad9b',pinebed:'#71563e',grovepath:'#b99d8d',clayset:'#b09883',cyclepaver:'#a3b5a4',gradStone:'#a4a39e',
  blueTrack:'#719eae',blueApron:'#2d95bd',rose:'#b58879',lawn:'#80994e',road:'#74757c',asphalt:'#6c6d71',gravel:'#a99889',pinkwalk:'#c3a998',squaretile:'#c3c4ca',path:'#c5b5a3',sand:'#cdb48b',paving:'#c2bdb3',brick:'#bc8168',
  treewell:'#6f5f4e',track:'#b95340',court:'#469d94',curb:'#aaa99d',white:'#ece7dc',yellow:'#edc068',dirt:'#aa8b5e',
  };
@@ -393,11 +393,25 @@ function terrainPyramid(geometry,width,height,x,z,step,layout=terrainLayout(widt
 function terrainLayout(width,height){
  const stride=width+1,boundary=new Float32Array(stride*(height+1)),roots=[],bySize=[];
  const indices=new Uint16Array(width*height*6);
- for(let j=0,t=0;j<height;j++)for(let i=0;i<width;i++){
-  const k=stride*j+i;
+ // Walk square patches in Z order. Consecutive groups now cover
+ // compact rectangles even when a strip straddles a screen edge.
+ // Retain both oriented triangles and the same diagonal in every cell.
+ let t=0;
+ function cover(x,z,size){
+  if(x>=width||z>=height)return;
+  if(size>1){
+   const h=size>>1;
+   cover(x,z,h);cover(x+h,z,h);
+   cover(x,z+h,h);cover(x+h,z+h,h);
+   return
+  }
+  const k=stride*z+x;
   indices[t++]=k;indices[t++]=k+stride;indices[t++]=k+1;
   indices[t++]=k+stride;indices[t++]=k+stride+1;indices[t++]=k+1
  }
+ let side=1;
+ while(side<max(width,height))side*=2;
+ cover(0,0,side);
  function visit(a,b,c,size){
   if(size<2)return;
   const m=(a+b)>>1,k=31-Math.clz32(size);
@@ -830,6 +844,16 @@ function makeGroundMaterial(winter){
      }
     }
     if(uSeason>2.5)base=mix(base,vec3(.846,.867,.887),.36+.21*f);
+   }else if(swatch(base,vec3(111.,95.,78.))||swatch(base,vec3(170.,139.,94.))){
+    // The exposed earth inside the kerb. Angular bark chips and short
+    // dry fibres settle into the grain without inheriting the slab grid.
+    paver=0.;
+    if(pattern>.01){
+     vec2 chips=texture2D(uBlade,mat2(.43,.31,-.23,.62)*g).gr-.45;
+     float grain=.217*speckle+.319*grit.r+.139*f2;
+     float mulch=clamp(.478*chips.x+.383*chips.y+grain,-.19,.31);
+     base+=(mulch*vec3(.619,.472,.359)+.047*grit.r)*pattern;
+    }
    }else if(g.y>224.&&g.x>25.&&swatch(base,vec3(113.,86.,62.))){
     // Under the metasequoias the reddish needle litter extends all the
     // way up to the stone edging. Reorient the blade texture as dry mulch.
@@ -862,6 +886,19 @@ function makeGroundMaterial(winter){
      base=mix(base,vec3(.741,.674,.617),.736);
      base+=.068*grit.g+.046*speckle;
     }
+   }else if(abs(g.x-292.)<45.&&abs(g.y+753.)<48.&&swatch(base,vec3(164.,163.,158.))){
+    // The south court has grey stone in broad fields. Fit six by eight
+    // slabs to a field and line them up with the 50.4 m podium edge.
+    vec2 q=mat2(.999874,-.015871,.015871,.999874)*(g-vec2(290.06,-771.685));
+    tiles=q/vec2(.8,.6);
+    courtTile=true;joint=vec2(.006,.008);shade=.107;depth=.357;
+    vec2 footprint=max(vec2(.012),fwidth(q));
+    vec2 seam=abs(mod(q+2.4,4.8)-2.4);
+    vec2 band=clamp((.059+.5*footprint-seam)/footprint,vec2(0.),min(vec2(1.),.118/footprint));
+    float reach=1.-smoothstep(.22,.86,max(footprint.x,footprint.y));
+    float field=hash12(floor(q/4.8))-.5;
+    base*=1.+reach*(.074*field-.169*max(band.x,band.y));
+    pattern=max(pattern,.56*reach);
    }else if(base.b>base.r+.009&&base.r>.61){
     tiles=g*6.;
     if(abs(g.x-4.)<32.5&&g.y>233.7&&g.y<262.9){
@@ -1425,6 +1462,9 @@ function buildHills(){
  }`,{},'hills');
  const mesh=new T.Mesh(g,mat),select=horizonRange(g),count=idx.length;
  mesh.name='校外山脊';
+ // The distant terrain extends into the coordinate range reserved for
+ // rooms. Their windows already carry the correct local panorama.
+ ticks.push((t,dt,ctx)=>{mesh.visible=!ctx.indoor});
  mesh.matrixAutoUpdate=false;
  mesh.onBeforeRender=(renderer,scene,cam)=>select(cam);
  mesh.onAfterRender=()=>g.setDrawRange(0,count);

@@ -56,15 +56,27 @@ window.arrivalCheck=(full=false)=>{
  demand(guide&&traffic&&body,'Missing scene actors');
  const {stone,gate}=window.rideSubjects();
  const mirrors=[];
- let triangles=0,draws=0,rays=0;
+ let triangles=0,vertices=0,geometryBytes=0,draws=0,rays=0;
  body.traverse(m=>{
    if(!m.isMesh)return;
+   const {attributes,index}=m.geometry;
+   const size=attributes.position.count;
+   vertices+=size;
+   for(const attr of Object.values(attributes)){
+     demand(attr.count===size&&attr.array.every(Number.isFinite),'invalid cabin vertex data',m.name);
+     geometryBytes+=attr.array.byteLength
+   }
+   if(index){
+     demand(index.array.every(i=>i<size),'invalid cabin index',m.name);
+     geometryBytes+=index.array.byteLength
+   }
    draws+=m.material.transparent&&m.material.side===T.DoubleSide&&!m.material.forceSinglePass?2:1;
-   triangles+=(m.geometry.index||m.geometry.attributes.position).count/3;
+   triangles+=(index||attributes.position).count/3;
    const map=m.material.map;
    if(map&&abs(map.repeat.x)===.87)mirrors.push(map);
  });
- demand(draws<=13&&triangles<=54834,'cabin budget',draws,triangles);
+ demand(draws<=13&&triangles<=45996,'cabin budget',draws,triangles);
+ demand(vertices<=32000&&geometryBytes<=1600000,'shared bevels and stitches',vertices,geometryBytes);
  demand(mirrors.length===3&&mirrors.filter(m=>m.repeat.x<0).length===1,'mirror orientation');
  film.sample(39.1+offset);
  const stillMirror=mirrors.map(m=>m.offset.x);
@@ -97,7 +109,82 @@ window.arrivalCheck=(full=false)=>{
      floorRays++;
    }
  }
- report.cabin={triangles,draws,rays,floorRays};
+ report.cabin={triangles,vertices,geometryBytes,draws,rays,floorRays};
+ const wheel=body.getObjectByName('方向盘'),angles=[],poses=[];
+ const grip=wheel.children.find(m=>m.material?.uniforms?.uGaze);
+ demand(grip,'missing driver');
+ const {uGaze:{value:gaze},uSpeech:speech,uSleeve:{value:sleeve}}=grip.material.uniforms;
+ // The whole cuff turns with the hand, while the elbow must remain
+ // attached to the upper arm. Validate the interpolation on both sides.
+ const {position,coat}=grip.geometry.attributes;
+ for(const side of [-1,1]){
+   const weights=new Set(),elbow=new T.Vector3(side*.222,-.194,.327);
+   const axis=new T.Vector3(side*.196,.039,.105).sub(elbow),v=new T.Vector3();
+   for(let i=0;i<coat.count;i++){
+     const mode=coat.getW(i);
+     if(mode<6.5||mode>7.5||position.getX(i)*side<.08)continue;
+     const b=2*(mode-6.75);
+     demand(b>=0&&b<=1,'invalid sleeve weight',side,b);
+     const t=v.fromBufferAttribute(position,i).sub(elbow).dot(axis)/axis.lengthSq();
+     if(t<.05)demand(b===1,'loose elbow',side,b);
+     if(t>.85)demand(b===0,'slipping cuff',side,b);
+     weights.add(b)
+   }
+   demand(weights.has(0)&&weights.has(1)&&weights.size>=4,'missing sleeve blend',side)
+ }
+ for(const cue of [3.65,11.2,27.25+offset,35.72+offset]){
+   let peak=0;
+   for(let j=0;j<26;j++){
+     const t=cue+.05*j;
+     film.sample(t);
+     const open=speech.value;
+     demand(open>=0&&open<=1,'mouth shape',t,open);
+     peak=max(peak,open);
+     film.sample(t,0,0,false,true);
+     demand(speech.value===0,'driver speaking over alumni narration',t);
+     film.sample(t);
+     demand(speech.value===open,'mouth after seek',t)
+   }
+   demand(peak>.6,'silent line',cue)
+ }
+ film.sample(29.93+offset);
+ demand(gaze.y<-.12,'missing glance',gaze.y);
+ film.sample(29.93+offset,0,0,true);
+ demand(gaze.y===0&&speech.value===0,'motion disabled');
+ for(let i=0;i<=400;i++){
+   film.sample(i*.05);
+   const angle=wheel.rotation.z;
+   demand(abs(angle)<=.34&&(!i||abs(angles[i-1]-angle)<.08),'steering jump',i,angle);
+   demand(abs(sleeve.x-Math.cos(angle))+abs(sleeve.y-Math.sin(angle))<1e-7,'arm steering mismatch',i);
+   angles.push(angle);
+   demand(abs(gaze.x*gaze.x+gaze.y*gaze.y-1)<.000001&&gaze.z>=.09&&gaze.z<=1.000001,'driver pose',i,gaze);
+   poses.push(gaze.clone());
+ }
+ demand(poses.some(p=>p.z<.41)&&poses.some(p=>p.z>.99),'missing blink');
+ demand(max(...angles)>.05&&min(...angles)<-.05,'steering range',min(...angles),max(...angles));
+ for(let i=400;i>=0;i-=7){
+   film.sample(i*.05);
+   demand(abs(wheel.rotation.z-angles[i])<1e-7,'steering after seek',i);
+   demand(gaze.distanceToSquared(poses[i])<1e-12,'driver after seek',i);
+ }
+ film.sample(7.1,0,0,true);
+ demand(gaze.x===1&&gaze.y===0&&gaze.z===1,'reduced motion driver');
+ report.cabin.steer=[min(...angles),max(...angles)];
+ // The two curves past the wedding are the tightest on the route.
+ // Look for yaw-rate steps at the survey knots, including at high refresh.
+ let bearing,velocity,maxYawAcceleration=0;
+ for(let i=0;i<=7*120;i++){
+   film.sample(13+i/120);
+   const angle=body.rotation.y;
+   if(i>0){
+     const rate=120*atan2(sin(angle-bearing),cos(angle-bearing));
+     if(i>1)maxYawAcceleration=max(maxYawAcceleration,120*abs(rate-velocity));
+     velocity=rate
+   }
+   bearing=angle;
+ }
+ report.cabin.maxYawAcceleration=maxYawAcceleration;
+ demand(maxYawAcceleration<.9,'jerk at lane join',maxYawAcceleration);
  demand(arrivalFilm.duration===52.6,'changed short version');
  if(full){
    demand(film.duration===83.6&&abs(offset-31)<1e-6,'follow duration',film.duration,offset);
@@ -247,10 +334,9 @@ window.arrivalCheck=(full=false)=>{
  camera.aspect=1.63;camera.updateProjectionMatrix();
  for(let i=0;i<=round(film.duration*20);i++){
    elapsed=i/20;
-   film.sample(elapsed);
+   const {welcomeTime}=film.sample(elapsed);
    const {x,y,z}=camera.position;
-   if(elapsed>=welcome&&elapsed-.05<welcome)guide.hello();
-   for(const fn of ticks)fn(elapsed,.05,{camera,x,h:y,z,night:0,season:1,indoor:''});
+   for(const fn of ticks)fn(elapsed,.05,{camera,x,h:y,z,night:0,season:1,indoor:'',welcomeTime});
    const u=-sin(body.rotation.y),v=-cos(body.rotation.y);
    const me=body.visible?{x:body.position.x+.403*v,z:body.position.z-.403*u,u,v,width:1,half:2.28}:
      {x,z,u:1,v:0,half:.36,width:.36};
@@ -273,16 +359,16 @@ window.arrivalCheck=(full=false)=>{
 };
 let lastCheckTime=0;
 window.welcomeShot=(t,still,full)=>{
- const film=full?arrivalFilm.full:arrivalFilm,welcome=full?film.welcome:43.82;
+ const film=full?arrivalFilm.full:arrivalFilm;
  const n=max(1,Math.ceil((t-lastCheckTime)/.05)),dt=(t-lastCheckTime)/n;
  quality=1;season=1;indoor='';setLighting(0);resize();
  for(let i=1;i<=n;i++){
-   elapsed=lastCheckTime+dt*i;film.sample(elapsed,0,0,still);
-   if(elapsed>=welcome&&elapsed-dt<welcome)guards.find(g=>g.id==='west-1').hello();
-   if(i===n)actualRender(dt,true);
+   elapsed=lastCheckTime+dt*i;
+   const {walking,focus,welcomeTime}=film.sample(elapsed,0,0,still);
+   if(i===n)actualRender(dt,true,{ride:!walking,focus,welcomeTime});
    else{
      const {x,y,z}=camera.position;
-     for(const fn of ticks)fn(elapsed,dt,{camera,x,h:y,z,night,season,indoor})
+     for(const fn of ticks)fn(elapsed,dt,{camera,x,h:y,z,night,season,indoor,welcomeTime})
    }
  }
  lastCheckTime=t
@@ -293,21 +379,25 @@ window.welcomeShot=(t,still,full)=>{
 WINDOW_TEST = SUBJECTS + r"""
 window.checkRideWindow=()=>{
  const {stone,gate}=window.rideSubjects();
+ const g=guards.find(p=>p.id==='west-1');
+ const uniform=[.11,.3,.95,1.55,1.94].map(y=>V3(g.x,g.y+y,g.z));
  const scale=dom('captions').style;
+ const original=profile.subtitleSize;
  resize();
  const errors=[];
  let n=0;
  for(const size of [1,1.4])for(const paused of [false,true]){
+   profile.subtitleSize=size;
    scale.setProperty('--letter-scale',size);
    introState.paused=paused;
    dom('cinema').classList.toggle('paused',paused);
    dom('chapters').hidden=!paused;
-   for(const [t,lookX,lookY] of [[8.04,-1.28,.46],[9.52,0,0],[10.92,1.28,-.46],[38.66,0,0],[41.2,0,0]]){
+   for(const [t,lookX,lookY] of [[8.04,-1.28,.46],[9.52,0,0],[10.92,1.28,-.46],[38.66,0,0],[41.2,0,0],[44.61,0,0],[46.13,0,0]]){
      Object.assign(introState,{clock:t,lookX,lookY});
      filmFrame(0);
      const boxes=[...document.querySelectorAll('#captions,#chapters,.cinema-band .row,.scene-id')]
        .map(el=>[el.id||el.className,el.getBoundingClientRect()]);
-     for(const point of t<20?stone:gate){
+     for(const point of t<20?stone:t<43?gate:uniform){
        const q=point.clone().project(camera);
        const x=(q.x+1)*innerWidth/2,y=(1-q.y)*innerHeight/2;
        const hit=boxes.find(([,box])=>x>=box.left&&x<=box.right&&y>=box.top&&y<=box.bottom);
@@ -317,6 +407,8 @@ window.checkRideWindow=()=>{
      n++
    }
  }
+ profile.subtitleSize=original;
+ scale.setProperty('--letter-scale',original);
  return {n,errors}
 };
 void 0
@@ -350,9 +442,58 @@ def check_interface():
             page.wait_for_function("window.gameStarted||!document.querySelector('#fatal').hidden", timeout=240000)
             assert js("activeScene==='ride'")
             js(WINDOW_TEST)
+            # Exercise the actual uniforms carried by all three physical
+            # inserts, including a backwards seek and the two edit points.
+            js("""window.glassUniforms=[];
+             ride.root.traverse(o=>{
+              if(o.material?.customProgramCacheKey?.()!=='dut-road-glass')return;
+              const shader={uniforms:{},fragmentShader:'#include <map_fragment>'};
+              o.material.onBeforeCompile(shader);
+              glassUniforms.push(shader.uniforms)
+             });void 0""")
+            assert js("glassUniforms.length===3")
+            page.wait_for_function('glassUniforms.every(u=>u.uRoadPlate.value)', timeout=30000)
+            assert js("""(()=>{
+              const [a,...others]=glassUniforms,texture=a.uRoadPlate.value;
+              if(texture.image.width!==1920||texture.image.height!==864||texture.generateMipmaps||
+                 others.some(u=>u.uRoadPlate.value!==texture)||new Set(glassUniforms.map(u=>u.uSide.value)).size!==3)
+                return false;
+              const select=(film,t)=>{
+                film.sample(t);
+                const xy=a.uPlateOffset.value.toArray();
+                const row=(x,y)=>x+(11-y)*12;
+                const i=row(xy[0],xy[1]),j=row(xy[2],xy[3]),f=a.uFrameMix.value;
+                if(!(i>=0&&j===i+1&&j<144&&f>=0&&f<=1))throw Error('frame outside strip');
+                const [x,z]=RIDE_VIEWS.marks[i],[u,v]=RIDE_VIEWS.marks[j],p=ride.root.position;
+                const miss=hypot(p.x-mix(x,u,f)/100,p.z-mix(z,v,f)/100);
+                if(miss>.4)throw Error('rear camera misses road by '+miss+' m at '+t);
+                return i+f
+              };
+              const end=select(arrivalFilm,39.72);
+              for(const film of [arrivalFilm,arrivalFilm.full]){
+                let old=-1;
+                for(let j=0;j<(film===arrivalFilm?404:714);j++){
+                  const key=select(film,j/10);
+                  if(key<old-1e-5)throw Error('mirror reversed at '+j);
+                  old=key
+                }
+              }
+              return end===select(arrivalFilm,39.1)&&end===select(arrivalFilm.full,70.72)&&end>142.9
+            })()""")
+            for full, cuts in [(False, [20.55, 26.75, 40.4]), (True, [71.4])]:
+                js("introState.film=arrivalFilm" + (".full" if full else "") + ";void 0")
+                for chapter, t in enumerate(cuts, 5-len(cuts)):
+                    js(f"seekFilm({t},true);filmFrame(0)")
+                    assert js("+dom('cut').style.opacity===1"), (full, t)
+                    js("pauseFilm(true);filmFrame(0)")
+                    assert js("+dom('cut').style.opacity===0"), (full, t)
+                    assert js(f"dom('chapters').children[{chapter}].matches('.current[aria-current=step]')")
+                    js("pauseFilm(false);filmFrame(.02)")
+                    assert js("+dom('cut').style.opacity===0"), (full, t)
+            js("introState.film=arrivalFilm;void 0")
             sizes = [(1920,1080),(1280,720),(1024,768),(800,480),(880,476),(568,320),
                      (640,280),(842,390),(1000,330),(700,560),(844,390),(740,320),
-                     (600,320),(720,276),(1200,800)]
+                     (600,320),(720,276),(1200,800),(480,270),(320,568),(390,844)]
             frames = 0
             for w, h in sizes:
                 page.set_viewport_size({'width': w, 'height': h})
@@ -378,7 +519,13 @@ def check_interface():
                 direction = -1 if touch else 1
                 assert js(f'!dragging&&introState.lookX*{direction}>1&&introState.lookY*{direction}>.36'), (w,h,t)
                 assert js('filmFrame(0);camera.position.lengthSq()>0&&Number.isFinite(camera.fov)')
-            print(f'PASS {len(sizes)} viewports, {frames} play / pause frames, mouse and touch')
+            assert js("""(()=>{
+             const u=glassUniforms[0];let freed=0;
+             u.uRoadPlate.value.addEventListener('dispose',()=>freed++);
+             arrivalFilm.end();arrivalFilm.end();
+             return freed===1&&!u.uRoadPlate.value&&u.uFrameMix.value===-1
+            })()""")
+            print(f'PASS {len(sizes)} viewports, {frames} play / pause frames, mirrors, mouse and touch')
         finally:
             browser.close()
             server.shutdown()
