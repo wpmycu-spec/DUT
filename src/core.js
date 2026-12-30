@@ -2,6 +2,7 @@
 // East is +X; south is +Z. All vertices are constructed in real 3-D, in local frames.
 // Shared by the water jets, the ambient spray and the local score.
 const fountainShow={x:97.4,z:218.6,phrase:8};
+const qingyunPool={x:-296.94,z:-90.27,waterY:.475,radius:2.79};
 const T=THREE,PI=Math.PI,TAU=PI*2,deg=PI/180;
 const {abs,sin,cos,atan2,sqrt,hypot,floor,round,min,max,pow,exp}=Math;
 const clamp=(x,a,b)=>min(b,max(a,x)),sat=x=>clamp(x,0,1),mix=(a,b,t)=>a+(b-a)*t;

@@ -127,7 +127,7 @@ for(let i=0;i<4;i++){
 }
 // Verify the shared positions and normals actually addressed by every
 // distance level, including the smaller silhouettes retained for mirrors.
-const budgets={shrub:[44,30,18,10],mophead:[110,48,18,10],bloom:[150,48,18,8],
+const budgets={groundcover:[18,10,10,10],rosette:[56,14,10,8],salvia:[192,30,18,18],shrub:[44,30,18,10],mophead:[110,48,18,10],bloom:[150,48,18,8],
  spike:[432,208,32,20],cypress:[1360,270,42,20],spire:[388,84,24,20],fan:[130,48,20,8]};
 for(const type of ['fir','twig','spray','boxwood','juniper',...Object.keys(budgets)]){
  const sets=family(type),bound=sets[0].boundingSphere;

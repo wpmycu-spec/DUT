@@ -11,7 +11,7 @@ const env={
   profile:{walked:0,cycled:0,pace:4.9},elapsed:0,indoor:'',guards:[],
   navigator:{maxTouchPoints:0},matchMedia:()=>({matches:false})
 };
-const src=['core','grading','arrival','maincourt','libraries','mobility','cycling','player','activities','map']
+const src=['core','grading','arrival','maincourt','fountains','libraries','mobility','cycling','player','activities','map']
   .map(name=>fs.readFileSync(path.join(root,'src',name+'.js'),'utf8')).join('\n');
 const {walker,pressed,floorAt,passable,travelSteps,interacts,benchSpots,south,north,east,west,walkPath,canWalkSegment,seat}=vm.compileFunction(src+`
   fitStreetGrades();indexCampusRoads();

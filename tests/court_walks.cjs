@@ -15,7 +15,7 @@ const env={
   profile:{walked:0,cycled:0,pace:4.9},elapsed:0,indoor:'',guards:[],
   navigator:{maxTouchPoints:0},matchMedia:()=>({matches:false})
 };
-const src=['core','grading','arrival','maincourt','libraries','southroad','mobility','cycling','player']
+const src=['core','grading','arrival','maincourt','fountains','libraries','southroad','mobility','cycling','player']
   .map(name=>read('src/'+name+'.js')).join('\n');
 const game=vm.compileFunction(src+`
   fitStreetGrades();
