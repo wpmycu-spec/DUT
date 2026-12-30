@@ -1205,6 +1205,401 @@ function courtPowder(B,frame,name,seed,reach,layout){
     if(mesh)mesh.visible=near;
   });
 }
+// 主楼广场毛泽东石像。尺寸为广场局部坐标，+Z 朝伯川，鞋底落在 5.16 m 的顶石上。
+// One indexed surface per distance band. Relief and recessed areas carry
+// their own occlusion, leaving the direction of the light to the campus sun.
+function courtFigure(p,near){
+  const pos=[],finish=[],idx=[],sides=[-1,1];
+  const bell=t=>exp(-t*t);
+  function vertex([x,y,z,k=1]){
+    const i=pos.length/3;
+    pos.push(x,y,z);
+    finish.push(round(218*k),round(217*k),round(211*k),MM.carvedStone);
+    return i;
+  }
+  function join(a,b,loop,rising=false){
+    for(let i=0;i<(loop?a.length:a.length-1);i++){
+      const j=(i+1)%a.length;
+      if(rising)idx.push(a[i],a[j],b[j],a[i],b[j],b[i]);
+      else idx.push(a[i],a[j],b[i],a[j],b[j],b[i]);
+    }
+  }
+  function row(n,fn,loop=true){
+    return Array.from({length:loop?n:n+1},(_,i)=>vertex(fn(i/n,i)));
+  }
+  function cap(ring,flip){
+    const v=flip?ring.slice().reverse():ring;
+    for(let j=2;j<v.length;j++)idx.push(v[0],v[j-1],v[j]);
+  }
+  // Cross sections are ordered from the soles towards the crown.
+  function loft(n,sections,point){
+    let prev;
+    for(const section of sections){
+      const next=row(n,u=>point(TAU*u,...section));
+      if(prev)join(prev,next,true);
+      else cap(next,true);
+      prev=next;
+    }
+    cap(prev,false);
+  }
+  function oval(x,y,z,w,h,d,k=1,n=near?12:8){
+    const rings=near?8:5;
+    loft(n,Array.from({length:rings+1},(_,i)=>[(i/rings-.5)*3.08]),
+      (a,b)=>[x+w*sin(a)*cos(b),y+h*sin(b),z+d*cos(a)*cos(b),k]);
+  }
+  // Keep the section normal to the bent sleeve or the edge of a fold.
+  // The guide is the direction of the second radius in the section.
+  function sweep(path,n,k,guide=[0,0,1]){
+    const axis=V3(...guide);
+    let last;
+    for(let i=0;i<path.length;i++){
+      const [x,y,z,w,d=w,tone=k]=path[i],a=path[max(0,i-1)],b=path[min(path.length-1,i+1)];
+      const tangent=V3(b[0]-a[0],b[1]-a[1],b[2]-a[2]).normalize();
+      const u=V3().crossVectors(tangent,axis).normalize(),v=V3().crossVectors(u,tangent);
+      const next=row(n,t=>{
+        const r=w*sin(TAU*t),s=d*cos(TAU*t);
+        return [x+r*u.x+s*v.x,y+r*u.y+s*v.y,z+r*u.z+s*v.z,tone];
+      });
+      if(last)join(last,next,true);
+      else cap(next,true);
+      last=next;
+    }
+    cap(last,false);
+  }
+  // From below the stone under the arch and the crease above each
+  // toe are visible. The right toe turns out a little farther.
+  for(const s of sides){
+    const foot=s>0?.34:-.15,step=s>0?.078:-.057;
+    loft(near?28:14,[
+      [5.148,.242,.474,.158,.63],[5.173,.289,.563,.155,.82],
+      [5.208,.295,.567,.155,.89],[5.224,.281,.554,.155,.72],
+      [5.247,.283,.55,.151,.93],[5.316,.278,.493,.112,.985],
+      [5.39,.257,.377,.013,.92],[5.52,.224,.277,-.047,.77]
+    ],(a,y,w,d,c,k)=>{
+      const x=w*sin(a)*(1+.09*cos(a)),z=c+d*cos(a);
+      return [s*.386+x*cos(foot)+z*sin(foot),y,step+z*cos(foot)-x*sin(foot),k];
+    });
+    loft(near?30:14,[
+      [5.276,.276,.322,-.034,.72],[5.296,.338,.368,-.024,.92],
+      [5.348,.351,.38,-.023,1],[5.401,.342,.375,-.019,.92],
+      [5.476,.35,.384,-.014,.985],[5.61,.357,.396,-.01,1],
+      [6.04,.369,.411,.013,1],[6.36,.377,.423,.028,.98],
+      [6.61,.38,.434,.057,.97],[7.12,.389,.461,.039,.97],
+      [7.88,.406,.48,.006,.91],[8.32,.412,.48,-.012,.83],[8.71,.409,.451,0,.71]
+    ],(a,y,w,d,z,k)=>{
+      const x=sin(a),c=cos(a),low=bell((y-5.33)/.33),inner=s*x;
+      const fold=1+.037*cos(5*a+1.2*y)+.032*cos(3*a-y)+.025*low*sin(5*a+y*9);
+      const pleat=bell((x-.055*s)/.165)*max(0,c);
+      return [s*(.369+.008*(7-y))+w*x*fold*1.046,y+low*(.067*c+.018*sin(2*a+y*6)+s*x*.032),
+        step*(8.7-y)/3.5+z+d*c*fold+.052*pleat,k*(.98+.05*pleat-.13*bell((inner+1)/.22)-.08*max(0,y-6.12)*(s>0?1:.3))];
+    });
+  }
+  oval(0,8.65,0,.841,.38,.582,.8,24);
+
+  // A single cut from throat to hem. Below the waist the leading corner
+  // curls back towards the west, uncovering the trouser crease. The inside
+  // return is inset so that the hem has thickness from all viewing angles.
+  const waist=8.58,N=near?88:44;
+  const sections=[
+    [6.435,.944,.804,-.059],[6.48,.944,.803,-.058],[6.625,.94,.799,-.052],
+    [6.87,.941,.793,-.048],[7.19,.949,.793,-.046],[7.53,.968,.787,-.041],
+    [7.85,.977,.781,-.038],[8.12,.979,.772,-.033],[8.32,.97,.754,-.027],
+    [8.46,.955,.732,-.021],[waist,.942,.721,-.017],
+    [8.74,.923,.71,-.012],[8.92,.905,.698,-.007],[9.12,.884,.69,0],
+    [9.37,.867,.682,.007],[9.65,.858,.677,.012],[10.01,.854,.67,.019],
+    [10.33,.867,.644,.021],[10.63,.899,.598,.012],[10.822,.938,.527,.004],
+    [10.91,.947,.471,0],[11.016,.721,.412,-.008],[11.108,.514,.358,-.012],
+    [11.166,.323,.258,-.01]
+  ];
+  const rows=[sections[0]];
+  for(let i=1;i<sections.length;i++){
+    const a=sections[i-1],b=sections[i],n=Math.ceil((b[0]-a[0])/(near?.078:.2));
+    for(let j=1;j<=n;j++)rows.push(j===n?b:a.map((x,l)=>mix(x,b[l],j/n)));
+  }
+  let outer,inner;
+  for(const [y,w,d,z0] of rows){
+    // The opening starts nearly horizontal, but the side and the back
+    // billow gradually from above the waist, without a horizontal crease.
+    const v=sat((waist-y)/2.145),lift=sqrt(v),top=smooth((y-10.72)/.46);
+    const drape=sat((9.17-y)/2.735)**1.65;
+    const fabric=(u,inset)=>{
+      const a=u*(TAU-.091-1.22*v)-(1.12*(lift-v)-.151*smooth((v-.66)/.34))*u**4+
+        (-.093+.322*v)*(1-u)**6;
+      const x=sin(a),c=cos(a),back=max(0,-c),front=max(0,c);
+      const gust=drape*smooth(-1.56*x);
+      // Three diagonal hollows converge on the turned-up flap. The roll
+      // runs across these creases, then follows the leading edge down.
+      const bias=y-1.26*x;
+      const pull=bell((y-9.09)/.83)*smooth(-4.3*x)*smooth(front*1.8);
+      const creases=pull*(bell((bias-10.08)/.154)+.85*bell((bias-9.56)/.138)
+        +.7*bell((bias-9.12)/.131));
+      const roll=y-waist-.17-.47*x;
+      const curl=(bell(roll/.097)-.72*bell((roll+.161)/.089))*smooth(-4*x)*smooth(7*(u-.79))
+        +.87*(bell((u-.956)/.026)-.51*bell((u-.986)/.019))*smooth(v*4);
+      const fold=(near?1:.42)*(.058*curl-.055*creases)+
+        (.014+.022*drape)*sin(a*8+1.55*y+back*(y-9)*1.86)
+        +.097*back*bell((y-7.93)/1.17)*sin(8*x-5*y)+.013*sin(4*a-.73*y);
+      const welt=.016*bell((u-.035)/.015)*front*(1-top);
+      const depth=fold-inset;
+      const lobe=.301*bell((u-.962)/.092)*smooth(1.42*v);
+      return [x*(w+depth)-gust*(.822-.089*c)+.018*(1-top),
+        y+gust*(.331+.256*c+.396*bell((u-.932)/.051))+.026*v*sin(a*5+.4)-.05*x*x*top,
+        z0+c*(d+depth)+gust*(.183*c-.114)+lobe+welt+.038*(1-u)**14,
+        inset?.724:.986+.46*fold-.073*creases+.033*curl-.092*bell((abs(x)-.942)/.08)*bell((y-9.98)/1.18)
+          -.15*bell((y-8.88)/.4)*back-.103*top];
+    };
+    const next=row(N,u=>fabric(u,0),false);
+    // Run the diagonals along the front folds, not across their ridges.
+    if(outer)join(outer,next,false,true);
+    if(y<=waist){
+      const lining=row(N,u=>fabric(u,.118),false);
+      if(inner){
+        join(lining,inner,false);
+        join([inner[0],outer[0]],[lining[0],next[0]],false);
+        join([outer[N],inner[N]],[next[N],lining[N]],false);
+      }else join(lining,next,false);
+      inner=lining;
+    }
+    outer=next;
+  }
+
+  // Square shoulders, elbows drawn back and the two cuffs on either side
+  // of the clasp. Fingers curl towards the opposite palm.
+  for(const s of sides){
+    const sleeve=[
+      [.696,10.871,-.026,.087,.139],[.811,10.835,-.012,.149,.239],
+      [.85,10.774,0,.211,.302],[.881,10.679,-.003,.243,.334],
+      [.904,10.545,-.018,.235,.332],[.921,10.394,-.041,.221,.326],
+      [.965,10.018,-.126,.229,.318],[1.011,9.733,-.212,.229,.306],
+      [1.029,9.621,-.238,.234,.316],[1.036,9.512,-.284,.228,.289],
+      [1.01,9.375,-.381,.226,.286],[.92,9.247,-.494,.217,.254],
+      [.745,9.092,-.63,.203,.244],[.565,8.975,-.746,.19,.227],
+      [.359,8.85,-.823,.191,.207],[.319,8.822,-.84,.193,.211],
+      [.304,8.812,-.845,.174,.197,.76],[.294,8.806,-.851,.142,.156,.73]
+    ];
+    sweep(sleeve.map(([x,y,z,w,d,k])=>[s*x,y+s*.034,z,w,d,k]),near?24:12,.98);
+    sweep([[s*.382,8.86+s*.042,-.818,.095,.094],
+      [s*.223,8.777+s*.047,-.875,.141,.134],[s*.128,8.738+s*.064,-.906,.154,.138],
+      [-s*.057,8.708+s*.059,-.92,.147,.153],[-s*.184,8.692+s*.06,-.907,.082,.067]],near?16:9,.925);
+  }
+  if(near){
+    for(let i=0;i<4;i++){
+      const x=.159-i*.083,y=8.763-.014*i,z=-1.012-.021*sin(i);
+      sweep([[x+.034,y+.09,z+.11,.042],[x,y+.014,z,.05],[x-.019,y-.072,z-.018,.048],
+        [x-.037,y-.142,z+.012,.045],[x-.046,y-.168,z+.077,.032],[x-.048,y-.162,z+.12,.019]],10,.98);
+    }
+    sweep([[.204,8.831,-.946,.061],[.14,8.851,-1.014,.068],
+      [.048,8.844,-1.067,.058],[-.023,8.809,-1.091,.049],[-.049,8.786,-1.074,.024]],12,1);
+  }
+
+  // Bevel both the raised edge and the turned-under edge of each lapel.
+  // Each line specifies the two ends of one horizontal cross-section.
+  function lapel(lines,k){
+    let prev;
+    for(const [y,x,z,r,h] of lines){
+      const rim=[[0,-.059,.75],[0,-.008,.91],[.045,.008,.99],[.45,.02,1],
+        [.94,.008,.99],[1,-.008,.93],[1,-.063,.75],[.5,-.142,.72]];
+      const line=rim.map(([u,d,t])=>vertex([mix(x,r,u),y,mix(z,h,u)+d,t*k]));
+      if(prev)join(prev,line,true);
+      else cap(line,true);
+      prev=line;
+    }
+    cap(prev,false);
+  }
+  lapel([[8.415,-.044,.732,.111,.725],[8.54,-.069,.765,.126,.75],
+    [8.91,-.076,.761,.123,.756],[9.428,-.079,.761,.126,.754],
+    [10.01,-.072,.756,.125,.752],[10.31,-.058,.739,.137,.726],
+    [10.55,-.023,.647,.119,.628]],.982);
+  // Upright tunic collar inside the two notched overcoat revers.
+  loft(near?36:18,[[10.45,.28,.335,.124,.77],[10.647,.377,.474,.178,.926],
+    [10.904,.401,.432,.12,.949],[11.17,.392,.359,.057,.964],
+    [11.25,.372,.33,.026,.872],[11.283,.271,.279,.013,.76]],
+    (a,y,w,d,z,k)=>[w*sin(a),y-.035*cos(a),z+d*cos(a),k]);
+  for(const s of sides){
+    lapel([[10.874,s*.063,.609,s*.199,.572],[10.912,s*.019,.61,s*.27,.525],
+      [11.12,s*.012,.491,s*.31,.338],[11.208,s*.009,.409,s*.333,.221],
+      [11.234,s*.011,.36,s*.319,.171]],.962);
+    lapel([[10.313+(s<0?.163:0),-.079,.735,-.035,.741],
+      [10.554,s<0?.023:.011,s<0?.704:.769,s<0?-.205:.169,s<0?.672:.744],
+      [10.768,s*.155,.684,s*.591,.514],[10.786,s*.169,.681,s*.587,.519],
+      [10.828,s*.188,.65,s*(s<0?.452:.55),.556],[10.838,s*.199,.644,s*.679,.461],
+      [10.869,s*.214,.625,s*.691,.45],[11.025,s*.308,.506,s*.649,.359],
+      [11.091,s*.303,.402,s*.462,.301],[11.197,s*.285,.291,s*.396,.221],
+      [11.237,s*.264,.205,s*.35,.141]],s<0?.965:1.017);
+  }
+  oval(0,10.887,.613,.049,.049,.026,.93);
+  loft(near?32:14,[[11.062,.33,.342,.056,.826],[11.259,.298,.319,.032,.898],
+    [11.353,.286,.321,.019,.904],[11.423,.251,.263,.042,.971]],
+    (a,y,w,d,z,k)=>[w*sin(a),y,z+d*cos(a),k]);
+
+  // Head in local coordinates, h=0 at the underside of the chin.
+  // The side profile supplies the jaw, temple and back of the skull.
+  // Cut the features into that continuous surface so that the nose,
+  // cheek and lips have a silhouette even from underneath the brim.
+  const start=pos.length,profile=[
+    [-.049,.153,.205,-.184],[-.022,.212,.291,-.214],[.014,.243,.334,-.251],
+    [.065,.279,.359,-.282],[.122,.312,.369,-.313],[.207,.339,.365,-.347],
+    [.29,.348,.357,-.38],[.36,.35,.352,-.403],[.448,.346,.344,-.417],
+    [.489,.343,.348,-.419],[.554,.343,.361,-.415],[.64,.342,.354,-.385],
+    [.72,.317,.317,-.36],[.806,.25,.208,-.301],[.863,.116,.101,-.214]
+  ];
+  // Cubic profiles keep a continuous tangent around the cheeks and chin.
+  function skull(h){
+    let j=1;
+    while(j<profile.length-1&&h>profile[j][0])j++;
+    const a=profile[j-1],b=profile[j],l=profile[max(0,j-2)],r=profile[min(profile.length-1,j+1)];
+    const span=b[0]-a[0],t=(h-a[0])/span;
+    function curve(k){
+      const left=(b[k]-l[k])/(b[0]-l[0]),right=(r[k]-a[k])/(r[0]-a[0]);
+      return mix(a[k],b[k],smooth(t))+span*t*(1-t)*((1-t)*left-t*right);
+    }
+    return [curve(1),curve(2),curve(3)];
+  }
+  // Distances from the two lids are measured along their arches. The iris
+  // is a shallow hollow in the stone, with a small raised catchlight.
+  function eyes(x,h){
+    const u=abs(x),t=(u-.127)/.075,arch=max(0,1-t*t);
+    const y=h-.458+.009*t-.003*x;
+    const upper=y-(.028-.006*t)*arch,lower=y+.007*arch;
+    const almond=smooth((1.13-abs(t))/.35);
+    const socket=bell(t/1.21)*bell((h-.475)/.057);
+    const ridge=(u-.129)/.096,brow=h-.549+.023*ridge*ridge+.006*ridge
+      -.011*bell((ridge+.87)/.21);
+    const furrow=bell((u-.038-.19*(h-.54))/.009)*bell((h-.552)/.029);
+    const hair=bell((ridge/1.01)**4)*bell(brow/(.014-.006*clamp(ridge,-1,1)));
+    const eye=almond*smooth((.004-upper)/.008)*smooth((lower+.003)/.008);
+    const iris=eye*bell(((x-Math.sign(x)*.125-.001)/.021)**2+((h-.47)/.021)**2);
+    const gleam=iris*bell((x-Math.sign(x)*.125-.005)/.0058)*bell((h-.476)/.0056);
+    const orbit=bell((u-.132)/.079),pouch=h-.413-.014*(t-.14)**2;
+    const corner=bell((u-.217)/.035);
+    const wrinkle=corner*(bell((h-.449+.21*(u-.214))/.006)+.64*bell((h-.446+.68*(u-.214))/.006));
+    const z=.022*bell(brow/.041)*bell(ridge/.995)+.0034*hair-.019*socket-.003*furrow
+      +.022*bell(t/1.03)*bell((y-.01)/.041)-.003*iris+.003*gleam
+      +almond*(.008*bell((upper-.006)/.009)-.0035*bell((upper-.022)/.0065)
+        +.0056*bell((lower+.005)/.009))
+      +orbit*(.005*bell((pouch-.012)/.016)-.002*bell(pouch/.008))-.0026*wrinkle;
+    const shade=-.035*socket-.21*hair+.066*eye-.487*iris+.65*gleam
+      -almond*(.29*bell(upper/.005)+.064*bell((upper-.022)/.006)+.057*bell(lower/.004))
+      -.045*wrinkle-.043*furrow;
+    return [z,shade];
+  }
+  function lipArc(u){
+    return .207+.0019*bell((u-.036)/.023)+.002*bell((u-.098)/.026)-.003*bell((u-.128)/.017);
+  }
+  function relief(x,h){
+    const u=abs(x),[orbit,shadow]=h>.32&&u<.309?eyes(x,h):[0,0];
+    const ala=bell((u-.063)/.029)*bell((h-.34)/.027);
+    const alarFold=bell((u-.091+.56*abs(h-.34))/.009)*bell((h-.346)/.029);
+    const nostril=bell((u-.049)/.017)*bell((h-.316-.17*(u-.049))/.0075);
+    const nose=.051*bell(x/.066)*bell((h-.438)/.12)+.05*bell(x/.065)*bell((h-.364)/.054)
+      +.034*ala-.006*nostril+.012*bell(x/.024)*bell((h-.316)/.023)-.003*alarFold;
+    // The nasolabial fold curves around the mouth. A little fullness
+    // beyond it and under the outer eyelid gives the face its expression.
+    const cheek=bell((u-.192)/.124)*bell((h-.352)/.094);
+    const fold=u-.09-.054*sin(1.66*sat((.337-h)/.175));
+    const groove=bell(fold/.021)*bell((h-.251)/.093);
+    const jowl=bell((u-.134+.022*sin(1.8*sat((.21-h)/.132)))/.019)*bell((h-.138)/.064);
+    const dimple=bell((u-.12)/.013)*bell((h-.207)/.013);
+    const lip=h-lipArc(u),line=bell(lip/(near?.0035:.009))*bell((u/.12)**4);
+    const lips=.0095*bell((lip-.014)/.016)*bell((u/.108)**2)
+      +.012*bell((lip+.019)/.021)*bell((u/.077)**2)
+      -.003*bell((lip+.051)/.019)*bell(x/.084)-.0025*line-.004*dimple;
+    const mole=bell((x-.039)/.0085)*bell((h-.113)/.0085);
+    const z=orbit+nose+.051*cheek+.041*bell((u-.205)/.092)*bell((h-.197)/.115)
+      -.006*groove-.005*jowl+.009*bell((fold-.039)/.048)*bell((h-.243)/.083)
+      +.0028*bell((u-.019)/.015)*bell((h-.259)/.031)
+      +.019*bell(x/.134)*bell((h-.236)/.077)+lips
+      +.034*bell(x/.131)*bell((h-.074)/.054)+.005*mole;
+    const tone=1+shadow-.53*nostril-.052*alarFold-.049*groove-.04*jowl-.143*line-.079*dimple-.28*mole
+      -.05*bell((lip-.013)/.011)*bell((u/.098)**2)
+      +.01*cheek-.046*bell((h-.311)/.012)*bell(x/.076)-.064*smooth((h-.53)/.114);
+    return [z,tone];
+  }
+  // Sample the lips, nostrils and eyes at 3–5 mm spacing. Leave broad
+  // intervals in the hidden crown and around the back of the head.
+  const bands=[[-.049,0,0],[.072,9,3],[.154,12,3],[.207,13,4],[.251,9,3],
+    [.29,5,2],[.342,12,4],[.396,7,2],[.458,13,4],[.51,13,4],[.582,10,3],
+    [.663,6,2],[.863,5,3]];
+  const rowsHead=[[bands[0][0]]];
+  for(let i=1;i<bands.length;i++){
+    const count=bands[i][near?1:2];
+    for(let j=1;j<=count;j++)rowsHead.push([mix(bands[i-1][0],bands[i][0],j/count)]);
+  }
+  loft(near?168:56,rowsHead,(a,h)=>{
+    const t=(a>PI?a-TAU:a)/PI;
+    a=abs(t)<=.75?Math.asin(1.15470054*t):Math.sign(t)*PI*(1+8*(abs(t)-.75))/3;
+    const [w,f,b]=skull(h),x=w*sin(a),c=cos(a);
+    if(c>0)h+=(lipArc(abs(x))-.207)*bell((h-.207)/.047);
+    const [depth,k]=c>0?relief(x,h):[0,.976];
+    return [x,h,(b+f+(f-b)*c)*.5+depth*smooth(c*2),k];
+  });
+  // A rolled helix, a recessed bowl and a soft lobe share the same
+  // surface, tilting out from the head towards the back of the ear.
+  const rings=near?26:8;
+  const earRows=Array.from({length:rings+1},(_,i)=>[(i/rings-.5)*3.08]);
+  for(const s of sides){
+    loft(near?32:10,earRows,(a,b)=>{
+      const v=sin(b),u=cos(a)*cos(b),out=s*sin(a)*cos(b);
+      const rim=bell((out-.526)/.166)*smooth((v+.84)*2.4);
+      const bowl=bell((u-.133)/.43)*bell((v+.06)/.411);
+      const curl=bell((u+.264-.51*v*v)/.173)*bell((v-.14)/.57);
+      const tragus=bell((u-.586)/.22)*bell((v+.153)/.232);
+      const relief=.011*rim-.024*bowl+.009*curl+.009*tragus;
+      const width=.337+.051*out-.014*u+.007*v+relief*smooth(3*out);
+      return [s*width,.309+.128*v,.001+.077*u*(1+.19*v)-.027*v,
+        .946+(.036*rim-.173*bowl+.043*curl)*smooth(3*out)];
+    });
+    if(near){
+      sweep([[s*.305,.329,.126,.019,.018],[s*.332,.429,.106,.051,.033],
+        [s*.339,.53,.057,.073,.052],[s*.307,.61,.026,.074,.023]],12,.858,[s,0,0]);
+    }
+  }
+
+  // Soft crown with eight raised panels, a fitted headband and a short
+  // visor with a separate underside. The centre rises above the forehead.
+  loft(near?56:24,[
+    [.478,.331,.401,.103,.753],[.496,.365,.432,.106,.907],
+    [.514,.373,.438,.107,.992],[.567,.374,.441,.109,.978],
+    [.58,.37,.44,.108,.81],[.591,.393,.46,.105,.929],
+    [.631,.404,.469,.104,.977],[.698,.414,.481,.095,1],
+    [.781,.394,.463,.069,1],[.852,.349,.418,.048,1],
+    [.901,.295,.36,.034,.996],[.941,.195,.241,.012,.991],
+    [.95,.087,.141,0,.982],[.953,.016,.028,0,.97]
+  ],(a,y,w,d,pitch,k)=>{
+    const seam=bell(sin(a*4)/.31)*smooth((y-.567)/.124)*smooth((.957-y)/.105),c=cos(a);
+    const r=1-.038*seam+.016*sin(3*a+.72);
+    return [w*sin(a)*r,y+pitch*c-.016*seam-.013*sin(a)*sin(4*y)-.048*smooth((y-.709)/.244),
+      -.058+d*c*r,k-.049*seam];
+  });
+  let prev;
+  for(const [length,dy,k] of [[0,-.032,.76],[.84,-.041,.816],[.984,-.034,.933],
+    [1,-.016,.993],[.959,-.004,1.032],[.723,.009,1],[0,.014,.96]]){
+    const next=row(near?36:16,u=>{
+      const a=(u-.5)*2.66,c=cos(a);
+      return [(.355+.016*length)*sin(a),.531+.116*c-.048*length*(1-c)+dy,
+        -.054+.428*c+length*(.019+.174*c*c),k];
+    },false);
+    if(prev)join(prev,next,false);
+    prev=next;
+  }
+  for(let i=start;i<pos.length;i+=3){
+    const x=pos[i],h=pos[i+1],z=pos[i+2];
+    pos[i]=.011+x*cos(.055)+z*sin(.055);
+    pos[i+1]=11.342+h-.018*z;
+    pos[i+2]=.032+z*cos(.055)-x*sin(.055)+.018*h;
+  }
+  const geo=new T.BufferGeometry();
+  geo.setAttribute('position',new T.Float32BufferAttribute(pos,3));
+  geo.setAttribute('finish',new T.Uint8BufferAttribute(finish,4,true));
+  geo.setIndex(idx);
+  geo.rotateY(p.a).translate(p.x,p.y,p.z);
+  geo.computeVertexNormals();
+  const normal=Int16Array.from(geo.attributes.normal.array,v=>round(v*32767));
+  geo.setAttribute('normal',new T.BufferAttribute(normal,3,true));
+  geo.computeBoundingSphere();
+  return geo;
+}
+
 function buildMainCourt(B,checkpoint){return assembleInStages(assembleMainCourt(B),checkpoint)}
 function* assembleMainCourt(B){
   const Y = B.g(-2, 25), b = B.frame(0, 0, 0, Y);
@@ -3144,9 +3539,7 @@ function* assembleMainCourt(B){
   }
   receptionPennants();
   yield 0.86;
-  // Monolithic rose granite and an abstract, deliberately faceless white
-  // stone silhouette. It is a fixed part of the architectural ensemble.
-  // The solid carved form and masonry are stationary scenery.
+  // 主楼广场石像、花岗岩基座和献花。
   function memorial() {
     const p=garden;
     p.block(0,0,3.844,3.503);
@@ -3162,70 +3555,85 @@ function* assembleMainCourt(B){
       p.box(0,h-.021,0,size+.018,.042,size+.026,'#d9aa93');
       p.step(0,0,size,size,h);
     }
-    // 900 × 720 mm block joints as on the refaced plinth.
-    p.box(0,1.121,0,3.854,.379,3.689,'#b99884');
-    p.box(0,2.959,0,3.595,3.32,3.455,'#ac8c75',0,'granite');
+    // Stagger the polished rose granite courses. The darker core remains
+    // visible through the joints and along the bevels of the two caps.
+    p.box(0,1.121,0,3.854,.379,3.689,'#b6938c',0,'granite');
+    p.box(0,2.959,0,3.595,3.32,3.455,'#906e68',0,'granite');
     for(let i=0;i<4;i++) {
       const f=p.frame(0,0,i*half),w=i%2===0?3.6:3.46;
       const dz=i%2===0?1.732:1.803;
       for(let j=0;j<5;j++){
-        const yy=1.312+j*.72,h=j===4?.422:.708;
+        const yy=1.312+j*.72,h=j===4?.427:.709;
         for(let t=0;t<(j%2?5:4);t++){
           const left=Math.max(0,t-(j%2?.5:0)),right=Math.min(4,t+1-(j%2?.5:0));
-          f.box(((left+right)/2-2)*w/4,yy+h/2,dz,w/4*(right-left)-.009,h,.02,
-            (j+i+t)%2===0?'#bc9c83':'#b89981',0,'granite');
+          f.box(((left+right)/2-2)*w/4,yy+h/2,dz,w/4*(right-left)-.011,h,.02,
+            (j+i+t)%2===0?'#c2a29b':'#be9e97',0,'granite');
         }
       }
     }
-    p.box(0,4.737,0,3.18,.221,3.041,'#b89a83',0,'flat');
-    p.box(0,5.004,0,2.46,.312,2.47,'#d7cbba',0,'flat');
-    p.sign(0,3.617,1.778,2.075,.509,'伟人雕像','#673e26',null,0,'serif');
-    p.box(0,3.041,-1.765,1.683,1.389,.104,'#725038',0,'metal');
-    p.box(0,3.041,-1.832,1.57,1.264,.034,'#825c45',0,'metal');
-    p.sign(0,3.503,-1.886,1.333,.152,'伟人雕像','#cea66d',null,PI,'serif');
-    for(let j=0;j<8;j++)p.box(0,3.304-.107*j,-1.863,j===7?.79:1.284,.012,.012,'#ad8458');
-    // Abstract architectural figure, fixed to the plinth, with a faceted
-    // head and long, wind-swept granite folds. No portrait texture or rig.
-    const ivory='#e0dccf', light='#eeeadd', dark='#c6bfaf';
-    function sweep(rows,shade,segments=15,flute=.0) {
-      const rings=rows.map(([x,y,z,w,d,fold=0])=>Array.from({length:segments},(_,j)=>{
-        const a=2*PI*j/segments;
-        const k=1+flute*(Math.sin(5*a+.3)+.4*Math.cos(8*a))+.018*Math.sin(2*a);
-        return [x+w*k*Math.sin(a),y+fold*(.591*Math.cos(a)+.31*Math.sin(a*3)),z+d*k*Math.cos(a)];
-      }));
-      for(let j=1;j<rings.length;j++)for(let k=0;k<segments;k++){
-        const a=rings[j-1],v=rings[j],m=(k+1)%segments;
-        p.face([a[k],a[m],v[m]],shade,'flat');
-        p.face([a[k],v[m],v[k]],shade,'flat');
+    function capStone(y,top,w,d,cut,col){
+      p.box(0,(y+top-cut)/2,0,w,top-y-cut,d,col,0,'granite');
+      const rim=(x,z,h)=>[[-x,h,z],[x,h,z],[x,h,-z],[-x,h,-z]];
+      const lo=rim(w/2,d/2,top-cut),hi=rim(w/2-cut,d/2-cut,top);
+      for(let i=0;i<4;i++){
+        const j=(i+1)%4;
+        p.face([lo[i],lo[j],hi[j],hi[i]],col,'granite');
       }
-      for(const j of [0,rings.length-1]) for(let k=0;k<segments;k++)p.face([rows[j].slice(0,3),rings[j][k],rings[j][(k+1)%segments]],shade,'flat');
+      p.face(hi,col,'granite');
     }
-    for(const t of sides) {
-      p.oval(t*.375,5.267,.173,.379,.131,.608,dark,'flat',12);
-      sweep([[t*.382,5.196,.042,.358,.415],[t*.376,5.38,.018,.346,.408],[t*.36,5.484,0,.374,.434],
-        [t*.369,6.38,-.052,.316,.363],[t*.355,6.887,.027,.341,.408],[t*.334,8.194,0,.418,.502]],ivory,12,.054);
-      sweep([[t*.921,8.946,-.512,.166,.236],[t*1.067,9.248,-.343,.197,.263],[t*1.085,9.546,-.23,.218,.298],
-        [t*1.016,10.223,-.009,.209,.321],[t*.823,10.813,.023,.226,.337],[t*.726,10.991,0,.153,.156]],ivory,12,.021);
-      p.rod([t*1.025,9.311,-.478],[t*.209,8.968,-.801],.217,ivory,10,'flat');
+    capStone(4.619,4.923,3.19,3.04,.024,'#bf9f98');
+    capStone(4.923,5.16,2.31,2.23,.039,'#cec6ba');
+
+    // 毛泽东. Model the narrow copper strokes in relief, with dark returns
+    // down to the stone. Coordinates run across and down each letter.
+    function lettering(cx,strokes){
+      for(const [width,...path] of strokes){
+        const pts=path.map(([u,v])=>[cx+(u-50)*.0041,4.087-v*.00542]);
+        const normals=pts.slice(1).map(([x,y],i)=>{
+          const dx=x-pts[i][0],dy=y-pts[i][1],l=Math.hypot(dx,dy);
+          return [-dy/l,dx/l];
+        });
+        const edges=pts.map(([x,y],i)=>{
+          const [a,b]=normals[i-1]||normals[0],[u,v]=normals[i]||normals[i-1];
+          const r=width*.0005/(1+a*u+b*v);
+          return sides.map(s=>[x+s*(a+u)*r,y+s*(b+v)*r,1.782]);
+        });
+        function edge(a,b){
+          p.face([[a[0],a[1],1.733],[b[0],b[1],1.733],b,a],'#512c23','bronze');
+        }
+        for(let i=1;i<edges.length;i++){
+          const [a,b]=edges[i-1],[c,d]=edges[i];
+          p.face([a,c,d,b],'#873c30','bronze');
+          edge(a,c);edge(d,b);
+        }
+        edge(edges[0][1],edges[0][0]);
+        edge(...edges[edges.length-1]);
+      }
     }
-    p.oval(.021,8.977,-.792,.387,.192,.226,dark,'flat');
-    sweep([[-.058,7.052,-.221,.904,.514,-.385],[-.072,7.364,-.121,.955,.619,-.351],
-      [-.065,8.114,-.007,.973,.631,-.123],[.017,8.679,-.033,.936,.676],
-      [.04,9.512,-.001,.824,.675],[.055,10.132,.023,.847,.681],[.023,10.765,.051,.89,.546],
-      [0,10.993,.002,.678,.463],[0,11.156,0,.466,.326]],ivory,19,.036);
-    // Projecting folded corner of the granite overcoat.
-    const a=[[-.13,8.464,.647],[-.691,8.154,.706],[-1.152,7.622,.672],[-1.513,7.203,.433],[-1.738,7.161,.059],[-1.346,6.972,-.564],[-.652,6.784,-.653]];
-    const z=[[-.047,9.551,.663],[-.534,9.231,.572],[-.829,8.963,.473],[-1.009,8.734,.281],[-1.048,8.533,.037],[-.927,8.028,-.467],[-.793,7.784,-.652]];
-    for(let j=0;j<a.length-1;j++){
-      p.face([a[j],a[j+1],z[j+1]],light,'flat');
-      p.face([z[j+1],z[j],a[j]],ivory,'flat');
-      p.rod(a[j],a[j+1],.041,light,6,'flat');
+    lettering(-.73,[
+      [29,[9,16],[45,12],[85,4]],[27,[8,39],[90,35]],[29,[1,65],[98,57]],
+      [38,[42,12],[42,87],[44,94],[51,96],[83,96],[91,93],[94,78]]
+    ]);
+    lettering(0,[
+      [34,[6,7],[22,18]],[34,[1,33],[17,43]],[38,[7,91],[22,55]],
+      [28,[29,8],[87,8],[76,22],[55,34],[27,44]],[30,[38,10],[52,25],[72,37],[98,44]],
+      [27,[33,56],[91,56]],[29,[25,74],[99,74]],[37,[61,41],[61,99]]
+    ]);
+    lettering(.73,[
+      [29,[3,21],[99,21]],[33,[46,2],[29,30],[10,51],[90,51]],
+      [38,[53,32],[53,90],[50,96],[32,95]],[34,[32,63],[19,78],[3,89]],
+      [34,[70,64],[85,76],[96,88]]
+    ]);
+    for(const [text,y,w,h] of [['MAO  ZE  DONG',3.218,2.86,.245],['1893–1976',2.936,2.1,.225]]){
+      p.sign(-.009,y-.013,1.751,w,h,text,'#69463c',null,0,'serif');
+      p.sign(0,y,1.77,w,h,text,'#893f32',null,0,'serif');
     }
-    sweep([[.002,11.008,.038,.295,.266],[.02,11.294,.015,.341,.314],[.023,11.7,.038,.37,.357],
-      [.002,12.075,.004,.367,.352],[.013,12.226,-.024,.283,.261],[0,12.26,-.065,.151,.145]],light,11);
-    for(const t of sides) {
-      p.face([[t*.49,10.998,.589],[t*.691,10.664,.448],[-.09,10.226,.797]],light,'flat');
-      p.face([[t*.401,11.01,.542],[-.09,10.226,.797],[-.09,10.764,.722]],dark,'flat');
+    if(typeof staticItem==='function'){
+      const sculpture=courtFigure(p,true),distant=courtFigure(p,false);
+      const mesh=new T.Mesh(sculpture,solidMat);
+      mesh.name='主楼广场 · 毛泽东石像';
+      staticItem(mesh);
+      savedMeshes.at(-1).rounded=[sculpture,distant,distant,distant];
     }
     for(const s of sides)for(const t of sides) {
       p.box(s*4.702,.71,t*3.348,.53,.247,.501,'#675f55',0,'metal');

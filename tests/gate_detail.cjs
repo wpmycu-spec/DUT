@@ -15,7 +15,7 @@ const source=['core','content','arrival','grading','terraces','xishan','west','m
 const api=vm.compileFunction(source+`
   fitStreetGrades();adjustXishanTerrain();adjustWestTerrain();indexCampusRoads();
   return {B,Builder,scene,ticks,buildXishan,buildShuyang,buildShops,buildLingshui,
-    buildSouthThreshold,lingshuiDrive,westGateSnow,triBatches,MM,
+    buildSouthThreshold,lingshuiDrive,westGateSnow,triBatches,MM,signs,
     getLOD:()=>forcedLOD,setQuality:q=>{quality=q}};`,Object.keys(ctx))(...Object.values(ctx));
 const {B,Builder}=api;
 const gate=B.frame(-91.21,159.24,-1.349,B.g(-91.21,159.24));
@@ -34,6 +34,8 @@ const arms=new Map();
 const gullies=new Map(),covers=new Map(),screens=new Map(),feet=[],readers=[],pads=[];
 const ribs=new Map(),ledges=new Map(),lamps=new Map();
 const threshold=[],kerbs=[],roadFrames=new Map(),signBody=[];
+const tablets=[];
+const acrossGate=(x,z)=>(x-gate.x)*gate.c-(z-gate.z)*gate.s;
 let wells=0;
 const append=(map,key,value)=>{
   if(!map.has(key))map.set(key,[]);
@@ -63,6 +65,10 @@ Builder.prototype.streetLight=function(style,yaw=0,scale=1){
 };
 Builder.prototype.box=function(x,y,z,w,h,d,c,a,m){
   if(isCrossing(this)&&y===2.682)oneSpan('sign');
+  if(c==='#fffef5'&&m==='white'&&Math.cos(this.a-gate.a)>.999&&Math.hypot(this.x-gate.x,this.z-gate.z)<8){
+    const [u,v]=this.pt(x,z+d/2);
+    tablets.push({x:u,y:this.y+y,z:v,w,h});
+  }
   if(Math.hypot(this.x+65.2,this.z-169.1)<.2){
     if(w===4.124&&h===.069)shelves.push(y+h/2);
     if(w===.205&&h===.282)issues.push({x,y,bottom:y-h/2,front:z+d/2});
@@ -122,6 +128,21 @@ try{
 }
 assert.equal(api.getLOD(),0);
 assert.deepEqual(street,{lamp:1,rail:2,post:1,sign:2});
+// Match each inscription to the outward porcelain face, including the slope between piers.
+const names=api.signs.filter(s=>s.style==='westName');
+assert.equal(names.length,2,'西南门应有两处校名题字');
+assert.equal(tablets.length,2);
+for(const side of [-1,1]){
+  const onSide=p=>side*acrossGate(p.x,p.z)>0;
+  const p=tablets.find(onSide),s=names.find(onSide);
+  assert(p&&s&&s.text==='大连理工大学','两侧门柱应各有一处完整校名');
+  assert(Math.cos(s.a-gate.a)>.999,'西南门校名应面向校外');
+  const gap=(s.x-p.x)*gate.s+(s.z-p.z)*gate.c;
+  assert(gap>0&&gap<.02,'题字应贴近瓷牌正面');
+  assert(s.w>0&&s.h>s.w&&Math.abs(acrossGate(s.x,s.z)-acrossGate(p.x,p.z))+s.w/2<p.w/2
+    &&Math.abs(s.y-p.y)+s.h/2<p.h/2,'竖排校名越出牌面');
+  if(side<0)assert(s.y>p.y&&names.some(n=>n.h>s.h),'左牌校名应上移缩短，留出研究生院四字');
+}
 assert.equal(shelves.length,3);assert.equal(issues.length,51);assert.equal(labels.length,102);
 for(const book of issues){
   assert(shelves.some(top=>Math.abs(top-book.bottom)<.001),'刊物悬空或陷入搁板');

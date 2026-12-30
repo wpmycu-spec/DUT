@@ -1,5 +1,5 @@
-"""Compile only the two student materials in the browser's chosen WebGL 2 backend.
-No campus construction or draw call. Prevent regressions at program link time.
+"""Check student material linking, then compare actual NPC draws with float poses.
+Use --channel msedge on Windows to exercise ANGLE's D3D11 vertex fetch.
 """
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -41,6 +41,42 @@ window.testCoat=()=>{
  }
  return {name,results,elapsed:Math.round(performance.now()-start),draws:renderer.info.render.calls}
 };
+// Linking succeeds even when the GPU drops every packed instance. Frame
+// one real winter part at a time using its CPU-decoded world position.
+window.testCrowd=()=>{
+ const gl=renderer.getContext(),stage=new T.Scene(),size=96;
+ const lens=new T.OrthographicCamera(-.4,.4,.4,-.4,.01,4);
+ stage.background=new T.Color(0xff00ff);
+ stage.add(new T.AmbientLight(0xffffff,1));
+ renderer.setSize(size,size);
+ B.data={roads:[]};
+ buildLife(B);
+ ticks.at(-1)(.75,1/30,{x:-91.21,z:159.24,h:1.66,night:0,season:3});
+ const crowd=scene.getObjectByName('校园日常'),results=[];
+ function mask(){
+   renderer.render(stage,lens);
+   const pixels=new Uint8Array(size*size*4);
+   gl.readPixels(0,0,size,size,gl.RGBA,gl.UNSIGNED_BYTE,pixels);
+   return Array.from({length:size*size},(_,i)=>pixels[4*i]!==255||pixels[4*i+1]!==0||pixels[4*i+2]!==255);
+ }
+ for(const name of ['发顶','羽绒服','发型与五官']){
+   const mesh=crowd.getObjectByName(name),pose=new T.Matrix4();
+   if(!mesh?.count)throw Error('Missing winter fixture: '+name);
+   mesh.count=1;
+   mesh.getMatrixAt(0,pose);
+   lens.position.setFromMatrixPosition(pose);
+   lens.position.z+=1;
+   stage.add(mesh);
+   const packed=mask();
+   mesh.instanceMatrix=new T.InstancedBufferAttribute(new Float32Array(pose.elements),16);
+   const reference=mask(),area=reference.filter(Boolean).length;
+   const diff=reference.filter((on,i)=>on!==packed[i]).length;
+   if(area<20||diff>area*.03||gl.getError())throw Error(name+' silhouette mismatch '+diff+'/'+area);
+   results.push({name,area,diff});
+   stage.remove(mesh);
+ }
+ return results;
+};
 """
 
 def run(channel):
@@ -63,6 +99,7 @@ def run(channel):
             page.wait_for_timeout(300)
             assert not errors and data['draws']==0 and len(data['results'])==3
             assert all(m['linked'] and m['error']==0 for m in data['results'])
+            print('NPC silhouettes',page.evaluate('()=>testCrowd()'),flush=True)
             assert page.evaluate("()=>!view.getContext('webgl2').isContextLost()")
         finally:
             browser.close()

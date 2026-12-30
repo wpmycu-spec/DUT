@@ -108,6 +108,11 @@ for(const distance of [1.17,2.6,6,14,37,64]){
         assert(m.count<=m.instanceMatrix.count);
         if(!m.count)continue;
         surface(m);seen.add(m.name);
+        if(m.packed){
+          assert(m.instanceMatrix.normalized,m.name+' needs normalized SHORT matrix columns on D3D11');
+          // Both -32768 and -32767 would become -1 in the vertex shader.
+          assert(!m.instanceMatrix.array.subarray(0,16*m.count).includes(-32768),m.name+' outside SNORM range');
+        }
         for(let j=0;j<m.count;j++){
           m.getMatrixAt(j,a);other.getMatrixAt(j,b);
           assert(a.elements.every(Number.isFinite),m.name);

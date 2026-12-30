@@ -8,6 +8,7 @@ function gateFilm(path,stage,reading=false){
  const wash=(name,colors,x=0)=>'<linearGradient id="'+id+name+'" x2="'+x+'" y2="1">'+
   colors.map((c,i)=>'<stop offset="'+i/(colors.length-1)+'" stop-color="'+c+'"/>').join('')+'</linearGradient>';
  const palette='<defs>'+
+  `<path id="${id}name" d="${DUT_NAME}"/>`+
   wash('sky',reading?['#7797b5','#ffc9a2','#ffe7ae']:['#6bb7bd','#acd9c9','#ffdf9d'],.22)+
   wash('stone',['#fff1c3','#e8be8b','#c68f76'],.32)+wash('path',['#fff4ba','#f5c58a','#d38d62'],.25)+
   wash('skin',['#ffe2ad','#ffbc86','#eb8866'],.35)+wash('leaves',['#fff194','#ffc657','#e58135'],.4)+
@@ -39,21 +40,22 @@ function gateFilm(path,stage,reading=false){
   repeat(10,i=>at((i*39)%89-40,-131-i*17%48,.68+i%3*.25,
    shape('M0 2q-12-5-6-9l5 2 1-4q10 2 0 11',i%2?'#fff4ac':'#ed9a39')));
  // West gate, paired amber lamps, limestone piers and flanking sentry booths.
- function pier(x,title){
+ function pier(x,graduate=false){
   return box(x,-126,36,126,paint('stone'))+box(x+30,-126,6,126,'#ae876f')+
    box(x,-120,36,9,'#7c4d4266')+box(x+1,-104,2,99,'#fff2c0')+
    repeat(4,i=>line('M'+x+' '+(-19*i-7)+'h36','#91634d77',1))+
    line('M'+x+' -111h30v6h-30','#ba977e',3)+box(x+9,-98,12,20,'#89634e',1)+box(x+11,-96,8,16,gold)+
    box(x+15,-88,2,15,'#675544')+line('M'+(x+11)+' -90h8','#675544',1)+
    dot(x+15,-89,21,paint('sun'))+box(x+7,-74,17,70,'#845c49')+box(x+8,-73,15,68,ivory)+
-   `<text x="${x+15.5}" y="-39" fill="${ink}" font-size="${62/title.length}" font-family="serif" font-weight="bold" text-anchor="middle" style="writing-mode:vertical-rl">${title}</text>`;
+   `<use href="#${id}name" fill="${ink}" transform="translate(${x+15.5} ${graduate?-51.5:-39}) scale(${graduate?'.33 .148':'.27 .23'}) translate(-18 -135)"/>`+
+   (graduate?`<text x="${x+15.5}" y="-18.5" fill="${ink}" font-size="6" font-family="serif" font-weight="bold" text-anchor="middle" style="writing-mode:vertical-rl">研究生院</text>`:'');
  }
  const booth=box(148,-86,144,86,'#d1ab81')+box(148,-89,147,8,'#ffe2ae')+
   box(148,-81,144,9,'#b38a6c')+repeat(2,i=>at(177+62*i,-62,1,box(0,0,30,45,teal)+
    box(3,4,24,29,'#7baba0')+shape('M3 27L23 4h4v4L6 33H3','#ffe6b490')+
    line('M1 14h28M15 1v40',ink)+box(-3,44,36,3,'#ffe2ac')))+box(148,-7,144,7,'#967762');
  const gate=at(close?200:end?320:266,194,close?1.24:end?1.15:.92,
-  at(0,0,1,booth)+at(0,0,1,booth,true)+pier(-150,'大连理工大学研究生院')+pier(114,'大连理工大学')+
+  at(0,0,1,booth)+at(0,0,1,booth,true)+pier(-150,true)+pier(114)+
   box(-143,-133,286,17,'#946958')+box(-160,-148,320,22,paint('stone'))+
   repeat(9,i=>line('M'+(i*32-128)+' -146v17','#af776270',1))+
   repeat(2,i=>at(i?-132:132,-111,1,repeat(5,j=>box(-15+6*j,-12,3,11,'#92634c'))))+

@@ -1118,6 +1118,27 @@ varying float vPane;
  varying vec4 vSection,vChamfer;
 #endif
 `+glazingGL+roomIlluminationGL()+`
+#ifndef PRIMITIVE
+// A shadow texel spans multiple folds in the stone. A hard depth test
+// makes the carving shadow itself in steps. Soften each of the four
+// depths over one texel while retaining cast shadows from the visor.
+float carvedShadow(vec3 p,vec3 n){
+ if(uShadowOn<.5||uIndoor>.5)return 1.;
+ vec3 v=(uSunMatrix*vec4(p,1.)).xyz*.5+.5;
+ float border=max(abs(v.x-.5),abs(v.y-.5))*2.;
+ if(border>.998||v.z>1.||v.z<0.)return 1.;
+ vec2 uv=v.xy/uTap-.5,f=fract(uv),r=(floor(uv)+.5)*uTap;
+ vec4 depth=vec4(texture2D(uSunMap,r).x,texture2D(uSunMap,r+vec2(uTap,0.)).x,
+                 texture2D(uSunMap,r+vec2(0.,uTap)).x,texture2D(uSunMap,r+vec2(uTap)).x);
+ vec3 receiver=uShadowBasis*n;
+ vec2 slope=receiver.xy/max(.48,receiver.z);
+ vec4 gap=(v.z-depth)/(uShadowPitch.x*uShadowPitch.y)
+          +vec4(0.,slope.x,slope.y,slope.x+slope.y)-dot(slope,f);
+ vec4 pass=1.-smoothstep(.08,1.42,gap);
+ float sun=mix(mix(pass.x,pass.y,f.x),mix(pass.z,pass.w,f.x),f.y);
+ return mix(sun,1.,smoothstep(.8,1.,border));
+}
+#endif
 void main(){
  if(uReflection>.5&&vP.y<uClip)discard;
  vec3 n=normalize(vN);
@@ -1979,7 +2000,18 @@ void main(){
  }
  #endif
  float facingSun=dot(n,uSun);
- float sh=facingSun>.001||glass>.003?directShadow(p,planeNormal):0.;
+ float sh=0.;
+ #ifndef PRIMITIVE
+ if(m==55.){
+  if(facingSun>.001)sh=carvedShadow(p,n);
+  if(ds<28.){
+   vec2 stoneUV=p.xy+p.z*vec2(.627,-.339);
+   vec3 grain=texture2D(uGrain,stoneUV*1.82).rgb-.5;
+   c*=1.+(.017*grain.r+.009*grain.b+.004*grit)*(1.-smoothstep(7.,28.,ds));
+  }
+ }else
+ #endif
+ if(facingSun>.001||glass>.003)sh=directShadow(p,planeNormal);
  float glancing=sh*smoothstep(.001,.116,facingSun);
  vec3 o=illuminate(c,n,p,sh,ao);
  // The reflected sky has already been lit. Apply local occlusion to
@@ -3095,6 +3127,11 @@ async function drawSigns(checkpoint){
   let oh=round(clamp(h*108,36,178)),ow=round(clamp(oh*w/h,42,1160));
   if(h>w*1.5){oh=round(clamp(text.length*54,60,644));ow=round(clamp(oh*w/h,45,147))}
   if(style==='dut')ow=oh=180;
+  // Pack the inscription sideways in a normal row. Match its resolution
+  // to the short screen edge so small displays don't fade it across the road.
+  if(style==='westName'){
+   ow=clamp(min(innerWidth,innerHeight),360,810);oh=round(ow*36/270)
+  }
   const k=[text,style,ow,oh,vertical].join('\0');
   let slot=unique.get(k);
   if(!slot){slot={text,style,ow,oh,vertical,copies:[]};unique.set(k,slot)}
@@ -3104,7 +3141,7 @@ async function drawSigns(checkpoint){
  function pack(ratio){
   let x=pad,y=pad,lh=0;
   for(const item of order){
-   let factor=min(1,ratio*clamp(Math.pow(94/min(item.oh,item.ow),.43),.78,1.67));
+   const factor=item.style==='westName'?1:min(1,ratio*clamp(Math.pow(94/min(item.oh,item.ow),.43),.78,1.67));
    item.w=max(12,round(item.ow*factor));item.h=max(12,round(item.oh*factor));
    if(x+item.w+pad>size){x=pad;y+=lh+pad*2;lh=0}
    item.x=x;item.y=y;x+=item.w+pad*2;lh=max(lh,item.h);
@@ -3162,6 +3199,9 @@ async function drawSigns(checkpoint){
   if(style==='dut'&&typeof DUT_SEAL==='string'&&typeof Path2D!=='undefined'){
    ctx.scale(w/187.02,h/187.02);ctx.translate(-105.795,-102.166);
    ctx.fill(new Path2D(DUT_SEAL))
+  }else if(style==='westName'){
+   ctx.rotate(-Math.PI/2);ctx.scale(h/36,w/270);ctx.translate(-18,-135);
+   ctx.fill(new Path2D(DUT_NAME))
   }else if(style==='magnolia')magnoliaMask(ctx,w,h,text==='玉兰花枝');
   else if(vertical){for(let i=0;i<chars.length;i++)ctx.fillText(chars[i],0,(i-(chars.length-1)/2)*h/chars.length)}
   else if(w>h*chars.length*.91&&chars.length>1&&/[\u4e00-\u9fff]/.test(text)){
@@ -3182,7 +3222,8 @@ async function drawSigns(checkpoint){
     const lift=it.floor==='terrain'?terrain(px,pz)-terrain(cx,cz):it.floor?0:(v-.5)*hh;
     entry.p.push(px,cy+lift,pz);
     // Store exact atlas texels. Even the largest sheet fits in 16 bits.
-    entry.uv.push(x+(it.mirror?1-u:u)*w,height-y-(1-v)*h);
+    if(style==='westName')entry.uv.push(x+(1-v)*w,height-y-(1-u)*h);
+    else entry.uv.push(x+(it.mirror?1-u:u)*w,height-y-(1-v)*h);
     entry.ink.push(...ink);entry.back.push(...back);
    }
    entry.idx.push(n,n+1,n+2,n,n+2,n+3);
