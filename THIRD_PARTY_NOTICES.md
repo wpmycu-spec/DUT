@@ -48,6 +48,14 @@ https://github.com/k2-fsa/sherpa-onnx
 https://github.com/XN-PHL/XNP-AnimeBase-CC0/blob/ad0bc38ee609e4d56fe603f21a6cdd1905c3c80d/ASSET-MANIFEST.json
 https://creativecommons.org/publicdomain/zero/1.0/
 
+## 西南门校名题字
+
+江泽民于 1993 年为大连理工大学题写校名。西南门两块门牌上的六个校名字形取自学校官网的矢量标识，参照校方视觉识别系统 A-6 竖式标准字及门牌实景排列。相关标识权利归原权利人。
+
+https://news.dlut.edu.cn/info/1022/80393.htm
+https://www.dlut.edu.cn/images/logo.svg
+https://www.dlut.edu.cn/xxgk/dxwh/xxVI.htm#a6
+
 ## 校园场景与纪念图片中的校徽
 
 校园纪念图片、未来学习中心与知行书院的铭牌使用了大连理工大学校徽，相关标识权利归原权利人。矢量轮廓由 DuTeX 中的 DUTLOGO.pdf 转换，保留其许可声明。游戏不代表校方。

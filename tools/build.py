@@ -98,6 +98,12 @@ def build(dev=False, dest=None, *, street=False):
     if len(seal) != 1 or seal[0].tag != '{http://www.w3.org/2000/svg}path':
         raise ValueError("Expected one outline in dut-seal.svg")
     script += "const DUT_SEAL=" + json.dumps(seal[0].attrib['d']) + ";\n"
+    # Keep the two distinct 大 outlines in their original reading order.
+    wordmark = ElementTree.parse(assets / 'dut-name.svg').getroot()
+    if (wordmark.get('viewBox') != '0 0 36 270' or
+            [p.get('aria-label') for p in wordmark] != list('大连理工大学')):
+        raise ValueError("Expected six vertical glyphs in dut-name.svg")
+    script += "const DUT_NAME=" + json.dumps(''.join(p.attrib['d'] for p in wordmark)) + ";\n"
     script += "".join(code(name) for name in modules)
     if dev or street:
         # Give the inspector and street preview the same definite viewport

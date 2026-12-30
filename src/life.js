@@ -34,12 +34,14 @@ function campusClothingLight(material,crowd=false,origins=null){
           #ifdef USE_INSTANCING
             mat4 studentPose=instanceMatrix;
             if(studentPose[3].w<0.){
-              vec3 cell=vec3(studentPose[0].w,studentPose[1].w,studentPose[2].w);
+              // SNORM divides every component by 32767. That factor cancels
+              // between the basis and its scale tag, but not for position.
+              vec3 cell=round(vec3(studentPose[0].w,studentPose[1].w,studentPose[2].w)*32767.);
               float unit=(-1./32768.)/studentPose[3].w;
               studentPose[0]=vec4(studentPose[0].xyz*unit,0.);
               studentPose[1]=vec4(studentPose[1].xyz*(2.*unit),0.);
               studentPose[2]=vec4(studentPose[2].xyz*unit,0.);
-              studentPose[3]=vec4(cell+studentPose[3].xyz*(1./32768.),1.);
+              studentPose[3]=vec4(cell+studentPose[3].xyz*(32767./32768.),1.);
             }
             #define instanceMatrix studentPose
           #endif
@@ -404,7 +406,9 @@ function buildLife(B) {
   }
   function pack(m){
     const data=new Int16Array(m.instanceMatrix.count*16);
-    m.instanceMatrix=new T.InstancedBufferAttribute(data,16).setUsage(T.DynamicDrawUsage);
+    // ANGLE/D3D11 can misread unnormalized SHORT columns of a mat4.
+    // Use signed normalized vertex fetch and keep the CPU words intact.
+    m.instanceMatrix=new T.InstancedBufferAttribute(data,16,true).setUsage(T.DynamicDrawUsage);
     m.getMatrixAt=unpackPose;
     m.packed=true;
   }

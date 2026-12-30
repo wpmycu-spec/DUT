@@ -2406,9 +2406,8 @@ function buildXishan(B) {
     const snow=typeof westGateSnow==='function'?westGateSnow(B):null;
     const yellowStone='#d8cfba',paleStone='#ece5d2',iron='#4e493d',joint='#756755';
     const ashlar=['#d8cfb8','#dcd1be','#d6cbb6','#dcd3c0','#d7cdb9','#d9d1bd','#ded6c3'];
-    // A separate, more upright hand for the two painted entrance tablets.
-    // Each triplet gives x, y and brush radius in hundredths of a character.
-    // The strokes live in the existing face batch, independent of OS fonts.
+    // Only the reverse and the graduate-school suffix use these strokes.
+    // Triplets give x, y and brush radius in hundredths of a character.
     const ink={
       西:[
         [7,19,1,19,22,5,51,17,4,79,13,5,91,16,1],
@@ -2431,43 +2430,6 @@ function buildXishan(B) {
         [23,6,.5,36,13,5,37,21,1],
         [12,25,1,18,32,5,16,85,4,14,94,1],
         [43,19,.7,54,20,4,81,14,5,89,19,5,86,78,4,81,94,6,61,84,.7]],
-      大:[
-        [6,43,1,17,46,5,42,41,4,79,33,4,89,36,1],
-        [48,4,1,57,10,5,51,42,5,41,65,4,28,82,3,9,94,.4],
-        [48,46,1,57,61,4,75,79,6,94,88,.4]],
-      连:[
-        [10,15,1,22,20,5,25,29,1],
-        [31,27,.5,47,26,4,79,19,4,86,21,1],
-        [55,5,1,62,10,4,50,29,4,36,47,3,35,51,4,48,47,3,78,39,1],
-        [60,32,1,64,36,4,61,60,4,60,79,1],
-        [28,64,1,37,65,4,60,59,4,82,55,4,91,58,1],
-        [6,47,.8,14,46,4,21,42,4,23,45,4,17,55,2,24,62,4,22,70,3,15,78,1],
-        [5,86,1,18,77,5,29,78,4,60,85,5,80,87,5,97,84,.6]],
-      理:[
-        [5,25,1,14,26,4,32,20,4,37,22,1],
-        [19,25,2,24,30,4,20,69,3],
-        [8,50,1,15,49,4,34,42,2],
-        [4,78,1,10,79,5,21,72,4,36,60,.7],
-        [39,18,1,44,22,4,47,53,3,45,57,1],
-        [44,19,2,75,11,4,88,13,4,82,34,3,79,50,2],
-        [46,35,1,72,29,4,78,31,.8],
-        [46,53,2,65,48,4,80,46,3],
-        [60,18,2,63,23,4,61,56,4,59,84,3],
-        [40,70,1,48,71,4,77,65,4,83,66,1],
-        [24,90,.6,39,90,4,68,85,4,88,85,5,95,89,1]],
-      工:[
-        [16,29,1,26,32,5,56,26,5,76,21,5,82,23,1],
-        [46,29,1,54,34,6,50,60,4,48,75,3],
-        [4,79,1,16,82,6,51,77,4,76,73,5,88,75,6,96,81,.5]],
-      学:[
-        [16,15,.6,25,21,5,26,30,1],
-        [40,7,1,48,17,5,47,26,.8],
-        [76,4,1,79,11,5,63,30,1],
-        [15,30,1,13,43,5,8,50,1],
-        [14,37,1,40,34,4,80,29,4,93,33,5,80,45,1],
-        [28,48,1,39,48,4,65,42,4,70,45,2,49,59,1],
-        [43,56,1,53,62,4,54,84,4,51,94,6,34,85,.6],
-        [6,68,1,17,70,5,50,66,4,80,62,4,92,65,1]],
       研:[
         [6,23,1,14,24,4,39,18,3.5,43,20,.5],
         [23,23,2,27,27,4,17,46,3,4,59,.5],
@@ -2503,8 +2465,8 @@ function buildXishan(B) {
         [54,58,1,57,63,4,49,79,3,30,94,.6],
         [69,55,1,72,60,4,69,80,4,73,87,4,88,86,5,93,82,4,91,70,.5]]
     };
-    function tablet(f,letters,centre,span){
-      const pitch=span/letters.length,unit=min(.00504,pitch*.0099);
+    function tablet(f,letters,centre,span,width){
+      const pitch=span/letters.length,unit=min(.00504,pitch*.0099),dxUnit=width?width/100:unit;
       Array.from(letters).forEach((ch,j)=>{
         const y=centre+pitch*((letters.length-1)/2-j);
         for(const path of ink[ch]){
@@ -2512,7 +2474,7 @@ function buildXishan(B) {
           function knot(x,v,r){
             if(last){
               const [a,b,t]=last,dx=x-a,dy=v-b,n=1/hypot(dx,dy);
-              const corner=(u,w,p,s,k)=>[(u-50+p*n*(k*dx-s*dy))*unit,y+(50-w-p*n*(k*dy+s*dx))*unit,.965];
+              const corner=(u,w,p,s,k)=>[(u-50+p*n*(k*dx-s*dy))*dxUnit,y+(50-w-p*n*(k*dy+s*dx))*unit,.965];
               f.face([corner(a,b,t,1,-.39),corner(x,v,r,1,.39),
                 corner(x,v,r,-1,.39),corner(a,b,t,-1,-.39)],'#211f1d','flat');
             }
@@ -2716,8 +2678,14 @@ function buildXishan(B) {
         f.box(0,y,.947,.58,h-.029,.022,'#fffef5',0,'white');
         for(const x of [-.252,.252])for(const s of [-1,1])
           f.oval(x,y+s*(h*.5-.09),.96,.012,.012,.007,iron,'metal',6);
-        const inscription=outer?(side>0?'大连理工大学':'大连理工大学研究生院'):'西南门';
-        closeBy(()=>tablet(f,inscription,y,h-.15));
+        if(outer){
+          // On the left tablet the calligraphy is wider and more closely
+          // spaced, with a small gap above the four upright characters.
+          const graduate=side<0;
+          f.sign(0,y+(graduate?.575:0),.965,graduate?.469:.379,graduate?1.865:2.88,
+            '大连理工大学','#241d19',null,0,'westName');
+          if(graduate)closeBy(()=>tablet(f,'研究生院',y-.944,1.08,.399));
+        }else closeBy(()=>tablet(f,'西南门',y,h-.15));
         // Narrow lantern, amber diffuser and the bronze ribs that cast
         // shadows across the glass, visible also when the light is off.
         f.box(0,4.216,.867,.291,.806,.126,'#42392c',0,'metal');
