@@ -64,8 +64,10 @@ def viewpoints():
         if r.get("cover"):
             r.update(covers[r["id"]])
         if not (re.fullmatch(r"[a-z]+", r["id"]) and r["season"] in range(4)
-                and r["time"] in range(4) and len(r["camera"]) == 7 and
-                all(math.isfinite(x) for x in r["camera"]) and 20 <= r["camera"][6] <= 92):
+                and r["time"] in range(4) and len(r["camera"]) == 7
+                and len(r["target"]) == 3 and 20 <= r["vertical"] <= 92
+                and all(math.isfinite(x) for x in r["camera"] + r["target"])
+                and 20 <= r["camera"][6] <= 92 and r["tip"].strip() and r["portraitTip"].strip()):
             raise ValueError("Invalid scenic view")
     return records
 
@@ -143,7 +145,12 @@ def build(dev=False, dest=None, *, street=False):
         script += "const WINTER_VIEWS=" + json.dumps(shots, ensure_ascii=False) + ";\n"
         views = viewpoints()
         for place in views:
-            place['image'] = uri(assets / 'views' / (place['id'] + '.webp'), 'image/webp')
+            image = uri(assets / 'views' / (place['id'] + '.webp'), 'image/webp')
+            if place.get('cover'):
+                place['image'] = image
+            else:
+                # Only cover thumbnails appear before the campus is ready.
+                defer('scenic-' + place['id'], image)
         script += "const SCENIC_VIEWS=" + json.dumps(views, ensure_ascii=False, separators=(',', ':')) + ";\n"
         marks = json.loads(read(assets / 'rear.json'))
         if (len(marks) != 144 or any(len(row) != 3 or not all(isinstance(v, int) for v in row)

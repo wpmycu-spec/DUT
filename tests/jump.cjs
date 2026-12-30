@@ -186,7 +186,7 @@ for(const dt of times)for(const fast of [false,true])for(const scale of [.25,.75
  if(fast)pressed.add('ShiftLeft');
  pressed.add('KeyW');advance(1,dt);
  assert(abs(p.x-365-speed*scale*(1-(1-Math.exp(-13))/13))<1e-6,'flight run-up drift');
- assert(abs(p.y-(high?111.5:102.5))<1e-7,'cruise changed hover height');
+ assert(abs(p.y-(high?116:102.5))<1e-7,'cruise changed hover height');
  // Keep the same speed setting while measuring inertia on W release.
  pressed.delete('KeyW');advance(1,dt);
  assert(abs(p.x-365-speed*scale)<.003,'flight stopping distance');
@@ -197,6 +197,17 @@ for(const dt of times)for(const fast of [false,true])for(const scale of [.25,.75
   assert(abs((p.x-start)/dt-normal*scale)<.001,'boost remained on the first frame after Shift release');
  }
  toggle();assert(p.grounded&&p.y===100);
+}
+// Vertical controls share the speed preference and keep both altitude stops.
+for(const dt of times)for(const scale of [.25,1,1.75])for(const fast of [false,true]){
+ const pilot={launch:1,y:180,floor:100};
+ const climb=dir=>t=>game.flyStep(pilot,0,0,t,dir,fast,scale);
+ advance(1,dt,climb(1));
+ assert(abs(pilot.y-180-(fast?13.5:4.5)*scale)<1e-7);
+ advance(1,dt,climb(-1));
+ assert(abs(pilot.y-180)<1e-7);
+ pilot.y=343.99;advance(.1,dt,climb(1));assert.equal(pilot.y,344);
+ pilot.y=100.63;advance(.1,dt,climb(-1));assert.equal(pilot.y,100.62);
 }
 // At maximum boost one long frame can travel over 17 m. Approach a 6 cm
 // facade from both sides, head-on and at an angle, including after descent.
@@ -272,7 +283,7 @@ for(const dt of times){
  const [u,v,w]=game.eye();
  assert(Math.hypot(u-x,v-y,w-z)<.15,'early descent snapped the camera');
  releaseMotion();advance(.8,dt);
- assert(abs(p.y-altitude+.05)<1e-7,'automatic lift resumed after descent');
+ assert(abs(p.y-altitude+.075)<1e-7,'automatic lift resumed after descent');
  toggle();assert(p.grounded&&p.y===100);
  toggle();hopUp();advance(.8,dt);
  assert(abs(p.y-102.5)<1e-7,'second takeoff lost lift');
@@ -303,12 +314,12 @@ for(const dt of times){
  releaseMotion();p.yaw=PI;p.third=true;game.walkingView();
  assert(game.viewZ()>-827.5,'orbit crossed a wall');
  p.yaw=0;pressed.add('Space');advance(3,dt);releaseMotion();
- assert(abs(p.y-111.5)<1e-7,'held climb');
+ assert(abs(p.y-116)<1e-7,'held climb');
  pressed.add('KeyW');advance(.7,dt);releaseMotion();
  assert(p.z<-829,'high flight failed to clear a roof');
  toggle();assert(p.grounded&&!p.fly&&p.y===p.floor&&passable(p.x,p.z,.284,p.floor));
  placeWalker(518,-823,0);toggle();pressed.add('Space');hopUp();advance(1,dt);
- assert(abs(p.y-103.1)<1e-7,'held takeoff rate');
+ assert(abs(p.y-103.4)<1e-7,'held takeoff rate');
  pressed.clear();pressed.add('KeyC');advance(2,dt);
  assert(abs(p.y-100.62)<1e-7,'descent clipped the deck');
 }

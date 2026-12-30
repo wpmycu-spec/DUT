@@ -78,6 +78,7 @@ def test():
             assert page.evaluate("!document.getElementById('document').hidden")
             assert page.evaluate("sessionEval('!!metrics.recovering')")
             assert page.evaluate("""sessionEval('Object.values(CAMPUS_VOICE).every(Boolean) && WINTER_VIEWS.slice(1).every(v=>v.image)')""")
+            assert page.evaluate("""sessionEval('SCENIC_VIEWS.every(v=>v.image.startsWith("data:image/webp;base64,"))')""")
             assert not page.locator('script[id^="media-"]').count()
             print('PASS early tap, deferred frames, lightweight entry and automatic unsealing')
         finally:

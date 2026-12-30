@@ -87,7 +87,7 @@ function tryStep(ts){
  avatars.update(visible?[{x:tp.x,y:tp.y,z:tp.z,color:0,yaw:PI-tp.yaw,id:'me',flying:fly,action:bike?'bike':moving&&!fly?'run':'idle'}]:[],elapsed,dt);
  const grip=avatars.handlebar;
  if(grip){grip.visible=bike&&!third&&!fly&&!closeMode;if(grip.visible){grip.position.copy(camera.position);grip.quaternion.copy(camera.quaternion);grip.rotateX(-clamp(tp.pitch,-.39,.44)*.51)}}
- if(audible)amb.update({x:tp.x,z:tp.z,speed:moving?bike?7:3.8:0,night,indoor,ride:false,season,bike,standing:!fly}); actualRender(dt);requestAnimationFrame(tryStep)
+ if(audible)amb.update({x:tp.x,z:tp.z,fountainClock:elapsed,altitude:fly?tp.y-tp.floor:0,speed:moving?bike?7:3.8:0,night,indoor,ride:false,season,bike,standing:!fly}); actualRender(dt);requestAnimationFrame(tryStep)
 }
 function tryHints(){
  if(closeMode&&fps.active())fps.release();
@@ -97,7 +97,8 @@ function tryHints(){
  if(closeMode==='wed')offer('E · 换个姿势　　Esc 返回',()=>{viewI=(viewI+1)%3;wedding.pose(viewI)});
  else if(closeMode==='kitty')offer('E · 摸摸它　　Esc 返回',()=>{cats.pet(catI);if(audible)amb.play('pet')});
  else if(!fly){
-  if(!indoor&&!bike&&nearbyCycle(tp,3.9))offer('E · 骑走这辆单车',()=>dom('cycle').click(),.056);
+  const cycle=!indoor&&!bike&&nearbyCycle(tp,3.9);
+  if(cycle)offer('E · '+cyclePrompt(cycle),()=>dom('cycle').click(),.056);
   if(bike)offer('E · 下车　空格刹车　G 响铃',()=>dom('cycle').click(),.01);
   for(let it of interacts){let d=hypot(it.x-x,it.z-z);if(d<it.r)offer('E · '+it.label,()=>it.id==='exit'?resumeTry():hop('@'+it.id),d)}
   if(hypot(x-wedding.x,z-wedding.z)<10)offer('E · 帮新人拍照',()=>{closeMode='wed';dom('home').textContent='返回';dom('home').hidden=false},.07);

@@ -736,7 +736,7 @@ function treeBoleMaterial(){
    bark=mix(bark,vec3(.973,.964,.932),chalk*brush*.371);
    bark=mix(bark,vec3(.929,.955,.988),max(.903*powder,sleeve));
   }
-  float shadow=directShadow(vP,n);
+  float shadow=dot(n,uSun)>0.?directShadow(vP,n):0.;
   vec3 o=illuminate(bark,n,vP,shadow,.668+.332*ground);
   if(uSeason>2.5){
    // Snow fills the lower hemisphere with diffuse blue light. Rougher
@@ -746,7 +746,7 @@ function treeBoleMaterial(){
   }
   o+=pavementLight(vP,h)*(bark*.46+.087)*(1.-smoothstep(94.,129.,d));
   if(uNight>.01&&d<32.)o+=localLight(vP,n,normalize(vP-cameraPosition),bark,d,.038);
-  gl_FragColor=vec4(air(o,vP),1.);
+  gl_FragColor=vec4(air(o,vP,d),1.);
  }`,{side:T.FrontSide},'instances')
 }
 // Each cell owns only transforms and colours. The four silhouettes, all
@@ -871,7 +871,7 @@ async function createGroves(checkpoint){
     float height=max(0.,vP.y-ground);
     lit+=pavementLight(vP,height)*(.36*base+.039)*(1.-smoothstep(28.,53.,d));
    }
-   gl_FragColor=vec4(air(rollWhite(lit),vP),coverage);return;
+   gl_FragColor=vec4(air(lit,vP,d),coverage);return;
   }
   vec3 tint=col.rgb;
   if(met)tint=mix(tint,vec3(.261,.462,.149),.32);
@@ -925,12 +925,16 @@ async function createGroves(checkpoint){
   // Broken direct light and a diffuse skylight return. Keep the underside
   // cool, letting only the translucent blade catch warm light from behind.
   float openSky=.414+.124*facing+.169*col.g;
-  if(uSeason>1.5&&uSeason<2.5&&ginkgo)openSky+=.05;
+  // Light transmitted and returned by neighbouring sprays keeps
+  // golden leaves legible under the canopy, diminishing towards dusk.
+  float shade=blade*(1.-sun)*(.29+.71*level)*(1.-uNight);
+  if(uSeason>1.5&&uSeason<2.5&&ginkgo)openSky+=.05+.103*shade;
+  else if(!pine)openSky+=.056*shade;
   vec3 ambient=mix(uAmbient,vec3(1.),.28)*openSky;
   vec3 direct=uDirect*(.13+.656*facing+.103*level)*sun;
   vec3 base=tint*(.387+.829*level)*(.822+.324*pollen);
   vec3 o=base*(ambient+direct)*(1.-uNight*.73);
-  vec3 viewDir=normalize(vP-cameraPosition);
+  vec3 viewDir=(vP-cameraPosition)/max(.0001,d);
   float trans=max(0.,dot(viewDir,uSun));
   float glow=trans*trans*trans*blade*(.19+.81*sun)*(1.-uNight)*(1.-.79*uWeather.y);
   o+=vec3(.012,.027,.045)*(1.-sun)*(1.-uNight)*(.74+level*.38);
@@ -959,10 +963,10 @@ async function createGroves(checkpoint){
   float peak=max(o.r,max(o.g,o.b));
   float hot=max(0.,peak-(blossom?.648:.49));
   float shoulder=1.-hot*hot/((.405+hot)*max(.001,peak));
-  float chroma=blossom?.037:mix(.092,.209,smoothstep(.19,.85,key));
+  float chroma=blossom?.037:mix(.092,.209,smoothstep(.19,.85,key))*(1.-.19*shade);
   vec3 toned=mix(o,vec3(key),chroma)*(blossom?vec3(1.):vec3(.956,.919,.991));
   o=mix(o,toned*shoulder,(.58+.42*blade)*(1.-uNight));
-  gl_FragColor=vec4(air(o,vP),coverage);
+  gl_FragColor=vec4(air(o,vP,d),coverage);
  }`,smoothLeaves?{
   // Coverage drives the MSAA mask, never the alpha sent to the page
   // compositor. Preserve destination alpha even on an opaque canvas.

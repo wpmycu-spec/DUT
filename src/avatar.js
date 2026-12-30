@@ -146,6 +146,47 @@ function studentStride(v){
   return Math.max(.51,v/Math.min(2.34,Math.max(walkHz,runHz)));
 }
 
+// A joint matrix is affine, including after applying its inverse bind.
+// Put translation in the spare channel of each basis vector. Keep Three's
+// full CPU matrices for picking, pose queries and bind-pose inspection.
+const campusJoints={
+  shader(shader){
+    shader.vertexShader=shader.vertexShader.replace('#include <skinning_pars_vertex>',`
+      #ifdef USE_SKINNING
+        uniform mat4 bindMatrix,bindMatrixInverse;
+        uniform highp sampler2D boneTexture;
+        mat4 getBoneMatrix(const in float i){
+          int j=int(i);
+          vec4 a=texelFetch(boneTexture,ivec2(0,j),0);
+          vec4 b=texelFetch(boneTexture,ivec2(1,j),0);
+          vec4 c=texelFetch(boneTexture,ivec2(2,j),0);
+          return mat4(vec4(a.xyz,0.),vec4(b.xyz,0.),vec4(c.xyz,0.),vec4(a.w,b.w,c.w,1.));
+        }
+      #endif
+    `);
+  },
+  write(rig){
+    const src=rig.boneMatrices,dst=rig.boneTexture.image.data;
+    for(let i=0,k=0;i<src.length;i+=16,k+=12){
+      dst[k]=src[i];dst[k+1]=src[i+1];dst[k+2]=src[i+2];dst[k+3]=src[i+12];
+      dst[k+4]=src[i+4];dst[k+5]=src[i+5];dst[k+6]=src[i+6];dst[k+7]=src[i+13];
+      dst[k+8]=src[i+8];dst[k+9]=src[i+9];dst[k+10]=src[i+10];dst[k+11]=src[i+14];
+    }
+  },
+  texture(){
+    const n=this.bones.length;
+    this.boneTexture=new THREE.DataTexture(new Float32Array(n*12),3,n,THREE.RGBAFormat,THREE.FloatType);
+    campusJoints.write(this);
+    this.boneTexture.needsUpdate=true;
+    return this;
+  },
+  // Non-identity bind poses (cats) still use Three's inverse bind step.
+  update(){
+    THREE.Skeleton.prototype.update.call(this);
+    if(this.boneTexture)campusJoints.write(this);
+  }
+};
+
 // Shape the light already on the cloth. A warm midtone, a narrow cool
 // half-shadow and a dark grazing edge keep silhouettes clear on a bright
 // background. Use the lit colour so lamp spill and room lights still work.
@@ -153,9 +194,10 @@ function studentStride(v){
 function portraitFinish(material,studio){
   const light=material.onBeforeCompile;
   material.defaultAttributeValues={portraitPart:[0,0]};
-  material.customProgramCacheKey=()=>studio?'dut-portrait':'dut-student-phong';
+  material.customProgramCacheKey=()=>studio?'dut-portrait-2':'dut-student-phong-2';
   material.onBeforeCompile=(shader,renderer)=>{
     light.call(material,shader,renderer);
+    campusJoints.shader(shader);
     const part='varying vec3 vPortraitPart;\n';
     // Most vertices follow just one joint. Blend only nonzero weights,
     // then reuse that transform for both the point and the normal.
@@ -172,7 +214,12 @@ function portraitFinish(material,studio){
       #endif
     `).replace('#include <skinnormal_vertex>',`
       #ifdef USE_SKINNING
-        objectNormal=mat3(bindMatrixInverse)*(mat3(pose)*objectNormal);
+        // The face, pupils and clothes use different scales on each
+        // axis. Transform their normals by the cofactor matrix. The
+        // common determinant cancels when Three normalizes the result.
+        vec3 a=pose[0].xyz,b=pose[1].xyz,c=pose[2].xyz;
+        mat3 surface=mat3(cross(b,c),cross(c,a),cross(a,b));
+        objectNormal=mat3(bindMatrixInverse)*(surface*objectNormal);
       #endif
     `).replace('#include <skinning_vertex>',`
       #ifdef USE_SKINNING
@@ -186,13 +233,16 @@ function portraitFinish(material,studio){
       if(closeUp>0.){
         float viewDot=clamp(dot(normal,normalize(vViewPosition)),0.,1.);
         float shade=dot(outgoingLight,vec3(.3,.55,.15))/(.024+dot(diffuseColor.rgb,vec3(.3,.55,.15)));
-        float lightBand=smoothstep(.763,.842,shade);
-        vec3 ramp=mix(vec3(.937,.838,.919),vec3(1.047,1.027,1.012),lightBand);
+        float lightBand=smoothstep(.654,.958,shade);
+        vec3 ramp=mix(vec3(.921,.852,.935),vec3(1.042,1.025,1.014),lightBand);
         float outline=1.-smoothstep(.075,.282,viewDot);
         vec3 finish=outgoingLight*ramp*(1.-.61*outline);
         if(vPortraitPart.x<.5){
           // The second byte on cloth holds the contact shade at the cut.
-          finish*=1.-vPortraitPart.y*vec3(.00184,.00189,.00151);
+          float fold=vPortraitPart.y;
+          float edge=(1.-viewDot)*(1.-viewDot);
+          finish+=edge*(.017+.064*lightBand)*(vec3(.27,.35,.44)+.42*diffuseColor.rgb);
+          finish*=1.-fold*vec3(.00184,.00189,.00151);
         }else if(vPortraitPart.x<2.5){
           // Roll the face into the shade without a hard band through the
           // cheek. Reflections in the eyes survive a turn away from the key.
@@ -205,7 +255,15 @@ function portraitFinish(material,studio){
           vec3 tint=mix(vec3(.972,.829,.897),vec3(1.054,1.038,1.048),key);
           float edge=(1.-viewDot)*(1.-viewDot);
           vec3 glint=vec3(1.,.84,.72)*vPortraitPart.y*(.00046*key*viewDot);
-          finish=mix(soft*tint+glint+.042*edge*key*vec3(.9,.76,1.),soft*1.042,eye)*(1.-.22*outline);
+          vec3 enamel=soft*1.042;
+          if(eye>.5){
+            // A cool sky reflection slides across the cornea as the
+            // camera moves. Leave the warm lower iris and lashes crisp.
+            vec3 ray=reflect(-normalize(vViewPosition),normal);
+            float sky=smoothstep(.05,.62,ray.y+.15*ray.x)*(1.-smoothstep(.63,.98,ray.y));
+            enamel+=vec3(.037,.062,.096)*sky*key*viewDot;
+          }
+          finish=mix(soft*tint+glint+.042*edge*key*vec3(.9,.76,1.),enamel,eye)*(1.-.22*outline);
         }else if(vPortraitPart.x>3.5){
           // Gentle highlight roll-off on the back of a gripping hand.
           // Retain the warm return under the thumb and between digits.
@@ -226,8 +284,8 @@ function portraitFinish(material,studio){
           float lock=sin(.156*u+1.7*warp);
           float detail=1.-smoothstep(1.5,5.,fwidth(u));
           float reed=detail*sin(1.17*u+.52*warp);
-          float band=abs(y-.142+.009*warp+.006*lock+.002*reed);
-          float sheen=(1.-smoothstep(.003,.033,band))*(.67+.16*lock+.17*warp+.17*reed);
+          float band=abs(y-.142-.018*normal.y+.009*warp+.006*lock+.002*reed);
+          float sheen=(1.-smoothstep(.003,.038,band))*(.67+.16*lock+.17*warp+.17*reed);
           float silk=(1.-smoothstep(.002,.008,band))*.159;
           vec3 satin=vec3(.074,.056,.079)+diffuseColor.rgb*.472;
           finish=finish*(1.+.048*lock+.032*reed+.027*warp)+satin*(sheen+silk)*viewDot;
@@ -921,7 +979,7 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
       const cheekStart=P.length;
       const surface=near?studentHead(face).surface:null;
       function skinTone(u,y,z,jawline,paint,i){
-        const warmth=spot((u-.123)/.073,(y+.067+.16*(.1-u))/.032);
+        const warmth=spot((u-.123)/.084,(y+.067+.16*(.1-u))/.041);
         const nose=spot(u/.028,(y+apex)/.016),orbit=spot((u-.096)/.063,(y+.006)/.021);
         const light=smooth((z-.038)/.093);
         const shade=.114*smooth((y-.026)/.081)+.281*orbit
@@ -931,9 +989,9 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
         const glow=.146*spot(u/.012,(y+apex-.003)/.007)+.073*spot(u/.014,(y+.048)/.031)
           +.092*spot((u-.126)/.039,(y+.052)/.012)+.043*spot(u/.039,(y+.162)/.009);
         finish[finish.length-1]=Math.round(255*light*clamp(glow*6.5+.055*spot(u/.037,(y+.036)/.042)));
-        const gain=1.021+light*(glow-shade)-.14*jawline-.058*(1-light);
+        const gain=1.01+light*(glow-shade)-.19*jawline-.077*(1-light);
         const orbitTint=(masculine?.039:.192)*orbit;
-        paint.mix[i]=light*((masculine?.23:.48)*warmth+.28*nose+orbitTint)+.053*jawline;
+        paint.mix[i]=light*((masculine?.32:.51)*warmth+.28*nose+orbitTint)+.053*jawline;
         paint.mix[i+1]=light*(.79*warmth+.28*nose+orbitTint)+.053*jawline;
         paint.mix[i+2]=gain;
         paint.shine[i/3]=finish[finish.length-1];
@@ -2452,8 +2510,8 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
           ring.push(index);
           weights.push([index,Math.round(mesh.gain[i]*(1-smooth(t)))]);
           point(neckRoot,at(0),at(1),at(2),skin);
-          const front=cos(i*TAU/n),shade=(1-t)*(.61+.16*front);
-          glaze(skin,skinShadow,shade+.082*(1-front),.8+.2*t);
+          const front=cos(i*TAU/n),shade=(1-t)*(.63+.21*front);
+          glaze(skin,skinShadow,shade+.082*(1-front),.67+.33*t);
         }
         for(let i=0;i<n;i++){
           const k=(i+1)%n;
@@ -5897,7 +5955,8 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
           const sleeve=side*smooth((y-.089)/.165)*smooth((.436-y)/.097);
           const sideFold=side*waistline*(.42+.58*smooth((.066-z)/.109));
           const gather=lower*smooth((.154-abs(x))/.103)*smooth((.085-y)/.107);
-          finish[2*i+1]=min(255,finish[2*i+1]+Math.round(124*sleeve+85*sideFold+53*gather));
+          const neck=smooth((y-.256)/.164)*smooth((.164-abs(x))/.108)*smooth((z+.026)/.082);
+          finish[2*i+1]=min(255,finish[2*i+1]+Math.round(124*sleeve+85*sideFold+53*gather+96*neck));
         }
         if(hips&&i<garmentEnd&&K[i]===trunk&&y<.105){
           const tuck=!masculine&&outfit===1?.017:outfit===0?.005:0;
@@ -6319,27 +6378,20 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
     };
   }
   function updateBones(){
-    if(this.poseRevision===revision)return;
-    // Each inverse bind matrix is identity. Copy the current world matrices
-    // directly into Three's live buffer, which may have grown for a texture.
+    if(!preview&&this.poseRevision===revision)return;
+    // Each inverse bind matrix is identity.
     const {bones,boneMatrices,boneTexture}=this;
     for(let i=0;i<bones.length;i++)bones[i].matrixWorld.toArray(boneMatrices,i*16);
-    if(boneTexture)boneTexture.needsUpdate=true;
+    if(boneTexture){
+      campusJoints.write(this);
+      boneTexture.needsUpdate=true;
+    }
     this.poseRevision=revision;
-  }
-  // Three r160 fetches four consecutive texels per matrix, using
-  // textureSize for the row stride. One full-precision row per bone
-  // fits the original shader and avoids uploading a padded square.
-  function boneTexture(){
-    const tex=new T.DataTexture(this.boneMatrices,4,this.bones.length,T.RGBAFormat,T.FloatType);
-    tex.needsUpdate=true;
-    this.boneTexture=tex;
-    return this;
   }
   function makeSkeleton(rig){
     const skeleton=new T.Skeleton(rig,bindPose.slice(0,rig.length));
-    skeleton.computeBoneTexture=boneTexture;
-    if(!preview)skeleton.update=updateBones;
+    skeleton.computeBoneTexture=campusJoints.texture;
+    skeleton.update=updateBones;
     return skeleton;
   }
   // A rig contains no renderables. Keep its hierarchy for lookups,
@@ -6738,6 +6790,10 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
   const headHeight=[1.012,1.01,.974,1.01],headWidth=[.38,.406,.394,.412],studyLift=[.011,.011,.006,.013];
   const eyeSpacing=[.0915,.094,.091,.092],eyeDepth=[.199,.198,.2,.199],hairTop=[.259,.261,.388,.298];
   const irisWidth=[1.013,1.026,1.049,1.],irisHeight=[1,.954,1.13,.984];
+  const eyeWidth=[1.019,1.075,.979,1.075],eyeHeight=[1.069,1.032,1.147,.865];
+  // Close quickly, linger for a fraction of a second and relax the lids
+  // more slowly. Sample in seconds so a hitch never leaves a shut eyelid.
+  const eyelid=d=>smooth(1-abs(d)/(d<0?.079:.134));
   // Retain the selected level under a footbridge. Preview models have
   // no campus dependency and the indoor floor follows the room itself.
   const groundAt=(x,z,from)=>typeof floorAt==='function'?floorAt(x,z,from):B.floor(x,z);
@@ -7234,7 +7290,13 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
     // Occasionally look up from the path. In a portrait keep the gaze
     // on the lens and preserve intentional expressions through exposure.
     const listening=staff&&p.listening;
-    const glance=portrait||listening?0:poise*smooth((sin(time*.841)-.43)/.57);
+    const attentive=!listening&&!portrait&&!still&&!shutter&&!s.fresh;
+    const glance=attentive?poise*smooth((sin(time*.841)-.43)/.57):0;
+    const duty=staff&&attentive?s.weight||0:0;
+    const radio=s.duty==='radio'?duty:0,guide=s.duty==='guide'?duty:0;
+    const hello=attentive?(staff&&s.duty==='wave'?duty:greeting):0;
+    const helloAge=staff?t-s.dutySince:age;
+    const nodHello=hello*smooth((helloAge-.08)/.22)*smooth((.78-helloAge)/.41);
     // Follow the hand tracing the right page. A taller reader looks
     // down more steeply because all seats use the same desk height.
     const bow=s.studying?.437+.886*(s.torsoHeight-1)-.019*sin(time*.73):-lean*.824;
@@ -7246,8 +7308,8 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
     const eye=(portrait&&p.faceLens||listening)&&camera?.position;
     const lensPitch=eye?clamp(atan2(eye.y-p.y-1.53*stature,Math.hypot(eye.x-p.x,eye.z-p.z))*.81,-.224,.381):0;
     r[head].rotation.set(bow-lensPitch+(shutter?.076:heart?.052:-.016)+.014*sin(time*2.1)
-      +rest*(mood===3?.1:mood===6?-.058:0)-.052*glance,
-      -chestYaw+(s.studying||s.fresh||portrait?0:s.turn*.078)+look,
+      +rest*(mood===3?.1:mood===6?-.058:0)-.052*glance+.074*nodHello+.121*radio,
+      -chestYaw+(s.studying||s.fresh||portrait?0:s.turn*.078)+look+.149*radio-.142*guide,
       angle+tiltFace-bodyRoll*.66-(cycle||s.flying?s.tilt*.39:0),'YXZ');
     if(preview&&p.inspectFace)r[head].quaternion.copy(r[trunk].quaternion).invert();
     // Let the free ends fall from the temples as the head bows. Shorten
@@ -7270,16 +7332,23 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
     if(staff&&s.lod)r[mouth].position.set(0,-.105,.204);
     else if(officer&&portraitFace===3)r[mouth].position.set(0,lipLine-.007,.2044);
     else r[mouth].position.set(0,lipLine,s.lod?.219:.202);
+    const response=cheery||heart?1:hello;
     if(officer){
       const voice=p.speech||0;
-      r[mouth].scale.set(1+.081*voice,.61+1.68*voice,1);
+      r[mouth].scale.set(1+.081*voice+.062*response,.61+1.68*voice+.103*response+radio*(.163+.14*sin(16.1*time)),1);
       if(listening&&!still)r[head].rotation.x+=.021*voice;
-    }else r[mouth].scale.set(cheery||wave||heart?1.055:1,cheery||wave?1.094:1,1);
+    }else r[mouth].scale.set(1+.062*response,1+.103*response+radio*(.163+.14*sin(16.1*time)),1);
     const blinkT=(time+9.6)%9.6;
     const closed=mood===1||mood===3||cheery;
     const smile=heart&&cos(age*3)>.47||wave&&age>.31&&age<.69;
     const blink=closed?1:portrait||still?0:smile?1:
-      smooth(1-min(abs(blinkT-1.24),abs(blinkT-6.63))/.116);
+      max(eyelid(blinkT-1.24),eyelid(blinkT-6.63-.42*s.flair));
+    // Eyes lead a head turn, especially when steering or glancing up
+    // from the path. Keep the iris within its lid and a pose on the lens.
+    const focus=attentive&&!s.lod&&!staff&&!s.studying;
+    const scan=focus?poise*smooth((sin(time*.841+.164)-.38)/.4)*(s.flair<0?-1:1):0;
+    const gazeX=focus?clamp(scan*.0035+s.turn*.00115,-.0042,.0042):0;
+    const gazeY=focus?.00162*abs(scan)+.00144*hello:0;
     const wheel=phase;
     if(cycle){
       r[fork].rotation.y=s.steer;
@@ -7348,9 +7417,9 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
       r[a.eye].position.set(u*e,coarse?-.019:features===3?-.026:-.031,t);
       r[a.eye].rotation.set(0,(s.lod?.38:man?.505:.54)*u,(mood===5?-.111:mood===4?.102:features===1?.085:.015)*u);
       const open=closing>.78?.001:1;
-      r[a.eye].scale.set(open*irisWidth[features]*(s.lod?1:[1.019,1.075,.979,1.075][portraitFace]),
+      r[a.eye].scale.set(open*irisWidth[features]*(s.lod?1:eyeWidth[portraitFace]),
         max(.001,1-closing)*irisHeight[features]*(mood===5?.629:1)*(coarse?1:s.studying?.319:.341)*
-        (s.lod?(masculine?.89:1.032):[1.069,1.032,1.147,.865][portraitFace]),open);
+        (s.lod?(masculine?.89:1.032):eyeHeight[portraitFace]),open);
       if(officer&&man){r[a.eye].scale.x*=.962;r[a.eye].scale.y*=.941}
       r[a.blink].position.copy(r[a.eye].position);
       r[a.blink].rotation.copy(r[a.eye].rotation);
@@ -7360,7 +7429,7 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
         // Lead the idle glance with the eyes. Each iris travels under
         // the lid so a blink, wink or change of outfit cannot detach it.
         if(s.studying)r[a.focus].position.set(-.0021*sin(time*1.56+.29)-.0008*u,-.0029,0);
-        else r[a.focus].position.set(glance*.0032*(s.flair<0?-1:1),glance*.0017,0);
+        else r[a.focus].position.set(gazeX,gazeY,0);
       }
       hands(s,i,A,time,g,sundress,settleSide);
       if(!s.lod&&!staff){
@@ -7536,6 +7605,7 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
       }
       if(s.stamp===serial)continue;
       if(staff){
+        if(fresh||p.duty!==s.duty||s.dutySince>t)s.dutySince=t;
         s.duty=p.duty;s.weight=p.weight;
         s.openPalm=p.openPalm;s.waveTime=p.waveTime;
       }

@@ -7,6 +7,7 @@
 function roomLightFieldGL(){return `
 uniform vec4 uChamber;
 uniform vec4 uOpenings;
+uniform vec4 uRoomSun; // solar direction and direct transmission through cloud
 float roomBand(float distanceFromCentre,float radius,float penumbra){
  return 1.0-smoothstep(radius-penumbra,radius+penumbra,abs(distanceFromCentre));
 }
@@ -15,32 +16,37 @@ float roomBar(float position,float pitch){
 }
 // Project the actual glazing pattern along a single, oblique beam. The
 // illuminance falls off smoothly at the back of the room and in the reveals.
-vec2 roomLightField(vec3 p,vec3 n,float evening,float season,float low){
+vec2 roomLightField(vec3 p,vec3 n,float low){
  float x=p.x-uChamber.x;
  bool tall=uChamber.x==5600.&&abs(x)<7.04;
- float k=evening>.35?-1.:1.;
+ // Use the same sun as the street. As it passes parallel to a window,
+ // the beam fades before it can switch sides. Warmth alone cannot tell
+ // morning from evening. The tall central bay looks along the room axis.
+ float k=uRoomSun.x<.0?-1.:1.;
+ float incidence=tall?max(0.,-uRoomSun.z):abs(uRoomSun.x);
  vec4 window=tall?vec4(.18,11.5,6.83,1.7075):uOpenings;
  float width=uChamber.y;
  float offset=tall?x:p.z;
  float face=tall?-n.z:k*n.x;
  float d=tall?uChamber.z+p.z:width-k*x;
  float nearD=tall?max(0.,d):max(0.,width-(uChamber.x==6000.?x:abs(x)));
+ if(window.z<.5||d<-.1)return vec2(0.);
  float leakage=roomBand(offset,window.z,.99);
  float skylight=leakage*(1.-smoothstep(.1,tall?21.:13.,nearD))*
    (.24+.56*max(n.y,0.)+.35*abs(face));
- if(window.z<.5||d<-.1)return vec2(0.);
  float reach=0.;
- if(low<.5&&(k>0.||uChamber.x!=6000.)){
-  float fuzz=.036+.021*d;
-  float across=offset+d*(tall?-.235:.462)*k;
-  float elevation=season>2.5?.384:season>1.5?.592:season>.5?.836:.702;
-  float sunY=p.y+d*mix(elevation,.292,evening)*(tall?1.13:1.);
+ float transmission=uRoomSun.w*smoothstep(.04,.34,incidence);
+ if(low<.5&&transmission>.001&&(k>0.||uChamber.x!=6000.)){
+  float distanceToPane=d/max(incidence,.12);
+  float fuzz=.029+.013*distanceToPane;
+  float across=offset+distanceToPane*(tall?uRoomSun.x:uRoomSun.z);
+  float sunY=p.y+distanceToPane*uRoomSun.y;
   float spread=roomBand(across,window.z,fuzz)*roomBand(sunY-(window.x+window.y)*.5,(window.y-window.x)*.5,fuzz);
   float mullion=roomBar(across+window.z,window.w);
   float trim=tall?roomBar(sunY,3.929):abs(sunY-mix(window.x,window.y,.79));
   spread*=.295+.705*smoothstep(.012,fuzz+.071,mullion);
   spread*=.332+.668*smoothstep(.019,fuzz+(tall?.442:.071),trim);
-  reach=spread*clamp(.30+.55*n.y+.55*face,0.,1.)*(1.-smoothstep(1.4,tall?13.6:7.52,d));
+  reach=transmission*spread*clamp(.30+.55*n.y+.55*face,0.,1.)*(1.-smoothstep(1.4,tall?13.6:7.52,d));
  }
  return vec2(skylight,reach);
 }
@@ -103,7 +109,7 @@ vec3 roomLight(vec3 lit,vec3 p,vec3 n,vec3 rd,float m){
  float ceiling=1.-smoothstep(.0,.54,max(uChamber.w-p.y,abs(n.y)*1.1));
  float contact=(1.-.14*joint)*(1.-.18*foot)*(1.-.16*ceiling);
  float level=clamp(p.y/uChamber.w,0.,1.);
- vec2 light=roomLightField(p,n,uEvening,uSeason,uLow)*(1.-uNight);
+ vec2 light=roomLightField(p,n,uLow)*(1.-uNight);
  vec3 cool=mix(vec3(.78,.928,1.22),vec3(1.17,.845,.598),uEvening);
  vec3 fill=mix(vec3(.916,.932,.971),vec3(1.05,1.047,1.04),level);
  float side=clamp(.51+.41*n.y+.21*n.z-.155*n.x,.0,1.);
@@ -230,13 +236,15 @@ function* assembleRooms(B) {
   // ceiling and window response use the same dimensions as shell/windows.
   const chamberProfile={value:new T.Vector4()},openingsProfile={value:new T.Vector4()};
   const roomDay={value:new T.Vector4()}; // darkness, warm light, low quality, season
-  if(typeof uniforms!=='undefined')Object.assign(uniforms,{uChamber:chamberProfile,uOpenings:openingsProfile});
+  const roomSun={value:new T.Vector4(0,1,0,0)};
+  const roomUniforms={uChamber:chamberProfile,uOpenings:openingsProfile,uRoomSun:roomSun,uRoomDay:roomDay};
+  if(typeof uniforms!=='undefined')Object.assign(uniforms,roomUniforms);
   function daylightMaterial(material,kind) {
     // Reuse the campus grain for a near-field roughness response. The
     // mobile path uses just the painted map. No extra camera or render pass.
     material.customProgramCacheKey=()=>`reading-daylight-v2-${kind}`;
     material.onBeforeCompile=shader=>{
-      Object.assign(shader.uniforms,{uChamber:chamberProfile,uOpenings:openingsProfile,uRoomDay:roomDay});
+      Object.assign(shader.uniforms,roomUniforms);
       if(kind!=='window'&&typeof uniforms!=='undefined')shader.uniforms.uRoomGrain=uniforms.uGrain;
       shader.vertexShader='varying vec3 roomP;\n'+shader.vertexShader.replace('#include <begin_vertex>',`
         #include <begin_vertex>
@@ -304,7 +312,7 @@ function* assembleRooms(B) {
           vec3 tint=mix(vec3(1.45,1.69,2.24),vec3(1.39,.958,.865),uRoomDay.y);
           diffuseColor.rgb=sky*mix(tint,vec3(.77,.88,1.076),darkness);
         }`:`
-        vec2 light=roomLightField(roomP,vec3(0.,1.,0.),uRoomDay.y,uRoomDay.w,uRoomDay.z)*(1.-darkness);
+        vec2 light=roomLightField(roomP,vec3(0.,1.,0.),uRoomDay.z)*(1.-darkness);
         vec3 cool=mix(vec3(.78,.968,1.22),vec3(1.29,.781,.528),uRoomDay.y);
         float sky=mix(.779,.681,darkness);
         float desk=${kind==='desk'?'1.':'0.'};
@@ -3093,7 +3101,7 @@ function* assembleRooms(B) {
   function lectureFinish(material,rows){
     material.customProgramCacheKey=()=>`lecture-${rows.count}-${rows.pitch}-${rows.first}`;
     material.onBeforeCompile=shader=>{
-      Object.assign(shader.uniforms,{uChamber:chamberProfile,uOpenings:openingsProfile,uRoomDay:roomDay});
+      Object.assign(shader.uniforms,roomUniforms);
       if(typeof uniforms!=='undefined')shader.uniforms.uRoomGrain=uniforms.uGrain;
       shader.vertexShader='varying vec3 roomP;\n'+shader.vertexShader.replace('#include <begin_vertex>',`
         #include <begin_vertex>
@@ -3107,7 +3115,7 @@ function* assembleRooms(B) {
        {
         vec3 n=inverseTransformDirection(normal,viewMatrix);
         vec3 p=roomP-vec3(uChamber.x,0.,0.);
-        vec2 sun=roomLightField(roomP,n,uRoomDay.y,uRoomDay.w,uRoomDay.z)*(1.-uRoomDay.x);
+        vec2 sun=roomLightField(roomP,n,uRoomDay.z)*(1.-uRoomDay.x);
         vec3 cool=mix(vec3(.785,.967,1.315),vec3(1.25,.797,.55),uRoomDay.y);
         float x=abs(p.x);
         float offset=p.z-(${rows.first});
@@ -3685,9 +3693,13 @@ function* assembleRooms(B) {
       eating?(R.id==='canteen'?.841:R.id==='five'?.789:R.id==='seven'?.803:.797):book?.892:.793;
     // Pitch the entire head about the neck so the gaze meets the page.
     // Child frames for the fringe, eyes and glasses inherit the same tilt.
-    const skull=torso.frame(0,server?.075:eating?.084:.096,server?-.23:eating?.124:outfit%2?.089:-.065,server?.631:.618);
+    // Share a fitted pose per task and outfit. Look across the counter,
+    // towards the bowl or along a line of the open book.
+    const attention=[-.93,.71,-.42,.26,.98,-.12][outfit%6];
+    const turn=server?-.17+.118*attention:eating?.071+.089*attention:.103*attention;
+    const skull=torso.frame(0,server?.075:eating?.084:.096,turn,server?.631:.618);
     const pivot=new T.Vector3(...skull.wp([0,-.066,-.021]));
-    const pitch=server?.064:eating?.147:.247+.03*(outfit%3);
+    const pitch=server?.061+.026*attention:eating?.163-.041*attention:.247+.03*(outfit%3);
     const tilt=new T.Quaternion().setFromAxisAngle(new T.Vector3(skull.c,0,-skull.s),pitch);
     const up=new T.Vector3(0,1,0).applyQuaternion(tilt);
     function nod(q){
@@ -4118,7 +4130,7 @@ function* assembleRooms(B) {
         }
         decal(n>=10?[[ec+dx,ey+look+dy],...dots,dots[0]]:dots,c,h);
       }
-      const irisX=-s*.0012;
+      const irisX=-s*.0012+attention*(server?.0014:.0022);
       disk(irisX,0,.0118,.0125,line,.00235,12);
       disk(irisX,-.0012,.0099,.0076,iris,.00295,10);
       disk(irisX,.0019,.0056,.0065,'#231c29',.00365);
@@ -4140,7 +4152,8 @@ function* assembleRooms(B) {
       }else decal([[.004*s,-.054],[.009*s,-.0545],[.006*s,-.0556]],'#a96c56',.0016);
     }
     if(!server){
-      strip(6,'#813f42',.0019,t=>[.017*t,-.068+.0008*t+(soft?.0037:.0029)*t*t,.00027+.00092*(1-t*t)]);
+      const smile=(eating?.0038:.0022)+.0012*attention;
+      strip(6,'#813f42',.0019,t=>[.017*t,-.068+.0008*t+smile*t*t,.00027+.00092*(1-t*t)]);
       strip(4,'#e9957c',.0017,t=>[.012*t,-.07+.0019*t*t,.0001+.0011*(1-t*t)]);
     }
     for(const s of sides) {
@@ -4277,24 +4290,33 @@ function* assembleRooms(B) {
       if(!dirty&&proj.equals(prev))return;
       prev.copy(proj);
       frustum.setFromProjectionMatrix(proj);
-      for(const part of parts){
-        const visible=frustum.intersectsBox(part.bounds);
-        if(visible!==part.visible){part.visible=visible;dirty=true}
-      }
-      if(!dirty)return;
-      let n=0;
+      // A turn often only adds a reader at the far end of the batch.
+      // Keep any ranges still at their old offsets, including a suffix
+      // after two equally sized students exchange visibility.
+      let n=0,start=Infinity,end=0;
       const dest=g.index.array;
-      for(const part of parts)if(part.visible){
+      for(const part of parts){
+        if(!frustum.intersectsBox(part.bounds)){part.offset=-1;continue}
+        if(part.offset===n){n+=part.indices;continue}
+        part.offset=n;
+        start=Math.min(start,n);
         let first=part.first;
         for(const q of part.pieces){
           for(let i=0;i<q.idx.length;i++)dest[n++]=q.idx[i]+first;
           first+=q.count;
         }
+        part.indices=n-part.offset;
+        end=n;
       }
       g.setDrawRange(0,n);
-      if(n){
+      if(end){
+        const pending=g.index.updateRanges[0];
+        if(pending){
+          start=Math.min(start,pending.start);
+          end=Math.max(end,pending.start+pending.count);
+        }
         g.index.clearUpdateRanges();
-        g.index.addUpdateRange(0,n);
+        g.index.addUpdateRange(start,end-start);
         g.index.needsUpdate=true;
       }
       dirty=false;
@@ -4309,7 +4331,7 @@ function* assembleRooms(B) {
         const {x,y,z,yaw}=part,s=Math.sin(yaw),c=Math.cos(yaw);
         const ax=c/32767,az=s/32767,straight=yaw===0||yaw===PI;
         envelope.union(part.bounds);
-        part.first=first;
+        part.first=first;part.offset=-1;
         for(const q of part.pieces){
           for(let j=0;j<q.p.length;j+=3){
             const k=first*3+j;
@@ -5450,6 +5472,10 @@ function* assembleRooms(B) {
   // The individual rooms retain their packed poses, not the build scratch.
   reader.shapes=reader.work=null;
   let active=null,lastLight=-1;
+  // The reading room uses the library's rotated campus grid. The glazed
+  // end of the court is at local -Z and the opposite wall is solid.
+  const bearing=typeof uniforms!=='undefined'?uniforms.uLingxiRoof?.value.w||0:0;
+  const axisX=Math.cos(bearing),axisZ=Math.sin(bearing);
   const recent=[];
   function unload(room,next){
     for(const m of room.materials){
@@ -5494,6 +5520,12 @@ function* assembleRooms(B) {
     const n=ctx.night||0,season=ctx.season||0;
     roomDay.value.set(n,typeof uniforms!=='undefined'?uniforms.uEvening.value:0,
       typeof quality!=='undefined'&&quality>0?0:1,season);
+    if(typeof uniforms!=='undefined'&&uniforms.uSun){
+      const sun=uniforms.uSun.value,clear=1-uniforms.uWeather.value.y;
+      const direct=clear*clear*(1-n);
+      if(room.X===5600)roomSun.value.set(axisX*sun.x-axisZ*sun.z,sun.y,axisZ*sun.x+axisX*sun.z,direct);
+      else roomSun.value.set(sun.x,sun.y,sun.z,direct)
+    }
     const next=season+4*(n>.7?2:n>.1?1:0);
     if(vistaState!==next&&room.materials.has(vista)){skyline(season,n);vistaState=next;}
     if(lastLight!==n){vista.color.setRGB(1-.12*n,1-.09*n,1-.07*n);lastLight=n;}

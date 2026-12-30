@@ -24,6 +24,17 @@ function buildCats(B,spots){
     [0xeedcc4,0x685253,0xffefdb,0x579ecc,0x937871]
   ].map(row=>row.map(rgb));
   const catGroup=new T.Group();catGroup.name='凌水小猫';B.add(catGroup);
+  // Residents keep their models after the player walks away. Only the
+  // current frame's visible cats need a traversal of the joint hierarchy.
+  catGroup.matrixAutoUpdate=false;
+  const propagate=catGroup.updateMatrixWorld;
+  let poseFrame=0;
+  function updateResident(force){
+    if(!force&&(!this.visible||this.lastPose===poseFrame&&!this.matrixWorldNeedsUpdate))return;
+    propagate.call(this,force);
+    this.lastPose=poseFrame;
+    this.skin.dirty=true;
+  }
 
   // Bone origins in a neutral standing pose. The spine and tail are blended,
   // the paws are placed independently so the folded and walking poses share one mesh.
@@ -54,9 +65,10 @@ function buildCats(B,spots){
   if(typeof campusClothingLight==='function'){
     campusClothingLight(furMaterial);
     const light=furMaterial.onBeforeCompile;
-    furMaterial.customProgramCacheKey=()=>'dut-cats-1';
+    furMaterial.customProgramCacheKey=()=>'dut-cats-2';
     furMaterial.onBeforeCompile=(shader,renderer)=>{
       light(shader,renderer);
+      campusJoints.shader(shader);
       const vary='varying vec4 coatUV; varying vec2 coatMix;\n';
       shader.vertexShader=vary+shader.vertexShader.replace('#include <begin_vertex>',`
         #include <begin_vertex>
@@ -519,6 +531,16 @@ function buildCats(B,spots){
     }
     mesh.updateMatrixWorld(true);
     mesh.bind(new T.Skeleton(rig));
+    if(typeof campusClothingLight==='function'){
+      mesh.skeleton.computeBoneTexture=campusJoints.texture;
+      mesh.skeleton.update=function(){
+        if(!this.dirty)return;
+        campusJoints.update.call(this);
+        this.dirty=false;
+      };
+    }
+    obj.skin=mesh.skeleton;
+    obj.updateMatrixWorld=updateResident;
     obj.add(mesh);
     catGroup.add(obj);
     s.model={obj,rig,mesh,close};
@@ -632,6 +654,7 @@ function buildCats(B,spots){
     const friendly=s.temper==='爱撒娇',drowsy=s.temper==='贪睡',activePatrol=s.temper==='巡逻';
     const rate=1-exp(-dt*(drowsy?4.7:6.8));
     const near=d<(friendly?4.12:drowsy?2.46:3.8)&&ctx.h-s.footY<3.4;
+    s.close=near;
     const petting=s.petLeft>0,cautious=s.shy&&!s.trust&&!ctx.crouch;
     const scared=near&&cautious&&d<1.85&&!focusOn;
     const toward=atan2(dx,dz),home=atan2(s.homeX-s.x,s.homeZ-s.z);
@@ -733,12 +756,17 @@ function buildCats(B,spots){
       r[head].rotation.y+=.381*clamp(audience/.794,-1,1);
       r[head].rotation.z+=.074*sin(9*t+phase)*call;
     }
-    const blinkTime=(t+phase)%4.68;
-    const closure=smile?1:max(.284*call,1-abs(blinkTime-.13)/.098,1-abs(blinkTime-3.134)/.084);
+    // Relaxed cats return a longer, slower blink when a visitor stays.
+    // Keep the eyes open in the portrait camera unless smiling or asleep.
+    const blinkTime=(t+phase)%(4.68+.17*s.kind);
+    const slow=s.close&&!q&&walk<.15&&(s.trust||s.temper==='爱撒娇'||s.temper==='贪睡');
+    const closure=smile?1:portraitMode?0:max(.284*call,
+      ease(1-abs(blinkTime-.13)/.108),ease(1-abs(blinkTime-3.134)/(slow?.414:.096)));
     for(let i=0;i<2;i++){
       const sign=i?1:-1;
-      const flick=(t+phase+.67*i)%4.308,jerk=max(0,1-abs(flick-.192)/.149);
-      r[ears[i]].rotation.set(-.086-.37*petEase+.18*jerk-.22*arch,(.123+.4*arch)*sign,
+      const flick=(t+phase+.67*i)%4.308,jerk=ease(1-abs(flick-.192)/.149);
+      const listen=(1-nap)*(1-petEase)*clamp(sign*s.look,0,.66);
+      r[ears[i]].rotation.set(-.086-.37*petEase+.18*jerk-.22*arch,(.123+.4*arch+.32*listen)*sign,
         -sign*(.039+.07*sin(1.725*t+phase+i)+.398*jerk+.21*nap+.183*petEase+.576*arch+.31*reply));
       r[eyes[i]].rotation.set(0,.421*sign,.072*sign);
       r[eyes[i]].scale.set(closure>.82?.001:1,max(.001,1-closure),closure>.82?.001:1);
@@ -815,6 +843,7 @@ function buildCats(B,spots){
 
   const frustum=new T.Frustum(),vp=new T.Matrix4(),test=new T.Sphere(new T.Vector3(),.82);
   B.tick((elapsed,dt,ctx)=>{
+    poseFrame++;
     localCats.length=0;
     catGroup.visible=!ctx.indoor;
     if(!catGroup.visible)return;

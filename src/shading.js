@@ -76,48 +76,60 @@ const porchLights=(()=>{
  // than the lamp post. Select fixtures independently of the doorway lights.
  const streaks=reg('uRoadLight',Array.from({length:8},()=>new T.Vector4())).value;
  const amber=reg('uRoadTint',Array.from({length:8},()=>new T.Vector4())).value;
- const high=[],look=V3();
- const close=[],lanterns=[];
- let cx=1e5,cz=1e5,hasLanterns=false;
+ const high=[],close=[],lanterns=[],look=V3();
+ const grid=new Spatial(90),last=V3(),nearest=[],brightest=[];
+ let cx=1e5,cz=1e5,enabled=false,lastWet=false,forwardX=0,forwardZ=0;
  function gather(p){
-  hasLanterns=quality===2;
+  // Fixtures are static once the campus is built. Index each one exactly
+  // once, and only calculate its grade and photometry on its first visit.
+  for(let i=grid.items.length;i<glows.length;i++){
+   const [x,y,z,r]=glows[i];
+   grid.add({x,y,z,r,index:i},null,0,{l:x,r:x,t:z,b:z})
+  }
   cx=p.x;cz=p.z;close.length=high.length=lanterns.length=0;
-  for(const g of glows){
-   const x=g[0],z=g[2];
-   const distance=dist2(cx,cz,x,z);
+  const size=grid.sz,ox=(floor(cx/size)+.5)*size,oz=(floor(cz/size)+.5)*size;
+  for(let i=-1;i<=1;i++)for(let j=-1;j<=1;j++)for(const a of grid.at(ox+i*size,oz+j*size)){
+   const {x,y,z,r}=a,distance=dist2(cx,cz,x,z);
    if(distance>90*90)continue;
-   const y=g[1],h=y-terrain(x,z),r=g[3];
-   if(h>2.2&&h<13.5&&(r>1.14||hasLanterns&&r>.68)){
-    const colour=rgb(g[4]);
-    if(r>1.14)high.push({x,z,h,r,colour,weight:0});
-    // Keep the smaller amber lamps over the doors for the lens too.
-    // The wet road and the diffuse receiver keep their own selections.
-    if(hasLanterns&&colour[0]>colour[2])lanterns.push({x,y,z,r:min(1.55,r),width:min(h*.339,.73+r*.761),rank:0})
+   if(!a.colour){
+    const h=a.h=y-terrain(x,z),range=clamp(h*1.29+2.7*r,2.45,16);
+    a.colour=rgb(glows[a.index][4]);a.inv=1/(range*range);
+    a.power=(.413+.114*min(r,2.2))/255;a.cost=max(0,1.23-r)*1.8;
+    if(h>2.2&&h<13.5&&r>.68&&a.colour[0]>a.colour[2])
+     a.lantern={x,y,z,r:min(1.55,r),width:min(h*.339,.73+r*.761),rank:0}
    }
-   if(distance>35*35)continue;
-   if(h<.04||h>12.6||!Number.isFinite(x+y+z+r))continue;
-   const range=clamp(h*1.29+2.7*r,2.45,16);
-   close.push({x,y,z,h,inv:1/(range*range),weight:.413+.114*min(r,2.2),
-    tint:rgb(g[4]),rank:0,cost:max(0.,1.23-r)*1.8})
+   if(a.h>2.2&&a.h<13.5&&r>1.14)high.push(a);
+   if(a.lantern)lanterns.push(a.lantern);
+   if(distance<=35*35&&a.h>=.04&&a.h<=12.6)close.push(a)
   }
  }
- function reflections(p){
+ // Keep one extra candidate at the cutoff. Its score drives the continuous
+ // handover, but fixtures outside this shortlist never need to be sorted.
+ function select(list,a,score,limit){
+  if(list.length===limit&&score<=list[limit-1].score)return;
+  let i=min(list.length,limit-1);
+  while(i>0&&score>list[i-1].score){list[i]=list[i-1];i--}
+  a.score=score;list[i]=a
+ }
+ function reflections(p,wet){
   for(const tint of amber)tint.w=0;
-  if((season!==3&&uniforms.uWeather.value.x<.001)||!high.length)return;
+  if(!wet||!high.length)return;
   const eye=p.y-terrain(p.x,p.z);
   if(eye<.35||eye>7.8)return;
-  camera.getWorldDirection(look);
+  brightest.length=0;
   for(const a of high){
-   const x=a.x-p.x,z=a.z-p.z;
-   const d=a.d=hypot(x,z);
-   const front=(look.x*x+look.z*z)/max(.1,d);
-   a.weight=smooth((front+.11)/.67)*smooth((80-d)/31)*smooth((d-1)/6)*
-    clamp(.18+.29*a.r,.37,1)/(1+.00072*d*d)
+   const x=a.x-p.x,z=a.z-p.z,d2=x*x+z*z;
+   if(d2>=6400||d2<=1)continue;
+   const d=a.d=sqrt(d2);
+   const front=(look.x*x+look.z*z)/d;
+   if(front<=-.11)continue;
+   const weight=smooth((front+.11)/.67)*smooth((80-d)/31)*smooth((d-1)/6)*
+    clamp(.18+.29*a.r,.37,1)/(1+.00072*d2);
+   select(brightest,a,weight,9)
   }
-  high.sort((a,b)=>b.weight-a.weight);
-  const tail=high[8]?.weight||0;
-  for(let i=0;i<min(8,high.length);i++){
-   const a=high[i],q=a.weight-tail;
+  const tail=brightest[8]?.score||0;
+  for(let i=0;i<min(8,brightest.length);i++){
+   const a=brightest[i],q=a.score-tail;
    if(q<.0001)break;
    const d=a.d,span=d*eye/(eye+a.h);
    // Project onto the local road plane. Position and width stay in world
@@ -126,28 +138,42 @@ const porchLights=(()=>{
    streaks[i].set(p.x+u*span,p.z+v*span,u,v);
    const c=a.colour;
    amber[i].set(c[0]/255,c[1]/255,c[2]/255,
-    sqrt(a.weight)*smooth(q/.085)*smooth((7.8-eye)/4.2))
+    sqrt(a.score)*smooth(q/.085)*smooth((7.8-eye)/4.2))
   }
  }
  function update(p){
   if(quality===0||visualOptions.conserve||indoor||night<.01){
-   if(tones[0].x)for(const t of tones)t.set(0,0,0,0);
-   if(amber[0].w)for(const t of amber)t.w=0;
+   if(enabled){
+    for(const t of tones)t.set(0,0,0,0);
+    for(const t of amber)t.w=0;
+    enabled=false
+   }
    return
   }
-  if(dist2(cx,cz,p.x,p.z)>8*8||quality===2&&!hasLanterns)gather(p);
-  reflections(p);
-  for(const a of close)a.rank=sqrt(dist2(a.x,a.z,p.x,p.z)+(p.y-a.y)**2)+a.cost;
-  close.sort((a,b)=>a.rank-b.rank);
-  // Both candidates fade to zero as their ranks meet at the last slot.
-  // Turning on the spot never changes which lights affect the scene.
-  const limit=min(26,close[4]?.rank??26);
+  const refresh=dist2(cx,cz,p.x,p.z)>8*8||grid.items.length!==glows.length;
+  if(refresh)gather(p);
+  const moved=refresh||!enabled||!last.equals(p);
+  const wet=season===3||uniforms.uWeather.value.x>=.001;
+  if(wet)camera.getWorldDirection(look);
+  if(moved||wet!==lastWet||wet&&(look.x!==forwardX||look.z!==forwardZ)){
+   reflections(p,wet);lastWet=wet;forwardX=look.x;forwardZ=look.z
+  }
+  // Directional spill is world-locked. Rotating the camera changes road
+  // streaks but cannot change the four lights on a jacket or a doorway.
+  if(!moved)return;
+  last.copy(p);enabled=true;
+  nearest.length=0;
+  for(const a of close){
+   const d2=dist2(a.x,a.z,p.x,p.z)+(p.y-a.y)**2;
+   if(d2<26*26)select(nearest,a,-sqrt(d2)-a.cost,5)
+  }
+  const limit=nearest.length===5?min(26,-nearest[4].score):26;
   for(let i=0;i<4;i++){
-   const a=close[i];
-   if(!a||a.rank>=limit){tones[i].set(0,0,0,0);continue}
-   const k=a.weight/255*smooth((limit-a.rank)/3.64)*smooth((26-a.rank)/9);
+   const a=nearest[i];
+   if(!a||-a.score>=limit){tones[i].set(0,0,0,0);continue}
+   const k=a.power*smooth((limit+a.score)/3.64)*smooth((26+a.score)/9),c=a.colour;
    sites[i].set(a.x,a.y,a.z,a.inv);
-   tones[i].set(k*a.tint[0],k*a.tint[1],k*a.tint[2],smooth((a.h-.67)/1.5))
+   tones[i].set(k*c[0],k*c[1],k*c[2],smooth((a.h-.67)/1.5))
   }
  }
  return {update,lanterns}
@@ -328,27 +354,42 @@ function diffuseLight(){
  // does. Project the difference once, alongside the original light cues.
  // Keep the snowy ground reflector and the blue-hour gate independent.
  const dry=clear*(season===3?.23:1);
+ // The underside of an arcade sees lit ground, while the upper side
+ // sees the sky. Integrate that colour once per change of weather.
+ const bounce=clear*(season===3?.051:season===2?.034:.021);
+ const openWall=night*(season===3?.028:.016);
  const keyLight=clear*(1-u.uBlueHour.value);
+ let groundGain=1;
  for(let i=0;i<3;i++){
   const sky=u.uAmbient.value.getComponent(i),ground=u.uGround.value.getComponent(i);
   const sun=u.uDirect.value.getComponent(i),horizon=u.uHorizon.value.getComponent(i);
   const vault=i===0?-.076:i===1?.009:.108;
   const returnLight=i===0?.081:i===1?.043:.014;
-  const floor=(.194+.806*mix(ground,sky,.24))*(.389+.036*cloud)*open*(1+.117*snow)+sun*(.043*clear+returnLight*dry);
+  const floor=(.194+.806*mix(ground,sky,.24))*(.389+.036*cloud)*open*(1+.117*snow)+sun*(.043*clear+returnLight*dry)+ground*bounce;
   const wall=(.194+.806*mix(ground,sky,.65))*(.536+.028*cloud+.023*night)*open*(1+.18*snow);
   const top=(.194+.806*sky)*.711*open*(1+.275*snow)*(1+vault*dry*.81);
   // At low sun the warm pavement bounce can overtake the red channel
   // of an upright surface. Share it with the wall to keep irradiance
   // increasing from soffit to sky along a curved normal.
-  const side=max(wall*(1+vault*dry*.67)+(.014+.021*cloud)*night*sky,mix(floor,top,.25));
+  const side=max(wall*(1+vault*dry*.67)+(.014+.021*cloud)*night*sky+
+    (.41*bounce+openWall)*mix(ground,sky,.45),mix(floor,top,.25));
+  // At y = -1 the quadratic's slope is (3*(side-floor)-(top-side))/2.
+  // A strong sunrise used to make it negative under eaves and along
+  // curved columns. Limit the whole bounce together to keep its hue.
+  groundGain=min(groundGain,(side-(top-side)*.34)/floor);
   fill[i]=side;
-  fill[i+3]=.5*(top-floor);
-  fill[i+6]=.5*(top+floor)-side;
+  fill[i+3]=floor;
+  fill[i+6]=top;
   // Direct energy, diffuse return from a sunlit path behind the eye,
   // and a softer return from the band of sky just above the sun.
   key[i]=(sun*direct*(1+(.042-.029*i)*keyLight))**2;
   key[i+3]=(.032*ground+.059*sun)*clear+returnLight*dry*ground;
   key[i+6]=horizon*low*(.027+.066*dusk)
+ }
+ for(let i=0;i<3;i++){
+  const floor=groundGain*fill[i+3],top=fill[i+6];
+  fill[i+3]=.5*(top-floor);
+  fill[i+6]=.5*(top+floor)-fill[i]
  }
 }
 let lightingIndoor=null,lightingRevision=0;
@@ -412,6 +453,7 @@ vec3 localLight(vec3 p,vec3 n,vec3 viewRay,vec3 albedo,float distanceToEye,float
  if(uLampTone[0].x<=0.||uReflection>.5||uLow>.5||distanceToEye>32.)return vec3(0.);
  vec3 color=vec3(0.),bounce=reflect(viewRay,n);
  for(int i=0;i<4;i++){
+  if(uLampTone[i].x<=0.)break;
   vec3 v=uLampSite[i].xyz-p;
   float d2=dot(v,v),s=d2*uLampSite[i].w;
   if(s>=1.)continue;
@@ -449,9 +491,10 @@ float filteredShadow(vec2 uv,float z,vec2 slope){
  vec2 a=.5*(.5-f)*(.5-f),c=.5*(.5+f)*(.5+f);
  vec2 b=1.-a-c;
  vec2 centre=r*uTap,off=vec2(0.,uTap);
- vec3 band=shadowRow(centre-off,z-dot(slope,f)-slope.y,slope.x)*a.y
-          +shadowRow(centre,z-dot(slope,f),slope.x)*b.y
-          +shadowRow(centre+off,z-dot(slope,f)+slope.y,slope.x)*c.y;
+ float depth=z-dot(slope,f);
+ vec3 band=shadowRow(centre-off,depth-slope.y,slope.x)*a.y
+          +shadowRow(centre,depth,slope.x)*b.y
+          +shadowRow(centre+off,depth+slope.y,slope.x)*c.y;
  return dot(band,vec3(a.x,b.x,c.x));
 }
 float directShadow(vec3 p,vec3 n){
@@ -462,13 +505,17 @@ float directShadow(vec3 p,vec3 n){
  vec3 receiver=uShadowBasis*n;
  float ca=receiver.z;
  float incidence=max(.001,abs(ca));
- float offset=min(.045,spacing*(.09+.31*(1.-incidence)));
+ float offset=min(.031,spacing*(.067+.119*(1.-incidence)));
  vec3 v=(uSunMatrix*vec4(p+n*offset,1.)).xyz*.5+.5;
  float border=max(abs(v.x-.5),abs(v.y-.5))*2.;
  if(border>.998||v.z>1.0||v.z<0.)return 1.;
  float dz=spacing*uShadowPitch.y;
- vec2 slope=receiver.xy*(sign(ca)*dz/max(incidence,.21));
- float depth=v.z-.009*uShadowPitch.y-dz*(.114+.32*(1.-incidence));
+ // The winter sun is only 4.2 degrees above the horizon. Clamping the
+ // receiver slope at 12 degrees shadowed perfectly flat snow and let
+ // light through occluders. Keep the full slope down to the lowest sun
+ // in the weather cycle, then bound the singularity on edge-on faces.
+ vec2 slope=receiver.xy*(sign(ca)*dz/max(incidence,.04));
+ float depth=v.z-.006*uShadowPitch.y-dz*(.088+.198*(1.-incidence));
  float res=uLow>.5||uReflection>.5?shTap(v.xy,depth,slope):filteredShadow(v.xy,depth,slope);
  return mix(res,1.,smoothstep(.80,1.,border));
 }
@@ -481,6 +528,7 @@ vec2 skyUV(vec3 ray);
 // the lawns and buildings continuously. Keep the projection world-fixed
 // so turning around or using the mirrored camera cannot move a shadow.
 float cloudSun(vec3 p){
+ if(uSun.y<=.1)return 1.064;
  vec3 ray=normalize(uSun*max(72.,458.-p.y)+vec3(p.x,0.,p.z)*uSun.y);
  vec2 uv=.5+.5*skyUV(ray);
  float cover=textureLod(uCloud,uv,4.25).g;
@@ -514,10 +562,26 @@ vec3 rollWhite(vec3 c){
  vec3 high=max(c-.797,vec3(0.));
  return c-high*high/(.283+high);
 }
-vec3 air(vec3 col,vec3 p){
+vec3 surfaceTone(vec3 col){
+ // Keep blacks legible under the canopy, with cool open shadows. Neutral
+ // concrete stays grey; the warm shift is concentrated in sunlit values.
+ vec3 c=clamp(col,0.,1.);
+ // Preserve dark bark, bronze and the recesses of a night facade.
+ float l=dot(c,vec3(.239,.667,.094));
+ float toe=1.-smoothstep(.036,.32,l);
+ col+=.266*(c-.477)*c*(1.-c)*(1.-.84*uNight)*(1.-.76*toe);
+ col+=vec3(.018,.024,.029)*toe*(.31+.69*uNight);
+ col=mix(col,vec3(l),.052*(1.-.5*uNight));
+ col+=vec3(.013,.017,.024)*(1.-l)*(1.-uNight);
+ return rollWhite(col);
+}
+vec3 air(vec3 col,vec3 p,float r){
  if(uIndoor>.5)return col;
+ col=surfaceTone(col);
+ // All haze terms vanish within six metres, including the rain veil.
+ // Use the material's existing distance for close portraits and props.
+ if(r<=6.)return col;
  vec3 v=p-cameraPosition;
- float r=length(v);
  float ds=clamp(dot(v,uSun)/max(r,.001),0.,1.);
  float elevation=abs(v.y)/max(1.,r);
  // The water material already applies air between the player and the
@@ -561,15 +625,9 @@ vec3 air(vec3 col,vec3 p){
   clouds+=vec3(.111,.053,.019)*veil*uBlueHour;
   haze*=mix(1.,.845+.13*smoothstep(90.,315.,r)+.30*veil,uBlueHour);
  }
- // Keep blacks legible under the canopy, with cool open shadows. Neutral
- // concrete stays grey; the warm shift is concentrated in sunlit values.
- vec3 c=clamp(col,0.,1.);
- col+=.266*(c-.477)*c*(1.-c)*(1.-.84*uNight);
- float l=dot(c,vec3(.239,.667,.094));
- col=mix(col,vec3(l),.052*(1.-.5*uNight));
- col+=vec3(.013,.017,.024)*(1.-l)*(1.-uNight);
- return mix(rollWhite(col),clouds,clamp(haze,0.,.997));
+ return mix(col,clouds,clamp(haze,0.,.997));
 }
+vec3 air(vec3 col,vec3 p){return air(col,p,length(p-cameraPosition));}
 vec3 skyLight(vec3 ray){
  float u=clamp(ray.y,.0,1.);
  float alignment=dot(uSun,ray);
@@ -1078,7 +1136,7 @@ void main(){
  #else
  if(!gl_FrontFacing)n=-n;
  #endif
- vec3 p=vP, rd=normalize(p-cameraPosition);float ds=length(p-cameraPosition);
+ vec3 p=vP,delta=p-cameraPosition;float ds=length(delta);vec3 rd=delta/max(.0001,ds);
  float m=floor(vC.a*255.+.5);vec3 c=vC.rgb;
  #if defined(PRIMITIVE) && !defined(PLANT_BATCH)
  if(m>=47.&&m<=51.){
@@ -1157,6 +1215,9 @@ void main(){
  float grit=granules.r;
  float tint=no(uv*.92+2.45)+.33*no(uv*4.6)-.665;
  float ao=1.,glass=0.,glint=0.,emission=0.,rebound=0.;
+ // The street atlas, snow cover and the patina at a wall's foot use
+ // the same ground height. Sample it once, only on paths that need it.
+ float above=-10000.;
  vec3 sheen=vec3(0.);
  #ifndef PLANT_BATCH
  #ifndef PRIMITIVE
@@ -1169,7 +1230,7 @@ void main(){
   vec3 rail=illuminate(vec3(.764,.767,.752),n,p,directShadow(p,n),.931);
   float level=smoothstep(.097,.527,uNight)*(.69+.31*smoothstep(.004,.512,uNight));
   vec3 hot=c*vec3(1.35,1.24,1.13)*(strip+halo);
-  gl_FragColor=vec4(air(rail*(1.-.52*strip*level)+hot*level,p),1.);
+  gl_FragColor=vec4(air(rail*(1.-.52*strip*level)+hot*level,p,ds),1.);
   return;
  }
  // Only polygon batches carry tunnel coordinates or facade grids.
@@ -1231,7 +1292,7 @@ void main(){
    nearWall=2.06*(1.-smoothstep(.23,1.52,min(abs(a-11.27),abs(a-2.21))));
   }else if(d<135.)c*=.96+.122*grit+.092*tint;
   else{
-   gl_FragColor=vec4(air(c*1.17,p),1.);return;
+   gl_FragColor=vec4(air(c*1.17,p,ds),1.);return;
   }
   vec3 colour=c*vec3(.46,.479,.454)*(.827+.184*lamp+.313*pool*nearWall);
   if(shade<1.){
@@ -1242,7 +1303,7 @@ void main(){
    colour=mix(outer,colour,shade);
   }
   colour*=bounce;
-  gl_FragColor=vec4(mix(air(colour,p),colour,.6*shade),1.);
+  gl_FragColor=vec4(mix(air(colour,p,ds),colour,.6*shade),1.);
   return;
  }
  // Facade grids occupy 20–29. Beds of flowering shrubs and conifers
@@ -1637,7 +1698,8 @@ void main(){
  #endif
  else if(m==7.&&uIndoor<.5&&n.y>.925&&c.r>.766&&c.g>.576&&ds<66.){
   // Road markings are horizontal, unlike signs and furniture on walls.
-  if(abs(p.y-gradeOf(texture2D(uOcc,mapUV(p.xz))))<.46){
+  above=p.y-gradeOf(texture2D(uOcc,mapUV(p.xz)));
+  if(abs(above)<.46){
    c=mix(c,wornMark(c,p.xz,granules,ds),1.-smoothstep(42.,66.,ds));
    ao=texture2D(uAO,mapUV(p.xz)).r;
   }
@@ -1738,7 +1800,8 @@ void main(){
  if(m!=7.&&m!=6.&&m!=5.)c*=1.+.108*grit+.093*tint;
  if(uIndoor<.5&&uReflection<.5&&ds<85.&&m!=5.&&m!=6.&&m!=7.){
   float fade=1.-smoothstep(40.,85.,ds);
-  float h=max(0.,p.y-gradeOf(texture2D(uOcc,mapUV(p.xz))));
+  above=p.y-gradeOf(texture2D(uOcc,mapUV(p.xz)));
+  float h=max(0.,above);
   float dirt=1.-smoothstep(.0,.78+.38*tint,h);
   float upright=1.-smoothstep(.46,.83,abs(n.y));
   float age=no(uv*vec2(3.7,.64))-.495;
@@ -1865,7 +1928,8 @@ void main(){
    vec2 crust=texture2D(uGrain,p.xz*vec2(.0059,.0073)).gb-.5;
    dust+=(.124*crust.x+.061*crust.y)*(1.-smoothstep(21.,66.,ds));
   }
-  if(m==32.||m==33.||m==37.||((m==0.||m==34.)&&p.y-gradeOf(texture2D(uOcc,mapUV(p.xz)))<3.))
+  if((m==0.||m==34.)&&above< -9999.)above=p.y-gradeOf(texture2D(uOcc,mapUV(p.xz)));
+  if(m==32.||m==33.||m==37.||((m==0.||m==34.)&&above<3.))
    cover*=.54+.439*smoothstep(-.078,.096,dust);
   if(m==9.)cover*=.429+.245*smoothstep(-.061,.064,dust);
   #ifndef PRIMITIVE
@@ -2092,7 +2156,8 @@ void main(){
  #endif
  #endif
  if(uNight>.01&&uIndoor<.5&&ds<135.){
-  float layer=max(0.,p.y-gradeOf(texture2D(uOcc,mapUV(p.xz))));
+  if(above< -9999.)above=p.y-gradeOf(texture2D(uOcc,mapUV(p.xz)));
+  float layer=max(0.,above);
   o+=pavementLight(p,layer)*(c*.66+.114)*(.64+.36*n.y)*(1.-smoothstep(96.,135.,ds));
   o+=localLight(p,n,rd,c*(1.-.63*glass),ds,.082+glint*1.28+.65*glass);
  }
@@ -2111,7 +2176,7 @@ void main(){
   o*=rough;
   glint=.302;
  }
- if(glint>.0){
+ if(glint>.0&&glancing>.0){
   float finish=m==3.?58.:m==34.?36.:24.;
   float power=mix(finish,24.,smoothstep(14.,56.,ds));
   float spec=pow(max(0.,dot(reflect(rd,n),uSun)),power);
@@ -2119,7 +2184,7 @@ void main(){
  }
  if(emission>.0)o=mix(o,c*1.2+vec3(.1,.06,.0),.18+.82*uNight);
  #endif
- gl_FragColor=vec4(air(o,p),1.);
+ gl_FragColor=vec4(air(o,p,ds),1.);
 }`,{},'surface');
 
 
@@ -2903,6 +2968,58 @@ function bakeStreetLight(){
  if(typeof sportsFloodlights==='function')sportsFloodlights(g);
  setU('uStreet',canvasTex(lights,false,1))
 }
+// The lamp and window sprites have no depth writes. Keep their single
+// additive draw, but only send occupied blocks in reach of the current lens.
+// Positions, hues and radii stay on the GPU. Only crossing a block's
+// visibility boundary writes the short list of indices.
+function glowVisibility(geometry,lamps,total){
+ const tiles=new Map(),pos=geometry.attributes.position,point=V3();
+ for(let i=0;i<total;i++){
+  point.fromBufferAttribute(pos,i);
+  const key=floor(point.x/56)*10000+floor(point.z/56);
+  let tile=tiles.get(key);
+  if(!tile)tiles.set(key,tile={bounds:new T.Box3(),ids:[],lights:0,count:0});
+  tile.bounds.expandByPoint(point);tile.ids.push(i);
+  if(i<lamps)tile.lights++
+ }
+ const groups=Array.from(tiles.values());
+ // Radii are measured in world space at unit lens scale in the vertex
+ // shader. Pad the frustum by the maximum point radius in screen pixels
+ // as well, including off-centre views on phones.
+ const frustum=new T.Frustum(),matrix=mat4(),prior=mat4(),priorProjection=mat4();
+ const ids=total<65535?new Uint16Array(total):new Uint32Array(total);
+ const index=new T.BufferAttribute(ids,1).setUsage(T.DynamicDrawUsage);
+ geometry.setIndex(index);geometry.setDrawRange(0,0);
+ let previous=null,width=0,height=0;
+ return function(renderer,scene,cam){
+  const windows=season===3&&quality>0&&!visualOptions.conserve;
+  if(previous===windows&&width===screenCanvas.width&&height===screenCanvas.height&&
+     prior.equals(cam.matrixWorldInverse)&&priorProjection.equals(cam.projectionMatrix))return;
+  previous=windows;width=screenCanvas.width;height=screenCanvas.height;
+  prior.copy(cam.matrixWorldInverse);priorProjection.copy(cam.projectionMatrix);
+  matrix.multiplyMatrices(priorProjection,prior);
+  const e=matrix.elements,dx=width/(width+201),dy=height/(height+201);
+  for(let j=0;j<16;j+=4){e[j]*=dx;e[j+1]*=dy}
+  frustum.setFromProjectionMatrix(matrix);
+  // The shader's 280 m cutoff is measured along the camera's *forward*
+  // axis, with a 19 cm bias towards the eye. Keep an extra metre.
+  const m=prior.elements;
+  frustum.planes[4].setComponents(m[2],m[6],m[10],m[14]+281);
+  let changed=false;
+  for(const g of groups){
+   const n=windows?g.ids.length:g.lights;
+   const visible=n&&frustum.intersectsBox(g.bounds)?n:0;
+   if(g.count!==visible){g.count=visible;changed=true}
+  }
+  if(!changed)return;
+  let count=0;
+  for(const g of groups)for(let j=0;j<g.count;j++)ids[count++]=g.ids[j];
+  geometry.setDrawRange(0,count);
+  if(count){
+   index.clearUpdateRanges();index.addUpdateRange(0,count);index.needsUpdate=true
+  }
+ }
+}
 function createGlows(){
  let a=[],b=[],c=[];
  for(const [x,y,z,r,col,dx,dz] of glows){
@@ -2961,7 +3078,7 @@ function createGlows(){
   }`,
  {transparent:true,blending:T.AdditiveBlending,depthWrite:false});
  let pts=new T.Points(geo,mat);
- pts.onBeforeRender=()=>geo.setDrawRange(0,season===3&&quality>0&&!visualOptions.conserve?all:lamps);
+ pts.onBeforeRender=glowVisibility(geo,lamps,all);
  scene.add(pts);lightMeshes.push(pts)
 }
 // Identical lettering shares one rectangle even if the model repeats it at

@@ -581,3 +581,54 @@ window.inspectLamps=()=>{
   porchLights.update(camera.position)
  }
 };
+
+// Compare the glow index with the original, unpartitioned point cloud.
+// Reproject every centre, allowing for the sprite radius at the screen edge.
+window.inspectGlows=()=>{
+ const pts=lightMeshes[0],geo=pts.geometry,attr=geo.attributes;
+ const count=attr.position.count,seen=new Uint8Array(count),p=V3();
+ const previous={quality,season,conserve:visualOptions.conserve};
+ let views=0,original=0,submitted=0,centres=0;
+ const lens=new T.PerspectiveCamera(60,1,.18,5200);
+ try{
+  for(const key of ['west','road','main','lake','bc','bird'])for(const aspect of [.46,1,16/9,2.2]){
+   const [x,y,z]=testPts[key],height=terrain(x,z)+y;
+   lens.position.set(x,height,z);lens.aspect=aspect;
+   for(let n=0;n<12;n++){
+    season=n%3===1?1:3;quality=n%4===1?0:2;visualOptions.conserve=n===4;
+    const windows=season===3&&quality>0&&!visualOptions.conserve;
+    lens.rotation.set(n%5===0?-.54:.145,n*PI/6,0,'YXZ');
+    lens.fov=37+5*n;lens.updateProjectionMatrix();lens.updateMatrixWorld();
+    pts.onBeforeRender(renderer,scene,lens);
+    const version=geo.index.version;
+    pts.onBeforeRender(renderer,scene,lens);
+    if(geo.index.version!==version)throw Error('Repeated glow upload');
+    seen.fill(0);views++;
+    const size=geo.drawRange.count;
+    for(let i=0;i<size;i++){
+     const id=geo.index.array[i];
+     if(id>=count||seen[id]++||!windows&&attr.strength.getX(id)<0)throw Error('Invalid glow index');
+    }
+    submitted+=size;
+    for(let i=0;i<count;i++){
+     const strength=attr.strength.getX(i),bay=strength<0;
+     if(bay&&!windows)continue;
+     original++;
+     p.fromBufferAttribute(attr.position,i).applyMatrix4(lens.matrixWorldInverse);
+     const d=-p.z;
+     if(d<=0)continue;
+     p.multiplyScalar(1-min(.2,(bay?.414:.19)/max(.15,d)));
+     if(-p.z>=280||bay&&(-p.z>215||-p.z<3))continue;
+     p.applyMatrix4(lens.projectionMatrix);
+     if(abs(p.x)>1+199/screenCanvas.width||abs(p.y)>1+199/screenCanvas.height||abs(p.z)>1)continue;
+     centres++;
+     if(!seen[i])throw Error('Lost glow at '+[key,n,aspect,i])
+    }
+   }
+  }
+  if(!centres||submitted<centres||submitted>=original*.5)throw Error('Unexpected glow coverage '+[centres,submitted,original]);
+  return {count,views,original,submitted,centres}
+ }finally{
+  quality=previous.quality;season=previous.season;visualOptions.conserve=previous.conserve
+ }
+};

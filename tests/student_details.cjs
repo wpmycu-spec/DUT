@@ -91,6 +91,7 @@ function surface(m){
     assert(g.index.array.every(i=>i<g.attributes.position.count),m.name+' bad index');
   }
 }
+const scales=new Set();
 for(const distance of [1.17,2.6,6,14,37,64]){
   const level=distance<20?0:distance<50?1:2;
   for(let style=0;style<6;style++)for(const role of [0,1,2]){
@@ -112,7 +113,9 @@ for(const distance of [1.17,2.6,6,14,37,64]){
           assert(a.elements.every(Number.isFinite),m.name);
           if(!m.packed)continue;
           assert(!other.packed);matrices++;
-          assert.equal(m.instanceMatrix.array[16*j+15],-1);
+          // Tiny items use two extra fractional bits. Check the decoded
+          // matrix against the independent float path in either format.
+          scales.add(m.instanceMatrix.array[16*j+15]);
           for(let k=0;k<16;k++){
             const diff=Math.abs(a.elements[k]-b.elements[k]);
             largest=Math.max(largest,diff);
@@ -144,6 +147,7 @@ for(const distance of [1.17,2.6,6,14,37,64]){
     }
   }
 }
+assert.deepEqual(scales,new Set([-1,-4]),'standard and fine transform scales');
 for(const name of ['弧形发束','马尾发束','系带运动鞋','斜挎肩带','帆布挎包','随行保温杯',
   '新生行李箱','握拉杆','握车把','骑行单车','骑行电动车',
   '远景衣袖','远景随身物','远景轮廓'])assert(seen.has(name),name);

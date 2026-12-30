@@ -1498,7 +1498,7 @@ function* libraryCourts(B) {
         line(cx+t*1.159,z,.047,3.314);
       }
       for(let i=0;i<4;i++)cycle(f,cx,z+(i-1.5)*1.309,side*PI/2+.124*Math.sin(i*17),
-        i===0||i===2?'yellow':i===3&&side>0?'blue':false,i===3?'#c06848':'#3e8594');
+        i===0||i===2||i===3&&side>0,i===3?'#c06848':'#3e8594');
     }
     f.box(-2.899,1.056,-10.733,.078,2.113,.078,iron,0,'metal');
     f.box(-2.899,1.981,-10.733,1.212,.492,.087,'#285d90',0,'metal');
@@ -1827,8 +1827,17 @@ function* libraryCourts(B) {
           atan2(dz,dy),-atan2(dx,hypot(dy,dz))]);
       }
     }
-    function tunic(skin,lift,woman) {
+    const eyes=mat4();
+    function tunic(skin,lift,woman,blink) {
       head.makeRotationX(-.24*lift).setPosition(0,.709,.018).premultiply(body);
+      // Lids and the highlight keep the same pivot when the face tilts
+      // up with the flag. The rigid fittings still share two cached cuts.
+      eyes.copy(head);
+      const e=eyes.elements;
+      for(let k=0;k<3;k++){
+        e[12+k]-=.003*e[4+k];
+        e[4+k]*=1-.93*blink;
+      }
       // Store the rigid fittings once per cut. Reuse the same local
       // matrices when the wearer moves, including the tilt of the head.
       const parts=cuts[woman?1:0];
@@ -1878,9 +1887,9 @@ function* libraryCourts(B) {
       for(const s of both) {
         part(oval,head,skin,s*.103,-.018,0,.04,.065,.038);
         // Turn the outer corners back along the cheek on both sides.
-        part(oval,head,black,s*.043,-.003,.1,.025,woman?.026:.02,.012,0,0,s*.56);
+        part(oval,eyes,black,s*.043,0,.1,.025,woman?.026:.021,.012,0,0,s*.56);
         part(bar,head,black,s*.043,.022,.091,.043,woman?.006:.008,.008,0,s*(woman?.17:.098),s*.56);
-        if(woman)part(oval,head,white,s*.04,.001,.108,.006,.007,.004);
+        part(oval,eyes,white,s*.04,.004,.107,.006,.006,.004);
       }
       part(oval,head,skin,0,-.031,.11,.025,.046,.028,-.3);
       part(oval,head,woman?0xa44749:0x8c5142,0,-.065,.107,.052,woman?.013:.008,.009,.25);
@@ -1962,6 +1971,7 @@ function* libraryCourts(B) {
         phase==='stand'?smooth(1.59-2*progress):0;
       const pull=phase==='hoist'?TAU*12*progress*(lowering?-1:1):0;
       uniform.opacity=shadow.material.opacity=smooth(14*(enter?progress:leave?1-progress:1));
+      const portrait=typeof mode!=='undefined'&&(mode?.kind==='camera'||mode?.kind==='wed');
       for(let i=-2;i<=2;i++){
         const handler=i===0,x=2.156*i,z=.62+1.516*abs(i)+remaining;
         const yaw=mix(leave?(x>0?TAU:0):PI,PI+atan2(x,z),turn);
@@ -1972,7 +1982,8 @@ function* libraryCourts(B) {
         const woman=abs(i)===2,stature=woman?(i<0?.949:.963):1;
         body.makeRotationY(yaw).scale(scale.set(woman?.911:1,stature,1)).setPosition(x,ground+hip*stature,z);
         part(shadow,body,0,0,.004-hip,0,.774,1,.707+.389*weight);
-        tunic(skinTones[i+2],gesture,woman);
+        const blink=portrait?0:smooth(1-abs((elapsed+7.2+i*1.63)%(4.06+.19*i)-.12)/.104);
+        tunic(skinTones[i+2],gesture,woman,blink);
         if(handler){
           // The folded cloth rests on both gloves on the way to the
           // halyard at dawn, and on the way back at dusk.
@@ -1986,7 +1997,11 @@ function* libraryCourts(B) {
         }
       }
       painted=true;
-      for(const mesh of squad.children)mesh.instanceMatrix.needsUpdate=true;
+      for(const mesh of squad.children){
+        const a=mesh.instanceMatrix;
+        a.clearUpdateRanges();a.addUpdateRange(0,mesh.count*a.itemSize);
+        a.needsUpdate=true;
+      }
     };
   }
 
@@ -2155,6 +2170,7 @@ function* libraryCourts(B) {
     cloth.boundingSphere=new T.Sphere(V3(1.5,-1.08,0),2.35);
     const {position,uv}=cloth.attributes;
     position.setUsage(T.DynamicDrawUsage);
+    cloth.attributes.normal.setUsage(T.DynamicDrawUsage);
     p.add(flag);
 
     // A moving sky determines the entire ceremony, even if the camera
@@ -2222,13 +2238,12 @@ function* libraryCourts(B) {
           open*(-2.16*v-.139*u*u+.076*u*sin(wave+.56)+.025*u*cos(crease)),
           open*(fold+u*(.21+.34*sin(.72*t+.38*v))));
       }
-      position.needsUpdate=true;
-      cloth.computeVertexNormals();
+      updateCloth(cloth);
     });
   }
 
   function musicFountain() {
-    const x=97.4,z=218.6,ground=B.g(x,z);
+    const {x,z}=fountainShow,ground=B.g(x,z);
     const b=B.frame(x,z,0,ground);
     const waterY=.349;
     flagCourt(b);
@@ -2453,7 +2468,7 @@ function* libraryCourts(B) {
       if(t>last&&t-last<(d>130**2?.083:.015)&&abs(light-params.dusk.value)<.01)return;
       const step=last<0?0:clamp(t-last,0,.25);
       last=t;params.dusk.value=light;
-      const part=floor(t/8)%3,blend=smooth(t%8-7),next=(part+1)%3;
+      const span=fountainShow.phrase,part=floor(t/span)%3,blend=smooth(t%span-span+1),next=(part+1)%3;
       const crown=(part===0?1-blend:next===0?blend:0);
       const weave=(part===1?1-blend:next===1?blend:0);
       const chase=1-crown-weave;
@@ -2661,7 +2676,7 @@ function* libraryCourts(B) {
           }
         }
       }
-      for(let i=0;i<3;i++)cycle(q,s*(5.569+i*1.35),13.757+.117*i,s*(.145+.099*i),i===1?false:i===2&&s<0?'yellow':'blue',s<0?'#1c798b':'#5f675b');
+      for(let i=0;i<3;i++)cycle(q,s*(5.569+i*1.35),13.757+.117*i,s*(.145+.099*i),i!==1,s<0?'#1c798b':'#5f675b');
       q.box(s*4.194,1.477,6.3,.055,.865,9.816,'#b53f37',0,'flat');
       q.sign(s*4.148,1.488,6.3,8.617,.341,s<0?'海纳百川    自强不息':'厚德笃学    知行合一','#fff2d5',null,-s*PI/2,'kai');
       for(let j=0;j<16;j++){

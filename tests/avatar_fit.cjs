@@ -4,8 +4,19 @@
 const assert=require('node:assert/strict');
 const {readFileSync}=require('node:fs'),{join}=require('node:path');
 const root=join(__dirname,'..'),T=require(join(root,'assets','three.min.js'));
-const source=['student_mesh','avatar'].map(name=>readFileSync(join(root,'src',name+'.js'),'utf8')).join('\n');
-const loan={electric:false,blue:false};
+const read=name=>readFileSync(join(root,'src',name+'.js'),'utf8');
+const source=['student_mesh','avatar'].map(read).join('\n');
+// Use the parked meshes so currentLoan follows the same path as in the game.
+const shaders=read('shading');
+const shapes=shaders.slice(shaders.indexOf('const shapeBank='),shaders.indexOf('function roundedDetail('));
+const cycleModels=Function('THREE','WORLD',[read('core'),shapes,read('mobility'),
+  'return cycleStyles.map(twoWheeler);'].join('\n'))(T,require('../assets/world.json'));
+const rides=[
+  {model:null,electric:false,blue:false,tint:null},
+  {model:3,electric:true,blue:true,tint:'#119be3'},
+  {model:0,electric:false,blue:true,tint:'#1684c5'}
+];
+const loan={...rides[0]};
 const {buildAvatars,studentDyes,studentHead,packWardrobe,unpackWardrobe,decodeStyle}=
   Function('THREE','activeCycle',source+'\nreturn {buildAvatars,studentDyes,studentHead,packWardrobe,unpackWardrobe,decodeStyle}')(T,loan);
 const actor={id:'self',x:0,y:0,z:0,room:'',yaw:.18,look:0,color:0,extra:0,action:'idle'};
@@ -65,7 +76,7 @@ function collars(){
 
 function riding(){
   const ticks=[],V=(...a)=>new T.Vector3(...a);
-  const crew=buildAvatars({add(){},floor:()=>0,tick:fn=>ticks.push(fn)});
+  const crew=buildAvatars({cycleModels,add(){},floor:()=>0,tick:fn=>ticks.push(fn)});
   const camera=new T.PerspectiveCamera(64,16/9,.18,200),dt=1/30;
   const p={...actor,action:'bike'},peer={...p,id:'peer',x:1.6};
   const point=V(),color=new T.Color();
@@ -119,8 +130,8 @@ function riding(){
     }
   }
   crew.handlebar.visible=true;
-  for(const model of [0,1,2]){
-    loan.electric=model>0;loan.blue=model===1;
+  for(const ride of rides){
+    Object.assign(loan,ride);
     for(let h=0;h<8;h++){
       p.look=h<<7|h<<10|h<<13;p.color=h;
       peer.look=(7-h)<<7|(7-h)<<10|(7-h)<<13;
@@ -144,7 +155,7 @@ function riding(){
       bar.updateMatrixWorld(true);
       let visible=0,total=0;
       for(let i=0;i<position.count;i++){
-        const skin=portraitPart.getX(i)===1;
+        const skin=portraitPart.getX(i)===4; // First-person grip shading.
         if(skin)total++;
         point.fromBufferAttribute(position,i).applyMatrix4(mesh.matrixWorld);
         const depth=-point.z;
@@ -156,6 +167,7 @@ function riding(){
       assert(total>0&&visible>total*.55,'first-person hand framing');
     }
   }
+  Object.assign(loan,rides[0]);
   assert(steer>.21,'missed steering motion');
   for(const distance of [22,66]){
     advance(distance);
@@ -499,15 +511,15 @@ pedalClearance();
 // A sharp elbow or knee can turn an inside ring back through its neighbour.
 // Measure the actually posed skin, including stretched IK and wrist roll.
 function foldedLimbs(){
-  const crew=buildAvatars({tick(){},add(){},floor:()=>0});
+  const crew=buildAvatars({cycleModels,tick(){},add(){},floor:()=>0});
   const p={...actor,extra:2},axis=new T.Vector3(),lo=new T.Vector3(),hi=new T.Vector3();
   const body=()=>crew.actor(p.id).getObjectByName('body');
   crew.update([p],0,1/30);
   assert(!body().skeleton.getBoneByName('肘弯1'),'hidden joints on a long sleeve');
   let rig,first,cut,frames=0;
   for(const outfit of [7,4])for(const motion of ['idle','walk','run','wave','cheer','heart','photo','sit','crouch','bike','read']){
-    for(let vehicle=0;vehicle<(motion==='bike'?3:1);vehicle++)for(let h=0;h<8;h++){
-      loan.electric=vehicle>0;loan.blue=vehicle===1;
+    for(let vehicle=0;vehicle<(motion==='bike'?rides.length:1);vehicle++)for(let h=0;h<8;h++){
+      Object.assign(loan,rides[vehicle]);
       p.look=(outfit<<13)|(h<<10)|(1<<16);
       p.studying=motion==='read';p.action=p.studying?'sit':motion;
       for(let i=0;i<24;i++){
@@ -548,7 +560,7 @@ function foldedLimbs(){
     crew.update([p],1,1/30);
     for(const mesh of crew.actor(p.id).children)if(mesh.isSkinnedMesh)assert.equal(mesh.skeleton,rig);
   }
-  loan.electric=loan.blue=false;
+  Object.assign(loan,rides[0]);
   console.log(frames,'frames with continuous inner elbow and knee rings');
 }
 foldedLimbs();

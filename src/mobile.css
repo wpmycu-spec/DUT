@@ -422,12 +422,12 @@ body.reduced #rotatePhone svg g{animation:none}
 :is(#beforeTrip[open],#book[data-chapter=settings]).touch-settings{
  --pref-vh:var(--game-height,100vh);--rail-size:clamp(98px,13.4vw,114px);
  --head-size:clamp(40px,10.8vh,45px);--gutter:clamp(12px,2vw,18px);
- --pref-height:min(268px,max(var(--pref-vh) * .66,min(234px,var(--pref-vh) * .82)),var(--pref-vh) - 2 * max(var(--t),var(--b)) - 8px);
+ --pref-height:min(244px,max(var(--pref-vh) * .62,min(232px,var(--pref-vh) * .82)),var(--pref-vh) - 2 * max(var(--t),var(--b)) - 8px);
  --pref-row:clamp(36px,(var(--pref-height) - var(--head-size) - 14px) / 5,44px);
  --accent:#12675f;--muted:#526b70;--rule:#174c5720;
  display:grid;grid-template-columns:var(--rail-size) minmax(0,1fr);
  grid-template-rows:var(--head-size) minmax(0,1fr);
- width:min(566px,max(66vw,min(456px,84vw)),100vw - 2 * max(var(--l),var(--r)) - 12px);
+ width:min(518px,max(61vw,min(456px,84vw)),100vw - 2 * max(var(--l),var(--r)) - 12px);
  height:var(--pref-height);
  min-height:0;max-height:none;max-width:none;place-self:center;margin:auto;padding:0;
  container:pref-window / size;overflow:hidden;border-radius:15px;border:1px solid #d4e2dc7a;background:#faf9f2;
@@ -581,13 +581,11 @@ body.reduced #rotatePhone svg g{animation:none}
  min-width:4.4em;font-size:12px;font-weight:600;color:var(--accent)
 }
 #book.touch-settings #page.sheet-settings .tune input,#beforeTrip.touch-settings .tune input{
- display:block;flex:1;width:100%;min-width:0;height:var(--pref-row);margin:0;appearance:none;
- background:linear-gradient(to right,#16786d var(--progress),#d5e0db var(--progress)) center/100% 4px no-repeat;
+ display:block;flex:1;width:100%;min-width:0;height:var(--pref-row);margin:0;
  accent-color:var(--accent)
 }
 :is(#beforeTrip,#book[data-chapter=settings]).touch-settings .tune input::-webkit-slider-thumb{
- -webkit-appearance:none;width:18px;height:18px;border:2px solid #fff;
- border-radius:50%;background:#137567;box-shadow:0 0 0 1px #12645355,0 1px 4px #001a1842
+ width:15px;height:15px
 }
 :is(#beforeTrip,#book[data-chapter=settings]).touch-settings .tune input:active::-webkit-slider-thumb{box-shadow:0 0 0 6px #1b947328}
 .touch-settings .pref-tools{display:flex;gap:7px;flex-wrap:wrap;margin:9px 0}

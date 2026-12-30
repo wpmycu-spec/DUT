@@ -35,9 +35,10 @@ function campusClothingLight(material,crowd=false,origins=null){
             mat4 studentPose=instanceMatrix;
             if(studentPose[3].w<0.){
               vec3 cell=vec3(studentPose[0].w,studentPose[1].w,studentPose[2].w);
-              studentPose[0]=vec4(studentPose[0].xyz*(1./32768.),0.);
-              studentPose[1]=vec4(studentPose[1].xyz*(1./16384.),0.);
-              studentPose[2]=vec4(studentPose[2].xyz*(1./32768.),0.);
+              float unit=(-1./32768.)/studentPose[3].w;
+              studentPose[0]=vec4(studentPose[0].xyz*unit,0.);
+              studentPose[1]=vec4(studentPose[1].xyz*(2.*unit),0.);
+              studentPose[2]=vec4(studentPose[2].xyz*unit,0.);
               studentPose[3]=vec4(cell+studentPose[3].xyz*(1./32768.),1.);
             }
             #define instanceMatrix studentPose
@@ -278,7 +279,8 @@ function buildLife(B) {
           light=.618+.147*smooth((y+.5)/.49)+.073*wave;
           light+=.157*smooth(1-abs(y-.162-.043*wave)/.165);
         }else if(shirt||name==='羽绒服'){
-          light=.88+.12*smooth((y+.48)/.22)-.14*smooth((y-.27)/.23);
+          light=.86+.14*smooth((y+.48)/.22)-.14*smooth((y-.27)/.23);
+          light-=.14*smooth((x-.305)/.16)*smooth((.389-abs(z))/.27);
           if(name==='羽绒服'&&abs(x)+abs(z)<.631)light*=.922;
           if(shirt&&y<-.34)light*=y<-.397?.839:.964;
         }
@@ -387,13 +389,15 @@ function buildLife(B) {
   // The busiest pools are compact parts. Their X/Z basis vectors fit
   // in a metre and the long Y axis in two. Split world translations at
   // integer metres to preserve sub-millimetre alignment all over campus.
-  // The spare bottom row holds signed metres and a -1 format tag.
+  // The spare bottom row holds signed metres and a negative scale.
+  // Small details (glasses, fingers, handles) get two extra bits of
+  // precision. Leave room for a tall rider and a sloping local frame.
   // The last column stores the low 15 bits of each fixed-point position.
   function unpackPose(index,target){
     target.fromArray(this.instanceMatrix.array,index*16);
-    const p=target.elements;
+    const p=target.elements,unit=-1/(p[15]*32768);
     for(let k=0;k<3;k++){
-      p[k]/=32768;p[k+4]/=16384;p[k+8]/=32768;
+      p[k]*=unit;p[k+4]*=2*unit;p[k+8]*=unit;
       p[k+12]=p[4*k+3]+p[k+12]/32768;
     }
     p[3]=p[7]=p[11]=0;p[15]=1;
@@ -439,7 +443,7 @@ function buildLife(B) {
         const [x,y,z]=fine&&k%2?row[i].map((b,q)=>
           cubic(row[(i+23)%24][q],b,row[(i+1)%24][q],row[(i+2)%24][q],.5)):row[i];
         const u=abs(x),front=smooth((z-.025)/.05);
-        const blush=.49*front*smooth(1-abs(u-.049)/.043)*smooth(1-abs(y+.034)/.038);
+        const blush=.52*front*smooth(1-abs(u-.049)/.046)*smooth(1-abs(y+.034)/.04);
         const mouth=front*smooth(1-u/.039)*smooth(1-abs(y+.068)/.016);
         const pocket=front*smooth(1-abs(u-.037)/.032)*smooth(1-abs(y+.003)/.023);
         const nose=smooth((z-.096)/.014)*smooth(1-abs(y+.049)/.012);
@@ -582,6 +586,7 @@ function buildLife(B) {
     trim=band;
     for(const entry of cuts)entry.pool.geometry=entry.levels[band]
   }
+  for(const m of [ring,crown,midFace,glasses,quilt])if(m)pack(m);
   // Sunshades in late-summer class-change photographs. Each rib supports
   // three shallow facets and the outer edge hangs lower between ribs.
   function canopy(){
@@ -1124,17 +1129,18 @@ function buildLife(B) {
     const j=pool.count;
     if(j>=pool.instanceMatrix.count)return;
     const p=parent.elements,m=pool.instanceMatrix.array,i=16*j;
-    const xx=cz*w*32768,xy=sz*w*32768,yx=-sz*h*16384,yy=cz*h*16384,zy=-sx*d*32768,zz=cx*d*32768;
+    const fine=max(w,h*.5,d)<.2?4:1;
+    const xx=cz*w*32768*fine,xy=sz*w*32768*fine,yx=-sz*h*16384*fine,yy=cz*h*16384*fine,zy=-sx*d*32768*fine,zz=cx*d*32768*fine;
     for(let q=0;q<3;q++){
       const a=p[q],b=p[4+q],e=p[8+q];
       const r=a*cy-e*sy,v=e*cy+a*sy,yz=cx*b+sx*v;
-      m[i+q]=r*xx+yz*xy;
-      m[i+4+q]=r*yx+yz*yy;
-      m[i+8+q]=b*zy+v*zz;
+      m[i+q]=Math.round(r*xx+yz*xy);
+      m[i+4+q]=Math.round(r*yx+yz*yy);
+      m[i+8+q]=Math.round(b*zy+v*zz);
       const t=((a*x+b*y+e*z+p[12+q])*32768)|0;
       m[i+4*q+3]=t>>15;m[i+12+q]=t&32767;
     }
-    m[i+15]=-1;
+    m[i+15]=-fine;
     dye(pool,j,c);pool.count++;
   }
   function part(pool,parent,x,y,z,w,h,d,c,rx=0,ry=0,rz=0) {
@@ -1143,14 +1149,15 @@ function buildLife(B) {
         const j=pool.count;
         if(j>=pool.instanceMatrix.count)return;
         const p=parent.elements,m=pool.instanceMatrix.array,i=16*j;
-        w*=32768;h*=16384;d*=32768;
+        const fine=max(w,h*.5,d)<.2?4:1;
+        w*=32768*fine;h*=16384*fine;d*=32768*fine;
         for(let q=0;q<3;q++){
           const r=p[q],u=p[q+4],v=p[q+8];
-          m[i+q]=r*w;m[i+4+q]=u*h;m[i+8+q]=v*d;
+          m[i+q]=Math.round(r*w);m[i+4+q]=Math.round(u*h);m[i+8+q]=Math.round(v*d);
           const t=((r*x+u*y+v*z+p[12+q])*32768)|0;
           m[i+4*q+3]=t>>15;m[i+12+q]=t&32767;
         }
-        m[i+15]=-1;dye(pool,j,c);pool.count++;
+        m[i+15]=-fine;dye(pool,j,c);pool.count++;
         return;
       }
       return rod(pool,parent,x,y,z,w,h,d,c,rx?cos(rx):1,rx?sin(rx):0,
@@ -1318,7 +1325,7 @@ function buildLife(B) {
     const a={role,pony,pair,gear,electric,look:0,wave:0,size:(pony?.922:.967)+rnd()*.107,
        coat:pick(role===RUN?teams:jackets),leg:pick(trousers),skin:pick(skins),bag:pick(bags),
        hair:pick(hairTones),shoe:pick([ink,lace,0xfbf8ef,0x3c485b,0x9a6b58]),
-       accent:pick(straps),bike:electric?(rnd()<.66?0xe9ad2a:0x20a5db):pick(saddles),cap:role===RIDE||rnd()<(role===RUN?.26:.1),
+       accent:pick(straps),bike:electric?(rnd()<.66?0x119be3:0x20a5db):pick(saddles),cap:role===RIDE||rnd()<(role===RUN?.26:.1),
        eyeglass:rnd()<.27,style:(rnd()*6)|0,phase:rnd()*TAU,cycle:rnd()};
     a.sheen=hairShine[hairTones.indexOf(a.hair)];
     a.parka=role===RUN?a.coat:parkas[jackets.indexOf(a.coat)];
@@ -1351,16 +1358,22 @@ function buildLife(B) {
   }
   function arcTable(p){
     if(p.length<2)return;
-    const d=[0],headings=[];let x0=Infinity,x1=-Infinity,z0=Infinity,z1=-Infinity;
+    // The same route is sampled by many walkers. Flatten the segments
+    // once. Keep the distance breakpoints separate for seeks and wraps.
+    const d=new Float64Array(p.length+1),segments=new Float64Array(p.length*5);
+    let x0=Infinity,x1=-Infinity,z0=Infinity,z1=-Infinity;
     for(let i=0;i<p.length;i++){
       const [x,z]=p[i],b=p[(i+1)%p.length];
-      d.push(d[i]+Math.hypot(x-b[0],z-b[1]));
-      headings.push(atan2(b[0]-x,b[1]-z));
+      const dx=b[0]-x,dz=b[1]-z,k=i*5;
+      d[i+1]=d[i]+Math.hypot(dx,dz);
+      const span=max(.0001,d[i+1]-d[i]);
+      segments[k]=x;segments[k+1]=z;
+      segments[k+2]=dx/span;segments[k+3]=dz/span;segments[k+4]=atan2(dx,dz);
       x0=min(x0,x);x1=max(x1,x);z0=min(z0,z);z1=max(z1,z);
     }
     const length=d[p.length];
     if(length<18)return;
-    return {d,p,length,x0,x1,z0,z1,headings};
+    return {d,segments,length,x0,x1,z0,z1};
   }
   function circuit(p,role,gap,offset=0,pairs=false,fixed=0) {
     const arc=arcTable(p);
@@ -1918,7 +1931,7 @@ function buildLife(B) {
     // back across the pair, taking turns instead of staring at the player.
     const chat=a.pair?smooth(.4+.65*sin(clock*.93+a.phase)):0;
     const up=ride?(a.electric?-.18:-.25):run?-.113:(a.gear===2?.116:-.009)+.023*sin(phase);
-    const nod=chat*.048*sin(4.53*clock+a.phase);
+    const nod=chat*.048*sin(4.53*clock+a.phase)+a.wave*.036*sin(3.807*clock+a.phase);
     const yaw=sin(clock*.71+a.phase)*(ride||run?.054:a.pair?.083:.16)
       -a.pair*(.25+chat*1.18)*(1-min(1,abs(a.look)))+a.look+(ride?.59*a.steer:0);
     // A 24 cm face and a narrower jaw. Hair, helmets, glasses and the
@@ -2020,10 +2033,10 @@ function buildLife(B) {
     }
     // Brows, lids and the smile follow the same greeting. Vary the
     // blink period without consuming the seeded route generator.
-    const beat=(clock+a.phase)%(3.32+.19*a.style);
-    const blink=smooth(1-abs(beat-.095)/.095);
+    const beat=(clock+a.phase)%(3.32+.19*a.style)-.095;
+    const blink=posing?0:smooth(1-abs(beat)/(beat<0?.074:.128));
     const smile=max(a.wave||0,chat*.78),lift=smile*.0018;
-    const eyeH=(a.style===1?.91:a.style===3?.81:a.style===5?.884:round?1.04:1)*(1-.88*blink);
+    const eyeH=(a.style===1?.91:a.style===3?.81:a.style===5?.884:round?1.04:1)*(1-.88*blink)*(1-.106*smile);
     part(eyes,head,0,-.012+lift,0,1,eyeH,1,irises[a.style]);
     const frame=a.style%2?ink:0x724832;
     if(winterEye&&!ride)exhale(head,a,clock,run);
@@ -3332,14 +3345,18 @@ function buildLife(B) {
   }
   function locate(c,g,d,ctx,inView) {
     let l=g.segment||0;
-    if(d<c.d[l]||d>=c.d[l+1]){
-      let r=c.p.length;l=0;
-      while(r>l+1){const m=(r+l)>>1;if(c.d[m]<=d)l=m;else r=m}
+    const cuts=c.d,path=c.segments;
+    if(d<cuts[l]||d>=cuts[l+1]){
+      if(d<cuts[l]&&d>=cuts[l-1])l--;
+      else if(d>=cuts[l+1]&&d<cuts[l+2])l++;
+      else{
+        let r=cuts.length-1;l=0;
+        while(r>l+1){const m=(r+l)>>1;if(cuts[m]<=d)l=m;else r=m}
+      }
     }
     g.segment=l;
-    const a=c.p[l],b=c.p[(l+1)%c.p.length];
-    const t=(d-c.d[l])/max(.0001,c.d[l+1]-c.d[l]);
-    const x=a[0]+(b[0]-a[0])*t,z=a[1]+(b[1]-a[1])*t;
+    const k=l*5,t=d-cuts[l];
+    const x=path[k]+path[k+2]*t,z=path[k+1]+path[k+3]*t;
     const range=(x-ctx.x)**2+(z-ctx.z)**2;
     if(range>145**2)return;
     if(inView&&(leftClip.x*x+leftClip.y*z+leftClip.z<0||rightClip.x*x+rightClip.y*z+rightClip.z<0))return;
@@ -3349,7 +3366,7 @@ function buildLife(B) {
     if(inView&&!frustum.intersectsSphere(bubble))return;
     const f=g.sample||(g.sample={});
     f.x=x;f.y=y;f.z=z;f.d2=d2;
-    f.yaw=c.headings[l];
+    f.yaw=path[k+4];
     return f;
   }
   // Steering queries each candidate several times. Outside the nearby
@@ -3550,6 +3567,7 @@ function buildLife(B) {
     }
     a.needsUpdate=true;
   }
+  let posing=false;
   B.tick((elapsed,dt,ctx)=>{
     root.visible=!ctx.indoor;
     if(!root.visible)return;
@@ -3568,7 +3586,8 @@ function buildLife(B) {
     const inView=!!(ctx.camera&&ctx.camera.isCamera);
     winterEye=inView&&ctx.season===3&&(typeof quality==='undefined'||quality!==0)?ctx.camera.position:null;
     if(inView){
-      ctx.camera.updateMatrixWorld();
+      // Standalone animation callers may not have prepared a view.
+      if(ctx.mirrorWater===undefined)ctx.camera.updateMatrixWorld();
       projection.multiplyMatrices(ctx.camera.projectionMatrix,ctx.camera.matrixWorldInverse);
       frustum.setFromProjectionMatrix(projection);
       groundClip(frustum.planes[0],leftClip);
@@ -3576,9 +3595,10 @@ function buildLife(B) {
     }
     trafficBounds();
     watchPath(ctx,elapsed,carScene);
-    // The water camera can see gulls above the main view. Keep every
-    // flock for reflected frames and for callers without a camera.
-    const mirrorPossible=typeof visualOptions==='undefined'||visualOptions?.reflections!==false;
+    // The water camera can see gulls above the main view. A null target
+    // means no mirror can draw them, even if reflections are turned on.
+    const mirrorPossible=ctx.mirrorWater===undefined?
+      typeof visualOptions==='undefined'||visualOptions?.reflections!==false:!!ctx.mirrorWater;
     const zoom=ctx.camera?.fov?clamp(.567/Math.tan(ctx.camera.fov*PI/360),1,3):1;
     birds(ctx,elapsed,inView&&!mirrorPossible,zoom);
     for(const c of circuits){
@@ -3635,8 +3655,8 @@ function buildLife(B) {
     // Shift only the clothing/face bands. Keep the actual path, all
     // collision queries and the number of students unchanged. Preserve
     // full detail in the car sequence and in the album viewfinder.
-    const photo=arriving||
-      typeof mode!=='undefined'&&(mode?.kind==='camera'||mode?.kind==='wed');
+    posing=typeof mode!=='undefined'&&(mode?.kind==='camera'||mode?.kind==='wed');
+    const photo=arriving||posing;
     const low=!photo&&typeof quality==='number'&&quality===0;
     const save=low&&typeof visualOptions!=='undefined'&&visualOptions?.conserve;
     const close=low?min(23,(save?11.8:15.5)*zoom):23;
@@ -3665,6 +3685,7 @@ function buildLife(B) {
           (streetHeight(f.c,x+.46*si,z+.46*co)-streetHeight(f.c,x-.46*si,z-.46*co))/.92,-.28,.28));
         if(B.traffic&&a.role!==RUN&&f.d2<89**2)B.traffic.walkers.push({x,y,z,r:a.role===RIDE?.432:a.luggage||a.umbrella?.549:.308,
           role:a.role,yaw:f.yaw,speed:f.speed,umbrella:a.umbrella,luggage:a.luggage,style:a.style,gear:a.gear,phase:a.phase});
+        const oldLook=a.look,oldWave=a.wave;
         a.look=a.wave=0;
         if(level===0&&a.role===WALK&&f.d2<11**2){
           const turn=atan2(ctx.x-x,ctx.z-z)-f.yaw;
@@ -3672,7 +3693,7 @@ function buildLife(B) {
           a.look=glance*clamp(atan2(sin(turn),cos(turn)),-.528,.528);
           if(a.style%3===0){
             a.wave=glance*smooth((sqrt(f.d2)-1.6)/1.7);
-            a.gesture=elapsed*8.11+a.phase;
+            a.gesture=elapsed*(7.6+.84*a.cycle)+a.phase;
           }
         }
         if(level===0&&a.role===WALK&&hears(x,y,z,1.42)){
@@ -3683,6 +3704,18 @@ function buildLife(B) {
           if(!a.umbrella&&!a.luggage&&a.gear!==2&&a.style%2===0){
             a.wave=max(a.wave,heard*.986);a.gesture=t*9.2+a.phase;
           }
+        }
+        // A turn of the eyes and head precedes raising the arm. Only
+        // blend consecutive poses. Replays and cuts begin at their target.
+        if(level===0&&a.role===WALK){
+          const delta=elapsed-a.lastGesture;
+          if(delta>0&&delta<.24&&!posing){
+            const follow=Math.exp(-delta*13);
+            a.look+=(oldLook-a.look)*follow;
+            a.wave+=(oldWave-a.wave)*Math.exp(-delta*8.5);
+            if(a.wave<.002)a.wave=0;
+          }
+          a.lastGesture=elapsed;
         }
         const cast=level===0&&sun?smooth((361-f.d2)/192)*smooth((sun.y-.231)/.284):0;
         nearest=min(nearest,f.d2);

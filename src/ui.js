@@ -4,8 +4,10 @@ let panelKey='',previousFocus=null,resumeSettingsLook=false,landmarkTimer=0,guid
 let audioUp=false,voiceNow=null,concert=null,inConcert=false;
 const soundscape=createAmbience();
 const panelSections=[
- ['map','校园地图','map'],['scenery','校园取景地','camera'],['profile','我的角色','person'],['day','校园任务','tasks'],['online','同学在线','people'],['trails','打卡路线','route'],['school','我的学业','learn'],
- ['dorm','我的寝室','home'],['cats','校园猫','cat'],['events','校园活动','calendar'],['awards','成就称号','trophy'],['album','纪念相册','photo'],['settings','设置帮助','setting']
+ ['漫游',[['map','校园地图','map'],['scenery','取景地图鉴','camera'],['trails','打卡路线','route'],['album','纪念相册','photo']]],
+ ['校园生活',[['profile','我的角色','person'],['online','同学在线','people'],['school','我的学业','learn'],['dorm','我的寝室','home'],['cats','校园猫','cat']]],
+ ['活动与荣誉',[['day','校园任务','tasks'],['events','校园活动','calendar'],['awards','成就称号','trophy']]],
+ ['系统',[['settings','设置帮助','setting']]]
 ];
 // A map jump and its first stamp refer to the same place. The stamp
 // comes first when entering a room and last when landing outdoors.
@@ -30,7 +32,8 @@ function toast(msg,icon='hint',time=2720,photoPeer=''){
   for(const note of root.querySelectorAll('.notice:not(.cover-luck,[data-photo-peer])'))note.remove()
  }
  line.className='notice';line.innerHTML=ico(icon,18)+'<span>'+esc(msg)+'</span>';root.append(line);
- if(!panelKey&&activeScene==='walk'&&['eye','run','bike','flag','pin'].includes(icon))line.dataset.walk='1';
+ if(!panelKey&&activeScene==='walk'&&
+    (['eye','run','bike','flag','pin'].includes(icon)||msg.startsWith('欢迎回来，')))line.dataset.walk='1';
  while(root.children.length>3)root.firstElementChild.remove();
  setTimeout(()=>{line.classList.add('leave');setTimeout(()=>line.remove(),420)},time)
 }
@@ -183,10 +186,11 @@ function freeWalkMusic(){
 function tickSounds(){
  if(!profile.audio||!audioUp)return;
  if(!freeWalkMusic())soundscape.hush();
- const p=walker;
+ const p=walker,outside=!indoor&&!panelKey&&!creator&&!inConcert&&!calling&&!modulesUI.events?.playing();
  soundscape.update({x:p.x,z:p.z,yaw:p.yaw,floor:p.floor,
-  walkMusic:profile.walkMusic&&!indoor&&!panelKey&&!creator&&!inConcert&&!calling&&
-    (!mode||mode.kind==='bus')&&!modulesUI.events?.playing(),
+  walkMusic:profile.walkMusic&&outside&&(!mode||mode.kind==='bus'),
+  // Keep the water score in sync while composing a photo, then fade in review.
+  fountainClock:outside&&(!mode||mode.kind==='camera'&&!mode.review)?elapsed:null,altitude:p.fly?p.y-p.floor:0,
   traffic:!mode&&!indoor&&!panelKey&&!inConcert&&!p.fly?B.traffic?.nearby:null,
   speed:mode?.kind==='bus'?mode.sample?.speed||0:panelKey?0:p.speed,
   night,indoor,ride:mode?.kind==='bus',season,bike:p.bike,standing:p.grounded&&!p.fly})
@@ -205,13 +209,16 @@ function pageMarkup(key){
  if(['online','contact','report'].includes(key))return communityPage(key);
  return diaryPage(key)
 }
+function clearWalkNotices(){
+ for(const el of dom('messages').querySelectorAll('[data-walk]'))el.remove()
+}
 function openPage(key,opts={}){
  if(activeScene!=='walk'||creator||!key)return;
  if(key==='gate')leaveArrival();
  arrivalHints.hide();
  mobileHUD.close();
  if(!panelKey){
-  for(const el of dom('messages').querySelectorAll('[data-walk]'))el.remove();
+  clearWalkNotices();
   previousFocus=document.activeElement;
   // After a pointer click, Space belongs to jumping / braking / flight.
   // Retain a button only when keyboard navigation gave it visible focus.
@@ -228,7 +235,8 @@ function openPage(key,opts={}){
  let section=({framing:'album',gate:'day',lesson:'school',curriculum:'school',elect:'school',lunch:'trails',restore:'settings',weather:'scenery',gestures:'profile',note:'trails',notes:'trails',bus:'trails',tours:'trails',contact:'online',report:'online',transfer:'online',focus:'school',bridgegame:'school',catclub:'cats'})[key]||key;
  const tabs=dom('tabs');
  if(!tabs.childElementCount)tabs.innerHTML='<button class="tab-head" data-act="page" data-val="profile">'+campusEmblem+'<strong>云游大工</strong></button>'+
-  panelSections.map(([k,name,icon])=>btn('page',name,icon,'',k)).join('')+'<small>凌 水 校 区</small>';
+  panelSections.map(([label,items])=>'<div class="tab-group" role="group" aria-label="'+label+'">'+
+   items.map(([k,name,icon])=>btn('page',name,icon,'',k)).join('')+'</div>').join('');
  for(const tab of tabs.querySelectorAll('button:not(.tab-head)')){
   const current=tab.dataset.val===section;
   tab.classList.toggle('is-active',current);
@@ -236,14 +244,17 @@ function openPage(key,opts={}){
  }
  p.className='sheet-'+key;
  p.innerHTML=pageMarkup(key);
+ if(key==='scenery'||key==='weather'||key==='framing')scenicWalk.mount(p);
  wrapper.hidden=false;dom('book').focus({preventScroll:true});
  dom('book').dataset.chapter=key;
  if(key==='map')hookMap();
  if(key==='online'||key==='contact'||key==='report')mountCommunity(key);
  modulesUI[key]?.mount?.();
  p.scrollTop=sy;
- if(tabs.scrollWidth>tabs.clientWidth){
-  const sel=tabs.querySelector('.is-active');if(sel)tabs.scrollLeft=sel.offsetLeft-(tabs.clientWidth-sel.offsetWidth)*.5;
+ const selected=tabs.querySelector('.is-active');
+ if(selected){
+  if(tabs.scrollWidth>tabs.clientWidth)tabs.scrollLeft=selected.offsetLeft-(tabs.clientWidth-selected.offsetWidth)*.5;
+  else if(tabs.scrollHeight>tabs.clientHeight)selected.scrollIntoView({block:'nearest'})
  }
  tickSounds()
 }

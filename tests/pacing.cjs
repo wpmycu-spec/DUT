@@ -64,7 +64,7 @@ function simulated({fps=0,tier=1,auto=false,scale=1,touch=false,online=false}={}
  const target=(width)=>({width,dispose:()=>disposed++});
  const context=vm.createContext({
   profile:{frames:fps,quality:tier,autoQuality:auto,statsView:false,scale,shadows:true,reflections:true,meadows:true},
-  quality:tier,thinDevice:touch,maxTex:4096,visualOptions:{},renderScale:scale,shadowRT:target(4096),
+  quality:tier,thinDevice:touch,defaultPhoneHD:false,maxTex:4096,visualOptions:{},renderScale:scale,shadowRT:target(4096),
   mirrorBuffer:target(960),shadowPreset:0,mirrorTime:0,performance:{now:()=>t},
   max:Math.max,min:Math.min,resize(){},clearTimeout,document:{hidden:false},
   screenCanvas:{width:460,height:390},renderer:{info:{render:{calls:104,triangles:35000}}},
@@ -159,6 +159,29 @@ for(let cap of [0,24,30,45,60,90,120]){
  assert.ok(s.stats().largestStep<=.158)
 }
 {
+ const s=simulated({tier:2,auto:true}),{context:c,api:{metrics:m}}=s;
+ const requested={...c.profile};
+ s.frames(8,17);
+ s.frames(1,16000);
+ assert.equal(c.quality,2,'A single long pause must not force economy');
+ s.frames(2,17);
+ s.frames(1,820);c.panelKey='settings';s.frames(2,1400);c.panelKey='';
+ s.frames(1,2700);s.frames(1,970);
+ assert.equal(c.quality,2,'Time in the menu must not count toward the stall budget');
+ s.frames(1,960);
+ assert.equal(c.quality,0);assert.ok(m.conserve&&!c.visualOptions.shadows);
+ assert.equal(c.renderScale,.58);assert.equal(s.stats().disposed,2);
+ assert.deepEqual(c.profile,requested);
+ s.frames(10800,1000/60);
+ assert.equal(c.quality,2);assert.equal(c.renderScale,1);assert.ok(!m.conserve);
+ for(const mode of ['focus','camera','wed']){
+  c.mode={kind:mode};s.frames(5,1300);
+  assert.equal(c.quality,2,mode)
+ }
+ c.mode=null;c.profile.autoQuality=false;s.frames(10,1500);
+ assert.equal(c.quality,2);assert.equal(c.renderScale,1)
+}
+{
  const s=simulated({online:true}),c=s.context;
  s.frames(6,17);const before=s.stats().draws;
  c.panelKey='settings';s.frames(600,1000/60);
@@ -233,7 +256,9 @@ for(const [hz,fps] of [[90,60],[120,60],[144,60],[165,90],[240,120]]){
 // Use the real loop and fence queue with a serial GPU clock. These are
 // decisions per display tick, not a measurement of hardware frame rates.
 function delayedGPU(cost,options){
- const s=simulated(options),c=s.context,live=new Set(),errors=[];
+ const s=simulated(options),c=s.context,live=new Set(),errors=[],checks=[];
+ c.dom=()=>({});
+ c.setTimeout=(fn,ms)=>{assert.equal(ms,16);checks.push(fn)};
  let available=0,peak=0,fail=false;
  const gl={SYNC_GPU_COMMANDS_COMPLETE:1,TIMEOUT_EXPIRED:2,WAIT_FAILED:3,ALREADY_SIGNALED:4,
   isContextLost:()=>false,
@@ -255,7 +280,7 @@ function delayedGPU(cost,options){
    .replace('const firstFrame=','').replace('let ready=!enabled','let ready=true'),c);
  const draw=c.renderWalk;
  c.renderWalk=(...args)=>{draw(...args);c.firstFrame.submitted()};
- return {...s,live,errors,peak:()=>peak,fail(){fail=true}}
+ return {...s,live,errors,checks,peak:()=>peak,fail(){fail=true}}
 }
 for(const hz of [60,90,120]){
  const step=1000/hz,s=delayedGPU(step*1.1);
@@ -284,6 +309,28 @@ for(const guard of ['camera','focus','wed','conserve','recovering','forced']){
  assert(!s.errors.length)
 }
 {
+ const s=delayedGPU(1600,{tier:2,auto:true}),c=s.context;
+ s.frames(2,17);s.frames(80,17);
+ assert.equal(c.quality,2,'Polling the same GPU work cannot trigger a preset change');
+ s.frames(100,17);
+ assert.equal(c.quality,2,'One completed fence is insufficient to drop to economy');
+ s.frames(12,17);
+ // Both original fences blocked one opportunity to draw. Only a second
+ // independently delayed draw completes the two-stall condition.
+ assert.equal(s.stats().draws,3);assert.equal(c.quality,2);
+ s.frames(95,17);
+ assert.equal(s.stats().draws,4);assert.equal(c.quality,0);
+ assert.ok(s.api.metrics.conserve&&!s.errors.length);
+ assert.equal(c.profile.quality,2);assert.equal(s.live.size,1)
+}
+{
+ const s=simulated({tier:2,auto:true,touch:true}),c=s.context;
+ c.activeScene='ride';
+ s.frames(1,17);s.frames(2,1300);
+ assert.equal(c.quality,0);assert.ok(s.api.metrics.conserve);
+ assert.equal(c.profile.quality,2)
+}
+{
  // A slow software renderer can complete two frames in 34 seconds.
  // Only 17 seconds of that time belong to each command stream.
  const s=delayedGPU(17000);
@@ -303,10 +350,28 @@ for(const guard of ['camera','focus','wed','conserve','recovering','forced']){
 }
 {
  const s=delayedGPU(Infinity);
- s.frames(2,17);s.frames(1,29983);
+ s.frames(2,17);s.frames(1,29982);s.frames(1,1);
  assert.equal(s.errors.length,1,'A second fence must not reset the first timeout');
+ assert.equal(s.checks.length,0,'A responsive event loop keeps the exact 30 second deadline');
  assert.equal(s.live.size,0,'No queued fence survives a fatal timeout');
  s.frames(20,17);assert.equal(s.stats().draws,2);assert.equal(s.errors.length,1)
+}
+for(const outcome of ['stalled','signalled','refocused','reset']){
+ const s=delayedGPU(Infinity);
+ s.frames(2,17);s.frames(1,29983);
+ assert.equal(s.checks.length,1,'Confirm a stale result at the original deadline');
+ s.frames(1,16);
+ assert.equal(s.checks.length,1);assert.equal(s.stats().draws,2);assert.equal(s.live.size,2);
+ if(outcome==='signalled')for(const fence of s.live)fence.done=s.context.performance.now();
+ if(outcome==='refocused')s.context.firstFrame.focusChanged();
+ if(outcome==='reset'){s.context.firstFrame.reset();s.live.clear()}
+ s.checks.shift()();
+ assert.equal(s.checks.length,0,'One bounded recheck per stalled queue');
+ assert.equal(s.errors.length,Number(outcome==='stalled'));
+ assert.equal(s.live.size,outcome==='refocused'?2:0);
+ if(outcome==='signalled'){
+  s.frames(1,17);assert.equal(s.stats().draws,3)
+ }
 }
 {
  const s=delayedGPU(100000),c=s.context;
@@ -360,6 +425,18 @@ console.log('PASS bounded, nonblocking fence overlap, overload, focus, timeouts 
  assert.equal(s.stats().disposed,0);
  assert.equal(s.api.metrics.restoreCount,1);
  assert.equal(c.quality,2);assert(!s.api.metrics.recovering&&!s.api.metrics.contextLost);
- assert.equal(c.renderScale,1);assert(c.visualOptions.shadows&&c.visualOptions.reflections&&c.visualOptions.meadows)
+ assert.equal(c.renderScale,1);assert(c.visualOptions.shadows&&c.visualOptions.reflections&&c.visualOptions.meadows);
+ c.profile.autoQuality=true;s.api.applyQuality();
+ s.frames(1,95000);s.frames(2,1200);
+ assert.equal(c.quality,0);assert.ok(s.api.metrics.conserve);
+ for(const repeated of [false,true]){
+  events.webglcontextlost();events.webglcontextrestored();
+  assert.equal(s.api.metrics.recovering,repeated);
+  assert.equal(c.profile.quality,2);assert.equal(c.quality,0);
+  assert.equal(c.renderScale,.58,'A restore must not increase the last adaptive pixel budget');
+  assert.ok(s.api.metrics.conserve&&!c.visualOptions.reflections&&!c.visualOptions.shadows)
+ }
+ s.frames(10800,1000/60);
+ assert.equal(c.quality,2);assert.equal(c.renderScale,1);assert.ok(!s.api.metrics.recovering)
 }
 console.log('PASS · 限帧、后台、手册、建角、自习、过场、画质下降与恢复、目标缓冲释放');

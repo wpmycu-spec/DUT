@@ -199,17 +199,16 @@ window.cycleProbe=()=>{
    // Clear daylight has a warmer key. Check each channel against its
    // calibrated clear-sky gain, fading to neutral under cloud or at night.
    const openSky=(1-night)*(1-u.y),clear=openSky*(1-uniforms.uBlueHour.value);
-   const redBounce=.081*sunlight.x*openSky*(season===3?.23:1);
    let wallLight=0,groundLight=0;
    for(let j=0;j<3;j++){
     const direct=sunlight.getComponent(j)*gain*(1+balance[j]*clear);
     if(abs(key[j]-direct*direct)>1e-6)throw Error('stale daylight '+[season,i,j,key[j],direct*direct]);
     const base=sky[j],top=base+sky[j+3]+sky[j+6],bottom=base-sky[j+3]+sky[j+6];
-    // A sunlit path can return more red than a shaded wall. Bound the
-    // excess by the direct bounce and keep the full brightness ordering.
-    const bounce=j===0?redBounce:0;
-    if(!(top>base&&top>bottom&&base>bottom-bounce&&bottom>.0))
-     throw Error('inverted sky and ground '+[season,i,j,top,base,bottom,bounce]);
+    if(!(top>base&&base>bottom&&bottom>.0))
+     throw Error('inverted sky and ground at '+[season,i,j,top,base,bottom]);
+    // Over -1 <= normal.y <= 1, the derivative has its minimum
+    // at one end. Three ordered samples alone can still hide a dip.
+    if(sky[j+3]<2*abs(sky[j+6]))throw Error('reversed light gradient at '+[season,i,j]);
     wallLight+=luma[j]*base*base;
     groundLight+=luma[j]*bottom*bottom;
    }

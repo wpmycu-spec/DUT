@@ -1210,13 +1210,14 @@ function makeGroundMaterial(winter){
     base=mix(base,layer,proximity);
    }
   }
+  vec3 eyeRay=(vP-cameraPosition)/max(.0001,d);
   float sh=directShadow(vP,n);vec3 c=illuminate(base,n,vP,sh,ao);
   c*=.965+.041*no(g*.032);
   vec3 skyMask=vec3(1.);
   if(uFineLight>.5&&uReflection<.5&&paver>.015&&uSeason<2.5&&d<66.){
    // A rough stone slab reflects a broad patch of the sky near the
    // horizon. Keep mortar, planting, rubber and powder diffuse.
-   vec3 ray=reflect(normalize(vP-cameraPosition),n);
+   vec3 ray=reflect(eyeRay,n);
    float graze=1.-clamp(ray.y,0.,1.);
    float rough=clamp(.76+.31*grit.g+.24*soilPatch,.37,1.);
    float amount=paver*rough*(1.-uWeather.x)*(1.-smoothstep(28.,66.,d));
@@ -1224,7 +1225,7 @@ function makeGroundMaterial(winter){
    c=mix(c,sky,amount*(.019+.136*graze*graze*graze));
   }
   if(asphalt>.02){
-   vec3 sight=normalize(vP-cameraPosition);
+   vec3 sight=eyeRay;
    vec3 ref=reflect(sight,n);
    float hl=pow(max(0.,dot(ref,uSun)),24.);
    c+=uDirect*.106*hl*sh*asphalt*(.77+.31*tyres+.37*grit.y);
@@ -1251,7 +1252,7 @@ function makeGroundMaterial(winter){
    }
   }
   if(uWeather.x>.001&&uReflection<.5){
-   vec3 ray=normalize(vP-cameraPosition);
+   vec3 ray=eyeRay;
    float wet=uWeather.x*(1.-grassy)*smoothstep(-.33,.09,shelterEdge(vP));
    float wetMask=smoothstep(-.29,.15,.62*f2+.52*soilPatch+.21*speckle+.24*grit.g);
    float roadFilm=asphalt*(1.-smoothstep(7.,31.,d));
@@ -1277,19 +1278,19 @@ function makeGroundMaterial(winter){
    // image. Keep lane markings legible and the snow's albedo intact.
    float road=clamp(asphalt+.65*paver,0.,1.)*(1.-grassy);
    if(uSeason<2.5)c+=glow*road*vec3(.19,.133,.079)*(1.-.44*uWeather.x);
-   c+=localLight(vP,n,normalize(vP-cameraPosition),base,d,
+   c+=localLight(vP,n,eyeRay,base,d,
      (.093+.077*asphalt+.49*melt)*(1.-.86*grassy)*(.83+.64*grit.y));
    if(melt>.001&&uReflection<.5){
     // A shallow film of melt water on the swept surface picks up the
     // low sky and the light below each fixture. Leave powder diffuse.
-    float slope=clamp(dot(n,normalize(cameraPosition-vP)),.0,1.);
+    float slope=clamp(dot(n,-eyeRay),.0,1.);
     float graze=1.-slope;
     float film=melt*clamp(.715+.6*soilPatch+.42*speckle+.267*grit.y,.13,1.);
     float breaks=smoothstep(-.237,.18,.73*f2+.41*soilPatch+.44*speckle+.22*grit.g);
     film*=.29+.71*breaks;
     vec3 sheen=mix(uZenith,uHaze,.69)*(.62+.38*ao)*skyMask+glow*.67;
     if(snowDusk()){
-     vec3 ray=reflect(normalize(vP-cameraPosition),n);
+     vec3 ray=reflect(eyeRay,n);
      float facing=pow(max(.0,dot(ray,uSun)),3.);
      vec3 afterglow=mix(vec3(.47,.56,.79),uHorizon,.24+.71*facing);
      sheen=mix(sheen,afterglow*skyMask,.61*ao*uBlueHour);
@@ -1302,7 +1303,7 @@ function makeGroundMaterial(winter){
     }
    }
   }
-  gl_FragColor=vec4(air(c*contact,vP),1.);
+  gl_FragColor=vec4(air(c*contact,vP,d),1.);
  }`,{defines:winter?{WINTER_GROUND:1}:{}},'terrain');
 }
 async function createRelief(checkpoint){
@@ -1455,7 +1456,7 @@ function buildHills(){
   if(uSeason>2.5){lawn=vec3(.893,.909,.932);thicket=vec3(.431,.478,.493);}
   vec3 wall=mix(lawn,thicket,belt)*(.87+.26*no(q*.107)+.133*(no(q*.416)-.5));
   vec3 o=illuminate(wall,n,vP,1.,1.);
-  vec3 local=air(o,vP);
+  vec3 local=air(o,vP,d);
   vec3 remote=mix(o,mix(uHaze,uHorizon,.35),.44+.545*smoothstep(475.,4160.,d));
   gl_FragColor=vec4(mix(local,remote,smoothstep(54.,850.,depth)),1.);
  }`,{},'hills');

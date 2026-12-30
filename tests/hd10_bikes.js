@@ -2,14 +2,17 @@
 (()=>{
  const bikes=parkedCycles,docks=B.mobility.sites.filter(it=>it.kind==='blue');
  const blue=bikes.filter(it=>it.blue),added=blue.filter(it=>it.dock);
- const pedal=bikes.filter(it=>!it.electric),yellow=bikes.filter(it=>it.electric&&!it.blue);
- const report={blue:blue.length,pedal:pedal.length,yellow:yellow.length,total:bikes.length,
+ const pedal=bikes.filter(it=>!it.blue&&!it.electric);
+ const bluePedal=blue.filter(it=>!it.electric),blueElectric=blue.filter(it=>it.electric);
+ const report={bluePedal:bluePedal.length,blueElectric:blueElectric.length,pedal:pedal.length,total:bikes.length,
     added:added.length,docks:docks.length,ridden:0,returned:0,contact:0,shortest:Infinity,problems:[]};
  function test(ok,msg,...detail){if(!ok)report.problems.push([msg,...detail])}
  test(blue.length>=195&&added.length>=125&&docks.length>=29,'missing rows');
- test(pedal.length>=159&&yellow.length>=24,'lost pedal or yellow bikes');
+ test(pedal.length>=159&&bluePedal.length>=75&&blueElectric.length>=170,'missing fleet');
+ test(bikes.every(b=>!b.electric||b.blue),'non-blue electric');
+ test(added.filter(b=>b.dock.startsWith('西南门')).length>=11,'gate capacity');
  test(docks.reduce((n,v)=>n+v.count,0)===added.length,'incorrect station counts');
- for(const key of ['blue','pedal','yellow'])test(report[key]===B.mobility.pool?.[key],'pool',key);
+ for(const key of ['bluePedal','blueElectric','pedal'])test(report[key]===B.mobility.pool?.[key],'pool',key);
  for(const key of ['west','south','north','newnorth','east','xibed','stair','tower','shan','boliu',
   'central','five','shuiyi','seven','nine','westmeal','bo','ling','one','two','z1','z2','lab','grad']){
    const s=stop(key),distance=min(...added.map(b=>hypot(b.x-s.x,b.z-s.z)));
@@ -109,6 +112,7 @@
  for(const site of docks){
    const items=added.filter(b=>b.dock===site.tag);
    const f=B.frame(site.x,site.z,site.yaw);
+   test(items.some(b=>b.electric)&&items.some(b=>!b.electric),'missing shared model',site.tag);
    test(items.length===site.count,'row count',site.tag);
    for(const [i,b] of items.entries()){
      const u=(i-(site.count-1)*.5)*.92;
@@ -129,7 +133,7 @@
      test(loan===b,'wrong cycle',site.tag,i);
      scanActivities();
      const option=offers.findIndex(o=>o.icon==='bike');
-     test(option>=0,'missing bike action',site.tag,i);
+     test(offers[option]?.s===(b.electric?'骑小蓝共享电动车':'骑小蓝共享自行车'),'wrong bike action',site.tag,i);
      if(option>=0)doInteract(option);else changeTravel('bike');
      test(activeCycle===b&&walker.bike,'mount',site.tag,i);
      if(!walker.bike)continue;
@@ -158,12 +162,12 @@
      test(!activeCycle&&!walker.bike&&same(coordinates(b),restored[bikes.indexOf(b)]),'leave',k);
    }
  }
- // Exercise both coloured electric templates, the ordinary pedal model,
+ // Exercise both shared templates, the ordinary pedal model,
  // and the same remote classmate during all three local changes.
  report.riderFrames=0;
  const models=new Set();
  let remote=null;
- for(const loan of [added[0],yellow[0],pedal[0]]){
+ for(const loan of [blueElectric[0],bluePedal[0],pedal[0]]){
    if(!loan)continue;
    useCycle(loan);
    const person={id:'self',action:'bike',x:-10,z:149,yaw:0,color:3,look:0,room:''};

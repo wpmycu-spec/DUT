@@ -1,5 +1,7 @@
 // Campus coordinates are metres in a tangent plane centred on the main building.
 // East is +X; south is +Z. All vertices are constructed in real 3-D, in local frames.
+// Shared by the water jets, the ambient spray and the local score.
+const fountainShow={x:97.4,z:218.6,phrase:8};
 const T=THREE,PI=Math.PI,TAU=PI*2,deg=PI/180;
 const {abs,sin,cos,atan2,sqrt,hypot,floor,round,min,max,pow,exp}=Math;
 const clamp=(x,a,b)=>min(b,max(a,x)),sat=x=>clamp(x,0,1),mix=(a,b,t)=>a+(b-a)*t;
@@ -39,6 +41,27 @@ function buildSections(B,steps,checkpoint){
 }
 const waitFrame=()=>new Promise(r=>requestAnimationFrame(()=>r()));
 function makeCanvas(w,h=w){const c=document.createElement('canvas');c.width=w;c.height=h;return c}
+// The flags are indexed cloth grids with tightly packed float attributes.
+// Accumulate the same area-weighted normals directly in their reusable
+// buffers, avoiding three attribute reads and writes per face vertex.
+function updateCloth(g){
+ const {position,normal}=g.attributes,p=position.array,n=normal.array,idx=g.index.array;
+ n.fill(0);
+ for(let i=0;i<idx.length;i+=3){
+  const a=idx[i]*3,b=idx[i+1]*3,c=idx[i+2]*3;
+  const ux=p[c]-p[b],uy=p[c+1]-p[b+1],uz=p[c+2]-p[b+2];
+  const vx=p[a]-p[b],vy=p[a+1]-p[b+1],vz=p[a+2]-p[b+2];
+  const x=uy*vz-uz*vy,y=uz*vx-ux*vz,z=ux*vy-uy*vx;
+  n[a]+=x;n[a+1]+=y;n[a+2]+=z;
+  n[b]+=x;n[b+1]+=y;n[b+2]+=z;
+  n[c]+=x;n[c+1]+=y;n[c+2]+=z
+ }
+ for(let i=0;i<n.length;i+=3){
+  const x=n[i],y=n[i+1],z=n[i+2],inv=1/(sqrt(x*x+y*y+z*z)||1);
+  n[i]=x*inv;n[i+1]=y*inv;n[i+2]=z*inv
+ }
+ position.needsUpdate=normal.needsUpdate=true
+}
 // Both forecourts use one double-sided 30 x 20 flag pattern. The small
 // stars each point at the centre of the large star.
 let nationalFlagTexture;
@@ -239,7 +262,7 @@ function flyStep(p,dx,dz,dt,lift,fast,rate=1){
    dt-=t;
   }
  }
- rise+=lift*dt*(fast?9:3)*rate;
+ rise+=lift*dt*(fast?13.5:4.5)*rate;
  // Sweep the footprint even on a long frame. Slide along facades instead
  // of lifting the player to the roof the moment they fly into a wall.
  function move(mx,mz){

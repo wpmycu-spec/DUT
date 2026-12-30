@@ -848,6 +848,8 @@ async function buildWedding(B,checkpoint) {
     }
     const map=nationalFlagMap();
     const cloth=new T.PlaneGeometry(3.216,2.144,18,8);
+    cloth.attributes.normal.setUsage(T.DynamicDrawUsage);
+    cloth.attributes.position.setUsage(T.DynamicDrawUsage);
     const mesh=new T.Mesh(cloth,new T.MeshLambertMaterial({map,side:T.DoubleSide}));
     mesh.position.set(3.172,h-.291+q.y-Y,flagZ);stage.add(mesh);
     cloth.boundingSphere=new T.Sphere(new V(1.6,-1,0),2.4);
@@ -860,7 +862,7 @@ async function buildWedding(B,checkpoint) {
         p.setXYZ(j,3.083*u+.036*u*sin(a),-v*2.144-.125*u*u+.064*u*cos(a),
           .193*(1-Math.exp(-3.5*u))*sin(a)+.114*u*cos(.93*t+v)+.092*u);
       }
-      p.needsUpdate=true;cloth.computeVertexNormals();
+      updateCloth(cloth);
     };
   }
   const flag=forecourt();
@@ -1890,10 +1892,12 @@ async function buildWedding(B,checkpoint) {
       }
     });
     p.scale.setScalar(photographer?.984:girl?.966:.95);
-    changes.push((t)=>{
+    changes.push((t,posing)=>{
+      const nod=photographer||posing?0:smooth((sin(t*.937+x)-.65)/.35);
+      h.pivot.rotation.x=.052*nod;
       h.pivot.rotation.z=.033*sin(t*1.52+z)+(girl?.074:0);
-      h.pivot.rotation.y=.04*sin(t*.913+x);
-      if(!photographer)h.eyes.scale.y=1-.932*pow(Math.max(0,cos(1.933*t+x)),111);
+      h.pivot.rotation.y=.04*sin(t*.913+x)+.084*nod*(girl?1:-1);
+      if(!photographer)h.eyes.scale.y=posing?1:1-.932*pow(Math.max(0,cos(1.933*t+x)),111);
     });
     wall.block(x,z,.48,.478);
   }
@@ -2004,7 +2008,7 @@ async function buildWedding(B,checkpoint) {
     spark1.position.set(side?.047:-.035,1.751+.033*tilt,.052);
     spark2.position.set(side?-.057:.073,1.818+.032*sway,.067);
     spark1.rotation.z=-.186+.09*sway;spark2.rotation.z=.316+.078*tilt;
-    for(const change of changes)change(t);
+    for(const change of changes)change(t,posing);
     falling.forEach(([x,y,z,phase,r],i)=>{
       const rot=phase+t*.822;
       const h=3.76-((y+t*(.231+.078*Math.abs(cos(phase))))%3.72);

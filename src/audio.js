@@ -332,7 +332,7 @@ function createAmbience() {
   const heard = new Set();
   let nextInterlude = 0;
   function landmark(id, night, elapsed) {
-    if (!active || !musicGain || speaking || hidden() || elapsed < nextInterlude) return;
+    if (!active || !musicGain || active.fountain || speaking || hidden() || elapsed < nextInterlude) return;
     const dark = night > .3, key = id + (dark ? '-night' : '-day');
     if (heard.has(key)) return;
     const part = campusInterlude(id, dark);
@@ -348,11 +348,11 @@ function createAmbience() {
   // shares the score's voice ducking, master mute and suspended tab clock.
   function syncWalkMusic(g) {
     const t = g.ctx.currentTime;
-    const on = !!(state.walkMusic && musicGain && t >= g.walkAfter);
+    const on = state.walkMusic && musicGain && t >= g.walkAfter ? 1 - g.fountain : 0;
     if (g.walkLevel) {
       if (g.walkOn !== on) {
         g.walkOn = on;
-        g.walkLevel.gain.setTargetAtTime(on ? .34 : 0, t, on ? .46 : .065);
+        g.walkLevel.gain.setTargetAtTime(on * .34, t, on && !g.fountain ? .46 : .065);
       }
       return;
     }
@@ -491,7 +491,7 @@ function createAmbience() {
       },
       asleep: false, stopping: false, stride: 0, side: -1, last: t, heelAt: t,
       nextBird: t + rand(1.2, 4.1), nextWater: t + rand(.31, 1.85), nextBike: t,
-      lastMix: -1, bias: rand(0, 167.9), water: 0
+      lastMix: -1, fountain: 0, bias: rand(0, 167.9), water: 0
     };
     return g;
   }
@@ -581,7 +581,7 @@ function createAmbience() {
       }
     }
     // Keep the open channel quiet and stop the fountain while snow falls.
-    return winter ? .43 * stream : Math.max(stream, fade(Math.hypot(x - 97.4, z - 218.6), 16, 35));
+    return winter ? .43 * stream : Math.max(stream, fade(Math.hypot(x - fountainShow.x, z - fountainShow.z), 16, 35));
   }
 
   function update(ctx) {
@@ -602,6 +602,16 @@ function createAmbience() {
     const luggage = state.film && !ride && speed > .82 && state.clock >= 41.29 + extra;
     if (state.film) syncFilm(g, state.clock, extra);
     else if (state.letter && musicGain) g.score.start('letter');
+    // The spray and the music share a basin, not a volume control. Only
+    // schedule a score within earshot. Quantize the fade to limit automation.
+    let level = 0;
+    if (musicGain && !winter && !inside && !ride && Number.isFinite(state.fountainClock)) {
+      const dx = x - fountainShow.x, dz = z - fountainShow.z;
+      const d2 = dx*dx + dz*dz + (state.altitude || 0)**2;
+      if (d2 < 52**2) level = Math.round(fade(Math.sqrt(d2), 23, 29) * 64) / 64;
+    }
+    if (level || g.fountain) g.score.fountain(state.fountainClock, level);
+    g.fountain = level;
     syncWalkMusic(g);
     if (t - g.lastMix >= .08 || g.car && !state.traffic) {
       g.lastMix = t;

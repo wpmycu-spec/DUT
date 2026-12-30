@@ -3100,6 +3100,7 @@ function* assembleMainCourt(B){
     }
     positions.setUsage(T.DynamicDrawUsage);
     fabric.setAttribute('position',positions);
+    fabric.setAttribute('normal',new T.BufferAttribute(new Float32Array(count*3),3).setUsage(T.DynamicDrawUsage));
     fabric.setAttribute('color',new T.Float32BufferAttribute(colors,3));
     fabric.setIndex(index);
     fabric.boundingSphere=new T.Sphere(V3(1,6.271,poleZ),21.446);
@@ -3128,7 +3129,7 @@ function* assembleMainCourt(B){
           }
         }
       }
-      positions.needsUpdate=true;fabric.computeVertexNormals();
+      updateCloth(fabric);
     }
     shape(0);
     B.tick((t,dt,ctx)=>{

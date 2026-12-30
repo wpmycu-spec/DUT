@@ -614,7 +614,10 @@ function arrivals(){
       // Both encodings must yield an affine transform for every slot.
       const matrix=new T.Matrix4(),m=matrix.elements;
       for(let j=0;j<o.count;j++){
-        if(o.packed)assert.equal(o.instanceMatrix.array[16*j+15],-1);
+        if(o.packed){
+          const scale=o.instanceMatrix.array[16*j+15];
+          assert(scale===-1||scale===-4,'bad packed scale on '+o.name);
+        }
         o.getMatrixAt(j,matrix);
         assert(m[3]===0&&m[7]===0&&m[11]===0&&m[15]===1);
       }
@@ -777,6 +780,28 @@ function ambientCrowd(){
   scene('ride');
   assert.deepEqual(sample(.25,2000,0,3),roads[3],'arrival film thinned');
   assert.deepEqual(sample(.25,202,276,3),track[3]);
+  // Near and distant flocks each use one matrix per bird. Compare
+  // both sets of transforms to an independent frustum over a full turn.
+  const camera=new T.PerspectiveCamera(65,16/9,.18,1000);
+  camera.position.set(202,8,276);
+  let kept=0,dropped=0;
+  for(let i=0;i<16;i++){
+    camera.rotation.set(.16,i*Math.PI/8,0,'YXZ');camera.updateMatrixWorld();
+    const frustum=new T.Frustum().setFromProjectionMatrix(
+      new T.Matrix4().multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse));
+    function flock(mirrorWater){
+      b.advance(3+i/8,.02,{x:202,z:276,h:8,camera,season:1,night:0,mirrorWater});
+      return wings.flatMap(mesh=>Array.from({length:mesh.count},
+        (_,j)=>mesh.instanceMatrix.array.slice(j*16,j*16+16)))
+    }
+    const all=flock(undefined),main=flock(null);
+    assert.deepEqual(flock({y:1}),all,'reflected gull lost a wing');
+    assert.deepEqual(main,all.filter(m=>frustum.intersectsSphere(
+      new T.Sphere(new T.Vector3().fromArray(m,12),1.52))));
+    kept+=main.length;dropped+=all.length-main.length
+  }
+  assert(kept&&dropped);
+  console.log('Gull instances across 16 directions',{kept,dropped});
   console.log('Crowd levels',roads.map(m=>m.ids.length),'including riders',roads.map(m=>m.riders),
     'runners',track.map(m=>m.ids.length));
 }

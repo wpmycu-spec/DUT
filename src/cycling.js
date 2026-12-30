@@ -1,11 +1,11 @@
 // The loan record outlives the builder. Each bicycle occupies exactly one
 // transform, shared by all its resolutions. Move that transform only, so
 // neighbours still render in the street, the mirror and the shadow pass.
-const parkedCycles=[];
+const cycleIndex=new Spatial(10),parkedCycles=cycleIndex.items;
 let cycleRecord=null,activeCycle=null;
 function parkCycle(frame,electric=false,blue=false,dock=''){
  const bike={x:frame.x,y:frame.y,z:frame.z,a:frame.a,electric,blue,dock,ranges:new Map()};
- parkedCycles.push(bike);
+ cycleIndex.add(bike,[[frame.x,frame.z]],4);
  return bike
 }
 // The same range mechanism also drives movable geometry such as door leaves.
@@ -15,10 +15,13 @@ function cycleRange(batch,start,n,instanced,bike=cycleRecord){
  if(q){q.end=start+n;return}
  bike.ranges.set(ref,{start,end:start+n,instanced,backup:null})
 }
+function cyclePrompt(c){
+ return c.blue?(c.electric?'骑小蓝共享电动车':'骑小蓝共享自行车'):'骑走这辆单车'
+}
 function nearbyCycle(p,r=3.3){
  if(indoor||p.x>3900)return null;
  let nearest=null,best=r*r;
- for(const a of parkedCycles){
+ for(const a of r<=4?cycleIndex.at(p.x,p.z):parkedCycles){
   if(abs(p.x-a.x)>r||abs(p.z-a.z)>r||abs(p.y-a.y)>1.25)continue;
   const d=dist2(p.x,p.z,a.x,a.z);
   if(d<best){nearest=a;best=d}

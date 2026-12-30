@@ -1,17 +1,18 @@
-"""Exercise the shipped, unmodified offline page with native WebGL 2.
+"""Exercise the shipped, unmodified offline page with WebGL 2.
 python -B tests/hd09_browser.py game.html --channel msedge --all --recover
-No flag bypasses the browser's GPU choice, acceleration settings or block list.
+Use --offline for browsers that block file: URLs, --soft for SwiftShader.
 An ephemeral profile contains all test saves, and no request goes off device.
 """
 from pathlib import Path
-import argparse, json, time
+import argparse, json, shutil, time
 from playwright.sync_api import sync_playwright
 
 def run(arg):
     out=arg.out
     if out:out.mkdir(parents=True,exist_ok=True)
     with sync_playwright() as pw:
-        browser=pw.chromium.launch(channel=arg.channel,headless=True,
+        engine={'executable_path':shutil.which('chromium')} if arg.channel=='chromium' and shutil.which('chromium') else {'channel':arg.channel}
+        browser=pw.chromium.launch(**engine,headless=True,
             args=['--disable-background-networking','--disable-component-update']+
             (['--use-angle=swiftshader','--enable-unsafe-swiftshader'] if arg.soft else []))
         page=browser.new_page(viewport={'width':arg.width,'height':arg.height},
@@ -41,10 +42,14 @@ def run(arg):
             if m.type in ('info','error','warning') or 'Context' in m.text:log(m.type,m.text[:300])
         page.on('console',console);page.on('pageerror',lambda e:errors.append(str(e)+e.stack[:600]))
         page.on('crash',lambda *_:errors.append('browser tab crashed'))
+        url=('http://127.0.0.1/game.html' if arg.offline else arg.html.resolve().as_uri())+('?lite=1' if arg.lite else '')
         def local(route):
-            if route.request.url.startswith(('file:','data:','blob:')):route.continue_()
+            if arg.offline and route.request.url==url and route.request.is_navigation_request():
+                route.fulfill(content_type='text/html; charset=utf-8',body=arg.html.read_bytes())
+            elif route.request.url==url or route.request.url.startswith(('data:','blob:')):route.continue_()
             else:issues.append('external request');route.abort()
         page.route('**/*',local)
+        if arg.offline:page.context.set_offline(True)
         def tap(css):
             el=page.locator(css).first
             if arg.touch:el.tap()
@@ -85,7 +90,6 @@ def run(arg):
             assert len(ready)==n+1,(n,ready)
             shot('recovery'+str(n))
         try:
-            url=arg.html.resolve().as_uri()+('?lite=1' if arg.lite else '')
             page.goto(url,wait_until='load')
             info=page.evaluate("""()=>{const gl=view.getContext('webgl2');if(!gl)return null;
             const inf=gl.getExtension('WEBGL_debug_renderer_info');
@@ -119,7 +123,9 @@ def run(arg):
                 tap('#weather');view_ready();shot('weather')
                 tap('[data-act=scenery]');view_ready();shot('scenery')
                 ids=page.locator('[data-act=scenicGo]').evaluate_all('buttons=>buttons.map(x=>x.dataset.val)')
-                assert len(ids)==len(set(ids))==9,ids
+                manifest=Path(__file__).resolve().parents[1]/'assets/scenic.json'
+                assert ids==[s['id'] for s in json.loads(manifest.read_text(encoding='utf8'))],ids
+                assert page.locator('#page h2').inner_text()=='取景地图鉴'
                 for index,id in enumerate(ids):
                     if index>0:
                         tap('#weather');tap('[data-act=scenery]');view_ready()
@@ -129,14 +135,14 @@ def run(arg):
                     page.wait_for_function('()=>new Promise(ok=>requestAnimationFrame(()=>requestAnimationFrame(()=>ok(true))))')
                     ensure();s=saved();log(id,round(time.monotonic()-t,3),s['season'],s['period'],s['last']['x'],s['last']['z'])
                     assert s['name']=='松间雪'
-                    if id in ('main','lake','ling','hill','ginkgo'):shot('site-'+id)
+                    shot('site-'+id)
                     if id=='lake' and arg.recover:restore()
                 tap('#weather');tap('[data-act=scenicBack]');page.wait_for_selector('#panel',state='hidden')
                 s=saved()
                 assert max(abs(s['last'][k]-original[k]) for k in ('yaw','pitch','x','z'))<.02,s['last']
                 assert s['season']==initial['season']==3 and s['period']==initial['period']
                 assert s['skyTime']==initial['skyTime'] and s['weather']==initial['weather']
-                ensure();log('PASS nine views and return')
+                ensure();log('PASS',len(ids),'views and return')
             if arg.recover and not arg.all:restore()
             if arg.repeat:
                 before=saved()['quality']
@@ -180,6 +186,6 @@ if __name__=='__main__':
     p.add_argument('--channel',default='msedge')
     p.add_argument('--width',type=int,default=1440);p.add_argument('--height',type=int,default=810)
     p.add_argument('--dpr',type=float,default=1)
-    for flag in ('fine','soft','lite','touch','all','recover','repeat','break-entry','legacy-lake'):
+    for flag in ('fine','soft','offline','lite','touch','all','recover','repeat','break-entry','legacy-lake'):
         p.add_argument('--'+flag,action='store_true')
     run(p.parse_args())

@@ -30,7 +30,7 @@ def run(page, url):
     def vertical(boost):
         y=js("tp.y")
         down("Space");tick(1);up("Space")
-        near(js('tp.y')-y,.9 if boost else .3)
+        near(js('tp.y')-y,1.35 if boost else .45)
         down('KeyC');tick(1);up('KeyC')
         near(js('tp.y'),y)
     def horizontal(speed):

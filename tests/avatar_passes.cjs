@@ -30,7 +30,7 @@ function draw(list,changed){
   assert(body.visible&&actor.visible);
   if(!rig.boneTexture)rig.computeBoneTexture();
   const {width,height}=rig.boneTexture.image;
-  assert.equal(width,4);assert.equal(height,rig.bones.length);
+  assert.equal(width,3);assert.equal(height,rig.bones.length);
   assert.equal(rig.boneMatrices.length,16*height);
   const version=rig.boneTexture.version;
   rig.update();
@@ -40,7 +40,18 @@ function draw(list,changed){
   reference.bones=rig.bones;reference.boneInverses=rig.boneInverses;
   reference.boneMatrices=new Float32Array(rig.boneMatrices.length);
   reference.update();
-  assert.equal(rig.boneMatrices,rig.boneTexture.image.data);
+  const gpu=rig.boneTexture.image.data;
+  assert.equal(gpu.length,12*height);
+  for(let i=0;i<height;i++){
+    const base=16*i;
+    for(let j=0;j<3;j++){
+      const texel=12*i+4*j;
+      for(let k=0;k<3;k++)assert.equal(gpu[texel+k],reference.boneMatrices[base+4*j+k]);
+      assert.equal(gpu[texel+3],reference.boneMatrices[base+12+j]);
+      assert.equal(reference.boneMatrices[base+4*j+3],0);
+    }
+    assert.equal(reference.boneMatrices[base+15],1);
+  }
   for(let j=0;j<reference.boneMatrices.length;j++)
     assert(rig.boneMatrices[j]===reference.boneMatrices[j],'world transform mismatch');
   actor.traverseVisible(o=>{

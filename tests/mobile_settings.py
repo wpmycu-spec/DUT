@@ -143,6 +143,18 @@ def exercise(p, out):
     t.run("touched=false;settingsTab='controls';openPage('settings')")
     assert p.locator('#tabs').is_visible()
     assert p.locator('#page input[data-tune]').first.get_attribute('data-tune')=='sensitivity'
+    p.set_viewport_size(dict(width=1440,height=900))
+    p.wait_for_function("document.querySelector('#book').offsetWidth>800")
+    ranges = p.locator('#page .control-ranges input')
+    assert ranges.count()==10
+    bounds = ranges.evaluate_all("items=>items.map(e=>[e.offsetWidth,e.parentElement.offsetHeight,e.parentElement.offsetTop])")
+    assert all(120<=w<=235 and h<=40 for w,h,_ in bounds),bounds
+    assert len({top for _,_,top in bounds})==5,bounds
+    slider = ranges.first
+    previous = float(slider.input_value())
+    slider.press('ArrowRight')
+    assert abs(t.js('profile.sensitivity')-previous-.01)<1e-6
+    assert slider.get_attribute('aria-valuetext')==p.locator('#val-sensitivity').inner_text()
     assert not issues,issues[:5]
     print('PASS',len(seen),'phone settings layouts, switching, rotation, sliders, persistence, reset and desktop controls')
 
