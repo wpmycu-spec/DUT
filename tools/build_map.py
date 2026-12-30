@@ -1,8 +1,8 @@
 """Make local metric OSM extract + conditioned relief for the campus walk. No networking."""
 from geo import *
-from relief import tx
+import terrain
 from PIL import Image,ImageDraw,ImageFont
-import scipy.ndimage as nd, numpy as np
+import numpy as np
 import base64
 from math import *
 D=Path('assets')
@@ -99,116 +99,17 @@ extra=[
  (4,[(253,-253),(231,-252),(180,-243),(150,-243)]),(4.5,[(157,-319),(189,-319)]),
 ]
 for i,(a,p) in enumerate(extra):roads.append(dict(id=-i-1,p=p,w=a,n='',k='footway'))
-# Reduction of surface elevations to blended landscaping. Aligned to 4 m lattice.
-x0=-1500;z0=-1360;step=4;nx=641;nz=551
-a=np.vstack([np.array(Image.open(f'campus/dem-3430-{n}.png'),dtype=float) for n in (1566,1567)])
-a=a[:,:,0]*256+a[:,:,1]+a[:,:,2]/256-32768
-u,v=tx(121.52302,38.8789,12)
-def sample(X,Z):
- return nd.map_coordinates(a,[(v-1566)*256-0.5+Z*.03362,(u-3430)*256-.5+X*.03356],order=1,mode='nearest')
-Z,X=np.mgrid[:nz,:nx]*step;X=X+x0;Z=Z+z0
-H=nd.gaussian_filter(sample(X,Z),7)
-H=(H-15)*.69
-T=np.full_like(H,np.nan)
-def flat(x1,z1,x2,z2,h):T[(X>=x1)&(X<=x2)&(Z>=z1)&(Z<=z2)]=h
-def rot(x,z,l,d,ang,h):
- c=cos(ang);s=sin(ang)
- T[(abs((X-x)*c-(Z-z)*s)<=l/2)&(abs((X-x)*s+(Z-z)*c)<=d/2)]=h
-flat(-114,-25,130,253,0)
-flat(118,155,451,382,0)
-flat(398,166,451,452,0)
-flat(271,460,388,595,-2)
-flat(-143,-37,167,173,0)
-flat(-49,177,130,261,0)
-flat(-42,220,48,284,0)
-rot(-929,-470,151,133,1.345,15.5)
-rot(-1088,-496,118,196,-.226,15.5)
-rot(-1110,-389,110,47,-.208,15.5)
-rot(-396,24,87,87,.04,8.8)
-flat(71,-630,193,-545,11.7)
-flat(184,-745,236,-686,16)
-flat(-64,-610,-28,-500,10.2)
-flat(-566,-635,-514,-545,10)
-flat(-553,-15,-459,65,12.75)
-flat(-517,-381,-462,-284,6.0)
-flat(210,-851,275,-807,17)
-flat(-131,-287,-68,-221,3.2)
-flat(-111,-108,13,-54,1.0)
-flat(-191,-195,-68,-141,1.95)
-flat(-209,-457,-67,-336,4.3)
-flat(-869,-409,-784,-302,13)
-# Flatten narrow shore and all crossing sites. Leave room behind for the embankment.
-mask=Image.new('1',(nx,nz));draw=ImageDraw.Draw(mask)
-for i in (1381615917,1381615918):
- draw.polygon([((x-x0)/step,(z-z0)/step) for x,z in w[i][1]],fill=1)
-T[nd.distance_transform_edt(1-np.asarray(mask,dtype=np.uint8))<=2.8]=4.65
-flat(-483,-447,-436,-396,4.65)
-flat(-452,-364,-411,-338,4.65)
-flat(-374,-236,-335,-199,4.65)
-flat(-333,-396,-310,-254,4.65)
-# Xishan rises from the creek crossing to a sequence of terraces. Height differences
-# were estimated from the 30 m relief, the university's stair photos and walk-throughs.
-# Avoid the previous over-smoothed grade: use the street centre line and level off the landings.
-def profile(x1,z1,x2,z2,keys,axis='x'):
- view=(X>=x1)&(X<=x2)&(Z>=z1)&(Z<=z2)
- T[view]=np.interp((X if axis=='x' else Z)[view],[k[0] for k in keys],[k[1] for k in keys])
-hill=[(-604,16),(-570,15.6),(-552,14.4),(-524,13.05),(-508,12.8),(-458,12.65),(-426,12.45),(-403,12.0),(-373,11.65),(-351,11.0),(-332,9.52),(-312,7.0),(-288,4.61),(-267,2.9),(-245,1.41),(-229,.87),(-218,.72),(-204,.72),(-184,.54),(-142,0)]
-profile(-617,-33,-126,-22,hill)
-profile(-596,-26,-371,-17,hill)
-flat(-556,-164,-527,-132,14.2)
-flat(-625,-163,-568,-123,17.45)
-flat(-559,-151,-552,-144,14.2)
-flat(-546,-240,-511,-164,14.1)
-flat(-621,-251,-568,-161,17.1)
-flat(-610,-277,-579,-258,16.6)
-flat(-569,-277,-563,-259,15.0)
-flat(-552,-275,-522,-258,12.95)
-flat(-421,-179,-365,-156,11.9)
-flat(-356,-184,-336,-166,7.25)
-flat(-486,-178,-424,-132,13.55)
-flat(-413,-143,-365,-71,12.22)
-flat(-442,-142,-416,-61,12.48)
-flat(-460,-7,-450,53,12.73)
-rot(-396,24,87,87,.04,11.82)
-flat(-315,-3,-286,84,7.73)
-profile(-584,71,-233,76,[(-584,14.2),(-553,12.92),(-450,12.74),(-357,11.61),(-331,9.4),(-305,7.77),(-246,4.15),(-233,3.5)])
-flat(-635,127,-492,164,12.0)
-flat(-628,164,-520,175,12.0)
-profile(-629,175,-516,212,[(175,12),(180,11.7),(192,6.1),(200,4.1),(212,4.0)],'z')
-flat(-500,70,-445,142,12.24)
-flat(-274,-63,-236,-38,1.55)
-flat(-233,-39,-183,-21,.72)
-flat(-329,-471,-294,-422,4.65)
-profile(-630,-405,-504,-398,[(-630,14.3),(-602,13.69),(-551,9.71),(-523,7.45),(-504,6.0)])
-flat(-709,-463,-632,-379,14.6)
-flat(-749,-454,-704,-397,14.8)
-flat(-915,-461,-748,-413,15.15)
-# The south entrance is viewed from the curved coastal road.
-profile(-125,155,-90,184,[(155,0),(175,0),(184,-.15)],'z')
-rot(-877,-941,185,100,1.345,16.4)
-rot(-846,-1053,82,98,1.345,16.4)
-rot(-966,-957,84,96,1.345,21.1)
-rot(-960,-1055,86,88,1.345,20.2)
-rot(-785,-919,90,77,1.345,15.4)
-rot(-765,-1011,88,68,1.345,15.7)
-rot(-890,-1115,47,66,1.345,17.1)
-rot(-887,-225,65,110,1.345,16.0)
-# Diffuse remaining altitude constraints to avoid hard seams around plazas.
-fixed=np.isfinite(T)
-H0=H.copy();H[fixed]=T[fixed]
-for i in range(85):
- H=nd.gaussian_filter(H,1,mode='nearest')*.997+H0*.003;H[fixed]=T[fixed]
-H=np.round(H*100).astype('<i2')
-def pack(a):return base64.b64encode(a.tobytes()).decode()
-# Relative height deltas for smaller file. Rendered using a single compact height field.
-farZ,farX=np.mgrid[-4800:4801:60,-4800:4801:60]
-far=sample(farX,farZ)
-far=np.maximum(0,far-15)
-far=nd.gaussian_filter(far,.7).astype('<i2')
-world=dict(bound=q(bound),buildings=buildings,areas=areas,roads=roads,dem=dict(x0=x0,z0=z0,nx=nx,nz=nz,step=step,h=pack(H),far=pack(far)),relations=relations)
+# DEM preparation is offline. The near mesh stores centimetres, the far mesh metres.
+x0,z0,nx,nz,step=terrain.X0,terrain.Z0,terrain.NX,terrain.NZ,terrain.STEP
+H,far=terrain.generate(buildings,[w[key][1] for key in (1381615917,1381615918)])
+def pack(a):
+ if not np.isfinite(a).all() or np.max(abs(a))>32767:raise ValueError('Invalid terrain range')
+ return base64.b64encode(np.rint(a).astype('<i2').tobytes()).decode()
+world=dict(bound=q(bound),buildings=buildings,areas=areas,roads=roads,dem=dict(x0=x0,z0=z0,nx=nx,nz=nz,step=step,h=pack(H*100),far=pack(far)),relations=relations)
 text=json.dumps(world,ensure_ascii=False,separators=(',',':'))
 (D/'world.json').write_text(text,encoding='utf-8')
 print(len(buildings),'buildings',sum(d['c'] for d in buildings),'in campus',len(roads),'road segments',len(text),'bytes')
+if '--no-plan' in sys.argv:sys.exit(0)
 im=Image.new('RGB',(1660,1490),'#e3e6e0');dr=ImageDraw.Draw(im);f=None
 for face in ('msyh.ttc','/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc','/System/Library/Fonts/PingFang.ttc'):
  try:

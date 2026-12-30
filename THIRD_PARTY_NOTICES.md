@@ -9,7 +9,18 @@
 https://www.openstreetmap.org/copyright
 https://opendatacommons.org/licenses/odbl/1-0/
 
-地形来自 Mapzen Terrain Tiles，Terrarium 12/3430/1566 和 12/3430/1567。游戏对原始高程进行了插值、平滑、地面整平、坡道及道路拟合。游戏采样间距不能代表原始测量精度。全球数据来源包括下列机构。
+校园及周边山地使用 Ho, Yufeng 和 Hengl, Tomislav 的 Global Ensemble Digital Terrain Model 30m (GEDTM30)，OpenGeoHub / OpenLandMap，v1.2，Zenodo，CC BY 4.0。campus/gedtm30.npz 是高程和模型离散度的裁片，已转换为整数单位并压缩。游戏对原数据做了投影、加权平滑、插值、基准平移和局部地形拟合。源数据及相关署名和许可不受本项目原创内容的非商业条款限制。
+
+https://doi.org/10.5281/zenodo.18887460
+https://codeberg.org/openlandmap/GEDTM30
+https://creativecommons.org/licenses/by/4.0/
+
+主楼、东山及北辰路局部高差参考大连高新技术产业园区管理委员会 2026 年 11 月《大连理工大学校内高新区第三批历史建筑保护利用规划》公开征求意见稿的地形底图（DL-GX-121、DL-GX-122-01 至 05）。以局部标高和建筑转角校准模型，未打包原图。校园场地按游戏通行需要作了调整。
+
+https://www.dlhitech.gov.cn/news/view_80163.html
+https://www.dlhitech.gov.cn/resources/news/newsConstantImages/2026112515072574026.pdf
+
+凌水湖和西山局部沿用 Mapzen Terrain Tiles 的 Terrarium 12/3430/1566 和 12/3430/1567 作为插值参考。道路、台阶、球场和桥面均经过局部拟合。游戏采样间距不能代表原始测量精度。Mapzen 全球数据来源包括下列机构。
 
 Global ETOPO1 terrain data U.S. National Oceanic and Atmospheric Administration.
 Global GMTED2010 and SRTM terrain data courtesy of the U.S. Geological Survey.

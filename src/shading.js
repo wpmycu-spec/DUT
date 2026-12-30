@@ -403,7 +403,14 @@ function lightChanges(){
 }
 
 
-const sharedGL=`
+const terrainLevelGL=`
+// Decode the two height ranges packed into the skyline atlas.
+float gradeOf(vec4 field){
+ float code=field.a*255.;
+ return (code-64.+4.*max(0.,code-193.))/3.;
+}
+`;
+const sharedGL=terrainLevelGL+`
 uniform sampler2D uGrain, uSunMap, uAO, uStreet;
 uniform vec4 uWeather;
 uniform float uTime,uNight,uEvening,uSeason,uIndoor,uShadowOn,uTap,uReflection,uClip,uLow;

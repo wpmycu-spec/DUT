@@ -1,6 +1,6 @@
 # 凌水北片区、学生文化中心和体育区
 
-本轮沿用原有道路、楼廓、地形和地标模型。下表记载能在公开材料里辨认的特征，以及游戏里的处理。照片只供比对，游戏里的模型、标牌和纹样均由代码绘制。年份不同的资料合在同一场景里，适合校园漫游和回忆，不宜用作实时导航。
+北片区保留原有路网和地标位置，按[地形与高差记录](地形.md)调整了道路、楼前场地和学生文化中心北翼。下表记载能在公开材料里辨认的特征，以及游戏里的处理。照片只供比对，游戏里的模型、标牌和纹样均由代码绘制。年份不同的资料合在同一场景里，适合校园漫游和回忆，不宜用作实时导航。
 
 ## 从北门走向北山
 
@@ -106,7 +106,7 @@ python3 -B tests/performance.py --webgl --soft --compare-sight --strict --qualit
 2. 原道路 544369577 在博留六、七舍旁作绕行，759760165 调整旧桥北端接驳。补画路径 −38、−42 至 −46 调整到楼间空地。海晏楼和东山部分外轮廓作米级校正以避让道路，见 `src/streets.js`。研教广场原有步道接入寻路和步行检测，编号 −5801。山上礼堂门前的小路从原来的两棵松树之间通过。这些修正只在游戏构建场景时生效。
 3. 在中心线按约 6 厘米间隔独立取样，旧桥相邻高度差峰值约 0.21 米，车道内按桥面减梁厚估算最小净空约 5.36 米。地形、碰撞和桥梁复测方法见[步行几何验收](geometry.md)。
 
-另参照《[DUT-Modeling · 大连理工大学凌水主校区](https://github.com/ruihong1109-ctrl/DUT-Modeling)》，© 2026 DUT-Modeling contributors，[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)。参考体育场、学生文化中心渲染图及位置关系，以校方照片为主，在现有游戏坐标中重新构建看台、入口立面、台阶和远景。未复制其代码、模型或贴图。地图数据 [© OpenStreetMap contributors](https://www.openstreetmap.org/copyright)，[ODbL 1.0](https://opendatacommons.org/licenses/odbl/1-0/)。参考项目地形来源为 [Mapzen Terrain Tiles](https://registry.opendata.aws/terrain-tiles/)（[上游数据说明](https://github.com/tilezen/joerd/blob/master/docs/attribution.md)）。
+另参照《[DUT-Modeling · 大连理工大学凌水主校区](https://github.com/ruihong1109-ctrl/DUT-Modeling)》，© 2026 DUT-Modeling contributors，[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)。参考体育场、学生文化中心渲染图及位置关系，以校方照片为主，在现有游戏坐标中重新构建看台、入口立面、台阶和远景。未复制其代码、模型或贴图。地图数据 [© OpenStreetMap contributors](https://www.openstreetmap.org/copyright)，[ODbL 1.0](https://opendatacommons.org/licenses/odbl/1-0/)。参考项目地形来源为 [Mapzen Terrain Tiles](https://registry.opendata.aws/terrain-tiles/)（[上游数据说明](https://github.com/tilezen/joerd/blob/master/docs/attribution.md)）。本项目北部地形另参照 GEDTM30、历史建筑保护图则和校方建筑档案，详见[地形说明](地形.md)。
 
 ## 运动场细部
 

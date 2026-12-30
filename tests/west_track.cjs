@@ -35,7 +35,7 @@ Builder.prototype.face=function(pts,c,m){
   }
   if(m==='overprint'&&pts.length===4){
     const [x,y,z]=this.wp(pts[0]),[u,,v]=this.wp(pts[1]);
-    if(x>196&&x<219&&z>330&&v-z>18&&abs(x-u)<.01&&abs(y-.0035)<.0001)throws.push(x);
+    if(x>196&&x<219&&z>330&&v-z>18&&abs(x-u)<.01&&abs(y-B.g(202,276)-.0035)<.0001)throws.push(x);
   }
   return face.apply(this,arguments);
 };

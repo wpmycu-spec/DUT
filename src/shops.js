@@ -716,10 +716,12 @@ function buildShops(B) {
     f.box(0,2.771,.76,w*.84,.06,.093,'#f5dbac',0,'lit');
     if(!litShop&&detail%2===0)f.light(0,2.633,.959,.74,'#ffe5aa');
     if(detail%4===1){
-      const side=f.frame(w*.5-.404,.936,PI/2);
-      side.box(0,3.184,0,.906,1.327,.157,body,0,'metal');
+      // Project beyond the fascia and its bottom trim on both faces.
+      const side=f.frame(w*.5-.404,1.443,PI/2);
+      for(const h of [3.09,3.669])side.box(.52,h,0,.316,.067,.087,dark,0,'metal');
+      side.box(0,y,0,.906,1.157,.157,body,0,'metal');
       const label=({'现烤面包':'面包','家常菜馆':'家常菜','修车铺':'修车','炒饭':'炒饭','理发店':'理发'})[name]||name.slice(-2);
-      for(const s of [1,-1])side.sign(0,3.184,s*.135,.686,1.131,label,ink,null,s>0?0:PI,'sans');
+      for(const s of [1,-1])side.sign(0,y,s*.093,.686,1.091,label,ink,null,s>0?0:PI,'sans');
     }
     if(upperFloor&&detail%3===0)cooling(f,w*.41,4.963,.437);
     f.block(0,.316,w-.09,.568);
@@ -1075,7 +1077,8 @@ function buildShops(B) {
     }
     entrance(14.057,.796);entrance(-6.363,1.889);
     for(let j=0;j<9;j++)f.box(9.27+j*1.016,7.74,.154,.044,1.406,.041,dark,0,'metal');
-    f.sign(13.074,8.062,.344,6.386,1.178,'客房住宿',rw,null,0,'kai');
+    for(const y of [7.775,8.317])f.box(13.074,y,.182,6.386,.037,.045,dark,0,'metal');
+    f.sign(13.074,8.062,.218,6.386,1.178,'客房住宿',rw,null,0,'kai');
     f.sign(3.293,6.484,.809,7.736,.55,'海鲜家常菜',ivory);
     f.sign(-16.733,6.484,.809,7.983,.55,'地方风味',ivory);
     const g=f.frame(-6.38,1.152);
@@ -1111,7 +1114,8 @@ function buildShops(B) {
       }
     }
     entrance2.box(0,7.594,.252,10.452,.541,1.613,'#e4e0da');
-    entrance2.sign(.126,7.969,1.169,5.774,1.119,'大众浴池',rw,null,0,'kai');
+    for(let j=0;j<4;j++)entrance2.box(.126+(j-1.5)*1.379,8.061,1.009,.053,.493,.079,dark,0,'metal');
+    entrance2.sign(.126,8.307,1.073,5.774,1.119,'大众浴池',rw,null,0,'kai');
     // The west panorama shows a seam where the blue sheet roof meets
     // the grey one. Share the end wall. The old roofs overlapped by
     // more than a metre, including the upper window and its sill.
@@ -1519,7 +1523,8 @@ function buildShops(B) {
         pipe.rod([0,.221,0],[0,.124,.235],.063,'#a9aba0',7);
         if(k<0)cooling(side,d*.347,5.134,.236);
       }
-      q.cyl(-w*.322,5.812,.588,.056,.077,11.935,'#b7c8c6',7,'metal');
+      // Run the downpipe along the jamb between units, clear of the poster.
+      q.cyl(w*(1/names.length-.5),5.812,.588,.056,.077,11.935,'#b7c8c6',7,'metal');
     }
   }
   streets();

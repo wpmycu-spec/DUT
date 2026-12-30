@@ -1,6 +1,6 @@
 // Compact skyline proxy for window reflections. The north-south orientation
 // matches mapUV used by the DEM. R roof height, G crown height, B wall palette,
-// A terrain elevation. The DEM holds centimetres; one alpha step is 1/3 m.
+// A terrain elevation. One alpha step is 1/3 m up to 43 m, then 5/3 m.
 function buildSkyline(){
  const w=compactMaps?1024:1792,h=round(w*2200/2560),s=w/2560;
  const c=makeCanvas(w,h),ctx=projected(c);
@@ -46,7 +46,10 @@ function buildSkyline(){
    const a=(j*w+i)*4,ix=row+cols[i],fx=weights[i];
    const left=heights[ix],right=heights[ix+1],down=heights[ix+stride],other=heights[ix+stride+1];
    const centimetres=fx+fy<1?left+(right-left)*fx+(down-left)*fy:other+(down-other)*(1-fx)+(right-other)*(1-fy);
-   output[a+1]=0;output[a+3]=clamp(round(centimetres*.03+64),0,255);
+   // Retain the original 1/3 m precision in the streets. Above 43 m
+   // trade precision for range so the high slopes don't clip at 63.7 m.
+   const level=centimetres<=4300?64+centimetres*.03:193+(centimetres-4300)*.006;
+   output[a+1]=0;output[a+3]=clamp(round(level),0,255);
   }
  }
  // Canvas rows run southward, mapUV runs northward. Swapping packed
@@ -223,7 +226,6 @@ function stampVault(ctx,plan,tint){
 const glazingGL=`
 uniform sampler2D uOcc,uSurface;
 uniform float uLevel;
-float gradeOf(vec4 field){return (field.a*255.-64.)/3.;}
 // Sky visibility across a courtyard, using the same low skyline as the
 // windows. Sample away from the wall itself. A tree obscures only a
 // fraction of the hemisphere and admits more skylight after leaf fall.
@@ -577,7 +579,10 @@ vec3 displayRoom(vec2 co,vec2 ray,float dist,bool dining){
  // Recover shopWindow's shared origin. The longest wall is 36 m, so
  // wrapping the horizontal datum every 42.67 m leaves the centre unique.
  float door=step(127.5,vUV.y);
- vec2 origin=vec2((mod(co.x*6.-vUV.x+128.,256.)-128.)/6.,co.y-(vUV.y-128.*door)/16.);
+ // The first-floor display spans less than 4 m above the pavement. Recover
+ // the relative height in [-2,6) independently of the hillside elevation.
+ float localY=mod(co.y-(vUV.y-128.*door)/16.+2.,8.)-2.;
+ vec2 origin=vec2((mod(co.x*6.-vUV.x+128.,256.)-128.)/6.,localY);
  vec2 nearRow=origin+ray*(1.43+.3385*door);
  vec2 rear=origin+ray*(4.71+.3385*door);
  float footprint=.09*float(textureSize(uDisplay,0).x)/max(1.,uLevel);

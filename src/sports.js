@@ -1896,7 +1896,10 @@ function* assembleSports(B){
         wall.box(u,H+.27,.077,1.17,.11,.13,'#f3e5cc',0,'lit');
       }
       metal(wall,0,H+.02,.14,len,.15,.56,snow);
-      if(style==='teal')wall.sign(0,H+.53,.25,8.4,.74,'中心体育场跑廊',white,'#2c526b');
+      if(style==='teal'){
+        metal(wall,0,H+.53,.098,8.48,.812,.286,steel);
+        wall.sign(0,H+.53,.25,8.4,.74,'中心体育场跑廊',white,'#2c526b');
+      }
     }
     for(const s of [-1,1]){
       // The sloping wall of the actual west entrance replaces these two
@@ -1918,7 +1921,7 @@ function* assembleSports(B){
       }
     }
     metal(facade,0,3.19,.49,len,.24,1.21,snow);
-    facade.sign(0,4.87,.16,13.62,1.21,'大连理工大学中心体育场','#344f66',null,0,'kai');
+    facade.sign(0,4.87,-.015,13.62,1.21,'大连理工大学中心体育场','#344f66',null,0,'kai');
     t.box(0,H+2.851,-D*.5+.206,len*.714,.132,.317,'#e1e1d9');
     t.box(0,H+3.558,-D*.5+.213,len-.143,.105,.273,'#eeede7');
     for(let j=0;j<2;j++)for(let q=0;q<6;q++){

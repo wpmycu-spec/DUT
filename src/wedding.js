@@ -144,7 +144,8 @@ async function buildWedding(B,checkpoint) {
     const suite=door.frame(21.113,-3.479);
     suite.box(0,9.891,0,22.54,5.483,11.873,'#e9eae4');
     for(let i=-2;i<=2;i++)curtain(suite,i*4.312,9.934,5.988,3.148,3.402,3,3);
-    for(let i=-5;i<=5;i++)suite.box(i*1.193,13.652,4.25,.056,2.061,.074,'#766c56',0,'metal');
+    // Keep the rooftop mounts behind the six characters, below their tops.
+    for(let i=0;i<6;i++)suite.box((i-2.5)*2.204,13.206,4.325,.056,1.216,.102,'#766c56',0,'metal');
     suite.sign(0,13.763,4.394,12.537,1.716,'国际会议中心','#c19843',null,0,'kai');
     for(const [x,width] of [[0,11.145],[21.123,7.138]]){
       const entrance=door.frame(x,0);

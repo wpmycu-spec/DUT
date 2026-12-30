@@ -75,7 +75,7 @@ function* assembleSouthRoad(B){
     });
   }
   function mark(a,b,l,r,c=ivory,h=.036){
-    groundRun(a,b,(l+r)*.5,1.16,(u,v)=>B.face([above(u,l,h),above(v,l,h),above(v,r,h),above(u,r,h)],c,'flat'));
+    groundRun(a,b,(l+r)*.5,1.16,(u,v)=>B.drape([above(u,l,h),above(v,l,h),above(v,r,h),above(u,r,h)],c,'flat'));
   }
   function slab(t,o,w,d,c,h=.048){
     B.face([above(t-d/2,o-w/2,h),above(t+d/2,o-w/2,h),above(t+d/2,o+w/2,h),above(t-d/2,o+w/2,h)],c,'flat');
@@ -554,7 +554,7 @@ function* assembleSouthRoad(B){
     const up=ring(0,rim),inner=ring(.079,rim),outFoot=ring(0,-.047),inFoot=ring(.079,-.047);
     for(let i=0;i<4;i++){
       const j=(i+1)%4;
-      B.face([up[i],up[j],inner[j],inner[i]],i%2?'#adaea4':'#bcb9b1');
+      B.drape([up[i],up[j],inner[j],inner[i]],i%2?'#adaea4':'#bcb9b1');
       B.face([up[i],up[j],outFoot[j],outFoot[i]],'#999990');
       B.face([inner[i],inner[j],inFoot[j],inFoot[i]],'#72736d');
     }
@@ -706,7 +706,7 @@ function buildLingshui(B){
   }
   function paint(a,b,l,r,color=white,height=.03){
     if(l>r)[l,r]=[r,l];
-    split(a,b,1.68,(s,t)=>B.face([pt(s,l,height),pt(t,l,height),pt(t,r,height),pt(s,r,height)],color,'flat'));
+    split(a,b,1.68,(s,t)=>B.drape([pt(s,l,height),pt(t,l,height),pt(t,r,height),pt(s,r,height)],color,'flat'));
   }
   const curbCuts=[[4.98,10.18],[251.95,255.35],[559.23,562.46],[603.91,607.56]];
   const brickRuns=[[18.41,251.95],[255.35,555.32]];

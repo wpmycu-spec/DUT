@@ -179,7 +179,7 @@ function* assembleShuyang(B){
   }
   function metal(b,x,y,z,w,h,d,c=zinc,a=0){b.box(x,y,z,w,h,d,c,a,'metal')}
   function paint(p,col=white,y=.018) {
-    B.face(p.map(([x,d])=>wp(x,d,y)),col,'flat');
+    B.drape(p.map(([x,d])=>wp(x,d,y)),col,'flat');
   }
   function bar(x0,x1,d,w,col=white,y=.018) {
     if(x1<=x0+.011)return;
@@ -382,9 +382,10 @@ function* assembleShuyang(B){
     // Stop the ribs at the inner rim. The old full-length ribs shared
     // the rim's top plane at both ends and glinted through it at a slant.
     const rail=.204,lip=.049;
-    // Keep the well's lip level but sink the downhill corners into the
-    // road. The terrain drops by up to 11 mm over half a tray.
-    a.box(0,.009,0,.837,.053,.489,'#383e40',0,'flat');
+    // Keep the rim level. Extend the tray below its lowest corner on the
+    // descent from the SW entrance towards the main court.
+    const bottom=min(-.0175,...both.flatMap(u=>both.map(v=>a.g(.4185*u,.2445*v)-.006)));
+    a.box(0,(.0355+bottom)*.5,0,.837,.0355-bottom,.489,'#383e40',0,'flat');
     for(let j=-4;j<=4;j++)metal(a,j*.081,.041,0,.036,.014,2*rail-lip,'#656a67');
     for(const k of both)a.box(0,.04,k*rail,.756,.02,lip,light,0,'flat');
   }
@@ -810,7 +811,7 @@ function* assembleShuyang(B){
     }
     // The sports grounds replay an overlapping path after this avenue.
     // Keep a thin bed between the four stones even there.
-    if(covered)f.face(corners.map(p=>point(p,.016)).reverse(),'#705944','bark');
+    if(covered)f.drape(corners.map(p=>point(p,.016)).reverse(),'#705944','bark');
     const soil=Array.from({length:9},(_,i)=>{
       const a=i*TAU/9,r=.468+.097*grove();
       return point([r*Math.cos(a),.086*side-r*.765*Math.sin(a)],covered?.026:.017);

@@ -235,9 +235,10 @@ CHECK_BATCHES = r"""(()=>{
   throw Error('Uncovered stems '+JSON.stringify([count.painted,painted.size,count.wrapped,staked.size]));
  for(const {kind} of fittings.values())if(!count[kind])throw Error('Missing '+kind);
  if(count.goals!==30)throw Error('Goal frames missing');
- // The surveyed north court end walls replace the old repeated AC bays.
+ // northFacade checks 1.92 m of clearance against the finished slope.
+ // The revised grade exposes two low bays near Beishan and hides one farther north.
  // Twin-fan roof units need exactly one extra inlet each.
- if(count.cases!==5469||count.twin!==28||count.inlets!==count.cases+count.twin)
+ if(count.cases!==5470||count.twin!==28||count.inlets!==count.cases+count.twin)
   throw Error('Incomplete coolers '+JSON.stringify(count));
  return count
 })()"""

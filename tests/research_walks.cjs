@@ -31,7 +31,7 @@ const game=vm.compileFunction(src+`
   };
   try{buildExtra(B)}finally{Builder.prototype.face=face}
   buildShilin(B);buildQuadrangle(B);genericCampus(B);buildAcademic(B);
-  postgraduateCourt(B);beishanForecourts(B);
+  postgraduateCourt(B);beishanForecourts(B);cultureCourt(B);
   return {B,world,walker,pressed,passable,floorAt,flightFloor,doorPlace,travelSteps,interacts,forcedLOD,groundPaint,signs,
     vents,foyer,treeList,inPoly};
 `,Object.keys(env))(...Object.values(env));
@@ -130,22 +130,36 @@ route('船舶工程学院门前',entryFrame(1381605728,5.539),[[0,9.12],[0,1.41]
 route('海山楼下通道',B,[[46.4,-743.3],[105.6,-743.3]]);
 route('学活南连廊下',B,[[172.6,-240],[241.2,-252.1]]);
 route('学活北连廊下',B,[[171.9,-316.5],[242.7,-318.4]]);
+route('修远路石铺地至学活东广场',B,[[156,-471],[178,-472.18],[232,-472.59],[232,-465]]);
+route('修远路接学活西侧小路',B,[[173.9,-475],[173.9,-472],[176,-469],[176,-456]]);
+for(const [x,z] of [[157.2,-473.6],[173,-472.4],[187.3,-473.5],[203.2,-472.7],[228.6,-474]])
+  assert.equal(game.groundPaint.findLast(g=>!g.w&&game.inPoly(x,z,g.p))?.type,'paving','修远路石铺地中断 '+x);
+route('学活东广场低处通道',B,[[244,-467],[234,-467],[234,-330],[251,-330]]);
+route('学活东广场至北辰路',B,[[225,-398.4],[246,-398.4]]);
+const cultureCars=B.carPorts.filter(c=>c.tag==='学生文化中心东侧');
+assert.equal(cultureCars.length,16,'学活东广场停放车辆');
+for(const car of cultureCars){
+  const lot=B.frame(car.x,car.z,car.a);
+  assert(lot.free(0,0,.95)&&Math.abs(lot.g(0,-1.5)-lot.g(0,1.5))<.12,'学活车位越过坡脚');
+}
 // The uphill stairs rise through the parking strip. Test the real
 // interaction radius on all four sides, including the accessible ramp.
 const grad=game.interacts.filter(d=>d.id==='class'&&d.x>250&&d.x<340&&d.z< -740&&d.z> -810);
 assert.equal(grad.length,4,'研教楼入口数量');
 assert(grad.every(d=>game.doorPlace(d)==='grad'&&passable(d.x,d.z)),'研教入口或教室归属');
-assert(game.flightFloor(266,-790)>58.7,'研教楼斜屋顶飞行净空');
-assert(game.flightFloor(290.8,-706)>28,'讲堂挑檐飞行净空');
-assert(game.flightFloor(325,-711)<31,'低讲堂误用九层楼的净空');
+// Roof clearances are local heights above the hillside at each probe.
+const clearance=(x,z)=>game.flightFloor(x,z)-B.g(x,z);
+assert(clearance(266,-790)>41.6,'研教楼斜屋顶飞行净空');
+assert(clearance(290.8,-706)>12.89,'讲堂挑檐飞行净空');
+assert(clearance(325,-711)<16.29,'低讲堂误用九层楼的净空');
 assert(game.flightFloor(304,-707)>game.flightFloor(325,-711)+1,'讲堂坡屋顶缺少净空');
-assert(game.flightFloor(290,-787)>50,'研教楼顶斜窗带净空');
+assert(clearance(290,-787)>33.04,'研教楼顶斜窗带净空');
 const science=building(277569362);
 assert.equal(science.l,15,'北山科技园地上层数');
 assert.equal(building(1384296480).l,2,'北山研究生食堂地上层数');
-assert(game.signs.some(s=>s.text==='大连理工大学国家大学科技园'&&s.y>75),'北山科技园顶部独立招牌');
-assert(game.flightFloor(303,-894)>80&&game.flightFloor(285.6,-885.4)>92,'科技园塔冠和双杆净空');
-assert(game.flightFloor(272,-890)<36,'科技园裙房误用塔楼净空');
+assert(game.signs.some(s=>s.text==='大连理工大学国家大学科技园'&&s.y-B.g(s.x,s.z)>56.4),'北山科技园顶部独立招牌');
+assert(clearance(303,-894)>61.4&&clearance(285.6,-885.4)>74.1,'科技园塔冠和双杆净空');
+assert(clearance(272,-890)<17.52,'科技园裙房误用塔楼净空');
 assert.equal(game.flightFloor(301.62,-749.78),floorAt(301.62,-749.78),'广场不应被高楼的飞行净空覆盖');
 const north=front(277568583,0,true);
 const top=grad.find(d=>d.z< -800);
