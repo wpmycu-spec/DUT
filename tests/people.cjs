@@ -826,6 +826,40 @@ function sidesteps(){
     const u=Math.sin(p.yaw),v=Math.cos(p.yaw);
     return {b,p,u,v};
   }
+  // A short chase camera passes over a walker at the lower frame edge.
+  // Keep the visible crown until the near rectangle can cut into the head.
+  {
+    const {b,p,u,v}=approach();
+    const camera=new T.PerspectiveCamera(80,1.61,.18,600);
+    const x=p.x-.4*u,z=p.z-.4*v;
+    function overhead(h,near=.18,first=false){
+      const person={...actor,x:first?x:p.x+2.36*u,z:first?z:p.z+2.36*v};
+      camera.near=near;camera.updateProjectionMatrix();
+      camera.position.set(x,h,z);camera.lookAt(x+2.76*u,1.01,z+2.76*v);
+      camera.updateMatrixWorld();
+      b.traffic.players.length=0;
+      if(!first)b.traffic.players.push(person);
+      b.advance(8,dt,{x,z,h,person,camera,season:2,night:0,mirrorWater:false});
+      return b.traffic.walkers.find(q=>q.phase===p.phase);
+    }
+    const q=overhead(2.18);
+    assert(q&&d(p,q)<.001,'lost walker under a clear chase camera');
+    const hair=b.scene.getObjectByName('发顶'),pos=hair.geometry.attributes.position;
+    const m=new T.Matrix4(),point=new T.Vector3();
+    let visible=false;
+    for(let i=0;i<hair.count&&!visible;i++){
+      hair.getMatrixAt(i,m);
+      if(d(p,point.setFromMatrixPosition(m))>.3)continue;
+      for(let j=0;j<pos.count;j++){
+        point.fromBufferAttribute(pos,j).applyMatrix4(m).project(camera);
+        if(Math.max(Math.abs(point.x),Math.abs(point.y),Math.abs(point.z))<1){visible=true;break}
+      }
+    }
+    assert(visible,'fixture must show the crown in the frame');
+    assert(!overhead(1.63),'low camera entered the walker');
+    assert(!overhead(2.18,.52),'ignored the lower corners of the near plane');
+    assert(!overhead(2.18,.18,true),'first-person shoulder clearance was lost');
+  }
   for(const width of [1.66,3.8]){
     const {b,p,u,v}=approach();
     b.traffic.nearby=[{x:p.x+u*1.76,y:p.y,z:p.z+v*1.76,half:.62,width,u,v,speed:0}];

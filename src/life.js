@@ -3599,7 +3599,7 @@ function buildLife(B) {
   // A short swept capsule in front of the viewer keeps pedestrians from
   // filling the first-person frame. Give runners and bikes time to cross
   // the path before they reach the camera, even on a low frame rate.
-  const sight={x:0,z:0,t:-1,ux:0,uz:0,depth:0,margin:0,landing:null};
+  const sight={x:0,z:0,t:-1,ux:0,uz:0,depth:0,margin:0,landing:null,camera:null};
   const foot={person:null,x:0,z:0,ux:0,uz:0,reach:0,riding:false};
   // Use the same wheel centres as cycleContact. Allow extra stopping
   // distance along the bicycle, without widening it across a parallel lane.
@@ -3656,11 +3656,29 @@ function buildLife(B) {
       foot.x=person.x;foot.z=person.z;
     }
     foot.person=onStreet?person:null;
+    sight.camera=onStreet&&!first&&!foot.riding&&ctx.camera?.isPerspectiveCamera?ctx.camera:null;
   }
-  function inPath(x,y,z,r,steering=false){
+  // A chase camera can pass over a head without cutting through it.
+  // Check the eye and the lowest of the four near-plane corners. For a
+  // centred lens the diagonal projection entries give the half extents
+  // at unit depth. The world matrix projects both half extents onto Y.
+  function aboveWalker(c,a,x,y,z){
+    const camera=sight.camera;
+    if(!camera||!a||a.role!==WALK||a.umbrella||a.luggage)return false;
+    const p=camera.projectionMatrix.elements,m=camera.matrixWorld.elements;
+    if(p[8]||p[9])return false;
+    const low=sight.h-camera.near*max(0,m[9]+abs(m[1]/p[0])+abs(m[5]/p[5]));
+    // Use each companion's step height and avatar()'s scale. The 1.8 m
+    // bound leaves 3 cm above the tallest unscaled pose, including hats
+    // and raised hands. The pose origin sits 12 mm above the surface.
+    const feet=a.pair?streetHeight(c,x,z):y;
+    return low>feet+.012+1.8*(a.size*1.67/1.707);
+  }
+  function inPath(x,y,z,r,steering=false,c,actor){
     if(steering&&hears(x,y,z,r))return true;
     if(foot.person){
-      if(!steering&&(x-sight.x)**2+(z-sight.z)**2<(r+.09)**2&&abs(sight.h-y)<2.33)return true;
+      if(!steering&&(x-sight.x)**2+(z-sight.z)**2<(r+.09)**2&&abs(sight.h-y)<2.33&&
+         !aboveWalker(c,actor,x,y,z))return true;
       const a=x-foot.x,b=z-foot.z;
       if(abs(a)>5||abs(b)>5||abs(y-foot.person.y)>2.12)return false;
       if(foot.riding)return byWheels(a,b,r,foot.ux,foot.uz,steering?1.64+foot.reach:1.61,steering?.394:.28);
@@ -3973,7 +3991,8 @@ function buildLife(B) {
         const a=j?f.g.friend:f.g.agent;
         const x=f.x+co*a.pair,z=f.z-si*a.pair;
         if(a.umbrella&&parasol.count===parasol.instanceMatrix.count)a.umbrella=false;
-        if(inPath(x,f.y,z,a.role===RIDE?.726:a.umbrella?.598:a.luggage?.511:.333)||!roomAt(f.c,x,z,.282))continue;
+        const radius=a.role===RIDE?.726:a.umbrella?.598:a.luggage?.511:.333;
+        if(inPath(x,f.y,z,radius,false,f.c,a)||!roomAt(f.c,x,z,.282))continue;
         if(weddingZone(x,z,a.role===RIDE?.94:.34)||trafficInWay(x,f.y,z,a,si,co))continue;
         if(a.role===RIDE&&(!roomAt(f.c,x+si*.726,z+co*.726,.139)||!roomAt(f.c,x-si*.726,z-co*.726,.139)))continue;
         if(B.dutyPosts?.some(p=>(x-p.x)**2+(z-p.z)**2<(a.role===RIDE?1.12:.64)**2))continue;
