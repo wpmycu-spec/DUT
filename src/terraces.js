@@ -923,7 +923,7 @@ function futureForecourt(f,wing){
   for(const s of [-1,1])futureStepEdge(south,3.409*s,0,2.072,.799);
   for(const [x,z,w,d] of [[-27.921,-3.63,.972,6.919],[-24.884,-6.636,5.168,.933]]){
     f.box(x,.098,z,w,.493,d,'#c4c2bd',0,'granite');
-    f.box(x,.448,z,w-.211,.314,d-.195,'#546a33',0,'leaf');
+    f.leafBed(x,.448,z,w-.211,.314,d-.195,'#546a33');
     f.block(x,z,w,d);
   }
   function ramp(x,w,a,b,high,low,n){
@@ -983,11 +983,11 @@ function futureForecourt(f,wing){
   for(let [x,w] of [[-15.345,13.42],[14.0525,16.175]]){
     f.box(x,.153,.831,w,.334,1.074,white);
     f.box(x,.328,.831,w-.182,.084,.918,'#3e4628',0,'lawn');
-    f.box(x,.483,.831,w-.249,.299,.731,'#66793f',0,'leaf');
+    f.leafBed(x,.483,.831,w-.249,.299,.731,'#66793f');
     f.block(x,.839,w,1.01);
     for(let i=0;i<12;i++){
       const u=x+(i-5.5)*(w-.293)/12;
-      f.oval(u,.546+.016*cos(i*73),.834,w/19,.154,.402,i%2?'#536931':'#667743','leaf',7);
+      f.hedgeCrown(u,.546+.016*cos(i*73),.834,w/19,.154,.402,i%2?'#536931':'#667743');
       futurePanel(f,u,.169,1.371,.013,.304,'#8c8a86');
       if(i%3===0){
         f.box(u,.506,1.201,.061,.488,.061,'#34363d',0,'metal');
@@ -1068,7 +1068,7 @@ function futureForecourt(f,wing){
     }
     if(north){
       q.box(3.76,.133,.026,1.736,.276,6.958,'#2b3330',0,'granite');
-      q.box(3.117,.293,0,.365,.139,6.773,'#6f8548',0,'leaf');
+      q.leafBed(3.117,.293,0,.365,.139,6.773,'#6f8548');
       // Freestanding capitals on the horizontal ledge, read from above.
       const draw=(x,z,u,v)=>q.beam([3.986-z,.381,-x],[3.986-v,.381,-u],.142,.212,'#ece7da','granite');
       draw(-1.959,.48,-1.959,-.48);
@@ -2177,6 +2177,121 @@ function seventhServiceStrip(rear){
   }finally{forcedLOD=old}
 }
 
+// The rear shoots rise behind the clipped hedge by the Hall 7 benches.
+// Share a small folded crown and its existing broadleaf atlas cell between
+// all six beds. Only the opaque core casts a shadow, never a card outline.
+function seventhSprays(kind){
+  const p=[0,-.493,0,.638,.051,-.024,-.087,.114,.531,-.591,.037,-.095,.063,.216,-.611,.138,.673,-.055];
+  const uv=[],index=[];
+  for(let j=0;j<6;j++)uv.push(6+p[3*j+1],3.3+p[3*j+1]*.36);
+  for(let j=0;j<4;j++){
+    const a=j+1,b=(j+1)%4+1;
+    index.push(0,a,b,5,b,a);
+  }
+  const solid=index.length;
+  for(let i=0;i<8;i++){
+    const a=2.4*i,s=sin(a),c=cos(a),rise=.925+.266*cos(i*2.181);
+    const reach=.696+.248*sin(i*.717),lean=.24*cos(i*4.317),start=p.length/3;
+    for(const u of [-1,1])for(const t of [0,1]){
+      const w=u*(.412+t*.153)+t*lean,v=t?reach+u*lean:.05;
+      p.push(c*w+s*v,t*rise-.156+.131*u*lean,c*v-s*w);
+      // Negative U selects cutout foliage on the shared plant material.
+      // Use the broadleaf cell immediately left of the juniper sprays.
+      uv.push(-2.5+u*.484,t?.984:.016);
+    }
+    index.push(start,start+2,start+1,start+2,start+3,start+1);
+  }
+  const shape=new T.BufferGeometry();
+  shape.setAttribute('position',new T.Float32BufferAttribute(p,3));
+  shape.setAttribute('uv',new T.Float32BufferAttribute(uv,2));
+  shape.setIndex(index);shape.computeVertexNormals();
+  for(let i=6;i<p.length/3;i++){
+    const v=V3(p[3*i],.29+.517*p[3*i+1],p[3*i+2]).normalize();
+    shape.attributes.normal.setXYZ(i,v.x,v.y,v.z);
+  }
+  for(let level=0;level<4;level++){
+    const g=new T.BufferGeometry();
+    g.attributes={...shape.attributes};
+    g.setIndex(index.slice(0,solid+[8,5,2,0][level]*6));
+    g.userData.crown=solid;
+    shapeBank.set(kind+(level?'-'+level:''),g);
+  }
+}
+
+// X follows the street, Z crosses the bed. Sweep one rounded profile per
+// run, not one cap per paving stone. Taper the ends by the cycle racks.
+function seventhHedge(q,length,height,count,east,seed){
+  const saved=forcedLOD,r=length*.5,back=east?1:-1;
+  const rng=randomSeed((q.x*9389+q.z*881)|0),kind='dut-plant-privet';
+  if(typeof shapeBank!=='undefined'&&!shapeBank.has(kind))seventhSprays(kind);
+  const leaf=['#739443','#788d46','#5c7739','#8b9c49','#72914a'];
+  function spray(x,y,z,w,h,d,tint){
+    const [u,v]=q.pt(x,z);
+    instance(kind,u,q.y+y,v,w,h,d,tint,q.a+.54*(rng()-.5),'leaf',2);
+  }
+  let previous,leader=2;
+  for(let i=0;i<=count;i++){
+    // Ten draws per kerbstone preserve the original parked bike positions.
+    const variation=i?seed():rng(),x=(i/count-.5)*(length-.28);
+    const taper=smooth((r-abs(x))/1.009);
+    const g=q.g(x,0),h=height*(.818+.161*variation+.074*sin(x*1.997)+.071*cos(x*3.79))*(.778+.222*taper);
+    const d=.246+.069*rng()+.084*taper,lean=(rng()-.5)*.079;
+    const p=(v,w)=>[x,g+(v+.129*w*(variation-.5))*h,lean*w*w+d*w];
+    const rim=[p(.123,-.641),p(.421,-1),p(.83,-.854),p(1,.031),
+      p(.784,.903),p(.368,.964),p(.116,.627)];
+    const points=rim.map(k=>q.wp(k));
+    const normal=points.map((_,j)=>{
+      const l=points[max(0,j-1)],r=points[min(6,j+1)],y=r[1]-l[1];
+      return V3(-q.s*y,q.s*(r[0]-l[0])+q.c*(r[2]-l[2]),-q.c*y).normalize()
+    });
+    forcedLOD=1;
+    if(!i||i===count)polygonFace(i?points:points.slice().reverse(),'#45662f','leaf');
+    if(previous){
+      const {points:v,normal:n,rim:a}=previous;
+      // Carry the profile normal partway round an uphill or downhill bend.
+      const tangent=points.map(([x,y,z],k)=>V3(x-v[k][0],y-v[k][1],z-v[k][2]).normalize());
+      const slope=(n,k)=>n.clone().addScaledVector(tangent[k],-.446*n.dot(tangent[k])).normalize();
+      const lo=n.map(slope),hi=normal.map(slope);
+      for(let j=0;j<6;j++){
+        const color=j===0||j===5?'#435933':'#53763a';
+        polygonFace([v[j],v[j+1],points[j+1],points[j]],color,'leaf',null,
+          [lo[j],lo[j+1],hi[j+1],hi[j]]);
+      }
+      if(i%2&&typeof hedgeTips!=='undefined'){
+        const cap=p=>[p[0],p[1],p[3],p[4],p[5]];
+        hedgeTips.clipped(q,cap(a),cap(rim));
+      }
+    }
+    forcedLOD=2;
+    if(i&&i<count){
+      if(i%2&&rng()<.887){
+        const mid=rng()<.314,y=h*(mid?.468+.11*rng():.791+.086*rng());
+        spray(x,g+y,-back*(mid?d*.538:.148*rng()),.237+.109*rng(),.192+.149*rng(),
+          mid?.176:.211,pick(leaf,rng));
+      }
+      if(i%3===1){
+        const foot=[x,g-.05,0];
+        for(const s of [-1,1])
+          q.face([foot,[x+.041,g-.05,0],[x+s*.224,g+.362,s*.217]],'#594937','bark');
+      }
+    }
+    if(i===leader&&i+1<count){
+      const tall=east?.496+.17*rng():.396+.133*rng(),red=east&&rng()<.323;
+      const spread=.832+rng()*.414;
+      for(let j=0;j<=(east?2:1);j++){
+        const u=x+(j===2?-1:j)*(.175+.081*rng()),w=back*(.123+.071*rng());
+        const y=g+h*.72-(j?.032*rng():0),scale=spread*(j?.811:.948);
+        q.face([[x,g-.05,0],[x+.053,g-.05,.035],[u,y,w]],'#544134','bark');
+        spray(u,y,w,.314*scale,tall*scale,.264*scale,
+          red?j?'#934c34':'#a9693c':j?'#667d33':'#809b3f');
+      }
+      leader+=floor((east?6:15)+rng()*(east?7:12));
+    }
+    previous={points,rim,normal};
+  }
+  forcedLOD=saved;
+}
+
 // The numbered 2023 plan shows the entrances to halls 6 and 7 on the east.
 // The 2026 ginkgo street closure follows the walk between halls 7 and 8.
 // https://gach.dlut.edu.cn/info/1077/6884.htm
@@ -2260,14 +2375,16 @@ function seventhWalk(B){
       }
     }
   }
-  // Short runs maintain distinct clipped tops even over the change of slope.
+  // The long crown follows the grade while the kerbs and collision strips
+  // retain their original short spans on either side of each opening.
   const hedge=(x,l,r,h=1.043)=>{
     const n=Math.ceil((r-l)/3.67),d=(r-l)/n;
     const u=x+(x>0?-.515:.515),outer=x>0?7.188:-6.903;
     f.ground(rectAt((u+outer)/2,(l+r)/2,abs(u-outer),r-l),'treewell');
+    seventhHedge(f.frame(x,(l+r)/2,PI/2),r-l,h,n*10,x>0,seed);
     for(let j=0;j<n;j++){
       const z=l+d*(j+.5),t=f.frame(x,z,0,f.g(x,z));
-      xishanClipped(t.frame(0,0,PI/2),d+.026,.821,-.104,h,5,seed);
+      if(typeof groundShade==='function')groundShade(t.x,t.z,.672,d*.831,t.a,.45);
       f.beam(edge(u,z-d/2,-.019),edge(u,z+d/2-.009,-.019),.079,.141,curb,'stone');
       t.block(0,0,.624,d-.055);
     }
@@ -2554,8 +2671,8 @@ function eighthGarden(B){
     const a=TAU*j/48,q=f.frame(sin(a)*2.891,cos(a)*2.891,a);
     q.box(0,.34,0,.389,.444,.237,'#a1a098');
     q.box(0,.589,0,.401,.092,.378,ivory);
-    q.box(0,.425,.584,.49,.289,.806,j%2?'#608830':'#669338',0,'leaf');
-    q.oval(0,.497,.571,.317,.165+seed()*.051,.437,j%3?'#63912d':'#759840','leaf',8);
+    q.leafBed(0,.425,.584,.49,.289,.806,j%2?'#608830':'#669338');
+    q.hedgeCrown(0,.497,.571,.317,.165+seed()*.051,.437,j%3?'#63912d':'#759840');
   }
   f.water(ring(2.79),.475);
   f.cyl(0,.602,0,.482,.629,.455,'#44474a',18,'metal');
@@ -3602,11 +3719,11 @@ function southXiuqiWalk(B){
       const q=f.frame(x,(z+v)/2,PI/2,(h+y)/2);
       q.box(0,.063,0,w+.012,.649,.438,'#a89985');
       q.box(0,.407,0,w+.015,.099,.476,slab);
-      q.box(0,.387,-.832,w+.008,.329,1.217,'#6c793d',0,'leaf');
+      q.leafBed(0,.387,-.832,w+.008,.329,1.217,'#6c793d');
       q.block(0,0,w,.421);
       for(let k=0;k<6;k++){
         const u=(k-2.5)*w/6;
-        q.oval(u,.594+seed()*.08,-.807,.49,.19+seed()*.165,.592,k%2?'#5a733b':'#66803f','leaf',8);
+        q.hedgeCrown(u,.594+seed()*.08,-.807,.49,.19+seed()*.165,.592,k%2?'#5a733b':'#66803f');
       }
     }
     for(const z of [a,b]){

@@ -26,8 +26,8 @@ function* assembleTraining(B){
   const n=Math.ceil(w/1.76);
   for(let i=0;i<n;i++){
    const u=x+((i+.5)/n-.5)*w,y=f.g(u,z);
-   f.box(u,y+.35*h,z,w/n,h*.86,d*.912,color,0,'leaf');
-   f.oval(u,y+.766*h,z,.53*w/n,.337*h,.58*d,color,'leaf');
+   f.leafBed(u,y+.35*h,z,w/n,h*.86,d*.912,color);
+   f.hedgeCrown(u,y+.766*h,z,.53*w/n,.337*h,.58*d,color);
   }
  }
  // Front of a windowed wall is +z in its local frame.
@@ -532,8 +532,8 @@ function* assembleTraining(B){
    const z=24.17+2.372*i,y=-.888*i-.056,w=12.1+1.771*i;
    f.box(7.95,y-.565,z,w,1.397,2.392,'#9c9586');
    f.block(7.95,z,w,2.41);
-   f.box(7.95,y+.524,z,w,.742,2.101,i===1?'#718635':'#4e7133',0,'leaf');
-   for(let k=-6;k<=6;k++)f.oval(7.95+k*(w-.66)/12,y+.81,z,.864,.336,1.122,i?'#668039':'#567538','leaf',7);
+   f.leafBed(7.95,y+.524,z,w,.742,2.101,i===1?'#718635':'#4e7133');
+   for(let k=-6;k<=6;k++)f.hedgeCrown(7.95+k*(w-.66)/12,y+.81,z,.864,.336,1.122,i?'#668039':'#567538');
   }
   for(let x of [-17.71,-7.188,24.19,35.412]){
    const n=x<-12?23:x<0?20:15;
@@ -573,8 +573,8 @@ function* assembleTraining(B){
    const g=f.frame(x,-3.043);
    g.box(0,.174,0,2.057,.452,6.166,'#aca18d');
    g.block(0,0,2.061,6.176);
-   g.box(0,.479,0,1.916,.265,6.003,'#556d36',0,'leaf');
-   for(let i=-2;i<=2;i++)g.oval(0,.807,i*1.103,.86,.433,.747,i%2?'#6e863d':'#536c38','leaf',7);
+   g.leafBed(0,.479,0,1.916,.265,6.003,'#556d36');
+   for(let i=-2;i<=2;i++)g.hedgeCrown(0,.807,i*1.103,.86,.433,.747,i%2?'#6e863d':'#536c38');
    for(let k=0;k<3;k++)g.box((x<0?1:-1)*(.69+k*.113),.437,0,.098,.082,5.831,'#a26443',0,'wood');
   }
   // Smaller independent volumes to the rear and east, connected above

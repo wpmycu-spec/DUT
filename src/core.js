@@ -437,6 +437,13 @@ const streetHeads={
          [5.77,1.069,.147,.358,.086,'#1c5486',true,1.46,'#fff1c8']]
 };
 streetHeads.northBlue=streetHeads.north;
+// Each row keeps its cultivar. New shoots and shaded growth use related
+// tones, with seasonal colour still supplied by the common leaf material.
+const hedgeTones=[
+ ['#526d32','#456035','#637f40'],['#497044','#3c613c','#5b804c'],
+ ['#63813e','#536e39','#738f4a'],['#617a32','#526839','#718843'],
+ ['#476c35','#3d5b32','#567b43']
+];
 class Builder{
  constructor(x=0,z=0,a=0,y=0){this.x=x;this.z=z;this.y=y;this.a=a;this.c=cos(a);this.s=sin(a);this.data=world}
  pt(x,z){return [this.x+this.c*x+this.s*z,this.z-this.s*x+this.c*z]}
@@ -533,14 +540,55 @@ class Builder{
   markPoly(solids,p,y+this.y).clearance=true;markPoly(reserved,p)
  }
  tree(x,z,h,type='decid',form){let [u,v]=this.pt(x,z);dropTree(u,v,h,type,form)}
- hedge(x,z,w,h,d,a=0){
-  const local=this.frame(x,z,a,this.g(x,z)),clr=pick(['#526d32','#497044','#63813e','#617a32','#476c35']);
-  const nx=min(24,max(1,round(w/.86))),nz=min(5,max(1,round(d/.88)));
-  local.box(0,h*.394,0,w*.868,h*.653,d*.823,clr,0,'leaf');
+ hedgeCrown(x,y,z,rx,ry,rz,color,lod){
+  if(typeof courtClump==='function')courtClump(this,x,y,z,rx,ry,rz,color,'leaf','shrub',lod);
+  else this.oval(x,y,z,rx,ry,rz,color,'leaf',8)
+ }
+ // Raised planters and individually measured edges have a fixed height
+ // and tint. Stay in their frame, independent of terrain and world RNG.
+ leafBed(x,y,z,w,h,d,color,yaw=0){
+  const f=this.frame(x,z,yaw,y),r=randomSeed(Math.imul(round(f.x*100),3571)^round(f.z*100));
+  const nx=max(1,round(w/1.433)),nz=max(1,round(d/1.433)),dx=w/nx,dz=d/nz;
+  const lod=max(w,h,d)<.68?2:0,edgeX=w*.5+.09,edgeZ=d*.5+.09;
   for(let i=0;i<nx;i++)for(let j=0;j<nz;j++){
-   let px=(i+.5-nx*.5)*w/nx,pz=(j+.5-nz*.5)*d/nz;
-   const shape=rand();
-   local.oval(px,h*(.571+shape*.048),pz,w/nx*.655,h*(.372+shape*.092),d/nz*.621,clr,'leaf',8)
+   const u=(i+.5-nx*.5+.048*(r()-.5))*dx,v=(j+.5-nz*.5+.048*(r()-.5))*dz;
+   const rx=min(edgeX,dx*((nx>1?.687:.538)+.049*r())),rz=min(edgeZ,dz*((nz>1?.687:.538)+.049*r()));
+   f.hedgeCrown(clamp(u,rx-edgeX,edgeX-rx),0,clamp(v,rz-edgeZ,edgeZ-rz),rx,h*(.553+.092*r()),rz,color,lod)
+  }
+ }
+ hedge(x,z,w,h,d,a=0,draw=rand){
+  const f=this.frame(x,z,a,this.g(x,z)),colors=pick(hedgeTones,draw);
+  // Keep one world draw per original planting cell. Split long runs along
+  // Z with a local seed so no later path, tree or building gets reshuffled.
+  const r=randomSeed(Math.imul(round(f.x*100),17431)^round(f.z*100));
+  const nx=min(24,max(1,round(w/.86))),rows=min(5,max(1,round(d/.88)));
+  const nz=max(rows,min(32,round(d/1.36))),dx=w/nx,dz=d/nz;
+  const along=w>=d,n=along?nx:nz,depth=along?nz:nx,lean=r()<.5?-1:1;
+  // Limit the overhang of the last shoots on each side of the walkway.
+  const edgeX=w*.5+.15,edgeZ=d*.5+.15;
+  function crown(t,out,length,width,height,tone,lod){
+   const sx=min(edgeX,dx*(along?length:width)),sz=min(edgeZ,dz*(along?width:length));
+   const u=clamp(dx*(along?t:out),sx-edgeX,edgeX-sx);
+   const v=clamp(dz*(along?out:t),sz-edgeZ,edgeZ-sz);
+   // Bury each root at its own grade, including on the long hillside beds.
+   const ry=height*(lod?.666:.708),y=f.g(u,v)+height*1.015-ry;
+   f.hedgeCrown(u,y,v,sx,ry,sz,tone,lod)
+  }
+  for(let i=0;i<nx;i++)for(let j=0;j<nz;j++){
+   const k=along?i:j,edge=along?j:i,shape=j<rows?draw():r();
+   const t=k+.5-n*.5,out=edge+.5-depth*.5;
+   // A broad crown spans two adjacent stems, retaining a continuous
+   // silhouette when the smaller outer branches drop out in the distance.
+   if(k%2===0){
+    const pair=k+1<n,length=(pair?1.188:n===1?.541:.723)+.107*r();
+    const width=(depth===1?.551:.702)+.079*r();
+    crown(t+(pair?.5:0)+.097*(r()-.5),out+.122*(r()-.5),length,width,
+     h*(.849+.135*shape),colors[shape<.213?1:shape>.723?2:0],0)
+   }
+   if(n===1||edge>0&&edge<depth-1||k%2===0&&depth>1&&r()>.432)continue;
+   const side=depth===1?(k%2?lean:-lean):edge===0?-1:1;
+   crown(t+.417*(r()-.5),out+side*(.129+r()*.17),.453+.202*r(),.312+.106*r(),
+    h*(.643+.392*r()),colors[shape<.416?1:shape>.799?2:0],1)
   }
  }
  streetLight(style,yaw=0,scale=1){

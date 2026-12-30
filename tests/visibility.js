@@ -18,7 +18,7 @@ window.inspectVisibility=()=>{
   }
   const name=kind.slice(10);
   const scale=name==='mophead'?3.92:name==='bloom'?8.81:name==='fan'?3.926:
-    name==='cypress'||name==='spire'?clamp(6.4/radius,3.23,7.18):
+    name==='cypress'||name==='spire'||name==='privet'?clamp(6.4/radius,3.23,7.18):
     name==='boxwood'?clamp(4.18/radius,3.75,6.34):
     name==='juniper'?clamp(3.146/radius,2.24,6.07):clamp(1.921/radius,1.5,5.81);
   if(!(abs(row.plantScale-scale)<1e-6))fail(id,'bad plant size '+name);

@@ -285,24 +285,32 @@ function courtPlantTemplate(type,level=0){
       tri(p,r,point(.217,tip+.23,.318),.49);
     }
   }else if(type==='mophead'&&level<2){
-    // A round support for the cupped sepals. Keep closed rings at
-    // grazing angles, with a single pole at either end.
-    const n=level?8:11,rows=level?4:6;
-    const lo=[0,-1,0],hi=[0,1,0];
+    // A few flowering laterals lean out over a dipped centre. Stagger
+    // their high points between the skirt and the upper whorl. Both the
+    // leaf mass and the ray-seated sepals need the same closed surface.
+    const n=level?8:11;
+    const rows=level?[[-.572,.762],[.076,1.056],[.691,.808]]:
+      [[-.793,.519],[-.391,.883],[.071,1.003],[.483,.938],[.821,.572]];
+    const lo=[-.054,-.961,.057],hi=[.084,.847,-.062];
     let last;
-    for(let j=1;j<rows;j++){
-      const h=PI*(j/rows-.5);
+    for(const [j,[h,span]] of rows.entries()){
       const rim=ring(n,(i,t)=>{
-        const a=t+.287*(j%2),r=cos(h)*(1+.028*sin(3*a+j));
-        return [r*sin(a),sin(h)+.023*cos(4.68*i+2*j),r*cos(a)];
+        const a=t+j*PI/n,arm=sin(3*a+.771*h),flute=cos(5*a-1.267*h);
+        const r=span*(1+.107*arm+.079*flute);
+        const y=h+.061*sin(a)+.082*arm+(.091+.053*h)*flute;
+        // Keep the shoot roots buried and the outer tips inside the
+        // previous envelope, even where two adjacent lobes coincide.
+        const x=r*sin(a)+.116*h,z=r*cos(a)-.078*h,d=hypot(x,y,z);
+        const scale=clamp(d,.872,1.17)/d;
+        return [x*scale,y*scale,z*scale];
       });
       for(let i=0;i<n;i++){
         const k=(i+1)%n;
-        if(!last)tri(lo,rim[k],rim[i],.93);
+        if(!last)tri(lo,rim[k],rim[i],.73);
         else{
-          tri(last[i],last[k],rim[i],.93);tri(last[k],rim[k],rim[i],.93)
+          tri(last[i],last[k],rim[i],.54);tri(last[k],rim[k],rim[i],.54)
         }
-        if(j===rows-1)tri(hi,rim[i],rim[k],.93)
+        if(j===rows.length-1)tri(hi,rim[i],rim[k],.37)
       }
       last=rim;
     }
@@ -351,14 +359,19 @@ function courtPlantTemplate(type,level=0){
       if(!level)tri(left,p(.97,.065,.085),p(1.206,-.083,.021),.479);
     }
   }else{
-    // A broad equator and a second shoulder round off the clipped top.
-    // Keep 44 / 30 / 18 / 10 triangles, including the phone mesh.
+    // A tilted, uneven shoulder breaks up the trimmed edge. Keep a broad
+    // waist to seat the near shoots and the same 44 / 30 / 18 / 10 faces.
+    const bush=type==='shrub';
     const band=(n,h,r,phase)=>ring(n,(i,a)=>{
       const t=a+phase,q=r*(1+.018*sin(3*t+h)+.013*cos(5*t-2*h));
+      if(bush){
+        const drift=max(0,h),span=q*(1+.079*drift*cos(3*t+.281));
+        return [span*sin(t)+.118*drift,h+.062*sin(3*t+h)+.057*cos(t),span*cos(t)-.086*drift]
+      }
       return [q*sin(t),h+.032*sin(4*t+2*h)+.019*cos(t),q*cos(t)]
     });
     const waist=band([8,7,6,5][level],level===2?.285:.038,level<2?1.034:1.056,.269);
-    const tip=[.037,.99,-.024];
+    const tip=bush?[.178,.954,-.132]:[.037,.99,-.024];
     // Join unequal rings by advancing the next angular interval. Blending
     // towards a radial normal keeps the winter snow line continuous.
     function join(a,b){
@@ -369,13 +382,13 @@ function courtPlantTemplate(type,level=0){
         else tri(p,b[++j%m],q,.922)
       }
     }
-    const low=[.036,-.967,.061],base=level<3?band(level===2?3:4,-.687,.798,.034):waist;
+    const low=[.036,-.967,.061],base=level<3?band(level===2?3:!level&&bush?5:4,-.687,bush?.872:.798,.034):waist;
     for(let i=0;i<base.length;i++)tri(low,base[(i+1)%base.length],base[i],.88);
     if(level<3)join(base,waist);
-    let top=level<2?band(level?4:6,level?.751:.582,level?.741:.874,.397):waist;
+    let top=level<2?band(level?4:6,level?.751:.637,level?.846:.918,.397):waist;
     if(level<2)join(waist,top);
     if(!level){
-      const shoulder=band(4,.909,.486,.549);
+      const shoulder=band(bush?3:4,.934,.625,.549);
       join(top,shoulder);top=shoulder
     }
     for(let i=0;i<top.length;i++)tri(tip,top[i],top[(i+1)%top.length],.947)
@@ -410,26 +423,22 @@ function courtPlantDetail(kind,original){
   }
   return result;
 }
-function courtClump(frame,x,y,z,rx,ry,rz,color,tint='leaf',type='shrub'){
+function courtClump(frame,x,y,z,rx,ry,rz,color,tint='leaf',type='shrub',lod){
   if(typeof shapeBank==='undefined'){frame.oval(x,y,z,rx,ry,rz,color,tint);return}
   if(type==='twig'&&tint==='evergreen')type='fan';
   if(type==='cypress'&&ry<=1.226)type='spire';
   const key='dut-plant-'+type;
   if(!shapeBank.has(key))shapeBank.set(key,courtPlantTemplate(type));
   const [u,v]=frame.pt(x,z),r=max(rx,ry,rz),phase=sin(17.476*u+v*23.117+y*11.38);
-  const yaw=frame.a+phase*(min(rx,rz)>.83*max(rx,rz)?3.117:.166);
-  instance(key,u,frame.y+y,v,rx,ry,rz,color,yaw,tint,r<.35?2:r>1?0:1);
+  const aspect=min(rx,rz)/max(rx,rz);
+  // Alternate which way a lopsided crown leans without swinging a long
+  // planter's foliage across the path.
+  let turn=phase*(aspect>.83?3.117:.166);
+  if(type==='shrub'&&aspect<=.91)turn=(phase<0?PI:0)+phase*min(.287,aspect*.478);
+  instance(key,u,frame.y+y,v,rx,ry,rz,color,frame.a+turn,tint,lod??(r<.35?2:r>1?0:1));
 }
 function courtHedge(a,x,z,w,h,d,yaw=0){
-  // Match the general hedge builder's random stream so that changing
-  // this court's vegetation never reshuffles another district.
-  const f=a.frame(x,z,yaw,a.g(x,z)),clr=pick(['#526d32','#497044','#63813e','#617a32','#476c35']);
-  const nx=min(24,max(1,round(w/.86))),nz=min(5,max(1,round(d/.88)));
-  f.box(0,h*.362,0,w*.958,h*.713,d*.91,clr,0,'leaf');
-  for(let i=0;i<nx;i++)for(let j=0;j<nz;j++){
-    const px=(i+.5-nx*.5)*w/nx,pz=(j+.5-nz*.5)*d/nz;
-    courtClump(f,px,h*.674,pz,w/nx*.662,h*(.302+rand()*.12),d/nz*.625,clr);
-  }
+  a.hedge(x,z,w,h,d,yaw)
 }
 
 // Low branches on the mature cedars framing the main steps and BC03.

@@ -66,11 +66,11 @@ function buildQuadrangle(B) {
     treeList[treeList.length-1].y=f.y+grade;
   }
   function bush(f,x,z,w,d,h=.67,y=f.g(x,z)){
-    f.box(x,y+h*.36,z,w,h*.76,d,leaf,0,'leaf');
+    f.leafBed(x,y+h*.36,z,w,h*.76,d,leaf);
     near(1,()=>{
       const n=Math.max(2,Math.ceil(w/1.14));
-      for(let i=0;i<n;i++)f.oval(x+(i+.5-n/2)*w/n,y+h*.69,z,w/n*.75,h*(.37+.14*r()),d*.6,
-        i%3?leaf:'#678542','leaf',7);
+      for(let i=0;i<n;i++)f.hedgeCrown(x+(i+.5-n/2)*w/n,y+h*.69,z,w/n*.75,h*(.37+.14*r()),d*.6,
+        i%3?leaf:'#678542');
     });
   }
   // Normal to the approach, at s=0 the upper landing and at s=d the existing grade.

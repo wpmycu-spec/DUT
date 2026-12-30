@@ -2359,8 +2359,8 @@ function* assembleResidences(B){
       strip.block(0,0,.858,12.86);
       for(let j=0;j<16;j++){
         const z=(j-7.5)*.803,y=strip.g(0,z);
-        strip.box(0,y+.323,z,.778,.608,.813,'#445638',0,'leaf');
-        strip.oval(.021*sin(j),y+.565,z,.466,.152+.039*sin(j),.57,j%3?'#425933':'#4b623b','leaf');
+        strip.leafBed(0,y+.323,z,.778,.608,.813,'#445638');
+        strip.hedgeCrown(.021*sin(j),y+.565,z,.466,.152+.039*sin(j),.57,j%3?'#425933':'#4b623b');
         for(const s of signs)strip.box(s*.481,y+.013,z,.109,.137,.806,'#a7aca2',0,'granite');
       }
       for(const [x,z] of [[-520.228,91.194],[-520.144,97.594],[-519.994,103.622],[-502.92,79.026]]){

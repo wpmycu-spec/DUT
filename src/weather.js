@@ -23,6 +23,7 @@ const campusWeather=(()=>{
  // Selecting the same dawn or dusk again can restart a local performance.
  let clockRevision=0;
  function inks(a){
+  if(a===daylight[0])a=morningLight[season];
   if(!colors.has(a))colors.set(a,a.slice(0,6).map(colV));
   return colors.get(a)
  }

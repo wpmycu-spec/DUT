@@ -13,8 +13,9 @@ const ctx={
 const source=['core','content','arrival','grading','terraces','xishan','west','maincourt',
   'southroad','mobility','cycling','shuyang','shops','player'].map(n=>read('src/'+n+'.js')).join('\n');
 const api=vm.compileFunction(source+`
+  const shapeBank=new Map();
   fitStreetGrades();adjustXishanTerrain();adjustWestTerrain();indexCampusRoads();
-  return {B,Builder,MM,triBatches,groundPaint,signs,benchSpots,walker,pressed,travelSteps,
+  return {B,Builder,MM,batches,shapeBank,triBatches,groundPaint,signs,benchSpots,walker,pressed,travelSteps,
     buildXishan,buildShuyang,inPoly,stop,lod:()=>forcedLOD};`,Object.keys(ctx))(...Object.values(ctx));
 const {B,Builder,walker,pressed}=api;
 const east=B.frame(435.5,148.47,1.595),north=B.frame(243.365,-831.855,Math.PI+.0137),
@@ -88,6 +89,23 @@ assert(joints.some(([a,b])=>a-b>.085)&&joints.some(([a,b])=>b-a>.085),'横道两
 assert.equal(api.lod(),0);
 api.buildShuyang(B);
 assert.equal(api.lod(),0);
+// Use the actual yaw and the full near-mesh extent of each crown. Retain
+// the old rectangle check above as well, in case a plinth is reintroduced.
+for(const batch of api.batches.values()){
+  if(batch.kind!=='dut-plant-shrub')continue;
+  const shape=api.shapeBank.get(batch.kind);
+  shape.computeBoundingBox();
+  const {min,max}=shape.boundingBox,m=batch.m,stride=batch.stride,s=stride/4;
+  for(let i=0;i<m.length;i+=stride){
+    const u=m[i+3*s],v=m[i+3*s+2];
+    if(Math.hypot(u-east.x,v-east.z)>=22)continue;
+    const f=B.frame(u,v,Math.atan2(-m[i+2],m[i]));
+    const w=2*Math.max(-min.x,max.x)*Math.hypot(m[i],m[i+2]);
+    const d=2*Math.max(-min.z,max.z)*Math.hypot(m[i+2*s],m[i+2*s+2]);
+    shrubs.push({f,w,d})
+  }
+}
+assert(shrubs.length>3,'东门通道测试未覆盖实景绿篱');
 for(const id of ['east','north','newnorth']){
   const {x,z}=api.stop(id);
   assert(B.free(x,z,.36),'地图落点被挡住 '+id);

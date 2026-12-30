@@ -2942,7 +2942,20 @@ function westStreetCorner(B,snow=null){
   const diagonal=[[-80.789,170.382],[-77.159,175.602],[-72.969,181.55],[-64.362,194.7],[-58.1,203.886]];
   B.path(diagonal,3.264,'squaretile');
   for(const [x,z,l] of [[-79.686,166.744,5.113],[-62.956,171.957,7.865]]){
-    if(B.free(x,z,.574))courtHedge(B,x,z,l,.703,.93,.136)
+    if(!B.free(x,z,.574))continue;
+    courtHedge(B,x,z,l,.703,.93,.136);
+    // Plant in a cut-out in the paving. Keep the low granite edging
+    // below the foliage and follow the slope along each individual run.
+    const bed=at(x,z,.136),end=l*.5+.082;
+    bed.ground(rectAt(0,0,2*end,1.078),'treewell');
+    const lip=(u,v)=>[u,bed.g(u,v)+.012,v];
+    for(const s of [-1,1]){
+      step(-end,end,1.31,(a,b,j)=>{
+        bed.beam(lip(a+.003,s*.535),lip(b-.003,s*.535),.087,.098,
+          j%3===1?'#a7a394':'#b0ab9c','granite')
+      });
+      bed.beam(lip(s*(end+.0435),-.5785),lip(s*(end+.0435),.5785),.087,.098,'#aea899','granite')
+    }
   }
   for(const [x,z] of [[-75.927,173.796],[-69.91,181.793],[-63.079,191.161],[-56.417,201.079]]){
     if(B.free(x,z,.71))B.lamp(x,z,4.394)

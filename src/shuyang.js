@@ -663,6 +663,21 @@ function* assembleShuyang(B){
     q.clear(0,0,5.225,4.042);
     q.box(0,.076,0,5.231,.192,3.812,'#aca69a');
     q.box(0,1.438,-.427,4.748,2.878,1.656,'#426e69',0,'metal');
+    // Close the air gap under the eaves. The rear clerestory sits in
+    // a folded zinc frame, set back from the sill and the corner posts.
+    metal(q,0,2.949,-.427,4.721,.182,1.609,'#2b514e');
+    q.box(0,2.522,-1.266,4.568,.464,.058,'#587880',0,'glass');
+    for(const s of both){
+      metal(q,2.337*s,1.565,-1.258,.107,2.777,.146,'#34655e');
+      metal(q,2.354*s,1.538,-1.204,.091,2.722,.049,'#608881');
+    }
+    for(let k=-1;k<=1;k++){
+      metal(q,1.149*k,1.247,-1.264,.037,2.036,.048,'#568276');
+      metal(q,1.149*k,2.524,-1.283,.055,.466,.094,'#2d574f');
+    }
+    metal(q,0,.263,-1.261,4.574,.179,.081,'#2d5651');
+    metal(q,0,2.262,-1.289,4.586,.066,.178,'#6c9180');
+    metal(q,0,2.807,-1.27,4.573,.117,.157,'#28534e');
     q.box(0,1.692,.427,4.184,2.089,.083,'#2e3d43',0,'flat');
     q.box(0,.637,.95,4.62,1.032,.699,'#34615b',0,'metal');
     for(let k=-6;k<=6;k++)metal(q,k*.335,.623,1.311,.298,.714,.048,'#46796c');
@@ -888,7 +903,7 @@ function* assembleShuyang(B){
     if(!vacant(x,d,.607)||!clearOfTrees(u,v,.815)||isRoad(u,v,.65))return;
     const f=frame(x,d),r=.459+.177*rng(),h=.58+rng()*.333;
     const yaw=rng()*TAU,k=Math.floor(rng()*buds.length);
-    const colour=west?['#d97f94','#dfabb4','#c25883','#d65982','#b96792'][k]:buds[k];
+    const colours=west?['#cc8193','#dfb2bc','#bb6585','#d97e9d','#b37399']:buds;
     // A spreading crown, with a few unevenly spaced heads round the rim.
     // Only the flowers use the hydrangea finish. The leaf and the clipped evergreen
     // edge keep separate palettes outside the flowering season.
@@ -896,16 +911,23 @@ function* assembleShuyang(B){
       const a=j*TAU/9,w=r*(.786+.099*Math.cos(13.778*j+x));
       return [w*Math.cos(a),w*Math.sin(a)];
     }),well);
-    courtClump(f,0,h*.326,0,r,h*.574,r*.89,'#365c39','leaf','mophead');
+    // Broad leaves spread out below the laterals. A lower, off-centre
+    // crown leaves patches of shade between the individual flower heads.
+    if(typeof groundShade==='function')groundShade(u,v,r*1.82,r*1.66,f.a,.84);
+    courtClump(f,0,h*.289,0,r,h*.477,r*.9,'#31593d','leaf','mophead');
     const count=rng()>.744?4:3;
     for(let i=0;i<count;i++){
-      const a=yaw+i*2.4,reach=r*(i===0?.087:.482+rng()*.285);
+      const a=yaw+i*2.4,reach=r*(i===0?.216:.502+rng()*.304);
       const px=Math.sin(a)*reach,pz=Math.cos(a)*reach;
-      const y=h*(i===0?.895:.731+rng()*.115);
+      // One open head and smaller, lower laterals. Raise the supporting
+      // leaves into the underside of each flower, even on the short side.
+      const y=h*(i?.524+rng()*.269:.638);
       const leaf=.261+.082*rng();
-      if(i)courtClump(f,px,y-.171,pz,leaf,.235,leaf*.868,i%2?'#456b38':'#527c47','leaf','mophead');
-      const w=.119+rng()*.061,shade=i===1&&!west?buds[(k+2)%buds.length]:colour;
-      courtClump(f,px,y,pz,w,.905*w,w,shade,'hydrangea','mophead');
+      if(i)courtClump(f,px,y-.171,pz,leaf,.217,leaf*.851,i%2?'#3f663b':'#4e734a','leaf','mophead');
+      const w=(i?.106:.129)+rng()*.069,shade=colours[i===1?(k+2)%colours.length:k];
+      const height=Math.max(.097,w*(.76+.159*Math.sin(a)));
+      const mount=i?y:y+.643*height;
+      courtClump(f,px,mount,pz,w*(1.08+.08*Math.cos(a)),height,w,shade,'hydrangea','mophead');
     }
   }
   function verge(lo,hi,side,clipped=true){

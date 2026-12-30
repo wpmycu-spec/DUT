@@ -1663,8 +1663,8 @@ function* assembleAvenue(B){
       for(let t=t0;t<t1;t+=.705){
         const f=lake.frame(t,u),h=.779+.033*sin(3*t);
         if(!f.free(0,0,.216))continue;
-        f.box(0,h*.416,0,.714,h*.833,.756,'#506839',0,'leaf');
-        f.oval(0,h*.827,0,.496,.203,.461,'#58783d','leaf',7);
+        f.leafBed(0,h*.416,0,.714,h*.833,.756,'#506839');
+        f.hedgeCrown(0,h*.827,0,.496,.203,.461,'#58783d');
       }
     }
     // In the campus view looking south, the inscription faces the

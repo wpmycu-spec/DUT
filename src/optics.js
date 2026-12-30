@@ -397,10 +397,10 @@ const campusLens=(()=>{
    float openSky=smoothstep(.18,.61,c.b-c.r);
    // Soft toe in cool shadows, clear white detail on snow and stucco.
    float shade=(1.-smoothstep(.038,.49,y))*(.38+.62*night);
-   c+=shade*vec3(.004,.012,.023);
-   c+=c*(1.-c)*(c-.417)*(.434-.137*fine+.123*dusk);
+   c+=shade*vec3(.009,.018,.024);
+   c+=c*(1.-c)*(c-.417)*(.346-.151*fine+.104*dusk);
    float mid=smoothstep(.08,.33,y)*(1.-smoothstep(.62,.94,y));
-   c+=mid*(vec3(.019,.012,.006)+winter*vec3(.002,.005,.014));
+   c+=mid*(vec3(.016,.013,.008)+winter*vec3(.003,.004,.012));
    c=mix(vec3(dot(c,vec3(.236,.661,.103))),c,.982+.027*dusk-.066*openSky);
    // A warm lamp keeps its own colour. Daylight diffusion is restrained.
    vec3 glow=lit.rgb*optics.x;
@@ -413,7 +413,7 @@ const campusLens=(()=>{
    if(fine>.5){
     float toe=1.-smoothstep(.03,.53,y);
     float warm=smoothstep(.43,.88,y)*(1.-night);
-    c+=c*(1.-c)*(c-.44)*(.534-.27*toe);
+    c+=c*(1.-c)*(c-.44)*(.414-.196*toe);
     c+=vec3(-.007,.008,.026)*toe*(1.-.67*night);
     // Return some of the street detail above black on a dark night.
     c+=vec3(.142,.137,.109)*max(.0,y-.017)*night*toe;
@@ -424,8 +424,8 @@ const campusLens=(()=>{
    }else{
     // Balanced mode has no depth texture. Use only the colour already
     // gathered for bloom. Roll back to neutral at white and near black.
-    vec3 shadeHue=vec3(-.009,.006,.017);
-    vec3 keyHue=vec3(.022,.009,-.018);
+    vec3 shadeHue=vec3(-.008,.009,.015);
+    vec3 keyHue=vec3(.021,.008,-.013);
     c+=mid*mix(shadeHue,keyHue,smoothstep(.29,.74,y))*(1.-.54*winter)*(1.-.74*night);
    }
    // Keep detail in pale walls, blossoms and sunlit snow after bloom.
@@ -433,7 +433,7 @@ const campusLens=(()=>{
    c-=high*high*(.54+.37*fine-.42*night);
    vec2 p=v*2.-1.;
    float falloff=smoothstep(.28,1.86,dot(p,p));
-   c*=1.-(.052+.042*dusk+.023*night)*falloff;
+   c*=1.-(.041+.037*dusk+.029*night)*falloff;
    if(portrait.y>0.){
     // Lift shaded faces gently. Preserve sunlit fabric and snow.
     float centre=1.-smoothstep(.08,1.24,dot(p,p));

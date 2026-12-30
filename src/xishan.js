@@ -2320,18 +2320,7 @@ function buildXishan(B) {
     try { fn(); } finally { forcedLOD = saved; }
   }
   function customHedge(b, x, z, w, h, d, seedNum, a = 0) {
-    const r = randomSeed(seedNum);
-    const tones = ['#526d32', '#497044', '#63813e', '#617a32', '#476c35'];
-    const clr = tones[Math.floor(r() * tones.length)];
-    const local = b.frame(x, z, a, b.g(x, z));
-    const nx = Math.min(24, Math.max(1, Math.round(w / .86)));
-    const nz = Math.min(5, Math.max(1, Math.round(d / .88)));
-    local.box(0, h * .394, 0, w * .868, h * .653, d * .823, clr, 0, 'leaf');
-    for (let i = 0; i < nx; i++) for (let j = 0; j < nz; j++) {
-      const px = (i + .5 - nx * .5) * w / nx, pz = (j + .5 - nz * .5) * d / nz;
-      const shape = r();
-      courtClump(local,px,h*(.571+shape*.048),pz,w/nx*.655,h*(.372+shape*.092),d/nz*.621,clr);
-    }
+    b.hedge(x,z,w,h,d,a,randomSeed(seedNum));
   }
   function gateTreeWell(b, x, z) {
     const f = groundFrame(b, x, z);

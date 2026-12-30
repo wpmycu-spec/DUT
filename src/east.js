@@ -784,8 +784,8 @@ function buildEast(B){
   for(let i=0;i<n;i++){
    const t=(i+.5)/n-.5,u=x+(w>d?t*w:0),v=z+(w>d?0:t*d);
    const y=B.g(u,v),a=w>d?w/n:w,b=w>d?d:d/n;
-   B.box(u,y+h*.35,v,a,h*.93,b,color,0,'leaf');
-   B.oval(u,y+h*.783,v,a*.56,h*.29,b*.555,color,'leaf');
+   B.leafBed(u,y+h*.35,v,a,h*.93,b,color);
+   B.hedgeCrown(u,y+h*.783,v,a*.56,h*.29,b*.555,color);
   }
  }
  for(let s of [-1,1]){

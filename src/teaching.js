@@ -1975,7 +1975,7 @@ function* assembleTeaching(B){
           const [u,z]=curve[j-1],[v,q]=curve[j];
           const x=center+side*(u+v)/2, w=origin+(z+q)/2, length=Math.hypot(v-u,q-z);
           const yaw=Math.atan2(z-q,side*(v-u));
-          f.box(x,f.g(x,w)+.191,w,length+.16,.373,.446,'#567432',yaw,'leaf');
+          f.leafBed(x,f.g(x,w)+.191,w,length+.16,.373,.446,'#567432',yaw);
           courtClump(f,x,f.g(x,w)+.366,w,.285,.084,.242,j%3?'#78963a':'#70943b');
         }
       }finally{forcedLOD=last}

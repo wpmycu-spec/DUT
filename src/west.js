@@ -2103,7 +2103,7 @@ function buildWest(B) {
           // West headwall planter flower band behind the portal parapet.
           const hz=p0.e-1.15,hg=q.g(cx0,hz);
           q.box(cx0,hg+.11,hz,span0+.3,.22,1.02,'#bcb9b0',0,'granite');
-          q.box(cx0,hg+.33,hz,span0+.06,.34,.78,'#496930',0,'leaf');
+          q.leafBed(cx0,hg+.33,hz,span0+.06,.34,.78,'#496930');
           const hn=Math.max(10,Math.round(span0/.92));
           for(let k=0;k<hn;k++){
             const fx=xl0+(k+.5)*span0/hn,fg=q.g(fx,hz),jit=(fr()-.5)*.14;
@@ -2114,13 +2114,13 @@ function buildWest(B) {
           for(let i=2;i<rows.length-2;i+=2){
             const p=rows[i];
             const nx=p.near-s*.58,ng=q.g(nx,p.e);
-            q.box(nx,ng+.21,p.e,.54,.36,1.88,'#4c6c31',0,'leaf');
+            q.leafBed(nx,ng+.21,p.e,.54,.36,1.88,'#4c6c31');
             q.oval(nx,ng+.42+.05*fr(),p.e,.38,.18+.04*fr(),.68,i%4?'#738e34':'#5b7c35','evergreen',7);
             q.oval(nx-s*.06,ng+.53+.04*fr(),p.e+.25*(fr()-.5),.16,.09,.2,blooms[Math.floor(fr()*blooms.length)],'petal',6);
             const fx=p.far+s*.58,fw=q.pt(fx,p.e);
             if(q.free(fx,p.e,.55)&&!isRoad(fw[0],fw[1],.75)){
               const fg=q.g(fx,p.e);
-              q.box(fx,fg+.2,p.e,.52,.34,1.84,'#49682f',0,'leaf');
+              q.leafBed(fx,fg+.2,p.e,.52,.34,1.84,'#49682f');
               q.oval(fx,fg+.4+.05*fr(),p.e,.36,.17+.04*fr(),.66,i%4?'#6a8734':'#567733','evergreen',7);
               if(i%4===0)q.oval(fx+s*.05,fg+.52,p.e,.15,.09,.18,blooms[Math.floor(fr()*blooms.length)],'petal',6);
             }
