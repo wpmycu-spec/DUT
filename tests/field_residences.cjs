@@ -175,6 +175,24 @@ console.log('二舍侧坡、五级门阶与路口均可双向通行');
     [-6.903,-5.45,[[-60.6,-3.788],[3.819,41.118]]],
     [5.886,7.188,[[-59.147,-38.6],[-29.06,-15.731],[5.598,12.774],[22.647,42.267]]]
   ];
+  // Both ends of a stone can be visible while the middle disappears
+  // under a ridge. Check the actual top and bottom faces along each beam.
+  const stone=new ctx.THREE.Matrix4(),probe=new ctx.THREE.Vector3();
+  let kerbs=0;
+  for(const b of api.batches.values())if(b.kind==='b')for(let i=0;i<b.count;i++){
+    stone.fromArray(b.transforms,b.stride*i);
+    probe.setFromMatrixScale(stone);
+    if(Math.abs(probe.x-.079)>.0001||Math.abs(probe.z-.141)>.0001)continue;
+    probe.setFromMatrixPosition(stone);
+    const u=span(probe.x,probe.z),v=along(probe.x,probe.z);
+    if(!beds.some(([lo,hi,runs])=>u>=lo-.01&&u<=hi+.01&&runs.some(([a,b])=>v>=a-.01&&v<=b+.01)))continue;
+    kerbs++;
+    for(let j=-16;j<=16;j++)for(const side of [-1,1]){
+      probe.set(0,j/32,.5*side*Math.sign(stone.elements[9])).applyMatrix4(stone);
+      assert(side*(probe.y-B.g(probe.x,probe.z))>.01,'Buried or floating stone along Ginkgo Avenue');
+    }
+  }
+  assert(kerbs>=57,'Missing bed edging along Ginkgo Avenue');
   for(const [left,right,runs] of beds)for(const [l,r] of runs){
     const crowns=new Float32Array(Math.floor((r-l)*2)),shell=[];
     let shoots=0;

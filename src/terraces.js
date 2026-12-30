@@ -2462,7 +2462,14 @@ function seventhWalk(B){
       f.beam(edge(u,z-d/2,-.019),edge(u,z+d/2-.009,-.019),.079,.141,curb,'stone');
       t.block(0,0,.624,d-.055);
     }
-    for(const v of [l,r])f.beam(edge(u,v,-.019),edge(outer,v,-.019),.079,.141,curb,'stone');
+    for(const v of [l,r]){
+      const a=edge(u,v,-.019),b=edge(outer,v,-.019),m=edge((u+outer)/2,v,-.019);
+      // Split only end caps that would disappear into a terrain ridge.
+      if(abs(m[1]-(a[1]+b[1])/2)>.025){
+        f.beam(a,m,.079,.141,curb,'stone');
+        f.beam(m,b,.079,.141,curb,'stone');
+      }else f.beam(a,b,.079,.141,curb,'stone');
+    }
   };
   for(let [a,b] of [[-60.6,-3.788],[3.819,41.118]])hedge(-5.965,a,b,.959);
   for(let [a,b] of [[-59.147,-38.6],[-29.06,-15.731],[5.598,12.774],[22.647,42.267]])hedge(6.401,a,b,.932);
