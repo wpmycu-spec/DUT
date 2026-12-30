@@ -5,16 +5,18 @@
 const campusSight=(()=>{
  // One extra cell outside each screen edge. A wide wall can then
  // occlude a batch straddling an edge without relying on clipped pixels.
- const guard=1,W=144+2*guard,H=81+2*guard,wallReach=312,edgeReach=235;
+ const guard=1,W=144+2*guard,H=81+2*guard,wallReach=312;
  const depth=new Float64Array(W*H),point=new Float64Array(8),inverse=new Float64Array(4);
  const weights=new Float64Array(12);
  const view=new T.Frustum(),pv=mat4(),halfW=W*.5-guard,halfH=H*.5-guard;
+ let occlusionEye;
  const shortlist=[],order=[],identity=mat4();
  // Keep the two perspective views and both first-frame depth layers
  // independent. Only cache static batches and ranges, never pixels.
- const pass=()=>({ret:[],trimmed:[],starts:[],counts:[],original:[],slices:[],gaps:[],split:0,joins:0,
+ const pass=()=>({ret:[],trimmed:[],starts:[],counts:[],original:[],slices:[],gaps:[],split:0,joins:0,joined:[],
   lastView:mat4(),lastProjection:mat4()});
  const main=pass(),mirror=pass(),solids=pass(),canopy=pass();
+ let edgeX=guard,edgeY=guard;
  let coverage=0,records=null,nearClearance=.55,edgeDistance=0,inset=0;
  // A block of railings or a facade can extend a long way past the screen.
  // Preserve the original vertex order. Long indexed facades can also
@@ -22,7 +24,9 @@ const campusSight=(()=>{
  // Each bound represents sixteen triangles or eight foliage cards.
  // Long gaps can still fall back to two draws without a staging buffer.
  const faceStep=16*3,splitGroups=768*3/faceStep;
- const packedCapacity=12288,indexCapacity=294912;
+ // Distant plants can borrow the end of the instance stream.
+ // Original range packing always has priority, even on dense streets.
+ const packedCapacity=12288,plantBase=packedCapacity-3072,indexCapacity=294912;
  // Only culling boxes use a 1/16 m grid, never the campus vertices.
  // Round both ends outwards, including all motion and projection slack.
  // An unrepresentable range must stay visible instead of wrapping around.
@@ -170,11 +174,14 @@ const campusSight=(()=>{
    // Include wind, snow on leaves, and up to half a metre of lateral
    // motion for a camera-facing twig. Allow for projection rounding too.
    const pad=cards?.72:.075;
+   const plant=typeof plantMaterial!=='undefined'&&o.material===plantMaterial;
    items.push({x:(x0+x1)*.5,y:(y0+y1)*.5,z:(z0+z1)*.5,
     r:(x1-x0)*.5+pad,s:(y1-y0)*.5+pad,t:(z1-z0)*.5+pad,
     walls:walls?.length?walls:null,planes:0,runs,step,cards,views:runs&&o.isInstancedMesh?instanceViews(row):null,
-    block:o.material===viewBoxMaterial?{o,slot:0,depth:0,fixed:!o.userData.borrowable&&o.matrixWorld.equals(identity)&&
-     o.instanceMatrix.itemSize===12&&geo.attributes.finish?.normalized&&geo.attributes.finish.itemSize===4}:null,
+    block:o.material===viewBoxMaterial||plant?{o,plant,far:plant&&row.rounded?.[3],slot:0,depth:0,
+     fixed:o.isInstancedMesh&&!o.userData.borrowable&&o.matrixWorld.equals(identity)&&
+      o.instanceMatrix.itemSize===12&&geo.attributes.finish?.normalized&&
+      geo.attributes.finish.itemSize===4&&geo.attributes.finish.array.BYTES_PER_ELEMENT===1}:null,
     waterClip:!!(row.tile||cards||geo.attributes.wood||o.material===solidMat||o.material.defines?.PRIMITIVE)});
   }
   pan.objects.length=pan.blocks.length=pan.slots.length=0;pan.ready=false;
@@ -190,14 +197,14 @@ const campusSight=(()=>{
   if(d+extent<.8)return;
   if(inset||d-extent<.8){
    if(inset&&abs(s*u+t*v)>1e-5*Math.sqrt((s*s+t*t)*(u*u+v*v)))return;
-   const dx=camera.position.x-x,dz=camera.position.z-z;
+   const dx=occlusionEye.x-x,dz=occlusionEye.z-z;
    clipFace(x,y,z,s,t,h,u,v,dx*u+dz*v,p);
    if(u*u+v*v>1.5)clipFace(x,y,z,u,v,h,s,t,dx*s+dz*t,p);
    return
   }
   // Project the two inset walls towards the eye. At a corner, a single
   // central plane would miss the entire side of a deep building.
-  const dx=camera.position.x-x,dz=camera.position.z-z;
+  const dx=occlusionEye.x-x,dz=occlusionEye.z-z;
   const a=dx*u+dz*v>=0?1:-1;
   face(x+a*u,y,z+a*v,s,t,h,p);
   if(u*u+v*v>1.5){
@@ -215,7 +222,7 @@ const campusSight=(()=>{
    // Keep the depth of thin walls. A displaced ray hits the same plane
    // at most inset / cos(angle) away. Bound the slope along each axis
    // over the whole face, using the farthest edge from the eye.
-   const eye=camera.position,run=Math.sqrt(s*s+t*t),gap=abs(side)/radius-radius;
+   const eye=occlusionEye,run=Math.sqrt(s*s+t*t),gap=abs(side)/radius-radius;
    const a=(abs((eye.x-x)*s+(eye.z-z)*t)/run+run)/gap,b=(abs(eye.y-y)+h)/gap;
    const k=1-inset*Math.sqrt(1+a*a)/run;
    h-=inset*Math.sqrt(1+b*b);
@@ -315,10 +322,10 @@ const campusSight=(()=>{
   if(left>=W-guard-3||bot>=H-guard-3||depth[bot*W+left]>=near)return false;
   const right=min(W-1,guard+floor(halfW*(1+(A+ax)/(A+ax>0?near:far))));
   const top=min(H-1,guard+floor(halfH*(1+(B+ay)/(B+ay>0?near:far))));
-  // Keep distant subranges straddling a screen edge. Clipping an
-  // almost edge-on roof strip can change a subpixel depth sample.
-  if((b===part&&near>edgeReach||near<edgeDistance)&&
-     (left<guard||right>=W-guard||bot<guard||top>=H-guard))return false;
+  // Keep subranges straddling a screen edge. Nearly edge-on roof trim
+  // can affect a subpixel depth sample even at walking distances.
+  if((b===part||near<edgeDistance)&&
+     (left<edgeX||right>=W-edgeX||bot<edgeY||top>=H-edgeY))return false;
   if(right<guard+3||top<guard+3||(top-bot+1)*(right-left+1)>coverage||
      depth[top*W+right]>=near)return false;
   // Both ends of a one- or two-cell row were checked above.
@@ -428,10 +435,10 @@ const campusSight=(()=>{
  }
  function packInstances(o,b,first,end,line,limit,i){
   const {views,step,runs}=b,start=first/6*step,n=limit-start;
-  // Leave small boxes to joinBlocks. Only immutable 3x4 transforms
-  // paired with four normalized material bytes qualify.
-  if(!views||views.name!=='finish'||views.base.itemSize!==12||
-     views.tint.itemSize!==4||!views.tint.normalized||n<(b.block&&!indoor?64:12))return false;
+  // Trunks and fittings both use immutable 3x4 transforms and four
+  // normalized material bytes. Charge short rows by vertex cost too.
+  if(!views||views.base.itemSize!==12||views.tint.itemSize!==4||!views.tint.normalized||
+     views.tint.array.BYTES_PER_ELEMENT!==1||n<(b.block&&!b.block.plant&&!indoor?64:4))return false;
   const cost=o.geometry.index?.count??o.geometry.attributes.position.count,base=main.used;
   if(n*cost<(indoor?684:1056)||base>=packedCapacity)return false;
   const count=interior(runs,first,end,line,step,limit,b.planes);
@@ -469,8 +476,10 @@ const campusSight=(()=>{
  // limit staging to 576 KiB. On overflow retain the original ranges.
  function packFaces(g,runs,first,end,line,limit,i,mask){
   const index=g.index,base=main.written,n=limit-first/6*faceStep;
+  // Short spans are cheap to upload when most of the indices can be
+  // skipped. Keep the same 768-index minimum saving at every length.
   if(T.REVISION!=='160'||g.groups.length||index.array.BYTES_PER_ELEMENT!==2||
-     base>=indexCapacity||n<2048)return false;
+     base>=indexCapacity||n<1024)return false;
   const count=interior(runs,first,end,line,faceStep,limit,mask);
   // A smaller gap could not pay for a second draw either. Keep the
   // split fallback for overflow and unsupported index formats.
@@ -521,7 +530,7 @@ const campusSight=(()=>{
    }
    // Avoid a new vertex binding to save only a handful of triangles.
    let skip=first/6*step;
-   if(skip*(g.index?.count??g.attributes.position.count)<384)skip=0;
+   if(skip*(g.index?.count??g.attributes.position.count)<192)skip=0;
    if(!skip&&end===runs.length)return true;
    counts[i]=min(o.count,end/6*step)-skip;
    slices[i]=skip?sliceOf(b.views,skip):null
@@ -553,10 +562,18 @@ const campusSight=(()=>{
   trimmed.length=result.split=result.joins=0;result.revision=null;
   const list=staticStage.children;
   if(!records||records.length!==savedMeshes.length)return list;
-  view.setFromProjectionMatrix(pv.multiplyMatrices(projection,cam.matrixWorldInverse));
+  // The wall tests and their projection must agree on the centre of
+  // the guard volume. The actual render always uses the player's eye.
+  const shifted=margin&&projection===pan.pad;
+  occlusionEye=shifted?pan.eye:cam.position;
+  view.setFromProjectionMatrix(pv.multiplyMatrices(projection,shifted?pan.anchor:cam.matrixWorldInverse));
   // The Minkowski sum with a ball of possible eye positions lies
   // inside these translated planes, including the two depth planes.
   inset=margin;edgeDistance=0;
+  // A pan can carry the true viewport edge across the reserved strip.
+  // Protect thin trim through the whole strip, including a reversal.
+  const border=projection===pan.pad&&!margin?2*(pan.widen-1):0;
+  edgeX=guard+Math.ceil(halfW*border);edgeY=guard+Math.ceil(halfH*border);
   if(margin)for(const plane of view.planes)plane.constant+=margin;
   projectPlanes();
   // The orthographic shadow and reflected camera have different clipping
@@ -604,15 +621,18 @@ const campusSight=(()=>{
    const o=ret[i],b=shortlist[i];
    if(b&&coverage>=10&&hidden(b,p))continue;
    if(b?.runs&&!trim(o,b,record&&result,b.waterClip?line:-Infinity))continue;
-   if(b?.block){b.block.slot=k;order.push(b.block)}
+   if(b?.block&&(!b.block.plant||result===main)){b.block.slot=k;order.push(b.block)}
    ret[k++]=o
   }
   if(result.packed){
-   const {batches,matrix,tint}=result.packed;
+   const packed=result.packed,{batches}=packed;
    for(let k=result.slots;k<batches.length&&batches[k].source;k++)batches[k].source=null;
    if(result.end){
-    uploadBlocks(matrix,result.begin,result.end);
-    uploadBlocks(tint,result.begin,result.end)
+    // Only a write to the original ranges can change a joined row's
+    // source. Sorting the plants may update the same VBO independently.
+    packed.revision=(packed.revision||0)+1;
+    if(result.end>plantBase&&result.plants)
+     for(const job of result.plants.batches)job.sources.length=0
    }
   }
   if(result.faces){
@@ -623,11 +643,11 @@ const campusSight=(()=>{
   ret.length=k;
   return ret
  }
- // Small opaque boxes use the same unit mesh and world-space shader.
- // Keep Three r160's exact material/depth/id order (including coplanar
- // trim). Leave large arrays and mutable bikes in their original slots.
+ // Sort the two opaque materials independently, exactly as Three r160
+ // does. Only neighbouring rows can share a draw. Detailed plant meshes
+ // and mutable bikes retain their slots and separate runs on either side.
  const centre=new T.Vector3(),fullView=new T.Frustum(),projectionView=mat4();
- const byDepth=(a,b)=>a.depth-b.depth||a.o.id-b.o.id;
+ const plants=[],byDepth=(a,b)=>a.depth-b.depth||a.o.id-b.o.id;
  function blockStream(capacity,slots=1){
   const size=capacity*slots;
   const matrix=new T.InstancedInterleavedBuffer(new Float32Array(size*12),12);
@@ -635,14 +655,26 @@ const campusSight=(()=>{
   matrix.setUsage(T.DynamicDrawUsage);tint.setUsage(T.DynamicDrawUsage);
   return {matrix,tint,batches:[]}
  }
- // Give each slot its own stable vertex bindings. Its leading object
- // can change on every turn without rebinding the source VAOs.
- function blockBatch(source,matrix,tint,base){
-  const g=new T.BufferGeometry();
-  g.index=source.index;g.attributes={...source.attributes};
-  g.attributes.finish=new T.InterleavedBufferAttribute(tint,4,base*4,true);
-  return {geometry:g,matrix:new T.InterleavedBufferAttribute(matrix,12,base*12),
-   sources:[],offsets:[],sizes:[]}
+ // Reuse the slot geometry. When a different plant template moves
+ // into it, update its shared vertices without touching the source VAO.
+ function sameTemplate(g,source){
+  const a=g.attributes,b=source.attributes;
+  return g.index===source.index&&a.position===b.position&&a.normal===b.normal&&a.uv===b.uv
+ }
+ function blockBatch(stream,slot,source,base){
+  const job=stream.batches[slot]??={geometry:new T.BufferGeometry(),
+   sources:[],offsets:[],sizes:[],versions:[]};
+  const g=job.geometry;
+  if(!sameTemplate(g,source)){
+   const tone=g.attributes.finish;
+   g.index=source.index;g.attributes={...source.attributes,finish:tone}
+  }
+  if(job.base!==base){
+   job.base=base;
+   job.matrix=new T.InterleavedBufferAttribute(stream.matrix,12,base*12);
+   g.attributes.finish=new T.InterleavedBufferAttribute(stream.tint,4,base*4,true)
+  }
+  return job
  }
  function uploadBlocks(data,first,end,gapStart,gapEnd){
   // Preserve writes still pending after a cancelled view or staged draw.
@@ -662,54 +694,75 @@ const campusSight=(()=>{
  function joinBlocks(result,cam,currentProjection){
   if(T.REVISION!=='160'||!viewBoxMaterial.isShaderMaterial||renderer.sortObjects===false||
      !cam.isPerspectiveCamera||scene.overrideMaterial||order.length<4)return;
-  // Bound the main and scissored mirror streams together to 9216
-  // transforms and tints (468 KiB), independent of campus size.
-  const capacity=256,slots=result===main?24:12;
+  // The main and mirror box streams still own at most 9216 transforms
+  // and tints. Only the main view borrows space for distant foliage.
   const list=result.ret;
   const direct=cam.projectionMatrix===currentProjection;
   const lens=direct?pv:projectionView.multiplyMatrices(cam.projectionMatrix,cam.matrixWorldInverse);
   const frustum=direct?view:fullView.setFromProjectionMatrix(lens);
-  let count=0;
+  const fit=result.packed&&result.used<=plantBase;
+  let count=0,leaves=0;
   for(let i=0;i<order.length;i++){
    const block=order[i],o=block.o;
-   if(o.material!==viewBoxMaterial||!o.visible||!o.layers.test(cam.layers))continue;
+   if(block.plant&&!fit)continue;
+   if(o.material!==(block.plant?plantMaterial:viewBoxMaterial)||!o.visible||!o.layers.test(cam.layers))continue;
    if(o.renderOrder||!block.fixed&&!o.matrixWorld.equals(identity))return;
    if(!frustum.intersectsSphere(o.boundingSphere))continue;
-   block.packed=!!result.packed&&o.instanceMatrix.data===result.packed.matrix;
    block.depth=centre.copy(o.boundingSphere.center).applyMatrix4(lens).z;
-   order[count++]=block
+   if(block.plant)plants[leaves++]=block;
+   else order[count++]=block
   }
-  order.length=count;
+  order.length=count;plants.length=leaves;
+  if(count>1)joinRuns(result,order,false);
+  if(leaves>1)joinRuns(result,plants,true);
+  if(!result.joins)return;
+  let n=0;
+  for(let i=0;i<list.length;i++)if(list[i])list[n++]=list[i];
+  list.length=n
+ }
+ function joinRuns(result,order,plant){
   order.sort(byDepth);
+  const slots=result===main?24:12,list=result.ret;
+  let stream=plant?result.plants:result.stream,nextSlot=0,base=plant?plantBase:0;
   // At most two uploads per buffer. Skip the widest unchanged region
   // when it saves at least a full slot (6 KiB of transforms).
   let firstDirty=Infinity,endDirty=0,gapStart=0,gapEnd=0;
-  for(let i=0;i<order.length-1&&result.joins<slots;i++){
-   const head=order[i].o;
-   if(!order[i].fixed||order[i].packed||head.count>=capacity)continue;
+  for(let i=0;i<order.length-1&&nextSlot<slots;i++){
+   const head=order[i].o,capacity=plant?packedCapacity-base:256;
+   if(!order[i].fixed||head.count>=capacity||plant&&head.geometry!==order[i].far)continue;
    let end=i+1,count=head.count;
    while(end<order.length){
     const o=order[end].o;
-    if(count+o.count>capacity||!order[end].fixed||order[end].packed||o.geometry.index!==head.geometry.index)break;
+    if(count+o.count>capacity||!order[end].fixed||o.geometry.index!==head.geometry.index||
+       plant&&(o.geometry!==order[end].far||!sameTemplate(o.geometry,head.geometry)))break;
     count+=o.count;end++
    }
    if(end===i+1)continue;
-   const {matrix,tint,batches}=result.stream??=blockStream(capacity,slots);
-   const slot=result.joins++,base=slot*capacity;
-   const job=batches[slot]??=blockBatch(head.geometry,matrix,tint,base);
+   if(!stream){
+    if(plant){
+     const {matrix,tint}=result.packed;
+     stream=result.plants={matrix,tint,batches:[]}
+    }else stream=result.stream=blockStream(capacity,slots)
+   }
+   const {matrix,tint}=stream;
+   const job=blockBatch(stream,nextSlot++,head.geometry,base);
+   result.joined[result.joins++]=job;
    job.head=head;job.count=count;
    // A small turn may keep exactly the same runs in the same slots.
    // Instance views have immutable offsets. A changed start, length or
    // depth order invalidates both the placement and its matching paint.
-   const {sources,offsets,sizes}=job;
+   const {sources,offsets,sizes,versions}=job;
    let to=base;
    for(let j=i;j<end;j++){
     const {o,slot}=order[j],m=o.instanceMatrix,k=j-i;
-    if(sources[k]!==m||offsets[k]!==to||sizes[k]!==o.count){
+    // A packed row can replace a span with another of exactly the same
+    // length. Matrix and paint buffers are always updated together.
+    const version=result.packed&&m.data===result.packed.matrix?result.packed.revision:0;
+    if(sources[k]!==m||offsets[k]!==to||sizes[k]!==o.count||versions[k]!==version){
      const c=o.geometry.attributes.finish,a=m.offset||0,b=c.offset||0;
      matrix.array.set(o.count===m.count?m.array:m.array.subarray(a,a+12*o.count),12*to);
      tint.array.set(o.count===c.count?c.array:c.array.subarray(b,b+4*o.count),4*to);
-     sources[k]=m;offsets[k]=to;sizes[k]=o.count;
+     sources[k]=m;offsets[k]=to;sizes[k]=o.count;versions[k]=version;
      if(endDirty&&to-endDirty>gapEnd-gapStart){gapStart=endDirty;gapEnd=to}
      firstDirty=min(firstDirty,to);endDirty=to+o.count
     }
@@ -717,15 +770,21 @@ const campusSight=(()=>{
     if(j!==i)list[slot]=null
    }
    sources.length=end-i;
+   base=plant?to:base+capacity;
    i=end-1
   }
-  if(!result.joins)return;
-  let n=0;
-  for(let i=0;i<list.length;i++)if(list[i])list[n++]=list[i];
-  list.length=n;
+  // A short list may move into a former neighbour's space. Do not
+  // reuse its old paint after that slot becomes active again.
+  if(plant&&stream)for(let i=nextSlot;i<stream.batches.length&&stream.batches[i].sources.length;i++)
+   stream.batches[i].sources.length=0;
   if(endDirty){
-   uploadBlocks(result.stream.matrix,firstDirty,endDirty,gapStart,gapEnd);
-   uploadBlocks(result.stream.tint,firstDirty,endDirty,gapStart,gapEnd)
+   // Combine the borrowed tail and any dirty prefix in one submission.
+   if(plant&&result.end){
+    if(firstDirty-result.end>gapEnd-gapStart){gapStart=result.end;gapEnd=firstDirty}
+    firstDirty=result.begin;result.end=0
+   }
+   uploadBlocks(stream.matrix,firstDirty,endDirty,gapStart,gapEnd);
+   uploadBlocks(stream.tint,firstDirty,endDirty,gapStart,gapEnd)
   }
  }
  // Three updates whole skeletons before it tests visibility. The campus
@@ -745,12 +804,16 @@ const campusSight=(()=>{
  // A short turn can reuse a conservative selection without re-testing
  // thousands of bounds. Never reuse a pixel or a depth ordering. The
  // projection and all distance bands must stay fixed.
- const pan={ready:false,margin:0,objects:[],blocks:[],slots:[],anchor:mat4(),previous:mat4(),pad:mat4(),delta:mat4()};
- const widen=1.024;
+ const pan={ready:false,margin:0,widen:1.024,sx:0,sy:0,eye:new T.Vector3(),objects:[],blocks:[],slots:[],
+  anchor:mat4(),previous:mat4(),pad:mat4(),delta:mat4()};
  // Return the normal or expanded lens for a fresh traversal. A fully
  // contained turn needs neither, but must still sort for the actual eye.
- function turnLens(cam,projection,unchanged){
-  if(!unchanged||indoor||!cam.isPerspectiveCamera||projection!==cam.projectionMatrix)return projection;
+ function turnLens(cam,projection,unchanged,sample){
+  if(indoor||!cam.isPerspectiveCamera||projection!==cam.projectionMatrix)return projection;
+  // A new distance band needs a fresh traversal. It can still prepare a
+  // guard volume on that frame if the same walk and lens continue.
+  if(!unchanged&&!(sample?.stable&&main.revision?.stable&&main.layerMask===cam.layers.mask&&
+     main.lastProjection.equals(projection)))return projection;
   const p=projection.elements,a=cam.matrixWorld.elements,b=pan.previous.elements;
   if(p[8]||p[9]||p[1]||p[4]||p[3]||p[7]||p[11]!==-1||p[15]||
      !(p[0]>0&&p[5]>0&&p[10]<-1&&p[14]<0))return projection;
@@ -758,28 +821,48 @@ const campusSight=(()=>{
   const u=1/p[0],v=1/p[5];
   // Only normal gameplay uses stable distance bands. Keep cuts, the
   // passenger camera, fast travel and unusual near planes independent.
-  if(step&&(!main.revision.stable||step>0.01||cam.near<.12||
+  if(!unchanged&&!step)return projection;
+  if(step&&(!main.revision.stable||step>.31**2||cam.near<.12||
      cam.near*Math.hypot(1,u,v)>.6))return projection;
   const r=pan.delta.multiplyMatrices(main.lastView,cam.matrixWorld).elements;
   // The trace is 1 + 2 cos(angle). Skip large or sudden turns.
   if(!(r[0]+r[5]+r[10]>2.99986))return projection;
-  if(pan.ready){
+  const turnX=-r[8],turnY=-r[9];
+  if(pan.ready&&unchanged){
    pan.delta.multiplyMatrices(pan.anchor,cam.matrixWorld);
    // A perspective frustum is convex. Test both ends of all four
    // corner rays in the expanded frustum, leaving numerical slack.
+   const widen=pan.widen;
    let covered=pan.margin?r[12]**2+r[13]**2+r[14]**2<(pan.margin-.002)**2:!step;
    for(let i=0;covered&&i<4;i++){
     const x=i&1?u:-u,y=i&2?v:-v,w=r[10]-r[2]*x-r[6]*y;
-    if(!(w>.921&&w<1.079&&abs(r[0]*x+r[4]*y-r[8])<(widen-.0001)*u*w&&
-         abs(r[1]*x+r[5]*y-r[9])<(widen-.0001)*v*w)){covered=false;break}
+    if(!(w>.921&&w<1.079&&abs(r[0]*x+r[4]*y-r[8]-pan.sx*w)<(widen-.0001)*u*w&&
+         abs(r[1]*x+r[5]*y-r[9]-pan.sy*w)<(widen-.0001)*v*w)){covered=false;break}
    }
    if(covered)return null
   }
   const n=.92*p[14]/(p[10]-1),f=1.08*p[14]/(p[10]+1);
-  const x=widen*u*n,y=widen*v*n;
-  pan.margin=step?min(.168,max(.046,4.2*Math.sqrt(step))):0;
-  pan.pad.makePerspective(-x,x,y,-y,n,f);
+  const travel=Math.sqrt(step);
+  pan.widen=1.024;pan.eye.copy(cam.position);
   pan.anchor.copy(cam.matrixWorldInverse);
+  if(travel>.046){
+   // Centre the guard on a short stretch of the walk. Half of 31.2 cm
+   // plus 1.2 cm of head motion fits the existing 16.8 cm allowance.
+   // Only reuse the result after the exact pose passes the checks above.
+   const frames=min(3,floor(.312/travel)),half=.5*frames;
+   const dx=(a[12]-b[12])*half,dy=(a[13]-b[13])*half,dz=(a[14]-b[14])*half;
+   pan.eye.x+=dx;pan.eye.y+=dy;pan.eye.z+=dz;
+   const m=pan.anchor.elements;
+   for(let i=0;i<3;i++)m[12+i]-=dx*m[i]+dy*m[i+4]+dz*m[i+8];
+   pan.margin=travel*half+.012;pan.widen=1+.005*frames
+  }else pan.margin=step?min(.168,max(.046,4.2*travel)):0;
+  // Shift the existing border towards the turn by up to three steps.
+  // The angular derivative of tan at each edge is 1+tan². Keep at
+  // least 0.4% on the opposite side for rounding and small reversals.
+  const sx=pan.sx=step?0:max(-.02*u,min(.02*u,3*turnX*(1+u*u)));
+  const sy=pan.sy=step?0:max(-.02*v,min(.02*v,3*turnY*(1+v*v)));
+  const x=pan.widen*u,y=pan.widen*v;
+  pan.pad.makePerspective((sx-x)*n,(sx+x)*n,(sy+y)*n,(sy-y)*n,n,f);
   return pan.pad
  }
  // joinBlocks compacts the list and overwrites the shared sort scratch.
@@ -815,7 +898,7 @@ const campusSight=(()=>{
   const unchanged=sample&&sample===result.revision&&result.layerMask===cam.layers.mask&&result.line===line&&
     lastProjection.equals(projection);
   const same=unchanged&&lastView.equals(cam.matrixWorldInverse);
-  const lens=result===main&&!same?turnLens(cam,projection,unchanged):projection;
+  const lens=result===main&&!same?turnLens(cam,projection,unchanged,sample):projection;
   const list=same?ret:lens?filter(cam,lens,true,result,line,lens===pan.pad?pan.margin:0):restoreTurn();
   if(result===main&&!same){
    pan.ready=lens!==projection&&list===ret;
@@ -843,9 +926,16 @@ const campusSight=(()=>{
      o.geometry.setDrawRange(starts[i],counts[i])
     }
    }
-   if(!same&&list===ret)joinBlocks(result,cam,lens);
+   if(!same&&list===ret){
+    joinBlocks(result,cam,lens);
+    if(result.end){
+     uploadBlocks(result.packed.matrix,result.begin,result.end);
+     uploadBlocks(result.packed.tint,result.begin,result.end);
+     result.end=0
+    }
+   }
    for(let i=0;i<result.joins;i++){
-    const job=result.stream.batches[i],o=job.head;
+    const job=result.joined[i],o=job.head;
     job.oldMatrix=o.instanceMatrix;job.oldGeometry=o.geometry;job.oldCount=o.count;
     o.instanceMatrix=job.matrix;o.geometry=job.geometry;o.count=job.count
    }
@@ -860,7 +950,7 @@ const campusSight=(()=>{
    sleeping.length=0;
    staticStage.children=old;
    for(let i=0;i<result.joins;i++){
-    const job=result.stream.batches[i],o=job.head;
+    const job=result.joined[i],o=job.head;
     o.instanceMatrix=job.oldMatrix;o.geometry=job.oldGeometry;o.count=job.oldCount
    }
    for(let i=0;i<result.split;i++){

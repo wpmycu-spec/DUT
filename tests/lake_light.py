@@ -58,9 +58,9 @@ window.sampleLighting=()=>{
   }
   return {count,peak,sum,centre}
  }
- const dusk=render(sky),beam=uniforms.uDirect.value,colour=beam.clone();
+ const dusk=render(sky),plain=render(sky,black,3,0),beam=uniforms.uDirect.value,colour=beam.clone();
  beam.set(0,0,0);
- const glints=change(dusk,render(sky));
+ const glints=change(dusk,render(sky)),path=change(plain,render(sky,black,3,0));
  beam.copy(colour);uniforms.uWeather.value.y=1;
  const clouds=render(sky),basic=render(sky,black,3,0);
  beam.set(0,0,0);
@@ -68,6 +68,8 @@ window.sampleLighting=()=>{
  beam.copy(colour);uniforms.uWeather.value.y=0;
  if(glints.count<20||glints.centre<glints.sum*.66||glints.peak<32||covered.peak>1||basicCovered.peak>1)
   throw Error('Sun glints '+JSON.stringify({glints,covered,basicCovered}));
+ if(path.peak<24||path.centre<path.sum*.68)
+  throw Error('Sun path left the reflected sun on the default preset '+JSON.stringify(path));
  // Hold the same wave slopes and sun direction while enabling the extra taps.
  setLighting(3);
  setU('uNight',0);
@@ -113,9 +115,45 @@ window.sampleLighting=()=>{
  const mid=render(split,black,3,0),span=change(start,end);
  if(span.peak<10||change(start,mid).sum<span.sum*.2||change(end,mid).sum<span.sum*.2)
   throw Error('Missing shoreline interpolation '+JSON.stringify(span));
+ // Look down through open water with the same dark reflection and no
+ // specular light. The only differences should come from the water tint.
+ cam.lookAt(-330,0,-361);cam.updateMatrixWorld();aimMirror(cam,0);
+ uniforms.uMirrorMatrix.value.multiplyMatrices(mirrorCam.projectionMatrix,mirrorCam.matrixWorldInverse);
+ setU('uMirrorOn',1);setU('uLow',0);
+ function poolTone(s,period,cover=0){
+  season=s;setLighting(period);beam.set(0,0,0);uniforms.uWeather.value.y=cover;
+  const p=render(dark,black,3,0),sum=[0,0,0];
+  for(let y=52;y<84;y++)for(let x=80;x<144;x++)
+   for(let c=0;c<3;c++)sum[c]+=p[4*(w*y+x)+c];
+  return sum.map(channel=>round(channel/2048))
+ }
+ const spring=poolTone(0,0),summer=poolTone(1,0),autumn=poolTone(2,0),warm=poolTone(1,1),grey=poolTone(1,1,1);
+ if(autumn[0]-spring[0]<4||spring[2]-autumn[2]<4||warm[0]-summer[0]<12||warm[0]-grey[0]<8)
+  throw Error('Lost seasonal or low sun tint '+JSON.stringify({spring,summer,autumn,warm,grey}));
  if(renderer.getContext().getError())throw Error('Water WebGL error');
  renderer.setRenderTarget(null);target.dispose();
- return {glints,covered,basicCovered,streak,direct,sunset,nudge,pan,freeze,motion,drift,span}
+ // A long diagonal river. Every eye position is inside its bounding box,
+ // but only part of it lies within the mirror's 165 m range.
+ ponds.length=0;
+ B.water([[-210,-210],[210,210],[203,217],[-217,-203]],0);
+ B.water([[60,-90],[90,-90],[90,-60],[60,-60]],0);
+ buildWater();quality=1;cam.far=600;cam.updateProjectionMatrix();
+ const near=ponds.pop();
+ function strength(d){
+  const x=d*Math.SQRT1_2;
+  cam.position.set(x,2,-x);cam.lookAt(0,0,0);cam.updateMatrixWorld();
+  return mirrorTarget(cam)?.strength||0
+ }
+ for(const d of [12,138,145,152,159,165,211]){
+  const got=strength(d),expected=smooth((165-d)/26.4);
+  if(Math.abs(got-expected)>1e-6)throw Error('Unexpected river reach '+[d,got,expected])
+ }
+ ponds.push(near);
+ if(strength(155)!==1)throw Error('Distant branch dimmed the near water');
+ ponds.reverse();
+ if(strength(155)!==1)throw Error('Reflection depends on shoreline order');
+ return {glints,path,covered,basicCovered,streak,direct,sunset,nudge,pan,freeze,motion,drift,span,
+  spring,summer,autumn,warm,grey}
 };
 """
 
