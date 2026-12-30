@@ -20,6 +20,7 @@ const pose=`
       gear:role===0?(luggage?1:kitId):electric?1:0,umbrella:false,spread:0,cap:role===1||kitId===2,
       look:0,wave:role===0?.76:0,gesture:elapsed,eyeglass:style%2===0,
       steer:0,bank:0,heading:yaw-turn*dt,lastSeen:elapsed-dt};
+    if(ctx.haircut!==undefined)a.haircut=ctx.haircut;
     if(ctx.pair)a.cap=true;
     distant=level>0;
     detailDepth=distance*distance;
@@ -90,7 +91,7 @@ function clearance(mesh,ctx,frame){
 // in each direction. Check orientation per component too: an inverted
 // buckle or ear can be hidden by the volume of the much larger shell.
 const solids=new Set(['陶土面颊','中景面颊','发顶','通风骑行头盔','六片遮阳帽','翻边针织帽',
-  '折叠兜帽','双肩包','斜挎肩带','帆布挎包','随行保温杯','马尾发束','弧形发束']);
+  '折叠兜帽','双肩包','斜挎肩带','帆布挎包','随行保温杯','马尾发束','弧形发束','齐耳短发','齐肩长发','握车把','握拉杆']);
 let closed=0;
 function solid(name,g){
   const p=g.attributes.position,idx=g.index.array;
@@ -217,6 +218,24 @@ for(const distance of [1.17,2.6,6,14,37,64]){
         assert(hand.distanceTo(target)<.0001,'detached from turning bars');steers++;
       }
     }
+  }
+}
+// Keep the same connected nape when moving through the portrait and
+// street thresholds, including the smaller bob under a helmet.
+for(const [haircut,name] of [[0,'齐肩长发'],[2,'齐耳短发']]){
+  const bob=cast.root.getObjectByName(name),position=bob.geometry.attributes.position;
+  for(const role of [0,1]){
+    const counts=new Set();
+    for(const distance of [1,3,5,10,28,3,1]){
+      const ctx={haircut,role,season:1,kitId:1,style:1,distance,level:distance>20?1:0,
+        turn:0,yaw:0,x:0,z:0,h:0,night:0,road:()=>0};
+      cast.tick(3,.04,ctx);
+      assert.equal(bob.count,1,name+' missing at '+distance+'m');
+      assert.equal(bob.geometry.attributes.position,position,name+' changed silhouette');
+      surface(bob);
+      counts.add(bob.geometry.index.count);
+    }
+    assert.equal(counts.size,3,name+' should simplify with distance');
   }
 }
 // Changing from books to a satchel shifts the next rider's wide collar
