@@ -867,7 +867,7 @@ async function createGroves(checkpoint){
    vec3 lit=base*(amb+rim);
    lit+=vec3(.029,.044,.074)*(.568+.72*frost)*(.819+.33*sky);
    if(uNight>.01&&d<53.&&uLow<.5&&uReflection<.5){
-    float ground=(texture2D(uOcc,mapUV(vP.xz)).a*255.-64.)/3.;
+    float ground=gradeOf(texture2D(uOcc,mapUV(vP.xz)));
     float height=max(0.,vP.y-ground);
     lit+=pavementLight(vP,height)*(.36*base+.039)*(1.-smoothstep(28.,53.,d));
    }
@@ -951,8 +951,7 @@ async function createGroves(checkpoint){
   o+=uAmbient*vec3(.029,.051,.069)*vein*(1.-sun)*(.91-.63*uNight);
   o=mix(o,o*vec3(.785,.882,.927)+uHorizon*.087*vein,uWeather.x);
   if(uNight>.01&&d<53.&&uLow<.5&&uReflection<.5){
-   // The terrain channel uses the same encoding as gradeOf in atlas.js.
-   float ground=(texture2D(uOcc,mapUV(vP.xz)).a*255.-64.)/3.;
+   float ground=gradeOf(texture2D(uOcc,mapUV(vP.xz)));
    float height=max(0.,vP.y-ground);
    o+=pavementLight(vP,height)*(.32*base+.051)*(1.-smoothstep(28.,53.,d));
   }
@@ -1579,7 +1578,7 @@ function driftingLeaves(){
  g.setAttribute('position',new T.Float32BufferAttribute(a,3));
  reg('uDriftClip',new T.Vector4(0,0,1,1));
  reg('uDriftCabin',new T.Matrix4());
- let mat=makeShader(shelterGL+`
+ let mat=makeShader(shelterGL+terrainLevelGL+`
   uniform mat4 uDriftCabin;
   uniform float uTime,uLevel,uSeason,uNight,uFineLight;
   varying float tt,phase,nearBlur,lamp;
@@ -1629,7 +1628,7 @@ function driftingLeaves(){
     p.xz=mod(p.xz-anchor.xz+18.5,37.)-18.5+anchor.xz;
     vec2 uv=vec2(0.,1.)+(p.xz-uMapSize.xy)/uMapSize.zw*vec2(1.,-1.);
     vec4 site=texture2D(uOcc,uv);
-    float floorY=(site.a*255.-64.)/3.,crown=smoothstep(.0,.18,site.g);
+    float floorY=gradeOf(site),crown=smoothstep(.0,.18,site.g);
     if(insect){
      p.y+=floorY;
      local*=.13+.87*crown;
@@ -1661,7 +1660,7 @@ function driftingLeaves(){
     // lights beyond the four closest bulbs. Keep the upper air cool.
     if(uFineLight>.5){
      vec2 uv=vec2(0.,1.)+(p.xz-uMapSize.xy)/uMapSize.zw*vec2(1.,-1.);
-     float h=p.y-(texture2D(uOcc,uv).a*255.-64.)/3.;
+     float h=p.y-gradeOf(texture2D(uOcc,uv));
      lamp=.59*texture2D(uStreet,uv).r*(1.-smoothstep(1.4,6.2,h));
     }
     if(uLampTone[0].r>.0)for(int j=0;j<4;j++){

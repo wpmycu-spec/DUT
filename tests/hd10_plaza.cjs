@@ -67,7 +67,7 @@ assert.equal(new Set(figure.rounded).size,2,'只需复用两档石像网格');
 assert(figure.obj.geometry===near,'初始石像未使用近景网格');
 assert.equal(figure.obj.material,env.solidMat);
 assert(far.attributes.position.count<near.attributes.position.count,'石像远景未减面');
-const top=B.g(-2,25)+5.16,halfWidth=2.31/2-.039,halfDepth=2.23/2-.039;
+const top=B.g(axis.x,axis.z)+5.16,halfWidth=2.31/2-.039,halfDepth=2.23/2-.039;
 for(const g of [near,far]){
   checkGeometry(figure.obj.name+(g===near?' 近景':' 远景'),g);
   const finish=g.attributes.finish.array;

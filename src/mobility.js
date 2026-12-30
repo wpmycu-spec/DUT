@@ -94,6 +94,34 @@ function queueCycle(B,frame,style,color,blue=false,dock=''){
     pitch:-Math.atan2(front-back,2*half),roll:0,stretch:1,color,loan});
 }
 
+// Protect level parking bays during the earlier residence and street
+// planting passes. A change in a slope can relocate a tree or a bench
+// into a bay and otherwise prevent every cycle in the row from appearing.
+const blueBays=[
+  ['西南门内侧',-118.27,143.446,-3.0367,6],['西南门北侧',-120,126,.105,5],['南门东侧',375.74,520.15,1.2362,3],
+  ['北门内侧',272.74,-834.14,-2.9759,6],['新北门',-348.88,-725,3.1039,4],
+  ['东门内侧',419.43,165.99,-1.5786,5],
+  ['西山一舍与四舍',-530.53,-135.49,1.6775,5],['西山七舍西侧',-404,-102.27,-1.3438,5],
+  ['西山生活区',-230.07,-36.26,0,4],['西山三十舍',-573.83,213.40,3.0079,5],
+  ['北山宿舍区',55.67,-944.29,2.8527,5],['博留公寓',709.63,-277.68,1.4352,3],
+  ['五史堂南侧',-480.31,-272.85,-1.4476,6],['中心食堂东侧',-446.02,16.38,-1.5296,6],
+  ['在水一方',455.30,-697.94,2.0487,4],['第七食堂',336.78,-978.57,-.2349,5],
+  ['第九食堂',-896.19,-1062.87,-1.7965,4],['第十食堂',-767.85,-952.69,2.9272,5],
+  ['伯川南侧',32.67,283.25,-.976,3],['伯川东侧',64.57,254.04,-1.55,5],
+  ['令希北侧',-875.98,-530.14,-1.6859,5],['悦读时光',-643.47,-217.11,-1.2332,4],
+  ['第一教学馆',-75.04,-56.31,-3.1335,5],['第二教学馆',-126.34,-109.97,-1.5503,5],
+  ['工程力学楼',-91.05,-203.84,-3.1169,5],['综合教学一号楼',-167.42,-311.75,-2.8594,5],
+  ['综合教学二号楼',-772.66,-379.75,1.6489,5],['研教楼西侧',252.32,-727.17,-1.5844,5],
+  ['未来学习中心',-179.41,8.82,-1.2142,4],['海宇楼',5.13,-136.1,.0227,4],
+  ['刘长春体育馆北侧',314.02,135.33,.0065,5],['工程训练中心',439.32,58.95,-1.9274,4]
+];
+function reserveCyclePads(B){
+  if(B.cyclePads)return;
+  B.cyclePads=new Spatial(16);
+  for(const [,x,z,yaw,count] of blueBays)
+    markPoly(B.cyclePads,rectAt(x,z,count*.92+1.6,3.5,yaw));
+}
+
 function buildMobility(B,checkpoint){
   return assembleInStages(assembleMobility(B),checkpoint)
 }
@@ -277,7 +305,7 @@ function* assembleMobility(B) {
       for(let i=0;i<count;i++){
         const u=(i-count*.5)*.92;
         const p=point(u,v),q=point(u,v+step),r=point(u+.92,v+step),s=point(u+.92,v);
-        bay.face([p,q,r,s],j%2?'#a4aba7':'#a9afab','stone');
+        bay.drape([p,q,r,s],j%2?'#a4aba7':'#a9afab','stone');
         if(v<start+.91)bay.step(u+.46,v+step*.5,.92,step,(p[1]+q[1]+r[1]+s[1])*.25);
         if(!i||i===count-1){
           const [a,b]=i?[s,r]:[q,p];
@@ -733,7 +761,9 @@ function* assembleMobility(B) {
         sx+=i*h/axle;sz+=j*h/span;base+=h;
       }
       base-=sz*center;
-      if(abs(sx)+abs(sz)>.19||abs(base)>.151)base=sx=sz=0;
+      // The grade is independent of the parking angle. Summing components
+      // made the cars north of the graduate building snap flat on a diagonal.
+      if(hypot(sx,sz)>.19||abs(base)>.151)base=sx=sz=0;
     }
     const key=kind+':'+Math.floor(f.x/34)+':'+Math.floor(f.z/34);
     let row=parkedRows.get(key);
@@ -877,29 +907,10 @@ function* assembleMobility(B) {
     }
     snow?.finish();
   }finally{forcedLOD=old}
-  // Roadside lamps use the same random stream as other street furniture.
-  // Fit these bays afterwards so one occupied verge cannot shift distant
-  // trees, lamps and benches. Release the builder as soon as it has run.
+  reserveCyclePads(B);
   B.placeBlueBikes=()=>{
     delete B.placeBlueBikes;
-    const blueBays=[
-      ['西南门内侧',-118.27,143.446,-3.0367,6],['西南门北侧',-120,126,.105,5],['南门东侧',375.74,520.15,1.2362,3],
-      ['北门内侧',253.52,-815.72,-1.5844,6],['新北门',-339.26,-712.24,1.7518,4],
-      ['东门内侧',419.43,165.99,-1.5786,5],
-      ['西山一舍与四舍',-529.82,-140.59,1.6775,5],['西山七舍西侧',-403.92,-98.26,-1.4688,5],
-      ['西山生活区',-230.07,-36.26,0,4],['西山三十舍',-573.83,213.40,3.1329,5],
-      ['北山宿舍区',50.67,-948.54,2.86,5],['博留公寓',709.63,-277.68,1.3102,3],
-      ['五史堂南侧',-479.35,-270.45,-1.4476,6],['中心食堂东侧',-448.67,17.49,-1.5296,6],
-      ['在水一方',455.30,-697.94,2.0487,4],['第七食堂',336.78,-978.24,.0151,5],
-      ['第九食堂',-911.06,-1064.23,1.345,4],['第十食堂',-767.85,-952.69,2.9272,5],
-      ['伯川南侧',32.67,283.25,-.976,3],['伯川东侧',64.57,254.04,-1.55,5],
-      ['令希北侧',-875.98,-530.14,-1.6859,5],['悦读时光',-646.46,-216.85,-1.4832,4],
-      ['第一教学馆',-75.04,-56.31,-3.1335,5],['第二教学馆',-126.34,-109.97,-1.5503,5],
-      ['工程力学楼',-91.05,-203.84,-3.1169,5],['综合教学一号楼',-165.43,-313.30,-2.6094,5],
-      ['综合教学二号楼',-772.66,-379.75,1.5239,5],['研教楼西侧',252.32,-727.17,-1.5844,5],
-      ['未来学习中心',-179.41,8.82,-1.2142,4],['海宇楼',33.75,-135.53,.0438,4],
-      ['刘长春体育馆北侧',314.02,135.33,.0065,5],['工程训练中心',439.32,58.95,-1.9274,4]
-    ];
+    delete B.cyclePads;
     const before=forcedLOD;
     try{
       forcedLOD=2;
@@ -1929,7 +1940,7 @@ function buildTraffic(B,familyCar,shuttle,palette,parkedRows){
         for(int i=0;i<2;i++){
           vec3 p=vP+ref*(i==0?23.:8.6);
           vec4 field=texture2D(uOcc,mapUV(p.xz));
-          float h=p.y-(field.a*255.-64.)/3.;
+          float h=p.y-gradeOf(field);
           float roof=smoothstep(1.92,4.22,field.r*94.44-h);
           float crown=smoothstep(.38,3.6,field.g*36.43-h)*smoothstep(1.24,3.57,h);
           float mask=max(roof,crown*(uSeason>2.5?.43:1.))*smoothstep(-.7,.46,h);

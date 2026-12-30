@@ -29,7 +29,10 @@ function gradeRainbowApproaches(){
       for(let offset=0;offset<9;offset++){
         const i=Math.round((edge-x0)/step)+offset*d;
         const t=(x0+i*step-edge)*d,id=i+j*nx;
-        const bank=smooth((t-2.02)/4.414)*smooth((30-t)/14);
+        // Stop the west path short of the basketball courts above the bank.
+        const x=x0+i*step;
+        const courts=smooth((-x-508)/8)*smooth((z+644)/12)*smooth((-536-z)/12);
+        const bank=smooth((t-2.02)/4.414)*smooth((30-t)/14)*(1-courts);
         const h=548+6.4*smooth((t-8)/6);
         heights[id]=Math.round(mix(heights[id],h,weight*bank));
       }

@@ -1943,7 +1943,8 @@ function buildXishan(B) {
       f.block(x,.27,.40,.54);
     }
     f.box(-5.862,.295,.203,4.836,.368,.224,stone);
-    lunchBoard(f.frame(1.78,.66,-.05,.0315),'光盘行动');
+    // Stand beside the second steel post, clear of the through path.
+    lunchBoard(f.frame(5.064,.728,-.05,.0315),'光盘行动');
   }
 
   function fifthHall() {

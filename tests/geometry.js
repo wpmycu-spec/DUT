@@ -102,8 +102,29 @@
       cats:catSpots.map(p=>inspectPoint(p.name,p.x,p.z+2.25,p.id)),
       spawns:Object.entries(rooms).map(([k,p])=>inspectPoint(roomNames[k]||k,p.x,p.z,k)),
       points:points.map(([x,z])=>inspectPoint('自选',x,z)),
-      paths:[],roads:[],bridgeCrossings:[],traffic:[],missing:[]
+      paths:[],roads:[],bridgeCrossings:[],traffic:[],missing:[],signIssues:[]
     };
+    // Sample the bottom edge of each outdoor sign quad as placed by drawSigns.
+    // Include inclined signs and long signs spanning several terrain triangles.
+    const upright=signs.filter(s=>s.x<3800&&!s.floor);
+    report.scene.outdoorSigns=upright.length;
+    for(const s of upright){
+      const c=Math.cos(s.a),sn=Math.sin(s.a),dz=-(s.slope||0)*s.h/2;
+      const n=Math.max(2,Math.ceil(s.w/.5));
+      let gap=Infinity;
+      for(let i=0;i<=n;i++){
+        const u=(i/n-.5)*s.w;
+        gap=Math.min(gap,s.y-s.h/2-terrain(s.x+c*u+sn*dz,s.z-sn*u+c*dz));
+      }
+      if(!(gap>0))report.signIssues.push({text:s.text,p:at(s.x,s.z),clearance:round(gap)});
+    }
+    // Names over doors and on the upper storeys must stay on the intended
+    // floor even when the building is still partly visible above the slope.
+    for(const [text,count,low,high] of [['知 行 楼',1,3,4.5],['C05',2,17,19],['大学生超市',3,3,6]]){
+      const heights=upright.filter(s=>s.text===text).map(s=>s.y-floorAt(s.x,s.z));
+      if(heights.filter(h=>h>=low&&h<=high).length!==count)
+        report.signIssues.push({text,heights:heights.map(round),count,low,high});
+    }
     if(typeof arrivalFilm!=='undefined'&&arrivalFilm.landing){
       const p=arrivalFilm.landing;
       report.spawns.push(inspectPoint('下车交接',p.x,p.z,'arrival'));

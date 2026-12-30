@@ -21,6 +21,57 @@ const frame=id=>{
 };
 assert.equal(api.lod,0);
 for(const id of [1,2,4,7,13,19,24,27])frame(id);
+// Probe the rendered triangles, not the OSM outline. Some walls have a
+// chamfer, inset cladding or a different bay pitch from the footprint.
+{
+  const T=ctx.THREE,faces=[],hit=new T.Vector3(),weights=new T.Vector3();
+  for(const {p,c,idx,indexCount,uv} of api.triBatches.values()){
+    for(let i=0;i<indexCount;i+=3){
+      const ids=idx.subarray(i,i+3),material=c[ids[0]*4+3];
+      if(![0,1,14,18,20,21,22,23].includes(material))continue;
+      const tri=new T.Triangle(...Array.from(ids,j=>new T.Vector3().fromArray(p,3*j)));
+      const normal=tri.getNormal(new T.Vector3());
+      if(Math.abs(normal.y)<.001)faces.push({tri,ids,normal,material,uv});
+    }
+  }
+  for(const color of ['#bf2330','#572631']){
+    const numbers=api.signs.filter(s=>s.fg===color);
+    assert.equal(numbers.length,65);
+    assert.equal(new Set(numbers.map(s=>s.text)).size,29);
+    for(const s of numbers){
+      const g=B.frame(s.x,s.z,s.a,s.y),ray=new T.Ray();
+      ray.direction.set(-g.s,0,-g.c);
+      const center=new T.Vector3(s.x,s.y,s.z),delta=new T.Vector3();
+      const walls=faces.filter(f=>Math.abs(f.normal.dot(ray.direction))>.99999&&
+        Math.abs(f.normal.dot(delta.subVectors(center,f.tri.a)))<.06);
+      for(const u of [-.46,0,.46])for(const v of [-.36,0,.36]){
+        ray.origin.set(...g.wp([s.w*u,s.h*v,0]));
+        let support=false;
+        for(const {tri,ids,uv,material} of walls){
+          if(!ray.intersectTriangle(tri.a,tri.b,tri.c,false,hit))continue;
+          const gap=hit.distanceTo(ray.origin);
+          if(gap>.055)continue;
+          assert(gap>.005,s.text+' 舍楼号与墙面重合');
+          if(material>=20){
+            tri.getBarycoord(hit,weights);
+            const coord=k=>weights.dot(new T.Vector3(...Array.from(ids,j=>uv[2*j+k])))%1;
+            const half=[.306,.334,.479,.265][material-20];
+            assert(Math.abs(coord(0)-.5)>half||Math.abs(coord(1)-.516)>.37,s.text+' 舍楼号压窗');
+          }
+          support=true;
+        }
+        assert(support,s.text+' 舍楼号越过墙角或离墙过远');
+      }
+    }
+  }
+  const gate=frame(28);
+  assert(api.signs.some(s=>s.text==='28'&&s.fg==='#bf2330'&&
+    Math.hypot(s.x-gate.x,s.z-gate.z)<.1&&s.y-gate.y>4.7),'28 舍门上方楼号缺失');
+  for(const {i,depth} of log.gates.filter(g=>g.i<=29&&g.i!==2)){
+    const f=frame(i),heights=[-2.1,0,2.1].map(x=>f.g(x,depth));
+    assert(Math.max(...heights)-Math.min(...heights)<.12,i+' 舍台阶两端地面高差过大');
+  }
+}
 // The paving at 1/4 is one slab with a common joint grid. Keep its grade
 // below the surface, including along the uphill side of the apron.
 const apron=B.frame(-546.46,-149.6,.104,B.g(-546.46,-149.6));

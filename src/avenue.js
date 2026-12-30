@@ -210,14 +210,14 @@ function* assembleAvenue(B){
       const a=i/count,b=(i+1)/count;
       const p=t0+(t1-t0)*a,q=t0+(t1-t0)*b;
       const x=u0+(u1-u0)*a,z=u0+(u1-u0)*b;
-      face([r.pt(p,x-w/2,y),r.pt(p,x+w/2,y),r.pt(q,z+w/2,y),r.pt(q,z-w/2,y)],col);
+      B.drape([r.pt(p,x-w/2,y),r.pt(p,x+w/2,y),r.pt(q,z+w/2,y),r.pt(q,z-w/2,y)],col,'flat');
     }
   }
   function stripe(r,t,u0,u1,length,col=mark,y=.032) {
     const n=Math.ceil(abs(u1-u0)/.92);
     for(let i=0;i<n;i++) {
       const a=u0+(u1-u0)*i/n,b=u0+(u1-u0)*(i+1)/n;
-      face([r.pt(t-length/2,a,y),r.pt(t-length/2,b,y),r.pt(t+length/2,b,y),r.pt(t+length/2,a,y)],col);
+      B.drape([r.pt(t-length/2,a,y),r.pt(t-length/2,b,y),r.pt(t+length/2,b,y),r.pt(t+length/2,a,y)],col,'flat');
     }
   }
   // Roadway, shoulder and crossing registration are separate to preserve intersection priority.
@@ -265,7 +265,7 @@ function* assembleAvenue(B){
     const h0=height(a),h1=height(b);
     const outer=r===lake&&d>0&&m.z>-113;
     const q=(t,k,h)=>r.pt(t,d*(width(r,t)+k),h);
-    const slab=(u,v,extra,c,mat='stone')=>face([q(a,u,h0+extra),q(a,v,h0+extra),
+    const slab=(u,v,extra,c,mat='stone')=>B.drape([q(a,u,h0+extra),q(a,v,h0+extra),
                                              q(b,v,h1+extra),q(b,u,h1+extra)],c,mat);
     const edge='#c0bcb0', light='#d6cabc';
     slab(0,.158,.008,edge);
@@ -274,7 +274,7 @@ function* assembleAvenue(B){
     if(r===lake){
       const v=sw-.1;
       const corners=[q(a,.158,h0),q(a,v,h0),q(b,v,h1),q(b,.158,h1)];
-      polygonFace(corners.map(p=>B.wp(p)),'#b59f8a','walkBrick',[[a,0],[a,v-.158],[b,v-.158],[b,0]]);
+      B.drape(corners,'#b59f8a','walkBrick',[[a,0],[a,v-.158],[b,v-.158],[b,0]]);
     }else slab(.158,sw-.10,0,stock,'lawn');
     slab(sw-.10,sw,.003,light);
     face([q(a,0,-.066),q(a,0,h0+.007),q(b,0,h1+.007),q(b,0,-.066)],'#958e88');
@@ -385,7 +385,7 @@ function* assembleAvenue(B){
         const u=lateral[j-1],v=lateral[j],m=r.at(mid,(u+v)*.5);
         const extra=m.z>-113&&v>1.87;
         if(!extra&&rise(m.x,m.z)<.002&&rise(...r.flat(b,u))<.002&&rise(...r.flat(a,v))<.002)continue;
-        face([r.pt(a,u,.005),r.pt(a,v,.005),r.pt(b,v,.005),r.pt(b,u,.005)],'#696b71','flat');
+        B.drape([r.pt(a,u,.005),r.pt(a,v,.005),r.pt(b,v,.005),r.pt(b,u,.005)],'#696b71','flat');
         B.step(m.x,m.z,distance(r.flat(a,(u+v)*.5),r.flat(b,(u+v)*.5))+.065,
                v-u+.034,m.y+.006,m.a);
       }
@@ -432,7 +432,7 @@ function* assembleAvenue(B){
     if(s<3.4||s>r.L-3.4||nearby(r,s,2.7)||byZebra(r,s,2.96))return;
     const y=.037, u=d*(width(r,s)-(r===lake?.35:1.2))*.497;
     const point=(x,z)=>r.pt(s+d*x,u+d*z,y);
-    const poly=points=>face(points.map(([x,z])=>point(x,z)),'#e7e8e1');
+    const poly=points=>B.drape(points.map(([x,z])=>point(x,z)),'#e7e8e1','flat');
     poly([[-1.78,-.128],[-1.78,.128],[.64,.128],[.64,-.128]]);
     poly([[.602,-.577],[.602,.577],[1.951,0]]);
     if(turn){
@@ -546,8 +546,11 @@ function* assembleAvenue(B){
 
 
   const poles=[],plants=[];
+  const labourCorner=lake.station(-236.74,-90.49);
   const slopeOK=(r,t,u,max=.37)=>abs(r.at(t+1,u).y-r.at(t-1,u).y)<max;
   function lamp(r,t,d,index) {
+    // Leave the arm facing 劳服楼 clear of its projecting corner.
+    if(r===lake&&d<0&&abs(t-labourCorner)<1)t-=1.86;
     const u=d*(width(r,t)+sideWidth(r,t,d)+(r===lake?.173:-.284));
     const loc=r.at(t,u);
     if(open(r,t,d,1.21)||nextToAnything(loc.x,loc.z,.61)||!slopeOK(r,t,u))return;
@@ -1608,6 +1611,7 @@ function* assembleAvenue(B){
 
   // West doors on Haihan and low hedges along the sunken laboratory.
   function magnoliaWalk(){
+    const screens=[];
     for(const t of [19.17,28.68,37.16,52.19,60.7,67.82,89.71,97.13,114.63,123.14,132.18,141.06,172.13,180.74]){
       const u=t<69?-7.593:-6.871;
       const p=lake.at(t,u);
@@ -1641,6 +1645,7 @@ function* assembleAvenue(B){
         // The compressor sits behind a ventilated screen. The narrow end
         // is the face seen on the walk south, with its own magnolia.
         const m=f.frame(-2.491,-1.03,0,f.g(-2.491,-1.03));
+        screens.push(t-2.491);
         m.box(0,.513,-.047,1.592,1.02,.532,'#4e5656',0,'metal');
         // Thin slats leave daylight between them at an oblique angle.
         // The two stretcher bars sit behind the open ends of the screen.
@@ -1662,7 +1667,8 @@ function* assembleAvenue(B){
                             [164.2,167,-10.42],[172.3,183.1,-9.44]]){
       for(let t=t0;t<t1;t+=.705){
         const f=lake.frame(t,u),h=.779+.033*sin(3*t);
-        if(!f.free(0,0,.216))continue;
+        // Keep the hedge clear of the two end panels and their sight lines.
+        if(screens.some(center=>abs(t-center)<2.48)||!f.free(0,0,.216))continue;
         f.leafBed(0,h*.416,0,.714,h*.833,.756,'#506839');
         f.hedgeCrown(0,h*.827,0,.496,.203,.461,'#58783d');
       }

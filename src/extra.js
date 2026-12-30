@@ -159,9 +159,9 @@ function* assembleExtra(B){
   }
   // Width measured along the facade. All treads adapt to the grade at
   // the outer edge; the actual walkable plane follows each riser.
-  function stairs(f,w,d,run,lit=false){
+  function stairs(f,w,d,run,lit=false,lip=0){
     const end=d+run;
-    const toe=Math.min(-.08,f.g(0,end));
+    const toe=Math.min(-.08,f.g(0,end)+lip);
     const n=Math.max(2,Math.ceil(-toe/.17)),pitch=run/n;
     for(let i=0;i<=n;i++){
       const z=i?d+pitch*(i-.5):d*.5,D=i?pitch:d;
@@ -1302,11 +1302,15 @@ function* assembleExtra(B){
   // an oblique footpath. Use real open undercrofts and raised connectors,
   // not invisible walls or painted tunnels.
   function culture(){
-    const [nw,ne,se,sw]=find(1381605740).p;
+    const info=find(1381605740),[nw,ne,se,sw]=info.p;
     function at(a,b,z){return [a[0]+(z-a[1])*(b[0]-a[0])/(b[1]-a[1]),z];}
     const L=z=>at(nw,sw,z),R=z=>at(ne,se,z);
-    const north=[nw,ne,R(-326),L(-324.7)],middle=[L(-307.2),R(-308.8),R(-259.25),L(-250.6)],
+    // The projected corners of the north wing in DL-GX-122-05 are at
+    // x=222.2..223.4, about 7 m behind the simplified map envelope. Use
+    // that frontage for the lower plaza without moving the two overpasses.
+    const north=[nw,[221.86,ne[1]],[224.22,-326],L(-324.7)],middle=[L(-307.2),R(-308.8),R(-259.25),L(-250.6)],
           south=[L(-235.4),R(-244.32),se,sw];
+    info.roofOutline=[...north.slice(0,3),middle[1],se,sw];
     const nd=floorAt(north,3,.88),md=floorAt(middle,3,.64),sd=floorAt(south,2,.71);
     const pearl='#e8e6df',shadow='#46545a',copper='#bc613f', waterGlass='#52747e';
     // Tianjin University's design photos show a white, folded stone
@@ -1634,7 +1638,7 @@ function* assembleExtra(B){
       f.box(-13.1,3.639,2.589,8.137,.654,.117,'#27495d',0,'metal');
       for(const side of S)for(const x of [1.79,4.59])
         f.rod([-13.1+x*side,3.433,2.313],[-13.1+x*side,4.207,.392],.025,silver,6);
-      f.sign(-13.1,3.661,2.687,7.89,.681,'学生文化中心',pearl,'#30526a',0,'kai');
+      f.sign(-13.1,3.72,2.661,7.89,.471,'学生文化中心',pearl,'#30526a',0,'kai');
       f.block(-6.781,.33,30.871,.646);
       yard(f,52.26,20.57);
     }
@@ -3261,7 +3265,13 @@ function* assembleExtra(B){
   // steps rise into a brick court level with the upper part of that wing.
   function zhixing(){
     const record=find(1381605717),p=record.p;
-    const f=side(p,6,21.897).f;
+    // Both entrances open onto the raised floor. Recompute its datum
+    // from the two approaches, then keep the split storeys in register.
+    const run=5.02,landing=20.88,depth=landing+run;
+    const front=side(p,6,0).f;
+    const floor=Math.max(floorAt(p,8,.30),front.g(0,depth)+1.08,
+      ...[-17.27,0,17.27].map(x=>front.g(x,landing)+.24));
+    const f=front.frame(0,0,0,floor);
     const q=[p[2][0]+.2093*(p[3][0]-p[2][0]),p[2][1]+.2093*(p[3][1]-p[2][1])];
     const low=[p[0],p[1],p[2],q,p[7],p[8],p[9]];
     const tall=[q,p[3],p[4],p[5],p[6],p[7]];
@@ -3299,7 +3309,7 @@ function* assembleExtra(B){
           a.box(0,j*4.047+.083,.089,w,.129,.215,russet,0,'brick');
       }
     },'#797978');
-    const lowTop=shell(low,17.087,2,4.81,true,(a,w,i,h,n)=>{
+    const lowTop=shell(low,f.y-4.81,2,4.81,true,(a,w,i,h,n)=>{
       if(i===4){
         face(a,0,h/2,.038,w,h,russet,'brick');
         for(let j=0;j<10;j++){
@@ -3324,8 +3334,7 @@ function* assembleExtra(B){
     f.clear(0,22.617,34.715,48.676);
     paving(f,-17.44,17.44,.02,32.247,'squaretile');
     paving(f,-7.581,7.581,31.814,51.34,'paving');
-    const run=5.02,landing=20.88,depth=landing+run;
-    stairs(f,16.386,landing,run);
+    stairs(f,16.386,landing,run,false,.103);
     for(const s of S){
       const x=s*12.742;
       plate(f,x,9.844,9.057,19.668,-3.318,3.318,'#c4bdb0');
@@ -3372,13 +3381,13 @@ function* assembleExtra(B){
       gallery.block(x,.743,1.14,.774);
     }
     // Retain the map's existing door and footway along the lower wing.
-    const sideDoor=side(p,8,floorAt(p,8,.183)).f;
+    const sideDoor=side(p,8,floor).f;
     glazedDoors(sideDoor,6.57);
     sideDoor.box(0,3.342,1.243,8.128,.203,2.81,grey);
     sideDoor.box(0,3.644,2.523,8.249,.608,.327,russet,0,'brick');
     sideDoor.sign(0,3.674,2.701,4.751,.49,'能源与动力学院','#f7efd8',null,0,'kai');
     sideDoor.box(0,3.198,1.938,3.34,.076,.224,warm,0,'lit');
-    stairs(sideDoor,7.743,1.542,.894,true);
+    stairs(sideDoor,7.743,1.542,.894,true,.083);
     yard(sideDoor,9.417,5.368);
     sideDoor.path([[0,4.38],[0,16.428]],5.619,'paving');
     researchEntry(record,sideDoor);

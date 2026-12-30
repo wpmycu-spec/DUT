@@ -128,7 +128,8 @@ PROBE = r"""
 
 def run():
     shading = (ROOT / 'src/shading.js').read_text()
-    shared = shading.split('const sharedGL=`')[1].split('`;')[0]
+    level = shading.split('const terrainLevelGL=`')[1].split('`;')[0]
+    shared = level + shading.split('const sharedGL=terrainLevelGL+`')[1].split('`;')[0]
     shelter = shading.split('const shelterGL=`')[1].split('`;')[0]
     glass = (ROOT / 'src/atlas.js').read_text().split('const glazingGL=`')[1].split('`;')[0]
     with sync_playwright() as pw:

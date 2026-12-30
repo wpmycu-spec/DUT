@@ -1688,7 +1688,8 @@ function* assembleMainCourt(B){
     const h = top(n), z = -d / 2;
     if(!lobby){
       a.block(0,z,w,d);
-      a.box(0,h/2-.301-capInset*.5,z,w,h+.518-capInset,d,wall);
+      // Continue the plinth below the falling ground at the two south ends.
+      a.box(0,h/2-.701-capInset*.5,z,w,h+1.318-capInset,d,wall);
     }else{
       // Keep the actual shell around the hall. A hidden solid through
       // the atrium would occlude the steps even with a gap in collision.
@@ -2427,7 +2428,7 @@ function* assembleMainCourt(B){
     for(const s of sides) col(a,s*2.95,2.17,base,.49,5.06);
     a.box(0,5.05,1.36,8.04,.4,3.14,cream);
     a.box(0,5.3,1.37,8.22,.14,3.28,pale);
-    a.sign(0,5.065,2.98,4.52,.492,label,'#754628',null,0,'kai');
+    a.sign(0,5.048,2.949,4.52,.439,label,'#754628',null,0,'kai');
     a.light(0,4.66,2.3,1.3);
     door(a,0,3.16);
   }
@@ -2875,7 +2876,10 @@ function* assembleMainCourt(B){
 
   // Court and gardens are keyed to the historic survey point. The road
   // passes just south of these beds and remains fully open to bicycles.
-  const garden=b.frame(-5.38,100.75,-.0431);
+  // The monument sits below the stair apron. Rigid planters use
+  // one sample per base. The long stone borders follow the grade at both ends.
+  const garden=b.frame(-5.38,100.75,-.0431,b.g(-5.38,100.75));
+  const onPaving=(x,z,yaw=0)=>garden.frame(x,z,yaw,garden.g(x,z));
   b.clear(-4,60.45,185.9,161.1);
   rect(b,-2,54.2,119,70.4,'paving');
   b.ground([[-94,89.1],[-48,86.2],[43.7,78.5],[82.65,81.72],[86.06,136.13],
@@ -2897,38 +2901,38 @@ function* assembleMainCourt(B){
   for (const t of sides) {
     const x=t*tubX;
     for(let j=0;j<8;j++) {
-      const z=tubZ(j);
+      const z=tubZ(j),tub=garden.frame(0,0,0,garden.g(x,z));
       const cl=j%2?['#cd3a41','#aa303b','#df5647']:['#ab427a','#ce628e','#a54475'];
-      garden.box(x,.363,z,1.045,.673,3.374,'#493b30',0,'wood');
+      tub.box(x,.363,z,1.045,.673,3.374,'#493b30',0,'wood');
       for(const side of sides){
-        const plank=garden.frame(x+side*.523,z,side*half);
+        const plank=tub.frame(x+side*.523,z,side*half);
         for(let k=0;k<4;k++){
           panel(plank,0,.119+.151*k,.004,3.361,.145,
             ['#815343','#775142','#89583e','#795040'][(j+k)%4],'wood',1);
         }
         // Keep the colours on the end grain when approaching the row.
-        const cap=garden.frame(x,z+side*1.687,side<0?PI:0);
+        const cap=tub.frame(x,z+side*1.687,side<0?PI:0);
         for(let k=0;k<4;k++)panel(cap,0,.119+.151*k,.005,1.034,.145,
           k%2?'#754933':'#80573b','wood',1);
       }
       for(const shift of [-1.44,0,1.44]){
-        steel(garden,x,.36,z+shift,1.106,.71,.084,'#505a59');
-        garden.box(x,.031,z+shift,.927,.068,.194,'#3c4143',0,'flat');
+        steel(tub,x,.36,z+shift,1.106,.71,.084,'#505a59');
+        tub.box(x,.031,z+shift,.927,.068,.194,'#3c4143',0,'flat');
         for(const side of sides){
-          const strip=garden.frame(x+side*.554,z+shift,side*half);
+          const strip=tub.frame(x+side*.554,z+shift,side*half);
           for(const y of [.114,.574])panel(strip,0,y,.003,.024,.024,'#c1b5a0','metal');
         }
       }
-      garden.box(x,.708,z,1.121,.083,3.433,'#9f7250',0,'wood');
-      garden.box(x,.763,z,.97,.042,3.326,'#483a34');
-      garden.block(x,z,1.096,3.409);
+      tub.box(x,.708,z,1.121,.083,3.433,'#9f7250',0,'wood');
+      tub.box(x,.763,z,.97,.042,3.326,'#483a34');
+      tub.block(x,z,1.096,3.409);
       for(let i=0;i<11;i++) {
         const p=z+(i-5)*.295;
-        courtClump(garden,x,.82,p,.526,.19,.338,'#4f6236');
+        courtClump(tub,x,.82,p,.526,.19,.338,'#4f6236');
         for(const sign of sides){
           const xx=x+sign*(.119+rand()*.205),y=.986+rand()*.058;
-          courtClump(garden,xx,y,p+rand()*.13,.215,.094+rand()*.058,.194,cl[Math.floor(rand()*3)],'summerBloom','bloom');
-          if(i%2===0)courtClump(garden,xx-sign*.114,y+.041,p-.067,.114,.088,.108,cl[2],'summerBloom','bloom');
+          courtClump(tub,xx,y,p+rand()*.13,.215,.094+rand()*.058,.194,cl[Math.floor(rand()*3)],'summerBloom','bloom');
+          if(i%2===0)courtClump(tub,xx-sign*.114,y+.041,p-.067,.114,.088,.108,cl[2],'summerBloom','bloom');
         }
       }
     }
@@ -2944,7 +2948,7 @@ function* assembleMainCourt(B){
       // against the wood on the square side, away from the parked cars.
       for(let i=0;i<8;i++){
         const x=s*tubX,z=tubZ(i);
-        bank(garden,x,z,1.038,3.314,.356,.775,true);
+        bank(garden,x,z,1.038,3.314,.356,.775+garden.g(x,z),true);
         bank(garden,x-s*.587,z,.622+.451*r(),3.63,.108+.179*r());
         for(let m=0;m<3;m++){
           bank(garden,x-s*(.862+.216*r()),z+(r()-.5)*3.46,.116+.237*r(),.304+.376*r(),.051+.073*r());
@@ -2972,7 +2976,12 @@ function* assembleMainCourt(B){
   function border(a, p, d, col, y=.035,closed=true) {
     for(let j=0;j<p.length-(closed?0:1);j++) {
       const [x1,z1]=p[j], [x2,z2]=p[(j+1)%p.length];
-      a.box((x1+x2)/2,y,(z1+z2)/2,Math.hypot(x2-x1,z2-z1)+.044,.135,d,col,Math.atan2(z1-z2,x2-x1));
+      const n=Math.ceil(hypot(x2-x1,z2-z1)/2.4);
+      const at=t=>{
+        const x=mix(x1,x2,t),z=mix(z1,z2,t);
+        return [x,y+a.g(x,z),z];
+      };
+      for(let k=0;k<n;k++)a.beam(at(k/n),at((k+1)/n),d,.135,col,'stone');
     }
   }
   // Use one height sample per original nursery plant. Map those samples
@@ -3027,9 +3036,19 @@ function* assembleMainCourt(B){
     try{
       for(let j=0;j<count;j++){
         const k=(j+1)%count,[x,z]=p[j],[u,v]=p[k],l=edges[j][2];
-        const cut=(t,d,y)=>[x+(u-x)*t+d*mix(corner[j][0],corner[k][0],t),y,
-          z+(v-z)*t+d*mix(corner[j][1],corner[k][1],t)];
-        const strip=(d,y,e,q,c,m)=>face([cut(0,d,y),cut(0,e,q),cut(1,e,q),cut(1,d,y)],c,m);
+        const cut=(t,d,y)=>{
+          const a=x+(u-x)*t+d*mix(corner[j][0],corner[k][0],t);
+          const b=z+(v-z)*t+d*mix(corner[j][1],corner[k][1],t);
+          return [a,y+garden.g(a,b),b];
+        };
+        // Follow the fall of the forecourt between the two mitred ends.
+        const parts=Math.ceil(l/2.4);
+        function strip(d,y,e,q,c,m){
+          for(let i=0;i<parts;i++){
+            const a=i/parts,b=(i+1)/parts;
+            face([cut(a,d,y),cut(a,e,q),cut(b,e,q),cut(b,d,y)],c,m);
+          }
+        }
         // The two sides facing the sculpture have individual round shrubs.
         // The low stone sill alone continues past their bases.
         const open=!roses&&(j===count-3||j===count-2);
@@ -3062,10 +3081,11 @@ function* assembleMainCourt(B){
           const a=cut(joint(i)+.007/l,rim-.042,0),b=cut(joint(i+1)-.007/l,rim-.042,0);
           const mx=(a[0]+b[0])*.5,mz=(a[2]+b[2])*.5,w=hypot(b[0]-a[0],b[2]-a[2]);
           const c=pickStone[floor(sample()*5)],top=foot+.009-.011*sample(),depth=.017+.038*sample();
-          if(typeof shapeBank==='undefined')garden.box(mx,top*.5,mz,w,top,depth,c,yaw);
+          const base=garden.g(mx,mz);
+          if(typeof shapeBank==='undefined')garden.box(mx,base+top*.5,mz,w,top,depth,c,yaw);
           else{
             const [u,v]=garden.pt(mx,mz);
-            instance(graniteFace,u,garden.y+.011,v,w,top-.011,depth,c,garden.a+yaw,'stone',2);
+            instance(graniteFace,u,garden.y+base+.011,v,w,top-.011,depth,c,garden.a+yaw,'stone',2);
           }
         }
         if(!open){
@@ -3107,7 +3127,8 @@ function* assembleMainCourt(B){
     for(const [i,[u,v]] of [[4.02,-22.78],[3.87,-24.23],[5.31,-24.759],[11.52,-24.165],
        [12.86,-23.786],[12.23,-22.382],[15.07,-23.305],[16.985,-21.377]].entries()){
       const y=seeds[4*i]*.287+.652,r=.589+seeds[4*i+1]*.37;
-      courtClump(garden,s*(u+.166*seeds[4*i+2]),y*.726,v,r,y*.867,r*.956,
+      const x=s*(u+.166*seeds[4*i+2]);
+      courtClump(garden,x,y*.726+garden.g(x,v),v,r,y*.867,r*.956,
         i===6?'#62703c':i%3?'#426a35':'#527035','evergreen',i%3?'boxwood':'juniper');
     }
   }
@@ -3156,7 +3177,7 @@ function* assembleMainCourt(B){
       bed([...lip,[u+1.146,turn],[u+1.146,outer],[i?69.755:67.348,outer]],false);
       // Match the adjoining lawn widths. The last stone slopes to grade.
       const [x,z]=garden.pt(...lip[0]),n=i?18:16,step=(i?18.719:17.1)/n;
-      const at=(t,y=.058)=>[x+t*step,y,z];
+      const at=(t,y=.058)=>[x+t*step,y+b.g(x+t*step,z),z];
       for(let j=0;j<n;j++)b.beam(at(j+.007),at(j+.993,j===n-1?-.079:.058),.169,.135,
         j%3?'#b4aea1':'#afaba4','stone');
     }else bed([[u+1.146,outer],[66.66,outer],[68.88,outer-2.22*h],
@@ -3168,7 +3189,8 @@ function* assembleMainCourt(B){
       if(j===2||j===3)continue;
       for(let a=0;a<3;a++){
         const dx=1.173*(a-1),w=.621+.645*seeds[13+j*3+a],y=.556+.417*seeds[44+j*3+a];
-        courtClump(garden,x+dx,y*.659,v+h*(1.136+.885*seeds[j*3+a]),w,y*.79,w*.916,
+        const pz=v+h*(1.136+.885*seeds[j*3+a]);
+        courtClump(garden,x+dx,garden.g(x+dx,pz)+y*.659,pz,w,y*.79,w*.916,
           a===2?'#446233':'#405c35','leaf','juniper');
       }
     }
@@ -3177,9 +3199,10 @@ function* assembleMainCourt(B){
       forcedLOD=2;
       for(let j=0;j<16;j++){
         const x=s*(35.4+seeds[j]*(u-44.16)),z=near+h*(.141+.669*seeds[j+16]);
+        const ground=garden.g(x,z);
         for(let t=0;t<6;t++){
           const dx=.134*sin(t+j),dz=.131*cos(t+j),y=.061+.068*seeds[2*j+t];
-          garden.face([[x+dz*.083,-.007,z-dx*.083],[x-dz*.083,-.007,z+dx*.083],[x+dx,y,z+dz]],
+          garden.face([[x+dz*.083,ground-.007,z-dx*.083],[x-dz*.083,ground-.007,z+dx*.083],[x+dx,ground+y,z+dz]],
             t%2?'#788743':'#8e9844','leaf');
         }
       }
@@ -3189,7 +3212,7 @@ function* assembleMainCourt(B){
     garden.bench(s*benchX,turn-h*.836,i?PI:0);
   }
   function eastClearing(){
-    const f=garden.frame(59.218,8.901),p=[];
+    const f=onPaving(59.218,8.901),p=[];
     // Leave a direct way across to the monument, and a bypass on either
     // side of the small planted centre for the two north-south paths.
     for(let i=0;i<12;i++){
@@ -3220,23 +3243,24 @@ function* assembleMainCourt(B){
       b.ground([...p,[-93.701,103],[-101.8,102.38]],'path');
       for(let j=1;j<p.length;j++){
         const [x,z]=p[j-1],[u,v]=p[j],l=hypot(u-x,v-z),n=Math.ceil(l/.928);
-        const at=t=>[mix(x,u,t),.049,mix(z,v,t)];
+        const at=t=>[mix(x,u,t),.049+b.g(mix(x,u,t),mix(z,v,t)),mix(z,v,t)];
         for(let i=0;i<n;i++)b.beam(at(i/n+.006/l),at((i+1)/n-.006/l),.153,.147,
           (i+j)%3?'#b3aea5':'#ada9a4','stone');
       }
-      b.beam([-93.884,.049,103+s*3.882],[-93.86,-.085,103+s*5.06],.153,.147,'#ada9a4','stone');
+      const end=(x,y,z)=>[x,y+b.g(x,z),z];
+      b.beam(end(-93.884,.049,103+s*3.882),end(-93.86,-.085,103+s*5.06),.153,.147,'#ada9a4','stone');
     }
   }
   function flowerRows(test,x0,x1,z0,z1) {
     for(let x=x0;x<x1;x+=.771)for(let z=z0;z<z1;z+=.786) {
       const px=x+rand()*.49-.245,pz=z+rand()*.49-.245;
       if(!test(px,pz))continue;
-      const h=.439+rand()*.313;
-      courtClump(garden,px,h*.391,pz,.529,h*.546,.564,rand()>.521?'#476438':'#586e2e');
+      const h=.439+rand()*.313,base=garden.g(px,pz);
+      courtClump(garden,px,base+h*.391,pz,.529,h*.546,.564,rand()>.521?'#476438':'#586e2e');
       if(rand()>.32) {
         const co=rand()>.66?'#d83139':rand()>.31?'#bf162f':'#ed4852';
-        courtClump(garden,px,h,pz,.113,.097,.116,co,'summerBloom','bloom');
-        if(rand()>.521)courtClump(garden,px+.157,h-.028,pz+.088,.096,.071,.103,co,'summerBloom','bloom');
+        courtClump(garden,px,base+h,pz,.113,.097,.116,co,'summerBloom','bloom');
+        if(rand()>.521)courtClump(garden,px+.157,base+h-.028,pz+.088,.096,.071,.103,co,'summerBloom','bloom');
       }
     }
   }
@@ -3278,7 +3302,7 @@ function* assembleMainCourt(B){
       const flower=['#a82a37','#c13448','#d82c38','#db4741'];
       function sprig(x,z){
         const height=.799+.301*r(),yaw=r()*TAU;
-        const bush=garden.frame(x,z,yaw),dx=(r()-.41)*.164,dz=r()*.171;
+        const bush=onPaving(x,z,yaw),dx=(r()-.41)*.164,dz=r()*.171;
         const pt=(t,u=0,v=0)=>[t*dx+u,.169+t*(height-.169),t*dz+v];
         for(const d of [.007,-.006]){
           const v=d>0?.005:.007;
@@ -3325,7 +3349,7 @@ function* assembleMainCourt(B){
   // by eye, not tied to the survey of the permanent street furniture.
   const lane=[-4.66,-2.318,.106,2.431,10.421,12.819,15.229,17.738];
   lane.forEach((z,i)=>{
-    const x=-27.617+.126*sin(i*4.62),q=garden.frame(x,z,.113*sin(i*1.107),garden.g(x,z));
+    const x=-27.617+.126*sin(i*4.62),q=onPaving(x,z,.113*sin(i*1.107));
     const rubber='#242b33';
     q.block(0,0,.307,.307,0,.711);
     q.box(0,.031,0,.389,.069,.379,rubber,0,'flat');
@@ -3344,7 +3368,7 @@ function* assembleMainCourt(B){
   stoneBall(0,-25.762,.224);
   for(const s of sides){
     for(const z of [12.57,17.421])stoneBall(s*19.78,z,.196);
-    const cone=garden.frame(s*(s<0?26.81:32.143),s<0?34.723:35.376,s*.16);
+    const cone=onPaving(s*(s<0?26.81:32.143),s<0?34.723:35.376,s*.16);
     cone.box(0,.044,0,.398,.085,.403,'#333739',0,'flat');
     cone.cyl(0,.106,0,.157,.179,.059,'#353c41',10,'flat');
     cone.cyl(0,.646,0,.047,.049,.04,'#38404b',9,'flat');
@@ -3359,7 +3383,7 @@ function* assembleMainCourt(B){
   // The university planting report shows a pale, scalloped bowl with
   // pink and red flowers and a taller group of violet spikes in the middle.
   function planter(a,x,z,r){
-    const q=a.frame(x,z),pale='#d8cfb9';
+    const q=a.frame(x,z,0,a.g(x,z)),pale='#d8cfb9';
     q.cyl(0,.083,0,.642*r,.735*r,.181,'#b3a893',12);
     q.cyl(0,.351,0,.527*r,.464*r,.429,'#bfb39d',12);
     q.cyl(0,.651,0,.982*r,.487*r,.376,pale,16);
@@ -3384,7 +3408,7 @@ function* assembleMainCourt(B){
   // Looking north from the podium, two low pink granite rims return
   // around the inner shrubs. Keep the gap behind the stairs walkable.
   function flagBed(s){
-    const w=7.882,d=1.047,q=garden.frame(s*(2.173+w/2),-9.358);
+    const w=7.882,d=1.047,q=onPaving(s*(2.173+w/2),-9.358);
     const r=randomSeed(16482+s),old=forcedLOD;
     q.block(0,0,w,d);
     q.box(0,.17,0,w-.042,.388,d-.042,'#ac8e7e',0,'granite');
@@ -3431,7 +3455,7 @@ function* assembleMainCourt(B){
   }
   const poleZ=-12.364;
   function flagPole(x){
-    const a=garden.frame(x,poleZ),white='#d8dedc',steel='#687477',rope='#dddac8';
+    const a=onPaving(x,poleZ),white='#d8dedc',steel='#687477',rope='#dddac8';
     a.cyl(0,.156,0,.19,.23,.307,'#a6a392',10);
     a.continuous(()=>a.cyl(0,3.751,0,.035,.07,7.32,white,10,'metal'));
     a.block(0,0,.286,.288);
@@ -3523,16 +3547,18 @@ function* assembleMainCourt(B){
     // Broken clusters behind the poles leave the lawn visible from the north.
     for(let j=0;j<9;j++){
       const z=-8.518+j*2.051,crease=sin(j*4.793+s),h=.694+.064*sin(j*3.357);
-      courtClump(garden,s*(15.859+crease*.068),h-.047,z,.868,h,.979,
+      const sx=s*(15.859+crease*.068);
+      courtClump(garden,sx,garden.g(sx,z)+h-.047,z,.868,h,.979,
         j%3?'#5b802c':'#6e8e37','evergreen','boxwood');
       const u=rand(),x=s*(3.785+j*1.59+.072*crease),d=-11.131-.224*crease;
-      garden.box(x,.171,d,.104,.36,.103,'#64523c',u,'bark');
-      courtClump(garden,x,.619+.131*u,d,.763+.089*u,.617+.141*u,.811+.087*crease,
+      const base=garden.g(x,d);
+      garden.box(x,base+.171,d,.104,.36,.103,'#64523c',u,'bark');
+      courtClump(garden,x,base+.619+.131*u,d,.763+.089*u,.617+.141*u,.811+.087*crease,
         j%4?'#527331':'#608038','evergreen','boxwood');
     }
     for(let j=0;j<5;j++){
       const x=s*(4.36+j*3.039),z=-15.776+rand(),h=1.985+rand()*.647;
-      const root=garden.frame(x,z,j*2.436);
+      const root=onPaving(x,z,j*2.436);
       root.cyl(0,.581,0,.046,.087,1.161,'#5d4b37',7,'bark');
       for(let k=0;k<4;k++){
         const t=2.4*k+j,u=sin(t),v=cos(t);
@@ -3549,6 +3575,7 @@ function* assembleMainCourt(B){
   // as the travelling wave and the weight of the unsupported end vary.
   function receptionPennants(){
     const n=11,m=4,step=1.897/n,xs=sides.flatMap(s=>Array.from({length:5},(_,i)=>s*(3.351+i*3.908)));
+    const bases=xs.map(x=>garden.g(x,poleZ));
     const count=(n+1)*(m+1)*xs.length,positions=new T.BufferAttribute(new Float32Array(count*3),3);
     const fabric=new T.BufferGeometry(),index=[],colors=[];
     const shade=new T.Color();
@@ -3575,7 +3602,7 @@ function* assembleMainCourt(B){
         const phase=xs[k]*.371+sin(xs[k]*1.39)*.548,wind=sin(t*1.53+phase*.274);
         for(let j=0;j<=m;j++){
           const v=j/m;
-          let x=xs[k]+.049,y=7.104-v*1.271,z=poleZ;
+          let x=xs[k]+.049,y=bases[k]+7.104-v*1.271,z=poleZ;
           positions.setXYZ(cursor++,x,y,z);
           for(let i=1;i<=n;i++){
             const u=i/n,angle=5.657*u-4.817*t+phase-v*.363;
@@ -3887,14 +3914,14 @@ function* assembleMainCourt(B){
       for(let j=0;j<parts;j++){
         if(r()<.29)continue;
         const t=(j+.261+.478*r())/parts;
-        const [x,,z]=cut(t,rim+.016+.036*r(),0),[u,,v]=cut(t+.01,rim+.02,0);
+        const [x,y,z]=cut(t,rim+.016+.036*r(),0),[u,,v]=cut(t+.01,rim+.02,0);
         const angle=atan2(u-x,v-z);
-        ridge(garden,x,0,z,.176+.236*r(),l/parts*(.511+.819*r()),.047+.084*r(),angle);
-        if(r()>.68)ridge(garden,x+side*.109*cos(angle),0,z-side*.109*sin(angle),
+        ridge(garden,x,y,z,.176+.236*r(),l/parts*(.511+.819*r()),.047+.084*r(),angle);
+        if(r()>.68)ridge(garden,x+side*.109*cos(angle),y,z-side*.109*sin(angle),
           .143+.169*r(),.349+.487*r(),.027+.052*r(),angle+.189);
         if(tips()<.44){
           const d=side*(.168+.121*tips());
-          ridge(garden,x+d*cos(angle),0,z-d*sin(angle),.094+.098*tips(),
+          ridge(garden,x+d*cos(angle),y,z-d*sin(angle),.094+.098*tips(),
             .112+.164*tips(),.032+.031*tips(),angle-.566+1.135*tips());
         }
       }
@@ -3907,7 +3934,7 @@ function* assembleMainCourt(B){
   // Blue enamel crowns with white glass globes, visible on the approach
   // to the main hall. These four standards are much taller than path lights.
   function crownLamp(a,x,z,h) {
-    const q=a.frame(x,z);
+    const q=a.frame(x,z,0,a.g(x,z));
     const navy='#17406d',blue='#2b6897',ivory='#e1e4da';
     // Keep the mast, arms, cups and globes together. Only the small
     // collars and base screws may disappear on the walk across the square.
@@ -3946,21 +3973,27 @@ function* assembleMainCourt(B){
   // BC02 south, short white rail sections run along the tree screen.
   // Black feet stand clear of the side lanes, benches and branch paths.
   function lowRail(s,z0,z1){
-    const q=garden.frame(s*31.15,(z0+z1)*.5,half),l=z1-z0,cream='#d5dddb';
+    const q=onPaving(s*31.15,(z0+z1)*.5,half),l=z1-z0,cream='#d5dddb';
     const posts=[-l*.5,0,l*.5];
     q.continuous(()=>{
       for(const x of posts){
-        steel(q,x,.052,0,.339,.109,.372,'#394043');
-        q.box(x,.325,0,.082,.536,.082,cream);
+        const y=q.g(x,0);
+        steel(q,x,y+.052,0,.339,.109,.372,'#394043');
+        q.box(x,y+.325,0,.082,.536,.082,cream);
       }
-      for(const y of [.159,.561])q.box(0,y,0,l,.043,.058,cream);
+      for(const y of [.159,.561])for(const x of [posts[0],posts[2]])
+        q.beam([0,y,0],[x,y+q.g(x,0),0],.058,.043,cream,'stone');
     });
     for(const x of posts){
-      steel(q,x,.548,0,.094,.063,.094,'#41769b');
-      q.box(x,.613,0,.123,.081,.121,cream);
+      const y=q.g(x,0);
+      steel(q,x,y+.548,0,.094,.063,.094,'#41769b');
+      q.box(x,y+.613,0,.123,.081,.121,cream);
     }
     const halfCount=round(l/.591);
-    for(let i=1-halfCount;i<halfCount;i++)if(i)q.box(i*.5*l/halfCount,.367,0,.031,.389,.032,cream);
+    for(let i=1-halfCount;i<halfCount;i++)if(i){
+      const x=i*.5*l/halfCount;
+      q.box(x,q.g(x,0)+.367,0,.031,.389,.032,cream);
+    }
     q.block(0,0,l+.146,.172,0,.654-q.g(0,0));
   }
   // Low sprays at the foot of the existing conifers along the two side
@@ -3972,7 +4005,7 @@ function* assembleMainCourt(B){
       for(const [a,b] of [[-15.82,1.59],[13.348,32.607]])for(let j=0;j<8;j++){
         const z=a+(b-a)*j/7;
         if(min(abs(z+5.62),abs(z-21.52))<1.72)continue;
-        const f=garden.frame(s*(32.737+.199*sin(j)),z);
+        const f=onPaving(s*(32.737+.199*sin(j)),z);
         for(let k=0;k<6;k++){
           const t=k*2.4+j,h=.752+r()*.877;
           const q=f.frame(.433*sin(t),.433*cos(t),t);
@@ -4004,7 +4037,10 @@ function* assembleMainCourt(B){
       for(let j=0;j<bed.length;j++) {
         const [x,z]=bed[j],[u,v]=bed[(j+1)%bed.length];
         const length=Math.hypot(u-x,v-z),count=Math.ceil(length/1.198);
-        const at=(t,d,y)=>[x+(u-x)*t+(v-z)*d/length,y,z+(v-z)*t-(u-x)*d/length];
+        const at=(t,d,y)=>{
+          const a=x+(u-x)*t+(v-z)*d/length,b=z+(v-z)*t-(u-x)*d/length;
+          return [a,y+gl.g(a,b),b];
+        };
         for(let k=0;k<count;k++){
           const t=k/count+.008/length,q=(k+1)/count-.008/length;
           const col=['#c2bcb5','#bbb8af','#cac5bc'][(j+k)%3];
@@ -4026,12 +4062,13 @@ function* assembleMainCourt(B){
       }
       if(k===1||k===4)for(let j=0;j<3;j++){
         const u=-s*(4.856+r()*1.323),d=.701+r()*.451;
-        courtClump(gl,u,.587,z-.91+1.23*j,d,d*.763,d*.903,j%2?'#476933':'#375737','evergreen','boxwood');
+        courtClump(gl,u,.587+gl.g(u,z),z-.91+1.23*j,d,d*.763,d*.903,j%2?'#476933':'#375737','evergreen','boxwood');
       }
       // Keep the openings between the two rows of trunks and the empty
       // middle of the lawn. Short woody sprays taper toward the lamps.
       if(k===0||k===2||k===4){
-        const f=gl.frame(x-.687*s,z+(k===4?-1:1)*1.853);
+        const u=x-.687*s,v=z+(k===4?-1:1)*1.853;
+        const f=gl.frame(u,v,0,gl.g(u,v));
         for(let j=0;j<6;j++){
           const b=f.frame(0,0,j*2.4+r()*.6),h=.487+r()*.617;
           const run=.496+r()*.583;

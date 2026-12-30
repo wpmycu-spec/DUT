@@ -555,7 +555,7 @@ function makeGroundMaterial(winter){
  // The reflected ray can pass under a crown or over a lower street.
  vec2 roadHorizon(vec3 p){
   vec4 item=textureLod(uOcc,mapUV(p.xz),0.);
-  float h=p.y-(item.a*255.-64.)/3.;
+  float h=p.y-gradeOf(item);
   vec2 top=item.rg*vec2(94.44,36.43);
   vec2 mask=smoothstep(vec2(1.78,1.36),vec2(5.1,10.23),top)*
             smoothstep(vec2(-1.52),vec2(2.43),top-h);
@@ -637,6 +637,7 @@ function makeGroundMaterial(winter){
  void main(){
   if(uReflection>.5&&vP.y<uClip)discard;
   vec2 g=vP.xz;vec2 coord=mapUV(g);float d=length(vP-cameraPosition);
+  ${typeof channelClipGL==='function'?channelClipGL():''}
   // Cut just the open approaches. The continuous ground over the
   // tunnel keeps the original terrain, plaza paving, AO and planting.
   if(g.x< -580.&&g.x> -815.&&g.y< -17.&&g.y> -670.){

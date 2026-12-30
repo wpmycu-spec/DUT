@@ -94,7 +94,51 @@ function terrain(x,z){
  const a=heights[i],b=heights[i+1],c=heights[i+dem.nx],d=heights[i+dem.nx+1];
  return (fx+fz<1?a+(b-a)*fx+(c-a)*fz:d+(c-d)*(1-fx)+(b-d)*(1-fz))*.01;
 }
-// Preserve the very last row and column where the four-metre survey
+// Level a stair foot or a parking pad, then blend the surrounding grid
+// back into the slope before building terrain, paving and colliders.
+function levelStrip(x,z,yaw,halfWidth,halfDepth=0){
+ const {step,nx,x0,z0}=dem,c=cos(yaw),s=sin(yaw),h=round(terrain(x,z)*100);
+ const radius=hypot(halfWidth,halfDepth)+step*1.4;
+ for(let j=max(0,Math.ceil((z-radius-z0)/step));j<dem.nz&&z0+j*step<z+radius;j++){
+  for(let i=max(0,Math.ceil((x-radius-x0)/step));i<nx&&x0+i*step<x+radius;i++){
+   const dx=x0+i*step-x,dz=z0+j*step-z,id=j*nx+i;
+   const distance=hypot(max(0,abs(dx*c-dz*s)-halfWidth),max(0,abs(dx*s+dz*c)-halfDepth));
+   heights[id]=round(mix(heights[id],h,smooth((1.4-distance/step)/.65)));
+  }
+ }
+}
+// Split a convex decal at the same X, Z and diagonal seams as terrain().
+// Interpolate its texture coordinates at each cut, then sample the new
+// vertices. Raised decks and sloped ramps keep their designed elevations.
+function drapeFace(points,color,material,uv){
+ const {x0,z0,step}=dem;
+ const lift=([x,y,z])=>y-terrain(x,z),offset=lift(points[0]);
+ if(points.some(p=>abs(lift(p)-offset)>.001))return polygonFace(points,color,material,uv);
+ const axes=[p=>p[0]-x0,p=>p[2]-z0,p=>p[0]+p[2]-x0-z0];
+ function cut(poly,axis){
+  for(;axis<3;axis++){
+   const coord=axes[axis],values=poly.map(coord);
+   const seam=(floor((min(...values)+.00001)/step)+1)*step;
+   if(max(...values)<=seam+.00001)continue;
+   const left=[],right=[];
+   for(let i=0,j=poly.length-1;i<poly.length;j=i++){
+    const a=poly[j],b=poly[i],s=values[j]-seam,t=values[i]-seam;
+    if(s*t<0&&abs(s)>.00001&&abs(t)>.00001){
+     const p=a.map((v,k)=>mix(v,b[k],s/(s-t)));
+     left.push(p);right.push(p);
+    }
+    if(t<=.00001)left.push(b);
+    if(t>=-.00001)right.push(b);
+   }
+   cut(left,axis+1);cut(right,axis);
+   return;
+  }
+  polygonFace(poly.map(([x,,z])=>[x,terrain(x,z)+offset,z]),color,material,
+              uv?poly.map(p=>[p[3],p[4]]):null);
+ }
+ cut(uv?points.map((p,i)=>p.concat(uv[i])):points,0);
+}
+// Preserve the very last row and column where the four-metre mesh
 // meets the coarser 60 m elevation grid. Never let the outdoor grid
 // affect interiors, which share a separate coordinate range.
 function outerHeight(x,z){
@@ -108,7 +152,7 @@ function outerHeight(x,z){
  const u=clamp(x/60+80,0,160),v=clamp(z/60+80,0,160);
  const ix=min(floor(u),159),iz=min(floor(v),159),k=ix+iz*161;
  const far=mix(mix(remotes[k],remotes[k+1],u-ix),mix(remotes[k+161],remotes[k+162],u-ix),v-iz);
- return mix(here,far*.85,t)
+ return mix(here,far,t)
 }
 function dist2(x,z,a,b){return (x-a)**2+(z-b)**2}
 function segD2(x,z,a,b){let ux=b[0]-a[0],uz=b[1]-a[1],u=sat(((x-a[0])*ux+(z-a[1])*uz)/(ux*ux+uz*uz||1));return dist2(x,z,a[0]+ux*u,a[1]+uz*u)}
@@ -509,6 +553,7 @@ class Builder{
  }
  rod(a,b,r,c,s=8,m='metal'){this.beam(a,b,r,r,c,m,s)}
  face(p,c,m='stone',batch=null){polygonFace(p.map(t=>this.wp(t)),c,m,null,null,batch)}
+ drape(p,c,m='stone',uv=null){drapeFace(p.map(t=>this.wp(t)),c,m,uv)}
  // A curved blade or chipped stone can bend across its diagonal. The
  // triangles share positions, but their light-facing normals differ.
  facets(p,c,m='stone',batch=null){
@@ -521,6 +566,13 @@ class Builder{
  }
  sign(x,y,z,w,h,text,fg='#ffffff',bg=null,yaw=0,style='sans'){
   let [u,v]=this.pt(x,z);signs.push({x:u,y:y+this.y,z:v,w,h,text:String(text),fg,bg,a:yaw+this.a,style})
+ }
+ // Pin the inner edge of the address plate to the projecting right jamb.
+ // The facade behind it can be recessed, glazed or interrupted by a pier.
+ doorPlate(inner,y,front,w,h,text,fg,bg){
+  const x=inner+.04+w/2;
+  this.box(x,y,front+.022,w+.048,h+.048,.062,'#bfc4bf',0,'metal');
+  this.sign(x,y,front+.064,w,h,text,fg,bg);
  }
  block(x,z,w,d,a=0,hurdle=0){this.barrier(rectAt(x,z,w,d,a),hurdle)}
  barrier(p,hurdle=0){

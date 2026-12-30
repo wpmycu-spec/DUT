@@ -15,7 +15,7 @@ function eastBoliuSeven(B,info){
  B.barrier(info.p);
  const red='#80453e',paint='#e1dac8',pitch=3.24;
  // High stairwell above the east wing. The short wing stops at floor five.
- const a=B.frame(703.96,-374.83,.0055,8.03);
+ const a=B.frame(703.96,-374.83,.0055,B.g(703.96,-374.83)-.77);
  function wing(f,w,d,n,tall){
   const h=pitch*n;
   f.box(0,-1.32,0,w,2.68,d,'#938779');

@@ -92,7 +92,7 @@ function* assembleTraining(B){
  function workshops(r){
   const outer=r.rings.find(k=>k.role==='outer').p,inner=r.rings.find(k=>k.role==='inner').p;
   const [x,z]=outer[6],[ex,ez]=outer[5],a=-atan2(ez-z,ex-x),W=hypot(ex-x,ez-z);
-  const f=B.frame(x,z,a,.33);
+  const f=B.frame(x,z,a,B.g(x,z)+.07);
   const local=([u,v])=>[(u-x)*cos(a)-(v-z)*sin(a),(u-x)*sin(a)+(v-z)*cos(a)];
   const [sw,nw,ne,se]=inner.slice(0,4).map(local);
   const p=outer.slice(0,8).map(local),split=[0,nw[1]],end=[W,ne[1]];
@@ -374,7 +374,7 @@ function* assembleTraining(B){
  // The West campus has a tilted north/east street grid. Keep its long
  // northbound road open under the glazed bridge between the two wings.
  function medicine(){
-  const q=B.frame(-925,-470,1.345),f=q.frame(266,-173,-half,33.02);
+  const q=B.frame(-925,-470,1.345),f=q.frame(266,-173,-half,q.g(266,-173)+.73);
   const brick='#ad5039',clay='#963f2d',warm='#cfb799',buff='#e2cbae',tread='#b2a99f';
   const ash='#797978',metal='#565f63',dark='#393d40',glass='#244655';
   const bar=(g,x,y,z,w,h,d,c=metal)=>g.box(x,y,z,w,h,d,c,0,'metal');
@@ -452,10 +452,14 @@ function* assembleTraining(B){
   // The white signs on the two faces of the southwest corner are legible
   // from the main pedestrian crossing, before reaching the colonnade.
   for(const b of [face,f.frame(-37.8,9.046,-half)]){
-   b.sign(0,31.754,.317,10.417,2.433,'医 学 部','#eeeae1');
-   b.rod([-6.31,31.723,.115],[-6.31,31.723,.304],1.163,'#f1ebe4',18);
-   b.rod([-6.31,31.723,.198],[-6.31,31.723,.321],1.036,'#958d80',18);
-   b.sign(-6.31,31.7,.338,1.594,.679,'DUT','#fff9ef');
+   // Span whole bays on both faces. The south casements project 43 cm.
+   const depth=b===face?.473:.104;
+   b.box(b===face?-1.073:-1.414,31.297,(depth-.02)/2,b===face?12.88:15.42,3.84,depth+.02,brick,0,'brick');
+   const panel=b.frame(0,depth,0,-.4);
+   panel.sign(0,31.754,.032,10.417,2.433,'医 学 部','#eeeae1');
+   panel.rod([-6.31,31.723,-.02],[-6.31,31.723,.064],1.163,'#f1ebe4',18);
+   panel.rod([-6.31,31.723,.047],[-6.31,31.723,.081],1.036,'#958d80',18);
+   panel.sign(-6.31,31.7,.098,1.594,.679,'DUT','#fff9ef');
   }
   const entry=f.frame(-4,-12.826);
   entry.box(0,3.925,.669,11.29,.344,1.79,buff);
@@ -776,7 +780,7 @@ function* assembleTraining(B){
   }
   // Between the foundry (south) and lifting laboratory (north). The two
   // stair landings step in at the corners facing Wuyi Road.
-  const east=B.frame(507.16,-17.69,.012,1.31);
+  const east=B.frame(507.16,-17.69,.012,B.g(507.16,-17.69)+.19);
   const mfg=[[-34.37,13.989],[26.22,13.989],[26.22,9.51],[34.117,9.51],
     [34.117,-14.276],[-23.52,-14.276],[-23.52,-6.313],[-34.37,-6.313]];
   mapPiece(-771360,'先进成型多学科交叉中心（在建）',east.coords(mfg),3);
@@ -792,7 +796,8 @@ function* assembleTraining(B){
   east.ground(rectAt(-39.406,5.26,2.781,24.825),'paving');
   // North and south wings enclosing a lower two-storey experimental hall.
   // Keep both the existing diagonal walkway and the outdoor courts playable.
-  const west=B.frame(-925,-470,1.345).frame(-174.322,132.106,-half,15.876);
+  const grid=B.frame(-925,-470,1.345);
+  const west=grid.frame(-174.322,132.106,-half,grid.g(-174.322,132.106)+.09);
   const width=79.956,depth=48.362;
   const ati=rectAt(0,0,width,depth);
   mapPiece(-771380,'先进技术创新平台（在建）',west.coords(ati),8);
