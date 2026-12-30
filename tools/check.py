@@ -50,6 +50,7 @@ JOBS = {
         "network_https.py", "showcase_browser.py", "social_browser.py", "offline_browser.py",
     ],
     "render": [
+        "coat_programs.py",
         "lighting_browser.py", "sky_light.py", "porch_light.py", "window_light.py", "lake_light.py",
         "lens_browser.py", "road_material.py", "hd10_west.py", "render_stability.py --webgl", "render_stability.py --webgl --desktop",
         "shelter_weather.py", "winter_browser.py --webgl", "stability_browser.py --webgl", "session_browser.py --webgl", "day_browser.py --webgl", "arrival_browser.py --full --captures review/follow",
@@ -91,6 +92,8 @@ def check(args):
                 command = [sys.executable, '-B', '-X', 'utf8', '-u', 'tests/' + parts[0], *parts[1:]]
             if args.soft and parts[0] in ('release_browser.py', 'performance.py', 'entry_hd.py'):
                 command += ['--soft']
+            if args.soft and parts[0] == 'coat_programs.py':
+                command += ['--channel', 'soft']
             n += 1
             print(f'[{n:02}] {suite}   {entry}', flush=True)
             if args.list:
