@@ -4,7 +4,7 @@ const firstFrame=(()=>{
  const gl=renderer.capabilities.isWebGL2&&renderer.getContext?.();
  const enabled=!!(gl&&gl.fenceSync&&renderer.compile);
  let ready=!enabled,busy=false,failed=false,serial=0,foregroundAt=0;
- let oldestAt=0,newestAt=0,progressAt=0,drainUntil=0;
+ let oldestAt=0,newestAt=0,progressAt=0,polledAt=0,drainUntil=0,confirming=null;
  const pending=[];
  let welcome=null,entered=ready,reveal=null;
  // Compile the display variants while the CPU assembles the campus.
@@ -79,7 +79,8 @@ const firstFrame=(()=>{
   if(ready)callback();else welcome=callback
  }
  function reset(){
-  ++serial;ready=!enabled;busy=failed=false;pending.length=0;oldestAt=newestAt=progressAt=drainUntil=0;
+  ++serial;ready=!enabled;busy=failed=false;pending.length=0;confirming=null;
+  oldestAt=newestAt=progressAt=polledAt=drainUntil=0;
   compiling.clear();warmed=walkIndex=0;
   reveal?.();
   dom('preparing').hidden=true
@@ -112,17 +113,17 @@ const firstFrame=(()=>{
   const fence=gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE,0);
   if(!fence)return;
   newestAt=performance.now();
-  if(!pending.length)oldestAt=progressAt=newestAt;
+  if(!pending.length)oldestAt=progressAt=polledAt=newestAt;
   pending.push(fence)
  }
  function focusChanged(){
-  oldestAt=newestAt=progressAt=foregroundAt=performance.now();
+  confirming=null;oldestAt=newestAt=progressAt=polledAt=foregroundAt=performance.now();
   drainUntil=foregroundAt+100
  }
  // A context can already be unusable while the browser still has the
  // webglcontextlost event queued. Do not submit even an unfenced frame.
  function lost(){return !!gl&&gl.isContextLost()}
- function backlog(overlap=false){
+ function backlog(overlap=false,confirmation=null){
   if(failed||lost())return true;
   const queued=pending.length;
   while(pending.length){
@@ -137,9 +138,27 @@ const firstFrame=(()=>{
     // last completed fence. A second submission must not extend this
     // deadline, and time spent behind a slow first frame is not a hang.
     if(queued>pending.length)progressAt=now;
-    if(now-progressAt<30000)return !overlap||pending.length>1||age>(queued===2?36:24)||now<drainUntil
+    if(now-progressAt<30000){
+     polledAt=now;
+     return !overlap||pending.length>1||age>(queued===2?36:24)||now<drainUntil
+    }
+    // After a long compositor stall the first poll can still see the old
+    // status. Give the browser one task to deliver the signal. No new
+    // draws, no extension of the deadline on a regularly polled queue.
+    const fence=pending[0];
+    if(now-polledAt>1000&&confirmation!==fence){
+     if(confirming!==fence){
+      confirming=fence;
+      setTimeout(()=>{
+       if(confirming!==fence)return;
+       confirming=null;
+       if(!document.hidden&&pending[0]===fence)backlog(false,fence)
+      },16)
+     }
+     return true
+    }
    }
-   gl.deleteSync(pending.shift());oldestAt=newestAt;
+   confirming=null;gl.deleteSync(pending.shift());oldestAt=newestAt;
    if(status===gl.WAIT_FAILED||status===gl.TIMEOUT_EXPIRED){
     if(!gl.isContextLost()){
      while(pending.length)gl.deleteSync(pending.pop());
@@ -269,15 +288,14 @@ const firstFrame=(()=>{
    }
   }
   await finishPrograms(3,15);
-  prepareCampusView(dt,opts);
+  const water=prepareCampusView(dt,opts)?.mirrorWater;
   const p=camera.position;
-  const water=!indoor&&mirrorTarget(camera);
   await paint('日影与树影',16,35,()=>refreshShadow(p,true));
   if(water){
-   await paint('湖面与岸边光色',35,56,()=>updateReflections(true));
+   await paint('湖面与岸边光色',35,56,()=>updateReflections(true,water));
    warmReflection();
    fitVisibleFrame(p)
-  }else if(!indoor)updateReflections(true);
+  }else if(!indoor)updateReflections(true,water);
   stage(season===3?'铺设雪地':'整理草木',water?56:35);
   updateMeadow(p);hedgeTips.update(p);sky.position.copy(p);
   await paint('校道与街景',water?57:36,97,()=>campusSight.draw());

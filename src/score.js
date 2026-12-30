@@ -113,6 +113,39 @@ function campusInterlude(place, dark) {
   return {notes};
 }
 
+// 《水光回旋》. Four bars per circuit. The crown rises in broken
+// chords, the two fans answer each other, then the rim chases in eighths.
+function fountainMusic() {
+  const notes = [], bar = fountainShow.phrase / 4;
+  const harmony = [
+    [41,57,60,67],[45,57,64,69],[38,57,62,65],[43,58,62,69],
+    [46,58,65,69],[45,60,64,67],[43,58,62,65],[36,58,62,67],
+    [38,57,60,65],[46,57,62,65],[43,58,62,69],[36,55,62,64]
+  ];
+  const lines = [
+    [0,69,3,72,5,79],[1,76,4,72],[0,74,2,77,5,81],[0,79,5,74,7,72],
+    [0,77,3,81,6,79],[0,76,3,72,6,69],[0,70,3,74,6,77],[0,76,2,74,5,67],
+    [0,69,2,74,3,77,6,76],[0,74,2,72,3,69,6,65],[0,67,2,70,4,74,6,81],[0,79,3,76,5,72]
+  ];
+  harmony.forEach(([bass,lo,mid,hi], i) => {
+    const at = (step, part, key, amp, hold, pan) =>
+      notes.push([(i + step / 8) * bar, part, key, amp, hold * bar / 8, pan]);
+    at(0, 'felt', bass, .165, 7, -.12);
+    at(.08, 'bow', mid - 12, .067, 7, .2);
+    const pattern = i < 4 ? [lo,mid,hi,mid] : i < 8 ? [hi,mid,lo,mid] : [lo,mid,hi,mid,hi,mid,lo,mid];
+    pattern.forEach((key,j) => at(j * 8 / pattern.length, 'pluck', key,
+      i < 8 ? .079 : .062, 2.6, i < 8 ? -.32 : .55 * Math.sin(j * Math.PI / 4)));
+    const line = lines[i], side = i < 4 ? .15 : i % 2 ? -.36 : .36;
+    for (let j = 0; j < line.length; j += 2) {
+      const step = line[j], key = line[j+1];
+      at(step, 'felt', key, j ? .16 : .2, (line[j+2] ?? 8) - step + .6, side);
+      if (!j || i >= 8 && j === 4) at(step + .12, 'glass', key + 12, .046, 4, -side);
+    }
+  });
+  notes.sort((a,b) => a[0] - b[0]);
+  return {notes, length: 3 * fountainShow.phrase};
+}
+
 // A few short mono samples generated once per performance. Each mode has
 // its own loss and tuning; paired strings beat gently against one another.
 function arrivalInstrument(ctx, part) {
@@ -180,7 +213,7 @@ function arrivalRoom(ctx) {
 // downstream, so they also affect notes already ringing.
 function createEntryScore(ctx, output) {
   const samples = new Map();
-  let run = null;
+  let run = null, waterMusic;
   function play(song, [at, part, key, velocity, duration, pan], origin) {
     if (!samples.has(part)) samples.set(part, arrivalInstrument(ctx, part));
     const {sample, root} = samples.get(part);
@@ -246,14 +279,14 @@ function createEntryScore(ctx, output) {
     const song = run = {kind, extra, origin, bus, room, live:new Set()};
     bus.gain.setValueAtTime(0, ctx.currentTime);
     bus.gain.linearRampToValueAtTime(1, ctx.currentTime + .092);
-    let index = 0, lap = 0;
-    while (index < notes.length && notes[index][0] + 3.6 < clock) index++;
+    let index = 0, lap = kind === 'fountain' ? Math.floor(clock / length) * length : 0;
+    while (index < notes.length && lap + notes[index][0] + 3.6 < clock) index++;
     function queue() {
       if (run !== song) return;
       const until = ctx.currentTime + 1.31;
       while (index < notes.length && origin + lap + notes[index][0] < until) {
         play(song, notes[index++], origin + lap);
-        if (index === notes.length && kind === 'letter') {
+        if (index === notes.length && (kind === 'letter' || kind === 'fountain')) {
           index = 0; lap += length;
         }
       }
@@ -265,5 +298,23 @@ function createEntryScore(ctx, output) {
   function hush() {
     if (run?.kind === 'interlude' || run?.kind === 'land') stop(.49);
   }
-  return {start, stop, hush};
+  function fountain(clock, level) {
+    if (!level) {
+      if (run?.kind === 'fountain') stop(.36);
+      return;
+    }
+    const t = ctx.currentTime;
+    // Rejoin at the current water pattern after a teleport or tab pause.
+    // AudioContext time can also outrun the capped simulation on slow GPUs.
+    if (run?.kind !== 'fountain' || Math.abs(t - run.origin - clock) > .5) {
+      start('fountain', clock, 0, waterMusic ??= fountainMusic());
+      run.bus.gain.cancelScheduledValues(t);
+      run.bus.gain.setValueAtTime(0, t);
+    }
+    if (run.level !== level) {
+      run.level = level;
+      run.bus.gain.setTargetAtTime(level, t, .085);
+    }
+  }
+  return {start, stop, hush, fountain};
 }

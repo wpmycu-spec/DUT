@@ -16,7 +16,27 @@ assert.ok(source.includes(hook));
 const context=vm.createContext({T,camera,savedMeshes,staticStage,viewBoxMaterial,solidMat,indoor:'',sceneryIndex:null,
  mat4:()=>new T.Matrix4(),min:Math.min,max:Math.max,abs:Math.abs,floor:Math.floor,
  renderer:{render(){throw Error('lost context')}},scene:{}});
-const api=vm.runInContext(source.replace(hook,'return {prepare,filter,draw,depth,W,H,guard,view,pack,clipped}')+'\ncampusSight',context);
+const api=vm.runInContext(source.replace(hook,
+ 'return {prepare,filter,draw,depth,W,H,guard,view,pack,clipped,uploadBlocks,hidden,fill(d){depth.fill(d);coverage=Number.isFinite(d)?depth.length:0}}')+'\ncampusSight',context);
+// Cover one, two and several cells. Exposing even an interior sample
+// must keep the whole range, including at equal occluder depth.
+function smallOccluders(){
+ const {W,H,guard,depth}=api,p=new T.Matrix4().elements;
+ p[0]=1/(W/2-guard);p[5]=1/(H/2-guard);
+ for(const width of [1,2,3,9])for(const height of [1,2,5]){
+  const box={x:width/2,y:height/2,z:0,r:width/2-.25,s:height/2-.25,t:0};
+  api.fill(.9);
+  assert.ok(api.hidden(box,p));
+  for(let y=0;y<height;y++)for(let x=0;x<width;x++){
+   const k=(H/2+y)*W+W/2+x;
+   depth[k]=1;assert.ok(!api.hidden(box,p),[width,height,x,y].join(','));
+   depth[k]=.9
+  }
+ }
+ api.fill(Infinity);
+ console.log('PASS occlusion rectangles, opposite corners and interior openings')
+}
+smallOccluders();
 // The accelerator may keep an extra group, but must not clip even a
 // fraction of a 1/16 m cell from a padded building or moving branch.
 function quantizedBounds(){
@@ -37,6 +57,20 @@ function quantizedBounds(){
  console.log('PASS outward-rounded bounds and out-of-range fallback')
 }
 quantizedBounds();
+// Sparse writes may skip clean slots, but an interrupted draw must keep
+// both ends until the driver consumes them.
+for(const stride of [4,12]){
+ const data=new T.InstancedInterleavedBuffer(new Float32Array(512*stride),stride);
+ const ranges=()=>data.updateRanges.map(r=>[r.start/stride,r.count/stride]);
+ api.uploadBlocks(data,18,427,31,400);
+ assert.deepEqual(ranges(),[[18,13],[400,27]]);
+ api.uploadBlocks(data,70,80,0,0);
+ assert.deepEqual(ranges(),[[18,409]]);
+ data.clearUpdateRanges();
+ api.uploadBlocks(data,0,65,15,35);
+ assert.deepEqual(ranges(),[[0,65]]);
+}
+console.log('PASS sparse transform and colour uploads across interrupted draws');
 function hiddenGroups(){
  const scene=new T.Scene(),room=new T.Group(),cats=new T.Group(),manual=new T.Group();
  const desk=new T.Mesh(),bone=new T.Bone();

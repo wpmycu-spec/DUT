@@ -263,6 +263,18 @@ def check(page, out):
         journal.tap()
         assert js("panelKey==='map'")
         tap('#book>.cross')
+        tap('#weather')
+        assert page.locator('#page [data-act=scenery]').evaluate(
+            'e=>e.getBoundingClientRect().bottom<=innerHeight'), (width,height,insets)
+        tap('#page [data-act=scenery]')
+        tap('[data-act=scenicFilter][data-val="1"]')
+        assert page.locator('#page .view-card:visible').evaluate_all("""buttons=>
+          buttons.some(b=>b.dataset.val==='fountain') && buttons.every(b=>{
+            const r=b.getBoundingClientRect(),css=getComputedStyle(document.documentElement);
+            return r.left>=parseFloat(css.getPropertyValue('--test-left'))-.5 &&
+                   r.right<=innerWidth-parseFloat(css.getPropertyValue('--test-right'))+.5
+          })"""), (width,height,insets)
+        tap('#book>.cross')
         tap('#quickMenu')
         assert page.locator('#actionbar').is_visible() and page.locator('#touchExtra').is_hidden()
         tap('#quickMenu')

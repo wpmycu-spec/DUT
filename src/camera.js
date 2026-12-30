@@ -44,9 +44,15 @@ const cameraUI=(()=>{
  const viewing=()=>inAlbum()?chosen:active()?mode.review:0;
  const photoBtn=(op,label,icon='',cls='',value='',disabled=false)=>btn('album-'+op,label,icon,cls,value,disabled);
  const pairStyles=style=>style==='fun'||style==='love';
- const selfStyle=()=>walker.fly?'空中取景':mode.self?'人像合影':'自由取景';
+ const selfStyle=()=>walker.fly?'空中取景':mode.self?'人像合影':scenicWalk.viewpoint()?.title||'自由取景';
  const dateCode=d=>[d.getFullYear(),d.getMonth()+1,d.getDate()].map(n=>String(n).padStart(2,'0')).join('.');
- const todayPlace=()=>indoor?interiorName():locateName(walker.x,walker.z);
+ const todayPlace=()=>indoor?interiorName():scenicWalk.viewpoint()?.title||locateName(walker.x,walker.z);
+ function fieldNote(m){
+  const spot=!inStudio()&&!m.assignment&&!m.self&&scenicWalk.viewpoint();
+  if(!spot)return '';
+  if(m.stone)return '让积雪勾出石沿，给校名两侧留一点空白。';
+  return formats[m.ratio][0]<1?spot.portraitTip:spot.tip
+ }
  const studioDistance=()=>!indoor&&!walker.fly&&dist2(walker.x,walker.z,wedding.x,wedding.z)<17*17;
  const idSort=(a,b)=>a.id<b.id?-1:a.id>b.id?1:0;
 
@@ -60,12 +66,15 @@ const cameraUI=(()=>{
    include:paired,classReady:false,part:'',seat:0,swap:false,zoom:1,ratio:suggestion(studio),customRatio:false,
    yaw:walker.yaw,pitch:walker.pitch,lift:0,pan:0,grid:false,timer:false,due:0,
    review:0,actors:[],real:[],label:'',warning:'',lastCheck:-1000};
+  // The atlas shows the couple at South Gate. Keep them in this first
+  // exposure until the photographer explicitly chooses the bare stone.
+  // Decide before startActivity builds the viewfinder, so its controls
+  // only need to be laid out once. Leave photo invitations intact.
+  s.stone=!studio&&!s.self&&studioDistance()&&scenicWalk.viewpoint()?.id!=='lianli';
+  clearWalkNotices();
   startActivity(s);
   if(studio)stage();
-  else if(studioDistance()&&!s.self){
-   s.stone=true;wedding.studio('stone');
-  }
-  drawActivity();
+  else if(s.stone)wedding.studio('stone')
  }
  function stage(){
   if(!inStudio())return;
@@ -93,7 +102,9 @@ const cameraUI=(()=>{
   if(!mode.customRatio&&mode.ratio!==suggestion(inStudio())){
    mode.ratio=suggestion(inStudio());
    const btn=dom('activity').querySelector('.lc-format');
-   if(btn)btn.innerHTML=ico('full',18)+formats[mode.ratio][1]
+   if(btn)btn.innerHTML=ico('full',18)+formats[mode.ratio][1];
+   const note=dom('lc-atlas-tip');
+   if(note)note.textContent=fieldNote(mode)
   }
   const ratio=formats[mode.ratio][0],key=[base.clientWidth,base.clientHeight,ratio,quality,renderScale,innerWidth,innerHeight].join('/');
   if(mode.layout===key&&mode.box===base&&abs(camera.aspect-ratio)<.001&&screenCanvas.width===mode.w)return;
@@ -348,10 +359,15 @@ const cameraUI=(()=>{
  }
  const scaleLabel=m=>m.zoom.toFixed(m.assignment?2:1)+'×';
  const zoomLimit=m=>m.assignment?1.65:m.self||inStudio()?1.68:4;
+ const zoomProgress=m=>100*(round(m.zoom*100)-72)/(round(zoomLimit(m)*100)-72)+'%';
  function setZoom(value){
   if(metrics.exposing||!Number.isFinite(value))return;
   mode.zoom=clamp(value,.72,zoomLimit(mode));
-  const input=dom('lc-zoom');if(input)input.value=String(round(mode.zoom*100));
+  const input=dom('lc-zoom');
+  if(input){
+   input.value=String(round(mode.zoom*100));
+   input.style.setProperty('--progress',zoomProgress(mode))
+  }
   put('lc-scale',scaleLabel(mode))
  }
  function wheel(deltaY){
@@ -602,14 +618,21 @@ const cameraUI=(()=>{
   const w=max(1,round(h*aspect)),height=max(1,round(h));
   try{
    renderer.setDrawingBufferSize(w,height,1);setU('uLevel',height);
-   renderWalk(.016,true);
+   // A different film resolution needs a fresh reflection, but it does
+   // not change the position of a single shadow texel. Keep the same
+   // sun/terrain cache and invalidation rules as the live viewfinder.
+   mirrorTime=-100;
+   renderWalk(.016);
    const gl=renderer.getContext();
    if(gl.isContextLost()||gl.drawingBufferWidth<1||gl.drawingBufferHeight<1)throw Error('Renderer');
    return gl
   }finally{
-   // Keep the just-exposed frame visible through JPEG encoding and
-   // review. The next live view owns the return to preview resolution.
-   queueResize();if(active())mode.layout=null;
+   // A live viewfinder handles its own size in fitFilm(). Enqueuing a
+   // world redraw here would render the full exposure a second time
+   // behind an opaque print. A quick snapshot outside it still needs
+   // the normal viewport restored on the next frame.
+   if(active())mode.layout=null;
+   else queueResize();
    setU('uLevel',level);
    camera.aspect=aspect;camera.updateProjectionMatrix()
   }
@@ -686,7 +709,12 @@ const cameraUI=(()=>{
    if(flash&&!reduceMotion()){
     flash.classList.remove('fire');void flash.offsetWidth;flash.classList.add('fire')
    }
-   if(active()){mode.review=item.id;mode.themeSent=false;drawActivity()}
+   if(active()){
+    mode.review=item.id;mode.themeSent=false;drawActivity();
+    // Review pauses the world loop. Fade the fountain at the transition
+    // even if the screen doesn't need another render.
+    tickSounds()
+   }
    else toast('照片已放进本次相册，可在手册里题字、保存。','photo',3400)
   }catch(e){
    console.warn('Camera capture failed',e);
@@ -836,17 +864,19 @@ const cameraUI=(()=>{
   if(!active())return '';
   const m=mode,photo=selected(m.review);
   if(photo)return viewer(photo);
-  const south=inStudio(),last=roll[0],controls=m.assignment?framingUI.guide(m):south?studioButtons(m):campusButtons(m);
+  const south=inStudio(),last=roll[0],note=fieldNote(m);
+  const controls=m.assignment?framingUI.guide(m):south?studioButtons(m):campusButtons(m);
   const title=m.assignment?.name||(south?'南门 · 连理':todayPlace());
   return '<div class="lc-shell'+(south?' lc-studio':'')+(m.style==='class'?' lc-class':'')+'"><div class="lc-head">'+ico('camera',20)+'<b>凌水照相馆</b><span>'+esc(title)+'</span></div>'+
    '<div id="lc-space"></div><div id="lc-glass" class="'+(m.grid?'lc-grid':'')+'"><i></i><i></i><i></i><i></i>'+
     (m.assignment?'<div class="frame-target" aria-hidden="true"><b id="frameAim"></b></div>':'')+
     (m.due?'<b id="lc-count">3</b>':'')+'</div>'+
    '<div class="lc-deck">'+photoBtn('format',formats[m.ratio][1],'full','lc-format')+
-    '<label class="lc-scale"><input id="lc-zoom" type="range" min="72" max="'+round(zoomLimit(m)*100)+'" aria-label="变焦" value="'+round(m.zoom*100)+'"><span id="lc-scale">'+scaleLabel(m)+'</span></label>'+
+    '<label class="lc-scale"><input id="lc-zoom" type="range" min="72" max="'+round(zoomLimit(m)*100)+'" aria-label="变焦" style="--progress:'+zoomProgress(m)+'" value="'+round(m.zoom*100)+'"><span id="lc-scale">'+scaleLabel(m)+'</span></label>'+
     photoBtn('grid','网格','focus',m.grid?'lc-selected':'')+photoBtn('timer',m.timer?'3 秒':'倒计时','clock',m.timer?'lc-selected':'')+'</div>'+
    '<aside class="lc-dock"><div class="lc-picks">'+controls+
-    '<p class="lc-guide">'+(south?'调整姿势或左右拖动，换个角度。':m.assignment?'拖动取景，方向键微调。用滚轮或滑块变焦，按 P 拍摄。':'拖动取景，使用滑块或滚轮变焦。')+'</p></div>'+
+    (note?'<p class="lc-shot-note"><b>取景笔记</b><span id="lc-atlas-tip">'+esc(note)+'</span></p>':
+     '<p class="lc-guide">'+(south?'调整姿势或左右拖动，换个角度。':m.assignment?'拖动取景，方向键微调。用滚轮或滑块变焦，按 P 拍摄。':'拖动取景，使用滑块或滚轮变焦。')+'</p>')+'</div>'+
    '<div class="lc-fire"><button data-act="album-list" aria-label="打开相册" class="lc-previous">'+
     (last?'<img src="'+last.thumb+'" alt="">':ico('photo',23))+'<span>相册</span></button>'+
     '<button data-act="album-snap" aria-label="'+(m.due?'取消倒计时':'按下快门')+'" title="拍照 P" class="lc-shutter">'+(m.due?ico('x',27):'')+'</button>'+
@@ -976,7 +1006,7 @@ const cameraUI=(()=>{
     m.self=val!=='view'&&!walker.fly;
     m.include=m.self&&val==='pair';
     if(!inStudio()&&studioDistance()){
-     m.stone=!m.self;wedding.studio(m.stone?'stone':'')
+     m.stone=!m.self&&scenicWalk.viewpoint()?.id!=='lianli';wedding.studio(m.stone?'stone':'')
     }
    }
    if(!m.include)m.partner='';

@@ -65,7 +65,15 @@ CHECK = """(()=>{
  const cars=B.mobility.sites.filter(v=>v.tag==='书阳路西端北侧支路');
  report.parked=cars.length;
  test(cars.length===5,'cars',cars.length);
- test(B.mobility.sites.some(v=>v.tag==='西南门内侧'&&v.kind==='blue'&&v.count===5),'bike dock');
+ report.docks={};
+ for(const [tag,count] of [['西南门内侧',6],['西南门北侧',5]]){
+   const bays=B.mobility.sites.filter(v=>v.kind==='blue'&&v.tag===tag);
+   const bikes=parkedCycles.filter(b=>b.dock===tag);
+   const electric=bikes.filter(b=>b.electric).length;
+   report.docks[tag]={pedal:bikes.length-electric,electric};
+   test(bays.length===1&&bays[0].count===count,'bike dock',tag);
+   test(bikes.length===count&&bikes.every(b=>b.blue)&&electric===Math.floor(count/2),'gate fleet',tag);
+ }
  for(const b of cars){
    test(!passable(b.x,b.z,.36),'missing parked collision');
    const f=B.frame(b.x,b.z,b.yaw);

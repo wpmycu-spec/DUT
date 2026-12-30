@@ -2,6 +2,7 @@
 
 python -B tools/winter_views.py --soft
 python -B tools/winter_views.py --soft --portrait
+python -B tools/winter_views.py --soft --cards --compression .87
 python -B tools/winter_views.py --soft --width 1280 --out review/views --only main,lake
 Regeneration needs the same optional Playwright setup as tools/view.py.
 Ordinary offline builds just embed the resulting WebP files.
@@ -38,12 +39,15 @@ def shoot(args):
     out.mkdir(parents=True, exist_ok=True)
     edge = args.width or (2048 if args.portrait else 2560)
     w, h = (edge * 9 // 16, edge) if args.portrait else (edge, edge * 9 // 16)
+    # Render small cards at desktop fidelity. Downsample only this static WebP
+    # so fine rails, tree crowns and diagonal paths survive at thumbnail scale.
+    scale = 2 if args.cards and w < 1024 else 1
     with TemporaryDirectory() as d, view.sync_playwright() as pw:
         html = Path(d) / 'capture.html'
         build.build(True, dest=html)
         browser = view.launch(pw, 'soft' if args.soft else 'high')
         try:
-            page = view.newpage(browser, w, h, url=html.as_uri())
+            page = view.newpage(browser, w * scale, h * scale, url=html.as_uri())
             errors = []
             page.on('pageerror', lambda error: errors.append(str(error)))
             page.on('console', lambda m: errors.append(m.text[:750]) if m.type == 'error' else None)
@@ -58,15 +62,22 @@ def shoot(args):
                 if Path(name).name != name:
                     raise ValueError('Invalid camera name')
                 # Capture during this draw. preserveDrawingBuffer stays disabled.
-                info, data = page.evaluate("""([s,q])=>{
+                info, data = page.evaluate("""([s,q,w,h])=>{
                     const c=check.renderer.domElement;
                     const r=check.inspect(s.camera,s.time,s.season??3,2,s.clock??1.87);
                     const gl=check.renderer.getContext();
                     if(gl.isContextLost()||gl.getError()!==gl.NO_ERROR)throw Error('WebGL error');
-                    const picture=c.toDataURL('image/webp',q);
-                    return [{...r,w:c.width,h:c.height},picture]
-                }""", [shot, args.compression])
-                if errors or info['w'] != w or info['h'] != h:
+                    let frame=c;
+                    if(c.width!==w||c.height!==h){
+                        frame=document.createElement('canvas');
+                        frame.width=w;frame.height=h;
+                        const ctx=frame.getContext('2d',{alpha:false});
+                        ctx.imageSmoothingQuality='high';
+                        ctx.drawImage(c,0,0,w,h)
+                    }
+                    return [{...r,w:c.width,h:c.height},frame.toDataURL('image/webp',q)]
+                }""", [shot, args.compression, w, h])
+                if errors or info['w'] != w * scale or info['h'] != h * scale:
                     raise RuntimeError((name, errors, info))
                 if not album and not info['free']:
                     raise ValueError(f"{name} would spawn the player inside an obstacle")

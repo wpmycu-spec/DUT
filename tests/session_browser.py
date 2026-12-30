@@ -271,7 +271,7 @@ def run_browser(page, webgl, out, errors):
     page.keyboard.down('Space')
     js('tickTest(10,50)')
     page.keyboard.up('Space')
-    verify('abs(walker.y-takeoff.y-4)<.002')
+    verify('abs(walker.y-takeoff.y-(2.5+.5*4.5))<.002')
     page.keyboard.down('c')
     js('tickTest(10,50)')
     page.keyboard.up('c')

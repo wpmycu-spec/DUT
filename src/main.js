@@ -12,7 +12,7 @@ const movingKeys=new Set(['KeyW','KeyA','KeyS','KeyD','KeyC','KeyQ','KeyI','KeyK
 const shortcuts={KeyV:'angle',KeyF:'fly',KeyB:'bike',KeyG:'bell',KeyX:'gestures',KeyP:'camera',KeyJ:'handbook',KeyT:'day',
  KeyO:'online',Enter:'chat',KeyM:'map',KeyR:'exit',KeyH:'immersive',KeyL:'lockView',KeyE:'interact'};
 const inField=el=>el?.matches?.('input,textarea,select,[contenteditable]');
-const metrics={fps:0,frames:0,points:[],slow:0,good:0,start:0,next:0,prev:0,startup:0,readyAt:0,tri:0,calls:0,
+const metrics={fps:0,frames:0,points:[],slow:0,good:0,stalls:0,start:0,next:0,prev:0,startup:0,readyAt:0,tri:0,calls:0,
  scale:1,quality:1,cool:0,conserve:false,recovering:false,restoreCount:0,deferDisplay:false,viewportDirty:true,screenDirty:true,contextLost:false,exposing:false};
 let debounceScale=0;
 function queueDraw(){metrics.screenDirty=true}
@@ -62,14 +62,22 @@ function syncDisplay(inFrame=false){
   queueResize()
  }
 }
-function applyQuality(protect=false){
- clearTimeout(debounceScale);
+function applyQuality(protect=false,restored=false){
+ // Restoring an overloaded GPU must not jump straight back to the saved
+ // ceiling. Honour explicit settings (including a queued slider change).
+ const keep=restored&&profile.autoQuality&&!debounceScale;
+ clearTimeout(debounceScale);debounceScale=0;
  const m=metrics;
  m.recovering=protect===true;
- m.scale=1;quality=m.quality=m.recovering?0:profile.quality;m.conserve=m.recovering;
- m.phone=thinDevice&&profile.autoQuality&&quality===2&&defaultPhoneHD&&devicePixelRatio>=2&&profile.scale>=.85?
-  {step:0,next:null,panAt:-Infinity,riseAt:-Infinity,retryAt:0}:null;
- m.cool=performance.now()+2500;m.next=m.prev=m.start=0;m.good=m.slow=0;
+ if(keep&&!m.recovering){
+  if(m.phone)m.phone.next=null
+ }else{
+  m.scale=keep?min(m.scale,1):1;
+  quality=m.quality=m.recovering?0:profile.quality;m.conserve=m.recovering;
+  m.phone=thinDevice&&profile.autoQuality&&quality===2&&defaultPhoneHD&&devicePixelRatio>=2&&profile.scale>=.85?
+   {step:0,next:null,panAt:-Infinity,riseAt:-Infinity,retryAt:0}:null
+ }
+ m.cool=performance.now()+2500;m.next=m.prev=m.start=0;m.good=m.slow=m.stalls=0;
  m.points.length=0;
  syncDisplay()
 }
@@ -124,6 +132,27 @@ function commitPhoneStep(t,paused){
  const [tier,scale,conserve=false]=phoneSteps[p.step];
  quality=m.quality=tier;m.scale=scale;m.conserve=conserve;
  m.good=m.slow=m.start=0;m.cool=t+(scale===1&&tier===2?1800:1000);
+ syncDisplay(true)
+}
+// At four frames a second or below, walking down the normal ladder can
+// take minutes. Count consecutive *presentable* frames, never fence polls.
+// A single compile, resume or teleport cannot spend the whole budget.
+function relieveStalls(t,paused){
+ const m=metrics,gap=t-m.prev;
+ if(gap<250||!m.prev||!m.start||paused||m.conserve||!profile.autoQuality){
+  m.stalls=0;return
+ }
+ m.stalls+=min(gap,750);
+ if(m.stalls<1500)return;
+ m.stalls=0;
+ if(m.phone){
+  m.phone.next=phoneSteps.length-1;m.phone.deadline=t;
+  return
+ }
+ // Same floor and gradual recovery as normal adaptation. We are already
+ // past the GPU fence and about to paint, so no blank resize is exposed.
+ quality=m.quality=0;m.scale=.58;m.conserve=true;
+ m.start=m.slow=m.good=0;m.cool=t+2700;
  syncDisplay(true)
 }
 function recordPerformance(t,gap){
@@ -598,7 +627,7 @@ function bindCampusEvents(){
   // After a second interruption in quick succession keep the existing
   // save and temporarily reduce the GPU load for this walk.
   const protect=!!(metrics.repeated||metrics.recovering);
-  applyQuality(protect);
+  applyQuality(protect,true);
   if(!document.hidden&&activeScene==='walk'&&profile.audio&&inConcert)playConcert(true);
   toast(protect?'本次以轻量画面恢复，已保留原画质设置。':'正在恢复校园画面','check')
  });
@@ -638,7 +667,9 @@ function sceneStep(t){
  const walking=activeScene==='walk'&&!creator&&!mode&&!reading&&!m.screenDirty&&!m.conserve&&!m.recovering&&!nowChatting;
  if(firstFrame.backlog(walking))return;
  m.next=next;m.limit=limit;
- if(m.phone)commitPhoneStep(t,creator||reading||mode||activeScene==='ride'&&introState.paused);
+ const paused=creator||reading||mode||activeScene==='ride'&&introState.paused;
+ relieveStalls(t,paused);
+ if(m.phone)commitPhoneStep(t,paused);
  if(m.deferDisplay&&!creator&&activeScene!=='intro')syncDisplay();
  const gap=m.prev?max(.02,t-m.prev):16,dt=min(.158,gap*.001);
  m.prev=t;

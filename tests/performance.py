@@ -79,6 +79,8 @@ def run(config, file):
                 print('PASS sun and cloud lighting', data['light'], flush=True)
                 data['lamps'] = page.evaluate('inspectLamps()')
                 print('PASS nearby lamp selection', data['lamps'], flush=True)
+                data["glows"] = page.evaluate("inspectGlows()")
+                print("PASS glow bounds", data["glows"], flush=True)
                 data['shore'] = page.evaluate('inspectShore()')
                 print('PASS shore reflections', data['shore'], flush=True)
                 data['ground'] = page.evaluate('inspectGroundCache()')

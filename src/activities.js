@@ -60,7 +60,8 @@ function scanActivities(){
    if(!here){
     const mealSide=modulesUI.takeaway?.nearby(p);
     if(mealSide)add(mealSide<0?'西南门取餐':'帮室友存餐','food',.37,modulesUI.takeaway.begin);
-    if(nearbyCycle(p,3.9))add('骑走这辆单车','bike',2.58,()=>changeTravel('bike'));
+    const cycle=nearbyCycle(p,3.9);
+    if(cycle)add(cyclePrompt(cycle),'bike',2.58,()=>changeTravel('bike'));
     for(const g of guards){
      let d=hypot(x-g.x,z-g.z);if(d>5.65)continue;
      add('和'+g.name+'聊聊','chat',.69+d*.22,()=>speakGuard(g))
@@ -132,7 +133,9 @@ function resetActivity(){
  }
  if(m.kind==='run'){walker.speed=0;walker.third=profile.third;evaluateAwards();saveProgress()}
  mode=null;releaseMotion();dom('activity').hidden=true;dom('activity').replaceChildren();
- dom('hud').hidden=activeScene!=='walk'||!!creator;fovBase=profile.fov;hintTag='#';
+ dom('hud').hidden=activeScene!=='walk'||!!creator;
+ if(!((m.kind==='camera'||m.kind==='wed')&&scenicWalk.viewpoint()))fovBase=profile.fov;
+ hintTag='#';
  if(activeScene==='walk'&&finished)updateHUD(true)
 }
 function activityModule(){

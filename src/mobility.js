@@ -213,8 +213,8 @@ function* assembleMobility(B) {
     const reflector=pt(0,.238,spin+.77);
     b.oval(...reflector,.019,.038,.021,orange,'metal');
   }
-  function bicycle(b,color,variant){
-    parkCycle(b);
+  function bicycle(b,color,variant,dock=''){
+    parkCycle(b,false,!!dock,dock);
     const bikeTube=(y,z,Y,Z,r=.021,col=color,x=0,X=x)=>line(b,[x,y,z],[X,Y,Z],r,col);
     cycleWheel(b,-.517,color);cycleWheel(b,.517,color);
     bikeTube(.32,-.517,.318,-.016,.023);
@@ -267,15 +267,15 @@ function* assembleMobility(B) {
     }
     cycleRecord=null;
   }
-  // Low step-through "小蓝" and yellow shared e-bikes. The footboard, solid
+  // Low step-through "小蓝" shared e-bikes. The footboard, solid
   // battery case and little helmet tub differ from the pedal cycle above.
-  function ebike(frame,yellow=false,helmet=false,dock=''){
+  function ebike(frame,helmet=false,dock=''){
     // A shared row can cross a grade. The two tyres support the frame at
     // their own contact heights, including the sloping north campus aprons.
     const back=frame.floor(0,-.519),front=frame.floor(0,.519);
     const b=frame.frame(0,0,0,(back+front)*.5);
-    parkCycle(b,true,!yellow,dock);
-    const color=yellow?'#efb428':'#119be3',trim=yellow?'#ffdb77':'#e8f6fb';
+    parkCycle(b,true,true,dock);
+    const color='#119be3',trim='#e8f6fb';
     const tube=(y,z,Y,Z,r,col,x=0,X=x)=>line(b,[x,y,z],[X,Y,Z],r,col);
     for(let side of [-1,1]){
       const z=.519*side,y=.213+(front-back)*.5*side;
@@ -328,7 +328,7 @@ function* assembleMobility(B) {
       line(b,[s*.217,1.035,.236],[s*.307,1.013,.273],.011,steel);
     }
     b.box(0,.655,.537,.314,.063,.225,ink,0,'metal');
-    const tub=yellow?color:ink;
+    const tub=ink;
     for(const j of [-1,1]){
       b.box(j*.158,.723,.534,.016,.115,.261,tub,0,'metal');
       b.box(0,.723,.534+j*.131,.321,.115,.015,tub,0,'metal');
@@ -361,7 +361,7 @@ function* assembleMobility(B) {
       if(!f.free(u,v,.31))continue;
       const h=y??max(f.floor(u,v-.52),f.floor(u,v+.52));
       const bay=f.frame(u,v,.041*sin(i*31),h+.005);
-      ebike(bay,i%5===2,i%3!==1);bay.block(0,0,.63,1.48);count++;
+      ebike(bay,i%3!==1);bay.block(0,0,.63,1.48);count++;
     }
     if(count){
       stats.sites.push({x,z,yaw:a,w,d,tag,kind:'electric',count});
@@ -389,7 +389,7 @@ function* assembleMobility(B) {
       if(n>=5&&i===n-2)continue;
       const color=select(['#27a6c6','#2b8cd2','#26b6d0','#22b894','#38ba9f','#2a97cc','#28a689']);
       const local=bay.frame(u+(rand()-.5)*.056,.132+rand()*.063,PI+(rand()-.5)*.129,.002);
-      if(i%5<2&&n>=4)ebike(local,i>0&&(stats.racks%4)!==1,i%2===0);
+      if(i%5<2&&n>=4)ebike(local,i%2===0);
       else bicycle(local,i%3===2?'#2a80d3':color,(stats.bicycles+i)%3);
       stats.bicycles++;
     }
@@ -465,8 +465,11 @@ function* assembleMobility(B) {
       if(i===count)break;
       const angle=.021*sin(i*17+x);
       const bike=bay.frame(u+pitch*.5,.033+.042*sin(i*13+z),angle);
-      ebike(bike,false,i%3!==1,tag);
-      bike.block(0,0,.642,1.487);
+      // Black baskets and large spoked wheels distinguish the pedal fleet.
+      const electric=i%2===1;
+      if(electric)ebike(bike,i%3!==1,tag);
+      else bicycle(bike,'#1684c5',0,tag);
+      bike.block(0,0,.642,electric?1.487:1.68);
     }
     // A single fixed placard on the back edge, outside the riding aisle.
     const p=bay.frame(-w*.5+.47,-.94);
@@ -741,7 +744,7 @@ function* assembleMobility(B) {
     step=0;
     for(const {frame,color,electric} of B.libraryBikes||[]){
       yield .26+.07*(++step)/B.libraryBikes.length;
-      if(electric)ebike(frame,electric==='yellow',stats.bicycles%3!==0);
+      if(electric)ebike(frame,stats.bicycles%3!==0);
       else bicycle(frame,color||blue,stats.bicycles%3);
       stats.bicycles++;
     }
@@ -833,7 +836,7 @@ function* assembleMobility(B) {
   B.placeBlueBikes=()=>{
     delete B.placeBlueBikes;
     const blueBays=[
-      ['西南门内侧',-118.50,143.47,-3.0367,5],['南门东侧',375.74,520.15,1.2362,3],
+      ['西南门内侧',-118.27,143.446,-3.0367,6],['西南门北侧',-120,126,.105,5],['南门东侧',375.74,520.15,1.2362,3],
       ['北门内侧',253.52,-815.72,-1.5844,6],['新北门',-339.26,-712.24,1.7518,4],
       ['东门内侧',419.43,165.99,-1.5786,5],
       ['西山一舍与四舍',-529.82,-140.59,1.6775,5],['西山七舍西侧',-403.92,-98.26,-1.4688,5],
@@ -856,8 +859,8 @@ function* assembleMobility(B) {
       for(const item of blueBays)blueRow(...item);
     }finally{forcedLOD=before}
     if(typeof parkedCycles!=='undefined'){
-      const pool=stats.pool={blue:0,yellow:0,pedal:0};
-      for(const c of parkedCycles)pool[c.blue?'blue':c.electric?'yellow':'pedal']++;
+      const pool=stats.pool={bluePedal:0,blueElectric:0,pedal:0};
+      for(const c of parkedCycles)pool[c.electric?'blueElectric':c.blue?'bluePedal':'pedal']++;
     }
   };
   yield .97;
@@ -937,7 +940,13 @@ function campusLaneBuilder(B){
       edge[k]=j;
     }
     function at(s,out={}){
-      s=open?min(length,max(0,s)):((s%length)+length)%length;
+      if(open)s=min(length,max(0,s));
+      else if(s>=0&&s<length){
+        // Keep the same rounding as wrapping via (s + length) % length.
+        // The sum is in [length, 2*length] even at the seam.
+        s=s+length-length;
+        if(s>=length)s=0
+      }else s=((s%length)+length)%length;
       let j=edge[(s*.5)|0];
       while(pts[j].s<s)j++;
       const a=pts[j-1],b=pts[j],t=(s-a.s)/(b.s-a.s);
@@ -1498,6 +1507,7 @@ function buildTraffic(B,familyCar,shuttle,palette,parkedRows){
       const s=(j+(id===0&&j===0?.48:.21+.51*random()))*lane.length/count[id];
       const paint=new T.Color(palette[(random()*palette.length)|0]).convertLinearToSRGB();
       const car={id,lane,s,kind,paint,speed,cruise:speed*(.94+.072*random()),roll:0,
+        pose:{s:-1,x:0,z:0,heading:0,back:{},front:{}},
         half:kind===2?2.76:2.23,width:kind===2?1.14:1.05};
       group.push(car);all.push(car);
     }
@@ -1582,17 +1592,29 @@ function buildTraffic(B,familyCar,shuttle,palette,parkedRows){
   // Braking distance is continuous even when the viewer stops on a zebra.
   const crossings=[{x:52.3,z:152.5},{x:135.3,z:151.7}];
   const northJunction=[{x:243.2,z:-481.1}];
-  // Only numeric coordinates escape advance(), so all cars can share these samples.
-  const center={},behind={},ahead={},lookAhead={};
+  // The end of this step is the start of the next one. Keep the exact
+  // wheelbase samples, invalidating on any movement or film camera cut.
+  const lookAhead={};
+  function sampleAxles(c){
+    const {pose,lane,s}=c;
+    if(pose.s!==s){
+      lane.at(s,pose);
+      const a=lane.at(s-1.52,pose.back),b=lane.at(s+1.52,pose.front);
+      pose.heading=atan2(b.x-a.x,b.z-a.z);
+      pose.s=s
+    }
+    return pose
+  }
   function advance(c,dt,ctx,carScene){
     const {lane,s,leader}=c,L=lane.length;
-    const here=lane.at(s,center),before=lane.at(s-1.52,behind),after=lane.at(s+1.52,ahead);
-    const a=atan2(after.x-before.x,after.z-before.z);
+    const here=sampleAxles(c),after=here.front,a=here.heading;
     const close=(here.x-ctx.x)**2+(here.z-ctx.z)**2<245**2;
     const junction=c.id<4||c.id===7;
     const u=close||junction?sin(a):0,v=close||junction?cos(a):0;
     const preview=lane.at(s+7.5,lookAhead),b=atan2(preview.x-after.x,preview.z-after.z)-a;
-    const bend=abs(atan2(sin(b),cos(b)));
+    // Each heading is in [-pi, pi]. Take the short turn across north
+    // directly, without another sine, cosine and inverse tangent per car.
+    const bend=min(abs(b),TAU-abs(b));
     const gap=(leader.s-s+L)%L;
     // Gently restore spacing after a delay at an entrance rather than
     // allowing each successive lap to collect a longer and longer convoy.
@@ -1656,8 +1678,7 @@ function buildTraffic(B,familyCar,shuttle,palette,parkedRows){
     const delta=min(max(0,free),c.speed*dt);
     c.s=(s+delta)%L;c.roll+=delta;
     if(!close)return;
-    const p=lane.at(c.s,center),start=lane.at(c.s-1.52,behind),end=lane.at(c.s+1.52,ahead);
-    const heading=atan2(end.x-start.x,end.z-start.z);
+    const p=sampleAxles(c),start=p.back,end=p.front,heading=p.heading;
     c.x=p.x;c.z=p.z;c.u=sin(heading);c.v=cos(heading);
     if(service){
       // The historic service takes the place of the corresponding inner

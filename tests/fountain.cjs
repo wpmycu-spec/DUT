@@ -17,7 +17,13 @@ const {arc,lamp,nozzle}=water.children[0].geometry.attributes;
 function frame(t,hour=0,options={}){
   climate.hour=hour;
   for(const tick of ticks)tick(t,.016,{...ctx,...options});
-  if(flag.visible)assert(flag.geometry.attributes.position.array.every(Number.isFinite));
+  if(flag.visible){
+    assert(flag.geometry.attributes.position.array.every(Number.isFinite));
+    const reference=flag.geometry.clone();
+    reference.computeVertexNormals();
+    assert.deepEqual(flag.geometry.attributes.normal.array,reference.attributes.normal.array);
+    reference.dispose();
+  }
   if(guard.visible)for(const mesh of guard.children){
     assert(mesh.count>0&&mesh.count<=mesh.instanceMatrix.count);
     assert(mesh.instanceMatrix.array.every(Number.isFinite));

@@ -74,6 +74,9 @@ async function test(){
     const terms=uniforms[key].value.elements;
     assert(terms.every(Number.isFinite)&&terms.slice(0,3).every(v=>v>0&&v<=1),key+' daylight');
    }
+   const fill=uniforms.uSkyFill.value.elements;
+   for(let i=0;i<3;i++)
+    assert(fill[i+3]>=2*Math.abs(fill[i+6]),'upward normal darkens in ambient light');
    assert.equal(uniforms.uMeadow.value,atlas,'new atlas on season change');
    const n=geo.instanceCount;
    assert(m.mesh.visible&&n>0&&n<=clumps.count&&n<=axes.count);

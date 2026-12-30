@@ -160,7 +160,7 @@ const campusSight=(()=>{
    const pad=cards?.72:.075;
    items.push({x:(x0+x1)*.5,y:(y0+y1)*.5,z:(z0+z1)*.5,
     r:(x1-x0)*.5+pad,s:(y1-y0)*.5+pad,t:(z1-z0)*.5+pad,
-    walls:walls?.length?walls:null,runs,step,cards,views:runs&&o.isInstancedMesh?instanceViews(row):null,
+    walls:walls?.length?walls:null,planes:0,runs,step,cards,views:runs&&o.isInstancedMesh?instanceViews(row):null,
     block:o.material===viewBoxMaterial?{o,slot:0,depth:0,fixed:!o.userData.borrowable&&o.matrixWorld.equals(identity)&&
      o.instanceMatrix.itemSize===12&&geo.attributes.finish?.normalized&&geo.attributes.finish.itemSize===4}:null,
     waterClip:!!(row.tile||cards||geo.attributes.wood||o.material===solidMat||o.material.defines?.PRIMITIVE)});
@@ -265,18 +265,22 @@ const campusSight=(()=>{
   const near=w-dw;if(near<=.8)return false;
   const far=w+dw,A=p[0]*x+p[4]*y+p[8]*z+p[12],B=p[1]*x+p[5]*y+p[9]*z+p[13];
   const ax=abs(p[0])*r+abs(p[4])*s+abs(p[8])*t,ay=abs(p[1])*r+abs(p[5])*s+abs(p[9])*t;
-  // Pad the real viewport by one occlusion cell. A box crossing
-  // an edge is safe to skip only when the offscreen guard is covered too.
+  // Exposed sky or ground at the first corner already disproves
+  // coverage. A visible batch needn't project the opposite corner.
   const left=max(0,guard+floor(halfW*(1+(A-ax)/(A-ax<0?near:far))));
-  const right=min(W-1,guard+floor(halfW*(1+(A+ax)/(A+ax>0?near:far))));
   const bot=max(0,guard+floor(halfH*(1+(B-ay)/(B-ay<0?near:far))));
+  if(left>=W-guard-2||bot>=H-guard-2||depth[bot*W+left]>=near)return false;
+  const right=min(W-1,guard+floor(halfW*(1+(A+ax)/(A+ax>0?near:far))));
   const top=min(H-1,guard+floor(halfH*(1+(B+ay)/(B+ay>0?near:far))));
   // Keep distant subranges straddling a screen edge. Clipping an
   // almost edge-on roof strip can change a subpixel depth sample.
   if(b===part&&near>wallReach&&(left<guard||right>=W-guard||bot<guard||top>=H-guard))return false;
-  if(right<guard+2||left>=W-guard-2||top<guard+2||bot>=H-guard-2||
-     (top-bot+1)*(right-left+1)>coverage)return false;
-  for(let v=bot;v<=top;v++)for(let u=left;u<=right;u++)if(depth[v*W+u]>=near)return false;
+  if(right<guard+2||top<guard+2||(top-bot+1)*(right-left+1)>coverage||
+     depth[top*W+right]>=near)return false;
+  // Both ends of a one- or two-cell row were checked above.
+  if(top===bot&&right-left<=1)return true;
+  for(let row=bot*W;row<=top*W;row+=W)
+   for(let k=row+left;k<=row+right;k++)if(depth[k]>=near)return false;
   return true
  }
  // The absolute normal projects box half-extents onto a plane. Cache
@@ -292,18 +296,25 @@ const campusSight=(()=>{
  }
  function outside(b){
   const {x,y,z,r,s,t}=b;
-  for(let i=0;i<42;i+=7){
-   if(planes[i]*x+planes[i+1]*y+planes[i+2]*z+planes[i+3]+
-      planes[i+4]*r+planes[i+5]*s+planes[i+6]*t<0)return true
+  // A child range cannot cross a plane that fully contains the parent.
+  // Leave sqrt(3)/16 m slack for outward rounding of packed corners.
+  let mask=0;
+  for(let i=0,bit=1;i<42;i+=7,bit<<=1){
+   const d=planes[i]*x+planes[i+1]*y+planes[i+2]*z+planes[i+3];
+   const radius=planes[i+4]*r+planes[i+5]*s+planes[i+6]*t;
+   if(d+radius<0)return true;
+   if(d-radius<.11)mask|=bit
   }
+  b.planes=mask;
   return false
  }
  const part={x:0,y:0,z:0,r:0,s:0,t:0};
  // Test each plane's positive corner in packed 1/16 m units.
- function clipped(a,i,line){
+ function clipped(a,i,line,mask=63){
   if(a[i]===-32768)return false;
   if(a[i+4]<line*16)return true;
-  for(let k=0;k<42;k+=7){
+  for(;mask;mask&=mask-1){
+   const k=(31-Math.clz32(mask&-mask))*7;
    if(planes[k]*a[i+corner[k]]+planes[k+1]*a[i+corner[k+1]]+
       planes[k+2]*a[i+corner[k+2]]+planes[k+3]*16< -1e-7)return true;
   }
@@ -316,15 +327,15 @@ const campusSight=(()=>{
  // Probe every 12th group. Expand a hit only up to the first visible
  // group on either side. One extra draw must save at least 768 faces.
  // Both ranges share the original index buffer and material.
- function splitFacade(o,runs,first,end,line,record){
+ function splitFacade(o,runs,first,end,line,record,mask){
   const stride=12*6;
   let gap=0,cut=0;
   for(let i=first+stride;i<end-6;i+=max(stride,gap+6)){
-   if(!clipped(runs,i,line))continue;
+   if(!clipped(runs,i,line,mask))continue;
    let a=i;
-   while(a>first+6&&clipped(runs,a-6,line))a-=6;
+   while(a>first+6&&clipped(runs,a-6,line,mask))a-=6;
    i+=6;
-   while(i<end-6&&clipped(runs,i,line))i+=6;
+   while(i<end-6&&clipped(runs,i,line,mask))i+=6;
    if(i-a>gap){gap=i-a;cut=a}
   }
   if(gap<stride)return;
@@ -336,6 +347,8 @@ const campusSight=(()=>{
  }
  const splitMaterial=[solidMat];
  function trim(o,b,record,line){
+  const mask=b.planes;
+  if(!mask&&coverage<10&&b.y-b.s>=line)return true;
   const g=o.geometry,step=b.step;
   if(o.isInstancedMesh?o.count!==o.instanceMatrix.count:g.drawRange.start||!b.cards&&g.drawRange.count!==Infinity)return true;
   let runs=b.runs;
@@ -348,13 +361,13 @@ const campusSight=(()=>{
   }
   const length=g.drawRange.count;
   let end=b.cards?min(runs.length,Math.ceil(length/step)*6):runs.length;
-  while(end&&clipped(runs,end-6,line))end-=6;
+  while(end&&clipped(runs,end-6,line,mask))end-=6;
   if(!end)return false;
   if(!record)return true;
   const {trimmed,counts,starts,original,slices}=record,i=trimmed.length;
   let first=0;
   if(!o.isInstancedMesh||b.views)
-   while(first<end-6&&clipped(runs,first,line))first+=6;
+   while(first<end-6&&clipped(runs,first,line,mask))first+=6;
   if(o.isInstancedMesh){
    // Avoid a new vertex binding to save only a handful of triangles.
    let skip=first/6*step;
@@ -364,7 +377,7 @@ const campusSight=(()=>{
    slices[i]=skip?sliceOf(b.views,skip):null
   }else{
    if(end-first>=14*6&&o.material===solidMat&&!g.groups.length)
-    splitFacade(o,runs,first,end,line,record);
+    splitFacade(o,runs,first,end,line,record,mask);
    if(!first&&end/6*step>=min(g.index.count,length))return true;
    starts[i]=first/6*step;
    counts[i]=min(g.index.count,length,end/6*step)-starts[i];
@@ -450,13 +463,18 @@ const campusSight=(()=>{
   return {geometry:g,matrix:new T.InterleavedBufferAttribute(matrix,12,base*12),
    sources:[],offsets:[],sizes:[]}
  }
- function uploadBlocks(data,first,end){
+ function uploadBlocks(data,first,end,gapStart,gapEnd){
   // Preserve writes still pending after a cancelled view or staged draw.
   const old=data.updateRanges[0];
   const a=first*data.stride,b=end*data.stride;
   if(old){
-   const right=max(b,old.start+old.count);
-   old.start=min(old.start,a);old.count=right-old.start
+   const last=data.updateRanges.at(-1);
+   const right=max(b,last.start+last.count);
+   old.start=min(old.start,a);old.count=right-old.start;
+   data.updateRanges.length=1
+  }else if(gapEnd-gapStart>=128){
+   data.addUpdateRange(a,(gapStart-first)*data.stride);
+   data.addUpdateRange(gapEnd*data.stride,(end-gapEnd)*data.stride)
   }else data.addUpdateRange(a,b-a);
   data.needsUpdate=true
  }
@@ -481,7 +499,9 @@ const campusSight=(()=>{
   }
   order.length=count;
   order.sort(byDepth);
-  let firstDirty=Infinity,endDirty=0;
+  // At most two uploads per buffer. Skip the widest unchanged region
+  // when it saves at least a full slot (6 KiB of transforms).
+  let firstDirty=Infinity,endDirty=0,gapStart=0,gapEnd=0;
   for(let i=0;i<order.length-1&&result.joins<slots;i++){
    const head=order[i].o;
    if(!order[i].fixed||head.count>=capacity)continue;
@@ -508,6 +528,7 @@ const campusSight=(()=>{
      matrix.array.set(o.count===m.count?m.array:m.array.subarray(a,a+12*o.count),12*to);
      tint.array.set(o.count===c.count?c.array:c.array.subarray(b,b+4*o.count),4*to);
      sources[k]=m;offsets[k]=to;sizes[k]=o.count;
+     if(endDirty&&to-endDirty>gapEnd-gapStart){gapStart=endDirty;gapEnd=to}
      firstDirty=min(firstDirty,to);endDirty=to+o.count
     }
     to+=o.count;
@@ -521,8 +542,8 @@ const campusSight=(()=>{
   for(let i=0;i<list.length;i++)if(list[i])list[n++]=list[i];
   list.length=n;
   if(endDirty){
-   uploadBlocks(result.stream.matrix,firstDirty,endDirty);
-   uploadBlocks(result.stream.tint,firstDirty,endDirty)
+   uploadBlocks(result.stream.matrix,firstDirty,endDirty,gapStart,gapEnd);
+   uploadBlocks(result.stream.tint,firstDirty,endDirty,gapStart,gapEnd)
   }
  }
  // Three updates whole skeletons before it tests visibility. The campus

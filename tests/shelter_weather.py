@@ -156,10 +156,19 @@ window.cycleProbe=()=>{
    if(!sky.every(Number.isFinite)||!key.every(Number.isFinite))throw Error('invalid diffuse light');
    const sunlight=uniforms.uDirect.value;
    const gain=(.957+.224*uniforms.uEvening.value)*(1-.858*night)*(1-.42*uniforms.uBlueHour.value);
+   // Clear sunlight warms red and cools blue slightly. Clouds, blue
+   // hour and night must all return it to the unshifted light cue.
+   const warmth=(1-night)*(1-u.y)*(1-uniforms.uBlueHour.value);
    for(let j=0;j<3;j++){
-    if(abs(key[j]-(sunlight.getComponent(j)*gain)**2)>1e-6)throw Error('stale daylight');
+    const tint=1+[.042,.013,-.016][j]*warmth;
+    if(abs(key[j]-(sunlight.getComponent(j)*gain*tint)**2)>1e-6)
+     throw Error('stale daylight at '+[season,i,j,night,u.y]);
     const base=sky[j],top=base+sky[j+3]+sky[j+6],bottom=base-sky[j+3]+sky[j+6];
-    if(!(top>base&&base>bottom&&bottom>.0))throw Error('inverted sky and ground');
+    if(!(top>base&&base>bottom&&bottom>.0))
+     throw Error('inverted sky and ground at '+[season,i,j,top,base,bottom]);
+    // Over -1 <= normal.y <= 1, the derivative has its minimum
+    // at one end. Three ordered samples alone can still hide a dip.
+    if(sky[j+3]<2*abs(sky[j+6]))throw Error('reversed light gradient at '+[season,i,j]);
    }
    if(w.fade<0||w.fade>1||!Number.isFinite(w.fade)||u.x<0||u.x>1)throw Error('invalid weather');
    if(i===6*stepsPerHour&&sun.x<.8||i===18*stepsPerHour&&sun.x>-.8)throw Error('sun did not cross campus');

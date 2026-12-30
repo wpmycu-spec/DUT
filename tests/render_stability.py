@@ -73,6 +73,9 @@ def run(path, webgl, desktop):
                 }""")
                 assert edge["pixels"] == 368 * 208 and not edge["diff"], edge
                 print("PASS clipped roof by the west entrance", edge, flush=True)
+                glows = page.evaluate("checkGlowPass()")
+                assert glows["lit"] > 0 and glows["submitted"] < glows["full"] and not glows["diff"], glows
+                print("PASS glow pixels and index changes", glows, flush=True)
                 for key, tier in (("west", 0), ("lake", 1), ("lake2", 2)):
                     page.set_viewport_size({"width": 384, "height": 216} if not desktop else
                                            {"width": 352, "height": 198})

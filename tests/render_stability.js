@@ -202,7 +202,9 @@ window.checkEntityPoses=()=>{
    }else if(key==='dorm'){
     indoor='room';gaze(6300,1.6,2.7,6300,1.3,0)
    }else campusProfile.place(key,1,0,1,false);
-   elapsed+=.07;prepareCampusView(.07,{});
+   elapsed+=.07;
+   const prepared=prepareCampusView(.07,{});
+   if(prepared.mirrorWater!==mirrorTarget(camera))throw Error('Stale reflection at '+key);
    const roots=scene.children.map(o=>[o,o.matrixWorldAutoUpdate]),pose=new Map();
    let skipped=0;
    renderer.render=()=>{
@@ -392,4 +394,44 @@ window.checkReversal=()=>{
  }
  const path=[-1,.42,-.42,.52,-.54,.53,3.5,-2];
  return {raw:path.map(v=>visit(v,false)),stable:path.map(v=>visit(v,true))}
+};
+
+// Exercise the real indexed GL draw. A purely geometric inclusion test
+// would miss a stale index buffer when the camera jumps to a new district.
+window.checkGlowPass=()=>{
+ const source=lightMeshes[0],stage=new T.Scene(),gl=renderer.getContext();
+ const geo=source.geometry,base=geo.clone().setIndex(null);
+ const narrow=new T.Points(geo,source.material),wide=new T.Points(base,source.material);
+ narrow.onBeforeRender=source.onBeforeRender;
+ const lamps=base.attributes.strength.array.findIndex(r=>r<0);
+ const total=base.attributes.position.count;
+ if(lamps<=0||lamps>=total)throw Error('Missing window lights');
+ const original=renderer.getRenderTarget(),color=renderer.getClearColor(new T.Color()),alpha=renderer.getClearAlpha();
+ const report={frames:0,full:0,submitted:0,lit:0,diff:0};
+ try{
+  renderer.setRenderTarget(null);renderer.setClearColor(0,0);
+  for(const [name,level,snow,eco] of [['west',2,3,false],['lake',1,1,false],['main',1,3,false],
+        ['main',0,3,true],['rainbow',2,3,false],['west',1,1,false]]){
+   campusProfile.place(name,level,3,snow,eco);
+   const width=screenCanvas.width,height=screenCanvas.height;
+   const count=snow===3&&!eco&&level>0?total:lamps;
+   base.setDrawRange(0,count);
+   function draw(obj){
+    stage.add(obj);renderer.clear();renderer.render(stage,camera);stage.remove(obj);
+    const rgba=new Uint8Array(width*height*4);
+    gl.readPixels(0,0,width,height,gl.RGBA,gl.UNSIGNED_BYTE,rgba);
+    if(gl.getError()||gl.isContextLost())throw Error('Glow draw failed');
+    return rgba
+   }
+   const filtered=draw(narrow),full=draw(wide);
+   for(let j=0;j<full.length;j+=4){
+    if(full[j]+full[j+1]+full[j+2]>0)report.lit++;
+    if(filtered[j]!==full[j]||filtered[j+1]!==full[j+1]||filtered[j+2]!==full[j+2])report.diff++
+   }
+   report.frames++;report.full+=count;report.submitted+=geo.drawRange.count
+  }
+  return report
+ }finally{
+  renderer.setClearColor(color,alpha);renderer.setRenderTarget(original);base.dispose()
+ }
 };

@@ -2,9 +2,10 @@
 // the live scene. The return point only lives in this tab and is never
 // exported as part of the student's profile or sent to other players.
 const scenicWalk=(()=>{
- let home=null,frame=null;
+ let home=null,frame=null,etchings,seasonFilter='all';
  // Small engravings on the eight swatches, drawn in the ink of each card.
  function drawing(index){
+  if(etchings)return etchings[index];
   const rays=(path,n)=>Array.from({length:n},(_,j)=>
    '<path transform="rotate('+j*360/n+')" d="'+path+'"/>').join('');
   const blossom=(x,y,scale)=>`<g transform="translate(${x} ${y}) scale(${scale})"><circle r="1.7"/>${rays('M-1 -2Q-9 -10 -3 -15L0 -13L3 -15Q9 -10 1 -2',5)}</g>`;
@@ -18,28 +19,63 @@ const scenicWalk=(()=>{
    '<path d="M14 74H115M22 67V42H42V31H53V23H84V31H95V42H110V67ZM52 67V46H85V67M47 46H90M57 50V64M64 50V64M72 50V64M80 50V64M28 49H36M28 55H36M99 49H105M99 55H105M19 35Q30 24 40 31M84 12L86 16L90 18L86 20L84 24L82 20L78 18L82 16Z"/>',
    '<path d="M77 15A30 30 0 1 0 104 57A32 32 0 0 1 77 15ZM95 19L97 27L105 29L97 31L95 39L93 31L85 29L93 27ZM35 12L36 18L42 19L36 21L35 27L33 21L27 19L33 18ZM23 54L24 59L29 60L24 61L23 66L22 61L17 60L22 59Z"/>'
   ];
-  return '<svg class="sky-etching" viewBox="0 0 120 100" aria-hidden="true" fill="none" stroke="currentColor" stroke-linejoin="round" stroke-linecap="round" stroke-width="1.6">'+motif[index]+'</svg>'
+  etchings=motif.map(paths=>'<svg class="sky-etching" viewBox="0 0 120 100" aria-hidden="true" fill="none" stroke="currentColor" stroke-linejoin="round" stroke-linecap="round" stroke-width="1.6">'+paths+'</svg>');
+  return etchings[index]
  }
  function cards(coverOnly=false){
   const list=coverOnly?WINTER_VIEWS.map(v=>SCENIC_VIEWS.find(s=>s.id===v.id)):SCENIC_VIEWS;
-  return '<div class="view-cards">'+list.map((s,i)=>
-   `<button class="view-card" data-act="scenicGo" data-val="${s.id}" aria-label="前往${esc(s.title)}，${seasons[s.season]}${periods[s.time]}">
-   <img decoding="async" alt="" src="${s.image}">
-   <span class="view-no">${(i+1).toString().padStart(2,'0')}</span>
-   <span class="view-legend"><strong>${esc(s.title)}</strong><small>${seasons[s.season]}　·　${periods[s.time]}</small></span>
-   <span class="view-arrow">${ico('arrow',17)}</span></button>`).join('')+'</div>'
+  const current=coverOnly?null:viewpoint();
+  return '<div class="view-cards">'+list.map((s,i)=>{
+   const title=esc(s.title),when=seasons[s.season]+' · '+periods[s.time],tip=esc(s.tip);
+   const here=current===s;
+   const image=`<img decoding="async" width="640" height="360" alt="" data-view="${s.id}">`;
+   const copy=coverOnly?image+`<span class="view-legend"><strong>${title}</strong><small>${when}</small></span><span class="view-arrow">${ico('arrow',17)}</span>`:
+    `<span class="atlas-photo">${image}</span>
+     <span class="atlas-copy"><span class="atlas-title"><strong>${title}</strong>${ico(here?'pin':'arrow',16)}</span>
+     <small><span>${String(i+1).padStart(2,'0')}</span>${when}</small>
+     <span class="atlas-tip">${tip}</span></span>`;
+   return `<button class="view-card" data-act="scenicGo" data-val="${s.id}" data-season="${s.season}"
+    ${here?'aria-current="location" title="当前机位，点此恢复构图"':''}
+    aria-label="${here?'重新取景，':'前往'}${title}，${when}${coverOnly?'':'。'+tip}">${copy}</button>`
+  }).join('')+'</div>'
+ }
+ // Avoid copying the embedded WebPs into a large HTML string on each visit.
+ // Filtering leaves the same decoded images, buttons and keyboard focus in place.
+ function mount(page){
+  for(const img of page.querySelectorAll('img[data-view]')){
+   const shot=SCENIC_VIEWS.find(s=>s.id===img.dataset.view);
+   if(shot)img.src=shot.image
+  }
+  if(seasonFilter!=='all'&&page.classList.contains('sheet-scenery'))filter(seasonFilter)
+ }
+ function filter(value){
+  const page=dom('page');
+  const choices=page.querySelectorAll('[data-act=scenicFilter]');
+  if(!Array.from(choices).some(b=>b.dataset.val===value))return;
+  seasonFilter=value;
+  for(const b of choices)b.setAttribute('aria-pressed',String(b.dataset.val===value));
+  let count=0;
+  for(const card of page.querySelectorAll('.view-card')){
+   card.hidden=value!=='all'&&card.dataset.season!==value;
+   if(!card.hidden)count++
+  }
+  page.querySelector('.atlas-total').textContent=count+' 个机位'
  }
  function link(){
-  return home?btn('scenicBack','返回取景前的位置','back','minor small'):''
+  return home?btn('scenicBack','返回原处','back','minor small'):''
  }
  function preview(){
-  return '<div class="spread view-heading"><h3>走进封面</h3>'+btn('scenery','全部取景地','arrow','hollow small')+
-   '</div>'+cards(true)+'<div class="spread wrap view-after"><p>点击照片，前往同一机位并切换天色。</p>'+link()+'</div>'
+  return '<div class="spread view-heading"><h3>走进封面</h3><p>点照片，回到初雪那天。</p></div>'+cards(true)
  }
  function page(){
-  return sectionTop('凌水校区　/　四季漫游','校园取景地',btn('weather','四季与光线','dusk','hollow small'))+
-   '<div class="spread wrap view-after"><p>点照片前往同一机位，季节和天色会随之切换。走动后恢复常用视角。</p>'+link()+'</div>'+
-   framingUI.link()+cards()+'<p class="muted view-caption">'+(touched?'点击拍照':'按 '+esc(keyName('P'))+' 拍照')+'，可以把眼前的校园做成封面，也能保存无字原片。</p>'
+  const choices=['全部',...seasons].map((label,i)=>
+   `<button data-act="scenicFilter" data-val="${i?i-1:'all'}" aria-pressed="${!i}">${label}</button>`).join('');
+  return '<header class="atlas-head"><h2>取景地图鉴</h2><div class="atlas-tools">'+
+   link()+framingUI.link(true)+btn('weather','四季与光线','dusk','atlas-light')+'</div></header>'+
+   '<p class="atlas-intro">点照片前往机位，季节和天色随之切换。</p>'+
+   '<div class="atlas-bar"><div role="group" aria-label="按季节筛选">'+choices+'</div>'+
+   '<span class="atlas-total" role="status">'+SCENIC_VIEWS.length+' 个机位</span></div>'+cards()+
+   '<p class="view-caption">'+(touched?'横握手机，点「拍照」。切换到「3∶4」可拍竖幅。':'按 '+esc(keyName('P'))+' 拍照，可选「封面」或「原片」。')+'走动后恢复常用视角。</p>'
  }
  function prepare(){
   resetActivity();closePage();hideChat();clearRoute();
@@ -47,21 +83,19 @@ const scenicWalk=(()=>{
   dom('tutorial').hidden=true;
   frame=null
  }
- function revised(view){return view.id==='main'||view.id==='lake'||view.id==='ling'}
  // Keep a landscape's off-centre subject inside the frame on a tablet.
  // Blend the two sight lines in world space, so even a view across north
  // cannot swing through the opposite direction while the window is resized.
  function composition(view,aspect){
   const [,y,,tx,ty,tz,fov]=view.camera;
-  const portrait=view.target||[tx,ty,tz];
-  const cover=view.cover&&view.target;
-  const w=cover?sat((aspect-.82)/(16/9-.82)):(aspect<.92?0:1);
+  const portrait=view.target;
+  const w=sat((aspect-.82)/(16/9-.82));
   const dx=mix(portrait[0],tx,w)-walker.x,dz=mix(portrait[2],tz,w)-walker.z;
   const dh=mix(portrait[1],ty,w)-y;
-  let lens=mix(view.vertical||max(58,fov),fov,w);
+  let lens=mix(view.vertical,fov,w);
   // Tall phones would crop the two sides of the 9:16 shot. Keep its
   // horizontal coverage and allow extra sky and ground instead.
-  if(cover&&aspect<9/16)
+  if(aspect<9/16)
    lens=min(92,2*Math.atan(Math.tan(lens*PI/360)*9/16/max(.36,aspect))*180/PI);
   return {yaw:atan2(dx,-dz),pitch:atan2(dh,hypot(dx,dz)),fov:lens}
  }
@@ -70,34 +104,28 @@ const scenicWalk=(()=>{
   walker.yaw=yaw;walker.facing=PI-yaw;walker.pitch=pitch;fovBase=fov;
   frame={x:walker.x,z:walker.z,view,aspect,yaw,pitch,fov}
  }
+ function viewpoint(){
+  return frame&&!frame.moving&&!walker.third&&!walker.fly&&!walker.bike&&!indoor&&
+   dist2(walker.x,walker.z,frame.x,frame.z)<.18?frame.view:null
+ }
  function framedLens(aspect){
-  if(!frame||frame.moving||!frame.view.cover||!revised(frame.view)||abs(frame.yaw-walker.yaw)>.0001||
+  if(!viewpoint()||abs(frame.yaw-walker.yaw)>.0001||
      abs(frame.pitch-walker.pitch)>.0001||abs(fovBase-frame.fov)>.001)return null;
   return composition(frame.view,aspect)
  }
  function go(id,keepLight=false){
   const view=SCENIC_VIEWS.find(row=>row.id===id);
   if(!view||activeScene!=='walk')return;
+  // The weather and photo quests can pick a card outside the last filter.
+  if(seasonFilter!=='all')seasonFilter=String(view.season);
   // Capture the player's sky and pose after releasing any event override.
   modulesUI.events?.cancel?.('travel');
   if(!home)home={...outsidePose(),season,period,sunSlot,fov:fovBase,...campusWeather.capture()};
   prepare();
   if(!keepLight){modulesUI.day.manualTime();season=view.season;setLighting(view.time);campusWeather.restore()}
-  if(revised(view)){
   const [x,,z]=view.camera;
   placeWalker(x,z);walker.third=false;
   frameAt(view,innerWidth/max(1,innerHeight));
-  }else{
-  const [x,y,z,tx,ty,tz,fov]=view.camera;
-  const tall=innerWidth/innerHeight<.92;
-  const aim=tall&&view.target?view.target:[tx,ty,tz];
-  placeWalker(x,z);walker.third=false;
-  const dx=aim[0]-walker.x,dz=aim[2]-walker.z;
-  walker.yaw=atan2(dx,-dz);walker.facing=PI-walker.yaw;
-  walker.pitch=atan2(aim[1]-y,hypot(dx,dz));
-  fovBase=tall?(view.vertical||max(58,fov)):fov;
-  frame={x:walker.x,z:walker.z,fov:fovBase,view};
-  }
   onTravel(view.title);queueDraw();saveProgress()
  }
  function back(){
@@ -113,11 +141,9 @@ const scenicWalk=(()=>{
   // Once a player edits the zoom or travels elsewhere the normal camera
   // owns the lens again. Do not write a postcard FOV into their preferences.
   if(abs(fovBase-frame.fov)>.001){frame=null;return}
-  if(!frame.moving&&!walker.third&&!walker.fly&&!walker.bike&&
-     dist2(walker.x,walker.z,frame.x,frame.z)<.18){
-   if(!revised(frame.view))return;
+  if(viewpoint()){
    const aspect=innerWidth/max(1,innerHeight);
-   if(frame.view.cover&&abs(aspect-frame.aspect)>.001&&
+   if(abs(aspect-frame.aspect)>.001&&
       abs(frame.yaw-walker.yaw)<.0001&&abs(frame.pitch-walker.pitch)<.0001)
     frameAt(frame.view,aspect);
    return
@@ -126,5 +152,5 @@ const scenicWalk=(()=>{
   fovBase=frame.fov=mix(fovBase,profile.fov,reduceMotion()?1:1-exp(-dt*4.8));
   if(abs(fovBase-profile.fov)<.08){fovBase=profile.fov;frame=null}
  }
- return {go,back,link,step,framedLens,preview,page,drawing,clear(){home=frame=null},get active(){return !!frame}}
+ return {go,back,link,step,viewpoint,framedLens,preview,page,drawing,mount,filter,clear(){home=frame=null;seasonFilter='all'},get active(){return !!frame}}
 })();

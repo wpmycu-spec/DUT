@@ -359,7 +359,7 @@ function buildWater(){
    lit+=lamps*(.257+.162*frost);
    o=mix(o,lit,ice);
   }
-  gl_FragColor=vec4(air(o,vP),1.);
+  gl_FragColor=vec4(air(o,vP,rayLength),1.);
  }`);
  for(let s of ponds){
   let poly=s.p.map(p=>new T.Vector2(...p));
@@ -499,6 +499,11 @@ const lowWaterline=(()=>{
 const mirrorWindow=(()=>{
  const polygon=()=>Array.from({length:7},()=>V3());
  const a=polygon(),b=polygon(),scope=mat4();
+ // Shared scratch storage. Keep double precision until the last division,
+ // so water just behind the reflected eye cannot lose its wave margin.
+ let clipSpace=new Float64Array(0),mask=new Uint8Array(0);
+ const lastTransform=mat4(),lastLens=mat4();
+ let lastTarget=null,lastSurfaces,lastLevel,lastStreaks,lastW,lastH;
  // A triangle clipped by four half-planes has at most seven corners.
  // Each point stores clip-space X, Y and W (in z).
  function clip(src,n,dst,x,y,w){
@@ -514,6 +519,12 @@ const mirrorWindow=(()=>{
  }
  return function(target,lens,transform,level,surfaces,streaks){
   const m=transform.elements,W=target.width,H=target.height;
+  // Shorelines are immutable. With a stationary camera only the
+  // reflected content changes. Keep drawing it at the requested rate.
+  if(target===lastTarget&&surfaces===lastSurfaces&&level===lastLevel&&streaks===lastStreaks&&
+     W===lastW&&H===lastH&&target.scissorTest&&lastTransform.equals(transform)&&lastLens.equals(lens))
+   return scope;
+  lastTarget=null;
   // Include a ripple even if its undistorted UV falls outside the map.
   // The shader clamps the ray offsets. Only lit water can sample the
   // two additional streaks: allow .008 in X even during heavy rain and
@@ -525,13 +536,33 @@ const mirrorWindow=(()=>{
    // The banks curve around the player. The enclosing rectangle can
    // contain the eye even when the nearest water is across the path.
    // Clip the exact triangles already used by the water draw instead.
-   const idx=s.waterIndices;
+   const idx=s.waterIndices,points=s.p;
+   if(mask.length<points.length){
+    mask=new Uint8Array(points.length);clipSpace=new Float64Array(points.length*3)
+   }
+   // A shoreline vertex belongs to several triangles. Project it once.
+   // Only triangles straddling a boundary need polygon clipping.
+   for(let i=0;i<points.length;i++){
+    const p=points[i],x=p[0],z=p[1],j=3*i;
+    const u=clipSpace[j]=m[0]*x+m[4]*s.y+m[8]*z+m[12];
+    const v=clipSpace[j+1]=m[1]*x+m[5]*s.y+m[9]*z+m[13];
+    const w=clipSpace[j+2]=m[3]*x+m[7]*s.y+m[11]*z+m[15];
+    const dx=w*(1+2*ex),dy=w*(1+2*ey);
+    mask[i]=(u< -dx?1:0)|(u>dx?2:0)|(v< -dy?4:0)|(v>dy?8:0)
+   }
    for(let k=0;k<idx.length;k+=3){
-    for(let i=0;i<3;i++){
-     const p=s.p[idx[k+i]],x=p[0],z=p[1];
-     a[i].set(m[0]*x+m[4]*s.y+m[8]*z+m[12],m[1]*x+m[5]*s.y+m[9]*z+m[13],
-              m[3]*x+m[7]*s.y+m[11]*z+m[15])
+    const u=mask[idx[k]],v=mask[idx[k+1]],w=mask[idx[k+2]];
+    if(u&v&w)continue;
+    if(!(u|v|w)){
+     for(let i=0;i<3;i++){
+      const j=3*idx[k+i],depth=clipSpace[j+2];
+      if(depth<=.0001){target.scissorTest=false;return lens}
+      const x=clipSpace[j]/depth,y=clipSpace[j+1]/depth;
+      left=min(left,x);right=max(right,x);bottom=min(bottom,y);top=max(top,y)
+     }
+     continue
     }
+    for(let i=0;i<3;i++)a[i].fromArray(clipSpace,3*idx[k+i]);
     let n=clip(a,3,b, 1,0,1+2*ex);
     n=clip(b,n,a,-1,0,1+2*ex);
     n=clip(a,n,b,0, 1,1+2*ey);
@@ -550,6 +581,8 @@ const mirrorWindow=(()=>{
   target.scissorTest=w>0&&h>0&&(w<W||h<H);
   if(!target.scissorTest)return lens;
   target.scissor.set(x,y,w,h);
+  lastTarget=target;lastSurfaces=surfaces;lastLevel=level;lastStreaks=streaks;
+  lastW=W;lastH=H;lastTransform.copy(transform);lastLens.copy(lens);
   // The tighter frustum is only for selecting static batches. Three still
   // projects onto the full target, including for the staged first frame.
   return scope.set(W/w,0,0,(W-w-2*x)/w,0,H/h,0,(H-h-2*y)/h,0,0,1,0,0,0,0,1).multiply(lens)
@@ -596,8 +629,8 @@ function aimMirror(eye,level,align=false){
  }
  if(align||near>eye.near)mirrorCam.projectionMatrixInverse.copy(mirrorCam.projectionMatrix).invert()
 }
-function updateReflections(force=false){
- const p=camera.position,water=mirrorTarget(camera);
+function updateReflections(force=false,water=mirrorTarget(camera)){
+ const p=camera.position;
  lowWaterline.update(p);
  if(!water){setU('uMirrorOn',0);mirrorTime=-100;return}
  const level=water.y;
@@ -681,20 +714,25 @@ function prepareCampusView(dt,opts){
  // Match the pavement shader's threshold. A trace of dawn at arrival
  // should not bake the whole campus light atlas on the first sunny frame.
  if(!indoor&&night>=.01)bakeStreetLight();
- let ctx={camera,night,season,climate:campusWeather,rain:uniforms.uWeather.value.x,x:p.x,z:p.z,h:p.y,indoor,...opts};
+ // Resolve the water surface once, before the moving actors choose
+ // whether to keep geometry outside the main view for a reflection.
+ camera.updateMatrixWorld();
+ const ctx={camera,night,season,climate:campusWeather,rain:uniforms.uWeather.value.x,
+  x:p.x,z:p.z,h:p.y,indoor,...opts,mirrorWater:mirrorTarget(camera)};
  for(let t of ticks)t(elapsed,dt,ctx);
  floating.visible=driftVisible(p);
  sky.visible=!indoor;
  if(meadow)meadow.mesh.visible=false;
  hedgeTips.hide();
- fitVisibleFrame(p);return true
+ fitVisibleFrame(p);return ctx
 }
 function actualRender(dt=.016,force=false,opts={}){
  if(typeof firstFrame!=='undefined'&&firstFrame.take(dt,opts))return;
- if(!prepareCampusView(dt,opts))return;
+ const ctx=prepareCampusView(dt,opts);
+ if(!ctx)return;
  const p=camera.position;
  refreshShadow(p,force);
- if(!indoor&&updateReflections(force))fitVisibleFrame(p);
+ if(!indoor&&updateReflections(force,ctx.mirrorWater))fitVisibleFrame(p);
  updateMeadow(p);hedgeTips.update(p);
  sky.position.copy(p);campusSight.draw();
  const keepDepth=quality===2&&visualOptions.shadows;

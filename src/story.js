@@ -80,6 +80,9 @@ function receiveCampusMedia(){
      const img=dom('winterScenery').children[i].lastElementChild;
      if(img.hasAttribute('src'))img.src=view.image;
     }
+    for(const shot of SCENIC_VIEWS){
+     if(!shot.cover)shot.image=read('scenic-'+shot.id,'image/webp')
+    }
     resolve(true)
    }catch{
     window.campusError('游戏文件没有完整加载。请重新加载，或将离线包解压后，用浏览器打开云游大工.html。');

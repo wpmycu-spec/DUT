@@ -206,6 +206,42 @@ def check(page, url):
     silent()
     js("elapsed+=181;moveTo('lake');walker.speed=2;updateHUD(true)")
     silent()  # already heard in this light
+    # Isolate the fountain from the walk loop and all environmental beds.
+    js("season=1;moveTo('fountain');elapsed=23.7;tickSounds()")
+    page.wait_for_function('peak()>.004')
+    page.wait_for_function('t=>contexts.at(-1).currentTime>t', arg=page.evaluate('contexts.at(-1).currentTime+.8'))
+    assert page.evaluate('peak()>.001'), 'silent across the water loop'
+    js("season=3;tickSounds()")
+    silent()
+    js("season=0;elapsed=9;tickSounds()")
+    page.wait_for_function('peak()>.004')
+    js("openPage('settings');tickSounds()")
+    silent()
+    js("closePage();elapsed=17;tickSounds()")
+    page.wait_for_function('peak()>.004')
+    assert js("startCamera();tickSounds();mode.kind==='camera'&&!mode.review")
+    page.wait_for_function('t=>contexts.at(-1).currentTime>t', arg=page.evaluate('contexts.at(-1).currentTime+.75'))
+    assert page.evaluate('peak()>.001'), 'opening the live camera silenced the fountain'
+    # The clock is paused in review. Exercise the real shutter transition,
+    # with a small 2D backing store in place of the WebGL drawing buffer.
+    assert js("""Object.assign(renderer,{
+      getPixelRatio(){return 1},
+      setDrawingBufferSize(w,h){
+        screenCanvas.width=384;screenCanvas.height=Math.round(384*h/w)
+      },
+      getContext(){return {drawingBufferWidth:screenCanvas.width,
+        drawingBufferHeight:screenCanvas.height,isContextLost:()=>false}}
+    });metrics.screenDirty=false;dispatch('album-snap');!!mode.review&&!metrics.screenDirty""")
+    silent()
+    js("resetActivity();tickSounds()")
+    page.wait_for_function('peak()>.004')
+    js("profile.volMusic=0;updateAudioMix();tickSounds()")
+    silent()
+    js("profile.volMusic=92;updateAudioMix();tickSounds()")
+    page.wait_for_function('peak()>.004')
+    js("moveTo('west');tickSounds()")
+    silent()
+    print('PASS fountain music, loop boundary, winter, menu, live camera, review, volume, distance')
     js("setSound(false)")
     assert not errors, errors
     print('PASS landmark music, different day/night phrases, cooldown, menu and reading-room fades')

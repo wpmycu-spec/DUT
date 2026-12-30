@@ -24,16 +24,17 @@ const framingUI=(()=>{
   return '<span class="frame-stars" aria-label="'+n+' 颗星">'+[1,2,3].map(i=>
    '<i'+(i<=n?' class="lit"':'')+'>'+ico('star',15)+'</i>').join('')+'</span>'
  }
- function link(){
+ function link(compact=false){
+  if(compact)return btn('framing-book','凌水寻景 '+count()+'/5','viewpoint','atlas-task');
   return '<button class="frame-link" data-act="framing-book">'+ico('viewpoint',22)+
    '<span><b>凌水寻景</b><small>调镜头，拍下五处校园风景</small></span><strong>'+count()+' / 5</strong>'+ico('right',16)+'</button>'
  }
  function page(){
   const n=count();
   const cards=locations.map((row,i)=>{
-   const rank=best(row),shot=SCENIC_VIEWS.find(v=>v.id===row.id);
+   const rank=best(row);
    return '<button data-act="framing-begin" data-val="'+row.id+'" class="frame-card">'+
-    '<img alt="" decoding="async" src="'+shot.image+'"><span class="frame-copy"><small>0'+(i+1)+'</small><b>'+row.name+'</b>'+
+    '<img alt="" decoding="async" data-view="'+row.id+'"><span class="frame-copy"><small>0'+(i+1)+'</small><b>'+row.name+'</b>'+
     starsMarkup(rank)+'</span><span class="frame-go">'+(rank?'再拍':'去拍')+ico('arrow',16)+'</span></button>'
   }).join('');
   return sectionTop('凌水照相馆　/　取景挑战','凌水寻景',btn('page','看相册','photo','hollow small','album'))+

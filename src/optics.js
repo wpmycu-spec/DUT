@@ -120,7 +120,9 @@ const campusLens=(()=>{
     float ring=(float(i)+.5+.88*jitter*spread)/3.;
     vec2 offset=round(axis*(1.5+ring*ring*span));
     for(int j=0;j<4;j++){
-     vec3 delta=point(q+offset*px)-p;
+     // The depth sampler clamps at the edge. Clamp the reconstructed
+     // ray to the same texel instead of inventing a wall off screen.
+     vec3 delta=point(clamp(q+offset*px,px*.5,1.-px*.5))-p;
      float r2=dot(delta,delta);
      float projection=dot(norm,delta)*inversesqrt(max(r2,.0000001));
      sum+=max(0.,projection-.063)*max(0.,1.-r2*invRadius2);
@@ -270,6 +272,7 @@ const campusLens=(()=>{
   uniform sampler2D light;
   uniform sampler2D relief;
   uniform vec3 tint;
+  uniform vec4 toLight;
   // Cross-bilateral reconstruction. A column close to the camera must
   // never leave a dark halo in the sky or on a wall across the street.
   vec4 resolve(vec2 uv,float z){
@@ -281,7 +284,11 @@ const campusLens=(()=>{
    // Four bilinear footprints overlap slightly. Filter the lighting
    // only, keeping the centre depth and the original colour at full size.
    vec2 h=.45/vec2(textureSize(relief,0));
-   float z=log2(1.+min(254.,distanceAt(v)))*.125;
+   float distanceToEye=distanceAt(v);
+   // AO has faded to zero by 98 m. Without shafts or lamp scattering,
+   // sky and distant buildings need no bilateral reconstruction.
+   if(distanceToEye>112.&&toLight.w<=.001&&lampCount==0)return vec3(0.);
+   float z=log2(1.+min(254.,distanceToEye))*.125;
    vec4 s=resolve(v-h,z)+resolve(v+h,z);
    h.y=-h.y;
    s+=resolve(v-h,z)+resolve(v+h,z);
@@ -315,6 +322,11 @@ const campusLens=(()=>{
    // before adding shafts and glare, which should remain diffuse.
    float y=dot(c,vec3(.299,.587,.114));
    float detail=clamp(y-lit.a,-.091,.091);
+   // Use the neighbourhood luminance already in the blur texture.
+   // Broad white surfaces need less diffusion than a point source
+   // against a dark background. This also preserves snowy footprints.
+   float bright=smoothstep(.52,.91,lit.a);
+   float sheltered=1.-smoothstep(.11,.38,lit.a);
    if(frustum.z>.0){
     vec3 local=incident();
     c*=1.-local.x*(.58-.27*smoothstep(.63,.94,y))*(1.-.22*night);
@@ -332,10 +344,11 @@ const campusLens=(()=>{
    // A warm lamp keeps its own colour. Daylight diffusion is restrained.
    vec3 glow=lit.rgb*optics.x;
    if(optics.w>.0)glow+=vec3(1.,.78,.48)*sunBloom();
-   c+=glow*(1.-c*.93);
+   c+=glow*(1.-c*.93)*(1.-.42*bright);
    // A small neutral lift in local contrast separates stone courses
    // and lettering from the broad falloff around a window or street lamp.
-   c+=detail*mid*(.119+.066*fine)*(1.-.48*dusk);
+   c+=detail*(mid*(.119+.066*fine)*(1.-.48*dusk)+.089*bright);
+   c+=c*(1.-c)*(.073*sheltered-.061*bright);
    if(fine>.5){
     float toe=1.-smoothstep(.03,.53,y);
     float warm=smoothstep(.43,.88,y)*(1.-night);

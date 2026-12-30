@@ -1,11 +1,11 @@
 // Real parked bicycles are part of the same static batches as the street.
 // Keep buffer ranges, not 100 extra Object3Ds per bicycle. Borrowing one sinks
 // just its own geometry. On dismount, the campus pool returns it to its stand.
-const parkedCycles=[];
+const cycleIndex=new Spatial(10),parkedCycles=cycleIndex.items;
 let cycleRecord=null,activeCycle=null;
 function parkCycle(frame,electric=false,blue=false,dock=''){
  cycleRecord={x:frame.x,y:frame.y,z:frame.z,a:frame.a,electric,blue,dock,ranges:new Map()};
- parkedCycles.push(cycleRecord)
+ cycleIndex.add(cycleRecord,[[frame.x,frame.z]],4)
 }
 function cycleRange(batch,start,n,instanced){
  const ref=batch.cycleRef||(batch.cycleRef={});
@@ -13,10 +13,13 @@ function cycleRange(batch,start,n,instanced){
  if(q){q.end=start+n;return}
  cycleRecord.ranges.set(ref,{start,end:start+n,instanced,backup:null})
 }
+function cyclePrompt(c){
+ return c.blue?(c.electric?'骑小蓝共享电动车':'骑小蓝共享自行车'):'骑走这辆单车'
+}
 function nearbyCycle(p,r=3.3){
  if(indoor||p.x>3900)return null;
  let nearest=null,best=r*r;
- for(const a of parkedCycles){
+ for(const a of r<=4?cycleIndex.at(p.x,p.z):parkedCycles){
   if(abs(p.x-a.x)>r||abs(p.z-a.z)>r||abs(p.y-a.y)>1.25)continue;
   const d=dist2(p.x,p.z,a.x,a.z);
   if(d<best){nearest=a;best=d}

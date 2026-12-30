@@ -120,7 +120,7 @@ function riding(){
   }
   crew.handlebar.visible=true;
   for(const model of [0,1,2]){
-    loan.electric=model>0;loan.blue=model===1;
+    loan.electric=model===1;loan.blue=model>0;
     for(let h=0;h<8;h++){
       p.look=h<<7|h<<10|h<<13;p.color=h;
       peer.look=(7-h)<<7|(7-h)<<10|(7-h)<<13;
@@ -507,7 +507,7 @@ function foldedLimbs(){
   let rig,first,cut,frames=0;
   for(const outfit of [7,4])for(const motion of ['idle','walk','run','wave','cheer','heart','photo','sit','crouch','bike','read']){
     for(let vehicle=0;vehicle<(motion==='bike'?3:1);vehicle++)for(let h=0;h<8;h++){
-      loan.electric=vehicle>0;loan.blue=vehicle===1;
+      loan.electric=vehicle===1;loan.blue=vehicle>0;
       p.look=(outfit<<13)|(h<<10)|(1<<16);
       p.studying=motion==='read';p.action=p.studying?'sit':motion;
       for(let i=0;i<24;i++){

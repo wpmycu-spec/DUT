@@ -122,7 +122,7 @@ function settingsPage(){
  '<div class="chips sticky-set">'+Object.entries(preferenceNames).map(([k,v])=>btn('settingsTab',v,'',k===tab?'chosen':'',k)).join('')+'</div>';
  if(tab==='controls'){
   html+=touched?touchControls(tools):`<div class="chapter spread"><h3>视角与移动</h3>${btn('resetPrefs','恢复操作默认值','restart','hollow small','controls')}</div>
-   <div class="tile pref-stack">${['sensitivity','touchSensitivity','verticalSense','keyTurn','pace','fov','orbitDistance','bikeTurn','flightSpeed','deadZone'].map(settingRange).join('')}
+   <div class="tile pref-stack"><div class="control-ranges">${['sensitivity','touchSensitivity','verticalSense','keyTurn','pace','fov','orbitDistance','bikeTurn','flightSpeed','deadZone'].map(settingRange).join('')}</div>
    ${switchRow('dynamicLook','鼠标跟随视角',walkHelp('点击场景锁定鼠标，按 L 释放，按 Tab 打开设置。关闭跟随后按住拖动。'))}
    ${p.dynamicLook?switchRow('rawLook','鼠标原始输入','锁定指针时请求关闭系统鼠标加速。设备不支持时自动使用常规输入。'):''}
    <p class="muted">步行、骑车和飞行时，按住左或右 Shift 冲刺，松开恢复常速。触屏点加速图标切换。</p>
@@ -238,13 +238,14 @@ function diaryPage(k){
   }
   const calendar=['校道花开','绿荫与音乐喷泉','西山银杏正黄','操场铺了层薄雪'];
   const day=['日光落在教学楼','云边一抹霞光','路灯初亮','去湖畔看星星'];
-  return sectionTop('场景　/　此设备可见','四季与光线',btn('close','看风景','eye','primary small'))+
+  return '<header class="atlas-head"><h2>四季与光线</h2><div class="atlas-tools">'+
+  scenicWalk.link()+btn('scenery','取景地图鉴','camera','atlas-light')+'</div></header>'+
   '<section class="climate">'+options('sky',climate.skyNames,climate.weather,['leaf','sun','rain','snow','cloud'])+
   options('solar',climate.timeNames,climate.clock,['clock','sunrise','dusk','restart'])+
   `<p>自动天气会在晴天和阵雨间变化，冬季下雪。自动昼夜每 ${climate.dayMinutes} 分钟循环一次。</p>`+
   switchRow('autoSeason','四季轮转',`自动昼夜下，每天凌晨 ${climate.seasonHour} 点换季。手选季节可固定。`,climate.autoSeason,'cycleSeasons')+'</section>'+
   [['选择季节',seasons,calendar,season],['一天之中',periods,day,climate.clock==='fixed'?period:-1]].map(([head,list,desc,idx],t)=>`<h3 class="chapter">${head}</h3><div class="swatches">${list.map((label,i)=>`<button class="weather-swatch tone-${i+4*t} ${idx===i?'chosen':''}" aria-pressed="${idx===i}" data-act="${t?'period':'season'}" data-val="${i}">${scenicWalk.drawing(i+4*t)}<span>${idx===i?ico('check',19):ico(t&&i>1?'moon':'sun',18)}</span><strong>${label}</strong><small>${desc[i]}</small></button>`).join('')}</div>`).join('')+
-  scenicWalk.preview()+'<p class="muted">一起合影时，记得和同伴说好季节和天气。</p>';
+  scenicWalk.preview()+'<p class="muted">设置只在本机生效。合影前，和同伴约好季节和天色。</p>';
  }
  if(k==='gestures')return sectionTop('姿势　/　同学能看见你的动作','打个招呼')+
  `<div class="move-list">${[['wave','挥挥手','wave'],['heart','给你比心','heart'],['cheer','好耶','star'],['photo','拍照姿势','camera'],['sit','就地坐下','book'],['crouch','蹲下','down'],['idle','收起动作','check']].map(([id,s,icon])=>btn('emote',s,icon,'tile',id)).join('')}</div>
@@ -309,6 +310,7 @@ function diaryClick(cmd,v){
  }else if(cmd==='awardSet'){awardTab=v;openPage('awards')}
  else if(cmd==='catInfo'){watchCat=+v;openPage('cats')}
  else if(cmd==='scenery')openPage('scenery');
+ else if(cmd==='scenicFilter')scenicWalk.filter(v);
  else if(cmd==='scenicGo')scenicWalk.go(v);
  else if(cmd==='scenicBack')scenicWalk.back();
  else if(cmd==='sky'||cmd==='solar'||cmd==='cycleSeasons'){
