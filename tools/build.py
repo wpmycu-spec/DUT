@@ -14,7 +14,7 @@ from xml.etree import ElementTree
 
 root = Path(__file__).resolve().parent.parent
 src, assets, review, target = (root / name for name in ("src", "assets", "review", "云游大工"))
-modules = """core atlas footprints streetlights fittings shading sight grading maincourt teaching extra libraries xishan sports lake
+modules = """core atlas footprints streetlights fittings shading sight grading maincourt teaching extra fountains libraries xishan sports lake
 wedding rooms fifth life student_mesh avatar cats ride score audio land blocks groves shrubs optics weather render streets content
 mobility dorms west shops shuyang southroad westwing academic avenue terraces arrival guards
 quad bus pointer cycling roommates east courts shilin training""".split()
