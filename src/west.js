@@ -212,7 +212,14 @@ function buildBoyuanTube(B){
       B.beam(slab(rim,u,.2),slab(rim,u,1.114),.077,.08,'#5c615e');
     });
     B.beam(slab(rim,13.28,.2),slab(rim,13.28,1.114),.077,.08,'#5c615e');
-    const name='红凌路地道桥',mount=ground(s,0)+.405;
+    // The coping follows the crossfall, but the six letters share a
+    // level mounting rail. Support its low side down to the actual cap.
+    const name='红凌路地道桥';
+    let mount=-Infinity;
+    span(-10.471,10.471,.48,(u,v)=>{
+      mount=Math.max(mount,ground(s,u),ground(s,v));
+    });
+    mount+=.488;
     B.beam(at(s,-10.471,mount),at(s,10.471,mount),.135,.095,'#797d72');
     for(let i=0;i<name.length;i++){
       const d=sign*(2.5-i)*3.69,h=mount+.786;
@@ -222,7 +229,7 @@ function buildBoyuanTube(B){
       B.sign(...at(s-sign*.068,d,h),1.93,1.85,name[i],'#74372b',null,yaw+Math.PI,'brush');
       if(signs.length>count)signs[count].mirror=true;
       for(const t of [-.376,.376]){
-        B.beam(at(s,d+t,mount),at(s,d+t,h+.42),.052,.043,'#88463a');
+        B.beam(slab(s,d+t,.211),at(s,d+t,h+.42),.052,.043,'#88463a');
         B.beam(at(s,d+t,h+.264),slab(rim,d+t,.524),.037,.043,'#6d6e66');
       }
     }
@@ -432,6 +439,9 @@ function adjustWestTerrain(){
       if(w)heights[id]=Math.round(mix(heights[id],landing,w));
     }
   }
+  // Main and north approaches to 知行楼.
+  levelStrip(-1084.47,-287.59,1.38,8.2);
+  levelStrip(-1066.8,-324.83,1.38,3.88);
 }
 
 
@@ -1034,7 +1044,7 @@ function buildWest(B) {
             next.push([at(s,d,.016),along?[x,z]:[z,x]]);
             if(i&&j){
               const q=[row[j-1],next[j-1],next[j],row[j]];
-              polygonFace(q.map(v=>v[0]),'#c9c6ba','walkStone',q.map(v=>v[1]));
+              B.drape(q.map(v=>v[0]),'#c9c6ba','walkStone',q.map(v=>v[1]));
             }
           }
           row=next;
@@ -1718,7 +1728,9 @@ function buildWest(B) {
       lobby.light(s*4.514,4,4.45,1.339);
     }
     lobby.landmark(0,7.468,'西部体育中心');
-    lobby.sign(0,15.019,1.016,17.574,1.126,'大连理工大学','#f4ead0',null,0,'brush');
+    // Carry the lettering across the four recessed bays between the piers.
+    lobby.box(0,15.019,.416,18.01,1.65,.858,brick,0,'brick');
+    lobby.sign(0,15.019,.876,17.574,1.126,'大连理工大学','#f4ead0',null,0,'brush');
     patch(lobby,0,11.219,17.286,19.124);
     for(let j=0;j<4;j++) {
       const x=-29.29+j*18.054;

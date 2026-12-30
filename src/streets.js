@@ -448,7 +448,9 @@ function northScienceTower(B,p,roof,info){
    }
    for(const x of [1.47,4.71,7.96,11.21])
     side.box(x,top*.5,.271,.163,top,.427,steel,0,'metal');
-   side.sign(-.22,h+2.14,.56,20.71,2.32,'大连理工大学科技园','#f8f4e6');
+   // Continue the name screen across the recessed service floor.
+   side.box(-.22,h+2.14,.289,21.122,2.89,.458,'#486980',0,'metal');
+   side.sign(-.22,h+2.14,.548,20.71,2.32,'大连理工大学科技园','#f8f4e6');
   }
   for(let j=0;j<=floors;j++){
    const y=j*pitch+.017;
@@ -468,7 +470,8 @@ function northScienceTower(B,p,roof,info){
  const towerName='大连理工大学国家大学科技园';
  name.box(0,h+2.754,0,2*W-.27,5.341,.154,'#486980',0,'metal');
  for(let j=0;j<8;j++)name.box(0,h+.367+j*.679,.129,2*W-.237,.084,.093,'#293f54',0,'metal');
- name.sign(0,h+2.678,.51,36.93,2.704,towerName,'#f5f7fa');
+  name.box(0,h+2.678,.235,37.44,3.139,.354,'#486980',0,'metal');
+  name.sign(0,h+2.678,.444,36.93,2.704,towerName,'#f5f7fa');
  for(const s of [-1,1]){
   t.box(0,top,s*(D+.33),2*W+.45,.181,.374,steel,0,'metal');
   t.box(s*W,top,0,.234,.181,2*D+.72,steel,0,'metal');
@@ -538,7 +541,7 @@ function northEntry({f,road,w},info,{type,zone,num}){
   a.box(0,3.32,1.861,gw+1.04,.621,.27,'#36516a',0,'metal');
   a.sign(0,3.32,2.013,gw+.27,.483,title,'#fff4d8',null,0,'kai');
  }
- if(!zone&&type!=='club')a.sign(gw*.5+.73,1.993,.247,1.12,.52,title.replace('北山','').replace('东山',''),'#faf8ed','#245486');
+ if(!zone&&type!=='club')a.doorPlate(inner,1.993,.665,1.12,.52,title.replace('北山','').replace('东山',''),'#faf8ed','#245486');
  a.light(0,2.7,1.56,1.35);
  // On the downhill face of 北山二舍 the last tread is substantially
  // lower than the sample at 2.6 m. Keep the same landing and street
@@ -1099,20 +1102,20 @@ function northFence(B,points,bars=6,h=.95,style='iron'){
 // 校方 1026/128464 图 2、3. Fit the running bond to the surveyed
 // grade, sharing cross sections even where the brick path widens.
 // World-space UVs keep the courses aligned through the curve.
-function beichenPavers(B,rows,shade,lift=()=>.016,stone=false){
+function beichenPavers(B,rows,shade,lift=()=>.016,stone=false,spacing=1){
  const was=forcedLOD;
  try{
   forcedLOD=2;
   const distance=(a,b)=>hypot(a[0]-b[0],a[1]-b[1]);
   const lerp=(a,b,t)=>[mix(a[0],b[0],t),mix(a[1],b[1],t)];
-  const cells=Math.ceil(max(...rows.map(([a,b])=>distance(a,b)))/1.06);
+  const cells=Math.ceil(max(...rows.map(([a,b])=>distance(a,b)))/(1.06*spacing));
   const slice=(a,b)=>Array.from({length:cells+1},(_,k)=>{
    const [x,z]=lerp(a,b,k/cells);
    return [x,B.g(x,z)+lift(x,z),z];
   });
   let prev=slice(...rows[0]);
   for(let i=1;i<rows.length;i++){
-   const [a,b]=rows[i-1],[c,d]=rows[i],steps=Math.ceil(max(distance(a,c),distance(b,d))/.96);
+   const [a,b]=rows[i-1],[c,d]=rows[i],steps=Math.ceil(max(distance(a,c),distance(b,d))/(.96*spacing));
    for(let j=1;j<=steps;j++){
     const next=slice(lerp(a,c,j/steps),lerp(b,d,j/steps));
     for(let k=0;k<cells;k++){
@@ -1867,7 +1870,7 @@ function northGrate(a){
   forcedLOD=2;
   function plate(x,z,w,d,y,c){
    const point=(i,j)=>[i,a.g(i,j)+y,j];
-   a.face([point(x-w,z-d),point(x-w,z+d),point(x+w,z+d),point(x+w,z-d)],c,'flat')
+   a.drape([point(x-w,z-d),point(x-w,z+d),point(x+w,z+d),point(x+w,z-d)],c,'flat')
   }
   plate(0,0,.239,.405,.009,'#444449');
   plate(0,0,.218,.387,.013,'#777774');
@@ -1998,12 +2001,12 @@ function boliuBend(B){
  const mottos=['海纳百川','自强不息','厚德笃学','知行合一'];
  for(let i=0;i<mottos.length;i++){
   const x=m+(i-1.5)*5.78,y=f.g(x,-12.36);
-  for(const s of [-1,1])f.box(x+s*1.614,y+1.601,-12.296,.062,.398,.083,'#6b645a',0,'metal');
+  for(const j of [-1.5,-.5,.5,1.5])f.box(x+j*1.35,y+1.668,-12.254,.062,.532,.098,'#6b645a',0,'metal');
   f.sign(x,y+2.177,-12.184,5.282,1.483,mottos[i],'#efe8d6',null,0,'sans');
  }
  // The three short dark lights are set inside the bed behind the seat.
  for(let j=-1;j<=1;j++){
-  const x=m+9.127*j-.182,z=-11.979,y=f.g(x,z),h=2.961;
+  const x=m+5.78*j,z=-11.979,y=f.g(x,z),h=2.961;
   const a=f.frame(x,z,0,y);
   a.cyl(0,h*.5,0,.043,.062,h,'#383a36',7,'metal');
   a.cyl(0,h+.119,0,.153,.074,.243,'#e6d9b6',8,'lit');
@@ -2407,7 +2410,7 @@ function beichenTennis(B,rail,finishFence){
    return [u,f.g(u,v)+h,v]
   };
   for(let i=0;i<nx;i++)for(let j=0;j<nz;j++)
-   f.face([point(i,j),point(i,j+1),point(i+1,j+1),point(i+1,j)],c,material)
+   f.drape([point(i,j),point(i,j+1),point(i+1,j+1),point(i+1,j)],c,material)
  }
  surface(0,0,W*2,L*2,'#4c9792','track',.013);
  surface(0,0,10.97,23.77,'#366f9f','track',.028);
@@ -2567,8 +2570,11 @@ function haishanNorthWalk(B){
   B.ground([...rows.map(p=>p[0]),...rows.map(p=>p[1]).reverse()],'brick');
   beichenPavers(B,rows,'#b8654f');
  }
- const side=[-803,-799.641,-788.573,-783.446].map(z=>[[234.24,z],[235.981,z]]);
+ // End a course at the terrain seam above the shuttle bay and fit the
+ // final short return more finely across the diagonal grade change.
+ const side=[-803,-799.641,-788.573,-784].map(z=>[[234.24,z],[235.981,z]]);
  beichenPavers(B,side,'#b8654f');
+ beichenPavers(B,[side.at(-1),[[234.24,-783.446],[235.981,-783.446]]],'#b8654f',undefined,false,.25);
  // The low parking rail stops before the minibus. No barriers cross
  // the resurfaced walk. Retain the existing fleet and random car order.
  const bay=2.658,z0=-791.086;

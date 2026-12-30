@@ -7,12 +7,37 @@ const read=p=>fs.readFileSync(path.join(__dirname,'..',p),'utf8');
 const world=JSON.parse(read('assets/world.json'));
 const source=['core','grading','arrival','maincourt','avenue','streets','sports','mobility',
   'cycling','west','lake','terraces','quad'].map(k=>read('src/'+k+'.js')).join('\n');
-const {terrain:h,outerHeight,westRoads,inPoly,B}=Function('THREE','WORLD',source+
+const {terrain:h,outerHeight,westRoads,inPoly,B,triBatches}=Function('THREE','WORLD',source+
   '\nfitStreetGrades();adjustXishanTerrain();adjustWestTerrain();'+
-  '\nreturn {terrain,outerHeight,westRoads,inPoly,B}')(require('../assets/three.min.js'),world);
+  '\nreturn {terrain,outerHeight,westRoads,inPoly,B,triBatches}')(require('../assets/three.min.js'),world);
 
 function near(label,actual,expected,limit){
   assert(Math.abs(actual-expected)<=limit,label+' = '+actual.toFixed(3)+' m, expected '+expected+' ± '+limit);
+}
+// These patches used to intersect the hillside between sampled corners.
+// Check both diagonals, rotated frames and continuous UVs at new seams.
+for(const [x,z,yaw,w,d] of [[-63.58,-500.37,0,.166,.74],[-236.69,-86.16,.683,.47,3.43],
+                          [-736.85,-189.10,-.37,6.47,5.38]]){
+  const frame=B.frame(x,z,yaw,h(x,z)),uv=[[-w/2,-d/2],[-w/2,d/2],[w/2,d/2],[w/2,-d/2]];
+  triBatches.clear();
+  frame.drape(uv.map(([u,v])=>[u,frame.g(u,v)+.016,v]),'#c9c6ba','walkStone',uv);
+  let area=0;
+  for(const {idx,p,uv,indexCount} of triBatches.values()){
+    for(let i=0;i<indexCount;i+=3){
+      const [a,b,c]=Array.from(idx.subarray(i,i+3),k=>{
+        const [x,z]=frame.pt(uv[k*2],uv[k*2+1]);
+        near('贴面纹理 X',p[k*3],x,.0001);
+        near('贴面纹理 Z',p[k*3+2],z,.0001);
+        return p.subarray(k*3,k*3+3);
+      });
+      area+=((b[2]-a[2])*(c[0]-a[0])-(b[0]-a[0])*(c[2]-a[2]))/2;
+      for(const [u,v] of [[.5,0],[0,.5],[.5,.5],[1/3,1/3]]){
+        const at=j=>a[j]+u*(b[j]-a[j])+v*(c[j]-a[j]);
+        near('贴面离地高度',at(1)-h(at(0),at(2)),.016,.0001);
+      }
+    }
+  }
+  near('贴面投影面积',area,w*d,.001);
 }
 // High-Tech Zone protection plans, DL-GX-121 and DL-GX-122. See campus/地形.md.
 // North-to-south drainage of the plaza and the climb through Beichen Road.

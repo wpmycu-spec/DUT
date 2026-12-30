@@ -247,6 +247,18 @@ function adjustXishanTerrain(){
       heights[id]=round(mix(heights[id],h,weight));
     }
   }
+  // Centre and yaw of each outer nosing (buildDorms gate.wall + gate.depth).
+  // At 3, 14 and 28 the crossfall used to swallow over half a metre of steps.
+  for(const [x,z,a] of [
+    [-458.16,-223.54,-1.46],[-492.81,-92.71,-1.47], // 3, 5
+    [-256.96,136.44,.03],[-597.08,31.87,1.71],     // 10, 13
+    [-524.72,-274.51,.11],[-604.31,-82.2,1.69],   // 14, 15
+    [-591.74,-83.71,-1.47],[-589.22,90.64,1.7],   // 16, 17
+    [-567.15,98.53,-1.44],[-382.7,96.87,.04],     // 18, 20
+    [-331.53,105.04,-1.56],[-616.66,-226.23,1.64],// 21, 23
+    [-602.23,-227.85,-1.5],[-649.58,-151.13,1.66],// 25, 26
+    [-616.16,-305.2,1.68],[-587.47,-296.46,.12]   // 27, 28
+  ])levelStrip(x,z,a,2.92);
   cutXishanChannel();
 }
 
@@ -3159,7 +3171,8 @@ function xishanMarket(B){
     }
   }
   f.box(0,1.718,-3.35,42.112,3.673,.324,gray,0,'metal');
-  f.box(0,3.426,-1.617,42.448,.237,3.762,slab,0,'metal');
+  // Set the slab behind the red face (z=.264) to avoid coplanar flicker.
+  f.box(0,3.426,-1.638,42.448,.237,3.72,slab,0,'metal');
   f.box(0,3.847,.133,42.544,.977,.262,red,0,'metal');
   for(const y of [3.292,4.381])f.box(0,y,.155,42.605,.091,.361,warm,0,'metal');
   forcedLOD=2;
@@ -3191,7 +3204,7 @@ function xishanMarket(B){
   }
   gate.box(0,2.728,.131,3.829,.293,.067,'#931c27');
   gate.sign(.004,2.726,.191,1.238,.176,'欢迎光临',warm);
-  gate.sign(2.547,1.822,.124,.894,.373,'← 入口',red,warm);
+  gate.sign(2.547,1.822,-.113,.894,.373,'← 入口',red,warm);
   gate.light(0,2.393,.114,.851);
   for(let [x,label] of [[-12.956,'文具  ·  纸品'],[2.417,'零食  ·  饮料'],[12.562,'日用百货']]){
     f.box(x,1.722,-3.047,6.196,1.87,.162,dark,0,'metal');
@@ -3213,10 +3226,11 @@ function xishanMarket(B){
     for(const i of [-1,0,1])q.box(i*w*.161,h*.323,0,w*.063,h*.277,w*.084,c,0,'metal');
   };
   for(let x of [-16.493,-.921,13.427]){
-    const q=f.frame(x,3.865,.327);
-    basket(q.frame(-1.931,.038,0,-.346),.802,.713,warm);
-    q.sign(.223,0,.041,3.072,.621,'大学生超市','#faf3e5');
-    q.sign(4.184,.009,.052,4.383,.438,'CAMPUS MARKET','#fff6e9');
+    // The red fascia is 3.865 m above the porch, facing out from z=.302.
+    const q=f.frame(x,.327,0,3.865);
+    basket(q.frame(-1.931,.012,0,-.346),.802,.713,warm);
+    q.sign(.223,0,0,3.072,.621,'大学生超市','#faf3e5');
+    q.sign(4.184,.009,0,4.383,.438,'CAMPUS MARKET','#fff6e9');
   }
   // Nine risers in front of the door land clear of the main climbing road.
   const x=-4.334,width=6.968,g=f.g(x,3.826),n=9;
@@ -3249,12 +3263,14 @@ function xishanMarket(B){
   const market=f.frame(3.793,2.509,0,f.g(3.793,2.509)+.333);
   market.box(0,0,0,5.083,.191,.474,warm);
   basket(market.frame(-1.735,0,0,.097),1.398,1.157,cherry);
+  for(let j=-2;j<=2;j++)market.box(.716+j*.669,.303,-.012,.044,.468,.065,gray,0,'metal');
   market.sign(.716,.577,.031,3.321,.811,'大学生超市','#faf8ed');
   const dut=f.frame(12.639,2.475,0,f.g(12.639,2.475)+.461);
   dut.box(0,0,0,5.602,.167,.546,warm);
   dut.box(-2.499,.575,0,.184,1.086,.207,warm);
   const heart=a=>[-1.659+.625*Math.sin(a)**3,.808+.039*(13*Math.cos(a)-5*Math.cos(2*a)-2*Math.cos(3*a)-Math.cos(4*a)),.121];
   for(let i=0;i<42;i++)dut.face([[-1.659,.654,.121],heart(i*TAU/42),heart((i+1)*TAU/42)],cherry);
+  for(const x of [-1.659,.034,.997,1.817])dut.box(x,.197,.047,.052,.264,.071,gray,0,'metal');
   dut.sign(.932,.593,.093,3.318,1.159,'DUT','#fffaf2');
   for(const x of [-19.414,19.614]){
     const t=f.frame(x,5.463,0,f.g(x,5.463));
@@ -3988,7 +4004,7 @@ function lingshuiShopWindow(q,name,dx,y,color){
     q.box(0,base-.062,.347,.041,2.213-y,.075,bar,0,'metal');
     q.box(0,y+1.071,.357,narrow-.082,.073,.053,color,0,'metal');
     q.box(0,y+.351,.379,narrow-.081,.243,.069,'#727577',0,'metal');
-    q.sign(-.309,1.613+y*.62,.371,.265,.117,'营业中',amber,bar);
+    q.sign(-.309,1.613+y*.62,.423,.265,.117,'营业中',amber,bar);
     q.box(0,2.66,.383,dx-.061,.133,.139,bar,0,'metal');
     q.box(0,2.578,.411,dx-.492,.041,.101,'#ffd48d',0,'lit');
     for(let side of [-1,1]){

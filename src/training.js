@@ -452,10 +452,14 @@ function* assembleTraining(B){
   // The white signs on the two faces of the southwest corner are legible
   // from the main pedestrian crossing, before reaching the colonnade.
   for(const b of [face,f.frame(-37.8,9.046,-half)]){
-   b.sign(0,31.754,.317,10.417,2.433,'医 学 部','#eeeae1');
-   b.rod([-6.31,31.723,.115],[-6.31,31.723,.304],1.163,'#f1ebe4',18);
-   b.rod([-6.31,31.723,.198],[-6.31,31.723,.321],1.036,'#958d80',18);
-   b.sign(-6.31,31.7,.338,1.594,.679,'DUT','#fff9ef');
+   // Span whole bays on both faces. The south casements project 43 cm.
+   const depth=b===face?.473:.104;
+   b.box(b===face?-1.073:-1.414,31.297,(depth-.02)/2,b===face?12.88:15.42,3.84,depth+.02,brick,0,'brick');
+   const panel=b.frame(0,depth,0,-.4);
+   panel.sign(0,31.754,.032,10.417,2.433,'医 学 部','#eeeae1');
+   panel.rod([-6.31,31.723,-.02],[-6.31,31.723,.064],1.163,'#f1ebe4',18);
+   panel.rod([-6.31,31.723,.047],[-6.31,31.723,.081],1.036,'#958d80',18);
+   panel.sign(-6.31,31.7,.098,1.594,.679,'DUT','#fff9ef');
   }
   const entry=f.frame(-4,-12.826);
   entry.box(0,3.925,.669,11.29,.344,1.79,buff);

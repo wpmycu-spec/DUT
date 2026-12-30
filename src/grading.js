@@ -32,6 +32,9 @@ function fitStreetGrades(){
  for(const info of world.buildings)if(storeys.has(info.id))info.l=storeys.get(info.id);
  reconcileCampusPaths();
  if(typeof alignNorthRoads==='function')alignNorthRoads();
+ // Keep the original Haishan shuttle level. Blend out from the vehicle
+ // footprint before the brick walk bends around the parking rail.
+ levelStrip(232.06,-775.16,1.557,2.8,1.2);
  const humanities=world.buildings.find(b=>b.id===543818292);
  if(humanities){
   // The mapped northern vestibule reached the centre of Chuyang Rd. Keep its

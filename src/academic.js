@@ -67,7 +67,7 @@ function* assembleAcademic(B){
     const n=max(1,ceil(d/1.48));
     for(let i=0;i<n;i++){
       const a=x-w/2,b=x+w/2,u=z-d/2+d*i/n,v=z-d/2+d*(i+1)/n;
-      f.face([[a,f.g(a,u)+raise,u],[a,f.g(a,v)+raise,v],[b,f.g(b,v)+raise,v],[b,f.g(b,u)+raise,u]],col,'flat');
+      f.drape([[a,f.g(a,u)+raise,u],[a,f.g(a,v)+raise,v],[b,f.g(b,v)+raise,v],[b,f.g(b,u)+raise,u]],col,'flat');
     }
   }
   function turf(f,x,z,w,d,type) {
@@ -80,7 +80,7 @@ function* assembleAcademic(B){
   function arrow(f,x,z,dir=1,col=gold,scale=1,turn=0){
     const a=f.frame(x,z,dir<0?PI:0);
     const v=(u,s)=>[u*scale,a.g(u*scale,s*scale)+.051,s*scale];
-    const patch=pts=>a.face(pts.map(([u,s])=>v(u,s)),col,'flat');
+    const patch=pts=>a.drape(pts.map(([u,s])=>v(u,s)),col,'flat');
     patch([[-.108,-1.61],[-.108,.54],[.108,.54],[.108,-1.61]]);
     patch([[-.435,.53],[0,1.54],[.435,.53]]);
     if(turn){
@@ -1010,16 +1010,22 @@ function* assembleAcademic(B){
     function kerb(f,x,start,end,up=.097,width=.211){
       const n=ceil((end-start)/2.086),step=(end-start)/n;
       const wall='#959890',l=x-width*.5,u=x+width*.5;
-      for(let i=0;i<n;i++){
-        const j=start+step*i,k=j+step,y=f.g(x,j),v=f.g(x,k);
+      // Split the complete kerb (including both side walls) on steep
+      // grade changes so its top cannot disappear into the road.
+      function stone(j,k,i){
+        const y=f.g(x,j),v=f.g(x,k),mid=(j+k)/2;
+        if(k-j>.22&&abs(f.g(x,mid)-(y+v)/2)>.021){
+          stone(j,mid,i);stone(mid,k,i);return;
+        }
         const p=[l,y+up,j],q=[l,v+up,k],b=[u,v+up,k],c=[u,y+up,j];
         const P=[l,y-.043,j],Q=[l,v-.043,k],R=[u,v-.043,k],S=[u,y-.043,j];
         f.face([p,q,b,c],i%5===2?'#acaea7':i%3?'#b7b8ae':'#bfc0b5');
         f.face([p,P,Q,q],wall);
         f.face([b,R,S,c],wall);
-        if(!i)f.face([p,c,S,P],wall);
-        if(i===n-1)f.face([b,q,Q,R],wall);
+        if(j===start)f.face([p,c,S,P],wall);
+        if(k===end)f.face([b,q,Q,R],wall);
       }
+      for(let i=0;i<n;i++)stone(start+step*i,i===n-1?end:start+step*(i+1),i);
     }
     for(const s of both){
       const x=s*(half+1.613);

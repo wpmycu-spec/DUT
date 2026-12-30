@@ -305,7 +305,7 @@ function* assembleMobility(B) {
       for(let i=0;i<count;i++){
         const u=(i-count*.5)*.92;
         const p=point(u,v),q=point(u,v+step),r=point(u+.92,v+step),s=point(u+.92,v);
-        bay.face([p,q,r,s],j%2?'#a4aba7':'#a9afab','stone');
+        bay.drape([p,q,r,s],j%2?'#a4aba7':'#a9afab','stone');
         if(v<start+.91)bay.step(u+.46,v+step*.5,.92,step,(p[1]+q[1]+r[1]+s[1])*.25);
         if(!i||i===count-1){
           const [a,b]=i?[s,r]:[q,p];
@@ -761,7 +761,9 @@ function* assembleMobility(B) {
         sx+=i*h/axle;sz+=j*h/span;base+=h;
       }
       base-=sz*center;
-      if(abs(sx)+abs(sz)>.19||abs(base)>.151)base=sx=sz=0;
+      // The grade is independent of the parking angle. Summing components
+      // made the cars north of the graduate building snap flat on a diagonal.
+      if(hypot(sx,sz)>.19||abs(base)>.151)base=sx=sz=0;
     }
     const key=kind+':'+Math.floor(f.x/34)+':'+Math.floor(f.z/34);
     let row=parkedRows.get(key);

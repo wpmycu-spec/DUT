@@ -2363,7 +2363,7 @@ function* assembleMainCourt(B){
     for(const s of sides) col(a,s*2.95,2.17,base,.49,5.06);
     a.box(0,5.05,1.36,8.04,.4,3.14,cream);
     a.box(0,5.3,1.37,8.22,.14,3.28,pale);
-    a.sign(0,5.065,2.98,4.52,.492,label,'#754628',null,0,'kai');
+    a.sign(0,5.048,2.949,4.52,.439,label,'#754628',null,0,'kai');
     a.light(0,4.66,2.3,1.3);
     door(a,0,3.16);
   }

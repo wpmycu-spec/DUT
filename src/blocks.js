@@ -524,7 +524,7 @@ function* secondaryBlocks(B){
    }
    else f.path([[0,.3],[0,road||4.2]],width+.21,'paving');
    doors++;
-   if(dorm&&label.length<=11&&len>13)f.sign(width*.5+.92,g+1.96,.218,1.1,.636,label.replace('西山','').replace('北山',''),'#ffffff','#215080');
+   if(dorm&&label.length<=11&&len>13)f.doorPlate(width*.493-.1465,g+1.96,.586,1.1,.636,label.replace('西山','').replace('北山',''),'#ffffff','#215080');
    f.light(0,g+3,1.62,.87);
    info.door=f.pt(0,4);info.face=yaw;
   }
@@ -633,7 +633,12 @@ function* plantCampus(){
  for(const site of slots){
   if(!site){r();r();continue}
   const [x,z,yaw]=site;
-  const a=B.frame(x,z,yaw,terrain(x,z));
+  // Hang the banner on the other arm if a verge tree occupies this one.
+  const clear=side=>{
+   const u=x+side*.45*cos(yaw),v=z-side*.45*sin(yaw);
+   return !planting.at(u,v).some(t=>hypot(t.x-u,t.z-v)<.72);
+  };
+  const a=B.frame(x,z,!clear(1)&&clear(-1)?yaw+PI:yaw,terrain(x,z));
   const v=pick(['大工','DUT','春日','凌水','连理','知行'],r);
   a.box(.382,2.686,0,.643,1.4,.038,pick(['#a2382c','#126a80','#1c4b82'],r),0,'flat');
   a.sign(.38,2.76,.046,.47,1.03,v,'#fff0d3',null,0,'serif');

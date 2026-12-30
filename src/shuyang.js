@@ -179,7 +179,7 @@ function* assembleShuyang(B){
   }
   function metal(b,x,y,z,w,h,d,c=zinc,a=0){b.box(x,y,z,w,h,d,c,a,'metal')}
   function paint(p,col=white,y=.018) {
-    B.face(p.map(([x,d])=>wp(x,d,y)),col,'flat');
+    B.drape(p.map(([x,d])=>wp(x,d,y)),col,'flat');
   }
   function bar(x0,x1,d,w,col=white,y=.018) {
     if(x1<=x0+.011)return;
@@ -811,7 +811,7 @@ function* assembleShuyang(B){
     }
     // The sports grounds replay an overlapping path after this avenue.
     // Keep a thin bed between the four stones even there.
-    if(covered)f.face(corners.map(p=>point(p,.016)).reverse(),'#705944','bark');
+    if(covered)f.drape(corners.map(p=>point(p,.016)).reverse(),'#705944','bark');
     const soil=Array.from({length:9},(_,i)=>{
       const a=i*TAU/9,r=.468+.097*grove();
       return point([r*Math.cos(a),.086*side-r*.765*Math.sin(a)],covered?.026:.017);
