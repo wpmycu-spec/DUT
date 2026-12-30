@@ -405,8 +405,7 @@ function northFacade(f,w,h,bays,s,style,index,recesses){
    const reach=gardenRow?.45:1;
    // The uphill side of a hillside block can meet a second-storey sill.
    if(sill-.164<f.g(ax,.539*reach)+1.92)continue;
-   f.box(ax,sill+.172,.285*reach,.82,.55,.48*reach,'#dedaca',0,'metal');
-   f.oval(ax-.087,sill+.18,.539*reach,.215,.216,.028*reach,'#777978','metal',9);
+   f.airUnit(ax,sill+.172,.285*reach,.82,.55,.48*reach,'#dedaca');
    f.box(ax,sill-.13,.19*reach,.85,.067,.68*reach,metal,0,'metal');
   }
  }
@@ -1765,41 +1764,11 @@ function northNoStop(a){
 function northTallLamp(a,blue=false,single=false){
  // One base, including on twin lamps. Each glow follows its own head.
  (B.streetPosts||=[]).push([a.x,a.z,.242]);
- const c=blue||single?'#225b95':'#9ea6a7',head='#d6dbd9';
- a.cyl(0,.062,0,.211,.242,.186,'#747b7c',9,'metal');
- a.cyl(0,.307,0,.161,.201,.326,c,9,'metal');
- a.cyl(0,.492,0,.131,.16,.071,c,9,'metal');
- a.cyl(0,1.369,0,.101,.134,1.716,c,9,'metal');
- a.cyl(0,2.23,0,.113,.113,.079,head,9,'metal');
- a.cyl(0,4.99,0,.069,.101,5.54,head,9,'metal');
- const old=forcedLOD;
- try{
-  forcedLOD=2;
-  // Service hatch and two retaining screws in the blue lower sleeve.
-  a.box(0,.928,.123,.134,.401,.018,'#414f56',0,'flat');
-  a.box(0,.927,.132,.114,.374,.013,c,0,'metal');
-  for(const y of [.78,1.082])a.box(0,y,.142,.021,.021,.011,head,0,'metal');
- }finally{forcedLOD=old}
  if(single){
-  // White arched arm, blue tip and separate brace in the university's
-  // view north from the arts centre. The fixture hangs over the asphalt.
-  a.cyl(0,7.887,0,.065,.078,.414,c,8,'metal');
-  const bend=[[0,7.114,0],[.254,7.444,0],[.599,7.716,0],[.957,7.893,0],
-   [1.334,8.005,0],[1.751,8.052,0],[2.077,8.052,0]];
-  for(let i=1;i<bend.length;i++)a.rod(bend[i-1],bend[i],.056,head);
-  a.rod([0,7.84,0],[1.33,8.004,0],.033,head);
-  a.oval(2.22,8.051,0,.496,.104,.217,c,'metal',10);
-  a.oval(2.294,7.979,0,.394,.08,.184,'#fff4d1','lit');
-  a.light(2.286,7.948,0,2.23,'#ffdda4');
-  return;
+  a.streetLight('arch',PI/2);
+  return
  }
- for(let s of [-1,1]){
-  a.rod([0,7.28,0],[0,7.93,1.33*s],.056,head);
-  a.rod([0,7.93,1.33*s],[0,8.06,2.27*s],.052,head);
-  a.oval(0,8.037,2.21*s,.206,.12,.523,'#babec0','metal',10);
-  a.oval(0,7.965,2.24*s,.181,.09,.424,'#fff4d1','lit');
-  a.light(0,7.939,2.24*s,1.51,'#ffdda4');
- }
+ a.streetLight(blue?'northBlue':'north');
  if(blue){
   a.box(.413,3.46,0,.705,1.42,.046,'#983534',0,'flat');
   a.sign(.413,3.51,.032,.509,1.191,'大工','#f7e7c5',null,0,'kai');

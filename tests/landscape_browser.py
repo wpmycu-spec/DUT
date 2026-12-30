@@ -17,7 +17,12 @@ ROOT = Path(__file__).resolve().parent
 def mount(file):
     private_build(file, False)
     code = file.read_text(encoding='utf-8')
-    # Hook only the two tick callbacks of interest in the temporary build.
+    # Keep the runtime interface small. Only the test sees the individual
+    # hand meshes before they are merged, and the two sets of indices.
+    pos = code.index('d.put(g,color)', code.index('function portraitHand('))
+    code = code[:pos] + '(window.dollHands??=[]).push(g);' + code[pos:]
+    pos = code.index('B.tick((t,dt,ctx)=>{', code.index('async function buildWedding('))
+    code = code[:pos] + 'window.portraitSet={ranges,bloom,flowers,detail,buds};' + code[pos:]
     for name, source, callback in [
         ('patrol', 'function buildGuards(B){', 'B.tick((time,delta,ctx)=>{'),
         ('wedding', 'async function buildWedding(B,checkpoint)', 'B.tick((t,dt,ctx)=>{'),
@@ -52,6 +57,7 @@ def run(page, url):
           stats['runs'], 'trips,', round(stats['distance'], 1), 'm,',
           len(report['seats']), 'seats, patrol range', report['patrol'], flush=True)
     print(report['arrivals'], flush=True)
+    print('PASS  Ten closed hand meshes, lens-dependent detail and stationary flower rows', flush=True)
     # No source photograph is loaded. The scene must switch its 3D group
     # and reinstate the wedding activity every time the free camera closes.
     js("moveTo('south');startCamera();void 0")

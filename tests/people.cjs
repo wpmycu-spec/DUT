@@ -525,6 +525,52 @@ function gates(){
     assert(staff.every(g=>g.duty==='wave'));
     assert(checkSkeletons(b.scene)>=staff.length);
   }
+  // A paused seek must choose the same wrist, turn and gesture as playback,
+  // including reversing the action after the guide is already waving.
+  const guide=guards.find(g=>g.id==='west-1');
+  function welcome(t,dt=0,welcomeLine='welcome'){
+    b.advance(51,dt,{x:guide.x-10,z:guide.z+2,h:1.67,season:1,welcomeTime:t,welcomeLine});
+    const hands=[];
+    b.scene.traverseVisible(mesh=>{
+      if(!mesh.isSkinnedMesh)return;
+      const head=mesh.skeleton.getBoneByName('脑袋');
+      if(Math.abs(head.getWorldPosition(new T.Vector3()).x-guide.x)>.5)return;
+      const wrist=mesh.skeleton.getBoneByName('手-1').getWorldPosition(new T.Vector3());
+      hands.push(wrist)
+    });
+    assert.equal(hands.length,1);
+    return hands[0]
+  }
+  const salute=welcome(.8),wave=welcome(2.1);
+  assert(wave.distanceTo(salute)>.14);
+  assert(welcome(.8).distanceTo(salute)<.001);
+  let previous=salute;
+  for(let i=49;i<=126;i++){
+    const wrist=welcome(i/60,1/60);
+    assert(wrist.y>1.39&&wrist.distanceTo(previous)<.04,'discontinuous greeting');
+    previous=wrist
+  }
+  assert(wave.distanceTo(previous)<.001);
+  welcome(2);assert.equal(guide.speech,0);
+  welcome(2,0,'reunion');assert(guide.speech>.8);
+  welcome(1.5);assert(guide.speech>.8);
+  welcome(1.5,0,'reunion');assert.equal(guide.speech,0);
+  welcome(-1.5);
+  assert.equal(guide.speech,0);
+  assert.equal(guide.duty,'guide');
+  // A patrol may be several strides away by the time the player has read
+  // the first answer. Keep the speaker still and facing the dialogue eye.
+  const patrol=guards.find(g=>g.id==='south-2'),{x,z}=patrol;
+  const conversation={x:x-2,z,h:1.51,season:1,speaker:patrol};
+  patrol.hello();
+  for(let i=0;i<110;i++){
+    b.advance(60+i/10,.1,conversation);
+    assert.equal(patrol.x,x);assert.equal(patrol.z,z);
+    assert(Math.abs(patrol.yaw+Math.PI/2)<1e-6)
+  }
+  assert.equal(patrol.action,'idle');
+  for(let i=0;i<35;i++)b.advance(71+i/10,.1,{...conversation,speaker:null});
+  assert(Math.hypot(patrol.x-x,patrol.z-z)>.1,'patrol did not resume');
   console.log('Gate greetings and uniforms',guards.length);
 }
 
@@ -545,7 +591,7 @@ function arrivals(){
   };
   const extent=(m,k)=>Math.hypot(m[k],m[k+1],m[k+2]);
   const submitted=new Map();
-  let reused=0,changed=0;
+  let reused=0,changed=0,contact=0,maxGap=0;
   for(let i=0;i<48;i++){
     b.advance(i/20,.05,{x:-91.21,z:159.24,h:1.66,night:0,season:i%4});
     // Some view changes happen before the previous colours are consumed.
@@ -579,13 +625,39 @@ function arrivals(){
       const h=extent(m,4),width=extent(m,0),eye=m[13]-floor(m[12],m[14]);
       assert(h<.28&&width>.14&&width<.22&&eye/h>5.8&&eye/h<7.4,'street proportions');
     }
-    const grips=instances('鞋履与随身物').filter(m=>extent(m,4)<.04&&Math.abs(extent(m,0)/extent(m,8)-.172/.042)<.001);
-    const hands=instances('发型与五官');
+    // In fixed-point a basis vector can lose one unit per coordinate.
+    // Test all three dimensions against the same scale, without dividing
+    // by a short, quantised axis.
+    const grips=instances('鞋履与随身物').filter(m=>{
+      const size=extent(m,0)/.172,unit=Math.sqrt(3)/32768;
+      return size>.84&&size<1.12&&Math.abs(extent(m,4)-size*.027)<2.2*unit&&
+        Math.abs(extent(m,8)-size*.042)<1.25*unit;
+    });
+    const hands=instances('发型与五官').concat(instances('握拉杆'));
     assert.equal(grips.length,2);
     for(const m of grips)assert(hands.some(p=>
       Math.hypot(p[12]-m[12],p[13]-m[13],p[14]-m[14])<.008),'lost suitcase grip');
+    // Sample the actual two leading tyre meshes in world space. Check
+    // both the up-slope and down-slope end throughout a whole stride.
+    const p=b.scene.getObjectByName('新生行李箱').geometry.attributes.position;
+    const q=new T.Vector3(),frame=new T.Matrix4();
+    for(const m of instances('新生行李箱')){
+      frame.fromArray(m);
+      for(const side of [-1,1]){
+        let gap=Infinity;
+        for(let j=0;j<p.count;j++){
+          if(p.getY(j)>0||p.getZ(j)<.042||p.getX(j)*side<.08)continue;
+          q.fromBufferAttribute(p,j).applyMatrix4(frame);
+          gap=Math.min(gap,q.y-floor(q.x,q.z));
+        }
+        maxGap=Math.max(maxGap,Math.abs(gap));contact++;
+        assert(Math.abs(gap)<.003,'case wheel off ground '+gap);
+      }
+    }
   }
   assert(reused>0&&changed>submitted.size);
+  assert.equal(contact,192);
+  console.log('Luggage tyres',contact,'on incline, maximum clearance mm',(maxGap*1000).toFixed(3));
   console.log('Arrival proportions, stable instance colours and suitcase grips on sloping pavement');
 }
 
@@ -625,7 +697,8 @@ function ambientCrowd(){
   const script=readFileSync(join(project,'src','life.js'),'utf8');
   const scene=Function('THREE','visualOptions','B',script+
     "\nlet activeScene='walk';buildLife(B);return s=>{activeScene=s}")(T,options,b);
-  const jackets=b.scene.getObjectByName('外套'),wings=b.scene.getObjectByName('海鸥翼根');
+  const jackets=b.scene.getObjectByName('外套');
+  const wings=['海鸥飞羽','海鸥远翼'].map(name=>b.scene.getObjectByName(name));
   const sample=(crowd,x,z,t)=>{
     options.crowd=crowd;
     b.advance(t,.02,{x,z,h:8,night:0,season:1});
@@ -647,7 +720,8 @@ function ambientCrowd(){
       }
       pairs.sort();
     }
-    return {ids:ids.sort(),pairs,birds:wings.count,riders:b.traffic.walkers.filter(p=>p.role===1).length,
+    const birds=wings[0].count+wings[1].count;
+    return {ids:ids.sort(),pairs,birds,riders:b.traffic.walkers.filter(p=>p.role===1).length,
       luggage:b.traffic.walkers.filter(p=>p.luggage).length};
   };
   const levels=[.25,.5,.75,1];
@@ -664,6 +738,7 @@ function ambientCrowd(){
   assert(heights.length>=16&&Math.abs(mean-1.51)<.025,'street students out of scale');
   assert(Math.max(...heights)-Math.min(...heights)>.12,'lost height variety');
   const track=levels.map(n=>sample(n,202,276,3));
+  assert(track[3].birds>0);
   assert(roads[3].pairs.length>0);
   for(const [i,level] of levels.entries()){
     for(const [p,q] of roads[3].pairs){

@@ -123,6 +123,14 @@ assert.equal(spots.length,16);
 const routes=[[[202,171],[202,214],[202,219]],
   [[187.4,220.6],[194.5,220.6],[194.5,222.4],[187.4,222.4],[187.4,220.6]],
   [[203,222],[207.88,222],[207.88,215.34],[217.42,215.34],[217.42,222],[203,222]]];
+// Neither sloping return must obstruct the four cuts through the bend.
+for(const end of [-1,1])for(const flank of [-1,1]){
+  const polar=(r,a)=>[202+flank*r*Math.cos(a),276+end*(L+r*Math.sin(a))];
+  const left=.235+2*.147+.145,right=.235+3*.147+.061;
+  for(const edge of [left,right])for(const r of [50.56,54.28,57.83])
+    assert(!passable(...polar(r,edge),.24),'walked through exit wall');
+  routes.push([49.7,54.2,58.54].map(r=>polar(r,(left+right)/2)));
+}
 for(const z of [226.4,325.6])assert(!passable(257,z,.27),'open side parapet');
 for(let i=0;i<8;i++){
   const z=232.6+i*12.4,aisle=z+(i<4?6.2:-6.2);

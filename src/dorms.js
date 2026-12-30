@@ -194,52 +194,18 @@ function* assembleResidences(B){
     instance(vent,u,y+f.y,v,r,r,r,c,f.a,'metal',2);
   }
   function ac(f,x,y,z,side=1,details=true,walk=false){
-    f.box(x,y,z,.776,.487,.31,'#d8d6ca',0,'metal');
+    f.airUnit(x,y,z,.776,.487,.31,'#d8d6ca',side);
     f.box(x,y-.249,z-.024,.813,.048,.327,'#868e90',0,'metal');
-    const tx=x+side*.081;
     if(walk){
-      grille(f,tx,y,z+.159,.192,'#626e71');
-      grille(f,tx,y,z+.165,.169,'#a7aea9');
-      if(details){
-        for(let i=0;i<5;i++){
-          const blade=(r,a)=>[tx+r*cos(i*TAU/5+a),y+r*sin(i*TAU/5+a),z+.168];
-          // Triangulate from the concave corner at the hub.
-          f.face([blade(.056,.331),blade(.039,0),blade(.143,.188),blade(.148,.751)],'#576064','metal');
-        }
-        for(let j=-2;j<=2;j++){
-          const dy=.054*j,r=.154-.013*j*j;
-          dormPanel(f,tx,y+dy,z+.176,r*2,.012,'#c5cac4','metal');
-        }
-        grille(f,tx,y,z+.178,.052,'#5f686a');
-        const u=x-side*.273;
-        for(let j=-2;j<3;j++){
-          const a=y+j*.051;
-          f.face([[u-.054,a,z+.162],[u+.054,a,z+.162],
-            [u+.054,a+.019,z+.162],[u-.054,a+.019,z+.162]],'#556067','metal');
-        }
-        for(const s of signs){
-          const a=x+s*.295;
-          f.face([[a,y-.268,z+.106],[a,y-.472,.066],[a,y-.268,.066]],'#727b7b','metal');
-          // Side louvres above the cantilever brackets remain visible
-          // when looking along the brick wall rather than straight at it.
-          const cover=f.frame(x+s*.389,z,s*PI/2,y);
-          for(let j=-3;j<=3;j++)dormPanel(cover,0,j*.048,0,.181,.021,'#758184','metal');
-        }
-        f.box(u,y+.157,z+.161,.129,.049,.011,'#5f7791',0,'flat');
-        f.box(x-side*.183,y,z+.161,.012,.461,.009,'#939894',0,'flat');
+      if(details)for(const s of signs){
+        const a=x+s*.295;
+        f.face([[a,y-.268,z+.106],[a,y-.472,.066],[a,y-.268,.066]],'#727b7b','metal');
       }
       // A short insulated line turns back through the wall above each unit.
       const pipe=x-side*.167;
       f.box(pipe,y+.599,.146,.051,.731,.058,'#d6d1c1',0,'flat');
       f.box(pipe,y+.956,.081,.064,.084,.181,'#e2dbcb',0,'flat');
       if(details)f.box(pipe,y+.586,.154,.076,.037,.067,'#788284',0,'metal');
-    }else{
-      grille(f,tx,y,z+.16,.192,'#768183');
-      if(details){
-        grille(f,tx,y,z+.165,.154,'#b0b5b2');
-        grille(f,tx,y,z+.169,.056,'#5a666a');
-        f.box(x-side*.27,y+.061,z+.164,.099,.032,.015,'#556e7d');
-      }
     }
     stats.ac++;
   }
@@ -452,23 +418,14 @@ function* assembleResidences(B){
   }
   function pairedLakeUnits(f,x,y,warm=false){
     // The housing reads as two small pale units from across the lake.
-    // A flat inlet disc replaces the finer grilles used at street level.
     const saved=forcedLOD;
     forcedLOD=3;
     for(const s of signs){
       const v=x+s*.439;
-      f.box(v,y+.963,.316,.764,.524,.356,warm?'#dfddcf':'#d5d6ce',0,'metal');
-      const rim=Array.from({length:8},(_,i)=>[v+.058*s+.184*cos(i*TAU/8),y+.963+.184*sin(i*TAU/8),.501]);
-      f.face(rim,'#869293','metal');
+      f.airUnit(v,y+.963,.316,.764,.524,.356,warm?'#dfddcf':'#d5d6ce',s);
       f.box(v,y+.681,.249,.799,.046,.508,'#848d8a',0,'flat');
       f.box(v-s*.168,y+1.612,.168,.061,.792,.068,'#ece4d7',0,'flat');
       f.box(v-s*.168,y+1.992,.093,.064,.058,.194,'#e9e0d4',0,'flat');
-      if(y<7){
-        forcedLOD=2;
-        f.box(v+.058*s,y+.963,.507,.119,.111,.011,'#566264',0,'metal');
-        for(const dy of [-.072,.072])f.box(v+.058*s,y+.963+dy,.508,.328,.022,.014,'#cccfc9',0,'metal');
-        forcedLOD=3;
-      }
       stats.ac++;
     }
     forcedLOD=saved;
@@ -2915,11 +2872,7 @@ function* assembleResidences(B){
     }
     const darkWood='#503a30';
     function tree(x,z,h,species){
-      B.tree(x,z,h,species);
-      const y=B.g(x,z),r=h*.018;
-      // A thin painted sleeve follows the bark taper, ending at the same grade.
-      B.cyl(x,y+.501,z,r*.893+.007,r*1.016,1.265,'#e7e1cf',10,'flat');
-      B.cyl(x,y+1.15,z,r*.892+.008,r*.902+.008,.077,'#b5afa0',10,'flat');
+      B.tree(x,z,h,species,'brushed');
       stats.paintedTrees=(stats.paintedTrees||0)+1;
     }
     function rest(f){

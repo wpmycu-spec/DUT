@@ -80,6 +80,7 @@ function receiveCampusMedia(){
      const img=dom('winterScenery').children[i].lastElementChild;
      if(img.hasAttribute('src'))img.src=view.image;
     }
+    RIDE_VIEWS.src=read('rear','image/webp');
     resolve(true)
    }catch{
     window.campusError('游戏文件没有完整加载。请重新加载，或将离线包解压后，用浏览器打开云游大工.html。');
@@ -317,7 +318,7 @@ function enterGame(method,alumni=profile.role==='毕业生'){
 
  if(method==='ride'){
   activeScene='ride';unlockAudio();indoor='';arrivalLight(false);
-  Object.assign(introState,{alumni,clock:0,paused:false,lookX:0,lookY:0,voice:false,greeted:false,dragResume:false});
+  Object.assign(introState,{alumni,clock:0,paused:false,lookX:0,lookY:0,voice:false,greeted:false,dragResume:false,previewCut:false});
   ride.edition(alumni);
   const cut=introState.film=profile.fullRide&&arrivalFilm.full||arrivalFilm;
   const chapters=cut.chapters||[0,7.05,21.1,27.3,41.05];
@@ -348,7 +349,7 @@ function introProgress(f,label){
 function filmFrame(dt){
  let s=introState;
  if(!s.paused)s.clock+=dt;
- const film=s.film,welcome=film.welcome??43.82;
+ const film=s.film;
  if(s.clock>=film.duration){arrive(false);return}
  const info=film.sample(s.clock,s.lookX,s.lookY,profile.still,s.alumni);
  if(s.atGate!==info.walking)arrivalLight(info.walking);
@@ -356,9 +357,7 @@ function filmFrame(dt){
   s.lookX*=exp(-dt*1.22);s.lookY*=exp(-dt*1.22)
  }
  if(!s.paused){
-  if(!s.greeted&&s.clock>=welcome&&s.clock<welcome+3.54){
-   s.greeted=true;guards.find(g=>g.id==='west-1')?.hello()
-  }
+  if(info.welcomeTime>=0&&info.welcomeTime<3.54)s.greeted=true;
   // Do not replay a completed line while its subtitle lingers. Seeking
   // or unmuting clears the key and resumes at the correct word.
   if(info.voice&&s.voice!==info.voice){
@@ -370,26 +369,41 @@ function filmFrame(dt){
  if(captions.textContent!==info.caption){
   captions.textContent=info.caption;captions.dataset.speaker=info.speaker;
  }
- const lead=profile.still||s.paused?0:1-smooth(s.clock/.84);
- dom('cut').style.opacity=max(lead,info.fade);
+ // Animate against film time only. Scrubbing and reduced motion always
+ // present the whole line, including at the first millisecond of a cue.
+ const preview=s.paused||profile.still;
+ captions.style.opacity=preview||!info.caption?1:
+  .62+.38*smooth(min((s.clock-info.cue)/.14,(info.until-s.clock)/.18));
+ const lead=profile.still?0:1-smooth(s.clock/.84);
+ const dissolve=max(lead,info.fade);
+ // Don't freeze on black or flash back to it when resuming a preview.
+ if(!dissolve)s.previewCut=false;
+ else if(s.paused)s.previewCut=true;
+ dom('cut').style.opacity=s.previewCut?0:dissolve;
  dom('filmProgress').style.width=(s.clock/film.duration*100)+'%';
  dom('scrub').value=s.clock;dom('scrub').setAttribute('aria-valuetext',info.location+'，第 '+floor(s.clock)+' 秒');
  if(s.paused){
   const cuts=dom('chapters').children;
-  for(let i=0;i<cuts.length;i++)cuts[i].classList.toggle('current',s.clock>=+cuts[i].dataset.val&&(!cuts[i+1]||s.clock<+cuts[i+1].dataset.val))
+  for(let i=0;i<cuts.length;i++){
+   cuts[i].classList.toggle('current',i===info.chapter);
+   if(i===info.chapter)cuts[i].setAttribute('aria-current','step');
+   else cuts[i].removeAttribute('aria-current')
+  }
  }
  put('filmTime',filmClock(s.clock)+'　/　'+filmClock(Math.ceil(film.duration)));
  dom('filmTip').style.opacity=s.clock<7||s.paused?'1':'0';
  put('filmTip',s.paused?'已暂停　·　拖动查看四周':'拖动屏幕，看向车窗外');
  soundscape.update({film,clock:s.clock,x:camera.position.x,z:camera.position.z,night,indoor:'',speed:s.paused?0:info.speed,ride:!info.walking,standing:true,bike:false,season});
- actualRender(s.paused?0:min(.158,dt),false,{ride:!info.walking});
+ actualRender(s.paused?0:min(.158,dt),false,{ride:!info.walking,focus:info.focus,
+  shutter:!profile.still&&!s.paused&&dt>0?s.clock:undefined,
+  welcomeTime:info.welcomeTime,welcomeLine:s.alumni?'reunion':'welcome'});
 }
 function pauseFilm(value=!introState.paused){
  const s=introState;s.paused=!!value;
  dom('cinema').classList.toggle('paused',s.paused);dom('chapters').hidden=!s.paused;
  dom('playKey').innerHTML=ico(s.paused?'play':'pause');dom('playKey').title=s.paused?'继续':'暂停';
  dom('playKey').setAttribute('aria-label',dom('playKey').title);
- put('filmTip',s.paused?'已暂停　·　选择一段重看':'拖动屏幕，看向车窗外');
+ put('filmTip',s.paused?'已暂停　·　拖动查看四周':'拖动屏幕，看向车窗外');
  dom('filmTip').style.opacity=s.clock<7||s.paused?'1':'0';
  soundscape.pause(s.paused);
  if(s.paused)voiceNow?.pause();else if(voiceNow&&profile.audio)voiceNow.play().catch(()=>{});
@@ -400,7 +414,7 @@ function seekFilm(sec,play=false){
  stopVoice();
  const s=introState;
  s.clock=clamp(sec,0,s.film.duration-.01);soundscape.seek(s.clock);
- s.lookX=s.lookY=0;s.voice=s.greeted=false;
+ s.lookX=s.lookY=0;s.voice=s.greeted=s.previewCut=false;
  if(play){s.dragResume=false;pauseFilm(false)}
  else if(!s.paused){s.dragResume=true;pauseFilm(true)}
  queueDraw()

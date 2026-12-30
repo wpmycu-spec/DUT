@@ -184,9 +184,24 @@ const campusWeather=(()=>{
   const h=hour+1e-9;
   return h<10?1:h<14?2:3
  }
- return {capture,restore,chooseTime,chooseSky,cycleSeasons,update,timeText,skyNames,timeNames,dayMinutes,seasonHour,
+ function skyIcon(){
+  if(weather.x>.05)return 'rain';
+  if((weather.z===1||season===3&&weather.z===0)&&fall>.04)return 'snow';
+  return weather.y>.22?'cloud':''
+ }
+ // A postcard and the toolbar should describe the same sky. Preserve
+ // the clock and named school hours, including during a passing shower.
+ function lightText(clock=timeText()){
+  if(clock||sunSlot)return clock||schoolLight[sunSlot].label;
+  const icon=skyIcon();
+  if(icon==='rain')return ['雨天','暮雨','蓝调','夜雨'][period];
+  if(icon==='snow')return ['飘雪','暮雪','蓝调','夜雪'][period];
+  if(icon==='cloud'&&(period===0||period===3))return period?'云夜':'多云';
+  return periods[period]
+ }
+ return {capture,restore,chooseTime,chooseSky,cycleSeasons,update,timeText,lightText,skyNames,timeNames,dayMinutes,seasonHour,
   get period(){return currentPeriod()},get sunSlot(){return currentSlot()},
   get hour(){return hour},get clockRevision(){return clockRevision},
   get weather(){return kind},get clock(){return mode},get autoSeason(){return rotate},get fade(){return fall},
-  get icon(){return weather.x>.05?'rain':weather.z===1&&fall>.04?'snow':weather.y>.22?'cloud':''}}
+  get icon(){return skyIcon()}}
 })();

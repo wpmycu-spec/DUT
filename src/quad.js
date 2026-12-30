@@ -926,8 +926,7 @@ function buildQuadrangle(B) {
         for(let i=0;i<count;i++){
           const x=(i+.5-count/2)*(w-.618)/count;
           f.box(x,H+.86,-6.415,.757,1.746,.796,light);
-          f.box(x,H+.556,-2.04,1.521,.963,1.643,'#c2c7c2',0,'metal');
-          f.cyl(x,H+1.117,-2.044,.593,.576,.181,iron,8,'metal');
+          f.extractor(x,H+.556,-2.04,1.521,.963,1.643,'#c2c7c2');
           f.box(x,H+.432,-.988,.552,.562,1.071,'#b0b9ba',0,'metal');
           f.beam([x+.702,H+.68,-3.207],[x+.702,H+1.493,-5.898],.542,.462,'#969e9f');
         }

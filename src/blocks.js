@@ -270,8 +270,7 @@ function blockRoof(edge,p,type,level,color,red){
    if(n%2===0&&len/n-2*half>1.8)for(const z of [-depth*.25,-depth*.71]){
     if(!fits(0,z,1.7,3.4))continue;
     f.box(0,level+.411,z,1.53,.858,3.08,'#a7aaa5',0,'metal');
-    f.box(0,level+.86,z,1.66,.127,3.21,'#cecec6');
-    for(const s of [-1,1])f.cyl(0,level+.969,z+s*.699,.502,.502,.107,'#41484a',10,'metal')
+    f.extractor(0,level+.86,z,1.66,.127,3.21,'#cecec6','ventTandem');
    }
    return 1.69
   }
@@ -533,8 +532,8 @@ function* secondaryBlocks(B){
     if(crown)continue;
     if(!rectAt(x,z,3.83,2.48).every(q=>inPoly(...q,p)))continue;
     footprint.roof=max(footprint.roof,roof+1.18);
-    B.box(x,roof+.463,z,3.58,.98,2.13,'#bdbbb3');B.box(x,roof+1.005,z,3.76,.15,2.4,'#d9d7c9');
-    for(let s of [-.85,.85])B.cyl(x+s,roof+1.13,z,.59,.59,.083,'#424c4a',10,'metal');
+    B.box(x,roof+.463,z,3.58,.98,2.13,'#bdbbb3');
+    B.extractor(x,roof+1.005,z,3.76,.15,2.4,'#d9d7c9','ventPair');
    }forcedLOD=0
   }
  }
@@ -678,6 +677,3 @@ function* plantCampus(){
   }
  }
 }
-
-
-

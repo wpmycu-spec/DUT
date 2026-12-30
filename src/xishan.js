@@ -1634,21 +1634,10 @@ function buildXishan(B) {
   }
 
   function fiveCondenser(f,x,y){
-    const white='#cccfc8',dark='#4b585b',r=.216;
-    f.box(x,y,.264,.882,.584,.461,white,0,'metal');
-    fivePanel(f,x+.271,y+.136,.502,.164,.071,'#899794','metal');
-    const point=t=>[x-.106+r*Math.cos(t),y+r*Math.sin(t),.503];
-    for(let i=0;i<10;i++)
-      f.face([[x-.106,y,.503],point(i*PI/5),point((i+1)*PI/5)],dark,'metal');
+    f.airUnit(x,y,.264,.882,.584,.461,'#cccfc8');
     const saved=forcedLOD;
     try{
       forcedLOD=2;
-      for(let j=-4;j<=4;j++){
-        const d=.044*j,w=2*Math.sqrt(r*r-d*d);
-        fivePanel(f,x-.106,y+d,.508,w,.012,white,'metal');
-        fivePanel(f,x-.106+d,y,.509,.014,w,white,'metal');
-      }
-      fivePanel(f,x-.106,y,.518,.089,.079,white);
       for(const s of [-1,1])f.box(x+.319*s,y-.331,.257,.048,.061,.522,steel,0,'metal');
     }finally{forcedLOD=saved}
   }

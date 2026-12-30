@@ -216,6 +216,7 @@ const cameraUI=(()=>{
   }
   const turn=m.pan+(isClass?0:-.021*m.lift),d=hypot(eye[0]-look[0],eye[2]-look[2]);
   gaze(eye[0]+turn*d,eye[1]+m.lift*d,eye[2],...look,zoomed(fov));
+  if(!isClass)m.focus=portraitFocus(...look,npc?.65:.56);
   const pair=pairPoses[type]?.[i];
   m.actors=list.map((player,k)=>{
    let action=m.pose,costume='',side=k?1:-1,offset,depth,turn=0;
@@ -280,11 +281,24 @@ const cameraUI=(()=>{
   }
   return best
  }
+ // Check the whole sight line. A step from a reading room onto its open
+ // terrace can put only one end of the arm under the ceiling.
+ function tripodCeiling(t,floorY){
+  const target=floorY+1.04,steps=Math.ceil(t.r/.25);
+  let top=Infinity;
+  for(let i=1;i<=steps;i++){
+   const f=i/steps,x=t.x-t.r*f*t.fx,z=t.z-t.r*f*t.fz;
+   const roof=indoor?rooms[indoor].ceiling?.(x,z)??floorY+2.78:outdoorCeiling(x,z);
+   if(Number.isFinite(roof))top=min(top,target+(roof-.1-target)/f)
+  }
+  return top
+ }
  function selfie(m,list){
-  const p=walker,key=[p.x,p.z,p.floor,p.bike,m.yaw,list.length].join('/');
+  const p=walker,key=[indoor,p.x,p.z,p.floor,p.bike,m.yaw,list.length].join('/');
   if(m.tripodKey!==key){
    m.tripodKey=key;m.plan=placeTripod(m,list.length);
    if(!m.plan&&list.length===2)m.plan=placeTripod(m,1);
+   if(m.plan)m.plan.top=tripodCeiling(m.plan,p.floor);
   }
   const t=m.plan;
   if(!t){m.warning='这里放不下脚架，请移到空地';freeView(m);return}
@@ -293,18 +307,20 @@ const cameraUI=(()=>{
   }
   const {x,z,fx,fz,r}=t;
   const h=1.11+r*(.106+m.lift);
-  const y=p.floor+max(.68,h),cx=x-r*fx,cz=z-r*fz;
+  const y=min(t.top,p.floor+max(.68,h)),cx=x-r*fx,cz=z-r*fz;
   const vFov=2*Math.atan(max(p.bike?1.57:1.237,(list.length===2?1.217:.816)/camera.aspect)/r)/deg;
   gaze(cx,y,cz,x,p.floor+1.04,z,zoomed(vFov));
+  m.focus=portraitFocus(x,p.floor+1.4,z,.58);
   m.actors=list.map((q,k)=>{
    const [x,y,z]=t.sites[k],yaw=atan2(cx-x,cz-z);
-   return {...q,x,y,z,yaw,action:p.bike&&list.length===1?'bike':k?'heart':m.pose}
+   return {...q,x,y,z,yaw,faceLens:true,action:p.bike&&list.length===1?'bike':k?'heart':m.pose}
   })
  }
  function view(){
   if(!active())return;
   fitFilm();
   const m=mode,list=group(m);
+  m.focus=null;
   if(inStudio())southView(m,list);
   else if(m.self)selfie(m,list);
   else freeView(m);
@@ -665,7 +681,7 @@ const cameraUI=(()=>{
    const place=inStudio()?'南门 · 连理':mode?.assignment?.name||todayPlace();
    const item={id:++serial,place,date:dateCode(new Date()),text:defaultWords(),paper:inStudio()&&pairStyles(mode.style)?2:inStudio()&&mode.style==='grad'?3:0,
     title:mode?.assignment?'凌水寻景':inStudio()?themes[mode.style][1]:active()?selfStyle():place};
-   item.light=seasons[season]+' '+(campusWeather.timeText()||schoolLight[sunSlot]?.label||periods[period]);
+   item.light=seasons[season]+' '+campusWeather.lightText();
    if(!indoor&&season===3&&night>.98){
     const m=camera.position.clone().addScaledVector(uniforms.uSun.value,380).project(camera);
     if(m.z>0&&m.z<1&&abs(m.x)<=1&&abs(m.y)<=1)item.moon=[(m.x+1)*.5,(1-m.y)*.5]

@@ -232,19 +232,9 @@ function* assembleSouthRoad(B){
   const posts=[];
   function streetLamp(t,s,index){
     const offset=5.92*s, q=frame(t,offset);
-    const blue='#1c5189',pale='#dcded6',red='#97372e',paper='#f0e5d1';
+    const red='#97372e',paper='#f0e5d1';
     q.block(0,0,.345,.347);
-    q.cyl(0,.087,0,.211,.235,.174,blue,10,'metal');
-    q.cyl(0,.313,0,.129,.193,.31,blue,11,'metal');
-    q.cyl(0,1.055,0,.094,.127,1.207,blue,10,'metal');
-    q.cyl(0,4.689,0,.065,.095,6.062,pale,10,'metal');
-    for(const h of [.276,1.647,7.58])q.cyl(0,h,0,.105,.106,.06,h<.8?blue:grey,10,'metal');
-    const bend=u=>[-s*(.08*u+1.76*u*u),7.42+.65*(1-(1-u)**3),0];
-    for(let j=0;j<6;j++)q.rod(bend(j/6),bend((j+1)/6),.053,pale,7);
-    q.rod([0,7.16,0],[-s*1.08,7.98,0],.033,pale,7);
-    q.oval(-s*1.927,8.079,0,.556,.149,.195,'#868e91','metal',12);
-    q.oval(-s*1.927,7.998,0,.48,.102,.166,'#ffeacd','lit',12);
-    q.light(-s*1.943,7.948,0,2.37,'#ffdf9c');
+    q.streetLight('south',-s*PI/2);
     posts.push([t,offset]);
     if(t<125&&index%2===0)return;
     const mottos=[['团结进取','求实创新'],['海纳百川','自强不息'],['学在大工','青春凌水'],['连理同心','大工同行']];
@@ -1264,22 +1254,9 @@ function buildLingshui(B){
       treeAt(s,r,bankSeed()<.24?'pine':'decid',8.25+bankSeed()*5.41);
   }
   function cityLamp(s,k){
-    const b=frame(s,k*4.972),h=8.61;
+    const b=frame(s,k*4.972);
     b.block(0,0,.208,.207);
-    b.cyl(0,h*.5,0,.063,.117,h,'#b2b8b7',8,'metal');
-    b.cyl(0,.29,0,.131,.212,.584,'#5e6e76',8,'metal');
-    const shoe=b.frame(0,0,k*PI/2);
-    shoe.box(0,.069,0,.374,.131,.371,'#6e7a7c',0,'metal');
-    shoe.cyl(0,.572,0,.149,.153,.056,'#a5aeae',8,'metal');
-    shoe.box(0,.962,.096,.119,.354,.042,'#788787',0,'metal');
-    shoe.box(0,.963,.121,.098,.313,.014,'#a8b0af',0,'metal');
-    for(const t of [-1,1])shoe.box(0,.962+t*.118,.132,.026,.023,.013,'#4a5253',0,'metal');
-    b.rod([0,h-.776,0],[-.917*k,h-.044,0],.061,'#bdc0bc');
-    b.rod([-.917*k,h-.044,0],[-2.117*k,h+.212,0],.053,'#b4b9b8');
-    b.rod([0,h-.212,0],[-1.582*k,h+.106,0],.022,'#a6acae');
-    b.oval(-2.268*k,h+.217,0,.658,.114,.248,'#6b797e','metal');
-    b.oval(-2.268*k,h+.146,0,.581,.083,.198,'#ffe8ba','lit');
-    b.light(-2.222*k,h+.009,0,1.701);
+    b.streetLight('city',-k*PI/2);
   }
   for(const k of side){
     for(let s=k>0?106.96:257.47;s<end;s+=31.448){
@@ -2817,7 +2794,7 @@ function westGarden(B){
   young.cyl(0,1.884,0,.149,.155,.113,'#444942',8,'metal');
   for(const [x,z,h] of [[-120.128,124,4.466],[-121.943,124.31,5.846],[-123.81,123.971,5.118]]){
     const g=at(x,z);
-    g.box(0,.528,0,.155,1.211,.149,'#5e5040',0,'bark');
+    g.cyl(0,.521,0,.067,.102,1.197,'#5e5040',11,'bark');
     g.block(0,0,.166,.163);
     courtClump(g,0,h*.528,0,1.232,h*.47,1.146,'#436738','evergreen','cypress');
     courtClump(g,.482,h*.421,.411,.963,h*.321,.787,'#527037','evergreen','cypress');

@@ -12,7 +12,7 @@ const env={THREE:T,WORLD:require(path.join(root,'assets/world.json')),matchMedia
  navigator:{maxTouchPoints:0},solidMat:{},quality:0,visualOptions:{conserve:false}};
 const source=['core','content','arrival','grading','terraces','xishan','west','maincourt',
  'southroad','mobility','cycling','shuyang','shops'].map(src).join('\n');
-const {tree,shape,matrix,rim,feet,inPoly,segD2}=vm.compileFunction(source+`
+const {tree,shape,matrix,rim,feet,inPoly,segD2,sleeve}=vm.compileFunction(source+`
  fitStreetGrades();adjustXishanTerrain();adjustWestTerrain();indexCampusRoads();
  const rim=[],feet=[],near=(x,z)=>hypot(x+72.492,z-165.159)<1.8;
  const face=Builder.prototype.face,append=CampusBatch.prototype.append;
@@ -36,7 +36,11 @@ const {tree,shape,matrix,rim,feet,inPoly,segD2}=vm.compileFunction(source+`
  ${part('function newBoles()', ' function finish()')}return {plant,maps}}
  const boles=newBoles();
  ${part('  const {x,y,z,h,type}=tree;', '  const clr=pick(pine?')}
- return {tree,shape:treeBoleShape,matrix:mat4().fromArray(boles.maps[0].get(0).m),rim,feet,inPoly,segD2};
+ function sleeve(level,height){
+  const radius=fitTreeGuard(B,height);
+  return treeGuardShape(level).scale(radius,1,radius)
+ }
+ return {tree,shape:treeBoleShape,matrix:mat4().fromArray(boles.maps[0].get(0).m),rim,feet,inPoly,segD2,sleeve};
 `,Object.keys(env))(...Object.values(env));
 assert.equal(rim.length,40,'Eight complete stone sections');
 assert.equal(feet.length,2,'Both nearby guardrail feet');
@@ -80,3 +84,36 @@ for(let level=0;level<4;level++){
  console.log('LOD',level,'root/stone',Math.round(stone*1000),'root/guardrail',Math.round(rail*1000),'mm');
  assert(stone>.019&&rail>.15,'Root overlaps or nearly touches the kerb or a foot')
 }
+// Bark and sleeve can switch LOD at different distances. Compare the
+// outermost point on the bark with the nearest edge on the wrap at
+// each cross-section, including the chords on the six-sided far mesh.
+function radiusAt(g,h,inside){
+ const idx=g.index.array,p=g.attributes.position;
+ let radius=inside?Infinity:0;
+ for(let i=0;i<idx.length;i+=3){
+  let first;
+  for(let k=0;k<3;k++){
+   const a=idx[i+k],b=idx[i+(k+1)%3],mix=(h-p.getY(a))/(p.getY(b)-p.getY(a));
+   if(!(mix>=0&&mix<=1))continue;
+   const v=new T.Vector2(p.getX(a),p.getZ(a)).lerp(new T.Vector2(p.getX(b),p.getZ(b)),mix);
+   if(!inside)radius=Math.max(radius,v.length());
+   else if(!first)first=v;
+   else radius=Math.min(radius,Math.sqrt(segD2(0,0,first.toArray(),v.toArray())))
+  }
+ }
+ assert(Number.isFinite(radius)&&radius>0);
+ return radius
+}
+let gapMin=Infinity;
+for(const h of [4.1,4.65,5.5,6.8,7.2]){
+ const wraps=[0,1,2,3].map(level=>sleeve(level,h));
+ const bark=[0,1,2,3].map(level=>shape(false,level).scale(.076*h,.676*h,.076*h));
+ for(let k=0;k<=100;k++){
+  const y=.3181+k*(1.3959-.3181)/100;
+  const inner=Math.min(...wraps.map(g=>radiusAt(g,y,true)));
+  const outer=Math.max(...bark.map(g=>radiusAt(g,y,false)));
+  gapMin=Math.min(gapMin,inner-outer)
+ }
+}
+assert(gapMin>.003,'Exposed bark through the tree guard');
+console.log('Minimum sleeve clearance across 16 detail pairs',Math.round(gapMin*1000),'mm');

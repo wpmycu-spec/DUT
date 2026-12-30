@@ -57,6 +57,7 @@ reg('uShadowBasis',new T.Matrix3());
 reg('uSkyFill',new T.Matrix3());reg('uSunFill',new T.Matrix3());
 reg('uMirrorMap',null);reg('uMirrorMatrix',mat4());reg('uMirrorOn',0);
 reg('uFineLight',0);reg('uBlueHour',0);
+reg('uDormSun',new T.Vector2(-.21,.84));
 reg('uPavilionRoof',new T.Vector4(0,0,0,0));reg('uPavilionAxis',new T.Vector2(1,0));
 reg('uHallRoof',new T.Vector4(0,-1e4,0,0));reg('uHallAxis',new T.Vector4(1,0,0,0));
 reg('uGradPorch',new T.Vector4(0,-1e4,0,0));
@@ -336,7 +337,10 @@ function diffuseLight(){
   const floor=(.194+.806*mix(ground,sky,.24))*(.389+.036*cloud)*open*(1+.117*snow)+sun*(.043*clear+returnLight*dry);
   const wall=(.194+.806*mix(ground,sky,.65))*(.536+.028*cloud+.023*night)*open*(1+.18*snow);
   const top=(.194+.806*sky)*.711*open*(1+.275*snow)*(1+vault*dry*.81);
-  const side=wall*(1+vault*dry*.67)+(.014+.021*cloud)*night*sky;
+  // At low sun the warm pavement bounce can overtake the red channel
+  // of an upright surface. Share it with the wall to keep irradiance
+  // increasing from soffit to sky along a curved normal.
+  const side=max(wall*(1+vault*dry*.67)+(.014+.021*cloud)*night*sky,mix(floor,top,.25));
   fill[i]=side;
   fill[i+3]=.5*(top-floor);
   fill[i+6]=.5*(top+floor)-side;
@@ -859,7 +863,18 @@ void main(){
  gl_FragColor=vec4(c,1.);
 }`,{side:T.BackSide,depthWrite:false},'sky');
 const sky=new T.Mesh(new T.SphereGeometry(2200,24,12),skyMat);sky.renderOrder=200;sky.frustumCulled=false;scene.add(sky);
+// Slope is (bottom - top) / maximum. Here it is expressed in
+// twentieths so a signed byte reproduces each original diameter.
+const poleGL=`
+attribute float taper;
+float poleRadius(float y){
+ return 1.-max(0.,.1*taper*y);
+}
+`;
 const surfaceVS=`
+#ifdef PROFILE
+ ${poleGL}
+#endif
 attribute vec4 finish;
 #if __VERSION__ >= 300 && !defined(USE_INSTANCING)
  uniform highp sampler2D uFacePalette;
@@ -868,10 +883,17 @@ varying vec4 vC;
 varying vec3 vN,vP;
 varying vec2 vUV;
 varying float vPane;
+#if defined(PRIMITIVE) && !defined(PLANT_BATCH)
+ uniform float uFineLight;
+ varying vec4 vSection,vChamfer;
+#endif
 void main(){
  vec4 p=vec4(position,1.);
  vec3 norm=normal;
- vPane=-1.;
+ vUV=uv;vPane=-1.;
+ #ifdef PLANT_BATCH
+ vPane=position.y;
+ #endif
  #ifdef USE_INSTANCING
  mat3 m=mat3(instanceMatrix);
  #ifdef BOX_VIEW
@@ -886,7 +908,53 @@ void main(){
   norm=-norm;
  }
  #else
+ #ifdef PROFILE
+ if(taper!=0.){
+  p.xz*=poleRadius(p.y);
+  if(normal.y==0.)norm=normalize(vec3(normal.x,.05*taper,normal.z));
+ }
+ #endif
  norm=m*(norm/max(vec3(.000001),vec3(dot(m[0],m[0]),dot(m[1],m[1]),dot(m[2],m[2]))));
+ #endif
+ #if defined(PRIMITIVE) && !defined(PLANT_BATCH)
+ // A metric cross section on each face of a box. Use the actual flipped
+ // corner and work before translation for millimetre details across campus.
+ vSection=vec4(0.);vChamfer=vec4(0.);
+ if(uFineLight>.5&&all(equal(abs(position),vec3(.5)))){
+  float code=floor(finish.a*255.+.5);
+  if(code==2.)vPane=fract(dot(instanceMatrix[3].xyz,vec3(.926,3.327,2.105)));
+  if(code<=3.||code==11.||code==18.||code==19.||code==34.||code==36.||code==39.||code>=47.&&code<=51.){
+   vec3 u=abs(normal.x)>.5?m[2]:m[0],d=m*p.xyz;
+   vec3 size=vec3(length(u),length(abs(normal.y)>.5?m[2]:m[1]),length(norm));
+   float width=min(size.x,min(size.y,size.z));
+   if(width>.009){
+    u/=size.x;
+    vec3 v=cross(norm/size.z,u);
+    vSection=vec4(dot(u,d),dot(v,d),size.xy*.5);
+    float radius=code==3.||code==36.?.0054:code==2.?.0075:.017;
+    vChamfer=vec4(u,min(radius,width*.19));
+   }
+  }
+ }
+ // The face is known only after BOX_VIEW selects the camera-facing side.
+ // Keep the same metric coordinates for the full boxes and their mirrors.
+ float panel=finish.a*255.;
+ if(panel>46.5&&panel<51.5){
+  vec3 size=vec3(length(m[0]),length(m[1]),length(m[2]));
+  if(panel<48.5&&abs(normal.z)>.5&&p.z>0.){
+   float r=min(.402*size.y,.246*size.x);
+   vUV=vec2((panel<47.5?p.x:-p.x)+.109,p.y)*size.xy/r;
+   // Consistent enamel per bank even across a batch boundary.
+   vPane=2.+.4*fract(dot(floor(instanceMatrix[3].xz*.083),vec2(.364,.197)));
+  }else if(panel>48.5&&abs(normal.y)>.5&&p.y>0.){
+   float r=panel<49.5?.392*min(size.x,size.z):panel<50.5?.157*size.x:.156*size.z;
+   vUV=p.xz*size.xz/r;
+   vPane=3.;
+  }else if(abs(normal.y)<.5){
+   vUV=vec2(abs(normal.z)>.5?p.x:p.z,p.y);
+   vPane=4.;
+  }
+ }
  #endif
  // An affine position always has w=1, including the three-component
  // columns used for the fixed geometry. Do not propagate a padded w.
@@ -905,9 +973,17 @@ void main(){
    vC=texelFetch(uFacePalette,ivec2(id&255,id>>8),0);
   }
  #endif
- vUV=uv;vN=normalize(mat3(modelMatrix)*norm);
+ vN=normalize(mat3(modelMatrix)*norm);
  vP=(modelMatrix*p).xyz;
  gl_Position=campusClip(vP);
+ #ifndef USE_INSTANCING
+ // Court lines follow the surface within 1.5 mm. A small bias in clip
+ // space keeps far paint stable without lifting it into the sun map.
+ if(abs(vC.a*255.-54.)<.5){
+  vC.a=7./255.;
+  gl_Position.z-=4.8e-7*gl_Position.w;
+ }
+ #endif
 }`;
 // Settling snow and airborne particles use the same roof outlines.
 const shelterGL=`
@@ -977,12 +1053,101 @@ varying vec4 vC;
 varying vec3 vN,vP;
 varying vec2 vUV;
 varying float vPane;
+#ifdef PLANT_BATCH
+ uniform sampler2D uLeaves;
+#endif
+#if defined(PRIMITIVE) && !defined(PLANT_BATCH)
+ varying vec4 vSection,vChamfer;
+#endif
 `+glazingGL+roomIlluminationGL()+`
 void main(){
  if(uReflection>.5&&vP.y<uClip)discard;
- vec3 n=normalize(vN);if(!gl_FrontFacing)n=-n;
+ vec3 n=normalize(vN);
+ #ifdef PLANT_BATCH
+ // Needles use negative U. Keep the curved lighting of the whole spray
+ // even when the observer looks through its underside.
+ bool sprout=vUV.x<-.5;
+ vec4 tuft;
+ if(sprout){
+  vec2 branch=vec2(vUV.x+2.,vUV.y);
+  tuft=texture2D(uLeaves,(vec2(1.,1.)+branch)*vec2(.25,.5));
+  if(tuft.a<.214+.221*smoothstep(.409,.496,abs(branch.x-.5)))discard;
+ }else if(vUV.y>=-2.){
+   if(!gl_FrontFacing)n=-n;
+ }
+ #else
+ if(!gl_FrontFacing)n=-n;
+ #endif
  vec3 p=vP, rd=normalize(p-cameraPosition);float ds=length(p-cameraPosition);
  float m=floor(vC.a*255.+.5);vec3 c=vC.rgb;
+ #if defined(PRIMITIVE) && !defined(PLANT_BATCH)
+ if(m>=47.&&m<=51.){
+  // Fine wire would flicker long before the enclosure disappears.
+  // Average it over the pixel footprint on the wall or roof itself.
+  if(vPane>1.5&&vPane<3.5){
+   vec2 q=vUV;
+   if(m==50.)q.x=abs(q.x)-.226/.157;
+   if(m==51.)q.y=abs(q.y)-.218/.156;
+   float r=length(q),foot=max(.001,fwidth(r));
+   float bed=1.-smoothstep(.912-foot,1.023+foot,r);
+   vec3 rotor=vec3(.343,.394,.397);
+   if(foot<.36&&r<1.21){
+    float a=atan(q.y,q.x+.00002),spin=cos(5.*(a-.629*r*r-.215-.176*r));
+    float blade=smoothstep(-.26-3.*foot,.08+3.*foot,spin);
+    float metal=clamp((.056+foot*.5-abs(r-.969))/foot,0.,min(1.,.112/foot));
+    float hub=1.-smoothstep(.181-foot,.198+foot,r);
+    float grill=abs(fract((r-.313)*8.403+.5)-.5)*.119;
+    float thread=clamp((.011+foot*.5-grill)/foot,0.,min(1.,.022/foot));
+    float radial=abs(sin(5.*(a-.132)))*r*.2;
+    float rib=clamp((.012+foot*.5-radial)/foot,0.,min(1.,.024/foot));
+    vec3 vanes=mix(vec3(.221,.264,.281),vec3(.398,.455,.476),blade);
+    vanes=mix(vanes,vec3(.784,.812,.789),max(thread,rib));
+    vanes=mix(vanes,vec3(.622,.681,.693),hub);
+    rotor=mix(mix(vanes,vec3(.677,.731,.726),metal),rotor,smoothstep(.074,.36,foot));
+   }
+   c=mix(c,rotor,bed);
+   if(vPane<2.5){
+    // Painted service hatch, two-colour badge and intake slots.
+    vec2 px=max(vec2(.002),fwidth(q));
+    float seam=clamp((.015+px.x*.5-abs(q.x-1.212))/px.x,0.,min(1.,.03/px.x));
+    float mark=max(abs(q.x-1.682)-.301,abs(q.y-.678)-.107);
+    float stamp=1.-smoothstep(-.015,.015+.47*foot,mark);
+    vec3 enamel=vPane<2.18?vec3(.216,.391,.482):vPane<2.31?vec3(.173,.448,.432):vec3(.582,.291,.234);
+    vec3 badge=mix(vec3(.849,.693,.421),enamel,smoothstep(.616-.5*px.y,.616+.5*px.y,q.y));
+    if(foot<.08&&stamp>0.){
+     vec2 d=q-vec2(1.493,.708);
+     float cap=1.-smoothstep(.043-.5*foot,.045+.5*foot,length(d));
+     float dash=max(abs(d.x-.24)-.122,abs(d.y)-.008);
+     float rule=1.-smoothstep(-.5*foot,.5*foot,dash);
+     badge=mix(badge,vec3(.871,.903,.882),.95*max(cap,rule));
+    }
+    c=mix(c,badge,stamp);
+    float slot=abs(fract((q.y+.614)*6.7+.5)-.5)/6.7;
+    float cut=clamp((.026+.5*px.y-slot)/px.y,0.,min(1.,.052/px.y));
+    float hatch=max(abs(q.x-1.682)-.283,abs(q.y+.31)-.349);
+    float opening=1.-smoothstep(-.031,.024+.41*foot,hatch);
+    c*=1.-.36*seam-opening*(.09+.487*cut);
+    if(foot<.08){
+     float lip=clamp((.016+.5*px.y-abs(slot-.046))/px.y,0.,min(1.,.032/px.y));
+     c*=1.+opening*.164*lip;
+     vec2 pin=vec2(q.x-1.332,abs(q.y)-.963);
+     float head=1.-smoothstep(.023-.5*foot,.027+.5*foot,length(pin));
+     c*=1.-head*(.387+.182*smoothstep(-.024,.024,pin.y));
+    }
+   }
+  }else if(vPane>3.5){
+   float foot=max(.001,fwidth(vUV.y));
+   float slot=abs(fract(vUV.y*13.+.5)-.5)/13.;
+   float gap=clamp((.017+foot*.5-slot)/foot,0.,min(1.,.034/foot));
+   float bevel=clamp((.007+foot*.5-abs(slot-.024))/foot,0.,min(1.,.014/foot));
+   float edge=max(abs(vUV.x*1.186),abs(vUV.y));
+   float border=1.-smoothstep(.321,.345+.5*foot,edge);
+   float fold=1.-smoothstep(.008,.016+.5*foot,abs(edge-.368));
+   c*=1.+border*(.21*bevel-.442*gap-.089)-.17*fold;
+  }
+  m=3.;
+ }
+ #endif
  // Glazed spandrels use the same weather and shadow path as windows.
  // glassTone reads the unmodified finish to suppress a room behind them.
  if(m==40.||m==42.||m==43.||m==44.||m==46.)m=5.;
@@ -1225,11 +1390,22 @@ void main(){
   c*=1.-polish;
   glint=.114+.072*fres;
  }else if(m==2.){
-  float knot=no(uv*vec2(1.37,2.52));
-  float grain=no(uv*vec2(1.82,59.)+vec2(.0,knot*3.21));
-  float strand=sin(uv.y*281.+knot*6.1+grain*2.86);
+  vec2 board=uv;
+  #if defined(PRIMITIVE) && !defined(PLANT_BATCH)
+  // Lay the grain along a board even on tilted armrests and park furniture.
+  if(vChamfer.w>0.)board=(vSection.z>vSection.w?vSection.xy:vSection.yx)+vec2(2.17,1.41)*vPane;
+  #endif
+  float knot=no(board*vec2(1.37,2.52));
+  float grain=no(board*vec2(1.82,59.)+vec2(.0,knot*3.21));
+  float strand=sin(board.y*281.+knot*6.1+grain*2.86);
   float pore=(.5-.5*strand)*(.19+grain)*smoothstep(.25,.64,knot);
-  c*=.847+.226*grain+.132*knot+.056*granules.g-.102*pore*(1.-smoothstep(.14,.68,fwidth(uv.y)*53.));
+  float foot=fwidth(board.y);
+  c*=.847+.226*grain+.132*knot+.056*granules.g-.102*pore*(1.-smoothstep(.14,.68,foot*53.));
+  if(uFineLight>.5&&ds<12.){
+   float vein=sin(board.y*1077.+17.2*knot+4.8*grain);
+   float satin=(.5+.5*vein)*smoothstep(.33,.91,grain);
+   c*=1.+(.104*satin-.039*vein)*(1.-smoothstep(.0005,.0032,foot))*(1.-smoothstep(6.,12.,ds));
+  }
  }else if(m==12.||m==15.||m==16.){
   // Fissures and peeling patches stay continuous around the cylindrical trunk.
   vec2 cut=vec2(p.x*.765+p.z*.925,p.y);
@@ -1272,7 +1448,30 @@ void main(){
   glint=.261*(1.+rough*1.87);
  }
  else if(m==5.||m==17.){glass=1.;if(vPane>-.01)st=vPane;}
- else if(m==6.)emission=.95;
+ else if(m==6.){
+  emission=.95;
+  #ifdef PRIMITIVE
+  if(vUV.x< -2.5){
+   // Rolled prismatic glass, in coordinates relative to the retaining lip.
+   // Filter the ribs by their screen projection, even through a long lens.
+   vec2 q=vUV+vec2(4.,0.);
+   float edge=smoothstep(.42,1.,dot(q,q));
+   float phase=16.*q.y,foot=fwidth(phase);
+   float relief=.5+.5*cos(phase*6.283185);
+   float ridge=(relief*relief-.375)*(1.-smoothstep(.14,.68,foot));
+   c*=mix(vec3(.913,.884,.829),vec3(.442,.398,.353),edge)+.123*ridge;
+   c+=vec3(.051,.064,.092)*(1.-abs(dot(n,rd)));
+  }else if(vUV.x< -1.5){
+   // Opal diffusers: warmer near the sockets, a softly lit centre and
+   // a view-dependent reflection of the open sky above the two arms.
+   float rim=1.-clamp(abs(dot(n,rd)),.0,1.);
+   float y=clamp(vUV.y,.0,1.);
+   float inner=smoothstep(.0,.41,min(y,1.-y));
+   c*=mix(vec3(.75,.654,.592),vec3(1.,.991,.947),.33+.67*inner);
+   c+=vec3(.016,.04,.097)*rim*rim+.092*inner*vec3(1.,.785,.587)*uNight;
+  }
+  #endif
+ }
  #endif
  #ifndef BOX_VIEW
  #ifndef PLANT_BATCH
@@ -1283,7 +1482,7 @@ void main(){
   // spring, bronze seedheads in autumn and dark beneath winter snow.
   float lip=smoothstep(-.584,.947,n.y+.33*tint);
   #ifdef PLANT_BATCH
-  if(vUV.x>4.5)lip=smoothstep(-.124,.674,vUV.x-6.+.21*tint);
+  if(vUV.x>4.5)lip=smoothstep(-.124,.674,vPane+.21*tint);
   #endif
   if(uSeason>2.5)c=vec3(.337,.334,.246);
   else if(uSeason<.5){
@@ -1298,6 +1497,15 @@ void main(){
    // Compact green buds open to four cupped sepals in summer. In
    // autumn the centres dry first, leaving a pale, papery outline.
    vec2 q=uv*30.7+texture2D(uGrain,uv*.044).gb*.536;
+   #ifdef PLANT_BATCH
+   if(vUV.x>4.5&&vUV.x<7.5){
+    // Carry the four-lobed pattern around a flower head. This equal-area
+    // projection stays continuous between top and side faces.
+    vec3 local=normalize(vec3(vUV.x-6.,vPane,vUV.y));
+    vec2 disc=local.xz*sqrt(2./max(.073,1.+local.y));
+    q=disc*3.84+.294*vec2(sin(4.*disc.y),cos(5.3*disc.x));
+   }
+   #endif
    vec2 a=floor(q);
    float theta=hash12(a+3.48)*1.57;
    float ca=cos(theta),sa=sin(theta);
@@ -1323,7 +1531,7 @@ void main(){
  else if(m==13.&&uSeason<2.5&&vUV.x>4.5){
   // Only the modelled bedding flowers carry the local calyx height.
   // Other petal finishes include indoor ornaments and the lotus pond.
-  float y=vUV.x-6.,lip=smoothstep(-.104,.641,y+.19*tint);
+  float y=vPane,lip=smoothstep(-.104,.641,y+.19*tint);
   vec3 edge=uSeason<.5?vec3(.211,.168,.133):uSeason<1.5?vec3(.085,.068,.041):vec3(.124,.076,.018);
   if(uSeason>1.5)c=mix(c,vec3(.648,.375,.144),.642-.278*lip);
   c=mix(c*.682,c*.946+edge,lip);
@@ -1342,6 +1550,14 @@ void main(){
   if(ds<27.&&uReflection<.5){
    bool deciduous=m==8.&&uSeason<2.5&&uIndoor<.5;
    vec3 q=p*(deciduous?.454:.657)+coarse*.023;
+   #ifdef PLANT_BATCH
+   q*=1.433;
+   #endif
+   #ifdef PLANT_BATCH
+   if(vUV.x>4.5&&vUV.y>2.){
+    q*=vec3(2.972,1.699,2.942);q.xz+=vec2(.262,-.387)*q.y;
+   }
+   #endif
    vec3 w=n*n;w*=w;w/=max(.001,w.x+w.y+w.z);
    float surface;
    if(uLow>.5){
@@ -1365,8 +1581,19 @@ void main(){
    }
   }
   #ifdef PLANT_BATCH
+  if(sprout){
+   float light=tuft.r/tuft.a;
+   c*=.366+.867*light+.12*vUV.y+.132*vPane;
+   c+=vec3(.081,.103,.023)*smoothstep(.68,1.,light)*vUV.y;
+   n=normalize(n+.264*vec3(grit,tint,coarse.b));
+  }
+  if(vUV.x>4.5&&vUV.y>2.)c*=.846+.361*(vUV.y-3.);
+  if(vUV.x>4.5&&vUV.y< -2.){
+   float tip=smoothstep(-4.5,-3.18,vUV.y);
+   c=c*(.693+.493*tip)+vec3(.047,.059,.016)*tip;
+  }
   if(vUV.x>4.5&&uSeason<2.5){
-   float crown=smoothstep(-.81,.85,vUV.x-6.+.241*coarse.y);
+   float crown=smoothstep(-.81,.85,vPane+.241*coarse.y);
    c*=mix(vec3(.716,.823,.915),vec3(1.143,1.106,.943),crown);
    n=normalize(n+.138*coarse);
   }
@@ -1383,6 +1610,31 @@ void main(){
   #endif
  }
  #ifndef PLANT_BATCH
+ #ifdef PROFILE
+ else if(m==52.){
+  float h=vUV.y;
+  float strap=1.-smoothstep(.043,.06,abs(h-1.298));
+  vec3 webbing=c.g>.35?vec3(.163,.253,.218):vec3(.766,.547,.227);
+  float hem=1.-smoothstep(.015,.028,abs(h-.415));
+  float shadow=1.-smoothstep(.034,.102,abs(h-1.295));
+  c=mix(c*(.884+.133*h-.243*shadow),webbing,max(strap,.68*hem));
+  if(ds<15.&&uReflection<.5&&uLow<.5){
+   // Rolled edge of an overlapping turn. The fractional turn lines
+   // up exactly at the texture seam. Fade at the pixel footprint.
+   float phase=11.*h-vUV.x;
+   float aa=clamp(.5*fwidth(phase),.004,.46);
+   float lip=fract(phase)-.5;
+   float edge=(1.-smoothstep(.27,.49,aa))*(1.-strap);
+   c*=1.+.136*granules.g+.077*grit+
+     (.161*smoothstep(-.17-aa,.01-aa,lip)-.263*smoothstep(.0,.085,lip))*
+       edge*(1.-smoothstep(.044,.194+aa,abs(lip)));
+   float piping=abs(.025-abs(h-1.298));
+   float stitch=.65+.32*cos(vUV.x*490.08845);
+   float thread=1.-smoothstep(.001,.0037,piping);
+   c+=vec3(.169,.153,.112)*thread*stitch*(1.-smoothstep(.012,.053,aa));
+  }
+ }
+ #endif
  else if(m==7.&&uIndoor<.5&&n.y>.925&&c.r>.766&&c.g>.576&&ds<66.){
   // Road markings are horizontal, unlike signs and furniture on walls.
   if(abs(p.y-gradeOf(texture2D(uOcc,mapUV(p.xz))))<.46){
@@ -1397,6 +1649,30 @@ void main(){
   c+=.069*granules.g+.058*rubber.r;
  }
  #ifndef PRIMITIVE
+ else if(m==53.){
+  // The nosing has its own bevel. Keep the reveal, paired grip grooves
+  // and sealant continuous through the white runners on the red bays.
+  float h=(vUV.y-64.)*.0038;
+  float top=smoothstep(-.011,.014,h);
+  float recess=1.-smoothstep(.0,.077,abs(h+.042));
+  c*=.96+.086*top-.093*recess+.09*granules.g;
+  ao*=.831+.169*smoothstep(.0,.16,min(vUV.y,230.-vUV.y)*.004);
+  if(ds<64.&&uReflection<.5){
+   vec2 d=max(vec2(.00004),fwidth(vUV)*vec2(.0625,.0038));
+   float g=abs(fract(vUV.x*.0625+.5)-.5);
+   float gap=clamp((.5*(.0055+d.x)-g)/d.x,0.,min(1.,.0055/d.x));
+   float edge=1.-smoothstep(.001,.01+.87*d.x,g);
+   float foot=abs(abs(h-.065)-.014);
+   float grip=clamp((.5*(.008+d.y)-foot)/d.y,0.,min(1.,.008/d.y));
+   float heel=clamp((.5*(.016+d.y)-abs(h-.061))/d.y,0.,min(1.,.016/d.y));
+   float width=1.-smoothstep(.017,.191,d.y);
+   float chalk=1.-smoothstep(.003,.073+1.1*d.y,abs(h+.006));
+   float drip=1.-smoothstep(.007,.029,abs(h+.041));
+   c*=1.+(1.-smoothstep(25.,64.,ds))*
+     (.081*heel-.195*grip-.358*gap-.04*edge+width*(.094*chalk-.118*drip));
+   c+=vec3(.038,.04,.036)*chalk*width;
+  }
+ }
  else if(m==37.){
   // The walk outside the south gate has a muted, light centre and flush
   // shoulders. Keep the assumed joints faint. Signed lateral distance
@@ -1447,8 +1723,16 @@ void main(){
    // Upright artificial turf catches the light in alternating directions.
    vec3 fibre=texture2D(uGrain,uv*vec2(.163,.049)).rgb-.5;
    float closeUp=1.-smoothstep(21.,53.,ds);
-   c*=1.+closeUp*(.281*fibre.r+.102*granules.b+.046*sin(p.x*5.35+fibre.g));
+   // Vary the lay within a broad mowing pass. Avoid a repeated dark
+   // band every metre across both natural pitches and the fields at 77.
+   float lay=sin(p.x*1.27+2.6*tint+.72*fibre.g);
+   c*=1.+closeUp*(.305*fibre.r+.102*granules.b+.017*lay);
    c+=vec3(.021,.035,.012)*closeUp*fibre.b;
+   if(ds<12.&&uLow<.5&&uReflection<.5){
+    vec3 tips=texture2D(uGrain,uv*vec2(.41,.167)+.007*fibre.gb).bgr-.5;
+    float moss=1.-smoothstep(4.,12.,ds);
+    c+=moss*(vec3(.102,.097,.048)*tips.b+vec3(.042,.075,.007)*tips.g);
+   }
   }
  }
  if(m!=7.&&m!=6.&&m!=5.)c*=1.+.108*grit+.093*tint;
@@ -1472,6 +1756,39 @@ void main(){
   }
   #endif
  }
+ #ifdef PLANT_BATCH
+ if(m==31.||m==13.||m==35.){
+  if(vUV.x>8.76){
+   // Inset a soft five-fold throat and dots of pollen. Isotropic widths
+   // remove the bright centre as it shrinks to a handful of pixels.
+   vec2 v=vUV-vec2(10.,0.);
+   float r=length(v),aa=length(fwidth(v));
+   float mu=v.y/max(.001,r),q=mu*mu;
+   float curl=.5+.5*mu*(q*(16.*q-20.)+5.);
+   float t=r+curl*(.175+.166*curl);
+   if(t>1.011+.035*grit+.021*v.x)discard;
+   float sharp=1.-smoothstep(.108,.375,aa);
+   float rim=smoothstep(.75,1.076,t);
+   float seam=smoothstep(.625,1.,curl)*smoothstep(.21,.691,r);
+   vec3 glow=uSeason>1.5?vec3(.133,.098,.053):vec3(.228,.158,.142);
+   float vein=cos(34.*mu+1.37*grit)*.026*sharp;
+   vec3 bloom=c*(.588+.49*smoothstep(.132,.883,t)-.144*seam+vein)+glow*(rim+.173*grit);
+   float heart=1.-smoothstep(.101,.187,r);
+   vec2 bead=fract(10.7*v+vec2(.42,.19))-.5;
+   float seeds=1.-smoothstep(.173,.472,length(bead));
+   vec3 pollen=mix(vec3(.806,.457,.069),vec3(1.,.864,.381),seeds);
+   float eye=heart*sharp*(1.-step(2.5,uSeason));
+   c=mix(mix(c,bloom,.436+.564*sharp),pollen,eye);
+   n=normalize(n+.074*vec3(tint,grit,grit));
+  }else if(vUV.x>7.89){
+   c=mix(vec3(.134,.276,.077),vec3(.232,.417,.128),smoothstep(-1.93,-.48,vUV.y));
+  }else if(m==31.&&vUV.y>1.51&&uSeason<2.5){
+   float d=vUV.y-6.;
+   c*=.712+.432*smoothstep(-2.31,.381,d);
+   c+=vec3(.407,.238,.33)*smoothstep(.063,.874,d);
+  }
+ }
+ #endif
  bool shrub=m==8.||m==30.||m==31.||m==35.;
  #ifndef PLANT_BATCH
  if(uWeather.x>.001&&uIndoor<.5&&ds<89.&&(m==0.||m==1.||m==2.||m==34.)){
@@ -1494,6 +1811,11 @@ void main(){
    // A hedge holds a continuous blanket across the clipped tips. Vary
    // the depth in leaf-sized patches, independent of the facet edges.
    vec2 cut=vec2(.79*p.x+.615*p.z,p.y-.513*p.x+.657*p.z);
+   // Turn the projection on edge-on surfaces so deep green branches
+   // are still dusted in patches, without a continuous diagonal stripe.
+   #ifdef PLANT_BATCH
+   if(abs(dot(n,vec3(-.472,-.641,.606)))<.231)cut=vec2(.88*p.x-.48*p.z,p.y+.31*p.x+.55*p.z);
+   #endif
    vec4 bed=texture2D(uGrain,cut*.0249)-.5;
    float lobe=.329*bed.r+.185*bed.g;
    float tip=0.;
@@ -1502,7 +1824,7 @@ void main(){
    float seat=n.y;
    #ifdef PLANT_BATCH
    if(vUV.x>4.5){
-    float local=vUV.x-6.;
+    float local=vPane;
     // Dried flower cups expose both sides. The same thin deposit
     // covers the lip whichever side is being viewed.
     if(m==31.||m==35.){
@@ -1512,6 +1834,10 @@ void main(){
      seat=local*.982+.249;
      n=normalize(vec3(.813*n.x,.181*n.y+.755*local+.221,.813*n.z));
     }
+   }else if(sprout){
+    seat=.296+.742*vPane+.228*n.y+.142*(vUV.y-.674);
+    lobe*=1.253;
+    n=normalize(vec3(.875*n.x,.418+n.y,.875*n.z));
    }else if(vUV.x>1.45){
     float rim=max(abs(vUV.x-3.),.738*abs(vUV.y-.092));
     seat=mix(seat,.582-.531*rim,.629);
@@ -1568,8 +1894,28 @@ void main(){
   sheen*=1.-cover;
   glint*=1.-.83*cover;
  }
+ // Round only the lighting normal. Keep material projections, occluders,
+ // silhouettes and the shadow bias on the original architectural planes.
+ vec3 planeNormal=n;
+ #if defined(PRIMITIVE) && !defined(PLANT_BATCH)
+ if(vChamfer.w>0.&&ds<37.){
+  float px=max(.0006,ds*.00082),r=vChamfer.w;
+  vec2 gap=vSection.zw-abs(vSection.xy);
+  float fade=(1.-smoothstep(16.,37.,ds))*r/(r+.56*px);
+  if(min(gap.x,gap.y)<r+px){
+   vec2 turn=sign(vSection.xy)*(1.-smoothstep(vec2(-.23*px),vec2(r+px),gap))*fade;
+   vec3 roll=vChamfer.xyz*turn.x+cross(vN,vChamfer.xyz)*turn.y;
+   n=normalize(n+.88*roll);
+   float edge=length(turn);
+   float rim=clamp(.4+.64*n.y,.0,1.);
+   float polish=m==3.||m==36.?.14:m==2.?.052:.025;
+   sheen+=polish*edge*rim*mix(uHorizon,uZenith,.32)*(.94-.35*uNight);
+   ao*=1.-.13*edge*(1.-rim);
+  }
+ }
+ #endif
  float facingSun=dot(n,uSun);
- float sh=facingSun>.001||glass>.003?directShadow(p,n):0.;
+ float sh=facingSun>.001||glass>.003?directShadow(p,planeNormal):0.;
  float glancing=sh*smoothstep(.001,.116,facingSun);
  vec3 o=illuminate(c,n,p,sh,ao);
  // The reflected sky has already been lit. Apply local occlusion to
@@ -1717,7 +2063,9 @@ void main(){
   o+=c*interior*(warmth*(.67*pool+.21*wash*raised)+vec3(.04,.047,.051)*(1.-raised)*(1.-uNight));
  }
  #endif
- if(uIndoor>.5&&uChamber.x>0.&&abs(p.x-uChamber.x)<38.){
+ if(uIndoor>.5&&abs(p.x-6300.)<3.){
+  o=dormLight(o,p,n,rd,m);glint=0.;glass=0.;
+ }else if(uIndoor>.5&&uChamber.x>0.&&abs(p.x-uChamber.x)<38.){
   o=roomLight(o,p,n,rd,m);glint=0.;
  }
  if(glass>.003)o=mix(o,glassTone(c,rd,n,p,st)*(.86+.14*sh),glass*.96);
@@ -1804,9 +2152,17 @@ function geomOf(type){
  if(!shapeBank.has(type)){
   let g;
   if(type==='b')g=new T.BoxGeometry(1,1,1);
+  else if(type.startsWith('air-guard'))g=intakeGeometry(Number(type.split(':')[1])||0);
+  else if(type.startsWith('goal-')){
+   const [frame,level]=type.split(':');
+   g=goalFrame(...frame.slice(5).split(',').map(Number),Number(level)||0);
+  }
+  else if(type.startsWith('tree-guard'))g=treeGuardShape(Number(type.split(':')[1])||0);
+  else if(type.startsWith('bench-iron'))g=benchIron(Number(type.split(':')[1])||0);
   else if(type.startsWith('lamp-')){
    const [part,level]=type.split(':');
-   g=lampTemplate(part==='lamp-glass',Number(level)||0);
+   const band=Number(level)||0;
+   g=part.startsWith('lamp-road-')?streetLightShape(part.slice(10),band):lampTemplate(part==='lamp-glass',band);
   }
   else if(type[0]==='o'){let n=+type.slice(1);g=new T.SphereGeometry(1,n,ceilN(n*.61))}
   else {const [,n,a,b]=type.split(':');g=roundSolid(a/20,b/20,+n)}
@@ -1844,14 +2200,47 @@ function flatGeom(p,n,c,uv,idx){
  if(idx)g.setIndex(idx);
  return g;
 }
+// A six-sided 5 cm grab rail can be conspicuous at arm's length
+// even while a much taller lamp across the road only covers a pixel.
+// Use the larger horizontal radius for turned parts. On oval meshes
+// include the vertical axis as well. Keep authored polygons and
+// structural profiles unchanged.
+function curveBands(o,m,stride){
+ if(o.lod===8||o.cycleRef||m[3*stride/4]>3800)return;
+ if(o.kind==='tree-guard')return {scale:7.61};
+ const ball=o.kind[0]==='o',limb=o.kind.endsWith(':limb');
+ if(!(ball||o.kind.startsWith('c:')))return;
+ const n=ball?+o.kind.slice(1):+o.kind.split(':')[1];
+ if(limb)return {scale:n===5?7.63:4.47};
+ const c=stride/4;
+ let radius=0;
+ for(let i=0;i<m.length;i+=stride){
+  for(let j=i;j<i+stride-c;j+=c){
+   if(!ball&&j===i+c)continue;
+   radius=max(radius,m[j]**2+m[j+1]**2+m[j+2]**2)
+  }
+ }
+ radius=sqrt(radius);
+ let fine=0;
+ // Only the round templates chosen automatically in Builder. Modelled
+ // polygon columns and long runs can keep their original top mesh.
+ if(m.length<=stride*48){
+  if(ball&&radius<.72)fine=n===6?10:n===9?14:0;
+  if(!ball&&radius<.36)fine=n===6?12:n===7?14:n===10?18:0
+ }
+ return {scale:min(10.15,max(1.32,.634/(radius+.035))),fine}
+}
+
 // Reuse colour and transform buffers for every resolution. Never decimate
 // structural runs (LOD 8), borrowed bicycle parts or handmade silhouettes.
-function roundedDetail(o,original){
+function roundedDetail(o,original,curve){
  if(o.kind.startsWith('dut-plant-')&&typeof courtPlantDetail==='function')return courtPlantDetail(o.kind,original);
- if(o.kind.startsWith('lamp-')){
-  const levels=[original];
-  for(let i=1;i<4;i++){
-   const shape=geomOf(o.kind+':'+i),g=new T.BufferGeometry();
+ if(o.kind==='air-guard'||o.kind.startsWith('lamp-')||o.kind.startsWith('goal-')||o.kind==='bench-iron'||o.kind==='tree-guard'){
+  const levels=[original],count=o.kind==='air-guard'?3:4;
+  for(let i=1;i<count;i++){
+   const shape=geomOf(o.kind+':'+i);
+   if(shape.attributes.finish){levels.push(shape);continue}
+   const g=new T.BufferGeometry();
    g.index=shape.index;g.attributes={...shape.attributes,finish:original.attributes.finish};
    levels.push(g);
   }
@@ -1862,13 +2251,25 @@ function roundedDetail(o,original){
  const n=ball?+o.kind.slice(1):+o.kind.split(':')[1];
  const cache=new Map([[n,original]]);
  function version(target){
-  const count=min(target,n);
+  const count=min(target,curve?.fine||n);
   if(!cache.has(count)){
    const master=geomOf(ball?'o'+count:o.kind.replace(/^c:\d+:/,'c:'+count+':'));
    const g=new T.BufferGeometry();g.index=master.index;g.attributes={...master.attributes};
-   g.setAttribute('finish',original.attributes.finish);cache.set(count,g);
+   g.setAttribute('finish',original.attributes.finish);
+   if(original.attributes.taper)g.setAttribute('taper',original.attributes.taper);
+   cache.set(count,g);
   }
   return cache.get(count);
+ }
+ if(curve?.fine){
+  const close=version(curve.fine),levels=[close,original,version(ball?6:n>=10?7:5),version(ball?5:n>=10?5:4)];
+  const bounds=original.boundingSphere.clone();
+  for(const g of levels){
+   if(!g.boundingSphere)g.computeBoundingSphere();
+   bounds.union(g.boundingSphere)
+  }
+  for(const g of levels)g.boundingSphere=bounds;
+  return levels
  }
  return ball?[original,version(n>=12?9:7),version(n>=12?7:6),version(n>=12?6:5)]:
              [original,version(n>=16?10:7),version(n>=16?7:5),version(n>=16?6:4)]
@@ -1878,17 +2279,26 @@ function roundedDetail(o,original){
 // a 96 m block to be submitted. Do not split a guardrail or a borrowable bike.
 function detailParts(o){
  const t=o.transforms,stride=o.stride,origin=3*stride/4;
- if(o.count<124||o.cycleRef||o.lod!==1&&o.lod!==2||t[origin]>3800)return [null];
+ const crown=o.kind==='dut-plant-cypress'||o.kind==='dut-plant-spire',petals=o.kind==='dut-plant-bloom';
+ const intake=o.kind==='air-guard';
+ // Top-facing fans are large and close together. A wall unit has a
+ // much smaller radius and can share a band with its nearest neighbours.
+ const roof=intake&&abs(t[stride/2+1])>.1;
+ const small=roof?4:intake?11:crown?4:petals?51:124;
+ if(o.count<small||o.profile||o.cycleRef||!intake&&!crown&&o.lod!==1&&o.lod!==2||t[origin]>3800)return [null];
  const out=[];
  function partition(list,depth){
-  let x0=Infinity,x1=-Infinity,z0=Infinity,z1=-Infinity;
+  let x0=Infinity,x1=-Infinity,z0=Infinity,z1=-Infinity,y0=Infinity,y1=-Infinity;
   for(let i of list){
    const k=i*stride+origin,x=t[k],z=t[k+2];
-   x0=min(x0,x);x1=max(x1,x);z0=min(z0,z);z1=max(z1,z)
+   x0=min(x0,x);x1=max(x1,x);z0=min(z0,z);z1=max(z1,z);
+   if(intake){y0=min(y0,t[k+1]);y1=max(y1,t[k+1])}
   }
-  const w=x1-x0,h=z1-z0;
-  if(list.length<124||max(w,h)<(list.length>430?24:41)||depth===4){out.push(depth?list:null);return}
-  const axis=w>h?origin:origin+2,middle=(w>h?x0+x1:z0+z1)*.5;
+  const w=x1-x0,h=z1-z0,rise=y1-y0;
+  const span=roof?3.7:intake?8.4:crown?11:petals?6:list.length>430?24:41;
+  if(list.length<small||max(w,h,rise)<span||depth===(intake?8:4)){out.push(depth?list:null);return}
+  const vertical=rise>max(w,h);
+  const axis=vertical?origin+1:w>h?origin:origin+2,middle=(vertical?y0+y1:w>h?x0+x1:z0+z1)*.5;
   const a=[],b=[];
   for(const i of list)(t[i*stride+axis]<middle?a:b).push(i);
   if(!a.length||!b.length){out.push(depth?list:null);return}
@@ -1900,7 +2310,8 @@ function detailParts(o){
 // Reuse the two existing front-sided programs. PRIMITIVE is also present
 // in the fragment stage, where Three's vertex instancing define is absent.
 // tests/shader_batches.py checks the actual post-assembly finish and UV data.
-const closedMaterial=makeShader(surfaceVS,solidMat.fragmentShader,{side:T.FrontSide,defines:{PRIMITIVE:1}},'instances');
+const closedMaterial=makeShader(surfaceVS,solidMat.fragmentShader,{side:T.FrontSide,defines:{PRIMITIVE:1,PROFILE:1}},'instances');
+closedMaterial.defaultAttributeValues={...closedMaterial.defaultAttributeValues,taper:[0]};
 const reflectedPrimitive=makeShader(surfaceVS,solidMat.fragmentShader,{defines:{PRIMITIVE:1}},'instances');
 // The box batches are axis-aligned in their own local frames. Keep the
 // three faces with positive normals, letting the vertex shader pick the side.
@@ -1910,7 +2321,7 @@ const viewBoxMaterial=makeShader(surfaceVS,solidMat.fragmentShader,{side:T.Front
 // Open-sided plant clumps use neither window tracing nor interior lighting.
 // Preserve double-sided winding, textured foliage and snow on the canopy.
 const plantMaterial=makeShader(surfaceVS,solidMat.fragmentShader,{defines:{PRIMITIVE:1,PLANT_BATCH:1}},'instances');
-const pairedBoxes=[],cutSolids=[];
+const pairedBoxes=[],cutSolids=[],clippedCrowns=[];
 // A clipped triangle may land on the other side of a sample after
 // subpixel rounding. Keep whole boxes across the shadow-map boundary
 // and at the light's near plane, where the back face can be exposed.
@@ -2070,7 +2481,43 @@ function facePalette(){
  }
  return {encode,texture}
 }
+// Fittings with the same number of sides need not own a draw for
+// every pair of end diameters. The builder already stores r / max(r)
+// in twentieths. Keep that exact difference on the instance and use
+// the maximum radius for bounds, including both rims and both caps.
+function combineTapers(){
+ if(!pairedSun)return;
+ const groups=new Map();
+ for(const [key,b] of batches){
+  if(b.mirrored||b.cycleRef||b.count>30||b.lod===8||b.stride!==12||!b.kind.startsWith('c:'))continue;
+  const spec=b.kind.split(':');
+  if(spec.length!==4||b.transforms[9]>=3800)continue;
+  const a=Number(spec[2]),d=Number(spec[3]);
+  if(min(a,d)<=0||max(a,d)!==20)continue;
+  const id=key.slice(0,key.indexOf('/'))+'/'+spec[1]+'/'+b.lod;
+  let list=groups.get(id);
+  if(!list)groups.set(id,list=[]);
+  list.push({key,b,slope:d-a});
+ }
+ for(const list of groups.values()){
+  if(list.length<2)continue;
+  let n=0;
+  for(const {b} of list)n+=b.count;
+  if(n>68)continue;
+  const {key,b}=list[0],kind='c:'+b.kind.split(':')[1]+':20:20';
+  const m=new Float32Array(12*n),c=new Uint8Array(4*n),profile=new Int8Array(n);
+  let start=0;
+  for(const {key:id,b:row,slope} of list){
+   m.set(row.m,12*start);c.set(row.a,4*start);
+   profile.fill(slope,start,start+row.count);start+=row.count;
+   if(id!==key)batches.delete(id)
+  }
+  batches.set(key,{kind,lod:b.lod,capacity:n,count:n,stride:12,transforms:m,finishes:c,profile})
+ }
+}
+
 async function commitGeometry(checkpoint){
+ combineTapers();
  let done=0,total=batches.size+triBatches.size;
  // Shared static primitives. Only transforms + a packed colour/material occupy instance buffers.
  for(let o of batches.values()){
@@ -2078,12 +2525,18 @@ async function commitGeometry(checkpoint){
   const shape=geomOf(o.kind),plant=o.kind.startsWith('dut-plant-'),closed=!o.mirrored&&!plant;
   if(!shape.boundingSphere)shape.computeBoundingSphere();
   for(const ids of detailParts(o)){
-   const n=ids?ids.length:o.count,g=new T.BufferGeometry();
+   // Fixed vertex paint lets every batch of a fitting use exactly one
+   // geometry per detail level. Only its instance transforms are local.
+   const shared=!!shape.attributes.finish;
+   const n=ids?ids.length:o.count,g=shared?shape:new T.BufferGeometry();
    const reuse=o.capacity===n,stride=o.stride;
-   const finish=ids?new Uint8Array(n*4):reuse?o.finishes:resizeBatch(o.finishes,Uint8Array,n*4);
+   const finish=shared?null:ids?new Uint8Array(n*4):reuse?o.finishes:resizeBatch(o.finishes,Uint8Array,n*4);
    const m=ids?new Float32Array(n*stride):reuse?o.transforms:resizeBatch(o.transforms,Float32Array,n*stride);
-   g.index=shape.index;g.attributes={...shape.attributes};g.boundingSphere=shape.boundingSphere;
-   g.setAttribute('finish',new T.InstancedBufferAttribute(finish,4,true));
+   if(!shared){
+    g.index=shape.index;g.attributes={...shape.attributes};g.boundingSphere=shape.boundingSphere;
+    g.setAttribute('finish',new T.InstancedBufferAttribute(finish,4,true))
+   }
+   if(o.profile)g.setAttribute('taper',new T.InstancedBufferAttribute(o.profile,1));
    const paired=closed&&o.kind==='b';
    if(paired){
     g.index=frontPairs(shape);
@@ -2097,9 +2550,9 @@ async function commitGeometry(checkpoint){
    if(paired)pairedBoxes.push(mesh);
    setPlacement(mesh,m,stride);
    if(ids){
-    const rgba=new Uint32Array(finish.buffer),original=new Uint32Array(o.finishes.buffer);
+    const rgba=finish&&new Uint32Array(finish.buffer),original=new Uint32Array(o.finishes.buffer);
     for(let i=0;i<n;i++){
-     const source=ids[i];rgba[i]=original[source];
+     const source=ids[i];if(rgba)rgba[i]=original[source];
      for(let j=0;j<stride;j++)m[i*stride+j]=o.transforms[source*stride+j]
     }
    }
@@ -2108,9 +2561,40 @@ async function commitGeometry(checkpoint){
     const mophead=o.kind==='dut-plant-mophead';
     if(mophead||o.kind[0]==='o'||o.kind==='dut-plant-shrub')hedgeTips.record(mesh,mophead)
    }
+   const curve=curveBands(o,m,stride);
+   const levels=roundedDetail(o,g,curve);
+   if(curve?.fine)mesh.geometry=levels[0];
    batchSphere(mesh);
    staticItem(mesh,o.lod);
-   savedMeshes[savedMeshes.length-1].rounded=roundedDetail(o,g)
+   const row=savedMeshes[savedMeshes.length-1];
+   row.rounded=levels;
+   if(curve&&levels)row.curveScale=curve.scale;
+   if(o.kind==='tree-guard')row.rooted=true;
+   if(plant){
+    // Select detail by the size of the individual plants. The broad phase
+    // still uses the full bounding sphere, even for the thinnest flower bed.
+    let radius=0;
+    const c=stride/4;
+    for(let i=0;i<m.length;i+=stride)
+     radius=max(radius,m[i]**2+m[i+2]**2,m[i+c+1]**2,m[i+2*c]**2+m[i+2*c+2]**2);
+    const size=sqrt(radius);
+    row.plantScale=o.kind==='dut-plant-mophead'?3.92:o.kind==='dut-plant-bloom'?8.81:o.kind==='dut-plant-fan'?3.926:
+     shape.userData.crown?clamp(6.4/size,3.23,7.18):
+     o.kind==='dut-plant-boxwood'?clamp(4.18/size,3.75,6.34):
+     o.kind==='dut-plant-juniper'?clamp(3.146/size,2.24,6.07):clamp(1.921/size,1.5,5.81);
+   }
+   if(shape.userData.crown){
+    g.userData.crown=shape.userData.crown;clippedCrowns.push(mesh)
+   }
+   if(o.kind==='air-guard'){
+    let r2=0;
+    for(let j=0;j<m.length;j+=stride)r2=max(r2,m[j]**2+m[j+1]**2+m[j+2]**2);
+    row.intake=sqrt(r2)
+   }else if(o.kind.startsWith('goal-')){
+    row.curveScale=4.64
+   }else if(o.kind.startsWith('lamp-road-')){
+    row.rooted=true;row.curveScale=4.05
+   }else if(o.kind==='bench-iron'||o.kind.startsWith('lamp-'))row.fittings=true
   }
   o.transforms=o.finishes=null;
  }
@@ -2143,7 +2627,8 @@ function indexScenery(){
   info[j+4]=a.tile?-1:a.lod;
   info[j+5]=a.cellX||0;info[j+6]=a.cellZ||0;
   objects.push(a.obj);
-  kind[i]=a.x>4000?0:a.tile?1:a.bareCount?2:a.rounded?3:0;
+  kind[i]=a.x>4000?0:a.tile?1:a.bareCount?2:a.fittings?4:
+    a.obj.userData.parked!=null?5:a.obj.userData.poolKind!=null?6:a.plantScale?7:a.curveScale?8:a.intake?9:a.rounded?3:0;
   if(a.obj.visible){current.level[i]=255;current.ids[current.size++]=i}
  }
  return sceneryIndex={info,kind,objects,current,next:selection(),bands:new Uint8Array(count),near:ids()}
@@ -2171,23 +2656,28 @@ function applySelection(index){
 const mirrorRanges=[287,91,47,135,500,250,80,302,222];
 // Keep the distance bands steady under small head bobs, touch corrections
 // and cycle sway. Only the LOD eye has a dead zone. Frustum and occlusion
-// tests, shadows and both projections still use the exact camera pose.
+// tests conservatively include the exact pose. Shadows and reflection
+// projections use their own cameras.
 // The same sample drives near/far canopy pairs and both reflection passes.
 const bandEye=V3(Infinity,Infinity,Infinity);
 function fitVisibleFrame(pos,isMirror=false){
  if(pos.x>4000||bandEye.distanceToSquared(pos)>.34*.34)bandEye.copy(pos);
- fitVisible(bandEye,isMirror,!isMirror)
+ // A zoomed view resolves individual spokes even from across a path.
+ // Quantize lens changes so minor breathing does not churn the bands.
+ const zoom=isMirror||activeScene!=='walk'?1:
+   min(quality?4:2,max(1,floor(2*camera.projectionMatrix.elements[5])*.25));
+ fitVisible(bandEye,isMirror,!isMirror,zoom)
 }
 // Upgrade to finer geometry immediately, but give a retreating camera a
 // small margin. Crossing the same boundary repeatedly can otherwise change
 // the shape of lamp caps, crowns and curved railings on every other frame.
-const roundBands=[17,48,118],terrainBands=[125,238,462,850];
+const roundBands=[17,48,118],intakeBands=[4.7,10.2,21.2],terrainBands=[125,238,462,850];
 function steadyDetail(bands,i,level,distance,limits){
  if(level&&bands[i]===level&&distance<limits[level-1]*1.055)level--;
  bands[i]=level+1;
  return level
 }
-function fitVisible(pos,isMirror=false,stable=false){
+function fitVisible(pos,isMirror=false,stable=false,zoom=1){
  let high=pos.y-terrain(pos.x,pos.z),inside=pos.x>4000;
  let base=quality===0?490:quality>1?1030:757;
  const saving=visualOptions.conserve;
@@ -2199,15 +2689,15 @@ function fitVisible(pos,isMirror=false,stable=false){
  // Reapply lamp visibility above even when the camera stays completely still.
  const samePose=last&&last.x===x&&last.y===y&&last.z===z&&last.high===high&&
     last.quality===quality&&last.saving===saving&&last.season===season;
- if(samePose&&last.isMirror===isMirror&&last.detail===detail&&last.stable===stable)return;
+ if(samePose&&last.isMirror===isMirror&&last.detail===detail&&last.zoom===zoom&&last.stable===stable)return;
  // Re-entering the other view still restores attachments and detail below.
  // An ordinary mirror does not write hysteresis bands, so its round trip at
  // the same eye can retain both culling revisions. Never reuse across travel.
  const swap=samePose&&last.isMirror!==isMirror&&!(isMirror?stable:last.stable);
  const prior=swap&&index.other;
  index.other=swap?last:null;
- index.last=prior&&prior.detail===detail&&prior.stable===stable?prior:
-   {x,y,z,high,isMirror,quality,detail,saving,season,stable};
+ index.last=prior&&prior.detail===detail&&prior.zoom===zoom&&prior.stable===stable?prior:
+   {x,y,z,high,isMirror,quality,detail,saving,season,stable,zoom};
  if(index.last===prior)return applySelection(index);
  if(stable&&(index.fidelity!==detail||index.tier!==quality||index.eco!==saving||
     last&&(last.x-x)**2+(last.z-z)**2>32**2)){
@@ -2224,6 +2714,7 @@ function fitVisible(pos,isMirror=false,stable=false){
   maxD[8]=max(315,maxD[8]*detail);
  }
  const fidelity=isMirror?1.36:(saving?1.47:quality===0?1:quality===1?.64:.39)/detail;
+ const roundScale=fidelity/zoom;
  const {info,kind,near,anchor,next}=index;
  const height2=high*high*.52,grove2=groveRange*groveRange;
  // A conservative list shared by the normal and mirror passes, still in
@@ -2262,9 +2753,24 @@ function fitVisible(pos,isMirror=false,stable=false){
    }
   }
   if(!visible)continue;
-  next.ids[count++]=i;
   let lodIndex=0;
-  if(kind[i]===1){
+  if(kind[i]===9){
+   // A few metres of facade can contain stacks of AC units on many
+   // floors. Test actual eye height as well as range. The host case
+   // includes the distant grille and never needs this draw at scale.
+   const a=savedMeshes[i],reach=intakeBands[2]/roundScale;
+   if(d>(a.r+a.intake*reach)**2)continue;
+   const m=a.obj.instanceMatrix,step=m.itemSize,v=m.array,offset=step*3/4;
+   let nearest=Infinity;
+   for(let j=0;j<v.length;j+=step){
+    const k=j+offset,rad2=v[j]**2+v[j+1]**2+v[j+2]**2;
+    nearest=min(nearest,((v[k]-x)**2+(v[k+1]-y)**2+(v[k+2]-z)**2)/rad2)
+   }
+   if(nearest>reach*reach)continue;
+   const metric=sqrt(nearest)*roundScale;
+   const level=metric>intakeBands[1]?2:!quality||metric>intakeBands[0]?1:0;
+   lodIndex=stable?steadyDetail(index.bands,i,level,metric,intakeBands):level
+  }else if(kind[i]===1){
    const b=savedMeshes[i].tile;
    const h=max(0,high*.72-25);
    const meters2=(max(0,abs(b.x-x)-b.w)**2+max(0,abs(b.z-z)-b.h)**2+h*h)*fidelity*fidelity;
@@ -2272,11 +2778,46 @@ function fitVisible(pos,isMirror=false,stable=false){
    lodIndex=stable?steadyDetail(index.bands,i,level,sqrt(meters2),terrainBands):level
   }else if(kind[i]===2){
    lodIndex=season===3?1:0
-  }else if(kind[i]===3){
-   const edge=max(0,sqrt(d)-info[j+3])*fidelity;
+  }else if(kind[i]>=3){
+   const radius=kind[i]===6?.54:info[j+3];
+   let edge=max(0,sqrt(d)-radius)*roundScale;
+   // A 96 m batch may surround the eye while its nearest lamp is
+   // several streets away. Reserve the finest trim for a nearby base.
+   // Retain the wider silhouette bands and their hysteresis as usual.
+   if(kind[i]===4&&edge<18&&quality){
+    const m=index.objects[i].instanceMatrix,v=m.array,step=m.itemSize;
+    let closest=32*32;
+    for(let k=3*step/4;k<v.length&&closest>16*16;k+=step)
+     closest=min(closest,(v[k]-x)**2+(v[k+2]-z)**2);
+    edge=max(edge,sqrt(closest))
+   }
+   // Resolve wheel trim and mirrors by vehicle size. Distant
+   // parking rows need fewer facets than pillars of a tall building.
+   if(kind[i]===5){
+    const model=index.objects[i].userData.parked;
+    edge*=model===3?5:model===2?1.75:2.5
+   }
+   // Keep a long bicycle rack from promoting all its tyres to the
+   // top band just because a near end of the rack touched the eye.
+   if(kind[i]===6)edge*=16;
+   if(kind[i]===7)edge*=savedMeshes[i].plantScale;
+   if(kind[i]===8){
+    // A tall tree's sphere can overlap the eye even across a road.
+    // Reserve detailed roots and bindings for the nearest stands.
+    const curve=savedMeshes[i];
+    edge*=curve.curveScale;
+    if(curve.rooted&&edge<125){
+     const m=curve.obj.instanceMatrix,step=m.itemSize,v=m.array;
+     let closest=Infinity;
+     for(let k=step*3/4;k<v.length;k+=step)
+      closest=min(closest,(v[k]-x)**2+(v[k+2]-z)**2);
+     edge=max(edge,(sqrt(closest)-.8)*roundScale*curve.curveScale)
+    }
+   }
    const level=edge>118?3:edge>48?2:edge>17||quality===0&&lod!==0?1:0;
    lodIndex=stable?steadyDetail(index.bands,i,level,edge,roundBands):level
   }
+  next.ids[count++]=i;
   next.level[i]=lodIndex+1
  }
  next.size=count;
@@ -2606,19 +3147,20 @@ let lastShadowFrame=-1;
 const sunCam=new T.OrthographicCamera(-115,115,115,-115,1,550);
 sunCam.layers.set(2);
 const shadowMat=new T.MeshDepthMaterial({side:T.DoubleSide,depthPacking:T.BasicDepthPacking,colorWrite:false});
-const pairedSun=compactTransforms&&renderer.capabilities.isWebGL2;
+const pairedSun=compactTransforms&&renderer.capabilities.isWebGL2!==false;
 if(compactTransforms&&!pairedSun)shadowMat.onBeforeCompile=shader=>{
  shader.vertexShader=shader.vertexShader.replace('#include <project_vertex>',affineDepth)
 };
 if(pairedSun){
- shadowMat.defaultAttributeValues={sunFace:[0,0,0]};
+ shadowMat.defaultAttributeValues={sunFace:[0,0,0],taper:[0]};
  shadowMat.onBeforeCompile=shader=>{
   // Orthographic rays are parallel. Only the face nearer the sun can
   // supply the minimum depth of a closed box. Match r160's opposite
   // vertex order, including the diagonal on each of its six quads.
-  shader.vertexShader='#ifdef USE_INSTANCING\nattribute vec3 sunFace;\n#endif\n'+
+  shader.vertexShader='#ifdef USE_INSTANCING\n'+poleGL+'\nattribute vec3 sunFace;\n#endif\n'+
    shader.vertexShader.replace('#include <project_vertex>',`
     #ifdef USE_INSTANCING
+     transformed.xz*=poleRadius(transformed.y);
      vec3 face=abs(sunFace);vec3 axis=mat3(instanceMatrix)*face;
      if(dot(face,face)==1.&&(mat3(modelViewMatrix)*axis).z<0.)
       transformed*=face.y>.5?vec3(1.,-1.,-1.):vec3(-1.,1.,-1.);
@@ -2699,12 +3241,15 @@ function refreshShadow(pos,force=false){
  scene.overrideMaterial=shadowMat;
  try{
   prepareBoxDepth(sunCam);
+  // Depth-only rendering cannot see the needle cutouts. Use the continuous
+  // body underneath them, so no rectangular shadows appear in the crown.
+  for(const o of clippedCrowns)if(o.visible)o.geometry.drawRange.count=o.geometry.userData.crown;
   bindShadowTarget(shadowRT);campusSight.draw(sunCam);renderer.setRenderTarget(null);
   if(typeof canopyPass==='function')canopyPass(false);
  }finally{
+  for(const o of clippedCrowns)if(o.visible)o.geometry.drawRange.count=Infinity;
   restoreBoxDepth();
   scene.overrideMaterial=null;renderer.setRenderTarget(null)
  }
  setU('uSunMap',shadowRT.depthTexture);
 }
-

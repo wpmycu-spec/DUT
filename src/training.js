@@ -17,11 +17,10 @@ function* assembleTraining(B){
   f.sign(x,y+.175,z+.046,.674,.296,area+'区','#fffcec');
   f.sign(x,y-.165,z+.046,.673,.333,no,blue,'#f6f3e8');
  }
- function cooler(f,x,y){
-  f.box(x,y,.26,.822,.564,.52,'#dedcd3',0,'metal');
-  f.rod([x+.091,y,.512],[x+.091,y,.55],.219,'#677276',10);
-  for(let i=-2;i<=2;i++)f.box(x+.091,y+i*.071,.554,.39,.026,.033,'#d7d6c8',0,'metal');
-  f.rod([x-.351,y-.239,.183],[x-.47,y-.608,.048],.037,'#b2a58f',6);
+ function cooler(f,x,y,z=0){
+  f.airUnit(x,y,z+.26,.822,.564,.52,'#dedcd3',1);
+  f.wallShoes(x,y-.282,.822,-.013,z+.472);
+  f.rod([x-.351,y-.239,z+.183],[x-.47,y-.608,.048],.037,'#b2a58f',6);
  }
  function shrubs(f,x,z,w,d,h=.71,color='#6c822f'){
   const n=Math.ceil(w/1.76);
@@ -288,7 +287,7 @@ function* assembleTraining(B){
      v.box(x,u+.443,.184,2.13,.055,.073,steel,0,'metal');
      v.box(x,u,.185,.061,2.149,.073,steel,0,'metal');
      v.box(x,u-1.071,.198,2.299,.069,.126,silver);
-     if(j>0&&R()<.28)cooler(v,x+1.704,u-.725);
+     if(j>0&&R()<.28)cooler(v,x+1.704,u-.725,.243);
     }
     v.box(x+stride*.5,h*.5,.104,.241,h,.251,'#e6e5df');
    }

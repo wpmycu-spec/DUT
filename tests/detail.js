@@ -58,7 +58,23 @@ for(let y=0;y<nz-1;y+=64)for(let x=0;x<nx-1;x+=64){
     Math.abs(2*step/len-normal.array[k*3+1]/32767),Math.abs(dz/len-normal.array[k*3+2]/32767));
   if(j<h&&i<w){let a=i+j*(w+1);idx.push(a,a+1+w,a+1,a+1+w,a+2+w,a+1)}
  }
- assert.deepEqual([...geo.index.array],idx);
+ // Recover every oriented pair independently of its submission order.
+ // A compact run must not change a vertex, diagonal or winding.
+ const sorted=new Uint16Array(idx.length),seen=new Set(),pairs=geo.index.array;
+ assert.equal(pairs.length,idx.length);
+ for(let t=0;t<pairs.length;t+=6){
+  const start=pairs[t],x=start%(w+1),z=Math.floor(start/(w+1));
+  assert(x<w&&z<h&&!seen.has(start));seen.add(start);
+  sorted.set(pairs.subarray(t,t+6),6*(z*w+x))
+ }
+ assert.deepEqual(Array.from(sorted),idx);
+ if(!(w%4||h%4))for(let t=0;t<pairs.length;t+=48){
+  const a=pairs[t];
+  for(let i=0;i<8;i++){
+   const b=pairs[t+6*i];
+   assert(Math.abs(a%(w+1)-b%(w+1))<4&&Math.abs(Math.floor(a/(w+1))-Math.floor(b/(w+1)))<2)
+  }
+ }
  const {levels}=build.terrainPyramid(geo,w,h,x*step,y*step,step,layout);
  for(let k=0;k<levels.length;k++){
   const t=levels[k].array;if(k)assert.ok(t.length<=levels[k-1].array.length);

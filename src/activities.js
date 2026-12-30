@@ -188,7 +188,7 @@ function speakGuard(g,line=''){
  if(!line){
   line=g.gate==='west'?(modulesUI.gate?.asking(g)?'xi':'welcome'):g.gate
  }
- g.hello();collect('moments','guard-'+g.gate);
+ g.hello(line);collect('moments','guard-'+g.gate);
  if(g.gate==='west')modulesUI.gate?.meet('guard',g);
  if(mode?.kind!=='guard')startActivity({kind:'guard',g,line});
  else {mode.line=line;drawActivity()}
@@ -299,26 +299,74 @@ function tickActivities(dt){
   if(m.dwell>.55&&collect('loadTests',m.load))drawActivity()
  }
 }
+// The name field and wrapped actions can take half a landscape phone.
+// Read the final layout once, ignoring the animated entrance transform.
+function fieldBottom(m){
+ if(m.fieldWidth!==innerWidth||m.fieldHeight!==innerHeight){
+  const pane=dom('activity').querySelector('.field-pane');
+  m.bottom=clamp((pane?.offsetTop??innerHeight)/innerHeight,.36,1);
+  m.fieldWidth=innerWidth;m.fieldHeight=innerHeight
+ }
+ return m.bottom
+}
+function liftSubject(mid,scale=1){
+ // Tilt around the chosen eye so the collision-tested arm stays in place.
+ const t=Math.tan(camera.fov*deg*.5)/scale;
+ if(scale!==1){camera.fov=2*Math.atan(t)/deg;camera.updateProjectionMatrix()}
+ camera.rotateX(-min(.295,Math.atan((1-2*mid)*t)));camera.updateMatrixWorld()
+}
+function guardView(m){
+ const g=m.g;
+ if(!m.eye){
+  // Use the side the visitor approached from. Pull in before a railing
+  // or booth and try an adjacent line when there is no room to stand.
+  const dx=walker.x-g.x,dz=walker.z-g.z,start=atan2(dx,dz);
+  const reach=clamp(hypot(dx,dz),2.06,2.85);
+  let best=-Infinity;
+  for(const offset of [0,.34,-.34,.76,-.76,1.29,-1.29,1.98,-1.98,PI]){
+   const fx=sin(start+offset),fz=cos(start+offset);
+   let d=0;
+   for(let s=.31;s<reach+.15;s+=.15){
+    const arm=min(s,reach),x=g.x+arm*fx,z=g.z+arm*fz;
+    if(!passable(x,z,.15,g.y)||floorAt(x,z,g.y)>g.y+.72)break;
+    d=arm
+   }
+   const score=min(d,2.04)-.29*abs(offset);
+   if(score>best){best=score;m.eye={fx,fz,d:max(1.03,d)}}
+   if(best>=2.04)break
+  }
+ }
+ const {fx,fz,d}=m.eye,bottom=fieldBottom(m),height=1.51;
+ const span=max(1.13/(bottom-.046),1.26/camera.aspect);
+ const tangent=span/(2*d),top=.048+max(0,.065/camera.aspect-.05);
+ const pitch=atan2(1.83-height,d-.133)-Math.atan((1-2*top)*tangent);
+ gaze(g.x+fx*d,g.y+height,g.z+fz*d,g.x,g.y+height+d*Math.tan(pitch),g.z,2*Math.atan(tangent)/deg);
+ m.focus=portraitFocus(g.x+fx*.09,g.y+1.546,g.z+fz*.09,.87)
+}
 function activityView(){
  const m=mode;if(!m)return;
  if(activityModule()?.view)return activityModule().view();
  switch(m.kind){
  case 'kitty':{
   const [x,z]=cats.loc(m.i),y=floorAt(x,z),d=m.distance*max(1.23,min(2.01,.91/camera.aspect));
-  frameKitty(m,x,y,z,d);return false;
+  frameKitty(m,x,y,z,d);
+  if(!metrics.exposing){
+   const b=fieldBottom(m);
+   liftSubject(max(.283,.47*b),clamp(1.24*b,.65,1))
+  }
+  m.focus=portraitFocus(x,y+.34,z+.19,.68);return false;
  }
  case 'model':{
   const x=5400,z=-1.453;gaze(x+sin(m.turn)*2.5,1.87+m.tilt,z+cos(m.turn)*2.5,x,.93,z,51);return false;
  }
  case 'debate':return frameDebate();
  case 'couple':{
-  const v=wedding.views[0];gaze(...v.eye,...v.look,v.fov);return false;
+  const v=wedding.views[0];gaze(...v.eye,...v.look,v.fov);
+  const b=fieldBottom(m);
+  liftSubject(max(.304,.51*b),min(1,1.52*b));
+  m.focus=portraitFocus(...v.look,.73);return false;
  }
- case 'guard':{
-  const g=m.g;let a=atan2(walker.x-g.x,walker.z-g.z);
-  let d=clamp(hypot(walker.x-g.x,walker.z-g.z),1.91,3.42);
-  gaze(g.x+sin(a)*d,g.y+1.35,g.z+cos(a)*d,g.x,g.y+.73,g.z,50);return false;
- }
+ case 'guard':guardView(m);return false;
  case 'lab':{
   const a=clamp(m.turn||0,-.51,.51),h=m.tilt||0,d=clamp(2.68/camera.aspect,3.56,5.83);
   gaze(5100+sin(a)*d,1.93+h,-4.4+cos(a)*d,5100,1.14,-4.4,clamp(58/max(.66,camera.aspect),54,83));
@@ -386,6 +434,7 @@ function drawActivity(){
  const area=dom('activity');area.hidden=false;
  area.className='doing-'+mode.kind;
  area.innerHTML=fieldControls(mode)+btn('done','退出','x','quiet exit-activity');
+ mode.fieldWidth=0;
 }
 function activityClick(cmd,v){
  if(cmd==='interact')doInteract();

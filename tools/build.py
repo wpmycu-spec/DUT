@@ -14,7 +14,7 @@ from xml.etree import ElementTree
 
 root = Path(__file__).resolve().parent.parent
 src, assets, review, target = (root / name for name in ("src", "assets", "review", "云游大工"))
-modules = """core atlas footprints shading sight grading maincourt teaching extra libraries xishan sports lake
+modules = """core atlas footprints streetlights fittings shading sight grading maincourt teaching extra libraries xishan sports lake
 wedding rooms fifth life student_mesh avatar cats ride score audio land blocks groves shrubs optics weather render streets content
 mobility dorms west shops shuyang southroad westwing academic avenue terraces arrival guards
 quad bus pointer cycling roommates east courts shilin training""".split()
@@ -145,6 +145,13 @@ def build(dev=False, dest=None, *, street=False):
         for place in views:
             place['image'] = uri(assets / 'views' / (place['id'] + '.webp'), 'image/webp')
         script += "const SCENIC_VIEWS=" + json.dumps(views, ensure_ascii=False, separators=(',', ':')) + ";\n"
+        marks = json.loads(read(assets / 'rear.json'))
+        if (len(marks) != 144 or any(len(row) != 3 or not all(isinstance(v, int) for v in row)
+                                     for row in marks)
+                or any(a[:2] == b[:2] for a, b in zip(marks, marks[1:]))):
+            raise ValueError('Invalid rear-view camera strip')
+        script += "const RIDE_VIEWS={marks:" + json.dumps(marks, separators=(',', ':')) + ",src:null};\n"
+        defer("rear", uri(assets / 'rear.webp', 'image/webp'))
         voices = {}
         for k in sounds:
             key = Path(k).name

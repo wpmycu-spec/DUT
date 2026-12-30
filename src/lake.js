@@ -3736,17 +3736,17 @@ function* assembleLake(B) {
     };
     const sprig=(x,z,h,type,stakes=false)=>{
       if(!clearTree(x,z))return;
-      B.tree(x,z,h,type);
+      B.tree(x,z,h,type,stakes?'staked':undefined);
       if(!stakes)return;
       // Blue wrapping and three pale timber stakes on young cherries.
       const g=B.frame(x,z,.785+sin(z*1.735),B.g(x,z));
-      g.cyl(0,.57,0,.136,.152,1.127,'#254954',8,'lawn');
+      const radius=fitTreeGuard(g,h);
       for(let j=0;j<3;j++){
         const v=g.frame(0,0,j*TAU/3);
-        v.rod([.943,v.g(.943,0),0],[.126,1.37,0],.027,'#bea677',7,'wood');
+        v.rod([.943,v.g(.943,0),0],[radius,1.314,0],.027,'#bea677',7,'wood');
+        v.box(radius*1.088+.009,1.296,0,.047,.069,.086,'#926731',0,'metal');
         v.rod([.943,v.g(.943,0),0],[.873,.137,0],.035,'#97724e',7,'wood');
       }
-      g.cyl(0,1.293,0,.198,.183,.092,'#c9a344',8,'flat');
     };
     // Mixed low planting on both bridge landings. In particular the dark
     // foliage seen through the rose fence belongs behind the canes. Keep
@@ -5283,10 +5283,7 @@ function lakesideBuilding(B,info,bb) {
   function cooler(f,x,y,z){
     const u=f.frame(x,z,0,y);
     u.box(0,-.09,0,1.096,.091,.524,'#788281',0,'metal');
-    u.box(0,.274,.02,.99,.655,.376,'#d6d6ca',0,'metal');
-    u.rod([-.096,.278,.197],[-.096,.278,.234],.255,'#48545b',11);
-    for(let n=-3;n<=3;n++)u.box(-.096,.278+n*.059,.24,.512,.019,.016,'#b7b9af',0,'metal');
-    for(let n=0;n<3;n++)u.box(.338,.227+n*.055,.22,.119,.021,.018,'#69787b',0,'metal');
+    u.airUnit(0,.274,.02,.99,.655,.376,'#d6d6ca');
     u.rod([.501,.307,0],[.64,.307,0],.034,'#b1b2ad');
     u.rod([.64,.307,0],[.64,-.18,-.187],.029,'#dedbd0');
   }

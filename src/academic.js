@@ -806,7 +806,7 @@ function* assembleAcademic(B){
         if((dx-q*t.dx)**2+(dz-q*t.dz)**2<t.gap**2)return false;
       }
       if(planting.at(x,z).some(t=>hypot(x-t.x,z-t.z)<space))return false;
-      return ![[-23,107],[12.8,52],[19,254],[119,224],[8.1,273.6],[4,234],[2,155]]
+      return ![[-23,107],[12.8,52],[19,254],[119,224],[7.04,271.3],[4,234],[2,155]]
         .some(([u,v])=>hypot(x-u,z-v)<3.272);
     }
     function grow(a,x,z,height,kind='decid',space=4.42){
@@ -831,23 +831,10 @@ function* assembleAcademic(B){
       f.cyl(0,.54,0,.068,.093,1.137,'#645342',7,'bark');
       f.block(0,0,1.64*w,1.52*w);
       const tint=[dark,screen,'#356248','#41664d','#407051'];
-      courtClump(f,0,h*.465,0,w,h*.409,w*.919,tint[i%3],'lawn','cypress');
-      courtClump(f,.026,h*.745,-.035,w*.638,h*.266,w*.61,tint[(i+1)%4],'lawn','cypress');
-      for(let k=0;k<14;k++){
-        const theta=k*2.4+i,rise=k/15,t=w*(1.04-.726*rise*rise);
-        const dx=cos(theta)*t,dz=sin(theta)*t;
-        const y=h*(.117+.765*rise),color=tint[(i+k+2)%5];
-        const u=-sin(theta)*.169,v=cos(theta)*.169;
-        f.face([[dx*.806+u,y,dz*.806+v],[dx*1.17,y+h*.179,dz*1.17],[dx-u,y+h*.031,dz-v]],color,'lawn');
-        f.face([[dx*.722-u,y-.098,dz*.722-v],[dx*1.25,y+.37,dz*1.25],[dx+u,y,dz+v]],color,'lawn');
-      }
-      for(let j=0;j<9;j++){
-        const t=j*2.391+i,frac=j/9,reach=w*(.769-.393*frac);
-        const dx=cos(t)*reach,dz=sin(t)*reach;
-        const colour=tint[(i+j)%tint.length],y=h*(.248+.554*frac);
-        courtClump(f,dx,y,dz,w*.411,h*(.178-.041*frac),w*.442,colour,'lawn','cypress');
-        f.face([[dx-.206,y,dz-.157],[dx+.231,y,dz+.121],[dx*1.38,y+h*.229,dz*1.42]],colour,'lawn');
-      }
+      // The broad skirt and upright leader now share the curled green
+      // shoots of the cypresses at the west gate. Match the old footprint.
+      courtClump(f,0,h*.513,0,w*1.065,h*.457,w*.997,tint[i%3],'evergreen','cypress');
+      courtClump(f,.074*cos(i),h*.742,-.067,w*.593,h*.265,w*.643,tint[(i+1)%4],'evergreen','cypress');
     }
     // The south crescent has a narrow blacktop apron with a single
     // white edge. Leave the paved central opening and the through lane.
@@ -1234,14 +1221,10 @@ function academicBuilding(B,info,bb) {
   }
   function condenser(f,x,y,z,col=ivory){
     level(()=>{
-      f.box(x,y,z,.988,.637,.427,col,0,'metal');
+      f.airUnit(x,y,z,.988,.637,.427,col);
       f.box(x,y-.308,z,.998,.09,.476,cap,0,'metal');
-      f.rod([x-.092,y,z+.215],[x-.092,y,z+.232],.249,'#505953',10);
-      f.rod([x-.092,y,z+.235],[x-.092,y,z+.243],.177,'#687074',10);
-      f.box(x+.321,y+.152,z+.221,.134,.056,.037,'#7d413c',0,'flat');
     });
     level(()=>{
-      for(let i=-2;i<=2;i++)f.box(x-.093,y+.081*i,z+.249,.437-.038*abs(i),.018,.022,cap,0,'metal');
       for(const s of sides)f.box(x+s*.362,y-.411,z-.021,.062,.177,.394,iron,0,'metal');
     },2);
   }
@@ -1609,12 +1592,8 @@ function buildNavalEngineering(B,info) {
   inside.box(0,h(3)+pitch*.5,0,len,pitch,.159,cream);
   function condenser(f,x,y,z) {
     const u=f.frame(x,z,0,y);
-    u.box(0,0,.206,.953,.64,.436,'#e1dcd1',0,'metal');
-    u.rod([-.098,0,.419],[-.098,0,.442],.244,'#585855',10);
-    u.rod([-.098,0,.442],[-.098,0,.457],.169,'#828276',10);
-    for(let j=-1;j<=1;j++)u.box(-.098,.087*j,.46,.396,.024,.021,steel,0,'metal');
+    u.airUnit(0,0,.206,.953,.64,.436,'#e1dcd1');
     for(const s of sides)u.box(s*.304,-.351,.148,.067,.078,.398,iron,0,'metal');
-    u.box(.343,.188,.428,.127,.049,.027,'#984a44',0,'flat');
   }
   function front(f,w,n,cnt,face) {
     const high=h(n),step=(w-1.274)/cnt, close=face===12,low=face===4;
@@ -1790,14 +1769,13 @@ function buildNavalEngineering(B,info) {
     if((s<0&&z<17.69)||(s>0&&j===1)||abs(z-26.32)<2.23)continue;
     const [u,v]=left.pt(x,z);
     if(planting.at(u,v).some(t=>hypot(u-t.x,v-t.z)<3.649)||!B.free(u,v,.96))continue;
-    B.tree(u,v,11.603+2.761*rng(),'ginkgo');
+    B.tree(u,v,11.603+2.761*rng(),'ginkgo','brushed');
     const tree=left.frame(x,z,0,left.g(x,z));
     for(const k of sides){
       tree.box(0,.036,k*.734,1.56,.118,.079,'#bfbab2');
       tree.box(k*.734,.036,0,.079,.118,1.421,'#bfbab2');
     }
-    tree.cyl(0,.041,0,.712,.688,.091,'#716552',12);
-    tree.cyl(0,.613,0,.159,.184,1.219,'#c7c7bf',10);
+    tree.ground(rectAt(0,0,1.473,1.473),'treewell');
   }
   return true;
 }

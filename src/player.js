@@ -389,7 +389,7 @@ function travelSteps(dt){
  if(elapsed>p.gestureUntil)p.gesture='';
  if(!air&&bike&&p.speed>2&&elapsed-lastGuardAt>23){
   for(const g of guards)if(dist2(p.x,p.z,g.x,g.z)<50){
-   g.hello();lastGuardAt=elapsed;
+   g.hello('bell');lastGuardAt=elapsed;
    toast(g.name+'　哎，同学，慢点儿！','chat');
    if(g.gate==='west')guardVoice('bell');break;
   }
@@ -537,11 +537,14 @@ function renderWalk(dt,force=false){
  net.update(local,dt);
  let crowd=net.peers().filter(p=>p.room===myRoomId()&&Number.isFinite(p.y)&&dist2(p.x,p.z,camera.position.x,camera.position.z)<205*205);
  if(modulesUI.focus)crowd=modulesUI.focus.peers(crowd);
- if(visible)crowd.unshift(local);
+ const mirrorSelf=!visible&&!mode&&indoor==='dorm'&&rooms.dorm?.canReflect?.();
+ if(visible||mirrorSelf)crowd.unshift(local);
  if(modulesUI.album)crowd=modulesUI.album.crowd(crowd,local);
  const tracking=season===3&&quality>0&&!visualOptions.conserve&&!indoor&&!p.fly&&(!mode||mode.kind==='run');
  snowTracks.begin(p,elapsed,tracking,visible,studentModelScale((profile.look>>>10)&7));
  avatars.update(crowd,elapsed,dt);
+ const mirrorOnly=mirrorSelf&&avatars.actor('self');
+ if(mirrorOnly)mirrorOnly.visible=false;
  snowTracks.finish(p);
  const handle=avatars.handlebar;
  if(handle){
@@ -552,7 +555,8 @@ function renderWalk(dt,force=false){
    handle.rotateX(-clamp(p.pitch,-.39,.44)*.51);
   }
  }
- actualRender(dt,force,{person:local});refreshTags();tickSounds()
+ actualRender(dt,force,{person:local,mirrorOnly,focus:mode?.focus,speaker:mode?.kind==='guard'?mode.g:null});
+ refreshTags();tickSounds()
 }
 function lookAround(dx,dy){
  const touch=!!dragging?.touch;
