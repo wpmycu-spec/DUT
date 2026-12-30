@@ -29,7 +29,7 @@ function oneSpan(key){
   street[key]++;
 }
 const shelves=[],issues=[],labels=[],papers=[];
-let counter;
+let counter,apron;
 const arms=new Map();
 const gullies=new Map(),covers=new Map(),screens=new Map(),feet=[],readers=[],pads=[];
 const ribs=new Map(),ledges=new Map(),lamps=new Map();
@@ -70,6 +70,13 @@ Builder.prototype.box=function(x,y,z,w,h,d,c,a,m){
     tablets.push({x:u,y:this.y+y,z:v,w,h});
   }
   if(Math.hypot(this.x+65.2,this.z-169.1)<.2){
+    if(w===5.231&&d===3.812){
+      apron=y+h/2;
+      for(const u of [-w/2,0,w/2])for(const v of [-d/2,0,d/2]){
+        const ground=this.g(x+u,z+v);
+        assert(ground>y-h/2&&ground<apron,'书报亭台基悬空或台面陷入坡地');
+      }
+    }
     if(w===4.124&&h===.069)shelves.push(y+h/2);
     if(w===.205&&h===.282)issues.push({x,y,bottom:y-h/2,front:z+d/2});
     if(w===.158&&h===.049||w===.117&&h===.071)labels.push({x,y,back:z-d/2});
@@ -143,6 +150,7 @@ for(const side of [-1,1]){
     &&Math.abs(s.y-p.y)+s.h/2<p.h/2,'竖排校名越出牌面');
   if(side<0)assert(s.y>p.y&&names.some(n=>n.h>s.h),'左牌校名应上移缩短，留出研究生院四字');
 }
+assert(Math.abs(apron-.172)<1e-6,'书报亭门槛标高改变');
 assert.equal(shelves.length,3);assert.equal(issues.length,51);assert.equal(labels.length,102);
 for(const book of issues){
   assert(shelves.some(top=>Math.abs(top-book.bottom)<.001),'刊物悬空或陷入搁板');

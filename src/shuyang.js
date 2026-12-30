@@ -662,7 +662,11 @@ function* assembleShuyang(B){
     const q=streetFrame(-65.972,14.485);
     q.block(0,0,4.875,2.592);
     q.clear(0,0,5.225,4.042);
-    q.box(0,.076,0,5.231,.192,3.812,'#aca69a');
+    // The east end drops below the paving at the centre of the stand.
+    // Extend only the footing so the counter and threshold stay level.
+    const width=5.231,depth=3.812;
+    const bottom=Math.min(-.02,...both.flatMap(u=>both.map(v=>q.g(u*width/2,v*depth/2)-.015)));
+    q.box(0,(.172+bottom)/2,0,width,.172-bottom,depth,'#aca69a');
     q.box(0,1.438,-.427,4.748,2.878,1.656,'#426e69',0,'metal');
     // Close the air gap under the eaves. The rear clerestory sits in
     // a folded zinc frame, set back from the sill and the corner posts.
