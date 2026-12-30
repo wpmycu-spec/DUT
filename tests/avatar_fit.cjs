@@ -13,8 +13,7 @@ const cycleModels=Function('THREE','WORLD',[read('core'),shapes,read('mobility')
   'return cycleStyles.map(twoWheeler);'].join('\n'))(T,require('../assets/world.json'));
 const rides=[
   {model:null,electric:false,blue:false,tint:null},
-  {model:3,electric:true,blue:true,tint:'#119be3'},
-  {model:0,electric:false,blue:true,tint:'#1684c5'}
+  ...cycleModels.map((_,model)=>({model,electric:model>=3,blue:true,tint:model>=3?'#119be3':'#1684c5'}))
 ];
 const loan={...rides[0]};
 const {buildAvatars,studentDyes,studentHead,packWardrobe,unpackWardrobe,decodeStyle}=
@@ -74,13 +73,58 @@ function collars(){
     range.map(([a,b])=>Number.isFinite(a)?Math.round(a*1000)+'–'+Math.round(b*1000):'bare shoulders'));
 }
 
+// Inspect the actual first-person mesh in the plane perpendicular to
+// each grip. The back should form one soft arch across the whole palm.
+function roundedHands(g){
+  const {position,portraitPart}=g.attributes;
+  const p=new T.Vector3();
+  // The forearms, palms and thumbs must stay closed with back-face
+  // culling on. A mirrored hand needs the opposite index order.
+  const edges=new Map(),ids=g.index.array;
+  const volume=[0,0];
+  const a=new T.Vector3(),b=new T.Vector3(),c=new T.Vector3();
+  for(let i=0;i<ids.length;i+=3){
+    if(portraitPart.getX(ids[i])!==4)continue;
+    for(let j=0;j<3;j++){
+      const x=ids[i+j],y=ids[i+(j+1)%3];
+      assert.equal(portraitPart.getX(y),4);
+      const key=Math.min(x,y)*position.count+Math.max(x,y);
+      const edge=edges.get(key)||{count:0,balance:0};
+      edge.count++;edge.balance+=x<y?1:-1;edges.set(key,edge);
+    }
+    a.fromBufferAttribute(position,ids[i]);
+    b.fromBufferAttribute(position,ids[i+1]);
+    c.fromBufferAttribute(position,ids[i+2]);
+    volume[+(a.x>0)]+=a.dot(p.crossVectors(b,c));
+  }
+  assert([...edges.values()].every(({count,balance})=>count===2&&!balance),'open riding hand');
+  assert(volume.every(x=>x>0),'inverted riding hand');
+  for(const s of [-1,1]){
+    const base=new T.Vector3(.193*s,.016,.002),tip=new T.Vector3(.332*s,.021,.039);
+    const axis=tip.clone().sub(base).normalize();
+    const up=new T.Vector3(0,1,0).projectOnPlane(axis).normalize().applyAxisAngle(axis,.59*s);
+    base.lerp(tip,.425);
+    const crown=new Array(7).fill(0);
+    for(let i=0;i<position.count;i++){
+      if(portraitPart.getX(i)!==4||position.getX(i)*s<=0)continue;
+      p.fromBufferAttribute(position,i).sub(base);
+      const lane=Math.round(p.dot(axis)*100)+3;
+      if(lane>=0&&lane<7)crown[lane]=Math.max(crown[lane],p.dot(up));
+    }
+    assert(crown[3]>.05&&crown.every(h=>h>.039),'missing or flat riding hand');
+    assert(crown[3]>Math.max(crown[0],crown[6])+.004,'lost rounded silhouette');
+    for(let i=1;i<6;i++)
+      assert(crown[i]+.001>=(crown[i-1]+crown[i+1])/2,'groove on the back of the hand');
+  }
+}
+
 function riding(){
   const ticks=[],V=(...a)=>new T.Vector3(...a);
   const crew=buildAvatars({cycleModels,add(){},floor:()=>0,tick:fn=>ticks.push(fn)});
   const camera=new T.PerspectiveCamera(64,16/9,.18,200),dt=1/30;
   const p={...actor,action:'bike'},peer={...p,id:'peer',x:1.6};
   const point=V(),color=new T.Color();
-  let time=0,checked=0,steer=0;
+  let time=0,checked=0,steer=0,views=0;
   function advance(distance=2){
     time+=dt;
     camera.position.set(p.x,1.7,p.z+distance);
@@ -119,8 +163,8 @@ function riding(){
         if(r>.023)continue;
         if(along<-.04&&point.z<-.009)thumb=true;
         if(point.z>.008&&point.y<.01){
-          const digit=Math.floor((along+.04)/.02);
-          if(digit>=0&&digit<4)contacts[digit]=true;
+          const strip=Math.floor((along+.04)/.02);
+          if(strip>=0&&strip<4)contacts[strip]=true;
         }
       }
       assert(thumb&&contacts.every(Boolean),'incomplete wrap '+[thumb,...contacts]);
@@ -149,6 +193,7 @@ function riding(){
     // At maximum lean and both steering locks, even the sleeve edge must
     // clear the outdoor near plane. The first-person rig is a separate mesh.
     const bar=crew.handlebar,mesh=bar.children[0],{position,portraitPart}=mesh.geometry.attributes;
+    roundedHands(mesh.geometry);
     for(const fov of [46,64,92])for(const roll of [-.16,0,.16])for(const turn of [-.141,.141]){
       camera.fov=fov;camera.updateProjectionMatrix();
       advance();bar.rotation.set(.199,0,roll,'ZXY');mesh.rotation.y=turn;
@@ -165,6 +210,7 @@ function riding(){
         if(skin)visible++;
       }
       assert(total>0&&visible>total*.55,'first-person hand framing');
+      views++;
     }
   }
   Object.assign(loan,rides[0]);
@@ -178,7 +224,7 @@ function riding(){
   p.action='wave';advance();
   const self=crew.actor(p.id);
   assert(!self.getObjectByName('bike').visible&&self.getObjectByName('手1').scale.x>.7);
-  console.log(checked,'steering hand fits and 54 first-person views');
+  console.log(checked,'steering hand fits and',views,'first-person views');
 }
 
 function profiles(){
