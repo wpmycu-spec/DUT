@@ -294,6 +294,22 @@ def play(page, path, touch, output, alternate=False):
         assert '推着车上去' in page.locator('#activity').inner_text()
     stage(2)
     assert page.locator('#activity [data-act=gate-open]').is_visible()
+    old_size = page.viewport_size
+    for w, h in [(480, 270), (740, 320), (1280, 720), (320, 568), (393, 852)]:
+        page.set_viewport_size(dict(width=w, height=h))
+        check("""(()=>{
+          resize();activityView();
+          const guard=mode.kind==='guard',g=mode.g;
+          const [x,z]=guard?[g.x,g.z]:cats.loc(mode.i);
+          const y=guard?g.y:floorAt(x,z);
+          const point=h=>V3(x,y+h,z+(guard?0:.2)).project(camera);
+          const top=(1-point(guard?1.86:.48).y)*innerHeight/2;
+          const chin=(1-point(guard?1.33:.265).y)*innerHeight/2;
+          return top>0 && chin>top && chin<dom('activity').querySelector('.field-pane').offsetTop
+             && mode.focus?.distance>0 && mode.focus.amount>0
+        })()""")
+    page.set_viewport_size(old_size)
+    js('resize();activityView()')
     capture('encounter')
     if touch:
         press('#activity [data-act=gate-open]')
@@ -356,6 +372,12 @@ def play(page, path, touch, output, alternate=False):
     action('gate-post')
     phrase = '笔记本' if path == 'cat' else '小轮子'
     assert phrase in page.locator('.gate-scene').inner_text()
+    art = page.locator('.gate-film')
+    assert ('笔记本' if path == 'cat' else '装回轮子') in art.get_attribute('aria-label')
+    assert art.evaluate("""svg=>{
+      const paints=svg.querySelectorAll('[fill^="url("]');
+      return paints.length>0 && [...paints].every(el=>svg.querySelector(el.getAttribute('fill').slice(4,-1)))
+    }""")
     capture('return')
     action('day')
     check("gateUI.waiting()&&!profile.extras.gate.reply")

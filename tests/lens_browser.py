@@ -37,10 +37,10 @@ EXERCISE = r"""
   camera.near=near;camera.aspect=width/height;camera.updateProjectionMatrix();
   renderer.setSize(width,height)
  }
- function image(withShadows=true){
+ function image(withShadows=true,focus=null,time,body){
   visualOptions.shadows=withShadows;
   renderer.render(scene,camera);
-  campusLens.draw();
+  campusLens.draw(focus,time,body);
   check(!gl.isContextLost()&&!gl.getError(),'unhandled GL error');
   check(renderer.getRenderTarget()===null&&renderer.autoClear&&renderer.info.autoReset,'state leak');
   check(!gl.getParameter(gl.DRAW_FRAMEBUFFER_BINDING)&&!gl.getParameter(gl.READ_FRAMEBUFFER_BINDING),'framebuffer leak');
@@ -80,6 +80,47 @@ EXERCISE = r"""
   if(measured.length===1)firstTextures=renderer.info.memory.textures;
   else check(renderer.info.memory.textures===firstTextures,'resize texture leak')
  }
+ // Both surfaces carry identical two-pixel stripes. Focusing at the
+ // front face should soften the wall but leave the subject in focus.
+ const stripes=new T.ShaderMaterial({
+  vertexShader:'void main(){gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
+  fragmentShader:'void main(){gl_FragColor=vec4(vec3(mod(floor(gl_FragCoord.x*.5),2.)*.6+.2),1.);}'
+ });
+ wall.position.z=-14;wall.material=box.material=stripes;
+ const crisp=image(),portrait=image(true,{distance:3.68,amount:1});
+ function contrast(pixels,x){
+  let total=0;
+  for(let i=x;i<x+24;i++){
+   const k=4*(90*320+i);
+   total+=abs(pixels[k]-pixels[k+8])
+  }
+  return total/24
+ }
+ const subject=contrast(portrait,148)/contrast(crisp,148);
+ const background=contrast(portrait,71)/contrast(crisp,71);
+ check(subject>.87&&background<.56,'focus plane '+JSON.stringify({subject,background}));
+ check(image().every((v,i)=>v===crisp[i]),'portrait leaked into ordinary view');
+ // A moving passenger sees a stationary dashboard. At exactly the same
+ // speed the world outside should soften. Cuts must have no history.
+ const same=(a,b)=>a.every((v,i)=>v===b[i]);
+ const car=new T.Object3D();
+ function frame(x,t){
+  camera.position.x=car.position.x=x;
+  car.updateMatrixWorld();
+  return image(true,null,t,car)
+ }
+ check(same(crisp,frame(0,0)),'first frame inherited exposure');
+ const pan=frame(.3,.02),paused=frame(.3);
+ const travel=contrast(pan,134)/contrast(paused,134);
+ check(travel<.94&&travel>.34,'missing or excessive shutter '+travel);
+ check(same(frame(0,.04),crisp),'resumed with stale exposure');
+ check(same(frame(.3,.5),paused)&&same(frame(0,.12),crisp),'cut or seek exposed');
+ box.position.z=-1.55;
+ frame(0,.14);
+ const cabin=frame(.3,.16),stillCabin=frame(.3);
+ check(contrast(cabin,130)===contrast(stillCabin,130),'blurred dashboard');
+ camera.position.x=0;box.position.z=-3.84;
+ wall.position.z=-4;wall.material=box.material=material;stripes.dispose();
  // Shift the projection by whole pixels. Compare the same patch of wall
  // outside the silhouette, not a different pixel across a moving edge.
  function sweep(dx,dy,angle){
@@ -266,7 +307,7 @@ EXERCISE = r"""
  gl.blitFramebuffer=()=>{attempts++;throw Error('unsupported format')};
  const fallback=image();gl.blitFramebuffer=original;image();
  check(attempts===1&&campusLens.active&&fallback.every((v,i)=>v===expected[i]),'colour fallback');
- return {samples:gl.getParameter(gl.SAMPLES),measured,motion,rays,far,disc,edge:{peak,jumps},pool};
+ return {samples:gl.getParameter(gl.SAMPLES),subject,background,travel,measured,motion,rays,far,disc,edge:{peak,jumps},pool};
 """
 
 

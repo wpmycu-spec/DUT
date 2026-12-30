@@ -2452,17 +2452,6 @@ function buildWestDining(B,A) {
     if(nine)book(b,1.54,1.124,.054,.316,.232,-.235,true);
     R.block((R.a-1.055)*s,.645,1.486,L);
   }
-  function chair(p,t,nine){
-    const frame=nine?'#486354':'#58483f';
-    p.box(0,.454,0,.433,.064,.433,nine?'#bf9161':'#e6c795',0,'wood');
-    for(const s of sides){
-      p.rod([.181*s,.04,-.181],[.18*s,.463,-.147],.018,frame,6);
-      p.rod([.209*s,.036,.193],[.171*s,.445,.184],.021,frame,6);
-      p.rod([.171*s,.438,.184],[.181*s,.878,.223],.024,frame,6);
-    }
-    p.box(0,.823,.221,.456,.19,.056,nine?'#bf9161':t?'#a15435':'#346c63',0,'wood');
-    p.box(0,.658,.221,.436,.035,.044,frame,0,'metal');
-  }
   function tables(R,nine){
     const rows=nine?[-2.577,.84,4.772]:[-2.421,1.331,5.02];
     for(const s of sides)for(let i=0;i<3;i++)for(let k=0;k<2;k++){
@@ -2475,12 +2464,13 @@ function buildWestDining(B,A) {
         p.box(u*(w*.5-.152),.037,0,.187,.071,.787,steel,0,'metal');
       }
       for(let j=0;j<tops.length;j++)for(const d of sides){
-        const X=tops[j],t=p.frame(X,.73*d,d===1?0:PI);
-        chair(t,(k+i)%2,nine);
+        const X=tops[j];
+        R.chair(x+X,z+.73*d,d,nine?'#bf9161':(k+i)%2?'#a15435':'#346c63');
+        R.floor.contact(x+X,z+.73*d,.323,.311,.65);
         const seated=d>0&&j===0&&(s<0&&i===2||s>0&&i===1||k===0&&i===0);
         if(seated){
           reader(R,x+X,z+.73,PI,(i*4+k+(s===1?1:0))%6,'eat');
-          meal(p,X,.188,.801);
+          meal(R,x+X,z+.188,.7785);
         }else if(d<0&&j===1&&i===1){
           p.cyl(X,.913,-.139,.062,.051,.266,'#45676c',10,'metal');
           p.cyl(X,1.055,-.139,.055,.057,.044,steel,10,'metal');

@@ -206,6 +206,16 @@ function portraitFinish(material,studio){
           float edge=(1.-viewDot)*(1.-viewDot);
           vec3 glint=vec3(1.,.84,.72)*vPortraitPart.y*(.00046*key*viewDot);
           finish=mix(soft*tint+glint+.042*edge*key*vec3(.9,.76,1.),soft*1.042,eye)*(1.-.22*outline);
+        }else if(vPortraitPart.x>3.5){
+          // Gentle highlight roll-off on the back of a gripping hand.
+          // Retain the warm return under the thumb and between digits.
+          float contact=vPortraitPart.y/255.;
+          vec3 hand=outgoingLight*vec3(.947,.853,.833);
+          float peak=max(hand.r,max(hand.g,hand.b));
+          hand/=1.+.68*max(0.,peak-.87);
+          vec3 soft=vec3(1.)-contact*vec3(.391,.581,.559);
+          float rim=pow(1.-viewDot,3.);
+          finish=hand*soft*(1.-.27*outline)+.031*rim*vec3(1.,.68,.51);
         }else if(vPortraitPart.x>2.5){
           float rim=(1.-viewDot)*(1.-viewDot);
           finish=outgoingLight*mix(vec3(.78,.7,.84),vec3(1.025,1.035,1.15),smoothstep(.62,.98,shade));
@@ -594,11 +604,12 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
     // Two bytes per near vertex identify a surface and a coordinate across
     // a strand or the contact shade on fabric. All share a single draw.
     const finish=faceCut?faceCut.finish.slice():
-      near&&['body','bike','blueBike','yellowBike','handlebar'].includes(name)?[]:null;
+      near&&['body','bike','rental','handlebar'].includes(name)?[]:null;
     const cuffs=name==='handlebar'?[]:null;
     let sockets,summerPleats,flex,wrists,fingerSpans,sleeveCaps,faceSpan,crownSpan,collar;
     let partID=0;
-    // Marker 255 is private to cached sections, cleared when packing.
+    // Marker 254 is the rider's frame enamel. Marker 255 is private
+    // to cached sections and is cleared when packing.
     const tagged=name==='coat'?skin:name==='locks'?hairTone:null;
     function shoulderWidth(x,y){
       return .931+smooth((y-.19)/.198)*smooth((abs(x)-.069)/.117)*(masculine?.036:-.018);
@@ -664,7 +675,7 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
       }
       P.push(x,y*fit[k],z);
       C.push(r16,g16,b16);
-      const wrist=name==='handlebar'&&tone===navy?7:0;
+      const wrist=name==='handlebar'?(tone===navy?7:tone===0xebb434?254:0):0;
       D.push(tone===tagged?255:tone<0?-tone:wrist);K.push(k);
     }
     function stamp(k,g,x,y,z,w,h,d,tone,rx=0,ry=0,rz=0,q=null){
@@ -1248,10 +1259,10 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
         // under the cupid's bow, with a lighter roll on the lower lip.
         const laugh=mood===1,surprise=mood===6,open=laugh||surprise;
         const width=surprise?.023:laugh?.055:mood===5?.036:officer&&masculine?.05:[.043,.039,.036,.046][face];
-        const rise=mood===4?-.011:mood===5?-.001:surprise?0:laugh?.011:[.0001,.0039,.0013,.0014][face];
+        const rise=officer?.007:mood===4?-.011:mood===5?-.001:surprise?0:laugh?.011:[.0001,.0039,.0013,.0014][face];
         const smile=t=>rise*t*t+(surprise?.012*sqrt(1-t*t):mood===7?.004*cos(TAU*t):mood===2?.003*t:
           -.0015*(1-t*t)+(face===3?.0015*t:face===1?.0007*sin(PI*t):0));
-        const dip=t=>open?(laugh?.023*(1-t*t):.032*sqrt(1-t*t)):.0029*(1-t*t);
+        const dip=t=>open?(laugh?.023*(1-t*t):.032*sqrt(1-t*t)):(officer?.009:.0029)*(1-t*t);
         const bow=t=>.0049+.0021*spot((abs(t)-.29)/.23,0)-.00186*spot(t/.18,0);
         const lipFullness=officer&&masculine?.416:[.408,1.024,.706,.495][face];
         function lip(tone,curve,push){
@@ -1331,7 +1342,7 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
             const u=.003+.069*t,k=sin(PI*t)**.54;
             for(let h=0;h<=3;h++){
               const v=h/3,x=side*(u+.0035*k*(1-v));
-              const y=-.122-.014*t**2+.0025*k+(v-.446)*.011*k+.0009*cos(5.8*i+v)*k;
+              const y=-.119-.006*t**2+.0025*k+(v-.446)*.01*k+.0009*cos(5.8*i+v)*k;
               point(head,x,y,surface(x,y)+.0016+.0013*k*sin(PI*v),dye);
               glaze(dye,skin,.051+.11*cos(4.2*i)+.31*v**3+.16*(1-k),.904);
             }
@@ -5205,6 +5216,10 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
       function vertex(x,y,z,shade=0,tone=skin){
         p.copy(origin).addScaledVector(axis,x).addScaledVector(up,y).addScaledVector(ahead,z);
         point(k,p.x,p.y,p.z,tone);
+        if(first){
+          finish[finish.length-1]=Math.round(255*clamp(shade));
+          if(tone===skin)finish[finish.length-2]=4;
+        }
         if(tone===skin){
           const step=Math.round(clamp(shade)*31);
           D[D.length-1]=8+step;
@@ -5235,15 +5250,19 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
         // same arc into the wrist. Leave room for the thenar pad.
         for(const [z,cx,y,w,d,c] of [
           [-.263,.078,-.115,.054,.048,cloth],[-.189,.046,.006,.05,.046,cloth],
-          [-.123,.021,.024,.043,.038,cloth],
-          [-.097,.013,.027,.04,.036,cloth],[-.09,.01,.027,.036,.032,navy],
-          [-.077,.006,.028,.035,.031,navy],[-.074,.005,.028,.035,.031,cloth],
+          [-.127,.021,.024,.046,.041,cloth],[-.119,.02,.024,.045,.039,cloth],
+          [-.109,.016,.026,.046,.04,cloth],[-.098,.014,.027,.042,.038,cloth],
+          [-.096,.013,.027,.038,.034,navy],[-.092,.011,.027,.038,.033,navy],
+          [-.09,.01,.027,.037,.032,cloth],[-.078,.006,.028,.036,.032,cloth],
+          [-.076,.006,.028,.036,.032,navy],[-.073,.005,.028,.035,.031,navy],
           [-.07,.004,.028,.033,.029,cloth],[-.069,.004,.028,.024,.019,navy]
         ]){
-          const ring=[];
-          for(let i=0;i<16;i++){
-            const a=TAU*i/16;
-            ring.push(vertex(cx+w*sin(a),y+d*cos(a),z,0,c));
+          const ring=[],band=z>=-.096;
+          for(let i=0;i<32;i++){
+            const a=TAU*i/32,fold=sin(6*a+z*113);
+            const scale=band?1+.012*(i%2):1+.044*fold;
+            const shade=band?(c===navy?.43:.08+.174*(i%2)):.105*(1-fold)+.08*(z>-.116);
+            ring.push(vertex(cx+w*sin(a)*scale,y+d*cos(a)*scale,z,shade,c));
           }
           if(last)bridge(last,ring);
           else end(ring,false);
@@ -5277,9 +5296,13 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
           const x=lerp(mid+w*sin(a*1.47),along,digit);
           const arch=lerp(sqrt(max(.001,1-((x-mid)/w)**2)),.76+.24*sin(u*PI),digit);
           const soft=.5*(hi+lo)+.5*(top?1:-1)*(hi-lo)*arch;
-          const y=soft+(top?.0026*sin(u*PI)*t-.004*t*a*a:0);
+          const ridge=sin(u*PI),knuckle=first&&top?exp(-(((z+.007)/.016)**2)):0;
+          const y=soft+(top?.0026*ridge*t-.004*t*a*a:0)
+            +knuckle*(.0017*ridge-.001*abs(f-1));
           const shadow=top?.25*digit*(1-sin(u*PI))+.23*abs(a)**4+.19*smooth((-z-.074)/.096):.32+.31*t;
-          ring.push(vertex(x,y,z,shadow));
+          const crease=first&&top?(.36*digit+.116*t)*(1-ridge)+
+            .28*smooth((-z-.047)/.024)+.28*smooth((-a-.51)/.44)*(1-t):0;
+          ring.push(vertex(x,y,z,shadow+crease));
         }
         if(last)bridge(last,ring);
         else if(first)end(ring,false);
@@ -5302,7 +5325,7 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
             const a=TAU*(q+.5)/prev.length,outer=sin(a),side=-cos(a);
             const x=x0+side*width*scale;
             const r=radius+width*(.92-.18*t)+outer*width*scale*(.935+.074*joint);
-            const shadow=(.32+.26*t)*(1-outer)+.18*joint+.13*smooth((t-.87)/.13);
+            const shadow=(.32+.26*t)*(1-outer)+(first?.28:.18)*joint+.13*smooth((t-.87)/.13);
             ring.push(vertex(x,r*cos(arc),r*sin(arc),shadow));
           }
           bridge(prev,ring);prev=ring;
@@ -5328,7 +5351,7 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
         for(let j=0;j<n;j++){
           const a=j*TAU/n;
           q.fromArray(row).addScaledVector(u,row[3]*sin(a)).addScaledVector(v,row[3]*cos(a));
-          const shade=.1+.12*sin(i*1.47)**2+.52*smooth((.031-sqrt(q.y*q.y+q.z*q.z))/.015);
+          const shade=.1+.12*sin(i*1.47)**2+(first?.73:.52)*smooth((.031-sqrt(q.y*q.y+q.z*q.z))/.015);
           ring.push(vertex(q.x,q.y,q.z,shade));
         }
         if(last)bridge(last,ring);
@@ -5423,77 +5446,102 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
       for(const s of [-1,1])bar(crank,navy,[s*.097,0,0],[s*.097,s*.121,0],.016);
       for(const k of ped)cushion(k,dark,0,0,0,.141,.039,.092);
     }
-    // Use the rider's ordinary steering, front and rear wheel bones. The
-    // battery and footboard remain rigid while the handlebars follow a turn.
-    function drawElectric(blue){
-      const paint=blue?0x119be3:0xefb428,trim=blue?0xe8f6fb:0xffdb77;
-      const rubber=0x252b32,steel=0x9eaeb8;
-      for(const sign of [-1,1]){
-        const k=sign>0?front:rear,parent=sign>0?fork:frame,z=sign*.496;
-        const disc=(r,w,tone)=>bar(k,tone,[-w,0,0],[w,0,0],r,near?(r<.08?16:24):12);
-        disc(.196,.042,rubber);disc(.164,.044,trim);disc(.153,.046,paint);
-        disc(.065,.063,dark);
-        stamp(k,new T.TorusGeometry(.186,.026,near?7:5,near?32:16),0,0,0,1,1,1,rubber,0,PI/2);
+    // A rental keeps its paint, spoke pattern, basket and seat. Rebind
+    // complete indexed sections to the existing rider rig, with the moving
+    // axles 0.496 m either side of the rider. Parked data stays immutable.
+    function drawRental(bars=false){
+      const model=bars?style-1:style;
+      const shared=B.cycleModels[model],parts=shared.userData.parts;
+      const {position:p,finish:t,axle}=shared.attributes;
+      const electric=model>=3,ratio=electric?1:.317/.319,wheelbase=.496/(electric?.519:.517);
+      const indices=shared.index.array;
+      for(let j=0;j<parts.length;j++){
+        const {name:part,base,first}=parts[j],next=parts[j+1];
+        // Retract the stand and replace parked pedals with the two
+        // animated foot supports. All other parts stay on this bike.
+        if(bars?part!=='basket':part==='stand'||part==='drive'||part==='sprocket')continue;
+        const spin=part==='front'||part==='rear';
+        const k=bars?frame:spin?(part==='front'?front:rear):
+          part==='fork'||part==='controls'||part==='basket'||part==='mudguard'||part==='lamp'?fork:frame;
+        const offset=K.length-base;
+        for(let i=base;i<(next?.base??p.count);i++){
+          let x=p.getX(i),y=p.getY(i),z=p.getZ(i);
+          const n=i*4,tag=t.array[n+3];
+          let tone=t.array[n]<<16|t.array[n+1]<<8|t.array[n+2];
+          if(tag===14)tone=0xeceedb;
+          if(tag===17){
+            const slot=abs(abs(x)-.062+.147*(z-.528));
+            if(y>.85&&slot<.011&&abs(z-.522)<.041)tone=0x243340;
+          }
+          const enamel=tag===1||tag===17&&abs(x)<.019+.4*(z-.528)**2;
+          if(bars){
+            // View-space bars face -Z. Turn the same basket through pi
+            // and fit its rim below the brake cables.
+            x=-x;y=(y-(electric?.641:.728))*(electric?.72:.87)-.203;
+            z=(electric?.536:.515)-z-.18;
+          }else if(spin){
+            y=(y-axle.getY(i))*ratio;z=(z-axle.getZ(i))*ratio;
+          }else if(part==='mudguard'||part==='backFender'){
+            const sign=part==='mudguard'?1:-1;
+            z=(z-sign*(electric?.519:.517))*ratio+sign*.496;
+            if(!electric)y=.318+ratio*(y-.32);
+          }else if(electric){
+            z*=wheelbase;
+            if(part==='deck')y+=.006;
+            if(part==='seat')y-=.007;
+          }else if(part==='controls'){
+            // The city bars are straight at the hand grips. Apply the
+            // same angle to the lever and its collar, taper to the stem.
+            const u=abs(x),mix=smooth((y-.833)/.16);
+            z+=mix*(.125+.276*(u-.239));y+=mix*.059*(u-.239)-.121;
+            x*=.916;
+          }else if(part==='basket'){
+            z+=.023;y-=.057;
+          }else if(part==='seat'){
+            y-=.115;z+=.056;
+          }else if(part==='lamp'){
+            y-=.047;z+=.143;
+          }else if(part==='carrier'){
+            z*=wheelbase;
+          }else{
+            // Match the lower pedal spindle while keeping both dropouts
+            // concentric with the wheel bones and the stem below the bar.
+            const centre=1-smooth(abs(z)/.496);
+            const post=smooth((y-.42)/.43);
+            const reach=smooth((y-.819)/.18);
+            y=.318+(y-.32)*.83-.023*centre*(1-post);
+            z=z*wheelbase+.015*centre+(z<0?.039*post:.131*reach);
+          }
+          point(k,x,y,z,tone);
+          if(enamel)D[D.length-1]=254;
+        }
+        for(let i=first;i<(next?.first??indices.length);i+=3)
+          I.push(indices[i]+offset,indices[i+1]+offset,indices[i+2]+offset);
+      }
+      if(bars)return;
+      if(!electric){
         for(const s of [-1,1]){
-          bar(parent,rubber,[s*.064,.213,z],[s*.064,.406,z-.11*sign],.022);
-          if(near)orb(k,bronze,.048*s,.103,.048,.006,.018,.031,0,0,0,7,5);
+          bar(frame,dark,[.062,.295+.078*s,0],[.062,.318+.024*s,-.496],.005);
+          bar(crank,silver,[0,0,0],[.099*s,0,0],.018);
+          bar(crank,navy,[s*.097,0,0],[s*.097,s*.121,0],.014);
         }
-        if(mid)for(const s of [-1,0,1]){
-          const x=s*.044;
-          arc(parent,paint,[x,.367,z-.181],[x,.517,z],[x,.367,z+.181],.026);
-        }
+        bar(crank,navy,[.047,0,0],[.085,0,0],.083,18);
+        bar(crank,silver,[.084,0,0],[.091,0,0],.047,12);
+        for(const k of ped)cushion(k,dark,0,0,0,.141,.039,.092);
       }
-      cushion(frame,navy,0,.198,.015,.242,.128,.546);
-      cushion(frame,rubber,0,.269,.015,.33,.04,.592);
-      cushion(frame,paint,0,.475,-.316,.243,.376,.306);
-      cushion(frame,rubber,0,.693,-.302,.287,.107,.413);
-      cushion(frame,0xe44e42,0,.508,-.518,.163,.049,.058);
-      bar(frame,navy,[0,.224,.219],[0,.461,.405],.062);
-      bar(fork,paint,[0,.426,.403],[0,.953,.291],.049);
-      bar(fork,rubber,[0,.923,.302],[0,1.029,.271],.033);
-      if(near)for(const a of limbs)wrapGrip(a.grasp,a.s,.02);
-      cushion(fork,rubber,0,1.043,.271,.136,.061,.105);
-      for(const s of [-1,1]){
-        bar(frame,trim,[s*.125,.264,-.219],[s*.125,.52,-.517],.016);
-        bar(fork,rubber,[0,1.023,.272],[s*.225,1.034,.238],.016);
-        bar(fork,rubber,[s*.178,1.034,.23123],[s*.307,1.04,.21423],near?.02:.024,near?12:5);
-        if(mid){
-          bar(fork,steel,[s*.173,1.024,.246],[s*.281,1.015,.314],.006);
-          bar(frame,rubber,[s*.088,.228,-.203],[s*.088,.213,-.496],.021);
-          cushion(frame,trim,.123*s,.602,-.316,.008,.027,.211);
-          bar(frame,trim,[s*.125,.565,-.308],[s*.125,.504,-.358],.012);
-          bar(frame,trim,[s*.125,.504,-.358],[s*.125,.504,-.293],.012);
-          bar(frame,trim,[s*.125,.504,-.293],[s*.125,.446,-.335],.012);
-        }
-      }
-      loft(fork,blue?rubber:paint,[[.626,.15,.114,.523],[.775,.162,.133,.523],
-        [.775,.147,.118,.523],[.651,.136,.104,.523]],8,.43);
-      for(const s of [-1,1]){
-        bar(fork,rubber,[s*.159,.844,.392],[s*.159,.844,.654],.011);
-        bar(fork,rubber,[-.159,.844,.523+s*.131],[.159,.844,.523+s*.131],.011);
-        for(const j of [-1,0,1])bar(fork,rubber,[s*.158,.772,.523+j*.128],[s*.158,.844,.523+j*.128],.009);
-      }
-      cushion(fork,paint,0,.728,.653,.222,.063,.01);
-      cushion(fork,trim,0,.728,.661,.095,.016,.007);
-      orb(fork,cream,0,.606,.635,.074,.038,.036);
-      if(near){
-        cushion(fork,0x6ee4cd,0,1.076,.259,.069,.01,.035);
-        cushion(frame,0x2a968e,0,.454,-.555,.133,.076,.013);
-        bar(frame,rubber,[-.097,.61,-.565],[.097,.61,-.565],.016);
-        for(const s of [-1,1])bar(frame,rubber,[s*.09,.575,-.458],[s*.09,.61,-.565],.016);
-      }
+      if(near)for(const a of limbs)wrapGrip(a.grasp,a.s,.021);
     }
     // First-person version of the shared bicycle. Coordinates are local to the
     // centre clamp, looking down -Z. Both brakes have a continuous cable.
     function drawHandlebar(){
-      const rubber=0x222b32,grip=0x273845,paint=style===1?0x119be3:style===2?0xefb428:0xebb434,alloy=0x839099;
+      const rubber=0x222b32,grip=0x273845,paint=0xebb434,alloy=0x839099;
       const rod=(a,b,r,c=rubber,s=10)=>bar(frame,c,a,b,r,s);
       const bend=(a,b,d,r,c=rubber)=>arc(frame,c,a,b,d,r,10,9);
       rod([0,-.26,-.055],[0,-.059,.004],.033,paint,16);
       rod([0,-.109,-.012],[0,-.016,.003],.025,rubber,16);
       rod([0,-.067,0],[0,.005,0],.034,rubber,16);
       rod([0,-.055,0],[0,-.042,0],.035,paint,16);
-      if(style){
+      if(style>=4){
         cushion(frame,paint,0,.014,0,.133,.048,.101);
         cushion(frame,grip,0,.038,.003,.119,.015,.084);
         cushion(frame,0x111f2b,0,.046,.004,.101,.006,.065);
@@ -5507,29 +5555,27 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
         for(let j=-1;j<=1;j++)for(let i=-2;i<=2;i++)if((i*j+j+3)%3)
           cushion(frame,rubber,i*.007,.036,.005+j*.007,.005,.003,.005);
       }
-      const basket=0x222c35;
-      cushion(frame,basket,0,-.203,-.179,.301,.017,.205);
-      if(style){
-        for(const s of [-1,1]){
-          cushion(frame,basket,.154*s,-.144,-.179,.015,.11,.223);
-          cushion(frame,basket,0,-.144,-.179+.108*s,.31,.11,.014);
+      if(style)drawRental(true);
+      else{
+        const basket=0x222c35;
+        cushion(frame,basket,0,-.203,-.179,.301,.017,.205);
+        for(let i=-4;i<=4;i++)rod([i*.03,-.194,-.269],[i*.03,-.194,-.083],.0021,alloy,5);
+        for(let j=0;j<3;j++){
+          const y=-.187+j*.069,x=.149+j*.007;
+          for(const s of [-1,1]){
+            const z=-.18+s*(.102+.005*j);
+            rod([-x,y,z],[x,y,z],j===2?.0055:.003,basket,8);
+            rod([s*x,y,-.282-.005*j],[s*x,y,-.078+.005*j],j===2?.0055:.003,basket,8);
+          }
         }
-        cushion(frame,paint,0,-.094,-.288,.322,.016,.016);
-      }
-      for(let i=-4;i<=4;i++)rod([i*.03,-.194,-.269],[i*.03,-.194,-.083],.0021,alloy,5);
-      for(let j=0;j<3;j++){
-        const y=-.187+j*.069,x=.149+j*.007;
         for(const s of [-1,1]){
-          const z=-.18+s*(.102+.005*j);
-          rod([-x,y,z],[x,y,z],j===2?.0055:.003,basket,8);
-          rod([s*x,y,-.282-.005*j],[s*x,y,-.078+.005*j],j===2?.0055:.003,basket,8);
+          for(let j=-3;j<=3;j++){
+            rod([j*.049,-.199,-.18+.102*s],[j*.054,-.049,-.18+.112*s],.0036,basket,6);
+            rod([s*.149,-.199,-.18+j*.034],[s*.163,-.049,-.18+j*.037],.003,basket,6);
+          }
         }
       }
       for(const s of [-1,1]){
-        for(let j=-3;j<=3;j++){
-          rod([j*.049,-.199,-.18+.102*s],[j*.054,-.049,-.18+.112*s],.0036,basket,6);
-          rod([s*.149,-.199,-.18+j*.034],[s*.163,-.049,-.18+j*.037],.003,basket,6);
-        }
         bend([.012*s,.001,0],[.118*s,.011,-.025],[.247*s,.018,.017],.013,grip);
         const tip=[s*.332,.021,.039];
         rod([.193*s,.016,.002],tip,.019,rubber,13);
@@ -5809,7 +5855,7 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
     else if(name==='catband')drawCatBand();
     else if(name==='headset')drawHeadset();
     else if(name==='bike')drawBike();
-    else if(name==='blueBike'||name==='yellowBike')drawElectric(name==='blueBike');
+    else if(name==='rental')drawRental();
     else if(name==='handlebar')drawHandlebar();
     else if(name==='heart')drawHeart();
     else if(name==='photo')drawCamera();
@@ -6063,6 +6109,24 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
     if(!reduced)packLocal(g,'normal');
     return {g,tones:new Uint8Array(D),bare:crownSpan?g.index.count:bare};
   }
+  // Only the local rider can borrow a parked bike. Share one colour
+  // buffer per profile across loans, including changes of skin tone.
+  function rentalGeometry(loan,lod,tone){
+    const key='rental-'+loan.model+'-'+lod;
+    if(!templates.has(key))templates.set(key,buildTemplate('rental',loan.model,lod));
+    const fit=templates.get(key);
+    if(fit.paint!==loan.tint||fit.skin!==tone){
+      const attr=fit.g.attributes.color,paint=rgb(loan.tint);
+      for(let i=0;i<fit.tones.length;i++){
+        const tag=fit.tones[i];
+        if(tag<8)continue;
+        const c=tag===254?paint:gripInk(tone,tag);
+        attr.setXYZ(i,c.r,c.g,c.b);
+      }
+      attr.needsUpdate=true;fit.paint=loan.tint;fit.skin=tone;
+    }
+    return fit.g
+  }
   function getGeometry(name,choice,lod,tone=0){
     const model=name==='streetBike'?'bike':name;
     const style=model==='catband'||model==='headset'?choice>>3:0;
@@ -6308,15 +6372,16 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
   function show(s,name,active){
     let mesh=s.meshes[name];
     if(!active){if(mesh)mesh.visible=false;return}
+    const loan=name==='bike'?s.loan:null;
     const asset=name==='extra'?extras[s.extra]:name==='frames'?frames[s.frames]:
-      name==='bike'&&s.electric?(s.electric===1?'blueBike':'yellowBike'):
+      loan?'rental':
       name==='bike'&&s.pack&&s.lod===2?'streetBike':name;
     const skin=name==='bike'&&!s.lod?s.design.skin:0,key=s.style+32*s.lod+128*skin;
     let geometry;
     if(name==='body')geometry=paintedBody(s.own,s.style&7);
     else{
-      if(mesh&&mesh.userData.asset===asset&&mesh.userData.key===key){mesh.visible=true;return}
-      geometry=getGeometry(asset,s.style,s.lod,skin);
+      if(mesh&&mesh.userData.asset===asset&&mesh.userData.key===key&&mesh.userData.loan===loan){mesh.visible=true;return}
+      geometry=loan?rentalGeometry(loan,s.lod,skin):getGeometry(asset,s.style,s.lod,skin);
     }
     if(!mesh){
       mesh=new T.SkinnedMesh(geometry,material);
@@ -6328,7 +6393,7 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
       mesh.boundingSphere=new T.Sphere(V(0,.93,0),1.47);
       s.meshes[name]=mesh;s.obj.add(mesh);
     }
-    if(name!=='body'){mesh.userData.asset=asset;mesh.userData.key=key}
+    if(name!=='body'){mesh.userData.asset=asset;mesh.userData.key=key;mesh.userData.loan=loan}
     if(mesh.geometry!==geometry)mesh.geometry=geometry;
     mesh.visible=true;
   }
@@ -6916,8 +6981,8 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
   }
   // Lending is local. A remote student's ordinary bicycle must not change
   // colour or pose when someone on this device borrows an electric one.
-  function electricLoan(){
-    return typeof activeCycle!=='undefined'&&activeCycle?.electric?(activeCycle.blue?1:2):0
+  function currentLoan(){
+    return typeof activeCycle!=='undefined'&&B.cycleModels?.[activeCycle?.model]?activeCycle:null
   }
   function animate(s,p,t,dt,fresh,immediate){
     const r=s.rig,A=actions.has(p.action)?p.action:'idle';
@@ -6926,7 +6991,8 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
     s.fresh=p.costume==='fresh'&&(A==='idle'||A==='crouch');
     s.studying=A==='sit'&&p.studying===true;
     const cycle=A==='bike',crouch=A==='crouch',sit=A==='sit',jump=A==='jump';
-    s.electric=cycle&&!preview&&!staff&&(p.id==='self'||p.id==='me')?electricLoan():0;
+    s.loan=cycle&&!preview&&!staff&&(p.id==='self'||p.id==='me')?currentLoan():null;
+    s.electric=!!s.loan?.electric;
     const radius=s.electric?.212:.317;
     const cheery=A==='cheer',wave=A==='wave',heart=A==='heart',shutter=A==='photo';
     // Choose the largest block needed before posing either side. A
@@ -7167,14 +7233,19 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
     }
     // Occasionally look up from the path. In a portrait keep the gaze
     // on the lens and preserve intentional expressions through exposure.
-    const glance=portrait?0:poise*smooth((sin(time*.841)-.43)/.57);
+    const listening=staff&&p.listening;
+    const glance=portrait||listening?0:poise*smooth((sin(time*.841)-.43)/.57);
     // Follow the hand tracing the right page. A taller reader looks
     // down more steeply because all seats use the same desk height.
     const bow=s.studying?.437+.886*(s.torsoHeight-1)-.019*sin(time*.73):-lean*.824;
     const look=s.studying?-.079-.071*sin(time*1.56):cycle||shutter||s.fresh?0:
       (portrait?.023:.056)*sin(time*1.13)*(g?1-g.amount:1)+.238*glance*(s.flair<0?-1:1);
     const tiltFace=rest*(mood===2?.103:mood===3?-.082:mood===4?.067:mood===7?-.063:.036*s.flair)-.031*settleSide;
-    r[head].rotation.set(bow+(shutter?.076:heart?.052:-.016)+.014*sin(time*2.1)
+    // On a raised selfie tripod the face follows the real eye, after the
+    // ceiling limit. Keep a comfortable neck angle even at full lift.
+    const eye=(portrait&&p.faceLens||listening)&&camera?.position;
+    const lensPitch=eye?clamp(atan2(eye.y-p.y-1.53*stature,Math.hypot(eye.x-p.x,eye.z-p.z))*.81,-.224,.381):0;
+    r[head].rotation.set(bow-lensPitch+(shutter?.076:heart?.052:-.016)+.014*sin(time*2.1)
       +rest*(mood===3?.1:mood===6?-.058:0)-.052*glance,
       -chestYaw+(s.studying||s.fresh||portrait?0:s.turn*.078)+look,
       angle+tiltFace-bodyRoll*.66-(cycle||s.flying?s.tilt*.39:0),'YXZ');
@@ -7199,7 +7270,11 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
     if(staff&&s.lod)r[mouth].position.set(0,-.105,.204);
     else if(officer&&portraitFace===3)r[mouth].position.set(0,lipLine-.007,.2044);
     else r[mouth].position.set(0,lipLine,s.lod?.219:.202);
-    r[mouth].scale.set(cheery||wave||heart?1.055:1,cheery||wave?1.094:1,1);
+    if(officer){
+      const voice=p.speech||0;
+      r[mouth].scale.set(1+.081*voice,.61+1.68*voice,1);
+      if(listening&&!still)r[head].rotation.x+=.021*voice;
+    }else r[mouth].scale.set(cheery||wave||heart?1.055:1,cheery||wave?1.094:1,1);
     const blinkT=(time+9.6)%9.6;
     const closed=mood===1||mood===3||cheery;
     const smile=heart&&cos(age*3)>.47||wave&&age>.31&&age<.69;
@@ -7460,7 +7535,10 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
         s.seed=(h%967)*.0271;
       }
       if(s.stamp===serial)continue;
-      if(staff){s.duty=p.duty;s.weight=p.weight}
+      if(staff){
+        s.duty=p.duty;s.weight=p.weight;
+        s.openPalm=p.openPalm;s.waveTime=p.waveTime;
+      }
       else if(!preview&&B.traffic)B.traffic.players.push(p);
       s.stamp=serial;s.style=clamp(p.color|0,0,31);
       const raw=staff?0:clamp(p.look|0,0,0x7fffff),extra=staff?0:clamp(p.extra|0,0,3);
@@ -7511,13 +7589,17 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
   const grip=new T.Mesh(grips[0].g,material);
   // The first-person arms use the same dyes and skin as the portrait.
   // Update one colour buffer when the outfit changes, keeping one mesh.
-  let worn=-1;
+  let worn=-1,lastPaint;
   function dressHands(person){
     const look=person?.look|0,tone=look>>>7&7,dye=person?.color&7;
     const coat=person?.extra===1&&(look>>>18&3)?1:look>>>13&7;
-    const model=electricLoan(),id=model*512+coat*64+tone*8+dye;
-    if(id===worn)return;
-    worn=id;
+    const loan=currentLoan();
+    // Zero is the standard bicycle. Borrowed bars use the same five
+    // styles as the parked and skinned frames, offset by one.
+    const model=loan?loan.model+1:0,id=model*512+coat*64+tone*8+dye;
+    const paint=loan?.tint??0xebb434;
+    if(id===worn&&paint===lastPaint)return;
+    worn=id;lastPaint=paint;
     const gripFit=grips[model]??=buildTemplate('handlebar',model,0);
     grip.geometry=gripFit.g;
     const short=coat===1||coat===5||coat===7;
@@ -7529,7 +7611,7 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
     for(let i=0;i<gripFit.tones.length;i++){
       const tag=gripFit.tones[i];
       if(!tag)continue;
-      const c=tag>=8?gripInk(tone,tag):tag===7?edge:sleeve;
+      const c=tag===254?rgb(paint):tag>=8?gripInk(tone,tag):tag===7?edge:sleeve;
       attr.setXYZ(i,c.r,c.g,c.b);
     }
     attr.needsUpdate=true;

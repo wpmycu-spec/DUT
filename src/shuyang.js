@@ -410,26 +410,9 @@ function* assembleShuyang(B){
     if(!vacant(x,d,.273))return;
     const a=streetFrame(x,d);
     a.block(0,0,.368,.368);
-    // The blue foot extends past the inspection cover on the white shaft.
-    // The lamp arm and the bottom rail of the banners face different ways.
-    westSpan(x,()=>{
-      a.cyl(0,.045,0,.226,.258,.114,'#aba99f',10);
-      a.cyl(0,.131,0,.178,.192,.067,'#25558a',10,'metal');
-      a.cyl(0,.883,0,.115,.158,1.491,'#195b9a',10,'metal');
-      a.cyl(0,4.528,0,.067,.112,5.86,'#e7e8e2',10,'metal');
-    });
-    for(const y of [.196,1.601])a.cyl(0,y,0,y<1?.168:.132,y<1?.165:.132,.064,'#1f538d',9,'metal');
-    metal(a,0,.79,.137,.113,.394,.021,'#204f7f');
-    for(const y of [.635,.944])metal(a,0,y,.155,.018,.018,.016,'#adb6b9');
-    const p=[[0,7.392,0],[0,7.852,.134],[0,8.229,.458],[0,8.477,.945],[0,8.576,1.484],[0,8.578,2.523]];
-    westSpan(x,()=>{
-      for(let k=1;k<p.length;k++)a.rod(p[k-1],p[k],.061,'#e2e4df',8);
-      a.rod([0,7.198,.066],[0,8.539,1.592],.023,'#c9d1d0',6);
-      a.oval(0,8.563,2.63,.27,.117,.686,'#256392','metal',9);
-      a.oval(0,8.473,2.741,.226,.048,.517,'#fff3d3','lit',9);
-    });
+    // Keep the crossing mast and its banner in the structural band.
+    westSpan(x,()=>a.streetLight('west'));
     if(x<42)snow?.hood(a,0,8.563,2.63,.272,.117,.69,.084);
-    a.light(0,8.341,2.733,2.61,'#ffda95');
     if(!flags)return;
     const flag=a.frame(0,0,HALF);
     for(const y of [3.22,4.941]){
@@ -726,70 +709,10 @@ function* assembleShuyang(B){
     stamp(-69.22,-62.829,12.22,16.711,paving);
   }
   newsstand();
-  // Two shared meshes. The ring has a vertex at tyre contact, and the
-  // narrow tubes meet at the hubs and joints without hidden end caps.
-  const wheels=typeof shapeBank!=='undefined',wheel='dut-shuyang-tyre',strut='dut-shuyang-tube';
-  if(wheels){
-    shapeBank.set(wheel,new T.TorusGeometry(.322,.024,4,16).rotateY(HALF));
-    shapeBank.set(strut,new T.CylinderGeometry(1,1,1,5,1,true));
-  }
-  function bicycle(q,color,city,stand=false) {
-    parkCycle(q);
-    try{buildCycle(q,color,city,stand)}finally{cycleRecord=null}
-  }
-  function buildCycle(q,color,city,stand) {
-    const tyre='#2c3238',rim='#a6a9a4';
-    function tube(a,b,r=.022,c=color){
-      if(!wheels)return q.rod(a,b,r,c,6);
-      const p=q.wp(a),t=q.wp(b),v=V3(t[0]-p[0],t[1]-p[1],t[2]-p[2]);
-      const len=v.length(),rot=tmpQ.setFromUnitVectors(Yaxis,v.multiplyScalar(1/len));
-      instance(strut,(p[0]+t[0])/2,(p[1]+t[1])/2,(p[2]+t[2])/2,r,len,r,c,0,'metal',2,rot);
-    }
-    for(const s of both) {
-      const z=s*.559;
-      const point=k=>[0,.346+.322*Math.sin(k*TAU/16),z+.322*Math.cos(k*TAU/16)];
-      if(wheels){
-        const [x,y,v]=q.wp([0,.346,z]);
-        instance(wheel,x,y,v,1,1,1,tyre,q.a,'flat',2);
-      }else for(let j=0;j<16;j++)tube(point(j),point(j+1),.024,tyre);
-      for(let j=0;j<8;j+=2)tube(point(j),point(j+8),.005,rim);
-      tube([-.064,.346,z],[.064,.346,z],.031,rim);
-    }
-    const saddle=[0,.733,-.173],front=[0,.727,.339],crown=[0,.684,.362],hub=[0,.324,-.033];
-    tube(saddle,hub);tube(hub,crown);tube(crown,front);
-    tube(saddle,city?[0,.498,.158]:front);
-    tube(saddle,[0,.85,-.186],.019,zinc);
-    const [sx,sy,sz]=q.wp([0,.859,-.189]);
-    instance('o6',sx,sy,sz,.093,.043,.166,tyre,q.a,'flat',2);
-    tube(front,[0,.974,.29],.019,steelColor);
-    tube([-.224,.974,.29],[.224,.974,.29],.019,zinc);
-    tube([-.044,.684,.362],[.044,.684,.362],.025);
-    for(const s of both){
-      // Twin fork blades and stays pass either side of the rim.
-      tube([s*.044,.684,.362],[s*.055,.346,.559],.016);
-      tube([s*.055,.346,-.559],[s*.044,.324,-.033],.014);
-      tube([s*.055,.346,-.559],[s*.024,.733,-.173],.014);
-      tube([s*.217,.974,.292],[s*.232,.965,.169],.026,tyre);
-      tube([s*.051,.322,-.033],[s*.103,.322+s*.114,.01],.013,zinc);
-      metal(q,.127*s,.319+s*.114,.01,.093,.027,.049,black);
-      tube([.052,.324+.071*s,-.033],[.052,.346+.029*s,-.559],.006,graphite);
-    }
-    tube([-.054,.324,-.033],[.061,.324,-.033],.032,graphite);
-    const [gx,gy,gz]=q.wp([.048,.324,-.033]);
-    instance('o6',gx,gy,gz,.017,.084,.084,graphite,q.a,'metal',2);
-    if(stand)tube([-.039,.317,-.033],[-.176,q.g(-.176,-.216),-.216],.012,graphite);
-    if(city) {
-      tube([0,.697,.353],[0,.727,.579],.018,graphite);
-      metal(q,0,.727,.593,.288,.043,.277,dark);
-      for(const t of both) {
-        for(let j=0;j<2;j++)metal(q,0,.792+j*.093,.595+t*.135,.305,.026,.021,dark);
-        for(const k of both)metal(q,k*.142,.824,.595+t*.131,.021,.19,.021,dark);
-        metal(q,t*.135,.889,.595,.023,.026,.28,dark);
-      }
-    }else{
-      metal(q,0,.71,-.53,.166,.021,.425,steelColor);
-      tube([.047,.35,-.55],[.047,.717,-.704],.012,zinc);
-    }
+  // These bays predate the rest of the fleet. Register them immediately,
+  // then share the same indexed cycles as the other shelters at upload.
+  function bicycle(q,color,city,stand=false){
+    queueCycle(B,q,city?(stand?'step':'city'):'rack',color);
   }
   const steelColor='#aeb7b1';
   function cycleShelter(x,d,count,roof=true) {
@@ -958,44 +881,8 @@ function* assembleShuyang(B){
   // Use the continuous lawn east of Yucai. Break the beds at crossings,
   // noticeboards and paths rather than painting a uniform 180 m ribbon.
   const rng=randomSeed(518043),buds=['#827dc5','#998cce','#8195d7','#ae9dd4','#6c82bc'];
-  // A lobed head and its small leaf clusters share one instanced shape.
-  // Register all four courtClump distances up front. Keep a broad lower
-  // ring down to the mulch, even on light mode. Only the furthest level
-  // collapses to a single belt.
-  if(typeof shapeBank!=='undefined'){
-    for(let level=0;level<4;level++){
-      const n=[6,5,3,4][level],geo=new T.BufferGeometry();
-      const positions=[],uv=[],indices=[];
-      function vertex(a,r,y){
-        const x=r*Math.sin(a),z=r*Math.cos(a);
-        uv.push(.5+x*.5,.5+z*.5);
-        positions.push(x,y,z);
-        return positions.length/3-1;
-      }
-      const foot=vertex(0,0,-.994),tip=vertex(0,0,.932);
-      // A wider rim on the last four-sided belt keeps the outer shoots
-      // attached when both their silhouettes lose the middle ring.
-      const rings=level===3?[[1.11,.022]]:level===2?[[.91,-.607],[.902,.466]]:
-        level?[[.817,-.543],[.929,.493]]:[[.743,-.691],[1,.032],[.798,.645]];
-      let prev;
-      for(const [i,[r,y]] of rings.entries()){
-        const rim=Array.from({length:n},(_,j)=>vertex(TAU*(j+.439*i)/n,
-          r+.055*Math.sin(4.24*j+i),y+.065*Math.cos(4.68*j+2*i)));
-        for(let j=0;j<n;j++){
-          const k=(j+1)%n;
-          if(prev)indices.push(prev[j],prev[k],rim[j],rim[j],prev[k],rim[k]);
-          else indices.push(foot,rim[k],rim[j]);
-          if(i===rings.length-1)indices.push(tip,rim[j],rim[k]);
-        }
-        prev=rim;
-      }
-      geo.setAttribute('position',new T.Float32BufferAttribute(positions,3));
-      geo.setAttribute('uv',new T.Float32BufferAttribute(uv,2));
-      geo.setIndex(indices);geo.computeVertexNormals();
-      // courtPlantDetail shares only the attributes of each level.
-      shapeBank.set('dut-plant-mophead'+(level?'-'+level:''),geo.toNonIndexed());
-    }
-  }
+  // Heads and leaves keep the same indexed courtPlantTemplate support.
+  // The close-up flower centres are measured on that surface.
   function hydrangea(x,d,west=false){
     const [u,v]=pt(x,d);
     if(!vacant(x,d,.607)||!clearOfTrees(u,v,.815)||isRoad(u,v,.65))return;

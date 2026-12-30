@@ -6,6 +6,7 @@ const {readFileSync}=require('node:fs'),{join}=require('node:path');
 const root=join(__dirname,'..'),T=require(join(root,'assets/three.min.js'));
 const src=['core','maincourt','shrubs'].map(f=>readFileSync(join(root,'src',f+'.js'),'utf8')).join('\n');
 const build=Function('THREE','WORLD',src+`
+ const shapeBank=new Map();
  const uniforms={},sharedGL='',tinyDevice=false,visualOptions={meadows:true,conserve:false};
  let quality=0,indoor='';
  function makeShader(vertexShader,fragmentShader,opts){return new T.ShaderMaterial({vertexShader,fragmentShader,...opts})}
@@ -15,18 +16,23 @@ const build=Function('THREE','WORLD',src+`
   hedgeTips.hide();hedgeTips.update({x,y:terrain(x,0)+height,z:0});
   return scene.children.find(o=>o.isMesh)
  }
- return {template:i=>courtPlantTemplate('shrub',i),mask:fillHedgeMask,record:hedgeTips.record,visit}
+ function family(type){
+  const shape=courtPlantTemplate(type);
+  shape.computeBoundingSphere();
+  shape.setAttribute('finish',new T.InstancedBufferAttribute(new Uint8Array(4),4,true));
+  return courtPlantDetail('dut-plant-'+type,shape)
+ }
+ return {family,mask:fillHedgeMask,record:hedgeTips.record,visit}
 `);
 const world=require(join(root,'assets/world.json'));
-const {template,mask,record,visit}=build(T,world);
+const {family,mask,record,visit}=build(T,world);
 
 // Coarse meshes borrow the near mesh's culling sphere. Check all levels
 // and the surface orientation before the fragment shader flips back faces.
-const g=template(0);
-g.computeBoundingSphere();
+const shrubs=family('shrub'),g=shrubs[0];
 for(let i=0;i<4;i++){
- const {position:p,normal:n}=template(i).attributes;
- assert(p.count/3<=[44,30,18,10][i]);
+ const {position:p,normal:n}=shrubs[i].attributes,order=shrubs[i].index.array;
+ assert(p.count<=[24,17,11,7][i]);
  // The two close levels should read as clipped rounds from any street
  // direction, without isolated tips projecting out from the solid core.
  if(i<2)for(let j=0;j<360;j++){
@@ -36,16 +42,99 @@ for(let i=0;i<4;i++){
   assert(reach>.9&&reach<1.1,'angular silhouette at '+j+' degrees')
  }
  const seen=new Map();
- for(let j=0;j<p.count;j+=3){
-  const [a,b,c]=[0,1,2].map(k=>new T.Vector3().fromBufferAttribute(p,j+k));
+ for(let j=0;j<order.length;j+=3){
+  const [a,b,c]=[0,1,2].map(k=>new T.Vector3().fromBufferAttribute(p,order[j+k]));
   assert(b.sub(a).cross(c.sub(a)).dot(a)>0,'inward or degenerate shrub face');
   for(let k=j;k<j+3;k++){
-   const v=new T.Vector3().fromBufferAttribute(p,k),normal=new T.Vector3().fromBufferAttribute(n,k);
+   const v=new T.Vector3().fromBufferAttribute(p,order[k]),normal=new T.Vector3().fromBufferAttribute(n,order[k]);
    assert(g.boundingSphere.distanceToPoint(v)<1e-5,'coarse crown outside the near bound');
    assert(Math.abs(normal.length()-1)<1e-5);
    const key=v.toArray().join();
    if(seen.has(key))assert(normal.dot(seen.get(key))>.95,'hard seam across the clipped crown');
    seen.set(key,normal)
+  }
+ }
+}
+// Verify the shared positions and normals actually addressed by every
+// distance level, including the smaller silhouettes retained for mirrors.
+const budgets={shrub:[44,30,18,10],mophead:[110,48,18,10],bloom:[150,48,18,8],
+ spike:[432,208,32,20],cypress:[1360,270,42,20],spire:[388,84,24,20],fan:[130,48,20,8]};
+for(const type of ['fir','twig','spray','boxwood','juniper',...Object.keys(budgets)]){
+ const sets=family(type),bound=sets[0].boundingSphere;
+ for(const [level,shape] of sets.entries()){
+  const name=type+'/'+level,order=shape.index.array;
+  const {position:p,normal:n,uv}=shape.attributes;
+  assert.equal(p.count,n.count,name);assert.equal(p.count,uv.count,name);
+  if(budgets[type])assert(order.length/3<=budgets[type][level],name);
+  const cap=shape.userData.crown;
+  if(['cypress','spire','fan'].includes(type)){
+   assert(cap>0&&cap%3===0,name+' solid depth prefix');
+   assert.equal(cap<order.length,level<2,name+' needle detail');
+  }
+  if(cap&&cap<order.length){
+   // Each two-sided spray is a strip of two or four triangles. Its
+   // centre vein must start inside the actual opaque depth surface.
+   const tree=new T.Mesh(shape,new T.MeshBasicMaterial({side:T.DoubleSide}));
+   const point=i=>new T.Vector3().fromBufferAttribute(p,i);
+   shape.setDrawRange(0,cap);
+   for(let j=cap;j<order.length;){
+    const a=order[j],span=order[j+6]===a+2?4:2;
+    const vein=point(a).lerp(point(a+span),.5);
+    const ray=new T.Raycaster(new T.Vector3(),vein.clone().normalize());
+    const hit=ray.intersectObject(tree,false)[0];
+    assert(hit&&hit.distance>=vein.length()-1e-5,name+' detached spray');
+    j+=3*span
+   }
+   shape.setDrawRange(0,Infinity)
+  }
+  const solid=cap??(type==='shrub'||type==='mophead'?order.length:0);
+  const seams=new Map();
+  for(let j=0;j<p.count;j++){
+   const v=new T.Vector3().fromBufferAttribute(p,j);
+   assert(bound.distanceToPoint(v)<1e-5,name+' outside distance bound');
+   assert(Math.abs(new T.Vector3().fromBufferAttribute(n,j).length()-1)<1e-5,name+' bad normal');
+  }
+  for(let j=0;j<order.length;j+=3){
+   const [a,b,c]=[0,1,2].map(k=>new T.Vector3().fromBufferAttribute(p,order[j+k]));
+   const face=b.sub(a).cross(c.sub(a));
+   assert(face.lengthSq()>1e-14,name+' degenerate face');
+   if(cap){
+    for(let k=j;k<j+3;k++)assert.equal(uv.getX(order[k])<-.5,j>=cap,name+' misplaced needles');
+   }
+   if(j>=solid)continue;
+   assert(face.dot(a)>0,name+' inverted face');
+   for(let k=0;k<3;k++){
+    const x=order[j+k],y=order[j+(k+1)%3];
+    const key=Math.min(x,y)+' '+Math.max(x,y),pair=seams.get(key)||[0,0];
+    pair[x<y?0:1]++;seams.set(key,pair)
+   }
+  }
+  for(const [a,b] of seams.values())assert(a===1&&b===1,name+' opening under crown or duplicate face');
+ }
+}
+// The four-lobed cup folds around a root measured in unscaled head space.
+// Verify every actual centre against a two-sided raycast, including the
+// mirrored member of each pair, without relying on the shader's colour.
+{
+ const sample=build(T,world),head=sample.family('mophead')[0];
+ head.attributes.finish.setXYZW(0,.56,.42,.77,35/255);
+ const clump=new T.InstancedMesh(head,new T.MeshBasicMaterial(),1);
+ clump.setMatrixAt(0,new T.Matrix4().makeScale(.17,.154,.17).setPosition(0,.53,0));
+ sample.record(clump,true);
+ const tips=sample.visit(0,2).geometry;
+ const {position,blade,coat}=tips.attributes;
+ assert.equal(coat.getW(0),2);
+ const hull=new T.Mesh(head,new T.MeshBasicMaterial({side:T.DoubleSide}));
+ assert.equal(blade.count,44*5);
+ for(let i=0;i<blade.count;i+=5){
+  const d=new T.Vector3().fromBufferAttribute(position,i).normalize();
+  const s=Math.sign(blade.getW(i));
+  d.addScaledVector(new T.Vector3(-d.z,0,d.x).normalize(),s*.168).normalize();
+  const hit=new T.Raycaster(new T.Vector3(),d).intersectObject(hull,false)[0];
+  assert(hit);
+  for(let v=0;v<5;v++){
+   const code=s*blade.getW(i+v);
+   assert(Math.abs(2*(code-1-v)-hit.distance)<1e-5,'detached hydrangea floret')
   }
  }
 }
@@ -96,4 +185,4 @@ for(const tier of [1,2]){
 }
 assert(visit(0,2,false,7.4).material.uniforms.uHedgeReach.value<.12);
 assert(!visit(0,2,false,7.6).visible&&!visit(0,0).visible&&!visit(0,2,true).visible);
-console.log('PASS four shrub silhouettes, culling bounds, shared grain, density transitions and mobile budget');
+console.log('PASS four shrub silhouettes, closed crowns, needle and petal detail, culling bounds, shared grain, density transitions and mobile budget');

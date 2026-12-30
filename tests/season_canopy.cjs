@@ -17,6 +17,30 @@ const build=Function('THREE','WORLD','trees',src('core')+'\n'+src('groves')+`
  treeList.push(...trees);
  return createGroves().then(()=>savedMeshes)
 `);
+// Use the actual winter prefix. The two shoots on each open fork must
+// emerge from the same point and occupy different planes.
+function checkForks(row,tree){
+ const g=row.mesh.geometry,{position,uv,shade}=g.attributes;
+ const point=i=>{
+  const a=uv.getX(i),b=uv.getY(i),sub=n=>(((n+4)&7)-4)/7;
+  return new T.Vector3(position.getX(i)+sub(a>>3),position.getY(i)+sub(b>>2),
+   position.getZ(i)+sub((a>>6)|((b>>3)&4))).multiply(row.mesh.scale).add(row.mesh.position)
+ };
+ let last,pairs=0;
+ for(let i=0;i<row.bareCount/6;i++){
+  if(shade.array[16*i+3]>=254||(uv.getX(4*i)&6)===4&&(uv.getY(4*i)&2)===0)continue;
+  const a=point(4*i),b=point(4*i+1),c=point(4*i+2),d=point(4*i+3);
+  const base=a.clone().lerp(b,.5),tip=c.clone().lerp(d,.5);
+  const normal=b.sub(a).add(c.sub(d)).cross(tip.sub(base)).normalize();
+  if(last&&base.distanceTo(last.base)<.0006){
+   assert(Math.abs(normal.dot(last.normal))<.53,'Edge-on pair of sprays');
+   last=null;pairs++
+  }else last={base,normal}
+ }
+ assert.equal(pairs,5,tree.type+' outer forks');
+ assert.equal(row.fullCount,6*(tree.type==='poplar'?38:26),'Extra canopy cards');
+ return pairs
+}
 async function check(){
  // One tree per cell makes every spray in either LOD independently
  // identifiable. Reversing generation order must keep each tree's colour.
@@ -28,10 +52,15 @@ async function check(){
  const id=r=>[r.cellX,r.cellZ,r.lod].join(),reference=new Map(reverse.map(r=>[id(r),r]));
  assert.equal(rows.length,2*trees.length);
  const near=new Map(),far=new Map(),bands=new Set();
+ const stems=new Map(trees.map(t=>[[Math.floor(t.x/96)*96+48,Math.floor(t.z/96)*96+48].join(),t]));
+ let pairs=0;
  for(const row of rows){
   const shade=row.mesh.geometry.attributes.shade.array;
   assert.deepEqual(shade,reference.get(id(row)).mesh.geometry.attributes.shade.array);
   const key=[row.cellX,row.cellZ].join();
+  const tree=stems.get(key);
+  if(row.lod===5&&(['decid','poplar','cherry','magnolia'].includes(tree.type)||
+     tree.type==='ginkgo'&&tree.h<7.2))pairs+=checkForks(row,tree);
   let phase;
   for(let j=0;j<shade.length;j+=4){
    const code=shade[j+3];
@@ -47,6 +76,8 @@ async function check(){
  assert.equal(near.size,trees.filter(t=>t.type!=='pine').length);
  assert.deepEqual(near,far,'tree changed colour at the LOD switch');
  assert.equal(bands.size,8);
+ assert(pairs>=320);
+ console.log(pairs,'paired outer forks on occupied winter branches.');
  console.log('Stable near and distant foliage:',trees.length,'trees,',bands.size,'autumn phases.')
 }
 check().catch(e=>{console.error(e);process.exitCode=1});

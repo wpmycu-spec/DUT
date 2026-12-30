@@ -21,7 +21,7 @@ import tempfile
 
 from playwright.sync_api import sync_playwright, TimeoutError as PWTimeout
 
-from camera_browser import CPU
+from camera_browser import CPU, WALK_DRAW
 from session_browser import private_build
 
 
@@ -32,8 +32,8 @@ def make_html(dest, insets):
     beginning = html.index('const renderer={info:{render:{calls:0,triangles:0}},')
     end = html.index('setPixelRatio(){}};', beginning) + len('setPixelRatio(){}};')
     html = html[:beginning] + CPU + 'renderer.info={render:{calls:0,triangles:0}};' + html[end:]
-    assert html.count('actualRender(dt,force,{person:local})')==1
-    html = html.replace('actualRender(dt,force,{person:local})','if(mode?.kind==="camera"||mode?.kind==="wed")renderer.calibration()')
+    assert html.count(WALK_DRAW)==1
+    html = html.replace(WALK_DRAW,'if(mode?.kind==="camera"||mode?.kind==="wed")renderer.calibration()')
     head, tail = html.split('</style>', 1)
     for edge,px in zip(('top','right','bottom','left'),insets or [0]*4):
         head = head.replace('env(safe-area-inset-'+edge+')',f'var(--test-{edge},{px}px)')

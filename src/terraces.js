@@ -454,9 +454,7 @@ function buildXishanServices(B){
     f.box(10.482,h+.624,-16.814,2.636,.108,11.922,'#c5c3be',0,'metal');
     for(let j=0;j<14;j++){
       const x=9.134+j*.919;
-      f.box(x,h+.331,-1.608,.817,.586,.967,'#b2b4b1',0,'metal');
-      const fan=Array.from({length:8},(_,i)=>[x+.286*sin(i*PI/4),h+.634,-1.608+.286*cos(i*PI/4)]);
-      f.face(fan,'#636869','metal');
+      f.extractor(x,h+.331,-1.608,.817,.586,.967,'#b2b4b1');
     }
     f.box(15.156,h+.141,-2.345,12.914,.158,.177,'#c5c5b8',0,'metal');
     for(let k=0;k<4;k++){

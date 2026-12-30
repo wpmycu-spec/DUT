@@ -281,16 +281,20 @@ def run_browser(page, webgl, out, errors):
     check_point('FPS input, first and third person, bike, bell, brake, flight and landing')
     # Every public teleport and interior type including shared on-campus dorm.
     report = js("""(()=>{
-     const bad=[],seen=new Set();
+     const bad=[],seen=new Set(),third=profile.third;
+     profile.third=true;
      for(const s of STOPS){
       dispatch('teleport',s.id);
       if(indoor||!passable(walker.x,walker.z,.28)||!Number.isFinite(walker.y))bad.push(s.id);
+      if(!walkingView()||hypot(walker.x-camera.position.x,walker.z-camera.position.z)<2.4)
+        bad.push([s.id,'arrival camera']);
       if(!Object.hasOwn(doorDest,s.id))continue;
       dispatch('mapDoor',s.id);
       if(indoor!==doorDest[s.id]||!passable(walker.x,walker.z,.28))bad.push([s.id,indoor]);
       seen.add(indoor);dispatch('exit');
       if(indoor||!passable(walker.x,walker.z,.28))bad.push([s.id,'exit'])
      }
+     profile.third=walker.third=third;
      const doors=interacts.filter(it=>it.id==='five');
      if(doors.length!==4||doors.filter(it=>it.level===1).length!==3)bad.push('five doors');
      for(const it of doors){
@@ -318,6 +322,148 @@ def run_browser(page, webgl, out, errors):
     print(report, flush=True)
     assert not report['bad'] and len(report['seen']) == report['types']
     verify("profile.visits.length===STOPS.length&&profile.rooms.length===Object.keys(rooms).length")
+    # Compare the visible chair instances to the playable seats, including
+    # turnover between the near and far meshes when the camera swings.
+    verify("""(()=>{
+     const saved=quality;
+     enterRoom('read','bo',true);
+     try{
+      quality=2;
+      const f=new T.Frustum(),pv=new T.Matrix4(),m=new T.Matrix4(),ball=new T.Sphere(new T.Vector3(),.52);
+      gaze(5000,1.6,2.61,5000,1.1,0,62);prepareCampusView(0,{});
+      const room=scene.getObjectByName('凌水 · read'),seats=rooms.read.seats;
+      const pair=['近景','远景'].map(s=>room.getObjectByName('伯川 · 弯木椅'+s));
+      const tracked=room.children.filter(o=>o.isInstancedMesh);
+      const versions=()=>tracked.map(o=>[o.instanceMatrix.version,o.instanceColor?.version]).join('|');
+      const key=(x,z)=>Math.round(x*1000)+':'+Math.round(z*1000);
+      if(seats.length!==36)return false;
+      let both=false;
+      for(let i=0;i<16;i++){
+       const a=2*Math.PI*i/16;
+       gaze(4997.69,1.12,2.61,4997.69+Math.sin(a),.79,2.61+Math.cos(a),62);
+       prepareCampusView(0,{});
+       f.setFromProjectionMatrix(pv.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse));
+       const expected=new Set();
+       for(const {x,z} of seats){
+        ball.center.set(x,.425,z);
+        if(f.intersectsSphere(ball))expected.add(key(x,z))
+       }
+       if(pair.every(o=>o.count>0))both=true;
+       for(const mesh of pair){
+        if(mesh.visible!==(mesh.count>0))return false;
+        for(let j=0;j<mesh.count;j++){
+         mesh.getMatrixAt(j,m);
+         if(!expected.delete(key(rooms.read.x+m.elements[12],m.elements[14])))return false
+        }
+       }
+       if(expected.size)return false;
+       const before=versions();
+       prepareCampusView(0,{});
+       if(versions()!==before)return false
+      }
+      return both
+     }finally{quality=saved;exitRoom()}
+    })()""")
+    check_point('Reading room chair coverage, detail transitions and stable instance buffers')
+    verify("""(()=>{
+     const saved=quality,aspect=camera.aspect,atlas=new Set(),savedG=new Set(),pose=new T.Matrix4();
+     const specs={canteen:48,seven:48,five:64,five2:64,five3:48,westfood:48,westfood2:60};
+     const f=new T.Frustum(),pv=new T.Matrix4(),sphere=new T.Sphere();
+     function tag(m){return [0,12,13,14].map(i=>Math.round(m.elements[i]*1000)).join('/')}
+     function check(test,note){if(!test)throw Error('Dining '+indoor+' '+note)}
+     try{
+      camera.aspect=1.6;camera.updateProjectionMatrix();quality=2;
+      for(const [key,n] of Object.entries(specs)){
+       enterRoom(key,'',true);
+       const X=rooms[key].x;
+       gaze(X,44,0,X,0,.2,72);prepareCampusView(0,{});
+       const root=scene.getObjectByName('凌水 · '+key);
+       check(root?.visible,'root');
+       const sets=['餐椅','餐盘'].map((label,k)=>{
+        const pair=['远景','近景'].map(end=>root.getObjectByName('食堂 · '+label+end));
+        const [low,high]=pair;
+        const size=low.instanceMatrix.count;
+        check(low.count===size&&!high.count&&high.instanceMatrix.count===size,'full coverage '+label);
+        check(k?size>0&&size<=n:size===n,'count '+size);
+        check(low.geometry.index.count<high.geometry.index.count&&low.geometry.index.count<=384,'distance budget');
+        check(high.geometry.index.count<=5400,'close budget');
+        if(k){
+         check(low.material===high.material&&low.material.map?.image.width>=512,'texture');
+         atlas.add(low.material);
+         if(key==='canteen')savedG.add(high.geometry);
+         check(savedG.has(high.geometry),'shared dishes');
+        }
+        const placements=[];
+        for(let i=0;i<size;i++){
+         low.getMatrixAt(i,pose);
+         check(pose.elements.every(Number.isFinite)&&Math.abs(pose.determinant()-1)<1e-4,'matrix');
+         const y=pose.elements[13];
+         check(k?y>.76&&y<.83:y===0,'contact');
+         placements.push(pose.clone());
+        }
+        return {pair,placements,y:k?.063:.48,r:k?.346:.64};
+       });
+       const a=sets[1].placements[0].elements,x=X+a[12],z=a[14];
+       for(let i=0;i<8;i++){
+        const t=i*Math.PI/4;
+        gaze(x+Math.sin(t)*.81,1.34,z+Math.cos(t)*.81,x,.82,z,58);
+        prepareCampusView(0,{});
+        f.setFromProjectionMatrix(pv.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse));
+        for(const {pair,placements,y,r} of sets){
+         const expected=new Set();
+         sphere.radius=r;
+         for(const m of placements){
+          sphere.center.set(X+m.elements[12],y+m.elements[13],m.elements[14]);
+          if(f.intersectsSphere(sphere))expected.add(tag(m));
+         }
+         for(const mesh of pair){
+          check(mesh.visible===(mesh.count>0),'visibility');
+          for(let j=0;j<mesh.count;j++){
+           mesh.getMatrixAt(j,pose);
+           check(expected.delete(tag(pose)),'duplicate or clipped');
+          }
+         }
+         check(!expected.size,'missing');
+        }
+        check(sets[1].pair[1].count>0,'nearby setting');
+        const stamp=()=>sets.map(s=>s.pair.map(o=>[o.instanceMatrix.version,o.instanceColor?.version])).join('/');
+        const before=stamp();prepareCampusView(0,{});check(before===stamp(),'stationary upload');
+       }
+       exitRoom();
+      }
+      return atlas.size===1
+     }finally{if(indoor)exitRoom();quality=saved;camera.aspect=aspect;camera.updateProjectionMatrix()}
+    })()""")
+    check_point('Seven dining halls, shared place settings and stable chair buffers')
+    if webgl:
+        # Read back the same instant twice. Include the original horizon
+        # pass in the reference, even when the camera faces a window.
+        compare = (ROOT / 'tests' / 'performance.js').read_text(encoding='utf-8')
+        compare = compare[compare.index(' function compareSight('):compare.index(' function compareBoxes()')]
+        report = js("""(()=>{
+         const hills=scene.getObjectByName('校外山脊'),views=[];
+         const saved=quality;
+         """ + compare + """
+         try {
+          quality=2;
+          for(const key of ['read','seven','dorm']){
+           enterRoom(key,'',true);
+           const x=rooms[key].x;
+           gaze(x+.281,1.601,1.859,x-.619,1.541,2.18,53);
+           prepareCampusView(0,{});
+           if(hills.visible)throw Error('Outdoor hills still active in '+key);
+           views.push(compareSight(()=>{hills.visible=true;renderer.render(scene,camera)}));
+           exitRoom();
+          }
+          gaze(walker.x,walker.floor+1.56,walker.z,walker.x,walker.floor+1.4,walker.z-1,64);
+          prepareCampusView(0,{});
+          if(!hills.visible)throw Error('Outdoor hills not restored');
+          return views
+         }finally{if(indoor)exitRoom();quality=saved}
+        })()""")
+        assert all(item['diff'] == 0 and item['optimized'] > 0 for item in report), report
+        assert sum(item['optimized'] for item in report) < sum(item['reference'] for item in report), report
+        check_point('Room furniture and views through the windows match unfiltered WebGL')
     # Track the real CanvasTextures, not a timer. The moving sun must
     # change wall colour without repainting every room surface each frame.
     verify("""(()=>{
@@ -346,6 +492,120 @@ def run_browser(page, webgl, out, errors):
      }finally{exitRoom();campusWeather.restore(saved)}
     })()""")
     check_point('Dawn and sunset keep dormitory textures cached until their lighting changes')
+    if not webgl:
+        # Inspect the extra pass independently of the main camera. No real
+        # framebuffer is needed to check the first-person actor and bindings.
+        verify("""(()=>{
+         const opts={...visualOptions},tier=quality,third=walker.third;
+         enterRoom('dorm','xibed',true);
+         try{
+          quality=2;visualOptions.reflections=true;visualOptions.conserve=false;
+          placeWalker(6301.58,3.117,PI,-.045);walker.facing=0;walker.third=false;
+          renderWalk(.016,true);
+          const actor=avatars.actor('self'),d=rooms.dorm;
+          if(!actor||actor.visible||!d.canReflect())return false;
+          const room=scene.getObjectByName('西山七舍 · 四人间');
+          const filter=room.children.find(o=>o.renderOrder===1234);
+          const original={};let target=original,count=0,fail=false,panel;
+          filter.visible=true;
+          renderer.getRenderTarget=()=>target;
+          renderer.setRenderTarget=t=>target=t;
+          renderer.render=(stage,cam)=>{
+           count++;
+           panel=room.children.find(o=>o.material?.map===target.texture);
+           if(cam===camera||target===original||!panel||panel.visible||filter.visible||
+              !actor.visible||cam.position.z<=camera.position.z)throw Error('Invalid mirror pass');
+           if(fail)throw Error('cancel')
+          };
+          const restored=()=>target===original&&filter.visible&&!actor.visible;
+          d.reflect(false,actor);d.reflect(false,actor);
+          if(!restored()||count!==1||!panel.visible)return false;
+          actor.visible=true;d.reflect(false);actor.visible=false;
+          if(!restored()||count!==2)return false;
+          fail=true;
+          try{d.reflect(false,actor);return false}catch(e){if(e.message!=='cancel')throw e}
+          if(!restored()||panel.visible)return false;
+          fail=false;d.reflect(false,actor);
+          if(count!==4||!restored()||!panel.visible)return false;
+          quality=0;d.reflect(true,actor);
+          if(panel.visible||d.canReflect())return false;
+          quality=2;visualOptions.conserve=true;
+          if(d.canReflect())return false;
+          visualOptions.conserve=false;visualOptions.reflections=false;
+          if(d.canReflect())return false;
+          visualOptions.reflections=true;
+          gaze(6301.58,1.62,3.117,6301.58,1.62,-3);
+          d.reflect(true,actor);
+          return !d.canReflect()&&!panel.visible&&count===4&&restored()
+         }finally{
+          delete renderer.getRenderTarget;delete renderer.setRenderTarget;delete renderer.render;
+          quality=tier;Object.assign(visualOptions,opts);walker.third=third;exitRoom()
+         }
+        })()""")
+        check_point('Dorm mirror visibility, frame reuse, camera switch and cancelled draw')
+        verify("""(()=>{
+         const room=scene.getObjectByName('西山七舍 · 四人间'),d=rooms.dorm,before=d.visual;
+         const parts=room.children.filter(o=>o.isInstancedMesh);
+         const art=room.getObjectByName('七舍 · 桌面摆件'),g=art.geometry;
+         const opts={...visualOptions},tier=quality;
+         const render=(...pose)=>{gaze(...pose);prepareCampusView(0,{})};
+         const mirror=()=>render(6301.58,1.61,3.117,6301.58,1.61,4.33,60);
+         const close=()=>render(6301.825,1.04,2.31,6302.254,.869,2.415,31);
+         const uploads=()=>[g.index,...Object.values(g.attributes)].map(a=>a.version).join(',');
+         const color=room.getObjectByName('窗帘').geometry.attributes.color;
+         const snapshot=()=>parts.map(o=>o.instanceMatrix.array.slice(0,16*o.count));
+         const same=(a,b)=>a.every((v,i)=>v.length===b[i].length&&v.every((n,j)=>n===b[i][j]));
+         if(parts.length!==4||!art.isMesh||g.index.array.BYTES_PER_ELEMENT!==2)return false;
+         try{
+          enterRoom('dorm','xibed',true);
+          quality=2;visualOptions.reflections=true;visualOptions.conserve=false;
+          for(let j=0;j<5;j++){
+           const decor={curtain:['mist','tea','jade','wave','mist'][j],lighting:'evening'};
+           const members=Array.from({length:4},(_,slot)=>({slot,decor:{
+            gift:['cup','plant','ginger','globe','tuxedo'][j],lamp:j%2?'mint':j===4?'gold':'amber',
+            mat:'blue',chair:j===4?'oak':['oak','fern','cloud','bay'][(j+slot)%4]}}));
+           d.apply({members,decor});
+           if(parts.some(o=>o.count>o.instanceMatrix.count))return false;
+           // All four desks must be present in the reflection pass even
+           // when none are directly in view. Check each indexed model.
+           mirror();
+           const full=g.drawRange.count,p=g.attributes.position;
+           if(!d.canReflect()||!art.visible||full>g.index.count||full%12)return false;
+           const a=new T.Vector3(),b=a.clone(),c=a.clone();
+           for(let i=0;i<full;i+=3){
+            a.fromBufferAttribute(p,g.index.getX(i));
+            b.fromBufferAttribute(p,g.index.getX(i+1));
+            c.fromBufferAttribute(p,g.index.getX(i+2));
+            if(!(b.sub(a).cross(c.sub(a)).lengthSq()>1e-15))return false
+           }
+           const vertex=g.attributes.position.version;
+           close();
+           if(!art.visible||!g.drawRange.count||g.drawRange.count>=full||
+             g.attributes.position.version!==vertex)return false;
+           const previousUploads=uploads();
+           const hues=parts.map(o=>o.instanceColor?.version),cloth=color.version,initial=snapshot();
+           for(const o of parts)o.instanceMatrix.clearUpdateRanges();
+           for(const i of [3,0]){members[i].turned=true;d.apply({members,decor})}
+           const changed=snapshot();
+           close();
+           if(same(changed,initial)||color.version!==cloth||uploads()!==previousUploads)return false;
+           for(const [i,o] of parts.entries()){
+            const span=o.instanceMatrix.updateRanges[0];
+            if(o.instanceColor?.version!==hues[i]||span&&span.count>=o.instanceMatrix.array.length)return false;
+            if(changed[i].some((x,k)=>x!==initial[i][k]&&(!span||k<span.start||k>=span.start+span.count)))return false
+           }
+           // A name edit forces a fresh layout. It must exactly match
+           // the two partial turns, including their different chair types.
+           members[0].name='凌水';d.apply({members,decor});
+           if(!same(snapshot(),changed))return false;
+           members[0].turned=members[3].turned=false;
+           d.apply({members,decor});
+           if(!same(snapshot(),initial))return false
+          }
+          return true
+         }finally{d.apply(before);quality=tier;Object.assign(visualOptions,opts);exitRoom()}
+        })()""")
+        check_point('Dorm furniture capacity, indexed ornaments, mirror coverage and partial chair uploads')
     act('mapDoor', 'one')
     act('elect')
     act('toggleCourse', 2)
@@ -450,6 +710,17 @@ def run_browser(page, webgl, out, errors):
         act('season', season)
         act('period', season)
         verify(f"season==={season}&&period==={season}")
+    act('close')
+    for sky, period_id, label, icon in [('rain', 0, '雨天', 'rain'), ('snow', 3, '夜雪', 'snow'),
+                                        ('season', 0, '飘雪', 'snow'), ('clear', 0, '晴昼', 'sun')]:
+        act('period', period_id)
+        act('sky', sky)
+        act('close')
+        js('updateSkyButton()')
+        verify(f"""campusWeather.lightText()==='{label}'&&dom('weather').textContent==='初雪 · {label}'&&
+                   dom('weather').dataset.iconName==='{icon}'""")
+    act('period', 3)
+    act('sky', 'season')
     act('close')
     # The last fixed light is not the time of day during automatic play.
     act('solar', 'sunrise')

@@ -261,7 +261,7 @@ const hemi=new T.HemisphereLight('#fff7ed','#ced1d1',1.86),sunLamp=new T.Directi
 scene.add(hemi,sunLamp);
 // The root stays at the origin. Descendants manage their own updates.
 scene.matrixAutoUpdate=false;
-const MM={stone:0,brick:1,wood:2,metal:3,roof:4,glass:5,lit:6,flat:7,leaf:8,track:9,lawn:10,white:11,bark:12,petal:13,shingle:14,plane:15,cedar:16,atrium:17,tile:18,soldier:19,evergreen:30,summerBloom:31,walkBrick:32,walkStone:33,granite:34,hydrangea:35,bronze:36,gardenWalk:37,tunnel:38,ashlar:39,smokedGlass:40,trimLight:41};
+const MM={stone:0,brick:1,wood:2,metal:3,roof:4,glass:5,lit:6,flat:7,leaf:8,track:9,lawn:10,white:11,bark:12,petal:13,shingle:14,plane:15,cedar:16,atrium:17,tile:18,soldier:19,evergreen:30,summerBloom:31,walkBrick:32,walkStone:33,granite:34,hydrangea:35,bronze:36,gardenWalk:37,tunnel:38,ashlar:39,smokedGlass:40,trimLight:41,wrap:44,terrace:45,overprint:46,airLeft:47,airRight:48,ventRoof:49,ventPair:50,ventTandem:51};
 const palette=new Map();
 function rgb(c){
  if(palette.has(c))return palette.get(c);
@@ -398,6 +398,22 @@ function polygonFace(points,c,m,uv=null,nrm=null,bb=null){
  }shapeStats.faces++;
 }
 let treeList=[];
+// Lamp heads, in the local upright frame. Y, reach, half width,
+// half length, profile height, enamel, squared lip, halo radius, light.
+// The glow, pavement lighting and the housing share the same placement.
+const streetHeads={
+ city:[[8.827,2.268,.248,.658,.114,'#637784',false,1.701,'#ffdc94']],
+ south:[[8.079,1.927,.195,.556,.136,'#838e92',false,2.37,'#ffdf9c']],
+ mall:[[8.316,2.494,.241,.612,.147,'#596767',false,1.384,'#ffe1ae']],
+ west:[[8.563,2.63,.27,.686,.117,'#256392',false,2.61,'#ffda95']],
+ arch:[[8.051,2.22,.217,.496,.112,'#235f93',false,2.23,'#ffdda4']],
+ north:[-1,1].map(k=>[8.037,k*2.21,.206,.523,.12,'#bec6c6',false,1.51,'#ffdda4']),
+ twin:[[6.978,-1.716,.151,.375,.075,'#1c5486',true,1.44,'#ffefc0'],
+       [6.648,1.249,.151,.375,.075,'#1c5486',true,1.44,'#ffefc0']],
+ bridge:[[7.74,-1.941,.147,.399,.087,'#1c5486',true,1.46,'#fff1c8'],
+         [5.77,1.069,.147,.358,.086,'#1c5486',true,1.46,'#fff1c8']]
+};
+streetHeads.northBlue=streetHeads.north;
 class Builder{
  constructor(x=0,z=0,a=0,y=0){this.x=x;this.z=z;this.y=y;this.a=a;this.c=cos(a);this.s=sin(a);this.data=world}
  pt(x,z){return [this.x+this.c*x+this.s*z,this.z-this.s*x+this.c*z]}
@@ -412,6 +428,36 @@ class Builder{
  box(x,y,z,w,h,d,c,a=0,m='stone'){
   let [u,v]=this.pt(x,z);let width=max(w,h,d),lod=width<.68?2:width<3.3&&min(w,h,d)<.15&&m!=='glass'?1:0;
   instance('b',u,y+this.y,v,w,h,d,c,this.a+a,m,lod)
+ }
+ // A split housing and its guard share a common centre and radius.
+ // The guard is a separate near detail, always in front of the casing.
+ airUnit(x,y,z,w,h,d,c,side=-1){
+  this.box(x,y,z,w,h,d,c,0,side<0?'airLeft':'airRight');
+  this.guardFan(x+.109*w*side,y,z+d*.5,min(.402*h,.246*w),false);
+ }
+ // Pair of angle brackets for units without a projecting sill. Front
+ // and back are local Z positions, not offsets from the wall centre.
+ wallShoes(x,y,w,back,front){
+  const z=(back+front)*.5;
+  for(const side of [-1,1]){
+   const u=x+side*.349*w;
+   this.box(u,y-.024,z,.058,.055,front-back,'#818b8c',0,'metal');
+   this.beam([u,y-.245,back],[u,y-.039,front-.073],.034,.036,'#6d787c')
+  }
+ }
+ extractor(x,y,z,w,h,d,c,layout='ventRoof'){
+  this.box(x,y,z,w,h,d,c,0,layout);
+  const top=y+h*.5;
+  if(layout==='ventRoof')this.guardFan(x,top,z,.392*min(w,d),true);
+  else for(const s of [-1,1]){
+   if(layout==='ventPair')this.guardFan(x+s*w*.226,top,z,w*.157,true);
+   else this.guardFan(x,top,z+s*d*.218,d*.156,true);
+  }
+ }
+ guardFan(x,y,z,r,roof){
+  const [u,v]=this.pt(x,z);
+  if(roof)tmpQ.setFromUnitVectors(V3(0,0,1),Yaxis);
+  instance('air-guard',u,this.y+y,v,r,r,r,'#bdc7c5',this.a,'metal',2,roof?tmpQ:null);
  }
  cyl(x,y,z,r0,r1,h,c,s=12,m='stone'){
   let [u,v]=this.pt(x,z),rad=max(r0,r1);if(rad<.00001)return;
@@ -474,6 +520,12 @@ class Builder{
    local.oval(px,h*(.571+shape*.048),pz,w/nx*.655,h*(.372+shape*.092),d/nz*.621,clr,'leaf',8)
   }
  }
+ streetLight(style,yaw=0,scale=1){
+  const base=this.frame(0,0,yaw);
+  instance('lamp-road-'+style,this.x,this.y,this.z,1,scale,1,'#ffffff',base.a,'metal',1);
+  for(const [y,z,,d,h,,,strength,color] of streetHeads[style])
+   base.light(0,(y-.906*h)*scale,z+Math.sign(z)*d*.134,strength,color)
+ }
  lamp(x,z,h=4.3){buildLamp(this.frame(x,z,0,this.g(x,z)),h)}
  bench(x,z,yaw=0){buildBench(this.frame(x,z,yaw,this.g(x,z)))}
  water(p,y){ponds.push({p:this.coords(p),y:y+this.y})}
@@ -497,17 +549,78 @@ function dropTree(x,z,h,type,form){
  planting.add(tree,[[x,z]],7);
  if(h>4.7){const r=clamp(h*.014,.085,.27);markPoly(solids,rectAt(x,z,r*1.53,r*1.53))}
 }
+// A short quilted guard on staked saplings. Sink the hems into the
+// bark and roll them back over the outside, leaving the actual buttress
+// roots exposed. Profile height doubles as the unscaled binding UV.
+function treeGuardShape(level){
+ const rows=[
+  [[.318,.51],[.318,1.21],[.323,1.252],[.339,1.267],[.372,1.219],
+   [.413,1.186],[.432,1.192],[.468,1.151],[.67,1.044],[.91,1.013],
+   [1.19,.963],[1.226,.971],[1.239,.957],[1.248,1.067],[1.257,1.088],
+   [1.34,1.088],[1.351,1.067],[1.36,.961],[1.383,.976],[1.396,.932],[1.396,.41]],
+  [[.318,.51],[.318,1.26],[.491,1.14],[1.237,.965],[1.253,1.082],
+   [1.341,1.082],[1.361,.967],[1.396,.946],[1.396,.41]],
+  [[.318,.51],[.318,1.318],[.493,1.193],[1.27,1.059],[1.396,.967],[1.396,.41]],
+  [[.318,.485],[.318,1.40],[1.396,1.013],[1.396,.41]]
+ ][level],n=[24,12,8,6][level];
+ const p=[],uv=[],index=[];
+ for(let j=0;j<rows.length;j++){
+  const [y,radius]=rows[j];
+  for(let i=0;i<=n;i++){
+   const a=TAU*(i%n)/n;
+   const fold=level||y<.37||y>1.24?0:.017*sin(a*7+2.69*y)+.008*cos(11*a-y);
+   const r=radius+fold;
+   const v=p.length/3;
+   p.push(sin(a)*r,y,cos(a)*r);uv.push(i/n,y);
+   if(j&&i)index.push(v-n-2,v-n-1,v-1,v-1,v-n-1,v)
+  }
+ }
+ const g=new T.BufferGeometry();
+ g.setAttribute('position',new T.Float32BufferAttribute(p,3));
+ g.setAttribute('uv',new T.Float32BufferAttribute(uv,2));
+ g.setIndex(index);g.computeVertexNormals();
+ const normals=g.attributes.normal,head=V3(),tail=V3();
+ for(let i=0;i<rows.length;i++){
+  const a=i*(n+1),b=a+n;
+  head.fromBufferAttribute(normals,a).add(tail.fromBufferAttribute(normals,b)).normalize();
+  normals.setXYZ(a,head.x,head.y,head.z);normals.setXYZ(b,head.x,head.y,head.z)
+ }
+ return g
+}
+function fitTreeGuard(f,height,teal=false){
+ // Cherry and magnolia trunks use the same .019 girth factor.
+ // Allow for fluted bark, seam thickness and coarse profile chords.
+ const r=.019*height+.029;
+ instance('tree-guard',f.x,terrain(f.x,f.z),f.z,r,teal?1.071:1,r,teal?'#316966':'#254e63',f.a,'wrap',1);
+ return r
+}
+
+
 // A pair of opal lanterns and a single casting, in metres at the standard
 // 4.30 m height. Share the indexed profiles across the whole campus. Each
 // level keeps the globes seated in their cups and the arms on the column.
 function lampTemplate(glass,level){
- const p=[],normal=[],idx=[],segments=[10,8,6,5][level];
- function lathe(x,profile){
-  const part=new T.LatheGeometry(profile.map(([r,y])=>new T.Vector2(r,y)),segments);
-  const first=p.length/3,pos=part.attributes.position.array;
-  for(let i=0;i<pos.length;i+=3)p.push(pos[i]+x,pos[i+1],pos[i+2]);
-  normal.push(...part.attributes.normal.array);
-  for(const i of part.index.array)idx.push(first+i);
+ const p=[],normal=[],idx=[],segments=[12,8,6,5][level];
+ function lathe(x,profile,count=segments){
+  // One vertex at a closed pole and no duplicate seam. Average slopes,
+  // not lengths, so long straight shafts do not flatten the cap normals.
+  const slope=profile.slice(1).map(([r,y],i)=>atan2(profile[i][0]-r,y-profile[i][1]));
+  let previous=0;
+  for(let i=0;i<profile.length;i++){
+   const [r,y]=profile[i],start=p.length/3;
+   const a=(slope[max(i-1,0)]+slope[min(i,slope.length-1)])*.5;
+   if(!r){p.push(x,y,0);normal.push(0,i?1:-1,0)}
+   else for(let j=0;j<count;j++){
+    const u=sin(j*TAU/count),v=cos(j*TAU/count);
+    p.push(x+r*u,y,r*v);normal.push(u*cos(a),sin(a),v*cos(a));
+   }
+   if(i)for(let j=0;j<count;j++){
+    const k=(j+1)%count;
+    if(profile[i-1][0])idx.push(previous+j,previous+k,r?start+j:start);
+    if(r)idx.push(start+j,profile[i-1][0]?previous+k:previous,start+k);
+   }
+   previous=start
+  }
  }
  // The swept iron arms turn upwards at both sockets. A narrow second
  // brace shares their end points but leaves an open arch between them.
@@ -530,31 +643,59 @@ function lampTemplate(glass,level){
    }
   }
  }
+ // Each globe sits in a cast collar. Slim curved stays span the gap
+ // between the lower socket and the folded lip of the rain cap.
+ const globe=[[.096,4.031],[.133,4.071],[.154,4.137],[.157,4.206],
+  [.147,4.262],[.128,4.303],[.111,4.323]];
+ function stay(x,a){
+  const u=sin(a),v=cos(a);
+  for(let i=0;i<globe.length;i++){
+   const [r,y]=globe[i],start=p.length/3;
+   for(let j=0;j<4;j++){
+    const cs=j===0?1:j===2?-1:0,sn=j===1?1:j===3?-1:0;
+    p.push(x+u*(r+.003+.005*cs)+v*.006*sn,y,v*(r+.003+.005*cs)-u*.006*sn);
+    normal.push(u*cs+v*sn,0,v*cs-u*sn);
+    if(!i)continue;
+    const k=start+j,l=start+(j+1)%4;
+    idx.push(k-4,l-4,k,k,l-4,l)
+   }
+  }
+ }
  if(!glass){
   const foot=level===0?[[.247,-.087],[.247,.068],[.221,.098],[.201,.224],[.213,.241],[.207,.269],
    [.151,.282],[.121,.365],[.104,.625],[.124,.666],[.122,.719],[.076,.772]]:
    level===1?[[.247,-.087],[.214,.24],[.136,.287],[.107,.681],[.076,.775]]:
    [[.247,-.087],[.16,.291],[.077,.756]];
   lathe(0,[...foot,[.055,3.496],...(level<2?[[.084,3.53],[.081,3.588]]:[]),
-   [.055,3.746],[.008,3.843]]);
+   [.055,3.746],...(!level?[[.061,3.774],[.044,3.792],[.039,3.821],[.009,3.865],[0,3.866]]:[[.008,3.843]])]);
  }
  for(const s of [-1,1]){
   const x=s*.385;
   if(glass){
-   lathe(x,level<2?[[.075,3.988],[.131,4.065],[.156,4.204],[.14,4.288],[.083,4.347]]:
-     [[.078,3.988],[.156,4.197],[.098,4.347]]);
+   lathe(x,!level?globe:level<2?[[.075,3.988],[.131,4.065],[.156,4.204],[.14,4.288],[.083,4.347]]:
+     [[.078,3.988],[.156,4.197],[.098,4.347]],level?segments:18);
   }else{
    arm(s,false);
    if(!level)arm(s,true);
-   lathe(x,level<2?[[.008,3.919],[.069,3.949],[.106,4.008],[.112,4.048],[.072,4.054]]:
+   if(!level)for(let j=0;j<4;j++)stay(x,(j+.5)*TAU/4);
+   lathe(x,!level?[[0,3.919],[.046,3.939],[.053,3.963],[.071,3.971],[.098,4.015],
+    [.112,4.021],[.115,4.047],[.109,4.053],[.081,4.054]]:
+    level<2?[[.008,3.919],[.069,3.949],[.112,4.048]]:
      [[.01,3.926],[.123,4.049]]);
-   lathe(x,level<2?[[.092,4.288],[.164,4.31],[.154,4.341],[.062,4.385],[.015,4.415]]:
+   lathe(x,!level?[[.097,4.295],[.142,4.3],[.165,4.311],[.168,4.323],[.161,4.335],
+    [.131,4.34],[.092,4.376],[.047,4.393],[.03,4.397],[.017,4.428],[0,4.433]]:
+    level<2?[[.092,4.288],[.164,4.31],[.13,4.36],[.015,4.415]]:
      [[.092,4.282],[.161,4.315],[.008,4.401]]);
   }
  }
  const g=new T.BufferGeometry();
  g.setAttribute('position',new T.Float32BufferAttribute(p,3));
  g.setAttribute('normal',new T.Float32BufferAttribute(normal,3));
+ if(glass){
+  const uv=[];
+  for(let i=0;i<p.length;i+=3)uv.push(-2,(p[i+1]-4.04)/.27);
+  g.setAttribute('uv',new T.Float32BufferAttribute(uv,2))
+ }
  g.setIndex(idx);
  return g;
 }
@@ -568,6 +709,66 @@ function buildLamp(b,h){
  // Only the two visible halos need the half-span of the physical fixture.
  glows.push([b.x,b.y+4.19*scale,b.z,1.7*scale,'#ffe2aa',.385*scale*b.c,-.385*scale*b.s]);
 }
+// One set of ironwork shared by all the benches. The timber and the
+// individual feet still follow the exact slope and contact map below.
+function benchIron(level){
+ const p=[],n=[],idx=[];
+ function join(start,count){
+  for(let i=0;i<count;i++){
+   const a=start+i,b=start+(i+1)%count;
+   idx.push(a-count,b-count,a,a,b-count,b)
+  }
+ }
+ function arch(x,points,r,w,count){
+  for(let i=0;i<points.length;i++){
+   const [z,y]=points[i],a=points[max(0,i-1)],b=points[min(i+1,points.length-1)];
+   const angle=atan2(b[1]-a[1],b[0]-a[0]),cs=cos(angle),sn=sin(angle);
+   const start=p.length/3;
+   for(let j=0;j<count;j++){
+    const u=cos((j+.5)*TAU/count),v=sin((j+.5)*TAU/count);
+    p.push(x+r*u,y+cs*w*v,z-sn*w*v);
+    n.push(u,cs*v,-sn*v)
+   }
+   if(i)join(start,count)
+  }
+ }
+ function rivet(x,y,z,up){
+  const count=8,start=p.length/3;
+  for(let j=0;j<count;j++){
+   const c=cos(TAU*j/count),s=sin(TAU*j/count),r=up?.009:.016;
+   p.push(x+c*r,y+(up?0:s*r),z+(up?-s*r:0));
+   n.push(.8*c,up?.6:.8*s,up?-.8*s:.6);
+   idx.push(start+j,start+(j+1)%count,start+count)
+  }
+  p.push(x,y+(up?.003:0),z+(up?0:.006));n.push(0,up?1:0,up?0:1)
+ }
+ for(const x of [-.728,.728]){
+  const side=x*1.109;
+  const arm=!level?[[-.269,.606],[-.219,.628],[.121,.649],[.172,.645],
+    [.189,.625],[.19,.59],[.163,.488],[.178,.446]]:
+    level===1?[[-.269,.615],[.135,.65],[.187,.632],[.169,.446]]:
+    [[-.269,.614],[.173,.649],[.168,.446]];
+  arch(side,arm,.029,.021,level?4:8);
+  if(level<2){
+   // The cast return lands on the seat rail. A smaller open brace
+   // links the legs, with a gap underneath the wooden slats.
+   arch(side,level?[[-.19,.471],[-.129,.558],[.005,.641]]:
+     [[-.19,.471],[-.16,.519],[-.136,.552],[-.091,.59],[.005,.641]],.012,.013,level?4:6);
+   arch(x,level?[[-.196,.289],[0,.377],[.196,.289]]:
+     [[-.196,.289],[-.151,.338],[-.098,.369],[.098,.369],[.151,.338],[.196,.289]],.024,.018,level?4:6)
+  }
+  if(!level){
+   for(let i=0;i<5;i++)rivet(x,.4817,-.212+i*.105,true);
+   for(let i=0;i<3;i++)rivet(x,.611+i*.133,-.2265-i*.015,false);
+   rivet(side,.587,.21,false)
+  }
+ }
+ const g=new T.BufferGeometry();
+ g.setAttribute('position',new T.Float32BufferAttribute(p,3));
+ g.setAttribute('normal',new T.Float32BufferAttribute(n,3));
+ g.setIndex(idx);
+ return g
+}
 function buildBench(b){
  const c='#344143',oak=['#995630','#aa683e','#a05b32','#b67143','#9f5c36'];
  for(let i=0;i<5;i++)b.box(0,.45,-.212+i*.105,1.86,.063,.094,oak[i],0,'wood');
@@ -577,6 +778,7 @@ function buildBench(b){
  const graded=abs(b.g(0,0))<.01;
  const contact=typeof groundShade==='function'&&abs(b.g(0,0))<.12;
  if(contact)groundShade(b.x,b.z,1.48,.64,b.a,.54);
+ instance('bench-iron',b.x,b.y,b.z,1,1,1,'#435051',b.a,'metal',1);
  for(let s of [-.728,.728]){
   b.box(s,.373,0,.069,.114,.514,c,0,'metal');
   for(let a of [-.193,.193]){
@@ -587,13 +789,9 @@ function buildBench(b){
   }
   b.beam([s,.33,-.258],[s,.938,-.331],.072,.062,c);
   const u=s*1.109;
-  b.beam([u,.438,.176],[u,.66,.137],.043,.046,c);
-  b.beam([u,.633,-.267],[u,.659,.199],.065,.041,c);
+  b.beam([s,.606,-.292],[u,.606,-.266],.041,.045,c);
   b.beam([u,.658,-.229],[u,.682,.182],.075,.031,oak[1],'wood');
-  for(let j=0;j<3;j++)b.box(s,.611+j*.133,-.224-j*.015,.024,.023,.01,'#b79058',0,'metal')
  }
  b.block(0,0,1.8,.39);benchSpots.push({x:b.x,z:b.z,a:b.a,y:b.y})
 }
 const benchSpots=[];
-
-

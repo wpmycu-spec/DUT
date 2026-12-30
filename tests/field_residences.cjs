@@ -114,8 +114,8 @@ const [x,z]=facade.p[1],[u,v]=facade.p[2],length=Math.hypot(u-x,v-z);
 const along=((number.x-x)*(u-x)+(number.z-z)*(v-z))/length;
 const bay=length/Math.round(length/3.58);
 assert(Math.abs(along-Math.round(along/bay)*bay)+number.w*.5<.229*bay,'Number covers a pane');
-// The inlet has no back cap inside the metal housing. Preserve the normal
-// and cover the same polygon when using the perimeter in place of a hub.
+// Smaller vents still share a disc. The AC units have separate housings
+// and cambered fan meshes, including the pairs on the lakeside wall.
 const fan=ctx.shapeBank.get('dorm-vent'),triangle=new ctx.THREE.Triangle();
 assert(fan.index.count/3<=12);
 let area=0;
@@ -126,14 +126,21 @@ for(let i=0;i<fan.index.count;i+=3){
   area+=triangle.getArea();
 }
 assert(Math.abs(area-3)<.00001,'Lost part of the fan grille');
-let discs=0;
+let discs=0,inlets=0,housings=0;
 for(const b of api.batches.values()){
+  if(b.kind==='air-guard')inlets+=b.count;
+  if(b.kind==='b')for(let i=0;i<b.count;i++){
+    const code=b.a[i*4+3];
+    if(code===api.MM.airLeft||code===api.MM.airRight)housings++;
+  }
   if(b.kind!=='dorm-vent')continue;
   assert([1,2].includes(b.lod));
   discs+=b.count;
 }
-assert(discs>log.ac,'Shared grille template missing on a residence');
-console.log('七舍墙号避开开启窗，空调进风口共用',discs,'个实例');
+assert(discs>0,'Shared vent template missing on a residence');
+assert.equal(housings,log.ac);
+assert.equal(inlets,housings);
+console.log('七舍墙号避开开启窗，空调外机',inlets,'台，通风口',discs,'个');
 const forms=['','-1','-2','-3'].map(s=>ctx.shapeBank.get('dut-plant-mondo'+s));
 for(let j=0;j<forms.length;j++){
   const {position,normal}=forms[j].attributes;

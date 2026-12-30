@@ -393,11 +393,25 @@ function terrainPyramid(geometry,width,height,x,z,step,layout=terrainLayout(widt
 function terrainLayout(width,height){
  const stride=width+1,boundary=new Float32Array(stride*(height+1)),roots=[],bySize=[];
  const indices=new Uint16Array(width*height*6);
- for(let j=0,t=0;j<height;j++)for(let i=0;i<width;i++){
-  const k=stride*j+i;
+ // Walk square patches in Z order. Consecutive groups now cover
+ // compact rectangles even when a strip straddles a screen edge.
+ // Retain both oriented triangles and the same diagonal in every cell.
+ let t=0;
+ function cover(x,z,size){
+  if(x>=width||z>=height)return;
+  if(size>1){
+   const h=size>>1;
+   cover(x,z,h);cover(x+h,z,h);
+   cover(x,z+h,h);cover(x+h,z+h,h);
+   return
+  }
+  const k=stride*z+x;
   indices[t++]=k;indices[t++]=k+stride;indices[t++]=k+1;
   indices[t++]=k+stride;indices[t++]=k+stride+1;indices[t++]=k+1
  }
+ let side=1;
+ while(side<max(width,height))side*=2;
+ cover(0,0,side);
  function visit(a,b,c,size){
   if(size<2)return;
   const m=(a+b)>>1,k=31-Math.clz32(size);
@@ -830,6 +844,16 @@ function makeGroundMaterial(winter){
      }
     }
     if(uSeason>2.5)base=mix(base,vec3(.846,.867,.887),.36+.21*f);
+   }else if(swatch(base,vec3(111.,95.,78.))||swatch(base,vec3(170.,139.,94.))){
+    // The exposed earth inside the kerb. Angular bark chips and short
+    // dry fibres settle into the grain without inheriting the slab grid.
+    paver=0.;
+    if(pattern>.01){
+     vec2 chips=texture2D(uBlade,mat2(.43,.31,-.23,.62)*g).gr-.45;
+     float grain=.217*speckle+.319*grit.r+.139*f2;
+     float mulch=clamp(.478*chips.x+.383*chips.y+grain,-.19,.31);
+     base+=(mulch*vec3(.619,.472,.359)+.047*grit.r)*pattern;
+    }
    }else if(g.y>224.&&g.x>25.&&swatch(base,vec3(113.,86.,62.))){
     // Under the metasequoias the reddish needle litter extends all the
     // way up to the stone edging. Reorient the blade texture as dry mulch.
@@ -1424,6 +1448,9 @@ function buildHills(){
  }`,{},'hills');
  const mesh=new T.Mesh(g,mat),select=horizonRange(g),count=idx.length;
  mesh.name='校外山脊';
+ // The distant terrain extends into the coordinate range reserved for
+ // rooms. Their windows already carry the correct local panorama.
+ ticks.push((t,dt,ctx)=>{mesh.visible=!ctx.indoor});
  mesh.matrixAutoUpdate=false;
  mesh.onBeforeRender=(renderer,scene,cam)=>select(cam);
  mesh.onAfterRender=()=>g.setDrawRange(0,count);

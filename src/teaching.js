@@ -520,25 +520,25 @@ function* assembleTeaching(B){
       // Use a single filtered row per tread. All strips meet edge to
       // edge, so a turn at the foot of the stairs cannot expose decals.
       const row=2*i+1,u=i%2,v=i?row:0,endV=i?row:2,span=i?9:15;
-      const surface=[[-edge,y,back],[-edge,y,front-.098],[edge,y,front-.098],[edge,y,back]];
+      // Drain towards two shallow grip grooves. A perfectly flat top
+      // through the camera can generate stray subpixel samples against
+      // the skyline. Keep both ends within 0.4 mm of the walking plane.
+      const lip=y-.0004;
+      const surface=[[-edge,y,back],[-edge,lip,front-.098],[edge,lip,front-.098],[edge,y,back]];
       polygonFace(surface.map(p=>a.wp(p)),i?'#c1bdb1':'#d1ccc0','walkStone',
         [[u,v],[u,endV],[u+span,endV],[u+span,v]]);
-      const band=(z,h,t,k,c,r=half)=>a.face([[-r,y+h,front+z],[-r,y+k,front+t],
-        [r,y+k,front+t],[r,y+h,front+z]],c,'granite');
-      band(-.098,0,-.079,0,'#827e73',edge);
-      band(-.079,0,-.054,0,'#c5c1b3',edge);
-      band(-.054,0,-.035,0,'#827e73',edge);
-      band(-.035,0,-.016,0,'#d9d4c6');
-      band(-.016,0,0,-.016,'#e6dfce');
-      band(0,-.016,0,-.055,'#c9c3b5');
-      band(0,-.055,0,-.066,'#78756c');
-      band(0,-.066,0,-rise,'#9f998c');
+      const profile=[[-.098,lip],[-.079,y-.0021],[-.054,y-.0008],[-.035,y-.0024],
+        [-.016,y-.001],[0,y-.016],[0,y-.055],[0,y-.066],[0,y-rise]];
+      const tones=['#827e73','#c5c1b3','#827e73','#d9d4c6','#e6dfce','#c9c3b5','#78756c','#9f998c'];
+      const point=(x,j)=>[x,profile[j][1],front+profile[j][0]];
+      for(let j=0;j<tones.length;j++)
+        a.face([point(-half,j),point(-half,j+1),point(half,j+1),point(half,j)],tones[j],'granite');
       for(const s of signs){
-        // Flush returns let the east ramp join the top landing directly.
-        const x=s*half,z=front-.035;
-        a.face([[s*edge,y,back],[s*edge,y,z],[x,y,z],[x,y,back]],'#ada99e','granite');
-        a.face([[x,low-.05,back],[x,y,back],[x,y,front-.016],
-          [x,y-.016,front],[x,low-.05,front]],'#a9a597','granite');
+        // The top and the return share the entire section of the nosing.
+        const x=s*half;
+        a.face([[s*edge,y,back],point(s*edge,0),point(x,0),[x,y,back]],'#ada99e','granite');
+        a.face([[x,low-.05,back],[x,y,back],...profile.slice(0,6).map((_,j)=>point(x,j)),
+          [x,low-.05,front]],'#a9a597','granite');
       }
     }
   }
@@ -1118,36 +1118,7 @@ function* assembleTeaching(B){
   function airUnit(a,x,y,z=.32,side=1,loop=false,reach=.769) {
     const variant=Math.floor(Math.abs((x*47+y*19)%9));
     const enamel=variant===1?'#d3c8af':variant%3?'#e0dfd7':'#d9d9d1';
-    a.box(x,y,z,.89,.559,.414,enamel,0,'metal');
-    const drum=a.frame(x-.109,z+.212);
-    // A flat grille, drawn in the same face batch as the glazing. Restrict
-    // the fine louvers, fan blades and service plate to the near view.
-    function disk(r,depth,segments,color){
-      const points=[];
-      for(let i=0;i<segments;i++){
-        const t=i*2*PI/segments;
-        points.push([Math.cos(t)*r,y+Math.sin(t)*r,depth]);
-      }
-      drum.face(points,color,'metal');
-    }
-    const last=forcedLOD;forcedLOD=2;
-    try{
-      disk(.239,.004,16,'#b2b0a5');
-      disk(.212,.011,16,variant%4?'#535859':'#757775');
-      for(let i=0;i<4;i++){
-        const t=PI*.5*i;
-        const point=(r,u)=>[r*Math.cos(u+t),y+r*Math.sin(u+t),.018];
-        drum.face([point(.032,0),point(.188,.174),point(.19,1.02),point(.082,.881)],'#353b40','metal');
-      }
-      for(let i=-4;i<=4;i++){
-        const d=i*.045;
-        page(drum,0,y+d,.029,2*Math.sqrt(.223**2-d**2),.01,'#b9bcb7','metal');
-      }
-      disk(.041,.037,9,'#979994');
-      page(a,x+.289,y,z+.215,.011,.487,'#aba99d','metal');
-      page(a,x+.358,y+.16,z+.217,.108,.043,variant%3?'#438399':'#bb7257','flat');
-      for(const s of signs)page(a,x+.352,y-.127+s*.029,z+.219,.091,.013,'#848982','metal');
-    }finally{forcedLOD=last}
+    a.airUnit(x,y,z,.89,.559,.414,enamel);
     for(const s of signs){
       const u=x+.32*s;
       a.box(u,y-.308,z-.071,.059,.054,.566,iron,0,'metal');
