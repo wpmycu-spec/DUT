@@ -1155,9 +1155,15 @@ function buildLife(B) {
     if(pool.instanceColor)dye(pool,j,c);
     pool.count++;
   }
-  // Compose the local YXZ basis directly into the fixed-point rows.
-  // Pitch is shared by the two arm axes, and only a few handlebars yaw.
-  function rod(pool,parent,x,y,z,w,h,d,c,cx,sx,cz,sz,cy,sy){
+  // A signed short has no negative zero. Handle the interval around zero
+  // explicitly: adding .5 to the last double below .5 can round up to 1.
+  function roundBasis(v){return abs(v)<.5?0:Math.floor(v+.5)}
+  // Reuse one local YXZ transform for all packed rods. This keeps a dozen
+  // floating point arguments out of the hot call from each limb and prop.
+  // Both callers set all fields before writing the instance synchronously.
+  const basis={x:0,y:0,z:0,w:0,h:0,d:0,cx:1,sx:0,cz:1,sz:0,cy:1,sy:0};
+  function rod(pool,parent,c){
+    const {x,y,z,w,h,d,cx,sx,cz,sz,cy,sy}=basis;
     const j=pool.count;
     if(j>=pool.instanceMatrix.count)return;
     const p=parent.elements,m=pool.instanceMatrix.array,i=16*j;
@@ -1166,9 +1172,9 @@ function buildLife(B) {
     for(let q=0;q<3;q++){
       const a=p[q],b=p[4+q],e=p[8+q];
       const r=a*cy-e*sy,v=e*cy+a*sy,yz=cx*b+sx*v;
-      m[i+q]=Math.round(r*xx+yz*xy);
-      m[i+4+q]=Math.round(r*yx+yz*yy);
-      m[i+8+q]=Math.round(b*zy+v*zz);
+      m[i+q]=roundBasis(r*xx+yz*xy);
+      m[i+4+q]=roundBasis(r*yx+yz*yy);
+      m[i+8+q]=roundBasis(b*zy+v*zz);
       const t=((a*x+b*y+e*z+p[12+q])*32768)|0;
       m[i+4*q+3]=t>>15;m[i+12+q]=t&32767;
     }
@@ -1185,15 +1191,19 @@ function buildLife(B) {
         w*=32768*fine;h*=16384*fine;d*=32768*fine;
         for(let q=0;q<3;q++){
           const r=p[q],u=p[q+4],v=p[q+8];
-          m[i+q]=Math.round(r*w);m[i+4+q]=Math.round(u*h);m[i+8+q]=Math.round(v*d);
+          m[i+q]=roundBasis(r*w);m[i+4+q]=roundBasis(u*h);m[i+8+q]=roundBasis(v*d);
           const t=((r*x+u*y+v*z+p[12+q])*32768)|0;
           m[i+4*q+3]=t>>15;m[i+12+q]=t&32767;
         }
         m[i+15]=-fine;dye(pool,j,c);pool.count++;
         return;
       }
-      return rod(pool,parent,x,y,z,w,h,d,c,rx?cos(rx):1,rx?sin(rx):0,
-        rz?cos(rz):1,rz?sin(rz):0,ry?cos(ry):1,ry?sin(ry):0);
+      basis.x=x;basis.y=y;basis.z=z;
+      basis.w=w;basis.h=h;basis.d=d;
+      basis.cx=rx?cos(rx):1;basis.sx=rx?sin(rx):0;
+      basis.cz=rz?cos(rz):1;basis.sz=rz?sin(rz):0;
+      basis.cy=ry?cos(ry):1;basis.sy=ry?sin(ry):0;
+      return rod(pool,parent,c);
     }
     if(!rx&&!ry&&!rz)return place(pool,parent,x,y,z,w,h,d,c,null);
     if(!ry&&!rz)child.makeRotationX(rx);
@@ -1207,8 +1217,15 @@ function buildLife(B) {
     // For YXZ with no yaw, the two normalized projections give the
     // pitch and roll basis directly. Retain the original pole convention.
     if(!k)return part(pool,parent,x1+x*.5,y1+y*.5,z1+z*.5,w,l+gap,d,c,atan2(z,y),0,-atan2(x,k));
-    const a=child.elements,cx=y/k,sx=z/k,cz=k/l,sz=-x/l,h=l+gap;
-    if(pool.packed)return rod(pool,parent,x1+x*.5,y1+y*.5,z1+z*.5,w,h,d,c,cx,sx,cz,sz,1,0);
+    const cx=y/k,sx=z/k,cz=k/l,sz=-x/l,h=l+gap;
+    if(pool.packed){
+      basis.x=x1+x*.5;basis.y=y1+y*.5;basis.z=z1+z*.5;
+      basis.w=w;basis.h=h;basis.d=d;
+      basis.cx=cx;basis.sx=sx;basis.cz=cz;basis.sz=sz;
+      basis.cy=1;basis.sy=0;
+      return rod(pool,parent,c);
+    }
+    const a=child.elements;
     a[0]=cz*w;a[1]=cx*sz*w;a[2]=sx*sz*w;
     a[4]=-sz*h;a[5]=cx*cz*h;a[6]=sx*cz*h;
     a[8]=0;a[9]=-sx*d;a[10]=cx*d;
@@ -3453,12 +3470,16 @@ function buildLife(B) {
     const x=path[k]+path[k+2]*t,z=path[k+1]+path[k+3]*t;
     const range=(x-ctx.x)**2+(z-ctx.z)**2;
     if(range>145**2)return;
-    if(inView&&(leftClip.x*x+leftClip.y*z+leftClip.z<0||rightClip.x*x+rightClip.y*z+rightClip.z<0))return;
+    // Keep the nearest footsteps continuous through a head turn. Cull
+    // their clothing after steering, once we know the actual position.
+    const close=foot.person&&c.role===WALK&&(x-foot.x)**2+(z-foot.z)**2<3.2**2;
+    if(inView&&!close&&(leftClip.x*x+leftClip.y*z+leftClip.z<0||rightClip.x*x+rightClip.y*z+rightClip.z<0))return;
     const y=streetHeight(c,x,z),d2=range+(ctx.h-y-.85)**2;
     if(d2>145**2)return;
     bubble.center.set(x,y+.83,z);
-    if(inView&&!frustum.intersectsSphere(bubble))return;
+    if(inView&&!close&&!frustum.intersectsSphere(bubble))return;
     const f=g.sample||(g.sample={});
+    f.checkView=close&&inView;
     f.x=x;f.y=y;f.z=z;f.d2=d2;
     f.yaw=path[k+4];
     return f;
@@ -3468,7 +3489,10 @@ function buildLife(B) {
   // keep their own clearance, including when a student has left the room.
   let xMin,xMax,zMin,zMax;
   let carMinX,carMinZ,carMaxX,carMaxZ;
+  const company=[];
   function trafficBounds(){
+    company.length=0;
+    if(foot.person)company.push(foot.person);
     xMin=zMin=Infinity;xMax=zMax=-Infinity;
     carMinX=carMinZ=Infinity;carMaxX=carMaxZ=-Infinity;
     for(const c of B.traffic?.nearby||[]){
@@ -3476,6 +3500,8 @@ function buildLife(B) {
       carMinZ=min(carMinZ,c.z-11);carMaxZ=max(carMaxZ,c.z+11);
     }
     for(const p of B.traffic?.players||[]){
+      if(p===foot.person)continue;
+      if(p.action!=='bike'&&p.action!=='sit'&&!p.flying)company.push(p);
       xMin=min(xMin,p.x-3);xMax=max(xMax,p.x+3);
       zMin=min(zMin,p.z-3);zMax=max(zMax,p.z+3);
     }
@@ -3485,8 +3511,14 @@ function buildLife(B) {
     if(cats)for(const p of cats)if((x-p.x)**2+(z-p.z)**2<(r+.34)**2)return true;
     if(x<xMin||x>xMax||z<zMin||z>zMax)return false;
     for(const p of B.traffic?.players||[]){
+      // In third person the local avatar is also in the render roster.
+      // Its walking clearance is already checked against the swept path.
+      if(p===foot.person)continue;
       if(abs(y-p.y)>2.12||abs(x-p.x)>3||abs(z-p.z)>3)continue;
-      if((x-p.x)**2+(z-p.z)**2<(r+(p.action==='bike'?.94:.397))**2)return true;
+      const dx=x-p.x,dz=z-p.z;
+      if(p.action==='bike'&&Number.isFinite(p.yaw)){
+        if(byWheels(dx,dz,r,sin(p.yaw),cos(p.yaw),.55,.34))return true;
+      }else if(dx*dx+dz*dz<(r+.397)**2)return true;
     }
     return false;
   }
@@ -3513,6 +3545,13 @@ function buildLife(B) {
   // filling the first-person frame. Give runners and bikes time to cross
   // the path before they reach the camera, even on a low frame rate.
   const sight={x:0,z:0,t:-1,ux:0,uz:0,depth:0,margin:0,landing:null};
+  const foot={person:null,x:0,z:0,ux:0,uz:0,reach:0,riding:false};
+  // Use the same wheel centres as cycleContact. Allow extra stopping
+  // distance along the bicycle, without widening it across a parallel lane.
+  function byWheels(x,z,r,u,v,front,width){
+    const d=clamp(x*u+z*v,-.55,front);
+    return (x-d*u)**2+(z-d*v)**2<(r+width)**2;
+  }
   // Ringing the player's bell gives the next few people time to make
   // room. Keep the warning local to the street where the bell was rung.
   let bell=null;
@@ -3543,9 +3582,36 @@ function buildLife(B) {
     // The landing belongs to the arrival script and can move with the gate.
     sight.landing=first&&q&&(ctx.x-q.x)**2+(ctx.z-q.z)**2<23**2&&
       (!person||(ctx.x-q.x)**2+(ctx.z-q.z)**2<4.8**2)?q:null;
+    // The walking direction and the view direction are independent.
+    // Turning to look at a companion must not sweep them out of the shot.
+    const onStreet=person&&!arriving&&!sight.landing&&!person.flying&&person.action!=='sit'&&
+      (typeof mode==='undefined'||!mode||mode.kind==='run');
+    if(onStreet){
+      const x=person.x-foot.x,z=person.z-foot.z,step=Math.hypot(x,z);
+      const moving=foot.person&&dt>.001&&dt<.4&&step>.002&&step<dt*14;
+      foot.ux=moving?x/step:0;foot.uz=moving?z/step:0;
+      const speed=moving?step/dt:0;
+      foot.reach=min(3.35,speed*min(.39,.073*speed));
+      foot.riding=person.action==='bike'&&Number.isFinite(person.yaw);
+      if(foot.riding){
+        // The avatar's yaw is its facing, including a stopped bicycle.
+        // The camera and bell use the walker's opposite Z convention.
+        foot.ux=sin(person.yaw);foot.uz=cos(person.yaw);
+      }
+      foot.x=person.x;foot.z=person.z;
+    }
+    foot.person=onStreet?person:null;
   }
   function inPath(x,y,z,r,steering=false){
     if(steering&&hears(x,y,z,r))return true;
+    if(foot.person){
+      if(!steering&&(x-sight.x)**2+(z-sight.z)**2<(r+.09)**2&&abs(sight.h-y)<2.33)return true;
+      const a=x-foot.x,b=z-foot.z;
+      if(abs(a)>5||abs(b)>5||abs(y-foot.person.y)>2.12)return false;
+      if(foot.riding)return byWheels(a,b,r,foot.ux,foot.uz,steering?1.64+foot.reach:1.61,steering?.394:.28);
+      const d=steering?clamp(a*foot.ux+b*foot.uz,0,foot.reach):0;
+      return (a-d*foot.ux)**2+(b-d*foot.uz)**2<(r+(steering?.352:.18))**2;
+    }
     if(abs(sight.h-y)>3.02)return false;
     const dx=x-sight.x,dz=z-sight.z;
     if(sight.landing){
@@ -3565,13 +3631,27 @@ function buildLife(B) {
     const ride=c.role===RIDE,direction=g.reverse?-1:1;
     const sn=sin(f.yaw),cs=cos(f.yaw),room=g.friend?.69:g.agent.luggage?.57:.332;
     const look=(ride?2.54:c.role===RUN?1.96:1.14)*direction;
-    const continuous=g.prev!==undefined&&t-g.prev>=0&&t-g.prev<.3;
-    const dt=continuous?t-g.prev:.16;
+    // A sidestep may end in empty space but cross a student en route.
+    // Limit the interval on both sides, including remote classmates.
+    // Use the nearest shoulder to steer and to ease a turning pair.
+    const radius=g.agent.umbrella?.688:ride?.797:room;
+    let beside=null,nearest=4.4**2,left=-Infinity,right=Infinity;
+    if(c.role===WALK)for(const p of company){
+      const x=f.x-p.x,z=f.z-p.z,d=x*x+z*z;
+      if(d>=4.4**2||abs(f.y-p.y)>2.12)continue;
+      if(d<nearest){nearest=d;beside=p}
+      if(abs(x*sn+z*cs)>=radius+.76)continue;
+      const across=x*cs-z*sn;
+      if(across>.04)left=max(left,-across);
+      if(across<-.04)right=min(right,-across);
+    }
+    const interval=t-g.prev;
+    const continuous=interval>=0&&interval<(beside?.65:.3);
+    const dt=continuous?(beside?min(.12,interval):interval):.16;
     g.prev=t;
     // Earlier groups keep their line. Predict where both paths will be
     // when this walker reaches each look-ahead point. Stable order avoids
     // two approaching pairs repeatedly stepping into the same gap.
-    const radius=g.agent.umbrella?.688:ride?.797:room;
     const clear=(offset,lead)=>{
       const x=f.x+cs*offset+sn*lead,z=f.z-sn*offset+cs*lead;
       if(c.bridge&&abs(offset)>.72)return false;
@@ -3587,7 +3667,23 @@ function buildLife(B) {
       return !inPath(x,f.y,z,radius,true);
     };
     let target=0;
-    const open=side=>clear(side,look)&&clear(side,look*.46)&&clear(side,0);
+    const open=offset=>{
+      if(offset<left||offset>right||!clear(offset,look)||!clear(offset,look*.46)||!clear(offset,0))return false;
+      if(!continuous||!beside)return true;
+      // An empty parallel lane may be separated by a narrow lamp post.
+      // Sample the diagonal at walking speed, including when returning
+      // to the middle of the pavement. No cost on an open straight path.
+      const from=g.lateralX*cs-g.lateralZ*sn;
+      const shift=offset-from,width=abs(shift);
+      if(width<.34)return true;
+      const steps=max(3,Math.ceil(width/.415));
+      for(let j=1;j<steps;j++){
+        const fraction=j/steps,lane=from+shift*fraction;
+        const lead=direction*min(abs(look),width*fraction*c.pace/1.44);
+        if(!roomAt(c,f.x+cs*lane+sn*lead,f.z-sn*lane+cs*lead,room))return false;
+      }
+      return true;
+    };
     if(!open(0)){
       let prefer=g.slide>0?1:-1;
       if(hears(f.x,f.y,f.z,radius+.43)&&abs(g.slide||0)<.42){
@@ -3596,14 +3692,32 @@ function buildLife(B) {
         prefer=side*(cs*bell.v+sn*bell.u)>0?1:-1;
       }
       let blocked=true;
+      const local=beside&&beside===foot.person;
+      const side=beside?(f.x-beside.x)*cs-(f.z-beside.z)*sn:0;
+      const sharing=local?(inPath(f.x,f.y,f.z,radius,true)||
+        inPath(f.x+sn*look,f.y,f.z+cs*look,radius,true)||
+        inPath(f.x+sn*look*.46,f.y,f.z+cs*look*.46,radius,true)):
+        beside&&abs(side)<radius+.397&&nearest<(abs(look)+radius+.397)**2;
+      if(sharing){
+        // Give up just enough room for two shoulders. Never cross the
+        // player's line to reach the opposite side of a narrow path.
+        if(abs(side)>.04)prefer=Math.sign(side);
+        const cross=local?(foot.ux*cs-foot.uz*sn)*prefer*foot.reach:0;
+        const shift=radius+(local&&!foot.riding?.38:.429)-abs(side)+max(0,cross);
+        const inward=prefer>0&&c.pavement?.pass;
+        const roomToPass=c.pavement?(inward ? .32 : .13):radius+.4;
+        if(shift>0&&shift<=roomToPass&&open(shift*prefer)){
+          target=shift*prefer;blocked=false;
+        }
+      }
       // laneLoop winds inward on the positive side. On a narrow walk only
       // step across to its return track, never over the kerb or a guardrail.
-      if(c.pavement){
+      if(c.pavement&&blocked){
         const {pass}=c.pavement;
         if(pass&&open(pass)){target=pass;blocked=false}
       }else for(let distance=.68;distance<2.6&&blocked;distance+=.55){
-        for(let side=1;side>=-1;side-=2){
-          const lateral=distance*side*prefer;
+        for(let sign=1;sign>=-1;sign-=2){
+          const lateral=distance*sign*prefer;
           if(open(lateral)){
             target=lateral;blocked=false;break;
           }
@@ -3615,15 +3729,17 @@ function buildLife(B) {
         g.shift=(g.shift+2*direction*progress)%c.length;
         g.shift=(g.shift+c.length)%c.length;
         g.turnUntil=t+.85;
-        if((ride||c.pavement)&&!arriving&&continuous)g.brake=t;
-        target=g.slide||0;
+        if((ride||c.pavement||beside)&&!arriving&&continuous)g.brake=t;
       }
+      // The centreline is still blocked during the turn cooldown.
+      // Keep the occupied shoulder until the way back is clear.
+      if(blocked&&c.role!==RUN)target=g.slide||0;
     }
     const prev=continuous?g.slide:target;
     // Keep the speed of a sidestep independent of the width of the gap.
     // Otherwise a change of preferred side can move a person a metre in
     // one frame. Cap the turn of a pair as well as the common displacement.
-    const freeRoam=!arriving&&!g.agent.freshman;
+    const freeRoam=!arriving&&(!g.agent.freshman||beside);
     const step=(target-prev)*(1-Math.exp(-dt*(target?7.6:4.2)));
     const stride=dt*(ride?min(2.52,f.speed*.68):c.role===RUN?2.08:1.44);
     g.slide=prev+(freeRoam?clamp(step,-stride,stride):step);
@@ -3636,14 +3752,50 @@ function buildLife(B) {
       if(roomAt(c,f.x+cs*side,f.z-sn*side,room))target=g.slide=side;
       else if(!g.friend&&roomAt(c,f.x+cs*prev,f.z-sn*prev,.282))target=g.slide=prev;
     }
-    f.x+=cs*g.slide;f.z-=sn*g.slide;
-    if(abs(g.slide)>.006)f.y=streetHeight(c,f.x,f.z);
     const turn=f.yaw+(g.reverse?PI:0)+clamp((target-g.slide)*.34,-.41,.41)*direction;
     const delta=continuous?turn-g.facing:0;
     const angle=atan2(sin(delta),cos(delta))*(1-Math.exp(-dt*10.5));
-    const slew=dt*(ride?4.35:5.3);
+    const slew=dt*(ride?4.35:beside&&g.friend?2.36:5.3);
     g.facing=continuous?g.facing+(freeRoam?clamp(angle,-slew,slew):angle):turn;
     f.yaw=g.facing;
+    let lateralX=cs*g.slide,lateralZ=-sn*g.slide;
+    if(freeRoam&&continuous&&c.role===WALK){
+      // Even a constant sidestep changes direction at a bend. Keep its
+      // world-space motion within the same stride as on a straight path.
+      const dx=lateralX-g.lateralX,dz=lateralZ-g.lateralZ,d2=dx*dx+dz*dz;
+      if(d2>stride*stride){
+        const amount=stride/sqrt(d2);
+        lateralX=g.lateralX+dx*amount;lateralZ=g.lateralZ+dz*amount;
+      }
+      if(beside){
+        // A gap may be open at the end of the manoeuvre but require
+        // walking through the player. Clip just the inward component
+        // against the nearer shoulder, including a turning companion.
+        const px=f.x-beside.x+lateralX,pz=f.z-beside.z+lateralZ;
+        const facingX=sin(f.yaw),facingZ=cos(f.yaw);
+        const seat=g.friend?clamp(pz*facingX-px*facingZ,g.agent.pair,g.friend.pair):0;
+        const u=px+facingZ*seat,v=pz-facingX*seat,d=sqrt(u*u+v*v);
+        if(d>.001&&d<.678){
+          const push=(.678-d)/d;
+          const ax=lateralX+u*push,az=lateralZ+v*push;
+          if(roomAt(c,f.x+ax,f.z+az,room)){lateralX=ax;lateralZ=az}
+        }
+        // Bound actual travel even when the path turns back on itself.
+        // The outside shoulder of a pair moves a little farther in a turn.
+        const u0=f.x+lateralX-g.centreX,v0=f.z+lateralZ-g.centreZ;
+        // The lane clock advances through a dropped frame, even though
+        // the steering interpolation above is deliberately time-capped.
+        const distance=u0*u0+v0*v0,limit=interval*2.1;
+        if(distance>limit*limit){
+          const k=limit/sqrt(distance);
+          lateralX=g.centreX-f.x+u0*k;lateralZ=g.centreZ-f.z+v0*k;
+        }
+      }
+    }
+    g.lateralX=lateralX;g.lateralZ=lateralZ;
+    f.x+=lateralX;f.z+=lateralZ;
+    if(c.role===WALK){g.centreX=f.x;g.centreZ=f.z}
+    if(lateralX*lateralX+lateralZ*lateralZ>.006**2)f.y=streetHeight(c,f.x,f.z);
   }
   function upload(a,n,first=0){
     if(!a||n===0)return;
@@ -3687,8 +3839,8 @@ function buildLife(B) {
       groundClip(frustum.planes[0],leftClip);
       groundClip(frustum.planes[1],rightClip);
     }
-    trafficBounds();
     watchPath(ctx,elapsed,carScene);
+    trafficBounds();
     // The water camera can see gulls above the main view. A null target
     // means no mirror can draw them, even if reflections are turned on.
     const mirrorPossible=ctx.mirrorWater===undefined?
@@ -3699,7 +3851,9 @@ function buildLife(B) {
       if(c.pavement&&arriving)continue;
       if(c.classes&&ctx.night>.55)continue;
       if(c.x0>ctx.x+146||c.x1<ctx.x-146||c.z0>ctx.z+146||c.z1<ctx.z-146)continue;
-      const offscreen=inView&&(outside(leftClip,c)||outside(rightClip,c));
+      const offscreen=inView&&(outside(leftClip,c)||outside(rightClip,c))&&
+        !(foot.person&&c.role===WALK&&c.x0<foot.x+3.2&&c.x1>foot.x-3.2&&
+          c.z0<foot.z+3.2&&c.z1>foot.z-3.2);
       const metres=c.pace*elapsed;
       for(const g of c.group){
         if(g.cohort>=groups&&!g.agent.freshman)continue;
@@ -3779,6 +3933,10 @@ function buildLife(B) {
           (streetHeight(f.c,x+.46*si,z+.46*co)-streetHeight(f.c,x-.46*si,z-.46*co))/.92,-.28,.28));
         if(B.traffic&&a.role!==RUN&&f.d2<89**2)B.traffic.walkers.push({x,y,z,r:a.role===RIDE?.432:a.luggage||a.umbrella?.549:.308,
           role:a.role,yaw:f.yaw,speed:f.speed,umbrella:a.umbrella,luggage:a.luggage,style:a.style,gear:a.gear,phase:a.phase});
+        if(f.checkView&&!mirrorPossible){
+          bubble.center.set(x,y+.83,z);
+          if(!frustum.intersectsSphere(bubble))continue;
+        }
         const oldLook=a.look,oldWave=a.wave;
         a.look=a.wave=0;
         if(level===0&&a.role===WALK&&f.d2<11**2){
