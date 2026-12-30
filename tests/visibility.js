@@ -440,6 +440,10 @@ window.inspectShore=()=>{
   // in range order and writes packed words. Verify all four channels,
   // including the open gaps between the pavement and the leaves.
   const occ=uniforms.uOcc.value.image,rows=height/2;
+  const grade=code=>code<=193?(code-64)/3:43+(code-193)*5/3;
+  for(let code=0;code<256;code++){
+   if(Math.abs(skylineGrade(code)-grade(code))>1e-9)throw Error('Shore elevation code '+code)
+  }
   const ref=new Uint8Array(rows*width*4),eye=camera.position;
   const above=max(.16,eye.y-state.x);
   for(let i=0;i<width;i++){
@@ -448,7 +452,7 @@ window.inspectShore=()=>{
    for(let d=262;d>5;d-=d>125?4.19:2.48){
     const x=floor((eye.x+1500)*occ.width/2560+d*dx),z=floor((840-eye.z)*occ.height/2200+d*dz);
     if(x<0||x>=occ.width||z<0||z>=occ.height)continue;
-    const k=4*(z*occ.width+x),ground=(occ.data[k+3]-64)/3-state.x;
+    const k=4*(z*occ.width+x),ground=grade(occ.data[k+3])-state.x;
     const tree=occ.data[k+1]/7,roof=occ.data[k]>5?occ.data[k]/2.7:0;
     if(ground<.38&&!tree&&!roof)continue;
     const hue=roof?occ.data[k+2]:0;

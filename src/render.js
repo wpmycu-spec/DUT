@@ -480,6 +480,10 @@ function mirrorTarget(cam){
  if(best)best.strength=strength;
  return best
 }
+// Match gradeOf() for the two DEM scales packed by buildSkyline().
+function skylineGrade(code){
+ return (code-64+4*max(0,code-193))/3
+}
 // On the light preset, trace the low skyline only when the eye has moved.
 // Two 256 x 64 angular profiles share the existing mirror sampler. Their
 // contents are material weights, so lighting and seasons can change without
@@ -520,7 +524,7 @@ const lowWaterline=(()=>{
    for(let i=0;i<columns;i++){
     const x=floor(x0+d*dx[i]),z=floor(z0+d*dz[i]);
     if(x<0||x>=width||z<0||z>=height)continue;
-    const index=4*(z*width+x),base=(data[index+3]-64)/3-y;
+    const index=4*(z*width+x),base=skylineGrade(data[index+3])-y;
     const crown=data[index+1],tree=crown/7,roof=data[index]>5?data[index]/2.7:0;
     if(base<.38&&!tree&&!roof)continue;
     const top=min(rows,round(sqrt((heightAbove+max(0,base+max(roof,tree)))*scale)));
