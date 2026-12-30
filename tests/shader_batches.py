@@ -9,6 +9,7 @@ from session_browser import private_build, sync_playwright, view
 
 
 CHECK_BATCHES = r"""(()=>{
+ if(new Set(Object.values(MM)).size!==Object.keys(MM).length)throw Error('Duplicate material ID');
  const faceOnly=new Set([17,20,21,22,23,24,25,26,27,28,29,32,33,37,38]);
  const nonBox=new Set([15,16,31,35]);
  const plantFinishes=new Set([8,10,13,30,31,35]);
@@ -79,7 +80,7 @@ CHECK_BATCHES = r"""(()=>{
  const frames=new Map();
  const grilles=[0,1,2].map(i=>geomOf('air-guard'+(i?':'+i:'')));
  const fans=new Map(grilles.map(g=>[g.attributes.position,grilles]));
- count.inlets=0;count.cases=0;count.goals=0;
+ count.inlets=0;count.cases=0;count.twin=0;count.goals=0;
  for(const [key,g] of shapeBank)if(key.startsWith('goal-')&&!key.includes(':')){
   const bands=[g,geomOf(key+':1'),geomOf(key+':2'),geomOf(key+':3')];
   for(const level of bands)frames.set(level.attributes.position,bands)
@@ -195,6 +196,7 @@ CHECK_BATCHES = r"""(()=>{
     throw Error('Shader excludes finish '+id+' in mesh '+o.id+', instance '+i);
    if(plant&&!plantFinishes.has(id))throw Error('Unexpected plant finish '+id);
    if(id>=MM.airLeft&&id<=MM.ventTandem)count.cases++;
+   if(id===MM.ventPair||id===MM.ventTandem)count.twin++;
    count[box?'boxes':plant?'plants':'closed']++;
    if(id===10){road=true;count.surfaces++}
    if(id!==5)continue;
@@ -233,7 +235,10 @@ CHECK_BATCHES = r"""(()=>{
   throw Error('Uncovered stems '+JSON.stringify([count.painted,painted.size,count.wrapped,staked.size]));
  for(const {kind} of fittings.values())if(!count[kind])throw Error('Missing '+kind);
  if(count.goals!==30)throw Error('Goal frames missing');
- if(count.inlets!==5528||count.cases!==5500)throw Error('Incomplete coolers '+JSON.stringify(count));
+ // The surveyed north court end walls replace the old repeated AC bays.
+ // Twin-fan roof units need exactly one extra inlet each.
+ if(count.cases!==5469||count.twin!==28||count.inlets!==count.cases+count.twin)
+  throw Error('Incomplete coolers '+JSON.stringify(count));
  return count
 })()"""
 

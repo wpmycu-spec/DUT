@@ -261,7 +261,7 @@ const hemi=new T.HemisphereLight('#fff7ed','#ced1d1',1.86),sunLamp=new T.Directi
 scene.add(hemi,sunLamp);
 // The root stays at the origin. Descendants manage their own updates.
 scene.matrixAutoUpdate=false;
-const MM={stone:0,brick:1,wood:2,metal:3,roof:4,glass:5,lit:6,flat:7,leaf:8,track:9,lawn:10,white:11,bark:12,petal:13,shingle:14,plane:15,cedar:16,atrium:17,tile:18,soldier:19,evergreen:30,summerBloom:31,walkBrick:32,walkStone:33,granite:34,hydrangea:35,bronze:36,gardenWalk:37,tunnel:38,ashlar:39,smokedGlass:40,trimLight:41,wrap:44,terrace:45,overprint:46,airLeft:47,airRight:48,ventRoof:49,ventPair:50,ventTandem:51};
+const MM={stone:0,brick:1,wood:2,metal:3,roof:4,glass:5,lit:6,flat:7,leaf:8,track:9,lawn:10,white:11,bark:12,petal:13,shingle:14,plane:15,cedar:16,atrium:17,tile:18,soldier:19,evergreen:30,summerBloom:31,walkBrick:32,walkStone:33,granite:34,hydrangea:35,bronze:36,gardenWalk:37,tunnel:38,ashlar:39,smokedGlass:40,trimLight:41,curtainedGlass:44,squareTile:45,foyerGlass:46,airLeft:47,airRight:48,ventRoof:49,ventPair:50,ventTandem:51,wrap:52,terrace:53,overprint:54};
 const palette=new Map();
 function rgb(c){
  if(palette.has(c))return palette.get(c);
@@ -324,7 +324,7 @@ function instance(kind,x,y,z,w,h,d,c,yaw,m,lod=0,quat=null){
  let level=forcedLOD||lod;
  if(level!==8&&!cycleRecord&&x<3800&&m==='metal'&&kind==='b'&&
     min(abs(w),abs(d))<=.16&&tall>=.418&&tall<5.6&&y-terrain(x,z)<4.65)level=8;
- let id=batchKey(x,z)+'/'+kind+'/'+level+(cycleRecord?'/park':''),o=batches.get(id);
+ let id=(cycleRecord?.batch||batchKey(x,z))+'/'+kind+'/'+level+(cycleRecord?'/park':''),o=batches.get(id);
  if(!o){o=new CampusBatch(kind,level,!!cycleRecord);batches.set(id,o)}
  if(cycleRecord)cycleRange(o,o.count*16,16,true);
  if(quat)tmpMat.makeRotationFromQuaternion(quat);else tmpMat.makeRotationY(yaw);
@@ -368,7 +368,7 @@ function polygonFace(points,c,m,uv=null,nrm=null,bb=null){
  if(points.length<3)return;
  const [a,b,d]=points;
  if(!bb){
-  const k=batchKey(a[0],a[2])+'/'+forcedLOD;
+  const k=(cycleRecord?.batch||batchKey(a[0],a[2]))+'/'+forcedLOD;
   bb=triBatches.get(k);
   if(!bb){bb=new CampusFaces(forcedLOD);triBatches.set(k,bb)}
  }

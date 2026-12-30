@@ -901,6 +901,15 @@ function* assembleMobility(B) {
     try{
       forcedLOD=2;
       for(const item of blueBays)blueRow(...item);
+      // Add these last so the new pedal cycles never reshuffle the
+      // existing campus parking, colours or numbered shared-bike pool.
+      for(const [i,{frame,color}] of (B.gradCycles||[]).entries()){
+        // The same four-metre bins used across campus also isolate the
+        // small entrance stand from the west row behind the doors.
+        bicycle(frame,color,i%3);
+        stats.bicycles++;
+      }
+      delete B.gradCycles;
     }finally{forcedLOD=before}
     if(B.cycleRows?.size){
       const pool=cycleStyles.map((style,i)=>({

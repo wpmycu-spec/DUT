@@ -3,7 +3,7 @@
 // follow the relief, sharing the same triangles as the collision sampler.
 const surfaceColors={
  // The metasequoia walk, needle bed, dorm courts and cycle bays.
- keyblock:'#b3ad9b',pinebed:'#71563e',grovepath:'#b99d8d',clayset:'#b09883',cyclepaver:'#a3b5a4',
+ keyblock:'#b3ad9b',pinebed:'#71563e',grovepath:'#b99d8d',clayset:'#b09883',cyclepaver:'#a3b5a4',gradStone:'#a4a39e',
  blueTrack:'#719eae',blueApron:'#2d95bd',rose:'#b58879',lawn:'#80994e',road:'#74757c',asphalt:'#6c6d71',gravel:'#a99889',pinkwalk:'#c3a998',squaretile:'#c3c4ca',path:'#c5b5a3',sand:'#cdb48b',paving:'#c2bdb3',brick:'#bc8168',
  treewell:'#6f5f4e',track:'#b95340',court:'#469d94',curb:'#aaa99d',white:'#ece7dc',yellow:'#edc068',dirt:'#aa8b5e',
  };
@@ -886,6 +886,19 @@ function makeGroundMaterial(winter){
      base=mix(base,vec3(.741,.674,.617),.736);
      base+=.068*grit.g+.046*speckle;
     }
+   }else if(abs(g.x-292.)<45.&&abs(g.y+753.)<48.&&swatch(base,vec3(164.,163.,158.))){
+    // The south court has grey stone in broad fields. Fit six by eight
+    // slabs to a field and line them up with the 50.4 m podium edge.
+    vec2 q=mat2(.999874,-.015871,.015871,.999874)*(g-vec2(290.06,-771.685));
+    tiles=q/vec2(.8,.6);
+    courtTile=true;joint=vec2(.006,.008);shade=.107;depth=.357;
+    vec2 footprint=max(vec2(.012),fwidth(q));
+    vec2 seam=abs(mod(q+2.4,4.8)-2.4);
+    vec2 band=clamp((.059+.5*footprint-seam)/footprint,vec2(0.),min(vec2(1.),.118/footprint));
+    float reach=1.-smoothstep(.22,.86,max(footprint.x,footprint.y));
+    float field=hash12(floor(q/4.8))-.5;
+    base*=1.+reach*(.074*field-.169*max(band.x,band.y));
+    pattern=max(pattern,.56*reach);
    }else if(base.b>base.r+.009&&base.r>.61){
     tiles=g*6.;
     if(abs(g.x-4.)<32.5&&g.y>233.7&&g.y<262.9){

@@ -81,8 +81,13 @@ window.weatherProbe=()=>{
  const pv=z=>f.wp([0,2.41,z]);
  const h=B.frame(-1.86,19.19,.0091,B.g(-2,25)+1.19);
  const hall=z=>h.wp([0,1.69,z]);
+ const anchor=uniforms.uGradPorch.value;
+ if(anchor.y<0)throw Error('graduate portico missing');
+ const porch=B.frame(anchor.x,anchor.z,Math.asin(anchor.w),anchor.y);
+ const graduate=z=>porch.wp([0,1.83,z]);
  const t=boyuanTube;
  const cases={
+  graduate:[graduate(1.39),graduate(.57),graduate(5.72)],
   pavilion:[pv(0),pv(2.1),pv(4.8)],
   outside:[pv(5.7),pv(1.7),pv(8.7)],
   hall:[hall(-2.7),hall(-5.2),hall(6.6)],
@@ -171,6 +176,7 @@ window.cycleProbe=()=>{
   }
  }
  quality=tier;visualOptions.conserve=lowPower;
+ const balance=[.042,.013,-.016],luma=[.2126,.7152,.0722];
  for(season=0;season<4;season++){
   setLighting(0);w.restore({weather:'auto',skyTime:'auto',skyHour:0});
   const p=V3(-109,terrain(-109,163)+1.72,163);
@@ -190,14 +196,24 @@ window.cycleProbe=()=>{
    if(!sky.every(Number.isFinite)||!key.every(Number.isFinite))throw Error('invalid diffuse light');
    const sunlight=uniforms.uDirect.value;
    const gain=(.957+.224*uniforms.uEvening.value)*(1-.858*night)*(1-.42*uniforms.uBlueHour.value);
-   // The clear-sky key is slightly warmer, fading with cloud and blue hour.
-   const direct=(1-night)*(1-u.y)*(1-uniforms.uBlueHour.value);
+   // Clear daylight has a warmer key. Check each channel against its
+   // calibrated clear-sky gain, fading to neutral under cloud or at night.
+   const openSky=(1-night)*(1-u.y),clear=openSky*(1-uniforms.uBlueHour.value);
+   const redBounce=.081*sunlight.x*openSky*(season===3?.23:1);
+   let wallLight=0,groundLight=0;
    for(let j=0;j<3;j++){
-    const tint=1+[.042,.013,-.016][j]*direct;
-    if(abs(key[j]-(sunlight.getComponent(j)*gain*tint)**2)>1e-6)throw Error('stale daylight');
+    const direct=sunlight.getComponent(j)*gain*(1+balance[j]*clear);
+    if(abs(key[j]-direct*direct)>1e-6)throw Error('stale daylight '+[season,i,j,key[j],direct*direct]);
     const base=sky[j],top=base+sky[j+3]+sky[j+6],bottom=base-sky[j+3]+sky[j+6];
-    if(!(top>base&&base>bottom&&bottom>.0))throw Error('inverted sky and ground');
+    // A sunlit path can return more red than a shaded wall. Bound the
+    // excess by the direct bounce and keep the full brightness ordering.
+    const bounce=j===0?redBounce:0;
+    if(!(top>base&&top>bottom&&base>bottom-bounce&&bottom>.0))
+     throw Error('inverted sky and ground '+[season,i,j,top,base,bottom,bounce]);
+    wallLight+=luma[j]*base*base;
+    groundLight+=luma[j]*bottom*bottom;
    }
+   if(!(wallLight>groundLight))throw Error('inverted diffuse luminance '+[season,i]);
    if(w.fade<0||w.fade>1||!Number.isFinite(w.fade)||u.x<0||u.x>1)throw Error('invalid weather');
    if(i===6*stepsPerHour&&sun.x<.8||i===18*stepsPerHour&&sun.x>-.8)throw Error('sun did not cross campus');
    low=min(sun.y,low);high=max(sun.y,high);

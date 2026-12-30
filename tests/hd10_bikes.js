@@ -84,6 +84,28 @@
    test(same(coordinates(b),restored[bikes.indexOf(b)]),'restore mismatch',b.x,b.z);
    report.returned++;
  }
+ // The two pedal cycles in the courtyard are individual parked
+ // frames. Approach each from the plaza, clear the ramp and ride south.
+ const grad=pedal.filter(b=>b.x>273&&b.x<314&&b.z> -771&&b.z< -767);
+ test(grad.length===2,'graduate court bicycle count',grad.length);
+ report.gradRides=0;
+ for(const b of grad){
+   const z=b.z+1.54;
+   test(passable(b.x,z,.365),'graduate bicycle approach',b.x,z);
+   placeWalker(b.x,z,PI);
+   test(nearbyCycle(walker,3.9)===b,'graduate bicycle selection',b.x,z);
+   changeTravel('bike');
+   test(walker.bike&&activeCycle===b,'graduate bicycle mount',b.x,z);
+   if(!walker.bike)continue;
+   const start=walker.z;
+   pressed.add('KeyW');
+   for(let j=0;j<8;j++)travelSteps(1/30);
+   pressed.clear();
+   test(walker.z-start>.78,'graduate bicycle exit',b.x,z);
+   changeTravel('bike');
+   test(!activeCycle&&same(coordinates(b),restored[bikes.indexOf(b)]),'graduate bicycle return',b.x,z);
+   report.gradRides++;
+ }
  for(const site of docks){
    const items=added.filter(b=>b.dock===site.tag);
    const f=B.frame(site.x,site.z,site.yaw);

@@ -650,7 +650,7 @@ function treeBoleMaterial(){
   float d=length(vP-cameraPosition),h=max(vBark.z,0.);
   float mat=floor(vWood.a*255.+.5),kind=mod(mat,16.);
   float white=floor(mat/16.)*.1;
-  bool cedar=kind==7.,plane=kind==8.;
+  bool cedar=kind==7.,plane=kind==8.||kind==9.;
   vec3 n=normalize(vN),bark=vWood.rgb;
   vec4 plate=texture2D(uBark,vBark.xy);
   float age=no(vP.xz*1.29+vec2(vP.y*.457,-vP.y*.146));
@@ -699,6 +699,12 @@ function treeBoleMaterial(){
    float phase=h*91.+plate.b*5.+age*2.;
    float brush=sin(phase)*(1.-smoothstep(.97,3.14,fwidth(phase)));
    vec3 lime=vec3(.902,.895,.851)*(.98+.364*fibre+.153*(plate.a-.5)+.143*(age-.5)+.023*brush);
+   // A brushed yellow band on the whitewashed west walk trunks.
+   // Reuse the stem height and bark plate without a second cylinder.
+   if(kind==9.){
+    float ring=1.-smoothstep(.068-blur,.068+blur,abs(h-edge+.091));
+    lime=mix(lime,vec3(.974,.755,.136)*(.94+.126*fibre),ring);
+   }
    bark=mix(bark,lime,chalk);
   }
   // Ridges face different directions all the way around, including the
@@ -977,7 +983,7 @@ async function createGroves(checkpoint){
  }
  for(let {x,z,type,form} of treeList){
   const cell=cellOf(x,z);
-  cell.size+=type==='redwood'?74:type==='poplar'?38:type==='pine'?(form==='spreading'?44:28):type==='willow'?44:26;
+  cell.size+=type==='redwood'?74:type==='poplar'?38:type==='pine'?(form==='spreading'||form==='fir'?44:28):type==='willow'?44:26;
   cell.far.size+=type==='redwood'||type==='poplar'||type==='pine'?5:4
  }
  let queued=0,capacity=0;
@@ -1087,9 +1093,10 @@ async function createGroves(checkpoint){
   // The conifer at the memorial is older and broader than the regular
   // young rows. Open out its lower whorls, keeping the same atlas and
   // texture, with a few shorter sprays just above the sculpture.
-  const spreading=pine&&tree.form==='spreading',columnar=pine&&tree.form==='columnar';
-  const tiered=pine&&!columnar&&!spreading;
-  const wide=h*(met?.213:pop?.171:spreading?.411:columnar?.118:pine?.256:willow?.414:pink?.421:ginkgo?.382:.421)*(.88+r()*.25);
+  const spreading=pine&&tree.form==='spreading',screen=pine&&tree.form==='screen';
+  const columnar=screen||pine&&tree.form==='columnar';
+  const tiered=pine&&!columnar&&!spreading,fir=tiered&&tree.form==='fir';
+  const wide=h*(met?.213:pop?.171:spreading?.411:screen?.172:columnar?.118:fir?.223:pine?.256:willow?.414:pink?.421:ginkgo?.382:.421)*(.88+r()*.25);
   // Keep low limbs of pines and young street trees clear of a walker.
   const roadside=h>=3.1&&(pine||h<7.71)&&isRoad(x,z,wide*(tiered?1.43:1.13));
   let tall=met?h-clamp(h*.226,3.94,5.3):h*(pop?.661:pine?.812:willow?.56:.59);
@@ -1104,7 +1111,8 @@ async function createGroves(checkpoint){
   const mature=ginkgo&&h>=7.2;
   const habit=mature?sin(x*3.56-z*2.47):0;
   const stem=met?.976:pop?.81:pine?.79:mature?.537+.037*habit:.676;
-  const plane=(type==='decid'||type==='poplar')&&h>7.7&&isRoad(x,z,6.8);
+  const marked=tree.form==='yellowBand';
+  const plane=marked||(type==='decid'||type==='poplar')&&h>7.7&&isRoad(x,z,6.8);
   const barkMat=met?'cedar':plane?'plane':'bark';
   // Crown centres are not identical to the painted tree pit. Tilt the stem
   // toward a broad fork and grow buttress roots on the roadside plane trees.
@@ -1121,7 +1129,7 @@ async function createGroves(checkpoint){
   // real lean and flutes of the trunk, right to the edge of the paint.
   const wh=tree.form==='staked'?0:tree.form==='brushed'?1.2:
    h>=6&&!pine&&!unpainted?(met?1.17:min(1.38,h*.14))+.061*sin(x+z):0;
-  boles.plant(o,met,x,y,z,px,h*stem,pz,trunk,sway,rgb(bark),plane?8:typeId,wh);
+  boles.plant(o,met,x,y,z,px,h*stem,pz,trunk,sway,rgb(bark),marked?9:plane?8:typeId,wh);
   const clr=pick(pine?['#385a3c','#386147','#495d40']:willow?['#72933f','#759647']:ginkgo?['#719531','#6c963d']:pop?['#557c39','#628438']:['#53793c','#658d3c','#42713d','#477d37','#658748','#80a53f'],r);
   // In the 00:33.6 south gate view the lower ranks form a deep, nearly
   // closed canopy. Blend back into the open avenue along the bend.
@@ -1368,6 +1376,17 @@ async function createGroves(checkpoint){
      const axis=(sy-y)/(h*stem),bx=x+px*axis,bz=z+pz*axis;
      const az=mix(a,angle,.53),dx=sin(az)*reach,dz=cos(az)*reach;
      spray(bx+dx*.5,sy+up*.5,bz+dz*.5,width,span,az,atan2(reach,up),shade,kind,false,roll);
+     if(fir&&j<4){
+      // The lower fans in the lecture court have drooping ends. Branch
+      // from the tilted stem rather than crossing two flat crowns. Keep
+      // the regular distant silhouette and the existing random sequence.
+      const fork=az+((i+j)%2?1:-1)*(.653+.194*wave);
+      const length=reach*(.711+.064*curl);
+      const lift=up*.129-(roadside&&!j?.046:.174)*length;
+      spray(bx+dx*.361+sin(fork)*length*.5,sy+up*.32+lift*.5,
+       bz+dz*.361+cos(fork)*length*.5,width*.574,hypot(length,lift),
+       fork,atan2(length,lift),shade*.839,kind,false,-roll*.683);
+     }
      if(j<3&&(i+j)%2===0){
       const elbow=.414+.077*wave,branch=trunk*(.306-.191*t);
       const mx=bx+dx*elbow,mz=bz+dz*elbow,my=sy+up*elbow+reach*.049;

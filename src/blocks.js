@@ -343,6 +343,14 @@ function* secondaryBlocks(B){
   // replace it with the generated roof elevation below.
   const height=n==='主楼'?24.6:l*(k==='dormitory'?3.11:3.86)+1.2;
   const footprint={...bb,p,id,n,roof:terrain(bb.x,bb.z)+height};
+  // Stepped bespoke roofs share outlines with the reflection atlas.
+  // Index the higher portions separately to preserve low flight over
+  // lecture halls without weakening clearance around a pitched ridge.
+  if(info.roofSections){
+   footprint.roof=min(...info.roofSections.map(([,top,clear=top])=>clear));
+   for(const [part,top,clear=top] of info.roofSections)
+    if(clear>footprint.roof)objects.add({...bounds(part),p:part,roof:clear},part);
+  }
   objects.add(footprint,p,6);
   if(info.custom||ip.has(id))continue;
   let dorm=k==='dormitory'||k==='apartments',west=bb.x< -716&&c,lab=/研究|实验室|厂|船池|汽/.test(n);
