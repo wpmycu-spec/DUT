@@ -542,6 +542,11 @@ function mapClick(cmd,val){
   // Only this explicit shortcut changes the season. Normal travel keeps
   // the player's sky, including the garden's quiet winter appearance.
   moveTo('qingyun');
+  // The gap by the east bed frames the whole arc, including on a
+  // wide phone. Leave the saved camera preference alone for travel.
+  const x=-289.23,z=-86;
+  placeWalker(x,z,atan2(qingyunPool.x-x,z-qingyunPool.z),.113);
+  walker.third=false;
   modulesUI.day.manualTime();
   season=1;setLighting(3);
   campusWeather.restore({weather:'clear',skyHour:21});

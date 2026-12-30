@@ -167,6 +167,8 @@ def exercise(page, touch, output):
     press('#selection [data-act=gardenShow]')
     assert js("!panelKey&&season===1&&period===3&&night===1&&campusWeather.clock==='fixed'")
     assert js("locateName(walker.x,walker.z)==='青云路喷泉'&&profile.visits.includes('qingyun')")
+    assert js("!walker.third&&passable(walker.x,walker.z,.55)")
+    assert js("dist2(walker.x+8.8*sin(walker.yaw),walker.z-8.8*cos(walker.yaw),qingyunPool.x,qingyunPool.z)<.01")
     assert not errors and js("dom('fatal').hidden"), errors
     print('PASS', 'touch' if touch else 'desktop', 'campus fit, gestures, reset and reopen', flush=True)
 
