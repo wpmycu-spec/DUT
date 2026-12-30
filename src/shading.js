@@ -59,6 +59,7 @@ reg('uMirrorMap',null);reg('uMirrorMatrix',mat4());reg('uMirrorOn',0);
 reg('uFineLight',0);reg('uBlueHour',0);
 reg('uPavilionRoof',new T.Vector4(0,0,0,0));reg('uPavilionAxis',new T.Vector2(1,0));
 reg('uHallRoof',new T.Vector4(0,-1e4,0,0));reg('uHallAxis',new T.Vector4(1,0,0,0));
+reg('uGradPorch',new T.Vector4(0,-1e4,0,0));
 reg('uGateBase',V3(0,-1e4,0));reg('uGateAxis',new T.Vector2(1,0));
 reg('uBochuanRoof',new T.Vector4(0,0,-1e4,-1e4));
 reg('uLingxiRoof',new T.Vector4(0,0,-1e4,0));
@@ -890,7 +891,7 @@ void main(){
  // An affine position always has w=1, including the three-component
  // columns used for the fixed geometry. Do not propagate a padded w.
  p=vec4((instanceMatrix*p).xyz,1.);
- if(abs(finish.a*255.-5.)<.5){
+ if(abs(finish.a*255.-5.)<.5||abs(finish.a*255.-44.)<.5){
   vec2 cell=floor(vec2(dot(instanceMatrix[3].xz,vec2(.31,.29)),instanceMatrix[3].y*.26));
   vec3 a=fract(vec3(cell.xyx)*vec3(.1031,.11369,.13787));a+=dot(a,a.yzx+19.19);vPane=fract((a.x+a.y)*a.z);
  }
@@ -911,13 +912,24 @@ void main(){
 // Settling snow and airborne particles use the same roof outlines.
 const shelterGL=`
 uniform vec4 uPavilionRoof,uHallRoof,uHallAxis,uBochuanRoof,uLingxiRoof;
-uniform vec4 uTrainingFrame;
+uniform vec4 uTrainingFrame,uGradPorch;
 uniform vec2 uPavilionAxis;
+vec2 gradLocal(vec2 delta){
+ float s=uGradPorch.w,c=sqrt(max(.0,1.-s*s));
+ return mat2(c,s,-s,c)*delta;
+}
 vec2 lingxiLocal(vec2 v){
  float a=uLingxiRoof.w;
  return mat2(cos(a),sin(a),-sin(a),cos(a))*v;
 }
 float shelterEdge(vec3 p){
+ // The red piers are set inside a 2.06 m recess. Keep snow and rain
+ // outside the glazing, including when the camera is under the canopy.
+ vec3 recess=p-uGradPorch.xyz;
+ if(recess.y<6.74&&dot(recess.xz,recess.xz)<45.){
+  vec2 q=gradLocal(recess.xz);
+  return max(abs(q.x)-5.705,abs(q.y-1.03)-1.03);
+ }
  // Two heights at the north library entrance. The projecting canopy
  // follows the curved colonnade, the reading atrium has a higher roof.
  vec2 bc=p.xz-uBochuanRoof.xy;
@@ -973,7 +985,7 @@ void main(){
  float m=floor(vC.a*255.+.5);vec3 c=vC.rgb;
  // Glazed spandrels use the same weather and shadow path as windows.
  // glassTone reads the unmodified finish to suppress a room behind them.
- if(m==40.||m==42.||m==43.)m=5.;
+ if(m==40.||m==42.||m==43.||m==44.||m==46.)m=5.;
  float st=hash12(floor(vec2(p.x*.28+p.z*.27+.52,p.y*.249+.18)));
  vec2 uv=(abs(n.y)>.55)?p.xz:vec2(abs(n.x)>.62?p.z:p.x,p.y);
  vec3 granules=texture2D(uGrain,uv*.116).rgb-.5;
@@ -1083,11 +1095,24 @@ void main(){
   vec3 frameColor=m==22.?vec3(.28,.33,.38):mix(c,vec3(.92,.91,.86),.5);
   c*=.86+.14*smoothstep(.002,.07,f.y);
   if(m==23.){vec2 t=uv*vec2(3.3,9.2);t.x+=floor(t.y)*.5;c*=.95+.07*slim(t,vec2(.06,.13));}
+  // Beishan A/B. The cream plaster surround is flush above the sill.
+  // Filter in bay space, including on the rotated hillside elevations.
+  if(m==24.){
+   float surround=1.-smoothstep(.032-aa,.032+aa,b);
+   c=mix(c,vec3(.925,.892,.827),surround);
+  }
   c=mix(c,frameColor,1.-smoothstep(.016-aa,.016+aa,b));
   vec3 pane=vec3(.34,.46,.54)*(.72+seed*.46);
   if(seed>.72&&f.y>.52+(seed-.83)*1.8)pane=mix(pane,vec3(.86,.77,.61),.62);
   float bar=min(abs(f.x-.5),abs(f.y-.648));
   if(m==22.)bar=min(bar,abs(abs(f.x-.5)-.24));
+  // Graduate teaching bar. A narrow opening sash and its short
+  // fanlight run down the left of each large fixed classroom pane.
+  if(m==25.){
+   bar=min(abs(f.x-.367),max(abs(f.y-.651),f.x-.37));
+   float sill=step(k.x,.022)*(1.-smoothstep(.006,.023+aa,abs(f.y-.205)));
+   c=mix(c,vec3(.78,.764,.694),sill*.68);
+  }
   glass=(1.-smoothstep(-.017-aa,-.017+aa,b))*smoothstep(.005-aa,.015+aa,bar);
   c=mix(c,pane,glass);st=seed;
   // Light on the reveal and sill belongs to the same occupied bay. Fade
@@ -1127,12 +1152,13 @@ void main(){
   }
  }else
  #endif
- if(m==18.||m==19.){
+ if(m==18.||m==19.||m==45.){
   // Stack-bond facing tiles and the narrow, upright courses over windows.
   // Integrate the 5 mm joints over the pixel footprint. Blend each axis
   // to its mean coverage independently as the courses go subpixel.
   vec2 freq=vec2(4.88,16.67);
   if(m==19.)freq=freq.yx;
+  if(m==45.)freq=vec2(2.76); // square tile on the graduate lecture hall
   vec2 grid=uv*freq,foot=max(fwidth(grid),vec2(.0001));
   vec2 gap=.005*freq,edge=abs(fract(grid+.5)-.5);
   vec2 seam=clamp((.5*(gap+foot)-edge)/foot,vec2(0.),min(vec2(1.),gap/foot));
@@ -1140,7 +1166,10 @@ void main(){
   seam=mix(gap,seam,weight);
   float amount=seam.x+seam.y-seam.x*seam.y;
   float variation=(hash12(floor(grid))-.5)*min(weight.x,weight.y);
-  vec3 tile=c*(1.+.175*variation+.048*granules.g);
+  // The small square tiles on the lecture wing read as a continuous
+  // pale surface beyond the court. Keep their grout, not a checkerboard.
+  float contrast=m==45.?.034:.175;
+  vec3 tile=c*(1.+contrast*variation+.048*granules.g);
   vec3 joint=mix(c*.518,vec3(.41,.388,.36),.35);
   c=mix(tile,joint,amount);
   glint=.046*(1.-amount);
@@ -1666,6 +1695,28 @@ void main(){
    o+=strength*c*(vec3(.231,.138,.103)+vec3(.248,.24,.123)*(spill+.53*reveal));
   }
  }
+ // Under the graduate portico: the canopy shades the upper stone and
+ // jambs. Two opal strips bounce warm light onto the red piers at dusk.
+ // The frame comes from the mapped doorway, not a screen-space effect.
+ #ifndef PLANT_BATCH
+ vec3 porch=p-uGradPorch.xyz;
+ if(ds<50.&&dot(porch.xz,porch.xz)<77.&&abs(porch.y-3.2)<4.2&&m!=6.&&glass<.01){
+  vec2 local=gradLocal(porch.xz);
+  float x=abs(local.x),z=local.y;
+  float bay=(1.-smoothstep(5.69,5.88,x))*smoothstep(-.21,.07,z)*(1.-smoothstep(2.12,3.12,z));
+  float below=6.74-porch.y;
+  float interior=bay*smoothstep(-.03,.05,below)*(1.-smoothstep(35.,50.,ds));
+  float corner=(1.-smoothstep(.0,.53,min(abs(below),abs(x-5.69))))*.23;
+  float foot=1.-smoothstep(.0,.42,abs(porch.y));
+  o*=1.-interior*(.083+corner+.154*foot);
+  vec2 light=vec2(x-2.319,z-1.03);
+  float pool=1./(1.+dot(light,light)*.84+below*below*.143);
+  float wash=1.-smoothstep(.12,1.26,abs(x-4.24));
+  float raised=smoothstep(.0,6.74,porch.y);
+  vec3 warmth=vec3(1.,.694,.39)*uNight;
+  o+=c*interior*(warmth*(.67*pool+.21*wash*raised)+vec3(.04,.047,.051)*(1.-raised)*(1.-uNight));
+ }
+ #endif
  if(uIndoor>.5&&uChamber.x>0.&&abs(p.x-uChamber.x)<38.){
   o=roomLight(o,p,n,rd,m);glint=0.;
  }
@@ -2243,7 +2294,7 @@ function litBays(positions,sizes,colours){
   const finish=obj.geometry.attributes.finish.array,t=obj.instanceMatrix.array;
   const stride=obj.instanceMatrix.itemSize,sy=stride/4,sz=2*sy,origin=3*sy;
   for(let i=0;i<obj.count;i++){
-   if(finish[i*4+3]!==5)continue;
+   if(finish[i*4+3]!==MM.glass&&finish[i*4+3]!==MM.curtainedGlass)continue;
    const j=i*stride,k=j+origin,x=t[k],y=t[k+1],z=t[k+2],h=t[j+sy+1];
    if(x>1100||h<1.05||h>4.1||t[j+sz]**2+t[j+sz+2]**2>.079)continue;
    const w=hypot(t[j],t[j+2]);

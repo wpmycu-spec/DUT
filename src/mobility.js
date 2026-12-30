@@ -213,8 +213,9 @@ function* assembleMobility(B) {
     const reflector=pt(0,.238,spin+.77);
     b.oval(...reflector,.019,.038,.021,orange,'metal');
   }
-  function bicycle(b,color,variant){
+  function bicycle(b,color,variant,batch){
     parkCycle(b);
+    if(batch)cycleRecord.batch=batch;
     const bikeTube=(y,z,Y,Z,r=.021,col=color,x=0,X=x)=>line(b,[x,y,z],[X,Y,Z],r,col);
     cycleWheel(b,-.517,color);cycleWheel(b,.517,color);
     bikeTube(.32,-.517,.318,-.016,.023);
@@ -854,6 +855,15 @@ function* assembleMobility(B) {
     try{
       forcedLOD=2;
       for(const item of blueBays)blueRow(...item);
+      // Add these last so the new pedal cycles never reshuffle the
+      // existing campus parking, colours or numbered shared-bike pool.
+      for(const [i,{frame,color}] of (B.gradCycles||[]).entries()){
+        // Keep the small entrance stand separate from the west row.
+        // Seeing one stand through the doors needn't draw both.
+        bicycle(frame,color,i%3,'grad');
+        stats.bicycles++;
+      }
+      delete B.gradCycles;
     }finally{forcedLOD=before}
     if(typeof parkedCycles!=='undefined'){
       const pool=stats.pool={blue:0,yellow:0,pedal:0};
