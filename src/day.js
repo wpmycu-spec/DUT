@@ -627,10 +627,20 @@ const dayUI=(()=>{
   if(writing&&active()&&next(r)===5&&home())return journal(r,true);
   const intro=!r,paused=!!r?.paused;
   const meeting=gateUI.link(),bothKept=profile.extras.gate?.again===3;
+  // Offer a photo walk beside the first class, then keep its one entry
+  // in the usual place alongside the other campus memories.
+  const gate=profile.extras.gate,firstClass=!data.days&&gate?.stage===3&&!gate.room;
+  const showWalk=intro&&firstClass&&!gateUI.waiting();
   const showGateFirst=gateUI.waiting()||(!r&&!data.days&&!profile.extras.gate)||[1,2].includes(profile.extras.gate?.stage);
   const controls=btn(paused?'day-pause':'day-start',paused?'继续今天':data.days?'开启新的一天':'开始今天','play','gilded');
+  const shots=showWalk?framingUI.count():0;
+  const walk=shots===5?'翻开认路册':shots?'接着拍 · '+shots+'/5':'和小凌去拍照';
+  const invitation=shots===5?'上课前要不要翻翻咱们做的认路册？':
+   gate?.path==='cat'?'也可以趁团长午睡，给新生拍本认路册。':'也可以给拖着箱子找路的新生拍本认路册。';
   const first=paused?banner(r,'歇一会儿，进度还在','暂停期间不记录任务。回来时从「'+titles[r.selected]+'」继续。',controls):
-   banner(null,'从早八到晚归',!data.days&&profile.extras.gate?.stage===3&&!profile.extras.gate.room?
+   showWalk?banner(null,'今天先去哪儿？','小凌给你留了座。主楼背后就是一馆。'+invitation,
+    '<div class="row wrap day-actions">'+controls+btn('framing-book',walk,'viewpoint','quiet')+'</div>'):
+   banner(null,'从早八到晚归',firstClass?
     '小凌给你留了座。主楼背后就是一馆。点「开始今天」，再选「指路到第一教学馆」。下课记得看同桌的纸条。':
     '赶一节课，试一道菜，再去湖边吹吹风。夜里回到西山七舍，把这一天写进日记。',controls);
   const n=r?progress(r):0;
@@ -647,7 +657,7 @@ const dayUI=(()=>{
     toggle('clock',data.follow,'天色跟随日程')+
     (r?toggle('size',data.compact,'精简任务提示'):'')+
     '<small>时刻为游戏设定，不用等待。传送可以赶路，任务要自己完成。</small></div>'+
-    sideNotes(r)+(showGateFirst?'':gateUI.card())+(bothKept?gateUI.recall():'')+framingUI.link()+shelf()+'</aside></div>'
+    sideNotes(r)+(showGateFirst?'':gateUI.card())+(bothKept?gateUI.recall():'')+(showWalk?'':framingUI.link())+shelf()+'</aside></div>'
  }
  function unmount(destination){if(destination!=='day'){dayTicket.clear();writing=showErrand=false;review=-1}}
  return {initialize,page,guideTo,mount:dayTicket.mount,unmount,action,offers,walk,event,turnHint,hud,manualTime,updateLight,restoreTime:schedule,followUp,bookAction}
