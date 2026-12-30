@@ -118,7 +118,7 @@
 
 抖音和 B 站材料限公开索引可辨认的静帧、图文或封面。文中连续画面的时间点来自校方视频。原照片、网络视频、音轨和模型未随这些新增场景打包。
 
-另对照了用户提供的《[DUT-Modeling · 大连理工大学凌水主校区](https://github.com/ruihong1109-ctrl/DUT-Modeling)》凌水湖渲染图，并经其资料索引找到部分校方实景。作者 DUT-Modeling contributors，渲染图采用 [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)。图中桥、亭、水鸟和树林的构图用于交叉检查。游戏在原有 Three.js 工程内独立生成几何、材质与动画。校园底图来自 [© OpenStreetMap contributors](https://www.openstreetmap.org/copyright)，按 [ODbL 1.0](https://opendatacommons.org/licenses/odbl/1-0/) 使用。地形来源见工程的 [Mapzen Terrain Tiles 数据说明](https://github.com/tilezen/joerd/blob/master/docs/attribution.md)。
+另对照了用户提供的《[DUT-Modeling · 大连理工大学凌水主校区](https://github.com/ruihong1109-ctrl/DUT-Modeling)》凌水湖渲染图，并经其资料索引找到部分校方实景。作者 DUT-Modeling contributors，渲染图采用 [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)。图中桥、亭、水鸟和树林的构图用于交叉检查。游戏在原有 Three.js 工程内独立生成几何、材质与动画。校园底图来自 [© OpenStreetMap contributors](https://www.openstreetmap.org/copyright)，按 [ODbL 1.0](https://opendatacommons.org/licenses/odbl/1-0/) 使用。湖面、桥头和沿岸坡地的处理见[凌水校区地形](地形.md)。
 
 ### 红色跑道与湖心亭木栈道的连接
 

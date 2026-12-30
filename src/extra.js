@@ -1302,11 +1302,15 @@ function* assembleExtra(B){
   // an oblique footpath. Use real open undercrofts and raised connectors,
   // not invisible walls or painted tunnels.
   function culture(){
-    const [nw,ne,se,sw]=find(1381605740).p;
+    const info=find(1381605740),[nw,ne,se,sw]=info.p;
     function at(a,b,z){return [a[0]+(z-a[1])*(b[0]-a[0])/(b[1]-a[1]),z];}
     const L=z=>at(nw,sw,z),R=z=>at(ne,se,z);
-    const north=[nw,ne,R(-326),L(-324.7)],middle=[L(-307.2),R(-308.8),R(-259.25),L(-250.6)],
+    // The projected corners of the north wing in DL-GX-122-05 are at
+    // x=222.2..223.4, about 7 m behind the simplified map envelope. Use
+    // that frontage for the lower plaza without moving the two overpasses.
+    const north=[nw,[221.86,ne[1]],[224.22,-326],L(-324.7)],middle=[L(-307.2),R(-308.8),R(-259.25),L(-250.6)],
           south=[L(-235.4),R(-244.32),se,sw];
+    info.roofOutline=[...north.slice(0,3),middle[1],se,sw];
     const nd=floorAt(north,3,.88),md=floorAt(middle,3,.64),sd=floorAt(south,2,.71);
     const pearl='#e8e6df',shadow='#46545a',copper='#bc613f', waterGlass='#52747e';
     // Tianjin University's design photos show a white, folded stone

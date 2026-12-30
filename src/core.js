@@ -93,7 +93,7 @@ function terrain(x,z){
  const a=heights[i],b=heights[i+1],c=heights[i+dem.nx],d=heights[i+dem.nx+1];
  return (fx+fz<1?a+(b-a)*fx+(c-a)*fz:d+(c-d)*(1-fx)+(b-d)*(1-fz))*.01;
 }
-// Preserve the very last row and column where the four-metre survey
+// Preserve the very last row and column where the four-metre mesh
 // meets the coarser 60 m elevation grid. Never let the outdoor grid
 // affect interiors, which share a separate coordinate range.
 function outerHeight(x,z){
@@ -107,7 +107,7 @@ function outerHeight(x,z){
  const u=clamp(x/60+80,0,160),v=clamp(z/60+80,0,160);
  const ix=min(floor(u),159),iz=min(floor(v),159),k=ix+iz*161;
  const far=mix(mix(remotes[k],remotes[k+1],u-ix),mix(remotes[k+161],remotes[k+162],u-ix),v-iz);
- return mix(here,far*.85,t)
+ return mix(here,far,t)
 }
 function dist2(x,z,a,b){return (x-a)**2+(z-b)**2}
 function segD2(x,z,a,b){let ux=b[0]-a[0],uz=b[1]-a[1],u=sat(((x-a[0])*ux+(z-a[1])*uz)/(ux*ux+uz*uz||1));return dist2(x,z,a[0]+ux*u,a[1]+uz*u)}

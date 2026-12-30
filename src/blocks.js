@@ -92,7 +92,10 @@ function facadeGarden({front:f,len},entrance,id){
 function shopWindow(f,x,low,high,w,dining,door=false){
  const z=door?.52:.1815,l=x-w/2,r=x+w/2;
  const pane=[[l,low,z],[r,low,z],[r,high,z],[l,high,z]];
- const origin=[round(6*(f.c*f.x-f.s*f.z))&255,round(16*(f.y+f.g(0,0)))+(door?128:0)];
+ // The top bit marks doors. Wrap the floor every 8 m, including below
+ // the plaza datum. displayRoom recovers it relative to the first-storey pane.
+ const level=round(16*(f.y+f.g(0,0)))&127;
+ const origin=[round(6*(f.c*f.x-f.s*f.z))&255,level+(door?128:0)];
  polygonFace(pane.map(p=>f.wp(p)),dining?'#697776':'#64787d',dining?43:42,[origin,origin,origin,origin])
 }
 function blockFront(edge,type,pitch,floors,red,entrance){
@@ -337,7 +340,7 @@ function* secondaryBlocks(B){
  for(let info of world.buildings){
   if(!(++done%32))yield done/world.buildings.length;
   if(typeof alignNorthFootprint==='function')alignNorthFootprint(info);
-  let {p,id,n,k,l,c}=info;
+  let {id,n,k,l,c}=info,p=info.roofOutline||info.p;
   const bb=bounds(p);
   // Keep the skyline estimate for bespoke buildings. Standard blocks
   // replace it with the generated roof elevation below.
@@ -565,6 +568,7 @@ function* plantCampus(){
  function good(x,z,h){
   return x>=-1225&&x<716&&z>-1117&&z<590&&
    !(x>-124&&x<130&&z>-27&&z<285)&&!(x>260&&x<404&&z>455)&&
+   !(B.cyclePads&&overlaps(B.cyclePads,x,z,1.24))&&
    !overlaps(reserved,x,z,1.24)&&!overlaps(waters,x,z,2.9)&&!overlaps(walkable,x,z,1.5)&&
    !planting.at(x,z).some(t=>dist2(x,z,t.x,t.z)<(h*.22+t.h*.23)**2)&&isGrass(x,z);
  }

@@ -92,7 +92,7 @@ function* assembleTraining(B){
  function workshops(r){
   const outer=r.rings.find(k=>k.role==='outer').p,inner=r.rings.find(k=>k.role==='inner').p;
   const [x,z]=outer[6],[ex,ez]=outer[5],a=-atan2(ez-z,ex-x),W=hypot(ex-x,ez-z);
-  const f=B.frame(x,z,a,.33);
+  const f=B.frame(x,z,a,B.g(x,z)+.07);
   const local=([u,v])=>[(u-x)*cos(a)-(v-z)*sin(a),(u-x)*sin(a)+(v-z)*cos(a)];
   const [sw,nw,ne,se]=inner.slice(0,4).map(local);
   const p=outer.slice(0,8).map(local),split=[0,nw[1]],end=[W,ne[1]];
@@ -374,7 +374,7 @@ function* assembleTraining(B){
  // The West campus has a tilted north/east street grid. Keep its long
  // northbound road open under the glazed bridge between the two wings.
  function medicine(){
-  const q=B.frame(-925,-470,1.345),f=q.frame(266,-173,-half,33.02);
+  const q=B.frame(-925,-470,1.345),f=q.frame(266,-173,-half,q.g(266,-173)+.73);
   const brick='#ad5039',clay='#963f2d',warm='#cfb799',buff='#e2cbae',tread='#b2a99f';
   const ash='#797978',metal='#565f63',dark='#393d40',glass='#244655';
   const bar=(g,x,y,z,w,h,d,c=metal)=>g.box(x,y,z,w,h,d,c,0,'metal');
@@ -776,7 +776,7 @@ function* assembleTraining(B){
   }
   // Between the foundry (south) and lifting laboratory (north). The two
   // stair landings step in at the corners facing Wuyi Road.
-  const east=B.frame(507.16,-17.69,.012,1.31);
+  const east=B.frame(507.16,-17.69,.012,B.g(507.16,-17.69)+.19);
   const mfg=[[-34.37,13.989],[26.22,13.989],[26.22,9.51],[34.117,9.51],
     [34.117,-14.276],[-23.52,-14.276],[-23.52,-6.313],[-34.37,-6.313]];
   mapPiece(-771360,'先进成型多学科交叉中心（在建）',east.coords(mfg),3);
@@ -792,7 +792,8 @@ function* assembleTraining(B){
   east.ground(rectAt(-39.406,5.26,2.781,24.825),'paving');
   // North and south wings enclosing a lower two-storey experimental hall.
   // Keep both the existing diagonal walkway and the outdoor courts playable.
-  const west=B.frame(-925,-470,1.345).frame(-174.322,132.106,-half,15.876);
+  const grid=B.frame(-925,-470,1.345);
+  const west=grid.frame(-174.322,132.106,-half,grid.g(-174.322,132.106)+.09);
   const width=79.956,depth=48.362;
   const ati=rectAt(0,0,width,depth);
   mapPiece(-771380,'先进技术创新平台（在建）',west.coords(ati),8);

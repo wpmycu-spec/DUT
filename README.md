@@ -108,6 +108,8 @@ Windows 可运行 `py -3 -B tools/build.py`，再双击 `start-world.cmd`。本�
 
 `src/` 存放 Three.js 场景、游戏和界面。`assets/` 存放引擎、地图和媒体资源。`tools/` 包含离线构建、联机服务和数据准备程序。`tests/` 覆盖场景几何、真实浏览器交互、渲染、存档与多人联机。
 
+[凌水校区地形说明](campus/地形.md)记录了地面标高的来源、估算范围和离线重建方法。[高差对照图](campus/地形高差.png)展示了西山主坡、修远路东山段和主楼广场的变化。
+
 ## 欢迎反馈与贡献
 
 发现走不通的路、认不出的校园地标，或者有更好玩的点子？欢迎[提交 Issue](https://github.com/wpmycu-spec/DUT/issues/new) 反馈问题、提出建议，也欢迎[提交 Pull Request](https://github.com/wpmycu-spec/DUT/compare) 修复问题、完善场景或优化性能。

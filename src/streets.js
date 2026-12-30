@@ -847,7 +847,10 @@ function watersideTerrace(B,p,grade,info){
 // approaches follow ways 31305886 and 759760164. The deck is independent of
 // 软件园路: each tread and parapet carries its own clearance height.
 function dagongBridge(B){
- const g0=B.g(49.1,-757),g1=B.g(66.4,-840.3),top=25.87;
+ const g0=B.g(49.1,-757),g1=B.g(66.4,-840.3);
+ // The two flights start at different levels. Keep the deck above the
+ // carriageway and the north landing within thirty walkable risers.
+ const top=max(g0+10.87,g1+5.27);
  const dark='#364c5f',railing='#627587',cap='#dda656';
  const route=[[49.1,-757],[54,-779.3],[70.6,-813],[69.7,-830.7],[66.4,-840.3]];
  const lengths=[0];
@@ -1179,11 +1182,16 @@ function eastNeighborhood(B){
  beichenPavers(B,border,'#c4c4b9',(x,z)=>lift(x,z)+.006,true);
  // Grade the approach in small steps, flush at the zebra. The actual
  // light red brick texture continues around the granite radius.
+ const surface=t=>B.g(237.091,t)+lift(237.091,t);
+ const run=(516.61-497)/26;
  for(let j=0;j<26;j++){
-  const z=-516.61+(j+.5)*.75425,a=z-.377125,b=z+.377125;
-  const surface=t=>B.g(237.091,t)+lift(237.091,t);
+  const a=-516.61+j*run,b=a+run;
   B.beam([237.091,surface(a)-.098,a],[237.091,surface(b)-.098,b],1.87,.174,'#bd785e','flat');
-  B.step(237.091,z,1.86,.755,surface(z));
+  // Sample both halves of the sloping slab so feet follow its rounded ends.
+  for(const t of [.25,.75]){
+   const z=a+t*run;
+   B.step(237.091,z,1.86,run*.5+.001,surface(z));
+  }
  }
  const path=border.map(([,p])=>[p,[238.026,p[1]]]);
  path.push([[233.77,-491.91],[238.05,-491.91]],[[231.64,-490.56],[238.065,-490.56]]);
@@ -1645,11 +1653,24 @@ function northSeasonal(B,points,name,x,z,rx,rz,bloom=false){
 }
 // Two rows of sixteen spaces and a wider pedestrian path by the side lobby.
 function cultureCourt(B){
- const f=B.frame(230.31,-398.4,PI/2-.01263);
- f.ground([[67,0],[67,9],[24.5,9],[20,11.78],[-20,11.78],[-24.5,9],[-66,9],[-66,0]],'paving');
- f.clear(0,5.51,131.34,10.58);
+ const f=B.frame(223.04,-398.4,PI/2+.01625);
+ // DL-GX-122-01. The stone walk climbs along the south side of Xiuyuan,
+ // joining the west path and the lower court. Paint the graded surface
+ // directly, leaving planting beds at the existing 9.6 m tree stations.
+ B.ground([[154.1,-471.1],[158.13,-474.59],[236.1,-476.25],
+  [236.1,-465.22],[221.9,-465.22],[221.9,-469.94],[178.1,-469.94],
+  [178.1,-465.9],[174,-465.9],[174,-469.54],[159.4,-469.54],[154.1,-466.2]],'paving');
+ const row=B.frame(166.18,-473.11,.02125);
+ for(let i=0;i<8;i++){
+  // Two of the beds extend to the neighbouring lamp post.
+  const left=i===0?-6.39:-.87,right=i===3?4.82:.87;
+  row.ground(rectAt(9.6*i+(left+right)/2,-.18,right-left,2.1),'lawn');
+ }
+ B.ground([[221.95,-465.4],[236.1,-465.4],[236.1,-331.4],[224.08,-331.4]],'paving');
+ B.clear(229,-398.4,14.4,134);
  for(let s of [-1,1]){
-  const lot=f.frame(s*42.48,4.897);
+  // Keep a continuous access lane along the foot of the bank at x=236.
+  const lot=f.frame(s*42.48,5.16);
   const step=2.58,W=16*step;
   lot.ground(rectAt(0,0,W,5.277),'squaretile');
   for(let j=0;j<=16;j++){
@@ -1668,13 +1689,21 @@ function cultureCourt(B){
   sign.sign(0,1.593,.04,1.786,.32,'规范停车','#faf1df','#1e5585');
   for(let j=0;j<5;j++){
    const x=s*(5.42+3.53*j);
-   f.oval(x,f.g(x,8.447)+.336,8.447,.357,.377,.351,'#a7a69b','stone',12);
+   f.oval(x,f.g(x,5.73)+.336,5.73,.357,.377,.351,'#a7a69b','stone',12);
   }
   f.hedge(s*15.56,1.83,7.59,.862,2.193);
  }
- f.ground(rectAt(0,9.693,12.431,3.57),'asphalt');
+ // The plaza is below the kerb. Fit the short pedestrian flight to the
+ // ground at both ends. Keep the two vehicle accesses clear of the bank.
+ const z=-398.4,low=B.g(236,z),high=B.g(240,z);
+ const count=Math.ceil((high-low)/.155);
+ for(let i=0;i<count;i++){
+  const x=236+4*(i+.5)/count,y=mix(low,high,(i+1)/count)+.016;
+  B.box(x,y-.15,z,4/count+.003,.30,7.18,'#b8b3a9',0,'granite');
+  B.step(x,z,4/count+.003,7.18,y);
+ }
  // Wayfinding cubes by the road. The name wall is on the Mingde side.
- for(let [x,z,angle] of [[240.84,-401.61,.016],[239.6,-436.08,.13],[243.4,-349.14,-.074]]){
+ for(let [x,z,angle] of [[240.84,-403.61,.016],[240.75,-436.08,.13],[243.4,-349.14,-.074]]){
   if(!northClear(x,z,.84))continue;
   const a=B.frame(x,z,angle,B.g(x,z));
   a.box(0,.584,0,1.124,1.165,1.121,'#479d7b',0,'flat');
@@ -1895,7 +1924,9 @@ function northTreeWell(a,h,kind,hedge=false){
  forcedLOD=1;
  for(let s of [-1,1]){
   a.beam([s*.595,a.g(s*.595,-.655)+.018,-.655],[s*.595,a.g(s*.595,.655)+.018,.655],.113,.076,'#a9a79d','stone');
-  a.box(0,a.g(0,s*.617)+.019,s*.617,1.28,.074,.09,'#a9a79d');
+  const z=s*.617,l=a.g(-.64,z),r=a.g(.64,z);
+  if(abs(r-l)>.04)a.beam([-.64,l+.019,z],[.64,r+.019,z],.09,.074,'#a9a79d','stone');
+  else a.box(0,a.g(0,z)+.019,z,1.28,.074,.09,'#a9a79d');
  }
  if(hedge)a.hedge(0,0,1.07,.373,1.177);
  forcedLOD=0;
@@ -2595,14 +2626,24 @@ function beichenRoad(B){
  const start=station(-25),end=station(-821.6),skip=[id];
  const gaps=[[-812,-805],[-793,-781],[-753,-739],[-692,-683],[-676,-665],[-493.83,-474],[-324,-311],[-222,-214],[-209,-198]];
  const cross=[-810,-693.6,-659.1,-490.42,-471.9,-327.94,-225.46,-141.55];
+ const driveways=[-467,-330];
  const inGap=z=>gaps.some(([a,b])=>z>=a&&z<=b);
  const branch=(t,s,d=1.11)=>northJunction(r.pt(t,s*6.24),skip,d)||
+  s>0&&driveways.some(z=>abs(z-r.pt(t)[1])<2.8)||
   cross.some(z=>abs(z-r.pt(t)[1])<3.33)||s<0&&r.pt(t)[1]<-778&&r.pt(t)[1]>-798;
  const passage=(t,s)=>s<0&&abs(r.pt(t)[1]+523.24)<2.028;
  // Red rectangular pavers at 东山五栋 and 海山楼, ashlar by the arts centre.
  for(const s of [-1,1]){
   const bands=[[-24,-221,2.44,'paving'],[-221,-472,3.1,'pinkwalk'],[-472,-654,3.03,'brick'],[-654,-821,3.65,'brick']];
   for(const [a,b,w,c] of bands)r.ribbon(station(a),station(b),s*(5+w/2),w,c);
+ }
+ // The grass verge on the west side separates the two levels. The
+ // sidewalk follows its upper edge and widens south of the side lobby.
+ for(const [a,b] of [[-462,-402],[-394.8,-344]])
+  B.ground(rectAt(238,(a+b)/2,3.94,b-a),'lawn');
+ for(const z of driveways){
+  const edge=r.pt(station(z))[0]-4.9;
+  B.ground(rectAt((edge+231)/2,z,edge-231,5.6),'asphalt');
  }
  r.ribbon(start,end,0,10,'asphalt',true);
  for(const rd of B.data.roads){

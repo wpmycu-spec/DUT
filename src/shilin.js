@@ -122,7 +122,7 @@ function* assembleShilin(B){
     if(!relation)return;
     const ring=role=>relation.rings.find(t=>t.role===role).p.slice(0,-1);
     const outer=ring('outer'),court=ring('inner');
-    const floorY=13.01,pitch=3.72,h=pitch*5,top=h+3.62;
+    const floorY=B.g(17.83,-538.15)+.24,pitch=3.72,h=pitch*5,top=h+3.62;
     const setback=outer.map(p=>blend(p,[16,-569.4],.098));
     const hall=edge(outer[0],outer[1],floorY),centre=hall.x,half=2.82;
     const throat=x=>blend(court[10],court[11],(x-court[10][0])/(court[11][0]-court[10][0]));
@@ -297,7 +297,7 @@ function* assembleShilin(B){
     // The campus maintenance report shows a narrow red/yellow interlock path
     // from the north side. The spur avoids the drainage cabinet.
     const walk=B.frame(21.28,-600.72,-.015);
-    const side=walk.frame(0,.022,PI,12.535);
+    const side=walk.frame(0,.022,PI,walk.g(0,0)+.24);
     side.box(0,1.647,.163,4.108,4.259,.381,'#b3b3aa');
     side.block(0,.163,4.108,.381);
     doors(side.frame(0,.372),3.157,2.827);
@@ -338,7 +338,7 @@ function* assembleShilin(B){
     const info=by(1381605756),p=info.p;
     info.l=6;info.quad=1;
     B.barrier(p);
-    const base=12.934,pitch=3.73,h=6*pitch;
+    const base=B.g(2.2,-647.45)+.90,pitch=3.73,h=6*pitch;
     roof(p,[],base+h,'#737c7e');
     loop(p,base,(f,i,w)=>{
       const main=i===4,inside=i===8;
@@ -529,7 +529,7 @@ function* assembleShilin(B){
       });
     }
     // A small gabled utility shed shows to the right of the teaching block.
-    const f=B.frame(49.14,-547.33,-.229,12.932);
+    const f=B.frame(49.14,-547.33,-.229,B.g(49.14,-547.33)+.23);
     f.block(0,0,6.43,5.86);
     f.box(0,1.18,0,6.43,3.41,5.86,'#c1bca8');
     for(const s of pair){
@@ -550,7 +550,7 @@ function* assembleShilin(B){
   function office(){
     const info=by(1384296481),p=info.p;
     info.quad=1;info.l=2;
-    const base=3.586,h=7.388,tall=11.15,front=edge(p[1],p[2],base);
+    const base=B.g(59.35,-151.8)+.51,h=7.388,tall=11.15,front=edge(p[1],p[2],base);
     const red='#b26857',rim='#c8826e',sill='#d2c1a9';
     const left=front.pt(-1.821,0),right=front.pt(4.017,0);
     const inset=[left,front.pt(-1.821,-1.221),front.pt(4.017,-1.221),right];
@@ -629,7 +629,7 @@ function* assembleShilin(B){
   function powerLab(){
     const info=by(1381605751),p=info.p;
     info.quad=1;
-    const base=5.626,pitch=3.868,h=pitch*2;
+    const base=B.g(590.85,-356.85)+.58,pitch=3.868,h=pitch*2;
     const north=edge(p[7],p[0],base),mid=north.frame(5.353,0);
     const width=23.684,depth=16.811;
     const sand='#c4beac',porcelain='#dfdbcd',charcoal='#556567';

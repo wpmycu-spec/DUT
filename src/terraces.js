@@ -98,27 +98,56 @@ function adjustXishanTerrain(){
   }
   grade([[-277.56,-33.96,3.725],[-283.32,-38.82,3.91],[-307.9,-59.6,5.132],[-312.23,-86.99,5.133]],4.368,7.61);
   grade([[-319.36,-131.56,5.32],[-323.5,-155,5.63],[-329.4,-161.8,6.194],[-336.2,-166.6,6.662],[-349.1,-173.2,6.969]],4.76,7.956);
-  grade([[-395,-167.79,11.85],[-408,-164.531,11.96],[-417.3,-162.2,12.435],[-432,-160.68,13.475],[-441,-159.75,13.6]]);
-  grade([[-490.36,-278.56,8.80],[-501,-276.22,9.084],[-528.42,-270.15,12.222],[-537.7,-268.1,12.885],[-536.07,-253.77,13.42]]);
-  grade([[-571.97,-176.59,17.23],[-569.1,-147,17.393],[-567.86,-133,17.259],[-565.05,-100.8,14.937],[-562.903,-76.06,14.089]]);
-  grade([[-561.987,-10.22,14.064],[-561,-.7,13.603],[-558.579,15.392,12.824],[-556.42,29.794,12.75]],4.024,7.525);
-  grade([[-434.6,-283.7,8.79],[-429.8,-275.3,8.47],[-427.9,-258,7.381],[-426.01,-241.02,7.216]],5.446,9.26);
-  grade([[-422.413,-208.558,8.732],[-421.01,-195.817,10.022],[-419.438,-181.54,11.633],[-418.23,-170.94,12.11]],5.461,8.765);
-  grade([[-612.368,-331.734,10.475],[-610.79,-319.6,11.166],[-610.51,-298.4,12.871],[-612.1,-283.3,14.58],[-591.85,-285.775,14.552],[-563,-289.3,12.354],[-565.1,-316.6,10.071]],6.43,10.11);
+  // Join the two short footways before the carriageway sections so
+  // their rounded ends do not introduce bumps at the crossings.
+  grade([[-519.58,-272.3,11.35],[-518,-253,14.12],[-517,-238,16.34],
+    [-515,-221,18.74],[-515,-216,19.2]],3.4,7.05);
+  grade([[-568,-296,13.66],[-552,-297,12.2],[-528,-298,9.28],[-521,-299,9.07]],3.2,6.2);
+  // Rise from the lake side to the residence streets. These stations
+  // are in the same vertical datum as the mesh, including the junctions.
+  grade([[-426.01,-241.02,7.61],[-424.68,-229,8.04],[-422.413,-208.558,9.64],
+    [-421.01,-195.817,11.06],[-419.438,-181.54,12.73],[-418.23,-170.94,13.47],
+    [-417.3,-162.2,14],[-415.5,-145.1,13.37],[-413.1,-120.9,13.05]],5.461,8.765);
+  grade([[-395,-167.79,11.95],[-408,-164.531,13],[-417.3,-162.2,14],
+    [-432,-160.68,15.35],[-441,-159.75,16.2],[-471.4,-156.6,19.05],[-496,-154,20.4]]);
+  grade([[-490.36,-278.56,8.80],[-501,-276.22,9.084],[-528.42,-270.15,12.44],[-537.7,-268.1,13.45],
+    [-536.07,-253.77,14.5],[-533,-224,17.75],[-531,-209,19.17],[-528,-186,19.45],[-525,-156,21]]);
+  grade([[-571.97,-176.59,23.98],[-569.1,-147,24.29],[-567.86,-133,24.16],[-565.05,-100.8,21.84],[-562.903,-76.06,20.99]]);
+  grade([[-561.987,-10.22,20.96],[-561,-.7,20.5],[-558.579,15.392,19.72],[-556.42,29.794,19.65]],4.024,7.525);
+  grade([[-434.6,-283.7,8.79],[-429.8,-275.3,8.47],[-427.9,-258,7.51],[-426.01,-241.02,7.61]],5.446,9.26);
+  // Round the bend north of the dormitories, then join the west bank.
+  grade([[-565.1,-316.6,12.1],[-569,-350,11.45],[-571.2,-368.3,12.65],
+    [-577.4,-377.5,13.67],[-594.4,-378.1,15.53],[-608.9,-376.3,16.75],
+    [-615.4,-372.7,16.74],[-616.2,-361.4,16.65],[-612.368,-331.734,15.53]],5.6,9.6);
+  grade([[-612.368,-331.734,15.53],[-610.79,-319.6,16.14],[-610.51,-298.4,17.83],[-612.1,-283.3,19.62],[-591.85,-285.775,17.62],[-563,-289.3,14.24],
+    [-565.1,-316.6,12.1],[-546,-318.5,10.35],[-523,-321,8.8]],6.43,10.11);
   grade([[-501.5,-392.7,7.018],[-499.4,-382.3,7.956],[-485.8,-379.9,8.214],[-472.728,-354.819,8.804]],5.428,9.21);
   grade([[-265.68,-117.02,4.702],[-260.97,-111.25,4.676],[-249.82,-97.59,3.841],[-231.724,-75.37,1.715],[-222.71,-64.26,1.158]],5.964,8.784);
-  grade([[-612.368,-331.734,10.475],[-610.79,-319.6,11.166],[-610.51,-298.4,12.871],[-612.1,-283.3,14.58],[-613.3,-267.2,15.648],[-614.2,-257.4,16.02],[-613.447,-242.17,16.32]],5.317,8.885);
-  grade([[-581.174,-262.56,16.543],[-580.4,-274.7,15.451],[-572.4,-280.63,14.331],[-561.8,-289.3,12.354]],4.182,7.631);
-  grade([[-355.25,-173.61,7.052],[-368.06,-174.83,11.679]],3.95,6.112);
+  // The southern bend of Xiuqi joins the level street by the main square.
+  grade([[-160.9,84,1.35],[-152,108,1.21],[-143.4,131,.43],[-139.8,134.7,.20],
+    [-133.6,136.1,.04],[-123,135,0]],6.1,12);
+  grade([[-612.368,-331.734,15.53],[-610.79,-319.6,16.14],[-610.51,-298.4,17.83],[-612.1,-283.3,19.62],[-613.3,-267.2,20.77],[-614.2,-257.4,21.28],
+    [-613.447,-242.17,21.81],[-611.98,-217.92,23.3]],5.317,8.885);
+  grade([[-581.174,-262.56,19.83],[-580.4,-274.7,18.04],[-572.4,-280.63,16.03],[-561.8,-289.3,14.16]],4.182,7.631);
+  // The stairs meet the edge of the carriageway at No. 8. Climbing all
+  // the way to its centre would turn half the street into a steep bank.
+  grade([[-367.4,-174.7,11.679],[-365.54,-158,11.89]],6.35,8.15);
+  grade([[-351.25,-173.61,7.052],[-364.06,-174.83,11.679]],3.95,6.112);
   // Keep the mapped path and longitudinal rise. Remove the spurious crossfall
   // where the 4 m terrain lattice blends into the central canteen's level slab.
   for(let i=Math.ceil((-590-x0)/step);i*step+x0<-203;i++){
     const x=x0+i*step,az=interpolate(west.p,x,0);
     let y=terrain(x,az);
-    if(x<-521)y=mix(y,12.84+max(0,-x-539)*.079,smooth((-x-521)/17));
+    // The road beside the canteen joins the main hill at x=-456.4.
+    // Fit its east approach across the entire carriageway.
+    if(x>=-464&&x<=-432)y=interpolate([[-464,17.53],[-456.4,17.04],[-432,14.66]],x,0);
+    if(x<-521)y=mix(y,19.74+max(0,-x-539)*.079,smooth((-x-521)/17));
     const blend=smooth((x+590)/20)*smooth((-203-x)/15);
     for(let j=Math.ceil((-46-z0)/step);j*step+z0<0;j++){
-      const dz=abs(z0+j*step-az),w=blend*smooth((13.5-dz)/7);
+      const south=z0+j*step-az,dz=abs(south);
+      // Leave the football pitch below the southern verge on its own bench.
+      const pitch=smooth((x+440)/4)*smooth((-346-x)/8)*smooth((south-3)/3);
+      const w=blend*smooth((13.5-dz)/7)*(1-pitch);
       const id=j*nx+i;
       heights[id]=round(mix(heights[id],(y-.012*min(4,dz))*100,w));
     }
@@ -128,7 +157,7 @@ function adjustXishanTerrain(){
     for(let i=Math.ceil((cx-9-x0)/step);i*step+x0<cx+9;i++){
       const d=abs(x0+i*step-cx),id=j*nx+i;
       const weight=smooth((9-d)/4.1)*smooth((8-z)/7);
-      heights[id]=round(mix(heights[id],1365-z*6.35-min(3,d),weight));
+      heights[id]=round(mix(heights[id],2055-z*6.35-min(3,d),weight));
     }
   }
   // Hold the lakeside row of shops at its original elevation. The half
@@ -1952,14 +1981,29 @@ function cutXishanChannel(){
       for(let j=Math.ceil((box.t-2-z0)/step);j*step+z0<=box.b+2;j++){
         const x=x0+i*step,z=z0+j*step;
         // Keep the through pavement intact and the upper pond upstream.
-        if(z>-37||z<-104||!inPoly(x,z,ring,1.353))continue;
-        if(segD2(x,z,[-261,-111.29],[-217.8,-58.2])<7.25**2||
-           segD2(x,z,[-217.8,-58.2],[-202.9,-28.7])<7.25**2)continue;
+        if(z>-37||z<-104||!inPoly(x,z,ring))continue;
+        if(segD2(x,z,[-261,-111.29],[-217.8,-58.2])<9**2||
+           segD2(x,z,[-217.8,-58.2],[-202.9,-28.7])<9**2)continue;
         const id=j*nx+i;
         heights[id]=min(heights[id],round((y-1.057)*100));
       }
     }
   }
+}
+// A 4 m cell can straddle the road, bank and water. Clip only the part
+// above each pool, using the very same four edges as its water mesh.
+function channelClipGL(){
+  const code=[];
+  for(let i=1;i<xishanReach.length;i++){
+    const [a,b,y]=xishanReach[i-1],[c,d]=xishanReach[i];
+    const inside=[a,b,d,c].map(([x,z],j,ring)=>{
+      const [u,v]=ring[(j+1)%4],len=hypot(u-x,v-z);
+      const nx=((z-v)/len).toFixed(7),nz=((u-x)/len).toFixed(7);
+      return `dot(g-vec2(${x},${z}),vec2(${nx},${nz}))>=-.01`;
+    });
+    code.push(`if(vP.y>${(y-.04).toFixed(3)}&&${inside.join('&&')})discard;`);
+  }
+  return `if(g.x> -277.&&g.x< -212.&&g.y> -111.&&g.y< -33.){${code.join('\n')}}`;
 }
 function xishanCanal(B){
   const cap='#c7c4bb',granite='#867e70',metal='#555f62',cope='#aeaa9b';
@@ -3062,7 +3106,7 @@ function rearOffice(B){
 function xishanMarket(B){
   const rec=world.buildings.find(t=>t.id===1384290231);
   if(!rec)return;
-  const f=B.frame(-572.3,-28.2,atan2(42,-3.2),16.527);
+  const f=B.frame(-572.3,-28.2,atan2(42,-3.2),B.g(-572.3,-28.2)+.94);
   const red='#ab192c',cherry='#c11d32',warm='#ece9df',gray='#a4a2a1',
         dark='#464952',shadow='#322a2b',slab='#c7c3b9';
   const saved=forcedLOD;

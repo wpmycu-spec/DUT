@@ -63,7 +63,7 @@ Builder.prototype.beam=original;api.buildAvenue(B);
 // Follow the actual treads north of Hall 8. Subtract only the jump arc so
 // the same bound applies while walking, at takeoff and across touchdown.
 {
-  const start={...walker},bottom=[-355.25,-173.61],top=[-368.06,-174.83];
+  const start={...walker},bottom=[-351.25,-173.61],top=[-364.06,-174.83];
   for(const hz of [30,60,120])for(const run of [false,true])for(const up of [true,false]){
     const [[x,z],[u,v]]=up?[bottom,top]:[top,bottom],floor=floorAt(x,z);
     Object.assign(walker,start,{x,z,floor,y:floor,yaw:Math.atan2(u-x,z-v),pitch:.096,third:true});
@@ -322,7 +322,7 @@ console.log('西南门双面外卖柜、校内校外沿线 16 次实走通过。
 const hill=road(33126280);
 for(const hz of [30,60])for(const bike of [false,true])for(const offset of [-1.59,0,1.59]){
   const up=follow(hill,bike,hz,offset),down=follow([...hill].reverse(),bike,hz,offset);
-  assert(up.rise>13.9&&up.rise<15.5&&down.rise<-13.9,'主坡高差丢失');
+  assert(up.rise>21&&up.rise<21.8&&down.rise< -21&&down.rise> -21.8,'主坡高差丢失');
   if(bike)assert(up.time>down.time+5,"上坡骑行未受坡度影响");
   if(!offset&&hz===60)console.log(bike?'骑车':'步行','上坡净升',up.rise.toFixed(2),'米，用时',
     up.time.toFixed(2),'秒，下坡',down.time.toFixed(2),'秒');

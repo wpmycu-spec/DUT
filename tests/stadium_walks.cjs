@@ -33,13 +33,13 @@ const {trackPosition,pressed,walker,passable,floorAt,travelSteps,benchSpots,sign
     },
     seat:b=>{takeSeat(b);const s=mode.spot;mode=null;return s}};
 `,Object.keys(env))(...Object.values(env));
-const L=42.195;
+const L=42.195,pitch=floorAt(202,276);
 // Compare the packed Float32 coordinates, including elevation. Every edge
 // of the eight blue lanes should meet a white separator with no overlap.
 const rubber=new Set(),paint=new Set();
 for(const {count,p,c} of triBatches.values())for(let i=0;i<count;i++){
   const x=p[3*i],y=p[3*i+1],z=p[3*i+2];
-  if(x<155||x>249||z<187||z>365||Math.abs(y-.023)>.001)continue;
+  if(x<155||x>249||z<187||z>365||Math.abs(y-pitch-.023)>.001)continue;
   const key=x+','+y+','+z;
   if(c[4*i+3]===MM.track)rubber.add(key);
   if(c[4*i+3]===MM.flat)paint.add(key);
@@ -49,7 +49,7 @@ for(const key of rubber)assert(paint.has(key),'separated lane stripe at '+key);
 let samples=0;
 function checkLane(x,z){
   assert(passable(x,z,.38),'blocked lane '+[x,z]);
-  assert(Math.abs(floorAt(x,z))<.005,'raised lane '+[x,z]);samples++;
+  assert(Math.abs(floorAt(x,z)-pitch)<.005,'raised lane '+[x,z]);samples++;
 }
 for(let i=0;i<4000;i++){
   const [x,z]=trackPosition(i*.1);
@@ -85,7 +85,7 @@ for(const end of [-1,1])for(const flank of [-1,1])for(let i=1;i<8;i++){
   for(let j=0;j<12;j++)for(const off of [.08,.323,.555]){
     const r=50.3+j*.647+off,t=i===3?a-.031:a;
     const x=202+flank*r*Math.cos(t),z=276+end*(L+r*Math.sin(t));
-    assert(Math.abs(floorAt(x,z)-(i===3?0:.222*(j+1)))<.001,'gap or raised exit '+[x,z]);
+    assert(Math.abs(floorAt(x,z)-pitch-(i===3?0:.222*(j+1)))<.001,'gap or raised exit '+[x,z]);
     joints++;
   }
 }
@@ -97,7 +97,7 @@ assert(base&&base.w>5.9&&base.w<6.1&&base.d<.9,'unexpected photo sign footprint'
 const [sports,dut]=['I ♥ SPORTS','I ♥ DUT'].map(text=>signs.find(s=>s.text===text));
 assert(sports&&dut&&sports.x>dut.x,'reversed sign');
 for(const s of [sports,dut]){
-  assert(Math.cos(s.a)<-.99&&s.z<base.z&&s.z>base.t&&s.y>.29&&s.y<.47,'detached caption');
+  assert(Math.cos(s.a)<-.99&&s.z<base.z&&s.z>base.t&&s.y-pitch>.29&&s.y-pitch<.47,'detached caption');
   assert(s.z-base.t+.284>.60,'hand clearance at the projecting foot');
 }
 const clearance=36.5-.083/2-Math.max(...base.p.map(([x,z])=>Math.hypot(x-202,z-276+L)));
@@ -106,16 +106,16 @@ const letters=new Set();
 let top=0;
 for(const {count,p,c} of triBatches.values())for(let i=0;i<count;i++){
   const x=p[3*i],y=p[3*i+1],z=p[3*i+2];
-  if(x<base.l||x>base.r||z<base.t||z>base.b||y<.3)continue;
+  if(x<base.l||x>base.r||z<base.t||z>base.b||y-pitch<.3)continue;
   if(c[4*i+3]!==MM.flat||c[4*i+2]<100||c[4*i]>60)continue;
   assert(base.z-z>.08&&base.z-z<.11,'backwards or overhanging blue face');
-  top=Math.max(top,y);
+  top=Math.max(top,y-pitch);
   letters.add(Math.round((x-base.x)*10));
 }
 assert(top>1.13&&top<1.23&&letters.size>36,'missing blue lettering');
 for(const z of [220.6,222.4])for(let i=0;i<=140;i++){
   const x=187.45+i*.05;
-  assert(passable(x,z,.38)&&Math.abs(floorAt(x,z))<.001,'blocked photo approach');
+  assert(passable(x,z,.38)&&Math.abs(floorAt(x,z)-pitch)<.001,'blocked photo approach');
   if(x>base.l&&x<base.r)assert(!passable(x,base.z,.1),'walked through the sign');
 }
 const spots=benchSpots.filter(b=>b.x>260&&b.x<262&&b.z>226&&b.z<326);
@@ -134,7 +134,7 @@ for(const end of [-1,1])for(const flank of [-1,1]){
 for(const z of [226.4,325.6])assert(!passable(257,z,.27),'open side parapet');
 for(let i=0;i<8;i++){
   const z=232.6+i*12.4,aisle=z+(i<4?6.2:-6.2);
-  for(const x of [252.92,254.42,255.31])assert(Math.abs(floorAt(x,z)-1.166)<.002,'sunk terrace');
+  for(const x of [252.92,254.42,255.31])assert(Math.abs(floorAt(x,z)-pitch-1.166)<.002,'sunk terrace');
   assert(!passable(252.32,z,.28),'open gallery railing');
   routes.push([[250.4,aisle],[255.23,aisle],[255.23,z],[252.96,z]])
 }

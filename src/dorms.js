@@ -2407,8 +2407,11 @@ function* assembleResidences(B){
 
   function accessory(h,mode){
     const {i}=h;
-    const e=(i===1||i===4)?{...h.edges.find(e=>e.w>60&&e.s>.7),u:0}:h.door;
     const covered=mode==='bikes',lockers=mode==='post';
+    // The south entrance of No. 28 faces the descending lane. Keep the
+    // shelter on the long west wall, where there is room on the terrace.
+    const e=(i===1||i===4)?{...h.edges.find(e=>e.w>60&&e.s>.7),u:0}:
+      i===28&&covered?{...h.edges.find(e=>e.w>60&&e.s<-.9),u:0}:h.door;
     const w=covered?6.354:lockers?3.311:5.057;
     const d=covered?2.572:lockers?.833:1.606;
     const support=3.127+d*.5;
@@ -2745,6 +2748,7 @@ function* assembleResidences(B){
     stats.outdoor.push({name:'体测中心南侧通道',p:[-448,144.3]});
   }
   function residenceDetails(){
+    if(typeof reserveCyclePads==='function')reserveCyclePads(B);
     const routeIds=new Set([544369561,544369563,544369565,544369566,544369567,544369570,544369571,
       544369572,544369573,544369575,544369576,544369557,544369559,544369558,53202598]);
     const routes=B.data.roads.filter(r=>routeIds.has(r.id));
@@ -2770,6 +2774,7 @@ function* assembleResidences(B){
       for(const u of [-.5,0,.5])for(const v of [-.5,0,.5]){
         const [x,z]=f.pt(w*u,v*d);
         if(z>-48&&z<2||!B.free(x,z,.44)||isRoad(x,z,.824)||overlaps(reserved,x,z,.556)||
+          (B.cyclePads&&overlaps(B.cyclePads,x,z,.56))||
           overlaps(walkable,x,z,.165)||overlaps(waters,x,z,1.93)||
           planting.at(x,z).some(a=>hypot(a.x-x,a.z-z)<max(1.17,a.h*.24))||
           stats.gates.some(a=>hypot(a.x-x,a.z-z)<4.838))return null;
@@ -2901,7 +2906,8 @@ function* assembleResidences(B){
       if((xx>-535&&xx< -517&&zz> -235&&zz< -214)||(xx> -425&&xx< -416&&zz> -142&&zz< -126)||zz>-51&&zz<7||used.some(p=>hypot(xx-p[0],zz-p[1])<7.612))continue;
       if(!B.free(xx,zz,1.33)||isRoad(xx,zz,1.409)||overlaps(walkable,xx,zz,1.17)||
         overlaps(reserved,xx,zz,1.504)||planting.at(xx,zz).some(t=>hypot(xx-t.x,zz-t.z)<4.41))continue;
-      if(stats.gates.some(g=>hypot(g.x-xx,g.z-zz)<5.1))continue;
+      if(stats.gates.some(g=>hypot(g.x-xx,g.z-zz)<5.1)||
+        (B.cyclePads&&overlaps(B.cyclePads,xx,zz,1.24)))continue;
       if((used.length+round(abs(xx)+abs(zz)))%5===2)continue;
       used.push([xx,zz]);
       // Set this row behind the two-wheeler stands, clear of the path.
@@ -3089,7 +3095,7 @@ function* assembleResidences(B){
     yield .74;
     landingAndSteps();curvedSeat();thirteenthLanding();
     academyCourt();nineteenthLane();hall26Lookout();southPassage();twinTowers();
-    hillsidePath('八舍北侧上坡',[-355.25,-173.61],[-368.06,-174.83]);
+    hillsidePath('八舍北侧上坡',[-351.25,-173.61],[-364.06,-174.83]);
     hillsidePath('一舍北侧下段',[-552.41,-270.31],[-564.27,-269.18]);
     hillsidePath('一舍北侧上段',[-571.73,-268.09],[-576.43,-267.61]);
     yield .86;

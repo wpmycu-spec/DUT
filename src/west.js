@@ -47,18 +47,19 @@ const boyuanTube=(()=>{
     const e=offset(s)+d;
     return [x-k*s+c*e,z+c*s+k*e];
   };
-  // This is a modelled vertical curve, not a road survey. A shallow
-  // sag keeps the soffit clear of the original plaza and both lawns.
+  // Modelled vertical curve. The portal cuts are measured down from
+  // the new surface. Use the same Hermite curve for traffic and walking.
+  const entry=terrain(...pt(north))-7.25,exit=terrain(...pt(south))-7.45;
   const grade=(s,d=0)=>{
     if(s<north){
       // Interpolate from the approach crossfall, easing into the
       // level section at the portal with a 2% downhill gradient.
       const u=(s-start)/180,g=terrain(...pt(start,d));
-      return g+(6.05-g)*u*u*(3-2*u)+u*(1-u)*(1.98+1.62*u);
+      return g+(entry-g)*u*u*(3-2*u)+u*(1-u)*(1.98+1.62*u);
     }
-    if(s>south){const t=s-south;return 8.49+t*(.02452-.00011*t)}
+    if(s>south){const t=s-south;return exit+t*(.02452-.00011*t)}
     const u=(s-north)/310;
-    return 6.05+u*(-6.2+u*(12.12-3.48*u));
+    return entry+(exit-entry)*u*u*(3-2*u)-u*(1-u)*(6.2+1.4*u);
   };
   const bed=(s,d=0)=>{
     if(s<=start||s>=end)return terrain(...pt(s,d));
@@ -389,11 +390,15 @@ function adjustWestTerrain(){
         for(let i=Math.ceil((lo-23-x0)/step);i*step+x0<=hi+23;i++){
           const id=i+j*nx,x=x0+i*step,dx=x-frame.x,dz=z-frame.z;
           const north=frame.c*dx-frame.s*dz,east=frame.c*dz+frame.s*dx;
-          const selected=Math.max(smooth((north-150)/55),
+          // The northern loop and courts have already been graded together.
+          // A second pass here would pull the verge through the pitch.
+          const selected=Math.max(smooth((north-150)/55)*smooth((421-north)/76),
             smooth((north-60)/19)*smooth((147-north)/27)*smooth((41-east)/45),
-            smooth((-north-105)/14)*smooth((north+215)/41)*smooth((196-east)/44));
+            // Leave Minxue Road level with the tennis-court apron.
+            smooth((-north-105)/14)*smooth((north+215)/41)*smooth((196-east)/44)*smooth((east+152)/36));
           if(!selected)continue;
-          const strength=smooth((23-Math.sqrt(segD2(x,z,a,b)))/14)*selected;
+          const track=smooth((-76-east)/26)*smooth((north+154)/10)*smooth((122-north)/34);
+          const strength=smooth((23-Math.sqrt(segD2(x,z,a,b)))/14)*selected*(1-track);
           if(strength>(mask.get(id)?.strength||0))mask.set(id,{strength,north});
         }
       }
@@ -406,7 +411,8 @@ function adjustWestTerrain(){
   }
   const old=heights.slice();
   for(const [id,{north,strength}] of mask) {
-    const r=north>250?14:north>0?8:6;
+    // Round the ridge on the approach to the residence district.
+    const r=north>250?12:north>0?8:6;
     let sum=0,weight=0;
     for(let z=-r;z<=r;z++)for(let x=-r;x<=r;x++){
       const k=id+z*nx+x;
@@ -417,12 +423,13 @@ function adjustWestTerrain(){
   }
   // The entrance stairs of the second teaching building face the lawn. Keep
   // the toe of the steps level, then rejoin Lingxi's garden a little farther up.
+  const landing=Math.round((terrain(-830,-364)+.14)*100);
   for(let j=Math.ceil((-450-z0)/step);j*step+z0<-355;j++) {
     for(let i=Math.ceil((-874-x0)/step);i*step+x0<-752;i++){
       const dx=x0+i*step-frame.x,dz=z0+j*step-frame.z;
       const n=frame.c*dx-frame.s*dz,e=frame.c*dz+frame.s*dx,id=j*nx+i;
       const w=smooth((n+50)/6)*smooth((-n-15)/14)*smooth((e-80)/12)*smooth((162-e)/10);
-      if(w)heights[id]=Math.round(mix(heights[id],1314,w));
+      if(w)heights[id]=Math.round(mix(heights[id],landing,w));
     }
   }
 }
@@ -432,7 +439,7 @@ function adjustWestTerrain(){
 // 口字形庭院、两组端墙和连续外挂阳台由令希图书馆全景对位。
 function buildWestChemistry(B,info) {
   const [east,west]=info.p,w=Math.hypot(east[0]-west[0],east[1]-west[1]);
-  const yaw=-Math.atan2(east[1]-west[1],east[0]-west[0]),y=16.519;
+  const yaw=-Math.atan2(east[1]-west[1],east[0]-west[0]),y=B.g(-795.6,-497.8)+.93;
   const f=B.frame((east[0]+west[0])*.5,(east[1]+west[1])*.5,yaw,y);
   const s=[-1,1],clay='#a44939',brick='#994132',shade='#76392f',ink='#3c4245';
   const white='#e2e2db',silver='#9da5aa',slate='#8e8e87',glass='#456574',stone='#c6c2b8';
@@ -2283,9 +2290,9 @@ function buildWest(B) {
         }
       }
     }
-    // Low galvanised cycle racks beside the dining walk. Keep the counted
-    // street centre, crosswalk and classroom entrance routes unobstructed.
-    for(const [n,e,a] of [[438,-104,0],[474,-11,0],[528,-105,0],[572,3.58,0],[569,-123.1,0]]){
+    // Low racks on the terraces beside the dining walk. Keep the wheels
+    // off the steep banks between the street and the sports centre.
+    for(const [n,e,a] of [[438,-93,0],[474,-14.8,0],[528.25,-100.4,0],[571.25,8.4,0],[569,-135,0]]){
       const q=local(n,e,a);
       if(!q.free(0,0,2.423)||isRoad(...q.pt(0,0),2.747))continue;
       patch(q,0,0,8.15,2.784,'squaretile');

@@ -382,9 +382,10 @@ function* assembleShuyang(B){
     // Stop the ribs at the inner rim. The old full-length ribs shared
     // the rim's top plane at both ends and glinted through it at a slant.
     const rail=.204,lip=.049;
-    // Keep the well's lip level but sink the downhill corners into the
-    // road. The terrain drops by up to 11 mm over half a tray.
-    a.box(0,.009,0,.837,.053,.489,'#383e40',0,'flat');
+    // Keep the rim level. Extend the tray below its lowest corner on the
+    // descent from the SW entrance towards the main court.
+    const bottom=min(-.0175,...both.flatMap(u=>both.map(v=>a.g(.4185*u,.2445*v)-.006)));
+    a.box(0,(.0355+bottom)*.5,0,.837,.0355-bottom,.489,'#383e40',0,'flat');
     for(let j=-4;j<=4;j++)metal(a,j*.081,.041,0,.036,.014,2*rail-lip,'#656a67');
     for(const k of both)a.box(0,.04,k*rail,.756,.02,lip,light,0,'flat');
   }

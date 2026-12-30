@@ -137,7 +137,7 @@ function buildQuadrangle(B) {
   // 知远楼。材料学院面向东侧草坡。A、B 两座上层窗成双组，A 座向前探出，
   // C 座的分析测试中心走下层入口。后三边围出独立后院与低矮实验辅房。
   function zhiyuan(){
-    const f=W.frame(57,351,half,15.67),H=17.74;
+    const f=W.frame(57,351,half,W.g(57,351)+3.06),H=17.74;
     const record=info(-8909,'知远楼',6,f.coords([[-39,-67],[14,-67],[14,-49],[-20,-49],
       [-20,-14],[20,-14],[20,-67],[38,-67],[38,-49],[34,-49],[34,0],[-20,0],[-20,39],[-37,39],[-37,-49],[-39,-49]]));
     record.door=f.pt(0,2.1);record.face=f.a;
@@ -470,7 +470,8 @@ function buildQuadrangle(B) {
   // 两翼设伸入中庭的楼梯间和高层露台，正门留有贯穿至下沉广场的通道。
   function zhifang(record){
     const [a,b]=[record.p[2],record.p[3]];
-    const f=B.frame((a[0]+b[0])/2,(a[1]+b[1])/2,-Math.atan2(b[1]-a[1],b[0]-a[0]),19.5);
+    const x=(a[0]+b[0])/2,z=(a[1]+b[1])/2;
+    const f=B.frame(x,z,-Math.atan2(b[1]-a[1],b[0]-a[0]),B.g(x,z)+1.47);
     const width=Math.hypot(a[0]-b[0],a[1]-b[1]),side=width/2;
     const inner=33.46,H=40.25,storey=H/10,red='#a35443',burnt='#8e4537';
     record.quad=1;record.door=f.pt(0,3.583);record.face=f.a;
@@ -870,7 +871,7 @@ function buildQuadrangle(B) {
   function zhishun(record){
     const P=record.p.map(([x,z])=>[W.c*(x-W.x)-W.s*(z-W.z),W.s*(x-W.x)+W.c*(z-W.z)]);
     const H=20.56,grout='#884236',clay='#a84b37',cap='#535862',light='#ece8df';
-    const court=W.frame(72,-203,0,22.53);
+    const court=W.frame(72,-203,0,W.g(72,-203)+.27);
     record.quad=1;
     court.clear(0,0,106,104);court.clear(0,55,34,31);
     W.clear(125,-285,49,139);W.clear(96,-366,43,51);
