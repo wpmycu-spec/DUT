@@ -1920,11 +1920,12 @@ function plantMeadow(data,cx,cz,radius){
  const reach=east?Math.ceil(radius*1.61)+3:r;
  // On a three-metre step most cells are unchanged. Reuse their exact
  // slopes and roots, but still check paths, water and temporary props.
- // One index holds an offset and a four-bit count for up to nine roots.
+ // The low nibble stores one plus the number of roots (0-9). A valid
+ // but snow-covered cell can have zero roots. Skip hashing it again.
  // The inner circle spans at most 43 cells so the 64-cell wrap is unique.
- const cells=winter?null:(data.cells??=new Uint32Array(64*64));
+ const cells=data.cells??=new Uint32Array(64*64);
  const ox=data.x,oz=data.z,n=data.geo.instanceCount;
- const reuse=cells&&n&&data.season===season&&data.r===radius&&data.east===east&&
+ const reuse=n&&data.season===season&&data.r===radius&&data.east===east&&
   (cx-ox)**2+(cz-oz)**2<r*r;
  let old;
  if(reuse){
@@ -1939,10 +1940,11 @@ function plantMeadow(data,cx,cz,radius){
   const d2=(i-cx)**2+(j-cz)**2,outer=d2>r*r;
   // The extended library ring has just one tuft per cell. Never reuse
   // that root as the whole cell as it crosses the inner distance band.
-  const key=outer||winter?-1:((i&63)<<6)|(j&63);
+  if(d2>reach*reach)continue;
+  const key=outer?-1:((i&63)<<6)|(j&63);
   const entry=key>=0?cells[key]:0;
   if(key>=0)cells[key]=0;
-  if(d2>reach*reach||outer&&!lingxiLawn(i+.5,j+.5)||!isGrass(i+.5,j+.5))continue;
+  if(outer&&!lingxiLawn(i+.5,j+.5)||!isGrass(i+.5,j+.5))continue;
   const ix=i+.5,iz=j+.5;
   if(overlaps(waters,ix,iz,.44)||overlaps(walkable,ix,iz,.22))continue;
   // Lakeside clearance keeps tree trunks off the sight line. Low clover
@@ -1952,8 +1954,8 @@ function plantMeadow(data,cx,cz,radius){
   if(overlaps(waterfront||library?solids:reserved,ix,iz,.12))continue;
   const start=count;
   if(reuse&&entry&&(i-ox)**2+(j-oz)**2<=r*r){
-   const first=entry>>>4,roots=entry&15;
-   cells[key]=(count<<4)|roots;
+   const first=entry>>>4,roots=(entry&15)-1;
+   cells[key]=(count<<4)|(roots+1);
    for(let k=first;k<first+roots;k++,count++){
     const u=k*4,v=4*n+k*3,p=count*4,q=count*3;
     a[p]=old[u];a[p+1]=old[u+1];a[p+2]=old[u+2];a[p+3]=old[u+3];
@@ -1980,7 +1982,7 @@ function plantMeadow(data,cx,cz,radius){
    a[v]=x;a[v+1]=y;a[v+2]=z;a[v+3]=library?seed+(!k&&east?4:2):seed;
    b[l]=dx;b[l+1]=slope;b[l+2]=dz;count++
   }
-  if(key>=0)cells[key]=(start<<4)|(count-start)
+  if(key>=0)cells[key]=(start<<4)|(count-start+1)
  }
  data.geo.instanceCount=count;
  for(const v of [data.clumps,data.axes]){
