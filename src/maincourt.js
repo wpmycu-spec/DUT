@@ -190,6 +190,11 @@ function courtFlower(type,level){
 // reflection, lighting, shadow and distance pipeline as the architecture.
 function courtPlantTemplate(type,level=0){
   if(type==='cypress'||type==='spire'||type==='fan')return cypressCrown(type,level);
+  // The low salvia along the garden walk has a much smaller head
+  // than the tall racemes. Reuse their next coarser silhouette.
+  if(type==='salvia')return courtFlower('spike',min(level+1,3));
+  // The small mounds sit under separately modelled leaves and flowers.
+  if(type==='groundcover')return courtPlantTemplate('shrub',min(level+2,3));
   if(type==='spike'||type==='bloom')return courtFlower(type,level);
   const positions=[],uv=[],normals=[],ids=new Map(),index=[];
   function tri(a,b,c,soft=0){
@@ -212,7 +217,7 @@ function courtPlantTemplate(type,level=0){
         uv.push(3+p[0],p[2]);
       }else if(type==='mophead'){
         uv.push(6+p[0],p[2]);
-      }else if(type==='twig'||type==='juniper'||type==='boxwood'||type==='shrub'){
+      }else if(type==='twig'||type==='juniper'||type==='boxwood'||type==='shrub'||type==='rosette'){
         uv.push(6+p[1],p[3]??p[0]);
       }else uv.push(p[0]*.5+.5,p[2]*.5+.5);
       normals.push(n.x,n.y,n.z);
@@ -283,6 +288,33 @@ function courtPlantTemplate(type,level=0){
       if(level||i%2===1)continue;
       tri(l,p,point(-.23,tip+.15,.392),.5);
       tri(p,r,point(.217,tip+.23,.318),.49);
+    }
+  }else if(type==='rosette'){
+    // Broad leaves share a root. Separate shoulders curl back down
+    // from the midrib, with a shorter, upright crop in the middle.
+    const count=[9,6,5,4][level],root=[0,-.916,0];
+    for(let i=0;i<count;i++){
+      const a=i*2.39996,u=i/count,c=cos(a),s=sin(a);
+      const length=1.128-.527*u,top=.282+.731*u+.164*cos(i*2.219);
+      const curl=.31*sin(1.513*i),width=(.142+.043*sin(i*3.71))*(1+.32*level);
+      const point=(t,h,d=0)=>{
+        const x=length*t,z=d+curl*t*t;
+        return [c*x+s*z,h,s*x-c*z,-4+.88*t];
+      };
+      const end=point(1,top-.68*(1-u)),l=point(.45,top-.216,-width);
+      const r=point(.47,top-.292,width);
+      if(!level&&i%2===0){
+        const mid=point(.43,top-.14),rib=point(.741,top-.143);
+        const left=point(.718,top-.226,-.752*width),right=point(.753,top-.275,.697*width);
+        tri(root,mid,r,.32);tri(root,l,mid,.32);
+        tri(l,left,mid,.34);tri(mid,left,rib,.33);tri(mid,rib,r,.34);tri(r,rib,right,.33);
+        tri(left,end,rib,.28);tri(rib,end,right,.28);
+      }else if(level===0||level===1&&i===2){
+        const mid=point(.552,top-.056);
+        tri(root,mid,r,.42);tri(root,l,mid,.42);tri(l,end,mid,.34);tri(mid,end,r,.34);
+      }else{
+        tri(root,l,r,.47);tri(l,end,r,.47);
+      }
     }
   }else if(type==='mophead'&&level<2){
     // A round support for the cupped sepals. Keep closed rings at

@@ -18,7 +18,7 @@ const ctx={
   matchMedia:()=>({matches:false}),navigator:{maxTouchPoints:0},
   panelKey:'',soundCue(){},studentDyes:{height:[165]},fovBase:62,gaze(x,y,z,tx,ty){eyeY=y;aimY=ty}
 };
-const source=['core','content','arrival','grading','terraces','xishan','dorms','shops','blocks','avenue','extra',
+const source=['core','content','arrival','grading','fountains','terraces','xishan','dorms','shops','blocks','avenue','extra',
   'sports','lake','west','cycling','player','southroad','westwing','maincourt','mobility'].map(k=>read('src/'+k+'.js')).join('\n');
 const api=vm.compileFunction(source+`\nreturn ({B,Builder,stop,seventhLane,treeList,terrain,floorAt,passable,interacts,benchSpots,groundPaint,
   batches,inPoly,segD2,getLOD:()=>forcedLOD,fitStreetGrades,adjustXishanTerrain,adjustWestTerrain,indexCampusRoads,
@@ -332,6 +332,35 @@ for(const points of [road(544369560),road(-17).slice(0,2),
   follow(points,false,60);follow([...points].reverse(),false,60);
 }
 console.log('主坡双向 24 次，支路、石阶和蘑菇亭双向实走完成。');
+
+// Clearance is shared by the walking and riding controllers. The
+// water, both pairs of beds and the viewing seats must stay distinct.
+{
+  const f=B.frame(-296.94,-90.27,.1546,4.54),arrival=api.stop('qingyun');
+  assert(!f.free(0,0,.01)&&!f.free(4.02,0,.01),'圆池碰撞丢失');
+  assert(B.free(arrival.x,arrival.z,.65),'地图落点被花木遮挡');
+  const ring=Array.from({length:33},(_,i)=>{
+    const a=i*Math.PI/16,x=4.72*Math.sin(a),z=4.72*Math.cos(a);
+    assert(f.free(x,z,.49),'池沿与花坛间的通路被堵');
+    return f.pt(x,z);
+  });
+  for(let s of [-1,1]){
+    assert(!f.free(-2.99,9.085*s)&&!f.free(1.688,8.367*s),'花坛碰撞丢失');
+    const [x,z]=f.pt(-9.154,3.678*s);
+    const seat=api.benchSpots.find(b=>Math.hypot(b.x-x,b.z-z)<.05);
+    assert(seat,'缺少树荫下的观景座椅');
+    const v=B.frame(x,z,seat.a,seat.y);
+    assert(v.free(0,.91,.41)&&v.free(0,2.31,.46),'座位前方被遮挡');
+    assert(Math.hypot(v.pt(0,9.865)[0]-f.x,v.pt(0,9.865)[1]-f.z)<.06,'座椅未面朝水舞');
+  }
+  for(const bike of [false,true]){
+    for(const route of [ring,[[arrival.x,arrival.z],f.pt(7,2),f.pt(4.79,0)],
+      [f.pt(-11.91,0),f.pt(-4.73,0)]]){
+      follow(route,bike,60);follow([...route].reverse(),bike,60);
+    }
+  }
+  console.log('青云路喷泉环路、两侧入口及观景座椅通过。');
+}
 
 // A clear centreline at the bend beside dorm 8 used to hide a bin on the lane.
 {

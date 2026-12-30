@@ -7,7 +7,7 @@ const T=require('../assets/three.min.js'),env={
   THREE:T,WORLD:JSON.parse(read('assets/world.json')),
   atob:s=>Buffer.from(s,'base64').toString('latin1')
 };
-const src=['core','grading','maincourt','libraries','cycling'].map(k=>read('src/'+k+'.js')).join('\n');
+const src=['core','grading','maincourt','fountains','libraries','cycling'].map(k=>read('src/'+k+'.js')).join('\n');
 const {north,scene,triBatches,blocks,roof,glassFinish}=Function(...Object.keys(env),src+`
   fitStreetGrades();indexCampusRoads();
   let roof;

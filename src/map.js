@@ -446,7 +446,13 @@ function mapObjects(){
 function mapped(id){return mapObjects().find(d=>d.id===id)}
 function mapFiltered(){
  const q=mapState.query.trim().toLowerCase(),g=mapState.group;
- return mapObjects().filter(s=>(!q||(s.name+s.alias).toLowerCase().includes(q))&&(g==='全部'||g===s.group||g==='可进入'&&doorDest[s.id]||g==='未打卡'&&!profile.visits.includes(s.id)))
+ const matches=mapObjects().filter(s=>(!q||(s.name+s.alias).toLowerCase().includes(q))&&(g==='全部'||g===s.group||g==='可进入'&&doorDest[s.id]||g==='未打卡'&&!profile.visits.includes(s.id)));
+ // An exact name wins over an alias. Keep the map order otherwise.
+ if(q&&matches.length>1){
+  const exact=matches.findIndex(s=>s.name.toLowerCase()===q);
+  if(exact>0)matches.unshift(matches.splice(exact,1)[0])
+ }
+ return matches
 }
 function mapIcon(s){
  if(!s)return 'pin';
@@ -480,6 +486,7 @@ function paintPlaceList(){
   <div class="row wrap">${s.gateStory?'':btn('teleport','前往','pin','primary small',s.id)}
   ${s.id==='west'&&!profile.extras.gate?btn('gate-open','校门故事','chat','minor small'):''}
   ${route?.target.id===s.id?btn('clearRoute','取消导航','x','minor small'):btn('navigate','指路','route','minor small',s.id)}
+  ${s.id==='qingyun'?btn('gardenShow','夏夜水舞','moon','hollow small'):''}
   ${s.id==='fountain'?btn('flagView','日出升旗','sunrise','hollow small','sunrise')+btn('flagView','日落降旗','dusk','hollow small','sunset'):''}
   ${doorDest[s.id]?btn('mapDoor','进室内','door','hollow small',s.id):''}${toursUI.mapButton(s.id)}</div>`;
  dom('selection').hidden=!s;
@@ -531,6 +538,17 @@ function mapClick(cmd,val){
   if(cmd==='mapAll')dom('placeTabs').scrollLeft=0;
  }else if(cmd==='mapDoor'){if(doorDest[val]==='dorm')modulesUI.dorm?.enter();else if(doorDest[val])enterRoom(doorDest[val],val,true)}
  else if(cmd==='teleport'){if(val.startsWith('cat'))warpCat(+val.slice(3));else moveTo(val)}
+ else if(cmd==='gardenShow'){
+  // Only this explicit shortcut changes the season. Normal travel keeps
+  // the player's sky, including the garden's quiet winter appearance.
+  moveTo('qingyun');
+  modulesUI.day.manualTime();
+  season=1;setLighting(3);
+  campusWeather.restore({weather:'clear',skyHour:21});
+  shadowPreset=-1;mirrorTime=-100;
+  showLandmark('青云路喷泉','盛夏星夜 · 水光回旋');
+  updateHUD(true);queueDraw();saveProgress()
+ }
  else if(cmd==='flagView'&&(val==='sunrise'||val==='sunset')){
   // Arrive outside the marching file, with the masthead and the party in view.
   moveTo('fountain');

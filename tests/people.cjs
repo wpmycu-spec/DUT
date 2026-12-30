@@ -1037,7 +1037,7 @@ function streets(){
 // heights. Compare the traffic records, without exposing internal NPCs.
 function sidewalkStudents(){
   const names=['core','content','arrival','grading','terraces','xishan','west','maincourt',
-    'southroad','mobility','cycling','shuyang','shops','libraries','academic','life'];
+    'southroad','mobility','cycling','shuyang','shops','fountains','libraries','academic','life'];
   const code=names.map(n=>readFileSync(join(project,'src',n+'.js'),'utf8')).join('\n');
   const world=JSON.parse(readFileSync(join(project,'assets','world.json'),'utf8'));
   const opts={crowd:1,conserve:false};

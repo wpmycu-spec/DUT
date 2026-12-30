@@ -563,7 +563,7 @@ function createAmbience() {
     a.mix.gain.setTargetAtTime(.215 * loudest * (speaking ? .63 : 1),t,.106);
   }
 
-  // Distances to the lake and nearby river, then the smaller library fountain.
+  // Lake, river and the two seasonal fountain basins.
   const river = [
     [-484,-710], [-487,-626], [-478,-539], [-461,-438], [-454,-407],
     [-443,-379], [-426,-337], [-400,-312], [-387,-270], [-341,-212],
@@ -581,7 +581,9 @@ function createAmbience() {
       }
     }
     // Keep the open channel quiet and stop the fountain while snow falls.
-    return winter ? .43 * stream : Math.max(stream, fade(Math.hypot(x - fountainShow.x, z - fountainShow.z), 16, 35));
+    return winter ? .43 * stream : Math.max(stream,
+      fade(Math.hypot(x - fountainShow.x, z - fountainShow.z), 16, 35),
+      .81 * fade(Math.hypot(x - qingyunPool.x, z - qingyunPool.z), 10, 19));
   }
 
   function update(ctx) {
@@ -607,8 +609,15 @@ function createAmbience() {
     let level = 0;
     if (musicGain && !winter && !inside && !ride && Number.isFinite(state.fountainClock)) {
       const dx = x - fountainShow.x, dz = z - fountainShow.z;
-      const d2 = dx*dx + dz*dz + (state.altitude || 0)**2;
+      const height2 = (state.altitude || 0)**2;
+      const d2 = dx*dx + dz*dz + height2;
       if (d2 < 52**2) level = Math.round(fade(Math.sqrt(d2), 23, 29) * 64) / 64;
+      else {
+        // The garden is much smaller. Fade out before the neighbouring
+        // dorm paths and use the same clock and player for both shows.
+        const r2 = (x - qingyunPool.x)**2 + (z - qingyunPool.z)**2 + height2;
+        if (r2 < 30**2) level = Math.round(fade(Math.sqrt(r2), 13.5, 16.5) * 50) / 64;
+      }
     }
     if (level || g.fountain) g.score.fountain(state.fountainClock, level);
     g.fountain = level;
