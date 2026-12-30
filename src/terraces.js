@@ -2781,6 +2781,10 @@ function qingyunBed(q,w,d,tall,seed,{slot}){
   }
   forcedLOD=2;
   if(tall){
+    // Move the solid crown up to the open rosette, and its smaller
+    // flower down. Local heights seed courtClump's yaw, so move the
+    // frames vertically to keep every leaf and floret facing as before.
+    const crown=q.frame(0,0,0,.203),lateral=q.frame(0,0,0,-.041);
     for(let k=-1;k<=1;k++)for(let i=0;i<2;i++){
       const x=i*1.794-.928+.223*(rnd()-.5),z=k*1.595+.212*(rnd()-.5);
       const shade=pick(['#365c39','#416946','#476a34'],seed),h=.541+seed()*.326;
@@ -2791,14 +2795,15 @@ function qingyunBed(q,w,d,tall,seed,{slot}){
       for(let j=0;j<7;j++){
         const a=TAU*(j+.49*seed())/7,r=.461+.416*seed();
         const u=x+r*sin(a),v=z+r*cos(a),y=h*(1.53-.765*r)+.198*rnd();
-        courtClump(q,u,y-.298,v,.435,.244,.419,shade,'evergreen','groundcover');
+        const flowering=!spire&&j!==1;
+        courtClump(flowering?crown:q,u,y-.298,v,.435,.244,.419,shade,'evergreen','groundcover');
         courtClump(q,u,y-.033,v,.492,.349,.461,j%2?'#305929':'#426434','evergreen','rosette');
         courtClump(q,u+.168*sin(a),y-.216,v+.168*cos(a),.372,.314,.356,'#45652d','evergreen','rosette');
-        if(!spire&&j!==1){
+        if(flowering){
           const colors=i?['#857fc4','#93b7ed','#bab2ee']:['#e098b1','#dcb1d2','#efcbbc'];
           const size=.126+.066*rnd();
           courtClump(q,u,y+.172,v,size,size*.887,size,pick(colors,rnd),'hydrangea','mophead');
-          if(j%2) courtClump(q,u+.163*cos(a),y+.142,v-.163*sin(a),
+          if(j%2) courtClump(lateral,u+.163*cos(a),y+.142,v-.163*sin(a),
             .115,.104,.115,pick(colors,rnd),'hydrangea','mophead');
         }
       }
