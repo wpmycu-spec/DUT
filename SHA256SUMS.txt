@@ -1,0 +1,3 @@
+eeedbb3caf9dfb8d90edbec4f6baadc14b744d08bcb53b7d2dbf4cbc2d5e0710  DUT-play.zip
+8b328828e6bc9576eb36aba71be9ae3ca6c99f3d184a2a627f2733a863888499  DUT-LAN.zip
+3d1ae4000f2405be20ea1aa88dd4dc00c5f9556b1b55fdb41327e28485f2f699  DUT-web.zip
