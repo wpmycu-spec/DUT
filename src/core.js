@@ -584,12 +584,12 @@ class Builder{
     const pair=k+1<n,length=(pair?1.188:n===1?.541:.723)+.107*r();
     const width=(depth===1?.551:.702)+.079*r();
     crown(t+(pair?.5:0)+.097*(r()-.5),out+.122*(r()-.5),length,width,
-     h*(.849+.135*shape),colors[shape<.213?1:shape>.723?2:0],0)
+     h*(.786+.216*shape),colors[shape<.213?1:shape>.723?2:0],0)
    }
    if(n===1||edge>0&&edge<depth-1||k%2===0&&depth>1&&r()>.432)continue;
    const side=depth===1?(k%2?lean:-lean):edge===0?-1:1;
-   crown(t+.417*(r()-.5),out+side*(.129+r()*.17),.453+.202*r(),.312+.106*r(),
-    h*(.643+.392*r()),colors[shape<.416?1:shape>.799?2:0],1)
+   crown(t+.552*(r()-.5),out+side*(.173+r()*.164),.408+.194*r(),.253+.106*r(),
+    h*(.585+.486*r()),colors[shape<.416?1:shape>.799?2:0],1)
   }
  }
  streetLight(style,yaw=0,scale=1){

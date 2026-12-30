@@ -217,6 +217,17 @@ for(let k=0;k<bytes.length;k+=4){
 }
 assert(mean>124&&mean<132,'incorrect average leaf brightness for distant mipmaps');
 assert(energy-mean*mean>35**2,'flat leaf texture');
+// Clustering the same number of leaves can leave large bare patches even
+// when mean and contrast are right. Inspect 8 by 8 tiles on the close mip.
+let blank=0;
+for(let y=0;y<512;y+=8)for(let x=0;x<512;x+=8){
+ let filled=false;
+ for(let row=y;row<y+8&&!filled;row++)for(let col=x;col<x+8;col++){
+  if(bytes[(row*512+col)*4+3]!==61){filled=true;break}
+ }
+ if(!filled)blank++;
+}
+assert(blank<20,'gaps between stems '+blank);
 
 // Move from an open stretch to a dense garden. The range may change by
 // no more than the distance travelled when a new set enters the buffer.

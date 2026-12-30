@@ -1677,7 +1677,7 @@ void main(){
   c*=.982+.194*coarse.x+.182*coarse.b+.086*grit+.048*n.y;
   if(ds<27.&&uReflection<.5){
    bool deciduous=m==8.&&uSeason<2.5&&uIndoor<.5;
-   vec3 q=p*(deciduous?.478:.657)+coarse*.009;
+   vec3 q=p*.657+coarse*.004;
    #ifdef PLANT_BATCH
    q*=1.433;
    if(vUV.x>4.5&&vUV.y>2.){
@@ -1699,16 +1699,16 @@ void main(){
    if(deciduous){
     // Read the folds and veins of the existing leaf stamp on the sides
     // as well as on the sunlit crown. Its mipmaps fade to a neutral mean.
-    float edge=smoothstep(.562,.938,surface)*fade;
+    float edge=smoothstep(.61,.961,surface)*fade;
     vec3 rim=uSeason<.5?vec3(.095,.107,.04):uSeason<1.5?
      vec3(.067,.096,.044):mix(vec3(.135,.117,.041),vec3(.184,.096,.035),shrubTone);
-    c=c*(1.+(surface-.505)*1.154*fade)+rim*edge;
+    c=c*(1.+(surface-.505)*1.118*fade)+rim*edge;
     #ifdef PLANT_BATCH
     // Open tiny notches only on the outer silhouette. The walled core,
     // roots and shadow caster remain continuous behind the new shoots.
     if(vUV.x>4.5&&abs(vUV.y)<1.5&&surface<.43&&uLow<.5){
-     float silhouette=1.-smoothstep(.04,.327,abs(dot(n,rd)));
-     if(surface<.426*silhouette*fade)discard;
+     float silhouette=1.-smoothstep(.045,.365,abs(dot(n,rd)));
+     if(surface<.428*silhouette*fade)discard;
     }
     #endif
    }else{
@@ -1731,7 +1731,7 @@ void main(){
   if(vUV.x>4.5&&uSeason<2.5){
    float crown=smoothstep(-.81,.85,vPane+.241*coarse.y);
    c*=mix(vec3(.712,.836,.963),vec3(1.085,1.069,.955),crown);
-   n=normalize(n+.138*coarse);
+   n=normalize(n+.176*coarse);
   }
   if(vUV.x>1.45&&vUV.x<4.5){
    // Fine, deep-green needles trail from each bent outer edge. The

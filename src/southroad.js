@@ -2948,6 +2948,14 @@ function westStreetCorner(B,snow=null){
     // below the foliage and follow the slope along each individual run.
     const bed=at(x,z,.136),end=l*.5+.082;
     bed.ground(rectAt(0,0,2*end,1.078),'treewell');
+    // Low folded leaves emerge from gaps in the front of the bed.
+    // Keep the roots in the soil and out of the paving under the lip.
+    const greens=randomSeed(round(327*x+7381*z));
+    for(let u=-end+.17;u<end-.11;u+=.135+.323*greens()){
+      const h=.074+.099*greens(),v=.451-.023*greens();
+      courtClump(bed,u,bed.g(u,v)+h*.91,v,.117+h*.529,h,.108,
+        pick(['#3c5c32','#5f7636','#516843','#547241'],greens),'leaf','rosette',2)
+    }
     const lip=(u,v)=>[u,bed.g(u,v)+.012,v];
     for(const s of [-1,1]){
       step(-end,end,1.31,(a,b,j)=>{

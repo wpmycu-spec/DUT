@@ -27,7 +27,7 @@ function hedgeLeafStamps(){
  return shapes
 }
 function fillHedgeMask(bytes,n){
- const rand=randomSeed(705433),wrap=n-1,shapes=hedgeLeafStamps();
+ const rand=randomSeed(705433),wrap=n-1,empty=bytes[3],shapes=hedgeLeafStamps();
  function leaf(x,y,a,light){
   const shape=shapes[((round(a*24/TAU)%24+24)%24)*3+floor(rand()*3)];
   const cx=round(x),cy=round(y);
@@ -41,7 +41,12 @@ function fillHedgeMask(bytes,n){
  }
  for(let i=0;i<523;i++){
   let x=rand()*n,y=rand()*n;
-  const a=rand()*TAU,level=82+rand()*68+i*.061;
+  // Look for a bare patch before layering a second stem on top.
+  // Only move this cluster. The seed, stamp count and mip chain stay fixed.
+  for(let j=0;j<5&&bytes[(floor(y)*n+floor(x))*4+3]!==empty;j++){
+   x=(x+.317*n)%n;y=(y+.473*n)%n
+  }
+  const a=rand()*TAU,level=78+rand()*68+i*.061;
   for(let j=0;j<3;j++){
    for(let k=-1;k<=1;k+=2){
     const dir=a+k*(.63+.58*rand());
@@ -118,8 +123,8 @@ vec3 shrubPalette(vec3 c,float bedTone,float tip){
  }else{
   // A single bed ripens from the outside in. Keep the cool growth
   // under the new shoots, even when the tips have turned amber.
-  float turn=smoothstep(.376,.824,bedTone+.26*tip+.229*red);
-  vec3 bronze=mix(vec3(.824,.591,.183),vec3(.736,.262,.169),
+  float turn=smoothstep(.371,.821,bedTone+.274*tip+.229*red);
+  vec3 bronze=mix(vec3(.846,.63,.176),vec3(.746,.283,.173),
                   max(red,smoothstep(.614,.947,bedTone)));
   c=mix(c*vec3(.756,.904,1.156),bronze,turn*smoothstep(.077,.863,tip)*.928);
  }
@@ -257,7 +262,7 @@ const hedgeTips=(()=>{
      vec3 limb=turnHedge(blade.xyz,spin);
      vec3 n=turnHedge(normal,spin);
      float tip=uv.x*uv.x;
-     float exposure=.185+.23*position.y+.154*uv.y+.169*uv.x;
+     float exposure=.211+.261*position.y+.167*uv.y+.192*uv.x;
      vC=vec4(coat.rgb*(.703+.271*uv.y+.213*uv.x)+uv.x*vec3(.018,.023,.011),exposure);
      // Withdraw the shoots into the shrub continuously. The last metre
      // of the search circle is reserved for refreshing the CPU candidate list.
@@ -330,11 +335,11 @@ const hedgeTips=(()=>{
        // Small, coherent movements at the tips only. Let the outer
        // shoots catch light while the sheltered stems stay anchored.
        float wind=sin(dot(origin.xz,vec2(.67,.52))+uTime*1.8+1.8*position.y);
-       pos+=detail*spread*(root*.071*uv.x+vec3(.009,.003,.004)*tip*wind);
+       pos+=detail*spread*(root*.116*uv.x+vec3(.009,.003,.004)*tip*wind);
       }
       // Bend longer lateral sprays around the crown. An elliptical
       // clipping volume also keeps the curb clear below overhanging tips.
-      float limit=1.124+.069*seed;
+      float limit=1.139+.075*seed;
       pos*=min(1.,limit/max(.001,length(pos/sizeSeed.xyz)));
      }
      vP=origin.xyz+turnHedge(pos,origin.w);
@@ -368,8 +373,8 @@ const hedgeTips=(()=>{
       #else
        if(leaf<.333)discard;
       #endif
-      base*=.438+.962*leaf;
-      base+=vec3(.065,.066,.031)*smoothstep(.633,.973,leaf);
+      base*=.488+.972*leaf;
+      base+=vec3(.081,.082,.036)*smoothstep(.608,.973,leaf);
      }
      if(uSeason>2.5){
       // Match snow on the underlying clipped hedge. Snow sits on the
