@@ -1748,221 +1748,44 @@ function* libraryCourts(B) {
     b.path([[35.02,-20.13],[35.02,3.198]],4.85,'path');
   }
 
-  // One colour buffer per shape, shared across the five members. Poses
-  // are functions of the ceremony clock so arriving mid-raise works too.
-  function courtHonorGuard(p) {
-    const squad=new T.Group(),uniform=new T.MeshLambertMaterial({alphaHash:true});
-    if(typeof campusClothingLight==='function')campusClothingLight(uniform);
-    squad.name='音乐喷泉 · 国旗护卫队';
-    squad.visible=false;
-    p.add(squad);
-    function batch(geometry,perPerson,mat=uniform){
-      const mesh=new T.InstancedMesh(geometry,mat,5*perPerson);
-      mesh.instanceMatrix.setUsage(T.DynamicDrawUsage);
-      mesh.boundingSphere=new T.Sphere(V3(0,1,9),11);
-      mesh.count=0;
-      squad.add(mesh);
-      return mesh;
-    }
-    // Align the flats on the sleeves, bands and boot soles.
-    const flat=1/cos(PI/8);
-    const taper=batch(new T.CylinderGeometry(.5,.47,1,8,1,false,PI/8).scale(flat,1,flat),22);
-    const oval=batch(new T.SphereGeometry(.5,10,7),20);
-    const bar=batch(new T.BoxGeometry(),39);
-    // A broad crown and a tapered end give the wool, gloves and leather
-    // a single rounded section. Scale it along the local Y axis of a limb.
-    const section=[],faces=[];
-    for(const [y,r] of [[-.5,.298],[-.45,.352],[.026,.436],[.294,.5],[.428,.457],[.5,.258]]){
-      const k=section.length/3;
-      for(let i=0;i<8;i++){
-        const a=TAU*(i+.5)/8;
-        section.push(r*flat*sin(a),y,r*flat*cos(a));
-        if(k){
-          const p=k-8+i,q=k-8+(i+1)%8;
-          faces.push(p,q,p+8,q,q+8,p+8);
-        }
-      }
-    }
-    const last=section.length/3-8;
-    for(let i=1;i<7;i++)faces.push(0,i+1,i,last,last+i,last+i+1);
-    const cut=new T.BufferGeometry();
-    cut.setAttribute('position',new T.Float32BufferAttribute(section,3));
-    cut.setIndex(faces);cut.computeVertexNormals();
-    const fitted=batch(cut,18);
+  // Positions and step phases follow the ceremony clock. The same moment
+  // gives the same formation, including when the player arrives mid-hoist.
+  function courtHonorGuard(p){
+    const squad=new T.Group(),party=[];
+    squad.name='音乐喷泉 · 国旗护卫队';squad.visible=false;p.add(squad);
     const disk=new T.CircleGeometry(.5,16).rotateX(-PI/2);
-    const fade=new Float32Array(4*disk.attributes.position.count);
-    fade[3]=.55;
+    const fade=new Float32Array(4*disk.attributes.position.count);fade[3]=.55;
     disk.setAttribute('color',new T.BufferAttribute(fade,4));
-    const shadow=batch(disk,1,new T.MeshBasicMaterial({vertexColors:true,transparent:true,depthWrite:false}));
-    const body=mat4(),head=mat4(),local=mat4(),matrix=mat4(),angles=new T.Euler(),scale=V3(),color=new T.Color();
-    const green=0x334838,trim=0x172c2a,red=0xcd2425,gold=0xffcc58,black=0x121a23,white=0xfffcf2;
-    const skinTones=[0xf1b990,0xe5a879,0xf4bf99,0xdba27a,0xecaf88];
-    const cuts=[[],[]];
-    let painted=false,record;
-    function part(mesh,frame,c,x,y,z,w,h,d,pitch=0,roll=0,yaw=0) {
-      if(pitch||roll||yaw)local.makeRotationFromEuler(angles.set(pitch,yaw,roll)).scale(scale.set(w,h,d));
-      else local.makeScale(w,h,d);
-      local.setPosition(x,y,z);
-      if(record)record.push({mesh,frame,offset:local.clone()});
-      if(!painted&&mesh!==shadow)mesh.setColorAt(mesh.count,color.setHex(c));
-      mesh.setMatrixAt(mesh.count++,matrix.multiplyMatrices(frame,local));
+    const shadow=new T.InstancedMesh(disk,new T.MeshBasicMaterial({vertexColors:true,transparent:true,depthWrite:false}),5);
+    shadow.boundingSphere=new T.Sphere(V3(0,1,9),11);
+    shadow.instanceMatrix.setUsage(T.DynamicDrawUsage);
+    const fold=new T.Group(),stamp=new T.Object3D();
+    squad.add(shadow,fold);
+    const cloth=new T.BoxGeometry(1,1,1),red=new T.MeshLambertMaterial({color:0xf01c21});
+    for(let i=0;i<3;i++){
+      const layer=new T.Mesh(cloth,i===1?new T.MeshLambertMaterial({color:0xbc101b}):red);
+      layer.position.y=i*.024;layer.scale.set(.46-.01*i,.026,.207);fold.add(layer);
     }
-    // Rounded ends overlap at a joint. The sewn bands follow the same
-    // axis and terminate exactly at the two specified points.
-    function link(c,x,y,z,u,v,w,width,overlap=0,depth=width){
-      const dx=x-u,dy=y-v,dz=z-w;
-      part(overlap?fitted:taper,body,c,(x+u)/2,(y+v)/2,(z+w)/2,width,hypot(dx,dy,dz)+overlap,depth,
-        atan2(dz,dy),-atan2(dx,hypot(dy,dz)));
-    }
-    // Fit both faces of the white cross-belt over the chest and shoulder.
-    // Cache each tangent in coat space so the two sides always meet.
-    const strap=[];
-    for(const s of both){
-      const path=[[-.115,.132,.104],[-.04,.247,.127],[.049,.373,.134],
-        [.104,.451,.126],[.136,.499,.098],[.147,.523,0]];
-      for(let j=1;j<path.length;j++){
-        const [x,y,z]=path[j-1],[u,v,w]=path[j];
-        const dx=u-x,dy=v-y,dz=(w-z)*s;
-        strap.push([(x+u)/2,(y+v)/2,.002+(z+w)*s/2,.039,hypot(dx,dy,dz)+.004,.011,
-          atan2(dz,dy),-atan2(dx,hypot(dy,dz))]);
+    function ready(lod){
+      if(party.length)return;
+      for(let i=-2;i<=2;i++){
+        const female=abs(i)===2,actor=CampusCast.actor(female?'guardF':'guard',{lod});
+        const scale=female?(i<0?1.031:1.051):1.106;
+        actor.mesh.scale.setScalar(scale);squad.add(actor.mesh);
+        party.push({actor,scale,female,lod,pose:{left:{},right:{},hip:[0,.843,0],head:[0,0,0]}})
       }
-    }
-    const eyes=mat4();
-    function tunic(skin,lift,woman,blink) {
-      head.makeRotationX(-.24*lift).setPosition(0,.709,.018).premultiply(body);
-      // Lids and the highlight keep the same pivot when the face tilts
-      // up with the flag. The rigid fittings still share two cached cuts.
-      eyes.copy(head);
-      const e=eyes.elements;
-      for(let k=0;k<3;k++){
-        e[12+k]-=.003*e[4+k];
-        e[4+k]*=1-.93*blink;
-      }
-      // Store the rigid fittings once per cut. Reuse the same local
-      // matrices when the wearer moves, including the tilt of the head.
-      const parts=cuts[woman?1:0];
-      if(painted){
-        for(const {mesh,frame,offset} of parts)mesh.setMatrixAt(mesh.count++,matrix.multiplyMatrices(frame,offset));
-        return;
-      }
-      record=parts.length?null:parts;
-      // Turn the coat over the hips and carry the diagonal Sam Browne
-      // belt around the chest. The two halves share the same waistline.
-      const waist=woman?.346:.352,hem=woman?.381:.364;
-      part(taper,body,green,0,woman?-.002:.009,.011,hem,woman?.202:.171,.292,PI);
-      part(fitted,body,green,0,.305,.002,woman?.39:.406,.46,.258);
-      part(taper,body,trim,0,.534,0,.195,.073,.173);
-      part(taper,body,skin,0,.591,0,.136,.088,.13);
-      part(taper,body,white,0,.12,.007,waist,.053,.268,PI);
-      part(bar,body,gold,0,.119,.139,.074,.05,.014);
-      part(bar,body,red,0,.119,.148,.03,.028,.005);
-      for(let j=0;j<4;j++)part(taper,body,gold,0,.195+.08*j,.108+j*.009,.018,.009,.018,PI/2);
-      for(const strip of strap)part(bar,body,white,...strip);
-      for(const s of both){
-        part(bar,body,gold,s*.154,.517,0,.136,.018,.067,0,-s*.178);
-        part(bar,body,red,s*.052,.532,.084,.063,.036,.019,0,s*.29);
-        part(bar,body,gold,s*.052,.532,.095,.036,.009,.004,0,s*.29);
-        part(bar,body,trim,s*.092,.34,.11,.088,.023,.014,0,0,s*.394);
-        part(bar,body,gold,s*.092,.336,.12,.012,.012,.007,0,0,s*.394);
-      }
-      part(bar,body,gold,.116,.386,.108,.068,.022,.012,0,0,.435);
-      part(bar,body,red,.116,.386,.115,.033,.016,.006,0,0,.435);
-      // The cord follows the rounded front of the right shoulder.
-      for(let j=0;j<9;j++){
-        const a=(j-4)*.331;
-        part(bar,body,gold,-.115+.073*sin(a),.472-.104*cos(a),.141-.069*max(0,-sin(a)),.035,.009,.012,0,a,-.494*max(0,-sin(a)));
-      }
-      // Tip the long axis forward at the chin, clear of the high collar.
-      part(oval,head,skin,0,0,.007,.221,.282,.2,-.435);
-      if(woman){
-        // Swept temples and a low chignon, tucked below the rolled brim.
-        part(oval,head,0x211822,0,.012,-.054,.247,.251,.194);
-        part(oval,head,0x372933,0,-.046,-.13,.139,.111,.081);
-        part(oval,head,0x1b1620,0,-.059,-.17,.171,.145,.142);
-        for(const s of both){
-          part(oval,head,0x28202a,s*.097,.027,.024,.046,.132,.138,-.56,0);
-          part(oval,head,0x382836,s*.061,.057,.071,.115,.045,.062,0,s*.32);
-        }
-      }else part(oval,head,black,0,.032,-.043,.23,.231,.185);
-      for(const s of both) {
-        part(oval,head,skin,s*.103,-.018,0,.04,.065,.038);
-        // Turn the outer corners back along the cheek on both sides.
-        part(oval,eyes,black,s*.043,0,.1,.025,woman?.026:.021,.012,0,0,s*.56);
-        part(bar,head,black,s*.043,.022,.091,.043,woman?.006:.008,.008,0,s*(woman?.17:.098),s*.56);
-        part(oval,eyes,white,s*.04,.004,.107,.006,.006,.004);
-      }
-      part(oval,head,skin,0,-.031,.11,.025,.046,.028,-.3);
-      part(oval,head,woman?0xa44749:0x8c5142,0,-.065,.107,.052,woman?.013:.008,.009,.25);
-      part(taper,head,trim,0,.092,0,.263,.068,.266);
-      if(woman){
-        part(oval,head,green,0,.139,0,.295,.114,.297);
-        part(oval,head,black,0,.066,.019,.351,.046,.352,.087);
-        part(oval,head,green,0,.077,.018,.337,.048,.339,.087);
-      }else{
-        part(taper,head,green,0,.162,-.006,.291,.083,.299,-.113);
-        part(oval,head,black,0,.055,.106,.229,.028,.186,.157);
-      }
-      part(taper,head,gold,0,.08,0,.268,.014,.278);
-      part(oval,head,gold,0,.127,.149,.062,.06,.018);
-      part(oval,head,red,0,.127,.158,.036,.039,.009);
-      record=null;
-    }
-    const glove=mat4();
-    function arm(s,swing,gesture,handler,pull,carry){
-      const g=carry>0?1:handler||s<0?gesture:0;
-      // The returning glove clears the rope while the other hand grips.
-      const release=max(0,-s*sin(pull));
-      const x=s*mix(.227,handler?mix(.017+.081*release,.133,carry):.159,g);
-      const y=mix(.47-.62*cos(swing),handler?mix(.424+.231*s*cos(pull),.372,carry):.794,g);
-      const z=mix(.021+.62*sin(swing),handler?mix(.44-.075*release,.318,carry):.141,g)+.262*sin(PI*g);
-      // Solve for the wrist, leaving the fingertips free to meet the
-      // brim. During the handover keep the palm centred on the halyard.
-      const pitch=handler?mix(-swing,-1.384,g):-swing,roll=handler?0:1.356*g;
-      const grip=handler?.052:.064;
-      const u=x-grip*sin(roll),v=y+grip*cos(pitch)*cos(roll),w=z+grip*sin(pitch)*cos(roll);
-      const shoulder=s*.19,dx=u-shoulder,dy=v-.466,d2=dx*dx+dy*dy+w*w;
-      const ax=s*(.088+g-.73*carry),ay=handler?-g:0,az=-1+g;
-      const dot=(ax*dx+ay*dy+az*w)/d2;
-      const bx=ax-dot*dx,by=ay-dot*dy,bz=az-dot*w;
-      const t=.5+(.296**2-.275**2)/(2*d2);
-      const bend=sqrt(max(0,.296**2-d2*t*t))/max(.001,hypot(bx,by,bz));
-      const ex=shoulder+t*dx+bend*bx,ey=.466+t*dy+bend*by,ez=t*w+bend*bz;
-      link(green,shoulder,.466,0,ex,ey,ez,.13,.092,.146);
-      link(green,ex,ey,ez,u,v,w,.109,.038,.121);
-      link(red,mix(shoulder,ex,.233),mix(.466,ey,.233),.233*ez,mix(shoulder,ex,.394),mix(.466,ey,.394),.394*ez,.135,0,.153);
-      link(gold,mix(u,ex,.244),mix(v,ey,.244),mix(w,ez,.244),mix(u,ex,.166),mix(v,ey,.166),mix(w,ez,.166),.098,0,.109);
-      link(green,mix(u,ex,.169),mix(v,ey,.169),mix(w,ez,.169),u,v,w,.096,0,.107);
-      glove.makeRotationFromEuler(angles.set(pitch,0,roll)).setPosition(x,y,z).premultiply(body);
-      part(fitted,glove,white,0,0,0,.06,handler?.129:.15,.085);
-      part(taper,glove,white,-s*.017,.013,.033,.028,.061,.03,-.32,s*.22);
     }
     const stepHeight=z=>.309*smooth((1.59-z)/.47);
-    function leg(s,stride,weight,hip,handler,z,dir) {
-      // Plant the boot for half a cycle. The other leg swings forward
-      // over the paving, clearing the plinth on the final step.
-      const t=(stride+(s<0?1:0))%2,u=max(0,t-1);
-      const az=.68*weight*(t<1?.5-t:smooth(u)-.5);
-      const ay=.091-hip+.219*weight*sin(PI*u)+(handler?stepHeight(z+dir*az)-stepHeight(z):0);
-      const bend=sqrt(max(0,.416**2/(ay*ay+az*az)-.25));
-      const ky=.5*ay+bend*az,kz=.5*az-bend*ay,x=s*.089;
-      link(trim,x,-.044,0,x,ky,kz,.159,.065,.171);
-      link(trim,x,ky,kz,x,ay,az,.129,.063,.142);
-      const top=mix(ay,ky,.729),back=mix(az,kz,.729);
-      link(black,x,top,back,x,ay,az,.137,.069,.148);
-      link(0x253142,x,top,back,x,mix(ay,ky,.681),mix(az,kz,.681),.137,0,.149);
-      // The sole rests on the existing planted point. Extend the toe
-      // ahead of the heel and lift it slightly at the end of the step.
-      const pitch=-.159*weight*sin(PI*u);
-      part(fitted,body,0x1d2836,x,ay-.026,az+.042,.125,.264,.087,PI/2+pitch);
-      part(fitted,body,0x0c1119,x,ay-.071,az+.043,.131,.273,.04,PI/2+pitch);
-      part(bar,body,0x0c1119,x,ay-.077,az-.038,.096,.028,.088,pitch);
-    }
-    return ({phase,progress,elapsed,lowering,carry})=>{
-      squad.visible=phase!=='hidden';
-      if(!squad.visible)return;
-      for(const mesh of squad.children)mesh.count=0;
+    return ({phase,progress,elapsed,lowering,carry},distance2,dt)=>{
+      squad.visible=phase!=='hidden'&&typeof CampusCast!=='undefined'&&CampusCast.ready;
+      if(!squad.visible){
+        for(const {actor} of party){actor.mesh.removeFromParent();actor.dispose()}
+        party.length=0;return
+      }
+      const lod=distance2>72**2?3:distance2>33**2?2:distance2>14**2?1:0;
+      ready(lod);
       const enter=phase==='enter',leave=phase==='leave';
-      // 20 synchronized steps at 120/min, with one second to pivot.
+      // Twenty synchronised steps at 120 steps per minute and a one-second pivot.
       const march=enter?sat(1.1*progress):leave?sat(1.1*progress-.1):0;
       const stride=20*march,weight=smooth(stride)*smooth(20-stride);
       const remaining=13.6*(enter?1-march:march);
@@ -1970,38 +1793,55 @@ function* libraryCourts(B) {
       const gesture=phase==='hoist'?1:phase==='salute'?smooth(2*progress-.41):
         phase==='stand'?smooth(1.59-2*progress):0;
       const pull=phase==='hoist'?TAU*12*progress*(lowering?-1:1):0;
-      uniform.opacity=shadow.material.opacity=smooth(14*(enter?progress:leave?1-progress:1));
       const portrait=typeof mode!=='undefined'&&(mode?.kind==='camera'||mode?.kind==='wed');
+      shadow.material.opacity=smooth(14*(enter?progress:leave?1-progress:1));
+      fold.visible=carry>.02;
       for(let i=-2;i<=2;i++){
+        const slot=party[i+2],{actor,pose,scale,female}=slot;
+        if(slot.lod!==lod){actor.level(lod);slot.lod=lod}
         const handler=i===0,x=2.156*i,z=.62+1.516*abs(i)+remaining;
         const yaw=mix(leave?(x>0?TAU:0):PI,PI+atan2(x,z),turn);
-        const hip=.921-.056*weight*cos(PI*stride)**2+.003*sin(2.35*elapsed+i);
         const ground=.05+(handler?stepHeight(z):0);
-        // The two women flank the formation. Vary stature about the sole,
-        // keeping the full forward stride and the same footfall clock.
-        const woman=abs(i)===2,stature=woman?(i<0?.949:.963):1;
-        body.makeRotationY(yaw).scale(scale.set(woman?.911:1,stature,1)).setPosition(x,ground+hip*stature,z);
-        part(shadow,body,0,0,.004-hip,0,.774,1,.707+.389*weight);
-        const blink=portrait?0:smooth(1-abs((elapsed+7.2+i*1.63)%(4.06+.19*i)-.12)/.104);
-        tunic(skinTones[i+2],gesture,woman,blink);
-        if(handler){
-          // The folded cloth rests on both gloves on the way to the
-          // halyard at dawn, and on the way back at dusk.
-          const fold=max(.001,carry**2);
-          for(let j=0;j<3;j++)part(bar,body,j===1?0xbc101b:0xf01c21,
-            0,.411+(.014+.026*j)*fold,mix(.44,.318,carry),(.46-.01*j)*fold,.027*fold,.212*fold);
+        actor.mesh.position.set(x,ground,z);actor.mesh.rotation.y=yaw;
+        stamp.position.set(x,ground+.004,z);stamp.scale.set(.774,1,.707+.389*weight);
+        stamp.updateMatrix();shadow.setMatrixAt(i+2,stamp.matrix);
+        pose.time=elapsed;pose.dt=dt;pose.head[0]=-.18*gesture;
+        pose.blink=portrait?0:smooth(1-abs((elapsed+7.2+i*1.63)%(4.06+.19*i)-.12)/.104);
+        pose.hip[1]=.842-.079*weight*cos(PI*stride)**2;
+        if(handler&&fold.visible){
+          const depth=mix(.44,.318,carry);
+          fold.scale.setScalar(carry*carry);
+          fold.position.set(x+sin(yaw)*depth,ground+pose.hip[1]*scale+.403,z+cos(yaw)*depth);
+          fold.rotation.y=yaw
         }
         for(const s of both){
-          leg(s,stride,weight,hip,handler,z,leave?1:-1);
-          arm(s,-s*.618*weight*cos(PI*stride),gesture,handler,pull,handler?carry:0);
+          const limb=s>0?pose.left:pose.right;
+          // Keep each planted foot in place for half a step. The bearer
+          // alone traverses the three stone risers at the foot of the mast.
+          const cycle=(stride+(s<0?1:0))%2,u=max(0,cycle-1);
+          const az=.68*weight*(cycle<1?.5-cycle:smooth(u)-.5);
+          const rise=handler?stepHeight(z+(leave?az:-az))-stepHeight(z):0;
+          const lift=(.219*weight*sin(PI*u)+rise)/scale;
+          // Roll the toe down while the trailing heel clears the riser.
+          const toe=weight*sin(PI*u)*(.326+.45*smooth(rise/.24));
+          campusLeg(limb,s,pose.hip,[s*.087,.091+lift,az/scale],toe);
+          const swing=-s*.618*weight*cos(PI*stride);
+          const hand=handler?max(gesture,carry):s<0?gesture:0;
+          const release=max(0,-s*sin(pull));
+          const gripX=handler?s*mix(.031+.075*release,.119,carry):-.208;
+          const gripY=handler?pose.hip[1]+mix(.394+.212*s*cos(pull),.325,carry)/scale:1.507;
+          const gripZ=handler?mix(.44-.073*release,.318,carry)/scale-.038:.078;
+          // Pass the side seam on the arm swing and salute at the cap brim.
+          const freeWidth=(female?.209:.229)+.013*weight;
+          const wrist=[mix(s*freeWidth,gripX,hand),mix(pose.hip[1]+.402-.461*cos(swing),gripY,hand),
+            mix(.461*sin(swing),gripZ,hand)+(handler?.152:.249)*sin(PI*hand)];
+          const pole=handler?[s*.243,.974,.105]:[s*(.213+.273*hand),1.087,.19*hand-.09];
+          const palm=handler?[mix(-swing,-1.97,hand),-.1*s,.1*s*hand]:[mix(-swing,-2.92,hand),.071*hand,.879*hand];
+          campusArm(limb,s,!female,wrist,pole,palm,handler?.74*hand:.07,pose.hip)
         }
+        actor.pose(pose)
       }
-      painted=true;
-      for(const mesh of squad.children){
-        const a=mesh.instanceMatrix;
-        a.clearUpdateRanges();a.addUpdateRange(0,mesh.count*a.itemSize);
-        a.needsUpdate=true;
-      }
+      shadow.instanceMatrix.needsUpdate=true;
     };
   }
 
@@ -2185,7 +2025,7 @@ function* libraryCourts(B) {
       state.phase='hidden';
       if(ctx.indoor||d>450**2){
         flag.visible=false;
-        if(wasActive)guard(state);
+        if(wasActive)guard(state,d,dt);
         return;
       }
       let sec=-1,lowering=false,raised=!sky||sky.period!==3;
@@ -2220,7 +2060,7 @@ function* libraryCourts(B) {
       }
       if(d>135**2)state.phase='hidden';
       state.carry=1-open;
-      if(wasActive||state.phase!=='hidden')guard(state);
+      if(wasActive||state.phase!=='hidden')guard(state,d,dt);
       const visible=flag.visible;
       flag.visible=open>.001;
       if(!flag.visible)return;

@@ -111,64 +111,61 @@ window.arrivalCheck=(full=false)=>{
  }
  report.cabin={triangles,vertices,geometryBytes,draws,rays,floorRays};
  const wheel=body.getObjectByName('方向盘'),angles=[],poses=[];
- const grip=wheel.children.find(m=>m.material?.uniforms?.uGaze);
- demand(grip,'missing driver');
- const {uGaze:{value:gaze},uSpeech:speech,uSleeve:{value:sleeve}}=grip.material.uniforms;
- // The whole cuff turns with the hand, while the elbow must remain
- // attached to the upper arm. Validate the interpolation on both sides.
- const {position,coat}=grip.geometry.attributes;
- for(const side of [-1,1]){
-   const weights=new Set(),elbow=new T.Vector3(side*.222,-.194,.327);
-   const axis=new T.Vector3(side*.196,.039,.105).sub(elbow),v=new T.Vector3();
-   for(let i=0;i<coat.count;i++){
-     const mode=coat.getW(i);
-     if(mode<6.5||mode>7.5||position.getX(i)*side<.08)continue;
-     const b=2*(mode-6.75);
-     demand(b>=0&&b<=1,'invalid sleeve weight',side,b);
-     const t=v.fromBufferAttribute(position,i).sub(elbow).dot(axis)/axis.lengthSq();
-     if(t<.05)demand(b===1,'loose elbow',side,b);
-     if(t>.85)demand(b===0,'slipping cuff',side,b);
-     weights.add(b)
+ const driver=ride.driverPose,seat=body.getObjectByName('凌水路 · 驾驶员');
+ demand(driver&&seat,'missing driver');
+ // Reconstruct the centre of each palm from the actor's wrist rotation.
+ // Test against a point on the actual steering rim, including its rake.
+ const up=new T.Vector3(0,0,1);
+ function onWheel(){
+   wheel.updateMatrix();seat.updateMatrix();
+   for(const side of [-1,1]){
+     const arm=side>0?driver.left:driver.right;
+     const p=new T.Vector3(0,-.04,0).applyEuler(new T.Euler(...arm.palm))
+       .add(new T.Vector3(...arm.wrist)).applyMatrix4(seat.matrix);
+     const rim=new T.Vector3(-side*.183,0,0).applyAxisAngle(up,-side*.36).applyMatrix4(wheel.matrix);
+     demand(p.distanceTo(rim)<.0001&&arm.grip>.7,'loose steering hand',side,p.toArray());
+     const elbow=new T.Vector3(...arm.elbow);
+     demand(abs(elbow.distanceTo(new T.Vector3(...arm.shoulder))-.216)<1e-6,'upper arm',side);
+     demand(abs(elbow.distanceTo(new T.Vector3(...arm.wrist))-.258)<1e-6,'forearm',side);
    }
-   demand(weights.has(0)&&weights.has(1)&&weights.size>=4,'missing sleeve blend',side)
  }
  for(const cue of [3.65,11.2,27.25+offset,35.72+offset]){
    let peak=0;
    for(let j=0;j<26;j++){
      const t=cue+.05*j;
      film.sample(t);
-     const open=speech.value;
+     const open=driver.speech;
      demand(open>=0&&open<=1,'mouth shape',t,open);
      peak=max(peak,open);
      film.sample(t,0,0,false,true);
-     demand(speech.value===0,'driver speaking over alumni narration',t);
+     demand(driver.speech===0,'driver speaking over alumni narration',t);
      film.sample(t);
-     demand(speech.value===open,'mouth after seek',t)
+     demand(driver.speech===open,'mouth after seek',t)
    }
    demand(peak>.6,'silent line',cue)
  }
  film.sample(29.93+offset);
- demand(gaze.y<-.12,'missing glance',gaze.y);
+ demand(driver.head[1]<-.12,'missing glance',driver.head[1]);
  film.sample(29.93+offset,0,0,true);
- demand(gaze.y===0&&speech.value===0,'motion disabled');
+ demand(driver.head[1]===0&&driver.speech===0,'motion disabled');
  for(let i=0;i<=400;i++){
    film.sample(i*.05);
    const angle=wheel.rotation.z;
    demand(abs(angle)<=.34&&(!i||abs(angles[i-1]-angle)<.08),'steering jump',i,angle);
-   demand(abs(sleeve.x-Math.cos(angle))+abs(sleeve.y-Math.sin(angle))<1e-7,'arm steering mismatch',i);
+   onWheel();
    angles.push(angle);
-   demand(abs(gaze.x*gaze.x+gaze.y*gaze.y-1)<.000001&&gaze.z>=.09&&gaze.z<=1.000001,'driver pose',i,gaze);
-   poses.push(gaze.clone());
+   demand(driver.head.every(Number.isFinite)&&driver.blink>=0&&driver.blink<=1,'driver pose',i);
+   poses.push([...driver.head,driver.blink]);
  }
- demand(poses.some(p=>p.z<.41)&&poses.some(p=>p.z>.99),'missing blink');
+ demand(poses.some(p=>p[3]>.59)&&poses.some(p=>p[3]===0),'missing blink');
  demand(max(...angles)>.05&&min(...angles)<-.05,'steering range',min(...angles),max(...angles));
  for(let i=400;i>=0;i-=7){
    film.sample(i*.05);
    demand(abs(wheel.rotation.z-angles[i])<1e-7,'steering after seek',i);
-   demand(gaze.distanceToSquared(poses[i])<1e-12,'driver after seek',i);
+   demand([...driver.head,driver.blink].every((x,j)=>abs(x-poses[i][j])<1e-7),'driver after seek',i);
  }
  film.sample(7.1,0,0,true);
- demand(gaze.x===1&&gaze.y===0&&gaze.z===1,'reduced motion driver');
+ demand(driver.head[1]===0&&driver.head[2]===0&&driver.blink===0,'reduced motion driver');
  report.cabin.steer=[min(...angles),max(...angles)];
  // The two curves past the wedding are the tightest on the route.
  // Look for yaw-rate steps at the survey knots, including at high refresh.

@@ -5,6 +5,7 @@ Only the studio is needed. The test uses no campus build, saved profile or netwo
 """
 import argparse
 import base64
+import gzip
 from pathlib import Path
 import sys
 
@@ -20,22 +21,22 @@ const T=THREE, B={}, {PI,sin,exp,min,max}=Math;
 const mix=(a,b,k)=>a+(b-a)*k, clamp=(x,a,b)=>max(a,min(b,x));
 const nearAng=(a,b)=>a+Math.atan2(Math.sin(b-a),Math.cos(b-a));
 const reduceMotion=()=>true;
+const dom=id=>document.getElementById(id);
+
 """
 CHECK = """
-async output=>{
-  const profiles=Array.from({length:8},(_,i)=>{
-    const settings={face:i%4, features:i%4, mood:[0,1,2,0,4,0,6,7][i],
-      skin:[0,1,4,3,2,5,6,7][i],height:i,outfit:i,bag:[0,1,2,1,1,1,2,3][i],
-      frames:[0,1,2,3,0,0,1,0][i],tint:[0,2,0,4,6,3,7,5][i]};
-    let look=0;
-    for(const [key,value] of Object.entries(settings))look=styleWith(look,key,value);
-    return {color:(i%4)*8+[0,3,2,5,6,4,7,1][i],extra:[0,0,0,0,3,0,2,0][i],look};
-  });
+async ([output,cast,guest,card])=>{
+  CampusCast.receive(cast);
+  Midolan.receive(guest);
+  CampusCast.get('midolan').portrait=card;
+  if(!await CampusCast.load()||!await Midolan.load())throw Error('Missing models');
+  const profiles=CampusCast.list.map(c=>({character:c.key,color:c.color,look:c.look}));
+  if(profiles.length!==10)throw Error('Incomplete roster');
   const sheet=document.createElement('canvas'),ctx=sheet.getContext('2d');
   const pixels=document.createElement('canvas'),read=pixels.getContext('2d',{willReadFrequently:true});
   const images={};
   function reset(w,h){
-    sheet.width=w*4;sheet.height=h*2;
+    sheet.width=w*5;sheet.height=h*2;
     ctx.fillStyle='#e2eff6';ctx.fillRect(0,0,sheet.width,sheet.height);
     pixels.width=w;pixels.height=h;
   }
@@ -49,24 +50,24 @@ async output=>{
     }
     if(first<2||first>h*.34||last<h*.78||n<w*h*.064)
       throw Error(JSON.stringify({i,card,first,last,n,w,h}));
-    ctx.drawImage(pixels,i%4*w,(i>>2)*h);
+    ctx.drawImage(pixels,i%5*w,Math.floor(i/5)*h);
   }
   reset(240,288);
   const unique=new Set();
   for(const [i,p] of profiles.entries()){
     const image=new Image();
     image.src=studentPortrait(p);
-    if(!image.src.startsWith('data:image/png')||image.src!==studentPortrait({...p,name:'other'}))
+    if(!image.src.startsWith('data:image/webp')||image.src!==studentPortrait({...p,name:'other'}))
       throw Error('Missing or unstable portrait '+i);
     unique.add(image.src);await image.decode();sample(image,i,true);
   }
   if(unique.size!==profiles.length)throw Error('Duplicate portraits');
   if(output)images.cards=sheet.toDataURL();
-  clearTimeout(studioTimer);
+  studio=portraitStudio();
   const canvas=studio.r.domElement;
   document.body.append(canvas);
   for(const [name,w,h,yaw,close] of [['front',280,460,.32,false],['back',280,460,2.85,false],
-                                    ['detail',270,330,-.36,true],['phone',320,196,.33,true]]){
+                                    ['detail',270,330,-.36,true],['landscape',320,196,.33,true]]){
     reset(w,h);canvas.style.width=w+'px';canvas.style.height=h+'px';
     for(const [i,p] of profiles.entries()){
       creator={...p,orbit:{offsetLeft:1},focus:0,turn:0,yaw,close,next:0};
@@ -76,6 +77,28 @@ async output=>{
       sample(canvas,i,false);
     }
     if(output)images[name]=sheet.toDataURL();
+  }
+  reset(296,392);canvas.style.width='296px';canvas.style.height='392px';
+  if(studio.bench)throw Error('Idle preview allocated a seat');
+  for(const [i,p] of profiles.entries()){
+    creator={...p,orbit:{offsetLeft:1},focus:0,turn:0,yaw:-.58,close:false,
+      motion:'sit',motionId:1,next:studio.t+4};
+    drawCreatorFrame(1/30);
+    if(!studio.bench.visible||Math.abs(studio.bench.rotation.y-creator.turn)>.00001)
+      throw Error('Disconnected seat '+i);
+    sample(canvas,i,false);
+  }
+  if(output)images.sitting=sheet.toDataURL();
+  const seat=studio.bench;
+  for(const p of profiles.slice(0,2)){
+    creator={...p,orbit:{offsetLeft:1},focus:0,turn:0,yaw:-.8,close:false,
+      motion:'bike',motionId:2,next:studio.t+4};
+    drawCreatorFrame(1/30);
+    if(seat.visible)throw Error('Seat left behind after dismount');
+    const crank=studio.model.actor('self').getObjectByName('曲柄');
+    const initial=crank.rotation.x;
+    drawCreatorFrame(1/30);
+    if(Math.abs(initial-crank.rotation.x)<.001)throw Error('Static crank '+p.character);
   }
   creator=null;discardStudio();
   return images;
@@ -91,17 +114,25 @@ def check(out):
             errors = []
             page.on('pageerror', lambda error: errors.append(str(error)))
             page.on('console', lambda msg: errors.append(msg.text) if msg.type == 'error' else None)
-            page.add_script_tag(path=ROOT / 'assets/three.min.js')
+            page.set_content('<div id="studioMoves"></div>')
+            for asset in ('three.min.js','three-gltf.min.js','meshopt_decoder.js'):
+                page.add_script_tag(path=ROOT / 'assets' / asset)
             page.add_script_tag(content=PROBE)
-            for name in ('student_mesh', 'avatar', 'creator'):
+            for name in ('avatar','midolan_motion','midolan','campus_pose','campus_archive','campus_cast','creator'):
                 page.add_script_tag(path=ROOT / 'src' / (name + '.js'))
-            images = page.evaluate(CHECK, bool(out))
+            def url(file, content_type='application/gzip', compress=False):
+                data = (ROOT / 'assets' / file).read_bytes()
+                if compress:
+                    data = gzip.compress(data, compresslevel=1)
+                return f'data:{content_type};base64,' + base64.b64encode(data).decode('ascii')
+            images = page.evaluate(CHECK, [bool(out), url('campus.cast'), url('midolan.glb',compress=True),
+                                           url('midolan.webp','image/webp')])
             assert not errors, errors
             if out:
                 out.mkdir(parents=True, exist_ok=True)
                 for name, data in images.items():
                     (out / (name + '.png')).write_bytes(base64.b64decode(data.split(',')[1]))
-            print('PASS 8 distinct cached cards and 32 WebGL previews across four camera setups')
+            print('PASS 10 distinct cached cards, 50 WebGL previews, seat and pedal motion')
         finally:
             browser.close()
 

@@ -116,10 +116,12 @@ def decode_pose(raw, ident, world=False, compact=False):
         if world and compact and isinstance(p,list):
             # Validate against the confirmed room under the session lock.
             return tuple(p) if len(p)==len(COORDS) else None
-        allowed = FIELDS | {"extra"} | (social.EXTRAS | {"studying"} if world else set())
+        allowed = FIELDS | {"extra"} | (social.EXTRAS | {"studying"} if world else {"look"})
         if not isinstance(p, dict) or not FIELDS <= p.keys() <= allowed:
             return None
         if world and (not social.profile_fields(p) or type(p.get("studying", False)) is not bool):
+            return None
+        if not world and "look" in p and (type(p["look"]) is not int or not 0 <= p["look"] <= 0x7fffff):
             return None
         p.setdefault("extra", 0)
         if type(p["extra"]) is not int or not 0 <= p["extra"] <= 3:
@@ -437,7 +439,7 @@ class CampusRoom(ThreadingHTTPServer):
             self.dirty = False
             return
         data = dict(players=[p.pose for p in self.peers.values() if p.pose],
-                    time=round(time.time() * 1000))
+                    looks=1, time=round(time.time() * 1000))
         self.packet = event_bytes(data)
         self.dirty = False
 
@@ -635,6 +637,8 @@ class CampusRoom(ThreadingHTTPServer):
                 self._wake()
                 return code
             sender = {k: peer.pose[k] for k in ("id", "name", "title", "color", "extra")}
+            if "look" in peer.pose:
+                sender["look"] = peer.pose["look"]
             message = event_bytes({"chat": dict(sender, text=text)})
             # Only current subscribers receive this message, including its author.
             # Legacy pose-only clients have no session header or chat parser.

@@ -2470,3 +2470,99 @@ BAADBgUBCAAHBAMBBgAFAwQHBAADBwgNBgAFCQoLAiwOAQACDAsOAQACEA8UAwAEAgEKBwAIAwQCBQAG
 GBcGEgARFBMBFgAVEhEBFAATCgkDDgANAQILCgAJAQIJCAAHAwQFAkgEDQAOERICEwAUFRYDEQASDQ4DCQAKBQYDAQgKBQAGAwQEBwAICwwBCQAKDQ4DCQAKDQ4LAQ==
 `}
 ];
+
+// Offline inspection only. This file is excluded from the game.
+const studentMeshes=[];
+function studentMesh(index){
+  if(studentMeshes[index])return studentMeshes[index];
+  const record=studentMeshRecords[index],data=atob(record.data);
+  let pos=0;
+  function unpack(out,stride){
+    for(let i=0;i<out.length;i++){
+      let bits=0,shift=0,b;
+      do{
+        b=data.charCodeAt(pos++);
+        bits|=(b&127)<<shift;
+        shift+=7;
+      }while(b&128);
+      out[i]=(i<stride?0:out[i-stride])+((bits>>>1)^-(bits&1));
+    }
+    return out;
+  }
+  const p=unpack(new Int16Array(record.vertices*record.stride),record.stride);
+  const tri=unpack(new Uint16Array(record.faces*3),1);
+  return studentMeshes[index]={...record,p,tri};
+}
+const faceSheets=[];
+function studentHead(face){
+  if(faceSheets[face])return faceSheets[face];
+  const mesh=studentMesh(+masculineFace(face)),p=new Float32Array(mesh.p.length);
+  const {tri}=mesh;
+  const smooth=t=>{t=Math.max(0,Math.min(1,t));return t*t*(3-2*t)};
+  const bell=t=>Math.exp(-t*t);
+  for(let i=0;i<p.length;i+=3){
+    const x=mesh.p[i]*.0001,y=mesh.p[i+1]*.0001,z=mesh.p[i+2]*.0001;
+    const u=Math.abs(x),front=smooth((z-.084)/.079),jaw=smooth((-y-.063)/.133)*front;
+    // Turn the sockets with the eyes. Keep the bridge and temples fixed
+    // while rolling the outer corners back into the sides of the head.
+    const orbit=front*Math.exp(-(((u-.101)/.078)**4+((y+.031)/.047)**4));
+    const cheek=front*bell((u-.109)/.079)*bell((y+.084)/.031);
+    // Leave a small break below the tip and the lower lip. Fit the actual
+    // skin before projecting the nostrils and the moving lip ribbons.
+    const nose=front*bell(u/.029)*(.003*bell((y+.092)/.014)-.005*bell((y+.116)/.010));
+    const chin=smooth((-y-.128)/.067)*front;
+    const fold=front*bell(u/.049)*bell((y+.149)/.012);
+    // Bring the underside of the jaw back towards the ear and blend into
+    // the shared throat ring. The shirt opening stays in torso coordinates.
+    const throat=smooth((-y-.087)/.083)*(1-smooth((z-.105)/.095));
+    const tip=smooth((-y-.17)/.027)*front;
+    // Fill out the cheeks below the eyes and ease into the small chin.
+    // Keep the bridge and the frame contact points at the temples fixed.
+    const fullness=smooth((u-.053)/.081)*bell((y+.103)/.054)*smooth((z-.037)/.088);
+    p[i]=x*(1+jaw*[.051,.065,.074,.141][face]+.073*chin+.042*fullness);
+    p[i+1]=y+jaw*[.001,.002,.001,-.001][face]+.011*chin+.018*throat;
+    p[i+2]=z+jaw*[.002,.001,.0004,.003][face]+cheek*[.002,.002,.004,.0015][face]
+      -orbit*(.006+.265*(u-.091))+nose-.0038*fold-.005*chin-.033*throat-.012*tip;
+  }
+  // The two source heads have different triangle spacing at the jaw hinge.
+  // Relax just that crease, leaving the ear folds and open neck rim intact.
+  const hinge=new Map();
+  for(let i=0;i<mesh.ear[0];i++){
+    const weight=smooth((-p[3*i+1]-.063)/.052)*smooth((.167-p[3*i+2])/.074);
+    if(weight)hinge.set(i,{weight,adj:[]});
+  }
+  for(let i=0;i<tri.length;i+=3)for(let j=0;j<3;j++)
+    hinge.get(tri[i+j])?.adj.push(3*tri[i+(j+1)%3]);
+  const prev=p.slice();
+  for(let step=0;step<3;step++){
+    prev.set(p);
+    for(const [index,{weight,adj}] of hinge)for(let k=0;k<3;k++){
+      const i=index*3+k;
+      let sum=0;
+      for(const j of adj)sum+=prev[j+k];
+      p[i]+=.58*weight*(sum/adj.length-prev[i]);
+    }
+  }
+  // Only the forward-facing triangles under the painted details are queried.
+  // Project the lip and brow ribbons when tailoring the outfit.
+  const rows=Array.from({length:26},()=>[]),bin=y=>Math.max(0,Math.min(25,Math.floor(100*y+18)));
+  for(let i=0;i<tri.length;i+=3){
+    const a=tri[i]*3,b=tri[i+1]*3,c=tri[i+2]*3;
+    if(Math.max(p[a+2],p[b+2],p[c+2])<.122)continue;
+    const x=p[a],y=p[a+1],ax=p[b]-x,ay=p[b+1]-y,bx=p[c]-x,by=p[c+1]-y;
+    const det=ax*by-bx*ay;
+    if(det<1e-11)continue;
+    const line=[x,y,p[a+2],by/det,-bx/det,-ay/det,ax/det,p[b+2]-p[a+2],p[c+2]-p[a+2]];
+    const low=bin(Math.min(y,p[b+1],p[c+1])),high=bin(Math.max(y,p[b+1],p[c+1]));
+    for(let j=low;j<=high;j++)rows[j].push(line);
+  }
+  function surface(x,y){
+    let z=.1;
+    for(const v of rows[bin(y)]){
+      const dx=x-v[0],dy=y-v[1],s=dx*v[3]+dy*v[4],t=dx*v[5]+dy*v[6];
+      if(s>=-.00001&&t>=-.00001&&s+t<=1.00001)z=Math.max(z,v[2]+v[7]*s+v[8]*t);
+    }
+    return z;
+  }
+  return faceSheets[face]={...mesh,p,surface,earShade:atob(mesh.earShade)};
+}

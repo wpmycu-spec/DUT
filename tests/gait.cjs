@@ -5,15 +5,17 @@
 const assert=require('node:assert/strict');
 const {readFileSync}=require('node:fs'),{join}=require('node:path');
 const root=join(__dirname,'..');
-const source=['core','student_mesh','avatar','player'].map(file=>readFileSync(join(root,'src',file+'.js'),'utf8')).join('\n');
+const source=['core','avatar','player'].map(file=>readFileSync(join(root,'src',file+'.js'),'utf8')).join('\n');
 const T=require(join(root,'assets/three.min.js'));
-const game=Function('THREE','WORLD','matchMedia','navigator',source+`
+async function checkGait(){
+const cast=await require('./character_fixture.cjs').loadCharacters();
+const game=Function('CampusCast','THREE','WORLD','matchMedia','navigator',source+`
   B.step(0,0,120,120,100);
   const profile={pace:4.9,color:2,pets:[],walked:0},pluginList=[];
   const wearTitle=()=>'',publicActivity=()=>'',campusArea=()=>'';
   let elapsed=0,indoor='';
   return {sprint:v=>sprintLock=v,B,walker,profile,pressed,stick,localAvatar,travelSteps,avatars:buildAvatars(B)};
-`)(T,require(join(root,'assets/world.json')),()=>({matches:false}),{});
+`)(cast,T,require(join(root,'assets/world.json')),()=>({matches:false}),{});
 const {walker:p,profile,pressed,stick,localAvatar,travelSteps,avatars}=game;
 const {min,max,cos,sin,atan2,abs,hypot}=Math;
 const deck=100;
@@ -181,3 +183,5 @@ pressed.add('KeyD');
 for(let i=0;i<35;i++)frame(1/60);
 assert(p.x<-.5&&abs(p.facing+Math.PI/2)<.02,'facing into the wall');
 console.log('Third-person walking, running, starts, turns, stops and peer recovery passed');
+}
+checkGait().catch(e=>{console.error(e);process.exitCode=1});

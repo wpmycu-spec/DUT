@@ -163,30 +163,21 @@ const cameraUI=(()=>{
   return list.slice(0,1)
  }
  function me(){
-  return {id:'self',name:profile.name,color:profile.color,extra:profile.extra,look:profile.look||0};
+  const {name,character,color,look}=profile;
+  return {id:'self',name,character,color,look,extra:0}
  }
- // Studio stand-ins keep the same face across seats and sessions. Build
- // their wardrobe once. Player appearances and network packets stay untouched.
- const classmates=Array.from({length:classSize},(_,i)=>{
-  const colors=[13,2,16,27,5,12,19,7,14,1,21,8,26,0,20,22];
-  const pick=choices=>choices[i%choices.length];
-  const extra=pick([0,1,0,2,0,3,0]);
-  let look=styleWith(0,'face',i%4);
-  look=styleWith(look,'features',pick([3,0,2,0,1]));
-  look=styleWith(look,'mood',pick([0,0,7,0,0,2,0,0,0,0,6]));
-  look=styleWith(look,'skin',pick([0,2,1,2,0,3,1,4,2,5,0]));
-  look=styleWith(look,'height',pick([0,5,3,1,4,6,2]));
-  look=styleWith(look,'tint',pick([2,0,3,4,1,0,0,5,1,0,2,6,0]));
-  if(!extra&&i%3===0)look=styleWith(look,'frames',2);
-  const bag=pick([1,0,2,1,3,1,0,1,0]);
-  look=styleWith(look,'bag',bag);
-  const coat=pick([0,2,0,0,2,2,0]),summer=pick([1,7,0,1,1,0]);
-  return {id:'photo:classmate:'+i,color:pick(colors),extra,look,
-    winter:styleWith(look,'outfit',coat),summer:styleWith(look,'outfit',summer)};
- });
- function classmate(i){
-  const {id,color,extra,look,winter,summer}=classmates[i];
-  return {id,color,extra,look:season===3?winter:season===1?summer:look};
+ // Offset the line-up from the player's character. The other rows start
+ // on a different face so the same student never stands directly behind it.
+ function classmate(i,couple=false){
+  const list=CampusCast.residents,n=list.length;
+  const owner=CampusCast.get(profile.character),start=max(0,list.indexOf(owner));
+  let slot=(start+i+floor(i/n)*3)%n;
+  if(couple)for(let j=1;j<n&&list[slot].male===owner.male;j++)slot=(slot+1)%n;
+  const person=list[slot];
+  return {id:'photo:classmate:'+i,character:person.key,color:person.color,extra:0,look:person.look}
+ }
+ function maleRole(p){
+  return (p.character?CampusCast.get(p.character):CampusCast.forLook(p.look)).male;
  }
  function group(m){
   const peers=companions(m),out=m.self?[me(),...peers]:[];
@@ -197,7 +188,12 @@ const cameraUI=(()=>{
    const selfId=net.status().id;
    if(selfId)out.sort((a,b)=>idSort({id:a.id==='self'?selfId:a.id},{id:b.id==='self'?selfId:b.id}))
   }
-  if(pairStyles(m.style)&&out.length<2)out.push(classmate(1));
+  if(pairStyles(m.style)&&out.length<2)out.push(classmate(1,m.style==='love'));
+  // Match a mixed pair to the staged bride and groom before applying the
+  // explicit costume swap. Equal roles keep the stable network order.
+  if(m.style==='love'&&out.length===2&&maleRole(out[0])&&!maleRole(out[1])){
+   [out[0],out[1]]=[out[1],out[0]];
+  }
   if(m.style==='class'){
    while(out.length<classSize)out.push(classmate(out.length));
    if(m.seat){

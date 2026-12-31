@@ -7,6 +7,7 @@ local user data, credentials or build machine paths are needed at runtime.
 from pathlib import Path
 import argparse
 import base64
+import gzip
 import json
 import math
 import re
@@ -15,7 +16,7 @@ from xml.etree import ElementTree
 root = Path(__file__).resolve().parent.parent
 src, assets, review, target = (root / name for name in ("src", "assets", "review", "云游大工"))
 modules = """core atlas footprints streetlights fittings shading sight grading maincourt teaching extra fountains libraries xishan sports lake
-wedding rooms fifth life songbirds student_mesh avatar cats ride score audio land blocks sprigs groves shrubs optics weather render streets content
+wedding rooms fifth life songbirds avatar midolan_motion midolan campus_archive campus_pose campus_cast cats ride score audio land blocks sprigs groves shrubs optics weather render streets content
 mobility dorms west shops shuyang southroad westwing academic avenue terraces arrival guards
 quad bus pointer cycling roommates east courts shilin training""".split()
 game = """icons bindings player network map recovery school framing awards walkcard walkprint tours creator catcalling activities ui
@@ -35,6 +36,14 @@ sounds += ["voices/walk/tour_" + name for name in """
 
 def read(path):
     return path.read_text(encoding="utf-8-sig")
+
+
+def three_engine():
+    """Keep the license and make the UMD factory a standalone expression."""
+    lib = read(assets / "three.min.js")
+    if lib.startswith("console.warn"):
+        lib = lib[lib.index("/**"):]
+    return "!" + lib
 
 
 def code(name):
@@ -72,7 +81,8 @@ def viewpoints():
     return records
 
 
-def build(dev=False, dest=None, *, street=False):
+def build(dev=False, dest=None, *, street=False, campus_cast=False, midolan=False):
+    campus_cast = campus_cast or midolan
     # Keep a single offline document. Stream non-critical data after the
     # engine's closing tag so construction can overlap the remaining bytes.
     media = []
@@ -87,9 +97,17 @@ def build(dev=False, dest=None, *, street=False):
     if not all(world.get(k) for k in ("dem", "areas", "roads", "buildings")):
         raise ValueError("Incomplete world.json")
     notices = read(root / "THIRD_PARTY_NOTICES.md")
-    lib = read(assets / "three.min.js")
-    if lib.startswith("console.warn"):
-        lib = lib[lib.index("/**"):]
+    for license_file in ("tools/xiyu/ATELIER-LICENSE.txt", "tools/qinghe/MESHOPT-LICENSE.txt"):
+        notices += "\n\n" + read(root / license_file)
+    # All modes use the same pre-compressed models, textures and portraits.
+    defer("cast", uri(assets / "campus.cast", "application/gzip"))
+    # The guest has an independent 175-joint rig and authored clips. Keep
+    # its compressed payload separate so an ordinary student never parses it.
+    if not (dev or street):
+        guest = gzip.compress((assets / "midolan.glb").read_bytes(), compresslevel=7, mtime=0)
+        defer("midolan", "data:application/gzip;base64," + base64.b64encode(guest).decode("ascii"))
+        defer("midolan-card", uri(assets / "midolan.webp", "image/webp"))
+    lib = three_engine()
     script = "const WORLD=JSON.parse(document.getElementById('campus-data').textContent);\n"
     script += "const CAMPUS_SKY=" + json.dumps(uri(assets / 'clouds.webp', 'image/webp')) + ";\n"
     # The forecourt and the admission keepsake share this one outline.
@@ -104,7 +122,12 @@ def build(dev=False, dest=None, *, street=False):
             [p.get('aria-label') for p in wordmark] != list('大连理工大学')):
         raise ValueError("Expected six vertical glyphs in dut-name.svg")
     script += "const DUT_NAME=" + json.dumps(''.join(p.attrib['d'] for p in wordmark)) + ";\n"
-    script += "".join(code(name) for name in modules)
+    for name in modules:
+        script += code(name)
+        if name == "avatar":
+            script += read(assets / "meshopt_decoder.js") + "\n"
+            if not (dev or street):
+                script += read(assets / "three-gltf.min.js") + "\n"
     if dev or street:
         # Give the inspector and street preview the same definite viewport
         # as the game. Otherwise a percentage-height canvas in an auto-height
@@ -175,11 +198,14 @@ def build(dev=False, dest=None, *, street=False):
                 voices[key] = None
                 defer("voice-" + key, sound)
         script += "const CAMPUS_VOICE=" + json.dumps(voices, separators=(",", ":")) + ";\n"
+        if campus_cast:
+            html = re.sub(r'<title>[^<]+</title>', '<title>云游大工 · 校园角色试衣间</title>', html, count=1)
+            script += "const CAMPUS_TRIAL=" + json.dumps("midolan" if midolan else "qinghe") + ";\n"
         script += "".join(code(name) for name in game)
-        out = target / "云游大工.html"
+        out = (review / "Campus-DUT.html") if campus_cast else (target / "云游大工.html")
     if html.count("<!--ENGINE-->") != 1:
         raise ValueError("Missing engine slot")
-    js = "!" + lib + '\n;(function(){ "use strict";\n' + script + "\n})();\n"
+    js = lib + '\n;(function(){ "use strict";\n' + script + "\n})();\n"
     content = ('<script type="text/plain" id="campus-credits">' + block(notices) + '</script>\n'
                '<script type="application/json" id="campus-data">' + data.replace("<", "\\u003c")
                + '</script>\n<script>' + block(js) + '</script>')
@@ -197,7 +223,10 @@ if __name__ == "__main__":
     variant = parser.add_mutually_exclusive_group()
     variant.add_argument("--dev", action="store_true", help="Inspector with fixed viewpoints")
     variant.add_argument("--try", dest="street", action="store_true", help="Original street demo")
+    variant.add_argument("--midolan", action="store_true", help="Start a new wardrobe trial as Midolan")
+    variant.add_argument("--campus-cast", action="store_true",
+                         help="Standalone campus wardrobe trial with a separate save")
     parser.add_argument("--out", type=Path)
     options = parser.parse_args()
-    build(options.dev, options.out, street=options.street)
+    build(options.dev, options.out, street=options.street, campus_cast=options.campus_cast, midolan=options.midolan)
 

@@ -1,0 +1,973 @@
+// The lower hull of the shoe in its ankle frame. Keep one profile per
+// loaded geometry. A change of LOD must not switch pivots mid-stride.
+const campusSoles=new WeakMap();
+function campusTreads(geometry,names,rest){
+ if(!geometry)return {};
+ if(campusSoles.has(geometry))return campusSoles.get(geometry);
+ const {position,skinIndex,skinWeight}=geometry.attributes;
+ const result={};
+ for(const side of ['L','R']){
+  const ankle=rest['Shoe'+side],joint=names.indexOf('Shoe'+side),points=new Map();
+  const rim=[];
+  for(let j=0;j<position.count;j++){
+   if(skinIndex.getX(j)!==joint)continue;
+   const h=position.getY(j),y=h-ankle.y,x=position.getX(j)-ankle.x,z=position.getZ(j)-ankle.z;
+   // A pitched toe or heel counter can touch the riser before the
+   // sole. Keep both sides at the tread, bevel, vamp and heel.
+   if(h<.15&&skinWeight.getX(j)>.72){
+    const band=h<.002?0:h<.022?4:h<.048?8:h<.073?12:h<.094?16:20;
+    for(let i=0;i<4;i++){
+     const value=(i&1?z:-z)+(i&2?x:-x)*.065;
+     if(!rim[band+i]||rim[band+i].value<value)rim[band+i]={x,y,z:z+(i&1?.002:-.002),value};
+    }
+   }
+   if(y>0||skinWeight.getX(j)<.999)continue;
+   if(!points.has(z)||points.get(z).y>y)points.set(z,{x,y});
+  }
+  const hull=[];
+  for(const [z,{x,y}] of Array.from(points).sort((a,b)=>a[0]-b[0])){
+   while(hull.length>1){
+    const a=hull[hull.length-2],b=hull[hull.length-1];
+    if((b.z-a.z)*(y-a.y)>(b.y-a.y)*(z-a.z))break;
+    hull.pop();
+   }
+   hull.push({x,z,y,bias:0});
+  }
+  if(hull.length<2)continue;
+  // At a change of support preserve the world position of the new pivot.
+  // Integrate the rolling radius outwards from the flat portion of the sole.
+  const bottom=hull.reduce((best,p,i)=>p.y<hull[best].y?i:best,0);
+  for(const step of [-1,1])for(let i=bottom+step;hull[i];i+=step){
+   const a=hull[i-step],b=hull[i],dy=b.y-a.y,dz=b.z-a.z;
+   b.bias=a.bias+step*Math.hypot(dy,dz)-dz;
+  }
+  const probes=hull.concat(rim.filter(Boolean));
+  result[side]={hull,probes,height:-hull[bottom].y,ball:.44*hull[0].z+.56*hull[hull.length-1].z};
+ }
+ campusSoles.set(geometry,result);
+ return result;
+}
+
+// Cylinder fits at 150, 165 and 185 cm. Each row records the knuckle's Y/Z
+// in the bar frame (mm), two finger bends and three opposing thumb angles
+// (radians). The bar never
+// scales with the rider. Identical hand cuts share a chart.
+const campusBarFits={
+ qinghe:[
+  [30.701,6.127,0.1,1.255,-0.253,-0.253,-1.852],
+  [31.513,6.029,0.1,1.317,-0.057,-0.368,-1.795],
+  [32.672,5.8,0.1,1.387,0.056,-0.468,-1.672]],
+ xiacheng:[
+  [29.715,3.653,0.251,1.306,0.236,-0.263,-1.741],
+  [31.247,4.612,0.322,1.33,0.25,-0.295,-1.672],
+  [33.272,4.736,0.36,1.378,0.276,-0.348,-1.531]],
+ linyue:[
+  [32.835,3.854,0.256,1.388,-0.113,-0.343,-1.688],
+  [34.174,4.216,0.288,1.439,-0.095,-0.446,-1.618],
+  [36.568,5.065,0.35,1.478,-0.166,-0.584,-1.551]],
+ yuning:[
+  [30.836,6.051,0.1,1.251,-0.4,-0.128,-1.779],
+  [31.779,5.872,0.1,1.309,-0.316,-0.222,-1.734],
+  [32.99,5.595,0.1,1.378,-0.216,-0.352,-1.656]],
+ chenzhou:[
+  [29.655,-3.437,0.197,1.41,-0.263,-0.245,-1.715],
+  [31.484,-3.361,0.26,1.444,-0.252,-0.357,-1.653],
+  [32.065,-5.314,0.239,1.545,-0.217,-0.608,-1.512]],
+ zhixia:[
+  [30.469,4.8,0.1,1.31,-0.194,-0.174,-1.721],
+  [31.34,4.532,0.1,1.372,-0.094,-0.257,-1.65],
+  [32.463,4.128,0.1,1.444,0.002,-0.377,-1.53]],
+ jiangxu:[
+  [29.395,0.22,0.229,1.326,0.023,-0.401,-1.78],
+  [30.395,-0.092,0.248,1.395,0.102,-0.493,-1.658],
+  [31.354,-0.838,0.268,1.474,0.195,-0.645,-1.455]],
+ taotao:[
+  [30.599,5.759,0.358,1.167,0.437,-0.461,-1.816],
+  [31.978,6.381,0.403,1.206,0.5,-0.465,-1.727],
+  [34.061,7.012,0.455,1.241,0.596,-0.481,-1.583]],
+ alumna:[
+  [31.63,4.985,0.1,1.222,0.01,-0.255,-1.848],
+  [32.71,4.726,0.1,1.279,0.084,-0.32,-1.761],
+  [34.175,4.306,0.1,1.344,0.164,-0.405,-1.626]],
+ graduate:[
+  [29.327,0.308,0.331,1.456,-0.208,-0.259,-1.742],
+  [30.649,0.082,0.359,1.521,-0.167,-0.384,-1.661],
+  [31.899,-0.67,0.375,1.612,-0.104,-0.581,-1.528]]
+};
+
+// Lift from the guide hip to the underside of each fitted trouser or
+// underskirt. A seated player's soles still have their own floor targets.
+const campusSeatPads={qinghe:42,xiacheng:46,taotao:46,yuning:29,zhixia:61,
+ linyue:72,jiangxu:70,chenzhou:71,wenyu:62,alumna:32,graduate:55,bride:41,groom:71};
+
+// Right/left wrist offsets in millimetres. Each pair corresponds to one
+// studentDyes.height slot. Refit after a change to a knee or to a hem.
+const campusLapFits={
+ qinghe:[17.9,14,6.6,2.8,8.9,4.8,13.3,9.3,22.4,18.8,26.8,24.2,30.8,28.5,35.1,32.7],
+ xiacheng:[-5.1,-16.1,-12.8,-21.4,-16.1,-25.7,-12.4,-22.9,1.3,-10,7,-4.6,12.3,0.4,17.2,4.4],
+ linyue:[-1.6,-6.9,9.6,6.3,6,1.9,2,-2.8,-5,-10.9,-8.3,-14.6,-8.8,-15.6,-4.4,-11.4],
+ yuning:[47.2,32,43.2,29.2,39.6,25.1,42.1,27.3,51.7,36.5,56.1,40.7,62.3,45.8,68.2,51.9],
+ chenzhou:[29.1,29.3,39.7,40.9,35.7,36.8,31.8,32.9,26.6,25.8,24.1,22.5,21.3,19.1,18.7,16.4],
+ zhixia:[15.3,5.6,27,18.9,22.9,14.2,19,9.8,11.7,1.6,11.7,1.5,17.1,6.8,22.1,11.7],
+ jiangxu:[41.3,36.7,50.8,48.8,47.5,44.6,44.4,40.5,38.4,33.1,35.6,30,32.7,26.8,30.1,23.7],
+ taotao:[9.7,-2.5,2.5,-9.6,4.1,-8.5,7.2,-5.2,11.7,-0.3,15.5,2.7,20.7,6.6,25.6,9.9],
+ wenyu:[19.8,14.8,29.6,26.8,26,22.3,22.8,18.4,16.9,11.4,17,11.2,23.4,17.4,29.4,23.2],
+ alumna:[43.3,44.6,31.4,33.7,31.1,32.9,34.8,36.3,51.3,52.4,58.8,59.7,66.6,67.3,76.1,76.3],
+ graduate:[100.7,104,102.2,106.1,101.7,105.4,101.2,104.7,100.2,103.3,99.7,102.6,99.2,102,98.7,101.4],
+ bride:[-30.9,-27.9,-30.9,-26.1,-30.9,-26.7,-30.9,-27.3,-26,-23.6,-16.6,-14.7,-7.7,-6.5,0.6,1.2],
+ groom:[26.7,25.5,38.2,36.1,34.2,32.4,30.3,28.9,23.1,22.3,19.7,19.3,16.4,16.4,13.4,13.9]
+};
+
+// One actor-space skeleton for every mesh and level of detail of a student.
+// Source actions are measured in the older campus rig. Only contact points
+// are absolute. Segment lengths, joint axes and rest angles come from the fit.
+function createCampusPose(T,names,anchors,source,top,geometry){
+ const vector=()=>new T.Vector3(),quat=()=>new T.Quaternion();
+ const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
+ function smooth(x){x=clamp(x,0,1);return x*x*(3-2*x)}
+ const rest={},m={},inverses=[];
+ const bones=names.map((name,i)=>{
+  const p=rest[name]=vector().fromArray(anchors,3*i);
+  const b=new T.Bone();
+  b.name=name;b.matrixAutoUpdate=false;
+  // Detached bones have no parents. A getWorldPosition call must not
+  // overwrite the solved pose with the default Object3D transform.
+  m[name]=b.matrixWorld=b.matrix.makeTranslation(p.x,p.y,p.z);
+  inverses.push(new T.Matrix4().makeTranslation(-p.x,-p.y,-p.z));
+  return b;
+ });
+ const skeleton=new T.Skeleton(bones,inverses);
+ let dirty=true;
+ skeleton.computeBoneTexture=campusJoints.texture;
+ skeleton.update=function(){
+  if(!dirty)return;
+  campusJoints.update.call(this);
+  dirty=false;
+ };
+ const offset=(from,to)=>vector().subVectors(rest[to],rest[from]);
+ const down=vector().set(0,-1,0),identity=quat();
+ const neck=offset('Torso','Skull'),pin=offset('Skull','Tail');
+ const lengths=offset('Tail','Lengths'),tips=offset('Lengths','Tips');
+ const crown=top?top-rest.Skull.y:source==='taotao'?.31:source==='qinghe'?.286:.245;
+ const pony=source==='qinghe'||source==='alumna',long=pony||source==='zhixia'||source==='yuning'||source==='bride';
+ const hiker=source==='wenyu'&&!!m.YokeL;
+ const court=hiker||source==='linyue'&&!!m.YokeL;
+ const tailored=source==='jiangxu'||source==='chenzhou'||source==='groom';
+ const warmUp=source==='taotao',shorts=source==='xiacheng'||warmUp;
+ const scholar=source==='graduate',formal=source==='groom'||scholar;
+ const pleats=source==='qinghe',gown=source==='yuning'||source==='bride'||source==='alumna'||source==='graduate';
+ // These are input coordinates of avatar.js and the NPC protocol, never
+ // used as lengths of the fitted skeleton.
+ const cutYoke=pleats||shorts||source==='jiangxu'||source==='chenzhou'||formal;
+ const baseHip=.843,baseHalf=.087,rise=rest.Torso.y-baseHip;
+ const treads=campusTreads(geometry,names,rest);
+ const hip=vector(),body=quat(),inverse=quat(),headQ=quat(),angles=new T.Euler();
+ const scale=vector(),delta=vector(),axis=vector(),normal=vector(),q=quat(),rot=quat();
+ const shoulder=vector(),elbow=vector(),wrist=vector(),palm=quat(),socket=vector();
+ const oldAxis=vector(),newAxis=vector(),unit=vector().setScalar(1);
+ const start=vector(),end=vector(),swing=quat(),twist=quat(),upper=quat(),lower=quat();
+ function chain(from,via,to){
+  const u=offset(from,via),v=offset(via,to);
+  return {a:u.length(),b:v.length(),u:u.normalize(),v:v.normalize()};
+ }
+ function limb(s){
+  const k=s>0?'L':'R';
+  const knuckle=offset('Hand'+k,'Knuckles'+k);
+  const align=quat().setFromUnitVectors(knuckle.clone().normalize(),down);
+  const arm=chain('Upper'+k,'Lower'+k,'Hand'+k);
+  arm.bend=arm.v.clone().projectOnPlane(arm.u).normalize();
+  if(arm.bend.lengthSq()<.5)arm.bend.set(0,0,1);
+  const leg=chain('Thigh'+k,'Calf'+k,'Shoe'+k);
+  const root=offset('Hand'+k,'Thumb'+k);
+  const grip=vector();
+  return {s,arm,leg,align,knuckle,flex:vector().set(0,0,1).applyQuaternion(align.clone().invert()),
+   digit:offset('Knuckles'+k,'Digits'+k),root,grip,
+   origin:offset('Torso','Upper'+k),pivot:offset('Torso','Thigh'+k),
+   tread:treads[k],sole:rest['Shoe'+k].y,heel:rest['Shoe'+k].z-rest.Torso.z,
+   socket:vector(),knee:vector(),ankle:vector(),oldHip:vector(),oldAnkle:vector(),foot:quat(),
+   cap:m['Cap'+k],yoke:m['Yoke'+k],upper:m['Upper'+k],lower:m['Lower'+k],
+   hand:m['Hand'+k],knuckles:m['Knuckles'+k],digits:m['Digits'+k],thumb:m['Thumb'+k],
+   thigh:m['Thigh'+k],calf:m['Calf'+k],shoe:m['Shoe'+k],front:m['Front'+k],back:m['Back'+k],angle:0,flare:0,clearance:0};
+ }
+ const left=limb(1),right=limb(-1);
+ const halfHip=.5*(left.pivot.x-right.pivot.x);
+ // The old pleated pattern used equal upper/lower legs and an unbroken
+ // waist. It has no high lap fold to animate.
+ const highWaist=pleats&&left.leg.b>left.leg.a*1.12;
+ function hinge(out,parent,point,rotation){
+  out.makeRotationFromQuaternion(rotation).setPosition(point).premultiply(parent);
+ }
+ function read(out,xyz){
+  return xyz?out.setFromEuler(angles.set(xyz[0],xyz[1],xyz[2],'XYZ')):out.identity();
+ }
+
+ function transport(guide,a,b,from,to){
+  oldAxis.subVectors(b,a).normalize();
+  newAxis.subVectors(to,from).normalize();
+  guide.sub(a).applyQuaternion(q.setFromUnitVectors(oldAxis,newAxis)).add(from);
+ }
+
+ // Reproject the supplied elbow/knee onto the circle of possible bends.
+ // The guide and destination are scratch vectors, never the caller's arrays.
+ function solve(from,guide,to,a,b,isLeg,s){
+  axis.subVectors(to,from);
+  const len=axis.length(),d=clamp(len,Math.abs(a-b)+1e-6,a+b);
+  if(len>1e-7)axis.multiplyScalar(1/len);else axis.copy(down);
+  if(d!==len)to.copy(from).addScaledVector(axis,d);
+  const along=(d*d+a*a-b*b)/(2*d),bend=Math.sqrt(Math.max(0,a*a-along*along));
+  normal.subVectors(guide,from);
+  normal.addScaledVector(axis,-normal.dot(axis));
+  // Near full extension the old pole can sit on either side of the line
+  // after changing the width of the hips. Keep knees pointing forward.
+  if(isLeg){
+   delta.set(.018*s,axis.z,-axis.y);
+   if(normal.dot(delta)<0)normal.copy(delta);
+   else if(normal.lengthSq()<.0025)normal.addScaledVector(delta,.027);
+  }else if(normal.lengthSq()<.0004){
+   delta.set(.48*s,-axis.z,axis.y);
+   normal.addScaledVector(delta,.03);
+  }
+  normal.addScaledVector(axis,-normal.dot(axis));
+  if(normal.lengthSq()<1e-12){
+   normal.set(s,0,0).addScaledVector(axis,-axis.x*s);
+   if(normal.lengthSq()<1e-12)normal.set(0,0,-1);
+  }
+  guide.copy(from).addScaledVector(axis,along).addScaledVector(normal.normalize(),bend);
+ }
+
+ // Apply the swing about a hanging arm to the actual curved sleeve.
+ // Preserve the natural opening instead of adding two idle splays together.
+ function transfer(out,restAxis,s){
+  if(out.lengthSq()<1e-12){out.copy(restAxis);return}
+  out.normalize();
+  const weight=smooth((-out.y-.11)/.78);
+  if(!weight)return;
+  delta.copy(out);
+  out.x-=s*clamp(s*out.x,0,.18);
+  out.z-=clamp(out.z,-.08,.17)*.58;
+  q.setFromUnitVectors(down,out.normalize());
+  out.copy(restAxis).applyQuaternion(q).lerp(delta,1-weight).normalize();
+ }
+ function arm(side,hold,free,photo=false,riding=false){
+  const {s,origin,arm}=side;
+  const lift=smooth((wrist.y-origin.y+.29)/.52);
+  const reach=smooth((wrist.y-origin.y-.14)/.22)*free;
+  const forward=smooth((wrist.z-.045)/.33),spread=smooth((s*wrist.x-.26)/.28);
+  // Lead a reach with the clavicle. A hanging arm never hikes the shoulder.
+  shoulder.copy(origin);
+  shoulder.x+=s*(.008*spread-.005*lift-.005*reach);
+  shoulder.y+=.013*lift+.003*forward+.012*reach;
+  shoulder.z+=.018*forward+.006*reach;
+  // Unfold the turned cuff and the short sleeve from the inside of
+  // the elbow. Keep both wrists fixed on the camera as the arm opens.
+  const cameraShirt=photo&&(source==='chenzhou'||source==='jiangxu');
+  if(cameraShirt){shoulder.y-=.012;shoulder.z-=.039}
+  else if(photo&&(court||source==='xiacheng')){shoulder.x+=s*.017;shoulder.z-=.049}
+  else if(photo&&source==='zhixia'){
+   // The knitted cuff runs close to the elbow. Open the crook of the arm
+   // from the shoulder so the forearm clears the ribbing at the shutter.
+   shoulder.x+=s*.012;shoulder.y-=.021;shoulder.z-=.017;elbow.x+=s*.019;
+  }
+  if(side.yoke){
+   // Rotate the outer end of the clavicle up with the reach. The optional
+   // elbow guide always precedes IK, including a fixed wrist on a prop.
+   axis.subVectors(elbow,socket).normalize();
+   shoulder.y+=.0072*arm.u.distanceToSquared(axis);
+  }
+  if(free>0){
+   start.subVectors(elbow,socket);end.subVectors(wrist,elbow);
+   transfer(start,arm.u,s);transfer(end,arm.v,s);
+   // Above 112 degrees let the shoulder girdle and bent elbow finish
+   // the gesture. Ease the humerus towards 119 degrees without a stop.
+   const dot=arm.u.dot(start);
+   if(dot<-.3746066){
+    const angle=Math.acos(Math.max(-1,dot)),extra=angle-1.954769;
+    const reduced=1.954769+.122173*(1-Math.exp(-extra/.122173));
+    q.copy(identity).slerp(rot.setFromUnitVectors(arm.u,start),reduced/angle);
+    start.copy(arm.u).applyQuaternion(q);
+    end.x-=s*.57*(angle-reduced);
+    end.normalize();
+   }
+   if(court){
+    // On a one-handed wave the opposite arm hangs just outside the
+    // waistband even when the spine inclines towards that hip.
+    const low=smooth((.114-wrist.y)/.127)*smooth((.14-Math.abs(wrist.z))/.074);
+    let shift=s*delta.copy(side.socket).sub(hip).applyQuaternion(inverse).x-halfHip;
+    if(side.contact)shift=Math.max(shift,s*delta.copy(side.socket).lerp(side.knee,.445).sub(hip).applyQuaternion(inverse).x-halfHip);
+    // Clear the projecting cargo pocket as the first stride begins.
+    end.x+=s*low*(clamp(shift*1.7,0,.039)+(hiker?.008:0))/arm.b;
+    end.normalize();
+   }
+   if(warmUp){
+    const ease=smooth((-end.y-.35)/.54);
+    // Let the full sleeve swing past the jacket hem, even when the
+    // forearm turns forward into a run. Fade out as the elbow rises.
+    start.x+=s*(.025*ease+.048*smooth((-start.y-.61)/.32));start.normalize();
+    end.x+=s*.048*ease;end.normalize();
+   }
+   if(source==='alumna'&&reach>0){
+    // An overhead cheer follows the outside of the square board.
+    end.x+=s*.351*reach;
+    end.normalize();
+   }
+   if(formal){
+    const low=smooth((.156-wrist.y)/.104)*smooth((.203-Math.abs(wrist.z))/.109);
+    end.x+=s*low*(scholar?.048:.025)/arm.b;
+    end.normalize();
+   }
+   start.multiplyScalar(arm.a).add(shoulder);
+   end.multiplyScalar(arm.b).add(start);
+   elbow.lerp(start,free);wrist.lerp(end,free);
+  }
+  if(free<1){
+   if(!free)transport(elbow,socket,wrist,shoulder,wrist);
+   solve(shoulder,elbow,wrist,arm.a,arm.b,false,s);
+  }
+  start.subVectors(elbow,shoulder).normalize();
+  end.subVectors(wrist,elbow).normalize();
+  swing.setFromUnitVectors(arm.u,start);
+  // Upper-arm roll follows the plane of elbow flexion. A straight elbow
+  // carries no useful roll information. Keep wrist pronation independent.
+  axis.copy(end).applyQuaternion(q.copy(swing).invert());
+  normal.crossVectors(arm.u,axis);
+  let roll=Math.atan2(-normal.dot(arm.bend),Math.max(.16,axis.dot(arm.bend)))*
+   smooth(normal.lengthSq()*4)*.54;
+  // Turn the short sleeve out. On the rolled shirt, let the forearm
+  // unwind independently below the cuff, leaving the palm on the camera.
+  if(cameraShirt)roll+=s*(source==='chenzhou'?-.43:.35);
+  twist.setFromAxisAngle(arm.u,roll);
+  upper.multiplyQuaternions(swing,twist);
+  hinge(side.upper,m.Torso,shoulder,upper);
+
+  // Atelier sleeve crown, in metres and with +Y up, +Z forward. Ease
+  // grows with squared chord length and has zero slope at the seam.
+  const ease=arm.u.distanceToSquared(start);
+  delta.copy(origin).lerp(shoulder,.624);
+  // The exposed raglan rolls to the outside of the shoulder. On covered
+  // shirts the carrier still slides in underneath the shoulder seam.
+  delta.x+=s*(side.yoke?.00694:-.00532)*ease;
+  delta.y-=(court?.00517:side.yoke?.00866:.00736)*ease;
+  delta.z+=(side.yoke?.0072:-.00408)*ease;
+  if(court){
+   // The short set-in sleeve rolls back over its front seam as the
+   // player takes the handlebar. The elbow and wrist remain on the IK.
+   const fold=smooth((start.z-.42)/.34)*smooth((.43-s*start.x)/.23);
+   if(photo)delta.y-=.008*fold;
+   const high=smooth((start.y-.25)/.19)*smooth((start.z-.18)/.096);
+   delta.z-=.0015*high;delta.y-=.0012*high;
+   // The right underarm has the opposite diagonal to the left after
+   // triangulation. Ease it as that elbow tucks against the ribs.
+   const tucked=s<0?smooth((.075+start.x)/.05)*smooth((start.z-.78)/.05):0;
+   delta.x+=s*.008*tucked;delta.y+=.0138*tucked;
+   delta.x-=s*.00475*fold;delta.y-=.01377*fold;delta.z-=.04205*fold;
+  }
+  // The wide white basketball sleeve rolls around its opening, in
+  // tandem with the facing sewn to the green jersey (linyue.jersey_fit).
+  const jerseyLift=source==='linyue'&&court?smooth((start.y+.41)/.8):0;
+  q.copy(identity).slerp(swing,.624).multiply(rot.copy(identity).slerp(twist,.663));
+  if(jerseyLift){
+   delta.x-=s*.037206*jerseyLift;delta.y+=.064973*jerseyLift;delta.z-=.014549*jerseyLift;
+   axis.set(0.819875,s*0.377562,-s*0.430410);
+   q.premultiply(rot.setFromAxisAngle(axis,0.189440*jerseyLift));
+  }
+  hinge(side.cap,m.Torso,delta,q);
+  if(side.yoke){
+   // Support the white shoulder panel as the hand passes shoulder level.
+   // Collar tips and the lower gusset stay in the torso frame.
+   const shrug=cutYoke?Math.pow(smooth(ease/3.4),.93):smooth((ease-.23)/2.55);
+   delta.copy(origin);
+   if(cutYoke){
+    delta.x-=s*.0368*shrug;delta.y+=.184*shrug;delta.z+=.00184*shrug;
+   }else{
+    delta.x-=s*.002*shrug;delta.y+=.039*shrug;delta.z-=.001*shrug;
+    if(jerseyLift){
+     delta.x-=s*.006643*jerseyLift;delta.y+=.022134*jerseyLift;delta.z-=.002720*jerseyLift;
+    }
+   }
+   hinge(side.yoke,m.Torso,delta,identity);
+  }
+
+  // Transport the lower axis through the upper rotation before bending it.
+  // This avoids a half turn as a waving forearm passes through vertical.
+  axis.copy(arm.v).applyQuaternion(upper);
+  lower.setFromUnitVectors(axis,end).multiply(upper);
+  if(cameraShirt&&source==='chenzhou')lower.multiply(q.setFromAxisAngle(arm.v,s*.36));
+  hinge(side.lower,m.Torso,elbow,lower);
+  palm.multiply(q.copy(side.align).slerp(identity,free));
+  hinge(side.hand,m.Torso,wrist,palm);
+  if(riding){
+   const f=barFit;
+   hinge(side.knuckles,side.hand,side.knuckle,q.setFromAxisAngle(side.flex,-s*f[2]));
+   hinge(side.digits,side.knuckles,side.digit,q.setFromAxisAngle(side.flex,-s*f[3]));
+   // Oppose the fingers below the bar. Foreshorten the thumb's single
+   // joint to account for the bend of the distal pad.
+   hinge(side.thumb,side.hand,side.root,q.setFromEuler(angles.set(f[4],s*f[5],s*f[6],'XYZ')));
+   side.thumb.scale(scale.setScalar(.79));
+   return;
+  }
+  hinge(side.knuckles,side.hand,side.knuckle,q.setFromAxisAngle(side.flex,-s*1.11*hold));
+  hinge(side.digits,side.knuckles,side.digit,q.setFromAxisAngle(side.flex,-s*1.33*hold));
+  hinge(side.thumb,side.hand,side.root,q.setFromEuler(angles.set(.58*hold,-s*.14*hold,-s*.72*hold,'XYZ')));
+ }
+
+ // Rebase the legacy shoe envelope onto the measured sole. The gait
+ // controller already rolled the source shoe, so replace only that offset.
+ function placeFoot(side,pitch,player,rolling,bike,electric,jumping=false){
+  const {tread,ankle,foot,footScale}=side;
+  const h=tread?tread.height:side.sole;
+  if(bike){
+   const reference=player?.0905:.091;
+   const z=tread?(electric?.034:player?.048:.055)-tread.ball:0;
+   ankle.add(delta.set(0,h-reference,z*footScale.z).applyQuaternion(foot));
+   return;
+  }
+  if(!tread||!pitch){
+   ankle.y+=h-(player?.0915:.091);
+   return;
+  }
+  const c=Math.cos(pitch),sn=Math.sin(pitch),a=Math.abs(sn);
+  const old=player?.001+.034*sn+Math.max(.0905*c+.08342*a,.08599*c+.11704*a):
+   .055*sn+Math.max(.091*c+.0942*a,.08708*c+.11772*a);
+  let ground=-Infinity,edge;
+  for(let i=0;i<tread.hull.length;i++){
+   const p=tread.hull[i],y=-p.y*c+p.z*sn*footScale.z;
+   if(y>ground){ground=y;edge=p}
+  }
+  ankle.y+=ground-old;
+  if(jumping&&ankle.y<ground)ankle.y=ground;
+  if(rolling){
+   const offset=-edge.y*sn+edge.z*(1-c)+edge.bias;
+   const shift=offset-(player?(1-c)*(sn>0?.15104:-.08304)+.085985*sn:0);
+   ankle.add(delta.set(0,sn*shift,c*shift).applyQuaternion(foot));
+  }
+ }
+ function limit(side,height){
+  if(!side.contact)return 0;
+  const {socket,ankle,leg}=side;
+  const reach=(leg.a+leg.b)*height;
+  const x=socket.x-ankle.x,z=socket.z-ankle.z;
+  const d=socket.y-ankle.y-Math.sqrt(Math.max(0,reach*reach-x*x-z*z));
+  // Leave a soft knee at full extension. A smooth hinge also avoids a
+  // snap when weight moves to the other leg.
+  return d<-.003?0:d>.003?d:(d+.003)*(d+.003)/.012;
+ }
+ // The pelvis rocks under the leaning chest as each knee comes around
+ // the top of the crank. Keep the hip axis rigid and the pedals fixed.
+ function pedal(height){
+  if(!highWaist||!left.contact||!right.contact)return;
+  const a=left.socket,b=right.socket,w=halfHip*height;
+  const span=left.leg.a*height*.683;
+  const l=smooth(.75+(left.knee.y-a.y)/span);
+  const r=smooth(.75+(right.knee.y-b.y)/span);
+  const x=.5*(a.x+b.x)+.194*w*(l-r);
+  a.y-=0.668*w*l;a.z+=0.413*w*l;
+  b.y-=0.668*w*r;b.z+=0.413*w*r;
+  const spread=Math.sqrt(Math.max(0,w*w-.25*((a.y-b.y)**2+(a.z-b.z)**2)));
+  a.x=x+spread;b.x=x-spread;
+ }
+ function settle(height){
+  const drop=Math.max(limit(left,height),limit(right,height));
+  hip.y-=drop;left.socket.y-=drop;right.socket.y-=drop;
+  torso(height);
+ }
+ function leg(side,height){
+  const {s,leg,socket:thigh,knee,ankle}=side;
+  if(side.contact){
+   transport(knee,side.oldHip,side.oldAnkle,thigh,ankle);
+   solve(thigh,knee,ankle,leg.a*height,leg.b*height,true,s);
+  }else{
+   knee.copy(thigh).addScaledVector(leg.u,leg.a*height);
+   ankle.copy(knee).addScaledVector(leg.v,leg.b*height);
+  }
+  start.subVectors(knee,thigh).normalize();
+  end.subVectors(ankle,knee).normalize();
+  scale.setScalar(height);
+  side.thigh.compose(thigh,q.setFromUnitVectors(leg.u,start),scale);
+  side.calf.compose(knee,q.setFromUnitVectors(leg.v,end),scale);
+  side.shoe.compose(ankle,side.foot,side.footScale);
+  start.applyQuaternion(inverse);
+  side.angle=Math.atan2(start.z,-start.y);
+  if(highWaist){
+   // While shifting weight, the planted foot holds the thigh out from
+   // under the tilted waist. Follow its outside edge at hem height.
+   const dx=delta.subVectors(thigh,hip).applyQuaternion(inverse).x/height-side.pivot.x;
+   const shift=s*(dx+.135*(start.x-leg.u.x));
+   side.flare=clamp(shift-.005,0,.041)*smooth((shift-.005)/.012);
+  }
+ }
+ function kneePanel(side){
+  // Carry the front of the trousers halfway between the thigh and
+  // shin. The ankle and pedal remain on their original IK chain.
+  start.subVectors(side.knee,side.socket).normalize();
+  end.subVectors(side.ankle,side.knee).normalize();
+  q.setFromUnitVectors(side.leg.u,start).slerp(rot.setFromUnitVectors(side.leg.v,end),.5);
+  side.back.compose(side.knee,q,scale);
+ }
+ function panels(side,lead,trail,seat){
+  if(shorts){
+   // Turn a rolled hem about the outside of the thigh. At the top of
+   // a pedal stroke the inside of the leg compresses against the lap.
+   // Stop this ring short of the femur angle, leaving knee and shoe on IK.
+   const turn=side.angle,fold=smooth((turn-1.02)/1.11);
+   start.subVectors(side.knee,side.socket).normalize().applyQuaternion(inverse);
+   const angle=turn-(turn-1.676)*fold;
+   const sweep=Math.sqrt(Math.max(0.,1.-start.x*start.x));
+   start.y=-Math.cos(angle)*sweep;start.z=Math.sin(angle)*sweep;
+   const size=delta.setFromMatrixColumn(m.Torso,0).length();
+   delta.subVectors(side.socket,hip).applyQuaternion(inverse).multiplyScalar(1/size);
+   delta.x+=side.s*.005*fold;delta.y+=.001*fold;delta.z+=.033*fold;
+   hinge(side.front,m.Torso,delta,q.setFromUnitVectors(side.leg.u,start));
+   const lift=smooth((lead-.35)/1.39);
+   delta.copy(side.pivot);
+   if(warmUp&&side.s<0){
+    delta.y+=.092*lift;delta.z+=.013*lift;
+   }else{
+    delta.y+=.168*lift;delta.z-=.013*lift;
+   }
+   hinge(side.back,m.Torso,delta,identity);
+   return;
+  }
+  const patrol=(source==='guard'||source==='guardF')&&!!m.YokeL;
+  if(court||patrol){
+   // The sewn hip seam rises over a bent thigh. Independently turn
+   // each rear opening of the basketball shorts clear of the calf.
+   const turn=clamp(lead,0,hiker?2.09:court?2.004:2.225);
+   const up=.11*Math.tan(turn*.5)+.026*smooth(turn/.83)+.025*smooth((turn-1.14)/.66);
+   delta.copy(side.pivot);delta.y+=up;delta.z+=.004*smooth(turn/1.1);
+   // The inner fold retreats into the jersey on the highest pedal.
+   if(court&&!hiker)delta.z-=.021*smooth((lead-2.14)/.145);
+   hinge(side.front,m.Torso,delta,identity);
+   if(hiker||patrol)return kneePanel(side);
+   start.subVectors(side.knee,side.socket).normalize();
+   end.subVectors(side.ankle,side.knee).normalize();
+   const bend=clamp(.035-start.dot(end),0,.54);
+   delta.set(side.s*.015*bend,.146*bend,.072*bend).applyMatrix4(side.thigh);
+   side.back.copy(side.thigh).setPosition(delta);
+   return;
+  }
+  if(!pleats&&!gown){
+   if(tailored){
+    // The two unbuttoned fronts can slide independently above a bent thigh.
+    const a=Math.max(side.angle,lead-.79);
+    const lift=.036*smooth((a-.46)/.66)+.068*smooth((a-.95)/.63)+.13*smooth((a-1.43)/.53);
+    delta.copy(side.pivot);
+    delta.y+=lift;delta.x+=side.s*.051*lift;
+    if(seat&&source!=='groom'){
+     // Let each placket rest over its own thigh. Lower the longer
+     // Oxford further and tuck the short overshirt closer to the hip.
+     const oxford=source==='chenzhou';
+     delta.y-=(oxford?.072:.017)*seat;
+     delta.z-=(oxford?.008:.024)*seat;
+     q.setFromAxisAngle(rideAxis,(oxford?.085:.245)*seat);
+     hinge(side.front,m.Torso,delta,q);
+    }else hinge(side.front,m.Torso,delta,identity);
+    return kneePanel(side);
+   }
+   hinge(side.front,m.Torso,side.pivot,identity);
+   hinge(side.back,m.Torso,side.pivot,identity);
+   return;
+  }
+  // Follow each knee independently, sharing part of the rise across
+  // the centre fold. Roll the front around the surface of the lap, not
+  // the hip socket, to keep the waistband from collapsing into the body.
+  const fold=pleats?smooth((lead-.62)/1.08):smooth((lead-.421)/1.168);
+  // Extra clearance belongs only to the high pedal, otherwise the low
+  // side of the skirt lifts away from the trailing thigh.
+  const high=smooth((side.angle-1.66)/.29);
+  let front=pleats?clamp(Math.max(lead-.72,side.angle)-.17,0,2.33):
+   clamp(Math.max(lead-.71,side.angle)-.33-.19*fold+.096*high,0,1.84);
+  if(scholar)front=clamp(Math.max(lead-.38,side.angle)-.093-.216*fold-.147*high,0,1.76);
+  const rear=pleats?clamp(Math.max(trail-.7,-side.angle)-.216,0,1.04):
+   clamp(Math.max(.54*trail,-side.angle)-(scholar?.086:.186),0,1.016);
+  // A seated pleat folds at the high waist, above the thigh socket.
+  // Share the pull at the centre seam, keeping the outer hem on the lap.
+  const lap=highWaist?smooth((lead-1.08)/.51):0;
+  const spread=pleats?(.009*fold+.002*lap+side.flare*(1-fold))*side.s:0;
+  if(lap){
+   const knee=Math.max(lead-.305-.21*smooth((lead-1.78)/.44),side.angle);
+   front+=lap*(knee-.455+.056*smooth((knee-1.4)/.87)-front);
+  }
+  side.front.makeRotationX(-front);
+  const f=side.front.elements;
+  delta.copy(side.pivot);delta.x+=spread;
+  delta.y+=pleats?.009*fold+.011*high:.044*fold+.036*high;
+  delta.z+=pleats?.036*(1-f[5])+.026*f[9]:.067*(1-f[5])+.061*f[9]-.036*high;
+  if(lap){
+   const waist=.2263*neck.y,depth=.543*halfHip;
+   delta.y+=lap*(side.pivot.y+waist*(1-f[5])-depth*f[9]-delta.y);
+   delta.z+=lap*(side.pivot.z+depth*(1-f[5])+waist*f[9]-.443*halfHip-delta.z);
+  }
+  if(highWaist&&lead>1.94){
+   const lift=smooth((lead-1.94)/.36);
+   delta.y+=lift*.008;
+   delta.z+=lift*.003;delta.x-=side.s*lift*.003;
+  }
+  if(pleats)scale.set(1+.12*fold-.04*lap,1+.12*fold*(1-lap),1-.048*fold*(1-lap));
+  else scale.set(1,1-.13*fold,1-.113*fold);
+  side.front.scale(scale).setPosition(delta).premultiply(m.Torso);
+  delta.copy(side.pivot);delta.x+=spread;
+  delta.y+=pleats?.015*fold-.6*halfHip*lap:0;
+  delta.z+=pleats?.044*fold-.014*rear-.9*halfHip*lap:-.035*rear;
+  side.back.makeRotationX(rear);
+  if(pleats)side.back.scale(scale.set(1+.12*fold,1-.18*fold+.12*lap,1));
+  side.back.setPosition(delta).premultiply(m.Torso);
+ }
+ // The turned double hem has to clear both wrists as the pedals rise.
+ // Fit in the bike frame, after solving the knee and the handlebar grips.
+ // Only bias the four existing cloth matrices. The leg IK stays intact.
+ function pedalVoile(h,steer){
+  const turn=smooth(Math.abs(steer)/.46);
+  const tall=smooth((h-.965)/.155),short=smooth((1-h)/.084);
+  for(let i=0;i<2;i++){
+   const side=i?right:left,x=side.s*h;
+   const fold=smooth((side.angle-1.62)/.39);
+   const high=fold*tall,take=fold*smooth(steer*side.s/.42);
+   const f=side.front.elements,b=side.back.elements;
+   // Gather the inside pleat under the turning hand. The outer edge
+   // still has to cover the knee, especially on a shorter frame.
+   f[0]-=h*(.33*high+(.344-.094*tall-.03*short)*take);
+   f[1]-=x*(.35*high+(.13+.18*tall)*take);
+   f[2]-=x*(.11*high+.104*take);
+   f[4]+=x*(.15*high+(.065-.084*tall)*take);
+   f[5]+=h*(.02*high+(.194+.027*tall+.05*short)*take);
+   f[8]-=x*(.43-.16*tall)*take;
+   f[9]+=h*(.041+.151*short)*fold*turn;
+   f[10]-=.05*h*take;
+   f[12]+=x*(.025*high+(.041-.017*tall)*take);
+   f[13]+=h*(.015*high+(.109-.054*tall+.026*short)*fold*turn+.005*take);
+   f[14]+=h*(.012-.006*tall)*take;
+   // Drop the sides over the calves and gather the back above the tyre.
+   b[0]+=.042*h;b[1]-=.16*x;b[6]-=.085*h;b[9]-=.19*h;
+  }
+ }
+ const flow=[0,0,0];
+ function torso(height){
+  dirty=true;
+  inverse.copy(body).invert();
+  m.Torso.compose(hip,body,scale.setScalar(height));
+  hinge(m.Skull,m.Torso,neck,headQ);
+  if(m.CapTop)m.CapTop.copy(m.Skull);
+ }
+ function finish(t,dt,reset,wind,breeze,seat=0){
+  const lead=Math.max(0,left.angle,right.angle),trail=Math.max(0,-left.angle,-right.angle);
+  panels(left,lead,trail,seat);panels(right,lead,trail,seat);
+  if(!long){
+   hinge(m.Tail,m.Skull,pin,identity);
+   hinge(m.Lengths,m.Tail,lengths,identity);
+   hinge(m.Tips,m.Lengths,tips,identity);
+   return;
+  }
+  // Carry motion down the lengths. A recycled actor starts at the current
+  // gait, without inheriting the previous wearer's momentum on a cut.
+  angles.setFromQuaternion(headQ,'YXZ');
+  let target=wind+clamp((breeze?.x||0)-angles.x*.42,-.14,.22);
+  if(!pony)target*=.68;
+  for(let i=0;i<3;i++){
+   flow[i]+=(target-flow[i])*(reset?1:1-Math.exp(-dt*(22-5*i)));
+   target=flow[i];
+  }
+  const yaw=clamp((breeze?.y||0)-angles.y*.52,-.54,.54);
+  const sway=clamp((breeze?.z||0)-angles.z*.59,-.25,.25);
+  const ripple=t?Math.sin(t*2.45):0;
+  hinge(m.Tail,m.Skull,pin,q.setFromEuler(angles.set(.74*flow[0],yaw,sway+.012*ripple,'YXZ')));
+  const clear=pony?smooth((lead-.93)/.65):0;
+  const tailLift=pleats?.184*smooth((lead-1.51)/.61):0;
+  hinge(m.Lengths,m.Tail,lengths,q.setFromEuler(angles.set(tailLift+.11*clear+.22*flow[1]+.016*Math.sin(t*3.4),0,.025*ripple,'XYZ')));
+  hinge(m.Tips,m.Lengths,tips,q.setFromEuler(angles.set(.049*clear+.11*flow[2]+.024*Math.sin(t*3.4),0,.036*ripple,'XYZ')));
+ }
+
+ // NPC hand and foot targets are absolute actor coordinates. The elbow
+ // and knee supplied by the old solver are guides, not new bone origins.
+ function npcSide(side,data){
+  const {s,origin}=side;
+  if(data?.wrist){
+   wrist.fromArray(data.wrist).sub(hip).applyQuaternion(inverse);
+   if(data.elbow)elbow.fromArray(data.elbow).sub(hip).applyQuaternion(inverse);
+   else elbow.copy(origin).addScaledVector(side.arm.u,side.arm.a);
+   if(data.shoulder)socket.fromArray(data.shoulder).sub(hip).applyQuaternion(inverse);
+   else socket.copy(origin);
+   if(data.palm)read(palm,data.palm).premultiply(inverse);else palm.identity();
+   const hold=data.grip||0;
+   // life.js supplies a closed free hand to runners, distinct from
+   // both the relaxed walk and hands holding a book, bag or bike.
+   if(source==='coach'&&data.shoulder){
+    // The trainer runs in a padded tracksuit. Keep the returning hand
+    // alongside its pocket, then let it cross on the forward swing.
+    const open=smooth((.272-wrist.z)/.132)*smooth((.235-wrist.y)/.127);
+    wrist.x+=s*.081*open;elbow.x+=s*.033*open;
+   }
+   if(court&&data.shoulder&&hold===.62){
+    const open=smooth((.255-wrist.z)/.14);
+    wrist.x+=s*.079*open;
+    elbow.x+=s*.028*open;
+   }
+   // Let a free walking hand follow the natural curve. Preserve explicit
+   // book, wheel, instrument and other prop targets in their original frame.
+   const free=data.shoulder&&hold<.3?smooth((socket.y-wrist.y-.29)/.15)*smooth((s*wrist.x-.13)/.06):0;
+   arm(side,hold,free);
+  }else{
+   socket.copy(origin);
+   elbow.copy(origin).addScaledVector(side.arm.u,side.arm.a);
+   wrist.copy(elbow).addScaledVector(side.arm.v,side.arm.b);
+   palm.copy(side.align).invert();
+   arm(side,0,0);
+  }
+  leg(side,1);
+ }
+ function npcLeg(side,data,bodyData,bike,electric){
+  const {s,ankle,knee,oldHip}=side;
+  side.socket.copy(hip).add(side.pivot);
+  side.contact=!!data?.ankle;
+  side.footScale=unit;
+  read(side.foot,data?.foot);
+  if(!side.contact)return;
+  ankle.fromArray(data.ankle);side.oldAnkle.copy(ankle);
+  if(bodyData.hip)oldHip.fromArray(bodyData.hip);else oldHip.set(0,baseHip,0);
+  oldHip.x+=baseHalf*s;
+  if(data.knee)knee.fromArray(data.knee);
+  else knee.copy(oldHip).add(delta.set(.023*s,ankle.z-oldHip.z,oldHip.y-ankle.y));
+  const rolling=!!data.shoulder&&!bike&&oldHip.y>.61;
+  if(rolling)ankle.z+=side.heel;
+  placeFoot(side,data.foot?.[0]||0,false,rolling,bike,electric);
+ }
+ function pose(data){
+  const bike=data.hip?.[2]<-.1&&data.left?.grip>.8&&data.right?.grip>.8;
+  const electric=bike&&data.hip[2]<-.23;
+  if(data.hip){
+   hip.fromArray(data.hip);
+   const stand=bike?0:smooth((hip.y-.55)/.21);
+   hip.y+=rise*stand;hip.z+=rest.Torso.z*stand;
+  }else hip.copy(rest.Torso);
+  read(body,data.body);read(headQ,data.head);
+  npcLeg(left,data.left,data,bike,electric);npcLeg(right,data.right,data,bike,electric);
+  if(bike&&!electric)pedal(1);
+  settle(1);
+  npcSide(left,data.left);npcSide(right,data.right);
+  const wind=clamp(Math.abs(left.angle-right.angle)*.15,0,.29);
+  finish(data.time||0,data.dt||0,!data.dt,wind);
+ }
+
+ // On the fixed-height oak seat a short shin may not reach the ground
+ // without pulling the thigh through the leading slat. Roll onto the
+ // actual toe profile, then let a still shorter foot hang freely.
+ function seatedFoot(side,h,weight){
+  const {tread,footScale,leg,pivot,ankle}=side;
+  if(!tread)return;
+  const reach=.516+(pad+pivot.y-leg.b)*h-tread.height-.032;
+  if(reach<=0)return;
+  const pitch=weight*Math.min(.57,reach*6.8/footScale.z);
+  const sn=Math.sin(pitch),c=Math.cos(pitch);
+  let top=0;
+  for(const p of tread.hull)top=Math.max(top,-p.y*c+p.z*sn*footScale.z);
+  ankle.y+=Math.max(reach*weight,top-tread.height);
+  side.foot.multiply(q.setFromAxisAngle(rideAxis,pitch));
+ }
+ function playerLeg(a,s,stand){
+  const {rig:r,torsoHeight:h}=s,side=a.s>0?left:right;
+  const f=r[a.shoe],bike=s.action==='bike';
+  side.oldHip.copy(r[a.thigh].position);
+  side.oldAnkle.copy(f.position);
+  side.knee.copy(r[a.shin].position);
+  // On tall riders a tight turn puts the inside wrist over the high
+  // knee. Guide the two bends apart while keeping pedal and grip fixed.
+  side.clearance=bike&&!s.electric&&(court||tailored)?
+   smooth(((s.steer||0)*a.s-.08)/.22)*smooth((h-.975)/.087):0;
+  if(source==='yuning'&&bike&&!s.electric){
+   const turn=smooth((s.steer||0)*a.s/.42);
+   side.knee.x-=a.s*(.02*smooth((h-.97)/.156)+.005*turn*smooth((h-.93)/.116));
+  }
+  side.knee.x-=a.s*(hiker||source==='jiangxu'?.033:.022)*side.clearance;
+  side.socket.copy(side.oldHip);
+  side.socket.x+=(side.pivot.x-a.s*baseHalf)*h;
+  side.socket.y+=rise*stand+side.pivot.y*h;
+  side.socket.z+=rest.Torso.z*stand+side.pivot.z*h;
+  side.ankle.copy(f.position);side.ankle.z+=side.heel*stand;
+  side.foot.copy(f.quaternion);side.footScale=f.scale;side.contact=true;
+  const rolling=s.action==='run'||s.action==='walk';
+  placeFoot(side,f.rotation.x,true,rolling,bike,s.electric,s.action==='jump');
+  if(s.seat&&!s.studying&&pad)seatedFoot(side,h,s.seat);
+  // The guide shoe and the fitted toe roll over different points. Check
+  // the final outline against stair edges before solving the planted leg.
+  const surface=f.surface;
+  if(surface&&side.tread&&(rolling||s.action==='idle')){
+   if(surface.tread===side.tread){side.ankle.y+=surface.clearance;return}
+   const root=s.obj,from=root.position.y;
+   let lift=0,prev=NaN;
+   for(const p of side.tread.probes){
+    delta.set(p.x,p.y,p.z).multiply(side.footScale).applyQuaternion(side.foot)
+     .add(side.ankle).multiply(root.scale).applyQuaternion(root.quaternion).add(root.position);
+    const ground=surface.sample(delta.x,delta.z,from),rise=ground-delta.y;
+    if(rise>lift&&rise<.345&&Math.abs(ground-from)<.47)lift=rise;
+    if(p.bias!==undefined){
+     if(Math.abs(prev-ground)>.079&&Math.abs(axis.y-delta.y)>.004){
+      // A long flat section of sole can meet a stair halfway along
+      // its length. Locate that edge without sampling level ground.
+      let lo=0,hi=1;
+      for(let i=0;i<5;i++){
+       const t=(lo+hi)*.5;
+       normal.lerpVectors(axis,delta,t);
+       const h=surface.sample(normal.x,normal.z,from),r=h-normal.y;
+       if(r>lift&&r<.345&&Math.abs(h-from)<.47)lift=r;
+       if(Math.abs(h-prev)<.04)lo=t;else hi=t;
+      }
+     }
+     prev=ground;axis.copy(delta);
+    }
+   }
+   surface.tread=side.tread;
+   surface.clearance=lift>.0005?(lift+.0026)/root.scale.y:0;
+   side.ankle.y+=surface.clearance;
+  }
+ }
+ // A short upper arm cannot meet the bars by straightening the elbow
+ // indefinitely. Pitch the rider about the saddle, leaving the pelvis and
+ // pedals in place. Work in the guide torso so steering and banking cancel.
+ const rideRotation=quat(),rideAxis=vector().set(1,0,0);
+ const lapFit=campusLapFits[source],pad=(campusSeatPads[source]||0)*.001;
+ const barRows=campusBarFits[source==='wenyu'?'linyue':source==='bride'?'zhixia':source==='groom'?'graduate':source]||campusBarFits.qinghe;
+ const barFit=new Float32Array(7);
+ let lastHeight=0;
+ function reachBar(a,s,chest,ratio){
+  const side=a.s>0?left:right;
+  const {arm,origin,grip,knuckle}=side,h=s.torsoHeight;
+  const hand=s.rig[a.palm];
+  grip.copy(hand.position);grip.y*=ratio;
+  grip.sub(delta.subVectors(hip,chest.position).applyQuaternion(inverse).divideScalar(h));
+  // The handle is fixed in metres. Only the palm padding grows with the hand.
+  if(s.barDelta)grip.add(axis.copy(s.barDelta).applyQuaternion(inverse).divideScalar(h));
+  axis.set(side.s*barFit[0]*.001/h,knuckle.length()-barFit[1]*.001/h,0);
+  grip.add(axis.applyQuaternion(hand.quaternion));
+  const x=origin.x-side.s*.002,y=origin.y+.008,z=origin.z+.016;
+  const distance=arm.a+arm.b-.010;
+  const dot=y*grip.y+z*grip.z,cross=y*grip.z-z*grip.y;
+  const target=((grip.x-x)**2+grip.y**2+grip.z**2+y*y+z*z-distance*distance)*.5;
+  return Math.atan2(cross,dot)-Math.acos(clamp(target/Math.max(.0001,Math.hypot(dot,cross)),-1,1));
+ }
+ function seatRider(s,limbs,chest,ratio){
+  const height=s.torsoHeight;
+  if(height!==lastHeight){
+   lastHeight=height;
+   const low=height<1?0:1;
+   const f=clamp((height*165-(low?165:150))/(low?20:15),0,1);
+   for(let i=0;i<7;i++)barFit[i]=barRows[low][i]*(1-f)+barRows[low+1][i]*f;
+  }
+  const pitch=Math.max(0,reachBar(limbs[0],s,chest,ratio),reachBar(limbs[1],s,chest,ratio));
+  rideRotation.setFromAxisAngle(rideAxis,Math.min(.49,pitch));
+  body.multiply(rideRotation);
+  rideRotation.invert();
+  headQ.premultiply(rideRotation);
+  torso(s.torsoHeight);
+ }
+ function playerSide(a,s,ratio,chest,run){
+  const {rig:r,action,torsoHeight:h}=s;
+  const u=a.s,side=u>0?left:right;
+  const hand=r[a.palm];
+  socket.copy(r[a.upper].position);socket.y*=ratio;
+  elbow.copy(r[a.lower].position);elbow.y*=ratio;
+  wrist.copy(hand.position);wrist.y*=ratio;
+  palm.copy(hand.quaternion);
+  if(action==='photo'){
+   // The camera is rigid. Keep the index finger over the shutter and
+   // settle the opposite hand on the rounded top edge.
+   wrist.y-=Math.max(0,side.knuckle.length()-.059)+(u>0?.006:0);
+  }
+  if(action==='heart'){
+   wrist.x+=u*.021;
+   wrist.z+=.007;
+  }
+  if((court||source==='xiacheng')&&action==='photo')elbow.x+=u*.042;
+  if(s.seat&&!s.studying&&lapFit){
+   // A bench is a fixed height regardless of the player's stature. Both
+   // hands rest on the actual raised lap, with a separate finger curl.
+   const lift=lapFit[2*(s.design?.height||0)+(u>0?1:0)]*.001*s.seat;
+   wrist.y+=lift;elbow.y+=lift*(scholar?.64:.53);
+   if(pleats)wrist.z+=.014*s.seat;
+   // A shorter forearm reaches the thigh closer to the hip.
+   if(source==='chenzhou'||source==='groom')wrist.z-=.050*s.seat;
+   if(source==='jiangxu')wrist.z-=.022*s.seat;
+  }
+  if(scholar&&action==='crouch'){wrist.y+=.134;wrist.x+=u*.022;elbow.y+=.071}
+  if((court||formal)&&run>0){
+   const pump=run*smooth((.185-wrist.z)/.19);
+   elbow.x+=u*.019*pump;wrist.x+=u*.043*pump;
+  }
+  if(pleats){
+   if(action==='crouch'&&!s.fresh){
+    wrist.y+=0.075;wrist.x+=u*0.014;elbow.y+=0.03975;
+   }
+  }
+  if(source==='alumna'){
+   // Keep the fingers just above the forward pleat as it folds over the knee.
+   if(action==='crouch'){wrist.y+=.154;wrist.x+=u*.016;elbow.y+=.078}
+  }
+  if(source==='yuning'){
+   // Hands rest on top of two tiers of daisies, clear of the rising knee.
+   if(action==='crouch'&&!s.fresh){wrist.y+=.132;wrist.x+=u*.012;elbow.y+=.0686}
+  }
+  if(action==='bike'){
+   socket.applyQuaternion(rideRotation);elbow.applyQuaternion(rideRotation);
+   wrist.copy(side.grip).applyQuaternion(rideRotation);
+   if(pleats)elbow.x+=u*.018;
+   if(source==='yuning'&&!s.electric)elbow.x+=u*.043;
+   elbow.x+=u*.068*side.clearance;
+   palm.premultiply(rideRotation);
+  }else if(s.fresh||s.studying||action==='heart'||action==='photo'){
+   delta.subVectors(hip,chest.position).applyQuaternion(inverse).divideScalar(h);
+   wrist.sub(delta);elbow.sub(delta);
+  }
+  const greeting=(source==='guard'||source==='guardF')&&u<0&&
+   (s.duty==='salute'||s.duty==='welcome'||s.duty==='wave')?s.weight:0;
+  if(greeting){
+   // The uniform's fingertips meet the visor. Keep this contact in the
+   // head frame as the officer turns to the visitor, then open the palm.
+   const open=s.duty==='welcome'?s.openPalm:s.duty==='wave'?1:0;
+   const salute=greeting*(1-open),female=source==='guardF';
+   q.setFromEuler(angles.set(.12,.22,2.02,'YXZ')).premultiply(headQ);
+   delta.set(female?-.067:-.059,female?.086:.082,female?.118:.104)
+    .applyQuaternion(headQ).add(neck);
+   delta.addScaledVector(axis.copy(down).applyQuaternion(q),-.142);
+   wrist.lerp(delta,salute);
+   q.slerp(rot.setFromEuler(angles.set(0,1.4,3.08,'YXZ')),open);
+   palm.slerp(q,greeting);
+  }
+  const hold=action==='bike'?1:action==='cheer'?1.09:action==='photo'?.43:
+   action==='heart'?.22:s.fresh?.19:u<0&&s.strap?.48*s.strap:u>0&&s.raise?0:.07+run*.68;
+  const loose=!s.fresh&&!s.studying&&action!=='bike'&&action!=='photo'&&action!=='heart'&&action!=='crouch';
+  const free=loose?(1-greeting)*(1-(s.seat||0))*(1-smooth(u<0?s.strap||0:0)):0;
+  arm(side,hold,free,action==='photo',action==='bike');
+  leg(side,h);
+ }
+ function player(trunk,head,hair,limbs,s,t,dt,fresh){
+  const r=s.rig,chest=r[trunk],h=s.torsoHeight;
+  const stand=(1-(s.seat||0))*(s.action==='bike'||s.action==='crouch'?0:1);
+  hip.copy(chest.position);hip.y+=rise*stand;hip.z+=rest.Torso.z*stand;
+  body.copy(chest.quaternion);headQ.copy(r[head].quaternion);
+  playerLeg(limbs[0],s,stand);playerLeg(limbs[1],s,stand);
+  if(s.seat&&!s.studying&&pad){
+   // Keep the hip and its two sockets rigid. Keep the ankle constraint
+   // in world space. A short shin hangs slightly in front of the seat.
+   const lift=pad*h*s.seat;
+   hip.y+=lift;left.socket.y+=lift;right.socket.y+=lift;
+  }
+  if(s.action==='bike'&&!s.electric)pedal(h);
+  settle(h);
+  const stride=s.stride,run=s.action==='run'&&stride?stride.jog*stride.amount:0;
+  const ratio=chest.scale.y/h;
+  if(s.action==='bike')seatRider(s,limbs,chest,ratio);
+  playerSide(limbs[0],s,ratio,chest,run);playerSide(limbs[1],s,ratio,chest,run);
+  const wind=run*.421+(s.action==='walk'&&stride ? .107*stride.amount : 0);
+  finish(t,dt,fresh||!dt,wind,r[hair].rotation,s.studying?0:s.seat);
+  if(source==='yuning'&&s.action==='bike'&&!s.electric)pedalVoile(h,s.steer||0);
+  // Fold the worn cap inside the head while events.js animates the tossed one.
+  if(m.CapTop&&s.hatAway)m.CapTop.scale(scale.setScalar(.001));
+  delta.set(0,crown,0).applyMatrix4(m.Skull);
+  s.yTop=s.obj.position.y+delta.y*s.obj.scale.y+.017;
+ }
+ // A recycled NPC gets the new wearer's shoe profile once. Live actors
+ // keep their initial contact pivots when they cross a detail boundary.
+ function refit(geometry){
+  const fit=campusTreads(geometry,names,rest);
+  left.tread=fit.L;right.tread=fit.R;
+ }
+ return {skeleton,pose,player,refit,dispose(){skeleton.dispose()}};
+}

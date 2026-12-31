@@ -8,6 +8,50 @@ const T=require(path.join(root,'assets','three.min.js'));
 const world=require(path.join(root,'assets','world.json'));
 const shader=read('shading');
 const defs=shader.slice(shader.indexOf('const shapeBank='),shader.indexOf('function roundedDetail('));
+// Record the public actor protocol independently of a GLB and renderer.
+// The same actor object must follow each owner across detail changes.
+function registry(){
+  const list=[{key:'qinghe',male:false,by:'网球社'},{key:'linyue',male:true,by:'篮球社'}];
+  const active=new Set(),stats={poses:0,changes:0,disposed:0};
+  return {list,residents:list,active,stats,ready:true,actor(key,{lod}){
+    const model=list.find(entry=>entry.key===key);
+    assert(model,'unknown character '+key);
+    const mesh=new T.Group();
+    const actor={mesh,lod,key,pose(data){
+      assert(active.has(actor));
+      const {hip,body,head,left,right,time,dt}=data;
+      assert(Number.isFinite(time)&&dt>=0&&dt<=.1);
+      for(const v of [hip,body,head])assert(v.length===3&&v.every(Number.isFinite));
+      for(const side of [left,right]){
+        const s=side===left?1:-1;
+        for(const v of [side.wrist,side.elbow,side.palm,side.ankle,side.knee,side.foot])
+          assert(v.length===3&&v.every(Number.isFinite));
+        assert(side.grip>=0&&side.grip<=1);
+        const shoulder=new T.Vector3(s*(model.male?.16324:.154),.405,0)
+          .applyEuler(new T.Euler(...body)).add(new T.Vector3(...hip)).toArray();
+        const thigh=[hip[0]+s*.087,hip[1],hip[2]];
+        for(const [from,to,len] of [[shoulder,side.elbow,.216],[side.elbow,side.wrist,.258],
+          [thigh,side.knee,.374],[side.knee,side.ankle,.378]]){
+          assert(Math.abs(Math.hypot(...from.map((v,i)=>v-to[i]))-len)<1e-6,'stretched joint');
+        }
+      }
+      actor.data=structuredClone(data);
+      stats.poses++;
+    },level(i){
+      assert(i>=0&&i<=3&&i!==actor.lod);
+      actor.lod=i;stats.changes++;
+    },dispose(){
+      assert(!mesh.parent&&active.delete(actor));
+      stats.disposed++;
+    }};
+    mesh.userData.actor=actor;
+    active.add(actor);
+    return actor;
+  }};
+}
+function palm(side){
+  return new T.Vector3(0,-.04,0).applyEuler(new T.Euler(...side.palm)).add(new T.Vector3(...side.wrist));
+}
 const pose=`
     if(ctx.flight){
       birds(ctx,elapsed,false,ctx.zoom);
@@ -16,42 +60,33 @@ const pose=`
     }
     const {style,role,level,season,distance,yaw,turn,kitId}=ctx;
     const electric=role===1&&kitId===1,luggage=role===0&&kitId===4;
-    const a={...person(role),style,pony:!!(kitId&1),electric,luggage,
-      gear:role===0?(luggage?1:kitId):electric?1:0,umbrella:false,spread:0,cap:role===1||kitId===2,
-      look:0,wave:role===0?.76:0,gesture:elapsed,eyeglass:style%2===0,
+    const a={...person(role),style,electric,luggage,
+      gear:role===0?(luggage?1:kitId):electric?1:0,umbrella:false,spread:0,
+      look:0,wave:role===0?.76:0,gesture:elapsed,
       steer:0,bank:0,heading:yaw-turn*dt,lastSeen:elapsed-dt};
-    if(ctx.haircut!==undefined)a.haircut=ctx.haircut;
-    if(ctx.pair)a.cap=true;
-    distant=level>0;
+    releaseActors(true);
+    serial++;portraits=nearbyActors=midActors=0;
     detailDepth=distance*distance;
-    closePortrait=level===0&&detailDepth<4.3**2;
     smallParts(detailDepth>20**2);
     floorAt=ctx.road;
+    prepareActor(a,ctx,ctx.x,ctx.h,ctx.z+distance,elapsed,1);
     avatar(a,ctx.x,ctx.h,ctx.z,yaw,role===1?0:.049,level,elapsed,role===1?3.92:1.16,season);
-    if(ctx.pair){
-      const rider={...person(RIDE),style:1,pony:false,gear:0,electric:true,
-        steer:0,bank:0,heading:0,lastSeen:elapsed-dt};
-      detailDepth=4;
-      portraitRange(rider,0,detailDepth);
-      avatar(rider,ctx.x+1,ctx.h,ctx.z,0,0,0,elapsed,3.92,season);
-    }
     smallParts(false);
     trimCrowd(detailDepth,1,true);
-    finishLimbs();
     for(const m of kit)m.visible=!!m.count;
     return;
 `;
 function prepare(packed){
   const source=read('life').replace('    trafficBounds();',pose+'    trafficBounds();');
   const code=packed?source:source.replace('function pack(m){','function pack(m){return;');
-  return Function('THREE','WORLD','cycleRecord',[read('core'),defs,read('mobility'),code,`
+  return Function('THREE','WORLD','cycleRecord','CampusCast',[read('core'),defs,read('mobility'),read('wedding'),code,`
     const visualOptions={};
     B.cycleMaterial=new T.MeshBasicMaterial();
     B.data={roads:[]};
     B.traffic={walkers:[],players:[],nearby:[]};
     indexCampusRoads();buildLife(B);
     return {root:scene.getObjectByName('校园日常'),tick:ticks.at(-1)};
-  `].join('\n'))(T,world,null)
+  `].join('\n'))(T,world,null,registry())
 }
 const cast=prepare(true),ref=prepare(false);
 const a=new T.Matrix4(),b=new T.Matrix4(),seen=new Set(),checked=new Set();
@@ -89,9 +124,8 @@ function clearance(mesh,ctx,frame){
 }
 // With back-face culling, each edge of a solid needs one triangle
 // in each direction. Check orientation per component too: an inverted
-// buckle or ear can be hidden by the volume of the much larger shell.
-const solids=new Set(['陶土面颊','中景面颊','发顶','通风骑行头盔','六片遮阳帽','翻边针织帽',
-  '折叠兜帽','双肩包','斜挎肩带','帆布挎包','随行保温杯','马尾发束','弧形发束','齐耳短发','齐肩长发','握车把','握拉杆']);
+// buckle can be hidden by the volume of the much larger shell.
+const solids=new Set(['双肩包','斜挎肩带','帆布挎包','随行保温杯']);
 let closed=0;
 function solid(name,g){
   const p=g.attributes.position,idx=g.index.array;
@@ -115,20 +149,6 @@ function solid(name,g){
   }
   assert(volume.size&&[...volume.values()].every(n=>n>0),name+' inverted component');
   closed++;
-}
-function limbSpan(m,ctx){
-  const {attributes:{position:p},index,drawRange}=m.geometry;
-  assert(p.array instanceof Float32Array,'Moving clothes need native float positions on D3D11');
-  assert(drawRange.count>0&&drawRange.count<=index.count);
-  m.getMatrixAt(0,a);
-  let bottom=Infinity,top=-Infinity;
-  const pt=new T.Vector3();
-  for(let j=0;j<drawRange.count;j++){
-    pt.fromBufferAttribute(p,index.array[j]).applyMatrix4(a);
-    assert(Math.abs(pt.x-ctx.x)<1.6&&Math.abs(pt.z-ctx.z)<1.6,'limb left its student');
-    bottom=Math.min(bottom,pt.y-ctx.h);top=Math.max(top,pt.y-ctx.h);
-  }
-  assert(bottom>-.25&&bottom<.55&&top>1.16&&top<2.2,'missing feet or shoulders '+bottom+'..'+top);
 }
 function surface(m){
   const g=m.geometry;
@@ -158,6 +178,7 @@ for(const distance of [1.17,2.6,6,14,37,64]){
       for(const [id,m] of cast.root.children.entries()){
         const other=ref.root.children[id];
         assert.equal(m.name,other.name);
+        if(!m.isInstancedMesh)continue;
         assert.equal(m.count,other.count,m.name);
         assert(m.count<=m.instanceMatrix.count);
         if(!m.count)continue;
@@ -183,10 +204,19 @@ for(const distance of [1.17,2.6,6,14,37,64]){
           }
         }
       }
-      if(level===0)limbSpan(cast.root.getObjectByName('近景衣袖与双腿'),ctx);
-      if(level===2&&season===1){
-        assert(cast.root.getObjectByName('远景随身物').count>=2,'missing shoes');
-        assert(cast.root.getObjectByName('远景轮廓').count>=4,'missing hands');
+      const rig=cast.root.children.find(m=>m.userData.actor)?.userData.actor;
+      assert(rig?.data&&rig.mesh.matrix.elements.every(Number.isFinite));
+      assert.equal(rig.lod,distance<3?0:distance<12?1:distance<38?2:3);
+      if(role===0&&kitId===4){
+        const pool=cast.root.getObjectByName(distance>20?'远景随身物':'随身物件');
+        const left=palm(rig.data.left).applyMatrix4(rig.mesh.matrix);
+        let gap=Infinity;
+        for(let j=0;j<pool.count;j++){
+          pool.getMatrixAt(j,a);
+          const center=new T.Vector3().setFromMatrixPosition(a);
+          gap=Math.min(gap,center.distanceTo(left));
+        }
+        assert(gap<.006,'detached from luggage '+gap);
       }
       if(role!==1)continue;
       const bike=cast.root.children.find(m=>m.visible&&m.motion);
@@ -206,58 +236,24 @@ for(const distance of [1.17,2.6,6,14,37,64]){
       assert.equal(bike.geometry.attributes.motion,bike.motion);
       bike.getMatrixAt(0,a);
       if(level!==2)clearance(bike,ctx,a);
-      if(distance>4)continue;
-      const hands=cast.root.getObjectByName('握车把');
-      assert.equal(hands.count,1);
-      hands.getMatrixAt(0,b);
-      b.premultiply(a.invert());
       for(const s of [-1,1]){
-        const hand=new T.Vector3(.207*s,0,0).applyMatrix4(b);
+        const arm=s>0?rig.data.left:rig.data.right;
+        const hand=palm(arm).applyMatrix4(rig.mesh.matrix).applyMatrix4(b.copy(a).invert());
         const target=new T.Vector3((electric?.216:.207)*s,electric?.993:1.04,(electric?.264:.454)-pivot);
         target.applyAxisAngle(new T.Vector3(0,1,0),steer);target.z+=pivot;
-        assert(hand.distanceTo(target)<.0001,'detached from turning bars');steers++;
+        assert(hand.distanceTo(target)<.001,'detached from turning bars '+hand.distanceTo(target));
+        assert(arm.grip>.7);
+        steers++;
       }
     }
   }
 }
-// Keep the same connected nape when moving through the portrait and
-// street thresholds, including the smaller bob under a helmet.
-for(const [haircut,name] of [[0,'齐肩长发'],[2,'齐耳短发']]){
-  const bob=cast.root.getObjectByName(name),position=bob.geometry.attributes.position;
-  for(const role of [0,1]){
-    const counts=new Set();
-    for(const distance of [1,3,5,10,28,3,1]){
-      const ctx={haircut,role,season:1,kitId:1,style:1,distance,level:distance>20?1:0,
-        turn:0,yaw:0,x:0,z:0,h:0,night:0,road:()=>0};
-      cast.tick(3,.04,ctx);
-      assert.equal(bob.count,1,name+' missing at '+distance+'m');
-      assert.equal(bob.geometry.attributes.position,position,name+' changed silhouette');
-      surface(bob);
-      counts.add(bob.geometry.index.count);
-    }
-    assert.equal(counts.size,3,name+' should simplify with distance');
-  }
-}
-// Changing from books to a satchel shifts the next rider's wide collar
-// by half a ring. Compare reused indices against a fresh build each frame.
-const moving=stage=>stage.root.getObjectByName('近景衣袖与双腿').geometry;
-for(const kitId of [2,3,2]){
-  const ctx={pair:true,role:0,season:1,kitId,style:kitId-2,distance:8,level:0,
-    turn:0,yaw:0,x:0,z:0,h:0,night:0,road:()=>0};
-  const cached=moving(cast),rebuilt=moving(ref);
-  rebuilt.index.array.fill(65535);
-  for(const actor of [cast,ref])actor.tick(3,.04,ctx);
-  const n=cached.drawRange.count;
-  assert.equal(n,rebuilt.drawRange.count);
-  assert(cached.index.array.subarray(0,n).every((v,i)=>v===rebuilt.index.array[i]),'stale collar indices');
-}
 for(const name of solids)assert(seen.has(name),name);
 console.log(closed,'closed, outward-facing meshes and LODs');
 assert.deepEqual(scales,new Set([-1,-4]),'standard and fine transform scales');
-for(const name of ['弧形发束','马尾发束','系带运动鞋','斜挎肩带','帆布挎包','随行保温杯',
-  '新生行李箱','握拉杆','握车把','骑行单车','骑行电动车',
-  '远景衣袖','远景随身物','远景轮廓'])assert(seen.has(name),name);
-assert(matrices>10000&&steers===192&&tyres===480);
+for(const name of ['斜挎肩带','帆布挎包','随行保温杯','新生行李箱','骑行单车','骑行电动车',
+  '远景车架','远景随身物'])assert(seen.has(name),name);
+assert(matrices>3000&&steers===576&&tyres===480);
 console.log('Campus rigs',poses,'poses,',steers,'steered hands,',checked.size,'meshes,',matrices,
   'packed transforms; largest component error',Math.round(1e6*largest),'µm');
 console.log(tyres,'steered tyre contacts, max close clearance',Math.round(1e6*contact),'µm');
@@ -304,29 +300,29 @@ console.log(turns,'gulls,',cuts.size,'active flight levels');
   const B={data:{roads:[]},g:()=>0,floor:()=>0,free:()=>false,
     lakeSeats:[-.374,.374].map(dx=>({x:x+dx,y,z,yaw:0})),
     add:m=>scene.add(m),tick:f=>step=f};
-  Function('THREE','B',read('life')+'\nbuildLife(B)')(T,B);
-  const faces=scene.getObjectByName('陶土面颊'),parts=scene.getObjectByName('发型与五官');
+  const cast=registry();
+  Function('THREE','B','CampusCast',[read('wedding'),read('life'),'buildLife(B)'].join('\n'))(T,B,cast);
   const camera=new T.PerspectiveCamera(65,1.7,.04,80);
   camera.position.set(x,1.35,z+2);camera.lookAt(x,.83,z);camera.updateMatrixWorld(true);
   function watch(t,night=0,lens=null){
     step(t,.04,{x,h:1.35,z:z+2,night,camera:lens,mirrorWater:false,season:2});
-    assert.equal(faces.count,2);
+    const actors=[...cast.active].filter(a=>a.mesh.parent);
+    assert.equal(actors.length,2);
     const hands=[],eyes=[];
-    for(let i=0;i<parts.count;i++){
-      parts.getMatrixAt(i,a);
-      const v=new T.Vector3().setFromMatrixPosition(a);
-      if(Math.abs(v.z-z)<.2&&v.y<y+.06&&v.y>y-.01)hands.push(v);
-    }
-    for(let i=0;i<faces.count;i++){
-      faces.getMatrixAt(i,a);
-      eyes.push(new T.Vector3().setFromMatrixColumn(a,2).normalize());
+    for(const actor of actors){
+      const {body,head,left,right}=actor.data;
+      for(const side of [left,right]){
+        const v=palm(side).applyMatrix4(actor.mesh.matrix);
+        if(Math.abs(v.z-z)<.2&&v.y<y+.06&&v.y>y-.01)hands.push(v);
+      }
+      eyes.push(new T.Vector3(0,0,1).applyEuler(new T.Euler(...head)).applyEuler(new T.Euler(...body)));
     }
     return {hands,eyes};
   }
   const quiet=watch(0),hello=watch(1),answer=watch(3);
   assert(hello.eyes[0].x>.55&&Math.abs(hello.eyes[1].x)<.18,'missing delayed response');
   assert(answer.eyes[0].x>.55&&answer.eyes[1].x<-.55,'friends never faced each other');
-  assert(quiet.hands.length>=10);
+  assert(quiet.hands.length>0);
   assert.deepEqual(quiet.hands,answer.hands,'fingers slid off the board during the turn');
   const day=watch(12);
   assert(day.eyes.every(v=>v.y>.06),'missed the low flock');
@@ -335,82 +331,61 @@ console.log(turns,'gulls,',cuts.size,'active flight levels');
   console.log('PASS lakeside conversation, planted palms and camera-independent attention');
 }
 
-// The timber step is 24 cm above the next tread. Use all six seeded
-// figures, with the real spacing and orientation of each pair. Record the
-// draw ranges on either side of a wrist, then test the submitted meshes.
+// Six seated friends share the same 24 cm steps at every level of detail.
+// Measure the palm relative to the solved thigh as the speaker gestures.
 {
   const scene=new T.Scene(),x=-367.7,z=-394,y=.24,yaw=.158;
   const lakeSeats=Array.from({length:6},(_,i)=>{
     const dx=1.7*((i>>1)-1)+(i%2?.374:-.374);
     return {x:x+dx*Math.cos(yaw),y,z:z-dx*Math.sin(yaw),yaw};
   });
-  const spans=[];
+  const cast=registry(),{stats}=cast;
   let step;
   const B={data:{roads:[]},g:()=>0,floor:()=>0,free:()=>false,lakeSeats,
-    add:m=>scene.add(m),tick:f=>step=f,spans};
-  const code=read('life')
-    .replace('      arms(body,a,level,season,s,phase,lean,hip,0,false,false,0,frame);',`
-      const mark=()=>({nLimb,nIndex,parts:new Map([egg,joint,spar].map(m=>[m,m.count]))});
-      const start=mark();
-      $&
-      const cuff=mark();`)
-    .replace('      legs(frame,body,a,level,season,s,hip,0,ay,az,0,false,false);',`$&
-      B.spans.push({start,cuff,end:mark(),s,a,level});`);
-  Function('THREE','B',code+'\nbuildLife(B)')(T,B);
-  const strip=scene.getObjectByName('近景衣袖与双腿'),matrix=new T.Matrix4();
-  const ray=new T.Ray(new T.Vector3(),new T.Vector3(0,-1,0)),hit=new T.Vector3();
-  function vertices(start,end,triangles){
-    const points=[];
-    function sample(mesh,instance,lo,hi,first,last){
-      mesh.getMatrixAt(instance,matrix);
-      const {attributes:{position},index}=mesh.geometry,base=points.length-lo;
-      for(let j=lo;j<hi;j++)points.push(new T.Vector3().fromBufferAttribute(position,j).applyMatrix4(matrix));
-      if(triangles)for(let j=first;j<last;j++)triangles.push(points[base+index.getX(j)]);
-    }
-    sample(strip,0,start.nLimb,end.nLimb,start.nIndex,end.nIndex);
-    for(const [m,count] of start.parts)for(let i=count;i<end.parts.get(m);i++)
-      sample(m,i,0,m.geometry.attributes.position.count,0,m.geometry.index.count);
-    return points;
-  }
-  function clearance({start,cuff,end}){
-    const arm=vertices(start,cuff).filter(p=>p.y<y+.43),leg=[];
-    vertices(cuff,end,leg);
-    let gap=Infinity;
-    for(let i=0;i<leg.length;i+=3){
-      const a=leg[i],b=leg[i+1],c=leg[i+2];
-      if(Math.max(a.y,b.y,c.y)<y)continue;
-      const left=Math.min(a.x,b.x,c.x),right=Math.max(a.x,b.x,c.x);
-      const back=Math.min(a.z,b.z,c.z),front=Math.max(a.z,b.z,c.z);
-      for(const p of arm){
-        if(p.x<left||p.x>right||p.z<back||p.z>front)continue;
-        ray.origin.set(p.x,y+1,p.z);
-        if(ray.intersectTriangle(a,b,c,false,hit))gap=Math.min(gap,p.y-hit.y);
-      }
-    }
-    return gap;
-  }
+    add:m=>scene.add(m),tick:f=>step=f};
+  Function('THREE','B','CampusCast',[read('wedding'),read('life'),'buildLife(B)'].join('\n'))(T,B,cast);
   const camera=new T.PerspectiveCamera(65,1.7,.04,80);
-  let count=0;
-  for(const distance of [2,12,21,32])for(let season=0;season<4;season++){
+  const ctx={x,h:1.35,z:z+2,night:0,season:1,mirrorWater:false};
+  cast.ready=false;
+  step(0,.04,ctx);
+  assert.equal(cast.active.size,0);
+  assert(!scene.getObjectByName('双肩包').visible,'prop without an actor');
+  for(const name of ['陶土面颊','发顶','外套','近景衣袖与双腿'])assert(!scene.getObjectByName(name));
+  cast.ready=true;
+  let original;
+  for(const distance of [2,12,21,32,2])for(let season=0;season<4;season++){
     const raised=new Set(),resting=new Set();
     camera.position.set(x,1.35,z+distance);camera.lookAt(x,.83,z);camera.updateMatrixWorld(true);
+    Object.assign(ctx,{season,z:z+distance,camera:distance===2?null:camera});
     for(const t of [0,1.6,3.67,10.1,12.2,15.25,17.35]){
-      spans.length=0;
-      step(t,.04,{x,h:1.35,z:z+distance,night:0,camera:distance===2?null:camera,mirrorWater:false,season});
-      assert.equal(spans.length,12);
-      for(const span of spans){
-        const {a,s,level}=span,id=2*a.cohort+Number(a.pair>0),gap=clearance(span);
-        const pose='seat '+id+', season '+season+', '+distance+' m, '+t+' s, gap '+gap;
-        assert.equal(level,Number(distance>23));
-        assert(gap>=-.001,'sleeve or hand under the thigh at '+pose);
-        if(s*a.pair>0){
-          if(a.seat.lift>.5){assert(gap>.02,'gesture stuck to knee at '+pose);raised.add(id)}
-          if(!a.seat.lift){assert(gap<.018,'hand hovering off lap at '+pose);resting.add(id)}
-        }
-        count++;
+      step(t,.04,ctx);
+      const actors=[...cast.active];
+      original??=actors;
+      assert.equal(actors.length,6);
+      assert.equal(actors.filter(a=>!a.lod).length,distance===2?3:0);
+      for(const [i,actor] of actors.entries()){
+        assert.equal(actor,original[i]);
+        const {hip,right,left}=actor.data;
+        const side=i%2?left:right;
+        const thigh=new T.Vector3(hip[0]+(i%2?.087:-.087),hip[1],hip[2]);
+        const upper=new T.Line3(thigh,new T.Vector3(...side.knee));
+        const p=palm(side);
+        const gap=p.distanceTo(upper.closestPointToPoint(p,true,new T.Vector3()));
+        assert(gap>.05&&gap<.26,'seated hand entered thigh '+gap);
+        if(gap<.13)resting.add(i);
+        if(gap>.14)raised.add(i);
+        const foot=new T.Vector3(...side.ankle).applyMatrix4(actor.mesh.matrix);
+        assert(Math.abs(foot.y-actor.mesh.matrix.elements[5]*.093)<.001,'floating foot');
       }
     }
     assert.equal(resting.size,6);assert.equal(raised.size,6);
   }
-  console.log('PASS',count,'seated arm and knee fits across seasons, gestures and viewing distances');
+  assert(stats.changes>0);
+  const before=stats.poses;
+  for(let i=0;i<120;i++)step(18+i/60,1/60,{...ctx,z:z+43});
+  assert(stats.poses-before<180,'far rigs posed at display rate');
+  step(20,.04,{...ctx,indoor:true});
+  assert.equal(cast.active.size,0);
+  assert.equal(stats.disposed,6);
+  console.log('PASS planted feet, lap gestures, capped LODs, distant updates and releases');
 }

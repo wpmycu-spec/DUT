@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="icon" href="data:,">
+<title>晴禾 · 站姿三视定尺</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#e9edef;color:#303c50;font:16px "Noto Sans CJK SC","Microsoft YaHei",sans-serif}
+main{max-width:1740px;margin:auto}
+#sheet{display:block;width:100%;background:#fffdfb}
+#skeleton,#inspect{display:none}
+.show #skeleton{display:block}.show #fitting{opacity:.57}
+.clean #skeleton,.clean #rulers,.orbit #sheet{display:none}
+nav,#tools,#motion{display:flex;justify-content:center;gap:8px;padding:10px 0;flex-wrap:wrap}
+button{border:1px solid #ced6e1;padding:8px min(2vw,22px);border-radius:4px;background:#fffdfb;color:inherit;font:inherit;cursor:pointer}
+button[aria-pressed=true]{background:#354963;color:white;border-color:#354963}
+button:hover{border-color:#617a97}
+button:focus-visible{outline:2px solid #197b7a}
+.orbit #inspect{display:grid;grid-template-rows:1fr auto auto;min-height:300px;height:calc(100dvh - 68px);position:relative;background:#fffdfb}
+#volume{position:relative;min-height:0;display:grid;place-items:center}
+canvas{position:absolute;inset:0;width:100%;height:100%;cursor:grab;touch-action:none}
+canvas:active{cursor:grabbing}
+#tools{border-top:1px solid #e1e5ea;gap:6px}
+#tools span{margin:0 6px;border-left:1px solid #ced6e1}
+#tools button,#motion button{font-size:14px;padding:7px min(1.2vw,18px)}
+#motion[hidden]{display:none}
+#motion{align-items:center;border-top:1px solid #e1e5ea;background:#f8fafc}
+#motion button[aria-pressed=true]{background:#1d706e;border-color:#1d706e}
+#scrub{width:clamp(110px,21vw,330px);accent-color:#1d706e}
+#time{color:#546c86;font-size:14px;width:6.4em;text-align:center;font-variant-numeric:tabular-nums}
+button:disabled{color:#8998ac;cursor:default}
+#inspect header{position:absolute;top:4%;left:4%;pointer-events:none}
+h1{font:400 clamp(18px,3.1vw,40px) "Noto Serif CJK SC",serif;letter-spacing:.16em;margin:0 0 12px}
+small{color:#63768a;font-size:14px}
+#direction{position:absolute;top:5.3%;right:4%;font-size:19px;color:#197b7a;pointer-events:none}
+@media(max-width:800px){small,#tools span{display:none}button{font-size:14px}#tools button{font-size:13px}}
+@media print{nav{display:none} @page{size:landscape;margin:0}}
+</style>
+<body>
+<main>
+<nav>
+<button data-view="" aria-pressed="true">三视定尺</button>
+<button data-view="show" aria-pressed="false">关节位置</button>
+<button data-view="clean" aria-pressed="false">隐藏标尺</button>
+<button data-view="orbit" aria-pressed="false">查看 3D 试样</button>
+</nav>
+%%SHEET%%
+<section id="inspect">
+  <div id="volume">正在载入晴禾的 3D 试样…</div>
+  <header><h1>晴禾</h1><small>拖动旋转　·　滚轮缩放</small></header><div id="direction">0°</div>
+  <div id="motion" hidden>
+    <button data-clip="" aria-pressed="true">静立</button>
+    <button id="play" disabled>播放</button>
+    <input id="scrub" type="range" aria-label="动作时间，秒" min="0" max="4" step="0.001" value="0" disabled>
+    <output id="time" for="scrub">0.00 秒</output>
+  </div>
+  <div id="tools">
+    <button data-yaw="0">正面</button><button data-yaw="-38">斜侧</button><button data-yaw="-90">左侧</button>
+    <button data-yaw="180">背面</button><button data-yaw="90">右侧</button><span></span>
+    <button data-focus="0">全身</button><button data-focus="1">颈肩</button><button data-focus="2">面部</button>
+    <span></span><button id="spin">自动旋转</button><button id="lines">线框</button>
+  </div>
+</section>
+</main>
+<pre hidden>%%RIGHTS%%</pre>
+<script type="text/plain" id="glb">%%MODEL%%</script>
+<script>%%ENGINE%%</script>
+<script>
+%%ORBIT%%
+let studio,pending;
+async function openVolume(){
+ if(!pending)pending=(async()=>{
+  const glb=document.getElementById('glb');
+  const bytes=Uint8Array.fromBase64?Uint8Array.fromBase64(glb.textContent):Uint8Array.from(atob(glb.textContent),c=>c.charCodeAt(0));
+  glb.remove();
+  %%CARDS%%
+  studio=await capture('qinghe',{buffer:bytes.buffer,ruler:true,inspect:turntable});
+ })();
+ try{await pending;studio.size()}
+ catch(error){
+  document.getElementById('volume').textContent='当前浏览器无法显示三维试样。仍可查看三视图和关节位置。';
+  console.error(error)
+ }
+}
+for(const button of document.querySelectorAll('[data-view]'))button.onclick=()=>{
+ document.body.className=button.dataset.view;
+ for(const b of document.querySelectorAll('[data-view]'))b.setAttribute('aria-pressed',String(b===button));
+ if(button.dataset.view==='orbit')openVolume();
+ else studio?.stop();
+};
+</script>
+</body>
+</html>

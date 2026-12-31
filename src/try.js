@@ -9,7 +9,7 @@ body.riding #center{display:none}
 *{box-sizing:border-box}body{font:14px "Microsoft YaHei",system-ui;color:white;background:#234553;overflow:hidden;user-select:none}button,select{border:1px solid #fff5;border-radius:12px;color:white;background:#163c47d9;padding:11px 14px;font:inherit;cursor:pointer}button:hover{background:#255c60}option{background:#153744}#bar{z-index:2;position:fixed;top:17px;left:17px;display:flex;flex-wrap:wrap;align-items:center;gap:6px;max-width:96%}#foot{position:fixed;bottom:18px;left:50%;transform:translateX(-50%);text-align:center;max-width:92vw;width:max-content}#tips{background:#142933bd;border-radius:24px;padding:11px 25px;font-size:13px;letter-spacing:.03em}#hint{background:#fff2ca;color:#213e41;font-weight:700;margin:6px;border-radius:20px}#view{cursor:grab;touch-action:none}#view:active{cursor:grabbing}#cover{position:fixed;inset:0;color:#fff;background:radial-gradient(circle at 65% 0,#467486,#112e43);display:grid;place-content:center;text-align:center;letter-spacing:.24em}#cover h1{font:44px "STKaiti",KaiTi;letter-spacing:.22em;margin-bottom:20px}#brand{font:bold 22px 'STKaiti',serif;letter-spacing:.15em;text-shadow:0 2px 6px #123;margin:0 9px}#location{position:fixed;bottom:85px;right:24px;font-weight:700;text-shadow:0 1px 7px #000}#center{position:fixed;top:50%;left:50%;border:1px solid white;box-shadow:0 0 4px #0007;width:5px;height:5px;border-radius:50%;pointer-events:none}#flash{display:none;position:fixed;inset:0;background:white;pointer-events:none}#walk{position:fixed;display:none;left:25px;bottom:90px;touch-action:none} .fps #view,.freelook #view{cursor:crosshair}@media(max-width:760px),(pointer:coarse){#bar{left:10px;top:12px;gap:4px}#jumpTo{max-width:186px}#brand{display:none}#tips{display:none}#location{bottom:24px}#walk{bottom:22px;border-radius:30px;padding:16px}#foot{bottom:90px}#walk{display:block}#tips{font-size:11px}button,select{font-size:12px;padding:6px}}
 </style><div id="bar"><b id="brand">云游大工</b><button id="trySound">开启声音</button><select id="jumpTo" aria-label="地点"></select><button id="cycle">B · 骑车</button><button id="angle">V · 第三人称</button><button id="light">晴昼</button><button id="spring">春日</button><button id="catsBtn">找猫猫</button><button id="photo">拍照</button><button id="flyBtn">F · 飞行</button><button id="home" hidden>回到校园</button></div><div id="location"></div><div id="center"></div><button id="walk">按住前进</button><div id="foot"><button id="hint" hidden></button><div id="tips">WASD 移动　点击画面进入 FPS　Esc 释放鼠标　按住 Shift 冲刺　E 互动　滚轮变焦　H 隐藏界面</div></div><div id="cover" style="z-index:3"><h1>云游大工</h1><p id="now">凌水校区 · 自由漫游试玩</p></div><div id="flash"></div>`);
 let tp={x:0,z:0,y:0,yaw:0,pitch:0},before=null,closeMode='',viewI=0,catI=-1,pressed={},running=false,mouse=null,fly=false,third=false,bike=false,hintFn=null,ld=0;
-const opt=dom('jumpTo'),amb=createAmbience();
+const opt=dom('jumpTo'),amb=createAmbience(),streetStudent=CampusCast.list[0];
 let audible=false,flyReady=false,blockedUntil=0;
 dom('flyBtn').insertAdjacentHTML('afterend','<button id="rise" hidden>↑ 起飞</button><button id="lower" hidden>↓ 下降</button>');
 function tryTakeoff(direct=false){
@@ -84,7 +84,7 @@ function tryStep(ts){
  }
  const visible=cameraTry();
  if((t-(tryStep.up||0))>.13){tryStep.up=t;tryHints()}
- avatars.update(visible?[{x:tp.x,y:tp.y,z:tp.z,color:0,yaw:PI-tp.yaw,id:'me',flying:fly,action:bike?'bike':moving&&!fly?'run':'idle'}]:[],elapsed,dt);
+ avatars.update(visible?[{x:tp.x,y:tp.y,z:tp.z,character:streetStudent.key,look:streetStudent.look,color:streetStudent.color,yaw:PI-tp.yaw,id:'me',flying:fly,action:bike?'bike':moving&&!fly?'run':'idle'}]:[],elapsed,dt);
  const grip=avatars.handlebar;
  if(grip){grip.visible=bike&&!third&&!fly&&!closeMode;if(grip.visible){grip.position.copy(camera.position);grip.quaternion.copy(camera.quaternion);grip.rotateX(-clamp(tp.pitch,-.39,.44)*.51)}}
  if(audible)amb.update({x:tp.x,z:tp.z,fountainClock:elapsed,altitude:fly?tp.y-tp.floor:0,speed:moving?bike?7:3.8:0,night,indoor,ride:false,season,bike,standing:!fly}); actualRender(dt);requestAnimationFrame(tryStep)
@@ -134,7 +134,7 @@ dom('photo').onclick=()=>{cameraTry();actualRender(.016,true);let a=document.cre
 const fps=createMouseLook(screenCanvas,()=>running&&!closeMode,(x,y)=>{
  const gain=.0027*clamp(fovBase/61,.38,1.25);
  tp.yaw+=x*gain;tp.pitch=clamp(tp.pitch-y*gain,-1.38,1.38)
-},(on,free)=>{if(dom('fpsBtn')){dom('fpsBtn').textContent=on?(free?'鼠标跟随':'Esc · 释放'):'FPS 视角';tryHints()}});
+},(on,free)=>{if(running&&dom('fpsBtn')){dom('fpsBtn').textContent=on?(free?'鼠标跟随':'Esc · 释放'):'FPS 视角';tryHints()}});
 const fpsBtn=document.createElement('button');fpsBtn.id='fpsBtn';fpsBtn.textContent='FPS 视角';
 if(!matchMedia('(pointer:coarse)').matches)dom('bar').append(fpsBtn);
 fpsBtn.onclick=()=>{if(fps.active())fps.release();else fps.acquire()};
@@ -162,7 +162,17 @@ window.onkeyup=e=>{
 };
 window.onblur=releaseTryKeys;window.onresize=()=>resize();
 document.addEventListener('visibilitychange',releaseTryKeys);
-initWorld(async(p,s)=>{dom('now').textContent=s+'　'+round(p*100)+'%';await waitFrame()}).then(()=>{
+async function startStreetPreview(){
+ dom('now').textContent='载入校园角色';
+ const node=dom('media-cast'),url=node?.textContent;
+ if(!url||url.length!==Number(node.dataset.size))throw Error('校园角色文件不完整');
+ CampusCast.receive(url);
+ node.remove();
+ if(!await CampusCast.load())throw Error('校园角色载入失败');
+ await initWorld(async(p,s)=>{dom('now').textContent=s+'　'+round(p*100)+'%';await waitFrame()});
  updateMenu();season=1;dom('spring').textContent=seasons[season];hop('main');tryStep(performance.now());dom('cover').remove();running=true;window.previewReady=true
-}).catch(e=>{dom('now').textContent='加载失败 '+e.message;console.error(e.stack)});
+}
+window.onload=()=>startStreetPreview().catch(e=>{
+ dom('now').textContent='加载失败 '+e.message;window.error=e.stack;console.error(e.stack)
+});
 

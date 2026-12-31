@@ -1,0 +1,413 @@
+// The same roster, models and local joint frames serve the studio, players
+// and campus residents. Only the active actor owns motion state.
+const CampusCast=(()=>{
+ const T=THREE;
+ // Slot numbers are saved on disk and travel in the existing 23-bit look.
+ // Reorder the selection grid freely, but never reorder the wire slots.
+ const slots=[
+  ['qinghe','晴禾','网球社',165,false,0],
+  ['xiacheng','夏橙','羽毛球社',160,false,1],
+  ['linyue','林越','篮球社',185,true,2],
+  ['yuning','予宁','花艺社',165,false,2],
+  ['chenzhou','陈舟','摄影社',180,true,0],
+  ['zhixia','知夏','文学社',165,false,3],
+  ['jiangxu','江叙','音乐社',180,true,6],
+  ['taotao','桃桃','街舞社',165,false,7],
+  ['wenyu','文屿','登山社',180,true,1],
+  ['midolan','米多岚','特邀角色',165,false,6],
+ ].map(([key,name,by,height,male,color],i)=>({
+  key,name,by,height,male,color,look:0x580000|(studentDyes.height.indexOf(height)<<10)|i,portrait:''
+ }));
+ const byKey=new Map(slots.map(x=>[x.key,x]));
+ const residents=slots.filter(c=>c.key!=='midolan');
+ const list=['qinghe','midolan','yuning','linyue','jiangxu',
+             'xiacheng','zhixia','taotao','chenzhou','wenyu'].map(key=>byKey.get(key));
+ const men=residents.filter(c=>c.male),women=residents.filter(c=>!c.male);
+ const get=key=>byKey.get(key)||list[0];
+ // events.pose encodes a robe and sash in the outfit bits of a wire slot.
+ // Only accept the exact ceremony signature and a known roster index.
+ function graduateLook(look){
+  return Number.isInteger(look)&&look>0&&look<=0x7fffff&&
+    (look&~0x1c1f)===(0x580000|(3<<13)|(1<<16))&&(look&31)<slots.length;
+ }
+ function forLook(look){
+  if(!Number.isInteger(look)||look<=0||look>0x7fffff)return list[0];
+  if((look&~0x1c1f)===0x580000||graduateLook(look))return slots[look&31]||list[0];
+  // Older peers still send their 23-bit wardrobe. Choose a stable classmate
+  // of the same presentation without keeping any of the retired meshes.
+  const pool=masculineFace(look&3)?men:women;
+  return pool[((look>>>2)^(look>>>13))%pool.length];
+ }
+
+ let archive,pending,source;
+ const available=typeof DecompressionStream==='function'&&typeof WebAssembly==='object';
+ const night={value:0},day={value:0};
+ function receive(data){if(!archive)source=data}
+ function load(){
+  if(!available||!source&&!pending)return Promise.resolve(false);
+  return pending??=readCampusArchive(T,source).then(data=>{
+   for(const c of residents){
+    if(!data.models[c.key]||!data.maps[c.key]||!data.portraits[c.key])throw Error('Incomplete cast '+c.key);
+    c.portrait=data.portraits[c.key];
+    c.eye=data.models[c.key].eye;c.top=data.models[c.key].top;
+   }
+   archive=data;source=null;
+   return true;
+  }).catch(error=>{
+   console.error('校园角色载入失败',error);
+   pending=null;return false;
+  });
+ }
+
+ // Shape expressions in the head's rest frame before skinning. The iris
+ // keeps its proportions while the skin closes over it, even on a turn.
+ const faceMotion=`
+  #include <begin_vertex>
+  #ifdef USE_SKINNING
+   if(paint>4.5&&paint<5.5){
+    // Set the rims closer to the cheek while preserving the pads and
+    // the temple pieces where they sit in the hair behind the ears.
+    float size=castFace.w<.015?.672:1.;
+    float x=abs(position.x)/size;
+    float wrap=(.0016+.008*smoothstep(.012,.064,x))*(1.-smoothstep(.077,.097,x));
+    transformed.z-=size*wrap*smoothstep(.078,.109,position.z/size);
+   }else if(paint>.5&&paint<3.5&&position.z>.022){
+    float dx=abs(position.x),dy=position.y-castFace.x;
+    float blink=castFace.y;
+    if(blink>0.&&dy>-.038){
+     // The three socket widths need different falloffs. Keep ends of the
+     // lash on the same curve and leave each complete brow stroke alone.
+     float size=castFace.w<.0115?.672:castFace.w<.015?.812:1.;
+     float x=dx/size;
+     float arc=size*(-.0008-3.6*(x-.047)*(x-.047));
+     if(paint<1.5){
+      float weight=smoothstep(.007,.018,x)*(1.-smoothstep(.079,.1,x))*
+                   (1.-smoothstep(.015,.021,dy/size))*smoothstep(-.037,-.024,dy/size);
+      transformed.y+=weight*blink*(arc-dy);
+     }else if(paint<2.5){
+      transformed.z-=.019*blink;
+     }
+     #ifdef USE_COLOR
+     else if(dy>-.026){
+      // Liner, brows and lips share a material. Roll the warm crease
+      // under the skin and keep the dark lash visible at full closure.
+      if(color.r>.6){
+       float lower=1.-smoothstep(.003,.007,dy/size);
+       transformed.y+=blink*mix(-.003*size,arc-dy,lower);
+       transformed.z-=blink*.0022;
+      }else if(dy<castFace.w){
+       float stroke=.52*max(0.,dy)-size*.0054;
+       transformed.y+=blink*(arc+stroke-dy);
+       transformed.z+=blink*.0017;
+      }
+     }
+     #endif
+    }
+    if(castFace.z>0.&&dy<-.03&&dx<.024){
+     // Ease the lower lip and chin into speech without folding a smile
+     // through itself or dragging the corners off the cheek.
+     float lip=smoothstep(.038,.051,-dy)*(1.-smoothstep(.055,.074,-dy));
+     transformed.y-=castFace.z*lip*(1.-smoothstep(.004,.023,dx))*.0052;
+    }
+   }
+  #endif
+ `;
+ const vary='varying float vCastPaint; varying vec3 vCastNormal;\n';
+ function paint(map,face,lighting,outline){
+  const material=outline?new T.MeshBasicMaterial({side:T.BackSide}):
+   new T.MeshBasicMaterial({map,vertexColors:true,side:T.DoubleSide});
+  material.name=outline?'校园 · 轮廓':'校园 · 赛璐珞';
+  material.userData.campusCast=true;
+  material.customProgramCacheKey=()=>outline?'campus-rim':'campus-cel';
+  material.onBeforeCompile=shader=>{
+   campusJoints.skin(shader);
+   shader.uniforms.castFace=face;
+   shader.uniforms.castNight=lighting;
+   shader.uniforms.castDrape=face.drape||day;
+   shader.vertexShader='attribute float paint; uniform vec4 castFace; uniform float castDrape;\n'+vary+shader.vertexShader
+    .replace('#include <begin_vertex>',faceMotion)
+    .replace('#include <color_vertex>',`
+     #include <color_vertex>
+     #ifdef USE_COLOR
+      vColor.rgb*=vColor.rgb;
+     #endif
+    `)
+    .replace('#include <project_vertex>',`
+     #ifdef USE_SKINNING
+      if(castDrape>0.){
+       // The oak slats are 481.5 mm above ground. Feed a hanging panel
+       // horizontally across the seat, then let it fall over the rounded
+       // front edge. Do this after skinning, including the contour pass.
+       float y=transformed.y,z=transformed.z;
+       if(paint>6.5&&y<.498&&z<.207){
+        vec2 d=vec2(.498-y,.207-z);
+        float r=max(.052-abs(d.x-d.y),0.);
+        float slide=castDrape*max(0.,min(d.x,d.y)-r*r/.208);
+        transformed.yz+=slide*vec2(.984,1.);
+       }else if(paint<.5&&position.y>.48&&y<.494&&z<.211){
+        // Compress only the contact patch, leaving the soft edge hanging.
+        float k=smoothstep(.325,.39,y)*(1.-smoothstep(.171,.211,z));
+        transformed.y+=castDrape*k*max(0.,.483+.011*exp((y-.494)/.011)-y);
+       }else if(paint>5.5&&paint<6.5&&z<-.223){
+        float bow=max(0.,-.223-z);
+        transformed.z+=castDrape*(bow-.064*(1.-exp(-bow/.064)));
+       }
+      }else if(castDrape<0.&&paint>6.5){
+       float x=transformed.x,y=transformed.y,z=transformed.z;
+       float rental=step(castDrape,-1.5);
+       if(y<.85){
+        // Gather only the middle of the train over each tyre.
+        // Rentals have a wide rear rack and a higher front guard.
+        float back=clamp((.04-z)/.21,0.,1.);
+        float rail=.605+.062*back;
+        if(rental>0.){
+         float guard=clamp(max(z-.14,.156-2.*abs(x))/.08,0.,1.);
+         rail+=mix(.078*guard,.121,back);
+        }
+        rail-=1.96*max(0.,abs(x)-.055-.041*back*rental);
+        float rise=max(0.,rail-y+.053);
+        float inner=clamp(-6.*dot(normal.xz,position.xz),0.,1.);
+        rise=rise*rise/(rise+.053);
+        y+=rise-inner*min(.014,rise*.27);
+        transformed.z+=.33*rise*back;
+        z=transformed.z;
+        transformed.y=y;
+       }
+       if(z>.14){
+        // Fold the leading edge around the stem, rental headlamp
+        // and rotating bars. Keep the lining behind the raised petals.
+        float slope=castDrape+1.+rental,d=abs(y-.899);
+        float bar=.355-slope*x+clamp(.66*(d-.024),0.,.054)+.38*max(d-.22,0.);
+        float stem=.28+.14*max(.8-y,0.)+.77*max(y-.91,0.)
+                   +1.17*max(abs(x+.04*slope)-.039,0.)-.036*rental*clamp((.844-y)*13.5,0.,1.);
+        float over=max(0.,z-min(stem,bar)+.037);
+        float lining=clamp(-normal.z*2.,0.,1.)*min(.007,over*.12);
+        transformed.z-=over*over/(over+.037)+lining;
+       }
+      }
+     #endif
+     #include <project_vertex>
+     vCastPaint=paint;
+     #ifdef USE_SKINNING
+      vCastNormal=transformedNormal;
+     #else
+      vCastNormal=normalMatrix*normal;
+     #endif
+    `+(outline?`
+     vec3 dir=normalize(vCastNormal);
+     float rim=paint<.5?.00061:paint<1.5?.00085:paint<3.5?0.:paint<4.5?.00067:paint<5.5?0.:.00072;
+     float width=min(rim,gl_Position.w*.00126/max(projectionMatrix[1][1],.001));
+     if(paint>.5&&paint<1.5){
+      float lid=smoothstep(.035,.076,position.z)*smoothstep(.001,.016,abs(position.x));
+      width*=1.-lid*(1.-smoothstep(.025,.05,abs(position.y-castFace.x)));
+     }
+     gl_Position.xy+=dir.xy*width*vec2(projectionMatrix[0][0],projectionMatrix[1][1]);
+     gl_Position.z+=.000016;
+    `:''));
+   shader.fragmentShader='uniform float castNight;\n'+vary+shader.fragmentShader
+    .replace('#include <opaque_fragment>',(outline?`
+     if(vCastPaint>1.5&&vCastPaint<3.5 || vCastPaint>4.5&&vCastPaint<5.5)discard;
+     bool skin=(vCastPaint>.5&&vCastPaint<1.5)||(vCastPaint>3.5&&vCastPaint<4.5);
+     outgoingLight=skin?vec3(.297,.102,.1):
+       (vCastPaint>5.5&&vCastPaint<6.5)?vec3(.053,.03,.04):vec3(.089,.065,.112);
+    `:`
+     vec3 n=normalize(vCastNormal)*(gl_FrontFacing?1.:-1.);
+     float k=dot(normalize(vec3(-.33,.68,.68)),n);
+     vec3 shade=mix(vec3(.73,.687,.825),vec3(.88,.865,.926),smoothstep(-.04,.17,k));
+     shade=mix(shade,vec3(1.),smoothstep(.18,.68,k));
+     float r=1.-smoothstep(.015,.26,abs(n.z));
+     shade*=1.-r*.095;
+     shade+=.054*r*smoothstep(.2,.8,n.y);
+     if(vCastPaint>.5&&vCastPaint<1.5)
+       shade=mix(vec3(.948,.888,.920),vec3(1.),smoothstep(-.27,.47,k))*(1.-r*.04);
+     if(vCastPaint>1.5&&vCastPaint<3.5)shade=vec3(1.);
+     if(vCastPaint>5.5&&vCastPaint<6.5)shade+=.031*pow(max(0.,1.-abs(n.z)),3.)*max(n.y,0.);
+     outgoingLight=diffuseColor.rgb*shade;
+    `)+`
+     outgoingLight*=mix(vec3(1.),vec3(.44,.5,.72),castNight);
+     #include <opaque_fragment>
+    `);
+  };
+  return material;
+ }
+
+ // The graduation event owns the airborne copy. Extract only the rigid
+ // cap and tassel, with no shared buffers or atlas for stage.dispose to free.
+ function mortarboard(key){
+  const model=archive?.models[key];
+  const bone=archive?.names.indexOf('CapTop')??-1;
+  if(!model||bone<0||bone>=(model.jointCount||archive.names.length))return null;
+  const g=archive.acquire(key);
+  try{return copyCap(key,model,bone,g)}finally{archive.release(key)}
+ }
+ function copyCap(key,model,bone,g){
+  const j=g.attributes.skinIndex;
+  const ids=[],local=new Int32Array(j.count).fill(-1);
+  for(let i=0;i<j.count;i++)if(j.getX(i)===bone){
+   local[i]=ids.length;
+   ids.push(i);
+  }
+  if(!ids.length)return null;
+  const cap=new T.BufferGeometry();
+  for(const name of ['position','normal','color','paint']){
+   const attr=g.attributes[name],width=attr.itemSize;
+   const raw=new attr.array.constructor(ids.length*width);
+   for(let i=0;i<ids.length;i++)for(let k=0;k<width;k++)raw[i*width+k]=attr.array[ids[i]*width+k];
+   cap.setAttribute(name,new T.BufferAttribute(raw,width,attr.normalized));
+  }
+  const tri=[];
+  for(const v of g.index.array)if(local[v]>=0)tri.push(local[v]);
+  cap.setIndex(tri);
+  cap.computeBoundingBox();
+  const pivot=cap.boundingBox.max.y-.025;
+  cap.translate(0,-pivot,0);
+  const face={value:new T.Vector4()};
+  const mesh=new T.Mesh(cap,paint(null,face,night,false));
+  const rim=new T.Mesh(cap,paint(null,face,night,true));
+  rim.renderOrder=1;mesh.add(rim);
+  mesh.name='毕业 · 学士帽';
+  return {mesh,key,pivot,rise:pivot-model.anchors[3*bone+1]};
+ }
+
+ // Bake a seated reader once in local space. Readers with matching poses
+ // share this geometry. No bone texture, scene traversal or animation clock
+ // is needed until the room is left.
+ const rests=new Map();
+ function still(key,mesh,fit,flowers){
+  const skeleton=mesh.skeleton;
+  skeleton.update();
+  const m=skeleton.boneMatrices;
+  let id=key;
+  for(let j=0;j<m.length;j++)id+=','+Math.round(m[j]*100000);
+  const known=rests.get(id);
+  if(known){known.refs++;return known}
+  const g=new T.BufferGeometry(),base=mesh.geometry,a=base.attributes;
+  const n=a.position.count,points=new Float32Array(n*3),normals=new Int8Array(n*3);
+  const joints=a.skinIndex.array,w=a.skinWeight.array,p=a.position.array,normal=a.normal.array;
+  for(let i=0,j=0;i<n;i++,j+=3){
+   let x=0,y=0,z=0,u=0,v=0,r=0;
+   for(let b=4*i;b<4*i+4;b++){
+    if(!w[b])continue;
+    const a=16*joints[b],k=w[b]/255;
+    x+=k*(m[a]*p[j]+m[a+4]*p[j+1]+m[a+8]*p[j+2]+m[a+12]);
+    y+=k*(m[a+1]*p[j]+m[a+5]*p[j+1]+m[a+9]*p[j+2]+m[a+13]);
+    z+=k*(m[a+2]*p[j]+m[a+6]*p[j+1]+m[a+10]*p[j+2]+m[a+14]);
+    u+=k*(m[a]*normal[j]+m[a+4]*normal[j+1]+m[a+8]*normal[j+2]);
+    v+=k*(m[a+1]*normal[j]+m[a+5]*normal[j+1]+m[a+9]*normal[j+2]);
+    r+=k*(m[a+2]*normal[j]+m[a+6]*normal[j+1]+m[a+10]*normal[j+2]);
+   }
+   const k=127/(Math.hypot(u,v,r)||1);
+   points[j]=x;points[j+1]=y;points[j+2]=z;
+   normals[j]=Math.round(u*k);normals[j+1]=Math.round(v*k);normals[j+2]=Math.round(r*k);
+  }
+  // Fit only this group's new positions. The shared bind positions
+  // and optional LOD1 appliqué anchors are read-only.
+  if(fit)fit(points,p,flowers);
+  g.setIndex(base.index.clone());
+  g.setAttribute('position',new T.BufferAttribute(points,3));
+  g.setAttribute('normal',new T.BufferAttribute(normals,3,true));
+  for(const k of ['color','uv','paint'])g.setAttribute(k,a[k].clone());
+  g.computeBoundingSphere();
+  const record={id,g,refs:1};
+  rests.set(id,record);
+  return record;
+ }
+
+ function actor(key,{lod=0,studio=false,trunk,head,hair,limbs}={}){
+  if(!archive)throw Error('Campus cast is not ready');
+  if(key==='midolan')return Midolan.create(trunk,head,hair,limbs,studio?day:night,lod);
+  const model=archive.models[key];
+  if(!model)throw Error('Unknown campus actor '+key);
+  const {maps}=archive,lighting=studio?day:night;
+  const names=model.jointCount?archive.names.slice(0,model.jointCount):archive.names;
+  const initial=archive.acquire(key,lod);
+  let rig=createCampusPose(T,names,model.anchors,key,model.top,initial);
+  const pivot=model.anchors[3*names.indexOf('Skull')+1];
+  // Distance from the cornea centre to the gap between the upper lash
+  // and brow. Wider eye cuts need a longer arc at the outer corner.
+  const male=get(model.source).male;
+  const lashLimit=key==='guard'||key==='coach'?.0085:key==='chef'||key==='shirt'?.0121:
+   model.source==='jiangxu'?.0102:male?.0112:.0191;
+  const face={drape:{value:0},value:new T.Vector4(model.eye??pivot+(male?.0285:.032),0,0,lashLimit)};
+  const mesh=new T.Group();
+  mesh.name='校园角色 · '+key;mesh.userData.campusCast=key;
+  const surface=paint(maps[model.texture||model.source],face,lighting,false);
+  const identity=new T.Matrix4();
+  function skinned(geometry,material){
+   const o=new T.SkinnedMesh(geometry,material);
+   o.userData.campusCast=key;o.bindMode='detached';
+   o.bind(rig.skeleton,identity);
+   o.boundingSphere=new T.Sphere(new T.Vector3(0,.91,0),1.55);
+   o.name=key;
+   return o;
+  }
+  let current=lod,body=skinned(initial,surface),rim,rest,disposed=false;
+  mesh.add(body);
+  function outline(){
+   if(current===0){
+    if(!rim){
+     rim=skinned(body.geometry,paint(null,face,lighting,true));
+     rim.name=key+' · 描边';rim.renderOrder=1;
+    }
+    rim.geometry=body.geometry;
+    if(!rim.parent)mesh.add(rim);
+   }else if(rim?.parent){
+    mesh.remove(rim);
+    rim.geometry=body.geometry;
+   }
+  }
+  outline();
+  function level(value,refit=false){
+   if(disposed||rest)return;
+   if(current!==value){
+    const previous=current;
+    body.geometry=archive.acquire(key,value);
+    current=value;outline();
+    archive.release(key,previous);
+   }
+   if(refit)rig.refit(body.geometry);
+  }
+  function pose(data){
+   if(disposed||rest)return;
+   face.drape.value=0;
+   face.value.y=current<2?data.blink||0:0;
+   face.value.z=data.speech||0;
+   rig.pose(data);
+  }
+  function player(trunk,head,hair,limbs,s,t,dt,fresh){
+   if(disposed||rest)return;
+   // Positive is bench contact. A pedal bike's steering slope stays
+   // within ±.434. Centre that interval at -1 (private) or -2 (rental).
+   face.drape.value=key==='yuning'&&current<2&&s.action==='bike'&&!s.electric?
+    Math.tan(s.steer||0)-(s.loan?2:1):s.studying?0:s.seat||0;
+   face.value.y=current<2&&s.lastBlink>0?s.lastBlink:0;
+   rig.player(trunk,head,hair,limbs,s,t,dt,fresh);
+  }
+  function dropRig(){
+   rig.dispose();rig=null;
+   archive.release(key,current);
+  }
+  function freeze(group='',fit){
+   if(disposed||rest)return;
+   rest=still(key+':'+current+':'+group,body,fit,current===1?model.flowers:null);
+   mesh.remove(body);
+   if(rim){mesh.remove(rim);rim.material.dispose();rim=null}
+   body=new T.Mesh(rest.g,surface);
+   body.userData.campusCast=key;body.name=key;
+   mesh.add(body);
+   dropRig();
+  }
+  function dispose(){
+   if(disposed)return;
+   disposed=true;
+   mesh.removeFromParent();
+   if(rest){
+    if(!--rest.refs){rest.g.dispose();rests.delete(rest.id)}
+   }else dropRig();
+   surface.dispose();rim?.material.dispose();
+   mesh.clear();body=rim=rest=null;
+  }
+  return {mesh,pose,player,level,freeze,dispose,key,eye:face.value.x};
+ }
+ return {available,list,residents,get,forLook,graduateLook,receive,load,actor,mortarboard,night,get ready(){return !!archive}};
+})();

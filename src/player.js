@@ -550,7 +550,7 @@ function walkingView(){
 }
 function localAvatar(){
  let p=walker,action=walkerAction(),q={id:'self',name:profile.name,title:wearTitle(),x:p.x,y:p.y,z:p.z,
-  color:profile.color,extra:profile.extra,yaw:p.facing,room:myRoomId(),action};
+  character:profile.character,color:profile.color,extra:0,yaw:p.facing,room:myRoomId(),action};
  if(mode?.kind==='sit')Object.assign(q,mode.spot);
  if(mode?.self)q.yaw=atan2(camera.position.x-p.x,camera.position.z-p.z);
  if(p.fly){q.action='idle';q.flying=true}

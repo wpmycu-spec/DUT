@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import argparse
+import base64
 from concurrent.futures import ThreadPoolExecutor
 import contextlib
 import gzip
@@ -98,7 +99,10 @@ def checks(server):
     assert room.decode_pose(json.dumps(GOOD).encode(), "Student01")["extra"] == 0
     for i in range(4):
         assert room.decode_pose(json.dumps(dict(GOOD, extra=i)).encode(), "Student01")["extra"] == i
-    for change in (dict(x=True), dict(color=True), dict(name="🐱" * 9), dict(name="\u202etext"),
+    assert "look" not in room.decode_pose(json.dumps(GOOD).encode(), "Student01")
+    for look in (0, 0x580009, 0x7fffff):
+        assert room.decode_pose(json.dumps(dict(GOOD, look=look)).encode(), "Student01")["look"] == look
+    for change in (dict(look=True), dict(look=-1), dict(look=0x800000), dict(kp=1), dict(x=True), dict(color=True), dict(name="🐱" * 9), dict(name="\u202etext"),
                    dict(name="   "), dict(action="change"), dict(title="<x>"), dict(x=float("nan")),
                    dict(y=10001), dict(z=None), dict(yaw=[]), dict(room="attic"), dict(extra=-1),
                    dict(extra=True), dict(extra=4), dict(other=1)):
@@ -424,9 +428,13 @@ def browser_test(url, python_room=None, *, tls_fixture=False):
         # Check the real skinned models using only their geometry and bones.
         # No second copy of the full campus or WebGL framebuffer is needed.
         a.add_script_tag(path=ROOT / "assets/three.min.js")
-        a.add_script_tag(path=ROOT / "src/student_mesh.js")
-        a.add_script_tag(path=ROOT / "src/avatar.js")
-        assert a.evaluate("""()=>{
+        a.add_script_tag(path=ROOT / "assets/meshopt_decoder.js")
+        for script in ("avatar", "campus_pose", "campus_archive", "campus_cast"):
+            a.add_script_tag(path=ROOT / "src" / (script + ".js"))
+        archive = base64.b64encode((ROOT / "assets/campus.cast").read_bytes()).decode("ascii")
+        assert a.evaluate("""async archive=>{
+          CampusCast.receive("data:application/gzip;base64,"+archive);
+          if(!await CampusCast.load())return false;
           const group=new THREE.Group(),camera=new THREE.PerspectiveCamera();
           const avatars=buildAvatars({add:g=>group.add(g),floor:()=>12,tick:fn=>fn(0,0,{camera,night:0})});
           camera.position.set(player.x,14,player.z+3);
@@ -437,7 +445,7 @@ def browser_test(url, python_room=None, *, tls_fixture=False):
             group.getObjectByName('bike')?.visible&&group.getObjectByName('photo')?.visible;
           avatars.update([],1.01,.016);
           return ok&&avatars.top(friend.id)===undefined;
-        }""")
+        }""", archive)
         print("PASS  two real Chromium tabs, Unicode, outfit, gesture, motion, indoor switch, photo pose")
 
         if python_room:

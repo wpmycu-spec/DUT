@@ -795,6 +795,16 @@ function sceneLoop(t){
 async function startCampus(){
  const start=performance.now();
  const media=receiveCampusMedia();
+ // Load the same cast for the editor, the player's card and the campus.
+ // World construction overlaps decompression. Never start with a stand-in.
+ const loading=media.then(async ok=>{
+  if(!ok)return false;
+  const [cast,guest]=await Promise.all([CampusCast.load(),profile.character==='midolan'?Midolan.load():true]);
+  return cast&&guest;
+ }).then(ok=>{
+  if(ok)refreshCastPortraits();
+  return ok
+ });
  introProgress(.01,'准备校园');
  prepareStationery();applyQuality(tinyDevice&&(rescueBoot||profile.autoQuality));updateAudioMix();paintSoundButtons();initOffline();paintEntry();
  bindCampusEvents();requestAnimationFrame(sceneLoop);
@@ -813,9 +823,17 @@ async function startCampus(){
  });
  if(document.readyState==='loading')introProgress(.96,'正在载入语音和相册');
  if(!await media)return;
+ if(!await loading){
+  window.campusError('校园人物未能载入。请用新版浏览器重新打开完整游戏文件。');
+  return
+ }
  for(const p of pluginList)p.initialize?.();
  metrics.startup=performance.now()-start;metrics.readyAt=performance.now();
  window.gameStarted=true;introProgress(1,entryText());
  if(introState.queue)enterGame(introState.queue);
+ else if(lakeTrial&&!creator&&activeScene==='intro'&&dom('document').hidden&&canResume()){
+  dispatch('startNow');
+  if(firstLakeTrial&&activeScene==='walk')openCreator('trial');
+ }
 }
 startCampus().catch(e=>{console.error(e);window.campusError('校园加载遇到问题。请检查浏览器的硬件加速，并重新载入。'+(e.message||e))});

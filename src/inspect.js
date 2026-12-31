@@ -50,5 +50,15 @@ function inspect(key='main',time=0,s=0,q=1,clock){
  return {calls:renderer.info.render.calls,tri:renderer.info.render.triangles,programs:renderer.info.programs.length,textures:renderer.info.memory.textures,geo:renderer.info.memory.geometries,free:passable(x,z),y:floorAt(x,z)}
 }
 window.check={frame:(t)=>{if(typeof arrivalFilm!=='undefined'){indoor='';quality=1;season=1;setLighting(0);resize();elapsed=t;let info=arrivalFilm.sample(t);actualRender(.016,true);return info}},get arrival(){return typeof arrivalFilm!=='undefined'?arrivalFilm:null},get cast(){return {avatars,ride,cats,wedding}},get tags(){return {signs,treeList,groundPaint}},inspect,interacts,testPts,B,scene,camera,renderer,only:()=>actualRender(.016),info:()=>({rooms,wedding,catSpots}),passable,floorAt,findFree,terrain,world,solids,walkable,features};
+// Keep the same initWorld entry point for the inspector and its capture probes.
+const buildInspectorWorld=initWorld;
+initWorld=async progress=>{
+ const node=dom('media-cast'),url=node?.textContent;
+ if(!url||url.length!==Number(node.dataset.size))throw Error('校园角色文件不完整');
+ CampusCast.receive(url);
+ node.remove();
+ if(!await CampusCast.load())throw Error('校园角色载入失败');
+ return buildInspectorWorld(progress)
+};
 window.onload=()=>initWorld().then(()=>{window.ready=true}).catch(e=>{window.error=e.stack;console.error(e.stack)});
 

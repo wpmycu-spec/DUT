@@ -1,20 +1,5 @@
 // Runs only inside the temporary application built by landscape_browser.py.
 (()=>{
- // At both resolutions a hand is one closed surface, including each
- // finger web. Every edge needs precisely two opposite traversals.
- if(dollHands.length!==10)throw Error('Missing hands');
- for(const hand of dollHands)for(const ids of [hand.index.array,hand.userData.far]){
-  const edges=new Map(),vertices=new Set(),p=hand.attributes.position;
-  for(let i=0;i<ids.length;i+=3)for(let j=0;j<3;j++){
-   const a=ids[i+j],b=ids[i+(j+1)%3];
-   if(a===b||a>=p.count||!Number.isFinite(p.getX(a)+p.getY(a)+p.getZ(a)))throw Error('Invalid knuckle');
-   const id=Math.min(a,b)*p.count+Math.max(a,b);
-   const edge=edges.get(id)||[0,0];
-   edge[0]++;edge[1]+=a<b?1:-1;edges.set(id,edge);vertices.add(a);
-  }
-  if([...edges.values()].some(([count,winding])=>count!==2||winding)||
-     vertices.size-edges.size+ids.length/3!==2)throw Error('Open or folded palm');
- }
  {
   const {ranges,bloom,flowers,detail,buds}=portraitSet;
   const lens=new T.PerspectiveCamera(55,1.7,.12,600);
@@ -26,6 +11,36 @@
    weddingTest(12,.02,{x,z,h,camera:lens,season:1,night:0,indoor:''});
   }
   frame(32,55);
+  const {actors,bouquet,keepsake}=portraitSet;
+  const vec=p=>new T.Vector3(...p);
+  if(actors.length!==5||new Set(actors.map(a=>a.key)).size!==5)throw Error('Wedding cast');
+  function joints(){
+   for(const {actor,pose,root,halfWidth} of actors){
+    if(!actor?.mesh?.isSkinnedMesh||actor.mesh.parent!==root)throw Error('Missing character rig');
+    for(const s of [-1,1]){
+     const {wrist,elbow,palm}=s>0?pose.left:pose.right;
+     if(![...wrist,...elbow,...palm].every(Number.isFinite))throw Error('Invalid wrist');
+     const upper=vec(elbow).distanceTo(vec([s*halfWidth,1.248,0]));
+     const lower=vec(elbow).distanceTo(vec(wrist));
+     if(Math.abs(upper-.216)>.001||Math.abs(lower-.258)>.001)throw Error('Stretched arm');
+    }
+   }
+  }
+  function hand(slot,side){
+   const {root,pose}=actors[slot];
+   root.updateMatrix();
+   return vec(pose[side].wrist).applyMatrix4(root.matrix);
+  }
+  for(const [pose,lift] of [[0,0],[1,.5],[1,1],[2,0]]){
+   wedding.pose(pose,lift);joints();
+   if(hand(0,'right').distanceTo(bouquet.position)>.07)throw Error('Dropped bouquet');
+   if(pose===1){
+    const left=hand(0,'left'),right=hand(1,'right');
+    if(!keepsake.visible||left.x>0||right.x<0||left.lerp(right,.5).distanceTo(keepsake.position)>.065)
+     throw Error('Lost heart');
+   }
+  }
+  wedding.pose(0);
   if(!ranges.length||ranges.some(({g,fine,coarse})=>g.drawRange.start!==fine||
      g.drawRange.count!==coarse||coarse>=fine||fine+coarse!==g.index.count))throw Error('Street detail');
   frame(16,11.4);

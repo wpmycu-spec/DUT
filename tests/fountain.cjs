@@ -2,14 +2,21 @@
 // Exercise both courts’ live animation callbacks without WebGL.
 'use strict';
 const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path');
-const src=['core','grading','maincourt','fountains','libraries','cycling','terraces']
+const src=['core','grading','maincourt','fountains','wedding','libraries','cycling','terraces']
   .map(f=>fs.readFileSync(path.join(__dirname,'../src',f+'.js'),'utf8')).join('\n');
-const {ticks,scene,passable,garden,detail,ponds}=Function('THREE','WORLD',src+`
+const THREE=require('../assets/three.min.js');
+const squad=new Set();
+const actors={ready:true,actor(key,{lod}){
+  const mesh=new THREE.Group();
+  mesh.name=key;squad.add(mesh);
+  return {mesh,level(next){lod=next},pose(p){mesh.userData={p,lod}},dispose(){squad.delete(mesh)}}
+}};
+const {ticks,scene,passable,garden,detail,ponds}=Function('THREE','WORLD','CampusCast',src+`
   fitStreetGrades();indexCampusRoads();buildLibraries(B);
   let quality=2;const visualOptions={conserve:false};
   gardenFountain(B.frame(qingyunPool.x,qingyunPool.z,.1546,4.54));
   return {ticks,scene,passable,garden:qingyunPool,ponds,detail:(q,e)=>{quality=q;visualOptions.conserve=e}};
-`)(require('../assets/three.min.js'),require('../assets/world.json'));
+`)(THREE,require('../assets/world.json'),actors);
 const find=name=>scene.getObjectByName('音乐喷泉 · '+name);
 const flag=find('五星红旗'),guard=find('国旗护卫队'),water=find('水柱');
 assert.equal(ponds.filter(p=>p.circulating).length,2,'音乐喷泉内外池均须保持流动');
@@ -27,9 +34,25 @@ function frame(t,hour=0,options={}){
     assert.deepEqual(flag.geometry.attributes.normal.array,reference.attributes.normal.array);
     reference.dispose();
   }
-  if(guard.visible)for(const mesh of guard.children){
-    assert(mesh.count>0&&mesh.count<=mesh.instanceMatrix.count);
-    assert(mesh.instanceMatrix.array.every(Number.isFinite));
+  assert.equal(squad.size,guard.visible?5:0);
+  if(guard.visible){
+    assert.deepEqual([...squad].map(o=>o.name),['guardF','guard','guard','guard','guardF']);
+    for(const mesh of squad){
+      assert.equal(mesh.parent,guard);
+      const {p,lod}=mesh.userData;
+      assert(lod>=0&&lod<=3);
+      for(const s of [-1,1]){
+        const {wrist,elbow,knee,ankle,palm,foot}=s>0?p.left:p.right;
+        assert([...wrist,...elbow,...knee,...ankle,...palm,...foot].every(Number.isFinite));
+        const length=(a,b)=>new THREE.Vector3(...a).distanceTo(new THREE.Vector3(...b));
+        const shoulder=[s*(mesh.name==='guardF'?.154:.16324),p.hip[1]+.405,0];
+        assert(Math.abs(length(shoulder,elbow)-.216)<.001);
+        assert(Math.abs(length(elbow,wrist)-.258)<.001);
+        assert(Math.abs(length([s*.087,p.hip[1],0],knee)-.374)<.001);
+        assert(Math.abs(length(knee,ankle)-.378)<.001);
+      }
+    }
+    assert(guard.children[0].instanceMatrix.array.every(Number.isFinite));
   }
   if(water.visible)for(const a of [arc,lamp,nozzle])assert(a.array.every(Number.isFinite));
   return flag.visible?flag.position.y:0;
@@ -44,6 +67,8 @@ const march=guard.children[0].instanceMatrix.array.slice();
 const low=frame(15,6+15/60),mid=frame(26,6+26/60),high=frame(39,6+39/60);
 assert(guard.visible&&low>3&&low<mid&&mid<high&&high>15);
 assert.notDeepEqual(guard.children[0].instanceMatrix.array,march);
+assert([...squad][2].userData.p.left.grip>.7,'中间队员拉绳');
+assert([...squad][0].userData.p.right.wrist[1]>1.35,'两侧队员敬礼');
 const halfway=y=>assert(Math.abs(y-mid)<1e-6);
 assert.equal(frame(48,6.8),high);
 assert(guard.visible);

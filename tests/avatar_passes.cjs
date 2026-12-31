@@ -4,8 +4,10 @@
 const assert=require('node:assert/strict');
 const {readFileSync}=require('node:fs'),{join}=require('node:path');
 const T=require('../assets/three.min.js');
-const source=['student_mesh','avatar'].map(k=>readFileSync(join(__dirname,'../src',k+'.js'),'utf8')).join('\n');
-const build=Function('THREE','quality','activeScene',source+'\nreturn buildAvatars')(T,2,'walk');
+const source=readFileSync(join(__dirname,'../src/avatar.js'),'utf8');
+async function checkPasses(){
+const cast=await require('./character_fixture.cjs').loadCharacters();
+const build=Function('CampusCast','THREE','quality','activeScene',source+'\nreturn buildAvatars')(cast,T,2,'walk');
 const scene=new T.Scene(),camera=new T.PerspectiveCamera(61,16/9,.04,900),ticks=[];
 scene.matrixAutoUpdate=false;
 const crowd=build({add:m=>scene.add(m),tick:f=>ticks.push(f),floor:()=>0});
@@ -34,19 +36,36 @@ function highestJoint(g){
  }
  return highest.get(g);
 }
-function draw(list,changed){
+const figure=obj=>obj.children.find(o=>o.userData.campusCast).children[0];
+function draw(list,changed,worldOnly=false){
  scene.updateMatrixWorld();
  for(const p of list){
-  const actor=crowd.actor(p.id),body=actor.getObjectByName('body'),rig=body.skeleton;
+  const actor=crowd.actor(p.id),body=figure(actor);
   assert(body.visible&&actor.visible);
+  assert.equal(body.name,cast.forLook(p.look).key);
+  const checked=new Set();
+  actor.traverseVisible(mesh=>{
+  if(!mesh.isSkinnedMesh)return;
+  const rig=mesh.skeleton;
+  assert(mesh.bindMatrix.equals(identity));
+  assert(highestJoint(mesh.geometry)<rig.bones.length,'missing joint for '+mesh.name+' during '+p.action);
+  if(checked.has(rig)){
+    rig.update();
+    assert.equal(rig.boneTexture.version,textures.get(rig));
+    return;
+  }
+  checked.add(rig);
+  // A world translation changes props bound in world space. The new
+  // actor-space skin must keep its original pose and reuse its upload.
+  const dirty=changed&&(!worldOnly||mesh.bindMode!=='detached');
   if(!rig.boneTexture)rig.computeBoneTexture();
   const {width,height}=rig.boneTexture.image;
   assert.equal(width,3);assert.equal(height,rig.bones.length);
   assert.equal(rig.boneMatrices.length,16*height);
   const version=rig.boneTexture.version;
   rig.update();
-  assert.equal(rig.boneTexture.version,version+Number(changed));
-  if(changed)textures.set(rig,rig.boneTexture.version);
+  assert.equal(rig.boneTexture.version,version+Number(dirty));
+  if(dirty)textures.set(rig,rig.boneTexture.version);
   else assert.equal(textures.get(rig),rig.boneTexture.version);
   reference.bones=rig.bones;reference.boneInverses=rig.boneInverses;
   reference.boneMatrices=new Float32Array(rig.boneMatrices.length);
@@ -65,12 +84,8 @@ function draw(list,changed){
   }
   for(let j=0;j<reference.boneMatrices.length;j++)
     assert(rig.boneMatrices[j]===reference.boneMatrices[j],'world transform mismatch');
-  actor.traverseVisible(o=>{
-   if(!o.isSkinnedMesh)return;
-   assert.equal(o.skeleton,rig);assert(o.bindMatrix.equals(identity));
-   assert(highestJoint(o.geometry)<height,'missing joint for '+o.name+' during '+p.action);
-   o.skeleton.update();assert.equal(rig.boneTexture.version,textures.get(rig));
   });
+  assert(checked.has(body.skeleton));
   samples++;
  }
 }
@@ -86,23 +101,22 @@ function frame(list,eye){
  draw(list,true);draw(list,false);draw(list,false);
 }
 frame(people,65);frame(people,0);
-const p=people[0],obj=crowd.actor(p.id),rig=obj.getObjectByName('body').skeleton;
+const p=people[0],obj=crowd.actor(p.id),rig=figure(obj).skeleton;
 const before=rig.boneMatrices.slice();
 scene.position.x=1;scene.updateMatrix();
-draw(people,true);assert.notDeepEqual(rig.boneMatrices,before);draw(people,false);
-scene.updateMatrixWorld(true);draw(people,true);
+draw(people,true,true);assert.deepEqual(rig.boneMatrices,before);draw(people,false);
+scene.updateMatrixWorld(true);draw(people,true,true);
 frame([],0);assert.equal(crowd.root.children.length,1);
 frame(people.slice(0,4),0);
 for(let i=0;i<5;i++){p.look=(i*1495341)&0x7fffff;frame(people,i-2)}
-for(const width of [1,3,4])assert(strides.has(width),'missing skin stride '+width);
+for(const width of [1,4])assert(strides.has(width),'missing skin stride '+width);
 console.log('PASS mirror and display share one bone upload per pose, including forced transforms, LOD, outfits and pool reuse',samples);
 
-// Walk away long enough to retire the hand and knee joints. A brief
-// reversal must reuse the old storage. Re-enter on a bicycle, then wave.
-const row=[p],body=crowd.actor(p.id).getObjectByName('body'),skeleton=body.skeleton;
-const shadow=crowd.root.getObjectByName('同学脚下的影子').instanceMatrix;
+// All LODs of a wearer share one bone texture. A character swap
+// must release that texture, even if the new skeleton has the same size.
+const row=[p],shadow=crowd.root.getObjectByName('同学脚下的影子').instanceMatrix;
+p.look=cast.get('qinghe').look;
 function pose(action,z,steps){
- p.look=(7<<13)|(1<<16)|2;
  p.action=action;camera.position.set(0,1.6,z);
  for(let i=0;i<steps;i++){
   const t=++serial/30;
@@ -110,32 +124,38 @@ function pose(action,z,steps){
   crowd.update(row,t,1/30);
  }
  draw(row,true);draw(row,false);
- assert.equal(body.skeleton,skeleton);
- return skeleton.boneTexture;
+ return figure(crowd.actor(p.id));
 }
-const close=pose('run',0,6);
+const body=pose('run',0,6),close=body.skeleton.boneTexture;
 let disposed=0;
 close.addEventListener('dispose',()=>disposed++);
-assert.equal(pose('walk',65,8),close);
-assert.equal(pose('idle',0,2),close);
-const away=pose('idle',65,100);
-assert.equal(disposed,1);assert(away.image.height<close.image.height);
+const counts=[body.geometry.index.count];
+for(const d of [13,31,65]){
+ assert.equal(pose('walk',d,8),body);
+ counts.push(body.geometry.index.count);
+ assert.equal(body.skeleton.boneTexture,close);
+ assert(counts.at(-1)<counts.at(-2),'did not switch mesh at '+d);
+}
+assert.equal(pose('idle',0,2).geometry.index.count,counts[0]);
+assert.equal(pose('idle',65,100).skeleton.boneTexture,close);
 const version=shadow.version;
-assert.equal(pose('idle',65,2),away);
+assert.equal(pose('idle',65,2),body);
 assert.equal(shadow.version,version,'stationary contact shadow uploaded again');
 p.x+=1;pose('idle',65,1);
 assert(shadow.version>version);
-const riding=pose('bike',0,3);
-assert(riding.image.height>away.image.height);
-assert.equal(pose('wave',0,15),riding);
-console.log('PASS compact bone texture grows and retires safely, stationary shadows stay resident');
-
+assert.equal(pose('bike',0,3).skeleton.boneTexture,close);
+assert.equal(pose('wave',0,15).skeleton.boneTexture,close);
+assert.equal(disposed,0);
+p.look=cast.get('wenyu').look;
+assert.notEqual(pose('walk',0,1).skeleton.boneTexture,close);
+assert.equal(disposed,1);
+console.log('PASS all four LODs share pose storage, retired textures freed and stationary shadows cached');
 // A planted shoe or parked bike may reuse the complete static terrain
 // solution. Check deck and garment changes, motion and reduced motion.
 {
  let calls=0,still=false;
  const ground=(x,z,y)=>{calls++;return (y>2?4:0)+.031*z+.016*x};
- const make=Function('THREE','floorAt','reduceMotion',source+'\nreturn buildAvatars')(T,ground,()=>still);
+ const make=Function('CampusCast','THREE','floorAt','reduceMotion',source+'\nreturn buildAvatars')(cast,T,ground,()=>still);
  const crew=make({floor:ground,add(){},tick(){}});
  const local={id:'self',x:0,y:0,z:0,yaw:0,look:0,color:0,room:'',action:'idle'};
  let t=0;
@@ -149,34 +169,29 @@ console.log('PASS compact bone texture grows and retires safely, stationary shad
  assert.equal(advance(30),0,'probed the same footprint twice');
  local.y=4;
  assert(advance()>100,'reused footprint on another deck');
- const who=crew.actor('self'),leaf=who.getObjectByName('银杏挂坠'),body=who.getObjectByName('body');
- function checkPin(){
-  const {skinIndex,position}=body.geometry.attributes,rig=body.skeleton.bones;
-  const v=new T.Vector3();
-  let leafCount=0,pinned=false;
-  for(let i=0;i<position.count;i++){
-   const bone=rig[skinIndex.getX(i)];
-   if(bone===leaf)leafCount++;
-   if(bone===leaf.parent&&v.fromBufferAttribute(position,i).distanceTo(leaf.position)<1e-6)pinned=true;
-  }
-  assert(leafCount>30&&pinned,'charm not attached to the graded bag');
-  assert.equal(who.children.filter(o=>o.isSkinnedMesh&&o.visible).length,1);
- }
- checkPin();
- const pin=leaf.position.clone();
- local.look=(2<<13)|(3<<16);
- advance();checkPin();
- assert(leaf.position.z<pin.z-.07,'trail pack retained the lighter bag pivot');
+ const who=crew.actor('self'),model=figure(who);
+ assert.equal(model.name,'qinghe');
+ local.look=cast.get('zhixia').look;
+ advance();
+ assert(!model.parent?.parent,'old wearer retained in the scene');
+ const wearer=figure(who);
+ assert.equal(wearer.name,'zhixia');
+ assert.equal(who.children.filter(o=>o.userData.campusCast).length,1);
+ const tail=wearer.skeleton.bones.find(b=>b.name==='Tips');
+ assert(tail);
  const turns=[];
  local.action='run';
  for(let i=0;i<48;i++){
   local.x+=.15;advance();
-  assert(Math.abs(leaf.rotation.z)<=.46);
-  turns.push(leaf.rotation.z);
+  turns.push(tail.matrixWorld.elements[14]);
  }
- assert(Math.max(...turns)-Math.min(...turns)>.12,'pendant stayed rigid');
+ assert(Math.max(...turns)-Math.min(...turns)>.001,'hair tip stayed rigid');
  still=true;local.action='idle';advance(20);
- assert.equal(leaf.rotation.z,0);
+ const freeze=tail.matrixWorld.clone();
+ advance(20);
+ // Allow 0.1 mm of damping left over from the run at this point.
+ assert(tail.matrixWorld.elements.every((x,i)=>Math.abs(x-freeze.elements[i])<.0001),
+   'idle hair moving with reduced motion');
  local.action='bike';
  assert(advance()>=44);
  assert.equal(advance(30),0,'probed the same tyre patches twice');
@@ -194,7 +209,7 @@ console.log('PASS compact bone texture grows and retires safely, stationary shad
  assert(advance()>=44,'reused tyre contacts on another deck');
  local.x+=1e-7;
  assert(advance()>=44,'ignored a change in tyre position');
- console.log('PASS backpack pivot and pendulum, stationary feet and wheel support');
+ console.log('PASS hair physics and reduced motion, stationary feet and wheel support');
 
  // Crossing two metres in one display frame is normal on a fast bike.
  // Compare the wheel and pedal phase on the same straight at each rate.
@@ -218,3 +233,5 @@ console.log('PASS compact bone texture grows and retires safely, stationary shad
  }
  console.log('PASS downhill, forward and reversing wheel travel at 7–144 Hz');
 }
+}
+checkPasses().catch(e=>{console.error(e);process.exitCode=1});

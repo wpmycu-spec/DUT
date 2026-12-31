@@ -97,11 +97,16 @@ function createCampusNetwork(onChange=()=>{},onChat=()=>{},onEvent=()=>{}){
     fields.studying=!!p.studying&&p.action==='sit'&&['read','lingread','future'].includes(p.room);
     return fields;
   }
+  // Older lightweight hosts reject any extra pose fields. Negotiate the
+  // 23-bit outfit alone, keeping the rest of the profile in the world.
+  function outfit(p){
+    return Number.isInteger(p.look)&&p.look>=0&&p.look<=0x7fffff?{look:p.look}:{};
+  }
   function encode(p){
     if(!p||(p.room!==undefined&&!rooms.has(p.room))||!inBounds(p))return '';
     const round3=v=>Math.round(v*1000)/1000;
     return {
-      ...(link?.world?profile(p):{}),
+      ...(link?.world?profile(p):link?.looks?outfit(p):{}),
       name:clean(p.name,16)||'大工同学',title:clean(p.title,24),
       color:Math.max(0,Math.min(31,p.color|0)),extra:Math.max(0,Math.min(3,p.extra|0)),
       room:rooms.has(p.room)?p.room:'',
@@ -164,6 +169,7 @@ function createCampusNetwork(onChange=()=>{},onChat=()=>{},onEvent=()=>{}){
   function snapshot(s,data){
     if(s.world&&data?.m!==undefined)data=unpackMotion(data.m);
     if(!Array.isArray(data?.players)||data.players.length>(s.world?200:16))throw new Error('roster');
+    if(!s.world)s.looks=data.looks===1;
     const now=performance.now();
     let players=data.players;
     if(s.world){
@@ -450,7 +456,7 @@ function createCampusNetwork(onChange=()=>{},onChat=()=>{},onEvent=()=>{}){
   }
   function receiveChat(s,c){
     if(!identity(c)||chatError(c.text)||c.text!==c.text.trim())return;
-    onChat({id:c.id,name:c.name,title:c.title,color:c.color,extra:c.extra??0,...(s.world?{look:c.look??0}:{}),text:c.text,own:c.id===(s.uid||s.id)});
+    onChat({id:c.id,name:c.name,title:c.title,color:c.color,extra:c.extra??0,...(s.world?{look:c.look??0}:outfit(c)),text:c.text,own:c.id===(s.uid||s.id)});
   }
   function say(value){
     const s=link;

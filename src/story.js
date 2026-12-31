@@ -81,6 +81,9 @@ function receiveCampusMedia(){
      if(img.hasAttribute('src'))img.src=view.image;
     }
     RIDE_VIEWS.src=read('rear','image/webp');
+    CampusCast.receive(read('cast','application/gzip'));
+    Midolan.receive(read('midolan','application/gzip'));
+    CampusCast.get('midolan').portrait=read('midolan-card','image/webp');
     for(const shot of SCENIC_VIEWS){
      if(!shot.cover)shot.image=read('scenic-'+shot.id,'image/webp')
     }
@@ -437,7 +440,8 @@ function arrive(resume=false,lake=false){
   const t=resume&&profile.last||arrivalFilm.landing;
   placeWalker(t.x,t.z,t.yaw,t.pitch,t.floor);
   walker.third=!!(resume&&profile.third);
-  if(resume)scenicWalk.resume(t)
+  if(resume)scenicWalk.resume(t);
+  if(resume&&walker.third&&firstLakeTrial&&t.x===-329.56&&t.z===-313.63)walker.facing=-walker.yaw-.2;
  }
  displayOff=profile.immersive;dom('backUI').hidden=!displayOff;queueDraw();
  profile.arrived=true;saveProgress();updateHUD(true);

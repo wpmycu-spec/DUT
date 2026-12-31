@@ -1,16 +1,20 @@
 #atelier{position:absolute;inset:0;background:radial-gradient(ellipse at 30% 0,#174553ec,#081d2bf4);z-index:13;display:grid;place-items:center;padding:var(--t) var(--r) var(--b) var(--l);animation:fadeIn .22s ease-out both}
 /* A film-length hint from the letter must not cover the new portrait. */
 #prologue:not([hidden])~#atelier:not([hidden])~#messages .notice[data-field]{display:none}
-.workshop{width:min(924px,100%);height:min(705px,calc(100dvh - var(--t) - var(--b)));display:grid;grid-template-columns:45% 55%;background:var(--paper);border-radius:24px;overflow:hidden;position:relative;box-shadow:var(--cast);animation:rise .25s both}
-.turntable{isolation:isolate;position:relative;background:linear-gradient(150deg,#a2d7d9,#fff7df 54%,#94b5ab);display:grid;grid-template-rows:60px minmax(0,1fr) 78px;align-items:center;text-align:center;min-height:0;overflow:hidden}
+#atelier:not([hidden])~#messages .notice[data-walk]{display:none}
+.workshop{width:min(1060px,100%);height:min(796px,calc(100dvh - var(--t) - var(--b)));display:grid;grid-template-columns:45% 55%;background:var(--paper);border-radius:24px;overflow:hidden;position:relative;box-shadow:var(--cast);animation:rise .25s both}
+.turntable{isolation:isolate;position:relative;background:linear-gradient(150deg,#a2d7d9,#fff7df 54%,#94b5ab);display:grid;grid-template-rows:58px minmax(0,1fr) 66px;align-items:center;text-align:center;min-height:0;overflow:hidden}
 .turntable>img{position:absolute;z-index:-2;inset:0;width:100%;height:100%;object-fit:cover;
  mask-image:linear-gradient(transparent,#000 34%,#000 70%,transparent 98%);filter:blur(2px) saturate(.77);opacity:.73}
 .turntable:before{content:"";position:absolute;inset:0;z-index:-1;background:radial-gradient(ellipse at 43% 36%,#fff9d5a3,#fffef208 66%),linear-gradient(transparent 70%,#1044578c)}
 .turntable:after{content:"";z-index:-1;position:absolute;left:12%;right:12%;bottom:8%;height:18%;background:radial-gradient(ellipse closest-side,#0d345150,transparent)}
 .proof{padding:12px 0 0 24px;display:flex;gap:8px;align-items:center;color:var(--blue);font:700 19px var(--song);letter-spacing:.11em}
 .proof svg{width:36px}
-.proof small{font:11px Georgia;letter-spacing:.21em;align-self:flex-end;margin-bottom:4px}
+.proof small{font:500 13px var(--sans);letter-spacing:.08em;border-left:1px solid #163c4f52;padding-left:10px;margin-left:3px}
 #turntable{height:100%;min-height:0;position:relative;grid-area:2/1/-1/2}
+#turntable[aria-busy=true] canvas{visibility:hidden}
+#castStatus{position:absolute;justify-self:center;top:50%;transform:translateY(-50%);font-size:14px;color:var(--ink);background:var(--paper);padding:8px 14px;border-radius:24px;pointer-events:none}
+#castStatus:empty{display:none}
 #previewBody{position:absolute;inset:0;width:100%;height:100%;touch-action:none;cursor:grab}
 .orbitKeys{display:flex;justify-content:center;align-items:center;gap:10px;grid-area:3/1/4/2;z-index:1;align-self:stretch;pointer-events:none}
 .orbitKeys button{background:#fffdf1ed;box-shadow:0 3px 12px #1244582e;border-radius:50px;font-size:13px;min-width:39px;min-height:39px;pointer-events:auto}
@@ -21,9 +25,8 @@
 .kicker{color:#826035;letter-spacing:.17em;font-size:12px;font-weight:600}
 .wardrobe h2{font:700 clamp(24px,2.2vw,31px) var(--song);letter-spacing:.09em;margin:4px 0 14px}
 .wardrobe h2::before{content:"";display:inline-block;width:4px;height:.86em;border-radius:3px;margin-right:.45em;background:#ba8d4c;vertical-align:-.03em}
-.lookLabel,.idLine label,.lookActions,.heightTitle{display:block;font-size:14px;font-weight:600}
-.lookLabel small{font-size:12px;line-height:1;color:#60767c;font-weight:400;padding-left:7px}
-.idLine,.looks,.dyes,.lookActions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.idLine label,.lookActions,.heightTitle{display:block;font-size:14px;font-weight:600}
+.idLine,.lookActions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
 .idLine input,.idLine select{display:block;width:100%;font-size:16px;font-weight:500;border:1px solid #d1d7cc;outline-color:var(--teal);border-radius:9px;background:#fffef8;height:var(--row);padding:0 11px;color:var(--ink);margin-top:4px;min-width:0}
 .idLine input::placeholder{color:#61747d;font-size:14px}
 .idLine :is(input,select):focus{outline:2px solid var(--teal);outline-offset:0;border-color:#fffef8;background:white}
@@ -42,15 +45,44 @@
 .lookTabs .chosen::after{content:"";position:absolute;height:3px;bottom:-1px;left:15%;right:15%;background:var(--teal);border-radius:3px}
 #lookPages{min-height:0;min-width:0;overflow:auto;scrollbar-width:thin;overscroll-behavior:contain;margin:0 -8px;padding:0 8px 3px;scroll-padding:7px;touch-action:pan-y;container:choices / size}
 #lookPages button:focus-visible{outline:2px solid #bf7024;outline-offset:-2px}
-.styleGroup,.heightTitle{margin-top:var(--space)}
-.looks,.dyes{grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;margin-top:5px}
 .chip{color:#465b5f;padding:6px 2px;border:1px solid #dfdfd4;border-radius:9px;font-size:14px;background:#fffdf7;min-height:calc(var(--row,41px) - 2px)}
 .chip:hover{border-color:#6b928f}
 .chip.chosen{color:#fffdf7;font-weight:700;background:var(--teal);border-color:var(--blue);box-shadow:inset 0 1px #ffffff25}
-.dyes{grid-template-columns:repeat(8,minmax(0,1fr));gap:5px}
-.dye{margin:auto;aspect-ratio:1;width:min(100%,36px);background:var(--color);box-shadow:inset 0 0 0 1px #1025350e,inset 0 -5px 6px #10253513;border-radius:50%;border:3px solid var(--paper)}
-.dye.chosen{box-shadow:inset 0 0 0 1px #1025351c,inset 0 -6px 8px #10253514,0 0 0 2px var(--teal)}
-.dye.chosen:after{content:"";width:44%;height:25%;margin-top:-7%;border:solid white;border-width:0 0 2px 2px;transform:rotate(-45deg);filter:drop-shadow(0 1px 1px #0019259e)}
+/* Each portrait is a single image of the in-world model. Keep the entire
+   roster visible even with the alumni option or a short landscape screen. */
+#lookPage0,#lookPage1,#lookPage2{--gap:clamp(3px,2.45cqh,12px);height:100%;padding-top:var(--gap)}
+#castList,#studioMoves{display:grid;height:100%;gap:var(--gap);grid-template-columns:repeat(5,minmax(0,1fr));grid-template-rows:repeat(2,minmax(0,1fr))}
+#castList .castChoice{display:grid;position:relative;overflow:hidden;min-width:0;min-height:0;gap:0;
+ grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1fr) auto;
+ border-radius:clamp(7px,4.2cqh,15px);border:1px solid #23475020;
+ background:linear-gradient(155deg,#fffdf8 -15%,var(--wash) 73%);color:var(--ink)}
+.castChoice img{width:100%;height:100%;object-fit:contain;object-position:center bottom;pointer-events:none}
+/* Tall cards can crop the outside of the shoulders. Keep the full head
+   and all hair ornaments in view as the height of the roster changes. */
+@container choices (aspect-ratio < 6/5) and (height >= 310px){
+ .castChoice img{width:139%;max-width:none;justify-self:center;min-height:0}
+}
+.castChoice img:not([src]){visibility:hidden}
+.castChoice span{display:grid;gap:2px;width:100%;justify-items:center;padding:clamp(3px,1.2cqh,7px) 0;
+ white-space:nowrap;background:#fffdf7df;border-top:1px solid #23475016}
+.castChoice.chosen span{background:#f4fff9f5;color:#17665e}
+.castChoice b{font:700 clamp(14px,3.35cqw,18px) var(--song);letter-spacing:.08em}
+.castChoice small{font-size:12px;color:#456268}
+.castChoice .ico{display:none;position:absolute;right:0;top:0;background:var(--teal);color:#fff;padding:2px 1px 3px 4px;width:21px;height:20px;stroke-width:3;border-bottom-left-radius:11px}
+#castList .castChoice:hover{border-color:#6b928f}
+#castList .castChoice.chosen{border-color:var(--teal);box-shadow:inset 0 0 0 1.6px var(--teal)}
+.castChoice.chosen .ico{display:block}
+#lookPage1{display:grid;align-content:center;gap:clamp(6px,7cqh,34px)}
+.castSwitch{display:flex;align-items:center;justify-content:space-between;gap:6px;font:700 clamp(15px,4cqw,20px) var(--song);color:var(--blue)}
+.castSwitch button{border-radius:50%;background:#e2edea;width:var(--row);height:var(--row)}
+.castSwitch button:hover,.stepHeight:hover{background:#d2e7e4}
+.castAngle{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:var(--gap)}
+.castAngle button{min-height:var(--row)}
+#studioMoves{grid-template-columns:repeat(4,minmax(0,1fr));grid-template-rows:repeat(3,minmax(0,1fr))}
+#studioMoves.guest{grid-template-columns:repeat(5,minmax(0,1fr))}
+#studioMoves.guest [data-val=step]{grid-column:span 2}
+#studioMoves .chip{flex-direction:column;gap:clamp(2px,2.2cqh,10px);padding:0;min-height:0}
+#studioMoves .ico{height:clamp(15px,7.3cqh,28px);width:auto}
 .heightTitle{display:flex;justify-content:space-between}
 .heightTitle output{color:var(--teal);font-variant-numeric:tabular-nums}
 .heightScale{display:flex;align-items:center;gap:9px;min-height:var(--row)}
@@ -91,7 +123,6 @@
  .lookTabs{margin-top:5px}
  .lookTabs button{min-height:36px;font-size:14px}
  .lookPage .chip{padding:6px 2px;font-size:13px}
- .dye{width:min(100%,33px)}
  #roleTip{margin-top:7px;font-size:11px}
  .lookFooter{padding-top:8px}
 }
@@ -100,8 +131,7 @@
  .wardrobe .lookHeader{height:0;overflow:hidden}
  .workshop{grid-template-rows:32% minmax(0,1fr)}
  .lookTabs{margin-top:3px}
- .looks,.dyes{margin-top:3px;gap:5px}
- .lookLabel,.idLine label,.heightTitle{font-size:13px}
+ .idLine label,.heightTitle{font-size:13px}
  .lookActions button{min-height:38px;letter-spacing:0;gap:4px;font-size:13px}
  .lookFooter{padding-top:6px}
  #roleTip{margin-top:6px}
@@ -111,7 +141,7 @@
  .workshop{grid-template-columns:36% 64%}
  .wardrobe{padding:11px 23px 10px;--row:35px;--space:7px}
  .turntable{grid-template-rows:41px minmax(0,1fr) 55px}
- .wardrobe .lookHeader,.proof small{display:none}
+ .wardrobe .lookHeader{display:none}
  .wardrobe{grid-template-rows:auto auto minmax(0,1fr) auto}
  .proof{padding:8px 0 0 10px;font-size:16px}
  .proof svg{width:29px}
@@ -122,13 +152,12 @@
  .lookFooter{padding-top:7px}
  .lookActions button{min-height:36px;padding:6px 4px}
  #roleTip{font-size:11px;margin-top:5px}
- .lookLabel,.idLine label,.heightTitle{font-size:13px}
+ .idLine label,.heightTitle{font-size:13px}
  .lookPage .chip{font-size:13px}
 }
 @media(max-height:390px){
  .wardrobe{padding-top:8px;--row:34px;--space:6px}
  .lookFooter{padding-top:5px}
- .looks,.dyes{margin-top:3px}
  .idLine input,.idLine select{margin-top:2px}
  .workshop .cross{top:8px;right:8px}
 }
@@ -136,64 +165,62 @@
  #returnVoice{font-size:12px;min-height:28px;padding-inline:1px;gap:4px;letter-spacing:0}
  .idLine:has(#returnVoice){row-gap:2px}
 }
-/* Compact previews retain the save and return controls while changing tabs. */
-@media(max-height:899px) and (max-width:710px) and (orientation:portrait){
- .styleGroup,.heightTitle{line-height:1.26}
- .wardrobe{--space:8px}
- .lookTabs{margin-top:3px}
- .lookPage .looks,.lookPage .dyes{margin-top:4px}
+/* The available panel height includes the story shortcut and safe area. */
+@container choices (width < 435px){
+ .castChoice small{font-size:11px}
+
 }
-/* Use the available option pane, including safe areas and the story
-   shortcut, to decide when to put labels alongside the controls. */
-@container choices (height > 324px){
- .lookPage{--space:clamp(5px,12cqh - 34px,18px);--row:clamp(32px,10cqh,42px)}
- .styleGroup .lookLabel,.styleGroup .heightTitle{line-height:1.4}
- .styleGroup .dye{width:min(100%,var(--row) - 2px)}
+@container choices (height < 240px){
+ .castChoice span{padding:3px 0;gap:1px}
+ .castChoice small{display:none}
+ .castChoice b{font-size:15px}
+ .castChoice .ico{width:16px;height:15px;border-bottom-left-radius:8px;padding:1px 0 2px 2px}
+ #lookPage1{gap:var(--gap);--row:clamp(27px,25cqh,42px)}
+ .heightField{display:grid;grid-template-columns:58px minmax(0,1fr);align-items:center}
+ .heightTitle{display:grid;line-height:1.2}
+ .heightTitle output{font-size:11px}
+ .heightScale input,.stepHeight{height:var(--row);min-height:var(--row)}
+ .stepHeight{min-width:var(--row)}
+ #studioMoves .chip{flex-direction:row;gap:5px}
 }
-@container choices (max-height:324px){
- .lookPage .styleGroup{display:grid;grid-template-columns:35px minmax(0,1fr);align-items:center;gap:4px}
- .lookPage .looks,.lookPage .dyes{margin-top:0}
- .styleGroup .lookLabel{font-size:13px;line-height:1.17}
- .styleGroup .lookLabel small{display:none}
- .styleGroup .heightTitle{font-size:13px;display:grid;text-align:left;margin-top:0;line-height:1.2}
- .heightTitle output{font-size:10px;white-space:nowrap;margin-top:2px}
- .lookPage{--space:clamp(6px,25cqh - 48px,13px)}
+@container choices (width < 330px) or (height < 165px){
+ .castChoice small{display:none}
+ .castChoice b{font-size:14px}
+ .castChoice span{padding:1px 0}
+ #studioMoves .chip{font-size:13px}
 }
-@container choices (max-height:259px){
+@container choices (height < 128px){
+ .castChoice img{object-position:center 20%;object-fit:cover}
+ .castChoice span{font-size:12px;position:absolute;bottom:0;line-height:1.05}
+ .castChoice span b{font-size:12px}
+}
+@container choices (height < 145px){
+ .castAngle .chip{padding-block:0;font-size:13px}
+ .castSwitch{font-size:14px}
+ #lookPage1{--row:clamp(22px,28cqh,37px)}
+ #studioMoves .chip,#castList .castChoice{border-radius:6px}
+ .castChoice .ico{width:12px;height:12px;border-bottom-left-radius:6px}
+}
+@container choices (width < 266px){
+ #studioMoves .ico{display:none}
+ .castChoice b{font-size:13px}
+}
+@container choices (height < 270px){
  .enrolment .wide{grid-column:auto}
 }
-@container choices (max-height:209px){
- .lookPage{--row:33px;--space:4px}
- .lookPage .looks{row-gap:4px}
- .styleGroup .dye{width:min(100%,30px)}
+@container choices (height < 178px){
+ .enrolment{--space:clamp(3px,3cqh,6px);--row:clamp(28px,30cqh,35px)}
+ .enrolment label{font-size:12px;line-height:1.15}
+ .optionalProfile{display:none}
 }
-/* Include accessories on the first tab and all three coat rows on the
-   third. The available height also accounts for the alumni voice button. */
-@container choices (min-width:278px) and (max-height:324px){
- #lookPage0,#lookPage1,#lookPage2{
-  --space:clamp(2px,5cqh - 4.5px,10px);
-  --row:clamp(25px,20cqh - var(--space) - .5px,42px)
- }
- #lookPage2{--row:clamp(25px,16.666cqh - var(--space) - .5px,42px)}
- .lookPage .styleGroup{grid-template-columns:54px minmax(0,1fr);gap:6px;min-height:var(--row)}
- .lookPage .styleGroup .looks{row-gap:var(--space)}
- .lookPage .chip{min-height:var(--row);font-size:13px;padding:2px;border-radius:7px}
- .lookPage .dyes{gap:3px}
- .styleGroup .dye{width:min(100%,var(--row));border-width:2px}
- .styleGroup .dye.chosen{box-shadow:inset 0 0 0 1px #1025351c,inset 0 -5px 6px #10253514,0 0 0 1.5px var(--teal)}
- .heightScale .stepHeight{min-width:var(--row);min-height:var(--row);font-size:18px}
- .heightScale input{height:var(--row)}
- .styleGroup .heightTitle{line-height:1}
- .styleGroup .heightTitle output{line-height:1.1;margin-top:1px}
-}
-@container choices (min-width:348px) and (max-height:324px){
- .lookPage .styleGroup{grid-template-columns:62px minmax(0,1fr)}
- .styleGroup .lookLabel small,.styleGroup .heightTitle output{display:block;font-size:11px;padding:0;line-height:1.1;margin-top:1px}
- #lookPage2 .lookLabel small{display:none}
-}
-@container choices (min-width:395px) and (max-height:324px){
- .styleGroup .lookLabel,.lookPage .chip{font-size:14px}
- .lookPage .dyes{gap:5px}
+@container choices (height < 115px){
+ #lookPage1{--row:clamp(16px,27cqh,30px)}
+ .castSwitch .ico{width:16px;height:16px}
+ .stepHeight{font-size:15px}
+ .heightTitle{line-height:1}
+ .enrolment label{display:flex;align-items:center;gap:4px}
+ .enrolment input{flex:1;margin-top:0;height:clamp(24px,40cqh,36px);padding-inline:5px}
+ .enrolment{gap:4px}
 }
 @media(max-height:350px) and (orientation:landscape){
  .idLine label{line-height:1.16}
@@ -206,23 +233,18 @@
 @media(max-height:605px) and (orientation:portrait){
  .workshop{grid-template-rows:30% minmax(0,1fr)}
  .wardrobe{--space:5px;--row:33px}
- .wardrobe .lookTabs button{min-height:32px}
- .styleGroup .dye{border-width:2px}
  .orbitKeys{bottom:5px;right:10px;gap:3px}
  .orbitKeys button{min-height:31px}
  .proof span{font-size:13px}
 }
 
 #turntable.missingPreview{display:grid;place-items:center;color:var(--ink);padding:10px 12%;font-size:14px;line-height:1.55;background:linear-gradient(transparent,#f6f9efea 39%,#f6f9efea 65%,transparent)}
-.missingPreview + .orbitKeys{display:none}
+.missingPreview ~ .orbitKeys{display:none}
 /* In a shallow portrait the top rotation arrow would sit below the
    close button. Split the controls across the lower corners instead. */
 @media(max-height:538px) and (orientation:portrait){
  .orbitKeys{left:10px;flex-direction:row;justify-content:flex-end;gap:6px}
  #faceScale{order:-1;margin-right:auto}
-}
-@media(max-width:360px) and (orientation:portrait){
- .styleGroup .dyes{column-gap:3px}
 }
 @media(max-height:470px) and (orientation:portrait){
  #turntable.missingPreview{padding:38px 10px 4px;font-size:13px}
@@ -247,10 +269,11 @@
  .turntable .proof{display:none}
 }
 /* A folded landscape window can be narrower than the preview controls.
-   Keep all three controls inside their column and wrap the colour rows. */
+   Keep all three controls and their labels inside the preview. */
 @media(max-width:529px) and (orientation:landscape){
  .turntable{grid-template-columns:minmax(0,1fr)}
  .proof{justify-content:center;padding:0;gap:4px;font-size:13px}
+ .proof small{display:none}
  .proof svg{width:22px}
  .orbitKeys{gap:3px}
  .orbitKeys button,#faceScale{padding:0;min-width:32px;min-height:34px}
@@ -260,14 +283,6 @@
  .idLine input,.idLine select{padding-inline:5px}
  .lookActions button .ico{display:none}
 }
-@container choices (width < 278px){
- .styleGroup .dyes{grid-template-columns:repeat(4,minmax(0,1fr));gap:4px}
- .styleGroup .dye{width:min(100%,32px)}
-}
-@container choices (width < 246px){
- .styleGroup .looks{grid-template-columns:repeat(2,minmax(0,1fr))}
-}
-
 /* Reflect the selected winter scene in the registration portrait. */
 #atelier.winter{
  --ink:#1b314c;--blue:#243e60;--teal:#294864;--paper:#fbf8f1;
