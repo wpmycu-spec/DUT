@@ -1454,7 +1454,7 @@ function buildLife(B) {
   function circuit(p,role,gap,offset=0,pairs=false,fixed=0) {
     const arc=arcTable(p);
     if(!arc)return;
-    const {length}=arc;
+    const {d,segments,length,x0,x1,z0,z1}=arc;
     const count=fixed||max(1,Math.round(length/gap)),group=[],initial=rnd();
     const pace=role===RIDE?3.4+rnd()*1.91:role===RUN?2.6+rnd()*1.16:1.06+rnd()*.39;
     for(let i=0;i<count;i++){
@@ -1466,9 +1466,14 @@ function buildLife(B) {
         if(friend.features===agent.features)friend.features=(friend.features+3)%6;
         if(friend.haircut===agent.haircut)friend.haircut=(friend.haircut+1)%6;
       }
-      group.push({shift,cohort,agent,friend});
+      // Turns and braking can happen in any order. Keep the same fields
+      // on every group and allocate its pose sample only when first seen.
+      group.push({shift,cohort,agent,friend,segment:0,sample:null,reverse:false,prev:undefined,
+        turnUntil:0,wait:undefined,brake:undefined,paused:undefined,slide:0,facing:0,
+        lateralX:0,lateralZ:0,centreX:0,centreZ:0});
     }
-    const route={...arc,role,group,pace,offset};
+    const route={d,segments,length,x0,x1,z0,z1,role,group,pace,offset,
+      pavement:null,underpass:false,bridge:false,classes:false,hasStops:false};
     circuits.push(route);
     return route;
   }
