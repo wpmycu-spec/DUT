@@ -4,9 +4,9 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('n
 const T=require('../assets/three.min.js'),world=require('../assets/world.json');
 const src=['core','grading','terraces','xishan','west','lake','avenue','cycling','content','cats']
   .map(m=>fs.readFileSync(path.join(__dirname,'..','src',m+'.js'),'utf8')).join('\n');
-const {B,triBatches,MM,makeCats,campusCatShelters,softCatBed}=Function('THREE','WORLD','atob','isGrass',src+`
+const {B,triBatches,MM,makeCats,campusCatShelters,softCatBed,catHousePattern}=Function('THREE','WORLD','atob','isGrass',src+`
   fitStreetGrades();adjustXishanTerrain();adjustWestTerrain();indexCampusRoads();
-  return {B,triBatches,MM,makeCats,campusCatShelters,softCatBed};
+  return {B,triBatches,MM,makeCats,campusCatShelters,softCatBed,catHousePattern};
 `)(T,world,s=>Buffer.from(s,'base64').toString('latin1'),()=>true);
 
 // Look through the entire bed, including near trim. Neither level may
@@ -44,6 +44,34 @@ for(const pumpkin of [false,true]){
     assert(cast(x,.16).point.z<0,'hem clears the pillow');
   }
 }
+
+// The routed board, folded quilt and bowl keep their own sharp boundaries.
+// Smooth normals must still point out of every triangle, even at the ear tips.
+const [door,quilt,bowl]=catHousePattern('#f3d5aa').map(g=>new T.Mesh(g));
+for(const mesh of [door,quilt,bowl]){
+  const {attributes:{position,normal},index}=mesh.geometry;
+  assert(position.count<index.count/3,'share the curved rims');
+  const face=new T.Triangle(),n=new T.Vector3(),v=new T.Vector3();
+  for(let i=0;i<index.count;i+=3){
+    const ids=index.array.subarray(i,i+3);
+    face.setFromAttributeAndIndices(position,...ids).getNormal(n);
+    for(const j of ids){
+      v.fromBufferAttribute(normal,j);
+      assert(Math.abs(v.length()-1)<.0001&&n.dot(v)>0,'inverted or collapsed panel');
+    }
+  }
+}
+function through(x,y){
+  return new T.Raycaster(new T.Vector3(x,y,1),new T.Vector3(0,0,-1)).intersectObject(door);
+}
+for(const s of [-1,1]){
+  assert(!through(s*.15,.25).length&&through(s*.22,.25).length);
+  assert(!through(s*.168,.375).length&&through(s*.08,.375).length,'cat-ear outline');
+}
+const down=x=>new T.Raycaster(new T.Vector3(x,1,0),new T.Vector3(0,-1,0)).intersectObject(bowl)[0];
+const water=down(.012),rim=down(.056);
+assert.equal(bowl.geometry.attributes.finish.array[4*water.face.a+3],MM.glass);
+assert(rim.point.y>water.point.y+.01,'water below the lip');
 triBatches.clear();
 const before=makeCats(),houses=campusCatShelters(B),after=makeCats();
 const beds=houses.filter(h=>h.style);
@@ -59,4 +87,4 @@ for(const q of triBatches.values()){
   assert(q.idx.subarray(0,q.indexCount).every(i=>i<q.count));
   assert(q.p.subarray(0,q.count*3).every(Number.isFinite));
 }
-console.log('Cat beds: open entrances, dry interiors, curtain clearance and resident access OK');
+console.log('Cat shelters, curved trim, waterline, dry interiors and resident access OK');

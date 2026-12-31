@@ -1172,11 +1172,10 @@ function frameKitty(m,x,y,z,d){
 
 // A pattern is sewn once, then stamped into the existing campus tiles.
 // Shared rings keep the doorway round even at the two ends of the cut.
-function catBedPattern(pumpkin){
-  const layers=[0,1].map(()=>({position:[],finish:[],index:[]}));
-  const [body,detail]=layers;
-  function sew(rows,material=MM.fleece,closed=true,layer=body){
-    const {position,finish,index}=layer;
+function shelterPanels(){
+  const layers=[];
+  function sew(rows,material=MM.fleece,closed=true,layer=0){
+    const {position,finish,index}=layers[layer]??={position:[],finish:[],index:[]};
     function vertex([x,y,z,c,gain=1]){
       position.push(x,y,z);
       const [r,g,b]=rgb(c);
@@ -1200,7 +1199,19 @@ function catBedPattern(pumpkin){
     }
   }
   const loop=(n,f)=>Array.from({length:n},(_,i)=>f(TAU*i/n,i));
-  const count=28,mouth=[];
+  const geometry=()=>layers.map(({position,finish,index})=>{
+    const g=new T.BufferGeometry();
+    g.setAttribute('position',new T.Float32BufferAttribute(position,3));
+    g.setAttribute('finish',new T.Uint8BufferAttribute(finish,4,true));
+    g.setIndex(index);g.computeVertexNormals();
+    return g;
+  });
+  return {sew,loop,geometry};
+}
+
+function catBedPattern(pumpkin){
+  const {sew,loop,geometry}=shelterPanels();
+  const count=28,mouth=[],detail=1;
   if(pumpkin){
     // Eight stuffed segments taper into a recessed crown. The front two
     // stop at a continuous oval instead of meeting at a triangular notch.
@@ -1336,24 +1347,67 @@ function catBedPattern(pumpkin){
       [.029,.019,'#ffe394']].map(([z,r,c])=>loop(10,a=>pin(r*sin(a),1.07*r*cos(a),z,c)))
       .concat([[pin(0,0,.035,'#fff4aa')]]),MM.fleece,true,detail);
   }
-  return layers.map(({position,finish,index})=>{
-    const g=new T.BufferGeometry();
-    g.setAttribute('position',new T.Float32BufferAttribute(position,3));
-    g.setAttribute('finish',new T.Uint8BufferAttribute(finish,4,true));
-    g.setIndex(index);g.computeVertexNormals();
-    return g;
-  });
+  return geometry();
+}
+
+// Cut both sides of the front board and its bevel from the same curve.
+// Keep the rose quilt and water bowl on the closer detail band.
+function catHousePattern(wall){
+  const {sew,loop,geometry}=shelterPanels();
+  const quilt=1,bowl=2;
+  // Each station describes the inner edge and its matching cut in the wall.
+  const profile=[[0,.125,0,.099],[.068,.134,.074,.108],[.131,.157,.147,.134],
+    [.17,.192,.193,.173],[.186,.236,.214,.229],[.188,.288,.216,.294],
+    [.181,.33,.208,.337],[.195,.382,.223,.385],[.195,.399,.221,.414],
+    [.184,.407,.199,.432],[.166,.404,.158,.428],[.113,.369,.106,.397],
+    [.062,.354,.058,.383],[0,.349,0,.378]];
+  // One subdivision of the cheek and ear. Pin the centre of the sill
+  // and the forehead so the mirrored halves meet without a gap.
+  const arch=[profile[0]];
+  for(let i=1;i<profile.length;i++){
+    const a=profile[i-1],b=profile[i],c=profile[i+1];
+    arch.push(a.map((v,k)=>(v+b[k])*.5),c?b.map((v,k)=>v*.75+(a[k]+c[k])*.125):b);
+  }
+  const tip=arch.reduce((i,p,j)=>p[3]>arch[i][3]?j:i,0);
+  for(const s of [-1,1]){
+    const side=p=>[s*.35,p[1],.304,wall],top=p=>[p[0],.508,.304,wall];
+    const face=(a,b)=>s>0?[a,b]:[b,a];
+    const edge=arch.map(([,,u,v])=>[u*s,v,.304,wall]);
+    sew(edge.slice(0,tip+1).map(p=>face(p,side(p))),MM.wood,false);
+    sew(edge.slice(tip).map(p=>face(p,top(p))),MM.wood,false);
+    const p=edge[tip];
+    sew([face(p,side(p)),face(top(p),top(side(p)))],MM.wood,false);
+  }
+  const rim=arch.concat(arch.slice(1,-1).reverse().map(([x,y,u,v])=>[-x,y,-u,v]));
+  const cut=(t,z,c)=>rim.map(([x,y,u,v])=>[mix(u,x,t),mix(v,y,t),z,c]);
+  sew([cut(0,.304,'#b67347'),cut(1,.318,'#fbbc78'),cut(1,.279,'#78412c')],MM.wood);
+  // Tuck the quilt behind the sill, lifting the two outer edges.
+  const binding=[[.265,.07,'#954249'],[.28,.134,'#ce726d'],[.282,.143,'#ffe6c0'],
+    [.279,.151,'#f39882'],[.25,.168,'#f8ad98'],[.21,.174,'#ffa996'],[.164,.159,'#dc867a'],
+    [.013,.146,'#c66562'],[-.208,.17,'#dc8478'],[-.279,.156,'#aa5753']];
+  sew(binding.map(([z,y,c],j)=>Array.from({length:7},(_,i)=>{
+    const u=(i-3)/3,fold=.005*cos(PI*u*2+.34*j);
+    return [.318*u,y+(j ? .027*u*u+fold : 0),z-(z>0?.048*u**4:0)+fold,c,.99-.19*u*u];
+  })),MM.fleece,false,quilt);
+  const section=[[.049,-.024,'#294e56'],[.051,.004,'#427578'],[.064,.049,'#7cc1ba'],
+    [.06,.059,'#fff7cf'],[.052,.058,'#fff1c1'],[.048,.043,'#377479']];
+  const ring=([r,y,c])=>loop(16,a=>[r*sin(a),y,r*cos(a),c]);
+  sew(section.map(ring),MM.metal,true,bowl);
+  sew([ring([.048,.043,'#8dd2db']),[[0,.043,0,'#cff1f0']]],MM.glass,true,bowl);
+  return geometry();
+}
+
+function appendCatPanel(b,g,lod){
+  const key=batchKey(b.x,b.z)+'/'+lod;
+  if(!triBatches.has(key))triBatches.set(key,new CampusFaces(lod));
+  triBatches.get(key).appendSurface(b,g);
 }
 
 function softCatBed(b,pumpkin,patterns=new Map()){
   if(!patterns.has(pumpkin))patterns.set(pumpkin,catBedPattern(pumpkin));
   // Keep the silhouette and the opening at a distance. Pillows, folds
   // and stitching share the shorter range used for the wooden trim.
-  patterns.get(pumpkin).forEach((g,i)=>{
-    const lod=i?2:forcedLOD,key=batchKey(b.x,b.z)+'/'+lod;
-    if(!triBatches.has(key))triBatches.set(key,new CampusFaces(lod));
-    triBatches.get(key).appendSurface(b,g);
-  });
+  patterns.get(pumpkin).forEach((g,i)=>appendCatPanel(b,g,i?2:forcedLOD));
 }
 // Small volunteer shelters. Position them before scenery is committed so that
 // the sloped paving, planting mask, shoe contact and actor exclusion agree.
@@ -1383,45 +1437,16 @@ function campusCatShelters(B){
       b.face([[-.35,.508,.304],[.35,.508,.304],[0,.739,.304]],wall,'wood');
       b.face([[.35,.508,-.304],[-.35,.508,-.304],[0,.739,-.304]],'#dfa872','wood');
       b.face([[-.35,.067,.304],[.35,.067,.304],[.35,.099,.304],[-.35,.099,.304]],wall,'wood');
-      const arch=[[0,.125,0,.099],[.068,.134,.074,.108],[.131,.157,.147,.134],
-        [.17,.192,.193,.173],[.186,.236,.214,.229],[.188,.288,.216,.294],
-        [.181,.33,.208,.337],[.195,.382,.223,.385],[.195,.399,.221,.414],
-        [.184,.407,.199,.432],[.166,.404,.158,.428],[.113,.369,.106,.397],
-        [.062,.354,.058,.383],[0,.349,0,.378]];
+      if(!patterns.has('wood'))patterns.set('wood',catHousePattern(wall));
+      const [door,quilt,bowl]=patterns.get('wood');
+      appendCatPanel(b,door,forcedLOD);
       for(const s of [-1,1]){
         b.box(s*.333,.282,.004,.036,.454,.607,'#e4b681',0,'wood');
         b.beam([s*.012,.742,0],[s*.419,.473,0],.682,.037,roof,'roof');
-        const board=(p,c)=>b.face(s>0?p:p.reverse(),c,'wood');
-        const cut=arch.map(([x,y,u,v])=>[[s*u,v,.304],[s*x,y,.318],[s*x,y,.279]]);
-        for(let i=1;i<cut.length;i++){
-          const [a,r,p]=cut[i-1],[d,t,q]=cut[i];
-          const edge=v=>i<=9?[s*.35,v[1],.304]:[v[0],.508,.304];
-          board([a,edge(a),edge(d),d],wall);
-          board([a,d,t,r],'#d49a5f');
-          board([r,t,q,p],'#965b3c');
-        }
-        const a=cut[9][0];
-        board([a,[s*.35,a[1],.304],[s*.35,.508,.304],[a[0],.508,.304]],wall);
       }
-      // Near the doorway, turn the folded edge of the rose quilt down
-      // behind the sill. Its raised sides run into the wooden liner.
       forcedLOD=2;
       b.face([[-.318,.07,-.271],[.318,.07,-.271],[.318,.503,-.271],[-.318,.503,-.271]],'#744939','wood');
-      const quilt=[[.265,.07],[.28,.134],[.282,.143],[.279,.151],[.25,.168],
-        [.21,.174],[.164,.159],[.013,.146],[-.208,.17],[-.279,.156]];
-      const dye=['#a75452','#d77b71','#ffdfb4','#ee9987','#f3b09b','#e59385','#ce796b','#dd8b7f','#ba665d'];
-      const rows=quilt.map(([z,y],j)=>Array.from({length:9},(_,i)=>{
-        const u=(i-4)/4,fold=.004*cos(PI*u*3+.34*j),rise=.027*u*u;
-        return b.wp([.318*u,y+(j?rise+fold:0),z-(z>0?.048*u**4:0)+fold]);
-      }));
-      const normals=rows.map((row,j)=>row.map((p,i)=>{
-        const u=row[i+1]||p,v=row[i-1]||p,a=rows[j+1]?.[i]||p,d=rows[j-1]?.[i]||p;
-        return V3(u[0]-v[0],u[1]-v[1],u[2]-v[2]).cross(V3(a[0]-d[0],a[1]-d[1],a[2]-d[2])).normalize();
-      }));
-      for(let j=1;j<rows.length;j++)for(let i=1;i<9;i++){
-        const quad=r=>[r[j-1][i-1],r[j-1][i],r[j][i],r[j][i-1]];
-        polygonFace(quad(rows),dye[j-1],'fleece',null,quad(normals));
-      }
+      appendCatPanel(b,quilt,forcedLOD);
       // Recessed joints in the siding, capped end grain and raised seams
       // on the painted roof. End posts hide all four board terminations.
       const tack=(x,y,z)=>b.face(Array.from({length:6},(_,i)=>
@@ -1467,14 +1492,7 @@ function campusCatShelters(B){
       // Glazed bowl with a rolled cream rim, a recessed waterline and
       // a foot sunk below the slope. Use the same batch as the woodwork.
       const x=.389,z=.374,base=clamp(b.floor(x,z),-.054,.018);
-      const lip=[[.049,-.024],[.051,.004],[.064,.049],[.061,.059],[.052,.059],[.048,.043]];
-      const glaze=['#386969','#56989a','#77b3ab','#ffe7bc','#377479'];
-      const rings=lip.map(([r,y])=>Array.from({length:14},(_,i)=>[x+r*sin(TAU*i/14),base+y,z+r*cos(TAU*i/14)]));
-      for(let j=1;j<rings.length;j++)for(let i=0;i<14;i++){
-        const k=(i+1)%14,a=rings[j-1],d=rings[j];
-        b.face([a[i],a[k],d[k],d[i]],glaze[j-1],'metal');
-      }
-      b.face(rings.at(-1),'#a8d9dd','glass');
+      appendCatPanel(b.frame(x,z,0,base),bowl,forcedLOD);
     }finally{forcedLOD=saved}
 
   }

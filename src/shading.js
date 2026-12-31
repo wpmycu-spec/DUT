@@ -3288,6 +3288,11 @@ function layoutSigns(){
   const vertical=h>w*1.5&&Array.from(text).length>1;
   let oh=round(clamp(h*108,36,178)),ow=round(clamp(oh*w/h,42,1160));
   if(h>w*1.5){oh=round(clamp(text.length*54,60,644));ow=round(clamp(oh*w/h,45,147))}
+  // The cat portrait camera can fill the view with a palm-sized plaque.
+  // Share both inscriptions across the wooden houses in the existing atlas.
+  if(textureTier&&style==='kai'&&w<.2&&h<.1&&!vertical){
+   ow=max(ow,round(w*2048));oh=max(oh,round(h*2048))
+  }
   if(style==='dut')ow=oh=180;
   // Pack the inscription sideways in a normal row. Match its resolution
   // to the short screen edge so small displays don't fade it across the road.
