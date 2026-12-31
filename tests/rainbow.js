@@ -38,6 +38,7 @@ function local([x,y,z]){
 const dist=(a,b)=>hypot(a[0]-b[0],a[1]-b[1],a[2]-b[2]);
 const point=p=>p.map(k=>k.toFixed(3)).join(', ');
 const metal=[],caps=[],finials=[];
+const white=B.frame(-462,-374,.267,terrain(-363,-324)),whiteRails=[];
 const branches=[],cornerPosts=[],trackEnds=[];
 const braces=[],lids=[],haihanCrossing=[],markers=[];
 const pavilion=B.frame(-379.75,-339.50,-.923,B.g(-363,-324));
@@ -47,6 +48,8 @@ function toWalk([X,Y,Z]){
 }
 const originalBeam=Builder.prototype.beam,originalBox=Builder.prototype.box;
 Builder.prototype.beam=function(a,b,w,d,c,m,rod){
+  if(this.x===white.x&&this.z===white.z&&a[0]<-4&&abs(abs(a[2])-2.34)<.05)
+    whiteRails.push({a,b,w,m,band:detail()});
   if(c==='#bfa076'&&m==='wood'&&w===.061&&d===.072)braces.push([this.wp(a),this.wp(b)]);
   if(m==='metal'&&!rod){
     const p=local(this.wp(a)),q=local(this.wp(b));
@@ -301,7 +304,31 @@ const towpaths=groundPaint.filter(({p,type,w})=>w===3.55&&type==='path'&&
   p.some(([x,z])=>hypot(x-site.x,z-site.z)<15.08));
 assert.equal(towpaths.length,2,'两岸应各有一条桥下步行道');
 for(const {p} of towpaths)bothWays('桥下河岸',p,[0,.74,-.74]);
-bothWays('白色步桥',B.frame(-462,-374,.267).coords([[-21.4,0],[39.58,0]]),[0,1.21,-1.21]);
+bothWays('白色步桥',white.coords([[-21.4,0],[39.58,0]]),[0,1.21,-1.21]);
+// The gutter is 649 mm wide. A white stair cheek used to cross it and
+// stick up through the asphalt, while the other end vanished under turf.
+{
+  const lane=B.data.roads.find(r=>r.id===544369563),[u,v]=lane.p.slice(2,4);
+  const distance=vm.runInContext('segD2',context);
+  for(const {a,b,w} of whiteRails)for(const [x,,z] of [a,b])
+    assert(Math.sqrt(distance(...white.pt(x,z),u,v))>lane.w/2+.649+w/2,'白桥构件穿入排水沟');
+  for(const side of [-1,1]){
+    for(const mat of ['metal','lit']){
+      const bars=whiteRails.filter(t=>t.a[2]*side>0&&t.m===mat&&(mat==='lit'||t.w===.079));
+      assert(bars.length>=2&&bars.every(t=>t.band===8),'白桥西端栏杆或灯带缺段');
+      for(let j=1;j<bars.length;j++)assert(dist(bars[j-1].b,bars[j].a)<.001,'白桥灯带或栏杆断开');
+    }
+    let falls=0,h=white.floor(-14,0);
+    for(let i=0;i<=200;i++){
+      const x=-14+i*.05,z=side*2.16,y=white.floor(x,z);
+      assert(abs(y-white.floor(x,0))<.001&&y>white.g(x,z)+.012,'白桥台阶被坡地吞没');
+      assert(!white.free(x,side*2.34,.05)&&h>=y&&h-y<.156,'白桥护栏缺碰撞或踏步异常');
+      if(h-y>.01)falls++;
+      h=y;
+    }
+    assert.equal(falls,14,'西端平台与桥面之间须有完整的 13 级踏步');
+  }
+}
 for(const z of [-479.71,-585.68]){
   bothWays('红色木步桥',[[northRiverEdge(z-1.5,-1)-7.26,z-1.71],[northRiverEdge(z+1.5,1)+7.35,z+1.77]],[0,.74,-.74]);
 }

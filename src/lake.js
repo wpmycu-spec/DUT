@@ -373,7 +373,7 @@ function* assembleLake(B) {
   avoidScenery(circuit,8.1);
   // The last 2026 aerial shows the small white arch bridge *north* of the
   // junction to the gazebo. Its west stairs meet the upper canteen road.
-  const crossing=plane.frame(-462,-374,.267);
+  const crossing=plane.frame(-462,-374,.267),westLip=-14.42;
   const bluff=plane.frame(-442.85,-326.8,1.9635);
   const pier=plane.frame(-406.7,-300.9,1.735),pierHalf=8.36;
   const westPath=[
@@ -390,7 +390,7 @@ function* assembleLake(B) {
     [25.43,.134],[26.044,.65],[26.748,1.676]];
   const westJunction=[[-422.2,-209.5],[-396.5,-216.1],[-381.8,-209.2],[-367,-206]];
   const links = [
-    [crossing.pt(-21.4,0),crossing.pt(-16.2,0)],
+    [crossing.pt(-21.4,0),crossing.pt(westLip,0)],
     [crossing.pt(39,0),crossing.pt(40.46,0),[-419.2,-377.4]],
     [[-387.52,-432.61],[-389.3,-421.3],[-389.4,-400.4]],
     [[-347.5,-410],[-331.9,-418.4],[-314,-422],[-303.9,-421]],
@@ -3094,8 +3094,15 @@ function* assembleLake(B) {
   function whiteBridge(){
     const f=crossing,y=1.85,w=4.68;
     f.clear(11.5,0,64,10.1);
-    stairs(f,-16.3,-5.82,0,w,f.g(-16.26,0)+.042,y,true,false,1.16);
-    landing(f,-5.82,8.9,0,w,y);
+    // Keep the upper landing clear of the diagonal drain at 五食堂. The
+    // south bank stays high until the crest, then drops to deck level.
+    const crest=-10.71,foot=-4.46,upper=f.g(westLip,w/2)+.036;
+    const rise=(upper-y)/Math.ceil((upper-y)/.155);
+    landing(f,westLip,crest,0,w,upper);
+    // Both landings supply a tread. Inset each end by half a riser so
+    // the first and last steps match all the intervening ones.
+    stairs(f,crest,foot,0,w,upper-rise/2,y+rise/2,false);
+    landing(f,foot,8.9,0,w,y);
     landing(f,8.9,31,0,w,y,true);
     landing(f,31,31.8,0,w,y);
     stairs(f,31.8,39,0,w,y,.083);
@@ -3107,19 +3114,13 @@ function* assembleLake(B) {
       const turnOff=d<0&&x>=turn-.23||Math.abs(x-1.18)<1.81;
       return turnOff?2.184:1.46+.12*sin(x*.681+d)+.09*swept();
     };
-    // At the southwest corner the bank rises into the first boards.
-    // Fit the edge to the actual grade, including the fine snow streaks.
-    const board=(x,z,dy=.008)=>[x,(x< -4.5&&z>1.18?Math.max(y,f.g(x,z)+.008):y)+dy,z];
+    const board=(x,z,dy=.008)=>[x,y+dy,z],pitch=(31.8-foot)/tiles;
     for(let i=0;i<tiles;i++){
-      const x=-5.82+i*37.62/tiles,end=x+37.62/tiles-.007;
+      const x=foot+i*pitch,end=x+pitch-.007;
       const left=-shoulder(x,-1),right=shoulder(x,1);
       const plank=['#aa9077','#b19a82','#b5987c','#bfa389','#a9907d'][Math.floor(scuff()*5)];
       for(const [a,b,m] of [[-2.274,left,'wood'],[left,right,'flat'],[right,2.274,'wood']]){
-        const cuts=x< -4.5&&a>0?4:1;
-        for(let k=0;k<cuts;k++){
-          const u=a+(b-a)*k/cuts,v=a+(b-a)*(k+1)/cuts;
-          f.face([board(x,u),board(x,v),board(end,v),board(end,u)],plank,m);
-        }
+        f.face([board(x,a),board(x,b),board(end,b),board(end,a)],plank,m);
       }
       // Thin streaks run along the grain. A broken fringe of winter
       // snow remains where the shovel stopped on either side.
@@ -3156,7 +3157,10 @@ function* assembleLake(B) {
     };
     for(const d of sides) {
       const z=d*w/2;
-      pickets(-5.82,1.18-2.1,z);
+      riverRail(f,westLip,crest,z,upper);
+      f.beam([crest,upper-.007,z],[foot,y-.007,z],.203,.184,'#e6e5dc','stone');
+      riverRail(f,crest,foot,z,upper,y,false);
+      pickets(foot,1.18-2.1,z);
       pickets(1.18+2.1,d<0?turn:31.8,z);
       const lampX=d<0?27.97:5.04;
       const lampZ=z-d*.177;
@@ -3184,8 +3188,8 @@ function* assembleLake(B) {
       for(const d of sides){
         const z=d*(w/2+.026);
         const light=(a,b,h,k=h)=>f.beam([a,h+.168,z],[b,k+.168,z],.037,.042,'#ffefc7','lit');
-        light(-15.14,-5.82,f.g(-16.26,0)+.042,y);
-        light(-5.82,-.92,y);light(3.28,d<0?turn:31.8,y);
+        light(westLip,crest,upper);light(crest,foot,upper,y);
+        light(foot,-.92,y);light(3.28,d<0?turn:31.8,y);
         light(31.8,39,y,.083);
         const p=turnout;
         p.beam([0,y+.168,d*(eastWidth*.5)],[3.66,y+.168,d*(eastWidth*.5)],.039,.041,'#ffefc7','lit');
