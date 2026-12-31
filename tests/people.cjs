@@ -297,6 +297,9 @@ function locomotion(){
           const shoe=point('鞋'+sign,0,-.0905,.048);
           const pedal=point(sign<0?'左踏板':'右踏板',0,.0195,0);
           assert(shoe.distanceTo(pedal)<.0001,'foot left pedal');
+          const ankle=point('鞋'+sign),toe=point('鞋'+sign,0,0,.14);
+          const angle=point('小腿'+sign).sub(ankle).angleTo(toe.sub(ankle))*180/Math.PI;
+          assert(angle>50&&angle<143,'rider ankle folded '+angle);
           const grip=point('转向柱',sign*.219,.907,.386);
           assert(grip.distanceTo(point('手'+sign))<.0001,'hand left grip');
         }

@@ -1,6 +1,6 @@
 // All movement, including the camera, uses metres in the campus tangent plane.
 const walker={x:0,y:0,z:0,yaw:0,pitch:0,facing:0,bike:false,fly:false,flyReady:false,launch:1,third:false,phase:0,
- speed:0,vx:0,vz:0,vy:0,bank:0,floor:0,stepOffset:0,stepVelocity:0,jump:0,jumpFrom:null,gesture:'',gestureUntil:0,grounded:true};
+ speed:0,vx:0,vz:0,vy:0,bank:0,floor:0,stepOffset:0,stepVelocity:0,jump:0,jumpFrom:null,crouchEye:0,gesture:'',gestureUntil:0,grounded:true};
 const pressed=new Set(),stick={x:0,y:0,pointer:null};
 const reduceMotion=()=>profile?.still??matchMedia('(prefers-reduced-motion:reduce)').matches;
 // A Windows touch digitizer (including virtual displays) does not imply
@@ -40,7 +40,7 @@ function placeWalker(x,z,yaw=0,pitch=0,fromY=Infinity){
   }
  }
  Object.assign(p,{x:xx,z:zz,y:f,floor:f,yaw,pitch:clampWalkPitch(pitch),facing:PI-yaw,
-  speed:0,vx:0,vz:0,vy:0,phase:0,stepOffset:0,stepVelocity:0,jump:0,jumpFrom:null,bank:0,grounded:true,fly:false,flyReady:false,launch:1,sprintNoteUntil:0,bike:false,gesture:'',gestureUntil:0});
+  speed:0,vx:0,vz:0,vy:0,phase:0,stepOffset:0,stepVelocity:0,jump:0,jumpFrom:null,crouchEye:0,bank:0,grounded:true,fly:false,flyReady:false,launch:1,sprintNoteUntil:0,bike:false,gesture:'',gestureUntil:0});
  sprintLock=false;releaseMotion();shadowPreset=-1;mirrorTime=-100;fovBase=profile.fov;
  cats?.focus(-1);
 }
@@ -235,7 +235,10 @@ function hurdleLanding(p,h,top){
 }
 function travelSteps(dt){
  const p=walker;
- const run=sprinting();
+ // Keep crouched strides short enough for the supporting leg to reach
+ // the ground. Leave the sprint toggle alone when Ctrl is released.
+ const low=p.grounded&&!p.bike&&!p.fly&&held('ControlLeft','ControlRight');
+ const run=!low&&sprinting();
  let u=held('KeyW','ArrowUp')-held('KeyS','ArrowDown')-stick.y;
  let v=held('KeyD')-held('KeyA')+stick.x;
  let n=max(1,hypot(u,v));u/=n;v/=n;
@@ -252,7 +255,8 @@ function travelSteps(dt){
  if((u||v||air)&&p.gesture)p.gesture='';
  // A parked bike needs no grade or tyre probes until it rolls or turns.
  const speed=air?airSpeed(p,run)*(profile.flightSpeed||1):
-  bike?(u||p.vx||p.vz?ridingSpeed(p,run,u<0):0):walkingSpeed(indoor,run,profile.pace);
+  bike?(u||p.vx||p.vz?ridingSpeed(p,run,u<0):0):
+  low?1.48:walkingSpeed(indoor,run,profile.pace);
  // Release the boost on this frame, retaining direction and normal inertia.
  if(!run){
   const current=hypot(p.vx,p.vz);
@@ -481,19 +485,23 @@ function orbitLimit(p,fx,fz,d,tilt,target,head,air){
 function walkEyeHeight(p,crouch=false){
  return p.bike?1.66:(crouch?1.16:1.663)*studentDyes.height[(profile.look>>>10)&7]/165
 }
-function walkingView(){
+function walkingView(dt=1/60){
  const p=walker,fx=sin(p.yaw),fz=-cos(p.yaw);
  const fov=typeof scenicWalk!=='undefined'&&scenicWalk.active?fovBase:touchLens(fovBase);
  const rise=p.fly?smooth(p.launch):0;
  const distance=profile.orbitDistance||1;
  let d=p.third?(indoor?2.34:p.bike?4.7:3.55)*distance:0;
  const crouch=!p.fly&&!p.bike&&walkerAction()==='crouch';
- const head=walkEyeHeight(p,crouch);
+ // Track the same rise and fall as the third-person pelvis. This also
+ // works when the avatar is culled in first person or behind a wall.
+ p.crouchEye=reduceMotion()||p.fly||p.bike?+crouch:sat(p.crouchEye+dt*(crouch?3.32:-3.66));
+ const squat=smooth(p.crouchEye);
+ const head=mix(walkEyeHeight(p),walkEyeHeight(p,true),squat);
  const ground=p.bike?p.y:p.floor+p.stepOffset+p.jump;
  const base=p.fly?p.y:ground;
  const h=base+head,angle=p.pitch;
  let tilt=clamp(angle-.338,-1.31,.189);
- const chest=p.bike?1.05:crouch?.80:1.01;
+ const chest=p.bike?1.05:1.01-.21*squat;
  let target=base+chest,ceiling=Infinity,first=0;
  if(d&&rise<1){
   d=orbitLimit(p,fx,fz,d,tilt,ground+chest,ground+head,false);
@@ -567,7 +575,7 @@ function renderWalk(dt,force=false){
  if(!finished||activeScene!=='walk')return;
  const p=walker;
  if(!mode&&typeof scenicWalk!=='undefined')scenicWalk.step(dt);
- const visible=activityView()??walkingView();
+ const visible=activityView()??walkingView(dt);
  let local=localAvatar();
  net.update(local,dt);
  let crowd=net.peers().filter(p=>p.room===myRoomId()&&Number.isFinite(p.y)&&dist2(p.x,p.z,camera.position.x,camera.position.z)<205*205);
