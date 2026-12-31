@@ -2619,13 +2619,41 @@ staticStage.name='校园固定景物';
 staticStage.matrixAutoUpdate=staticStage.matrixWorldAutoUpdate=false;
 scene.add(staticStage);
 let sceneryIndex=null;
+// Fixed faces, terrain and local tree patches use raw XYZ triples.
+// Match Three's box midpoint and test every vertex in double precision,
+// including points outside the index or the current winter draw range.
+function staticSphere(g){
+ const p=g.attributes?.position,a=p?.array,base=T.BufferAttribute.prototype;
+ if(!(a instanceof Float32Array||a instanceof Int16Array)||!a.length||!p.isBufferAttribute||p.isGLBufferAttribute||
+    p.itemSize!==3||p.count*3!==a.length||p.normalized||g.morphAttributes?.position||
+    p.getX!==base.getX||p.getY!==base.getY||p.getZ!==base.getZ||
+    g.computeBoundingSphere!==T.BufferGeometry.prototype.computeBoundingSphere)return g.computeBoundingSphere();
+ const n=a.length;
+ let x0=a[0],x1=x0,y0=a[1],y1=y0,z0=a[2],z1=z0,r2=0;
+ for(let i=3;i<n;i+=3){
+  const x=a[i],y=a[i+1],z=a[i+2];
+  if(x<x0)x0=x;else if(x>x1)x1=x;
+  if(y<y0)y0=y;else if(y>y1)y1=y;
+  if(z<z0)z0=z;else if(z>z1)z1=z
+ }
+ const cx=(x0+x1)*.5,cy=(y0+y1)*.5,cz=(z0+z1)*.5;
+ for(let i=0;i<n;i+=3){
+  const x=cx-a[i],y=cy-a[i+1],z=cz-a[i+2];
+  r2=max(r2,x*x+y*y+z*z)
+ }
+ // Comparisons can tie on mixed signed zero. Let Three handle that
+ // exceptional centre, and keep its diagnostics for non-finite data.
+ if(!Number.isFinite(r2)||Object.is(cx,-0)||Object.is(cy,-0)||Object.is(cz,-0))return g.computeBoundingSphere();
+ const sphere=g.boundingSphere||(g.boundingSphere=new T.Sphere());
+ sphere.center.set(cx,cy,cz);sphere.radius=sqrt(r2)
+}
 function staticItem(mesh,lod=0,shade=true){
  mesh.updateMatrix();mesh.updateMatrixWorld(true);
  mesh.matrixAutoUpdate=mesh.matrixWorldAutoUpdate=false;
  mesh.visible=false;sceneryIndex=null;
  if(shade)mesh.layers.enable(2);
  if(mesh.isInstancedMesh){if(!mesh.boundingSphere)mesh.computeBoundingSphere()}
- else mesh.geometry.computeBoundingSphere();
+ else staticSphere(mesh.geometry);
  const local=mesh.isInstancedMesh?mesh.boundingSphere:mesh.geometry.boundingSphere;
  const sphere=mesh.userData.localPatch?local.clone().applyMatrix4(mesh.matrixWorld):local,c=sphere.center;
  savedMeshes.push({obj:mesh,x:c.x,y:c.y,z:c.z,r:sphere.radius,lod});
