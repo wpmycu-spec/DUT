@@ -174,9 +174,9 @@ def login(p,name,mobile):
     # Normal gameplay preferences, with audio and tutorial popovers off for evidence.
     js(p,"profile.audio=false;profile.still=true;profile.showTips=false;profile.autoQuality=false;paintEntry()")
     if mobile:
-        # Leaving the September film restores the player's saved season.
-        # Keep this client in summer and the desktop on its winter default.
-        js(p,"profile.season=1;profile.autoSeason=false")
+        # Old fixed summer save and new winter walk share a host. The film
+        # must keep its own light until both clients have actually arrived.
+        js(p,"Object.assign(profile,{season:1,period:1,autoSeason:false,weather:'rain',skyTime:'fixed'})")
         p.locator("#joinMode").tap()
         require(p,"!joinCampus&&!net.status().online")
         p.locator("#joinMode").tap()
@@ -251,16 +251,46 @@ def exercise(a,b,webgl,out,errors):
         click(p,"contact",scope="#peopleList")
         panel(p,"contact")
 
+    def check_sky(p):
+        # The private test skips the drawing pass that normally updates
+        # the sky. Sample both clocks together, including around midnight.
+        values=js(p,"""(()=>{
+           const w=campusWeather;
+           w.update(0);
+           return [w.shared&&!w.previewing&&w.autoSeason&&w.clock==='auto'&&w.weather==='auto',
+              net.now(),season*1440+((w.hour+20)%24)*60,w.capture().weatherPhase*527]
+        })()""")
+        ok,t,day,front=values
+        assert ok and abs(math.remainder(day-t,5760))<.5 and abs(math.remainder(front-t,527))<.5,values
+        return t
+
     # The new lake start and the September film now land half a kilometre
     # apart. They share a roster, but neither client should stream the
     # other's nearby avatar until the desktop walks over via the map.
     ready(a, "net.social().total===2&&net.social().people.length===1")
-    require(a, "profile.visits.includes('lake')&&!profile.visits.includes('west')&&season===3")
-    require(b, "profile.visits.includes('west')&&season===1")
+    require(a, "profile.visits.includes('lake')&&!profile.visits.includes('west')&&profile.season===3")
+    require(b, "profile.visits.includes('west')&&profile.season===1&&profile.autoSeason&&profile.skyTime==='auto'")
+    assert check_sky(a)-1<=check_sky(b)<=check_sky(a)+1
+    for p in (a,b):
+        js(p,"dispatch('weather')")
+        panel(p,"weather")
+        fit(p,"#page")
+        fit(p,".sky-live")
+        require(p,"dom('skySource').textContent==='全服同步'&&dom('skyResume').hidden")
+        if p is a:
+            shot(p,"00-shared-sky")
+        click(p,"sky","rain")
+        require(p,"campusWeather.previewing&&uniforms.uWeather.value.x===1&&profile.weather==='auto'")
+        check_sky(b if p is a else a)
+        click(p,"weather-resume")
+        check_sky(p)
+        back(p)
+    checkpoint("Different solo saves share the host sky. Local previews and one-click return are isolated")
     for p in (a,b):
         ready(p,"net.social().total===2&&net.social().people.length===1&&!net.peers().length")
     travel(a,"west")
-    require(a,"profile.visits.includes('lake')&&season===3")
+    require(a,"profile.visits.includes('lake')&&profile.season===3")
+    check_sky(a)
     for p in (a,b):
         ready(p,"net.social().total===2&&net.social().people.length===1&&net.peers().length===1")
         require(p,"net.social().line===1&&net.social().lines.length===1&&!net.status().temporary")
@@ -274,6 +304,7 @@ def exercise(a,b,webgl,out,errors):
     b.context.set_offline(True)
     ready(b,"net.status().waiting&&!net.status().online&&!net.peers().length&&!net.social().enabled")
     ready(a,"net.social().total===1&&!net.peers().length")
+    check_sky(b)
     directory(b)
     ready(b,"dom('page').textContent.includes('等待联网')")
     fit(b,"#page")
@@ -283,6 +314,8 @@ def exercise(a,b,webgl,out,errors):
         ready(p,"net.status().online&&net.social().total===2&&net.peers().length===1")
     ready(b,"dom('campusSocial')?.textContent.includes('主世界')")
     assert js(b,"net.status().id")==phone_id
+    check_sky(a)
+    check_sky(b)
     back(b)
     checkpoint("Root and Lite entry, film skip, offline hold, automatic recovery, same phone identity")
 
@@ -552,8 +585,10 @@ def exercise(a,b,webgl,out,errors):
     click(b,"disconnect")
     ready(b,"!net.status().online&&!chatHistory.length&&!net.social().enabled")
     require(b,"!dom('chatLine').childElementCount&&!dom('chatHistory').childElementCount")
+    require(b,"!campusWeather.shared&&season===1&&campusWeather.autoSeason&&campusWeather.clock==='auto'")
     ready(a,"net.social().total===1&&!net.social().people.length&&!net.peers().length")
     click(a,"disconnect")
+    require(a,"!campusWeather.shared&&season===3&&campusWeather.autoSeason")
     checkpoint("Hidden presence, read-only chat, bilateral blocking, unblock without refriending and logout")
 
     # A deliberate exit survives connectivity changes and a return to the

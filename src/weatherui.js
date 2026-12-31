@@ -1,0 +1,107 @@
+// A shared walk borrows the host clock. Keep personal lighting and activity
+// overrides off the wire and return to them when leaving the room.
+const weatherUI=(()=>{
+ const climate=campusWeather;
+ const held=()=>activeScene!=='walk'||eventsUI.holdsLight();
+ function onStatus(state){
+  if(state.online&&net.hasClock()&&activeScene==='walk'){
+   climate.joinWorld(net.now,held,eventsUI.outsideSky())
+  }else if(climate.shared&&(state.state==='offline'||state.state==='error')){
+   const sky=climate.leaveWorld();
+   if(eventsUI.holdsLight())eventsUI.setOutsideSky(sky);
+   else{season=sky.season;setLighting(sky.period,sky.sunSlot);climate.restore(sky)}
+   modulesUI.day.restoreTime()
+  }else if(!climate.shared)return;
+  shadowPreset=-1;mirrorTime=-100;queueDraw();
+  if(panelKey==='weather')refresh()
+ }
+ function source(){
+  if(eventsUI.holdsLight())return '活动天色';
+  if(climate.previewing)return '本机预览';
+  if(climate.shared)return net.status().online?'全服同步':'正在重连';
+  return climate.automatic?'自动轮转':'自选天色'
+ }
+ function page(){
+  climate.update(0);
+  function options(cmd,items,current,icons){
+   return '<div class="sky-options">'+Object.entries(items).map(([key,text],i)=>
+    '<button data-act="'+cmd+'" data-val="'+key+'" aria-pressed="'+(key===current)+'">'+ico(icons[i],18)+text+'</button>'
+   ).join('')+'</div>'
+  }
+  const calendar=['校道花开','绿荫与音乐喷泉','西山银杏正黄','操场铺了层薄雪'];
+  const day=['日光落在教学楼','云边一抹霞光','路灯初亮','去湖畔看星星'];
+  return '<header class="atlas-head"><h2>四季与光线</h2><div class="atlas-tools">'+
+  scenicWalk.link()+btn('scenery','取景地图鉴','camera','atlas-light')+'</div></header>'+
+  '<section class="climate"><div class="sky-live"><b id="skySource"></b><span id="skyNow"></span>'+
+  '<button id="skyResume" data-act="weather-resume" hidden></button></div>'+options('sky',climate.skyNames,climate.weather,['leaf','sun','rain','snow','cloud'])+
+  options('solar',climate.timeNames,climate.clock,['clock','sunrise','dusk','restart'])+
+  `<p>自动昼夜每 ${climate.dayMinutes} 分钟循环一次。春夏秋偶有阵雨，冬天会飘雪。</p>`+
+  switchRow('autoSeason','四季轮转',`每天凌晨 ${climate.seasonHour} 点换季，开启后昼夜也会自动变化。`,climate.autoSeason,'cycleSeasons')+'</section>'+
+  [['选择季节',seasons,calendar,season],['一天之中',periods,day,climate.clock==='fixed'?period:-1]].map(([head,list,desc,idx],t)=>`<h3 class="chapter">${head}</h3><div class="swatches">${list.map((label,i)=>`<button class="weather-swatch tone-${i+4*t} ${idx===i?'chosen':''}" aria-pressed="${idx===i}" data-act="${t?'period':'season'}" data-val="${i}">${scenicWalk.drawing(i+4*t)}<span>${idx===i?ico('check',19):ico(t&&i>1?'moon':'sun',18)}</span><strong>${label}</strong><small>${desc[i]}</small></button>`).join('')}</div>`).join('')+
+  '<p class="muted" id="skyNote"></p>'+scenicWalk.preview();
+ }
+ // Keep the original controls, scroll position and keyboard focus in place
+ // while a preview expires or the season changes behind the handbook.
+ function refresh(){
+  const shared=climate.shared,show=source(),name={rain:'阵雨',snow:'飘雪',cloud:'多云'}[climate.icon]||(night>.71?'晴夜':'晴朗');
+  put('skySource',show);
+  put('skyNow',seasons[season]+' · '+climate.lightText()+' · '+name);
+  const button=dom('skyResume');
+  button.hidden=eventsUI.holdsLight()||(shared?!climate.previewing:climate.automatic);
+  put('skyResume',shared?'恢复同步':'恢复自动');
+  put('skyNote',eventsUI.holdsLight()?'活动期间使用专属天色，结束后自动恢复。':
+   shared?'手选只在本机预览，'+climate.previewMinutes+' 分钟后自动跟上校园的天色。':'手选只对本次漫游生效。下次入校，四季、天气和昼夜会自动变化。');
+  const values={sky:climate.weather,solar:climate.clock,season,period:climate.clock==='fixed'?period:-1};
+  for(const el of dom('page').querySelectorAll('.sky-options button,.weather-swatch')){
+   const {act,val}=el.dataset,yes=String(values[act])===val;
+   if(el.getAttribute('aria-pressed')===String(yes))continue;
+   el.setAttribute('aria-pressed',yes);
+   if(el.classList.contains('weather-swatch')){
+    el.classList.toggle('chosen',yes);
+    el.querySelector('span').innerHTML=ico(yes?'check':act==='period'&&+val>1?'moon':'sun',yes?19:18)
+   }
+  }
+  dom('page').querySelector('[data-act=cycleSeasons]').setAttribute('aria-checked',climate.autoSeason)
+ }
+ let next=0;
+ function tick(){
+  if(!climate.shared){
+   // A legacy server may supply its first fresh timestamp after admission.
+   if(net.hasClock()&&net.status().online)onStatus(net.status());
+   return
+  }
+  if(panelKey!=='weather'||performance.now()<next)return;
+  next=performance.now()+1000;
+  const before=season,preview=climate.previewing;
+  climate.update(0);refresh();
+  if(before!==season||preview!==climate.previewing)queueDraw()
+ }
+ function action(cmd,v){
+  if(cmd==='weather-resume'){
+   if(eventsUI.holdsLight())return;
+   modulesUI.day.manualTime();climate.resume()
+  }else{
+   if(climate.shared&&!climate.previewing&&!held()&&(cmd==='sky'||cmd==='solar')&&v==='auto')return;
+   const rotate=!climate.autoSeason;
+   climate.preview();
+   eventsUI.beginSkyEdit(cmd,rotate);
+   if(cmd==='sky')climate.chooseSky(v);
+   else if(cmd==='cycleSeasons'){
+    if(rotate)modulesUI.day.manualTime();
+    climate.cycleSeasons(rotate)
+   }else if(cmd==='solar'){
+    modulesUI.day.manualTime();climate.chooseTime(v)
+   }else{
+    if(cmd==='season'){climate.cycleSeasons(false);season=+v}
+    else{modulesUI.day.manualTime();climate.chooseTime('fixed')}
+    setLighting(cmd==='period'?+v:period,cmd==='season'?sunSlot:0);
+    climate.update(0)
+   }
+  }
+  shadowPreset=-1;mirrorTime=-100;overlayStamp='';
+  saveProgress();queueDraw();soundCue('tick');
+  if(panelKey==='weather')refresh();
+  else openPage('weather')
+ }
+ return {page,mount:refresh,onStatus,tick,action,source}
+})();

@@ -7,7 +7,7 @@ const {webcrypto}=require('node:crypto');
 const source=readFileSync(join(__dirname,'../src/network.js'),'utf8');
 const tick=()=>new Promise(resolve=>setImmediate(resolve));
 
-function phone({query='',replies=[],sync=[],chat=204,act=200,legacy=false}={}){
+function phone({query='',replies=[],sync=[],chat=204,act=200,legacy=false,header=null,time}={}){
   const location=new URL('http://127.0.0.1:19490/'+query);
   const events=[],posts=[],listeners=new Map(),timers=new Map(),storage=new Map();
   const who={name:'测试员',x:1,y:1,z:2,yaw:0,action:'walk',room:''};
@@ -32,13 +32,13 @@ function phone({query='',replies=[],sync=[],chat=204,act=200,legacy=false}={}){
       const s={url,options},status=replies.shift()??200;
       events.push(s);
       if(typeof status==='number'&&status!==200)return {status};
-      return {status:200,headers:{get:()=> 'text/event-stream'},body:new ReadableStream({
+      return {status:200,headers:{get:key=>key==='X-Campus-Time'?header:'text/event-stream'},body:new ReadableStream({
         start(ctrl){
           s.close=()=>ctrl.close();
           s.push=line=>ctrl.enqueue(new TextEncoder().encode(line+'\n\n'));
           if(status==='pending')s.push(': keepalive');
-          else if(legacy)s.push('data: {"players":[]}');
-          else s.push('data: '+JSON.stringify({welcome:{id:'mobileTest1',version:2,sync:100+events.length,packed:false}}));
+          else if(legacy)s.push('data: '+JSON.stringify({players:[],time}));
+          else s.push('data: '+JSON.stringify({welcome:{id:'mobileTest1',version:2,sync:100+events.length,packed:false,time}}));
         }
       })};
     }
@@ -269,4 +269,31 @@ test('movement never admits missing identities, invalid actions or non-numeric p
   assert.equal(b.x,17);
   assert.equal(p.net.peers().length,1);
   p.net.disconnect();
+});
+
+test('world seconds and LAN milliseconds advance without the device wall clock',async()=>{
+  const t=1661234567.25;
+  for(const legacy of [false,true]){
+    const p=phone({query:'?key=123456',legacy,header:String(t*1000),time:legacy?(t-7200)*1000:t});
+    await p.connect();
+    assert(p.net.hasClock());
+    assert.equal(p.net.now(),t);
+    p.advance(3600000,true);
+    p.advance(1750);
+    assert.equal(p.net.now(),t+1.75);
+    p.net.disconnect();
+    assert(!p.net.hasClock());
+  }
+  const old=phone({query:'?key=123456',legacy:true,time:(t-86400)*1000});
+  await old.connect();
+  assert(!old.net.hasClock(),'do not use the cached roster');
+  for(const time of ['bad',null,-1,77,1e18]){
+    old.events[0].push('data: '+JSON.stringify({players:[],time}));
+    await tick();
+    assert(!old.net.hasClock());
+  }
+  old.events[0].push('data: '+JSON.stringify({players:[],time:t*1000}));
+  await tick();
+  assert.equal(old.net.now(),t);
+  old.net.disconnect();
 });

@@ -1,0 +1,109 @@
+// Exercise the real lighting, fog and moving sky without a browser or timers.
+'use strict';
+const test=require('node:test'),assert=require('node:assert/strict');
+const {readFileSync}=require('node:fs'),{join}=require('node:path');
+const read=name=>readFileSync(join(__dirname,'../src',name+'.js'),'utf8');
+const T=require('../assets/three.min.js'),map=require('../assets/world.json');
+const shader=read('shading');
+const part=(a,b)=>shader.slice(shader.indexOf(a),shader.indexOf(b,shader.indexOf(a)));
+const build=Function('THREE','WORLD',[
+ read('core'),
+ 'const thinDevice=false,grain=null,terrainMaterial={defines:{}};let mirrorTime=0,shadowPreset=0;',
+ part('let quality=','function makeNoise('),part("reg('uFacePalette'","reg('uDormSun'"),
+ part("reg('uCloud'",'async function prepareSky('),
+ part('const daylight=','const terrainLevelGL='),read('weather'),
+ `const w=campusWeather;
+ let time=0,paused=false;
+ function set(s,p,sky){season=s;setLighting(p);w.roam(sky)}
+ set(3,2,{skyTime:'auto',skyHour:18.62});
+ return {w,set,join(t){time=t;w.joinWorld(()=>time,()=>paused)},
+   pause(v){paused=v},get season(){return season},get lights(){return lightingRevision},
+   sample(t,delta=0){
+    elapsed+=delta;time=t;w.update(delta);cloudDrift(w.skySeconds());
+    const read=k=>uniforms[k].value.toArray();
+    return {season,period:w.period,slot:w.sunSlot,icon:w.icon,clock:w.timeText(),...w.capture(),
+     light:read('uDirect'),sun:read('uSun'),flow:read('uFlow'),cloud:uniforms.uSkyTime.value,
+     ground:!!terrainMaterial.defines.WINTER_GROUND,mask:read('uWeather'),haze:scene.fog.density,
+     fade:w.fade,night}
+   }}`].join('\n'));
+const make=()=>build(T,map);
+const day=1440,year=4*day,epoch=Math.ceil(1700000000/(year*2))*year*2;
+
+test('old single-player presets start moving, while film and festival clocks remain fixed',()=>{
+ const a=make();
+ for(const [p,h] of [10,16.65,18.38,21].entries()){
+  a.set(2,p,{skyTime:'fixed',weather:'snow',autoSeason:false,skyHour:1});
+  const s=a.sample(0,60);
+  assert(s.autoSeason&&s.weather==='auto'&&s.skyTime==='auto');
+  assert.equal(s.skyHour,h+1);
+  a.w.restore({skyTime:'fixed',weather:'clear'});
+  const frozen=a.w.capture();
+  a.w.update(1900);
+  assert.deepEqual(a.w.capture(),frozen)
+ }
+ for(const [skyTime,h] of [['sunrise',6],['sunset',18],['auto',5.12]]){
+  a.set(1,0,{skyTime,skyHour:5.12,weatherPhase:.37});
+  assert.equal(a.w.hour,h);
+  assert.equal(a.w.capture().weatherPhase,.37)
+ }
+});
+test('a suspended laptop and a late arrival draw the same four seasons, clouds and lamps',()=>{
+ const a=make(),b=make();
+ b.set(1,1,{skyTime:'sunset',weatherPhase:.81});
+ a.join(epoch-80);b.join(epoch);
+ const initial=a.lights;
+ for(let i=0;i<=year;i+=.5){
+  const t=epoch+i;
+  const x=a.sample(t,.034);
+  if(i%45===0||i%day===0||i%day===day-1)assert.deepEqual(x,b.sample(t,1200));
+  assert.equal(x.season,Math.floor(i/day)%4);
+  assert.equal(x.ground,x.season===3);
+  assert.equal(x.clock,Math.floor(4+i/60)%24+'点');
+  assert(x.sun.every(Number.isFinite)&&Math.abs(Math.hypot(...x.sun)-1)<1e-8);
+  assert(x.haze>=.0013&&x.haze<.003);
+  if(i%day===0){
+   assert(x.fade<.001&&x.mask[0]<.001&&x.mask[1]>.8);
+   assert.equal(x.skyHour,4)
+  }
+ }
+ assert.equal(a.lights-initial,5,'only rebind the landscape at actual season changes');
+ const t=epoch+year;
+ // A late sample must not swap the ground program twice at 04:00.
+ const x=a.sample(t);
+ assert.deepEqual(x,a.sample(t-.6));
+ assert.deepEqual(a.sample(t+year*17+490),b.sample(t+year*17+490));
+ assert.notEqual(a.sample(t+year*17+490).weatherPhase,a.sample(t+year*17+490+day).weatherPhase)
+});
+test('a warm shower becomes snow in winter. Local clocks and frame budgets cannot change it',()=>{
+ const a=make();
+ a.join(epoch);
+ for(let season=0;season<4;season++){
+  const t=epoch+day*season+100;
+  const sample=t+(527+208-t%527)%527;
+  const x=a.sample(sample,199);
+  assert.equal(x.icon,season===3?'snow':'rain');
+  assert.equal(x.mask[0],season===3?0:1);
+  assert.deepEqual(x,a.sample(sample,1440));
+  const clear=a.sample(sample+100);
+  assert.equal(clear.mask[0],0);assert.equal(clear.mask[1],0)
+ }
+});
+test('local previews expire, an event can borrow the sky and disconnect restores personal time',()=>{
+ const a=make(),w=a.w,b=make(),saved=w.capture();
+ a.join(epoch);b.join(epoch);
+ w.preview();w.chooseSky('snow');w.chooseTime('sunrise');
+ const until=epoch+w.previewMinutes*60;
+ assert.equal(a.sample(until-.01).skyTime,'sunrise');
+ assert.deepEqual(a.sample(until),b.sample(until));
+ assert(!w.previewing);
+ w.preview();w.chooseTime('sunset');w.resume();
+ assert.equal(w.clock,'auto');
+ a.pause(true);w.restore({weather:'snow',skyTime:'sunrise'});
+ a.sample(until+5000,90);
+ assert.equal(w.hour,6);
+ a.pause(false);
+ assert.deepEqual(a.sample(until+5000),b.sample(until+5000));
+ w.preview();w.chooseSky('rain');
+ assert.deepEqual(w.leaveWorld(),{season:3,period:2,sunSlot:0,...saved});
+ assert(!w.shared&&!w.previewing)
+});

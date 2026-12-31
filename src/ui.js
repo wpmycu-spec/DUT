@@ -392,11 +392,11 @@ function renderTools(){
  updateSkyButton()
 }
 function updateSkyButton(){
- const weather=dom('weather'),clock=campusWeather.timeText();
+ const weather=dom('weather'),clock=campusWeather.timeText(),source=weatherUI.source();
  const prefix=seasons[season]+' · ',sky=prefix+campusWeather.lightText(clock);
  const icon=campusWeather.icon||(clock?night>.71?'moon':campusWeather.clock==='sunrise'?'sunrise':night>.1?'dusk':'sun':
   period===0?'sun':period===3?'moon':'dusk');
- if(weather.textContent!==sky||weather.dataset.iconName!==icon||weather.dataset.sky!==campusWeather.weather){
+ if(weather.textContent!==sky||weather.dataset.iconName!==icon||weather.dataset.sky!==campusWeather.weather||weather.dataset.source!==source){
   if(weather.dataset.iconName!==icon){
    weather.innerHTML=ico(icon,19)+'<span></span>'+ico('right',13);
    weather.dataset.iconName=icon
@@ -410,7 +410,8 @@ function updateSkyButton(){
    seasonName.textContent=prefix;
    label.replaceChildren(seasonName,clock)
   }else label.textContent=sky;
-  weather.title=campusWeather.skyNames[campusWeather.weather]+' · 切换季节、天气和光线';
+  weather.dataset.source=source;
+  weather.title=source+' · 切换季节、天气和光线';
   weather.setAttribute('aria-label',sky+'，'+weather.title)
  }
 }

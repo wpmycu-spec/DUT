@@ -873,7 +873,7 @@ function prepareCampusView(dt,opts){
  // An automatic change can reach winter during this very frame.
  if(season===3&&!indoor&&!winterField.value&&B.winterShore)winterField.value=winterIce(B.winterShore);
  setU('uFineLight',quality===2&&!tinyDevice&&!visualOptions.conserve?1:0);
- cloudDrift();
+ cloudDrift(campusWeather.skySeconds());
  porchLights.update(p);
  setU('uTime',elapsed);setU('uSeason',season);
  if(!indoor)detailPlan(p);

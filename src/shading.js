@@ -248,9 +248,11 @@ reg('uCloud',null);
 const cloudFlow=reg('uFlow',new T.Vector4(1,0,0,1)).value;
 const paneMip=reg('uPaneMip',1.88);
 let cloudBearing=0;
-function cloudDrift(){
+reg('uSkyTime',0);
+function cloudDrift(seconds=elapsed){
+ setU('uSkyTime',seconds);
  // Limit angular drift so the baked bright edges remain on the sun side.
- const a=cloudBearing+.156*sin(elapsed*.00335);
+ const a=cloudBearing+.156*sin(seconds*.00335);
  cloudFlow.x=cos(a);cloudFlow.y=sin(a);
  // At the centre of a perspective image a pixel subtends 2/(h*f).
  // The half-width of the cloud projection cancels that factor of two.
@@ -769,12 +771,13 @@ vec3 leafPalette(vec3 c,float n){
 const skyMat=makeShader(`varying vec3 v;void main(){v=position;vec4 p=projectionMatrix*modelViewMatrix*vec4(position,1.0);gl_Position=p.xyww;}`,
 sharedGL+`
 varying vec3 v;
+uniform float uSkyTime;
 
 // Wisps higher than the mapped cumulus, projected onto a sloping sheet.
 // Perspective gathers fine fibres at the horizon without angular seams.
 vec3 winterClouds(vec3 sky,vec3 ray,float sun,float y,float lower){
  vec2 p=mat2(.694,.72,-.72,.694)*ray.xz*(2.979/(.239+y));
- p=p*vec2(.78,1.38)+vec2(22.48,39.693)-vec2(.006,.0025)*uTime;
+ p=p*vec2(.78,1.38)+vec2(22.48,39.693)-vec2(.006,.0025)*uSkyTime;
  vec2 bend=texture2D(uGrain,(p*.458+61.78)*.001953125).gb-.5;
  p+=bend*1.26;
  if(uLow<.5&&uReflection<.5){
@@ -852,7 +855,7 @@ vec3 starField(vec3 ray,float pixel){
  // Cap magnification in photo mode. A star stays a point source.
  float variance=min(core+.139*footprint*footprint,.72*footprint*footprint);
  float psf=exp(-.5*r2/variance)*min(1.,core/variance)*(1.-smoothstep(.062,.11,r2));
- float radiance=.257+.475*intensity*intensity+.032*sin(1436.*star+uTime*.82);
+ float radiance=.257+.475*intensity*intensity+.032*sin(1436.*star+uSkyTime*.82);
  return mix(vec3(.682,.823,1.),vec3(1.,.924,.78),fract(97.*star))*(radiance*psf);
 }
 void main(){
@@ -861,7 +864,7 @@ void main(){
  float y=max(ray.y,0.);
  float ds=clamp(dot(uSun,ray),0.,1.);
  vec2 uv=skyUV(ray);
- vec2 wind=uv*132.+vec2(.034,.008)*uTime;
+ vec2 wind=uv*132.+vec2(.034,.008)*uSkyTime;
  vec2 shear=texture2D(uGrain,wind*.001953125).gb-.5;
  // Break up the optical depth at billow edges. Keep the day and low-sun
  // radiance premultiplied when displacing the same sample in all channels.
@@ -886,7 +889,7 @@ void main(){
  if(uBlueHour<.9999&&uReflection<.5&&(uLow<.5||uEvening>.35)){
   // Fine wind-sheared strands above the lower deck. A warped projection
   // avoids streaks radiating out from a single point near the horizon.
-  vec2 jet=mat2(.935,.356,-.356,.935)*uv*vec2(11.7,19.1)-uTime*vec2(.003,.002);
+  vec2 jet=mat2(.935,.356,-.356,.935)*uv*vec2(11.7,19.1)-uSkyTime*vec2(.003,.002);
   float cirrus;
   if(uLow>.5){
    // The low-cost pass reuses the much finer cumulus displacement.
@@ -946,11 +949,11 @@ void main(){
  if(uFineLight<.5&&uNight>.05&&y>.03&&uBlueHour<.9999){
   vec2 s=ray.xz/(y+.43)*381.;
   float star=hash12(floor(s));
-  float light=step(.9953,star)*(1.-smoothstep(.03,.39,length(fract(s)-.5)))*(.46+.14*sin(star*97.+uTime*.86));
+  float light=step(.9953,star)*(1.-smoothstep(.03,.39,length(fract(s)-.5)))*(.46+.14*sin(star*97.+uSkyTime*.86));
   c+=light*uNight*smoothstep(.05,.36,y)*(1.-cut)*(1.-uBlueHour);
  }
  if(uWeather.y>.001){
-  vec2 flow=uv*8.4+vec2(.012,.005)*uTime;
+  vec2 flow=uv*8.4+vec2(.012,.005)*uSkyTime;
   float fog=.65*no(flow)+.35*no(flow*2.27+shear);
   vec3 deck=mix(uHorizon,uZenith,smoothstep(.0,.57,y+.125*(fog-.5)));
   deck*=.846+.237*fog+.113*layer.g;

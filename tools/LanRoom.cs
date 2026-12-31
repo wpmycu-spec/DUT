@@ -288,9 +288,17 @@ namespace LingShuiWalk
         private static readonly UTF8Encoding Utf8 = new UTF8Encoding(false,true);
         private static readonly byte[] Ping = Encoding.ASCII.GetBytes(": ping\n\n");
         private const string BaseHeaders="Cache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\nReferrer-Policy: no-referrer\r\n";
-        private static readonly byte[] EventOpening = Encoding.ASCII.GetBytes(
-            "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream; charset=utf-8\r\n"+BaseHeaders+
-            "Connection: close\r\n\r\nretry: 1800\n\n");
+        private static long UnixMillis
+        {
+            get { return (DateTime.UtcNow.Ticks - 621355968000000000L) / TimeSpan.TicksPerMillisecond; }
+        }
+        private static byte[] EventOpening()
+        {
+            return Encoding.ASCII.GetBytes(
+                "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream; charset=utf-8\r\n"+BaseHeaders+
+                "X-Campus-Time: "+UnixMillis.ToString(CultureInfo.InvariantCulture)+"\r\n"+
+                "Connection: close\r\n\r\nretry: 1800\n\n");
+        }
 
         private sealed class Peer
         {
@@ -600,9 +608,8 @@ namespace LingShuiWalk
 
         private byte[] Snapshot()
         {
-            long unix=(DateTime.UtcNow.Ticks-621355968000000000L)/TimeSpan.TicksPerMillisecond;
             string players=String.Join(",",peers.Values.Where(p=>p.Pose!=null).Select(p=>p.Pose));
-            return Utf8.GetBytes("data: {\"players\":["+players+"],\"time\":"+unix+"}\n\n");
+            return Utf8.GetBytes("data: {\"players\":["+players+"],\"time\":"+UnixMillis.ToString(CultureInfo.InvariantCulture)+"}\n\n");
         }
 
         // Throttling after aggregation keeps every client on the same snapshot.
@@ -648,7 +655,7 @@ namespace LingShuiWalk
             try
             {
                 if(previous!=null) previous.Stream.Close();
-                Send(output,EventOpening);
+                Send(output,EventOpening());
                 byte[] last=null;
                 long sent=0;
                 while(alive)

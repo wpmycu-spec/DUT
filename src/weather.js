@@ -1,6 +1,5 @@
-// Time and precipitation are local scenery. They never change collision,
-// campus events, or the room clock. The default preserves the four original
-// presets for older saves. Only animated choices need ticking.
+// Roaming uses a moving sky. In a room the host clock drives the landscape,
+// never the other way around. Films, activities and photo presets stay local.
 const campusWeather=(()=>{
  const weather=uniforms.uWeather.value;
  const colors=new WeakMap(),sky=V3(),moon=V3();
@@ -22,13 +21,15 @@ const campusWeather=(()=>{
  // Offset the fronts from the day length. A shower on the first morning
  // won't arrive at the same hour the next day.
  const dayMinutes=24,secondsPerHour=dayMinutes*60/24,seasonHour=4,forecastSeconds=527;
+ const daySeconds=dayMinutes*60,previewMinutes=3;
+ const presetHours=[10,16.65,18.38,21];
  const horizonZ=[-.096,-.315,.156,.471];
  const dayWhite=new T.Color('#fbfbff'),nightWhite=new T.Color('#a2b9f4');
  const winterSun=V3(...winterEvenings[2][6]).normalize();
  const winterBearing=atan2(1.73,-3.88)-atan2(winterSun.z,winterSun.x);
  let kind='season',mode='fixed',hour=10,front=0,rotate=false,fall=1,dirty=false,prevLight=-1;
  // Selecting the same dawn or dusk again can restart a local performance.
- let clockRevision=0;
+ let clockRevision=0,world=null;
  function inks(a){
   if(a===dawn)a=dawnLight[season];
   if(a===daylight[0])a=morningLight[season];
@@ -48,6 +49,52 @@ const campusWeather=(()=>{
   dirty=true;
   update(0)
  }
+ // Start moving from the preset in a legacy save. Preserve the phase of
+ // an automatic walk, including the very first blue hour at the lake.
+ function roam(p){
+  const skyHour=p.skyTime==='auto'?p.skyHour:p.skyTime==='sunrise'?6:p.skyTime==='sunset'?18:presetHours[period];
+  restore({weather:'auto',skyTime:'auto',skyHour,weatherPhase:p.weatherPhase,autoSeason:true})
+ }
+ function joinWorld(now,paused,outside){
+  if(!world)world={now,paused,personal:outside||{season,period,...capture()},slot:sunSlot,until:0,last:0};
+  update(0)
+ }
+ function leaveWorld(){
+  const {personal,slot}=world;
+  world=null;
+  return {...personal,sunSlot:slot}
+ }
+ function preview(){
+  if(world&&!world.paused())world.until=world.now()+previewMinutes*60
+ }
+ function resume(){
+  if(!world){roam(capture());return}
+  world.until=0;dirty=true;update(0)
+ }
+ function followWorld(){
+  if(!world||world.paused())return false;
+  let t=world.now();
+  if(t<world.until)return false;
+  // A delayed SSE frame near dawn must not swap the entire canopy back
+  // and forth. Accept a large clock correction from a restarted host.
+  if(t<world.last&&world.last-t<2)t=world.last;
+  if(t===world.last&&!world.until&&!dirty)return true;
+  if(world.until||abs(t-world.last)>2){
+   clockRevision++;mirrorTime=-100;shadowPreset=-1
+  }
+  world.last=t;world.until=0;
+  kind=mode='auto';rotate=true;
+  // Anchor day zero at 04:00. No local time zone, join order, frame count
+  // or accumulated delta enters the forecast, even after a suspended tab.
+  const next=floor(t/daySeconds)%4;
+  hour=(seasonHour+t%daySeconds/secondsPerHour)%24;
+  front=t%forecastSeconds;
+  if(next!==season){
+   season=next;setLighting(period,sunSlot);mirrorTime=-100
+  }
+  dirty=true;
+  return true
+ }
  function chooseSky(value){
   if(!Object.hasOwn(skyNames,value)||kind===value)return;
   kind=value;front=0;dirty=true;update(0)
@@ -59,7 +106,7 @@ const campusWeather=(()=>{
  function chooseTime(value){
   if(!Object.hasOwn(timeNames,value))return;
   clockRevision++;
-  if(mode==='fixed')hour=[10,16.65,18.38,21][period];
+  if(mode==='fixed')hour=presetHours[period];
   mode=value;
   if(mode==='sunrise'||mode==='sunset')hour=mode==='sunrise'?6:18;
   setLighting(period,sunSlot);
@@ -125,6 +172,7 @@ const campusWeather=(()=>{
   sunLamp.intensity=1.99-night*1.32
  }
  function update(dt){
+  if(followWorld())dt=0;
   const moving=mode==='auto',variable=kind==='auto';
   // Re-selecting the current season or leaving a building also rewrites
   // the base lamps. Reapply the cloud cover and solar angle just once.
@@ -174,6 +222,14 @@ const campusWeather=(()=>{
   }else illuminate(cover,twilight);
   dirty=false;prevLight=lightingRevision
  }
+ // Keep high clouds, reflections and stars in phase on different clients.
+ // Fold at dawn so the GPU gets short, continuous seconds instead of a
+ // Unix timestamp with too few fractional bits for a smooth pan.
+ function skySeconds(){
+  if(!world||world.until||world.paused())return elapsed;
+  const span=4*daySeconds;
+  return span-abs(world.last%(2*span)-span)
+ }
  function timeText(){
   if(mode==='fixed')return '';
   if(mode!=='auto')return timeNames[mode];
@@ -210,7 +266,10 @@ const campusWeather=(()=>{
   if(icon==='cloud'&&(period===0||period===3))return period?'云夜':'多云';
   return periods[period]
  }
- return {capture,restore,chooseTime,chooseSky,cycleSeasons,update,timeText,lightText,skyNames,timeNames,dayMinutes,seasonHour,
+ return {capture,restore,roam,joinWorld,leaveWorld,preview,resume,chooseTime,chooseSky,cycleSeasons,update,skySeconds,timeText,lightText,
+  skyNames,timeNames,dayMinutes,seasonHour,previewMinutes,
+  get automatic(){return rotate&&mode==='auto'&&kind==='auto'},
+  get shared(){return !!world},get previewing(){return !!world?.until},get personal(){return world?.personal},
   get period(){return currentPeriod()},get sunSlot(){return currentSlot()},
   get hour(){return hour},get clockRevision(){return clockRevision},
   get weather(){return kind},get clock(){return mode},get autoSeason(){return rotate},get fade(){return fall},

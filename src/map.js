@@ -562,7 +562,7 @@ function mapClick(cmd,val){
   const x=-289.23,z=-86;
   placeWalker(x,z,atan2(qingyunPool.x-x,z-qingyunPool.z),.113);
   walker.third=false;
-  modulesUI.day.manualTime();
+  campusWeather.preview();modulesUI.day.manualTime();
   season=1;setLighting(3);
   campusWeather.restore({weather:'clear',skyHour:21});
   shadowPreset=-1;mirrorTime=-100;
@@ -574,7 +574,7 @@ function mapClick(cmd,val){
   moveTo('fountain');
   placeWalker(101.8,195.6,-.172,.225);
   walker.third=false;
-  modulesUI.day.manualTime();
+  campusWeather.preview();modulesUI.day.manualTime();
   const moving=campusWeather.clock==='auto';
   campusWeather.chooseTime(val);
   if(moving)campusWeather.chooseTime('auto');
