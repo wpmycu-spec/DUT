@@ -158,6 +158,7 @@ def check(page, out):
     assert fog.inner_text() == '大雾'
     fog.tap()
     assert fog.get_attribute('aria-pressed') == 'true'
+    assert page.locator('#skyNow').text_content() == '金秋 · 星夜 · 大雾'
     assert js("campusWeather.weather==='fog'&&cleanProgress(profile).weather==='fog'")
     assert js("campusWeather.restore(cleanProgress(profile));campusWeather.icon==='fog'")
     assert js("document.querySelector('[data-act=sky][data-val=fog] path').getAttribute('d')===glyphs.fog")

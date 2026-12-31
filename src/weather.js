@@ -27,7 +27,7 @@ const campusWeather=(()=>{
  const dayWhite=new T.Color('#fbfbff'),nightWhite=new T.Color('#a2b9f4');
  const winterSun=V3(...winterEvenings[2][6]).normalize();
  const winterBearing=atan2(1.73,-3.88)-atan2(winterSun.z,winterSun.x);
- let kind='season',mode='fixed',hour=10,front=0,rotate=false,fall=1,dirty=false,prevLight=-1;
+ let kind='season',mode='fixed',hour=10,front=0,rotate=false,fall=1,mist=0,dirty=false,prevLight=-1;
  // Selecting the same dawn or dusk again can restart a local performance.
  let clockRevision=0,world=null;
  function inks(a){
@@ -168,7 +168,7 @@ const campusWeather=(()=>{
   if(scene.fog){
    const haze=u.uHaze.value;
    scene.fog.color.setRGB(haze.x,haze.y,haze.z,T.SRGBColorSpace);
-   scene.fog.density=kind==='fog'?u.uFogDensity.value:.0013+.00155*cover
+   scene.fog.density=kind==='fog'?u.uFogDensity.value:.0013+.00155*cover+(indoor?0:.0028*mist)
   }
   if(indoor)return;
   // Standard character materials and the custom campus shaders share
@@ -205,6 +205,7 @@ const campusWeather=(()=>{
   let rain=kind==='rain'?1:0,cover=rain|| (kind==='snow'?.57:0);
   let particle=kind==='snow'?1:rain?2:0;
   fall=kind==='clear'&&season===3?0:1;
+  mist=0;
   if(kind==='fog'){cover=1;fall=0}
   if(variable){
    // Give the first walk a clear sky. A short shower passes between
@@ -215,6 +216,13 @@ const campusWeather=(()=>{
    const shower=smooth((front-173)/25)*smooth((249-front)/29);
    rain=season===3?0:shower;
    cover=cloud*(season===3?.67:.94);
+   // When the gentler front passes at dawn, keep a low bank over the
+   // water. Leave the sun and nearby path visible. No extra random clock.
+   if(moving&&hour>4.7&&hour<7.65){
+    mist=smooth((hour-4.7)/1.03)*smooth((7.65-hour)/1.52)
+        *smooth((front-282)/76)*smooth((520-front)/88);
+    cover+=mist*.16;
+   }
    // Fade leaves out before reusing their particle buffer for rain.
    // In winter leave a few flakes drifting in the clear light.
    particle=season===3?1:front>=173&&front<249?2:0;
@@ -227,6 +235,7 @@ const campusWeather=(()=>{
    }
   }
   weather.set(rain,cover,particle,mode!=='fixed'?1:0);
+  setU('uMorningMist',indoor?0:mist);
   setU('uFogDensity',kind==='fog'&&!indoor?.011:0);
   if(kind==='season'&&mode==='fixed'){
    if(dirty)setLighting(period,sunSlot)
@@ -263,7 +272,7 @@ const campusWeather=(()=>{
   return h<10?1:h<14?2:3
  }
  function skyIcon(){
-  if(kind==='fog')return 'fog';
+  if(kind==='fog'||mist>.27)return 'fog';
   if(weather.x>.05)return 'rain';
   if((weather.z===1||season===3&&weather.z===0)&&fall>.04)return 'snow';
   return weather.y>.22?'cloud':''

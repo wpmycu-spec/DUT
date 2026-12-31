@@ -279,11 +279,24 @@ def exercise(a,b,webgl,out,errors):
         require(p,"dom('skySource').textContent==='全服同步'&&dom('skyResume').hidden")
         if p is a:
             shot(p,"00-shared-sky")
+        # Showing the resume button must not move the next weather
+        # choice under the mouse or finger, even on short viewports.
+        positions = """[...dom('page').querySelectorAll('.sky-options button')].map(b=>
+          [b.dataset.val,b.offsetLeft,b.offsetTop,b.offsetWidth,b.offsetHeight])"""
+        buttons=js(p,positions)
+        assert len(buttons)==10
         click(p,"sky","rain")
         require(p,"campusWeather.previewing&&uniforms.uWeather.value.x===1&&profile.weather==='auto'")
         check_sky(b if p is a else a)
+        click(p,"sky","fog")
+        require(p,"uniforms.uFogDensity.value>.01&&uniforms.uWeather.value.x===0&&profile.weather==='auto'")
+        assert js(p,positions)==buttons
+        check_sky(b if p is a else a)
+        require(b if p is a else a,"uniforms.uFogDensity.value===0")
         click(p,"weather-resume")
         check_sky(p)
+        require(p,"uniforms.uFogDensity.value===0")
+        assert js(p,positions)==buttons
         back(p)
     checkpoint("Different solo saves share the host sky. Local previews and one-click return are isolated")
     for p in (a,b):

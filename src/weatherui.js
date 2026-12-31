@@ -38,7 +38,7 @@ const weatherUI=(()=>{
   '<section class="climate"><div class="sky-live"><b id="skySource"></b><span id="skyNow"></span>'+
   '<button id="skyResume" data-act="weather-resume" hidden></button></div>'+options('sky',climate.skyNames,climate.weather,{season:'leaf',clear:'sun',rain:'rain',snow:'snow',fog:'fog',auto:'cloud'})+
   options('solar',climate.timeNames,climate.clock,{fixed:'clock',sunrise:'sunrise',sunset:'dusk',auto:'restart'})+
-  `<p>自动昼夜每 ${climate.dayMinutes} 分钟循环一次。春夏秋偶有阵雨，冬天会飘雪。</p>`+
+  `<p>自动昼夜每 ${climate.dayMinutes} 分钟循环一次。清晨偶有薄雾，春夏秋有阵雨，冬天会飘雪。</p>`+
   switchRow('autoSeason','四季轮转',`每天凌晨 ${climate.seasonHour} 点换季，开启后昼夜也会自动变化。`,cycling(),'cycleSeasons')+'</section>'+
   [['选择季节',seasons,calendar,season],['一天之中',periods,day,climate.clock==='fixed'?period:-1]].map(([head,list,desc,idx],t)=>`<h3 class="chapter">${head}</h3><div class="swatches">${list.map((label,i)=>`<button class="weather-swatch tone-${i+4*t} ${idx===i?'chosen':''}" aria-pressed="${idx===i}" data-act="${t?'period':'season'}" data-val="${i}">${scenicWalk.drawing(i+4*t)}<span>${idx===i?ico('check',19):ico(t&&i>1?'moon':'sun',18)}</span><strong>${label}</strong><small>${desc[i]}</small></button>`).join('')}</div>`).join('')+
   '<p class="muted" id="skyNote"></p>'+scenicWalk.preview();
@@ -46,9 +46,11 @@ const weatherUI=(()=>{
  // Keep the original controls, scroll position and keyboard focus in place
  // while a preview expires or the season changes behind the handbook.
  function refresh(){
-  const shared=climate.shared,show=source(),name={rain:'阵雨',snow:'飘雪',cloud:'多云',fog:'大雾'}[climate.icon]||(night>.71?'晴夜':'晴朗');
+  const shared=climate.shared,show=source();
+  const name={rain:'阵雨',snow:'飘雪',cloud:'多云',fog:climate.weather==='fog'?'大雾':'晨雾'}[climate.icon]||(night>.71?'晴夜':'晴朗');
+  const when=climate.timeText()||(sunSlot?schoolLight[sunSlot].label:periods[period]);
   put('skySource',show);
-  put('skyNow',seasons[season]+' · '+climate.lightText()+' · '+name);
+  put('skyNow',seasons[season]+' · '+when+' · '+name);
   const button=dom('skyResume');
   button.hidden=eventsUI.holdsLight()||(shared?!climate.previewing:climate.automatic);
   put('skyResume',shared?'恢复同步':'恢复自动');

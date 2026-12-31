@@ -24,6 +24,7 @@ const build=Function('THREE','WORLD',[
     return {season,period:w.period,slot:w.sunSlot,icon:w.icon,clock:w.timeText(),...w.capture(),
      light:read('uDirect'),sun:read('uSun'),flow:read('uFlow'),cloud:uniforms.uSkyTime.value,
      ground:!!terrainMaterial.defines.WINTER_GROUND,mask:read('uWeather'),haze:scene.fog.density,
+     mist:uniforms.uMorningMist.value,fog:uniforms.uFogDensity.value,
      fade:w.fade,night}
    }}`].join('\n'));
 const make=()=>build(T,map);
@@ -60,7 +61,9 @@ test('a suspended laptop and a late arrival draw the same four seasons, clouds a
   assert.equal(x.ground,x.season===3);
   assert.equal(x.clock,Math.floor(4+i/60)%24+'点');
   assert(x.sun.every(Number.isFinite)&&Math.abs(Math.hypot(...x.sun)-1)<1e-8);
-  assert(x.haze>=.0013&&x.haze<.003);
+  assert(x.haze>=.0013&&x.haze<.003+.0028*x.mist);
+  assert(x.mist>=0&&x.mist<=1&&x.fog===0);
+  if(x.mist)assert(x.skyHour>4.7&&x.skyHour<7.65&&x.mask[0]===0);
   if(i%day===0){
    assert(x.fade<.001&&x.mask[0]<.001&&x.mask[1]>.8);
    assert.equal(x.skyHour,4)
@@ -73,6 +76,26 @@ test('a suspended laptop and a late arrival draw the same four seasons, clouds a
  assert.deepEqual(x,a.sample(t-.6));
  assert.deepEqual(a.sample(t+year*17+490),b.sample(t+year*17+490));
  assert.notEqual(a.sample(t+year*17+490).weatherPhase,a.sample(t+year*17+490+day).weatherPhase)
+});
+test('daybreak mist rolls in gradually and a dense local fog never leaks to a peer',()=>{
+ const a=make(),b=make();
+ a.join(epoch);b.join(epoch);
+ let prev=0;
+ for(let i=0;i<=240;i++){
+  const s=a.sample(epoch+i);
+  assert(Math.abs(s.mist-prev)<.035,'mist jumped at dawn');
+  prev=s.mist;
+ }
+ const t=epoch+year+114;
+ const dawn=a.sample(t);
+ assert.deepEqual(dawn,b.sample(t,1200));
+ assert(dawn.mist>.99&&dawn.icon==='fog'&&dawn.skyTime==='auto');
+ a.w.preview();a.w.chooseSky('fog');
+ const local=a.sample(t+1),outside=b.sample(t+1);
+ assert(local.fog>.01&&!local.mist&&!local.fade&&outside.mist>.99&&!outside.fog);
+ a.w.resume();
+ assert.deepEqual(a.sample(t+1),outside);
+ assert.equal(a.sample(t+150).mist,0);
 });
 test('a warm shower becomes snow in winter. Local clocks and frame budgets cannot change it',()=>{
  const a=make();

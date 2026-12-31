@@ -48,7 +48,7 @@ function makeNoise(){
 const grain=makeNoise();
 reg('uFacePalette',null);reg('uGrain',grain);reg('uTime',0);reg('uSun',V3(1,1,1).normalize());
 reg('uWeather',new T.Vector4(0,0,0,0)); // rain, cloud, particle override, solar cycle
-reg('uFogDensity',0);
+reg('uFogDensity',0);reg('uMorningMist',0);
 for(let k of ['uZenith','uHorizon','uDirect','uAmbient','uHaze','uGround'])reg(k,V3());
 for(let k of ['uSeason','uNight','uEvening','uIndoor','uPhoto','uReflection','uLow','uShadowOn','uClip','uLevel'])reg(k,0);
 reg('uSurface',null);reg('uAO',null);reg('uStreet',null);reg('uOcc',null);reg('uLeaves',null);
@@ -451,7 +451,7 @@ const sharedGL=terrainLevelGL+fogGL+`
 uniform sampler2D uGrain, uSunMap, uAO, uStreet;
 uniform vec4 uWeather;
 uniform float uTime,uNight,uEvening,uSeason,uIndoor,uShadowOn,uTap,uReflection,uClip,uLow;
-uniform float uFineLight,uBlueHour;
+uniform float uFineLight,uBlueHour,uMorningMist;
 #ifdef WINTER_GROUND
 #define uSeason 3.
 #endif
@@ -656,6 +656,13 @@ vec3 air(vec3 col,vec3 p,float r){
  // different paths through the air. Backscatter cools the shaded side
  // of the avenue, while forward scatter follows the actual sun.
  float level=1.-smoothstep(.02,.267,elevation);
+ // Ground mist thins above the treetops. Use the same optical path
+ // through the lake reflection as through the air above the far bank.
+ if(uMorningMist>0.){
+  float veil=uMorningMist*level*smoothstep(19.,197.,r);
+  haze+=.64*veil*(1.-haze);
+  clouds=mix(clouds,uHorizon,.39*veil);
+ }
  float layer=level*smoothstep(19.,153.,r)*(1.-smoothstep(205.,663.,r));
  float dry=(1.-uWeather.y)*(1.-uBlueHour);
  float glint=sunset*sun*dry;

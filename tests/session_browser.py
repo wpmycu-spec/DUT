@@ -100,6 +100,17 @@ def run_browser(page, webgl, out, errors):
     page.wait_for_function("window.gameStarted||!document.querySelector('#fatal').hidden", timeout=240000)
     verify("profile.enrolled&&activeScene==='ride'&&profile.year==='2024'&&profile.major==='工程力学'")
     check_point('Letter, create, board and world loading')
+    # Placement also depends on trees, furniture and road shoulders added
+    # by other builders. Recheck the entrance and cat on the finished map.
+    verify("""(()=>{
+      const beds=B.catShelters.filter(b=>b.style);
+      return beds.length===7&&beds.every(({id,x,y,z,yaw})=>{
+        const c=catSpots[id],u=x+.92*sin(yaw),v=z+.92*cos(yaw);
+        return !passable(x,z,.28,y)&&passable(u,v,.27,B.floor(u,v))&&
+          passable(c.x,c.z,.62)&&passable(c.x,c.z+1.42,.55)&&passable(c.x,c.z+2.55,.43)
+      })
+    })()""")
+    check_point('Seven cat beds, free entrances, resident and portrait approach')
     for t in (1.2, 9.8, 35.6, 45.6, 51.6):
         js(f'elapsed=introState.clock={t};filmFrame(.001)')
         verify("activeScene==='ride'&&Number.isFinite(camera.position.lengthSq())&&camera.fov>5")
