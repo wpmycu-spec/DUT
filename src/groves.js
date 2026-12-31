@@ -157,33 +157,75 @@ async function foliageSheet(checkpoint){
    g.strokeStyle=ink(l);g.lineWidth=w;
    g.beginPath();g.moveTo(x,y);g.lineTo(u,v);g.stroke()
   }
+  // Let each shoot carry one broken ridge on its upper comb. A separate
+  // stream perturbs the crust without moving the branching skeleton.
+  const ice=randomSeed(93173),grain=randomSeed(8297),edge=new Float32Array(64);
   function tuft(x,y,a,len,frost){
-   const ca=cos(a),sa=sin(a),u=x+ca*len,v=y+sa*len;
-   stroke(x,y,u,v,3.9,63);
-   // Curved combs of exposed dark needles below the powder.
+   const ca=cos(a),sa=sin(a),dx=ca*len,dy=sa*len;
+   const drop=len*(.046+.214*frost)*(.47+.53*abs(ca));
+   const bend=t=>y+t*(dy+drop*t);
+   g.strokeStyle=ink(63);g.lineWidth=3.9;g.beginPath();g.moveTo(x,y);
+   g.quadraticCurveTo(x+.5*dx,y+.5*dy,x+dx,bend(1));g.stroke();
+   // The needles fan from the loaded curve. The last few sag furthest.
    for(let j=0;j<3;j++){
-    g.strokeStyle=ink(39+24*j+tips()*17);g.lineWidth=1.34+.96*tips();g.beginPath();
+    g.strokeStyle=ink(45+24*j+tips()*17);g.lineWidth=1.34+.96*tips();g.beginPath();
     for(let k=0;k<21;k++){
-     const t=(k+tips())*.047,side=k%2?1:-1,b=a+side*(.34+1.04*tips())*(1.-.42*t);
+     const t=(k+tips())*.047,side=k%2?1:-1;
+     const b=a+2*drop*t*ca/len+side*(.34+1.04*tips())*(1.-.42*t);
      const l=(13+15*tips())*(.79+.22*sin(PI*t));
-     const px=x+len*t*ca,py=y+len*t*sa+(2-j)*3.6;
-     g.moveTo(px,py);g.lineTo(px+l*cos(b),py+l*sin(b)+3.6)
+     const px=x+t*dx,py=bend(t)+(2-j)*3.6;
+     g.moveTo(px,py);g.lineTo(px+l*cos(b),py+l*sin(b)+2.2+3.9*t)
     }
     g.stroke()
    }
    if(frost<.129)return;
-   // Snow sits in connected scallops, casting a cooler shadow at the lip.
-   // Size and coverage vary along a shoot; a few tips break the surface.
-   const start=tips()*.183,extent=.534+.538*tips(),width=9.45+14.1*frost;
-   for(let j=0;j<4;j++){
-    const t=start+extent*j/4,rx=width*(.591+.51*tips());
-    const sx=x+ca*len*t+4*tips()-2,sy=y+sa*len*t-3-rx*(.11+.22*tips());
-    for(let k=0;k<3;k++){
-     g.fillStyle=ink(139+40*k+23*frost+11*tips());
-     g.beginPath();
-     g.ellipse(sx,sy+(.22-.245*k)*rx,rx*(1-.087*k),rx*(.645-.113*k),.56*ca*sa,0,TAU);g.fill()
-    }
-    if(tips()<.62)stroke(sx+.59*rx*ca,sy,sx+1.13*rx*ca,sy-4+sa*rx,.9+tips(),101)
+   const nx=ca<0?-sa:sa,ny=-abs(ca);
+   const width=(17.2+20.3*frost)*(.82-.22*ny)*(.875+.27*ice());
+   const start=.18*ice()-.283,run=1.155+.293*ice()+.124*frost;
+   const n=7+floor(len*.083),mid=start+.5*run;
+   const cx=x+mid*dx,cy=bend(mid)-2.7;
+   const shade=g.createLinearGradient(cx-.32*width*nx,cy-.32*width*ny,cx+.76*width*nx,cy+.76*width*ny);
+   shade.addColorStop(0,ink(125+15*ice()));
+   shade.addColorStop(.139,ink(154+21*ice()));
+   shade.addColorStop(.382,ink(181+21*ice()));
+   shade.addColorStop(.791,ink(212+23*ice()));
+   shade.addColorStop(1,ink(229+19*ice()));
+   // Two independent edges wander between neighbouring needle clusters.
+   // Round the joins, narrowing the unsupported end over the outer tips.
+   const last=4*n+2,split=1+floor((n-1)*ice());
+   for(let j=0;j<=n;j++){
+    const s=j/n,t=start+run*s,tx=x+t*dx,ty=bend(t)-2.7;
+    const span=width*(.132+.89*pow(sin(PI*s),.291));
+    const top=span*(.51+.46*ice())*(j===split?.44+.34*ice():1),lip=span*(.054+.388*ice());
+    edge[2*j]=tx+nx*top;edge[2*j+1]=ty+ny*top;
+    edge[last-2*j]=tx-nx*lip;edge[last-2*j+1]=ty-ny*lip
+   }
+   g.fillStyle=shade;g.beginPath();
+   g.moveTo((edge[last]+edge[0])*.5,(edge[last+1]+edge[1])*.5);
+   for(let k=0;k<=last;k+=2){
+    const j=k<last?k+2:0;
+    g.quadraticCurveTo(edge[k],edge[k+1],(edge[k]+edge[j])*.5,(edge[k+1]+edge[j+1])*.5)
+   }
+   g.fill();
+   // A few ice creases turn into the trough between two buds.
+   if(split>1&&split<n-1&&grain()<.73){
+    const i=2*split,sx=edge[i],sy=edge[i+1];
+    const reach=(.13+.2*grain())*width,drift=(grain()-.5)*13;
+    g.fillStyle=ink(162+29*grain());g.beginPath();
+    g.moveTo(sx-1.6*ca,sy-1.6*sa);
+    g.quadraticCurveTo(sx-2*ca-.44*reach*nx,sy-2*sa-.44*reach*ny,
+     sx+drift*ca-reach*nx,sy+drift*sa-reach*ny);
+    g.lineTo(sx+1.3*ca,sy+1.3*sa);g.fill()
+   }
+   if(ice()<.52){
+    const i=2+2*floor((n-2)*ice());
+    const sx=(edge[i]+edge[i+2])*.5-.82*nx,sy=(edge[i+1]+edge[i+3])*.5-.82*ny;
+    stroke(sx,sy,sx+3.87*ca,sy+3.87*sa,1.37+1.28*ice(),248)
+   }
+   for(let j=0;j<3;j++){
+    const i=last-2-2*floor((n-1)*ice()),b=a+(ice()-.5)*1.63;
+    const ox=edge[i],oy=edge[i+1],r=5+8*ice();
+    stroke(ox-nx,oy-ny,ox+cos(b)*r,oy+sin(b)*r,.827+.84*ice(),70+39*ice())
    }
   }
   let x=256,y=506;
