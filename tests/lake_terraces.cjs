@@ -14,10 +14,10 @@ const env={
 };
 const src=['core','grading','terraces','xishan','west','lake','avenue','cycling','player']
   .map(file=>read('src/'+file+'.js')).join('\n');
-const {B,Builder,buildLake,benchSpots,triBatches,lod,floorAt,passable,walker:p,travelSteps,
+const {B,Builder,buildLake,benchSpots,triBatches,MM,lod,floorAt,passable,walker:p,travelSteps,
   walkingView,pressed,treeList,inPoly,signs}=Function(...Object.keys(env),src+`
     fitStreetGrades();adjustXishanTerrain();adjustWestTerrain();indexCampusRoads();
-    return {B,Builder,buildLake,benchSpots,triBatches,lod:()=>forcedLOD,floorAt,passable,
+    return {B,Builder,buildLake,benchSpots,triBatches,MM,lod:()=>forcedLOD,floorAt,passable,
             walker,travelSteps,walkingView,pressed,treeList,inPoly,signs};
   `)(...Object.values(env));
 const f=B.frame(-406.7,-300.9,1.735,B.g(-363,-324));
@@ -49,13 +49,11 @@ Builder.prototype.box=function(x,y,z,w,h,d,c,a,m){
   return box.apply(this,arguments);
 };
 Builder.prototype.face=function(pts,c,m){
-  if((m==='lawn'||m==='wood')&&pts.length===4){
+  if(m==='wood'&&pts.length===4){
     const q=slope(this.wp(pts[0]));
     if(abs(q[0])<18&&q[2]>=-8&&q[2]<1){
       const panel=pts.map(p=>slope(this.wp(p)));
-      if(m==='lawn'&&panel.every(([,y,z])=>y>.69-.414*z+.72))
-        canopy.push(panel.map(([x,,z])=>[x,z]));
-      if(m==='wood'&&panel.every(([,y,z])=>z>.03&&z<.88&&abs(y-q[1])<.001))slats.push(panel);
+      if(panel.every(([,y,z])=>z>.03&&z<.88&&abs(y-q[1])<.001))slats.push(panel);
     }
   }
   if(m==='wood'&&pts.length===4&&pts.every(p=>p[1]===pts[0][1])){
@@ -145,6 +143,21 @@ for(const [x,y,z] of seats){
 }
 // The slope is on the canteen bank. The ginkgos are across the channel
 // by the red path in N159115-001, in front of the letters in the close-up.
+// Test the submitted triangles, including the shared normals on each bend.
+const turns=new Set();
+for(const {p,n,c,idx,indexCount} of triBatches.values())for(let i=0;i<indexCount;i+=3){
+  if(c[4*idx[i]+3]!==MM.leaf)continue;
+  const indices=[idx[i],idx[i+1],idx[i+2]];
+  const panel=indices.map(k=>slope(p.subarray(3*k,3*k+3)));
+  if(!panel.every(([x,y,z])=>abs(x)<16&&z> -8&&z<-.6&&y>.69-.414*z+.72))continue;
+  for(const k of indices){
+    const [nx,ny,nz]=n.subarray(3*k,3*k+3);
+    assert(abs(hypot(nx,ny,nz)-32767)<2,'绿篱表面法线退化');
+    turns.add([nx,ny,nz].map(v=>Math.round(v/1024)).join())
+  }
+  canopy.push(panel.map(([x,,z])=>[x,z]))
+}
+assert(turns.size>50,'缺失修剪弧面与起伏');
 for(const [x,z,solid] of [[-13.8,-4,1],[-10.7,-4,0],[-10.7,-1.35,1],
   [-3.1,-4,1],[0,-4,0],[0,-1.42,1],[7.75,-7.3,1],[11,-4,1],[8,-4,0]]){
   assert.equal(canopy.some(p=>inPoly(x,z,p)),!!solid,'DUT 绿篱轮廓缺失 '+[x,z]);

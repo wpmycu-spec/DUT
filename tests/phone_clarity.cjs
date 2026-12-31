@@ -62,11 +62,13 @@ function phone(options={},prefs={}){
  const {c,run,api,sizes}=phone();
  run(40000,90,true);
  assert.ok(api.metrics.conserve&&!c.visualOptions.shadows&&!c.visualOptions.reflections&&!c.visualOptions.meadows);
+ assert.equal(c.visualOptions.lakeOutline,true);
  assert.equal(c.quality,0);assert.equal(c.renderScale,.55);
  for(let i=1;i<sizes.length;i++)assert.ok(sizes[i]<sizes[i-1]&&sizes[i]/sizes[i-1]>.88,sizes.join(','));
  run(95000,1000/60,true);
  assert.equal(api.metrics.phone.step,0);assert.equal(c.quality,2);assert.equal(c.renderScale,.94);
  assert.ok(c.visualOptions.shadows&&c.visualOptions.reflections&&c.visualOptions.meadows);
+ assert.equal(c.visualOptions.lakeOutline,false);
  assert.equal(sizes.at(-1),1720)
 }
 {
@@ -79,7 +81,31 @@ function phone(options={},prefs={}){
  assert.equal(api.metrics.phone,null);
  c.panelKey='';run(25000,100,true);assert.deepEqual(sizes,[1720]);
  c.profile.autoQuality=true;api.applyQuality(true);run(100);
+ assert.equal(c.visualOptions.lakeOutline,false,'restored context must keep the simplest surface');
  assert.equal(api.metrics.phone,null);assert.ok(api.metrics.recovering&&api.metrics.conserve&&c.quality===0)
+}
+{
+ const {c,api,run}=phone({},{reflections:false});
+ run(4000,500,true);
+ assert.ok(api.metrics.conserve&&!c.visualOptions.reflections);
+ assert.equal(c.visualOptions.lakeOutline,false,'automatic fallback cannot override the manual choice')
+}
+{
+ const {c,api,run,sizes}=phone(),prefs={...c.profile};
+ run(1400,280,true);
+ assert.equal(c.quality,2,'Keep detail while checking for sustained pressure');
+ run(280,280,true);
+ assert.ok(api.metrics.conserve&&!c.visualOptions.shadows);
+ assert.equal(c.renderScale,.55);assert.equal(c.quality,0);
+ assert.equal(api.metrics.phone.next,null);assert.equal(sizes.length,2);
+ assert.deepEqual(c.profile,prefs);
+ api.applyQuality(false,true);
+ assert.equal(c.quality,0);assert.equal(c.renderScale,.55);
+ assert.ok(api.metrics.conserve&&api.metrics.phone.step>0);
+ run(95000,1000/60,true);
+ assert.equal(api.metrics.phone.step,0);assert.equal(c.quality,2);
+ assert.equal(c.renderScale,.94);assert.ok(!api.metrics.conserve);
+ assert.deepEqual(c.profile,prefs)
 }
 {
  const {c,api,run}=phone();

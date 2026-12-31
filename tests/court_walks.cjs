@@ -15,7 +15,7 @@ const env={
   profile:{walked:0,cycled:0,pace:4.9},elapsed:0,indoor:'',guards:[],
   navigator:{maxTouchPoints:0},matchMedia:()=>({matches:false})
 };
-const src=['core','grading','arrival','maincourt','libraries','southroad','mobility','cycling','player']
+const src=['core','grading','arrival','maincourt','fountains','libraries','southroad','mobility','cycling','player']
   .map(name=>read('src/'+name+'.js')).join('\n');
 const game=vm.compileFunction(src+`
   fitStreetGrades();
@@ -33,14 +33,15 @@ function routes(){
   const add=(name,points,rise=0)=>result.push({name,points,rise});
   const garden=(x,z)=>[-5.38+Math.cos(.0431)*x-Math.sin(.0431)*z,100.75+Math.sin(.0431)*x+Math.cos(.0431)*z];
   for(const d of [-8,-4,0,4,8]){
-    add('主楼 '+d,[[-4.05+d,69],[-1.86+d,20.542]],1.19);
+    // DL-GX-121: about 37 cm from z=69 to the foot of seven 17 cm steps.
+    add('主楼 '+d,[[-4.05+d,69],[-1.86+d,20.542]],1.19+.37);
   }
   for(const d of [-2.694,-1.653,0,1.653,2.694]){
     add('伯川南阶 '+d,[[4+d,254],[4+d,233.06]],4.831);
   }
   for(const s of [-1,1]){
     add('主楼外侧 '+s,[garden(s*21.88,-26.82),garden(s*21.88,-66.67),
-      garden(s*8,-66.67),[-1.86+s*8,20.52]],1.19);
+      garden(s*8,-66.67),[-1.86+s*8,20.52]],1.19+(s<0?.43:.47));
     add('伯川纪念台 '+s,[[4+s*4.1,273.6],[4+s*2.882,267.381],[4,260.61],[4,233.06]],4.831);
     const arc=Array.from({length:17},(_,i)=>{
       const a=.073+i*.076;

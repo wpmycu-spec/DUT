@@ -6,7 +6,7 @@
 <meta name="theme-color" content="#0d1c2c">
 <meta name="referrer" content="no-referrer">
 <link rel="icon" href="data:,">
-<title>凌水四季 · 云游大工实景取景册</title>
+<title>取景地图鉴 · 云游大工</title>
 <style>
 *{box-sizing:border-box}
 [hidden]{display:none!important}
@@ -17,14 +17,14 @@ body{height:100vh;height:100dvh;display:grid;grid-template-rows:auto minmax(0,1f
  font:14px/1.48 "PingFang SC","Microsoft YaHei",sans-serif;overflow:hidden;
  background:radial-gradient(ellipse at 42% 18%,#1c3551,transparent 68%),linear-gradient(162deg,#12243b,#0a1525 84%)}
 button,a{border:0;appearance:none;text-decoration:none;font:inherit;border-radius:9px;color:inherit;background:none;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;gap:7px;padding:0;touch-action:manipulation;-webkit-tap-highlight-color:transparent}
-button:focus-visible,a:focus-visible{outline:2px solid var(--gold);outline-offset:3px}
+button:focus-visible,a:focus-visible,#picture:focus-visible{outline:2px solid var(--gold);outline-offset:3px}
 header,.controls,.brand,.mode,.bottom,.meta{display:flex;align-items:center}
 header,.meta{justify-content:space-between}
 header{gap:14px;padding:clamp(12px,2.3vh,26px) 0;min-height:64px}
 .brand{gap:12px;flex-shrink:0}
 .brand svg{width:45px;height:45px;color:var(--gold)}
-h1{margin:0;font:600 clamp(20px,2vw,28px)/1.25 var(--song);letter-spacing:.19em}
-.brand small{font:10px Georgia,serif;color:var(--gold);letter-spacing:.195em}
+h1{margin:0;font:600 clamp(20px,2vw,28px)/1.25 var(--song);letter-spacing:.09em}
+.brand small{font:12px/1.6 var(--song);color:var(--gold);letter-spacing:.11em}
 .controls{gap:clamp(7px,1vw,15px)}
 .mode{border:1px solid var(--line);border-radius:9px;background:#0513224a;gap:2px;padding:3px}
 .mode button{font-size:13px;letter-spacing:.045em;min-height:30px;padding:0 12px;color:var(--muted);border-radius:6px}
@@ -48,15 +48,15 @@ footer{min-width:0;width:100%;max-width:1380px;margin:auto}
 #stamp small{font:12px Georgia,serif;color:#bac9d590;letter-spacing:.045em}
 #place{font:600 19px var(--song);letter-spacing:.095em}
 #season{color:var(--muted);font-size:12px;padding-left:15px;border-left:1px solid var(--line);letter-spacing:.11em}
-#instructions{font-size:12px;color:#a9bacc;letter-spacing:.055em}
-#strip{display:grid;grid-template-columns:repeat(9,minmax(0,1fr));gap:max(8px,.66vw);min-width:0;margin:0 -3px;padding:3px;scrollbar-width:none;overscroll-behavior-x:contain}
+#tip{font-size:14px;color:#c6d8df;letter-spacing:.045em;text-wrap:balance}
+#strip{display:grid;grid-template-columns:repeat(var(--frames),minmax(0,1fr));gap:clamp(5px,.5vw,9px);min-width:0;margin:0 -3px;padding:3px;scrollbar-width:none;overscroll-behavior-x:contain}
 #strip::-webkit-scrollbar{display:none}
 .thumb{position:relative;aspect-ratio:1.83;overflow:hidden;isolation:isolate;background:#0c192a;opacity:.75;box-shadow:inset 0 0 0 1px #ffffff1f;transition:opacity .18s}
 .thumb img,.thumb:after{width:100%;height:100%;object-fit:cover;position:absolute;inset:0;z-index:-2}
 .thumb:after{content:"";z-index:-1;background:linear-gradient(transparent 34%,#041222cc)}
 .thumb:hover,.thumb[aria-current=true]{opacity:1}
 .thumb[aria-current=true]{outline:2px solid #f5d9a5;outline-offset:1px}
-.thumb span{font-size:12px;letter-spacing:.04em;position:absolute;bottom:6px;text-shadow:0 1px 7px #07101f;white-space:nowrap}
+.thumb span{font-size:clamp(11px,.82vw,13px);letter-spacing:.01em;position:absolute;bottom:6px;text-shadow:0 1px 7px #07101f;white-space:nowrap}
 body.focus{padding:0;background:#040b14;grid-template-rows:minmax(0,1fr)}
 body.focus header,body.focus footer,body.focus .step{display:none}
 body.focus main{grid-template-columns:minmax(0,1fr)}
@@ -66,46 +66,52 @@ dialog::backdrop{background:#071321b5;backdrop-filter:blur(4px)}
 dialog h2{margin:4px 0 12px;font:600 26px/1.45 var(--song);letter-spacing:.09em}
 dialog p{line-height:1.9;font-size:14px}dialog small{display:block;font-size:12px;color:#566875;line-height:1.74}
 dialog button{background:#16324c;color:#fff3d7;margin-top:16px;padding:9px 23px}
-@media(max-width:1000px),(max-height:680px){
+@media(max-width:1390px),(max-height:680px){
  body{padding:0 22px max(10px,env(safe-area-inset-bottom))}
  .brand svg{width:37px;height:37px}header{padding:12px 0}
  main{grid-template-columns:39px minmax(0,1fr) 39px;gap:11px}.step{width:39px;height:39px}
- #strip{display:flex;overflow-x:auto;scroll-snap-type:x proximity}.thumb{min-width:108px;scroll-snap-align:center}.thumb span{font-size:11px}
- #instructions{display:none}
+ #strip{display:flex;overflow-x:auto;scroll-snap-type:x proximity}.thumb{flex:1 0 110px;scroll-snap-align:center}.thumb span{font-size:11px}
+ #tip{font-size:13px}
 }
 @media(max-width:680px){
  body{padding:env(safe-area-inset-top) 15px max(10px,env(safe-area-inset-bottom))}
  header{display:grid;grid-template-columns:1fr auto;gap:9px;padding:13px 0}.controls{grid-column:1/3;grid-row:2;gap:8px}
- .brand{gap:9px}.brand small{font-size:8px}.mode button{padding:0 10px;font-size:12px}
+ .brand{gap:9px}.brand small{font-size:11px}.mode button{padding:0 10px;font-size:12px}
  #info{width:32px;height:32px}#save{padding:0 12px;margin-left:auto;font-size:12px;min-height:36px}
  #save strong{display:none}
  main{grid-template-columns:minmax(0,1fr)}.step{position:absolute;z-index:2;background:#0a162867;top:50%;translate:0 -50%;height:34px;width:34px;border-color:#fff2}
  #prev{left:5px}#next{right:5px}.step .symbol{width:18px;height:18px}
  .bottom{gap:10px}#place{font-size:17px}#season{font-size:11px;padding-left:10px}#stamp{font-size:15px}
- #stamp small{font-size:10px}.thumb{min-width:101px}
- .meta{padding:11px 0}.brand svg{width:35px;height:35px}
+ #stamp small{font-size:10px}.thumb{flex-basis:106px}
+ .meta{padding:11px 0;flex-direction:column;gap:6px}#tip{font-size:12px}.brand svg{width:35px;height:35px}
 }
 @media(max-height:520px) and (orientation:landscape){
  body{padding:0 12px 7px}header{min-height:40px;padding:6px 0;display:flex}
- h1{font-size:17px}.brand small,.brand svg,nav#strip{display:none}
+ h1{font-size:17px}.brand small,.brand svg,nav#strip,#tip{display:none}
  .mode button{min-height:23px;padding:0 7px;font-size:11px}
  #save,#info{min-height:28px;height:30px;font-size:12px}#save{padding:0 9px}#save strong{display:none}
  #info{width:30px}.meta{padding:6px 0 0;justify-content:center}
  .bottom{gap:9px}#place{font-size:14px}#season{font-size:11px}
 }
-@media(max-width:360px){.mode button{padding:0 7px}.controls{gap:5px}#save{padding:0 7px}}
+@media(max-width:360px){
+ .mode button{padding:0 7px}.controls{gap:5px}#save{padding:0 7px}
+ #season{padding:0;border:0;letter-spacing:0}.bottom{gap:7px}#place{font-size:15px;letter-spacing:.035em}
+}
+@media(max-height:520px) and (max-width:640px) and (orientation:landscape){
+ h1{font-size:14px;letter-spacing:0}.controls{gap:4px}.mode button{padding-inline:5px}#save{padding:0 6px}#save svg{display:none}
+}
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
 </style>
 </head>
 <body>
 <header>
- <div class="brand">%%EMBLEM%%<div><h1>凌水四季</h1><small>LINGSHUI &nbsp; / &nbsp; DUT</small></div></div>
+ <div class="brand">%%EMBLEM%%<div><h1>取景地图鉴</h1><small>云游大工　·　凌水四季</small></div></div>
  <div class="controls">
   <div class="mode" role="group" aria-label="画幅"><button data-side="wide">横幅</button><button data-side="tall">竖幅</button></div>
   <div class="mode" role="group" aria-label="照片样式"><button data-look="cover">封面</button><button data-look="clean">原片</button></div>
   <a id="save" download title="保存当前照片"><svg class="symbol" viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5"/></svg><span>保存<strong>照片</strong></span></a>
  </div>
- <button class="round" id="info" aria-label="关于这本画册" title="关于这本画册">i</button>
+ <button class="round" id="info" aria-label="翻阅说明" title="翻阅说明">i</button>
 </header>
 <main>
  <button class="step" id="prev" aria-label="上一张"><svg viewBox="0 0 24 24" class="symbol"><path d="m15 5-7 7 7 7"/></svg></button>
@@ -115,26 +121,30 @@ dialog button{background:#16324c;color:#fff3d7;margin-top:16px;padding:9px 23px}
 <footer>
  <div class="meta">
   <div class="bottom" aria-live="polite"><span id="stamp"></span><strong id="place"></strong><span id="season"></span></div>
-  <span id="instructions">←　→　翻页　　空格　切换原片　　点击照片放大</span>
+  <span id="tip"></span>
  </div>
- <nav id="strip" aria-label="九处校园风景"></nav>
+ <nav id="strip" aria-label="取景地点"></nav>
 </footer>
-<dialog id="note"><h2>云游大工 · 凌水初雪</h2>
-<p>这九处校园风景都来自 HD 09 的游戏相机。横竖两种机位分别取景，每张都可以在题字封面和无字原片之间切换。</p>
-<p>在游戏中点左上角的季节，打开「全部取景地」就能走到画中。按 P 或点拍照，写下一句自己的话。</p>
-<small>《云游大工》原作 wpmycu-spec　·　HD 09 本地修改版<br>三维游戏画面，非实地摄影。仅限非商业使用。<br>地图数据 © OpenStreetMap 贡献者</small>
-<form method="dialog"><button>回到画册</button></form></dialog>
+<dialog id="note" aria-labelledby="intro-title"><h2 id="intro-title">取景地图鉴</h2>
+<p>沿银杏路走到尽头，去湖边等一场晚霞。十二处机位都来自《云游大工》，横幅和竖幅分别取景。</p>
+<p>点下方缩略图、左右滑动或按方向键翻页。点照片放大，再点还原。按空格切换题字封面和无字原片，「保存」可下载当前照片。</p>
+<p>想亲自拍一张？进入游戏，从右上角天气或校园手册打开「取景地图鉴」，点照片前往机位，按 P 拍照。</p>
+<small>《云游大工》原作 wpmycu-spec　·　凌水校区<br>游戏三维场景，仅限非商业使用。<br>地图数据 © OpenStreetMap 贡献者</small>
+<form method="dialog"><button>继续翻阅</button></form></dialog>
 <script type="application/json" id="photos">%%PHOTOS%%</script>
+%%MEDIA%%
 <script>
 (()=>{
  const $=id=>document.getElementById(id),photos=JSON.parse($('photos').textContent);
  $('photos').remove();
  const frame=$('picture'),strip=$('strip');
+ strip.style.setProperty('--frames',photos.length);
  let at=Math.max(0,photos.findIndex(s=>s.title==='凌水湖畔')),side=innerWidth<innerHeight?'tall':'wide',look='cover';
  const pad=i=>String(i).padStart(2,'0');
  for(const [i,entry] of photos.entries()){
   const b=document.createElement('button'),img=document.createElement('img'),txt=document.createElement('span');
   b.className='thumb';img.src=entry.thumb;img.alt='';txt.textContent=entry.title;
+  b.title=entry.title+' · '+entry.season+' · '+entry.sky;b.setAttribute('aria-label',b.title);
   b.append(img,txt);b.onclick=()=>show(i);strip.append(b)
  }
  function reveal(){
@@ -143,17 +153,21 @@ dialog button{background:#16324c;color:#fff3d7;margin-top:16px;padding:9px 23px}
  }
  function show(value){
   at=(value+photos.length)%photos.length;
-  const s=photos[at],source=s.media[side+look];
+  const s=photos[at],source=$(s.media[side+look]).textContent;
   for(const key of ['side','look'])document.querySelectorAll('[data-'+key+']').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset[key]===(key==='side'?side:look))));
   Array.from(strip.children).forEach((b,i)=>b.setAttribute('aria-current',String(i===at)));
   $('stamp').innerHTML=pad(at+1)+' <small> / '+pad(photos.length)+'</small>';
   $('place').textContent=s.title;$('season').textContent=s.season+' · '+s.sky;
-  frame.alt='云游大工实景　'+s.title+'　'+s.season+' '+s.sky;
+  $('tip').textContent=side==='tall'?s.portraitTip:s.tip;
+  frame.alt='云游大工　'+s.title+'　'+s.season+' '+s.sky;
   frame.src=source;
-  $('save').href=source;$('save').download='云游大工-'+s.title+'-'+(side==='wide'?'横幅':'竖幅')+'-'+(look==='cover'?'封面':'原片')+'.jpg';
+  $('save').href=source;$('save').download='云游大工-'+s.title+'-'+s.season+'-'+(side==='wide'?'横幅':'竖幅')+'-'+(look==='cover'?'封面':'原片')+'.jpg';
   reveal()
  }
- function focusView(){document.body.classList.toggle('focus');reveal()}
+ function focusView(){
+  const full=document.body.classList.toggle('focus');
+  frame.setAttribute('aria-pressed',String(full));frame.focus({preventScroll:true});reveal()
+ }
  $('prev').onclick=()=>show(at-1);$('next').onclick=()=>show(at+1);
  $('info').onclick=()=>$('note').showModal();
  document.querySelectorAll('[data-side]').forEach(b=>b.onclick=()=>{side=b.dataset.side;show(at)});
@@ -172,7 +186,7 @@ dialog button{background:#16324c;color:#fff3d7;margin-top:16px;padding:9px 23px}
   if($('note').open||e.metaKey||e.altKey||e.ctrlKey)return;
   if(e.key==='ArrowLeft')show(at-1);else if(e.key==='ArrowRight')show(at+1);
   else if(e.key==='Escape'&&document.body.classList.contains('focus'))focusView();
-  else if(e.code==='Space'){look=look==='cover'?'clean':'cover';show(at)}
+  else if(e.code==='Space'&&!e.target.closest('button,a')){look=look==='cover'?'clean':'cover';show(at)}
   else return;e.preventDefault()
  });
  window.addEventListener('resize',reveal);show(at)

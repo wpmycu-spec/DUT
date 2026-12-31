@@ -121,21 +121,64 @@ def exercise(p, out):
             scan(False,size,tab)
     resize(SIZES[0])
     t.act('settingsTab','visual')
+    rail = p.locator('#page .pref-rail nav').element_handle()
     t.act('showBench')
     assert p.locator('#testTitle').evaluate("e=>e.getBoundingClientRect().top<innerHeight/2")
     scan(False,SIZES[0],'visual')
+    cap = p.locator('#page [data-act=capFPS][data-val="30"]').element_handle()
+    before = cap.evaluate("el=>{el.scrollIntoView({block:'center'});return el.getBoundingClientRect().top}")
     t.act('capFPS','30')
+    assert cap.evaluate("""(el,y)=>el.isConnected && el.getAttribute('aria-pressed')==='true'
+         && Math.abs(el.getBoundingClientRect().top-y)<1""",before)
     assert t.js('JSON.parse(localStorage.getItem(SAVE_ID)).frames===30')
     assert not p.locator('#page [data-act=quickProfile][aria-pressed=true]').count()
+    assert p.locator('#settingsGoal').inner_text()=='30'
+    t.act('togglePref','shadows')
+    assert p.locator('[data-act=shadowLimit]').first.is_hidden()
+    t.act('quickProfile','eco')
+    assert p.locator('#page [data-act=togglePref][data-val=reflections]').get_attribute('aria-checked')=='false'
+    assert p.locator('#page input[data-tune=scale]').input_value()=='0.78'
     t.act('resetPrefs','visual')
     assert t.js('profile.quality===2 && profile.scale===.94 && profile.frames===60')
+    assert p.locator('[data-act=shadowLimit]').first.is_visible()
+    assert p.locator('#page input[data-tune=scale]').input_value()=='0.94'
+    t.run("applyQuality(true);fitBackBuffer()")
+    assert '省电保护' in p.locator('#page #tripState').inner_text()
+    t.act('goalFPS','60')
+    t.wait("!metrics.recovering")
+    t.run("fitBackBuffer()")
+    assert p.locator('#settingsGoal').inner_text()=='60'
+    assert '省电保护' not in p.locator('#page #tripState').inner_text()
     t.act('settingsTab','controls')
+    assert rail.evaluate("el=>el.isConnected && el.querySelector('[aria-pressed=true]').dataset.val==='controls'")
     t.act('togglePref','boolLeft')
     assert t.js('profile.boolLeft && dom("page").scrollTop>0')
     scan(False,SIZES[0],'controls')
     t.act('settingsTab','help')
     t.tap('#page [data-act=handbook]')
     assert t.js("panelKey==='map'") and p.locator('#tabs').is_visible()
+    # Entering settings from the handbook is a chapter change, not a
+    # request to shrink the handbook to the floating HUD window.
+    def phone_frame():
+        return [p.locator(sel).bounding_box() for sel in ('#book','#book>.cross','#tabs')]
+
+    for size in (SIZES[0],SIZES[2],SIZES[3],SIZES[-1]):
+        resize(size)
+        before = phone_frame()
+        t.tap('#tabs [data-val=settings]')
+        assert phone_frame()==before and p.locator('#tabs').is_visible()
+        t.act('settingsTab','visual')
+        assert p.locator('#page .pref-rail nav').evaluate("e=>e.scrollWidth<=e.clientWidth+1")
+        if out:
+            p.screenshot(path=out/f'chapter-{size[0]}.png',scale='css',animations='disabled')
+        t.act('showBench')
+        t.tick()
+        assert p.evaluate("""()=>document.querySelector('.pref-rail').getBoundingClientRect().bottom
+            <=document.querySelector('#testTitle').getBoundingClientRect().top+1""")
+        t.act('settingsTab','controls')
+        t.tap('#tabs [data-val=map]')
+        assert phone_frame()==before and t.js("panelKey==='map'")
+    resize(SIZES[0])
     t.tap('#book>.cross')
     t.act('settings')
     p.touchscreen.tap(8,200)
@@ -143,8 +186,136 @@ def exercise(p, out):
     t.run("touched=false;settingsTab='controls';openPage('settings')")
     assert p.locator('#tabs').is_visible()
     assert p.locator('#page input[data-tune]').first.get_attribute('data-tune')=='sensitivity'
+    p.set_viewport_size(dict(width=1440,height=900))
+    p.wait_for_function("document.querySelector('#book').offsetWidth>800")
+    # Going from another handbook chapter to Settings must leave the book
+    # edges, chapter buttons and close target exactly where they were.
+    def geometry():
+        return p.evaluate("""()=>['#book','#book>.cross','#tabs','#tabs [data-val=trails]',
+            '#tabs [data-val=settings]'].map(sel=>{
+              const r=document.querySelector(sel).getBoundingClientRect()
+              return [r.left,r.top,r.width,r.height]
+            })""")
+    p.locator('#tabs [data-val=trails]').click()
+    frame = geometry()
+    p.locator('#tabs [data-val=settings]').click()
+    assert geometry()==frame, (frame,geometry())
+    toggle = p.locator('#page [data-act=togglePref][data-val=dynamicLook]')
+    toggle.focus()
+    was = t.js('profile.dynamicLook')
+    toggle.press('Space')
+    assert toggle.evaluate("el=>el===document.activeElement") and t.js('profile.dynamicLook')!=was
+    assert p.locator('#page [data-val=rawLook]').is_hidden()==was
+    toggle.press('Space')
+    assert t.js('profile.dynamicLook')==was
+    # Even when the scrollbar is at its end, hiding raw input must not
+    # move the switch away from a second click at the same coordinates.
+    t.run("dom('page').scrollTop=dom('page').scrollHeight")
+    before=toggle.bounding_box()
+    for expected in (not was,was):
+        p.mouse.click(before['x']+before['width']-16,before['y']+before['height']/2)
+        assert t.js('profile.dynamicLook')==expected
+        assert abs(toggle.bounding_box()['y']-before['y'])<1
+    assert t.js("!dom('settingsBody').style.paddingBottom")
+    ranges = p.locator('#page .control-ranges input')
+    assert ranges.count()==10
+    bounds = ranges.evaluate_all("items=>items.map(e=>[e.offsetWidth,e.parentElement.offsetHeight,e.parentElement.offsetTop])")
+    assert all(120<=w<=235 and h<=40 for w,h,_ in bounds),bounds
+    assert len({top for _,_,top in bounds})==5,bounds
+    slider = ranges.first
+    previous = float(slider.input_value())
+    slider.press('ArrowRight')
+    assert abs(t.js('profile.sensitivity')-previous-.01)<1e-6
+    assert slider.get_attribute('aria-valuetext')==p.locator('#val-sensitivity').inner_text()
+    slider.press('Escape')
+    assert t.js("!panelKey")
+    p.keyboard.press('m')
+    chapter=p.locator('#tabs [data-val=settings]')
+    chapter.press('Enter')
+    assert chapter.evaluate('el=>el===document.activeElement')
+    p.keyboard.press('Tab')
+    assert t.js("panelKey==='settings'&&dom('page').contains(document.activeElement)")
+    # On smaller desktops the same switches wrap onto more lines. Keep
+    # the keyboard cursor inside the scrollport as the layout changes.
+    p.locator('#settingsBody [data-val=boolLeft]').press('Tab')
+    p.set_viewport_size(dict(width=1024,height=576))
+    t.tick()
+    assert p.locator('#settingsBody [data-val=showCompass]').evaluate("""el=>{
+      const b=el.getBoundingClientRect();
+      return el===document.activeElement && el.contains(document.elementFromPoint(b.left+b.width/2,b.top+b.height/2))
+    }""")
+    # Switching from the tall chapter directory to the short horizontal
+    # one should reveal the active chapter without resetting the page.
+    p.set_viewport_size(dict(width=970,height=514))
+    t.tick()
+    assert chapter.evaluate("""el=>{
+      const b=el.getBoundingClientRect();
+      return el.contains(document.elementFromPoint(b.right-6,b.top+b.height/2))
+    }""")
+    p.set_viewport_size(dict(width=1440,height=900))
+    t.tick()
+    # A drag across the book edge is not a click on the background.
+    heading=p.locator('.settings-head h2').bounding_box()
+    inside=(heading['x']+10,heading['y']+8)
+    outside=(3,inside[1])
+    for start,end in [(inside,outside),(outside,inside)]:
+        p.mouse.move(*start)
+        p.mouse.down()
+        p.mouse.move(*end,steps=4)
+        p.mouse.up()
+        assert t.js("panelKey==='settings'")
+    p.locator('[data-act=settingsTab][data-val=help]').click()
+    capture=p.locator('[data-act=capture][data-val=F]')
+    capture.click()
+    assert t.js("captureKey==='F'")
+    p.keyboard.press('7')
+    assert capture.evaluate("""el=>el===document.activeElement &&
+        el.querySelector('kbd').textContent==='7' && el.getAttribute('aria-label').endsWith('7')""")
+    assert p.locator('#settingsBody .record kbd').all_inner_texts().count('7')==1
+    p.keyboard.press('Tab')
+    assert t.js("panelKey==='settings' && document.activeElement.dataset.val==='V'")
+    capture.press('Enter')
+    p.keyboard.press('Escape')
+    assert t.js("panelKey==='settings' && !captureKey && keyName('F')==='7'")
+    p.locator('[data-act=resetKeys]').click()
+    assert capture.locator('kbd').inner_text()=='F'
+    assert 'F' in p.locator('#settingsBody .record kbd').all_inner_texts()
+    p.mouse.click(*outside)
+    assert t.js("!panelKey")
+    # A discarded import must not survive a chapter change. Reopening the
+    # same file and explicitly confirming it must still restore the save.
+    p.keyboard.press('Tab')
+    p.locator('#page [data-act=settingsTab][data-val=save]').click()
+    with p.expect_download() as saved:
+        p.locator('#page [data-act=export]').click()
+    profile = json.loads(saved.value.path().read_text(encoding='utf8'))
+    assert profile['name']=='横屏漫游'
+    profile['name']='凌水漫游'
+    upload = dict(name='progress.json',mimeType='application/json',
+                  buffer=json.dumps(profile,ensure_ascii=False).encode())
+    for step in ('cancel','chapter','confirm'):
+        p.set_input_files('#importFile',upload)
+        confirm = p.locator('#page [data-act=confirmRestore]')
+        confirm.wait_for()
+        assert t.js("pendingSave.name==='凌水漫游' && profile.name==='横屏漫游'")
+        if step=='confirm':
+            confirm.click()
+            assert t.js("!pendingSave && !panelKey && profile.name==='凌水漫游'")
+            break
+        if step=='chapter':
+            p.locator('#tabs [data-val=map]').click()
+            assert t.js("!pendingSave && panelKey==='map'")
+            p.locator('#tabs [data-val=settings]').click()
+        else:
+            p.locator('#page [data-act=settings]').click()
+        assert t.js("!pendingSave && panelKey==='settings' && profile.name==='横屏漫游'")
+    p.keyboard.press('Tab')
+    title = p.locator('#page [data-act=title]')
+    assert title.inner_text()=='返回首页'
+    title.click()
+    assert t.js("activeScene==='intro' && !dom('parcel').hidden && dom('document').hidden")
     assert not issues,issues[:5]
-    print('PASS',len(seen),'phone settings layouts, switching, rotation, sliders, persistence, reset and desktop controls')
+    print('PASS',len(seen),'phone settings layouts, rotation, persistence, stable controls, keyboard focus, desktop frame and import')
 
 
 if __name__=='__main__':

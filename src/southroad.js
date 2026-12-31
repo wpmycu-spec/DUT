@@ -75,7 +75,7 @@ function* assembleSouthRoad(B){
     });
   }
   function mark(a,b,l,r,c=ivory,h=.036){
-    groundRun(a,b,(l+r)*.5,1.16,(u,v)=>B.face([above(u,l,h),above(v,l,h),above(v,r,h),above(u,r,h)],c,'flat'));
+    groundRun(a,b,(l+r)*.5,1.16,(u,v)=>B.drape([above(u,l,h),above(v,l,h),above(v,r,h),above(u,r,h)],c,'flat'));
   }
   function slab(t,o,w,d,c,h=.048){
     B.face([above(t-d/2,o-w/2,h),above(t+d/2,o-w/2,h),above(t+d/2,o+w/2,h),above(t-d/2,o+w/2,h)],c,'flat');
@@ -232,19 +232,9 @@ function* assembleSouthRoad(B){
   const posts=[];
   function streetLamp(t,s,index){
     const offset=5.92*s, q=frame(t,offset);
-    const blue='#1c5189',pale='#dcded6',red='#97372e',paper='#f0e5d1';
+    const red='#97372e',paper='#f0e5d1';
     q.block(0,0,.345,.347);
-    q.cyl(0,.087,0,.211,.235,.174,blue,10,'metal');
-    q.cyl(0,.313,0,.129,.193,.31,blue,11,'metal');
-    q.cyl(0,1.055,0,.094,.127,1.207,blue,10,'metal');
-    q.cyl(0,4.689,0,.065,.095,6.062,pale,10,'metal');
-    for(const h of [.276,1.647,7.58])q.cyl(0,h,0,.105,.106,.06,h<.8?blue:grey,10,'metal');
-    const bend=u=>[-s*(.08*u+1.76*u*u),7.42+.65*(1-(1-u)**3),0];
-    for(let j=0;j<6;j++)q.rod(bend(j/6),bend((j+1)/6),.053,pale,7);
-    q.rod([0,7.16,0],[-s*1.08,7.98,0],.033,pale,7);
-    q.oval(-s*1.927,8.079,0,.556,.149,.195,'#868e91','metal',12);
-    q.oval(-s*1.927,7.998,0,.48,.102,.166,'#ffeacd','lit',12);
-    q.light(-s*1.943,7.948,0,2.37,'#ffdf9c');
+    q.streetLight('south',-s*PI/2);
     posts.push([t,offset]);
     if(t<125&&index%2===0)return;
     const mottos=[['团结进取','求实创新'],['海纳百川','自强不息'],['学在大工','青春凌水'],['连理同心','大工同行']];
@@ -564,7 +554,7 @@ function* assembleSouthRoad(B){
     const up=ring(0,rim),inner=ring(.079,rim),outFoot=ring(0,-.047),inFoot=ring(.079,-.047);
     for(let i=0;i<4;i++){
       const j=(i+1)%4;
-      B.face([up[i],up[j],inner[j],inner[i]],i%2?'#adaea4':'#bcb9b1');
+      B.drape([up[i],up[j],inner[j],inner[i]],i%2?'#adaea4':'#bcb9b1');
       B.face([up[i],up[j],outFoot[j],outFoot[i]],'#999990');
       B.face([inner[i],inner[j],inFoot[j],inFoot[i]],'#72736d');
     }
@@ -716,7 +706,7 @@ function buildLingshui(B){
   }
   function paint(a,b,l,r,color=white,height=.03){
     if(l>r)[l,r]=[r,l];
-    split(a,b,1.68,(s,t)=>B.face([pt(s,l,height),pt(t,l,height),pt(t,r,height),pt(s,r,height)],color,'flat'));
+    split(a,b,1.68,(s,t)=>B.drape([pt(s,l,height),pt(t,l,height),pt(t,r,height),pt(s,r,height)],color,'flat'));
   }
   const curbCuts=[[4.98,10.18],[251.95,255.35],[559.23,562.46],[603.91,607.56]];
   const brickRuns=[[18.41,251.95],[255.35,555.32]];
@@ -1264,22 +1254,9 @@ function buildLingshui(B){
       treeAt(s,r,bankSeed()<.24?'pine':'decid',8.25+bankSeed()*5.41);
   }
   function cityLamp(s,k){
-    const b=frame(s,k*4.972),h=8.61;
+    const b=frame(s,k*4.972);
     b.block(0,0,.208,.207);
-    b.cyl(0,h*.5,0,.063,.117,h,'#b2b8b7',8,'metal');
-    b.cyl(0,.29,0,.131,.212,.584,'#5e6e76',8,'metal');
-    const shoe=b.frame(0,0,k*PI/2);
-    shoe.box(0,.069,0,.374,.131,.371,'#6e7a7c',0,'metal');
-    shoe.cyl(0,.572,0,.149,.153,.056,'#a5aeae',8,'metal');
-    shoe.box(0,.962,.096,.119,.354,.042,'#788787',0,'metal');
-    shoe.box(0,.963,.121,.098,.313,.014,'#a8b0af',0,'metal');
-    for(const t of [-1,1])shoe.box(0,.962+t*.118,.132,.026,.023,.013,'#4a5253',0,'metal');
-    b.rod([0,h-.776,0],[-.917*k,h-.044,0],.061,'#bdc0bc');
-    b.rod([-.917*k,h-.044,0],[-2.117*k,h+.212,0],.053,'#b4b9b8');
-    b.rod([0,h-.212,0],[-1.582*k,h+.106,0],.022,'#a6acae');
-    b.oval(-2.268*k,h+.217,0,.658,.114,.248,'#6b797e','metal');
-    b.oval(-2.268*k,h+.146,0,.581,.083,.198,'#ffe8ba','lit');
-    b.light(-2.222*k,h+.009,0,1.701);
+    b.streetLight('city',-k*PI/2);
   }
   for(const k of side){
     for(let s=k>0?106.96:257.47;s<end;s+=31.448){
@@ -2817,7 +2794,7 @@ function westGarden(B){
   young.cyl(0,1.884,0,.149,.155,.113,'#444942',8,'metal');
   for(const [x,z,h] of [[-120.128,124,4.466],[-121.943,124.31,5.846],[-123.81,123.971,5.118]]){
     const g=at(x,z);
-    g.box(0,.528,0,.155,1.211,.149,'#5e5040',0,'bark');
+    g.cyl(0,.521,0,.067,.102,1.197,'#5e5040',11,'bark');
     g.block(0,0,.166,.163);
     courtClump(g,0,h*.528,0,1.232,h*.47,1.146,'#436738','evergreen','cypress');
     courtClump(g,.482,h*.421,.411,.963,h*.321,.787,'#527037','evergreen','cypress');
@@ -2965,7 +2942,28 @@ function westStreetCorner(B,snow=null){
   const diagonal=[[-80.789,170.382],[-77.159,175.602],[-72.969,181.55],[-64.362,194.7],[-58.1,203.886]];
   B.path(diagonal,3.264,'squaretile');
   for(const [x,z,l] of [[-79.686,166.744,5.113],[-62.956,171.957,7.865]]){
-    if(B.free(x,z,.574))courtHedge(B,x,z,l,.703,.93,.136)
+    if(!B.free(x,z,.574))continue;
+    courtHedge(B,x,z,l,.703,.93,.136);
+    // Plant in a cut-out in the paving. Keep the low granite edging
+    // below the foliage and follow the slope along each individual run.
+    const bed=at(x,z,.136),end=l*.5+.082;
+    bed.ground(rectAt(0,0,2*end,1.078),'treewell');
+    // Low folded leaves emerge from gaps in the front of the bed.
+    // Keep the roots in the soil and out of the paving under the lip.
+    const greens=randomSeed(round(327*x+7381*z));
+    for(let u=-end+.17;u<end-.11;u+=.135+.323*greens()){
+      const h=.074+.099*greens(),v=.451-.023*greens();
+      courtClump(bed,u,bed.g(u,v)+h*.91,v,.117+h*.529,h,.108,
+        pick(['#3c5c32','#5f7636','#516843','#547241'],greens),'leaf','rosette',2)
+    }
+    const lip=(u,v)=>[u,bed.g(u,v)+.012,v];
+    for(const s of [-1,1]){
+      step(-end,end,1.31,(a,b,j)=>{
+        bed.beam(lip(a+.003,s*.535),lip(b-.003,s*.535),.087,.098,
+          j%3===1?'#a7a394':'#b0ab9c','granite')
+      });
+      bed.beam(lip(s*(end+.0435),-.5785),lip(s*(end+.0435),.5785),.087,.098,'#aea899','granite')
+    }
   }
   for(const [x,z] of [[-75.927,173.796],[-69.91,181.793],[-63.079,191.161],[-56.417,201.079]]){
     if(B.free(x,z,.71))B.lamp(x,z,4.394)

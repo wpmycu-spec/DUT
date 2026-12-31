@@ -19,14 +19,17 @@ import time
 ROOT = Path(__file__).resolve().parent.parent
 JOBS = {
     "unit": [
-        "node detail.js", "node assembly.cjs", "node court_walks.cjs", "node main_hall.cjs", "node pavilion.cjs", "node library_walks.cjs", "node teaching_walks.cjs", "node gym_walks.cjs", "node stadium_walks.cjs", "node bridge_walk.cjs", "node sight.cjs", "node pacing.cjs", "node pointer.cjs", "node cycling.cjs", "node jump.cjs", "node footprints.cjs", "node save_tabs.cjs", "node network_identity.cjs", "node network_recovery.cjs", "node rainbow.js", "node xishan.cjs",
+        "node detail.js", "node assembly.cjs", "node court_walks.cjs", "node main_hall.cjs", "node pavilion.cjs", "node library_walks.cjs", "node teaching_walks.cjs", "node gym_walks.cjs", "node stadium_walks.cjs", "node field_geometry.cjs", "node air_geometry.cjs", "node bridge_walk.cjs", "node sight.cjs", "node pacing.cjs", "node pointer.cjs", "node walk_music.cjs", "node cycling.cjs", "node jump.cjs", "node footprints.cjs", "node save_tabs.cjs", "node network_identity.cjs", "node network_recovery.cjs", "node rainbow.js", "node xishan.cjs",
         "node gate_passages.cjs", "node wayfinding.cjs", "node west_garden.cjs",
         "node bochuan_atrium.cjs", "node lake_terraces.cjs", "node west_track.cjs",
-        "node mingde_fronts.cjs", "node college_fronts.cjs",
+        "node mingde_fronts.cjs", "node college_fronts.cjs", "node haiyu_depth.cjs",
         "node gate_detail.cjs", "node hd10_lake.cjs", "node lily_detail.cjs", "node hd10_plaza.cjs", "node fountain.cjs", "node hd10_secrets.cjs",
-        "node research_walks.cjs", "node streets.cjs", "node building_types.cjs", "node vehicle_details.cjs", "node tube_traffic.cjs",
-        "node gait.cjs", "node people.cjs", "node people_perf.cjs --quick", "node hedges.cjs",
-        "node season_canopy.cjs", "node season_ground.cjs", "node season_hedges.cjs",
+        "node research_walks.cjs", "node streets.cjs", "node terrain.cjs", "node building_types.cjs", "node vehicle_details.cjs", "node tube_traffic.cjs",
+        "node gait.cjs", "node people.cjs", "node songbirds.cjs", "node student_details.cjs",
+        "node people_perf.cjs --quick", "node hedges.cjs", "node hydrangeas.cjs",
+        "node avatar_fit.cjs", "node avatar_passes.cjs", "node cat_model.cjs", "node cat_camera.cjs",
+        "node mobile_profiles.cjs", "node phone_clarity.cjs",
+        "node season_canopy.cjs", "node sprigs.cjs", "node streetlights.cjs", "node season_ground.cjs", "node season_hedges.cjs",
         "node field_residences.cjs", "node field_future.cjs",
         "bridgegame.py", "community_dorm.py", "community_study.py", "community_events.py",
         "network.py --roster", "network_privacy.py", "network_blocks.py", "network_lines.py", "network_delivery.py", "network_world.py --extensions", "network_deploy.py",
@@ -34,20 +37,23 @@ JOBS = {
     ],
     "browser": [
         "geometry.py --cpu --all --strict", "performance.py --strict --visibility", "resources_browser.py --touch --compare",
-        "hd10_hud.py", "campus_map_browser.py", "flight_keys_browser.py", "street_flight_browser.py",
+        "hd10_hud.py", "mobile_settings.py", "campus_map_browser.py", "flight_keys_browser.py", "street_flight_browser.py",
         "hd10_bikes.py", "render_stability.py", "render_stability.py --desktop",
         "startup_browser.py", "launch_browser.py", "gate_story_browser.py", "winter_browser.py", "shader_batches.py", "sound_browser.py", "voice_browser.py", "tours_browser.py", "stability_browser.py", "landscape_browser.py", "phone_touch.py 320 568", "phone_touch.py 390 844 --safe 47 0 34 0",
         "phone_touch.py 740 360 --safe 0 44 21 44", "touch_update.py", "tabs_browser.py", "routes_browser.py --all --day", "endurance_browser.py --touch",
         "session_browser.py", "day_browser.py --touch", "letter_browser.py", "arrival_browser.py", "arrival_browser.py --full", "arrival_browser.py --interface",
         "semester_browser.py", "events_browser.py", "focus_browser.py", "room_variants.py --mobile",
-        "bridge_web.py --campus", "dorm_browser.py", "dorm_reunion.py", "camera_browser.py", "framing_browser.py", "presence_tags.py",
+        "bridge_web.py --campus", "dorm_browser.py", "dorm_reunion.py", "camera_browser.py", "framing_browser.py",
+        "scenic_browser.py", "album_browser.py", "presence_tags.py",
         "network.py --browser", "network_saver.py --browser", "network_world.py --browser --extensions",
         "network_sync.py --browser", "network_transfer.py --game --browser",
         "network_https.py", "showcase_browser.py", "social_browser.py", "offline_browser.py",
     ],
     "render": [
+        "coat_programs.py",
         "lighting_browser.py", "sky_light.py", "porch_light.py", "window_light.py", "lake_light.py",
-        "lens_browser.py", "road_material.py", "hd10_west.py", "render_stability.py --webgl", "render_stability.py --webgl --desktop",
+        "lens_browser.py", "road_material.py", "haiyu_browser.py", "hd10_west.py",
+        "render_stability.py --webgl", "render_stability.py --webgl --desktop",
         "shelter_weather.py", "winter_browser.py --webgl", "stability_browser.py --webgl", "session_browser.py --webgl", "day_browser.py --webgl", "arrival_browser.py --full --captures review/follow",
         "endurance_browser.py --webgl --touch --cycles 3",
         "performance.py --webgl --compare-boxes --compare-sight --compare-groves --quality 0 --width 768 --height 432 --views west,rainbow,lake,main,read",
@@ -87,6 +93,8 @@ def check(args):
                 command = [sys.executable, '-B', '-X', 'utf8', '-u', 'tests/' + parts[0], *parts[1:]]
             if args.soft and parts[0] in ('release_browser.py', 'performance.py', 'entry_hd.py'):
                 command += ['--soft']
+            if args.soft and parts[0] == 'coat_programs.py':
+                command += ['--channel', 'soft']
             n += 1
             print(f'[{n:02}] {suite}   {entry}', flush=True)
             if args.list:

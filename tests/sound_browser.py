@@ -171,7 +171,28 @@ def check(page, url):
         page.wait_for_function("end=>contexts.at(-1).currentTime>end", arg=end)
         assert page.evaluate('peak()<.0001')
 
-    # Meter the outdoor loop with all other channels off. Toggling it does
+    # Meter the two original scores through the same sample player, room
+    # and panning that feed the game. Neither requires an MP3 decoder.
+    tracks = js("""(async()=>{
+      const result=[];
+      for(const index of [1,2]){
+        const ctx=new OfflineAudioContext(2,36000,24000);
+        const score=createEntryScore(ctx,ctx.destination);
+        const player=score.walk(ctx.destination,index,null);
+        player.enable(true);player.enable(false);
+        const buffer=await ctx.startRendering(),a=buffer.getChannelData(0),b=buffer.getChannelData(1);
+        let peak=0,power=0,width=0;
+        for(let j=0;j<a.length;j++){
+          peak=Math.max(peak,Math.abs(a[j]),Math.abs(b[j]));
+          power+=a[j]*a[j]+b[j]*b[j];width+=(a[j]-b[j])**2
+        }
+        result.push([peak,Math.sqrt(power/(2*a.length)),Math.sqrt(width/a.length)])
+      }
+      return result
+    })()""")
+    assert all(.05<peak<.85 and .012<rms<.19 and width>.001 for peak,rms,width in tracks), tracks
+    print('PASS stereo walking scores, peak, RMS and side levels', tracks)
+    # Meter the outdoor playlist with all other channels off. Toggling it does
     # not stop the master, the landmark cues or the evening concert.
     assert js("profile.walkMusic && cleanProgress({version:2}).walkMusic")
     js("""Object.assign(profile,{volWorld:0,volFX:0,volMusic:92});setSound(true);tickSounds()""")
@@ -206,7 +227,83 @@ def check(page, url):
     silent()
     js("elapsed+=181;moveTo('lake');walker.speed=2;updateHUD(true)")
     silent()  # already heard in this light
+    # Isolate the fountain from the walk loop and all environmental beds.
+    js("season=1;moveTo('fountain');elapsed=23.7;tickSounds()")
+    page.wait_for_function('peak()>.004')
+    page.wait_for_function('t=>contexts.at(-1).currentTime>t', arg=page.evaluate('contexts.at(-1).currentTime+.8'))
+    assert page.evaluate('peak()>.001'), 'silent across the water loop'
+    js("season=3;tickSounds()")
+    # Let the previous phrase's release pass before checking the snowy court.
+    page.wait_for_function('t=>contexts.at(-1).currentTime>t', arg=page.evaluate('contexts.at(-1).currentTime+.8'))
+    page.wait_for_function('peak()>.004')
+    js("season=0;elapsed=9;tickSounds()")
+    page.wait_for_function('peak()>.004')
+    js("openPage('settings');tickSounds()")
+    silent()
+    js("closePage();elapsed=17;tickSounds()")
+    page.wait_for_function('peak()>.004')
+    assert js("startCamera();tickSounds();mode.kind==='camera'&&!mode.review")
+    page.wait_for_function('t=>contexts.at(-1).currentTime>t', arg=page.evaluate('contexts.at(-1).currentTime+.75'))
+    assert page.evaluate('peak()>.001'), 'opening the live camera silenced the fountain'
+    # The clock is paused in review. Exercise the real shutter transition,
+    # with a small 2D backing store in place of the WebGL drawing buffer.
+    assert js("""Object.assign(renderer,{
+      getPixelRatio(){return 1},
+      setDrawingBufferSize(w,h){
+        screenCanvas.width=384;screenCanvas.height=Math.round(384*h/w)
+      },
+      getContext(){return {drawingBufferWidth:screenCanvas.width,
+        drawingBufferHeight:screenCanvas.height,isContextLost:()=>false}}
+    });metrics.screenDirty=false;dispatch('album-snap');!!mode.review&&!metrics.screenDirty""")
+    silent()
+    js("resetActivity();tickSounds()")
+    page.wait_for_function('peak()>.004')
+    js("profile.volMusic=0;updateAudioMix();tickSounds()")
+    silent()
+    js("profile.volMusic=92;updateAudioMix();tickSounds()")
+    page.wait_for_function('peak()>.004')
+    js("moveTo('west');tickSounds()")
+    silent()
+    # Qingyun has a shorter listening radius but uses the same loop. The
+    # ambience and FX buses are muted here, so spray cannot pass as music.
+    js("moveTo('qingyun');elapsed=8.02;tickSounds()")
+    page.wait_for_function('peak()>.004')
+    js("walker.fly=true;walker.y=walker.floor+32;tickSounds()")
+    silent()
+    js("walker.fly=false;moveTo('qingyun');season=3;tickSounds()")
+    page.wait_for_function('peak()>.004')
+    js("season=2;elapsed=16.04;tickSounds()")
+    page.wait_for_function('peak()>.004')
+    js("profile.volMusic=0;updateAudioMix();tickSounds()")
+    silent()
+    js("profile.volMusic=92;updateAudioMix();moveTo('qingyun');tickSounds()")
+    page.wait_for_function('peak()>.004')
+    js("walker.x=qingyunPool.x+31;tickSounds()")
+    silent()
+    print('PASS both fountain scores, loop boundary, winter, menu, live camera, review, volume, altitude and distance')
     js("setSound(false)")
+    # A gesture on the title must start only the letter. Keep the real
+    # context, instrument timers across a walk, suspension and a new graph.
+    transport = js("""(()=>{
+      const start=window.setInterval,stop=window.clearInterval,running=new Set(),samples=[];
+      window.setInterval=(fn,delay,...args)=>{
+        const id=start(fn,delay,...args);running.add(id);return id
+      };
+      window.clearInterval=id=>{running.delete(id);stop(id)};
+      const graph=createAmbience(),sample=()=>samples.push(running.size);
+      try{
+        graph.enable(true);graph.land(true);graph.update({walkMusic:true,season:3});sample();
+        graph.pause(true);sample();graph.pause(false);sample();
+        graph.enable(false);sample();graph.enable(true);sample();
+        graph.opening();sample();graph.pause(true);sample();graph.pause(false);sample();
+        graph.enable(false);sample();
+        return samples
+      }finally{
+        graph.enable(false);window.setInterval=start;window.clearInterval=stop
+      }
+    })()""")
+    assert transport == [1, 0, 1, 0, 0, 1, 0, 1, 0], transport
+    print('PASS one music scheduler after returning to the title, zero while suspended')
     assert not errors, errors
     print('PASS landmark music, different day/night phrases, cooldown, menu and reading-room fades')
 

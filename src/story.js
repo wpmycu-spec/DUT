@@ -80,6 +80,10 @@ function receiveCampusMedia(){
      const img=dom('winterScenery').children[i].lastElementChild;
      if(img.hasAttribute('src'))img.src=view.image;
     }
+    RIDE_VIEWS.src=read('rear','image/webp');
+    for(const shot of SCENIC_VIEWS){
+     if(!shot.cover)shot.image=read('scenic-'+shot.id,'image/webp')
+    }
     resolve(true)
    }catch{
     window.campusError('游戏文件没有完整加载。请重新加载，或将离线包解压后，用浏览器打开云游大工.html。');
@@ -313,11 +317,12 @@ function enterGame(method,alumni=profile.role==='毕业生'){
   introState.queue=method;dom('prologue').classList.add('queued');introProgress(null,'正在准备，完成后自动进入…');
   dom('prologue').hidden=false;return;
  }
+ gateEntryRequested=false;
  introState.queue='';dom('prologue').classList.remove('queued');dom('prologue').hidden=true;
 
  if(method==='ride'){
   activeScene='ride';unlockAudio();indoor='';arrivalLight(false);
-  Object.assign(introState,{alumni,clock:0,paused:false,lookX:0,lookY:0,voice:false,greeted:false,dragResume:false});
+  Object.assign(introState,{alumni,clock:0,paused:false,lookX:0,lookY:0,voice:false,greeted:false,dragResume:false,previewCut:false});
   ride.edition(alumni);
   const cut=introState.film=profile.fullRide&&arrivalFilm.full||arrivalFilm;
   const chapters=cut.chapters||[0,7.05,21.1,27.3,41.05];
@@ -335,7 +340,7 @@ function enterGame(method,alumni=profile.role==='毕业生'){
   fitBackBuffer();filmFrame(0);return;
  }
  // Direct entry and the end of either film share the saved campus view.
- arrive(method==='resume')
+ arrive(method==='resume',method==='fresh')
 }
 function introProgress(f,label){
  if(f!=null){
@@ -348,7 +353,7 @@ function introProgress(f,label){
 function filmFrame(dt){
  let s=introState;
  if(!s.paused)s.clock+=dt;
- const film=s.film,welcome=film.welcome??43.82;
+ const film=s.film;
  if(s.clock>=film.duration){arrive(false);return}
  const info=film.sample(s.clock,s.lookX,s.lookY,profile.still,s.alumni);
  if(s.atGate!==info.walking)arrivalLight(info.walking);
@@ -356,9 +361,7 @@ function filmFrame(dt){
   s.lookX*=exp(-dt*1.22);s.lookY*=exp(-dt*1.22)
  }
  if(!s.paused){
-  if(!s.greeted&&s.clock>=welcome&&s.clock<welcome+3.54){
-   s.greeted=true;guards.find(g=>g.id==='west-1')?.hello()
-  }
+  if(info.welcomeTime>=0&&info.welcomeTime<3.54)s.greeted=true;
   // Do not replay a completed line while its subtitle lingers. Seeking
   // or unmuting clears the key and resumes at the correct word.
   if(info.voice&&s.voice!==info.voice){
@@ -370,26 +373,41 @@ function filmFrame(dt){
  if(captions.textContent!==info.caption){
   captions.textContent=info.caption;captions.dataset.speaker=info.speaker;
  }
- const lead=profile.still||s.paused?0:1-smooth(s.clock/.84);
- dom('cut').style.opacity=max(lead,info.fade);
+ // Animate against film time only. Scrubbing and reduced motion always
+ // present the whole line, including at the first millisecond of a cue.
+ const preview=s.paused||profile.still;
+ captions.style.opacity=preview||!info.caption?1:
+  .62+.38*smooth(min((s.clock-info.cue)/.14,(info.until-s.clock)/.18));
+ const lead=profile.still?0:1-smooth(s.clock/.84);
+ const dissolve=max(lead,info.fade);
+ // Don't freeze on black or flash back to it when resuming a preview.
+ if(!dissolve)s.previewCut=false;
+ else if(s.paused)s.previewCut=true;
+ dom('cut').style.opacity=s.previewCut?0:dissolve;
  dom('filmProgress').style.width=(s.clock/film.duration*100)+'%';
  dom('scrub').value=s.clock;dom('scrub').setAttribute('aria-valuetext',info.location+'，第 '+floor(s.clock)+' 秒');
  if(s.paused){
   const cuts=dom('chapters').children;
-  for(let i=0;i<cuts.length;i++)cuts[i].classList.toggle('current',s.clock>=+cuts[i].dataset.val&&(!cuts[i+1]||s.clock<+cuts[i+1].dataset.val))
+  for(let i=0;i<cuts.length;i++){
+   cuts[i].classList.toggle('current',i===info.chapter);
+   if(i===info.chapter)cuts[i].setAttribute('aria-current','step');
+   else cuts[i].removeAttribute('aria-current')
+  }
  }
  put('filmTime',filmClock(s.clock)+'　/　'+filmClock(Math.ceil(film.duration)));
  dom('filmTip').style.opacity=s.clock<7||s.paused?'1':'0';
  put('filmTip',s.paused?'已暂停　·　拖动查看四周':'拖动屏幕，看向车窗外');
  soundscape.update({film,clock:s.clock,x:camera.position.x,z:camera.position.z,night,indoor:'',speed:s.paused?0:info.speed,ride:!info.walking,standing:true,bike:false,season});
- actualRender(s.paused?0:min(.158,dt),false,{ride:!info.walking});
+ actualRender(s.paused?0:min(.158,dt),false,{ride:!info.walking,focus:info.focus,
+  shutter:!profile.still&&!s.paused&&dt>0?s.clock:undefined,
+  welcomeTime:info.welcomeTime,welcomeLine:s.alumni?'reunion':'welcome'});
 }
 function pauseFilm(value=!introState.paused){
  const s=introState;s.paused=!!value;
  dom('cinema').classList.toggle('paused',s.paused);dom('chapters').hidden=!s.paused;
  dom('playKey').innerHTML=ico(s.paused?'play':'pause');dom('playKey').title=s.paused?'继续':'暂停';
  dom('playKey').setAttribute('aria-label',dom('playKey').title);
- put('filmTip',s.paused?'已暂停　·　选择一段重看':'拖动屏幕，看向车窗外');
+ put('filmTip',s.paused?'已暂停　·　拖动查看四周':'拖动屏幕，看向车窗外');
  dom('filmTip').style.opacity=s.clock<7||s.paused?'1':'0';
  soundscape.pause(s.paused);
  if(s.paused)voiceNow?.pause();else if(voiceNow&&profile.audio)voiceNow.play().catch(()=>{});
@@ -400,37 +418,42 @@ function seekFilm(sec,play=false){
  stopVoice();
  const s=introState;
  s.clock=clamp(sec,0,s.film.duration-.01);soundscape.seek(s.clock);
- s.lookX=s.lookY=0;s.voice=s.greeted=false;
+ s.lookX=s.lookY=0;s.voice=s.greeted=s.previewCut=false;
  if(play){s.dragResume=false;pauseFilm(false)}
  else if(!s.paused){s.dragResume=true;pauseFilm(true)}
  queueDraw()
 }
-function arrive(resume=false){
+function arrive(resume=false,lake=false){
  leaveArrival();
  const firstArrival=!profile.arrived&&!profile.last&&!profile.visits.length;
- const returning=activeScene==='ride'?introState.alumni:profile.role==='毕业生';
+ const byBus=activeScene==='ride',returning=byBus?introState.alumni:profile.role==='毕业生';
  arrivalFilm.end();stopVoice();soundscape.land(resume);soundscape.pause(false);metrics.prev=metrics.start=0;
  dom('cinema').hidden=true;dom('prologue').hidden=true;
- activeScene='walk';dom('hud').hidden=false;
+ activeScene='walk';screenCanvas.tabIndex=0;dom('hud').hidden=false;
  season=profile.season;indoor='';setLighting(profile.period);
  campusWeather.restore(profile);modulesUI.day.restoreTime();
- const p=arrivalFilm.landing,old=resume&&profile.last;
- const t=old||p;placeWalker(t.x,t.z,t.yaw,t.pitch,t.floor);
- walker.third=!!(resume&&profile.third);
+ if(lake)scenicWalk.landAtLake(profile.arrived&&profile.last);
+ else{
+  const t=resume&&profile.last||arrivalFilm.landing;
+  placeWalker(t.x,t.z,t.yaw,t.pitch,t.floor);
+  walker.third=!!(resume&&profile.third);
+  if(resume)scenicWalk.resume(t)
+ }
  displayOff=profile.immersive;dom('backUI').hidden=!displayOff;queueDraw();
  profile.arrived=true;saveProgress();updateHUD(true);
- if(!resume)visitStop('west',true);
+ if(!resume)visitStop(lake?'lake':'west',true);
  firstFrame.whenReady(()=>{
   mobileHUD.wake();
   if(!reduceMotion())dom('hud').animate?.([{opacity:.1},{opacity:1}],{duration:650,easing:'ease-out'});
   if(resume){toast('欢迎回来，'+profile.name,'heart');return}
-  showLandmark('大连理工大学',returning?'欢迎回家 · 西南门':'凌水校区 · 西南门');
+  if(lake)showLandmark('凌水湖畔',seasons[season]+'　/　'+(returning?'欢迎回家':'大连理工大学'));
+  else showLandmark('大连理工大学',returning?'欢迎回家 · 西南门':'凌水校区 · 西南门');
   if(firstArrival){
-   if(!returning&&!profile.extras.gate)offerStory();
+   if(byBus&&!returning&&!profile.extras.gate)offerStory();
    guideBrief('welcome');arrivalHints.show()
   }
  });
- if(resume&&profile.trail)nextTrailPoint();
+ if((resume||lake)&&profile.trail&&!route)nextTrailPoint();
  // Direct entry, a returning student and the end of either film all land
  // here. No profile is sent from the title screen or during registration.
  if(net.status().state==='offline'){
@@ -444,21 +467,25 @@ function arrive(resume=false){
  }
 }
 
-const gateEntryRequested=new URLSearchParams(location.search).get('start')==='gate';
-function isNewArrival(){return !profile.arrived&&!gateEntryRequested}
+let gateEntryRequested=!!window.campusGate;
+function canResume(){return !!(profile.arrived&&profile.last&&!gateEntryRequested)}
 function paintEntry(){
  paintRideKey();
- const p=profile,first=isNewArrival(),letter=dom('unseal'),walk=dom('fastStart');
- // Keep the primary action first for touch, keyboard and screen readers.
- const primary=first?letter:walk;
- if(primary.parentElement.firstElementChild!==primary)primary.parentElement.prepend(primary);
- letter.dataset.act='unseal';
- walk.dataset.act=first?'skipIntro':'startNow';
- const resume=p.arrived&&!gateEntryRequested&&p.last;
+ const p=profile,letter=dom('unseal'),walk=dom('fastStart'),gate=dom('enterGate');
+ const resume=canResume(),lake=dom('lakeStart');
+ // The primary action never moves while the saved profile loads. Keep
+ // the keyboard order identical to the visible order on repeat visits.
+ const row=resume||gateEntryRequested?letter.parentElement:walk.parentElement;
+ if(gate.parentElement!==row)row.insertBefore(gate,row===walk.parentElement?lake:null);
+ lake.hidden=!resume&&!gateEntryRequested;
+ // An early click on the lake (before the save was read) must still
+ // honour the button the player saw, even if a resume is now available.
+ walk.dataset.act=resume||gateEntryRequested?'startNow':'lakeStart';
  put('openLabel',p.arrived?'重温报到':'新生报到');
- put('roamLabel',first?'跳过剧情':resume?'继续漫游':'开始漫游');
- walk.title=first?'跳过报到剧情，从西南门外步行入校':resume?'回到上次的位置':'从西南门外步行入校';
- dom('enterGate').hidden=!p.arrived||gateEntryRequested;
+ put('roamLabel',gateEntryRequested?'西南门入校':resume?'继续漫游':'去凌水湖逛逛');
+ walk.title=gateEntryRequested?'从西南门外步行入校':resume?'回到上次的位置':'在凌水湖畔看红桥倒影';
+ gate.hidden=gateEntryRequested;
+ put('gateLabel',resume?'回到西南门':'自由漫游');
  letter.title=p.opened?'重读通知书，乘车入校':'拆开通知书，乘车入校';
  const b=dom('joinMode');b.hidden=!net.worldAvailable();
  if(!b.hidden){
@@ -472,13 +499,13 @@ function toTitle(){
  leaveArrival();
  arrivalHints.hide();
  modulesUI.gate?.leave();
- scenicWalk.clear();
  fieldRun=null;dom('paceReport').hidden=true;
  toursUI.dismiss();saveProgress();modulesUI.events?.cancel?.('travel');resetActivity();hideChat();closePage();clearRoute();
+ scenicWalk.clear();
  freeMouse.release();releaseMotion();endQuarrel();stopVoice();playConcert(false);
  net.disconnect();if(activeCycle)useCycle(null);
  soundscape.enable(false);audioUp=false;
- activeScene='intro';indoor='';roomOrigin='';outdoorEntry=null;campusWeather.restore();
+ activeScene='intro';screenCanvas.tabIndex=-1;indoor='';roomOrigin='';outdoorEntry=null;campusWeather.restore();
  dom('cinema').hidden=true;dom('hud').hidden=true;dom('landmark').hidden=true;
  dom('overhead').replaceChildren();dom('prologue').hidden=false;dom('parcel').hidden=false;dom('document').hidden=true;
  paintEntry();paintSoundButtons();introProgress(1,entryText())

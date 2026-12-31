@@ -138,16 +138,14 @@ def play(page, path, touch, output, alternate=False):
     js("Object.assign(profile,{audio:false,still:true,quality:0,autoQuality:false});applyQuality();paintEntry()")
     if path == 'map':
         # Skipping the arrival film must still leave both choices on the map.
-        press('#fastStart')
+        press('#enterGate')
         page.fill('#nick', '随便走走')
         press('#atelier [data-act=saveLook]')
         js('tickTest();updateHUD(true)')
         check("activeScene==='walk' && !panelKey && !profile.extras.gate?.stage")
-        invitation()
+        check("dom('arrivalChoice').hidden && !dom('tutorial').hidden && profile.visits.includes('west')")
         check("!dom('arrivalHints').hidden && !dom('arrivalHints').contains(document.activeElement)")
         press('#tutorial [data-act=lessTips]')
-        invitation()
-        press('#arrivalChoice [data-act=roam]')
         check("dom('arrivalChoice').hidden && dom('tutorial').hidden && !panelKey && !route && !profile.extras.gate")
         press('#minimap')
         press('#placeList [data-act=place][data-val=west]')
@@ -294,6 +292,22 @@ def play(page, path, touch, output, alternate=False):
         assert '推着车上去' in page.locator('#activity').inner_text()
     stage(2)
     assert page.locator('#activity [data-act=gate-open]').is_visible()
+    old_size = page.viewport_size
+    for w, h in [(480, 270), (740, 320), (1280, 720), (320, 568), (393, 852)]:
+        page.set_viewport_size(dict(width=w, height=h))
+        check("""(()=>{
+          resize();activityView();
+          const guard=mode.kind==='guard',g=mode.g;
+          const [x,z]=guard?[g.x,g.z]:cats.loc(mode.i);
+          const y=guard?g.y:floorAt(x,z);
+          const point=h=>V3(x,y+h,z+(guard?0:.2)).project(camera);
+          const top=(1-point(guard?1.86:.48).y)*innerHeight/2;
+          const chin=(1-point(guard?1.33:.265).y)*innerHeight/2;
+          return top>0 && chin>top && chin<dom('activity').querySelector('.field-pane').offsetTop
+             && mode.focus?.distance>0 && mode.focus.amount>0
+        })()""")
+    page.set_viewport_size(old_size)
+    js('resize();activityView()')
     capture('encounter')
     if touch:
         press('#activity [data-act=gate-open]')
@@ -308,6 +322,22 @@ def play(page, path, touch, output, alternate=False):
     action('gate-finish')
     check("panelKey==='day'")
     stage(3)
+    walk_link = page.locator('#page [data-act=framing-book]')
+    assert walk_link.count() == 1
+    assert ('团长' if path=='cat' else '箱子') in page.locator('.day-hero').inner_text()
+    assert walk_link.inner_text() == '和小凌去拍照'
+    for w,h in ([(480,270),(568,320),(844,390)] if touch else [(1280,800)]):
+        page.set_viewport_size(dict(width=w,height=h))
+        assert walk_link.evaluate("""e=>{
+          const a=e.getBoundingClientRect(),b=e.previousElementSibling.getBoundingClientRect();
+          return a.bottom<=innerHeight && a.top<b.bottom && a.right<=innerWidth &&
+            e.contains(document.elementFromPoint(a.left+a.width/2,a.top+a.height/2));
+        }"""), (w,h,path)
+        capture(f'{w}-walk-offer')
+    action('framing-book')
+    check("panelKey==='framing' && !profile.extras.day.run")
+    assert ('团长' if path=='cat' else '箱子') in page.locator('.frame-booklet').inner_text()
+    js("openPage('day')")
     rewards = js('[profile.gifts,profile.kp]')
     js("dispatch('gate-finish');dispatch('gate-finish')")
     stage(3)
@@ -356,6 +386,12 @@ def play(page, path, touch, output, alternate=False):
     action('gate-post')
     phrase = '笔记本' if path == 'cat' else '小轮子'
     assert phrase in page.locator('.gate-scene').inner_text()
+    art = page.locator('.gate-film')
+    assert ('笔记本' if path == 'cat' else '装回轮子') in art.get_attribute('aria-label')
+    assert art.evaluate("""svg=>{
+      const paints=svg.querySelectorAll('[fill^="url("]');
+      return paints.length>0 && [...paints].every(el=>svg.querySelector(el.getAttribute('fill').slice(4,-1)))
+    }""")
     capture('return')
     action('day')
     check("gateUI.waiting()&&!profile.extras.gate.reply")

@@ -134,7 +134,7 @@ window.campusProfile=(()=>{
    geometries,textures,programs:renderer.info.programs.length,variety,
    width:screenCanvas.width,height:screenCanvas.height}
  }
- function compareSight(){
+ function compareSight(reference=()=>renderer.render(scene,camera)){
   // Freeze camera, uniforms and animated meshes. Render once with every
   // distance-qualified object and once with the additional screen filter.
   const gl=renderer.getContext(),w=screenCanvas.width,h=screenCanvas.height;
@@ -148,7 +148,7 @@ window.campusProfile=(()=>{
    if(old!==staticStage.children)throw Error('Lost static group');
    return {rgba,tri:renderer.info.render.triangles,calls:renderer.info.render.calls}
   }
-  const a=capture(campusSight.draw),b=capture(()=>renderer.render(scene,camera));
+  const a=capture(campusSight.draw),b=capture(reference);
   let diff=0,peak=0;
   for(let i=0;i<a.rgba.length;i+=4){
    let p=0;

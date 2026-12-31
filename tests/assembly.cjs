@@ -22,7 +22,7 @@ const build=Function('T','webgl2',`
  // The production check lives next to the depth shader, outside the slice above.
  ${part('shading','const pairedSun=','if(compactTransforms&&!pairedSun)')}
  ${part('groves','const groveUnits=','const treeVS=')}
- return {maskRows,batches,triBatches,polygonFace,savedMeshes,pairedBoxes,commitGeometry,CampusBatch,CampusFaces,compactStaticFaces,facePalette,groveIndex,grovePoint,groveHeight,groveUnits,roundSolid}
+ return {maskRows,batches,triBatches,polygonFace,savedMeshes,pairedBoxes,commitGeometry,CampusBatch,CampusFaces,batchSpares,compactStaticFaces,facePalette,groveIndex,grovePoint,groveHeight,groveUnits,roundSolid}
 `);
 const game=build(T,true);
 let seed=667;
@@ -92,6 +92,7 @@ async function primitives(game,packed,shared=packed){
   game.batches.set(batch,item)
  }
  await game.commitGeometry();
+ assert.equal(game.batchSpares.size,0,'staging buffers held after upload');
  const seen=new Set(),boxes=new Set(game.pairedBoxes);
  assert(boxes.size>0,'Missing paired boxes');
  assert(game.savedMeshes.length>10,'Test skipped spatial partitioning');
@@ -127,6 +128,30 @@ async function primitives(game,packed,shared=packed){
 }
 // The same builder may grow past the Uint16 index limit and shrink
 // again on upload. Preserve the values, including already written UVs.
+function growingFaces(){
+ // Let two builders alternate. Every new eight-triangle fan fits in
+ // the vertex buffer much longer than in a quad-sized index buffer.
+ const scene=build(T,true),a=new scene.CampusFaces(0),b=new scene.CampusFaces(0);
+ const fan=Array.from({length:10},(_,i)=>[1,Math.cos(i),Math.sin(i)]);
+ const normal=new T.Vector3(1,0,0),uv=fan.map((_,i)=>[i+1,4]);
+ const count=24;
+ for(let i=0;i<count;i++){
+  scene.polygonFace(fan,[7,11,13],1,uv,normal,a);
+  if(i>=4)scene.polygonFace(fan,[19,21,23],2,i===4?uv:null,normal,b)
+ }
+ for(const q of [a,b]){
+  const g=q.geometry(),attr=g.attributes,n=q===a?count:count-4;
+  assert.equal(g.index.count,n*24);
+  for(let f=0;f<n;f++){
+   for(let i=0;i<8;i++)assert.deepEqual([...g.index.array.subarray(f*24+3*i,f*24+3*i+3)],
+    [f*10,f*10+i+1,f*10+i+2]);
+   for(let k=0;k<10;k++){
+    assert.equal(attr.uv.getX(f*10+k),q===a||!f?k+1:0);
+    assert.equal(attr.finish.array[(f*10+k)*4],q===a?7:19)
+   }
+  }
+ }
+}
 function wideFaces(){
  const q=new game.CampusFaces(0);
  q.ensure(32000,true);
@@ -261,9 +286,43 @@ function groves(){
  assert(error<=.001);
  console.log('Grove indices, six overflow boundaries and retained vertices verified. Max axis error',error*1000,'mm.')
 }
+// Distinct diameters, colours and orientations must travel together.
+// Leave pointed ends, other cells and the WebGL1 depth path untouched.
+async function profiles(active){
+ const game=build(T,active),mat=new T.Matrix4(),expected=[];
+ for(const [spec,lod,x] of [
+   ['12:20',1,0],['20:20',1,0],['20:4',1,0],['0:20',1,0],['14:20',1,96],['9:20',8,0]
+ ]){
+  const b=new game.CampusBatch('c:7:'+spec,lod);
+  const [top,bottom]=spec.split(':').map(Number);
+  for(let i=0;i<5;i++){
+   const id=expected.length;
+   mat.makeRotationZ(id*.195);
+   b.append(mat.elements,.11,i+.031,.11,x+i,2,-3,[id,30,60],3);
+   expected.push({slope:bottom-top,packed:active&&top>0&&x===0&&lod===1,
+      transform:b.m.slice(i*b.stride)})
+  }
+  game.batches.set(x+'x0/'+b.kind+'/'+lod,b)
+ }
+ await game.commitGeometry();
+ assert.equal(game.savedMeshes.length,active?4:6);
+ for(const {obj} of game.savedMeshes){
+  const {finish,taper}=obj.geometry.attributes;
+  for(let i=0;i<obj.count;i++){
+   const id=finish.array[4*i],want=expected[id];
+   assert(want);
+   assert.equal(taper?.getX(i),want.packed?want.slope:undefined);
+   const a=obj.instanceMatrix,d=a.itemSize;
+   assert.deepEqual(a.array.subarray(i*d,(i+1)*d),want.transform);
+   expected[id]=null
+  }
+ }
+ assert.ok(expected.every(x=>!x))
+}
 roundSolids();
+growingFaces();
 // Simulate a different Three.js release to exercise the full-matrix path.
 const fallback=build(Object.create(T,{REVISION:{value:'next'}}),false);
 primitives(game,true).then(()=>primitives(fallback,false))
- .then(()=>primitives(build(T,false),true,false)).then(faceColours)
+ .then(()=>primitives(build(T,false),true,false)).then(()=>profiles(true)).then(()=>profiles(false)).then(faceColours)
  .then(facades).then(wideFaces).then(faceReuse).then(masks).then(groves).catch(e=>{console.error(e);process.exitCode=1});

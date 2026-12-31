@@ -23,6 +23,8 @@ DEFAULT_WORLD = 120
 MAX_WORLD = 200
 LINE_GRACE = 12  # Longer than the four ordinary stream retries combined.
 PRESENCE_GRACE = 180  # Display only. Departed players free their real slots immediately.
+RECENT_LOGINS = 5
+LOGIN_HISTORY = 32  # A small reserve for viewers with blocks. One row per public ID.
 NEAR = 85
 # avatar.js reserves one of its 50 active slots for the local character.
 VIEW_LIMIT = 49
@@ -119,6 +121,15 @@ class Community:
         CREATE TABLE IF NOT EXISTS retired_keys(
             fingerprint BLOB PRIMARY KEY);
         """)
+        self._logins = OrderedDict()
+        if self.campus_visits:
+            self.db.execute("""CREATE TABLE IF NOT EXISTS public_logins(
+                seq INTEGER PRIMARY KEY, uid TEXT NOT NULL UNIQUE REFERENCES accounts(uid) ON DELETE CASCADE,
+                entered INTEGER NOT NULL)""")
+            # No inferred login times for accounts from older versions.
+            rows = self.db.execute("""SELECT uid, entered FROM public_logins
+                JOIN accounts USING(uid) WHERE invisible=0 ORDER BY seq DESC LIMIT ?""", (LOGIN_HISTORY,))
+            self._logins.update(reversed(rows.fetchall()))
         self.online_users = {}
         self._friends, self._blocks = {}, {}
         for a,b in self.db.execute("SELECT a,b FROM friendships"):
@@ -277,6 +288,8 @@ class Community:
             self.db.execute("INSERT INTO accounts(uid,fingerprint) VALUES (?,?)", (uid, fingerprint))
             row = self.db.execute("SELECT * FROM accounts WHERE uid=?", (uid,)).fetchone()
         peer.uid = row["uid"]
+        # Replacing the stream of a live tab is not another campus visit.
+        peer.login_pending = previous.login_pending if previous else True
         peer.fingerprint = fingerprint
         peer.invisible, peer.share, peer.strangers = map(bool, (row["invisible"], row["share"], row["strangers"]))
         peer.line = previous.line if previous else self._admit_line(peer.uid)
@@ -327,6 +340,33 @@ class Community:
             self._remember(p.uid, card)
             p.static = card
 
+    def _record_login(self, uid):
+        entered = int(time.time())
+        self._logins[uid] = entered
+        self._logins.move_to_end(uid)
+        if len(self._logins) > LOGIN_HISTORY:
+            self._logins.popitem(last=False)
+        try:
+            self.db.execute("INSERT OR REPLACE INTO public_logins(uid,entered) VALUES (?,?)", (uid,entered))
+            self.db.execute("""DELETE FROM public_logins WHERE seq <=
+                (SELECT seq FROM public_logins ORDER BY seq DESC LIMIT 1 OFFSET ?)""", (LOGIN_HISTORY,))
+        except sqlite3.Error as exc:
+            self._error("public_logins", "write", exc)
+
+    def _recent_logins(self, viewer):
+        rows = []
+        for uid in reversed(self._logins):
+            if uid == viewer or self.blocked(viewer, uid):
+                continue
+            peer = self.online_users.get(uid)
+            if peer and peer.invisible:
+                continue
+            card = peer.card if peer and peer.pose else self._saved(uid)
+            rows.append(dict(id=uid, name=(card or {}).get("name", ""), time=self._logins[uid]))
+            if len(rows) == RECENT_LOGINS:
+                break
+        return rows
+
     def update(self, p, data, *, compact=False):
         if data["room"] == "dorm" and not self._scope(p.uid):
             return 423
@@ -360,6 +400,10 @@ class Community:
             p.basis = head, tail, prefix, suffix, signature, action
         head, tail, prefix, suffix, signature, action = p.basis
         p.pose = data
+        if self.campus_visits and p.login_pending:
+            p.login_pending = False
+            if not p.invisible:
+                self._record_login(p.uid)
         # normalize_coords accepts only finite built-in int/float values.
         x, y, z, yaw = data["x"], data["y"], data["z"], data["yaw"]
         p.pose_bytes = head + f',"x":{x},"y":{y},"z":{z},"yaw":{yaw},'.encode("ascii") + tail
@@ -532,6 +576,7 @@ class Community:
                      share=p.share, strangers=p.strangers)
         if self.campus_visits:
             state["openVisits"] = [c["id"] for c in people if self._open_visit(uid, c["id"])]
+            state["recentLogins"] = self._recent_logins(uid)
         if p.pose:
             for name in self.extensions:
                 extension = self._call(name, "state", uid, default={})
@@ -981,6 +1026,9 @@ class Community:
             if previous_hidden and not p.invisible:
                 self._save(p)  # The user explicitly made the card public again.
             if p.invisible:
+                if self.campus_visits:
+                    self._logins.pop(uid, None)
+                    self.db.execute("DELETE FROM public_logins WHERE uid=?", (uid,))
                 self._leave_team(uid)
                 self._drop_pending(uid)
             if not p.strangers:
@@ -1055,7 +1103,7 @@ class Community:
                 return denied("请从合影主题里选择一项。")
             if (not self.allowed(uid,target) or self._photo.get(pair,0) <= time.time() or
                     not self._scope_ok(uid,target)):
-                return denied("请先和同学约好合影，并在同一场景会合。")
+                return denied("发送主题需要双方在同一场景。合影约定从同意起有效 2 分钟，过期后请重新邀请。")
             a,b = p.pose,self.online_users[target].pose
             if abs(a["y"]-b["y"]) >= 35 or (a["x"]-b["x"])**2 + (a["z"]-b["z"])**2 > NEAR**2:
                 return denied("离同学太远了，请先在附近会合。")

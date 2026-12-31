@@ -389,6 +389,10 @@ def exercise(peers, seconds):
     """Move everyone in a small area. Each player keeps one HTTP/1.1 uplink."""
     n = len(peers)
     release = threading.Barrier(n + 1, timeout=10)
+    # Windows Python 3.12 can report 74 ms of real time as four 15.625 ms
+    # clock ticks. Keep the same 8 Hz target and respect the host's 65 ms
+    # minimum even when a busy client has to reschedule its next request.
+    cooldown = max(.074, .065 + time.get_clock_info("monotonic").resolution)
     def run(i):
         p = peers[i]
         client = HTTPConnection(*p.srv.server_address, timeout=20)
@@ -406,7 +410,7 @@ def exercise(peers, seconds):
                 p.post("sync",state,connection=client)
                 now = time.monotonic()
                 latencies.append(now-sent)
-                next_frame = max(next_frame + .125, now + .074)
+                next_frame = max(next_frame + .125, now + cooldown)
         finally:
             client.close()
         return (p.uid,(state["x"],state["z"]),latencies)

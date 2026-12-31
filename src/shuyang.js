@@ -179,7 +179,7 @@ function* assembleShuyang(B){
   }
   function metal(b,x,y,z,w,h,d,c=zinc,a=0){b.box(x,y,z,w,h,d,c,a,'metal')}
   function paint(p,col=white,y=.018) {
-    B.face(p.map(([x,d])=>wp(x,d,y)),col,'flat');
+    B.drape(p.map(([x,d])=>wp(x,d,y)),col,'flat');
   }
   function bar(x0,x1,d,w,col=white,y=.018) {
     if(x1<=x0+.011)return;
@@ -382,9 +382,10 @@ function* assembleShuyang(B){
     // Stop the ribs at the inner rim. The old full-length ribs shared
     // the rim's top plane at both ends and glinted through it at a slant.
     const rail=.204,lip=.049;
-    // Keep the well's lip level but sink the downhill corners into the
-    // road. The terrain drops by up to 11 mm over half a tray.
-    a.box(0,.009,0,.837,.053,.489,'#383e40',0,'flat');
+    // Keep the rim level. Extend the tray below its lowest corner on the
+    // descent from the SW entrance towards the main court.
+    const bottom=min(-.0175,...both.flatMap(u=>both.map(v=>a.g(.4185*u,.2445*v)-.006)));
+    a.box(0,(.0355+bottom)*.5,0,.837,.0355-bottom,.489,'#383e40',0,'flat');
     for(let j=-4;j<=4;j++)metal(a,j*.081,.041,0,.036,.014,2*rail-lip,'#656a67');
     for(const k of both)a.box(0,.04,k*rail,.756,.02,lip,light,0,'flat');
   }
@@ -410,26 +411,9 @@ function* assembleShuyang(B){
     if(!vacant(x,d,.273))return;
     const a=streetFrame(x,d);
     a.block(0,0,.368,.368);
-    // The blue foot extends past the inspection cover on the white shaft.
-    // The lamp arm and the bottom rail of the banners face different ways.
-    westSpan(x,()=>{
-      a.cyl(0,.045,0,.226,.258,.114,'#aba99f',10);
-      a.cyl(0,.131,0,.178,.192,.067,'#25558a',10,'metal');
-      a.cyl(0,.883,0,.115,.158,1.491,'#195b9a',10,'metal');
-      a.cyl(0,4.528,0,.067,.112,5.86,'#e7e8e2',10,'metal');
-    });
-    for(const y of [.196,1.601])a.cyl(0,y,0,y<1?.168:.132,y<1?.165:.132,.064,'#1f538d',9,'metal');
-    metal(a,0,.79,.137,.113,.394,.021,'#204f7f');
-    for(const y of [.635,.944])metal(a,0,y,.155,.018,.018,.016,'#adb6b9');
-    const p=[[0,7.392,0],[0,7.852,.134],[0,8.229,.458],[0,8.477,.945],[0,8.576,1.484],[0,8.578,2.523]];
-    westSpan(x,()=>{
-      for(let k=1;k<p.length;k++)a.rod(p[k-1],p[k],.061,'#e2e4df',8);
-      a.rod([0,7.198,.066],[0,8.539,1.592],.023,'#c9d1d0',6);
-      a.oval(0,8.563,2.63,.27,.117,.686,'#256392','metal',9);
-      a.oval(0,8.473,2.741,.226,.048,.517,'#fff3d3','lit',9);
-    });
+    // Keep the crossing mast and its banner in the structural band.
+    westSpan(x,()=>a.streetLight('west'));
     if(x<42)snow?.hood(a,0,8.563,2.63,.272,.117,.69,.084);
-    a.light(0,8.341,2.733,2.61,'#ffda95');
     if(!flags)return;
     const flag=a.frame(0,0,HALF);
     for(const y of [3.22,4.941]){
@@ -678,8 +662,27 @@ function* assembleShuyang(B){
     const q=streetFrame(-65.972,14.485);
     q.block(0,0,4.875,2.592);
     q.clear(0,0,5.225,4.042);
-    q.box(0,.076,0,5.231,.192,3.812,'#aca69a');
+    // The east end drops below the paving at the centre of the stand.
+    // Extend only the footing so the counter and threshold stay level.
+    const width=5.231,depth=3.812;
+    const bottom=Math.min(-.02,...both.flatMap(u=>both.map(v=>q.g(u*width/2,v*depth/2)-.015)));
+    q.box(0,(.172+bottom)/2,0,width,.172-bottom,depth,'#aca69a');
     q.box(0,1.438,-.427,4.748,2.878,1.656,'#426e69',0,'metal');
+    // Close the air gap under the eaves. The rear clerestory sits in
+    // a folded zinc frame, set back from the sill and the corner posts.
+    metal(q,0,2.949,-.427,4.721,.182,1.609,'#2b514e');
+    q.box(0,2.522,-1.266,4.568,.464,.058,'#587880',0,'glass');
+    for(const s of both){
+      metal(q,2.337*s,1.565,-1.258,.107,2.777,.146,'#34655e');
+      metal(q,2.354*s,1.538,-1.204,.091,2.722,.049,'#608881');
+    }
+    for(let k=-1;k<=1;k++){
+      metal(q,1.149*k,1.247,-1.264,.037,2.036,.048,'#568276');
+      metal(q,1.149*k,2.524,-1.283,.055,.466,.094,'#2d574f');
+    }
+    metal(q,0,.263,-1.261,4.574,.179,.081,'#2d5651');
+    metal(q,0,2.262,-1.289,4.586,.066,.178,'#6c9180');
+    metal(q,0,2.807,-1.27,4.573,.117,.157,'#28534e');
     q.box(0,1.692,.427,4.184,2.089,.083,'#2e3d43',0,'flat');
     q.box(0,.637,.95,4.62,1.032,.699,'#34615b',0,'metal');
     for(let k=-6;k<=6;k++)metal(q,k*.335,.623,1.311,.298,.714,.048,'#46796c');
@@ -726,70 +729,10 @@ function* assembleShuyang(B){
     stamp(-69.22,-62.829,12.22,16.711,paving);
   }
   newsstand();
-  // Two shared meshes. The ring has a vertex at tyre contact, and the
-  // narrow tubes meet at the hubs and joints without hidden end caps.
-  const wheels=typeof shapeBank!=='undefined',wheel='dut-shuyang-tyre',strut='dut-shuyang-tube';
-  if(wheels){
-    shapeBank.set(wheel,new T.TorusGeometry(.322,.024,4,16).rotateY(HALF));
-    shapeBank.set(strut,new T.CylinderGeometry(1,1,1,5,1,true));
-  }
-  function bicycle(q,color,city,stand=false) {
-    parkCycle(q);
-    try{buildCycle(q,color,city,stand)}finally{cycleRecord=null}
-  }
-  function buildCycle(q,color,city,stand) {
-    const tyre='#2c3238',rim='#a6a9a4';
-    function tube(a,b,r=.022,c=color){
-      if(!wheels)return q.rod(a,b,r,c,6);
-      const p=q.wp(a),t=q.wp(b),v=V3(t[0]-p[0],t[1]-p[1],t[2]-p[2]);
-      const len=v.length(),rot=tmpQ.setFromUnitVectors(Yaxis,v.multiplyScalar(1/len));
-      instance(strut,(p[0]+t[0])/2,(p[1]+t[1])/2,(p[2]+t[2])/2,r,len,r,c,0,'metal',2,rot);
-    }
-    for(const s of both) {
-      const z=s*.559;
-      const point=k=>[0,.346+.322*Math.sin(k*TAU/16),z+.322*Math.cos(k*TAU/16)];
-      if(wheels){
-        const [x,y,v]=q.wp([0,.346,z]);
-        instance(wheel,x,y,v,1,1,1,tyre,q.a,'flat',2);
-      }else for(let j=0;j<16;j++)tube(point(j),point(j+1),.024,tyre);
-      for(let j=0;j<8;j+=2)tube(point(j),point(j+8),.005,rim);
-      tube([-.064,.346,z],[.064,.346,z],.031,rim);
-    }
-    const saddle=[0,.733,-.173],front=[0,.727,.339],crown=[0,.684,.362],hub=[0,.324,-.033];
-    tube(saddle,hub);tube(hub,crown);tube(crown,front);
-    tube(saddle,city?[0,.498,.158]:front);
-    tube(saddle,[0,.85,-.186],.019,zinc);
-    const [sx,sy,sz]=q.wp([0,.859,-.189]);
-    instance('o6',sx,sy,sz,.093,.043,.166,tyre,q.a,'flat',2);
-    tube(front,[0,.974,.29],.019,steelColor);
-    tube([-.224,.974,.29],[.224,.974,.29],.019,zinc);
-    tube([-.044,.684,.362],[.044,.684,.362],.025);
-    for(const s of both){
-      // Twin fork blades and stays pass either side of the rim.
-      tube([s*.044,.684,.362],[s*.055,.346,.559],.016);
-      tube([s*.055,.346,-.559],[s*.044,.324,-.033],.014);
-      tube([s*.055,.346,-.559],[s*.024,.733,-.173],.014);
-      tube([s*.217,.974,.292],[s*.232,.965,.169],.026,tyre);
-      tube([s*.051,.322,-.033],[s*.103,.322+s*.114,.01],.013,zinc);
-      metal(q,.127*s,.319+s*.114,.01,.093,.027,.049,black);
-      tube([.052,.324+.071*s,-.033],[.052,.346+.029*s,-.559],.006,graphite);
-    }
-    tube([-.054,.324,-.033],[.061,.324,-.033],.032,graphite);
-    const [gx,gy,gz]=q.wp([.048,.324,-.033]);
-    instance('o6',gx,gy,gz,.017,.084,.084,graphite,q.a,'metal',2);
-    if(stand)tube([-.039,.317,-.033],[-.176,q.g(-.176,-.216),-.216],.012,graphite);
-    if(city) {
-      tube([0,.697,.353],[0,.727,.579],.018,graphite);
-      metal(q,0,.727,.593,.288,.043,.277,dark);
-      for(const t of both) {
-        for(let j=0;j<2;j++)metal(q,0,.792+j*.093,.595+t*.135,.305,.026,.021,dark);
-        for(const k of both)metal(q,k*.142,.824,.595+t*.131,.021,.19,.021,dark);
-        metal(q,t*.135,.889,.595,.023,.026,.28,dark);
-      }
-    }else{
-      metal(q,0,.71,-.53,.166,.021,.425,steelColor);
-      tube([.047,.35,-.55],[.047,.717,-.704],.012,zinc);
-    }
+  // These bays predate the rest of the fleet. Register them immediately,
+  // then share the same indexed cycles as the other shelters at upload.
+  function bicycle(q,color,city,stand=false){
+    queueCycle(B,q,city?(stand?'step':'city'):'rack',color);
   }
   const steelColor='#aeb7b1';
   function cycleShelter(x,d,count,roof=true) {
@@ -887,7 +830,7 @@ function* assembleShuyang(B){
     }
     // The sports grounds replay an overlapping path after this avenue.
     // Keep a thin bed between the four stones even there.
-    if(covered)f.face(corners.map(p=>point(p,.016)).reverse(),'#705944','bark');
+    if(covered)f.drape(corners.map(p=>point(p,.016)).reverse(),'#705944','bark');
     const soil=Array.from({length:9},(_,i)=>{
       const a=i*TAU/9,r=.468+.097*grove();
       return point([r*Math.cos(a),.086*side-r*.765*Math.sin(a)],covered?.026:.017);
@@ -958,50 +901,14 @@ function* assembleShuyang(B){
   // Use the continuous lawn east of Yucai. Break the beds at crossings,
   // noticeboards and paths rather than painting a uniform 180 m ribbon.
   const rng=randomSeed(518043),buds=['#827dc5','#998cce','#8195d7','#ae9dd4','#6c82bc'];
-  // A lobed head and its small leaf clusters share one instanced shape.
-  // Register all four courtClump distances up front. Keep a broad lower
-  // ring down to the mulch, even on light mode. Only the furthest level
-  // collapses to a single belt.
-  if(typeof shapeBank!=='undefined'){
-    for(let level=0;level<4;level++){
-      const n=[6,5,3,4][level],geo=new T.BufferGeometry();
-      const positions=[],uv=[],indices=[];
-      function vertex(a,r,y){
-        const x=r*Math.sin(a),z=r*Math.cos(a);
-        uv.push(.5+x*.5,.5+z*.5);
-        positions.push(x,y,z);
-        return positions.length/3-1;
-      }
-      const foot=vertex(0,0,-.994),tip=vertex(0,0,.932);
-      // A wider rim on the last four-sided belt keeps the outer shoots
-      // attached when both their silhouettes lose the middle ring.
-      const rings=level===3?[[1.11,.022]]:level===2?[[.91,-.607],[.902,.466]]:
-        level?[[.817,-.543],[.929,.493]]:[[.743,-.691],[1,.032],[.798,.645]];
-      let prev;
-      for(const [i,[r,y]] of rings.entries()){
-        const rim=Array.from({length:n},(_,j)=>vertex(TAU*(j+.439*i)/n,
-          r+.055*Math.sin(4.24*j+i),y+.065*Math.cos(4.68*j+2*i)));
-        for(let j=0;j<n;j++){
-          const k=(j+1)%n;
-          if(prev)indices.push(prev[j],prev[k],rim[j],rim[j],prev[k],rim[k]);
-          else indices.push(foot,rim[k],rim[j]);
-          if(i===rings.length-1)indices.push(tip,rim[j],rim[k]);
-        }
-        prev=rim;
-      }
-      geo.setAttribute('position',new T.Float32BufferAttribute(positions,3));
-      geo.setAttribute('uv',new T.Float32BufferAttribute(uv,2));
-      geo.setIndex(indices);geo.computeVertexNormals();
-      // courtPlantDetail shares only the attributes of each level.
-      shapeBank.set('dut-plant-mophead'+(level?'-'+level:''),geo.toNonIndexed());
-    }
-  }
+  // Heads and leaves keep the same indexed courtPlantTemplate support.
+  // The close-up flower centres are measured on that surface.
   function hydrangea(x,d,west=false){
     const [u,v]=pt(x,d);
     if(!vacant(x,d,.607)||!clearOfTrees(u,v,.815)||isRoad(u,v,.65))return;
     const f=frame(x,d),r=.459+.177*rng(),h=.58+rng()*.333;
     const yaw=rng()*TAU,k=Math.floor(rng()*buds.length);
-    const colour=west?['#d97f94','#dfabb4','#c25883','#d65982','#b96792'][k]:buds[k];
+    const colours=west?['#cc8193','#dfb2bc','#bb6585','#d97e9d','#b37399']:buds;
     // A spreading crown, with a few unevenly spaced heads round the rim.
     // Only the flowers use the hydrangea finish. The leaf and the clipped evergreen
     // edge keep separate palettes outside the flowering season.
@@ -1009,16 +916,23 @@ function* assembleShuyang(B){
       const a=j*TAU/9,w=r*(.786+.099*Math.cos(13.778*j+x));
       return [w*Math.cos(a),w*Math.sin(a)];
     }),well);
-    courtClump(f,0,h*.326,0,r,h*.574,r*.89,'#365c39','leaf','mophead');
+    // Broad leaves spread out below the laterals. A lower, off-centre
+    // crown leaves patches of shade between the individual flower heads.
+    if(typeof groundShade==='function')groundShade(u,v,r*1.82,r*1.66,f.a,.84);
+    courtClump(f,0,h*.289,0,r,h*.477,r*.9,'#31593d','leaf','mophead');
     const count=rng()>.744?4:3;
     for(let i=0;i<count;i++){
-      const a=yaw+i*2.4,reach=r*(i===0?.087:.482+rng()*.285);
+      const a=yaw+i*2.4,reach=r*(i===0?.216:.502+rng()*.304);
       const px=Math.sin(a)*reach,pz=Math.cos(a)*reach;
-      const y=h*(i===0?.895:.731+rng()*.115);
+      // One open head and smaller, lower laterals. Raise the supporting
+      // leaves into the underside of each flower, even on the short side.
+      const y=h*(i?.524+rng()*.269:.638);
       const leaf=.261+.082*rng();
-      if(i)courtClump(f,px,y-.171,pz,leaf,.235,leaf*.868,i%2?'#456b38':'#527c47','leaf','mophead');
-      const w=.119+rng()*.061,shade=i===1&&!west?buds[(k+2)%buds.length]:colour;
-      courtClump(f,px,y,pz,w,.905*w,w,shade,'hydrangea','mophead');
+      if(i)courtClump(f,px,y-.171,pz,leaf,.217,leaf*.851,i%2?'#3f663b':'#4e734a','leaf','mophead');
+      const w=(i?.106:.129)+rng()*.069,shade=colours[i===1?(k+2)%colours.length:k];
+      const height=Math.max(.097,w*(.76+.159*Math.sin(a)));
+      const mount=i?y:y+.643*height;
+      courtClump(f,px,mount,pz,w*(1.08+.08*Math.cos(a)),height,w,shade,'hydrangea','mophead');
     }
   }
   function verge(lo,hi,side,clipped=true){

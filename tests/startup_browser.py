@@ -50,15 +50,39 @@ def test():
             page = browser.new_page(viewport={'width': 844, 'height': 390}, has_touch=True)
             errors = []
             page.on('pageerror', lambda e: errors.append(str(e)))
-            page.goto(base+'cut')
+            page.goto(base+'cut#room')
             assert page.locator('#fatal').is_visible()
             assert '完整加载' in page.locator('#fatalReason').inner_text()
+            # Recovery may not add query parameters. Real hosts reject an
+            # altered invitation, even if it points to the same room.
+            for blocked in (False, True):
+                page.evaluate('''blocked=>{
+                    document.querySelector('#view').dispatchEvent(new Event('webglcontextlost',{cancelable:true}));
+                    if(blocked)Object.defineProperty(window,'sessionStorage',{get(){throw Error('storage denied')}})
+                }''', blocked)
+                with page.expect_event('load'):
+                    page.locator('#backToGate').tap()
+                assert page.url == base+'cut#room'
+                assert page.evaluate('window.campusGate && !window.campusRescue')
+                assert page.locator('#roamLabel').text_content() == '西南门入校'
+                assert page.locator('#enterGate').is_hidden() and page.locator('#lakeStart').is_visible()
+                # The incomplete-file alert covers the menu on this fixture.
+                page.locator('#fastStart').dispatch_event('click')
+                assert page.locator('#loadingText').text_content() == '文件就绪后会从西南门入校'
+                page.reload()
+                assert not page.evaluate('window.campusGate')
+                assert page.locator('#roamLabel').text_content() == '去凌水湖逛逛'
+            print('PASS one-use gate recovery preserves path and fragment with and without storage')
             page.goto(base+'cut-media', timeout=60000)
             assert page.locator('#fatal').is_visible()
             assert '完整加载' in page.locator('#fatalReason').inner_text()
             assert not page.evaluate('!!window.gameStarted')
             print('PASS incomplete engine or final sound offers retry')
             page.goto(base+'?lite=1', wait_until='commit')
+            for button, label in (('#fastStart', '文件就绪后会前往凌水湖'),
+                                  ('#enterGate', '文件就绪后会从西南门入校')):
+                page.locator(button).tap(timeout=15000)
+                assert page.locator('#loadingText').text_content() == label
             page.locator('#unseal').tap(timeout=15000)
             assert page.locator('#loadingText').text_content() == '文件就绪后会自动拆信'
             assert page.evaluate('!!window.campusRescue')
@@ -78,6 +102,7 @@ def test():
             assert page.evaluate("!document.getElementById('document').hidden")
             assert page.evaluate("sessionEval('!!metrics.recovering')")
             assert page.evaluate("""sessionEval('Object.values(CAMPUS_VOICE).every(Boolean) && WINTER_VIEWS.slice(1).every(v=>v.image)')""")
+            assert page.evaluate("""sessionEval('SCENIC_VIEWS.every(v=>v.image.startsWith("data:image/webp;base64,"))')""")
             assert not page.locator('script[id^="media-"]').count()
             print('PASS early tap, deferred frames, lightweight entry and automatic unsealing')
         finally:

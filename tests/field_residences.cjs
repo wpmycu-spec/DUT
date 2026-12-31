@@ -11,7 +11,7 @@ const code=modules.map(name=>read('src/'+name+'.js')).join('\n');
 const api=vm.compileFunction(code+`
 fitStreetGrades();adjustXishanTerrain();adjustWestTerrain();indexCampusRoads();
 const log=buildDorms(B);xishanPocketCourts(B);seventhWalk(B);boyuanResidenceGreen(B);
-return {B,MM,log,walker,travelSteps,pressed,benchSpots,signs,passable,floorAt,batches,triBatches,lod:forcedLOD}`,
+return {B,MM,log,seventhLane,walker,travelSteps,pressed,benchSpots,signs,passable,floorAt,batches,triBatches,lod:forcedLOD}`,
   Object.keys(ctx))(...Object.values(ctx));
 const {B,log,walker,travelSteps,pressed,passable,floorAt}=api;
 const frame=id=>{
@@ -21,6 +21,57 @@ const frame=id=>{
 };
 assert.equal(api.lod,0);
 for(const id of [1,2,4,7,13,19,24,27])frame(id);
+// Probe the rendered triangles, not the OSM outline. Some walls have a
+// chamfer, inset cladding or a different bay pitch from the footprint.
+{
+  const T=ctx.THREE,faces=[],hit=new T.Vector3(),weights=new T.Vector3();
+  for(const {p,c,idx,indexCount,uv} of api.triBatches.values()){
+    for(let i=0;i<indexCount;i+=3){
+      const ids=idx.subarray(i,i+3),material=c[ids[0]*4+3];
+      if(![0,1,14,18,20,21,22,23].includes(material))continue;
+      const tri=new T.Triangle(...Array.from(ids,j=>new T.Vector3().fromArray(p,3*j)));
+      const normal=tri.getNormal(new T.Vector3());
+      if(Math.abs(normal.y)<.001)faces.push({tri,ids,normal,material,uv});
+    }
+  }
+  for(const color of ['#bf2330','#572631']){
+    const numbers=api.signs.filter(s=>s.fg===color);
+    assert.equal(numbers.length,65);
+    assert.equal(new Set(numbers.map(s=>s.text)).size,29);
+    for(const s of numbers){
+      const g=B.frame(s.x,s.z,s.a,s.y),ray=new T.Ray();
+      ray.direction.set(-g.s,0,-g.c);
+      const center=new T.Vector3(s.x,s.y,s.z),delta=new T.Vector3();
+      const walls=faces.filter(f=>Math.abs(f.normal.dot(ray.direction))>.99999&&
+        Math.abs(f.normal.dot(delta.subVectors(center,f.tri.a)))<.06);
+      for(const u of [-.46,0,.46])for(const v of [-.36,0,.36]){
+        ray.origin.set(...g.wp([s.w*u,s.h*v,0]));
+        let support=false;
+        for(const {tri,ids,uv,material} of walls){
+          if(!ray.intersectTriangle(tri.a,tri.b,tri.c,false,hit))continue;
+          const gap=hit.distanceTo(ray.origin);
+          if(gap>.055)continue;
+          assert(gap>.005,s.text+' 舍楼号与墙面重合');
+          if(material>=20){
+            tri.getBarycoord(hit,weights);
+            const coord=k=>weights.dot(new T.Vector3(...Array.from(ids,j=>uv[2*j+k])))%1;
+            const half=[.306,.334,.479,.265][material-20];
+            assert(Math.abs(coord(0)-.5)>half||Math.abs(coord(1)-.516)>.37,s.text+' 舍楼号压窗');
+          }
+          support=true;
+        }
+        assert(support,s.text+' 舍楼号越过墙角或离墙过远');
+      }
+    }
+  }
+  const gate=frame(28);
+  assert(api.signs.some(s=>s.text==='28'&&s.fg==='#bf2330'&&
+    Math.hypot(s.x-gate.x,s.z-gate.z)<.1&&s.y-gate.y>4.7),'28 舍门上方楼号缺失');
+  for(const {i,depth} of log.gates.filter(g=>g.i<=29&&g.i!==2)){
+    const f=frame(i),heights=[-2.1,0,2.1].map(x=>f.g(x,depth));
+    assert(Math.max(...heights)-Math.min(...heights)<.12,i+' 舍台阶两端地面高差过大');
+  }
+}
 // The paving at 1/4 is one slab with a common joint grid. Keep its grade
 // below the surface, including along the uphill side of the apron.
 const apron=B.frame(-546.46,-149.6,.104,B.g(-546.46,-149.6));
@@ -104,6 +155,79 @@ console.log('二舍侧坡、五级门阶与路口均可双向通行');
   for(const d of [.81,1.63])assert.equal(inspect(f,[[-8,d],[8,d]],.05),0);
 }
 
+// Test both rows by the bench and cycle racks against the graded kerbs,
+// including the tips of bent sprays at their highest resolution.
+{
+  const lane=api.seventhLane(B);
+  const span=(x,z)=>(x-lane.x)*lane.c-(z-lane.z)*lane.s;
+  const along=(x,z)=>(x-lane.x)*lane.s+(z-lane.z)*lane.c;
+  const kind='dut-plant-privet',near=ctx.shapeBank.get(kind);
+  let last=Infinity;
+  for(const suffix of ['','-1','-2','-3']){
+    const g=ctx.shapeBank.get(kind+suffix),n=g.index.count;
+    assert(n<last&&n<=72&&n>=g.userData.crown,'Avenue spray detail budget');
+    assert.equal(g.attributes.position,near.attributes.position);
+    for(let i=0;i<n;i++)
+      assert.equal(g.attributes.uv.getX(g.index.getX(i))<-.5,i>=g.userData.crown,'A cutout casts a solid shadow');
+    last=n;
+  }
+  const beds=[
+    [-6.903,-5.45,[[-60.6,-3.788],[3.819,41.118]]],
+    [5.886,7.188,[[-59.147,-38.6],[-29.06,-15.731],[5.598,12.774],[22.647,42.267]]]
+  ];
+  // Both ends of a stone can be visible while the middle disappears
+  // under a ridge. Check the actual top and bottom faces along each beam.
+  const stone=new ctx.THREE.Matrix4(),probe=new ctx.THREE.Vector3();
+  let kerbs=0;
+  for(const b of api.batches.values())if(b.kind==='b')for(let i=0;i<b.count;i++){
+    stone.fromArray(b.transforms,b.stride*i);
+    probe.setFromMatrixScale(stone);
+    if(Math.abs(probe.x-.079)>.0001||Math.abs(probe.z-.141)>.0001)continue;
+    probe.setFromMatrixPosition(stone);
+    const u=span(probe.x,probe.z),v=along(probe.x,probe.z);
+    if(!beds.some(([lo,hi,runs])=>u>=lo-.01&&u<=hi+.01&&runs.some(([a,b])=>v>=a-.01&&v<=b+.01)))continue;
+    kerbs++;
+    for(let j=-16;j<=16;j++)for(const side of [-1,1]){
+      probe.set(0,j/32,.5*side*Math.sign(stone.elements[9])).applyMatrix4(stone);
+      assert(side*(probe.y-B.g(probe.x,probe.z))>.01,'Buried or floating stone along Ginkgo Avenue');
+    }
+  }
+  assert(kerbs>=57,'Missing bed edging along Ginkgo Avenue');
+  for(const [left,right,runs] of beds)for(const [l,r] of runs){
+    const crowns=new Float32Array(Math.floor((r-l)*2)),shell=[];
+    let shoots=0;
+    for(const b of api.triBatches.values())for(let i=0;i<b.indexCount;i+=3){
+      if(b.lod!==1||b.c[4*b.idx[i]+3]!==api.MM.leaf)continue;
+      const vertex=k=>new ctx.THREE.Vector3().fromArray(b.p,b.idx[i+k]*3);
+      const a=vertex(0),{x,y,z}=a,u=span(x,z),v=along(x,z);
+      if(u<left-.16||u>right+.16||v<l||v>r)continue;
+      assert(u>=left&&u<=right,'Ginkgo hedge over the paving');
+      shell.push([a,vertex(1),vertex(2)]);
+      const j=Math.min(crowns.length-1,Math.floor(crowns.length*(v-l)/(r-l)));
+      crowns[j]=Math.max(crowns[j],y-B.g(x,z));
+    }
+    const mat=new ctx.THREE.Matrix4(),p=new ctx.THREE.Vector3(),ray=new ctx.THREE.Ray();
+    ray.direction.set(0,1,0);
+    for(const b of api.batches.values())if(b.kind===kind)for(let i=0;i<b.count;i++){
+      mat.fromArray(b.transforms,i*16);
+      p.setFromMatrixPosition(mat);
+      const v=along(p.x,p.z);
+      if(v<l||v>r||span(p.x,p.z)*left<0)continue;
+      shoots++;
+      const a=near.attributes.position;
+      ray.origin.fromBufferAttribute(a,0).applyMatrix4(mat);
+      assert(shell.some(([a,b,c])=>ray.intersectTriangle(a,b,c,false,p)),'Detached shoot above the crown');
+      for(let k=0;k<a.count;k++){
+        p.fromBufferAttribute(a,k).applyMatrix4(mat);
+        const x=span(p.x,p.z),z=along(p.x,p.z);
+        assert(x>=left&&x<=right&&z>=l&&z<=r,'Spray reaches the bench or bicycles');
+      }
+    }
+    const high=Math.max(...crowns),low=Math.min(...crowns);
+    assert(low>.35&&high<1.32&&high-low>.16&&shoots>6,'Missing terrain-following crown or sprays');
+  }
+}
+
 // The red numeral sits against brick between two upper windows. A front
 // view alone can hide the former overlap with the left sash.
 const seventh=frame(7);
@@ -114,8 +238,8 @@ const [x,z]=facade.p[1],[u,v]=facade.p[2],length=Math.hypot(u-x,v-z);
 const along=((number.x-x)*(u-x)+(number.z-z)*(v-z))/length;
 const bay=length/Math.round(length/3.58);
 assert(Math.abs(along-Math.round(along/bay)*bay)+number.w*.5<.229*bay,'Number covers a pane');
-// The inlet has no back cap inside the metal housing. Preserve the normal
-// and cover the same polygon when using the perimeter in place of a hub.
+// Smaller vents still share a disc. The AC units have separate housings
+// and cambered fan meshes, including the pairs on the lakeside wall.
 const fan=ctx.shapeBank.get('dorm-vent'),triangle=new ctx.THREE.Triangle();
 assert(fan.index.count/3<=12);
 let area=0;
@@ -126,14 +250,21 @@ for(let i=0;i<fan.index.count;i+=3){
   area+=triangle.getArea();
 }
 assert(Math.abs(area-3)<.00001,'Lost part of the fan grille');
-let discs=0;
+let discs=0,inlets=0,housings=0;
 for(const b of api.batches.values()){
+  if(b.kind==='air-guard')inlets+=b.count;
+  if(b.kind==='b')for(let i=0;i<b.count;i++){
+    const code=b.a[i*4+3];
+    if(code===api.MM.airLeft||code===api.MM.airRight)housings++;
+  }
   if(b.kind!=='dorm-vent')continue;
   assert([1,2].includes(b.lod));
   discs+=b.count;
 }
-assert(discs>log.ac,'Shared grille template missing on a residence');
-console.log('七舍墙号避开开启窗，空调进风口共用',discs,'个实例');
+assert(discs>0,'Shared vent template missing on a residence');
+assert.equal(housings,log.ac);
+assert.equal(inlets,housings);
+console.log('七舍墙号避开开启窗，空调外机',inlets,'台，通风口',discs,'个');
 const forms=['','-1','-2','-3'].map(s=>ctx.shapeBank.get('dut-plant-mondo'+s));
 for(let j=0;j<forms.length;j++){
   const {position,normal}=forms[j].attributes;

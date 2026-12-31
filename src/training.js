@@ -17,18 +17,17 @@ function* assembleTraining(B){
   f.sign(x,y+.175,z+.046,.674,.296,area+'区','#fffcec');
   f.sign(x,y-.165,z+.046,.673,.333,no,blue,'#f6f3e8');
  }
- function cooler(f,x,y){
-  f.box(x,y,.26,.822,.564,.52,'#dedcd3',0,'metal');
-  f.rod([x+.091,y,.512],[x+.091,y,.55],.219,'#677276',10);
-  for(let i=-2;i<=2;i++)f.box(x+.091,y+i*.071,.554,.39,.026,.033,'#d7d6c8',0,'metal');
-  f.rod([x-.351,y-.239,.183],[x-.47,y-.608,.048],.037,'#b2a58f',6);
+ function cooler(f,x,y,z=0){
+  f.airUnit(x,y,z+.26,.822,.564,.52,'#dedcd3',1);
+  f.wallShoes(x,y-.282,.822,-.013,z+.472);
+  f.rod([x-.351,y-.239,z+.183],[x-.47,y-.608,.048],.037,'#b2a58f',6);
  }
  function shrubs(f,x,z,w,d,h=.71,color='#6c822f'){
   const n=Math.ceil(w/1.76);
   for(let i=0;i<n;i++){
    const u=x+((i+.5)/n-.5)*w,y=f.g(u,z);
-   f.box(u,y+.35*h,z,w/n,h*.86,d*.912,color,0,'leaf');
-   f.oval(u,y+.766*h,z,.53*w/n,.337*h,.58*d,color,'leaf');
+   f.leafBed(u,y+.35*h,z,w/n,h*.86,d*.912,color);
+   f.hedgeCrown(u,y+.766*h,z,.53*w/n,.337*h,.58*d,color);
   }
  }
  // Front of a windowed wall is +z in its local frame.
@@ -93,7 +92,7 @@ function* assembleTraining(B){
  function workshops(r){
   const outer=r.rings.find(k=>k.role==='outer').p,inner=r.rings.find(k=>k.role==='inner').p;
   const [x,z]=outer[6],[ex,ez]=outer[5],a=-atan2(ez-z,ex-x),W=hypot(ex-x,ez-z);
-  const f=B.frame(x,z,a,.33);
+  const f=B.frame(x,z,a,B.g(x,z)+.07);
   const local=([u,v])=>[(u-x)*cos(a)-(v-z)*sin(a),(u-x)*sin(a)+(v-z)*cos(a)];
   const [sw,nw,ne,se]=inner.slice(0,4).map(local);
   const p=outer.slice(0,8).map(local),split=[0,nw[1]],end=[W,ne[1]];
@@ -288,7 +287,7 @@ function* assembleTraining(B){
      v.box(x,u+.443,.184,2.13,.055,.073,steel,0,'metal');
      v.box(x,u,.185,.061,2.149,.073,steel,0,'metal');
      v.box(x,u-1.071,.198,2.299,.069,.126,silver);
-     if(j>0&&R()<.28)cooler(v,x+1.704,u-.725);
+     if(j>0&&R()<.28)cooler(v,x+1.704,u-.725,.243);
     }
     v.box(x+stride*.5,h*.5,.104,.241,h,.251,'#e6e5df');
    }
@@ -375,7 +374,7 @@ function* assembleTraining(B){
  // The West campus has a tilted north/east street grid. Keep its long
  // northbound road open under the glazed bridge between the two wings.
  function medicine(){
-  const q=B.frame(-925,-470,1.345),f=q.frame(266,-173,-half,33.02);
+  const q=B.frame(-925,-470,1.345),f=q.frame(266,-173,-half,q.g(266,-173)+.73);
   const brick='#ad5039',clay='#963f2d',warm='#cfb799',buff='#e2cbae',tread='#b2a99f';
   const ash='#797978',metal='#565f63',dark='#393d40',glass='#244655';
   const bar=(g,x,y,z,w,h,d,c=metal)=>g.box(x,y,z,w,h,d,c,0,'metal');
@@ -453,10 +452,14 @@ function* assembleTraining(B){
   // The white signs on the two faces of the southwest corner are legible
   // from the main pedestrian crossing, before reaching the colonnade.
   for(const b of [face,f.frame(-37.8,9.046,-half)]){
-   b.sign(0,31.754,.317,10.417,2.433,'医 学 部','#eeeae1');
-   b.rod([-6.31,31.723,.115],[-6.31,31.723,.304],1.163,'#f1ebe4',18);
-   b.rod([-6.31,31.723,.198],[-6.31,31.723,.321],1.036,'#958d80',18);
-   b.sign(-6.31,31.7,.338,1.594,.679,'DUT','#fff9ef');
+   // Span whole bays on both faces. The south casements project 43 cm.
+   const depth=b===face?.473:.104;
+   b.box(b===face?-1.073:-1.414,31.297,(depth-.02)/2,b===face?12.88:15.42,3.84,depth+.02,brick,0,'brick');
+   const panel=b.frame(0,depth,0,-.4);
+   panel.sign(0,31.754,.032,10.417,2.433,'医 学 部','#eeeae1');
+   panel.rod([-6.31,31.723,-.02],[-6.31,31.723,.064],1.163,'#f1ebe4',18);
+   panel.rod([-6.31,31.723,.047],[-6.31,31.723,.081],1.036,'#958d80',18);
+   panel.sign(-6.31,31.7,.098,1.594,.679,'DUT','#fff9ef');
   }
   const entry=f.frame(-4,-12.826);
   entry.box(0,3.925,.669,11.29,.344,1.79,buff);
@@ -533,8 +536,8 @@ function* assembleTraining(B){
    const z=24.17+2.372*i,y=-.888*i-.056,w=12.1+1.771*i;
    f.box(7.95,y-.565,z,w,1.397,2.392,'#9c9586');
    f.block(7.95,z,w,2.41);
-   f.box(7.95,y+.524,z,w,.742,2.101,i===1?'#718635':'#4e7133',0,'leaf');
-   for(let k=-6;k<=6;k++)f.oval(7.95+k*(w-.66)/12,y+.81,z,.864,.336,1.122,i?'#668039':'#567538','leaf',7);
+   f.leafBed(7.95,y+.524,z,w,.742,2.101,i===1?'#718635':'#4e7133');
+   for(let k=-6;k<=6;k++)f.hedgeCrown(7.95+k*(w-.66)/12,y+.81,z,.864,.336,1.122,i?'#668039':'#567538');
   }
   for(let x of [-17.71,-7.188,24.19,35.412]){
    const n=x<-12?23:x<0?20:15;
@@ -574,8 +577,8 @@ function* assembleTraining(B){
    const g=f.frame(x,-3.043);
    g.box(0,.174,0,2.057,.452,6.166,'#aca18d');
    g.block(0,0,2.061,6.176);
-   g.box(0,.479,0,1.916,.265,6.003,'#556d36',0,'leaf');
-   for(let i=-2;i<=2;i++)g.oval(0,.807,i*1.103,.86,.433,.747,i%2?'#6e863d':'#536c38','leaf',7);
+   g.leafBed(0,.479,0,1.916,.265,6.003,'#556d36');
+   for(let i=-2;i<=2;i++)g.hedgeCrown(0,.807,i*1.103,.86,.433,.747,i%2?'#6e863d':'#536c38');
    for(let k=0;k<3;k++)g.box((x<0?1:-1)*(.69+k*.113),.437,0,.098,.082,5.831,'#a26443',0,'wood');
   }
   // Smaller independent volumes to the rear and east, connected above
@@ -777,7 +780,7 @@ function* assembleTraining(B){
   }
   // Between the foundry (south) and lifting laboratory (north). The two
   // stair landings step in at the corners facing Wuyi Road.
-  const east=B.frame(507.16,-17.69,.012,1.31);
+  const east=B.frame(507.16,-17.69,.012,B.g(507.16,-17.69)+.19);
   const mfg=[[-34.37,13.989],[26.22,13.989],[26.22,9.51],[34.117,9.51],
     [34.117,-14.276],[-23.52,-14.276],[-23.52,-6.313],[-34.37,-6.313]];
   mapPiece(-771360,'先进成型多学科交叉中心（在建）',east.coords(mfg),3);
@@ -793,7 +796,8 @@ function* assembleTraining(B){
   east.ground(rectAt(-39.406,5.26,2.781,24.825),'paving');
   // North and south wings enclosing a lower two-storey experimental hall.
   // Keep both the existing diagonal walkway and the outdoor courts playable.
-  const west=B.frame(-925,-470,1.345).frame(-174.322,132.106,-half,15.876);
+  const grid=B.frame(-925,-470,1.345);
+  const west=grid.frame(-174.322,132.106,-half,grid.g(-174.322,132.106)+.09);
   const width=79.956,depth=48.362;
   const ati=rectAt(0,0,width,depth);
   mapPiece(-771380,'先进技术创新平台（在建）',west.coords(ati),8);

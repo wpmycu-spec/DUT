@@ -1,5 +1,5 @@
-"""Compile only the two student materials in the browser's chosen WebGL 2 backend.
-No campus construction or draw call. Prevent regressions at program link time.
+"""Check student material linking, then compare actual NPC draws with float poses.
+Use --channel msedge on Windows to exercise ANGLE's D3D11 vertex fetch.
 """
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -22,7 +22,7 @@ window.testCoat=()=>{
   const mat=kind==='skinned'?new T.MeshPhongMaterial({vertexColors:true,shininess:11,specular:0x12131a}):
    new T.MeshLambertMaterial({color:0xffffff,vertexColors:kind==='crowd'});
   if(kind==='skinned')campusClothingLight(mat);
-  if(kind==='crowd')campusClothingLight(mat,true,new Float32Array(16*3));
+  if(kind==='crowd')campusClothingLight(mat,true);
   if(kind==='skinned')portraitFinish(mat,false);
   let actor;
   if(kind==='skinned'){
@@ -40,6 +40,104 @@ window.testCoat=()=>{
   if(!linked)break
  }
  return {name,results,elapsed:Math.round(performance.now()-start),draws:renderer.info.render.calls}
+};
+// Linking succeeds even when the GPU drops every packed instance. Frame
+// one real winter part at a time using its CPU-decoded world position.
+window.testCrowd=()=>{
+ const gl=renderer.getContext(),stage=new T.Scene(),size=96;
+ const lens=new T.OrthographicCamera(-.4,.4,.4,-.4,.01,4);
+ stage.background=new T.Color(0xff00ff);
+ stage.add(new T.AmbientLight(0xffffff,1));
+ renderer.setSize(size,size);
+ indexCampusRoads();
+ B.traffic={walkers:[],players:[],nearby:[]};
+ buildLife(B);
+ const move=ticks.at(-1),origin={x:-91.21,z:159.24,h:1.66,night:0,season:3};
+ move(.75,1/30,origin);
+ const crowd=scene.getObjectByName('校园日常'),results=[];
+ function mask(group=stage,checkColor=false){
+   renderer.render(group,lens);
+   const pixels=new Uint8Array(size*size*4);
+   gl.readPixels(0,0,size,size,gl.RGBA,gl.UNSIGNED_BYTE,pixels);
+   const colors=new Set(),shape=[];
+   for(let i=0;i<pixels.length;i+=4){
+     const r=pixels[i],g=pixels[i+1],b=pixels[i+2],visible=r!==255||g!==0||b!==255;
+     shape.push(visible);
+     if(checkColor&&visible&&Math.max(r,g,b)-Math.min(r,g,b)>16)
+       colors.add((r>>4)*256+(g>>4)*16+(b>>4));
+   }
+   if(checkColor&&colors.size<8)throw Error('Student lost material colors');
+   return shape;
+ }
+ for(const name of ['发顶','羽绒服','发型与五官']){
+   const mesh=crowd.getObjectByName(name),pose=new T.Matrix4();
+   if(!mesh?.count)throw Error('Missing winter fixture: '+name);
+   const count=mesh.count,matrix=mesh.instanceMatrix;
+   mesh.count=1;
+   mesh.getMatrixAt(0,pose);
+   lens.zoom=.55/pose.getMaxScaleOnAxis();lens.updateProjectionMatrix();
+   lens.position.setFromMatrixPosition(pose);
+   lens.position.z+=1;
+   stage.add(mesh);
+   const packed=mask();
+   mesh.instanceMatrix=new T.InstancedBufferAttribute(new Float32Array(pose.elements),16);
+   const reference=mask(),area=reference.filter(Boolean).length;
+   const diff=reference.filter((on,i)=>on!==packed[i]).length;
+   if(area<20||diff>area*.03||gl.getError())throw Error(name+' silhouette mismatch '+diff+'/'+area);
+   results.push({name,area,diff});
+   mesh.instanceMatrix=matrix;mesh.count=count;
+   crowd.add(mesh);
+ }
+ // Use real walkers on the campus roads. The independent reference has
+ // no crowd shader or packed transforms.
+ const limbs=crowd.getObjectByName('近景衣袖与双腿');
+ const flat=new T.MeshBasicMaterial(),pose=new T.Matrix4();
+ lens.copy(new T.OrthographicCamera(-1,1,1,-1,.1,3.9));
+ stage.add(crowd);
+ const reference=new T.Scene();
+ reference.background=stage.background;
+ let t=.75;
+ for(const role of [0,1]){
+   move(t,1/30,origin);
+   let p=B.traffic.walkers.find(a=>a.role===role);
+   if(!p)throw Error('No test student with role '+role);
+   for(const side of [1,-1]){
+     t+=1/15;
+     move(t,1/15,{...origin,x:p.x+2,z:p.z,h:p.y+1.5,season:role?1:3});
+     p=B.traffic.walkers.find(a=>a.phase===p.phase&&a.role===role);
+     if(!p||limbs.count!==1)throw Error('Missing moving student or limb batch');
+     const yaw=p.yaw+.27;
+     lens.position.set(p.x+side*2*Math.sin(yaw),p.y+.94,p.z+side*2*Math.cos(yaw));
+     lens.lookAt(p.x,p.y+.94,p.z);
+     // The animated sleeves and legs alone must cover the shoulders
+     // and lower legs. A visible jacket must not hide a dropped draw.
+     const objects=crowd.children.filter(m=>m.visible);
+     for(const m of objects)m.visible=m===limbs;
+     const strip=mask(),low=strip.slice(0,size*size*.31).filter(Boolean).length;
+     const high=strip.slice(size*size*.52).filter(Boolean).length;
+     if(low<25||high<40)throw Error('Incomplete arms or legs: '+[role,side,low,high]);
+     for(const m of objects){
+       m.visible=m.material===limbs.material;
+       if(!m.visible)continue;
+       const copy=new T.InstancedMesh(m.geometry,flat,m.count);
+       copy.frustumCulled=false;
+       for(let i=0;i<m.count;i++){
+         m.getMatrixAt(i,pose);
+         copy.setMatrixAt(i,pose);
+       }
+       reference.add(copy);
+     }
+     const actual=mask(stage,true),expected=mask(reference);
+     const area=expected.filter(Boolean).length,diff=expected.filter((on,i)=>on!==actual[i]).length;
+     if(area<550||diff>area*.03||gl.getError()||gl.isContextLost())
+       throw Error('Student silhouette mismatch: '+[role,side,diff,area]);
+     results.push({role,side,low,high,area,diff});
+     for(const copy of reference.children)copy.dispose();
+     reference.clear();
+     for(const m of objects)m.visible=true;
+   }
+ }
+ return results;
 };
 """
 
@@ -63,11 +161,14 @@ def run(channel):
             page.wait_for_timeout(300)
             assert not errors and data['draws']==0 and len(data['results'])==3
             assert all(m['linked'] and m['error']==0 for m in data['results'])
-            assert page.evaluate("()=>!view.getContext('webgl2').isContextLost()")
+            print('NPC silhouettes',page.evaluate('()=>testCrowd()'),flush=True)
+            assert not errors and page.evaluate("()=>!view.getContext('webgl2').isContextLost()")
         finally:
             browser.close()
             server.shutdown()
             server.server_close()
 if __name__=='__main__':
-    ap=argparse.ArgumentParser(description=__doc__);ap.add_argument('--channel',default='msedge',help='Playwright browser channel or soft for software WebGL')
+    ap=argparse.ArgumentParser(description=__doc__)
+    ap.add_argument('--channel',default='msedge' if sys.platform=='win32' else 'soft',
+                    help='Playwright browser channel or soft for software WebGL')
     run(ap.parse_args().channel)

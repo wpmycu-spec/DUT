@@ -68,17 +68,20 @@ const preferenceNames={
  controls:'操作',visual:'画面',audio:'声音',help:'按键',save:'存档与说明'
 };
 const preferenceKeys=['fullRide','invert','still','audio','walkMusic','autoQuality','showTags','showCompass','showTips','showLandmarks','subtitles','lens','shadows','reflections','meadows','chatBanners','dynamicLook','rawLook','showReticle','boolLeft','statsView'];
+function preferenceChoices(action,values,label=String){
+ return values.map(i=>btn(action,label(i),'','',i)).join('')
+}
 function graphicsStartup(){
- const local=devicePreferences(),changed=local.aa!==deviceBoot.aa||local.maps!==deviceBoot.maps;
+ const local=devicePreferences();
  const pretty=['省内存','标准','高清'];
  const smooth=renderer.getContext?.()?.getContextAttributes?.()?.antialias??smoothEdges;
  return `<div class="chapter spread"><h3>下次启动</h3>${btn('deviceDefault','恢复自动','restart','hollow small')}</div>
   <div class="tile">
-   <div class="spread wrap fps-select"><span>校园纹理</span><div class="chips">${[-1,0,1,2].map(i=>btn('textureTier',pretty[i]||'自动','',local.maps===i?'chosen':'',i)).join('')}</div></div>
+   <div class="spread wrap fps-select"><span>校园纹理</span><div class="chips">${preferenceChoices('textureTier',[-1,0,1,2],i=>pretty[i]||'自动')}</div></div>
    <p>控制地面、天光和字牌的分辨率。手机建议用标准，频繁闪退可选省内存。高清占用更多显存。</p>
    ${switchRow('antiAlias','抗锯齿','多重采样可以减轻细栏杆的锯齿，关闭能节省显存。',local.aa,'deviceToggle')}
    <p>本次实际使用${pretty[textureTier]}纹理，抗锯齿${smooth?'已开启':'未开启'}。设备和恢复保护可能限制这两项。</p>
-   <small>${changed?'已保存。重新打开游戏后生效。':'这两项保存在本机浏览器，不随角色存档转移。'}</small>
+   <small id="settingsDevice" role="status"></small>
   </div>`
 }
 function setGraphicsStartup(cmd,v){
@@ -90,15 +93,15 @@ function setGraphicsStartup(cmd,v){
   if(cmd==='deviceDefault')localStorage.removeItem(hardwareKey);
   else localStorage.setItem(hardwareKey,JSON.stringify(local))
  }catch{toast('浏览器没有允许保存本机设置','hint');return}
- openPage('settings',{keep:true});
+ syncSettings();
  toast('本机画面设置已保存，下次启动时生效','check')
 }
-function phoneSettingsHeader(tab){
- const items=[['controls','操作','viewpoint','触控与视角'],['visual','画面','photo','画面方案'],
+const phoneCategories=[['controls','操作','viewpoint','触控与视角'],['visual','画面','photo','画面方案'],
   ['audio','声音','sound','声音与字幕'],['help','帮助','hint','游玩帮助'],['save','存档','save','存档与说明']];
+function phoneSettingsHeader(tab){
  const reset=['controls','visual','audio'].includes(tab)?btn('resetPrefs','恢复默认','restart','',tab):'';
  const jump=tab==='visual'?btn('showBench','实测','clock'):tab==='controls'?btn('showStick','摇杆','compass'):'';
- return touchRail('漫游设置',items,tab)+`<div class="pref-head"><h3>${items.find(i=>i[0]===tab)[3]}</h3>${jump}${reset}</div>`
+ return `<div class="pref-head"><h3>${phoneCategories.find(i=>i[0]===tab)[3]}</h3>${jump}${reset}</div>`
 }
 function touchControls(tools){
  const preview=matchMedia('(orientation:landscape) and (max-height:600px)').matches?
@@ -113,28 +116,35 @@ function touchControls(tools){
   ${['deadZone','pace','bikeTurn','flightSpeed'].map(settingRange).join('')}</div>
   <div class="pref-tools">${tools}</div>`
 }
+function settingsTools(){
+ return '<div class="row settings-tools">'+btn('unstuck','脱离卡死','pin','minor small')+
+  btn('fullscreen',document.fullscreenElement||document.webkitFullscreenElement?'退出全屏':'全屏','full','hollow small')+'</div>'
+}
 function settingsPage(){
- const p=profile,tab=settingsTab;
- dom('book').classList.toggle('touch-settings',touched);
- const tools='<div class="row settings-tools">'+btn('unstuck','脱离卡死','pin','minor small')+
-  btn('fullscreen',document.fullscreenElement||document.webkitFullscreenElement?'退出全屏':'全屏','full','hollow small')+'</div>';
- let html=touched?phoneSettingsHeader(tab):sectionTop('手册　/　偏好','设置与帮助',tools)+
- '<div class="chips sticky-set">'+Object.entries(preferenceNames).map(([k,v])=>btn('settingsTab',v,'',k===tab?'chosen':'',k)).join('')+'</div>';
+ const header=dom('book').classList.contains('touch-settings')?touchRail('漫游设置',phoneCategories,settingsTab):
+  '<div class="settings-head">'+sectionTop('手册　/　偏好','设置与帮助',settingsTools())+
+  '<nav aria-label="设置分类" class="chips sticky-set">'+preferenceChoices('settingsTab',Object.keys(preferenceNames),k=>preferenceNames[k])+'</nav></div>';
+ return header+'<div id="settingsBody">'+settingsBody()+'</div>'
+}
+function settingsBody(){
+ const tab=settingsTab,touch=dom('book').classList.contains('touch-settings');
+ const when=(k,html)=>`<div data-requires-pref="${k}">${html}</div>`;
+ let html=touch?phoneSettingsHeader(tab):'';
  if(tab==='controls'){
-  html+=touched?touchControls(tools):`<div class="chapter spread"><h3>视角与移动</h3>${btn('resetPrefs','恢复操作默认值','restart','hollow small','controls')}</div>
-   <div class="tile pref-stack">${['sensitivity','touchSensitivity','verticalSense','keyTurn','pace','fov','orbitDistance','bikeTurn','flightSpeed','deadZone'].map(settingRange).join('')}
+  html+=touch?touchControls(settingsTools()):`<div class="chapter spread"><h3>视角与移动</h3>${btn('resetPrefs','恢复操作默认值','restart','hollow small','controls')}</div>
+   <div class="tile pref-stack"><div class="control-ranges">${['sensitivity','touchSensitivity','verticalSense','keyTurn','pace','fov','orbitDistance','bikeTurn','flightSpeed','deadZone'].map(settingRange).join('')}</div>
    ${switchRow('dynamicLook','鼠标跟随视角',walkHelp('点击场景锁定鼠标，按 L 释放，按 Tab 打开设置。关闭跟随后按住拖动。'))}
-   ${p.dynamicLook?switchRow('rawLook','鼠标原始输入','锁定指针时请求关闭系统鼠标加速。设备不支持时自动使用常规输入。'):''}
+   ${when('dynamicLook',switchRow('rawLook','鼠标原始输入','锁定指针时请求关闭系统鼠标加速。设备不支持时自动使用常规输入。'))}
    <p class="muted">步行、骑车和飞行时，按住左或右 Shift 冲刺，松开恢复常速。触屏点加速图标切换。</p>
    ${switchRow('invert','反转上下视角')+switchRow('still','减弱晃动','减少步行、骑行时的镜头起伏，放缓报到剧情转镜。')+switchRow('boolLeft','摇杆放在右边','触屏时用右手移动、左手看向四周。')}</div>`;
   html+=`<div class="chapter"><h3>界面</h3></div><div class="tile pref-stack">
    ${switchRow('showCompass','显示小地图')+switchRow('showReticle','显示中心准星')+switchRow('showLandmarks','到达时显示地名')+switchRow('showTags','真人昵称与气泡')+switchRow('chatBanners','聊天栏消息预览')+switchRow('showTips','新手提示')}</div>`
-  if(touched)html+=`<div class="chapter"><h3>键盘与鼠标</h3></div><div class="pref-stack">
+  if(touch)html+=`<div class="chapter"><h3>键盘与鼠标</h3></div><div class="pref-stack">
    ${settingRange('sensitivity')+settingRange('keyTurn')+switchRow('dynamicLook','鼠标跟随视角',walkHelp('点按场景锁定指针，按 L 释放，按 Tab 打开设置。'))}
-   ${p.dynamicLook?switchRow('rawLook','鼠标原始输入'):''}</div>`
+   ${when('dynamicLook',switchRow('rawLook','鼠标原始输入'))}</div>`
  }else if(tab==='visual'){
-  const ceiling=`<div class="tile"><div class="spread wrap"><h4>画质上限</h4><div class="chips">${['轻量','均衡','精细'].map((n,i)=>btn('quality',n,'',i===p.quality?'chosen':'',i)).join('')}</div></div>`;
-  html+=touched?`${touchPresets()}
+  const ceiling=`<div class="tile"><div class="spread wrap"><h4>画质上限</h4><div class="chips">${preferenceChoices('quality',[0,1,2],i=>['轻量','均衡','精细'][i])}</div></div>`;
+  html+=touch?`${touchPresets()}
    ${switchRow('autoQuality','自动调节画质','掉帧时降低分辨率，流畅后逐步恢复。')}
    ${switchRow('statsView','显示帧率','漫游时显示帧率、分辨率和画质档位。')}
    <div class="chapter"><h3>自定义画面</h3></div>${ceiling}`:
@@ -144,46 +154,46 @@ function settingsPage(){
    <div class="spread wrap"><span>轻量 · 30 FPS · 78%</span>${btn('energySaver','一键省电','leaf','minor small')}</div>
    <p>关闭实时阴影、水面倒影和近处草丛，背景学生减半。可在上方恢复画面默认值。</p>
    ${switchRow('autoQuality','自动调节画质','持续掉帧时降低分辨率和远景精度，流畅后逐级恢复。')}`;
-  html+=`${p.autoQuality?`<div class="spread wrap fps-select"><span>调节目标</span><div class="chips">${[0,24,30,45,60].map(i=>btn('goalFPS',String(i||'推荐'),'',i===p.goalFPS?'chosen':'',i)).join('')}</div></div>
-   <p>当前按 ${frameGoal()} FPS 调节，优先遵守帧率上限。目标越高，游戏越早降低图像细节。</p>`:''}
+  html+=`${when('autoQuality',`<div class="spread wrap fps-select"><span>调节目标</span><div class="chips">${preferenceChoices('goalFPS',[0,24,30,45,60],i=>i||'推荐')}</div></div>
+   <p>当前按 <span id="settingsGoal"></span> FPS 调节，优先遵守帧率上限。目标越高，游戏越早降低图像细节。</p>`)}
    ${settingRange('scale')+settingRange('distance')+settingRange('crowd')}
    <p>距离调整远处的树冠、建筑与小件。学生密度只影响背景行人、骑手和跑步者，真人与剧情角色始终保留。</p>
-   <div class="spread wrap fps-select"><span>帧率上限</span><div class="chips">${[0,24,30,45,60,90,120].map(i=>btn('capFPS',String(i||'不限'),'',i===p.frames?'chosen':'',i)).join('')}</div></div>
+   <div class="spread wrap fps-select"><span>帧率上限</span><div class="chips">${preferenceChoices('capFPS',[0,24,30,45,60,90,120],i=>i||'不限')}</div></div>
    ${switchRow('lens','柔光与色调','均衡和精细档可柔化户外高光。精细档配合日光阴影时，在支持的设备上还会显示接触阴影和光束。')}
    ${switchRow('shadows','日光阴影')}
-   ${p.shadows?`<div class="spread wrap fps-select"><span>阴影贴图上限</span><div class="chips">${[0,512,1024,2048].map(i=>btn('shadowLimit',String(i||'随画质'),'',i===p.shadowLimit?'chosen':'',i)).join('')}</div></div>
-   <p>调低后阴影边缘会变软，可减少显存占用。轻量、均衡、精细档最高分别为 1024、2048、4096 像素。</p>`:''}
+   ${when('shadows',`<div class="spread wrap fps-select"><span>阴影贴图上限</span><div class="chips">${preferenceChoices('shadowLimit',[0,512,1024,2048],i=>i||'随画质')}</div></div>
+   <p>调低后阴影边缘会变软，可减少显存占用。轻量、均衡、精细档最高分别为 1024、2048、4096 像素。</p>`)}
    ${switchRow('reflections','水面实时倒影','均衡和精细档在水边开启。')}
-   ${p.reflections?`<div class="spread wrap fps-select"><span>倒影每秒更新上限</span><div class="chips">${[0,6,10,15].map(i=>btn('reflectionLimit',String(i||'随画质'),'',i===p.reflectionLimit?'chosen':'',i)).join('')}</div></div>
-   <p>均衡档最高 15 次，精细档最高 30 次。水波仍随画面实时变化。</p>`:''}
-   ${switchRow('meadows','近处草丛','在均衡和精细档，草叶随风摆动。')+(touched?'':switchRow('statsView','显示性能数据','在画面上显示实际帧率、渲染尺寸与档位。'))}</div>
+   ${when('reflections',`<div class="spread wrap fps-select"><span>倒影每秒更新上限</span><div class="chips">${preferenceChoices('reflectionLimit',[0,6,10,15],i=>i||'随画质')}</div></div>
+   <p>均衡档最高 15 次，精细档最高 30 次。水波仍随画面实时变化。</p>`)}
+   ${switchRow('meadows','近处草丛','在均衡和精细档，草叶随风摆动。')+(touch?'':switchRow('statsView','显示性能数据','在画面上显示实际帧率、渲染尺寸与档位。'))}</div>
    <div class="chapter"><h3>当前设备</h3></div>
-   <div class="tile"><p>${performanceText(true)}</p>
+   <div class="tile"><p id="settingsMetrics"></p>
    <p>菜单、建角和后台会暂停校园绘制。帧率以实际游玩时为准。</p></div>${testMarkup()}${graphicsStartup()}`
  }else if(tab==='audio'){
-  if(!touched)html+=`<div class="chapter spread"><h3>校园声场</h3>${btn('resetPrefs','恢复声音默认值','restart','hollow small','audio')}</div>`;
+  if(!touch)html+=`<div class="chapter spread"><h3>校园声场</h3>${btn('resetPrefs','恢复声音默认值','restart','hollow small','audio')}</div>`;
   html+=`<div class="tile pref-stack">
-  ${switchRow('audio','开启声音')+switchRow('walkMusic','漫游配乐《凌水午后》')+['volWorld','volFX','volVoice','volMusic'].map(settingRange).join('')+switchRow('subtitles','报到过场字幕')+settingRange('subtitleSize')}</div>
+  ${switchRow('audio','开启声音')+switchRow('walkMusic','漫游配乐')+['volWorld','volFX','volVoice','volMusic'].map(settingRange).join('')+switchRow('subtitles','报到过场字幕')+settingRange('subtitleSize')}</div>
   <div class="row wrap chapter">${btn('testVolume','试听车铃','bell','minor small','bell')}${btn('testVolume','试听门卫欢迎语','chat','hollow small','welcome')}</div>
   <p class="muted">如果浏览器或手机正在静音，请同时检查系统媒体音量。</p>`
  }else if(tab==='help'){
-  if(touched)html+='<div class="pref-tools">'+btn('handbook','校园手册','book','minor small')+tools+'</div>';
+  if(touch)html+='<div class="pref-tools">'+btn('handbook','校园手册','book','minor small')+settingsTools()+'</div>';
   const keys=[['W A S D','步行，骑车时 A 和 D 转向'],['鼠标 / L','点画面跟随鼠标，按 L 释放或重新锁定'],['Tab','开关设置，按 Shift + Tab 进入控件导航'],['方向键 · I K','前后移动、左右转头，抬头或低头'],['Shift','按住冲刺，松开恢复常速'],['空格','跳跃、骑车刹车，飞行时上升'],['C','飞行时下降'],['Ctrl','蹲下'],['B · G','骑车或下车、响铃'],['V','切换人称'],['F','在开阔处起飞，悬停在离地 2.5 米处，再按 F 落地'],['E · R','周围互动、离开室内'],['M · J','打开全校地图、手册'],['T','校园任务 · 大工学生的一天'],['P · X','拍照、动作'],['O · 回车','同学在线、打开聊天或发送'],['H · Esc','沉浸模式、关闭当前界面']];
-  html+=touched?[
+  html+=touch?[
     ['viewpoint','转向','一手推摇杆，另一手在空白处滑动看四周。'],
     ['map','地图','点左上角小地图，双指缩放，单指拖动。'],
     ['grid','动作','点四格菜单骑车、拍照或飞行。点 ↑ 起飞，长按升高，按 ↓ 下降。'],
     ['chat','打招呼','点同学头顶的昵称，查看玉兰卡。']
    ].map(([icon,title,note])=>`<div class="pref-tip">${ico(icon,18)}<b>${title}</b><span>${note}</span></div>`).join(''):
    `<div class="chapter"><h3>触屏</h3></div><p class="muted">横屏握住手机，推摇杆走路，另一只手滑动画面看四周。点左上角小地图查看全校，双指缩放，拖动查看，右下角的四格菜单里可以骑车、拍照和做动作。选飞行后点 ↑ 起飞，长按继续升高，按 ↓ 下降。点右上角三横线打开手册、全屏或将游戏添加到桌面。想和同学打招呼，点一下真人头顶昵称。</p>`;
-  html+=`${keyboardOptions()}<div class="chapter"><h3>键盘与鼠标</h3></div>${keys.map(([k,v])=>'<div class="record spread"><kbd>'+walkHelp(k)+'</kbd><span>'+walkHelp(v)+'</span></div>').join('')}`
+  html+=`${keyboardOptions()}<div class="chapter"><h3>键盘与鼠标</h3></div>${keys.map(([k,v])=>'<div class="record spread"><kbd data-walk-help="'+esc(k)+'">'+walkHelp(k)+'</kbd><span data-walk-help="'+esc(v)+'">'+walkHelp(v)+'</span></div>').join('')}`
  }else{
   html+=`<div class="chapter"><h3>带走我的手册</h3></div>
   <div class="tile"><p>${localSaves?'角色、地点和学业进度会自动保存在本机浏览器里。':(savePause||'当前浏览器暂时无法写入存档。')+'离开前请导出本页进度。'}换浏览器、移动单文件游戏或清理缓存前建议导出。</p>
    <div class="row wrap">${btn('export','导出进度','save','primary small')}${btn('import','读取存档','book','minor small')}</div>
    <p>存档含角色档案与游戏记录。照片只在本次游戏内保留，请在相册另存。联机身份、好友、邀请链接和聊天不随存档转移。</p></div>
   ${offlineMarkup()}
-  <div class="chapter"><h3>回到那一天</h3></div><div class="row wrap">${btn('title','重读录取通知书','mail','hollow small')}${btn('replay','重看报到剧情','play','minor small')}${btn('replayAlumni','重看返校剧情','play','minor small')}</div>
+  <div class="chapter"><h3>回到那一天</h3></div><div class="row wrap">${btn('title','返回首页','home','hollow small')}${btn('replay','重看报到剧情','play','minor small')}${btn('replayAlumni','重看返校剧情','play','minor small')}</div>
   ${arrivalFilm.full?switchRow('fullRide','全程跟车','打开后，重看报到时沿凌水路连续行驶约 1 分 24 秒。短片约 53 秒。'):''}
   <div class="chapter"><h3>关于《云游大工》</h3></div>
   <div class="tile"><p>学生视角的凌水校园漫游。场景基于地图与实景观察手工重建，建筑内景、人物、签名、菜单和剧情有艺术创作。游戏中的玉兰卡、通知书、保研和成绩均为虚构。</p>
@@ -195,15 +205,65 @@ function settingsPage(){
  }
  return html;
 }
+// Keep the current controls mounted when editing a preference. Rebuilding
+// the book loses keyboard focus, scroll anchors and in-progress slider drags.
+function syncSettings(keepScroll=false){
+ const page=dom('page'),body=dom('settingsBody');
+ if(panelKey!=='settings'||!body)return;
+ const top=keepScroll?page.scrollTop:0;
+ const local=settingsTab==='visual'?devicePreferences():null;
+ const choices={settingsTab,quality:profile.quality,goalFPS:profile.goalFPS,capFPS:profile.frames,
+  shadowLimit:profile.shadowLimit,reflectionLimit:profile.reflectionLimit,textureTier:local?.maps};
+ for(const el of page.querySelectorAll('button[data-act]')){
+  const {act,val}=el.dataset;
+  if(act==='togglePref')el.setAttribute('aria-checked',String(!!profile[val]));
+  else if(act==='deviceToggle')el.setAttribute('aria-checked',String(local.aa));
+  else if(Object.hasOwn(choices,act)){
+   const selected=String(choices[act])===val;
+   el.classList.toggle('chosen',selected);
+   el.setAttribute('aria-pressed',String(selected))
+  }
+ }
+ for(const block of page.querySelectorAll('[data-requires-pref]'))block.hidden=!profile[block.dataset.requiresPref];
+ // At the bottom, collapsing a dependent row can clamp scrollTop and
+ // move the switch out from under the pointer. Reserve only the lost
+ // scroll range, and release it as soon as the row is expanded again.
+ body.style.paddingBottom='';
+ if(top){
+  const lost=top-page.scrollTop;
+  if(lost>0){body.style.paddingBottom=lost+'px';page.scrollTop=top}
+ }
+ for(const el of page.querySelectorAll('input[data-tune]'))paintDial(el);
+ if(local){
+  const changed=local.aa!==deviceBoot.aa||local.maps!==deviceBoot.maps;
+  put('settingsDevice',changed?'已保存。重新打开游戏后生效。':'这两项保存在本机浏览器，不随角色存档转移。');
+  syncVisualSummary()
+ }
+}
+function syncVisualSummary(){
+ put('settingsGoal',frameGoal());put('settingsMetrics',performanceText(true));
+ launchSummary()
+}
+function selectSettingsTab(key){
+ if(!Object.hasOwn(preferenceNames,key)||!dom('settingsBody')||settingsTab===key)return;
+ cancelCapture();settingsTab=key;
+ dom('settingsBody').innerHTML=settingsBody();syncSettings();
+ dom('page').scrollTop=0
+}
+function paintDial(el){
+ const k=el.dataset.tune,[,lo,hi]=rangeSpecs[k],caption=rangeCaption(k);
+ if(el.valueAsNumber!==profile[k])el.value=profile[k];
+ put('val-'+k,caption);
+ el.style.setProperty('--progress',100*(profile[k]-lo)/(hi-lo)+'%');
+ el.setAttribute('aria-valuetext',caption);
+ if(k==='thumbScale')el.closest('.pref-size')?.style.setProperty('--thumb-scale',profile[k])
+}
 function setDial(el){
  const k=el.dataset.tune;if(!rangeSpecs[k])return;
  const n=el.valueAsNumber;
  if(!Number.isFinite(n))return;
- const [name,lo,hi]=rangeSpecs[k];
- profile[k]=clamp(n,lo,hi);put('val-'+k,rangeCaption(k));
- el.style.setProperty('--progress',100*(profile[k]-lo)/(hi-lo)+'%');
- el.setAttribute('aria-valuetext',rangeCaption(k));
- if(k==='thumbScale')el.closest('.pref-size')?.style.setProperty('--thumb-scale',profile[k]);
+ const [,lo,hi]=rangeSpecs[k];
+ profile[k]=clamp(n,lo,hi);paintDial(el);
  if(k.startsWith('vol'))updateAudioMix();
  if(k==='fov')fovBase=profile.fov;
  if(k==='subtitleSize')captionsStyle();
@@ -214,10 +274,12 @@ function setDial(el){
 function resetPrefs(tab){
  const d=firstSave(),ids=tab==='controls'?['sensitivity','touchSensitivity','pace','fov',...Object.keys(extraControls),'invert','still','boolLeft','showTags','showTips','showCompass','showReticle','showLandmarks','chatBanners','dynamicLook','rawLook']:tab==='visual'?['autoQuality','quality','scale','distance','crowd','frames','goalFPS','shadowLimit','reflectionLimit','lens','reflections','shadows','meadows','statsView']:['audio','walkMusic','volWorld','volFX','volVoice','volMusic','subtitles','subtitleSize'];
  for(let k of ids)profile[k]=d[k];
- if(tab==='controls'){profile.tipRead=[];sprintLock=false}
+ // Only the controls tab owns the normal walking lens. Audio and
+ // graphics resets must not knock a composed shot out of frame.
+ if(tab==='controls'){profile.tipRead=[];sprintLock=false;fovBase=profile.fov}
  if(tab==='audio')setSound(profile.audio);
  if(tab==='visual')queueQuality();
- captionsStyle();fovBase=profile.fov;
+ captionsStyle()
 }
 
 function diaryPage(k){
@@ -238,13 +300,14 @@ function diaryPage(k){
   }
   const calendar=['校道花开','绿荫与音乐喷泉','西山银杏正黄','操场铺了层薄雪'];
   const day=['日光落在教学楼','云边一抹霞光','路灯初亮','去湖畔看星星'];
-  return sectionTop('场景　/　此设备可见','四季与光线',btn('close','看风景','eye','primary small'))+
+  return '<header class="atlas-head"><h2>四季与光线</h2><div class="atlas-tools">'+
+  scenicWalk.link()+btn('scenery','取景地图鉴','camera','atlas-light')+'</div></header>'+
   '<section class="climate">'+options('sky',climate.skyNames,climate.weather,['leaf','sun','rain','snow','cloud'])+
   options('solar',climate.timeNames,climate.clock,['clock','sunrise','dusk','restart'])+
   `<p>自动天气会在晴天和阵雨间变化，冬季下雪。自动昼夜每 ${climate.dayMinutes} 分钟循环一次。</p>`+
   switchRow('autoSeason','四季轮转',`自动昼夜下，每天凌晨 ${climate.seasonHour} 点换季。手选季节可固定。`,climate.autoSeason,'cycleSeasons')+'</section>'+
   [['选择季节',seasons,calendar,season],['一天之中',periods,day,climate.clock==='fixed'?period:-1]].map(([head,list,desc,idx],t)=>`<h3 class="chapter">${head}</h3><div class="swatches">${list.map((label,i)=>`<button class="weather-swatch tone-${i+4*t} ${idx===i?'chosen':''}" aria-pressed="${idx===i}" data-act="${t?'period':'season'}" data-val="${i}">${scenicWalk.drawing(i+4*t)}<span>${idx===i?ico('check',19):ico(t&&i>1?'moon':'sun',18)}</span><strong>${label}</strong><small>${desc[i]}</small></button>`).join('')}</div>`).join('')+
-  scenicWalk.preview()+'<p class="muted">一起合影时，记得和同伴说好季节和天气。</p>';
+  scenicWalk.preview()+'<p class="muted">设置只在本机生效。合影前，和同伴约好季节和天色。</p>';
  }
  if(k==='gestures')return sectionTop('姿势　/　同学能看见你的动作','打个招呼')+
  `<div class="move-list">${[['wave','挥挥手','wave'],['heart','给你比心','heart'],['cheer','好耶','star'],['photo','拍照姿势','camera'],['sit','就地坐下','book'],['crouch','蹲下','down'],['idle','收起动作','check']].map(([id,s,icon])=>btn('emote',s,icon,'tile',id)).join('')}</div>
@@ -309,6 +372,7 @@ function diaryClick(cmd,v){
  }else if(cmd==='awardSet'){awardTab=v;openPage('awards')}
  else if(cmd==='catInfo'){watchCat=+v;openPage('cats')}
  else if(cmd==='scenery')openPage('scenery');
+ else if(cmd==='scenicFilter')scenicWalk.filter(v);
  else if(cmd==='scenicGo')scenicWalk.go(v);
  else if(cmd==='scenicBack')scenicWalk.back();
  else if(cmd==='sky'||cmd==='solar'||cmd==='cycleSeasons'){
@@ -330,7 +394,7 @@ function diaryClick(cmd,v){
   setLighting(cmd==='period'?+v:period,cmd==='season'?sunSlot:0);shadowPreset=-1;mirrorTime=-100;
   campusWeather.update(0);
   saveProgress();queueDraw();openPage('weather',{keep:true});soundCue('tick')
- }else if(cmd==='settingsTab'){settingsTab=v;openPage('settings')}
+ }else if(cmd==='settingsTab')selectSettingsTab(v);
  else if(cmd==='export')exportProgress();
  else if(cmd==='dataset'){
   const map=dom('campus-data').textContent;
@@ -352,10 +416,10 @@ function diaryClick(cmd,v){
   mobileHUD.fullscreen()
  }else if(['textureTier','deviceToggle','deviceDefault'].includes(cmd))setGraphicsStartup(cmd,v);
  else if(cmd==='quickProfile'&&panelKey==='settings'&&Object.hasOwn(travelPresets,v)){
-  Object.assign(profile,travelPresets[v]);applyQuality();saveProgress();openPage('settings',{keep:true})
+  Object.assign(profile,travelPresets[v]);applyQuality();saveProgress();syncSettings()
  }else if(cmd==='energySaver'){
   Object.assign(profile,travelPresets.eco);
-  applyQuality();saveProgress();openPage('settings',{keep:true});toast('已切换为省电设置','check')
+  applyQuality();saveProgress();syncSettings();toast('已切换为省电设置','check')
  }else if(['resetPrefs','togglePref','quality','capFPS','goalFPS','shadowLimit','reflectionLimit'].includes(cmd)){
   if(cmd==='togglePref'&&preferenceKeys.includes(v)){
    if(v==='audio')setSound(!profile.audio);
@@ -366,8 +430,12 @@ function diaryClick(cmd,v){
   else if(cmd==='shadowLimit'&&[0,512,1024,2048].includes(+v))profile.shadowLimit=+v;
   else if(cmd==='reflectionLimit'&&[0,6,10,15].includes(+v))profile.reflectionLimit=+v;
   else if(cmd==='resetPrefs')resetPrefs(v);
-  if(['autoQuality','lens','shadows','reflections','meadows'].includes(v)||['quality','capFPS','goalFPS','shadowLimit','reflectionLimit'].includes(cmd))queueQuality();
-  saveProgress();openPage('settings',{keep:true});
+  if(cmd==='capFPS'||cmd==='goalFPS'){
+   // An explicit frame target can still leave the GPU recovery cap.
+   // Never cancel a queued resolution or quality change.
+   if(metrics.recovering)queueQuality();else resetPacing()
+  }else if(['autoQuality','lens','shadows','reflections','meadows'].includes(v)||['quality','shadowLimit','reflectionLimit'].includes(cmd))queueQuality();
+  saveProgress();syncSettings(cmd==='togglePref')
  }else return false;
  return true;
 }

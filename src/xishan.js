@@ -1296,14 +1296,25 @@ function buildXishan(B) {
     }
   }
 
+  // The cafe and the two upper floors are visible from the opposite bank.
+  // A full metal backplate 4–8 mm behind the glass can quantize to the
+  // same depth as a lit pane. Share the opening edges, leaving its centre
+  // completely clear in both the main view and the lake reflection.
+  function fiveWindowRim(f,x,y,z,w,h,jamb,rail,colour){
+    for(const s of [-1,1]){
+      fivePanel(f,x+s*(w+jamb)/2,y,z,jamb,h,colour,'metal');
+      fivePanel(f,x,y+s*(h+rail)/2,z,w+2*jamb,rail,colour,'metal');
+    }
+  }
   function fiveCafePane(f,x,y,z,width,h,bar=2.252){
     const c='#252b30',u=width/2,b=y-h/2;
-    f.box(x,y,z-.06,width+.111,h+.095,.112,c,0,'metal');
+    fiveWindowRim(f,x,y,z,width,h,.0555,.0475,c);
     // A single sheet so the lit lobby is continuous above the transom.
     const pane=[[x-u,b],[x+u,b],[x+u,b+h],[x-u,b+h]];
     polygonFace(pane.map(([a,t])=>f.wp([a,t,z])),'#344953','glass',
       pane.map(([a,t])=>[Math.round(128+(a-x)*64),Math.round(t*64)]));
-    diningLights.wash(f,[x-u,b+h,z+.01],[x+u,b+h,z+.01],[0,-h,0],'#d89d48',.472);
+    // Keep the wash clear of the glass, still behind the crossbars.
+    diningLights.wash(f,[x-u,b+h,z+.028],[x+u,b+h,z+.028],[0,-h,0],'#d89d48',.472);
     f.box(x,bar,z+.032,width,.078,.069,c,0,'metal');
     if(width>1.42)f.box(x,y,z+.028,.061,h,.068,c,0,'metal');
     for(const s of [-1,1])f.box(x+s*(u+.048),y,z-.029,.069,h+.11,.143,'#d9d9d6',0,'flat');
@@ -1342,8 +1353,8 @@ function buildXishan(B) {
     for(const [x,w,n,tint] of bays){
       const l=x-w/2,r=x+w/2;
       fill(start,l,sill,head);
-      fivePanel(f,x,y,d,w,h,frame,'metal');
-      fivePanel(f,x,y,d+.008,w-.105,h-.108,tint,'glass');
+      fiveWindowRim(f,x,y,d,w-.105,h-.108,.0525,.054,frame);
+      fivePanel(f,x,y,d,w-.105,h-.108,tint,'glass');
       for(const u of [l,r])
         f.face([[u,sill,z],[u,sill,d],[u,head,d],[u,head,z]],wall,finish);
       f.face([[l,head,d],[r,head,d],[r,head,z],[l,head,z]],'#625e58','metal');
@@ -1634,21 +1645,10 @@ function buildXishan(B) {
   }
 
   function fiveCondenser(f,x,y){
-    const white='#cccfc8',dark='#4b585b',r=.216;
-    f.box(x,y,.264,.882,.584,.461,white,0,'metal');
-    fivePanel(f,x+.271,y+.136,.502,.164,.071,'#899794','metal');
-    const point=t=>[x-.106+r*Math.cos(t),y+r*Math.sin(t),.503];
-    for(let i=0;i<10;i++)
-      f.face([[x-.106,y,.503],point(i*PI/5),point((i+1)*PI/5)],dark,'metal');
+    f.airUnit(x,y,.264,.882,.584,.461,'#cccfc8');
     const saved=forcedLOD;
     try{
       forcedLOD=2;
-      for(let j=-4;j<=4;j++){
-        const d=.044*j,w=2*Math.sqrt(r*r-d*d);
-        fivePanel(f,x-.106,y+d,.508,w,.012,white,'metal');
-        fivePanel(f,x-.106+d,y,.509,.014,w,white,'metal');
-      }
-      fivePanel(f,x-.106,y,.518,.089,.079,white);
       for(const s of [-1,1])f.box(x+.319*s,y-.331,.257,.048,.061,.522,steel,0,'metal');
     }finally{forcedLOD=saved}
   }
@@ -1820,10 +1820,32 @@ function buildXishan(B) {
     // https://news.dlut.edu.cn/info/1022/159115.htm 图 0、1。
     // 横向由南至北排布，窄窗组三跨位于两个挑出的窗盒之间。
     const brick='#ad5544',plane='#a04e3f',frame='#374552',silver='#b8b9b2';
-    for(const [x,w,d,top] of [[-13.35,7.49,1.215,14.82],[-.98,7.713,.837,14.793],[6.117,3.36,1.094,14.91],[15.863,2.68,.86,16.75]]){
+    for(const [x,w,d,top,tone] of [[-13.35,7.49,1.215,14.82,brick],[-.98,7.713,.837,14.793,'#b35d49'],
+      [6.117,3.36,1.094,14.91,'#a75142'],[15.863,2.68,.86,16.75,'#ac5341']]){
       const depth=x< -12?d-.179:d;
-      f.box(x,(top+4.43)/2,depth/2-.031,w,top-4.43,depth+.066,brick,0,'brick');
+      f.box(x,(top+4.43)/2,depth/2-.031,w,top-4.43,depth+.066,tone,0,'brick');
       f.box(x,top+.069,d/2-.09,w+.12,.146,d+.28,cap,0,'metal');
+      // Turn the coping down over the brick. Keep a dark, recessed bed
+      // below the bright fold so that each bay reads in backlight too.
+      const l=x-w/2-.06,r=x+w/2+.06;
+      f.face([[l,top+.142,d+.05],[r,top+.142,d+.05],
+        [r,top+.088,d+.126],[l,top+.088,d+.126]],'#c4c4bc','metal');
+      fivePanel(f,x,top+.031,d+.126,w+.12,.114,'#848987','metal');
+      f.face([[l,top-.026,d+.126],[r,top-.026,d+.126],
+        [r,top-.026,d+.018],[l,top-.026,d+.018]],'#565d61','metal');
+      for(const u of [l,r]){
+        f.face([[u,top-.026,d+.126],[u,top-.026,d+.018],[u,top-.004,d+.018],
+          [u,top-.004,d+.05],[u,top+.142,d+.05],[u,top+.088,d+.126]],'#858784','metal');
+      }
+      // Turn the reveals into the wall and leave enough separation for
+      // the depth buffer from the opposite bank, including a bicycle view.
+      fivePanel(f,x,top-.089,d+.042,w,.126,'#76382f','brick');
+      for(const u of [x-w/2,x+w/2]){
+        f.face([[u,top-.026,d+.042],[u,top-.152,d+.042],
+          [u,top-.152,d],[u,top-.026,d]],'#76382f','brick');
+      }
+      f.face([[x-w/2,top-.152,d+.042],[x+w/2,top-.152,d+.042],
+        [x+w/2,top-.152,d],[x-w/2,top-.152,d]],'#76382f','brick');
       f.box(x,4.443,d*.51,w+.087,.188,d+.214,plane,0,'brick');
     }
     fiveInsetRow(f,-len/2+.059,-9.605,5.183,9.739,5.236,8.382,1.218,brick,'brick',[
@@ -1839,6 +1861,12 @@ function buildXishan(B) {
         const inset=x>1&&x<4.5;
         const pane=inset?'#203643':vertical?'#48627a':k?'#304a62':'#435363';
         sash(f,x,y,w,h,pane,Math.max(1,Math.round(w/1.222)),vertical?3:2,z,plane);
+        // Shaded return under the lintel and the folded drip on the
+        // outside of the sill. Leave the inclined opening vents clear.
+        fivePanel(f,x,y+h/2-.051,z+.136,w-.018,.107,'#202c36','metal');
+        const left=x-w/2-.09,right=x+w/2+.09,bottom=y-h/2-.0835;
+        f.face([[left,bottom,z+.271],[right,bottom,z+.271],
+          [right,bottom-.046,z+.237],[left,bottom-.046,z+.237]],'#626e76','metal');
         if(vertical&&x<2&&k===0){
           // Top-hinged vent below the continuous transom, opened to the lake.
           const e=w*.437,b=y-.417*h,t=y-.022*h;
@@ -1954,7 +1982,8 @@ function buildXishan(B) {
       f.block(x,.27,.40,.54);
     }
     f.box(-5.862,.295,.203,4.836,.368,.224,stone);
-    lunchBoard(f.frame(1.78,.66,-.05,.0315),'光盘行动');
+    // Stand beside the second steel post, clear of the through path.
+    lunchBoard(f.frame(5.064,.728,-.05,.0315),'光盘行动');
   }
 
   function fifthHall() {
@@ -2331,18 +2360,7 @@ function buildXishan(B) {
     try { fn(); } finally { forcedLOD = saved; }
   }
   function customHedge(b, x, z, w, h, d, seedNum, a = 0) {
-    const r = randomSeed(seedNum);
-    const tones = ['#526d32', '#497044', '#63813e', '#617a32', '#476c35'];
-    const clr = tones[Math.floor(r() * tones.length)];
-    const local = b.frame(x, z, a, b.g(x, z));
-    const nx = Math.min(24, Math.max(1, Math.round(w / .86)));
-    const nz = Math.min(5, Math.max(1, Math.round(d / .88)));
-    local.box(0, h * .394, 0, w * .868, h * .653, d * .823, clr, 0, 'leaf');
-    for (let i = 0; i < nx; i++) for (let j = 0; j < nz; j++) {
-      const px = (i + .5 - nx * .5) * w / nx, pz = (j + .5 - nz * .5) * d / nz;
-      const shape = r();
-      courtClump(local,px,h*(.571+shape*.048),pz,w/nx*.655,h*(.372+shape*.092),d/nz*.621,clr);
-    }
+    b.hedge(x,z,w,h,d,a,randomSeed(seedNum));
   }
   function gateTreeWell(b, x, z) {
     const f = groundFrame(b, x, z);
@@ -2417,9 +2435,8 @@ function buildXishan(B) {
     const snow=typeof westGateSnow==='function'?westGateSnow(B):null;
     const yellowStone='#d8cfba',paleStone='#ece5d2',iron='#4e493d',joint='#756755';
     const ashlar=['#d8cfb8','#dcd1be','#d6cbb6','#dcd3c0','#d7cdb9','#d9d1bd','#ded6c3'];
-    // A separate, more upright hand for the two painted entrance tablets.
-    // Each triplet gives x, y and brush radius in hundredths of a character.
-    // The strokes live in the existing face batch, independent of OS fonts.
+    // Only the reverse and the graduate-school suffix use these strokes.
+    // Triplets give x, y and brush radius in hundredths of a character.
     const ink={
       西:[
         [7,19,1,19,22,5,51,17,4,79,13,5,91,16,1],
@@ -2442,43 +2459,6 @@ function buildXishan(B) {
         [23,6,.5,36,13,5,37,21,1],
         [12,25,1,18,32,5,16,85,4,14,94,1],
         [43,19,.7,54,20,4,81,14,5,89,19,5,86,78,4,81,94,6,61,84,.7]],
-      大:[
-        [6,43,1,17,46,5,42,41,4,79,33,4,89,36,1],
-        [48,4,1,57,10,5,51,42,5,41,65,4,28,82,3,9,94,.4],
-        [48,46,1,57,61,4,75,79,6,94,88,.4]],
-      连:[
-        [10,15,1,22,20,5,25,29,1],
-        [31,27,.5,47,26,4,79,19,4,86,21,1],
-        [55,5,1,62,10,4,50,29,4,36,47,3,35,51,4,48,47,3,78,39,1],
-        [60,32,1,64,36,4,61,60,4,60,79,1],
-        [28,64,1,37,65,4,60,59,4,82,55,4,91,58,1],
-        [6,47,.8,14,46,4,21,42,4,23,45,4,17,55,2,24,62,4,22,70,3,15,78,1],
-        [5,86,1,18,77,5,29,78,4,60,85,5,80,87,5,97,84,.6]],
-      理:[
-        [5,25,1,14,26,4,32,20,4,37,22,1],
-        [19,25,2,24,30,4,20,69,3],
-        [8,50,1,15,49,4,34,42,2],
-        [4,78,1,10,79,5,21,72,4,36,60,.7],
-        [39,18,1,44,22,4,47,53,3,45,57,1],
-        [44,19,2,75,11,4,88,13,4,82,34,3,79,50,2],
-        [46,35,1,72,29,4,78,31,.8],
-        [46,53,2,65,48,4,80,46,3],
-        [60,18,2,63,23,4,61,56,4,59,84,3],
-        [40,70,1,48,71,4,77,65,4,83,66,1],
-        [24,90,.6,39,90,4,68,85,4,88,85,5,95,89,1]],
-      工:[
-        [16,29,1,26,32,5,56,26,5,76,21,5,82,23,1],
-        [46,29,1,54,34,6,50,60,4,48,75,3],
-        [4,79,1,16,82,6,51,77,4,76,73,5,88,75,6,96,81,.5]],
-      学:[
-        [16,15,.6,25,21,5,26,30,1],
-        [40,7,1,48,17,5,47,26,.8],
-        [76,4,1,79,11,5,63,30,1],
-        [15,30,1,13,43,5,8,50,1],
-        [14,37,1,40,34,4,80,29,4,93,33,5,80,45,1],
-        [28,48,1,39,48,4,65,42,4,70,45,2,49,59,1],
-        [43,56,1,53,62,4,54,84,4,51,94,6,34,85,.6],
-        [6,68,1,17,70,5,50,66,4,80,62,4,92,65,1]],
       研:[
         [6,23,1,14,24,4,39,18,3.5,43,20,.5],
         [23,23,2,27,27,4,17,46,3,4,59,.5],
@@ -2514,8 +2494,8 @@ function buildXishan(B) {
         [54,58,1,57,63,4,49,79,3,30,94,.6],
         [69,55,1,72,60,4,69,80,4,73,87,4,88,86,5,93,82,4,91,70,.5]]
     };
-    function tablet(f,letters,centre,span){
-      const pitch=span/letters.length,unit=min(.00504,pitch*.0099);
+    function tablet(f,letters,centre,span,width){
+      const pitch=span/letters.length,unit=min(.00504,pitch*.0099),dxUnit=width?width/100:unit;
       Array.from(letters).forEach((ch,j)=>{
         const y=centre+pitch*((letters.length-1)/2-j);
         for(const path of ink[ch]){
@@ -2523,7 +2503,7 @@ function buildXishan(B) {
           function knot(x,v,r){
             if(last){
               const [a,b,t]=last,dx=x-a,dy=v-b,n=1/hypot(dx,dy);
-              const corner=(u,w,p,s,k)=>[(u-50+p*n*(k*dx-s*dy))*unit,y+(50-w-p*n*(k*dy+s*dx))*unit,.965];
+              const corner=(u,w,p,s,k)=>[(u-50+p*n*(k*dx-s*dy))*dxUnit,y+(50-w-p*n*(k*dy+s*dx))*unit,.965];
               f.face([corner(a,b,t,1,-.39),corner(x,v,r,1,.39),
                 corner(x,v,r,-1,.39),corner(a,b,t,-1,-.39)],'#211f1d','flat');
             }
@@ -2727,8 +2707,14 @@ function buildXishan(B) {
         f.box(0,y,.947,.58,h-.029,.022,'#fffef5',0,'white');
         for(const x of [-.252,.252])for(const s of [-1,1])
           f.oval(x,y+s*(h*.5-.09),.96,.012,.012,.007,iron,'metal',6);
-        const inscription=outer?(side>0?'大连理工大学':'大连理工大学研究生院'):'西南门';
-        closeBy(()=>tablet(f,inscription,y,h-.15));
+        if(outer){
+          // On the left tablet the calligraphy is wider and more closely
+          // spaced, with a small gap above the four upright characters.
+          const graduate=side<0;
+          f.sign(0,y+(graduate?.575:0),.965,graduate?.469:.379,graduate?1.865:2.88,
+            '大连理工大学','#241d19',null,0,'westName');
+          if(graduate)closeBy(()=>tablet(f,'研究生院',y-.944,1.08,.399));
+        }else closeBy(()=>tablet(f,'西南门',y,h-.15));
         // Narrow lantern, amber diffuser and the bronze ribs that cast
         // shadows across the glass, visible also when the light is off.
         f.box(0,4.216,.867,.291,.806,.126,'#42392c',0,'metal');

@@ -43,12 +43,16 @@ def run(browser, url, arg):
           if(!gl||gl.isContextLost())return null;
           return [gl.drawingBufferWidth,gl.drawingBufferHeight,gl.getContextAttributes().antialias,gl.getError()];
         }""")
-        print('WebGL 2', quality, reports, page.locator('#loc').text_content(), flush=True)
+        place = page.locator('#loc').text_content()
+        print('WebGL 2', quality, reports, place, flush=True)
         assert quality and quality[3] == 0
         assert reports and reports[-1]['width'] == quality[0] and reports[-1]['height'] == quality[1]
+        if len(reports) == 1:
+            assert place == '凌水湖畔', place
         if arg.fine:
             assert reports[-1]['quality'] == 2 and reports[-1]['shadow'] == 4096
-            assert reports[-1]['mirror'] == 0
+            # Travel ends at the main building, away from reflective water.
+            assert reports[-1]['mirror'] == (0 if arg.travel and len(reports)>1 else 960)
         elif arg.touch and len(reports)==1:
             w, h, memory, tex, short, cores, finger = page.evaluate("""()=>{
               const c=document.getElementById('view'),gl=c.getContext('webgl2');
@@ -63,7 +67,7 @@ def run(browser, url, arg):
             area = [984000,2230000,4790000][tier]
             ratio = min(arg.dpr,cap,math.sqrt(area/(w*h)))*(.94 if phone else 1)
             scale = min(ratio,tex/max(w,h),math.sqrt((1430000 if small else 3420000)/(w*h)))
-            assert reports[-1]['quality']==tier and reports[-1]['mirror']==0, reports[-1]
+            assert reports[-1]['quality']==tier and reports[-1]['mirror']==[0,384 if w<h else 640,960][tier], reports[-1]
             if phone:
                 assert reports[-1]['shadow']==2048, reports[-1]
             assert quality[:2]==[int(w*scale),int(h*scale)], (w,h,quality,scale)
@@ -86,8 +90,20 @@ def run(browser, url, arg):
         page.locator('[data-act=closeTrip]').first.click()
     page.locator('#fastStart').click()
     page.locator('#nick').fill('冬日散步')
+    page.evaluate("""()=>{
+        const panel=document.getElementById('preparing'), photo=document.getElementById('gpuView');
+        const lake=document.querySelector('#winterScenery picture:first-child img');
+        const observer=new MutationObserver(()=>{
+            if(panel.hidden)return;
+            window.alignedPoster=photo.src===lake.src &&
+                getComputedStyle(photo).objectPosition===getComputedStyle(lake).objectPosition;
+            observer.disconnect()
+        });
+        observer.observe(panel,{attributes:true,attributeFilter:['hidden']})
+    }""")
     page.locator('[data-act=saveLook]').click()
     ready()
+    assert page.evaluate('window.alignedPoster'), 'Loading poster did not match the lake cover'
     shot('entered')
     if arg.quick:
         page.close()

@@ -92,7 +92,10 @@ function facadeGarden({front:f,len},entrance,id){
 function shopWindow(f,x,low,high,w,dining,door=false){
  const z=door?.52:.1815,l=x-w/2,r=x+w/2;
  const pane=[[l,low,z],[r,low,z],[r,high,z],[l,high,z]];
- const origin=[round(6*(f.c*f.x-f.s*f.z))&255,round(16*(f.y+f.g(0,0)))+(door?128:0)];
+ // The top bit marks doors. Wrap the floor every 8 m, including below
+ // the plaza datum. displayRoom recovers it relative to the first-storey pane.
+ const level=round(16*(f.y+f.g(0,0)))&127;
+ const origin=[round(6*(f.c*f.x-f.s*f.z))&255,level+(door?128:0)];
  polygonFace(pane.map(p=>f.wp(p)),dining?'#697776':'#64787d',dining?43:42,[origin,origin,origin,origin])
 }
 function blockFront(edge,type,pitch,floors,red,entrance){
@@ -270,8 +273,7 @@ function blockRoof(edge,p,type,level,color,red){
    if(n%2===0&&len/n-2*half>1.8)for(const z of [-depth*.25,-depth*.71]){
     if(!fits(0,z,1.7,3.4))continue;
     f.box(0,level+.411,z,1.53,.858,3.08,'#a7aaa5',0,'metal');
-    f.box(0,level+.86,z,1.66,.127,3.21,'#cecec6');
-    for(const s of [-1,1])f.cyl(0,level+.969,z+s*.699,.502,.502,.107,'#41484a',10,'metal')
+    f.extractor(0,level+.86,z,1.66,.127,3.21,'#cecec6','ventTandem');
    }
    return 1.69
   }
@@ -338,12 +340,20 @@ function* secondaryBlocks(B){
  for(let info of world.buildings){
   if(!(++done%32))yield done/world.buildings.length;
   if(typeof alignNorthFootprint==='function')alignNorthFootprint(info);
-  let {p,id,n,k,l,c}=info;
+  let {id,n,k,l,c}=info,p=info.roofOutline||info.p;
   const bb=bounds(p);
   // Keep the skyline estimate for bespoke buildings. Standard blocks
   // replace it with the generated roof elevation below.
   const height=n==='主楼'?24.6:l*(k==='dormitory'?3.11:3.86)+1.2;
   const footprint={...bb,p,id,n,roof:terrain(bb.x,bb.z)+height};
+  // Stepped bespoke roofs share outlines with the reflection atlas.
+  // Index the higher portions separately to preserve low flight over
+  // lecture halls without weakening clearance around a pitched ridge.
+  if(info.roofSections){
+   footprint.roof=min(...info.roofSections.map(([,top,clear=top])=>clear));
+   for(const [part,top,clear=top] of info.roofSections)
+    if(clear>footprint.roof)objects.add({...bounds(part),p:part,roof:clear},part);
+  }
   objects.add(footprint,p,6);
   if(info.custom||ip.has(id))continue;
   let dorm=k==='dormitory'||k==='apartments',west=bb.x< -716&&c,lab=/研究|实验室|厂|船池|汽/.test(n);
@@ -514,7 +524,7 @@ function* secondaryBlocks(B){
    }
    else f.path([[0,.3],[0,road||4.2]],width+.21,'paving');
    doors++;
-   if(dorm&&label.length<=11&&len>13)f.sign(width*.5+.92,g+1.96,.218,1.1,.636,label.replace('西山','').replace('北山',''),'#ffffff','#215080');
+   if(dorm&&label.length<=11&&len>13)f.doorPlate(width*.493-.1465,g+1.96,.586,1.1,.636,label.replace('西山','').replace('北山',''),'#ffffff','#215080');
    f.light(0,g+3,1.62,.87);
    info.door=f.pt(0,4);info.face=yaw;
   }
@@ -525,8 +535,8 @@ function* secondaryBlocks(B){
     if(crown)continue;
     if(!rectAt(x,z,3.83,2.48).every(q=>inPoly(...q,p)))continue;
     footprint.roof=max(footprint.roof,roof+1.18);
-    B.box(x,roof+.463,z,3.58,.98,2.13,'#bdbbb3');B.box(x,roof+1.005,z,3.76,.15,2.4,'#d9d7c9');
-    for(let s of [-.85,.85])B.cyl(x+s,roof+1.13,z,.59,.59,.083,'#424c4a',10,'metal');
+    B.box(x,roof+.463,z,3.58,.98,2.13,'#bdbbb3');
+    B.extractor(x,roof+1.005,z,3.76,.15,2.4,'#d9d7c9','ventPair');
    }forcedLOD=0
   }
  }
@@ -558,6 +568,7 @@ function* plantCampus(){
  function good(x,z,h){
   return x>=-1225&&x<716&&z>-1117&&z<590&&
    !(x>-124&&x<130&&z>-27&&z<285)&&!(x>260&&x<404&&z>455)&&
+   !(B.cyclePads&&overlaps(B.cyclePads,x,z,1.24))&&
    !overlaps(reserved,x,z,1.24)&&!overlaps(waters,x,z,2.9)&&!overlaps(walkable,x,z,1.5)&&
    !planting.at(x,z).some(t=>dist2(x,z,t.x,t.z)<(h*.22+t.h*.23)**2)&&isGrass(x,z);
  }
@@ -622,7 +633,12 @@ function* plantCampus(){
  for(const site of slots){
   if(!site){r();r();continue}
   const [x,z,yaw]=site;
-  const a=B.frame(x,z,yaw,terrain(x,z));
+  // Hang the banner on the other arm if a verge tree occupies this one.
+  const clear=side=>{
+   const u=x+side*.45*cos(yaw),v=z-side*.45*sin(yaw);
+   return !planting.at(u,v).some(t=>hypot(t.x-u,t.z-v)<.72);
+  };
+  const a=B.frame(x,z,!clear(1)&&clear(-1)?yaw+PI:yaw,terrain(x,z));
   const v=pick(['大工','DUT','春日','凌水','连理','知行'],r);
   a.box(.382,2.686,0,.643,1.4,.038,pick(['#a2382c','#126a80','#1c4b82'],r),0,'flat');
   a.sign(.38,2.76,.046,.47,1.03,v,'#fff0d3',null,0,'serif');
@@ -670,6 +686,3 @@ function* plantCampus(){
   }
  }
 }
-
-
-

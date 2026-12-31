@@ -93,7 +93,10 @@ for(const [record,finish] of [[get('shop'),42],[records[dining],43]]){
    return (x-256*Math.floor((x+128)/256))/6
   };
   assert(Math.abs(local(b)-local(a)-w)<1e-5,'room wrapped inside a pane');
-  const floor=(level%128)/16;
+  // Same 8 m wrap as displayRoom. All four corners share one floor.
+  const datum=(level%128)/16;
+  const floor=datum+8*Math.floor((a[1]-datum+2)/8);
+  assert(c[1]-floor<6,'display wrapped midway through a pane');
   assert(Math.abs(d[1]-c[1])<1e-5&&Math.abs(floor-scene.floorAt(a[0],a[2]))<1,'interior floated away from pavement')
  }
 }

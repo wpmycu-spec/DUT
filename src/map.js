@@ -2,9 +2,10 @@
 // Routing uses the walking collision volumes. Stairs are checked from the approach
 // side, testing both the street under the old footbridge and the deck above it.
 const mapState={x:-220,z:-233,scale:0,group:'全部',query:'',chosen:'',pointer:null,last:[],lastZoom:0,fit:'campus'};
-// Use the painted atlas, including the south garden, not the current
-// search results or the player's location, as the campus boundary.
+// Keep the full painted atlas for panning. Frame the actual campus and all
+// stops when opening the map, without charging the atlas margins twice.
 const campusAtlas={left:-1280,top:-1216,width:2048,height:1888};
+let campusExtent;
 let route=null,routeJob=0;
 function clearRoute(){routeJob++;route=null;dom('objective').hidden=true}
 function nextTrailPoint(resuming=false){
@@ -25,20 +26,21 @@ function meters(m){return m>=1000?(m*.001).toFixed(m<2000?2:1)+' km':round(m)+' 
 // A point below the cut-and-cover roof must not inherit steps, shrubs
 // or road costs from the plaza directly above it.
 function inTube(x,z,y){
- return x< -580&&x> -815&&z< -17&&z> -670&&typeof boyuanTube!=='undefined'&&boyuanTube.inside(x,z,y)
+ return nearTube(x,z)&&typeof boyuanTube!=='undefined'&&boyuanTube.inside(x,z,y)
 }
 function canWalkSegment(x,z,y,X,Z,r=.32,step=.113){
  const n=Math.ceil(hypot(X-x,Z-z)/step);
  for(let j=1;j<=n;j++){
   const a=mix(x,X,j/n),b=mix(z,Z,j/n);
-  if(!passable(a,b,r,y))return NaN;
-  const h=floorAt(a,b,y);
+  const layers=routeCells.at(a,b);
+  if((layers&routeBarrier||r>routeRadius)&&!passable(a,b,r,y))return NaN;
+  const h=layers&routeDeck?floorAt(a,b,y):terrain(a,b);
   if(h>y+.286||h<y-.56)return NaN;
   // Skimming a corner can put two risers under one foot between samples.
   // Allow for the stair edge while preserving the passage under a high deck.
-  if(step<=.12&&!inTube(a,b,y))for(const w of walkable.at(a,b)){
+  if(layers&routeDeck&&step<=.12&&!inTube(a,b,y))for(const w of walkable.at(a,b)){
    if(w.h<=y+.286||w.clearance&&w.h-y>2&&w.h-terrain(a,b)>2.5)continue;
-   if(contains2(w,a,b,.08))return NaN;
+   if(contains2(w,a,b,routeEdge))return NaN;
   }
   y=h;
  }
@@ -94,9 +96,11 @@ function footLine(a,b,lawnCost){
 async function searchWalk(start,end,job,step,limit,onFoot=false,lawnCost){
  const sx=start.x,sz=start.z,tx=end.x,tz=end.z,ty=routeFloor(end);
  const heap=[],nodes=new Map();
- function key(i,j,x,z,from){
-  const layer=inTube(x,z,from)?2:walkable.at(x,z).length&&floorAt(x,z,from)>terrain(x,z)+2.5?1:0;
-  return (i*4096+j)*3+layer;
+ function key(i,j,x,z,from,layers=routeCells.at(x,z)){
+  const base=(i*4096+j)*3;
+  if(!(layers&routeDeck))return base;
+  if(inTube(x,z,from))return base+2;
+  return walkable.at(x,z).length&&floorAt(x,z,from)>terrain(x,z)+2.5?base+1:base;
  }
  function add(n){
   let i=heap.length;
@@ -182,12 +186,14 @@ async function searchWalk(start,end,job,step,limit,onFoot=false,lawnCost){
    }
   }
   for(const [di,dj] of dirs){
-   const i=a.i+di,j=a.j+dj,x=sx+i*step,z=sz+j*step,id=key(i,j,x,z,a.y);
+   const i=a.i+di,j=a.j+dj,x=sx+i*step,z=sz+j*step;
+   const layers=routeCells.at(x,z),id=key(i,j,x,z,a.y,layers);
    let b=nodes.get(id);
    if(b===null||b?.closed)continue;
    if(!b){
-    if(!passable(x,z,.35,a.y)){nodes.set(id,null);continue}
-    b={x,z,i,j,y:floorAt(x,z,a.y),rate:inTube(x,z,a.y)?1:cost(x,z,lawnCost)};
+    if(layers&routeBarrier&&!passable(x,z,routeRadius,a.y)){nodes.set(id,null);continue}
+    b={x,z,i,j,y:layers&routeDeck?floorAt(x,z,a.y):terrain(x,z),
+     rate:inTube(x,z,a.y)?1:cost(x,z,lawnCost)};
     nodes.set(id,b);
    }
    const len=(di*dj?Math.SQRT2:1)*step;
@@ -446,7 +452,13 @@ function mapObjects(){
 function mapped(id){return mapObjects().find(d=>d.id===id)}
 function mapFiltered(){
  const q=mapState.query.trim().toLowerCase(),g=mapState.group;
- return mapObjects().filter(s=>(!q||(s.name+s.alias).toLowerCase().includes(q))&&(g==='全部'||g===s.group||g==='可进入'&&doorDest[s.id]||g==='未打卡'&&!profile.visits.includes(s.id)))
+ const matches=mapObjects().filter(s=>(!q||(s.name+s.alias).toLowerCase().includes(q))&&(g==='全部'||g===s.group||g==='可进入'&&doorDest[s.id]||g==='未打卡'&&!profile.visits.includes(s.id)));
+ // An exact name wins over an alias. Keep the map order otherwise.
+ if(q&&matches.length>1){
+  const exact=matches.findIndex(s=>s.name.toLowerCase()===q);
+  if(exact>0)matches.unshift(matches.splice(exact,1)[0])
+ }
+ return matches
 }
 function mapIcon(s){
  if(!s)return 'pin';
@@ -457,7 +469,7 @@ function mapPanel(){
  <h2>凌水地图 <small>${profile.visits.length} / ${STOPS.length}</small>${net.social().enabled?btn('online',net.social().total+' 在线','people','minor small'):''}</h2>
  <label class="find">${ico('search',17)}<input id="placeQuery" type="search" aria-label="搜索地点" placeholder="搜楼名、别称或活动" value="${esc(mapState.query)}"></label>
  <div class="chips" id="placeTabs"></div><div id="placeList"></div></aside>
- <div class="chart"><canvas id="plan" aria-label="校园地图，拖动平移，滚轮缩放"></canvas>
+ <div class="chart"><canvas id="plan" aria-label="校园地图，拖动平移，双指或滚轮缩放"></canvas>
  <div class="zoomers">${btn('zoomIn','','plus')}${btn('zoomOut','','minus')}${btn('centerMap','','focus')}${btn('wholeMap','','full')}</div>
  <div id="northArrow"><b>N</b>${ico('up',17)}</div>
  <div class="map-credit">© <a target="_blank" rel="noopener noreferrer" href="https://www.openstreetmap.org/copyright">OpenStreetMap 贡献者</a> · 校园漫游示意</div>
@@ -465,29 +477,38 @@ function mapPanel(){
 }
 function paintPlaceList(){
  const m=mapState,p=outsidePose();
+ // Updating either list replaces its buttons. Keep keyboard users at
+ // the chosen item, and leave an active search field alone.
+ const focus=document.activeElement;
+ const list=focus?.matches?.('#placeList .point:focus-visible,#placeTabs [data-act=mapGroup]:focus-visible')&&focus.parentElement;
+ const atBridgeView=!indoor&&!walker.fly&&scenicWalk.atLakeView(p);
  let a=mapFiltered();
  if(!a.some(q=>q.id===m.chosen)){m.chosen=a[0]?.id||'';dom('placeList').scrollTop=0}
  dom('placeTabs').innerHTML=btn('page','有声导览','sound','map-tours','tours')+['全部','地标','风景','学习','生活','运动','可进入','未打卡','猫咪'].map(g=>btn('mapGroup',g,'',g===m.group?'chosen':'',g)).join('');
  dom('placeList').innerHTML=a.map(s=>{
   const visited=s.cat==null?profile.visits.includes(s.id):profile.pets.includes(s.cat);
-  return `<button data-act="place" data-val="${s.id}" class="point ${m.chosen===s.id?'chosen':''}"><i>${ico(mapIcon(s),18)}</i><span>${esc(s.name)}${visited?ico('check',14):''}</span><small>${meters(hypot(s.x-p.x,s.z-p.z))}</small></button>`
+  const label=s.id==='lake'&&atBridgeView?'红桥机位':meters(hypot(s.x-p.x,s.z-p.z));
+  return `<button data-act="place" data-val="${s.id}" class="point ${m.chosen===s.id?'chosen':''}"><i>${ico(mapIcon(s),18)}</i><span>${esc(s.name)}${visited?ico('check',14):''}</span><small>${label}</small></button>`
  }).join('')||(m.query.trim()&&m.group!=='全部'
   ?'<div class="row wrap center"><span>当前分类没有匹配地点</span>'+btn('mapAll','搜全校','search','minor small')+'</div>'
   :'<p class="empty">没有找到这个地点，换个词试试。</p>');
  const s=mapped(m.chosen);
- if(s)dom('selection').innerHTML=`<div class="spread"><h3>${esc(s.name)}</h3><small>${meters(hypot(s.x-p.x,s.z-p.z))}</small>
+ if(s)dom('selection').innerHTML=`<div class="spread"><h3>${esc(s.name)}</h3><small>${s.id==='lake'?'距打卡点 ':''}${meters(hypot(s.x-p.x,s.z-p.z))}</small>
+  ${s.id==='lake'&&atBridgeView?scenicWalk.link():''}
   <button data-act="placeInfo" aria-expanded="false" aria-controls="placeDescription" aria-label="展开地点介绍">${ico('right',17)}</button></div><p id="placeDescription">${esc(s.desc)}</p>
   <div class="row wrap">${s.gateStory?'':btn('teleport','前往','pin','primary small',s.id)}
   ${s.id==='west'&&!profile.extras.gate?btn('gate-open','校门故事','chat','minor small'):''}
   ${route?.target.id===s.id?btn('clearRoute','取消导航','x','minor small'):btn('navigate','指路','route','minor small',s.id)}
+  ${s.id==='lake'?btn('lakeView','红桥机位','camera','hollow small'):''}
+  ${s.id==='qingyun'?btn('gardenShow','夏夜水舞','moon','hollow small'):''}
   ${s.id==='fountain'?btn('flagView','日出升旗','sunrise','hollow small','sunrise')+btn('flagView','日落降旗','dusk','hollow small','sunset'):''}
   ${doorDest[s.id]?btn('mapDoor','进室内','door','hollow small',s.id):''}${toursUI.mapButton(s.id)}</div>`;
  dom('selection').hidden=!s;
- dom('selection').classList.remove('more')
+ dom('selection').classList.remove('more');
+ if(list)list.querySelector('.chosen')?.focus({preventScroll:true})
 }
 function showMapSelection(){
- paintPlaceList();paintMap();
- dom('placeList').querySelector('.chosen')?.scrollIntoView({block:'nearest',inline:'nearest'})
+ paintPlaceList();paintMap(true)
 }
 function mapSelect(key,focus=true){
  const m=mapState,s=mapped(key);if(!s)return;
@@ -531,6 +552,23 @@ function mapClick(cmd,val){
   if(cmd==='mapAll')dom('placeTabs').scrollLeft=0;
  }else if(cmd==='mapDoor'){if(doorDest[val]==='dorm')modulesUI.dorm?.enter();else if(doorDest[val])enterRoom(doorDest[val],val,true)}
  else if(cmd==='teleport'){if(val.startsWith('cat'))warpCat(+val.slice(3));else moveTo(val)}
+ else if(cmd==='lakeView')scenicWalk.go('lake',true);
+ else if(cmd==='gardenShow'){
+  // Only this explicit shortcut changes the season. Normal travel keeps
+  // the player's sky.
+  moveTo('qingyun');
+  // The gap by the east bed frames the whole arc, including on a
+  // wide phone. Leave the saved camera preference alone for travel.
+  const x=-289.23,z=-86;
+  placeWalker(x,z,atan2(qingyunPool.x-x,z-qingyunPool.z),.113);
+  walker.third=false;
+  modulesUI.day.manualTime();
+  season=1;setLighting(3);
+  campusWeather.restore({weather:'clear',skyHour:21});
+  shadowPreset=-1;mirrorTime=-100;
+  showLandmark('青云路喷泉','盛夏星夜 · 水光回旋');
+  updateHUD(true);queueDraw();saveProgress()
+ }
  else if(cmd==='flagView'&&(val==='sunrise'||val==='sunset')){
   // Arrive outside the marching file, with the masthead and the party in view.
   moveTo('fountain');
@@ -552,12 +590,14 @@ function mapClick(cmd,val){
  else if(cmd==='zoomIn'||cmd==='zoomOut')zoomPlan(cmd==='zoomIn'?1.52:1/1.52);
  else return false;return true;
 }
-function zoomPlan(f,clientX,clientY){
+function zoomPlan(f,clientX,clientY,dx=0,dy=0){
  const m=mapState,r=dom('plan').getBoundingClientRect();
  const s=clamp(m.scale*f,m.minScale,6.4);
  if(Number.isFinite(clientX)){
-  m.x+=(clientX-r.left-r.width/2)*(1/m.scale-1/s);
-  m.z+=(clientY-r.top-r.height/2)*(1/m.scale-1/s);
+  // Keep the point that was under the old midpoint under the new one,
+  // even when both fingers move together or the scale reaches a limit.
+  m.x+=(clientX-r.left-r.width/2)*(1/m.scale-1/s)-dx/m.scale;
+  m.z+=(clientY-r.top-r.height/2)*(1/m.scale-1/s)-dy/m.scale;
  }else{
   m.x+=m.dx*(1/s-1/m.scale);
   m.z+=m.dy*(1/s-1/m.scale)
@@ -566,35 +606,43 @@ function zoomPlan(f,clientX,clientY){
 }
 function hookMap(){
  const m=mapState,c=dom('plan');let drag=new Map(),moved=false;
- c.onpointerdown=e=>{c.setPointerCapture(e.pointerId);drag.set(e.pointerId,[e.clientX,e.clientY]);if(drag.size===1)moved=false};
+ c.onpointerdown=e=>{
+  if(e.button!==0)return;
+  c.setPointerCapture(e.pointerId);drag.set(e.pointerId,[e.clientX,e.clientY]);moved=drag.size>1
+ };
  c.onpointermove=e=>{
   const a=drag.get(e.pointerId);if(!a)return;
   let dx=e.clientX-a[0],dy=e.clientY-a[1];if(!moved&&hypot(dx,dy)<4)return;
   moved=true;m.fit=false;
   if(drag.size===2){
    const b=[...drag.values()].find(q=>q!==a);
-   zoomPlan(hypot(e.clientX-b[0],e.clientY-b[1])/max(10,hypot(a[0]-b[0],a[1]-b[1])),(b[0]+e.clientX)/2,(b[1]+e.clientY)/2);
+   const factor=max(10,hypot(e.clientX-b[0],e.clientY-b[1]))/max(10,hypot(a[0]-b[0],a[1]-b[1]));
+   zoomPlan(factor,(b[0]+e.clientX)/2,(b[1]+e.clientY)/2,dx/2,dy/2);
   }else{m.x-=dx/m.scale;m.z-=dy/m.scale;paintMap()}
   drag.set(e.pointerId,[e.clientX,e.clientY])
  };
- c.onpointercancel=e=>drag.delete(e.pointerId);
+ c.onpointercancel=c.onlostpointercapture=e=>drag.delete(e.pointerId);
  c.onpointerup=e=>{
-  drag.delete(e.pointerId);if(moved)return;
+  if(!drag.delete(e.pointerId)||moved)return;
   const r=c.getBoundingClientRect(),x=e.clientX-r.left,y=e.clientY-r.top;
-  // Dots often share a touch target at campus scale. Prefer the closest
-  // centre under the finger, with the topmost label as a fallback.
+  // Labels are painted over the dots. Never select a hidden stop through
+  // a visible place name. Where dots share a target use the nearest centre.
   let hit=null,best=Infinity;
   for(let i=m.last.length-1;i>=0;i--){
    const b=m.last[i];
    if(x<b[0]||x>b[2]||y<b[1]||y>b[3])continue;
-   if(!hit)hit=b;
-   if(b.length<7)continue;
+   if(b.length===5){hit=b;break}
    const d=(x-b[5])**2+(y-b[6])**2;
    if(d<best){best=d;hit=b}
   }
   if(hit)mapSelect(hit[4],false)
  };
- c.addEventListener('wheel',e=>{e.preventDefault();zoomPlan(exp(-clamp(e.deltaY,-190,190)*.0025),e.clientX,e.clientY)},{passive:false});
+ c.addEventListener('wheel',e=>{
+  const dy=wheelPixels(e);
+  if(!dy)return;
+  e.preventDefault();
+  zoomPlan(exp(-clamp(dy,-190,190)*.0025),e.clientX,e.clientY)
+ },{passive:false});
  dom('placeQuery').oninput=e=>{
   m.query=e.target.value;
   if(!m.query&&m.group==='全部'){campusView();showMapSelection();return}
@@ -752,22 +800,28 @@ function mapDraw(c,cx,cz,scale,w,h,mini=false){
   g.lineWidth=mini?4:6;g.strokeStyle='#fff9efde';g.stroke();g.strokeStyle='#c95e2d';g.lineWidth=mini?2:3;g.stroke();g.setLineDash([]);
   dot(X(route.target.x),Z(route.target.z),5.7,'#c95e2d')
  }
- const past=[],frame=!mini&&m.fit==='campus'&&m.frame,selected=mini?null:mapped(m.chosen);
+ const past=[],frame=!mini&&m.frame,selected=mini?null:mapped(m.chosen);
  let tag;
  if(!mini){
   m.last=[];
+  const player={x:X(p.x),z:Z(p.z)};
   if(selected){
    const x=X(selected.x),z=Z(selected.z);
    past.push({x,z});
    g.font='600 13px sans-serif';
-   const half=g.measureText(selected.name).width/2+11,y=z<46?z+26:z-28;
-   const nearTools=frame&&y-14<frame.top;
-   const l=(nearTools?frame.left:0)+half+4,r=(nearTools?frame.right:w)-half-4;
-   if(!frame||y>=14&&y+14<=frame.bottom&&r>=l){
-    tag={x:clamp(x,l,r),z:y,half};past.push(tag)
+   const half=g.measureText(selected.name).width/2+11;
+   // The lake camera is north of the lake marker. A fixed caption above
+   // the marker lands directly underneath the player's heading arrow.
+   for(const y of [z-28,z+28]){
+    const nearTools=y-14<frame.top;
+    const l=(nearTools?frame.left:0)+half+4,r=(nearTools?frame.right:w)-half-4;
+    if(y<14||y+14>frame.bottom||r<l)continue;
+    const tx=clamp(x,l,r);
+    if(abs(player.x-tx)<half+12&&abs(player.z-y)<26)continue;
+    tag={x:tx,z:y,half};past.push(tag);break
    }
   }
-  past.push({x:X(p.x),z:Z(p.z)});
+  past.push(player);
   if(scale>.72){
    const marked=new Set();
    for(let r of world.roads){
@@ -883,32 +937,39 @@ function mapHeading(g,x,z,yaw,w,d,mini){
  g.fillStyle=mini?'#045dea':'#036892';g.strokeStyle='#fffdf7';g.lineWidth=2;
  g.beginPath();g.moveTo(0,-10);g.lineTo(7,7);g.lineTo(0,4.4);g.lineTo(-7,7);g.closePath();g.fill();g.stroke();g.restore()
 }
-function fitCampus(c,w,h,bottom){
+function fitCampus(w,h){
  // Zoom buttons stack at the right on desktop and run across the top on
  // phones. Use the larger clear rectangle, leaving the place card visible.
- const m=mapState,a=campusAtlas,bar=c.parentElement.querySelector('.zoomers'),north=dom('northArrow');
- const left=north.offsetLeft+north.offsetWidth,right=bar.offsetLeft;
- const top=max(bar.offsetTop+bar.offsetHeight,north.offsetTop+north.offsetHeight);
- const pad=clamp(min(w,bottom)*.04,4,16);
- const fit=(width,height)=>min(max(1,width-2*pad)/a.width,max(1,height-2*pad)/a.height);
+ const m=mapState,{left,right,top,bottom}=m.frame;
+ const a=campusExtent??=bounds(world.bound.concat(STOPS.map(s=>[s.x,s.z])));
+ const pad=clamp(min(w,bottom)*.024,4,10);
+ const fit=(width,height)=>min(max(1,width-2*pad)/a.w,max(1,height-2*pad)/a.d);
  const beside=fit(right-left,bottom),below=fit(w,bottom-top);
- m.frame={left,right,top,bottom};
  m.scale=max(beside,below);
- const half=a.width*m.scale/2+pad;
+ const half=a.w*m.scale/2+pad;
  m.dx=beside>=below?w/2-clamp(w/2,left+half,right-half):0;
  m.dy=(h-bottom+(beside>=below?0:-top))/2;
- m.x=a.left+a.width/2+m.dx/m.scale;
- m.z=a.top+a.height/2+m.dy/m.scale
+ m.x=a.x+m.dx/m.scale;
+ m.z=a.z+m.dy/m.scale
 }
-function paintMap(){
+function paintMap(revealSelection=false){
  if(!dom('plan'))return;
  const c=dom('plan'),m=mapState,w=c.clientWidth,h=c.clientHeight;
  if(w<1||h<1)return;
+ // A shorter landscape viewport can clip the selected row. Reuse the
+ // list, leaving its buttons, search state and expanded description intact.
+ if(revealSelection){
+  const list=dom('placeList'),row=list.querySelector('.point:focus-visible')||list.querySelector('.chosen');
+  row?.scrollIntoView({block:'nearest',inline:'nearest'})
+ }
+ const card=dom('selection'),bottom=card.hidden?h:card.offsetTop;
+ const bar=c.parentElement.querySelector('.zoomers'),north=dom('northArrow');
+ m.frame={left:north.offsetLeft+north.offsetWidth,right:bar.offsetLeft,bottom,
+  top:max(bar.offsetTop+bar.offsetHeight,north.offsetTop+north.offsetHeight)};
  if(m.fit){
-  const card=dom('selection'),bottom=card.hidden?h:card.offsetTop;
   const dy=min(h*.24,(h-bottom)*.5),p=outsidePose();
   m.dx=0;m.dy=dy;
-  if(m.fit==='campus')fitCampus(c,w,h,bottom);
+  if(m.fit==='campus')fitCampus(w,h);
   else if(m.fit==='here'||m.fit==='point'){
    const a=m.fit==='point'&&mapped(m.chosen)||p;
    if(m.fit==='here')m.scale=clamp(min(w/412,(h-2*dy)/178),.69,1.67);
@@ -932,8 +993,8 @@ function paintMap(){
 // The network interpolates positions in place. Compare only the dots on
 // this canvas, in paint order, so a distant rider can't force a redraw.
 const radarDots=[];
-function updateRadarDots(cx,cz,scale,w,h){
- const peers=net.peers(),known=peers.length&&markerIds(peers,net.social());
+function updateRadarDots(peers,cx,cz,scale,w,h){
+ const known=peers.length&&markerIds(peers,net.social());
  let n=0,changed=false;
  for(const a of peers){
   if(a.room||known&&!known.has(a.id))continue;
@@ -972,7 +1033,7 @@ function paintMini(){
  const {x,z,yaw}=walker,previous=stillRadar;
  // Pathfinding publishes a new outline as a whole. Its cursor, mode and
  // moving destination may still change without a step from the player.
- const changed=updateRadarDots(x,z,scale,w,h);
+ const peers=net.peers(),changed=updateRadarDots(peers,x,z,scale,w,h);
  const same=previous&&previous.ink===nearbyInk&&previous.dpr===devicePixelRatio&&previous.canvas===canvas&&
     previous.x===x&&previous.z===z&&previous.scale===scale&&
     previous.path===route?.outline&&previous.idx===route?.idx&&previous.off===route?.off&&
@@ -981,19 +1042,29 @@ function paintMini(){
     previous.pets===profile.pets&&previous.petCount===profile.pets.length&&previous.width===w&&previous.height===h;
  if(same&&!changed&&previous.yaw===yaw)return;
  stillRadar=null;
- // Drawing the place name on the live element forces a style flush for
- // moving tags. Keep terrain, route and lettering on one detached canvas
- // at the exact backing resolution. Never cache classmates on that layer.
- if(!radarGround){
-  radarGround=makeCanvas(1);
-  radarGround.addEventListener('contextrestored',()=>{stillRadar=null})
- }
- const d=same?previous.d:mapDraw(radarGround,x,z,scale,w,h,true);
- if(canvas.width!==radarGround.width||canvas.height!==radarGround.height){
-  canvas.width=radarGround.width;canvas.height=radarGround.height
- }
+ // A solo walk changes the background at every step. Paint it once at
+ // the final resolution. Rebuild the detached layer when stopping to
+ // turn, or when classmates can appear. It never contains peer dots.
+ const direct=previous&&(previous.x!==x||previous.z!==z)&&!peers.length;
  const g=canvas.getContext('2d',{alpha:false,willReadFrequently:true});
- g.setTransform(1,0,0,1,0,0);g.drawImage(radarGround,0,0);
+ let d;
+ if(direct)d=mapDraw(canvas,x,z,scale,w,h,true);
+ else{
+  // Keep lettering off the live element when name tags are moving:
+  // setting the font on that element can force a style flush.
+  if(!radarGround){
+   radarGround=makeCanvas(1);
+   // A detached canvas cannot inherit the page's language. Keep the
+   // same CJK fallback and baseline as the on-screen canvas when turning.
+   radarGround.lang=document.documentElement.lang;
+   radarGround.addEventListener('contextrestored',()=>{stillRadar=null})
+  }
+  d=same&&previous.cached?previous.d:mapDraw(radarGround,x,z,scale,w,h,true);
+  if(canvas.width!==radarGround.width||canvas.height!==radarGround.height){
+   canvas.width=radarGround.width;canvas.height=radarGround.height
+  }
+  g.setTransform(1,0,0,1,0,0);g.drawImage(radarGround,0,0)
+ }
  g.setTransform(d,0,0,d,0,0);g.lineJoin=g.lineCap='round';
  g.lineWidth=1.6;g.strokeStyle='#fff';
  for(let i=0;i<radarDots.length;i+=3){
@@ -1001,8 +1072,8 @@ function paintMini(){
   g.fillStyle=radarDots[i+2];g.fill();g.stroke()
  }
  mapHeading(g,w*.5,h*.5,yaw,w,d,true);
- if(same){previous.yaw=yaw;stillRadar=previous;return}
- stillRadar={ink:nearbyInk,dpr:devicePixelRatio,canvas,x,z,yaw,scale,d,visits:profile.visits,
+ if(same){previous.cached=true;previous.yaw=yaw;stillRadar=previous;return}
+ stillRadar={cached:!direct,ink:nearbyInk,dpr:devicePixelRatio,canvas,x,z,yaw,scale,d,visits:profile.visits,
     path:route?.outline,idx:route?.idx,off:route?.off,tx:route?.target.x,tz:route?.target.z,
     pets:profile.pets,petCount:profile.pets.length,
     count:profile.visits.length,width:w,height:h}

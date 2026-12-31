@@ -14,7 +14,7 @@ const game=Function('WORLD','THREE','matchMedia','navigator','document',code+`
  const count=()=>{},soundCue=()=>{},toast=()=>{},guideBrief=()=>{},updateHUD=()=>{};
  function park(x,z){
    const b={};
-   parkCycle(B.frame(x,z,0,floorAt(x,z)));
+   cycleRecord=parkCycle(B.frame(x,z,0,floorAt(x,z)));
    cycleRange(b,0,32,true);
    cycleRecord=null;
    const a=new THREE.InstancedBufferAttribute(new Float32Array(32),16);
@@ -28,6 +28,55 @@ const game=Function('WORLD','THREE','matchMedia','navigator','document',code+`
 const {walker:p,pressed,stick,travelSteps:step,changeTravel,placeWalker,B,ridingSpeed,floorAt}=game;
 const east=Math.PI/2,z=149;
 const advance=(hz,n=hz)=>{for(let i=0;i<n;i++)step(1/hz)};
+function frameRates(){
+  B.step(90,-51,96,96,100);
+  for(const reverse of [false,true]){
+    const key=reverse?'KeyS':'KeyW';
+    let reference;
+    for(const hz of [144,120,60,24,12,8,7]){
+      function hold(sec){
+        for(let t=0;t<sec-1e-9;t+=1/hz)step(Math.min(sec-t,1/hz));
+      }
+      function start(bike){
+        placeWalker(90,-51,0);
+        if(bike)changeTravel('bike');
+        pressed.add(key);pressed.add('ShiftLeft');
+      }
+      start(false);hold(.25);
+      const first=p.z;
+      pressed.clear();hold(.5);
+      const stop=p.z;
+      start(false);pressed.add('ArrowRight');hold(2);
+      const walk=[p.x,p.z];
+      start(true);hold(1);pressed.add('KeyD');hold(2);
+      const bike=[p.x,p.z];
+      if(!reference)reference={first,stop,walk,bike};
+      const drift=(a,b)=>Math.hypot(a[0]-b[0],a[1]-b[1]);
+      assert(Math.abs(first-reference.first)<.001&&Math.abs(stop-reference.stop)<.002,'keyboard run-up or stop at '+hz);
+      assert(drift(walk,reference.walk)<.025,'walking turn at '+hz);
+      assert(drift(bike,reference.bike)<.04,'riding turn at '+hz);
+    }
+  }
+  placeWalker(90,-51,0);changeTravel('bike');
+  let probes=0;
+  B.traffic={blocked(x,z,r){probes++;return z-r< -51.84}};
+  advance(60);
+  assert.equal(probes,0,'polled traffic while parked');
+  p.vz=-15.8;pressed.add('KeyW');pressed.add('ShiftLeft');step(.158);
+  assert(!p.speed&&probes>0&&probes<10,'repeated an already blocked tyre sweep');
+  B.traffic=null;
+  // Contact caches distinguish decks by exact elevation. A descent to
+  // zero must finish, even on a display with a short frame interval.
+  for(const bike of [false,true])for(const hz of [30,144]){
+    placeWalker(90,-51,0);
+    if(bike)changeTravel('bike');
+    p.y=.14;p.floor=0;
+    step(1/hz);
+    assert(p.y>0&&p.y<.14,'lost step smoothing');
+    advance(hz);
+    assert.equal(p.y,p.floor,'continued adjusting elevation after coming to rest');
+  }
+}
 function start(x,reverse=false){
   placeWalker(x,z,reverse?-east:east);
   changeTravel('bike');
@@ -152,6 +201,7 @@ function uphill(){
   const down=ridingSpeed({x,z,floor:ground,yaw:-east},false);
   assert(forward<down&&Math.abs(forward-backward)<.001,'reversed slope while backing uphill');
 }
+frameRates();
 brake();
 turns();
 obstacles();

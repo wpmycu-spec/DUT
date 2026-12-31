@@ -13,7 +13,7 @@ window.sampleLighting=()=>{
  const flat=(v,a=255)=>{
   const t=new T.DataTexture(new Uint8Array([v,v,v,a]),1,1);t.needsUpdate=true;return t
  };
- // Isolate the two architectural lights from the street atlas, shadow map and lens.
+ // Isolate the architectural lights from the street atlas, shadow map and lens.
  setU('uAO',flat(255));setU('uStreet',flat(0));setU('uOcc',flat(0,64));
  setU('uCloud',flat(0));setU('uFineLight',1);
  const gate=uniforms.uGateBase.value,hall=uniforms.uHallRoof.value;
@@ -65,11 +65,21 @@ window.sampleLighting=()=>{
   tread:h(2.009,1.19,5.22,'#ddc9aa','granite',1),riser:h(2.009,1.15,5.22,'#ddc9aa','granite'),
   turn:[0,.32,.58,.84,1.,0].map(a=>lamp(4.298,a)[1])
  };
+ // Test a pair of receivers in the graduate-school entrance frame,
+ // without the billboard glow or glare from the actual fixtures.
+ const south=uniforms.uGradPorch.value,angle=-.01587;
+ south.set(290.09,0,-773.74,sin(angle));
+ const q=site(south,angle);
+ const opal=(x,d=12,on=true)=>q(x,6.624,1.03,'#bdb59f','stone',-1,d,on);
+ const column=on=>q(4.243,5.862,2.15,'#b75c45','tile',0,12,on);
+ const grad={left:opal(-2.319),right:opal(2.319),between:opal(0),
+  front:column(true),unlit:column(false),outside:[opal(6.14),opal(6.14,12,false)],
+  fade:[35,39,43,47,50,55].map(d=>opal(2.319,d)[0])};
  setLighting(0);
  const day=[[lamp(4.298),lamp(4.298,0,false)],[lantern(4.217),lantern(4.217,false)]];
  renderer.setRenderTarget(null);target.dispose();tile.dispose();
  if(renderer.getContext().getError())throw Error('Entrance shader failed');
- return {west,porch,day}
+ return {west,porch,grad,day}
 };
 """
 
@@ -87,6 +97,11 @@ def main():
     assert west["low"][0][0] > west["low"][1][0] + 15
     assert min(porch["bay"][0], porch["outer"][0]) > porch["shadow"][0] + 15
     assert porch["tread"][0] > porch["riser"][0] + 10
+    grad = data["grad"]
+    assert min(grad["left"][0], grad["right"][0]) > grad["between"][0] + 15, grad
+    assert grad["front"][0] > grad["unlit"][0] + 12, grad
+    assert grad["outside"][0] == grad["outside"][1], grad
+    assert all(b <= a + 3 for a, b in zip(grad["fade"], grad["fade"][1:])), grad
     for samples in (west["fade"], porch["turn"]):
         assert samples[0] == samples[-1] and samples[0] > samples[-2] + 10
         assert all(b <= a + 3 for a, b in zip(samples, samples[1:-1]))

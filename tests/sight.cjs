@@ -16,7 +16,44 @@ assert.ok(source.includes(hook));
 const context=vm.createContext({T,camera,savedMeshes,staticStage,viewBoxMaterial,solidMat,indoor:'',sceneryIndex:null,
  mat4:()=>new T.Matrix4(),min:Math.min,max:Math.max,abs:Math.abs,floor:Math.floor,
  renderer:{render(){throw Error('lost context')}},scene:{}});
-const api=vm.runInContext(source.replace(hook,'return {prepare,filter,draw,depth,W,H,guard,view,pack,clipped}')+'\ncampusSight',context);
+const api=vm.runInContext(source.replace(hook,
+ 'return {prepare,filter,draw,depth,W,H,guard,view,pack,clipped,copyInstances,uploadBlocks,hidden,part,fill(d){depth.fill(d);coverage=Number.isFinite(d)?depth.length:0}}')+'\ncampusSight',context);
+// Cover one, two and several cells. Exposing even an interior sample
+// must keep the whole range, including at equal occluder depth.
+function smallOccluders(){
+ const {W,H,guard,depth}=api,p=new T.Matrix4().elements;
+ p[0]=1/(W/2-guard);p[5]=1/(H/2-guard);
+ // Anchor the first box to a cell edge even on an odd-height grid.
+ const cx=Math.floor(W/2),cy=Math.floor(H/2);
+ p[12]=(cx-W/2)*p[0];p[13]=(cy-H/2)*p[5];
+ for(const width of [1,2,3,9])for(const height of [1,2,5]){
+  const box={x:width/2,y:height/2,z:0,r:width/2-.25,s:height/2-.25,t:0};
+  api.fill(.9);
+  assert.ok(api.hidden(box,p));
+  for(let y=0;y<height;y++)for(let x=0;x<width;x++){
+   const k=(cy+y)*W+cx+x;
+   depth[k]=1;assert.ok(!api.hidden(box,p),[width,height,x,y].join(','));
+   depth[k]=.9
+  }
+ }
+ roofEdge(0);
+ console.log('PASS occlusion rectangles, opposite corners and interior openings')
+}
+function roofEdge(inset){
+ // At the west gate, a roof strip roughly 170 m away skims the left
+ // edge. Keep the whole range until both ends are inside the screen.
+ const {W,H,guard}=api,p=new T.Matrix4().elements,half=W/2-guard;
+ p[15]=170;p[0]=170/half;p[5]=170/(H/2-guard);
+ api.fill(167);
+ const strip=Object.assign(api.part,{x:0,y:0,z:0,r:7,s:.25,t:.125});
+ assert.ok(api.hidden(strip,p));
+ for(const side of [-1,1]){
+  strip.x=side*(half-6-inset);
+  assert.equal(api.hidden(strip,p),false)
+ }
+ api.fill(Infinity);
+}
+smallOccluders();
 // The accelerator may keep an extra group, but must not clip even a
 // fraction of a 1/16 m cell from a padded building or moving branch.
 function quantizedBounds(){
@@ -37,6 +74,35 @@ function quantizedBounds(){
  console.log('PASS outward-rounded bounds and out-of-range fallback')
 }
 quantizedBounds();
+// Packed and joined spans can start at different transform and colour
+// offsets. Compare both copy paths, including the untouched neighbours.
+for(const n of [1,2,27,28,29,48,49,256]){
+ const from=Float32Array.from({length:12*(n+5)},(_,i)=>Math.sin(i)*140);
+ const paint=Uint8Array.from({length:4*(n+7)},(_,i)=>37*i+11);
+ const matrix=new Float32Array(12*(n+12)).fill(-1000);
+ const tint=new Uint8Array(4*(n+12)).fill(193);
+ const expected=matrix.slice(),colours=tint.slice(),to=9;
+ expected.set(from.subarray(36,36+12*n),12*to);
+ colours.set(paint.subarray(20,20+4*n),4*to);
+ api.copyInstances(matrix,tint,from,paint,36,20,to,n);
+ assert.deepEqual(matrix,expected);
+ assert.deepEqual(tint,colours)
+}
+console.log('PASS short and long instance copies, independent offsets and adjacent slots');
+// Sparse writes may skip clean slots, but an interrupted draw must keep
+// both ends until the driver consumes them.
+for(const stride of [4,12]){
+ const data=new T.InstancedInterleavedBuffer(new Float32Array(512*stride),stride);
+ const ranges=()=>data.updateRanges.map(r=>[r.start/stride,r.count/stride]);
+ api.uploadBlocks(data,18,427,31,400);
+ assert.deepEqual(ranges(),[[18,13],[400,27]]);
+ api.uploadBlocks(data,70,80,0,0);
+ assert.deepEqual(ranges(),[[18,409]]);
+ data.clearUpdateRanges();
+ api.uploadBlocks(data,0,65,15,35);
+ assert.deepEqual(ranges(),[[0,65]]);
+}
+console.log('PASS sparse transform and colour uploads across interrupted draws');
 function hiddenGroups(){
  const scene=new T.Scene(),room=new T.Group(),cats=new T.Group(),manual=new T.Group();
  const desk=new T.Mesh(),bone=new T.Bone();
@@ -105,9 +171,9 @@ async function check(){
  let checked=0,dropped=0,empty=0,views=0;
  const {W,H,guard,depth}=api,up=new T.Vector3(),right=new T.Vector3(),forward=new T.Vector3(),dir=new T.Vector3();
  const grid=new Uint8Array(W*H);
- function inspect(){
+ function inspect(margin=0){
   camera.updateProjectionMatrix();camera.updateMatrixWorld();
-  const list=api.filter(camera);
+  const list=api.filter(camera,undefined,false,undefined,undefined,margin);
   dropped+=savedMeshes.length-list.length;
   let count=0;
   grid.fill(0);views++;
@@ -115,19 +181,33 @@ async function check(){
   for(const shape of shapes){
    if(!shape.o.visible)continue;
    const m=shape.inv.clone().multiply(camera.matrixWorld);
-   const origin=new T.Vector3().setFromMatrixPosition(m);
+   const origin=new T.Vector3().setFromMatrixPosition(m),aim=new T.Vector3();
+   // Check lines from displaced eyes to both a finite target at
+   // the recorded depth and the limiting ray to a point at infinity.
+   const probes=[];
+   if(margin){
+    const L=new T.Matrix3().setFromMatrix4(shape.inv);
+    for(const sign of [-1,1])for(const direction of [[1,0,0],[0,1,0],[0,0,1],[1,1,1],[-1,1,1],[1,1,-1],[1,-1,1]]){
+     const e=new T.Vector3(...direction).setLength(sign*(margin-.002)).applyMatrix3(L);
+     probes.push({e,p:origin.clone().add(e)})
+    }
+   }
    up.setFromMatrixColumn(m,1).multiplyScalar(ry);
    right.setFromMatrixColumn(m,0).multiplyScalar(rx);
    forward.setFromMatrixColumn(m,2).negate();
    for(let j=0;j<depth.length;j++){
     if(!Number.isFinite(depth[j])||grid[j])continue;
     let corners=0;
-    for(let k=0;k<4;k++){
+    sample:for(let k=0;k<4;k++){
      // Include the offscreen guard. Its corners lie outside [-1,1].
      const u=2*(j%W+(k&1)-guard)/(W-2*guard)-1;
      const v=2*(Math.floor(j/W)+(k>>1)-guard)/(H-2*guard)-1;
      dir.copy(forward).addScaledVector(up,v).addScaledVector(right,u);
      if(!hit(origin,dir,depth[j]))break;
+     for(const {p,e} of probes){
+      aim.copy(dir).addScaledVector(e,-1/depth[j]);
+      if(!hit(p,aim,depth[j])||!hit(p,dir,1e5))break sample
+     }
      corners++
     }
     if(corners===4)grid[j]=1
@@ -145,13 +225,13 @@ async function check(){
  // the near rectangle reaches past the face on an ultrawide display.
  camera.fov=98;camera.aspect=3.1;
  for(const z of [-5.43,-5.21,-4.91,-4.71,-4.29]){
-  camera.position.set(-10,1,z);camera.lookAt(-17,1,-7.2);inspect()
+  camera.position.set(-10,1,z);camera.lookAt(-17,1,-7.2);inspect();inspect(.148);inspect(.168)
  }
  for(let i=0;i<168;i++){
   camera.fov=33+rand()*65;camera.aspect=[.4,.71,1.33,1.78,2.58,3.1][i%6];
   camera.position.set(-18+36*rand(),-1+10*rand(),-12+24*rand());
   camera.lookAt(-14+28*rand(),-8+21*rand(),-26+24*rand());
-  inspect()
+  inspect();inspect(.148)
  }
  for(const s of shapes)s.o.visible=false;
  inspect();assert.ok(depth.every(x=>x===Infinity),'Invisible walls or parked objects cast an occlusion');
@@ -437,7 +517,9 @@ async function groupedDraws(){
  facade.setAttribute('position',new T.Float32BufferAttribute([
   -1,0,-6,1,0,-6,0,1,-6,70,0,-6,72,0,-6,71,1,-6],3));
  for(let i=0;i<18*64;i++)faces.push(...(i<64||i>=17*64?[0,1,2]:[3,4,5]));
- facade.setIndex(faces);
+ // Force the disjoint-range fallback even when this shorter wall
+ // would now fit the 16-bit packed index stream.
+ facade.setIndex(new T.Uint32BufferAttribute(faces,1));
  const wall=new T.Mesh(facade,solidMat),groups=facade.groups;
  function save(o){
   savedMeshes.push({x:0,y:0,z:-6,lod:1,obj:o});staticStage.children.push(o)
@@ -522,6 +604,452 @@ async function groupedDraws(){
  context.viewBoxMaterial=viewBoxMaterial;
  console.log('PASS disjoint facade ranges, ordered box colours, moving bike and interrupted draw')
 }
+async function middleRanges(name='finish'){
+ savedMeshes.length=staticStage.children.length=0;
+ camera.position.set(0,0,0);camera.rotation.set(0,0,0);camera.updateMatrixWorld();
+ context.sceneryIndex={last:{}};
+ const paint=new T.ShaderMaterial(name==='wood'?{}:{defines:{PRIMITIVE:1,BOX_VIEW:1}});
+ if(name==='finish')context.viewBoxMaterial=paint;
+ const rows=[0,1,2].map(id=>{
+  // Two visible ends, two completely offscreen runs, partial final group.
+  const g=new T.BoxGeometry(),n=211,t=new Float32Array(n*12),ink=new Uint8Array(n*4);
+  const o=new T.InstancedMesh(g,paint,0);
+  for(let j=0;j<n;j++){
+   const a=j*12;
+   t[a]=t[a+4]=t[a+8]=1;
+   t[a+9]=j>=24&&j<88?-90:j>=128&&j<184?90:j/128;
+   t[a+11]=-9-id;ink[j*4]=j;ink[j*4+1]=id
+  }
+  if(id===2)g.setIndex(null);
+  o.instanceMatrix=new T.InstancedBufferAttribute(t,12);o.count=n;
+  g.setAttribute(name,new T.InstancedBufferAttribute(ink,4,true));
+  o.boundingSphere=new T.Sphere(new T.Vector3(0,0,-9-id),92);
+  savedMeshes.push({x:0,y:0,z:-9-id,lod:1,obj:o});staticStage.children.push(o);
+  return o
+ });
+ await api.prepare();
+ const original=rows.map(o=>[o.instanceMatrix,o.geometry.attributes[name]]);
+ const expected=Array.from({length:211},(_,i)=>i).filter(i=>i<24||i>=88&&i<128||i>=184);
+ const old=staticStage.children;
+ let stream,fail=false;
+ context.renderer.render=(_,cam)=>{
+  for(let i=0;i<rows.length;i++){
+   const o=rows[i],m=o.instanceMatrix,c=o.geometry.attributes[name];
+   if(!o.visible||!staticStage.children.includes(o))continue;
+   if(cam!==camera){assert.equal(m,original[i][0]);continue}
+   assert.equal(o.count,expected.length);
+   if(stream)assert.equal(stream,m.data);
+   stream=m.data;
+   for(const [j,k] of expected.entries()){
+    assert.equal(m.array[m.offset+12*j+9],k/128);
+    assert.equal(c.array[c.offset+4*j],k);
+    assert.equal(c.array[c.offset+4*j+1],i);
+   }
+  }
+  if(fail)throw Error('cancelled')
+ };
+ const clean=()=>{
+  assert.equal(staticStage.children,old);
+  for(const [i,o] of rows.entries()){
+   assert.equal(o.instanceMatrix,original[i][0]);assert.equal(o.count,211);
+   assert.equal(o.geometry.attributes[name],original[i][1])
+  }
+ };
+ api.draw();clean();
+ const version=stream.version;
+ api.draw(camera.clone());api.draw();clean();
+ camera.position.x=.02;camera.updateMatrixWorld();api.draw();clean();
+ assert.equal(stream.version,version,'stationary ranges were uploaded again');
+ fail=true;assert.throws(()=>api.draw(),/cancelled/);clean();fail=false;
+ staticStage.children=old.slice(1);context.sceneryIndex.last={};api.draw();
+ staticStage.children=old;context.sceneryIndex.last={};api.draw();clean();
+ assert(stream.version>version);
+ context.viewBoxMaterial=viewBoxMaterial;
+ console.log('PASS interior spans, shared transforms and paint, cached turns and interrupted draws',name)
+}
+// Rooms are stored several kilometres east of the campus. At that
+// distance 16-bit bounds would wrap a chair row into the opposite wall.
+async function diningRoom(){
+ savedMeshes.length=staticStage.children.length=0;
+ const paint=context.viewBoxMaterial=new T.ShaderMaterial({defines:{PRIMITIVE:1,BOX_VIEW:1}});
+ const x=6500,g=new T.BoxGeometry(),n=81,v=new Float32Array(n*12),tint=new Uint8Array(n*4);
+ const o=new T.InstancedMesh(g,paint,0);
+ for(let j=0;j<n;j++){
+  const h=12*j;
+  v[h]=v[h+4]=v[h+8]=.5;v[h+9]=x+j*.001;
+  v[h+11]=j<21||j>=66?-6:7;
+  tint[4*j+2]=j;
+ }
+ o.instanceMatrix=new T.InstancedBufferAttribute(v,12);o.count=n;
+ g.setAttribute('finish',new T.InstancedBufferAttribute(tint,4,true));
+ o.boundingSphere=new T.Sphere(new T.Vector3(x,0,0),8);
+ savedMeshes.push({obj:o,x,y:0,z:0,lod:1});staticStage.children.push(o);
+ context.indoor='five2';context.sceneryIndex={last:{}};
+ camera.position.set(x,0,0);camera.rotation.set(0,0,0);camera.updateMatrixWorld();
+ await api.prepare();
+ const original=o.instanceMatrix,color=g.attributes.finish;
+ const near=Array.from({length:n},(_,j)=>j);
+ let expected;
+ context.renderer.render=()=>{
+  assert.equal(o.count,expected.length);
+  const c=g.attributes.finish;
+  for(const [j,k] of expected.entries()){
+   assert.equal(c.array[c.offset+4*j+2],k);
+   assert.equal(o.instanceMatrix.array[o.instanceMatrix.offset+j*12+9],v[k*12+9]);
+  }
+ };
+ for(const turn of [0,Math.PI,0]){
+  camera.rotation.y=turn;camera.updateMatrixWorld();
+  expected=near.filter(k=>turn?k>=21&&k<66:k<21||k>=66);
+  api.draw();api.draw();
+  assert.equal(o.count,n);assert.equal(o.instanceMatrix,original);assert.equal(g.attributes.finish,color)
+ }
+ camera.rotation.y=0;camera.position.x=0;camera.updateMatrixWorld();
+ context.viewBoxMaterial=viewBoxMaterial;context.indoor='';
+ console.log('PASS indoor rows, full coordinates, facing away and reversed')
+}
+async function faceRanges(){
+ savedMeshes.length=staticStage.children.length=0;
+ camera.position.set(0,0,0);camera.rotation.set(0,0,0);camera.updateMatrixWorld();
+ context.sceneryIndex={last:{}};
+ // Two distant gaps between visible patches, then a short final batch.
+ const runs=[...Array(31).keys()],p=[];
+ const seen=i=>i<4||i>=12&&i<18||i>=26;
+ for(const i of runs){
+  const y=seen(i)?0:i<12?120:-120;
+  p.push(-1,y,-8,1,y,-8,0,y+.1,-8);
+ }
+ const band=i=>Array.from({length:i===30?27:192},(_,j)=>i*3+j%3);
+ // The short level retains only 219 of its 1179 indices.
+ const orders=[runs,[...runs.slice(0,30).reverse(),30],[0,4,5,6,7,8,30]];
+ const levels=orders.map(order=>new T.Uint16BufferAttribute(order.flatMap(band),1));
+ const meshes=[false,true].map(tile=>{
+  const g=new T.BufferGeometry();
+  g.setAttribute('position',new T.Float32BufferAttribute(p,3));g.setIndex(levels[0]);
+  const obj=new T.Mesh(g,solidMat);
+  savedMeshes.push({x:0,y:0,z:-8,lod:4,obj,tile:tile?{levels}:null});
+  staticStage.children.push(obj);
+  return g
+ });
+ await api.prepare();
+ let stream,fail=false;
+ context.renderer.render=(_,cam)=>{
+  let base=0;
+  for(const [i,g] of meshes.entries()){
+   const j=i?level:0;
+   if(cam!==camera){assert.equal(g.index,levels[j]);continue}
+   const expected=orders[j].filter(seen).flatMap(band);
+   stream??=g.index;
+   assert.equal(g.index,stream);
+   assert.deepEqual(g.drawRange,{start:base,count:expected.length});
+   assert.deepEqual(Array.from(g.index.array.subarray(base,base+expected.length)),expected);
+   base+=expected.length;
+  }
+  if(fail)throw Error('cancelled')
+ };
+ function check(){
+  for(const [i,g] of meshes.entries()){
+   assert.equal(g.index,levels[i?level:0]);
+   assert.deepEqual(g.drawRange,{start:0,count:Infinity})
+  }
+ }
+ let level=0;
+ api.draw();check();
+ const before=stream.version;
+ api.draw(camera.clone());check();
+ camera.position.x=.017;camera.updateMatrixWorld();api.draw();check();
+ assert.equal(stream.version,before);
+ level=1;meshes[1].setIndex(levels[1]);context.sceneryIndex.last={};
+ fail=true;assert.throws(()=>api.draw(),/cancelled/);check();
+ assert(stream.version>before);
+ fail=false;api.draw();check();
+ level=2;meshes[1].setIndex(levels[2]);context.sceneryIndex.last={};api.draw();check();
+ console.log('PASS packed facade and terrain indices, changing levels, mirrored and interrupted draws')
+}
+// The reprojected frustum must include every visible vertex, even at
+// extreme aspect ratios and after roll. The merged paint order must
+// follow the precise view, including a reversal inside a cached turn.
+async function shortTurns(){
+ const mat=context.viewBoxMaterial=new T.ShaderMaterial({defines:{PRIMITIVE:1,BOX_VIEW:1}});
+ const boxes=[],points=[],shape=new T.BoxGeometry(),stage=staticStage.children;
+ const saved=camera.clone(),previous=context.renderer.render,scene=context.scene;
+ const project=api.view.setFromProjectionMatrix;
+ function add(o){
+  savedMeshes.push({x:0,y:0,z:-12,lod:1,obj:o});
+  stage.push(o)
+ }
+ savedMeshes.length=stage.length=0;
+ context.scene=new T.Scene();context.sceneryIndex={last:{}};
+ camera.position.set(0,0,0);camera.rotation.set(0,0,0);camera.zoom=1;
+ for(let j=0;j<6;j++){
+  const g=new T.BufferGeometry(),x=(j-2.5)*.52;
+  g.attributes={...shape.attributes};g.index=shape.index;
+  const o=new T.InstancedMesh(g,mat,0);
+  o.instanceMatrix=new T.InstancedBufferAttribute(new Float32Array([1,0,0,0,1,0,0,0,1,x,0,-16]),12);
+  g.setAttribute('finish',new T.InstancedBufferAttribute(new Uint8Array([j,80,80,255]),4,true));
+  o.count=1;o.boundingSphere=new T.Sphere(new T.Vector3(x,0,-16),1);
+  add(o);boxes.push(o)
+ }
+ for(const fov of [37,68,99])for(const aspect of [.46,1.6,2.45])for(let i=0;i<28;i++){
+  const z=8+i*21,h=Math.tan(fov*Math.PI/360)*z;
+  const p=new T.Vector3(aspect*h*((i&1)?-1:1),h*((i&2)?-1:1),-z);
+  const o=new T.Mesh(new T.BoxGeometry(.025,.025,.025).translate(p.x,p.y,p.z),solidMat);
+  add(o);points.push({p,o})
+ }
+ await api.prepare();
+ let tests=0,painted=0,projections=0,skipped=0;
+ const lens=new T.Matrix4(),frustum=new T.Frustum();
+ const direct=()=>{
+  camera.updateMatrixWorld();
+  const before=projections;
+  api.draw();assert.equal(staticStage.children,stage);
+  if(projections===before)skipped++;
+  return projections-before
+ };
+ api.view.setFromProjectionMatrix=function(...a){projections++;return project.apply(this,a)};
+ context.renderer.render=(_,cam)=>{
+  if(cam!==camera)return;
+  painted++;lens.multiplyMatrices(cam.projectionMatrix,cam.matrixWorldInverse);
+  frustum.setFromProjectionMatrix(lens);
+  const actual=new Set(staticStage.children);
+  for(const {p,o} of points)if(frustum.containsPoint(p)){
+   assert.ok(actual.has(o),'lost a visible corner sample');tests++
+  }
+  const merged=staticStage.children.filter(o=>o.material===mat);
+  assert.equal(merged.length,1);
+  const tone=merged[0].geometry.attributes.finish;
+  const expected=boxes.map((o,j)=>({j,d:o.boundingSphere.center.clone().applyMatrix4(lens).z}))
+    .sort((a,b)=>a.d-b.d||a.j-b.j).map(a=>a.j);
+  assert.deepEqual(expected,boxes.map((_,j)=>tone.array[tone.offset+j*4]),'stale near-to-far order')
+ };
+ try{
+  for(const fov of [37,68,99])for(const aspect of [.46,1.6,2.45]){
+   camera.fov=fov;camera.aspect=aspect;camera.updateProjectionMatrix();
+   camera.rotation.set(0,0,0);assert.equal(direct(),1);
+   const mirror=camera.clone();
+   for(let j=0;j<80;j++){
+    const t=(j-20)*.14;
+    camera.rotation.set(.011*Math.sin(.61*t),.023*Math.sin(t),.019*Math.cos(t),'YXZ');
+    if(j%4===0){
+     mirror.rotateY(.037);mirror.updateMatrixWorld();
+     api.draw(mirror)
+    }
+    direct()
+   }
+  }
+  // Stable outdoor bands permit short movements, including a camera
+  // orbit. The same projection must never survive a long step or cut.
+  context.sceneryIndex.last={stable:true};
+  camera.fov=68;camera.aspect=1.6;camera.updateProjectionMatrix();
+  camera.rotation.set(0,0,0);assert.equal(direct(),1);
+  const start=skipped;
+  for(let i=0;i<108;i++){
+   camera.position.set(.132*Math.sin(.21*i),.04*Math.sin(.55*i),.071*Math.cos(.23*i));
+   camera.rotation.set(.003*Math.cos(.67*i),.005*Math.sin(.41*i),-.002*Math.cos(.29*i));
+   direct()
+  }
+  assert.ok(skipped-start>46);
+  // Keep the current view covered while reserving extra room in the
+  // direction of travel. A reversal can leave that border immediately.
+  for(const axis of ['rotateY','rotateX'])for(const side of [-1,1]){
+   context.sceneryIndex.last={stable:true};
+   camera.position.set(0,0,0);camera.rotation.set(0,0,0);assert.equal(direct(),1);
+   const before=skipped;
+   for(let i=0;i<36;i++){camera[axis](side*.003);direct()}
+   assert.ok(skipped-before>=29,'steady pan failed to reuse the reserved edge');
+   context.sceneryIndex.last={stable:true};assert.equal(direct(),1);
+   camera[axis](side*.003);assert.equal(direct(),1);
+   // A shifted viewport edge may still be several cells inside the
+   // conservative lens. It needs the same care as a stationary edge.
+   roofEdge(3.5);
+   camera[axis](-side*.006);assert.equal(direct(),1)
+  }
+  // Moving through a new distance band must always retraverse. Between
+  // bands verify near-screen corners through steps, bob and reversals.
+  camera.near=.18;camera.updateProjectionMatrix();
+  for(const step of [.093,.186,.27]){
+   let band=-Infinity;
+   const before=skipped;
+   for(let i=0;i<48;i++){
+    const t=(step*i)%2.8,x=t<1.4?t-.7:2.1-t;
+    camera.position.set(x,.02*Math.sin(.3*i),.12*x);
+    camera.rotation.set(.001*Math.cos(.12*i),.00042*(i-24),0);
+    if(Math.abs(x-band)>.34){
+     band=x;context.sceneryIndex.last={stable:true};assert.equal(direct(),1)
+    }else direct()
+   }
+   assert.ok(skipped-before>10,'short walks should reuse a conservative selection')
+  }
+  camera.position.x+=.36;assert.equal(direct(),1);
+  context.sceneryIndex.last={};camera.position.set(0,0,0);assert.equal(direct(),1);
+  camera.position.x=.001;assert.equal(direct(),1);
+  camera.zoom=1.008;camera.updateProjectionMatrix();assert.equal(direct(),1);
+  context.sceneryIndex.last={};assert.equal(direct(),1);
+  camera.layers.enable(1);assert.equal(direct(),1);
+  camera.setViewOffset(1400,800,6,4,1390,790);
+  for(let j=0;j<5;j++){camera.rotateY(.0001);assert.equal(direct(),1)}
+  assert.ok(tests>20000&&skipped>300,{tests,skipped});
+ }finally{
+  camera.copy(saved);context.renderer.render=previous;context.scene=scene;
+  api.view.setFromProjectionMatrix=project;context.viewBoxMaterial=viewBoxMaterial;
+  context.sceneryIndex=null
+ }
+ console.log('PASS short turns',painted,'views,',skipped,'reused,',tests,'corner probes')
+}
+// A sidestep replaces an interior range with another the same length.
+// A joined draw must refresh both its transforms and paint even though
+// the source buffer, its offset and its count are identical.
+async function joinedSlices(){
+ const saved=camera.clone(),previous=context.renderer.render,stage=staticStage.children;
+ savedMeshes.length=stage.length=0;
+ context.sceneryIndex={last:{}};
+ camera.position.set(-1.5,0,0);camera.rotation.set(0,0,0);
+ camera.fov=32;camera.aspect=camera.zoom=1;camera.near=.18;
+ camera.clearViewOffset();camera.updateProjectionMatrix();camera.updateMatrixWorld();
+ const mat=context.viewBoxMaterial=new T.ShaderMaterial({defines:{PRIMITIVE:1,BOX_VIEW:1}});
+ const shape=new T.BoxGeometry(),x=k=>k<12||k>=84?0:k<36?-4:k<60?60:4;
+ for(let i=0;i<4;i++){
+  const g=new T.BufferGeometry(),v=new Float32Array(96*12),tone=new Uint8Array(96*4);
+  g.attributes={...shape.attributes};g.index=shape.index;
+  const o=new T.InstancedMesh(g,mat,0),z=-10-i*.1;
+  for(let k=0;k<96;k++){
+   const j=k*12;
+   v[j]=v[j+4]=v[j+8]=.04;v[j+9]=x(k);v[j+11]=z;
+   tone[4*k]=i;tone[4*k+1]=k
+  }
+  o.count=96;o.instanceMatrix=new T.InstancedBufferAttribute(v,12);
+  g.setAttribute('finish',new T.InstancedBufferAttribute(tone,4,true));
+  o.boundingSphere=new T.Sphere(new T.Vector3(0,0,z),64);
+  savedMeshes.push({x:0,y:0,z,lod:1,obj:o});stage.push(o)
+ }
+ await api.prepare();
+ const original=stage.map(o=>[o.instanceMatrix,o.geometry]);
+ let stream,fail=false;
+ context.renderer.render=()=>{
+  assert.equal(staticStage.children.length,1);
+  const o=staticStage.children[0],m=o.instanceMatrix,c=o.geometry.attributes.finish;
+  assert.equal(o.count,4*48);
+  if(stream)assert.equal(stream,m.data);
+  stream=m.data;
+  const gap=camera.position.x>0?12:36;
+  for(let j=0;j<o.count;j++){
+   const i=j%48,k=i<gap?i:i+48;
+   assert.equal(m.array[m.offset+12*j+9],x(k));
+   assert.equal(c.array[c.offset+4*j],Math.floor(j/48));
+   assert.equal(c.array[c.offset+4*j+1],k)
+  }
+  if(fail)throw Error('cancelled')
+ };
+ const clean=()=>{
+  assert.equal(staticStage.children,stage);
+  for(const [i,o] of stage.entries()){
+   assert.equal(o.count,96);assert.equal(o.instanceMatrix,original[i][0]);assert.equal(o.geometry,original[i][1])
+  }
+ };
+ try{
+  api.draw();clean();
+  const version=stream.version;
+  api.draw();clean();assert.equal(stream.version,version);
+  camera.position.x=1.5;camera.updateMatrixWorld();
+  fail=true;assert.throws(()=>api.draw(),/cancelled/);clean();
+  assert.ok(stream.version>version);
+  fail=false;api.draw();clean()
+ }finally{
+  camera.copy(saved);context.renderer.render=previous;
+  context.viewBoxMaterial=viewBoxMaterial;context.sceneryIndex=null
+ }
+ console.log('PASS joined equal-length ranges, paint refresh and cancellation')
+}
+// Only adjacent, far rows with the same template may share a draw.
+// Let a dense facade reclaim the borrowed space, then verify the plants
+// and their paint on return, including a template switch in the same slot.
+async function joinedPlants(){
+ const saved=camera.clone(),previous=context.renderer.render,stage=staticStage.children;
+ savedMeshes.length=stage.length=0;
+ context.sceneryIndex={last:{}};
+ camera.position.set(0,0,0);camera.rotation.set(0,0,0);
+ camera.fov=55;camera.aspect=camera.zoom=1;camera.clearViewOffset();
+ camera.updateProjectionMatrix();camera.updateMatrixWorld();
+ context.viewBoxMaterial=new T.ShaderMaterial({defines:{PRIMITIVE:1,BOX_VIEW:1}});
+ const plant=context.plantMaterial=new T.ShaderMaterial({defines:{PRIMITIVE:1,PLANT_BATCH:1}});
+ const shapes=[new T.BoxGeometry(),new T.BoxGeometry(2,1,1)];
+ const dense=new T.ShaderMaterial({defines:{PRIMITIVE:1}});
+ function add(id,n,material){
+  const shape=shapes[id<5?0:1],v=new Float32Array(n*12),tone=new Uint8Array(n*4);
+  const z=-10-id;
+  for(let j=0;j<n;j++){
+   const k=j*12;
+   v[k]=v[k+4]=v[k+8]=.25;v[k+11]=z;
+   v[k+9]=j>=12&&j<52?90:id/16;
+   tone[4*j]=id;tone[4*j+1]=j
+  }
+  const finish=new T.InstancedBufferAttribute(tone,4,true);
+  const level=()=>{
+   const g=new T.BufferGeometry();
+   g.attributes={...shape.attributes,finish};g.index=shape.index;
+   return g
+  };
+  const near=level(),far=level();
+  const o=new T.InstancedMesh(id===2?near:far,material,0);
+  o.instanceMatrix=new T.InstancedBufferAttribute(v,12);o.count=n;
+  o.boundingSphere=new T.Sphere(new T.Vector3(0,0,z),92);
+  savedMeshes.push({x:0,y:0,z,lod:1,obj:o,rounded:[near,near,near,far]});
+  stage.push(o)
+ }
+ for(let i=0;i<7;i++)add(i,i?1:64,plant);
+ add(7,9600,dense);
+ await api.prepare();
+ const facade=stage.pop(),original=stage.map(o=>[o.instanceMatrix,o.geometry.attributes.finish]);
+ let fail=false,stream;
+ context.renderer.render=(_,cam)=>{
+  const unjoined=cam!==camera||stage.includes(facade),split=stage[2].geometry===savedMeshes[2].rounded[0];
+  const plants=staticStage.children.filter(o=>o.material===plant);
+  const groups=unjoined?stage.slice(0,7).map((_,i)=>[i]):
+   split?[[0,1],[2],[3,4],[5,6]]:[[0,1,2,3,4],[5,6]];
+  assert.equal(plants.length,groups.length);
+  for(const [i,ids] of groups.entries()){
+   const o=plants[i],m=o.instanceMatrix,g=o.geometry,c=g.attributes.finish;
+   assert.equal(g.attributes.position,shapes[ids[0]<5?0:1].attributes.position);
+   if(ids.length>1||!ids[0]&&cam===camera){
+    stream??=m.data;assert.equal(m.data,stream);
+    assert.equal(stream.count,12288)
+   }
+   let k=0;
+   for(const id of ids)for(let j=0;j<(id?1:64);j++){
+    if(cam===camera&&j>=12&&j<52)continue;
+    assert.equal(m.array[(m.offset||0)+k*12+9],j>=12&&j<52?90:id/16);
+    assert.equal(c.array[(c.offset||0)+k*4],id);
+    assert.equal(c.array[(c.offset||0)+k*4+1],j);
+    k++
+   }
+   assert.equal(o.count,k)
+  }
+  if(fail)throw Error('cancelled')
+ };
+ function check(){
+  assert.equal(staticStage.children,stage);
+  for(let i=0;i<7;i++){
+   const o=stage[i];
+   assert.equal(o.instanceMatrix,original[i][0]);assert.equal(o.count,i?1:64);
+   assert.equal(o.geometry.attributes.finish,original[i][1])
+  }
+ }
+ try{
+  api.draw();check();const version=stream.version;
+  api.draw(camera.clone());api.draw();check();assert.equal(stream.version,version);
+  for(const level of [3,0]){
+   stage[2].geometry=savedMeshes[2].rounded[level];context.sceneryIndex.last={};
+   api.draw();check()
+  }
+  stage.push(facade);context.sceneryIndex.last={};fail=true;
+  assert.throws(()=>api.draw(),/cancelled/);check();fail=false;
+  stage.pop();context.sceneryIndex.last={};api.draw();check()
+ }finally{
+  camera.copy(saved);context.renderer.render=previous;context.sceneryIndex=null;
+  context.viewBoxMaterial=viewBoxMaterial;delete context.plantMaterial
+ }
+ console.log('PASS far plant order, template changes, mirror, shared capacity and interrupted draws')
+}
 // Validate the reflection scissor independently by projecting water samples.
 // In particular the second, slightly higher pool still uses this texture.
 // Include camera roll, near-plane intersections, portrait and very wide views.
@@ -577,15 +1105,42 @@ function mirrorSamples(){
  assert(reduced>400&&samples>8000);
  console.log('PASS 960 mirror poses,',reduced,'smaller draw areas,',samples,'water samples with wave and streak margins')
 }
+// Three's separating-axis triangle/box test is independent of the lake's
+// half-plane clipping. Include a corner missed by three different edges
+// and a visible triangle with every vertex outside the viewport.
+function waterCorners(){
+ const file=fs.readFileSync(path.join(root,'src/render.js'),'utf8');
+ const code=file.slice(file.indexOf('const waterView='),file.indexOf('function waterFade('));
+ const visible=vm.runInNewContext(code+'\nwaterInView',{...context});
+ const view=new T.Frustum().setFromProjectionMatrix(new T.Matrix4());
+ const inner=new T.Box3(new T.Vector3(-1,-1,-1),new T.Vector3(1,1,1));
+ const outer=inner.clone().expandByScalar(.016);
+ const surface={y:0,p:[],waterIndices:[0,1,2],outcodes:new Uint8Array(3)};
+ const check=p=>{surface.p=p;return visible(surface,view)};
+ assert(!check([[1.1,1.1],[2,.5],[.5,2]]),'reflected a dry corner');
+ assert(check([[1.1,1.1],[1.5,.1],[.1,1.5]]),'dropped a visible corner');
+ assert(check([[1.01,0],[2,-1],[2,1]]),'lost the shoreline tolerance');
+ assert(check([[-5,-3],[5,-3],[0,5]]),'dropped a triangle covering the viewport');
+ let hits=0,misses=0;
+ for(let i=0;i<2000;i++){
+  const p=Array.from({length:3},()=>[rand()*12-6,rand()*12-6]);
+  const triangle=new T.Triangle(...p.map(([x,z])=>new T.Vector3(x,0,z)));
+  if(inner.intersectsTriangle(triangle)){assert(check(p));hits++}
+  else if(!outer.intersectsTriangle(triangle)){assert(!check(p));misses++}
+ }
+ assert(hits>300&&misses>300);
+ console.log('PASS water corners,',hits,'visible triangles,',misses,'dry triangles')
+}
 function mirrorGrid(){
  const file=fs.readFileSync(path.join(root,'src/render.js'),'utf8');
  const source=file.slice(file.indexOf('const mirrorDirection='),file.indexOf('function resize('));
  const eye=new T.PerspectiveCamera(62,16/9,.18,5200),mirror=new T.PerspectiveCamera();
  eye.position.set(-322,6.4,-360);
- const level=4.73,previous=new T.Matrix4(),vp=new T.Matrix4();
+ const level=4.73,previous=new T.Matrix4(),vp=new T.Matrix4(),capture=new T.Vector4();
+ const water={y:level,strength:1,area:8000,w:90,d:170};
  const sim={...context,camera:eye,mirrorCam:mirror,mirrorBuffer:null,mirrorTime:-100,reflectionLevel:-999,
-  uniforms:{uMirrorMatrix:{value:vp}},V3:()=>new T.Vector3(),hypot:Math.hypot,round:Math.round,
-  visualOptions:{},thinDevice:true,quality:1,elapsed:3,season:1,night:0,mirrorTarget:()=>({y:level,strength:1}),
+  uniforms:{uMirrorMatrix:{value:vp},uMirrorCapture:{value:capture}},V3:()=>new T.Vector3(),hypot:Math.hypot,round:Math.round,
+  visualOptions:{},thinDevice:true,quality:1,elapsed:3,season:1,night:0,mirrorTarget:()=>water,
   lowWaterline:{update(){}},setU(){},mirrorWindow(){},ponds:[],streams:{},floating:{},sky:{position:new T.Vector3()},
   fitVisibleFrame(){},renderer:{setRenderTarget(){}},campusSight:{draw(){}},releaseViewDepth:null};
  const update=vm.runInNewContext(source+'\nupdateReflections',sim);
@@ -625,12 +1180,79 @@ function mirrorGrid(){
   sim.elapsed-=.5;eye.rotateY(.012);sample(true);
   eye.rotateY(.012);sample(true,true)
  }
+ // Turn and rise together as in a walking jump. The fixed world point
+ // under the centre of the new image must land on the old texel grid.
+ for(const lift of [.07,.15,.23,.12,.03,-.03,-.13,-.25,-.19]){
+  const before=vp.clone();
+  eye.position.x+=.071;eye.position.y+=lift;eye.rotateY(.003);
+  sim.elapsed+=.075;assert.ok(update());
+  const point=new T.Vector4(0,0,-capture.w,1).applyMatrix4(mirror.matrixWorld);
+  const a=point.clone().applyMatrix4(before),b=point.clone().applyMatrix4(vp);
+  for(const [axis,size] of [['x',sim.mirrorBuffer.width],['y',sim.mirrorBuffer.height]]){
+   const step=.5*size*(b[axis]/b.w-a[axis]/a.w);
+   assert.ok(Math.abs(step-Math.round(step))<1e-7,'subpixel shift at the reflected bank');
+  }
+ }
+ assert.ok(mirror.projectionMatrix.elements[0]<eye.projectionMatrix.elements[0]);
+ assert.ok(mirror.projectionMatrix.elements[5]<eye.projectionMatrix.elements[5]);
+ assert.equal(sim.mirrorBuffer.samples,0);
+ // The stored eye belongs to the actual mirror capture, not an intervening
+ // frame. When the camera walks the uniform must move with the map.
+ const held=capture.clone();
+ assert.equal(held.w,110);
+ eye.position.x+=.06;sim.elapsed+=.01;
+ assert.ok(!update()&&capture.equals(held));
+ sample(true,true);
+ assert.deepEqual(capture.toArray().slice(0,3),eye.position.toArray());
+ for(const pool of [{...water,area:120},{...water,circulating:true}]){
+  assert.ok(update(true,pool));assert.equal(capture.w,0)
+ }
+ assert.ok(update(true));assert.equal(capture.w,held.w);
  // Switch on a wider footprint before another refresh would normally
  // be due. The map must be repainted once, even at the same timestamp.
  sim.night=.3;assert.ok(update());assert.ok(!update());
  sim.quality=1;sim.night=0;sample(true);
  sim.night=.3;assert.ok(!update());
  sim.season=3;assert.ok(update());assert.ok(!update());
+ sim.quality=2;assert.ok(update(true));
+ let captures=0;
+ for(let k=0;k<60;k++){
+  sim.elapsed+=1/60;
+  if(update())captures++
+ }
+ assert.equal(captures,12);
+ sim.elapsed+=1/30;eye.rotateY(.005);assert.ok(update());
+ sim.elapsed+=1/30;eye.position.z+=.01;assert.ok(update());
+ sim.elapsed+=1/30;assert.ok(!update());assert.ok(update(true));
+ sim.visualOptions.reflectionLimit=6;
+ sim.elapsed+=.125;assert.ok(!update());
+ sim.elapsed+=.05;assert.ok(update());
+ console.log('PASS 60 stationary frames,',captures,'reflections, full turn and walk rate, explicit refresh and preset limit');
+ // Browser timestamps are usually rounded to a fraction of a millisecond.
+ // A 33.3 ms pair should occupy two frames, without borrowing the same
+ // tolerance on every capture and drifting over the user's rate limit.
+ for(const [hz,tier,limit] of [[60,2,0],[90,2,0],[120,2,0],[60,1,0],[60,2,6],[60,2,10]]){
+  for(const scale of [1000,10000]){
+   sim.quality=tier;sim.visualOptions.reflectionLimit=limit;sim.elapsed=0;
+   assert(update(true));
+   const rate=limit||(tier===2?30:15);
+   let frames=0;
+   for(let i=1;i<=hz*3;i++){
+    sim.elapsed=Math.round(i*scale/hz)/scale;
+    eye.rotateY(.002);
+    if(update()){
+     frames++;
+     assert(sim.elapsed+.0008>=frames/rate,'reflection clock raced ahead');
+     assert(!update(),'same timestamp submitted twice')
+    }
+   }
+   assert.equal(frames,3*rate,'unstable pan at '+hz+' Hz, '+scale+' ticks/s')
+  }
+ }
+ console.log('PASS rounded frame clocks at 60, 90 and 120 Hz, balanced and custom mirror caps');
  console.log('PASS reflected grid alignment',count,'axes, bounded shifts, resets and inverse projection')
 }
-check().then(ranges).then(slices).then(terrain).then(groupedDraws).then(mirrorSamples).then(mirrorGrid).catch(e=>{console.error(e);process.exitCode=1});
+check().then(ranges).then(slices).then(terrain).then(groupedDraws)
+ .then(()=>middleRanges()).then(()=>middleRanges('wood')).then(diningRoom).then(faceRanges)
+ .then(shortTurns).then(joinedSlices).then(joinedPlants).then(mirrorSamples).then(mirrorGrid).then(waterCorners)
+ .catch(e=>{console.error(e);process.exitCode=1});

@@ -120,7 +120,9 @@ const campusLens=(()=>{
     float ring=(float(i)+.5+.88*jitter*spread)/3.;
     vec2 offset=round(axis*(1.5+ring*ring*span));
     for(int j=0;j<4;j++){
-     vec3 delta=point(q+offset*px)-p;
+     // The depth sampler clamps at the edge. Clamp the reconstructed
+     // ray to the same texel instead of inventing a wall off screen.
+     vec3 delta=point(clamp(q+offset*px,px*.5,1.-px*.5))-p;
      float r2=dot(delta,delta);
      float projection=dot(norm,delta)*inversesqrt(max(r2,.0000001));
      sum+=max(0.,projection-.063)*max(0.,1.-r2*invRadius2);
@@ -270,6 +272,62 @@ const campusLens=(()=>{
   uniform sampler2D light;
   uniform sampler2D relief;
   uniform vec3 tint;
+  uniform vec2 motion;
+  uniform mat4 worldSweep,localSweep;
+  // Bounded, symmetric samples from this frame only. Reject unrelated
+  // depths at the outline of the window frame and the driver's shoulder.
+  vec3 expose(vec3 centre) {
+   float z=distanceAt(v);
+   vec4 eye=vec4((v*2.-1.)*frustum.xy*z,-z,1.);
+   vec4 last=z<motion.y?localSweep*eye:worldSweep*eye;
+   if(last.w<=0.)return centre;
+   vec2 pixels=vec2(textureSize(source,0));
+   vec2 delta=((last.xy/last.w*.5+.5)-v)*motion.x;
+   float span=length(delta*pixels);
+   if(span<1.12)return centre;
+   vec2 jump=delta*min(1.,min(pixels.y*.0053,7.5)/span)/7.;
+   vec3 c=centre;
+   float weight=1.;
+   for(int i=-3;i<=3;i++){
+    if(i==0)continue;
+    vec2 uv=v+jump*float(i);
+    float dz=abs(1.-(frustum.w-texture(depths,uv).x)*z/frustum.z);
+    float w=1.-smoothstep(.084,.34,dz);
+    c+=w*texture(source,uv).rgb;weight+=w;
+   }
+   return mix(centre,c/weight,smoothstep(1.12,2.72,span));
+  }
+  uniform vec2 portrait;
+  // A compact aperture in the existing finish pass. Protect foreground
+  // silhouettes by rejecting taps on the near side of the focus plane.
+  vec3 defocus(vec3 centre){
+   // Compare reciprocal depths directly. The depth buffer is affine
+   // in 1/z, so none of the aperture samples need a depth division.
+   float scale=portrait.x/frustum.z;
+   float delta=1.-scale*(frustum.w-texture(depths,v).x);
+   // Let a long lens separate the subject from nearby rails and foliage.
+   // Keep a finite depth of field across the hands, brim and both eyes.
+   float longLens=1.-smoothstep(.125,.264,frustum.y);
+   float coc=portrait.y*smoothstep(.045,mix(.64,.198,longLens),abs(delta));
+   if(coc<.01)return centre;
+   vec2 size=vec2(textureSize(source,0));
+   vec2 radius=min(3.1+longLens,max(1.226,size.y*(.0034+.00076*longLens)))*coc/size;
+   vec3 total=centre;
+   float weight=1.;
+   vec2 direction=vec2(1.,0.);
+   const mat2 stepAngle=mat2(-.73736888,.67549029,-.67549029,-.73736888);
+   int taps=longLens>.35?12:8;
+   for(int i=0;i<taps;i++){
+    vec2 uv=v+direction*radius*sqrt((float(i)+1.)/float(taps));
+    float d=1.-scale*(frustum.w-texture(depths,uv).x);
+    float w=smoothstep(.015,.108,d*sign(delta));
+    total+=texture(source,uv).rgb*w;
+    weight+=w;
+    direction=stepAngle*direction;
+   }
+   return total/weight;
+  }
+  uniform vec4 toLight;
   // Cross-bilateral reconstruction. A column close to the camera must
   // never leave a dark halo in the sky or on a wall across the street.
   vec4 resolve(vec2 uv,float z){
@@ -281,7 +339,11 @@ const campusLens=(()=>{
    // Four bilinear footprints overlap slightly. Filter the lighting
    // only, keeping the centre depth and the original colour at full size.
    vec2 h=.45/vec2(textureSize(relief,0));
-   float z=log2(1.+min(254.,distanceAt(v)))*.125;
+   float distanceToEye=distanceAt(v);
+   // AO has faded to zero by 98 m. Without shafts or lamp scattering,
+   // sky and distant buildings need no bilateral reconstruction.
+   if(distanceToEye>112.&&toLight.w<=.001&&lampCount==0)return vec3(0.);
+   float z=log2(1.+min(254.,distanceToEye))*.125;
    vec4 s=resolve(v-h,z)+resolve(v+h,z);
    h.y=-h.y;
    s+=resolve(v-h,z)+resolve(v+h,z);
@@ -307,6 +369,12 @@ const campusLens=(()=>{
   }
   void main(){
    vec3 c=texture(source,v).rgb;
+   if(frustum.z>0.){
+    if(motion.x>0.&&portrait.y<.19){
+     vec3 moving=expose(c);
+     c=portrait.y>0.?mix(moving,defocus(c),smoothstep(0.,.19,portrait.y)):moving;
+    }else if(portrait.y>0.)c=defocus(c);
+   }
    vec4 lit=texture(light,v);
    float dusk=mood.y;
    float night=mood.x;
@@ -315,6 +383,11 @@ const campusLens=(()=>{
    // before adding shafts and glare, which should remain diffuse.
    float y=dot(c,vec3(.299,.587,.114));
    float detail=clamp(y-lit.a,-.091,.091);
+   // Use the neighbourhood luminance already in the blur texture.
+   // Broad white surfaces need less diffusion than a point source
+   // against a dark background. This also preserves snowy footprints.
+   float bright=smoothstep(.52,.91,lit.a);
+   float sheltered=1.-smoothstep(.11,.38,lit.a);
    if(frustum.z>.0){
     vec3 local=incident();
     c*=1.-local.x*(.58-.27*smoothstep(.63,.94,y))*(1.-.22*night);
@@ -324,22 +397,23 @@ const campusLens=(()=>{
    float openSky=smoothstep(.18,.61,c.b-c.r);
    // Soft toe in cool shadows, clear white detail on snow and stucco.
    float shade=(1.-smoothstep(.038,.49,y))*(.38+.62*night);
-   c+=shade*vec3(.004,.012,.023);
-   c+=c*(1.-c)*(c-.417)*(.434-.137*fine+.123*dusk);
+   c+=shade*vec3(.009,.018,.024);
+   c+=c*(1.-c)*(c-.417)*(.346-.151*fine+.104*dusk);
    float mid=smoothstep(.08,.33,y)*(1.-smoothstep(.62,.94,y));
-   c+=mid*(vec3(.019,.012,.006)+winter*vec3(.002,.005,.014));
+   c+=mid*(vec3(.016,.013,.008)+winter*vec3(.003,.004,.012));
    c=mix(vec3(dot(c,vec3(.236,.661,.103))),c,.982+.027*dusk-.066*openSky);
    // A warm lamp keeps its own colour. Daylight diffusion is restrained.
    vec3 glow=lit.rgb*optics.x;
    if(optics.w>.0)glow+=vec3(1.,.78,.48)*sunBloom();
-   c+=glow*(1.-c*.93);
+   c+=glow*(1.-c*.93)*(1.-.42*bright);
    // A small neutral lift in local contrast separates stone courses
    // and lettering from the broad falloff around a window or street lamp.
-   c+=detail*mid*(.119+.066*fine)*(1.-.48*dusk);
+   c+=detail*(mid*(.119+.066*fine)*(1.-.48*dusk)+.089*bright);
+   c+=c*(1.-c)*(.073*sheltered-.061*bright);
    if(fine>.5){
     float toe=1.-smoothstep(.03,.53,y);
     float warm=smoothstep(.43,.88,y)*(1.-night);
-    c+=c*(1.-c)*(c-.44)*(.534-.27*toe);
+    c+=c*(1.-c)*(c-.44)*(.414-.196*toe);
     c+=vec3(-.007,.008,.026)*toe*(1.-.67*night);
     // Return some of the street detail above black on a dark night.
     c+=vec3(.142,.137,.109)*max(.0,y-.017)*night*toe;
@@ -350,8 +424,8 @@ const campusLens=(()=>{
    }else{
     // Balanced mode has no depth texture. Use only the colour already
     // gathered for bloom. Roll back to neutral at white and near black.
-    vec3 shadeHue=vec3(-.009,.006,.017);
-    vec3 keyHue=vec3(.022,.009,-.018);
+    vec3 shadeHue=vec3(-.008,.009,.015);
+    vec3 keyHue=vec3(.021,.008,-.013);
     c+=mid*mix(shadeHue,keyHue,smoothstep(.29,.74,y))*(1.-.54*winter)*(1.-.74*night);
    }
    // Keep detail in pale walls, blossoms and sunlit snow after bloom.
@@ -359,7 +433,13 @@ const campusLens=(()=>{
    c-=high*high*(.54+.37*fine-.42*night);
    vec2 p=v*2.-1.;
    float falloff=smoothstep(.28,1.86,dot(p,p));
-   c*=1.-(.052+.042*dusk+.023*night)*falloff;
+   c*=1.-(.041+.037*dusk+.029*night)*falloff;
+   if(portrait.y>0.){
+    // Lift shaded faces gently. Preserve sunlit fabric and snow.
+    float centre=1.-smoothstep(.08,1.24,dot(p,p));
+    c+=portrait.y*(centre*vec3(.067,.051,.038)*smoothstep(.025,.2,y)
+       *(1.-smoothstep(.28,.78,y))*(1.-.55*night)-.087*(1.-centre)*c);
+   }
    pixel=vec4(clamp(c,.0,1.),1.);
   }
  `;
@@ -463,12 +543,13 @@ const campusLens=(()=>{
   const sun=uniforms.uSun.value,dusk=uniforms.uEvening.value;
   sunRay.copy(sun).transformDirection(camera.matrixWorldInverse);
   const transmission=(1.-uniforms.uWeather.value.y)*(1.-night);
-  u.toLight.value.set(sunRay.x,sunRay.y,sunRay.z,transmission*transmission*(.46+.53*dusk));
-  u.tint.value.copy(uniforms.uDirect.value).multiplyScalar(.22+.163*dusk);
+  u.toLight.value.set(sunRay.x,sunRay.y,sunRay.z,transmission*transmission*(.40+.35*dusk));
+  u.tint.value.copy(uniforms.uDirect.value).multiplyScalar(.198+.128*dusk);
   lanterns(u);
   return true
  }
  function release(){
+  lastClock=NaN;lastRide=null;
   if(!state?.a)return;
   releaseDepth(state);
   state.copy?.dispose();state.a.dispose();state.b.dispose();
@@ -482,7 +563,8 @@ const campusLens=(()=>{
   for(let i=1;i<=lampLimit;i++)vertices.push(-1,-1,i,1,-1,i,1,1,i,-1,-1,i,1,1,i,-1,1,i);
   geometry.setAttribute('position',new T.Float32BufferAttribute(vertices,3));
   const uniforms={source:{value:null},stepUV:{value:new T.Vector2()},mood:{value:V3()},light:{value:null},
-   fine:{value:0},sunEdge:{value:new T.Vector4()},diffusion:{value:new T.Vector2()},
+   motion:{value:new T.Vector2()},worldSweep:{value:mat4()},localSweep:{value:mat4()},
+   portrait:{value:new T.Vector2()},fine:{value:0},sunEdge:{value:new T.Vector4()},diffusion:{value:new T.Vector2()},
    depths:{value:null},relief:{value:null},shade:{value:null},frustum:{value:new T.Vector4()},
    lampCount:{value:0},toWorld:{value:new T.Matrix3()},fieldScale:{value:new T.Vector2()},
    lamp:{value:Array.from({length:lampLimit},()=>new T.Vector4())},
@@ -500,7 +582,28 @@ const campusLens=(()=>{
  function enabled(){
   return supported&&!unavailable&&quality>0&&!tinyDevice&&!visualOptions.conserve&&visualOptions.lens!==false
  }
- function draw(){
+ // Only the uninterrupted journey gets a short exposure. Project this
+ // frame's own depths into the previous view. Fixtures in the car move
+ // with the car, so a passenger looking ahead sees a steady dashboard.
+ const previousView=mat4(),previousCabin=mat4(),toSeat=mat4(),lastEye=V3();
+ let lastClock=NaN,lastRide=null;
+ function expose(u,time,body){
+  const dt=time-lastClock;
+  u.motion.value.set(0,0);
+  if(!Number.isFinite(time)){lastClock=NaN;lastRide=null;return}
+  if(dt>.001&&dt<.09&&lastRide===body&&lastEye.distanceToSquared(camera.position)<2.89){
+   u.worldSweep.value.multiplyMatrices(previousView,camera.matrixWorld);
+   if(body){
+    toSeat.copy(body.matrixWorld).invert().multiply(camera.matrixWorld);
+    u.localSweep.value.multiplyMatrices(previousCabin,toSeat);
+   }
+   u.motion.value.set(min(.56,.0096/dt),body?2.36:0);
+  }
+  lastClock=time;lastRide=body;lastEye.copy(camera.position);
+  previousView.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse);
+  if(body)previousCabin.multiplyMatrices(previousView,body.matrixWorld)
+ }
+ function draw(focus,time,body){
   if(!enabled()){release();return}
   if(indoor||renderer.getRenderTarget()!==null||renderer.getContext().isContextLost())return;
   const w=screenCanvas.width,h=screenCanvas.height;
@@ -519,6 +622,7 @@ const campusLens=(()=>{
     s.a=target();s.b=target()
    }
    const depth=captureDepth(s,gl,w,h);
+   expose(u,depth?time:undefined,body);
    const allocate=!depth&&!s.copy;
    if(allocate){
     s.copy=new T.FramebufferTexture(w,h);
@@ -537,6 +641,8 @@ const campusLens=(()=>{
    renderer.autoClear=false;renderer.info.autoReset=false;
    u.mood.value.set(night,uniforms.uEvening.value,season===3?1:0);
    u.fine.value=quality===2?1:0;
+   if(focus?.distance>0)u.portrait.value.set(focus.distance,focus.amount);
+   else u.portrait.value.set(0,0);
    const edge=u.sunEdge.value.set(.5,.5,camera.aspect,0);
    if(quality===2&&night<.55&&visualOptions.shadows){
     const sun=uniforms.uSun.value;

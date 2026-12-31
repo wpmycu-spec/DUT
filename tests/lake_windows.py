@@ -44,7 +44,10 @@ def report(rows, key, full):
     assert count > 50*len(rows), "No glass in the reference"
     loss = sum(v["loss"]+v["extra"] for v in samples)/count
     worst = max((v["loss"]+v["extra"])/max(v["glass"], 1) for v in samples)
+    cafe = sum(v["cafe"] for v in samples)
+    cafe_error = sum(v["cafeError"] for v in samples) / max(1, cafe)
     return dict(error=round(loss, 5), worst=round(worst, 5),
+                cafe=round(cafe), cafe_error=round(cafe_error, 5),
                 missing=round(sum(v["missing"] for v in samples)/len(samples), 2))
 
 
@@ -111,6 +114,9 @@ def main():
                     print(key, channel, result, flush=True)
                     if not scene:
                         assert result["error"] < .018 and result["worst"] < .05, result
+                        # Keep the shop in view. The old full-width backplate
+                        # hid over a quarter of these panes from the east bank.
+                        assert result["cafe"] > 12 * len(rows) and result["cafe_error"] < .01, result
                     elif key == "cover" and channel == "main" and args.quality == 1 and args.period == 2:
                         # A lost lit pane used to change by more than 100
                         # display levels. Allow small subpixel variations.

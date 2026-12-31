@@ -15,7 +15,7 @@ function eastBoliuSeven(B,info){
  B.barrier(info.p);
  const red='#80453e',paint='#e1dac8',pitch=3.24;
  // High stairwell above the east wing. The short wing stops at floor five.
- const a=B.frame(703.96,-374.83,.0055,8.03);
+ const a=B.frame(703.96,-374.83,.0055,B.g(703.96,-374.83)-.77);
  function wing(f,w,d,n,tall){
   const h=pitch*n;
   f.box(0,-1.32,0,w,2.68,d,'#938779');
@@ -784,8 +784,8 @@ function buildEast(B){
   for(let i=0;i<n;i++){
    const t=(i+.5)/n-.5,u=x+(w>d?t*w:0),v=z+(w>d?0:t*d);
    const y=B.g(u,v),a=w>d?w/n:w,b=w>d?d:d/n;
-   B.box(u,y+h*.35,v,a,h*.93,b,color,0,'leaf');
-   B.oval(u,y+h*.783,v,a*.56,h*.29,b*.555,color,'leaf');
+   B.leafBed(u,y+h*.35,v,a,h*.93,b,color);
+   B.hedgeCrown(u,y+h*.783,v,a*.56,h*.29,b*.555,color);
   }
  }
  for(let s of [-1,1]){

@@ -33,9 +33,9 @@ Builder.prototype.face=function(pts,c,m){
     const [x,,z]=local(w,this.wp(pts[0]));
     if(abs(x)<36.5&&abs(z)<53)grass.push({z,c});
   }
-  if(m==='flat'&&pts.length===4){
+  if(m==='overprint'&&pts.length===4){
     const [x,y,z]=this.wp(pts[0]),[u,,v]=this.wp(pts[1]);
-    if(x>196&&x<219&&z>330&&v-z>18&&abs(x-u)<.01&&y>.04)throws.push(x);
+    if(x>196&&x<219&&z>330&&v-z>18&&abs(x-u)<.01&&abs(y-B.g(202,276)-.0035)<.0001)throws.push(x);
   }
   return face.apply(this,arguments);
 };
@@ -59,7 +59,7 @@ for(let i=0;i<=25;i++){
   assert.equal(grass[i+1].c,grass[1-i%2].c);
 }
 const rubber=new Set(),lines=new Set(),lanes=new Set(),L=42.195;
-let triangles=0,area=0;
+let triangles=0,area=0,markings=0;
 for(const {count,p,c,indexCount,idx} of triBatches.values()){
   for(let i=0;i<count;i++){
     if(p[i*3]>-1000)continue;
@@ -74,19 +74,21 @@ for(const {count,p,c,indexCount,idx} of triBatches.values()){
   }
   for(let k=0;k<indexCount;k+=3){
     const a=idx[k],m=c[4*a+3];
-    if(p[3*a]>-1000||(m!==MM.track&&m!==MM.flat))continue;
+    if(p[3*a]>-1000||(m!==MM.track&&m!==MM.flat&&m!==MM.overprint))continue;
     const [x,,z]=local(t,p.subarray(3*a,3*a+3));
     if(abs(x)>39.81||abs(z)>18.33)continue;
     const pts=[a,idx[k+1],idx[k+2]].map(i=>p.subarray(i*3,i*3+3));
     const [[u,,v],[b,,d],[e,,f]]=pts;
     const centre=j=>(pts[0][j]+pts[1][j]+pts[2][j])/3;
     const lift=centre(1)-B.g(centre(0),centre(2));
-    assert(abs(lift-(m===MM.flat?.064:.032))<.0001,'网球场穿地或悬空 '+[x,z,lift]);
+    assert(m!==MM.flat&&abs(lift-(m===MM.overprint?.0335:.032))<.0001,'网球场穿地或悬空 '+[x,z,lift]);
+    if(m===MM.overprint)markings++;
     triangles++;
     if(m===MM.track&&c[4*a+2]<160)area+=abs((b-u)*(f-v)-(e-u)*(d-v))/2;
   }
 }
 assert.equal(lanes.size,9,'北弯道分界数');
+assert(markings>=4*26,'网球场边线和发球区不完整');
 assert(rubber.size>2000);
 for(const p of rubber)assert(lines.has(p),'胶面没有接上白线 '+p);
 assert(abs(area-4*10.97*23.77)<.015,'四片双打场地净面积异常 '+area);

@@ -25,6 +25,9 @@ const build=Function('THREE','WORLD','document',[read('core'),`
  reg('uWeather',new T.Vector4(0,0,0,0));
  reg('uSkyFill',new T.Matrix3());reg('uSunFill',new T.Matrix3());
  meadowSheet=()=>new T.Texture();
+ let calls=0;
+ const sampleGround=terrain;
+ terrain=(x,z)=>{calls++;return sampleGround(x,z)};
  terrainMaterial=makeGroundMaterial(false);
  async function prepare(){
   plantMask=await groundMask([{w:4,p:[[-50,0],[50,0]],c:surfaceColors.asphalt}]);
@@ -36,9 +39,35 @@ const build=Function('THREE','WORLD','document',[read('core'),`
   updateMeadow({x,y:terrain(x,z)+height,z});
   return meadow
  }
- return {packLawnLitter,terrainMaterial,prepare,frame,uniforms}
+ function fresh(s,q,x,z){
+  season=s;quality=q;
+  const data={geo:{instanceCount:0},clumps:meadow.clumps.clone(),axes:meadow.axes.clone()};
+  plantMeadow(data,x,z,s===3?(q===2?12:8):(q===2?18:12));return data
+ }
+ function evening(s,p){
+  season=s;setLighting(p);
+  return {direct:uniforms.uDirect.value.toArray(),sun:uniforms.uSun.value.toArray(),
+    horizon:uniforms.uHorizon.value.toArray(),night};
+ }
+ return {groundMask,surfaceColors,packLawnLitter,terrainMaterial,prepare,frame,uniforms,fresh,evening,samples:()=>calls}
 `].join('\n'));
-const {packLawnLitter,terrainMaterial,prepare,frame,uniforms}=build(T,world,{createElement:()=>({})});
+const {groundMask,surfaceColors,packLawnLitter,terrainMaterial,prepare,frame,uniforms,fresh,evening,samples}=build(T,world,{createElement:()=>({})});
+
+// Sunset passes from the north-west in summer to the south-west in
+// winter. Changing the photographic palette must preserve activity times.
+for(const p of [1,2]){
+ const skies=[0,1,2,3].map(s=>evening(s,p));
+ assert.equal(new Set(skies.map(s=>s.horizon.join(','))).size,4);
+ for(const [i,sky] of skies.entries()){
+  assert.equal(sky.night,p===2?.49:0);
+  assert(Math.abs(Math.hypot(...sky.sun)-1)<1e-6&&sky.sun[0]<0&&sky.sun[1]>0);
+  assert(sky.direct[0]>sky.direct[2]);
+  assert.deepEqual(evening(i,p),sky);
+ }
+ const z=skies.map(s=>s.sun[2]);
+ assert(z[1]<z[0]&&z[0]<z[2]&&z[2]<z[3]);
+ if(p===2)assert(z[1]<0&&z[3]>0)
+}
 
 // Two opposite folds on the wrap seam. Only the leaf lightness changes.
 const side=8,stride=4*side,mask=new Uint8ClampedArray(stride*side);
@@ -55,7 +84,50 @@ for(let i=0;i<data.length;i+=4){
  if(mask[i]<=128)assert.equal(data[i+2],mask[i],'shadow or bare ground changed')
 }
 
+// Every bit offset at both ends, clipped spans and grass repainted over
+// paving. The U-shaped lawn has two disjoint intervals below its notch.
+async function testRaster(){
+ const items=[],expected=new Uint8Array(2560*2200/8).fill(255);
+ function paint(points,lawn){
+  const p=points.map(([x,z])=>[x-1500,z-1360]);
+  const zs=p.map(a=>a[1]);
+  items.push({p,c:lawn?surfaceColors.lawn:surfaceColors.paving,t:Math.min(...zs),b:Math.max(...zs)})
+ }
+ for(let row=0;row<96;row++){
+  const left=(row%8)-Number(row>=80)*16,right=left+1+Math.floor(row/8);
+  paint([[left,row],[left,row+1],[right,row+1],[right,row]],false);
+  for(let x=Math.max(0,left);x<right;x++)expected[row*320+(x>>3)]&=~(1<<(x&7))
+ }
+ paint([[-1,100],[2561,100],[2561,106],[-1,106]],false);
+ paint([[2,100],[31,100],[31,106],[22,106],[22,102],[7,102],[7,106],[2,106]],true);
+ for(let z=100;z<106;z++)for(let x=0;x<2560;x++)
+  if(x<2||x>=31||z>=102&&x>=7&&x<22)expected[z*320+(x>>3)]&=~(1<<(x&7));
+ // Compare the interval rasterizer with per-texel distance tests. Paths
+ // overlap in both directions, including clipped, flat and repeated ends.
+ function stroke(points,w,square,lawn){
+  const p=points.map(([x,z])=>[x-1500,z-1360]);
+  items.push({p,w,square,c:lawn?surfaceColors.lawn:surfaceColors.paving});
+  for(let i=1;i<p.length;i++){
+   const [a,b]=p[i-1],[c,d]=p[i],dx=c-a,dz=d-b,dd=dx*dx+dz*dz;
+   for(let z=108;z<154;z++)for(let x=0;x<80;x++){
+    const e=x-1499.5-a,f=z-1359.5-b,u=dd?(e*dx+f*dz)/dd:0;
+    if(square&&(i===1&&u<0||i===p.length-1&&u>1))continue;
+    const t=Math.max(0,Math.min(1,u));
+    if((e-dx*t)**2+(f-dz*t)**2>w*w/4)continue;
+    const j=z*320+(x>>3);
+    if(lawn)expected[j]|=1<<(x&7);else expected[j]&=~(1<<(x&7))
+   }
+  }
+ }
+ stroke([[-8,116],[61,116],[54,137],[26,139],[26,139]],9,false,false);
+ stroke([[47,142],[44,113],[16,127],[4,127]],6.5,true,true);
+ stroke([[72.5,128.5],[72.5,128.5]],5,false,false);
+ stroke([[53.5,148.5],[1.5,148.5]],.5,true,false);
+ assert.deepEqual(await groundMask(items),expected);
+ console.log('PASS sub-byte paving, clipped shorelines, concave lawns, road caps and paint order')
+}
 async function test(){
+ await testRaster();
  await prepare();
  assert(!frame(0,0)&&!frame(1,2,0,0,12)&&!frame(2,2,0,0,1.65,true),'unneeded meadow allocation');
  const m=frame(0),atlas=uniforms.uMeadow.value,{clumps,axes,geo}=m;
@@ -74,6 +146,9 @@ async function test(){
     const terms=uniforms[key].value.elements;
     assert(terms.every(Number.isFinite)&&terms.slice(0,3).every(v=>v>0&&v<=1),key+' daylight');
    }
+   const fill=uniforms.uSkyFill.value.elements;
+   for(let i=0;i<3;i++)
+    assert(fill[i+3]>=2*Math.abs(fill[i+6]),'upward normal darkens in ambient light');
    assert.equal(uniforms.uMeadow.value,atlas,'new atlas on season change');
    const n=geo.instanceCount;
    assert(m.mesh.visible&&n>0&&n<=clumps.count&&n<=axes.count);
@@ -90,6 +165,19 @@ async function test(){
    assert.equal(clumps.version,upload,'stationary buffer upload')
   }
   assert(reference.get(true)[0].length<.12*reference.get(false)[0].length,'too many stems in snow')
+  // Every moving prefix must be identical to a fresh visit. Include a
+  // reversal, wrapping negative coordinates and the outer library band.
+  for(const s of [1,3])for(const [x,z] of [[0,0],[3,0],[6,3],[3,0],[-3,-3],[-63,-63],[-66,-60],
+    [-819,-450],[-822,-453],[-825,-453],[-819,-450],[0,0]]){
+   const begin=samples(),moved=frame(s,q,x,z),hot=samples()-begin;
+   const before=samples(),cold=fresh(s,q,x,z);
+   if(x===3&&z===0)assert(hot*2<samples()-before,'lost root reuse during a short step '+[q,s]);
+   assert.equal(moved.geo.instanceCount,cold.geo.instanceCount);
+   for(const key of ['clumps','axes']){
+    const n=moved.geo.instanceCount*moved[key].itemSize;
+    assert.deepEqual(moved[key].array.subarray(0,n),cold[key].array.subarray(0,n),key+' at '+[q,s,x,z]);
+   }
+  }
  }
  console.log('PASS curled litter and rank, warm seasons, sparse snow, stable roots and meadow buffers')
 }

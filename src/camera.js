@@ -44,9 +44,15 @@ const cameraUI=(()=>{
  const viewing=()=>inAlbum()?chosen:active()?mode.review:0;
  const photoBtn=(op,label,icon='',cls='',value='',disabled=false)=>btn('album-'+op,label,icon,cls,value,disabled);
  const pairStyles=style=>style==='fun'||style==='love';
- const selfStyle=()=>walker.fly?'空中取景':mode.self?'人像合影':'自由取景';
+ const selfStyle=()=>walker.fly?'空中取景':mode.self?'人像合影':scenicWalk.viewpoint()?.title||'自由取景';
  const dateCode=d=>[d.getFullYear(),d.getMonth()+1,d.getDate()].map(n=>String(n).padStart(2,'0')).join('.');
- const todayPlace=()=>indoor?interiorName():locateName(walker.x,walker.z);
+ const todayPlace=()=>indoor?interiorName():scenicWalk.viewpoint()?.title||locateName(walker.x,walker.z);
+ function fieldNote(m){
+  const spot=!inStudio()&&!m.assignment&&!m.self&&scenicWalk.viewpoint();
+  if(!spot)return '';
+  if(m.stone)return '让积雪勾出石沿，给校名两侧留一点空白。';
+  return formats[m.ratio][0]<1?spot.portraitTip:spot.tip
+ }
  const studioDistance=()=>!indoor&&!walker.fly&&dist2(walker.x,walker.z,wedding.x,wedding.z)<17*17;
  const idSort=(a,b)=>a.id<b.id?-1:a.id>b.id?1:0;
 
@@ -60,12 +66,15 @@ const cameraUI=(()=>{
    include:paired,classReady:false,part:'',seat:0,swap:false,zoom:1,ratio:suggestion(studio),customRatio:false,
    yaw:walker.yaw,pitch:walker.pitch,lift:0,pan:0,grid:false,timer:false,due:0,
    review:0,actors:[],real:[],label:'',warning:'',lastCheck:-1000};
+  // The atlas shows the couple at South Gate. Keep them in this first
+  // exposure until the photographer explicitly chooses the bare stone.
+  // Decide before startActivity builds the viewfinder, so its controls
+  // only need to be laid out once. Leave photo invitations intact.
+  s.stone=!studio&&!s.self&&studioDistance()&&scenicWalk.viewpoint()?.id!=='lianli';
+  clearWalkNotices();
   startActivity(s);
   if(studio)stage();
-  else if(studioDistance()&&!s.self){
-   s.stone=true;wedding.studio('stone');
-  }
-  drawActivity();
+  else if(s.stone)wedding.studio('stone')
  }
  function stage(){
   if(!inStudio())return;
@@ -93,7 +102,9 @@ const cameraUI=(()=>{
   if(!mode.customRatio&&mode.ratio!==suggestion(inStudio())){
    mode.ratio=suggestion(inStudio());
    const btn=dom('activity').querySelector('.lc-format');
-   if(btn)btn.innerHTML=ico('full',18)+formats[mode.ratio][1]
+   if(btn)btn.innerHTML=ico('full',18)+formats[mode.ratio][1];
+   const note=dom('lc-atlas-tip');
+   if(note)note.textContent=fieldNote(mode)
   }
   const ratio=formats[mode.ratio][0],key=[base.clientWidth,base.clientHeight,ratio,quality,renderScale,innerWidth,innerHeight].join('/');
   if(mode.layout===key&&mode.box===base&&abs(camera.aspect-ratio)<.001&&screenCanvas.width===mode.w)return;
@@ -216,6 +227,7 @@ const cameraUI=(()=>{
   }
   const turn=m.pan+(isClass?0:-.021*m.lift),d=hypot(eye[0]-look[0],eye[2]-look[2]);
   gaze(eye[0]+turn*d,eye[1]+m.lift*d,eye[2],...look,zoomed(fov));
+  if(!isClass)m.focus=portraitFocus(...look,npc?.65:.56);
   const pair=pairPoses[type]?.[i];
   m.actors=list.map((player,k)=>{
    let action=m.pose,costume='',side=k?1:-1,offset,depth,turn=0;
@@ -242,11 +254,10 @@ const cameraUI=(()=>{
   });
  }
  function freeView(m){
-  const p=walker,head=p.fly?1.663*studentDyes.height[(profile.look>>>10)&7]/165:1.66;
-  const y=p.y+head;
+  const p=walker,y=p.y+walkEyeHeight(p);
   const scenic=typeof scenicWalk!=='undefined'&&scenicWalk.active;
   const shot=scenic&&scenicWalk.framedLens(camera.aspect);
-  const lens=shot?shot.fov:scenic?fovBase:touchLens(profile.fov);
+  const lens=shot?shot.fov:scenic?fovBase:touchLens(fovBase);
   const yaw=m.yaw+(shot?shot.yaw-p.yaw:0),pitch=m.pitch+(shot?shot.pitch-p.pitch:0);
   gaze(p.x,y,p.z,p.x+sin(yaw),y+Math.tan(pitch),p.z-cos(yaw),zoomed(lens||64));
   m.actors=[];m.real=[]
@@ -280,11 +291,24 @@ const cameraUI=(()=>{
   }
   return best
  }
+ // Check the whole sight line. A step from a reading room onto its open
+ // terrace can put only one end of the arm under the ceiling.
+ function tripodCeiling(t,floorY){
+  const target=floorY+1.04,steps=Math.ceil(t.r/.25);
+  let top=Infinity;
+  for(let i=1;i<=steps;i++){
+   const f=i/steps,x=t.x-t.r*f*t.fx,z=t.z-t.r*f*t.fz;
+   const roof=indoor?rooms[indoor].ceiling?.(x,z)??floorY+2.78:outdoorCeiling(x,z);
+   if(Number.isFinite(roof))top=min(top,target+(roof-.1-target)/f)
+  }
+  return top
+ }
  function selfie(m,list){
-  const p=walker,key=[p.x,p.z,p.floor,p.bike,m.yaw,list.length].join('/');
+  const p=walker,key=[indoor,p.x,p.z,p.floor,p.bike,m.yaw,list.length].join('/');
   if(m.tripodKey!==key){
    m.tripodKey=key;m.plan=placeTripod(m,list.length);
    if(!m.plan&&list.length===2)m.plan=placeTripod(m,1);
+   if(m.plan)m.plan.top=tripodCeiling(m.plan,p.floor);
   }
   const t=m.plan;
   if(!t){m.warning='这里放不下脚架，请移到空地';freeView(m);return}
@@ -293,18 +317,20 @@ const cameraUI=(()=>{
   }
   const {x,z,fx,fz,r}=t;
   const h=1.11+r*(.106+m.lift);
-  const y=p.floor+max(.68,h),cx=x-r*fx,cz=z-r*fz;
+  const y=min(t.top,p.floor+max(.68,h)),cx=x-r*fx,cz=z-r*fz;
   const vFov=2*Math.atan(max(p.bike?1.57:1.237,(list.length===2?1.217:.816)/camera.aspect)/r)/deg;
   gaze(cx,y,cz,x,p.floor+1.04,z,zoomed(vFov));
+  m.focus=portraitFocus(x,p.floor+1.4,z,.58);
   m.actors=list.map((q,k)=>{
    const [x,y,z]=t.sites[k],yaw=atan2(cx-x,cz-z);
-   return {...q,x,y,z,yaw,action:p.bike&&list.length===1?'bike':k?'heart':m.pose}
+   return {...q,x,y,z,yaw,faceLens:true,action:p.bike&&list.length===1?'bike':k?'heart':m.pose}
   })
  }
  function view(){
   if(!active())return;
   fitFilm();
   const m=mode,list=group(m);
+  m.focus=null;
   if(inStudio())southView(m,list);
   else if(m.self)selfie(m,list);
   else freeView(m);
@@ -348,10 +374,15 @@ const cameraUI=(()=>{
  }
  const scaleLabel=m=>m.zoom.toFixed(m.assignment?2:1)+'×';
  const zoomLimit=m=>m.assignment?1.65:m.self||inStudio()?1.68:4;
+ const zoomProgress=m=>100*(round(m.zoom*100)-72)/(round(zoomLimit(m)*100)-72)+'%';
  function setZoom(value){
   if(metrics.exposing||!Number.isFinite(value))return;
   mode.zoom=clamp(value,.72,zoomLimit(mode));
-  const input=dom('lc-zoom');if(input)input.value=String(round(mode.zoom*100));
+  const input=dom('lc-zoom');
+  if(input){
+   input.value=String(round(mode.zoom*100));
+   input.style.setProperty('--progress',zoomProgress(mode))
+  }
   put('lc-scale',scaleLabel(mode))
  }
  function wheel(deltaY){
@@ -602,14 +633,21 @@ const cameraUI=(()=>{
   const w=max(1,round(h*aspect)),height=max(1,round(h));
   try{
    renderer.setDrawingBufferSize(w,height,1);setU('uLevel',height);
-   renderWalk(.016,true);
+   // A different film resolution needs a fresh reflection, but it does
+   // not change the position of a single shadow texel. Keep the same
+   // sun/terrain cache and invalidation rules as the live viewfinder.
+   mirrorTime=-100;
+   renderWalk(.016);
    const gl=renderer.getContext();
    if(gl.isContextLost()||gl.drawingBufferWidth<1||gl.drawingBufferHeight<1)throw Error('Renderer');
    return gl
   }finally{
-   // Keep the just-exposed frame visible through JPEG encoding and
-   // review. The next live view owns the return to preview resolution.
-   queueResize();if(active())mode.layout=null;
+   // A live viewfinder handles its own size in fitFilm(). Enqueuing a
+   // world redraw here would render the full exposure a second time
+   // behind an opaque print. A quick snapshot outside it still needs
+   // the normal viewport restored on the next frame.
+   if(active())mode.layout=null;
+   else queueResize();
    setU('uLevel',level);
    camera.aspect=aspect;camera.updateProjectionMatrix()
   }
@@ -665,7 +703,7 @@ const cameraUI=(()=>{
    const place=inStudio()?'南门 · 连理':mode?.assignment?.name||todayPlace();
    const item={id:++serial,place,date:dateCode(new Date()),text:defaultWords(),paper:inStudio()&&pairStyles(mode.style)?2:inStudio()&&mode.style==='grad'?3:0,
     title:mode?.assignment?'凌水寻景':inStudio()?themes[mode.style][1]:active()?selfStyle():place};
-   item.light=seasons[season]+' '+(campusWeather.timeText()||schoolLight[sunSlot]?.label||periods[period]);
+   item.light=seasons[season]+' '+campusWeather.lightText();
    if(!indoor&&season===3&&night>.98){
     const m=camera.position.clone().addScaledVector(uniforms.uSun.value,380).project(camera);
     if(m.z>0&&m.z<1&&abs(m.x)<=1&&abs(m.y)<=1)item.moon=[(m.x+1)*.5,(1-m.y)*.5]
@@ -686,7 +724,12 @@ const cameraUI=(()=>{
    if(flash&&!reduceMotion()){
     flash.classList.remove('fire');void flash.offsetWidth;flash.classList.add('fire')
    }
-   if(active()){mode.review=item.id;mode.themeSent=false;drawActivity()}
+   if(active()){
+    mode.review=item.id;mode.themeSent=false;drawActivity();
+    // Review pauses the world loop. Fade the fountain at the transition
+    // even if the screen doesn't need another render.
+    tickSounds()
+   }
    else toast('照片已放进本次相册，可在手册里题字、保存。','photo',3400)
   }catch(e){
    console.warn('Camera capture failed',e);
@@ -836,20 +879,22 @@ const cameraUI=(()=>{
   if(!active())return '';
   const m=mode,photo=selected(m.review);
   if(photo)return viewer(photo);
-  const south=inStudio(),last=roll[0],controls=m.assignment?framingUI.guide(m):south?studioButtons(m):campusButtons(m);
+  const south=inStudio(),last=roll[0],note=fieldNote(m);
+  const controls=m.assignment?framingUI.guide(m):south?studioButtons(m):campusButtons(m);
   const title=m.assignment?.name||(south?'南门 · 连理':todayPlace());
   return '<div class="lc-shell'+(south?' lc-studio':'')+(m.style==='class'?' lc-class':'')+'"><div class="lc-head">'+ico('camera',20)+'<b>凌水照相馆</b><span>'+esc(title)+'</span></div>'+
    '<div id="lc-space"></div><div id="lc-glass" class="'+(m.grid?'lc-grid':'')+'"><i></i><i></i><i></i><i></i>'+
     (m.assignment?'<div class="frame-target" aria-hidden="true"><b id="frameAim"></b></div>':'')+
     (m.due?'<b id="lc-count">3</b>':'')+'</div>'+
    '<div class="lc-deck">'+photoBtn('format',formats[m.ratio][1],'full','lc-format')+
-    '<label class="lc-scale"><input id="lc-zoom" type="range" min="72" max="'+round(zoomLimit(m)*100)+'" aria-label="变焦" value="'+round(m.zoom*100)+'"><span id="lc-scale">'+scaleLabel(m)+'</span></label>'+
+    '<label class="lc-scale"><input id="lc-zoom" type="range" min="72" max="'+round(zoomLimit(m)*100)+'" aria-label="变焦" style="--progress:'+zoomProgress(m)+'" value="'+round(m.zoom*100)+'"><span id="lc-scale">'+scaleLabel(m)+'</span></label>'+
     photoBtn('grid','网格','focus',m.grid?'lc-selected':'')+photoBtn('timer',m.timer?'3 秒':'倒计时','clock',m.timer?'lc-selected':'')+'</div>'+
    '<aside class="lc-dock"><div class="lc-picks">'+controls+
-    '<p class="lc-guide">'+(south?'调整姿势或左右拖动，换个角度。':m.assignment?'拖动取景，方向键微调。用滚轮或滑块变焦，按 P 拍摄。':'拖动取景，使用滑块或滚轮变焦。')+'</p></div>'+
+    (note?'<p class="lc-shot-note"><b>取景笔记</b><span id="lc-atlas-tip">'+esc(note)+'</span></p>':
+     '<p class="lc-guide">'+(south?'调整姿势或左右拖动，换个角度。':m.assignment?'拖动取景，方向键微调。用滚轮或滑块变焦，按 '+keyName('P')+' 拍摄。':'拖动取景，使用滑块或滚轮变焦。')+'</p>')+'</div>'+
    '<div class="lc-fire"><button data-act="album-list" aria-label="打开相册" class="lc-previous">'+
     (last?'<img src="'+last.thumb+'" alt="">':ico('photo',23))+'<span>相册</span></button>'+
-    '<button data-act="album-snap" aria-label="'+(m.due?'取消倒计时':'按下快门')+'" title="拍照 P" class="lc-shutter">'+(m.due?ico('x',27):'')+'</button>'+
+    '<button data-act="album-snap" aria-label="'+(m.due?'取消倒计时':'按下快门')+'" title="拍照 '+keyName('P')+'" class="lc-shutter">'+(m.due?ico('x',27):'')+'</button>'+
     (m.assignment?'<button data-act="framing-book">'+ico('viewpoint',23)+'<span>换景</span></button>':
      '<button data-act="album-invite" aria-label="去联机页邀请同学合影">'+ico('people',23)+'<span>邀同学</span></button>')+'</div></aside></div>'
  }
@@ -861,7 +906,7 @@ const cameraUI=(()=>{
     photoBtn('south','去南门合影','arrow','gilded small')+'</div>'+
    framingUI.link()+'<div class="lc-meta"><strong>本次拍摄　'+roll.length+' / '+capacity+'</strong><span>仅保留最近九张。刷新或离开游戏前，请保存喜欢的照片。</span></div>'+
    (roll.length?'<div class="lc-tiles">'+roll.map(p=>'<button data-act="album-open" data-val="'+p.id+'"><img src="'+p.thumb+'" alt="'+esc(p.title)+'"><span><b>'+esc(p.place)+'</b><small>'+p.date+'</small></span></button>').join('')+'</div>':
-    '<div class="lc-blank">'+ico('photo',44)+'<h3>第一张，留给哪里？</h3><p>按 P 取景。猫猫特写和长椅上的风景，也可以随手拍。</p></div>')+'</section>'
+    '<div class="lc-blank">'+ico('photo',44)+'<h3>第一张，留给哪里？</h3><p>'+(touched?'点「打开相机」':'按 '+keyName('P'))+' 取景。猫猫特写和长椅上的风景，也可以随手拍。</p></div>')+'</section>'
  }
  function initialize(){
   if(initialized)return;initialized=true;
@@ -976,7 +1021,7 @@ const cameraUI=(()=>{
     m.self=val!=='view'&&!walker.fly;
     m.include=m.self&&val==='pair';
     if(!inStudio()&&studioDistance()){
-     m.stone=!m.self;wedding.studio(m.stone?'stone':'')
+     m.stone=!m.self&&scenicWalk.viewpoint()?.id!=='lianli';wedding.studio(m.stone?'stone':'')
     }
    }
    if(!m.include)m.partner='';
@@ -989,7 +1034,7 @@ const cameraUI=(()=>{
   if(op==='gesture'&&actions.some(a=>a[0]===val))m.pose=val;
   drawActivity()
  }
- function keydown(e){
+ function keydown(e,key=e.code){
   if(!e.isComposing&&mode?.assignment&&!mode.review&&!mode.due&&!panelKey&&e.code.startsWith('Arrow')){
    const step=(e.shiftKey ? .25 : 1)*deg;
    if(e.code==='ArrowLeft')mode.yaw-=step;
@@ -1000,6 +1045,7 @@ const cameraUI=(()=>{
   }
   if(e.repeat||e.isComposing)return false;
   if(inAlbum()){
+   if(!chosen&&key==='KeyP'){action('album-begin');return true}
    if(e.code==='Escape'&&chosen){action('album-back');return true}
    if(chosen&&['ArrowLeft','ArrowRight'].includes(e.code)){
     action('album-turn',e.code==='ArrowRight'?'1':'-1');return true
@@ -1011,9 +1057,9 @@ const cameraUI=(()=>{
   if(e.code==='Escape'&&mode.review){action('album-back');return true}
   if(e.code==='Escape'&&mode.due){mode.due=0;drawActivity();return true}
   if(mode.review)return false;
-  if(['KeyP','Enter','Space'].includes(e.code)){snap();return true}
-  if(e.code==='KeyE'&&inStudio()){action('album-pose');return true}
-  if(e.code==='KeyG'){action('album-grid');return true}
+  if(['KeyP','Enter','Space'].includes(key)){snap();return true}
+  if(key==='KeyE'&&inStudio()){action('album-pose');return true}
+  if(key==='KeyG'){action('album-grid');return true}
   if(e.code==='Minus'||e.code==='Equal'){wheel(e.code==='Minus'?96:-96);return true}
   return false
  }

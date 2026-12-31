@@ -35,7 +35,7 @@ window.sampleLighting=()=>{
   cam.lookAt(-330+20*sun.x,-1.6,-360+20*sun.z+offset);
   cam.updateMatrixWorld()
  }
- look(0);aimMirror(cam,0);
+ look(0);aimMirror(cam,0,false,110);
  uniforms.uMirrorMatrix.value.multiplyMatrices(mirrorCam.projectionMatrix,mirrorCam.matrixWorldInverse);
  renderer.setRenderTarget(target);
  function render(map,ice=black,time=3,fine=1){
@@ -58,9 +58,9 @@ window.sampleLighting=()=>{
   }
   return {count,peak,sum,centre}
  }
- const dusk=render(sky),beam=uniforms.uDirect.value,colour=beam.clone();
+ const dusk=render(sky),plain=render(sky,black,3,0),beam=uniforms.uDirect.value,colour=beam.clone();
  beam.set(0,0,0);
- const glints=change(dusk,render(sky));
+ const glints=change(dusk,render(sky)),path=change(plain,render(sky,black,3,0));
  beam.copy(colour);uniforms.uWeather.value.y=1;
  const clouds=render(sky),basic=render(sky,black,3,0);
  beam.set(0,0,0);
@@ -68,6 +68,8 @@ window.sampleLighting=()=>{
  beam.copy(colour);uniforms.uWeather.value.y=0;
  if(glints.count<20||glints.centre<glints.sum*.66||glints.peak<32||covered.peak>1||basicCovered.peak>1)
   throw Error('Sun glints '+JSON.stringify({glints,covered,basicCovered}));
+ if(path.peak<24||path.centre<path.sum*.68)
+  throw Error('Sun path left the reflected sun on the default preset '+JSON.stringify(path));
  // Hold the same wave slopes and sun direction while enabling the extra taps.
  setLighting(3);
  setU('uNight',0);
@@ -88,11 +90,68 @@ window.sampleLighting=()=>{
  look(0);
  if(change(lit,render(lamp)).peak>1)throw Error('Lamp moved after a turn');
  season=3;setLighting(2);
+ // Move sideways between two captures. The old texture shows a distant
+ // row of lamps. Its apparent motion should be substantially smaller than
+ // if the same lamps were painted on the surface of a nearby pool.
+ function slide(range){
+  look(0);aimMirror(cam,0,false,range);
+  const original=render(lamp);
+  cam.translateX(.12);cam.updateMatrixWorld();
+  const diff=change(original,render(lamp));
+  look(0);
+  return diff
+ }
+ const poolSlide=slide(0),held=slide(110);
+ if(poolSlide.sum<1200||held.sum>poolSlide.sum*.4)
+  throw Error('Reflection slid with the water '+JSON.stringify({held,poolSlide}));
+ // Exchange the phase of a row of one-texel lights, keeping the camera,
+ // exposure and waves identical. Compare against an unfiltered small pool.
+ const rows=[0,1].map(k=>patch(256,160,(x,y)=>
+  y>=56&&y<72&&(x+k)%2===0?[245,212,174,255]:nightSky));
+ function shimmer(range){
+  aimMirror(cam,0,false,range);
+  return change(render(rows[0]),render(rows[1])).sum
+ }
+ const raw=shimmer(0),filtered=shimmer(110);
+ if(raw<10000||filtered>raw*.6)
+  throw Error('Unstable one-texel lights '+JSON.stringify({raw,filtered}));
+ rows.forEach(t=>t.dispose());
+ // A fixed row of bright windows during a vertical hop. Update the map
+ // at each pose and keep time fixed so we measure the wave sampling,
+ // independent of frame pacing, horizontal turns or moving actors.
+ const windows=patch(384,216,(x,y)=>(x%23<9 && y%17<9)?[250,222,177,255]:nightSky);
+ function hop(range){
+  let last,variation=0,peak=0;
+  for(let i=0;i<=24;i++){
+   const t=i/30;
+   look(0);cam.position.y+=Math.max(0,4.15*t-5.225*t*t);
+   cam.updateMatrixWorld();aimMirror(cam,0,false,range);
+   uniforms.uMirrorMatrix.value.multiplyMatrices(mirrorCam.projectionMatrix,mirrorCam.matrixWorldInverse);
+   const pixels=render(windows);
+   if(last){
+    const step=change(last,pixels);
+    variation+=step.sum;peak=Math.max(peak,step.sum);
+   }
+   last=pixels;
+  }
+  return {variation,peak}
+ }
+ const smallPool=hop(0),lake=hop(110);
+ if(!lake.variation||lake.variation>smallPool.variation*.6||lake.peak>smallPool.peak*.7)
+  throw Error('Vertical reflection shimmer '+JSON.stringify({smallPool,lake}));
+ windows.dispose();
  const sheet=render(sky,white),channel=render(sky);
  const freeze=change(sheet,channel),motion=change(channel,render(sky,black,6));
  const drift=change(sheet,render(sky,white,6));
  if(freeze.count<500||motion.count<50||drift.peak>1)
   throw Error('Ice and channel motion '+JSON.stringify({freeze,motion,drift}));
+ // The exact same shader must leave a recirculating pool free of ice.
+ const pump=streams.children[0].geometry.getAttribute('circulating');
+ pump.array.fill(1);pump.needsUpdate=true;
+ const court=render(sky,white);
+ if(change(court,channel).peak>1||change(court,render(sky,white,6)).count<50)
+  throw Error('Recirculating pool froze in winter');
+ pump.array.fill(0);pump.needsUpdate=true;
  setU('uMirrorOn',0);setU('uLow',1);
  if(change(render(sky,black,3,0),render(dark,black,3,0)).peak)throw Error('Disabled mirror sampled');
  // With a moving low-detail observer the same map contains both the
@@ -113,9 +172,67 @@ window.sampleLighting=()=>{
  const mid=render(split,black,3,0),span=change(start,end);
  if(span.peak<10||change(start,mid).sum<span.sum*.2||change(end,mid).sum<span.sum*.2)
   throw Error('Missing shoreline interpolation '+JSON.stringify(span));
+ // In automatic fallback only the measured profiles remain. Present two
+ // opposite stale textures and make sure neither bleeds into the lake.
+ cam.position.set(-447,1.8,-388);
+ cam.lookAt(-455,-3,-418);cam.updateMatrixWorld();
+ season=3;setLighting(2);
+ bank.set(-1e4,0,0);
+ const empty=render(black,black,3,0);
+ bank.set(0,0,2);
+ const bridge=render(black,black,3,0);
+ uniforms.uPavilionRoof.value.set(-444,4.2,-410,3.81);
+ const both=render(black,black,3,0);
+ const arch=change(empty,bridge),eaves=change(bridge,both);
+ if(arch.count<40||eaves.count<40||change(both,render(white,black,3,0)).peak)
+  throw Error('Missing or stale low-cost landmarks '+JSON.stringify({arch,eaves}));
+ pump.array.fill(1);pump.needsUpdate=true;
+ if(change(empty,render(white,black,3,0)).peak)throw Error('Landmarks reflected in an unrelated pool');
+ pump.array.fill(0);pump.needsUpdate=true;
+ bank.set(-1e4,0,0);look(0);
+ // Look down through open water with the same dark reflection and no
+ // specular light. The only differences should come from the water tint.
+ cam.lookAt(-330,0,-361);cam.updateMatrixWorld();aimMirror(cam,0);
+ uniforms.uMirrorMatrix.value.multiplyMatrices(mirrorCam.projectionMatrix,mirrorCam.matrixWorldInverse);
+ setU('uMirrorOn',1);setU('uLow',0);
+ function poolTone(s,period,cover=0){
+  season=s;setLighting(period);beam.set(0,0,0);uniforms.uWeather.value.y=cover;
+  const p=render(dark,black,3,0),sum=[0,0,0];
+  for(let y=52;y<84;y++)for(let x=80;x<144;x++)
+   for(let c=0;c<3;c++)sum[c]+=p[4*(w*y+x)+c];
+  return sum.map(channel=>round(channel/2048))
+ }
+ const spring=poolTone(0,0),summer=poolTone(1,0),autumn=poolTone(2,0),warm=poolTone(1,1),grey=poolTone(1,1,1);
+ if(autumn[0]-spring[0]<4||spring[2]-autumn[2]<4||warm[0]-summer[0]<12||warm[0]-grey[0]<8)
+  throw Error('Lost seasonal or low sun tint '+JSON.stringify({spring,summer,autumn,warm,grey}));
+ // Amber sun on the ripples must not turn the whole body of water brown.
+ // Check the diffuse colour separately from the reflected light above.
+ if(warm[2]<summer[2]-5||warm[2]-warm[0]<26)
+  throw Error('Lost cool colour below the reflected sky '+JSON.stringify({summer,warm}));
  if(renderer.getContext().getError())throw Error('Water WebGL error');
  renderer.setRenderTarget(null);target.dispose();
- return {glints,covered,basicCovered,streak,direct,sunset,nudge,pan,freeze,motion,drift,span}
+ // A long diagonal river. Every eye position is inside its bounding box,
+ // but only part of it lies within the mirror's 165 m range.
+ ponds.length=0;
+ B.water([[-210,-210],[210,210],[203,217],[-217,-203]],0);
+ B.water([[60,-90],[90,-90],[90,-60],[60,-60]],0);
+ buildWater();quality=1;cam.far=600;cam.updateProjectionMatrix();
+ const near=ponds.pop();
+ function strength(d){
+  const x=d*Math.SQRT1_2;
+  cam.position.set(x,2,-x);cam.lookAt(0,0,0);cam.updateMatrixWorld();
+  return mirrorTarget(cam)?.strength||0
+ }
+ for(const d of [12,138,145,152,159,165,211]){
+  const got=strength(d),expected=smooth((165-d)/26.4);
+  if(Math.abs(got-expected)>1e-6)throw Error('Unexpected river reach '+[d,got,expected])
+ }
+ ponds.push(near);
+ if(strength(155)!==1)throw Error('Distant branch dimmed the near water');
+ ponds.reverse();
+ if(strength(155)!==1)throw Error('Reflection depends on shoreline order');
+ return {glints,path,covered,basicCovered,streak,direct,sunset,nudge,pan,held,poolSlide,raw,filtered,freeze,motion,drift,span,
+  smallPool,lake,spring,summer,autumn,warm,grey,arch,eaves}
 };
 """
 

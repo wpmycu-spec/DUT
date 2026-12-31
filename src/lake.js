@@ -29,7 +29,10 @@ function gradeRainbowApproaches(){
       for(let offset=0;offset<9;offset++){
         const i=Math.round((edge-x0)/step)+offset*d;
         const t=(x0+i*step-edge)*d,id=i+j*nx;
-        const bank=smooth((t-2.02)/4.414)*smooth((30-t)/14);
+        // Stop the west path short of the basketball courts above the bank.
+        const x=x0+i*step;
+        const courts=smooth((-x-508)/8)*smooth((z+644)/12)*smooth((-536-z)/12);
+        const bank=smooth((t-2.02)/4.414)*smooth((30-t)/14)*(1-courts);
         const h=548+6.4*smooth((t-8)/6);
         heights[id]=Math.round(mix(heights[id],h,weight*bank));
       }
@@ -157,6 +160,19 @@ function lakeSnow(B){
         dot(leaf(0,.006),0xb48852);dot(leaf(.53,-.011),0xe5bf88);
         dot(leaf(.53,.011),0xe5bf88);dot(leaf(1,0),0xc49859);
         connect(g,start,start+2,2,1);g.idx.push(start+2,start+3,start+4);
+        // A line of rime rests on the upper bend. Keep both the tip and
+        // the warm underside clear, including in the nearest foreground.
+        if((k+2*j)%4===0){
+          const frost=(t,w,lift)=>{
+            const p=leaf(.53,w),edge=leaf(t<0?0:1,0),r=Math.abs(t);
+            return put(g,f,mix(p[0],edge[0],r),mix(p[1],edge[1],r)+lift,
+              mix(p[2],edge[2],r),w?crust:high,MM.flat);
+          };
+          const e=frost(-.36,0,.002);
+          frost(0,-.011,.002);frost(0,0,.014);frost(0,.011,.002);
+          frost(.41,0,.002);
+          g.idx.push(e,e+1,e+2,e,e+2,e+3,e+1,e+4,e+2,e+2,e+4,e+3)
+        }
       }
       const [X,Y,Z]=stem(1,0),lean=.117+.164*r(),rise=.265+.176*r(),wind=.04+.103*r();
       const tip=(t,w,b)=>[X+lean*(.52*t+.57*t*t)+w*cos(b),
@@ -1588,14 +1604,18 @@ function* assembleLake(B) {
         // The arch is a painted box with a recessed red wash, not a
         // single emissive solid. The upper face catches the first snow.
         for(const s of sides) {
-          const band=(a,b,color,m='lit')=>{
-            const p=t=>railPoint(t,a,s),q=t=>railPoint(t,b,s);
+          const band=(a,b,color,m='lit',near=1,far=1)=>{
+            const p=t=>railPoint(t,a,s*near),q=t=>railPoint(t,b,s*far);
             f.face([p(i),p(i+1),q(i+1),q(i)],color,m);
           };
           band(ribHalfDepth,.61,'#9e242e','metal');
-          band(.61,.434,'#de3a38');
-          band(.434,-.256,vermilion);
-          band(-.256,-.475,'#a11c2b');
+          // Fold the return into a 46 mm recess. The two steel slopes
+          // pick up opposite sides of the sky. Only the centre wash and
+          // the tubes below stay bright when the sun passes the bridge.
+          const webFace=.928;
+          band(.61,.434,'#de3a38','metal',1,webFace);
+          band(.434,-.256,vermilion,'lit',webFace,webFace);
+          band(-.256,-.475,'#a11c2b','metal',webFace,1);
           // Rolled flange and recessed light channel on the two box ribs.
           // The return at each edge follows the same tangent as the arch.
           const lip=(q,k,t)=>railPoint(t,q,s*k);
@@ -1610,8 +1630,11 @@ function* assembleLake(B) {
           band(-.603,-.654,'#f56442');
           band(-.654,-ribHalfDepth,'#97212c','metal');
           if(i>0&&i%4===0){
-            const p=(q,t)=>railPoint(t,q,s*1.008);
-            f.face([p(.61,i-.018),p(.61,i+.018),p(-.47,i+.018),p(-.47,i-.018)],'#972628','lit');
+            // Carry each joint over the returns, just proud of the paint.
+            for(const [a,b,u,v] of [[.61,.434,1,webFace],[.434,-.256,webFace,webFace],[-.256,-.475,webFace,1]]){
+              const p=t=>railPoint(i+t,a,s*(u+.008)),q=t=>railPoint(i+t,b,s*(v+.008));
+              f.face([p(-.018),p(.018),q(.018),q(-.018)],'#972628','lit');
+            }
           }
           f.face([railPoint(i,ribHalfDepth*s,1),railPoint(i+1,ribHalfDepth*s,1),
                   railPoint(i+1,ribHalfDepth*s,-1),railPoint(i,ribHalfDepth*s,-1)],s>0?top:web,s>0?'metal':'lit');
@@ -1816,14 +1839,26 @@ function* assembleLake(B) {
     const right=corner(cap,crown),left=corner(cap,crown,-1),tip=[0,top,0];
     const beam=(a,b,w,h,c)=>g.beam(a,b,w,h,c,'metal');
     const sheet=(a,b,c,color)=>g.face([a,b,c],color,'metal');
+    // The shallow folds die away towards the apex, leaving the hips
+    // and the existing flashing flush. Broad panels keep their sheen
+    // at low sun without a fine, flickering pattern across the lake.
+    const roof=(a,b,c,color)=>{
+      let start=a;
+      for(let k=1;k<=8;k++){
+        const end=along(a,b,k/8);
+        if(k%2)end[1]+=.012;
+        sheet(start,end,c,color);
+        start=end;
+      }
+    };
     // Leave the edges and the two rims at the same visibility distance
     // as the infill, so the silhouette also holds up across the lake.
     g.continuous(()=>{
-      sheet(heel,toe,ridge,pale);
+      roof(heel,toe,ridge,pale);
       sheet(toe,high,ridge,'#8c9da5');
       sheet(low,heel,ridge,'#8c9da5');
       sheet(high,low,ridge,blue);
-      sheet(left,right,tip,'#b4c0c2');
+      roof(left,right,tip,'#b4c0c2');
       beam(heel,toe,.142,.186,ink);
       beam(toe,high,.085,.11,blue);
       beam(heel,ridge,.093,.09,blue);
@@ -3736,17 +3771,17 @@ function* assembleLake(B) {
     };
     const sprig=(x,z,h,type,stakes=false)=>{
       if(!clearTree(x,z))return;
-      B.tree(x,z,h,type);
+      B.tree(x,z,h,type,stakes?'staked':undefined);
       if(!stakes)return;
       // Blue wrapping and three pale timber stakes on young cherries.
       const g=B.frame(x,z,.785+sin(z*1.735),B.g(x,z));
-      g.cyl(0,.57,0,.136,.152,1.127,'#254954',8,'lawn');
+      const radius=fitTreeGuard(g,h);
       for(let j=0;j<3;j++){
         const v=g.frame(0,0,j*TAU/3);
-        v.rod([.943,v.g(.943,0),0],[.126,1.37,0],.027,'#bea677',7,'wood');
+        v.rod([.943,v.g(.943,0),0],[radius,1.314,0],.027,'#bea677',7,'wood');
+        v.box(radius*1.088+.009,1.296,0,.047,.069,.086,'#926731',0,'metal');
         v.rod([.943,v.g(.943,0),0],[.873,.137,0],.035,'#97724e',7,'wood');
       }
-      g.cyl(0,1.293,0,.198,.183,.092,'#c9a344',8,'flat');
     };
     // Mixed low planting on both bridge landings. In particular the dark
     // foliage seen through the rose fence belongs behind the canes. Keep
@@ -4090,37 +4125,75 @@ function* assembleLake(B) {
       if(d===1)f.face([[x,grade(-8.48),-8.48],[-x,grade(-8.48),-8.48],
               [-x,3.63,-9.38],[x,3.63,-9.38]],'#789245','lawn');
     }
-    // Matched outlines keep the counter of the D open. Smooth clipped
-    // shoulders use the two seeded samples of each old tuft. Nothing
-    // downstream, including the waterfowl, changes its random sequence.
+    // Sample both outlines at equal stations. Roll the sheared shoulder
+    // into a slightly uneven crown and continue the lighting around bends.
+    // The counter of the D and the gap between the two arms of the U stay open.
     function privet(outer,inner,closed=false){
-      const point=([x,z],y)=>[x,grade(z)+y,z];
-      const inset=(p,q,r=.063)=>[mix(p[0],q[0],r),mix(p[1],q[1],r)];
-      const outline=(p,q,u,v)=>{
-        const n=Math.ceil(distance(p,q)/.44);
-        const row=(t,h)=>{
-          const a=inset(p,q,t),b=inset(u,v,t);
-          return [point(a,-.044),point(a,h-.104),point(b,.733)];
-        };
-        let a=row(0,.72);
-        for(let j=1;j<=n;j++){
-          const h=.688+rnd()*.061,b=row(j/n,j===n?.72:h);
-          const c=choose(['#486127','#405b24','#475e26','#425c22']);
-          f.face([a[0],b[0],b[1],a[1]],'#293f20','lawn');
-          f.face([a[1],b[1],b[2],a[2]],c,'lawn');
-          a=b;
+      const count=outer.length,rows=[];
+      const between=(a,b,t)=>[mix(a[0],b[0],t),mix(a[1],b[1],t)];
+      const point=([x,z],h)=>V3(...f.wp([x,grade(z)+h,z]));
+      // Keep the original two samples per 44 cm on each side, including
+      // the end faces. The next beds and the waterfowl share this stream.
+      const shoots=(a,b)=>Array.from({length:Math.ceil(distance(a,b)/.44)},()=>[rnd(),rnd()]);
+      const roundAt=(i,j)=>min(.32,.48/max(distance(outer[i],outer[j]),distance(inner[i],inner[j])));
+      function row(a,b,left,right){
+        const section=[];
+        for(const [p,q,[height,growth]] of [[a,b,left],[b,a,right]]){
+          const h=.736+.045*height,bulge=.021*(growth-.5);
+          const pull=1/distance(p,q);
+          const cross=(dx,y)=>point(between(p,q,dx*pull),y);
+          const edge=[cross(.043,-.07),cross(bulge,.35),cross(.024+bulge,h-.154),
+            cross(.089+bulge,h-.046),cross(.192,h)];
+          if(p===a)section.push(...edge);
+          else section.push(point(between(a,b,.5),h+.015),...edge.reverse());
         }
-      };
-      const count=outer.length;
-      for(let i=0;i<(closed?count:count-1);i++) {
-        const [a,b,c,d]=[outer[i],outer[(i+1)%count],inner[(i+1)%count],inner[i]];
-        const u=inset(a,d),v=inset(b,c),w=inset(c,b),t=inset(d,a);
-        f.face([u,v,w,t].map(p=>point(p,.733)),'#4a6128','lawn');
-        outline(a,b,u,v);outline(d,c,t,w);
+        rows.push(section)
       }
-      if(!closed)for(const i of [0,count-1]){
-        const a=outer[i],b=inner[i];
-        outline(a,b,inset(a,b),inset(b,a));
+      for(let i=0;i<(closed?count:count-1);i++){
+        const j=(i+1)%count,k=(i+count-1)%count;
+        const left=shoots(outer[i],outer[j]),right=shoots(inner[i],inner[j]);
+        const n=max(left.length,right.length),ahead=roundAt(i,j);
+        const sample=(line,t)=>between(line[i],line[j],t);
+        if(i||closed){
+          // Three points through a quadratic corner instead of a mitre.
+          const back=roundAt(i,k);
+          const bend=(line,t)=>{
+            const a=between(line[i],line[k],back),b=sample(line,ahead);
+            return between(between(a,line[i],t),between(line[i],b,t),t)
+          };
+          for(const t of [0,.5,1])row(bend(outer,t),bend(inner,t),left[0],right[0]);
+        }else row(outer[i],inner[i],left[0],right[0]);
+        for(let m=1;m<n;m++){
+          const t=m/n;
+          if(((i||closed)&&t<ahead+.032)||((j<count-1||closed)&&1-t<ahead+.032))continue;
+          row(sample(outer,t),sample(inner,t),left[floor(t*left.length)],right[floor(t*right.length)])
+        }
+        if(!closed&&j===count-1)row(outer[j],inner[j],left.at(-1),right.at(-1));
+      }
+      const total=rows.length,last=rows[0].length-1;
+      const normals=rows.map((section,i)=>{
+        const prev=rows[i?i-1:closed?total-1:0],next=rows[i<total-1?i+1:closed?0:i];
+        return section.map((p,j)=>V3().subVectors(next[j],prev[j])
+          .cross(V3().subVectors(section[min(last,j+1)],section[max(0,j-1)])).normalize())
+      });
+      const shades=['#354924','#40572a','#4b642d','#526c31','#536d30'];
+      for(let i=0;i<(closed?total:total-1);i++){
+        const j=(i+1)%total;
+        for(let k=0;k<last;k++){
+          const corners=[[i,k],[j,k],[j,k+1],[i,k+1]];
+          polygonFace(corners.map(([a,b])=>rows[a][b].toArray()),shades[min(k,last-1-k)],'leaf',
+            null,corners.map(([a,b])=>normals[a][b]))
+        }
+      }
+      if(!closed)for(const [index,i] of [[0,0],[total-1,count-1]]){
+        const section=rows[index],cap=shoots(outer[i],inner[i]);
+        for(let k=0;k<last/2;k++){
+          const vertices=[section[k],section[last-k],section[last-k-1]];
+          if(k+1!==last-k-1)vertices.push(section[k+1]);
+          if(!i)vertices.reverse();
+          const [hue]=cap[floor(k*2*cap.length/last)];
+          polygonFace(vertices.map(p=>p.toArray()),shades[hue>.6?max(0,k-1):k],'leaf')
+        }
       }
     }
     privet([[-14.9,-7.92],[-9.24,-7.92],[-7.58,-7.62],[-6.57,-6.43],[-6.51,-2.29],
@@ -4233,11 +4306,11 @@ function* assembleLake(B) {
           }
         } else {
           const bed=k===1?t+.57:z,r=k===1?.254:.621;
-          f.box(x,y+.094,bed,5.12,.174,r*1.9,'#516638',0,'leaf');
+          f.leafBed(x,y+.094,bed,5.12,.174,r*1.9,'#516638');
           for(let n=0;n<13;n++){
             const t=n*1.85+k+2*d;
-            f.oval(x+(n-6)*.387,y+.165,bed+.062*sin(t),.404,.143+.086*rnd(),r+.056*cos(t),
-              n%3?'#61793e':'#6c8046','leaf',8);
+            f.hedgeCrown(x+(n-6)*.387,y+.165,bed+.062*sin(t),.404,.143+.086*rnd(),r+.056*cos(t),
+              n%3?'#61793e':'#6c8046');
           }
         }
       }
@@ -4439,6 +4512,63 @@ function* assembleLake(B) {
     }
   }
 
+  // Two little pads at the left of the east-bank view. Use the existing
+  // split meshes, so only summer adds the blooms to the waterline.
+  lily(plane.frame(-337.38,-313.8,.9),.125,.348,.303,'#6a934c',true);
+  lily(plane.frame(-337.85,-313.46,2.1),.113,.216,.205,'#82a452',false);
+
+  // The cherry on the east shore drops petals in spring. In autumn the
+  // same eddy gathers fan-shaped ginkgo leaves. Keep the middle clear for
+  // the bridge and pavilion. Both seasons share a small static buffer and
+  // a single transform, so current never needs a per-leaf CPU update.
+  function eastBankDrift(){
+    const sheet=new CampusFaces(0),sample=randomSeed(4316);
+    const rafts=[[-337.6,-314.86,1.62,.66],[-335.31,-317.9,.95,1.33],
+      [-339.86,-313.08,2.2,.69],[-336.25,-320.38,.94,1.52]];
+    function raft(autumn){
+      const tints=autumn?['#eba139','#eec54c','#f9d960','#ca752c']:['#fff1eb','#ffcacc','#efacb8','#ffe4d5'];
+      const n=autumn?34:80,start=sheet.indexCount;
+      let reduced;
+      for(let i=0;i<n;i++){
+        if(i===n/2)reduced=sheet.indexCount-start;
+        const [x,z,w,d]=rafts[i%rafts.length],u=sample()-.5;
+        const leaf=B.frame(x+u*w,z+d*(.28*sin(u*5.2)+sample()-.5),sample()*TAU,waterY+.006+.003*sample());
+        const tint=tints[floor(sample()*tints.length)],size=.75+.55*sample();
+        const face=(points,ink)=>leaf.face(points,ink,'flat',sheet);
+        const p=(x,y,z)=>[size*x,size*y,size*z];
+        if(autumn){
+          const fan=[p(-.04,.005,.018),p(-.035,.012,.036),p(-.018,.013,.048),p(-.006,.008,.047),
+            p(0,.006,.037),p(.007,.005,.05),p(.026,.008,.047),p(.039,.013,.036),p(.045,.01,.017)];
+          const root=p(0,0,-.01);
+          for(let k=0;k<8;k++)face([root,fan[k],fan[k+1]],k%4===0?'#f4c955':tint);
+          face([p(-.002,0,-.006),p(.002,0,-.006),p(-.008,.004,-.049)],'#915329');
+        }else{
+          // Curl two soft shoulders up around the narrow notch.
+          for(const s of sides){
+            const a=p(0,0,-.018),b=p(.012*s,.005,.001),tip=p(.006*s,.01,.018);
+            face([a,b,tip],tint);
+            face([a,tip,p(0,.006,.013)],s<0?tint:'#ffe4d9');
+          }
+        }
+      }
+      return {start,reduced,full:sheet.indexCount-start}
+    }
+    const petals=raft(false),leaves=raft(true);
+    const geo=sheet.geometry(),mesh=new T.Mesh(geo,solidMat);
+    mesh.name='凌水湖 · 东岸落花与银杏';mesh.visible=false;B.add(mesh);
+    B.tick((t,dt,ctx)=>{
+      const spring=ctx.season===0;
+      mesh.visible=!ctx.indoor&&(spring||ctx.season===2)&&
+        dist2(ctx.x,ctx.z,-337,-316)+((ctx.h??waterY)-waterY)**2<26**2;
+      if(!mesh.visible)return;
+      const {start,reduced,full}=spring?petals:leaves;
+      geo.setDrawRange(start,quality===0||visualOptions.conserve?reduced:full);
+      if(typeof reduceMotion==='function'&&reduceMotion())t=0;
+      mesh.position.set(.139*sin(.34*t)+.046*sin(.71*t),.002*sin(1.64*t),.207*sin(.21*t));
+    });
+  }
+  if(typeof solidMat!=='undefined')eastBankDrift();
+
 
   // Waterfowl with shared coloured geometry and one instanced draw per plumage.
   // Their tracks avoid the gazebo, landing, lily beds and dry banks.
@@ -4454,7 +4584,11 @@ function* assembleLake(B) {
     // the north side of the pavilion. Arc length offsets keep chicks in tow.
     function swimPath(points){
       const c=new THREE.CatmullRomCurve3(points.map(([x,z])=>new THREE.Vector3(x,0,z)),true);
-      return {curve:c,length:c.getLength()};
+      const length=c.getLength(),bounds=new THREE.Sphere().setFromPoints(c.getSpacedPoints(48));
+      // Enclose the full route, a whole gap between samples, the birds
+      // and their wakes. A sphere centred on water includes the mirror.
+      bounds.center.y=waterY;bounds.radius+=4+length/48;
+      return {curve:c,length,bounds};
     }
     const south=swimPath([[-333.66,-238.43],[-338.54,-238.83],[-345.39,-243.68],
       [-353.18,-252.27],[-355.65,-257.93],[-346.27,-259.83],[-337.33,-256.51],
@@ -4477,6 +4611,7 @@ function* assembleLake(B) {
       ellipses:flocks.filter(f=>f.variant<2).map(({x,z,rx,rz})=>({x,z,rx,rz}))};
     let adultShape;
     for(const group of flocks) {
+      group.bounds=group.channel?.bounds||new THREE.Sphere(V3(group.x,waterY,group.z),max(group.rx,group.rz)+4);
       const palette=forms[group.variant];
       const positions=[],normals=[],colors=[],indices=[];
       function part(x,y,z,rx,ry,rz,color,detail=10,angle=0) {
@@ -4719,16 +4854,16 @@ function* assembleLake(B) {
       B.add(mesh);
     }
     if(typeof firstFrame!=='undefined')firstFrame.anticipate?.(flocks[0].mesh);
-    // A translucent crest with both edges fading into the water. The
-    // first rows trail the birds. Only active feeding ripples use the tail
-    // of the same geometry, so they never require a second draw.
+    // Both edges fade into the water. Pack feeding rings backwards and
+    // trails forwards from a common seam. Visible routes then share one
+    // contiguous upload and draw without rewriting the index buffer.
     const strips=flocks.reduce((n,g)=>n+g.birds.length,0)*2,wakeSegments=14;
     const count=flocks.filter(g=>g.variant===3).length*2,segments=32;
-    const rows=strips*(wakeSegments+1),total=rows+count*(segments+1);
+    const seam=count*(segments+1),total=seam+strips*(wakeSegments+1);
     const triangles=[],ink=new Uint8Array(total*12),wakeVertices=new Float32Array(total*9);
     for(let i=0;i<strips+count;i++){
-      const moving=i<strips,n=moving?wakeSegments:segments;
-      const offset=moving?i*(n+1):rows+(i-strips)*(n+1);
+      const moving=i>=count,n=moving?wakeSegments:segments;
+      const offset=moving?seam+(i-count)*(n+1):i*(n+1);
       for(let j=0;j<=n;j++){
         const a=(offset+j)*3,t=j/n;
         const opacity=moving?Math.min(1,t*14)*(1-t)*(1-.26*cos(18*t)):1;
@@ -4766,7 +4901,7 @@ function* assembleLake(B) {
         origin=group['origin'+ring]={x:tip.x,z:tip.z};
       }
       origin.phase=phase;
-      let k=(rows+slot*(segments+1))*3;
+      let k=(count-1-slot)*(segments+1)*3;
       const width=.024*(1-phase)*group.feeding;
       for(const [x,z] of circle)for(let edge=-1;edge<=1;edge++){
         const s=r+edge*width;
@@ -4774,17 +4909,41 @@ function* assembleLake(B) {
       }
     }
     const pathPoint=new THREE.Vector3(),pathTangent=new THREE.Vector3();
+    const view=new THREE.Frustum(),projection=new THREE.Matrix4();
+    function activeRoutes(ctx){
+      if(ctx.indoor||abs(ctx.x+364)>=175||abs(ctx.z+344)>=182)return 0;
+      const eye=ctx.camera;
+      // A shifted photographic lens or a different reflection plane can
+      // see beyond the ordinary frustum. Keep all routes in these cases.
+      if(!eye?.isPerspectiveCamera||eye.projectionMatrix.elements[8]||
+         abs((ctx.mirrorWater?.y??waterY)-waterY)>.5)return (1<<flocks.length)-1;
+      view.setFromProjectionMatrix(projection.multiplyMatrices(eye.projectionMatrix,eye.matrixWorldInverse));
+      let mask=0;
+      for(let i=0;i<flocks.length;i++)if(view.intersectsSphere(flocks[i].bounds))mask|=1<<i;
+      return mask
+    }
+    let previousTime=-1,previousRoutes=0;
     B.tick((elapsed,dt,ctx)=>{
-      const nearby=!ctx.indoor&&Math.abs(ctx.x+364)<175&&Math.abs(ctx.z+344)<182;
-      wakes.visible=nearby;
+      const routes=activeRoutes(ctx);
+      // A paused photograph or a mirror at the same instant can reuse
+      // all the neck, head and wake buffers. Turning can reveal a route.
       wakeMat.opacity=.424-.324*ctx.night;
-      let wi=0,pulses=0;
-      for(const group of flocks) {
+      if(routes===previousRoutes&&(!routes||elapsed===previousTime))return;
+      previousTime=elapsed;previousRoutes=routes;
+      wakes.visible=!!routes;
+      let wi=seam*9,pulses=0,active=0;
+      for(let j=0;j<flocks.length;j++) {
+        const group=flocks[j];
         const {mesh,rx,rz,speed,birds,channel}=group;
-        mesh.visible=nearby;
-        if(!nearby)continue;
+        mesh.visible=!!(routes&(1<<j));
+        if(!mesh.visible)continue;
+        active+=birds.length*2;
         mesh.boundingSphere.makeEmpty();
-        if(channel)group.flex(elapsed,mesh.geometry);
+        if(channel){
+          if(elapsed-group.last>.2||elapsed<group.last)group.feeding=0;
+          group.last=elapsed;
+          group.flex(elapsed,mesh.geometry);
+        }
         for(let i=0;i<birds.length;i++) {
           const [delay,scale]=birds[i];
           const phase=elapsed*speed+delay+(speed>0?.41:1.45);
@@ -4828,34 +4987,59 @@ function* assembleLake(B) {
         mesh.boundingSphere.radius+=group.variant===3?1.7:.875;
         mesh.instanceMatrix.needsUpdate=true;
       }
-      if(nearby){
-        wakesGeometry.setDrawRange(0,12*(strips*wakeSegments+pulses*segments));
+      if(routes){
+        const start=(count-pulses)*(segments+1)*9;
+        wakesGeometry.setDrawRange(12*(count-pulses)*segments,12*(active*wakeSegments+pulses*segments));
         wakeAttribute.clearUpdateRanges?.();
-        wakeAttribute.addUpdateRange?.(0,wi+pulses*(segments+1)*9);
+        wakeAttribute.addUpdateRange?.(start,wi-start);
         wakeAttribute.needsUpdate=true
       }
     });
   }
   ducks();
 
-  // Two low aerators, like those in the university photographs. Droplets follow
-  // individual ballistic arcs and are batched in one dynamic cloud.
+  // Two low aerators in the open channel. The pump positions, velocities and
+  // flight times stay on the GPU. The same arcs serve the eye and its mirror.
   function aerators(){
     const centers=[[-349.2,-351.1],[-361.5,-309.17]], total=560;
     const geo=new THREE.BufferGeometry();
-    const buffer=new THREE.BufferAttribute(new Float32Array(total*3),3);
-    buffer.setUsage(THREE.DynamicDrawUsage);
-    geo.setAttribute('position',buffer);
-    const spray=new THREE.Points(geo,new THREE.PointsMaterial({
-      color:'#e6f6fc',size:.087,opacity:.67,transparent:true,depthWrite:false
+    const params={clock:{value:0},light:{value:0},fade:{value:0},
+      pixels:typeof uniforms!=='undefined'&&uniforms.uLevel||{value:900}};
+    const spray=new THREE.Points(geo,new THREE.ShaderMaterial({
+      uniforms:params,transparent:true,depthWrite:false,
+      vertexShader:`
+       attribute vec4 flight;
+       uniform float clock,pixels;
+       varying float shine;
+       void main(){
+        float t=mod(clock+flight.w,flight.y);
+        float phase=t/flight.y;
+        vec3 p=position;
+        p.xz+=t*flight.xz;
+        p.y+=4.905*t*(flight.y-t)-.22*phase;
+        vec4 eye=modelViewMatrix*vec4(p,1.);
+        gl_Position=projectionMatrix*eye;
+        float seed=fract(47.31*flight.w);
+        shine=.61+.39*seed;
+        gl_PointSize=clamp((.011+.014*seed+.006*phase)*pixels*projectionMatrix[1][1]/max(.5,-eye.z),1.,15.);
+       }`,
+      fragmentShader:`
+       varying float shine;
+       uniform float light,fade;
+       void main(){
+        vec2 q=gl_PointCoord*2.-1.;
+        float rim=1.-smoothstep(.14,1.,dot(q,q));
+        vec3 tint=mix(vec3(.92,.98,1.),vec3(.63,.8,1.),light);
+        gl_FragColor=vec4(tint,rim*shine*fade*(.85-.51*light));
+       }`
     }));
+    spray.name='凌水湖 · 循环水花';
     spray.visible=false;
     B.add(spray);
     for(const [x,z] of centers) {
       plane.cyl(x,.16,z,.47,.43,.19,'#404a4d',14,'metal');
       plane.cyl(x,.267,z,.157,.239,.108,'#dcac33',9,'metal');
-      // The spray stops in winter. A rolled rim and a shallow intake
-      // grille still catch the sky above the dark float at the waterline.
+      // The rolled rim and intake grille catch the sky at the waterline.
       const rim=(k,r,h)=>[x+r*cos(k*TAU/14),h,z+r*sin(k*TAU/14)];
       for(let k=0;k<14;k++){
         plane.face([rim(k,.478,.208),rim(k+1,.478,.208),
@@ -4868,26 +5052,31 @@ function* assembleLake(B) {
     }
     // Each arc repeats. Its endpoints bound X/Z and its apex bounds Y.
     const bounds=new THREE.Box3(),corner=new THREE.Vector3();
-    const trajectories=Array.from({length:total},(_,i)=>{
+    const origin=[],flight=[];
+    for(let i=0;i<total;i++){
       const t=TAU*rnd(), vel=1.19+rnd()*1.05;
       const [x,z]=centers[i%centers.length],dx=cos(t)*vel,dz=sin(t)*vel;
-      const v=3.1+rnd()*1.56,phase=rnd(),period=(v+Math.sqrt(v*v+4.25))/9.81;
+      const v=3.1+rnd()*1.56,phase=rnd(),period=(v+sqrt(v*v+2*9.81*.22))/9.81;
       bounds.expandByPoint(corner.set(x,waterY+.22+v*v/19.62,z));
-      bounds.expandByPoint(corner.set(x+dx*period,waterY+.22+period*(v-period*4.905),z+dz*period));
-      return {x,z,dx,dz,v,phase,period};
-    });
+      bounds.expandByPoint(corner.set(x+dx*period,waterY,z+dz*period));
+      origin.push(x,waterY+.22,z);
+      flight.push(dx,period,dz,phase);
+    }
+    geo.setAttribute('position',new THREE.Float32BufferAttribute(origin,3));
+    geo.setAttribute('flight',new THREE.Float32BufferAttribute(flight,4));
     geo.boundingSphere=bounds.getBoundingSphere(new THREE.Sphere());
-    geo.boundingSphere.radius+=spray.material.size;
+    geo.boundingSphere.radius+=.09;
+    if(typeof firstFrame!=='undefined')firstFrame.anticipate?.(spray);
     B.tick((t,dt,ctx)=>{
-      const fade=smooth((137-Math.hypot(ctx.x+352,ctx.z+333))/19);
-      spray.visible=!ctx.indoor&&ctx.season!==3&&fade>0;
-      if(!spray.visible) return;
-      spray.material.opacity=(.63-.43*ctx.night)*fade;
-      for(let i=0;i<total;i++) {
-        const {x,z,dx,dz,v,phase,period}=trajectories[i],u=(t+phase)%period;
-        buffer.setXYZ(i,x+dx*u,waterY+.22+u*(v-u*4.905),z+dz*u);
-      }
-      buffer.needsUpdate=true;
+      const d=dist2(ctx.x,ctx.z,-352,-333)+((ctx.h??waterY)-waterY)**2;
+      spray.visible=!ctx.indoor&&d<137**2;
+      if(!spray.visible)return;
+      const lite=typeof quality!=='undefined'&&quality===0||
+        typeof visualOptions!=='undefined'&&visualOptions.conserve;
+      geo.setDrawRange(0,d>83**2?168:lite?280:total);
+      params.clock.value=t;
+      params.light.value=ctx.night;
+      params.fade.value=smooth((137-sqrt(d))/19);
     });
   }
   aerators();
@@ -5283,10 +5472,7 @@ function lakesideBuilding(B,info,bb) {
   function cooler(f,x,y,z){
     const u=f.frame(x,z,0,y);
     u.box(0,-.09,0,1.096,.091,.524,'#788281',0,'metal');
-    u.box(0,.274,.02,.99,.655,.376,'#d6d6ca',0,'metal');
-    u.rod([-.096,.278,.197],[-.096,.278,.234],.255,'#48545b',11);
-    for(let n=-3;n<=3;n++)u.box(-.096,.278+n*.059,.24,.512,.019,.016,'#b7b9af',0,'metal');
-    for(let n=0;n<3;n++)u.box(.338,.227+n*.055,.22,.119,.021,.018,'#69787b',0,'metal');
+    u.airUnit(0,.274,.02,.99,.655,.376,'#d6d6ca');
     u.rod([.501,.307,0],[.64,.307,0],.034,'#b1b2ad');
     u.rod([.64,.307,0],[.64,-.18,-.187],.029,'#dedbd0');
   }

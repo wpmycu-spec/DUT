@@ -17,6 +17,19 @@ function endQuarrel(){
  if(calling.audio){calling.audio.pause();calling.audio.removeAttribute('src')}
  cats?.duet?.(-1);calling=null;
 }
+// The FX slider remains live while the handbook pauses the scene clock.
+function syncCatVolume(distance){
+ if(!calling?.audio)return;
+ const {audio,pos,focus}=calling;
+ const d=distance??hypot(walker.x-pos.ax,walker.z-pos.az);
+ audio.volume=profile.audio?(focus?.72:sat((12-d)*.092)*.68)*(profile.volFX??100)/100:0
+}
+function catAudioFocus(){
+ // An explicit viewing owns the sound even in silence. An automatic
+ // encounter only makes room for a recording that can actually be heard.
+ const a=calling?.audio;
+ return !!(calling?.focus||a&&!a.paused&&!a.ended&&!a.muted&&a.volume>0)
+}
 function callPair(row,focus=false){
  if(!row||!cats.duet)return false;
  endQuarrel();
@@ -49,7 +62,7 @@ function updateDebate(dt){
  const p=s.pos,d=hypot(walker.x-p.ax,walker.z-p.az);
  if((!focus&&(d>12||mode))||indoor){endQuarrel();return}
  if(a){
-  a.volume=profile.audio?(focus?.72:sat((12-d)*.092)*.68)*(profile.volFX??100)/100:0;
+  syncCatVolume(d);
   if(a.paused&&!a.ended&&s.loaded&&!document.hidden&&!panelKey)a.play().catch(()=>{s.loaded=false})
  }
  s.age+=dt;

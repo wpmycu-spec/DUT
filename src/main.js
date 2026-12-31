@@ -3,8 +3,19 @@ const modulesUI={framing:framingUI,tours:toursUI,...(typeof transferUI==='undefi
  day:dayUI,...(typeof gateUI==='undefined'?{}:{gate:gateUI}),curriculum:curriculumUI,takeaway:takeawayUI,
  dorm:roomiesUI,focus:focusUI,events:eventsUI,album:cameraUI,bridgegame:trussUI};
 const pluginList=Object.values(modulesUI);
+function sceneInputBlocked(){
+ return firstFrame.busy||metrics.exposing||metrics.contextLost||metrics.turnPhone||metrics.modal?.open
+}
+// A conventional wheel notch (100 px or three lines) and a sequence of
+// fine touchpad samples should change the lens or map by the same amount.
+function wheelPixels(e){
+ if(e.ctrlKey||e.metaKey)return 0;
+ const unit=e.deltaMode===1?100/3:e.deltaMode===2?100:1;
+ if(!e.deltaY||abs(e.deltaY)<abs(e.deltaX))return 0;
+ return clamp(e.deltaY*unit,-400,400)
+}
 const freeMouse=createMouseLook(screenCanvas,
- ()=>activeScene==='walk'&&!panelKey&&!mode&&!creator&&!nowChatting&&profile.dynamicLook,
+ ()=>activeScene==='walk'&&!panelKey&&!mode&&!creator&&!nowChatting&&profile.dynamicLook&&!sceneInputBlocked(),
  (x,y)=>lookAround(-x*.74,-y*.74),
  (on,alt)=>{if(on)guideBrief(alt?'fallback':'fps')},()=>profile.rawLook);
 const movingKeys=new Set(['KeyW','KeyA','KeyS','KeyD','KeyC','KeyQ','KeyI','KeyK','ArrowUp','ArrowDown','ArrowLeft','ArrowRight',
@@ -12,7 +23,7 @@ const movingKeys=new Set(['KeyW','KeyA','KeyS','KeyD','KeyC','KeyQ','KeyI','KeyK
 const shortcuts={KeyV:'angle',KeyF:'fly',KeyB:'bike',KeyG:'bell',KeyX:'gestures',KeyP:'camera',KeyJ:'handbook',KeyT:'day',
  KeyO:'online',Enter:'chat',KeyM:'map',KeyR:'exit',KeyH:'immersive',KeyL:'lockView',KeyE:'interact'};
 const inField=el=>el?.matches?.('input,textarea,select,[contenteditable]');
-const metrics={fps:0,frames:0,points:[],slow:0,good:0,start:0,next:0,prev:0,startup:0,readyAt:0,tri:0,calls:0,
+const metrics={fps:0,frames:0,points:[],slow:0,good:0,stalls:0,start:0,next:0,prev:0,startup:0,readyAt:0,tri:0,calls:0,
  scale:1,quality:1,cool:0,conserve:false,recovering:false,restoreCount:0,deferDisplay:false,viewportDirty:true,screenDirty:true,contextLost:false,exposing:false};
 let debounceScale=0;
 function queueDraw(){metrics.screenDirty=true}
@@ -24,7 +35,9 @@ function fitBackBuffer(){
  if(!metrics.viewportDirty)return;
  metrics.viewportDirty=false;
  if(mode?.kind==='wed'||mode?.kind==='camera'){mode.layout=null;return}
- resize()
+ resize();
+ // The deferred quality change may also lift the 30 Hz recovery cap.
+ if(panelKey==='settings'&&dom('settingsMetrics'))syncVisualSummary()
 }
 function syncDisplay(inFrame=false){
  const m=metrics;m.deferDisplay=false;
@@ -34,6 +47,9 @@ function syncDisplay(inFrame=false){
  visualOptions.shadows=profile.shadows&&!m.conserve;
  visualOptions.lens=profile.lens!==false;
  visualOptions.reflections=profile.reflections&&!m.conserve;
+ // An automatic downshift can retain the two landmark silhouettes in the
+ // surface shader. Respect both manual opt-out and context-loss recovery.
+ visualOptions.lakeOutline=profile.reflections&&m.conserve&&!m.recovering;
  visualOptions.shadowLimit=profile.shadowLimit||0;
  visualOptions.reflectionLimit=profile.reflectionLimit||0;
  visualOptions.meadows=profile.meadows&&!m.conserve;
@@ -53,7 +69,7 @@ function syncDisplay(inFrame=false){
   mirrorBuffer.dispose();mirrorBuffer=null;setU('uMirrorMap',null);setU('uMirrorOn',0)
  }
  if(inFrame){
-  // A mobile step is already inside a live draw. The shadow and mirror
+  // An adaptive step is already inside a live draw. The shadow and mirror
   // passes track tier and target changes themselves. Keep their caches
   // when only the viewport changes.
   m.viewportDirty=true
@@ -62,16 +78,28 @@ function syncDisplay(inFrame=false){
   queueResize()
  }
 }
-function applyQuality(protect=false){
- clearTimeout(debounceScale);
+// Timing-only changes start a fresh sampling window. Retain the
+// current adaptive tier, shadow map and reflection behind the menu.
+function resetPacing(){
+ const m=metrics;
+ if(m.phone)m.phone.next=null;
+ m.cool=performance.now()+2500;m.next=m.prev=m.start=0;m.good=m.slow=m.stalls=0;
+ m.points.length=0
+}
+function applyQuality(protect=false,restored=false){
+ // Restoring an overloaded GPU must not jump straight back to the saved
+ // ceiling. Honour explicit settings (including a queued slider change).
+ const keep=restored&&profile.autoQuality&&!debounceScale;
+ clearTimeout(debounceScale);debounceScale=0;
  const m=metrics;
  m.recovering=protect===true;
- m.scale=1;quality=m.quality=m.recovering?0:profile.quality;m.conserve=m.recovering;
- m.phone=thinDevice&&profile.autoQuality&&quality===2&&defaultPhoneHD&&devicePixelRatio>=2&&profile.scale>=.85?
-  {step:0,next:null,panAt:-Infinity,riseAt:-Infinity,retryAt:0}:null;
- m.cool=performance.now()+2500;m.next=m.prev=m.start=0;m.good=m.slow=0;
- m.points.length=0;
- syncDisplay()
+ if(!keep||m.recovering){
+  m.scale=keep?min(m.scale,1):1;
+  quality=m.quality=m.recovering?0:profile.quality;m.conserve=m.recovering;
+  m.phone=thinDevice&&profile.autoQuality&&quality===2&&defaultPhoneHD&&devicePixelRatio>=2&&profile.scale>=.85?
+   {step:0,next:null,panAt:-Infinity,riseAt:-Infinity,retryAt:0}:null
+ }
+ resetPacing();syncDisplay()
 }
 function queueQuality(){
  clearTimeout(debounceScale);debounceScale=setTimeout(applyQuality,145)
@@ -124,6 +152,27 @@ function commitPhoneStep(t,paused){
  const [tier,scale,conserve=false]=phoneSteps[p.step];
  quality=m.quality=tier;m.scale=scale;m.conserve=conserve;
  m.good=m.slow=m.start=0;m.cool=t+(scale===1&&tier===2?1800:1000);
+ syncDisplay(true)
+}
+// At four frames a second or below, walking down the normal ladder can
+// take minutes. Count consecutive *presentable* frames, never fence polls.
+// A single compile, resume or teleport cannot spend the whole budget.
+function relieveStalls(t,paused){
+ const m=metrics,gap=t-m.prev;
+ if(gap<250||!m.prev||!m.start||paused||m.conserve||!profile.autoQuality){
+  m.stalls=0;return
+ }
+ m.stalls+=min(gap,750);
+ if(m.stalls<1500)return;
+ m.stalls=0;
+ if(m.phone){
+  m.phone.next=phoneSteps.length-1;m.phone.deadline=t;
+  return
+ }
+ // Same floor and gradual recovery as normal adaptation. We are already
+ // past the GPU fence and about to paint, so no blank resize is exposed.
+ quality=m.quality=0;m.scale=.58;m.conserve=true;
+ m.start=m.slow=m.good=0;m.cool=t+2700;
  syncDisplay(true)
 }
 function recordPerformance(t,gap){
@@ -208,8 +257,8 @@ function dispatch(cmd,v='',el=null){
   }
   if(cmd==='ride')beginEntry('ride');
   if(cmd==='enterGate')beginEntry('gate');
-  if(cmd==='startNow'&&isNewArrival())return unseal();
-  if(cmd==='startNow'||cmd==='skipIntro')beginEntry(gateEntryRequested?'gate':profile.arrived?'resume':'fresh');
+  if(cmd==='lakeStart')beginEntry('fresh');
+  if(cmd==='startNow'||cmd==='skipIntro')beginEntry(gateEntryRequested?'gate':canResume()?'resume':'fresh');
   if(cmd==='joinMode'&&net.worldAvailable()){
    joinCampus=!joinCampus;paintEntry();if(window.gameStarted)introProgress(1,entryText());
    toast(joinCampus?'入校自动加入主世界，其他同学可看到你的玉兰卡和活动。':'已选单人漫游。入校后可从「同学在线」加入主世界。','people',4200);
@@ -296,9 +345,27 @@ function bindCampusEvents(){
   // Some engines still send a compatibility click after our pointer event.
   if(e.pointerType==='touch'&&e.detail&&(el.closest('#touchExtra')||e.pointerId===handledTouch))return;
   dispatch(el.dataset.act,el.dataset.val||'',el);
-  if(e.detail>0&&document.activeElement===el)el.blur()
+  if(e.detail>0&&document.activeElement===el&&!el.classList.contains('await-key'))el.blur()
  });
- dom('panel').addEventListener('click',e=>{if(e.target===dom('panel'))closePage()});
+ // A drag between two descendants produces a click on their common
+ // ancestor. Only dismiss the book when both ends were on the backdrop.
+ const panel=dom('panel');
+ let onShade=false;
+ panel.addEventListener('pointerdown',e=>{
+  onShade=e.isPrimary&&e.button===0&&e.target===panel
+ },true);
+ panel.addEventListener('click',e=>{
+  if(onShade&&e.target===panel&&document.elementFromPoint(e.clientX,e.clientY)===panel)closePage();
+  onShade=false
+ });
+ // In a short desktop window the handbook and map categories form
+ // horizontal rows. Keep trackpad pans and modified wheels native.
+ panel.addEventListener('wheel',e=>{
+  if(e.defaultPrevented||e.deltaX||e.shiftKey||e.altKey)return;
+  const row=e.target.closest?.('#tabs,#placeTabs'),pixels=wheelPixels(e);
+  if(!row||!pixels||row.scrollWidth<=row.clientWidth+1||row.scrollHeight>row.clientHeight+1)return;
+  e.preventDefault();row.scrollLeft+=pixels
+ },{passive:false});
  const scrub=dom('scrub');
  scrub.addEventListener('input',()=>seekFilm(scrub.valueAsNumber));
  function settleScrub(){
@@ -314,6 +381,9 @@ function bindCampusEvents(){
  dom('page').addEventListener('input',e=>{if(e.target.id==='benchCursor')inspectInterval(e.target);else if(e.target.dataset.tune)setDial(e.target)});
  dom('page').addEventListener('change',e=>{if(e.target.dataset.tune)saveProgress()});
  document.addEventListener('focusin',e=>{if(inField(e.target))releaseMotion()});
+ document.addEventListener('focusout',e=>{
+  if(captureKey&&e.target.classList?.contains('await-key'))cancelCapture()
+ });
  document.addEventListener('keydown',e=>{
   if(firstFrame.busy||metrics.exposing)return;
   if(metrics.turnPhone||dom('installGuide').open||dom('starCard').open||dom('beforeTrip').open||dom('letterReview')?.open||dom('walkZoom')?.open)return;
@@ -331,7 +401,8 @@ function bindCampusEvents(){
    return
   }
   if(handleBinding(e)){e.preventDefault();return}
-  const k=activeScene==='walk'&&!mode&&!creator&&!nowChatting?mappedCode(e.code):e.code;
+  const walkKeys=!mode||mode.kind==='camera'||mode.kind==='wed';
+  const k=activeScene==='walk'&&walkKeys&&!creator&&!nowChatting?mappedCode(e.code):e.code;
   if(k==='Tab'&&(creator||panelKey||nowChatting)){
    const stage=creator?'atelier':nowChatting?'chatBox':'book';
    const all=[...dom(stage).querySelectorAll('button:not([disabled]), input, a, select, textarea')].filter(a=>a.offsetWidth&&a.offsetHeight);
@@ -350,7 +421,11 @@ function bindCampusEvents(){
    if(!e.repeat)cameraUI.snap();
    e.preventDefault();return
   }
-  if(inField(e.target)&&!(e.target===scrub&&(k==='Escape'||k==='Space'))){
+  // Range controls use native arrows, but have no text edit to cancel.
+  // Esc still belongs to the settings, film or camera behind the slider.
+  const leaveRange=k==='Escape'&&e.target?.type==='range'&&
+   (panelKey==='settings'||e.target===scrub||e.target.id==='lc-zoom');
+  if(inField(e.target)&&!leaveRange&&!(e.target===scrub&&k==='Space')){
    if(k==='Escape'){
     if(nowChatting)hideChat();
     else if(creator)dom('atelier').focus({preventScroll:true});
@@ -380,7 +455,7 @@ function bindCampusEvents(){
    return
   }
   if(activeScene!=='walk')return;
-  for(const plugin of pluginList)if(plugin.keydown?.(e)){e.preventDefault();return}
+  for(const plugin of pluginList)if(plugin.keydown?.(e,k)){e.preventDefault();return}
   if(k==='Escape'&&!e.repeat){
    if(mobileHUD.expanded){mobileHUD.close(true);e.preventDefault();return}
    if(panelKey)closePage();else if(mode)resetActivity();else if(displayOff)setImmersive(false);else openPage('settings');
@@ -415,7 +490,7 @@ function bindCampusEvents(){
  let downTarget=null,pad=null;
  stick.cancelPointers=()=>{views.clear();holds.clear();hudTaps.clear();downTarget=pad=metrics.stickDraw=null;joy.classList.remove('pressed')};
  screenCanvas.addEventListener('pointerdown',e=>{
-  if(panelKey||creator||activeScene==='intro')return;
+  if(panelKey||creator||activeScene==='intro'||sceneInputBlocked())return;
   if(nowChatting){hideChat();return}
   if(e.button!==0)return;
   unlockAudio();const touch=e.pointerType!=='mouse';
@@ -423,13 +498,26 @@ function bindCampusEvents(){
   // A second camera finger can take over a pan. It must not turn a
   // two-finger gesture into a tap on the student under the release point.
   downTarget=dragging?null:{id:e.pointerId,x,y,t:performance.now(),locked:freeMouse.locked()};
-  if(!touch&&!mode&&activeScene==='walk'&&profile.dynamicLook)return;
+  if(!touch&&!mode&&activeScene==='walk'&&profile.dynamicLook){
+   if(downTarget){downTarget.follow=true;downTarget.dx=downTarget.dy=0}
+   return
+  }
   screenCanvas.setPointerCapture(e.pointerId);
   const view={pointer:e.pointerId,x:e.clientX,y:e.clientY,touch,pan:e.pointerType==='touch'&&activeScene==='walk'&&!mode};
   views.set(e.pointerId,view);
   if(!dragging)dragging=view
  });
  function dragMove(e){
+  // Under pointer lock clientX/Y stay fixed. Count relative motion even
+  // when the lock is acquired between pointerdown and pointerup.
+  if(downTarget?.follow&&downTarget.id===e.pointerId){
+   const a=downTarget;
+   if(freeMouse.locked()){
+    a.dx+=e.movementX||0;a.dy+=e.movementY||0;
+    if(a.dx*a.dx+a.dy*a.dy>=49)downTarget=null
+   }else if(a.locked||dist2(e.clientX,e.clientY,a.x,a.y)>=49)downTarget=null;
+   return
+  }
   const view=views.get(e.pointerId);if(!view)return;
   const dx=e.clientX-view.x,dy=e.clientY-view.y;
   view.x=e.clientX;view.y=e.clientY;
@@ -458,15 +546,18 @@ function bindCampusEvents(){
   if(dragging?.pointer===e.pointerId)dragging=views.values().next().value||null;
   if(downTarget?.id!==e.pointerId)return;
   const a=downTarget;downTarget=null;
-  if(e.type!=='pointerup'||panelKey||creator||mode||activeScene!=='walk'||performance.now()-a.t>520)return;
+  if(e.type!=='pointerup'||panelKey||creator||mode||activeScene!=='walk'||sceneInputBlocked()||
+     a.locked&&!freeMouse.locked()||performance.now()-a.t>520)return;
   if(a.locked||hypot(e.clientX-a.x,e.clientY-a.y)<7)pickStudent(a.x,a.y)
  }
  for(const evt of ['pointerup','pointercancel','lostpointercapture'])screenCanvas.addEventListener(evt,dragEnd);
  screenCanvas.addEventListener('wheel',e=>{
-  if(panelKey||nowChatting||creator||activeScene!=='walk')return;
+  if(panelKey||nowChatting||creator||activeScene!=='walk'||sceneInputBlocked())return;
+  const pixels=wheelPixels(e);
+  if(!pixels)return;
   e.preventDefault();
-  if(mode){if(['camera','wed'].includes(mode.kind))modulesUI.album.wheel(e.deltaY);return}
-  fovBase=clamp(fovBase+Math.sign(e.deltaY)*2.5,fovBase<41?22:41,92)
+  if(mode){if(['camera','wed'].includes(mode.kind))modulesUI.album.wheel(pixels);return}
+  scenicWalk.zoom(pixels*.025)
  },{passive:false});
  const joy=dom('joystick'),knob=joy.querySelector('b'),extra=dom('touchExtra');
  // These surfaces are entirely driven by pointer events. Claim the
@@ -541,7 +632,9 @@ function bindCampusEvents(){
  window.addEventListener('resize',()=>{
   pad=null;
   if(stick.pointer!=null)metrics.stickDraw=paintStick;
-  mobileHUD.viewportChanged();if(panelKey==='map')paintMap();
+  mobileHUD.viewportChanged();
+  if(panelKey)revealActiveChapter();
+  if(panelKey==='map')paintMap(document.activeElement!==dom('placeQuery'));
   if(activeScene==='walk')updateHUD(true)
  });
  document.addEventListener('visibilitychange',()=>{
@@ -598,7 +691,7 @@ function bindCampusEvents(){
   // After a second interruption in quick succession keep the existing
   // save and temporarily reduce the GPU load for this walk.
   const protect=!!(metrics.repeated||metrics.recovering);
-  applyQuality(protect);
+  applyQuality(protect,true);
   if(!document.hidden&&activeScene==='walk'&&profile.audio&&inConcert)playConcert(true);
   toast(protect?'本次以轻量画面恢复，已保留原画质设置。':'正在恢复校园画面','check')
  });
@@ -638,8 +731,13 @@ function sceneStep(t){
  const walking=activeScene==='walk'&&!creator&&!mode&&!reading&&!m.screenDirty&&!m.conserve&&!m.recovering&&!nowChatting;
  if(firstFrame.backlog(walking))return;
  m.next=next;m.limit=limit;
- if(m.phone)commitPhoneStep(t,creator||reading||mode||activeScene==='ride'&&introState.paused);
- if(m.deferDisplay&&!creator&&activeScene!=='intro')syncDisplay();
+ const paused=creator||reading||mode||activeScene==='ride'&&introState.paused;
+ relieveStalls(t,paused);
+ if(m.phone)commitPhoneStep(t,paused);
+ // A change to just the render scale must not re-bake a 4096² shadow
+ // map or force another reflection in the frame trying to relieve load.
+ // Keep pending explicit redraws, including a paused view behind a menu.
+ if(m.deferDisplay&&!creator&&activeScene!=='intro')syncDisplay(activeScene==='walk'&&!reading);
  const gap=m.prev?max(.02,t-m.prev):16,dt=min(.158,gap*.001);
  m.prev=t;
  if(creator){

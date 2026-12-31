@@ -156,6 +156,12 @@ button.day-stop:hover{background:#e6ede4}
  .day-letter fieldset button{font-size:14px}
  .day-seal{padding:13px 16px 22px}
 }
+/* Keep both first-day choices in reach on short landscape screens. */
+@media(max-height:320px){
+ .day-hero:has([data-act="framing-book"]) section>small{display:none}
+ .day-hero:has([data-act="framing-book"]) section{padding-block:9px}
+ #page .day-hero:has([data-act="framing-book"]) p{line-height:1.48;margin-bottom:8px}
+}
 @media(max-width:420px){
  .day-stop{grid-template-columns:37px 30px minmax(0,1fr) 14px;gap:7px;padding:9px 4px}
  .day-stop.is-now{padding:8px 3px}

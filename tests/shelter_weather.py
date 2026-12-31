@@ -30,7 +30,7 @@ window.seasonProbe=()=>{
   const y=s===1?.62:2.28;
   eye.position.set(14.8,y,29.9);eye.lookAt(14.8,y,25.9);
   point.visible=driftVisible(eye.position);
-  if(point.visible&&(floating.geometry.drawRange.count!==360||
+  if(point.visible&&(floating.geometry.drawRange.count!==384||
      floating.geometry.getAttribute('position')!==stream))throw Error('changed drift budget');
   renderer.clear();renderer.render(view,eye);
   renderer.readRenderTargetPixels(rt,0,0,n,n,pixels);
@@ -81,8 +81,13 @@ window.weatherProbe=()=>{
  const pv=z=>f.wp([0,2.41,z]);
  const h=B.frame(-1.86,19.19,.0091,B.g(-2,25)+1.19);
  const hall=z=>h.wp([0,1.69,z]);
+ const anchor=uniforms.uGradPorch.value;
+ if(anchor.y<0)throw Error('graduate portico missing');
+ const porch=B.frame(anchor.x,anchor.z,Math.asin(anchor.w),anchor.y);
+ const graduate=z=>porch.wp([0,1.83,z]);
  const t=boyuanTube;
  const cases={
+  graduate:[graduate(1.39),graduate(.57),graduate(5.72)],
   pavilion:[pv(0),pv(2.1),pv(4.8)],
   outside:[pv(5.7),pv(1.7),pv(8.7)],
   hall:[hall(-2.7),hall(-5.2),hall(6.6)],
@@ -103,12 +108,42 @@ window.weatherProbe=()=>{
   stable['threshold'+sign]=[-2,-1,0,1,2].map(z=>energy(portal(z),portal(-6)));
  }
  const peak=Object.fromEntries(Object.entries(cases).map(([k,[eye,inP,outP]])=>[k,[energy(eye,inP),energy(eye,outP)]]));
+ // A point in the aisle is hidden only while riding. Aim at the same
+ // point again after leaving, keeping the optical distance unchanged.
+ function coach(){
+  if(!campusBus.board(campusBus.stops[0].id))throw Error('failed to board');
+  const root=campusBus.cabin;
+  const world=(x,z)=>V3(x,1.68,z).applyQuaternion(root.quaternion).add(root.position).toArray();
+  const samples=[];
+  function check(){
+   const eye=world(.446,.121),aisle=world(-.35,-1.92);
+   samples.push([energy(eye,aisle),energy(eye,world(-.35,-3.62)),
+     energy(eye,world(-.82,1.98)),energy(eye,world(-2.26,1.98))]);
+   return [eye,aisle]
+  }
+  check();
+  for(let i=0;i<18;i++)campusBus.sample(.4);
+  check();campusBus.skip();
+  const [eye,aisle]=check();
+  campusBus.leave();
+  return {samples,after:energy(eye,aisle)}
+ }
+ const coachSnow=coach();
  // One live lamp is well away from the flake. The next slot still holds
  // its last position after fading out. It must contribute nothing until
  // its light actually rises, irrespective of the first lamp's brightness.
  const sites=uniforms.uLampSite.value,tones=uniforms.uLampTone.value;
  const saved=[...sites,...tones].map(v=>v.clone());
  const [eye,,outP]=cases.doors,lit=()=>energy(eye,outP);
+ // Read the actual point diameter from the vertex shader. Check both
+ // limits on one seed, independent of the soft edge and the lamp fade.
+ const appearance=point.material;
+ const ruler=new T.ShaderMaterial({uniforms:appearance.uniforms,vertexShader:appearance.vertexShader,
+   fragmentShader:`varying vec2 vLeaf;
+     void main(){gl_FragColor=vec4(1./(32.*vLeaf.y),0.,0.,1.);}`});
+ point.material=ruler;
+ const flake=[96,16384].map(level=>{setU('uLevel',level);return lit()*32/255});
+ point.material=appearance;ruler.dispose();setU('uLevel',512);
  setU('uNight',1);night=1;
  for(const tone of tones)tone.set(0,0,0,0);
  const unlit=lit();
@@ -129,15 +164,40 @@ window.weatherProbe=()=>{
  // shower must work in summer, including while the sun is still up.
  season=1;setLighting(0);campusWeather.chooseSky('rain');
  const wet=Object.fromEntries(Object.entries(cases).map(([k,[eye,inP,outP]])=>[k,[energy(eye,inP),energy(eye,outP)]]));
+ const coachRain=coach();
  const err=renderer.getContext().getError();
  renderer.setRenderTarget(null);rt.dispose();point.geometry.dispose();
- return {peak,wet,stable,fade,fireflies,unlit,lamps,err};
+ return {peak,wet,stable,fade,fireflies,unlit,lamps,coachSnow,coachRain,flake,err};
 };
 
 window.cycleProbe=()=>{
  const w=campusWeather,u=uniforms.uWeather.value,eye=camera.position;
  const initial=floating.geometry, stats=[];
+ const tier=quality,lowPower=visualOptions.conserve,seeds=initial.getAttribute('position');
+ const site=V3(-109,terrain(-109,163)+1.72,163);
+ for(const [kind,counts] of [['rain',[1428,3339,5166]],['snow',[1254,4576,6292]]]){
+  w.chooseSky(kind);
+  for(const [level,save] of [[0,false],[1,false],[2,false],[2,true]]){
+   quality=level;visualOptions.conserve=save;
+   if(!driftVisible(site)||initial.drawRange.count!==counts[save?0:level]||
+      initial.drawRange.count>seeds.count||initial.getAttribute('position')!==seeds)
+    throw Error('precipitation density '+[kind,level,save,initial.drawRange.count]);
+  }
+ }
+ quality=tier;visualOptions.conserve=lowPower;
+ const balance=[.042,.013,-.016],luma=[.2126,.7152,.0722];
+ const dawns=[];
  for(season=0;season<4;season++){
+  setLighting(0);w.restore({weather:'clear',skyTime:'auto',skyHour:6});
+  const palette=()=>lightKeys.flatMap(k=>uniforms[k].value.toArray());
+  const dawn=palette();
+  if(abs(night-.16)>1e-6||uniforms.uAmbient.value.z<=uniforms.uAmbient.value.x||
+     uniforms.uDirect.value.z>=uniforms.uDirect.value.x)throw Error('sunrise colour or duration');
+  for(const old of dawns)
+   if(max(...old.map((c,j)=>abs(c-dawn[j])))<.05)throw Error('indistinct dawns');
+  dawns.push(dawn);
+  w.chooseTime('sunrise');
+  if(palette().some((c,j)=>abs(c-dawn[j])>1e-6))throw Error('preset dawn changed colour');
   setLighting(0);w.restore({weather:'auto',skyTime:'auto',skyHour:0});
   const p=V3(-109,terrain(-109,163)+1.72,163);
   const prev=uniforms.uSun.value.clone();
@@ -156,11 +216,23 @@ window.cycleProbe=()=>{
    if(!sky.every(Number.isFinite)||!key.every(Number.isFinite))throw Error('invalid diffuse light');
    const sunlight=uniforms.uDirect.value;
    const gain=(.957+.224*uniforms.uEvening.value)*(1-.858*night)*(1-.42*uniforms.uBlueHour.value);
+   // Clear daylight has a warmer key. Check each channel against its
+   // calibrated clear-sky gain, fading to neutral under cloud or at night.
+   const openSky=(1-night)*(1-u.y),clear=openSky*(1-uniforms.uBlueHour.value);
+   let wallLight=0,groundLight=0;
    for(let j=0;j<3;j++){
-    if(abs(key[j]-(sunlight.getComponent(j)*gain)**2)>1e-6)throw Error('stale daylight');
+    const direct=sunlight.getComponent(j)*gain*(1+balance[j]*clear);
+    if(abs(key[j]-direct*direct)>1e-6)throw Error('stale daylight '+[season,i,j,key[j],direct*direct]);
     const base=sky[j],top=base+sky[j+3]+sky[j+6],bottom=base-sky[j+3]+sky[j+6];
-    if(!(top>base&&base>bottom&&bottom>.0))throw Error('inverted sky and ground');
+    if(!(top>base&&base>bottom&&bottom>.0))
+     throw Error('inverted sky and ground at '+[season,i,j,top,base,bottom]);
+    // Over -1 <= normal.y <= 1, the derivative has its minimum
+    // at one end. Three ordered samples alone can still hide a dip.
+    if(sky[j+3]<2*abs(sky[j+6]))throw Error('reversed light gradient at '+[season,i,j]);
+    wallLight+=luma[j]*base*base;
+    groundLight+=luma[j]*bottom*bottom;
    }
+   if(!(wallLight>groundLight))throw Error('inverted diffuse luminance '+[season,i]);
    if(w.fade<0||w.fade>1||!Number.isFinite(w.fade)||u.x<0||u.x>1)throw Error('invalid weather');
    if(i===6*stepsPerHour&&sun.x<.8||i===18*stepsPerHour&&sun.x>-.8)throw Error('sun did not cross campus');
    low=min(sun.y,low);high=max(sun.y,high);
@@ -267,6 +339,14 @@ def main():
             report = page.evaluate("weatherProbe()")
             assert not errors, errors
             assert report['err'] == 0
+            for diameter, original in zip(report['flake'], (3.8, 22)):
+                assert abs(diameter - original * 1.10) < .08, report['flake']
+            print('PASS minimum and maximum snow diameter', report['flake'])
+            for kind in ('coachSnow', 'coachRain'):
+                coach = report[kind]
+                for aisle, street, seat, outside in coach['samples']:
+                    assert not aisle and not seat and min(street, outside, coach['after']) > 4, coach
+                print('PASS moving cabin', kind, coach)
             for name, (inner, outer) in report['peak'].items():
                 assert inner == 0 and outer > 70, (name, inner, outer)
             for name, (inner, outer) in report['wet'].items():

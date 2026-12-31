@@ -21,8 +21,19 @@ const src=['core','grading','terraces','west','maincourt','arrival','streets','s
 const game=vm.compileFunction(src+`
   const solidMat=new T.MeshBasicMaterial();
   fitStreetGrades();adjustXishanTerrain();adjustWestTerrain();indexCampusRoads();
-  buildExtra(B);buildShilin(B);buildQuadrangle(B);genericCampus(B);buildAcademic(B);
-  return {B,world,walker,pressed,passable,floorAt,travelSteps,interacts,forcedLOD,groundPaint};
+  const vents=[],foyer=[],face=Builder.prototype.face;
+  Builder.prototype.face=function(points,colour,material){
+    if(material==='foyerGlass')foyer.push(points.map(p=>this.wp(p)));
+    if(material==='tile'&&Math.abs(this.x-264)<1&&Math.abs(this.z+786)<17&&
+       points.length===4&&Math.abs(points[1][0]-points[0][0]-.93)<.001)
+      vents.push(points.map(p=>this.wp(p)));
+    return face.apply(this,arguments);
+  };
+  try{buildExtra(B)}finally{Builder.prototype.face=face}
+  buildShilin(B);buildQuadrangle(B);genericCampus(B);buildAcademic(B);
+  postgraduateCourt(B);beishanForecourts(B);cultureCourt(B);
+  return {B,world,walker,pressed,passable,floorAt,flightFloor,doorPlace,travelSteps,interacts,forcedLOD,groundPaint,signs,
+    vents,foyer,treeList,inPoly};
 `,Object.keys(env))(...Object.values(env));
 const {B,world,walker,pressed,passable,floorAt,travelSteps}=game;
 assert.equal(game.forcedLOD,0,'遮挡物影响后续楼群的绘制距离');
@@ -119,6 +130,103 @@ route('船舶工程学院门前',entryFrame(1381605728,5.539),[[0,9.12],[0,1.41]
 route('海山楼下通道',B,[[46.4,-743.3],[105.6,-743.3]]);
 route('学活南连廊下',B,[[172.6,-240],[241.2,-252.1]]);
 route('学活北连廊下',B,[[171.9,-316.5],[242.7,-318.4]]);
+route('修远路石铺地至学活东广场',B,[[156,-471],[178,-472.18],[232,-472.59],[232,-465]]);
+route('修远路接学活西侧小路',B,[[173.9,-475],[173.9,-472],[176,-469],[176,-456]]);
+for(const [x,z] of [[157.2,-473.6],[173,-472.4],[187.3,-473.5],[203.2,-472.7],[228.6,-474]])
+  assert.equal(game.groundPaint.findLast(g=>!g.w&&game.inPoly(x,z,g.p))?.type,'paving','修远路石铺地中断 '+x);
+route('学活东广场低处通道',B,[[244,-467],[234,-467],[234,-330],[251,-330]]);
+route('学活东广场至北辰路',B,[[225,-398.4],[246,-398.4]]);
+const cultureCars=B.carPorts.filter(c=>c.tag==='学生文化中心东侧');
+assert.equal(cultureCars.length,16,'学活东广场停放车辆');
+for(const car of cultureCars){
+  const lot=B.frame(car.x,car.z,car.a);
+  assert(lot.free(0,0,.95)&&Math.abs(lot.g(0,-1.5)-lot.g(0,1.5))<.12,'学活车位越过坡脚');
+}
+// The uphill stairs rise through the parking strip. Test the real
+// interaction radius on all four sides, including the accessible ramp.
+const grad=game.interacts.filter(d=>d.id==='class'&&d.x>250&&d.x<340&&d.z< -740&&d.z> -810);
+assert.equal(grad.length,4,'研教楼入口数量');
+assert(grad.every(d=>game.doorPlace(d)==='grad'&&passable(d.x,d.z)),'研教入口或教室归属');
+// Roof clearances are local heights above the hillside at each probe.
+const clearance=(x,z)=>game.flightFloor(x,z)-B.g(x,z);
+assert(clearance(266,-790)>41.6,'研教楼斜屋顶飞行净空');
+assert(clearance(290.8,-706)>12.89,'讲堂挑檐飞行净空');
+assert(clearance(325,-711)<16.29,'低讲堂误用九层楼的净空');
+assert(game.flightFloor(304,-707)>game.flightFloor(325,-711)+1,'讲堂坡屋顶缺少净空');
+assert(clearance(290,-787)>33.04,'研教楼顶斜窗带净空');
+const science=building(277569362);
+assert.equal(science.l,15,'北山科技园地上层数');
+assert.equal(building(1384296480).l,2,'北山研究生食堂地上层数');
+assert(game.signs.some(s=>s.text==='大连理工大学国家大学科技园'&&s.y-B.g(s.x,s.z)>56.4),'北山科技园顶部独立招牌');
+assert(clearance(303,-894)>61.4&&clearance(285.6,-885.4)>74.1,'科技园塔冠和双杆净空');
+assert(clearance(272,-890)<17.52,'科技园裙房误用塔楼净空');
+assert.equal(game.flightFloor(301.62,-749.78),floorAt(301.62,-749.78),'广场不应被高楼的飞行净空覆盖');
+const north=front(277568583,0,true);
+const top=grad.find(d=>d.z< -800);
+assert(top&&floorAt(top.x,top.z)-floorAt(...north.pt(0,9))>2,'研教北门应在二楼');
+const parking=B.carPorts.filter(c=>c.tag==='研教楼北侧');
+assert(parking.some(c=>c.x<top.x)&&parking.some(c=>c.x>top.x),'北门两侧停车带缺失');
+for(const car of parking)
+  assert(Math.abs(car.x-top.x)>6.2,'研教北门台阶与车位重叠');
+route('研教广场开敞铺地',B,[[284,-749.78],[301.62,-749.78],[319,-749.78]]);
+route('研教西侧石边',B,[[268,-734],[268,-756]]);
+route('研教楼北门二层',north,[[0,11],[0,2.19]],top);
+route('研教广场红柱下',B,[[322,-753.1],[333.55,-753.1]],grad.find(d=>d.x>330));
+route('研教广场南门',B,[[289,-759],[289,-770.26]],grad.find(d=>Math.abs(d.x-289)<1));
+route('研教广场西坡道',B,[[276,-771],[283,-770.75],[289,-770.6]]);
+const westSide=front(277568583,25,true),westDoor=grad.find(d=>d.x<270);
+// The upper return ends 10 m short of the podium. A sign error used to
+// put the ventilation stack in open air in the view from the south.
+assert.equal(game.vents.length,8,'研教西墙通风口数量');
+for(const [x,,z] of game.vents.flat()){
+  const along=(x-westSide.x)*westSide.c-(z-westSide.z)*westSide.s;
+  const out=(x-westSide.x)*westSide.s+(z-westSide.z)*westSide.c;
+  assert(along> -14.5&&along< -4.3&&out>.03&&out<.1,'西墙通风口脱离墙面');
+}
+const courtyardTrees=game.treeList.filter(t=>t.x>292&&t.x<332&&t.type==='pine');
+assert(courtyardTrees.filter(t=>t.z> -771&&t.z< -764&&t.form==='screen').length>=8,'北侧常绿树列缺失');
+assert(courtyardTrees.filter(t=>t.z> -729&&t.z< -718&&t.form==='fir').length>=4,'讲堂外常绿树列缺失');
+for(const [x,z] of [[288,-744],[303,-751],[320,-739]])
+  assert.equal(game.groundPaint.findLast(g=>!g.w&&game.inPoly(x,z,g.p))?.type,'gradStone','广场铺地中断');
+assert(westSide.floor(0,2.19)-westSide.floor(0,9.5)>2,'研教西门高台缺失');
+for(const x of [-4.6,0,4.6])
+  route('研教西门台阶 '+x,westSide,[[x,11.1],[x,2.19],[0,2.19]],westDoor);
+for(const x of [-6.135,6.135])assert(!westSide.free(x,5.8),'西门栏杆缺少碰撞');
+// The south interaction is on the apron in front of the recessed doorway.
+const southSide=front(277568583,24,true);
+const landing=southSide.floor(.96,-1.1);
+const panes=game.foyer.map(points=>points.map(p=>p[1]-landing));
+assert(panes.some(ys=>Math.max(...ys)>6.5)&&panes.filter(ys=>Math.min(...ys)<.25).length>=6,
+  '高窗、侧窗及四扇门应共享门厅');
+for(const d of grad){
+  const [x,z]=Math.abs(d.x-289)<1?southSide.pt(.96,-1.1):[d.x,d.z];
+  assert(game.flightFloor(x,z)>floorAt(x,z)+3.8,'研教楼门廊飞行净空不足 '+x);
+}
+assert.equal(game.flightFloor(...southSide.pt(0,1.44)),southSide.floor(0,1.44),'研教南门外平台应露天');
+const residences=world.buildings.filter(b=>/^大工北山[0-9]+舍$/.test(b.n)||b.id===1384296478);
+assert.equal(residences.length,14,'北山十三舍与社团活动中心');
+for(const b of residences){
+  assert(b.door&&passable(...b.door),b.n+' 门前受阻');
+  const title=b.n.replace('大工','');
+  const plaque=text=>game.signs.some(s=>s.text===text&&Math.hypot(s.x-b.door[0],s.z-b.door[1])<4);
+  assert(plaque(title),title+' 缺入口标识');
+  if(b.id!==1384296478){
+    const num=Number(title.match(/[0-9]+/)[0]),zone=num<=5?'A':num<=9?'B':'C';
+    if(zone==='C')assert.equal(b.l,6,title+' 应为地上六层');
+    assert(plaque(String(num))&&plaque('北山 '+zone+' 区'),title+' 楼号或分区错误');
+  }
+  const entry=entryFrame(b.id,3.53);
+  for(const x of [-1.1,0,1.1])route(title+' '+x,entry,[[x,4.32],[x,1.114]]);
+  // Both lower corners must meet the hillside, even beyond the jambs.
+  for(const x of [-1.9,1.9]){
+    let y=entry.floor(x,1.1);
+    for(let z=1.26;z<5;z+=.16){
+      const next=entry.floor(x,z);
+      assert(Math.abs(next-y)<.18,title+' 台阶侧缘悬空 '+x+', '+z);
+      y=next;
+    }
+  }
+}
 let runs=0,total=0,maxDelta=0;
 for(const {name,points,door} of routes)for(const hz of [30,60])for(const dir of [1,-1]){
   const route=dir===1?points:points.slice().reverse();

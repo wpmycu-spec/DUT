@@ -14,8 +14,8 @@ from xml.etree import ElementTree
 
 root = Path(__file__).resolve().parent.parent
 src, assets, review, target = (root / name for name in ("src", "assets", "review", "云游大工"))
-modules = """core atlas footprints shading sight grading maincourt teaching extra libraries xishan sports lake
-wedding rooms fifth life student_mesh avatar cats ride score audio land blocks groves shrubs optics weather render streets content
+modules = """core atlas footprints streetlights fittings shading sight grading maincourt teaching extra fountains libraries xishan sports lake
+wedding rooms fifth life songbirds student_mesh avatar cats ride score audio land blocks sprigs groves shrubs optics weather render streets content
 mobility dorms west shops shuyang southroad westwing academic avenue terraces arrival guards
 quad bus pointer cycling roommates east courts shilin training""".split()
 game = """icons bindings player network map recovery school framing awards walkcard walkprint tours creator catcalling activities ui
@@ -64,8 +64,10 @@ def viewpoints():
         if r.get("cover"):
             r.update(covers[r["id"]])
         if not (re.fullmatch(r"[a-z]+", r["id"]) and r["season"] in range(4)
-                and r["time"] in range(4) and len(r["camera"]) == 7 and
-                all(math.isfinite(x) for x in r["camera"]) and 20 <= r["camera"][6] <= 92):
+                and r["time"] in range(4) and len(r["camera"]) == 7
+                and len(r["target"]) == 3 and 20 <= r["vertical"] <= 92
+                and all(math.isfinite(x) for x in r["camera"] + r["target"])
+                and 20 <= r["camera"][6] <= 92 and r["tip"].strip() and r["portraitTip"].strip()):
             raise ValueError("Invalid scenic view")
     return records
 
@@ -96,6 +98,12 @@ def build(dev=False, dest=None, *, street=False):
     if len(seal) != 1 or seal[0].tag != '{http://www.w3.org/2000/svg}path':
         raise ValueError("Expected one outline in dut-seal.svg")
     script += "const DUT_SEAL=" + json.dumps(seal[0].attrib['d']) + ";\n"
+    # Keep the two distinct 大 outlines in their original reading order.
+    wordmark = ElementTree.parse(assets / 'dut-name.svg').getroot()
+    if (wordmark.get('viewBox') != '0 0 36 270' or
+            [p.get('aria-label') for p in wordmark] != list('大连理工大学')):
+        raise ValueError("Expected six vertical glyphs in dut-name.svg")
+    script += "const DUT_NAME=" + json.dumps(''.join(p.attrib['d'] for p in wordmark)) + ";\n"
     script += "".join(code(name) for name in modules)
     if dev or street:
         # Give the inspector and street preview the same definite viewport
@@ -143,8 +151,20 @@ def build(dev=False, dest=None, *, street=False):
         script += "const WINTER_VIEWS=" + json.dumps(shots, ensure_ascii=False) + ";\n"
         views = viewpoints()
         for place in views:
-            place['image'] = uri(assets / 'views' / (place['id'] + '.webp'), 'image/webp')
+            image = uri(assets / 'views' / (place['id'] + '.webp'), 'image/webp')
+            if place.get('cover'):
+                place['image'] = image
+            else:
+                # Only cover thumbnails appear before the campus is ready.
+                defer('scenic-' + place['id'], image)
         script += "const SCENIC_VIEWS=" + json.dumps(views, ensure_ascii=False, separators=(',', ':')) + ";\n"
+        marks = json.loads(read(assets / 'rear.json'))
+        if (len(marks) != 144 or any(len(row) != 3 or not all(isinstance(v, int) for v in row)
+                                     for row in marks)
+                or any(a[:2] == b[:2] for a, b in zip(marks, marks[1:]))):
+            raise ValueError('Invalid rear-view camera strip')
+        script += "const RIDE_VIEWS={marks:" + json.dumps(marks, separators=(',', ':')) + ",src:null};\n"
+        defer("rear", uri(assets / 'rear.webp', 'image/webp'))
         voices = {}
         for k in sounds:
             key = Path(k).name

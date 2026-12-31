@@ -849,6 +849,7 @@ function* libraryCourts(B) {
     }
     slab(n,0,-39.612,24.823,5.319,4.32,stone,-.016,true);
     doors(n,0,-41.996,4.32,6,stainless,.992);
+    n.box(0,7.657,-42.013,6.061,.865,.653,'#51463f',0,'metal');
     n.sign(0,7.657,-41.672,5.954,.768,'伯 川 图 书 馆','#ded4b6','#4f4541',0,'kai');
     n.block(0,-41.946,9.854,.456);
     rivers(n.frame(0,-38.474));
@@ -1485,7 +1486,6 @@ function* libraryCourts(B) {
       }else{
         a.box(0,.059,0,len+.055,.161,1.138,'#6a5940');
         courtHedge(a,0,0,len+.14,.596,.937);
-        a.box(0,.374,0,len+.087,.42,.783,'#547236',0,'leaf');
         a.block(0,0,len+.016,1.004);
       }
     }
@@ -1498,7 +1498,7 @@ function* libraryCourts(B) {
         line(cx+t*1.159,z,.047,3.314);
       }
       for(let i=0;i<4;i++)cycle(f,cx,z+(i-1.5)*1.309,side*PI/2+.124*Math.sin(i*17),
-        i===0||i===2?'yellow':i===3&&side>0?'blue':false,i===3?'#c06848':'#3e8594');
+        i===0||i===2||i===3&&side>0,i===3?'#c06848':'#3e8594');
     }
     f.box(-2.899,1.056,-10.733,.078,2.113,.078,iron,0,'metal');
     f.box(-2.899,1.981,-10.733,1.212,.492,.087,'#285d90',0,'metal');
@@ -1827,8 +1827,17 @@ function* libraryCourts(B) {
           atan2(dz,dy),-atan2(dx,hypot(dy,dz))]);
       }
     }
-    function tunic(skin,lift,woman) {
+    const eyes=mat4();
+    function tunic(skin,lift,woman,blink) {
       head.makeRotationX(-.24*lift).setPosition(0,.709,.018).premultiply(body);
+      // Lids and the highlight keep the same pivot when the face tilts
+      // up with the flag. The rigid fittings still share two cached cuts.
+      eyes.copy(head);
+      const e=eyes.elements;
+      for(let k=0;k<3;k++){
+        e[12+k]-=.003*e[4+k];
+        e[4+k]*=1-.93*blink;
+      }
       // Store the rigid fittings once per cut. Reuse the same local
       // matrices when the wearer moves, including the tilt of the head.
       const parts=cuts[woman?1:0];
@@ -1878,9 +1887,9 @@ function* libraryCourts(B) {
       for(const s of both) {
         part(oval,head,skin,s*.103,-.018,0,.04,.065,.038);
         // Turn the outer corners back along the cheek on both sides.
-        part(oval,head,black,s*.043,-.003,.1,.025,woman?.026:.02,.012,0,0,s*.56);
+        part(oval,eyes,black,s*.043,0,.1,.025,woman?.026:.021,.012,0,0,s*.56);
         part(bar,head,black,s*.043,.022,.091,.043,woman?.006:.008,.008,0,s*(woman?.17:.098),s*.56);
-        if(woman)part(oval,head,white,s*.04,.001,.108,.006,.007,.004);
+        part(oval,eyes,white,s*.04,.004,.107,.006,.006,.004);
       }
       part(oval,head,skin,0,-.031,.11,.025,.046,.028,-.3);
       part(oval,head,woman?0xa44749:0x8c5142,0,-.065,.107,.052,woman?.013:.008,.009,.25);
@@ -1962,6 +1971,7 @@ function* libraryCourts(B) {
         phase==='stand'?smooth(1.59-2*progress):0;
       const pull=phase==='hoist'?TAU*12*progress*(lowering?-1:1):0;
       uniform.opacity=shadow.material.opacity=smooth(14*(enter?progress:leave?1-progress:1));
+      const portrait=typeof mode!=='undefined'&&(mode?.kind==='camera'||mode?.kind==='wed');
       for(let i=-2;i<=2;i++){
         const handler=i===0,x=2.156*i,z=.62+1.516*abs(i)+remaining;
         const yaw=mix(leave?(x>0?TAU:0):PI,PI+atan2(x,z),turn);
@@ -1972,7 +1982,8 @@ function* libraryCourts(B) {
         const woman=abs(i)===2,stature=woman?(i<0?.949:.963):1;
         body.makeRotationY(yaw).scale(scale.set(woman?.911:1,stature,1)).setPosition(x,ground+hip*stature,z);
         part(shadow,body,0,0,.004-hip,0,.774,1,.707+.389*weight);
-        tunic(skinTones[i+2],gesture,woman);
+        const blink=portrait?0:smooth(1-abs((elapsed+7.2+i*1.63)%(4.06+.19*i)-.12)/.104);
+        tunic(skinTones[i+2],gesture,woman,blink);
         if(handler){
           // The folded cloth rests on both gloves on the way to the
           // halyard at dawn, and on the way back at dusk.
@@ -1986,7 +1997,11 @@ function* libraryCourts(B) {
         }
       }
       painted=true;
-      for(const mesh of squad.children)mesh.instanceMatrix.needsUpdate=true;
+      for(const mesh of squad.children){
+        const a=mesh.instanceMatrix;
+        a.clearUpdateRanges();a.addUpdateRange(0,mesh.count*a.itemSize);
+        a.needsUpdate=true;
+      }
     };
   }
 
@@ -2155,6 +2170,7 @@ function* libraryCourts(B) {
     cloth.boundingSphere=new T.Sphere(V3(1.5,-1.08,0),2.35);
     const {position,uv}=cloth.attributes;
     position.setUsage(T.DynamicDrawUsage);
+    cloth.attributes.normal.setUsage(T.DynamicDrawUsage);
     p.add(flag);
 
     // A moving sky determines the entire ceremony, even if the camera
@@ -2222,13 +2238,12 @@ function* libraryCourts(B) {
           open*(-2.16*v-.139*u*u+.076*u*sin(wave+.56)+.025*u*cos(crease)),
           open*(fold+u*(.21+.34*sin(.72*t+.38*v))));
       }
-      position.needsUpdate=true;
-      cloth.computeVertexNormals();
+      updateCloth(cloth);
     });
   }
 
   function musicFountain() {
-    const x=97.4,z=218.6,ground=B.g(x,z);
+    const {x,z}=fountainShow,ground=B.g(x,z);
     const b=B.frame(x,z,0,ground);
     const waterY=.349;
     flagCourt(b);
@@ -2238,7 +2253,7 @@ function* libraryCourts(B) {
       return [r*Math.cos(theta),r*Math.sin(theta)];
     });
     b.barrier(petals);
-    b.water(petals,waterY);
+    b.water(petals,waterY,{circulating:true});
     const line=(a,c,y,w,d,col,mat='granite')=>b.beam([a[0],y,a[1]],[c[0],y,c[1]],w,d,col,mat);
     // Splayed granite coping and an inset bronze band follow the original
     // scallops. Use the same edge vertices for adjoining stones at the cusps.
@@ -2264,7 +2279,7 @@ function* libraryCourts(B) {
       return [r*cos(TAU*i/16),r*sin(TAU*i/16)];
     });
     const innerY=.784;
-    b.water(star,innerY);
+    b.water(star,innerY,{circulating:true});
     for(let i=0;i<16;i++) {
       const p=star[i],q=star[(i+1)%16];
       line(p,q,.542,.52,.54,'#516f76');
@@ -2299,139 +2314,7 @@ function* libraryCourts(B) {
     circuit(4,24,7.48,.054);
     circuit(5,24,10.46,.066);
 
-    const attribute=n=>new T.InstancedBufferAttribute(new Float32Array(jets.length*n),n);
-    const nozzle=attribute(4),arc=attribute(4),lamp=attribute(4);
-    arc.setUsage(T.DynamicDrawUsage);lamp.setUsage(T.DynamicDrawUsage);
-    jets.forEach((j,i)=>nozzle.setXYZW(i,j.x,j.y,j.z,j.width));
-    const group=new T.Group();
-    group.name='音乐喷泉 · 水柱';
-    group.position.y=waterY;
-    b.add(group);
-    const params={clock:{value:0},dusk:{value:0},pixels:typeof uniforms==='undefined'?{value:900}:uniforms.uLevel};
-    // Launch and impact positions are shared by the stream, the freely
-    // falling spray and the interference rings on the water. Only the
-    // pump parameters and lamp colours need uploading each frame.
-    const path=`
-      uniform float clock,dusk,pixels;
-      attribute vec4 nozzle,arc,lamp;
-      varying vec3 hue;
-      vec3 jet(float t){
-        return nozzle.xyz+vec3(arc.x*t,(4.*arc.y*t+arc.w)*(1.-t),arc.z*t);
-      }
-      float seed(){return dot(nozzle.xz,vec2(1.24,3.11));}
-    `;
-    function layer(source,vs,fs,points=false,additive=false){
-      const g=new T.InstancedBufferGeometry().copy(source);
-      g.instanceCount=jets.length;
-      g.setAttribute('nozzle',nozzle);g.setAttribute('arc',arc);g.setAttribute('lamp',lamp);
-      g.boundingSphere=new T.Sphere(V3(0,4,0),15);
-      const material=new T.ShaderMaterial({uniforms:params,vertexShader:path+vs,
-        fragmentShader:'varying vec3 hue; uniform float clock,dusk;\n'+fs,
-        transparent:true,depthWrite:false,side:T.DoubleSide,
-        blending:additive?T.AdditiveBlending:T.NormalBlending});
-      material.forceSinglePass=true;
-      const mesh=points?new T.Points(g,material):new T.Mesh(g,material);
-      mesh.renderOrder=1+group.children.length;
-      group.add(mesh);
-      return mesh;
-    }
-    // Two horizontal splashes per arc. Glints spread from the moving
-    // landing point while the underwater lamp stays at the nozzle.
-    const discs=new T.BufferGeometry();
-    discs.setAttribute('position',new T.Float32BufferAttribute([
-      -1,-1,0, 1,-1,0, 1,1,0, -1,1,0, -1,-1,1, 1,-1,1, 1,1,1, -1,1,1
-    ],3));
-    discs.setIndex([0,1,2,0,2,3,4,5,6,4,6,7]);
-    const wakes=layer(discs,`
-      varying vec4 ripple;
-      void main(){
-        float hit=position.z;
-        vec3 p=jet(hit);p.y=nozzle.y+.015;
-        p.xz+=position.xy*mix(1.32,.77,hit);
-        gl_Position=projectionMatrix*modelViewMatrix*vec4(p,1.);
-        ripple=vec4(position.xy,hit,seed());
-        hue=mix(lamp.rgb,vec3(.72,.93,1.),hit*.42);
-      }`,`
-      varying vec4 ripple;
-      void main(){
-        vec2 q=ripple.xy;
-        float r=length(q);
-        float wave=r+.018*sin(q.x*17.+clock*3.)*sin(q.y*21.-clock*3.);
-        float foam=pow(.5+.5*cos(27.*wave-clock*11.+ripple.w),7.);
-        float falloff=max(0.,1.-r);
-        float glow=pow(falloff,2.6)*mix(.26+.66*dusk,.58,ripple.z);
-        float rings=foam*ripple.z*falloff*.59;
-        gl_FragColor=vec4(hue,glow+rings);
-      }`,false,true);
-
-    // A camera-facing cross section swept along the ballistic path gives
-    // the stream a soft, refractive edge even when viewed down its axis.
-    layer(new T.PlaneGeometry(1,1,1,32),`
-      varying vec3 water;
-      void main(){
-        float u=uv.y,side=2.*uv.x-1.;
-        vec4 eye=modelViewMatrix*vec4(jet(u),1.);
-        vec3 tangent=mat3(modelViewMatrix)*vec3(arc.x,4.*arc.y*(1.-2.*u)-arc.w,arc.z);
-        vec3 axis=cross(eye.xyz,tangent);
-        float flow=(u-lamp.w)*69.11504+seed();
-        float width=nozzle.w*(1.+.47*u+1.38*u*u)*(.97+.081*sin(flow));
-        eye.xyz+=side*max(width,-eye.z/pixels)*axis*inversesqrt(max(.00001,dot(axis,axis)));
-        gl_Position=projectionMatrix*eye;
-        water=vec3(u,side,flow);
-        hue=mix(lamp.rgb,vec3(.89,.969,1.),(.19+.28*u)*(1.-.4*dusk));
-      }`,`
-      varying vec3 water;
-      void main(){
-        float u=water.x,f=water.z;
-        float x=water.y+.083*sin(f+water.y*3.);
-        float d=abs(x);
-        float gleam=.5+.5*sin(9.*x+f)*cos(21.*x-8./11.*f);
-        float core=1.-smoothstep(.09,.48,d);
-        float mist=1.-smoothstep(.15,1.,d);
-        float bubbles=smoothstep(.18,.93,u);
-        float body=.18+.57*core+.29*gleam;
-        vec3 color=mix(hue,vec3(.99,1.,1.),core*(.14+.5*gleam));
-        gl_FragColor=vec4(color,mist*body*(1.-bubbles*.63));
-      }`);
-
-    // Mist and individual droplets travel with the stream. A taller
-    // parabola takes longer to traverse under the same gravity.
-    const particles=new T.BufferGeometry(),seeds=[],rng=randomSeed(1673);
-    for(let i=0;i<88;i++)seeds.push(rng(),rng()*TAU,rng());
-    particles.setAttribute('position',new T.Float32BufferAttribute(seeds,3));
-    const spray=layer(particles,`
-      varying float density;
-      void main(){
-        float a=position.y+seed(),v=position.z;
-        float u=fract(position.x+lamp.w+seed());
-        vec2 axis=vec2(cos(a),sin(a));
-        vec3 p=jet(u);
-        float fan=nozzle.w*(1.+5.6*u*u);
-        p.xz+=axis*(fan*v+.046*u);
-        p.y+=sin(7.*a)*v*fan*.77;
-        float size=(.047+.069*v)*(1.+nozzle.w*3.);
-        density=.81;
-        if(v<.24){
-          float age=fract(position.x+clock*(1.91+v));
-          p=jet(1.);
-          p.xz+=axis*age*(.31+v*1.23);
-          p.y+=age*(1.-age)*(.61+v*2.63);
-          density=1.-age*.7;
-        }else if(v>.83){
-          size=fan*3.5;
-          density=.071+.035*dusk;
-        }
-        vec4 eye=modelViewMatrix*vec4(p,1.);
-        gl_Position=projectionMatrix*eye;
-        gl_PointSize=clamp(size*pixels*.5*projectionMatrix[1][1]/max(.2,-eye.z),1.,96.);
-        hue=mix(lamp.rgb,vec3(1.),.22+.53*position.x);
-      }`,`
-      varying float density;
-      void main(){
-        vec2 p=2.*gl_PointCoord-1.;
-        float falloff=max(0.,1.-dot(p,p));
-        gl_FragColor=vec4(hue,density*falloff*falloff);
-      }`,true);
+    const {group,arc,lamp,params,spray,wakes}=fountainLayers(b,waterY,jets,'音乐喷泉 · 水柱');
 
     // Three eight-second phrases: a rising crown, crossing fans and a
     // chase around the rim. Ease between them over the last two beats.
@@ -2440,20 +2323,23 @@ function* libraryCourts(B) {
       [[.83,.88,1],[.85,.52,1],[.36,.64,1],[1,.53,.71],[.24,.94,1]],
       [[1,.91,.67],[1,.61,.41],[.92,.43,.66],[.28,.85,1],[.52,.51,1]]
     ];
-    let last=-1;
+    let last=-1,previousPalette;
+    group.visible=false;
     B.tick((t,dt,ctx)=>{
-      const d=dist2(ctx.x,ctx.z,b.x,b.z);
-      group.visible=!ctx.indoor&&ctx.season!==3&&d<300**2;
+      const above=max(0,(ctx.h??b.y)-b.y-waterY);
+      const d=dist2(ctx.x,ctx.z,b.x,b.z)+above*above;
+      group.visible=!ctx.indoor&&d<300**2;
       if(!group.visible)return;
-      const lite=typeof quality!=='undefined'&&quality===0;
+      const lite=typeof quality!=='undefined'&&quality===0||
+        typeof visualOptions!=='undefined'&&visualOptions.conserve;
       spray.visible=d<135**2;wakes.visible=d<112**2;
       spray.geometry.setDrawRange(0,d>72**2?28:lite?50:88);
       params.clock.value=t;
-      const light=smooth(ctx.night/.57);
-      if(t>last&&t-last<(d>130**2?.083:.015)&&abs(light-params.dusk.value)<.01)return;
+      const light=smooth(ctx.night/.57),palette=ctx.season===3?winterFountain:colours;
+      if(palette===previousPalette&&t>=last&&t-last<(d>130**2?.083:lite?.031:.015)&&abs(light-params.dusk.value)<.01)return;
       const step=last<0?0:clamp(t-last,0,.25);
-      last=t;params.dusk.value=light;
-      const part=floor(t/8)%3,blend=smooth(t%8-7),next=(part+1)%3;
+      last=t;params.dusk.value=light;previousPalette=palette;
+      const span=fountainShow.phrase,part=floor(t/span)%3,blend=smooth(t%span-span+1),next=(part+1)%3;
       const crown=(part===0?1-blend:next===0?blend:0);
       const weave=(part===1?1-blend:next===1?blend:0);
       const chase=1-crown-weave;
@@ -2490,7 +2376,7 @@ function* libraryCourts(B) {
         // Integrate the changing flight rate (1 / sqrt(8h/g)) so a
         // pressure change cannot jump the droplets after a long session.
         jets[n].phase=(jets[n].phase+step*sqrt(1.226/height))%1;
-        const key=max(0,k-1),a=colours[part][key],q=colours[next][key];
+        const key=max(0,k-1),a=palette[part][key],q=palette[next][key];
         lamp.setXYZW(n,mix(.52,mix(a[0],q[0],blend),light),
           mix(.86,mix(a[1],q[1],blend),light),mix(.98,mix(a[2],q[2],blend),light),jets[n].phase);
       }
@@ -2661,7 +2547,7 @@ function* libraryCourts(B) {
           }
         }
       }
-      for(let i=0;i<3;i++)cycle(q,s*(5.569+i*1.35),13.757+.117*i,s*(.145+.099*i),i===1?false:i===2&&s<0?'yellow':'blue',s<0?'#1c798b':'#5f675b');
+      for(let i=0;i<3;i++)cycle(q,s*(5.569+i*1.35),13.757+.117*i,s*(.145+.099*i),i!==1,s<0?'#1c798b':'#5f675b');
       q.box(s*4.194,1.477,6.3,.055,.865,9.816,'#b53f37',0,'flat');
       q.sign(s*4.148,1.488,6.3,8.617,.341,s<0?'海纳百川    自强不息':'厚德笃学    知行合一','#fff2d5',null,-s*PI/2,'kai');
       for(let j=0;j<16;j++){
@@ -3223,7 +3109,7 @@ function* libraryCourts(B) {
       slab(box,0,0,3.104,6.68,3.188,'#858884');
       box.block(0,0,3.104,6.68);
       box.box(0,3.251,0,3.225,.167,6.814,lightTile);
-      box.box(0,3.407,0,2.998,.325,6.467,'#638146',0,'leaf');
+      box.leafBed(0,3.407,0,2.998,.325,6.467,'#638146');
       for(let j=0;j<4;j++)box.box(0,.682+j*.705,3.372,3.044,.055,.077,'#737779');
       for(let row=0;row<15;row++) {
         const u=(row+.5)/15,z=u*8.312,y=2.668-u*2.366;

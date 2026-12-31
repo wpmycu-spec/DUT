@@ -525,6 +525,52 @@ function gates(){
     assert(staff.every(g=>g.duty==='wave'));
     assert(checkSkeletons(b.scene)>=staff.length);
   }
+  // A paused seek must choose the same wrist, turn and gesture as playback,
+  // including reversing the action after the guide is already waving.
+  const guide=guards.find(g=>g.id==='west-1');
+  function welcome(t,dt=0,welcomeLine='welcome'){
+    b.advance(51,dt,{x:guide.x-10,z:guide.z+2,h:1.67,season:1,welcomeTime:t,welcomeLine});
+    const hands=[];
+    b.scene.traverseVisible(mesh=>{
+      if(!mesh.isSkinnedMesh)return;
+      const head=mesh.skeleton.getBoneByName('脑袋');
+      if(Math.abs(head.getWorldPosition(new T.Vector3()).x-guide.x)>.5)return;
+      const wrist=mesh.skeleton.getBoneByName('手-1').getWorldPosition(new T.Vector3());
+      hands.push(wrist)
+    });
+    assert.equal(hands.length,1);
+    return hands[0]
+  }
+  const salute=welcome(.8),wave=welcome(2.1);
+  assert(wave.distanceTo(salute)>.14);
+  assert(welcome(.8).distanceTo(salute)<.001);
+  let previous=salute;
+  for(let i=49;i<=126;i++){
+    const wrist=welcome(i/60,1/60);
+    assert(wrist.y>1.39&&wrist.distanceTo(previous)<.04,'discontinuous greeting');
+    previous=wrist
+  }
+  assert(wave.distanceTo(previous)<.001);
+  welcome(2);assert.equal(guide.speech,0);
+  welcome(2,0,'reunion');assert(guide.speech>.8);
+  welcome(1.5);assert(guide.speech>.8);
+  welcome(1.5,0,'reunion');assert.equal(guide.speech,0);
+  welcome(-1.5);
+  assert.equal(guide.speech,0);
+  assert.equal(guide.duty,'guide');
+  // A patrol may be several strides away by the time the player has read
+  // the first answer. Keep the speaker still and facing the dialogue eye.
+  const patrol=guards.find(g=>g.id==='south-2'),{x,z}=patrol;
+  const conversation={x:x-2,z,h:1.51,season:1,speaker:patrol};
+  patrol.hello();
+  for(let i=0;i<110;i++){
+    b.advance(60+i/10,.1,conversation);
+    assert.equal(patrol.x,x);assert.equal(patrol.z,z);
+    assert(Math.abs(patrol.yaw+Math.PI/2)<1e-6)
+  }
+  assert.equal(patrol.action,'idle');
+  for(let i=0;i<35;i++)b.advance(71+i/10,.1,{...conversation,speaker:null});
+  assert(Math.hypot(patrol.x-x,patrol.z-z)>.1,'patrol did not resume');
   console.log('Gate greetings and uniforms',guards.length);
 }
 
@@ -545,7 +591,7 @@ function arrivals(){
   };
   const extent=(m,k)=>Math.hypot(m[k],m[k+1],m[k+2]);
   const submitted=new Map();
-  let reused=0,changed=0;
+  let reused=0,changed=0,contact=0,maxGap=0;
   for(let i=0;i<48;i++){
     b.advance(i/20,.05,{x:-91.21,z:159.24,h:1.66,night:0,season:i%4});
     // Some view changes happen before the previous colours are consumed.
@@ -568,7 +614,10 @@ function arrivals(){
       // Both encodings must yield an affine transform for every slot.
       const matrix=new T.Matrix4(),m=matrix.elements;
       for(let j=0;j<o.count;j++){
-        if(o.packed)assert.equal(o.instanceMatrix.array[16*j+15],-1);
+        if(o.packed){
+          const scale=o.instanceMatrix.array[16*j+15];
+          assert(scale===-1||scale===-4,'bad packed scale on '+o.name);
+        }
         o.getMatrixAt(j,matrix);
         assert(m[3]===0&&m[7]===0&&m[11]===0&&m[15]===1);
       }
@@ -579,13 +628,39 @@ function arrivals(){
       const h=extent(m,4),width=extent(m,0),eye=m[13]-floor(m[12],m[14]);
       assert(h<.28&&width>.14&&width<.22&&eye/h>5.8&&eye/h<7.4,'street proportions');
     }
-    const grips=instances('鞋履与随身物').filter(m=>extent(m,4)<.04&&Math.abs(extent(m,0)/extent(m,8)-.172/.042)<.001);
-    const hands=instances('发型与五官');
+    // In fixed-point a basis vector can lose one unit per coordinate.
+    // Test all three dimensions against the same scale, without dividing
+    // by a short, quantised axis.
+    const grips=instances('鞋履与随身物').filter(m=>{
+      const size=extent(m,0)/.172,unit=Math.sqrt(3)/32768;
+      return size>.84&&size<1.12&&Math.abs(extent(m,4)-size*.027)<2.2*unit&&
+        Math.abs(extent(m,8)-size*.042)<1.25*unit;
+    });
+    const hands=instances('发型与五官').concat(instances('握拉杆'));
     assert.equal(grips.length,2);
     for(const m of grips)assert(hands.some(p=>
       Math.hypot(p[12]-m[12],p[13]-m[13],p[14]-m[14])<.008),'lost suitcase grip');
+    // Sample the actual two leading tyre meshes in world space. Check
+    // both the up-slope and down-slope end throughout a whole stride.
+    const p=b.scene.getObjectByName('新生行李箱').geometry.attributes.position;
+    const q=new T.Vector3(),frame=new T.Matrix4();
+    for(const m of instances('新生行李箱')){
+      frame.fromArray(m);
+      for(const side of [-1,1]){
+        let gap=Infinity;
+        for(let j=0;j<p.count;j++){
+          if(p.getY(j)>0||p.getZ(j)<.042||p.getX(j)*side<.08)continue;
+          q.fromBufferAttribute(p,j).applyMatrix4(frame);
+          gap=Math.min(gap,q.y-floor(q.x,q.z));
+        }
+        maxGap=Math.max(maxGap,Math.abs(gap));contact++;
+        assert(Math.abs(gap)<.003,'case wheel off ground '+gap);
+      }
+    }
   }
   assert(reused>0&&changed>submitted.size);
+  assert.equal(contact,192);
+  console.log('Luggage tyres',contact,'on incline, maximum clearance mm',(maxGap*1000).toFixed(3));
   console.log('Arrival proportions, stable instance colours and suitcase grips on sloping pavement');
 }
 
@@ -625,7 +700,8 @@ function ambientCrowd(){
   const script=readFileSync(join(project,'src','life.js'),'utf8');
   const scene=Function('THREE','visualOptions','B',script+
     "\nlet activeScene='walk';buildLife(B);return s=>{activeScene=s}")(T,options,b);
-  const jackets=b.scene.getObjectByName('外套'),wings=b.scene.getObjectByName('海鸥翼根');
+  const jackets=b.scene.getObjectByName('外套');
+  const wings=['海鸥飞羽','海鸥远翼'].map(name=>b.scene.getObjectByName(name));
   const sample=(crowd,x,z,t)=>{
     options.crowd=crowd;
     b.advance(t,.02,{x,z,h:8,night:0,season:1});
@@ -647,7 +723,8 @@ function ambientCrowd(){
       }
       pairs.sort();
     }
-    return {ids:ids.sort(),pairs,birds:wings.count,riders:b.traffic.walkers.filter(p=>p.role===1).length,
+    const birds=wings[0].count+wings[1].count;
+    return {ids:ids.sort(),pairs,birds,riders:b.traffic.walkers.filter(p=>p.role===1).length,
       luggage:b.traffic.walkers.filter(p=>p.luggage).length};
   };
   const levels=[.25,.5,.75,1];
@@ -664,6 +741,7 @@ function ambientCrowd(){
   assert(heights.length>=16&&Math.abs(mean-1.51)<.025,'street students out of scale');
   assert(Math.max(...heights)-Math.min(...heights)>.12,'lost height variety');
   const track=levels.map(n=>sample(n,202,276,3));
+  assert(track[3].birds>0);
   assert(roads[3].pairs.length>0);
   for(const [i,level] of levels.entries()){
     for(const [p,q] of roads[3].pairs){
@@ -702,6 +780,28 @@ function ambientCrowd(){
   scene('ride');
   assert.deepEqual(sample(.25,2000,0,3),roads[3],'arrival film thinned');
   assert.deepEqual(sample(.25,202,276,3),track[3]);
+  // Near and distant flocks each use one matrix per bird. Compare
+  // both sets of transforms to an independent frustum over a full turn.
+  const camera=new T.PerspectiveCamera(65,16/9,.18,1000);
+  camera.position.set(202,8,276);
+  let kept=0,dropped=0;
+  for(let i=0;i<16;i++){
+    camera.rotation.set(.16,i*Math.PI/8,0,'YXZ');camera.updateMatrixWorld();
+    const frustum=new T.Frustum().setFromProjectionMatrix(
+      new T.Matrix4().multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse));
+    function flock(mirrorWater){
+      b.advance(3+i/8,.02,{x:202,z:276,h:8,camera,season:1,night:0,mirrorWater});
+      return wings.flatMap(mesh=>Array.from({length:mesh.count},
+        (_,j)=>mesh.instanceMatrix.array.slice(j*16,j*16+16)))
+    }
+    const all=flock(undefined),main=flock(null);
+    assert.deepEqual(flock({y:1}),all,'reflected gull lost a wing');
+    assert.deepEqual(main,all.filter(m=>frustum.intersectsSphere(
+      new T.Sphere(new T.Vector3().fromArray(m,12),1.52))));
+    kept+=main.length;dropped+=all.length-main.length
+  }
+  assert(kept&&dropped);
+  console.log('Gull instances across 16 directions',{kept,dropped});
   console.log('Crowd levels',roads.map(m=>m.ids.length),'including riders',roads.map(m=>m.riders),
     'runners',track.map(m=>m.ids.length));
 }
@@ -725,6 +825,40 @@ function sidesteps(){
     assert(p,'no walker on test street');
     const u=Math.sin(p.yaw),v=Math.cos(p.yaw);
     return {b,p,u,v};
+  }
+  // A short chase camera passes over a walker at the lower frame edge.
+  // Keep the visible crown until the near rectangle can cut into the head.
+  {
+    const {b,p,u,v}=approach();
+    const camera=new T.PerspectiveCamera(80,1.61,.18,600);
+    const x=p.x-.4*u,z=p.z-.4*v;
+    function overhead(h,near=.18,first=false){
+      const person={...actor,x:first?x:p.x+2.36*u,z:first?z:p.z+2.36*v};
+      camera.near=near;camera.updateProjectionMatrix();
+      camera.position.set(x,h,z);camera.lookAt(x+2.76*u,1.01,z+2.76*v);
+      camera.updateMatrixWorld();
+      b.traffic.players.length=0;
+      if(!first)b.traffic.players.push(person);
+      b.advance(8,dt,{x,z,h,person,camera,season:2,night:0,mirrorWater:false});
+      return b.traffic.walkers.find(q=>q.phase===p.phase);
+    }
+    const q=overhead(2.18);
+    assert(q&&d(p,q)<.001,'lost walker under a clear chase camera');
+    const hair=b.scene.getObjectByName('发顶'),pos=hair.geometry.attributes.position;
+    const m=new T.Matrix4(),point=new T.Vector3();
+    let visible=false;
+    for(let i=0;i<hair.count&&!visible;i++){
+      hair.getMatrixAt(i,m);
+      if(d(p,point.setFromMatrixPosition(m))>.3)continue;
+      for(let j=0;j<pos.count;j++){
+        point.fromBufferAttribute(pos,j).applyMatrix4(m).project(camera);
+        if(Math.max(Math.abs(point.x),Math.abs(point.y),Math.abs(point.z))<1){visible=true;break}
+      }
+    }
+    assert(visible,'fixture must show the crown in the frame');
+    assert(!overhead(1.63),'low camera entered the walker');
+    assert(!overhead(2.18,.52),'ignored the lower corners of the near plane');
+    assert(!overhead(2.18,.18,true),'first-person shoulder clearance was lost');
   }
   for(const width of [1.66,3.8]){
     const {b,p,u,v}=approach();
@@ -756,6 +890,114 @@ function sidesteps(){
     assert(q,'pedestrian vanished beside a trunk at step '+i);
     assert(b.free(q.x,q.z,.282),'pedestrian inside obstacle');
   }
+
+  // A post stands between the original line and a clear parallel lane.
+  // The walker must turn back or pass it on foot, without disappearing.
+  {
+    const {b,p,u,v}=approach(),dt=1/30;
+    const person={...actor,x:p.x+3.8*u+.14*v,z:p.z+3.8*v-.14*u};
+    b.free=(x,z,r)=>Math.hypot((x-p.x)*u+(z-p.z)*v-2.57,(x-p.x)*v-(z-p.z)*u+.56)>r+.09;
+    let last=p;
+    for(let i=1;i<=108;i++){
+      b.advance(8+i*dt,dt,{...ctx,x:person.x,z:person.z,person});
+      const q=b.traffic.walkers.find(a=>a.phase===p.phase);
+      assert(q&&b.free(q.x,q.z,.282),'walked through post on a sidestep '+i);
+      assert(d(last,q)<.081,'jumped over post');
+      last=q;
+    }
+  }
+
+  // Walk level with a classmate while looking around. localAvatar() hands
+  // renderWalk a fresh object each frame. Only third person adds it to
+  // traffic.players, and it must never count as a second obstacle there.
+  function beside(gap,third,rate,wall=0,hitch=0){
+    const {b,p,u,v}=approach();
+    const camera=new T.PerspectiveCamera(63,1.61,.18,600);
+    const across=q=>(q.x-p.x)*v-(q.z-p.z)*u;
+    if(wall)b.free=(x,z,r)=>Math.abs(across({x,z}))<wall-r;
+    let last=0,shift=0,count=0,nearest=Infinity,peak=0;
+    for(let i=1;i<=74;i++){
+      const t=i/30+(i>=29?hitch:0),along=p.speed*t;
+      const offset=rate===1?gap+Math.max(0,25-i)*.05*Math.sign(gap):gap;
+      const travel=rate*along+(rate<0?4:rate>1?-4:0);
+      const person={...actor,x:p.x+u*travel+v*offset,y:p.y,z:p.z+v*travel-u*offset,action:'walk'};
+      const angle=p.yaw+2.4*Math.cos(t*5),sn=Math.sin(angle),cs=Math.cos(angle);
+      const x=person.x-(third?2.72*sn:0),z=person.z-(third?2.72*cs:0),h=third?2.14:1.66;
+      camera.position.set(x,h,z);camera.lookAt(person.x+sn,1.25,person.z+cs);
+      camera.updateMatrixWorld();
+      if(third)b.traffic.players[0]=person;
+      b.advance(8+t,t-last,{x,z,h,person,camera,season:2,night:0,mirrorWater:false});
+      const q=b.traffic.walkers.find(a=>a.phase===p.phase);
+      // Once a passer is well behind the player they may leave the frame.
+      const close=Math.hypot(travel-along,offset)<2.8;
+      if(close){
+        count++;
+        assert(q,'lost classmate while turning at '+i);
+        const lateral=across(q);
+        assert(Math.abs((q.x-p.x)*u+(q.z-p.z)*v-along)<.01,'blocked a clear lane');
+        if(rate===1||count>1)assert(Math.abs(lateral-shift)<=1.45*(t-last),'sideways jump');
+        if(gap)assert(lateral*gap<.0001,'crossed the player');
+        nearest=Math.min(nearest,d(person,q));peak=Math.max(peak,Math.abs(lateral));
+        shift=lateral;
+      }
+      last=t;
+    }
+    assert(count>23&&nearest>.63,'walkers overlapped or interaction too short');
+    const limit=rate!==1?.81:Math.abs(gap)>.8?.04:.21;
+    assert(peak<limit,'unnecessary detour of '+peak+' m at '+gap);
+  }
+  for(const third of [false,true])for(const sign of [-1,1]){
+    beside(.84*sign,third,1);
+    beside(.73*sign,third,1,1.1,.333);
+    beside(.62*sign,third,1,1.1);
+    beside(.36*sign,third,-1);
+    beside(.6*sign,third,4.5);
+  }
+  beside(0,false,-1);
+  beside(0,true,4.5);
+
+  // Ride up to a classmate on the same road, on both sides. The
+  // approach must remain continuous at full throttle, even downhill.
+  for(const [grade,gap,third] of [[.12,.31,false],[0,.41,false],[0,-.41,true],[-.084,-.21,true]]){
+    const {b,p,u,v}=approach(),dt=1/30;
+    const speed=15.8*(1-2.5*grade),camera=new T.PerspectiveCamera(65,16/9,.18,600);
+    b.floor=(x,z)=>grade*((x-p.x)*u+(z-p.z)*v);
+    let last=0,cleared=false;
+    for(let i=0;i*dt*(speed-p.speed)<12;i++){
+      const t=i*dt,along=speed*t-12,x=p.x+u*along+v*gap,z=p.z+v*along-u*gap;
+      const person={...actor,x,z,y:b.floor(x,z),yaw:p.yaw,action:'bike'};
+      const arm=third?3:0;
+      if(third)b.traffic.players[0]=person;
+      camera.position.set(x-arm*u,person.y+(third?2.34:1.61),z-arm*v);
+      camera.lookAt(x+6*u,person.y+1.5,z+6*v);camera.updateMatrixWorld();
+      b.advance(8+t,dt,{x:camera.position.x,z:camera.position.z,h:camera.position.y,
+        camera,person,season:2,night:0,mirrorWater:null});
+      const q=b.traffic.walkers.find(a=>a.phase===p.phase);
+      assert(q,'lost classmate at bike speed '+speed+' on frame '+i);
+      const side=(q.x-p.x)*v-(q.z-p.z)*u;
+      assert(side*gap<.001&&Math.abs(side-last)<1.45*dt,'abrupt or inward sidestep');
+      if(12+p.speed*t-speed*t>2.2&&Math.abs(side-gap)>.62)cleared=true;
+      last=side;
+    }
+    assert(cleared,'sidestep came too late on grade '+grade);
+  }
+  // Changing travel mode, a cut or a short indoor visit must not
+  // project a spurious path down the road on the next outdoor frame.
+  for(const [from,to,step,indoors] of [['walk','bike',.54],['bike','walk',.34],['bike','bike',.86],['bike','bike',1,true]]){
+    const {b,p,u,v}=approach(),dt=1/30;
+    function frame(i,action,dist){
+      const person={...actor,x:p.x-u*dist+.41*v,z:p.z-v*dist-.41*u,yaw:p.yaw,action};
+      b.advance(8+i*dt,dt,{...ctx,person});
+    }
+    frame(1,from,3+step);
+    if(indoors){
+      b.advance(8+2*dt,dt,{...ctx,indoor:'class'});
+      assert.equal(b.traffic.walkers.length,0,'retained street contacts indoors');
+    }
+    frame(indoors?3:2,to,3);
+    const q=b.traffic.walkers.find(a=>a.phase===p.phase);
+    assert(q&&Math.abs((q.x-p.x)*v-(q.z-p.z)*u)<.001,'predicted across a cut');
+  }
 }
 
 function cycleBrake(){
@@ -783,6 +1025,92 @@ function cycleBrake(){
     if(i>=2&&i<=5)assert(dist<.02&&q.speed<.01,'rider rolled backwards around a roadblock');
     if(i===7)assert(q.speed>0&&q.speed<p.speed,'missing bicycle restart ramp');
     if(i===13)assert(dist>1&&Math.cos(q.yaw-p.yaw)<-.9,'failed to complete the turn');
+  }
+}
+
+function pairedRoad(){
+  const b=fixture(),dt=1/30,t=102.55,ctx={x:2070,z:-8,h:1.68,night:0,season:2};
+  b.g=()=>0;
+  b.data={roads:[{id:705,w:8.2,p:[[1615,0],[2385,0]]}]};
+  const list=b.traffic.walkers=[];
+  const code=readFileSync(join(project,'src','life.js'),'utf8');
+  Function('THREE','B',code+'\nbuildLife(B)')(T,b);
+  b.advance(t,dt,ctx);
+  const i=list.findIndex((p,j)=>p.role===0&&list[j+1]?.role===0&&p.speed===list[j+1].speed&&
+    Math.abs(p.x-ctx.x)<20&&Math.abs(Math.hypot(p.x-list[j+1].x,p.z-list[j+1].z)-.81)<.001);
+  assert(i>=0,'missing walking pair');
+  return {b,dt,t,ctx,list,pair:list.slice(i,i+2)};
+}
+
+function pairBrake(){
+  // Stop a pair well into the walk, when multiplying instantaneous speed
+  // by the whole session time would snap the companion to another step.
+  const {b,dt,t,ctx,list,pair}=pairedRoad();
+  const [p,q]=pair,u=Math.sin(p.yaw),v=Math.cos(p.yaw);
+  const x=(p.x+q.x)/2,z=(p.z+q.z)/2;
+  ctx.person={...actor,x:x+3.64*v,z:z-3.64*u};
+  b.traffic.nearby=[{x:x+u*1.77,y:0,z:z+v*1.77,half:.43,width:4.62,u,v,speed:0}];
+  // Check the rendered sway and bounce in each walker's turning frame.
+  const jackets=b.scene.getObjectByName('外套');
+  function pose(a){
+    const j=list.findIndex(w=>w.phase===a.phase);
+    assert(j>=0&&j<jackets.count,'lost companion in turn');
+    const w=list[j],m=jackets.instanceMatrix.array,k=16*j;
+    const dx=m[k+12]-w.x,dz=m[k+14]-w.z,s=Math.sin(w.yaw),c=Math.cos(w.yaw);
+    return new T.Vector3(dx*c-dz*s,m[k+13]-w.y,dx*s+dz*c);
+  }
+  const start=pair.map(pose),last=start.slice();
+  for(let frame=1;frame<=40;frame++){
+    b.advance(t+frame*dt,dt,ctx);
+    for(const [j,a] of pair.entries()){
+      const now=pose(a),w=list.find(w=>w.phase===a.phase);
+      if(frame>=2&&frame<=11)assert.equal(w.speed,0);
+      if(frame===40)assert(w.speed===a.speed&&Math.cos(w.yaw-a.yaw)<-.9);
+      assert(now.distanceTo(last[j])<(w.speed===0?.001:.018),'step jumped during turn '+[j,frame]);
+      last[j]=now;
+    }
+  }
+  ctx.person=null;b.traffic.nearby=[];
+  b.advance(t,dt,ctx);
+  for(const [j,a] of pair.entries())assert(pose(a).distanceTo(start[j])<.001,'stale step on replay');
+}
+
+function passingView(){
+  // Look along the flank of a stopped minibus. Its centreline goes
+  // offscreen before the students walking or cycling around it.
+  const {b,dt,t,ctx,list,pair}=pairedRoad();
+  const solo=list.find(a=>a.role===0&&a.x>2090),rider=list.find(a=>a.role===1);
+  assert(solo&&rider);
+  const camera=new T.PerspectiveCamera(62,16/9,.18,620),point=new T.Vector3();
+  const edge=Math.PI/2+Math.atan(1/camera.projectionMatrix.elements[0]);
+  const jackets=b.scene.getObjectByName('外套');
+  for(const [gap,people] of [[1,pair],[3,[solo]],[9,[rider]]]){
+    const a=people[0],u=Math.sign(Math.sin(a.yaw));
+    const x=a.x+gap*u*a.speed,z=(a.z+people.at(-1).z)/2;
+    b.traffic.nearby=[{x:x+u*4.2,y:0,z,half:2.76,width:1.14,u,v:0,speed:0}];
+    const cx=x-u*7,cz=z+u*1.59;
+    const view={...ctx,x:cx,z:cz,camera,mirrorWater:null,person:{...actor,x:cx,z:cz}};
+    camera.position.set(cx,ctx.h,cz);
+    for(const [i,deg] of [-2,-1.5,-1,-.5,0,.5,1,-1,0].entries()){
+      const yaw=edge+deg*Math.PI/180;
+      camera.lookAt(cx+u*Math.sin(yaw),ctx.h,cz-u*Math.cos(yaw));camera.updateMatrixWorld();
+      b.advance(t+gap+i*dt,dt,view);
+      for(const p of people){
+        const q=list.find(w=>w.phase===p.phase);
+        assert(q,'lost passing student at frame '+[gap,i]);
+        assert(Math.abs(point.set(q.x,q.y+.83,q.z).project(camera).x)<1);
+        let nearest=Infinity;
+        for(let j=0;j<jackets.count;j++){
+          const m=jackets.instanceMatrix.array,k=16*j;
+          nearest=Math.min(nearest,Math.hypot(m[k+12]-q.x,m[k+14]-q.z));
+        }
+        assert(nearest<.49,'missing visible coat');
+      }
+    }
+    // The wider steering test must not keep drawing the empty lane.
+    b.traffic.nearby=[];
+    b.advance(t+gap+.72,dt,view);
+    assert(!list.some(w=>people.some(p=>p.phase===w.phase)),'kept an offscreen lane');
   }
 }
 
@@ -843,7 +1171,8 @@ function streets(){
   // Use the project's road index, raw elevation and real minibus. Buildings,
   // passengers and adjusted grades are checked separately in the game.
   const script=['core','mobility','bus','life']
-    .map(name=>readFileSync(join(project,'src',name+'.js'),'utf8')).join('\n');
+    .map(name=>readFileSync(join(project,'src',name+'.js'),'utf8')).join('\n')
+    .replace('let posing=false;', 'B.routes={circuits,pathsAt};let posing=false;');
   const world=require(join(project,'assets','world.json'));
   let led='',cameraFrames=0;
   const document={createElement:()=>({getContext:()=>({
@@ -859,6 +1188,20 @@ function streets(){
   )(T,world,document,gaze,null);
   const stops=service.stops;
   assert.equal(stops.length,12);
+  // Compare the full route scan with a warm neighborhood. Cross each
+  // side of the cache boundary and teleport to the next bus stop.
+  const {circuits,pathsAt}=B.routes;
+  assert(circuits.length>150);
+  for(const p of stops){
+    const {x,z}=p;
+    assert(Number.isFinite(x+z));
+    for(const d of [0,11.999,12,12.001,23.9,-12,0]){
+      const near=c=>c.x0<=x+d+146&&c.x1>=x+d-146&&c.z0<=z-d+146&&c.z1>=z-d-146;
+      const expected=circuits.filter(near),found=pathsAt(x+d,z-d).filter(near);
+      assert.equal(found.length,expected.length);
+      assert(found.every((c,i)=>c===expected[i]),'changed pedestrian route order')
+    }
+  }
   const board=(s,dir)=>{
     assert(service.board(s.id,dir));
     assert(!service.board(s.id,dir));
@@ -908,12 +1251,12 @@ function streets(){
   let riders=0,walkers=0;
   for(const [x,z,X,Z] of [[-213,-29,-340,-21],[-99,161,-71,154],[135,-183,136,134]]){
     const yaw=Math.atan2(X-x,z-Z),y=B.floor(x,z);
-    const person={x,y,z,yaw,action:'bike',speed:5};
+    const person={x,y,z,yaw:Math.PI-yaw,action:'bike',speed:5};
     const ctx={x,z,h:y+1.66,person,camera,night:0,season:1};
     camera.position.set(x,ctx.h,z);
     camera.lookAt(X,B.floor(X,Z)+1,Z);
     for(let i=0;i<52;i++){
-      if(i===5)B.traffic.ringBell(person);
+      if(i===5)B.traffic.ringBell({...person,yaw});
       for(const tick of ticks)tick(i*.065,.065,ctx);
       for(const p of B.traffic.walkers){
         if(p.role===1)riders++;
@@ -937,11 +1280,11 @@ function streets(){
 // heights. Compare the traffic records, without exposing internal NPCs.
 function sidewalkStudents(){
   const names=['core','content','arrival','grading','terraces','xishan','west','maincourt',
-    'southroad','mobility','cycling','shuyang','shops','libraries','academic','life'];
+    'southroad','mobility','cycling','shuyang','shops','fountains','libraries','academic','life'];
   const code=names.map(n=>readFileSync(join(project,'src',n+'.js'),'utf8')).join('\n');
   const world=JSON.parse(readFileSync(join(project,'assets','world.json'),'utf8'));
   const opts={crowd:1,conserve:false};
-  const {B,base,current,segD2,paved,scene}=Function('THREE','WORLD','quality','visualOptions',code+`
+  const {B,base,current,segD2,paved,scene,bends}=Function('THREE','WORLD','quality','visualOptions',code+`
     const solidMat={};
     let activeScene='walk';
     fitStreetGrades();adjustXishanTerrain();adjustWestTerrain();indexCampusRoads();
@@ -956,7 +1299,8 @@ function sidewalkStudents(){
     const paths=B.studentWalks;
     B.studentWalks=null;buildLife(B);
     B.studentWalks=paths;buildLife(B);
-    return {B,base:ticks[0],current:ticks[1],segD2,paved,scene:s=>activeScene=s};
+    return {B,base:ticks[0],current:ticks[1],segD2,paved,scene:s=>activeScene=s,
+      bends:()=>{buildLife(B);return ticks.pop()}};
   `)(T,world,0,opts);
   assert.equal(B.studentWalks.length,6);
   const tick=(run,t,ctx)=>{run(t,.1,ctx);return B.traffic.walkers.slice()};
@@ -1017,6 +1361,78 @@ function sidewalkStudents(){
     check(160,1);
   }
   console.log('Sidewalk students on six paved routes, samples',samples);
+  // Recorded approaches to the south slope and the west turnaround.
+  // Hold the initial heading as the classmate starts to follow the bend.
+  // Check the actual feet, not just the group's scalar lane offset.
+  const camera=new T.PerspectiveCamera(63,1.61,.18,600);
+  let run=bends();
+  for(const [start,x,z,u,v,speed,gap,pair,peer] of [
+    [91.47883,-182.2331,224.2432,-.70464,.70957,1.07616,-.53,false],
+    [259.43895,-306.5307,-200.6943,-.30023,-.95387,1.44007,.63,true],
+    [417.37954,-271.7494,-29.7849,-.99984,.01799,1.23565,.75,true],
+    [417.37954,-271.7494,-29.7849,-.99984,.01799,1.23565,.75,true,true]
+  ]){
+    if(peer)run=bends();
+    let last;
+    for(let i=0;i<=(pair?100:122);i++){
+      const dt=1/30,t=i*dt,side=gap+Math.sign(gap)*((pair?.405:0)+.49*Math.max(0,1-t));
+      const px=x+t*speed*u+side*v,pz=z+t*speed*v-side*u,py=B.floor(px,pz);
+      B.traffic.players[0]={...actor,x:px,y:py,z:pz,action:'walk',yaw:Math.atan2(u,v)};
+      let person=B.traffic.players[0];
+      if(peer){
+        // Another online student walks next to the pair. The first
+        // person observer is behind them and absent from the draw list.
+        person.id='peer';
+        const d=Math.max(0,t*speed-3.2)-3.2,ox=x+d*u,oz=z+d*v;
+        person={...actor,x:ox,y:B.floor(ox,oz),z:oz,action:'idle'};
+        camera.position.set(ox,person.y+1.66,oz);
+      }else camera.position.set(px-2.64*u,py+2.13,pz-2.64*v);
+      camera.lookAt(person.x+u,person.y+1.24,person.z+v);camera.updateMatrixWorld();
+      run(start+t,dt,{x:camera.position.x,z:camera.position.z,h:camera.position.y,
+        camera,person,season:2,night:0,mirrorWater:false});
+      const walkers=B.traffic.walkers;
+      if(!last){
+        last=walkers.filter(a=>Math.hypot(a.x-x,a.z-z)<.64);
+        assert.equal(last.length,pair?2:1,'wrong students at start of turn');
+      }
+      // A pair can reverse at a blockage. Once both classmates have
+      // walked behind the chase camera they may be culled normally.
+      if(!peer&&i>60&&last.every(p=>(p.x-px)*u+(p.z-pz)*v< -2.92))break;
+      last=last.map(old=>{
+        const next=walkers.find(a=>a.phase===old.phase);
+        assert(next,'lost student at '+[x,z,i]);
+        assert(Math.hypot(old.x-next.x,old.z-next.z)<(pair?.113:.096),'jumped on bend '+[x,z,i]);
+        assert(Math.abs(old.y-next.y)<.08,'lost ground contact');
+        return next;
+      });
+    }
+  }
+  B.traffic.players.length=0;
+  // Follow a bicycle as it overtakes a walker on the pavement by the
+  // west gate. Close enough to trigger the old circular rider footprint,
+  // but clear of both wheels. Camera distance must not move the feet.
+  const reference=[];
+  for(const third of [false,true]){
+    const run=bends(),u=.9957,v=-.0926,x=-125.7026,z=140.8751,dt=1/30;
+    let phase;
+    for(let i=0;i<=52;i++){
+      const d=-6.2+1.2344*4.55*i*dt,px=x+u*d+v*.89,pz=z+v*d-u*.89;
+      const person={...actor,x:px,y:B.floor(px,pz),z:pz,yaw:Math.atan2(u,v),action:'bike'};
+      if(third)B.traffic.players[0]=person;
+      const arm=third?2.64:0;
+      camera.position.set(px-arm*u,person.y+(third?2.13:1.66),pz-arm*v);
+      camera.lookAt(px+u,person.y+1.24,pz+v);camera.updateMatrixWorld();
+      run(29.1713+i*dt,dt,{x:camera.position.x,z:camera.position.z,h:camera.position.y,
+        camera,person,season:2,night:0,mirrorWater:false});
+      const group=B.traffic.walkers;
+      if(!i)phase=group.find(p=>Math.hypot(p.x-x,p.z-z)<.3)?.phase;
+      const student=group.find(p=>p.phase===phase);
+      assert(student,'lost walking student during overtake '+[third,i]);
+      if(third)assert.deepEqual([student.x,student.z],reference[i],'camera changed the route');
+      else reference.push([student.x,student.z]);
+    }
+    B.traffic.players.length=0;
+  }
 }
 
 preview();
@@ -1033,6 +1449,8 @@ calls();
 ambientCrowd();
 sidesteps();
 cycleBrake();
+pairBrake();
+passingView();
 bridgeWalkers();
 streets();
 sidewalkStudents();

@@ -32,6 +32,9 @@ function fitStreetGrades(){
  for(const info of world.buildings)if(storeys.has(info.id))info.l=storeys.get(info.id);
  reconcileCampusPaths();
  if(typeof alignNorthRoads==='function')alignNorthRoads();
+ // Keep the original Haishan shuttle level. Blend out from the vehicle
+ // footprint before the brick walk bends around the parking rail.
+ levelStrip(232.06,-775.16,1.557,2.8,1.2);
  const humanities=world.buildings.find(b=>b.id===543818292);
  if(humanities){
   // The mapped northern vestibule reached the centre of Chuyang Rd. Keep its
@@ -40,22 +43,22 @@ function fitStreetGrades(){
  }
  const road=world.roads.find(r=>r.id===33126275);
  if(!road)return;
- // Ligong Rd runs between the Zongyi slab (4.30 m) and a higher foundation.
- // Model a cambered uphill lane, not the slope joining the two building pads.
+ // The offline profile connects Zongyi and the experimental buildings.
+ // Use its centreline for the crossfall so both ends keep their local levels.
  const {x0,z0,nx,step}=dem;
- const ramp=[[-537,10.42],[-507,10.21],[-492,9.10],[-476,7.29],[-463,5.98],[-453,5.12],[-445,4.66],[-409,4.43],[-351,4.30],[-328,4.18]];
  for(let j=Math.ceil((-537-z0)/step);j*step+z0<=-328;j++){
   const z=z0+j*step;
-  let i=1;while(i<ramp.length-1&&ramp[i][0]<z)i++;
-  const a=ramp[i-1],b=ramp[i],rise=mix(a[1],b[1],(z-a[0])/(b[0]-a[0]));
   let cx=-67;
   for(let k=1;k<road.p.length;k++){
    let [x1,z1]=road.p[k-1],[x2,z2]=road.p[k];
    if(z1>=z&&z>=z2)cx=mix(x1,x2,(z-z1)/(z2-z1));
   }
+  const rise=terrain(cx,z);
   for(let k=Math.ceil((cx-16-x0)/step);k*step+x0<cx+20;k++){
    const dx=x0+k*step-cx,id=j*nx+k;
-   let weight=smooth((z+537)/23)*smooth((-328-z)/26)*smooth(dx>0?(20-dx)/13:(16+dx)/10);
+   // The east shoulder ends at the fence around the five courts.
+   const east=dx>0?mix(smooth((20-dx)/13),smooth((7-dx)/4),smooth((-z-491)/13)):1;
+   const weight=smooth((z+537)/23)*smooth((-328-z)/26)*east*smooth((16+dx)/10);
    heights[id]=round(mix(heights[id],(rise-min(4,abs(dx))*.012)*100,weight));
   }
  }
@@ -78,9 +81,10 @@ function reconcileCampusPaths(){
  // Avoid a cliff at the boundary of the North Gate apron. Keep both sides of
  // Software Park Road level with each other and retain the crest by the bridge.
  const {nx,x0,z0,step}=dem;
+ const apron=terrain(241,-842);
  for(let i=Math.ceil((126-x0)/step);x0+i*step<334;i++){
   const x=x0+i*step,axis=-848.94-(x-241.25)*(x<241.25?.195:.166);
-  const y=17+3.88*smooth((225-x)/67)+2.7*smooth((x-251)/58);
+  const y=apron-1.87*smooth((218-x)/94)+.79*smooth((x-251)/76);
   const fade=smooth((x-126)/36)*smooth((334-x)/29);
   for(let j=Math.ceil((axis-73-z0)/step);j*step+z0<axis+38;j++){
    const dz=abs(z0+j*step-axis),k=j*nx+i;

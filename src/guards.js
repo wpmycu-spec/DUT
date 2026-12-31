@@ -1,3 +1,27 @@
+const voiceMotion=(()=>{
+  // Normalized speech levels from the recorded lines, in 50 ms
+  // intervals. Sampling film time also works on a silent or paused seek.
+  const speech={
+    look:'00000476540005428788952787410000994387578777653000000',
+    match:'000067528871337765000000002974498313537978984666664476664200000',
+    stop:'00000013644774321000000000157397259940167755677620000000000175970376444322222000000000',
+    paper:'0389620001187735788649423320000',
+    welcome:'00356520000455564000000257504688769841000',
+    reunion:'0000144462169534655543100000000000000078945533642467630000000',
+    xi:'000000441147627988643110016640006720343531100000000000566781134313210101100000000',
+    kitty:'00012352373125753313677631000000000000000000000001697644655277871243000000000',
+    bell:'00006928982644420000000000001898565358300000000',
+    main:'00002554116666931056797655763542034324222100000000585353244321043121012223430000000',
+    case:'0006782449769820124797951000000000000000000217657743411586442100000000'
+  };
+  return function(line,time){
+    const levels=speech[line];
+    if(!levels||!Number.isFinite(time)||time<0||time*20>=levels.length-1)return 0;
+    const i=Math.floor(time*20),v=time*20-i;
+    return ((1-v)*levels[i]+v*levels[i+1])/9
+  }
+})();
+
 // Gate attendants. Uniform details follow the university's 2025 welcome photos.
 // Individual characters, gestures and patrols are fictional.
 function buildGuards(B){
@@ -232,12 +256,41 @@ function buildGuards(B){
       }
       cushion(trunk,black,.092,.334,.151,.077,.125,.059);
       bar(trunk,black,[.112,.373,.165],[.128,.466,.178],.008);
-      arc(trunk,black,[.07,.305,.171],[.039,.158,.204],[.169,.173,.067],.006);
+      if(near){
+        // Wound radio lead and rubber strain relief. Follow the outside
+        // of the vest across the reflective strip, then tuck under the arm.
+        panel(trunk,4,60,(u,i)=>{
+          const t=i/60,phase=20*Math.PI*t,angle=2*Math.PI*u;
+          const radius=.0031+.0042*sin(Math.PI*t);
+          return [.086-.02*t+radius*cos(phase)+.0023*cos(angle),.281-.102*t,
+            .17+.009*t+radius*sin(phase)+.0023*sin(angle),u<.5?black:cloth];
+        },true);
+        bar(trunk,black,[.086,.273,.17],[.086,.291,.17],.006);
+        arc(trunk,black,[.067,.181,.18],[.113,.134,.151],[.176,.159,.074],.0042,9);
+        bar(trunk,black,[.109,.382,.165],[.114,.409,.168],.012);
+        bar(trunk,shine,[.112,.406,.169],[.113,.409,.169],.012);
+        // Centre zip, turned webbing edge and a narrow loop pull.
+        panel(trunk,3,42,(u,i)=>[(u-.5)*.009,.066+i*.00645,
+          .169+.002*sin(Math.PI*u),u===0||u===1?black:(i%2?cloth:0x6b7880)]);
+        for(const s of [-1,1]){
+          bar(trunk,shine,[.005*s,.346,.18],[.006*s,.322,.182],.0016,5);
+          bar(trunk,cloth,[.008*s,.073,.169],[.008*s,.328,.169],.0016,4);
+          bar(trunk,black,[.063*s,.012,.141],[.063*s,.059,.14],.008,5);
+        }
+        bar(trunk,shine,[-.006,.322,.182],[.006,.322,.182],.0017,5);
+      }else arc(trunk,black,[.07,.305,.171],[.039,.158,.204],[.169,.173,.067],.006);
       for(let i=0;i<4;i++)cushion(trunk,cloth,.093,.339-.012*i,.184,.051,.006,.006);
       orb(trunk,red,.07,.37,.184,.007,.006,.005);
       orb(trunk,luminous,.092,.37,.184,.007,.006,.005);
       cushion(trunk,black,-.095,.317,.145,.109,.061,.028);
-      for(let i=0;i<3;i++)cushion(trunk,i===1?shine:luminous,-.095,.333-i*.016,.161,.077,.006,.004);
+      if(near){
+        // Shaped shield over a woven patch, clear of the shoulder tape.
+        const edge=[[-.138,.332],[-.12,.338],[-.102,.332],[-.104,.311],[-.12,.298],[-.136,.311],[-.138,.332]];
+        for(let i=1;i<edge.length;i++)bar(trunk,gold,[...edge[i-1],.163],[...edge[i],.163],.0018,5);
+        orb(trunk,gold,-.12,.32,.163,.006,.006,.002,0,0,0,7,4);
+        for(let i=0;i<3;i++)panel(trunk,1,1,(u,j)=>[
+          -.093+.041*u,.301+.014*i+j*.005,.162,i===2?luminous:shine]);
+      }else for(let i=0;i<3;i++)cushion(trunk,i===1?shine:luminous,-.095,.333-i*.016,.161,.077,.006,.004);
       cushion(trunk,vest,0,.305,-.156,.309,.116,.027);
       if(near){
         // "大工保卫" is stitched from strokes in back view, not an image.
@@ -339,6 +392,13 @@ function buildGuards(B){
     if(side<0&&duty==='salute')target=[.145,.693,.123,.35,.502,.163];
     if(side<0&&duty==='guide')target=[.681,.388+.025*sin(time*2.19),.178,.414,.365,.148];
     if(side<0&&duty==='wave')target=[.411+.062*sin(time*8),.743,.135,.369,.493,.126];
+    if(side<0&&duty==='welcome'){
+      // Pivot at the elbow from the brim to an open wave without lowering
+      // the wrist between the two gestures.
+      const a=person.openPalm;
+      target=[.145+a*(.266+.062*sin(person.waveTime*8)),.693+.05*a,
+        .123+.012*a,.35+.019*a,.502-.009*a,.163-.037*a];
+    }
     if(side>0&&duty==='radio')target=[.099,.347,.213,.29,.181,.134];
     if(side>0&&duty==='guide')target=[.106,.089,.198,.277,.164,.046];
     if(target===neutral)return neutral;
@@ -365,10 +425,11 @@ function buildGuards(B){
       guard.y=B.floor(guard.x,guard.z);
       guard.yaw=atan2(s.ux,s.uz);
     }
-    guard.hello=()=>{s.greet=3.25};
+    guard.hello=line=>{s.greet=3.25;s.line=line;s.spokenAt=null};
     guards.push(guard);posts.push(s);
   }
-  post('west','迎新引导员',-93.54,156.24,-107,165,'guide');
+  // Stand within the apron, clear of the plaque and the first reader in the arrival shot.
+  post('west','迎新引导员',-93.69,155.58,-107,165,'guide');
   post('west','西南门保安',-91.51,164.05,-103,163,'salute');
   // Stay inside the pedestrian strips, leaving the centreline clear
   // for a wheelbase as well as a walker. The patroller walks beside
@@ -388,13 +449,18 @@ function buildGuards(B){
     for(const [i,s] of posts.entries()){
       const g=s.guard,dx=ctx.x-g.x,dz=ctx.z-g.z,d2=dx*dx+dz*dz;
       if(ctx.indoor||d2>127**2)continue;
-      s.greet=max(0,s.greet-dt);
+      const onFilm=g.id==='west-1'&&Number.isFinite(ctx.welcomeTime),talking=ctx.speaker===g;
+      g.listening=talking||onFilm&&ctx.welcomeTime>=-.35&&ctx.welcomeTime<3.68;
+      if(s.spokenAt===null)s.spokenAt=time;
+      g.speech=onFilm?voiceMotion(ctx.welcomeLine||'welcome',ctx.welcomeTime):
+        talking||s.line==='bell'&&s.greet>0?voiceMotion(s.line,time-s.spokenAt):0;
+      s.greet=onFilm?0:max(0,s.greet-dt);
       const greet=s.greet>0,near=d2<5.8**2&&abs(ctx.h-g.y)<2.7;
       const car=typeof ride!=='undefined'&&ride?.root.visible;
       let yaw=s.base,moving=false,duty='';
       if(s.patrol){
         s.rest=max(0,s.rest-dt);
-        if(!greet&&s.rest===0){
+        if(!greet&&!talking&&s.rest===0){
           const k=max(0,min(s.length,s.gait+dt*s.dir*1.05));
           const x=s.x+k*s.ux,z=s.z+k*s.uz;
           if((ctx.x-x)**2+(ctx.z-z)**2>.91**2&&B.free(x,z,.31)){
@@ -413,11 +479,34 @@ function buildGuards(B){
       }
       if(greet||near&&!moving)yaw=atan2(dx,dz);
       if(greet)duty=s.greet>1.72?'salute':'wave';
-      g.yaw+=atan2(sin(yaw-g.yaw),cos(yaw-g.yaw))*(1-exp(-dt*7.5));
+      if(talking){
+        // Hold a conversation even after the greeting or the patrol's rest
+        // expires. The first frame of the reverse shot faces the visitor.
+        g.yaw=yaw=atan2(dx,dz);
+        if(!greet)duty=''
+      }
+      if(onFilm){
+        // Seekable blocking. A paused chapter may be the first tick here.
+        const t=ctx.welcomeTime;
+        const ease=(a,b)=>{
+          const u=min(1,max(0,(t-a)/(b-a)));
+          return u*u*(3-2*u)
+        };
+        const turn=ease(-1.12,-.14)*(1-ease(3.13,4.29));
+        const angle=atan2(dx,dz)-s.base;
+        g.yaw=s.base+atan2(sin(angle),cos(angle))*turn;
+        g.openPalm=ease(1.23,1.87);g.waveTime=t-1.87;
+        if(t<-.35){s.duty='guide';s.weight=1-ease(-.94,-.35)}
+        else if(t<3.68){s.duty='welcome';s.weight=ease(-.35,.34)*(1-ease(2.97,3.68))}
+        else{s.duty='guide';s.weight=ease(3.68,4.34)}
+        s.started=true;
+      }else{
+        g.yaw+=atan2(sin(yaw-g.yaw),cos(yaw-g.yaw))*(1-exp(-dt*7.5));
+        if(s.duty!==duty&&s.weight>.1)s.weight=max(0,s.weight-dt*4.3);
+        else{s.duty=duty;s.weight=duty?min(1,s.weight+dt*3.7):0}
+        if(!s.started){s.weight=duty?1:0;s.started=true}
+      }
       g.y=B.floor(g.x,g.z);
-      if(s.duty!==duty&&s.weight>.1)s.weight=max(0,s.weight-dt*4.3);
-      else{s.duty=duty;s.weight=duty?min(1,s.weight+dt*3.7):0}
-      if(!s.started){s.weight=duty?1:0;s.started=true}
       g.color=((ctx.season===3?2:0)+(i%2))*8;
       g.duty=s.duty;g.weight=s.weight;g.action=moving?'walk':'idle';
       if(d2>.32**2)visible.push(g);

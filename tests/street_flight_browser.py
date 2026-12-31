@@ -30,7 +30,7 @@ def run(page, url):
     def vertical(boost):
         y=js("tp.y")
         down("Space");tick(1);up("Space")
-        near(js('tp.y')-y,.9 if boost else .3)
+        near(js('tp.y')-y,1.35 if boost else .45)
         down('KeyC');tick(1);up('KeyC')
         near(js('tp.y'),y)
     def horizontal(speed):
@@ -70,6 +70,14 @@ def run(page, url):
     ck("!dom('location').textContent.includes('冲刺')")
     up('ShiftRight')
     page.select_option('#jumpTo','main')
+    # The plaza now slopes uphill towards the front steps. Verify the slope
+    # response, then measure the unmodified speeds on the stadium straight.
+    tap('KeyB');ck('bike')
+    rise=js('floorAt(tp.x+sin(tp.yaw),tp.z-cos(tp.yaw),tp.floor)-'
+            'floorAt(tp.x-sin(tp.yaw),tp.z+cos(tp.yaw),tp.floor)')
+    assert .02 < rise < .07, rise
+    horizontal(10.8*(1-1.25*rise))
+    page.select_option('#jumpTo','track')
     tap('KeyB');ck('bike');horizontal(10.8)
     down('ShiftRight');horizontal(15.8)
     down('ShiftLeft');up('ShiftRight');horizontal(15.8);up('ShiftLeft');horizontal(10.8)

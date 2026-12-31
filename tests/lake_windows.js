@@ -12,7 +12,7 @@ window.lakeWindowTest=async (full,qualityLevel,stillWater=false)=>{
  for(const [x,z] of footprint)bounds.expandByPoint(V3(x,0,z));
  bounds.expandByScalar(2);
  const base=B.g(-488,-306);
- bounds.min.y=base+4.25;bounds.max.y=base+19.5;
+ bounds.min.y=base+(full?4.25:.25);bounds.max.y=base+19.5;
  const gl=renderer.getContext(),stage=new T.Scene();
  const layouts=new Set([solidMat,viewBoxMaterial,closedMaterial,reflectedPrimitive]);
  if(!full){
@@ -24,7 +24,12 @@ window.lakeWindowTest=async (full,qualityLevel,stillWater=false)=>{
     varying vec4 vC;varying vec3 vP;uniform vec3 lo,hi;
     void main(){
      if(any(lessThan(vP,lo))||any(greaterThan(vP,hi)))discard;
-     gl_FragColor=vec4(abs(vC.a*255.-5.)<.5?1.:0.,0.,0.,1.);
+     // The ground-floor cafe occupies only a few percent of the glazing.
+     // Measure its three lake-facing windows separately from the upper bays.
+     float height=vP.y-lo.y;
+     bool cafe=height<3.&&vP.z> -311.&&vP.x> -462.;
+     float glass=abs(vC.a*255.-5.)<.5?1.:0.;
+     gl_FragColor=vec4(height>=4.?glass:0.,cafe?glass:0.,0.,1.);
     }`
   }
   renderer.setClearColor(0)
@@ -95,13 +100,15 @@ window.lakeWindowTest=async (full,qualityLevel,stillWater=false)=>{
   reference.near=32;reference.updateProjectionMatrix();
   const truth=draw(reference);
   renderer.setScissorTest(false);renderer.setRenderTarget(null);
-  let glass=0,loss=0,extra=0,missing=0;
+  let glass=0,loss=0,extra=0,missing=0,cafe=0,cafeError=0;
   for(let i=0;i<truth.length;i+=4){
    const d=truth[i]-normal[i];
    glass+=truth[i];loss+=max(0,d);extra+=max(0,-d);
+   cafe+=truth[i+1];cafeError+=abs(truth[i+1]-normal[i+1]);
    if(d>96)missing++
   }
-  return {glass:glass/255,loss:loss/255,extra:extra/255,missing,near:cam.near}
+  return {glass:glass/255,loss:loss/255,extra:extra/255,missing,near:cam.near,
+          cafe:cafe/255,cafeError:cafeError/255}
  };
  function read(pixels,mirror,eye=camera,width=W,height=H,clip=null){
   const p=V3(),result=[];
@@ -134,7 +141,7 @@ window.lakeWindowTest=async (full,qualityLevel,stillWater=false)=>{
     // and make just the mirror clock eligible for its next real update.
     if(!index){
      prepareCampusView(0,{});refreshShadow(camera.position,true)
-    }else mirrorTime=elapsed-(qualityLevel===2?1/30:1/15);
+    }else mirrorTime=elapsed-.081; // A repeated yaw can reuse the mirror for 80 ms.
     if(!updateReflections(!index))throw Error('Expected fresh mirror');
     fitVisibleFrame(camera.position);renderer.render(streams,camera)
    }else actualRender(index?1/30:.03,!index);

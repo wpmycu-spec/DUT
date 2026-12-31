@@ -4,8 +4,10 @@ let panelKey='',previousFocus=null,resumeSettingsLook=false,landmarkTimer=0,guid
 let audioUp=false,voiceNow=null,concert=null,inConcert=false;
 const soundscape=createAmbience();
 const panelSections=[
- ['map','校园地图','map'],['scenery','校园取景地','camera'],['profile','我的角色','person'],['day','校园任务','tasks'],['online','同学在线','people'],['trails','打卡路线','route'],['school','我的学业','learn'],
- ['dorm','我的寝室','home'],['cats','校园猫','cat'],['events','校园活动','calendar'],['awards','成就称号','trophy'],['album','纪念相册','photo'],['settings','设置帮助','setting']
+ ['漫游',[['map','校园地图','map'],['scenery','取景地图鉴','camera'],['trails','打卡路线','route'],['album','纪念相册','photo']]],
+ ['校园生活',[['profile','我的角色','person'],['online','同学在线','people'],['school','我的学业','learn'],['dorm','我的寝室','home'],['cats','校园猫','cat']]],
+ ['活动与荣誉',[['day','校园任务','tasks'],['events','校园活动','calendar'],['awards','成就称号','trophy']]],
+ ['系统',[['settings','设置帮助','setting']]]
 ];
 // A map jump and its first stamp refer to the same place. The stamp
 // comes first when entering a room and last when landing outdoors.
@@ -30,7 +32,8 @@ function toast(msg,icon='hint',time=2720,photoPeer=''){
   for(const note of root.querySelectorAll('.notice:not(.cover-luck,[data-photo-peer])'))note.remove()
  }
  line.className='notice';line.innerHTML=ico(icon,18)+'<span>'+esc(msg)+'</span>';root.append(line);
- if(!panelKey&&activeScene==='walk'&&['eye','run','bike','flag','pin'].includes(icon))line.dataset.walk='1';
+ if(!panelKey&&activeScene==='walk'&&
+    (['eye','run','bike','flag','pin'].includes(icon)||msg.startsWith('欢迎回来，')))line.dataset.walk='1';
  while(root.children.length>3)root.firstElementChild.remove();
  setTimeout(()=>{line.classList.add('leave');setTimeout(()=>line.remove(),420)},time)
 }
@@ -122,6 +125,7 @@ function guideBrief(k,always=false){
 }
 function updateAudioMix(){
  soundscape.mixVolume(profile.volWorld/100,profile.volFX/100,profile.volMusic/100,profile.volVoice/100);
+ syncCatVolume();
  if(concert){concert.volume=profile.volMusic/100;concert.muted=!profile.audio||!profile.volMusic}
  if(voiceNow){voiceNow.volume=profile.volVoice/100;voiceNow.muted=!profile.audio||!profile.volVoice}
 }
@@ -178,15 +182,16 @@ function setSound(on){
 }
 function freeWalkMusic(){
  return activeScene==='walk'&&!mode&&!panelKey&&!indoor&&!walker.fly&&!creator&&
-   !voiceNow&&!inConcert&&!calling&&!nowChatting&&!modulesUI.events?.playing()
+   !voiceNow&&!inConcert&&!catAudioFocus()&&!nowChatting&&!modulesUI.events?.playing()
 }
 function tickSounds(){
  if(!profile.audio||!audioUp)return;
  if(!freeWalkMusic())soundscape.hush();
- const p=walker;
+ const p=walker,outside=!indoor&&!panelKey&&!creator&&!inConcert&&!catAudioFocus()&&!modulesUI.events?.playing();
  soundscape.update({x:p.x,z:p.z,yaw:p.yaw,floor:p.floor,
-  walkMusic:profile.walkMusic&&!indoor&&!panelKey&&!creator&&!inConcert&&!calling&&
-    (!mode||mode.kind==='bus')&&!modulesUI.events?.playing(),
+  walkMusic:profile.walkMusic&&outside&&(!mode||mode.kind==='bus'),
+  // Keep the water score in sync while composing a photo, then fade in review.
+  fountainClock:outside&&(!mode||mode.kind==='camera'&&!mode.review)?elapsed:null,altitude:p.fly?p.y-p.floor:0,
   traffic:!mode&&!indoor&&!panelKey&&!inConcert&&!p.fly?B.traffic?.nearby:null,
   speed:mode?.kind==='bus'?mode.sample?.speed||0:panelKey?0:p.speed,
   night,indoor,ride:mode?.kind==='bus',season,bike:p.bike,standing:p.grounded&&!p.fly})
@@ -205,13 +210,24 @@ function pageMarkup(key){
  if(['online','contact','report'].includes(key))return communityPage(key);
  return diaryPage(key)
 }
+function clearWalkNotices(){
+ for(const el of dom('messages').querySelectorAll('[data-walk]'))el.remove()
+}
+function revealActiveChapter(){
+ const tabs=dom('tabs'),focus=document.activeElement,nearest={block:'nearest',inline:'nearest'};
+ // Resizing can move the keyboard cursor below the fold, or leave it
+ // on a chapter that the reader has not opened yet.
+ if(tabs.scrollWidth>tabs.clientWidth||tabs.scrollHeight>tabs.clientHeight)
+  (tabs.querySelector('button:focus-visible')||tabs.querySelector('.is-active'))?.scrollIntoView(nearest);
+ if(focus?.matches('#settingsBody :focus-visible'))focus.scrollIntoView(nearest)
+}
 function openPage(key,opts={}){
  if(activeScene!=='walk'||creator||!key)return;
  if(key==='gate')leaveArrival();
  arrivalHints.hide();
  mobileHUD.close();
  if(!panelKey){
-  for(const el of dom('messages').querySelectorAll('[data-walk]'))el.remove();
+  clearWalkNotices();
   previousFocus=document.activeElement;
   // After a pointer click, Space belongs to jumping / braking / flight.
   // Retain a button only when keyboard navigation gave it visible focus.
@@ -219,32 +235,48 @@ function openPage(key,opts={}){
  }
  toursUI.dismiss();
  cancelCapture();modulesUI[panelKey]?.unmount?.(key);
- const p=dom('page'),wrapper=dom('panel'),sy=opts.keep?p.scrollTop:0;
+ const p=dom('page'),wrapper=dom('panel'),book=dom('book'),sy=opts.keep?p.scrollTop:0;
  // Settings redraws (e.g. switching tabs) must preserve the original mouse state.
  if(key!==panelKey)resumeSettingsLook=!panelKey&&key==='settings'&&freeMouse.active();
  const oldKey=panelKey;panelKey=key;freeMouse.release();hideChat();releaseMotion();
+ // Cancel and chapter changes dismiss a pending import just like Escape.
+ if(oldKey==='restore'&&key!=='restore')pendingSave=null;
  dom('tutorial').hidden=true;dom('landmark').hidden=true;dom('chatLine').hidden=true;dom('overhead').replaceChildren();
  if(oldKey!==key)soundCue('page');
  let section=({framing:'album',gate:'day',lesson:'school',curriculum:'school',elect:'school',lunch:'trails',restore:'settings',weather:'scenery',gestures:'profile',note:'trails',notes:'trails',bus:'trails',tours:'trails',contact:'online',report:'online',transfer:'online',focus:'school',bridgegame:'school',catclub:'cats'})[key]||key;
- const tabs=dom('tabs');
+ const tabs=dom('tabs'),focus=document.activeElement;
+ // After keyboard navigation, Tab should continue from the chosen chapter.
+ // The book itself owns the Tab shortcut only when opened from the scene.
+ const byKey=oldKey&&focus?.matches?.('#book button:focus-visible')&&
+  (tabs.contains(focus)||key==='settings'&&oldKey!==key);
  if(!tabs.childElementCount)tabs.innerHTML='<button class="tab-head" data-act="page" data-val="profile">'+campusEmblem+'<strong>云游大工</strong></button>'+
-  panelSections.map(([k,name,icon])=>btn('page',name,icon,'',k)).join('')+'<small>凌 水 校 区</small>';
+  panelSections.map(([label,items])=>'<div class="tab-group" role="group" aria-label="'+label+'">'+
+   items.map(([k,name,icon])=>btn('page',name,icon,'',k)).join('')+'</div>').join('');
  for(const tab of tabs.querySelectorAll('button:not(.tab-head)')){
   const current=tab.dataset.val===section;
   tab.classList.toggle('is-active',current);
   if(current)tab.setAttribute('aria-current','page');else tab.removeAttribute('aria-current');
  }
+ // Fix the layout before revealing/focusing the book. A key press on a
+ // hybrid device must not resize an already open touch settings window.
+ book.dataset.chapter=key;
+ if(oldKey!==key){
+  const phone=key==='settings'&&touched;
+  book.classList.toggle('touch-settings',phone);
+  book.classList.toggle('in-handbook',phone&&!!oldKey)
+ }
  p.className='sheet-'+key;
  p.innerHTML=pageMarkup(key);
- wrapper.hidden=false;dom('book').focus({preventScroll:true});
- dom('book').dataset.chapter=key;
+ if(key==='settings')syncSettings();
+ if(key==='scenery'||key==='weather'||key==='framing')scenicWalk.mount(p);
+ wrapper.hidden=false;
+ const target=byKey&&tabs.querySelector('.is-active')||book;
+ target.focus({preventScroll:true});
  if(key==='map')hookMap();
  if(key==='online'||key==='contact'||key==='report')mountCommunity(key);
  modulesUI[key]?.mount?.();
  p.scrollTop=sy;
- if(tabs.scrollWidth>tabs.clientWidth){
-  const sel=tabs.querySelector('.is-active');if(sel)tabs.scrollLeft=sel.offsetLeft-(tabs.clientWidth-sel.offsetWidth)*.5;
- }
+ if(oldKey!==key)revealActiveChapter();
  tickSounds()
 }
 function closePage({resumeLook=false}={}){
@@ -361,7 +393,7 @@ function renderTools(){
 }
 function updateSkyButton(){
  const weather=dom('weather'),clock=campusWeather.timeText();
- const prefix=seasons[season]+' · ',sky=prefix+(clock||schoolLight[sunSlot]?.label||periods[period]);
+ const prefix=seasons[season]+' · ',sky=prefix+campusWeather.lightText(clock);
  const icon=campusWeather.icon||(clock?night>.71?'moon':campusWeather.clock==='sunrise'?'sunrise':night>.1?'dusk':'sun':
   period===0?'sun':period===3?'moon':'dusk');
  if(weather.textContent!==sky||weather.dataset.iconName!==icon||weather.dataset.sky!==campusWeather.weather){

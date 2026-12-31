@@ -66,11 +66,11 @@ function buildQuadrangle(B) {
     treeList[treeList.length-1].y=f.y+grade;
   }
   function bush(f,x,z,w,d,h=.67,y=f.g(x,z)){
-    f.box(x,y+h*.36,z,w,h*.76,d,leaf,0,'leaf');
+    f.leafBed(x,y+h*.36,z,w,h*.76,d,leaf);
     near(1,()=>{
       const n=Math.max(2,Math.ceil(w/1.14));
-      for(let i=0;i<n;i++)f.oval(x+(i+.5-n/2)*w/n,y+h*.69,z,w/n*.75,h*(.37+.14*r()),d*.6,
-        i%3?leaf:'#678542','leaf',7);
+      for(let i=0;i<n;i++)f.hedgeCrown(x+(i+.5-n/2)*w/n,y+h*.69,z,w/n*.75,h*(.37+.14*r()),d*.6,
+        i%3?leaf:'#678542');
     });
   }
   // Normal to the approach, at s=0 the upper landing and at s=d the existing grade.
@@ -137,7 +137,7 @@ function buildQuadrangle(B) {
   // 知远楼。材料学院面向东侧草坡。A、B 两座上层窗成双组，A 座向前探出，
   // C 座的分析测试中心走下层入口。后三边围出独立后院与低矮实验辅房。
   function zhiyuan(){
-    const f=W.frame(57,351,half,15.67),H=17.74;
+    const f=W.frame(57,351,half,W.g(57,351)+3.06),H=17.74;
     const record=info(-8909,'知远楼',6,f.coords([[-39,-67],[14,-67],[14,-49],[-20,-49],
       [-20,-14],[20,-14],[20,-67],[38,-67],[38,-49],[34,-49],[34,0],[-20,0],[-20,39],[-37,39],[-37,-49],[-39,-49]]));
     record.door=f.pt(0,2.1);record.face=f.a;
@@ -299,7 +299,7 @@ function buildQuadrangle(B) {
     f.box(-27.89,17.93,34.08,15.347,2.73,9.791,brick,0,'brick');
     tower(f.frame(-27.89,39),15.138,8,2);
     tower(f.frame(-20,34.226,half),8.825,4,2);
-    a.sign(-21.082,18.343,.689,2.301,1.058,'A 座',pale);
+    a.sign(-21.082,18.343,.359,2.301,1.058,'A 座',pale);
     const b=f.frame(25.948,0);
     f.box(25.848,17.942,-4.059,9.041,2.755,8.191,brick,0,'brick');
     tower(b,8.916,4,1);
@@ -308,7 +308,7 @@ function buildQuadrangle(B) {
       glazing(b,x,y-1.168,.445,2.794,2.336,2);
     }
     f.sign(25.834,18.301,.42,2.388,1.09,'B 座',pale);
-    f.sign(30.624,18.32,-2.503,2.392,1.09,'B 座',pale,null,half);
+    f.sign(30.394,18.32,-2.503,2.392,1.09,'B 座',pale,null,half);
     const c=f.frame(-27.398,39,0,-4.737);
     for(let j=0;j<4;j++)glazing(c,-5.44+j*3.583,4.941,.095,3.176,3.761,2);
     glazing(c,0,.006,.181,10.667,4.206,8,true);
@@ -470,7 +470,8 @@ function buildQuadrangle(B) {
   // 两翼设伸入中庭的楼梯间和高层露台，正门留有贯穿至下沉广场的通道。
   function zhifang(record){
     const [a,b]=[record.p[2],record.p[3]];
-    const f=B.frame((a[0]+b[0])/2,(a[1]+b[1])/2,-Math.atan2(b[1]-a[1],b[0]-a[0]),19.5);
+    const x=(a[0]+b[0])/2,z=(a[1]+b[1])/2;
+    const f=B.frame(x,z,-Math.atan2(b[1]-a[1],b[0]-a[0]),B.g(x,z)+1.47);
     const width=Math.hypot(a[0]-b[0],a[1]-b[1]),side=width/2;
     const inner=33.46,H=40.25,storey=H/10,red='#a35443',burnt='#8e4537';
     record.quad=1;record.door=f.pt(0,3.583);record.face=f.a;
@@ -870,7 +871,7 @@ function buildQuadrangle(B) {
   function zhishun(record){
     const P=record.p.map(([x,z])=>[W.c*(x-W.x)-W.s*(z-W.z),W.s*(x-W.x)+W.c*(z-W.z)]);
     const H=20.56,grout='#884236',clay='#a84b37',cap='#535862',light='#ece8df';
-    const court=W.frame(72,-203,0,22.53);
+    const court=W.frame(72,-203,0,W.g(72,-203)+.27);
     record.quad=1;
     court.clear(0,0,106,104);court.clear(0,55,34,31);
     W.clear(125,-285,49,139);W.clear(96,-366,43,51);
@@ -884,8 +885,14 @@ function buildQuadrangle(B) {
       return [W.frame((a[0]+b[0])/2,(a[1]+b[1])/2,-atan2(dz,dx),y),Math.hypot(dx,dz)];
     };
     const links=new Map();
-    function wing(keys,y,c=clay){
-      const p=keys.map(k=>P[k]),roof=y+H;
+    function wing(keys,c=clay){
+      const p=keys.map(k=>P[k]),levels=p.map(v=>W.g(...v));
+      // A common absolute datum buried up to four floors and both covered
+      // links. Step each wing with its own site, keeping the numbered end
+      // aligned with the court and the uphill cut within a single storey.
+      const high=Math.max(...levels),lowSite=Math.min(...levels);
+      const y=keys.includes(33)?court.y:Math.max((high+lowSite)/2,high-H/5+.7);
+      const roof=y+H;
       W.barrier(p);
       const tris=T.ShapeUtils.triangulateShape(p.map(a=>new T.Vector2(...a)),[]);
       for(let tri of tris)W.face(tri.map(k=>[p[k][0],roof,p[k][1]]),'#96958e','roof');
@@ -926,8 +933,7 @@ function buildQuadrangle(B) {
         for(let i=0;i<count;i++){
           const x=(i+.5-count/2)*(w-.618)/count;
           f.box(x,H+.86,-6.415,.757,1.746,.796,light);
-          f.box(x,H+.556,-2.04,1.521,.963,1.643,'#c2c7c2',0,'metal');
-          f.cyl(x,H+1.117,-2.044,.593,.576,.181,iron,8,'metal');
+          f.extractor(x,H+.556,-2.04,1.521,.963,1.643,'#c2c7c2');
           f.box(x,H+.432,-.988,.552,.562,1.071,'#b0b9ba',0,'metal');
           f.beam([x+.702,H+.68,-3.207],[x+.702,H+1.493,-5.898],.542,.462,'#969e9f');
         }
@@ -974,14 +980,14 @@ function buildQuadrangle(B) {
       }
       f.box(0,h+.012,.121,w+.733,.25,1.031,cap,0,'metal');
     }
-    wing([0,1,2,3,4,49,50,51,52,53,54],22.924);
-    wing([4,5,6,55,58,47,48,49],24.116,'#a9503c');
-    wing([56,8,9,44,45,57],22.584);
-    wing([9,10,11,12,13,14,15,16,42,43,44],19.832);
-    wing([16,17,18,19,20,21,22,23,24,40,41,42],17.664,'#a65241');
-    wing([24,25,26,27,28,29,30,38,39,40],15.136);
-    wing([30,31,32,35,36,37,38],16.147);
-    wing([32,33,34,35],19.092);
+    wing([0,1,2,3,4,49,50,51,52,53,54]);
+    wing([4,5,6,55,58,47,48,49],'#a9503c');
+    wing([56,8,9,44,45,57]);
+    wing([9,10,11,12,13,14,15,16,42,43,44]);
+    wing([16,17,18,19,20,21,22,23,24,40,41,42],'#a65241');
+    wing([24,25,26,27,28,29,30,38,39,40]);
+    wing([30,31,32,35,36,37,38]);
+    wing([32,33,34,35]);
     // Facade facing Bowen Road. The end turns towards the round plaza.
     const {f:front,w}=links.get(32), g=front.frame(-w/2,0);
     bays(g.frame((w+15.11)/2,0),w-15.111,true,20);
@@ -1003,8 +1009,8 @@ function buildQuadrangle(B) {
     g.block(7.61,1.061,15.46,2.322);
     // Marker on the shoulder: recessed blue glass beside a mostly blank red-brick gable.
     const south=links.get(33).f;
-    south.sign(-7.611,17.926,.062,3.914,1.821,'C05','#393b3d');
-    south.sign(-7.657,17.984,.124,3.914,1.821,'C05','#71828b');
+    south.sign(-7.611,17.926,.012,3.914,1.821,'C05','#393b3d');
+    south.sign(-7.657,17.984,.046,3.914,1.821,'C05','#71828b');
     for(let j=2;j<5;j++){
       const y=2.267+4.059*j;
       for(let x of [-3.24,-1.384])glazing(south,x,y-1.511,.049,.816,2.941,1);
@@ -1057,10 +1063,10 @@ function buildQuadrangle(B) {
       }
       q.light(0,-.181,0,1.827,warm);
     }
-    bridge([111.913,-273.5],[138.472,-274.387],29.924,4.568);
-    bridge([111.942,-323.41],[138.183,-326.499],28.504,4.026);
-
-    for(let h of [28.284,32.195,36.085,40.064])bridge([56.08,-241.253],[62.804,-244.312],h,2.777,true);
+    const storey=H/5;
+    bridge([111.913,-273.5],[138.472,-274.387],links.get(42).f.y+2*storey,4.568);
+    bridge([111.942,-323.41],[138.183,-326.499],links.get(41).f.y+2*storey,4.026);
+    for(let j=1;j<=4;j++)bridge([56.08,-241.253],[62.804,-244.312],links.get(55).f.y+j*storey,2.777,true);
     // The east laboratory street descends past the arcades to the northern fork.
     W.path([[74,-206],[102.688,-220.564],[125.781,-253.728],[126.011,-291.294],[125.161,-325.465],[119.824,-341.492]],8.211,'squaretile');
     for(let t of both){

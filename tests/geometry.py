@@ -86,6 +86,9 @@ def run(args):
 
 def print_report(report, verbose):
     print("Scene", report["scene"])
+    print("Outdoor sign issues:", len(report["signIssues"]))
+    for issue in report["signIssues"]:
+        print("  ", issue)
     for key in ("destinations", "portals", "cats", "spawns", "points"):
         group = report[key]
         bad = [p for p in group if not p["free"] or not p["exits"]]
@@ -147,7 +150,7 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--json", type=Path, help="Write the full audit report")
     ap.add_argument("--all", action="store_true", help="Include all stops and manually added connectors in stdout")
-    ap.add_argument("--strict", action="store_true", help="Fail on stuck points, failed visits, bridge or road cuts")
+    ap.add_argument("--strict", action="store_true", help="Fail on misplaced signs, stuck points, failed visits, bridge or road cuts")
     ap.add_argument("--paint", action="store_true", help="Separately inspect extra drawn paths and paving strips")
     ap.add_argument("--no-paths", action="store_true", help="Skip the local walking search")
     ap.add_argument("--cpu", action="store_true", help="Build collision geometry without allocating a WebGL renderer")
@@ -170,7 +173,7 @@ def main():
         failed = any(not p["ok"] for k in ("paths", "bridgeCrossings") for p in report[k])
         cut = any(r["full"] or r["jumps"] for r in report["roads"]
                   if r["group"] in ("main", "street", "walk", "steps", "addedStreet", "addedWalk"))
-        if stuck or failed or cut or report["missing"]:
+        if stuck or failed or cut or report["missing"] or report["signIssues"]:
             sys.exit(1)
 
 

@@ -3,7 +3,7 @@
 // follow the relief, sharing the same triangles as the collision sampler.
 const surfaceColors={
  // The metasequoia walk, needle bed, dorm courts and cycle bays.
- keyblock:'#b3ad9b',pinebed:'#71563e',grovepath:'#b99d8d',clayset:'#b09883',cyclepaver:'#a3b5a4',
+ keyblock:'#b3ad9b',pinebed:'#71563e',grovepath:'#b99d8d',clayset:'#b09883',cyclepaver:'#a3b5a4',gradStone:'#a4a39e',
  blueTrack:'#719eae',blueApron:'#2d95bd',rose:'#b58879',lawn:'#80994e',road:'#74757c',asphalt:'#6c6d71',gravel:'#a99889',pinkwalk:'#c3a998',squaretile:'#c3c4ca',path:'#c5b5a3',sand:'#cdb48b',paving:'#c2bdb3',brick:'#bc8168',
  treewell:'#6f5f4e',track:'#b95340',court:'#469d94',curb:'#aaa99d',white:'#ece7dc',yellow:'#edc068',dirt:'#aa8b5e',
  };
@@ -287,53 +287,77 @@ async function groundMask(commands,checkpoint){
  const cols=2560,rows=2200,out=new Uint8Array(cols*rows/8).fill(255);
  const left=-1500,north=-1360,ceil=Math.ceil;
  const mm=x=>round(x*1000)*.001;
- const crossings=[];
+ const xx=[],zz=[],crossings=[];
+ function paint(z,lo,hi,grass){
+  if(lo>=hi)return;
+  const base=z*(cols>>3),first=base+(lo>>3),last=base+((hi-1)>>3);
+  const head=255<<(lo&7),tail=255>>((8-hi)&7);
+  if(first===last){
+   const bits=head&tail;
+   if(grass)out[first]|=bits;else out[first]&=~bits;
+   return
+  }
+  if(grass){out[first]|=head;out[last]|=tail}
+  else{out[first]&=~head;out[last]&=~tail}
+  for(let j=first+1;j<last;j++)out[j]=grass?255:0
+ }
+ function stroke(a,b,c,d,radius,start,end,grass){
+  const r2=radius*radius;
+  const dx=c-a,dz=d-b,dd=dx*dx+dz*dz;
+  const x0=max(0,ceil(min(a,c)-radius)),x1=min(cols-1,floor(max(a,c)+radius));
+  const z0=max(0,ceil(min(b,d)-radius)),z1=min(rows-1,floor(max(b,d)+radius));
+  // Every horizontal section of a capsule (including butt ends) is
+  // a single interval. Test its endpoints exactly, then fill its interior.
+  const trim=abs(dz)>1&&x1-x0>2*radius+6;
+  const width=trim?radius*sqrt(dd)/abs(dz)+1e-7:0;
+  function inside(e,f){
+   const u=dd?(e*dx+f*dz)/dd:0;
+   if(start&&u<0||end&&u>1)return false;
+   const k=u<0?0:u>1?1:u,p=e-dx*k,q=f-dz*k;
+   return p*p+q*q<=r2
+  }
+  for(let z=z0;z<=z1;z++){
+   const f=z-b,cx=trim?a+dx*f/dz:0;
+   let lo=trim?max(x0,ceil(cx-width)):x0,hi=trim?min(x1,floor(cx+width)):x1;
+   while(lo<=hi&&!inside(lo-a,f))lo++;
+   while(hi>lo&&!inside(hi-a,f))hi--;
+   if(lo<=hi)paint(z,lo,hi+1,grass)
+  }
+ }
+ function fill(count,z0,z1,grass){
+  // Only visit the rows an edge actually crosses. Keep the half-open
+  // rule at shared vertices and the exact intersection order.
+  for(let n=0,m=count-1;n<count;m=n++){
+   const a=zz[n],b=zz[m],begin=max(z0,ceil(min(a,b))),end=min(z1,ceil(max(a,b)));
+   for(let z=begin;z<end;z++){
+    const x=xx[n]+(z-a)*(xx[m]-xx[n])/(b-a);
+    (crossings[z]??=[]).push(x)
+   }
+  }
+  for(let z=z0;z<z1;z++){
+   const row=crossings[z];
+   if(!row||!row.length)continue;
+   if(row.length>2)row.sort((a,b)=>a-b);
+   for(let i=1;i<row.length;i+=2){
+    const a=row[i-1],b=row[i];
+    paint(z,max(0,ceil(min(a,b))),min(cols,ceil(max(a,b))),grass)
+   }
+   row.length=0
+  }
+ }
  let done=0;
  for(const item of commands){
   if(checkpoint&&!(++done%512))await checkpoint(.39+.52*done/commands.length);
-  const pts=item.p.map(([x,z])=>[mm(x)-left-.5,mm(z)-north-.5]);
-  const grass=item.c===surfaceColors.lawn;
-  if(item.w){
-   const radius=mm(item.w)*.5,r2=radius*radius;
-   for(let n=1;n<pts.length;n++){
-    const [a,b]=pts[n-1],[c,d]=pts[n];
-    const dx=c-a,dz=d-b,dd=dx*dx+dz*dz;
-    const x0=max(0,ceil(min(a,c)-radius)),x1=min(cols-1,floor(max(a,c)+radius));
-    const z0=max(0,ceil(min(b,d)-radius)),z1=min(rows-1,floor(max(b,d)+radius));
-    // A capsule cannot extend outside the two infinite parallel lines at
-    // its radius. Limit each long diagonal scan to this narrow interval,
-    // then retain the exact cap, butt and millimetre tests below.
-    const trim=abs(dz)>1&&x1-x0>2*radius+6;
-    const width=trim?radius*sqrt(dd)/abs(dz)+1e-7:0;
-    for(let z=z0;z<=z1;z++){
-     const f=z-b,cx=trim?a+dx*f/dz:0;
-     const lo=trim?max(x0,ceil(cx-width)):x0,hi=trim?min(x1,floor(cx+width)):x1;
-     for(let x=lo,j=z*cols+lo;x<=hi;x++,j++){
-      const e=x-a,u=dd?(e*dx+f*dz)/dd:0;
-      if(item.square&&(n===1&&u<0||n===pts.length-1&&u>1))continue;
-      const k=u<0?0:u>1?1:u,p=e-dx*k,q=f-dz*k;
-      if(p*p+q*q>r2)continue;
-      if(grass)out[j>>3]|=1<<(j&7);else out[j>>3]&=~(1<<(j&7))
-     }
-    }
-   }
-  }else{
-   const z0=max(0,ceil(mm(item.t)-north-.5)),z1=min(rows,ceil(mm(item.b)-north-.5));
-   for(let z=z0;z<z1;z++){
-    crossings.length=0;
-    for(let n=0,m=pts.length-1;n<pts.length;m=n++){
-     const a=pts[n],b=pts[m];
-     if((a[1]>z)!==(b[1]>z))crossings.push(a[0]+(z-a[1])*(b[0]-a[0])/(b[1]-a[1]))
-    }
-    crossings.sort((a,b)=>a-b);
-    for(let n=1;n<crossings.length;n+=2){
-     const lo=max(0,ceil(crossings[n-1])),hi=min(cols,ceil(crossings[n]));
-     for(let j=z*cols+lo,end=z*cols+hi;j<end;j++){
-      if(grass)out[j>>3]|=1<<(j&7);else out[j>>3]&=~(1<<(j&7))
-     }
-    }
-   }
+  const count=item.p.length,grass=item.c===surfaceColors.lawn;
+  for(let i=0;i<count;i++){
+   xx[i]=mm(item.p[i][0])-left-.5;
+   zz[i]=mm(item.p[i][1])-north-.5
   }
+  if(item.w){
+   const r=mm(item.w)*.5;
+   for(let i=1;i<count;i++)stroke(xx[i-1],zz[i-1],xx[i],zz[i],r,
+    item.square&&i===1,item.square&&i===count-1,grass)
+  }else fill(count,max(0,ceil(mm(item.t)-north-.5)),min(rows,ceil(mm(item.b)-north-.5)),grass)
  }
  return out
 }
@@ -349,19 +373,22 @@ function isGrass(x,z){
 // tiles can choose a different level, even when a reflection uses another LOD.
 // Near the walker the unmodified collision-grid triangles remain in use.
 function terrainPyramid(geometry,width,height,x,z,step,layout=terrainLayout(width,height)){
- const stride=width+1,pos=geometry.attributes.position.array;
+ const pos=geometry.attributes.position.array;
  const {err,roots,bySize,boundary,indices}=layout;
  err.set(boundary);
- // At each level, finish BOTH halves of all edge pairs before reading
- // their shared midpoint in a parent. Depth-first updates can miss a crack.
+ // A shared diagonal has one midpoint. Its two triangles have opposite
+ // third vertices, reflected through that midpoint. Combine all four
+ // child errors before the next coarser level reads this shared value.
  for(let k=1;k<bySize.length;k++){
   const row=bySize[k];
   for(let t=0;t<row.length;t+=3){
-   const a=row[t],b=row[t+1],c=row[t+2],m=(a+b)>>1,i=m%stride,j=floor(m/stride);
-   let e=k===1?err[m]:max(err[m],err[(c+a)>>1],err[(c+b)>>1]);
-   if(!i||!j||i===width||j===height)e=Infinity;
-   else e=max(e,abs(pos[m*3+1]-(pos[3*a+1]+pos[3*b+1])*.5));
-   err[m]=e;
+   const a=row[t],b=row[t+1],m=(a+b)>>1;
+   let e=abs(pos[m*3+1]-(pos[3*a+1]+pos[3*b+1])*.5);
+   if(k>1){
+    const c=row[t+2],d=a+b-c;
+    e=max(e,err[(c+a)>>1],err[(c+b)>>1],err[(d+a)>>1],err[(d+b)>>1])
+   }
+   err[m]=e
   }
  }
  const levels=[geometry.index];
@@ -393,15 +420,32 @@ function terrainPyramid(geometry,width,height,x,z,step,layout=terrainLayout(widt
 function terrainLayout(width,height){
  const stride=width+1,boundary=new Float32Array(stride*(height+1)),roots=[],bySize=[];
  const indices=new Uint16Array(width*height*6);
- for(let j=0,t=0;j<height;j++)for(let i=0;i<width;i++){
-  const k=stride*j+i;
+ // Walk square patches in Z order. Consecutive groups now cover
+ // compact rectangles even when a strip straddles a screen edge.
+ // Retain both oriented triangles and the same diagonal in every cell.
+ let t=0;
+ function cover(x,z,size){
+  if(x>=width||z>=height)return;
+  if(size>1){
+   const h=size>>1;
+   cover(x,z,h);cover(x+h,z,h);
+   cover(x,z+h,h);cover(x+h,z+h,h);
+   return
+  }
+  const k=stride*z+x;
   indices[t++]=k;indices[t++]=k+stride;indices[t++]=k+1;
   indices[t++]=k+stride;indices[t++]=k+stride+1;indices[t++]=k+1
  }
+ let side=1;
+ while(side<max(width,height))side*=2;
+ cover(0,0,side);
  function visit(a,b,c,size){
   if(size<2)return;
   const m=(a+b)>>1,k=31-Math.clz32(size);
-  (bySize[k]??=[]).push(a,b,c);
+  // Each interior edge occurs in both directions. Keep it once,
+  // excluding the fixed outer rim and the seams between strips.
+  const row=bySize[k]??=[];
+  if(a<b&&!boundary[m])row.push(a,b,c);
   visit(c,a,m,size*.5);visit(b,c,m,size*.5);
  }
  // The last, shorter row has three power-of-two strips. Preserve their
@@ -415,6 +459,7 @@ function terrainLayout(width,height){
   }
   j+=side
  }
+ for(let j=0;j<=height;j++)boundary[j*stride]=boundary[j*stride+width]=Infinity;
  for(const args of roots)visit(...args);
  return {err:new Float32Array(boundary.length),roots,bySize,boundary,
   base:new T.BufferAttribute(indices,1),byCount:new Map(),indices:new Uint16Array(indices.length)}
@@ -541,7 +586,7 @@ function makeGroundMaterial(winter){
  // The reflected ray can pass under a crown or over a lower street.
  vec2 roadHorizon(vec3 p){
   vec4 item=textureLod(uOcc,mapUV(p.xz),0.);
-  float h=p.y-(item.a*255.-64.)/3.;
+  float h=p.y-gradeOf(item);
   vec2 top=item.rg*vec2(94.44,36.43);
   vec2 mask=smoothstep(vec2(1.78,1.36),vec2(5.1,10.23),top)*
             smoothstep(vec2(-1.52),vec2(2.43),top-h);
@@ -623,6 +668,7 @@ function makeGroundMaterial(winter){
  void main(){
   if(uReflection>.5&&vP.y<uClip)discard;
   vec2 g=vP.xz;vec2 coord=mapUV(g);float d=length(vP-cameraPosition);
+  ${typeof channelClipGL==='function'?channelClipGL():''}
   // Cut just the open approaches. The continuous ground over the
   // tunnel keeps the original terrain, plaza paving, AO and planting.
   if(g.x< -580.&&g.x> -815.&&g.y< -17.&&g.y> -670.){
@@ -722,8 +768,8 @@ function makeGroundMaterial(winter){
      }
      detail=(blades-.45)*pattern;
     }
-    grass*=1.+stripe+.199*grit.x+.079*speckle+1.16*detail.x;
-    grass+=vec3(.102,.037,.018)*detail.y;
+    grass*=1.+stripe+.146*grit.x+.061*speckle+1.28*detail.x;
+    grass+=vec3(.124,.069,.026)*detail.y;
     float worn=smoothstep(.248,.67,wear+.52*tuft);
     // The baked tree occlusion falls away from the trunks. Use the same
     // footprint for exposed earth, with a broken margin at blade scale.
@@ -830,6 +876,16 @@ function makeGroundMaterial(winter){
      }
     }
     if(uSeason>2.5)base=mix(base,vec3(.846,.867,.887),.36+.21*f);
+   }else if(swatch(base,vec3(111.,95.,78.))||swatch(base,vec3(170.,139.,94.))){
+    // The exposed earth inside the kerb. Angular bark chips and short
+    // dry fibres settle into the grain without inheriting the slab grid.
+    paver=0.;
+    if(pattern>.01){
+     vec2 chips=texture2D(uBlade,mat2(.43,.31,-.23,.62)*g).gr-.45;
+     float grain=.217*speckle+.319*grit.r+.139*f2;
+     float mulch=clamp(.478*chips.x+.383*chips.y+grain,-.19,.31);
+     base+=(mulch*vec3(.619,.472,.359)+.047*grit.r)*pattern;
+    }
    }else if(g.y>224.&&g.x>25.&&swatch(base,vec3(113.,86.,62.))){
     // Under the metasequoias the reddish needle litter extends all the
     // way up to the stone edging. Reorient the blade texture as dry mulch.
@@ -862,6 +918,19 @@ function makeGroundMaterial(winter){
      base=mix(base,vec3(.741,.674,.617),.736);
      base+=.068*grit.g+.046*speckle;
     }
+   }else if(abs(g.x-292.)<45.&&abs(g.y+753.)<48.&&swatch(base,vec3(164.,163.,158.))){
+    // The south court has grey stone in broad fields. Fit six by eight
+    // slabs to a field and line them up with the 50.4 m podium edge.
+    vec2 q=mat2(.999874,-.015871,.015871,.999874)*(g-vec2(290.06,-771.685));
+    tiles=q/vec2(.8,.6);
+    courtTile=true;joint=vec2(.006,.008);shade=.107;depth=.357;
+    vec2 footprint=max(vec2(.012),fwidth(q));
+    vec2 seam=abs(mod(q+2.4,4.8)-2.4);
+    vec2 band=clamp((.059+.5*footprint-seam)/footprint,vec2(0.),min(vec2(1.),.118/footprint));
+    float reach=1.-smoothstep(.22,.86,max(footprint.x,footprint.y));
+    float field=hash12(floor(q/4.8))-.5;
+    base*=1.+reach*(.074*field-.169*max(band.x,band.y));
+    pattern=max(pattern,.56*reach);
    }else if(base.b>base.r+.009&&base.r>.61){
     tiles=g*6.;
     if(abs(g.x-4.)<32.5&&g.y>233.7&&g.y<262.9){
@@ -1157,29 +1226,34 @@ function makeGroundMaterial(winter){
      base=mix(base,fans,carpet*(1.-smoothstep(10.,17.,d)));
     }
    }
-   if(d<24.&&uLow<.5&&uReflection<.5){
-    // G of the existing skyline stores the height of tree crowns. A
-    // building shadow alone should not fill the pavement with leaves.
-    float crown=smoothstep(.022,.168,texture2D(uOcc,coord).g);
-    float stray=clamp(.008+.016*gust+crown*(.157+.63*(1.-ao)+.31*gust),.0,.64);
-    // Wheels clear the centre of the tracks. Loose leaves settle at the kerb.
-    stray=clamp(stray*(1.-.43*tyres)+.075*kerb*crown,.0,.64);
-    float density=mix(stray,row,alley);
-    float fade=smoothstep(4.3,15.,d),proximity=1.-smoothstep(11.,24.,d);
-    float hue=no(g*3.72);
-    vec2 p=g+vec2(f2,soilPatch)*.51;
-    vec3 layer=rainOfGold(base,p*.452,density,fade,hue);
-    if(row>.02)layer=rainOfGold(layer,mat2(.362,.429,-.429,.362)*p+.31,row*.7,fade,1.-hue);
-    base=mix(base,layer,proximity);
+   float reach=uLow>.5?16.:24.;
+   if(d<reach&&uReflection<.5&&(uLow<.5||alley<1.)){
+    // Only ginkgos drop golden fans. Keep a single, broken layer on
+    // ordinary pavements and thinner wheel tracks through the middle.
+    float crown=1.-textureLod(uSurface,coord,0.).a;
+    float bed=smoothstep(.004,.253,crown)*clamp(asphalt+paver+.52*grassy,.0,1.);
+    float stray=bed*clamp(.154+.18*gust+.05*(1.-ao)+.081*kerb,.047,.258)*(1.-.61*tyres);
+    // On low detail the dense avenue already has its own close layer.
+    // Fade the stray leaves in across the verge without a second carpet.
+    float density=uLow>.5?stray*(1.-alley):mix(stray,row,alley);
+    if(density>.001){
+     float fade=smoothstep(4.3,15.,d),proximity=1.-smoothstep(uLow>.5?7.5:11.,reach,d);
+     float hue=uLow>.5?.56+soilPatch:no(g*3.72);
+     vec2 p=g+vec2(f2,soilPatch)*.51;
+     vec3 layer=rainOfGold(base,p*.452,density,fade,hue);
+     if(row>.02&&uLow<.5)layer=rainOfGold(layer,mat2(.362,.429,-.429,.362)*p+.31,row*.7,fade,1.-hue);
+     base=mix(base,layer,proximity);
+    }
    }
   }
+  vec3 eyeRay=(vP-cameraPosition)/max(.0001,d);
   float sh=directShadow(vP,n);vec3 c=illuminate(base,n,vP,sh,ao);
   c*=.965+.041*no(g*.032);
   vec3 skyMask=vec3(1.);
   if(uFineLight>.5&&uReflection<.5&&paver>.015&&uSeason<2.5&&d<66.){
    // A rough stone slab reflects a broad patch of the sky near the
    // horizon. Keep mortar, planting, rubber and powder diffuse.
-   vec3 ray=reflect(normalize(vP-cameraPosition),n);
+   vec3 ray=reflect(eyeRay,n);
    float graze=1.-clamp(ray.y,0.,1.);
    float rough=clamp(.76+.31*grit.g+.24*soilPatch,.37,1.);
    float amount=paver*rough*(1.-uWeather.x)*(1.-smoothstep(28.,66.,d));
@@ -1187,7 +1261,7 @@ function makeGroundMaterial(winter){
    c=mix(c,sky,amount*(.019+.136*graze*graze*graze));
   }
   if(asphalt>.02){
-   vec3 sight=normalize(vP-cameraPosition);
+   vec3 sight=eyeRay;
    vec3 ref=reflect(sight,n);
    float hl=pow(max(0.,dot(ref,uSun)),24.);
    c+=uDirect*.106*hl*sh*asphalt*(.77+.31*tyres+.37*grit.y);
@@ -1214,7 +1288,7 @@ function makeGroundMaterial(winter){
    }
   }
   if(uWeather.x>.001&&uReflection<.5){
-   vec3 ray=normalize(vP-cameraPosition);
+   vec3 ray=eyeRay;
    float wet=uWeather.x*(1.-grassy)*smoothstep(-.33,.09,shelterEdge(vP));
    float wetMask=smoothstep(-.29,.15,.62*f2+.52*soilPatch+.21*speckle+.24*grit.g);
    float roadFilm=asphalt*(1.-smoothstep(7.,31.,d));
@@ -1240,19 +1314,19 @@ function makeGroundMaterial(winter){
    // image. Keep lane markings legible and the snow's albedo intact.
    float road=clamp(asphalt+.65*paver,0.,1.)*(1.-grassy);
    if(uSeason<2.5)c+=glow*road*vec3(.19,.133,.079)*(1.-.44*uWeather.x);
-   c+=localLight(vP,n,normalize(vP-cameraPosition),base,d,
+   c+=localLight(vP,n,eyeRay,base,d,
      (.093+.077*asphalt+.49*melt)*(1.-.86*grassy)*(.83+.64*grit.y));
    if(melt>.001&&uReflection<.5){
     // A shallow film of melt water on the swept surface picks up the
     // low sky and the light below each fixture. Leave powder diffuse.
-    float slope=clamp(dot(n,normalize(cameraPosition-vP)),.0,1.);
+    float slope=clamp(dot(n,-eyeRay),.0,1.);
     float graze=1.-slope;
     float film=melt*clamp(.715+.6*soilPatch+.42*speckle+.267*grit.y,.13,1.);
     float breaks=smoothstep(-.237,.18,.73*f2+.41*soilPatch+.44*speckle+.22*grit.g);
     film*=.29+.71*breaks;
     vec3 sheen=mix(uZenith,uHaze,.69)*(.62+.38*ao)*skyMask+glow*.67;
     if(snowDusk()){
-     vec3 ray=reflect(normalize(vP-cameraPosition),n);
+     vec3 ray=reflect(eyeRay,n);
      float facing=pow(max(.0,dot(ray,uSun)),3.);
      vec3 afterglow=mix(vec3(.47,.56,.79),uHorizon,.24+.71*facing);
      sheen=mix(sheen,afterglow*skyMask,.61*ao*uBlueHour);
@@ -1265,8 +1339,29 @@ function makeGroundMaterial(winter){
     }
    }
   }
-  gl_FragColor=vec4(air(c*contact,vP),1.);
+  gl_FragColor=vec4(air(c*contact,vP,d),1.);
  }`,{defines:winter?{WINTER_GROUND:1}:{}},'terrain');
+}
+// Reserve the base plan's unused alpha for a soft, tree-sized footprint.
+// The colour plan and its local, high-resolution contact shadows remain
+// independent. The distance mask is baked once, after all groves exist.
+function mapGinkgoFall(plan,trees){
+ const brush=makeCanvas(48),ink=brush.getContext('2d');
+ const fall=ink.createRadialGradient(24,24,0,24,24,24);
+ for(const [t,a] of [[0,.927],[.44,.77],[.73,.373],[1,0]])fall.addColorStop(t,'rgba(0,0,0,'+a+')');
+ ink.fillStyle=fall;ink.fillRect(0,0,48,48);
+ // Composite the grove once. Repeatedly reducing the premultiplied
+ // colour of a road under overlapping crowns can change its material.
+ const layer=makeCanvas(1024,880),ctx=projected(layer);
+ for(const tree of trees){
+  if(tree.type!=='ginkgo')continue;
+  const r=clamp(tree.h*.46+1.4,3.4,7.35);
+  ctx.drawImage(brush,tree.x-r,tree.z-r,2*r,2*r);
+ }
+ const out=projected(plan);
+ out.save();out.globalAlpha=.3;out.globalCompositeOperation='destination-out';
+ out.drawImage(layer,-1500,-1360,2560,2200);out.restore();
+ layer.width=layer.height=1;
 }
 async function createRelief(checkpoint){
  shapeStats.aoTexels=aoMap.width*aoMap.height;
@@ -1298,6 +1393,7 @@ async function createRelief(checkpoint){
   if(t.shadeRadius>.52)treeShade(t.x,t.z,3.28*t.shadeRadius,.119)
  }
  setU('uAO',ao);
+ mapGinkgoFall(basePlan,treeList);
  if(checkpoint)await checkpoint(.27);
  reg('uBlade',await lawnDetailTexture(checkpoint));
  reg('uLabSketch',labSnowSketch());
@@ -1418,12 +1514,15 @@ function buildHills(){
   if(uSeason>2.5){lawn=vec3(.893,.909,.932);thicket=vec3(.431,.478,.493);}
   vec3 wall=mix(lawn,thicket,belt)*(.87+.26*no(q*.107)+.133*(no(q*.416)-.5));
   vec3 o=illuminate(wall,n,vP,1.,1.);
-  vec3 local=air(o,vP);
+  vec3 local=air(o,vP,d);
   vec3 remote=mix(o,mix(uHaze,uHorizon,.35),.44+.545*smoothstep(475.,4160.,d));
   gl_FragColor=vec4(mix(local,remote,smoothstep(54.,850.,depth)),1.);
  }`,{},'hills');
  const mesh=new T.Mesh(g,mat),select=horizonRange(g),count=idx.length;
  mesh.name='校外山脊';
+ // The distant terrain extends into the coordinate range reserved for
+ // rooms. Their windows already carry the correct local panorama.
+ ticks.push((t,dt,ctx)=>{mesh.visible=!ctx.indoor});
  mesh.matrixAutoUpdate=false;
  mesh.onBeforeRender=(renderer,scene,cam)=>select(cam);
  mesh.onAfterRender=()=>g.setDrawRange(0,count);
@@ -1543,9 +1642,9 @@ const lawnGL=`
   vec3 tint;
   // Use the same restrained greens for the ground and the blade tips.
   // Worn patches carry last season's straw through the new growth.
-  if(uSeason<.5)tint=mix(vec3(.381,.527,.247),vec3(.581,.599,.329),dry);
-  else if(uSeason<1.5)tint=mix(vec3(.233,.404,.215),vec3(.407,.516,.246),dry);
-  else tint=mix(vec3(.417,.439,.226),vec3(.706,.574,.307),dry);
+  if(uSeason<.5)tint=mix(vec3(.372,.542,.282),vec3(.629,.651,.365),dry);
+  else if(uSeason<1.5)tint=mix(vec3(.217,.401,.25),vec3(.426,.559,.296),dry);
+  else tint=mix(vec3(.394,.444,.264),vec3(.724,.593,.353),dry);
   if(mown)return tint*vec3(.86,.94,.97)*(1.+.062*field+.054*swath+.113*tuft);
   return tint*(1.+.127*field+.132*swath+.137*tuft);
  }
@@ -1564,16 +1663,23 @@ function meadowSheet(){
  for(let k=0;k<6;k++){
   g.save();g.translate(k*width,0);g.beginPath();g.rect(3,4,width-6,height-5);g.clip();
   const lean=(rand()-.5)*31;
-  // Leave gaps along the foot of each strip, especially visible from above.
-  let crown;
-  for(let j=0;j<21;j++){
-   if(j%3===0)crown=13+rand()*102;
-   const foot=crown+9*(rand()-.5),vigour=.43+.57*rand(),y=height-9-rand()*17;
-   const size=(k===1?158:k>=3?106:131)*vigour*(1.-.51*abs(foot-64)/62);
-   for(let i=0;i<4;i++){
-    const x=foot+3*(rand()-.5),length=size*(.34+.72*rand()),w=.74+1.39*rand();
-    const bend=length*(rand()-.5)*.53+lean*length/158;
-    g.fillStyle=leafInk(round(66+rand()*173));
+  // A few fans of blades share each root. Keep clear notches between
+  // them after minification, so the bottom never reads as one solid strip.
+  for(let j=0;j<5;j++){
+   const foot=16+j*23.8+14*(rand()-.5),vigour=.52+.48*rand(),y=height-6-rand()*14;
+   const size=(k===1?158:k>=3?106:131)*vigour*(1.-.44*abs(foot-64)/62);
+   const tilt=lean/158+(rand()-.5)*.36;
+   for(let i=0;i<9;i++){
+    const fan=(i-4)*.25;
+    const x=foot+5*fan+3*(rand()-.5),length=size*(.58+.56*rand()-.19*fan*fan),w=1.04+1.17*rand();
+    const bend=length*(.31*fan+tilt+.127*(rand()-.5));
+    // Fold a pale leading edge towards the light. Bake it into the
+    // strip, where blade-width features filter out with its silhouette.
+    const light=round(82+rand()*129),ridge=g.createLinearGradient(x-w,y,x+w+bend*.5,y-length);
+    ridge.addColorStop(0,leafInk(round(48+light*.429)));
+    ridge.addColorStop(.62,leafInk(light));
+    ridge.addColorStop(1,leafInk(min(255,light+51)));
+    g.fillStyle=ridge;
     g.beginPath();g.moveTo(x-w,height);g.quadraticCurveTo(x-w*.41+bend*.13,y-length*.68,x+bend,y-length);
     g.quadraticCurveTo(x+w*.48+bend*.18,y-length*.61,x+w,height);g.fill()
    }
@@ -1738,8 +1844,8 @@ function createMeadow(){
   bool mown=deckLawn(g,across);
   if(!mown&&uSeason<2.5){
    float sprout=fract(seed*29.37);
-   if(sprout<.014+.128*bloom)k=uSeason<.5?(seed>.716?5.:4.):7.;
-   else if(uSeason>.5&&uSeason<1.5&&sprout>.991-.029*bloom)k=4.;
+   if(sprout<.012+.148*bloom)k=uSeason<.5?(seed>.716?5.:4.):7.;
+   else if(uSeason>.5&&uSeason<1.5&&sprout>.988-.041*bloom)k=4.;
   }
   if(library&&uSeason<1.5){
    float ripe=.054+.208*bloom+(clump.w>3.?.22:0.);
@@ -1748,7 +1854,7 @@ function createMeadow(){
   float height=(.115+.068*fract(seed*6.67)+.022*sin(root.x*.93+root.z*.468))*(k>=4.?1.31:1.);
   if(k>6.5)height=.274+.158*fract(seed*31.8);
   else if(k>5.5)height=.196+.141*fract(seed*31.8);
-  else if(!mown&&uSeason>.5&&uSeason<1.5)height*=1.18;
+  else if(!mown)height*=1.+(.149+.26*bloom)*(uSeason<.5?.813:uSeason<1.5?1.207:.934);
   if(mown)height*=.49;
   bool winter=uSeason>2.5;
   if(winter){
@@ -1772,7 +1878,7 @@ function createMeadow(){
    if(habit<.0)acrossSheet=-acrossSheet;
   }
   coord=vec2((k+acrossSheet+.5)/8.,position.y);
-  float strength=(.804+.476*position.y)*(.951+.101*seed);
+  float strength=(.874+.342*position.y)*(.944+.102*seed);
   // Match ground contact through the edge fade of the local plan.
   float fine=1.-smoothstep(.335,.475,max(abs(local.x),abs(local.y)));
   float contact=mix(1.,max(.42,surface.a),fine);
@@ -1790,15 +1896,15 @@ function createMeadow(){
   vec4 leaf=texture2D(uMeadow,coord);
   float coverage=1.;
   #ifdef SOFT_GRASS
-   coverage=smoothstep(.145,.632,leaf.a);
+   coverage=smoothstep(.118,.676,leaf.a);
    if(coverage<.05)discard;
   #else
    if(leaf.a<.292)discard;
   #endif
   vec2 g=worldPos.xz;
   float gloss=clamp(leaf.g/max(leaf.a,.54),0.,1.);
-  vec3 hue=bladeTint.rgb*(.774+.454*gloss);
-  hue+=vec3(.067,.028,.008)*coord.y;
+  vec3 hue=bladeTint.rgb*(.804+.396*gloss);
+  hue+=vec3(.077,.061,.021)*coord.y;
   float flower=smoothstep(.175,.668,leaf.r-leaf.g);
   // Strips 4 to 7 carry clover, golden rays, seed fluff and foxtail.
   bool seedHead=coord.x>6./8.&&coord.x<7./8.;
@@ -1839,16 +1945,38 @@ function lingxiLawn(x,z){
 }
 function plantMeadow(data,cx,cz,radius){
  const winter=season===3;
- data.x=cx;data.z=cz;data.r=radius;data.season=season;
  const a=data.clumps.array,b=data.axes.array,r=radius+3;
  // Continue a single root per metre into the next bed. Even in the
  // largest circle this is under 14,300 tufts in the 16,641-slot buffer.
  const east=season<2&&cx>-910&&cx<-710&&cz>-516&&cz<-369;
  const reach=east?Math.ceil(radius*1.61)+3:r;
+ // On a three-metre step most cells are unchanged. Reuse their exact
+ // slopes and roots, but still check paths, water and temporary props.
+ // The low nibble stores one plus the number of roots (0-9). A valid
+ // but snow-covered cell can have zero roots. Skip hashing it again.
+ // The inner circle spans at most 43 cells so the 64-cell wrap is unique.
+ const cells=data.cells??=new Uint32Array(64*64);
+ const ox=data.x,oz=data.z,n=data.geo.instanceCount;
+ const reuse=n&&data.season===season&&data.r===radius&&data.east===east&&
+  (cx-ox)**2+(cz-oz)**2<r*r;
+ let old;
+ if(reuse){
+  // Read only the last compact prefix. Grow the CPU scratch space in
+  // chunks, leaving both GPU attributes and their upload ranges intact.
+  if(!data.previous||data.previous.length<7*n)data.previous=new Float32Array(Math.ceil(n/2048)*2048*7);
+  old=data.previous;old.set(a.subarray(0,4*n));old.set(b.subarray(0,3*n),4*n)
+ }
+ data.x=cx;data.z=cz;data.r=radius;data.season=season;data.east=east;
  let count=0;
  for(let i=cx-reach;i<=cx+reach;i++)for(let j=cz-reach;j<=cz+reach;j++){
   const d2=(i-cx)**2+(j-cz)**2,outer=d2>r*r;
-  if(d2>reach*reach||outer&&!lingxiLawn(i+.5,j+.5)||!isGrass(i+.5,j+.5))continue;
+  // The extended library ring has just one tuft per cell. Never reuse
+  // that root as the whole cell as it crosses the inner distance band.
+  if(d2>reach*reach)continue;
+  const key=outer?-1:((i&63)<<6)|(j&63);
+  const entry=key>=0?cells[key]:0;
+  if(key>=0)cells[key]=0;
+  if(outer&&!lingxiLawn(i+.5,j+.5)||!isGrass(i+.5,j+.5))continue;
   const ix=i+.5,iz=j+.5;
   if(overlaps(waters,ix,iz,.44)||overlaps(walkable,ix,iz,.22))continue;
   // Lakeside clearance keeps tree trunks off the sight line. Low clover
@@ -1856,6 +1984,17 @@ function plantMeadow(data,cx,cz,radius){
   const waterfront=i>-522&&i<-235&&j>-458&&j<-197&&overlaps(waters,ix,iz,9);
   const library=lingxiLawn(ix,iz);
   if(overlaps(waterfront||library?solids:reserved,ix,iz,.12))continue;
+  const start=count;
+  if(reuse&&entry&&(i-ox)**2+(j-oz)**2<=r*r){
+   const first=entry>>>4,roots=(entry&15)-1;
+   cells[key]=(count<<4)|(roots+1);
+   for(let k=first;k<first+roots;k++,count++){
+    const u=k*4,v=4*n+k*3,p=count*4,q=count*3;
+    a[p]=old[u];a[p+1]=old[u+1];a[p+2]=old[u+2];a[p+3]=old[u+3];
+    b[q]=old[v];b[q+1]=old[v+1];b[q+2]=old[v+2]
+   }
+   continue
+  }
   let bits=Math.imul(i+4507,0x9e3779b9)^Math.imul(j-517,0x7f4a7c15);
   for(let k=0;k<(outer?1:9);k++){
    bits=Math.imul(bits^(bits>>>16),0x45d9f3b)+612737;
@@ -1875,6 +2014,7 @@ function plantMeadow(data,cx,cz,radius){
    a[v]=x;a[v+1]=y;a[v+2]=z;a[v+3]=library?seed+(!k&&east?4:2):seed;
    b[l]=dx;b[l+1]=slope;b[l+2]=dz;count++
   }
+  if(key>=0)cells[key]=(start<<4)|(count-start+1)
  }
  data.geo.instanceCount=count;
  for(const v of [data.clumps,data.axes]){

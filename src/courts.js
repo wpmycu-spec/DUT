@@ -45,10 +45,8 @@ function* assembleCourts(B){
   }
   function cooling(f,x,y,z){
     near(2,()=>{
-      f.box(x,y,z+.171,.806,.494,.368,'#caccbf',0,'metal');
-      panel(f,x-.106,y,z+.362,.437,.347,'#828a87','metal');
-      for(let j=-1;j<2;j++)strip(f,x-.106,y+.078*j,z+.373,.411,.023,'#c8cbc6');
-      strip(f,x+.231,y+.112,z+.375,.145,.066,'#5e7d81');
+      f.airUnit(x,y,z+.171,.806,.494,.368,'#caccbf');
+      f.wallShoes(x,y-.247,.806,z-.166,z+.329);
     });
   }
   // Handles, metal shoes, transom and two glass leaf pairs. No fake portal.
@@ -492,10 +490,9 @@ function* assembleCourts(B){
         const z=s*(halfRoad+3.674);
         if(!f.free(x,z,.861)||planting.at(...f.pt(x,z)).some(o=>dist2(...f.pt(x,z),o.x,o.z)<11.84))continue;
         const height=8.85+2.084*r(),b=ground(f,x,z);
-        f.tree(x,z,height,'decid');
-        walk(b,0,0,1.28,1.37,'dirt');
+        f.tree(x,z,height,'decid','brushed');
+        walk(b,0,0,1.28,1.37,'treewell');
         near(1,()=>{
-          b.cyl(0,.541,0,.166,.211,1.141,'#d8d5c4',8);
           for(const a of both)b.box(0,.004,a*.685,1.42,.166,.131,edge);
         });
       }

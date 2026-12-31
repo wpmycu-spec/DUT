@@ -8,25 +8,33 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/wpmycu-spec/DUT/releases/latest/download/DUT-play.zip"><img width="31%" height="48" src="docs/lingshui/download.svg" alt="单人下载"></a>
-  <a href="https://github.com/wpmycu-spec/DUT/releases/latest/download/DUT-LAN.zip"><img width="31%" height="48" src="docs/lingshui/lan.svg" alt="联机下载"></a>
+  <a href="https://raw.githubusercontent.com/wpmycu-spec/DUT/refs/heads/downloads/v0.3.4/DUT-play.zip"><img width="31%" height="48" src="docs/lingshui/download.svg" alt="单人下载"></a>
+  <a href="https://raw.githubusercontent.com/wpmycu-spec/DUT/refs/heads/downloads/v0.3.4/DUT-LAN.zip"><img width="31%" height="48" src="docs/lingshui/lan.svg" alt="联机下载"></a>
   <a href="docs/开始游玩.md"><img width="31%" height="48" src="docs/lingshui/guide.svg" alt="新手指南"></a>
 </p>
 
 如果再给你一个下午，你会约谁回大工走走？
 
-《云游大工》是一款以**大连理工大学凌水校区**为原型的 3D 校园漫游游戏。你可以拆开通知书，坐上新生报到的车，也可以直接从西南门进校，骑车穿过银杏路，到五史堂吃饭，赶在日落前去湖边拍张照。电脑可离线游玩，手机支持横屏，也能和同学进入同一个世界。
+《云游大工》是一款以**大连理工大学凌水校区**为原型的 3D 校园漫游游戏。你可以拆开通知书，坐上新生报到的车，也可以从凌水湖畔出发，骑车穿过银杏路，到五史堂吃饭，赶在日落前去湖边拍张照。电脑可离线游玩，手机支持横屏，也能和同学进入同一个世界。
 
 ## 怎么进校
+
+当前下载版本是 [v0.3.4 · 凌水湖的四季](https://github.com/wpmycu-spec/DUT/releases/tag/v0.3.4)。可在[下载目录](https://github.com/wpmycu-spec/DUT/tree/downloads/v0.3.4)查看校验清单。公开服由服主独立更新。
 
 | 想怎么玩 | 从这里开始 |
 | --- | --- |
 | 和大家一起逛 | 点 **[大工校园公开服](https://47.93.230.250/play)** 直接进校。手机请横屏。按 **O** 或点在线人数找同学。 |
-| 一个人随便逛 | 下载 **[DUT-play.zip](https://github.com/wpmycu-spec/DUT/releases/latest/download/DUT-play.zip)**，解压后用支持 WebGL 2 的 Chrome 或 Edge 打开 `云游大工.html`。 |
-| 和室友一起玩 | 房主安装 Python 3.10 或更新版本，再完整解压 **[DUT-LAN.zip](https://github.com/wpmycu-spec/DUT/releases/latest/download/DUT-LAN.zip)**。Windows 双击 `start-lan.cmd`，macOS 或 Linux 运行 `sh ./start-lan.sh`。按提示选网卡和「主世界首页」，把地址发给同一局域网的同学。[联机指南](docs/联机.md) |
+| 一个人随便逛 | 下载 **[DUT-play.zip](https://raw.githubusercontent.com/wpmycu-spec/DUT/refs/heads/downloads/v0.3.4/DUT-play.zip)**，解压后用支持 WebGL 2 的 Chrome 或 Edge 打开 `云游大工.html`。 |
+| 和室友一起玩 | 房主安装 Python 3.10 或更新版本，再完整解压 **[DUT-LAN.zip](https://raw.githubusercontent.com/wpmycu-spec/DUT/refs/heads/downloads/v0.3.4/DUT-LAN.zip)**。Windows 双击 `start-lan.cmd`，macOS 或 Linux 运行 `sh ./start-lan.sh`。按提示选网卡和「主世界首页」，把地址发给同一局域网的同学。[联机指南](docs/联机.md) |
 | 已有同学的邀请 | 在浏览器里打开完整链接。用主世界首页时保留「主世界」，带房间码的私有邀请需在「同学在线」点「加入房间」。按 **O** 或点在线人数找人。手机请横屏。[手机与离线](docs/手机与离线.md) |
 
-第一次进校时，选 **「继续剧情」** 看看谁在喊你的名字，选 **「自由漫游」** 就能自己走。直接走开也不会自动接任务。想回头找小凌，按 **T** 打开校园任务，或在地图里点「西南门 → 校门故事」。
+第一次进校，选 **「去凌水湖逛逛」** 就能在东岸看红桥和湖心亭。想从西南门出发，选 **「自由漫游」**。有存档时，选 **「继续漫游」** 回到上次的位置。
+
+沿东岸慢慢走近觅食的树麻雀，再去主楼前找喜鹊。可以站在红桥机位看[凌水湖的四季](campus/HD10-湖畔.md#东岸的四季)，也可以去低枝上找玉兰、到银杏树下踩落叶，冬天去听八舍前的音乐喷泉。散步的时候还会听到两首新曲子[《玉兰窗下》和《桥边晚风》](campus/凌水声景.md)。
+
+首次进校若选「新生报到」，下车后选 **「继续剧情」** 看看谁在喊你的名字，选 **「自由漫游」** 就能自己走。直接走开也不会自动接任务。想回头找小凌，按 **T** 打开校园任务，或在地图里点「西南门 → 校门故事」。
+
+收好校门口的回忆，点 **「和小凌去拍照」**，给下一届新生做一本[认路册](docs/校园任务.md#小凌的认路册)。以前在「凌水寻景」拍好的也算。
 
 | 西南门 · 第一场雪 | 西山 · 骑过银杏路 |
 | :---: | :---: |
@@ -34,15 +42,21 @@
 
 ## 把一天留在凌水
 
+**骑小蓝进校。** 西南门内侧和北侧的蓝色停车牌旁都有[共享自行车和共享电动车](campus/HD10-小蓝.md)。靠近车头按 **B** 借车，按 **V** 切换视角。
+
 **上课前，先去找猫。** 陪小凌跟着猫走，或去找保安问路。你在校门口的选择会写进第一张同桌纸条。课后和小凌约去伯川自习或五史堂吃饭，这次没空，下次回来也能赴约。[校园任务与手账](docs/校园任务.md)
 
-**下课后，等一场水舞。** 打开地图搜「音乐喷泉」，点「前往」，别和「青云路喷泉」走混了。新生默认遇到初雪，冬天水池停喷。想看夜间水舞，点右上角天气，选择 **盛夏 → 星夜**。旗台全年开放，地图上可以选「日出升旗」或「日落降旗」，分别对应校园时间 06:00 和 18:00。
+**八舍前，坐下看一曲水舞。** 地图搜「青云路喷泉」，点 **夏夜水舞** 直接到盛夏星夜。沿花坛绕到树荫下的长椅，选「坐下歇歇」，看水柱展开、交织，再沿着圆池依次亮起。想保留眼前的季节和天气，就点「前往」。靠近水池能听见《水光回旋》。下雪的夜晚，水柱也会伴着灯光起舞。
+
+![青云路的夏夜，花带环绕圆池，水柱在八舍前交错](docs/lingshui/qingyun.webp)
+
+**去伯川看升旗。** 地图搜「音乐喷泉」到伯川图书馆南侧，那里也有一场水舞。旗台全年开放，地图上可以选「日出升旗」或「日落降旗」，分别对应校园时间 06:00 和 18:00。
 
 | 西南门 · 团长来迎新 | 音乐喷泉 · 盛夏星夜 |
 | :---: | :---: |
 | ![长毛猫团长在西南门抬起前爪](docs/lingshui/cat.jpg) | ![夏夜的音乐喷泉，水柱与灯光在池中交错](docs/lingshui/fountain.webp) |
 
-**找回自己的机位。** 点右上角天气，在「全部取景地」里选一张照片，就能走进画面。试试把凌水湖畔的初雪换成夏日夕阳，再按 **P** 取景。在「校园任务」中打开「凌水寻景」，还可以按提示完成五个机位的构图挑战。季节、天气和时段只影响自己的画面。拍到喜欢的照片记得下载，会话相册会在离开或刷新后清空。
+**找回自己的机位。** 从手册或右上角天气打开[取景地图鉴](campus/取景地图鉴.md)。按季节筛选 12 个机位，点一张照片就能走进画面。试试把凌水湖畔的初雪换成夏日夕阳，再按 **P** 取景。在「校园任务」中打开「凌水寻景」，还可以按提示完成五个机位的构图挑战。季节、天气和时段只影响自己的画面。拍到喜欢的照片记得下载，会话相册会在离开或刷新后清空。
 
 **从第一堂课到毕业。** 从七舍赶早八，去工程力学系楼[做实验](docs/学期与实验.md)，和同学[搭一座桥](docs/造桥赛.md)，在[伯川选邻座](docs/自习与室内.md)，回[寝室](docs/寝室.md)写日记。完成九门课、修满 18 学分后，还能回南门留下一张毕业照。
 
@@ -54,7 +68,7 @@
 
 - **校园街景**　修远路北侧的蔷薇沿着弯道连成一排。站牌标出途经站点，西南门、修齐路和书阳路的人行道上有散步的同学。走到七七足球场，找找场边的两只足球、运动包和水壶。
 - **校园生活**　试穿十套服装，认识 40 只校园猫。可以去西南门找「团长」，也可以去悦读时光找「折角」。小凌的手账会记住第一次赴约和留念的选择。
-- **画面与操控**　改善镜头转动时的光影、湖面反射和多人同屏更新。手机端增加横屏设置小窗，低空飞行更快。
+- **画面与操控**　傍晚的斜阳能照进教室，夜间只向显卡提交镜头附近可能可见的灯晕。湖面倒影和人物骨骼减少了重复计算与传输。设置面板更紧凑，飞行升降提速 50%。
 
 ## 常用操作
 
@@ -91,7 +105,7 @@ sh ./start-world.sh
 
 Windows 可运行 `py -3 -B tools/build.py`，再双击 `start-world.cmd`。本机入口为 [127.0.0.1:19490](http://127.0.0.1:19490/)，构建生成的单机文件位于 `云游大工/云游大工.html`。
 
-- **发布包**　运行 `python3 -B tools/release.py --out dist`，生成单机 HTML、联机整包、静态网站和校验清单。也可下载 [DUT-web.zip](https://github.com/wpmycu-spec/DUT/releases/latest/download/DUT-web.zip)，解压到 HTTPS 目录，提供网页单人漫游。
+- **发布包**　运行 `python3 -B tools/release.py --out dist`，生成单机 HTML、联机整包、静态网站和校验清单。也可下载 [DUT-web.zip](https://raw.githubusercontent.com/wpmycu-spec/DUT/refs/heads/downloads/v0.3.4/DUT-web.zip)，解压到 HTTPS 目录，提供网页单人漫游。
 - **自建主世界**　先在本机试跑，再按[联机部署](docs/联机部署.md)配置 HTTPS。普通入口 `/` 和省电入口 `/?lite=1` 连接同一服务。发行包不含预设公网服务器或私人邀请。
 - **开发与对照**　运行 `python3 -B tools/showcase.py` 可在 `dist` 生成项目画册。更多测试命令见[验收说明](docs/验收.md)。
 
@@ -105,6 +119,8 @@ Windows 可运行 `py -3 -B tools/build.py`，再双击 `start-world.cmd`。本�
 ## 开发说明
 
 `src/` 存放 Three.js 场景、游戏和界面。`assets/` 存放引擎、地图和媒体资源。`tools/` 包含离线构建、联机服务和数据准备程序。`tests/` 覆盖场景几何、真实浏览器交互、渲染、存档与多人联机。
+
+[凌水校区地形说明](campus/地形.md)记录了地面标高的来源、估算范围和离线重建方法。[高差对照图](campus/地形高差.png)展示了西山主坡、修远路东山段和主楼广场的变化。
 
 ## 欢迎反馈与贡献
 

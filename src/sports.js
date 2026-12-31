@@ -6,62 +6,109 @@ const sportsSites={
   main:[202,276,0],
   west:[-1088,-496,-.226]
 };
+// Each width has its own template. Preserve the circular sections and
+// meet at a shared 45-degree cut, even when viewed from inside the goal.
+function goalFrame(width,h,d,level){
+  const g=new FittingMesh(),near=level===0,mid=level<2;
+  const w=width/2,high=h>2.1,top=d*(high?.57:.287);
+  const n=[16,10,6,4][level],thin=[10,6,4,4][level];
+  const white='#f8f5e8',metal='#e4e2d7',edge='#bdc2bd',ink='#596268';
+  g.tube([-w,h,0],[w,h,0],.062,n,white,0,-1,1);
+  g.tube([-w,.067,d],[w,.067,d],.044,thin,edge);
+  g.tube([-w,h,top],[w,h,top],.032,thin,metal);
+  for(const s of [-1,1]){
+    const x=s*w;
+    g.tube([x,.03,0],[x,h,0],.062,n,white,0,0,-s);
+    g.tube([x,h,0],[x,h,top+.024],.042,thin,white,2);
+    g.tube([x,h,top],[x,.067,d],.04,thin,metal);
+    g.tube([x,.067,0],[x,.067,d+.026],.041,thin,metal,2);
+    if(!high)g.tube([x,.31,0],[x,.067,d*.37],.022,thin,metal);
+    if(!mid)continue;
+    // Socket, coupling rings and the two bolts facing away from play.
+    g.tube([x,.028,0],[x,.131,0],.078,n,edge,2);
+    g.tube([x,h-.171,0],[x,h-.105,0],.066,n,metal,3);
+    g.tube([x-s*.182,h,0],[x-s*.096,h,0],.066,n,metal,3);
+    g.tube([x,.067,d-.178],[x,.067,d-.083],.048,thin,edge,3);
+    if(!near)continue;
+    g.tube([x,.131,0],[x,.145,0],.072,n,ink,2);
+    for(const y of [.091,h-.14])
+      g.tube([x+s*.053,y,0],[x+s*(y<.15?.086:.075),y,0],.015,6,ink,2);
+    g.tube([x-s*.135,h,.061],[x-s*.135,h,.077],.014,6,ink,2);
+    // Cord clips on the back of the uprights. The inner edge of each
+    // sleeve reaches the outside edge of the net.
+    const count=round(h/.305);
+    for(let j=1;j<count;j++){
+      const y=j*h/count;
+      g.tube([x,y,.048],[x,y,.084],.013,6,edge,2);
+    }
+  }
+  if(near){
+    const count=round(width/.39);
+    for(let i=1;i<count;i++){
+      const x=width*(i/count-.5);
+      g.tube([x,h,.05],[x,h,.087],.013,6,edge,2);
+    }
+  }
+  return g.geometry();
+}
+
+
+function tintFieldVertex(faces,i,brightness){
+  for(let k=4*i;k<4*i+3;k++)faces.c[k]=round(faces.c[k]*brightness);
+}
+// Truncate an icosahedron a third of the way along each edge. The five
+// neighbours of each vertex bound a dark panel; each face gives a hexagon.
+function matchBall(b,faces,x,z,tilt,ink,level,turf){
+  const [cx,y,cz]=b.wp([x,b.g(x,z)+level,z]),phi=(1+sqrt(5))/2;
+  const poles=[],rotation=new T.Euler(tilt,b.a+tilt*2,.37);
+  for(const s of [-1,1])for(const t of [-phi,phi])
+    poles.push(V3(0,s,t),V3(t,0,s),V3(s,t,0));
+  for(const p of poles)p.normalize().applyEuler(rotation);
+  const cut=(i,j)=>poles[i].clone().lerp(poles[j],1/3).normalize();
+  const point=(p,r)=>[cx+p.x*r,y+.108+p.y*r,cz+p.z*r];
+  function panel(corners,color){
+    const mid=V3(),light=corners.length===6;
+    for(const p of corners)mid.add(p);
+    mid.normalize();
+    // A projected midpoint rounds each edge. Recess the seam only on
+    // the ivory side of a dark panel so the joints stay fine at scale.
+    const ring=corners.flatMap((p,i)=>[p,p.clone().add(corners[(i+1)%corners.length]).normalize()]);
+    const rim=ring.map(p=>point(p,.109)),top=point(mid,.11);
+    const inner=light?ring.map(p=>p.clone().lerp(mid,.024).normalize()):ring;
+    const skin=light?inner.map(p=>point(p,.11)):rim;
+    // Close the fan with a repeated rim vertex so neighbouring
+    // triangles share the centre and their radial normals.
+    polygonFace([top,...skin,skin[0]],color,'flat',null,[mid,...inner,inner[0]],faces);
+    if(light)for(let i=0;i<ring.length;i++){
+      const j=(i+1)%ring.length;
+      polygonFace([rim[i],rim[j],skin[j],skin[i]],'#737a79','flat',null,
+        [ring[i],ring[j],inner[j],inner[i]],faces);
+    }
+  }
+  const start=faces.count;
+  poles.forEach((p,i)=>{
+    const u=V3(0,1,0).cross(p).normalize(),v=p.clone().cross(u);
+    const bearing=q=>atan2(q.dot(v),q.dot(u));
+    const near=poles.filter(q=>q!==p&&p.dot(q)>0).sort((a,b)=>bearing(a)-bearing(b)).map(q=>poles.indexOf(q));
+    panel(near.map(j=>cut(i,j)),ink);
+    near.forEach((j,h)=>{
+      const k=near[(h+1)%5];
+      if(i<j&&i<k)panel([cut(i,j),cut(j,i),cut(j,k),cut(k,j),cut(k,i),cut(i,k)],'#f7f5ea');
+    });
+  });
+  for(let i=start;i<faces.count;i++)tintFieldVertex(faces,i,.69+.31*smooth((faces.p[i*3+1]-y)*9));
+  // Fade the contact into the raised strips of artificial turf.
+  const edge=a=>[cx+sin(a)*.154,y+.002,cz+cos(a)*.154];
+  for(let i=0;i<16;i++){
+    polygonFace([[cx,y+.002,cz],edge(i*TAU/16),edge((i+1)*TAU/16)],turf,'lawn',null,null,faces);
+    tintFieldVertex(faces,faces.count-3,.21);
+  }
+}
+
 // Loose equipment and verge planting at the 77 pitches. Use just the
 // nearby surface batch, without changing the turf, gates or walk grid.
 function sevenFieldDetails(b){
   const faces=new CampusFaces(2);
-  function tint(i,brightness){
-    for(let k=4*i;k<4*i+3;k++)faces.c[k]=round(faces.c[k]*brightness);
-  }
-  // Truncate an icosahedron a third of the way along each edge. The five
-  // neighbours of each vertex bound a dark panel; each face gives a hexagon.
-  function ball(x,z,tilt,ink){
-    const [cx,y,cz]=b.wp([x,b.g(x,z)+.027,z]),phi=(1+sqrt(5))/2;
-    const poles=[],rotation=new T.Euler(tilt,b.a+tilt*2,.37);
-    for(const s of [-1,1])for(const t of [-phi,phi])
-      poles.push(V3(0,s,t),V3(t,0,s),V3(s,t,0));
-    for(const p of poles)p.normalize().applyEuler(rotation);
-    const cut=(i,j)=>poles[i].clone().lerp(poles[j],1/3).normalize();
-    const point=(p,r)=>[cx+p.x*r,y+.108+p.y*r,cz+p.z*r];
-    function panel(corners,color){
-      const mid=V3(),light=corners.length===6;
-      for(const p of corners)mid.add(p);
-      mid.normalize();
-      // A projected midpoint rounds each edge. Recess the seam only on
-      // the ivory side of a dark panel so the joints stay fine at scale.
-      const ring=corners.flatMap((p,i)=>[p,p.clone().add(corners[(i+1)%corners.length]).normalize()]);
-      const rim=ring.map(p=>point(p,.109)),top=point(mid,.11);
-      const inner=light?ring.map(p=>p.clone().lerp(mid,.024).normalize()):ring;
-      const skin=light?inner.map(p=>point(p,.11)):rim;
-      // Close the fan with a repeated rim vertex so neighbouring
-      // triangles share the centre and their radial normals.
-      polygonFace([top,...skin,skin[0]],color,'flat',null,[mid,...inner,inner[0]],faces);
-      if(light)for(let i=0;i<ring.length;i++){
-        const j=(i+1)%ring.length;
-        polygonFace([rim[i],rim[j],skin[j],skin[i]],'#737a79','flat',null,
-          [ring[i],ring[j],inner[j],inner[i]],faces);
-      }
-    }
-    const start=faces.count;
-    poles.forEach((p,i)=>{
-      const u=V3(0,1,0).cross(p).normalize(),v=p.clone().cross(u);
-      const bearing=q=>atan2(q.dot(v),q.dot(u));
-      const near=poles.filter(q=>q!==p&&p.dot(q)>0).sort((a,b)=>bearing(a)-bearing(b)).map(q=>poles.indexOf(q));
-      panel(near.map(j=>cut(i,j)),ink);
-      near.forEach((j,h)=>{
-        const k=near[(h+1)%5];
-        if(i<j&&i<k)panel([cut(i,j),cut(j,i),cut(j,k),cut(k,j),cut(k,i),cut(i,k)],'#f7f5ea');
-      });
-    });
-    for(let i=start;i<faces.count;i++)tint(i,.69+.31*smooth((faces.p[i*3+1]-y)*9));
-    // Fade the contact into the raised strips of artificial turf.
-    const edge=a=>[cx+sin(a)*.154,y+.002,cz+cos(a)*.154];
-    for(let i=0;i<16;i++){
-      polygonFace([[cx,y+.002,cz],edge(i*TAU/16),edge((i+1)*TAU/16)],'#699635','lawn',null,null,faces);
-      tint(faces.count-3,.21);
-    }
-  }
-
   // A small kit bag and flask share the north end of the east bench.
   // The middle slats stay clear of the seated player and their hands.
   function kit(q){
@@ -124,7 +171,7 @@ function sevenFieldDetails(b){
       last=ring;
     }
     polygonFace(last,lid,'flat',null,null,faces);
-    for(let i=start;i<faces.count;i++)tint(i,.64+.36*smooth((faces.p[3*i+1]-bag.y)*9));
+    for(let i=start;i<faces.count;i++)tintFieldVertex(faces,i,.64+.36*smooth((faces.p[3*i+1]-bag.y)*9));
     trim(flask,0,.241,0,.037,.008,.014,steel,0,'metal');
     // Wrap the scale around the two front facets of the bottle.
     for(let i=0;i<3;i++)for(const s of [-1,1]){
@@ -165,7 +212,7 @@ function sevenFieldDetails(b){
         blade(q,p(.067,-.056),low,high,tip,c,'leaf');
       }
     }
-    for(let j=first;j<faces.count;j++)tint(j,.58+.42*smooth((faces.p[3*j+1]-q.y)*2/h));
+    for(let j=first;j<faces.count;j++)tintFieldVertex(faces,j,.58+.42*smooth((faces.p[3*j+1]-q.y)*2/h));
     if(broad)return;
     for(let j=0;j<3;j++){
       const t=q.frame(0,0,phase+j*2.1),r=h*(.22+rand()*.5),y=h*(.95+rand()*.44);
@@ -179,8 +226,8 @@ function sevenFieldDetails(b){
       head.face([base,[0,.51*rise,.027],tip,[0,.44*rise,.047]],'#dec78f','summerBloom',faces);
     }
   }
-  ball(25.18,-9.52,.26,'#172938');
-  ball(-18.32,7.98,-.64,'#164543');
+  matchBall(b,faces,25.18,-9.52,.26,'#172938',.027,'#699635');
+  matchBall(b,faces,-18.32,7.98,-.64,'#164543',.027,'#699635');
   kit(b.frame(30.38,-10.277,-PI/2,b.g(30.38,-10.277)));
   for(const [x,z,n] of [[32.47,-14.38,4],[32.71,-8.12,6],[32.45,-5.34,5],
       [32.58,9.33,4],[-33.18,9.49,5],[-32.55,12.28,3],[-32.89,-8.22,4]]){
@@ -278,22 +325,32 @@ function* assembleSports(B){
     for(const p of polygons)B.face(p.map(([x,z])=>[x,B.g(x,z)+rise,z]),color,mat);
   }
   // Paint is geometry so that white lines survive a low-resolution map and follow terrain.
+  // Printed over a finished court. Inlaid lines along the oval share
+  // the rubber's exact edges and explicitly specify their own level.
+  const surfaces=new WeakMap();
+  function markSurface(b,level){
+    surfaces.set(b,level);
+    return b;
+  }
   function patch(b,pts,color,mat='flat',rise=.045) {
+    if(mat==='overprint')rise=surfaces.get(b)+.0015;
     if(gradedCourts.has(b))return gradedPaint(b,pts,color,mat,rise);
     b.face(pts.map(([x,z])=>[x,b.g(x,z)+rise,z]),color,mat);
   }
   function panel(b,x,z,w,d,c,mat='flat',rise=.045) {
     patch(b,rect(x,z,w,d),c,mat,rise);
   }
-  function stripe(b,x1,z1,x2,z2,w=.11,c=line,rise=.064) {
+  function stripe(b,x1,z1,x2,z2,w=.11,c=line,rise=null) {
     const d=hypot(x2-x1,z2-z1);
     if (d<.001) return;
     const u=(z2-z1)*w/(2*d),v=(x1-x2)*w/(2*d);
-    patch(b,[[x1+u,z1+v],[x2+u,z2+v],[x2-u,z2-v],[x1-u,z1-v]],c,'flat',rise);
+    patch(b,[[x1+u,z1+v],[x2+u,z2+v],[x2-u,z2-v],[x1-u,z1-v]],c,
+      rise===null&&surfaces.has(b)?'overprint':'flat',rise??.064);
   }
-  function circle(b,x,z,r,w=.11,c=line,a=0,e=tau,N=32,rise=.064) {
+  function circle(b,x,z,r,w=.11,c=line,a=0,e=tau,N=32,rise=null) {
     const p=(i,rad)=>[x+cos(a+(e-a)*i/N)*rad,z+sin(a+(e-a)*i/N)*rad];
-    for(let i=0;i<N;i++) patch(b,[p(i,r+w/2),p(i,r-w/2),p(i+1,r-w/2),p(i+1,r+w/2)],c,'flat',rise);
+    for(let i=0;i<N;i++) patch(b,[p(i,r+w/2),p(i,r-w/2),p(i+1,r-w/2),p(i+1,r+w/2)],c,
+      rise===null&&surfaces.has(b)?'overprint':'flat',rise??.064);
   }
   function outline(b,x,z,w,d,lw=.11,c=line) {
     const l=x-w/2,r=x+w/2,t=z-d/2,k=z+d/2;
@@ -320,6 +377,22 @@ function* assembleSports(B){
       wireMaterial=new T.MeshBasicMaterial({map:grid,color:0x184a3f,side:T.DoubleSide,
         transparent:true,depthWrite:false,alphaTest:.018,forceSinglePass:true});
       netMaterial=wireMaterial.clone();
+      // A fine cord with a knot at both crossings. The regular fence
+      // texture remains unchanged. Let mip levels blend the weave away.
+      const weave=new Uint8Array(raster.length);
+      for(let i=0;i<size;i++)for(let j=0;j<size;j++){
+        const x=min(i,size-i),y=min(j,size-j),a=abs(x-y);
+        const knot=min(hypot(x,y),hypot(32-x,32-y));
+        const n=(i*size+j)*4;
+        const tone=knot<2?191:a===0?255:224+19*cos(2.87*(i+j));
+        weave[n]=weave[n+1]=weave[n+2]=tone;
+        weave[n+3]=knot<2.28?255:a===0?255:a===1?206:a===2?44:0;
+      }
+      const rope=new T.DataTexture(weave,size,size,T.RGBAFormat);
+      rope.wrapS=rope.wrapT=T.RepeatWrapping;
+      rope.generateMipmaps=true;rope.anisotropy=4;
+      rope.magFilter=T.LinearFilter;rope.minFilter=T.LinearMipmapLinearFilter;rope.needsUpdate=true;
+      netMaterial.map=rope;
       netMaterial.opacity=.937;
       netMaterial.color.setHex(0xe7e4cd);
       let light=-1;
@@ -1184,40 +1257,33 @@ function* assembleSports(B){
   function lace(g,w,h,back,top){
     if(typeof staticItem!=='function')return;
     const {p,uv,idx}=laces;
+    // Whole repeats meet under the pipes. The back bows in the middle
+    // and the roof dips between its four fixed edges, never at the seam.
     function web(n,m,width,height,at){
+      const cols=round(width/.215),rows=round(height/.226);
       for(let j=0;j<=m;j++)for(let i=0;i<=n;i++){
         const u=i/n,v=j/m,a=p.length/3;
         p.push(...g.wp(at(u,v)));
-        uv.push(u*width/.217,v*height/.235);
+        uv.push(u*cols,v*rows);
         if(i*j)idx.push(a-n-2,a-1,a,a-n-2,a,a-n-1);
       }
     }
     const span=u=>w*(u*2-1),sag=u=>4*u*(1-u);
-    web(6,4,w*2,h,(u,v)=>[
-      span(u),.067+v*(h-.067)-.102*sag(u)*v,
-      back+(top-back)*v+.194*sag(u)*sag(v)
+    const reach=v=>back+(top-back)*v;
+    const length=hypot(h-.067,back-top);
+    web(6,4,w*2,length,(u,v)=>[
+      span(u),.067+v*(h-.067),reach(v)+.176*sag(u)*sag(v)
     ]);
-    web(6,2,w*2,top,(u,v)=>[span(u),h-.102*sag(u)*v,top*v]);
-    for(const s of [-1,1])web(3,4,back,h,(u,v)=>[
-      s*(w+.061*sag(u)*sag(v)),.067+v*(h-.067),u*(back+(top-back)*v)
+    web(6,3,w*2,top,(u,v)=>[span(u),h-.101*sag(u)*sag(v),top*v]);
+    for(const s of [-1,1])web(3,4,(back+top)*.5,h,(u,v)=>[
+      s*(w+.069*sag(u)*sag(v)),.067+v*(h-.067),u*reach(v)
     ]);
   }
   function goal(b,x,z,a,width,high=true,depth=0) {
     const g=sub(b,x,z,a),w=width/2,h=high?2.44:2.01;
     const d=depth||(high?2.16:1.485),top=d*(high?.57:.287);
-    g.continuous(()=>{
-      g.rod([-w,h,0],[w,h,0],.062,white);
-      g.rod([-w,.067,d],[w,.067,d],.044,snow,6);
-      g.rod([-w,h,top],[w,h,top],.032,snow,6);
-      for(const side of [-w,w]){
-        g.rod([side,.03,0],[side,h,0],.062,white,8);
-        g.rod([side,h,0],[side,h,top],.042,white,6);
-        g.rod([side,h,top],[side,.067,d],.04,snow,6);
-        g.rod([side,.067,0],[side,.067,d],.041,snow,6);
-        if(!high)g.rod([side,.31,0],[side,.067,d*.37],.022,snow,5);
-        g.block(side,.03,.16,.18);
-      }
-    });
+    instance('goal-'+[width,h,d].join(','),g.x,g.y,g.z,1,1,1,white,g.a,'metal',8);
+    for(const side of [-w,w])g.block(side,.03,.16,.18);
     lace(g,w,h,d,top);
   }
   function football(b,w,d,full=true,kind='natural') {
@@ -1238,17 +1304,21 @@ function* assembleSports(B){
     }else{
       const strips=full?16:12,n=full?4:3;
       const turf=kind==='fu'?['#869d57','#829952']:['#708b46','#788f4a'];
+      // Continue the turf under both goal posts and beyond the outer
+      // half of the touchline. The centre line keeps its surveyed span.
+      const span=w+1.264;
       for(let i=0;i<strips;i++){
-        const z=-l+d*(i+.5)/strips;
-        for(let u=0;u<n;u++)panel(b,-r+w*(u+.5)/n,z,w/n,d/strips,turf[i%2],'lawn',.032);
+        const z=-l+d*(i+.5)/strips,extra=i===0?-.728:i===strips-1?.728:0;
+        for(let u=0;u<n;u++)panel(b,span*((u+.5)/n-.5),z+extra/2,span/n,d/strips+abs(extra),turf[i%2],'lawn',.032);
       }
     }
+    b=markSurface(b.frame(0,0),.032);
     outline(b,0,0,w,d,.14);
     stripe(b,-r,0,r,0,.12);
     circle(b,0,0,center,.13,line,0,tau,full?84:48);
-    panel(b,0,0,.35,.35,line,'flat',.068);
+    panel(b,0,0,.35,.35,line,'overprint');
     for(const s of [-1,1]){
-      const t=b.frame(0,0,s===1?0:pi);
+      const t=markSurface(b.frame(0,0,s===1?0:pi),.032);
       goal(t,0,l,0,goalW,full);
       for(const k of [-1,1]) {
         if(full) {
@@ -1268,16 +1338,13 @@ function* assembleSports(B){
       }
       const arc=Math.acos((boxD-spot)/center);
       circle(t,0,l-spot,center,.119,line,1.5*pi-arc,1.5*pi+arc,22);
-      panel(t,0,l-spot,.34,.34,line,'flat',.069);
+      panel(t,0,l-spot,.34,.34,line,'overprint');
     }
-    // A ball at rest, away from the course.
-    const x=full?9.18:8.54,z=full?3.43:5.63,y=b.g(x,z)+.163;
-    b.oval(x,y,z,.118,.118,.118,white,'flat',9);
-    for(let i=0;i<5;i++) {
-      const a=tau*i/5;
-      b.oval(x+.097*cos(a),y+(.022*(i%2)),z+.097*sin(a),.04,.04,.04,'#213747','flat',5);
-    }
-    b.oval(x,y+.1,z,.046,.024,.046,'#1d3340','flat',6);
+    const ball=new CampusFaces(2);
+    const inkColor=kind==='western'?'#152f39':'#213747';
+    const turf=kind==='western'?'#236037':kind==='fu'?'#829952':'#708b46';
+    matchBall(b,ball,full?9.18:8.54,full?3.43:5.63,.311,inkColor,.032,turf);
+    triBatches.set('比赛用球 · '+kind,ball);
   }
   function bars(b,x,z,a,type=0,green=false){
     const t=sub(b,x,z,a),c=green?'#19705f':'#46378d',h=type===0?2.37:type===1?1.34:2.23;
@@ -1407,25 +1474,25 @@ function* assembleSports(B){
           ['#6c9b31','#659331','#699635','#679532'][(i+8)%4],'lawn',.027);
       }
       for(const k of [-1,1])for(const v of [-1,1]){
-        const t=sub(b,k*15.27,v*16.58);
+        const t=markSurface(sub(b,k*15.27,v*16.58),.027);
         const l=14.002,ww=26.94;
         outline(t,0,0,ww,l*2,.124);
         stripe(t,-ww/2,0,ww/2,0,.11);
         circle(t,0,0,3.1,.097,line,0,tau,40);
-        panel(t,0,0,.223,.223,line,'flat',.069);
+        panel(t,0,0,.223,.223,line,'overprint');
         for(const q of [-1,1]){
-          const u=t.frame(0,0,q===1?0:pi);
+          const u=markSurface(t.frame(0,0,q===1?0:pi),.027);
           goal(u,0,l,0,3.2,false);
           // White quarter sectors at all four corners, cast into the turf.
           for(const s of [-1,1]){
             const arc=[[s*ww/2,l]];
             for(let i=0;i<=7;i++)arc.push([s*(ww/2-.457*cos(i*half/7)),l-.457*sin(i*half/7)]);
-            patch(u,arc,line,'flat',.068);
+            patch(u,arc,line,'overprint');
           }
           stripe(u,-5.42,l-4.88,5.42,l-4.88,.107);
           for(const s of [-1,1])stripe(u,s*5.42,l,s*5.42,l-4.88,.109);
           circle(u,0,l-3.67,2.18,.096,line,pi*1.19,pi*1.81,12);
-          panel(u,0,l-3.67,.22,.22,line,'flat',.069);
+          panel(u,0,l-3.67,.22,.22,line,'overprint');
         }
       }
       // Each touchline has three light masts, as in the 2024 refurbishment.
@@ -1507,23 +1574,57 @@ function* assembleSports(B){
     '     # ###  ## ','       ##      ','      ####     ','      #  ##    ',
     '     ##   #    ',' ####     #    ',' #        ###  '
   ];
-  function paintAthlete(t,cx,y,k,w,row,flip){
-    const line=relay[row],dx=min(.29,w/18);
-    if(!line)return;
-    for(const run of line.matchAll(/#+/g)){
-      const width=run[0].length*dx,x=cx+flip*dx*(run.index+(run[0].length-line.length)/2);
-      const l=x-width/2,r=x+width/2,Y=y+.031,v=k+.341;
-      t.face([[l,Y,v],[r,Y,v],[r,Y-.221,v],[l,Y-.221,v]],'#fff9ec','flat');
-      t.face([[l,Y,v],[l,Y,k-.284],[r,Y,k-.284],[r,Y,v]],'#fff9ec','flat');
+  // 14 mm chamfer on each step. Use the same indexed surface for the
+  // aisle and the enamel, so the front lip never floats over a riser.
+  // U counts expansion joints in sixteenths. V follows the folded face.
+  function coatedStep(b,p,c,u0,u1){
+    const heights=[0,62,66,230];
+    let a=b.wp(p(0,0)),d=b.wp(p(1,0));
+    for(let j=1;j<=3;j++){
+      const e=b.wp(p(0,j)),f=b.wp(p(1,j)),v=heights[j-1],w=heights[j];
+      polygonFace([a,d,f,e],c,'terrace',[[u0,v],[u1,v],[u1,w],[u0,w]]);
+      a=e;d=f;
     }
+  }
+  function straightTread(t,l,r,y,k,rise,depth,c,paint){
+    const stepY=[y-rise,y-.014,y,y],stepZ=[k,k,k-.014,k-depth];
+    const point=(x,i)=>[x,stepY[i],stepZ[i]];
+    const n=max(1,round((r-l)/1.62))*16;
+    const u=x=>x===l?0:x===r?n:(x-l)*n/(r-l);
+    let start=l;
+    function band(end,tint){
+      if(end>start)coatedStep(t,(s,i)=>point(s?end:start,i),tint,u(start),u(end));
+      start=end;
+    }
+    // Split the actual surface under the strokes instead of projecting a
+    // second layer that casts its own shadow or flickers across the fold.
+    if(paint)for(const [x,width] of paint){
+      band(x-width/2,c);
+      band(x+width/2,'#fff9ec');
+    }
+    band(r,c);
+    return point;
+  }
+  function relayPattern(cx,w,row,flip){
+    const line=relay[row],dx=min(.29,w*.492/18),pieces=[];
+    if(line)for(const s of [-1,1])for(const run of line.matchAll(/#+/g)){
+      const k=run.index+(run[0].length-line.length)/2;
+      pieces.push([cx+s*w*.237+flip*dx*k,run[0].length*dx]);
+    }
+    return pieces.sort((a,b)=>a[0]-b[0]);
   }
   // The sports centre's east-facing shot of the main rostrum shows
   // silver railings across the front, with gaps facing the aisles.
   function frontRail(g,x,z,w){
     const posts=ceil(w/1.89);
     g.box(x,.08,z,w,.148,.211,'#d1cdbd');
-    for(let j=0;j<=posts;j++)metal(g,x+(j/posts-.5)*w,.514,z,.056,.954,.061,steel);
-    for(const h of [.37,.677,.992])metal(g,x,h,z,w,.05,.061,snow);
+    for(let j=0;j<=posts;j++){
+      const u=x+(j/posts-.5)*w;
+      metal(g,u,.554,z,.058,.858,.061,steel);
+      metal(g,u,.181,z,.115,.056,.12,'#828e8f');
+    }
+    for(const h of [.37,.677])metal(g,x,h,z,w,.042,.047,snow);
+    g.rod([x-w/2-.031,.992,z],[x+w/2+.031,.992,z],.039,snow,9);
     g.block(x,z,w,.159);
   }
 
@@ -1655,7 +1756,7 @@ function* assembleSports(B){
     // The gaps in the throwing cage are intentional. Each screen goes
     // through the existing wire batch and the opening faces the infield.
     const pole=i=>[21.1+3.01*cos(i*.79-.95),6.25,58.9+3.01*sin(i*.79-.95)];
-    circle(b,21.1,58.9,1.22,.11);
+    circle(markSurface(b.frame(0,0),.002),21.1,58.9,1.22,.11);
     for(let j=0;j<6;j++){
       const [x,h,z]=pole(j);
       b.rod([x,0,z],pole(j),.059,'#344a4d',6);
@@ -1673,6 +1774,28 @@ function* assembleSports(B){
     b.block(26.24,57.62,1.377,6.06);
   }
 
+  // A continuous retaining wall meets the floor all the way along an
+  // exit. The coping rests on its sloping top. Each handrail ends over
+  // the wall, clear of the crossing at the bottom.
+  function parapet(t,x,z,run,H,w,c,cap,rail){
+    const l=x-w/2,r=x+w/2,b=z-run;
+    const p=(u,v)=>[u,cap+H*(z-v)/run,v];
+    const bottom=(u,v)=>[u,-.024,v];
+    for(const u of [l,r])t.face([p(u,z),p(u,b),bottom(u,b),bottom(u,z)],c);
+    for(const v of [z,b])t.face([p(l,v),p(r,v),bottom(r,v),bottom(l,v)],c);
+    t.face([p(l,b),p(r,b),p(r,z),p(l,z)],c);
+    t.beam(p(x,z),p(x,b),w+.049,.083,'#e9e7db','stone');
+    const n=ceil(run/1.92);
+    t.continuous(()=>{
+      for(let i=0;i<=n;i++){
+        const k=.16+(run-.32)*i/n;
+        metal(t,x,H*k/run+(cap+rail)/2,z-k,.057,rail-cap,.062,steel);
+      }
+      t.rod([x,rail,z-.027],[x,H+rail,b+.027],.047,steel);
+    });
+    t.block(x,z-run/2,w,run);
+  }
+
   function stand(b,x,z,len,n,style,a=half) {
     const t=sub(b,x,z,a),judge=style==='judge';
     const dy=.221,dz=.625,H=n*dy,D=n*dz,L=len*.5;
@@ -1680,37 +1803,59 @@ function* assembleSports(B){
     const palette=judge?['#f09d9e']:style==='gold'?['#e6b974','#ecc788','#e9be81']:
       ['#b1dfc4','#b3e0cc','#9acce8','#95c9e7','#9bceeb','#94cde9','#b1dfc4','#b3e0cc'];
     t.clear(0,0,len+1,D+.73);
+    const entrance=s=>style==='gold'&&z<0&&s===(z< -30?-1:1);
+    // Opaque spines support the high rows and still occlude distant
+    // scenery through the grandstand, even from the infield.
+    for(let j=12;j<n;j++){
+      const h=(j+1)*dy;
+      t.box(0,h/2,D*.5-(j+.5)*dz,len-.006,h,dz-.032,'#d6d1c4');
+    }
     for(let j=0;j<n;j++){
       const y=(j+1)*dy,k=D*.5-(.5+j)*dz;
-      t.box(0,y*.5,k,len,y,dz-.001,j%2?'#e0dccd':'#edebdf');
+      const concrete=j%2?'#e0dccd':'#edebdf',front=k+dz/2,top=y+.022;
       t.step(0,k,len,dz+.006,y);
+      let end=-L;
+      // The sloping walls close the sides except at the two entrance
+      // booths. Only the exposed end there needs a return on each step.
+      for(const sign of [-1,1])if(entrance(sign)){
+        const side=sign*L;
+        t.face([[side,0,front],[side,top-.014,front],[side,top,front-.014],
+          [side,top,front-dz],[side,0,front-dz]],concrete);
+      }
       for(let q=0;q<sections;q++){
         const cx=-L+(.5+q)*section;
         const relayBay=style==='gold'&&abs(z)<40&&(z<0||q===sections-1);
         const tint=relayBay?'#db392e':palette[q%palette.length];
         const w=section-(judge?5.3:1.72);
-        t.box(cx,y-.093,k+.018,w,.23,.62,tint,0,'flat');
+        const l=cx-w/2,r=cx+w/2,rise=j?dy:top;
+        straightTread(t,end,l,top,front,rise,dz,concrete);
+        end=r;
+        if(q===sections-1)straightTread(t,r,L,top,front,rise,dz,concrete);
+        if(!gallery||j>=5){
+          const paint=relayBay?relayPattern(cx,w,13-j,z>0?1:-1):null;
+          const h=gallery&&j===5?top-5*dy-.061:rise;
+          straightTread(t,l,r,top,front,h,dz,tint,paint);
+        }
         // A double-height top riser gives the spectator a seat and the
         // next lower row a footrest. Leave both adjoining aisles open.
         if(gallery&&j===n-1){
           const lip=k+.025,top=y+.241;
-          t.box(cx,top-.115,lip,w,.23,.516,tint,0,'flat');
+          const edge=lip+.258;
+          const point=straightTread(t,l,r,top,edge,.219,.516,tint);
+          for(const x of [l,r])t.face([point(x,0),point(x,1),point(x,2),point(x,3),[x,top-.219,edge-.516]],tint,'flat');
           t.step(cx,lip,w,.516,top);
           for(const s of [-1,1]){
             const [x,z]=t.pt(cx+s*w*.318,lip);
             benchSpots.push({x,z,y:t.y+y-dy+.022,a:t.a});
           }
         }
-        if(judge&&j%3===2)t.box(cx,y-.021,k+.341,w,.069,.037,'#cf777e',0,'flat');
-        if(relayBay){
-          for(const r of [-1,1])paintAthlete(t,cx+r*w*.237,y,k,w*.492,13-j,z>0?1:-1);
-        }
+        if(judge&&j%3===2)t.box(cx,y-.035,k+.324,w,.065,.027,'#cf777e',0,'flat');
         if(!gallery&&j===0)frontRail(t,cx,D*.5+.298,w-.08);
         if(gallery&&j===0){
           // Recessed openings on the front side of the running gallery.
           // The white aisles at the ends of each bay remain climbable.
           const h=5*dy,front=D*.5+.12;
-          t.box(cx,h*.5,front-1.48,w,h,3.08,'#d9d8ce');
+          t.box(cx,h*.5,front-1.5925,w,h,3.305,'#d9d8ce');
           t.block(cx,front-.02,w,.18);
           for(let side of [-1,1]){
             const origin=cx+side*w*.25,span=w*.5-.37;
@@ -1751,16 +1896,15 @@ function* assembleSports(B){
         wall.box(u,H+.27,.077,1.17,.11,.13,'#f3e5cc',0,'lit');
       }
       metal(wall,0,H+.02,.14,len,.15,.56,snow);
-      if(style==='teal')wall.sign(0,H+.53,.25,8.4,.74,'中心体育场跑廊',white,'#2c526b');
+      if(style==='teal'){
+        metal(wall,0,H+.53,.098,8.48,.812,.286,steel);
+        wall.sign(0,H+.53,.25,8.4,.74,'中心体育场跑廊',white,'#2c526b');
+      }
     }
     for(const s of [-1,1]){
       // The sloping wall of the actual west entrance replaces these two
       // end rails. A second set used to project through the yellow booths.
-      if(style==='gold'&&z<0&&s===(z< -30?-1:1))continue;
-      if(gallery)t.block(s*L,0,.31,D);
-      t.beam([s*L,.77,D/2],[s*L,H+.77,-D/2],.31,.84,stone,'stone');
-      t.rod([s*L,1.48,D/2],[s*L,H+1.48,-D/2],.055,snow);
-      for(let i=0;i<=6;i++)metal(t,s*L,1.27+H*i/6,D/2-i*D/6,.07,.44,.08);
+      if(!entrance(s))parapet(t,s*L,D/2,D,H,.31,stone,1.146,1.48);
     }
     if(!judge)return;
     // Press box behind the central pink steps. Inverted lattice and sky-blue fascia.
@@ -1777,7 +1921,7 @@ function* assembleSports(B){
       }
     }
     metal(facade,0,3.19,.49,len,.24,1.21,snow);
-    facade.sign(0,4.87,.16,13.62,1.21,'大连理工大学中心体育场','#344f66',null,0,'kai');
+    facade.sign(0,4.87,-.015,13.62,1.21,'大连理工大学中心体育场','#344f66',null,0,'kai');
     t.box(0,H+2.851,-D*.5+.206,len*.714,.132,.317,'#e1e1d9');
     t.box(0,H+3.558,-D*.5+.213,len-.143,.105,.273,'#eeede7');
     for(let j=0;j<2;j++)for(let q=0;q<6;q++){
@@ -1849,10 +1993,10 @@ function* assembleSports(B){
           // The pale aisle continues down the riser. Its top and the
           // neighbouring seat are cut from the very same tread.
           const top=(rad,u)=>p(rad,y,u);
+          const stepR=[r,r,r+.014,R],stepY=[y-dy,y-.014,y,y];
           for(const [u,v,tint] of panels){
-            const m=tint===white?'stone':'flat';
-            b.face([top(r,u),top(r,v),top(R,v),top(R,u)],tint,m);
-            b.face([p(r,y-dy,u),p(r,y-dy,v),top(r,v),top(r,u)],tint,m);
+            const profile=(s,i)=>p(stepR[i],stepY[i],s?v:u);
+            coatedStep(b,profile,tint,0,tint===white?16:64);
           }
           const tread=[top(r,lo),top(r,split),top(r,hi),top(R,hi),top(R,split),top(R,lo)];
           markPoly(walkable,b.coords(tread.map(([x,,z])=>[x,z])),b.y+y);
@@ -1882,9 +2026,9 @@ function* assembleSports(B){
         }
         const edge=section===0||section===3?lo:section===2||section===7?hi:0;
         if(edge){
-          b.face([p(r0,.19,edge),p(r,0,edge),p(r,h+.34,edge)],'#ded8c9');
-          b.beam(p(r0,.72,edge),p(r,h+.72,edge),.27,.82,snow,'stone');
-          b.rod(p(r0,1.23,edge),p(r,h+1.23,edge),.055,steel);
+          const [x,,z]=p(r0,0,edge);
+          const rail=b.frame(x,z,Math.atan2(-flank*cos(edge),-side*sin(edge)));
+          parapet(rail,0,0,r-r0,h,.27,snow,1.037,1.236);
         }
       }
     }
@@ -1918,21 +2062,21 @@ function* assembleSports(B){
     const path=numerals[num===9?6:num],s=num===9?-.5*scale:.5*scale;
     for(let i=1;i<path.length;i++){
       const [a,d]=path[i-1],[u,v]=path[i],m=.434/hypot(u-a,v-d);
-      stripe(b,x-s*(a-m*(u-a)),z-s*(d-m*(v-d)),x-s*(u+m*(u-a)),z-s*(v+m*(v-d)),scale*.861,white,.076);
+      stripe(b,x-s*(a-m*(u-a)),z-s*(d-m*(v-d)),x-s*(u+m*(u-a)),z-s*(v+m*(v-d)),scale*.861,white);
     }
-    if(num===1)stripe(b,x-4*s,z-8*s,x+3*s,z-8*s,.855*scale,white,.076);
+    if(num===1)stripe(b,x-4*s,z-8*s,x+3*s,z-8*s,.855*scale,white);
   }
 
   // World Athletics TR22.1 and the 400 m standard track marking plan.
   // Both sprint approaches are in the same runner-local coordinate system.
   function hurdleMarks(b,R,L,lane,east){
-    const t=east?b:b.frame(0,0,pi);
+    const t=markSurface(b.frame(0,0,east?0:pi),.023);
     for(const [length,first,gap,tint] of [[100,13,8.5,'#f4cc58'],[110,13.72,9.14,'#3e95c4']]){
       if(east&&length===110)continue;
       for(let j=0;j<10;j++){
         const z=L-length+first+j*gap;
         for(let i=0;i<(east?9:8);i++)for(const s of [-1,1]){
-          panel(t,-R-(i+.5)*lane+s*(lane/2-.094),z,.11,.058,tint,'flat',.075);
+          panel(t,-R-(i+.5)*lane+s*(lane/2-.094),z,.11,.058,tint,'overprint');
         }
       }
     }
@@ -2010,7 +2154,8 @@ function* assembleSports(B){
   // from turquoise (north) to orange after the second white aisle.
   function westStraight(b,R,L,lane,outer) {
     const finish=-L,start=100-L,hurdles=110-L,xmax=outer;
-    const lo=finish-17.15,hi=hurdles+3.07,t=b.frame(0,0,pi);
+    const lo=finish-17.15,hi=hurdles+3.07,t=markSurface(b.frame(0,0,pi),.023);
+    b=markSurface(b.frame(0,0),.023);
     ground(b,(R+outer)/2,(L+hi)/2,outer-R,hi-L,'track');
     for(let i=0;i<8;i++){
       const x=R+i*lane;
@@ -2206,6 +2351,7 @@ function* assembleSports(B){
     // between rubber and line paint. The old elevated strips threw thin
     // shadows and shimmered along the inside of the bend at eye height.
     const width=k=>k===0||k===N?(east?.083:.108):(east?.061:.069);
+    const printing=markSurface(b.frame(0,0),.023);
     for(let k=0;k<=N;k++){
       const r=R+lane*k;
       if(k<N) {
@@ -2219,11 +2365,11 @@ function* assembleSports(B){
             patch(b,[p(inner,i),p(edge,i),p(edge,i+1),p(inner,i+1)],c,'track',.023);
           }
         }
-        digits(b,-r-lane/2,L-1.19,k+1,.12);
+        digits(printing,-r-lane/2,L-1.19,k+1,.12);
         // Stagger for one lap, accounting for nominal measurement offsets.
         const rm=r+(k?.2:.3), offset=tau*(rm-36.8);
         const angle=pi-offset/rm;
-        if(k)stripe(b,r*cos(angle),L+r*sin(angle),(r+lane)*cos(angle),L+(r+lane)*sin(angle),.084,white,.075);
+        if(k)stripe(printing,r*cos(angle),L+r*sin(angle),(r+lane)*cos(angle),L+(r+lane)*sin(angle),.084,white);
       }
       const w=width(k),rise=.023;
       for(const s of [-1,1]){
@@ -2232,29 +2378,30 @@ function* assembleSports(B){
         circle(b,0,L*s,r,w,line,a,a+pi,arcs,rise);
       }
     }
-    stripe(b,-outer-1,L,-R+.69,L,.148,white,.084);
+    stripe(printing,-outer-1,L,-R+.69,L,.148,white);
     if(!east)westStraight(b,R,L,lane,outer);
     hurdleMarks(b,R,L,lane,east);
     // In C6971-005 six penalty-area depths span the western pitch.
     // The main stadium has a different end line and natural turf.
     football(b,68,east?104:100,true,east?'natural':'western');
+    const apron=markSurface(b.frame(0,0),.002);
     if(east) {
       // The extra sprint lane is outside the 8-lane oval, the 400 m route is unchanged.
       const start=L-100,runup=start-2.92,extra=-outer-lane;
       ground(b,extra+lane*.5,(runup+49.9)*.5,lane,49.9-runup,'blueTrack');
       ground(b,-(R+outer)*.5,(runup-L)*.5,outer-R,-L-runup,'blueTrack');
       panel(b,extra+lane*.5,(runup+49.9)*.5,lane,49.9-runup,'#6b9dac','track',.014);
-      stripe(b,extra,runup,extra,49.9,.104,line,.031);
-      digits(b,-outer-lane/2,L-1.19,9,.12);
-      stripe(b,extra,L,-outer,L,.148,white,.084);
-      stripe(b,extra,start,-R,start,.125,white,.084);
+      stripe(printing,extra,runup,extra,49.9,.104,line);
+      digits(printing,-outer-lane/2,L-1.19,9,.12);
+      stripe(printing,extra,L,-outer,L,.148,white);
+      stripe(printing,extra,start,-R,start,.125,white);
       for(let k=0;k<=N;k++){
         const x=-R-k*lane;
         // Keep the rectangular run-up below the bend, with only the
         // longitudinal white extension crossing the curved separators.
         if(k<N)panel(b,x-lane/2,(runup-L)/2,lane,-L-runup,k%2?'#6699aa':'#6da1b0','track',.014);
-        stripe(b,x,runup,x,-L,.084,line,.037);
-        digits(b,x-lane/2,start-.992,k+1,.111);
+        stripe(printing,x,runup,x,-L,.084,line);
+        digits(printing,x-lane/2,start-.992,k+1,.111);
       }
       // High-jump mat and runway in the north D, throwing screen in the south D.
       // Short dark slots in the red apron follow the white inside edge.
@@ -2264,14 +2411,14 @@ function* assembleSports(B){
         const x=r*cos(a),z=r*sin(a)+s*L,u=.162*sin(a),v=.162*cos(a);
         stripe(b,x-u,z+v,x+u,z-v,.051,'#654238',.018);
       }
-      for(const z of [-55.4,-56.65,-61,-71.45])stripe(b,-19.32,z,z<-60?12.34:21.45,z,.115,'#eee4d6');
-      for(const x of [-19.32,12.34])stripe(b,x,-71.45,x,-55.4,.115,'#eee4d6');
+      for(const z of [-55.4,-56.65,-61,-71.45])stripe(apron,-19.32,z,z<-60?12.34:21.45,z,.115,'#eee4d6');
+      for(const x of [-19.32,12.34])stripe(apron,x,-71.45,x,-55.4,.115,'#eee4d6');
       jumpBed(b);
       // C141555-001. The four south lines run towards the curve,
       // terminating before the drain. The throwing cage is to their east.
       for(const x of [-1.27,3.13,7.53,11.93]){
         const end=L+sqrt((R-.48)**2-x*x);
-        stripe(b,x,54.88,x,end,.132,'#eee4d6');
+        stripe(apron,x,54.88,x,end,.132,'#eee4d6');
       }
       fieldEquipment(b);
       secureNets();
@@ -2312,18 +2459,19 @@ function* assembleSports(B){
       // Western infield. A runway and two shot-put sectors are distinct from the main track.
       panel(b,3.63,-62.4,39.08,1.94,'#d65c42','track',.034);
       panel(b,-20.28,-62.4,8.74,3.04,'#396638','flat',.037);
+      const runway=markSurface(b.frame(0,0),.037),sector=markSurface(b.frame(0,0),.043);
       for(const d of [-1,1]){
-        stripe(b,-15.91,-62.4+d*.709,23.17,-62.4+d*.709,.084);
-        stripe(b,-23.85,-68.59+d*.605,15.33,-68.59+d*.605,.092);
+        stripe(runway,-15.91,-62.4+d*.709,23.17,-62.4+d*.709,.084);
+        stripe(apron,-23.85,-68.59+d*.605,15.33,-68.59+d*.605,.092);
       }
-      for(const x of [-14.68,-2.72])stripe(b,x,-63.11,x,-61.69,.21);
-      stripe(b,15.33,-71.69,15.33,-65.49,.105);
-      for(let j=0;j<20;j++)stripe(b,14.3-j,-69.46,14.3-j,-69.19,.084);
+      for(const x of [-14.68,-2.72])stripe(runway,x,-63.11,x,-61.69,.21);
+      stripe(apron,15.33,-71.69,15.33,-65.49,.105);
+      for(let j=0;j<20;j++)stripe(apron,14.3-j,-69.46,14.3-j,-69.19,.084);
       for(const k of [-1,1]){
         const cx=3.84*k,z=59.43,r=18.64,spread=.277;
-        circle(b,cx,z,1.16,.19,'#eeefe1',0,tau,26);
-        circle(b,cx,z,r,.115,'#e5eee0',k<0?pi-spread:-spread,k<0?pi+spread:spread,18);
-        for(const edge of [-1,1])stripe(b,cx,z,cx+k*r*cos(spread),z+edge*r*sin(spread),.119);
+        circle(sector,cx,z,1.16,.19,'#eeefe1',0,tau,26);
+        circle(sector,cx,z,r,.115,'#e5eee0',k<0?pi-spread:-spread,k<0?pi+spread:spread,18);
+        for(const edge of [-1,1])stripe(sector,cx,z,cx+k*r*cos(spread),z+edge*r*sin(spread),.119);
         const fan=[[cx,z]],spot=[];
         for(let i=0;i<=18;i++){
           const a=spread*(i/9-1),t=i*tau/19;
@@ -2412,16 +2560,17 @@ function* assembleSports(B){
     }
   }
   function basketball(b,w,d,index) {
+    markSurface(b,.035);
     const l=d/2,r=w/2;
     for(const k of [-1,1])panel(b,0,k*d/4,w,d/2,index%2?'#3d72b9':'#4176bb','track',.035);
     outline(b,0,0,w,d,.089,white);
     stripe(b,-r,0,r,0,.089,white);
     circle(b,0,0,1.8,.084,line,0,tau,18);
     for (const s of [-1,1]){
-      const t=b.frame(0,0,s===1?0:pi);
+      const t=markSurface(b.frame(0,0,s===1?0:pi),.038);
       const arcR=min(6.73,r-.31),arcT=1.58,xt=min(r-.69,arcR-.13);
       const a=Math.acos(xt/arcR), free=l-5.61;
-      panel(t,0,l-2.8,4.57,5.50,'#e78757','track',.048);
+      panel(t,0,l-2.8,4.57,5.50,'#e78757','track',.038);
       circle(t,0,free,1.8,.086,line,pi,tau,13);
       for(const k of [-1,1]) {
         stripe(t,k*2.31,l,k*2.31,free,.091);
@@ -2433,6 +2582,7 @@ function* assembleSports(B){
     }
   }
   function tennis(b) {
+    markSurface(b,.032);
     const w=10.97,d=23.77;
     for(const s of [-1,1])panel(b,0,s*d/4,w,d/2,'#365888','track',.032);
     outline(b,0,0,w,d,.084);
@@ -2494,6 +2644,7 @@ function* assembleSports(B){
     curbRail(b,-48.76,0,2*halfRun,half,.143);
   }
   function volleyball(b){
+    markSurface(b,.044);
     panel(b,0,0,9,18,'#375da2','track',.044);
     outline(b,0,0,9,18,.096);
     for(const d of [-3,0,3])stripe(b,-4.5,d,4.5,d,.084);

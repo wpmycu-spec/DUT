@@ -18,7 +18,7 @@ const ctx={
   matchMedia:()=>({matches:false}),navigator:{maxTouchPoints:0},
   panelKey:'',soundCue(){},studentDyes:{height:[165]},fovBase:62,gaze(x,y,z,tx,ty){eyeY=y;aimY=ty}
 };
-const source=['core','content','arrival','grading','terraces','xishan','dorms','shops','blocks','avenue','extra',
+const source=['core','content','arrival','grading','fountains','terraces','xishan','dorms','shops','blocks','avenue','extra',
   'sports','lake','west','cycling','player','southroad','westwing','maincourt','mobility'].map(k=>read('src/'+k+'.js')).join('\n');
 const api=vm.compileFunction(source+`\nreturn ({B,Builder,stop,seventhLane,treeList,terrain,floorAt,passable,interacts,benchSpots,groundPaint,
   batches,inPoly,segD2,getLOD:()=>forcedLOD,fitStreetGrades,adjustXishanTerrain,adjustWestTerrain,indexCampusRoads,
@@ -63,7 +63,7 @@ Builder.prototype.beam=original;api.buildAvenue(B);
 // Follow the actual treads north of Hall 8. Subtract only the jump arc so
 // the same bound applies while walking, at takeoff and across touchdown.
 {
-  const start={...walker},bottom=[-355.25,-173.61],top=[-368.06,-174.83];
+  const start={...walker},bottom=[-351.25,-173.61],top=[-364.06,-174.83];
   for(const hz of [30,60,120])for(const run of [false,true])for(const up of [true,false]){
     const [[x,z],[u,v]]=up?[bottom,top]:[top,bottom],floor=floorAt(x,z);
     Object.assign(walker,start,{x,z,floor,y:floor,yaw:Math.atan2(u-x,z-v),pitch:.096,third:true});
@@ -214,7 +214,7 @@ for(const side of [-1,1]){
 for(const path of walks)for(const bike of [false,true])for(const hz of [30,60]){
   follow(path,bike,hz);follow([...path].reverse(),bike,hz);
 }
-for(const [x,z] of [[-109,163],[-93.54,156.24],[-91.51,164.05]]){
+for(const [x,z] of [[-109,163],[-93.69,155.58],[-91.51,164.05]]){
   assert(B.free(x,z,.43),'传送点或迎新人员被遮挡');
 }
 console.log('西南门三条通道、两处岗亭外弧，步行和骑行双向 40 次。');
@@ -322,7 +322,7 @@ console.log('西南门双面外卖柜、校内校外沿线 16 次实走通过。
 const hill=road(33126280);
 for(const hz of [30,60])for(const bike of [false,true])for(const offset of [-1.59,0,1.59]){
   const up=follow(hill,bike,hz,offset),down=follow([...hill].reverse(),bike,hz,offset);
-  assert(up.rise>13.9&&up.rise<15.5&&down.rise<-13.9,'主坡高差丢失');
+  assert(up.rise>21&&up.rise<21.8&&down.rise< -21&&down.rise> -21.8,'主坡高差丢失');
   if(bike)assert(up.time>down.time+5,"上坡骑行未受坡度影响");
   if(!offset&&hz===60)console.log(bike?'骑车':'步行','上坡净升',up.rise.toFixed(2),'米，用时',
     up.time.toFixed(2),'秒，下坡',down.time.toFixed(2),'秒');
@@ -332,6 +332,35 @@ for(const points of [road(544369560),road(-17).slice(0,2),
   follow(points,false,60);follow([...points].reverse(),false,60);
 }
 console.log('主坡双向 24 次，支路、石阶和蘑菇亭双向实走完成。');
+
+// Clearance is shared by the walking and riding controllers. The
+// water, both pairs of beds and the viewing seats must stay distinct.
+{
+  const f=B.frame(-296.94,-90.27,.1546,4.54),arrival=api.stop('qingyun');
+  assert(!f.free(0,0,.01)&&!f.free(4.02,0,.01),'圆池碰撞丢失');
+  assert(B.free(arrival.x,arrival.z,.65),'地图落点被花木遮挡');
+  const ring=Array.from({length:33},(_,i)=>{
+    const a=i*Math.PI/16,x=4.72*Math.sin(a),z=4.72*Math.cos(a);
+    assert(f.free(x,z,.49),'池沿与花坛间的通路被堵');
+    return f.pt(x,z);
+  });
+  for(let s of [-1,1]){
+    assert(!f.free(-2.99,9.085*s)&&!f.free(1.688,8.367*s),'花坛碰撞丢失');
+    const [x,z]=f.pt(-9.154,3.678*s);
+    const seat=api.benchSpots.find(b=>Math.hypot(b.x-x,b.z-z)<.05);
+    assert(seat,'缺少树荫下的观景座椅');
+    const v=B.frame(x,z,seat.a,seat.y);
+    assert(v.free(0,.91,.41)&&v.free(0,2.31,.46),'座位前方被遮挡');
+    assert(Math.hypot(v.pt(0,9.865)[0]-f.x,v.pt(0,9.865)[1]-f.z)<.06,'座椅未面朝水舞');
+  }
+  for(const bike of [false,true]){
+    for(const route of [ring,[[arrival.x,arrival.z],f.pt(7,2),f.pt(4.79,0)],
+      [f.pt(-11.91,0),f.pt(-4.73,0)]]){
+      follow(route,bike,60);follow([...route].reverse(),bike,60);
+    }
+  }
+  console.log('青云路喷泉环路、两侧入口及观景座椅通过。');
+}
 
 // A clear centreline at the bend beside dorm 8 used to hide a bin on the lane.
 {

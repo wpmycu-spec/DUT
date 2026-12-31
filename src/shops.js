@@ -131,10 +131,8 @@ function buildShops(B) {
   const stairColors=['#e1daca','#c5bcae','#c7c7c2','#e3dbcb','#d2ccbd'];
   const sash=['#425e70','#577383','#435765','#405360','#728891'];
   function cooling(f,x,y,z=.221){
-    f.box(x,y,z,.82,.547,.338,'#dad9ce',0,'metal');
-    f.oval(x-.092,y,z+.179,.218,.219,.018,'#738083','metal',9);
-    f.oval(x-.092,y,z+.199,.078,.079,.013,'#c3c6bb','metal',7);
-    for(let k=-1;k<=1;k++) f.box(x+.281,y+.123*k,z+.175,.149,.043,.024,'#8d9796',0,'metal');
+    f.airUnit(x,y,z,.82,.547,.338,'#dad9ce');
+    if(z<.6)f.wallShoes(x,y-.2735,.82,-.017,z+.156);
     f.rod([x+.419,y-.111,z],[x+.477,y-.527,z-.169],.025,light,5);
   }
   // The small side windows, guards and air conditioners are needed
@@ -718,10 +716,12 @@ function buildShops(B) {
     f.box(0,2.771,.76,w*.84,.06,.093,'#f5dbac',0,'lit');
     if(!litShop&&detail%2===0)f.light(0,2.633,.959,.74,'#ffe5aa');
     if(detail%4===1){
-      const side=f.frame(w*.5-.404,.936,PI/2);
-      side.box(0,3.184,0,.906,1.327,.157,body,0,'metal');
+      // Project beyond the fascia and its bottom trim on both faces.
+      const side=f.frame(w*.5-.404,1.443,PI/2);
+      for(const h of [3.09,3.669])side.box(.52,h,0,.316,.067,.087,dark,0,'metal');
+      side.box(0,y,0,.906,1.157,.157,body,0,'metal');
       const label=({'现烤面包':'面包','家常菜馆':'家常菜','修车铺':'修车','炒饭':'炒饭','理发店':'理发'})[name]||name.slice(-2);
-      for(const s of [1,-1])side.sign(0,3.184,s*.135,.686,1.131,label,ink,null,s>0?0:PI,'sans');
+      for(const s of [1,-1])side.sign(0,y,s*.093,.686,1.091,label,ink,null,s>0?0:PI,'sans');
     }
     if(upperFloor&&detail%3===0)cooling(f,w*.41,4.963,.437);
     f.block(0,.316,w-.09,.568);
@@ -1077,7 +1077,8 @@ function buildShops(B) {
     }
     entrance(14.057,.796);entrance(-6.363,1.889);
     for(let j=0;j<9;j++)f.box(9.27+j*1.016,7.74,.154,.044,1.406,.041,dark,0,'metal');
-    f.sign(13.074,8.062,.344,6.386,1.178,'客房住宿',rw,null,0,'kai');
+    for(const y of [7.775,8.317])f.box(13.074,y,.182,6.386,.037,.045,dark,0,'metal');
+    f.sign(13.074,8.062,.218,6.386,1.178,'客房住宿',rw,null,0,'kai');
     f.sign(3.293,6.484,.809,7.736,.55,'海鲜家常菜',ivory);
     f.sign(-16.733,6.484,.809,7.983,.55,'地方风味',ivory);
     const g=f.frame(-6.38,1.152);
@@ -1113,7 +1114,8 @@ function buildShops(B) {
       }
     }
     entrance2.box(0,7.594,.252,10.452,.541,1.613,'#e4e0da');
-    entrance2.sign(.126,7.969,1.169,5.774,1.119,'大众浴池',rw,null,0,'kai');
+    for(let j=0;j<4;j++)entrance2.box(.126+(j-1.5)*1.379,8.061,1.009,.053,.493,.079,dark,0,'metal');
+    entrance2.sign(.126,8.307,1.073,5.774,1.119,'大众浴池',rw,null,0,'kai');
     // The west panorama shows a seam where the blue sheet roof meets
     // the grey one. Share the end wall. The old roofs overlapped by
     // more than a metre, including the upper window and its sill.
@@ -1521,7 +1523,8 @@ function buildShops(B) {
         pipe.rod([0,.221,0],[0,.124,.235],.063,'#a9aba0',7);
         if(k<0)cooling(side,d*.347,5.134,.236);
       }
-      q.cyl(-w*.322,5.812,.588,.056,.077,11.935,'#b7c8c6',7,'metal');
+      // Run the downpipe along the jamb between units, clear of the poster.
+      q.cyl(w*(1/names.length-.5),5.812,.588,.056,.077,11.935,'#b7c8c6',7,'metal');
     }
   }
   streets();
@@ -1670,29 +1673,18 @@ function buildShops(B) {
     }
     stop(at(f,4.58,-.275));
   }
-  function scooter(f,c){
-    const metal='#727979';
+  function scooter(f,color){
     f.block(0,0,.643,1.733);
-    for(const s of [-1,1]){
-      const z=s*.579;
-      f.rod([-.073,.269,z],[.073,.269,z],.263,'#34373b',12);
-      f.rod([-.079,.269,z],[.079,.269,z],.15,'#9ba1a0',12);
-      f.rod([-.083,.269,z],[.083,.269,z],.082,'#3f484c',8);
-      f.rod([s*.088,.27,z],[s*.089,.592,z-s*.133],.035,metal,6);
+    // Match the two contact patches on the grade. The curb and the shop
+    // fronts share the same seeded parking layout in all seasons.
+    const front=f.g(0,.579),back=f.g(0,-.579);
+    const pitch=-Math.atan((front-back)/1.158);
+    (B.scooters??=[]).push({x:f.x,y:f.y+(front+back)*.5,z:f.z,yaw:f.a,pitch,roll:0,stretch:1,color});
+    if(typeof groundShade==='function'){
+      groundShade(f.x,f.z,.417,1.002,f.a,.61);
+      for(const z of [-.579,.579])groundShade(...f.pt(0,z),.169,.234,f.a,.94);
     }
-    f.box(0,.372,0,.386,.184,.972,c,0,'metal');
-    f.oval(0,.543,-.352,.249,.217,.418,c,'metal',9);
-    f.oval(0,.713,-.279,.231,.079,.377,dark,'flat',9);
-    if(f.z<246)snow?.hood(f,0,.713,-.279,.235,.079,.382,.039);
-    f.beam([0,.369,.309],[0,1.08,.434],.319,.133,c);
-    f.rod([-.354,1.051,.397],[.354,1.051,.397],.037,dark,7);
-    f.oval(0,1.031,.512,.139,.075,.056,ivory,'flat',9);
-    f.box(0,.872,.612,.341,.163,.231,'#575c5d',0,'metal');
-    f.box(0,.966,.609,.285,.023,.181,dark,0,'metal');
-    for(const s of [-1,1]){
-      f.rod([s*.224,1.041,.428],[s*.272,1.244,.468],.011,dark,5);
-      f.oval(s*.271,1.251,.459,.062,.047,.022,light,'metal',7);
-    }
+    if(f.z<246)snow?.hood(f,0,.704,-.307,.195,.075,.306,.039);
   }
   function fruit(f){
     f.block(0,0,2.583,.882);
@@ -1755,17 +1747,9 @@ function buildShops(B) {
     park.beam(corner(-1.94,-1.079),corner(1.94,-1.079),.047,.011,ivory,'flat');
     for(const u of [18,51.921,89.336,122.642,145.047,194.627,223.771,246]){
       const p=at(s,-u,-4.95);
-      p.cyl(0,3.864,0,.068,.112,7.726,light,8,'metal');
-      p.cyl(0,.223,0,.158,.213,.473,steelTone,8,'metal');
-      // Quarter bend on the city lamp, tangent to the upright at one
-      // end and to the silver hood at the other.
-      const elbow=t=>[0,7.601+.723*sin(PI*t/2),1.93*(1-cos(PI*t/2))];
-      for(let i=0;i<4;i++)p.rod(elbow(i/4),elbow((i+1)/4),.051,light,7);
-      p.oval(0,8.316,2.494,.241,.147,.612,steelTone,'metal',10);
+      p.streetLight('mall');
       snow?.hood(p,0,8.316,2.494,.246,.147,.618,.083);
       if(u<92)snow?.bank(p,-.086,.015,1.724,.729,.253,-.131);
-      p.oval(0,8.252,2.5,.217,.111,.547,'#ffdda6','lit',10);
-      p.light(0,7.961,2.395,1.384,'#ffe1ae');
       p.block(0,0,.251,.255);
     }
     for(const i of [17.2,30.1,40.4,72.8,96.2,108.5,121.4,134.3,147.1,161.7,178.1,193.6,206.4,222.9,239.8]){

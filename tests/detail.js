@@ -58,7 +58,23 @@ for(let y=0;y<nz-1;y+=64)for(let x=0;x<nx-1;x+=64){
     Math.abs(2*step/len-normal.array[k*3+1]/32767),Math.abs(dz/len-normal.array[k*3+2]/32767));
   if(j<h&&i<w){let a=i+j*(w+1);idx.push(a,a+1+w,a+1,a+1+w,a+2+w,a+1)}
  }
- assert.deepEqual([...geo.index.array],idx);
+ // Recover every oriented pair independently of its submission order.
+ // A compact run must not change a vertex, diagonal or winding.
+ const sorted=new Uint16Array(idx.length),seen=new Set(),pairs=geo.index.array;
+ assert.equal(pairs.length,idx.length);
+ for(let t=0;t<pairs.length;t+=6){
+  const start=pairs[t],x=start%(w+1),z=Math.floor(start/(w+1));
+  assert(x<w&&z<h&&!seen.has(start));seen.add(start);
+  sorted.set(pairs.subarray(t,t+6),6*(z*w+x))
+ }
+ assert.deepEqual(Array.from(sorted),idx);
+ if(!(w%4||h%4))for(let t=0;t<pairs.length;t+=48){
+  const a=pairs[t];
+  for(let i=0;i<8;i++){
+   const b=pairs[t+6*i];
+   assert(Math.abs(a%(w+1)-b%(w+1))<4&&Math.abs(Math.floor(a/(w+1))-Math.floor(b/(w+1)))<2)
+  }
+ }
  const {levels}=build.terrainPyramid(geo,w,h,x*step,y*step,step,layout);
  for(let k=0;k<levels.length;k++){
   const t=levels[k].array;if(k)assert.ok(t.length<=levels[k-1].array.length);
@@ -69,6 +85,34 @@ for(let y=0;y<nz-1;y+=64)for(let x=0;x<nx-1;x+=64){
 assert.ok(maxSlopeError<.00001527);
 console.log(layouts.size,'种共享索引。法线分量最大误差',maxSlopeError);
 console.log('地形接缝检查通过。',tiles,'个地块 × 5 档，三角形计数',total);
+
+// Independent reference: visit both triangles on every shared edge.
+// A peak in any of the four children must reach both parents, even in
+// short strips at the south edge. Check the full pyramid before LOD cuts.
+for(const [w,h] of [[2,2],[16,16],[24,15],[64,38]]){
+ const layout=build.terrainLayout(w,h),stride=w+1;
+ const dem={nx:stride,nz:h+1,x0:0,z0:0,step};
+ const height=new Int16Array(stride*dem.nz);
+ for(let seed=0;seed<8;seed++){
+  for(let i=0;i<height.length;i++)height[i]=Math.round(96*Math.sin(i*.373+seed)+137*Math.cos(i*.201-seed));
+  const geo=build.terrainTile(layout,dem,height,0,0,w,h);
+  build.terrainPyramid(geo,w,h,0,0,step,layout);
+  const y=i=>geo.attributes.position.getY(i);
+  const expected=layout.boundary.slice();
+  for(let layer=2;layer<=w*w;layer*=2){
+   function visit(a,b,c,size){
+    if(size<layer)return;
+    const m=(a+b)/2;
+    if(size===layer){
+     expected[m]=Math.max(expected[m],Math.abs(y(m)-(y(a)+y(b))*.5),
+       size>2?expected[(a+c)/2]:0,size>2?expected[(b+c)/2]:0);
+    }else{visit(c,a,m,size/2);visit(b,c,m,size/2)}
+   }
+   for(const args of layout.roots)visit(...args)
+  }
+  assert.deepEqual(layout.err,expected)
+ }
+}
 
 // Equal counts can encode different ground. A mirrored peak changes the
 // selected diagonals while retaining the same number of triangles.

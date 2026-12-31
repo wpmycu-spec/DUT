@@ -4,8 +4,18 @@
 const assert=require('node:assert/strict');
 const {readFileSync}=require('node:fs'),{join}=require('node:path');
 const root=join(__dirname,'..'),T=require(join(root,'assets','three.min.js'));
-const source=['student_mesh','avatar'].map(name=>readFileSync(join(root,'src',name+'.js'),'utf8')).join('\n');
-const loan={electric:false,blue:false};
+const read=name=>readFileSync(join(root,'src',name+'.js'),'utf8');
+const source=['student_mesh','avatar'].map(read).join('\n');
+// Use the parked meshes so currentLoan follows the same path as in the game.
+const shaders=read('shading');
+const shapes=shaders.slice(shaders.indexOf('const shapeBank='),shaders.indexOf('function roundedDetail('));
+const cycleModels=Function('THREE','WORLD',[read('core'),shapes,read('mobility'),
+  'return cycleStyles.map(twoWheeler);'].join('\n'))(T,require('../assets/world.json'));
+const rides=[
+  {model:null,electric:false,blue:false,tint:null},
+  ...cycleModels.map((_,model)=>({model,electric:model>=3,blue:true,tint:model>=3?'#119be3':'#1684c5'}))
+];
+const loan={...rides[0]};
 const {buildAvatars,studentDyes,studentHead,packWardrobe,unpackWardrobe,decodeStyle}=
   Function('THREE','activeCycle',source+'\nreturn {buildAvatars,studentDyes,studentHead,packWardrobe,unpackWardrobe,decodeStyle}')(T,loan);
 const actor={id:'self',x:0,y:0,z:0,room:'',yaw:.18,look:0,color:0,extra:0,action:'idle'};
@@ -63,13 +73,58 @@ function collars(){
     range.map(([a,b])=>Number.isFinite(a)?Math.round(a*1000)+'–'+Math.round(b*1000):'bare shoulders'));
 }
 
+// Inspect the actual first-person mesh in the plane perpendicular to
+// each grip. The back should form one soft arch across the whole palm.
+function roundedHands(g){
+  const {position,portraitPart}=g.attributes;
+  const p=new T.Vector3();
+  // The forearms, palms and thumbs must stay closed with back-face
+  // culling on. A mirrored hand needs the opposite index order.
+  const edges=new Map(),ids=g.index.array;
+  const volume=[0,0];
+  const a=new T.Vector3(),b=new T.Vector3(),c=new T.Vector3();
+  for(let i=0;i<ids.length;i+=3){
+    if(portraitPart.getX(ids[i])!==4)continue;
+    for(let j=0;j<3;j++){
+      const x=ids[i+j],y=ids[i+(j+1)%3];
+      assert.equal(portraitPart.getX(y),4);
+      const key=Math.min(x,y)*position.count+Math.max(x,y);
+      const edge=edges.get(key)||{count:0,balance:0};
+      edge.count++;edge.balance+=x<y?1:-1;edges.set(key,edge);
+    }
+    a.fromBufferAttribute(position,ids[i]);
+    b.fromBufferAttribute(position,ids[i+1]);
+    c.fromBufferAttribute(position,ids[i+2]);
+    volume[+(a.x>0)]+=a.dot(p.crossVectors(b,c));
+  }
+  assert([...edges.values()].every(({count,balance})=>count===2&&!balance),'open riding hand');
+  assert(volume.every(x=>x>0),'inverted riding hand');
+  for(const s of [-1,1]){
+    const base=new T.Vector3(.193*s,.016,.002),tip=new T.Vector3(.332*s,.021,.039);
+    const axis=tip.clone().sub(base).normalize();
+    const up=new T.Vector3(0,1,0).projectOnPlane(axis).normalize().applyAxisAngle(axis,.59*s);
+    base.lerp(tip,.425);
+    const crown=new Array(7).fill(0);
+    for(let i=0;i<position.count;i++){
+      if(portraitPart.getX(i)!==4||position.getX(i)*s<=0)continue;
+      p.fromBufferAttribute(position,i).sub(base);
+      const lane=Math.round(p.dot(axis)*100)+3;
+      if(lane>=0&&lane<7)crown[lane]=Math.max(crown[lane],p.dot(up));
+    }
+    assert(crown[3]>.05&&crown.every(h=>h>.039),'missing or flat riding hand');
+    assert(crown[3]>Math.max(crown[0],crown[6])+.004,'lost rounded silhouette');
+    for(let i=1;i<6;i++)
+      assert(crown[i]+.001>=(crown[i-1]+crown[i+1])/2,'groove on the back of the hand');
+  }
+}
+
 function riding(){
   const ticks=[],V=(...a)=>new T.Vector3(...a);
-  const crew=buildAvatars({add(){},floor:()=>0,tick:fn=>ticks.push(fn)});
+  const crew=buildAvatars({cycleModels,add(){},floor:()=>0,tick:fn=>ticks.push(fn)});
   const camera=new T.PerspectiveCamera(64,16/9,.18,200),dt=1/30;
   const p={...actor,action:'bike'},peer={...p,id:'peer',x:1.6};
   const point=V(),color=new T.Color();
-  let time=0,checked=0,steer=0;
+  let time=0,checked=0,steer=0,views=0;
   function advance(distance=2){
     time+=dt;
     camera.position.set(p.x,1.7,p.z+distance);
@@ -84,7 +139,27 @@ function riding(){
     const local=fork.matrixWorld.clone().invert().multiply(bike.matrixWorld);
     bike.skeleton.update();
     steer=Math.max(steer,Math.abs(fork.rotation.y));
+    if(!electric){
+      // Check the moving seat surface on both the stock and rental
+      // meshes. The narrow post and the rear reflector are not padding.
+      const saddle=bone('车座'),hip=bone('衣身').position;
+      let top=-Infinity,back=Infinity,front=-Infinity;
+      for(let i=0;i<g.position.count;i++){
+        if(bike.skeleton.bones[g.skinIndex.getX(i)]!==saddle)continue;
+        bike.getVertexPosition(i,point);
+        if(Math.abs(point.x)<.045)continue;
+        top=Math.max(top,point.y);
+        back=Math.min(back,point.z);front=Math.max(front,point.z);
+      }
+      assert(hip.y-top>.012&&hip.y-top<.051,'pelvis not supported by saddle');
+      assert(hip.z>back+.025&&hip.z<front-.025,'rider slipped off saddle');
+    }
     for(const side of [-1,1]){
+      if(electric){
+        const sole=V(0,-.0905,.034).applyMatrix4(bone('鞋'+side).matrixWorld);
+        const board=V(side*.082,.289,.06+side*.018).applyMatrix4(bone('自行车架').matrixWorld);
+        assert(sole.distanceTo(board)<.0001,'sole slipped off the electric footboard')
+      }
       const hand=bone('环握'+side),lower=bone('小臂'+side);
       assert(bone('手'+side).scale.x<.001,'two palms on one grip');
       const wrist=V(side*.028,.064,-.003).applyMatrix4(hand.matrixWorld);
@@ -108,8 +183,8 @@ function riding(){
         if(r>.023)continue;
         if(along<-.04&&point.z<-.009)thumb=true;
         if(point.z>.008&&point.y<.01){
-          const digit=Math.floor((along+.04)/.02);
-          if(digit>=0&&digit<4)contacts[digit]=true;
+          const strip=Math.floor((along+.04)/.02);
+          if(strip>=0&&strip<4)contacts[strip]=true;
         }
       }
       assert(thumb&&contacts.every(Boolean),'incomplete wrap '+[thumb,...contacts]);
@@ -118,9 +193,35 @@ function riding(){
       checked++;
     }
   }
+  // Turn each way with the widest sneakers on the tallest student.
+  // Sample one revolution after the steering reaches its stop.
+  function checkFrontWheel(side){
+    const self=crew.actor(p.id),body=self.getObjectByName('body');
+    const wheel=self.getObjectByName('前轮'),shoe=self.getObjectByName('鞋'+side);
+    const toWheel=new T.Matrix4(),joints=body.geometry.attributes.skinIndex,vertices=[];
+    for(let i=0;i<joints.count;i++)if(body.skeleton.bones[joints.getX(i)]===shoe)vertices.push(i);
+    assert(vertices.length);
+    let gap=Infinity;
+    for(let i=0;i<52;i++){
+      p.yaw-=side*.26;
+      p.x+=4.83/32*Math.sin(p.yaw);p.z+=4.83/32*Math.cos(p.yaw);
+      advance();
+      if(i<20)continue;
+      assert(-side*self.getObjectByName('转向柱').rotation.y>.4,'missed full steering lock');
+      body.skeleton.update();
+      toWheel.copy(wheel.matrixWorld).invert().multiply(body.matrixWorld);
+      for(const j of vertices){
+        body.getVertexPosition(j,point).applyMatrix4(toWheel);
+        // Enclose the stock and borrowed tyres in a square section.
+        const radius=Math.hypot(point.y,point.z);
+        gap=Math.min(gap,Math.max(Math.abs(point.x)-.023,radius-.317,.276-radius));
+      }
+    }
+    assert(gap>.001,'shoe crossed front tyre '+[loan.model,side,gap]);
+  }
   crew.handlebar.visible=true;
-  for(const model of [0,1,2]){
-    loan.electric=model>0;loan.blue=model===1;
+  for(const ride of rides){
+    Object.assign(loan,ride);
     for(let h=0;h<8;h++){
       p.look=h<<7|h<<10|h<<13;p.color=h;
       peer.look=(7-h)<<7|(7-h)<<10|(7-h)<<13;
@@ -135,16 +236,18 @@ function riding(){
         }
       }
     }
+    if(!ride.electric)for(const side of [-1,1])checkFrontWheel(side);
     // At maximum lean and both steering locks, even the sleeve edge must
     // clear the outdoor near plane. The first-person rig is a separate mesh.
     const bar=crew.handlebar,mesh=bar.children[0],{position,portraitPart}=mesh.geometry.attributes;
+    roundedHands(mesh.geometry);
     for(const fov of [46,64,92])for(const roll of [-.16,0,.16])for(const turn of [-.141,.141]){
       camera.fov=fov;camera.updateProjectionMatrix();
       advance();bar.rotation.set(.199,0,roll,'ZXY');mesh.rotation.y=turn;
       bar.updateMatrixWorld(true);
       let visible=0,total=0;
       for(let i=0;i<position.count;i++){
-        const skin=portraitPart.getX(i)===1;
+        const skin=portraitPart.getX(i)===4; // First-person grip shading.
         if(skin)total++;
         point.fromBufferAttribute(position,i).applyMatrix4(mesh.matrixWorld);
         const depth=-point.z;
@@ -154,8 +257,10 @@ function riding(){
         if(skin)visible++;
       }
       assert(total>0&&visible>total*.55,'first-person hand framing');
+      views++;
     }
   }
+  Object.assign(loan,rides[0]);
   assert(steer>.21,'missed steering motion');
   for(const distance of [22,66]){
     advance(distance);
@@ -166,7 +271,7 @@ function riding(){
   p.action='wave';advance();
   const self=crew.actor(p.id);
   assert(!self.getObjectByName('bike').visible&&self.getObjectByName('手1').scale.x>.7);
-  console.log(checked,'steering hand fits and 54 first-person views');
+  console.log(checked,'steering hand fits and',views,'first-person views');
 }
 
 function profiles(){
@@ -451,6 +556,113 @@ function wardrobeCodes(){
 }
 wardrobeCodes();
 
+// Project the fingers onto the actual lap surface. A wrist can have the
+// right height while fingertips poke through cloth or float above it.
+function restingPalms(body,label){
+  const {skinIndex}=body.geometry.attributes,index=body.geometry.index.array;
+  const ray=new T.Ray(new T.Vector3(),new T.Vector3(0,-1,0)),hit=new T.Vector3();
+  const lap=[],hands=[[],[]],gap=[Infinity,Infinity];
+  for(let k=0;k<skinIndex.count;k++){
+    const name=body.skeleton.bones[skinIndex.getX(k)].name;
+    const hand=/^(手|指根|指节|拇指)/.test(name);
+    if(!hand&&!/^(膝盖|股骨|大腿|小腿|裙摆)/.test(name))continue;
+    const p=body.getVertexPosition(k,new T.Vector3()).applyMatrix4(body.matrixWorld);
+    if(hand)hands[name.endsWith('-1')?0:1].push(p);
+    else if(p.y>.41&&p.z>.085)lap[k]=p;
+  }
+  for(let i=0;i<index.length;i+=3){
+    const a=lap[index[i]],b=lap[index[i+1]],c=lap[index[i+2]];
+    if(!a||!b||!c)continue;
+    const x0=Math.min(a.x,b.x,c.x),x1=Math.max(a.x,b.x,c.x);
+    const z0=Math.min(a.z,b.z,c.z),z1=Math.max(a.z,b.z,c.z);
+    for(let side=0;side<2;side++)for(const p of hands[side]){
+      if(p.x<x0||p.x>x1||p.z<z0||p.z>z1)continue;
+      ray.origin.set(p.x,1,p.z);
+      if(ray.intersectTriangle(a,b,c,false,hit))gap[side]=Math.min(gap[side],p.y-hit.y);
+    }
+  }
+  for(const d of gap)assert(d>-.005&&d<.013,'palm to lap distance '+d+' for '+label);
+}
+
+// A seat and the bicycle stay full-size for every student. Compare both
+// arms and legs with the same student's standing pose in world space.
+function proportions(){
+  const crew=buildAvatars({},null,true),v=new T.Vector3();
+  let checks=0;
+  for(const face of [0,1]){
+    const ratios=[];
+    for(const h of [1,0,7]){
+      const person={...actor,yaw:0,look:face|(h<<10)|(1<<13)|(1<<16),color:face*8};
+      let standing;
+      for(const action of ['idle','sit','bike']){
+        crew.update([],0);crew.update([{...person,action}],.41,1/60);
+        crew.root.updateMatrixWorld(true);
+        const body=crew.actor(person.id).getObjectByName('body'),rig=body.skeleton;
+        rig.update();
+        if(action==='sit')restingPalms(body,'face '+face+', height '+h);
+        const at=(name,x=0,y=0,z=0)=>new T.Vector3(x,y,z).applyMatrix4(rig.getBoneByName(name).matrixWorld);
+        const joints=[];
+        for(const side of [-1,1]){
+          const arm=at('衣袖'+side),elbow=at('小臂'+side),wrist=at('小臂'+side,0,-.245);
+          const hip=at('大腿'+side),knee=at('小腿'+side),ankle=at('鞋'+side);
+          joints.push(arm.distanceTo(elbow),elbow.distanceTo(wrist),hip.distanceTo(knee),knee.distanceTo(ankle),
+            ankle.distanceTo(at('鞋'+side,0,0,.2)));
+        }
+        if(!standing){
+          standing=joints;
+          const {portraitPart,skinIndex}=body.geometry.attributes;
+          let top=-Infinity,chin=Infinity,sole=Infinity;
+          const jaw=at('脑袋').z+.03;
+          for(let k=0;k<skinIndex.count;k++){
+            const name=rig.bones[skinIndex.getX(k)].name;
+            if(name!=='脑袋'&&!name.startsWith('鞋'))continue;
+            body.getVertexPosition(k,v).applyMatrix4(body.matrixWorld);
+            sole=Math.min(sole,v.y);top=Math.max(top,v.y);
+            if(name==='脑袋'&&portraitPart.getX(k)===1&&v.z>jaw)chin=Math.min(chin,v.y);
+          }
+          const ratio=(top-sole)/(top-chin);
+          assert(ratio>6.45&&ratio<7.7,'head to body ratio '+ratio);
+          ratios.push(ratio);
+        }else for(let i=0;i<joints.length;i++){
+          const tolerance=i%5===4?.001:.135;
+          assert(Math.abs(joints[i]/standing[i]-1)<tolerance,
+            'limb or shoe changed length '+[face,studentDyes.height[h],action,i]);
+          checks++;
+        }
+      }
+    }
+    assert(ratios[0]+.12<ratios[1]&&ratios[1]+.17<ratios[2],'head grew in proportion to stature');
+  }
+  console.log(checks,'limb and shoe lengths across standing, sitting and cycling');
+}
+proportions();
+
+// Check the outer calf and the front of the shin, where a forward foot
+// can break through a pleat even though the knee is fully covered.
+function coveredShins(body,label){
+  const {skinIndex}=body.geometry.attributes,index=body.geometry.index.array;
+  const ray=new T.Ray(new T.Vector3(),new T.Vector3(0,0,1)),hit=new T.Vector3();
+  const cloth=[],legs=[];
+  for(let k=0;k<skinIndex.count;k++){
+    const name=body.skeleton.bones[skinIndex.getX(k)].name;
+    if(name==='裙摆')cloth[k]=body.getVertexPosition(k,new T.Vector3());
+    if(name.startsWith('小腿'))legs[k]=body.getVertexPosition(k,new T.Vector3());
+  }
+  function front(points){
+    let z=-Infinity;
+    for(let i=0;i<index.length;i+=3){
+      const a=points[index[i]],b=points[index[i+1]],c=points[index[i+2]];
+      if(a&&b&&c&&ray.intersectTriangle(a,b,c,false,hit))z=Math.max(z,hit.z);
+    }
+    return z;
+  }
+  for(const side of [-1,1])for(const x of [.087,.123]){
+    ray.origin.set(side*x,.275,0);
+    const shin=front(legs);
+    assert(shin>0&&front(cloth)>shin,'exposed shin '+label);
+  }
+}
+
 // Change from a long gown to a sailor skirt on the same rig. Check
 // that the trailing pleats land on the seat while the front of the
 // skirt still clears the knees, even at the extremes of stature.
@@ -459,7 +671,7 @@ function seatedCloth(){
   let cases=0;
   for(const lod of [0,1,2]){
     const crew=buildAvatars({},null,true,lod);
-    for(const h of [0,7])for(const outfit of [5,3,1]){
+    for(const h of [1,0,7])for(const outfit of [5,3,1]){
       const look=1|(h<<10)|(outfit<<13)|(1<<16),summer=outfit===1;
       const person={...actor,...packWardrobe({look,extra:0,summer}),action:'sit',weight:1};
       for(let i=0;i<45;i++)crew.update([person],i/60,1/60);
@@ -477,6 +689,8 @@ function seatedCloth(){
         if(v.z<back){back=v.z;backY=v.y}
       }
       const label='outfit '+outfit+', height '+h+', LOD '+lod;
+      if(!lod)restingPalms(body,label);
+      if(!lod&&!summer)coveredShins(body,label);
       assert(back<-.06&&backY>-.16&&backY<-.03,'misplaced back pleats: '+label);
       if(summer){
         assert(front>.23&&front<.34&&frontY>.014&&frontY<.073,'folded lap: '+label);
@@ -494,11 +708,14 @@ seatedCloth();
 // forward onto the skinned gown, including its coarser silhouettes.
 function pedalClearance(){
   const ray=new T.Ray(new T.Vector3(),new T.Vector3(0,0,1)),hit=new T.Vector3();
+  const a=new T.Vector3(),b=new T.Vector3();
   let samples=0;
-  for(const lod of [0,1,2])for(const outfit of [3,5]){
-    const crew=buildAvatars({},null,true,lod);
-    const p={...actor,yaw:0,action:'bike',look:1|(outfit<<13)|(1<<16)};
+  const models=[0,1,2].map(lod=>buildAvatars({},null,true,lod));
+  for(const [lod,crew] of models.entries())for(const outfit of [3,5])for(const height of [1,0,7]){
+    crew.update([],0);
+    const p={...actor,yaw:0,action:'bike',look:1|(height<<10)|(outfit<<13)|(1<<16)};
     const points=[];
+    const straightest=[0,0];
     let least=Infinity,count=0;
     for(let j=0;j<44;j++){
       p.z+=4.83/32;
@@ -513,7 +730,18 @@ function pedalClearance(){
         if(joints.getX(i)===hem)mesh.getVertexPosition(i,points[i]??=new T.Vector3()).applyMatrix4(mesh.matrixWorld);
       }
       for(const side of [-1,1]){
-        rig.getBoneByName('小腿'+side).getWorldPosition(ray.origin);
+        const hip=rig.getBoneByName('大腿'+side),knee=rig.getBoneByName('小腿'+side);
+        const ankle=rig.getBoneByName('鞋'+side),pedal=rig.getBoneByName(side<0?'左踏板':'右踏板');
+        // A higher saddle must open the knee on the downstroke, while
+        // the ball of the shoe stays on the rotating pedal at every LOD.
+        const angle=a.subVectors(hip.position,knee.position).angleTo(b.subVectors(ankle.position,knee.position));
+        const leg=side<0?0:1;
+        straightest[leg]=Math.max(straightest[leg],angle);
+        assert(angle>50*Math.PI/180&&angle<158*Math.PI/180,'folded or locked knee');
+        a.set(0,-.0905,.048).applyMatrix4(ankle.matrixWorld);
+        b.set(0,.0195,0).applyMatrix4(pedal.matrixWorld);
+        assert(a.distanceTo(b)<.0001,'shoe left pedal');
+        knee.getWorldPosition(ray.origin);
         if(ray.origin.y<.71)continue;
         let front=-Infinity;
         for(let i=0;i<indices.length;i+=3){
@@ -524,8 +752,9 @@ function pedalClearance(){
         count++;
       }
     }
+    assert(straightest.every(x=>x>130*Math.PI/180),'rider never extended the leg');
     // The joint sits roughly 5 cm behind the front of the kneecap.
-    assert(count>0&&least>.06,'exposed knee in outfit '+outfit+', LOD '+lod);
+    assert(count>0&&least>.06,'exposed knee in outfit '+outfit+', LOD '+lod+', height '+height);
     samples+=count;
   }
   console.log(samples,'raised knees covered by the riding gown');
@@ -535,15 +764,15 @@ pedalClearance();
 // A sharp elbow or knee can turn an inside ring back through its neighbour.
 // Measure the actually posed skin, including stretched IK and wrist roll.
 function foldedLimbs(){
-  const crew=buildAvatars({tick(){},add(){},floor:()=>0});
+  const crew=buildAvatars({cycleModels,tick(){},add(){},floor:()=>0});
   const p={...actor,extra:2},axis=new T.Vector3(),lo=new T.Vector3(),hi=new T.Vector3();
   const body=()=>crew.actor(p.id).getObjectByName('body');
   crew.update([p],0,1/30);
   assert(!body().skeleton.getBoneByName('肘弯1'),'hidden joints on a long sleeve');
   let rig,first,cut,frames=0;
   for(const outfit of [7,4])for(const motion of ['idle','walk','run','wave','cheer','heart','photo','sit','crouch','bike','read']){
-    for(let vehicle=0;vehicle<(motion==='bike'?3:1);vehicle++)for(let h=0;h<8;h++){
-      loan.electric=vehicle>0;loan.blue=vehicle===1;
+    for(let vehicle=0;vehicle<(motion==='bike'?rides.length:1);vehicle++)for(let h=0;h<8;h++){
+      Object.assign(loan,rides[vehicle]);
       p.look=(outfit<<13)|(h<<10)|(1<<16);
       p.studying=motion==='read';p.action=p.studying?'sit':motion;
       for(let i=0;i<24;i++){
@@ -584,7 +813,7 @@ function foldedLimbs(){
     crew.update([p],1,1/30);
     for(const mesh of crew.actor(p.id).children)if(mesh.isSkinnedMesh)assert.equal(mesh.skeleton,rig);
   }
-  loan.electric=loan.blue=false;
+  Object.assign(loan,rides[0]);
   console.log(frames,'frames with continuous inner elbow and knee rings');
 }
 foldedLimbs();

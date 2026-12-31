@@ -9,6 +9,7 @@ const fixture=Function('THREE','WORLD',src+`
  const uniforms={uSeason:{value:0}},tinyDevice=false,visualOptions={meadows:true},sharedGL='',indoor='';
  let quality;
  function groundShade(){throw Error('seasonal shoots changed the ground shadow map')}
+ function packedMask(data,w,h){return new T.DataTexture(data,w,h,T.RedFormat)}
  function makeShader(vertexShader,fragmentShader,opts){return new T.ShaderMaterial({vertexShader,fragmentShader,...opts})}
  const walk=seventhLane(B),x=-5.965,z=22.41,f=walk.frame(x,z,PI/2,walk.g(x,z));
  const tops=[];

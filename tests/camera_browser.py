@@ -26,6 +26,7 @@ import room
 import view
 from network_world import Student
 
+WALK_DRAW = "actualRender(dt,force,{person:local,mirrorOnly,focus:mode?.focus,speaker:mode?.kind==='guard'?mode.g:null})"
 CPU = r"""
 const renderer={
  capabilities:{maxTextureSize:8192,getMaxAnisotropy:()=>16},
@@ -50,8 +51,30 @@ PROBE = r"""
 Object.assign(profile,{audio:false,still:true,quality:0,autoQuality:false,enrolled:true,showTips:false});
 window.probe={
  start(name){profile.name=name;joinCampus=false;enterGame('fresh');moveTo('south')},
- net,joinPhoto,replyInvite,inviteFriend,camera:cameraUI,placeWalker,profile,
+ net,joinPhoto,replyInvite,inviteFriend,camera:cameraUI,placeWalker,profile,floorAt,
  startCamera,resetActivity,openPage,closePage,moveTo,dispatch,visitKitty,
+ inspectTripods(){
+  const results={};
+  for(const key of Object.keys(rooms)){
+   enterRoom(key,'xibed',true);
+   if(indoor!==key)throw Error('Missing room '+key);
+   startCamera(false,true);
+   let count=0;
+   for(let i=0;i<20;i++){
+    mode.yaw=i*PI/10;mode.lift=.84;activityView();
+    if(!mode.plan)continue;
+    const {x,y,z}=camera.position,roof=rooms[key].ceiling?.(x,z)??walker.floor+2.78;
+    if(!(y>walker.floor+1&&y<roof-.06&&mode.actors.length===1&&mode.focus?.distance>0))
+      throw Error('Tripod outside room '+[key,i,x,y,z,roof]);
+    count++
+   }
+   if(!count)throw Error('No selfies in '+key);
+   results[key]=count;mode.self=false;activityView();
+   if(mode.focus)throw Error('Portrait lens left on for scenery');
+   resetActivity();dispatch('exit')
+  }
+  moveTo('south');return results
+ },
  dorm:(key,value)=>roomiesUI.action('dorm-'+key,value),
  get exposing(){return metrics.exposing},
  get m(){return mode},get current(){return panelKey},
@@ -96,9 +119,8 @@ def private_build(base, webgl):
     text = text.replace('requestAnimationFrame(sceneLoop);', '')
     if not webgl:
         renderer = next(t for t in text.splitlines() if t.startswith('const renderer=new T.WebGLRenderer('))
-        draw = 'actualRender(dt,force,{person:local})'
-        assert draw in text
-        text = text.replace(renderer, CPU, 1).replace(draw, 'renderer.calibration()', 1)
+        assert text.count(WALK_DRAW) == 1
+        text = text.replace(renderer, CPU, 1).replace(WALK_DRAW, 'renderer.calibration()', 1)
     path.write_text(text, encoding='utf-8')
     return path
 
@@ -252,13 +274,19 @@ def class_portrait(p, q, host):
         return [(uid if a['id']=='self' else a['id'],a['x'],a['z']) for a in actors]
     ready(p,1)
     assert len([i for i,*_ in seats(p) if not i.startswith('photo:')])==2
+    # The southern plaza is below the main building's datum. Stand on
+    # each actual paving sample so the vertical proximity check applies.
+    spots=p.evaluate("""()=>Array.from({length:28},(_,i)=>{
+      const x=349+i%5,z=544+Math.floor(i/5)*.32;
+      return [x,probe.floorAt(x,z),z]
+    })""")
     with contextlib.ExitStack() as stack:
         others=[]
-        for i in range(28):
+        for i,(x,y,z) in enumerate(spots):
             peer=Student(host)
             stack.callback(peer.close)
             peer.move(name=f'同学{i}',activity='参加南门班照',action='photo',area='南门',
-                      color=i, x=349+i%5,y=-2,z=544+i//5*.32)
+                      color=i,x=x,y=y,z=z)
             others.append(peer)
         for page in (p,q):
             ready(page,29)
@@ -418,6 +446,9 @@ def run():
             return page
         try:
             p = client('经纬')
+            if not args.webgl:
+                arms = p.evaluate('probe.inspectTripods()')
+                print('PASS',sum(arms.values()),'selfie angles inside',len(arms),'interiors',flush=True)
             solo(p,args)
             if not args.solo:
                 q = client('兰舟')

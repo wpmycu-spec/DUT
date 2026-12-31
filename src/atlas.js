@@ -1,6 +1,6 @@
 // Compact skyline proxy for window reflections. The north-south orientation
 // matches mapUV used by the DEM. R roof height, G crown height, B wall palette,
-// A terrain elevation. The DEM holds centimetres; one alpha step is 1/3 m.
+// A terrain elevation. One alpha step is 1/3 m up to 43 m, then 5/3 m.
 function buildSkyline(){
  const w=compactMaps?1024:1792,h=round(w*2200/2560),s=w/2560;
  const c=makeCanvas(w,h),ctx=projected(c);
@@ -15,6 +15,15 @@ function buildSkyline(){
   }
   const red=/令希|知.|博留|西山[12][0-9]舍|海[宇涵]|英华/.test(item.n)||bounds(item.p).x< -746;
   const tint=(red?151:46)+round(r()*69);
+  if(item.roofSections){
+   // Bake the stepped roof profile once. The tall bar and the low
+   // lecture halls no longer cast the same silhouette into the glass.
+   for(const [outline,top] of item.roofSections){
+    const {x,z}=bounds(outline),level=clamp(round((top-terrain(x,z))*2.7),0,255);
+    stamp(ctx,outline,'rgb('+level+',0,'+tint+')');
+   }
+   continue;
+  }
   stamp(ctx,item.p,'rgb('+min(255,round(2.7*height))+',0,'+tint+')');
  }
  // Reuse the RGBA readback as the retained texture. Keep a byte view for
@@ -37,7 +46,10 @@ function buildSkyline(){
    const a=(j*w+i)*4,ix=row+cols[i],fx=weights[i];
    const left=heights[ix],right=heights[ix+1],down=heights[ix+stride],other=heights[ix+stride+1];
    const centimetres=fx+fy<1?left+(right-left)*fx+(down-left)*fy:other+(down-other)*(1-fx)+(right-other)*(1-fy);
-   output[a+1]=0;output[a+3]=clamp(round(centimetres*.03+64),0,255);
+   // Retain the original 1/3 m precision in the streets. Above 43 m
+   // trade precision for range so the high slopes don't clip at 63.7 m.
+   const level=centimetres<=4300?64+centimetres*.03:193+(centimetres-4300)*.006;
+   output[a+1]=0;output[a+3]=clamp(round(level),0,255);
   }
  }
  // Canvas rows run southward, mapUV runs northward. Swapping packed
@@ -214,7 +226,6 @@ function stampVault(ctx,plan,tint){
 const glazingGL=`
 uniform sampler2D uOcc,uSurface;
 uniform float uLevel;
-float gradeOf(vec4 field){return (field.a*255.-64.)/3.;}
 // Sky visibility across a courtyard, using the same low skyline as the
 // windows. Sample away from the wall itself. A tree obscures only a
 // fraction of the hemisphere and admits more skylight after leaf fall.
@@ -346,7 +357,12 @@ vec3 windowInterior(vec3 inside,vec2 co,vec2 ray,float dist,float seed,float lit
  bool grid=vC.a*255.>19.5;
  bool mapped=grid||vPane>-.01;
  vec2 origin,halfSize;
- if(lobby){
+ bool foyer=abs(vC.a*255.-46.)<.5;
+ if(foyer){
+  vec2 front=gradLocal(vP.xz-uGradPorch.xz);
+  origin=vec2(front.x,vP.y-uGradPorch.y-3.37)+ray*(front.y-.134);
+  halfSize=vec2(5.095,2.956);
+ }else if(lobby){
   // Doors, sidelights and transoms share one aperture. Their byte UVs
   // encode 64 steps per metre from the sill.
   origin=vUV/64.-vec2(2.,1.64);
@@ -382,8 +398,15 @@ vec3 windowInterior(vec3 inside,vec2 co,vec2 ray,float dist,float seed,float lit
  float depth=min(min(reach.x,reach.y),back);
  vec2 hit=origin+ray*depth;
  if(ribbon)hit.x=mod(hit.x+halfRoom.x,2.*halfRoom.x)-halfRoom.x;
- float ceiling=step(.01,ray.y)*smoothstep(-.081,.081,min(back,reach.x)-reach.y);
- float endWall=smoothstep(-.12,.12,min(reach.x,reach.y)-back);
+ float feather=.081;
+ #ifndef PRIMITIVE
+ // Project the pixel footprint onto the ceiling as the viewing angle
+ // flattens. A fixed edge leaves the rear row of lights shimmering.
+ if(foyer)feather=max(feather,dist*(.84/max(96.,uLevel))/max(.12,abs(ray.y)));
+ #endif
+ float ceiling=step(.01,ray.y)*smoothstep(-feather,feather,min(back,reach.x)-reach.y);
+ float endFeather=max(.12,feather);
+ float endWall=smoothstep(-endFeather,endFeather,min(reach.x,reach.y)-back);
  float edge=max(.009,.003*dist);
  float skirting=1.-smoothstep(.12-edge,.12+edge,abs(hit.y+halfRoom.y-.128));
  float frame=smoothstep(.52-edge,.52+edge,abs(hit.x))*
@@ -400,7 +423,32 @@ vec3 windowInterior(vec3 inside,vec2 co,vec2 ray,float dist,float seed,float lit
   vec2 panel=1.-smoothstep(vec2(.50,.124)-edge,vec2(.5,.124)+edge,shape);
   room+=lamp*panel.x*panel.y*ceiling*(.239*(1.-.88*uNight)+lit*.683);
   #ifndef PRIMITIVE
-  if(lobby){
+  if(foyer){
+   // Reproject the second set of doors behind the entrance. The rails,
+   // panelling and ceiling lights run through all twelve front bays.
+   float height=hit.y+halfRoom.y;
+   float rear=endWall*(1.-ceiling);
+   float span=1.-smoothstep(2.06-pixel,2.06+pixel,abs(hit.x));
+   float sill=1.-smoothstep(3.16-pixel,3.16+pixel,height);
+   float pane=rear*span*sill;
+   float vertical=abs(mod(hit.x+.509,1.018)-.509);
+   float rail=min(vertical,abs(height-2.36));
+   float high=smoothstep(.0,5.7,height);
+   float above=smoothstep(3.37-pixel,3.37+pixel,height);
+   float skirting=tubeCover(height-.14,.13,pixel);
+   float edgeLight=1.-smoothstep(.0,.76,abs(abs(hit.x)-2.48));
+   room*=.74+.38*high-.23*skirting;
+   room*=1.-rear*(.164*tubeCover(height-3.44,.126,pixel)+.13*above);
+   vec3 hall=mix(vec3(.091,.142,.148),vec3(.306,.277,.212),uNight);
+   hall*=.76+.42*high-.46*tubeCover(rail,.045,pixel);
+   room=mix(room,hall,pane);
+   float returnWall=1.-smoothstep(2.83,3.33,height);
+   float edge=abs(hit.x)-2.48;
+   room+=lamp*rear*returnWall*(.16*edgeLight+.66*tubeCover(edge,.028,pixel))*(.21+.79*uNight);
+   // Diffuse reflection of the opal panels in the polished stone.
+   float floorLight=(1.-smoothstep(.0,.23,height))*(1.-endWall);
+   room+=lamp*floorLight*(.076+.19*(1.-smoothstep(.11,.78,shape.x)))*lit;
+  }else if(lobby){
    // Recessed light strips on the walls and the dark rear doorway.
    float post=mix(abs(depth-2.71),abs(hit.x),endWall)-1.139;
    float trim=(1.-smoothstep(1.342,1.487,abs(hit.y)))*(1.-ceiling);
@@ -531,7 +579,10 @@ vec3 displayRoom(vec2 co,vec2 ray,float dist,bool dining){
  // Recover shopWindow's shared origin. The longest wall is 36 m, so
  // wrapping the horizontal datum every 42.67 m leaves the centre unique.
  float door=step(127.5,vUV.y);
- vec2 origin=vec2((mod(co.x*6.-vUV.x+128.,256.)-128.)/6.,co.y-(vUV.y-128.*door)/16.);
+ // The first-floor display spans less than 4 m above the pavement. Recover
+ // the relative height in [-2,6) independently of the hillside elevation.
+ float localY=mod(co.y-(vUV.y-128.*door)/16.+2.,8.)-2.;
+ vec2 origin=vec2((mod(co.x*6.-vUV.x+128.,256.)-128.)/6.,localY);
  vec2 nearRow=origin+ray*(1.43+.3385*door);
  vec2 rear=origin+ray*(4.71+.3385*door);
  float footprint=.09*float(textureSize(uDisplay,0).x)/max(1.,uLevel);
@@ -587,7 +638,8 @@ vec3 glassTone(vec3 base,vec3 rd,vec3 n,vec3 p,float st){
  #else
  bool grid=vC.a*255.>19.5&&vC.a*255.<29.5;
  bool atrium=abs(vC.a*255.-17.)<.5;
- bool lobby=abs(vC.a*255.-5.)<.5&&vPane<-.01&&vUV.x>20.&&vUV.y>0.;
+ bool foyer=abs(vC.a*255.-46.)<.5;
+ bool lobby=foyer||(abs(vC.a*255.-5.)<.5&&vPane<-.01&&vUV.x>20.&&vUV.y>0.);
  bool shop=abs(vC.a*255.-42.5)<.61;
  if(shop)st=.59;
  #endif
@@ -704,6 +756,13 @@ vec3 glassTone(vec3 base,vec3 rd,vec3 n,vec3 p,float st){
   inside=mix(vec3(.217,.242,.235)*(1.+.51*uNight),vec3(.691,.474,.279),winterLight);
   lamp=mix(vec3(.923,.987,.946),vec3(1.14,.922,.599),winterLight);
   lit=.71;
+  #ifndef PRIMITIVE
+  if(foyer){
+   inside=mix(vec3(.201,.263,.271),vec3(.776,.619,.429),uNight);
+   lamp=vec3(1.163,.974,.736);
+   lit=.24+.61*uNight;
+  }
+  #endif
  }
  float amount=lobby?.207:mix(.302+.141*st,.821,coating);
  #ifndef PRIMITIVE
@@ -726,6 +785,30 @@ vec3 glassTone(vec3 base,vec3 rd,vec3 n,vec3 p,float st){
   inside=mix(inside,mix(vec3(.529,.571,.563)*(1.-uNight*.73),lamp,.76*lit),blind);
  }
  #ifndef PRIMITIVE
+ // Reflections of the graduate school's two brick columns and the
+ // underside of the canopy. Test the outgoing ray in the same frame as
+ // the snow mask, so a pier can obscure a reflected light at a low angle.
+ if(foyer&&detail&&dist<52.){
+  vec2 front=gradLocal(p.xz-uGradPorch.xz);
+  vec2 slope=vec2(dot(ref.xz,side),ref.y)/max(.085,dot(ref.xz,n.xz));
+  float h=p.y-uGradPorch.y;
+  float forward=1.712-front.y;
+  float lateral=abs(front.x+slope.x*forward)-4.243;
+  float offset=lateral*inversesqrt(1.+slope.x*slope.x);
+  float blur=.027+.0038*dist;
+  float y=h+slope.y*(forward-lateral*sign(front.x+slope.x*forward)*slope.x/(1.+slope.x*slope.x));
+  float pier=(1.-smoothstep(.478-blur,.478+blur,abs(offset)))*smoothstep(-blur,blur,min(y,6.74-y));
+  float cover=smoothstep(6.74-blur,6.74+blur,h+(2.06-front.y)*slope.y);
+  float ceiling=(6.64-h)/max(.041,slope.y);
+  float lampX=abs(front.x+ceiling*slope.x)-2.319;
+  float light=max(abs(lampX)-.581,abs(ceiling+front.y-1.03)-.143);
+  vec3 soffit=vec3(.29,.287,.266)*(1.-.48*uNight)+lamp*(.27+.82*uNight)*(1.-smoothstep(-blur,.067+blur,light));
+  vec3 brick=vec3(.654,.273,.182)*(.79-.31*uNight-.19*abs(offset));
+  vec3 porch=mix(mix(reflected,soffit,cover),brick,pier);
+  float shown=1.-smoothstep(27.,52.,dist);
+  reflected=mix(reflected,porch,shown);
+  amount=mix(amount,.48+.13*pier,shown);
+ }
  // The main door's fanlights face five recessed bays. Intersect the
  // reflected ray with the stone piers and soffit, in portico coordinates.
  // This also keeps the skylight from floating over a dark ceiling.
@@ -752,6 +835,27 @@ vec3 glassTone(vec3 base,vec3 rd,vec3 n,vec3 p,float st){
   }
  }
  #endif
+ // The wide podium lights have pleated curtains just behind the sash.
+ // A single circuit drives the room, transmitted colour and ground spill.
+ // Project at physical depth and fade subpixel folds at grazing angles.
+ bool curtains=abs(vC.a*255.-44.)<.5;
+ if(curtains&&uReflection<.5&&dist<74.&&abs(n.y)<.21){
+  vec2 cloth=(vUV-.5)*pitch+vec2(dot(rd.xz,side),rd.y)*(.185/max(.23,view));
+  vec2 halfPane=abs(pitch)*.5;
+  float openWidth=.04+1.33*smoothstep(.13,.81,fract(st*3.63+.12));
+  float split=cloth.x-.33*(fract(st*6.41)-.5);
+  float pixel=clamp(dist*.00143/max(.36,view),.009,.22);
+  float t=cloth.x*34.6+st*15.42+.024*cloth.y;
+  float pleat=.812+(.147*sin(t)+.038*sin(2.*t+.56))*(1.-smoothstep(.039,.129,pixel));
+  float edge=min(halfPane.x-abs(cloth.x),halfPane.y-abs(cloth.y));
+  float shade=.56+.44*smoothstep(-.01,.257,edge);
+  float seam=smoothstep(openWidth-pixel,openWidth+pixel,abs(split));
+  float weight=seam*(1.-smoothstep(48.,74.,dist));
+  vec3 linen=mix(vec3(.751,.768,.716),vec3(.539,.658,.638),fract(st*5.82));
+  linen*=mix(vec3(.84,.91,.98),vec3(.138,.158,.201),uNight)+lamp*lit*1.16;
+  inside=mix(inside,linen*pleat*shade,weight);
+  amount=mix(amount,.188+.162*fres,weight);
+ }
  // A dark classroom reveals the reflected sky and opposite tree line.
  // Keep the existing transmission through lit rooms. Use the room's
  // own light level, so turning cannot switch between two treatments.
@@ -776,7 +880,7 @@ vec3 glassTone(vec3 base,vec3 rd,vec3 n,vec3 p,float st){
  // Full sheets used by street buildings lack separate sash geometry.
  // Inset one dark aluminium rail and glazing seal, at physical scale.
  // Keep the library curtain, multi-bay grid and real transoms untouched.
- if(vPane>-.01&&!atrium&&abs(n.y)<.21&&dist<82.){
+ if(vPane>-.01&&!atrium&&!curtains&&abs(n.y)<.21&&dist<82.){
   vec2 span=abs(pitch);
   vec2 sidelight=abs(vUV-.5)*span;
   float spanOK=smoothstep(1.08,1.31,span.x)*smoothstep(1.68,1.93,span.y)*

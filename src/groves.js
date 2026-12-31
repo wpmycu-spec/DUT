@@ -2,11 +2,11 @@
 // willows. The atlas stores local light, hue and leaf/wood masks, packed
 // with premultiplied coverage to keep fine twigs clean in the mip chain.
 async function foliageSheet(checkpoint){
- const size=[320,384,448][textureTier],c=makeCanvas(4*size,2*size);
+ const size=[320,384,448][textureTier],c=makeCanvas(3*size,3*size);
  const g=c.getContext('2d',{willReadFrequently:true}),r=randomSeed(851);
- // The blossom tile uses G for magnolia coverage. Both species share
- // the same branch network, but only cupped flowers grow at the tips
- // of the magnolia, well before its leaves emerge at the teaching halls.
+ // Cherry and magnolia share the branch skeleton, never the petals.
+ // Keep a full tile for each so their silhouettes remain independent
+ // through the mip chain and in the shadow pass.
  let flowers=false;
  const sticks=[],buds=[];
  const pigment=(light,warm=115,leaf=0)=>'rgb('+round(light)+','+(flowers?0:round(warm))+','+leaf+')';
@@ -17,8 +17,7 @@ async function foliageSheet(checkpoint){
  }
  function leaf(x,y,a,l,w,light,fan=false){
   const k=cos(a),j=sin(a),m=k*l,n=j*l,dx=-j*w,dy=k*w;
-  // Cherry foliage shares the blossom tile. Leave G for the independent
-  // magnolia mask and mark the young blades below the petals in B.
+  // Mark young cherry leaves below the petals in B.
   const warm=52+r()*171,blade=flowers?96:255;
   g.fillStyle=pigment(light,warm,blade);g.beginPath();g.moveTo(x,y);
   if(fan){
@@ -71,16 +70,23 @@ async function foliageSheet(checkpoint){
   petals.bezierCurveTo(...point(.667,-1.071),...point(.423,-.386),0,0);
  }
  for(let j=0;j<3;j++){
-  const x=.189*cos(j*TAU/3),y=.189*sin(j*TAU/3);
-  anthers.moveTo(x+.082,y);anthers.arc(x,y,.082,0,TAU)
+  const x=.157*cos(j*TAU/3),y=.157*sin(j*TAU/3);
+  anthers.moveTo(x+.069,y);anthers.arc(x,y,.069,0,TAU)
  }
+ // Let the pink throat fade across each cup. Offset the light toward
+ // one edge so neighbouring flowers do not read as identical dark rings.
+ const cups=Array.from({length:17},(_,i)=>{
+  const L=95+10*i,tone=g.createRadialGradient(0,.053,.031,-.057,.246,1.339);
+  tone.addColorStop(0,pigment(L*.706,0,255));
+  tone.addColorStop(.347,pigment(L*.968,0,255));
+  tone.addColorStop(1,pigment(L*1.154,0,255));
+  return tone
+ });
  function blossom(x,y,h,light){
-  const a=r()*TAU,tilt=.673+.327*r(),size=1.11*h;
+  const a=r()*TAU,tilt=.518+.482*r(),size=1.11*h;
   g.save();g.translate(x,y);g.rotate(a);g.scale(size,size*tilt);
-  g.fillStyle=pigment(light,0,255);g.fill(petals);
-  g.fillStyle=pigment(light*.546,0,255);
-  g.beginPath();g.arc(0,0,.341,0,TAU);g.fill();
-  if(h>6.5){g.fillStyle=pigment(251,0,255);g.fill(anthers)}
+  g.fillStyle=cups[clamp(round((light-95)*.1),0,16)];g.fill(petals);
+  if(h>6.5&&tilt>.59){g.fillStyle=pigment(251,0,255);g.fill(anthers)}
   g.restore()
  }
  // Winter broadleaf and pine sprays occupy the two dormant-season tiles.
@@ -293,13 +299,14 @@ async function foliageSheet(checkpoint){
    x=u;y=v
   }
  }
- function magnolias(){
-  flowers=false;
+ function springWood(){
   for(const [x,y,u,v,w,s] of sticks){
    g.lineWidth=w;g.strokeStyle=pigment(s,255);g.beginPath();g.moveTo(x,y);g.lineTo(u,v);g.stroke()
   }
+ }
+ function magnolias(){
+  springWood();
   // A narrow pink base, shaded overlap and broad ivory lip fit in R.
-  // Preserve the independent magnolia mask (G) through the mip chain.
   const open=randomSeed(21986);
   function petal(angle,length,width,tone,curl){
    g.save();g.rotate(angle);g.scale(width,length);
@@ -359,14 +366,18 @@ async function foliageSheet(checkpoint){
    }
    x=u;y=v
   }
-  if(bloom)magnolias()
+  if(bloom){
+   flowers=false;
+   g.globalCompositeOperation='destination-over';springWood()
+  }
  }
- for(let kind=0;kind<8;kind++){
-  if(checkpoint)await checkpoint(.014*kind);
-  g.save();g.translate(kind%4*size,floor(kind/4)*size);g.scale(size/512,size/512);
+ for(let kind=0;kind<9;kind++){
+  if(checkpoint)await checkpoint(.013*kind);
+  g.save();g.translate(kind%3*size,floor(kind/3)*size);g.scale(size/512,size/512);
   g.beginPath();g.rect(3,3,506,506);g.clip();g.lineCap='round';
   if(kind===1||kind===5)needles(kind===1);
   else if(kind===2)willow();
+  else if(kind===8)magnolias();
   else if(kind>=6){
    if(kind===6)bareCrown();else snowPine();
    g.globalCompositeOperation='lighter';bareCrown(true,kind===6);
@@ -473,8 +484,12 @@ void main(){
   }
   if(uSeason>1.5&&uSeason<2.5&&type!=1.)col.b=mod(floor(shade.b*255.+.5),8.)/7.;
   facing=.5+.5*dot(uSun,outward);
-  if(uSeason>2.5&&!hanging)st=(local+vec2(type==1.?3.:2.,0.))/grid;
-  else if(uSeason>.5&&(type==3.||type==6.)&&tile.y==0.&&tile.x==0.)st.y+=.5;
+  // The compact geometry still stores eight spray codes. Resolve the
+  // seasonal tile once per vertex, leaving the inner woody sprays alone.
+  float id=tile.x+4.*(1.-tile.y);
+  if(uSeason>2.5&&!hanging)id=type==1.?7.:6.;
+  else if(id==4.&&(type==3.||type==6.))id=uSeason>.5?0.:type==6.?8.:4.;
+  st=(local+vec2(mod(id,3.),2.-floor(id/3.)))/3.;
   float tip=hanging?1.29*(1.-local.y):local.y;
   float breeze=.042*sin(p.z*.79+uTime*1.37+p.x*.34)+.021*sin(2.4*p.y+.87*uTime);
   if(uSeason>2.5&&type==1.){
@@ -496,19 +511,14 @@ varying vec4 col;
 varying float facing;
 vec4 sprig(float season){
  vec4 texel=texture2D(uLeaves,st);
- if(season<2.5&&st.y<.5&&st.x>.5){
+ if(season<2.5&&st.y<1./3.&&st.x<2./3.){
   // The inner three bare branches stay inside a leafed crown in summer.
   texel=vec4(.341*texel.r+.284*texel.g,.451*texel.r,0.,texel.r);
  }
- if(season>2.5&&st.y<.5){
+ if(season>2.5&&st.y<1./3.){
   vec2 layer=texel.rg;
-  if(floor(col.a+.5)==7.)layer=vec2(texel.b,texture2D(uLeaves,st+vec2(.25,0.)).b);
+  if(floor(col.a+.5)==7.)layer=vec2(texel.b,texture2D(uLeaves,st+vec2(1./3.,0.)).b);
   texel=vec4(layer.y,.5*layer.x,0.,layer.x);
- }
- if(season<.5&&floor(col.a+.5)==6.&&st.y<.5&&st.x<.25){
-  float bud=texel.g;
-  texel.rgb*=bud/max(texel.a,.001);
-  texel.a=bud;
  }
  // B contains the covered leaf area. The remaining silhouette is the
  // slender willow twig and stays visible after the leaves are gone.
@@ -520,13 +530,13 @@ vec4 sprig(float season){
  // The high-contrast outer needles would otherwise pick up a thin
  // strip of neighbouring leaves when seen nearly edge-on.
  if(floor(col.a+.5)==1.){
-  vec2 q=fract(st*vec2(4.,2.));
+  vec2 q=fract(st*3.);
   texel*=1.-smoothstep(.401,.491,max(abs(q.x-.5),q.y-.5));
  }
  // Keep the coloured neighbouring tiles out of the open winter crown
  // at coarse mip levels. Multiply the premultiplied colour as well.
- if(season>2.5&&floor(col.a+.5)!=1.&&st.y<.5){
-  vec2 q=fract(st*vec2(4.,2.));
+ if(season>2.5&&floor(col.a+.5)!=1.&&st.y<1./3.){
+  vec2 q=fract(st*3.);
   vec2 edge=abs(q-.5);
   // The central lower edge is embedded in a real branch. Keep the
   // stem connected even when its vertical card is several metres tall.
@@ -580,7 +590,7 @@ function treeBark(){
 // whitewash and four smooth rods. The root flutes die back into the wood.
 // Fractional ring spacing keeps a short flare on even the tallest redwoods.
 function treeBoleShape(met,level){
- const n=[16,9,6,5][level];
+ const n=[22,9,6,5][level];
  const heights=[
   [-.123,0,.027,.077,.175,.44,1],
   [-.123,.006,.088,.314,1],
@@ -650,7 +660,7 @@ function treeBoleMaterial(){
   float d=length(vP-cameraPosition),h=max(vBark.z,0.);
   float mat=floor(vWood.a*255.+.5),kind=mod(mat,16.);
   float white=floor(mat/16.)*.1;
-  bool cedar=kind==7.,plane=kind==8.;
+  bool cedar=kind==7.,plane=kind==8.||kind==9.;
   vec3 n=normalize(vN),bark=vWood.rgb;
   vec4 plate=texture2D(uBark,vBark.xy);
   float age=no(vP.xz*1.29+vec2(vP.y*.457,-vP.y*.146));
@@ -699,6 +709,12 @@ function treeBoleMaterial(){
    float phase=h*91.+plate.b*5.+age*2.;
    float brush=sin(phase)*(1.-smoothstep(.97,3.14,fwidth(phase)));
    vec3 lime=vec3(.902,.895,.851)*(.98+.364*fibre+.153*(plate.a-.5)+.143*(age-.5)+.023*brush);
+   // A brushed yellow band on the whitewashed west walk trunks.
+   // Reuse the stem height and bark plate without a second cylinder.
+   if(kind==9.){
+    float ring=1.-smoothstep(.068-blur,.068+blur,abs(h-edge+.091));
+    lime=mix(lime,vec3(.974,.755,.136)*(.94+.126*fibre),ring);
+   }
    bark=mix(bark,lime,chalk);
   }
   // Ridges face different directions all the way around, including the
@@ -730,7 +746,7 @@ function treeBoleMaterial(){
    bark=mix(bark,vec3(.973,.964,.932),chalk*brush*.371);
    bark=mix(bark,vec3(.929,.955,.988),max(.903*powder,sleeve));
   }
-  float shadow=directShadow(vP,n);
+  float shadow=dot(n,uSun)>0.?directShadow(vP,n):0.;
   vec3 o=illuminate(bark,n,vP,shadow,.668+.332*ground);
   if(uSeason>2.5){
    // Snow fills the lower hemisphere with diffuse blue light. Rougher
@@ -740,7 +756,7 @@ function treeBoleMaterial(){
   }
   o+=pavementLight(vP,h)*(bark*.46+.087)*(1.-smoothstep(94.,129.,d));
   if(uNight>.01&&d<32.)o+=localLight(vP,n,normalize(vP-cameraPosition),bark,d,.038);
-  gl_FragColor=vec4(air(o,vP),1.);
+  gl_FragColor=vec4(air(o,vP,d),1.);
  }`,{side:T.FrontSide},'instances')
 }
 // Each cell owns only transforms and colours. The four silhouettes, all
@@ -772,7 +788,8 @@ function newBoles(){
     const mesh=new T.InstancedMesh(levels[0],material,0);
     setPlacement(mesh,batch.m.slice(),batch.stride);
     batchSphere(mesh);staticItem(mesh,1);
-    savedMeshes[savedMeshes.length-1].rounded=levels
+    const row=savedMeshes[savedMeshes.length-1];
+    row.rounded=levels;row.rooted=true;row.curveScale=k?4.14:5.22
    }
    maps[k].clear()
   }
@@ -812,7 +829,7 @@ async function createGroves(checkpoint){
   // foreshortening from the footprint within its square atlas tile,
   // avoiding world-space cancellation on small, distant triangles.
   if(!bare&&uReflection<.5&&d<96.){
-   vec2 x=dFdx(st)*vec2(2.,1.),y=dFdy(st)*vec2(2.,1.);
+   vec2 x=dFdx(st),y=dFdy(st);
    float ratio=abs(x.x*y.y-x.y*y.x)/max(1.e-12,dot(x,x)+dot(y,y));
    leaf*=mix(smoothstep(.028,.162,ratio),1.,smoothstep(32.,96.,d));
   }
@@ -860,11 +877,11 @@ async function createGroves(checkpoint){
    vec3 lit=base*(amb+rim);
    lit+=vec3(.029,.044,.074)*(.568+.72*frost)*(.819+.33*sky);
    if(uNight>.01&&d<53.&&uLow<.5&&uReflection<.5){
-    float ground=(texture2D(uOcc,mapUV(vP.xz)).a*255.-64.)/3.;
+    float ground=gradeOf(texture2D(uOcc,mapUV(vP.xz)));
     float height=max(0.,vP.y-ground);
     lit+=pavementLight(vP,height)*(.36*base+.039)*(1.-smoothstep(28.,53.,d));
    }
-   gl_FragColor=vec4(air(rollWhite(lit),vP),coverage);return;
+   gl_FragColor=vec4(air(lit,vP,d),coverage);return;
   }
   vec3 tint=col.rgb;
   if(met)tint=mix(tint,vec3(.261,.462,.149),.32);
@@ -898,7 +915,7 @@ async function createGroves(checkpoint){
   if(pine){
    // Deep cool wood and warmer needle tips. Use the stored shoot
    // luminance and position in the spray, stable in wind and in shadow.
-   float bud=clamp(.63*level+.59*fract(2.*st.y)+.38*warm-.2,0.,1.);
+   float bud=clamp(.63*level+.59*fract(3.*st.y)+.38*warm-.2,0.,1.);
    tint*=mix(vec3(.69,.91,1.07),vec3(1.48,1.25,.88),bud);
   }
   // Group the uppermost leaves into warm tips and cooler half-shade.
@@ -918,12 +935,16 @@ async function createGroves(checkpoint){
   // Broken direct light and a diffuse skylight return. Keep the underside
   // cool, letting only the translucent blade catch warm light from behind.
   float openSky=.414+.124*facing+.169*col.g;
-  if(uSeason>1.5&&uSeason<2.5&&ginkgo)openSky+=.05;
+  // Light transmitted and returned by neighbouring sprays keeps
+  // golden leaves legible under the canopy, diminishing towards dusk.
+  float shade=blade*(1.-sun)*(.29+.71*level)*(1.-uNight);
+  if(uSeason>1.5&&uSeason<2.5&&ginkgo)openSky+=.05+.103*shade;
+  else if(!pine)openSky+=.056*shade;
   vec3 ambient=mix(uAmbient,vec3(1.),.28)*openSky;
   vec3 direct=uDirect*(.13+.656*facing+.103*level)*sun;
   vec3 base=tint*(.387+.829*level)*(.822+.324*pollen);
   vec3 o=base*(ambient+direct)*(1.-uNight*.73);
-  vec3 viewDir=normalize(vP-cameraPosition);
+  vec3 viewDir=(vP-cameraPosition)/max(.0001,d);
   float trans=max(0.,dot(viewDir,uSun));
   float glow=trans*trans*trans*blade*(.19+.81*sun)*(1.-uNight)*(1.-.79*uWeather.y);
   o+=vec3(.012,.027,.045)*(1.-sun)*(1.-uNight)*(.74+level*.38);
@@ -940,8 +961,7 @@ async function createGroves(checkpoint){
   o+=uAmbient*vec3(.029,.051,.069)*vein*(1.-sun)*(.91-.63*uNight);
   o=mix(o,o*vec3(.785,.882,.927)+uHorizon*.087*vein,uWeather.x);
   if(uNight>.01&&d<53.&&uLow<.5&&uReflection<.5){
-   // The terrain channel uses the same encoding as gradeOf in atlas.js.
-   float ground=(texture2D(uOcc,mapUV(vP.xz)).a*255.-64.)/3.;
+   float ground=gradeOf(texture2D(uOcc,mapUV(vP.xz)));
    float height=max(0.,vP.y-ground);
    o+=pavementLight(vP,height)*(.32*base+.051)*(1.-smoothstep(28.,53.,d));
   }
@@ -952,10 +972,10 @@ async function createGroves(checkpoint){
   float peak=max(o.r,max(o.g,o.b));
   float hot=max(0.,peak-(blossom?.648:.49));
   float shoulder=1.-hot*hot/((.405+hot)*max(.001,peak));
-  float chroma=blossom?.037:mix(.092,.209,smoothstep(.19,.85,key));
+  float chroma=blossom?.037:mix(.092,.209,smoothstep(.19,.85,key))*(1.-.19*shade);
   vec3 toned=mix(o,vec3(key),chroma)*(blossom?vec3(1.):vec3(.956,.919,.991));
   o=mix(o,toned*shoulder,(.58+.42*blade)*(1.-uNight));
-  gl_FragColor=vec4(air(o,vP),coverage);
+  gl_FragColor=vec4(air(o,vP,d),coverage);
  }`,smoothLeaves?{
   // Coverage drives the MSAA mask, never the alpha sent to the page
   // compositor. Preserve destination alpha even on an opaque canvas.
@@ -964,6 +984,7 @@ async function createGroves(checkpoint){
  }:{},'canopy');
 
  const boles=newBoles(),groups=new Map(),types=['decid','pine','willow','cherry','ginkgo','poplar','magnolia','redwood'];
+ const tips3D=typeof seasonalSprigs==='function'&&!tinyDevice?seasonalSprigs(B):null;
  // Count the procedurally generated sprays first. Allocate the final typed
  // vertex buffers once per cell. Each UV pair fits in two bytes.
  function cellOf(x,z){
@@ -976,7 +997,7 @@ async function createGroves(checkpoint){
  }
  for(let {x,z,type,form} of treeList){
   const cell=cellOf(x,z);
-  cell.size+=type==='redwood'?74:type==='poplar'?38:type==='pine'?(form==='spreading'?44:28):type==='willow'?44:26;
+  cell.size+=type==='redwood'?74:type==='poplar'?38:type==='pine'?(form==='spreading'||form==='fir'?44:28):type==='willow'?44:26;
   cell.far.size+=type==='redwood'||type==='poplar'||type==='pine'?5:4
  }
  let queued=0,capacity=0;
@@ -1050,8 +1071,30 @@ async function createGroves(checkpoint){
   if(curve!==undefined)tmpQ.multiply(twist.setFromAxisAngle(Yaxis,-curve));
   instance(curve===undefined?'c:5:8:20:limb':'c:8:8:20:limb',(x+u)*.5,(y+v)*.5,(z+w)*.5,r,len,r,bark,0,finish,1,tmpQ)
  }
+ // Follow a Hilbert curve on a 3 m grid. Consecutive bounds in the
+ // trunk, limb and canopy buffers then cover small neighbourhoods,
+ // even where two streets cross. Leave treeList in planting order
+ // for terrain and map painting. Coordinates affect ordering only.
+ function localOrder(x,z){
+  let u=floor(x/3)+512,v=floor(z/3)+512,key=0;
+  for(let bit=512;bit;bit>>=1){
+   const r=(u&bit)?1:0,t=(v&bit)?1:0;
+   key=key*4+((r*3)^t);
+   if(!t){
+    const p=u;
+    u=r?~v:v;v=r?~p:p
+   }
+  }
+  return key
+ }
+ const keys=new Uint32Array(treeList.length),order=new Uint32Array(treeList.length);
+ for(let i=0;i<treeList.length;i++){
+  const {x,z}=treeList[i];order[i]=i;keys[i]=localOrder(x,z)
+ }
+ order.sort((a,b)=>keys[a]-keys[b]);
  let done=0;
- for(let tree of treeList){
+ for(const id of order){
+  const tree=treeList[id];
   if(checkpoint&&!(++done%192))await checkpoint(.16+.77*done/treeList.length);
   // Give each tree its own repeatable crown. Filling a gap at one gate
   // must not bend a willow over a footpath elsewhere on campus.
@@ -1064,9 +1107,10 @@ async function createGroves(checkpoint){
   // The conifer at the memorial is older and broader than the regular
   // young rows. Open out its lower whorls, keeping the same atlas and
   // texture, with a few shorter sprays just above the sculpture.
-  const spreading=pine&&tree.form==='spreading',columnar=pine&&tree.form==='columnar';
-  const tiered=pine&&!columnar&&!spreading;
-  const wide=h*(met?.213:pop?.171:spreading?.411:columnar?.118:pine?.256:willow?.414:pink?.421:ginkgo?.382:.421)*(.88+r()*.25);
+  const spreading=pine&&tree.form==='spreading',screen=pine&&tree.form==='screen';
+  const columnar=screen||pine&&tree.form==='columnar';
+  const tiered=pine&&!columnar&&!spreading,fir=tiered&&tree.form==='fir';
+  const wide=h*(met?.213:pop?.171:spreading?.411:screen?.172:columnar?.118:fir?.223:pine?.256:willow?.414:pink?.421:ginkgo?.382:.421)*(.88+r()*.25);
   // Keep low limbs of pines and young street trees clear of a walker.
   const roadside=h>=3.1&&(pine||h<7.71)&&isRoad(x,z,wide*(tiered?1.43:1.13));
   let tall=met?h-clamp(h*.226,3.94,5.3):h*(pop?.661:pine?.812:willow?.56:.59);
@@ -1081,12 +1125,13 @@ async function createGroves(checkpoint){
   const mature=ginkgo&&h>=7.2;
   const habit=mature?sin(x*3.56-z*2.47):0;
   const stem=met?.976:pop?.81:pine?.79:mature?.537+.037*habit:.676;
-  const plane=(type==='decid'||type==='poplar')&&h>7.7&&isRoad(x,z,6.8);
+  const marked=tree.form==='yellowBand';
+  const plane=marked||(type==='decid'||type==='poplar')&&h>7.7&&isRoad(x,z,6.8);
   const barkMat=met?'cedar':plane?'plane':'bark';
   // Crown centres are not identical to the painted tree pit. Tilt the stem
   // toward a broad fork and grow buttress roots on the roadside plane trees.
   const sway=sin(x*56.19+z*7.37)*PI;
-  const spread=h*(plane?.041:willow?.035:met?.0031:mature?.017+.013*sin(sway*5.3):ginkgo?.013:.019);
+  const spread=tree.form==='staked'?0:h*(plane?.041:willow?.035:met?.0031:mature?.017+.013*sin(sway*5.3):ginkgo?.013:.019);
   const headingX=cos(sway),headingZ=sin(sway);
   const px=headingX*spread,pz=headingZ*spread;
   // Only the timber walk needs the lower pruning height. The grove
@@ -1094,8 +1139,11 @@ async function createGroves(checkpoint){
   const byArch=met&&segD2(x,z,[78.26,356.19],[153.7,408.01])<3.7**2;
   const unpainted=met&&(byArch||segD2(x,z,[64.4,350.12],[142,405])<7.91**2||
    segD2(x,z,[142,405],[175.2,420])<7.91**2);
-  const wh=h>=6&&!pine&&!unpainted?(met?1.17:min(1.38,h*.14))+.061*sin(x+z):0;
-  boles.plant(o,met,x,y,z,px,h*stem,pz,trunk,sway,rgb(bark),plane?8:typeId,wh);
+  // A hand-brushed avenue row shares a 1.2 m stroke height. Follow the
+  // real lean and flutes of the trunk, right to the edge of the paint.
+  const wh=tree.form==='staked'?0:tree.form==='brushed'?1.2:
+   h>=6&&!pine&&!unpainted?(met?1.17:min(1.38,h*.14))+.061*sin(x+z):0;
+  boles.plant(o,met,x,y,z,px,h*stem,pz,trunk,sway,rgb(bark),marked?9:plane?8:typeId,wh);
   const clr=pick(pine?['#385a3c','#386147','#495d40']:willow?['#72933f','#759647']:ginkgo?['#719531','#6c963d']:pop?['#557c39','#628438']:['#53793c','#658d3c','#42713d','#477d37','#658748','#80a53f'],r);
   // In the 00:33.6 south gate view the lower ranks form a deep, nearly
   // closed canopy. Blend back into the open avenue along the bend.
@@ -1171,6 +1219,19 @@ async function createGroves(checkpoint){
     if(!j)willowEnds.set([tx,ty,tz],15)
    }
   }
+  if(tips3D&&!pine&&!met){
+   // Reuse the two lowest real forks. A separate random sample here
+   // would rotate the leaves, winter mask and distant crown differently.
+   let low=0,other=4;
+   if(tips[5]<tips[1]){low=4;other=0}
+   for(let k=8;k<(mature?16:20);k+=4){
+    if(tips[k+1]<tips[low+1]){other=low;low=k}
+    else if(tips[k+1]<tips[other+1])other=k
+   }
+   if(tips[low+1]-y<7.2)tips3D.plant(tips[low],tips[low+1],tips[low+2],tips[low+3],typeId);
+   if((pink||ginkgo||willow)&&tips[other+1]-y<7.2)
+    tips3D.plant(tips[other],tips[other+1],tips[other+2],tips[other+3],typeId)
+  }
   function spray(cx,cy,cz,w,h,a,tilt,shade,kind,woody=false,roll=0){
    const ca=cos(a),sa=sin(a),ct=cos(tilt),st=sin(tilt);
    const ux=sa*st*h/2,uy=ct*h/2,uz=ca*st*h/2;
@@ -1183,17 +1244,22 @@ async function createGroves(checkpoint){
    const fx=(sa*ct*cs-ca*sn)*fold,fy=-st*cs*fold,fz=(ca*ct*cs+sa*sn)*fold;
    const direction=round(24*a/TAU),packed=typeId+8*((direction%24+24)%24);
    const flip=sin(.52*cx+.84*cz+cy*1.51)<0?-1:1;
-   for(let m=0;m<4;m++){
-    const u=m===1||m===2?1:-1,v=m>1?1:-1;
-    const p=(i+m)*3,b=(i+m)*2,d=(i+m)*4;
-    const uv=u*v;
-    const sub=grovePoint(o,p,cx+u*left+v*ux+uv*fx,cy+dy*u+uy*v+uv*fy,cz+u*back+v*uz+uv*fz);
-    o.uv[b]=2*(kind%4)+(u*flip>0?1:0)+((sub&7)<<3)+(sub&192);
-    o.uv[b+1]=2*(1-floor(kind/4))+(v>0?1:0)+((sub&56)>>1)+((sub&256)>>3);
-    const g=shade*(1+v*(pine?.214:.126));
-    o.c[d]=min(255,round(c[0]*g));o.c[d+1]=min(255,round(c[1]*g));
-    o.c[d+2]=min(255,round(c[2]*g));o.c[d+3]=packed;
-    if(!pine)o.c[d+2]=(o.c[d+2]&248)|autumn
+   // One colour per edge. Traverse the upper edge in reverse to keep
+   // the original winding and signed sub-texel offsets.
+   const U=2*(kind%4),V=2*(1-floor(kind/4));
+   for(let m=0;m<4;m+=2){
+    const v=m-1,d=(i+m)*4;
+    const g=shade*(1+v*(pine?.214:.126)),blue=min(255,round(c[2]*g));
+    o.c[d]=o.c[d+4]=min(255,round(c[0]*g));
+    o.c[d+1]=o.c[d+5]=min(255,round(c[1]*g));
+    o.c[d+2]=o.c[d+6]=pine?blue:(blue&248)|autumn;
+    o.c[d+3]=o.c[d+7]=packed;
+    for(let n=0;n<2;n++){
+     const u=n?-v:v,uv=u*v,p=(i+m+n)*3,b=(i+m+n)*2;
+     const sub=grovePoint(o,p,cx+u*left+v*ux+uv*fx,cy+dy*u+uy*v+uv*fy,cz+u*back+v*uz+uv*fz);
+     o.uv[b]=U+(u*flip>0?1:0)+((sub&7)<<3)+(sub&192);
+     o.uv[b+1]=V+(v>0?1:0)+((sub&56)>>1)+((sub&256)>>3)
+    }
    }
   }
   const src=o,kind=pine?1:ginkgo?3:pink?4:met?5:0,theta=r()*TAU;
@@ -1342,12 +1408,24 @@ async function createGroves(checkpoint){
      const axis=(sy-y)/(h*stem),bx=x+px*axis,bz=z+pz*axis;
      const az=mix(a,angle,.53),dx=sin(az)*reach,dz=cos(az)*reach;
      spray(bx+dx*.5,sy+up*.5,bz+dz*.5,width,span,az,atan2(reach,up),shade,kind,false,roll);
+     if(fir&&j<4){
+      // The lower fans in the lecture court have drooping ends. Branch
+      // from the tilted stem rather than crossing two flat crowns. Keep
+      // the regular distant silhouette and the existing random sequence.
+      const fork=az+((i+j)%2?1:-1)*(.653+.194*wave);
+      const length=reach*(.711+.064*curl);
+      const lift=up*.129-(roadside&&!j?.046:.174)*length;
+      spray(bx+dx*.361+sin(fork)*length*.5,sy+up*.32+lift*.5,
+       bz+dz*.361+cos(fork)*length*.5,width*.574,hypot(length,lift),
+       fork,atan2(length,lift),shade*.839,kind,false,-roll*.683);
+     }
      if(j<3&&(i+j)%2===0){
       const elbow=.414+.077*wave,branch=trunk*(.306-.191*t);
       const mx=bx+dx*elbow,mz=bz+dz*elbow,my=sy+up*elbow+reach*.049;
       bough(bx,sy,bz,mx,my,mz,branch,bark,barkMat);
       bough(mix(mx,bx,.037),mix(my,sy,.037),mix(mz,bz,.037),
-       bx+dx*.811,sy+up*.811,bz+dz*.811,branch*.492,bark,barkMat)
+       bx+dx*.811,sy+up*.811,bz+dz*.811,branch*.492,bark,barkMat);
+      if(!j)tips3D?.plant(bx+dx*.811,sy+up*.811,bz+dz*.811,az,typeId)
      }
     }else if(spreading){
      const top=max(0,j-3);
@@ -1374,6 +1452,9 @@ async function createGroves(checkpoint){
     }else{
      const tilt=.39+.375*t-r()*.779;
      const w=wide*fac*(willow?1.231:1.175),l=tall*(pop?.43:.586);
+     // Move five inner sprays out to the forks below. Draw the usual
+     // random samples first so all other branches keep their positions.
+     if(j===2&&i<5&&!willow&&!mature)continue;
      if(mature&&i<5&&j<2){
       // The lower fans start at the elbows, the higher ones at the tips.
       // Two lower forks stay visible through winter below the outer tips.
@@ -1390,8 +1471,17 @@ async function createGroves(checkpoint){
       const k=i*4,b=tips[k+3]+tilt*.61;
       const reach=wide*(willow?.302:pop?.171:.265+.117*cos(angle));
       const rise=tall*(willow?.217:pop?.349:.323+.085*sin(a));
+      const wave=sin(2.139*i+x*3.47+z*4.19),roll=willow?0:.231*wave;
       spray(tips[k]+sin(b)*reach*.5,tips[k+1]+rise*.5,tips[k+2]+cos(b)*reach*.5,
-       w*(pop?.749:.847),hypot(reach,rise),b,atan2(reach,rise),shade,kind,true)
+       w*(pop?.749:.847),hypot(reach,rise),b,atan2(reach,rise),shade,kind,true,roll);
+      if(!willow){
+       // Both sprays start in the same wood. Stagger their length and
+       // roll the second about the branch, so a grazing view still
+       // shows a branching silhouette, including after the leaves fall.
+       const turn=b+.239*wave,d=reach*(.81+.186*wave),u=rise*(1.173+.112*wave);
+       spray(tips[k]+sin(turn)*d*.5,tips[k+1]+u*.5,tips[k+2]+cos(turn)*d*.5,
+        w*(pop?.819:.866),hypot(d,u),turn,atan2(d,u),shade*1.079,kind,true,roll+1.42-.094*wave)
+      }
      }else if(!j&&i<5){
       const k=4*i,b=forks[k+3]+tilt*.455;
       const r=wide*(.249+.126*sin(a+.43)),u=tall*(pop?.169:.226);
@@ -1424,7 +1514,7 @@ async function createGroves(checkpoint){
    }
   }
   // The three shared-root cards are the inner branch network. They
-  // remain in winter alongside the five attached to the outer limbs.
+  // remain in winter alongside the fans attached to the outer limbs.
   for(let j=0;j<3;j++){
    const angle=r()*PI;
    if(columnar)spray(x+px*.56,base+tall*.497,z+pz*.56,wide*1.57,tall*.99,theta+j*1.047,.043*sin(2*angle),.862,kind);
@@ -1446,6 +1536,7 @@ async function createGroves(checkpoint){
   }
  }
  boles.finish();
+ tips3D?.finish();
  done=0;
  for(const cell of groups.values())for(const b of [cell,cell.far]){
   if(checkpoint&&!(++done%83))await checkpoint(.93+.07*done/(groups.size*2));
@@ -1476,9 +1567,9 @@ function canopyPass(pre){
   renderer.autoClear=lastAuto;renderer.setRenderTarget(null);sunCam.layers.set(2)
  }
 }
-// The first 360 seeds are shared with the spring flowers, fireflies and
-// autumn leaves. Reuse the same point buffer for showers and snow.
-const driftCount=360,snowCount=5720;
+// Draw a longer prefix of the same seed stream, keeping the old paths and
+// flake sizes stable when the weather changes or the quality tier switches.
+const driftCount=384,snowCount=6292;
 let floating;
 function driftVisible(p){
  const storm=uniforms.uWeather.value.z,summer=season===1&&!storm;
@@ -1486,9 +1577,17 @@ function driftVisible(p){
  const fade=smooth((terrain(p.x,p.z)+32-p.y)/10)*(summer?smooth(3*night):1)*campusWeather.fade;
  if(fade<=0)return false;
  const modest=!quality||visualOptions.conserve;
- const count=storm===2?(modest?1360:quality===1?3180:4920):
-  season===3||storm?(modest?1140:quality===1?4160:snowCount):driftCount;
+ const count=storm===2?(modest?1428:quality===1?3339:5166):
+  season===3||storm?(modest?1254:quality===1?4576:snowCount):driftCount;
  floating.geometry.setDrawRange(0,count);
+ // An opaque roof alone cannot hide a flake already inside the moving
+ // cabin. Use its suspended pose, even on the first frame after boarding
+ // or skipping a stop. The last element marks an active affine transform.
+ const cabin=uniforms.uDriftCabin.value;
+ if(typeof campusBus!=='undefined'&&campusBus?.active){
+  const root=campusBus.cabin;
+  cabin.makeRotationFromQuaternion(root.quaternion).setPosition(root.position).invert()
+ }else cabin.elements[15]=0;
  // Keep the particles outside each portal visible while the camera
  // enters the covered road. The shader's farthest point is at 18 m.
  const clip=uniforms.uDriftClip.value;
@@ -1509,7 +1608,9 @@ function driftingLeaves(){
  for(let j=0;j<snowCount;j++)a.push(r(),r(),r());
  g.setAttribute('position',new T.Float32BufferAttribute(a,3));
  reg('uDriftClip',new T.Vector4(0,0,1,1));
- let mat=makeShader(shelterGL+`
+ reg('uDriftCabin',new T.Matrix4());
+ let mat=makeShader(shelterGL+terrainLevelGL+`
+  uniform mat4 uDriftCabin;
   uniform float uTime,uLevel,uSeason,uNight,uFineLight;
   varying float tt,phase,nearBlur,lamp;
   uniform vec4 uLampSite[4],uLampTone[4];
@@ -1558,7 +1659,7 @@ function driftingLeaves(){
     p.xz=mod(p.xz-anchor.xz+18.5,37.)-18.5+anchor.xz;
     vec2 uv=vec2(0.,1.)+(p.xz-uMapSize.xy)/uMapSize.zw*vec2(1.,-1.);
     vec4 site=texture2D(uOcc,uv);
-    float floorY=(site.a*255.-64.)/3.,crown=smoothstep(.0,.18,site.g);
+    float floorY=gradeOf(site),crown=smoothstep(.0,.18,site.g);
     if(insect){
      p.y+=floorY;
      local*=.13+.87*crown;
@@ -1570,6 +1671,19 @@ function driftingLeaves(){
     local*=1.-smoothstep(.018,.09,site.r);
    }
    gl_Position=campusClip(p);float d=length(p-cameraPosition);
+   // Skip lamp, terrain and fragment work for points behind the eye
+   // and fully faded samples. Keep the soft thresholds at both ends.
+   if(gl_Position.w<=0.||d>=18.||d<=.24||local<=0.){
+    gl_Position=vec4(0.,0.,2.,1.);gl_PointSize=1.;return;
+   }
+   if(uDriftCabin[3].w>.5&&d<4.5){
+    vec3 cabin=(uDriftCabin*vec4(p,1.)).xyz;
+    vec3 edge=abs(cabin-vec3(0.,1.4,0.))-vec3(.94,1.03,2.59);
+    local*=smoothstep(0.,.16,max(max(edge.x,edge.y),edge.z));
+   }
+   local*=uDriftClip.w*smoothstep(-.14,.08,dot(p.xz-cameraPosition.xz,uDriftClip.xy)+uDriftClip.z);
+   local*=smoothstep(-.14,.08,shelterEdge(p));
+   if(local<=0.){gl_Position=vec4(0.,0.,2.,1.);gl_PointSize=1.;return;}
    nearBlur=1.-smoothstep(.58,2.65,d);
    lamp=0.;
    if((snow||rain)&&uNight>.01){
@@ -1577,7 +1691,7 @@ function driftingLeaves(){
     // lights beyond the four closest bulbs. Keep the upper air cool.
     if(uFineLight>.5){
      vec2 uv=vec2(0.,1.)+(p.xz-uMapSize.xy)/uMapSize.zw*vec2(1.,-1.);
-     float h=p.y-(texture2D(uOcc,uv).a*255.-64.)/3.;
+     float h=p.y-gradeOf(texture2D(uOcc,uv));
      lamp=.59*texture2D(uStreet,uv).r*(1.-smoothstep(1.4,6.2,h));
     }
     if(uLampTone[0].r>.0)for(int j=0;j<4;j++){
@@ -1590,7 +1704,10 @@ function driftingLeaves(){
    }
    float diameter=snow?.014+.024*size*size:.036+position.y*.071;
    if(insect)diameter=.107+.07*size;
-   gl_PointSize=clamp(uLevel*diameter/max(.25,gl_Position.w),snow?3.8:insect?4.5:1.,snow||insect?22.:32.);
+   // Enlarge the resolved flake, including the small-screen minimum.
+   // Leave its seed, settling speed and near-camera fade unchanged.
+   float pixels=uLevel*diameter/max(.25,gl_Position.w);
+   gl_PointSize=snow?1.1*clamp(pixels,3.8,22.):clamp(pixels,insect?4.5:1.,insect?22.:32.);
    vLeaf=vec2(size,1./gl_PointSize);
    tt=(1.-smoothstep(10.,18.,d))*smoothstep(.24,1.9,d)*local;
    vFall=vec2(0.,1.);
@@ -1606,8 +1723,6 @@ function driftingLeaves(){
     tt*=.49+.33*size;
    }
    if(snow)tt*=(.68+.29*size)*(1.-.61*nearBlur)*(.89+.11*cos(position.y*71.+uTime*2.6));
-   tt*=uDriftClip.w*smoothstep(-.14,.08,dot(p.xz-cameraPosition.xz,uDriftClip.xy)+uDriftClip.z);
-   tt*=smoothstep(-.14,.08,shelterEdge(p));
   }`,`varying float tt,phase,nearBlur,lamp;uniform float uSeason,uNight,uEvening;
   uniform vec4 uWeather;
   varying vec2 vFall,vLeaf;

@@ -196,8 +196,10 @@ def exercise(page, errors):
     print('PASS window blur and map opening clear held flight controls', flush=True)
 
     for bike, normal, fast in [(False, 5.6, 9.4), (True, 10.8, 15.8)]:
-        plaza()
-        js('walker.yaw=2.6')
+        # The main forecourt slopes down to the monument. Measure the flat
+        # ground speed on the western straight of the central track instead.
+        js("dispatch('teleport','track');tickTest();walker.yaw=0")
+        check('!indoor && !panelKey && walker.grounded')
         if bike:
             keys.press('KeyB')
             check('walker.bike')
@@ -205,7 +207,7 @@ def exercise(page, errors):
 
         def ground_speed(expected, start=False):
             # Settle the wheels after acceleration only. Keep the whole
-            # ride inside the level, unobstructed part of the plaza.
+            # ride on the level, unobstructed straight.
             if bike and start:
                 js('tickTest(10,50)')
             actual = speed()

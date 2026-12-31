@@ -90,6 +90,71 @@ def public_campus():
             world.close()
 
 
+def recent_visits(path):
+    keys = [secrets.token_hex(32) for _ in range(8)]
+    # An existing account with a card must not acquire a guessed timestamp.
+    old = social.Community(path, modules=())
+    legacy = enter(old, keys[0], "旧卡")
+    assert "recentLogins" not in old.state(legacy)
+    old.leave(legacy)
+    old.close()
+    with patch.object(social.time, "time", return_value=1800000000) as stamp:
+        world = social.Community(path, modules=(), campus_visits=True)
+        recent = lambda viewer: world.state(viewer)["recentLogins"]
+        a = enter(world, keys[1], "甲")
+        assert recent(a) == []
+        b = room.Player("127.0.0.1", secrets.token_hex(16))
+        assert world.join(b, keys[2]) == 200 and not recent(a)
+        move(world, b, "乙")
+        expected = [{"id": b.uid, "name": "乙", "time": 1800000000}]
+        assert recent(a) == expected
+        stamp.return_value += 65
+        move(world, b, "乙", 120)
+        replacement = room.Player(b.ip, b.session, b)
+        assert world.join(replacement, keys[2], b) == 200
+        b = replacement
+        move(world, b, "乙", 350)
+        assert recent(a) == expected
+        world.leave(b)
+        flush(world)
+        assert not a.last_social["people"] and a.last_social["recentLogins"] == expected
+        world.leave(a)
+        world.close()
+        world = social.Community(path, modules=(), campus_visits=True)
+        a = enter(world, keys[1], "甲")
+        assert recent(a) == expected and not world.state(a)["people"]
+        b = enter(world, keys[2], "乙")
+        assert recent(a) == [dict(expected[0], time=stamp.return_value)]
+        act(world, b, "privacy", invisible=True)
+        move(world, b, "隐身昵称")
+        assert not recent(a)
+        world.leave(b)
+        b = enter(world, keys[2], "隐身登录")
+        assert not recent(a)
+        act(world, b, "privacy", invisible=False)
+        assert not recent(a)  # Revealing the card must not reveal a hidden visit.
+        world.leave(b)
+        others = [enter(world, k, str(i)) for i,k in enumerate(keys[2:])]
+        assert [r["id"] for r in recent(a)] == [p.uid for p in others[:-6:-1]]
+        act(world, others[-1], "block", target=a.uid)
+        act(world, a, "block", target=others[-2].uid)
+        for p in others:
+            world.leave(p)
+        assert [r["id"] for r in recent(a)] == [p.uid for p in reversed(others[:-2])]
+        world.leave(a)
+        world.close()
+        world = social.Community(path, modules=(), campus_visits=True)
+        a = enter(world, keys[1], "甲")
+        assert [r["id"] for r in recent(a)] == [p.uid for p in reversed(others[:-2])]
+        for _ in range(social.LOGIN_HISTORY+3):
+            world.leave(enter(world, secrets.token_hex(32), "访客"))
+        assert world.db.execute("SELECT count(*) FROM public_logins").fetchone()[0] == social.LOGIN_HISTORY
+        assert len(recent(a)) == 5
+        world.leave(a)
+        world.close()
+    print("PASS  public logins, deduplication, empty roster, restart, privacy, bidirectional blocks and storage bound")
+
+
 def run(path):
     keys = [secrets.token_hex(32) for _ in range(3)]
     world = social.Community(path, modules=())
@@ -178,4 +243,5 @@ def run(path):
 if __name__ == "__main__":
     public_campus()
     with tempfile.TemporaryDirectory() as work:
+        recent_visits(Path(work) / "visits.sqlite3")
         run(Path(work) / "campus.sqlite3")
