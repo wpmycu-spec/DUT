@@ -17,7 +17,8 @@ const build=Function('THREE','WORLD',[
  function set(s,p,sky){season=s;setLighting(p);w.roam(sky)}
  set(3,2,{skyTime:'auto',skyHour:18.62});
  const swatch=()=>lightKeys.flatMap(key=>uniforms[key].value.toArray());
- return {w,set,swatch,fixed(s,slot){season=s;setLighting(0,slot);return swatch()},join(t){time=t;w.joinWorld(()=>time,()=>paused)},
+ return {w,set,swatch,get deck(){return cloudDeck.toArray()},
+   fixed(s,slot){season=s;setLighting(0,slot);return swatch()},join(t){time=t;w.joinWorld(()=>time,()=>paused)},
    pause(v){paused=v},get season(){return season},get lights(){return lightingRevision},
    sample(t,delta=0){
     elapsed+=delta;time=t;w.update(delta);cloudDrift(w.skySeconds());
@@ -73,6 +74,17 @@ test('old single-player presets start moving, while film and festival clocks rem
   a.set(1,0,{skyTime,skyHour:5.12,weatherPhase:.37});
   assert.equal(a.w.hour,h);
   assert.equal(a.w.capture().weatherPhase,.37)
+ }
+});
+test('each moving sky has its own projection and fixed photos reset it before the first render',()=>{
+ const a=make(),decks=[];
+ for(let s=0;s<4;s++){
+  a.set(s,0,{skyTime:'auto',skyHour:12.15,weatherPhase:.08});
+  const now=a.sample(0).deck;
+  for(const prev of decks)assert(now.some((v,i)=>Math.abs(v-prev[i])>.1));
+  decks.push(now);
+  a.fixed(s,2);
+  assert(a.deck.every(v=>v===0))
  }
 });
 test('a suspended laptop and a late arrival draw the same four seasons, clouds and lamps',()=>{

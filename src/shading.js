@@ -252,7 +252,7 @@ const cloudDeck=reg('uCloudDeck',new T.Vector4(0,0,0,0)).value;
 const paneMip=reg('uPaneMip',1.88);
 let cloudBearing=0;
 reg('uSkyTime',0);
-function cloudDrift(seconds=elapsed){
+function cloudDrift(seconds=elapsed,moving=uniforms.uWeather.value.w){
  setU('uSkyTime',seconds);
  // Limit angular drift so the baked bright edges remain on the sun side.
  const a=cloudBearing+.156*sin(seconds*.00335);
@@ -260,7 +260,7 @@ function cloudDrift(seconds=elapsed){
  // The horizon stays on the rim of the atlas. Keep the length of the
  // drift below 1 + z so every direction above it remains inside too.
  // A low summer bank gives way to higher, wind-sheared autumn cloud.
- const {x,y,z,w}=growth,live=uniforms.uWeather.value.w*(1-uniforms.uBlueHour.value);
+ const {x,y,z,w}=growth,live=moving*(1-uniforms.uBlueHour.value);
  const west=sin(seconds*.00271),north=sin(seconds*.00193);
  cloudDeck.set(.26*x-.056*y-.165*z-.096*w+.11*west,
                .281*x+.08*y+.32*z-.34*w+.076*north,
@@ -395,7 +395,9 @@ function setLighting(periodValue=period,slot=0){
  const low=period===1||period===2||sunSlot===1;
  const sun=uniforms.uSun.value;
  cloudBearing=(low?atan2(1.73,-3.88):atan2(.8734,.6582))-atan2(sun.z,sun.x);
- cloudFlow.z=low?1:0;cloudFlow.w=cloudOpacity[season];cloudDrift();
+ // Rebuild a preset independently of the previous clock. A moving
+ // scene will apply its own projection after resolving this frame.
+ cloudFlow.z=low?1:0;cloudFlow.w=cloudOpacity[season];cloudDrift(undefined,0);
  sunLamp.position.copy(uniforms.uSun.value).multiplyScalar(150);
  scene.fog=new T.FogExp2(a[4],.0013);
  diffuseLight();
