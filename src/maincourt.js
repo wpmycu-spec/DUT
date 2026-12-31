@@ -715,13 +715,13 @@ function mainHallMesh(){
     for(const j of [0,1,3,0,3,2,4,6,7,4,7,5,0,4,5,0,5,1,
       2,3,7,2,7,6,0,2,6,0,6,4,1,5,7,1,7,3])indices.push(i+j);
   }
-  function lathe(x,z,profile,n,c){
+  function lathe(x,z,profile,n,c,coat=plain){
     const start=vertices.length/3;
     for(let j=0;j<profile.length;j++){
       const [y,r]=profile[j];
       for(let i=0;i<n;i++){
         const a=TAU*i/n,u=start+n*j+i,v=start+n*j+(i+1)%n;
-        point(x+r*sin(a),y,z+r*cos(a),c,plain);
+        point(x+r*sin(a),y,z+r*cos(a),c,coat);
         if(j)indices.push(u-n,u,v,v,v-n,u-n);
       }
     }
@@ -957,33 +957,51 @@ function mainHallMesh(){
   plate(0,cent,-12.993,2.856,1.785,'#ffffff',picture);
   function plant(x,z,small){
     const k=small?.793:1;
-    lathe(x,z,[[.013,.28*k],[.074,.308*k],[.092,.235*k],[.514,.289*k],
-      [.565,.291*k],[.599,.283*k],[.579,.237*k],[.536,.215*k],[.531,.001]],14,'#49362d');
-    lathe(x,z,[[.477,.289*k],[.498,.291*k]],14,'#b79767');
-    lathe(x,z,[[.1,.24*k],[.118,.244*k]],14,'#846040');
-    lathe(x,z,[[.538,.051*k],[1.179,.033*k],[small?1.97:2.241,.009]],6,'#64492f');
-    const stems=small?29:49;
+    // A shallow saucer and a rolled, glazed lip above recessed soil.
+    lathe(x,z,[[.006,.268*k],[.037,.296*k],[.062,.302*k],[.063,.239*k],[.103,.232*k],
+      [.494,.282*k],[.531,.305*k],[.577,.305*k],[.598,.288*k],[.592,.253*k],[.527,.24*k]],
+      18,'#764b34',13);
+    lathe(x,z,[[.529,.242*k],[.538,.036*k]],14,'#493320',14);
+    lathe(x,z,[[.545,.306*k],[.557,.306*k]],18,'#b4905a',metal);
+    lathe(x,z,[[.11,.235*k],[.123,.237*k]],18,'#9f7648',metal);
+    lathe(x,z,[[.528,.051*k],[1.179,.033*k],[small?1.97:2.241,.009]],7,'#65462f');
+    // A shoot next to a wall bends into the light. Leave clearance
+    // to the side of the newel and the return wall behind the stairs.
+    const gap=small?.361:.553;
+    const curl=t=>t<=gap?0:(t-gap)**2/(t-gap+(small?.037:.081));
+    const stems=small?28:45;
     for(let i=0;i<stems;i++){
       const a=i*2.399,level=i/(stems-1),h=(small?.829:1.287)+level*(small?1.166:1.014);
       const reach=small?.354*(1-.836*level):.431*sqrt(1-(level-.5)**2*3.7);
       const cx=x+reach*cos(a),cz=z+reach*sin(a);
-      // Forks join the crown to the tapered trunk. Each four-sided
-      // twig shares its last vertex with the origin of a leaf cluster.
+      // Keep the twig thick enough to meet the last leaf even side-on.
+      // Both ends have a triangular section, with a narrow outer lip.
       const start=vertices.length/3;
-      for(let j=0;j<4;j++){
-        const t=j*PI/2;
-        point(x+.023*cos(t)*sin(a),h-.17+.029*sin(t),z-.023*cos(t)*cos(a),'#674d35',plain);
-        indices.push(start+j,start+(j+1)%4,start+4);
+      for(let j=0;j<3;j++){
+        const t=j*TAU/3,dx=cos(t)*sin(a),dz=-cos(t)*cos(a);
+        point(x+.018*dx,h-.17+.022*sin(t),z+.018*dz,'#674d35',plain);
+        point(cx+.005*dx,h+.006*sin(t),cz+.005*dz,'#705231',plain);
+        const v=start+j*2,w=start+(j+1)%3*2;
+        indices.push(v,w,w+1,v,w+1,v+1);
       }
-      point(cx,h,cz,'#62472f',plain);
-      for(let j=0;j<12;j++){
-        const t=a+j*2.399,len=(.143+r()*.164)*k,w=len*(.137+.113*r()),y=h+.19*(r()-.49);
-        const u=sin(t),v=cos(t),color=pick(['#244735','#385933','#54713d','#466536','#617f53'],r);
-        const idx=vertices.length/3;
-        point(cx+u*len*.48+v*w,y+.033,cz+v*len*.48-u*w,color,plain);
-        point(cx+u*len,y-.031,cz+v*len,color,plain);
-        point(cx+u*len*.48-v*w,y+.066,cz+v*len*.48+u*w,color,plain);
-        indices.push(start+4,idx,idx+1,start+4,idx+1,idx+2);
+      // Three alternating pairs along the shoot and one terminal leaf.
+      // The five palette codes double as the blade's local coordinates.
+      for(let j=0;j<7;j++){
+        const hand=j%2?1:-1,u=j===6?1:.357+.221*floor(j/2)+.066*(j%2);
+        const t=a+(j===6?0:hand*(.847+.632*r()))+.594*(r()-.5);
+        const len=(.143+.159*r())*k,w=len*(.284+.172*r());
+        const lift=len*(.592*r()-.176),drop=len*(.121+.287*r()),roll=len*(r()-.5)*.398;
+        const barkX=mix(x,cx,u),barkZ=mix(z,cz,u),barkY=h-.17*(1-u);
+        const c=cos(t),s=sin(t),id=vertices.length/3;
+        const tone=pick(['#285643','#456031','#55763c','#407047','#67864a'],r);
+        function blade(t,q,y,mark){
+          const px=barkX+c*len*t-s*w*q,pz=barkZ+s*len*t+c*w*q;
+          const side=curl(abs(px-x)),back=curl(z-pz);
+          point(px-Math.sign(px-x)*side,barkY+lift*t+y+q*roll+.773*(side+back),pz+back,tone,mark);
+        }
+        blade(0,0,0,8);blade(.422,-1,-.017,9);blade(.481,0,.023*k,10);
+        blade(.539,1,-.013,11);blade(1,0,-drop,12);
+        indices.push(id,id+1,id+2,id+1,id+4,id+2,id+2,id+4,id+3,id,id+2,id+3)
       }
     }
   }
@@ -1015,14 +1033,22 @@ function hallMaterial(){
     attribute vec4 finish;
     varying vec4 tint;
     varying vec3 p,ray;
+    varying vec2 blade;
     void main(){
       p=position;tint=finish;
+      float code=floor(255.*finish.a+.5);
+      blade=vec2(.0);
+      if(code>=8.&&code<=12.){
+        blade=vec2(code==9.?-1.826:code==11.?1.826:0.,code==8.?0.:code==12.?1.:.5);
+        tint.a=8./255.;
+      }
       vec4 world=modelMatrix*vec4(position,1.);
       ray=(world.xyz-cameraPosition)*mat3(modelMatrix);
       gl_Position=projectionMatrix*viewMatrix*world;
     }`,`
     varying vec4 tint;
     varying vec3 p,ray;
+    varying vec2 blade;
     uniform sampler2D uGrain,avenue;
     uniform float uNight,uEvening;
     uniform vec3 uHorizon,uZenith;
@@ -1159,6 +1185,35 @@ function hallMaterial(){
         float grainY=mix(.37,.037,step(.614,p.y)*step(p.y,2.79));
         float streak=texture2D(uGrain,uv*vec2(.39,grainY)+.003*grain.rb).r-.5;
         color*=1.033+.167*streak+.103*grain.g+.058*grit;
+      }
+      if(m==8.){
+        float span=abs(blade.x),along=blade.y;
+        float margin=4.*along*(1.-along)-span*(1.+.152*(along-.5));
+        float vein=(along-.204*span-.069*span*span)*6.;
+        float aa=clamp(fwidth(vein),.02,1.);
+        float rib=line(abs(fract(vein+.5)-.5),.052,aa*.6);
+        float mid=line(span,.039,max(.014,fwidth(span)));
+        if(margin+.021*rib<-.027)discard;
+        float side=.763+.287*sqrt(max(0.,margin))+.138*blade.x+.237*mid+.063*rib;
+        color*=side*(.712+.318*along+.165*grain.y);
+        color+=vec3(.077,.086,.022)*smoothstep(.332,.992,along);
+        ambient=.744+.177*abs(n.y)+.061*n.z+.069*lamps;
+      }else if(m==13.||m==14.||(m==2.&&p.y<.036)){
+        // Use the planter axis for the soft highlight and contact ring.
+        vec2 offset=vec2(west,depth)-(depth>7.?vec2(2.845,9.79):vec2(5.41,5.083));
+        float radius=length(offset)/(depth>7.?.793:1.);
+        if(m==2.){
+          color*=.544+.456*smoothstep(.211,.517,radius);
+        }else if(m==14.){
+          color*=1.+.68*grit+.317*grain.r-.4*smoothstep(.153,.249,radius);
+        }else{
+          vec3 tangent=normalize(vec3(sign(p.x)*offset.x,n.y*.147,-offset.y));
+          float glow=max(0.,dot(reflect(rd,tangent),normalize(vec3(-.693,.156,.772))));
+          glow*=glow;glow*=glow;
+          color*=.837+.138*tangent.z+.248*glow+.149*grain.g+.071*grit;
+          color+=vec3(.249,.226,.187)*glow*glow*glow;
+          color*=.713+.287*smoothstep(.029,.134,p.y);
+        }
       }
       float glassLight=.102*foyer*exp(-.088*west*west)*(1.-uNight);
       vec3 sky=mix(vec3(.84,.932,1.18),vec3(1.3,.854,.49),uEvening);
@@ -2886,10 +2941,40 @@ function* assembleMainCourt(B){
     rect(b,x,-4.937,8.432,22.16,'paving');
     staffEntrance(secondary);
     for(const t of sides) {
-      b.tree(x+t*11.583,-7.421,t===s?8.527:7.336,'decid');
+      const stem=x+t*11.583,z=-7.421;
+      b.tree(stem,z,t===s?8.527:7.336,'decid');
+      courtWell(b.frame(stem,z));
       courtHedge(b,x+t*9.95,-3.23,9.155,.95,1.268);
     }
     b.lamp(x-s*3.12,-7,3.873);
+  }
+
+  // Stone collars sit flush with the paving on both sides of the hall.
+  // Two removable halves of a grate leave the trunk and root flare clear.
+  function courtWell(a){
+    const saved=forcedLOD;
+    try{
+      a.ground(rectAt(0,0,1.35,1.35),'treewell');
+      const seat=(x,z,h)=>[x,a.g(x,z)+h,z];
+      forcedLOD=1;
+      for(const side of sides){
+        const z=side*.695;
+        a.beam(seat(-.747,z,.004),seat(.747,z,.004),.106,.079,'#a79f92','stone');
+        a.beam(seat(z,-.641,.004),seat(z,.641,.004),.106,.079,'#b9b0a2','stone');
+      }
+      forcedLOD=2;
+      for(const side of sides){
+        for(let j=0;j<10;j++){
+          const v=(j+.5)*.064;
+          if(j>=5)a.beam(seat(-.64,side*v,.012),seat(.64,side*v,.012),.041,.037,'#474d4c','metal');
+          else for(const d of sides)
+            a.beam(seat(d*.327,side*v,.012),seat(d*.64,side*v,.012),.041,.037,'#474d4c','metal');
+        }
+        for(const [v,w] of [[.315,.326],[.61,.641]]){
+          a.beam(seat(v*side,-w,.014),seat(v*side,w,.014),.031,.039,'#3c4040','metal');
+        }
+      }
+    }finally{forcedLOD=saved}
   }
 
   // Court and gardens are keyed to the historic survey point. The road
