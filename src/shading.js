@@ -1174,11 +1174,15 @@ void main(){
   }
  #endif
  #ifndef USE_INSTANCING
- // Lower the snow lip into the water, leaving the railings, rocks and
- // dry reeds in the same batch at their surveyed heights.
+ // Winter caps retreat towards the stone, handrail or stem carrying
+ // them. The last step across 04:00 must not shed a whole white layer.
  if(abs(vC.a*255.-58.)<.5){
-  p.y-=.369*uSeasonTurn;
-  vC.a=10./255.;
+  float dry=step(32768.,uv.y);
+  vec2 travel=vec2(floor(uv.x/256.),mod(uv.x,256.))-128.;
+  p.xz+=travel*(uSeasonTurn/128.);
+  p.y-=(uv.y-32768.*dry)*(uSeasonTurn/8192.);
+  vC.a=(10.-3.*dry)/255.;
+  vUV=vec2(0.);
  }
  #endif
  vN=normalize(mat3(modelMatrix)*norm);

@@ -15,16 +15,37 @@ const {B,scene,ticks,ponds,passable,benchSpots,inPoly,triBatches,MM}=Function(..
 const tiles=scene.children.filter(m=>m.name==='凌水湖 · 冬岸积雪');
 assert(tiles.length>0);
 const marks=tiles.map(m=>m.geometry);
+let stalks=0,powder=0;
+const moved=new THREE.Vector3();
 for(const m of tiles){
   assert.equal(m.material,env.solidMat);
   assert(!m.visible);
-  const {index,attributes:{position:p,normal:n,finish:c},boundingSphere}=m.geometry;
+  const {index,attributes:{position:p,normal:n,finish:c,uv},boundingSphere}=m.geometry;
   assert(Number.isFinite(boundingSphere.radius)&&boundingSphere.radius>0);
   assert.equal(p.count,n.count);assert.equal(p.count,c.count);
   assert(p.array.every(Number.isFinite)&&n.array.every(Number.isFinite));
   assert(index.array.every(i=>i<p.count));
   assert.equal(index.count%3,0);
+  assert(n.normalized&&n.array instanceof Int16Array);
+  assert(!uv.normalized&&uv.array instanceof Uint16Array&&uv.count===p.count);
+  // Decode the resting end independently of the shader. A thaw moves a
+  // vertex along a straight segment, so the two endpoints bound its path.
+  for(let i=0;i<p.count;i++){
+    const h=uv.getX(i),v=uv.getY(i);
+    const dx=(h>>8)-128,dz=(h&255)-128,drop=(v&32767)/8192;
+    assert.equal(c.array[i*4+3],MM.snowBank);
+    assert(Math.abs(dx)<127&&Math.abs(dz)<127&&drop>0&&drop<2);
+    moved.fromBufferAttribute(p,i);
+    assert(boundingSphere.containsPoint(moved));
+    moved.x+=dx/128;moved.z+=dz/128;moved.y-=drop;
+    assert(boundingSphere.containsPoint(moved),'thaw escaped the tile bounds');
+    if(v>=32768){
+      assert(Math.abs(moved.y-ponds[0].y+.107)<.0001,'unseated winter plume');
+      stalks++;
+    }else powder++;
+  }
 }
+assert(stalks>10000&&powder>30000);
 assert.equal(ponds.length,4);
 assert(ponds.every(p=>!p.circulating),'自然水域应当保留冬季薄冰');
 assert.equal(B.winterShore.paths.length,2);
@@ -124,8 +145,8 @@ for(const section of ribs.values()){
 }
 const seats=benchSpots.filter(b=>Math.hypot(b.x+379.75,b.z+339.50)<4);
 assert.equal(seats.length,5);
-function frame(x,z,season,indoor=''){
-  const ctx={x,z,night:.72,season,indoor};
+function frame(x,z,season,indoor='',seasonTurn=0){
+  const ctx={x,z,night:.72,season,indoor,seasonTurn};
   for(const tick of ticks)tick(1.87,.016,ctx);
   let count=0;
   for(const [i,m] of tiles.entries()){
@@ -141,6 +162,8 @@ for(const [x,z] of points){
   controls.conserve=false;
   const full=frame(x,z,3);
   assert(full>0);
+  assert.equal(frame(x,z,3,'',.5),full);
+  assert.equal(frame(x,z,3,'',1),0);
   for(const season of [0,1,2])assert.equal(frame(x,z,season),0);
   assert.equal(frame(x,z,3,'room'),0);
   controls.conserve=true;

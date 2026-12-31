@@ -69,12 +69,19 @@ function lakeSnow(B){
   function tile(f,x,z){
     const [u,v]=f.pt(x,z),key=floor((u+439)/40)+32*floor((v+421)/40);
     let g=tiles.get(key);
-    if(!g){g={pos:[],tint:[],idx:[]};tiles.set(key,g)}
+    if(!g){g={pos:[],tint:[],thaw:[],idx:[]};tiles.set(key,g)}
     return g;
   }
-  function put(g,f,x,y,z,c,m=MM.lawn){
+  // All four kinds of winter trim retire into their own support, even
+  // when joining the shared clock in the last seconds of the thaw.
+  // UV.x carries signed X/Z in 1/128 m units, UV.y the drop in 1/8192 m
+  // units and a high bit for the dry stems. No per-frame buffer writes.
+  function put(g,f,x,y,z,c,drop,dx=0,dz=0,dry=false){
     g.pos.push(f.x+f.c*x+f.s*z,f.y+y,f.z-f.s*x+f.c*z);
-    g.tint.push(c>>16,c>>8&255,c&255,m);
+    g.tint.push(c>>16,c>>8&255,c&255,MM.snowBank);
+    const u=clamp(128+round(128*(dx*f.c+dz*f.s)),0,255);
+    const v=clamp(128+round(128*(dz*f.c-dx*f.s)),0,255);
+    g.thaw.push(u*256+v,clamp(round(8192*drop),0,32767)+(dry?32768:0));
     return g.pos.length/3-1;
   }
   // Each profile runs from dry ground towards the water. Make both the
@@ -87,16 +94,18 @@ function lakeSnow(B){
   // return tucks back inside the stone so there is no hovering white disc.
   function stone(f,x,z,ridge,p,lower,upper,depth){
     if(depth<.032)return;
-    const g=tile(f,x,z),centre=put(g,f,ridge[0],ridge[1]+depth,ridge[2],high);
+    const g=tile(f,x,z),low=min(...p.map(section=>section[lower][1]))-.023;
+    const cap=(u,y,v,c)=>put(g,f,u,y,v,c,y-low,.399*(x-u),.399*(z-v));
+    const centre=cap(ridge[0],ridge[1]+depth,ridge[2],high);
     const N=p.length,phase=sample()*6.28;
     for(let i=0;i<N;i++){
       const foot=p[i][lower],rim=p[i][upper],s=.48+.17*sin(i*1.73+phase);
       const h=depth*(.86+.13*sin(i*2.25+phase)),y=rim[1];
       const a=mix(foot[0],rim[0],s),b=mix(foot[2],rim[2],s),low=mix(foot[1],y,s);
-      put(g,f,mix(ridge[0],rim[0],.73),mix(ridge[1],y,.61)+h,ridge[2]*.27+rim[2]*.73,high);
-      put(g,f,mix(rim[0],a,.43),y+.58*h,mix(rim[2],b,.43),crust);
-      put(g,f,x+1.03*(a-x),low+.42*h,z+1.03*(b-z),crust);
-      put(g,f,x+.89*(a-x),low-.014,z+.89*(b-z),shadow);
+      cap(mix(ridge[0],rim[0],.73),mix(ridge[1],y,.61)+h,ridge[2]*.27+rim[2]*.73,high);
+      cap(mix(rim[0],a,.43),y+.58*h,mix(rim[2],b,.43),crust);
+      cap(x+1.03*(a-x),low+.42*h,z+1.03*(b-z),crust);
+      cap(x+.89*(a-x),low-.014,z+.89*(b-z),shadow);
       const u=centre+1+i*4,v=centre+1+((i+1)%N)*4;
       g.idx.push(centre,v,u);
       connect(g,u,v,4,-1);
@@ -123,7 +132,7 @@ function lakeSnow(B){
       const width=(pond?1.06:.68)+.36*crest,back=(pond?1.72:1.29)+.36*crest;
       const toe=(pond?.13:.386)+.31*crest+.12*sin(3.1*X-2.31*Z);
       const h=(pond?.301:.174)+.137*crest;
-      const at=(u,y,c)=>put(g,f,x+s*u*side,y,z+side*u,c,MM.snowBank);
+      const at=(u,y,c)=>put(g,f,x+s*u*side,y,z+side*u,c,max(.369,y+.023));
       const ground=u=>f.g(x+s*u*side,z+side*u);
       const first=at(-back,ground(-back)-.028,crust);
       at(-width,ground(-width)+(pond?.128:.024)+.087*crest,high);
@@ -139,10 +148,10 @@ function lakeSnow(B){
   // are deliberately local to the coves, leaving wide gaps for reflections.
   function plumes(f,x,z,height,width,seed,seat=null){
     const g=tile(f,x,z),r=randomSeed(seed),n=Math.ceil(width*2.26);
-    const dot=(p,c)=>put(g,f,p[0],p[1],p[2],c,MM.flat);
     for(let k=0;k<n;k++){
       const v=(floor(k/3)+.25+.45*r())/Math.ceil(n/3),u=x+width*(v-.5),offset=z+.42*(r()-.5);
       const q=seat?seat(u,offset,-.119):offset;
+      const dot=([x,y,z],c)=>put(g,f,x,y,z,c,y+.027,.486*(u-x),.486*(q-z),true);
       const h=height*(.409+.448*r()+.271*sin(PI*v)),bend=-.138+.496*r(),s=.39*(r()-.5);
       const dx=sin(2.4*k+.53),dz=cos(2.4*k+.53);
       const stem=(t,w)=>[u+bend*t*t+w*dx,.044+h*t,q+s*t*t+w*dz];
@@ -166,8 +175,8 @@ function lakeSnow(B){
         if((k+2*j)%4===0){
           const frost=(t,w,lift)=>{
             const p=leaf(.53,w),edge=leaf(t<0?0:1,0),r=Math.abs(t);
-            return put(g,f,mix(p[0],edge[0],r),mix(p[1],edge[1],r)+lift,
-              mix(p[2],edge[2],r),w?crust:high,MM.flat);
+            return dot([mix(p[0],edge[0],r),mix(p[1],edge[1],r)+lift,
+              mix(p[2],edge[2],r)],w?crust:high);
           };
           const e=frost(-.36,0,.002);
           frost(0,-.011,.002);frost(0,0,.014);frost(0,.011,.002);
@@ -210,7 +219,7 @@ function lakeSnow(B){
         const p=mix(ends[0][0],ends[1][0],t)*side,q=mix(ends[0][1],ends[1][1],t)*side;
         dx=p*f.c-q*f.s;dz=p*f.s+q*f.c;
       }
-      const at=(v,z,c)=>put(g,f,x+dx*z,v,dz*z,c);
+      const at=(v,z,c,base=crest-.019)=>put(g,f,x+dx*z,v,dz*z,c,v-base,-dx*z,-dz*z);
       const first=at(crest-.011,-half,shadow);
       at(crest+.74*depth,-half*.76,crust);
       at(crest+depth,.006,high);
@@ -220,7 +229,7 @@ function lakeSnow(B){
       if(i)connect(g,first-count,first,5,1);
       if(!verge)continue;
       const h=.041+.087*bank,w=.136+.296*bank;
-      const skirt=(z,v,c)=>at(y+v,side*z,c);
+      const skirt=(z,v,c)=>at(y+v,side*z,c,y-.029);
       skirt(-w,-.006,crust);
       skirt(-w*.52,h*.58,high);
       skirt(-.083,h,high);
@@ -231,18 +240,26 @@ function lakeSnow(B){
   }
   function finish(){
     const snow=[];
-    for(const {pos,tint,idx} of tiles.values()){
+    for(const {pos,tint,idx,thaw} of tiles.values()){
       const geo=new THREE.BufferGeometry();
       geo.setAttribute('position',new THREE.Float32BufferAttribute(pos,3));
       geo.setAttribute('finish',new THREE.Uint8BufferAttribute(tint,4,true));
+      geo.setAttribute('uv',new THREE.Uint16BufferAttribute(thaw,2));
       geo.setIndex(idx);geo.computeVertexNormals();geo.computeBoundingSphere();
+      // A downturned lower lip can extend just outside the snow bound.
+      // Include both ends of the straight travel in the tile's sphere.
+      geo.boundingSphere.radius+=.034;
+      // The same signed normal format as the underlying shoreline pays
+      // for the travel vectors while keeping the complete snow layer smaller.
+      const n=Int16Array.from(geo.attributes.normal.array,v=>round(v*32767));
+      geo.setAttribute('normal',new THREE.BufferAttribute(n,3,true));
       const mesh=new THREE.Mesh(geo,solidMat);
       mesh.name='凌水湖 · 冬岸积雪';mesh.visible=false;
       snow.push(mesh);B.add(mesh);
     }
     tiles.clear();
     B.tick((t,dt,ctx)=>{
-      const active=!ctx.indoor&&ctx.season===3;
+      const active=!ctx.indoor&&ctx.season===3&&(ctx.seasonTurn||0)<.99999;
       const reach=visualOptions.conserve?15:quality===0?21:quality===1?27:34;
       for(const m of snow){
         const {center,radius}=m.geometry.boundingSphere;
