@@ -1296,14 +1296,25 @@ function buildXishan(B) {
     }
   }
 
+  // The cafe and the two upper floors are visible from the opposite bank.
+  // A full metal backplate 4–8 mm behind the glass can quantize to the
+  // same depth as a lit pane. Share the opening edges, leaving its centre
+  // completely clear in both the main view and the lake reflection.
+  function fiveWindowRim(f,x,y,z,w,h,jamb,rail,colour){
+    for(const s of [-1,1]){
+      fivePanel(f,x+s*(w+jamb)/2,y,z,jamb,h,colour,'metal');
+      fivePanel(f,x,y+s*(h+rail)/2,z,w+2*jamb,rail,colour,'metal');
+    }
+  }
   function fiveCafePane(f,x,y,z,width,h,bar=2.252){
     const c='#252b30',u=width/2,b=y-h/2;
-    f.box(x,y,z-.06,width+.111,h+.095,.112,c,0,'metal');
+    fiveWindowRim(f,x,y,z,width,h,.0555,.0475,c);
     // A single sheet so the lit lobby is continuous above the transom.
     const pane=[[x-u,b],[x+u,b],[x+u,b+h],[x-u,b+h]];
     polygonFace(pane.map(([a,t])=>f.wp([a,t,z])),'#344953','glass',
       pane.map(([a,t])=>[Math.round(128+(a-x)*64),Math.round(t*64)]));
-    diningLights.wash(f,[x-u,b+h,z+.01],[x+u,b+h,z+.01],[0,-h,0],'#d89d48',.472);
+    // Keep the wash clear of the glass, still behind the crossbars.
+    diningLights.wash(f,[x-u,b+h,z+.028],[x+u,b+h,z+.028],[0,-h,0],'#d89d48',.472);
     f.box(x,bar,z+.032,width,.078,.069,c,0,'metal');
     if(width>1.42)f.box(x,y,z+.028,.061,h,.068,c,0,'metal');
     for(const s of [-1,1])f.box(x+s*(u+.048),y,z-.029,.069,h+.11,.143,'#d9d9d6',0,'flat');
@@ -1342,8 +1353,8 @@ function buildXishan(B) {
     for(const [x,w,n,tint] of bays){
       const l=x-w/2,r=x+w/2;
       fill(start,l,sill,head);
-      fivePanel(f,x,y,d,w,h,frame,'metal');
-      fivePanel(f,x,y,d+.008,w-.105,h-.108,tint,'glass');
+      fiveWindowRim(f,x,y,d,w-.105,h-.108,.0525,.054,frame);
+      fivePanel(f,x,y,d,w-.105,h-.108,tint,'glass');
       for(const u of [l,r])
         f.face([[u,sill,z],[u,sill,d],[u,head,d],[u,head,z]],wall,finish);
       f.face([[l,head,d],[r,head,d],[r,head,z],[l,head,z]],'#625e58','metal');

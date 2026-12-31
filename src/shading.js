@@ -56,6 +56,7 @@ reg('uShadowPitch',new T.Vector2(.1,.0017));reg('uSunMap',null);reg('uSunMatrix'
 reg('uShadowBasis',new T.Matrix3());
 reg('uSkyFill',new T.Matrix3());reg('uSunFill',new T.Matrix3());
 reg('uMirrorMap',null);reg('uMirrorMatrix',mat4());reg('uMirrorOn',0);
+reg('uMirrorCapture',new T.Vector4());
 reg('uFineLight',0);reg('uBlueHour',0);
 reg('uDormSun',new T.Vector2(-.21,.84));
 reg('uPavilionRoof',new T.Vector4(0,0,0,0));reg('uPavilionAxis',new T.Vector2(1,0));

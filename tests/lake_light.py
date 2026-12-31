@@ -35,7 +35,7 @@ window.sampleLighting=()=>{
   cam.lookAt(-330+20*sun.x,-1.6,-360+20*sun.z+offset);
   cam.updateMatrixWorld()
  }
- look(0);aimMirror(cam,0);
+ look(0);aimMirror(cam,0,false,110);
  uniforms.uMirrorMatrix.value.multiplyMatrices(mirrorCam.projectionMatrix,mirrorCam.matrixWorldInverse);
  renderer.setRenderTarget(target);
  function render(map,ice=black,time=3,fine=1){
@@ -90,6 +90,32 @@ window.sampleLighting=()=>{
  look(0);
  if(change(lit,render(lamp)).peak>1)throw Error('Lamp moved after a turn');
  season=3;setLighting(2);
+ // Move sideways between two captures. The old texture shows a distant
+ // row of lamps. Its apparent motion should be substantially smaller than
+ // if the same lamps were painted on the surface of a nearby pool.
+ function slide(range){
+  look(0);aimMirror(cam,0,false,range);
+  const original=render(lamp);
+  cam.translateX(.12);cam.updateMatrixWorld();
+  const diff=change(original,render(lamp));
+  look(0);
+  return diff
+ }
+ const poolSlide=slide(0),held=slide(110);
+ if(poolSlide.sum<1200||held.sum>poolSlide.sum*.4)
+  throw Error('Reflection slid with the water '+JSON.stringify({held,poolSlide}));
+ // Exchange the phase of a row of one-texel lights, keeping the camera,
+ // exposure and waves identical. Compare against an unfiltered small pool.
+ const rows=[0,1].map(k=>patch(256,160,(x,y)=>
+  y>=56&&y<72&&(x+k)%2===0?[245,212,174,255]:nightSky));
+ function shimmer(range){
+  aimMirror(cam,0,false,range);
+  return change(render(rows[0]),render(rows[1])).sum
+ }
+ const raw=shimmer(0),filtered=shimmer(110);
+ if(raw<10000||filtered>raw*.6)
+  throw Error('Unstable one-texel lights '+JSON.stringify({raw,filtered}));
+ rows.forEach(t=>t.dispose());
  const sheet=render(sky,white),channel=render(sky);
  const freeze=change(sheet,channel),motion=change(channel,render(sky,black,6));
  const drift=change(sheet,render(sky,white,6));
@@ -181,7 +207,7 @@ window.sampleLighting=()=>{
  if(strength(155)!==1)throw Error('Distant branch dimmed the near water');
  ponds.reverse();
  if(strength(155)!==1)throw Error('Reflection depends on shoreline order');
- return {glints,path,covered,basicCovered,streak,direct,sunset,nudge,pan,freeze,motion,drift,span,
+ return {glints,path,covered,basicCovered,streak,direct,sunset,nudge,pan,held,poolSlide,raw,filtered,freeze,motion,drift,span,
   spring,summer,autumn,warm,grey,arch,eaves}
 };
 """

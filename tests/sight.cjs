@@ -1136,10 +1136,11 @@ function mirrorGrid(){
  const source=file.slice(file.indexOf('const mirrorDirection='),file.indexOf('function resize('));
  const eye=new T.PerspectiveCamera(62,16/9,.18,5200),mirror=new T.PerspectiveCamera();
  eye.position.set(-322,6.4,-360);
- const level=4.73,previous=new T.Matrix4(),vp=new T.Matrix4();
+ const level=4.73,previous=new T.Matrix4(),vp=new T.Matrix4(),capture=new T.Vector4();
+ const water={y:level,strength:1,area:8000,w:90,d:170};
  const sim={...context,camera:eye,mirrorCam:mirror,mirrorBuffer:null,mirrorTime:-100,reflectionLevel:-999,
-  uniforms:{uMirrorMatrix:{value:vp}},V3:()=>new T.Vector3(),hypot:Math.hypot,round:Math.round,
-  visualOptions:{},thinDevice:true,quality:1,elapsed:3,season:1,night:0,mirrorTarget:()=>({y:level,strength:1}),
+  uniforms:{uMirrorMatrix:{value:vp},uMirrorCapture:{value:capture}},V3:()=>new T.Vector3(),hypot:Math.hypot,round:Math.round,
+  visualOptions:{},thinDevice:true,quality:1,elapsed:3,season:1,night:0,mirrorTarget:()=>water,
   lowWaterline:{update(){}},setU(){},mirrorWindow(){},ponds:[],streams:{},floating:{},sky:{position:new T.Vector3()},
   fitVisibleFrame(){},renderer:{setRenderTarget(){}},campusSight:{draw(){}},releaseViewDepth:null};
  const update=vm.runInNewContext(source+'\nupdateReflections',sim);
@@ -1179,6 +1180,18 @@ function mirrorGrid(){
   sim.elapsed-=.5;eye.rotateY(.012);sample(true);
   eye.rotateY(.012);sample(true,true)
  }
+ // The stored eye belongs to the actual mirror capture, not an intervening
+ // frame. When the camera walks the uniform must move with the map.
+ const held=capture.clone();
+ assert.equal(held.w,110);
+ eye.position.x+=.06;sim.elapsed+=.01;
+ assert.ok(!update()&&capture.equals(held));
+ sample(true,true);
+ assert.deepEqual(capture.toArray().slice(0,3),eye.position.toArray());
+ for(const pool of [{...water,area:120},{...water,circulating:true}]){
+  assert.ok(update(true,pool));assert.equal(capture.w,0)
+ }
+ assert.ok(update(true));assert.equal(capture.w,held.w);
  // Switch on a wider footprint before another refresh would normally
  // be due. The map must be repainted once, even at the same timestamp.
  sim.night=.3;assert.ok(update());assert.ok(!update());
