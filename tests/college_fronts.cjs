@@ -15,12 +15,15 @@ const modules=['core','grading','terraces','west','maincourt','arrival','streets
 const {B,walker,passable,floorAt,pressed,travelSteps,signs,interacts,scene,seasonal,canopyMaterial,MM}=
   Function(...Object.keys(env),modules.map(n=>read('src/'+n+'.js')).join('\n')+`
     let quality=1;
+    const uniforms={uGrowth:{value:new T.Vector4()}};
     const solidMat=new T.MeshBasicMaterial(),canopyMaterial=new T.MeshBasicMaterial();
     fitStreetGrades();adjustXishanTerrain();adjustWestTerrain();indexCampusRoads();
     const first=ticks.length;buildExtra(B);const plants=ticks.slice(first);
     buildShilin(B);buildQuadrangle(B);genericCampus(B);buildAcademic(B);
-    function seasonal(x,z,season,tier,indoor=''){
+    function seasonal(x,z,season,tier,indoor='',shares){
       quality=tier;
+      const clock=uniforms.uGrowth.value;
+      if(shares)clock.set(...shares);else clock.set(0,0,0,0).setComponent(season,1);
       for(const tick of plants)tick(2.6,.016,{x,z,season,indoor});
     }
     return {B,walker,passable,floorAt,pressed,travelSteps,signs,interacts,scene,seasonal,canopyMaterial,MM};
@@ -58,6 +61,39 @@ assert.equal(summer,autumn);
 assert.notDeepEqual(ivy.geometry.attributes.finish.array,fall);
 measure(0,2);measure(2,1);
 assert.deepEqual(ivy.geometry.attributes.finish.array,fall,'季节往返应还原同一批秋叶');
+// At the calendar boundary the same clock must produce the same inks,
+// even if the player enters from the other season or revisits after a pause.
+const dyes=[ivy.geometry.attributes.finish,tips.geometry.attributes.shade];
+const snapshot=()=>dyes.map(a=>a.array.slice());
+for(const from of [0,1]){
+  measure(from,1);const first=snapshot();
+  measure(from+1,1);const last=snapshot();
+  const shares=[0,0,0,0];shares[from]=shares[from+1]=.5;
+  seasonal(...near,from,1,'',shares);
+  const versions=dyes.map(a=>a.version);
+  for(const [i,a] of dyes.entries())assert(a.array.every((v,j)=>v===Math.round((first[i][j]+last[i][j])/2)));
+  seasonal(...near,from+1,1,'',shares);
+  assert.deepEqual(dyes.map(a=>a.version),versions);
+}
+// Both detail levels retain the same complete shoots through leaf fall
+// and bud break. The branch prefix must not depend on the season.
+const sprays=tips.geometry.attributes.position.count/8;
+const wood=ivy.geometry.index.array.slice(0,3*bare);
+for(const tier of [0,1])for(const live of [0,.19,.5,.76,1]){
+  let cut;
+  for(const s of [0,2]){
+    const shares=[0,0,0,1-live];shares[s]=live;
+    seasonal(...near,s,tier,'',shares);
+    const n=Math.round(live*sprays),idx=ivy.geometry.index.array;
+    assert.equal(ivy.geometry.drawRange.count/3,bare+n*(tier?23:7));
+    assert.equal(tips.visible,n!==0);
+    if(n)assert.equal(tips.geometry.drawRange.count/3,n*(tier?4:2));
+    assert.deepEqual(idx.subarray(0,3*bare),wood);
+    const prefix=idx.slice(0,ivy.geometry.drawRange.count);
+    if(cut)assert.deepEqual(prefix,cut);
+    cut=prefix;
+  }
+}
 for(const [x,z,room] of [[0,-5,''],[0,208,''],[4,7,'class']]){
   seasonal(...east.pt(x,z),1,1,room);
   assert(meshes.every((m,i)=>m.geometry===models[i]&&!m.visible));

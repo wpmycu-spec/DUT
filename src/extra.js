@@ -2414,34 +2414,74 @@ function* assembleExtra(B){
         const j=i*4;
         index[i-start]=ids.get(colors[j]*65536+colors[j+1]*256+colors[j+2]);
       }
+      // Scatter whole shoots, never individual triangles. Use the same
+      // orientation and first card phase as the canopy shader. Both detail
+      // levels keep their own short prefix, the woody runners never move.
+      const count=colorsBySpray.length;
+      const rank=i=>(code*.618034+.183+i*.21461)%1;
+      const order=Array.from({length:count},(_,i)=>i).sort((a,b)=>rank(a)-rank(b));
+      function seasons(full,base,width,extra){
+        const dst=full.array,src=dst.slice(base),low=dst.slice(0,base+count*width);
+        for(let i=0;i<count;i++){
+          const j=order[i],p=j*width,q=count*width+j*extra;
+          const first=src.subarray(p,p+width),at=base+i*(width+extra);
+          low.set(first,base+i*width);
+          dst.set(first,at);
+          dst.set(src.subarray(q,q+extra),at+width);
+        }
+        return new THREE.BufferAttribute(low,1);
+      }
+      const panels=g.index,crown=leaf.index,bed=(middle-bare)/count,fold=(panels.count-middle)/count;
+      const simple=seasons(panels,bare,bed,fold),single=seasons(crown,0,6,6);
+      // Blend the seven inks on a byte-scale clock. A palette step changes
+      // each channel by at most one. Upload only when this wall is visible.
       const palettes=[spring,green,autumn].map(p=>p.map(rgb));
+      const ink=new Uint8Array(4*green.length),words=new Uint32Array(ink.buffer);
+      const skin=new Uint32Array(colors.buffer,colors.byteOffset+4*start,index.length);
+      const fringe=new Uint32Array(tint.buffer);
+      let coat=128;
+      function paint(key){
+        const a=key<128?0:1,t=key/128-a;
+        for(let j=0;j<green.length;j++){
+          const lo=palettes[a][j],hi=palettes[a+1][j];
+          for(let k=0;k<3;k++)ink[j*4+k]=Math.round(lo[k]+(hi[k]-lo[k])*t);
+          ink[j*4+3]=MM.evergreen;
+        }
+        for(let i=0;i<index.length;i++)skin[i]=words[index[i]];
+        for(let j=3;j<ink.length;j+=4)ink[j]=code;
+        for(let i=0;i<cards;i++){
+          const word=words[colorsBySpray[i%count]],j=i*4;
+          fringe[j]=fringe[j+1]=fringe[j+2]=fringe[j+3]=word;
+        }
+        finish.clearUpdateRanges();finish.addUpdateRange(4*start,index.length*4);
+        leaf.attributes.shade.needsUpdate=finish.needsUpdate=true;
+        coat=key;
+      }
       g.computeBoundingSphere();
       mesh.name='数学科学学院 · 东墙爬山虎';
       mesh.visible=false;
       B.add(mesh);
-      let coat=1;
       B.tick((time,dt,ctx)=>{
         const x=ctx.x-a.x,z=ctx.z-a.z,along=Math.max(0,Math.abs(x*a.c-z*a.s)-w*.5);
         const away=x*a.s+z*a.c,d2=along*along+away*away;
         mesh.visible=!ctx.indoor&&away>-.32&&d2<150*150;
+        if(!mesh.visible){tips.visible=false;return;}
         const season=ctx.season,detail=typeof quality==='undefined'||quality>0;
-        tips.visible=!!(mesh.visible&&season!==3&&d2<104*104&&typeof canopyMaterial!=='undefined'&&canopyMaterial);
-        if(!mesh.visible)return;
+        const clock=typeof uniforms!=='undefined'&&uniforms.uGrowth?.value;
+        const winter=season===3?1:clock?.w||0,n=Math.round((1-winter)*count);
+        const close=detail&&d2<54*54;
+        g.setIndex(close?panels:simple);
+        g.setDrawRange(0,bare+n*(close?bed+fold:bed));
+        tips.visible=!!(n&&d2<104*104&&typeof canopyMaterial!=='undefined'&&canopyMaterial);
         if(tips.visible){
+          const paired=detail&&d2<59*59;
           tips.material=canopyMaterial;
-          leaf.setDrawRange(0,detail&&d2<59*59?cards*6:cards*3);
+          leaf.setIndex(paired?crown:single);
+          leaf.setDrawRange(0,n*(paired?12:6));
         }
-        if(season!==3&&season!==coat){
-          const palette=palettes[season];
-          for(let j=0;j<index.length;j++)colors.set(palette[index[j]],(j+start)*4);
-          for(let i=0;i<cards;i++){
-            const c=palette[colorsBySpray[i%colorsBySpray.length]];
-            for(let k=0;k<4;k++)tint.set(c,i*16+k*4);
-          }
-          leaf.attributes.shade.needsUpdate=true;
-          finish.needsUpdate=true;coat=season;
-        }
-        g.setDrawRange(0,season===3?bare:detail&&d2<54*54?g.index.count:middle);
+        if(!n)return;
+        const key=clock&&!winter?Math.round(128*(clock.y+2*clock.z)):128*season;
+        if(key!==coat)paint(key);
       });
     }
     const roof=shell(p,base,6,3.65,true,(a,w,i,h,n,pitch)=>{
