@@ -15,7 +15,7 @@ const source=['core','content','arrival','grading','terraces','xishan','west','m
 const api=vm.compileFunction(source+`
   fitStreetGrades();adjustXishanTerrain();adjustWestTerrain();indexCampusRoads();
   return {B,Builder,scene,ticks,buildXishan,buildShuyang,buildShops,buildLingshui,
-    buildSouthThreshold,lingshuiDrive,westGateSnow,triBatches,MM,signs,
+    buildSouthThreshold,lingshuiDrive,westGateSnow,triBatches,MM,signs,groundPaint,inPoly,segD2,
     getLOD:()=>forcedLOD,setQuality:q=>{quality=q}};`,Object.keys(ctx))(...Object.values(ctx));
 const {B,Builder}=api;
 const gate=B.frame(-91.21,159.24,-1.349,B.g(-91.21,159.24));
@@ -135,6 +135,46 @@ try{
 }
 assert.equal(api.getLOD(),0);
 assert.deepEqual(street,{lamp:1,rail:2,post:1,sign:2});
+// Follow the granite return all the way from the north garden to the
+// drop-off. The straight closing chord runs along the gate, not the road.
+const apronPaint=api.groundPaint.find(a=>a.type==='asphalt'&&!a.w&&
+  a.p.every(([x,z])=>x> -109&&x< -91&&z>149&&z<174)&&a.p.length>20);
+assert(apronPaint,'沥青未衔接凌水路步道');
+const rim=apronPaint.p.slice(0,-1);
+let prior=null;
+for(let i=1;i<rim.length;i++){
+  const x=rim[i][0]-rim[i-1][0],z=rim[i][1]-rim[i-1][1],len=Math.hypot(x,z);
+  assert(len>.21&&len<1.12,'路缘石节距 '+len);
+  if(prior)assert((prior[0]*x+prior[1]*z)/len>Math.cos(Math.PI/11),'步道急转');
+  prior=[x/len,z/len];
+}
+// Include both sides of all seven stripes and the continuous strip
+// behind the round cap of the public street at the stone bollards.
+function surface(x,z){
+  return api.groundPaint.findLast(({p,w})=>w?
+    p.slice(1).some((b,i)=>api.segD2(x,z,p[i],b)<(w/2)**2):api.inPoly(x,z,p))?.type;
+}
+for(let i=0;i<7;i++)for(const u of [-8.788,-5.347])for(const d of [3.703,4.115]){
+  const pt=gate.pt(u,d+i*.816);
+  assert.equal(surface(...pt),'asphalt','过街白线未落在沥青上 '+pt);
+}
+for(let i=0;i<=40;i++){
+  const {x,z}=api.lingshuiDrive(.08+i*.104,4.38);
+  assert.equal(surface(x,z),'paving','石墩下的沥青越过人行道 '+[x,z]);
+}
+// Inspect the resulting faces after the DEM cuts. The stripes have
+// a small depth bias at distance, not a tall shadow-casting lip.
+let crossingArea=0;
+for(const b of api.triBatches.values())for(let i=0;i<b.indexCount;i+=3){
+  if(b.c[4*b.idx[i]+3]!==api.MM.overprint)continue;
+  const [a,c,d]=Array.from(b.idx.subarray(i,i+3),j=>b.p.subarray(j*3,j*3+3));
+  const x=(a[0]+c[0]+d[0])/3,z=(a[2]+c[2]+d[2])/3;
+  if(Math.hypot(x-gate.x,z-gate.z)>15)continue;
+  const height=(a[1]+c[1]+d[1])/3-B.g(x,z);
+  assert(Math.abs(height-.003)<.0001,'岗亭过街标线贴地误差 '+height);
+  crossingArea+=((c[2]-a[2])*(d[0]-a[0])-(c[0]-a[0])*(d[2]-a[2]))*.5;
+}
+assert(Math.abs(crossingArea-7*.412*3.441)<.001,'岗亭七排过街白线未铺满');
 // Match each inscription to the outward porcelain face, including the slope between piers.
 const names=api.signs.filter(s=>s.style==='westName');
 assert.equal(names.length,2,'西南门应有两处校名题字');

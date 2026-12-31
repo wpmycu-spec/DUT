@@ -3160,7 +3160,8 @@ function buildXishan(B) {
       }
     }
     // Crossing at the north kiosk, level walk from the bus stop.
-    b.ground([[-13.2,3.371],[11.339,3.371],[11.339,9.45],[-13.2,9.45]],'asphalt');
+    // The final asphalt and its eased returns meet Lingshui Road in westStreetCorner.
+    b.ground([[-13.2,3.371],[12,3.371],[12,10.41],[-13.2,10.41]],'paving');
     // The dressed stone threshold turns with the gate. Continue the
     // same courses to the side steps and seat the grates on the last row.
     closeBy(()=>{
@@ -3193,10 +3194,12 @@ function buildXishan(B) {
       }
       paving(-5.052,5.052,2.904,2.977,0,0,'#847e73');
     });
-    const groundPt=(x,z)=>[x,b.g(x,z)+.033,z];
+    // The stripes cross the survey grid. Drape them on the same
+    // triangles and keep the ink just above the asphalt.
+    const groundPt=(x,z)=>[x,b.g(x,z)+.003,z];
     for(let j=0;j<7;j++){
       const z=3.703+.816*j;
-      b.face([groundPt(-8.788,z),groundPt(-8.788,z+.412),groundPt(-5.347,z+.412),groundPt(-5.347,z)],'#efecdc','flat');
+      b.drape([groundPt(-8.788,z),groundPt(-8.788,z+.412),groundPt(-5.347,z+.412),groundPt(-5.347,z)],'#efecdc','overprint');
     }
     for(const x of [-6.856,6.816]){
       const shoe=b.frame(x,1.994,0,b.g(x,1.994));
