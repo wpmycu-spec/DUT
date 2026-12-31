@@ -503,16 +503,21 @@ def run_browser(page, webgl, out, errors):
       };
       const versions=()=>[...textures].reduce((sum,m)=>sum+m.version,0);
       if(!draw||textures.size<4)return false;
+      // The screen wash can change stops. All painted surfaces stay put.
+      const wash=room.children.find(o=>o.renderOrder===1234).material.map;
+      const painted=()=>versions()-wash.version;
+      let surfaces;
       for(const skyHour of [5.7,18.2]){
        campusWeather.restore({skyTime:'auto',skyHour,weather:'auto'});
        frame();
-       const stamp=versions(),first=night;
+       surfaces??=painted();
+       const stamp=versions(),first=night,sun=uniforms.uDormSun.value.clone();
        for(let i=0;i<20;i++)frame();
-       if(night===first||versions()-stamp>1)return false
+       if(night===first||versions()-stamp>1||sun.equals(uniforms.uDormSun.value))return false
       }
       const stamp=versions();
       campusWeather.restore({skyTime:'auto',skyHour:23});frame();
-      return versions()>stamp
+      return versions()>stamp&&painted()===surfaces
      }finally{exitRoom();campusWeather.restore(saved)}
     })()""")
     check_point('Dawn and sunset keep dormitory textures cached until their lighting changes')
