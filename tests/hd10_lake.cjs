@@ -176,6 +176,27 @@ const adults=flocks.filter(m=>m.name==='凌水湖 · 黑天鹅').map(m=>m.geomet
 assert.equal(adults.length,3);
 assert.equal(new Set(adults.map(g=>g.attributes.position)).size,3);
 assert(adults.every(g=>g.index===adults[0].index&&g.attributes.color===adults[0].attributes.color));
+const ducks=flocks.filter(m=>m.name==='凌水湖 · 鸭群');
+assert.equal(ducks.length,3);
+assert.equal(new Set(flocks.map(m=>m.material)).size,1);
+for(const m of ducks){
+  const {index,attributes:{position:p,normal:n,color:c,tract:r}}=m.geometry;
+  assert(index.array instanceof Uint16Array&&n.normalized&&c.normalized);
+  assert(p.count===n.count&&n.count===r.count&&p.count===c.count);
+  const tri=new THREE.Triangle(),a=new THREE.Vector3(),b=a.clone(),normal=a.clone();
+  for(let i=0;i<p.count;i++){
+    assert(Math.abs(a.fromBufferAttribute(n,i).length()-1)<.001);
+    assert(r.getX(i)>=1&&r.getX(i)<=4);
+  }
+  // Reduced meridians and skipped stations must still wind consistently.
+  for(let i=0;i<index.count;i+=3){
+    const x=index.getX(i),y=index.getX(i+1),z=index.getX(i+2);
+    assert(Math.max(x,y,z)<p.count&&r.getX(x)===r.getX(y)&&r.getX(y)===r.getX(z));
+    tri.setFromAttributeAndIndices(p,x,y,z);
+    normal.fromBufferAttribute(n,x).add(a.fromBufferAttribute(n,y)).add(b.fromBufferAttribute(n,z));
+    assert(tri.getArea()>1e-9&&tri.getNormal(a).dot(normal)>0);
+  }
+}
 const wakes=scene.getObjectByName('凌水湖 · 水鸟尾迹');
 const shade=scene.getObjectByName('湖心亭 · 座椅与柱脚');
 assert(!wakes.visible&&!shade.visible&&flocks.every(m=>!m.visible));
@@ -223,6 +244,47 @@ for(let i=0;i<64;i++){
   least=Math.min(least,active);most=Math.max(most,active);
 }
 assert(most>least,'低头觅食时应有额外水纹');
+
+// A paused photo switches index ranges without uploading new geometry.
+{
+  const photo=new THREE.PerspectiveCamera(62,16/9,.08,700);
+  const ctx={x:-340,z:-315,season:1,night:0,indoor:''};
+  const advance=()=>ticks.forEach(tick=>tick(14,.016,ctx));
+  advance();
+  const stamps=()=>[...ducks.flatMap(m=>[m.instanceMatrix,m.geometry.index,
+    ...Object.values(m.geometry.attributes)]),position].map(a=>a.version);
+  const before=stamps();
+  const total=[0,0,0];
+  for(const m of ducks){
+    const center=m.boundingSphere.center;
+    ctx.x=center.x;ctx.z=center.z;
+    const band=(h,save)=>{
+      controls.conserve=save;ctx.h=surface+h;advance();
+      return {...m.geometry.drawRange};
+    };
+    const high=band(1,false),mid=band(1,true),far=band(100,false);
+    assert(high.count>mid.count&&mid.count>far.count);
+    let first=0;
+    for(const [i,band] of [high,mid,far].entries()){
+      assert.equal(band.start,first);
+      first+=band.count;total[i]+=m.count*band.count/3;
+    }
+    assert.equal(first,m.geometry.index.count);
+  }
+  assert(total[0]<12500&&total[1]<5800&&total[2]<3800);
+  const drake=ducks.find(m=>m.count===1),center=drake.boundingSphere.center;
+  ctx.camera=photo;
+  photo.position.copy(center).add(new THREE.Vector3(18,1,1));
+  photo.lookAt(center);photo.updateMatrixWorld();
+  const zoom=fov=>{
+    photo.fov=fov;photo.updateProjectionMatrix();
+    photo.projectionMatrix.elements[8]=.003;advance();
+    return drake.geometry.drawRange.count;
+  };
+  const far=zoom(93),mid=zoom(57),high=zoom(16);
+  assert(high>mid&&mid>far);
+  assert.deepEqual(stamps(),before);
+}
 
 // Turn in place, even with the clock paused. Any disabled route must be
 // outside both the eye and the reflected view at the very same instant.

@@ -4643,11 +4643,289 @@ function* assembleLake(B) {
   // Their tracks avoid the gazebo, landing, lily beds and dry banks.
   function ducks() {
     const bodyMaterial = new THREE.MeshLambertMaterial({vertexColors:true});
-    const forms = [
-      {down:'#bc6b41', wing:'#a85b31', head:'#f5edd5', tip:'#35363c'},
-      {down:'#98715c', wing:'#827f72', head:'#24584d', tip:'#414e58'},
-      {down:'#f3c867', wing:'#d39e47', head:'#efd184', tip:'#bf8747'}
-    ];
+    // Reuse the campus mip chain for feather barbs. Local coordinates
+    // follow the bird through turns; the eye and the bill stay smooth.
+    // One program serves the existing flocks, including the plain swans.
+    if(typeof uniforms!=='undefined'&&uniforms.uGrain){
+      bodyMaterial.customProgramCacheKey=()=>'dut-waterfowl-1';
+      bodyMaterial.onBeforeCompile=shader=>{
+        for(const k of ['uGrain','uLow','uReflection','uNight'])shader.uniforms[k]=uniforms[k];
+        const vary='varying vec4 feather;\n';
+        shader.vertexShader=vary+'attribute float tract;\n'+shader.vertexShader
+          .replace('#include <begin_vertex>',`
+            #include <begin_vertex>
+            float side=abs(position.z),x=position.x,y=position.y;
+            float head=smoothstep(.221,.343,y)*smoothstep(.017,.16,x);
+            vec2 lane=vec2(x+.31*side,y+.165*x+.36*x*x+.48*side);
+            vec2 comb=vec2(x-.29*y+.35*side,y+.43*x-.3*side);
+            feather=vec4(mix(lane,comb,head),head,tract);
+          `);
+        shader.fragmentShader=vary+'uniform sampler2D uGrain; uniform float uLow,uReflection,uNight;\n'+shader.fragmentShader
+          .replace('#include <opaque_fragment>',`
+            float ds2=dot(vViewPosition,vViewPosition);
+            if(feather.w>.5&&ds2<78.&&uReflection<.5&&uLow<.5){
+              float detail=1.-smoothstep(7.,78.,ds2);
+              vec3 eye=normalize(vViewPosition);
+              float grazing=1.-clamp(dot(normal,eye),0.,1.);
+              if(feather.w<2.5){
+                // The short, fine crown feathers run across the longer
+                // oblique lines of the shoulder. A coarser pass breaks up
+                // the flow along the edges of the folded wing.
+                vec2 lane=feather.xy*mix(vec2(.152,.694),vec2(.413,.867),feather.z);
+                vec2 tuft=texture2D(uGrain,lane*vec2(.291,.211)).rg-.5;
+                vec2 barb=texture2D(uGrain,lane+tuft*.00289).rg-.5;
+                float cover=feather.w>1.5?.374:.227;
+                outgoingLight*=1.+detail*(cover*tuft.x+.509*barb.x+.131*barb.y);
+                outgoingLight+=detail*grazing*grazing*(.012+.017*tuft.y)*vec3(.92,.96,1.)*(1.-.68*uNight);
+              }else{
+                vec3 ray=reflect(-eye,normal);
+                float sky=smoothstep(.02,.68,ray.y+.18*ray.x);
+                float shine=feather.w>3.5?.078:.019;
+                outgoingLight+=vec3(.68,.82,1.)*detail*shine*(sky+.48*grazing*grazing)*(1.-.63*uNight);
+              }
+            }
+            #include <opaque_fragment>
+          `);
+      };
+    }
+    // The hull rises into the neck and head in a continuous loft. X runs
+    // from stern to bill. Upright sections turn towards the crown, so the
+    // front of a neck is the underside of the same section rotated 90°.
+    const tones=new Map();
+    function tone(hex){
+      if(!tones.has(hex))tones.set(hex,new THREE.Color(hex));
+      return tones.get(hex)
+    }
+    function duckShape(variant,positions,normals,colors,indices,regions){
+      let tract=1;
+      const chick=variant===2,drake=variant===1,scale=chick?.817:1;
+      const light=[],distant=[];
+      const shoulder=(x,c)=>max(smooth((x/scale+.016)*9),smooth((-.104-c)*2.85));
+      // One ring of shared vertices per station, including the seam. The
+      // reduced meshes skip meridians, then intermediate profile stations.
+      function loft(rows,n,upright=false,detail=2){
+        const start=[],last=[-1,-1,-1],steps=[1,2,2],lists=[indices,light,distant];
+        for(let j=0;j<rows.length;j++){
+          const [x,y,z,h,w,paint,omit]=rows[j],base=positions.length/3;
+          start.push(base);
+          const a=rows[max(0,j-1)],b=rows[min(j+1,rows.length-1)];
+          const tx=b[0]-a[0],curve=rows[j][7]||0;
+          for(let i=0;i<(h?n:1);i++){
+            const c=cos(TAU*i/n),s=sin(TAU*i/n);
+            const ty=(upright?-1:1)*(b[1]-a[1])+(b[3]-a[3])*c-((b[7]||0)-(a[7]||0))*s*s;
+            const tz=b[2]-a[2]+(b[4]-a[4])*s,r=h+2*curve*c;
+            const dx=h?-w*c*ty-r*s*tz:j?1:-1,dy=tx*w*c,dz=tx*r*s;
+            const len=Math.hypot(dx,dy,dz);
+            if(upright){
+              const bend=chick?-.013*(c+.32)**2*smooth((x-.265)*14)*(1-smooth((x-.367)*13)):0;
+              positions.push(y-h*c+curve*s*s,x+bend,z+w*s);
+              normals.push(-dy/len,dx/len,dz/len)
+            }else{
+              positions.push(x,y+h*c,z+w*s);
+              if(tract===2){
+                // Root coverts lie flat against the breast and sides.
+                // Blend their normals as the mantle meets the flank.
+                const u=shoulder(x,c)*.835;
+                const xx=mix(dx/len,x*.97,u),yy=mix(dy/len,(y+h*c-.076)*5.75,u);
+                const zz=mix(dz/len,s,u),r=Math.hypot(xx,yy,zz);
+                normals.push(xx/r,yy/r,zz/r)
+              }else normals.push(dx/len,dy/len,dz/len)
+            }
+            // Interpolate in linear light. Lateral colour stays distinct
+            // from the darker mantle and from the reflected light below.
+            regions.push(tract);
+            const col=typeof paint==='function'?upright?paint(y-h*c+curve*s*s,x,c):paint(x,y+h*c,c):paint;
+            const mid=col.isColor?col:tone(typeof col==='string'?col:col[1]);
+            const side=col.isColor||typeof col==='string'?mid:tone(col[c>0?2:0]);
+            const q=abs(c)**1.6;
+            const shade=upright?1:tract===2?.981+.019*c:.945+.071*c;
+            colors.push(mix(mid.r,side.r,q)*shade,mix(mid.g,side.g,q)*shade,mix(mid.b,side.b,q)*shade);
+          }
+          for(let l=0;l<=detail;l++){
+            if(omit>=3-l)continue; // 1 skips distant, 2 skips both coarser levels.
+            const k=last[l],step=steps[l],dst=lists[l];
+            if(k>=0)for(let i=0;i<n;i+=step){
+              const u=(i+step)%n,p=start[k];
+              if(rows[k][3])dst.push(p+i,p+u,base+(h?i:0));
+              if(h)dst.push(p+(rows[k][3]?u:0),base+u,base+i);
+            }
+            last[l]=j
+          }
+        }
+      }
+      // One closed surface rises from the keel into the chest, nape and
+      // crown. The broadest point travels forward under the breast; the
+      // shorter bill and plump cheek change the outline of a chick.
+      const bib=chick?'#e1bd79':drake?'#854737':'#c56a37';
+      const rump=chick?'#806348':drake?'#293137':'#32363a';
+      const side=chick?'#d8b976':drake?'#c4c3b9':'#cb773d';
+      function body(x,y,c){
+        const col=tone(side).clone();
+        if(chick){
+          const cap=smooth((y-.069)*9.2)*smooth((.13-x)*6.4);
+          return col.lerp(tone('#745441'),cap).lerp(tone('#ae824e'),.54*smooth((-x-.074)*7.8))
+        }
+        if(drake){
+          const chest=smooth((x-.097+y*.38)*8.24);
+          col.lerp(tone('#81796c'),smooth((y-.104)*9.03));
+          col.lerp(tone('#ede2cd'),smooth((-x-.147)*10.08)*smooth((.115-y)*10.71));
+          col.lerp(tone(bib),chest).lerp(tone('#68372f'),chest*smooth((-c-.45)*1.8))
+        }else col.lerp(tone(bib),smooth(-c));
+        return col.lerp(tone(rump),smooth((-x-.204)*11.6))
+      }
+      const crown=chick?'#67503b':drake?'#173e3a':'#e1c99f';
+      const cheek=chick?'#ebcd90':drake?['#1e493e','#216553','#194e43']:'#ead9b7';
+      const throat=chick?'#daba7c':drake?'#153e37':'#dfcfae';
+      const stripe=drake?'#f0eddb':'#453329';
+      const nape=(x,y,c)=>tone(cheek).clone().lerp(tone('#6f553e'),smooth((c-.37)*1.94));
+      const brow=(x,y,c)=>tone(cheek).clone().lerp(tone('#614a3c'),smooth((c+.23)*1.45));
+      const eyeLine=(x,y,c)=>tone(cheek).clone().lerp(tone('#46372f'),smooth((c+.679)*3.3));
+      const keel=[
+        [-.101,.007,.007,0,body],[-.044,-.262,.274,.119,body,1],
+        [.002,-.309,.345,.162,body],[.022,-.331,.365,.17,body,2],[.049,-.35,.378,.18,body],
+        [.082,-.36,.384,.185,body,1],[.106,-.359,.382,.184,body,1,.016],[.128,-.351,.375,.18,body,1,.029],
+        [.153,-.326,.362,.162,body,1,.052],[.176,-.28,.35,.142,body,0,.062],
+        [.193,-.218,.342,.126,body,1,.073],[.204,-.149,.334,.115,body,0,.065],
+        [.21,-.048,.326,.108,body,1,.046]
+      ].map(([y,a,b,w,c,omit,k=0])=>[y,scale*(a+b)/2,0,scale*(b-a)/2,w,c,omit,k*scale]);
+      loft(keel.concat(chick?[
+        [.218,.153,0,.113,.106,bib],[.237,.179,0,.095,.103,throat,1],
+        [.261,.195,0,.104,.105,throat],[.293,.205,0,.128,.119,nape],
+        [.324,.209,0,.14,.131,nape,1],[.337,.208,0,.143,.132,nape],
+        [.35,.207,0,.144,.132,eyeLine],[.365,.205,0,.143,.131,eyeLine],
+        [.377,.203,0,.141,.129,brow],[.39,.201,0,.136,.125,brow,1],
+        [.402,.199,0,.13,.119,crown],[.426,.195,0,.112,.105,crown],[.44,.193,0,.094,.093,crown,1],
+        [.452,.192,0,.069,.069,'#785e46',1],[.463,.189,0,0,0,'#84694e']
+      ]:[
+        [.214,.179,0,.144,.107,body,0,.029],[.225,.214,0,.104,.102,bib,1],
+        [.238,.23,0,.093,.095,bib],[.245,.232,0,.092,.093,stripe],
+        [.258,.236,0,.09,.089,stripe],[.263,.238,0,.088,.086,throat],
+        [.282,.246,0,.09,.083,throat,1],[.306,.259,0,.104,.092,cheek],
+        [.341,.274,0,.119,.101,cheek],[.37,.276,0,.119,.102,cheek,1],
+        [.39,.272,0,.113,.099,crown,1],[.405,.267,0,.102,.094,crown],[.421,.259,0,.085,.081,crown],
+        [.435,.256,0,.061,.058,crown,1],[.442,.252,0,0,0,crown]
+      ]),20,true);
+      loft([[-.452*scale,.151,0,0,0,rump],[-.413*scale,.143,0,.016,.062,rump],
+        [-.352*scale,.133,0,.04,.085,rump],[-.278*scale,.132,0,.047,.109,rump],
+        [-.218*scale,.126,0,0,0,rump]],10);
+      // The nail curves down from a broad, flattened tip. The lower
+      // mandible peeks out below a thin dark cutting edge.
+      tract=3;
+      const bill=chick?'#705645':drake?'#d4af46':'#333638';
+      const nail=chick?'#463735':drake?'#534733':'#282932';
+      const jaw=chick?'#9f7145':drake?'#b27e35':'#20252c';
+      const muzzle=rows=>rows.map(([x,y,h,w,c,k])=>
+        [chick?.285+(x-.319)*.721:x,chick?y-.012:y-.016,0,h*(chick?.85:1),w,c,k]);
+      loft(muzzle([[.319,.348,0,0,bill],[.355,.35,.043,.051,bill],
+        [.383,.347,.036,.057,bill],[.407,.339,.027,.055,bill,1],
+        [.45,.332,.019,.052,bill],[.486,.327,.017,.058,bill],
+        [.507,.324,.016,.052,bill,1],[.521,.321,.014,.039,bill],
+        [.528,.318,.012,.022,nail],[.536,.313,0,0,nail]]),12);
+      loft(muzzle([[.323,.31,0,0,jaw],[.371,.316,.013,.049,jaw],
+        [.42,.313,.011,.052,jaw],[.479,.308,.01,.051,jaw,1],
+        [.517,.306,.006,.033,nail],[.528,.308,0,0,nail]]),8);
+      const mantle=chick?'#765641':drake?'#948675':'#c97f49';
+      const flight=chick?'#6f533b':drake?'#3f4345':'#3d3837';
+      const upper=chick?'#614832':drake?'#655f56':'#a65e3d';
+      function coverts(x,y,c){
+        const col=tone(mantle).clone().lerp(tone(upper),smooth((c-.12)*1.12));
+        col.lerp(body(x,y,0),shoulder(x,c));
+        if(chick){
+          // Colour the down itself rather than laying hard spots on top.
+          const speck=(u,v)=>Math.exp(-((x-u)**2*481+(y-v)**2*1170));
+          col.lerp(tone('#e6c48d'),.792*(speck(-.178,.135)+speck(-.043,.184)))
+        }
+        return col.lerp(tone(flight),smooth(-10*(x+.212)))
+      }
+      // Both folded wings share a broad mantle across the back. The vanes
+      // follow its cross sections and taper to a single vertex at each end.
+      tract=2;
+      const foil=[
+        [-.405,.166,0,0,flight],[-.357,.162,.032,.117,coverts],
+        [-.302,.157,.06,.163,coverts],[-.242,.155,.074,.187,coverts],
+        [-.17,.148,.094,.2,coverts],[-.102,.14,.108,.207,coverts],
+        [-.035,.132,.113,.208,coverts],[.042,.131,.106,.193,coverts],
+        [.102,.127,.081,.17,coverts],[.168,.125,.048,.142,coverts],[.214,.123,0,0,bib]
+      ];
+      loft(foil.map(([x,y,h,w,col])=>[x*scale,y,0,h,w,col]),32);
+      for(const d of sides){
+        tract=2;
+        function vane(i,j,root,tip,width,paints,detail){
+          const lanes=paints.length;
+          let prev;
+          for(let k=i;k<=j;k++){
+            const t=(k-i)/(j-i),half=k===i||k===j?0:width*sin(t*Math.PI)**.58;
+            const [x,y,h,w]=foil[k],base=positions.length/3;
+            const a=foil[k-1],b=foil[k+1],dx=(b[0]-a[0])*scale;
+            for(let l=0;l<(half?lanes:1);l++){
+              const u=half?2*l/(lanes-1)-1:0,c=clamp(mix(root,tip,t)+u*half,-.968,.968),s=sqrt(1-c*c);
+              const stain=tone(paints[l]),rise=.0052-.0029*u*u;
+              const nx=-w*c*(b[1]-a[1]+(b[2]-a[2])*c)-h*s*s*(b[3]-a[3]);
+              const ny=dx*w*(c+.085*u),nz=dx*h*s,len=Math.hypot(nx,ny,nz);
+              positions.push(x*scale,y+(h+rise)*c,d*(w+rise)*s);regions.push(2);
+              normals.push(nx/len,ny/len,d*nz/len);colors.push(stain.r,stain.g,stain.b)
+            }
+            if(k>i)for(let n=0;n<=detail;n++){
+              const dst=n? n===1?light:distant:indices;
+              function face(a,b,c){if(d>0)dst.push(a,b,c);else dst.push(a,c,b)}
+              for(let l=0;l<lanes-1;l++){
+                if(k<j)face(k===i+1?prev:prev+l,base+l,base+l+1);
+                if(k>i+1)face(prev+l,k===j?base:base+l+1,prev+l+1)
+              }
+            }
+            prev=base
+          }
+        }
+        if(!chick){
+          const blue=drake?'#364779':'#295b50',white='#f0e6d2';
+          vane(1,6,.023,-.326,.199,[white,blue,blue,blue,white],2);
+          const ink=drake?'#746b5f':'#a25b39',edge=drake?'#a39683':'#d78d53';
+          vane(1,7,.354,-.113,.117,[ink,mantle,edge],1);
+          vane(2,8,.64,.092,.138,[ink,mantle,edge],0);
+          vane(3,8,.814,.38,.111,[ink,mantle,edge],0);
+          vane(4,8,.918,.628,.076,[upper,mantle,edge],0)
+        }
+        if(drake)loft([[.163,-.346,d*.022,0,0,rump],[.196,-.356,d*.022,.029,.016,rump],
+          [.221,-.379,d*.022,.022,.013,'#252d31'],[.243,-.372,d*.022,.017,.011,'#1f292f'],
+          [.254,-.351,d*.022,.012,.008,'#283034'],[.263,-.333,d*.022,0,0,rump]],8,true,1);
+        // A shallow cornea is tangent to the cheek. The iris and
+        // catchlight share the eye's normal and follow it through turns.
+        const x=chick?.254:.314,y=chick?.358:.362,z=chick?.123:.096;
+        const r=chick?.019:.0148;
+        const layers=[[1.16,-.005,'#372d22'],[1,.001,drake?'#9c6831':'#845d3d'],
+          [.822,.0037,'#51321f'],[.71,.0053,'#111014'],[.36,.0068,'#0b0b0f'],[0,.007,'#0b0b0f']];
+        const first=positions.length/3,n=14;
+        tract=4;
+        for(const [size,h,tint] of layers)for(let j=0;j<(size?n:1);j++){
+          const u=size*cos(TAU*j/n),v=size*sin(TAU*j/n),ink=tone(tint);
+          const nx=.31+u*.83,ny=.064+v*.85,nz=1-.39*size*size,len=Math.hypot(nx,ny,nz);
+          positions.push(x+r*u,y+r*v*.959,d*(z+h-r*(.307*u+.052*v)));
+          normals.push(nx/len,ny/len,d*nz/len);colors.push(ink.r,ink.g,ink.b);
+          regions.push(tract)
+        }
+        for(const [list,step,bands] of [[indices,1,[0,1,2,3,4,5]],[light,2,[0,1,3,5]],[distant,2,[0,5]]]){
+          const emit=(a,b,c)=>d>0?list.push(a,b,c):list.push(a,c,b);
+          for(let k=1;k<bands.length;k++){
+            const i=first+bands[k-1]*n,j=first+bands[k]*n;
+            for(let a=0;a<n;a+=step){
+              const b=(a+step)%n;
+              if(bands[k]===5)emit(i+a,i+b,j);
+              else{emit(i+a,i+b,j+a);emit(i+b,j+b,j+a)}
+            }
+          }
+        }
+        function spot(x,y,z,rx,ry,rz,color){
+          loft([[x-rx,y,z*d,0,0,color],[x-.594*rx,y,z*d,.806*ry,.806*rz,color],
+            [x+.34*rx,y,z*d,.94*ry,.94*rz,color],[x+rx,y,z*d,0,0,color]],6,false,1)
+        }
+        spot(x+.004,y+.0045,z+.006,.0037,.0037,.0028,'#fffbe8');
+        tract=3;
+        spot(chick?.356:.414,chick?.335:.331,.049,.011,.0036,.0044,nail);
+      }
+      const full=indices.length,mid=light.length;
+      indices.push(...light,...distant);
+      return [full,mid,distant.length]
+    }
     const matrix = new THREE.Object3D();
     // The family stays near the southern inscription. A third adult circles
     // the north side of the pavilion. Arc length offsets keep chicks in tow.
@@ -4681,7 +4959,6 @@ function* assembleLake(B) {
     let adultShape;
     for(const group of flocks) {
       group.bounds=group.channel?.bounds||new THREE.Sphere(V3(group.x,waterY,group.z),max(group.rx,group.rz)+4);
-      const palette=forms[group.variant];
       const positions=[],normals=[],colors=[],indices=[];
       function part(x,y,z,rx,ry,rz,color,detail=10,angle=0) {
         const offset=positions.length/3, ink=new THREE.Color(color);
@@ -4881,22 +5158,17 @@ function* assembleLake(B) {
           }
         };
       } else {
-        part(0,.095,0,.38,.19,.185,palette.down,13);
-        part(-.301,.18,0,.158,.067,.11,palette.tip,8,-.34);
-        part(.204,.23,0,.132,.188,.115,palette.down,10,-.23);
-        part(.244,.32,0,.098,.116,.093,palette.head,9);
-        if(group.variant===1) part(.224,.271,0,.112,.034,.105,'#ede6ca',9);
-        part(.266,.39,0,.129,.128,.12,palette.head,12);
-        part(.406,.375,0,.129,.041,.074,group.variant===0?'#35383b':'#ecaa43',9,-.10);
-        for(const dir of sides) {
-          part(-.073,.16,.136*dir,.238,.103,.065,palette.wing,10,-.11);
-          part(.305,.431,.105*dir,.021,.021,.013,'#24211e',7);
-          part(.312,.44,.115*dir,.006,.006,.005,'#fff6df',6);
-        }
+        const regions=[];
+        group.bands=duckShape(group.variant,positions,normals,colors,indices,regions);
+        group.tract=new THREE.Uint8BufferAttribute(regions,1);
       }
       const geometry=new THREE.BufferGeometry();
       geometry.setAttribute('position',new THREE.Float32BufferAttribute(positions,3));
-      geometry.setAttribute('normal',new THREE.Float32BufferAttribute(normals,3));
+      geometry.setAttribute('normal',group.channel?new THREE.Float32BufferAttribute(normals,3):
+        new THREE.BufferAttribute(Int16Array.from(normals,v=>round(v*32767)),3,true));
+      if(group.bands)geometry.setDrawRange(0,group.bands[0]);
+      geometry.setAttribute('tract',group.tract||(group.variant===3&&adultShape?
+        adultShape.attributes.tract:new THREE.BufferAttribute(new Uint8Array(positions.length/3),1)));
       // All three adults share the same topology and plumage. Only their
       // positions and normals differ when one bird turns or dips its bill.
       if(group.variant===3&&adultShape){
@@ -4991,13 +5263,31 @@ function* assembleLake(B) {
       for(let i=0;i<flocks.length;i++)if(view.intersectsSphere(flocks[i].bounds))mask|=1<<i;
       return mask
     }
+    // A photograph can change focal length while time is stopped. Only
+    // move the draw range across the three immutable index lists.
+    function duckDetail(group,ctx){
+      const {mesh,bands,variant}=group,eye=ctx.camera;
+      const p=mesh.boundingSphere.center,q=eye?.position;
+      const d2=dist2(p.x,p.z,q?.x??ctx.x,q?.z??ctx.z)+(p.y-(q?.y??ctx.h??waterY))**2;
+      const focal=eye?.isPerspectiveCamera?eye.projectionMatrix.elements[5]:1.7;
+      const size=focal*(variant===2?.619:1);
+      const save=typeof quality!=='undefined'&&quality===0||
+        typeof visualOptions!=='undefined'&&visualOptions.conserve;
+      const mode=d2>(size*(save?10.5:14.6))**2?2:save||d2>(size*5.35)**2?1:0;
+      if(group.detail===mode)return;
+      group.detail=mode;
+      mesh.geometry.setDrawRange(mode===2?bands[0]+bands[1]:mode?bands[0]:0,bands[mode]);
+    }
     let previousTime=-1,previousRoutes=0;
     B.tick((elapsed,dt,ctx)=>{
       const routes=activeRoutes(ctx);
       // A paused photograph or a mirror at the same instant can reuse
       // all the neck, head and wake buffers. Turning can reveal a route.
       wakeMat.opacity=.424-.324*ctx.night;
-      if(routes===previousRoutes&&(!routes||elapsed===previousTime))return;
+      if(routes===previousRoutes&&(!routes||elapsed===previousTime)){
+        if(routes)for(const group of flocks)if(group.bands&&group.mesh.visible)duckDetail(group,ctx);
+        return
+      }
       previousTime=elapsed;previousRoutes=routes;
       wakes.visible=!!routes;
       let wi=seam*9,pulses=0,active=0;
@@ -5030,7 +5320,7 @@ function* assembleLake(B) {
             yaw=Math.atan2(-rz*speed*cos(phase),-rx*speed*sin(phase));
           }
           const bob=sin(elapsed*2.9+(channel?group.shift+delay:phase*16));
-          matrix.position.set(x,waterY+.012+.014*bob,z);
+          matrix.position.set(x,waterY+(channel?.012+.014*bob:scale*(.005+.008*bob)),z);
           matrix.rotation.set(.029*bob,yaw,.028*sin(elapsed*2.22+delay*8),'YXZ');
           matrix.scale.setScalar(scale);
           matrix.updateMatrix();
@@ -5054,6 +5344,7 @@ function* assembleLake(B) {
           }
         }
         mesh.boundingSphere.radius+=group.variant===3?1.7:.875;
+        if(!channel)duckDetail(group,ctx);
         mesh.instanceMatrix.needsUpdate=true;
       }
       if(routes){
