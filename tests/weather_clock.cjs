@@ -16,7 +16,8 @@ const build=Function('THREE','WORLD',[
  let time=0,paused=false;
  function set(s,p,sky){season=s;setLighting(p);w.roam(sky)}
  set(3,2,{skyTime:'auto',skyHour:18.62});
- return {w,set,join(t){time=t;w.joinWorld(()=>time,()=>paused)},
+ const swatch=()=>lightKeys.flatMap(key=>uniforms[key].value.toArray());
+ return {w,set,swatch,fixed(s,slot){season=s;setLighting(0,slot);return swatch()},join(t){time=t;w.joinWorld(()=>time,()=>paused)},
    pause(v){paused=v},get season(){return season},get lights(){return lightingRevision},
    sample(t,delta=0){
     elapsed+=delta;time=t;w.update(delta);cloudDrift(w.skySeconds());
@@ -30,6 +31,31 @@ const build=Function('THREE','WORLD',[
    }}`].join('\n'));
 const make=()=>build(T,map);
 const day=1440,year=4*day,epoch=Math.ceil(1700000000/(year*2))*year*2;
+
+test('saved school hours and the moving clock share the twelve seasonal light cues',()=>{
+ const scene=make();
+ for(const [slot,h] of [[1,7.6],[2,12.15],[3,14.65]]){
+  const swatches=[];
+  for(let season=0;season<4;season++){
+   const expected=scene.fixed(season,slot);
+   assert.equal(expected.length,18);
+   const palette=t=>{
+    scene.set(season,0,{skyTime:'auto',skyHour:t,weatherPhase:.12});
+    return scene.swatch()
+   };
+   const current=palette(h);
+   assert(current.every((c,i)=>c>=0&&c<=1&&Math.abs(c-expected[i])<1e-8));
+   for(const other of swatches){
+    // A blue or amber tint on a single material is insufficient.
+    assert(current.slice(0,6).some((c,i)=>Math.abs(c-other[i])>.026),'same sky');
+    assert(current.slice(9).some((c,i)=>Math.abs(c-other[i+9])>.026),'same ambient light');
+   }
+   swatches.push(current);
+   for(const t of [h-.001,h+.001])
+    assert(palette(t).every((c,i)=>Math.abs(c-current[i])<.0001),'visible jump at '+h);
+  }
+ }
+});
 
 test('old single-player presets start moving, while film and festival clocks remain fixed',()=>{
  const a=make();

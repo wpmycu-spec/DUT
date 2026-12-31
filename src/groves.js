@@ -956,7 +956,7 @@ async function createGroves(checkpoint){
   // Light transmitted and returned by neighbouring sprays keeps
   // golden leaves legible under the canopy, diminishing towards dusk.
   float shade=blade*(1.-sun)*(.29+.71*level)*(1.-uNight);
-  if(leafSeason>1.5&&leafSeason<2.5&&ginkgo)openSky+=.05+.103*shade;
+  if(leafSeason>1.5&&leafSeason<2.5&&ginkgo)openSky+=.053+.218*shade;
   else if(!pine)openSky+=.056*shade;
   vec3 ambient=mix(uAmbient,vec3(1.),.28)*openSky;
   vec3 direct=uDirect*(.13+.656*facing+.103*level)*sun;
@@ -965,8 +965,8 @@ async function createGroves(checkpoint){
   vec3 viewDir=(vP-cameraPosition)/max(.0001,d);
   float trans=max(0.,dot(viewDir,uSun));
   float glow=trans*trans*trans*blade*(.19+.81*sun)*(1.-uNight)*(1.-.79*uWeather.y);
-  o+=vec3(.012,.027,.045)*(1.-sun)*(1.-uNight)*(.74+level*.38);
-  o+=tint*vec3(.64,.573,.291)*glow*(.46+.34*level);
+  o+=vec3(.009,.022,.032)*(1.-sun)*(1.-uNight)*(.74+level*.38);
+  o+=tint*vec3(.727,.635,.295)*glow*(.43+.48*level);
   // Soft transmission through thin leaves. The canopy's existing signal
   // separates woody twigs from blades without another alpha texture.
   float vein=blade*smoothstep(.32,.9,level)*(.56+.44*pollen);
@@ -976,7 +976,11 @@ async function createGroves(checkpoint){
   float lowSun=uEvening*trans*trans;
   o+=uDirect*vec3(.174,.151,.067)*rim*(.48+.75*uEvening+.82*lowSun);
   if(leafSeason>.5&&leafSeason<1.5&&!pine)o+=uDirect*vec3(.083,.148,.042)*rim;
-  o+=uAmbient*vec3(.029,.051,.069)*vein*(1.-sun)*(.91-.63*uNight);
+  // Warm bounce between the faces of a translucent fan. The leaf
+  // signal keeps the light off the bark and the canopy's inner wood.
+  if(ginkgo&&leafSeason>1.5&&leafSeason<2.5)
+   o+=vec3(.128,.064,.004)*vein*shade*(1.-uWeather.y*.69);
+  o+=uAmbient*vec3(.026,.045,.056)*vein*(1.-sun)*(.91-.63*uNight);
   o=mix(o,o*vec3(.785,.882,.927)+uHorizon*.087*vein,uWet*uWet);
   if(uNight>.01&&d<53.&&uLow<.5&&uReflection<.5){
    float ground=gradeOf(texture2D(uOcc,mapUV(vP.xz)));

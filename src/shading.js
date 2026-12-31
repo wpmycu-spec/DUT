@@ -287,7 +287,7 @@ async function prepareSky(){
 // reflection and material, including Three's dynamic characters. Heights
 // are chosen for the campus latitude in a playable part of each season.
 const daylight=[
- ['#397eb6','#fbf5ed','#fff6e9','#cbe1f3','#d6e3ed','#c5b69e',[.52,.79,.69],0,0],
+ ['#3479b5','#fcf1df','#fff2df','#c8e1f6','#d8e5ec','#c1b194',[.52,.79,.69],0,0],
  ['#476da5','#ffe5db','#ffd1ac','#bfd3f5','#ead8de','#c48f79',[-.86,.376,.117],0,.91],
  ['#2a4077','#fac6c1','#ffaf7e','#a5b7e1','#b7a4bd','#966c71',[-.97,.128,-.096],.49,.78],
  ['#07132c','#475a7d','#a6bfff','#7391c2','#405070','#4a4667',[.22,.77,-.56],1,0]
@@ -296,9 +296,9 @@ const daylight=[
 // Use a clearer vault in July and a little more amber in the October sun.
 const morningLight=[
  daylight[0],
- ['#286fae','#e2f3f8','#fff8f1','#c4e0f5','#cce2ec','#b7b29b',null,0,0],
- ['#396fa8','#fff1d9','#ffefdc','#cadff6','#e8e2d9','#c4ad91',null,0,0],
- ['#467ab9','#f1f6fb','#fff1df','#cee3ff','#d8e3f1','#c8d5ea',null,0,0]
+ ['#1c629f','#daf3f9','#fff6e6','#b0d7f2','#b9dbe7','#a9b393',null,0,0],
+ ['#285f9c','#fff0cf','#ffe9c4','#bfd9f5','#e4ddca','#c9a578',null,0,0],
+ ['#325fad','#f6f3fa','#ffe8cc','#c1d9ff','#ccdeef','#b6cce7',null,0,0]
 ];
 // Looking across the lake from its east bank, summer's long evening puts
 // the low sun north of west. Move the light south in autumn and cool the
@@ -317,20 +317,38 @@ const winterEvenings=[null,
  ['#041331','#516f9f','#c3ddff','#8eb4f8','#496396','#375387',[-.84,.384,.564],1,0]
 ];
 const eveningLight=[daylight,summerEvenings,autumnEvenings,winterEvenings];
-const cloudOpacity=[.9,1,.813,.887];
+const cloudOpacity=[.903,1,.778,.838];
 const seasonalSun=[
  [.53,.91,.68], [.52,1.18,.65], [.54,.756,.724], [.49,.466,.804]
 ];
 // The timetable has three daytime lighting cues. They share the original
 // four saved periods. Move the sun from east, through south to south-west,
 // with longer ground shadows in winter. These are art-directed game times.
+// The maritime haze over summer lawns, amber late autumn and the cool
+// ground bounce of snow all affect shadow, water and glass at the same
+// time. Share the swatches between a saved shot and the moving clock.
 const schoolLight=[null,
  {label:'清晨',sun:[[.94,.54,.27],[.96,.68,.17],[.93,.46,.32],[.87,.283,.47]],
-  sky:['#5086b8','#fff3e4','#ffe0b5','#c3dbf8','#e3e4e4','#c1a58c',null,0,.245]},
+  sky:[
+   ['#4c80b5','#fff3de','#ffdeb0','#c9def7','#e5e1d9','#c3a481'],
+   ['#397ab2','#f8f1dc','#ffe7bf','#badbed','#d0e5eb','#b9b295'],
+   ['#345f99','#ffe2b6','#ffd28b','#bcd9f4','#e6d8c7','#c99368'],
+   ['#3c62a4','#ffe8dc','#ffce9b','#b7d5ff','#dae0ef','#b9c5db']
+  ].map(c=>[...c,null,0,.245])},
  {label:'正午',sun:[[.03,1.12,.66],[.06,1.52,.56],[.025,.96,.72],[.024,.559,.793]],
-  sky:['#3977b9','#f6f9ff','#fffaf2','#c9dff4','#d5e3f0','#bcab97',null,0,0]},
+  sky:[
+   ['#3171b3','#f5f8fa','#fff9e7','#c3dbf1','#d3e3ee','#b7ab8f'],
+   ['#155795','#e0f6f7','#fffaef','#b4d8f3','#bedce5','#a3b394'],
+   ['#225b99','#fff2dc','#ffecd2','#b4d6ef','#d8d9d5','#bea27e'],
+   ['#2b5ca8','#e9f2ff','#ffecd8','#b1d2f9','#cbdbed','#b4ccea']
+  ].map(c=>[...c,null,0,0])},
  {label:'午后',sun:[[-.46,.975,.682],[-.45,1.23,.63],[-.48,.807,.719],[-.438,.482,.805]],
-  sky:['#417eba','#faf8f1','#fff0d9','#cbdef5','#dce3ea','#c2ac94',null,0,.065]}
+  sky:[
+   ['#3677ac','#fdf7e6','#ffebcf','#c5dcf3','#dce4e7','#c1aa8d'],
+   ['#1e66a4','#eaf7f0','#fff1dc','#b1d6eb','#c9e0e6','#adb393'],
+   ['#2d619e','#ffecca','#ffdda5','#b1cef1','#e0d5c1','#bf9468'],
+   ['#2e5699','#ffece1','#ffd3a4','#b7d0f4','#ccd9ed','#afbfdf']
+  ].map(c=>[...c,null,0,.065])}
 ];
 let sunSlot=0;
 // Shares of spring, summer, autumn and winter at the canopy. Unlike the
@@ -343,7 +361,7 @@ function seasonGrowth(other=season,amount=0){
 }
 const lightKeys=['uZenith','uHorizon','uDirect','uAmbient','uHaze','uGround'];
 function lightCue(){
- return schoolLight[sunSlot]?.sky||(!period&&morningLight[season])||eveningLight[season][period]||daylight[period]
+ return schoolLight[sunSlot]?.sky[season]||(!period&&morningLight[season])||eveningLight[season][period]||daylight[period]
 }
 function setLighting(periodValue=period,slot=0){
  // In deep winter neither the turf atlas nor the autumn leaf map is
@@ -392,14 +410,14 @@ function diffuseLight(thaw=0){
  const bounce=clear*(season===3?.048:season===2?.047:.034);
  // Lift the underside of a crown and the faces looking away from the
  // sun. Keep the snowy reflector and the night fixtures independent.
- const shade=clear*(season===3?.245:1)*(.029+.018*dusk);
+ const shade=clear*(season===3?.245:1)*(.011+.032*dusk);
  const openWall=night*.016+snow*.012;
  const keyLight=clear*(1-u.uBlueHour.value);
  let groundGain=1;
  for(let i=0;i<3;i++){
   const sky=u.uAmbient.value.getComponent(i),ground=u.uGround.value.getComponent(i);
   const sun=u.uDirect.value.getComponent(i),horizon=u.uHorizon.value.getComponent(i);
-  const vault=i===0?-.076:i===1?.009:.108;
+  const vault=i===0?-.098:i===1?.011:.143;
   const returnLight=i===0?.081:i===1?.043:.014;
   const floor=(.194+.806*mix(ground,sky,.24))*(.389+.036*cloud+.55*shade)*open*(1+.117*snow)+sun*(.043*clear+returnLight*dry)+ground*bounce;
   const wall=(.194+.806*mix(ground,sky,.65))*(.536+.028*cloud+.023*night+shade)*open*(1+.18*snow);
@@ -610,7 +628,7 @@ vec3 illuminate(vec3 c,vec3 n,vec3 p,float sh,float ao){
   // In the penumbra the sky is the principal light. Keep the return
   // from the ground warmer under a soffit than on horizontal paving.
   float cool=clear*up*(1.-min(exposure*2.,1.));
-  amb*=vec3(1.)+vec3(-.052,.002,.044)*cool;
+  amb*=vec3(1.)+vec3(-.067,.004,.046)*cool;
  }
  return c*sqrt(max(vec3(0.),amb*amb*(ao*ao)+uSunFill[0]*exposure));
 }
@@ -625,10 +643,10 @@ vec3 surfaceTone(vec3 col){
  // Preserve dark bark, bronze and the recesses of a night facade.
  float l=dot(c,vec3(.239,.667,.094));
  float toe=1.-smoothstep(.036,.32,l);
- col+=.222*(c-.477)*c*(1.-c)*(1.-.84*uNight)*(1.-.76*toe);
+ col+=.261*(c-.48)*c*(1.-c)*(1.-.84*uNight)*(1.-.76*toe);
  col+=vec3(.019,.028,.032)*toe*(.49+.51*uNight);
- col=mix(col,vec3(l),.066*(1.-.61*uNight));
- col+=vec3(.013,.017,.024)*(1.-l)*(1.-uNight);
+ col=mix(col,vec3(l),.053*(1.-.61*uNight));
+ col+=vec3(.006,.012,.016)*(1.-l)*(1.-uNight);
  return rollWhite(col);
 }
 // Use the same horizon in the sky, on distant geometry and in the lake.
@@ -656,7 +674,7 @@ vec3 air(vec3 col,vec3 p,float r){
  if(uFogDensity>0.)return mix(fogLight(normalize(v)),col,fogTransmission(r));
  float sun=ds*ds;sun=sun*sun*ds;
  float sunset=uEvening*(1.-uNight*.52);
- float haze=1.-exp(-max(0.,r-6.)*(.00124+.00034*smoothstep(70.,670.,r)+.00064*uNight+.00034*uEvening+.00072*sun));
+ float haze=1.-exp(-max(0.,r-6.)*(.00109+.00059*smoothstep(105.,635.,r)+.00079*uNight+.00016*uEvening+.00065*sun));
  // Preserve contrast across sunlit courts while the distant residential
  // ridges still recede in haze. The effect falls away in rain and dusk.
  float clearDay=(1.-uWeather.y)*(1.-uNight)*(1.-.73*uEvening);
@@ -675,20 +693,20 @@ vec3 air(vec3 col,vec3 p,float r){
   haze+=.64*veil*(1.-haze);
   clouds=mix(clouds,uHorizon,.39*veil);
  }
- float layer=level*smoothstep(19.,153.,r)*(1.-smoothstep(205.,663.,r));
+ float layer=level*smoothstep(35.,196.,r)*(1.-smoothstep(292.,663.,r));
  float dry=(1.-uWeather.y)*(1.-uBlueHour);
  float glint=sunset*sun*dry;
- haze+=(1.-haze)*layer*(.071*clearDay+.026*dry*sunset+.033*glint+.101*uNight*dry);
- clouds+=vec3(.079,.036,-.013)*glint+vec3(-.129,-.029,.055)*(1.-ds)*clearDay;
+ haze+=(1.-haze)*layer*(.094*clearDay+.042*dry*sunset+.031*glint+.101*uNight*dry);
+ clouds+=vec3(.079,.036,-.013)*glint+vec3(-.157,-.035,.078)*(1.-ds)*clearDay;
  // A denser layer near eye level separates successive tree lines.
  // Roofs seen above it and the near bank keep their local contrast.
  if(uFineLight>.5){
   // The near trees already receive shafts in the optics pass. Keep
   // the brightest dust behind them, over the ridge beyond the lake.
-  float depth=smoothstep(76.,252.,r);
+  float depth=smoothstep(109.,319.,r);
   float dust=level*sunset*dry*sun;
   haze*=1.-.17*(1.-level)*(1.-uWeather.y);
-  haze+=(1.-haze)*depth*.16*dust;
+  haze+=(1.-haze)*depth*(.208*dust+.05*level*dry*(1.-uNight));
   clouds+=vec3(.23,.119,.029)*dust;
  }
  if(snowDusk()){
@@ -715,7 +733,7 @@ vec3 skyLight(vec3 ray){
  // A deeper upper sky over the warm, narrow band seen from the east
  // lawns at sunset. Apply the same gradient to water and glass.
  float afterglow=uWeather.w*(1.-uBlueHour)*uEvening*(1.-smoothstep(-.83,-.29,uSun.x));
- float falloff=exp(-u*(3.31+afterglow*1.97+.57*uEvening*(1.-uWeather.w)));
+ float falloff=exp(-u*(3.76+afterglow*1.71+.73*uEvening*(1.-uWeather.w)));
  vec3 c=mix(uZenith,uHorizon,falloff);
  // Deeper blue at right angles to the sun. Keep the horizon, cloudy
  // weather and low sun neutral, including in glass and lake reflections.
@@ -723,12 +741,12 @@ vec3 skyLight(vec3 ray){
  c*=1.-vec3(.193,.086,.019)*crossLight*smoothstep(.018,.51,u);
  if(uBlueHour<.9999){
   float d2=ds*ds,d6=d2*d2*d2;
-  float glow=d6*.121+pow(ds,34.)*.211+pow(ds,105.)*.244;
+  float glow=d6*.111+pow(ds,34.)*.248+pow(ds,105.)*.334;
   c+=uDirect*glow*(1.-uNight*.81)*(1.-.24*afterglow);
   float band=exp(-abs(ray.y-.068)*6.32);
   c+=vec3(.213,.049,-.073)*uEvening*band*(.159+.841*d2);
   c+=vec3(.23,-.047,-.108)*afterglow*ds*ds*exp(-abs(u-.126)*9.);
-  c+=vec3(.097,.092,.073)*(1.-uNight)*u*(1.-u);
+  c+=vec3(.037,.064,.053)*(1.-uNight)*u*(1.-u);
  }
  if(snowDusk()){
   // Cold upper air above a belt of rose-coloured backscatter. The
@@ -751,13 +769,13 @@ vec3 cloudColor(vec3 layer,float ds,float y){
  float gain=1./max(.059,layer.g);
  float bright=clamp(mix(layer.r,layer.b,uFlow.z)*gain,.0,1.);
  float soft=sqrt(bright);
- vec3 white=mix(vec3(.465,.557,.685),vec3(1.071,1.065,1.051),soft);
- vec3 warm=mix(vec3(.434,.412,.521),vec3(1.237,.915,.663),soft);
+ vec3 white=mix(vec3(.356,.463,.606),vec3(1.128,1.114,1.078),soft);
+ vec3 warm=mix(vec3(.341,.331,.462),vec3(1.267,.94,.689),soft);
  vec3 dusk=mix(white,warm,uEvening);
  vec3 dim=mix(vec3(.049,.072,.136),vec3(.213,.272,.371),.64*bright+.35*ds);
  vec3 puff=mix(dusk,dim,uNight);
  puff+=uDirect*pow(ds,9.)*(.093+.225*(1.-layer.g))*(1.-uNight);
- puff=mix(uHorizon,puff,.41+.59*smoothstep(.116,.503,y));
+ puff=mix(uHorizon,puff,.56+.44*smoothstep(.116,.503,y));
  if(snowDusk()){
   vec3 shade=mix(vec3(.315,.354,.597),vec3(.195,.298,.56),smoothstep(.13,.59,y));
   vec3 lit=mix(vec3(1.04,.603,.672),vec3(1.31,.693,.403),ds*ds);
@@ -927,7 +945,7 @@ void main(){
  float cut=cloudAlpha(layer.g,y);
  if(cut>.002){
   vec3 puff=cloudColor(layer,ds,y);
-  puff*=1.+.229*billow;
+  puff*=1.+.342*billow;
   if(uFineLight>.5)puff=billowLight(puff,cloudUV,layer.g,cut,ds);
   c=mix(c,puff,cut*(.974-.21*uNight));
  }
@@ -953,7 +971,7 @@ void main(){
   float belt=smoothstep(.038,.129,y)*(1.-smoothstep(.264,.69,y));
   float scatter=amber*belt*(.18+.82*ds*ds*ds);
   vec3 blush=mix(vec3(.635,.414,.519),vec3(1.17,.554,.281),ds*ds);
-  float veil=(.102-.053*uNight)*smoothstep(.076,.411,y)+.379*scatter;
+  float veil=(.142-.104*uNight)*smoothstep(.076,.411,y)+.413*scatter;
   if(uLow>.5)veil*=smoothstep(.35,.71,uEvening);
   c=mix(c,mix(haze,blush,amber),smoothstep(.423,.752,cirrus)*veil*(1.-cut)*(1.-uBlueHour));
  }
@@ -1002,7 +1020,7 @@ void main(){
   vec2 flow=uv*8.4+vec2(.012,.005)*uSkyTime;
   float fog=.65*no(flow)+.35*no(flow*2.27+shear);
   vec3 deck=mix(uHorizon,uZenith,smoothstep(.0,.57,y+.125*(fog-.5)));
-  deck*=.846+.237*fog+.113*layer.g;
+  deck*=.772+.331*fog+.139*layer.g;
   c=mix(c,deck,uWeather.y*(.94-.19*cut));
  }
  c+=(hash12(gl_FragCoord.xy)-.5)*.003;

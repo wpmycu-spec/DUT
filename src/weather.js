@@ -14,8 +14,9 @@ const campusWeather=(()=>{
  const sunset=['#193971','#ffd2a5','#ff8846','#9bacdc','#d8958c','#ba7362',null,.27,1];
  const blue=['#162e65','#d7a8b4','#fa966b','#96b0de','#919bbe','#796282',null,.68,.63];
  const times=[0,4.7,5.45,6,7.6,10,12.15,14.65,16.65,18,18.62,19.65,24];
- const cues=[daylight[3],daylight[3],blue,dawn,schoolLight[1].sky,daylight[0],schoolLight[2].sky,
-  schoolLight[3].sky,daylight[1],sunset,blue,daylight[3],daylight[3]];
+ const cues=morningLight.map((morning,s)=>[daylight[3],daylight[3],blue,dawn,
+  schoolLight[1].sky[s],morning,schoolLight[2].sky[s],schoolLight[3].sky[s],
+  daylight[1],sunset,blue,daylight[3],daylight[3]]);
  const skyNames={season:'应季',clear:'晴朗',rain:'下雨',snow:'飘雪',fog:'大雾',auto:'自动天气'};
  const timeNames={fixed:'固定时段',sunrise:'日出',sunset:'日落',auto:'自动昼夜'};
  // Offset the fronts from the day length. A shower on the first morning
@@ -24,6 +25,10 @@ const campusWeather=(()=>{
  const daySeconds=dayMinutes*60,previewMinutes=3;
  const presetHours=[10,16.65,18.38,21];
  const horizonZ=[-.096,-.315,.156,.471];
+ // The same bank of clouds should not sit over the pavilion all year.
+ // Cross the change in wind before sunrise, in the map shared by cloud
+ // shadow, sky, glass and water, without moving the solar azimuth.
+ const prevailing=[-.097,.195,.411,.019];
  // Clear July paving dries first. The front is longer than any drying
  // interval, so even the drying tail can be read directly from the clock.
  const dryAt=[326,294,314];
@@ -35,7 +40,6 @@ const campusWeather=(()=>{
  let clockRevision=0,world=null;
  function inks(a){
   if(a===dawn)a=dawnLight[season];
-  if(a===daylight[0])a=morningLight[season];
   if(a===daylight[1])a=eveningLight[season][1];
   if(a===sunset&&season!==3)a=eveningLight[season][2];
   if(!colors.has(a))colors.set(a,a.slice(0,6).map(colV));
@@ -151,11 +155,11 @@ const campusWeather=(()=>{
   const u=uniforms;
   if(mode!=='fixed'){
    let i=1;while(i<times.length-1&&hour>times[i])i++;
-   a=cues[i-1];b=cues[i];k=smooth((hour-times[i-1])/(times[i]-times[i-1]));
+   a=cues[season][i-1];b=cues[season][i];k=smooth((hour-times[i-1])/(times[i]-times[i-1]));
    sunPosition();
    if(twilight)u.uSun.value.lerp(winterSun,twilight).normalize();
    // Change the light on the clouds without spinning the whole sky.
-   cloudBearing=mix(.13,winterBearing,twilight);
+   cloudBearing=mix(nightValue(prevailing),winterBearing,twilight);
    cloudFlow.w=nightValue(cloudOpacity);
    cloudFlow.z=1-(1-twilight)*smooth((u.uSun.value.y-.12)*2.1);
    sunLamp.position.copy(u.uSun.value).multiplyScalar(150)

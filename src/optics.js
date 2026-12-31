@@ -413,11 +413,13 @@ const campusLens=(()=>{
    if(fine>.5){
     float toe=1.-smoothstep(.03,.53,y);
     float warm=smoothstep(.43,.88,y)*(1.-night);
-    c+=c*(1.-c)*(c-.44)*(.414-.196*toe);
-    c+=vec3(-.007,.008,.026)*toe*(1.-.67*night);
+    // Add density to the shaded midtones without crushing dark
+    // uniforms or greying the reflected sun in glass and water.
+    c+=c*(1.-c)*((y-.39)*(.586-.268*toe)-.069*(1.-night));
+    c+=vec3(-.006,.011,.022)*toe*(1.-.67*night);
     // Return some of the street detail above black on a dark night.
     c+=vec3(.142,.137,.109)*max(.0,y-.017)*night*toe;
-    c+=vec3(.022,.009,-.011)*warm*(.49+.51*dusk);
+    c+=vec3(.026,.013,-.008)*warm*(.49+.51*dusk);
     c+=vec3(-.014,.004,.014)*winter*mid*(1.-warm);
     // Red-orange diffusion only around bright sources on a dark field.
     c+=vec3(.187,.061,.021)*max(.0,min(1.,lit.r*optics.z)-y)*(.37+.63*night);
@@ -433,7 +435,7 @@ const campusLens=(()=>{
    c-=high*high*(.54+.37*fine-.42*night);
    vec2 p=v*2.-1.;
    float falloff=smoothstep(.28,1.86,dot(p,p));
-   c*=1.-(.041+.037*dusk+.029*night)*falloff;
+   c*=1.-(.054+.042*dusk+.022*night)*falloff;
    if(portrait.y>0.){
     // Lift shaded faces gently. Preserve sunlit fabric and snow.
     float centre=1.-smoothstep(.08,1.24,dot(p,p));
