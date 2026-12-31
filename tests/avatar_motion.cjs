@@ -96,6 +96,25 @@ for(const hz of [22,60,120])for(const height of [1,0,7])for(const face of [0,1])
   assert(apex>.13&&baseline-landing>.02,'missing lift or landing');
 }
 
+// Measure after the torso's height and breathing scales. Lengths in
+// local space alone miss a forearm shortening as it turns horizontal.
+for(const face of [0,1])for(const outfit of [0,1,2,4,6,7,8,9])for(const bag of [0,3]){
+  reset(face,outfit,bag?1:7,bag);
+  time=3.78;
+  const first=pose(),elbow=first.at('小臂-1');
+  const upper=elbow.distanceTo(first.limbs[0].shoulder);
+  const lower=elbow.distanceTo(first.limbs[0].hand);
+  let raised=false;
+  for(let frame=0;frame<120;frame++){
+    const step=pose('idle',1/30),joint=step.at('小臂-1');
+    const {hand,shoulder}=step.limbs[0];
+    assert(Math.abs(joint.distanceTo(shoulder)/upper-1)<.015,'upper arm stretched while reaching');
+    assert(Math.abs(joint.distanceTo(hand)/lower-1)<.015,'forearm shortened while reaching');
+    if(hand.y>shoulder.y-.15)raised=true;
+  }
+  assert(raised,'strap was not reached');
+}
+
 // Interrupt a shoulder-strap adjustment. A brief stop should let the
 // hand settle at the hip instead of restarting the reach midway through.
 for(const hz of [30,60,120,240])for(const change of ['remove','walk','photo']){

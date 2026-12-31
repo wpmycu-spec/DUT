@@ -7151,13 +7151,26 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
       const restElbowY=.384+along*dy-bend*restZ,restElbowZ=along*restZ+bend*dy;
       const aX=lerp(ex,outer,seat),aY=lerp(ey,restElbowY,seat)+.026*arc,aZ=lerp(ez,restElbowZ,seat)+.072*arc;
       const armScale=(seat>0&&seat<1||w>0&&w<1)?arm/sqrt((aX-shoulder)**2+(aY-.384)**2+aZ*aZ):1;
-      const elbowX=shoulder+(aX-shoulder)*armScale,elbowY=.384+(aY-.384)*armScale,elbowZ=aZ*armScale;
+      let elbowX=shoulder+(aX-shoulder)*armScale,elbowY=.384+(aY-.384)*armScale,elbowZ=aZ*armScale;
       const wristX=lerp(dx,restX-outer,seat)+.038*arc;
       const handRadius=sqrt(max(.0001,forearm*forearm-wristX*wristX));
       const handAngle=lerp(lift,atan2(restZ-restElbowZ,restElbowY-restY),seat)+.21*arc;
-      poseArms(s,i,A,elbowX+wristX,
-        elbowY-handRadius*cos(handAngle),elbowZ+handRadius*sin(handAngle),
-        elbowX,elbowY,elbowZ,
+      const wx=elbowX+wristX,wy=elbowY-handRadius*cos(handAngle),wz=elbowZ+handRadius*sin(handAngle);
+      if(w){
+        // The torso is slightly taller than it is wide. A horizontal
+        // forearm would otherwise become shorter while lifting the hand.
+        // Keep the fingertip path and solve in the scaled shoulder frame.
+        const stretch=s.rig[trunk].scale.y/s.torsoHeight,extra=stretch*stretch-1;
+        const upperLen=sqrt(arm*arm+(y-.384)**2*extra);
+        const lowerLen=sqrt(forearm*forearm+(forearm**2-(x-elbow)**2)*cos(tip)**2*extra);
+        const joint=reachElbow(wx-shoulder,(wy-.384)*stretch,wz,upperLen,lowerLen,
+          elbowX-shoulder,(.384-elbowY)*stretch,-elbowZ);
+        const hold=(1-seat)*smooth(w*6);
+        elbowX=lerp(elbowX,shoulder+joint.x,hold);
+        elbowY=lerp(elbowY,.384+joint.y/stretch,hold);
+        elbowZ=lerp(elbowZ,joint.z,hold);
+      }
+      poseArms(s,i,A,wx,wy,wz,elbowX,elbowY,elbowZ,
         lerp(lerp(pitch,-2.976,w),sundress?-1.387:robe?-1.332:-1.419,seat),lerp(lerp(bank,.705,w),-.396*u,seat),
         lerp(lerp(twist,-1.09,w),-1.29*u,seat));
       const palm=s.rig[limbs[i].palm];
