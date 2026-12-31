@@ -1,5 +1,8 @@
 /* The handbook reuses the stationery colours of the admission letter. */
-#panel{position:absolute;inset:0;z-index:12;background:#06192da3;display:grid;place-items:center;animation:fadeIn .18s;pointer-events:auto}
+#panel{position:absolute;inset:0;z-index:12;background:#06192da3;display:grid;place-items:center;animation:shadePage .16s ease-out;pointer-events:auto}
+/* The HUD hides on the first frame. Dim only the background so the
+   open page and its keyboard focus remain readable on a slow frame. */
+@keyframes shadePage{from{background-color:#06192d73}}
 #book{position:relative;width:min(1160px,95vw);height:min(752px,93vh);display:grid;grid-template-columns:clamp(161px,16.6vw,206px) minmax(0,1fr);grid-template-rows:minmax(0,1fr);overflow:hidden;border-radius:18px;box-shadow:0 22px 68px #00162861;background:var(--paper);isolation:isolate}
 #book>.cross,#chatBox>.chat-head .cross{display:flex;width:37px;height:37px;border-radius:50%;background:#fffdf8e8;color:var(--ink);border:1px solid #163b4930}
 #book>.cross{position:absolute;top:18px;right:18px;width:36px;height:36px;z-index:8}
@@ -26,7 +29,10 @@
  #tabs{padding-block:10px}
  #tabs button:not(.tab-head){min-height:clamp(29px,5.3vh,32px);padding-block:4px}
 }
-#tabs button:active,#book .sheet-settings button:active,#beforeTrip .switch-line:active{scale:1}
+/* These choices swap dark and light foregrounds. Change both colours
+   together so the selected label never fades into its own background. */
+#book :is(#tabs button,.chips>button,.sky-options button){transition:box-shadow .16s}
+#book :is(#tabs button,.sheet-settings button,.chips>button,.sky-options button):active,#beforeTrip .switch-line:active{scale:1}
 #page{position:relative;background:#faf9f4;padding:28px 32px 38px;overflow:auto;scrollbar-width:thin;overscroll-behavior:contain;scrollbar-color:#94b3ad transparent;touch-action:pan-y pinch-zoom;min-width:0;min-height:0;overflow-wrap:anywhere;color:var(--ink)}
 body:has(#panel:not([hidden])) #chatLine,body:has(#panel:not([hidden])) #tutorial,body:has(#panel:not([hidden])) #hud{visibility:hidden}
 #page :is(input,textarea,select):focus-visible{outline:2px solid #c08835;outline-offset:2px}

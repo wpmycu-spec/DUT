@@ -188,6 +188,40 @@ def exercise(p, out):
     assert p.locator('#page input[data-tune]').first.get_attribute('data-tune')=='sensitivity'
     p.set_viewport_size(dict(width=1440,height=900))
     p.wait_for_function("document.querySelector('#book').offsetWidth>800")
+    # A slow frame can linger on any part of a transition. The HUD is
+    # already hidden at the start, and the selected label changes polarity.
+    p.emulate_media(reduced_motion='no-preference')
+    first,minimum=p.evaluate(r"""()=>{
+      const panel=document.getElementById('panel');
+      // The initial OS preference was also saved to this test profile.
+      const reduced=document.body.classList.contains('reduced');
+      document.body.classList.remove('reduced');
+      const controls=['controls','visual'].map(v=>panel.querySelector('[data-act=settingsTab][data-val='+v+']'));
+      const light=c=>c.match(/[\d.]+/g).slice(0,3).reduce((sum,value,i)=>{
+        const v=Number(value)/255;
+        return sum+[.2126,.7152,.0722][i]*(v<=.04045?v/12.92:((v+.055)/1.055)**2.4)
+      },.05);
+      panel.hidden=true;void panel.offsetWidth;panel.hidden=false;
+      for(const a of panel.getAnimations())a.currentTime=0;
+      const first=Number(getComputedStyle(panel).opacity);
+      void controls[0].offsetWidth;
+      controls[1].click();
+      if(!controls[1].classList.contains('chosen'))throw Error('Visual settings did not open');
+      let minimum=Infinity;
+      for(const el of controls){
+        const effects=el.getAnimations();
+        for(let ms=0;ms<=200;ms+=5){
+          for(const a of effects)a.currentTime=ms;
+          const ink=getComputedStyle(el),ratio=light(ink.color)/light(ink.backgroundColor);
+          minimum=Math.min(minimum,Math.max(ratio,1/ratio));
+        }
+      }
+      controls[0].click();
+      document.body.classList.toggle('reduced',reduced);
+      return [first,minimum]
+    }""")
+    assert first>=.95 and minimum>=4.5,(first,minimum)
+    p.emulate_media(reduced_motion='reduce')
     # Going from another handbook chapter to Settings must leave the book
     # edges, chapter buttons and close target exactly where they were.
     def geometry():
