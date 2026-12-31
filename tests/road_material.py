@@ -251,6 +251,22 @@ window.roadProbe=async()=>{
  const walk=solid(...rgb(surfaceColors.pinkwalk));
  const jointPixels=atTurn(-72,165.45,walk);
  if(tyrePixels<50||jointPixels<100)throw Error('Missing west bend '+[tyrePixels,jointPixels]);
+ // Replay both sides of the 11.5 cm white line by the lake. With one
+ // identical solid texel in each plan, only the close joint mask changes.
+ function lakePaint(colour,x=-326.46){
+  const ink=solid(...colour);
+  place(x,-314,ink);cam.position.set(x-1.8,1.54,-314);cam.lookAt(x,0,-314);
+  const near=sample();setU('uPlanCenter',new T.Vector2(x+96,-314));
+  const count=difference(near,sample());ink.dispose();
+  return count
+ }
+ const trackEdges=['track','lawn'].map(k=>rgb(surfaceColors[k]).map((c,i)=>round((c+rgb(surfaceColors.white)[i])*.5)));
+ for(const colour of trackEdges){
+  if(lakePaint(colour)<100||lakePaint(colour,-171)>0)throw Error('Lake paint joints '+colour)
+ }
+ for(const k of ['curb','path','brick']){
+  if(lakePaint(rgb(surfaceColors[k]))>0)throw Error('Lost lakeside paving '+k)
+ }
  const c=Math.cos(-1.349),s=Math.sin(-1.349);
  const gate=(x,y,z)=>[-91.21+c*x+s*z,y,159.24-s*x+c*z];
  place(-91.21,159.24,walk);

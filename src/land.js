@@ -1077,6 +1077,17 @@ function makeGroundMaterial(winter){
    }else if(granite>.54)tiles=vec2(g.x*.9991-.0431*g.y,g.y*.9991+.0431*g.x)*vec2(1.28,1.92);
    else if(red>.075&&red<.119)tiles=g*vec2(2.28,3.31);
    else if(red>.12){tiles=g*vec2(2.8,5.7);tiles.x+=.5*mod(floor(tiles.y),2.);}
+   // The lake circuit has 11.5 cm of white between red rubber and lawn.
+   // From white the two colour vectors are (51,148,156) and (108,78,142).
+   // Test the plane and the two finite edges; brick is near the same plane.
+   if(abs(g.x+371.)<55.&&abs(g.y+319.)<95.){
+    vec3 ink=vec3(236.,231.,220.)-255.*closePlan.rgb;
+    float plane=abs(dot(ink,vec3(.737,.8,-1.)));
+    vec2 ends=min(vec2(51.,78.),vec2(ink.g*(51./148.),ink.b-ink.r*(64./108.)));
+    vec2 edge=abs(ink.rg-ends);
+    // Fade just the paving joints, keeping the wet film and snow.
+    pattern*=mix(1.,smoothstep(1.2,1.8,max(plane,min(edge.x,edge.y))),fine);
+   }
    float rim;
    if(courtTile){
     // A line running towards the camera may still be resolved long after
