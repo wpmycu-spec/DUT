@@ -121,7 +121,16 @@ vec3 roomLight(vec3 lit,vec3 p,vec3 n,vec3 rd,float m){
  if(m==6.)return lit;
  vec3 q=vec3(p.x-uChamber.x,p.y,p.z);
  float w=uChamber.y-abs(q.x),d=uChamber.z-abs(q.z);
- if(min(w,d)<-.22)return lit*mix(vec3(1.),vec3(.29,.41,.53),uNight);
+ if(min(w,d)<-.22){
+  // Grass under the open deck is outdoors even while the room is active.
+  // Keep its existing grain through frost and in the shade of the planks.
+  if(m==10.&&uChamber.x==5700.){
+   lit*=vec3(1.)+uGrowth.x*vec3(.084,.097,-.034)+uGrowth.z*vec3(.285,-.052,-.18);
+   lit=mix(lit,vec3(.68,.733,.792)+.87*(lit.g-.392),uGrowth.w);
+   lit*=.68+.32*smoothstep(.34,3.97,-min(w,d));
+  }
+  return lit*mix(vec3(1.),vec3(.29,.41,.53),uNight);
+ }
  float rim=min(max(w,abs(n.x)*1.3),max(d,abs(n.z)*1.3));
  float foot=1.-smoothstep(-.18,.41,p.y);
  float joint=1.-smoothstep(-.1,.93,rim);
@@ -454,14 +463,27 @@ function* assembleRooms(B) {
   // Each texture is shared by every quad using it in a room.
   function batch() {
     const planes=new Map();
+    function layer(mat) {
+      let p=planes.get(mat);
+      if(!p)planes.set(mat,p={xyz:[],uv:[],ix:[]});
+      return p;
+    }
     function quad(mat,verts,s=0,v=0,u=1,t=1) {
-      if(!planes.has(mat))planes.set(mat,{xyz:[],uv:[],ix:[]});
-      const {xyz,uv,ix}=planes.get(mat),n=xyz.length/3;
+      const {xyz,uv,ix}=layer(mat),n=xyz.length/3;
       for(const a of verts)xyz.push(...a);
       uv.push(s,t,u,t,u,v,s,v);ix.push(n,n+1,n+2,n,n+2,n+3);
     }
     return {
       quad,
+      // Keep one pair of vertices per crease across a continuous spread.
+      strip(mat,columns,v,t) {
+        const {xyz,uv,ix}=layer(mat);
+        for(let i=0;i<columns.length;i++){
+          const [a,b,u]=columns[i],n=xyz.length/3;
+          xyz.push(...a,...b);uv.push(u,t,u,v);
+          if(i)ix.push(n-2,n,n+1,n-2,n+1,n-1);
+        }
+      },
       wall(mat,x,y,z,w,h,a=0,s=0,v=0,u=1,t=1) {
         const dx=Math.cos(a)*w/2,dz=-Math.sin(a)*w/2;
         quad(mat,[[x-dx,y+h/2,z-dz],[x+dx,y+h/2,z+dz],
@@ -665,7 +687,9 @@ function* assembleRooms(B) {
       rect(c,x,y,18,4,bare?'#e9e8e3':'#779344');
     }
     for(let k=0;k<3;k++){
-      rect(c,0,150,1536,298,k?'#cde5e811':'#d9e9e932');
+      // Do not draw a straight band of mist across the gaps above the hills.
+      const veil=k?'#cde5e8':'#d9e9e9';
+      rect(c,0,120,1536,328,gradient(c,0,120,0,180,veil+'00',veil+(k?'11':'32')));
       const pitch=49+41*k;
       for(let i=0;i*pitch<=1580;i++){
         const x=i*pitch+random()*pitch*.76-29;
@@ -953,37 +977,71 @@ function* assembleRooms(B) {
       return id==='moment'?[x+dx,y-d,z]:[x+dx,y,z+d];
     }));
   }
-  // One open mechanics book, three variations and all 46 seat tags use
-  // one atlas. Each hand-painted spread is folded over the book's spine.
+  // Six portrait pages above four rows of seat labels. They share the
+  // original 512-square atlas. Keep type close to the aspect of a real page.
   let studyArt;
   function studyAtlas() {
     const c=paper(512,512,1);
-    const titles=['简支梁的弯曲','材料力学笔记','工程力学实验'];
-    for(let i=0;i<3;i++) {
-      const j=128*i;
-      for(let k=0;k<2;k++) {
-        const x=k*256;
-        rect(c,x,j,256,128,gradient(c,x,j,x+256,j,...(k?['#d6c3a1','#fcf0d8','#f8eecf']:['#f3e8cc','#fcf5de','#d2bc98'])));
-        text(c,k?'课堂例题':titles[i],x+(k?36:21),j+20,17,ink,'left',600);
-        text(c,2*i+k+13,x+211,j+112,10,ash);
-        if(k!==i%2) {
-          for(let t=0;t<7;t++) {
-            const y=j+39+t*10;
-            for(let w=0;w<3;w++)rect(c,x+27+w*63,y,43+(w+t+i)%5*4,3,t===4?'#9d4a3c':'#8e8472');
-          }
-          rect(c,x+27,j+42,127,5,'#edc43288');
-        } else {
-          const y=j+66;
-          line(c,[[x+46,y],[x+209,y]],ink,5);
-          for(const col of [x+46,x+209])line(c,[[col,y],[col-9,y+13],[col+9,y+13]],ink,2,true);
-          for(let t=0;t<=i;t++) {
-            const u=x+128+(t-.5*i)*35;
-            line(c,[[u,y-27],[u,y-7]],'#ad3a2a',2);
-            path(c,[[u,y-5],[u+5,y-13],[u-5,y-13]],'#ad3a2a');
-          }
-          line(c,[[x+46,y+24],[x+127,y+43],[x+209,y+24]],jade,2,true);
+    const titles=['简支梁的弯曲','解题步骤','材料力学笔记','课堂例题','工程力学实验','实验记录'];
+    const red='#a33e30',note=(label,u,v,tone=ink,size=11)=>text(c,label,u,v,size,tone,'left');
+    for(let page=0;page<6;page++){
+      const right=page%2;
+      c.save();c.translate(170*(page%3),192*Math.floor(page/3));
+      const tint=c.createLinearGradient(right?0:170,0,right?170:0,0);
+      tint.addColorStop(0,'#957a54');tint.addColorStop(.063,'#dfcfb1');
+      tint.addColorStop(.21,right?'#f7ebcd':'#fff6dd');
+      tint.addColorStop(1,['#f2e6cb','#e9e4d2','#f5e9ce'][page>>1]);
+      rect(c,0,0,170,192,tint);
+      if(page<2)rect(c,right?0:166,0,4,192,red);
+      const left=right?21:14;
+      text(c,titles[page],left,24,15,ink,'left',600);
+      rect(c,left,37,133,1,'#82613b6a');
+      text(c,page+13,right?147:20,176,10,ash);
+      if(page===0){
+        // Point load at midspan and the corresponding bending moment.
+        line(c,[[29,79],[137,79]],ink,3);
+        for(const a of [29,137])line(c,[[a,81],[a-7,92],[a+7,92]],ink,1.6,true);
+        line(c,[[83,46],[83,71]],red,2);
+        path(c,[[83,77],[87,69],[79,69]],red);
+        note('F',91,56,red);note('A',14,76);note('B',143,76);
+        line(c,[[29,98],[137,98]],ash,1);note('L',80,106);
+        line(c,[[29,120],[83,152],[137,120]],jade,2,true);
+        note('M',13,123,jade);note('FL/4',72,129,jade,10);
+      }else if(page===3){
+        note('矩形梁的正应力分布',21,54);
+        rect(c,30,77,34,60,'#68889257');
+        line(c,[[30,77],[64,77],[64,137],[30,137]],ink,1.5,true);
+        line(c,[[21,107],[152,107]],ink,1);
+        path(c,[[111,107],[79,77],[111,77]],'#b14b40bb');
+        path(c,[[111,107],[143,137],[111,137]],jade);
+        note('压',118,82,red);note('拉',94,133,jade);note('中性轴',28,152);
+        line(c,[[62,152],[71,145],[71,108]],jade,1);
+      }else if(page===5){
+        const records=[['次序','F/N','δ/mm','ε/με'],['1','10','0.18','80'],
+          ['2','20','0.35','159'],['3','30','0.53','239'],['4','40','0.71','321']];
+        rect(c,20,51,136,20,'#789b9547');
+        for(let n=0;n<6;n++)rect(c,20,51+20*n,137,1,'#9a8e75');
+        for(let n=0;n<5;n++)rect(c,20+34*n,51,1,101,'#9a8e75');
+        records.forEach((row,a)=>row.forEach((v,b)=>text(c,v,37+34*b,61+20*a,10,a?jade:ink)));
+      }else if(page===4){
+        line(c,[[37,58],[37,143],[150,143]],ink,1.5);
+        note('δ / mm',14,49,ink,9);note('F / N',126,167,ink,9);
+        for(let n=1;n<=4;n++){
+          const u=37+27*n,v=143-20*n;
+          rect(c,37,v,112,1,'#59686840');rect(c,u,62,1,81,'#59686840');
+          note(n*10,u-5,152,ink,9);note((.18*n).toFixed(2),12,v,ink,9);
         }
+        const curve=[0,.18,.35,.53,.71].map((d,n)=>[37+27*n,143-80*d/.72]);
+        line(c,curve,jade,2);
+        for(const [u,v] of curve.slice(1))dot(c,u,v,2.6,red);
+      }else{
+        const rows=right?['跨中受集中力 F，梁长 L。','两支座反力均为 F / 2。','取左半跨，0 ≤ x ≤ L/2。','M(x) = F x / 2','跨中弯矩最大','M = F L / 4']:
+          ['纯弯曲时，横截面','仍保持平面。','正应力沿高度线性变化。','中性轴上正应力为零。','σ = −M y / I','矩形截面  I = b h³ / 12'];
+        const mark=right?5:4;
+        rect(c,left-1,49+19*mark,69,12,'#edc4326e');
+        rows.forEach((v,t)=>note(v,left,55+19*t,t===mark?red:ink));
       }
+      c.restore();
     }
     for(let j=0;j<48;j++) {
       const x=j%12*42,y=384+Math.floor(j/12)*32;
@@ -999,28 +1057,46 @@ function* assembleRooms(B) {
     const depth=side?.462:.449;
     const base=R.id==='lingread'&&!side?.824:.833;
     if(R.id==='future')q.box(0,.803,depth,.434,.058,.29,id%2?ink:jade);
-    q.box(0,base+.006,depth,.416,.012,.286,id%3?ash:'#a13c36',0,'wood');
-    q.box(0,base+.03,depth,.402,.036,.272,'#dbccb0');
-    function pos(u,h,v) {
-      const p=q.wp([u,base+h,depth+v]);p[0]-=R.X;return p;
-    }
-    const art=studyArt??=illustrated(studyAtlas),top=1-(id%3)*.25;
+    // Pick a different book, opening and angle at each place without
+    // advancing the room seed. Keep clear of the centre table sockets.
+    const phase=id*2.4+R.X,turn=sin(phase),bias=cos(1.76*phase),lift=sin(2.64*phase);
+    const edition=(id+row+Math.floor((id-1)/6)+R.X/100)%3;
+    const w=.182+.009*turn,d=side?.111+.003*bias:.119+.005*bias;
+    const book=q.frame(.007*bias,depth+(side?-.023:.005*turn),(side?.033:.066)*lift,base);
+    book.box(0,.0045,0,2*w+.014,.009,2*d+.012,[ink,'#8c4435',jade][edition],0,'wood');
+    const art=studyArt??=illustrated(studyAtlas);
+    const crease=.032+.006*lift;
     for(const s of sides) {
-      const a=s>0?.201:0,b=s>0?0:-.201;
-      const h=dx=>dx===0?.089:.05;
-      // The upper edges meet the two paper quads exactly. A tilted
-      // rectangular stack protruded through the type near each margin.
-      for(const edge of sides){
-        const z=depth+edge*.134;
-        const band=[[a,base+h(a),z],[b,base+h(b),z],[b,base+.046,z],[a,base+.046,z]];
-        q.face(edge<0?band.reverse():band,'#e7d9bc');
+      // The same profile closes the fore edge and carries the printed page.
+      // Let the thicker half of the paper block carry the higher shoulder.
+      const high=crease+.016+.005*s*bias,low=.031+.005*lift+.01*s*bias;
+      const arc=[[0,crease],[.156,high-.003],[.436,high],[1,low]];
+      const rim=z=>arc.map(([r,h])=>book.wp([s*w*r,h,z]));
+      const far=rim(d),near=rim(-d);
+      for(const end of sides){
+        const z=end*d,stack=(end>0?far:near).slice();
+        stack.push(book.wp([s*w,.009,z]));
+        if(end*s>0)stack.reverse();
+        polygonFace([book.wp([0,.009,z]),...stack],'#dfd1b4','stone');
       }
-      R.planes.quad(art,[pos(a,h(a),.134),pos(b,h(b),.134),pos(b,h(b),-.134),pos(a,h(a),-.134)],
-        s>0?.003:.5,top-.248,s>0?.5:.997,top-.002);
+      book.face([[s*w,.009,s*d],[s*w,.009,-s*d],[s*w,low,-s*d],[s*w,low,s*d]],'#d3c3a6');
+      const page=2*edition+(s<0?1:0),top=1-192*Math.floor(page/3)/512;
+      const start=170*(page%3)+(s>0?169:1),columns=[];
+      for(let i=0;i<arc.length;i++){
+        far[i][0]-=R.X;near[i][0]-=R.X;
+        columns[s>0?3-i:i]=[far[i],near[i],(start-s*168*arc[i][0])/512];
+      }
+      R.planes.strip(art,columns,top-191/512,top-1/512);
     }
-    q.box(.005,base+.091,depth-.012,.012,.004,.282,'#b43c2d',0,'flat');
+    if(edition===0){
+      const ribbon=(h,z,k)=>[[-.0035+k,h,-d-z],[.0035+k,h,-d-z]];
+      const [a,b]=ribbon(crease,.0005,0),[c,e]=ribbon(.01,.006,.003),[f,g]=ribbon(.003,.015,.006);
+      book.face([a,b,e,c],'#a0382a','flat');book.face([c,e,g,f],'#9e3527','flat');
+    }
     const u=(id-1)%12*42,v=128-Math.floor((id-1)/12)*32;
-    const tag=(a,b)=>pos(a,R.id==='future'?-.057:.003,b);
+    const tag=(a,b)=>{
+      const p=q.wp([a,base+(R.id==='future'?-.057:.003),depth+b]);p[0]-=R.X;return p;
+    };
     R.planes.quad(art,[tag(.363,.055),tag(.245,.055),tag(.245,-.035),tag(.363,-.035)],
       (u+1)/512,(v-31)/512,(u+41)/512,(v-1)/512);
   }
@@ -1147,7 +1223,8 @@ function* assembleRooms(B) {
           const u=x+92*s,v=208+s*69;
           dot(desk,u,v,19,'#08242b75');dot(desk,u,v,17,'#9f8660');
           dot(desk,u,v,16,'#174150');dot(desk,u,v,13,'#133644');
-          rect(desk,x-60,y-51,126,95,'#1218193c');
+          // The book centres sit .391 m either side of the long axis.
+          for(let k=0;k<4;k++)rect(desk,x-54-2*k,208+124*s-40-2*k,111+4*k,80+4*k,'#12181913');
           for(let k=0;k<400;k++)rect(desk,x-143+random()*286,y-78+random()*156,1.3,.91,'#e7fffe27');
         }
         if(j<2)rect(desk,x+159,0,3,416,'#341e17');
@@ -2102,8 +2179,8 @@ function* assembleRooms(B) {
     // indoor window views, including season and time-of-day changes.
     // A shallow dome keeps the horizon level when the player turns in
     // place. The last band closes overhead without visible cube corners.
-    const dome=[[24,-6.8,.06],[24,-1.2,.35],[24,1.55,.55],[23.9,4.98,.684],
-      [22.4,10.8,.814],[18.2,16.7,.906],[12,21.41,.963],[6,23.9,.983],[0,24.66,.999]];
+    const dome=[[24,-6.8,.06],[24,-1.2,.35],[24,1.55,.549],[23.9,4.98,.721],
+      [22.4,10.8,.839],[18.2,16.7,.906],[12,21.41,.963],[6,23.9,.983],[0,24.66,.999]];
     const sample=(i,[r,y])=>[r*Math.sin(i*TAU/48),y,-1.39-r*Math.cos(i*TAU/48)];
     const skyU=i=>.025+.95*Math.abs(1-((i+14)%48)/24);
     for(let i=0;i<48;i++)for(let j=1;j<dome.length;j++) {
@@ -2111,14 +2188,7 @@ function* assembleRooms(B) {
       planes.quad(vista,[sample(i,hi),sample(i+1,hi),sample(i+1,lo),sample(i,lo)],
         skyU(i),lo[2],skyU(i+1),hi[2]);
     }
-    b.box(0,-3.34,0,52.8,.34,52.8,'#506649',0,'flat');
-    // Let the timber edge and the crowns of the trees hide the lower
-    // horizon. They remain separate meshes, so the foreground moves
-    // against the distant campus silhouette as the player crosses the deck.
-    for(let i=-9;i<=9;i++) {
-      const x=i*1.97,z=-17.77-1.874*Math.sin(i*1.364);
-      b.oval(x,-1.419+.51*Math.cos(i*2.397),z,2.22,1.047,1.626,i%2?'#517339':'#385f40','leaf');
-    }
+    b.box(0,-3.34,0,52.8,.34,52.8,'#4e6942',0,'lawn');
     b.box(0,-.24,-l+.13,17.98,.47,.445,railing,0,'wood');
     rect(deck,-a,-l,2*a,l+cut,'#543a2d');
     for(let j=0;j<51;j++) {
@@ -2129,46 +2199,175 @@ function* assembleRooms(B) {
         rect(deck,x,z,5.272,.013,'#fbc88f8a');
       }
     }
+    // The timber covers the tiled floor's original grain. Paint along the
+    // planks and stamp soft contact at the feet on the same lazy floor map.
+    R.floor.decorate(c=>{
+      const grain=randomSeed(64117);
+      for(let j=0;j<51;j++){
+        const z=-l+j*.227;
+        rect(c,-a,z,2*a,.21,gradient(c,0,z,0,z+.21,'#ffe6bc19','#97643502','#30180e39'));
+        for(let k=0;k<8;k++)rect(c,-a+2*a*grain(),z+.03+.14*grain(),.22+1.71*grain(),.022,
+          k%2?'#351c1930':'#ffd8a623');
+      }
+    });
     function rail(x,z,angle,w,count) {
       const p=b.frame(x,z,angle);
+      R.floor.decorate(c=>{
+        c.save();c.translate(x,z);c.rotate(-angle);
+        rect(c,-w/2,-.34,w,.68,gradient(c,0,-.34,0,.34,'#29160d00','#28170d65','#29160d00'));
+        c.restore();
+      });
       for(const y of [.26,1.113])p.box(0,y,0,w,.128,.122,railing,0,'wood');
       for(let j=0;j<count;j++) {
         const x0=w*(j/count-.5),x1=x0+w/count;
         for(const sign of sides)p.beam([x0,.68-.37*sign,.009*sign],[x1,.68+.37*sign,.009*sign],.061,.063,railing,'wood');
       }
       for(let i=0;i<=count;i++) {
-        const xx=w*(i/count-.5);
+        const xx=w*(i/count-.5),[px,pz]=p.pt(xx,0);
+        R.floor.contact(px-R.X,pz,.281,.281,.97);
         p.box(xx,.59,0,.131,1.18,.129,railing,0,'wood');
         p.box(xx,1.194,0,.165,.044,.165,'#422c22',0,'wood');
         if(i%2===1)p.box(xx,1.23,0,.127,.039,.128,'#ffe2a6',0,'lit');
       }
     }
+    // A pair of flowering and golden trees frame the view from the doorway.
+    // Pack three sprays on each fork in the same format as the street trees.
+    const sprays=8*12*3+19*6+4*5*6+26*5,positions=new Float32Array(sprays*12);
+    const uv=new Uint8Array(sprays*8),shade=new Uint8Array(sprays*16);
+    let count=0;
+    function spray(base,az,pitch,span,long,kind,light,flip,bare) {
+      const u=sin(az),v=cos(az),r=sin(pitch),h=cos(pitch);
+      const tile=kind===3?4:kind===4?3:kind,sector=(round(az*24/TAU)%24+24)%24;
+      const roll=.34*sin(1.76*az+base[1]),fold=Math.min(.172,.089*span)*cos(az+base[2]);
+      for(let i=0;i<4;i++,count++) {
+        const end=i>1,side=i===1||i===2?1:-1;
+        const across=side*span*.5,along=long*(end?.996:-.004);
+        const tilt=roll*across+(end?fold:-fold)*side;
+        positions[count*3]=base[0]+u*(along*r+tilt*h)+v*across;
+        positions[count*3+1]=base[1]+along*h-tilt*r;
+        positions[count*3+2]=base[2]+v*(along*r+tilt*h)-u*across;
+        uv[count*2]=2*(tile%4)+(flip?side<0:side>0);
+        uv[count*2+1]=(tile<4?2:0)+Number(end)+(bare?0:64);
+        const t=light*(end?1.136:.826);
+        shade[4*count]=91*t;
+        shade[4*count+1]=138*t;
+        shade[4*count+2]=(67*t&248)|(sector%8);
+        shade[4*count+3]=8*sector+kind;
+      }
+    }
+    // The uppermost bough carries on from the trunk. Share a ring
+    // across each elbow, with no end caps cutting through the next limb.
+    const wood=[],normals=[],dye=[],index=[],bark=rgb('#594435');
+    const axis=V3(),radial=V3(),twist=new T.Quaternion();
+    function taper(points,n) {
+      for(let j=0;j<points.length;j++){
+        const p=points[j-1]||points[j],q=points[j+1]||points[j];
+        axis.set(q[0]-p[0],q[1]-p[1],q[2]-p[2]).normalize();
+        twist.setFromUnitVectors(Yaxis,axis);
+        const [x,y,z,r]=points[j],start=wood.length/3;
+        for(let i=0;i<n;i++){
+          const a=TAU*i/n,u=start+i,v=start+(i+1)%n;
+          radial.set(cos(a),0,sin(a)).applyQuaternion(twist);
+          wood.push(x+r*radial.x,y+r*radial.y,z+r*radial.z);
+          normals.push(radial.x,radial.y,radial.z);dye.push(...bark,MM.bark);
+          if(j)index.push(u-n,u,v-n,u,v,v-n);
+          if(j===points.length-1)index.push(u,start+n,v);
+        }
+        if(j===points.length-1){
+          wood.push(x+.073*axis.x,y+.073*axis.y,z+.073*axis.z);
+          normals.push(axis.x,axis.y,axis.z);dye.push(...bark,MM.bark);
+        }
+      }
+    }
+    function tree(x,z,tall,kind) {
+      const dx=.29*sin(z+x),dz=.24*cos(x-z);
+      const trunk=[[x-.12*dx,-3.28,z-.39*dz,.287],[x,1.16,z,.187],
+        [x+.5*dx,2.575,z+.5*dz,.121],[x+dx,3.99,z+dz,.051]];
+      for(let k=0;k<12;k++) {
+        // Retain the original two samples per fork, including the old colour pick.
+        const t=k/11,a=k*2.4+x,turn=sin(a*3.76),rise=random(),reach=random();
+        const r=(1.87+reach*.964)*(1-.71*t*t),gauge=.089-.045*t;
+        const from=[x+dx*t,1.16+2.83*t,z+dz*t,gauge*(1.27-.27*t)];
+        const tip=k===11?4.68+.47*rise:tall*.75-.5+.682*rise+1.69*t;
+        const bend=[from[0]+.46*r*sin(a+.25*turn),mix(from[1],tip,.46),
+          from[2]+.46*r*cos(a+.25*turn),gauge*.566];
+        const p=[from[0]+r*sin(a),tip,from[2]+r*cos(a),gauge*.254];
+        if(k===11)taper([...trunk,bend,p],9);
+        else taper([from,bend,p],5);
+        const flare=1.17-.63*t+.13*turn,light=.852+.205*t+.103*reach;
+        spray(bend,a+.56,.562+.35*rise,2.845,2.64,kind,.811*light,k%2,true);
+        spray(p,a-.37,flare,2.54,2.23+.49*reach,kind,light,k%2,true);
+        spray(p,a+.64,.16+.532*rise,2.36,2.87-.41*reach,kind,light,!(k%2),false);
+      }
+    }
+    // A second, lower row breaks up the soft painted treetops at the
+    // horizon and shifts against them as the reader crosses the deck.
+    for(let i=-9;i<=9;i++) {
+      const x=i*1.97,z=-17.77-1.874*sin(i*1.364),h=4.02+.76*cos(i*2.397);
+      for(let j=0;j<6;j++){
+        const a=j*2.4+i,tilt=.663-.102*j+.113*sin(i+j);
+        spray([x,-3.184,z],a,tilt,2.94,h+.45*cos(a),i%4?0:1,.731+.047*j,j%2,i%4===0||j%2);
+      }
+    }
     rail(0,-l+.164,0,17.49,11);
     for(const s of sides) {
       rail(s*(a-.142),-3.427,PI/2,11.46,7);
-      // Nearby canopy cuts across the horizon, with gaps for the sunset.
       for(let j=0;j<4;j++) {
         const x=s*(j===0?6.59:10.04+random()*3.9),z=-14.84+4.15*j,tall=3.8+random()*2.24;
-        b.cyl(x,.4,z,.132,.284,7.36,'#594439',10,'bark');
-        for(let k=0;k<12;k++) {
-          const dx=Math.sin(k*2.4)*2.28,dz=Math.cos(k*2.4)*1.71;
-          const y=tall-.39+random()*1.41;
-          if(k<5)b.rod([x,1.35,z],[x+dx,y,z+dz],.079,'#534236',6,'bark');
-          b.oval(x+dx,y,z+dz,1.674,1.306,1.62,pick(['#324d37','#596f3b','#3e5e3a']),'leaf',12);
-          if(k%2===0)b.oval(x+dx*1.55,y-.162,z+dz*1.61,1.246,.988,1.211,'#4c6c3d','leaf');
-        }
+        tree(x,z,tall,j===0?(s<0?3:4):0);
       }
       for(const z of [-6.76,-1.28]) {
         const x=s*8.14;
         b.box(x,.336,z,.854,.636,3.26,'#774432',0,'wood');
         for(let k=0;k<5;k++)b.box(x,.125+.107*k,z,.891,.039,3.297,railing,0,'wood');
+        // Evergreen centres keep their needles through winter. Flowering
+        // shoots around them shed leaves, revealing the soil and timber lip.
+        b.box(x,.649,z,.764,.033,3.14,'#47372b');
         for(let j=-2;j<=2;j++) {
-          b.oval(x,.824,z+j*.593,.441,.456,.52,'#5c833b','leaf');
-          for(let k=0;k<3;k++)b.oval(x+s*.21,1.03+random()*.21,z+j*.59+k*.109,.079,.076,.062,
-            k===1?'#f7b391':'#c34c55','flat');
+          const lift=random(),tilt=random(),bud=random(),a=2.4*j+z+s+bud;
+          const base=[x+.07*sin(a),.652,z+j*.59+.108*cos(a)],h=.516+.249*lift;
+          spray(base,a,.103*tilt,.421,h,1,.996,j%2,true);
+          for(let k=0;k<3;k++){
+            // Even a small pine carries the atlas's full winter droop.
+            const dir=a+k*TAU/3+.17*sin(tilt*4+k);
+            spray(base,dir,.396+.079*cos(dir+j),.439,h*(.842+.073*sin(dir-j)),1,.844,k%2,true);
+          }
+          for(const k of sides){
+            const tip=[x+k*.187,.656,base[2]+.128*sin(a+k)];
+            spray(tip,a+k*1.44,.362+.231*tilt,.427,.396+.093*k*cos(a),j%2?3:0,.88,k>0,(k>0)===(j%2===0));
+          }
         }
+        R.floor.contact(x,z,.831,2.95,.68);
         R.block(x,z,.895,3.285);
       }
+    }
+    // Irregular low growth between the taller trees and the elevated rail.
+    for(let j=0;j<26;j++){
+      const side=j>=14,step=side?(j-14)%6:j;
+      const x=side?(j<20?-1:1)*(10.87+1.36*sin(4.21*j)):(j-6.5)*1.826;
+      const z=side?-10.42+step*2.16:-12.7+1.23*cos(4.42*j);
+      const h=1.12+.368*cos(3.712*j);
+      for(let k=0;k<5;k++){
+        const dir=k*2.4+j;
+        spray([x,-3.193,z],dir,.816-.147*k,1.464,h+.228*sin(dir),j%3?0:1,.766+.041*k,k%2,!((j%3)&&k%2));
+      }
+    }
+    const limbs=new T.BufferGeometry();
+    limbs.setAttribute('position',new T.Float32BufferAttribute(wood,3));
+    limbs.setAttribute('normal',new T.Float32BufferAttribute(normals,3));
+    limbs.setAttribute('finish',new T.Uint8BufferAttribute(dye,4,true));
+    limbs.setIndex(index);faceBatch(R.X,0).appendSurface(b,limbs);
+    if(typeof groveIndex==='function') {
+      const g=new T.BufferGeometry();
+      g.setAttribute('position',new T.BufferAttribute(positions,3));
+      g.setAttribute('uv',new T.BufferAttribute(uv,2));
+      g.setAttribute('shade',new T.BufferAttribute(shade,4,true));
+      g.setIndex(groveIndex(sprays));
+      g.computeBoundingSphere();g.boundingSphere.radius+=.28;
+      // The grove material is built after the rooms. Bind it on first entry.
+      const crown=rooms.get(R.X).crown=new T.Mesh(g,null);
+      crown.name='在水一方 · 露台树冠';
+      R.root.add(crown);
     }
     // Open glazed doors separate a compact serving area from the terrace.
     const facade=b.frame(0,cut,PI);
@@ -2278,6 +2477,7 @@ function* assembleRooms(B) {
       for(const k of sides)for(const t of sides) {
         const q=p.frame(.475*k,t*.862,t<0?PI:0);
         p.box(.789*k,.369,t*.438,.069,.738,.069,weave);
+        R.floor.contact(x+.789*k,z+t*.438,.193,.193);
         q.box(0,.431,0,.591,.086,.526,weave);
         q.box(0,.511,-.051,.481,.089,.418,'#787c6b');
         q.box(0,.829,.205,.478,.396,.088,'#4e594f');
@@ -2285,6 +2485,7 @@ function* assembleRooms(B) {
         for(let j=0;j<6;j++)q.box(0,.58+j*.083,.299,.568,.018,.014,'#5b6257',0,'wood');
         for(const u of sides) {
           q.box(.253*u,.235,0,.049,.468,.453,weave);
+          R.floor.contact(x+.475*k+.253*u,z+t*.862,.145,.52,.79);
           q.box(.264*u,.606,.023,.045,.303,.473,weave);
         }
       }
@@ -5651,7 +5852,11 @@ function* assembleRooms(B) {
       if(recent.length>(compactRooms?0:2))unload(recent.shift(),next);
     }
     active=next;
+    // Only the terrace uses the view as a sky. Its dome is a backdrop,
+    // not a wall for screen-space contact shadows at the latitude seams.
+    vista.depthWrite=active?.X!==5700;
     if(!active){chamberProfile.value.set(0,0,0,0);return;}
+    if(active.crown)active.crown.material=canopyMaterial;
     if(active.readers){
       showReaders??=readerStage();
       showReaders(active);
