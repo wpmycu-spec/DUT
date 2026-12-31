@@ -112,7 +112,7 @@ function campusGuideLabel(frame,y,z,w,title,arrow,reverse,ink,accent){
   const dy=(arrow==='↑'?1:arrow==='↓'?-1:0)*flip;
   const x=(dx<0?-1:1)*(w/2-.231);
   const span=Math.min(w-.681,Math.max(.79,title.length*.304));
-  frame.sign(dx<0?.111:-.111,y,z,span,.255,title,ink);
+  frame.sign(dx<0?.111:-.111,y,z,span,.255,title,ink,null,0,'guide');
   const pt=(u,v)=>[x+u*dx-v*dy,y+u*dy+v*dx,z];
   frame.face([pt(-.117,-.026),pt(.013,-.026),pt(.013,.026),pt(-.117,.026)],accent,'flat');
   frame.face([pt(.013,-.097),pt(.126,0),pt(.013,.097)],accent,'flat');
@@ -664,8 +664,10 @@ function* assembleAvenue(B){
     // the pole into the footway. The lowest board clears walkers' heads.
     const atRoses=r===middle&&s===24&&d<0;
     const lift=atRoses?.509:0;
-    post.cyl(0,1.66+lift*.5,0,.046,.077,3.21+lift,metal,9,'metal');
-    post.cyl(0,3.351+lift,0,.038,.11,.116,'#d3dcd8',9,'metal');
+    // Run the upright through the cap. It should stay as long as the
+    // blade signs even when looking down the whole length of the path.
+    post.continuous(()=>post.cyl(0,1.698+lift*.5,0,.046,.077,3.274+lift,metal,9,'metal'));
+    post.cyl(0,3.321+lift,0,.038,.11,.116,'#d3dcd8',9,'metal');
     if(atRoses){
       // The brackets meet the gap and the upper lip, clear of the text.
       for(const y of [2.809,3.777])post.box(0,y,.302,.079,.031,.608,metal,0,'metal');
@@ -678,7 +680,7 @@ function* assembleAvenue(B){
     for(const reverse of [false,true]){
       const a=reverse?g.frame(0,0,PI):g;
       a.box(0,3.017,.095,2.66,.464,.037,navy,0,'flat');
-      a.sign(0,3.083,.127,1.263,.292,street,'#fffffa');
+      a.sign(0,3.083,.127,1.263,.292,street,'#fffffa',null,0,'guide');
       a.sign(0,2.862,.127,1.50,.096,street==='修齐路'?'XIUQI  LU':'XIUYUAN  LU','#e8e9dd');
       for(const s of signs){
         const name=street==='修齐路'?(a.s*s>0?'北':'南'):(a.c*s>0?'东':'西');

@@ -3705,6 +3705,9 @@ function layoutSigns(){
   if(textureTier&&(style==='magnolia'&&text==='玉兰花枝'||style==='kai'&&text==='玉兰大道')){
    ow=round(372*w);oh=round(372*h)
   }
+  if(textureTier&&style==='guide'){
+   ow=max(ow,round(301*w));oh=max(oh,round(301*h))
+  }
   if(style==='dut')ow=oh=180;
   // Pack the inscription sideways in a normal row. Match its resolution
   // to the short screen edge so small displays don't fade it across the road.
@@ -3903,6 +3906,13 @@ async function drawSigns(checkpoint,prepared){
     mask+=mask*(1.-mask)*detail*(mask-.02);
     // Suppress stray coverage from adjacent glyphs before fading. A
     // fixed alpha test after the fade would make dark strokes pop off.
+    // At arm's length a single atlas texel can span several screen
+    // pixels. Narrow its soft edge, retaining the original area when
+    // the sign is oblique or its strokes approach one screen pixel.
+    float width=max(footprint.x,footprint.y);
+    float zoom=1.-smoothstep(.19,.94,width);
+    float stroke=.146+.458*width;
+    mask=mix(mask,smoothstep(.496-stroke,.496+stroke,mask),.861*zoom);
     float edge=mix(.26,.045,detail);
     mask*=smoothstep(.43*edge,edge,mask);
     mask*=1.-smoothstep(5.5,11.,span);
