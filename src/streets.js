@@ -176,13 +176,13 @@ function dongshanBays(f,bays,s,{num,paint,pitch,floors,variant}){
  // Keep UVs in the original wall grid so lights and curtains don't start
  // repeating from window zero every time a run of brickwork is split.
  function strip(i,j,y,top,z,colour,style,columns=j-i,rows=floors-1){
-  const l=edge(i),r=edge(j),v=y?1:0;
+  const l=edge(i),r=edge(j);
   const p=[[l,y,z],[r,y,z],[r,top,z],[l,top,z]];
   polygonFace(p.map(q=>f.wp(q)),colour,20+style,
-   [[i,v],[i+columns,v],[i+columns,v+rows],[i,v+rows]]);
+   [[i,1],[i+columns,1],[i+columns,1+rows],[i,1+rows]]);
   shapeStats.facades++
  }
- strip(0,bays,0,pitch,0,paint,variant,bays,1);
+ f.facade([edge(0),0,0],[edge(bays),0,0],pitch,bays,1,paint,variant);
  let start=0;
  for(const i of starts){
   const end=i+span,l=edge(i),r=edge(end),x=(l+r)*.5;

@@ -258,10 +258,7 @@ function stairFront(f,len,bays,h,floors,color,style,red){
  const half=len*.5,n=floor((bays-1)*.5),u=half-len*n/bays;
  f.facade([-half,0,0],[-u,0,0],h,n,floors,color,style);
  f.facade([-u,0,.093],[u,0,.093],h,bays-2*n,floors*2,red?'#806257':'#74827e',2);
- const side=[[u,0,0],[half,0,0],[half,h,0],[u,h,0]];
- polygonFace(side.map(p=>f.wp(p)),color,20+style,
-  [[bays-n,0],[bays,0],[bays,floors],[bays-n,floors]]);
- shapeStats.facades++;
+ f.facade([u,0,0],[half,0,0],h,n,floors,color,style,bays-n);
  for(const x of [-u,u])f.box(x,h*.5,.091,.238,h,.244,red?'#cbb699':'#d5d3c8');
 }
 function blockRoof(edge,p,type,level,color,red,bare){

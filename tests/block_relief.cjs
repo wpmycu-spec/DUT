@@ -12,7 +12,12 @@ const source=['core','grading','cycling','blocks'].map(n=>read('src/'+n+'.js')).
 const game=Function('THREE','WORLD',source+`
  fitStreetGrades();indexCampusRoads();
  const records=[],classify=blockType,api=Builder.prototype,put=api.box,grid=api.facade,poly=polygonFace;
- let target;
+ const plinth=blockFooting;
+ let target,footing=false;
+ blockFooting=function(){
+  footing=true;
+  try{return plinth.apply(this,arguments)}finally{footing=false}
+ };
  blockType=b=>{
   target={b,panels:[],boxes:[],windows:[]};records.push(target);
   return classify(b)
@@ -26,7 +31,9 @@ const game=Function('THREE','WORLD',source+`
   return grid.apply(this,arguments)
  };
  polygonFace=function(p,c,m,uv){
-  if(m==='ashlar'||m===MM.ashlar)target.panels.push({p,uv});
+  // The stepped infill in a hillside bay has the same stone finish,
+  // but only the continuous outer plinth needs a mitre at every corner.
+  if(footing&&(m==='ashlar'||m===MM.ashlar))target.panels.push({p,uv});
   return poly.apply(this,arguments)
  };
  genericCampus(B);

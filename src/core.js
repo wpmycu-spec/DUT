@@ -501,14 +501,16 @@ class CampusFaces{
   return g
  }
 }
+function faceBatch(x,z){
+ const k=(cycleRecord?.batch||batchKey(x,z))+'/'+forcedLOD;
+ let bb=triBatches.get(k);
+ if(!bb){bb=new CampusFaces(forcedLOD);triBatches.set(k,bb)}
+ return bb
+}
 function polygonFace(points,c,m,uv=null,nrm=null,bb=null){
  if(points.length<3)return;
  const [a,b,d]=points;
- if(!bb){
-  const k=(cycleRecord?.batch||batchKey(a[0],a[2]))+'/'+forcedLOD;
-  bb=triBatches.get(k);
-  if(!bb){bb=new CampusFaces(forcedLOD);triBatches.set(k,bb)}
- }
+ if(!bb)bb=faceBatch(a[0],a[2]);
  bb.ensure(points.length,!!uv);
  const normals=Array.isArray(nrm)?nrm:null;
  let normal=normals?normals[0]:nrm||V3(b[0]-a[0],b[1]-a[1],b[2]-a[2]).cross(V3(d[0]-a[0],d[1]-a[1],d[2]-a[2])).normalize();
@@ -533,6 +535,61 @@ function polygonFace(points,c,m,uv=null,nrm=null,bb=null){
   }
   if(i>1){bb.idx[bb.indexCount++]=start;bb.idx[bb.indexCount++]=j-1;bb.idx[bb.indexCount++]=j}
  }shapeStats.faces++;
+}
+// At a sloping verge the first row of glass must end on a sill, not
+// in the soil. Keep whole upper storeys and the original occupied-room
+// seeds. End groups of lower bays on a stepped masonry water table.
+// All coordinates remain in the original wall's batch, with byte UVs.
+function bankWindows(p,h,bays,rows,colour,style,first){
+ const [[x,y,z],[u,v,w]]=p;
+ if(forcedLOD===4||x>3800||y!==v||bays<1||rows<1||!Number.isInteger(bays)||!Number.isInteger(rows))return false;
+ const a=(u-x)/bays,b=(w-z)/bays,pitch=h/rows,length=hypot(a,b);
+ if(length<.1||pitch<.36)return false;
+ const nx=-b/length,nz=a/length;
+ // Match the bottom of the outside frame in the facade shader.
+ const sill=style===2?.132:style===3?.178:style===1?.191:.199;
+ const rim=style===2?.499:style===3?.286:style===1?.355:.327;
+ const start=y+sill*pitch-.159;
+ let lifts=null,highest=0;
+ for(let i=0;i<bays;i++){
+  const cx=x+(i+.5)*a,cz=z+(i+.5)*b;
+  let grade=-Infinity;
+  // Include the edge of the stone reveal as well as its face. The
+  // floor and the planting follow the same triangulated height field.
+  for(let j=-2;j<=2;j++){
+   const xx=cx+a*rim*j*.5,zz=cz+b*rim*j*.5;
+   grade=max(grade,terrain(xx,zz),terrain(xx+.13*nx,zz+.13*nz))
+  }
+  if(grade<=start)continue;
+  const top=(grade+.159-y)/pitch,skip=floor(top);
+  let cut=Math.ceil((top-skip-sill)*8/(1-sill));
+  if(cut>4)cut=8;
+  const rise=min(rows*8,8*skip+max(0,cut));
+  if(!lifts)lifts=new Uint16Array(bays);
+  lifts[i]=rise;highest=max(highest,rise)
+ }
+ if(!lifts)return false;
+ const batch=faceBatch(x,z);
+ const at=(i,t)=>[i===bays?u:x+i*a,y+pitch*t,i===bays?w:z+i*b];
+ function panel(i,j,lo,hi,paint=colour,m=20+style,left=first+i,base=floor(lo),right=first+j,top=hi){
+  const uv=[[left,base],[right,base],[right,top],[left,top]];
+  polygonFace([at(i,lo),at(j,lo),at(j,hi),at(i,hi)],paint,m,uv,null,batch);
+ }
+ const split=Math.ceil(highest/8);
+ if(split<rows)panel(0,bays,split,rows);
+ for(let i=0;i<bays;){
+  const lo=lifts[i]/8,upper=Math.ceil(lo);
+  let j=i+1;
+  while(j<bays&&lifts[j]===lifts[i])j++;
+  if(lo>0){
+   const wide=clamp(round((j-i)*length/.964),1,255),courses=clamp(round(lo*pitch/.341),1,255);
+   panel(i,j,0,lo,style===3?'#927d70':'#9b9388',MM.ashlar,0,0,wide,courses)
+  }
+  if(lo<upper)panel(i,j,lo,upper);
+  if(upper<split)panel(i,j,upper,split);
+  i=j
+ }
+ return true
 }
 let treeList=[];
 // Lamp heads, in the local upright frame. Y, reach, half width,
@@ -631,9 +688,11 @@ class Builder{
   const v=p.map(t=>this.wp(t));
   for(let i=2;i<v.length;i++)polygonFace([v[0],v[i-1],v[i]],c,m,null,null,batch)
  }
- facade(a,b,h,bays,floors,color,variant=0){
-  let p=[a,b,[b[0],b[1]+h,b[2]],[a[0],a[1]+h,a[2]]].map(t=>this.wp(t));
-  polygonFace(p,color,20+variant,[[0,0],[bays,0],[bays,floors],[0,floors]]);shapeStats.facades++
+ facade(a,b,h,bays,floors,color,variant=0,first=0){
+  const p=[a,b,[b[0],b[1]+h,b[2]],[a[0],a[1]+h,a[2]]].map(t=>this.wp(t));
+  if(!bankWindows(p,h,bays,floors,color,variant,first))
+   polygonFace(p,color,20+variant,[[first,0],[first+bays,0],[first+bays,floors],[first,floors]]);
+  shapeStats.facades++
  }
  sign(x,y,z,w,h,text,fg='#ffffff',bg=null,yaw=0,style='sans'){
   let [u,v]=this.pt(x,z);signs.push({x:u,y:y+this.y,z:v,w,h,text:String(text),fg,bg,a:yaw+this.a,style})
