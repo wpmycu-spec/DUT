@@ -47,11 +47,12 @@ function toWalk([X,Y,Z]){
          (X-pavilion.x)*pavilion.s+(Z-pavilion.z)*pavilion.c]
 }
 const originalBeam=Builder.prototype.beam,originalBox=Builder.prototype.box;
+function northJoint([x,,z]){
+  const u=(x-white.x)*white.c-(z-white.z)*white.s,v=(x-white.x)*white.s+(z-white.z)*white.c;
+  if(abs(u-1.18)<2.2&&v<-7&&v>-10)northJoints.push([u,v]);
+}
 Builder.prototype.beam=function(a,b,w,d,c,m,rod){
-  if(w===.142||c==='#968a80')for(const end of [a,b]){
-    const [x,,z]=this.wp(end),u=(x-white.x)*white.c-(z-white.z)*white.s,v=(x-white.x)*white.s+(z-white.z)*white.c;
-    if(abs(u-1.18)<2.2&&v<-7&&v>-10)northJoints.push([u,v]);
-  }
+  if(w===.142||c==='#968a80')for(const end of [a,b])northJoint(this.wp(end));
   if(this.x===white.x&&this.z===white.z&&a[0]<-4&&abs(abs(a[2])-2.34)<.05)
     whiteRails.push({a,b,w,m,band:detail()});
   if(c==='#bfa076'&&m==='wood'&&w===.061&&d===.072)braces.push([this.wp(a),this.wp(b)]);
@@ -80,10 +81,14 @@ Builder.prototype.box=function(x,y,z,w,h,d,c,a,m){
   if(w===.206&&h===.119&&d===.172&&m==='metal')caps.push(local(this.wp([x,y,z])));
   return originalBox.apply(this,arguments);
 };
+const originalFace=Builder.prototype.face;
+Builder.prototype.face=function(p,c,m){
+  if(c==='#b9ab9e')for(const q of p)northJoint(this.wp(q));
+  return originalFace.apply(this,arguments);
+};
 buildLake(B);
 const {scene,ticks}=vm.runInContext('({scene,ticks})',context);
 const beforeAvenue=ticks.length;
-const originalFace=Builder.prototype.face;
 Builder.prototype.face=function(p,c,m){
   if(c==='#626861'&&m==='metal'){
     assert.equal(detail(),2);
@@ -337,7 +342,8 @@ bothWays('白色步桥',white.coords([[-21.4,0],[39.58,0]]),[0,1.21,-1.21]);
 // Keep every column of the paved apron above the grass and walk it both ways.
 assert(northJoints.every(([,v])=>v<=-9.229),'伸缩缝或路缘石穿入北坡脚');
 for(const d of [-1,1]){
-  assert(northJoints.some(([u,v])=>hypot(u-1.18-2.1*d,v+9.23)<.002),'北坡路缘石与栏脚脱开');
+  for(const edge of [-.071,.071])
+    assert(northJoints.some(([u,v])=>hypot(u-1.18-2.1*d-edge,v+9.23)<.002),'北坡路缘石与栏脚脱开');
   const reach=d<0?9.23:11.92;
   for(let x=-.88;x<3.27;x+=.047){
     const clearance=white.floor(x,reach*d)-white.g(x,reach*d);

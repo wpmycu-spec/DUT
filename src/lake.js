@@ -3303,16 +3303,24 @@ function* assembleLake(B) {
           for(let j=0;j<n;j++){
             const s=length*j/n,t=length*(j+1)/n,c=j%3?'#c6bbad':'#b9ab9e';
             if(entrance&&j<3){
-              // Splay the first kerbs out to the ends of the stair rails.
-              // The uphill shoulder crosses three short changes of grade.
-              const a=j?frame.pt(s,z):crossing.pt(1.18+2.1*d,-northLip),b=frame.pt(t,z);
-              const point=u=>{
+              // Fan the path out to the post feet. Each pair of adjacent
+              // stones shares a full-width end, including at the elbow.
+              const foot=r=>crossing.pt(1.18+2.1*d+r,-northLip);
+              const point=(u,r)=>{
+                const a=j?frame.pt(s,z+r):foot(r),b=frame.pt(t,z+r);
                 const x=mix(a[0],b[0],u),v=mix(a[1],b[1],u);
-                return [x,B.g(x,v)+.006,v];
+                return [x,B.g(x,v)+.07,v];
               };
-              const pieces=d<0?4:1,old=forcedLOD;
+              if(!j)B.ground([foot(0),foot(-d*.64),frame.pt(t,z-d*.64),frame.pt(t,z)],'pinkwalk');
+              const drop=([x,h,v])=>[x,h-.128,v],pieces=d<0?4:1,old=forcedLOD;
               forcedLOD=1;
-              for(let k=0;k<pieces;k++)B.beam(point(k/pieces),point((k+1)/pieces),.142,.128,c,'stone');
+              for(let k=0;k<pieces;k++){
+                const a=point(k/pieces,-.071),b=point(k/pieces,.071);
+                const p=point((k+1)/pieces,-.071),q=point((k+1)/pieces,.071);
+                B.face([a,b,q,p],c);
+                B.face([a,p,drop(p),drop(a)],c);
+                B.face([b,drop(b),drop(q),q],c);
+              }
               forcedLOD=old;
             }else frame.beam([s,frame.g(s,z)+.029,z],[t,frame.g(t,z)+.029,z],.142,.082,c,'stone');
           }
