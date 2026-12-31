@@ -11,7 +11,8 @@ const assert=require('node:assert/strict');
 const root=path.join(__dirname,'..');
 const read=name=>fs.readFileSync(path.join(root,name),'utf8');
 const context=vm.createContext({
-  THREE:require(path.join(root,'assets/three.min.js')),
+  // Three checks the exact typed array constructor for normalized data.
+  THREE:require(path.join(root,'assets/three.min.js')),Int16Array,
   WORLD:JSON.parse(read('assets/world.json')),
   atob:s=>Buffer.from(s,'base64').toString('latin1'),
   // Only the browser lookups in player.js need stand-ins. The movement,
@@ -109,20 +110,57 @@ Builder.prototype.box=originalBox;
   const cover=snow.geometry;
   assert(cover.attributes.position.array.every(Number.isFinite));
   assert(cover.index.count>0&&cover.index.count<30000,'积雪细节超出预算');
-  const update=(season,x=-405,indoor='')=>{
-    for(const tick of ticks.slice(beforeAvenue))tick(0,.016,{season,x,z:-447,indoor});
+  const atlas=flowers.material.uniforms.uRose.value;
+  assert.equal(atlas,leaves.material.uniforms.uRose.value);
+  assert(atlas.generateMipmaps&&atlas.image.data.byteLength<=32768);
+  const update=(season,x=-405,indoor='',seasonTurn=0)=>{
+    for(const tick of ticks.slice(beforeAvenue))tick(0,.016,{season,x,z:-447,indoor,seasonTurn});
     return groups.map(g=>g.visible);
   };
+  const sizes=[];
   for(const season of [3,0,1,2,3]){
     assert.deepEqual(update(season),[true,true,season===3]);
+    if(sizes[season])assert.deepEqual(sizes[season],[flowers.count,leaves.count]);
+    sizes[season]=[flowers.count,leaves.count];
     assert.equal(snow.geometry,cover);
-    const near=flowers.geometry;
+    const near=[flowers.geometry,leaves.geometry];
     assert.deepEqual(update(season,-465),[true,true,false]);
-    assert.notEqual(near,flowers.geometry);
+    for(const [i,g] of near.entries()){
+      const far=groups[i].geometry;
+      assert.notEqual(g,far);
+      assert.equal(g.attributes.cane,far.attributes.cane);
+      assert.equal(g.attributes.position,far.attributes.position);
+      assert(far.index.count<g.index.count*.5);
+      assert.equal(groups[i].material.uniforms.uTrellis.value.y,1);
+    }
     assert.deepEqual(update(season,-590),[false,false,false]);
     assert.deepEqual(update(season,-405,'five'),[false,false,false]);
   }
-  console.log('彩虹桥北侧四季花墙',flowers.count,'朵，冬季薄雪',cover.index.count/3,'个三角面');
+  for(const i of [0,1]){
+    assert(sizes[3][i]>sizes[1][i]*.31&&sizes[3][i]<sizes[2][i]&&sizes[2][i]<sizes[1][i]);
+    const g=groups[i],{cane,distant}=g.geometry.attributes;
+    assert(cane.isInstancedBufferAttribute&&cane.normalized);
+    let order=0;
+    for(let k=0;k<cane.count;k++){
+      const rank=cane.getW(k)*(i?-1:1);
+      assert(rank>order&&rank<=1&&Math.hypot(cane.getX(k),cane.getY(k),cane.getZ(k))<.8);
+      order=rank;
+    }
+    update(3,-405,'',.65);
+    assert(Math.abs(snow.material.opacity-.35)<1e-6);
+    const idx=g.geometry.index.array;
+    let keep=0;
+    // A triangle is removed only after it has closed down onto an
+    // edge or a point. Measure the GPU targets, including inner petals.
+    for(let j=0;j<idx.length;j+=3){
+      const [a,b,c]=[0,1,2].map(k=>new context.THREE.Vector3().fromBufferAttribute(distant,idx[j+k]));
+      if(b.sub(a).cross(c.sub(a)).lengthSq()>1e-12)keep+=3;
+    }
+    update(3,-465);
+    assert.equal(g.geometry.index.count,keep);
+  }
+  assert.deepEqual(update(3,-405,'',1),[true,true,false]);
+  console.log('彩虹桥北侧四季花簇与复叶',sizes,'冬季薄雪',cover.index.count/3,'个三角面');
 }
 
 // The photos place the lookout west of the naval school. Check the

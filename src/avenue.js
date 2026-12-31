@@ -771,28 +771,66 @@ function* assembleAvenue(B){
           const bud=[c[0]+w*cos(a),c[1]+w*sin(a),c[2]-.044*r0()];
           const small=i>1&&i===amount-1;
           buds.push([f.wp(bud),radius*(i?.72+.321*r0():1),family[i%3],
-             f.a+.336+1.891*shift(),(trailing?.191:-.39)+1.231*shift(),a,small,top]);
+             f.a+.336+1.891*shift(),(trailing?.191:-.39)+1.231*shift(),a,small,top,f.wp(c),i===0]);
         }
         spray(c,2.13+(accent??s)*2.21,.169+.051*sy,2,turn*.6);
       }
     }
   }
-  // Two shared templates for the entire 34 m run. Off-axis leaves overlap
-  // and curl away from their midrib. Each flower is a staggered outer cup,
-  // a second whorl with lighter rims, and a tight dark centre.
-  function roseShape(bloom,far){
-    const pos=[],tint=[];
-    function tri(p,q,r,a,b,c){
-      pos.push(...p,...q,...r);
-      for(const v of [a,b,c]){
-        if(Array.isArray(v))tint.push(...v);
-        else tint.push(v,v,v);
+  // Serrated leaflets and the scalloped rims of the outer cups.
+  // Two small cutouts with baked veins share a single mip pyramid.
+  function trellisAtlas(){
+    const data=new Uint8Array(256*128);
+    for(let j=0;j<128;j++)for(let i=0;i<256;i++){
+      const k=j*256+i,y=(j+.5)/128,x=((i%128)+.5)/64-1,u=abs(x);
+      let edge,light;
+      if(i<128){
+        const vein=y*7-u*(.745+.73*u);
+        const rib=sat(1-u*19),veins=pow(sat(cos(vein*TAU)),7)*(1-rib);
+        const tooth=vein-floor(vein);
+        edge=pow(sin(PI*y),.677)*(.934-.266*y+.083*tooth)-u;
+        light=.678+.121*sin(y*PI)+.067*(x>0?1:-1)+.236*rib+.123*veins-.168*u;
+      }else{
+        edge=min(.939-.458*u*u-.036*cos(6.3*x),1.148-.448*u)-y;
+        const lines=cos(x*31/(y+.29)+sin(9*y));
+        light=.64+.21*y+.045*lines+.096*smooth((.08-edge)*17);
       }
+      // Solid margin for the stalks and the distant, uncut geometry.
+      if(u>.949){light=1;edge=1}
+      data[k]=round(sat(light)*sat(edge*58+.5)*255);
+    }
+    const map=new THREE.DataTexture(data,256,128,THREE.RedFormat);
+    map.generateMipmaps=true;map.needsUpdate=true;
+    map.minFilter=THREE.LinearMipmapLinearFilter;map.magFilter=THREE.LinearFilter;
+    return map
+  }
+  // Each flower is a staggered outer cup, a second whorl with lighter
+  // rims, and a tight dark centre. Share the normals across each fold.
+  function roseShape(bloom,blades){
+    const pos=[],tint=[],uv=[],index=[],low=[],coarse=[];
+    function vertex(p,c,target){
+      if(p.id!==undefined)return p.id;
+      p.id=pos.length/3;
+      pos.push(...p);uv.push(...(p.uv||[.5,.5]));
+      coarse.push(...(target||p.to||p));
+      if(Array.isArray(c))tint.push(...c);
+      else tint.push(c,c,c);
+      return p.id
+    }
+    function tri(a,b,c,x,y,z,seam=null){
+      const i=vertex(a,x,seam),j=vertex(b,y,seam),k=vertex(c,z,seam);
+      index.push(i,j,k);
+      if(!seam)low.push(i,j,k)
     }
     if(bloom){
+      // Carry each off-axis bud back to the branch. The vertex shader
+      // places the shared root at the measured fork of this instance.
+      for(const a of [[.061,0],[0,.061]])
+        tri([0,0,-1],[a[0],a[1],-.301],[-a[0],-a[1],-.301],.33,.49,.49);
       const ring=(t,r,h)=>[r*cos(t),r*sin(t),h];
-      for(let k=0;k<(far?1:2);k++){
-        const n=far?8:6-k;
+      const core=[0,0,.073];
+      for(let k=0;k<2;k++){
+        const n=6-k;
         for(let i=0;i<n;i++){
           const phi=2*PI*i/n+.618*k,r=(k?.664:1)+.092*sin(5.4*i);
           const lift=.304+.307*k+.149*sin(i*2.61+1.71*k);
@@ -800,45 +838,54 @@ function* assembleAvenue(B){
           const a=ring(phi-3.91/n,.877*r,lift-.146);
           const b=ring(phi+.074,r,lift+.12);
           const c=ring(phi+3.9/n,.853*r,lift+.042);
-          if(far)tri(base,a,c,.423,1.149,.92);
-          else{
-            // Fold the broad petal back at the rim. A brighter, cooler
-            // edge separates overlapping whorls even in tree shade.
-            const fold=ring(phi-.083,.699*r,lift+.048);
-            tri(base,a,fold,.215,.763,.953);
-            const rim=[1.38,3.28,1.96];
-            tri(fold,a,b,.923,.814,rim);
-            tri(fold,b,c,.91,rim,.854);
-            tri(base,fold,c,.287,.953,.757);
-          }
+          // As the inner whorl closes and each fold straightens, only
+          // the two outer triangles of a petal retain any screen area.
+          const fold=ring(phi-.083,.699*r,lift+.048);
+          base.uv=[.75,0];fold.uv=[.744,.636];fold.to=base;
+          a.uv=[.536,.747];b.uv=[.752,1];c.uv=[.964,.743];
+          const rim=[1.62,3.61,2.1],centre=k?core:null;
+          tri(fold,a,b,1.141,.986,rim,centre);
+          tri(fold,b,c,1.141,rim,1.052,centre);
+          tri(base,a,fold,.336,.986,1.141,centre||base);
+          tri(base,fold,c,.336,1.141,1.052,centre||base);
         }
       }
-      if(!far)for(let k=0;k<5;k++){
+      for(let k=0;k<5;k++){
         const a=k*1.25664;
-        tri([0,0,.487],ring(a,.363,.796),ring(a+1.55,.331,.701),.233,1.221,.621);
+        tri([0,0,.487],ring(a,.363,.796),ring(a+1.55,.331,.701),.233,1.221,.621,core);
       }
     }else{
       tri([-.027,0,0],[.023,0,0],[.039,.764,.066],.39,.624,.81);
-      const count=far?3:7;
-      for(let j=0;j<count;j++){
-        const tip=j===count-1,s=j%2?1:-1;
-        const y=.13+(far?.386:.184)*Math.floor(j/2);
-        const a=[y*.051,y,.092*y],b=tip?[.108,1.02,.286]:
+      for(let j=0;j<7;j++){
+        const y=.13+.184*floor(j/2),s=j%2?1:-1;
+        const a=[y*.051,y,.092*y],b=j===6?[.108,1.02,.286]:
           [s*(.449-.018*j),y+.156+.117*sin(5*j+.69),.117+.122*cos(2.611*j)];
-        const x=(a[0]+b[0])*.5,h=(a[1]+b[1])*.5,z=(a[2]+b[2])*.5;
+        // Retire four smaller leaflets into the midrib before changing
+        // the index list. All surviving blades keep the same normals.
         const dx=(b[1]-a[1])*.312,dy=(a[0]-b[0])*.312;
-        tri(a,[x+dx,h+dy,z-.033],b,.51,.863,1.18);
-        tri(a,b,[x-dx,h-dy,z-.097],.443,1.11,.718);
+        const corner=(p,t,i)=>{
+          const v=[p[0]+t*dx,p[1]+t*dy,p[2]+t*.043*sin(j*2.5+i*.64)];
+          v.uv=[.25+t*.22,i];
+          return v
+        };
+        const A=corner(a,-1,0),B=corner(a,1,0),C=corner(b,1,1),D=corner(b,-1,1);
+        const seam=j%3?a:null;
+        tri(A,B,C,.823,1.031,1.482,seam);tri(C,D,A,1.482,1.177,.823,seam);
+        for(const t of [.33,.69])blades.push([mix(a[0],b[0],t),mix(a[1],b[1],t),mix(a[2],b[2],t)]);
       }
     }
-    const g=new THREE.BufferGeometry();
+    const g=new THREE.BufferGeometry(),far=new THREE.BufferGeometry();
+    g.setIndex(index);
     g.setAttribute('position',new THREE.Float32BufferAttribute(pos,3));
+    g.setAttribute('distant',new THREE.Float32BufferAttribute(coarse,3));
+    g.setAttribute('uv',new THREE.Float32BufferAttribute(uv,2));
     g.setAttribute('color',new THREE.Float32BufferAttribute(tint,3));
     g.computeVertexNormals();
-    return g;
+    far.attributes={...g.attributes};far.setIndex(low);
+    return [g,far]
   }
-  // One static snow mesh for both fences. Use a small crown of snow on
-  // exposed blooms, with a thinner ridge following the sloping steel rail.
+  // Small caps sit on winter leaflets. A single snow mesh includes the
+  // thinner ridges that follow both sloping steel rails.
   function roseSnow(crowns){
     const pos=[],index=[];
     for(const [a,b] of snowLine){
@@ -868,33 +915,124 @@ function* assembleAvenue(B){
     snow.name='修远路 · 花墙薄雪';snow.visible=false;B.add(snow);
     return snow;
   }
+  // Keep a few red trusses in the winter view. Outer buds close first,
+  // then their sprays withdraw without detaching from the parent cane.
+  function trellisMaterial(state,map){
+    const mat=new THREE.ShaderMaterial({
+      uniforms:{uTrellis:{value:state},uRose:{value:map}},
+      vertexColors:true,side:THREE.DoubleSide,
+      vertexShader:`
+      attribute vec4 cane;
+      attribute vec3 distant;
+      uniform vec3 uTrellis;
+      uniform vec4 uGrowth;
+      uniform float uSeasonTurn,uSeason;
+      varying vec3 vP,vN,vColor;
+      varying vec2 vUV;
+      void main(){
+        mat3 axes=mat3(instanceMatrix);
+        vN=normalize(axes*(normal/vec3(dot(axes[0],axes[0]),dot(axes[1],axes[1]),dot(axes[2],axes[2]))));
+        vColor=color*instanceColor;
+        vUV=uv;
+        vec3 transformed=mix(position,distant,uTrellis.y);
+        float order=abs(cane.w),dry=uGrowth.z,dormant=uGrowth.w;
+        float early=uGrowth.x,young=fract(order*123.42);
+        bool flower=cane.w>0.;
+        bool base=flower&&position.z<-.8;
+        float frost=uSeason>2.5?1.-uSeasonTurn:0.;
+        float crown=abs(vN.y);
+        float snow=smoothstep(.46,.984,crown+.092*young)*frost;
+        // Close the corolla around a darker heart. Offset sprays keep
+        // their own short stems down to the actual fork in the trellis.
+        if(flower){
+          float full=1.-early*(.102+.17*young)-dry*(.197+.31*young)-dormant*(.238+.362*young);
+          float rim=smoothstep(-.34,.624,transformed.z);
+          transformed.xy*=full*(1.-rim*(1.-full)*.533);
+          transformed.z+=rim*(1.-full)*.165;
+          vColor.rgb*=vec3(1.03,1.14,1.19)+early*vec3(.17,.19,.25)
+             +dry*vec3(.113,.71,-.44)+dormant*vec3(-.056,.19,-.68);
+          vColor.rgb=mix(vColor.rgb,vec3(.668,.026,.041),dormant*.383);
+          snow*=.691*smoothstep(.09,.69,position.z);
+          if(base)transformed=cane.xyz*12.;
+          if(base||position.z<-.16&&abs(position.x)+abs(position.y)<.09)
+            vColor.rgb=mix(vColor.rgb,vec3(.078,.132,.033),base?1.:.65);
+        }else{
+          vec3 warm=vec3(1.12,.814,.459)+vec3(1.632,.167,-.123)*young;
+          vColor.rgb*=vec3(1.086,1.128,1.057)+early*vec3(.448,.16,.067)
+                        +dry*(warm-1.)+dormant*vec3(.827,-.434,-.256);
+          snow*=smoothstep(.033,.76,position.y);
+        }
+        vColor.rgb=mix(vColor.rgb,vec3(.731,.816,.905),.834*snow);
+        float open=smoothstep(.0,.084,uTrellis.x-order)*uTrellis.z;
+        transformed=mix(flower?cane.xyz*12.:vec3(0.),transformed,open);
+        vP=(instanceMatrix*vec4(transformed,1.)).xyz;
+        gl_Position=campusClip(vP);
+      }`,
+      fragmentShader:`
+      varying vec3 vP,vN,vColor;
+      varying vec2 vUV;
+      uniform sampler2D uRose;
+      void main(){
+        float leaf=texture2D(uRose,vUV).r;
+        if(leaf<.328||uReflection>.5&&vP.y<uClip)discard;
+        vec3 n=normalize(vN)*(gl_FrontFacing?1.:-1.);
+        float d=length(vP-cameraPosition);
+        vec3 pigment=sqrt(max(vec3(.0),leaf*vColor));
+        float visible=dot(n,uSun),sh=0.;
+        if(uLow<.5||visible>0.)sh=directShadow(vP,n);
+        vec3 lit=illuminate(pigment,n,vP,sh,.981);
+        float petal=smoothstep(.061,.228,pigment.r-pigment.g);
+        // Light scattered inside a cup and off the neighbouring leaves.
+        lit+=pigment*(.089+.106*petal)*(1.-uNight);
+        // Translucent petal edges glow where the sun hits their back.
+        float back=max(0.,-visible)*sh*(1.-uNight);
+        lit+=pigment*vec3(.269,.182,.085)*back*uDirect;
+        if(uNight>.004)lit+=pavementLight(vP,1.43)*(pigment*.693+.086)*(.868+.239*n.y);
+        gl_FragColor=vec4(air(lit,vP,d),1.);
+      }`
+    });
+    mat.onBeforeCompile=shader=>{
+      Object.assign(shader.uniforms,uniforms);
+      shader.vertexShader=worldVertex+shader.vertexShader;
+      shader.fragmentShader=sharedGL+shader.fragmentShader
+    };
+    return mat
+  }
   function roses(){
     if(!buds.length)return;
-    const o=new THREE.Object3D(),color=new THREE.Color(),crowns=new Map();
+    const o=new THREE.Object3D(),color=new THREE.Color(),inverse=new THREE.Quaternion(),crowns=new Map();
+    const map=trellisAtlas();
     for(const [points,bloom] of [[leaves,false],[buds,true]]){
-      const shape=[roseShape(bloom,false),roseShape(bloom,true)];
-      const mat=new THREE.MeshLambertMaterial({vertexColors:true,side:THREE.DoubleSide});
+      const blades=[],shape=roseShape(bloom,blades);
+      // One immutable order for both levels. Keep the central flower of
+      // each cluster and a scattering of exposed leaves through winter.
+      const r=randomSeed(bloom?31746:2440),state=new THREE.Vector3(1.084,0,1);
+      const mat=trellisMaterial(state,map);
+      for(const p of points)p.rank=r()+(bloom&&!p[9]?1:0);
+      points.sort((a,b)=>a.rank-b.rank);
+      const count=points.length,packed=new Int16Array(count*4);
+      const cane=new THREE.InstancedBufferAttribute(packed,4,true);
+      for(const g of shape)g.setAttribute('cane',cane);
       const group=new THREE.InstancedMesh(shape[0],mat,points.length);
       const v=new THREE.Vector3();
-      points.forEach(([p,sz,tone,yaw,pitch,spin,small,top],i)=>{
+      points.forEach(([p,sz,tone,yaw,pitch,spin,small,top,origin],i)=>{
         const width=small?sz*.52:sz;
         o.position.set(...p);o.scale.set(width,width*(.949+.146*sin(i*1.34)),small?sz*.87:sz);
         o.rotation.set(pitch,yaw,spin,'YXZ');
         o.updateMatrix();group.setMatrixAt(i,o.matrix);
         group.setColorAt(i,color.set(tone));
-        if(top&&!small){
-          // Compete for the same patch so a leaf shading a bloom
-          // catches the snow in its place. Keep lower canes clear.
-          const vertices=shape[0].attributes.position;
-          for(let k=0;k<vertices.count;k++){
-            v.fromBufferAttribute(vertices,k).applyMatrix4(o.matrix);
+        const rank=(i+.5)/count;
+        if(origin)v.fromArray(origin).sub(o.position).applyQuaternion(inverse.copy(o.quaternion).invert()).divide(o.scale);
+        else v.set(0,0,0);
+        const unit=32767/12;
+        packed[4*i]=round(v.x*unit);packed[4*i+1]=round(v.y*unit);
+        packed[4*i+2]=round(v.z*unit);packed[4*i+3]=round((bloom?rank:-rank)*32767);
+        if(!bloom&&top&&rank<.242){
+          // Rest the thin caps on leaves retained throughout winter.
+          for(const blade of blades){
+            v.fromArray(blade).applyMatrix4(o.matrix);
             const key=Math.floor(v.x*8);
-            if(!crowns.has(key)||v.y>crowns.get(key).peak){
-              // Settle on the blade, not beyond its pointed tip.
-              const inset=bloom?.11:.18;
-              crowns.set(key,{peak:v.y,x:v.x+(p[0]-v.x)*inset,y:v.y+(p[1]-v.y)*inset,
-                z:v.z+(p[2]-v.z)*inset,r:bloom?sz*1.11:sz*.179});
-            }
+            if(!crowns.has(key)||v.y>crowns.get(key).y)crowns.set(key,{x:v.x,y:v.y,z:v.z,r:sz*.173});
           }
         }
       });
@@ -902,7 +1040,11 @@ function* assembleAvenue(B){
       group.name='修远路 · '+(bloom?'蔷薇花墙':'蔷薇复叶');
       B.add(group);
       const snow=bloom?roseSnow(crowns):null;
-      let season=-1;
+      if(snow){
+        snow.material.transparent=true;snow.material.forceSinglePass=true;
+      }
+      // The first frame may already be a sparse winter view.
+      group.computeBoundingSphere();group.boundingSphere.radius+=.19;
       B.tick((elapsed,dt,c)=>{
         const d=hypot(c.x+396.5,c.z+451.33,(c.h??8.55)-8.55);
         // The canes share the level-1 detail band. Even at a reduced view
@@ -911,13 +1053,18 @@ function* assembleAvenue(B){
         const range=options?.conserve?70:typeof quality!=='undefined'&&quality===0?104:187;
         const end=min(110,range*(options?.distance||1)-23);
         group.visible=!c.indoor&&d<end;
-        if(snow)snow.visible=group.visible&&c.season===3&&d<min(48,end*.54);
-        if(!group.visible)return;
-        group.geometry=shape[d<min(48,end*.54)?0:1];
-        if(!bloom&&season!==c.season){
-          season=c.season;
-          mat.color.setHex([0xfffae5,0xffffff,0xffce98,0xc6d9dc][season]);
+        const close=min(48,end*.54),fade=smooth((d/close-.698)/.302);
+        if(snow){
+          snow.material.opacity=(1-(c.seasonTurn||0))*(1-fade);
+          snow.visible=group.visible&&c.season===3&&snow.material.opacity>.001
         }
+        if(!group.visible)return;
+        group.geometry=shape[d<close?0:1];
+        const weights=typeof growth==='undefined'?null:growth;
+        const autumn=weights?weights.z:+(c.season===2),winter=weights?weights.w:+(c.season===3);
+        state.x=1.084-(bloom?.243:.161)*autumn-(bloom?.589:.704)*winter;
+        state.y=fade;state.z=smooth((end-d)/13);
+        group.count=min(count,Math.ceil(count*state.x))
       });
     }
   }
