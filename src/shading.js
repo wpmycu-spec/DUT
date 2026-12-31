@@ -1517,6 +1517,69 @@ void main(){
   }
  }else
  #endif
+ #ifndef PRIMITIVE
+ if(m==59.){
+  // Float leaves are waxy and palmately veined. Keep their pattern
+  // attached to the pad as the camera and the water both move.
+  vec2 disc=(vUV-127.)/108.;
+  float r=length(disc);
+  vec3 fresh=c*vec3(.792,.902,.862)+vec3(.054,.035,.011);
+  vec3 summer=c*vec3(.511,.758,.81)+vec3(.0,.024,.057);
+  float gold=smoothstep(.137,.938,r*.887+.522*grit+.38*tint);
+  vec3 fall=mix(vec3(.424,.473,.194),vec3(.739,.422,.087),gold);
+  c=fresh*uGrowth.x+summer*uGrowth.y+fall*uGrowth.z+vec3(.321,.302,.153)*uGrowth.w;
+  float lip=smoothstep(.923,1.,r);
+  c*=.781+.194*r+.198*grit+.226*tint;
+  c+=vec3(.094,.069,.01)*lip;
+  if(ds<18.&&uReflection<.5&&uLow<.5&&r>.014){
+   float angle=atan(disc.y,disc.x)*2.546479;
+   // A slight tangential drift breaks the grid between neighbouring
+   // rays. Stop before small veins can alias in a distant reflection.
+   angle+=disc.x*(.497*disc.y+.243)+.069*grit+.042*tint;
+   float lane=floor(angle+.5),stem=abs(angle-lane);
+   float branch=hash12(vec2(lane,vC.g));
+   float curve=fract((6.+branch*2.)*r-1.744*stem+.131*tint+.063*grit+branch)-.5;
+   float footprint=length(fwidth(disc));
+   float pixel=min(1.,footprint*2.627/max(.1,r));
+   float open=1.-smoothstep(.164,.69,pixel);
+   float spine=1.-smoothstep(.003,.024+.268*pixel,stem);
+   float lateral=(1.-smoothstep(.009,.049+.433*pixel,abs(curve)))*(1.-smoothstep(.09,.48,stem));
+   float rib=(spine+.41*lateral)*open*(1.-smoothstep(6.,15.,ds));
+   c+=vec3(.096,.097,.04)*rib;
+   c+=vec3(.083,.037,-.014)*smoothstep(.277,.501,grit-.19*tint)*open;
+   n=normalize(n+vec3(disc.x,.08,disc.y)*(.109*rib+.051*grit));
+   // Water beads up on this cuticle. Resolve the darker meniscus and
+   // a pin of light opposite it only while the drop spans pixels.
+   if(uWet>.09&&ds<7.&&footprint<.026){
+    vec2 cell=disc*6.693;
+    float seed=hash12(floor(cell)+vC.gb*19.1);
+    vec2 q=(fract(cell)-.5+vec2(.17,-.176)*cos(seed*63.))/(.038+.156*seed);
+    float d=dot(q,q);
+    if(d<1.24){
+     float bead=(1.-smoothstep(.557,1.24,d))*smoothstep(.387,.814,seed)
+       *smoothstep(.09,.57,uWet)*(1.-smoothstep(.008,.026,footprint))*(1.-smoothstep(4.,7.,ds));
+     c*=1.+bead*(.212+.461*q.x-.194*q.y-.391*d);
+     vec2 fleck=q+vec2(.313,-.279);
+     c+=vec3(.421,.476,.504)*bead*(1.-smoothstep(.0,.148,dot(fleck,fleck)));
+    }
+   }
+  }
+  float oblique=clamp(1.-abs(dot(n,rd)),0.,1.);
+  sheen=uHorizon*(.009+.026*oblique*oblique+.106*pow(max(0.,dot(reflect(rd,n),uSun)),52.))*(1.-uNight);
+ }else if(m==60.){
+  vec2 arc=(vUV-127.)/127.;
+  float t=arc.y,edge=abs(arc.x);
+  float lip=smoothstep(.483,1.,t+.117*edge+.073*tint);
+  float stripe=arc.x*4.38+.53+.16*t;
+  float aa=fwidth(stripe);
+  float ridge=(1.-smoothstep(.019,.046+.4*aa,abs(fract(stripe)-.5)))*(1.-smoothstep(.13,.64,aa));
+  vec3 blush=mix(vec3(1.,.938,.819),c,.064+.789*lip);
+  c=blush*(.896+.161*t+.088*edge+.069*ridge+.082*grit);
+  ao=.793+.207*smoothstep(.03,.652,t);
+  // A petal transmits some of the light incident on its back face.
+  sheen=c*vec3(.467,.363,.334)*(.512+.582*max(.0,dot(-n,uSun)))*(1.-uNight);
+ }else
+ #endif
  if(m==18.||m==19.||m==45.){
   // Stack-bond facing tiles and the narrow, upright courses over windows.
   // Integrate the 5 mm joints over the pixel footprint. Blend each axis

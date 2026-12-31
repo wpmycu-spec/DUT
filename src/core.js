@@ -357,7 +357,7 @@ const hemi=new T.HemisphereLight('#fff7ed','#ced1d1',1.86),sunLamp=new T.Directi
 scene.add(hemi,sunLamp);
 // The root stays at the origin. Descendants manage their own updates.
 scene.matrixAutoUpdate=false;
-const MM={stone:0,brick:1,wood:2,metal:3,roof:4,glass:5,lit:6,flat:7,leaf:8,track:9,lawn:10,white:11,bark:12,petal:13,shingle:14,plane:15,cedar:16,atrium:17,tile:18,soldier:19,evergreen:30,summerBloom:31,walkBrick:32,walkStone:33,granite:34,hydrangea:35,bronze:36,gardenWalk:37,tunnel:38,ashlar:39,smokedGlass:40,trimLight:41,curtainedGlass:44,squareTile:45,foyerGlass:46,airLeft:47,airRight:48,ventRoof:49,ventPair:50,ventTandem:51,wrap:52,terrace:53,overprint:54,carvedStone:55,fleece:56,plush:57,snowBank:58};
+const MM={stone:0,brick:1,wood:2,metal:3,roof:4,glass:5,lit:6,flat:7,leaf:8,track:9,lawn:10,white:11,bark:12,petal:13,shingle:14,plane:15,cedar:16,atrium:17,tile:18,soldier:19,evergreen:30,summerBloom:31,walkBrick:32,walkStone:33,granite:34,hydrangea:35,bronze:36,gardenWalk:37,tunnel:38,ashlar:39,smokedGlass:40,trimLight:41,curtainedGlass:44,squareTile:45,foyerGlass:46,airLeft:47,airRight:48,ventRoof:49,ventPair:50,ventTandem:51,wrap:52,terrace:53,overprint:54,carvedStone:55,fleece:56,plush:57,snowBank:58,lily:59,lotus:60};
 const palette=new Map();
 function rgb(c){
  if(palette.has(c))return palette.get(c);

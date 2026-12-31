@@ -3387,68 +3387,126 @@ function* assembleLake(B) {
   beds.pads.spans=[];beds.flowers.spans=[];
   // Two contiguous index ranges per plant. Both variants use the same
   // outline, water level and stem so the flower stays put across a switch.
+  // A whole pad (or corolla) belongs to one draw range. Share the lip
+  // and midrib vertices inside that range. The two byte UVs describe
+  // a point on the blade, or width and opening on a single sepal.
   function plantDetail(g,batch,make){
+    function build(fine){
+      const xyz=[],ink=[],uv=[],idx=[];
+      function point(x,y,z,colour,material,u=0,v=0){
+        const id=xyz.length/3;
+        xyz.push(g.x+g.c*x+g.s*z,g.y+y,g.z-g.s*x+g.c*z);
+        ink.push(...rgb(colour),material);
+        uv.push(round(127+u*127),round(127+v*127));
+        return id
+      }
+      make(fine,point,idx);
+      const total=xyz.length/3,base=batch.count;
+      batch.ensure(total,true,idx.length/3);
+      batch.p.set(xyz,base*3);batch.c.set(ink,base*4);batch.uv.set(uv,base*2);
+      for(const i of idx)batch.idx[batch.indexCount++]=base+i;
+      batch.count+=total;shapeStats.faces+=idx.length/3;
+    }
     const start=batch.indexCount;
-    make(false);
+    build(false);
     const split=batch.indexCount;
-    make(true);
+    build(true);
     batch.spans.push({x:g.x,z:g.z,start,split,end:batch.indexCount,level:-1});
   }
-  function lily(g,y,r,d,leaf,bloom){
-    const origin=[0,y-.021,0];
-    plantDetail(g,beds.pads,fine=>{
-      const count=fine?24:12;
-      const point=(i,u)=>{
-        const t=.337+i*5.856/count;
-        const lift=.013*cos(3.67*t)+.014*sin(t);
-        const lip=fine?.016*cos(8*t+g.a):0;
-        const w=u*(1+lip);
-        return [r*w*cos(t),y-.021*(1-u)+u*lift+.008*u*u*sin(7*t),d*w*sin(t)];
+  function lily(g,y,r,d,leaf,bloom,water=waterY-base){
+    // Each pond has its own water level. Keep the stalk under it and
+    // the centre of the leaf in contact, with a wavy, partially raised
+    // margin. Opening the rim on the stalk side gives the natural cleft.
+    const curl=clamp((y-water)*.245,.008,.021),phase=g.a;
+    plantDetail(g,beds.pads,(fine,point,idx)=>{
+      const count=fine?44:12;
+      const centre=point(0,water+.002,0,leaf,MM.lily);
+      const rib=(i,t)=>{
+        const a=.319+5.903*i/count;
+        const edge=1+.041*cos(3*a+phase)+.048*sin(2*a)-.057*cos(a);
+        const radius=t*(edge+(fine?.019*cos(8*a+phase):0));
+        const u=radius*cos(a),v=radius*sin(a);
+        const lift=(.008+.697*curl)*sin(a+phase)+.011*cos(3*a)+.006*sin(7*a+phase);
+        const h=.002+.002*t+(lift+curl*.453)*t*t*t;
+        return point(r*u,water+max(.002,h),d*v,leaf,MM.lily,.851*u,.851*v);
       };
-      for(let i=0;i<count;i++){
-        const a=point(i,1),b=point(i+1,1);
-        if(!fine){
-          g.face([origin,a,b],leaf,'leaf',beds.pads);
-          continue
-        }
-        const u=point(i,.72),v=point(i+1,.72);
-        g.face([origin,u,v],leaf,'leaf',beds.pads);
-        g.facets([u,a,b,v],i%4===0?'#88a65b':leaf,'leaf',beds.pads);
-        if(i%2===0){
-          const tip=[u[0],u[1]+.003,u[2]];
-          const fork=point(i+.14,.35);
-          fork[1]+=.005;
-          g.face([[0,y-.017,0],tip,fork],'#afbf69','leaf',beds.pads);
-        }
+      let rim=rib(0,1),mid=fine?rib(0,.666):0;
+      for(let i=1;i<=count;i++){
+        const next=rib(i,1);
+        if(fine){
+          const inner=rib(i,.666);
+          idx.push(centre,inner,mid,mid,inner,rim,rim,inner,next);
+          mid=inner;
+        }else idx.push(centre,next,rim);
+        rim=next;
       }
     });
     if(!bloom)return;
-    const h=y+.12;
-    const face=(p,points,color)=>p.face(points,color,'flat',beds.flowers);
-    plantDetail(g,beds.flowers,fine=>{
-      for(let i=0;i<(fine?2:1);i++)
-        face(g.frame(0,0,i*TAU/4),[[-.012,y-.022,0],[.012,y-.022,0],[.01,h,0],[-.01,h,0]],'#778a46');
-      // Staggered whorls, rising towards the stamens. Lift both shoulders
-      // above the midrib to catch a narrow rim of light from the side.
+    const h=water+.093+.024*cos(phase*1.747);
+    const scale=min(1.142,.729+.927*r);
+    plantDetail(g,beds.flowers,(fine,point,idx)=>{
+      // Taper the stem into the receptacle. A closed cross-section stays
+      // visible from the boardwalk, under the arch and in the reflection.
+      const stem=fine?10:3;
+      for(let i=0;i<stem;i++){
+        const a=TAU*i/stem,x=sin(a),z=cos(a);
+        const k=point(.007*x,water-.017,.007*z,'#51743d',MM.flat);
+        point(.011*x,h+.012,.011*z,'#8a923f',MM.flat);
+        const j=(i+1)%stem*2;
+        idx.push(k,j,k+1,k+1,j,j+1);
+      }
+      // Alternate a low, spreading whorl with a narrower upright cup.
+      // The outer margin curves up, then rolls out just below the tip.
       for(let row=0;row<2;row++){
-        const n=row?5:7,reach=row?.091:.156;
-        for(let k=0;k<n;k++){
-          const p=g.frame(0,0,k*TAU/n+row*.37);
-          const base=[0,h-.041,0],tip=[0,h+(row?.129:.066)+.009*sin(k*4),reach];
-          const centre=[0,h+(row?.033:-.006),reach*.56];
-          for(const a of sides){
-            const edge=[a*(row?.039:.053),centre[1]+.027,reach*.55];
-            const tint=row?'#ffe1ce':a>0?'#ee93af':'#f6b7bf';
-            if(!fine){face(p,[base,edge,tip],tint);continue}
-            const curl=[edge[0]*.64,tip[1]-.014,reach*.87];
-            face(p,[base,edge,centre],row?'#ffb9a2':'#ce597f');
-            face(p,[edge,curl,centre],tint);
-            face(p,[centre,curl,tip],row?'#fff3d8':'#ffd6da');
+        const n=fine?(row?6:8):(row?4:7);
+        for(let i=0;i<n;i++){
+          const a=i*TAU/n+row*.338+.047*sin(phase+i*3.719),c=cos(a),s=sin(a);
+          const variation=sin(i*4.201+phase);
+          const height=(row?.138:.08)+.018*variation;
+          const spread=(row?.094:.157)-.013*variation;
+          const width=(row?.042:.057)+.006*cos(i*2.739);
+          const colour=row?'#ff9eac':variation>0?'#ec4a7a':'#f77894';
+          function petal(t,span,dip){
+            const forward=.003+spread*t,side=span*width+t*t*.008*variation;
+            const rise=height*(.183+.817*t)*t+dip+.006*span*variation;
+            return point((s*forward+c*side)*scale,h+rise*scale,(c*forward-s*side)*scale,
+              colour,MM.lotus,span,t);
           }
+          const b=petal(0,0,0),tip=petal(1,0,.003);
+          if(!fine){
+            const l=petal(.527,-1,.034),r=petal(.555,1,.036);
+            idx.push(b,l,tip,b,tip,r);
+            continue;
+          }
+          let left,rib,right;
+          for(let j=0;j<4;j++){
+            const t=[.21,.493,.764,.914][j],w=[.603,1,.841,.509][j];
+            const roll=4*t*(1-t);
+            const l=petal(t,-w,.031*roll),m=petal(t,0,.0017*roll),r=petal(t,w,.035*roll);
+            if(!j)idx.push(b,l,m,b,m,r);
+            else idx.push(left,l,rib,l,m,rib,rib,m,right,m,r,right);
+            left=l;rib=m;right=r;
+          }
+          idx.push(left,tip,rib,rib,tip,right);
         }
       }
-      const heart=Array.from({length:8},(_,i)=>[.043*sin(i*TAU/8),h+.044,.043*cos(i*TAU/8)]);
-      for(let i=0;i<8;i++)face(g,[heart[i],heart[(i+1)%8],[0,h+.074,0]],'#ffcb52');
+      // The seed pod sits inside a ring of short, tilted stamens.
+      const heart=point(0,h+.066*scale,0,'#f5dc67',MM.flat);
+      const n=fine?16:6;
+      for(let i=0;i<n;i++){
+        const a=TAU*i/n,c=cos(a),s=sin(a),t=scale*(i%2?.038:.042);
+        point(c*t,h+scale*(i%2?.03:.034),s*t,'#c66e17',MM.flat);
+        idx.push(heart,heart+1+(i+1)%n,heart+1+i);
+      }
+      if(fine)for(let i=0;i<n;i++){
+        const a=TAU*(i+.105)/n,c=cos(a)*scale,s=sin(a)*scale;
+        const base=heart+1+i,y=h+scale*(.068+.007*cos(i*6.597));
+        const x=.04*c,z=.04*s;
+        const tip=point(x+.004*s,y,z-.004*c,'#ffd062',MM.flat);
+        const edge=point(x-.006*s,y,z+.006*c,'#ff9734',MM.flat);
+        const pollen=point(x-.005*c,y+.006,z-.005*s,'#ffe685',MM.flat);
+        idx.push(base,edge,tip,tip,edge,pollen);
+      }
     });
   }
   function lotusCourt(){
@@ -3517,7 +3575,7 @@ function* assembleLake(B) {
       if(x>39&&x<52&&z>23.51&&z<31.6&&rnd()>.132)continue;
       const r=.138+rnd()*.251,y=water+.039+rnd()*.073,g=f.frame(x,z,TAU*rnd());
       const leaf=choose(['#66844b','#7a9845','#8c9b41','#55834a','#899f53']);
-      lily(g,y,r,r,leaf,j%11===0);
+      lily(g,y,r,r,leaf,j%11===0,water);
     }
     // 75 'Luoyang Red' peonies, donated by the Luoyang alumni chapter.
     // Work along the dry bank, omitting the three spans at the deck.
