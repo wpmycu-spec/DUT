@@ -1359,7 +1359,8 @@ void main(){
  float st=hash12(floor(vec2(p.x*.28+p.z*.27+.52,p.y*.249+.18)));
  vec2 uv=(abs(n.y)>.55)?p.xz:vec2(abs(n.x)>.62?p.z:p.x,p.y);
  bool fabric=m==56.||m==57.;
- vec3 granules=texture2D(uGrain,uv*(fabric?vec2(1.71,.94):vec2(.116))).rgb-.5;
+ vec4 flecks=texture2D(uGrain,uv*(fabric?vec2(1.71,.94):vec2(.116)))-.5;
+ vec3 granules=flecks.rgb;
  float grit=granules.r;
  float tint=no(uv*.92+2.45)+.33*no(uv*4.6)-.665;
  float ao=1.,glass=0.,glint=0.,emission=0.,rebound=0.;
@@ -1854,6 +1855,7 @@ void main(){
   // The deciduous and evergreen patches grow through each other here.
   // Let chlorosis spread across adjacent leaves instead of turning
   // one entire mound yellow while its neighbours stay dark green.
+  bool clipped=vUV.y>1.5&&vUV.y<2.&&vUV.x>4.5&&vUV.x<7.5;
   if(vUV.x>7.5||vUV.y< -2.){
    float growth=clamp(.376+.284*n.y+.25*coarse.g+.19*coarse.x,0.,1.);
    float maturity=smoothstep(.234,.943,shrubTone+.274*growth+.37*coarse.r);
@@ -1903,7 +1905,7 @@ void main(){
    bool deciduous=m==8.&&uSeason<2.5&&uIndoor<.5;
    vec3 q=p*.657+coarse*.004;
    #ifdef PLANT_BATCH
-   q*=1.433;
+   q*=clipped?.858:1.433;
    if(vUV.x>4.5&&vUV.y>2.){
     q*=vec3(2.972,1.699,2.942);q.xz+=vec2(.262,-.387)*q.y;
    }
@@ -1928,6 +1930,8 @@ void main(){
     if(surface<.553*fringe)discard;
     c*=1.+.077*fringe;
    }
+   if(clipped)clippedLeaves(c,n,rd,coarse,surface,5.263*(vUV.y-1.75),ds);
+   else
    #endif
    if(deciduous){
     // Read the folds and veins of the existing leaf stamp on the sides
@@ -1955,6 +1959,12 @@ void main(){
    c*=.366+.867*light+.12*vUV.y+.132*vPane;
    c+=vec3(.081,.103,.023)*smoothstep(.68,1.,light)*vUV.y;
    n=normalize(n+.264*vec3(grit,tint,coarse.b));
+  }
+  // At a distance the leaf relief subsides into broad clusters.
+  // Read them from the alpha of the grain already used for this face.
+  if(clipped){
+   float mass=mix(.179,.837,smoothstep(11.,28.,ds))*(1.-smoothstep(41.,62.,ds));
+   c*=1.+mass*(flecks.a-.009+.146*coarse.g);
   }
   if(vUV.x>4.5&&vUV.y>2.)c*=.846+.361*(vUV.y-3.);
   if(vUV.x>4.5&&uSeason<2.5){
@@ -2646,7 +2656,10 @@ function curveBands(o,m,stride){
 // Reuse colour and transform buffers for every resolution. Never decimate
 // structural runs (LOD 8), borrowed bicycle parts or handmade silhouettes.
 function roundedDetail(o,original,curve){
- if(o.kind.startsWith('dut-plant-')&&typeof courtPlantDetail==='function')return courtPlantDetail(o.kind,original);
+ if(o.kind.startsWith('dut-plant-')&&typeof courtPlantDetail==='function'){
+  const levels=courtPlantDetail(o.kind,original);
+  return o.kind==='dut-plant-shrub'&&typeof hedgeTips!=='undefined'?hedgeTips.crown(levels):levels
+ }
  if(o.kind==='air-guard'||o.kind.startsWith('lamp-')||o.kind.startsWith('goal-')||o.kind==='bench-iron'||o.kind==='tree-guard'){
   const levels=[original],count=o.kind==='air-guard'?3:4;
   for(let i=1;i<count;i++){

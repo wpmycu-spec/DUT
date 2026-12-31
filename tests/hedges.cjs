@@ -23,7 +23,8 @@ const build=Function('THREE','WORLD','compactTransforms',src+textureFactory+`
   const shape=courtPlantTemplate(type);
   shape.computeBoundingSphere();
   shape.setAttribute('finish',new T.InstancedBufferAttribute(new Uint8Array(4),4,true));
-  return courtPlantDetail('dut-plant-'+type,shape)
+  const levels=courtPlantDetail('dut-plant-'+type,shape);
+  return type==='shrub'?hedgeTips.crown(levels):levels
  }
  function row(court,...args){
   if(court)courtHedge(B,...args);else B.hedge(...args);
@@ -34,6 +35,17 @@ const build=Function('THREE','WORLD','compactTransforms',src+textureFactory+`
 const world=require(join(root,'assets/world.json'));
 const {family,mask,record,visit,randomSeed}=build(T,world);
 const shrubs=family('shrub'),g=shrubs[0];
+// A new near mesh can still use the first plant's shared distance bands.
+// Their shape and the UV strip used for leaf shading are applied only once.
+const poses=shrubs.map(m=>m.attributes.position.array.slice());
+for(const [level,shape] of family('shrub').entries()){
+ const {position,uv}=shape.attributes;
+ if(level)assert.deepEqual(position.array,poses[level]);
+ for(let i=0;i<uv.count;i++){
+  assert(uv.getY(i)>1.5&&uv.getY(i)<2);
+  assert(Math.abs(uv.getX(i)-6-position.getY(i))<1e-6);
+ }
+}
 
 // The bookstall, hillside and stadium beds cover both planting axes.
 // A change in the number of visual crowns must not move later scenery.
