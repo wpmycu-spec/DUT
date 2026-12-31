@@ -302,6 +302,12 @@ const eventsUI=(()=>{
   }else if(releaseSeason)setLighting(period,sunSlot);
   campusWeather.restore(a)
  }
+ // Disconnecting during an activity changes its return sky, not the show.
+ function setOutsideSky({season,period,sunSlot,...sky}){
+  const s=session;
+  s.season=season;s.period=period;s.sunSlot=sunSlot;s.atmosphere=sky;
+  s.manualSeason=s.manualClock=s.manualSky=false
+ }
  function restoreClock(clock){
   const s=session;
   if(!s?.atmosphere)return false;
@@ -372,6 +378,7 @@ const eventsUI=(()=>{
    s.third=walker.third;s.newThird=true;walker.third=true;
   }
   if(k==='snow'||k==='newyear'||k==='concert'){
+   if(campusWeather.previewing)campusWeather.resume();
    s.atmosphere=campusWeather.capture();
    if(k!=='concert')season=3;
    setLighting(k==='snow'?0:3);campusWeather.restore();
@@ -1269,7 +1276,9 @@ const eventsUI=(()=>{
    for(const k of ['concert','climb','newyear','fresh','graduate','snow']){
     if(!active[k])continue;
     const [x,z]=home[k];
-    if(at(x,z,k==='climb'?10:17))add('参加'+info[k][0],info[k][1],1.5,()=>begin(k,false));
+    // Friday's start zone includes the Xishan rack. Leave the bike
+    // loan (rank 2.58) first there, with the race still on the menu.
+    if(at(x,z,k==='climb'?10:17))add('参加'+info[k][0],info[k][1],k==='climb'?2.7:1.5,()=>begin(k,false));
    }
    return;
   }
@@ -1343,5 +1352,5 @@ const eventsUI=(()=>{
  }
  return {initialize,page,mount,unmount,tick,action,keydown,offers,cancel,pose,onEvent,onStatus,
   commencement:()=>{if(profile.plan.date)begin('graduate',true,true)},
-  playing:()=>!!session,holdsLight:()=>!!session?.atmosphere,outsideSky,beginSkyEdit,restoreClock};
+  playing:()=>!!session,holdsLight:()=>!!session?.atmosphere,outsideSky,setOutsideSky,beginSkyEdit,restoreClock};
 })();

@@ -90,6 +90,39 @@ def public_campus():
             world.close()
 
 
+def first_public_pose(path):
+    world = social.Community(path, modules=(), campus_visits=True)
+    p = room.Player("127.0.0.1", secrets.token_hex(16))
+    assert world.join(p, secrets.token_hex(32)) == 200
+    statements = []
+    world.db.set_trace_callback(statements.append)
+    move(world, p, "甲")
+    move(world, p, "甲", 2)
+    world.db.set_trace_callback(None)
+    writes = [sql.split()[0] for sql in statements if sql.strip() and sql.split()[0] != "SELECT"]
+    assert writes == ["BEGIN", "UPDATE", "INSERT", "DELETE", "COMMIT"], writes
+    assert world._saved(p.uid)["name"] == "甲" and p.uid in world._logins
+
+    # A failed visit must not publish a half-written card to disk or either cache.
+    q = room.Player("127.0.0.1", secrets.token_hex(16))
+    assert world.join(q, secrets.token_hex(32)) == 200
+    assert not world._saved(q.uid)
+    world.db.execute("""CREATE TEMP TRIGGER fail_visit BEFORE INSERT ON public_logins
+        BEGIN SELECT RAISE(ABORT, 'visit unavailable'); END""")
+    with patch.object(world, "_error") as report:
+        move(world, q, "乙")
+        report.assert_called_once()
+    assert not world.db.in_transaction and not q.static and not world._saved(q.uid)
+    assert q.uid not in world._logins and not world.state(p)["recentLogins"]
+    assert world.db.execute("SELECT card FROM accounts WHERE uid=?", (q.uid,)).fetchone()[0] == "{}"
+    world.db.execute("DROP TRIGGER fail_visit")
+    world.leave(q)
+    assert world._saved(q.uid)["name"] == "乙" and q.uid not in world._logins
+    world.leave(p)
+    world.close()
+    print("PASS  first public profile and visit share one commit, rollback leaves both caches intact")
+
+
 def recent_visits(path):
     keys = [secrets.token_hex(32) for _ in range(8)]
     # An existing account with a card must not acquire a guessed timestamp.
@@ -243,5 +276,6 @@ def run(path):
 if __name__ == "__main__":
     public_campus()
     with tempfile.TemporaryDirectory() as work:
+        first_public_pose(Path(work) / "first.sqlite3")
         recent_visits(Path(work) / "visits.sqlite3")
         run(Path(work) / "campus.sqlite3")

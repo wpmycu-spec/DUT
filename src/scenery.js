@@ -166,7 +166,7 @@ const scenicWalk=(()=>{
  // Do not run a teleport, change the clock or save a temporary gate position.
  function landAtLake(previous){
   if(previous&&!atLakeView(previous))
-   home={...previous,third:profile.third,season,period,sunSlot,fov:profile.fov,...campusWeather.capture()};
+   home={...previous,third:profile.third,shared:campusWeather.shared,season,period,sunSlot,fov:profile.fov,...campusWeather.capture()};
   standAt(lake)
  }
  function go(id,keepLight=false){
@@ -179,11 +179,11 @@ const scenicWalk=(()=>{
   // Recentring at the current stop needs no return link. Choosing a
   // different sky at that same spot still needs an undo for the weather.
   if(!home&&(!keepLight||viewpoint()!==view)){
-   home={...outsidePose(),season,period,sunSlot,fov:frame?.moving?profile.fov:fovBase,...campusWeather.capture()};
+   home={...outsidePose(),shared:campusWeather.shared,season,period,sunSlot,fov:frame?.moving?profile.fov:fovBase,...campusWeather.capture()};
    remember(home)
   }
   prepare();
-  if(!keepLight){modulesUI.day.manualTime();season=view.season;setLighting(view.time);campusWeather.restore()}
+  if(!keepLight){campusWeather.preview();modulesUI.day.manualTime();season=view.season;setLighting(view.time);campusWeather.restore()}
   standAt(view);
   if(id==='lake')visitStop('lake',true);
   onTravel(view.title);queueDraw();saveProgress()
@@ -192,7 +192,8 @@ const scenicWalk=(()=>{
   if(!home)return;
   modulesUI.events?.cancel?.('travel');
   const s=home;home=null;prepare();
-  season=s.season;setLighting(s.period,s.sunSlot);campusWeather.restore(s);
+  if(campusWeather.shared)campusWeather.resume();
+  else if(!s.shared){season=s.season;setLighting(s.period,s.sunSlot);campusWeather.restore(s)}
   placeWalker(s.x,s.z,s.yaw,s.pitch,s.floor);walker.third=s.third;fovBase=s.fov;
   resume(s);
   onTravel(locateName(walker.x,walker.z));queueDraw();saveProgress()

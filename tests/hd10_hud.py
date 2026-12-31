@@ -130,6 +130,13 @@ def check(page, out):
             assert page.locator('#page .weather-swatch').count() == 8
             switch = page.locator('[data-act=cycleSeasons]')
             assert switch.get_attribute('aria-checked') == 'true'
+            # A fixed photo preset suspends the calendar. Re-enable it
+            # in one tap without rebuilding the page or losing focus.
+            tap('[data-act=solar][data-val=sunrise]')
+            assert switch.get_attribute('aria-checked') == 'false'
+            switch.tap()
+            assert switch.get_attribute('aria-checked') == 'true'
+            assert js("campusWeather.automatic")
             tap('[data-act=season][data-val="2"]')
             assert switch.get_attribute('aria-checked') == 'false'
             assert js("!cleanProgress(profile).autoSeason&&campusWeather.clock==='auto'")
@@ -147,6 +154,14 @@ def check(page, out):
     assert page.evaluate('document.activeElement===weather')
     tap('#weather')
     assert '每 24 分钟循环一次' in page.locator('#page .climate').inner_text()
+    fog = page.locator('[data-act=sky][data-val=fog]')
+    assert fog.inner_text() == '大雾'
+    fog.tap()
+    assert fog.get_attribute('aria-pressed') == 'true'
+    assert page.locator('#skyNow').text_content() == '金秋 · 星夜 · 大雾'
+    assert js("campusWeather.weather==='fog'&&cleanProgress(profile).weather==='fog'")
+    assert js("campusWeather.restore(cleanProgress(profile));campusWeather.icon==='fog'")
+    assert js("document.querySelector('[data-act=sky][data-val=fog] path').getAttribute('d')===glyphs.fog")
     tap('[data-act=sky][data-val=rain]')
     tap('[data-act=solar][data-val=sunrise]')
     assert js("uniforms.uWeather.value.x===1&&uniforms.uSun.value.x>.85&&night<.5")
@@ -181,6 +196,24 @@ def check(page, out):
           net.worldAvailable=()=>true;
           net.status=()=>window.online?{...originalState(),online:true,count:128,state:'online'}:originalState();
           dom('landmark').hidden=true;dom('messages').replaceChildren();void 0""")
+    # Stay in the handbook for the whole local preview. The same
+    # focused control should survive expiry, including a season boundary.
+    js("""window.online=true;window.skyTestTime=1440*1600000+1430;
+          campusWeather.joinWorld(()=>window.skyTestTime,()=>false)""")
+    tap('#weather')
+    assert js("season===0&&dom('skySource').textContent==='全服同步'")
+    tap('[data-act=season][data-val="2"]')
+    assert js("season===2&&dom('skySource').textContent==='本机预览'")
+    js("""window.selectedSky=dom('page').querySelector('[data-act=season][data-val="2"]');
+          selectedSky.focus();window.skyScroll=dom('page').scrollTop;
+          window.skyTestTime+=campusWeather.previewMinutes*60;
+          weatherUI.tick()""")
+    assert js("season===1&&campusWeather.automatic&&dom('skyResume').hidden")
+    assert js("dom('skySource').textContent==='全服同步'&&selectedSky===document.activeElement")
+    assert js("selectedSky.getAttribute('aria-pressed')==='false'&&dom('page').scrollTop===skyScroll")
+    js("window.online=false;weatherUI.onStatus({state:'offline'})")
+    assert js("!campusWeather.shared&&season===3&&campusWeather.weather==='season'")
+    tap('#book>.cross')
     reports=[]
     for width, height, insets in SIZES:
         page.set_viewport_size(dict(width=width, height=height))
@@ -264,6 +297,8 @@ def check(page, out):
         assert js("panelKey==='map'")
         tap('#book>.cross')
         tap('#weather')
+        assert page.locator('#page [data-act=sky]').evaluate_all("""buttons=>buttons.length===6&&
+          buttons.every(b=>b.offsetTop===buttons[0].offsetTop&&b.scrollWidth<=b.clientWidth+1)"""), (width,height)
         assert page.locator('#page [data-act=scenery]').evaluate(
             'e=>e.getBoundingClientRect().bottom<=innerHeight'), (width,height,insets)
         tap('#page [data-act=scenery]')

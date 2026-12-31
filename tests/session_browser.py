@@ -100,6 +100,23 @@ def run_browser(page, webgl, out, errors):
     page.wait_for_function("window.gameStarted||!document.querySelector('#fatal').hidden", timeout=240000)
     verify("profile.enrolled&&activeScene==='ride'&&profile.year==='2024'&&profile.major==='工程力学'")
     check_point('Letter, create, board and world loading')
+    # Placement also depends on trees, furniture and road shoulders added
+    # by other builders. Recheck the entrance and cat on the finished map.
+    verify("""(()=>{
+      const beds=B.catShelters.filter(b=>b.style);
+      // The map and story still use each landmark. The live resident
+      // must be within interaction range and clear of both doorways.
+      return beds.length===7&&B.catShelters.every(({id,x,y,z,yaw})=>{
+        const [a,b]=cats.loc(id),c=catSpots[id];
+        return Math.hypot(a-x,b-z)<1.12 && passable(a,b,.3,B.floor(a,b)) &&
+          Math.hypot(a-c.x,b-c.z-2.34)<4.36;
+      })&&beds.every(({id,x,y,z,yaw})=>{
+        const c=catSpots[id],u=x+.92*sin(yaw),v=z+.92*cos(yaw);
+        return !passable(x,z,.28,y)&&passable(u,v,.27,B.floor(u,v))&&
+          passable(c.x,c.z,.62)&&passable(c.x,c.z+1.42,.55)&&passable(c.x,c.z+2.55,.43)
+      })
+    })()""")
+    check_point('Seven cat beds, free entrances, resident and portrait approach')
     for t in (1.2, 9.8, 35.6, 45.6, 51.6):
         js(f'elapsed=introState.clock={t};filmFrame(.001)')
         verify("activeScene==='ride'&&Number.isFinite(camera.position.lengthSq())&&camera.fov>5")
@@ -691,8 +708,35 @@ def run_browser(page, webgl, out, errors):
     verify("mode.done&&mode.distance===400&&profile.lap===1&&profile.chain>50")
     act('done')
     check_point('Memorial PNG, meal and 400 m lap')
-    js("visitKitty(0);petCat();resetActivity();visitKitty(1);petCat()")
+    act('teleport', 'cat26')
+    verify("""(()=>{
+      const [x,z]=cats.loc(26),{x:u,z:v,yaw}=walker;
+      const dist=hypot(x-u,z-v);
+      return dist<4.36 && ((x-u)*sin(yaw)-(z-v)*cos(yaw))/dist>.98
+    })()""")
+    js("visitKitty(0);petCat();resetActivity();visitKitty(1)")
+    # A new name field must not make the portrait zoom out or move the
+    # button under the mouse. Further pats keep unsaved text and focus.
+    def pet_frame():
+        return js("""(()=>{
+          activityView();
+          const pane=dom('activity').querySelector('.field-pane');
+          const button=pane.querySelector('[data-act=petCat]').getBoundingClientRect();
+          return [pane.offsetTop,button.x,button.y,camera.fov]
+        })()""")
+    frame=pet_frame()
+    pet=page.locator('#activity [data-act=petCat]')
+    pet.press('Enter')
+    assert pet_frame()==frame
+    verify("mode.tapped && document.activeElement.dataset.act==='petCat'")
+    page.fill('#rename', '小雪球')
+    pet.click()
+    assert pet_frame()==frame
+    verify("dom('rename').value==='小雪球' && !profile.catNames[1]")
+    js("resetActivity();visitKitty(1)")
     page.fill('#rename', '小雪')
+    pet.click()
+    verify("dom('rename').value==='小雪'")
     page.press('#rename', 'Enter')
     act('petInfo', 1)
     act('catInfo', 0)
@@ -718,7 +762,7 @@ def run_browser(page, webgl, out, errors):
         act('period', season)
         verify(f"season==={season}&&period==={season}")
     act('close')
-    for sky, period_id, label, icon in [('rain', 0, '雨天', 'rain'), ('snow', 3, '夜雪', 'snow'),
+    for sky, period_id, label, icon in [('rain', 0, '雨天', 'rain'), ('snow', 3, '夜雪', 'snow'), ('fog', 0, '大雾', 'fog'),
                                         ('season', 0, '飘雪', 'snow'), ('clear', 0, '晴昼', 'sun')]:
         act('period', period_id)
         act('sky', sky)

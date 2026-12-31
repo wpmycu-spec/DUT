@@ -213,13 +213,31 @@ function restingHands(){
   const dt=1/30;
   for(const bag of [0,1,2,3]){
     const p={...actor,look:bag<<16|(bag===3?2<<13:0)};
-    const target=new T.Vector3(-.131,.29,bag===3?.187:.14);
-    let previous,held=0;
+    // Check real fingers against the top of the webbing in chest space.
+    // The wrist itself must stay in front, clear of the buckle.
+    const target=new T.Vector3(-.139,.35,bag===3?.187:.134);
+    const point=new T.Vector3(),chest=new T.Matrix4();
+    let previous,held=0,tips;
     for(let frame=0;frame<420;frame++){
       a.update([p],frame*dt,dt);
       const hand=a.actor(p.id).getObjectByName('手-1').position;
       if(previous)assert(hand.distanceTo(previous)<.1,'hand jumped on the way to the strap');
-      if(hand.distanceTo(target)<.012)held++;
+      if(hand.y>.23){
+        const body=a.actor(p.id).getObjectByName('body'),rig=body.skeleton;
+        if(!tips){
+          tips=[];
+          const skin=body.geometry.attributes.skinIndex;
+          for(let j=0;j<skin.count;j++)
+            if(/^指(根|节)-1$/.test(rig.bones[skin.getX(j)].name))tips.push(j);
+        }
+        a.root.updateMatrixWorld(true);
+        rig.update();
+        chest.copy(rig.getBoneByName('衣身').matrixWorld).invert().multiply(body.matrixWorld);
+        if(tips.some(j=>body.getVertexPosition(j,point).applyMatrix4(chest).distanceTo(target)<.009)){
+          assert(hand.z>target.z+.02,'wrist through buckle');
+          held++;
+        }
+      }
       previous=hand.clone();
     }
     if(bag===0||bag===3)assert(held>30,'missed shoulder strap');
@@ -297,6 +315,9 @@ function locomotion(){
           const shoe=point('鞋'+sign,0,-.0905,.048);
           const pedal=point(sign<0?'左踏板':'右踏板',0,.0195,0);
           assert(shoe.distanceTo(pedal)<.0001,'foot left pedal');
+          const ankle=point('鞋'+sign),toe=point('鞋'+sign,0,0,.14);
+          const angle=point('小腿'+sign).sub(ankle).angleTo(toe.sub(ankle))*180/Math.PI;
+          assert(angle>50&&angle<143,'rider ankle folded '+angle);
           const grip=point('转向柱',sign*.219,.907,.386);
           assert(grip.distanceTo(point('手'+sign))<.0001,'hand left grip');
         }

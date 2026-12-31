@@ -142,6 +142,7 @@ class Client:
 
     def reset(self):
         self.near, self.cards = {}, set()
+        self.beacon_count = 0
         self.n = self.bytes = self.frames = self.rosters = 0
         self.hello = False
         self.pid = "soak_" + secrets.token_hex(9)
@@ -219,6 +220,8 @@ class Client:
                 self.rosters += 1
                 data = msg["social"]
                 self.n = data.get("total",self.n)
+                if "beacons" in data:
+                    self.beacon_count = len(data["beacons"])
                 if "people" in data:
                     self.cards.clear()
                 for uid in msg.get("out", []):

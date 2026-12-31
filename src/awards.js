@@ -108,8 +108,8 @@ function cleanProgress(d){
  for(const key of ['walked','cycled','bestRun'])p[key]=num(d[key],1e9);
  p.sensitivity=clamp(num(d.sensitivity,2.4)||.55,.2,2.4);p.fov=clamp(num(d.fov,88)||64,46,88);
  p.season=floor(num(d.season,3));p.period=floor(num(d.period,3));p.quality=floor(num(d.quality,2));
- // Saves from before dynamic skies retain their original fixed view.
- p.weather=['season','clear','rain','snow','auto'].includes(d.weather)?d.weather:'season';
+ // Preserve the starting view. Roaming converts presets to moving light.
+ p.weather=['season','clear','rain','snow','fog','auto'].includes(d.weather)?d.weather:'season';
  p.skyTime=['fixed','sunrise','sunset','auto'].includes(d.skyTime)?d.skyTime:'fixed';
  p.skyHour=Number.isFinite(d.skyHour)&&d.skyHour>=0&&d.skyHour<24?d.skyHour:10;
  p.autoSeason=d.autoSeason===true;
@@ -237,8 +237,8 @@ function saveProgress(){
     if(scenicWalk.active)scenicWalk.remember(profile.last)
    }
   }
-  // Events can temporarily replace the whole sky, including the season.
-  const daylight=modulesUI.events?.outsideSky();
+  // Neither a shared sky nor a festival should overwrite a solo walk.
+  const daylight=(typeof campusWeather!=='undefined'&&campusWeather.personal)||modulesUI.events?.outsideSky();
   if(daylight)Object.assign(profile,daylight);
   else{
    profile.period=period;profile.season=season;

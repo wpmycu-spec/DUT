@@ -19,7 +19,7 @@ wedding rooms fifth life songbirds student_mesh avatar cats ride score audio lan
 mobility dorms west shops shuyang southroad westwing academic avenue terraces arrival guards
 quad bus pointer cycling roommates east courts shilin training""".split()
 game = """icons bindings player network map recovery school framing awards walkcard walkprint tours creator catcalling activities ui
-scenery diary story focus letters gatefilm gate dayticket day catclub events camera bridgegame transfer socialui install offline monitor launch curriculum takeaway secrets firstframe mobile main""".split()
+scenery diary weatherui story focus letters gatefilm gate dayticket day catclub events camera bridgegame transfer socialui install offline monitor launch curriculum takeaway secrets firstframe mobile main""".split()
 styles = """activities base book bridgegame camera creator events focus framing gate hud secrets intro roommates social day curriculum tours mobile""".split()
 sounds = ["audio/lake", "audio/walk"] + ["voices/" + name for name in
                           "bell case duet1 duet2 duet3 kitty main welcome xi".split()]

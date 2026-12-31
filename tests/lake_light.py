@@ -145,6 +145,16 @@ window.sampleLighting=()=>{
  const drift=change(sheet,render(sky,white,6));
  if(freeze.count<500||motion.count<50||drift.peak>1)
   throw Error('Ice and channel motion '+JSON.stringify({freeze,motion,drift}));
+ // In the brief change of season, a frozen rim recedes until it moves
+ // exactly like the open channel. No second pond or mask is needed.
+ setU('uSeasonTurn',.5);
+ const melt=change(render(sky,white),render(sky));
+ setU('uSeasonTurn',1);
+ const thaw=change(render(sky,white),render(sky));
+ if(melt.sum<.15*freeze.sum||melt.sum>.85*freeze.sum||thaw.peak>1)
+  throw Error('Seasonal ice transition '+JSON.stringify({freeze,melt,thaw}));
+ setU('uSeasonTurn',0);
+ if(change(sheet,render(sky,white)).peak)throw Error('Fixed winter view lost its ice');
  // The exact same shader must leave a recirculating pool free of ice.
  const pump=streams.children[0].geometry.getAttribute('circulating');
  pump.array.fill(1);pump.needsUpdate=true;

@@ -123,7 +123,7 @@ function lakeSnow(B){
       const width=(pond?1.06:.68)+.36*crest,back=(pond?1.72:1.29)+.36*crest;
       const toe=(pond?.13:.386)+.31*crest+.12*sin(3.1*X-2.31*Z);
       const h=(pond?.301:.174)+.137*crest;
-      const at=(u,y,c)=>put(g,f,x+s*u*side,y,z+side*u,c);
+      const at=(u,y,c)=>put(g,f,x+s*u*side,y,z+side*u,c,MM.snowBank);
       const ground=u=>f.g(x+s*u*side,z+side*u);
       const first=at(-back,ground(-back)-.028,crust);
       at(-width,ground(-width)+(pond?.128:.024)+.087*crest,high);
@@ -1278,7 +1278,18 @@ function* assembleLake(B) {
             if(Math.abs(side)<pierHalf+1.12)
               along+=(Math.sign(side)*(pierHalf+1.12+Math.abs(side)*.18)-side)/(f.c*pier.c+f.s*pier.s);
           }
-          reeds(f,along,(isLake?1:-1)*(offset+.47*rnd()),.87+.48*rnd(),isLake?1:-1);
+          const side=isLake?1:-1;
+          let across=side*(offset+.47*rnd());
+          // Xiuqi Road covers the corner of the channel. Move towards open
+          // water along the end bank (22) or away from the long bank (23).
+          // Leave room for the sidewalk and the spread of the outer leaves.
+          if(!isLake&&(n===22||n===23)){
+            const margin=1.92+1.3;
+            for(let d=0;d<10&&isRoad(...f.pt(along,across),margin);d+=.5){
+              if(n===22)along-=.5;else across-=.5;
+            }
+          }
+          reeds(f,along,across,.87+.48*rnd(),side);
         }
       }
     }
@@ -5076,7 +5087,7 @@ function* assembleLake(B) {
       geo.setDrawRange(0,d>83**2?168:lite?280:total);
       params.clock.value=t;
       params.light.value=ctx.night;
-      params.fade.value=smooth((137-sqrt(d))/19);
+      params.fade.value=smooth((137-sqrt(d))/19)*(ctx.visibility?.(d)??1);
     });
   }
   aerators();

@@ -188,6 +188,19 @@ window.cycleProbe=()=>{
  const balance=[.042,.013,-.016],luma=[.2126,.7152,.0722];
  const dawns=[];
  for(season=0;season<4;season++){
+  setLighting(3);w.restore({weather:'fog'});
+  const density=uniforms.uFogDensity,haze=uniforms.uHaze.value;
+  if(w.icon!=='fog'||w.fade||u.x||u.z||driftVisible(site)||
+     density.value<.008||scene.fog.density!==density.value)throw Error('missing night fog');
+  const nightFog=haze.clone();
+  indoor='read';lightChanges();w.update(0);
+  if(density.value||scene.fog.density)throw Error('fog indoors');
+  indoor='';lightChanges();w.update(0);
+  if(!density.value||!haze.equals(nightFog))throw Error('lost fog on leaving');
+  setLighting(0);w.update(0);
+  if(haze.y<nightFog.y+.25||driftVisible(site))throw Error('day fog');
+  w.chooseSky('clear');
+  if(density.value||scene.fog.density>.002||w.icon)throw Error('fog did not clear');
   setLighting(0);w.restore({weather:'clear',skyTime:'auto',skyHour:6});
   const palette=()=>lightKeys.flatMap(k=>uniforms[k].value.toArray());
   const dawn=palette();

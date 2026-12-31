@@ -744,7 +744,7 @@ function treeBoleMaterial(){
    vec3 sap=vec3(.432,.399,.367)*(.93+.379*fibre);
    bark=mix(bark,sap,(1.-chalk)*(plane?.097:.139));
    bark=mix(bark,vec3(.973,.964,.932),chalk*brush*.371);
-   bark=mix(bark,vec3(.929,.955,.988),max(.903*powder,sleeve));
+   bark=mix(bark,vec3(.929,.955,.988),max(.903*powder,sleeve)*(1.-uSeasonTurn));
   }
   float shadow=dot(n,uSun)>0.?directShadow(vP,n):0.;
   vec3 o=illuminate(bark,n,vP,shadow,.668+.332*ground);
@@ -752,7 +752,7 @@ function treeBoleMaterial(){
    // Snow fills the lower hemisphere with diffuse blue light. Rougher
    // bark picks it up across the grain, especially above the brush line.
    float sky=.51+.31*dot(n.xz,vec2(-.638,.77))+.14*plate.r;
-   o+=bark*mix(uAmbient,vec3(1.),.232)*(.077+.101*sky)*(.692+.341*ground)*(1.-.24*uNight);
+   o+=bark*mix(uAmbient,vec3(1.),.232)*(.077+.101*sky)*(.692+.341*ground)*(1.-.24*uNight)*(1.-uSeasonTurn);
   }
   o+=pavementLight(vP,h)*(bark*.46+.087)*(1.-smoothstep(94.,129.,d));
   if(uNight>.01&&d<32.)o+=localLight(vP,n,normalize(vP-cameraPosition),bark,d,.038);
@@ -871,6 +871,7 @@ async function createGroves(checkpoint){
    if(pine)wood=mix(vec3(.166,.253,.206),vec3(.286,.396,.289),pollen);
    vec3 base=wood*(.83+.64*level);
    vec3 snow=mix(vec3(.694,.769,.846),vec3(1.,.988,.969),smoothstep(.46,.939,level));
+   frost*=1.-uSeasonTurn;
    base=mix(base,snow,frost);
    vec3 amb=mix(uAmbient,vec3(1.),.287)*(.448+.271*sky+.114*frost)*(1.-.536*uNight);
    vec3 rim=uDirect*sun*(.042+.296*facing*facing)*(1.-.883*uNight);

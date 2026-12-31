@@ -28,7 +28,7 @@ const uniform=value=>({value});
 const shadow=new T.DataTexture(new Uint8Array(16),2,2);shadow.needsUpdate=true;
 const uniforms={uWeather:uniform(new T.Vector4(0,1,0,0)),uSun:uniform(V3(0,1,0)),
  uShadowOn:uniform(1),uSunMap:uniform(shadow),uSunMatrix:uniform(mat4().makeScale(.1,.1,.1)),
- uEvening:uniform(0),uDirect:uniform(V3(1,.88,.68))};
+ uEvening:uniform(0),uSeasonTurn:uniform(0),uDirect:uniform(V3(1,.88,.68))};
 """
 
 EXERCISE = r"""

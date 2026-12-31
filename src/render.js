@@ -87,6 +87,14 @@ function lilyRanges(batch){
   index.needsUpdate=true
  }}
 }
+// Move the two existing meshes through the waterline. Pads emerge in
+// spring and sink in late autumn. Only the flowers move in summer.
+function lilyDepth(key,{season,climate},turn){
+ if(!turn)return 0;
+ if(key==='flowers')return .39*turn;
+ const after=climate.hour>=climate.seasonHour;
+ return (season===0&&after||season===2&&!after) ? .16*turn : 0
+}
 function buildWater(){
  streams=new T.Group();scene.add(streams);
  // The low-cost skyline misses open structures. Project their measured
@@ -106,6 +114,7 @@ function buildWater(){
     mesh.visible=!ctx.indoor&&ctx.season!==3&&(key==='pads'||ctx.season===1)&&
      abs(ctx.x+371)<206&&abs(ctx.z+324)<230;
     if(mesh.visible){
+     mesh.position.y=-lilyDepth(key,ctx,uniforms.uSeasonTurn.value);
      ranges.select(ctx);
      mesh.visible=mesh.geometry.drawRange.count>0
     }
@@ -175,9 +184,10 @@ function buildWater(){
   float fascia=(1.-smoothstep(.66,.94,abs(height+.73)))*step(.0,front)*
                (1.-smoothstep(uBridgeDeck.x-6.,uBridgeDeck.x,abs(q.x+front*d.x)));
   float deck=max(underside,fascia)*(1.-smoothstep(90.,165.,max(.0,front)));
+  float visibility=uFogDensity>0.?fogTransmission(front):1.;
   vec3 stone=mix(vec3(.236,.244,.258),vec3(.576,.558,.525),fascia)*uDirect*(1.-.74*uNight);
   stone+=vec3(.64,.44,.22)*uNight*fascia*(1.-smoothstep(.05,.42,abs(height+.33)));
-  colour=mix(colour,stone,.69*deck);
+  colour=mix(colour,stone,.69*deck*visibility);
   rib*=1.-deck*step(vec2(front),t)*step(.0,front);
   float steel=max(rib.x,rib.y);
   // Three ties span the gap between the ribs. At a shallow angle
@@ -192,7 +202,7 @@ function buildWater(){
    steel=max(steel,.83*max(max(metal.x,metal.y),metal.z)*smoothstep(.14,.41,abs(d.x)));
   }
   vec3 red=mix(vec3(.713,.163,.186)*uDirect,vec3(.836,.223,.176),uNight);
-  return mix(colour,red,.85*steel*smoothstep(.055,.19,abs(d.y)));
+  return mix(colour,red,.85*steel*visibility*smoothstep(.055,.19,abs(d.y)));
  }
  // Project the two eaves and three opposing pairs of posts onto the
  // tangent of the viewing ray. Gaps between the posts still show shore.
@@ -220,6 +230,7 @@ function buildWater(){
   // Dusk skylight on the eaves and warm spill below the two rims.
   metal=mix(metal,vec3(.174,.226,.337),.65*uNight);
   metal+=vec3(1.24,.93,.61)*uNight*roof*light;
+  if(uFogDensity>0.)metal=mix(colour,metal,fogTransmission(depth));
   return mix(colour,metal,.87*max(roof,max(pole,floorEdge))*(1.-smoothstep(94.,149.,depth)));
  }
  // Spread the local contrast of a lamp across adjacent wave slopes.
@@ -284,6 +295,9 @@ function buildWater(){
   }
   float shore=1.-texture2D(uAO,mapUV(g)).r;
   float shelter=.94-.48*shore+.21*bed.b;
+  // Fog damps both the short surface ripples and the broad swells
+  // used to carry a stable image during a step or jump.
+  if(uFogDensity>0.&&vCirculating<.5)shelter*=.46;
   waves*=shelter;
   if(uWeather.x>.001&&footprint<.154){
    vec2 strike=rainRing(g*1.21);
@@ -301,7 +315,7 @@ function buildWater(){
    float rim=texture2D(uLakeIce,st).r;
    if(st.x<0.||st.y<0.||st.x>=1.||st.y>=1.)rim=.78;
    field=rim+.37*bed.r+.32*plates.x+.19*grain.z;
-   ice=smoothstep(.32,.50,field)*smoothstep(.09,.27,rim);
+   ice=smoothstep(.32,.50,field)*smoothstep(.09,.27,rim)*(1.-uSeasonTurn);
    dust=clamp(.63*plates.g+.44*bed.b+.38*grain.r,-1.,1.);
    if(uFineLight>.5){
     // A thin vein of trapped air where clear plates meet. Average its
@@ -383,6 +397,9 @@ function buildWater(){
   if(amount<.999){
    vec3 silhouette=normalize(mix(flatRay,imageRay,.53));
    vec3 bank=shoreSky(vP,silhouette,imageWaves.x);
+   // The compact bank profile contains no depth. Fade it into the mist
+   // before adding the bridge and pavilion at their measured distances.
+   if(uFogDensity>0.)bank=mix(fogLight(silhouette),bank,.31);
    if(uShore.z>.5&&vCirculating<.5&&abs(uShore.x-vP.y)<.21){
     vec3 ray=mix(flatRay,imageRay,.165+.053*uNight);
     ray.xz+=imageWaves*.012+ripple.gr*.005;
@@ -396,11 +413,11 @@ function buildWater(){
   back*=.71+.31*shadow-.22*shore;
   if(uSeason>2.5&&uNight>.01){
    vec3 cool=mix(vec3(.111,.194,.318),vec3(.033,.072,.141),uNight)*(.72+.28*shadow-.22*shore);
-   back=mix(back,cool,smoothstep(.01,.4,uNight));
+   back=mix(back,cool,smoothstep(.01,.4,uNight)*(1.-uSeasonTurn));
   }
   float edge=1.-cosEye;
   float fres=.154+.67*edge*edge*edge;
-  if(uSeason>2.5)fres+=.107*(1.-cosEye);
+  if(uSeason>2.5)fres+=.107*(1.-cosEye)*(1.-uSeasonTurn);
   // Daylight caught in wave crests and the long amber path below a low sun.
   vec3 o=mix(back,reflected*(.966-.163*shore),fres);
   float specular=clamp(dot(ref,uSun),0.,1.);
@@ -889,6 +906,13 @@ function portraitFocus(x,y,z,amount){
  const distance=-(m[2]*x+m[6]*y+m[10]*z+m[14]);
  return {distance,amount}
 }
+// Transparent batches (water jets, spray, facade lights) add light on
+// top of an already fogged background. Use the actors' FogExp2 falloff
+// once per batch so those lights do not shine through a hidden building.
+function fogVisibility(distanceSquared){
+ const density=uniforms.uFogDensity.value;
+ return exp(-density*density*distanceSquared)
+}
 function prepareCampusView(dt,opts){
  let p=camera.position;
  // Preserve space for the dashboard and close indoor interactions. Outside,
@@ -903,7 +927,7 @@ function prepareCampusView(dt,opts){
  // An automatic change can reach winter during this very frame.
  if(season===3&&!indoor&&!winterField.value&&B.winterShore)winterField.value=winterIce(B.winterShore);
  setU('uFineLight',quality===2&&!tinyDevice&&!visualOptions.conserve?1:0);
- cloudDrift();
+ cloudDrift(campusWeather.skySeconds());
  porchLights.update(p);
  setU('uTime',elapsed);setU('uSeason',season);
  if(!indoor)detailPlan(p);
@@ -914,6 +938,7 @@ function prepareCampusView(dt,opts){
  // whether to keep geometry outside the main view for a reflection.
  camera.updateMatrixWorld();
  const ctx={camera,night,season,climate:campusWeather,rain:uniforms.uWeather.value.x,
+  visibility:uniforms.uFogDensity.value?fogVisibility:null,
   x:p.x,z:p.z,h:p.y,indoor,...opts,mirrorWater:mirrorTarget(camera)};
  for(let t of ticks)t(elapsed,dt,ctx);
  floating.visible=driftVisible(p);

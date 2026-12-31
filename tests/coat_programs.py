@@ -1,4 +1,4 @@
-"""Check student material linking, then compare actual NPC draws with float poses.
+"""Check student material linking, walker poses and the campus cat blink.
 Use --channel msedge on Windows to exercise ANGLE's D3D11 vertex fetch.
 """
 from pathlib import Path
@@ -139,6 +139,42 @@ window.testCrowd=()=>{
  }
  return results;
 };
+// Keep one camera aligned with the cornea as the head moves. A simple
+// Y scale would drag the reflection down to the centre of the pupil.
+window.testCatBlink=()=>{
+ const stage=new T.Scene(),size=128,gl=renderer.getContext();
+ const lens=new T.OrthographicCamera(-.04,.04,.04,-.04,.01,2);
+ stage.add(new T.AmbientLight(0xffffff,Math.PI));
+ season=1;setLighting(0);
+ renderer.setSize(size,size);
+ let move;
+ buildCats({add:o=>stage.add(o),floor:()=>0,free:()=>true,tick:f=>move=f},[{x:0,z:0,kind:0,name:'orange'}]);
+ function measure(t){
+   move(t,0,{x:0,z:1,h:.45});
+   stage.updateMatrixWorld(true);
+   const eye=stage.getObjectByName('eye1');
+   eye.getWorldPosition(lens.position);
+   eye.getWorldQuaternion(lens.quaternion);
+   lens.translateZ(1);
+   renderer.render(stage,lens);
+   const rgba=new Uint8Array(size*size*4);
+   gl.readPixels(0,0,size,size,gl.RGBA,gl.UNSIGNED_BYTE,rgba);
+   if(gl.getError()||gl.isContextLost())throw Error('Cat WebGL readback');
+   let count=0,cy=0,dark=0;
+   for(let y=32;y<98;y++)for(let x=38;x<87;x++){
+     const k=(y*size+x)*4;
+     if(rgba[k]<90&&rgba[k+1]<90)dark++;
+     if(x<61&&y>=64&&Math.min(rgba[k],rgba[k+1],rgba[k+2])>210){count++;cy+=y}
+   }
+   return {count,y:cy/(count||1),dark}
+ }
+ const open=measure(0),half=measure(.076),last=measure(.1),shut=measure(.13);
+ if(open.count<40||half.count<open.count*.7||Math.abs(open.y-half.y)>2.5||
+    half.dark>=open.dark||half.dark<=shut.dark||shut.dark<80||shut.count||last.count||
+    Math.abs(last.dark-shut.dark)>shut.dark*.16)
+   throw Error('Blink reflection or eyelid mismatch '+JSON.stringify({open,half,last,shut}));
+ return {open,half,last,shut};
+};
 """
 
 def run(channel):
@@ -162,6 +198,7 @@ def run(channel):
             assert not errors and data['draws']==0 and len(data['results'])==3
             assert all(m['linked'] and m['error']==0 for m in data['results'])
             print('NPC silhouettes',page.evaluate('()=>testCrowd()'),flush=True)
+            print('Cat blink',page.evaluate('()=>testCatBlink()'),flush=True)
             assert not errors and page.evaluate("()=>!view.getContext('webgl2').isContextLost()")
         finally:
             browser.close()

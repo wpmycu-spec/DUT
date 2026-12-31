@@ -324,8 +324,9 @@ function xishanCoveLight(){
     B.tick((t,dt,ctx)=>{
       if(ctx.indoor||!ctx.night){mesh.visible=false;return}
       const range=quality?184:109;
-      const fade=smooth((range*range-dist2(centre.x,centre.z,ctx.x,ctx.z))/(.49*range*range));
-      m.opacity=ctx.night*fade;
+      const d=dist2(centre.x,centre.z,ctx.x,ctx.z);
+      const fade=smooth((range*range-d)/(.49*range*range));
+      m.opacity=ctx.night*fade*(ctx.visibility?.(d)??1);
       mesh.visible=m.opacity>.01;
     });
   }
@@ -3218,6 +3219,7 @@ function gardenFountain(b){
     streams.geometry.instanceCount=far?17:jets.length;
     const light=smooth(ctx.night/.69),palette=ctx.season===3?winterFountain:palettes;
     params.clock.value=t;
+    params.visibility.value=ctx.visibility?.(d)??1;
     if(palette===previousPalette&&t>=last&&t-last<(far?.08:lite?.031:.015)&&abs(light-params.dusk.value)<.01)return;
     const dtFlow=last<0?0:clamp(t-last,0,.25);
     last=t;params.dusk.value=light;previousPalette=palette;

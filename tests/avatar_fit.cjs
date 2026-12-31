@@ -396,17 +396,36 @@ function classmates(){
     return a;
   }
   update(people);
-  const street=compare();
-  assert(!street.attributes.portraitPart);
+  const first=compare();
+  assert(!first.attributes.portraitPart);
   step();update([]);update(people);assert(drain()>2);
   update(people);const close=compare();
   assert(close.attributes.portraitPart);
+  update(people,25);assert.equal(compare(),first,'foreground arrival did not share the intermediate outfit');
+  update(people,65);
+  const street=compare();
+  assert(!street.attributes.portraitPart);
+  assert(street.index.count<first.index.count&&first.index.count<close.index.count,'arrival used the street mesh');
   for(let i=0;i<4;i++){
     update(people,65);assert.equal(compare(),street);
     update(people);assert.equal(compare(),close);
     update([]);update(people);assert.equal(compare(),close);
   }
   assert(!jobs.length,'cached LOD was rebuilt');
+  // Give the nearer peer a different outfit and put them last in the
+  // roster. Even when the background piece has started, nearby classmates
+  // should resolve first and the old job must still finish afterwards.
+  const far={...r,id:'d',z:-16,look:7<<13},near={...p,id:'e',look:6<<13};
+  update([far]);const basic=geometry('d');step();
+  const pair=[far,near];
+  update(pair);
+  const arrival=geometry('e');
+  for(let i=0;i<100&&geometry('e')===arrival;i++){
+    step();update(pair);
+    assert.equal(geometry('d'),basic,'foreground waited behind a distant classmate');
+  }
+  assert(geometry('e').attributes.portraitPart,'foreground stayed at reduced detail');
+  drain();update(pair);assert.notEqual(geometry('d'),basic);
   p.look=2<<13;update(people);step();
   p.look=4<<13;update(people);drain();update(people);
   const suit=geometry('a');
