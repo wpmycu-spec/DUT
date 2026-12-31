@@ -38,7 +38,7 @@ function local([x,y,z]){
 const dist=(a,b)=>hypot(a[0]-b[0],a[1]-b[1],a[2]-b[2]);
 const point=p=>p.map(k=>k.toFixed(3)).join(', ');
 const metal=[],caps=[],finials=[];
-const white=B.frame(-462,-374,.267,terrain(-363,-324)),whiteRails=[];
+const white=B.frame(-462,-374,.267,terrain(-363,-324)),whiteRails=[],northJoints=[];
 const branches=[],cornerPosts=[],trackEnds=[];
 const braces=[],lids=[],haihanCrossing=[],markers=[];
 const pavilion=B.frame(-379.75,-339.50,-.923,B.g(-363,-324));
@@ -48,6 +48,10 @@ function toWalk([X,Y,Z]){
 }
 const originalBeam=Builder.prototype.beam,originalBox=Builder.prototype.box;
 Builder.prototype.beam=function(a,b,w,d,c,m,rod){
+  if(w===.142||c==='#968a80')for(const end of [a,b]){
+    const [x,,z]=this.wp(end),u=(x-white.x)*white.c-(z-white.z)*white.s,v=(x-white.x)*white.s+(z-white.z)*white.c;
+    if(abs(u-1.18)<2.2&&v<-7&&v>-10)northJoints.push([u,v]);
+  }
   if(this.x===white.x&&this.z===white.z&&a[0]<-4&&abs(abs(a[2])-2.34)<.05)
     whiteRails.push({a,b,w,m,band:detail()});
   if(c==='#bfa076'&&m==='wood'&&w===.061&&d===.072)braces.push([this.wp(a),this.wp(b)]);
@@ -327,6 +331,26 @@ bothWays('白色步桥',white.coords([[-21.4,0],[39.58,0]]),[0,1.21,-1.21]);
       h=y;
     }
     assert.equal(falls,14,'西端平台与桥面之间须有完整的 13 级踏步');
+  }
+}
+// The hillside shoulder is higher than the river edge on each side.
+// Keep every column of the paved apron above the grass and walk it both ways.
+assert(northJoints.every(([,v])=>v<=-9.229),'伸缩缝或路缘石穿入北坡脚');
+for(const d of [-1,1]){
+  assert(northJoints.some(([u,v])=>hypot(u-1.18-2.1*d,v+9.23)<.002),'北坡路缘石与栏脚脱开');
+  const reach=d<0?9.23:11.92;
+  for(let x=-.88;x<3.27;x+=.047){
+    const clearance=white.floor(x,reach*d)-white.g(x,reach*d);
+    assert(clearance>.006&&clearance<.012,'坡脚与河岸路面高差异常');
+  }
+  bothWays('白桥两侧河岸',white.coords([[1.18,0],[1.18,(reach+.71)*d]]),[-1.62,0,1.62]);
+  for(const x of [-.76,1.18,3.12]){
+    let y=white.floor(x,7*d);
+    for(let s=7.05;s<reach;s+=.05){
+      const h=white.floor(x,s*d);
+      assert(h>white.g(x,s*d)+.006&&abs(h-y)<.015,'白桥坡脚穿地或行走面脱节');
+      y=h;
+    }
   }
 }
 for(const z of [-479.71,-585.68]){

@@ -373,7 +373,7 @@ function* assembleLake(B) {
   avoidScenery(circuit,8.1);
   // The last 2026 aerial shows the small white arch bridge *north* of the
   // junction to the gazebo. Its west stairs meet the upper canteen road.
-  const crossing=plane.frame(-462,-374,.267),westLip=-14.42;
+  const crossing=plane.frame(-462,-374,.267),westLip=-14.42,northLip=9.23;
   const bluff=plane.frame(-442.85,-326.8,1.9635);
   const pier=plane.frame(-406.7,-300.9,1.735),pierHalf=8.36;
   const westPath=[
@@ -3062,8 +3062,8 @@ function* assembleLake(B) {
     f.step(x,z,b-a+.027,w+.066,y);
     for(const side of sides)f.box(x,y-.068,z+side*w*.5,b-a,.16,.125,'#edece6');
   }
-  function stairs(f,a,b,z,w,lo,hi,guard=true,wood=false,setback=0) {
-    const n=Math.ceil(Math.abs(hi-lo)/.155),pitch=(b-a)/n;
+  function treads(f,a,b,z,w,lo,hi,n,wood=false) {
+    const pitch=(b-a)/n;
     for(let i=0;i<n;i++){
       const y=lo+(hi-lo)*(i+.5)/n, x=a+pitch*(i+.5);
       if(wood){
@@ -3084,10 +3084,14 @@ function* assembleLake(B) {
       }
       f.step(x,z,pitch+.023,w+.005,y);
     }
-    if(guard)for(const d of sides) {
-      f.beam([a,lo-.007,z+d*w/2],[b,hi-.007,z+d*w/2],.203,.184,'#e6e5dc','stone');
-      riverRail(f,a+setback,b,z+d*w/2,lo+(hi-lo)*setback/(b-a),hi);
-    }
+  }
+  function stairRail(f,a,b,z,lo,hi,setback=0,ends=true){
+    f.beam([a,lo-.007,z],[b,hi-.007,z],.203,.184,'#e6e5dc','stone');
+    riverRail(f,a+setback,b,z,lo+(hi-lo)*setback/(b-a),hi,ends);
+  }
+  function stairs(f,a,b,z,w,lo,hi,guard=true,wood=false,setback=0) {
+    treads(f,a,b,z,w,lo,hi,Math.ceil(Math.abs(hi-lo)/.155),wood);
+    if(guard)for(const d of sides)stairRail(f,a,b,z+d*w/2,lo,hi,setback);
   }
   // The smaller bridge has four pale arch openings between the two banks.
   // The stairs over the approach wall and the lower riverside walk both join it.
@@ -3158,8 +3162,7 @@ function* assembleLake(B) {
     for(const d of sides) {
       const z=d*w/2;
       riverRail(f,westLip,crest,z,upper);
-      f.beam([crest,upper-.007,z],[foot,y-.007,z],.203,.184,'#e6e5dc','stone');
-      riverRail(f,crest,foot,z,upper,y,false);
+      stairRail(f,crest,foot,z,upper,y,0,false);
       pickets(foot,1.18-2.1,z);
       pickets(1.18+2.1,d<0?turn:31.8,z);
       const lampX=d<0?27.97:5.04;
@@ -3167,8 +3170,7 @@ function* assembleLake(B) {
       lakeLamp(f.frame(lampX,lampZ,0,y),3.662);
       f.block(lampX,lampZ,.174,.174);
       const side=f.frame(1.18,z,-d*Math.PI/2);
-      stairs(side,0,6.45,0,4.2,y,Math.max(.08,side.g(6.45,0)+.03));
-      side.clear(3.23,0,7.6,6.1);
+      bankSteps(side,d);
     }
     // A square overlook and steps branch north from the eastern landing.
     // The low curtain of pale pickets also defines the turn in the bank.
@@ -3196,21 +3198,41 @@ function* assembleLake(B) {
         p.beam([3.66,y+.168,d*(eastWidth*.5)],[end,p.g(end,0)+.203,d*(eastWidth*.5)],.039,.041,'#ffefc7','lit');
       }
     });
-    // The riverside walk has a crossfall. Taper the final riser into it
-    // instead of letting the downhill end of the tread hang over the slope.
-    const start=8.79,flat=.033+f.g(1.18,start),width=4.18;
-    const toe=(x,z)=>flat+(f.g(x,start+1.97)+.017-flat)*(z-start)/1.97;
-    for(let i=0;i<8;i++){
-      const x0=1.18+width*(i/8-.5),x1=x0+width/8;
-      for(let k=0;k<5;k++) {
-        const z=start+k*1.97/5,end=z+1.97/5;
-        f.face([[x0,toe(x0,z),z],[x0,toe(x0,end),end],[x1,toe(x1,end),end],[x1,toe(x1,z),z]],
-               k===3?'#b6b5b1':'#c6c5be');
-        f.step((x0+x1)/2,(z+end)/2,width/8+.016,end-z+.011,toe((x0+x1)/2,(z+end)/2));
+    // The two riverside paths fall sideways by up to 70 cm. Stop the
+    // level treads above the high verge, then fan the apron down to the
+    // existing path. Both cheeks close the gap on the low side.
+    function bankSteps(g,d){
+      const south=d>0,run=south?4.12:4.52,end=south?9.58:northLip-w/2,sill=south?1.018:.461;
+      // Seat the end course on the actual terrain creases. A straight
+      // chord across the 4 m grid left the nose up to 7 cm in the air.
+      const joints=south?[-2.1,-1.78,-1.268,-.757,-.186,.386,.957,1.529,2.1]:
+        [-2.1,-1.643,-1.186,-.729,-.163,.403,.968,1.534,2.1];
+      const rows=south?8:4,dx=(end-run)/rows;
+      const toe=z=>g.g(end,z)+.009;
+      treads(g,0,run,0,4.2,y,sill,south?10:12);
+      g.clear(end/2,0,end+1.1,6.1);
+      for(const z of [-2.1,2.1]){
+        stairRail(g,0,run,z,y,sill,0,false);
+        stairRail(g,run,end,z,sill,toe(z));
+        g.face([[run,sill,z],[end,toe(z),z],[end,-.08,z],[run,-.08,z]],'#a4a49d');
+      }
+      for(let i=1;i<joints.length;i++){
+        const z=joints[i-1],v=joints[i],dz=v-z,h=toe(z),k=toe(v);
+        g.face([[end,h,z],[end,k,v],[end,k-.12,v],[end,h-.12,z]],'#b6b5b1');
+        for(let j=0;j<rows;j++){
+          const x=run+j*dx,u=x+dx;
+          const a=mix(sill,h,j/rows),b=mix(sill,k,j/rows),c=mix(sill,k,(j+1)/rows),e=mix(sill,h,(j+1)/rows);
+          g.face([[x,a,z],[x,b,v],[u,c,v],[u,e,z]],j===rows-2?'#b6b5b1':'#c6c5be');
+          // Match the diagonal of the two rendered triangles. Keep the
+          // route planner's height bound local to this paving slab.
+          const deck=markPoly(walkable,g.coords([[x,z],[x,v],[u,v],[u,z]]),g.y+max(a,b,c,e));
+          deck.surface=(X,Z)=>{
+            const p=(g.c*(X-g.x)-g.s*(Z-g.z)-x)/dx,q=(g.s*(X-g.x)+g.c*(Z-g.z)-z)/dz;
+            return g.y+mix(a,c,p)+(q-p)*(q>p?b-a:c-e);
+          };
+        }
       }
     }
-    f.face([[3.27,flat,start],[3.27,f.g(3.27,start),start],[3.27,toe(3.27,start+1.97),start+1.97]],
-           '#8c8d89');
     for(let i=0;i<4;i++) {
       const mid=8.9+22.1*(i+.5)/4;
       const arc=(a,d)=>[mid-2.55*cos(a),.013+1.33*sin(a),d*w/2];
@@ -3275,18 +3297,31 @@ function* assembleLake(B) {
       for(let i=1;i<p.length;i++){
         const a=p[i-1],b=p[i],length=distance(a,b),frame=B.frame(...a,bearing(a,b));
         if(i>5)continue;
+        const entrance=id===23&&i===1;
         for(const d of sides){
           const z=d*1.76,n=Math.ceil(length/1.416);
           for(let j=0;j<n;j++){
-            const s=length*j/n,t=length*(j+1)/n;
-            frame.beam([s,frame.g(s,z)+.029,z],[t,frame.g(t,z)+.029,z],.142,.082,
-                       j%3?'#c6bbad':'#b9ab9e','stone');
+            const s=length*j/n,t=length*(j+1)/n,c=j%3?'#c6bbad':'#b9ab9e';
+            if(entrance&&j<3){
+              // Splay the first kerbs out to the ends of the stair rails.
+              // The uphill shoulder crosses three short changes of grade.
+              const a=j?frame.pt(s,z):crossing.pt(1.18+2.1*d,-northLip),b=frame.pt(t,z);
+              const point=u=>{
+                const x=mix(a[0],b[0],u),v=mix(a[1],b[1],u);
+                return [x,B.g(x,v)+.006,v];
+              };
+              const pieces=d<0?4:1,old=forcedLOD;
+              forcedLOD=1;
+              for(let k=0;k<pieces;k++)B.beam(point(k/pieces),point((k+1)/pieces),.142,.128,c,'stone');
+              forcedLOD=old;
+            }else frame.beam([s,frame.g(s,z)+.029,z],[t,frame.g(t,z)+.029,z],.142,.082,c,'stone');
           }
         }
         const count=Math.ceil(length/.679);
         for(let j=0;j<count;j++){
           const x=length*j/count;
-          if(Math.abs(frame.g(x,-1)-frame.g(x,1))>.061)continue;
+          const shoulder=entrance?1.712:1;
+          if(entrance&&j<2||Math.abs(frame.g(x,-shoulder)-frame.g(x,shoulder))>.061)continue;
           frame.beam([x,frame.g(x,-1.712)+.011,-1.712],[x,frame.g(x,1.712)+.011,1.712],
                      .015,.011,'#968a80','flat');
         }
