@@ -136,7 +136,7 @@ function paintPlanCell(ctx,x,z){
  ctx.fillStyle=surfaceColors.lawn;ctx.fillRect(x-1,z-1,26,26);
  for(const it of pavement.at(x+12,z+12)){
   if(it.r<x-1||it.l>x+25||it.b<z-1||it.t>z+25)continue;
-  stamp(ctx,it.p,it.c,it.w,it.square,it);
+  stamp(ctx,it.p,it.c,it.w,it.square,it,compactMaps?0:1/s);
   if(it.lane)wheelPaths(ctx,it.lane.p,it.lane.w,true);
   else if(it.w>0&&(it.c===surfaceColors.road||it.c===surfaceColors.asphalt))wheelPaths(ctx,it.p,it.w)
  }
@@ -242,8 +242,12 @@ function kerbEnds(p,w,type){
     if((dx*sz-dz*sx)**2<=.1296*(dx*dx+dz*dz)*(sx*sx+sz*sz))continue;
     if(!cuts)cuts=[];
     const same=cuts.find(t=>t.a[0]===a[0]&&t.a[1]===a[1]&&t.b[0]===b[0]&&t.b[1]===b[1]);
-    if(!same)cuts.push({a,b,w:rd.w});
-    else same.w=max(same.w,rd.w)
+    // The surveyed road has a 27.5 cm granite border. Leave the inner
+    // 17 cm in sight so the crossing path does not filter the asphalt
+    // edge a second time. Painted extensions may have no stone at all.
+    const stone=!rd.mapType&&rd.c===surfaceColors.road;
+    if(!same)cuts.push({a,b,w:rd.w,stone});
+    else if(rd.w>same.w){same.w=rd.w;same.stone=stone}
    }
   }
  }
@@ -253,8 +257,8 @@ function kerbEnds(p,w,type){
 // their complements, including the fan around a bend or the last kerb.
 function maskKerbs(ctx,cuts){
  ctx.save();
- for(const {a,b,w} of cuts){
-  const r=w*.5,d=atan2(b[1]-a[1],b[0]-a[0])+PI*.5;
+ for(const {a,b,w,stone} of cuts){
+  const r=w*.5+(stone ? .17 : 0),d=atan2(b[1]-a[1],b[0]-a[0])+PI*.5;
   ctx.beginPath();ctx.rect(-1500,-1360,2560,2200);ctx.closePath();
   ctx.moveTo(a[0]+cos(d)*r,a[1]+sin(d)*r);
   ctx.arc(a[0],a[1],r,d,d+PI);
@@ -262,7 +266,7 @@ function maskKerbs(ctx,cuts){
   ctx.closePath();ctx.clip('evenodd')
  }
 }
-function stamp(ctx,p,c,w=0,square=false,finish){
+function stamp(ctx,p,c,w=0,square=false,finish,pixel=0){
  if(!p||p.length<2)return;
  let cuts=finish?.cuts;
  if(recordPlan){
@@ -274,8 +278,17 @@ function stamp(ctx,p,c,w=0,square=false,finish){
  if(cuts)maskKerbs(ctx,cuts);
  ctx.beginPath();ctx.moveTo(...p[0]);
  for(let i=1;i<p.length;i++)ctx.lineTo(...p[i]);
- if(w){ctx.strokeStyle=c;ctx.lineWidth=w;ctx.lineJoin='round';ctx.lineCap=square?'butt':'round';ctx.stroke()}
- else{ctx.closePath();ctx.fillStyle=c;ctx.fill()}
+ if(w){
+  ctx.strokeStyle=c;ctx.lineJoin='round';ctx.lineCap=square?'butt':'round';
+  if(pixel&&w>=2.8&&(c===surfaceColors.road||c===surfaceColors.asphalt)){
+   // Two half-texel offsets give a linear coverage ramp on a diagonal.
+   // Reuse the path in the 24 m tile, leaving the base map, wheel tracks
+   // and road markings alone. No extra texture or per-frame filtering.
+   ctx.globalAlpha=.54;ctx.lineWidth=w+pixel;ctx.stroke();
+   ctx.globalAlpha=1;w-=pixel
+  }
+  ctx.lineWidth=w;ctx.stroke()
+ }else{ctx.closePath();ctx.fillStyle=c;ctx.fill()}
  if(cuts)ctx.restore()
 }
 async function createLand(checkpoint){
@@ -646,7 +659,12 @@ function makeGroundMaterial(winter){
   // fade into asphalt. Exclude it so a centreline never grows two drifts.
   float warmth=paint.g-paint.b;
   float stone=abs(warmth-1.95*(paint.r-paint.g));
-  return smoothstep(.022,.054,stone)*smoothstep(.012,.069,warmth);
+  float bank=smoothstep(.022,.054,stone)*smoothstep(.012,.069,warmth);
+  // A clipped path and the paving either side share the same gutter.
+  // Give these warm greys the kerb's snow load, keeping the brighter
+  // white line and the much warmer yellow line outside this band.
+  float grey=min(.089-abs(paint.r-.711),.024-abs(warmth-.057));
+  return mix(bank,.38,smoothstep(0.,.006,min(grey,.067-stone)));
  }
  vec2 forestWalk(vec2 p){
   // Long axis of each of the four straight runs of Huiying Road. Reset at
@@ -840,16 +858,17 @@ function makeGroundMaterial(winter){
    }
    base=mix(base,grass,grassy);
   }
-  // Both asphalt paints are slightly blue-grey. The saturated blue and
-  // green running tracks must stay matte even on the high setting.
-  float blue=base.b-base.r;
-  float asphalt=(1.-smoothstep(.478,.551,base.r))*step(.01,blue)*
-                (1.-smoothstep(.05,.11,blue))*(1.-grassy);
+  // Filtered kerbs can lose their blue tint before their red channel
+  // clears the road. Fade both together so the stone, snow and wet film
+  // see the same continuous edge. Both road colours have G = R + 1/255.
+  float blue=base.b-base.r,red=base.r-base.g;
+  float tint=max(2.*blue,10.*abs(red));
+  float asphalt=(1.-smoothstep(.455,.551,max(base.r,.375+tint)))*
+                smoothstep(-.015,.011,blue)*(1.-grassy);
   float paver=0.,tyres=0.,kerb=0.,pools=0.;
   vec2 ripple=vec2(0.);
   if(grassy<.9){
    // Mortar lines disappear in the distance. Only cut stone and brick receive a joint grid.
-   float red=base.r-base.g;
    bool stripe=base.r>.845&&base.g>.62;
    float granite=1.-smoothstep(.013,.047,abs(red-.176));
    // The brick-red rubber running lanes are continuous. A mortar grid
@@ -1043,9 +1062,9 @@ function makeGroundMaterial(winter){
     vec2 lane=mat2(.993974,.10962,-.10962,.993974)*(g+vec2(359.161773,100.));
     tiles=lane*vec2(4.43,3.981);
     joint=vec2(.013);shade=.111;depth=.272;courtTile=true;
-   }else if(g.x< -710.&&g.y< -670.&&paver>.05&&red>.012&&red<.119){
-    // West residence slabs and the medical court follow the same
-    // 1.345 radian street grid as buildWest. Pink courses run north.
+   }else if(g.x< -710.&&g.y< -670.&&paver>.05&&red>0.&&red<.119){
+    // West kerbs, residence slabs and the medical court follow the
+    // 1.345 radian grid of buildWest. Pink courses run north.
     vec2 q=mat2(.22388255,.97461613,-.97461613,.22388255)*(g+vec2(925.,470.));
     if(red>.075)tiles=q*vec2(2.28,3.31);
     else{

@@ -70,6 +70,38 @@ window.roadProbe=async()=>{
    if(sample(0)!==255)throw Error('Kerb clipped the next crossing')
   }
  }
+ // At the bridge, check both edges of the oblique road at 16 texels/m.
+ // Two opposing paths must keep the stone lip and the full 3.55 m opening.
+ {
+  const lane=world.roads.find(r=>r.id===544369563),[[x,z],[u,v]]=lane.p.slice(2,4);
+  const f=B.frame(x,z,atan2(u-x,v-z)).frame(0,12.8),pen=makeCanvas(256).getContext('2d',{willReadFrequently:true});
+  pen.fillStyle=surfaceColors.curb;pen.fillRect(0,0,256,256);
+  pen.setTransform(16,0,0,16,128-16*f.x,128-16*f.z);
+  recordPlan=true;
+  stamp(pen,[[x,z],[u,v]],surfaceColors.road,lane.w,false,null,1/16);
+  for(const s of [-1,1])stamp(pen,[f.pt(0,0),f.pt(s*7,0)],surfaceColors.path,3.55,false,{type:'path'});
+  recordPlan=false;
+  const {data}=pen.getImageData(0,0,256,256),ramps=[0,0];
+  const [road,stone,path]=[surfaceColors.road,surfaceColors.curb,surfaceColors.path].map(c=>rgb(c)[0]);
+  let area=0;
+  for(let j=0;j<256;j++)for(let i=0;i<256;i++){
+   const r=data[4*(j*256+i)];
+   if(r<stone)area+=(stone-r)/(stone-road);
+   if(r>road+3&&r<stone-3)ramps[(i-128)*f.c>(j-128)*f.s?1:0]++;
+  }
+  // Each edge runs 256/cos(angle) pixels. The two offset strokes should
+  // cover between 1.25 and 2.25 partially filled texels per unit length.
+  if(abs(area*f.c/(16*256)-lane.w)>.03||ramps.some(n=>n*f.c/256<1.25||n*f.c/256>2.25))
+   throw Error('Diagonal road coverage '+[area,ramps]);
+  function red(d,t=0){
+   const [a,b]=f.pt(d,t);
+   return data[4*(floor(128+16*(a-f.x))+256*floor(128+16*(b-f.z)))]
+  }
+  for(const s of [-1,1])for(const t of [-1,1]){
+   if(red(s*2.78)!==road||red(s*3)!==stone||red(s*3.32,t*1.67)!==path||red(s*3.32,t*1.88)!==stone)
+    throw Error('Bridge crossing leaked at '+[s,t]);
+  }
+ }
  const w=128,h=80,target=new T.WebGLRenderTarget(w,h);
  const road=new T.Scene(),cam=new T.PerspectiveCamera(57,w/h,.08,64);
  const plane=new T.PlaneGeometry(68,62).rotateX(-Math.PI/2).translate(-59,0,-195);
