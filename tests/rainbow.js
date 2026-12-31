@@ -220,7 +220,7 @@ Builder.prototype.box=originalBox;
   const lane=world.roads.find(r=>r.id===544369563);
   const [[x,z],[u,v]]=lane.p.slice(2,4);
   const f=B.frame(x,z,atan2(u-x,v-z)),face=Builder.prototype.face;
-  let ribs=0,slots=0;
+  let ribs=0,slots=0,sills=0;
   Builder.prototype.face=function(p,c,m,...args){
     if(m==='metal'&&detail()===2){
       for(const [a,y,b] of p){
@@ -229,12 +229,25 @@ Builder.prototype.box=originalBox;
       }
       ribs++;
     }
+    if(m==='granite'){
+      assert.equal(detail(),1);
+      // Sample both seams and the diagonal across the sloping slab.
+      for(const [i,j] of [[0,1],[3,2],[0,2]]){
+        const [a,y,b]=p[i],[u,v,w]=p[j];
+        for(let k=0;k<=8;k++){
+          const t=k/8,x=a+t*(u-a),z=b+t*(w-b),h=y+t*(v-y)-this.g(x,z);
+          assert(x>0&&x<=.275&&h>.010&&h<.018,'桥口花岗岩越出路缘或脱离坡面');
+        }
+      }
+      sills++;
+    }
     if(c==='#303536')slots++;
     return face.call(this,p,c,m,...args);
   };
   try{fifthGutter(B)}finally{Builder.prototype.face=face}
   assert.equal(detail(),0);
   assert.equal(slots,6);
+  assert.equal(sills,19);
   assert(ribs>350&&ribs<500,'排水篦缺失或近景细节超预算');
   for(let i=0;i<=200;i++)for(let k of [-1,0,1])
     assert(f.free(k*(lane.w/2-.5),14+i*.09,.34),'五食堂东侧车道受阻');

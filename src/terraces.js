@@ -1400,6 +1400,25 @@ function fifthGutter(B){
   for(const t of [0,14.578])f.face([
     vertex(.008,t,-.041),vertex(.008,t,.123),vertex(.649,t,.135),vertex(.649,t,-.041)
   ],'#969790');
+  // Carry the 81 cm gutter module across the level bridge approach.
+  // A flush sill keeps the crossing and the cycle lane clear. Stop each
+  // run before the sharp changes of grade at the two ends of the terrace.
+  const granite=['#b1b0a8','#b8b7af','#adada6','#b4b4ab','#b5b4af'];
+  for(const [start,count] of [[-17*.81,17],[14.578,2]]){
+    for(let i=0;i<count;i++){
+      const a=start+i*.81,b=start+(i+1)*.81;
+      strip(.008,-.016,.015,.007,a,b,'#6c706c');
+      strip(.015,.007,.026,.014,a,b,'#c9c8be');
+      strip(.026,.014,.249,.014,a,b-.009,granite[i%granite.length],'granite');
+      strip(.026,.014,.249,.014,b-.009,b,'#767974');
+      strip(.249,.014,.274,-.016,a,b,'#949690');
+    }
+    // The existing end plates close the two joints next to the ironwork.
+    const t=start<0?start:start+count*.81;
+    const cap=[vertex(.008,t,-.016),vertex(.015,t,.007),vertex(.026,t,.014),
+      vertex(.249,t,.014),vertex(.274,t,-.016)];
+    f.face(start<0?cap:cap.reverse(),'#93958e');
+  }
   // Staggered diagonals leave the shadowed base visible between the bars.
   // Only the near batch needs individual ribs.
   forcedLOD=2;
