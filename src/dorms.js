@@ -1761,8 +1761,11 @@ function* assembleResidences(B){
       if(court)m.box(s*w*.438,-.267,porch*.5,w*.113,.548,porch+.016,'#a3a6a4');
       else{
         m.box(s*w*.468,.239,porch+.012,.253,.472,.07,steel);
-        if(modern){
-          const x=s*w*.468,base=min(-.213,m.g(x,porch)-.153);
+        // A short landing can leave the front of the side wall over
+        // a lower tread. Continue the existing plinth down to the soil.
+        const x=s*w*.468;
+        if(modern||m.floor(x,porch+.02)<-.01){
+          const base=min(-.213,m.g(x,porch)-.153);
           m.box(x,base*.5,porch*.5,.267,-base,porch+.04,'#a4a49f');
         }
       }
