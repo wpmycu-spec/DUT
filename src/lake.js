@@ -384,6 +384,10 @@ function* assembleLake(B) {
   // The south footbridge is almost seven metres below the landing between
   // dormitories 7 and 8. Meet the upper road just west of the east-west stairs.
   const southAscent=[[-361.7,-200.8],[-371.18,-173.65]];
+  // Local stations on the edge of 544369559's rounded end and the
+  // adjoining tangent of 544369561. The road stays clear to the kerb.
+  const southLip=[[23.33,-1.676],[23.634,-1.207],[24.12,-.65],[24.68,-.232],
+    [25.43,.134],[26.044,.65],[26.748,1.676]];
   const westJunction=[[-422.2,-209.5],[-396.5,-216.1],[-381.8,-209.2],[-367,-206]];
   const links = [
     [crossing.pt(-21.4,0),crossing.pt(-16.2,0)],
@@ -430,6 +434,11 @@ function* assembleLake(B) {
     if(line===westJunction){
       B.ground([[-419.609,-211.998],[-417.733,-212.479],[-416.850,-209.041],[-419.215,-208.434]],'path');
       B.path([[-417.456,-210.718],...line.slice(1)],3.55,'path');
+    }else if(line===southAscent){
+      // The next link already rounds off the shared lakeside foot.
+      // Stop this strip at the last slab, before the asphalt crossing.
+      const strip=B.frame(...line[0],bearing(...line));
+      strip.ground([[0,-1.775],...southLip,[0,1.775]],'path');
     }else B.path(line,3.55,'path');
     avoidScenery(line,4.8);
   }
@@ -4412,15 +4421,32 @@ function* assembleLake(B) {
     const a=southAscent[0],f=plane.frame(a[0],a[1],bearing(...southAscent));
     const w=3.31,top=f.g(26.78,0)+.041;
     const elevations=[.027,1.684,3.36,5.498,top];
-    const spans=[[.14,6.08,7.74],[7.74,13.47,14.87],[14.87,19.89,20.83],[20.83,24.41,26.78]];
+    // Clear the sloping ground before the shoulder of the road.
+    // Four flights (11 + 11 + 14 + 10) on a 375 mm going, separated
+    // by 1.31 m level rests. Retain the guard up to the flat verge.
+    const spans=[[.14,4.265,5.575],[5.575,9.7,11.01],
+      [11.01,16.26,17.57],[17.57,21.32,23.177]];
     // Keep the colours of previously seeded rocks, planting and wildfowl.
     const before=state;
     for(let i=0;i<spans.length;i++){
       const [s,e,r]=spans[i],lo=elevations[i],hi=elevations[i+1];
       stairs(f,s,e,0,w,lo,hi,true,false,i?0:.77);
       landing(f,e,r,0,w,hi);
-      if(i+1<spans.length)for(const d of sides)riverRail(f,e,r,w*.5*d,hi);
+      for(const d of sides){
+        const stop=i+1<spans.length?r:d<0?23.213:25.66;
+        riverRail(f,e,stop,w*.5*d,hi);
+      }
     }
+    // Widen the last slab toward the uphill sidewalk. Build the top in
+    // strips so the small outside bend does not fold into a triangle fan.
+    const u=spans[3][2]+.0135;
+    const edge=[[u,-1.676],...southLip,[u,1.676]];
+    for(let i=1;i<edge.length;i++){
+      const [x,z]=edge[i-1],[v,t]=edge[i];
+      if(t>z)f.face([[u,top,z],[u,top,t],[v,top,t],[x,top,z]],'#c9c8c1');
+      f.face([[x,top,z],[v,top,t],[v,top-.417,t],[x,top-.417,z]],'#a4a49d');
+    }
+    markPoly(walkable,f.coords(edge),f.y+top);
     state=before;
     for(const [x,d] of [[5.56,-1],[10.368,1],[15.34,-1],[19.472,1],[22.173,-1]]){
       const z=d*(w*.5+1.17),g=f.g(x,z);

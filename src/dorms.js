@@ -2581,8 +2581,21 @@ function* assembleResidences(B){
     // next to 8. Keep its bicycle runnel on the open southern side.
     const by=(from[0]>-530||up<0?1:-1)*(width*.5+.98);
     f.clear(by>0?.83:-.83,len*.5,5.92,len+.17);
-    f.path([[0,-1.7],[0,len+1.67]],width+.21,'paving');
-    f.path([[by,-1.326],[by,len+1.33]],1.702,'path');
+    if(from[0]>-530){
+      // Square off the paving and runnel at the top riser of No. 8.
+      // Round stroke caps would paint two islands well into the road.
+      const end=len+.127,edge=width*.5+.105,right=by+.851;
+      // Both materials meet on the same straight seam. The wide foot
+      // covers the round end of the road before it turns to the lake.
+      f.ground([[-3.12,-3.97],[-3.12,-1.22],[-edge,.12],
+        [-edge,end-.188],[.188-edge,end],
+        [edge,end],[edge,-2.88],[.69,-2.88],[-.61,-3.97]],'paving');
+      f.ground([[edge,-2.88],[edge,end],[right-.188,end],
+        [right,end-.188],[right,-2.47],[right-.41,-2.88]],'path');
+    }else{
+      f.path([[0,-1.7],[0,len+1.67]],width+.21,'paving');
+      f.path([[by,-1.326],[by,len+1.33]],1.702,'path');
+    }
     for(let j=0;j<n;j++){
       let h=-1e4;
       for(let u of [-1.484,.0,1.484])for(let z of [j*step,(j+1)*step])h=max(h,f.g(u,z));
