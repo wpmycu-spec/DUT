@@ -1585,6 +1585,8 @@ async function createRelief(checkpoint){
  reg('uBlade',await lawnDetailTexture(checkpoint));
  reg('uLabSketch',labSnowSketch());
  if(!terrainMaterial)terrainMaterial=makeGroundMaterial(season===3);
+ for(const lane of B.raisedLanes||[])staticItem(new T.Mesh(lane,terrainMaterial),4,false);
+ B.raisedLanes=null;
  // Surface split into tiles, with shared boundary normals.
  const W=dem.nx,H=dem.nz,layouts=new Map();
  for(let oz=0;oz<H-1;oz+=64)for(let ox=0;ox<W-1;ox+=64){

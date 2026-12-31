@@ -110,6 +110,24 @@ try{buildAvenue(B)}finally{Builder.prototype.face=originalFace}
 Builder.prototype.beam=originalBeam;
 Builder.prototype.box=originalBox;
 
+// The lane near the inspection cover meets the terrain within millimetres.
+// Above the retaining wall and canal, keep the actual elevated walking deck.
+{
+  const T=context.THREE;
+  assert.equal(B.raisedLanes.length,2);
+  const [east,canal]=B.raisedLanes.map(g=>new T.Mesh(g));
+  for(const [mesh,x,z,rise] of [[east,-402.827,-440.369,.005],
+      [east,-400.268,-438.528,.411],[canal,-294.38,-157.726,.528]]){
+    const ray=new T.Raycaster(new T.Vector3(x,20,z),new T.Vector3(0,-1,0));
+    const [hit]=ray.intersectObject(mesh);
+    assert(hit&&hit.normal.y>.95&&abs(hit.point.y-terrain(x,z)-rise)<.004,'车道补面缺失或错层');
+  }
+  for(const {geometry:g} of [east,canal]){
+    assert(g.attributes.position.count<g.index.count/2,'相邻补面应共用顶点');
+    assert(g.attributes.normal.array.every(Number.isFinite));
+  }
+}
+
 // The two climbing-rose runs keep their colour throughout the year.
 {
   const groups=['蔷薇花墙','蔷薇复叶','花墙薄雪'].map(name=>scene.getObjectByName('修远路 · '+name));

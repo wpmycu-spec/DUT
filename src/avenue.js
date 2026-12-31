@@ -117,6 +117,36 @@ function campusGuideLabel(frame,y,z,w,title,arrow,reverse,ink,accent){
   frame.face([pt(-.117,-.026),pt(.013,-.026),pt(.013,.026),pt(-.117,.026)],accent,'flat');
   frame.face([pt(.013,-.097),pt(.126,0),pt(.013,.097)],accent,'flat');
 }
+// Share vertices within each raised lane. At a fill edge match the smooth
+// ground normals. Above the retaining wall follow the deck, not the bank.
+function raisedLaneGeometry(polys){
+  const p=[],idx=[],ids=new Map(),step=dem.step;
+  for(const poly of polys){
+    let a,b;
+    for(const [x,y,z] of poly){
+      const key=[Math.fround(x),Math.fround(y),Math.fround(z)].join(',');
+      let k=ids.get(key);
+      if(k===undefined){k=p.length/3;ids.set(key,k);p.push(x,y,z)}
+      if(a===undefined){a=k;continue}
+      if(b!==undefined)idx.push(a,b,k);
+      b=k
+    }
+  }
+  const geo=new T.BufferGeometry();
+  geo.setAttribute('position',new T.Float32BufferAttribute(p,3));
+  geo.setIndex(idx);
+  geo.computeVertexNormals();
+  const n=geo.attributes.normal.array;
+  for(let i=0;i<p.length;i+=3){
+    const x=p[i],z=p[i+2],t=smooth((p[i+1]-terrain(x,z)-.034)/.25);
+    if(t===1)continue;
+    const dx=terrain(x-step,z)-terrain(x+step,z),dz=terrain(x,z-step)-terrain(x,z+step);
+    const k=1/hypot(dx,step*2,dz);
+    n[i]=mix(dx*k,n[i],t);n[i+1]=mix(step*2*k,n[i+1],t);n[i+2]=mix(dz*k,n[i+2],t)
+  }
+  return geo
+}
+
 function buildAvenue(B,checkpoint){return assembleInStages(assembleAvenue(B),checkpoint)}
 function* assembleAvenue(B){
   const {abs,min,max,hypot,sin,cos,atan2,PI}=Math;
@@ -352,6 +382,9 @@ function* assembleAvenue(B){
       }
     }
   }
+  // Only the raised lane fragments need geometry. Keep both fills in the
+  // same ground plan as the road beside them, including snow and rain.
+  const eastLane=[],channelLane=[];
   function eastAbutment(r){
     // The alumni-centre stairs interrupt the wall. To their east it becomes
     // a short, low curb and tapers back into the surrounding courtyard.
@@ -388,8 +421,9 @@ function* assembleAvenue(B){
         const p=r.at(h,x),e=r.at(h,v);
         if(p.y-B.g(p.x,p.z)<.002&&e.y-B.g(e.x,e.z)<.002)continue;
         const offset=pad?.008:.005;
-        face([r.pt(s,u,offset),r.pt(t,u,offset),r.pt(t,pad?edgeT:v,offset),
-              r.pt(s,pad?edgeS:v,offset)],pad?'#ba9e92':'#62646a',pad?'lawn':'flat');
+        if(pad)face([r.pt(s,u,offset),r.pt(t,u,offset),r.pt(t,edgeT,offset),
+                     r.pt(s,edgeS,offset)],'#ba9e92','lawn');
+        else eastLane.push([r.pt(s,u,offset),r.pt(s,v,offset),r.pt(t,v,offset),r.pt(t,u,offset)]);
         B.step(p.x,p.z,distance(r.flat(s,x),r.flat(t,x))+.044,v-u+.047,p.y+offset,p.a);
       }
       if(h<24.5||h>29.5)panel(s,t);
@@ -427,6 +461,7 @@ function* assembleAvenue(B){
   eastAbutment(middle);
   yield 0.21;
   function channelDeck(r) {
+    const emit=p=>channelLane.push(p);
     const lo=r.station(-298,-177),hi=r.L;
     const parts=Math.ceil((hi-lo)/.69), lateral=[-3.56,-2.27,-1.14,0,1.14,2.27,3.56];
     for(let i=0;i<parts;i++){
@@ -436,7 +471,8 @@ function* assembleAvenue(B){
         const u=lateral[j-1],v=lateral[j],m=r.at(mid,(u+v)*.5);
         const extra=m.z>-113&&v>1.87;
         if(!extra&&rise(m.x,m.z)<.002&&rise(...r.flat(b,u))<.002&&rise(...r.flat(a,v))<.002)continue;
-        B.drape([r.pt(a,u,.005),r.pt(a,v,.005),r.pt(b,v,.005),r.pt(b,u,.005)],'#696b71','flat');
+        drapeFace([r.pt(a,u,.005),r.pt(a,v,.005),r.pt(b,v,.005),r.pt(b,u,.005)],
+                  null,null,null,emit);
         B.step(m.x,m.z,distance(r.flat(a,(u+v)*.5),r.flat(b,(u+v)*.5))+.065,
                v-u+.034,m.y+.006,m.a);
       }
@@ -460,6 +496,7 @@ function* assembleAvenue(B){
     }
   }
   channelDeck(lake);
+  B.raisedLanes=[eastLane,channelLane].filter(row=>row.length).map(raisedLaneGeometry);
   yield 0.33;
 
   for(const r of lines) {

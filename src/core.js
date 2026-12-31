@@ -110,10 +110,10 @@ function levelStrip(x,z,yaw,halfWidth,halfDepth=0){
 // Split a convex decal at the same X, Z and diagonal seams as terrain().
 // Interpolate its texture coordinates at each cut, then sample the new
 // vertices. Raised decks and sloped ramps keep their designed elevations.
-function drapeFace(points,color,material,uv){
+function drapeFace(points,color,material,uv,emit=polygonFace){
  const {x0,z0,step}=dem;
  const lift=([x,y,z])=>y-terrain(x,z),offset=lift(points[0]);
- if(points.some(p=>abs(lift(p)-offset)>.001))return polygonFace(points,color,material,uv);
+ if(points.some(p=>abs(lift(p)-offset)>.001))return emit(points,color,material,uv);
  const axes=[p=>p[0]-x0,p=>p[2]-z0,p=>p[0]+p[2]-x0-z0];
  function cut(poly,axis){
   for(;axis<3;axis++){
@@ -133,7 +133,7 @@ function drapeFace(points,color,material,uv){
    cut(left,axis+1);cut(right,axis);
    return;
   }
-  polygonFace(poly.map(([x,,z])=>[x,terrain(x,z)+offset,z]),color,material,
+  emit(poly.map(([x,,z])=>[x,terrain(x,z)+offset,z]),color,material,
               uv?poly.map(p=>[p[3],p[4]]):null);
  }
  cut(uv?points.map((p,i)=>p.concat(uv[i])):points,0);
