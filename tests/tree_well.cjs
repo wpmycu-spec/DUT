@@ -35,7 +35,7 @@ const {tree,shape,matrix,rim,feet,inPoly,segD2,sleeve}=vm.compileFunction(source
  ${part('function treeBoleShape(', 'function treeBoleMaterial(')}
  ${part('function newBoles()', ' function finish()')}return {plant,maps}}
  const boles=newBoles();
- ${part('  const {x,y,z,h,type}=tree;', '  const clr=pick(pine?')}
+ ${part('  const {x,y,z,h,type}=tree', '  const clr=pick(pine?')}
  function sleeve(level,height){
   const radius=fitTreeGuard(B,height);
   return treeGuardShape(level).scale(radius,1,radius)

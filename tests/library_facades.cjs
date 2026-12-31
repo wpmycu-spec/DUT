@@ -16,7 +16,7 @@ const env = {
   atob: s => Buffer.from(s, 'base64').toString('latin1'),
   navigator: {maxTouchPoints: 0}, matchMedia: () => ({matches: false})
 };
-const src = ['core', 'grading', 'arrival', 'maincourt', 'libraries', 'mobility', 'cycling']
+const src = ['core', 'grading', 'arrival', 'maincourt', 'fountains', 'libraries', 'mobility', 'cycling']
   .map(name => read('src/' + name + '.js')).join('\n');
 const game = vm.compileFunction(src + `
   fitStreetGrades(); indexCampusRoads();
