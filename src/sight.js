@@ -330,29 +330,35 @@ const campusSight=(()=>{
   // cheap rejection must never replace the full rectangle for a hit.
   if(b===part){
    const iw=1/w;
-   const u=min(W-1,max(0,floor(W*.5+halfW*A*iw)));
-   const v=min(H-1,max(0,floor(H*.5+halfH*B*iw)));
-   if(depth[v*W+u]>=near)return false
+   // A child centred outside the grid already crosses the protected
+   // border. Only truncate positive coordinates inside the small grid.
+   const u=W*.5+halfW*A*iw,v=H*.5+halfH*B*iw;
+   if(u<0||u>=W||v<0||v>=H||depth[(v|0)*W+(u|0)]>=near)return false
   }
   const ax=abs(p[0])*r+abs(p[4])*s+abs(p[8])*t,ay=abs(p[1])*r+abs(p[5])*s+abs(p[9])*t;
   // Exposed sky or ground at the first corner already disproves
   // coverage. A visible batch needn't project the opposite corner.
-  const left=max(0,guard+floor(halfW*(1+(A-ax)/(A-ax<0?near:far))));
-  const bot=max(0,guard+floor(halfH*(1+(B-ay)/(B-ay<0?near:far))));
+  // Keep edge-on trim across the whole protected strip. Clamping to
+  // the outermost cell is needed only for an unprotected batch.
+  const protect=b===part||near<edgeDistance;
+  let left=guard+floor(halfW*(1+(A-ax)/(A-ax<0?near:far)));
+  let bot=guard+floor(halfH*(1+(B-ay)/(B-ay<0?near:far)));
+  if(protect){
+   if(left<edgeX||bot<edgeY)return false
+  }else{left=max(0,left);bot=max(0,bot)}
   if(left>=W-guard-3||bot>=H-guard-3||depth[bot*W+left]>=near)return false;
-  const right=min(W-1,guard+floor(halfW*(1+(A+ax)/(A+ax>0?near:far))));
-  const top=min(H-1,guard+floor(halfH*(1+(B+ay)/(B+ay>0?near:far))));
-  // Keep subranges straddling a screen edge. Nearly edge-on roof trim
-  // can affect a subpixel depth sample even at walking distances.
-  if((b===part||near<edgeDistance)&&
-     (left<edgeX||right>=W-edgeX||bot<edgeY||top>=H-edgeY))return false;
+  let right=guard+floor(halfW*(1+(A+ax)/(A+ax>0?near:far)));
+  let top=guard+floor(halfH*(1+(B+ay)/(B+ay>0?near:far)));
+  if(protect){
+   if(right>=W-edgeX||top>=H-edgeY)return false
+  }else{right=min(W-1,right);top=min(H-1,top)}
   // A child entirely inside the three-cell border must stay visible
   // even when the parent straddles it and the wall fills that border.
   if(block&&(left<guard+3||bot<guard+3||right>=W-guard-3||top>=H-guard-3))return false;
   if(right<guard+3||top<guard+3||(top-bot+1)*(right-left+1)>coverage||
      depth[top*W+right]>=near)return false;
-  // Both ends of a one- or two-cell row were checked above.
-  if(top===bot&&right-left<=1)return true;
+  // Both ends of a one- or two-cell row or column were checked above.
+  if(top===bot&&right-left<=1||left===right&&top-bot<=1)return true;
   for(let row=bot*W;row<=top*W;row+=W)
    for(let k=row+left;k<=row+right;k++)if(depth[k]>=near)return false;
   return true
@@ -372,23 +378,26 @@ const campusSight=(()=>{
   const {x,y,z,r,s,t}=b;
   // A child range cannot cross a plane that fully contains the parent.
   // Leave sqrt(3)/16 m slack for outward rounding of packed corners.
-  let mask=0;
-  for(let i=0,bit=1;i<42;i+=7,bit<<=1){
+  // Store only crossing planes, in traversal order. Three bits per
+  // plane (1..6) let every child walk the list without a bit scan.
+  let mask=0,shift=0;
+  for(let i=0,plane=1;i<42;i+=7,plane++){
    const d=planes[i]*x+planes[i+1]*y+planes[i+2]*z+planes[i+3];
    const radius=planes[i+4]*r+planes[i+5]*s+planes[i+6]*t;
    if(d+radius<0)return true;
-   if(d-radius<.11)mask|=bit
+   if(d-radius<.11){mask|=plane<<shift;shift+=3}
   }
   b.planes=mask;
   return false
  }
  const part={x:0,y:0,z:0,r:0,s:0,t:0};
  // Test each plane's positive corner in packed 1/16 m units.
- function clipped(a,i,line,mask=63,block=false){
+ // Each octal digit is one plane. Read the lowest digit first.
+ function clipped(a,i,line,mask=0o654321,block=false){
   if(a[i]===-32768)return false;
   if(a[i+4]<line*16)return true;
-  for(;mask;mask&=mask-1){
-   const k=(31-Math.clz32(mask&-mask))*7;
+  for(;mask;mask>>>=3){
+   const k=((mask&7)-1)*7;
    if(planes[k]*a[i+corner[k]]+planes[k+1]*a[i+corner[k+1]]+
       planes[k+2]*a[i+corner[k+2]]+planes[k+3]*16< -1e-7)return true;
   }
