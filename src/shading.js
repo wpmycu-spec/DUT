@@ -3716,33 +3716,72 @@ function layoutSigns(){
   }
   const k=[text,style,ow,oh,vertical].join('\0');
   let slot=unique.get(k);
-  if(!slot){slot={text,style,ow,oh,vertical,copies:[]};unique.set(k,slot)}
+  if(!slot){
+   const weight=clamp(Math.pow(94/min(oh,ow),.43),.78,1.67);
+   slot={text,style,ow,oh,vertical,weight,copies:[]};unique.set(k,slot)
+  }
   slot.copies.push(it);
  }
  const order=[...unique.values()].sort((a,b)=>b.oh-a.oh||b.ow-a.ow);
  function pack(ratio){
   let x=pad,y=pad,lh=0;
   for(const item of order){
-   const factor=item.style==='westName'?1:min(1,ratio*clamp(Math.pow(94/min(item.oh,item.ow),.43),.78,1.67));
+   const factor=item.style==='westName'?1:min(1,ratio*item.weight);
    item.w=max(12,round(item.ow*factor));item.h=max(12,round(item.oh*factor));
    if(x+item.w+pad>size){x=pad;y+=lh+pad*2;lh=0}
    item.x=x;item.y=y;x+=item.w+pad*2;lh=max(lh,item.h);
   }
   return y+lh+pad;
  }
- let height=0,r=1;
+ let height=0,r=1,ratio;
  do{
-  height=pack(r);r*=min(.96,sqrt(size/height)*.978);
+  ratio=r; height=pack(r);r*=min(.96,sqrt(size/height)*.978);
  }while(height>size&&r>.08);
  if(height>size)throw Error('铭牌图集超出设备范围');
+ // Keep the chosen size of every glyph and the original order of the
+ // transparent meshes. Only the painter walks the compacted rows.
+ const rows=[],free=[],sorted=order.slice().sort((a,b)=>b.h-a.h);
+ const gap=2*pad,leastH=gap+(sorted[sorted.length-1]?.h||0);
+ let leastW=size,bottom=0;
+ for(const slot of sorted)leastW=min(leastW,slot.w+gap);
+ function offer(row,x,y,w,h){
+  if(w>=leastW&&h>=leastH)free.push({row,x,y,w,h})
+ }
+ for(const slot of sorted){
+  const w=slot.w+gap,h=slot.h+gap;
+  // Reuse space below narrow vertical plaques as well as at row ends.
+  // Limit the search even when the campus has many distinct inscriptions.
+  let index=-1,area=Infinity;
+  for(let i=max(0,free.length-32);i<free.length;i++){
+   const r=free[i];
+   if(r.w>=w&&r.h>=h&&r.w*r.h<area){index=i;area=r.w*r.h}
+  }
+  let cell;
+  if(index<0){
+   cell={row:[],x:0,y:bottom,w:size,h};
+   rows.push(cell.row);bottom+=h
+  }else{
+   cell=free[index];free[index]=free[free.length-1];free.pop()
+  }
+  const {row,x,y}=cell;
+  slot.x=x+pad;slot.y=y+pad;row.push(slot);
+  offer(row,x,y+h,w,cell.h-h);
+  offer(row,x+w,y,cell.w-w,cell.h)
+ }
+ let paintOrder;
+ if(bottom>0&&bottom<height){height=bottom;paintOrder=rows.flat()}
+ else{
+  pack(ratio);
+  paintOrder=order.slice().sort((a,b)=>a.y-b.y||b.h-a.h)
+ }
  height=min(size,Math.ceil(height/4)*4);
- return {order,size,pad,height,seal:DUT_SEAL,name:DUT_NAME,count:signs.length,
+ return {order,paintOrder,size,pad,height,seal:DUT_SEAL,name:DUT_NAME,count:signs.length,
   edge:min(innerWidth,innerHeight)}
 }
 
 // These functions also run on the painting thread. They receive
 // plain glyph positions and the two local outlines, never any game state.
-async function paintSignMask({order,size,pad,height,seal:DUT_SEAL,name:DUT_NAME},checkpoint){
+async function paintSignMask({order,paintOrder=order,size,pad,height,seal:DUT_SEAL,name:DUT_NAME},checkpoint){
  const fonts={sans:'"Microsoft YaHei","PingFang SC",sans-serif',kai:'KaiTi,"STKaiti","SimSun",serif',brush:'STXingkai,KaiTi,"STKaiti",serif',serif:'"STZhongsong","SimSun",serif'};
  // Keep only the tallest packed row in RGBA. The final row may include
  // three extra blank lines from aligning the mask height to four texels.
@@ -3750,17 +3789,22 @@ async function paintSignMask({order,size,pad,height,seal:DUT_SEAL,name:DUT_NAME}
  for(const slot of order)rowHeight=max(rowHeight,slot.h+pad*2+3);
  const atlas=makeCanvas(size,rowHeight),ctx=atlas.getContext('2d',{willReadFrequently:true});
  const data=new Uint8Array(size*height);
- let done=0,top=0,font='';
+ let done=0,top=0,end=0,font='';
  ctx.fillStyle='#fff';ctx.textAlign='center';ctx.textBaseline='middle';
  const flush=bottom=>maskRows(ctx,data,3,size,height,top,bottom-top,
   checkpoint&&(()=>checkpoint(.96*done/max(1,order.length))));
- for(const slot of order){
+ for(const slot of paintOrder){
   const {x,y,w,h,text,style,vertical}=slot;
-  if(y>top+pad){
+  // A shorter inscription can sit beneath the first one in this strip.
+  // Flush only once the next row begins, below every mark already drawn.
+  if(end&&y>end){
    await flush(y-pad);
-   ctx.clearRect(0,0,size,rowHeight);
+   // The tallest slot leads each strip. Clear all pixels about to be
+   // read, including up to three lines of alignment on the final strip.
+   ctx.clearRect(0,0,size,h+pad*2+3);
    top=y-pad
   }
+  end=max(end,y+h+pad);
   if(checkpoint&&!(++done%15))await checkpoint(.96*done/order.length);
   const chars=Array.from(text);
   let fs=round(min(vertical?w*.89:h*.86,vertical?h*.92/chars.length:w*.98/(chars.length*.97)));
@@ -3815,8 +3859,9 @@ function warmSigns(){
    worker.onerror=e=>{e.preventDefault();finish(null)};
    worker.onmessageerror=()=>finish(null);
    timer=setTimeout(()=>finish(null),16000);
-   const order=layout.order.map(({x,y,w,h,text,style,vertical})=>({x,y,w,h,text,style,vertical}));
-   worker.postMessage({...layout,order})
+   const {paintOrder,...sheet}=layout;
+   const order=paintOrder.map(({x,y,w,h,text,style,vertical})=>({x,y,w,h,text,style,vertical}));
+   worker.postMessage({...sheet,order})
   }catch{finish(null)}
  });
  return {layout,ready}
