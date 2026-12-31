@@ -1706,9 +1706,13 @@ function buildLife(B) {
   // A two-link planar solver. Positive bend moves the knee forward;
   // negative bend folds an elbow behind the hand. Avoids floating feet.
   const bendPoint=[0,0];
-  function hinge(y,z,p,q,first,second,bend) {
+  function hinge(y,z,p,q,first,second,bend,soft=false) {
     const v=p-y,w=q-z,d2=max(.0001,v*v+w*w);
-    const u=(d2+first*first-second*second)/(2*d2),b=bend*sqrt(max(0,first*first/d2-u*u));
+    const u=(d2+first*first-second*second)/(2*d2),height=first*first/d2-u*u;
+    // At full extension the square root has an infinite slope. Keep a
+    // little bend in a walking knee, matching both the height and its
+    // derivative at the join so the kneecap never snaps on heel strike.
+    const b=bend*(soft&&height<.0064?.08/(1.5-height/.0128):sqrt(max(0,height)));
     bendPoint[0]=y+v*u+w*b;bendPoint[1]=z+w*u-v*b;
     return bendPoint;
   }
@@ -2437,13 +2441,15 @@ function buildLife(B) {
   const outline=rounded.geometry.attributes.position;
   const soleWidth=.113;
   const sole=Array.from({length:16},(_,i)=>[outline.getX(i)*soleWidth,outline.getY(i)*.035-.077,outline.getZ(i)*.243+.055]);
-  function plantShoe(frame,x,ay,z,angle,lift){
+  function plantShoe(frame,x,ay,z,angle,lift,fan=0){
     const m=frame.elements,size=m[5],c=cos(angle),s=sin(angle);
     const X=m[12]+x*m[0]+z*m[8],Z=m[14]+x*m[2]+z*m[10];
+    const u=cos(fan),w=sin(fan),xx=m[0]*u-m[8]*w,xz=m[2]*u-m[10]*w;
+    const zx=m[8]*u+m[0]*w,zz=m[10]*u+m[2]*w;
     let rise=-.065;
     for(let i=0;i<sole.length;i++){
       const v=sole[i],d=v[1]*s+v[2]*c;
-      const h=floorAt(X+m[0]*v[0]+m[8]*d,Z+m[2]*v[0]+m[10]*d,m[13]);
+      const h=floorAt(X+xx*v[0]+zx*d,Z+xz*v[0]+zz*d,m[13]);
       rise=max(rise,h+.003-m[13]-size*(ay-lift+v[1]*c-v[2]*s));
     }
     return min(rise,.073)/size;
@@ -2453,38 +2459,39 @@ function buildLife(B) {
     [.05,-.004,-.029],[.051,-.018,-.029],[.052,-.019,.014],[.053,-.04,.014],
     [.052,-.024,.05],[.053,-.039,.05],[.052,-.028,.101],[.053,-.035,.101]
   ]);
-  function legs(frame,body,a,level,season,s,hipY,hipZ,ankleY,ankleZ,toe,run,ride,sway=0){
-    const short=(run&&season!==3)||(season===1&&a.style===4),x=s*(a.electric?.106:ride?.126:.093);
+  function legs(frame,body,a,level,season,s,hipY,hipZ,ankleY,ankleZ,toe,run,ride,sway=0,x=s*.093,fan=0){
+    const short=(run&&season!==3)||(season===1&&a.style===4),walk=!ride&&!run&&!a.seat;
     const shift=sway*(ride?.36:.68);
     if(!ride)hipY+=s*shift*.32;
-    // Pedal and bench targets are fixed in the world. Lengthen the
-    // standing stride above the planted shoe without moving either foot.
-    const knee=a.seat?a.feet[s>0?1:0].knee:hinge(hipY,hipZ,ankleY,ankleZ,ride?.364:.39,ride?.361:.383,1);
+    // The hips carry most of the lateral shift. Keep the knees between
+    // the hips and the planted shoes even when switching to simpler limbs.
+    const hx=(walk?s*.078:x*.837)+shift,kx=walk?s*.08+shift*.38:x*(ride?.909:.838)+shift*.32;
+    const knee=a.seat?a.feet[s>0?1:0].knee:hinge(hipY,hipZ,ankleY,ankleZ,ride?.364:.39,ride?.361:.383,1,walk);
     const ky=knee[0],kz=knee[1];
     const shape=level===2?spar:joint,shirt=short?a.skin:a.leg;
     if(level===0){
-      limb(frame,x,ankleY,ankleZ,x*(ride?.909:.838)+shift*.32,ky,kz,x*.837+shift,hipY,hipZ,true);
+      limb(frame,x,ankleY,ankleZ,kx,ky,kz,hx,hipY,hipZ,true);
       trouser(body,s,a,short,run,ride,season===3?parkaHem(a):0);
-    }else link(shape,frame,x,ankleY,ankleZ,x,ky,kz,short?.096:.123,short?.103:.132,shirt,.074);
+    }else link(shape,frame,x,ankleY,ankleZ,kx,ky,kz,short?.096:.123,short?.103:.132,shirt,.074);
     if(level!==0&&(!short||level===2)){
       // The trouser leg emerges at the coat hem. Keeping its upper end
       // tucked behind the flap avoids a triangular break at toe-off.
       const covered=season===3?parkaHem(a):0;
       const end=covered?.043+covered:.012;
-      link(shape,frame,x,ky,kz,x*.807+shift,hipY-end,hipZ,covered?.139:.154,covered?.146:.169,a.leg,.061);
+      link(shape,frame,kx,ky,kz,hx,hipY-end,hipZ,covered?.139:.154,covered?.146:.169,a.leg,.061);
     }
     if(level===2){
-      const c=cos(toe),t=sin(toe);
-      part(rounded,frame,x,ankleY-.044*c-.047*t,ankleZ+.047*c-.044*t,soleWidth,.102,.243,a.shoe,toe);
+      const c=cos(toe),t=sin(toe),d=.055*c-.044*t;
+      part(rounded,frame,x+sin(fan)*d,ankleY-.044*c-.055*t,ankleZ+cos(fan)*d,soleWidth,.102,.243,a.shoe,toe,fan);
       return;
     }
     if(level===1&&short){
-      const u=run?.364:.245,y=ky+(hipY-ky)*u,z=kz+(hipZ-kz)*u;
-      link(joint,frame,x,ky,kz,x,y,z,.105,.114,a.skin,.055);
-      link(joint,frame,x,y,z,x*.807+shift,hipY-.013,hipZ,.159,.166,a.leg,.057);
-      link(joint,frame,x,ankleY,ankleZ,x,ankleY*.752+ky*.248,ankleZ*.752+kz*.248,.09,.097,lace,.025);
+      const u=run?.364:.245,mid=kx+(hx-kx)*u,y=ky+(hipY-ky)*u,z=kz+(hipZ-kz)*u;
+      link(joint,frame,kx,ky,kz,mid,y,z,.105,.114,a.skin,.055);
+      link(joint,frame,mid,y,z,hx,hipY-.013,hipZ,.159,.166,a.leg,.057);
+      link(joint,frame,x,ankleY,ankleZ,x*.752+kx*.248,ankleY*.752+ky*.248,ankleZ*.752+kz*.248,.09,.097,lace,.025);
     }
-    const foot=bone(frame,x,ankleY,ankleZ,toe);
+    const foot=bone(frame,x,ankleY,ankleZ,toe,fan);
     // A low toe box merges into a raised instep. The outsole and pedal
     // reference point remain the same on bicycles and electric scooters.
     if(closePortrait){
@@ -3055,7 +3062,7 @@ function buildLife(B) {
     link(egg,palm,-s*.017,.001,.016,-s*.038,.004,.046,.025,.023,c,.013);
     link(egg,palm,-s*.036,.004,.044,-s*.043,.001,.069,.021,.021,c,.013);
   }
-  function arms(body,a,level,season,s,phase,angle,hipY,hipZ,run,ride,sway,seatFrame){
+  function arms(body,a,level,season,s,phase,angle,hipY,hipZ,run,ride,sway,seatFrame,rest=0){
     const summer=season===1||(run&&season!==3),books=a.gear===2&&s===1;
     const winter=season===3&&!run,coat=winter?a.parka:summer&&!run&&a.style===5?0xede9e1:a.coat;
     const sling=s===1&&a.gear===3;
@@ -3093,22 +3100,37 @@ function buildLife(B) {
       // Leave the elbows slightly bent when the far grip turns away.
       ey=min(ey,.5*(shoulderY+hy)-.045);
       elbow+=s*.016;
-    }else if(sling){
-      // With the satchel behind the right hip, shorten the backswing
-      // and lift the elbow a little. Both segments keep their length.
-      elbow=winter?.264:.237;palm=elbow+.008;
-      const swing=-.229+.254*cos(phase-.266),fore=swing-.336+.06*sin(phase-.32);
+    }else if(books){
+      // The book stays tucked against the ribs at every distance.
+      palm=.218;hy=.114;hz=.208;
+      const upper=sqrt(.28**2-(elbow-side)**2),fore=sqrt(.25**2-(palm-elbow)**2);
+      [ey,ez]=hinge(shoulderY,shoulderZ,hy,hz,upper,fore,-1);
+    }else if(!run){
+      // On the forward swing the elbow folds and the hand comes in
+      // towards the thigh. Let the wrist trail the shoulder on the way
+      // back. The satchel still needs extra space behind the right hip.
+      const drive=s*cos(phase-.266)*(1-rest),lag=s*sin(phase-.32)*(1-rest);
+      let swing=.126+(.29+.012*(a.style%3))*drive,flex=.293-.061*drive-.063*lag;
+      if(sling){
+        elbow=winter?.264:.237;palm=elbow+.008;
+        swing=-.229+.254*drive+.106*rest;flex=.336-.06*lag-.073*rest;
+      }else{
+        // Thick sleeves have to clear the quilted side of the parka.
+        elbow+=s*(winter?.033:summer?.006:.013);
+        palm+=s*((winter?.044:summer?0:.008)-.017*drive*drive-.007*rest);
+        swing-=rest*(.033+.018*s);flex-=rest*(.074+.019*s);
+      }
+      const fore=swing-flex;
       const arm=sqrt(.28**2-(elbow-side)**2),wrist=sqrt(.262**2-(palm-elbow)**2);
       ey=shoulderY-arm*cos(swing);ez=shoulderZ-arm*sin(swing);
-      hy=ey-wrist*cos(fore);hz=ez-wrist*sin(fore)
+      hy=ey-wrist*cos(fore);hz=ez-wrist*sin(fore);
     }else{
-      const swing=books?.106+.034*cos(phase):run?.196+s*.738*cos(phase-.374):.133+s*.363*cos(phase-.266);
-      if(run)palm+=s*(.022*max(0,sin(swing))-.063*max(0,-sin(swing)));
-      const fore=books?-1.291:swing-(run?1.42:.307)+s*(run?.127:.059)*sin(phase-.32);
+      const swing=.196+s*.738*cos(phase-.374);
+      palm+=s*(.022*max(0,sin(swing))-.063*max(0,-sin(swing)));
+      const fore=swing-1.42+s*.127*sin(phase-.32);
       ey=shoulderY-.28*cos(swing);ez=shoulderZ-.28*sin(swing);
       hy=ey-.262*cos(fore);hz=ez-.262*sin(fore);
     }
-    if(books&&level===0){palm=.218;hy=.114;hz=.208;}
     // Keep the working hand free for the bell response, a suitcase or
     // a book. Only the relaxed walking poses use the parka pockets.
     const free=winter&&!ride&&!a.freshman&&!a.luggage&&!a.umbrella&&!books;
@@ -3260,19 +3282,29 @@ function buildLife(B) {
     }
   }
 
-  function avatar(a,x,y,z,yaw,slope,level,clock,speed,season,cast=0,si=sin(yaw),co=cos(yaw),travel=speed*clock) {
+  function avatar(a,x,y,z,yaw,slope,level,clock,speed,season,cast=0,si=sin(yaw),co=cos(yaw),travel=speed*clock,brake) {
     at=0;
     const ride=a.role===RIDE,run=a.role===RUN;
-    // Keep the standing average at 1.67 m after raising the hips by
-    // 37 mm for walkers and 42 mm for runners. Riders retain their
-    // original scale so the hands and feet still match the bicycle.
+    // Keep the standing average at 1.67 m. Riders retain their original
+    // scale so the hands and feet still match the bicycle.
     const sz=ride?a.size:a.size*1.67/(run?1.712:1.707);
     const dist=travel/sz,step=dist/(ride?5.13:run?1.89:1.116)+a.cycle;
     const phase=TAU*(step%1),bounce=cos(2*phase-(run?1.981:.87));
-    const hipY=ride?(a.electric?.798:.902+.008*bounce):run?.857-.043*bounce:.832-.024*bounce;
-    const hipZ=ride?(a.electric?-.28:-.215):0,angle=ride?(a.electric?.213:.344+.014*bounce):run?.176+.03*bounce:.05+.023*bounce;
+    // Keep the distance phase through a turn. While the route is
+    // stationary settle onto both soles, then release over its speed ramp.
+    // Deriving this from the same clock also covers view cuts and replays.
+    const walk=!ride&&!run,stop=walk&&brake!==undefined?clock-brake:0;
+    const release=stop>.36?smooth((stop-.36)/.4):0;
+    const rest=stop>0?smooth(stop/.285)*(1-release):0;
+    const hipY=ride?(a.electric?.798:.902+.008*bounce):run?.857-.043*bounce:.835-.019*bounce;
+    const hipZ=ride?(a.electric?-.28:-.215):0;
+    const angle=ride?(a.electric?.213:.344+.014*bounce):run?.176+.03*bounce:.043+.012*bounce-rest*(.011+.008*bounce);
     // A runner transfers weight earlier in the shorter support phase.
-    const sway=ride?(a.electric?.003*sin(clock*1.4):.012*sin(phase)):run?.018*sin(phase+.47):.028*sin(phase-.36);
+    const sway=ride?(a.electric?.003*sin(clock*1.4):.012*sin(phase)):run?.018*sin(phase+.47):.024*sin(phase-.36);
+    // Unwind the hip and shoulder in opposite directions. Let the legs
+    // straighten inside the coat as weight settles over both feet.
+    const stride=ride?0:cos(phase-.3),pelvis=walk?(.011-.007*rest)*stride:0;
+    const waist=hipY+(.847-hipY)*rest;
     const sn=si*sz,csz=co*sz;
     const ground=bones[at++].set(csz,0,sn,x, 0,sz,0,y+.012, -sn,0,csz,z, 0,0,0,1);
     const cs=!ride&&slope?cos(slope):1,grade=!ride&&slope?sin(slope)/cs:0;
@@ -3318,7 +3350,7 @@ function buildLife(B) {
       else if(a.electric)scooter(frame,a,level,dist);
       else bicycle(frame,a,phase,level,dist);
     }
-    const body=bone(frame,sway,hipY,hipZ,angle,ride?0:(run?.159:.102)*cos(phase-.3),sway*.925);
+    const body=bone(frame,sway,hipY,hipZ,angle,(run?.159:.093-.067*rest)*stride,sway*(walk?-.34:.925));
     if(ride)part(joint,body,0,.022,0,.307,.146,.188,a.leg);
     else if(level!==0)part(level===2?spar:joint,body,0,.019,0,.143,.277,.166,a.leg,0,0,PI/2);
     outfit(body,a,level,season,phase,ride,run);
@@ -3330,9 +3362,11 @@ function buildLife(B) {
       if(a.umbrella)penumbra(shadow,body,.25,1.213,.158,.25,1.213,.158,1.321*(.18+.82*a.spread),.831*cast);
     }
     for(let s=-1;s<=1;s+=2){
-      arms(body,a,level,season,s,phase,angle,hipY,hipZ,run,ride,sway);
+      arms(body,a,level,season,s,phase,angle,hipY,hipZ,run,ride,sway,null,rest);
       let ay,az,toe;
       const t=(step+(s<0?.5:0))%1;
+      const footX=s*(a.electric?.106:ride?.126:run?.093:.082+.012*rest);
+      const fan=walk?s*(.041+.006*(a.style%3)+.068*rest):0;
       if(ride){
         toe=a.electric?0:.065+.117*s*sin(phase);
         az=a.electric?.07:-.03+.16*s*sin(phase)-.055*cos(toe)+.1085*sin(toe);
@@ -3348,33 +3382,54 @@ function buildLife(B) {
           toe=t<.336?-.061+.55*smooth((f-.56)/.44):.489-.55*smooth(u)+.59*sin(TAU*u);
         }else{
           const f=t/.595,u=clamp((t-.595)/.405);
-          az=t<.595?.322-.664*f:-.342+.664*smooth(u)-1.116*.405*u*(1-u)*(1-2*u);
-          lift=.101*sin(PI*u)*(1.24-.58*u);
-          toe=t<.595?-.124*(1-smooth(f*5))+.4*smooth((f-.76)/.24):.4-.524*smooth(u)+.15*sin(TAU*u);
+          const swing=sin(PI*u);
+          az=t<.595?.322-1.116*t:-.34202+.66402*smooth(u)-1.116*.405*u*(1-u)*(1-2*u);
+          lift=.078*swing*(1.47-1.07*u)*smooth(u/.17)*smooth((1-u)/.19);
+          toe=t<.595?-.124*(1-smooth(f*5))+.4*smooth((f-.76)/.24):.4-.524*smooth(u)+.19*sin(TAU*u)*swing;
+          if(rest){
+            // Bring the free shoe in first. Leave the weight-bearing
+            // leg close to its contact point, including double support.
+            const settle=.21,delay=.128;
+            const support=smooth(t/.095)*smooth((.595-t)/.095);
+            const down=smooth((stop-delay*support)/settle)*(1-release);
+            const stance=.68*support*az+(1-support)*(.064*s*stride+.029);
+            az+=(stance-az)*down;
+            toe*=1-down;
+            lift=lift*(1-down)+.076*down*(1-down)*max(0,1-2*support);
+            // Once the other foot has landed the old support can take
+            // a short pivot step. Never lift both feet on the same frame.
+            const transfer=2*support-1,start=settle+delay*(1-support);
+            if(transfer>0&&stop>start&&stop<start+delay*transfer){
+              const u=(stop-start)/(delay*transfer);
+              lift+=.019*transfer*sin(PI*u)**2;
+            }
+          }
         }
         // Support the two bevel rings of the rounded shoe on the slope.
         // The first edge touches when flat, the outer edge at toe-off.
         const ct=cos(toe),st=sin(toe),reach=max(.0945*ct+.055*st+.0942*abs(st),.09058*ct+.055*st+.11772*abs(st));
+        // Roll about the heel, then the toe, so the edge in contact
+        // with the pavement does not slide as the ankle rises.
+        if(walk)az+=.09058*st+(.055+(st<0?-.11772:.11772))*(1-ct);
         ay=reach/cs+lift+az*grade-.009/sz;
         toe-=slope;
         let rise=0;
         if(level===0&&lift<.16&&typeof floorAt==='function'){
-          rise=plantShoe(ground,s*.093,ay,az,toe,lift)*smooth((.16-lift)/.071);
+          rise=plantShoe(ground,footX,ay,az,toe,lift,fan)*smooth((.16-lift)/.071);
           ay+=rise;
         }
         if(run){rise+=laneTop/sz;ay+=laneTop/sz}
-        if(level===0&&lift<.068)part(shade,ground,s*.093,(az+.056)*grade+rise,az+.056,.286,1,.406,null,-slope);
+        if(level===0&&lift<.068)part(shade,ground,footX,(az+.056)*grade+rise,az+.056,.286,1,.406,null,-slope,fan);
       }
       if(shadow){
         penumbra(shadow,body,s*.18,.454,.012,grip.x,grip.y,grip.z,.192,.68*cast);
-        const x=s*(a.electric?.106:ride?.126:.093);
-        penumbra(shadow,frame,x,hipY,hipZ,x,ay-.055,az+.052,.238,.803*cast);
+        penumbra(shadow,frame,footX,hipY,hipZ,footX,ay-.055,az+.052,.238,.803*cast);
         if(ride){
           const axle=s*(a.electric?.514:.555);
           penumbra(shadow,frame,0,.018,axle,0,.636,axle,.311,.669*cast);
         }
       }
-      legs(frame,body,a,level,season,s,hipY,hipZ,ay,az,toe,run,ride,sway);
+      legs(frame,body,a,level,season,s,waist,hipZ+s*pelvis,ay,az,toe,run,ride,sway,footX,fan);
     }
   }
 
@@ -4131,7 +4186,10 @@ function buildLife(B) {
         distant=regularView&&f.d2>=close*close;
         const y=a.pair?streetHeight(f.c,x,z):f.y;
         const fitAxles=a.role===RIDE&&typeof floorAt==='function';
-        const slope=level===2||fitAxles?0:Math.atan(clamp(
+        // On a ramp the two shoes can be several centimetres apart in
+        // height. Keep that grade across the last switch to simple legs.
+        const followGrade=level!==2?1:a.role===WALK?smooth((middle+6-sqrt(f.d2))/6):0;
+        const slope=!followGrade||fitAxles?0:followGrade*Math.atan(clamp(
           (streetHeight(f.c,x+.46*si,z+.46*co)-streetHeight(f.c,x-.46*si,z-.46*co))/.92,-.28,.28));
         if(B.traffic&&a.role!==RUN&&f.d2<89**2)B.traffic.walkers.push({x,y,z,r:a.role===RIDE?.432:a.luggage||a.umbrella?.549:.308,
           role:a.role,yaw:f.yaw,speed:f.speed,umbrella:a.umbrella,luggage:a.luggage,style:a.style,gear:a.gear,phase:a.phase});
@@ -4178,7 +4236,7 @@ function buildLife(B) {
         detailDepth=f.d2/(zoom*zoom);
         smallParts(regularView&&detailDepth>20**2);
         portraitRange(a,level,detailDepth);
-        avatar(a,x,y,z,f.yaw,slope,level,elapsed,f.speed,ctx.season,cast,si,co,f.travel);
+        avatar(a,x,y,z,f.yaw,slope,level,elapsed,f.speed,ctx.season,cast,si,co,f.travel,f.g.brake);
         total++;if(level===0)high++;if(level===1)medium++;
       }
     }
