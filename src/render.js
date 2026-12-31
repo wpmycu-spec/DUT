@@ -147,6 +147,7 @@ function buildWater(){
  uniform sampler2D uMirrorMap,uLakeIce;
  uniform mat4 uMirrorMatrix;
  uniform float uMirrorOn;
+ uniform vec4 uMirrorCapture;
  uniform vec3 uShore;
  uniform vec4 uBridgeFrame,uBridgeArch,uBridgeDeck,uPavilionRoof;
  uniform vec2 uPavilionAxis;
@@ -322,24 +323,39 @@ function buildWater(){
   float shadow=directShadow(vP,vec3(0.,1.,0.));
   float amount=0.;
   vec2 t=vec2(.5);
+  float dusk=uMirrorCapture.w>0.&&vCirculating<.5?smoothstep(.04,.46,uNight):0.;
   if(uMirrorOn>.002&&abs(uClip+.04-vP.y)<.2){
    // A wave bends a ray in world space, not in the axes of a moving
    // reflection texture. Project the change through the same lens that
    // captured this map, also on frames between two mirror refreshes.
    vec2 uv=vMirror.xy/max(.001,vMirror.z);
    float roughness=.051+.042*uFineLight+middle*(.105+.099*uFineLight);
-   vec4 bend=uMirrorMatrix*vec4((ref-flatRay)*rayLength*roughness,0.);
+   // Project the ray from the new reflected eye to a distant bank.
+   // At the water intersection the correction is the eye displacement
+   // times (1 - water depth / bank depth), zero beyond that plane.
+   vec3 travel=(uMirrorCapture.xyz-cameraPosition)*vec3(1.,-1.,1.);
+   float parallax=max(0.,uMirrorCapture.w-vMirror.z)/max(1.,uMirrorCapture.w);
+   vec3 wave=(ref-flatRay)*rayLength*roughness*(1.-.15*dusk*uFineLight);
+   vec4 bend=uMirrorMatrix*vec4(wave+travel*parallax,0.);
    vec2 drift=(bend.xy-uv*bend.w)*(.5/max(.001,vMirror.z+bend.w));
    t=uv*.5+.5+clamp(drift,vec2(-.019,-.038),vec2(.019,.038));
    amount=step(.001,vMirror.z)*uMirrorOn*(1.-smoothstep(.462,.499,max(abs(t.x-.5),abs(t.y-.5))));
   }
   vec3 reflected=vec3(0.);
   if(amount>0.){
-   reflected=texture2D(uMirrorMap,clamp(t,.001,.999)).rgb;
+   // Average sub-texel highlights before finding lamp trails. Bright
+   // windows and thin railings otherwise alternate between light and dark
+   // when a ripple or a new mirror grid passes under a single lookup.
+   if(dusk>0.){
+    vec2 r=dusk*vec2(.56,.69)/vec2(textureSize(uMirrorMap,0));
+    reflected=.25*(texture2D(uMirrorMap,t+r).rgb+texture2D(uMirrorMap,t-r).rgb+
+                   texture2D(uMirrorMap,t+vec2(r.x,-r.y)).rgb+texture2D(uMirrorMap,t+vec2(-r.x,r.y)).rgb);
+   }else reflected=texture2D(uMirrorMap,clamp(t,.001,.999)).rgb;
    if((uSeason>2.5||uFineLight>.5)&&uNight>.01&&ice<.91){
     // Small slopes stretch the lights vertically. Integrate two more
     // facets only on open water, reusing the existing reflection texture.
-    vec2 offset=vec2(.0018*waves.x,(.006+.016*abs(ripple.b))*(.75+.25*middle));
+    float spread=mix(.006+.016*abs(ripple.b),.0065+.005*abs(ripple.b),dusk);
+    vec2 offset=vec2(.0018*waves.x,spread*(.75+.25*middle));
     vec3 a=texture2D(uMirrorMap,clamp(t+offset,.001,.999)).rgb;
     vec3 b=texture2D(uMirrorMap,clamp(t-offset,.001,.999)).rgb;
     vec3 streak=waterHighlight(a,reflected)+waterHighlight(b,reflected);
@@ -717,8 +733,9 @@ const mirrorWindow=(()=>{
 const mirrorDirection=V3(),mirrorUp=V3();
 let mirrorStreaks=false,mirrorLead=0;
 const mirrorEye=new T.Quaternion();
-function aimMirror(eye,level,align=false){
+function aimMirror(eye,level,align=false,range=0){
  const p=eye.position,previous=mirrorCam.projectionMatrix.elements;
+ uniforms.uMirrorCapture.value.set(p.x,p.y,p.z,range);
  const lastX=previous[8],lastY=previous[9];
  mirrorCam.copy(eye);mirrorCam.position.set(p.x,2*level-p.y,p.z);
  const m=mirrorCam.projectionMatrix.elements;
@@ -794,7 +811,10 @@ function updateReflections(force=false,water=mirrorTarget(camera)){
  mirrorTime=elapsed;mirrorLead=lead;reflectionLevel=level;
  if(!mirrorBuffer)mirrorBuffer=new T.WebGLRenderTarget(mw,mh,{colorSpace:T.SRGBColorSpace});
  else if(mirrorBuffer.width!==mw)mirrorBuffer.setSize(mw,mh);
- aimMirror(camera,level,align);
+ // The lake spans about 170 m. Focus between the red bridge and the
+ // opposite facade. Small pools use the original surface projection.
+ const range=water.area>=640&&!water.circulating?min(110,.65*max(water.w,water.d)):0;
+ aimMirror(camera,level,align,range);
  uniforms.uMirrorMatrix.value.multiplyMatrices(mirrorCam.projectionMatrix,mirrorCam.matrixWorldInverse);
  const scope=mirrorWindow(mirrorBuffer,mirrorCam.projectionMatrix,uniforms.uMirrorMatrix.value,level,ponds,streaks);
  mirrorStreaks=streaks;mirrorEye.copy(camera.quaternion);
