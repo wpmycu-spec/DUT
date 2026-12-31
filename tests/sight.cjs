@@ -470,6 +470,40 @@ async function slices(){
  context.sceneryIndex=null;
  console.log('PASS strided matrices and tint, shared tree index, winter tail and mirror replay')
 }
+// A wall fills both edges. One range in each long row is wholly in
+// the three-cell guard, its neighbours are fully behind the wall.
+// Keep both edge ranges even when a winter prefix ends inside one.
+async function canopyRows(){
+ savedMeshes.length=staticStage.children.length=0;
+ camera.position.set(0,0,0);camera.lookAt(0,0,-1);
+ camera.fov=60;camera.aspect=1.6;camera.updateProjectionMatrix();camera.updateMatrixWorld();
+ add(0,0,-8,30,20,1,0);
+ const g=new T.BufferGeometry(),p=[],idx=[],total=50*8+3;
+ for(let i=0;i<total;i++){
+  const row=Math.floor(i/8),inset=row===19||row===46?1.5:7,j=i*4;
+  // The last three cards stand in front of the wall in summer.
+  const x=row===50?0:(row<32?-1:1)*(1-2*inset/(api.W-2*api.guard))*160/camera.projectionMatrix.elements[0];
+  const z=row===50?-4:-160;
+  p.push(x,0,z,x+.1,0,z,x+.1,.1,z,x,.1,z);
+  idx.push(j,j+1,j+2,j,j+2,j+3)
+ }
+ // Inspect the uncompressed draw range, including the partial tail.
+ g.setAttribute('position',new T.Float32BufferAttribute(p,3));
+ g.setIndex(new T.Uint32BufferAttribute(idx,1));
+ const obj=new T.Mesh(g,solidMat);
+ savedMeshes.push({x:0,y:0,z:-82,lod:5,obj});staticStage.children.push(obj);
+ await api.prepare();
+ for(const [length,end] of [[total,total],[49*8+2,47*8],[46*8+3,46*8+3],[39*8+1,20*8],[19*8,0],[total,total]]){
+  g.setDrawRange(0,length*6);
+  context.renderer.render=()=>{
+   assert.equal(staticStage.children.includes(obj),!!end);
+   if(end)assert.deepEqual(g.drawRange,{start:19*8*6,count:(end-19*8)*6})
+  };
+  api.draw();
+  assert.deepEqual(g.drawRange,{start:0,count:length*6})
+ }
+ console.log('PASS long canopy rows, both guard strips and partial winter ranges')
+}
 // Terrain tiles can share index buffers but not elevations. Conversely,
 // two levels of one tile may have the same index count in a different order.
 async function terrain(){
@@ -1252,7 +1286,7 @@ function mirrorGrid(){
  console.log('PASS rounded frame clocks at 60, 90 and 120 Hz, balanced and custom mirror caps');
  console.log('PASS reflected grid alignment',count,'axes, bounded shifts, resets and inverse projection')
 }
-check().then(ranges).then(slices).then(terrain).then(groupedDraws)
+check().then(ranges).then(slices).then(canopyRows).then(terrain).then(groupedDraws)
  .then(()=>middleRanges()).then(()=>middleRanges('wood')).then(diningRoom).then(faceRanges)
  .then(shortTurns).then(joinedSlices).then(joinedPlants).then(mirrorSamples).then(mirrorGrid).then(waterCorners)
  .catch(e=>{console.error(e);process.exitCode=1});

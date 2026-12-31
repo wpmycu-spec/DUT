@@ -37,6 +37,26 @@ const campusSight=(()=>{
   out[i]=floor((x0-pad)*16);out[i+1]=floor((y0-pad)*16);out[i+2]=floor((z0-pad)*16);
   out[i+3]=Math.ceil((x1+pad)*16);out[i+4]=Math.ceil((y1+pad)*16);out[i+5]=Math.ceil((z1+pad)*16)
  }
+ // Test a row of neighbouring ranges against one conservative envelope
+ // before walking a long hidden run. The original bounds still determine
+ // each cut at the ends. The minimum X retains any overflow sentinel.
+ const blockSize=8,blockStride=6*blockSize;
+ function envelope(runs){
+  // Only long batches repay a second set of bounds. Short rows, terrain
+  // levels and the distant indoor coordinate grid keep the direct scan.
+  if(!(runs instanceof Int16Array)||runs.length<6*blockStride)return null;
+  const data=new Int16Array(floor(runs.length/blockStride)*6);
+  for(let j=0,k=0;k<data.length;j+=blockStride,k+=6){
+   let x=runs[j],y=runs[j+1],z=runs[j+2],u=runs[j+3],v=runs[j+4],w=runs[j+5];
+   for(let i=j+6;i<j+blockStride;i+=6){
+    x=min(x,runs[i]);y=min(y,runs[i+1]);z=min(z,runs[i+2]);
+    u=max(u,runs[i+3]);v=max(v,runs[i+4]);w=max(w,runs[i+5])
+   }
+   data[k]=x;data[k+1]=y;data[k+2]=z;
+   data[k+3]=u;data[k+4]=v;data[k+5]=w
+  }
+  return data
+ }
  // All tree cells share the same index prefix. Measure complete groups
  // of cards in their own buffer. The final winter group may end early.
  // Keep the same slack as the cell for wind, snow and camera-facing stems.
@@ -177,7 +197,7 @@ const campusSight=(()=>{
    const plant=typeof plantMaterial!=='undefined'&&o.material===plantMaterial;
    items.push({x:(x0+x1)*.5,y:(y0+y1)*.5,z:(z0+z1)*.5,
     r:(x1-x0)*.5+pad,s:(y1-y0)*.5+pad,t:(z1-z0)*.5+pad,
-    walls:walls?.length?walls:null,planes:0,runs,step,cards,views:runs&&o.isInstancedMesh?instanceViews(row):null,
+    walls:walls?.length?walls:null,planes:0,runs,blocks:envelope(runs),step,cards,views:runs&&o.isInstancedMesh?instanceViews(row):null,
     block:o.material===viewBoxMaterial||plant?{o,plant,far:plant&&row.rounded?.[3],slot:0,depth:0,
      fixed:o.isInstancedMesh&&!o.userData.borrowable&&o.matrixWorld.equals(identity)&&
       o.instanceMatrix.itemSize===12&&geo.attributes.finish?.normalized&&
@@ -301,7 +321,7 @@ const campusSight=(()=>{
  }
  // A full screen-space rectangle encloses the projected box. If it touches
  // even one sky cell, or crosses the near plane, keep the entire batch.
- function hidden(b,p){
+ function hidden(b,p,block=false){
   const {x,y,z,r,s,t}=b;
   const w=p[3]*x+p[7]*y+p[11]*z+p[15],dw=abs(p[3])*r+abs(p[7])*s+abs(p[11])*t;
   const near=w-dw;if(near<=.8)return false;
@@ -326,6 +346,9 @@ const campusSight=(()=>{
   // can affect a subpixel depth sample even at walking distances.
   if((b===part||near<edgeDistance)&&
      (left<edgeX||right>=W-edgeX||bot<edgeY||top>=H-edgeY))return false;
+  // A child entirely inside the three-cell border must stay visible
+  // even when the parent straddles it and the wall fills that border.
+  if(block&&(left<guard+3||bot<guard+3||right>=W-guard-3||top>=H-guard-3))return false;
   if(right<guard+3||top<guard+3||(top-bot+1)*(right-left+1)>coverage||
      depth[top*W+right]>=near)return false;
   // Both ends of a one- or two-cell row were checked above.
@@ -361,7 +384,7 @@ const campusSight=(()=>{
  }
  const part={x:0,y:0,z:0,r:0,s:0,t:0};
  // Test each plane's positive corner in packed 1/16 m units.
- function clipped(a,i,line,mask=63){
+ function clipped(a,i,line,mask=63,block=false){
   if(a[i]===-32768)return false;
   if(a[i+4]<line*16)return true;
   for(;mask;mask&=mask-1){
@@ -372,8 +395,31 @@ const campusSight=(()=>{
   if(coverage<10)return false;
   const x=a[i],y=a[i+1],z=a[i+2],u=a[i+3],v=a[i+4],w=a[i+5];
   part.x=(u+x)/32;part.y=(v+y)/32;part.z=(w+z)/32;
-  part.r=(u-x)/32;part.s=(v-y)/32;part.t=(w-z)/32;
-  return hidden(part,pv.elements)
+  // Expand a grouped projection by 1 mm so rounding at a cell edge
+  // cannot narrow the rectangle around any one of its children.
+  const slack=block?.001:0;
+  part.r=(u-x)/32+slack;part.s=(v-y)/32+slack;part.t=(w-z)/32+slack;
+  return hidden(part,pv.elements,block)
+ }
+ function skipHead(a,i,end,line,mask,blocks){
+  while(i<end){
+   if(blocks&&i%blockStride===0&&i+blockStride<=end&&clipped(blocks,i/blockSize,line,mask,true)){
+    i+=blockStride;continue
+   }
+   if(!clipped(a,i,line,mask))break;
+   i+=6
+  }
+  return i
+ }
+ function skipTail(a,end,line,mask,blocks){
+  while(end){
+   if(blocks&&end%blockStride===0&&clipped(blocks,(end-blockStride)/blockSize,line,mask,true)){
+    end-=blockStride;continue
+   }
+   if(!clipped(a,end-6,line,mask))break;
+   end-=6
+  }
+  return end
  }
  // Probe once per minimum gap. Grow a hit up to the first visible
  // group on either side. One extra draw must save at least 768 faces.
@@ -402,7 +448,7 @@ const campusSight=(()=>{
  // trim. Only the main view uses this staging area. Its contents survive
  // mirror and shadow passes, just like the saved draw ranges.
  const spans=[];
- function interior(runs,first,end,line,step,limit,mask){
+ function interior(runs,first,end,line,step,limit,mask,blocks){
   let n=0,kept=0,start=first/6*step;
   // Probe alternate bounds outside, then walk to both edges of
   // each gap. Unprobed groups keep their original triangles.
@@ -414,7 +460,7 @@ const campusSight=(()=>{
    while(left>prev+6&&clipped(runs,left-6,line,mask))left-=6;
    const stop=left/6*step;
    spans[n++]=start;spans[n++]=stop;kept+=stop-start;
-   do{k+=6}while(k<end-6&&clipped(runs,k,line,mask));
+   k=skipHead(runs,k+6,end-6,line,mask,blocks);
    start=k/6*step;prev=k
   }
   if(!n)return limit-start;
@@ -457,7 +503,7 @@ const campusSight=(()=>{
      views.tint.array.BYTES_PER_ELEMENT!==1||n<(b.block&&!b.block.plant&&!indoor?64:4))return false;
   const cost=o.geometry.index?.count??o.geometry.attributes.position.count,base=main.used;
   if(n*cost<(indoor?684:1056)||base>=packedCapacity)return false;
-  const count=interior(runs,first,end,line,step,limit,b.planes);
+  const count=interior(runs,first,end,line,step,limit,b.planes,b.blocks);
   if((n-count)*cost<(indoor?384:576)||base+count>packedCapacity)return false;
   const {matrix,tint,batches}=main.packed??=blockStream(packedCapacity);
   const slot=batches[main.slots++]??={ids:[]};
@@ -483,13 +529,13 @@ const campusSight=(()=>{
  // Geometry with shared vertices needs only a list of visible indices.
  // Keep its 16-bit indices (including terrain level changes) exact and
  // limit staging to 576 KiB. On overflow retain the original ranges.
- function packFaces(g,runs,first,end,line,limit,i,mask){
+ function packFaces(g,runs,first,end,line,limit,i,mask,blocks){
   const index=g.index,base=main.written,n=limit-first/6*faceStep;
   // Short spans are cheap to upload when most of the indices can be
   // skipped. Keep the same 768-index minimum saving at every length.
   if(T.REVISION!=='160'||g.groups.length||index.array.BYTES_PER_ELEMENT!==2||
      base>=indexCapacity||n<1024)return false;
-  const count=interior(runs,first,end,line,faceStep,limit,mask);
+  const count=interior(runs,first,end,line,faceStep,limit,mask,blocks);
   // A smaller gap could not pay for a second draw either. Keep the
   // split fallback for overflow and unsupported index formats.
   if(n-count<768)return null;
@@ -511,9 +557,30 @@ const campusSight=(()=>{
   main.written+=count;
   return true
  }
+ // If no cell in the projected batch can conceal even its farthest
+ // point, all the interior groups survive the centre-depth probe. The
+ // extra 1/16 metre encloses the rounded corners of every packed group.
+ function exposed(b,p){
+  const {x,y,z}=b,r=b.r+.0625,s=b.s+.0625,t=b.t+.0625;
+  const w=p[3]*x+p[7]*y+p[11]*z+p[15],dw=abs(p[3])*r+abs(p[7])*s+abs(p[11])*t;
+  const near=w-dw,far=w+dw;
+  if(near<=.8)return false;
+  const a=p[0]*x+p[4]*y+p[8]*z+p[12],u=abs(p[0])*r+abs(p[4])*s+abs(p[8])*t;
+  const h=p[1]*x+p[5]*y+p[9]*z+p[13],v=abs(p[1])*r+abs(p[5])*s+abs(p[9])*t;
+  const left=max(0,guard+floor(halfW*(1+(a-u)/(a-u<0?near:far))));
+  const right=min(W-1,guard+floor(halfW*(1+(a+u)/(a+u>0?near:far))));
+  const low=max(0,guard+floor(halfH*(1+(h-v)/(h-v<0?near:far))));
+  const high=min(H-1,guard+floor(halfH*(1+(h+v)/(h+v>0?near:far))));
+  // Keep the original path when the projected area costs more than
+  // twelve depth reads per range. Each range occupies six integers.
+  if((high-low+1)*(right-left+1)>b.runs.length*2)return false;
+  for(let row=low*W;row<=high*W;row+=W)
+   for(let j=row+left;j<=row+right;j++)if(depth[j]<far)return false;
+  return true
+ }
  function trim(o,b,record,line){
   const mask=b.planes;
-  if(!mask&&coverage<10&&b.y-b.s>=line)return true;
+  if(!mask&&b.y-b.s>=line&&(coverage<10||b.runs.length>=16*6&&exposed(b,pv.elements)))return true;
   const g=o.geometry,step=b.step;
   if(o.isInstancedMesh?o.count!==o.instanceMatrix.count:g.drawRange.start||!b.cards&&g.drawRange.count!==Infinity)return true;
   let runs=b.runs;
@@ -526,13 +593,13 @@ const campusSight=(()=>{
   }
   const length=g.drawRange.count;
   let end=b.cards?min(runs.length,Math.ceil(length/step)*6):runs.length;
-  while(end&&clipped(runs,end-6,line,mask))end-=6;
+  end=skipTail(runs,end,line,mask,b.blocks);
   if(!end)return false;
   if(!record)return true;
   const {trimmed,counts,starts,original,slices}=record,i=trimmed.length;
   let first=0;
   if(!o.isInstancedMesh||b.views)
-   while(first<end-6&&clipped(runs,first,line,mask))first+=6;
+   first=skipHead(runs,first,end-6,line,mask,b.blocks);
   if(o.isInstancedMesh){
    if(record===main&&packInstances(o,b,first,end,line,min(o.count,end/6*step),i)){
     trimmed.push(o);return true
@@ -545,7 +612,7 @@ const campusSight=(()=>{
    slices[i]=skip?sliceOf(b.views,skip):null
   }else{
    slices[i]=null;
-   const packed=record===main&&packFaces(g,runs,first,end,line,min(g.index.count,length,end/6*step),i,mask);
+   const packed=record===main&&packFaces(g,runs,first,end,line,min(g.index.count,length,end/6*step),i,mask,b.blocks);
    if(packed){
     original[i]=length;trimmed.push(o);return true
    }
