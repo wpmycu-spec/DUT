@@ -77,6 +77,34 @@ for(const {p,c,n,count} of triBatches.values())for(let i=0;i<count;i++){
 }
 assert(folds.size>12,'missing folded roof on the lake pavilion');
 assert.equal(ribs.size,4);
+// Measure the actual ring and rear opening in the coordinate system of
+// each roadside case. The front retaining lip sits ahead of the float.
+for(const [x,z,a] of [[-332.25,-311.93,1.387],[-323.99,-392.23,1.744],[-419.05,-365.64,-1.32]]){
+  const origin=B.g(x,z)+1.06,c=Math.cos(a),s=Math.sin(a);
+  let inner=1,front=1,outer=0,tip=-1,pad=1,vertices=0;
+  const azimuths=new Set();
+  for(const g of triBatches.values())for(let i=0;i<g.count;i++){
+    const dx=g.p[3*i]-x,dz=g.p[3*i+2]-z;
+    if(Math.abs(dx)>.6||Math.abs(dz)>.6)continue;
+    const u=c*dx-s*dz,v=g.p[3*i+1]-origin,r=Math.hypot(u,v),depth=s*dx+c*dz;
+    if(r>.5||Math.abs(depth)>.19)continue;
+    const k=i*4,colour=g.c[k]*65536+g.c[k+1]*256+g.c[k+2];
+    if(colour===0x25689e){
+      if(depth<.03)inner=Math.min(inner,r);
+      if(r<.414)front=Math.min(front,depth);
+      azimuths.add(Math.round(Math.atan2(v,u)*20/Math.PI)%40);
+    }else if(colour===0x274050)pad=Math.min(pad,r);
+    else if(colour===0xf25b27||colour===0xfff0d1){
+      outer=Math.max(outer,r);tip=Math.max(tip,depth);
+      assert(Math.abs(Math.hypot(...g.n.subarray(3*i,3*i+3))-32767)<2);
+      vertices++;
+    }
+  }
+  assert(azimuths.size>=40&&vertices>=320&&vertices<=480,'case or curved float missing');
+  assert(outer>.40&&inner<.423&&inner*Math.cos(Math.PI/40)-outer>.006,'float cuts through rear casing');
+  assert(front<.14&&front-tip>.07,'retaining lip cuts the ring');
+  assert(Math.abs(pad-outer)<.0001,'ring is not seated on its pads');
+}
 // Trace actual blade edges through actual stone faces, including the
 // reverse test for a sharp corner cutting the middle of a thin blade.
 // A point sample at the stem base would miss a crossing half way up.

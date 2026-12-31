@@ -560,25 +560,57 @@ function* assembleLake(B) {
     for(const dir of sides) f.box(x+dir*(length/2-.021),h+.55,z,.045,1.08,.055,color,0,'metal');
     });
   }
-  function lifeRing(f,x,y,z,yaw=0,anchor){
-    // A single curved float with four bands of retroreflective tape. Reuse
-    // the normals at every join instead of capping 20 separate cylinders.
-    const r=f.frame(x,z,yaw,y);
-    const ring=Array.from({length:24},(_,i)=>{
-      const a=i*TAU/24;
-      return Array.from({length:6},(_,j)=>{
-        const t=(j+.5)*TAU/6,u=cos(t)*cos(a),v=cos(t)*sin(a),w=sin(t);
-        return {p:r.wp([.346*cos(a)+.073*u,.346*sin(a)+.073*v,.073*w]),
-          n:V3(r.c*u+r.s*w,v,r.c*w-r.s*u)}
-      })
-    });
-    for(let i=0;i<24;i++){
-      const a=ring[i],b=ring[(i+1)%24],c=i%6===2||i%6===3?'#ffefd1':'#ec4d28';
-      for(let j=0;j<6;j++){
-        const k=(j+1)%6,quad=[a[j],b[j],b[k],a[k]];
-        polygonFace(quad.map(v=>v.p),c,'flat',null,quad.map(v=>v.n))
+  // Share the indexed section through the tape and along the inside
+  // of the rolled rim. Only the eight colour seams need duplicate rows.
+  function rescueWheel(housing){
+    const steps=housing?40:32,p=[],normal=[],finish=[],index=[];
+    function band(section,first,count,dye,material){
+      const m=section.length,base=p.length/3,paint=rgb(dye);
+      const wrapped=count===steps;
+      for(let i=0;i<(wrapped?count:count+1);i++){
+        const a=TAU*((first+i)%steps)/steps,c=cos(a),s=sin(a);
+        for(let j=0;j<m;j++){
+          const [r,z,n,nz]=section[j];
+          p.push(r*c,r*s,z);normal.push(n*c,n*s,nz);finish.push(...paint,material);
+          if(i===count)continue;
+          const v=base+i*m+j,w=base+i*m+(j+1)%m;
+          const stride=wrapped&&i+1===steps?-i*m:m;
+          index.push(v,v+stride,w,w,v+stride,w+stride)
+        }
       }
     }
+    const tube=Array.from({length:8},(_,i)=>{
+      const a=(i+.5)*TAU/8,c=cos(a),s=sin(a);
+      return [(housing?.342:.346)+.071*c,.071*s-(housing?.064:0),c,s]
+    });
+    const quarter=steps/4,start=housing?3:2;
+    for(let k=0;k<steps;k+=quarter){
+      band(tube,k+start,quarter-start-3,'#fff0d1',MM.flat);
+      band(tube,k+quarter-3,start+3,'#f25b27',MM.flat)
+    }
+    if(housing){
+      // Retain a wide opening on the lake side. The front lip narrows
+      // only beyond the float's most forward point, leaving a finger gap.
+      const inset=[[.417,-.115,-1,0],[.418,-.122,-.6,-.8],[.432,-.122,.6,-.8],
+        [.439,-.115,1,0],[.439,.122,1,0],[.432,.137,.6,.8],[.391,.137,-.6,.8],
+        [.384,.129,-1,0],[.384,.106,-.6,-.8],[.417,.093,-1,0]];
+      band(inset,0,steps,'#25689e',MM.metal);
+      // Two rubber pads seat the ring on the bottom of the reel.
+      const r=tube[0][0];
+      const pad=[[r,-.087,-1,0],[.418,-.093,0,-1],[.418,-.035,1,0],[r,-.041,-1,0]];
+      for(const j of [25,33])band(pad,j,2,'#274050',MM.flat)
+    }
+    const g=new T.BufferGeometry();
+    g.setAttribute('position',new T.Float32BufferAttribute(p,3));
+    g.setAttribute('normal',new T.Float32BufferAttribute(normal,3));
+    g.setAttribute('finish',new T.Uint8BufferAttribute(finish,4,true));
+    g.setIndex(index);
+    return g
+  }
+  const railFloat=rescueWheel(false),rescueReel=rescueWheel(true);
+  function lifeRing(f,x,y,z,yaw=0,anchor){
+    const r=f.frame(x,z,yaw,y);
+    faceBatch(r.x,r.z).appendSurface(r,anchor?railFloat:rescueReel);
     if(!anchor)return;
     // Four loose rope bights tuck under the white bands. Keep them
     // inside the vertical clearance between the rail and the deck.
@@ -604,29 +636,28 @@ function* assembleLake(B) {
   // triangular stay and the retaining rope visible from the grass side.
   function rescueStation(x,z,angle){
     const f=B.frame(x,z,angle,B.g(x,z)),r=f.frame(0,0,0,1.06);
-    const blue='#1c6098',rim='#3571a3',navy='#10365f',red='#db3829';
+    const blue='#1c6098',navy='#10365f',red='#db3829';
     const P=(i,radius,depth)=>[radius*cos(i*TAU/24),radius*sin(i*TAU/24),depth];
     f.block(0,0,.893,.285);
     f.box(0,.044,0,.517,.101,.285,'#757b7b',0,'metal');
+    // Cut the stay to the same six lower facets as the curved casing.
+    const lip=(i,d)=>[.439*sin(i*TAU/40),1.06-.439*cos(i*TAU/40),d*.089];
+    const foot=(i,d)=>[i*.226/3,.085,d*.116];
     for(const d of sides){
-      f.face([[-.226,.085,d*.116],[.226,.085,d*.116],[.182,.737,d*.089],[-.182,.737,d*.089]],blue,'metal');
-      f.face([[d*.226,.085,-.116],[d*.226,.085,.116],[d*.182,.737,.089],[d*.182,.737,-.089]],navy,'metal');
+      for(let i=-3;i<3;i++)
+        f.face([foot(i,d),foot(i+1,d),lip(i+1,d),lip(i,d)],blue,'metal');
+      f.face([foot(d*3,-1),foot(d*3,1),lip(d*3,1),lip(d*3,-1)],navy,'metal');
     }
     // A circular equipment label in place of the crest on the original.
     const badge=f.frame(0,0,0,.338);
     for(let i=0;i<24;i++)
       badge.face([P(i,.153,.118),P(i+1,.153,.118),P(i+1,.141,.118),P(i,.141,.118)],'#f6e7c6','flat');
     badge.sign(0,0,.121,.241,.096,'救生圈','#fff3d4');
+    lifeRing(r,0,0,0);
     for(let i=0;i<24;i++){
-      const q=i+1;
-      r.face([P(i,.439,.137),P(q,.439,.137),P(q,.439,-.122),P(i,.439,-.122)],rim,'metal');
-      r.face([P(i,.387,.137),P(q,.387,.137),P(q,.387,-.122),P(i,.387,-.122)],navy,'metal');
-      for(const h of [.137,-.122])
-        r.face([P(i,.439,h),P(q,.439,h),P(q,.387,h),P(i,.387,h)],blue,'metal');
-      if(i%3===0&&i!==18)r.beam(P(i,.428,.039),P(i,.509,.039),.057,.066,blue,'metal');
-      if(i%8===1)r.beam(P(i,.238,.132),P(i,.405,.132),.038,.023,blue,'metal');
+      if(i%3===0&&i!==18)r.beam(P(i,.434,.039),P(i,.49,.039),.046,.055,blue,'metal');
+      if(i%8===1)r.beam(P(i,.254,.124),P(i,.403,.124),.038,.022,blue,'metal');
     }
-    lifeRing(r,0,0,-.12);
     // The disc, lettering and crossed swimmer are all made in scene units.
     for(const v of [.142,.105])
       r.face(Array.from({length:24},(_,i)=>P(i,.282,v)),blue,'metal');
@@ -656,8 +687,11 @@ function* assembleLake(B) {
       for(let i=0;i<6;i++)stroke(wave(i),wave(i+1),.009);
     }
     stroke([-.105,.105],[.105,-.105],.021,red,.157);
-    const rope=[[-.294,-.181,-.132],[-.461,-.156,.035],[-.451,-.089,.096],[-.429,-.104,.144],
-                [-.283,-.145,.162],[-.176,-.178,.126],[-.196,-.374,.035],[-.202,-.523,-.043]];
+    // The line follows the outside of the front guard. Both ends tuck
+    // into the two cleats instead of cutting through the metal skin.
+    const rope=[[-.454,.003,.053],[-.463,-.038,.121],[-.44,-.098,.154],
+                [-.361,-.204,.162],[-.267,-.266,.165],[-.174,-.31,.168],
+                [-.118,-.291,.155],[-.078,-.244,.129]];
     for(let i=1;i<rope.length;i++)r.rod(rope[i-1],rope[i],.008,'#ed7229',6,'flat');
     forcedLOD=prev;
   }
