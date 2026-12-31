@@ -118,8 +118,8 @@ const campusSight=(()=>{
  }
  // Include every detail mesh. An odd-sided pole and its coarser version
  // need not have identical extrema. Never retain source vertices here.
- async function prepare(checkpoint){
-  const cache=new WeakMap(),items=[];
+ async function prepare(checkpoint,cache=new WeakMap()){
+  const items=[];
   function local(geo){
    const p=geo.attributes.position;
    if(!cache.has(p))cache.set(p,new T.Box3().setFromBufferAttribute(p));

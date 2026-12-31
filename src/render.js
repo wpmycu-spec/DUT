@@ -1052,7 +1052,8 @@ async function initWorld(progress=async()=>{}){
  await progress(.68,'点亮路灯和楼宇');
  await commitGeometry(phase(.68,.753,'安装门窗与栏杆'));
  await drawSigns(phase(.753,.811,'挂起校园铭牌'),paintedSigns);
- await campusSight.prepare(phase(.811,.818,'核对街景视线'));
+ await campusSight.prepare(phase(.811,.818,'核对街景视线'),assemblyBoxes);
+ assemblyBoxes=undefined;
  createGlows();driftingLeaves();
  await progress(.82,'等猫咪伸个懒腰');
  buildLife(B);buildSongbirds(B);await checkpoint(.835,'等校车靠站');

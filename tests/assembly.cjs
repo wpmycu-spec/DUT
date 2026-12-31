@@ -22,7 +22,7 @@ const build=Function('T','webgl2',`
  // The production check lives next to the depth shader, outside the slice above.
  ${part('shading','const pairedSun=','if(compactTransforms&&!pairedSun)')}
  ${part('groves','const groveUnits=','const treeVS=')}
- return {maskRows,batches,triBatches,polygonFace,savedMeshes,pairedBoxes,commitGeometry,CampusBatch,CampusFaces,batchSpares,compactStaticFaces,facePalette,groveIndex,grovePoint,groveHeight,groveUnits,roundSolid,staticSphere}
+ return {assemblyBoxes,maskRows,batches,triBatches,polygonFace,savedMeshes,pairedBoxes,commitGeometry,CampusBatch,CampusFaces,batchSpares,compactStaticFaces,facePalette,groveIndex,grovePoint,groveHeight,groveUnits,roundSolid,staticSphere}
 `);
 const game=build(T,true);
 // Off-index summer tips must still bound an otherwise bare winter tree.
@@ -46,6 +46,8 @@ function staticBounds(){
    game.staticSphere(g);
    if(first)assert.equal(first,g.boundingSphere);
    const got=g.boundingSphere.clone();
+   if(!i&&p.count&&p.isBufferAttribute&&!p.normalized)
+    assert.deepEqual(game.assemblyBoxes.get(p),new T.Box3().setFromBufferAttribute(p));
    g.computeBoundingSphere();
    assert.deepEqual(got,g.boundingSphere)
   }
