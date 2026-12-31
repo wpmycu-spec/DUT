@@ -11,6 +11,36 @@ import build, view
 
 PROBE = r"""
 window.roadProbe=async()=>{
+ // The map and the near surface must replay the painted road width.
+ // At this junction the surveyed asphalt replaces a narrower map line.
+ {
+  const line=[[-131.3,-29.4],[-128,75.6]],p=[[-129.3,34.4],[-118,34.4]];
+  const card=makeCanvas(256),pen=card.getContext('2d',{willReadFrequently:true});
+  const angle=atan2(3.3,105),x=-131.3+3.3*(34.4+29.4)/105;
+  function centre(scale){
+   pen.setTransform(scale,0,0,scale,128-x*scale,128-34.4*scale);
+  }
+  centre(16);
+  recordPlan=true;
+  stamp(pen,line,surfaceColors.road,7.3);
+  stamp(pen,line,surfaceColors.asphalt,8.096);
+  stamp(pen,p,surfaceColors.path,2.779,false,{type:'path'});
+  recordPlan=false;
+  const path=pavement.items.at(-1);
+  if(path.cuts?.length!==1||path.cuts[0].w!==8.096||kerbEnds(line,3,'path'))
+   throw Error('Incorrect kerb selection');
+  for(const scale of [16,8]){
+   if(scale===8){
+    centre(scale);
+    stamp(pen,line,surfaceColors.asphalt,8.096);
+    stamp(pen,path.p,path.c,path.w,false,path)
+   }
+   const sample=t=>pen.getImageData(128+Math.floor(t*scale/cos(angle)),128,1,1).data[0];
+   if(sample(2.1)>125||sample(3.86)>125||sample(4.26)<163)throw Error('Lane cap crossed asphalt');
+   pen.fillStyle='#fff';pen.fillRect(x-.6,33.8,1.2,1.2);
+   if(sample(0)!==255)throw Error('Kerb clipped the next crossing')
+  }
+ }
  const w=128,h=80,target=new T.WebGLRenderTarget(w,h);
  const road=new T.Scene(),cam=new T.PerspectiveCamera(57,w/h,.08,64);
  const plane=new T.PlaneGeometry(68,62).rotateX(-Math.PI/2).translate(-59,0,-195);

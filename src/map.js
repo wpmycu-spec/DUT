@@ -698,7 +698,7 @@ function cartography(g,clip){
  for(const s of pavement.items){
   if(!s.mapType||s.w&&s.w<=1||!overlaps(s))continue;
   const color=pavingInk[s.mapType];
-  if(color)stamp(g,s.p,color,s.w)
+  if(color)stamp(g,s.p,color,s.w,false,s)
  }
  if(typeof boyuanTube!=='undefined'){
   const {pt,start,north,south,end}=boyuanTube;

@@ -58,23 +58,39 @@ for(const [x,z] of [[212.92,169.89],[299.1,341.99],[470.28,-627.36]]){
  assert.deepEqual(signs.filter(s=>Math.hypot(s.x-x,s.z-z)<.6).map(s=>s.text).sort(),['其他垃圾','可回收物']);
 }
 
-// Check the whole cut including the short outer curve at the road joint.
+// Keep each surveyed lane. The same cut must reach the actual kerb on
+// its two edges and down the centre, including the short, curved end.
+const land=read('land');
+const cut=Function('THREE','WORLD',code+'\n'+land.slice(0,land.indexOf('const closeSurface'))+
+ land.slice(land.indexOf('function projected('),land.indexOf('async function createLand('))+`
+ recordPlan=true;
+ const ctx={beginPath(){},moveTo(){},lineTo(){},stroke(){}};
+ for(const rd of world.roads){
+  if(!rd.below&&!['footway','path','steps','pedestrian'].includes(rd.k))
+   stamp(ctx,rd.p,surfaceColors.road,rd.w)
+ }
+ recordPlan=false;
+ return kerbEnds;
+`)(T,world);
 let ends=0;
 for(const {p,w,type} of groundPaint){
- if(w||!['brick','path'].includes(type)||!p.every(([x,z])=>x>245&&x<410&&z< -375&&z> -660))continue;
- const dx=p.at(-1)[0]-p[0][0],dz=p.at(-1)[1]-p[0][1];
- if(Math.abs(dx)<40)continue;
- for(const id of [33174909,33174908]){
-  const road=world.roads.find(r=>r.id===id),line=road.p;
-  const gap=([x,z])=>Math.sqrt(Math.min(...line.slice(1).map((b,i)=>segD2(x,z,line[i],b))))-road.w/2;
-  const cut=p.filter(v=>Math.abs(gap(v))<.01);
-  if(!cut.length)continue;
-  const ux=cut.at(-1)[0]-cut[0][0],uz=cut.at(-1)[1]-cut[0][1];
-  const width=Math.abs(uz*dx-ux*dz)/Math.hypot(dx,dz);
-  assert(Math.abs(width-(p[0][0]<300?3.69:3.62))<1e-5,'lane width');
-  for(let i=1;i<cut.length;i++){
-   const mid=cut[i].map((x,j)=>(x+cut[i-1][j])/2);
-   assert(Math.abs(gap(mid))<.006,'lane crosses asphalt or ends short');
+ if(![3.69,3.62].includes(w)||!['brick','path'].includes(type)||p.length!==2)continue;
+ if(!p.every(([x,z])=>x>245&&x<410&&z< -375&&z> -660))continue;
+ const masks=cut(p,w,type);
+ for(const k of [0,1]){
+  const [x,z]=p[k],dx=p[1-k][0]-x,dz=p[1-k][1]-z,d=Math.hypot(dx,dz);
+  const road=[33174909,33174908].map(id=>world.roads.find(r=>r.id===id))
+   .find(r=>r.p.some((b,i)=>i&&segD2(x,z,r.p[i-1],b)<r.w**2/4));
+  if(!road)continue;
+  assert(masks?.length,'missing kerb');
+  const line=road.p;
+  for(let j=-8;j<=8;j++){
+   const u=x-dz*w*j/(16*d),v=z+dx*w*j/(16*d);
+   for(let i=0;i<=600;i++){
+    const a=u+dx*i/(100*d),b=v+dz*i/(100*d);
+    const inside=line.some((q,t)=>t&&segD2(a,b,line[t-1],q)<road.w**2/4);
+    assert.equal(masks.some(m=>segD2(a,b,m.a,m.b)<m.w**2/4),inside,'missed or overcut the street edge')
+   }
   }
   ends++;
  }

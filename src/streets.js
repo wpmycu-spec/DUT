@@ -1262,7 +1262,7 @@ function eastNeighborhood(B){
  for(const [j,z] of [-647.67,-617.36,-586.39,-554.67,-523.24,-451.48,-411.8,-381.96].entries()){
   const x0=z< -500?249.22:255.8,x1=z< -500?319.8:306.6;
   const p=[[x0,z],[x1,z-1.38]];
-  streetWalk(B,p,3.69,j%3===0?'brick':'path');
+  B.path(p,3.69,j%3===0?'brick':'path');
   const f=northLine(B,p);
   for(let t=7.57;t<f.length-3;t+=10.81){
    const [x,v]=f.pt(t,j%2?3.46:-3.46);
@@ -1762,46 +1762,6 @@ function northLine(B,points){
  };
  return {pt,at,ribbon,bar,trace,length,tForZ};
 }
-// Straight access lanes were surveyed into the road centrelines. Trim
-// them to the asphalt at build time, tracing each edge through bends.
-// Keep the round end of any lane that terminates inside a courtyard.
-function streetWalk(B,[a,b],width,type){
- const length=hypot(b[0]-a[0],b[1]-a[1]);
- if(!length)return;
- const dx=(b[0]-a[0])/length,dz=(b[1]-a[1])/length;
- function lane([x,z]){
-  const rows=roadHash.at(x,z);
-  const road=rows.find(({rd,a,b})=>{
-   if(rd.w<4.5||rd.k==='footway'||rd.k==='pedestrian'||segD2(x,z,a,b)>rd.w*rd.w*.25)return false;
-   const u=b[0]-a[0],v=b[1]-a[1];
-   return abs(dx*v-dz*u)>.5*hypot(u,v)
-  });
-  return road&&rows.filter(e=>e.rd===road.rd&&segD2(x,z,e.a,e.b)<(width+e.rd.w)**2)
- }
- const left=lane(a),right=lane(b);
- if(!left&&!right)return B.path([a,b],width,type);
- function end([x,z],side,spans){
-  const points=[],n=spans?.length===1?1:12;
-  for(let j=0;j<=n;j++){
-   const f=j/n-.5,s=width*.5*(spans?2*f:sin(f*PI)),u=x-s*dz,v=z+s*dx;
-   let t;
-   if(spans){
-    const w=spans[0].rd.w;
-    let lo=0,hi=min(length*.48,2*w);
-    for(let k=0;k<32;k++){
-     const m=(lo+hi)*.5;
-     if(spans.some(e=>segD2(u+dx*side*m,v+dz*side*m,e.a,e.b)<=w*w*.25))lo=m;
-     else hi=m
-    }
-    t=hi
-   }else t=-width*.5*cos(f*PI);
-   points.push([u+dx*side*t,v+dz*side*t])
-  }
-  return points
- }
- B.ground([...end(a,1,left),...end(b,-1,right).reverse()],type)
-}
-
 function northRoadDecorated(id){
  return [33126631,33126274,33126632,31305886,759760164,759760165,-43,-44,-45].includes(id);
 }
@@ -3657,7 +3617,7 @@ function northCourtyards(B){
   ];
   for(const [i,[z,left,right,doors]] of lanes.entries()){
    const V=x=>z-(x-left)*.0188;
-   streetWalk(B,[[left,z],[right,V(right)]],3.62,i%3===2?'brick':'path');
+   B.path([[left,z],[right,V(right)]],3.62,i%3===2?'brick':'path');
    const back=z+3.64;
    if(i===2)cycleBay(338.54,back,PI,10,'东山二十五栋',true);
    if(i===4)cycleBay(379.7,back-.41,PI,8,'东山二十七栋',false);

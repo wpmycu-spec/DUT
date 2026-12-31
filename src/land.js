@@ -136,7 +136,7 @@ function paintPlanCell(ctx,x,z){
  ctx.fillStyle=surfaceColors.lawn;ctx.fillRect(x-1,z-1,26,26);
  for(const it of pavement.at(x+12,z+12)){
   if(it.r<x-1||it.l>x+25||it.b<z-1||it.t>z+25)continue;
-  stamp(ctx,it.p,it.c,it.w,it.square);
+  stamp(ctx,it.p,it.c,it.w,it.square,it);
   if(it.lane)wheelPaths(ctx,it.lane.p,it.lane.w,true);
   else if(it.w>0&&(it.c===surfaceColors.road||it.c===surfaceColors.asphalt))wheelPaths(ctx,it.p,it.w)
  }
@@ -219,16 +219,64 @@ function projected(c){
  ctx.setTransform(c.width/2560,0,0,c.height/2200,1500*c.width/2560,1360*c.height/2200);
  return ctx
 }
-function stamp(ctx,p,c,w=0,square=false,lane,mapType){
- if(!p||p.length<2)return;
- if(recordPlan){
-  const v=bounds(p),pad=w*.5;
-  pavement.add({p,c,w,square,lane,mapType,l:v.l-pad,r:v.r+pad,t:v.t-pad,b:v.b+pad},p,50+pad);
+// A street surveyed down its centre and a path surveyed to the same
+// point must meet at the kerb. Cut only the top finish, keeping the
+// measured centreline, crossing paint, planting and route masks intact.
+function kerbEnds(p,w,type){
+ if(!w||w>9||!(type==='paving'||type==='path'||type==='pinkwalk'||type==='brick'||type==='squaretile'||
+    type==='grovepath'||type==='gravel'&&w>=4.5))return;
+ let cuts;
+ const pad=w*.5;
+ for(const i of [0,p.length-1]){
+  const [x,z]=p[i],[u,v]=p[i?i-1:1],dx=u-x,dz=v-z;
+  // Follow the paint order. Several roads have a second surveyed edge,
+  // wider than the original map. A parking aisle is itself a mapped road.
+  for(const rd of pavement.at(x,z)){
+   if(rd.w<2.8||rd.c!==surfaceColors.asphalt&&(type==='gravel'||rd.c!==surfaceColors.road)||
+      x+pad<rd.l||x-pad>rd.r||z+pad<rd.t||z-pad>rd.b)continue;
+   for(let k=1;k<rd.p.length;k++){
+    const a=rd.p[k-1],b=rd.p[k];
+    if(segD2(x,z,a,b)>=(rd.w*.5+pad)**2)continue;
+    // Leave the finish on paths that deliberately follow the street.
+    const sx=b[0]-a[0],sz=b[1]-a[1];
+    if((dx*sz-dz*sx)**2<=.1296*(dx*dx+dz*dz)*(sx*sx+sz*sz))continue;
+    if(!cuts)cuts=[];
+    const same=cuts.find(t=>t.a[0]===a[0]&&t.a[1]===a[1]&&t.b[0]===b[0]&&t.b[1]===b[1]);
+    if(!same)cuts.push({a,b,w:rd.w});
+    else same.w=max(same.w,rd.w)
+   }
+  }
  }
+ return cuts
+}
+// Each road stroke consists of round-ended line segments. Intersect
+// their complements, including the fan around a bend or the last kerb.
+function maskKerbs(ctx,cuts){
+ ctx.save();
+ for(const {a,b,w} of cuts){
+  const r=w*.5,d=atan2(b[1]-a[1],b[0]-a[0])+PI*.5;
+  ctx.beginPath();ctx.rect(-1500,-1360,2560,2200);ctx.closePath();
+  ctx.moveTo(a[0]+cos(d)*r,a[1]+sin(d)*r);
+  ctx.arc(a[0],a[1],r,d,d+PI);
+  ctx.arc(b[0],b[1],r,d+PI,d+TAU);
+  ctx.closePath();ctx.clip('evenodd')
+ }
+}
+function stamp(ctx,p,c,w=0,square=false,finish){
+ if(!p||p.length<2)return;
+ let cuts=finish?.cuts;
+ if(recordPlan){
+  const lane=finish?.lane,mapType=finish?.type;
+  const v=bounds(p),pad=w*.5;
+  cuts=kerbEnds(p,w,mapType);
+  pavement.add({p,c,w,square,lane,mapType,cuts,l:v.l-pad,r:v.r+pad,t:v.t-pad,b:v.b+pad},p,50+pad);
+ }
+ if(cuts)maskKerbs(ctx,cuts);
  ctx.beginPath();ctx.moveTo(...p[0]);
  for(let i=1;i<p.length;i++)ctx.lineTo(...p[i]);
  if(w){ctx.strokeStyle=c;ctx.lineWidth=w;ctx.lineJoin='round';ctx.lineCap=square?'butt':'round';ctx.stroke()}
  else{ctx.closePath();ctx.fillStyle=c;ctx.fill()}
+ if(cuts)ctx.restore()
 }
 async function createLand(checkpoint){
  recordPlan=true;
@@ -258,7 +306,7 @@ async function createLand(checkpoint){
  let n=0;
  for(let a of groundPaint){
   if(checkpoint&&!(++n%896))await checkpoint(.21+.18*n/groundPaint.length);
-  stamp(ctx,a.p,surfaceColors[a.type]||surfaceColors.paving,a.w,false,a.lane,a.type)
+  stamp(ctx,a.p,surfaceColors[a.type]||surfaceColors.paving,a.w,false,a)
  }
  recordPlan=false;
  const tex=canvasTex(basePlan,false,6);setU('uSurface',tex);
