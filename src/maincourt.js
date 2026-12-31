@@ -92,6 +92,16 @@ function cypressCrown(type,level){
   return geo
 }
 
+// The last cup is the shared, distant silhouette. Its axis, like each
+// individual flower's, is rooted at the top of a stem, not at the clump.
+function bloomAxes(){
+  return [[-.485,.192,.149,.103],[.324,.033,.392,.741],[.172,.276,-.454,1.224],[0,.249,0,.13]]
+}
+function bloomAxisGL(){
+  return bloomAxes().map(([x,,z],i)=>
+    (i<3?'if(row<'+(i+4.5)+')':'')+'return vec2('+x.toFixed(3)+','+z.toFixed(3)+');').join('\n')
+}
+
 // Three cupped impatiens turn independently towards the light. Keep a
 // continuous throat; the curled rim and the pollen share its local UVs.
 function courtFlower(type,level){
@@ -136,15 +146,18 @@ function courtFlower(type,level){
     const tip=point(0,1.069,0,7.069,.78);
     for(let k=0;k<last.length;k++)idx.push(tip,last[k],last[(k+1)%last.length]);
   }else{
-    const centers=level===3?[[0,.249,0,.13]]:[[-.485,.192,.149,.103],[.324,.033,.392,.741],[.172,.276,-.454,1.224]];
+    const centers=bloomAxes();
     const count=[20,10,5,7][level];
-    for(const [x,y,z,phase] of centers){
-      const h=y+.035,base=point(x,h,z,10,0);
+    for(let i=level===3?3:0;i<(level===3?4:3);i++){
+      // Leave two petal diameters per UV row. The vertex shader restores
+      // the local coordinates before the throat and pollen are filtered.
+      const [x,y,z,phase]=centers[i],row=4*(i+4);
+      const h=y+.035,base=point(x,h,z,10,row);
       const mid=[],rim=[];
       function petal(t,r,y0){
         const a=t+phase,scale=level===3?1.031:.569;
         const height=y0+.082*sin(a+phase)+.047*cos(a*2-phase);
-        return point(x+scale*r*sin(a),h+height,z+scale*r*cos(a),10+r*sin(t),r*cos(t))
+        return point(x+scale*r*sin(a),h+height,z+scale*r*cos(a),10+r*sin(t),row+r*cos(t))
       }
       for(let j=0;j<count;j++){
         const t=TAU*j/count,k=t+.064*sin(2*t+.57);

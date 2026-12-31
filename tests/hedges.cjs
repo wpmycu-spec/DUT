@@ -30,7 +30,7 @@ const build=Function('THREE','WORLD','compactTransforms',src+textureFactory+`
   if(court)courtHedge(B,...args);else B.hedge(...args);
   return {batches,next:rand(),occupied:solids.items.length+reserved.items.length+walkable.items.length}
  }
- return {family,topiary:hedgeTips.topiary,mask:fillHedgeMask,record:hedgeTips.record,visit,row,terrain,randomSeed,B,batches,rand}
+ return {family,bloomAxes,topiary:hedgeTips.topiary,mask:fillHedgeMask,record:hedgeTips.record,visit,row,terrain,randomSeed,B,batches,rand}
 `);
 const world=require(join(root,'assets/world.json'));
 const {family,topiary,mask,record,visit,randomSeed}=build(T,world);
@@ -175,6 +175,7 @@ for(const type of ['fir','twig','spray','boxwood','juniper',...Object.keys(budge
    const v=new T.Vector3().fromBufferAttribute(p,j);
    assert(bound.distanceToPoint(v)<1e-5,name+' outside distance bound');
    assert(Math.abs(new T.Vector3().fromBufferAttribute(n,j).length()-1)<1e-5,name+' bad normal');
+   if(type!=='bloom')assert(uv.getY(j)<14,name+' collides with the flower axes');
   }
   for(let j=0;j<order.length;j+=3){
    const [a,b,c]=[0,1,2].map(k=>new T.Vector3().fromBufferAttribute(p,order[j+k]));
@@ -192,6 +193,38 @@ for(const type of ['fir','twig','spray','boxwood','juniper',...Object.keys(budge
    }
   }
   for(const [a,b] of seams.values())assert(a===1&&b===1,name+' opening under crown or duplicate face');
+ }
+}
+// The same UV row must select the stem for the whole cup. The four
+// extremes enclose the intervening growth poses, including a mirror LOD.
+{
+ const sample=build(T,world),levels=sample.family('bloom'),axes=sample.bloomAxes();
+ const bound=levels[0].boundingSphere;
+ for(const [level,shape] of levels.entries()){
+  const {position:p,uv}=shape.attributes;
+  const rows=new Map(),axesUsed=new Set();
+  for(let i=0;i<p.count;i++){
+   const u=uv.getX(i),v=uv.getY(i);
+   if(u<8.76){assert(v<0);continue}
+   const row=Math.round(v/4),axis=row-4;
+   assert(level===3?axis===3:axis>=0&&axis<3);
+   rows.set(i,row);
+   const [x,y,z]=axes[axis],dx=p.getX(i)-x,dz=p.getZ(i)-z,r=Math.hypot(dx,dz);
+   assert(Math.abs((level===3?1.031:.569)*Math.hypot(u-10,v-4*row)-r)<1e-6,'pollen moved off the petal');
+   if(r<1e-6){
+    assert(Math.abs(p.getY(i)-y-.035)<1e-6,'cup separated from the sepal');
+    axesUsed.add(axis)
+   }
+   for(const [pinch,pitch] of [[.373,.263],[0,0],[.112,-.104],[.476,.102]]){
+    const rim=new T.Vector3().fromBufferAttribute(p,i).addScaledVector(new T.Vector3(-pinch*dx,pitch*r,-pinch*dz),1.158);
+    assert(bound.distanceToPoint(rim)<1e-6,'seasonal rim outside the clump')
+   }
+  }
+  assert.equal(axesUsed.size,level===3?1:3);
+  for(let i=0;i<shape.index.count;i+=3){
+   const row=k=>rows.get(shape.index.getX(i+k));
+   assert(row(0)===row(1)&&row(0)===row(2),'triangle straddles two flower axes')
+  }
  }
 }
 // The four-lobed cup folds around a root measured in unscaled head space.

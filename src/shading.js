@@ -1065,6 +1065,12 @@ const surfaceVS=`
 #ifndef USE_INSTANCING
  uniform float uSeasonTurn;
 #endif
+#ifdef PLANT_BATCH
+ uniform vec4 uGrowth;
+ vec2 bloomAxis(float row){
+  ${bloomAxisGL()}
+ }
+#endif
 #ifdef PROFILE
  ${poleGL}
 #endif
@@ -1094,6 +1100,22 @@ void main(){
   float bulge=(uv.x-16.)*(1.-smoothstep(1.45,4.67,distance(instanceMatrix[3].xyz,cameraPosition)));
   p.xyz+=normal*bulge;
   vPane=p.y;vUV.x=6.+p.y;
+ }else if(uv.y>14.){
+  float row=floor(uv.y*.25+.5);
+  vUV.y-=row*4.;
+  // Leave the cut flowers in arrangements open. In the beds the petals
+  // fold up around each throat in spring and curl in as they dry out.
+  if(finish.a*255.>30.5&&uGrowth.y<1.){
+   vec2 radius=position.xz-bloomAxis(row);
+   float r=length(radius);
+   float vigour=.812+.346*fract(dot(instanceMatrix[3].xz,vec2(.953,3.917))+.279*row);
+   float pinch=vigour*dot(uGrowth.xzw,vec3(.373,.112,.476));
+   float pitch=vigour*dot(uGrowth.xzw,vec3(.263,-.104,.102));
+   p.xz-=pinch*radius;p.y+=pitch*r;
+   // Inverse transpose of the radial contraction and the conical lift.
+   norm.xz=(norm.xz-pitch*norm.y*radius/max(.001,r))/(1.-pinch);
+   vPane=p.y;
+  }
  }
  #endif
  #ifdef BOX_VIEW
@@ -1869,14 +1891,15 @@ void main(){
   c*=.98+.132*no(p.xz*5.37)+.081*granules.y;
  }
  #ifdef PLANT_BATCH
- else if(m==13.&&uSeason<2.5&&vUV.x>4.5){
+ else if(m==13.&&vUV.x>4.5&&uGrowth.w<1.){
   // Only the modelled bedding flowers carry the local calyx height.
   // Other petal finishes include indoor ornaments and the lotus pond.
   float y=vPane,lip=smoothstep(-.104,.641,y+.19*tint);
-  vec3 edge=uSeason<.5?vec3(.211,.168,.133):uSeason<1.5?vec3(.085,.068,.041):vec3(.124,.076,.018);
-  if(uSeason>1.5)c=mix(c,vec3(.648,.375,.144),.642-.278*lip);
-  c=mix(c*.682,c*.946+edge,lip);
-  c=mix(c,vec3(.284,.382,.164),1.-smoothstep(-.549,-.152,y));
+  vec3 edge=uGrowth.x*vec3(.211,.168,.133)+uGrowth.y*vec3(.085,.068,.041)+uGrowth.z*vec3(.124,.076,.018);
+  vec3 fresh=mix(c,vec3(.648,.375,.144),(.642-.278*lip)*uGrowth.z);
+  fresh=mix(fresh*.682,fresh*.946+edge,lip);
+  fresh=mix(fresh,vec3(.284,.382,.164),1.-smoothstep(-.549,-.152,y));
+  c=mix(fresh,c,uGrowth.w);
  }
  #endif
  #endif
@@ -1937,7 +1960,7 @@ void main(){
   }else
   #endif
   if(ds<27.&&uReflection<.5){
-   bool deciduous=m==8.&&uSeason<2.5&&uIndoor<.5;
+   bool deciduous=m==8.&&uGrowth.w<1.&&uIndoor<.5;
    vec3 q=p*.657+coarse*.004;
    #ifdef PLANT_BATCH
    q*=clipped?1.118:1.433;
@@ -1951,9 +1974,9 @@ void main(){
    #endif
    w*=w;w*=w;
    #ifdef PLANT_BATCH
-   if(deciduous&&!clipped)w*=w;
+   if(deciduous&&!clipped)w*=mix(w,vec3(1.),uGrowth.w);
    #else
-   if(deciduous)w*=w;
+   if(deciduous)w*=mix(w,vec3(1.),uGrowth.w);
    #endif
    w/=max(.001,w.x+w.y+w.z);
    float surface;
@@ -1990,13 +2013,15 @@ void main(){
     float edge=smoothstep(.61,.961,surface)*fade;
     vec3 rim=uGrowth.x*vec3(.095,.107,.04)+uGrowth.y*vec3(.067,.096,.044)
      +uGrowth.z*mix(vec3(.135,.117,.041),vec3(.184,.096,.035),shrubTone);
-    c=c*(1.+(surface-.505)*1.118*fade)+rim*edge;
+    float relief=mix((surface-.505)*1.118,(surface-.494)*1.036,uGrowth.w);
+    c=c*(1.+relief*fade)+rim*edge;
+    c+=uGrowth.w*vec3(.103,.124,.038)*smoothstep(.6,.972,surface)*fade;
     #ifdef PLANT_BATCH
     // Open tiny notches only on the outer silhouette. The walled core,
     // roots and shadow caster remain continuous behind the new shoots.
     if(vUV.x>4.5&&abs(vUV.y)<1.5&&surface<.43&&uLow<.5){
      float silhouette=1.-smoothstep(.045,.365,abs(dot(n,rd)));
-     if(surface<.428*silhouette*fade)discard;
+     if(surface<.428*silhouette*fade*(1.-uGrowth.w))discard;
     }
     #endif
    }else{
@@ -2018,10 +2043,10 @@ void main(){
    c*=1.+mass*(flecks.a-.009+.146*coarse.g);
   }
   if(vUV.x>4.5&&vUV.y>2.)c*=.846+.361*(vUV.y-3.);
-  if(vUV.x>4.5&&uSeason<2.5){
+  if(vUV.x>4.5&&uGrowth.w<1.){
    float crown=smoothstep(-.81,.85,vPane+.241*coarse.y);
-   c*=mix(vec3(.712,.836,.963),vec3(1.085,1.069,.955),crown);
-   n=normalize(n+.176*coarse);
+   c*=mix(mix(vec3(.712,.836,.963),vec3(1.085,1.069,.955),crown),vec3(1.),uGrowth.w);
+   n=normalize(n+.176*coarse*(1.-uGrowth.w));
   }
   if(vUV.x>1.45&&vUV.x<4.5){
    // Fine, deep-green needles trail from each bent outer edge. The
@@ -2269,22 +2294,22 @@ void main(){
    float sharp=1.-smoothstep(.108,.375,aa);
    float rim=smoothstep(.75,1.076,t);
    float seam=smoothstep(.625,1.,curl)*smoothstep(.21,.691,r);
-   vec3 glow=uSeason>1.5?vec3(.133,.098,.053):vec3(.228,.158,.142);
+   vec3 glow=mix(vec3(.228,.158,.142),vec3(.133,.098,.053),uGrowth.z+uGrowth.w);
    float vein=cos(34.*mu+1.37*grit)*.026*sharp;
    vec3 bloom=c*(.588+.49*smoothstep(.132,.883,t)-.144*seam+vein)+glow*(rim+.173*grit);
    float heart=1.-smoothstep(.101,.187,r);
    vec2 bead=fract(10.7*v+vec2(.42,.19))-.5;
    float seeds=1.-smoothstep(.173,.472,length(bead));
    vec3 pollen=mix(vec3(.806,.457,.069),vec3(1.,.864,.381),seeds);
-   float eye=heart*sharp*(1.-step(2.5,uSeason));
+   float eye=heart*sharp*(1.-uGrowth.w);
    c=mix(mix(c,bloom,.436+.564*sharp),pollen,eye);
    n=normalize(n+.074*vec3(tint,grit,grit));
   }else if(vUV.x>7.89){
    c=mix(vec3(.134,.276,.077),vec3(.232,.417,.128),smoothstep(-1.93,-.48,vUV.y));
-  }else if(m==31.&&vUV.y>1.51&&uSeason<2.5){
+  }else if(m==31.&&vUV.y>1.51){
    float d=vUV.y-6.;
-   c*=.712+.432*smoothstep(-2.31,.381,d);
-   c+=vec3(.407,.238,.33)*smoothstep(.063,.874,d);
+   c*=mix(.712+.432*smoothstep(-2.31,.381,d),1.,uGrowth.w);
+   c+=vec3(.407,.238,.33)*smoothstep(.063,.874,d)*(1.-uGrowth.w);
   }
  }
  #endif
@@ -2301,7 +2326,9 @@ void main(){
   glint+=.23*wet;
  }
  #endif
- if(uSeason>2.5&&(n.y>.21||shrub)&&m!=5.&&m!=6.&&uIndoor<.5&&m!=7.&&m!=56.){
+ if(uSeason>2.5&&uSeasonTurn<1.&&(n.y>.21||shrub)&&m!=5.&&m!=6.&&uIndoor<.5&&m!=7.&&m!=56.){
+  vec3 bareColour=c,bareNormal=n;
+  float bareGlint=glint;
   // Snow catches on the roof and outer walk. Feather its edge just
   // inside the eaves, keeping the benches and central planks dry.
   float flank=n.y+.26*tint+.18*grit;
@@ -2409,6 +2436,15 @@ void main(){
   float stamped=.0;
   if(uLow<.5&&uReflection<.5&&n.y>.64&&ds<10.)
    stamped=trackMark(p,ds)*smoothstep(.013,.31,cover);
+  // Melt the relief and the rim as well as the white colour. Otherwise
+  // the same bed flips its lighting when the winter program switches.
+  if(uSeasonTurn>0.){
+   c=mix(c,bareColour,uSeasonTurn);
+   n=mix(n,bareNormal,uSeasonTurn);
+   n*=inversesqrt(max(.000001,dot(n,n)));
+   glint=mix(glint,bareGlint,uSeasonTurn);
+   stamped*=1.-uSeasonTurn;
+  }
   cover*=(1.-.807*stamped)*(1.-uSeasonTurn);
   c=mix(c,vec3(.929,.955,.988)*(1.+dust),cover)*(1.-.188*stamped);
   sheen*=1.-cover;
@@ -2456,10 +2492,10 @@ void main(){
  // the return, without multiplying it by the sun for a second time.
  o+=sheen*(.36+.64*ao)*(.74+.26*glancing);
  // Warm transmission through backlit leaves, including their reflection.
- if(uFineLight>.5&&m==8.&&uSeason<2.5&&uIndoor<.5){
+ if(uFineLight>.5&&m==8.&&uGrowth.w<1.&&uIndoor<.5){
   float facing=max(0.,dot(rd,uSun));
   float wrap=facing*facing*facing*(.38+.62*abs(dot(n,uSun)));
-  o+=c*vec3(.59,.48,.22)*wrap*ao*(1.-uNight)*(1.-uWeather.y);
+  o+=c*vec3(.59,.48,.22)*wrap*ao*(1.-uNight)*(1.-uWeather.y)*(1.-uGrowth.w);
  }
  #ifndef PLANT_BATCH
  // Light returned by the open apron and the pair of brass lanterns at the
