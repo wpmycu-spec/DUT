@@ -165,7 +165,7 @@ function crouching(hz,height,ctrl){
   settled(previous.feet,rest);
 }
 for(const hz of [22,30,60]){
-  crouching(hz,1,'ControlLeft');crouching(hz,7,'ControlRight');
+  crouching(hz,1,'ControlLeft');crouching(hz,7,'ControlRight');crouching(hz,0,'KeyC');
   const results=[1.45,2.1,5.6,9.4].map(speed=>cruise(hz,speed,0));
   for(const previous of [5.2,8.4])cruise(hz,previous,0);
   for(let j=1;j<results.length;j++){

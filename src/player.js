@@ -10,6 +10,9 @@ let touched=matchMedia('(pointer:coarse)').matches||
 let outdoorEntry=null,roomOrigin='',mode=null,dragging=null,sprintLock=false,displayOff=false,glassAim=null;
 let gestureClock=0,lastGuardAt=-120;
 const held=(...ks)=>+ks.some(k=>pressed.has(k));
+// C is the remappable way to stay low while moving. Ctrl+W can close
+// a browser tab before the game gets a chance to consume the keystroke.
+const crouchHeld=()=>pressed.has('KeyC')||pressed.has('ControlLeft')||pressed.has('ControlRight');
 // Only the on-screen control latches. Each physical Shift releases independently.
 const sprinting=()=>sprintLock||pressed.has('ShiftLeft')||pressed.has('ShiftRight');
 function releaseMotion(){
@@ -237,7 +240,7 @@ function travelSteps(dt){
  const p=walker;
  // Keep crouched strides short enough for the supporting leg to reach
  // the ground. Leave the sprint toggle alone when Ctrl is released.
- const low=p.grounded&&!p.bike&&!p.fly&&held('ControlLeft','ControlRight');
+ const low=p.grounded&&!p.bike&&!p.fly&&crouchHeld();
  const run=!low&&sprinting();
  let u=held('KeyW','ArrowUp')-held('KeyS','ArrowDown')-stick.y;
  let v=held('KeyD')-held('KeyA')+stick.x;
@@ -432,7 +435,7 @@ function walkerAction(){
  if(walker.bike)return 'bike';
  if(!walker.grounded)return 'jump';
  if(walker.gesture)return walker.gesture;
- if(held('ControlLeft','ControlRight'))return 'crouch';
+ if(crouchHeld())return 'crouch';
  const fast=mode?.kind==='run'||sprinting();
  return fast&&walker.speed>3.28?'run':walker.speed>.17?'walk':'idle'
 }

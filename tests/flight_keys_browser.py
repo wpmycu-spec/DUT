@@ -195,6 +195,29 @@ def exercise(page, errors):
         land()
     print('PASS window blur and map opening clear held flight controls', flush=True)
 
+    # Ctrl+W is reserved by desktop browsers. The same remappable key
+    # that descends in flight can be held with W on foot, even mid-sprint.
+    js("dispatch('teleport','track');tickTest();walker.yaw=0")
+    keys.down('KeyC')
+    keys.down('KeyW')
+    keys.down('ShiftLeft')
+    assert abs(speed()-1.48) < .08
+    check("walkerAction()==='crouch' && localAvatar().action==='crouch'")
+    keys.up('KeyC')
+    assert abs(speed()-9.4) < .08
+    check("walkerAction()==='run'")
+    keys.up('ShiftLeft')
+    keys.up('KeyW')
+    js("profile.bindings={C:'Z'}")
+    keys.down('KeyC')
+    check("walkerAction()!=='crouch'")
+    keys.up('KeyC')
+    keys.down('KeyZ')
+    check("walkerAction()==='crouch'")
+    keys.up('KeyZ')
+    js("profile.bindings={}")
+    print('PASS crouched movement, sprint recovery and custom crouch key', flush=True)
+
     for bike, normal, fast in [(False, 5.6, 9.4), (True, 10.8, 15.8)]:
         # The main forecourt slopes down to the monument. Measure the flat
         # ground speed on the western straight of the central track instead.
