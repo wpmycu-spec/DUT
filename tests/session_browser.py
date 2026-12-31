@@ -714,8 +714,29 @@ def run_browser(page, webgl, out, errors):
       const dist=hypot(x-u,z-v);
       return dist<4.36 && ((x-u)*sin(yaw)-(z-v)*cos(yaw))/dist>.98
     })()""")
-    js("visitKitty(0);petCat();resetActivity();visitKitty(1);petCat()")
+    js("visitKitty(0);petCat();resetActivity();visitKitty(1)")
+    # A new name field must not make the portrait zoom out or move the
+    # button under the mouse. Further pats keep unsaved text and focus.
+    def pet_frame():
+        return js("""(()=>{
+          activityView();
+          const pane=dom('activity').querySelector('.field-pane');
+          const button=pane.querySelector('[data-act=petCat]').getBoundingClientRect();
+          return [pane.offsetTop,button.x,button.y,camera.fov]
+        })()""")
+    frame=pet_frame()
+    pet=page.locator('#activity [data-act=petCat]')
+    pet.press('Enter')
+    assert pet_frame()==frame
+    verify("mode.tapped && document.activeElement.dataset.act==='petCat'")
+    page.fill('#rename', '小雪球')
+    pet.click()
+    assert pet_frame()==frame
+    verify("dom('rename').value==='小雪球' && !profile.catNames[1]")
+    js("resetActivity();visitKitty(1)")
     page.fill('#rename', '小雪')
+    pet.click()
+    verify("dom('rename').value==='小雪'")
     page.press('#rename', 'Enter')
     act('petInfo', 1)
     act('catInfo', 0)
