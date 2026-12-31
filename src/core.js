@@ -357,7 +357,7 @@ const hemi=new T.HemisphereLight('#fff7ed','#ced1d1',1.86),sunLamp=new T.Directi
 scene.add(hemi,sunLamp);
 // The root stays at the origin. Descendants manage their own updates.
 scene.matrixAutoUpdate=false;
-const MM={stone:0,brick:1,wood:2,metal:3,roof:4,glass:5,lit:6,flat:7,leaf:8,track:9,lawn:10,white:11,bark:12,petal:13,shingle:14,plane:15,cedar:16,atrium:17,tile:18,soldier:19,evergreen:30,summerBloom:31,walkBrick:32,walkStone:33,granite:34,hydrangea:35,bronze:36,gardenWalk:37,tunnel:38,ashlar:39,smokedGlass:40,trimLight:41,curtainedGlass:44,squareTile:45,foyerGlass:46,airLeft:47,airRight:48,ventRoof:49,ventPair:50,ventTandem:51,wrap:52,terrace:53,overprint:54,carvedStone:55};
+const MM={stone:0,brick:1,wood:2,metal:3,roof:4,glass:5,lit:6,flat:7,leaf:8,track:9,lawn:10,white:11,bark:12,petal:13,shingle:14,plane:15,cedar:16,atrium:17,tile:18,soldier:19,evergreen:30,summerBloom:31,walkBrick:32,walkStone:33,granite:34,hydrangea:35,bronze:36,gardenWalk:37,tunnel:38,ashlar:39,smokedGlass:40,trimLight:41,curtainedGlass:44,squareTile:45,foyerGlass:46,airLeft:47,airRight:48,ventRoof:49,ventPair:50,ventTandem:51,wrap:52,terrace:53,overprint:54,carvedStone:55,fleece:56,plush:57};
 const palette=new Map();
 function rgb(c){
  if(palette.has(c))return palette.get(c);
@@ -449,7 +449,7 @@ function instance(kind,x,y,z,w,h,d,c,yaw,m,lod=0,quat=null){
 // Keep finish colours packed and allocate UVs only on batches with windows.
 class CampusFaces{
  constructor(lod){this.count=0;this.indexCount=0;this.capacity=0;this.lod=lod}
- ensure(n,needsUV){
+ ensure(n,needsUV,triangles=n-2){
   if(this.count+n>this.capacity){
    const size=max(this.count+n,32+Math.trunc(this.capacity*1.55));
    this.p=growBatch(this.p,Float32Array,size*3);
@@ -460,7 +460,7 @@ class CampusFaces{
   }
   // A quad needs six indices. Long polygon fans can approach three
   // indices per vertex. Grow those separately, preserving the index type.
-  const end=this.indexCount+3*(n-2);
+  const end=this.indexCount+3*triangles;
   if(!this.idx||end>this.idx.length||this.capacity>=65535&&this.idx instanceof Uint16Array){
    const size=max((this.capacity*3+1)>>1,end,this.idx?this.idx.length*2:0);
    this.idx=growBatch(this.idx,this.capacity<65535?Uint16Array:Uint32Array,size);
@@ -468,6 +468,23 @@ class CampusFaces{
   // Window UVs count whole bays and floors. WebGL reads unnormalised
   // bytes as the same floats, including the zeros of neighbouring faces.
   if(needsUV&&!this.uv)this.uv=new Uint8Array(this.capacity*2)
+ }
+ // Reuse a curved mesh in the local frame. Store each shared vertex once
+ // and keep the result in the same spatial draw as neighbouring faces.
+ appendSurface(frame,g){
+  const {position,normal,finish}=g.attributes,base=this.count;
+  const p=position.array,n=normal.array,indices=g.index.array;
+  const {x,y,z,c,s}=frame;
+  this.ensure(position.count,false,indices.length/3);
+  for(let i=0,j=base*3;i<p.length;i+=3,j+=3){
+   this.p[j]=x+c*p[i]+s*p[i+2];this.p[j+1]=y+p[i+1];this.p[j+2]=z-s*p[i]+c*p[i+2];
+   this.n[j]=round(32767*(c*n[i]+s*n[i+2]));this.n[j+1]=round(32767*n[i+1]);
+   this.n[j+2]=round(32767*(c*n[i+2]-s*n[i]));
+  }
+  this.c.set(finish.array,base*4);
+  for(let i=0;i<indices.length;i++)this.idx[this.indexCount++]=base+indices[i];
+  this.count+=position.count;
+  shapeStats.faces+=indices.length/3;
  }
  geometry(){
   const g=new T.BufferGeometry(),n=this.count;

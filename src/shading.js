@@ -1306,7 +1306,8 @@ void main(){
  if(m==40.||m==42.||m==43.||m==44.||m==46.)m=5.;
  float st=hash12(floor(vec2(p.x*.28+p.z*.27+.52,p.y*.249+.18)));
  vec2 uv=(abs(n.y)>.55)?p.xz:vec2(abs(n.x)>.62?p.z:p.x,p.y);
- vec3 granules=texture2D(uGrain,uv*.116).rgb-.5;
+ bool fabric=m==56.||m==57.;
+ vec3 granules=texture2D(uGrain,uv*(fabric?vec2(1.71,.94):vec2(.116))).rgb-.5;
  float grit=granules.r;
  float tint=no(uv*.92+2.45)+.33*no(uv*4.6)-.665;
  float ao=1.,glass=0.,glint=0.,emission=0.,rebound=0.;
@@ -1935,8 +1936,14 @@ void main(){
    }
   }
  }
- if(m!=7.&&m!=6.&&m!=5.)c*=1.+.108*grit+.093*tint;
- if(uIndoor<.5&&uReflection<.5&&ds<85.&&m!=5.&&m!=6.&&m!=7.){
+ // Short pile scatters skylight along a grazing edge. Use the existing
+ // grain sample, keeping road paint and brick weathering off the fabric.
+ if(fabric){
+  float fuzz=1.-abs(dot(n,rd));
+  c*=1.+.139*grit+.036*granules.g+.083*fuzz*fuzz;
+  c+=vec3(.031,.021,.015)*fuzz*fuzz;
+ }else if(m!=7.&&m!=6.&&m!=5.)c*=1.+.108*grit+.093*tint;
+ if(uIndoor<.5&&uReflection<.5&&ds<85.&&!fabric&&m!=5.&&m!=6.&&m!=7.){
   float fade=1.-smoothstep(40.,85.,ds);
   above=p.y-gradeOf(texture2D(uOcc,mapUV(p.xz)));
   float h=max(0.,above);
@@ -2003,7 +2010,7 @@ void main(){
   glint+=.23*wet;
  }
  #endif
- if(uSeason>2.5&&(n.y>.21||shrub)&&m!=5.&&m!=6.&&uIndoor<.5&&m!=7.){
+ if(uSeason>2.5&&(n.y>.21||shrub)&&m!=5.&&m!=6.&&uIndoor<.5&&m!=7.&&m!=56.){
   // Snow catches on the roof and outer walk. Feather its edge just
   // inside the eaves, keeping the benches and central planks dry.
   float flank=n.y+.26*tint+.18*grit;
@@ -2131,6 +2138,9 @@ void main(){
  if(facingSun>.001||glass>.003)sh=directShadow(p,planeNormal);
  float glancing=sh*smoothstep(.001,.116,facingSun);
  vec3 o=illuminate(c,n,p,sh,ao);
+ // Return a little amber light from the recessed lining. Keep the
+ // outside dimmer and let the snow on the crown retain its sky colour.
+ if(fabric)o+=c*vec3(.131,.073,.029)*uNight*(m==56.?1.:.52-.39*max(n.y,0.));
  // The reflected sky has already been lit. Apply local occlusion to
  // the return, without multiplying it by the sun for a second time.
  o+=sheen*(.36+.64*ao)*(.74+.26*glancing);

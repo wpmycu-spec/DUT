@@ -384,7 +384,7 @@ function routeUpdate(){
   clearRoute();
   if(gateTip)toast('到了，'+gateTip+'。','flag',4300);
   else if(!t.tour)toast('到了，'+t.name,'flag');
-  if(stop(t.id))visitStop(t.id);else if(t.cat!=null)cats?.focus(t.cat);
+  if(stop(t.id))visitStop(t.id);else if(t.cat!=null)cats?.focus(t.cat,true);
   if(t.tour)toursUI.reached(t.tour);
   return;
  }
@@ -531,8 +531,11 @@ function openMapAt(id=''){
 function warpCat(i){
  const c=catSpots[i];if(!c)return;
  moveTo(c.place);
- placeWalker(c.x,c.z+2.34,0,-.49);
- cats.focus(i);showLandmark(profile.catNames[i]||c.name,catKinds[c.kind]+' · '+cats.temper(i));updateHUD(true)
+ // The marker is a safe place to stand. Aim at the live resident, who
+ // may now be beside a shelter instead of directly north of the marker.
+ const [x,z]=cats.loc(i),dx=x-c.x,dz=c.z+2.34-z;
+ placeWalker(c.x,c.z+2.34,atan2(dx,dz),-atan2(1.25,hypot(dx,dz)));
+ cats.focus(i,true);showLandmark(profile.catNames[i]||c.name,catKinds[c.kind]+' · '+cats.temper(i));updateHUD(true)
 }
 function mapClick(cmd,val){
  const m=mapState;
