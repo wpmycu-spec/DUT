@@ -27,8 +27,8 @@ const weatherUI=(()=>{
  function page(){
   climate.update(0);
   function options(cmd,items,current,icons){
-   return '<div class="sky-options">'+Object.entries(items).map(([key,text],i)=>
-    '<button data-act="'+cmd+'" data-val="'+key+'" aria-pressed="'+(key===current)+'">'+ico(icons[i],18)+text+'</button>'
+   return '<div class="sky-options">'+Object.entries(items).map(([key,text])=>
+    '<button data-act="'+cmd+'" data-val="'+key+'" aria-pressed="'+(key===current)+'">'+ico(icons[key],18)+text+'</button>'
    ).join('')+'</div>'
   }
   const calendar=['校道花开','绿荫与音乐喷泉','西山银杏正黄','操场铺了层薄雪'];
@@ -36,8 +36,8 @@ const weatherUI=(()=>{
   return '<header class="atlas-head"><h2>四季与光线</h2><div class="atlas-tools">'+
   scenicWalk.link()+btn('scenery','取景地图鉴','camera','atlas-light')+'</div></header>'+
   '<section class="climate"><div class="sky-live"><b id="skySource"></b><span id="skyNow"></span>'+
-  '<button id="skyResume" data-act="weather-resume" hidden></button></div>'+options('sky',climate.skyNames,climate.weather,['leaf','sun','rain','snow','cloud'])+
-  options('solar',climate.timeNames,climate.clock,['clock','sunrise','dusk','restart'])+
+  '<button id="skyResume" data-act="weather-resume" hidden></button></div>'+options('sky',climate.skyNames,climate.weather,{season:'leaf',clear:'sun',rain:'rain',snow:'snow',fog:'fog',auto:'cloud'})+
+  options('solar',climate.timeNames,climate.clock,{fixed:'clock',sunrise:'sunrise',sunset:'dusk',auto:'restart'})+
   `<p>自动昼夜每 ${climate.dayMinutes} 分钟循环一次。春夏秋偶有阵雨，冬天会飘雪。</p>`+
   switchRow('autoSeason','四季轮转',`每天凌晨 ${climate.seasonHour} 点换季，开启后昼夜也会自动变化。`,cycling(),'cycleSeasons')+'</section>'+
   [['选择季节',seasons,calendar,season],['一天之中',periods,day,climate.clock==='fixed'?period:-1]].map(([head,list,desc,idx],t)=>`<h3 class="chapter">${head}</h3><div class="swatches">${list.map((label,i)=>`<button class="weather-swatch tone-${i+4*t} ${idx===i?'chosen':''}" aria-pressed="${idx===i}" data-act="${t?'period':'season'}" data-val="${i}">${scenicWalk.drawing(i+4*t)}<span>${idx===i?ico('check',19):ico(t&&i>1?'moon':'sun',18)}</span><strong>${label}</strong><small>${desc[i]}</small></button>`).join('')}</div>`).join('')+
@@ -46,7 +46,7 @@ const weatherUI=(()=>{
  // Keep the original controls, scroll position and keyboard focus in place
  // while a preview expires or the season changes behind the handbook.
  function refresh(){
-  const shared=climate.shared,show=source(),name={rain:'阵雨',snow:'飘雪',cloud:'多云'}[climate.icon]||(night>.71?'晴夜':'晴朗');
+  const shared=climate.shared,show=source(),name={rain:'阵雨',snow:'飘雪',cloud:'多云',fog:'大雾'}[climate.icon]||(night>.71?'晴夜':'晴朗');
   put('skySource',show);
   put('skyNow',seasons[season]+' · '+climate.lightText()+' · '+name);
   const button=dom('skyResume');

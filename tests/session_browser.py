@@ -718,7 +718,7 @@ def run_browser(page, webgl, out, errors):
         act('period', season)
         verify(f"season==={season}&&period==={season}")
     act('close')
-    for sky, period_id, label, icon in [('rain', 0, '雨天', 'rain'), ('snow', 3, '夜雪', 'snow'),
+    for sky, period_id, label, icon in [('rain', 0, '雨天', 'rain'), ('snow', 3, '夜雪', 'snow'), ('fog', 0, '大雾', 'fog'),
                                         ('season', 0, '飘雪', 'snow'), ('clear', 0, '晴昼', 'sun')]:
         act('period', period_id)
         act('sky', sky)

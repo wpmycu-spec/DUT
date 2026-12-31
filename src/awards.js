@@ -109,7 +109,7 @@ function cleanProgress(d){
  p.sensitivity=clamp(num(d.sensitivity,2.4)||.55,.2,2.4);p.fov=clamp(num(d.fov,88)||64,46,88);
  p.season=floor(num(d.season,3));p.period=floor(num(d.period,3));p.quality=floor(num(d.quality,2));
  // Preserve the starting view. Roaming converts presets to moving light.
- p.weather=['season','clear','rain','snow','auto'].includes(d.weather)?d.weather:'season';
+ p.weather=['season','clear','rain','snow','fog','auto'].includes(d.weather)?d.weather:'season';
  p.skyTime=['fixed','sunrise','sunset','auto'].includes(d.skyTime)?d.skyTime:'fixed';
  p.skyHour=Number.isFinite(d.skyHour)&&d.skyHour>=0&&d.skyHour<24?d.skyHour:10;
  p.autoSeason=d.autoSeason===true;

@@ -16,7 +16,7 @@ const campusWeather=(()=>{
  const times=[0,4.7,5.45,6,7.6,10,12.15,14.65,16.65,18,18.62,19.65,24];
  const cues=[daylight[3],daylight[3],blue,dawn,schoolLight[1].sky,daylight[0],schoolLight[2].sky,
   schoolLight[3].sky,daylight[1],sunset,blue,daylight[3],daylight[3]];
- const skyNames={season:'应季',clear:'晴朗',rain:'下雨',snow:'飘雪',auto:'自动天气'};
+ const skyNames={season:'应季',clear:'晴朗',rain:'下雨',snow:'飘雪',fog:'大雾',auto:'自动天气'};
  const timeNames={fixed:'固定时段',sunrise:'日出',sunset:'日落',auto:'自动昼夜'};
  // Offset the fronts from the day length. A shower on the first morning
  // won't arrive at the same hour the next day.
@@ -147,7 +147,16 @@ const campusWeather=(()=>{
    const v=u[lightKeys[i]].value.copy(left[i]).lerp(right[i],k);
    if(twilight)v.lerp(inks(blueHour)[i],twilight)
   }
-  if(cover>0){
+  if(kind==='fog'){
+   // Match the grey sky to the distant shore. At night, light scattered
+   // by the streets stays close to the ground, below the darker sky.
+   u.uHaze.value.set(.825,.852,.863).lerp(sky.set(.465,.431,.403),night);
+   u.uHorizon.value.copy(u.uHaze.value);
+   u.uZenith.value.set(.652,.701,.741).lerp(sky.set(.099,.107,.128),night);
+   u.uDirect.value.multiplyScalar(.083);
+   u.uAmbient.value.lerp(u.uHaze.value,.39);
+   u.uGround.value.lerp(u.uHaze.value,.19)
+  }else if(cover>0){
    sky.set(.43,.535,.653).multiplyScalar(1-.78*night);
    u.uZenith.value.lerp(sky,.93*cover);
    sky.set(.836,.878,.91).multiplyScalar(1-.56*night);
@@ -159,7 +168,7 @@ const campusWeather=(()=>{
   if(scene.fog){
    const haze=u.uHaze.value;
    scene.fog.color.setRGB(haze.x,haze.y,haze.z,T.SRGBColorSpace);
-   scene.fog.density=.0013+.00155*cover
+   scene.fog.density=kind==='fog'?u.uFogDensity.value:.0013+.00155*cover
   }
   if(indoor)return;
   // Standard character materials and the custom campus shaders share
@@ -196,6 +205,7 @@ const campusWeather=(()=>{
   let rain=kind==='rain'?1:0,cover=rain|| (kind==='snow'?.57:0);
   let particle=kind==='snow'?1:rain?2:0;
   fall=kind==='clear'&&season===3?0:1;
+  if(kind==='fog'){cover=1;fall=0}
   if(variable){
    // Give the first walk a clear sky. A short shower passes between
    // two longer sunny stretches. Thin cloud returns without a downpour.
@@ -217,6 +227,7 @@ const campusWeather=(()=>{
    }
   }
   weather.set(rain,cover,particle,mode!=='fixed'?1:0);
+  setU('uFogDensity',kind==='fog'&&!indoor?.011:0);
   if(kind==='season'&&mode==='fixed'){
    if(dirty)setLighting(period,sunSlot)
   }else illuminate(cover,twilight);
@@ -252,6 +263,7 @@ const campusWeather=(()=>{
   return h<10?1:h<14?2:3
  }
  function skyIcon(){
+  if(kind==='fog')return 'fog';
   if(weather.x>.05)return 'rain';
   if((weather.z===1||season===3&&weather.z===0)&&fall>.04)return 'snow';
   return weather.y>.22?'cloud':''
@@ -261,6 +273,7 @@ const campusWeather=(()=>{
  function lightText(clock=timeText()){
   if(clock||sunSlot)return clock||schoolLight[sunSlot].label;
   const icon=skyIcon();
+  if(icon==='fog')return skyNames.fog;
   if(icon==='rain')return ['雨天','暮雨','蓝调','夜雨'][period];
   if(icon==='snow')return ['飘雪','暮雪','蓝调','夜雪'][period];
   if(icon==='cloud'&&(period===0||period===3))return period?'云夜':'多云';

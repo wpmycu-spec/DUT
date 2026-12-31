@@ -18,7 +18,7 @@ function fountainLayers(b,waterY,jets,name,scale=1){
   group.name=name;
   group.position.y=waterY;
   b.add(group);
-  const params={clock:{value:0},dusk:{value:0},sprayScale:{value:scale},
+  const params={clock:{value:0},dusk:{value:0},sprayScale:{value:scale},visibility:{value:1},
     pixels:typeof uniforms!=='undefined'&&uniforms.uLevel||{value:900}};
   // Launch and impact positions are shared by the stream, the freely
   // falling spray and the interference rings on the water. Only the
@@ -38,7 +38,7 @@ function fountainLayers(b,waterY,jets,name,scale=1){
     g.setAttribute('nozzle',nozzle);g.setAttribute('arc',arc);g.setAttribute('lamp',lamp);
     g.boundingSphere=new T.Sphere(V3(0,scale<1?2.5:4,0),scale<1?4.6:15);
     const material=new T.ShaderMaterial({uniforms:params,vertexShader:path+vs,
-      fragmentShader:'varying vec3 hue; uniform float clock,dusk,sprayScale;\n'+fs,
+      fragmentShader:'varying vec3 hue; uniform float clock,dusk,sprayScale,visibility;\n'+fs,
       transparent:true,depthWrite:false,side:T.DoubleSide,
       blending:additive?T.AdditiveBlending:T.NormalBlending});
     material.forceSinglePass=true;
@@ -81,7 +81,7 @@ function fountainLayers(b,waterY,jets,name,scale=1){
         glow*=mix(.36+.34*dusk,.74,ripple.z);
         rings=rings*(.46+.24*chop)+ripple.z*.55*froth;
       }
-      gl_FragColor=vec4(hue,glow+rings);
+      gl_FragColor=vec4(hue,(glow+rings)*visibility);
     }`,false,true);
 
   // A camera-facing cross section swept along the ballistic path gives
@@ -129,7 +129,7 @@ function fountainLayers(b,waterY,jets,name,scale=1){
         color+=vec3(.26,.24,.19)*flash;
         body*=1.+(.24*sin(3.*f+7.*x)+.12*cos(2.*f))*bubbles;
       }
-      gl_FragColor=vec4(color,mist*body*(1.-bubbles*.63)*water.w);
+      gl_FragColor=vec4(color,mist*body*(1.-bubbles*.63)*water.w*visibility);
     }`);
 
   // Mist and individual droplets travel with the stream. A taller
@@ -185,7 +185,7 @@ function fountainLayers(b,waterY,jets,name,scale=1){
     void main(){
       vec2 p=2.*gl_PointCoord-1.;
       float falloff=max(0.,1.-dot(p,p));
-      gl_FragColor=vec4(hue,density*falloff*falloff);
+      gl_FragColor=vec4(hue,density*falloff*falloff*visibility);
     }`,true);
   return {group,arc,lamp,params,streams,spray,wakes};
 }

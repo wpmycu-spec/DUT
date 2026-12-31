@@ -124,6 +124,13 @@ window.sampleLighting=()=>{
   if(!(near>120&&near>bank&&bank>near*.66&&bank>trees&&trees>ridge&&ridge>near*.095))
    throw Error('Loss of aerial contrast '+[fine,s,p,...spans]);
   aerial.push(spans)
+  // The identical foreground pair stays readable. The near bank should
+  // still have a silhouette, but the ridge disappears into the sky.
+  campusWeather.chooseSky('fog');
+  renderer.render(room,eye);renderer.readRenderTargetPixels(chips,0,0,8,1,buf);
+  const fog=[0,8,16,24].map(i=>buf[i+5]-buf[i+1]);
+  if(abs(fog[0]-near)>1||fog[1]<near*.16||fog[1]>near*.41||fog[2]>near*.06||fog[3]>1)
+   throw Error('Unexpected fog distance '+[fine,s,p,...fog]);
  }
  renderer.setRenderTarget(null);plate.geometry.dispose();plate.material.dispose();chips.dispose();
  target.dispose();cloud.dispose();

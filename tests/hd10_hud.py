@@ -154,6 +154,13 @@ def check(page, out):
     assert page.evaluate('document.activeElement===weather')
     tap('#weather')
     assert '每 24 分钟循环一次' in page.locator('#page .climate').inner_text()
+    fog = page.locator('[data-act=sky][data-val=fog]')
+    assert fog.inner_text() == '大雾'
+    fog.tap()
+    assert fog.get_attribute('aria-pressed') == 'true'
+    assert js("campusWeather.weather==='fog'&&cleanProgress(profile).weather==='fog'")
+    assert js("campusWeather.restore(cleanProgress(profile));campusWeather.icon==='fog'")
+    assert js("document.querySelector('[data-act=sky][data-val=fog] path').getAttribute('d')===glyphs.fog")
     tap('[data-act=sky][data-val=rain]')
     tap('[data-act=solar][data-val=sunrise]')
     assert js("uniforms.uWeather.value.x===1&&uniforms.uSun.value.x>.85&&night<.5")
@@ -289,6 +296,8 @@ def check(page, out):
         assert js("panelKey==='map'")
         tap('#book>.cross')
         tap('#weather')
+        assert page.locator('#page [data-act=sky]').evaluate_all("""buttons=>buttons.length===6&&
+          buttons.every(b=>b.offsetTop===buttons[0].offsetTop&&b.scrollWidth<=b.clientWidth+1)"""), (width,height)
         assert page.locator('#page [data-act=scenery]').evaluate(
             'e=>e.getBoundingClientRect().bottom<=innerHeight'), (width,height,insets)
         tap('#page [data-act=scenery]')

@@ -184,7 +184,8 @@ PROBE = r"""
 def run():
     shading = (ROOT / 'src/shading.js').read_text()
     level = shading.split('const terrainLevelGL=`')[1].split('`;')[0]
-    shared = level + shading.split('const sharedGL=terrainLevelGL+`')[1].split('`;')[0]
+    fog = shading.split('const fogGL=`')[1].split('`;')[0]
+    shared = level + fog + shading.split('const sharedGL=terrainLevelGL+fogGL+`')[1].split('`;')[0]
     glazing = (ROOT / 'src/atlas.js').read_text().split('const glazingGL=`')[1].split('vec2 windowPitch(')[0]
     rooms = (ROOT / 'src/rooms.js').read_text().split('function roomLightFieldGL(){return `')[1].split('`')[0]
     with sync_playwright() as pw:

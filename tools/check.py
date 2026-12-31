@@ -27,7 +27,7 @@ JOBS = {
         "node research_walks.cjs", "node streets.cjs", "node terrain.cjs", "node building_types.cjs", "node vehicle_details.cjs", "node tube_traffic.cjs",
         "node gait.cjs", "node people.cjs", "node crowd_pose.cjs", "node songbirds.cjs", "node student_details.cjs",
         "node people_perf.cjs --quick", "node hedges.cjs", "node hydrangeas.cjs",
-        "node avatar_fit.cjs", "node avatar_motion.cjs", "node avatar_passes.cjs", "node cat_model.cjs", "node cat_camera.cjs",
+        "node avatar_fit.cjs", "node avatar_motion.cjs", "node avatar_passes.cjs", "node cat_model.cjs", "node cat_shelters.cjs", "node cat_camera.cjs",
         "node mobile_profiles.cjs", "node phone_clarity.cjs",
         "node season_canopy.cjs", "node sprigs.cjs", "node streetlights.cjs", "node season_ground.cjs", "node season_hedges.cjs",
         "node field_residences.cjs", "node field_future.cjs",
