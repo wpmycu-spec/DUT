@@ -859,6 +859,7 @@ function makeGroundMaterial(winter){
    vec2 tiles=g*vec2(1.28,1.92),joint=vec2(.007,.012);
    float shade=.067,depth=.175;
    bool courtTile=false;
+   bool xishan=g.x< -300.&&g.y> -245.&&g.y<42.;
    vec2 bend=g-uWestTurn.xy;
    bool west=bend.x> -14.&&bend.x<32.6&&abs(bend.y)<18.&&uReflection<.5&&d<50.;
    vec2 lane=vec2(0.);
@@ -954,7 +955,7 @@ function makeGroundMaterial(winter){
      float litter=max(-.214,straw.x*.468+straw.y*.675);
      base+=litter*vec3(.548,.391,.226)*pattern;
     }
-   }else if(g.x< -300.&&g.y> -245.&&g.y<42.&&
+   }else if(xishan&&
             (swatch(base,vec3(176.,152.,131.))||swatch(base,vec3(163.,181.,164.)))){
     // Dorm forecourts share an axis with the south ends of the halls.
     // Distinguish the porous cycle stands from the low-contrast courts.
@@ -1036,12 +1037,24 @@ function makeGroundMaterial(winter){
       joint=vec2(.019);
      }
     }
-   }else if(g.x< -342.&&abs(g.y+100.)<62.8&&paver>.05&&abs(dot(g+vec2(359.161773,100.),vec2(.993974,-.10962)))<5.66){
+   }else if(xishan&&abs(g.y+100.)<62.8&&paver>.05&&abs(dot(g+vec2(359.161773,100.),vec2(.993974,-.10962)))<5.66){
     // Ginkgo avenue. Align the paving joints with the kerb and the red
     // borders instead of laying a world-aligned grid across all of them.
     vec2 lane=mat2(.993974,.10962,-.10962,.993974)*(g+vec2(359.161773,100.));
     tiles=lane*vec2(4.43,3.981);
     joint=vec2(.013);shade=.111;depth=.272;courtTile=true;
+   }else if(g.x< -710.&&g.y< -670.&&paver>.05&&red>.012&&red<.119){
+    // West residence slabs and the medical court follow the same
+    // 1.345 radian street grid as buildWest. Pink courses run north.
+    vec2 q=mat2(.22388255,.97461613,-.97461613,.22388255)*(g+vec2(925.,470.));
+    if(red>.075)tiles=q*vec2(2.28,3.31);
+    else{
+     // The last footway turns from (405,48) to (416,83).
+     if(red>.05&&q.y>48.&&abs(q.x-410.)<15.)
+      q=mat2(.95399372,.29982660,-.29982660,.95399372)*(q-vec2(405.,48.));
+     tiles=q.yx*vec2(1.28,1.92);
+    }
+    courtTile=true;
    }else if(granite>.54)tiles=vec2(g.x*.9991-.0431*g.y,g.y*.9991+.0431*g.x)*vec2(1.28,1.92);
    else if(red>.075&&red<.119)tiles=g*vec2(2.28,3.31);
    else if(red>.12){tiles=g*vec2(2.8,5.7);tiles.x+=.5*mod(floor(tiles.y),2.);}

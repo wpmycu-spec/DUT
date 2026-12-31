@@ -2294,9 +2294,17 @@ function buildWest(B) {
           strip(q,[[from+6.021,d*(half+1.22)],[to-6.021,d*(half+1.22)]],2.153,a<2?'pinkwalk':'path');
           strip(q,[[from+5.73,d*(half+.085)],[to-5.73,d*(half+.085)]],.213,'curb');
           if(a<2&&i>1){
-            for(let t=8.316;t<L-8.086;t+=3.417){
-              const h=q.g(t,d*(half+.132)),h1=q.g(t+3.398,d*(half+.132));
-              q.beam([t,h+.055,d*(half+.132)],[t+3.398,h1+.055,d*(half+.132)],.174,.141,'#b3b1a9','stone');
+            // The granite returns start beyond the last stripe. Spread
+            // the cut over the full row so the far junction stays put.
+            const count=Math.ceil((L-8.316-8.086)/3.417),start=crossing?9.85:8.316;
+            const end=8.316+count*3.417-.019,joint=.009;
+            const pitch=(end-start+joint)/count,side=d*(half+.132);
+            // Seat the underside across changes of grade, retaining the
+            // original 12.55 cm stone height and a narrow joint.
+            const point=t=>[t,q.g(t,side)+.033,side];
+            for(let k=0;k<count;k++){
+              const t=start+k*pitch;
+              q.beam(point(t),point(t+pitch-joint),.174,.185,'#b3b1a9','stone');
             }
           }
           if(a<2)for(let t=15.172+(d>0?7.2:0);t<L-7.44;t+=28.731){
