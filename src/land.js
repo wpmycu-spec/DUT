@@ -1851,6 +1851,10 @@ const lawnGL=`
   across=dot(q,vec2(.964235947,.265045352))-e-(s<210.?.89:.7);
   return abs(across)<8.622;
  }
+`+turfPaletteGL();
+
+// The raised shore and the ground below it share the same seasonal lawn.
+function turfPaletteGL(){return `
  vec3 turfTint(float soil,float field,float swath,float tuft,bool mown){
   float dry=smoothstep(.026,.674,soil+.54*swath+.37*tuft-.33*field);
   if(mown)dry*=.33+.29*(uGrowth.z+uGrowth.w);
@@ -1863,7 +1867,7 @@ const lawnGL=`
   if(mown)return tint*vec3(.86,.94,.97)*(1.+.062*field+.054*swath+.113*tuft);
   return tint*(1.+.127*field+.132*swath+.137*tuft);
  }
-`;
+`}
 
 // A single instanced meadow around the walker. A given metre square always
 // receives the same clumps, even when it leaves and re-enters the grid.

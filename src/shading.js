@@ -1254,7 +1254,7 @@ float shelterEdge(vec3 p){
 }`;
 // Geometry checks can load these shaders without the play-session track map.
 const snowPathGL=typeof trackGL==='string'?trackGL:'float trackMark(vec3 p,float d){return 0.;}';
-const solidMat=makeShader(surfaceVS,sharedGL+shrubPaletteGL()+hydrangeaGL()+shelterGL+snowPathGL+`
+const solidMat=makeShader(surfaceVS,sharedGL+shrubPaletteGL()+hydrangeaGL()+shelterGL+snowPathGL+turfPaletteGL()+`
 uniform vec3 uGateBase;
 uniform vec2 uGateAxis;
 varying vec4 vC;
@@ -1383,6 +1383,11 @@ void main(){
  if(m==40.||m==42.||m==43.||m==44.||m==46.)m=5.;
  float st=hash12(floor(vec2(p.x*.28+p.z*.27+.52,p.y*.249+.18)));
  vec2 uv=(abs(n.y)>.55)?p.xz:vec2(abs(n.x)>.62?p.z:p.x,p.y);
+ #ifndef PRIMITIVE
+ // A slanted continuous vein across the chipped shoulder of a stone.
+ if(m==10.&&vUV.x>235.5&&vUV.x<236.5&&vUV.y<9.5)
+  uv=vec2(.872*p.x+.491*p.z,.698*p.z+.873*p.y-.472*p.x);
+ #endif
  bool fabric=m==56.||m==57.;
  vec4 flecks=texture2D(uGrain,uv*(fabric?vec2(1.71,.94):vec2(.116)))-.5;
  vec3 granules=flecks.rgb;
@@ -2147,10 +2152,59 @@ void main(){
  else if(m==10.){
   c*=.93+.14*no(uv*.55);
   #ifndef PRIMITIVE
-  // Reed cards reserve the final columns of UV row zero. The dry stems
-  // keep a straw tint above the ice after the green blades have faded.
-  if(vUV.x>240.&&vUV.y<1.&&uSeason>1.5)
-   c=mix(c,vec3(.985,.715,.408)*(.82+.31*tint),uSeason>2.5?.79:.41);
+  // Keep byte rows 10 and above free for the bridge deck.
+  // The last columns of row zero carry dry stalks above the winter ice.
+  if(vUV.x>234.5&&vUV.x<236.5&&vUV.y<9.5){
+   if(vUV.x<235.5){
+    // Continue the living lawn all the way to an uneven wet margin.
+    vec2 g=p.xz;
+    float soil=no(g*.19+3.82)-.5,tuft=no(g*1.26)-.5;
+    vec3 grass=turfTint(soil,no(g*.085)-.5,no(g*.29+.1)-.5,tuft,false);
+    float band=vUV.y+3.91*tuft+2.03*grit+2.85*tint;
+    float edge=smoothstep(3.97,7.32,band);
+    vec3 dry=vec3(.504,.397,.254)*(.938+.42*soil+.22*granules.b);
+    c=mix(grass,dry,edge);
+    c*=1.+.207*grit+.163*granules.g-.286*smoothstep(7.19,9.62,band);
+   }else{
+    // Fine pale seams through weathered gneiss. The water-darkened
+    // footing reaches only a few centimetres above the soil.
+    float bare=smoothstep(.24,5.,vUV.y+.624*grit);
+    float bedding=dot(p,vec3(.238,.932,-.38));
+    float r=no(p.xz*4.17+p.yy*7.56)-.5;
+    float seam=abs(fract(bedding*3.78+.168*r+.159*tint)-.5);
+    float dust=1.-smoothstep(.007,.063,seam);
+    float near=1.-smoothstep(6.,21.,ds);
+    c*=.933+.067*tint+.069*grit+.071*r+near*(.087*granules.b+.139*dust);
+    c+=vec3(.034,.016,-.001)*smoothstep(.125,.437,r-.136*granules.g);
+    c*=mix(vec3(.676,.73,.741),vec3(1.),bare);
+    n=normalize(n+near*(.085*granules.gbr+vec3(.036,.127,.035)*tint));
+    glint=.021+.109*(1.-bare);
+   }
+  }else if(vUV.x>183.5&&vUV.x<224.5&&vUV.y<8.5){
+   // Split each plume along a pale rib, breaking the outer silhouette
+   // into overlapping curls. Reuse the grain atlas. As the fronds shrink
+   // their footprint averages into a single, narrower head of seeds.
+   float side=step(204.,vUV.x);
+   float x=.125*(vUV.x-192.-24.*side),u=abs(x),t=.125*vUV.y;
+   float drift=t-.221*u+.045*u*u-.046*x-.017*tint;
+   vec2 silk=vec2(u*6.1,drift*73.)+vec2(side*13.,step(0.,x)*71.);
+   vec3 tuft=texture2D(uGrain,silk*.001953125).rgb-.5;
+   float detail=1.-smoothstep(.026,.088,fwidth(t));
+   float dry=dot(uGrowth,vec4(.843,.848,1.,.91));
+   float hair=dot(tuft,vec3(.944,.434,.757));
+   float barb=abs(fract(drift*25.+.37*tuft.r+.413*step(0.,x))-.5);
+   float w=.544-.117*t+.228*(1.-u)+detail*(.72*hair+.167*grit+.217-.783*barb);
+   if(u>max(.109,w*dry))discard;
+   float vein=1.-smoothstep(.016,.096,u);
+   c*=.978+.074*grit+.161*granules.b+detail*(.26*hair-.133*tuft.g+.125-.441*barb)+.162*vein;
+   c*=1.+uGrowth.y*vec3(-.038,.015,-.053)+uGrowth.w*vec3(.084,.119,.151);
+   n=normalize(n*.463+vec3(.24*x,.726+.231*t,.144*x)+tuft*.252);
+   c*=1.+.23*smoothstep(.217,1.,dot(uSun,rd))*(1.-uNight);
+  }else if(vUV.x>240.&&vUV.y<1.){
+   c*=1.+uGrowth.x*vec3(.163,.091,-.079);
+   float straw=.51*uGrowth.z+.82*uGrowth.w;
+   c=mix(c,vec3(.988,.756,.491)*(.824+.31*tint),straw);
+  }
   #endif
   if(n.y>.90&&c.g>c.r+.054&&ds<53.){
    // Include the 22.5 degree grass bank below the canteen lettering.

@@ -56,6 +56,64 @@ for(const {p,c,n,count} of triBatches.values())for(let i=0;i<count;i++){
 }
 assert(folds.size>12,'missing folded roof on the lake pavilion');
 assert.equal(ribs.size,4);
+// Trace actual blade edges through actual stone faces, including the
+// reverse test for a sharp corner cutting the middle of a thin blade.
+// A point sample at the stem base would miss a crossing half way up.
+{
+  const grid=new Map(),ray=new THREE.Ray(),hit=new THREE.Vector3();
+  let rocks=0,leaves=0,heads=0,vertices=0;
+  function range(a,b,c){
+    return [Math.floor(Math.min(a,b,c)),Math.floor(Math.max(a,b,c))]
+  }
+  function material(g,i){
+    const u=g.uv[2*i];
+    if(g.c[4*i+3]!==MM.lawn||g.uv[2*i+1]>=10)return;
+    if(u===236||u===255||u>=184&&u<=224)return u;
+  }
+  function crosses(a,b){
+    for(let j=0;j<3;j++){
+      const p=a[j],q=a[(j+1)%3];
+      ray.origin.copy(p);ray.direction.subVectors(q,p);
+      if(ray.intersectTriangle(b[0],b[1],b[2],false,hit)&&p.distanceToSquared(hit)<=p.distanceToSquared(q))
+        return true;
+    }
+    return false;
+  }
+  // UV row 10 and above belongs to the deck of Xiuyuan Road.
+  for(const stone of [true,false])for(const g of triBatches.values()){
+    if(!g.uv)continue;
+    if(stone)for(let i=0;i<g.count;i++){
+      if(!material(g,i))continue;
+      assert(Math.abs(Math.hypot(g.n[3*i],g.n[3*i+1],g.n[3*i+2])-32767)<2,'missing shore normal');
+      vertices++;
+    }
+    for(let k=0;k<g.indexCount;k+=3){
+      const u=material(g,g.idx[k]);
+      if(!u||stone!==(u===236))continue;
+      const tri=[];
+      for(let j=k;j<k+3;j++){
+        const v=g.idx[j];
+        tri.push(new THREE.Vector3().fromArray(g.p,3*v));
+      }
+      if(stone)rocks++;else if(u===255)leaves++;else heads++;
+      const [l,r]=range(tri[0].x,tri[1].x,tri[2].x);
+      const [a,b]=range(tri[0].z,tri[1].z,tri[2].z);
+      for(let x=l;x<=r;x++)for(let z=a;z<=b;z++){
+        const key=x*4096+z;
+        if(stone){
+          if(!grid.has(key))grid.set(key,[]);
+          grid.get(key).push(tri);
+        }else for(const face of grid.get(key)||[]){
+          if(face.every(p=>p.y<tri[0].y&&p.y<tri[1].y&&p.y<tri[2].y))continue;
+          assert(!crosses(face,tri)&&!crosses(tri,face),'reed cuts a boulder near '+[x,z]);
+        }
+      }
+    }
+  }
+  console.log('检查岸石与苇丛', {rocks,leaves,heads,vertices});
+  assert(rocks>=7000&&leaves>45000&&heads>4000);
+  assert(rocks+leaves+heads<=79000&&vertices<=110000);
+}
 for(const section of ribs.values()){
   const width=(h,m)=>section.find(pt=>pt.m===m&&Math.abs(pt.h-h)<.001)?.width;
   for(const h of [.434,-.256]){
