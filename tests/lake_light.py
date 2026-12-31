@@ -116,6 +116,30 @@ window.sampleLighting=()=>{
  if(raw<10000||filtered>raw*.6)
   throw Error('Unstable one-texel lights '+JSON.stringify({raw,filtered}));
  rows.forEach(t=>t.dispose());
+ // A fixed row of bright windows during a vertical hop. Update the map
+ // at each pose and keep time fixed so we measure the wave sampling,
+ // independent of frame pacing, horizontal turns or moving actors.
+ const windows=patch(384,216,(x,y)=>(x%23<9 && y%17<9)?[250,222,177,255]:nightSky);
+ function hop(range){
+  let last,variation=0,peak=0;
+  for(let i=0;i<=24;i++){
+   const t=i/30;
+   look(0);cam.position.y+=Math.max(0,4.15*t-5.225*t*t);
+   cam.updateMatrixWorld();aimMirror(cam,0,false,range);
+   uniforms.uMirrorMatrix.value.multiplyMatrices(mirrorCam.projectionMatrix,mirrorCam.matrixWorldInverse);
+   const pixels=render(windows);
+   if(last){
+    const step=change(last,pixels);
+    variation+=step.sum;peak=Math.max(peak,step.sum);
+   }
+   last=pixels;
+  }
+  return {variation,peak}
+ }
+ const smallPool=hop(0),lake=hop(110);
+ if(!lake.variation||lake.variation>smallPool.variation*.6||lake.peak>smallPool.peak*.7)
+  throw Error('Vertical reflection shimmer '+JSON.stringify({smallPool,lake}));
+ windows.dispose();
  const sheet=render(sky,white),channel=render(sky);
  const freeze=change(sheet,channel),motion=change(channel,render(sky,black,6));
  const drift=change(sheet,render(sky,white,6));
@@ -208,7 +232,7 @@ window.sampleLighting=()=>{
  ponds.reverse();
  if(strength(155)!==1)throw Error('Reflection depends on shoreline order');
  return {glints,path,covered,basicCovered,streak,direct,sunset,nudge,pan,held,poolSlide,raw,filtered,freeze,motion,drift,span,
-  spring,summer,autumn,warm,grey,arch,eaves}
+  smallPool,lake,spring,summer,autumn,warm,grey,arch,eaves}
 };
 """
 

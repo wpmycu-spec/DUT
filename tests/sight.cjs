@@ -1180,6 +1180,22 @@ function mirrorGrid(){
   sim.elapsed-=.5;eye.rotateY(.012);sample(true);
   eye.rotateY(.012);sample(true,true)
  }
+ // Turn and rise together as in a walking jump. The fixed world point
+ // under the centre of the new image must land on the old texel grid.
+ for(const lift of [.07,.15,.23,.12,.03,-.03,-.13,-.25,-.19]){
+  const before=vp.clone();
+  eye.position.x+=.071;eye.position.y+=lift;eye.rotateY(.003);
+  sim.elapsed+=.075;assert.ok(update());
+  const point=new T.Vector4(0,0,-capture.w,1).applyMatrix4(mirror.matrixWorld);
+  const a=point.clone().applyMatrix4(before),b=point.clone().applyMatrix4(vp);
+  for(const [axis,size] of [['x',sim.mirrorBuffer.width],['y',sim.mirrorBuffer.height]]){
+   const step=.5*size*(b[axis]/b.w-a[axis]/a.w);
+   assert.ok(Math.abs(step-Math.round(step))<1e-7,'subpixel shift at the reflected bank');
+  }
+ }
+ assert.ok(mirror.projectionMatrix.elements[0]<eye.projectionMatrix.elements[0]);
+ assert.ok(mirror.projectionMatrix.elements[5]<eye.projectionMatrix.elements[5]);
+ assert.equal(sim.mirrorBuffer.samples,0);
  // The stored eye belongs to the actual mirror capture, not an intervening
  // frame. When the camera walks the uniform must move with the map.
  const held=capture.clone();

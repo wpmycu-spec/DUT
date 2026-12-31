@@ -318,6 +318,12 @@ def exercise(a,b,webgl,out,errors):
     ready(b,"net.status().waiting&&!net.status().online&&!net.peers().length&&!net.social().enabled")
     ready(a,"net.social().total===1&&!net.peers().length")
     check_sky(b)
+    directory(a)
+    ready(a,"!dom('peopleList').querySelector('.person-row') && dom('recentLogins')?.querySelector('time')")
+    assert phone_id in a.locator("#recentLogins").inner_text()
+    assert a.locator("#recentLogins li").count()==1 and not a.locator("#recentLogins button").count()
+    shot(a,"00-recent-without-others")
+    back(a)
     directory(b)
     ready(b,"dom('page').textContent.includes('等待联网')")
     fit(b,"#page")
@@ -329,6 +335,11 @@ def exercise(a,b,webgl,out,errors):
     assert js(b,"net.status().id")==phone_id
     check_sky(a)
     check_sky(b)
+    ready(b,"!!dom('recentLogins')?.querySelector('time')")
+    assert js(a,"net.status().id") in b.locator("#recentLogins").inner_text()
+    fit(b,"#page")
+    b.locator("#recentLogins time").scroll_into_view_if_needed()
+    shot(b,"00-recent-with-others-phone")
     back(b)
     checkpoint("Root and Lite entry, film skip, offline hold, automatic recovery, same phone identity")
 
@@ -339,6 +350,13 @@ def exercise(a,b,webgl,out,errors):
     directory(a)
     assert js(a,"net.status().id") in a.locator("#myPlayerId").inner_text()
     assert phone_id in a.locator("#peopleList .player-id").inner_text()
+    assert phone_id in a.locator("#recentLogins").inner_text()
+    assert a.locator("#recentLogins li").count()==1
+    assert a.locator("#recentLogins time").evaluate("""e=>{
+       const stamp=Date.parse(e.dateTime);
+       return Math.abs(Date.now()-stamp)<300000 &&
+        new Date(stamp+8*3600000).toISOString().slice(0,16).replace('T',' ')===e.innerText
+    }""")
     for term in (phone_id, PHONE, "2025", "建筑与艺术学院", "山海", "建筑学"):
         a.locator("#peopleQuery").fill(term)
         assert a.locator(".person-row b").inner_text()==PHONE
@@ -565,6 +583,7 @@ def exercise(a,b,webgl,out,errors):
     choose(b,"privacy")
     toggle(b,"invisible",True)
     ready(a,"net.social().total===2&&!net.peers().length&&!net.social().people.length&&!net.social().team.length&&!pendingPhoto")
+    require(a,"!net.social().recentLogins.length")
     require(a,"net.social().friends.length===1&&!net.social().friends[0].online&&!net.social().friends[0].canMeet")
     a.locator("#overhead .tag").wait_for(state="detached")
     click(b,"chat",scope=".world-status")

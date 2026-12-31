@@ -287,6 +287,20 @@ function socialRows(){
  const s=net.social();
  return !s.enabled?net.peers():socialTab==='friends'?s.friends:socialTab==='team'?s.team.filter(o=>o.id!==net.status().id):s.people;
 }
+// Separate from the live directory: a past visit grants no card, location
+// or invitation actions. An older host can omit the entire section.
+function recentLogins(s){
+ if(socialTab!=='world'||!Array.isArray(s.recentLogins))return '';
+ const rows=s.recentLogins.slice(0,5).map(p=>{
+  if(!/^p_[0-9a-f]{22}$/.test(p?.id)||!Number.isSafeInteger(p.time)||p.time<=0||p.time>253402271999)return '';
+  const iso=new Date(p.time*1000).toISOString();
+  const local=new Date((p.time+8*3600)*1000).toISOString();
+  return `<li><span><b>${esc(p.name||'同学')}</b><small>ID ${esc(p.id)}</small></span>
+   <time datetime="${iso}">${local.slice(0,10)} ${local.slice(11,16)}</time></li>`
+ }).join('');
+ return `<div class="chapter spread"><h3>最近登录</h3><small>北京时间</small></div>
+  ${rows?'<ul>'+rows+'</ul>':'<p class="muted">暂时没有其他同学的公开登录记录。</p>'}`;
+}
 function currentInvites(s){
  let html='';
  if(s.inbox.length)html+='<div class="chapter"><h3>收到的邀请</h3></div>';
@@ -332,7 +346,7 @@ function worldMarkup(s,a){
  html+=currentInvites(s);
  if(s.enabled)html+=`<div class="chips soc-tabs">${[['world','全校'],['areas','区域'],['friends','好友'],['team','队伍 '+(s.team.length||'')],['privacy','隐私']].map(([id,n])=>btn('socialTab',n,'',socialTab===id?'chosen':'',id)).join('')}</div>`;
  if(s.enabled&&socialTab==='privacy'){
-  html+=`<div class="tile pref-stack">${switchRow('invisible','隐身','隐藏玉兰卡与角色，退出队伍并取消好友、组队及合影邀请。隐身时只读聊天。',s.invisible,'privacy')}
+  html+=`<div class="tile pref-stack">${switchRow('invisible','隐身','隐藏玉兰卡与角色，退出队伍并取消好友、组队及合影邀请。隐身时只读聊天。'+(s.recentLogins?'同时移除最近登录记录。':''),s.invisible,'privacy')}
   ${switchRow('share','向好友开放会合','仅游戏内位置，不读取设备定位。',s.share,'privacy')}
   ${s.openVisits?switchRow('strangers','允许同学找我和陌生人邀请','同学可看见远处的绿点并传送到你身边。关闭后，只有获准会合的同学能传送，只有好友能邀请你。',s.strangers,'privacy'):
     switchRow('strangers','允许陌生人邀请','关闭后仅好友可以邀请你参与活动。',s.strangers,'privacy')}
@@ -354,6 +368,7 @@ function worldMarkup(s,a){
    <p class="roster-hint">${s.openVisits?'点「传送」到同学身边。可在「隐私」里关闭公开寻人。':'点昵称或头顶的名字查看玉兰卡。'}</p>
    <label class="find">${ico('search',16)}<input id="peopleQuery" type="search" maxlength="64" value="${esc(socialFilter)}" autocomplete="off" placeholder="${s.enabled?'搜昵称、ID、学院、专业、年份或区域':'搜昵称或 ID'}" aria-label="搜索同学"></label>
    <div id="peopleList">${peopleList(socialRows())}</div>`;
+  if(s.enabled&&socialTab==='world')html+='<section id="recentLogins">'+recentLogins(s)+'</section>';
  }
  return html;
 }
@@ -426,6 +441,8 @@ function refreshCommunity(){
    put('friendTotal',net.social().friends.filter(p=>p.online).length);
    const list=dom('peopleList'),rows=peopleList(socialRows());
    if(list._markup!==rows){list.innerHTML=rows;list._markup=rows}
+   const recent=dom('recentLogins'),visits=recentLogins(net.social());
+   if(recent&&recent._markup!==visits){recent.innerHTML=visits;recent._markup=visits}
    // The search results are current. Rebuild the rest once focus leaves
    // the input, or refresh the results if a new directory arrives first.
    el._markup=null;socialDirty=false;
