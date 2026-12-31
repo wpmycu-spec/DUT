@@ -65,10 +65,21 @@ function buildCats(B,spots){
   if(typeof campusClothingLight==='function'){
     campusClothingLight(furMaterial);
     const light=furMaterial.onBeforeCompile;
-    furMaterial.customProgramCacheKey=()=>'dut-cats-3';
+    furMaterial.customProgramCacheKey=()=>'dut-cats-4';
     furMaterial.onBeforeCompile=(shader,renderer)=>{
       light(shader,renderer);
       campusJoints.shader(shader);
+      // Each vertex has at most two influences. Use the same transform
+      // for the normal and position, skipping unused bone texture reads.
+      shader.vertexShader=shader.vertexShader.replace('#include <skinbase_vertex>',`
+        mat4 pose=getBoneMatrix(skinIndex.x);
+        if(skinWeight.y>0.)pose=pose*skinWeight.x+getBoneMatrix(skinIndex.y)*skinWeight.y;
+        mat4 skinMatrix=bindMatrixInverse*pose*bindMatrix;
+      `).replace('#include <skinnormal_vertex>',`
+        objectNormal=mat3(skinMatrix)*objectNormal;
+      `).replace('#include <skinning_vertex>',`
+        transformed=(skinMatrix*vec4(transformed,1.)).xyz;
+      `);
       const vary='varying vec4 coatUV; varying vec2 coatMix;\n';
       shader.vertexShader=vary+shader.vertexShader.replace('#include <begin_vertex>',`
         #include <begin_vertex>
@@ -86,6 +97,28 @@ function buildCats(B,spots){
           coatMix.y=1.-smoothstep(.099,.106,p.z);
         }else if(bone==${eyes[0]}.||bone==${eyes[1]}.){
           coatMix.y=-1.;
+          // The vertical scale of the eye joint carries the open fraction.
+          // Divide out the resident's size. Stop the iris at two curved
+          // lids instead of squashing the pupil and its reflections.
+          float aperture=sqrt(dot(pose[1].xyz,pose[1].xyz)/dot(pose[0].xyz,pose[0].xyz));
+          if(aperture<.999){
+            float x=(abs(p.x)-.049)/.0235;
+            float y=p.y-.333;
+            float arch=.00875+x*(.0012-.00964*x);
+            float hinge=smoothstep(.147,.331,aperture);
+            float center=arch*(1.-aperture)*(1.-.37*aperture)+.00072*x*aperture;
+            center=mix(arch,center,hinge);
+            float span=hinge*aperture*.027*sqrt(max(0.,1.-(.737-.134*aperture)*x*x));
+            float v=center+clamp(y-center,-span,span);
+            // Follow the same paraboloid as lens() below. Tuck points
+            // beyond the rim into the cheek as the closed lid takes over.
+            float d=abs(y-v);
+            transformed.y=.333+v/aperture;
+            transformed.z-=(v-y)*(.063+.02538*x+15.237*(v+y));
+            transformed.z-=.47*d+.00168*(1.-aperture)+.003*(1.-smoothstep(.19,.265,aperture));
+            vColor.rgb=mix(vec3(.021,.014,.022),vColor.rgb,
+              smoothstep(.187,.42,aperture)*smoothstep(-.0011,.0034,span-abs(y-center)));
+          }
         }else if(bone==${lids[0]}.||bone==${lids[1]}.||bone==${tongue}.||bone==${jaw}.){
           coatMix.y=0.;
         }else if(bone==${hip}.||bone>=${tail[0]}.){
@@ -834,7 +867,7 @@ function buildCats(B,spots){
     r[jaw].scale.set(call?.69+.49*call:.001,.001+call,.001+call);
     const petEase=pet?min(1,s.petLeft*2.9,(3.4-s.petLeft)*5.4):0;
     const step=clamp(s.speed/.41)*walk,trot=TAU*(s.gait%1),breath=.0042*sin(t*2.97+phase);
-    const smile=petEase>.29||nap>.62;
+    const smile=max(ease(petEase*1.36),ease((nap-.185)*1.514));
     const wave=portraitMode?max(0,1-abs((s.focusTime%7.55)-1.4)/.92):0;
     const curious=s.inspect*ease(1-abs((t+phase)%8.6-2.9)/1.21);
     const pawWave=max(ease(wave),.64*curious,.295*reply)*(1-.63*petEase);
@@ -873,8 +906,10 @@ function buildCats(B,spots){
     // Keep the eyes open in the portrait camera unless smiling or asleep.
     const blinkTime=(t+phase)%(4.68+.17*s.kind);
     const slow=s.close&&!q&&walk<.15&&(s.trust||s.bedYaw!=null||s.temper==='爱撒娇'||s.temper==='贪睡');
-    const closure=smile?1:portraitMode?0:max(.284*call,
+    const closure=portraitMode?smile:max(smile,.284*call,
       ease(1-abs(blinkTime-.13)/.108),ease(1-abs(blinkTime-3.134)/(slow?.414:.096)));
+    // Bring in the curved eyelid before the last sliver of iris disappears.
+    const lidScale=max(.001,ease((closure-.618)/.18));
     for(let i=0;i<2;i++){
       const sign=i?1:-1;
       const flick=(t+phase+.67*i)%4.308,jerk=ease(1-abs(flick-.192)/.149);
@@ -882,9 +917,10 @@ function buildCats(B,spots){
       r[ears[i]].rotation.set(-.086-.37*petEase+.18*jerk-.22*arch,(.123+.4*arch+.32*listen)*sign,
         -sign*(.039+.07*sin(1.725*t+phase+i)+.398*jerk+.21*nap+.183*petEase+.576*arch+.31*reply));
       r[eyes[i]].rotation.set(0,.421*sign,.072*sign);
-      r[eyes[i]].scale.set(closure>.82?.001:1,max(.001,1-closure),closure>.82?.001:1);
+      if(closure>=.798)r[eyes[i]].scale.setScalar(.001);
+      else r[eyes[i]].scale.set(1,1-closure,1);
       r[lids[i]].rotation.set(0,.421*sign,.086*sign);
-      r[lids[i]].scale.setScalar(closure>.8?1:.001);
+      r[lids[i]].scale.setScalar(lidScale);
     }
     r[tongue].scale.setScalar(.001+clamp(petEase*1.59-.76)*(.88+.12*sin(7.48*t)));
     for(const [upper,lower,paw,side,f] of legs){

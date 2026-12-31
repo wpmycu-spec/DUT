@@ -33,6 +33,7 @@ function verify(mesh,near){
   for(let i=0;i<p.count;i++){
     assert(Math.abs(v.fromBufferAttribute(n,i).length()-1)<1e-5);
     assert(j.getX(i)<34&&j.getY(i)<34);
+    assert(w.getZ(i)===0&&w.getW(i)===0,'cat shader reads at most two joints');
     assert(Math.abs(w.getX(i)+w.getY(i)-1)<1e-5);
   }
   for(let k=0;k<ids.length;k+=3){
@@ -87,7 +88,13 @@ for(let i=0;i<spots.length;i++){
   const raised=bone('paw11').position.y>.16?'paw11':'paw-11';
   inView(m,raised,0,-.0215,-.002);
   cats.pet(i);
-  for(let k=1;k<=6;k++)frame(i,1.2,2.5+.1*k,.1);
+  // Petting starts a smile. Neither eye should slam shut on the first frame.
+  frame(i,1.2,2.55,.05);
+  const opening=bone('eye1').scale.y;
+  assert(opening>.2&&opening<.94&&bone('eye-1').scale.y===opening);
+  frame(i,1.2,2.6,.05);
+  assert(bone('eye1').scale.y<opening);
+  for(let k=2;k<=6;k++)frame(i,1.2,2.5+.1*k,.1);
   assert(bone('eye1').scale.y<.01&&bone('blink1').scale.y>.99);
   assert(bone('tongue').scale.y>.1);
   for(const side of [-1,1])inView(m,'blink'+side,0,.008,.008);
