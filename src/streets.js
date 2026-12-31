@@ -1262,7 +1262,7 @@ function eastNeighborhood(B){
  for(const [j,z] of [-647.67,-617.36,-586.39,-554.67,-523.24,-451.48,-411.8,-381.96].entries()){
   const x0=z< -500?249.22:255.8,x1=z< -500?319.8:306.6;
   const p=[[x0,z],[x1,z-1.38]];
-  B.path(p,3.69,j%3===0?'brick':'path');
+  streetWalk(B,p,3.69,j%3===0?'brick':'path');
   const f=northLine(B,p);
   for(let t=7.57;t<f.length-3;t+=10.81){
    const [x,v]=f.pt(t,j%2?3.46:-3.46);
@@ -1762,6 +1762,46 @@ function northLine(B,points){
  };
  return {pt,at,ribbon,bar,trace,length,tForZ};
 }
+// Straight access lanes were surveyed into the road centrelines. Trim
+// them to the asphalt at build time, tracing each edge through bends.
+// Keep the round end of any lane that terminates inside a courtyard.
+function streetWalk(B,[a,b],width,type){
+ const length=hypot(b[0]-a[0],b[1]-a[1]);
+ if(!length)return;
+ const dx=(b[0]-a[0])/length,dz=(b[1]-a[1])/length;
+ function lane([x,z]){
+  const rows=roadHash.at(x,z);
+  const road=rows.find(({rd,a,b})=>{
+   if(rd.w<4.5||rd.k==='footway'||rd.k==='pedestrian'||segD2(x,z,a,b)>rd.w*rd.w*.25)return false;
+   const u=b[0]-a[0],v=b[1]-a[1];
+   return abs(dx*v-dz*u)>.5*hypot(u,v)
+  });
+  return road&&rows.filter(e=>e.rd===road.rd&&segD2(x,z,e.a,e.b)<(width+e.rd.w)**2)
+ }
+ const left=lane(a),right=lane(b);
+ if(!left&&!right)return B.path([a,b],width,type);
+ function end([x,z],side,spans){
+  const points=[],n=spans?.length===1?1:12;
+  for(let j=0;j<=n;j++){
+   const f=j/n-.5,s=width*.5*(spans?2*f:sin(f*PI)),u=x-s*dz,v=z+s*dx;
+   let t;
+   if(spans){
+    const w=spans[0].rd.w;
+    let lo=0,hi=min(length*.48,2*w);
+    for(let k=0;k<32;k++){
+     const m=(lo+hi)*.5;
+     if(spans.some(e=>segD2(u+dx*side*m,v+dz*side*m,e.a,e.b)<=w*w*.25))lo=m;
+     else hi=m
+    }
+    t=hi
+   }else t=-width*.5*cos(f*PI);
+   points.push([u+dx*side*t,v+dz*side*t])
+  }
+  return points
+ }
+ B.ground([...end(a,1,left),...end(b,-1,right).reverse()],type)
+}
+
 function northRoadDecorated(id){
  return [33126631,33126274,33126632,31305886,759760164,759760165,-43,-44,-45].includes(id);
 }
@@ -3484,15 +3524,31 @@ function northCourtyards(B){
  }
  function bin(x,z,angle){
   if(!free(x,z,.706))return;
-  const f=B.frame(x,z,angle,B.g(x,z));
-  for(let i of [-1,1]){
-   const a=f.frame(i*.268,0);
-   a.box(0,.406,0,.507,.69,.422,i<0?'#527570':'#587389',0,'metal');
-   a.box(0,.533,.215,.395,.052,.019,'#d9e3e1',0,'metal');
-   a.box(0,.775,0,.485,.046,.413,ink,0,'metal');
-   for(let s of [-1,1])a.box(s*.218,.842,-.169,.041,.241,.067,silver,0,'metal');
+  const f=B.frame(x,z,angle,B.g(x,z)),part=furnitureParts(f);
+  // The path at the sports hall falls across the two doors. Sink the
+  // shared plinth past its low corner while keeping the rim horizontal.
+  let low=-.018;
+  for(const u of [-.49,.49])for(const v of [-.177,.177])low=min(low,f.g(u,v)-.012);
+  part(0,(.094+low)*.5,0,.98,.094-low,.354,ink);
+  if(typeof groundShade==='function')groundShade(x,z,1.06,.514,angle,.81);
+  for(const i of [-1,1]){
+   const u=i*.268;
+   part(u,.398,0,.507,.618,.414,i<0?'#244a69':'#39464b');
+   part(u,.404,.204,.461,.566,.027,i<0?'#386992':'#607074',0,'metal',2);
+   part(u,.559,.219,.214,.073,.01,i<0?'#dbe7f0':'#e4e8ea',0,'metal',2);
+   f.sign(u,.559,.226,.139,.036,i<0?'可回收物':'其他垃圾','#203a43');
+   // Recess each opening below the folded lip. The front and rear
+   // returns meet the side pieces without overlapping their top faces.
+   part(u,.708,0,.479,.009,.38,'#162022');
+   for(const side of [-1,1]){
+    part(u,.734,.185*side,.515,.061,.054,'#8e9d9f');
+    part(u+side*.236,.734,0,.043,.061,.316,'#8e9d9f')
+   }
+   part(u+i*.172,.418,.222,.021,.118,.017,'#1f3038',0,'metal',2);
+   part(u+i*.169,.428,.235,.024,.094,.016,'#a8b4b4',0,'metal',2);
+   part(i*.486,.852,-.169,.047,.217,.066,silver);
   }
-  f.box(0,.954,0,1.101,.064,.487,silver,0,'metal');
+  part(0,.944,0,1.1,.049,.483,silver,.07);
   f.block(0,0,1.074,.439);
  }
  function cycleBay(x,z,a,n,tag,cover,reach=3.81){
@@ -3601,7 +3657,7 @@ function northCourtyards(B){
   ];
   for(const [i,[z,left,right,doors]] of lanes.entries()){
    const V=x=>z-(x-left)*.0188;
-   B.path([[left,z],[right,V(right)]],3.62,i%3===2?'brick':'path');
+   streetWalk(B,[[left,z],[right,V(right)]],3.62,i%3===2?'brick':'path');
    const back=z+3.64;
    if(i===2)cycleBay(338.54,back,PI,10,'东山二十五栋',true);
    if(i===4)cycleBay(379.7,back-.41,PI,8,'东山二十七栋',false);

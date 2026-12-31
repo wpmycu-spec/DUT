@@ -2725,7 +2725,13 @@ function detailParts(o){
   const vertical=rise>max(w,h);
   const axis=vertical?origin+1:w>h?origin:origin+2,middle=(vertical?y0+y1:w>h?x0+x1:z0+z1)*.5;
   const a=[],b=[];
-  for(const i of list)(t[i*stride+axis]<middle?a:b).push(i);
+  // A piece of street furniture can straddle the partition. Cut by
+  // its centre once for the frame, feet and boards in the same band.
+  for(const i of list){
+   const root=o.fixtureCentres?.get(i);
+   const v=root?(vertical?root.y:axis===origin?root.x:root.z):t[i*stride+axis];
+   (v<middle?a:b).push(i)
+  }
   if(!a.length||!b.length){out.push(depth?list:null);return}
   partition(a,depth+1);partition(b,depth+1)
  }
@@ -2950,7 +2956,9 @@ async function commitGeometry(checkpoint){
   if(checkpoint&&!(++done%56))await checkpoint(done/total);
   const shape=geomOf(o.kind),plant=o.kind.startsWith('dut-plant-'),closed=!o.mirrored&&!plant;
   if(!shape.boundingSphere)shape.computeBoundingSphere();
-  for(const ids of detailParts(o)){
+  const parts=detailParts(o);
+  if(o.fixtureCentres)o.fixtureCentres=null;
+  for(const ids of parts){
    // Fixed vertex paint lets every batch of a fitting use exactly one
    // geometry per detail level. Only its instance transforms are local.
    const shared=!!shape.attributes.finish;

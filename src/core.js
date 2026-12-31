@@ -428,7 +428,7 @@ function growBatch(source,Type,length){
  }
  return array
 }
-function instance(kind,x,y,z,w,h,d,c,yaw,m,lod=0,quat=null){
+function instance(kind,x,y,z,w,h,d,c,yaw,m,lod=0,quat=null,fixture=null){
  if(!Number.isFinite(x+y+z+w+h+d)||!Number.isFinite(yaw)||
     (quat&&!Number.isFinite(quat.x+quat.y+quat.z+quat.w)))throw new Error('模型坐标或朝向不合法 '+kind+' '+[x,y,z,w,h,d,yaw]);
  if(abs(w*h*d)<1e-10)return;
@@ -436,10 +436,11 @@ function instance(kind,x,y,z,w,h,d,c,yaw,m,lod=0,quat=null){
  // Otherwise thin rods vanished at 56 m, leaving the rail apparently broken.
  const tall=max(abs(w),abs(h),abs(d));
  let level=forcedLOD||lod;
- if(level!==8&&!cycleRecord&&x<3800&&m==='metal'&&kind==='b'&&
+ if(level!==8&&!cycleRecord&&x<3800&&m==='metal'&&kind==='b'&&!fixture&&
     min(abs(w),abs(d))<=.16&&tall>=.418&&tall<5.6&&y-terrain(x,z)<4.65)level=8;
- let id=(cycleRecord?.batch||batchKey(x,z))+'/'+kind+'/'+level+(cycleRecord?'/park':''),o=batches.get(id);
+ let id=(cycleRecord?.batch||fixture?.key||batchKey(x,z))+'/'+kind+'/'+level+(cycleRecord?'/park':''),o=batches.get(id);
  if(!o){o=new CampusBatch(kind,level,!!cycleRecord);batches.set(id,o)}
+ if(fixture)(o.fixtureCentres??=new Map()).set(o.count,fixture);
  if(cycleRecord)cycleRange(o,o.count*16,16,true);
  if(quat)tmpMat.makeRotationFromQuaternion(quat);else tmpMat.makeRotationY(yaw);
  o.append(tmpMat.elements,w,h,d,x,y,z,rgb(c),MM[m]??0);
@@ -963,6 +964,18 @@ function buildLamp(b,h){
  // Only the two visible halos need the half-span of the physical fixture.
  glows.push([b.x,b.y+4.19*scale,b.z,1.7*scale,'#ffe2aa',.385*scale*b.c,-.385*scale*b.s]);
 }
+// A free-standing fixture belongs to one cell, even across a tile seam.
+// Keep its frame with its panels instead of treating the struts as railings.
+const fixtureEuler=new T.Euler(0,0,0,'YXZ');
+function furnitureParts(b){
+ const anchor={key:batchKey(b.x,b.z),x:b.x,y:b.y,z:b.z};
+ return (x,y,z,w,h,d,c,pitch=0,m='metal',lod=1)=>{
+  const [u,v]=b.pt(x,z);
+  if(pitch)tmpQ.setFromEuler(fixtureEuler.set(pitch,b.a,0));
+  instance('b',u,b.y+y,v,w,h,d,c,b.a,m,lod,pitch?tmpQ:null,anchor)
+ }
+}
+const benchRake=-atan2(.073,.608);
 // One set of ironwork shared by all the benches. The timber and the
 // individual feet still follow the exact slope and contact map below.
 function benchIron(level){
@@ -986,15 +999,15 @@ function benchIron(level){
    if(i)join(start,count)
   }
  }
- function rivet(x,y,z,up){
-  const count=8,start=p.length/3;
+ function rivet(x,y,z,pitch,r=.016){
+  const count=6,start=p.length/3,u=cos(pitch),v=sin(pitch),h=r*.35;
   for(let j=0;j<count;j++){
-   const c=cos(TAU*j/count),s=sin(TAU*j/count),r=up?.009:.016;
-   p.push(x+c*r,y+(up?0:s*r),z+(up?-s*r:0));
-   n.push(.8*c,up?.6:.8*s,up?-.8*s:.6);
+   const c=cos(TAU*j/count),s=sin(TAU*j/count);
+   p.push(x+c*r,y+s*r*u,z+s*r*v);
+   n.push(.8*c,.8*s*u-.6*v,.8*s*v+.6*u);
    idx.push(start+j,start+(j+1)%count,start+count)
   }
-  p.push(x,y+(up?.003:0),z+(up?0:.006));n.push(0,up?1:0,up?0:1)
+  p.push(x,y-h*v,z+h*u);n.push(0,-v,u)
  }
  for(const x of [-.728,.728]){
   const side=x*1.109;
@@ -1012,9 +1025,15 @@ function benchIron(level){
      [[-.196,.289],[-.151,.338],[-.098,.369],[.098,.369],[.151,.338],[.196,.289]],.024,.018,level?4:6)
   }
   if(!level){
-   for(let i=0;i<5;i++)rivet(x,.4817,-.212+i*.105,true);
-   for(let i=0;i<3;i++)rivet(x,.611+i*.133,-.2265-i*.015,false);
-   rivet(side,.587,.21,false)
+   // Six-sided heads leave room for the matching nuts on the back.
+   const u=cos(benchRake),v=sin(benchRake);
+   for(let i=0;i<5;i++)rivet(x,.4817,-.212+i*.105,-PI/2,.009);
+   for(let i=0;i<3;i++){
+    const y=.61+i*.133,z=-.252-i*.015;
+    rivet(x,y-v*.0254,z+u*.0254,benchRake);
+    rivet(x,y+v*.0314,-.258+(y-.33)*v/u-u*.0314,benchRake+PI)
+   }
+   rivet(side,.587,.21,0)
   }
  }
  const g=new T.BufferGeometry();
@@ -1025,8 +1044,9 @@ function benchIron(level){
 }
 function buildBench(b){
  const c='#344143',oak=['#995630','#aa683e','#a05b32','#b67143','#9f5c36'];
- for(let i=0;i<5;i++)b.box(0,.45,-.212+i*.105,1.86,.063,.094,oak[i],0,'wood');
- for(let i=0;i<3;i++)b.box(0,.61+i*.133,-.252-i*.015,1.86,.112,.05,oak[i+1],0,'wood');
+ const part=furnitureParts(b);
+ for(let i=0;i<5;i++)part(0,.45,-.212+i*.105,1.86,.063,.094,oak[i],0,'wood');
+ for(let i=0;i<3;i++)part(0,.61+i*.133,-.252-i*.015,1.86,.112,.05,oak[i+1],benchRake,'wood');
  // The seat stays level. Set each foot into its own patch of sloping
  // ground, except for seats placed explicitly on raised decks.
  const graded=abs(b.g(0,0))<.01;
@@ -1034,17 +1054,21 @@ function buildBench(b){
  if(contact)groundShade(b.x,b.z,1.48,.64,b.a,.54);
  instance('bench-iron',b.x,b.y,b.z,1,1,1,'#435051',b.a,'metal',1);
  for(let s of [-.728,.728]){
-  b.box(s,.373,0,.069,.114,.514,c,0,'metal');
+  part(s,.373,0,.069,.114,.514,c);
   for(let a of [-.193,.193]){
-   const y=graded?clamp(b.g(s,a),-.23,.214):0;
-   b.box(s,(y+.313)/2,a,.066,.382-y,.068,c,0,'metal');
-   b.box(s,y+.017,a,.119,.051,.129,'#505b57',0,'metal');
+   const y=graded?clamp(b.g(s,a),-.31,.307):0;
+   // A shoe can straddle the low edge of a cross-slope. Leave the
+   // upper face level and allow its skirt to follow the lowest corner.
+   const base=graded?min(y-.0085,b.g(s-.0595,a-.0645)-.003,b.g(s-.0595,a+.0645)-.003,
+    b.g(s+.0595,a-.0645)-.003,b.g(s+.0595,a+.0645)-.003):y-.0085;
+   part(s,(y+.313)/2,a,.066,.382-y,.068,c);
+   part(s,(base+y+.0425)*.5,a,.119,y+.0425-base,.129,'#505b57',0,'metal',2);
    if(contact)groundShade(...b.pt(s,a),.249,.225,b.a,.95);
   }
-  b.beam([s,.33,-.258],[s,.938,-.331],.072,.062,c);
+  part(s,.634,-.2945,.072,hypot(.608,.073),.062,c,benchRake);
   const u=s*1.109;
-  b.beam([s,.606,-.292],[u,.606,-.266],.041,.045,c);
-  b.beam([u,.658,-.229],[u,.682,.182],.075,.031,oak[1],'wood');
+  part((s+u)*.5,.606,-.281,abs(u-s)+.013,.045,.041,c,0,'metal',2);
+  part(u,.668,-.0305,.075,.031,hypot(.02,.375),oak[1],-atan2(.02,.375),'wood',2);
  }
  b.block(0,0,1.8,.39);benchSpots.push({x:b.x,z:b.z,a:b.a,y:b.y})
 }
