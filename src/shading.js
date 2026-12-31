@@ -2907,12 +2907,15 @@ function batchSphere(mesh){
 // those corners. Keep both words of floating UVs, including signed zero.
 // A hash collision can only miss a reuse. Borrowable bikes edit vertices
 // by their original offsets and must keep the full ranges.
-function compactStaticFaces(q){
+function compactStaticFaces(q,scratch){
  if(q.count<128||q.cycleRef)return;
  const p=new Uint32Array(q.p.buffer),n=q.n,c=new Uint32Array(q.c.buffer);
  const wide=q.uv instanceof Float32Array;
  const uv=q.uv&&(wide?new Uint32Array(q.uv.buffer):new Uint16Array(q.uv.buffer));
- const slots=new Uint32Array(1024),remap=new q.idx.constructor(q.count);
+ // The hash requires empty slots, but every remap entry is overwritten
+ // before the triangle pass. Large faces keep their own wide indices.
+ const slots=scratch?scratch.slots.fill(0):new Uint32Array(1024);
+ const remap=scratch&&q.count<=scratch.map.length?scratch.map:new q.idx.constructor(q.count);
  let used=0;
  for(let i=0;i<q.count;i++){
   const a=i*3,slot=Math.imul((p[a]*17+p[a+1]*7+p[a+2])^c[i],0x9e3779b1)>>>22;
@@ -2944,14 +2947,15 @@ function facePalette(){
   const source=g.attributes.finish.array;
   const packed=new Uint32Array(source.buffer,source.byteOffset,source.length/4);
   const codes=new Uint16Array(packed.length);
-  for(let i=0;i<codes.length;i++){
+  for(let i=0;i<codes.length;){
    const word=packed[i];
    let id=ids.get(word);
    if(id===undefined){
     if(words.length>=65534)return;
     id=words.length+2;ids.set(word,id);words.push(word)
    }
-   codes[i]=id
+   // One lookup for a contiguous group of identical RGBA words.
+   do{codes[i++]=id}while(i<codes.length&&packed[i]===word)
   }
   g.setAttribute('finish',new T.BufferAttribute(codes,1))
  }
@@ -3086,9 +3090,12 @@ async function commitGeometry(checkpoint){
  }
  batches.clear();
  const palette=renderer.capabilities.isWebGL2===false?null:facePalette();
+ // Only the upload owns this workspace. A 16-bit map can name
+ // all vertices of a batch with at most 65,536 source addresses.
+ const scratch={slots:new Uint32Array(1024),map:new Uint16Array(65536)};
  for(let q of triBatches.values()){
   if(checkpoint&&!(++done%64))await checkpoint(done/total);
-  compactStaticFaces(q);
+  compactStaticFaces(q,scratch);
   const geo=q.geometry();
   if(q.cycleRef){q.cycleRef.attr=geo.attributes.position;geo.userData.borrowable=true}
   if(!q.cycleRef)palette?.encode(geo);

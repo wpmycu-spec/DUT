@@ -360,14 +360,27 @@ scene.matrixAutoUpdate=false;
 const MM={stone:0,brick:1,wood:2,metal:3,roof:4,glass:5,lit:6,flat:7,leaf:8,track:9,lawn:10,white:11,bark:12,petal:13,shingle:14,plane:15,cedar:16,atrium:17,tile:18,soldier:19,evergreen:30,summerBloom:31,walkBrick:32,walkStone:33,granite:34,hydrangea:35,bronze:36,gardenWalk:37,tunnel:38,ashlar:39,smokedGlass:40,trimLight:41,curtainedGlass:44,squareTile:45,foyerGlass:46,airLeft:47,airRight:48,ventRoof:49,ventPair:50,ventTandem:51,wrap:52,terrace:53,overprint:54,carvedStone:55,fleece:56,plush:57,snowBank:58,lily:59,lotus:60,mulch:61};
 const palette=new Map();
 function rgb(c){
- if(palette.has(c))return palette.get(c);
+ const current=palette.get(c);if(current)return current;
  let n=typeof c==='number'?c:typeof c==='string'&&c.length===7&&c[0]==='#'?parseInt(c.slice(1),16):new T.Color(c||'#ccc').getHex();
  let v=[n>>16&255,n>>8&255,n&255];palette.set(c,v);return v
 }
-const batches=new Map(),triBatches=new Map(),savedMeshes=[],shapeStats={boxes:0,fine:0,facades:0,faces:0};
+// For a run of details in one district, go directly to the last
+// matching batch. Keep string keys and insertion order in the map.
+// Special fixtures, indoor rooms and mutable bikes use the original path.
+class BuilderMap extends Map{
+ constructor(){super();this.recent=[]}
+ set(key,batch){
+  if(this.has(key))this.recent.length=0;
+  return super.set(key,batch)
+ }
+ delete(key){this.recent.length=0;return super.delete(key)}
+ clear(){this.recent.length=0;super.clear()}
+}
+const batches=new BuilderMap(),triBatches=new BuilderMap(),savedMeshes=[],shapeStats={boxes:0,fine:0,facades:0,faces:0};
 const tmpMat=mat4(),tmpQ=new T.Quaternion(),Yaxis=V3(0,1,0);
 let forcedLOD=0;
-function batchKey(x,z){return x>4000?'r'+round(x/100):floor((x+48)/96)+'x'+floor((z+48)/96)}
+function batchCoord(t){return floor((t+48)/96)}
+function batchKey(x,z){return x>4000?'r'+round(x/100):batchCoord(x)+'x'+batchCoord(z)}
 // Build into the native GPU layout from the first instance. A campus with
 // half a million transforms would otherwise retain millions of boxed
 // coordinates until the last draw call was assembled.
@@ -381,7 +394,9 @@ class CampusBatch{
  get m(){return this.transforms.subarray(0,this.count*this.stride)}
  get a(){return this.finishes.subarray(0,this.count*4)}
  grow(){
-  const capacity=8+Math.trunc(this.capacity*1.4);
+  // Small clusters still start at eight. Leave a quarter of headroom
+  // when the many district buffers coexist before the upload.
+  const capacity=8+Math.trunc(this.capacity*1.25);
   // Full affine matrices have three implicit zeros, so only the
   // compact layout can safely reuse a previously written buffer.
   const allocate=this.stride===12?growBatch:resizeBatch;
@@ -407,7 +422,7 @@ class CampusBatch{
 // A Uint16 -> Uint32 index upgrade must convert values, not raw bytes.
 function resizeBatch(source,Type,length){
  if(source&&source.constructor===Type){
-  if(source.byteLength>=16384&&source.buffer.transferToFixedLength)
+  if(source.byteLength>=4096&&source.buffer.transferToFixedLength)
    return new Type(source.buffer.transferToFixedLength(length*Type.BYTES_PER_ELEMENT));
   if(source.length>length)return source.slice(0,length)
  }
@@ -438,8 +453,15 @@ function instance(kind,x,y,z,w,h,d,c,yaw,m,lod=0,quat=null,fixture=null){
  let level=forcedLOD||lod;
  if(level!==8&&!cycleRecord&&x<3800&&m==='metal'&&kind==='b'&&!fixture&&
     min(abs(w),abs(d))<=.16&&tall>=.418&&tall<5.6&&y-terrain(x,z)<4.65)level=8;
- let id=(cycleRecord?.batch||fixture?.key||batchKey(x,z))+'/'+kind+'/'+level+(cycleRecord?'/park':''),o=batches.get(id);
- if(!o){o=new CampusBatch(kind,level,!!cycleRecord);batches.set(id,o)}
+ const last=x<=4000&&!cycleRecord&&!fixture?(batches.recent[level]??=new Map()):null;
+ const i=last&&batchCoord(x),j=last&&batchCoord(z);
+ let o=last?.get(kind);
+ if(!o||o.ix!==i||o.iz!==j){
+  const id=(cycleRecord?.batch||fixture?.key||batchKey(x,z))+'/'+kind+'/'+level+(cycleRecord?'/park':'');
+  o=batches.get(id);
+  if(!o){o=new CampusBatch(kind,level,!!cycleRecord);batches.set(id,o)}
+  if(last){o.ix=i;o.iz=j;last.set(kind,o)}
+ }
  if(fixture)(o.fixtureCentres??=new Map()).set(o.count,fixture);
  if(cycleRecord)cycleRange(o,o.count*16,16,true);
  if(quat)tmpMat.makeRotationFromQuaternion(quat);else tmpMat.makeRotationY(yaw);
@@ -452,7 +474,7 @@ class CampusFaces{
  constructor(lod){this.count=0;this.indexCount=0;this.capacity=0;this.lod=lod}
  ensure(n,needsUV,triangles=n-2){
   if(this.count+n>this.capacity){
-   const size=max(this.count+n,32+Math.trunc(this.capacity*1.55));
+   const size=max(this.count+n,32+Math.trunc(this.capacity*1.22));
    this.p=growBatch(this.p,Float32Array,size*3);
    this.n=growBatch(this.n,Int16Array,size*3);
    this.c=growBatch(this.c,Uint8Array,size*4);
@@ -463,7 +485,7 @@ class CampusFaces{
   // indices per vertex. Grow those separately, preserving the index type.
   const end=this.indexCount+3*triangles;
   if(!this.idx||end>this.idx.length||this.capacity>=65535&&this.idx instanceof Uint16Array){
-   const size=max((this.capacity*3+1)>>1,end,this.idx?this.idx.length*2:0);
+   const size=max((this.capacity*3+1)>>1,end,this.idx?Math.trunc(this.idx.length*1.35):0);
    this.idx=growBatch(this.idx,this.capacity<65535?Uint16Array:Uint32Array,size);
   }
   // Window UVs count whole bays and floors. WebGL reads unnormalised
@@ -491,7 +513,7 @@ class CampusFaces{
   const g=new T.BufferGeometry(),n=this.count;
   function attribute(a,size,count,norm=false){
    const end=size*count;
-   return new T.BufferAttribute(a.length>end*1.08?resizeBatch(a,a.constructor,end):a.subarray(0,end),size,norm)
+   return new T.BufferAttribute(a.length>end*1.04?resizeBatch(a,a.constructor,end):a.subarray(0,end),size,norm)
   }
   g.setAttribute('position',attribute(this.p,3,n));
   g.setAttribute('normal',attribute(this.n,3,n,true));
@@ -503,18 +525,27 @@ class CampusFaces{
  }
 }
 function faceBatch(x,z){
+ const cache=!cycleRecord&&x<=4000&&triBatches.recent;
+ const i=cache&&batchCoord(x),j=cache&&batchCoord(z);
+ let bb=cache&&cache[forcedLOD];
+ if(bb&&bb.ix===i&&bb.iz===j)return bb;
  const k=(cycleRecord?.batch||batchKey(x,z))+'/'+forcedLOD;
- let bb=triBatches.get(k);
+ bb=triBatches.get(k);
  if(!bb){bb=new CampusFaces(forcedLOD);triBatches.set(k,bb)}
+ if(cache){bb.ix=i;bb.iz=j;cache[forcedLOD]=bb}
  return bb
 }
+// Unspecified normals are packed immediately. Keep the two edge
+// vectors private to this synchronous cross product.
+const faceU=new T.Vector3(),faceV=new T.Vector3();
 function polygonFace(points,c,m,uv=null,nrm=null,bb=null){
  if(points.length<3)return;
  const [a,b,d]=points;
  if(!bb)bb=faceBatch(a[0],a[2]);
  bb.ensure(points.length,!!uv);
  const normals=Array.isArray(nrm)?nrm:null;
- let normal=normals?normals[0]:nrm||V3(b[0]-a[0],b[1]-a[1],b[2]-a[2]).cross(V3(d[0]-a[0],d[1]-a[1],d[2]-a[2])).normalize();
+ const normal=normals?normals[0]:nrm||faceU.set(b[0]-a[0],b[1]-a[1],b[2]-a[2])
+   .cross(faceV.set(d[0]-a[0],d[1]-a[1],d[2]-a[2])).normalize();
  let color=rgb(c),mat=typeof m==='number'?m:MM[m]??0;
  if(cycleRecord)cycleRange(bb,bb.count*3,3*points.length,false);
  const start=bb.count,ix=round(32767*normal.x),iy=round(32767*normal.y),iz=round(32767*normal.z);
