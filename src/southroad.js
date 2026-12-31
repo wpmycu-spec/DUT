@@ -2396,7 +2396,7 @@ function westGarden(B){
     }
   }
   function edge(points,granite=true,pale=true,w=.175){
-    steps(points,1.63,(a,b,c,j)=>{
+    steps(points,granite?1.63:5,(a,b,c,j)=>{
       if(granite){
         // The service road uses individual granite blocks with a narrow
         // chamfer. On the bends, the bevel follows the real grade.
@@ -2413,7 +2413,29 @@ function westGarden(B){
         }
         B.face([top(u,1,.019),top(v,1,.019),top(v,-1,.019),top(u,-1,.019)],tone,'white');
       }
-      else B.beam(pt(a,.027),pt(b,.027),w,.045,pale?'#eee9d8':'#dcb04b','flat');
+      else{
+        // The bars stop 2.566 m either side of each crossing. Clip in
+        // the crossing frame so a bend can fall inside the paint gap.
+        if(!pale)for(const [f] of crossings){
+          if(abs(c[0]-f.x)>6||abs(c[1]-f.z)>6)continue;
+          const u=(a[0]-f.x)*f.s+(a[1]-f.z)*f.c,v=(b[0]-f.x)*f.s+(b[1]-f.z)*f.c;
+          const gap=2.73,inside=abs(u)<gap;
+          if(inside&&abs(v)<gap)return;
+          if(inside||abs(v)<gap){
+            const t=(Math.sign(inside?v:u)*gap-u)/(v-u);
+            const end=[mix(a[0],b[0],t),mix(a[1],b[1],t)];
+            if(inside)a=end;else b=end;
+          }
+        }
+        const dx=b[0]-a[0],dz=b[1]-a[1],length=hypot(dx,dz);
+        if(length<.001)return;
+        const k=w*.5/length,p=([x,z],s)=>pt([x-s*dz*k,z+s*dx*k],.019);
+        const old=forcedLOD;
+        try{
+          forcedLOD=1;
+          B.drape([p(a,-1),p(a,1),p(b,1),p(b,-1)],pale?'#eee9d8':'#dcb04b','flat');
+        }finally{forcedLOD=old}
+      }
     })
   }
   function tree(x,z,h,kind='decid',r=1.357){
@@ -2458,6 +2480,9 @@ function westGarden(B){
   }
   // Original service routes. Restore their centres after the much wider
   // Shuyang Road and entrance forecourt are painted on the ground.
+  const crossings=[[-104.866,122.626,.591,8.046],[-115.764,134.223,1.67567,7.125],
+   [-82.113,147.327,-.106,7.265],[-129.288,34.612,.03142,8.096],[-127.44,76.886,.30,8.096]]
+   .map(([x,z,a,w])=>[at(x,z,a),w]);
   const xi=[[-202.9,-28.7],[-143.4,131],[-139.8,134.7],[-133.6,136.1],[-93.7,131.9]];
   const hui=[[-131.3,-29.4],[-128,75.6],[-118.1,102.9],[-102.2,126.6],[-93.7,131.9],[-88.8,135],[-81.3,139.8]];
   const spur=[[-81.3,139.8],[-83.2,157.4]];
@@ -2557,18 +2582,16 @@ function westGarden(B){
   // Both sides of this fork carry traffic. A raised edge here would leave
   // an isolated stone rib across the lanes in the first playable view.
   edge([[-78.181,145.612],[-77.713,145.166],[-76.431,145.246],[-69.533,146.737],[-60.797,148.641]],false,true,.132);
-  const crossings=[[-104.866,122.626,.591,8.046],[-115.764,134.207,1.466,7.23],
-   [-82.113,147.327,-.106,7.265],[-128.993,34.612,.026,8.178],[-127.8,76.886,.149,8.194]];
-  for(const [x,z,a,w] of crossings){
-    const f=at(x,z,a);
+  for(const [f,w] of crossings){
+    const paint=(l,r,a,b)=>f.drape([[l,a],[l,b],[r,b],[r,a]].map(([u,v])=>[u,f.g(u,v)+.019,v]),ivory,'flat');
     for(let k=-4;k<=4;k++){
       const p=k*w/9;
-      f.face([[-.216,-1.641],[-.216,1.64],[.216,1.64],[.216,-1.641]].map(([u,v])=>[p+u,f.g(p+u,v)+.031,v]),ivory,'flat');
+      paint(p-.216,p+.216,-1.641,1.64);
     }
     for(const sign of [-1,1]){
       const ln=sign*2.449;
-      if(x===-82.113&&sign<0)continue; // Broken yield bars on the southbound approach in shuyang.js.
-      f.beam([sign*.071,.03,ln],[sign*(w/2-.182),.03,ln],.234,.018,ivory,'flat')
+      if(f.x===-82.113&&sign<0)continue; // Broken yield bars on the southbound approach in shuyang.js.
+      paint(sign<0?.182-w/2:.071,sign<0?-.071:w/2-.182,ln-.117,ln+.117);
     }
   }
   const loop=[[-136.938,-15.771],[-157.53,-1.244],[-166.245,11.188],
