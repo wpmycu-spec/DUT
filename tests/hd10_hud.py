@@ -130,6 +130,13 @@ def check(page, out):
             assert page.locator('#page .weather-swatch').count() == 8
             switch = page.locator('[data-act=cycleSeasons]')
             assert switch.get_attribute('aria-checked') == 'true'
+            # A fixed photo preset suspends the calendar. Re-enable it
+            # in one tap without rebuilding the page or losing focus.
+            tap('[data-act=solar][data-val=sunrise]')
+            assert switch.get_attribute('aria-checked') == 'false'
+            switch.tap()
+            assert switch.get_attribute('aria-checked') == 'true'
+            assert js("campusWeather.automatic")
             tap('[data-act=season][data-val="2"]')
             assert switch.get_attribute('aria-checked') == 'false'
             assert js("!cleanProgress(profile).autoSeason&&campusWeather.clock==='auto'")
@@ -181,6 +188,24 @@ def check(page, out):
           net.worldAvailable=()=>true;
           net.status=()=>window.online?{...originalState(),online:true,count:128,state:'online'}:originalState();
           dom('landmark').hidden=true;dom('messages').replaceChildren();void 0""")
+    # Stay in the handbook for the whole local preview. The same
+    # focused control should survive expiry, including a season boundary.
+    js("""window.online=true;window.skyTestTime=1440*1600000+1430;
+          campusWeather.joinWorld(()=>window.skyTestTime,()=>false)""")
+    tap('#weather')
+    assert js("season===0&&dom('skySource').textContent==='全服同步'")
+    tap('[data-act=season][data-val="2"]')
+    assert js("season===2&&dom('skySource').textContent==='本机预览'")
+    js("""window.selectedSky=dom('page').querySelector('[data-act=season][data-val="2"]');
+          selectedSky.focus();window.skyScroll=dom('page').scrollTop;
+          window.skyTestTime+=campusWeather.previewMinutes*60;
+          weatherUI.tick()""")
+    assert js("season===1&&campusWeather.automatic&&dom('skyResume').hidden")
+    assert js("dom('skySource').textContent==='全服同步'&&selectedSky===document.activeElement")
+    assert js("selectedSky.getAttribute('aria-pressed')==='false'&&dom('page').scrollTop===skyScroll")
+    js("window.online=false;weatherUI.onStatus({state:'offline'})")
+    assert js("!campusWeather.shared&&season===3&&campusWeather.weather==='season'")
+    tap('#book>.cross')
     reports=[]
     for width, height, insets in SIZES:
         page.set_viewport_size(dict(width=width, height=height))

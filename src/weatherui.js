@@ -3,6 +3,9 @@
 const weatherUI=(()=>{
  const climate=campusWeather;
  const held=()=>activeScene!=='walk'||eventsUI.holdsLight();
+ // Timetables and fixed photo presets may retain the preference for
+ // later. The switch reflects whether the calendar can advance now.
+ const cycling=()=>climate.autoSeason&&climate.clock==='auto';
  function onStatus(state){
   if(state.online&&net.hasClock()&&activeScene==='walk'){
    climate.joinWorld(net.now,held,eventsUI.outsideSky())
@@ -36,7 +39,7 @@ const weatherUI=(()=>{
   '<button id="skyResume" data-act="weather-resume" hidden></button></div>'+options('sky',climate.skyNames,climate.weather,['leaf','sun','rain','snow','cloud'])+
   options('solar',climate.timeNames,climate.clock,['clock','sunrise','dusk','restart'])+
   `<p>自动昼夜每 ${climate.dayMinutes} 分钟循环一次。春夏秋偶有阵雨，冬天会飘雪。</p>`+
-  switchRow('autoSeason','四季轮转',`每天凌晨 ${climate.seasonHour} 点换季，开启后昼夜也会自动变化。`,climate.autoSeason,'cycleSeasons')+'</section>'+
+  switchRow('autoSeason','四季轮转',`每天凌晨 ${climate.seasonHour} 点换季，开启后昼夜也会自动变化。`,cycling(),'cycleSeasons')+'</section>'+
   [['选择季节',seasons,calendar,season],['一天之中',periods,day,climate.clock==='fixed'?period:-1]].map(([head,list,desc,idx],t)=>`<h3 class="chapter">${head}</h3><div class="swatches">${list.map((label,i)=>`<button class="weather-swatch tone-${i+4*t} ${idx===i?'chosen':''}" aria-pressed="${idx===i}" data-act="${t?'period':'season'}" data-val="${i}">${scenicWalk.drawing(i+4*t)}<span>${idx===i?ico('check',19):ico(t&&i>1?'moon':'sun',18)}</span><strong>${label}</strong><small>${desc[i]}</small></button>`).join('')}</div>`).join('')+
   '<p class="muted" id="skyNote"></p>'+scenicWalk.preview();
  }
@@ -61,7 +64,7 @@ const weatherUI=(()=>{
     el.querySelector('span').innerHTML=ico(yes?'check':act==='period'&&+val>1?'moon':'sun',yes?19:18)
    }
   }
-  dom('page').querySelector('[data-act=cycleSeasons]').setAttribute('aria-checked',climate.autoSeason)
+  dom('page').querySelector('[data-act=cycleSeasons]').setAttribute('aria-checked',cycling())
  }
  let next=0;
  function tick(){
@@ -82,7 +85,7 @@ const weatherUI=(()=>{
    modulesUI.day.manualTime();climate.resume()
   }else{
    if(climate.shared&&!climate.previewing&&!held()&&(cmd==='sky'||cmd==='solar')&&v==='auto')return;
-   const rotate=!climate.autoSeason;
+   const rotate=!cycling();
    climate.preview();
    eventsUI.beginSkyEdit(cmd,rotate);
    if(cmd==='sky')climate.chooseSky(v);
