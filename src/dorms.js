@@ -195,19 +195,21 @@ function* assembleResidences(B){
     const [u,v]=f.pt(x,z);
     instance(vent,u,y+f.y,v,r,r,r,c,f.a,'metal',2);
   }
-  function ac(f,x,y,z,side=1,details=true,walk=false){
-    f.airUnit(x,y,z,.776,.487,.31,'#d8d6ca',side);
-    f.box(x,y-.249,z-.024,.813,.048,.327,'#868e90',0,'metal');
+  function ac(f,x,y,z,side=1,details=true,walk=false,shelf=.813,lower=false){
+    f.airUnit(x,y,z,shelf-.037,.487,.31,'#d8d6ca',side);
+    // The galvanized tray reaches the masonry even when seen in profile.
+    const back=min(-.006,z-.188),front=z+.141;
+    f.box(x,y-.267,(back+front)*.5,shelf,.048,front-back,'#868e90',0,'metal');
     if(walk){
       if(details)for(const s of signs){
-        const a=x+s*.295;
-        f.face([[a,y-.268,z+.106],[a,y-.472,.066],[a,y-.268,.066]],'#727b7b','metal');
+        const a=x+s*shelf*.36;
+        f.face([[a,y-.288,z+.106],[a,y-.472,0],[a,y-.288,0]],'#727b7b','metal');
       }
       // A short insulated line turns back through the wall above each unit.
-      const pipe=x-side*.167;
-      f.box(pipe,y+.599,.146,.051,.731,.058,'#d6d1c1',0,'flat');
-      f.box(pipe,y+.956,.081,.064,.084,.181,'#e2dbcb',0,'flat');
-      if(details)f.box(pipe,y+.586,.154,.076,.037,.067,'#788284',0,'metal');
+      const pipe=x-side*.167,run=lower?.182:.731;
+      f.box(pipe,y+.232+run*.5,.146,.051,run,.058,'#d6d1c1',0,'flat');
+      f.box(pipe,y+.225+run,.081,.064,.084,.181,'#e2dbcb',0,'flat');
+      if(details)f.box(pipe,y+.232+run*.48,.154,.076,.037,.067,'#788284',0,'metal');
     }
     stats.ac++;
   }
@@ -345,11 +347,14 @@ function* assembleResidences(B){
           side.box(0,.071,.069,w+.374,.103,.113,'#41474a',0,'metal');
           for(let q=0;q<round(w/5.43);q++){
             const count=round(w/5.43),x=(q-.5*(count-1))*w/count;
-            dormer(side,x,.15,q%5===0?3.648:2.077,a.roof,q%5!==0);
+            const width=q%5===0?3.648:2.077;
+            dormer(side,x,.15,width,a.roof,q%5!==0);
             if(abs(side.pt(x,0)[1]+148)<23.8){
               forcedLOD=2;
+              // Rest on the continuous eave ledge beside the dormer.
+              const offset=min(width*.5+.47,w/count*.5-.436);
               for(const sign of q%5===0?signs:[-1])
-                ac(side,x+sign*(q%5===0?1.127:.705),.334,.044,sign,false);
+                ac(side,x+sign*offset,.631,-.21,sign,false);
               forcedLOD=0;
             }
           }
@@ -418,16 +423,17 @@ function* assembleResidences(B){
     }
     forcedLOD=saved;
   }
-  function pairedLakeUnits(f,x,y,warm=false){
-    // The housing reads as two small pale units from across the lake.
-    const saved=forcedLOD;
+  function pairedLakeUnits(f,x,y,span,warm=false){
+    const saved=forcedLOD,wide=span>=1.35;
+    const shelf=min(.799,wide?span*.5-.022:span);
     forcedLOD=3;
     for(const s of signs){
-      const v=x+s*.439;
-      f.airUnit(v,y+.963,.316,.764,.524,.356,warm?'#dfddcf':'#d5d6ce',s);
-      f.box(v,y+.681,.249,.799,.046,.508,'#848d8a',0,'flat');
-      f.box(v-s*.168,y+1.612,.168,.061,.792,.068,'#ece4d7',0,'flat');
-      f.box(v-s*.168,y+1.992,.093,.064,.058,.194,'#e9e0d4',0,'flat');
+      const v=x+(wide?s*(shelf*.5+.022):0),top=y+(wide||s<0?.963:1.782);
+      const run=!wide&&s<0?.188:.792;
+      f.airUnit(v,top,.316,shelf-.035,.524,.356,warm?'#dfddcf':'#d5d6ce',s);
+      f.box(v,top-.284,.249,shelf,.046,.508,'#848d8a',0,'flat');
+      f.box(v-s*.168,top+.253+run*.5,.168,.061,run,.068,'#ece4d7',0,'flat');
+      f.box(v-s*.168,top+.237+run,.093,.064,.058,.194,'#e9e0d4',0,'flat');
       stats.ac++;
     }
     forcedLOD=saved;
@@ -532,7 +538,7 @@ function* assembleResidences(B){
       forcedLOD=2;
       for(let k=-4;k<=4;k++)f.box(k*.779,y,.113,.048,1.767,.064,frame,0,'flat');
       f.box(0,y+.324,.108,6.24,.067,.081,frame,0,'flat');
-      if(j!==3)ac(f,3.361,y-.76,.228,-1,j<3);
+      if(j!==3)ac(f,3.724,y-(j===1?.244:.76),.228,-1,j<3);
       forcedLOD=0;
     }
     for(const x of [-1.04,0,1.04]){
@@ -683,7 +689,7 @@ function* assembleResidences(B){
         }
         if(j>0)dormPanel(f,0,y+.017,.011,w,.032,j===1?'#e2d8ce':'#813a32');
         forcedLOD=j<3?1:2;
-        for(const dy of [1.246,2.039])ac(f,1.873,y+dy,.198,-1,j<2,true);
+        for(const dy of [1.246,2.039])ac(f,1.934,y+dy,.198,-1,j<2,true,.813,dy<1.5);
         const ventX=-3.551;
         f.rod([ventX,y+2.584,.014],[ventX,y+2.584,.104],.086,'#dfd8c9',8);
         grille(f,ventX,y+2.584,.107,.059,'#5a504c');
@@ -691,7 +697,7 @@ function* assembleResidences(B){
       forcedLOD=0;
       stats.windows+=3*n;
       unitNumber(f,-3.946,stride+.763,13,1.313);
-      f.block(1.873,.177,.792,.354);
+      f.block(1.934,.177,.792,.354);
       forcedLOD=1;
       for(const x of [left,right]){
         f.cyl(x,(h-.263)/2,.115,.048,.048,h-.263,x===left?'#803934':'#ece1d3',7,'metal');
@@ -880,6 +886,10 @@ function* assembleResidences(B){
     // The lower storey is exposed on downhill elevations. At this height
     // a number directly over the entrance disappears behind the canopy.
     const numberFloor=base-B.g(door.dx,door.dz)+stride*.52>=4.26?0:1;
+    // Include the painted outside frame (0.016 of a bay) and a working
+    // gap. The downpipe follows the narrowest storey all the way down.
+    const rim=bay*(variant===1&&!court?.145:.173);
+    const upper=bay*((court||variant===3)?.214:variant===1?.145:.173);
     let pier=null;
     for(let k=0;k<roomCount;k++){
       const u=(k+.5-roomCount/2)*bay;
@@ -895,12 +905,30 @@ function* assembleResidences(B){
         const score=abs(abs(d)-3.5)+(d>0?.45:0)+(!numberFloor&&abs(d)<3.65?5:0);
         if(!pier||score<pier.score)pier={x,score};
       }
-      forcedLOD=1;
-      if(k%4===2&&w>25&&!lakeFront&&!gallery){
-        f.box(u+bay*.5,h*.5,.075,.186,h-.17,.194,a.trim);
+      // Keep each stack inside its own masonry strip, including the
+      // narrow return against the projecting windows of Halls 10 and 11.
+      const joint=u+bay*.5,drain=k%2===0&&k<roomCount-1&&!(gallery&&ahead);
+      const rib=k%4===2&&w>25&&!lakeFront&&!gallery,extra=lakeFront&&k%6===2;
+      const projecting=a.kind==='bay'&&k%4===0&&n>3&&w>23;
+      const right=projecting?.064*bay-.019:rim;
+      const service=!drain?0:ginkgo?.296:extra?.269:rib?.222:.148;
+      // The lake staircase projects over the two inner service strips.
+      const flank=lakeFront?(k===roomCount-15?-1:k===roomCount-13?1:0):0;
+      const px=joint+(flank?.432*flank:right-(extra?.205:service*.5));
+      const end=joint+right-service;
+      if(front&&!second&&i!==7&&k<roomCount-1&&(!drain||ahead)&&!cornerLedge&&!projecting){
+        // A portrait case fits an unoccupied pier on either side of the
+        // gate. Keep the return of the porch clear of its hinges.
+        const d=joint-door.u,minX=(i===14?2.16:2.642)+.13;
+        const l=max(d-rim+.023,d>0?minX:-Infinity);
+        const r=min(end-door.u-.023,d<0?-minX:Infinity);
+        const x=(l+r)*.5,score=abs(abs(x)-3.98)+(x<0?1.11:0);
+        if(r-l>.821&&score<3.1&&(!hall.notice||score<hall.notice.score))
+          hall.notice={x,w:min(1.34,r-l),score};
       }
-      if(k%2===0&&k<roomCount-1&&!(gallery&&ahead)){
-        const px=u+bay*.5;
+      forcedLOD=1;
+      if(rib)f.box(drain?px:joint,h*.5,.075,.186,h-.17,.194,a.trim);
+      if(drain){
         if(ginkgo){
           for(const s of signs){
             const x=px+s*.092,bottom=ahead?stride+.29:.113;
@@ -967,7 +995,8 @@ function* assembleResidences(B){
           if(rand()<.34)rand();
         }else if(balk&&j>0){
           if(lakeFront){
-            pairedLakeUnits(f,u+bay*.5,y);
+            const l=joint-upper;
+            pairedLakeUnits(f,(l+end)*.5,y,end-l);
             continue;
           }
           if(second){
@@ -1002,22 +1031,29 @@ function* assembleResidences(B){
           f.box(u,y+stride*.202,.052,bay*(redSet?.587:.685),.079,.188,ivory);
         }
         if(k%2===0&&k<roomCount-1&&(j>0||rand()<.58)){
-          const pos=u+bay*.5;
+          const left=joint-(j?upper:rim),span=end-left;
+          // If the lower unit would intersect a gate jamb, use the
+          // free pier immediately to its left. Keep the upper run.
+          const shifted=front&&!j&&numberFloor&&abs(joint-door.u)<3.18;
+          const pos=shifted?joint-bay:flank?joint-.107*flank:(left+end)*.5;
           if(lakeFront&&j>0){
             const warm=rand()<.56;
-            if(k!==roomCount-15&&k!==roomCount-13)pairedLakeUnits(f,pos,y,warm);
+            if(!flank)pairedLakeUnits(f,pos,y,span,warm);
           }else if(court){
-            pairedLakeUnits(f,pos,y);
+            pairedLakeUnits(f,pos,y,span);
             if(!balk||!j)rand();
-          }else if(boyuan&&!front&&j>0){
-            for(const sign of signs)ac(f,pos+.468*sign,y+1.314,.219,sign,j<3);
-          }else if(i===13||i===12){
-            ac(f,pos-.475,y+1.187,.205,1,j<3);
-            ac(f,pos-.475,y+1.847,.205,1,false);
           }else{
+            const twins=boyuan&&!front&&j>0,stack=i===13||i===12;
+            const two=twins||stack||(i===1||i===4||i===19||rand()<.56)&&!balk;
             const close=ginkgo||second&&j<3||(academyWing||nearCourt)&&j<2;
-            ac(f,pos-.463,y+1.334,.205,1,j<2,close);
-            if((i===1||i===4||i===19||rand()<.56)&&!balk)ac(f,pos+.462,y+1.344,.205,-1,close&&j<2,close);
+            const beside=two&&!stack&&span>=1.35;
+            const shelf=min(.813,beside?span*.5-.022:span),dx=beside?shelf*.5+.022:0;
+            const low=stack?1.187:two&&!beside?1.119:twins?1.314:1.334;
+            const reveal=j===n-1&&(i===3||i===7||i===27);
+            const z=reveal?.278:twins?.219:.205;
+            ac(f,pos-dx,y+low,z,twins?-1:1,twins||stack?j<3:j<2,close,shelf,two&&!beside);
+            if(two)ac(f,pos+dx,y+(beside?low:stack?1.847:1.919),z,twins||stack?1:-1,
+              twins?j<3:close&&j<2,close,shelf);
           }
         }
         if(j===0&&i===7&&front&&!notice)seventhBay(f,u,bay,stride,k);
@@ -1684,6 +1720,9 @@ function* assembleResidences(B){
     m.box(0,h+.716,p-.094,5.552,.064,.076,frame,0,'flat');
     forcedLOD=saved;
   }
+  // Reuse the same small set of titles at every gate in the sign atlas.
+  const notices=[['消防安全','保持通道畅通'],['节约用电','离开随手关灯'],
+    ['文明寝室','夜间轻声慢行'],['环境卫生','垃圾分类投放']];
   function entrance(hall){
     const {i,door:e}=hall;
     const Y=B.g(e.dx,e.dz),f=B.frame(e.dx,e.dz,e.yaw,Y);
@@ -1769,29 +1808,43 @@ function* assembleResidences(B){
     if(i===4)ac(m,4.578,m.g(4.578,.16)+.876,.206,1,true,true);
     // The small address and corkboard are separate objects attached to the wall.
     if(!seventh&&!academy){
-      const addressZ=porch+(court?.071:.047),addressX=w*(court?.411:.419);
-      m.box(addressX,1.901,addressZ,court?.269:.382,.24,.052,blue,0,'metal');
-      m.sign(addressX,1.901,addressZ+.035,court?.213:.299,.164,String(i).padStart(2,'0'),white,null,0,'sans');
+      const addressZ=porch+(court?.031:modern?.112:.021),addressX=w*(court?.407:.468);
+      m.box(addressX,1.901,addressZ,.273,.24,.052,blue,0,'metal');
+      m.sign(addressX,1.901,addressZ+.035,.216,.164,String(i).padStart(2,'0'),white,blue,0,'sans');
     }
     if(!modern&&e.w*.5-abs(e.u)>5.837){
-      // Recess the corkboard into the masonry beside No. 7.
-      const scale=seventh?.759:1,cx=w*.5+.345+.967*scale;
-      const board=seventh?m.frame(0,-.032):m;
-      board.box(cx,1.525,.18,1.922*scale,1.137,.137,'#47616b',0,'metal');
-      board.box(cx,1.518,.257,1.799*scale,.983,.026,'#a6b8ac');
+      // Keep the long horizontal cabinet on the stone return of No. 7.
+      // If there is no spare pier, mount a narrower case on the solid
+      // side of the gate itself, clear of the downpipe and address.
+      const scale=.759,slot=hall.notice;
+      const board=seventh?m.frame(0,-.032):slot?m:m.frame(w*.468+.121,porch*.56,PI/2);
+      const cx=seventh?w*.5+.345+.967*scale:slot?slot.x:0;
+      const span=seventh?1.922*scale:slot?slot.w:1.234;
+      if(seventh)board.box(cx,1.525,.176,span,1.137,.145,'#47616b',0,'metal');
+      else board.box(cx,1.525,.122,span,1.137,.253,'#47616b',0,'metal');
+      board.box(cx,1.518,.257,seventh?1.799*scale:span-.102,.983,.026,'#97aaa0',0,'metal');
+      // Keep the two sliding leaves below the uninterrupted title strip.
+      board.box(cx,1.434,.299,seventh?.027:.021,.894,.063,'#8e999a',0,'metal');
       for(let k=0;k<4;k++){
-        const u=cx+(.411*k-.608)*scale,y=1.483+.042*(k%2);
-        board.box(u,y,.275,.333*scale,seventh?.387:.596,.012,k===1?'#e1c77d':ivory);
-        if(!seventh)continue;
-        const saved=forcedLOD;forcedLOD=2;
-        dormPanel(board,u,y+.133,.286,.153,.021,k===1?'#824637':'#416288');
-        for(let j=0;j<8;j++){
-          const width=.194-.015*((k+j*3)%4)-(j===7?.036:0);
-          dormPanel(board,u-.097+width/2,y+.085-j*.029,.286,width,.007,'#96968b');
+        const u=cx+(seventh?(.411*k-.608)*scale:(k%2-.5)*(span-.135)*.467);
+        const y=seventh?1.483+.042*(k%2):1.687-.424*floor(k/2);
+        const width=seventh?.333*scale:(span-.178)*.397,h=seventh?.387:.364;
+        const [title,body]=notices[(i+k)%4],warm=k===(seventh?1:(i+1)%4);
+        const size=seventh?.84:1;
+        dormPanel(board,u,y,.274,width,h,warm?'#e1c77d':k%2?white:ivory);
+        board.sign(u,y+.085,.278,.234*size,.058*size,title,warm?'#824637':'#416288');
+        board.sign(u,y-.046,.278,.264*size,.043*size,body,'#646967');
+        dormPanel(board,u,y+h*.434,.277,.026,.017,k%2?'#a24236':'#42718b');
+        if(seventh||warm){
+          const r=u+width*.5,b=y-h*.5;
+          board.face([[r-.039,b,.274],[r,b+.039,.274],[r-.039,b+.039,.293]],'#c2c1b3','flat');
         }
-        forcedLOD=saved;
       }
-      if(seventh){
+      if(!seventh){
+        board.box(cx,1.934,.284,span-.136,.102,.028,'#416786',0,'metal');
+        board.sign(cx,1.934,.304,.298,.075,'通知栏',white,'#416786');
+        board.box(cx,2.089,.228,span+.046,.035,.199,steel,0,'metal');
+      }else{
         board.box(cx,1.932,.286,1.314,.103,.018,'#416786',0,'metal');
         board.sign(cx,1.932,.299,.298,.075,'通知栏',white);
         for(const s of signs)board.box(cx,1.525+s*.537,.239,1.493,.036,.217,steel,0,'metal');
@@ -1801,14 +1854,7 @@ function* assembleResidences(B){
           for(const y of [1.198,1.789])
             board.box(cx+s*.708,y,.344,.045,.118,.029,'#697879',0,'metal');
         }
-        board.box(cx,1.524,.304,.027,1.044,.059,'#8e999a',0,'metal');
         board.box(cx,2.086,.321,1.515,.021,.167,'#778384',0,'metal');
-        for(let k=0;k<4;k++){
-          const u=cx+(.411*k-.608)*scale,y=1.483+.042*(k%2);
-          dormPanel(board,u,y+.173,.29,.032,.021,k%2?'#b5483c':'#42718b');
-          board.face([[u+.086,y-.192,.286],[u+.126,y-.152,.286],
-            [u+.086,y-.152,.31]],'#c2c1b3','flat');
-        }
         forcedLOD=old;
       }
     }
