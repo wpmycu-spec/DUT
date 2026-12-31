@@ -1516,7 +1516,7 @@ function buildHills(){
   vec3 o=illuminate(wall,n,vP,1.,1.);
   vec3 local=air(o,vP,d);
   vec3 remote=mix(o,mix(uHaze,uHorizon,.35),.44+.545*smoothstep(475.,4160.,d));
-  gl_FragColor=vec4(mix(local,remote,smoothstep(54.,850.,depth)),1.);
+  gl_FragColor=vec4(uFogDensity>0.?local:mix(local,remote,smoothstep(54.,850.,depth)),1.);
  }`,{},'hills');
  const mesh=new T.Mesh(g,mat),select=horizonRange(g),count=idx.length;
  mesh.name='校外山脊';

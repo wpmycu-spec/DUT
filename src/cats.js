@@ -1007,12 +1007,107 @@ function frameKitty(m,x,y,z,d){
     360/PI*atan2(Math.tan(PI/10),t));
 }
 
+// Soft beds use the same static batches as the wooden shelters. Snow settles
+// on the fabric shell, while the shaded liner and cushion stay dry inside.
+function softCatBed(b,pumpkin){
+  // Smooth the joins between padded panels. Keep shared positions across
+  // colour changes so the piping and zipper follow the curve of the fabric.
+  function sew(rows,colors,material='white'){
+    const points=rows.map(row=>row.map(v=>b.wp(v)));
+    const normals=points.map((row,j)=>row.map((p,i)=>{
+      const u=row[i+1]||p,v=row[i-1]||p;
+      const a=points[j+1]?.[i]||p,d=points[j-1]?.[i]||p;
+      return V3(u[0]-v[0],u[1]-v[1],u[2]-v[2]).cross(V3(a[0]-d[0],a[1]-d[1],a[2]-d[2])).normalize();
+    }));
+    for(let j=1;j<rows.length;j++)for(let i=1;i<rows[j].length;i++){
+      const quad=grid=>[grid[j-1][i-1],grid[j-1][i],grid[j][i],grid[j][i-1]];
+      polygonFace(quad(points),Array.isArray(colors)?colors[j-1]:colors,material,null,quad(normals));
+    }
+  }
+  const liner='#554044',plush='#f9eada',zip='#533b37';
+  if(pumpkin){
+    // Horizontal sections stop at the arch, leaving a real opening. Eight
+    // quilted gores narrow as they gather beneath the folded green leaf.
+    const profile=[[.024,.313,0],[.078,.345,0],[.095,.352,.38],[.131,.36,.53],
+      [.23,.379,.56],[.326,.376,.55],[.402,.355,.523],[.46,.329,.47],
+      [.501,.305,.367],[.526,.285,.231],[.537,.274,0],[.594,.202,0],
+      [.629,.126,0],[.639,.052,0]];
+    function dome(thickness){
+      return profile.map(([y,r,gap])=>Array.from({length:49},(_,i)=>{
+        // Only the two panels bordering the doorway wrap around its edge.
+        const a=i<6?mix(gap,PI/4,i/6):i>42?mix(TAU-PI/4,TAU-gap,(i-42)/6):TAU*i/48;
+        const radius=r*(1-.073*(.5+.5*cos(TAU*i/6))**2)-thickness;
+        return [radius*sin(a),y-thickness*y,radius*cos(a)];
+      }));
+    }
+    const outer=dome(0),inner=dome(.045);
+    sew(outer,'#ffb331');
+    sew(inner,'#423841','flat');
+    for(const edge of [0,48]){
+      const roll=[0,.26,.68,1].map(t=>outer.slice(1,11).map((row,j)=>{
+        const a=row[edge],d=inner[j+1][edge],lip=sin(PI*t);
+        return [mix(a[0],d[0],t)*(1-.048*lip),mix(a[1],d[1],t),mix(a[2],d[2],t)+.008*lip];
+      }));
+      sew(roll,['#ffcc58','#ffdc7b','#c27929'],'flat');
+    }
+    b.cyl(0,-.012,0,.305,.326,.098,zip,24,'flat');
+    b.oval(0,.068,.01,.31,.048,.298,'#c18552','flat',18);
+    b.oval(0,.635,0,.076,.022,.077,'#dc8623','white');
+    b.rod([0,.635,0],[-.021,.709,0],.038,'#528248',8,'flat');
+    const leaf=[-.95,0,1].map(s=>Array.from({length:8},(_,i)=>{
+      const t=i/7,w=(.004+.046*sin(PI*t))*s;
+      return [-.012-.143*t+.48*w,.675+.13*t+.67*w+.016*sin(PI*t),.013+.029*t-.51*abs(w)];
+    }));
+    sew(leaf,['#257456','#4c9c58'],'flat');
+    for(let i=1;i<8;i++)b.rod(leaf[1][i-1],leaf[1][i],.005,'#a2c663',6,'flat');
+  }else{
+    // A low tunnel with a separate zippered end panel and fleece trim.
+    const arch=(z,r,h)=>Array.from({length:19},(_,i)=>{
+      const a=PI*(i-9)/16;
+      return [r*sin(a),i===0||i===18?.038:.185+h*cos(a),z];
+    });
+    const end=arch(-.325,.309,.319);
+    sew([end,arch(-.305,.331,.344),arch(-.243,.346,.366),arch(.219,.348,.367),
+      arch(.258,.342,.361),arch(.266,.337,.354),arch(.28,.337,.354),
+      arch(.304,.327,.345),arch(.327,.308,.321),arch(.341,.265,.285)],
+      ['#ce877c','#e7a297','#eba89a','#efa893','#ba7668',zip,'#d58980','#e89e92','#ffbcab']);
+    b.face(end,'#dd9285','white');
+    const back=arch(-.3,.289,.307),mouth=arch(.303,.212,.222);
+    sew([back,arch(.232,.292,.309),mouth],liner,'flat');
+    b.face(back,liner,'flat');
+    sew([arch(.341,.265,.285),arch(.36,.246,.268),arch(.356,.219,.24),mouth],
+      [plush,'#fff8ed','#e2c4ba']);
+    b.box(0,-.012,0,.627,.105,.636,zip,0,'flat');
+    b.box(0,.047,.008,.615,.042,.661,'#c07870',0,'flat');
+    b.oval(0,.08,.018,.277,.055,.304,'#b47f6d','flat',18);
+    b.oval(0,.081,.329,.224,.041,.035,plush,'white',18);
+    // Two weighted flaps, folded back rather than covering the doorway.
+    for(const s of [-1,1]){
+      const folds=Array.from({length:7},(_,i)=>Array.from({length:13},(_,j)=>{
+        const t=i/6,u=j/12,wave=cos(TAU*3*u+.34*t);
+        const gap=.007+.118*sin(t*1.93);
+        return [s*mix(gap,.246,u),.428-.241*t+.012*t*wave+.016*t*u,
+          .273+.019*wave+.043*sin(PI*t)-.016*u];
+      }));
+      sew(folds,['#cb8076','#da9384','#e7a28a','#e7a28a','#eaad95','#f5c3a8']);
+    }
+  }
+  b.oval(0,.104,.016,.25,.04,.245,'#e5c8a3','flat',18);
+}
+
 // Small volunteer shelters. Position them before scenery is committed so that
 // the sloped paving, planting mask, shoe contact and actor exclusion agree.
 function campusCatShelters(B){
   if(typeof makeCats!=='function')return [];
   const houses=[],spots=makeCats();
-  function shelter(b,roof){
+  function shelter(b,roof,style){
+    if(style){
+      const pumpkin=style==='pumpkin';
+      b.block(0,0,pumpkin?.704:.688,.698);
+      b.clear(0,.12,1.06,1.28);
+      softCatBed(b,pumpkin);
+      return;
+    }
     const cream='#f4efdd',wall='#d8dbc7',trim='#38545c',wood='#976b52';
     b.block(0,0,.709,.611);b.clear(0,0,.98,.95);
     b.box(0,-.052,0,.681,.121,.592,'#644938',0,'wood');
@@ -1076,6 +1171,24 @@ function campusCatShelters(B){
       houses.push({id:i,x,z,y:f.y,yaw:a});
       break;
     }
+  }
+  // Keep the residents' home and portrait axis clear. The two pairs are
+  // staggered on the lawns by the music fountain and Lingxi Library.
+  const beds=[
+    [9,1.04,-1.4,.19,'arch'],[9,2.19,-1.06,-.38,'pumpkin'],
+    [26,-2.054,-1.116,.42,'arch'],[26,-.907,-1.423,.19,'pumpkin'],
+    [15,-.555,-1.79,.57,'arch'],[23,.82,-1.39,-.31,'pumpkin'],
+    [36,-2.17,-.84,.73,'pumpkin']
+  ];
+  for(const [id,dx,dz,yaw,style] of beds){
+    const cat=spots[id];if(!cat)continue;
+    const x=cat.x+dx,z=cat.z+dz;
+    if(!isGrass(x,z)||isRoad(x,z,1.75)||!B.free(x,z,.63)||overlaps(waters,x,z,.74))continue;
+    if(interacts.some(q=>dist2(q.x,q.z,x,z)<12)||planting.at(x,z).some(q=>dist2(q.x,q.z,x,z)<1.24**2))continue;
+    const y=B.floor(x,z);
+    if(abs(y-B.g(x,z))>.015||rectAt(x,z,.69,.69,yaw).some(([u,v])=>abs(B.floor(u,v)-y)>.054))continue;
+    shelter(B.frame(x,z,yaw,y),null,style);
+    houses.push({id,x,z,y,yaw,style});
   }
   return houses;
 }

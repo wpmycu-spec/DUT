@@ -48,6 +48,7 @@ function makeNoise(){
 const grain=makeNoise();
 reg('uFacePalette',null);reg('uGrain',grain);reg('uTime',0);reg('uSun',V3(1,1,1).normalize());
 reg('uWeather',new T.Vector4(0,0,0,0)); // rain, cloud, particle override, solar cycle
+reg('uFogDensity',0);
 for(let k of ['uZenith','uHorizon','uDirect','uAmbient','uHaze','uGround'])reg(k,V3());
 for(let k of ['uSeason','uNight','uEvening','uIndoor','uPhoto','uReflection','uLow','uShadowOn','uClip','uLevel'])reg(k,0);
 reg('uSurface',null);reg('uAO',null);reg('uStreet',null);reg('uOcc',null);reg('uLeaves',null);
@@ -434,7 +435,16 @@ float gradeOf(vec4 field){
  return (code-64.+4.*max(0.,code-193.))/3.;
 }
 `;
-const sharedGL=terrainLevelGL+`
+// Optical distance in metres. Keep nearby faces clear, with faster
+// extinction beyond the first row of trees. Also used by additive lights.
+const fogGL=`
+uniform float uFogDensity;
+float fogTransmission(float metres){
+ float depth=uFogDensity*max(0.,metres-6.);
+ return exp(-depth*(.62+.31*depth));
+}
+`;
+const sharedGL=terrainLevelGL+fogGL+`
 uniform sampler2D uGrain, uSunMap, uAO, uStreet;
 uniform vec4 uWeather;
 uniform float uTime,uNight,uEvening,uSeason,uIndoor,uShadowOn,uTap,uReflection,uClip,uLow;
@@ -606,6 +616,15 @@ vec3 surfaceTone(vec3 col){
  col+=vec3(.013,.017,.024)*(1.-l)*(1.-uNight);
  return rollWhite(col);
 }
+// Use the same horizon in the sky, on distant geometry and in the lake.
+// Low banks of mist drift slowly across the view, even at a fixed hour.
+vec3 fogLight(vec3 ray){
+ vec2 uv=ray.xz/(1.+max(.0,ray.y));
+ vec2 wind=uv*9.6+vec2(.009,.004)*uTime;
+ float bank=no(wind)*.68+no(wind*2.31)*.32-.5;
+ float height=smoothstep(-.025,.37,ray.y+bank*.09);
+ return mix(uHaze,uZenith,height)+bank*vec3(.113,.105,.092);
+}
 vec3 air(vec3 col,vec3 p,float r){
  if(uIndoor>.5)return col;
  col=surfaceTone(col);
@@ -619,6 +638,7 @@ vec3 air(vec3 col,vec3 p,float r){
  // ripple. On the mirrored view only integrate from that intersection
  // to the far bank. The clip plane sits 4 cm below the water.
  if(uReflection>.5)r*=clamp((p.y-uClip-.04)/max(.001,v.y),.0,1.);
+ if(uFogDensity>0.)return mix(fogLight(normalize(v)),col,fogTransmission(r));
  float sun=ds*ds;sun=sun*sun*ds;
  float sunset=uEvening*(1.-uNight*.52);
  float haze=1.-exp(-max(0.,r-6.)*(.00124+.00034*smoothstep(70.,670.,r)+.00064*uNight+.00034*uEvening+.00072*sun));
@@ -664,6 +684,7 @@ vec3 air(vec3 col,vec3 p,float r){
 }
 vec3 air(vec3 col,vec3 p){return air(col,p,length(p-cameraPosition));}
 vec3 skyLight(vec3 ray){
+ if(uFogDensity>0.)return fogLight(ray);
  float u=clamp(ray.y,.0,1.);
  float alignment=dot(uSun,ray);
  float ds=clamp(alignment,0.,1.);
@@ -728,7 +749,7 @@ float cloudAlpha(float coverage,float y){
 }
 // In blue hour the cloud deck reaches much lower. Start at zero opacity
 // on both presets so the horizon cannot cut a hard line across a pane.
-bool reflectedClouds(float y){return y>(snowDusk()?.022:.098);}
+bool reflectedClouds(float y){return uFogDensity==0.&&y>(snowDusk()?.022:.098);}
 vec3 skyReturn(vec3 ray,bool pane){
  float ds=max(.0,dot(uSun,ray));
  vec3 c=skyLight(ray);
@@ -857,6 +878,10 @@ vec3 starField(vec3 ray,float pixel){
 void main(){
  vec3 ray=normalize(v);
  vec3 c=skyLight(ray);
+ if(uFogDensity>0.){
+  gl_FragColor=vec4(c+(hash12(gl_FragCoord.xy)-.5)*.003,1.);
+  return;
+ }
  float y=max(ray.y,0.);
  float ds=clamp(dot(uSun,ray),0.,1.);
  vec2 uv=skyUV(ray);
@@ -3164,6 +3189,7 @@ function createGlows(){
  const all=b.length;
  let geo=new T.BufferGeometry();geo.setAttribute('position',new T.Float32BufferAttribute(a,3));geo.setAttribute('strength',new T.Float32BufferAttribute(b,1));geo.setAttribute('hue',new T.Uint8BufferAttribute(c,3,true));
  const mat=makeShader(`
+  ${fogGL}
   attribute float strength;attribute vec3 hue;varying vec3 vHue;varying float vWindow;uniform float uNight,uSeason,uLevel;
   uniform vec4 uWeather;
   void main(){
@@ -3180,12 +3206,25 @@ function createGlows(){
     if(z>215.||z<3.){gl_Position=vec4(2.,2.,2.,1.);return;}
     gl_PointSize=clamp(uLevel*(-strength)*3.26/z,2.,172.);
     vHue=hue*(.113+.029*uNight)*smoothstep(3.,14.,z)*(1.-smoothstep(97.,215.,z))*smoothstep(.02,.38,uNight);
+    if(uFogDensity>0.)vHue*=fogTransmission(length(p.xyz));
     return;
    }
    // A wider aureole in humid air, anchored to the emitter in both
    // a wide walking view and a longer photographic lens.
    float spread=mix(1.87,2.74,uWeather.x);
    float zoom=clamp(projectionMatrix[1][1]*.565,.77,1.71);
+   if(uFogDensity>0.){
+    // Bright filaments carry farther than reflected light. Small marker
+    // lamps stay dim so a row of them cannot turn into a solid stripe.
+    float d=length(p.xyz);
+    float lamp=smoothstep(.6,1.46,strength);
+    float distant=smoothstep(98.,197.,d);
+    float scatter=mix(2.7,7.+5.3*distant,lamp)*clamp(projectionMatrix[1][1]*.58,.8,3.);
+    gl_PointSize=clamp(uLevel*strength*scatter/z,2.,199.);
+    float gain=mix(.27,1.18+.91*distant,lamp)*smoothstep(.02,.57,uNight);
+    vHue=mix(hue,vec3(1.,.925,.787),.37*lamp)*gain*sqrt(fogTransmission(d))*(1.-smoothstep(185.,280.,d));
+    return;
+   }
    gl_PointSize=clamp(uLevel*strength*(frost?2.83:spread*zoom)/z,2.,199.);
    vHue=hue*(.15+uNight*.7)*(1.-smoothstep(90.,280.,z))*smoothstep(.02,.23,uNight);
    if(frost){
@@ -3193,11 +3232,15 @@ function createGlows(){
     vHue*=mix(vec3(1.),vec3(1.25,1.012,.77),neutral)*(1.34-.22*uNight);
    }
   }
- `,`varying vec3 vHue;varying float vWindow;uniform float uSeason;uniform vec4 uWeather;
+ `,`varying vec3 vHue;varying float vWindow;uniform float uSeason,uFogDensity;uniform vec4 uWeather;
   void main(){
    float r=length(gl_PointCoord-.5)*2.;
    float halo;
    if(vWindow>.5)halo=exp(-r*r*5.72)*(1.-smoothstep(.86,1.,r));
+   else if(uFogDensity>0.){
+    float core=.77*exp(-r*r*288.);
+    halo=(core+.39*exp(-r*5.4)+.128*exp(-r*r*3.8))*(1.-smoothstep(.74,1.,r));
+   }
    else if(uSeason>2.5){
     float core=exp(-r*r*84.);
     halo=(.74*pow(max(0.,1.-r),3.3)+.32*core+.113*exp(-r*r*3.7))*(1.-smoothstep(.78,1.,r));

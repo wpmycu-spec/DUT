@@ -15,10 +15,10 @@ const env={
 const src=['core','grading','terraces','xishan','west','lake','avenue','cycling','player']
   .map(file=>read('src/'+file+'.js')).join('\n');
 const {B,Builder,buildLake,benchSpots,triBatches,MM,lod,floorAt,passable,walker:p,travelSteps,
-  walkingView,pressed,treeList,inPoly,signs}=Function(...Object.keys(env),src+`
+  walkingView,pressed,treeList,inPoly,signs,isRoad}=Function(...Object.keys(env),src+`
     fitStreetGrades();adjustXishanTerrain();adjustWestTerrain();indexCampusRoads();
     return {B,Builder,buildLake,benchSpots,triBatches,MM,lod:()=>forcedLOD,floorAt,passable,
-            walker,travelSteps,walkingView,pressed,treeList,inPoly,signs};
+            walker,travelSteps,walkingView,pressed,treeList,inPoly,signs,isRoad};
   `)(...Object.values(env));
 const f=B.frame(-406.7,-300.9,1.735,B.g(-363,-324));
 const local=([x,y,z])=>[(x-f.x)*f.c-(z-f.z)*f.s,y-f.y,(x-f.x)*f.s+(z-f.z)*f.c];
@@ -96,18 +96,25 @@ for(const z of [-23.92,-11.92]){
 }
 // The bank passes under the paved landing. Straw vertices are marked
 // by the same UV code that selects their seasonal colour in shading.js.
-let reeds=0;
+let reeds=0,xiuqiReeds=0;
 for(const mesh of triBatches.values()){
   if(!mesh.uv)continue;
   for(let i=0;i<mesh.count;i++){
     if(mesh.uv[i*2]!==255)continue;
-    const [x,y,z]=local(mesh.p.subarray(i*3,i*3+3));
+    const point=mesh.p.subarray(i*3,i*3+3);
+    // The raised stretch opposite the fountain has a 1.92 m walk on each side.
+    if(hypot(point[0]+263.69,point[2]+114.59)<12){
+      assert(!isRoad(point[0],point[2],1.92),'香蒲侵入修齐路车道或人行道 '+point);
+      xiuqiReeds++;
+    }
+    const [x,y,z]=local(point);
     if(abs(x)>12||z< -2||z>2||y<.725)continue;
     assert(abs(x)>8.36,'芦苇穿过临湖铺地 '+[x,y,z]);
     reeds++;
   }
 }
 assert(reeds>0,'临水芦苇不应全部消失');
+assert(xiuqiReeds>0,'青云路喷泉对岸应保留水边香蒲');
 
 let samples=0,peak=0,walks=0,views=0;
 function both(a,b,frame=f){

@@ -453,7 +453,8 @@ const campusLens=(()=>{
   const p=camera.position,m=camera.projectionMatrix.elements;
   const weather=uniforms.uWeather.value;
   const snow=season===3||weather.z===1?campusWeather.fade:0;
-  const light=smooth((night-.02)*2.8)*(.341+.457*max(weather.x,snow)+.103*weather.y);
+  const light=smooth((night-.02)*2.8)*(.341+.457*max(weather.x,snow)+.103*weather.y+
+    (campusWeather.weather==='fog'?.69:0));
   // A broad cone keeps a passing light at the edge of the frame from
   // dimming the whole facade. Narrow it for a zoomed-in photograph.
   const v=camera.matrixWorld.elements;
