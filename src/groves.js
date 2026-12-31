@@ -816,8 +816,8 @@ function treeBoleMaterial(){
    float sleeve=wind*flutes*(.41+.194*(1.-ground));
    float brush=smoothstep(.16,.38,relief)*(.71+.22*plate.a);
    vec3 sap=vec3(.432,.399,.367)*(.93+.379*fibre);
-   bark=mix(bark,sap,(1.-chalk)*(plane?.097:.139));
-   bark=mix(bark,vec3(.973,.964,.932),chalk*brush*.371);
+   bark=mix(bark,sap,(1.-chalk)*(plane?.097:.139)*(1.-uSeasonTurn));
+   bark=mix(bark,vec3(.973,.964,.932),chalk*brush*.371*(1.-uSeasonTurn));
    bark=mix(bark,vec3(.929,.955,.988),max(.903*powder,sleeve)*(1.-uSeasonTurn));
   }
   float shadow=dot(n,uSun)>0.?directShadow(vP,n):0.;

@@ -132,7 +132,7 @@ function buildCats(B,spots){
         float portrait=1.-smoothstep(1.4,13.,ds2);
         // Soft reflected light under the chin after dusk.
         if(uNight>.01&&ds2<36.&&uReflection<.5){
-          float pool=(1.-smoothstep(5.,36.,ds2))*uNight*(uSeason>2.5?.42:1.);
+          float pool=(1.-smoothstep(5.,36.,ds2))*uNight*(uSeason>2.5?.42+.58*uSeasonTurn:1.);
           float up=clamp(dot(normal,viewMatrix[1].xyz),-1.,1.);
           // The warm bounce follows the coat colour, preserving dark
           // markings. On snow the existing blue fill does most of the work.

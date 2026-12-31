@@ -234,7 +234,8 @@ float courtyardMask(vec3 p,vec2 stepOut){
  float level=p.y-gradeOf(field);
  float roof=smoothstep(1.2,11.8,94.44*field.r-level);
  float crown=smoothstep(1.1,7.8,36.43*field.g-level);
- return max(roof,crown*(uSeason>2.5?.19:.53));
+ // A room sees the same thinning crown as the pedestrian outside.
+ return max(roof,crown*mix(.53,.19,uGrowth.w));
 }
 // Low quality keeps the silhouette of nearby trees and roofs with two
 // filtered samples, without marching or shading the reflected surfaces.
@@ -270,7 +271,7 @@ vec3 traceCourtyard(vec3 p,vec3 ref,vec2 side,vec3 sky,float dist){
    float along=range-backtrack*smoothstep(.0,.056,-ref.y);
    vec2 uv=mapUV(p.xz+ref.xz*along);
    vec3 ground=textureLod(uSurface,uv,1.).rgb;
-   if(uSeason>2.5)ground=mix(ground,vec3(.856,.891,.919),smoothstep(.028,.085,ground.g-ground.r));
+   if(uSeason>2.5)ground=mix(ground,vec3(.856,.891,.919),snowLoad()*smoothstep(.028,.085,ground.g-ground.r));
    ground*=.43+.27*textureLod(uAO,uv,0.).r;
    float cover=1.-smoothstep(-edge,edge,h);
    // Under a low sill the glass catches the same pools of street light
@@ -321,7 +322,7 @@ vec3 traceCourtyard(vec3 p,vec3 ref,vec2 side,vec3 sky,float dist){
    alpha*=smoothstep(1.64,3.91,crown);
    alpha*=smoothstep(.068,.346,detail.x+.49*leaf);
    vec3 tint=leafPalette(mix(vec3(.068,.122,.063),vec3(.37,.466,.244),detail.y*.73+.26*leaf),.5+leaf);
-   if(uSeason>2.5)alpha*=.48;
+   alpha*=1.-.52*uGrowth.w;
    float wood=stem*(1.-smoothstep(base+.31,base+1.7,h))*smoothstep(1.6,2.27,crown);
    tint=mix(tint,vec3(.19,.162,.123),wood);
    alpha=max(alpha,wood);
