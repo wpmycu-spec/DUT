@@ -8,8 +8,8 @@
 </p>
 
 <p align="center">
-  <a href="https://raw.githubusercontent.com/wpmycu-spec/DUT/refs/heads/downloads/v0.3.4/DUT-play.zip"><img width="31%" height="48" src="docs/lingshui/download.svg" alt="单人下载"></a>
-  <a href="https://raw.githubusercontent.com/wpmycu-spec/DUT/refs/heads/downloads/v0.3.4/DUT-LAN.zip"><img width="31%" height="48" src="docs/lingshui/lan.svg" alt="联机下载"></a>
+  <a href="https://raw.githubusercontent.com/wpmycu-spec/DUT/refs/heads/downloads/v0.3.5/DUT-play.zip"><img width="31%" height="48" src="docs/lingshui/download.svg" alt="单人下载"></a>
+  <a href="https://raw.githubusercontent.com/wpmycu-spec/DUT/refs/heads/downloads/v0.3.5/DUT-LAN.zip"><img width="31%" height="48" src="docs/lingshui/lan.svg" alt="联机下载"></a>
   <a href="docs/开始游玩.md"><img width="31%" height="48" src="docs/lingshui/guide.svg" alt="新手指南"></a>
 </p>
 
@@ -19,13 +19,13 @@
 
 ## 怎么进校
 
-当前下载版本是 [v0.3.4 · 凌水湖的四季](https://github.com/wpmycu-spec/DUT/releases/tag/v0.3.4)。可在[下载目录](https://github.com/wpmycu-spec/DUT/tree/downloads/v0.3.4)查看校验清单。公开服由服主独立更新。
+当前下载版本是 [v0.3.5 · 同一片天空](https://github.com/wpmycu-spec/DUT/releases/tag/v0.3.5)。可在[下载目录](https://github.com/wpmycu-spec/DUT/tree/downloads/v0.3.5)查看校验清单。公开服由服主独立更新。
 
 | 想怎么玩 | 从这里开始 |
 | --- | --- |
 | 和大家一起逛 | 点 **[大工校园公开服](https://47.93.230.250/play)** 直接进校。手机请横屏。按 **O** 或点在线人数找同学。 |
-| 一个人随便逛 | 下载 **[DUT-play.zip](https://raw.githubusercontent.com/wpmycu-spec/DUT/refs/heads/downloads/v0.3.4/DUT-play.zip)**，解压后用支持 WebGL 2 的 Chrome 或 Edge 打开 `云游大工.html`。 |
-| 和室友一起玩 | 房主安装 Python 3.10 或更新版本，再完整解压 **[DUT-LAN.zip](https://raw.githubusercontent.com/wpmycu-spec/DUT/refs/heads/downloads/v0.3.4/DUT-LAN.zip)**。Windows 双击 `start-lan.cmd`，macOS 或 Linux 运行 `sh ./start-lan.sh`。按提示选网卡和「主世界首页」，把地址发给同一局域网的同学。[联机指南](docs/联机.md) |
+| 一个人随便逛 | 下载 **[DUT-play.zip](https://raw.githubusercontent.com/wpmycu-spec/DUT/refs/heads/downloads/v0.3.5/DUT-play.zip)**，解压后用支持 WebGL 2 的 Chrome 或 Edge 打开 `云游大工.html`。 |
+| 和室友一起玩 | 房主安装 Python 3.10 或更新版本，再完整解压 **[DUT-LAN.zip](https://raw.githubusercontent.com/wpmycu-spec/DUT/refs/heads/downloads/v0.3.5/DUT-LAN.zip)**。Windows 双击 `start-lan.cmd`，macOS 或 Linux 运行 `sh ./start-lan.sh`。按提示选网卡和「主世界首页」，把地址发给同一局域网的同学。[联机指南](docs/联机.md) |
 | 已有同学的邀请 | 在浏览器里打开完整链接。用主世界首页时保留「主世界」，带房间码的私有邀请需在「同学在线」点「加入房间」。按 **O** 或点在线人数找人。手机请横屏。[手机与离线](docs/手机与离线.md) |
 
 第一次进校，选 **「去凌水湖逛逛」** 就能在东岸看红桥和湖心亭。想从西南门出发，选 **「自由漫游」**。有存档时，选 **「继续漫游」** 回到上次的位置。
@@ -54,7 +54,7 @@
 
 | 西南门 · 团长来迎新 | 音乐喷泉 · 盛夏星夜 |
 | :---: | :---: |
-| ![长毛猫团长在西南门抬起前爪](docs/lingshui/cat.jpg) | ![夏夜的音乐喷泉，水柱与灯光在池中交错](docs/lingshui/fountain.webp) |
+| ![雪后的西南门，长毛猫团长在南瓜窝旁抬起前爪](docs/lingshui/cat.jpg) | ![夏夜的音乐喷泉，水柱与灯光在池中交错](docs/lingshui/fountain.webp) |
 
 **找回自己的机位。** 从手册或右上角天气打开[取景地图鉴](campus/取景地图鉴.md)。按季节筛选 12 个机位，点一张照片就能走进画面。试试把凌水湖畔的初雪换成夏日夕阳，再按 **P** 取景。在「校园任务」中打开「凌水寻景」，还可以按提示完成五个机位的构图挑战。联机默认和同学共享四季、天气和昼夜。手选天色只影响本机，3 分钟后自动同步。拍到喜欢的照片记得下载，会话相册会在离开或刷新后清空。
 
@@ -64,17 +64,20 @@
 | :---: | :---: |
 | ![七七足球场树影里的拼接足球，草地另一头是球门](docs/lingshui/football.webp) | ![夕阳透过红色桥拱，北侧步道旁是一排蔷薇花栏](docs/lingshui/rose.webp) |
 
-## 本版亮点 · 凌水四季 HD 10.2
+## 本版亮点 · 同一片天空
 
-- **校园街景**　修远路北侧的蔷薇沿着弯道连成一排。站牌标出途经站点，西南门、修齐路和书阳路的人行道上有散步的同学。走到七七足球场，找找场边的两只足球、运动包和水壶。
-- **校园生活**　试穿十套服装，认识 40 只校园猫。可以去西南门找「团长」，也可以去悦读时光找「折角」。小凌的手账会记住第一次赴约和留念的选择。
-- **画面与操控**　傍晚的斜阳能照进教室，夜间只向显卡提交镜头附近可能可见的灯晕。湖面倒影和人物骨骼减少了重复计算与传输。设置面板更紧凑，飞行升降提速 50%。
+[看 24 秒短片《同一片天空》](https://raw.githubusercontent.com/wpmycu-spec/DUT/refs/heads/downloads/v0.3.5/DUT-lake.mp4)　游戏内逐帧录制，无声。
+
+- **跟着天色散步**　四季、天气和昼夜默认自动变化。每 24 分钟过一天，每天凌晨 4 点换季。偶尔，晨雾会沿着湖面散开。想拍夜雾里的彩虹桥，可以手选「大雾」和「星夜」。
+- **在湖边歇一会儿**　站定后，同学会轻轻转移重心，偶尔抬手扶一扶背带。调整了肩颈、四肢和衣物的比例，起步、转身和落地也更连贯。联机时优先加载身边同学的细节。
+- **在窝边等一只猫**　在地图里找「小铃铛」，停在凌水湖边看它慢慢眨眼。令希图书馆的「红砖」喜欢待在两只软窝中间。校园里有 12 个窝，分布在 10 处。小木屋里铺着软垫，冬天南瓜窝顶上会落一层雪。
+- **湖岸和街景**　修复蓝调时分湖面倒影的跳动、五史堂橱窗闪纹和步道上的杂草穿插。
 
 ## 常用操作
 
 | 操作 | 电脑 | 手机横屏 |
 | --- | --- | --- |
-| 走路与转向 | **WASD** 移动，鼠标环顾，**L** 释放或锁定鼠标 | 左手推摇杆，右手滑动视角 |
+| 走路与转向 | **WASD** 移动，按住 **C** 蹲行，鼠标环顾，**L** 释放或锁定鼠标 | 左手推摇杆，右手滑动视角 |
 | 设置 | 按 **Tab** 开关设置，全屏时也可用 | 点右上角齿轮 |
 | 冲刺 | 步行、骑车、飞行时按住 **Shift**，松开恢复 | 点加速图标切换 |
 | 校园地图 | 按 **M** 看全校，滚轮缩放，拖动平移 | 点左上角小地图，双指缩放 |
@@ -105,7 +108,7 @@ sh ./start-world.sh
 
 Windows 可运行 `py -3 -B tools/build.py`，再双击 `start-world.cmd`。本机入口为 [127.0.0.1:19490](http://127.0.0.1:19490/)，构建生成的单机文件位于 `云游大工/云游大工.html`。
 
-- **发布包**　运行 `python3 -B tools/release.py --out dist`，生成单机 HTML、联机整包、静态网站和校验清单。也可下载 [DUT-web.zip](https://raw.githubusercontent.com/wpmycu-spec/DUT/refs/heads/downloads/v0.3.4/DUT-web.zip)，解压到 HTTPS 目录，提供网页单人漫游。
+- **发布包**　运行 `python3 -B tools/release.py --out dist`，生成单机 HTML、联机整包、静态网站和校验清单。也可下载 [DUT-web.zip](https://raw.githubusercontent.com/wpmycu-spec/DUT/refs/heads/downloads/v0.3.5/DUT-web.zip)，解压到 HTTPS 目录，提供网页单人漫游。
 - **自建主世界**　先在本机试跑，再按[联机部署](docs/联机部署.md)配置 HTTPS。普通入口 `/` 和省电入口 `/?lite=1` 连接同一服务。发行包不含预设公网服务器或私人邀请。
 - **开发与对照**　运行 `python3 -B tools/showcase.py` 可在 `dist` 生成项目画册。更多测试命令见[验收说明](docs/验收.md)。
 
