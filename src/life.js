@@ -1703,6 +1703,15 @@ function buildLife(B) {
     seed=prev;
   }
 
+  // A two-link planar solver. Positive bend moves the knee forward;
+  // negative bend folds an elbow behind the hand. Avoids floating feet.
+  const bendPoint=[0,0];
+  function hinge(y,z,p,q,first,second,bend) {
+    const v=p-y,w=q-z,d2=max(.0001,v*v+w*w);
+    const u=(d2+first*first-second*second)/(2*d2),b=bend*sqrt(max(0,first*first/d2-u*u));
+    bendPoint[0]=y+v*u+w*b;bendPoint[1]=z+w*u-v*b;
+    return bendPoint;
+  }
   // The north bank's timber seats are registered by the lake builder.
   // Sample both feet only once, after stair and board heights are final.
   // Keep these choices independent of the seeded routes and gulls.
@@ -1713,12 +1722,18 @@ function buildLife(B) {
       const a=person(WALK,i%2?.374:-.374);
       const {y,yaw}=seat,sn=sin(yaw),cs=cos(yaw);
       // Sit near the front edge so even the shortest shins clear the riser.
-      const x=seat.x+.052*sn,z=seat.z+.052*cs;
-      a.seat={x,y,z,yaw};a.gear=i%3===1?1:0;a.cohort=i>>1;
+      const x=seat.x+.052*sn,z=seat.z+.052*cs,hip=.073;
+      a.seat={x,y,z,yaw,hip};a.gear=i%3===1?1:0;a.cohort=i>>1;
       a.feet=[-1,1].map(s=>{
         const u=.093*s*a.size,v=(.482+.016*sin(s+a.phase))*a.size;
         const floor=B.floor(x+u*cs+v*sn,z-u*sn+v*cs);
-        return [(floor-y)/a.size+.095,v/a.size];
+        // Share each planted leg's exact knee between both levels and
+        // the hand resting on it. The lower tread can be a different
+        // height under each shoe and students are different sizes.
+        const ay=(floor-y)/a.size+.095,az=v/a.size;
+        const knee=hinge(hip,0,ay,az,.39,.383,1).slice();
+        const slope=atan2(knee[0]-hip,knee[1]),rise=sin(slope),reach=cos(slope);
+        return {ay,az,knee,slope,wristY:hip+.269*rise+.114*reach,wristZ:.269*reach-.114*rise};
       });
       seated.push(a);
     }
@@ -1867,15 +1882,6 @@ function buildLife(B) {
     }
   }
 
-  // A two-link planar solver. Positive bend moves the knee forward;
-  // negative bend folds an elbow behind the hand. Avoids floating feet.
-  const bendPoint=[0,0];
-  function hinge(y,z,p,q,first,second,bend) {
-    const v=p-y,w=q-z,d2=max(.0001,v*v+w*w);
-    const u=(d2+first*first-second*second)/(2*d2),b=bend*sqrt(max(0,first*first/d2-u*u));
-    bendPoint[0]=y+v*u+w*b;bendPoint[1]=z+w*u-v*b;
-    return bendPoint;
-  }
   // The tiny portion of fringe below a hat brim fits on two bands.
   function underBrim(rows){
     const left=[],right=[];
@@ -2039,10 +2045,10 @@ function buildLife(B) {
   function face(parent,a,level,clock,season,ride,run,phase) {
     // A positive offset is the companion standing on the right. Look
     // back across the pair, taking turns instead of staring at the player.
-    const chat=a.pair?smooth(.4+.65*sin(clock*.93+a.phase)):0;
-    const up=ride?(a.electric?-.18:-.25):run?-.113:(a.gear===2?.116:-.009)+.023*sin(phase);
-    const nod=chat*.048*sin(4.53*clock+a.phase)+a.wave*.036*sin(3.807*clock+a.phase);
-    const yaw=sin(clock*.71+a.phase)*(ride||run?.054:a.pair?.083:.16)
+    const seat=a.seat,chat=seat?seat.chat:a.pair?smooth(.4+.65*sin(clock*.93+a.phase)):0;
+    const up=seat?seat.pitch:ride?(a.electric?-.18:-.25):run?-.113:(a.gear===2?.116:-.009)+.023*sin(phase);
+    const nod=seat?seat.nod:chat*.048*sin(4.53*clock+a.phase)+a.wave*.036*sin(3.807*clock+a.phase);
+    const yaw=seat?seat.turn:sin(clock*.71+a.phase)*(ride||run?.054:a.pair?.083:.16)
       -a.pair*(.25+chat*1.18)*(1-min(1,abs(a.look)))+a.look+(ride?.59*a.steer:0);
     // A 24 cm face and a narrower jaw. Hair, helmets, glasses and the
     // origin of a winter breath must turn and scale with the same skull.
@@ -2143,7 +2149,8 @@ function buildLife(B) {
       sew(head,lipLine,0x78363d,s,(round?.944:.921)+.119*smile,1+curl,1,.066*curl);
     }
     part(egg,head,0,-.0682,faceDepth(0,-.0682)+.0014,.018,.0037,.0026,0xdf8279);
-    if(chat>.03)part(egg,head,0,-.0668,faceDepth(0,-.0668)+.0021,.021,.003+chat*.007*(1+sin(clock*11+a.phase)),.004,0x803b42);
+    const voice=seat?seat.voice:chat;
+    if(voice>.03)part(egg,head,0,-.0668,faceDepth(0,-.0668)+.0021,.021,.003+voice*.007*(1+sin(clock*11+a.phase)),.004,0x803b42);
     if(a.eyeglass)part(rounded,head,0,-.004,.108,.021,.004,.008,frame);
   }
   function parkaHem(a){
@@ -2452,7 +2459,7 @@ function buildLife(B) {
     if(!ride)hipY+=s*shift*.32;
     // Pedal and bench targets are fixed in the world. Lengthen the
     // standing stride above the planted shoe without moving either foot.
-    const knee=hinge(hipY,hipZ,ankleY,ankleZ,ride?.364:.39,ride?.361:.383,1);
+    const knee=a.seat?a.feet[s>0?1:0].knee:hinge(hipY,hipZ,ankleY,ankleZ,ride?.364:.39,ride?.361:.383,1);
     const ky=knee[0],kz=knee[1];
     const shape=level===2?spar:joint,shirt=short?a.skin:a.leg;
     if(level===0){
@@ -3031,16 +3038,50 @@ function buildLife(B) {
     link(egg,palmFrame,-s*.011,-.026,.014-.017*wave,x,-.054,z,.026,.024,c,.015);
     link(joint,palmFrame,-s*(.032+.024*wave),-.072,z-.003-.006*wave,x,-.046,z,.021,.021,c,.005);
   }
-  function arms(body,a,level,season,s,phase,angle,hipY,hipZ,run,ride,sway){
+  const seatedTorso=new T.Matrix4();
+  // A relaxed hand lies across the thigh, with the fingers curving
+  // down over the knee. On a gesture the thumb turns up and inwards.
+  function lapHand(frame,s,x,y,z,slope,lift,c,level){
+    // The two simplified kneecaps are fuller than the fitted trousers.
+    const drape=level?.438:closePortrait?.51:.454;
+    const palm=bone(frame,x,y,z,drape*(1-lift)-slope-.068*lift,-s*(.175+.51*lift),-s*(.123+1.15*lift));
+    part(egg,palm,0,0,level?.049:.028,.076,.046,level?.132:.083,c);
+    if(level)return;
+    for(let j=0;j<4;j++){
+      const u=s*(j-1.5)*.0156,v=u*(1.07+.19*lift),tip=.111-.004*(j-1)**2;
+      link(spar,palm,.94*u,0,.04,u,0,.078,.016,.016,c,.002);
+      link(egg,palm,u,0,.074,v,-.006,tip,.016,.016,c,.009);
+    }
+    link(egg,palm,-s*.017,.001,.016,-s*.038,.004,.046,.025,.023,c,.013);
+    link(egg,palm,-s*.036,.004,.044,-s*.043,.001,.069,.021,.021,c,.013);
+  }
+  function arms(body,a,level,season,s,phase,angle,hipY,hipZ,run,ride,sway,seatFrame){
     const summer=season===1||(run&&season!==3),books=a.gear===2&&s===1;
     const winter=season===3&&!run,coat=winter?a.parka:summer&&!run&&a.style===5?0xede9e1:a.coat;
     const sling=s===1&&a.gear===3;
     const shape=level===2?spar:joint;
-    const side=s*((a.pony?.148:.164)+(winter?.021:0));
+    let side=s*((a.pony?.148:.164)+(winter?.021:0));
     let elbow=s*((a.pony?.19:.203)+(winter?.024:0)),palm=s*(books?.197:ride?.216:run?.179:a.pony?.209:.226);
-    const shoulderY=.467,shoulderZ=ride?.022:.004;
+    let shoulderY=.467,shoulderZ=ride?.022:.004;
     let ey,ez,hy,hz;
-    if(ride){
+    const brace=seatFrame&&a.style%2===0&&s*a.pair<0;
+    const lift=seatFrame&&s*a.pair>0?a.seat.lift:0;
+    if(seatFrame){
+      // Solve the arm in the seat's frame. Only the shoulder follows
+      // the turning torso; the lap and the supporting board stay put.
+      grip.set(side,shoulderY,shoulderZ).applyMatrix4(seatedTorso);
+      side=grip.x;shoulderY=grip.y;shoulderZ=grip.z;
+      body=seatFrame;
+      elbow=s*(.232+(winter?.019:0)-.029*lift);
+      if(brace){
+        palm=s*.249;hy=.033;hz=-.073;
+      }else{
+        const leg=a.feet[s>0?1:0];
+        palm=s*(.113-.012*lift);hy=leg.wristY+.122*lift;hz=leg.wristZ+.078*lift;
+      }
+      const arm=sqrt(.286**2-(side-elbow)**2),fore=sqrt(.258**2-(palm-elbow)**2);
+      [ey,ez]=hinge(shoulderY,shoulderZ,hy,hz,arm,fore,-1);
+    }else if(ride){
       // Solve the elbows after the fork turns and the torso sways.
       const pivot=a.electric?.424:.386,x=s*(a.electric?.216:.207);
       const z=(a.electric?.264:.454)-pivot-(closePortrait?.044:0),cs=cos(a.steer),sn=sin(a.steer);
@@ -3073,12 +3114,7 @@ function buildLife(B) {
     const free=winter&&!ride&&!a.freshman&&!a.luggage&&!a.umbrella&&!books;
     const drink=free&&s===1&&a.style===1&&!a.seat;
     const pocket=free&&!a.seat&&(a.style===4||s===-1&&(a.style===1||a.style===2));
-    if(a.seat){
-      elbow=s*.213;palm=s*.103;ey=.173;ez=.106;hy=.121;hz=.294+.013*s;
-      if(a.style%2===0&&s*a.pair<0){
-        palm=s*.258;hy=-.014;hz=-.094;ez=-.074;
-      }
-    }else if(s===1&&a.umbrella){
+    if(s===1&&a.umbrella){
       elbow=.267;palm=.25;ey=.181;ez=.018;hy=.347;hz=.153;
       sunshade(body,a,level);
     }else if(s===1&&a.luggage){
@@ -3106,7 +3142,7 @@ function buildLife(B) {
       const scale=(length*(1-w)+.244*w)/sqrt(max(.0001,dx*dx+dy*dy+dz*dz));
       palm=elbow+dx*scale;hy=ey+dy*scale;hz=ez+dz*scale;
     }
-    const grasp=ride||books||drink||s===1&&(a.luggage||a.umbrella),handColor=season===3?a.bag:a.skin;
+    const grasp=!!seatFrame||ride||books||drink||s===1&&(a.luggage||a.umbrella),handColor=season===3?a.bag:a.skin;
     // As the hand comes out to wave, reveal the glove past the pocket.
     const wave=s<0?a.wave:0,reveal=pocket?smooth(wave*6):1;
     if(level===0){
@@ -3122,6 +3158,21 @@ function buildLife(B) {
       }
     }
     if(level===0)grip.set(palm,hy,hz);
+    if(seatFrame&&!brace){
+      lapHand(seatFrame,s,palm,hy,hz,a.feet[s>0?1:0].slope,lift,handColor,level);
+      return;
+    }
+    if(brace){
+      part(egg,seatFrame,s*.251,.023,-.104,.074,.045,level===0?.092:.139,handColor,.21);
+      if(level===0){
+        for(let i=0;i<4;i++){
+          const x=.228+.015*i;
+          link(egg,seatFrame,s*x,.017,-.127,s*(x+.003*i),.011,-.181+.006*(i-1)**2,.016,.017,handColor,.007);
+        }
+        link(egg,seatFrame,s*.234,.024,-.092,s*.203,.013,-.126,.022,.022,handColor,.009);
+      }
+      return;
+    }
     if(pocket&&reveal<.94&&level===0){
       const k=1-reveal;
       part(egg,body,.119*s,hy+.014,.129,.034*k,.047*k,.029*k,a.bag,-.21,0,.49*s);
@@ -3165,32 +3216,58 @@ function buildLife(B) {
   // Friends watching the lake sit *on* the board, with knees flexed
   // to reach the next tier. Reuse the same clothes, hair and pose batches
   // as the pedestrians; there is no separate material or traffic agent.
+  const lakeGull=new T.Vector3();
+  let daylight=0;
   function watchLake(a,level,clock,season){
     at=0;
-    const {x,y,z,yaw}=a.seat,phase=clock*1.71+a.phase;
+    const seat=a.seat,{x,y,z,yaw,hip}=seat,phase=clock*1.71+a.phase;
     const frame=bone(null,x,y,z,0,yaw,0,a.size);
-    const lean=.095+.059*sin(phase*.31),hip=.073;
-    const body=bone(frame,0,hip,0,lean,-a.pair*.17,.017*cos(phase*.63));
+    // One friend looks over first, the other nods and answers. Their
+    // shared clock survives leaving the frustum and changing detail.
+    const first=a.cohort%2?a.pair>0:a.pair<0;
+    const beat=(clock+6.73*a.cohort)%(18.8+a.cohort*1.54);
+    const turn=beat-(first?.3:.86),say=beat-(first?1.19:3.4);
+    const chat=seat.chat=smooth(turn/.92)*smooth((5.97-turn)/1.18);
+    const voice=seat.voice=posing?0:smooth(say/.34)*smooth((1.68-say)/.36);
+    seat.nod=.083*smooth(1-abs(beat-(first?4.89:2.67))/.42);
+    seat.lift=voice*(.78+.22*sin(5.31*say));
+    const lean=.079+.042*sin(phase*.31)+.037*chat;
+    const twist=-a.pair*(.118+.28*chat);
+    const body=bone(frame,0,hip,0,lean,twist,.017*cos(phase*.63));
+    seatedTorso.copy(frame).invert().multiply(body);
+    // Follow the low flock's leader over the water during a pause.
+    // Capture the bird before view culling so turning the player camera
+    // cannot make a seated observer abruptly drop their gaze.
+    const gaze=daylight*smooth((beat-7.2-a.cycle)/1.5)*smooth((14.6+a.cycle-beat)/1.77);
+    seat.turn=.079*sin(phase*.42)-a.pair*1.68*chat;
+    seat.pitch=-lean+.026+.028*sin(phase*.55);
+    if(gaze){
+      const dx=lakeGull.x-x,dz=lakeGull.z-z;
+      const follow=clamp(atan2(dx,dz)-yaw-twist,-.666,.666);
+      const elevation=clamp(atan2(lakeGull.y-y-.77*a.size,sqrt(dx*dx+dz*dz)),0,.314);
+      seat.turn+=gaze*(follow-seat.turn);
+      seat.pitch+=gaze*(-elevation-lean-seat.pitch);
+    }
     part(shade,frame,0,.006,-.037,.545,1,.338,null);
     part(egg,body,0,.005,-.001,.309,.155,.19,a.leg);
     outfit(body,a,level,season,phase,false,false);
     face(body,a,level,clock,season,false,false,phase);
     for(const s of [-1,1]){
-      arms(body,a,level,season,s,phase,lean,hip,0,false,false,0);
-      const [ay,az]=a.feet[s>0?1:0];
+      arms(body,a,level,season,s,phase,lean,hip,0,false,false,0,frame);
+      const {ay,az}=a.feet[s>0?1:0];
       if(level===0)part(shade,frame,.093*s,ay-.089,az+.052,.19,1,.288,null);
       legs(frame,body,a,level,season,s,hip,0,ay,az,0,false,false);
     }
   }
 
-  function avatar(a,x,y,z,yaw,slope,level,clock,speed,season,cast=0,si=sin(yaw),co=cos(yaw)) {
+  function avatar(a,x,y,z,yaw,slope,level,clock,speed,season,cast=0,si=sin(yaw),co=cos(yaw),travel=speed*clock) {
     at=0;
     const ride=a.role===RIDE,run=a.role===RUN;
     // Keep the standing average at 1.67 m after raising the hips by
     // 37 mm for walkers and 42 mm for runners. Riders retain their
     // original scale so the hands and feet still match the bicycle.
     const sz=ride?a.size:a.size*1.67/(run?1.712:1.707);
-    const dist=(a.travel??speed*clock)/sz,step=dist/(ride?5.13:run?1.89:1.116)+a.cycle;
+    const dist=travel/sz,step=dist/(ride?5.13:run?1.89:1.116)+a.cycle;
     const phase=TAU*(step%1),bounce=cos(2*phase-(run?1.981:.87));
     const hipY=ride?(a.electric?.798:.902+.008*bounce):run?.857-.043*bounce:.832-.024*bounce;
     const hipZ=ride?(a.electric?-.28:-.215):0,angle=ride?(a.electric?.213:.344+.014*bounce):run?.176+.03*bounce:.05+.023*bounce;
@@ -3461,9 +3538,10 @@ function buildLife(B) {
   const flocks=[
     [-9,21,94,64,44,7],[-370,-325,89,74,34,7],[-930,-410,123,82,42,5],
     [238,272,147,93,47,6],[91,-488,174,103,57,5],[-520,-135,133,99,61,5],
-    [-3,83,33,35,13,3],[-359,-345,20,32,9,4],[203,276,30,61,12,4]
-  ].map(([x,z,w,d,h,count])=>({x,z,w,d,y:B.g(x,z)+h,count,phase:rnd()*TAU}));
+    [-3,83,33,35,13,3],[-359,-345,20,32,9,4,lakeGull],[203,276,30,61,12,4]
+  ].map(([x,z,w,d,h,count,leader])=>({x,z,w,d,y:B.g(x,z)+h,count,leader,phase:rnd()*TAU}));
   function birds(ctx,clock,cull,zoom) {
+    daylight=0;
     if(ctx.night>.72)return;
     for(const a of flocks){
       if((a.x-ctx.x)**2+(a.z-ctx.z)**2>(a.w+253)**2)continue;
@@ -3472,6 +3550,10 @@ function buildLife(B) {
         const theta=a.phase+(clock*8.6-i*2.26)/a.w;
         const X=a.w+sin(3.68*i)*i,Z=a.d+cos(3.68*i)*i;
         const x=a.x+X*cos(theta),z=a.z+Z*sin(theta),y=a.y+sin(clock*.497+i)+i*.77+(a.w<40?1.74:5)*cos(theta*2+i*.42);
+        if(a.leader&&!i){
+          a.leader.set(x,y,z);
+          daylight=smooth((.72-(ctx.night||0))/.24);
+        }
         if((x-ctx.x)**2+(z-ctx.z)**2>255**2)continue;
         if(cull){
           bubble.center.set(x,y,z);
@@ -3493,6 +3575,10 @@ function buildLife(B) {
 
   // Collect local passers-by, cull before solving any poses, then draw nearest first.
   const candidates=[],projection=new T.Matrix4(),frustum=new T.Frustum(),bubble=new T.Sphere(new T.Vector3(),1.52);
+  // A pair can be a full lane away from its route while passing a
+  // vehicle. Only admit the extra strip for groups that can steer.
+  const maxSidestep=2.44,swept=new T.Sphere(bubble.center,bubble.radius+maxSidestep);
+  function canSteer(c,d2){return d2<=(c.role===RUN?8.5**2:94**2)}
   // Project the frustum side planes onto XZ before sampling terrain.
   // A nonnegative sum of two planes with opposite Y terms excludes
   // only points the sphere test already rejects, at *any* elevation.
@@ -3505,6 +3591,7 @@ function buildLife(B) {
     if(n.y!==0&&m.y*n.y>=0)return result.set(0,0,1);
     const b=n.y===0?0:-n.y/m.y;
     result.set(n.x+b*m.x,n.z+b*m.z,side.constant+b*other.constant+(1+b)*(bubble.radius+.001));
+    result.z+=maxSidestep*Math.hypot(result.x,result.y);
   }
   function outside(clip,c){
     return clip.x*(clip.x>0?c.x1:c.x0)+clip.y*(clip.y>0?c.z1:c.z0)+clip.z<0;
@@ -3532,8 +3619,10 @@ function buildLife(B) {
     const y=streetHeight(c,x,z),d2=range+(ctx.h-y-.85)**2;
     if(d2>145**2)return;
     bubble.center.set(x,y+.83,z);
-    if(inView&&!close&&!frustum.intersectsSphere(bubble))return;
+    const edge=inView&&!close&&!frustum.intersectsSphere(bubble);
+    if(edge&&(!canSteer(c,d2)||!frustum.intersectsSphere(swept)))return;
     const f=g.sample||(g.sample={});
+    f.edge=edge;
     f.checkView=close&&inView;
     f.x=x;f.y=y;f.z=z;f.d2=d2;
     f.yaw=path[k+4];
@@ -3643,11 +3732,17 @@ function buildLife(B) {
       (typeof mode==='undefined'||!mode||mode.kind==='run');
     if(onStreet){
       const x=person.x-foot.x,z=person.z-foot.z,step=Math.hypot(x,z);
-      const moving=foot.person&&dt>.001&&dt<.4&&step>.002&&step<dt*14;
+      // Boosted bikes reach 15.8 m/s on a flat road and 19.12 downhill.
+      // Keep predicting those approaches, but ignore a mount or teleport.
+      const riding=person.action==='bike'&&Number.isFinite(person.yaw);
+      const moving=foot.person&&riding===foot.riding&&dt>.001&&dt<.4&&
+        step>.002&&step<dt*(riding?21:14);
       foot.ux=moving?x/step:0;foot.uz=moving?z/step:0;
       const speed=moving?step/dt:0;
-      foot.reach=min(3.35,speed*min(.39,.073*speed));
-      foot.riding=person.action==='bike'&&Number.isFinite(person.yaw);
+      // At full speed a bicycle crosses more than six metres during
+      // the sidestep. Give the pedestrian the same reaction time.
+      foot.reach=min(riding?6.65:3.35,speed*min(.39,.073*speed));
+      foot.riding=riding;
       if(foot.riding){
         // The avatar's yaw is its facing, including a stopped bicycle.
         // The camera and bell use the walker's opposite Z convention.
@@ -3680,7 +3775,9 @@ function buildLife(B) {
       if(!steering&&(x-sight.x)**2+(z-sight.z)**2<(r+.09)**2&&abs(sight.h-y)<2.33&&
          !aboveWalker(c,actor,x,y,z))return true;
       const a=x-foot.x,b=z-foot.z;
-      if(abs(a)>5||abs(b)>5||abs(y-foot.person.y)>2.12)return false;
+      // Include the extended front wheel sweep in the broad phase.
+      const extent=steering&&foot.riding?3+foot.reach:5;
+      if(abs(a)>extent||abs(b)>extent||abs(y-foot.person.y)>2.12)return false;
       if(foot.riding)return byWheels(a,b,r,foot.ux,foot.uz,steering?1.64+foot.reach:1.61,steering?.394:.28);
       const d=steering?clamp(a*foot.ux+b*foot.uz,0,foot.reach):0;
       return (a-d*foot.ux)**2+(b-d*foot.uz)**2<(r+(steering?.352:.18))**2;
@@ -3700,7 +3797,7 @@ function buildLife(B) {
   // A local steering pass follows the mapped lanes but keeps pedestrians from
   // walking straight through a tree, an outdoor exhibit or the photographer.
   function steer(c,g,f,t,ctx,progress) {
-    if(f.d2>94*94||c.role===RUN&&f.d2>8.5**2)return;
+    if(!canSteer(c,f.d2))return;
     const ride=c.role===RIDE,direction=g.reverse?-1:1;
     const sn=sin(f.yaw),cs=cos(f.yaw),room=g.friend?.69:g.agent.luggage?.57:.332;
     const look=(ride?2.54:c.role===RUN?1.96:1.14)*direction;
@@ -3765,8 +3862,11 @@ function buildLife(B) {
         prefer=side*(cs*bell.v+sn*bell.u)>0?1:-1;
       }
       let blocked=true;
-      const local=beside&&beside===foot.person;
-      const side=beside?(f.x-beside.x)*cs-(f.z-beside.z)*sn:0;
+      // A fast rider is still outside the shoulder check when the
+      // sidestep starts. Choose the passing side before closing that gap.
+      const shoulder=beside||(c.role===WALK&&foot.riding?foot.person:null);
+      const local=shoulder&&shoulder===foot.person;
+      const side=shoulder?(f.x-shoulder.x)*cs-(f.z-shoulder.z)*sn:0;
       const sharing=local?(inPath(f.x,f.y,f.z,radius,true)||
         inPath(f.x+sn*look,f.y,f.z+cs*look,radius,true)||
         inPath(f.x+sn*look*.46,f.y,f.z+cs*look*.46,radius,true)):
@@ -3802,7 +3902,9 @@ function buildLife(B) {
         g.shift=(g.shift+2*direction*progress)%c.length;
         g.shift=(g.shift+c.length)%c.length;
         g.turnUntil=t+.85;
-        if((ride||c.pavement||beside)&&!arriving&&continuous)g.brake=t;
+        if((ride||c.pavement||beside)&&!arriving&&continuous){
+          g.brake=t;c.hasStops=true;
+        }
       }
       // The centreline is still blocked during the turn cooldown.
       // Keep the occupied shoulder until the way back is clear.
@@ -3821,7 +3923,7 @@ function buildLife(B) {
     // would be inside the obstacle, then reassess one stride later.
     if(freeRoam&&continuous&&target*prev<0&&
       !roomAt(c,f.x+cs*g.slide,f.z-sn*g.slide,room)){
-      const side=Math.sign(prev)*min(c.bridge?.72:2.44,abs(prev)+min(.11,stride*.6));
+      const side=Math.sign(prev)*min(c.bridge?.72:maxSidestep,abs(prev)+min(.11,stride*.6));
       if(roomAt(c,f.x+cs*side,f.z-sn*side,room))target=g.slide=side;
       else if(!g.friend&&roomAt(c,f.x+cs*prev,f.z-sn*prev,.282))target=g.slide=prev;
     }
@@ -3886,10 +3988,27 @@ function buildLife(B) {
     }
     a.needsUpdate=true;
   }
+  // The routes themselves never move. Rebuild a slightly wider list
+  // only after leaving the last 24 m square. Still test the exact 146 m
+  // band below, in the original order, before advancing any group.
+  const nearbyPaths=[];
+  let anchorX=Infinity,anchorZ=Infinity;
+  function pathsAt(x,z){
+    if(abs(x-anchorX)>12||abs(z-anchorZ)>12){
+      nearbyPaths.length=0;anchorX=x;anchorZ=z;
+      for(const c of circuits)if(c.x0<=x+159&&c.x1>=x-159&&c.z0<=z+159&&c.z1>=z-159)
+        nearbyPaths.push(c);
+    }
+    return nearbyPaths;
+  }
   let posing=false;
   B.tick((elapsed,dt,ctx)=>{
     root.visible=!ctx.indoor;
-    if(!root.visible)return;
+    if(B.traffic)B.traffic.walkers.length=0;
+    if(!root.visible){
+      foot.person=null;
+      return;
+    }
     const hadSun=!!sun;
     if(hadSun)sunlight.array.fill(0);
     sun=(typeof uniforms!=='undefined'&&uniforms.uSun&&ctx.night<.15&&
@@ -3901,7 +4020,6 @@ function buildLife(B) {
     arriving=carScene||typeof activeScene!=='undefined'&&activeScene==='ride';
     const crowd=typeof visualOptions!=='undefined'?visualOptions?.crowd:undefined;
     const groups=arriving||!Number.isFinite(crowd)?4:clamp(Math.round(4*crowd),1,4);
-    if(B.traffic)B.traffic.walkers.length=0;
     const inView=!!(ctx.camera&&ctx.camera.isCamera);
     winterEye=inView&&ctx.season===3&&(typeof quality==='undefined'||quality!==0)?ctx.camera.position:null;
     if(inView){
@@ -3920,13 +4038,16 @@ function buildLife(B) {
       typeof visualOptions==='undefined'||visualOptions?.reflections!==false:!!ctx.mirrorWater;
     const zoom=ctx.camera?.fov?clamp(.567/Math.tan(ctx.camera.fov*PI/360),1,3):1;
     birds(ctx,elapsed,inView&&!mirrorPossible,zoom);
-    for(const c of circuits){
+    for(const c of pathsAt(ctx.x,ctx.z)){
       if(c.pavement&&arriving)continue;
       if(c.classes&&ctx.night>.55)continue;
       if(c.x0>ctx.x+146||c.x1<ctx.x-146||c.z0>ctx.z+146||c.z1<ctx.z-146)continue;
       const offscreen=inView&&(outside(leftClip,c)||outside(rightClip,c))&&
         !(foot.person&&c.role===WALK&&c.x0<foot.x+3.2&&c.x1>foot.x-3.2&&
           c.z0<foot.z+3.2&&c.z1>foot.z-3.2);
+      // Ordinary out-of-view groups follow the absolute scene clock.
+      // Only a turn cooldown or a braking history needs offscreen work.
+      if(offscreen&&!c.pavement&&!c.hasStops)continue;
       const metres=c.pace*elapsed;
       for(const g of c.group){
         if(g.cohort>=groups&&!g.agent.freshman)continue;
@@ -3939,7 +4060,7 @@ function buildLife(B) {
         // keeping footsteps and pedals in sync with the restart ramp.
         let speed=c.pace;
         if((g.wait||g.brake!==undefined)&&(arriving||elapsed<g.prev)){
-          g.brake=g.wait=g.paused=g.agent.travel=undefined;
+          g.brake=g.wait=g.paused=undefined;
         }
         if(g.brake!==undefined){
           const t=clamp(elapsed-g.brake,0,.76),ramp=clamp((t-.36)/.4,0,1);
@@ -3947,9 +4068,8 @@ function buildLife(B) {
           speed*=ramp;
           if(t>=.76){g.paused=g.wait;g.brake=undefined}
         }
-        const s=g.wait?metres-c.pace*g.wait:metres;
-        if(g.wait)g.agent.travel=s;
         if(offscreen)continue;
+        const s=g.wait?metres-c.pace*g.wait:metres;
         const along=g.reverse?(g.shift+c.length-s%c.length)%c.length:(s+g.shift)%c.length;
         const f=locate(c,g,along,ctx,inView);
         if(!f)continue;
@@ -3963,8 +4083,16 @@ function buildLife(B) {
         const shower=ctx.rain>0&&a.cycle<.68?smooth((ctx.rain-.06-a.cycle*.86)*3.25):0;
         a.spread=sunny||snowfall?1:shower;
         a.umbrella=umbrellaHand&&a.spread>.006;
-        f.speed=speed;
+        // Companions travel the same distance through a stop and restart.
+        // Each still has their own stride length and starting phase.
+        f.speed=speed;f.travel=s;
         steer(c,g,f,elapsed,ctx,s);
+        // Reject the unoccupied part of the strip before sorting,
+        // collision checks against other groups or posing any limbs.
+        if(f.edge){
+          bubble.center.set(f.x,f.y+.83,f.z);
+          if(!frustum.intersectsSphere(bubble))continue;
+        }
         f.g=g;f.c=c;
         f.sn=sin(f.yaw);f.cs=cos(f.yaw);
         f.vx=speed*f.sn;f.vz=speed*f.cs;
@@ -4050,7 +4178,7 @@ function buildLife(B) {
         detailDepth=f.d2/(zoom*zoom);
         smallParts(regularView&&detailDepth>20**2);
         portraitRange(a,level,detailDepth);
-        avatar(a,x,y,z,f.yaw,slope,level,elapsed,f.speed,ctx.season,cast,si,co);
+        avatar(a,x,y,z,f.yaw,slope,level,elapsed,f.speed,ctx.season,cast,si,co,f.travel);
         total++;if(level===0)high++;if(level===1)medium++;
       }
     }

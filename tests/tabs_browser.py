@@ -28,6 +28,8 @@ def run(context, url):
         tab.locator(f'#page button[data-act="{act}"][data-val="{value}"]').click()
 
     a = open_tab()
+    a.keyboard.press('Tab')
+    assert js(a, "document.activeElement.matches('#prologue button:focus-visible')&&screenCanvas.tabIndex===-1")
     assert js(a, "deviceBoot.maps===-1&&deviceBoot.aa")
     # Use the regular frame limiter, keeping every requestAnimationFrame
     # deadline. tickTest() clears it, masking stalls after a long title.
@@ -45,7 +47,7 @@ def run(context, url):
     a.keyboard.up('w')
     assert 7 <= timing[0] <= 9 and 1 < timing[1] < 2, timing
     print('PASS 16 s on title at 120 Hz, 24 FPS cap, 1/3 s walking:', timing, flush=True)
-    assert js(a, "activeScene==='walk'&&localSaves&&!!saveLease")
+    assert js(a, "activeScene==='walk'&&localSaves&&!!saveLease&&screenCanvas.tabIndex===0")
     a.mouse.click(495, 315)
     a.wait_for_function("sessionEval('freeMouse.active()')", timeout=10000)
     locked = js(a, "freeMouse.locked()")
@@ -57,6 +59,19 @@ def run(context, url):
                         arg=before, timeout=12000)
     after = js(a, "[walker.yaw,walker.pitch]")
     assert after[0] > before[0] and after[1] > before[1], (before, after)
+    # Chromium keeps the pointer coordinates fixed while the view turns.
+    # Releasing a camera drag over a classmate must not open a profile.
+    js(a, "window.realPick=pickStudent;window.picks=[];pickStudent=(x,y)=>picks.push([x,y]);void 0")
+    a.mouse.down()
+    a.mouse.move(583, 314, steps=3)
+    a.mouse.move(536, 287, steps=3)
+    a.mouse.up()
+    assert js(a, "picks.length===0")
+    a.mouse.down()
+    a.mouse.up()
+    assert js(a, "picks.length===1&&(!freeMouse.locked()||picks[0][0]===innerWidth/2)")
+    js(a, "pickStudent=realPick;void 0")
+    after = js(a, "[walker.yaw,walker.pitch]")
     a.keyboard.press('Escape')
     a.wait_for_function("!sessionEval('freeMouse.active()')")
     a.mouse.move(560, 270)

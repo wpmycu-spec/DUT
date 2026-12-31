@@ -186,8 +186,17 @@ const firstFrame=(()=>{
  }
  async function run(dt,opts,id){
   const panel=dom('preparing'),start=performance.now();
-  const img=document.querySelector('#winterScenery .current img');
-  if(img)dom('gpuView').src=img.currentSrc||img.src;
+  // A player may have browsed other covers before choosing the lake.
+  // Start the dissolve from the same viewpoint as the first live frame.
+  const lake=activeScene==='walk'&&scenicWalk.viewpoint()?.id==='lake';
+  const img=document.querySelector(lake?'#winterScenery picture:first-child img':'#winterScenery .current img');
+  if(img){
+   const poster=dom('gpuView');
+   // Carry the cover's crop into the loading screen, including a
+   // rotation while the GPU is still preparing the real scene.
+   for(const key of ['--focus','--tablet'])poster.style.setProperty(key,img.parentElement.style.getPropertyValue(key));
+   poster.src=img.currentSrc||img.src
+  }
   panel.hidden=false;
   function stage(label,pct){
    check(id);

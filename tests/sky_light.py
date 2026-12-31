@@ -70,6 +70,21 @@ window.sampleLighting=()=>{
   }
   prior=next
  }
+ // Low-setting sunset from the east bank. Exclude the lower cloud
+ // atlas and its edges, then pan the high veil through half a pixel.
+ season=2;elapsed=7.4;setU('uTime',elapsed);setLighting(1);campusWeather.restore({weather:'clear'});
+ setU('uFineLight',0);setU('uLow',1);
+ eye.fov=35.6;eye.lookAt(-60.65,2.247,-25.27);
+ const overLake=offset=>{eye.setViewOffset(704,396,offset,0,w,h);return frame()};
+ const start=overLake(0),shift=overLake(.5);
+ let changes=0,largest=0;
+ for(let y=5;y<77;y++)for(let x=128;x<275;x++){
+  const k=4*(x+(h-1-y)*w);
+  const d=max(...[0,1,2].map(c=>abs(start[k+c]-shift[k+c])));
+  largest=max(d,largest);
+  if(d>2)changes++
+ }
+ if(!largest||changes>110||largest>7)throw Error('Unstable low-cost sunset '+[changes,largest]);
  eye.clearViewOffset();renderer.setRenderTarget(null);
  // A flat window at the edge of a jamb cannot borrow a reflected
  // direction from the wall. Test the actual pixel and lens scale used
@@ -82,8 +97,37 @@ window.sampleLighting=()=>{
  const normal=glass(h,1),tele=glass(h,2),dense=glass(2*h,1);
  if(abs(normal-tele-1)>1e-6||abs(dense-tele)>1e-6||glass(h,1)!==normal)
   throw Error('Unstable window reflection '+[normal,tele,dense]);
+ // Pairs of grey swatches illuminated identically, at eye level in
+ // backlight. Compare the actual air shader across the lake and out
+ // to the distant ridge. Ratios isolate the contrast retained after surfaceTone.
+ const plate=new T.Mesh(new T.PlaneGeometry(2,2),makeShader(
+  'void main(){gl_Position=vec4(position,1.);}',sharedGL+`
+   void main(){
+    float x=floor(gl_FragCoord.x);
+    float r=x<2.?5.:x<4.?120.:x<6.?260.:550.;
+    vec3 dir=normalize(vec3(uSun.x,0.,uSun.z));
+    vec3 sampleTone=vec3(mod(x,2.)<.5?.12:.77);
+    gl_FragColor=vec4(air(sampleTone,cameraPosition+dir*r,r),1.);
+   }`));
+ plate.frustumCulled=false;
+ room.remove(sky);room.add(plate);
+ const chips=new T.WebGLRenderTarget(8,1,{depthBuffer:false});
+ renderer.setRenderTarget(chips);
+ const aerial=[];
+ for(const fine of [0,1])for(const [s,p] of [[0,0],[1,2],[2,1],[3,2]]){
+  season=s;setLighting(p);campusWeather.restore({weather:'clear'});
+  setU('uFineLight',fine);setU('uLow',1-fine);
+  const buf=new Uint8Array(32);
+  renderer.render(room,eye);renderer.readRenderTargetPixels(chips,0,0,8,1,buf);
+  const spans=[0,8,16,24].map(i=>buf[i+5]-buf[i+1]);
+  const [near,bank,trees,ridge]=spans;
+  if(!(near>120&&near>bank&&bank>near*.66&&bank>trees&&trees>ridge&&ridge>near*.095))
+   throw Error('Loss of aerial contrast '+[fine,s,p,...spans]);
+  aerial.push(spans)
+ }
+ renderer.setRenderTarget(null);plate.geometry.dispose();plate.material.dispose();chips.dispose();
  target.dispose();cloud.dispose();
- return {open,covered,disc,hidden,peak,range,normal,tele,dense}
+ return {open,covered,disc,hidden,peak,range,normal,tele,dense,aerial,changes,largest}
 };
 """
 

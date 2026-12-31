@@ -8,13 +8,63 @@ const read=f=>fs.readFileSync(path.join(__dirname,'..',f),'utf8');
 const env={THREE,WORLD:JSON.parse(read('assets/world.json')),solidMat:new THREE.MeshBasicMaterial(),
   atob:s=>Buffer.from(s,'base64').toString('latin1'),quality:2};
 const src=['core','grading','maincourt','cycling'].map(f=>read('src/'+f+'.js')).join('\n');
-const {B,MM,ticks,scene,passable,floorAt,savedMeshes}=Function(...Object.keys(env),src+`
+const {B,MM,ticks,scene,passable,floorAt,savedMeshes,batches,triBatches}=Function(...Object.keys(env),src+`
   // Capture the real static LOD registration without the WebGL renderer.
   function staticItem(obj){savedMeshes.push({obj})}
   fitStreetGrades();indexCampusRoads();buildMainCourt(B);
-  return {B,MM,ticks,scene,passable,floorAt,savedMeshes};
+  return {B,MM,ticks,scene,passable,floorAt,savedMeshes,batches,triBatches};
 `)(...Object.values(env));
 const axis=B.frame(-5.38,100.75,-.0431),porch=B.frame(-1.86,19.19,.0091);
+// Check the assembled transforms, independent of the terrain samples
+// used by the builder. No downhill corner can float above the paving.
+let supports=0;
+const matrix=new THREE.Matrix4(),v=new THREE.Vector3();
+for(const row of batches.values()){
+  if(row.kind!=='b')continue;
+  const m=row.m,c=row.a;
+  for(let i=0;i<row.count;i++){
+    if(c[4*i+3]!==MM.flat)continue;
+    matrix.fromArray(m,16*i);
+    if(Math.abs(v.setFromMatrixColumn(matrix,0).length()-.927)>.0001||
+       Math.abs(v.setFromMatrixColumn(matrix,2).length()-.194)>.0001)continue;
+    for(const x of [-.5,.5])for(const z of [-.5,.5]){
+      v.set(x,-.5,z).applyMatrix4(matrix);
+      const gap=v.y-B.g(v.x,v.z);
+      assert(gap<=.001&&gap>-.015,'花槽支脚离地或埋入过深 '+gap);
+    }
+    supports++;
+  }
+}
+assert.equal(supports,48);
+// A ray should meet the level wooden rim above, and the soil below.
+// Exclude the flower crowns and use the real front-facing triangles.
+const rays=[];
+for(const side of [-1,1])for(let j=0;j<8;j++){
+  const x=side*13.074,z=-45.817+(j-3.5)*3.963,h=axis.g(x,z);
+  for(const [u,w] of [[0,0],[-.524,0],[.524,0],[0,-1.681],[0,1.681]]){
+    const [px,pz]=axis.pt(x+u,z+w);
+    rays.push({ray:new THREE.Ray(new THREE.Vector3(px,h+1,pz),new THREE.Vector3(0,-1,0)),
+      wood:!!(u||w),height:-Infinity});
+  }
+}
+const a=new THREE.Vector3(),b=new THREE.Vector3(),c=new THREE.Vector3();
+for(const batch of triBatches.values())for(let i=0;i<batch.indexCount;i+=3){
+  const j=batch.idx[i],finish=batch.c[4*j+3];
+  if(finish!==MM.wood&&finish!==MM.stone)continue;
+  a.fromArray(batch.p,j*3);
+  if(a.z<35||a.z>75||Math.abs(a.x)>23)continue;
+  b.fromArray(batch.p,batch.idx[i+1]*3);c.fromArray(batch.p,batch.idx[i+2]*3);
+  for(const sample of rays){
+    if(!sample.ray.intersectTriangle(a,b,c,true,v))continue;
+    const h=v.y-sample.ray.origin.y+1;
+    if(h>sample.height){sample.height=h;sample.finish=finish}
+  }
+}
+for(const {wood,height,finish} of rays){
+  assert.equal(finish,wood?MM.wood:MM.stone);
+  assert(wood?height>.744&&height<.755:height>.7&&height<.725,'花槽木边或土面高度异常 '+height);
+}
+console.log('主楼 16 只花槽的支脚、四面木边和土面通过');
 const details=()=>scene.children.filter(m=>m.name.startsWith('主楼')&&m.name.endsWith(' · 雪沿'));
 const route=[axis.pt(0,39.65),axis.pt(0,-20.386),porch.pt(-9.83,12.76),porch.pt(0,10)];
 for(const s of [-1,1]){

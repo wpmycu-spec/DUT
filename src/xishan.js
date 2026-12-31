@@ -1809,10 +1809,32 @@ function buildXishan(B) {
     // https://news.dlut.edu.cn/info/1022/159115.htm 图 0、1。
     // 横向由南至北排布，窄窗组三跨位于两个挑出的窗盒之间。
     const brick='#ad5544',plane='#a04e3f',frame='#374552',silver='#b8b9b2';
-    for(const [x,w,d,top] of [[-13.35,7.49,1.215,14.82],[-.98,7.713,.837,14.793],[6.117,3.36,1.094,14.91],[15.863,2.68,.86,16.75]]){
+    for(const [x,w,d,top,tone] of [[-13.35,7.49,1.215,14.82,brick],[-.98,7.713,.837,14.793,'#b35d49'],
+      [6.117,3.36,1.094,14.91,'#a75142'],[15.863,2.68,.86,16.75,'#ac5341']]){
       const depth=x< -12?d-.179:d;
-      f.box(x,(top+4.43)/2,depth/2-.031,w,top-4.43,depth+.066,brick,0,'brick');
+      f.box(x,(top+4.43)/2,depth/2-.031,w,top-4.43,depth+.066,tone,0,'brick');
       f.box(x,top+.069,d/2-.09,w+.12,.146,d+.28,cap,0,'metal');
+      // Turn the coping down over the brick. Keep a dark, recessed bed
+      // below the bright fold so that each bay reads in backlight too.
+      const l=x-w/2-.06,r=x+w/2+.06;
+      f.face([[l,top+.142,d+.05],[r,top+.142,d+.05],
+        [r,top+.088,d+.126],[l,top+.088,d+.126]],'#c4c4bc','metal');
+      fivePanel(f,x,top+.031,d+.126,w+.12,.114,'#848987','metal');
+      f.face([[l,top-.026,d+.126],[r,top-.026,d+.126],
+        [r,top-.026,d+.018],[l,top-.026,d+.018]],'#565d61','metal');
+      for(const u of [l,r]){
+        f.face([[u,top-.026,d+.126],[u,top-.026,d+.018],[u,top-.004,d+.018],
+          [u,top-.004,d+.05],[u,top+.142,d+.05],[u,top+.088,d+.126]],'#858784','metal');
+      }
+      // Turn the reveals into the wall and leave enough separation for
+      // the depth buffer from the opposite bank, including a bicycle view.
+      fivePanel(f,x,top-.089,d+.042,w,.126,'#76382f','brick');
+      for(const u of [x-w/2,x+w/2]){
+        f.face([[u,top-.026,d+.042],[u,top-.152,d+.042],
+          [u,top-.152,d],[u,top-.026,d]],'#76382f','brick');
+      }
+      f.face([[x-w/2,top-.152,d+.042],[x+w/2,top-.152,d+.042],
+        [x+w/2,top-.152,d],[x-w/2,top-.152,d]],'#76382f','brick');
       f.box(x,4.443,d*.51,w+.087,.188,d+.214,plane,0,'brick');
     }
     fiveInsetRow(f,-len/2+.059,-9.605,5.183,9.739,5.236,8.382,1.218,brick,'brick',[
@@ -1828,6 +1850,12 @@ function buildXishan(B) {
         const inset=x>1&&x<4.5;
         const pane=inset?'#203643':vertical?'#48627a':k?'#304a62':'#435363';
         sash(f,x,y,w,h,pane,Math.max(1,Math.round(w/1.222)),vertical?3:2,z,plane);
+        // Shaded return under the lintel and the folded drip on the
+        // outside of the sill. Leave the inclined opening vents clear.
+        fivePanel(f,x,y+h/2-.051,z+.136,w-.018,.107,'#202c36','metal');
+        const left=x-w/2-.09,right=x+w/2+.09,bottom=y-h/2-.0835;
+        f.face([[left,bottom,z+.271],[right,bottom,z+.271],
+          [right,bottom-.046,z+.237],[left,bottom-.046,z+.237]],'#626e76','metal');
         if(vertical&&x<2&&k===0){
           // Top-hinged vent below the continuous transom, opened to the lake.
           const e=w*.437,b=y-.417*h,t=y-.022*h;

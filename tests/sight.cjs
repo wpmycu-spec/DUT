@@ -17,7 +17,7 @@ const context=vm.createContext({T,camera,savedMeshes,staticStage,viewBoxMaterial
  mat4:()=>new T.Matrix4(),min:Math.min,max:Math.max,abs:Math.abs,floor:Math.floor,
  renderer:{render(){throw Error('lost context')}},scene:{}});
 const api=vm.runInContext(source.replace(hook,
- 'return {prepare,filter,draw,depth,W,H,guard,view,pack,clipped,uploadBlocks,hidden,part,fill(d){depth.fill(d);coverage=Number.isFinite(d)?depth.length:0}}')+'\ncampusSight',context);
+ 'return {prepare,filter,draw,depth,W,H,guard,view,pack,clipped,copyInstances,uploadBlocks,hidden,part,fill(d){depth.fill(d);coverage=Number.isFinite(d)?depth.length:0}}')+'\ncampusSight',context);
 // Cover one, two and several cells. Exposing even an interior sample
 // must keep the whole range, including at equal occluder depth.
 function smallOccluders(){
@@ -74,6 +74,21 @@ function quantizedBounds(){
  console.log('PASS outward-rounded bounds and out-of-range fallback')
 }
 quantizedBounds();
+// Packed and joined spans can start at different transform and colour
+// offsets. Compare both copy paths, including the untouched neighbours.
+for(const n of [1,2,27,28,29,48,49,256]){
+ const from=Float32Array.from({length:12*(n+5)},(_,i)=>Math.sin(i)*140);
+ const paint=Uint8Array.from({length:4*(n+7)},(_,i)=>37*i+11);
+ const matrix=new Float32Array(12*(n+12)).fill(-1000);
+ const tint=new Uint8Array(4*(n+12)).fill(193);
+ const expected=matrix.slice(),colours=tint.slice(),to=9;
+ expected.set(from.subarray(36,36+12*n),12*to);
+ colours.set(paint.subarray(20,20+4*n),4*to);
+ api.copyInstances(matrix,tint,from,paint,36,20,to,n);
+ assert.deepEqual(matrix,expected);
+ assert.deepEqual(tint,colours)
+}
+console.log('PASS short and long instance copies, independent offsets and adjacent slots');
 // Sparse writes may skip clean slots, but an interrupted draw must keep
 // both ends until the driver consumes them.
 for(const stride of [4,12]){
@@ -1090,6 +1105,32 @@ function mirrorSamples(){
  assert(reduced>400&&samples>8000);
  console.log('PASS 960 mirror poses,',reduced,'smaller draw areas,',samples,'water samples with wave and streak margins')
 }
+// Three's separating-axis triangle/box test is independent of the lake's
+// half-plane clipping. Include a corner missed by three different edges
+// and a visible triangle with every vertex outside the viewport.
+function waterCorners(){
+ const file=fs.readFileSync(path.join(root,'src/render.js'),'utf8');
+ const code=file.slice(file.indexOf('const waterView='),file.indexOf('function waterFade('));
+ const visible=vm.runInNewContext(code+'\nwaterInView',{...context});
+ const view=new T.Frustum().setFromProjectionMatrix(new T.Matrix4());
+ const inner=new T.Box3(new T.Vector3(-1,-1,-1),new T.Vector3(1,1,1));
+ const outer=inner.clone().expandByScalar(.016);
+ const surface={y:0,p:[],waterIndices:[0,1,2],outcodes:new Uint8Array(3)};
+ const check=p=>{surface.p=p;return visible(surface,view)};
+ assert(!check([[1.1,1.1],[2,.5],[.5,2]]),'reflected a dry corner');
+ assert(check([[1.1,1.1],[1.5,.1],[.1,1.5]]),'dropped a visible corner');
+ assert(check([[1.01,0],[2,-1],[2,1]]),'lost the shoreline tolerance');
+ assert(check([[-5,-3],[5,-3],[0,5]]),'dropped a triangle covering the viewport');
+ let hits=0,misses=0;
+ for(let i=0;i<2000;i++){
+  const p=Array.from({length:3},()=>[rand()*12-6,rand()*12-6]);
+  const triangle=new T.Triangle(...p.map(([x,z])=>new T.Vector3(x,0,z)));
+  if(inner.intersectsTriangle(triangle)){assert(check(p));hits++}
+  else if(!outer.intersectsTriangle(triangle)){assert(!check(p));misses++}
+ }
+ assert(hits>300&&misses>300);
+ console.log('PASS water corners,',hits,'visible triangles,',misses,'dry triangles')
+}
 function mirrorGrid(){
  const file=fs.readFileSync(path.join(root,'src/render.js'),'utf8');
  const source=file.slice(file.indexOf('const mirrorDirection='),file.indexOf('function resize('));
@@ -1144,8 +1185,45 @@ function mirrorGrid(){
  sim.quality=1;sim.night=0;sample(true);
  sim.night=.3;assert.ok(!update());
  sim.season=3;assert.ok(update());assert.ok(!update());
+ sim.quality=2;assert.ok(update(true));
+ let captures=0;
+ for(let k=0;k<60;k++){
+  sim.elapsed+=1/60;
+  if(update())captures++
+ }
+ assert.equal(captures,12);
+ sim.elapsed+=1/30;eye.rotateY(.005);assert.ok(update());
+ sim.elapsed+=1/30;eye.position.z+=.01;assert.ok(update());
+ sim.elapsed+=1/30;assert.ok(!update());assert.ok(update(true));
+ sim.visualOptions.reflectionLimit=6;
+ sim.elapsed+=.125;assert.ok(!update());
+ sim.elapsed+=.05;assert.ok(update());
+ console.log('PASS 60 stationary frames,',captures,'reflections, full turn and walk rate, explicit refresh and preset limit');
+ // Browser timestamps are usually rounded to a fraction of a millisecond.
+ // A 33.3 ms pair should occupy two frames, without borrowing the same
+ // tolerance on every capture and drifting over the user's rate limit.
+ for(const [hz,tier,limit] of [[60,2,0],[90,2,0],[120,2,0],[60,1,0],[60,2,6],[60,2,10]]){
+  for(const scale of [1000,10000]){
+   sim.quality=tier;sim.visualOptions.reflectionLimit=limit;sim.elapsed=0;
+   assert(update(true));
+   const rate=limit||(tier===2?30:15);
+   let frames=0;
+   for(let i=1;i<=hz*3;i++){
+    sim.elapsed=Math.round(i*scale/hz)/scale;
+    eye.rotateY(.002);
+    if(update()){
+     frames++;
+     assert(sim.elapsed+.0008>=frames/rate,'reflection clock raced ahead');
+     assert(!update(),'same timestamp submitted twice')
+    }
+   }
+   assert.equal(frames,3*rate,'unstable pan at '+hz+' Hz, '+scale+' ticks/s')
+  }
+ }
+ console.log('PASS rounded frame clocks at 60, 90 and 120 Hz, balanced and custom mirror caps');
  console.log('PASS reflected grid alignment',count,'axes, bounded shifts, resets and inverse projection')
 }
 check().then(ranges).then(slices).then(terrain).then(groupedDraws)
  .then(()=>middleRanges()).then(()=>middleRanges('wood')).then(diningRoom).then(faceRanges)
- .then(shortTurns).then(joinedSlices).then(joinedPlants).then(mirrorSamples).then(mirrorGrid).catch(e=>{console.error(e);process.exitCode=1});
+ .then(shortTurns).then(joinedSlices).then(joinedPlants).then(mirrorSamples).then(mirrorGrid).then(waterCorners)
+ .catch(e=>{console.error(e);process.exitCode=1});

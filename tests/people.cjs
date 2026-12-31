@@ -955,6 +955,49 @@ function sidesteps(){
   }
   beside(0,false,-1);
   beside(0,true,4.5);
+
+  // Ride up to a classmate on the same road, on both sides. The
+  // approach must remain continuous at full throttle, even downhill.
+  for(const [grade,gap,third] of [[.12,.31,false],[0,.41,false],[0,-.41,true],[-.084,-.21,true]]){
+    const {b,p,u,v}=approach(),dt=1/30;
+    const speed=15.8*(1-2.5*grade),camera=new T.PerspectiveCamera(65,16/9,.18,600);
+    b.floor=(x,z)=>grade*((x-p.x)*u+(z-p.z)*v);
+    let last=0,cleared=false;
+    for(let i=0;i*dt*(speed-p.speed)<12;i++){
+      const t=i*dt,along=speed*t-12,x=p.x+u*along+v*gap,z=p.z+v*along-u*gap;
+      const person={...actor,x,z,y:b.floor(x,z),yaw:p.yaw,action:'bike'};
+      const arm=third?3:0;
+      if(third)b.traffic.players[0]=person;
+      camera.position.set(x-arm*u,person.y+(third?2.34:1.61),z-arm*v);
+      camera.lookAt(x+6*u,person.y+1.5,z+6*v);camera.updateMatrixWorld();
+      b.advance(8+t,dt,{x:camera.position.x,z:camera.position.z,h:camera.position.y,
+        camera,person,season:2,night:0,mirrorWater:null});
+      const q=b.traffic.walkers.find(a=>a.phase===p.phase);
+      assert(q,'lost classmate at bike speed '+speed+' on frame '+i);
+      const side=(q.x-p.x)*v-(q.z-p.z)*u;
+      assert(side*gap<.001&&Math.abs(side-last)<1.45*dt,'abrupt or inward sidestep');
+      if(12+p.speed*t-speed*t>2.2&&Math.abs(side-gap)>.62)cleared=true;
+      last=side;
+    }
+    assert(cleared,'sidestep came too late on grade '+grade);
+  }
+  // Changing travel mode, a cut or a short indoor visit must not
+  // project a spurious path down the road on the next outdoor frame.
+  for(const [from,to,step,indoors] of [['walk','bike',.54],['bike','walk',.34],['bike','bike',.86],['bike','bike',1,true]]){
+    const {b,p,u,v}=approach(),dt=1/30;
+    function frame(i,action,dist){
+      const person={...actor,x:p.x-u*dist+.41*v,z:p.z-v*dist-.41*u,yaw:p.yaw,action};
+      b.advance(8+i*dt,dt,{...ctx,person});
+    }
+    frame(1,from,3+step);
+    if(indoors){
+      b.advance(8+2*dt,dt,{...ctx,indoor:'class'});
+      assert.equal(b.traffic.walkers.length,0,'retained street contacts indoors');
+    }
+    frame(indoors?3:2,to,3);
+    const q=b.traffic.walkers.find(a=>a.phase===p.phase);
+    assert(q&&Math.abs((q.x-p.x)*v-(q.z-p.z)*u)<.001,'predicted across a cut');
+  }
 }
 
 function cycleBrake(){
@@ -982,6 +1025,92 @@ function cycleBrake(){
     if(i>=2&&i<=5)assert(dist<.02&&q.speed<.01,'rider rolled backwards around a roadblock');
     if(i===7)assert(q.speed>0&&q.speed<p.speed,'missing bicycle restart ramp');
     if(i===13)assert(dist>1&&Math.cos(q.yaw-p.yaw)<-.9,'failed to complete the turn');
+  }
+}
+
+function pairedRoad(){
+  const b=fixture(),dt=1/30,t=102.55,ctx={x:2070,z:-8,h:1.68,night:0,season:2};
+  b.g=()=>0;
+  b.data={roads:[{id:705,w:8.2,p:[[1615,0],[2385,0]]}]};
+  const list=b.traffic.walkers=[];
+  const code=readFileSync(join(project,'src','life.js'),'utf8');
+  Function('THREE','B',code+'\nbuildLife(B)')(T,b);
+  b.advance(t,dt,ctx);
+  const i=list.findIndex((p,j)=>p.role===0&&list[j+1]?.role===0&&p.speed===list[j+1].speed&&
+    Math.abs(p.x-ctx.x)<20&&Math.abs(Math.hypot(p.x-list[j+1].x,p.z-list[j+1].z)-.81)<.001);
+  assert(i>=0,'missing walking pair');
+  return {b,dt,t,ctx,list,pair:list.slice(i,i+2)};
+}
+
+function pairBrake(){
+  // Stop a pair well into the walk, when multiplying instantaneous speed
+  // by the whole session time would snap the companion to another step.
+  const {b,dt,t,ctx,list,pair}=pairedRoad();
+  const [p,q]=pair,u=Math.sin(p.yaw),v=Math.cos(p.yaw);
+  const x=(p.x+q.x)/2,z=(p.z+q.z)/2;
+  ctx.person={...actor,x:x+3.64*v,z:z-3.64*u};
+  b.traffic.nearby=[{x:x+u*1.77,y:0,z:z+v*1.77,half:.43,width:4.62,u,v,speed:0}];
+  // Check the rendered sway and bounce in each walker's turning frame.
+  const jackets=b.scene.getObjectByName('外套');
+  function pose(a){
+    const j=list.findIndex(w=>w.phase===a.phase);
+    assert(j>=0&&j<jackets.count,'lost companion in turn');
+    const w=list[j],m=jackets.instanceMatrix.array,k=16*j;
+    const dx=m[k+12]-w.x,dz=m[k+14]-w.z,s=Math.sin(w.yaw),c=Math.cos(w.yaw);
+    return new T.Vector3(dx*c-dz*s,m[k+13]-w.y,dx*s+dz*c);
+  }
+  const start=pair.map(pose),last=start.slice();
+  for(let frame=1;frame<=40;frame++){
+    b.advance(t+frame*dt,dt,ctx);
+    for(const [j,a] of pair.entries()){
+      const now=pose(a),w=list.find(w=>w.phase===a.phase);
+      if(frame>=2&&frame<=11)assert.equal(w.speed,0);
+      if(frame===40)assert(w.speed===a.speed&&Math.cos(w.yaw-a.yaw)<-.9);
+      assert(now.distanceTo(last[j])<(w.speed===0?.001:.018),'step jumped during turn '+[j,frame]);
+      last[j]=now;
+    }
+  }
+  ctx.person=null;b.traffic.nearby=[];
+  b.advance(t,dt,ctx);
+  for(const [j,a] of pair.entries())assert(pose(a).distanceTo(start[j])<.001,'stale step on replay');
+}
+
+function passingView(){
+  // Look along the flank of a stopped minibus. Its centreline goes
+  // offscreen before the students walking or cycling around it.
+  const {b,dt,t,ctx,list,pair}=pairedRoad();
+  const solo=list.find(a=>a.role===0&&a.x>2090),rider=list.find(a=>a.role===1);
+  assert(solo&&rider);
+  const camera=new T.PerspectiveCamera(62,16/9,.18,620),point=new T.Vector3();
+  const edge=Math.PI/2+Math.atan(1/camera.projectionMatrix.elements[0]);
+  const jackets=b.scene.getObjectByName('外套');
+  for(const [gap,people] of [[1,pair],[3,[solo]],[9,[rider]]]){
+    const a=people[0],u=Math.sign(Math.sin(a.yaw));
+    const x=a.x+gap*u*a.speed,z=(a.z+people.at(-1).z)/2;
+    b.traffic.nearby=[{x:x+u*4.2,y:0,z,half:2.76,width:1.14,u,v:0,speed:0}];
+    const cx=x-u*7,cz=z+u*1.59;
+    const view={...ctx,x:cx,z:cz,camera,mirrorWater:null,person:{...actor,x:cx,z:cz}};
+    camera.position.set(cx,ctx.h,cz);
+    for(const [i,deg] of [-2,-1.5,-1,-.5,0,.5,1,-1,0].entries()){
+      const yaw=edge+deg*Math.PI/180;
+      camera.lookAt(cx+u*Math.sin(yaw),ctx.h,cz-u*Math.cos(yaw));camera.updateMatrixWorld();
+      b.advance(t+gap+i*dt,dt,view);
+      for(const p of people){
+        const q=list.find(w=>w.phase===p.phase);
+        assert(q,'lost passing student at frame '+[gap,i]);
+        assert(Math.abs(point.set(q.x,q.y+.83,q.z).project(camera).x)<1);
+        let nearest=Infinity;
+        for(let j=0;j<jackets.count;j++){
+          const m=jackets.instanceMatrix.array,k=16*j;
+          nearest=Math.min(nearest,Math.hypot(m[k+12]-q.x,m[k+14]-q.z));
+        }
+        assert(nearest<.49,'missing visible coat');
+      }
+    }
+    // The wider steering test must not keep drawing the empty lane.
+    b.traffic.nearby=[];
+    b.advance(t+gap+.72,dt,view);
+    assert(!list.some(w=>people.some(p=>p.phase===w.phase)),'kept an offscreen lane');
   }
 }
 
@@ -1042,7 +1171,8 @@ function streets(){
   // Use the project's road index, raw elevation and real minibus. Buildings,
   // passengers and adjusted grades are checked separately in the game.
   const script=['core','mobility','bus','life']
-    .map(name=>readFileSync(join(project,'src',name+'.js'),'utf8')).join('\n');
+    .map(name=>readFileSync(join(project,'src',name+'.js'),'utf8')).join('\n')
+    .replace('let posing=false;', 'B.routes={circuits,pathsAt};let posing=false;');
   const world=require(join(project,'assets','world.json'));
   let led='',cameraFrames=0;
   const document={createElement:()=>({getContext:()=>({
@@ -1058,6 +1188,20 @@ function streets(){
   )(T,world,document,gaze,null);
   const stops=service.stops;
   assert.equal(stops.length,12);
+  // Compare the full route scan with a warm neighborhood. Cross each
+  // side of the cache boundary and teleport to the next bus stop.
+  const {circuits,pathsAt}=B.routes;
+  assert(circuits.length>150);
+  for(const p of stops){
+    const {x,z}=p;
+    assert(Number.isFinite(x+z));
+    for(const d of [0,11.999,12,12.001,23.9,-12,0]){
+      const near=c=>c.x0<=x+d+146&&c.x1>=x+d-146&&c.z0<=z-d+146&&c.z1>=z-d-146;
+      const expected=circuits.filter(near),found=pathsAt(x+d,z-d).filter(near);
+      assert.equal(found.length,expected.length);
+      assert(found.every((c,i)=>c===expected[i]),'changed pedestrian route order')
+    }
+  }
   const board=(s,dir)=>{
     assert(service.board(s.id,dir));
     assert(!service.board(s.id,dir));
@@ -1305,6 +1449,8 @@ calls();
 ambientCrowd();
 sidesteps();
 cycleBrake();
+pairBrake();
+passingView();
 bridgeWalkers();
 streets();
 sidewalkStudents();

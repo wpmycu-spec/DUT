@@ -367,6 +367,10 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
   const cheer=slot('加油',head),letter=slot('录取通知书',trunk);
   const propBones=joints.length;
   const frame=slot('自行车架'),fork=slot('转向柱'),front=slot('前轮',fork),rear=slot('后轮'),crank=slot('曲柄');
+  const saddle=slot('车座'),seatRake=.138/(.766-.295);
+  // At full steering lock the rear of the front tyre sweeps past
+  // the ball of the leading foot. Keep both pedals outside that arc.
+  const crankLength=.16,pedalOffset=.148;
   const ped=[slot('左踏板'),slot('右踏板')];
   if(!staff)for(const a of limbs)a.grasp=slot('环握'+a.s,fork);
   const patrol={height:.637,y:.535,x:[.434,.421],z:.47,depth:.002,top:.282};
@@ -379,6 +383,7 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
     a.digits=slot('指节'+a.s,a.knuckles);
     a.thumb=slot('拇指'+a.s,a.palm);
   }
+  const leaf=staff?-1:slot('银杏挂坠',trunk);
   const handBones=joints.length;
   for(const a of limbs){
     a.leg=slot('股骨'+a.s);a.knee=slot('膝盖'+a.s);
@@ -398,7 +403,7 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
   const shoeSides=24,shoePower=.784;
   // Joint centres are inside the sleeve cap. Both the pose solver and
   // the skin must use the same socket, including while reaching for props.
-  const shoulderSpan=[.169,.151,.154,.175];
+  const shoulderSpan=[.172,.153,.156,.178];
   const shoulderOf=s=>staff?.18:shoulderSpan[s.design.face];
   const lipLine=-.13;
   const fit=new Float32Array(joints.length).fill(1);
@@ -670,7 +675,7 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
     const finish=faceCut?faceCut.finish.slice():
       near&&['body','bike','rental','handlebar'].includes(name)?[]:null;
     const cuffs=name==='handlebar'?[]:null;
-    let sockets,summerPleats,flex,wrists,fingerSpans,sleeveCaps,faceSpan,crownSpan,collar;
+    let sockets,summerPleats,flex,wrists,fingerSpans,sleeveCaps,faceSpan,crownSpan,collar,zipPin;
     let partID=0;
     // Marker 254 is the rider's frame enamel. Marker 255 is private
     // to cached sections and is cleared when packing.
@@ -1052,8 +1057,11 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
       const cheekEnd=P.length;
       if(near)faceSpan=[cheekStart,cheekEnd];
       yield;
-      const iris=officer?(masculine?0x946944:0xc88348):[masculine?0x637fef:face===2?0xff7028:0xfaa259,0x5ed8c8,0xe882ce,0xea9251][features];
-      const twilight=officer?(masculine?0x232339:0x392339):[masculine?0x211f42:0x282038,0x203258,0x4b2c63,0x643044][features];
+      // Walnut through chestnut for 明眸, with a cooler shadow under the
+      // lashes. Keep the same pigments on the smaller street-distance fan.
+      const natural=!officer&&features===0,brown=[0x895737,0x985e3b,0xac6e39,0x754835][face];
+      const iris=officer?(masculine?0x946944:0xc88348):[brown,0x5ed8c8,0xe882ce,0xea9251][features];
+      const twilight=officer?(masculine?0x232339:0x392339):[0x30232c,0x203258,0x4b2c63,0x643044][features];
       const pupil=0x211625,lipsTint=skinI>4?0x854240:0xc36760;
       // Thin ribbons curl around the same surface as the underlying eye.
       function ribbon(k,c,steps,outline){
@@ -1165,8 +1173,12 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
               const flare=spot((u+.39*s)/.49,(v+.86)/.4),gleam=smooth((-v-.57)/.43);
               point(focus,x,y,depth(x,y)+.0015+.0012*(1-radius),pupil);
               if(radius<.35||radius===1)glaze(pupil,twilight,.26+.26*arc,.88+.113*arc);
-              else if(radius===.698&&v<-.41)glaze(iris,0xffe8cb,.033+.429*flare+.051*gleam+.17*grain,.932+.151*gleam);
-              else{
+              else if(radius===.698&&v<-.41){
+                // A muted amber crescent between the radial fibres. The
+                // white key reflection below should remain the brightest spot.
+                if(natural)glaze(iris,0xe8b078,.032+.165*flare+.052*gleam+.24*grain,.84+.079*gleam);
+                else glaze(iris,0xffe8cb,.033+.429*flare+.051*gleam+.17*grain,.932+.151*gleam);
+              }else{
                 const band=radius<.4?.128:radius<.5?.323:radius<.6?.59:radius<.9?.763:.12;
                 const strength=(.051+arc*(1.19+grain)+.268*flare+grain*.18)*band;
                 glaze(twilight,iris,clamp(strength),.673+.446*arc+.31*grain);
@@ -1198,7 +1210,8 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
               point(focus,-.01+r*cos(a),.033+2.21*gleam*r*sin(a),.0114,cream);
               I.push(first,first+1+j,first+1+(j+1)%8);
             }
-          }else glimmer(-.0174,.017,.0084,.0147*gleam,white,14,.132);
+          }else if(natural)glimmer(-.016,.019,.0064,.0113*gleam,white,14,.132);
+          else glimmer(-.0174,.017,.0084,.0147*gleam,white,14,.132);
           if(classic){
             // A small cool reflection opposite the key light. Keep
             // the long lower crescent only on the rounder eye shape.
@@ -1451,6 +1464,9 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
       const hairline=P.length/3+count;
       const crop=!staff&&style===0&&masculine,swept=crop&&face===3;
       const crown=near,partX=swept?-.076:crop?-.021:long?.053:bun?.023:cap?0:.068;
+      // Retain the silhouette of the fine, swept tips on the simplified
+      // crown when dropping the individual locks in the distance.
+      const crest=!near&&crop&&!graduate?.019:0;
       function comb(a,t){
         const bend=.39*sin(3*a+.75*t)+.18*cos(5*a-1.2*t);
         return Math.round(124+69*Math.asin(sin(4*a+bend)));
@@ -1505,13 +1521,13 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
             const streak=smooth((flow+.28)/1.28);
             const r=belt*cos(angle)*(1+(.017+.023*rear)*flow);
             const x=.256*u*r,y=.027+(cap?.201:.232)*sin(angle),z=-.017+.247*v*r-(bun?.046:0)*t*t;
-            point(head,x,y,z,hairTone);
+            point(head,x,y+crest*smooth(t),z,hairTone);
             if(mid)glaze(hairTone,lustre,(.011+.086*streak)*sin(PI*t)**4,.75+.19*smooth(t*2.2)+.109*flow);
           }
         }
         if(j)joinRing(first,count);
       }
-      point(head,crown?partX:0,cap?.228:.259,crown?(bun?-.08:-.026):bun?-.063:-.017,hairTone);
+      point(head,crown?partX:0,cap?.228:.259+crest,crown?(bun?-.08:-.026):bun?-.063:-.017,hairTone);
       joinRing(P.length/3-1,count,false,true);
       // Comb the fringe across the forehead from an off-centre part.
       // Each section broadens above the brow then peels into finer ends.
@@ -2269,6 +2285,92 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
         if(j)I.push(i-2,i-1,i,i-1,i+1,i);
       }
     }
+    // The cloth badge and piping lie on the actual canvas. Use the same
+    // letter pattern as the campus jersey, at the size of a woven label.
+    function packTrim(first,rows,w,depth,seam,pocket){
+      const surface=panelDepth(first,16,rows,-1),start=P.length;
+      const cloth=(x,y)=>surface(x,y)+.0037;
+      for(let i=first/3;i<K.length;i++){
+        const x=abs(P[3*i])/w,y=P[3*i+1];
+        finish[2*i+1]=Math.round(105*smooth((.098-y)/.098)+67*smooth((x-.61)/.29)
+          +92*smooth((.235-y)/.056)*smooth((.88-x)/.31));
+      }
+      for(const s of [-1,1]){
+        const edge=[[.12,.88],[.2,.87],[.295,.82],[.346+depth*.4,.69],
+          [.367+depth*.46,.54],[.379+depth*.5,.39],[.384+depth*.5,.24]]
+          .map(([y,t])=>[s*t*w,y]);
+        binding(seam,edge,.005,cloth);
+        binding(pocket,edge.map(([x,y])=>[x-s*.008,y-.006]),.00145,cloth);
+      }
+      const rim=[];
+      for(const [j,[y,w]] of [[.249,.058],[.255,.07],[.301,.07],[.307,.058]].entries()){
+        rim.unshift([-w,y]);rim.push([w,y]);
+        for(let i=-2;i<=2;i++){
+          const x=w*i*.5,k=K.length;
+          point(trunk,x,y,cloth(x,y),cream);
+          if(j&&i>-2)I.push(k-6,k-5,k,k-6,k,k-1);
+        }
+      }
+      // Split the long seams at the same folds as the label itself.
+      rim.splice(4,0,[-.029,.249],[0,.249],[.029,.249]);
+      rim.push([.029,.307],[0,.307],[-.029,.307]);
+      binding(0xd4a979,rim,.0021,(x,y)=>surface(x,y)+.0054,true);
+      varsity(.26,.569,(x,y)=>surface(x,y)+.007);
+      for(let j=start;j<P.length;j+=3){P[j]*=-1;P[j+2]*=-1}
+    }
+    // A miniature of Rainbow Bridge on the zip pocket. Project the thread
+    // onto the pocket's own shell, then turn the pattern to face the back.
+    function lakePocket(first,seam){
+      const surface=panelDepth(first,12,5,-1),start=P.length;
+      const ink=(x,y)=>surface(x,y)+.003;
+      const zip=[[-.098,.157],[-.078,.162],[-.046,.166],[0,.168],[.046,.166],[.078,.162],[.098,.157]];
+      binding(seam,zip,.0055,ink);
+      binding(0xbbb9ab,zip,.0014,(x,y)=>surface(x,y)+.0052);
+      const span=[];
+      for(let i=-5;i<=5;i++)span.push([-.023+.007*i,.095+.039*(1-i*i/25)]);
+      for(const i of [2,4,6,8]){
+        const [x,y]=span[i];
+        binding(cream,[[x,.102],[x,y]],.0012,ink);
+      }
+      binding(0xfe9072,span,.0036,(x,y)=>surface(x,y)+.0047);
+      binding(cream,[[-.092,.101],[-.056,.102],[0,.102],[.043,.101]],.0025,
+        (x,y)=>surface(x,y)+.0065);
+      binding(0xb6dce4,[[-.084,.085],[-.036,.084],[.019,.085]],.002,ink);
+      binding(cream,[[-.041,.074],[.007,.074]],.0015,ink);
+      binding(cream,[[.008,.139],[.016,.136],[.021,.131],[.026,.138],[.035,.142]],.002,ink);
+      bar(trunk,bronze,[-.076,.13,ink(-.076,.13)-.004],[-.076,.13,ink(-.076,.13)+.001],.01,12);
+      // Record the centre of the slider before grading. The same point
+      // sets the pivot after the torso has been fitted to the wearer.
+      zipPin=P.length;
+      const x=.078,y=.162,front=surface(x,y),k=K.length;
+      point(trunk,x,y,front+.012,bronze);
+      for(let i=0;i<8;i++){
+        const t=TAU*i/8;
+        point(trunk,x+.008*cos(t),y+.008*sin(t),front+.001,i<4?cream:0x99522f);
+        I.push(k,k+1+i,k+1+(i+1)%8);
+      }
+      for(let j=start;j<P.length;j+=3){P[j]*=-1;P[j+2]*=-1}
+      // A split, scalloped ginkgo leaf and its curved brass stem hang
+      // from the slider. Fold the two lobes towards the central vein.
+      arc(leaf,bronze,zero,[.004,-.008,-.002],[0,-.019,-.001],.002,4,5);
+      const rim=[[0,.018],[.024,.001],[.022,-.006],[.017,-.011],[.014,-.012],
+        [.012,-.015],[.005,-.017],[.002,-.015],[0,-.009],[-.004,-.016],
+        [-.01,-.017],[-.016,-.013],[-.017,-.01],[-.023,-.007],[-.025,0]];
+      const a=K.length;
+      relief(leaf,0xf6ab35,0,-.036,-.001,rim.map(([x,y])=>({x,y})),.003);
+      for(let i=a+2;i<K.length;i++){
+        const j=3*i,u=abs(P[j])/.025;
+        P[j+2]-=.002*u;
+        glaze(0xc56d24,0xffea83,.26+.62*u+.11*((i-a)%rim.length%2));
+      }
+      for(const [x,y] of [rim[2],rim[5],rim[10],rim[13]]){
+        const k=K.length;
+        point(leaf,0,-.021,-.003,0xd98121);
+        point(leaf,.89*x+.0007,y-.034,-.0048,0xffeca4);
+        point(leaf,.89*x-.0007,y-.034,-.0048,0xffd466);
+        I.push(k,k+1,k+2);
+      }
+    }
     function drawBag(){
       const heavy=outfit===2,more=heavy?.053:0;
       if(bag===1)return;
@@ -2327,30 +2429,31 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
         // The canvas tapers towards the shoulder yoke. Leave the front
         // panel broad enough for the embroidered patch and zip pocket.
         const z=-.166-more-depth,w=.152+depth*.5,d=.0775+depth*.5;
-        loft(trunk,fabric,[[-.001-depth*.5,w*.77,d*.79,z],[.019-depth*.5,w,d,z],
-          [.16,w,d*1.05,z],[.295,w*.962,d,z],[.346+depth*.4,w*.85,d*.924,z],
-          [.381+depth*.5,w*.61,d*.75,z],[.39+depth*.5,w*.38,d*.633,z]],16,.592);
+        const first=P.length;
+        const rows=[[-.001-depth*.5,w*.77,d*.79,z],[.019-depth*.5,w,d,z],
+          [.16,w,d*1.05,z],[.225,w*.973,d*1.034,z],[.295,w*.962,d,z],[.346+depth*.4,w*.85,d*.924,z],
+          [.381+depth*.5,w*.61,d*.75,z],[.39+depth*.5,w*.38,d*.633,z]];
+        loft(trunk,fabric,rows,16,.592);
+        packTrim(first,rows.length,w,depth,seam,pocket);
         arc(trunk,seam,[-.053,.38,z],[0,.477+depth,z],[.053,.38,z],.01,6,5);
       }else cushion(trunk,fabric,0,.194,-.166-more-depth,.304+depth,.39+depth,.155+depth);
       if(!mid)return;
       const back=-.24-more-depth*1.5;
+      const panel=P.length;
       loft(trunk,pocket,[[.042,.093,.016,back],[.055,.118,.031,back],[.098,.123,.034,back],
         [.18,.119,.032,back],[.208,.096,.022,back]],near?12:8,.47);
-      cushion(trunk,cream,0,.28,back-.006,.139,.061,.023);
       if(near){
-        // Reverse the horizontal axis for the embroidery on the rear.
-        stitched(.262,back-.02,navy,-.643);
-        arc(trunk,seam,[-.107,.16,back-.027],[0,.175,back-.043],[.107,.16,back-.027],.0046,8,5);
-        for(const s of [-1,1]){
-          arc(trunk,seam,[s*.142,.16,back+.028],[s*.134,.37,back-.013],
-            [s*.039,.386+depth*.5,back+.026],.005,6,5);
+        // Deepen the turned-under perimeter, leaving the canvas face soft.
+        for(let i=panel/3;i<K.length;i++){
+          const y=P[3*i+1],edge=abs(P[3*i])/.115;
+          finish[2*i+1]=Math.round(79*edge*edge+99*smooth((.082-y)/.04)+41*smooth((y-.18)/.028));
         }
-        // A reflective strip and a little enamel mountain on the pocket.
-        bar(trunk,cream,[-.09,.087,back-.033],[.09,.087,back-.033],.0045,5);
-        for(const s of [-1,1])bar(trunk,cream,[.058+s*.024,.109,back-.035],[.058,.135,back-.035],.0043,4);
-        stamp(trunk,bead,.028,.133,back-.036,.009,.009,.006,bronze);
-      }else if(!reduced)cushion(trunk,cloth,0,.28,back-.019,.089,.019,.008);
-      bar(trunk,bronze,[-.083,.164,back-.032],[-.074,.122,back-.043],.007);
+        lakePocket(panel,seam);
+      }else{
+        cushion(trunk,cream,0,.28,back-.006,.139,.061,.023);
+        if(!reduced)cushion(trunk,cloth,0,.28,back-.019,.089,.019,.008);
+        bar(trunk,bronze,[-.083,.164,back-.032],[-.074,.122,back-.043],.007);
+      }
       // Follow the outer face of wide formal lapels and the gathered tulle.
       const wide=graduate||outfit===4||outfit===6||bridal;
       const shoulderX=wide?.153:.139,shoulderZ=wide?.153:.113+more;
@@ -2426,17 +2529,6 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
       band(navy,[.009,.197,.025,.182,.009,.145,.025,.16,.067,.145,.051,.16,
         .067,.197,.051,.182,.009,.197,.025,.182],0,.155);
       band(navy,[.051,.119,.067,.119,.051,.145,.067,.145],0,.155);
-    }
-    function stitched(y,z,colour,scale=1){
-      if(!near)return kitLetters(colour,y,z+.004);
-      // Raised D U T embroidery, following the curvature of the chest.
-      const size=abs(scale),r=.006*size,point=(x,a)=>[x*scale,y+a*size,z-(scale<0?.92:1.84)*x*x*scale];
-      const text=(x,a,X,b)=>bar(trunk,colour,point(x,a),point(X,b),r,5);
-      text(-.07,.001,-.07,.052);
-      arc(trunk,colour,point(-.07,.052),point(-.007,.029),point(-.07,.001),r,8,5);
-      text(-.016,.052,-.016,.018);text(.016,.052,.016,.018);
-      arc(trunk,colour,point(-.016,.018),point(0,-.01),point(.016,.018),r);
-      text(.039,.048,.079,.048);text(.059,.048,.059,0);
     }
     // Gold DUT embroidery along the flared sleeve, repeated around the
     // circumference. Align strokes to the curvature of the fabric.
@@ -2768,12 +2860,12 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
       }
       for(let j=start;j<P.length;j+=3){P[j]*=-1;P[j+2]*=-1}
     }
-    function varsity(y,scale=1){
-      const face=near?(x,h)=>frontPanel(x,h)+.0049:(x,h)=>.144+.044*(h-.225)-1.88*x*x;
+    function varsity(y,scale=1,patch){
+      const face=patch||(near?(x,h)=>frontPanel(x,h)+.0049:(x,h)=>.144+.044*(h-.225)-1.88*x*x);
       const stroke=(path,loop=false)=>{
         const edge=path.map(([x,h])=>[scale*x,y+scale*(h+.004-1.24*x*x)]);
-        if(near)binding(stole,edge.map(([x,h])=>[x,h-.0025]),.0085*scale,(x,h)=>face(x,h)-.0027,loop);
-        binding(letters,edge,.006*scale,face,loop);
+        if(near&&!patch)binding(stole,edge.map(([x,h])=>[x,h-.0025]),.0085*scale,(x,h)=>face(x,h)-.0027,loop);
+        binding(patch?navy:letters,edge,.006*scale,face,loop);
       };
       stroke([[-.082,0],[-.082,.028],[-.082,.054],[-.057,.054],[-.046,.047],[-.041,.039],
         [-.041,.015],[-.046,.007],[-.057,0]],true);
@@ -3175,7 +3267,7 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
             // A bent knee has a longer outside arc than the shorts.
             const inset=.24*smooth((h-.119)/.087);
             P[k]+=inset*(cx-P[k]);P[k+2]+=inset*(cz-P[k+2]);
-          }
+          }else if(sundress)P[k+2]-=.006*quad*front;
           // Localise the soft shadow below the kneecap and the long
           // highlight on the shin to the front of the leg.
           const hollowBack=hollow*back**4;
@@ -3244,7 +3336,9 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
             // Bring out the lateral ankle bone through the knit.
             P[k]+=(j===1?.0024:.0013)*s*max(0,u);
             P[k+1]+=.0024*u;
-            glaze(sock,sock,0,.926+.049*v-.086*inside+.021*(i%2),k);
+            // Occlusion from the turned cuff and the rim of the sneaker.
+            const shade=.179*smooth((y-hemY+.035)/.035)+.113*smooth((-.342-y)/.036);
+            glaze(sock,sock,0,.926+.049*v-.086*inside+.021*(i%2)-shade,k);
             continue;
           }
           // The broad bend at the front draws cloth out of the two
@@ -3254,13 +3348,20 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
           const wrinkle=(formal?.0012:.0023)*ease*dart;
           const ridge=formal?.005*front**9:.0024*knee*front**4;
           const roll=row===5?.0017*sin(4*t+.68):row===6?-.0013*sin(3*t+.71):0;
-          const gain=size+.025*thigh+.022*shin*inside+(puff?.055:formal?-.024:0)*(1-thigh);
+          // The outer head of the calf sits higher. Let the cloth taper
+          // back towards the Achilles tendon before the rolled cuff.
+          const calf=staff?0:smooth(1-abs(y+.142-.024*u)/.126);
+          const taper=staff?0:smooth(1-abs(y+.238)/.075);
+          const gain=size+.025*thigh+.022*shin*inside+(puff?.055:formal?-.024:0)*(1-thigh)
+            +.053*calf-.026*taper;
           P[k]=cx+(P[k]-cx)*gain+s*u*(wrinkle+roll);
-          P[k+2]=cz+(P[k+2]-cz)*gain+v*(wrinkle+roll+ridge);
+          P[k+2]=cz+(P[k+2]-cz)*gain+v*(wrinkle+roll+ridge)-.004*calf*back;
           if(!graduate&&!bridal&&!staff){
             const hip=smooth((y-.184)/.114);
+            const quad=smooth(1-abs(y-.171)/.168);
             P[k+2]-=(masculine?.005:.011)*hip*back*back;
-            P[k]+=s*(masculine?.001:.006)*hip*max(0,u);
+            P[k+2]+=.004*quad*front;
+            P[k]+=s*((masculine?.003:.008)*hip+.004*quad)*max(0,u);
           }
           if(row<=6)P[k+1]+=(.003*u-.002*v)*(row===5?2.5:row===6?1.6:1);
           const edge=formal?abs(v)**16:max(0,u)**18;
@@ -3651,7 +3752,7 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
     function trouserRise(a,count){
       const s=a.s,first=K.length-4*count;
       const end=count/2+2,offset=K[first]===a.leg?thighLength:0;
-      const half=staff?.168:(outfit===7?.166:.157)*(masculine?1:1.016);
+      const half=staff?.168:(outfit===7?.166:.16)*(masculine?1:1.034);
       const width=[1,.997,.948,.815],height=[-.073,-.044,-.011,.039],depth=[.106,.111,.108,.077];
       const link=(i,j)=>first+j*count+(count+s*(i-1))%count;
       for(let row=0;row<4;row++)for(let i=0;i<(row?end+1:count);i++){
@@ -4065,7 +4166,7 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
           else{
             loft(trunk,cloth,[[.034,.114,.012,.13],[.042,.129,.022,.13],
               [.068,.126,.025,.126],[.124,.085,.024,.124],[.137,.074,.018,.123]],8,.55);
-            stitched(.22,.143,letters);
+            kitLetters(letters,.22,.147);
           }
         }
       }else if(jersey){
@@ -4073,7 +4174,7 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
           if(near){
             if(sport)varsity(.274);
             else coastPrint();
-          }else stitched(sport?.284:.257,.145,letters);
+          }else kitLetters(letters,sport?.284:.257,.149);
           if(sport){
             if(near)raceBib();
             else{
@@ -5480,6 +5581,11 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
         }
       }
     }
+    // The polished shaft slides inside the painted seat tube. Leave
+    // enough overlap with the frame at the tallest saddle setting.
+    function seatPost(z){
+      bar(saddle,silver,[0,.56,z+.2*seatRake],[0,.76,z],.013);
+    }
     function drawBike(){
       const spoke=0xb9c7d0,paint=0xebb434;
       for(const k of [front,rear]){
@@ -5513,7 +5619,8 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
         bar(fork,dark,[s*.166,.901,.386],[s*.269,.901,.386],near?.02:.026,near?12:5);
       }
       if(near)for(const a of limbs)wrapGrip(a.grasp,a.s,.02);
-      cushion(frame,navy,0,.752,-.126,.171,.067,.22);
+      seatPost(-.136);
+      cushion(saddle,navy,0,.752,-.126,.171,.067,.22);
       if(far){
         // A dark open-topped basket and its coloured plate remain legible
         // beyond the point where individual wires become sub-pixel.
@@ -5541,13 +5648,13 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
           orb(fork,bronze,.139,.928,.386,.03,.024,.027,0,0,0,10,6);
         }
         joint=frame;
-        orb(frame,0xf3494d,0,.71,-.213,.033,.023,.027,0,0,0,near?8:n,near?5:v);
+        orb(saddle,0xf3494d,0,.71,-.213,.033,.023,.027,0,0,0,near?8:n,near?5:v);
         pipe(.372,.001,.342,-.49,.008,dark,.062);
         pipe(.218,.001,.29,-.49,.008,dark,.062);
       }
       bar(crank,navy,[.047,0,0],[.085,0,0],.083,near?18:10);
       if(!far)bar(crank,silver,[.084,0,0],[.091,0,0],.047,near?13:8);
-      for(const s of [-1,1])bar(crank,navy,[s*.097,0,0],[s*.097,s*.121,0],.016);
+      for(const s of [-1,1])bar(crank,navy,[s*.097,0,0],[s*.097,s*crankLength,0],.016);
       for(const k of ped)cushion(k,dark,0,0,0,.141,.039,.092);
     }
     // A rental keeps its paint, spoke pattern, basket and seat. Rebind
@@ -5565,7 +5672,7 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
         // animated foot supports. All other parts stay on this bike.
         if(bars?part!=='basket':part==='stand'||part==='drive'||part==='sprocket')continue;
         const spin=part==='front'||part==='rear';
-        const k=bars?frame:spin?(part==='front'?front:rear):
+        const k=bars?frame:spin?(part==='front'?front:rear):part==='seat'&&!electric?saddle:
           part==='fork'||part==='controls'||part==='basket'||part==='mudguard'||part==='lamp'?fork:frame;
         const offset=K.length-base;
         for(let i=base;i<(next?.base??p.count);i++){
@@ -5624,10 +5731,11 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
       }
       if(bars)return;
       if(!electric){
+        seatPost(-.163);
         for(const s of [-1,1]){
           bar(frame,dark,[.062,.295+.078*s,0],[.062,.318+.024*s,-.496],.005);
           bar(crank,silver,[0,0,0],[.099*s,0,0],.018);
-          bar(crank,navy,[s*.097,0,0],[s*.097,s*.121,0],.014);
+          bar(crank,navy,[s*.097,0,0],[s*.097,s*crankLength,0],.014);
         }
         bar(crank,navy,[.047,0,0],[.085,0,0],.083,18);
         bar(crank,silver,[.084,0,0],[.091,0,0],.047,12);
@@ -5993,7 +6101,7 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
         const rise=outfit===4||outfit===6?.009:masculine?.009:.026;
         const dart=rise*chest-.013*waistline-.004*lower;
         const tuck=masculine?.023:outfit===0?.074:.114;
-        P[j]=x*(1+(masculine?.024:-.058)*shoulder+ease*((masculine?.057:-.037)*chest
+        P[j]=x*(1+(masculine?.036:-.049)*shoulder+ease*((masculine?.057:-.037)*chest
           -tuck*waistline+(masculine?-.058:-.054)*lower));
         P[j+2]=z+ease*(waistline*(masculine?.019:.025)*back+dart*front-.009*lower*back);
         if(near&&i<garmentEnd&&K[i]===trunk&&!finish[2*i]){
@@ -6212,7 +6320,8 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
     }
     packLocal(g,'position');
     if(!reduced)packLocal(g,'normal');
-    return {g,tones:new Uint8Array(D),bare:crownSpan?g.index.count:bare};
+    const anchor=zipPin===undefined?null:V().fromBufferAttribute(g.attributes.position,zipPin/3);
+    return {g,tones:new Uint8Array(D),bare:crownSpan?g.index.count:bare,anchor};
   }
   // Only the local rider can borrow a parked bike. Share one colour
   // buffer per profile across loans, including changes of skin tone.
@@ -6535,7 +6644,7 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
     // Leave some thickness at full flexion, even in a low riding pose.
     const f=max(0,.5-.5*aim.dot(direction)),bend=sqrt(f);
     mid.position.copy(v.position).addScaledVector(direction.sub(aim),(leg?.014:.0097)*bend*(1+.1*f));
-    const width=(leg?.93:staff?1:.832)*(1+.182*f);
+    const width=(leg?(u.scale.x+v.scale.x)*.5:staff?1:.832)*(1+.182*f);
     mid.scale.set(width,sqrt(1-.846*f)*(u.scale.y+v.scale.y)*.5,width);
     mid.quaternion.slerpQuaternions(u.quaternion,v.quaternion,.5);
   }
@@ -6567,29 +6676,39 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
     const a=limbs[i],k=s.rig,side=a.s;
     // Shift the pelvis onto the stance leg, counter-rotating relative
     // to the shoulders. The foot target remains fixed on the pavement.
-    const x=side*spread,hipX=side*.087+s.shift;
+    const size=staff?1:s.torsoHeight;
+    const x=side*spread,hipX=side*.087*size+s.shift;
     if(foot){
       hipY+=side*s.shift*.36;
       hipZ+=side*s.stride.drive*s.stride.power*.012;
     }
     const dy=fy-hipY,dz=fz-hipZ,dist2=max(.00001,dy*dy+dz*dz);
-    const length=staff?.381:bike?.361:.374;
+    // The bicycle and chair stay at their physical size. Retain the
+    // student's leg length when the root switches to that fixed scale.
+    const length=staff?.381:bike?.361+.295*s.heightDelta:.374;
     // Let the knee straighten progressively near maximum extension.
     const room=length*length-.25*(dist2+(x-hipX)**2);
     const bend=foot?sqrt(lerp(max(0,room),.5*(room+sqrt(room*room+.000103))+.000115,foot.weight)/dist2):
       sqrt(max(0,length*length/dist2-.25));
     const covered=s.design.outfit===3||s.design.outfit===5;
-    k[a.thigh].scale.x=k[a.thigh].scale.z=covered?.76:.919;
-    k[a.shin].scale.x=k[a.shin].scale.z=covered?.78:.938;
-    const ky=hipY+lerp(dy*.5+dz*bend,-.025+side*.004,s.seat);
-    const kz=hipZ+lerp(dz*.5-dy*bend,.265+side*.007,s.seat);
+    // Leave room inside the bend on the raised pedal. Scaling the calf
+    // as much as the seated leg makes it fold back into the thigh.
+    const girth=1+(bike?.24:.74)*(size-1);
+    k[a.thigh].scale.x=k[a.thigh].scale.z=covered?.76:.919*girth;
+    k[a.shin].scale.x=k[a.shin].scale.z=covered?.78:.938*girth;
+    const ky=hipY+lerp(dy*.5+dz*bend,-.025+.203*s.heightDelta+side*.004,s.seat);
+    const kz=hipZ+lerp(dz*.5-dy*bend,.365+.292*s.heightDelta+side*.007,s.seat);
     // The femur slopes gently inwards. Fade the offset into the planted
     // stride, where the knee has to track the shoe through turns.
     const align=staff||bike||s.flying?0:1-(foot?foot.weight:0);
-    const kneeX=lerp(foot?(x+hipX)*.5:x,(x+hipX)*.5-side*(masculineFace(s.design.face)?.008:.016),align);
+    const kneeX=lerp(foot||bike&&!s.electric?(x+hipX)*.5:x,
+      (x+hipX)*.5-side*(masculineFace(s.design.face)?.008:.016),align);
     link(k[a.thigh],hipX,hipY,hipZ,kneeX,ky,kz,thighLength);
     link(k[a.shin],kneeX,ky,kz,x,fy,fz,shinLength);
     k[a.shoe].position.set(x,fy,fz);
+    // Keep the footprint when moving to the fixed seat or bike frame.
+    // Sole thickness stays fixed to the pedal and pavement contacts.
+    k[a.shoe].scale.set(girth,1,size);
     k[a.shoe].rotation.set(turn,foot?foot.yawLocal:bike?0:side*.061,roll,'YXZ');
   }
   function poseArms(s,i,A,X,Y,Z,elbowX,elbowY,elbowZ,fx,roll=0,twist=0,order='XZY'){
@@ -6813,13 +6932,25 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
       // As the hips settle, the arms clear the knees before coming to
       // rest. Leave extra space over the folds of a long gown.
       const seat=s.seat,arc=sin(PI*seat);
-      const restY=(sundress?.082:robe?.094:.085)/s.torsoHeight;
-      const restZ=(sundress?.194:robe?.218:.225)/s.torsoHeight;
-      poseArms(s,i,A,lerp(ex+dx,.107+.008*u,seat)+.038*arc,
-        lerp(ey-radius*cos(lift),restY+.004*u,seat)+.109*arc,
-        lerp(ez+radius*sin(lift),restZ+.014*u,seat)+.068*arc,
-        lerp(ex,.237,seat),lerp(ey,.202,seat)+.026*arc,lerp(ez,robe?.081:.043,seat)+.072*arc,
-        lerp(-lift+lerp(pitch-tip,.12,w),sundress?-1.34:robe?-1.211:-1.28,seat),lerp(lerp(bank,.54,w),-.396*u,seat),
+      const restX=.107+.006*u;
+      const long=robe&&!sundress;
+      const fabric=sundress?.111:long?.112-.003*u:outfit===7?.086:outfit<=1?.092:.095;
+      const restZ=((sundress?.22:robe?.246:.261)+.244*s.heightDelta)/s.torsoHeight+.007*u;
+      const rise=long?.142:.227;
+      const restY=(fabric+(male&&!robe?.004:0)+rise*s.heightDelta)/s.torsoHeight+
+        (s.rig[trunk].rotation.x-.055)*restZ;
+      // Solve the resting elbow from the wrist and shoulder rather
+      // than shortening the upper arm to bring a hand onto the knee.
+      const outer=puff?.245:robe?.234:.223;
+      const upper2=(male?.257:.246)**2-(outer-shoulder)**2,lower2=forearm**2-(outer-restX)**2;
+      const dy=restY-.384,d2=dy*dy+restZ*restZ;
+      const along=(d2+upper2-lower2)/(2*d2),bend=sqrt(max(0,upper2/d2-along*along));
+      poseArms(s,i,A,lerp(ex+dx,restX,seat)+.038*arc,
+        lerp(ey-radius*cos(lift),restY,seat)+.109*arc,
+        lerp(ez+radius*sin(lift),restZ,seat)+.068*arc,
+        lerp(ex,outer,seat),lerp(ey,.384+along*dy-bend*restZ,seat)+.026*arc,
+        lerp(ez,along*restZ+bend*dy,seat)+.072*arc,
+        lerp(-lift+lerp(pitch-tip,.12,w),sundress?-1.387:robe?-1.332:-1.419,seat),lerp(lerp(bank,.54,w),-.396*u,seat),
         lerp(lerp(twist,-.71,w),-1.29*u,seat));
       const palm=s.rig[limbs[i].palm];
       if(w)palm.scale.set(1+.14*w,1-.2*w,1);
@@ -6870,14 +7001,7 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
     [-.045,-.078,.023],[-.013,-.076,.019]]){
     soleRim.push([w,y,z],[-w,y,z]);
   }
-  function stepLift(contact,X,Z,y0,yaw,turn,roll,size,from,exact){
-    // The campus collision surface is static. Cache only a completely
-    // unchanged footprint on the same level. Alternative floor callbacks
-    // (e.g. a moving platform) still get sampled every time.
-    const fixed=typeof floorAt==='function';
-    if(fixed&&contact.x===X&&contact.z===Z&&contact.y===y0&&contact.yaw===yaw&&
-       contact.turn===turn&&contact.roll===roll&&contact.size===size&&
-       contact.from===from&&contact.exact===exact)return contact.lift;
+  function stepLift(X,Z,y0,yaw,turn,roll,size,from,exact){
     const cy=cos(yaw),sy=sin(yaw),cp=cos(turn),sp=sin(turn),cr=cos(roll),sr=sin(roll);
     let lift=0;
     for(const [x,y,z] of exact?soleRim:tread){
@@ -6886,12 +7010,45 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
       const rise=h-y0-size*(v*cp-z*sp);
       if(rise>lift&&rise<.345&&abs(h-from)<.47)lift=rise;
     }
-    if(fixed){
-      contact.x=X;contact.z=Z;contact.y=y0;contact.yaw=yaw;
-      contact.turn=turn;contact.roll=roll;contact.size=size;
-      contact.from=from;contact.exact=exact;contact.lift=lift;
-    }
     return lift;
+  }
+  // On static campus ground an idle walker need not sample the heel, toe
+  // and two bevels again just because the upper body is breathing. Keep
+  // one complete support solution per foot, including the deck selector.
+  // A custom floor callback (e.g. a moving platform) still runs every time.
+  function fitShoe(c,p,X,Z,yaw,size,u,lod,walking,fy,turn){
+    const from=p.y,exact=p.id==='self';
+    if(typeof floorAt==='function'&&c.x===X&&c.z===Z&&c.from===from&&c.yaw===yaw&&
+      c.size===size&&c.lod===lod&&c.walking===walking&&c.exact===exact&&
+      c.fy===fy&&c.turn===turn)return;
+    c.x=X;c.z=Z;c.from=from;c.yaw=yaw;c.size=size;c.lod=lod;
+    c.walking=walking;c.exact=exact;c.fy=fy;c.turn=turn;
+    const sn=sin(yaw),cs=cos(yaw);
+    const rear=groundAt(X-sn*.077*size,Z-cs*.077*size,from);
+    const toe=groundAt(X+sn*.144*size,Z+cs*.144*size,from);
+    let y=from,slope=0,lateral=0;
+    if(abs(toe-from)<.47&&abs(rear-from)<.47){
+      if(abs(toe-rear)<.079){
+        slope=atan2(toe-rear,.221*size);
+        y=rear+(toe-rear)*(.077/.221);
+        if(!lod){
+          const d=u*.072*size,edge=groundAt(X+cs*d,Z-sn*d,from);
+          if(abs(edge-y)<.033)lateral=clamp((edge-y)/d,-.341,.341);
+        }
+      }else{
+        // A stair nosing is a step, not an artificial steep ramp.
+        // Include only a tread the turned shoe actually reaches.
+        y=walking&&!lod&&exact?min(rear,toe):max(rear,toe);
+      }
+    }
+    turn-=slope;
+    const roll=atan2(lateral,cos(turn)-Math.tan(slope)*sin(turn));
+    fy+=soleHeight(turn,slope,lateral)-.09+(y-from)/size;
+    if(!lod){
+      const lift=stepLift(X,Z,from+fy*size,yaw,turn,roll,size,from,exact);
+      if(lift>.0005){fy+=(lift+.001)/size;y+=lift}
+    }
+    c.ground=y;c.slope=slope;c.roll=roll;c.height=fy;c.pitch=turn;
   }
   // Test both sides of a tyre's contact patch on segmented bridge decks.
   // Pitch and roll use the same YXZ order as the animated frame.
@@ -6912,6 +7069,45 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
       if(rise>lift&&rise<.249&&abs(h-p.y)<.47)lift=rise;
     }
     return lift;
+  }
+  // Steering and bank decay exponentially after stopping. Compare them
+  // with the last solved pose so a slow turn still accumulates. One
+  // microradian shifts the contact patch by less than a micrometre.
+  function fitBicycle(s,p,theta,cs,sn,radius){
+    const c=s.axles??={},dy=p.y,exact=p.id==='self';
+    if(typeof floorAt==='function'&&c.x===p.x&&c.z===p.z&&c.y===dy&&c.theta===theta&&
+       abs(c.steer-s.steer)<1e-6&&abs(c.tilt-s.tilt)<1e-6&&
+       c.radius===radius&&c.lod===s.lod&&c.exact===exact)return c;
+    let pitch=0,axleHeight=dy;
+    const rearY=groundAt(p.x-.496*sn,p.z-.496*cs,dy),frontY=groundAt(p.x+.496*sn,p.z+.496*cs,dy);
+    if(abs(rearY-dy)<.429&&abs(frontY-dy)<.429){
+      pitch=clamp(atan2(rearY-frontY,.992),-.409,.409);
+      axleHeight=.5*(rearY+frontY);
+    }
+    if(!s.lod&&abs(s.steer)>.001){
+      // The front axle sweeps a small arc around the fork. On a bend,
+      // compensate for the cross-slope as well as the bicycle's bank.
+      const left=groundAt(p.x-cs*.203,p.z+sn*.203,dy);
+      const right=groundAt(p.x+cs*.203,p.z-sn*.203,dy);
+      const cross=abs(right-left)<.188?(right-left)/.406:0;
+      const cp=cos(pitch),sr=sin(s.tilt),cr=cos(s.tilt),sf=sin(s.steer);
+      const horizontal=sr/cp-cross*cr,vertical=cr/cp+cross*sr;
+      const normal=horizontal*sf;
+      const error=clamp(.143*normal-radius*(Math.hypot(vertical,normal)-vertical),-.049,.049);
+      const k=error*cp/(.849+.143*cos(s.steer));
+      pitch+=k;axleHeight-=k*.496/cp;
+    }
+    if(!s.lod){
+      const front=wheelLift(p,true,theta,pitch,s.tilt,s.steer,axleHeight,radius);
+      const rear=wheelLift(p,false,theta,pitch,s.tilt,s.steer,axleHeight,radius);
+      if(max(front,rear)>.001){
+        pitch+=clamp((rear-front)*cos(pitch)/(.849+.143*cos(s.steer)),-.12,.12);
+        axleHeight+=.5*(front+rear)+.001;
+      }
+    }
+    c.x=p.x;c.z=p.z;c.y=dy;c.theta=theta;c.steer=s.steer;c.tilt=s.tilt;
+    c.radius=radius;c.lod=s.lod;c.exact=exact;c.pitch=pitch;c.height=axleHeight;
+    return c;
   }
   // Keep the relaxed foot targets through the first and final steps.
   function stanceWidth(s){return staff?.094:masculineFace(s.design.face)?.106:.078}
@@ -7086,10 +7282,27 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
   function currentLoan(){
     return typeof activeCycle!=='undefined'&&B.cycleModels?.[activeCycle?.model]?activeCycle:null
   }
+  // A short pendulum constrained by the canvas. Integrate the damped
+  // response analytically so the leaf settles even after a dropped frame.
+  function swingLeaf(s,dt,reset,force){
+    const pin=s.own.anchor,joint=s.rig[leaf];
+    if(reset||pin!==s.lastPin){
+      joint.position.copy(pin);
+      s.sway=force;s.swayRate=0;
+    }else{
+      const w=13,drag=4.6,fall=exp(-drag*dt);
+      const a=cos(w*dt),b=sin(w*dt)/w,x=s.sway-force,v=s.swayRate;
+      s.sway=force+fall*(a*x+b*(v+drag*x));
+      s.swayRate=fall*(a*v-b*(drag*v+(w*w+drag*drag)*x));
+    }
+    const angle=clamp(s.sway,-.46,.46);
+    joint.rotation.set(.196+.072*abs(angle),angle*.32,angle,'ZXY');
+  }
   function animate(s,p,t,dt,fresh,immediate){
     const r=s.rig,A=actions.has(p.action)?p.action:'idle';
     const {face,features,mood,height,outfit}=s.design,masculine=!staff&&masculineFace(face);
     const stature=staff?1.026+.015*sin(s.seed):studentModelScale(height);
+    s.heightDelta=staff?0:stature-studentModelScale(0);
     s.fresh=p.costume==='fresh'&&(A==='idle'||A==='crouch');
     s.studying=A==='sit'&&p.studying===true;
     const cycle=A==='bike',crouch=A==='crouch',sit=A==='sit',jump=A==='jump';
@@ -7111,13 +7324,6 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
     s.flying=!staff&&!preview&&(p.flying===true||p.activity==='飞行'||
       (p.room===''&&p.id!=='self'&&!p.costume&&A==='idle'&&outdoors&&dy-groundAt(p.x,p.z,dy)>.905));
     let pitch=0,axleHeight=dy;
-    if(cycle&&outdoors){
-      const rearY=groundAt(p.x-.496*sn,p.z-.496*cs,dy),frontY=groundAt(p.x+.496*sn,p.z+.496*cs,dy);
-      if(abs(rearY-dy)<.429&&abs(frontY-dy)<.429){
-        pitch=clamp(atan2(rearY-frontY,.992),-.409,.409);
-        axleHeight=.5*(rearY+frontY);
-      }
-    }
     if(fresh){
       s.phase=s.seed%1;s.x=p.x;s.z=p.z;s.roll=0;s.steer=0;s.tilt=0;s.turn=0;s.heading=theta;
       s.raise=s.sitting=s.pedal=0;
@@ -7126,7 +7332,9 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
       s.flair=staff?0:2*(s.seed*22.806%1)-1;
     }
     const moved=Math.hypot(p.x-s.x,p.z-s.z);
-    const tracked=dt>.001&&moved<max(2,dt*(s.flying?92:17));
+    // The fastest downhill bicycle reaches 19.12 m/s and a boosted
+    // flight can reach 126 m/s. Keep a hitch distinct from a teleport.
+    const tracked=dt>.001&&moved<max(2,dt*(s.flying?130:cycle?21:17));
     const angular=theta-s.heading,rate=tracked?atan2(sin(angular),cos(angular))/dt:0;
     const speed=tracked?moved/dt:0;
     // Ease the gesture only on free limbs. New peers, teleports, studio
@@ -7152,26 +7360,9 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
       s.flying?-clamp(.142*s.turn,-.293,.293):0;
     s.steer=lerp(s.steer,lock,1-exp(-dt*16));
     s.tilt=lerp(s.tilt,tilt,1-exp(-dt*9.5));
-    if(cycle&&outdoors&&!s.lod&&abs(s.steer)>.001){
-      // The front axle sweeps a small arc around the fork. On a bend,
-      // compensate for the cross-slope as well as the bicycle's bank.
-      const left=groundAt(p.x-cs*.203,p.z+sn*.203,dy);
-      const right=groundAt(p.x+cs*.203,p.z-sn*.203,dy);
-      const cross=abs(right-left)<.188?(right-left)/.406:0;
-      const cp=cos(pitch),sr=sin(s.tilt),cr=cos(s.tilt),sf=sin(s.steer);
-      const horizontal=sr/cp-cross*cr,vertical=cr/cp+cross*sr;
-      const normal=horizontal*sf;
-      const error=clamp(.143*normal-radius*(Math.hypot(vertical,normal)-vertical),-.049,.049);
-      const k=error*cp/(.849+.143*cos(s.steer));
-      pitch+=k;axleHeight-=k*.496/cp;
-    }
-    if(cycle&&outdoors&&!s.lod){
-      const front=wheelLift(p,true,theta,pitch,s.tilt,s.steer,axleHeight,radius);
-      const rear=wheelLift(p,false,theta,pitch,s.tilt,s.steer,axleHeight,radius);
-      if(max(front,rear)>.001){
-        pitch+=clamp((rear-front)*cos(pitch)/(.849+.143*cos(s.steer)),-.12,.12);
-        axleHeight+=.5*(front+rear)+.001;
-      }
+    if(cycle&&outdoors){
+      const axles=fitBicycle(s,p,theta,cs,sn,radius);
+      pitch=axles.pitch;axleHeight=axles.height;
     }
     // Seats and bikes keep their physical dimensions. In those poses the
     // torso carries the height adjustment and the hands target fixed props.
@@ -7222,13 +7413,16 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
       poise*smooth((adjust-4)/.63)*smooth((7.4-adjust)/.68):0;
     // Lengthen the standing stride without lifting seated riders off
     // their saddles or benches. The soles keep their old world anchors.
-    const rise=staff?.24:cycle?0:crouch?.181:.235*(1-seat);
+    // Match the change in leg reach while keeping a soft bend through
+    // the downstroke. The saddle and hips slide together along the post.
+    const post=cycle&&!s.electric?.094+.56*s.heightDelta:0;
+    const rise=staff?.24:cycle?post:crouch?.181:.235*(1-seat);
     const hipY=rise-.006*abs(settleSide)+(g?lerp(.608+breathing,.586+(.018-.039*g.jog-.009*g.dash)*cos(2*phase)-.038*g.corner+.192*min(0,g.push),g.step):
       (s.electric?.793:cycle?.824:crouch?.337:suitShot?.618:lerp(.608,.516,seat))+bob);
-    const hipZ=s.electric?-.238:cycle?-.123:crouch?-.119:
+    const hipZ=s.electric?-.238:cycle?-.123-post*seatRake:crouch?-.119:
       (sit&&s.onBench?.276*(1-smooth((s.sitting-.21)/.79)):.072*settle)-.015*seat;
     const lean=s.flying?.355+.582*s.glide:s.electric?.2:
-      cycle?.302+s.pedal*(.078+.016*bounce):crouch?.45:s.studying?.193:
+      cycle?.428+.36*s.heightDelta+s.pedal*(.067+.012*bounce):crouch?.45:s.studying?.193:
       seat?seat*(.055+.02*sin(time*1.51))+.246*settle:shutter?.086:
       (g?g.amount*(.046+.135*g.jog+.077*g.dash+.021*g.jog*sin(2*phase-.21)+g.push):0)+
       poise*((mood===3?.054:mood===5?-.018:.009)-.012*breath);
@@ -7246,6 +7440,11 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
     r[trunk].position.set(sway,hipY+shoulderLift,hipZ);
     const chestYaw=twist*.139+balance*2.3+.058*settleSide-.042*s.strap+(g?.077*g.step*g.cross:0);
     r[trunk].rotation.set(lean,chestYaw,bodyRoll,'YXZ');
+    if(s.own.anchor){
+      const step=g?.149*g.power*cos(phase-.53):.058*drive;
+      swingLeaf(s,dt,reset||immediate,still?0:-bodyRoll+step+.083*s.turn);
+    }
+    s.lastPin=s.own.anchor;
     if(cycle||s.studying)inverseChest.copy(r[trunk].quaternion).invert();
     const sundress=s.design.sundress;
     if(sundress){
@@ -7264,7 +7463,8 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
       fold.scale.set(1-.087*bend-.113*stride+.169*cross,cycle?.943:crouch?.947:1-.219*seat,spread);
       // Keep the back falling vertically while the front turns over
       // the thighs. Convert the requested overhang to the hem's frame.
-      const reach=cycle?.182:crouch?.266:.321*seat,drop=cycle?-.141:crouch?-.022:(s.lod?.069:.103)*seat;
+      const reach=cycle?.182:crouch?.266:(.321+.658*s.heightDelta)*seat;
+      const drop=cycle?-.141:crouch?-.022:(s.lod?.058:.032-.148*s.heightDelta)*seat;
       r[waist].rotation.set(0,0,0);
       r[waist].scale.setScalar(1);
       r[waist].position.set(0,(reach*sin(pitch)-drop*cos(pitch))/fold.scale.y,
@@ -7278,7 +7478,9 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
       // The leading knee lifts the front edge. Leave the trailing edge
       // long, widening the bell on each step instead of shortening it.
       const stride=g?abs(g.follow)*g.step:0;
-      const drape=s.flying?.913:cycle?.651:g?1.444-g.amount*(.072+.148*g.jog)-.054*stride:
+      // Above the standard saddle setting let the front edge fall
+      // farther, so a descending knee stays inside the pleats.
+      const drape=s.flying?.913:cycle?.651+1.5*max(0,post-.094):g?1.444-g.amount*(.072+.148*g.jog)-.054*stride:
         jump?.818:crouch?.868:lerp(1.444,.978,seat);
       const reach=s.flying?1.453:cycle?(s.lod?1.638:1.533):g?1.009+g.amount*(.492+.186*g.jog)+.316*stride:
         jump?1.455:crouch?1.7:lerp(1.009,1.318,seat);
@@ -7287,10 +7489,14 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
       // Lift the pleats over the knees, with the hem still falling toward
       // the ground. Undo that displacement on the blended waistband.
       const fold=r[hem],band=r[waist],bend=crouch?1:seat;
-      const lift=cycle?.018:.121*bend,forward=cycle?.087:crouch?.104:.072*seat;
+      // Shift the front half with the knees while leaving the trailing
+      // edge on the seat. Coarser meshes omit the protruding pleats.
+      const overhang=cycle?.277*s.heightDelta:((s.lod?.052:.033)+.4*s.heightDelta)*seat;
+      const lift=cycle?.018:.121*bend+((s.lod?.022:.005)+.2*s.heightDelta)*seat;
+      const forward=(cycle?.087:crouch?.104:.072*seat)+.4*overhang;
       fold.position.set(sway*.61,hipY+(crouch?.032:.023)+lift,hipZ+forward);
       fold.rotation.set(swingX-.017*twist,twist*.061,bodyRoll*.44);
-      fold.scale.set(width,drape,reach+.018*bounce);
+      fold.scale.set(width,drape,reach+2.57*overhang+.018*bounce);
       // The shin pulls back as the knee pushes forward. A separate
       // depth and centre for the upper folds keep the bell from bulging.
       const flex=g?g.amount*(.071+.034*g.jog):bend*.084;
@@ -7319,18 +7525,24 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
     const angle=heart?.113*sin(time*2.95):cheery?.058*sin(time*9.4):lerp(.018*nod,.132+.022*sin(time*4.1),greeting);
     // Keep the eye line and the collar stable when switching face shape.
     const officer=staff&&!s.lod,portraitFace=officer?patrolFace(s.style>>3):face;
-    const faceY=officer?patrol.y:staff?.566:headHeight[face]*.476;
+    // Adult head dimensions vary less than stature. Carry the change
+    // through the entire skull (including spectacles, lashes and hats),
+    // keeping the lower neck fixed to its original collar seam.
+    const headFit=staff?1:.956-.31*s.heightDelta;
+    const faceY=officer?patrol.y:staff?.566:headHeight[face]*.476*headFit;
     // The raised winter collar needs a little more clearance when
     // looking down. Keep the IK shoulder sockets fixed in every outfit.
     const headY=officer?patrol.height:staff?.656:outfit===2?.599:.59;
-    r[head].scale.set(officer?patrol.x[(s.style>>3)&1]:staff?.393:headWidth[face],faceY,officer?patrol.z:staff?.47:.456);
+    r[head].scale.set(officer?patrol.x[(s.style>>3)&1]:staff?.393:headWidth[face]*headFit*.978,
+      faceY,officer?patrol.z:staff?.47:.456*headFit);
     // Reach a little forward over the book. The raised collar needs
     // different clearance under each jaw, especially at the back of the neck.
     const lift=s.studying?(outfit===2?studyLift[face]:.008):0;
     const depth=officer?patrol.depth:staff?.015:headDepth;
     r[head].position.set(0,headY+.0035*breath+lift,depth+(s.studying?.029:0));
     if(!s.lod){
-      r[neckRoot].scale.copy(r[head].scale);
+      if(staff)r[neckRoot].scale.copy(r[head].scale);
+      else r[neckRoot].scale.set(headWidth[face],headHeight[face]*.476,.456);
       r[neckRoot].position.set(0,headY,depth);
     }
     // Occasionally look up from the path. In a portrait keep the gaze
@@ -7368,12 +7580,12 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
       r[hair].rotation.set(-.93*q.x+breeze+bounce*(.011+.031*swing),
         -.91*q.y+.018*nod,-.82*q.z-.019*twist,'ZXY');
       r[hair].position.set(0,0,face===2&&outfit!==3&&outfit!==5?0:s.studying?.001:.064);
-      r[hair].scale.y=1;
+      r[hair].scale.set(1,1/headFit,1/headFit);
     }else{
       const fall=s.studying?-.758*r[head].rotation.x:s.flying?.372:cycle?.119:.018;
       r[hair].rotation.set(fall+bounce*(.012+.067*swing),.029*nod-.23*look,-.042*twist-.33*tiltFace,'XYZ');
       r[hair].position.set(0,s.studying?.207*sin(r[hair].rotation.x):0,s.studying?-.017:0);
-      r[hair].scale.y=s.studying?.904:1;
+      r[hair].scale.set(1,s.studying?.904:1,1);
     }
     if(staff&&s.lod)r[mouth].position.set(0,-.105,.204);
     else if(officer&&portraitFace===3)r[mouth].position.set(0,lipLine-.007,.2044);
@@ -7397,6 +7609,7 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
     const gazeY=focus?.00162*abs(scan)+.00144*hello:0;
     const wheel=phase;
     if(cycle){
+      r[saddle].position.set(0,post,-post*seatRake);
       r[fork].rotation.y=s.steer;
       r[fork].position.set(-.353*sin(s.steer),0,.353*(1-cos(s.steer)));
       if(!staff&&!s.lod)for(const a of limbs){
@@ -7415,7 +7628,7 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
     if(shutter){
       // Align the top of the camera with the open eye, leaving clearance
       // for the rims of the glasses and the underside of a baseball cap.
-      r[photo].position.set(-.034,r[head].position.y-.043,.19);
+      r[photo].position.set(-.034*headFit,r[head].position.y-.043,.19-.109*(1-headFit));
       r[photo].rotation.x=-.068;
       r[photo].scale.setScalar(.85);
       r[flash].position.set(.081,.045,.064);
@@ -7485,16 +7698,20 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
       const foot=g?g.feet[i]:null;
       let fy=.091,fz=stanceDepth(s,u),turn=0,spread=stanceWidth(s),heelRoll=0;
       if(cycle){
+        const lengthScale=staff?1:s.torsoHeight;
         if(s.electric){
-          fy=.289+.0905;fz=.026+u*.018;spread=.082;
+          // The ankle moves with shoe length. Keep the ball of each
+          // foot on the same place on the fixed electric footboard.
+          fy=.289+.0905;fz=.06+u*.018-.034*lengthScale;spread=.082;
         }else{
-          const y=.295+.121*u*cos(wheel),z=.121*u*sin(wheel);
+          const y=.295+crankLength*u*cos(wheel),z=crankLength*u*sin(wheel);
           // The pedal follows the shoe pitch while remaining centred under
           // the ball of the foot. Both hinge positions share a single phase.
           turn=.046+.081*sin(wheel)*u;
-          r[ped[i]].position.set(u*.127,y,z);
+          r[ped[i]].position.set(u*pedalOffset,y,z);
           r[ped[i]].rotation.x=turn;
-          fy=y+.11*cos(turn)+.048*sin(turn);fz=z-.048*cos(turn)+.11*sin(turn);spread=.127;
+          const ball=.048*lengthScale;
+          fy=y+.11*cos(turn)+ball*sin(turn);fz=z-ball*cos(turn)+.11*sin(turn);spread=pedalOffset;
         }
         mark(p.x+.496*sn*u*cos(pitch),ground-.496*u*sin(pitch),p.z+.496*cs*u*cos(pitch),theta,.233,.444,pitch);
       }else if(s.flying){
@@ -7506,7 +7723,10 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
         // A bench supplies a new origin. The shoes are already in front
         // of the seat. For an in-place gesture, step each foot out in turn.
         const step=sit&&s.onBench?1:smooth((s.sitting-(i?.24:0))/.46);
-        fz=lerp(fz,.288-.032*u,step);spread=lerp(spread,.107,step);
+        // Keep the shins together under the narrower front of a gown.
+        const gown=outfit===3||outfit===5;
+        fz=lerp(fz,(gown?.304-.008*u:.327-.032*u)+.215*s.heightDelta,step);
+        spread=lerp(spread,gown?.096:.107,step);
         fy+=.032*sin(PI*step);
       }else if(crouch){
         fz=.034*u;spread=.15;
@@ -7523,35 +7743,14 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
         const size=s.obj.scale.y;
         const X=p.x+size*(cs*u*spread+sn*fz),Z=p.z+size*(-sn*u*spread+cs*fz);
         const yaw=theta+(foot?foot.yawLocal:u*.061);
-        let y=dy,slope=0,lateral=0;
-        if(outdoors&&!sit){
-          const sn=sin(yaw),cs=cos(yaw);
-          const rear=groundAt(X-sn*.077*size,Z-cs*.077*size,dy);
-          const toe=groundAt(X+sn*.144*size,Z+cs*.144*size,dy);
-          if(abs(toe-dy)<.47&&abs(rear-dy)<.47){
-            if(abs(toe-rear)<.079){
-              slope=atan2(toe-rear,.221*size);
-              y=rear+(toe-rear)*(.077/.221);
-              if(!s.lod){
-                const d=u*.072*size,edge=groundAt(X+cs*d,Z-sn*d,dy);
-                if(abs(edge-y)<.033)lateral=clamp((edge-y)/d,-.341,.341);
-              }
-            }else{
-              // A stair nosing is a step, not an artificial steep ramp.
-              // Include only a tread the turned shoe actually reaches.
-              y=foot&&!s.lod&&p.id==='self'?min(rear,toe):max(rear,toe);
-            }
-          }
-        }
+        let y=dy,slope=0;
         const planted=fy<.147;
-        turn-=slope;
-        heelRoll=atan2(lateral,cos(turn)-Math.tan(slope)*sin(turn));
-        fy+=soleHeight(turn,slope,lateral)-.09+(y-dy)/size;
-        if(outdoors&&!sit&&!s.lod){
+        if(outdoors&&!sit){
           const contact=s.stride.feet[i].contact??={};
-          const lift=stepLift(contact,X,Z,dy+fy*size,yaw,turn,heelRoll,size,dy,p.id==='self');
-          if(lift>.0005){fy+=(lift+.001)/size;y+=lift}
-        }
+          fitShoe(contact,p,X,Z,yaw,size,u,s.lod,!!foot,fy,turn);
+          y=contact.ground;slope=contact.slope;heelRoll=contact.roll;
+          fy=contact.height;turn=contact.pitch;
+        }else fy+=soleHeight(turn)-.09;
         if(planted){
           const shift=(.034+(foot?clamp(.47*foot.turn,-.082,.044):0))*size;
           mark(X+sin(yaw)*shift,y,Z+cos(yaw)*shift,yaw,.261*size,.372*size,-slope);
@@ -7600,7 +7799,9 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
   function update(players,t=0,dt=.016667){
     ++serial;seen.clear();shadows.count=0;
     firstMark=shadows.instanceMatrix.count;lastMark=0;
-    dt=clamp(Number.isFinite(dt)?dt:.016667,0,.111);
+    // Use the same maximum interval as sceneStep. A shorter clock makes
+    // real tyre travel look like a teleport and resets the rider's pose.
+    dt=clamp(Number.isFinite(dt)?dt:.016667,0,.158);
     t=Number.isFinite(t)?t:0;
     const list=Array.isArray(players)?players:[];
     if(!preview&&!staff&&B.traffic)B.traffic.players.length=0;

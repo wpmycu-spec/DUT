@@ -1055,7 +1055,7 @@ class Community:
                 return denied("请从合影主题里选择一项。")
             if (not self.allowed(uid,target) or self._photo.get(pair,0) <= time.time() or
                     not self._scope_ok(uid,target)):
-                return denied("请先和同学约好合影，并在同一场景会合。")
+                return denied("发送主题需要双方在同一场景。合影约定从同意起有效 2 分钟，过期后请重新邀请。")
             a,b = p.pose,self.online_users[target].pose
             if abs(a["y"]-b["y"]) >= 35 or (a["x"]-b["x"])**2 + (a["z"]-b["z"])**2 > NEAR**2:
                 return denied("离同学太远了，请先在附近会合。")

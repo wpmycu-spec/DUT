@@ -307,6 +307,7 @@ function createAmbience() {
 
   function opening() {
     state = {letter:true};
+    if (active) syncWalkMusic(active);
     if (active && !hidden() && musicGain) active.score.start('letter');
   }
   function seek(clock) {
@@ -344,34 +345,23 @@ function createAmbience() {
     nextInterlude = elapsed + 180;
   }
   function hush() { active?.score.hush(); }
-  // Decode only when the first outdoor walk actually needs the loop. It
-  // shares the score's voice ducking, master mute and suspended tab clock.
+  // The opening piece follows the sky at entry. Subsequent light changes
+  // never interrupt a phrase. All tracks share voice ducking and mute.
   function syncWalkMusic(g) {
     const t = g.ctx.currentTime;
-    const on = state.walkMusic && musicGain && t >= g.walkAfter ? 1 - g.fountain : 0;
-    if (g.walkLevel) {
-      if (g.walkOn !== on) {
-        g.walkOn = on;
-        g.walkLevel.gain.setTargetAtTime(on * .34, t, on && !g.fountain ? .46 : .065);
-      }
-      return;
-    }
-    if (!on || g.walkRequested || !g.ctx.decodeAudioData) return;
-    g.walkRequested = true;
-    if (typeof CAMPUS_VOICE === 'undefined' || !CAMPUS_VOICE.walk) return;
-    const raw = atob(CAMPUS_VOICE.walk.split(',')[1]);
-    const bytes = new Uint8Array(raw.length);
-    for (let i = 0; i < raw.length; i++) bytes[i] = raw.charCodeAt(i);
-    g.ctx.decodeAudioData(bytes.buffer).then(buffer => {
-      if (g.stopping || active !== g) return;
-      const src = g.walkSource = g.ctx.createBufferSource();
+    const on = !g.asleep && state.walkMusic && musicGain && t >= g.walkAfter ? 1 - g.fountain : 0;
+    if (!g.walkLevel) {
+      if (!on) return;
       const level = g.walkLevel = g.ctx.createGain();
-      src.buffer = buffer; src.loop = true;
       level.gain.value = 0;
-      src.connect(level); level.connect(g.music);
-      src.start();
-      syncWalkMusic(g);
-    }).catch(() => { /* MP3 decoding is optional. Keep the ambient and entry audio. */ });
+      level.connect(g.music);
+      const first = state.night > .42 || state.season === 3 ? 2 : state.season === 0 ? 1 : 0;
+      g.walk = g.score.walk(level, first, typeof CAMPUS_VOICE === 'undefined' ? null : CAMPUS_VOICE.walk);
+    }
+    if (g.walkOn === on) return;
+    g.walkOn = on;
+    g.walk.enable(!!on);
+    g.walkLevel.gain.setTargetAtTime(on * .34, t, on && !g.fountain ? .46 : .065);
   }
   // The car is still moving during the photograph. The second group of
   // cues follows the extra 31 seconds of uninterrupted driving in the long cut.
@@ -430,26 +420,32 @@ function createAmbience() {
 
   // Two decorrelated channels of gently pinked noise; several spatial and spectral layers
   // share the buffer. Overlap at the loop join avoids a periodic click.
-  function makeAir(ctx) {
+  function* makeAir(ctx) {
     const n = Math.floor(5.97 * rate), cross = Math.floor(.21 * rate);
     const buf = ctx.createBuffer(2, n, rate);
     for (let c = 0; c < 2; c++) {
       const a = buf.getChannelData(c), start = new Float32Array(cross);
-      let p = 0, q = 0, r = 0, s = 0;
-      for (let i = -cross; i < n; i++) {
-        const v = Math.random() * 2 - 1;
-        p = p * .9979 + v * .016;
-        q = q * .9704 + v * .059;
-        r = r * .814 + v * .088;
-        s = s * .42 + v * .12;
-        const out = (p + q + r + s + .092 * v) * .553;
-        if (i < 0) start[i + cross] = out;
-        else if (i < n - cross) a[i] = out;
-        else {
-          const k = i - (n - cross), w = ease(k / cross);
-          a[i] = out * (1 - w) + start[k] * w;
+      const filter = [0,0,0,0];
+      yield* audioBlocks(n + cross, 2048, (from, to) => {
+        // Carry the filter across blocks, keeping its four hot values
+        // local to the inner loop rather than writing the closure per tap.
+        let [p,q,r,s] = filter;
+        for (let i = from - cross; i < to - cross; i++) {
+          const v = Math.random() * 2 - 1;
+          p = p * .9979 + v * .016;
+          q = q * .9704 + v * .059;
+          r = r * .814 + v * .088;
+          s = s * .42 + v * .12;
+          const out = (p + q + r + s + .092 * v) * .553;
+          if (i < 0) start[i + cross] = out;
+          else if (i < n - cross) a[i] = out;
+          else {
+            const k = i - (n - cross), w = ease(k / cross);
+            a[i] = out * (1 - w) + start[k] * w;
+          }
         }
-      }
+        filter[0]=p; filter[1]=q; filter[2]=r; filter[3]=s;
+      });
     }
     return buf;
   }
@@ -462,7 +458,7 @@ function createAmbience() {
     limit.attack.value = .005; limit.release.value = .187;
     bus.connect(rumbleCut); rumbleCut.connect(limit); limit.connect(master);
     master.gain.value = .00001; master.connect(ctx.destination);
-    const air = makeAir(ctx);
+    const work = audioSampleQueue(ctx), air = {build:makeAir(ctx)};
     const ambience = ctx.createGain(), effects = ctx.createGain();
     const music = ctx.createGain(), talkover = ctx.createGain();
     ambience.gain.value=worldGain;ambience.connect(bus);
@@ -472,18 +468,17 @@ function createAmbience() {
     const layer = (lo, hi, playbackRate, q = -2) => {
       const src = ctx.createBufferSource(), gain = ctx.createGain();
       const hp = ctx.createBiquadFilter(), lp = ctx.createBiquadFilter();
-      src.buffer = air; src.loop = true; src.playbackRate.value = playbackRate;
+      src.loop = true; src.playbackRate.value = playbackRate;
       hp.type = 'highpass'; hp.frequency.value = lo; hp.Q.value = -1;
       lp.type = 'lowpass'; lp.frequency.value = hi; lp.Q.value = q;
       gain.gain.value = 0;
       src.connect(hp); hp.connect(lp); lp.connect(gain); gain.connect(ambience);
-      src.start(0, rand(.03, air.duration - .03));
       return { src, hp, lp, gain, level: 0, freq: hi };
     };
     const t = ctx.currentTime;
     const g = {
       ctx, bus, master, rumbleCut, limit, ambience, effects, music, talkover,
-      score:createEntryScore(ctx,music), cueAt:0, nextWheel:0, walkAfter:0, voices: new Set(), next: Object.create(null),
+      score:createEntryScore(ctx,music,work), cueAt:0, nextWheel:0, walkAfter:0, voices: new Set(), next: Object.create(null),
       beds: {
         air: layer(86, 420, .829), leaves: layer(968, 3473, 1.207),
         creek: layer(417, 2359, .919), mist: layer(1585, 5786, .735),
@@ -493,6 +488,20 @@ function createAmbience() {
       nextBird: t + rand(1.2, 4.1), nextWater: t + rand(.31, 1.85), nextBike: t,
       lastMix: -1, fountain: 0, bias: rand(0, 167.9), water: 0
     };
+    function startBeds() {
+      // Mix changes may already have arrived while the wind was building.
+      // Bring all six layers up gently from silence at those latest levels.
+      const now = ctx.currentTime;
+      for (const b of Object.values(g.beds)) {
+        b.src.buffer = air.value;
+        b.gain.gain.cancelScheduledValues(now);
+        b.gain.gain.setValueAtTime(0,now);
+        b.gain.gain.setTargetAtTime(b.level,now,.09);
+        b.src.start(now, rand(.03, air.value.duration - .03));
+      }
+      g.lastMix = -1;
+    }
+    if (work.ready(g,air,startBeds)) startBeds();
     return g;
   }
 
@@ -538,6 +547,7 @@ function createAmbience() {
     g.car = null;
   }
   function passing(g, t, x, z) {
+    if (!g.beds.roll.src.buffer) return;
     // The collision list already separates the tunnel bores and the deck.
     // Ignore parked cars and vehicles on the other level of a crossing.
     let loudest = 0, vehicle = null;
@@ -563,7 +573,7 @@ function createAmbience() {
     a.mix.gain.setTargetAtTime(.215 * loudest * (speaking ? .63 : 1),t,.106);
   }
 
-  // Lake, river and the two seasonal fountain basins.
+  // Lake, river and the two recirculating fountain basins.
   const river = [
     [-484,-710], [-487,-626], [-478,-539], [-461,-438], [-454,-407],
     [-443,-379], [-426,-337], [-400,-312], [-387,-270], [-341,-212],
@@ -580,8 +590,8 @@ function createAmbience() {
         stream = Math.max(stream, .853 * fade(Math.hypot(u - r * dx, v - r * dz), 7, 32));
       }
     }
-    // Keep the open channel quiet and stop the fountain while snow falls.
-    return winter ? .43 * stream : Math.max(stream,
+    // Only the open channel quietens under the snow. The pumps run year round.
+    return Math.max(winter ? .43 * stream : stream,
       fade(Math.hypot(x - fountainShow.x, z - fountainShow.z), 16, 35),
       .81 * fade(Math.hypot(x - qingyunPool.x, z - qingyunPool.z), 10, 19));
   }
@@ -607,7 +617,7 @@ function createAmbience() {
     // The spray and the music share a basin, not a volume control. Only
     // schedule a score within earshot. Quantize the fade to limit automation.
     let level = 0;
-    if (musicGain && !winter && !inside && !ride && Number.isFinite(state.fountainClock)) {
+    if (musicGain && !inside && !ride && Number.isFinite(state.fountainClock)) {
       const dx = x - fountainShow.x, dz = z - fountainShow.z;
       const height2 = (state.altitude || 0)**2;
       const d2 = dx*dx + dz*dz + height2;
@@ -710,8 +720,10 @@ function createAmbience() {
     if (!g || g.stopping) return;
     const t = g.ctx.currentTime, mute = hidden();
     g.asleep = mute;
+    g.score.pause(mute);
     g.master.gain.cancelScheduledValues(t);
     if (mute) {
+      syncWalkMusic(g);
       g.master.gain.setValueAtTime(0, t);
       pauseVoices(g);
       requestState(g, 'suspend');
@@ -731,13 +743,15 @@ function createAmbience() {
   function showPage() { away = false; focus(); }
   function shutdown(g) {
     g.stopping = true;
+    g.cancelSample?.();
+    g.walk?.enable(false);
     g.score.stop(.05);
     const t = g.ctx.currentTime;
     const finish = () => {
       pauseVoices(g);
       forgetCar(g);
-      if (g.walkSource) {
-        g.walkSource.stop(); g.walkSource.disconnect(); g.walkLevel.disconnect();
+      if (g.walk) {
+        g.walk.stop(); g.walkLevel.disconnect();
       }
       for (const b of Object.values(g.beds)) {
         try { b.src.stop(); } catch (_) {}
@@ -755,6 +769,9 @@ function createAmbience() {
 
   function enable(on) {
     if (!on) {
+      // A new graph starts with its own scene. Returning to the letter
+      // must not revive a walk or a fountain on the first click.
+      state = {};
       if (active) {
         const g = active; active = null;
         document.removeEventListener('visibilitychange', focus);

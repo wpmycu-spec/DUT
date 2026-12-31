@@ -40,6 +40,8 @@ https://github.com/ruihong1109-ctrl/DUT-Modeling
 
 漫游配乐《凌水午后》（`assets/audio/walk.mp3`）使用 OpenAI Sound 为本项目生成，剪辑并交叉淡化为 84 秒循环。游戏在本地解码播放。
 
+漫游配乐《玉兰窗下》和《桥边晚风》为本项目原创新作，曲谱与乐器合成见 `src/score.js`。游戏通过 Web Audio 在本地演奏，未使用外部采样。
+
 https://huggingface.co/hexgrad/Kokoro-82M-v1.1-zh
 https://github.com/k2-fsa/sherpa-onnx
 

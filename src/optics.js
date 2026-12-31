@@ -543,8 +543,8 @@ const campusLens=(()=>{
   const sun=uniforms.uSun.value,dusk=uniforms.uEvening.value;
   sunRay.copy(sun).transformDirection(camera.matrixWorldInverse);
   const transmission=(1.-uniforms.uWeather.value.y)*(1.-night);
-  u.toLight.value.set(sunRay.x,sunRay.y,sunRay.z,transmission*transmission*(.46+.53*dusk));
-  u.tint.value.copy(uniforms.uDirect.value).multiplyScalar(.22+.163*dusk);
+  u.toLight.value.set(sunRay.x,sunRay.y,sunRay.z,transmission*transmission*(.40+.35*dusk));
+  u.tint.value.copy(uniforms.uDirect.value).multiplyScalar(.198+.128*dusk);
   lanterns(u);
   return true
  }

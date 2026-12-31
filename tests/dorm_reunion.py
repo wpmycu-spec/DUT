@@ -68,11 +68,16 @@ window.reunion={
 
 def without_campus(page):
     beginning = page.index(" await progress(.05,'铺开凌水地图')")
-    commit = page.index(" await commitGeometry(", beginning)
+    # Keep the actual sign preparation paired with drawSigns even when
+    # the fixture omits the outdoor models on either side of it.
+    signs = page.index(" const paintedSigns=warmSigns();", beginning)
+    groves = page.index(" await createGroves(", signs)
+    commit = page.index(" await commitGeometry(", groves)
     residents = page.index(" await progress(.82,", commit)
     ready = page.index(" finished=true;", residents)
     source = (page[:beginning] + "wedding={x:0,z:0,pose(){}};rooms={dorm:buildDormRoom(B)};\n"
-              + page[commit:residents] + "avatars=buildAvatars(B);cats=buildCats(B,catSpots=[]);\n"
+              + page[signs:groves] + page[commit:residents]
+              + "avatars=buildAvatars(B);cats=buildCats(B,catSpots=[]);\n"
               + page[ready:])
     renderer = """const renderer={
         capabilities:{maxTextureSize:4096,getMaxAnisotropy(){return 4}},
@@ -122,7 +127,7 @@ def connect(browser, host, index, errors, webgl):
         page.route("**/*", substitute)
     page.goto(host.url)
     page.wait_for_function("window.gameStarted||!document.querySelector('#fatal').hidden")
-    assert page.evaluate("!!window.gameStarted"), errors
+    assert page.evaluate("!!window.gameStarted"), (index, page.locator("#fatalReason").text_content(), errors)
     page.evaluate("n=>reunion.boot(n)", index)
     assert page.evaluate("reunion.connect()")["ok"]
     page.wait_for_function("!!reunion.state()")

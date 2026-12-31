@@ -269,6 +269,14 @@ window.inspectMirrors=()=>{
    cam.lookAt(x,h+y+1,z+.01);
    if(inspect())throw Error('Upward camera should skip the mirror');
   }
+  // East-bank PC camera looking back at the path. The long triangles
+  // straddle different frustum planes but miss the image completely.
+  cam.aspect=16/9;cam.fov=35.6;cam.near=.18;cam.updateProjectionMatrix();
+  cam.position.set(-329.56,terrain(-329.56,-313.63)+1.663,-313.63);
+  cam.rotation.set(-26*deg,195*deg,0,'YXZ');
+  if(inspect())throw Error('Rendered a lake reflection when looking at the dry path');
+  cam.lookAt(-390.21,cam.position.y+2.247,-338.9);
+  if(!inspect())throw Error('No lake reflection on turning back');
   visualOptions.reflections=false;
   if(mirrorTarget(cam))throw Error('Disabled mirror still active');
   if(!active||old<=active||!visible)throw Error('Missing mirror coverage');
@@ -472,6 +480,14 @@ window.inspectShore=()=>{
    if(state.x> -1e3||state.z!==0||map.version!==v+1)throw Error('Unneeded shore '+key);
    visualOptions[key]=!visualOptions[key]
   }
+  Object.assign(visualOptions,{conserve:true,reflections:false,lakeOutline:true});
+  setU('uMirrorMap',null);
+  view(13);
+  if(state.z!==2||Math.abs(state.x-B.rainbow.base)>.21||uniforms.uMirrorMap.value||map.version!==v+1)
+   throw Error('Landmark outlines must not rebuild or bind the mirror');
+  view(700);
+  if(state.z||map.version!==v+1)throw Error('Landmark outline escaped the lake');
+  Object.assign(visualOptions,{conserve:false,reflections:true,lakeOutline:false});
   quality=1;view();
   if(state.x> -1e3||state.z!==0||map.version!==v+1)throw Error('Duplicate high-quality mirror');
   return {width,height,opaque,leaves,checked:ref.length}

@@ -1195,9 +1195,9 @@ const eventsUI=(()=>{
    value=s.time?raceTime(s.time):u<s.go?'发车倒数 '+Math.ceil(s.go-u):raceTime(round((u-s.go)*1000));
    sub=s.finished?'最佳 '+raceTime(s.mine[0]):s.time?'正在校验':round(pace())+' km/h';
    progress=s.finished?1:(s.next-1+sat(1-d/hypot(b[0]-gates[s.next-1][0],b[1]-gates[s.next-1][1])))/(gates.length-1);
-   help=s.finished?'完赛 · 净爬升 '+ascent+' 米':s.time?'等待服务器确认成绩。':u<s.go?'保持起点位置。按住 W 或向前推动摇杆骑行。':
+   help=s.finished?'完赛 · 净爬升 '+ascent+' 米':s.time?'等待服务器确认成绩。':u<s.go?'保持起点位置。按住 '+keyName('W')+' 或向前推动摇杆骑行。':
     '第 '+s.next+' / 11 门　'+Math.ceil(d)+' m　'+(s.next===7?'准备右转':s.next===11?'冲刺！':s.guide?'沿箭头骑行':'手动转向');
-   if(!note&&!s.time)note=touched?'摇杆前推，点加速冲刺':'W 骑行 · 按住 Shift 冲刺 · 空格刹车';
+   if(!note&&!s.time)note=touched?'摇杆前推，点加速冲刺':keyName('W')+' 骑行 · 按住 Shift 冲刺 · 空格刹车';
   }else if(k==='fresh'||k==='graduate'){
    const [x,z,name,r]=objective(s),d=distance(x,z),graduate=k==='graduate';
    const p=crew(s);

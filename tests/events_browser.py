@@ -22,7 +22,7 @@ SHELL = r"""
 let activeScene='walk',panelKey='',indoor='',creator=null,period=2,season=1,sunSlot=0;
 let elapsed=0,mirrorTime=0,shadowPreset=0,fovBase=62,concert=false;
 const cats=null,guards=[],pluginList=[eventsUI],modulesUI={events:eventsUI};
-const profile={moments:[],extras:{},name:'游客',pets:[],still:false,look:0,
+const profile={moments:[],extras:{},name:'游客',pets:[],still:false,look:0,bindings:{W:'7'},
  fov:62,third:false,kp:0,walked:0,cycled:0,color:1,extra:0};
 const net=createCampusNetwork(eventsUI.onStatus,()=>{},eventsUI.onEvent);
 const setLighting=(p,slot=0)=>{period=p;sunSlot=slot}, playConcert=b=>concert=b;
@@ -77,7 +77,7 @@ window.qa={
   step(1.3);
  },
  race:async(fps,fast)=>{
-  pressed.add('KeyW');sprintLock=fast;
+  pressed.add(mappedCode('Digit7'));sprintLock=fast;
   const dt=1/fps;
   for(let j=0;j<85*fps;j++){
    step(dt);travelSteps(dt);
@@ -99,7 +99,7 @@ def game_shell():
     assets = ROOT / "assets"
     lib = (assets / "three.min.js").read_text(encoding="utf-8-sig")
     world = (assets / "world.json").read_text(encoding="utf-8-sig")
-    files = ("core", "grading", "content", "avatar", "cycling", "icons", "player", "network", "tours", "events")
+    files = ("core", "grading", "content", "avatar", "cycling", "icons", "bindings", "player", "network", "tours", "events")
     js = "\n".join(src(name + ".js") for name in files)
     script = "!" + lib + '\n;(()=>{"use strict";const WORLD=' + world + ";\n" + js + SHELL + "\n})();"
     styles = "".join(src(name + ".css") for name in ("base", "book", "events"))
@@ -175,6 +175,8 @@ def solo(p):
         stop(p)
     for fps, fast in ((15, True), (30, True), (60, True), (30, False)):
         start(p, "climb")
+        p.evaluate('qa.step(.15)')
+        assert '按住 7' in p.locator('#ev-hud').inner_text()
         x, z, text = p.evaluate("args=>qa.race(...args)", [fps, fast])
         assert abs(x + 569) < 2 and z < -143.48 and "最佳" in text, (fps, x, z, text)
         stop(p)

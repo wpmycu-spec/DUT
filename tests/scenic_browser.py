@@ -170,7 +170,104 @@ def check(page, out):
     assert page.locator('.view-card[aria-current=location][data-val=lake]').is_visible()
     js("scenicWalk.back();scenicWalk.clear();openPage('scenery')")
     assert page.locator('.view-card:visible').count() == len(rows)
+    # A narrow hybrid window can still accept touch input without the
+    # phone rotation prompt. Check both sides of the handoff in walkingView.
+    for w,h in [(432,768),(768,1024),(1024,768),(844,390)]:
+        screen(w,h)
+        handoff = js("""(()=>{
+            touched=true;profile.still=false;resize();
+            const saved=profile.fov;
+            scenicWalk.go('lake',true);
+            const lake=scenicWalk.viewpoint(),a=innerWidth/innerHeight;
+            const cover=Math.tan(lake.camera[6]*Math.PI/360)*Math.min(1,16/9/a);
+            const match=a<1||abs(Math.tan(fovBase*Math.PI/360)-cover)<.00001;
+            walker.x+=1;
+            const goal=touchLens(saved);
+            walkingView();
+            let before=camera.fov,steps=0;
+            while(scenicWalk.active&&steps<180){
+              before=camera.fov;scenicWalk.step(1/60);walkingView();steps++
+            }
+            return [steps,abs(camera.fov-before),abs(camera.fov-goal),saved===profile.fov&&saved===fovBase,match]
+        })()""")
+        assert 1<handoff[0]<180 and handoff[1]<.12 and handoff[2]<.001 and all(handoff[3:]), (w,h,handoff)
+    print('PASS matching cover scale and smooth touch lens handoff at four window sizes')
     print('Walkable views, portrait rotation, manual lens, movement and return', ids)
+
+    # The GPU-free clock needs the viewfinder's drawing buffer calls too.
+    screen(1280, 720)
+    js("""renderer.setDrawingBufferSize=(w,h,d)=>renderer.setSize(w*d,h*d);
+          renderer.getPixelRatio=()=>1;
+          touched=false;profile.name='湖畔同学';profile.third=true;resize();
+          scenicWalk.go('lake',true);tickTest();window.defaultLens=fovBase;
+          window.wheel=(dy,opts={})=>screenCanvas.dispatchEvent(new WheelEvent('wheel',
+            {deltaY:dy,bubbles:true,cancelable:true,...opts}))""")
+    assert js("""wheel(25,{ctrlKey:true})&&wheel(0,{deltaX:80})&&wheel(3,{deltaX:60})&&
+                 fovBase===defaultLens""")
+    assert js("""for(let i=0;i<100;i++)wheel(1);
+                 tickTest();abs(fovBase-defaultLens-2.5)<1e-6&&!!scenicWalk.viewpoint()""")
+    assert js("""wheel(-3,{deltaMode:1});abs(fovBase-defaultLens)<1e-6""")
+    assert js("""wheel(300);wheel(-200);tickTest();
+                 abs(fovBase-defaultLens-2.5)<1e-6&&!scenicWalk.framedLens(16/9)""")
+    assert js("""(()=>{
+        const original=profile.look;
+        for(const height of [150,185]){
+            profile.look=styleWith(original,'height',studentDyes.height.indexOf(height));
+            tickTest();
+            const eye=camera.position.y;
+            modulesUI.album.begin(false);tickTest();
+            const shift=abs(camera.position.y-eye);
+            resetActivity();
+            if(shift>.001)return false
+        }
+        profile.look=original;tickTest();return true
+    })()""")
+    for scenic in (True, False):
+        if not scenic:
+            js("moveTo('west');tickTest();wheel(-100);tickTest()")
+        lens = js("fovBase")
+        page.keyboard.press('p')
+        assert js(f"tickTest();mode.kind==='camera'&&abs(camera.fov-{lens})<.001")
+        page.locator('#lc-zoom').focus()
+        page.keyboard.press('ArrowRight')
+        assert js('mode.zoom>1')
+        page.keyboard.press('Escape')
+        assert js(f"tickTest();!mode&&abs(camera.fov-{lens})<.001&&!panelKey")
+        if scenic:
+            js("walker.yaw+=.27;window.userYaw=walker.yaw;walker.pitch=1.39;toTitle()")
+            screen(1440, 900)
+            assert js(f"""profile=readProgress();dispatch('startNow');tickTest();
+              !walker.third&&scenicWalk.viewpoint()?.id==='lake'&&abs(walker.yaw-userYaw)<.001&&
+              walker.pitch===1.39&&abs(camera.fov-{lens})<.001&&!scenicWalk.link()&&profile.fov===64""")
+            assert js("""scenicWalk.go('lake',true);toTitle();profile=readProgress();
+                profile.last.view==='lake'&&!('lens' in profile.last)""")
+            screen(1920, 800)
+            assert js("""dispatch('startNow');tickTest();
+              abs(scenicWalk.framedLens(2.4).fov-camera.fov)<.001&&camera.fov<defaultLens""")
+            assert js("""wheel(-100);walker.x+=1;tickTest(120,20);saveProgress();
+              !scenicWalk.active&&fovBase===profile.fov&&!profile.last.view""")
+            assert js("""scenicWalk.go('lake',true);walker.x+=1;scenicWalk.step(1/60);
+              const narrow=fovBase;wheel(-100);
+              const steady=fovBase===narrow&&narrow<41;
+              tickTest(180,20);wheel(-100);
+              steady&&!scenicWalk.active&&fovBase===41&&profile.fov===64""")
+    print('PASS precise wheel, viewfinder Esc, saved and recomposed desktop lenses')
+    js("profile.bindings=checkedBinds({P:'7'});openPage('album')")
+    assert '按 7' in page.locator('.lc-blank').inner_text()
+    page.keyboard.press('p')
+    assert js("panelKey==='album'")
+    page.keyboard.press('7')
+    assert js("!panelKey&&mode.kind==='camera'")
+    assert page.locator('.lc-shutter').get_attribute('title') == '拍照 7'
+    page.locator('[data-act=album-timer]').click()
+    page.locator('#lc-zoom').focus()
+    page.keyboard.press('7')
+    assert js('mode.due>0')
+    page.keyboard.press('Escape')
+    assert js("mode.kind==='camera'&&!mode.due")
+    page.keyboard.press('Escape')
+    assert js("!mode")
+    print('PASS remapped photo key in the album, viewfinder and zoom control')
 
 
 def run(out):

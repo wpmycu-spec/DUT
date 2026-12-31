@@ -8,7 +8,8 @@ const vm=require('node:vm');
 const assert=require('node:assert/strict');
 const source=name=>readFileSync(path.join(__dirname,'../src',name+'.js'),'utf8');
 const core=source('core'),bounds=core.slice(core.indexOf('const groundBounds='),core.indexOf('function passable('));
-const entry=source('main'),saves=bounds+'\n'+source('school')+'\n'+source('awards').split('const awardList=')[0];
+const player=source('player'),placement=player.slice(player.indexOf('function clampWalkPitch('),player.indexOf('function outsidePose('));
+const entry=source('main'),saves=[bounds,placement,source('school'),source('awards').split('const awardList=')[0]].join('\n');
 const handlers=entry.slice(entry.indexOf("window.addEventListener('storage'"),entry.indexOf("screenCanvas.addEventListener('webglcontextlost'"));
 const gameKey='dut.lingshui.walk.2';
 const base={version:2,enrolled:true,arrived:true,name:'校园角色',major:'力学',kp:5,term:2};
@@ -72,6 +73,19 @@ async function test(){
   assert.equal(back.run('profile.period'),3);
   assert.equal(back.run('cleanProgress({...profile,last:{...profile.last,x:50}}).last.z'),612);
   assert.equal(back.run('cleanProgress({...profile,last:{...profile.last,z:999}}).last.z'),657);
+  // A saved view at either travel limit must survive both import validation
+  // and placement. The long lens makes even a small change visible.
+  const framing=origin().page();
+  framing.run(`const SCENIC_VIEWS=[{id:'lake'}],B={},PI=Math.PI,activeCycle=null,cats=null,indoor='';
+    const findFree=(x,z)=>[x,z],floorAt=()=>0,passable=()=>true,releaseMotion=()=>{};
+    let sprintLock,shadowPreset,mirrorTime,fovBase;`);
+  for(const [pitch,want] of [[1.39,1.39],[-1.36,-1.36],[99,1.39],[-99,-1.36]]){
+    await framing.load({...base,last:{x:-329.56,z:-313.63,yaw:1,pitch,view:'lake',lens:22}});
+    assert.equal(framing.run('pendingSave.last.pitch'),want);
+    assert.equal(framing.run('pendingSave.last.lens'),22);
+    assert.equal(framing.run(`{const p=pendingSave.last;placeWalker(p.x,p.z,p.yaw,p.pitch);walker.pitch}`),want);
+  }
+  console.log('PASS saved walking pitch, lens and out-of-range imports');
   const w=origin(),a=w.page();a.save(5);
   const b=w.page();b.save(11);
   w.advance(6000);

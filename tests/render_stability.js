@@ -278,12 +278,16 @@ window.checkAuxiliary=(key,q)=>{
  campusProfile.place(key,q,2,3,false);
  visualOptions.shadowLimit=1024;
  const gl=renderer.getContext(),p=camera.position;
- const list=staticStage.children,draw=campusSight.draw;
+ const draw=campusSight.draw;
  const w=screenCanvas.width,h=screenCanvas.height;
  const report={draws:0,original:0,triangles:0,fullTriangles:0,diff:0,mirror:false,passes:{}};
  prepareCampusView(.016,{});
+ // The stable main view and its reflection own distinct lists. A draw
+ // must give back exactly the list (and order) that it received.
+ const list=staticStage.children,main=list.slice();
  function capture(full,record=true){
   campusSight.draw=(cam,scope)=>{
+   const passList=staticStage.children;
    if(cam===mirrorCam){
     const limited=mirrorBuffer.scissorTest;
     mirrorBuffer.scissorTest=false;
@@ -305,7 +309,7 @@ window.checkAuxiliary=(key,q)=>{
     report[full?'original':'draws']+=calls;
     report[full?'fullTriangles':'triangles']+=triangles
    }
-   if(staticStage.children!==list)throw Error('lost scene after offscreen pass')
+   if(staticStage.children!==passList)throw Error('lost scene after offscreen pass')
   };
   try{
    refreshShadow(p,true);
@@ -314,7 +318,8 @@ window.checkAuxiliary=(key,q)=>{
   sky.position.copy(p);draw();
   const rgba=new Uint8Array(w*h*4);
   gl.readPixels(0,0,w,h,gl.RGBA,gl.UNSIGNED_BYTE,rgba);
-  if(gl.isContextLost()||gl.getError()||staticStage.children!==list)throw Error('WebGL pass failed');
+  if(gl.isContextLost()||gl.getError()||staticStage.children!==list||list.length!==main.length||
+     main.some((m,i)=>list[i]!==m||!m.visible||m.parent!==staticStage))throw Error('WebGL pass failed');
   return rgba
  }
  const a=capture(false),b=capture(true);

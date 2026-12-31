@@ -33,7 +33,7 @@ function initialDetail(cores,memory){
 }
 const defaultQuality=initialDetail(navigator.hardwareConcurrency,navigator.deviceMemory);
 let quality=thinDevice?0:1,renderScale=1,activeScene='intro',season=0,period=0,night=0,elapsed=0,indoor='',fovBase=62;
-const visualOptions={shadows:true,reflections:true,shadowLimit:0,reflectionLimit:0,meadows:true,conserve:false,distance:1,crowd:1};
+const visualOptions={shadows:true,reflections:true,lakeOutline:false,shadowLimit:0,reflectionLimit:0,meadows:true,conserve:false,distance:1,crowd:1};
 const uniforms={};
 function reg(key,value){return uniforms[key]={value}}
 function setU(k,value){uniforms[k].value=value}
@@ -282,26 +282,36 @@ async function prepareSky(){
 // reflection and material, including Three's dynamic characters. Heights
 // are chosen for the campus latitude in a playable part of each season.
 const daylight=[
- ['#4483bb','#fbf6ef','#fff7ed','#c9e0f3','#d5e4ed','#c3b5a7',[.52,.79,.69],0,0],
- ['#456899','#ffecd9','#ffca90','#b9cff5','#eddbd3','#bd866c',[-.82,.39,.36],0,.91],
- ['#233d71','#efbfaf','#ffaf70','#97aadc','#ac9fb4','#906363',[-.89,.12,.4],.49,.78],
+ ['#397eb6','#fbf5ed','#fff6e9','#cbe1f3','#d6e3ed','#c5b69e',[.52,.79,.69],0,0],
+ ['#476da5','#ffe5db','#ffd1ac','#bfd3f5','#ead8de','#c48f79',[-.86,.376,.117],0,.91],
+ ['#2a4077','#fac6c1','#ffaf7e','#a5b7e1','#b7a4bd','#966c71',[-.97,.128,-.096],.49,.78],
  ['#07132c','#475a7d','#a6bfff','#7391c2','#405070','#4a4667',[.22,.77,-.56],1,0]
 ];
 // Fixed views and the moving clock share the same mid-morning swatches.
 // Use a clearer vault in July and a little more amber in the October sun.
 const morningLight=[
  daylight[0],
- ['#317bb7','#e9f7fb','#fff8f1','#c4e0f5','#cce2ec','#b7b29b',null,0,0],
- ['#417bb4','#fff2df','#ffefdc','#cadff6','#e8e2d9','#c4ad91',null,0,0],
- ['#5183bf','#f2f7ff','#fff1df','#cee3ff','#d8e3f1','#c8d5ea',null,0,0]
+ ['#286fae','#e2f3f8','#fff8f1','#c4e0f5','#cce2ec','#b7b29b',null,0,0],
+ ['#396fa8','#fff1d9','#ffefdc','#cadff6','#e8e2d9','#c4ad91',null,0,0],
+ ['#467ab9','#f1f6fb','#fff1df','#cee3ff','#d8e3f1','#c8d5ea',null,0,0]
 ];
-// Low south-west winter sun and a cool return from snow instead of bare
-// earth. Retain the clock's night values for the class and crowd schedules.
+// Looking across the lake from its east bank, summer's long evening puts
+// the low sun north of west. Move the light south in autumn and cool the
+// reflected fill as snow settles. Keep the activity and lamp clocks intact.
+const summerEvenings=[null,
+ ['#345e91','#ffebcd','#ffce91','#accdf2','#e1dbd1','#ad8968',[-.89,.412,.055],0,.91],
+ ['#173d72','#fac9ac','#ffa36a','#9cbdea','#9da4bc','#896660',[-.98,.125,-.315],.49,.78]
+];
+const autumnEvenings=[null,
+ ['#325d93','#ffdfbf','#ffc17f','#b9d2f7','#dfccbd','#b67d5b',[-.84,.32,.397],0,.91],
+ ['#2c386c','#f4b495','#ff9a58','#a3add8','#b298ac','#8c625e',[-.95,.116,.211],.49,.78]
+];
 const winterEvenings=[null,
  ['#2b5292','#ffe4c2','#ffb469','#b1cdfa','#c2cbe0','#b0b9d6',[-.791,.241,.549],0,.95],
- ['#122e6a','#f4b7b1','#ff9659','#99bcfa','#8397c0','#526eae',[-.857,.073,.507],.49,.83],
+ ['#102b62','#f9bdb0','#ff985d','#9fbcf4','#8797b9','#596faa',[-.857,.073,.507],.49,.83],
  ['#041331','#516f9f','#c3ddff','#8eb4f8','#496396','#375387',[-.84,.384,.564],1,0]
 ];
+const eveningLight=[daylight,summerEvenings,autumnEvenings,winterEvenings];
 const seasonalSun=[
  [.53,.91,.68], [.52,1.18,.65], [.54,.756,.724], [.49,.466,.804]
 ];
@@ -319,7 +329,7 @@ const schoolLight=[null,
 let sunSlot=0;
 const lightKeys=['uZenith','uHorizon','uDirect','uAmbient','uHaze','uGround'];
 function lightCue(){
- return schoolLight[sunSlot]?.sky||(!period&&morningLight[season])||(season===3&&winterEvenings[period])||daylight[period]
+ return schoolLight[sunSlot]?.sky||(!period&&morningLight[season])||eveningLight[season][period]||daylight[period]
 }
 function setLighting(periodValue=period,slot=0){
  // In deep winter neither the turf atlas nor the autumn leaf map is
@@ -394,7 +404,10 @@ function diffuseLight(){
   // Direct energy, diffuse return from a sunlit path behind the eye,
   // and a softer return from the band of sky just above the sun.
   key[i]=(sun*direct*(1+(.042-.029*i)*keyLight))**2;
-  key[i+3]=(.032*ground+.059*sun)*clear+returnLight*dry*ground;
+  // As sunlight grazes the pavement, the open sky still lights the
+  // reverse side of a column. Retain its cooler cast through sunset.
+  key[i+3]=(.032*ground+.059*sun)*clear+returnLight*dry*ground+
+    low*dusk*(1-u.uBlueHour.value)*(.066*sky-.024*sun);
   key[i+6]=horizon*low*(.027+.066*dusk)
  }
  for(let i=0;i<3;i++){
@@ -608,7 +621,7 @@ vec3 air(vec3 col,vec3 p,float r){
  if(uReflection>.5)r*=clamp((p.y-uClip-.04)/max(.001,v.y),.0,1.);
  float sun=ds*ds;sun=sun*sun*ds;
  float sunset=uEvening*(1.-uNight*.52);
- float haze=1.-exp(-max(0.,r-6.)*(.00124+.00034*smoothstep(70.,670.,r)+.00064*uNight+.00034*uEvening+.00091*sun));
+ float haze=1.-exp(-max(0.,r-6.)*(.00124+.00034*smoothstep(70.,670.,r)+.00064*uNight+.00034*uEvening+.00072*sun));
  // Preserve contrast across sunlit courts while the distant residential
  // ridges still recede in haze. The effect falls away in rain and dusk.
  float clearDay=(1.-uWeather.y)*(1.-uNight)*(1.-.73*uEvening);
@@ -620,26 +633,30 @@ vec3 air(vec3 col,vec3 p,float r){
  // different paths through the air. Backscatter cools the shaded side
  // of the avenue, while forward scatter follows the actual sun.
  float level=1.-smoothstep(.02,.267,elevation);
- float layer=level*smoothstep(11.,127.,r)*(1.-smoothstep(205.,663.,r));
+ float layer=level*smoothstep(19.,153.,r)*(1.-smoothstep(205.,663.,r));
  float dry=(1.-uWeather.y)*(1.-uBlueHour);
  float glint=sunset*sun*dry;
- haze+=(1.-haze)*layer*(.107*clearDay+.044*dry*sunset+.052*glint+.105*uNight*dry);
+ haze+=(1.-haze)*layer*(.071*clearDay+.026*dry*sunset+.033*glint+.101*uNight*dry);
  clouds+=vec3(.079,.036,-.013)*glint+vec3(-.129,-.029,.055)*(1.-ds)*clearDay;
  // A denser layer near eye level separates successive tree lines.
  // Roofs seen above it and the near bank keep their local contrast.
  if(uFineLight>.5){
-  float depth=smoothstep(52.,225.,r);
-  float dust=level*sunset*(1.-uWeather.y)*sun;
+  // The near trees already receive shafts in the optics pass. Keep
+  // the brightest dust behind them, over the ridge beyond the lake.
+  float depth=smoothstep(76.,252.,r);
+  float dust=level*sunset*dry*sun;
   haze*=1.-.17*(1.-level)*(1.-uWeather.y);
-  haze+=(1.-haze)*depth*.243*dust;
-  clouds+=vec3(.38,.172,.044)*dust;
+  haze+=(1.-haze)*depth*.16*dust;
+  clouds+=vec3(.23,.119,.029)*dust;
  }
  if(snowDusk()){
   clouds=mix(clouds,mix(uHaze,uHorizon,.063+.54*sun),uBlueHour);
   // Cool the distance slightly; shallow mist catches the last rose light
   // along the road while the top edges of the buildings remain distinct.
   float low=1.-smoothstep(.015,.148,elevation);
-  float veil=low*smoothstep(24.,178.,r);
+  // The low, rose-coloured veil hangs over the water. Let it fall off
+  // behind the far shore before it saturates the distant silhouettes.
+  float veil=low*smoothstep(24.,178.,r)*(1.-.67*smoothstep(221.,536.,r));
   clouds+=vec3(.111,.053,.019)*veil*uBlueHour;
   haze*=mix(1.,.845+.13*smoothstep(90.,315.,r)+.30*veil,uBlueHour);
  }
@@ -655,11 +672,11 @@ vec3 skyLight(vec3 ray){
  // A deeper upper sky over the warm, narrow band seen from the east
  // lawns at sunset. Apply the same gradient to water and glass.
  float afterglow=uWeather.w*(1.-uBlueHour)*uEvening*(1.-smoothstep(-.83,-.29,uSun.x));
- float falloff=exp(-u*(3.31+afterglow*1.97));
+ float falloff=exp(-u*(3.31+afterglow*1.97+.57*uEvening*(1.-uWeather.w)));
  vec3 c=mix(uZenith,uHorizon,falloff);
  // Deeper blue at right angles to the sun. Keep the horizon, cloudy
  // weather and low sun neutral, including in glass and lake reflections.
- float crossLight=(1.-alignment*alignment)*(1.-uWeather.y)*(1.-uEvening)*(1.-uNight);
+ float crossLight=(1.-alignment*alignment)*(1.-uWeather.y)*(1.-.77*uEvening)*(1.-uNight);
  c*=1.-vec3(.193,.086,.019)*crossLight*smoothstep(.018,.51,u);
  if(uBlueHour<.9999){
   float d2=ds*ds,d6=d2*d2*d2;
@@ -871,8 +888,10 @@ void main(){
   vec2 jet=mat2(.935,.356,-.356,.935)*uv*vec2(11.7,19.1)-uTime*vec2(.003,.002);
   float cirrus;
   if(uLow>.5){
-   // Reuse the lower cloud displacement for the low-cost sunset.
-   jet+=shear*vec2(.62,1.88);
+   // The low-cost pass reuses the much finer cumulus displacement.
+   // Keep that warp below one cirrus cell to avoid sharp patches that
+   // blink as the camera moves through a fraction of a pixel.
+   jet+=shear*vec2(.19,.36);
    cirrus=.68*no(jet)+.32*no(jet*2.24+15.74);
   }else{
    vec2 bend=texture2D(uGrain,(jet*vec2(.28,.18)+41.3)*.001953125).gb-.5;
@@ -891,7 +910,7 @@ void main(){
  if(uFineLight>.5){
   float belt=exp(-abs(y-.105)*6.5);
   float low=uEvening*(1.-uWeather.y)*(1.-uNight);
-  c+=vec3(.31,.104,-.054)*belt*low*(.34+.66*ds*ds)*(1.-cut);
+  c+=vec3(.22,.091,-.022)*belt*low*(.34+.66*ds*ds)*(1.-cut);
   c-=vec3(.044,.023,.011)*smoothstep(.11,.52,y)*(1.-cut)*(1.-uNight);
  }
  c=rollWhite(c);
@@ -1168,7 +1187,7 @@ void main(){
  vec4 tuft;
  if(sprout){
   vec2 branch=vec2(vUV.x+2.,vUV.y);
-  tuft=texture2D(uLeaves,(vec2(1.,1.)+branch)*vec2(.25,.5));
+  tuft=texture2D(uLeaves,(vec2(1.,2.)+branch)/3.);
   if(tuft.a<.214+.221*smoothstep(.409,.496,abs(branch.x-.5)))discard;
  }else if(vUV.y>=-2.){
    if(!gl_FrontFacing)n=-n;
@@ -1863,8 +1882,9 @@ void main(){
   if(vUV.x>240.&&vUV.y<1.&&uSeason>1.5)
    c=mix(c,vec3(.985,.715,.408)*(.82+.31*tint),uSeason>2.5?.79:.41);
   #endif
-  if(n.y>.927&&c.g>c.r+.054&&ds<53.){
-   // Upright artificial turf catches the light in alternating directions.
+  if(n.y>.90&&c.g>c.r+.054&&ds<53.){
+   // Include the 22.5 degree grass bank below the canteen lettering.
+   // Upright turf catches the light in alternating directions.
    vec3 fibre=texture2D(uGrain,uv*vec2(.163,.049)).rgb-.5;
    float closeUp=1.-smoothstep(21.,53.,ds);
    // Vary the lay within a broad mowing pass. Avoid a repeated dark
@@ -2675,6 +2695,7 @@ function combineTapers(){
 }
 
 async function commitGeometry(checkpoint){
+ batchSpares.clear();
  combineTapers();
  let done=0,total=batches.size+triBatches.size;
  // Shared static primitives. Only transforms + a packed colour/material occupy instance buffers.
@@ -2777,7 +2798,7 @@ function indexScenery(){
  // One byte per batch: zero means detached, positive values give the
  // selected level plus one. Keep two lists so returning from the lake
  // never needs to solve the same distance selection a second time.
- const selection=()=>({ids:ids(),level:new Uint8Array(count),size:0});
+ const selection=()=>({ids:ids(),level:new Uint8Array(count),size:0,members:[],only:[],changed:[]});
  const current=selection();
  for(let i=0,j=0;i<count;i++,j+=7){
   const a=savedMeshes[i];
@@ -2791,24 +2812,41 @@ function indexScenery(){
  }
  return sceneryIndex={info,kind,objects,current,next:selection(),bands:new Uint8Array(count),near:ids()}
 }
-function applySelection(index){
- const {current,next,objects,kind}=index,list=staticStage.children;
- for(let k=0;k<current.size;k++){
-  const i=current.ids[k];
-  if(!next.level[i]){objects[i].visible=false;objects[i].parent=null}
+// Rerendering the same two views only changes membership and detail
+// where the reflection differs. Keep both ordered lists intact so
+// visibility, parent links and draw ranges are restored on every swap.
+function applySelection(index,cached=false){
+ const {current,next,objects,kind}=index;
+ const add=next.only,drop=current.only,changes=next.changed;
+ if(!cached){
+  let incoming=0,outgoing=0,update=0,restore=0;
+  for(let k=0;k<current.size;k++){
+   const i=current.ids[k];
+   if(!next.level[i])drop[outgoing++]=objects[i]
+  }
+  for(let k=0;k<next.size;k++){
+   const i=next.ids[k],obj=objects[i],was=current.level[i];
+   next.members[k]=obj;
+   if(!was)add[incoming++]=obj;
+   if(was===next.level[i]||!kind[i])continue;
+   changes[update++]=i;
+   // Hidden meshes retain their detail. Only shared meshes can
+   // require a different tile, crown or outline on the way back.
+   if(was)current.changed[restore++]=i
+  }
+  add.length=incoming;drop.length=outgoing;
+  changes.length=update;current.changed.length=restore;
+  next.members.length=next.size
  }
- for(let k=0;k<next.size;k++){
-  const i=next.ids[k],obj=objects[i],was=current.level[i],level=next.level[i];
-  list[k]=obj;
-  if(was===level)continue;
-  if(!was){obj.visible=true;obj.parent=staticStage}
-  if(!kind[i])continue;
-  const a=savedMeshes[i];
+ for(let k=0;k<drop.length;k++){drop[k].visible=false;drop[k].parent=null}
+ for(let k=0;k<add.length;k++){add[k].visible=true;add[k].parent=staticStage}
+ for(let k=0;k<changes.length;k++){
+  const i=changes[k],obj=objects[i],level=next.level[i],a=savedMeshes[i];
   if(kind[i]===1)obj.geometry.index=a.tile.levels[level-1];
   else if(kind[i]===2)obj.geometry.drawRange.count=level===2?a.bareCount:a.fullCount;
   else obj.geometry=a.rounded[level-1]
  }
- list.length=next.size;
+ staticStage.children=next.members;
  index.current=next;index.next=current
 }
 const mirrorRanges=[287,91,47,135,500,250,80,302,222];
@@ -2856,7 +2894,7 @@ function fitVisible(pos,isMirror=false,stable=false,zoom=1){
  index.other=swap?last:null;
  index.last=prior&&prior.detail===detail&&prior.zoom===zoom&&prior.stable===stable?prior:
    {x,y,z,high,isMirror,quality,detail,saving,season,stable,zoom};
- if(index.last===prior)return applySelection(index);
+ if(index.last===prior)return applySelection(index,true);
  if(stable&&(index.fidelity!==detail||index.tier!==quality||index.eco!==saving||
     last&&(last.x-x)**2+(last.z-z)**2>32**2)){
   index.bands.fill(0);index.fidelity=detail;index.tier=quality;index.eco=saving
@@ -3177,9 +3215,8 @@ function createGlows(){
 // Identical lettering shares one rectangle even if the model repeats it at
 // every entrance. Sort complete rows before rasterizing to cap GPU memory.
 // Scale the largest plaques first, retaining enough pixels for small notices.
-async function drawSigns(checkpoint){
+function layoutSigns(){
  const size=min(maxTex,[2048,3072,4096][textureTier]),pad=3,unique=new Map();
- const fonts={sans:'"Microsoft YaHei","PingFang SC",sans-serif',kai:'KaiTi,"STKaiti","SimSun",serif',brush:'STXingkai,KaiTi,"STKaiti",serif',serif:'"STZhongsong","SimSun",serif'};
  for(const it of signs){
   const {x,y,z,w,h,a,text,style,fg,bg}=it;
   if(!w||!h||!text)continue;
@@ -3215,30 +3252,20 @@ async function drawSigns(checkpoint){
  }while(height>size&&r>.08);
  if(height>size)throw Error('铭牌图集超出设备范围');
  height=min(size,Math.ceil(height/4)*4);
+ return {order,size,pad,height,seal:DUT_SEAL,name:DUT_NAME,count:signs.length,
+  edge:min(innerWidth,innerHeight)}
+}
+
+// These functions also run on the painting thread. They receive
+// plain glyph positions and the two local outlines, never any game state.
+async function paintSignMask({order,size,pad,height,seal:DUT_SEAL,name:DUT_NAME},checkpoint){
+ const fonts={sans:'"Microsoft YaHei","PingFang SC",sans-serif',kai:'KaiTi,"STKaiti","SimSun",serif',brush:'STXingkai,KaiTi,"STKaiti",serif',serif:'"STZhongsong","SimSun",serif'};
  // Keep only the tallest packed row in RGBA. The final row may include
  // three extra blank lines from aligning the mask height to four texels.
  let rowHeight=pad*2+3;
  for(const slot of order)rowHeight=max(rowHeight,slot.h+pad*2+3);
  const atlas=makeCanvas(size,rowHeight),ctx=atlas.getContext('2d',{willReadFrequently:true});
  const data=new Uint8Array(size*height);
- const list=new Map();
- // Store the two colours per sign independently of the glyph mask.
- let sample;
- const swatches=new Map([[null,[0,0,0,0]]]);
- function rgba(color){
-  if(color==null)return swatches.get(null);
-  if(!swatches.has(color)){
-   // Reuse the model palette for opaque swatches. Reserve canvas
-   // readback for CSS colours with named components or transparency.
-   if(typeof color==='number'||/^#[a-f\d]{6}$/i.test(color))swatches.set(color,[...rgb(color),255]);
-   else{
-    sample??=makeCanvas(1).getContext('2d',{willReadFrequently:true});
-    sample.clearRect(0,0,1,1);sample.fillStyle='#fff';sample.fillStyle=color;
-    sample.fillRect(0,0,1,1);swatches.set(color,Array.from(sample.getImageData(0,0,1,1).data))
-   }
-  }
-  return swatches.get(color)
- }
  let done=0,top=0,font='';
  ctx.fillStyle='#fff';ctx.textAlign='center';ctx.textBaseline='middle';
  const flush=bottom=>maskRows(ctx,data,3,size,height,top,bottom-top,
@@ -3270,7 +3297,75 @@ async function drawSigns(checkpoint){
    for(let i=0;i<chars.length;i++)ctx.fillText(chars[i],(i-(chars.length-1)/2)*gap,h*.025)
   }else ctx.fillText(text,0,h*.027,w*.98);
   ctx.restore();
-  for(const it of slot.copies){
+ }
+ await flush(height);
+ atlas.width=atlas.height=1;
+ return data
+}
+async function signPainter({data}){
+ try{
+  const mask=await paintSignMask(data);
+  postMessage(mask,[mask.buffer])
+ }catch{postMessage(null)}
+}
+function warmSigns(){
+ // Let browsers without offscreen 2D, restrictive hosts and smaller
+ // devices use the same row-by-row painter on the main thread.
+ if(thinDevice||navigator.hardwareConcurrency<4||typeof Worker==='undefined'||
+    typeof OffscreenCanvas==='undefined'||typeof Path2D==='undefined')return null;
+ const layout=layoutSigns();
+ const ready=new Promise(resolve=>{
+  let url,worker,timer;
+  function finish(value){
+   clearTimeout(timer);
+   worker?.terminate();
+   if(url)URL.revokeObjectURL(url);
+   resolve(value)
+  }
+  try{
+   const code=['"use strict";const {min,max,round}=Math,makeCanvas=(w,h)=>new OffscreenCanvas(w,h);',
+    maskRows,magnoliaMask,paintSignMask,signPainter,'self.onmessage=signPainter;'].join('\n');
+   url=URL.createObjectURL(new Blob([code],{type:'text/javascript'}));
+   worker=new Worker(url);
+   worker.onmessage=({data})=>finish(data instanceof Uint8Array&&data.length===layout.size*layout.height?data:null);
+   worker.onerror=e=>{e.preventDefault();finish(null)};
+   worker.onmessageerror=()=>finish(null);
+   timer=setTimeout(()=>finish(null),16000);
+   const order=layout.order.map(({x,y,w,h,text,style,vertical})=>({x,y,w,h,text,style,vertical}));
+   worker.postMessage({...layout,order})
+  }catch{finish(null)}
+ });
+ return {layout,ready}
+}
+async function drawSigns(checkpoint,prepared){
+ // A resize can change the west gate nameplate resolution while the
+ // campus builds. Keep the rectangles and their texels from one layout.
+ const current=prepared?.layout.count===signs.length&&prepared.layout.edge===min(innerWidth,innerHeight);
+ const layout=current?prepared.layout:layoutSigns(),{order,size,height}=layout;
+ const warmed=current?await prepared.ready:null;
+ const data=warmed||await paintSignMask(layout,checkpoint&&(f=>checkpoint(.8*f)));
+ const list=new Map();
+ // Store the two colours per sign independently of the glyph mask.
+ let sample;
+ const swatches=new Map([[null,[0,0,0,0]]]);
+ function rgba(color){
+  if(color==null)return swatches.get(null);
+  if(!swatches.has(color)){
+   // Reuse the model palette for opaque swatches. Reserve canvas
+   // readback for CSS colours with named components or transparency.
+   if(typeof color==='number'||/^#[a-f\d]{6}$/i.test(color))swatches.set(color,[...rgb(color),255]);
+   else{
+    sample??=makeCanvas(1).getContext('2d',{willReadFrequently:true});
+    sample.clearRect(0,0,1,1);sample.fillStyle='#fff';sample.fillStyle=color;
+    sample.fillRect(0,0,1,1);swatches.set(color,Array.from(sample.getImageData(0,0,1,1).data))
+   }
+  }
+  return swatches.get(color)
+ }
+ let done=0;
+ for(const {x,y,w,h,style,copies} of order){
+  if(checkpoint&&!(++done%15))await checkpoint(.8+.2*done/order.length);
+  for(const it of copies){
    const {x:cx,y:cy,z:cz,w:ww,h:hh,a}=it;
    const key=batchKey(cx,cz);
    let entry=list.get(key);if(!entry)list.set(key,entry={p:[],uv:[],idx:[],ink:[],back:[]});
@@ -3291,8 +3386,6 @@ async function drawSigns(checkpoint){
   }
  }
  shapeStats.plaques=order.length;shapeStats.signTexels=size*height;
- await flush(height);
- atlas.width=atlas.height=1;
  const tex=packedMask(data,size,height,8);
  const signMat=makeShader(`varying vec2 st;varying vec3 vP;varying vec4 ink,back;
   attribute vec4 inkColor,backColor;

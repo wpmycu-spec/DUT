@@ -138,8 +138,12 @@ function cleanProgress(d){
  p.records=list(d.records,25).filter(o=>typeof o?.text==='string').map(o=>({text:onText(o.text,62),delta:floor(num(o.delta,999)),term:floor(num(o.term,99))}));
  if(d.last&&['x','z','yaw','pitch'].every(k=>Number.isFinite(d.last[k]))){
   const x=clamp(d.last.x,groundBounds.west,groundBounds.east);
-  p.last={x,z:clamp(d.last.z,groundBounds.north,southLimit(x)),yaw:d.last.yaw%TAU,pitch:clamp(d.last.pitch,-1.37,1.37)};
-  if(Number.isFinite(d.last.floor))p.last.floor=clamp(d.last.floor,-100,350)
+  p.last={x,z:clamp(d.last.z,groundBounds.north,southLimit(x)),yaw:d.last.yaw%TAU,pitch:clampWalkPitch(d.last.pitch)};
+  if(Number.isFinite(d.last.floor))p.last.floor=clamp(d.last.floor,-100,350);
+  if(typeof d.last.view==='string'&&SCENIC_VIEWS.some(v=>v.id===d.last.view)){
+   p.last.view=d.last.view;
+   if(Number.isFinite(d.last.lens))p.last.lens=clamp(d.last.lens,22,92)
+  }
  }
  return p
 }
@@ -228,7 +232,10 @@ function saveProgress(){
  if(activeScene==='walk'&&finished){
   if(!walker.fly){
    const {x,z,yaw,pitch,floor}=outsidePose();
-   if(x<1000)profile.last={x,z,yaw,pitch,floor}
+   if(x<1000){
+    profile.last={x,z,yaw,pitch,floor};
+    if(scenicWalk.active)scenicWalk.remember(profile.last)
+   }
   }
   // Events can temporarily replace the whole sky, including the season.
   const daylight=modulesUI.events?.outsideSky();

@@ -8,9 +8,9 @@ const controls={conserve:false};
 const env={THREE,WORLD:JSON.parse(read('assets/world.json')),solidMat:new THREE.MeshBasicMaterial(),
   atob:s=>Buffer.from(s,'base64').toString('latin1'),visualOptions:controls,quality:2};
 const src=['core','grading','terraces','xishan','west','lake','avenue','cycling'].map(n=>read('src/'+n+'.js')).join('\n');
-const {B,scene,ticks,ponds,passable,benchSpots}=Function(...Object.keys(env),src+`
+const {B,scene,ticks,ponds,passable,benchSpots,inPoly,triBatches,MM}=Function(...Object.keys(env),src+`
   fitStreetGrades();adjustXishanTerrain();adjustWestTerrain();indexCampusRoads();buildLake(B);
-  return {B,scene,ticks,ponds,passable,benchSpots};
+  return {B,scene,ticks,ponds,passable,benchSpots,inPoly,triBatches,MM};
 `)(...Object.values(env));
 const tiles=scene.children.filter(m=>m.name==='凌水湖 · 冬岸积雪');
 assert(tiles.length>0);
@@ -26,6 +26,7 @@ for(const m of tiles){
   assert.equal(index.count%3,0);
 }
 assert.equal(ponds.length,4);
+assert(ponds.every(p=>!p.circulating),'自然水域应当保留冬季薄冰');
 assert.equal(B.winterShore.paths.length,2);
 assert.equal(B.winterShore.ellipses.length,2);
 const bridge=B.rainbow;
@@ -33,6 +34,36 @@ assert(Math.abs(B.floor(bridge.x,bridge.z)-bridge.deckY)<.002);
 assert(Math.abs(bridge.c**2+bridge.s**2-1)<1e-7);
 assert(bridge.foot>bridge.base&&bridge.foot<bridge.deckY&&bridge.crown>bridge.deckY);
 assert(bridge.span<bridge.deckHalf&&bridge.ribOffset-bridge.ribHalfWidth>bridge.deckWidth*.5);
+// Sample the actual crown section on both faces of both ribs. A light
+// strip floating in front of a return can look correct from one bank.
+const ribs=new Map(),folds=new Set();
+for(const {p,c,n,count} of triBatches.values())for(let i=0;i<count;i++){
+  const x=p[3*i],y=p[3*i+1],z=p[3*i+2],m=c[4*i+3];
+  if(Math.abs(y-B.pavilionTop+.111)<.001&&Math.hypot(x+379.75,z+339.5)<.002&&m===MM.metal){
+    const u=n[3*i],v=n[3*i+1],w=n[3*i+2];
+    assert(Math.abs(v)>.7*32767&&Math.abs(Math.hypot(u,v,w)-32767)<2,'degenerate pavilion fold');
+    folds.add([u,v,w].join(','));
+  }
+  if(Math.abs(y-bridge.crown)>.7)continue;
+  const dx=x-bridge.x,dz=z-bridge.z;
+  if(Math.abs(dx*bridge.c-dz*bridge.s)>.001)continue;
+  const across=dx*bridge.s+dz*bridge.c;
+  const side=across-Math.sign(across)*bridge.ribOffset;
+  const key=[Math.sign(across),Math.sign(side)].join(',');
+  if(Math.abs(Math.abs(side)-bridge.ribHalfWidth)>.1)continue;
+  if(!ribs.has(key))ribs.set(key,[]);
+  ribs.get(key).push({h:y-bridge.crown,width:Math.abs(side),m});
+}
+assert(folds.size>12,'missing folded roof on the lake pavilion');
+assert.equal(ribs.size,4);
+for(const section of ribs.values()){
+  const width=(h,m)=>section.find(pt=>pt.m===m&&Math.abs(pt.h-h)<.001)?.width;
+  for(const h of [.434,-.256]){
+    const inner=width(h,MM.lit),recess=bridge.ribHalfWidth-inner;
+    assert(recess>.025&&recess<.06,'missing red bridge recess');
+    assert(Math.abs(inner-width(h,MM.metal))<.001,'open edge between paint and steel return');
+  }
+}
 const seats=benchSpots.filter(b=>Math.hypot(b.x+379.75,b.z+339.50)<4);
 assert.equal(seats.length,5);
 function frame(x,z,season,indoor=''){
@@ -61,6 +92,82 @@ for(const [x,z] of points){
   console.log('冬季湖岸',x,z,'近景三角面数',full,'省电模式',compact);
 }
 assert.equal(frame(1,68,3),0);
+// Check the actual starting position and both sides of the reduced detail
+// threshold. A turned-off season must not submit another waterline layer.
+const drift=scene.getObjectByName('凌水湖 · 东岸落花与银杏');
+const foam=scene.getObjectByName('凌水湖 · 循环水花');
+const lakeCamera=require('../assets/winter.json').find(v=>v.id==='lake').camera;
+const [east,,north]=lakeCamera;
+const {y:surface,p:outline}=ponds[0];
+assert(passable(east,north,.32)&&!foam.visible&&!drift.visible);
+// The cover is now a spawn point. Leave room for the first few steps
+// in any direction, including a player pushing straight toward the water.
+const heading=Math.atan2(lakeCamera[3]-east,north-lakeCamera[5]);
+for(let i=0;i<24;i++){
+  const angle=heading+i*Math.PI/12;
+  let h=B.floor(east,north);
+  for(let j=1;j<=(i===0?30:20);j++){
+    const x=east+.1*j*Math.sin(angle),z=north-.1*j*Math.cos(angle);
+    const floor=B.floor(x,z,h);
+    assert(Math.abs(floor-h)<.3&&passable(x,z,.3,floor),'红桥机位起步受阻 '+[x,z]);
+    h=floor;
+  }
+}
+const leafMesh=drift.geometry,leaf=leafMesh.attributes.position;
+assert.equal(drift.material,env.solidMat);
+for(let i=0;i<leaf.count;i++){
+  const h=leaf.getY(i)-surface;
+  assert(h>.002&&h<.036,'浮叶应贴水，波动时也不能穿入水面');
+  for(const dx of [-.186,.186])for(const dz of [-.208,.208])
+    assert(inPoly(leaf.getX(i)+dx,leaf.getZ(i)+dz,outline),'浮叶漂出湖岸');
+}
+let split;
+for(const season of [0,1,2,3]){
+  frame(east,north,season);
+  assert.equal(drift.visible,season===0||season===2);
+  assert(foam.visible&&foam.geometry.drawRange.count===560);
+  const {start,count}=leafMesh.drawRange;
+  if(season===0){
+    assert.equal(start,0);split=count;
+    assert(split>0&&split<leafMesh.index.count);
+  }else if(season===2){
+    assert.equal(start,split);assert.equal(start+count,leafMesh.index.count);
+  }
+  controls.conserve=true;
+  frame(east,north,season);
+  assert.equal(foam.geometry.drawRange.count,280);
+  if(drift.visible)assert.equal(leafMesh.drawRange.count,count/2);
+  controls.conserve=false;
+  frame(east,north,season,'room');
+  assert(!foam.visible&&!drift.visible);
+}
+// The shader reuses each launch record. Check its full ballistic path
+// including the landing, not just the nozzle used for the point primitive.
+const {position:launch,flight}=foam.geometry.attributes;
+const drop=new THREE.Vector3();
+assert.equal(flight.count,launch.count);
+for(let i=0;i<launch.count;i++){
+  const period=flight.getY(i);
+  assert(period>0&&Number.isFinite(period));
+  for(const u of [0,.25,.5,.75,1]){
+    drop.fromBufferAttribute(launch,i);
+    drop.x+=u*period*flight.getX(i);
+    drop.y+=4.905*u*(1-u)*period**2-.22*u;
+    drop.z+=u*period*flight.getZ(i);
+    assert(foam.geometry.boundingSphere.containsPoint(drop));
+    assert(inPoly(drop.x,drop.z,outline));
+    assert(u===1?Math.abs(drop.y-surface)<1e-5:drop.y>surface);
+  }
+}
+const versions=[launch.version,flight.version,leaf.version];
+const shifted=t=>ticks.forEach(tick=>tick(t,.016,{x:east,z:north,season:0,night:.5,indoor:''}));
+shifted(2);
+const initial=drift.position.clone();
+shifted(3);
+assert(!initial.equals(drift.position));
+assert.equal(foam.material.uniforms.clock.value,3);
+assert.deepEqual([launch.version,flight.version,leaf.version],versions,'水花和漂浮物不应逐帧上传顶点');
+frame(east,north,3,'room');
 // Turning and feeding move the head beyond the rest pose. Verify the
 // moving culling bounds in world space for each actual instance.
 const flocks=scene.children.filter(m=>m.isInstancedMesh&&/^凌水湖 · (黑天鹅|灰绒幼鹅|鸭群)$/.test(m.name));
@@ -74,6 +181,9 @@ const shade=scene.getObjectByName('湖心亭 · 座椅与柱脚');
 assert(!wakes.visible&&!shade.visible&&flocks.every(m=>!m.visible));
 frame(-379.75,-339.5,1);
 assert(wakes.visible&&shade.visible&&flocks.every(m=>m.visible));
+const upload=wakes.geometry.attributes.position.version;
+frame(-379.75,-339.5,1);
+assert.equal(wakes.geometry.attributes.position.version,upload,'静止取景时不应重复上传尾迹');
 frame(-379.75,-339.5,1,'room');
 assert(!wakes.visible&&!shade.visible&&flocks.every(m=>!m.visible));
 const v=new THREE.Vector3(),matrix=new THREE.Matrix4(),geometry=wakes.geometry;
@@ -81,6 +191,19 @@ const {position,color}=geometry.attributes;
 assert(wakes.material.forceSinglePass&&wakes.material.vertexColors);
 assert(color.itemSize===4&&color.count===position.count);
 for(let j=0;j<color.count;j+=3)assert(color.getW(j)===0&&color.getW(j+2)===0);
+function checkWake(){
+  const {start,count}=geometry.drawRange;
+  assert(start>=0&&count>0&&start+count<=geometry.index.count);
+  assert.equal(position.updateRanges.length,1);
+  const range=position.updateRanges[0];
+  for(let j=start;j<start+count;j++){
+    const i=geometry.index.getX(j);
+    assert(i*3>=range.start&&i*3+2<range.start+range.count,'尾迹索引超出本帧更新范围');
+    v.fromBufferAttribute(position,i);
+    assert(geometry.boundingSphere.containsPoint(v),'水纹超出可见范围')
+  }
+  return count
+}
 let least=Infinity,most=0;
 for(let i=0;i<64;i++){
   for(const tick of ticks)tick(.5*i,.016,{x:-332.48,z:-232.16,season:i%4,night:.72,indoor:''});
@@ -96,13 +219,64 @@ for(let i=0;i<64;i++){
       }
     }
   }
-  const active=geometry.drawRange.count;
-  assert(active>0&&active<=geometry.index.count);
-  for(let j=0;j<active;j++){
-    v.fromBufferAttribute(position,geometry.index.getX(j));
-    assert(geometry.boundingSphere.containsPoint(v),'水纹超出可见范围')
-  }
+  const active=checkWake();
   least=Math.min(least,active);most=Math.max(most,active);
 }
 assert(most>least,'低头觅食时应有额外水纹');
+
+// Turn in place, even with the clock paused. Any disabled route must be
+// outside both the eye and the reflected view at the very same instant.
+const [,height,,tx,ty,tz,fov]=lakeCamera;
+const grade=B.g(east,north),eyeY=grade+height;
+const lens=new THREE.PerspectiveCamera(fov,16/9,.18,700);
+lens.position.set(east,eyeY,north);
+const observe=(t,camera,y=surface)=>{
+  camera?.updateMatrixWorld();
+  const ctx={camera,x:east,z:north,h:eyeY,season:3,night:.49,indoor:'',mirrorWater:{y}};
+  for(const tick of ticks)tick(t,.016,ctx);
+  if(wakes.visible)checkWake();
+};
+function changedBytes(){
+  const bytes=a=>a.array.BYTES_PER_ELEMENT*(a.updateRanges.length?
+    a.updateRanges.reduce((sum,row)=>sum+row.count,0):a.array.length);
+  let n=wakes.visible?bytes(position):0;
+  for(const m of flocks)if(m.visible){
+    n+=bytes(m.instanceMatrix);
+    for(const a of Object.values(m.geometry.attributes))if(a.usage===THREE.DynamicDrawUsage)n+=bytes(a)
+  }
+  return n
+}
+observe(7.4);
+const all=changedBytes();
+lens.lookAt(tx,grade+ty,tz);
+observe(7.4,lens);
+const eastBank=changedBytes(),hidden=flocks.filter(m=>!m.visible);
+assert(hidden.length>0&&eastBank>0&&eastBank<all);
+const uploads=hidden.map(m=>m.geometry.attributes.position.version);
+observe(7.5,lens);
+assert.deepEqual(hidden.map(m=>m.geometry.attributes.position.version),uploads);
+lens.lookAt(east+60,eyeY,north);
+observe(7.5,lens);
+assert(!wakes.visible&&flocks.every(m=>!m.visible));
+observe(7.5,lens,surface+4);
+assert(wakes.visible&&flocks.every(m=>m.visible),'异平面镜像应保留所有路线');
+const view=new THREE.Frustum();
+for(let j=0;j<48;j++){
+  const t=j*2.61,yaw=j*Math.PI/24;
+  observe(t);
+  const full=flocks.map(m=>m.boundingSphere.clone());
+  lens.aspect=j%2?9/16:16/9;
+  lens.fov=j%3?fov:62;
+  lens.updateProjectionMatrix();
+  lens.lookAt(east+45*Math.sin(yaw),eyeY-6*Math.sin(3*yaw),north-45*Math.cos(yaw));
+  observe(t,lens);
+  view.setFromProjectionMatrix(matrix.multiplyMatrices(lens.projectionMatrix,lens.matrixWorldInverse));
+  for(const [i,m] of flocks.entries())if(!m.visible){
+    const sphere=full[i];
+    assert(!view.intersectsSphere(sphere),'转身时提前剔除了水鸟');
+    sphere.center.y=2*surface-sphere.center.y;
+    assert(!view.intersectsSphere(sphere),'转身时提前剔除了水鸟倒影')
+  }
+}
+console.log('凌水湖东岸每帧水鸟与尾迹更新字节数',all,'→',eastBank);
 console.log('四季切换、室内外显隐、池塘、水禽路径、座席和通行检查通过');

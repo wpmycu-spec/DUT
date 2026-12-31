@@ -4,14 +4,15 @@
 const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path');
 const src=['core','grading','maincourt','fountains','libraries','cycling','terraces']
   .map(f=>fs.readFileSync(path.join(__dirname,'../src',f+'.js'),'utf8')).join('\n');
-const {ticks,scene,passable,garden,detail}=Function('THREE','WORLD',src+`
+const {ticks,scene,passable,garden,detail,ponds}=Function('THREE','WORLD',src+`
   fitStreetGrades();indexCampusRoads();buildLibraries(B);
   let quality=2;const visualOptions={conserve:false};
   gardenFountain(B.frame(qingyunPool.x,qingyunPool.z,.1546,4.54));
-  return {ticks,scene,passable,garden:qingyunPool,detail:(q,e)=>{quality=q;visualOptions.conserve=e}};
+  return {ticks,scene,passable,garden:qingyunPool,ponds,detail:(q,e)=>{quality=q;visualOptions.conserve=e}};
 `)(require('../assets/three.min.js'),require('../assets/world.json'));
 const find=name=>scene.getObjectByName('音乐喷泉 · '+name);
 const flag=find('五星红旗'),guard=find('国旗护卫队'),water=find('水柱');
+assert.equal(ponds.filter(p=>p.circulating).length,2,'音乐喷泉内外池均须保持流动');
 assert(passable(119,224)&&passable(101.8,195.6),'喷泉和观礼位置应可通行');
 const climate={clock:'auto',clockRevision:0,period:0,hour:0,dayMinutes:24};
 const ctx={climate,x:101.8,z:195.6,season:1,night:0,indoor:''};
@@ -55,7 +56,7 @@ assert.equal(frame(780,19),0);
 assert(!guard.visible);
 assert.equal(frame(1080,0),0);
 halfway(frame(1466,6+26/60,{season:3}));
-assert(guard.visible&&!water.visible);
+assert(guard.visible&&water.visible&&arc.getY(0)>6);
 halfway(frame(1467,6+26/60,{x:300}));
 assert(!guard.visible&&water.visible);
 for(const view of [{indoor:'read'},{x:900}]){
@@ -87,6 +88,21 @@ const daylight=colours(),dusk=t=>frame(t,0,{night:1});
 assert.equal(dusk(1800),0);
 assert.notDeepEqual(colours(),daylight);
 const colour=colours(),peak=arc.getY(0);
+frame(1800,0,{night:1,season:3});
+assert(water.visible&&water.children.every(m=>m.visible));
+assert.notDeepEqual(colours(),colour,'雪夜换色不应重启水型');
+assert.equal(arc.getY(0),peak);
+const uploaded=arc.version;
+frame(1800,0,{night:1,season:3});
+assert.equal(arc.version,uploaded,'同一帧的倒影不应重复上传');
+frame(1800.1,0,{night:1,season:3});
+assert.notEqual(arc.getY(0),peak,'冬季水柱应有起伏');
+detail(2,true);
+frame(1801,0,{night:1,season:3});
+assert.equal(water.children[2].geometry.drawRange.count,50);
+detail(2,false);
+frame(1802,0,{night:1,season:3,h:160});
+assert(!water.children[0].visible&&!water.children[2].visible);
 dusk(1808);
 assert(peak>6&&peak!==arc.getY(0)&&arc.count===nozzle.count&&arc.count===79);
 assert.notDeepEqual(colours(),colour);
@@ -161,8 +177,15 @@ visit(28,0,{h:96});
 assert(!spray.visible&&streams.geometry.instanceCount===17);
 visit(29);
 assert(spray.visible&&wakes.visible&&streams.geometry.instanceCount===33);
+const summer=lights(),jets=params.arc.array.slice();
+visit(29,11,{season:3});
+assert(pool.visible&&spray.visible&&wakes.visible);
+assert.notDeepEqual(lights(),summer);
+assert.deepEqual(params.arc.array,jets);
+visit(30,11,{season:3});
+assert.notDeepEqual(params.arc.array,jets);
 const v=params.arc.version;
-for(const options of [[151,{}],[8,{season:3}],[8,{indoor:'dorm'}]]){
+for(const options of [[151,{}],[8,{h:170,season:3}],[8,{indoor:'dorm'}]]){
   visit(31,...options);
   assert(!pool.visible&&params.arc.version===v);
 }

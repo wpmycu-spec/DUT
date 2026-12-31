@@ -317,6 +317,7 @@ function enterGame(method,alumni=profile.role==='毕业生'){
   introState.queue=method;dom('prologue').classList.add('queued');introProgress(null,'正在准备，完成后自动进入…');
   dom('prologue').hidden=false;return;
  }
+ gateEntryRequested=false;
  introState.queue='';dom('prologue').classList.remove('queued');dom('prologue').hidden=true;
 
  if(method==='ride'){
@@ -339,7 +340,7 @@ function enterGame(method,alumni=profile.role==='毕业生'){
   fitBackBuffer();filmFrame(0);return;
  }
  // Direct entry and the end of either film share the saved campus view.
- arrive(method==='resume')
+ arrive(method==='resume',method==='fresh')
 }
 function introProgress(f,label){
  if(f!=null){
@@ -422,32 +423,37 @@ function seekFilm(sec,play=false){
  else if(!s.paused){s.dragResume=true;pauseFilm(true)}
  queueDraw()
 }
-function arrive(resume=false){
+function arrive(resume=false,lake=false){
  leaveArrival();
  const firstArrival=!profile.arrived&&!profile.last&&!profile.visits.length;
- const returning=activeScene==='ride'?introState.alumni:profile.role==='毕业生';
+ const byBus=activeScene==='ride',returning=byBus?introState.alumni:profile.role==='毕业生';
  arrivalFilm.end();stopVoice();soundscape.land(resume);soundscape.pause(false);metrics.prev=metrics.start=0;
  dom('cinema').hidden=true;dom('prologue').hidden=true;
- activeScene='walk';dom('hud').hidden=false;
+ activeScene='walk';screenCanvas.tabIndex=0;dom('hud').hidden=false;
  season=profile.season;indoor='';setLighting(profile.period);
  campusWeather.restore(profile);modulesUI.day.restoreTime();
- const p=arrivalFilm.landing,old=resume&&profile.last;
- const t=old||p;placeWalker(t.x,t.z,t.yaw,t.pitch,t.floor);
- walker.third=!!(resume&&profile.third);
+ if(lake)scenicWalk.landAtLake(profile.arrived&&profile.last);
+ else{
+  const t=resume&&profile.last||arrivalFilm.landing;
+  placeWalker(t.x,t.z,t.yaw,t.pitch,t.floor);
+  walker.third=!!(resume&&profile.third);
+  if(resume)scenicWalk.resume(t)
+ }
  displayOff=profile.immersive;dom('backUI').hidden=!displayOff;queueDraw();
  profile.arrived=true;saveProgress();updateHUD(true);
- if(!resume)visitStop('west',true);
+ if(!resume)visitStop(lake?'lake':'west',true);
  firstFrame.whenReady(()=>{
   mobileHUD.wake();
   if(!reduceMotion())dom('hud').animate?.([{opacity:.1},{opacity:1}],{duration:650,easing:'ease-out'});
   if(resume){toast('欢迎回来，'+profile.name,'heart');return}
-  showLandmark('大连理工大学',returning?'欢迎回家 · 西南门':'凌水校区 · 西南门');
+  if(lake)showLandmark('凌水湖畔',seasons[season]+'　/　'+(returning?'欢迎回家':'大连理工大学'));
+  else showLandmark('大连理工大学',returning?'欢迎回家 · 西南门':'凌水校区 · 西南门');
   if(firstArrival){
-   if(!returning&&!profile.extras.gate)offerStory();
+   if(byBus&&!returning&&!profile.extras.gate)offerStory();
    guideBrief('welcome');arrivalHints.show()
   }
  });
- if(resume&&profile.trail)nextTrailPoint();
+ if((resume||lake)&&profile.trail&&!route)nextTrailPoint();
  // Direct entry, a returning student and the end of either film all land
  // here. No profile is sent from the title screen or during registration.
  if(net.status().state==='offline'){
@@ -461,21 +467,25 @@ function arrive(resume=false){
  }
 }
 
-const gateEntryRequested=new URLSearchParams(location.search).get('start')==='gate';
-function isNewArrival(){return !profile.arrived&&!gateEntryRequested}
+let gateEntryRequested=!!window.campusGate;
+function canResume(){return !!(profile.arrived&&profile.last&&!gateEntryRequested)}
 function paintEntry(){
  paintRideKey();
- const p=profile,first=isNewArrival(),letter=dom('unseal'),walk=dom('fastStart');
- // Keep the primary action first for touch, keyboard and screen readers.
- const primary=first?letter:walk;
- if(primary.parentElement.firstElementChild!==primary)primary.parentElement.prepend(primary);
- letter.dataset.act='unseal';
- walk.dataset.act=first?'skipIntro':'startNow';
- const resume=p.arrived&&!gateEntryRequested&&p.last;
+ const p=profile,letter=dom('unseal'),walk=dom('fastStart'),gate=dom('enterGate');
+ const resume=canResume(),lake=dom('lakeStart');
+ // The primary action never moves while the saved profile loads. Keep
+ // the keyboard order identical to the visible order on repeat visits.
+ const row=resume||gateEntryRequested?letter.parentElement:walk.parentElement;
+ if(gate.parentElement!==row)row.insertBefore(gate,row===walk.parentElement?lake:null);
+ lake.hidden=!resume&&!gateEntryRequested;
+ // An early click on the lake (before the save was read) must still
+ // honour the button the player saw, even if a resume is now available.
+ walk.dataset.act=resume||gateEntryRequested?'startNow':'lakeStart';
  put('openLabel',p.arrived?'重温报到':'新生报到');
- put('roamLabel',first?'跳过剧情':resume?'继续漫游':'开始漫游');
- walk.title=first?'跳过报到剧情，从西南门外步行入校':resume?'回到上次的位置':'从西南门外步行入校';
- dom('enterGate').hidden=!p.arrived||gateEntryRequested;
+ put('roamLabel',gateEntryRequested?'西南门入校':resume?'继续漫游':'去凌水湖逛逛');
+ walk.title=gateEntryRequested?'从西南门外步行入校':resume?'回到上次的位置':'在凌水湖畔看红桥倒影';
+ gate.hidden=gateEntryRequested;
+ put('gateLabel',resume?'回到西南门':'自由漫游');
  letter.title=p.opened?'重读通知书，乘车入校':'拆开通知书，乘车入校';
  const b=dom('joinMode');b.hidden=!net.worldAvailable();
  if(!b.hidden){
@@ -489,13 +499,13 @@ function toTitle(){
  leaveArrival();
  arrivalHints.hide();
  modulesUI.gate?.leave();
- scenicWalk.clear();
  fieldRun=null;dom('paceReport').hidden=true;
  toursUI.dismiss();saveProgress();modulesUI.events?.cancel?.('travel');resetActivity();hideChat();closePage();clearRoute();
+ scenicWalk.clear();
  freeMouse.release();releaseMotion();endQuarrel();stopVoice();playConcert(false);
  net.disconnect();if(activeCycle)useCycle(null);
  soundscape.enable(false);audioUp=false;
- activeScene='intro';indoor='';roomOrigin='';outdoorEntry=null;campusWeather.restore();
+ activeScene='intro';screenCanvas.tabIndex=-1;indoor='';roomOrigin='';outdoorEntry=null;campusWeather.restore();
  dom('cinema').hidden=true;dom('hud').hidden=true;dom('landmark').hidden=true;
  dom('overhead').replaceChildren();dom('prologue').hidden=false;dom('parcel').hidden=false;dom('document').hidden=true;
  paintEntry();paintSoundButtons();introProgress(1,entryText())

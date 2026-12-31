@@ -254,11 +254,10 @@ const cameraUI=(()=>{
   });
  }
  function freeView(m){
-  const p=walker,head=p.fly?1.663*studentDyes.height[(profile.look>>>10)&7]/165:1.66;
-  const y=p.y+head;
+  const p=walker,y=p.y+walkEyeHeight(p);
   const scenic=typeof scenicWalk!=='undefined'&&scenicWalk.active;
   const shot=scenic&&scenicWalk.framedLens(camera.aspect);
-  const lens=shot?shot.fov:scenic?fovBase:touchLens(profile.fov);
+  const lens=shot?shot.fov:scenic?fovBase:touchLens(fovBase);
   const yaw=m.yaw+(shot?shot.yaw-p.yaw:0),pitch=m.pitch+(shot?shot.pitch-p.pitch:0);
   gaze(p.x,y,p.z,p.x+sin(yaw),y+Math.tan(pitch),p.z-cos(yaw),zoomed(lens||64));
   m.actors=[];m.real=[]
@@ -892,10 +891,10 @@ const cameraUI=(()=>{
     photoBtn('grid','网格','focus',m.grid?'lc-selected':'')+photoBtn('timer',m.timer?'3 秒':'倒计时','clock',m.timer?'lc-selected':'')+'</div>'+
    '<aside class="lc-dock"><div class="lc-picks">'+controls+
     (note?'<p class="lc-shot-note"><b>取景笔记</b><span id="lc-atlas-tip">'+esc(note)+'</span></p>':
-     '<p class="lc-guide">'+(south?'调整姿势或左右拖动，换个角度。':m.assignment?'拖动取景，方向键微调。用滚轮或滑块变焦，按 P 拍摄。':'拖动取景，使用滑块或滚轮变焦。')+'</p>')+'</div>'+
+     '<p class="lc-guide">'+(south?'调整姿势或左右拖动，换个角度。':m.assignment?'拖动取景，方向键微调。用滚轮或滑块变焦，按 '+keyName('P')+' 拍摄。':'拖动取景，使用滑块或滚轮变焦。')+'</p>')+'</div>'+
    '<div class="lc-fire"><button data-act="album-list" aria-label="打开相册" class="lc-previous">'+
     (last?'<img src="'+last.thumb+'" alt="">':ico('photo',23))+'<span>相册</span></button>'+
-    '<button data-act="album-snap" aria-label="'+(m.due?'取消倒计时':'按下快门')+'" title="拍照 P" class="lc-shutter">'+(m.due?ico('x',27):'')+'</button>'+
+    '<button data-act="album-snap" aria-label="'+(m.due?'取消倒计时':'按下快门')+'" title="拍照 '+keyName('P')+'" class="lc-shutter">'+(m.due?ico('x',27):'')+'</button>'+
     (m.assignment?'<button data-act="framing-book">'+ico('viewpoint',23)+'<span>换景</span></button>':
      '<button data-act="album-invite" aria-label="去联机页邀请同学合影">'+ico('people',23)+'<span>邀同学</span></button>')+'</div></aside></div>'
  }
@@ -907,7 +906,7 @@ const cameraUI=(()=>{
     photoBtn('south','去南门合影','arrow','gilded small')+'</div>'+
    framingUI.link()+'<div class="lc-meta"><strong>本次拍摄　'+roll.length+' / '+capacity+'</strong><span>仅保留最近九张。刷新或离开游戏前，请保存喜欢的照片。</span></div>'+
    (roll.length?'<div class="lc-tiles">'+roll.map(p=>'<button data-act="album-open" data-val="'+p.id+'"><img src="'+p.thumb+'" alt="'+esc(p.title)+'"><span><b>'+esc(p.place)+'</b><small>'+p.date+'</small></span></button>').join('')+'</div>':
-    '<div class="lc-blank">'+ico('photo',44)+'<h3>第一张，留给哪里？</h3><p>按 P 取景。猫猫特写和长椅上的风景，也可以随手拍。</p></div>')+'</section>'
+    '<div class="lc-blank">'+ico('photo',44)+'<h3>第一张，留给哪里？</h3><p>'+(touched?'点「打开相机」':'按 '+keyName('P'))+' 取景。猫猫特写和长椅上的风景，也可以随手拍。</p></div>')+'</section>'
  }
  function initialize(){
   if(initialized)return;initialized=true;
@@ -1035,7 +1034,7 @@ const cameraUI=(()=>{
   if(op==='gesture'&&actions.some(a=>a[0]===val))m.pose=val;
   drawActivity()
  }
- function keydown(e){
+ function keydown(e,key=e.code){
   if(!e.isComposing&&mode?.assignment&&!mode.review&&!mode.due&&!panelKey&&e.code.startsWith('Arrow')){
    const step=(e.shiftKey ? .25 : 1)*deg;
    if(e.code==='ArrowLeft')mode.yaw-=step;
@@ -1046,6 +1045,7 @@ const cameraUI=(()=>{
   }
   if(e.repeat||e.isComposing)return false;
   if(inAlbum()){
+   if(!chosen&&key==='KeyP'){action('album-begin');return true}
    if(e.code==='Escape'&&chosen){action('album-back');return true}
    if(chosen&&['ArrowLeft','ArrowRight'].includes(e.code)){
     action('album-turn',e.code==='ArrowRight'?'1':'-1');return true
@@ -1057,9 +1057,9 @@ const cameraUI=(()=>{
   if(e.code==='Escape'&&mode.review){action('album-back');return true}
   if(e.code==='Escape'&&mode.due){mode.due=0;drawActivity();return true}
   if(mode.review)return false;
-  if(['KeyP','Enter','Space'].includes(e.code)){snap();return true}
-  if(e.code==='KeyE'&&inStudio()){action('album-pose');return true}
-  if(e.code==='KeyG'){action('album-grid');return true}
+  if(['KeyP','Enter','Space'].includes(key)){snap();return true}
+  if(key==='KeyE'&&inStudio()){action('album-pose');return true}
+  if(key==='KeyG'){action('album-grid');return true}
   if(e.code==='Minus'||e.code==='Equal'){wheel(e.code==='Minus'?96:-96);return true}
   return false
  }

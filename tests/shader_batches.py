@@ -244,6 +244,50 @@ CHECK_BATCHES = r"""(()=>{
 })()"""
 
 
+CHECK_BLOSSOMS = r"""(()=>{
+ // Both sprays should retain the shared forks. A cup at the end of a
+ // magnolia branch must not be stamped onto the cherry's young leaves.
+ const canvas=uniforms.uLeaves.value.image,g=canvas.getContext('2d');
+ const w=canvas.width/3;
+ if(!Number.isInteger(w)||canvas.height!==3*w)throw Error('Incomplete seasonal atlas');
+ const cherry=g.getImageData(w,w,w,w).data,cup=g.getImageData(2*w,2*w,w,w).data;
+ let cherryOnly=0,cupOnly=0,wood=0,leaf=0,petal=0;
+ for(let i=0;i<cherry.length;i+=4){
+  if(cup[i+3]>224&&cherry[i+3]<16&&cup[i+2]>224)cupOnly++;
+  if(cherry[i+3]<=224)continue;
+  if(cup[i+3]<16)cherryOnly++;
+  if(cup[i+3]>224&&cherry[i+2]<48&&cup[i+2]<48)wood++;
+  if(cherry[i+2]>90&&cherry[i+2]<100)leaf++;
+  if(cherry[i+2]>224)petal++;
+ }
+ const n=w*w,result={cherryOnly,cupOnly,wood,leaf,petal};
+ if(cherryOnly<n*.06||cupOnly<n*.002||wood<n*.002||leaf<n*.02||petal<n*.09)
+  throw Error('Missing or shared spring silhouettes '+JSON.stringify(result));
+ return result
+})()"""
+
+
+CHECK_ATLAS = r"""(async()=>{
+ // The two painters must agree even when the atlas contains local
+ // outlines, vertical glyphs, rotated nameplates and duplicate signs.
+ const atlas=savedMeshes.find(({obj})=>obj.geometry.attributes.inkColor).obj.material.uniforms.atlas.value.image;
+ const ref=await paintSignMask(layoutSigns());
+ if(ref.length!==atlas.data.length||ref.some((v,i)=>atlas.data[i]!==v))
+  throw Error('The installed sign mask differs from the single-threaded painter');
+ const native=window.Worker;
+ try{
+  const job=warmSigns();
+  if(!job)return {texels:ref.length,parallel:false};
+  const mask=await job.ready;
+  if(!mask||ref.length!==mask.length||ref.some((v,i)=>mask[i]!==v))
+   throw Error('Worker lost sign coverage');
+  window.Worker=class{constructor(){throw new DOMException('Restricted host','SecurityError')}};
+  if(await warmSigns().ready!==null)throw Error('Expected a main-thread fallback');
+  return {texels:ref.length,parallel:true}
+ }finally{window.Worker=native}
+})()"""
+
+
 def main():
     with TemporaryDirectory() as folder, sync_playwright() as p:
         page_file = Path(folder) / 'batches.html'
@@ -263,6 +307,8 @@ def main():
             counts = page.evaluate('s=>sessionEval(s)', CHECK_BATCHES)
             assert all(counts.values()), counts
             print('PRIMITIVE shader coverage', counts)
+            print('SPRING branch coverage', page.evaluate('s=>sessionEval(s)', CHECK_BLOSSOMS))
+            print('SIGN atlas coverage', page.evaluate('s=>sessionEval(s)', CHECK_ATLAS))
         finally:
             browser.close()
             server.shutdown()

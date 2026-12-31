@@ -145,9 +145,10 @@
 }
 /* Use the available option pane, including safe areas and the story
    shortcut, to decide when to put labels alongside the controls. */
-@container choices (min-height:370px){
- .lookPage{--space:clamp(12px,12cqh - 32px,21px);--row:42px}
- .styleGroup .dye{width:min(100%,40px)}
+@container choices (height > 324px){
+ .lookPage{--space:clamp(5px,12cqh - 34px,18px);--row:clamp(32px,10cqh,42px)}
+ .styleGroup .lookLabel,.styleGroup .heightTitle{line-height:1.4}
+ .styleGroup .dye{width:min(100%,var(--row) - 2px)}
 }
 @container choices (max-height:324px){
  .lookPage .styleGroup{display:grid;grid-template-columns:35px minmax(0,1fr);align-items:center;gap:4px}
@@ -158,11 +159,6 @@
  .heightTitle output{font-size:10px;white-space:nowrap;margin-top:2px}
  .lookPage{--space:clamp(6px,25cqh - 48px,13px)}
 }
-@container choices (min-height:260px) and (max-height:324px){
- #lookPage0 .styleGroup{display:block;margin-top:clamp(6px,25cqh - 59px,13px)}
- #lookPage0 .looks,#lookPage0 .dyes{margin-top:4px}
- #lookPage0 .lookLabel small{display:inline}
-}
 @container choices (max-height:259px){
  .enrolment .wide{grid-column:auto}
 }
@@ -171,14 +167,14 @@
  .lookPage .looks{row-gap:4px}
  .styleGroup .dye{width:min(100%,30px)}
 }
-/* After safe-area insets and the optional alumni voice button, fit four
-   rows on the first tab and five on the next two. Let shorter panes scroll. */
-@container choices (min-width:278px) and (max-height:259px){
+/* Include accessories on the first tab and all three coat rows on the
+   third. The available height also accounts for the alumni voice button. */
+@container choices (min-width:278px) and (max-height:324px){
  #lookPage0,#lookPage1,#lookPage2{
-  --space:clamp(2px,5cqh - 4.5px,8px);
-  --row:clamp(25px,20cqh - var(--space) - .5px,40px)
+  --space:clamp(2px,5cqh - 4.5px,10px);
+  --row:clamp(25px,20cqh - var(--space) - .5px,42px)
  }
- #lookPage0{--row:clamp(30px,25cqh - var(--space) - .5px,42px)}
+ #lookPage2{--row:clamp(25px,16.666cqh - var(--space) - .5px,42px)}
  .lookPage .styleGroup{grid-template-columns:54px minmax(0,1fr);gap:6px;min-height:var(--row)}
  .lookPage .styleGroup .looks{row-gap:var(--space)}
  .lookPage .chip{min-height:var(--row);font-size:13px;padding:2px;border-radius:7px}
@@ -190,12 +186,12 @@
  .styleGroup .heightTitle{line-height:1}
  .styleGroup .heightTitle output{line-height:1.1;margin-top:1px}
 }
-@container choices (min-width:348px) and (max-height:259px){
+@container choices (min-width:348px) and (max-height:324px){
  .lookPage .styleGroup{grid-template-columns:62px minmax(0,1fr)}
  .styleGroup .lookLabel small,.styleGroup .heightTitle output{display:block;font-size:11px;padding:0;line-height:1.1;margin-top:1px}
  #lookPage2 .lookLabel small{display:none}
 }
-@container choices (min-width:395px) and (max-height:259px){
+@container choices (min-width:395px) and (max-height:324px){
  .styleGroup .lookLabel,.lookPage .chip{font-size:14px}
  .lookPage .dyes{gap:5px}
 }

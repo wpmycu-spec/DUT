@@ -2876,8 +2876,8 @@ function* assembleMainCourt(B){
 
   // Court and gardens are keyed to the historic survey point. The road
   // passes just south of these beds and remains fully open to bicycles.
-  // The monument sits below the stair apron. Rigid planters use
-  // one sample per base. The long stone borders follow the grade at both ends.
+  // The monument sits below the stair apron. The wooden troughs stay
+  // level on fitted feet. The long stone borders follow the grade at both ends.
   const garden=b.frame(-5.38,100.75,-.0431,b.g(-5.38,100.75));
   const onPaving=(x,z,yaw=0)=>garden.frame(x,z,yaw,garden.g(x,z));
   b.clear(-4,60.45,185.9,161.1);
@@ -2897,6 +2897,30 @@ function* assembleMainCourt(B){
   for(let i=-5;i<=5;i++)rect(garden,i*cell,mid-cell*.5,.861,7*cell+.758,'rose');
   for(let j=-4;j<=3;j++)rect(garden,0,mid+j*cell,j===-4?105.37:2*halfWidth+.98,.738,'rose');
   for(const s of sides)rect(garden,0,mid+s*(end+1.5205),2*halfWidth+.79,3.041,'rose');
+  // Four mitred rails, with a worn outer bevel and an inward cut above
+  // the soil. Share the corners at every fold so no daylight leaks through
+  // at grazing angles. Keep the old outer dimensions for the snow caps.
+  function troughRim(tub,x,z){
+    function ring(d,h){
+      const u=.5605-d,v=1.7165-d;
+      return [[x-u,h,z-v],[x-u,h,z+v],[x+u,h,z+v],[x+u,h,z-v]];
+    }
+    let rim=ring(.047,.6665);
+    function fold(next,along,end=along){
+      for(let i=0;i<4;i++){
+        const k=(i+1)%4;
+        tub.face([rim[i],rim[k],next[k],next[i]],i%2?end:along,'wood');
+      }
+      rim=next;
+    }
+    fold(ring(0,.6665),'#51392c');
+    fold(ring(0,.7365),'#916348','#86583f');
+    fold(ring(.013,.7495),'#be946e','#b68962');
+    fold(ring(.058,.7495),'#a87855','#986b4a');
+    fold(ring(.072,.7365),'#785339');
+    fold(ring(.072,.717),'#523d2c');
+    tub.face(rim,'#483a34','stone');
+  }
   // Eight separate troughs to either side, in alternating red and violet.
   for (const t of sides) {
     const x=t*tubX;
@@ -2916,15 +2940,20 @@ function* assembleMainCourt(B){
           k%2?'#754933':'#80573b','wood',1);
       }
       for(const shift of [-1.44,0,1.44]){
-        steel(tub,x,.36,z+shift,1.106,.71,.084,'#505a59');
-        tub.box(x,.031,z+shift,.927,.068,.194,'#3c4143',0,'flat');
+        steel(tub,x,.355,z+shift,1.106,.66,.084,'#505a59');
+        // The paving falls several centimetres along one trough. Seat
+        // the entire foot while keeping its bearing under the box level.
+        let low=Infinity;
+        for(const u of sides)for(const v of sides)
+          low=min(low,tub.g(x+u*.4635,z+shift+v*.097));
+        const sole=low-.003;
+        tub.box(x,(sole+.065)/2,z+shift,.927,.065-sole,.194,'#3c4143',0,'flat');
         for(const side of sides){
           const strip=tub.frame(x+side*.554,z+shift,side*half);
           for(const y of [.114,.574])panel(strip,0,y,.003,.024,.024,'#c1b5a0','metal');
         }
       }
-      tub.box(x,.708,z,1.121,.083,3.433,'#9f7250',0,'wood');
-      tub.box(x,.763,z,.97,.042,3.326,'#483a34');
+      troughRim(tub,x,z);
       tub.block(x,z,1.096,3.409);
       for(let i=0;i<11;i++) {
         const p=z+(i-5)*.295;

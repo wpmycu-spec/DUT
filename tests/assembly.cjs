@@ -22,7 +22,7 @@ const build=Function('T','webgl2',`
  // The production check lives next to the depth shader, outside the slice above.
  ${part('shading','const pairedSun=','if(compactTransforms&&!pairedSun)')}
  ${part('groves','const groveUnits=','const treeVS=')}
- return {maskRows,batches,triBatches,polygonFace,savedMeshes,pairedBoxes,commitGeometry,CampusBatch,CampusFaces,compactStaticFaces,facePalette,groveIndex,grovePoint,groveHeight,groveUnits,roundSolid}
+ return {maskRows,batches,triBatches,polygonFace,savedMeshes,pairedBoxes,commitGeometry,CampusBatch,CampusFaces,batchSpares,compactStaticFaces,facePalette,groveIndex,grovePoint,groveHeight,groveUnits,roundSolid}
 `);
 const game=build(T,true);
 let seed=667;
@@ -92,6 +92,7 @@ async function primitives(game,packed,shared=packed){
   game.batches.set(batch,item)
  }
  await game.commitGeometry();
+ assert.equal(game.batchSpares.size,0,'staging buffers held after upload');
  const seen=new Set(),boxes=new Set(game.pairedBoxes);
  assert(boxes.size>0,'Missing paired boxes');
  assert(game.savedMeshes.length>10,'Test skipped spatial partitioning');
@@ -127,6 +128,30 @@ async function primitives(game,packed,shared=packed){
 }
 // The same builder may grow past the Uint16 index limit and shrink
 // again on upload. Preserve the values, including already written UVs.
+function growingFaces(){
+ // Let two builders alternate. Every new eight-triangle fan fits in
+ // the vertex buffer much longer than in a quad-sized index buffer.
+ const scene=build(T,true),a=new scene.CampusFaces(0),b=new scene.CampusFaces(0);
+ const fan=Array.from({length:10},(_,i)=>[1,Math.cos(i),Math.sin(i)]);
+ const normal=new T.Vector3(1,0,0),uv=fan.map((_,i)=>[i+1,4]);
+ const count=24;
+ for(let i=0;i<count;i++){
+  scene.polygonFace(fan,[7,11,13],1,uv,normal,a);
+  if(i>=4)scene.polygonFace(fan,[19,21,23],2,i===4?uv:null,normal,b)
+ }
+ for(const q of [a,b]){
+  const g=q.geometry(),attr=g.attributes,n=q===a?count:count-4;
+  assert.equal(g.index.count,n*24);
+  for(let f=0;f<n;f++){
+   for(let i=0;i<8;i++)assert.deepEqual([...g.index.array.subarray(f*24+3*i,f*24+3*i+3)],
+    [f*10,f*10+i+1,f*10+i+2]);
+   for(let k=0;k<10;k++){
+    assert.equal(attr.uv.getX(f*10+k),q===a||!f?k+1:0);
+    assert.equal(attr.finish.array[(f*10+k)*4],q===a?7:19)
+   }
+  }
+ }
+}
 function wideFaces(){
  const q=new game.CampusFaces(0);
  q.ensure(32000,true);
@@ -295,6 +320,7 @@ async function profiles(active){
  assert.ok(expected.every(x=>!x))
 }
 roundSolids();
+growingFaces();
 // Simulate a different Three.js release to exercise the full-matrix path.
 const fallback=build(Object.create(T,{REVISION:{value:'next'}}),false);
 primitives(game,true).then(()=>primitives(fallback,false))

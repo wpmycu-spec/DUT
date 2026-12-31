@@ -138,16 +138,14 @@ def play(page, path, touch, output, alternate=False):
     js("Object.assign(profile,{audio:false,still:true,quality:0,autoQuality:false});applyQuality();paintEntry()")
     if path == 'map':
         # Skipping the arrival film must still leave both choices on the map.
-        press('#fastStart')
+        press('#enterGate')
         page.fill('#nick', '随便走走')
         press('#atelier [data-act=saveLook]')
         js('tickTest();updateHUD(true)')
         check("activeScene==='walk' && !panelKey && !profile.extras.gate?.stage")
-        invitation()
+        check("dom('arrivalChoice').hidden && !dom('tutorial').hidden && profile.visits.includes('west')")
         check("!dom('arrivalHints').hidden && !dom('arrivalHints').contains(document.activeElement)")
         press('#tutorial [data-act=lessTips]')
-        invitation()
-        press('#arrivalChoice [data-act=roam]')
         check("dom('arrivalChoice').hidden && dom('tutorial').hidden && !panelKey && !route && !profile.extras.gate")
         press('#minimap')
         press('#placeList [data-act=place][data-val=west]')

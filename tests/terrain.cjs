@@ -201,4 +201,66 @@ near('南部海面',outerHeight(0,4800),-12.8,.6);
 assert(outerHeight(0,-4800)>70,'北部山地');
 for(const [x,z] of [[-1500,-520],[1060,140],[0,-1360],[-300,840]])
   near('近、远网格接缝',outerHeight(x,z),h(x,z),.01);
+// Exercise both the world-space shortcut and local builder transforms.
+// A rider beside the same kerb must see the same clearance and foot height.
+{
+  const ref=B.frame(0,0),rot=B.frame(-327,-311,.812,2.25);
+  rot.step(1,0,2,3,60);
+  rot.block(-1,0,.8,3);
+  for(const x of [-2,-1.5,-1,0,1,2.5]){
+    const [u,v]=rot.pt(x,0);
+    for(const method of ['g','floor']){
+      assert.equal(B[method](u,v),ref[method](u,v));
+      assert.equal(B[method](u,v)-rot.y,rot[method](x,0));
+    }
+    for(const r of [.08,.32,.81]){
+      assert.equal(B.free(u,v,r),ref.free(u,v,r));
+      assert.equal(B.free(u,v,r),rot.free(x,0,r));
+    }
+  }
+  assert.equal(rot.floor(1,0),60);
+  assert(rot.free(-1.5,0,.08)&&!rot.free(-1.5,0,.32));
+}
 console.log('Campus relief, entrances, sports surfaces, road grades and distant terrain OK');
+// Check the navigation grid against the full collision, water and stair
+// tests. This scene is isolated from the campus model above.
+{
+  const q=Function('THREE','WORLD',read('src/core.js')+'\n'+read('src/map.js')+
+    '\nreturn {routeCells,routeBarrier,routeDeck,routeRadius,routeEdge,canWalkSegment,'+
+    'groundBounds,terrain,markPoly,rectAt,solids,waters,walkable}')(require('../assets/three.min.js'),world);
+  const {west,east,north,south}=q.groundBounds,all=q.routeBarrier|q.routeDeck;
+  const cells=q.routeCells,at=cells.at;
+  for(const [x,z] of [[west-1,1],[east+.01,1],[0,north-.01],[0,south+.01],[5035,0],[-680,-32]])
+    assert.equal(at(x,z),all,'outside or underpass');
+  for(const [x,z] of [[west,north],[east,north],[east,south],[west,south],[4,34]])
+    assert.equal(at(x,z),0,'unobstructed ground');
+  // A temporary obstacle can arrive between two route requests. Cover both
+  // sides of a word boundary, including a player whose centre is outside it.
+  const x=west+32,z=north+32;
+  assert.equal(at(x,z),0);
+  q.markPoly(q.solids,q.rectAt(x-.18,z,.06,.12));
+  q.markPoly(q.walkable,q.rectAt(x+.05,z,.08,.1),q.terrain(x,z)+.2);
+  assert.equal(at(x-.01,z),all);assert.equal(at(x+.01,z),all);
+  let seed=5;
+  const random=()=>((seed=Math.imul(seed,1664525)+1013904223>>>0)/4294967296);
+  const shapes=[],probes=[];
+  for(let i=0;i<1024;i++){
+    const x=west+(east-west)*random(),z=north+(south-north)*random(),step=i%3===1;
+    const p=q.rectAt(x,z,.07+8*random(),.07+5*random(),random()*Math.PI);
+    const it=q.markPoly([q.solids,q.walkable,q.waters][i%3],p,q.terrain(x,z)+random()*2);
+    if(step&&i%2)it.clearance=true;
+    const r=step?q.routeEdge:q.routeRadius,flag=step?q.routeDeck:q.routeBarrier;
+    for(const a of [it.l-r,it.r+r])for(const b of [it.t-r,it.b+r])assert(at(a,b)&flag,'padded bounds');
+    shapes.push({x,z});
+  }
+  for(let i=0;i<9000;i++){
+    const {x,z}=shapes[i%shapes.length],a=x+random()*20-10,b=z+random()*20-10;
+    probes.push([a,b,q.terrain(a,b),i%2?x:x+random()*18-9,i%2?z:z+random()*18-9,
+      [.301,.308,.32,.34,.35,.65][i%6],[.098,.113,.24][(i>>2)%3]]);
+  }
+  const fast=probes.map(p=>q.canWalkSegment(...p));
+  cells.at=()=>all;
+  for(const [i,p] of probes.entries())assert.equal(fast[i],q.canWalkSegment(...p),'navigation probe '+i);
+  assert(fast.some(Number.isFinite)&&fast.some(Number.isNaN));
+  console.log('PASS',probes.length,'navigation segments match full floor and obstacle checks');
+}

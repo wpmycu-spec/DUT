@@ -86,6 +86,34 @@ assert.ok(maxSlopeError<.00001527);
 console.log(layouts.size,'种共享索引。法线分量最大误差',maxSlopeError);
 console.log('地形接缝检查通过。',tiles,'个地块 × 5 档，三角形计数',total);
 
+// Independent reference: visit both triangles on every shared edge.
+// A peak in any of the four children must reach both parents, even in
+// short strips at the south edge. Check the full pyramid before LOD cuts.
+for(const [w,h] of [[2,2],[16,16],[24,15],[64,38]]){
+ const layout=build.terrainLayout(w,h),stride=w+1;
+ const dem={nx:stride,nz:h+1,x0:0,z0:0,step};
+ const height=new Int16Array(stride*dem.nz);
+ for(let seed=0;seed<8;seed++){
+  for(let i=0;i<height.length;i++)height[i]=Math.round(96*Math.sin(i*.373+seed)+137*Math.cos(i*.201-seed));
+  const geo=build.terrainTile(layout,dem,height,0,0,w,h);
+  build.terrainPyramid(geo,w,h,0,0,step,layout);
+  const y=i=>geo.attributes.position.getY(i);
+  const expected=layout.boundary.slice();
+  for(let layer=2;layer<=w*w;layer*=2){
+   function visit(a,b,c,size){
+    if(size<layer)return;
+    const m=(a+b)/2;
+    if(size===layer){
+     expected[m]=Math.max(expected[m],Math.abs(y(m)-(y(a)+y(b))*.5),
+       size>2?expected[(a+c)/2]:0,size>2?expected[(b+c)/2]:0);
+    }else{visit(c,a,m,size/2);visit(b,c,m,size/2)}
+   }
+   for(const args of layout.roots)visit(...args)
+  }
+  assert.deepEqual(layout.err,expected)
+ }
+}
+
 // Equal counts can encode different ground. A mirrored peak changes the
 // selected diagonals while retaining the same number of triangles.
 {
