@@ -193,7 +193,7 @@ const campusSight=(()=>{
             !row.rounded&&!row.bareCount)runs=faceBounds(geo,geo.index,Bounds);
    // Include wind, snow on leaves, and up to half a metre of lateral
    // motion for a camera-facing twig. Allow for projection rounding too.
-   const pad=cards?.72:.075;
+   const pad=(cards||o.userData.localPatch)?.72:.075;
    const plant=typeof plantMaterial!=='undefined'&&o.material===plantMaterial;
    items.push({x:(x0+x1)*.5,y:(y0+y1)*.5,z:(z0+z1)*.5,
     r:(x1-x0)*.5+pad,s:(y1-y0)*.5+pad,t:(z1-z0)*.5+pad,

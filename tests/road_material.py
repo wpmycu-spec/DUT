@@ -11,6 +11,35 @@ import build, view
 
 PROBE = r"""
 window.roadProbe=async()=>{
+ // Sample the landscape atlas on the centreline of each through road
+ // at the survey boundary. Include both axes and both directions.
+ {
+  const original=basePlan;
+  basePlan=makeCanvas(1);
+  const mask=await districtMask([],[]);
+  basePlan=original;
+  const {data,width,height}=mask.image,seen=[0,0,0,0];
+  const pixel=(side,across,d)=>{
+   const x=floor(width*(.5+across/3328)),y=floor(height*(1-.25*(side+(d+24)/416)));
+   return data[y*width+x]
+  };
+  for(const r of world.roads){
+   if(r.below||r.w<6||['footway','path','steps','pedestrian'].includes(r.k))continue;
+   for(let i=1;i<r.p.length;i++){
+    const [a,b]=r.p[i-1],[x,z]=r.p[i];
+    for(const [side,u,v] of [[0,-1360-b,-1360-z],[1,b-840,z-840],[2,-1500-a,-1500-x],[3,a-1060,x-1060]]){
+     if(u===v||u*v>0)continue;
+     const t=u/(u-v),lateral=side>=2;
+     const across=lateral?mix(b,z,t)+260:mix(a,x,t)+220;
+     if(abs(across)>(lateral?1100:1280))continue;
+     if(pixel(side,across,0)<(compactMaps?165:210))throw Error('Road cut off at '+side+' / '+across);
+     seen[side]++
+    }
+   }
+  }
+  if(min(...seen)<4||pixel(1,-749.53+220,81.62)<220)throw Error('Missing road continuation');
+  mask.dispose()
+ }
  // The map and the near surface must replay the painted road width.
  // At this junction the surveyed asphalt replaces a narrower map line.
  {

@@ -1427,7 +1427,86 @@ function mapGinkgoFall(plan,trees){
  out.drawImage(layer,-1500,-1360,2560,2200);out.restore();
  layer.width=layer.height=1;
 }
+// Carry the surveyed roads onto the lower resolution outer relief.
+// Only four narrow strips survive. One channel holds the road shoulder,
+// asphalt and soft shadow at the foot of the surrounding buildings.
+async function districtMask(lots,belt){
+ const width=compactMaps?832:1664,height=width/8;
+ const data=new Uint8Array(width*height*4),canvas=makeCanvas(width,height);
+ const ctx=canvas.getContext('2d',{willReadFrequently:true}),k=width/3328;
+ const roads=world.roads.filter(r=>!r.below&&r.p.some(([x,z])=>
+  x< -1487||x>1047||z< -1347||z>827));
+ roads.push(xueziMerge);
+ const lanes=new Set(roads.filter(r=>!['footway','path','steps','pedestrian'].includes(r.k)));
+ // Both the local AO and the landscape mask read the same footprints.
+ function shadow(c,p,base){
+  for(const [w,a] of [[19,.097],[11,.17],[4,.37],[0,.41]]){
+   c.globalAlpha=a;stamp(c,p,base,w)
+  }
+  c.globalAlpha=1
+ }
+ // A small shared brush puts each grove in contact with the slope.
+ const shade=makeCanvas(24),pen=shade.getContext('2d'),fade=pen.createRadialGradient(12,12,1,12,12,12);
+ fade.addColorStop(0,'rgba(0,0,0,.58)');fade.addColorStop(1,'transparent');
+ pen.fillStyle=fade;pen.fillRect(0,0,24,24);
+ const plan=projected(basePlan);
+ for(const p of lots){
+  const [x,z]=p[0];
+  if(max(-1500-x,x-1060,-1360-z,z-840)>64)continue;
+  shadow(aoG,p,'#32352e');
+  stamp(plan,p,surfaceColors.paving,5.31)
+ }
+ // 24 m of overlap at the join protects the shared mip chain. Centre
+ // the two shorter sides along the same 3328 m baseline.
+ const rows=[[1,0,0,-1,1884,-1336],[1,0,0,1,1884,-816],
+             [0,-1,1,0,1924,-1476],[0,1,1,0,1924,-1036]];
+ for(let side=0;side<4;side++){
+  ctx.setTransform(1,0,0,1,0,0);
+  ctx.fillStyle='#404040';ctx.fillRect(0,0,width,height);
+  ctx.setTransform(...rows[side].map(v=>v*k));
+  const [,a,,b,,origin]=rows[side];
+  for(const {x,z,r} of belt){
+   const y=a*x+b*z+origin;
+   if(y>11&&y<416)ctx.drawImage(shade,x-r*1.4,z-r*1.4,r*2.8,r*2.8)
+  }
+  for(const p of lots){
+   const y=a*p[0][0]+b*p[0][1]+origin;
+   if(y< -64||y>480)continue;
+   shadow(ctx,p,'#0d0d0d');
+   stamp(ctx,p,'#838383',5.31)
+  }
+  for(const r of roads)stamp(ctx,r.p,'#9b9b9b',r.w+(lanes.has(r)?3.15:0));
+  for(const r of lanes)stamp(ctx,r.p,'#fff',r.w);
+  await maskRows(ctx,data,0,width,height*4,side*height,height)
+ }
+ canvas.width=canvas.height=1;
+ return packedMask(data,width,height*4,2)
+}
+// Sample the actual triangles of the coarser rings. A tree planted from
+// the source DEM alone can float high above a triangulated hillside.
+function plantHills(trees,{pos,idx}){
+ const cells=new Spatial(32);
+ for(const p of trees)if(p.y===null)cells.add(p,[[p.x,p.z]],0);
+ for(let k=0;k<idx.length;k+=3){
+  const a=idx[k]*3,b=idx[k+1]*3,c=idx[k+2]*3;
+  const x=pos[a],z=pos[a+2];
+  if(max(-1500-x,x-1060,-1360-z,z-840)>408)break;
+  const right=max(x,pos[b],pos[c]),bottom=max(z,pos[b+2],pos[c+2]);
+  const ax=pos[b]-x,az=pos[b+2]-z,bx=pos[c]-x,bz=pos[c+2]-z,det=ax*bz-bx*az;
+  for(let i=floor(min(x,pos[b],pos[c])/32);i<=floor(right/32);i++)
+   for(let j=floor(min(z,pos[b+2],pos[c+2])/32);j<=floor(bottom/32);j++){
+    for(const p of cells.at(i*32,j*32)){
+     if(p.y!==null)continue;
+     const u=((p.x-x)*bz-(p.z-z)*bx)/det,v=((p.z-z)*ax-(p.x-x)*az)/det;
+     if(u>=0&&v>=0&&u+v<=1)p.y=pos[a+1]*(1-u-v)+pos[b+1]*u+pos[c+1]*v
+    }
+   }
+ }
+}
 async function createRelief(checkpoint){
+ const belt=districtTrees(districtLots);
+ reg('uDistrict',await districtMask(districtLots,belt));
+ districtLots.length=0;
  shapeStats.aoTexels=aoMap.width*aoMap.height;
  const ao=await maskTex(aoMap,0,2,checkpoint&&((v)=>checkpoint(.21*v)));aoMap=aoG=null;
  // Project radial tree occlusion into the existing single-channel map,
@@ -1456,6 +1535,7 @@ async function createRelief(checkpoint){
   // metasequoias at the gate also intercept diffuse light across the walk.
   if(t.shadeRadius>.52)treeShade(t.x,t.z,3.28*t.shadeRadius,.119)
  }
+ for(const {x,z,r} of belt)if(max(-1500-x,x-1060,-1360-z,z-840)<12)treeShade(x,z,r*1.41,.46);
  setU('uAO',ao);
  mapGinkgoFall(basePlan,treeList);
  if(checkpoint)await checkpoint(.27);
@@ -1472,7 +1552,7 @@ async function createRelief(checkpoint){
   const mesh=new T.Mesh(geo,terrainMaterial);staticItem(mesh,4,false);
   savedMeshes[savedMeshes.length-1].tile=terrainPyramid(geo,sw,sh,p[0],p[2],dem.step,layout)
  }
- buildHills();
+ buildHills(belt);
 }
 // Concentric strips with shared corners. The inner ring includes every
 // boundary vertex of the playfield. Coarser rings follow the measured
@@ -1559,29 +1639,64 @@ function horizonRange(g){
   else g.setDrawRange(start,n-gap)
  }
 }
-function buildHills(){
- const {pos,idx}=hillsGrid(),g=flatGeom(pos,null,null,null,idx);g.computeVertexNormals();
+function buildHills(belt){
+ const grid=hillsGrid(),{pos,idx}=grid;
+ plantHills(belt,grid);
+ growDistrict(belt);
+ const g=flatGeom(pos,null,null,null,idx);g.computeVertexNormals();
+ // Use the same edge gradients as terrainTile. The outer slope changes
+ // after the seam, inside the next four metres of measured elevation.
+ const W=dem.nx,H=dem.nz,N=g.attributes.normal;
+ for(let k=0;k<2*(W+H-2);k++){
+  const i=round((pos[k*3]-dem.x0)/dem.step),j=round((pos[k*3+2]-dem.z0)/dem.step);
+  const t=i+j*W,dx=heights[t-(i?1:0)]-heights[t+(i<W-1?1:0)];
+  const dz=heights[t-(j?W:0)]-heights[t+(j<H-1?W:0)],dy=200*dem.step;
+  const m=1/sqrt(dx*dx+dy*dy+dz*dz);
+  N.setXYZ(k,dx*m,dy*m,dz*m)
+ }
  const mat=makeShader(`varying vec3 vP,vN;
- void main(){vP=position;vN=normal;gl_Position=campusClip(position);}`,sharedGL+`
+ void main(){vP=position;vN=normal;gl_Position=campusClip(position);}`,sharedGL+lawnGL+`
  varying vec3 vP,vN;
+ uniform sampler2D uDistrict;
  void main(){
   if(uReflection>.5&&vP.y<uClip)discard;
   vec2 q=vP.xz;
   vec3 n=normalize(vN);
   float d=length(vP-cameraPosition);
-  float tree=.68*no(q*.043)+.32*no(q*.253);
-  float depth=max(max(uMapSize.x-q.x,uMapSize.y-q.y),max(q.x-uMapSize.x-uMapSize.z,q.y-uMapSize.y-uMapSize.w));
-  float belt=smoothstep(0.,78.,depth)*(.16+.84*smoothstep(.29,.712,tree+.065*q.y*.0001));
-  vec3 lawn=uGrowth.x*vec3(.498,.626,.308)+uGrowth.y*vec3(.391,.546,.285)
-           +uGrowth.z*vec3(.626,.584,.311)+uGrowth.w*vec3(.532,.514,.304);
-  vec3 thicket=(uGrowth.x+uGrowth.y)*vec3(.242,.402,.25)
-              +uGrowth.z*vec3(.473,.373,.205)+uGrowth.w*vec3(.316,.292,.243);
-  if(uSeason>2.5){
-   lawn=mix(vec3(.893,.909,.932),lawn,uSeasonTurn);
-   thicket=mix(vec3(.431,.478,.493),thicket,uSeasonTurn);
+  vec2 delta=q-uMapSize.xy-.5*uMapSize.zw;
+  vec2 margin=abs(delta)-uMapSize.zw*.5;
+  float depth=max(margin.x,margin.y);
+  float low=no(q*.043),high=no(q*.253),bank=no(q*.107);
+  float tree=.52*low+.239*high+.241*bank;
+  float belt=smoothstep(.0,142.,depth+23.*(bank-.5))*(.16+.84*smoothstep(.291,.712,tree));
+  // Shared herbs across the last row of the DEM. The last patch of
+  // grass blends out to wind channels between stands on the higher hills.
+  float f=no(q*.085)-.5,f2=no(q*.29+.1)-.5,soil=no(q*.19+3.82)-.5;
+  float dry=no(q*1.26+vec2(16.3,1.59))-.5;
+  float cover=snowLoad();
+  vec3 winter=mix(vec3(.466,.512,.296),vec3(.884,.909,.935),cover);
+  vec3 lawn=mix(turfTint(soil,f,f2,dry,false),winter*(.991+.044*f+.051*f2+.024*soil),uGrowth.w);
+  vec3 thicket=uGrowth.x*vec3(.294,.462,.244)+uGrowth.y*vec3(.181,.312,.216)
+              +uGrowth.z*vec3(.416,.294,.168)+uGrowth.w*mix(vec3(.318,.288,.25),vec3(.472,.53,.56),cover);
+  float mottled=.84+.32*bank+.216*(high-.5)+.101*dry;
+  vec3 wall=mix(lawn,thicket*mottled,belt);
+  float ao=1.;
+  if(depth<366.){
+   bool lateral=margin.x>margin.y;
+   float side=lateral?(delta.x>0.?3.:2.):(delta.y>0.?1.:0.);
+   float along=lateral?delta.y:delta.x;
+   vec2 coord=vec2(.5+along/3328.,1.-.25*(side+(depth+24.)/416.));
+   // Explicit footprint across the diagonal where strips meet.
+   float mask=textureLod(uDistrict,coord,log2(max(1.,d*.00147))).r;
+   float range=1.-smoothstep(196.,366.,depth);
+   float road=smoothstep(.267,.665,mask)*range;
+   ao=1.-max(0.,.251-mask)*range*3.98;
+   vec3 paving=mix(vec3(.743,.721,.681),vec3(.438,.446,.478),smoothstep(.61,.869,mask));
+   paving=mix(paving,vec3(.932,.955,.985),(.459-.14*mask+.239*f+.18*soil)*cover);
+   wall=mix(wall,paving*(1.-.135*uWet),road);
   }
-  vec3 wall=mix(lawn,thicket,belt)*(.87+.26*no(q*.107)+.133*(no(q*.416)-.5));
-  vec3 o=illuminate(wall,n,vP,1.,1.);
+  float shadow=directShadow(vP,n);
+  vec3 o=illuminate(wall,n,vP,shadow,ao)*(.965+.041*no(q*.032));
   vec3 local=air(o,vP,d);
   vec3 remote=mix(o,mix(uHaze,uHorizon,.35),.44+.545*smoothstep(475.,4160.,d));
   gl_FragColor=vec4(uFogDensity>0.?local:mix(local,remote,smoothstep(54.,850.,depth)),1.);

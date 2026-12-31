@@ -854,7 +854,12 @@ function* plantCampus(){
 // Keep the old population and random samples beyond the surveyed blocks.
 // A private footprint index includes roads and measured roofs, but never
 // contributes obstacles, map pins or tree placements to the campus.
+const districtLots=[];
+// The western carriageway ends 65 m beyond the survey. Taper its
+// shoulder into the through road. Keep this outside the navigation map.
+const xueziMerge={p:[[-762.6,905],[-756.23,914.56],[-749.53,921.62],[-736.6,932.2]],w:14};
 function distantDistricts(r){
+ districtLots.length=0;
  const sites=new Spatial(64);
  for(const {p} of world.buildings){
   const b=bounds(p);
@@ -934,6 +939,7 @@ function distantDistricts(r){
    const y=hi+.786,foot=lo-8,scale=1-.233*smooth((grade-39)/42)-.196*setback;
    const top=max(y+9.6,grade+h*scale);
    sites.add({x,z,r:radius},[[x,z]],radius+36);
+   districtLots.push(plan);
    districtShell({x,z,a,w:width,d:depth,foot,y,top},i,c)
   }
  }finally{forcedLOD=prior}
@@ -1109,4 +1115,67 @@ function westDriveApron({p:[[x,z],[u,v]],w}){
   strip(1.08,.19,.372,.018,'#636a6b');
   for(let i=-4;i<=4;i++)strip(1.08+i*.072,.147,.021,.024,'#242d2f')
  }finally{forcedLOD=prior}
+}
+
+// Small stands around the residential blocks beyond the walkable area.
+// Keep them clear of actual roads and walls and out of the route grid.
+function districtTrees(lots){
+ const index=new Spatial(36),sites=new Spatial(14),rng=randomSeed(37581);
+ for(const p of lots)index.add({p},p,12);
+ for(const {p} of world.buildings){
+  const b=bounds(p);
+  if(b.l< -1320||b.r>830||b.t< -1160||b.b>701)index.add({p},p,12,b)
+ }
+ function plant(x,z,h,pine){
+  const dep=max(-1500-x,x-1060,-1360-z,z-840);
+  if(dep>342||x>=-1356&&x<=867&&z>=-1207&&z<=745)return;
+  const r=h*(pine?.273:.374);
+  if(isRoad(x,z,r+1.66)||index.at(x,z).some(k=>inPoly(x,z,k.p,r+.84)))return;
+  if(z>885&&z<953&&xueziMerge.p.some((b,i,p)=>i&&segD2(x,z,p[i-1],b)<(r+1.66+xueziMerge.w*.5)**2))return;
+  for(const p of sites.at(x,z))if(dist2(x,z,p.x,p.z)<(.68*(r+p.r))**2)return;
+  const y=dep<=0?terrain(x,z):null;
+  sites.add({x,y,z,h,r,pine},[[x,z]],9)
+ }
+ for(const p of lots){
+  const {x,z}=bounds(p);
+  if(max(-1500-x,x-1060,-1360-z,z-840)>390)continue;
+  const step=floor(rng()*4);
+  for(let i=step;i<step+3;i++){
+   const [a,b]=p[i%4],[u,v]=p[(i+1)%4];
+   const width=hypot(u-a,v-b),length=width*(.885+.512*rng()),h=5.9+rng()*5.71,off=5.1+rng()*6;
+   const type=.12+.58*rng();
+   for(let j=0,n=Math.ceil(length/5.5);j<n;j++){
+    if(rng()<.183)continue;
+    const t=(j+.148+.72*rng())/n-.5,w=off+3.68*rng();
+    const px=(u+a)*.5+((u-a)*length*t+(v-b)*w)/width,pz=(v+b)*.5+((v-b)*length*t-(u-a)*w)/width;
+    plant(px,pz,h*(.706+.461*rng()),rng()<type)
+   }
+  }
+ }
+ // Break the boundary of the survey with an uneven verge on the longer
+ // streets. Both ends of a segment refer to the same plan as the paving.
+ for(const {a:[x,z],b:[u,v],rd} of roadHash.items){
+  if(rd.w<5||min(x,u)>-1350&&max(x,u)<864&&max(z,v)<742&&min(z,v)>-1200)continue;
+  const len=hypot(u-x,v-z);
+  for(const sign of [-1,1])for(let i=7+rng()*4;i<len;i+=10.5+rng()*3.4){
+   if(rng()<.173)continue;
+   const w=sign*(rd.w*.5+5.32+2.28*rng());
+   plant(x+((u-x)*i+(v-z)*w)/len,z+((v-z)*i-(u-x)*w)/len,6.86+3.28*rng(),rng()<.246)
+  }
+ }
+ // Small stands on the sloping banks between the streets.
+ for(let i=0;i<253;i++){
+  const side=i%4,t=rng(),v=rng()*364;
+  const x=side<2?(side?-1636:1185)+v-184:-1430+t*2540;
+  const z=side<2?-1340+2180*t:side===3?866+v*.768:-1210-v;
+  const turn=rng()*PI,ca=cos(turn),sa=sin(turn);
+  const h=5.6+rng()*8.17,pine=rng()*.886;
+  const count=floor(rng()*13)+7;
+  for(let k=0;k<count;k++){
+   const a=k*2.4+.74*rng(),d=sqrt((k+rng())/count);
+   const u=cos(a)*d*27,w=sin(a)*d*11;
+   plant(x+u*ca+w*sa,z+w*ca-u*sa,h*(1+.276*rng()-.56*d*d),rng()<pine)
+  }
+ }
+ return sites.items
 }

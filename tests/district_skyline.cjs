@@ -5,8 +5,15 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('n
 const read=p=>fs.readFileSync(path.resolve(__dirname,'..',p),'utf8');
 const source=['core','cycling','grading','terraces','xishan','west','streets','blocks']
  .map(k=>read('src/'+k+'.js')).join('\n');
+const land=read('src/land.js'),trees=read('src/groves.js');
+const horizon=[
+ land.slice(land.indexOf('function plantHills('),land.indexOf('async function createRelief(')),
+ land.slice(land.indexOf('function hillsGrid('),land.indexOf('function horizonRange(')),
+ trees.slice(trees.indexOf('function groveIndex('),trees.indexOf('function grovePoint(')),
+ trees.slice(trees.indexOf('function growDistrict('))
+].join('\n');
 const world=JSON.parse(read('assets/world.json'));
-const result=Function('THREE','WORLD','assert',source+`
+const result=Function('THREE','WORLD','assert',source+'\n'+horizon+`
  fitStreetGrades();adjustXishanTerrain();adjustWestTerrain();indexCampusRoads();
  for(const b of world.buildings)alignNorthFootprint(b);
  const snapshot=()=>[treeList.length,objects.items.length,groundPaint.length,walkable.items.length,solids.items.length,
@@ -78,6 +85,44 @@ const result=Function('THREE','WORLD','assert',source+`
   triangles+=b.indexCount/3
  }
  assert(triBatches.size<sites.length*.6&&triangles<sites.length*30);
- return {sites:sites.length,triangles,batches:triBatches.size,pitched:gables/2,windows};
+ // Exterior plants have no collision, road or map entries. Check that
+ // each one has a triangle beneath it and fits in the signed vertex grid.
+ const patches=[],canopyMaterial=new T.MeshBasicMaterial();
+ function staticItem(m){patches.push(m)}
+ const belt=districtTrees(districtLots),coarse=belt.filter(p=>p.y===null);
+ assert.equal(districtLots.length,sites.length);
+ assert(coarse.length>2000);
+ plantHills(belt,hillsGrid());
+ const byCell=new Map();
+ for(const p of belt){
+  const {x,y,z,r}=p;
+  assert(y!==null&&Number.isFinite(y)&&abs(y-outerHeight(x,z))<16,'missing relief under tree');
+  assert(!isRoad(x,z,r+1.55));
+  for(let i=1;i<xueziMerge.p.length;i++)
+   assert(segD2(x,z,xueziMerge.p[i-1],xueziMerge.p[i])>(r+1.55+xueziMerge.w*.5)**2);
+  assert(x< -1356||x>867||z< -1207||z>745);
+  const key=(384*floor(x/384)+192)*10000+384*floor(z/384)+192;
+  if(!byCell.has(key))byCell.set(key,[]);
+  byCell.get(key).push(p)
+ }
+ growDistrict(belt);
+ assert.equal(patches.length,byCell.size);
+ let bytes=0;
+ for(const mesh of patches){
+  const list=byCell.get(mesh.position.x*10000+mesh.position.z),g=mesh.geometry;
+  assert.equal(mesh.material,canopyMaterial);
+  assert(g.index===patches[0].geometry.index);
+  assert.equal(g.drawRange.count,18*list.length);
+  for(const a of Object.values(g.attributes))bytes+=a.array.byteLength;
+  const v=new T.Vector3(),attr=g.attributes.position;
+  for(let i=0;i<attr.count;i++){
+   const {x,y,z,h}=list[floor(i/12)];
+   v.fromBufferAttribute(attr,i).multiply(mesh.scale).add(mesh.position);
+   assert(hypot(v.x-x,v.z-z)<h*.59&&v.y>y-h*.08&&v.y<y+h*1.09,'wrapped tree position');
+  }
+ }
+ assert(patches.length<64&&bytes<1048576);
+ assert.deepEqual(snapshot(),before);
+ return {sites:sites.length,triangles,batches:triBatches.size,pitched:gables/2,windows,trees:belt.length,bytes};
 `)(require('../assets/three.min.js'),world,assert);
 console.log('Skyline footprints, shells and seed passed',result);

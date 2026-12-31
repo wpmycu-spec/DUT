@@ -1947,3 +1947,55 @@ function driftingLeaves(){
  floating=new T.Points(g,mat);floating.frustumCulled=false;floating.renderOrder=305;scene.add(floating);
 }
 
+
+// At the edge of the relief even the nearest plants are over 120 m
+// away. Reuse the seasonal leaf shader, one short grid per neighbourhood.
+function growDistrict(trees){
+ const cells=new Map(),rng=randomSeed(91993);
+ let capacity=0;
+ for(const p of trees){
+  if(p.y===null)continue;
+  const x=384*floor(p.x/384)+192,z=384*floor(p.z/384)+192,id=x*10000+z;
+  if(!cells.has(id))cells.set(id,{x,z,list:[]});
+  const n=cells.get(id).list.push(p);capacity=max(capacity,3*n)
+ }
+ const index=groveIndex(capacity);
+ for(const {x,z,list} of cells.values()){
+  const count=list.length*12,pos=new Int16Array(count*3),uv=new Uint8Array(count*2),tone=new Uint8Array(count*4);
+  let n=0;
+  for(const p of list){
+   const {h,r,pine}=p,angle=rng()*TAU;
+   const shade=pine?pick([[51,88,58],[47,85,58],[68,89,56]],rng):pick([[72,117,58],[86,121,53],[84,134,57],[104,142,60]],rng);
+   const age=floor(8*rng());
+   for(let j=0;j<3;j++){
+    const axis=angle+j*PI/3,top=j!==0;
+    const direction=round(axis*24/TAU)%24;
+    const w=r*(top?(pine?1.11:1.27):(pine?1.42:.91));
+    const dx=cos(axis)*w,dz=-sin(axis)*w;
+    const kind=pine?1:top?0:6;
+    for(let k=0;k<4;k++,n++){
+     const side=k===1||k===2?1:-1,up=k>1;
+     const rise=top?(up?1+j*.037:pine?.166:.218):(up?pine?.74:.837:-.074);
+     pos[n*3]=round((p.x-x+side*dx)*128);
+     pos[n*3+1]=round((p.y+rise*h-48)*128);
+     pos[n*3+2]=round((p.z-z+side*dz)*128);
+     uv[n*2]=2*(kind%4)+(side>0?1:0);
+     uv[n*2+1]=2*(1-floor(kind/4))+(up?1:0);
+     const intensity=(up?.917:.579)+(top?.136:0);
+     tone[n*4]=round(shade[0]*intensity);
+     tone[n*4+1]=round(shade[1]*intensity);
+     tone[n*4+2]=(round(shade[2]*intensity)&248)|age;
+     tone[n*4+3]=direction*8+(pine?1:0)
+    }
+   }
+  }
+  const g=new T.BufferGeometry();
+  g.setIndex(index);g.setDrawRange(0,n*1.5);
+  g.setAttribute('position',new T.BufferAttribute(pos,3));
+  g.setAttribute('uv',new T.BufferAttribute(uv,2));
+  g.setAttribute('shade',new T.BufferAttribute(tone,4,true));
+  const mesh=new T.Mesh(g,canopyMaterial);
+  mesh.name='远山树带';mesh.position.set(x,48,z);mesh.scale.setScalar(1/128);mesh.userData.localPatch=true;
+  mesh.layers.enable(3);staticItem(mesh,0,false)
+ }
+}
