@@ -37,21 +37,72 @@ function magnoliaMask(ctx,w,h,spray){
   if(!spray){bloom(52,64,1.06,-.09);return}
   ctx.stroke(new Path2D('M47 95 Q50 67 28 34 M46 80 Q58 56 78 49 M40 57 L20 59'));
   ctx.fill(new Path2D('M47 82 Q43 65 18 72 Q29 88 47 82 M49 78 Q65 72 81 77 Q59 89 49 78 M53 68 Q48 52 53 45 Q64 55 53 68'));
-  bloom(28,35,.52,-.35);bloom(75,51,.415,.46);bloom(18,58,.242,-1.3)
+  bloom(28,35,.52,-.35);bloom(75,51,.415,.46);bloom(18,58,.242,-1.3);
+  // The narrow cuts through the ivory enamel reveal the rusted steel.
+  // Omit hairlines when the entire emblem occupies a small atlas cell.
+  if(Math.min(w,h)>130){
+    ctx.globalCompositeOperation='destination-out';
+    ctx.lineWidth=.96;
+    ctx.stroke(new Path2D('M24 73 Q36 74 43 80 M55 79 Q64 76.4 74 77 M53 51 Q56 58 54 64'));
+    ctx.stroke(new Path2D('M27 31 Q19 25 18 16 M28 30 Q33 21 28 12 M31 31 Q38 30 42 24 M24 33 Q16 33 10 27'));
+    ctx.stroke(new Path2D('M72 48 Q68 42 70 35 M75 47 Q80 41 81 34 M78 49 Q87 48 90 44'));
+    ctx.lineWidth=.48;
+    ctx.stroke(new Path2D('M26 28 Q23 23 22 19 M35 25 Q38 23 39 19 M76 44 Q76 40 78 38'));
+  }
 }
 function magnoliaMarker(f){
   const rust='#904931',gold='#f6edda';
   f.box(0,.414,0,1.083,.96,.411,rust,0,'metal');
+  // Fold the steel over the sloping cap. The base sits on a narrow
+  // recessed joint above a stone toe, including on the downhill side.
+  f.box(0,-.036,0,1.118,.15,.448,'#827770',0,'granite');
+  f.box(0,.044,0,1.096,.011,.427,'#523731',0,'metal');
+  f.box(0,.889,0,1.087,.012,.415,'#603326',0,'metal');
   for(const s of [-1,1]){
-    const u=s*.541;
-    f.face([[u,.89,-.205],[u,1.176,-.205],[u,.892,.205]],'#7b3926','metal')
+    const u=s*.5415;
+    f.face([[u,.894,-.2055],[u,1.178,-.2055],[u,.894,.2055]],'#7b3926','metal')
   }
-  f.face([[-.542,1.176,-.205],[.542,1.176,-.205],[.542,.892,.205],[-.542,.892,.205]],'#ae6950','metal');
-  f.face([[-.542,.891,-.205],[-.542,1.176,-.205],[.542,1.176,-.205],[.542,.891,-.205]],rust,'metal');
+  f.face([[-.5415,1.178,-.2055],[.5415,1.178,-.2055],[.5415,.894,.2055],[-.5415,.894,.2055]],'#ae6950','metal');
+  f.face([[-.5415,.894,-.2055],[-.5415,1.178,-.2055],[.5415,1.178,-.2055],[.5415,.894,-.2055]],rust,'metal');
   const n=signs.length;
-  f.sign(0,1.055,.007,.885,.202,'玉兰大道',gold,null,0,'kai');
-  if(signs.length>n)signs[n].slope=-.41/.284;
-  f.sign(0,.461,.216,.863,.791,'玉兰花枝',gold,null,0,'magnolia')
+  f.sign(0,1.043,0,.885,.202,'玉兰大道',gold,null,0,'kai');
+  if(signs.length>n)signs[n].slope=-.411/.284;
+  f.sign(0,.461,.211,.863,.791,'玉兰花枝',gold,null,0,'magnolia')
+}
+// The pressed brackets are visible when returning along the opposite
+// footway. Print the walking figure into the face, freeing the triangles
+// that used to be spent on five separate rods and a sphere.
+function crossingPanel(f,markerSide){
+  const zinc='#899698',ink='#283a42';
+  const bottom=Math.min(-.076,f.g(0,0)-.046),top=2.583;
+  if(markerSide)f.box(0,-.082,0,.165,.203,.166,'#8f9389',0,'granite');
+  f.continuous(()=>{
+    f.cyl(0,(top+bottom)/2,0,.031,.051,top-bottom,zinc,8,'metal');
+    f.box(0,2.346,.071,.696,.696,.023,'#ebece8',0,'metal');
+    f.box(0,2.346,.085,.649,.651,.007,'#1c609b',0,'metal');
+    f.face([[-.274,2.116,.094],[.274,2.116,.094],[0,2.596,.094]],'#f9f6df','flat');
+    const print=p=>f.face(p.map(([x,y])=>[x,y+2.346,.101]),ink,'flat');
+    print(Array.from({length:12},(_,i)=>[-.016+.032*Math.cos(i*PI/6),.101+.032*Math.sin(i*PI/6)]));
+    // Forward shoulder, bent forearms, heel and the trailing foot.
+    print([[-.006,.059],[.024,.064],[.073,-.05],[.02,-.072]]);
+    print([[.004,.059],[-.031,.046],[-.091,.018],[-.076,-.004],[.018,.032]]);
+    print([[-.091,.018],[-.129,-.052],[-.105,-.06],[-.062,.006]]);
+    print([[.024,.060],[.074,.019],[.061,-.013],[.007,.03]]);
+    print([[.062,.029],[.133,-.017],[.122,-.04],[.053,-.006]]);
+    print([[.015,-.039],[.056,-.058],[-.031,-.114],[-.058,-.087]]);
+    print([[-.058,-.087],[-.027,-.101],[-.108,-.17],[-.142,-.17]]);
+    print([[.027,-.067],[.065,-.035],[.113,-.095],[.078,-.118]]);
+    print([[.078,-.101],[.113,-.095],[.136,-.17],[.098,-.17]]);
+    for(let j=-2;j<=2;j++){
+      const x=j*.084;
+      print([[x-.031,-.214],[x+.031,-.214],[x+.026,-.188],[x-.026,-.188]]);
+    }
+  });
+  for(const y of [2.151,2.52]){
+    f.box(0,y,.044,.511,.043,.036,'#a3aead',0,'metal');
+    f.box(0,y,-.033,.098,.032,.015,'#677277',0,'metal');
+    for(const s of [-1,1])f.box(.043*s,y,.002,.012,.032,.075,zinc,0,'metal');
+  }
 }
 // Draw the arrows as raised enamel marks. A turn around the post
 // reverses both axes, keeping the destination fixed in campus space.
@@ -658,16 +709,7 @@ function* assembleAvenue(B){
     if(byPark(r,s))continue;
     if(nearby(r,t,.571)||nextToAnything(m.x,m.z,.43)||occupied(m.x,m.z,1.6))continue;
     const f=r.frame(t,u,.14,-d*PI*.5);
-    if(markerSide)f.box(0,-.082,0,.165,.203,.166,'#8f9389',0,'granite');
-    f.cyl(0,1.177,0,.031,.051,2.371,'#8f9898',8,'metal');
-    f.box(0,2.346,0,.696,.696,.05,'#ebece8',0,'metal');
-    f.box(0,2.346,.037,.649,.651,.03,'#1c609b',0,'metal');
-    f.face([[-.274,2.116,.061],[.274,2.116,.061],[0,2.596,.061]],'#f9f6df','flat');
-    f.oval(.015,2.437,.072,.036,.033,.018,'#38474b','flat',7);
-    for(const [x,y,xx,yy] of [[.012,2.394,-.032,2.282],[-.032,2.282,-.111,2.185],
-                             [-.032,2.282,.087,2.19],[-.009,2.358,.109,2.302],[-.002,2.365,-.096,2.32]])
-      f.rod([x,y,.073],[xx,yy,.073],.015,'#38474b',5,'metal');
-    for(let x=-2;x<=2;x++)f.box(x*.083,2.144,.073,.053,.021,.016,'#4b5357');
+    crossingPanel(f,markerSide);
     if(markerSide)f.block(0,0,.165,.166);
     else f.block(0,0,.057,.057);
     poles.push([m.x,m.z]);

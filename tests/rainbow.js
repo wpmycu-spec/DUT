@@ -42,6 +42,7 @@ const metal=[],caps=[],finials=[];
 const white=B.frame(-462,-374,.267,terrain(-363,-324)),whiteRails=[],northJoints=[];
 const branches=[],cornerPosts=[],trackEnds=[];
 const braces=[],lids=[],haihanCrossing=[],markers=[];
+const zebraPanels=[],masts=new Map();
 const pavilion=B.frame(-379.75,-339.50,-.923,B.g(-363,-324));
 function toWalk([X,Y,Z]){
  return [(X-pavilion.x)*pavilion.c-(Z-pavilion.z)*pavilion.s,Y-pavilion.y,
@@ -67,9 +68,17 @@ Builder.prototype.beam=function(a,b,w,d,c,m,rod){
   }
   return originalBeam.apply(this,arguments);
 };
+const originalCylinder=Builder.prototype.cyl;
+Builder.prototype.cyl=function(x,y,z,r0,r1,h,c,s,m){
+  if(r0===.031&&r1===.051&&m==='metal')masts.set(this,{x,z,r:r1,bottom:y-h/2,top:y+h/2,band:detail(),clamps:[]});
+  return originalCylinder.apply(this,arguments);
+};
 Builder.prototype.box=function(x,y,z,w,h,d,c,a,m){
-  if(c==='#1c609b'&&w===.649&&h===.651&&hypot(this.x+295,this.z+439)<4)
-    haihanCrossing.push(this);
+  if(c==='#1c609b'&&w===.649&&h===.651){
+    if(hypot(this.x+295,this.z+439)<4)haihanCrossing.push(this);
+    zebraPanels.push({frame:this,z,y,h,d,band:detail()});
+  }
+  if(w===.511&&m==='metal'&&masts.has(this))masts.get(this).clamps.push({y,z,d});
   if(w===1.083&&h===.96&&d===.411)markers.push(this);
   if(m==='metal'&&c==='#bcc1bf'&&h===.058&&d===.094){
     for(const k of [-1,1]){
@@ -192,6 +201,18 @@ Builder.prototype.box=originalBox;
   assert(sign&&sign.slope< -1,'铭牌未贴合斜面');
   assert.equal(haihanCrossing.length,1,'海涵楼过街标志缺失');
   assert.equal(markers.length,1);
+  assert.equal(zebraPanels.length,18,'missing crossing panel');
+  for(const {frame,y,z,h,d,band} of zebraPanels){
+    const mast=masts.get(frame);
+    assert(mast&&mast.bottom<=frame.g(mast.x,mast.z),'crossing mast hangs above the bank');
+    assert(mast.band===band&&band===8,'mast and sign would disappear at different distances');
+    assert(mast.z+mast.r<z-d/2,'mast passes through the painted face');
+    assert.equal(mast.clamps.length,2);
+    for(const rail of mast.clamps){
+      assert(rail.y>y-h/2&&rail.y<y+h/2&&rail.y<mast.top,'rail misses mast or panel');
+      assert(rail.z+rail.d/2<z-d/2,'rear channel visible through sign');
+    }
+  }
   const mast=haihanCrossing[0],marker=markers[0];
   // Verify the actual two sight lines. The plaque should face a walker
   // at the zebra and the crossing sign should face northbound traffic.

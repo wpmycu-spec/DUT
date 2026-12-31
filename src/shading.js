@@ -3700,6 +3700,11 @@ function layoutSigns(){
   if(textureTier&&style==='kai'&&w<.2&&h<.1&&!vertical){
    ow=max(ow,round(w*2048));oh=max(oh,round(h*2048))
   }
+  // A single waist-high marker fills the view from the path. Resolve
+  // the cut enamel and calligraphy at arm's length in the shared atlas.
+  if(textureTier&&(style==='magnolia'&&text==='玉兰花枝'||style==='kai'&&text==='玉兰大道')){
+   ow=round(372*w);oh=round(372*h)
+  }
   if(style==='dut')ow=oh=180;
   // Pack the inscription sideways in a normal row. Match its resolution
   // to the short screen edge so small displays don't fade it across the road.
