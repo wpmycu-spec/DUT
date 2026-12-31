@@ -9,7 +9,9 @@ const build=Function('THREE','WORLD','trees',src('core')+'\n'+src('groves')+`
  foliageSheet=()=>null;
  newBoles=()=>({plant(){},finish(){}});
  function setU(){}
- function makeShader(){return new T.MeshBasicMaterial()}
+ const uniforms={};
+ function reg(key,value){return uniforms[key]={value}}
+ function makeShader(){return new T.ShaderMaterial({uniforms})}
  function staticItem(mesh,lod){
   mesh.geometry.computeBoundingSphere();
   savedMeshes.push({mesh,lod,r:mesh.geometry.boundingSphere.radius})
@@ -49,6 +51,13 @@ async function check(){
   trees.push({type:kinds[j],x:(i-9)*96+31+i*.41,z:(j-4)*96+14+j*3,y:3.47,h:(i%2?10.2:6.74)+i*.07})
  }
  const rows=await build(T,world,trees),reverse=await build(T,world,[...trees].reverse());
+ const basis=rows[0].mesh.material.uniforms.uSprayBasis.value;
+ assert.equal(basis.length,96);
+ for(let j=0;j<24;j++){
+  const a=j*Math.PI/12,weight=.47+.43*Math.sin(a*5.76);
+  const expected=[.94*Math.sin(a),.94*Math.cos(a),.054+.128*weight,(.14+.23*weight)*Math.sin(a*2.74)];
+  assert(expected.every((v,k)=>Math.abs(v-basis[4*j+k])<1e-6));
+ }
  const id=r=>[r.cellX,r.cellZ,r.lod].join(),reference=new Map(reverse.map(r=>[id(r),r]));
  assert.equal(rows.length,2*trees.length);
  const near=new Map(),far=new Map(),bands=new Set();
@@ -58,6 +67,7 @@ async function check(){
   const {shade:{array:shade},uv:{array:tiles}}=row.mesh.geometry.attributes;
   for(let j=0;j<shade.length;j+=4){
    if(shade[j+3]>=254)continue;
+   assert((shade[j+3]>>3)<24,'canopy direction out of range');
    assert.equal(tiles[j/2+1]>>6,+(row.lod===5&&Math.floor(j/16)*6>=row.bareCount),
     'a winter-only vertex changed the seasonal range');
   }

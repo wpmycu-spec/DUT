@@ -433,6 +433,7 @@ const treeVS=`
 uniform float uTime,uSeason;
 uniform vec4 uGrowth;
 uniform vec3 uSun;
+uniform vec4 uSprayBasis[24];
 varying vec2 st;
 varying vec3 vRay;
 varying vec4 col;
@@ -458,7 +459,7 @@ void main(){
   // The compact attribute holds the species and 24 azimuth sectors.
   // Unlike a billboard normal, this lighting stays put as the eye moves.
   float code=floor(shade.a*255.+.5);
-  float azimuth=floor(code*.125)*.26179939;
+  vec4 basis=uSprayBasis[int(code*.125)];
   float type=mod(code,8.);
   col.a=type;
   // Each axis uses just two coordinates per tile. Expand the corner
@@ -486,7 +487,7 @@ void main(){
   bool hanging=type==2.&&tile.x==2.&&tile.y==1.;
   // Light the two shoulders of a spray separately. Point the upper
   // corners towards the sky, keeping the normal fixed as the eye turns.
-  vec3 outward=vec3(.94*sin(azimuth),.341,.94*cos(azimuth));
+  vec3 outward=vec3(basis.x,.341,basis.y);
   if(leafSeason<2.5&&!hanging){
    outward.xz+=vec2(outward.z,-outward.x)*(local.x-.5)*(type==1.?1.04:1.69);
    outward.y+=.57*local.y;
@@ -512,9 +513,8 @@ void main(){
   if(leafSeason>2.5&&type==1.){
    // The loaded sprays sag toward their tips. Preserve the branch origin
    // and keep a small amount of lift on the exposed outer shoulders.
-   float weight=.47+.43*sin(azimuth*5.76);
-   p.y-=tip*(.054+.128*weight);
-   p.y+=(local.x-.5)*(.14+.23*weight)*sin(azimuth*2.74);
+   p.y-=tip*basis.z;
+   p.y+=(local.x-.5)*basis.w;
   }
   p.xz+=vec2(1.,.48)*breeze*tip*(leafSeason>2.5?.24:1.);
  }
@@ -536,7 +536,20 @@ vec4 sprig(float season){
  }
  if(season>2.5&&st.y<1./3.){
   vec2 layer=texel.rg;
-  if(floor(col.a+.5)==7.)layer=vec2(texel.b,texture2D(uLeaves,st+vec2(1./3.,0.)).b);
+  float species=floor(col.a+.5);
+  // Bare twigs use a fixed band, independent of their neighbours.
+  // Even at the lowest threshold (.096) an alpha of .044 gives less
+  // than .039 coverage. Never apply this shortcut to live needles.
+  if(species==7.){
+   vec2 light=st+vec2(1./3.,0.);
+   #if __VERSION__ >= 300
+    vec2 x=dFdx(light),y=dFdy(light);
+    if(texel.b<.044)discard;
+    layer=vec2(texel.b,textureGrad(uLeaves,light,x,y).b);
+   #else
+    layer=vec2(texel.b,texture2D(uLeaves,light).b);
+   #endif
+  }else if(species!=1.&&texel.r<.044)discard;
   texel=vec4(layer.y,.5*layer.x,0.,layer.x);
  }
  // B contains the covered leaf area. The remaining silhouette is the
@@ -838,10 +851,10 @@ async function createGroves(checkpoint){
    return;
   }
   float type=floor(col.a+.5);
-  vec4 leaf=sprig(leafSeason);
-  // Receiver-plane filtering needs the actual slope of the branch.
-  // Capture both derivatives before the coverage test discards pixels.
+  // Preserve the receiver slope even on an open winter fork. Capture
+  // the neighbouring rays before the first coverage test in sprig().
   vec3 dx=dFdx(vRay),dy=dFdy(vRay);
+  vec4 leaf=sprig(leafSeason);
   vec3 plane=cross(dx,dy);
   float area2=dot(plane,plane),d=length(vRay);
   bool pine=type==1.,willow=type==2.,flower=type==3.,ginkgo=type==4.,met=type==7.;
@@ -1017,6 +1030,17 @@ async function createGroves(checkpoint){
   blendSrc:T.OneFactor,blendDst:T.ZeroFactor,blendSrcAlpha:T.ZeroFactor,blendDstAlpha:T.OneFactor
  }:{},'canopy');
 
+ // The 24 sectors are shared by all trees, the ivy and both passes.
+ // Store the same rounded direction and two snow terms once per sector.
+ if(canopyMaterial.uniforms){
+  const basis=new Float32Array(24*4),f=Math.fround;
+  for(let j=0;j<24;j++){
+   const a=f(j*f(.26179939)),weight=.47+.43*sin(f(a*f(5.76)));
+   basis[4*j]=.94*sin(a);basis[4*j+1]=.94*cos(a);
+   basis[4*j+2]=.054+.128*weight;basis[4*j+3]=(.14+.23*weight)*sin(f(a*f(2.74)))
+  }
+  reg('uSprayBasis',basis)
+ }
  const boles=newBoles(),groups=new Map(),types=['decid','pine','willow','cherry','ginkgo','poplar','magnolia','redwood'];
  const tips3D=typeof seasonalSprigs==='function'&&!tinyDevice?seasonalSprigs(B):null;
  // Count the procedurally generated sprays first. Allocate the final typed
@@ -1083,6 +1107,11 @@ async function createGroves(checkpoint){
   for(let j=0;j<uv.count;j++)uv.setX(j,uv.getX(j)-2);
   const idx=Array.from(shape.index.array);
   for(let j=1;j<sides-1;j++)idx.push(0,j,j+1);
+  // Only the last LOD uses four sides. Even in the shortest distance
+  // preset its nearest point is over 6 m away (118*.65/1.47/7.63-.34).
+  // The 5 m grain strip is inactive, so weld the two coincident ends.
+  // Retain every original index in the three closer profiles.
+  if(n===4)for(let k=0;k<idx.length;k++)if(idx[k]%5===4)idx[k]-=4;
   shape.setIndex(idx);shape.clearGroups();
   shapeBank.set('c:'+n+':8:20:limb',shape);
   // The far rings sample different angles. Include those vertices in
