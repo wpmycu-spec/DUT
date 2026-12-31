@@ -6760,7 +6760,9 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
       // then shorten the vertical reach by the actual squat or landing.
       const drop=s.drop,base=dist2+drop*(drop-2*dy);
       const level=1-smooth((abs(base-4*length*length)-.017)/.051);
-      const flex=side===s.support?.014:.043;
+      // As the hips come back to centre, share the bend between
+      // both knees without shifting or rotating the soles.
+      const flex=side===s.support?.014+.004*s.centre:.043-.004*s.centre;
       const depth=sqrt((flex*flex+max(0,base-dist2)*.25)/dist2);
       bend=lerp(bend,depth,s.planted*level);
     }
@@ -6836,7 +6838,7 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
     if(s.reaching<1)s.reaching=min(1,s.reaching+dt/s.reachDuration);
     return s.reaching;
   }
-  const upperArc=V(),lowerArc=V(),endArm=V(),startArm=V();
+  const upperArc=V(),lowerArc=V(),endArm=V(),startArm=V(),midArm=V();
   const palmTurn=new T.Quaternion(),startPalm=new T.Quaternion();
   function swingBone(out,start,end,k,side,upper){
     // The unit directions may be almost opposite during a cheer. Guide
@@ -6856,13 +6858,18 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
     swingBone(upperArc,from.upper,endArm.subVectors(lower.position,root),k,a.s,true);
     endArm.subVectors(hand.position,lower.position);
     swingBone(lowerArc,from.lower,endArm,k,a.s,false);
-    // Transport both hand orientations along the forearm before blending
-    // the wrist roll. The palm must not flip when a fist goes overhead.
-    const fore=direction.copy(lowerArc).normalize();
-    palmTurn.setFromUnitVectors(startArm.copy(from.lower).normalize(),fore);
+    // Transport the two palm orientations to the same halfway point.
+    // Across a near reversal (such as lowering a camera), a direct turn
+    // from an endpoint can otherwise wind once around the forearm.
+    swingBone(midArm,from.lower,endArm,.5,a.s,false);
+    midArm.normalize();
+    palmTurn.setFromUnitVectors(startArm.copy(from.lower).normalize(),midArm);
     startPalm.copy(from.palm).premultiply(palmTurn);
-    palmTurn.setFromUnitVectors(endArm.normalize(),fore);
-    hand.quaternion.premultiply(palmTurn).slerp(startPalm,1-k);
+    palmTurn.setFromUnitVectors(endArm.normalize(),midArm);
+    const palm=hand.quaternion.premultiply(palmTurn);
+    palm.slerp(startPalm,1-k);
+    palmTurn.setFromUnitVectors(midArm,direction.copy(lowerArc).normalize());
+    palm.premultiply(palmTurn);
     hand.scale.lerp(from.scale,1-k);
     upperArc.add(root);lowerArc.add(upperArc);
     link(upper,root.x,root.y,root.z,upperArc.x,upperArc.y,upperArc.z,.205);
@@ -6912,9 +6919,9 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
   function closeHand(s,i,A,g,progress){
     const r=s.rig,a=limbs[i],u=a.s;
     const run=g?g.jog*g.amount:0;
+    const relaxed=.67*run+s.rest*(.12+.029*u*s.support-.022*s.centre);
     const target=A==='cheer'?1.162:A==='photo'?.41:s.fresh?.19:A==='heart'?.23:
-      u<0&&s.strap?.48*s.strap:u>0&&s.raise?-.184*s.raise:
-      .67*run+s.rest*(.114+.023*u*s.support);
+      u<0?lerp(relaxed,.48,s.strap):lerp(relaxed,-.184,s.raise);
     const hold=progress<1?lerp(s.fromPose[i].curl,target,progress):target;
     const thumb=clamp(hold);
     fingerBend(r[a.knuckles],.001*u,-.055,0,0,0,-u*1.13*hold);
@@ -7062,18 +7069,18 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
     // The elbow sits just behind the shoulder. Let the forearm fall back
     // towards the side seam, with a slight lag as the chest rises.
     const rest=.103+u*(.016*cos(time*1.37-.16)+.012*s.flair)+.009*sin(time*2.06)
-      +.034*weight-.022*free-(satchel?.074:0)*s.rest;
+      +.052*weight-.034*free-(satchel?.074:0)*s.rest;
     const flex=g?g.amount*(.122+.941*g.jog+.154*g.dash):0;
     const theta=g?lerp(rest,.128+.138*g.jog+.064*g.dash,g.amount)
       +u*g.drive*g.power*(.703+.19*g.jog+.053*s.flair):rest;
     // The forearm and wrist trail the shoulder at the two reversals.
-    const tip=theta-.217-.103*free-.029*weight-(satchel?.13:0)*s.rest-flex+(g?u*g.power*(.445*(g.follow-g.drive)+(.161-.053*g.jog)*g.drive):0);
+    const tip=theta-.217-.152*free-.043*weight-(satchel?.13:0)*s.rest-flex+(g?u*g.power*(.445*(g.follow-g.drive)+(.161-.053*g.jog)*g.drive):0);
     // A satchel sits below one elbow. Swing around it with a slightly
     // raised arm, keeping the forearm and thumb outside the front flap.
     const outfit=s.design.outfit,padded=outfit===2;
     const room=satchel?(padded?.126:outfit===3?.103:.094):outfit===5?.082:sundress?
       .053+(i?0:.024*s.raise)+(g ? .058*abs(g.cross)*g.amount : 0):robe?.05:
-      (padded?.04:outfit===0?.017:outfit===6?.012:0)+(s.design.bag===3?.027:0);
+      (padded?.04:outfit===0?.022:outfit===6?.012:0)+(s.design.bag===3?.027:0);
     // A relaxed upper arm hangs close to the ribs. Give the wrist more
     // room than the elbow over flared hems, and less under a heavy sleeve.
     const bib=outfit===7&&!s.design.varsityTop;
@@ -7086,7 +7093,7 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
     const x=(staff?.24:male?.217:.21)+room+(satchel?0:outfit===3?(male?.011:.015):sundress?-.004:space)+
       (robe||padded||outfit===0?.003:-.001)*weight-.002*free-tuck*((satchel||robe)?.21:1);
     const curl=g?g.jog*g.amount:0;
-    const twist=staff?0:-u*(.457+.103*free+.026*weight+.159*curl+(g ? .12*g.follow*g.power : 0));
+    const twist=staff?0:-u*(.457-.066*s.rest+.103*free+.026*weight+.159*curl+(g ? .12*g.follow*g.power : 0));
     const bank=staff?0:u*clamp((x-elbow)/forearm,-.116,.083);
     const pitch=tip+(staff?-.093:.057-.069*curl+.047*free+.021*weight);
     if(i&&s.raise){
@@ -7109,17 +7116,20 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
     if(s.seat||!i&&s.strap){
       // Swing the free hand forward around the elbow to catch a shoulder
       // strap. Carry that pose into the seat transition if we sit down.
-      const w=i?0:s.strap,sweep=sin(PI*w),puff=s.design.outfit===2;
-      // Solve backwards from the strap so both arm lengths reach it.
-      const holdX=male?.287:.276,angle=puff?2.41:2.495;
-      // Line up the wrist with the outer edge of the webbing. Leave
-      // space for the palm above the buckle on both the tee and parka.
-      const gripX=.136,gripZ=puff?.197:.15;
-      const reach=sqrt(forearm**2-(holdX-gripX)**2);
-      const ex=lerp(elbow,holdX,w)+.024*sweep;
-      const ez=lerp(z,gripZ-reach*sin(angle),w)+.032*sweep;
-      const ey=lerp(y,.29+reach*cos(angle),w),dx=lerp(x-elbow,gripX-holdX,w);
-      const lift=lerp(-tip,angle,w);
+      const w=i?0:s.strap,puff=outfit===2,arm=male?.257:.246;
+      let ex=elbow,ey=y,ez=z,dx=x-elbow,lift=-tip;
+      if(w){
+        // Curl the fingertips over the webbing. Keep the wrist ahead
+        // of the buckle, allowing room behind a thick cuff or lapel.
+        const wide=outfit===4||outfit===6;
+        const gripX=.186,gripY=.304,gripZ=(male?.171:.175)+(puff?.045:wide?.031:0);
+        const bend=reachElbow(gripX-shoulder,gripY-.384,gripZ,arm,forearm,.86,1,0);
+        const sweep=sin(PI*w);
+        ex=lerp(elbow,shoulder+bend.x,w)+.025*sweep;
+        ey=lerp(y,.384+bend.y,w);ez=lerp(z,bend.z,w)+.043*sweep;
+        dx=lerp(dx,gripX-shoulder-bend.x,w);
+        lift=lerp(lift,atan2(gripZ-bend.z,.384+bend.y-gripY),w);
+      }
       // As the hips settle, the arms clear the knees before coming to
       // rest. Leave extra space over the folds of a long gown.
       const seat=s.seat,arc=sin(PI*seat);
@@ -7140,7 +7150,7 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
       // A straight line to the knees would fold the wrist into the elbow.
       const restElbowY=.384+along*dy-bend*restZ,restElbowZ=along*restZ+bend*dy;
       const aX=lerp(ex,outer,seat),aY=lerp(ey,restElbowY,seat)+.026*arc,aZ=lerp(ez,restElbowZ,seat)+.072*arc;
-      const armScale=seat&&seat<1?(male?.257:.246)/sqrt((aX-shoulder)**2+(aY-.384)**2+aZ*aZ):1;
+      const armScale=(seat>0&&seat<1||w>0&&w<1)?arm/sqrt((aX-shoulder)**2+(aY-.384)**2+aZ*aZ):1;
       const elbowX=shoulder+(aX-shoulder)*armScale,elbowY=.384+(aY-.384)*armScale,elbowZ=aZ*armScale;
       const wristX=lerp(dx,restX-outer,seat)+.038*arc;
       const handRadius=sqrt(max(.0001,forearm*forearm-wristX*wristX));
@@ -7148,8 +7158,8 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
       poseArms(s,i,A,elbowX+wristX,
         elbowY-handRadius*cos(handAngle),elbowZ+handRadius*sin(handAngle),
         elbowX,elbowY,elbowZ,
-        lerp(-lift+lerp(pitch-tip,.12,w),sundress?-1.387:robe?-1.332:-1.419,seat),lerp(lerp(bank,.54,w),-.396*u,seat),
-        lerp(lerp(twist,-.71,w),-1.29*u,seat));
+        lerp(lerp(pitch,-2.976,w),sundress?-1.387:robe?-1.332:-1.419,seat),lerp(lerp(bank,.705,w),-.396*u,seat),
+        lerp(lerp(twist,-1.09,w),-1.29*u,seat));
       const palm=s.rig[limbs[i].palm];
       if(w)palm.scale.set(1+.14*w,1-.2*w,1);
       return;
@@ -7330,7 +7340,8 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
     if(!moving&&!g.time)return null;
     const v=preview&&moving?(low?0:A==='run'?5.4:1.46):dt>.001?min(11,metres/(dt*size)):0;
     const go=moving&&(v>.065||dt===0&&(!low||g.time));
-    if(!g.time){
+    const starting=!g.time;
+    if(starting){
       if(!go)return null;
       s.phase=s.seed%1<.5?0:.5;
       g.length=g.coast=g.pivot=g.cross=g.corner=g.push=g.stop=0;g.pace=v;
@@ -7362,7 +7373,13 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
     const pace=g.pace=lerp(g.pace,go?v:active?g.pace:0,1-exp(-dt*(p.id==='self'?12:9)));
     g.push=lerp(g.push,go?clamp((v-pace)*.027,-.054,.042):0,1-exp(-dt*17));
     g.corner=lerp(g.corner,clamp(abs(rate)/9),1-exp(-dt*18));
-    const jog=g.jog=smooth((pace-1.5)/2.5),dash=g.dash=smooth((pace-4.12)/4.33);
+    // A quick sprint toggle or two network snapshots in one frame can
+    // cross the whole jogging range. Bound the change in posture, while
+    // the stride itself still follows the distance covered this frame.
+    const jogTarget=smooth((pace-1.5)/2.5),dashTarget=smooth((pace-4.12)/4.33);
+    const change=dt*9.5;
+    const jog=g.jog=starting?jogTarget:clamp(jogTarget,g.jog-change,g.jog+change);
+    const dash=g.dash=starting?dashTarget:clamp(dashTarget,g.dash-change,g.dash+change);
     if(go&&v>0){
       const base=studentStride(v)*(1-.158*s.squat),stride=lerp(base,min(base,1.344),smooth((2.94-v*size)/.776));
       g.length=g.length?lerp(g.length,stride,1-exp(-dt*13)):stride;
@@ -7638,11 +7655,22 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
     // Occasionally ease back toward centre, with both shoes still
     // anchored. The strap, glance and breathing run on separate clocks.
     const ease=poise&&!portrait&&!still?smooth((sin(time*.463+.33*sin(time*.19))-.619)/.381):0;
-    const settleSide=side*poise*(portrait?1.24:1-.34*ease);
-    const balance=poise*(.004*sin(time*.693)+.0017*s.flair)+settleSide*(masculine?.025:.029);
+    s.centre=poise*ease;
+    const settleSide=side*poise*(portrait?1.24:1-.43*ease);
+    const balance=poise*(.004*sin(time*.693)+.0017*s.flair)+settleSide*(masculine?.032:.036);
+    // Start a strap adjustment only after a quiet pause. Do not jump
+    // into the middle of a reach at a traffic stop. If the wearer starts
+    // walking or removes the pack, lower the arm from its current angle.
+    const canHold=poise&&!portrait&&!still&&A==='idle'&&!g&&!seat&&
+      (s.design.bag===0||s.design.bag===3)&&outfit!==3&&outfit!==5;
+    if(posed||time<s.restSince)s.restSince=-Infinity;
+    if(!canHold)s.restSince=time;
     const adjust=(time+12)%12;
-    s.strap=poise&&!portrait&&!still&&(s.design.bag===0||s.design.bag===3)&&outfit!==3&&outfit!==5?
-      poise*smooth((adjust-4)/.63)*smooth((7.4-adjust)/.68):0;
+    const reach=canHold&&time-adjust+4>=s.restSince+1.12;
+    const letGo=!posed&&!s.flying&&(reachKey==='free'||wave||sit);
+    s.grip=reach?clamp(min((adjust-4)/.63,(7.4-adjust)/.68)):
+      letGo?max(0,s.grip-dt*2.62):0;
+    s.strap=smooth(s.grip);
     // Lengthen the standing stride without lifting seated riders off
     // their saddles or benches. The soles keep their old world anchors.
     // Match the change in leg reach while keeping a soft bend through
@@ -7671,7 +7699,7 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
     let bodyRoll=cycle?-.21*s.tilt-.028*drive:
       -.927*balance-(g?(sway-balance)*.65+g.step*s.turn*(.012+.009*g.jog):0)-(s.flying?0:.017*s.turn)+.072*greeting+
       (heart?.066*sin(time*2.95):(.013-.008*rest)*sin(time*1.4));
-    let chestYaw=twist*.139+balance*1.492+.042*settleSide-.042*s.strap+(g?.077*g.step*g.cross:0);
+    let chestYaw=twist*.139+balance*1.492+.046*settleSide-.042*s.strap+(g?.077*g.step*g.cross:0);
     if(body<1){
       hipY=lerp(s.fromHeight,hipY,body);hipZ=lerp(s.fromDepth,hipZ,body);
       lean=lerp(s.fromLean,lean,body);bodyRoll=lerp(s.fromRoll,bodyRoll,body);
@@ -7814,7 +7842,7 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
     const bow=s.studying?.437+.886*(s.torsoHeight-1)-.019*sin(time*.73):-lean*.824;
     const look=s.studying?-.079-.071*sin(time*1.56):cycle||shutter||s.fresh?0:
       (portrait?.023:.056)*sin(time*1.13)*(g?1-g.amount:1)+.207*glance*glanceSide;
-    const tiltFace=rest*(mood===2?.103:mood===3?-.082:mood===4?.067:mood===7?-.063:.036*s.flair)-.031*settleSide;
+    const tiltFace=rest*(mood===2?.103:mood===3?-.082:mood===4?.067:mood===7?-.063:.036*s.flair)-.04*settleSide;
     // On a raised selfie tripod the face follows the real eye, after the
     // ceiling limit. Keep a comfortable neck angle even at full lift.
     const eye=(portrait&&p.faceLens||listening)&&camera?.position;

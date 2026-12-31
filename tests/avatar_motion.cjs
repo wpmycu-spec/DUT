@@ -96,6 +96,48 @@ for(const hz of [22,60,120])for(const height of [1,0,7])for(const face of [0,1])
   assert(apex>.13&&baseline-landing>.02,'missing lift or landing');
 }
 
+// Interrupt a shoulder-strap adjustment. A brief stop should let the
+// hand settle at the hip instead of restarting the reach midway through.
+for(const hz of [30,60,120,240])for(const change of ['remove','walk','photo']){
+  reset(0,0,0,0);
+  time=change==='photo'?7:5.38;
+  let last=pose('idle',1/hz);
+  if(change!=='photo')assert(last.limbs[0].hand.y>1.1,'missed strap setup');
+  if(change==='remove')actor.look|=1<<16;
+  for(let j=0;j<hz*1.14;j++){
+    const action=change!=='remove'&&j<hz*.61?change:'idle';
+    const now=pose(action,1/hz,action==='walk'?1.48:0);
+    for(const [i,l] of now.limbs.entries()){
+      const prev=last.limbs[i];
+      assert(l.hand.distanceTo(prev.hand)*hz<5,change+' interrupted wrist');
+      assert(l.roll.angleTo(prev.roll)*hz<20,change+' wrist reversed');
+      if(change==='photo'){
+        const forearm=l.hand.clone().sub(now.at('小臂'+sides[i]));
+        const palm=now.at('手'+sides[i],0,-.075).sub(l.hand);
+        assert(forearm.angleTo(palm)<.97,'bent wrist while lowering camera');
+      }
+    }
+    last=now;
+  }
+  assert(last.limbs[0].hand.y<last.limbs[0].hip.y,'hand raised again after interruption');
+}
+
+// A remote update can change speed in a single frame. The arms must
+// still enter and leave the bent-elbow running pose progressively.
+for(const hz of [30,60,120]){
+  reset(1,7,1);
+  let last=pose();
+  for(const speed of [1.36,9.8,1.35,8.6,1.48]){
+    const action=speed>2?'run':'walk';
+    for(let j=0;j<hz*.51;j++){
+      const now=pose(action,1/hz,speed);
+      for(const [i,l] of now.limbs.entries())
+        assert(l.roll.angleTo(last.limbs[i].roll)*hz<31,'abrupt sprint posture');
+      last=now;
+    }
+  }
+}
+
 // A peer may arrive partway through a stride. A paused update must not
 // advance an interrupted gesture, and reduced motion shows the final pose.
 const preview=buildAvatars({},null,true);
