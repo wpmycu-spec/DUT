@@ -29,9 +29,9 @@ window.roadProbe=async()=>{
  reg('uBlade',asphalt);reg('uLabSketch',asphalt);
  setU('uPlanCenter',new T.Vector2(-59,-176));setU('uTime',3);
  renderer.setRenderTarget(target);
- function render(occ,rain,detail=1,offset=0){
+ function render(occ,rain,detail=1,offset=0,film=rain){
   setU('uOcc',occ);setU('uFineLight',detail);setU('uLow',1-detail);
-  uniforms.uWeather.value.x=rain;
+  uniforms.uWeather.value.x=rain;setU('uWet',film);
   cam.position.set(-59,1.67,-166+offset);cam.lookAt(-59,.19,-172+offset);
   return sample()
  }
@@ -56,6 +56,13 @@ window.roadProbe=async()=>{
  if(!(dry>covered&&rain>tree&&rain-facade>dry-covered))throw Error('Missing wet skyline');
  if(same(wet,render(sky,1,1,-.076))||!same(wet,render(sky,1)))throw Error('Unstable road after camera motion');
  if(!same(render(sky,1,0),render(wall,1,0)))throw Error('Skyline on low detail');
+ // The drying film still reflects the sky. Turning off the droplets
+ // leaves no animated strikes behind on the wet surface.
+ const puddles=render(sky,0,1,0,.69);
+ setU('uTime',4.23);
+ if(!same(puddles,render(sky,0,1,0,.69))||same(puddles,render(sky,0))||same(wet,render(sky,1)))
+  throw Error('Wrong drying or rain animation');
+ setU('uTime',3);
  // Use the real plan projection and ranked fan mask. A tree beside this
  // ordinary road should leave a sparse, stable patch only in autumn.
  function planted(type){
@@ -69,7 +76,7 @@ window.roadProbe=async()=>{
  const fans=[];
  for(const detail of [0,1]){
   setU('uOcc',sky);setU('uFineLight',detail);setU('uLow',1-detail);
-  uniforms.uWeather.value.x=0;
+  uniforms.uWeather.value.x=0;setU('uWet',0);
   cam.position.set(-58,.89,-168);cam.lookAt(-58,.04,-169.41);
   const probe=plan=>{setU('uSurface',plan);return sample()};
   season=2;setLighting(0);
@@ -119,7 +126,7 @@ window.roadProbe=async()=>{
  if(!same(pool,render(sky,1)))throw Error('Rain did not return to the same lamp');
  tint.w=0;
  if(!same(off,render(sky,1)))throw Error('Retired lamp left a streak');
- uniforms.uWeather.value.x=0;
+ uniforms.uWeather.value.x=0;setU('uWet',0);
  season=3;setLighting(0);
  const snow=green(render(sky,0));
  setU('uLocalPlan',tracks);

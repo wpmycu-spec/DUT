@@ -48,6 +48,7 @@ function makeNoise(){
 const grain=makeNoise();
 reg('uFacePalette',null);reg('uGrain',grain);reg('uTime',0);reg('uSun',V3(1,1,1).normalize());
 reg('uWeather',new T.Vector4(0,0,0,0)); // rain, cloud, particle override, solar cycle
+reg('uWet',0);
 reg('uFogDensity',0);reg('uMorningMist',0);reg('uSeasonTurn',0);
 for(let k of ['uZenith','uHorizon','uDirect','uAmbient','uHaze','uGround'])reg(k,V3());
 for(let k of ['uSeason','uNight','uEvening','uIndoor','uPhoto','uReflection','uLow','uShadowOn','uClip','uLevel'])reg(k,0);
@@ -155,7 +156,7 @@ const porchLights=(()=>{
   const refresh=dist2(cx,cz,p.x,p.z)>8*8||grid.items.length!==glows.length;
   if(refresh)gather(p);
   const moved=refresh||!enabled||!last.equals(p);
-  const wet=season===3||uniforms.uWeather.value.x>=.001;
+  const wet=season===3||uniforms.uWet.value>=.001;
   if(wet)camera.getWorldDirection(look);
   if(moved||wet!==lastWet||wet&&(look.x!==forwardX||look.z!==forwardZ)){
    reflections(p,wet);lastWet=wet;forwardX=look.x;forwardZ=look.z
@@ -332,6 +333,14 @@ const schoolLight=[null,
   sky:['#417eba','#faf8f1','#fff0d9','#cbdef5','#dce3ea','#c2ac94',null,0,.065]}
 ];
 let sunSlot=0;
+// Shares of spring, summer, autumn and winter at the canopy. Unlike the
+// calendar, this can straddle dawn. A fixed photograph always has one season.
+const growth=new T.Vector4(1,0,0,0);reg('uGrowth',growth);
+function seasonGrowth(other=season,amount=0){
+ growth.set(0,0,0,0);
+ growth.setComponent(other,amount);
+ growth.setComponent(season,1-amount)
+}
 const lightKeys=['uZenith','uHorizon','uDirect','uAmbient','uHaze','uGround'];
 function lightCue(){
  return schoolLight[sunSlot]?.sky||(!period&&morningLight[season])||eveningLight[season][period]||daylight[period]
@@ -348,6 +357,7 @@ function setLighting(periodValue=period,slot=0){
   }
  }
  period=periodValue;sunSlot=period===0&&schoolLight[slot]?slot:0;
+ seasonGrowth();
  const cue=schoolLight[sunSlot],a=lightCue();
  setU('uBlueHour',+(season===3&&period===2));
  night=a[7];setU('uNight',night);setU('uSeason',season);setU('uEvening',a[8]);
@@ -450,9 +460,9 @@ float fogTransmission(float metres){
 `;
 const sharedGL=terrainLevelGL+fogGL+`
 uniform sampler2D uGrain, uSunMap, uAO, uStreet;
-uniform vec4 uWeather;
+uniform vec4 uWeather,uGrowth;
 uniform float uTime,uNight,uEvening,uSeason,uIndoor,uShadowOn,uTap,uReflection,uClip,uLow;
-uniform float uFineLight,uBlueHour,uMorningMist,uSeasonTurn;
+uniform float uFineLight,uBlueHour,uMorningMist,uSeasonTurn,uWet;
 #ifdef WINTER_GROUND
 #define uSeason 3.
 #endif
@@ -462,6 +472,7 @@ uniform mat3 uShadowBasis;
 uniform mat3 uSkyFill,uSunFill;
 uniform vec4 uMapSize;
 uniform vec2 uShadowPitch;
+float snowLoad(){return uSeason>2.5?1.-uSeasonTurn:0.;}
 float hash12(vec2 p){vec3 a=fract(vec3(p.xyx)*vec3(0.1031,0.11369,0.13787));a+=dot(a,a.yzx+19.19);return fract((a.x+a.y)*a.z);}
 float no(vec2 p){return texture2D(uGrain,p*0.001953125).r;}
 // Each strike lives inside its cell, expanding and fading before the
@@ -789,9 +800,11 @@ vec3 wornMark(vec3 paint,vec2 g,vec3 fleck,float distanceToEye){
 }
 float slim(vec2 uv,vec2 border){vec2 m=smoothstep(border*.42,border+fwidth(uv)*.55,min(fract(uv),1.-fract(uv)));return min(m.x,m.y);}
 vec3 leafPalette(vec3 c,float n){
- if(uSeason<.5)c=mix(c*vec3(1.04,.971,1.036),vec3(.56,.623,.33),n*.235);
- else if(uSeason>1.5&&uSeason<2.5)c=mix(c,vec3(.718,.427,.166)*(.72+.51*n),.55*n+.17);
- else if(uSeason>2.5)c=mix(c,vec3(.56,.62,.58),.55);
+ vec3 spring=mix(c*vec3(1.04,.971,1.036),vec3(.56,.623,.33),n*.235);
+ vec3 autumn=mix(c,vec3(.718,.427,.166)*(.72+.51*n),.55*n+.17);
+ vec3 bare=mix(c,vec3(.409,.424,.331),.42);
+ vec3 winter=mix(bare,mix(c,vec3(.56,.62,.58),.55),snowLoad());
+ c+=uGrowth.x*(spring-c)+uGrowth.z*(autumn-c)+uGrowth.w*(winter-c);
  return mix(c,vec3(dot(c,vec3(.213,.715,.072))),.091);
 }
 `;
@@ -1594,8 +1607,8 @@ void main(){
   else c*=.711+.235*scale+.23*ridged+.078*knot;
   if(uSeason>2.5){
    // Pale reflected light reaches even the underside of the forks.
-   c*=vec3(1.061,1.083,1.104)*(.964+.124*ridged);
-   c+=vec3(.031,.041,.061)*(.83+.381*scale);
+   vec3 pale=c*vec3(1.061,1.083,1.104)*(.964+.124*ridged);
+   c=mix(c,pale+vec3(.031,.041,.061)*(.83+.381*scale),1.-uSeasonTurn);
   }
   #ifndef BOX_VIEW
   // On the two branch templates the grain follows the branch axis,
@@ -1748,7 +1761,7 @@ void main(){
   vec3 coarse=texture2D(uGrain,vec2(.61*p.x+.83*p.z,p.y+.78*p.x-.47*p.z)*.0063).rgb-.5;
   float shrubTone=no(p.xz*.137);
   if(m==8.)c=shrubPalette(c,shrubTone,.328+.251*n.y+.297*coarse.r+.267*coarse.g);
-  else if(uSeason>2.5)c*=vec3(.86,.88,.96);
+  else if(uSeason>2.5)c*=mix(vec3(.86,.88,.96),vec3(1.),uSeasonTurn);
   c*=.982+.194*coarse.x+.182*coarse.b+.086*grit+.048*n.y;
   if(ds<27.&&uReflection<.5){
    bool deciduous=m==8.&&uSeason<2.5&&uIndoor<.5;
@@ -2011,11 +2024,11 @@ void main(){
  #endif
  bool shrub=m==8.||m==30.||m==31.||m==35.;
  #ifndef PLANT_BATCH
- if(uWeather.x>.001&&uIndoor<.5&&ds<89.&&(m==0.||m==1.||m==2.||m==34.)){
+ if(uWet>.001&&uIndoor<.5&&ds<89.&&(m==0.||m==1.||m==2.||m==34.)){
   float exposed=smoothstep(-.17,.23,shelterEdge(p));
-  float wet=uWeather.x*exposed*(1.-smoothstep(52.,89.,ds));
+  float wet=uWet*exposed*(1.-smoothstep(52.,89.,ds));
   float pooling=smoothstep(.11,.91,n.y);
-  wet*=clamp(.51+.51*pooling+.35*tint,.0,1.);
+  wet*=clamp(.51+.51*pooling+.35*tint,.0,1.)*mix(uWet,1.,pooling);
   c*=1.-wet*(m==1.?.25:.15);
   float grazing=1.-abs(dot(n,rd));
   c=mix(c,uHorizon,wet*grazing*grazing*(.081+.17*pooling));
@@ -3223,7 +3236,7 @@ function createGlows(){
  let geo=new T.BufferGeometry();geo.setAttribute('position',new T.Float32BufferAttribute(a,3));geo.setAttribute('strength',new T.Float32BufferAttribute(b,1));geo.setAttribute('hue',new T.Uint8BufferAttribute(c,3,true));
  const mat=makeShader(`
   ${fogGL}
-  attribute float strength;attribute vec3 hue;varying vec3 vHue;varying float vWindow;uniform float uNight,uSeason,uLevel;
+  attribute float strength;attribute vec3 hue;varying vec3 vHue;varying float vWindow;uniform float uNight,uSeason,uSeasonTurn,uLevel;
   uniform vec4 uWeather;
   void main(){
    vec4 p=modelViewMatrix*vec4(position,1.);
@@ -3232,13 +3245,13 @@ function createGlows(){
    vWindow=step(strength,.0);
    p.xyz*=1.-min(.2,(.19+.224*vWindow)/max(.15,-p.z));
    float z=max(.15,-p.z);
-   bool frost=uSeason>2.5;
+   float frost=uSeason>2.5?1.-uSeasonTurn:0.;
    if(z>=280.){gl_Position=vec4(2.,2.,2.,1.);return;}
    gl_Position=projectionMatrix*p;
    if(vWindow>.5){
     if(z>215.||z<3.){gl_Position=vec4(2.,2.,2.,1.);return;}
     gl_PointSize=clamp(uLevel*(-strength)*3.26/z,2.,172.);
-    vHue=hue*(.113+.029*uNight)*smoothstep(3.,14.,z)*(1.-smoothstep(97.,215.,z))*smoothstep(.02,.38,uNight);
+    vHue=hue*frost*(.113+.029*uNight)*smoothstep(3.,14.,z)*(1.-smoothstep(97.,215.,z))*smoothstep(.02,.38,uNight);
     if(uFogDensity>0.)vHue*=fogTransmission(length(p.xyz));
     return;
    }
@@ -3258,14 +3271,14 @@ function createGlows(){
     vHue=mix(hue,vec3(1.,.925,.787),.37*lamp)*gain*sqrt(fogTransmission(d))*(1.-smoothstep(185.,280.,d));
     return;
    }
-   gl_PointSize=clamp(uLevel*strength*(frost?2.83:spread*zoom)/z,2.,199.);
+   gl_PointSize=clamp(uLevel*strength*mix(spread*zoom,2.83,frost)/z,2.,199.);
    vHue=hue*(.15+uNight*.7)*(1.-smoothstep(90.,280.,z))*smoothstep(.02,.23,uNight);
-   if(frost){
+   if(frost>0.){
     float neutral=smoothstep(.37,.82,min(hue.r,min(hue.g,hue.b))/max(.001,max(hue.r,max(hue.g,hue.b))));
-    vHue*=mix(vec3(1.),vec3(1.25,1.012,.77),neutral)*(1.34-.22*uNight);
+    vHue*=mix(vec3(1.),mix(vec3(1.),vec3(1.25,1.012,.77),neutral)*(1.34-.22*uNight),frost);
    }
   }
- `,`varying vec3 vHue;varying float vWindow;uniform float uSeason,uFogDensity;uniform vec4 uWeather;
+ `,`varying vec3 vHue;varying float vWindow;uniform float uSeason,uSeasonTurn,uFogDensity;uniform vec4 uWeather;
   void main(){
    float r=length(gl_PointCoord-.5)*2.;
    float halo;
@@ -3274,12 +3287,14 @@ function createGlows(){
     float core=.77*exp(-r*r*288.);
     halo=(core+.39*exp(-r*5.4)+.128*exp(-r*r*3.8))*(1.-smoothstep(.74,1.,r));
    }
-   else if(uSeason>2.5){
-    float core=exp(-r*r*84.);
-    halo=(.74*pow(max(0.,1.-r),3.3)+.32*core+.113*exp(-r*r*3.7))*(1.-smoothstep(.78,1.,r));
-   }else{
+   else{
     float taper=max(0.,1.-r*r);
     halo=taper*taper*(.86/(1.+31.*r*r)+(.115+.093*uWeather.x)/(1.+4.8*r*r));
+    if(uSeason>2.5){
+     float core=exp(-r*r*84.);
+     float ice=(.74*pow(max(0.,1.-r),3.3)+.32*core+.113*exp(-r*r*3.7))*(1.-smoothstep(.78,1.,r));
+     halo=mix(ice,halo,uSeasonTurn);
+    }
    }
    gl_FragColor=vec4(vHue,halo);
   }`,

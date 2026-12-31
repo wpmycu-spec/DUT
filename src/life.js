@@ -9,7 +9,7 @@ function campusClothingLight(material,crowd=false){
   material.customProgramCacheKey=()=>crowd?'dut-crowd-4':'dut-students-3';
   material.onBeforeCompile=shader=>{
     for(const key of ['uSunMap','uSunMatrix','uShadowOn','uShadowPitch','uTap','uLow',
-      'uReflection','uStreet','uMapSize','uNight','uIndoor','uSeason','uEvening',
+      'uReflection','uStreet','uMapSize','uNight','uIndoor','uSeason','uEvening','uSeasonTurn',
       'uLampSite','uLampTone','uGrain'])shader.uniforms[key]=uniforms[key];
     // portraitFinish attaches the portrait mask before compilation. The crowd,
     // cats and uniforms share this hook but have no such vertex channel.
@@ -107,8 +107,8 @@ function campusClothingLight(material,crowd=false){
         if(uSeason>2.5){
           // Soft snow bounce and the warm edge on hats and woollen sleeves.
           float facing=clamp(dot(normal,viewMatrix[1].xyz)*.5+.5,.0,1.);
-          outgoingLight+=diffuseColor.rgb*vec3(.097,.105,.137)*uNight*(1.05-.43*facing);
-          outgoingLight+=vec3(.047,.025,.011)*rim*rim*facing*uEvening;
+          outgoingLight+=diffuseColor.rgb*vec3(.097,.105,.137)*uNight*(1.05-.43*facing)*(1.-uSeasonTurn);
+          outgoingLight+=vec3(.047,.025,.011)*rim*rim*facing*uEvening*(1.-uSeasonTurn);
         }
         if(uNight>.01&&d2<9216.){
           outgoingLight+=pavementLight(p,1.)*(diffuseColor.rgb*.654+.026);
@@ -1284,13 +1284,13 @@ function buildLife(B) {
         #include <colorspace_fragment>
       }`
   }),false);
-  let winterEye=null;
+  let winterEye=null,breath=1;
   function exhale(head,a,clock,run){
     const m=head.elements,d2=(m[12]-winterEye.x)**2+(m[13]-winterEye.y)**2+(m[14]-winterEye.z)**2;
     if(d2>=121)return;
     const t=(clock+a.phase)%(run?1.78:3.31);
     if(t>1.06)return;
-    const gain=.101*smooth((121-d2)/72);
+    const gain=.101*breath*smooth((121-d2)/72);
     for(let i=0;i<3;i++){
       const age=(t-i*.116)/.82;
       if(age<=0||age>=1)continue;
@@ -4056,8 +4056,23 @@ function buildLife(B) {
     }
     return nearbyPaths;
   }
+  // Keep a coat on the student already in the shot. New arrivals wear
+  // the new season. A cut, a manual time change or a room clock reset
+  // must immediately honour the selected view, even at exactly 04:00.
+  let streetFrame=0,outfitClock=-1;
+  function streetSeason(a,current){
+    if(outfitClock<0)return current;
+    if(a.streetFrame!==streetFrame-1||a.outfitClock!==outfitClock){
+      a.dressedFor=current;
+      a.outfitClock=outfitClock
+    }
+    a.streetFrame=streetFrame;
+    return a.dressedFor
+  }
   let posing=false;
   B.tick((elapsed,dt,ctx)=>{
+    streetFrame++;
+    outfitClock=ctx.climate?.autoSeason&&ctx.climate.clock==='auto'?ctx.climate.clockRevision:-1;
     root.visible=!ctx.indoor;
     if(B.traffic)B.traffic.walkers.length=0;
     if(!root.visible){
@@ -4076,6 +4091,7 @@ function buildLife(B) {
     const crowd=typeof visualOptions!=='undefined'?visualOptions?.crowd:undefined;
     const groups=arriving||!Number.isFinite(crowd)?4:clamp(Math.round(4*crowd),1,4);
     const inView=!!(ctx.camera&&ctx.camera.isCamera);
+    breath=1-(ctx.seasonTurn||0);
     winterEye=inView&&ctx.season===3&&(typeof quality==='undefined'||quality!==0)?ctx.camera.position:null;
     if(inView){
       // Standalone animation callers may not have prepared a view.
@@ -4136,7 +4152,7 @@ function buildLife(B) {
         // moves in. No extra draw calls per walker or per-frame randomness.
         const umbrellaHand=c.role===WALK&&!a.freshman&&!g.friend&&a.gear!==2;
         const shower=ctx.rain>0&&a.cycle<.68?smooth((ctx.rain-.06-a.cycle*.86)*3.25):0;
-        a.spread=sunny||snowfall?1:shower;
+        a.spread=sunny?1:snowfall?max(shower,breath):shower;
         a.umbrella=umbrellaHand&&a.spread>.006;
         // Companions travel the same distance through a stop and restart.
         // Each still has their own stride length and starting phase.
@@ -4236,7 +4252,7 @@ function buildLife(B) {
         detailDepth=f.d2/(zoom*zoom);
         smallParts(regularView&&detailDepth>20**2);
         portraitRange(a,level,detailDepth);
-        avatar(a,x,y,z,f.yaw,slope,level,elapsed,f.speed,ctx.season,cast,si,co,f.travel,f.g.brake);
+        avatar(a,x,y,z,f.yaw,slope,level,elapsed,f.speed,streetSeason(a,ctx.season),cast,si,co,f.travel,f.g.brake);
         total++;if(level===0)high++;if(level===1)medium++;
       }
     }
@@ -4254,7 +4270,7 @@ function buildLife(B) {
       smallParts(regularView&&d2>20**2*zoom*zoom);
       detailDepth=d2/(zoom*zoom);
       portraitRange(a,near?0:1,detailDepth);
-      watchLake(a,near?0:1,elapsed,ctx.season);
+      watchLake(a,near?0:1,elapsed,streetSeason(a,ctx.season));
       total++;if(near)high++;else medium++;
     }
     // The main coat batch keeps every fold in the viewfinder

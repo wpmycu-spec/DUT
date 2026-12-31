@@ -24,6 +24,9 @@ const campusWeather=(()=>{
  const daySeconds=dayMinutes*60,previewMinutes=3;
  const presetHours=[10,16.65,18.38,21];
  const horizonZ=[-.096,-.315,.156,.471];
+ // Clear July paving dries first. The front is longer than any drying
+ // interval, so even the drying tail can be read directly from the clock.
+ const dryAt=[326,294,314];
  const dayWhite=new T.Color('#fbfbff'),nightWhite=new T.Color('#a2b9f4');
  const winterSun=V3(...winterEvenings[2][6]).normalize();
  const winterBearing=atan2(1.73,-3.88)-atan2(winterSun.z,winterSun.x);
@@ -119,6 +122,17 @@ const campusWeather=(()=>{
   const h=hour-seasonHour;
   if(!rotate||mode!=='auto'||abs(h)>=1)return values[season];
   return mix(values[season],values[(season+(h<0?1:3))%4],smooth(.5-.5*abs(h)))
+ }
+ // A bare crown is a subset of the summer geometry. Lose the last leaves
+ // before the winter draw range shrinks, and open the buds only after it
+ // expands again. In the two leafy transitions each side meets halfway.
+ // Resolve from the clock, including when joining a room mid-transition.
+ function grow(moving){
+  const h=hour-seasonHour;
+  if(!rotate||!moving||season===3||abs(h)>=1.32)return seasonGrowth();
+  const next=(season+(h<0?1:3))%4;
+  const t=abs(h)/1.32;
+  seasonGrowth(next,next===3?1-smooth(t):smooth(.5-.5*t))
  }
  function sunPosition(){
   // The sun crosses the southern sky from east to west. Both lights
@@ -219,6 +233,7 @@ const campusWeather=(()=>{
   // existing cloud front. No second scene or saved frame is required.
   const turn=rotate&&moving?1-smooth(abs(hour-seasonHour)/.42):0;
   setU('uSeasonTurn',turn);
+  grow(moving);
   mist=0;
   if(kind==='fog'){cover=1;fall=0}
   if(variable){
@@ -247,6 +262,14 @@ const campusWeather=(()=>{
     cover=max(cover,.82*turn);rain*=1-turn;fall*=1-turn
    }
   }
+  // A passing shower leaves damp paving, not more falling drops.
+  // Recover the wet state directly instead of integrating per client.
+  let wet=rain;
+  if(variable&&season<3&&front>220){
+   const end=dryAt[season]+(moving?18*smooth((abs(hour-12)-4.5)/2.5):18*night);
+   if(front<end)wet=max(wet,smooth((end-front)/(end-220))*(1-turn))
+  }
+  setU('uWet',wet);
   weather.set(rain,cover,particle,mode!=='fixed'?1:0);
   setU('uMorningMist',indoor?0:mist);
   setU('uFogDensity',kind==='fog'&&!indoor?.011:0);

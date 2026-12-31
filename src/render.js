@@ -938,6 +938,7 @@ function prepareCampusView(dt,opts){
  // whether to keep geometry outside the main view for a reflection.
  camera.updateMatrixWorld();
  const ctx={camera,night,season,climate:campusWeather,rain:uniforms.uWeather.value.x,
+  seasonTurn:uniforms.uSeasonTurn.value,
   visibility:uniforms.uFogDensity.value?fogVisibility:null,
   x:p.x,z:p.z,h:p.y,indoor,...opts,mirrorWater:mirrorTarget(camera)};
  for(let t of ticks)t(elapsed,dt,ctx);

@@ -2324,7 +2324,7 @@ function* assembleExtra(B){
           const p=[clampX(x+v*across+u*along),y+u*across-v*along,
             z+(k>1?.202:.082)+.047*side*turn];
           pos.set(a.wp(p),3*j);
-          uv[j*2]=+(side*turn>0);uv[j*2+1]=2+(k>1);
+          uv[j*2]=+(side*turn>0);uv[j*2+1]=64+2+(k>1); // This vine sheds every spray.
           tint.set(rgb(green[id]),j*4);
           tint[j*4+3]=code;
         }

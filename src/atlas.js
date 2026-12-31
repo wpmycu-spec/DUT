@@ -869,11 +869,11 @@ vec3 glassTone(vec3 base,vec3 rd,vec3 n,vec3 p,float st){
  vec3 gl=mix(inside,reflected*tint,amount);
  // A rain film makes the skylight a little stronger on each pane.
  // Broad diagonal bands are fixed to the glass, never to screen pixels.
- if(detail&&dist<72.&&uWeather.x>.001&&abs(n.y)<.24){
+ if(detail&&dist<72.&&uWet>.001&&abs(n.y)<.24){
   vec2 runoff=vec2(co.x+.034*p.y,co.y);
   vec2 bead=texture2D(uGrain,runoff*vec2(.17,.007)).gb;
   float lines=smoothstep(.53,.94,bead.x+.142*bead.y);
-  float wet=uWeather.x*(1.-smoothstep(28.,72.,dist));
+  float wet=uWet*uWet*(1.-smoothstep(28.,72.,dist));
   gl=mix(gl,reflected*vec3(.832,.934,1.),wet*(.08+.137*lines));
   gl+=uHorizon*(.042*lines*wet);
  }

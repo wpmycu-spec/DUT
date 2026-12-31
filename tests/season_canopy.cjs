@@ -55,7 +55,12 @@ async function check(){
  const stems=new Map(trees.map(t=>[[Math.floor(t.x/96)*96+48,Math.floor(t.z/96)*96+48].join(),t]));
  let pairs=0;
  for(const row of rows){
-  const shade=row.mesh.geometry.attributes.shade.array;
+  const {shade:{array:shade},uv:{array:tiles}}=row.mesh.geometry.attributes;
+  for(let j=0;j<shade.length;j+=4){
+   if(shade[j+3]>=254)continue;
+   assert.equal(tiles[j/2+1]>>6,+(row.lod===5&&Math.floor(j/16)*6>=row.bareCount),
+    'a winter-only vertex changed the seasonal range');
+  }
   assert.deepEqual(shade,reference.get(id(row)).mesh.geometry.attributes.shade.array);
   const key=[row.cellX,row.cellZ].join();
   const tree=stems.get(key);

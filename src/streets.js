@@ -1598,9 +1598,12 @@ function northYoungLeaves(points,x,z){
    const q=side*span,l=(top===1?1:j<2?-1:-.411)*length;
    const curl=.121*side*top*sin(a*1.4+cy),drift=r*l+up*curl;
    grovePoint(patch,k*3,cx+w*(v*q+u*drift),cy+h*(up*l-r*curl),cz+d*(v*drift-u*q));
-   uv[k*2]=+(side*(i%2?1:-1)>0);uv[k*2+1]=2+(top>0);
+   uv[k*2]=+(side*(i%2?1:-1)>0);uv[k*2+1]=64+2+(top>0);
    const gain=1.061+.135*top+.105*sin(i+j*1.45);
    for(let b=0;b<3;b++)tone[k*4+b]=min(255,round(tint[b]*gain));
+   // Share one bud phase across all four vertices. All five sprays
+   // disappear in winter, so each carries the dormant flag in UV.y.
+   tone[k*4+2]=(tone[k*4+2]&248)|(i&7);
    tone[k*4+3]=azimuth;
   }
  }

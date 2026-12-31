@@ -716,7 +716,7 @@ function* assembleLake(B) {
     B.tick((t,dt,ctx)=>{
       const fade=Math.min(1,(315-Math.hypot(ctx.x+380,ctx.z+309))/72);
       mesh.visible=!ctx.indoor&&ctx.night>.01&&fade>0;
-      if(mesh.visible)mat.opacity=(ctx.season===3?.648:.864)*ctx.night*fade;
+      if(mesh.visible)mat.opacity=(ctx.season===3?.648+.216*(ctx.seasonTurn||0):.864)*ctx.night*fade;
     });
   }
   function railSplice(u,v){
@@ -4575,7 +4575,7 @@ function* assembleLake(B) {
       const {start,reduced,full}=spring?petals:leaves;
       geo.setDrawRange(start,quality===0||visualOptions.conserve?reduced:full);
       if(typeof reduceMotion==='function'&&reduceMotion())t=0;
-      mesh.position.set(.139*sin(.34*t)+.046*sin(.71*t),.002*sin(1.64*t),.207*sin(.21*t));
+      mesh.position.set(.139*sin(.34*t)+.046*sin(.71*t),.002*sin(1.64*t)-.072*(ctx.seasonTurn||0),.207*sin(.21*t));
     });
   }
   if(typeof solidMat!=='undefined')eastBankDrift();

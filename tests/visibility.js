@@ -368,7 +368,11 @@ function inspectCanopies(){
        (u[p+5]&3)!==y+1||(u[p+6]&7)!==x||(u[p+7]&3)!==y+1)throw Error('Grove tile encoding');
     for(let i=p;i<p+8;i+=2){
      const dx=(u[i]>>3)&7,dy=(u[i+1]>>2)&7,dz=(u[i]>>6)|((u[i+1]>>3)&4);
-     if(u[i+1]>63||dx===4||dy===4||dz===4)throw Error('Grove precision bits')
+     // The next bit belongs to the winter draw range. Check all four
+     // corners, including near-only sprays after the last dormant fork.
+     const seasonal=row.lod===5&&p/8*6>=row.bareCount;
+     if((u[i+1]>>6)!==+seasonal)throw Error('Grove seasonal flag');
+     if(dx===4||dy===4||dz===4)throw Error('Grove precision bits')
     }
    }
   }

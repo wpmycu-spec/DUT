@@ -557,7 +557,7 @@ function makeGroundMaterial(winter){
    // Rain stretches the glint along the line back to its own source.
    // Interrupt it on drier grains rather than adding a uniform glow.
    float streak=max(.0,1.-3.6*x*x-.19*y*y);
-   float ridge=streak*streak*uWeather.x*(.78+.52*r.x);
+   float ridge=streak*streak*uWet*(.78+.52*r.x);
    sum+=uRoadTint[i].rgb*uRoadTint[i].a*(.95*spec+.69*centre*centre+.091*soft*soft+ridge);
   }
   return sum*rough*(1.-smoothstep(23.,35.,d));
@@ -732,11 +732,14 @@ function makeGroundMaterial(winter){
    float verge=1.-smoothstep(.021,.098,base.g-base.r);
    float wear=(.86-ao)*.77+.36*f2+1.6*(1.-n.y);
    vec3 earth=mix(vec3(.325,.251,.167),vec3(.554,.437,.302),.52+.54*grit.z+.27*speckle);
+   // The exposed winter turf meets the last autumn and first spring
+   // frame exactly, including its grain, without a winter blade texture.
+   float snow=.991+.044*f+.051*f2+.024*soilPatch+.045*speckle+.036*grit.x;
+   vec3 dormant=vec3(.466,.512,.296)*snow;
    vec3 grass;
    if(uSeason>2.5){
     // Snow hides the turf. Skip the blade and tuft textures. Only a few
     // flattened tips break through the wind-scoured patches close up.
-    float snow=.991+.044*f+.051*f2+.024*soilPatch+.045*speckle+.036*grit.x;
     float thin=smoothstep(.343,.752,wear+.28*grit.z);
     grass=mix(vec3(.884,.909,.935)*snow,earth,.194*thin+.138*verge+.39*stamped);
     if(uLow<.5&&uReflection<.5&&d<25.){
@@ -749,7 +752,7 @@ function makeGroundMaterial(winter){
     grass*=1.-.11*stamped;
     // Flattened tips appear as the blanket thins, without binding the
     // summer turf atlas or changing the winter terrain program.
-    grass=mix(grass,vec3(.466,.542,.296)*snow,uSeasonTurn);
+    grass=mix(grass,dormant,uSeasonTurn);
    }else{
     vec2 warp=texture2D(uGrain,g*.00073).gb-.5;
     vec2 bed=g+warp*.64;
@@ -785,6 +788,7 @@ function makeGroundMaterial(winter){
      bare=max(bare,smoothstep(.331,.878,thinned+.34*detail.x+.218*grit.x+.182*speckle));
     }
     grass=mix(grass,earth,min(.89,.53*verge+bare));
+    grass=mix(grass,dormant,uGrowth.w);
    }
    base=mix(base,grass,grassy);
   }
@@ -1197,9 +1201,10 @@ function makeGroundMaterial(winter){
     melt=clamp(1.-cover,.0,1.)*exposed*(.28+.72*asphalt+.53*paver)*(1.-grassy);
    }
   }
-  if(uSeason>1.5&&uSeason<2.5){
+  if(uSeason<2.5&&uGrowth.z>.001){
    // The unswept autumn walk at No. 7 fills with yellow fans between
    // the two kerbs. The paved footways and the open ends stay sparser.
+   vec3 swept=base;
    vec2 lane=g+vec2(359.161773,100.);
    float across=abs(dot(lane,vec2(.993974,-.10962)));
    float along=dot(lane,vec2(.10962,.993974));
@@ -1211,8 +1216,7 @@ function makeGroundMaterial(winter){
     // There is a break in the kerb at the crosswalk between the halls.
     curb*=smoothstep(2.984,3.321,abs(along-.053));
     float verge=smoothstep(1.27,2.78,across);
-    float peak=smoothstep(1.5,1.9,uSeason)*(1.-smoothstep(2.2,2.5,uSeason));
-    float carpet=peak*(1.-smoothstep(2.642,2.77,across));
+    float carpet=(1.-smoothstep(2.642,2.77,across));
     float worn=(1.-smoothstep(.66,3.81,abs(along)))*.19;
     float drift=.081+.23*verge+.82*curb+(.176+.41*verge)*gust;
     // Keep patches of deeper and thinner litter visible when the fan
@@ -1248,18 +1252,19 @@ function makeGroundMaterial(winter){
      base=mix(base,layer,proximity);
     }
    }
+   base=mix(swept,base,uGrowth.z);
   }
   vec3 eyeRay=(vP-cameraPosition)/max(.0001,d);
   float sh=directShadow(vP,n);vec3 c=illuminate(base,n,vP,sh,ao);
   c*=.965+.041*no(g*.032);
   vec3 skyMask=vec3(1.);
-  if(uFineLight>.5&&uReflection<.5&&paver>.015&&uSeason<2.5&&d<66.){
+  if(uFineLight>.5&&uReflection<.5&&paver>.015&&snowLoad()<1.&&d<66.){
    // A rough stone slab reflects a broad patch of the sky near the
    // horizon. Keep mortar, planting, rubber and powder diffuse.
    vec3 ray=reflect(eyeRay,n);
    float graze=1.-clamp(ray.y,0.,1.);
    float rough=clamp(.76+.31*grit.g+.24*soilPatch,.37,1.);
-   float amount=paver*rough*(1.-uWeather.x)*(1.-smoothstep(28.,66.,d));
+   float amount=paver*rough*(1.-snowLoad())*(1.-uWet)*(1.-smoothstep(28.,66.,d));
    vec3 sky=mix(uZenith,uHorizon,.29+.59*graze)*(.51+.39*ao);
    c=mix(c,sky,amount*(.019+.136*graze*graze*graze));
   }
@@ -1277,25 +1282,28 @@ function makeGroundMaterial(winter){
                .29*roadHorizon(vP+ray*31.8);
     float reach=asphalt*(1.-smoothstep(16.,36.,d));
     vec3 wall=mix(vec3(1.),vec3(.47,.57,.69),shade.x);
-    vec3 crown=mix(vec3(1.),vec3(.28,.404,.489),shade.y*(uSeason>2.5?.36:.89));
+    vec3 crown=mix(vec3(1.),vec3(.28,.404,.489),shade.y*(.89-.53*uGrowth.w));
     skyMask=mix(vec3(1.),min(wall,crown),reach);
     float graze=1.-clamp(dot(n,-sight),0.,1.);
     // Smooth depressions see the sky through the tree line. The dark
     // binder between them stays diffuse. Reuse the wheel and pore masks
     // so the edges stay in place on a moving or reflected camera.
     float film=clamp(.66*pools+.22*tyres+.18*kerb,.0,1.);
-    float gloss=uSeason>2.5?melt*(.085+.344*film):.028+.038*tyres+.042*film;
+    float gloss=mix(.028+.038*tyres+.042*film,melt*(.085+.344*film),snowLoad());
     c*=1.-reach*melt*(.067+.107*film);
     vec3 sky=mix(uZenith,uHorizon,.26+.59*graze)*(.47+.51*ao);
-    c=mix(c,sky*skyMask,reach*(1.-uWeather.x)*gloss*(.044+graze*graze*graze));
+    c=mix(c,sky*skyMask,reach*(1.-uWet)*gloss*(.044+graze*graze*graze));
    }
   }
-  if(uWeather.x>.001&&uReflection<.5){
+  if(uWet>.001&&uReflection<.5){
    vec3 ray=eyeRay;
-   float wet=uWeather.x*(1.-grassy)*smoothstep(-.33,.09,shelterEdge(vP));
+   float wet=uWet*(1.-grassy)*smoothstep(-.33,.09,shelterEdge(vP));
    float wetMask=smoothstep(-.29,.15,.62*f2+.52*soilPatch+.21*speckle+.24*grit.g);
    float roadFilm=asphalt*(1.-smoothstep(7.,31.,d));
    float coverage=mix(.49+.51*wetMask,.435+.565*pools,roadFilm);
+   // Stone ridges dry before wheel tracks and shallow puddles.
+   float basins=clamp(mix(wetMask,pools,roadFilm),0.,1.);
+   wet*=mix(uWet,1.,.28+.72*basins);
    float film=wet*clamp(.29+.69*asphalt+.49*paver,.0,1.)*coverage;
    float grazing=1.-clamp(dot(n,-ray),.0,1.);
    vec3 sheen=mix(uZenith,uHorizon,.41+.48*grazing)*(.53+.46*ao)*skyMask;
@@ -1303,9 +1311,9 @@ function makeGroundMaterial(winter){
    sheen*=1.+vec3(.0,.14,.34)*uNight;
    float gleam=.043+.41*grazing*grazing+roadFilm*pools*(.078+.054*grazing*grazing);
    c=mix(c*(1.-.24*wet),sheen,film*gleam);
-   if(d<13.&&uLow<.5){
+   if(uWeather.x>.001&&d<13.&&uLow<.5){
     vec2 ring=rainRing(g*1.73);
-    c+=sheen*abs(ring.x+.84*ring.y)*film*(1.-smoothstep(6.,13.,d))*(.31+.12*roadFilm*pools);
+    c+=sheen*abs(ring.x+.84*ring.y)*film*(uWeather.x/uWet)*(1.-smoothstep(6.,13.,d))*(.31+.12*roadFilm*pools);
    }
    melt=max(melt,film);
   }
@@ -1316,7 +1324,7 @@ function makeGroundMaterial(winter){
    // Rough asphalt and stone scatter light well outside the specular
    // image. Keep lane markings legible and the snow's albedo intact.
    float road=clamp(asphalt+.65*paver,0.,1.)*(1.-grassy);
-   if(uSeason<2.5)c+=glow*road*vec3(.19,.133,.079)*(1.-.44*uWeather.x);
+   c+=glow*road*(1.-snowLoad())*vec3(.19,.133,.079)*(1.-.44*uWet);
    c+=localLight(vP,n,eyeRay,base,d,
      (.093+.077*asphalt+.49*melt)*(1.-.86*grassy)*(.83+.64*grit.y));
    if(melt>.001&&uReflection<.5){
@@ -1335,10 +1343,10 @@ function makeGroundMaterial(winter){
      sheen=mix(sheen,afterglow*skyMask,.61*ao*uBlueHour);
     }
     c=mix(c,sheen,film*(.051+.46*graze*graze*graze));
-    if(uLow<.5&&(uSeason>2.5||uWeather.x>.001)){
+    if(uLow<.5&&(uSeason>2.5||uWet>.001)){
      vec3 gleam=reflectedLamps(g,d,grit,soilPatch);
-     float wetShine=(.39+.54*breaks+.33*pools)*(.39+.56*graze+.32*uWeather.x);
-     c+=lampSpill(gleam)*melt*wetShine*(1.-.44*uWeather.x*smoothstep(.37,.92,c.g));
+     float wetShine=(.39+.54*breaks+.33*pools)*(.39+.56*graze+.32*uWet);
+     c+=lampSpill(gleam)*melt*wetShine*(1.-.44*uWet*smoothstep(.37,.92,c.g));
     }
    }
   }
@@ -1511,10 +1519,14 @@ function buildHills(){
   float tree=.68*no(q*.043)+.32*no(q*.253);
   float depth=max(max(uMapSize.x-q.x,uMapSize.y-q.y),max(q.x-uMapSize.x-uMapSize.z,q.y-uMapSize.y-uMapSize.w));
   float belt=smoothstep(0.,78.,depth)*(.16+.84*smoothstep(.29,.712,tree+.065*q.y*.0001));
-  vec3 lawn=uSeason<.5?vec3(.498,.626,.308):vec3(.391,.546,.285);
-  if(uSeason>1.5)lawn=vec3(.626,.584,.311);
-  vec3 thicket=uSeason>1.5?vec3(.473,.373,.205):vec3(.242,.402,.25);
-  if(uSeason>2.5){lawn=vec3(.893,.909,.932);thicket=vec3(.431,.478,.493);}
+  vec3 lawn=uGrowth.x*vec3(.498,.626,.308)+uGrowth.y*vec3(.391,.546,.285)
+           +uGrowth.z*vec3(.626,.584,.311)+uGrowth.w*vec3(.532,.514,.304);
+  vec3 thicket=(uGrowth.x+uGrowth.y)*vec3(.242,.402,.25)
+              +uGrowth.z*vec3(.473,.373,.205)+uGrowth.w*vec3(.316,.292,.243);
+  if(uSeason>2.5){
+   lawn=mix(vec3(.893,.909,.932),lawn,uSeasonTurn);
+   thicket=mix(vec3(.431,.478,.493),thicket,uSeasonTurn);
+  }
   vec3 wall=mix(lawn,thicket,belt)*(.87+.26*no(q*.107)+.133*(no(q*.416)-.5));
   vec3 o=illuminate(wall,n,vP,1.,1.);
   vec3 local=air(o,vP,d);
@@ -1624,7 +1636,7 @@ const lawnGL=`
   float depth=min(g.y-556.-1.20*max(0.,g.x-424.),550.+.612*(g.x-307.7)-g.y);
   float zone=smoothstep(.0,4.71,depth)*smoothstep(328.,337.,g.x)*(1.-smoothstep(476.,493.,g.x));
   float patches=.43*soil-.399*field+.337*swath+.314*tuft;
-  return zone*clamp((uSeason<.5?.446:uSeason<1.5?.292:.381)+patches,.0,1.);
+  return zone*clamp(dot(uGrowth,vec4(.446,.292,.381,.381))+patches,.0,1.);
  }
  // Inside the two long clipped hedges over Boyuan Road. Follow the
  // bend used by southDeck so the faint mowing passes run lengthwise.
@@ -1641,13 +1653,13 @@ const lawnGL=`
  }
  vec3 turfTint(float soil,float field,float swath,float tuft,bool mown){
   float dry=smoothstep(.026,.674,soil+.54*swath+.37*tuft-.33*field);
-  if(mown)dry*=uSeason<1.5?.33:.62;
-  vec3 tint;
-  // Use the same restrained greens for the ground and the blade tips.
-  // Worn patches carry last season's straw through the new growth.
-  if(uSeason<.5)tint=mix(vec3(.372,.542,.282),vec3(.629,.651,.365),dry);
-  else if(uSeason<1.5)tint=mix(vec3(.217,.401,.25),vec3(.426,.559,.296),dry);
-  else tint=mix(vec3(.394,.444,.264),vec3(.724,.593,.353),dry);
+  if(mown)dry*=.33+.29*(uGrowth.z+uGrowth.w);
+  // Grass blades and the ground share one palette, even during the
+  // short overlap. We still need only one set of soil samples.
+  vec3 summer=vec3(.217,.401,.25),straw=vec3(.426,.559,.296);
+  vec3 lush=summer+uGrowth.x*vec3(.155,.141,.032)+(uGrowth.z+uGrowth.w)*vec3(.177,.043,.014);
+  vec3 pale=straw+uGrowth.x*vec3(.203,.092,.069)+(uGrowth.z+uGrowth.w)*vec3(.298,.034,.057);
+  vec3 tint=mix(lush,pale,dry);
   if(mown)return tint*vec3(.86,.94,.97)*(1.+.062*field+.054*swath+.113*tuft);
   return tint*(1.+.127*field+.132*swath+.137*tuft);
  }
@@ -1803,7 +1815,8 @@ function createMeadow(){
  attribute vec3 axis;
  uniform vec2 uPlanCenter;
  uniform sampler2D uLocalPlan,uGrain;
- uniform float uTime,uGrassRange,uSeason,uGrassFocus;
+ uniform float uTime,uGrassRange,uSeason,uGrassFocus,uSeasonTurn;
+ uniform vec4 uGrowth;
  varying vec2 coord;
  varying vec3 worldPos;
  varying vec4 bladeTint;
@@ -1817,7 +1830,7 @@ function createMeadow(){
   vec3 offset=root-cameraPosition;
   float d=length(offset);
   float reach=clump.w>3.?uGrassRange*1.61:uGrassRange;
-  float fade=1.-smoothstep(reach*.67,reach,d);
+  float fade=(1.-smoothstep(reach*.67,reach,d))*(1.-uSeasonTurn);
   // Tall seed heads close to the portrait lens can hide a cat's eyes.
   // Keep the grass behind the subject at its original height.
   if(uGrassFocus>.0)fade*=smoothstep(.78*uGrassFocus,1.34*uGrassFocus,d);

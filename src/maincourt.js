@@ -1205,6 +1205,9 @@ function courtSnow(B,name,seed,layout){
   B.tick((time,dt,c)=>{
     const radiusToEye=radius+(quality===0?35:85);
     mesh.visible=c.season===3&&!c.indoor&&dist2(c.x,c.z,center.x,center.z)<radiusToEye**2;
+    // Lower the shovelled banks into the beds before the draw retires.
+    // The highest windrow is 39 cm, plus its irregular crust.
+    if(mesh.visible)mesh.position.y=-.562*(c.seasonTurn||0);
   });
 }
 // The very shallow deposits around the main court are only
@@ -1268,6 +1271,7 @@ function courtPowder(B,frame,name,seed,reach,layout){
     const near=c.season===3&&!c.indoor&&dist2(c.x,c.z,frame.x,frame.z)<(quality===0?reach*.71:reach)**2;
     if(near&&!mesh)mesh=make();
     if(mesh)mesh.visible=near;
+    if(near)mesh.position.y=-.211*(c.seasonTurn||0);
   });
 }
 // 主楼广场毛泽东石像。尺寸为广场局部坐标，+Z 朝伯川，鞋底落在 5.16 m 的顶石上。
