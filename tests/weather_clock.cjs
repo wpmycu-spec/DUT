@@ -135,6 +135,30 @@ test('season changes retain moon position and the snow bounce fades before the c
  b.w.restore({skyTime:'auto',skyHour:4,autoSeason:false});
  assert.equal(b.sample(0).turn,0)
 });
+test('accumulated local time, saved time and season weights agree on the same dawn',()=>{
+ const local=make(),saved=make(),host=make();
+ for(const step of [.5,1/30,1/60])for(let s=0;s<4;s++){
+  const start=2.65,frames=Math.round((4-start)*60/step);
+  local.set(s,0,{skyTime:'auto',skyHour:start});
+  for(let i=1;i<frames;i++)local.w.update(step);
+  const before=local.sample(0),at=local.sample(0,step);
+  assert.equal(before.season,s);
+  assert.equal(at.season,(s+1)%4);
+  assert.equal(at.skyHour,4);
+  saved.set(at.season,0,at);
+  host.join(epoch+(s+1)*day);
+  for(const v of [saved.sample(0),host.sample(epoch+(s+1)*day)]){
+   assert.deepEqual(at.growth,v.growth);
+   assert.deepEqual(at.sun,v.sun)
+  }
+  assert(before.growth.every((v,i)=>Math.abs(v-at.growth[i])<.006));
+  assert.equal(local.sample(0,step).season,at.season);
+ }
+ local.set(1,0,{skyTime:'auto',skyHour:4-5e-10});
+ assert.equal(local.sample(0,1/60).season,2);
+ local.set(3,0,{skyTime:'auto',skyHour:3.99});
+ assert.equal(local.sample(0,3*day+.6).season,3);
+});
 test('bud, leaf and dormant weights cross each dawn continuously and match on a late join',()=>{
  const early=make(),late=make();
  early.join(epoch-170);

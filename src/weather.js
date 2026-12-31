@@ -217,8 +217,12 @@ const campusWeather=(()=>{
   if(moving&&dt>0){
    // Advance only in simulation time. Change the landscape at the darkest
    // part of the night, before dawn, even if a step crosses midnight.
-   const next=hour+dt/secondsPerHour;
-   const days=floor((next-seasonHour+1e-9)/24)-floor((hour-seasonHour+1e-9)/24);
+   // Apply rounding once, before both the calendar and the leaf blend
+   // read the hour. Repeated half-second steps can stop just shy of 4.
+   let next=hour+dt/secondsPerHour;
+   const boundary=seasonHour+24*round((next-seasonHour)/24);
+   if(abs(next-boundary)<1e-9)next=boundary;
+   const days=floor((next-seasonHour)/24)-floor((hour-seasonHour)/24);
    hour=next%24;
    if(rotate&&days){
     season=(season+days)%4;
