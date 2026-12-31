@@ -362,6 +362,9 @@ function locomotion(){
           const shoe=point('鞋'+sign,0,-.0905,.048);
           const pedal=point(sign<0?'左踏板':'右踏板',0,.0195,0);
           assert(shoe.distanceTo(pedal)<.0001,'foot left pedal');
+          const ankle=point('鞋'+sign),toe=point('鞋'+sign,0,0,.14);
+          const angle=point('小腿'+sign).sub(ankle).angleTo(toe.sub(ankle))*180/Math.PI;
+          assert(angle>50&&angle<143,'rider ankle folded '+angle);
           const grip=point('转向柱',sign*.219,.907,.386);
           assert(grip.distanceTo(point('手'+sign))<.0001,'hand left grip');
         }
@@ -827,9 +830,10 @@ function ambientCrowd(){
   const scene=runtime('THREE','visualOptions','B',script+
     "\nlet activeScene='walk';buildLife(B);return s=>{activeScene=s}")(T,options,b);
   const wings=['海鸥飞羽','海鸥远翼'].map(name=>b.scene.getObjectByName(name));
-  const sample=(crowd,x,z,t)=>{
+  const sample=(crowd,x,z,t,character)=>{
     options.crowd=crowd;
-    b.advance(t,.02,{x,z,h:8,night:0,season:1});
+    const person=character?{x,y:0,z,yaw:0,character,action:'idle'}:undefined;
+    b.advance(t,.02,{x,z,h:8,night:0,season:1,person});
     // Match the actual residents by outfit and continuous model scale.
     // A pooled resident can be reattached in a different scene order.
     const meshes=bodies(b.scene);
@@ -926,6 +930,16 @@ function ambientCrowd(){
     kept+=main.length;dropped+=all.length-main.length
   }
   assert(kept&&dropped);
+  // A wardrobe change can happen on the same stretch of road with
+  // the same groups still in view. Leave the companions distinct.
+  scene('walk');
+  for(const {key} of CampusCast.residents){
+    const now=sample(1,2000,0,3,key);
+    assert.equal(now.ids.length,roads[3].ids.length,'lost pedestrians on a change of clothes');
+    assert(!now.ids.some(id=>id.startsWith(key+'-')),'pedestrian duplicates '+key);
+    for(const [a,b] of now.pairs)assert.notEqual(a.split('-')[0],b.split('-')[0]);
+    assert.deepEqual(sample(1,2000,0,3.02,key).ids,now.ids,'pedestrian changed on the next frame');
+  }
   console.log('Gull instances across 16 directions',{kept,dropped});
   console.log('Crowd levels',roads.map(m=>m.ids.length),'including riders',roads.map(m=>m.riders),
     'runners',track.map(m=>m.ids.length));

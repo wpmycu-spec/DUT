@@ -30,8 +30,19 @@ function registry(){
         const shoulder=new T.Vector3(s*(model.male?.16324:.154),.405,0)
           .applyEuler(new T.Euler(...body)).add(new T.Vector3(...hip)).toArray();
         const thigh=[hip[0]+s*.087,hip[1],hip[2]];
-        for(const [from,to,len] of [[shoulder,side.elbow,.216],[side.elbow,side.wrist,.258],
-          [thigh,side.knee,.374],[side.knee,side.ankle,.378]]){
+        const lengths=[[shoulder,side.elbow,.216],[side.elbow,side.wrist,.258]];
+        if(data.pelvis!==undefined){
+          // A street walker supplies a pole, leaving the planted ankle
+          // untouched until the fitted leg lengths are known. crowd_pose
+          // checks the resulting lengths against the production mesh.
+          assert(Number.isFinite(data.pelvis)&&Math.abs(data.pelvis)<=.012);
+          thigh[2]+=s*data.pelvis;
+          const dy=side.ankle[1]-thigh[1],dz=side.ankle[2]-thigh[2];
+          const y=side.knee[1]-thigh[1],z=side.knee[2]-thigh[2];
+          assert(z>0&&s*(side.knee[0]-thigh[0])>0,'reversed knee pole');
+          assert(Math.abs(y*dy+z*dz)<1e-6,'pole not perpendicular to the leg');
+        }else lengths.push([thigh,side.knee,.374],[side.knee,side.ankle,.378]);
+        for(const [from,to,len] of lengths){
           assert(Math.abs(Math.hypot(...from.map((v,i)=>v-to[i]))-len)<1e-6,'stretched joint');
         }
       }

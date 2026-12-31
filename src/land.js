@@ -747,6 +747,9 @@ function makeGroundMaterial(winter){
      grass*=1.+.118*tuft.y*near;
     }
     grass*=1.-.11*stamped;
+    // Flattened tips appear as the blanket thins, without binding the
+    // summer turf atlas or changing the winter terrain program.
+    grass=mix(grass,vec3(.466,.542,.296)*snow,uSeasonTurn);
    }else{
     vec2 warp=texture2D(uGrain,g*.00073).gb-.5;
     vec2 bed=g+warp*.64;
@@ -875,7 +878,7 @@ function makeGroundMaterial(winter){
       base=mix(base,mulch,pattern*cover*(.19+.746*straw));
      }
     }
-    if(uSeason>2.5)base=mix(base,vec3(.846,.867,.887),.36+.21*f);
+    if(uSeason>2.5)base=mix(base,vec3(.846,.867,.887),(.36+.21*f)*(1.-uSeasonTurn));
    }else if(swatch(base,vec3(111.,95.,78.))||swatch(base,vec3(170.,139.,94.))){
     // The exposed earth inside the kerb. Angular bark chips and short
     // dry fibres settle into the grain without inheriting the slab grid.
@@ -891,7 +894,7 @@ function makeGroundMaterial(winter){
     // way up to the stone edging. Reorient the blade texture as dry mulch.
     paver=0.;
     base*=.915+.164*soilPatch+.163*f2+.087*grit.g;
-    if(uSeason>2.5)base=mix(base,vec3(.829,.857,.889),.61+.289*f);
+    if(uSeason>2.5)base=mix(base,vec3(.829,.857,.889),(.61+.289*f)*(1.-uSeasonTurn));
     else if(pattern>.01){
      vec2 straw=texture2D(uBlade,g*vec2(.238,.434)).gr-.45;
      if(uLow<.5&&uReflection<.5)
@@ -1186,7 +1189,7 @@ function makeGroundMaterial(winter){
      cover=mix(cover,.69+.19*fluff,(1.-smoothstep(.68,1.46,edge))*fresh);
     }
     #endif
-    float exposed=smoothstep(-.39,.04,shelterEdge(vP)+.14*gust);
+    float exposed=smoothstep(-.39,.04,shelterEdge(vP)+.14*gust)*(1.-uSeasonTurn);
     cover*=exposed*(1.-.808*prints)*(1.-.928*letters.x);
     float crust=.992+.069*rind.g+(.062*speckle+.079*grit.x)*(1.-.5*asphalt)+.053*f2;
     base=mix(base,vec3(.929,.955,.988)*crust,cover);
@@ -1516,7 +1519,7 @@ function buildHills(){
   vec3 o=illuminate(wall,n,vP,1.,1.);
   vec3 local=air(o,vP,d);
   vec3 remote=mix(o,mix(uHaze,uHorizon,.35),.44+.545*smoothstep(475.,4160.,d));
-  gl_FragColor=vec4(mix(local,remote,smoothstep(54.,850.,depth)),1.);
+  gl_FragColor=vec4(uFogDensity>0.?local:mix(local,remote,smoothstep(54.,850.,depth)),1.);
  }`,{},'hills');
  const mesh=new T.Mesh(g,mat),select=horizonRange(g),count=idx.length;
  mesh.name='校外山脊';
@@ -1784,7 +1787,7 @@ function meadowSheet(){
  return canvasTex(canvas,false,1)
 }
 function createMeadow(){
- reg('uMeadow',meadowSheet());reg('uGrassRange',13);
+ reg('uMeadow',meadowSheet());reg('uGrassRange',13);reg('uGrassFocus',0);
  const geo=new T.InstancedBufferGeometry();
  geo.setAttribute('position',new T.Float32BufferAttribute([-.5,0,0,.5,0,0,.5,1,0,-.5,1,0],3));
  geo.setIndex([0,1,2,0,2,3]);
@@ -1800,7 +1803,7 @@ function createMeadow(){
  attribute vec3 axis;
  uniform vec2 uPlanCenter;
  uniform sampler2D uLocalPlan,uGrain;
- uniform float uTime,uGrassRange,uSeason;
+ uniform float uTime,uGrassRange,uSeason,uGrassFocus;
  varying vec2 coord;
  varying vec3 worldPos;
  varying vec4 bladeTint;
@@ -1815,6 +1818,9 @@ function createMeadow(){
   float d=length(offset);
   float reach=clump.w>3.?uGrassRange*1.61:uGrassRange;
   float fade=1.-smoothstep(reach*.67,reach,d);
+  // Tall seed heads close to the portrait lens can hide a cat's eyes.
+  // Keep the grass behind the subject at its original height.
+  if(uGrassFocus>.0)fade*=smoothstep(.78*uGrassFocus,1.34*uGrassFocus,d);
   // Avoid looking up the plan and turf under clumps behind the viewer.
   vec3 back=vec3(viewMatrix[0].z,viewMatrix[1].z,viewMatrix[2].z);
   if(fade<.015||dot(back,offset)>.46){gl_Position=vec4(2.,2.,2.,1.);return;}
@@ -1950,6 +1956,7 @@ function plantMeadow(data,cx,cz,radius){
  // largest circle this is under 14,300 tufts in the 16,641-slot buffer.
  const east=season<2&&cx>-910&&cx<-710&&cz>-516&&cz<-369;
  const reach=east?Math.ceil(radius*1.61)+3:r;
+ const seats=B.catSeats?.filter(p=>abs(p.x-cx)<reach+2&&abs(p.z-cz)<reach+2);
  // On a three-metre step most cells are unchanged. Reuse their exact
  // slopes and roots, but still check paths, water and temporary props.
  // The low nibble stores one plus the number of roots (0-9). A valid
@@ -1995,6 +2002,12 @@ function plantMeadow(data,cx,cz,radius){
    }
    continue
   }
+  // A seated cat and its front paws occupy less than a metre. Keep
+  // the surrounding wildflowers and preserve the deterministic seeds.
+  let seat=null;
+  if(seats?.length)for(const p of seats){
+   if(dist2(ix,iz,p.x,p.z)<1.21**2){seat=p;break}
+  }
   let bits=Math.imul(i+4507,0x9e3779b9)^Math.imul(j-517,0x7f4a7c15);
   for(let k=0;k<(outer?1:9);k++){
    bits=Math.imul(bits^(bits>>>16),0x45d9f3b)+612737;
@@ -2002,6 +2015,7 @@ function plantMeadow(data,cx,cz,radius){
    // sampling three terrain heights or uploading instance attributes.
    if(winter&&((bits^(bits>>>13))&31)>2)continue;
    const x=i+(k%3+(bits&255)/256)/3,z=j+(floor(k/3)+((bits>>>8)&255)/256)/3;
+   if(seat&&dist2(x,z,seat.x,seat.z)<.49**2)continue;
    const angle=library?1.777+((bits>>>16)-32768)*.000031:(bits>>>16)*.00009587;
    const seed=((bits>>>5)&32767)/32768;
    // The first clump is retained through the outer distance fade.
@@ -2027,6 +2041,8 @@ function updateMeadow(p){
  const enabled=quality>0&&visualOptions.meadows&&!visualOptions.conserve&&!indoor&&p.y-terrain(p.x,p.z)<9;
  if(!enabled)return;
  const data=meadow||(meadow=createMeadow()),winter=season===3;
+ const portrait=typeof mode!=='undefined'&&(mode?.kind==='kitty'||mode?.kind==='debate');
+ setU('uGrassFocus',portrait?clamp(mode.focus?.distance||1.64,.38,3):0);
  const r=winter?(quality===2?12:8):(quality===2?18:12);
  if(season!==data.season||r!==data.r||abs(data.x-p.x)>1.8||abs(data.z-p.z)>1.8){
   setU('uGrassRange',r);

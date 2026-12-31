@@ -1,7 +1,7 @@
 // One clock, one input router and a single renderer for every campus activity.
 const modulesUI={framing:framingUI,tours:toursUI,...(typeof transferUI==='undefined'?{}:{transfer:transferUI}),
  day:dayUI,...(typeof gateUI==='undefined'?{}:{gate:gateUI}),curriculum:curriculumUI,takeaway:takeawayUI,
- dorm:roomiesUI,focus:focusUI,events:eventsUI,album:cameraUI,bridgegame:trussUI};
+ dorm:roomiesUI,focus:focusUI,events:eventsUI,weather:weatherUI,album:cameraUI,bridgegame:trussUI};
 const pluginList=Object.values(modulesUI);
 function sceneInputBlocked(){
  return firstFrame.busy||metrics.exposing||metrics.contextLost||metrics.turnPhone||metrics.modal?.open

@@ -154,8 +154,26 @@ const CampusCast=(()=>{
        }
       }else if(castDrape<0.&&paint>6.5){
        float x=transformed.x,y=transformed.y,z=transformed.z;
-       float rental=step(castDrape,-1.5);
-       if(y<.85){
+       float rental=step(castDrape,-1.5),motor=step(castDrape,-2.5);
+       if(motor>0.){
+        // Follow the broad cushion to its rounded edge, then drop
+        // behind the tail lamp and outside the rear wheel guard.
+        if(y<.825&&z<-.05){
+         vec2 side=vec2(x,min(z+.294,0.));
+         float r=max(.024,length(side*vec2(1.67,1.)));
+         vec2 gap=vec2(.772-y,.278+.173*clamp(.77-y,0.,.18)-r);
+         float bend=max(.13-abs(gap.x-gap.y),0.);
+         float slide=max(0.,min(gap.x,gap.y)-bend*bend/.52+.051);
+         float rear=1.-smoothstep(-.21,-.05,z);
+         slide=rear*slide*slide/(slide+.051);
+         float inner=clamp(-6.*dot(normal.xz,position.xz),0.,1.);
+         slide-=inner*min(.013,slide*.27);
+         transformed.xz+=side*(slide/r);
+         y+=slide;
+         float lift=max(0.,.565-y-2.3*x*x);
+         transformed.y=y+rear*lift*lift/(lift+.085);
+        }
+       }else if(y<.85){
         // Gather only the middle of the train over each tyre.
         // Rentals have a wide rear rack and a higher front guard.
         float back=clamp((.04-z)/.21,0.,1.);
@@ -176,12 +194,20 @@ const CampusCast=(()=>{
        if(z>.14){
         // Fold the leading edge around the stem, rental headlamp
         // and rotating bars. Keep the lining behind the raised petals.
-        float slope=castDrape+1.+rental,d=abs(y-.899);
-        float bar=.355-slope*x+clamp(.66*(d-.024),0.,.054)+.38*max(d-.22,0.);
-        float stem=.28+.14*max(.8-y,0.)+.77*max(y-.91,0.)
-                   +1.17*max(abs(x+.04*slope)-.039,0.)-.036*rental*clamp((.844-y)*13.5,0.,1.);
+        float slope=castDrape+1.+rental+motor;
+        float bar,stem;
+        if(motor>0.){
+         stem=.241+.23*(.9-y)+.68*max(0.,abs(x+.051*slope)-.04);
+         bar=.354-slope*x+.14*max(0.,.74-y)-.82*max(y-.888,0.);
+        }else{
+         float d=abs(y-.899);
+         bar=.35-slope*x+clamp(.66*(d-.024),0.,.054)+.38*max(d-.22,0.);
+         stem=.28+.14*max(.8-y,0.)+.77*max(y-.91,0.)
+             +1.17*max(abs(x+.04*slope)-.039,0.)-.036*rental*clamp((.81-y)*20.,0.,1.);
+        }
         float over=max(0.,z-min(stem,bar)+.037);
-        float lining=clamp(-normal.z*2.,0.,1.)*min(.007,over*.12);
+        float lining=motor>0.?min(.012,.17*over+.09*max(0.,z-.18)):min(.007,over*.12);
+        lining*=clamp(-normal.z*2.,0.,1.);
         transformed.z-=over*over/(over+.037)+lining;
        }
       }
@@ -200,6 +226,10 @@ const CampusCast=(()=>{
      if(paint>.5&&paint<1.5){
       float lid=smoothstep(.035,.076,position.z)*smoothstep(.001,.016,abs(position.x));
       width*=1.-lid*(1.-smoothstep(.025,.05,abs(position.y-castFace.x)));
+     }else if(castDrape<0.&&paint>6.5&&position.y<.60){
+      // The inward return folds over itself on a lifted pedal. Extruding
+      // those back faces projects ink through the lining at grazing angles.
+      width*=smoothstep(-.05,.04,dot(normal.xz,position.xz));
      }
      gl_Position.xy+=dir.xy*width*vec2(projectionMatrix[0][0],projectionMatrix[1][1]);
      gl_Position.z+=.000016;
@@ -376,10 +406,10 @@ const CampusCast=(()=>{
   }
   function player(trunk,head,hair,limbs,s,t,dt,fresh){
    if(disposed||rest)return;
-   // Positive is bench contact. A pedal bike's steering slope stays
-   // within ±.434. Centre that interval at -1 (private) or -2 (rental).
-   face.drape.value=key==='yuning'&&current<2&&s.action==='bike'&&!s.electric?
-    Math.tan(s.steer||0)-(s.loan?2:1):s.studying?0:s.seat||0;
+   // Positive is bench contact. The steering slope stays within ±.434.
+   // Centre it at -1 (private), -2 (pedal rental) or -3 (electric).
+   face.drape.value=key==='yuning'&&current<2&&s.action==='bike'?
+    Math.tan(s.steer||0)-(s.electric?3:s.loan?2:1):s.studying?0:s.seat||0;
    face.value.y=current<2&&s.lastBlink>0?s.lastBlink:0;
    rig.player(trunk,head,hair,limbs,s,t,dt,fresh);
   }

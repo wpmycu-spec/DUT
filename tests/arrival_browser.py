@@ -55,26 +55,39 @@ window.arrivalCheck=(full=false)=>{
  };
  demand(guide&&traffic&&body,'Missing scene actors');
  const {stone,gate}=window.rideSubjects();
- const mirrors=[];
- let triangles=0,vertices=0,geometryBytes=0,draws=0,rays=0;
- body.traverse(m=>{
-   if(!m.isMesh)return;
-   const {attributes,index}=m.geometry;
-   const size=attributes.position.count;
-   vertices+=size;
-   for(const attr of Object.values(attributes)){
-     demand(attr.count===size&&attr.array.every(Number.isFinite),'invalid cabin vertex data',m.name);
-     geometryBytes+=attr.array.byteLength
+ // Count the cabin once, separately from the two passes over one skinned actor.
+ function validateMesh(m,label){
+   const {attributes,index}=m.geometry,size=attributes.position.count;
+   let bytes=0;
+   for(const [name,attr] of Object.entries(attributes)){
+     const bad=attr.array.findIndex(v=>!Number.isFinite(v));
+     demand(attr.count===size&&bad<0,'invalid vertex data',label,name,attr.count,size,bad);
+     bytes+=attr.array.byteLength
    }
    if(index){
-     demand(index.array.every(i=>i<size),'invalid cabin index',m.name);
-     geometryBytes+=index.array.byteLength
+     demand(index.count%3===0&&index.array.every(i=>i>=0&&i<size),'invalid triangle index',label);
+     bytes+=index.array.byteLength
    }
+   return bytes
+ }
+ const mirrors=[],panels=[],stitches=[];
+ let triangles=0,vertices=0,geometryBytes=0,draws=0,rays=0;
+ body.traverse(m=>{
+   if(!m.isMesh||m.isSkinnedMesh)return;
+   panels.push(m);
+   const {attributes,index}=m.geometry;
+   geometryBytes+=validateMesh(m,m.name||m.parent.name+' #'+panels.length);
+   vertices+=attributes.position.count;
+   const coat=attributes.coat;
+   if(coat)for(let i=0;i<coat.count;i++)if(coat.getW(i)<0)stitches.push(coat.getW(i));
    draws+=m.material.transparent&&m.material.side===T.DoubleSide&&!m.material.forceSinglePass?2:1;
    triangles+=(index||attributes.position).count/3;
    const map=m.material.map;
    if(map&&abs(map.repeat.x)===.87)mirrors.push(map);
  });
+ // Two upper and two lower distances on each of the seven door panels.
+ demand(stitches.length===28&&stitches.every((v,i)=>abs(v+(i%4<2 ? .018 : .077))<1e-6),
+   'invalid window-ledge stitching',stitches);
  demand(draws<=13&&triangles<=45996,'cabin budget',draws,triangles);
  demand(vertices<=32000&&geometryBytes<=1600000,'shared bevels and stitches',vertices,geometryBytes);
  demand(mirrors.length===3&&mirrors.filter(m=>m.repeat.x<0).length===1,'mirror orientation');
@@ -104,7 +117,7 @@ window.arrivalCheck=(full=false)=>{
    const a=i*Math.PI/16;
    for(const slope of [1.66,2.5,5]){
      ray.set(eye,new T.Vector3(Math.sin(a),-slope,-Math.cos(a)).transformDirection(body.matrixWorld));
-     const hit=ray.intersectObject(body,true).find(h=>!h.object.material.transparent);
+     const hit=ray.intersectObjects(panels,false).find(h=>!h.object.material.transparent);
      demand(hit&&body.worldToLocal(hit.point).y>-1.15,'open cabin floor',i,slope);
      floorRays++;
    }
@@ -112,18 +125,37 @@ window.arrivalCheck=(full=false)=>{
  report.cabin={triangles,vertices,geometryBytes,draws,rays,floorRays};
  const wheel=body.getObjectByName('方向盘'),angles=[],poses=[];
  const driver=ride.driverPose,seat=body.getObjectByName('凌水路 · 驾驶员');
- demand(driver&&seat,'missing driver');
- // Reconstruct the centre of each palm from the actor's wrist rotation.
- // Test against a point on the actual steering rim, including its rake.
- const up=new T.Vector3(0,0,1);
+ const actor=seat?.getObjectByName('xiacheng');
+ demand(driver&&actor?.isSkinnedMesh,'missing arrival driver');
+ const outline=seat.getObjectByName('xiacheng · 描边');
+ demand(outline?.geometry===actor.geometry&&outline.skeleton===actor.skeleton,'unshared driver outline');
+ const {position,skinWeight,skinIndex}=actor.geometry.attributes;
+ const bones=actor.skeleton.bones;
+ report.cabin.driverBytes=validateMesh(actor,actor.name);
+ report.cabin.driverTriangles=actor.geometry.index.count/3;
+ demand(report.cabin.driverTriangles<=91000&&position.count<=60000,'driver budget');
+ demand(skinIndex.array.every(j=>j<bones.length)&&bones.every(b=>b.matrixWorld.elements.every(Number.isFinite)),
+   'invalid driver joints');
+ for(let i=0;i<position.count;i++){
+   const sum=skinWeight.getX(i)+skinWeight.getY(i)+skinWeight.getZ(i)+skinWeight.getW(i);
+   demand(abs(sum-1)<1e-6,'unnormalized driver weights',i,sum);
+ }
+ // The Node test measures skin-to-rim contact. Here the actual finger bones
+ // must stay fixed relative to the turning wheel through the whole film.
+ const grasp=new Map();
  function onWheel(){
-   wheel.updateMatrix();seat.updateMatrix();
+   wheel.updateWorldMatrix(true,false);
+   actor.updateWorldMatrix(true,false);
+   const toWheel=wheel.matrixWorld.clone().invert().multiply(actor.matrixWorld);
    for(const side of [-1,1]){
      const arm=side>0?driver.left:driver.right;
-     const p=new T.Vector3(0,-.04,0).applyEuler(new T.Euler(...arm.palm))
-       .add(new T.Vector3(...arm.wrist)).applyMatrix4(seat.matrix);
-     const rim=new T.Vector3(-side*.183,0,0).applyAxisAngle(up,-side*.36).applyMatrix4(wheel.matrix);
-     demand(p.distanceTo(rim)<.0001&&arm.grip>.7,'loose steering hand',side,p.toArray());
+     const mark=new T.Vector3(-side*.183*cos(.36),.183*sin(.36),0);
+     for(const name of ['Hand','Knuckles','Thumb','Digits']){
+       const bone=actor.skeleton.getBoneByName(name+(side>0?'L':'R'));
+       const p=new T.Vector3().setFromMatrixPosition(bone.matrixWorld).applyMatrix4(toWheel);
+       if(!grasp.has(bone))grasp.set(bone,p);
+       demand(p.distanceTo(mark)<.072&&p.distanceTo(grasp.get(bone))<.0001,'loose steering hand',bone.name,p.toArray());
+     }
      const elbow=new T.Vector3(...arm.elbow);
      demand(abs(elbow.distanceTo(new T.Vector3(...arm.shoulder))-.216)<1e-6,'upper arm',side);
      demand(abs(elbow.distanceTo(new T.Vector3(...arm.wrist))-.258)<1e-6,'forearm',side);
@@ -162,6 +194,7 @@ window.arrivalCheck=(full=false)=>{
  for(let i=400;i>=0;i-=7){
    film.sample(i*.05);
    demand(abs(wheel.rotation.z-angles[i])<1e-7,'steering after seek',i);
+   onWheel();
    demand([...driver.head,driver.blink].every((x,j)=>abs(x-poses[i][j])<1e-7),'driver after seek',i);
  }
  film.sample(7.1,0,0,true);
@@ -351,7 +384,7 @@ window.arrivalCheck=(full=false)=>{
  }
  demand(report.vehicles&&report.pedestrians&&report.lanes,'No traffic sampled');
  demand(dist2(camera.position.x,camera.position.z,film.landing.x,film.landing.z)<.001,'landing');
- film.end();demand(!body.visible,'cabin');
+ film.end();demand(!body.visible&&!seat.getObjectByName('xiacheng'),'cabin or driver retained');
  return report
 };
 let lastCheckTime=0;

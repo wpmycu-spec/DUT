@@ -81,7 +81,7 @@ const dayUI=(()=>{
   const mail=valid(raw.mail,days+1)?raw.mail:Number(history.some(h=>h.bookmark===2));
   data=profile.extras.day={
    history,days,mail,
-   run:r&&r.end==null?r:null,follow:raw.follow!==false,compact:raw.compact===true
+   run:r&&r.end==null?r:null,follow:raw.follow===true,compact:raw.compact===true
   };
   lightPending=!!(data.run&&!data.run.paused&&data.follow);
   // Older in-progress days saved only the preset to return to. An
@@ -109,6 +109,7 @@ const dayUI=(()=>{
   if(!r.startTime)return;
   const clock={period:r.startPeriod,skyTime:r.startTime,skyHour:r.startHour};
   r.startTime=null;
+  if(campusWeather.shared){Object.assign(campusWeather.personal,clock);return}
   if(eventsUI.restoreClock(clock))return;
   setLighting(clock.period);
   campusWeather.restore({...campusWeather.capture(),...clock});
@@ -122,6 +123,7 @@ const dayUI=(()=>{
   if(lightPending&&!mode)applyLight()
  }
  function applyLight(){
+  if(campusWeather.shared){lightPending=false;return}
   if(eventsUI.holdsLight())return;
   lightPending=false;
   const r=active();
@@ -136,7 +138,7 @@ const dayUI=(()=>{
  }
  function updateLight(){if(lightPending)applyLight()}
  function manualTime(){
-  if(!active()||!data.follow)return;
+  if(campusWeather.shared||!active()||!data.follow)return;
   data.run.startTime=null;
   lightPending=false;data.follow=false;
   toast('已改用手选天色，可以在校园任务里重新开启。','sun')
@@ -654,7 +656,7 @@ const dayUI=(()=>{
     '<small>'+(r&&!paused?'点选未完成的任务可更换指引。':'前五项顺序自由，进度随存档保留。')+'</small>'+
     timetable(r)+'</section><aside><div class="day-info"><h3>把今天带回寝室</h3>'+
     '<p>完成日记可得 <b>'+reward(r||{bus:false})+' 张纪念券</b>，首次完成解锁「凌水生活家」。</p>'+
-    toggle('clock',data.follow,'天色跟随日程')+
+    (campusWeather.shared?'<small>联机时天色随校园变化，任务进度照常记录。</small>':toggle('clock',data.follow,'天色跟随日程'))+
     (r?toggle('size',data.compact,'精简任务提示'):'')+
     '<small>时刻为游戏设定，不用等待。传送可以赶路，任务要自己完成。</small></div>'+
     sideNotes(r)+(showGateFirst?'':gateUI.card())+(bothKept?gateUI.recall():'')+(showWalk?'':framingUI.link())+shelf()+'</aside></div>'

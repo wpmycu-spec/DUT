@@ -1,6 +1,5 @@
-// Time and precipitation are local scenery. They never change collision,
-// campus events, or the room clock. The default preserves the four original
-// presets for older saves. Only animated choices need ticking.
+// Roaming uses a moving sky. In a room the host clock drives the landscape,
+// never the other way around. Films, activities and photo presets stay local.
 const campusWeather=(()=>{
  const weather=uniforms.uWeather.value;
  const colors=new WeakMap(),sky=V3(),moon=V3();
@@ -17,18 +16,20 @@ const campusWeather=(()=>{
  const times=[0,4.7,5.45,6,7.6,10,12.15,14.65,16.65,18,18.62,19.65,24];
  const cues=[daylight[3],daylight[3],blue,dawn,schoolLight[1].sky,daylight[0],schoolLight[2].sky,
   schoolLight[3].sky,daylight[1],sunset,blue,daylight[3],daylight[3]];
- const skyNames={season:'应季',clear:'晴朗',rain:'下雨',snow:'飘雪',auto:'自动天气'};
+ const skyNames={season:'应季',clear:'晴朗',rain:'下雨',snow:'飘雪',fog:'大雾',auto:'自动天气'};
  const timeNames={fixed:'固定时段',sunrise:'日出',sunset:'日落',auto:'自动昼夜'};
  // Offset the fronts from the day length. A shower on the first morning
  // won't arrive at the same hour the next day.
  const dayMinutes=24,secondsPerHour=dayMinutes*60/24,seasonHour=4,forecastSeconds=527;
+ const daySeconds=dayMinutes*60,previewMinutes=3;
+ const presetHours=[10,16.65,18.38,21];
  const horizonZ=[-.096,-.315,.156,.471];
  const dayWhite=new T.Color('#fbfbff'),nightWhite=new T.Color('#a2b9f4');
  const winterSun=V3(...winterEvenings[2][6]).normalize();
  const winterBearing=atan2(1.73,-3.88)-atan2(winterSun.z,winterSun.x);
- let kind='season',mode='fixed',hour=10,front=0,rotate=false,fall=1,dirty=false,prevLight=-1;
+ let kind='season',mode='fixed',hour=10,front=0,rotate=false,fall=1,mist=0,dirty=false,prevLight=-1;
  // Selecting the same dawn or dusk again can restart a local performance.
- let clockRevision=0;
+ let clockRevision=0,world=null;
  function inks(a){
   if(a===dawn)a=dawnLight[season];
   if(a===daylight[0])a=morningLight[season];
@@ -48,29 +49,83 @@ const campusWeather=(()=>{
   dirty=true;
   update(0)
  }
+ // Start moving from the preset in a legacy save. Preserve the phase of
+ // an automatic walk, including the very first blue hour at the lake.
+ function roam(p){
+  const skyHour=p.skyTime==='auto'?p.skyHour:p.skyTime==='sunrise'?6:p.skyTime==='sunset'?18:presetHours[period];
+  restore({weather:'auto',skyTime:'auto',skyHour,weatherPhase:p.weatherPhase,autoSeason:true})
+ }
+ function joinWorld(now,paused,outside){
+  if(!world)world={now,paused,personal:outside||{season,period,...capture()},slot:sunSlot,until:0,last:0};
+  update(0)
+ }
+ function leaveWorld(){
+  const {personal,slot}=world;
+  world=null;
+  return {...personal,sunSlot:slot}
+ }
+ function preview(){
+  if(world&&!world.paused())world.until=world.now()+previewMinutes*60
+ }
+ function resume(){
+  if(!world){roam(capture());return}
+  world.until=0;dirty=true;update(0)
+ }
+ function followWorld(){
+  if(!world||world.paused())return false;
+  let t=world.now();
+  if(t<world.until)return false;
+  // A delayed SSE frame near dawn must not swap the entire canopy back
+  // and forth. Accept a large clock correction from a restarted host.
+  if(t<world.last&&world.last-t<2)t=world.last;
+  if(t===world.last&&!world.until&&!dirty)return true;
+  if(world.until||abs(t-world.last)>2){
+   clockRevision++;mirrorTime=-100;shadowPreset=-1
+  }
+  world.last=t;world.until=0;
+  kind=mode='auto';rotate=true;
+  // Anchor day zero at 04:00. No local time zone, join order, frame count
+  // or accumulated delta enters the forecast, even after a suspended tab.
+  const next=floor(t/daySeconds)%4;
+  hour=(seasonHour+t%daySeconds/secondsPerHour)%24;
+  front=t%forecastSeconds;
+  if(next!==season){
+   season=next;setLighting(period,sunSlot);mirrorTime=-100
+  }
+  dirty=true;
+  return true
+ }
  function chooseSky(value){
   if(!Object.hasOwn(skyNames,value)||kind===value)return;
   kind=value;front=0;dirty=true;update(0)
  }
  function cycleSeasons(on){
+  if(rotate!==on)dirty=true;
   rotate=on;
   if(rotate&&mode!=='auto')chooseTime('auto')
  }
  function chooseTime(value){
   if(!Object.hasOwn(timeNames,value))return;
   clockRevision++;
-  if(mode==='fixed')hour=[10,16.65,18.38,21][period];
+  if(mode==='fixed')hour=presetHours[period];
   mode=value;
   if(mode==='sunrise'||mode==='sunset')hour=mode==='sunrise'?6:18;
   setLighting(period,sunSlot);
   dirty=true;update(0)
+ }
+ // The moon keeps moving through the same sky as the calendar turns.
+ // Meet the neighbouring season halfway at 04:00, before sunrise.
+ function nightValue(values){
+  const h=hour-seasonHour;
+  if(!rotate||mode!=='auto'||abs(h)>=1)return values[season];
+  return mix(values[season],values[(season+(h<0?1:3))%4],smooth(.5-.5*abs(h)))
  }
  function sunPosition(){
   // The sun crosses the southern sky from east to west. Both lights
   // skim the horizon at the changeover, without interpolating through
   // a zero direction. Winter's noon is lower than summer's.
   const arc=(hour-6)*PI/12,alt=sin(arc);
-  const meridian=schoolLight[2].sun[season],south=horizonZ[season];
+  const meridian=schoolLight[2].sun[season],south=nightValue(horizonZ);
   // Sunset falls north of west over the lake in summer, south of west
   // in winter. Both arcs meet at the horizon throughout the year.
   sky.set(cos(arc),.119+max(0,alt)*meridian[1],mix(south,meridian[2],max(0,alt))).normalize();
@@ -87,6 +142,7 @@ const campusWeather=(()=>{
    if(twilight)u.uSun.value.lerp(winterSun,twilight).normalize();
    // Change the light on the clouds without spinning the whole sky.
    cloudBearing=mix(.13,winterBearing,twilight);
+   cloudFlow.w=nightValue(cloudOpacity);
    cloudFlow.z=1-(1-twilight)*smooth((u.uSun.value.y-.12)*2.1);
    sunLamp.position.copy(u.uSun.value).multiplyScalar(150)
   }
@@ -100,7 +156,16 @@ const campusWeather=(()=>{
    const v=u[lightKeys[i]].value.copy(left[i]).lerp(right[i],k);
    if(twilight)v.lerp(inks(blueHour)[i],twilight)
   }
-  if(cover>0){
+  if(kind==='fog'){
+   // Match the grey sky to the distant shore. At night, light scattered
+   // by the streets stays close to the ground, below the darker sky.
+   u.uHaze.value.set(.825,.852,.863).lerp(sky.set(.465,.431,.403),night);
+   u.uHorizon.value.copy(u.uHaze.value);
+   u.uZenith.value.set(.652,.701,.741).lerp(sky.set(.099,.107,.128),night);
+   u.uDirect.value.multiplyScalar(.083);
+   u.uAmbient.value.lerp(u.uHaze.value,.39);
+   u.uGround.value.lerp(u.uHaze.value,.19)
+  }else if(cover>0){
    sky.set(.43,.535,.653).multiplyScalar(1-.78*night);
    u.uZenith.value.lerp(sky,.93*cover);
    sky.set(.836,.878,.91).multiplyScalar(1-.56*night);
@@ -108,11 +173,12 @@ const campusWeather=(()=>{
    u.uDirect.value.multiplyScalar(1-.75*cover);
    u.uGround.value.multiplyScalar(1-.12*cover)
   }
-  diffuseLight();
+  const thaw=season===3?u.uSeasonTurn.value:0;
+  diffuseLight(thaw);
   if(scene.fog){
    const haze=u.uHaze.value;
    scene.fog.color.setRGB(haze.x,haze.y,haze.z,T.SRGBColorSpace);
-   scene.fog.density=.0013+.00155*cover
+   scene.fog.density=kind==='fog'?u.uFogDensity.value:.0013+.00155*cover+(indoor?0:.0028*mist)
   }
   if(indoor)return;
   // Standard character materials and the custom campus shaders share
@@ -120,11 +186,12 @@ const campusWeather=(()=>{
   const sun=u.uDirect.value,ground=u.uGround.value;
   hemi.color.copy(dayWhite).lerp(nightWhite,night);
   hemi.groundColor.setRGB(ground.x,ground.y,ground.z,T.SRGBColorSpace);
-  hemi.intensity=2.02-night*(season===3?.54:.83)+cover*.12;
+  hemi.intensity=2.02-night*(season===3?mix(.54,.83,thaw):.83)+cover*.12;
   sunLamp.color.setRGB(sun.x,sun.y,sun.z,T.SRGBColorSpace);
   sunLamp.intensity=1.99-night*1.32
  }
  function update(dt){
+  if(followWorld())dt=0;
   const moving=mode==='auto',variable=kind==='auto';
   // Re-selecting the current season or leaving a building also rewrites
   // the base lamps. Reapply the cloud cover and solar angle just once.
@@ -148,6 +215,12 @@ const campusWeather=(()=>{
   let rain=kind==='rain'?1:0,cover=rain|| (kind==='snow'?.57:0);
   let particle=kind==='snow'?1:rain?2:0;
   fall=kind==='clear'&&season===3?0:1;
+  // Ease the snow, lake ice, lilies and their reflected light over the
+  // existing cloud front. No second scene or saved frame is required.
+  const turn=rotate&&moving?1-smooth(abs(hour-seasonHour)/.42):0;
+  setU('uSeasonTurn',turn);
+  mist=0;
+  if(kind==='fog'){cover=1;fall=0}
   if(variable){
    // Give the first walk a clear sky. A short shower passes between
    // two longer sunny stretches. Thin cloud returns without a downpour.
@@ -157,6 +230,13 @@ const campusWeather=(()=>{
    const shower=smooth((front-173)/25)*smooth((249-front)/29);
    rain=season===3?0:shower;
    cover=cloud*(season===3?.67:.94);
+   // When the gentler front passes at dawn, keep a low bank over the
+   // water. Leave the sun and nearby path visible. No extra random clock.
+   if(moving&&hour>4.7&&hour<7.65){
+    mist=smooth((hour-4.7)/1.03)*smooth((7.65-hour)/1.52)
+        *smooth((front-282)/76)*smooth((520-front)/88);
+    cover+=mist*.16;
+   }
    // Fade leaves out before reusing their particle buffer for rain.
    // In winter leave a few flakes drifting in the clear light.
    particle=season===3?1:front>=173&&front<249?2:0;
@@ -164,15 +244,24 @@ const campusWeather=(()=>{
    if(rotate&&moving){
     // Before dawn, thin cloud softens the change of canopy. Let the
     // old particles settle before switching from leaves to snow or rain.
-    const veil=1-smooth(abs(hour-seasonHour)/.42);
-    cover=max(cover,.82*veil);rain*=1-veil;fall*=1-veil
+    cover=max(cover,.82*turn);rain*=1-turn;fall*=1-turn
    }
   }
   weather.set(rain,cover,particle,mode!=='fixed'?1:0);
+  setU('uMorningMist',indoor?0:mist);
+  setU('uFogDensity',kind==='fog'&&!indoor?.011:0);
   if(kind==='season'&&mode==='fixed'){
    if(dirty)setLighting(period,sunSlot)
   }else illuminate(cover,twilight);
   dirty=false;prevLight=lightingRevision
+ }
+ // Keep high clouds, reflections and stars in phase on different clients.
+ // Fold at dawn so the GPU gets short, continuous seconds instead of a
+ // Unix timestamp with too few fractional bits for a smooth pan.
+ function skySeconds(){
+  if(!world||world.until||world.paused())return elapsed;
+  const span=4*daySeconds;
+  return span-abs(world.last%(2*span)-span)
  }
  function timeText(){
   if(mode==='fixed')return '';
@@ -196,6 +285,7 @@ const campusWeather=(()=>{
   return h<10?1:h<14?2:3
  }
  function skyIcon(){
+  if(kind==='fog'||mist>.27)return 'fog';
   if(weather.x>.05)return 'rain';
   if((weather.z===1||season===3&&weather.z===0)&&fall>.04)return 'snow';
   return weather.y>.22?'cloud':''
@@ -205,12 +295,16 @@ const campusWeather=(()=>{
  function lightText(clock=timeText()){
   if(clock||sunSlot)return clock||schoolLight[sunSlot].label;
   const icon=skyIcon();
+  if(icon==='fog')return skyNames.fog;
   if(icon==='rain')return ['雨天','暮雨','蓝调','夜雨'][period];
   if(icon==='snow')return ['飘雪','暮雪','蓝调','夜雪'][period];
   if(icon==='cloud'&&(period===0||period===3))return period?'云夜':'多云';
   return periods[period]
  }
- return {capture,restore,chooseTime,chooseSky,cycleSeasons,update,timeText,lightText,skyNames,timeNames,dayMinutes,seasonHour,
+ return {capture,restore,roam,joinWorld,leaveWorld,preview,resume,chooseTime,chooseSky,cycleSeasons,update,skySeconds,timeText,lightText,
+  skyNames,timeNames,dayMinutes,seasonHour,previewMinutes,
+  get automatic(){return rotate&&mode==='auto'&&kind==='auto'},
+  get shared(){return !!world},get previewing(){return !!world?.until},get personal(){return world?.personal},
   get period(){return currentPeriod()},get sunSlot(){return currentSlot()},
   get hour(){return hour},get clockRevision(){return clockRevision},
   get weather(){return kind},get clock(){return mode},get autoSeason(){return rotate},get fade(){return fall},

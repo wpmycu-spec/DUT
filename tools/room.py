@@ -798,6 +798,8 @@ class Handler(BaseHTTPRequestHandler):
         elif event:
             self.send_header("Content-Type", "text/event-stream; charset=utf-8")
             self.send_header("X-Accel-Buffering", "no")
+            if not self.server.social:
+                self.send_header("X-Campus-Time", str(int(time.time() * 1000)))
         elif code == 403:
             self.send_header("Content-Type", "text/plain; charset=utf-8")
             data = "请向房主索取本次房间的完整链接。关闭房间后原链接失效。".encode()

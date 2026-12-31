@@ -2257,14 +2257,19 @@ function buildTraffic(B,familyCar,shuttle,palette,parkedRows){
   // the grade ahead, so the illuminated patch follows crests and dips.
   const shadowMat=makeShader(`
     attribute vec4 motion;
+    uniform float uFogDensity;
+    varying float visibility;
     varying vec2 p;varying vec4 dims;
     void main(){
       p=position.xz;dims=motion;
       vec4 world=instanceMatrix*vec4(position,1.);
       world.y+=motion.y*smoothstep(1.51,4.5,p.y)+(motion.z-motion.y)*smoothstep(4.5,8.5,p.y);
-      gl_Position=projectionMatrix*viewMatrix*world;
+      vec4 eye=viewMatrix*world;
+      gl_Position=projectionMatrix*eye;
+      visibility=uFogDensity>0.?exp(-uFogDensity*uFogDensity*dot(eye.xyz,eye.xyz)):1.;
     }`,`
     uniform float uNight;
+    varying float visibility;
     varying vec2 p;varying vec4 dims;
     void main(){
       vec2 q=abs(p)/vec2(1.17,dims.x);
@@ -2277,7 +2282,7 @@ function buildTraffic(B,familyCar,shuttle,palette,parkedRows){
       beam+=(1.-smoothstep(.0,1.91+max(z,0.)*.138,abs(p.x)))*
         smoothstep(-.61,1.48,z)*(1.-smoothstep(.52,5.18,z))*.127*lights;
       float ratio=mix(step(ao,beam),beam/max(.001,ao+beam),dims.w);
-      gl_FragColor=vec4(mix(vec3(.048,.047,.065),vec3(1.,.92,.72),ratio),max(ao,beam));
+      gl_FragColor=vec4(mix(vec3(.048,.047,.065),vec3(1.,.92,.72),ratio),max(ao,beam)*visibility);
     }`,{transparent:true,depthWrite:false,polygonOffset:true,polygonOffsetFactor:-1,polygonOffsetUnits:-2});
   const groups=[];
   function group(name,geom,mat){

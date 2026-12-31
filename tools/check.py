@@ -19,15 +19,17 @@ import time
 ROOT = Path(__file__).resolve().parent.parent
 JOBS = {
     "unit": [
-        "node detail.js", "node assembly.cjs", "node court_walks.cjs", "node main_hall.cjs", "node pavilion.cjs", "node library_walks.cjs", "node teaching_walks.cjs", "node gym_walks.cjs", "node stadium_walks.cjs", "node field_geometry.cjs", "node air_geometry.cjs", "node bridge_walk.cjs", "node sight.cjs", "node pacing.cjs", "node pointer.cjs", "node walk_music.cjs", "node cycling.cjs", "node jump.cjs", "node footprints.cjs", "node save_tabs.cjs", "node network_identity.cjs", "node network_recovery.cjs", "node rainbow.js", "node xishan.cjs",
+        "node detail.js", "node assembly.cjs", "node court_walks.cjs", "node main_hall.cjs", "node pavilion.cjs", "node library_walks.cjs", "node teaching_walks.cjs", "node gym_walks.cjs", "node stadium_walks.cjs", "node field_geometry.cjs", "node air_geometry.cjs", "node bridge_walk.cjs", "node sight.cjs", "node pacing.cjs", "node pointer.cjs", "node walk_music.cjs", "node cycling.cjs", "node jump.cjs", "node footprints.cjs", "node save_tabs.cjs", "node network_identity.cjs", "node network_recovery.cjs", "node weather_clock.cjs", "node rainbow.js", "node xishan.cjs",
         "node gate_passages.cjs", "node wayfinding.cjs", "node west_garden.cjs",
         "node bochuan_atrium.cjs", "node lake_terraces.cjs", "node west_track.cjs",
         "node mingde_fronts.cjs", "node college_fronts.cjs", "node haiyu_depth.cjs",
         "node gate_detail.cjs", "node hd10_lake.cjs", "node lily_detail.cjs", "node hd10_plaza.cjs", "node fountain.cjs", "node hd10_secrets.cjs",
         "node research_walks.cjs", "node streets.cjs", "node terrain.cjs", "node building_types.cjs", "node vehicle_details.cjs", "node tube_traffic.cjs",
-        "node gait.cjs", "node people.cjs", "node songbirds.cjs", "node student_details.cjs",
+        "node gait.cjs", "node people.cjs", "node crowd_pose.cjs", "node songbirds.cjs", "node student_details.cjs",
         "node people_perf.cjs --quick", "node hedges.cjs", "node hydrangeas.cjs",
-        "node avatar_fit.cjs", "node avatar_passes.cjs", "node cat_model.cjs", "node cat_camera.cjs",
+        "node avatar_fit.cjs", "node avatar_motion.cjs", "node avatar_passes.cjs", "node cat_model.cjs", "node cat_shelters.cjs", "node cat_camera.cjs",
+        "node campus_archive.cjs", "node campus_cache.cjs", "node campus_pose.cjs",
+        "node campus_handlebar.cjs", "node graduation.cjs", "node midolan.cjs",
         "node mobile_profiles.cjs", "node phone_clarity.cjs",
         "node season_canopy.cjs", "node sprigs.cjs", "node streetlights.cjs", "node season_ground.cjs", "node season_hedges.cjs",
         "node field_residences.cjs", "node field_future.cjs",

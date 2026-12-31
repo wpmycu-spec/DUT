@@ -703,7 +703,7 @@ vec3 glassTone(vec3 base,vec3 rd,vec3 n,vec3 p,float st){
  // The original winter cards are fixed at blue hour or later. During
  // a moving sunset, bring the lamps in gradually instead of switching
  // every reading-room window to its night material on the same frame.
- float winterLight=uSeason>2.5?smoothstep(.01,.435,uNight):0.;
+ float winterLight=uSeason>2.5?smoothstep(.01,.435,uNight)*(1.-uSeasonTurn):0.;
  bool winter=winterLight>.0;
  if(winter){
   vec2 delta=p.xz-uLingxiRoof.xy;

@@ -6,13 +6,24 @@ const env={THREE,WORLD:JSON.parse(read('assets/world.json')),solidMat:new THREE.
 const modules=['core','grading','terraces','xishan','west','lake','avenue','cycling'];
 const extract=(file,from,to)=>{const s=read('src/'+file+'.js');return s.slice(s.indexOf('function '+from+'('),s.indexOf('function '+to+'('))};
 const code=modules.map(k=>read('src/'+k+'.js')).join('\n')+'\n'+extract('shading','compactStaticFaces','commitGeometry').replace(/async\s*$/,'')+extract('render','lilyRanges','buildWater');
-const {beds,select}=Function(...Object.keys(env),code+`
+const {beds,select,lilyDepth,surface}=Function(...Object.keys(env),code+`
 fitStreetGrades();adjustXishanTerrain();adjustWestTerrain();indexCampusRoads();buildLake(B);
-return {beds:B.lakePlants,select:lilyRanges};`)(...Object.values(env));
+return {beds:B.lakePlants,select:lilyRanges,lilyDepth,
+ surface:(x,z)=>ponds.find(w=>inPoly(x,z,w.p))?.y};`)(...Object.values(env));
 for(const [name,batch] of Object.entries(beds)){
  const spans=batch.spans, {geometry,select:update}=select(batch);
  const {index,attributes:{position}}=geometry;
  assert(position.array.every(Number.isFinite));
+ // Both the upper pond and the main lake must cover the highest tip at
+ // the join. The summer flowers must not drag their pads underwater.
+ const depth=(season,hour,turn)=>lilyDepth(name,{season,climate:{seasonHour:4,hour}},turn);
+ const low=depth(name==='pads'?0:1,4,1);
+ assert.equal(depth(name==='pads'?2:1,3.99,1),low);
+ assert.equal(depth(0,4,0),0);
+ assert.equal(depth(1,4,.5),name==='pads'?0:low*.5);
+ if(name==='pads')assert.equal(depth(0,3.99,1)+depth(2,4,1),0);
+ for(let i=0;i<position.count;i++)
+  assert(position.getY(i)-low<surface(position.getX(i),position.getZ(i)),'emerging '+name);
  const original=index.array.slice();
  function check(x,z){
   update({x,z});

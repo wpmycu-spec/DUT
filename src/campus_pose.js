@@ -183,7 +183,7 @@ function createCampusPose(T,names,anchors,source,top,geometry){
   return {s,arm,leg,align,knuckle,flex:vector().set(0,0,1).applyQuaternion(align.clone().invert()),
    digit:offset('Knuckles'+k,'Digits'+k),root,grip,
    origin:offset('Torso','Upper'+k),pivot:offset('Torso','Thigh'+k),
-   tread:treads[k],sole:rest['Shoe'+k].y,heel:rest['Shoe'+k].z-rest.Torso.z,
+   tread:treads[k],previous:null,blend:0,sole:rest['Shoe'+k].y,heel:rest['Shoe'+k].z-rest.Torso.z,
    socket:vector(),knee:vector(),ankle:vector(),oldHip:vector(),oldAnkle:vector(),foot:quat(),
    cap:m['Cap'+k],yoke:m['Yoke'+k],upper:m['Upper'+k],lower:m['Lower'+k],
    hand:m['Hand'+k],knuckles:m['Knuckles'+k],digits:m['Digits'+k],thumb:m['Thumb'+k],
@@ -248,7 +248,7 @@ function createCampusPose(T,names,anchors,source,top,geometry){
   q.setFromUnitVectors(down,out.normalize());
   out.copy(restAxis).applyQuaternion(q).lerp(delta,1-weight).normalize();
  }
- function arm(side,hold,free,photo=false,riding=false){
+ function arm(side,hold,free,photo=0,riding=false){
   const {s,origin,arm}=side;
   const lift=smooth((wrist.y-origin.y+.29)/.52);
   const reach=smooth((wrist.y-origin.y-.14)/.22)*free;
@@ -261,12 +261,12 @@ function createCampusPose(T,names,anchors,source,top,geometry){
   // Unfold the turned cuff and the short sleeve from the inside of
   // the elbow. Keep both wrists fixed on the camera as the arm opens.
   const cameraShirt=photo&&(source==='chenzhou'||source==='jiangxu');
-  if(cameraShirt){shoulder.y-=.012;shoulder.z-=.039}
-  else if(photo&&(court||source==='xiacheng')){shoulder.x+=s*.017;shoulder.z-=.049}
+  if(cameraShirt){shoulder.y-=.012*photo;shoulder.z-=.039*photo}
+  else if(photo&&(court||source==='xiacheng')){shoulder.x+=s*.017*photo;shoulder.z-=.049*photo}
   else if(photo&&source==='zhixia'){
    // The knitted cuff runs close to the elbow. Open the crook of the arm
    // from the shoulder so the forearm clears the ribbing at the shutter.
-   shoulder.x+=s*.012;shoulder.y-=.021;shoulder.z-=.017;elbow.x+=s*.019;
+   shoulder.x+=s*.012*photo;shoulder.y-=.021*photo;shoulder.z-=.017*photo;elbow.x+=s*.019*photo;
   }
   if(side.yoke){
    // Rotate the outer end of the clavicle up with the reach. The optional
@@ -334,7 +334,7 @@ function createCampusPose(T,names,anchors,source,top,geometry){
    smooth(normal.lengthSq()*4)*.54;
   // Turn the short sleeve out. On the rolled shirt, let the forearm
   // unwind independently below the cuff, leaving the palm on the camera.
-  if(cameraShirt)roll+=s*(source==='chenzhou'?-.43:.35);
+  if(cameraShirt)roll+=s*(source==='chenzhou'?-.43:.35)*photo;
   twist.setFromAxisAngle(arm.u,roll);
   upper.multiplyQuaternions(swing,twist);
   hinge(side.upper,m.Torso,shoulder,upper);
@@ -352,7 +352,7 @@ function createCampusPose(T,names,anchors,source,top,geometry){
    // The short set-in sleeve rolls back over its front seam as the
    // player takes the handlebar. The elbow and wrist remain on the IK.
    const fold=smooth((start.z-.42)/.34)*smooth((.43-s*start.x)/.23);
-   if(photo)delta.y-=.008*fold;
+   if(photo)delta.y-=.008*fold*photo;
    const high=smooth((start.y-.25)/.19)*smooth((start.z-.18)/.096);
    delta.z-=.0015*high;delta.y-=.0012*high;
    // The right underarm has the opposite diagonal to the left after
@@ -391,7 +391,7 @@ function createCampusPose(T,names,anchors,source,top,geometry){
   // This avoids a half turn as a waving forearm passes through vertical.
   axis.copy(arm.v).applyQuaternion(upper);
   lower.setFromUnitVectors(axis,end).multiply(upper);
-  if(cameraShirt&&source==='chenzhou')lower.multiply(q.setFromAxisAngle(arm.v,s*.36));
+  if(cameraShirt&&source==='chenzhou')lower.multiply(q.setFromAxisAngle(arm.v,s*.36*photo));
   hinge(side.lower,m.Torso,elbow,lower);
   palm.multiply(q.copy(side.align).slerp(identity,free));
   hinge(side.hand,m.Torso,wrist,palm);
@@ -413,16 +413,21 @@ function createCampusPose(T,names,anchors,source,top,geometry){
  // Rebase the legacy shoe envelope onto the measured sole. The gait
  // controller already rolled the source shoe, so replace only that offset.
  function placeFoot(side,pitch,player,rolling,bike,electric,jumping=false){
-  const {tread,ankle,foot,footScale}=side;
-  const h=tread?tread.height:side.sole;
   if(bike){
+   const {tread,ankle,foot,footScale}=side;
+   const h=tread?tread.height:side.sole;
    const reference=player?.0905:.091;
    const z=tread?(electric?.034:player?.048:.055)-tread.ball:0;
    ankle.add(delta.set(0,h-reference,z*footScale.z).applyQuaternion(foot));
    return;
   }
+  contactFoot(side,pitch,side.tread,1,rolling,player,jumping);
+ }
+ function contactFoot(side,pitch,tread,cs,rolling=true,player=false,jumping=false){
+  const {ankle,foot,footScale}=side;
   if(!tread||!pitch){
-   ankle.y+=h-(player?.0915:.091);
+   const h=tread?tread.height:side.sole;
+   ankle.y+=(h-(player?.0915:.091))/cs;
    return;
   }
   const c=Math.cos(pitch),sn=Math.sin(pitch),a=Math.abs(sn);
@@ -433,7 +438,7 @@ function createCampusPose(T,names,anchors,source,top,geometry){
    const p=tread.hull[i],y=-p.y*c+p.z*sn*footScale.z;
    if(y>ground){ground=y;edge=p}
   }
-  ankle.y+=ground-old;
+  ankle.y+=(ground-old)/cs;
   if(jumping&&ankle.y<ground)ankle.y=ground;
   if(rolling){
    const offset=-edge.y*sn+edge.z*(1-c)+edge.bias;
@@ -441,7 +446,7 @@ function createCampusPose(T,names,anchors,source,top,geometry){
    ankle.add(delta.set(0,sn*shift,c*shift).applyQuaternion(foot));
   }
  }
- function limit(side,height){
+ function limit(side,height,walk){
   if(!side.contact)return 0;
   const {socket,ankle,leg}=side;
   const reach=(leg.a+leg.b)*height;
@@ -449,6 +454,12 @@ function createCampusPose(T,names,anchors,source,top,geometry){
   const d=socket.y-ankle.y-Math.sqrt(Math.max(0,reach*reach-x*x-z*z));
   // Leave a soft knee at full extension. A smooth hinge also avoids a
   // snap when weight moves to the other leg.
+  if(walk){
+   // Leave a slight bend even at maximum reach. Ease the pelvis over
+   // the extending knee instead of straightening it in a single frame.
+   const gap=d+.004;
+   return gap<-.028?0:gap>.028?gap:(gap+.028)*(gap+.028)/.112;
+  }
   return d<-.003?0:d>.003?d:(d+.003)*(d+.003)/.012;
  }
  // The pelvis rocks under the leaning chest as each knee comes around
@@ -457,18 +468,42 @@ function createCampusPose(T,names,anchors,source,top,geometry){
   if(!highWaist||!left.contact||!right.contact)return;
   const a=left.socket,b=right.socket,w=halfHip*height;
   const span=left.leg.a*height*.683;
-  const l=smooth(.75+(left.knee.y-a.y)/span);
-  const r=smooth(.75+(right.knee.y-b.y)/span);
+  // Start the weight transfer slightly earlier on the longest legs.
+  const start=.75+.082*smooth((height-1.082)/.041);
+  const l=smooth(start+(left.knee.y-a.y)/span);
+  const r=smooth(start+(right.knee.y-b.y)/span);
   const x=.5*(a.x+b.x)+.194*w*(l-r);
-  a.y-=0.668*w*l;a.z+=0.413*w*l;
-  b.y-=0.668*w*r;b.z+=0.413*w*r;
+  // The rising heel folds a long shin further on the return stroke.
+  // Carry that hip forward on the saddle, keeping the waist level.
+  const reach=(.666+2.1*Math.max(0,height-1))*w;
+  a.y-=.668*w*l;a.z+=reach*l;
+  b.y-=.668*w*r;b.z+=reach*r;
   const spread=Math.sqrt(Math.max(0,w*w-.25*((a.y-b.y)**2+(a.z-b.z)**2)));
   a.x=x+spread;b.x=x-spread;
  }
- function settle(height){
-  const drop=Math.max(limit(left,height),limit(right,height));
+ let pivotHeight;
+ function settle(height,walk=false,plant=0){
+  let drop=Math.max(limit(left,height,walk),limit(right,height,walk));
+  // Keep the trunk at its approach height as the free heel lands.
+  // Lower it only if required for reach, then release with the route.
+  if(pivotHeight!==undefined&&plant)drop+=Math.max(0,hip.y-drop-pivotHeight)*plant;
   hip.y-=drop;left.socket.y-=drop;right.socket.y-=drop;
   torso(height);
+ }
+ // Settle onto one leg. Use each student's own two lengths to obtain
+ // the socket height for a small, stable bend. Otherwise a millimetre
+ // of breathing near full extension can amplify into a knee twitch.
+ function restSocket(side,s,h){
+  const {ankle,socket,leg}=side;
+  const support=side.s===s.support;
+  const bend=support?.126+.012*s.centre:.274-.012*s.centre;
+  const d2=(leg.a*leg.a+leg.b*leg.b+2*leg.a*leg.b*Math.cos(bend))*h*h;
+  const x=ankle.x-socket.x,z=ankle.z-socket.z;
+  const target=ankle.y+Math.sqrt(Math.max(0,d2-x*x-z*z));
+  // Keep uneven ground and the landing compression authoritative.
+  const lift=clamp(target-socket.y,-.012,.012)*s.rest;
+  socket.y+=lift;
+  return lift;
  }
  function leg(side,height){
   const {s,leg,socket:thigh,knee,ankle}=side;
@@ -503,7 +538,7 @@ function createCampusPose(T,names,anchors,source,top,geometry){
   q.setFromUnitVectors(side.leg.u,start).slerp(rot.setFromUnitVectors(side.leg.v,end),.5);
   side.back.compose(side.knee,q,scale);
  }
- function panels(side,lead,trail,seat){
+ function panels(side,lead,trail,seat,bikeHeight){
   if(shorts){
    // Turn a rolled hem about the outside of the thigh. At the top of
    // a pedal stroke the inside of the leg compresses against the lap.
@@ -600,7 +635,9 @@ function createCampusPose(T,names,anchors,source,top,geometry){
   if(highWaist&&lead>1.94){
    const lift=smooth((lead-1.94)/.36);
    delta.y+=lift*.008;
-   delta.z+=lift*.003;delta.x-=side.s*lift*.003;
+   // A shorter rider leans further over the bars. Let the pleated
+   // panel slide ahead of the jacket hem at the top of the stroke.
+   delta.z+=lift*(.003+.088*Math.max(0,1-bikeHeight));delta.x-=side.s*lift*.003;
   }
   if(pleats)scale.set(1+.12*fold-.04*lap,1+.12*fold*(1-lap),1-.048*fold*(1-lap));
   else scale.set(1,1-.13*fold,1-.113*fold);
@@ -618,24 +655,31 @@ function createCampusPose(T,names,anchors,source,top,geometry){
  function pedalVoile(h,steer){
   const turn=smooth(Math.abs(steer)/.46);
   const tall=smooth((h-.965)/.155),short=smooth((1-h)/.084);
+  const reach=smooth((h-1.02)/.046);
   for(let i=0;i<2;i++){
    const side=i?right:left,x=side.s*h;
    const fold=smooth((side.angle-1.62)/.39);
-   const high=fold*tall,take=fold*smooth(steer*side.s/.42);
+   const inside=smooth(steer*side.s/.42),high=fold*tall,take=fold*inside;
+   // The returning heel lifts the knee into the lap. Roll the cloth up
+   // at the waist and keep the turned hem below the inside wrist.
+   const crest=smooth((side.angle-2.1)/.15),rise=crest*short;
+   const late=crest*inside,wrap=late*reach;
+   const room=smooth((side.angle-1.4)/.22)*(1-tall)*(1-late*(1-short));
    const f=side.front.elements,b=side.back.elements;
    // Gather the inside pleat under the turning hand. The outer edge
    // still has to cover the knee, especially on a shorter frame.
    f[0]-=h*(.33*high+(.344-.094*tall-.03*short)*take);
-   f[1]-=x*(.35*high+(.13+.18*tall)*take);
+   f[1]-=x*(.43*high+(.13+.18*tall)*take+.26*wrap);
    f[2]-=x*(.11*high+.104*take);
-   f[4]+=x*(.15*high+(.065-.084*tall)*take);
-   f[5]+=h*(.02*high+(.194+.027*tall+.05*short)*take);
+   f[4]+=x*((.11+.04*late)*high+(.065-.084*tall)*take-.022*wrap);
+   f[5]+=h*(.02*high+(.194+.027*tall+.05*short)*take+.16*rise);
    f[8]-=x*(.43-.16*tall)*take;
    f[9]+=h*(.041+.151*short)*fold*turn;
    f[10]-=.05*h*take;
-   f[12]+=x*(.025*high+(.041-.017*tall)*take);
-   f[13]+=h*(.015*high+(.109-.054*tall+.026*short)*fold*turn+.005*take);
-   f[14]+=h*(.012-.006*tall)*take;
+   f[12]+=x*(.025*high+(.041-.017*tall)*take+.014*room);
+   f[13]+=h*(.022*high+(.109-.054*tall+.026*short)*fold*turn
+             +(.005+.01*tall*(1-late))*take+.05*rise+.02*wrap);
+   f[14]+=h*((.012-.006*tall)*take-.024*rise);
    // Drop the sides over the calves and gather the back above the tyre.
    b[0]+=.042*h;b[1]-=.16*x;b[6]-=.085*h;b[9]-=.19*h;
   }
@@ -648,9 +692,9 @@ function createCampusPose(T,names,anchors,source,top,geometry){
   hinge(m.Skull,m.Torso,neck,headQ);
   if(m.CapTop)m.CapTop.copy(m.Skull);
  }
- function finish(t,dt,reset,wind,breeze,seat=0){
+ function finish(t,dt,reset,wind,breeze,seat=0,bikeHeight=1){
   const lead=Math.max(0,left.angle,right.angle),trail=Math.max(0,-left.angle,-right.angle);
-  panels(left,lead,trail,seat);panels(right,lead,trail,seat);
+  panels(left,lead,trail,seat,bikeHeight);panels(right,lead,trail,seat,bikeHeight);
   if(!long){
    hinge(m.Tail,m.Skull,pin,identity);
    hinge(m.Lengths,m.Tail,lengths,identity);
@@ -719,18 +763,48 @@ function createCampusPose(T,names,anchors,source,top,geometry){
   side.socket.copy(hip).add(side.pivot);
   side.contact=!!data?.ankle;
   side.footScale=unit;
-  read(side.foot,data?.foot);
+  const walk=bodyData.pelvis!==undefined;
+  if(walk){
+   // Walking feet roll around the measured heel and toe before the
+   // outward angle and the street grade are applied to the entire shoe.
+   side.foot.setFromEuler(angles.set(-bodyData.slope,data.foot[1],0,'XYZ'))
+    .multiply(q.setFromAxisAngle(rideAxis,data.foot[0]));
+   side.socket.z+=s*bodyData.pelvis;
+  }else read(side.foot,data?.foot);
   if(!side.contact)return;
   ankle.fromArray(data.ankle);side.oldAnkle.copy(ankle);
   if(bodyData.hip)oldHip.fromArray(bodyData.hip);else oldHip.set(0,baseHip,0);
   oldHip.x+=baseHalf*s;
+  if(walk)oldHip.z+=s*bodyData.pelvis;
   if(data.knee)knee.fromArray(data.knee);
   else knee.copy(oldHip).add(delta.set(.023*s,ankle.z-oldHip.z,oldHip.y-ankle.y));
   const rolling=!!data.shoulder&&!bike&&oldHip.y>.61;
   if(rolling)ankle.z+=side.heel;
-  placeFoot(side,data.foot?.[0]||0,false,rolling,bike,electric);
+  const pitch=data.foot?.[0]||0;
+  if(!walk){
+   side.previous=null;
+   placeFoot(side,pitch,false,rolling,bike,electric);
+   return;
+  }
+  ankle.y+=side.heel*bodyData.grade;
+  if(side.previous&&bodyData.dt){
+   // Keep the current contact point on the cut. Ease the measured
+   // correction into the next step, without blending the ankle angle.
+   start.copy(ankle);
+   contactFoot(side,pitch,side.previous,bodyData.cs);
+   end.copy(ankle);ankle.copy(start);
+   contactFoot(side,pitch,side.tread,bodyData.cs);
+   ankle.lerp(end,1-smooth(side.blend));
+   side.blend+=bodyData.dt*5;
+   if(side.blend>=1)side.previous=null;
+  }else{
+   side.previous=null;
+   contactFoot(side,pitch,side.tread,bodyData.cs);
+  }
  }
  function pose(data){
+  if(!data.plant||!data.dt||data.pelvis===undefined)pivotHeight=undefined;
+  else if(pivotHeight===undefined)pivotHeight=hip.y;
   const bike=data.hip?.[2]<-.1&&data.left?.grip>.8&&data.right?.grip>.8;
   const electric=bike&&data.hip[2]<-.23;
   if(data.hip){
@@ -741,7 +815,7 @@ function createCampusPose(T,names,anchors,source,top,geometry){
   read(body,data.body);read(headQ,data.head);
   npcLeg(left,data.left,data,bike,electric);npcLeg(right,data.right,data,bike,electric);
   if(bike&&!electric)pedal(1);
-  settle(1);
+  settle(1,data.pelvis!==undefined,data.plant);
   npcSide(left,data.left);npcSide(right,data.right);
   const wind=clamp(Math.abs(left.angle-right.angle)*.15,0,.29);
   finish(data.time||0,data.dt||0,!data.dt,wind);
@@ -783,7 +857,7 @@ function createCampusPose(T,names,anchors,source,top,geometry){
   side.socket.z+=rest.Torso.z*stand+side.pivot.z*h;
   side.ankle.copy(f.position);side.ankle.z+=side.heel*stand;
   side.foot.copy(f.quaternion);side.footScale=f.scale;side.contact=true;
-  const rolling=s.action==='run'||s.action==='walk';
+  const rolling=s.action==='run'||s.action==='walk'||s.action==='crouch'&&s.stride?.time>0;
   placeFoot(side,f.rotation.x,true,rolling,bike,s.electric,s.action==='jump');
   if(s.seat&&!s.studying&&pad)seatedFoot(side,h,s.seat);
   // The guide shoe and the fitted toe roll over different points. Check
@@ -866,16 +940,18 @@ function createCampusPose(T,names,anchors,source,top,geometry){
   elbow.copy(r[a.lower].position);elbow.y*=ratio;
   wrist.copy(hand.position);wrist.y*=ratio;
   palm.copy(hand.quaternion);
-  if(action==='photo'){
+  const photo=s.cameraGrip??+(action==='photo'),heart=s.heartGrip??+(action==='heart');
+  const low=s.lowHands??+(action==='crouch');
+  if(photo){
    // The camera is rigid. Keep the index finger over the shutter and
    // settle the opposite hand on the rounded top edge.
-   wrist.y-=Math.max(0,side.knuckle.length()-.059)+(u>0?.006:0);
+   wrist.y-=(Math.max(0,side.knuckle.length()-.059)+(u>0?.006:0))*photo;
   }
-  if(action==='heart'){
-   wrist.x+=u*.021;
-   wrist.z+=.007;
+  if(heart){
+   wrist.x+=u*.021*heart;
+   wrist.z+=.007*heart;
   }
-  if((court||source==='xiacheng')&&action==='photo')elbow.x+=u*.042;
+  if((court||source==='xiacheng')&&photo)elbow.x+=u*.042*photo;
   if(s.seat&&!s.studying&&lapFit){
    // A bench is a fixed height regardless of the player's stature. Both
    // hands rest on the actual raised lap, with a separate finger curl.
@@ -886,33 +962,40 @@ function createCampusPose(T,names,anchors,source,top,geometry){
    if(source==='chenzhou'||source==='groom')wrist.z-=.050*s.seat;
    if(source==='jiangxu')wrist.z-=.022*s.seat;
   }
-  if(scholar&&action==='crouch'){wrist.y+=.134;wrist.x+=u*.022;elbow.y+=.071}
+  if(warmUp&&low&&!s.fresh){
+   // Keep the turned cuff outside the moving knee. Draw the wrist up as
+   // it opens so the elbow stays soft during a sideways crouched step.
+   const knee=u*delta.copy(side.knee).sub(hip).applyQuaternion(inverse).x/h;
+   const spread=clamp(knee-.09,.009,.09);
+   wrist.x+=u*spread*low;
+   wrist.y+=(.014+.48*spread)*low;
+  }
+  if(scholar&&low){wrist.y+=.134*low;wrist.x+=u*.022*low;elbow.y+=.071*low}
   if((court||formal)&&run>0){
    const pump=run*smooth((.185-wrist.z)/.19);
    elbow.x+=u*.019*pump;wrist.x+=u*.043*pump;
   }
-  if(pleats){
-   if(action==='crouch'&&!s.fresh){
-    wrist.y+=0.075;wrist.x+=u*0.014;elbow.y+=0.03975;
-   }
+  if(pleats&&low&&!s.fresh){
+   wrist.y+=.075*low;wrist.x+=u*.014*low;elbow.y+=.03975*low;
   }
-  if(source==='alumna'){
+  if(source==='alumna'&&low){
    // Keep the fingers just above the forward pleat as it folds over the knee.
-   if(action==='crouch'){wrist.y+=.154;wrist.x+=u*.016;elbow.y+=.078}
+   wrist.y+=.154*low;wrist.x+=u*.016*low;elbow.y+=.078*low;
   }
-  if(source==='yuning'){
+  if(source==='yuning'&&low&&!s.fresh){
    // Hands rest on top of two tiers of daisies, clear of the rising knee.
-   if(action==='crouch'&&!s.fresh){wrist.y+=.132;wrist.x+=u*.012;elbow.y+=.0686}
+   wrist.y+=.132*low;wrist.x+=u*.012*low;elbow.y+=.0686*low;
   }
   if(action==='bike'){
    socket.applyQuaternion(rideRotation);elbow.applyQuaternion(rideRotation);
    wrist.copy(side.grip).applyQuaternion(rideRotation);
-   if(pleats)elbow.x+=u*.018;
+   if(pleats)elbow.x+=u*(.018+(s.electric?0:.035*smooth((h-1)/.09)));
    if(source==='yuning'&&!s.electric)elbow.x+=u*.043;
    elbow.x+=u*.068*side.clearance;
    palm.premultiply(rideRotation);
-  }else if(s.fresh||s.studying||action==='heart'||action==='photo'){
-   delta.subVectors(hip,chest.position).applyQuaternion(inverse).divideScalar(h);
+  }else if(s.fresh||s.studying||heart||photo){
+   const contact=s.fresh||s.studying?1:photo+heart;
+   delta.subVectors(hip,chest.position).applyQuaternion(inverse).multiplyScalar(contact/h);
    wrist.sub(delta);elbow.sub(delta);
   }
   const greeting=(source==='guard'||source==='guardF')&&u<0&&
@@ -930,16 +1013,18 @@ function createCampusPose(T,names,anchors,source,top,geometry){
    q.slerp(rot.setFromEuler(angles.set(0,1.4,3.08,'YXZ')),open);
    palm.slerp(q,greeting);
   }
-  const hold=action==='bike'?1:action==='cheer'?1.09:action==='photo'?.43:
-   action==='heart'?.22:s.fresh?.19:u<0&&s.strap?.48*s.strap:u>0&&s.raise?0:.07+run*.68;
-  const loose=!s.fresh&&!s.studying&&action!=='bike'&&action!=='photo'&&action!=='heart'&&action!=='crouch';
-  const free=loose?(1-greeting)*(1-(s.seat||0))*(1-smooth(u<0?s.strap||0:0)):0;
-  arm(side,hold,free,action==='photo',action==='bike');
+  const fist=s.fist??+(action==='cheer');
+  const rest=u>0&&s.raise?0:.07+run*.68;
+  const hold=action==='bike'?1:s.fresh?.19:
+   rest+(1.09-rest)*fist+(.43-rest)*photo+(.22-rest)*heart;
+  const free=s.fresh||s.studying||action==='bike'?0:
+   (1-greeting)*(1-(s.seat||0))*Math.max(0,1-photo-heart-low);
+  arm(side,hold,free,photo,action==='bike');
   leg(side,h);
  }
  function player(trunk,head,hair,limbs,s,t,dt,fresh){
   const r=s.rig,chest=r[trunk],h=s.torsoHeight;
-  const stand=(1-(s.seat||0))*(s.action==='bike'||s.action==='crouch'?0:1);
+  const stand=s.action==='bike'?0:Math.max(0,1-(s.seat||0)-(s.squat??+(s.action==='crouch')));
   hip.copy(chest.position);hip.y+=rise*stand;hip.z+=rest.Torso.z*stand;
   body.copy(chest.quaternion);headQ.copy(r[head].quaternion);
   playerLeg(limbs[0],s,stand);playerLeg(limbs[1],s,stand);
@@ -950,23 +1035,30 @@ function createCampusPose(T,names,anchors,source,top,geometry){
    hip.y+=lift;left.socket.y+=lift;right.socket.y+=lift;
   }
   if(s.action==='bike'&&!s.electric)pedal(h);
+  if(s.rest>0){
+   const l=restSocket(left,s,h),r=restSocket(right,s,h);
+   hip.y+=(l+r)*.5;
+  }
   settle(h);
   const stride=s.stride,run=s.action==='run'&&stride?stride.jog*stride.amount:0;
   const ratio=chest.scale.y/h;
   if(s.action==='bike')seatRider(s,limbs,chest,ratio);
   playerSide(limbs[0],s,ratio,chest,run);playerSide(limbs[1],s,ratio,chest,run);
   const wind=run*.421+(s.action==='walk'&&stride ? .107*stride.amount : 0);
-  finish(t,dt,fresh||!dt,wind,r[hair].rotation,s.studying?0:s.seat);
+  finish(t,dt,fresh||!dt,wind,r[hair].rotation,s.studying?0:s.seat,
+    s.action==='bike'&&!s.electric?h:1);
   if(source==='yuning'&&s.action==='bike'&&!s.electric)pedalVoile(h,s.steer||0);
   // Fold the worn cap inside the head while events.js animates the tossed one.
   if(m.CapTop&&s.hatAway)m.CapTop.scale(scale.setScalar(.001));
   delta.set(0,crown,0).applyMatrix4(m.Skull);
   s.yTop=s.obj.position.y+delta.y*s.obj.scale.y+.017;
  }
- // A recycled NPC gets the new wearer's shoe profile once. Live actors
- // keep their initial contact pivots when they cross a detail boundary.
+ // Recycled actors adopt the new profile immediately (dt=0). A live
+ // walk can promote a distant pair of shoes as finer geometry appears.
  function refit(geometry){
   const fit=campusTreads(geometry,names,rest);
+  left.previous=left.tread;right.previous=right.tread;
+  left.blend=right.blend=0;
   left.tread=fit.L;right.tread=fit.R;
  }
  return {skeleton,pose,player,refit,dispose(){skeleton.dispose()}};

@@ -124,6 +124,26 @@ window.sampleLighting=()=>{
   if(!(near>120&&near>bank&&bank>near*.66&&bank>trees&&trees>ridge&&ridge>near*.095))
    throw Error('Loss of aerial contrast '+[fine,s,p,...spans]);
   aerial.push(spans)
+  // The identical foreground pair stays readable. The near bank should
+  // still have a silhouette, but the ridge disappears into the sky.
+  campusWeather.chooseSky('fog');
+  renderer.render(room,eye);renderer.readRenderTargetPixels(chips,0,0,8,1,buf);
+  const fog=[0,8,16,24].map(i=>buf[i+5]-buf[i+1]);
+  if(abs(fog[0]-near)>1||fog[1]<near*.16||fog[1]>near*.41||fog[2]>near*.06||fog[3]>1)
+   throw Error('Unexpected fog distance '+[fine,s,p,...fog]);
+  // Keep the same morning light, cloud cover and exposure on both
+  // samples, disabling only the low bank for the reference reading.
+  campusWeather.restore({weather:'auto',skyTime:'auto',skyHour:6,weatherPhase:.74});
+  if(uniforms.uMorningMist.value<.99||uniforms.uFogDensity.value)
+   throw Error('Early cloud front missed its mist');
+  renderer.render(room,eye);renderer.readRenderTargetPixels(chips,0,0,8,1,buf);
+  const mist=[0,8,16,24].map(i=>buf[i+5]-buf[i+1]);
+  setU('uMorningMist',0);
+  renderer.render(room,eye);renderer.readRenderTargetPixels(chips,0,0,8,1,buf);
+  const calm=[0,8,16,24].map(i=>buf[i+5]-buf[i+1]);
+  if(abs(mist[0]-calm[0])>1||mist[1]<calm[1]*.49||mist[1]>calm[1]*.86||
+     mist[2]>=calm[2]*.58||mist[2]<calm[2]*.16||mist[3]>mist[2])
+   throw Error('Unexpected morning mist contrast '+[fine,s,...mist,...calm]);
  }
  renderer.setRenderTarget(null);plate.geometry.dispose();plate.material.dispose();chips.dispose();
  target.dispose();cloud.dispose();

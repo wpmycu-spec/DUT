@@ -284,6 +284,8 @@ def play(p, touch, errors, out, webgl, stride=0):
     start = js('campusWeather.capture()')
     assert start['skyTime']=='auto' and start['autoSeason'] and start['weather']=='auto', start
     click('day-start')
+    check("!profile.extras.day.follow&&campusWeather.clock==='auto'&&campusWeather.autoSeason")
+    click('day-clock')
     shot('today')
     check(run+'.road===0&&period===0&&sunSlot===1&&uniforms.uSun.value.x>.6')
     check("!document.querySelector('[data-act=day-pin][data-val=\"5\"]')")

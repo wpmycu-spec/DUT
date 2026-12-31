@@ -1125,14 +1125,18 @@ function buildLife(B) {
   const outline=rounded.geometry.attributes.position;
   const soleWidth=.113;
   const sole=Array.from({length:16},(_,i)=>[outline.getX(i)*soleWidth,outline.getY(i)*.035-.0735,outline.getZ(i)*.243+.055]);
-  function plantShoe(frame,x,ay,z,angle,lift){
+  function plantShoe(frame,x,ay,z,angle,lift,fan,grade,cs,clearance){
     const m=frame.elements,size=m[5],c=cos(angle),s=sin(angle);
     const X=m[12]+x*m[0]+z*m[8],Z=m[14]+x*m[2]+z*m[10];
+    const u=cos(fan),w=sin(fan);
     let rise=-.065;
     for(let i=0;i<sole.length;i++){
-      const v=sole[i],d=v[1]*s+v[2]*c;
-      const h=floorAt(X+m[0]*v[0]+m[8]*d,Z+m[2]*v[0]+m[10]*d,m[13]);
-      rise=max(rise,h+.003-m[13]-size*(ay-lift+v[1]*c-v[2]*s));
+      // Roll onto the toe, fan the shoe, then tip the whole footprint
+      // onto the street. Only the residual height over that plane is needed.
+      const v=sole[i],d=v[1]*s+v[2]*c,y=v[1]*c-v[2]*s;
+      const dx=v[0]*u+d*w,f=d*u-v[0]*w,dz=cs*(f-grade*y);
+      const h=floorAt(X+m[0]*dx+m[8]*dz,Z+m[2]*dx+m[10]*dz,m[13]);
+      rise=max(rise,h+clearance-m[13]-size*(ay-lift+cs*(y+grade*f)));
     }
     return min(rise,.073)/size;
   }
@@ -1428,8 +1432,11 @@ function buildLife(B) {
   // The cast is populated by the shared loader. Never create temporary
   // people or floating props during startup. Traffic keeps its own clock.
   let rosters;
-  function modelFor(a){
-    if(a.model)return a.model;
+  function modelFor(a,reserved){
+    // Keep the local player's clothes and face out of the pedestrian
+    // pool. An existing classmate only needs to change on a direct clash.
+    const mate=a.partner&&modelFor(a.partner,reserved);
+    if(a.model&&a.model!==mate&&a.model.key!==reserved)return a.model;
     if(!rosters){
       const list=CampusCast.residents;
       const sport=list.filter(person=>/球社|街舞|登山/.test(person.by));
@@ -1438,10 +1445,18 @@ function buildLife(B) {
         return matches.length?matches:choices;
       }));
     }
-    const choices=rosters[+(a.role===RUN)][+a.female];
-    let i=Math.floor(a.identity*choices.length);
-    if(a.partner&&modelFor(a.partner)===choices[i])i=(i+1)%choices.length;
-    return a.model=choices[i];
+    // Reuse the identity draw, including its fractional part. Picking
+    // the next entry every time would double that student's frequency.
+    for(let group=+(a.role===RUN);group>=0;group--){
+      const choices=rosters[group][+a.female],id=a.identity*choices.length;
+      const i=Math.floor(id),first=choices[i];
+      if(first!==mate&&first.key!==reserved)return a.model=first;
+      let count=0;
+      for(const c of choices)if(c!==mate&&c.key!==reserved)count++;
+      let k=Math.floor((id-i)*count);
+      for(const c of choices)if(c!==mate&&c.key!==reserved&&k--===0)return a.model=c;
+    }
+    return a.model=rosters[0][+a.female][0];
   }
   function sidePose(){
     return {elbow:[],wrist:[],palm:[],grip:0,knee:[],ankle:[],foot:[],shoulder:[]};
@@ -1450,12 +1465,17 @@ function buildLife(B) {
     const actor=CampusCast.actor(model.key,{lod});
     actor.mesh.matrixAutoUpdate=false;
     const data={hip:[],body:[],head:[],left:sidePose(),right:sidePose(),time:0,dt:0};
-    return {actor,model,lod,data};
+    return {actor,model,lod,data,fitLod:lod};
   }
   const visibleActors=new Set(),spares=[];
   let serial=0,portraits=0,nearbyActors=0,midActors=0,lowDetail=false,saving=false;
   function prepareActor(a,ctx,x,y,z,clock,zoom){
     if(typeof CampusCast==='undefined'||!CampusCast.ready||!CampusCast.residents.length)return false;
+    const reserved=ctx.person?.character;
+    if(a.slot&&(a.slot.model.key===reserved||a.slot.model===a.partner?.model)){
+      a.slot.actor.dispose();
+      a.slot=null;
+    }
     const eye=ctx.camera?.position;
     const d2=(x-(eye?.x??ctx.x))**2+(y-(eye?.y??ctx.h))**2+(z-(eye?.z??ctx.z))**2;
     const depth=d2/(zoom*zoom),last=a.slot?.lod;
@@ -1471,7 +1491,7 @@ function buildLife(B) {
     }
     let reused=false;
     if(!a.slot){
-      const model=modelFor(a);
+      const model=modelFor(a,reserved);
       const i=spares.findIndex(slot=>slot.model===model);
       reused=i>=0;
       a.slot=reused?spares.splice(i,1)[0]:newActor(model,lod);
@@ -1480,7 +1500,14 @@ function buildLife(B) {
     }
     const slot=a.slot;
     slot.serial=serial;
-    if(reused||slot.lod!==lod){slot.actor.level(lod,reused);slot.lod=lod}
+    if(reused||slot.lod!==lod){
+      // A student entering from the far end of the street may start
+      // with a decimated heel. Promote the contact profile once per
+      // finer mesh already in view; never request geometry for a fit.
+      const fit=reused||a.role===WALK&&lod<slot.fitLod;
+      slot.actor.level(lod,fit);slot.lod=lod;
+      if(fit)slot.fitLod=lod;
+    }
     // Update world transforms each frame, but stagger solving and uploading
     // the distant rigs. Always pose immediately on a cut or a change of LOD.
     const hz=lod===3?(lowDetail?8:12):lowDetail?18:26,prev=slot.data.time;
@@ -1526,12 +1553,16 @@ function buildLife(B) {
     return set3(out,m[0]*x+m[4]*y+m[8]*z+m[12],m[1]*x+m[5]*y+m[9]*z+m[13],m[2]*x+m[6]*y+m[10]*z+m[14]);
   }
   const pole=[],thigh=[];
-  function solveLeg(side,s,hip){
+  function solveLeg(side,s,hip,pelvis){
     set3(thigh,hip[0]+s*.087,hip[1],hip[2]);
     // Perpendicular to the hip-ankle vector in the sagittal plane.
     // A fixed forward pole can point below the thigh on a low seat.
-    set3(pole,thigh[0]+.025*s,hip[1]+side.ankle[2]-hip[2],hip[2]+hip[1]-side.ankle[1]);
-    campusJoint(thigh,side.ankle,pole,.374,.378,side.knee);
+    if(pelvis!==undefined)thigh[2]+=s*pelvis;
+    set3(pole,thigh[0]+.025*s,hip[1]+side.ankle[2]-thigh[2],thigh[2]+hip[1]-side.ankle[1]);
+    // A guide leg may be shorter than the actual one. Send the walking
+    // pole straight to the fitted solver so it cannot pull a shoe off its mark.
+    if(pelvis!==undefined)set3(side.knee,pole[0],pole[1],pole[2]);
+    else campusJoint(thigh,side.ankle,pole,.374,.378,side.knee);
   }
   function upperFrame(data,x,y,z,lean,twist,roll){
     set3(data.hip,x,y,z);
@@ -1625,7 +1656,7 @@ function buildLife(B) {
       if(level===0)part(rounded,body,.17,.211,.006,.058,.204,.014,a.bag,-.092,0,.124);
     }
   }
-  function arms(a,frame,local,body,level,season,phase,s,side){
+  function arms(a,frame,local,body,level,season,phase,s,side,rest=0){
     const ride=a.role===RIDE,run=a.role===RUN;
     const books=a.gear===2&&s===1,free=season===3&&!ride&&!run&&!a.seat&&
       !a.freshman&&!a.luggage&&!a.umbrella&&!books;
@@ -1682,10 +1713,20 @@ function buildLife(B) {
       // Opposite arm and foot lead. Shorten the backswing on the
       // satchel side and keep the runner's forearm bent, close to the ribs.
       const sling=s===1&&a.gear===3;
-      const swing=sling?-.229+.254*cos(phase-.266):run?.196+s*.738*cos(phase-.374):.133+s*.363*cos(phase-.266);
-      const fore=swing-(run?1.42:.307)+s*(run?.127:.059)*sin(phase-.32);
-      const elbow=s*(sling?.224:run?.21:.19);
-      const palmX=s*(sling?.243:run?.168-.056*max(0,-sin(swing)):.204);
+      const drive=s*cos(phase-.266)*(1-rest),lag=s*sin(phase-.32)*(1-rest);
+      let swing,flex,elbow,palmX;
+      if(run){
+        swing=.196+s*.738*cos(phase-.374);flex=1.42-.127*lag;
+        elbow=s*.21;palmX=s*(.168-.056*max(0,-sin(swing)));
+      }else if(sling){
+        swing=-.229+.254*drive+.106*rest;flex=.336-.06*lag-.073*rest;
+        elbow=.224;palmX=.243;
+      }else{
+        swing=.126+(.29+.012*(a.style%3))*drive-rest*(.033+.018*s);
+        flex=.293-.061*drive-.063*lag-rest*(.074+.019*s);
+        elbow=s*.19;palmX=s*(.204-.017*drive*drive-.007*rest);
+      }
+      const fore=swing-flex;
       const upper=sqrt(.216**2-(elbow-dx)**2),lower=sqrt(.258**2-(palmX-elbow)**2);
       const y=.405-upper*cos(swing),z=-upper*sin(swing);
       point(pole,local,elbow,y,z);
@@ -1728,6 +1769,7 @@ function buildLife(B) {
     const lean=.079+.042*sin(phase*.31)+.037*chat;
     const twist=-a.pair*(.118+.28*chat);
     const {data,due}=a.slot,roll=.017*cos(phase*.63);
+    data.pelvis=undefined;
     const local=upperFrame(data,0,hip,0,lean,twist,roll);
     // Follow the low flock's leader over the water during a pause.
     // Capture the bird before view culling so turning the player camera
@@ -1757,14 +1799,18 @@ function buildLife(B) {
     submit(a,frame);
   }
 
-  function avatar(a,x,y,z,yaw,slope,level,clock,speed,season,cast=0,si=sin(yaw),co=cos(yaw),travel=speed*clock) {
+  function avatar(a,x,y,z,yaw,slope,level,clock,speed,season,cast=0,si=sin(yaw),co=cos(yaw),travel=speed*clock,brake) {
     at=0;
     const ride=a.role===RIDE,run=a.role===RUN;
     const sz=ride?a.size:a.size*(1.67/1.6);
     const dist=travel/sz,step=dist/(ride?5.13:run?1.89:1.116)+a.cycle;
-    const phase=TAU*(step%1),bounce=cos(2*phase-(run?1.981:.87));
-    // A runner transfers weight earlier in the shorter support phase.
-    const sway=ride?(a.electric?.003*sin(clock*1.4):.012*sin(phase)):run?.018*sin(phase+.47):.028*sin(phase-.36);
+    const phase=TAU*(step%1),bounce=cos(2*phase-(run?1.981:ride?.87:0));
+    // The route clock is shared through a turn, a replay and a view cut.
+    // Settle both feet before releasing them over the speed ramp.
+    const walk=a.role===WALK,stop=walk&&brake!==undefined?clock-brake:0;
+    const release=stop>.36?smooth((stop-.36)/.4):0;
+    const rest=stop>0?smooth(stop/.285)*(1-release):0;
+    const sway=ride?(a.electric?.003*sin(clock*1.4):.012*sin(phase)):run?.018*sin(phase+.47):.024*sin(phase-.36);
     const sn=si*sz,csz=co*sz;
     const ground=bones[at++].set(csz,0,sn,x, 0,sz,0,y+.012, -sn,0,csz,z, 0,0,0,1);
     const cs=!ride&&slope?cos(slope):1,grade=!ride&&slope?sin(slope)/cs:0;
@@ -1815,14 +1861,20 @@ function buildLife(B) {
       submit(a,frame);
       return;
     }
+    const stride=ride?0:cos(phase-.3);
+    data.pelvis=walk?(.011-.007*rest)*stride:undefined;
+    data.slope=slope;data.grade=grade;data.cs=cs;
     const hipZ=ride?(a.electric?-.28:-.182):0;
-    let hipY=ride?(a.electric?.81:.927+.006*bounce):run?.861-.047*bounce:.825-.023*bounce;
+    let hipY=ride?(a.electric?.81:.927+.006*bounce):run?.861-.047*bounce:.817-.021*bounce;
+    data.plant=stop>0?1-release:0;
     // Resolve both shoe contacts first. The fitted rig settles the pelvis
     // on its measured leg lengths. Keep the extra reach guide only for
     // the longer running stride, or a walking heel strike dips twice.
     if(due||level===0||run)for(let s=-1;s<=1;s+=2){
       let ay,az,toe;
       const t=(step+(s<0?.5:0))%1;
+      const footX=s*(a.electric?.106:ride?.126:run?.093:.082+.012*rest);
+      const fan=walk?s*(.041+.006*(a.style%3)+.068*rest):0;
       if(ride){
         toe=a.electric?0:.065+.117*s*sin(phase);
         az=a.electric?.07:-.03+.16*s*sin(phase)-.055*cos(toe)+.105*sin(toe);
@@ -1838,31 +1890,54 @@ function buildLife(B) {
           toe=t<.336?-.061+.55*smooth((f-.56)/.44):.489-.55*smooth(u)+.59*sin(TAU*u);
         }else{
           const f=t/.595,u=clamp((t-.595)/.405);
-          az=t<.595?.322-.664*f:-.342+.664*smooth(u)-1.116*.405*u*(1-u)*(1-2*u);
-          lift=.101*sin(PI*u)*(1.24-.58*u);
-          toe=t<.595?-.124*(1-smooth(f*5))+.4*smooth((f-.76)/.24):.4-.524*smooth(u)+.15*sin(TAU*u);
+          const swing=sin(PI*u);
+          // Centre the contact arc under the fitted hip. Time the low
+          // point of the pelvis to the heel strike, before load transfer.
+          az=t<.595?.292-1.116*t:-.37202+.66402*smooth(u)-1.116*.405*u*(1-u)*(1-2*u);
+          lift=.078*swing*(1.47-1.07*u)*smooth(u/.17)*smooth((1-u)/.19);
+          toe=t<.595?-.124*(1-smooth(f*5))+.4*smooth((f-.76)/.24):.4-.524*smooth(u)+.19*sin(TAU*u)*swing;
+          if(rest){
+            // Bring the free shoe in first. Leave the weight-bearing
+            // leg close to its contact point, including double support.
+            const settle=.21,delay=.128;
+            const support=smooth(t/.095)*smooth((.595-t)/.095);
+            const down=smooth((stop-delay*support)/settle)*(1-release);
+            const stance=.68*support*az+(1-support)*(.064*s*stride+.029);
+            az+=(stance-az)*down;
+            toe*=1-down;
+            lift=lift*(1-down)+.076*down*(1-down)*max(0,1-2*support);
+            // Once the other foot has landed the old support can take
+            // a short pivot step. Never lift both feet on the same frame.
+            const transfer=2*support-1,start=settle+delay*(1-support);
+            if(transfer>0&&stop>start&&stop<start+delay*transfer){
+              const u=(stop-start)/(delay*transfer);
+              lift+=.019*transfer*sin(PI*u)**2;
+            }
+          }
         }
         // Support the two bevel rings of the rounded shoe on the slope.
         // The first edge touches when flat, the outer edge at toe-off.
         const ct=cos(toe),st=sin(toe),reach=max(.091*ct+.055*st+.0942*abs(st),.08708*ct+.055*st+.11772*abs(st));
-        ay=reach/cs+lift+az*grade-.009/sz;
-        toe-=slope;
+        // Keep the tread close to the street even when the far mesh
+        // removes a few millimetres from the contact edge.
+        const clearance=walk?.0015:.003;
+        ay=reach/cs+lift+az*grade+(clearance-.012)/sz;
+        if(run)toe-=slope;
         let rise=0;
         if(level===0&&lift<.16&&typeof floorAt==='function'){
-          rise=plantShoe(ground,s*.093,ay,az,toe,lift)*smooth((.16-lift)/.071);
+          rise=plantShoe(ground,footX,ay,az,toe,lift,fan,walk?grade:0,walk?cs:1,clearance)*smooth((.16-lift)/.071);
           ay+=rise;
         }
         if(run){rise+=laneTop/sz;ay+=laneTop/sz}
-        if(level===0&&lift<.068)part(shade,ground,s*.093,(az+.056)*grade+rise,az+.056,.286,1,.406,null,-slope);
+        if(level===0&&lift<.068)part(shade,ground,footX,(az+.056)*grade+rise,az+.056,.286,1,.406,null,-slope,fan);
       }
       const side=s>0?data.left:data.right;
-      const x=s*(a.electric?.106:ride?.126:.093);
-      set3(side.ankle,x,ay,az);
-      set3(side.foot,toe,0,0);
-      if(run)hipY=min(hipY,ay+sqrt(max(0,.7515**2-(x-sway-s*.087)**2-az*az)));
+      set3(side.ankle,footX,ay,az);
+      set3(side.foot,toe,fan,0);
+      if(run)hipY=min(hipY,ay+sqrt(max(0,.7515**2-(footX-sway-s*.087)**2-az*az)));
     }
-    const angle=ride?(a.electric?.295:.57+.012*bounce)+.306*abs(a.steer):run?.176+.03*bounce:.05+.023*bounce;
-    const twist=ride?.34*a.steer:(run?.159:.102)*cos(phase-.3),roll=sway*.925;
+    const angle=ride?(a.electric?.295:.57+.012*bounce)+.306*abs(a.steer):run?.176+.03*bounce:.043+.012*bounce-rest*(.011+.008*bounce);
+    const twist=ride?.34*a.steer:(run?.159:.093-.067*rest)*stride,roll=sway*(walk?-.34:.925);
     const local=upperFrame(data,sway,hipY,hipZ,angle,twist,roll);
     const body=torso(a,frame,local,level,phase,clock);
     if(shadow){
@@ -1873,8 +1948,8 @@ function buildLife(B) {
     }
     for(let s=-1;s<=1;s+=2){
       const side=s>0?data.left:data.right;
-      arms(a,frame,local,body,level,season,phase,s,side);
-      if(due)solveLeg(side,s,data.hip);
+      arms(a,frame,local,body,level,season,phase,s,side,rest);
+      if(due)solveLeg(side,s,data.hip,data.pelvis);
       if(shadow){
         const {shoulder,wrist,ankle}=side;
         penumbra(shadow,frame,shoulder[0],shoulder[1],shoulder[2],wrist[0],wrist[1],wrist[2],.192,.68*cast);
@@ -2640,7 +2715,10 @@ function buildLife(B) {
         const level=near&&high<16?0:f.d2<middle*middle&&medium<28?1:2;
         const y=a.pair?streetHeight(f.c,x,z):f.y;
         const fitAxles=a.role===RIDE&&typeof floorAt==='function';
-        const slope=level===2||fitAxles?0:Math.atan(clamp(
+        // Blend the ramp out beyond the last street detail boundary,
+        // rather than flattening a planted foot at the cut.
+        const followGrade=level!==2?1:a.role===WALK?smooth((middle+6-sqrt(f.d2))/6):0;
+        const slope=!followGrade||fitAxles?0:followGrade*Math.atan(clamp(
           (streetHeight(f.c,x+.46*si,z+.46*co)-streetHeight(f.c,x-.46*si,z-.46*co))/.92,-.28,.28));
         if(B.traffic&&a.role!==RUN&&f.d2<89**2)B.traffic.walkers.push({x,y,z,r:a.role===RIDE?.432:a.luggage||a.umbrella?.549:.308,
           role:a.role,yaw:f.yaw,speed:f.speed,umbrella:a.umbrella,luggage:a.luggage,style:a.style,gear:a.gear,phase:a.phase});
@@ -2687,7 +2765,7 @@ function buildLife(B) {
         detailDepth=f.d2/(zoom*zoom);
         smallParts(regularView&&detailDepth>20**2);
         if(prepareActor(a,ctx,x,y+.87,z,elapsed,zoom))
-          avatar(a,x,y,z,f.yaw,slope,level,elapsed,f.speed,ctx.season,cast,si,co,f.travel);
+          avatar(a,x,y,z,f.yaw,slope,level,elapsed,f.speed,ctx.season,cast,si,co,f.travel,f.g.brake);
         total++;if(level===0)high++;if(level===1)medium++;
       }
     }

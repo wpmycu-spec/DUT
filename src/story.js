@@ -434,7 +434,7 @@ function arrive(resume=false,lake=false){
  dom('cinema').hidden=true;dom('prologue').hidden=true;
  activeScene='walk';screenCanvas.tabIndex=0;dom('hud').hidden=false;
  season=profile.season;indoor='';setLighting(profile.period);
- campusWeather.restore(profile);modulesUI.day.restoreTime();
+ campusWeather.roam(profile);modulesUI.day.restoreTime();
  if(lake)scenicWalk.landAtLake(profile.arrived&&profile.last);
  else{
   const t=resume&&profile.last||arrivalFilm.landing;

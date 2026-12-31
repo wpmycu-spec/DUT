@@ -11,17 +11,17 @@ function buildCats(B,spots){
   const mul=(c,s)=>[c[0]*s,c[1]*s,c[2]*s];
   const rgb=x=>new T.Color(x).toArray();
   const furMaterial=new T.MeshLambertMaterial({vertexColors:true});
-  const white=rgb(0xfff8eb),ink=rgb(0x262029),black=rgb(0x121323),
-        pink=rgb(0xeb867f),shyPink=rgb(0xc5796e),whisker=rgb(0xffedce),glint=rgb(0xffffff);
+  const white=rgb(0xfff8eb),ink=rgb(0x2a2029),black=rgb(0x161526),
+        pink=rgb(0xed8883),shyPink=rgb(0xbd6563),whisker=rgb(0xfff0da),glint=rgb(0xffffff);
   const coats=[
-    [0xed9b48,0xb65c21,0xffefcc,0x83af60,0xc66e34],
+    [0xf2a35b,0xb95926,0xffefd4,0x80a858,0xc66e34],
     [0xfff5e7,0x302e35,0xfff5e7,0xd8a149,0xe68f34],
-    [0x383744,0x282935,0xfff4e6,0xb7bd59,0xfff4e6],
-    [0x9b8060,0x49392f,0xf8dfb8,0x87af65,0xb99667],
-    [0x383442,0x24222d,0x59525b,0xf6b544,0x47434e],
-    [0xfffbf2,0xe9e1d8,0xfffcf7,0x5db4d9,0xf7efde],
+    [0x3d3b49,0x292936,0xfff4e6,0xb5b85a,0xfff4e6],
+    [0xa58a6e,0x503c33,0xf8dfbf,0x7daa62,0xb99667],
+    [0x403b49,0x272633,0x5e555d,0xeaaa42,0x47434e],
+    [0xf9f4ea,0xddd3d0,0xfffcf6,0x5aabd7,0xf7efde],
     [0x443337,0x291f24,0xe6a85f,0xd9ac55,0xd48638],
-    [0xeedcc4,0x685253,0xffefdb,0x579ecc,0x937871]
+    [0xecdac7,0x654f51,0xffefdf,0x579ec8,0x937871]
   ].map(row=>row.map(rgb));
   const catGroup=new T.Group();catGroup.name='凌水小猫';B.add(catGroup);
   // Residents keep their models after the player walks away. Only the
@@ -65,10 +65,21 @@ function buildCats(B,spots){
   if(typeof campusClothingLight==='function'){
     campusClothingLight(furMaterial);
     const light=furMaterial.onBeforeCompile;
-    furMaterial.customProgramCacheKey=()=>'dut-cats-2';
+    furMaterial.customProgramCacheKey=()=>'dut-cats-4';
     furMaterial.onBeforeCompile=(shader,renderer)=>{
       light(shader,renderer);
       campusJoints.shader(shader);
+      // Each vertex has at most two influences. Use the same transform
+      // for the normal and position, skipping unused bone texture reads.
+      shader.vertexShader=shader.vertexShader.replace('#include <skinbase_vertex>',`
+        mat4 pose=getBoneMatrix(skinIndex.x);
+        if(skinWeight.y>0.)pose=pose*skinWeight.x+getBoneMatrix(skinIndex.y)*skinWeight.y;
+        mat4 skinMatrix=bindMatrixInverse*pose*bindMatrix;
+      `).replace('#include <skinnormal_vertex>',`
+        objectNormal=mat3(skinMatrix)*objectNormal;
+      `).replace('#include <skinning_vertex>',`
+        transformed=(skinMatrix*vec4(transformed,1.)).xyz;
+      `);
       const vary='varying vec4 coatUV; varying vec2 coatMix;\n';
       shader.vertexShader=vary+shader.vertexShader.replace('#include <begin_vertex>',`
         #include <begin_vertex>
@@ -86,6 +97,28 @@ function buildCats(B,spots){
           coatMix.y=1.-smoothstep(.099,.106,p.z);
         }else if(bone==${eyes[0]}.||bone==${eyes[1]}.){
           coatMix.y=-1.;
+          // The vertical scale of the eye joint carries the open fraction.
+          // Divide out the resident's size. Stop the iris at two curved
+          // lids instead of squashing the pupil and its reflections.
+          float aperture=sqrt(dot(pose[1].xyz,pose[1].xyz)/dot(pose[0].xyz,pose[0].xyz));
+          if(aperture<.999){
+            float x=(abs(p.x)-.049)/.0235;
+            float y=p.y-.333;
+            float arch=.00875+x*(.0012-.00964*x);
+            float hinge=smoothstep(.147,.331,aperture);
+            float center=arch*(1.-aperture)*(1.-.37*aperture)+.00072*x*aperture;
+            center=mix(arch,center,hinge);
+            float span=hinge*aperture*.027*sqrt(max(0.,1.-(.737-.134*aperture)*x*x));
+            float v=center+clamp(y-center,-span,span);
+            // Follow the same paraboloid as lens() below. Tuck points
+            // beyond the rim into the cheek as the closed lid takes over.
+            float d=abs(y-v);
+            transformed.y=.333+v/aperture;
+            transformed.z-=(v-y)*(.063+.02538*x+15.237*(v+y));
+            transformed.z-=.47*d+.00168*(1.-aperture)+.003*(1.-smoothstep(.19,.265,aperture));
+            vColor.rgb=mix(vec3(.021,.014,.022),vColor.rgb,
+              smoothstep(.187,.42,aperture)*smoothstep(-.0011,.0034,span-abs(y-center)));
+          }
         }else if(bone==${lids[0]}.||bone==${lids[1]}.||bone==${tongue}.||bone==${jaw}.){
           coatMix.y=0.;
         }else if(bone==${hip}.||bone>=${tail[0]}.){
@@ -95,7 +128,16 @@ function buildCats(B,spots){
         coatUV*=vec4(1.46,.413,1.46,.413);
       `);
       shader.fragmentShader=vary+shader.fragmentShader.replace('#include <opaque_fragment>',`
-        float portrait=1.-smoothstep(1.4,13.,dot(vViewPosition,vViewPosition));
+        float ds2=dot(vViewPosition,vViewPosition);
+        float portrait=1.-smoothstep(1.4,13.,ds2);
+        // Soft reflected light under the chin after dusk.
+        if(uNight>.01&&ds2<36.&&uReflection<.5){
+          float pool=(1.-smoothstep(5.,36.,ds2))*uNight*(uSeason>2.5?.42:1.);
+          float up=clamp(dot(normal,viewMatrix[1].xyz),-1.,1.);
+          // The warm bounce follows the coat colour, preserving dark
+          // markings. On snow the existing blue fill does most of the work.
+          outgoingLight+=diffuseColor.rgb*vec3(.146,.107,.071)*pool*(.91-.09*up);
+        }
         if(portrait>0.&&uReflection<.5){
           vec3 viewRay=normalize(vViewPosition);
           float rim=1.-clamp(dot(normal,viewRay),0.,1.);
@@ -104,13 +146,16 @@ function buildCats(B,spots){
             // highlights and the dark ring still read at viewing distance.
             vec3 r=reflect(-viewRay,normal);
             float window=smoothstep(.03,.61,r.y+.19*r.x*r.x)*(1.-smoothstep(.52,1.,r.y));
-            outgoingLight+=vec3(.038,.052,.073)*portrait*(.64*window+.24*rim*rim)*(1.-.72*uNight);
+            outgoingLight+=vec3(.038,.052,.073)*portrait*(.64*window+.24*rim*rim)*(1.-.19*uNight);
+            // Only the colourless highlights catch the windows at night.
+            float catchlight=smoothstep(.91,1.49,min(diffuseColor.r,min(diffuseColor.g,diffuseColor.b)));
+            outgoingLight+=vec3(.38,.336,.29)*catchlight*portrait*uNight;
           }else if(coatMix.y>0.){
             vec2 a=texture2D(uGrain,coatUV.xy).rg;
             vec2 b=texture2D(uGrain,coatUV.zw).rg;
             vec2 tips=mix(a,b,coatMix.x)-.5;
             float down=portrait*coatMix.y;
-            float glancing=rim*rim*(1.-.69*uNight);
+            float glancing=rim*rim*(1.-.35*uNight);
             outgoingLight*=1.+down*(.318*tips.x+.086*tips.y);
             outgoingLight+=down*glancing*(.015+.022*tips.y)*vec3(1.,.92,.86);
           }
@@ -122,20 +167,27 @@ function buildCats(B,spots){
   // All coats share one skinned program. Keep the actual cat geometry lazy.
   if(spots.length&&typeof firstFrame!=='undefined')
     firstFrame.anticipate?.(new T.SkinnedMesh(new T.BufferGeometry(),furMaterial));
-  const templates=new Map();
+  // All coats use the same joints and vertex ordering per distance.
+  // Only the long-haired coat needs its own position and normal buffers.
+  const templates=new Map(),topology=[],outlines=[];
 
   function template(kind,close){
-    const key=kind*2+Number(close);
+    const level=Number(close),key=kind*2+level;
     if(templates.has(key))return templates.get(key);
-    const pos=[],norm=[],idx=[],cols=[],skin=[],weights=[];
     const [base,shade,bib,iris,red]=coats[kind],long=kind===7;
+    const shape=level+(long?2:0),body=outlines[shape],shared=topology[level];
+    const pos=[],norm=[],idx=[],cols=[],skin=[],weights=[];
     // Only 34 joints and two influences per point. Pair the quantized
     // weights so they still sum to exactly one after normalization.
     function vertex(k,x,y,z,nx,ny,nz,col,f=0,k2=0){
-      const p=bind[k],j=pos.length/3,d=1/(sqrt(nx*nx+ny*ny+nz*nz)||1);
-      pos.push(x+p[0],y+p[1],z+p[2]);norm.push(nx*d,ny*d,nz*d);
-      cols.push(col[0],col[1],col[2]);skin.push(k,k2,0,0);
-      const w=Math.round(f*65535);weights.push(65535-w,w,0,0);return j;
+      if(!body){
+        const p=bind[k],d=1/(sqrt(nx*nx+ny*ny+nz*nz)||1);
+        pos.push(x+p[0],y+p[1],z+p[2]);norm.push(nx*d,ny*d,nz*d);
+      }
+      cols.push(col[0],col[1],col[2]);
+      if(shared)return;
+      skin.push(k,k2,0,0);
+      const w=Math.round(f*65535);weights.push(65535-w,w,0,0);
     }
     function row(first,n){
       for(let i=0;i<n;i++){
@@ -147,9 +199,9 @@ function buildCats(B,spots){
     // star of degenerate triangles. Angle increases from +Z towards +X.
     function loft(n,m,emit,bottom=true,top=true){
       for(let j=0;j<=m;j++){
-        const pole=(!j&&bottom)||(j===m&&top),first=pos.length/3;
+        const pole=(!j&&bottom)||(j===m&&top),first=cols.length/3;
         for(let i=0;i<(pole?1:n);i++)emit(j/m,TAU*i/n,j);
-        if(!j)continue;
+        if(shared||!j)continue;
         if(j===1&&bottom){
           for(let i=0;i<n;i++)idx.push(first-1,first+(i+1)%n,first+i);
         }else if(pole){
@@ -172,7 +224,7 @@ function buildCats(B,spots){
     function stroke(k,p,q,r,radius,c,tip=.54,segments=7) {
       const sides=4;
       for(let j=0;j<=segments;j++){
-        const first=pos.length/3,t=j/segments,inv=1-t;
+        const first=cols.length/3,t=j/segments,inv=1-t;
         const x=p[0]*inv*inv+2*q[0]*inv*t+r[0]*t*t,y=p[1]*inv*inv+2*q[1]*inv*t+r[1]*t*t,z=p[2]*inv*inv+2*q[2]*inv*t+r[2]*t*t;
         const vx=(q[0]-p[0])*inv+(r[0]-q[0])*t,vy=(q[1]-p[1])*inv+(r[1]-q[1])*t;
         const w=radius*(1+(tip-1)*t),a=atan2(vy,vx);
@@ -180,7 +232,7 @@ function buildCats(B,spots){
           const b=i*TAU/sides,nx=-sin(a)*cos(b),ny=cos(a)*cos(b),nz=sin(b);
           vertex(k,x+nx*w,y+ny*w,z+nz*w,nx,ny,nz,c);
         }
-        if(j)row(first-sides,sides);
+        if(!shared&&j)row(first-sides,sides);
       }
     }
     function spot(x,y,z){
@@ -189,7 +241,8 @@ function buildCats(B,spots){
     // Pigment fades continuously across each boundary. The same coat-space
     // field is sampled on both levels of detail, independent of pose.
     const fade=(d,w)=>ease(.5+d/w);
-    const bibCol=kind===6?base:bib;
+    const bibCol=kind===6?blend(base,red,.54):bib;
+    const peach=rgb(0xf8a17f);
     function bodyColor(x,y,z) {
       const island=spot(x,y,z);
       if(kind===4||kind===5)return blend(base,bib,.72*fade(-.26-y+.11*island,.73));
@@ -201,7 +254,7 @@ function buildCats(B,spots){
       let c;
       if(kind===1)c=blend(blend(base,red,fade(-island-.42,.72)),shade,fade(island-.58,.88));
       else if(kind===2)c=blend(bib,base,fade(island+.59,.91));
-      else if(long)c=blend(base,red,clamp(.18*(island+.3)+y*.24));
+      else if(long)c=blend(base,red,clamp(.113*(island+.29)+y*.19));
       else{
         // Curved mackerel stripes taper towards the belly and join a
         // darker dorsal stripe. Follow the skin as the cat turns.
@@ -210,44 +263,50 @@ function buildCats(B,spots){
         const tabby=fade(stripe-.39+.21*y,1.16)*fade(y+.27+.145*island,.53);
         c=blend(base,shade,max(.89*tabby,.65*ridge));
       }
-      const chin=z-.56-.23*y-.85*x*x;
+      const chin=z-.55-.23*y-.82*x*x;
       const bibMask=max(fade(-.493+.092*cos(z*3)-y,.255),fade(chin+.037*sin(24*x+z),.25));
       return blend(c,bib,bibMask);
     }
     function faceColor(x,y,z) {
       const island=spot(x,y,z),u=abs(x),front=fade(z-.21,.42);
-      const chin=fade(-.50+.25*z-y+.046*island,.18);
+      const chin=fade(-.502+.25*z-y+.038*island+.054*fade(.6-u,.44),.217);
       let c;
       if(kind===4)c=blend(base,shade,clamp((.3-y)*.57));
       else if(kind===5)c=blend(base,shade,clamp(-y*.74));
-      else if(kind===6)c=blend(blend(base,bib,fade(-.73-y,.17)),red,
-        fade(spot(1.49*x,1.46*y,1.3*z)+x*.5-.24,.74));
+      else if(kind===6)c=blend(blend(base,bib,fade(-.69-y,.19)),red,
+        fade(spot(1.44*x,1.33*y,1.29*z)+x*.55-.209,.82));
       else if(long){
-        const d=1.07*x*x+.86*(y+.23)**2;
-        c=blend(shade,base,ease((d-.135)*1.88+.064*island));
+        // The points meet across the nose and trail up to both ears.
+        // Restrict them to the front of the head, leaving a creamy nape.
+        const d=.98*x*x+1.14*(y+.185-.26*u)**2;
+        c=blend(base,shade,front*(1-ease((d-.097)*1.69+.043*island)));
       }else{
         if(kind===1)c=blend(red,shade,fade(x-.074-.066*island,.16));
         else if(kind===2)c=blend(base,bib,fade(-.26+.12*island-y,.17));
         else{
           // Paired tabby strokes fork around the brow, then curve down
           // along the cheek. Leave the bridge and eye sockets clear.
-          const brow=fade(y-.273-.151*ease((u-.18)*4.5),.25);
-          const stripe=cos(21*u+1.32*y+1.08*sin(4.4*y)+.22*island);
-          const cheek=cos(y*25+3.8*u+1.83*z+.43*island);
-          const bands=fade(cheek-.21,1.24)*fade(u-.639,.24)*fade(.172-y,.14)*fade(z-.07,.31);
-          c=blend(base,shade,.78*max(bands,brow*fade(stripe-.24,1.13)));
+          const brow=fade(y-.257-.211*ease((u-.147)*4.7),.196);
+          const stripe=cos(21.42*u+1.67*y+1.26*sin(4.7*y)+.192*island);
+          const cheek=cos(y*25+3.66*u+4.38*z+.45*island);
+          const bands=fade(cheek-.26,1.22)*fade(u-.665,.229)*fade(.172-y,.14)*fade(z-.07,.31);
+          const fork=fade(.049-abs(u-.143-.29*(.54-y)),.126)*fade(.54-y,.22)*fade(y-.21,.19);
+          c=blend(base,shade,max(.63*bands,.799*brow*fade(stripe-.19,1.14),.472*fork*front));
         }
         const blaze=fade(.101-.24*y+.021*island-u,.15)*fade(z-.53,.16);
         c=blend(c,bib,max(chin,blaze));
       }
       // Soft folds at the inner ear and a lighter lower lid. Keep the
       // painted highlights on the cheek as the actual eye blinks.
-      const socket=((u-.389)/.253)**2+((y-.044)/.274)**2;
-      const rim=front*fade(1.57-socket,1.12)*fade(socket-.91,.48);
-      const fold=fade(y-.60,.29)*fade(u-.41,.3)*fade(.52-z,.4);
-      const warm=kind===4||kind===6?.056:.128;
+      const socket=((u-.389)/.247)**2+((y-.041)/.265)**2;
+      const rim=front*fade(1.64-socket,1.15)*fade(socket-.89,.414);
+      const fold=fade(y-.58,.23)*fade(u-.376,.32)*fade(.53-z,.4);
+      const warm=kind===4||kind===6?.038:.224;
       c=blend(c,bib,warm*rim*fade(.096-y,.21));
-      return mul(c,.95+.069*y+.021*island-.17*fold-.106*rim*fade(y-.022,.21));
+      // A soft wash of warm undercoat above the whisker roots.
+      const cheek=front*fade(.198-abs(y+.298),.29)*fade(.179-abs(u-.566),.218);
+      c=blend(c,peach,cheek*(kind===4||kind===6?.017:kind===2?.052:.084));
+      return mul(c,.969+.069*y+.021*island-.199*fold-.191*rim*fade(y-.016,.215));
     }
 
     // One uninterrupted surface from rump to bib, skinned to both spine
@@ -258,32 +317,45 @@ function buildCats(B,spots){
       const haunch=exp(-14*(v+.61)**2),shoulder=exp(-14*(v-.54)**2);
       const waist=exp(-24*(v+.147)**2);
       const w=.109+.022*v*v+.019*haunch+.009*shoulder+ruff*neck;
-      const h=.106+.022*v*v+.009*haunch+.007*shoulder+bibDepth*neck-.007*waist;
+      const h=.106+.022*v*v+.013*haunch+.007*shoulder+bibDepth*neck-.004*waist;
       const dw=.044*v-.532*(v+.61)*haunch-.252*(v-.54)*shoulder+(v>0?ruff:0);
-      const dh=.044*v-.252*(v+.61)*haunch-.196*(v-.54)*shoulder+(v>0?bibDepth:0)+.336*(v+.147)*waist;
+      const dh=.044*v-.364*(v+.61)*haunch-.196*(v-.54)*shoulder+(v>0?bibDepth:0)+.192*(v+.147)*waist;
       const nx=x/w,ny=y/h,nz=(v-nx*x*dw-ny*(.037+y*dh))/.219;
       const c=mul(bodyColor(x,y,v),.928+.16*y-.185*neck);
-      vertex(hip,x*w,.022+.037*v+y*h,.096+.219*v,nx,ny,nz,c,ease((v+.76)/1.46),chest);
+      // Round over the natural fold where the bib meets each upper leg.
+      const X=abs(x*w),Y=.022+.037*v+y*h;
+      const chestFur=body||v<.28?0:.011*fade(v-.456,.346)*fade(X-.013,.03)*fade(.091-X,.045)
+        *fade((long?.567*X-.049:.721*X-.047)-Y,.036);
+      vertex(hip,x*w,Y,.096+.219*v+chestFur,nx,ny,nz,c,ease((v+.76)/1.46),chest);
     });
     // Put more meridians through the face than the back of the skull.
     // The jaw tapers below the cheeks while the forehead stays broad.
     const snout=kind===6?red:long?rgb(0xd7bda9):bib;
-    const pads=[[0,-.051,.101,.031,.017,bibCol],
-      [-.018,-.036,.109,.031,.021,snout],[.018,-.036,.109,.031,.021,snout]];
+    const pads=[[0,-.052,.101,.034,.019,bibCol],
+      [-.019,-.035,.1094,.034,.022,snout],[.019,-.035,.1094,.034,.022,snout]];
     loft(close?80:36,close?38:20,(t,a)=>{
       a-=.49*sin(a);
       const lat=PI*(t-.5)+.08*sin(TAU*t),y=sin(lat),r=cos(lat),x=sin(a)*r,z=cos(a)*r;
-      const taper=clamp((-.16-y)/.69),cheek=.084*exp(-7*(y+.28)**2);
+      const taper=clamp((-.245-y)/.637),cheek=.063*exp(-5.4*(y+.252)**2);
       // The longer guard hairs fan out low on the cheek. Shape the
       // silhouette and its normal together, leaving the eye sockets clear.
-      const plume=long?.107*exp(-8*(y+.367)**2):0;
-      const lock=long?.894+.106*cos(22*y+3.1):0;
-      const w=1+cheek-.092*ease(taper)+.011*y+plume*lock,d=1-.038*y;
-      const dw=-14*(y+.28)*cheek+.8*taper*(1-taper)+.011
-        -plume*(16*(y+.367)*lock+2.332*sin(22*y+3.1));
-      const width=(long?.126:.121)*w,X=width*x,Y=.104*y;
-      let Z=.101*z*d,nx=x/width,ny=(y-x*x*dw/w+.038*z*z/d)/.104,nz=z/(.101*d);
+      const plume=long?.071*exp(-5.8*(y+.322)**2):0;
+      const lock=long?.932+.068*cos(23*y+3.1):0;
+      const w=1+cheek-.117*ease(taper)+.03*y+plume*lock,d=1-.025*y;
+      const dw=-10.8*(y+.252)*cheek+1.102*taper*(1-taper)+.03
+        -plume*(11.6*(y+.322)*lock+1.564*sin(23*y+3.1));
+      const width=(long?.125:.122)*w,X=width*x,Y=(.105+.003*y)*y;
+      let Z=.102*z*d,nx=x/width,ny=(y-x*x*dw/w+.025*z*z/d)/(.105+.006*y),nz=z/(.102*d);
       let coat=faceColor(x,y,z);
+      if(z>.38&&abs(x)<.8){
+        // Seat the lower lid in the cheek and let the brow catch light.
+        // Derivatives keep the fur continuous when the eye closes.
+        const u=(abs(X)-.049)/.031,v=(Y-.004)/.028;
+        const relief=.00167*exp(-.88*(u*u+v*v));
+        Z-=relief;
+        nx-=nz*1.76*u*relief*(X<0?-1:1)/.031;
+        ny-=nz*1.76*v*relief/.028;
+      }
       // Blend the chin and whisker pads into the skull as rounded
       // relief. Their normals follow the same blend as their heights.
       if(z>.41&&y<.05&&abs(x)<.59)for(const [cx,cy,h,rx,ry,col] of pads){
@@ -292,24 +364,24 @@ function buildCats(B,spots){
         if(mix){
           Z+=(top-Z)*mix+.006*mix*(1-mix);
           nx=nx*(1-mix)/nz+mix*.03*u/rx;ny=ny*(1-mix)/nz+mix*.03*v/ry;nz=1;
-          coat=blend(coat,mul(col,.95+.084*v),mix);
+          coat=blend(coat,mul(col,.985+.124*v),mix);
         }
       }
       vertex(head,X,Y,Z,nx,ny,nz,coat);
     });
 
-    const earPink=rgb(0xffc4aa),reflection=rgb(0x3d4659);
-    const widths=[0,.010,.0135,.014,.0158,.0213,.024,.0251,.027,.0285,.0284];
-    const heights=[0,.013,.018,.0185,.0194,.022,.0234,.0241,.0252,.0263,.0263];
+    const earPink=rgb(0xffc1aa),reflection=rgb(0x46526c);
+    const widths=[0,.011,.0159,.0164,.0177,.0219,.0243,.0258,.0273,.0294,.0294];
+    const heights=[0,.014,.0192,.01965,.0205,.0224,.0235,.0243,.0252,.02625,.02625];
     for(let j=0;j<2;j++){
       const s=j?1:-1,ear=ears[j],eye=eyes[j],lid=lids[j];
       const earBase=kind===1?(j?shade:red):kind===5?white:long?shade:base;
       // The raised rim returns to fur at the tip. The inner concha is
       // shaded toward its base, with two pale tufts along the lower fold.
       loft(close?28:12,close?16:8,(v,a)=>{
-        const t=1-(1-v)**1.27,x=sin(a),z=cos(a),cx=s*(.03*t-.009),cz=-.014*t;
+        const t=1-(1-v)**1.27,x=sin(a),z=cos(a),cx=s*(.035*t-.009),cz=-.014*t;
         if(!v||v===1){
-          vertex(ear,cx,.127*t-.033,cz,0,v?1:-1,0,earBase);
+          vertex(ear,cx,.131*t-.033,cz,0,v?1:-1,0,earBase);
           return;
         }
         const ring=sqrt(1-t*t),w=ring*(1-.455*t),dw=-.455*ring-t*(1-.455*t)/ring;
@@ -317,57 +389,63 @@ function buildCats(B,spots){
         const hollow=ease(lower)*ease(upper),inset=max(0,(z-.445)/.555);
         const dh=24*lower*(1-lower)*ease(upper)-27*upper*(1-upper)*ease(lower);
         const depth=z-.51*hollow*inset*inset;
-        const nx=x*(1-1.02/.555*hollow*inset)*.035/.049,nz=z;
-        const ny=-(nx*(s*.03+x*.049*dw)+nz*(-.014+.035*(depth*dw-.51*w*dh*inset*inset)))/.127;
-        const lip=fade(z-.39,.37)*fade(.746-z,.24)*hollow;
-        const inside=blend(shyPink,earPink,ease((t-.493)*2.92));
-        const c=blend(blend(earBase,bib,.24*lip),inside,hollow*fade(z-.712,.198));
-        vertex(ear,cx+x*.049*w,.127*t-.033,cz+depth*.035*w,nx,ny,nz,c);
+        const nx=x*(1-1.02/.555*hollow*inset)*.035/.051,nz=z;
+        const ny=-(nx*(s*.035+x*.051*dw)+nz*(-.014+.035*(depth*dw-.51*w*dh*inset*inset)))/.131;
+        const lip=fade(z-.395,.343)*fade(.77-z,.22)*hollow;
+        const inside=blend(shyPink,earPink,ease((t-.516)*2.76+.12*s*x));
+        const c=blend(blend(earBase,bib,(kind===2?.089:.293)*lip),inside,hollow*fade(z-.726,.197));
+        vertex(ear,cx+x*.051*w,.131*t-.033,cz+depth*.035*w,nx,ny,nz,mul(c,.939+.103*t));
       });
       if(close){
-        const tuft=blend(earBase,white,.49);
-        stroke(ear,[s*.025,.027,.001],[s*.021,.041,.013],[s*.003,.049,.008],.0023,tuft,.12,5);
-        stroke(ear,[s*.027,.032,.001],[s*.029,.046,.011],[s*.011,.059,.008],.00154,tuft,.12,5);
+        const tuft=blend(earBase,white,.418);
+        stroke(ear,[s*.026,.023,.001],[s*.023,.038,.014],[s*.004,.048,.008],.00283,tuft,.043,5);
+        stroke(ear,[s*.028,.028,.001],[s*.027,.041,.013],[s*.013,.058,.007],.00187,tuft,.047,5);
       }
       // Concentric rings model one convex cornea. The iris is shaded
       // under the upper lid, with a darker pupil edge and radial fibres.
       const eyeColor=kind===5&&j?rgb(0xd7a344):iris;
-      const lens=(x,y)=>.01074-.0103*(x/.028)**2-.0115*(y/.026)**2+
-        .08*s*x-.073*y-1.14*s*x*y+(long?.00081+.021*s*x:0);
+      const lightIris=blend(eyeColor,kind===7||kind===5&&!j?rgb(0x96e7ed):rgb(0xffdc78),.282);
+      const lens=(x,y)=>.01023-.0092*(x/.028)**2-.0103*(y/.026)**2+
+        .08*s*x-.063*y-1.08*s*x*y+(long?.00081+.021*s*x:0);
       loft(close?40:14,10,(_,a,h)=>{
         const d=1-ease((h-2)/5),v=cos(a),u=sin(a);
-        const x=widths[h]*u*(1-(.049+.056*d)*v*v)-.0013*s*d,y=heights[h]*v+.0012*d;
-        const fibres=close?.125*sin(13*a+j)+.082*cos(17*a-.33*h):0;
+        // Keep a round pupil, easing the outer rings into the rising
+        // temporal corner. Shade under the upper lid, even in full sun.
+        const x=widths[h]*u*(1-(.028+.049*d)*v*v)-.00117*s*d;
+        const y=heights[h]*v*(1-(1-d)*(.104*u*u+.023*v))+.00108*d+.00087*s*u*(1-d);
+        const fibres=close?.121*sin(13*a+j)+.093*cos(17*a-.22*h):0;
         let c;
-        if(h<3)c=blend(black,reflection,ease((y-.002)*84)*.73);
-        else if(h>7)c=ink;
+        if(h<3)c=blend(black,reflection,ease((y+.001)*57)*.64);
+        else if(h>7)c=mul(ink,.84-.27*v);
         else{
-          const intensity=(1.06-.74*v+fibres)*(h===3?.46:h===7?.58:1);
-          c=mul(eyeColor,intensity);
+          const underLid=ease(.21+v*.91),rim=h===3?.389:h===7?.49-.14*v:1;
+          const intensity=(1.077-.497*v-.331*underLid)*(1+.69*fibres)*rim;
+          c=mul(h===4||h===5?lightIris:eyeColor,intensity);
         }
-        vertex(eye,x,y,h===10?-.007:lens(x,y),26.28*x-.08*s+1.14*s*y-(long?.021*s:0),34*y+.073+1.14*s*x,h===10?0:h===9?.31:1,c);
+        vertex(eye,x,y,h===10?-.007:lens(x,y),23.47*x-.08*s+1.08*s*y-(long?.021*s:0),30.47*y+.063+1.08*s*x,h===10?0:h===9?.31:1,c);
       },true,false);
-      const shine=(x,y,r,power)=>ell(eye,x,y,lens(x,y)+r*.16,r,r*1.073,r*.406,mul(glint,power),9,6);
-      shine(-.0069,.0106,.0054,1.9);
+      const shine=(x,y,r,power)=>ell(eye,x,y,lens(x,y)+r*.139,r,r*1.043,r*.42,mul(glint,power),9,6);
+      shine(-.0074,.0104,.00507,1.89);
       if(close){
-        shine(.0087,-.0071,.00226,1.59);
-        shine(.0011,.0141,.00119,1.65);
+        shine(.0098,-.0098,.00214,1.54);
+        shine(.00086,.0149,.00134,1.72);
       }
       // Slope the blink arc back into the cheek at both ends. The long
       // coat is wider at the outside corner of the eye.
-      const eyelid=kind===4||kind===2||kind===1&&j?rgb(0x987973):ink;
-      stroke(lid,[-s*.023,-.002,-.0021],[0,.018,long?.0048:.0041],
-        [s*.023,-.002,long?.0031:.0018],.00288,eyelid,.57,9);
+      const eyelid=kind===4||kind===2||kind===1&&j?rgb(0xa78982):ink;
+      stroke(lid,[-s*.023,-.0018,-.0021],[0,.0184,long?.0048:.0041],
+        [s*.024,.0001,long?.0031:.0018],.00294,eyelid,.497,9);
       if(close){
         const thread=kind===5?rgb(0xe6d6c9):whisker;
         for(let k=0;k<3;k++){
-          const p=.029+.004*k,h=-.03-.005*k,w=.109-.015*(((p-.018)/.031)**2+((h+.036)/.021)**2);
-          ell(head,s*p,h,w,.00137,.00123,.00136,blend(snout,ink,.60),6,4);
-          stroke(head,[s*p,h,w-.0007],[s*.09,-.009-.015*k,.122],
-            [s*(.153-.006*k),-.021-.027*k,.101-.003*k],.00096,thread,.15,9);
+          const p=.031+.005*(k===1)+.002*k,h=-.0275-.0056*k;
+          const w=.1094-.015*(((p-.019)/.034)**2+((h+.035)/.022)**2);
+          ell(head,s*p,h,w+.00035,.00155,.00144,.00148,blend(snout,ink,.685),6,4);
+          stroke(head,[s*p,h,w-.00023],[s*(.094-.003*k),-.006-.0135*k,.123],
+            [s*(.158-.011*k),-.024-.024*k,.096-.009*k],.00088,thread,.093,9);
         }
       }
-      stroke(head,[0,-.041,.105],[s*.012,-.054,.1033],[s*.028,-.042,.10616],.00164,kind===4?shyPink:ink,.36);
+      stroke(head,[0,-.0408,.1056],[s*.013,-.055,.1033],[s*.0274,-.0402,.1088],.00183,kind===4?shyPink:ink,.26);
     }
     const nose=kind===4||long?rgb(0x573739):rgb(0xe47877);
     ell(head,0,-.027,.107,.011,.0077,.0069,(x,y,z)=>mul(nose,.87+.37*y+.07*z),18,11,'nose');
@@ -385,7 +463,7 @@ function buildCats(B,spots){
     ell(jaw,0,-.019,-.001,.0185,.022,.009,(x,y,z)=>blend(palate,gum,ease(.47-.53*y)),16,11,'nose');
     ell(jaw,0,-.029,.005,.0125,.0071,.0038,tongueTint,12,8);
     if(close)for(const side of [-1,1])
-      ell(jaw,side*.0112,-.0045,.0055,.0029,.006,.0023,white,8,6,'nose',-side*.127);
+      ell(jaw,side*.0112,-.00415,.0054,.00266,.00493,.00209,white,8,6,'nose',-side*.127);
     ell(tongue,0,-.004,.006,.011,.011,.004,tongueTint,12,8);
     if(close)stroke(tongue,[0,.001,.01],[0,-.003,.01],[0,-.007,.01],.0006,shyPink,.24,3);
 
@@ -398,18 +476,25 @@ function buildCats(B,spots){
       [1,-.43,-.02216,-.02275,.77],[.81,.68,-.016,-.016,.58],[0,1,-.01,-.01,.44]
     ];
     function foot(paw,sock,s,f){
-      const fore=f>0,w=fore?.035:.033;
+      const fore=f>0,w=fore?.0372:.034;
       loft(close?12:8,close?24:8,(t,a)=>{
         const u=close?sin(PI*(t-.5)):2*t-1,r=sqrt(1-u*u),y=-sin(a),z=cos(a);
-        const front=max(0,z),broad=r*(1+.543*u*u),groove=abs(u)<.75?max(0,cos(2*TAU*u)):0;
+        const front=max(0,z),broad=r*(1+.374*u*u),groove=abs(u)<.75?max(0,cos(2*TAU*u)):0;
         const cut=front*front*groove*groove;
-        const heel=.0267*y*(1-.195*cut)-.0041*front;
+        // Bring the furry crown up around the wrist while keeping the
+        // toe pads and flat sole exactly on the original ground plane.
+        const cuff=fore?max(0,y)*(1-front):0;
+        const heel=(.0267+.0051*cuff)*y*(1-.195*cut)-.0041*front;
         const sole=-.02234-.0036*front**4-.0011*u*u+.00134*abs(z);
         const h=max(sole,broad*heel-.0194*front*max(-y,0)*min(1,broad*1.6));
-        const d=.037*z*(1+.15*front-.136*cut);
-        const c=mul(sock,(.91+.115*y)*(1-.43*cut-.09*abs(u)**4));
+        const d=.037*z*(1+.15*front-.123*cut);
+        // Comb the coat over the crown of the paw. At the ankle its
+        // normals follow the wrist, fading to the grooves above each toe.
+        const ankle=fore?ease((h-.003)/.018):0;
+        const c=mul(sock,damp((.91+.115*y)*(1-.43*cut-.09*abs(u)**4),.973,ankle));
         vertex(paw,w*u,h,.002+broad*d,
-          u*.85-.61*front*front*groove*sin(2*TAU*u),y*r,z*.62*r,c);
+          damp(u*.85-.61*front*front*groove*sin(2*TAU*u),1.24*u,ankle),
+          damp(y*r*(1-.46*cuff),.403*r,ankle),damp(z*.62*r,.186+1.21*broad*z,ankle),c);
       });
       if(!close)return;
       // Soft pads with a shaded edge sunk into the sole. Two lobes face
@@ -440,29 +525,35 @@ function buildCats(B,spots){
           const y=-.088+.117*sin((t-.5)*PI),x=sin(a),z=cos(a);
           const top=clamp((y+.002)/.031),wrist=clamp((-.179-y)/.026);
           const cap=sqrt(max(0,1-top*top-wrist*wrist));
-          const u=clamp((y+.16)/.124),w=.0274+.0176*ease(u);
-          const ny=w*(top/.031-wrist/.026)-.852*u*(1-u)*cap*cap;
+          const u=clamp((y+.16)/.124),w=.0275+.0175*ease(u)+.0022*ease((-.135-y)/.04);
+          const ny=w*(top/.031-wrist/.026)-.789*u*(1-u)*cap*cap
+            +(.261+.051*z)*ease((-.141-y)/.038);
           // Let the coat flow from the bib onto each shoulder. Match
           // its fur normals at the crease, fading back to the forearm
           // profile as the paw reaches out or turns away from the light.
-          const side=s*x,join=fade(y+.089-.028*side,.062)*fade(z-.18,.67)*ease((-y+.013)/.034);
-          const shoulder=bodyColor(.425*s+.314*x,-.397+.31*side,.762+.062*z-.12*side);
+          const side=s*x,ruff=long?.014+.006*side:0;
+          const join=fade(y+ruff+.088-.027*side,.061)*fade(z-.113,.54)*ease((-y+.013)/.034);
+          const shoulder=long?bodyColor(.33*s+.24*x,-.518+.17*side,.61+.174*z):
+            bodyColor(.394*s+.297*x,-.43+.263*side,.592+.198*z-.024*side);
           const stripe=kind===0||kind===3?blend(stock,shade,.66*fade(cos(124*y+.56*x-.64*z)-.27,1.17)):stock;
-          const c=blend(sock,blend(stripe,shoulder,fade(y+.091-.016*side,.051)),fade(y+.139+.006*side,.035));
-          const underChest=.704+.26*ease((-.063-y+.02*side)/.085);
-          vertex(upper,x*w*cap,y,z*w*cap,
-            damp(x*cap,s*(.48+.38*side),.9*join),damp(ny,-.743+.21*side,.95*join),damp(z*cap,.502,.94*join),
+          const c=blend(sock,blend(stripe,shoulder,fade(y+ruff+.091-.016*side,.051)),fade(y+.139+.006*side,.035));
+          const underChest=damp(.713+.027*side,.973,ease((-.062-y+.02*side)/.085));
+          const flare=body?0:.012*fade(y+ruff+.052-.03*side,.043)*fade(z-.476,.752);
+          vertex(upper,x*w*cap,y,(z*w+flare)*cap,
+            damp(x*cap,s*(long?.414+.255*side:.531+.333*side),.94*join),
+            damp(ny,long?-.763+.247*side:-.741+.301*side,.97*join),
+            damp(z*cap,long?.468-.076*side:.434-.069*side,.97*join),
             mul(c,underChest),ease((-.027-y)/.142),lower);
         });
       }else{
         // Roll the thigh into the haunch and shade the inside of the knee.
         loft(close?18:9,close?12:6,(t,a)=>{
           const lat=(t-.5)*PI,y=sin(lat),x=cos(lat)*sin(a),z=cos(lat)*cos(a);
-          const top=fade(y-.34,.86)*fade(s*x+.13,.76);
+          const top=fade(y-.26,.82)*fade(s*x+.17,.77);
           const c=bodyColor(.571*s+.433*x,.55*y+.236*z-.247,.347*z-.456);
-          const occlusion=.808+.13*s*x-.11*z-.076*top;
-          vertex(upper,x*.057,-.039+y*.094,z*.072,
-            x+.84*s*top,.606*y-.52*top,.792*z-.27*top,mul(c,occlusion));
+          const occlusion=.83+.113*s*x-.087*z-.038*top;
+          vertex(upper,x*.059,-.038+y*.096,z*.075,
+            x+.98*s*top,.614*y-.425*top,.787*z-.333*top,mul(c,occlusion));
         });
         // Let the hock follow the thigh above the heel, including the long
         // forward stride where two rigid capsules used to part at the knee.
@@ -485,17 +576,19 @@ function buildCats(B,spots){
       const band=t+.016*nx+.012*ny*sin(15*t),stripe=fade(cos(band*39.4)-.065,.99);
       const c=kind===0||kind===3?blend(blend(base,shade,stripe),bib,fade(band-.94,.033)):
         kind===1?blend(shade,red,fade(band-.74,.038)):kind===2?blend(base,bib,fade(band-.84,.044)):
-        kind===6?blend(base,red,fade(cos(band*17.21)-.35,.73)):long?blend(red,shade,ease(t*2.3)):base;
+        kind===6?blend(base,red,fade(cos(band*17.21)-.35,.73)):long?blend(blend(base,red,ease(t*5.7)),shade,ease(t*2.3)):base;
       vertex(tail[k],nx*r,ny*r,-.035*u,nx*radial,ny*radial,-tip,
-        mul(c,.944+.111*ny*radial-.18*ease(1-t*7)),u,tail[k+1]);
+        mul(c,.944+.111*ny*radial-.127*ease(1-t*7)),u,tail[k+1]);
     },false);
     const mesh=new T.BufferGeometry();
-    mesh.setIndex(idx);
-    mesh.setAttribute('position',new T.Float32BufferAttribute(pos,3));
-    mesh.setAttribute('normal',new T.Float32BufferAttribute(norm,3));
+    mesh.setAttribute('position',body?.position||new T.Float32BufferAttribute(pos,3));
+    mesh.setAttribute('normal',body?.normal||new T.Float32BufferAttribute(norm,3));
+    if(!body)outlines[shape]=mesh.attributes;
     mesh.setAttribute('color',new T.Float32BufferAttribute(cols,3));
-    mesh.setAttribute('skinIndex',new T.Uint8BufferAttribute(skin,4));
-    mesh.setAttribute('skinWeight',new T.Uint16BufferAttribute(weights,4,true));
+    mesh.setIndex(shared?.index||idx);
+    mesh.setAttribute('skinIndex',shared?.attributes.skinIndex||new T.Uint8BufferAttribute(skin,4));
+    mesh.setAttribute('skinWeight',shared?.attributes.skinWeight||new T.Uint16BufferAttribute(weights,4,true));
+    if(!shared)topology[level]=mesh;
     templates.set(key,mesh);
     return mesh;
   }
@@ -510,7 +603,18 @@ function buildCats(B,spots){
   const shadeMat=new T.MeshBasicMaterial({color:0x2c1924,map:shadeTex,opacity:.49,transparent:true,depthWrite:false,
     polygonOffset:true,polygonOffsetFactor:-1,polygonOffsetUnits:-1});
   const shadowPlane=new T.PlaneGeometry(1,1).rotateX(-PI/2);
-  const shadows=new T.InstancedMesh(shadowPlane,shadeMat,max(1,(spots.length+1)*5));
+  // Fit the ground at the four corners once. The shadow and the path
+  // in front of the door share a frame, with extra room for a water bowl.
+  const doorsteps=(B.catShelters||[]).map(({id,x,z,yaw,style})=>{
+    const sn=sin(yaw),cs=cos(yaw);
+    const h=(u,v)=>B.floor(x+cs*u+sn*v,z-sn*u+cs*v);
+    // Sample the wider footprint of the wooden plinth and bowl so the
+    // contact patch follows the sloping lawn at the north end of campus.
+    const r=style?.371:.48,a=h(-r,-r),b=h(r,-r),c=h(r,r),d=h(-r,r);
+    return {id,x,z,y:(a+b+c+d)/4,yaw,style,sn,cs,limit:style?.768:.856,
+      w:style?1.19:1.29,d:style?1.164:1.121,rx:(a+b-c-d)/(4*r),rz:(b+c-a-d)/(4*r)};
+  });
+  const shadows=new T.InstancedMesh(shadowPlane,shadeMat,(spots.length+1)*5+doorsteps.length);
   const shadowM=new T.Matrix4(),eul=new T.Euler(),scl=new T.Vector3();
   shadows.frustumCulled=false;shadows.count=0;shadows.name='爪印与接触阴影';
   shadows.instanceMatrix.setUsage(T.DynamicDrawUsage);catGroup.add(shadows);
@@ -571,11 +675,29 @@ function buildCats(B,spots){
     sit:1,loaf:0,stand:0,look:0,pitch:0,stretch:0,inspect:0,side:i%2?1:-1,
     size:.917+((i*17+3)%10)*.012,footY:0
   }));
+  // Keep one real resident per site. Landmarks, stories and the map stay
+  // at the original spots, even when the cat is sitting by its doorstep.
+  for(const s of states){
+    const homes=doorsteps.filter(h=>h.id===s.i);
+    if(!homes.length)continue;
+    const a=homes[0],b=homes[1]||a,paired=a!==b;
+    const x=(a.x+b.x)/2,z=(a.z+b.z)/2,yaw=(a.yaw+b.yaw)/2;
+    const sn=sin(yaw),cs=cos(yaw),side=s.x<x?-1:1;
+    const front=paired ? .765 : a.style ? .789 : .923,offset=paired?0:side*.504;
+    const X=x+front*sn+offset*cs,Z=z+front*cs-offset*sn;
+    if(!B.free(X,Z,.36)||abs(B.floor(X,Z)-B.floor(s.x,s.z))>.125||
+       homes.some(p=>clearance(p,X,Z)<0))continue;
+    s.porch=homes;s.homeX=s.x=X;s.homeZ=s.z=Z;
+    s.bedYaw=s.yaw=atan2(spots[s.i].x-X,spots[s.i].z+2.34-Z);
+  }
+  // Trim only the tall meadow tufts at the fixed seats. The clearing
+  // stays put when a cat gets up to follow a visitor.
+  B.catSeats=states.filter(s=>s.porch).map(s=>({x:s.x,z:s.z}));
   const localCats=[];
   if(B.traffic)B.traffic.cats=localCats;
   let portrait=-1,loved=-1;
-  function focus(i){
-    if(!states[i]){portrait=-1;return}
+  function focus(i,arrival=false){
+    if(!states[i]||(arrival&&states[i].porch)){portrait=-1;return}
     if(portrait===i)return;
     portrait=i;
     const s=states[i];s.focusTime=0;s.yaw=0;s.look=0;s.pitch=0;s.speed=0;s.sit=1;s.loaf=0;s.stand=0;
@@ -614,14 +736,16 @@ function buildCats(B,spots){
       finishDuet();
       const lead=states[i],ax=lead.x,az=lead.z,h=B.floor(ax,az);
       let site=null;
-      // Face each other along the bank to keep the eastern footpath clear.
+      // Keep the visitor on the lawn. From the lake marker the pair
+      // should read side by side instead of one hiding the other.
       const riverside=ax< -320&&ax> -333&&az> -381&&az< -333;
-      const start=riverside?PI*.538:0;
+      const start=riverside ? (lead.porch ? .76 : PI*.538) : 0;
       for(const turn of [0,.38,-.38,.817,-.817,PI,PI-.43,PI+.43,1.357,-1.357,2,-2]){
         const diff=start+turn;
         const u=cos(diff),v=sin(diff),bx=ax+u*1.059,bz=az+v*1.059;
         if(!B.free(bx,bz,.353)||!free(bx,bz,h)||!B.free(ax+.53*u,az+.53*v,.196))continue;
-        if(overlaps(waters,bx,bz,.295))continue;
+        if(overlaps(waters,bx,bz,.295)||lead.porch?.some(p=>clearance(p,bx,bz)<.08))continue;
+        if(riverside&&lead.porch&&typeof isGrass==='function'&&!isGrass(bx,bz))continue;
         if(states.some(s=>s.i!==i&&s.i!==j&&(s.x-bx)**2+(s.z-bz)**2<.798**2))continue;
         site={ax,az,bx,bz,u,v};break;
       }
@@ -650,6 +774,9 @@ function buildCats(B,spots){
     }
     return {ax,az,bx,bz};
   }
+  // Keep a clear route back from the lawn. A walker's radius does not
+  // account for a cat's muzzle or the sweep of its tail during a turn.
+  function clearance(p,x,z){return (x-p.x)*p.sn+(z-p.z)*p.cs-p.limit}
   function move(s,t,dt,ctx,dx,dz,d,focusOn){
     const friendly=s.temper==='爱撒娇',drowsy=s.temper==='贪睡',activePatrol=s.temper==='巡逻';
     const rate=1-exp(-dt*(drowsy?4.7:6.8));
@@ -660,12 +787,20 @@ function buildCats(B,spots){
     const toward=atan2(dx,dz),home=atan2(s.homeX-s.x,s.homeZ-s.z);
     const drift=Math.hypot(s.homeX-s.x,s.homeZ-s.z);
     let yaw=s.yaw,speed=0;
+    // Let people watch a resting cat from a few steps away. Crouching
+    // still calls it over and shy residents keep their usual distance.
+    const resting=s.bedYaw!=null&&!petting&&!ctx.crouch&&d>2.14;
     const approach=ctx.crouch?.71:friendly?.765:.94;
     const beat=(t+s.phase)%17.5;
+    const patrolLap=activePatrol&&(!resting||!near&&beat<6.4);
+    const returning=resting&&!patrolLap&&drift>.115;
     if(focusOn){s.focusTime+=dt;yaw=0}
     else if(scared){
       yaw=toward+PI;
       if(drift<1.68)speed=.98;
+    }else if(resting&&!patrolLap){
+      if(returning){yaw=home;speed=clamp(drift*1.45,.153,.58)}
+      else yaw=near?toward:s.bedYaw+.124*sin(t*.25+s.phase);
     }else if(near){
       yaw=toward;
       if(!cautious&&d>approach+.17&&drift<1.74&&!petting)speed=clamp((d-approach)*.81,0,.77);
@@ -674,14 +809,22 @@ function buildCats(B,spots){
         yaw=toward+s.side*(.78+.41*sin(s.petLeft*2.65));
         speed=.254;
       }
-    }else if(activePatrol&&beat<10.9){
+    }else if(patrolLap&&beat<10.9){
       const a=s.phase+t*.57;
       const u=s.homeX+.93*sin(a)-s.x,v=s.homeZ+.719*cos(a)-s.z;
       yaw=atan2(u,v);
       speed=clamp(Math.hypot(u,v)*1.24,.05,.525);
     }else if(drift>.16){yaw=home;speed=clamp(drift*1.4,.18,.61)}
     else yaw=sin(s.phase*1.87)*2.54+.35*sin(t*.16+s.phase);
-    if(near&&!focusOn&&!scared&&!petting&&d>1.15&&abs(wrap(yaw-s.yaw))<.56)yaw=s.yaw;
+    if(speed&&s.porch)for(const p of s.porch){
+      const space=clearance(p,s.x,s.z);
+      if(space>=.22||cos(yaw-p.yaw)>=0)continue;
+      // Shy residents dart sideways along the front rather than through
+      // the wall. Others wait if the visitor is on the far side.
+      if(scared)yaw+=wrap(p.yaw+s.side*1.24-yaw)*ease(1-space/.22);
+      else if(!returning)speed*=ease(space/.144);
+    }
+    if(near&&!focusOn&&!scared&&!petting&&!returning&&d>1.15&&abs(wrap(yaw-s.yaw))<.56)yaw=s.yaw;
     s.yaw=wrap(s.yaw+wrap(yaw-s.yaw)*(1-exp(-dt*(scared?10:4.7))));
     s.speed=damp(s.speed,speed,rate);
     const active=s.speed>.068&&!focusOn;
@@ -690,13 +833,15 @@ function buildCats(B,spots){
       let crossed=false;
       for(const a of [0,.67*s.side,-.67*s.side,1.28*s.side,-1.28*s.side]){
         const X=s.x+increment*sin(s.yaw+a),Z=s.z+increment*cos(s.yaw+a);
+        if(s.porch?.some(p=>clearance(p,X,Z)<0))continue;
         if(Math.hypot(X-s.homeX,Z-s.homeZ)>1.98||!free(X,Z,s.footY))continue;
         s.x=X;s.z=Z;s.gait+=increment/.397;s.yaw=wrap(s.yaw+a*rate*.45);crossed=true;break;
       }
       if(!crossed)s.speed=0;
     }
-    const nap=!near&&!focusOn&&!petting&&drowsy&&drift<.18;
-    const stand=active||(!focusOn&&petting)||(!focusOn&&activePatrol&&beat<12.1);
+    const dozing=resting&&!activePatrol&&beat>6.5&&beat<11.4;
+    const nap=!near&&!focusOn&&!petting&&(drowsy||dozing)&&drift<.18;
+    const stand=active||(!focusOn&&petting)||(!focusOn&&patrolLap&&beat<12.1);
     const stretching=nap?ease(1-abs(beat-8.5)/3.8):0;
     s.stretch=damp(s.stretch,stretching,rate);
     s.inspect=damp(s.inspect,!focusOn&&near&&!petting&&!active&&s.temper==='好奇'?1:0,rate);
@@ -722,11 +867,12 @@ function buildCats(B,spots){
     r[jaw].scale.set(call?.69+.49*call:.001,.001+call,.001+call);
     const petEase=pet?min(1,s.petLeft*2.9,(3.4-s.petLeft)*5.4):0;
     const step=clamp(s.speed/.41)*walk,trot=TAU*(s.gait%1),breath=.0042*sin(t*2.97+phase);
-    const smile=petEase>.29||nap>.62;
+    const smile=max(ease(petEase*1.36),ease((nap-.185)*1.514));
     const wave=portraitMode?max(0,1-abs((s.focusTime%7.55)-1.4)/.92):0;
     const curious=s.inspect*ease(1-abs((t+phase)%8.6-2.9)/1.21);
     const pawWave=max(ease(wave),.64*curious,.295*reply)*(1-.63*petEase);
-    const cuddle=s.temper==='爱撒娇'&&!portraitMode?petEase*(1-step):0;
+    const snuggle=s.temper==='爱撒娇'&&!portraitMode?petEase*(1-step):0;
+    const kneading=s.bedYaw!=null?nap*.32*ease(1-abs((t+phase)%17.5-10.16)/1.13):0;
     const lean=s.side*.033*petEase*sin(t*4.42);
     obj.position.set(s.x,foot+.006,s.z);obj.rotation.y=s.yaw;obj.scale.setScalar(s.size);
     const sn=sin(s.yaw),cs=cos(s.yaw),center=-.015-.023*sit;
@@ -759,9 +905,11 @@ function buildCats(B,spots){
     // Relaxed cats return a longer, slower blink when a visitor stays.
     // Keep the eyes open in the portrait camera unless smiling or asleep.
     const blinkTime=(t+phase)%(4.68+.17*s.kind);
-    const slow=s.close&&!q&&walk<.15&&(s.trust||s.temper==='爱撒娇'||s.temper==='贪睡');
-    const closure=smile?1:portraitMode?0:max(.284*call,
+    const slow=s.close&&!q&&walk<.15&&(s.trust||s.bedYaw!=null||s.temper==='爱撒娇'||s.temper==='贪睡');
+    const closure=portraitMode?smile:max(smile,.284*call,
       ease(1-abs(blinkTime-.13)/.108),ease(1-abs(blinkTime-3.134)/(slow?.414:.096)));
+    // Bring in the curved eyelid before the last sliver of iris disappears.
+    const lidScale=max(.001,ease((closure-.618)/.18));
     for(let i=0;i<2;i++){
       const sign=i?1:-1;
       const flick=(t+phase+.67*i)%4.308,jerk=ease(1-abs(flick-.192)/.149);
@@ -769,9 +917,10 @@ function buildCats(B,spots){
       r[ears[i]].rotation.set(-.086-.37*petEase+.18*jerk-.22*arch,(.123+.4*arch+.32*listen)*sign,
         -sign*(.039+.07*sin(1.725*t+phase+i)+.398*jerk+.21*nap+.183*petEase+.576*arch+.31*reply));
       r[eyes[i]].rotation.set(0,.421*sign,.072*sign);
-      r[eyes[i]].scale.set(closure>.82?.001:1,max(.001,1-closure),closure>.82?.001:1);
+      if(closure>=.798)r[eyes[i]].scale.setScalar(.001);
+      else r[eyes[i]].scale.set(1,1-closure,1);
       r[lids[i]].rotation.set(0,.421*sign,.086*sign);
-      r[lids[i]].scale.setScalar(closure>.8?1:.001);
+      r[lids[i]].scale.setScalar(lidScale);
     }
     r[tongue].scale.setScalar(.001+clamp(petEase*1.59-.76)*(.88+.12*sin(7.48*t)));
     for(const [upper,lower,paw,side,f] of legs){
@@ -783,7 +932,8 @@ function buildCats(B,spots){
       const X=x+side*raised*(.036+.016*sin(12*t));
       const y=(front?shoulderY-.006:rumpY)+x*pawSlopeX;
       const z=front?shoulderZ:-.112;
-      const knead=front?cuddle*max(0,sin(t*9.13+side*PI*.5)):0;
+      const knead=front?snuggle*max(0,sin(t*9.13+side*PI*.5))+
+        kneading*max(0,sin(t*5.17+side*PI*.5)):0;
       const pawZ=(front?.131:-.088)+stride+.045*nap+(front?.013:.048)*sit+.045*raised+
         (front?.108:-.034)*s.stretch+.019*knead;
       const px=s.x+(X*cs+pawZ*sn)*s.size,pz=s.z+(pawZ*cs-X*sn)*s.size;
@@ -848,7 +998,7 @@ function buildCats(B,spots){
     catGroup.visible=!ctx.indoor;
     if(!catGroup.visible)return;
     shadows.count=0;
-    const fill=(ctx.night||0)*(portrait>=0?.019:.006);
+    const fill=(ctx.night||0)*.006;
     furMaterial.emissive.setRGB(fill,fill*.78,fill*.72);
     for(const h of hearts)h.visible=false;
     const cam=ctx.camera,checkCamera=cam&&cam.isCamera;
@@ -872,11 +1022,19 @@ function buildCats(B,spots){
            (s.x-dispute.site.ax)**2+(s.z-dispute.site.az)**2<5.5**2)){
         if(s.model)s.model.obj.visible=false;continue;
       }
-      const dx=ctx.x-s.x,dz=ctx.z-s.z,d2=dx*dx+dz*dz,photo=!s.debate&&portrait===s.i;
+      const dx=ctx.x-s.x,dz=ctx.z-s.z,d2=dx*dx+dz*dz;
+      // Walking away from a map greeting must release the close mesh.
+      if(portrait===s.i&&d2>12*12)portrait=-1;
+      const photo=!s.debate&&portrait===s.i;
       s.petLeft=max(0,s.petLeft-delta);
       if(!photo&&d2>51*51){
         if(s.model)s.model.obj.visible=false;
-        if(s.wasNear){s.x=s.homeX;s.z=s.homeZ;s.speed=0;s.wasNear=false}
+        if(s.wasNear){
+          s.x=s.homeX;s.z=s.homeZ;s.speed=0;s.wasNear=false;
+          if(s.bedYaw!=null){
+            s.yaw=s.bedYaw;s.sit=1;s.loaf=s.stand=s.look=s.pitch=s.stretch=s.inspect=0;
+          }
+        }
         continue;
       }
       const y=B.floor(s.x,s.z);s.footY=y;
@@ -905,6 +1063,11 @@ function buildCats(B,spots){
       s.model.obj.visible=true;
       localCats.push({x:s.x,z:s.z});
       pose(s,elapsed,ctx,false);
+    }
+    for(const p of doorsteps){
+      if((p.x-ctx.x)**2+(p.z-ctx.z)**2>19**2)continue;
+      test.center.set(p.x,p.y,p.z);
+      if(!checkCamera||frustum.intersectsSphere(test))contact(p.x,p.y+.002,p.z,p.yaw,p.w,p.d,p.rx,p.rz);
     }
     shadows.visible=shadows.count>0;
     if(shadows.visible){
@@ -1007,59 +1170,331 @@ function frameKitty(m,x,y,z,d){
     360/PI*atan2(Math.tan(PI/10),t));
 }
 
+// A pattern is sewn once, then stamped into the existing campus tiles.
+// Shared rings keep the doorway round even at the two ends of the cut.
+function shelterPanels(){
+  const layers=[];
+  function sew(rows,material=MM.fleece,closed=true,layer=0){
+    const {position,finish,index}=layers[layer]??={position:[],finish:[],index:[]};
+    function vertex([x,y,z,c,gain=1]){
+      position.push(x,y,z);
+      const [r,g,b]=rgb(c);
+      finish.push(min(255,round(r*gain)),min(255,round(g*gain)),min(255,round(b*gain)),material);
+      return position.length/3-1;
+    }
+    let last;
+    for(const row of rows){
+      const ring=[];
+      for(const p of row)ring.push(ring.length&&p===row[0]?ring[0]:vertex(p));
+      if(last){
+        const n=max(last.length,ring.length);
+        for(let i=0;i<n-(closed?0:1);i++){
+          const a=last[i%last.length],b=last[(i+1)%last.length];
+          const d=ring[i%ring.length],e=ring[(i+1)%ring.length];
+          if(a!==b)index.push(a,b,e);
+          if(d!==e)index.push(a,e,d);
+        }
+      }
+      last=ring;
+    }
+  }
+  const loop=(n,f)=>Array.from({length:n},(_,i)=>f(TAU*i/n,i));
+  const geometry=()=>layers.map(({position,finish,index})=>{
+    const g=new T.BufferGeometry();
+    g.setAttribute('position',new T.Float32BufferAttribute(position,3));
+    g.setAttribute('finish',new T.Uint8BufferAttribute(finish,4,true));
+    g.setIndex(index);g.computeVertexNormals();
+    return g;
+  });
+  return {sew,loop,geometry};
+}
+
+function catBedPattern(pumpkin){
+  const {sew,loop,geometry}=shelterPanels();
+  const count=28,mouth=[],detail=1;
+  if(pumpkin){
+    // Eight stuffed segments taper into a recessed crown. The front two
+    // stop at a continuous oval instead of meeting at a triangular notch.
+    const shell=[];
+    function section(y,r,gap,c){
+      const edge=.92*r/Math.SQRT2,depth=.992*sqrt(r*r-gap*gap);
+      const row=[];
+      for(let i=0;i<=32;i++){
+        const j=min(i,32-i),side=i<=16?1:-1,a=TAU*i/32;
+        const seam=(.5+.5*cos(8*a))**2;
+        if(j<4){
+          const t=j/4,fold=sin(PI*t);
+          row.push([side*mix(gap,edge,t),y,mix(depth,edge,t)+.076*r*fold,c,.93+.083*fold]);
+        }else{
+          const rad=r*(1-.08*seam);
+          row.push([rad*sin(a),y-.022*seam*smooth((y-.39)/.21),rad*cos(a),c,1-.157*seam]);
+        }
+      }
+      if(!gap)row[32]=row[0];
+      shell.push(row);
+      return row;
+    }
+    shell.push([[0,-.034,0,'#763c27']]);
+    section(-.032,.27,0,'#79391f');section(.004,.289,0,'#a44824');
+    for(let i=0;i<=count/2;i++){
+      const a=TAU*i/count,y=.294-.232*cos(a);
+      const r=.402*sqrt(1-((y-.277)/.354)**2);
+      const gap=i&&i<count/2?.235*sin(a):0;
+      const row=section(y,r,gap,y<.084?'#da6d29':y<.15?'#f58930':y<.32?'#ffa234':y<.46?'#ffb03e':'#ffc054');
+      mouth[i]=row[0];
+      if(gap)mouth[count-i]=row[32];
+    }
+    section(.574,.23,0,'#ffb441');section(.604,.158,0,'#ffa43c');
+    section(.612,.091,0,'#f28b29');section(.597,.058,0,'#bd6927');
+    shell.push([[0,.588,0,'#884322']]);
+    sew(shell,MM.plush,false);
+    // A curved stalk, two soft folded leaves and a lighter midrib.
+    sew([[.073,.587,0,'#697134'],[.047,.615,0,'#90a049'],[.034,.653,.003,'#85a151'],
+      [.031,.691,.017,'#648544'],[.028,.708,.031,'#41643f'],[.019,.712,.032,'#a0b452']]
+      .map(([r,y,x,c])=>loop(10,a=>[x+r*sin(a),y-.012*sin(a),r*cos(a),c]))
+      .concat([[[.031,.712,0,'#bfcc75']]]));
+    for(const s of [-1,1]){
+      const leaf=Array.from({length:10},(_,i)=>{
+        const t=i/9,f=sin(PI*t),x=.011+s*(s<0?.224:.157)*t;
+        const z=.02+(s<0?.102:.061)*t,y=.656+(s<0?.045:-.058)*t+.069*f;
+        return [-1,-.49,-.066,0,.066,.49,1].map(u=>{
+          const w=u*(.002+.074*f);
+          return [x-s*w*.45,y-.76*w-.41*abs(w)-.008*f*u*u,z+.84*w,
+            !u?'#ebcd6e':abs(u)<.12?'#789c45':u<0?'#739f52':'#4f8a4f',.86+.16*f];
+        });
+      });
+      sew(leaf,MM.fleece,false,detail);
+    }
+    // Curl a short green tendril around the stem, above the snow line.
+    const vine=Array.from({length:15},(_,i)=>{
+      const t=i/14,a=t*TAU*1.12,r=.046-.034*t;
+      const x=.031+r*sin(a),y=.731-r*cos(a),z=.011+.034*t;
+      return loop(6,b=>{
+        const w=.008-.004*t;
+        return [x+w*sin(b)*sin(a),y-w*sin(b)*cos(a),z+w*cos(b),'#8fab4d',.9+.1*cos(b)];
+      });
+    });
+    sew(vine,MM.fleece,true,detail);
+  }else{
+    // A gently flattened cross section lets the tunnel settle on the
+    // grass. Compress the pile at the seam behind the two ears.
+    const arch=(r,lo,hi,z,c)=>loop(count,a=>{
+      const sn=sin(a),cs=cos(a),base=cs>0;
+      const x=r*(base?Math.sign(sn)*pow(abs(sn),.62):sn);
+      const y=.266+(base?(lo-.266)*pow(cs,lo<.03?.405:.62):(.266-hi)*cs);
+      return [x,y,z,c,.69+.31*smooth(y/.19)];
+    });
+    mouth.push(...arch(.267,.049,.516,.323,'#f0a096'));
+    sew([mouth,arch(.31,-.008,.554,.309,'#ffbcac'),arch(.337,-.035,.567,.27,'#f59485'),
+      arch(.343,-.039,.574,.219,'#e88074'),arch(.341,-.043,.57,.202,'#c3635e'),
+      arch(.352,-.043,.581,.179,'#f69885'),arch(.354,-.043,.584,-.222,'#ffafa0'),
+      arch(.339,-.039,.574,-.292,'#e58b80'),arch(.305,-.019,.549,-.327,'#d87d70'),
+      arch(.272,.03,.519,-.335,'#ffac93'),[[0,.275,-.339,'#e27c74']]],MM.plush);
+  }
+  // An unbroken fleece welt rolls into the opening. Warm, occluded
+  // colours recede into the lining, with no snow reaching the pillow.
+  const center=pumpkin?.294:.266;
+  const surround=(scale,depth,c)=>mouth.map(([x,y,z])=>[x*scale,center+(y-center)*scale,z+depth,c]);
+  const inner=surround(.776,-.036,'#b6654e');
+  const chamber=(rx,ry,z,c)=>loop(count,a=>{
+    const y=cos(a);
+    return [rx*sin(a),.285-ry*(y>0?pow(y,.63):y),z,c];
+  });
+  sew([surround(1,0,pumpkin?'#ef8534':'#b85850'),surround(.971,.017,pumpkin?'#ffc464':'#fcada1'),
+    surround(.941,.032,'#ffdea0'),surround(.875,.041,'#fff5d7'),
+    surround(.81,.031,'#fff1d9'),surround(.772,.009,'#f7c19a'),inner,
+    chamber(.249,.222,.187,'#b9745b'),chamber(.267,.231,-.087,'#925447'),
+    chamber(.181,.162,-.217,'#814241'),[[0,.283,-.282,'#673941']]]);
+  // Recessed centre, raised edge and contrasting piping, all in one mesh.
+  sew([[.255,.048,'#90513d'],[.268,.075,'#cf7f66'],[.27,.096,'#ffce9f'],
+    [.267,.104,'#ed9c77'],[.238,.126,'#fff0cb'],[.178,.13,'#ffdbaf'],
+    [.106,.114,'#e8ad8c']].map(([r,y,c])=>loop(20,a=>{
+      const k=1+.085*sin(2*a)**2;
+      return [k*r*sin(a),y+.003*cos(6*a),.015+k*r*cos(a),c];
+    }))
+    .concat([[[0,.105,.018,'#cd8e75']]]),MM.fleece,true,detail);
+  if(!pumpkin){
+    for(const s of [-1,1]){
+      // Sew the pink inset into the same rounded ear as the back.
+      const ear=(r,z,c)=>loop(16,a=>{
+        const u=-cos(a),w=sin(a)*(1-.52*u);
+        return [s*(.195+r*(.024*u+.084*w)),.546+r*.13*u,z-.029*r*u,c];
+      });
+      sew([[[s*.195,.546,.103,'#b45758']],ear(.8,.118,'#e87f74'),ear(1,.169,'#ffb3a2'),
+        ear(.96,.216,'#ffc4b0'),ear(.78,.247,'#ffe5c2'),ear(.65,.248,'#fff5d7'),
+        ear(.56,.247,'#df766b'),[[s*.195,.546,.255,'#f7a694']]],MM.plush);
+      // Gather the folds into a gold tie and let them flare below it.
+      const folds=[[.498,.001,.251,'#ae534e'],[.447,.011,.24,'#dc746f'],[.388,.061,.24,'#ff9b88'],
+        [.324,.117,.229,'#f99b8a'],[.272,.154,.222,'#dc736c'],[.261,.159,.22,'#ffd087'],
+        [.246,.159,.22,'#fff0b6'],[.239,.155,.224,'#cf635e'],[.209,.133,.244,'#f59289'],
+        [.185,.117,.247,'#ffd7b9']];
+      sew(folds.map(([y,lo,hi,c],j)=>Array.from({length:13},(_,k)=>{
+        const u=k/12,ripple=cos(4*PI*u),gather=smooth(abs(y-.254)/.084);
+        return [s*mix(lo,hi,u),y+(j>7?.012*u+.004*ripple:0),
+          .254+.052*sin(j*PI/10)+(.005+.011*gather)*ripple-.026*u,c,.922+.078*ripple];
+      })),MM.fleece,false,detail);
+    }
+    // A little fabric bow pinned by one ear, with its folds tucked into
+    // a soft, gold centre. Its back sits inside the front seam.
+    const pin=(x,y,z,c)=>[-.198+x+.33*y,.522+y-.33*x,.284+z+.22*x,c];
+    for(const s of [-1,1]){
+      sew([[.005,.019,.006,'#ac4747'],[.027,.032,.025,'#ea6061'],
+        [.062,.047,.03,'#fb776b'],[.073,.032,.02,'#d64f59']]
+        .map(([x,r,d,c])=>loop(10,a=>pin(s*x,r*sin(a),d*cos(a)+.27*sin(a)**2*x,c)))
+        .concat([[pin(.076*s,0,0,'#b44552')]]),MM.fleece,true,detail);
+    }
+    sew([[-.024,.012,'#bc5a43'],[-.009,.026,'#ed974c'],[.014,.027,'#ffcc66'],
+      [.029,.019,'#ffe394']].map(([z,r,c])=>loop(10,a=>pin(r*sin(a),1.07*r*cos(a),z,c)))
+      .concat([[pin(0,0,.035,'#fff4aa')]]),MM.fleece,true,detail);
+  }
+  return geometry();
+}
+
+// Cut both sides of the front board and its bevel from the same curve.
+// Keep the rose quilt and water bowl on the closer detail band.
+function catHousePattern(wall){
+  const {sew,loop,geometry}=shelterPanels();
+  const quilt=1,bowl=2;
+  // Each station describes the inner edge and its matching cut in the wall.
+  const profile=[[0,.125,0,.099],[.068,.134,.074,.108],[.131,.157,.147,.134],
+    [.17,.192,.193,.173],[.186,.236,.214,.229],[.188,.288,.216,.294],
+    [.181,.33,.208,.337],[.195,.382,.223,.385],[.195,.399,.221,.414],
+    [.184,.407,.199,.432],[.166,.404,.158,.428],[.113,.369,.106,.397],
+    [.062,.354,.058,.383],[0,.349,0,.378]];
+  // One subdivision of the cheek and ear. Pin the centre of the sill
+  // and the forehead so the mirrored halves meet without a gap.
+  const arch=[profile[0]];
+  for(let i=1;i<profile.length;i++){
+    const a=profile[i-1],b=profile[i],c=profile[i+1];
+    arch.push(a.map((v,k)=>(v+b[k])*.5),c?b.map((v,k)=>v*.75+(a[k]+c[k])*.125):b);
+  }
+  const tip=arch.reduce((i,p,j)=>p[3]>arch[i][3]?j:i,0);
+  for(const s of [-1,1]){
+    const side=p=>[s*.35,p[1],.304,wall],top=p=>[p[0],.508,.304,wall];
+    const face=(a,b)=>s>0?[a,b]:[b,a];
+    const edge=arch.map(([,,u,v])=>[u*s,v,.304,wall]);
+    sew(edge.slice(0,tip+1).map(p=>face(p,side(p))),MM.wood,false);
+    sew(edge.slice(tip).map(p=>face(p,top(p))),MM.wood,false);
+    const p=edge[tip];
+    sew([face(p,side(p)),face(top(p),top(side(p)))],MM.wood,false);
+  }
+  const rim=arch.concat(arch.slice(1,-1).reverse().map(([x,y,u,v])=>[-x,y,-u,v]));
+  const cut=(t,z,c)=>rim.map(([x,y,u,v])=>[mix(u,x,t),mix(v,y,t),z,c]);
+  sew([cut(0,.304,'#b67347'),cut(1,.318,'#fbbc78'),cut(1,.279,'#78412c')],MM.wood);
+  // Tuck the quilt behind the sill, lifting the two outer edges.
+  const binding=[[.265,.07,'#954249'],[.28,.134,'#ce726d'],[.282,.143,'#ffe6c0'],
+    [.279,.151,'#f39882'],[.25,.168,'#f8ad98'],[.21,.174,'#ffa996'],[.164,.159,'#dc867a'],
+    [.013,.146,'#c66562'],[-.208,.17,'#dc8478'],[-.279,.156,'#aa5753']];
+  sew(binding.map(([z,y,c],j)=>Array.from({length:7},(_,i)=>{
+    const u=(i-3)/3,fold=.005*cos(PI*u*2+.34*j);
+    return [.318*u,y+(j ? .027*u*u+fold : 0),z-(z>0?.048*u**4:0)+fold,c,.99-.19*u*u];
+  })),MM.fleece,false,quilt);
+  const section=[[.049,-.024,'#294e56'],[.051,.004,'#427578'],[.064,.049,'#7cc1ba'],
+    [.06,.059,'#fff7cf'],[.052,.058,'#fff1c1'],[.048,.043,'#377479']];
+  const ring=([r,y,c])=>loop(16,a=>[r*sin(a),y,r*cos(a),c]);
+  sew(section.map(ring),MM.metal,true,bowl);
+  sew([ring([.048,.043,'#8dd2db']),[[0,.043,0,'#cff1f0']]],MM.glass,true,bowl);
+  return geometry();
+}
+
+function appendCatPanel(b,g,lod){
+  const key=batchKey(b.x,b.z)+'/'+lod;
+  if(!triBatches.has(key))triBatches.set(key,new CampusFaces(lod));
+  triBatches.get(key).appendSurface(b,g);
+}
+
+function softCatBed(b,pumpkin,patterns=new Map()){
+  if(!patterns.has(pumpkin))patterns.set(pumpkin,catBedPattern(pumpkin));
+  // Keep the silhouette and the opening at a distance. Pillows, folds
+  // and stitching share the shorter range used for the wooden trim.
+  patterns.get(pumpkin).forEach((g,i)=>appendCatPanel(b,g,i?2:forcedLOD));
+}
 // Small volunteer shelters. Position them before scenery is committed so that
 // the sloped paving, planting mask, shoe contact and actor exclusion agree.
 function campusCatShelters(B){
   if(typeof makeCats!=='function')return [];
-  const houses=[],spots=makeCats();
-  function shelter(b,roof){
-    const cream='#f4efdd',wall='#d8dbc7',trim='#38545c',wood='#976b52';
+  const houses=[],spots=makeCats(),patterns=new Map();
+  function shelter(b,roof,style){
+    if(style){
+      const pumpkin=style==='pumpkin';
+      b.block(0,0,pumpkin?.704:.688,.698);
+      b.clear(0,.12,1.06,1.28);
+      softCatBed(b,pumpkin,patterns);
+      return;
+    }
+    const cream='#f4efdd',wall='#f3d5aa',trim='#38545c',wood='#a56842';
+    const jade=roof==='#586765'?'#83958a':'#62a39d',saved=forcedLOD;
     b.block(0,0,.709,.611);b.clear(0,0,.98,.95);
-    b.box(0,-.052,0,.681,.121,.592,'#644938',0,'wood');
-    b.box(0,.038,0,.712,.072,.619,wood,0,'wood');
-    b.box(0,.281,-.291,.693,.451,.031,wall,0,'wood');
-    b.box(0,.105,.022,.58,.054,.471,'#a46379');
-    b.oval(0,.131,.06,.278,.052,.208,'#db9ba4','flat',12);
-    b.box(0,.506,0,.708,.017,.612,cream,0,'wood');
-    for(const s of [-1,1]){
-      b.box(s*.335,.279,0,.034,.457,.602,cream,0,'wood');
-      b.face([[0,.739,.304],[s*.355,.508,.304],[0,.508,.304]],cream,'wood');
-      b.face([[0,.739,-.304],[s*.355,.508,-.304],[0,.508,-.304]],wall,'wood');
-      for(const side of [-1,1]){
-        b.beam([0,.748,side*.346],[s*.416,.475,side*.346],.044,.032,roof,'wood');
-        b.rod([s*.341,.072,side*.285],[s*.341,.521,side*.285],.013,wall);
+    try{
+      // The siding, roof and doorway share one distance band. The arch is
+      // cut from the front panel, with a bevel and a darker sawn return.
+      forcedLOD=1;
+      b.box(0,-.052,0,.681,.121,.592,'#644938',0,'wood');
+      b.box(0,.038,0,.712,.072,.619,wood,0,'wood');
+      b.box(0,.282,-.291,.695,.453,.031,'#ae754d',0,'wood');
+      b.box(0,.506,0,.708,.017,.612,'#865940',0,'wood');
+      b.box(0,.7505,0,.052,.055,.735,roof,0,'wood');
+      b.face([[-.35,.508,.304],[.35,.508,.304],[0,.739,.304]],wall,'wood');
+      b.face([[.35,.508,-.304],[-.35,.508,-.304],[0,.739,-.304]],'#dfa872','wood');
+      b.face([[-.35,.067,.304],[.35,.067,.304],[.35,.099,.304],[-.35,.099,.304]],wall,'wood');
+      if(!patterns.has('wood'))patterns.set('wood',catHousePattern(wall));
+      const [door,quilt,bowl]=patterns.get('wood');
+      appendCatPanel(b,door,forcedLOD);
+      for(const s of [-1,1]){
+        b.box(s*.333,.282,.004,.036,.454,.607,'#e4b681',0,'wood');
+        b.beam([s*.012,.742,0],[s*.419,.473,0],.682,.037,roof,'roof');
       }
-      b.beam([0,.75,0],[s*.419,.473,0],.682,.037,roof,'roof');
-      // A continuous arch with a raised cat ear on each side of the opening.
-      const arc=[[0,.124],[.072,.134],[.148,.172],[.18,.21],[.187,.268],
-        [.188,.335],[.204,.398],[.197,.417],[.169,.412],[.115,.372],[.065,.353],[0,.348]];
-      for(let j=1;j<arc.length;j++){
-        const [x0,y0]=arc[j-1],[x1,y1]=arc[j],a=[s*x0,y0,.304],d=[s*x1,y1,.304];
-        if(j<=7){
-          b.face([a,d,[s*.353,y1,.304],[s*.353,y0,.304]],cream,'wood');
-        }else{
-          b.face([a,d,[s*x1,.513,.304],[s*x0,.513,.304]],cream,'wood');
+      forcedLOD=2;
+      b.face([[-.318,.07,-.271],[.318,.07,-.271],[.318,.503,-.271],[-.318,.503,-.271]],'#744939','wood');
+      appendCatPanel(b,quilt,forcedLOD);
+      // Recessed joints in the siding, capped end grain and raised seams
+      // on the painted roof. End posts hide all four board terminations.
+      const tack=(x,y,z)=>b.face(Array.from({length:6},(_,i)=>
+        [x+.0045*cos(PI*i/3),y+.0045*sin(PI*i/3),z]),'#eab562','metal');
+      for(const s of [-1,1]){
+        b.face([[s*.312,.071,-.274],[s*.312,.071,.293],[s*.312,.502,.293],[s*.312,.502,-.274]],'#a66d48','wood');
+        for(const y of [.17,.28,.39]){
+          b.face([[s*.354,y,-.285],[s*.354,y,.285],[s*.354,y+.005,.285],[s*.354,y+.005,-.285]],'#a86d43','wood');
         }
-        b.face([a,d,[s*x1,y1,.282],[s*x0,y0,.282]],wood,'wood');
+        // A single paw branded into the third plank.
+        for(const [y,z,h,w] of [[.319,0,.018,.027],[.343,-.033,.012,.009],[.343,.033,.012,.009],
+          [.36,-.012,.014,.01],[.36,.012,.014,.01]]){
+          b.face(Array.from({length:8},(_,i)=>[s*.355,y+h*cos(PI*i/4),.116+z+w*sin(PI*i/4)]),'#a46741','wood');
+        }
+        for(const e of [-1,1]){
+          b.box(s*.333,.283,e*.293,.044,.447,.046,'#c98b54',0,'wood');
+          b.beam([s*.012,.74,e*.344],[s*.416,.475,e*.344],.041,.039,roof,'wood');
+          b.beam([s*.008,.765,e*.151],[s*.413,.497,e*.151],.015,.014,jade,'wood');
+          const z=e*.367;
+          b.face([[s*.026,.727,z],[s*.408,.476,z],[s*.408,.468,z],[s*.026,.719,z]],jade,'wood');
+        }
+        b.box(s*.273,.264,.31,.069,.305,.015,wood,0,'wood');
+        b.face([[s*.244,.121,.32],[s*.302,.121,.32],[s*.302,.407,.32],[s*.244,.407,.32]],cream,'flat');
+        for(const y of [.127,.401]){
+          b.face([[s*.244,y-.004,.323],[s*.302,y-.004,.323],[s*.302,y+.004,.323],[s*.244,y+.004,.323]],jade,'flat');
+          tack(s*.273,y,.325);
+        }
+        b.sign(s*.273,.264,.326,.029,.251,s<0?'招财进宝':'好事成双',trim,null,0,'kai');
       }
-      b.box(s*.275,.462,.297,.157,.093,.014,cream,0,'wood');
-      b.box(s*.177,.101,.298,.354,.048,.019,cream,0,'wood');
-      b.box(s*.273,.264,.314,.057,.286,.008,'#fffefa');
-      b.sign(s*.273,.264,.326,.029,.251,s<0?'招财进宝':'好事成双',trim,null,0,'kai');
-    }
-    b.rod([0,.755,-.354],[0,.755,.354],.025,roof);
-    b.box(0,.449,.309,.211,.06,.022,'#fdfaf0');
-    b.sign(0,.449,.323,.163,.047,'请勿惊扰','#44585c',null,0,'kai');
-    b.face([[0,.694,.311],[.093,.607,.311],[0,.516,.311],[-.093,.607,.311]],'#fdfaf0','flat');
-    for(const s of [-1,1]){
-      b.face([[s*.089,.607,.313],[s*.067,.625,.313],[s*.067,.586,.313]],'#80bcc2','flat');
-      b.box(s*.273,.127,.321,.058,.009,.005,'#80bcc2');
-      b.box(s*.273,.401,.321,.058,.009,.005,'#80bcc2');
-    }
-    b.sign(0,.608,.319,.078,.082,'喵','#3c5867',null,0,'kai');
-    b.cyl(.337,-.041,.409,.086,.091,.096,'#3f7376',15,'metal');
-    b.cyl(.337,.034,.409,.086,.099,.066,'#56989a',15,'metal');
-    b.cyl(.337,.068,.409,.073,.074,.005,'#a8d9dd',14,'glass');
+      b.box(0,.506,.305,.706,.02,.027,'#c58e5b',0,'wood');
+      b.box(0,.449,.31,.221,.071,.016,wood,0,'wood');
+      b.face([[-.104,.419,.32],[.104,.419,.32],[.104,.479,.32],[-.104,.479,.32]],cream,'flat');
+      b.sign(0,.449,.323,.163,.047,'请勿惊扰','#44585c',null,0,'kai');
+      const diamond=(r,z)=>[[0,.607+r,z],[-r,.607,z],[0,.607-r,z],[r,.607,z]];
+      const rim=diamond(.097,.304),tile=diamond(.089,.313);
+      for(let i=0;i<4;i++)b.face([rim[i],rim[(i+1)%4],tile[(i+1)%4],tile[i]],wood,'wood');
+      b.face(tile,cream,'flat');
+      for(const s of [-1,1]){
+        tack(s*.094,.449,.322);
+        b.face([[s*.084,.607,.316],[s*.064,.624,.316],[s*.064,.59,.316]],jade,'flat');
+      }
+      b.sign(0,.608,.319,.078,.082,'喵','#3c5867',null,0,'kai');
+      // Glazed bowl with a rolled cream rim, a recessed waterline and
+      // a foot sunk below the slope. Use the same batch as the woodwork.
+      const x=.389,z=.374,base=clamp(b.floor(x,z),-.054,.018);
+      appendCatPanel(b.frame(x,z,0,base),bowl,forcedLOD);
+    }finally{forcedLOD=saved}
+
   }
   for(const i of [2,5,7,10,14,17,22]){
     const p=spots[i];if(!p)continue;
@@ -1076,6 +1511,24 @@ function campusCatShelters(B){
       houses.push({id:i,x,z,y:f.y,yaw:a});
       break;
     }
+  }
+  // Keep the residents' home and portrait axis clear. The two pairs are
+  // staggered on the lawns by the music fountain and Lingxi Library.
+  const beds=[
+    [9,1.04,-1.4,.19,'arch'],[9,2.19,-1.06,-.38,'pumpkin'],
+    [26,-2.054,-1.116,.42,'arch'],[26,-.907,-1.423,.19,'pumpkin'],
+    [15,-.555,-1.79,.57,'arch'],[23,.82,-1.39,-.31,'pumpkin'],
+    [36,-2.17,-.84,.73,'pumpkin']
+  ];
+  for(const [id,dx,dz,yaw,style] of beds){
+    const cat=spots[id];if(!cat)continue;
+    const x=cat.x+dx,z=cat.z+dz;
+    if(!isGrass(x,z)||isRoad(x,z,1.75)||!B.free(x,z,.63)||overlaps(waters,x,z,.74))continue;
+    if(interacts.some(q=>dist2(q.x,q.z,x,z)<12)||planting.at(x,z).some(q=>dist2(q.x,q.z,x,z)<1.24**2))continue;
+    const y=B.floor(x,z);
+    if(abs(y-B.g(x,z))>.015||rectAt(x,z,.69,.69,yaw).some(([u,v])=>abs(B.floor(u,v)-y)>.054))continue;
+    shelter(B.frame(x,z,yaw,y),null,style);
+    houses.push({id,x,z,y,yaw,style});
   }
   return houses;
 }

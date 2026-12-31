@@ -352,6 +352,26 @@ for(const x of [535,545]){
 placeWalker(545,-828,0);
 toggle();hopUp();advance(.8,.016);
 assert(p.flyReady&&!p.fly&&p.y===100,'took off through a roof');
+// First-person Ctrl should move the eye continuously, even with the
+// student's body hidden. A paused draw must not advance the easing.
+for(const hz of [22,60,120]){
+ placeWalker(518,-824.1,PI,0);p.third=false;
+ game.walkingView(0);
+ let last=game.viewY();
+ const standing=last;
+ for(const crouch of [true,false]){
+  if(crouch)pressed.add('ControlLeft');
+  else pressed.clear();
+  for(let i=0;i<hz/2;i++){
+   game.walkingView(1/hz);
+   const eye=game.viewY(),change=eye-last;
+   assert(change*(crouch?-1:1)>=-1e-8&&abs(change)<3.1/hz,'abrupt crouch view');
+   game.walkingView(0);assert.equal(game.viewY(),eye);
+   last=eye;
+  }
+  assert(abs((standing-last)-(crouch?.503:0))<.001,'crouch eye height');
+ }
+}
 game.enter();
 B.block(5100,0,5,.16,0,.45);
 placeWalker(5100,2,0);p.third=false;

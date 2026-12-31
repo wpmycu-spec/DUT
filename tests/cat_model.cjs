@@ -33,6 +33,7 @@ function verify(mesh,near){
   for(let i=0;i<p.count;i++){
     assert(Math.abs(v.fromBufferAttribute(n,i).length()-1)<1e-5);
     assert(j.getX(i)<34&&j.getY(i)<34);
+    assert(w.getZ(i)===0&&w.getW(i)===0,'cat shader reads at most two joints');
     assert(Math.abs(w.getX(i)+w.getY(i)-1)<1e-5);
   }
   for(let k=0;k<ids.length;k+=3){
@@ -87,7 +88,13 @@ for(let i=0;i<spots.length;i++){
   const raised=bone('paw11').position.y>.16?'paw11':'paw-11';
   inView(m,raised,0,-.0215,-.002);
   cats.pet(i);
-  for(let k=1;k<=6;k++)frame(i,1.2,2.5+.1*k,.1);
+  // Petting starts a smile. Neither eye should slam shut on the first frame.
+  frame(i,1.2,2.55,.05);
+  const opening=bone('eye1').scale.y;
+  assert(opening>.2&&opening<.94&&bone('eye-1').scale.y===opening);
+  frame(i,1.2,2.6,.05);
+  assert(bone('eye1').scale.y<opening);
+  for(let k=2;k<=6;k++)frame(i,1.2,2.5+.1*k,.1);
   assert(bone('eye1').scale.y<.01&&bone('blink1').scale.y>.99);
   assert(bone('tongue').scale.y>.1);
   for(const side of [-1,1])inView(m,'blink'+side,0,.008,.008);
@@ -97,6 +104,19 @@ assert.equal(coats.size,8);
 assert.equal(new Set(near).size,8);
 assert.equal(new Set(far).size,8);
 assert.equal(new Set([...near,...far]).size,16);
+
+// The UV-free coats keep individual colours, sharing only immutable data.
+// The long-haired silhouette is distinct in both detail bands.
+for(const group of [near,far]){
+  assert.equal(new Set(group.map(g=>g.index)).size,1);
+  for(const attr of ['skinIndex','skinWeight','position','normal']){
+    const parts=group.map(g=>g.attributes[attr]);
+    assert.equal(new Set(parts).size,attr.startsWith('skin')?1:2);
+    assert(parts.slice(0,7).every(a=>a===parts[0]));
+  }
+  assert.equal(new Set(group.map(g=>g.attributes.color)).size,8);
+}
+assert.notEqual(near[0].index,far[0].index);
 
 // A rigid seam can disappear in the bind pose and fold over at full stride.
 // Compare the animated front legs to the blended normals seen by the shader.
@@ -152,4 +172,64 @@ for(let i=0;i<joints.count;i++){
 }
 assert.equal(pads.size,4);
 for(const h of pads.values())assert(h<.001,'paw floats above its tread');
+// One real cat attends a pair of shelters. A visitor standing still can
+// watch it, crouching draws it out and it settles back after the visit.
+for(const shy of [false,true]){
+  const hall=new T.Scene(),here=[{x:0,z:0,name:'resident',kind:7,shy}];
+  const catShelters=[
+    {id:0,x:1.04,z:-1.4,yaw:.19,style:'arch'},
+    {id:0,x:2.19,z:-1.06,yaw:-.38,style:'pumpkin'}
+  ];
+  let step;
+  const resident=build({catShelters,floor:()=>0,free:()=>true,add:o=>hall.add(o),tick:f=>step=f},here);
+  const [x,z]=resident.loc(0);
+  assert.deepEqual([here[0].x,here[0].z],[0,0]);
+  assert(catShelters.every(h=>Math.hypot(x-h.x,z-h.z)<1.12));
+  let t=0;
+  function watch(frames,ctx){
+    for(let j=0;j<frames;j++){
+      t+=1/30;
+      step(t,1/30,ctx);
+      const [u,v]=resident.loc(0);
+      for(const h of catShelters){
+        const forward=(u-h.x)*Math.sin(h.yaw)+(v-h.z)*Math.cos(h.yaw);
+        assert(forward>.73,'leave head and tail clearance during turns');
+      }
+    }
+  }
+  watch(210,{x:0,z:2.34,h:1.61});
+  assert.deepEqual(resident.loc(0),[x,z]);
+  const drawn=[];
+  hall.traverseVisible(o=>{if(o.isSkinnedMesh)drawn.push(o)});
+  assert.equal(drawn.length,1);
+  watch(60,{x,z:z+1.34,h:1.61});
+  const [u,v]=resident.loc(0);
+  assert(shy?Math.hypot(u-x,v-z)>.21:v>z+.14);
+  watch(220,{x,z:z+6,h:1.61});
+  assert(Math.hypot(resident.loc(0)[0]-x,resident.loc(0)[1]-z)<.14);
+  watch(78,{x,z:z+2.73,h:1.16,crouch:true});
+  assert(resident.loc(0)[1]>z+.65);
+  resident.focus(0);
+  const start=resident.loc(0);
+  resident.pet(0);
+  watch(25,{x:start[0],z:start[1]+1.23,h:.393});
+  assert.deepEqual(resident.loc(0),start);
+  resident.focus(-1);
+  watch(1,{x,z:z+70,h:1.61});
+  assert.deepEqual(resident.loc(0),[x,z]);
+}
+// At the lake the visitor used to sit directly between the marker and
+// the resident. Keep both cats visible and restore their real positions.
+{
+  const lake={x:-327.85,z:-355.7,kind:1,name:'lake'};
+  const guest={x:-400,z:-320,kind:0,name:'guest'};
+  const catShelters=[{id:0,x:lake.x-.555,z:lake.z-1.79,yaw:.57,style:'arch'}];
+  const pair=build({catShelters,floor:()=>0,free:()=>true,add(){},tick(){}},[lake,guest]);
+  const here=pair.loc(0),other=pair.loc(1),p=pair.duet(0,1);
+  const bearing=(x,z)=>Math.atan2(x-lake.x,lake.z+2.34-z);
+  assert(Math.abs(bearing(p.ax,p.az)-bearing(p.bx,p.bz))>.13);
+  pair.duet(-1);
+  assert.deepEqual(pair.loc(0),here);
+  assert.deepEqual(pair.loc(1),other);
+}
 console.log('All 8 coats passed both distances, reusable geometry, waving, petting and a full gait check.');

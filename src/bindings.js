@@ -1,7 +1,7 @@
 // Map physical letters and top-row digits into the canonical walk controls.
 // Text inputs, modifiers and the dedicated mini-game controls stay independent.
 const bindLabels={
- W:'向前',S:'向后',A:'左移或左转',D:'右移或右转',I:'抬头',K:'低头',C:'飞行下降',
+ W:'向前',S:'向后',A:'左移或左转',D:'右移或右转',I:'抬头',K:'低头',C:'蹲行或飞行下降',
  B:'骑车或下车',G:'车铃',F:'切换飞行模式',V:'切换人称',L:'锁定或放开鼠标',
  E:'互动',R:'回到室外',M:'地图',J:'手册',O:'在线同学',X:'动作',P:'拍照',H:'沉浸界面',T:'校园任务'
 };

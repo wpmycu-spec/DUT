@@ -129,7 +129,9 @@ def checks(server):
     other = {room.SESSION: "d" * 32, "Content-Type": "application/json"}
     text = "嗨，同学！👩‍🎓 " + "🐱" * 111
     assert len(text) == 120
+    start = int(time.time() * 1000)
     res = request("/events" + player, headers=auth)
+    assert start <= int(res.headers["X-Campus-Time"]) <= int(time.time() * 1000)
     assert frame(res) == []
     assert status("/events" + player, None, other) == 409
     assert status("/sync" + player, GOOD, other) == 409
@@ -369,6 +371,7 @@ def browser_test(url, python_room=None, *, tls_fixture=False):
             page.wait_for_function("net.status().online", timeout=6000)
         for page in (a, b):
             page.wait_for_function("net.peers().length===1&&net.status().count===2", timeout=6000)
+            assert page.evaluate("net.hasClock()") and abs(page.evaluate("net.now()") - time.time()) < 2
         assert a.evaluate("net.peers()[0].color") == 31
         assert a.evaluate("net.peers()[0].extra") == 3
         assert b.evaluate("net.peers()[0].name") == "应力"

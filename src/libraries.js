@@ -2175,6 +2175,7 @@ function* libraryCourts(B) {
       spray.visible=d<135**2;wakes.visible=d<112**2;
       spray.geometry.setDrawRange(0,d>72**2?28:lite?50:88);
       params.clock.value=t;
+      params.visibility.value=ctx.visibility?.(d)??1;
       const light=smooth(ctx.night/.57),palette=ctx.season===3?winterFountain:colours;
       if(palette===previousPalette&&t>=last&&t-last<(d>130**2?.083:lite?.031:.015)&&abs(light-params.dusk.value)<.01)return;
       const step=last<0?0:clamp(t-last,0,.25);

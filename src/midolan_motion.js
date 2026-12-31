@@ -313,7 +313,11 @@ function midolanMotion(root,clips,trunk,limbs,modelScale=1){
       // Keep the long curls clear of the rear wheel. At a seat, gather
       // length and depth in the nape frame, preserving the fan's width.
       const flow=pedal?.019*s.pedal*Math.cos(2*Math.PI*s.phase):crouch?-.128:0;
-      rotate(HairNape,bend.setFromAxisAngle(unitX,chest.rotation.x*(1-lap)+flow),head);
+      // Rental bikes have a high rear lock, or a long pillion seat on
+      // the electric model. Lift the curls only as far as the rider needs.
+      const lift=bike&&s.loan?(pedal?Math.max(0,.133-1.035*height-.033*s.pedal+.154*s.steer*s.steer):
+        .126-.56*height+.152*short):0;
+      rotate(HairNape,bend.setFromAxisAngle(unitX,chest.rotation.x*(1-lap)+flow+lift),head);
       HairNape.b.scale.copy(napeScale);
       HairNape.b.scale.y*=1-.342*lap;
       HairNape.b.scale.z*=1-.44*lap;
@@ -375,6 +379,9 @@ function midolanMotion(root,clips,trunk,limbs,modelScale=1){
       // Carry the three sewn tiers over the moving knees, then allow the
       // hem to hang past the shins. Rear panels tuck beneath the seat.
       const spread=Math.max(0,reach-.18),high=Math.max(0,rise+.23);
+      // Draw the centre pleat in behind the steering column, gathering
+      // the adjacent panels over the knees to retain their coverage.
+      const fold=bike?Math.max(0,delta.z+spread+.224-(s.electric?.231:.241)/size):0;
       for(let row=0;row<3;row++)for(let i=0;i<8;i++){
         const front=i===0?1:i===1||i===7?.92:i===2||i===6?.61:i===3||i===5?.18:0;
         const z=row===0?.086:row===1?spread+.034:spread+(bike?.014:.095);
@@ -402,6 +409,17 @@ function midolanMotion(root,clips,trunk,limbs,modelScale=1){
           normal.y+=crease*(pressure-.57*high);
           normal.z+=.26*crease*(leg.forward-reach);
           normal.y+=(row===0?.004:row===1?.025:.052)*(1-front);
+        }
+        if(fold){
+          // A turn presses the inner pleat back at the bell while its
+          // lower edge stays outside the advancing shin.
+          const lock=Math.max(0,side*s.steer);
+          if(!i)normal.z-=fold*(row?1:.32);
+          else if(i===1||i===7){
+            normal.x-=side*fold*(row===0?.45:row===1?.77+.25*lock:.77-.18*lock);
+            normal.z+=fold*(row===0?.17:row===1?.34-.60*lock:.34-.05*lock);
+            if(row===1)normal.y-=fold*.27*lock;
+          }else if(i===2||i===6)normal.x-=side*fold*(row===0?.16:row===1?.42+.36*lock:.42-.15*lock);
         }
         shift(rows[row][i],normal.multiplyScalar(seated));
       }

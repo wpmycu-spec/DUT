@@ -163,13 +163,21 @@ function visitKitty(i){
 }
 function petCat(){
  if(mode?.kind!=='kitty')return;
- const m=mode;cats.pet(m.i);m.tapped=true;
+ const m=mode,first=!m.tapped;cats.pet(m.i);m.tapped=true;
  const changed=collect('pets',m.i);
  modulesUI.catclub?.pet?.(m.i);modulesUI.day.event('cat',m.i);
  if(changed)toast(catName(m.i)+' 进了你的图鉴','cat');
  else toast(catName(m.i)+' 把耳朵贴到了你的手心','heart');
  modulesUI.gate?.meet('cat',m.i);
- soundCue('pet');drawActivity()
+ soundCue('pet');
+ // Only the first pat reveals new controls. On a return visit, the
+ // player might already have started typing a name before this pat.
+ if(!first)return;
+ const draft=dom('rename')?.value;
+ const focused=document.activeElement?.matches('[data-act=petCat]:focus-visible');
+ drawActivity();
+ if(draft!=null)dom('rename').value=draft;
+ if(focused)dom('activity').querySelector('[data-act=petCat]').focus({preventScroll:true})
 }
 function nameKitten(i){
  // The field encounter can stay open underneath the handbook.

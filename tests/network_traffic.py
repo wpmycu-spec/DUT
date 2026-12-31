@@ -131,9 +131,10 @@ async def idle(browser, file, count, seconds):
             assert ok
             await page.wait_for_function("n=>net.social().total===n&&net.social().people.length===n-1",arg=count)
             uid=await page.evaluate("net.status().id")
-            await wait(lambda:all(p.n==count and len(p.cards)==count-1 for p in users)
-                       and uid in users[0].near)
-            await asyncio.sleep(.8)
+            # The outdoor markers arrive at 1 Hz, independently of the
+            # roster. Count only traffic after the last observer has both.
+            await wait(lambda:all(p.n==count and len(p.cards)==p.beacon_count==count-1 for p in users)
+                       and uid in users[0].near and len(requests)>0)
             assert len(requests)==1,requests
 
             def totals():
@@ -161,8 +162,10 @@ async def idle(browser, file, count, seconds):
                    sum(len(body) for body,_ in heartbeats)),flush=True)
             start=time.monotonic()
             await page.evaluate("me.x=.7;me.action='walk';step()")
-            await wait(lambda:users[0].near.get(uid)==(.7,6),timeout=3)
-            assert len(requests)==3
+            # Playwright's request audit and the nearby SSE client run
+            # on separate connections. Either callback may complete first.
+            await wait(lambda:users[0].near.get(uid)==(.7,6) and len(requests)>=3,timeout=3)
+            assert len(requests)==3,len(requests)
             assert not errors,errors
             print("PASS  moved immediately after idle, visible to neighbour in %.0f ms" %
                   (1000*(time.monotonic()-start)),flush=True)

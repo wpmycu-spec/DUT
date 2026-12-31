@@ -143,7 +143,42 @@ function changes(hz,height,legacy=false){
   assert.equal(last.action,'idle');
   settled(last.feet,rest);
 }
+// Ctrl used to freeze the legs while the controller kept its full sprint
+// speed. Crouch should shorten steps without clearing a held Shift.
+function crouching(hz,height,ctrl){
+  const rest=reset(height,1,7);
+  profile.pace=5.6;
+  pressed.add('ShiftLeft');pressed.add('KeyW');
+  for(let i=0;i<hz;i++)frame(1/hz);
+  pressed.add(ctrl);
+  let previous,slip=0,contacts=[0,0];
+  for(let i=0;i<3*hz;i++){
+    const sample=frame(1/hz);
+    assert.equal(sample.action,'crouch');
+    if(i>=hz){
+      assert(sample.speed>1&&sample.speed<2,'unreachable crouched stride');
+      assert(sample.feet.some(f=>f.down),'airborne in a crouch');
+      for(const [j,foot] of sample.feet.entries()){
+        const last=previous.feet[j];
+        if(foot.down&&!last.down)contacts[j]++;
+        if(foot.down&&last.down)slip=max(slip,min(...foot.rim.map((p,k)=>
+          hypot(p.x-last.rim[k].x,p.z-last.rim[k].z))));
+      }
+    }
+    previous=sample;
+  }
+  assert(contacts.every(n=>n>=2),'missing alternating steps');
+  assert(slip<.018,'crouched sole slid '+slip);
+  pressed.delete(ctrl);
+  for(let i=0;i<hz;i++)previous=frame(1/hz);
+  assert.equal(previous.action,'run');
+  assert(abs(previous.speed-9.4)<.001);
+  pressed.clear();
+  for(let i=0;i<hz;i++)previous=frame(1/hz);
+  settled(previous.feet,rest);
+}
 for(const hz of [22,30,60]){
+  crouching(hz,1,'ControlLeft');crouching(hz,7,'ControlRight');crouching(hz,0,'KeyC');
   const results=[1.45,2.1,5.6,9.4].map(speed=>cruise(hz,speed,0));
   for(const previous of [5.2,8.4])cruise(hz,previous,0);
   for(let j=1;j<results.length;j++){

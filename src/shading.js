@@ -48,6 +48,7 @@ function makeNoise(){
 const grain=makeNoise();
 reg('uFacePalette',null);reg('uGrain',grain);reg('uTime',0);reg('uSun',V3(1,1,1).normalize());
 reg('uWeather',new T.Vector4(0,0,0,0)); // rain, cloud, particle override, solar cycle
+reg('uFogDensity',0);reg('uMorningMist',0);reg('uSeasonTurn',0);
 for(let k of ['uZenith','uHorizon','uDirect','uAmbient','uHaze','uGround'])reg(k,V3());
 for(let k of ['uSeason','uNight','uEvening','uIndoor','uPhoto','uReflection','uLow','uShadowOn','uClip','uLevel'])reg(k,0);
 reg('uSurface',null);reg('uAO',null);reg('uStreet',null);reg('uOcc',null);reg('uLeaves',null);
@@ -248,9 +249,11 @@ reg('uCloud',null);
 const cloudFlow=reg('uFlow',new T.Vector4(1,0,0,1)).value;
 const paneMip=reg('uPaneMip',1.88);
 let cloudBearing=0;
-function cloudDrift(){
+reg('uSkyTime',0);
+function cloudDrift(seconds=elapsed){
+ setU('uSkyTime',seconds);
  // Limit angular drift so the baked bright edges remain on the sun side.
- const a=cloudBearing+.156*sin(elapsed*.00335);
+ const a=cloudBearing+.156*sin(seconds*.00335);
  cloudFlow.x=cos(a);cloudFlow.y=sin(a);
  // At the centre of a perspective image a pixel subtends 2/(h*f).
  // The half-width of the cloud projection cancels that factor of two.
@@ -313,6 +316,7 @@ const winterEvenings=[null,
  ['#041331','#516f9f','#c3ddff','#8eb4f8','#496396','#375387',[-.84,.384,.564],1,0]
 ];
 const eveningLight=[daylight,summerEvenings,autumnEvenings,winterEvenings];
+const cloudOpacity=[.9,1,.813,.887];
 const seasonalSun=[
  [.53,.91,.68], [.52,1.18,.65], [.54,.756,.724], [.49,.466,.804]
 ];
@@ -354,7 +358,7 @@ function setLighting(periodValue=period,slot=0){
  const low=period===1||period===2||sunSlot===1;
  const sun=uniforms.uSun.value;
  cloudBearing=(low?atan2(1.73,-3.88):atan2(.8734,.6582))-atan2(sun.z,sun.x);
- cloudFlow.z=low?1:0;cloudFlow.w=[.9,1,.813,.887][season];cloudDrift();
+ cloudFlow.z=low?1:0;cloudFlow.w=cloudOpacity[season];cloudDrift();
  sunLamp.position.copy(uniforms.uSun.value).multiplyScalar(150);
  scene.fog=new T.FogExp2(a[4],.0013);
  diffuseLight();
@@ -363,9 +367,9 @@ function setLighting(periodValue=period,slot=0){
 // Project the current sky onto ground, vertical and upward normals once
 // per lighting update. A quadratic through the three values keeps curved
 // stone and tree trunks smooth even where the normal crosses horizontal.
-function diffuseLight(){
+function diffuseLight(thaw=0){
  const u=uniforms,fill=u.uSkyFill.value.elements,key=u.uSunFill.value.elements;
- const snow=season===3?night:0,dusk=u.uEvening.value,cloud=u.uWeather.value.y;
+ const snow=season===3?night*(1-thaw):0,dusk=u.uEvening.value,cloud=u.uWeather.value.y;
  const open=1-night*.315,clear=(1-night)*(1-cloud);
  const direct=(.957+.224*dusk)*(1-.858*night)*(1-.42*u.uBlueHour.value);
  const low=(1-u.uSun.value.y)*clear;
@@ -379,7 +383,7 @@ function diffuseLight(){
  // Lift the underside of a crown and the faces looking away from the
  // sun. Keep the snowy reflector and the night fixtures independent.
  const shade=clear*(season===3?.245:1)*(.029+.018*dusk);
- const openWall=night*(season===3?.028:.016);
+ const openWall=night*.016+snow*.012;
  const keyLight=clear*(1-u.uBlueHour.value);
  let groundGain=1;
  for(let i=0;i<3;i++){
@@ -435,11 +439,20 @@ float gradeOf(vec4 field){
  return (code-64.+4.*max(0.,code-193.))/3.;
 }
 `;
-const sharedGL=terrainLevelGL+`
+// Optical distance in metres. Keep nearby faces clear, with faster
+// extinction beyond the first row of trees. Also used by additive lights.
+const fogGL=`
+uniform float uFogDensity;
+float fogTransmission(float metres){
+ float depth=uFogDensity*max(0.,metres-6.);
+ return exp(-depth*(.62+.31*depth));
+}
+`;
+const sharedGL=terrainLevelGL+fogGL+`
 uniform sampler2D uGrain, uSunMap, uAO, uStreet;
 uniform vec4 uWeather;
 uniform float uTime,uNight,uEvening,uSeason,uIndoor,uShadowOn,uTap,uReflection,uClip,uLow;
-uniform float uFineLight,uBlueHour;
+uniform float uFineLight,uBlueHour,uMorningMist,uSeasonTurn;
 #ifdef WINTER_GROUND
 #define uSeason 3.
 #endif
@@ -468,7 +481,7 @@ bool snowDusk(){return uBlueHour>.0001;}
 vec3 lampSpill(vec3 source){
  if(uSeason<2.5)return source*uNight;
  float white=smoothstep(.37,.82,min(source.r,min(source.g,source.b))/max(.001,max(source.r,max(source.g,source.b))));
- vec3 tint=mix(vec3(1.),vec3(1.238,.99,.713),white);
+ vec3 tint=mix(vec3(1.),vec3(1.238,.99,.713),white*(1.-uSeasonTurn));
  return source*tint*(uNight+.242*uEvening*smoothstep(.0,.27,uNight));
 }
 // Street luminaires are baked from their actual in-game mounting points.
@@ -607,6 +620,15 @@ vec3 surfaceTone(vec3 col){
  col+=vec3(.013,.017,.024)*(1.-l)*(1.-uNight);
  return rollWhite(col);
 }
+// Use the same horizon in the sky, on distant geometry and in the lake.
+// Low banks of mist drift slowly across the view, even at a fixed hour.
+vec3 fogLight(vec3 ray){
+ vec2 uv=ray.xz/(1.+max(.0,ray.y));
+ vec2 wind=uv*9.6+vec2(.009,.004)*uTime;
+ float bank=no(wind)*.68+no(wind*2.31)*.32-.5;
+ float height=smoothstep(-.025,.37,ray.y+bank*.09);
+ return mix(uHaze,uZenith,height)+bank*vec3(.113,.105,.092);
+}
 vec3 air(vec3 col,vec3 p,float r){
  if(uIndoor>.5)return col;
  col=surfaceTone(col);
@@ -620,6 +642,7 @@ vec3 air(vec3 col,vec3 p,float r){
  // ripple. On the mirrored view only integrate from that intersection
  // to the far bank. The clip plane sits 4 cm below the water.
  if(uReflection>.5)r*=clamp((p.y-uClip-.04)/max(.001,v.y),.0,1.);
+ if(uFogDensity>0.)return mix(fogLight(normalize(v)),col,fogTransmission(r));
  float sun=ds*ds;sun=sun*sun*ds;
  float sunset=uEvening*(1.-uNight*.52);
  float haze=1.-exp(-max(0.,r-6.)*(.00124+.00034*smoothstep(70.,670.,r)+.00064*uNight+.00034*uEvening+.00072*sun));
@@ -634,6 +657,13 @@ vec3 air(vec3 col,vec3 p,float r){
  // different paths through the air. Backscatter cools the shaded side
  // of the avenue, while forward scatter follows the actual sun.
  float level=1.-smoothstep(.02,.267,elevation);
+ // Ground mist thins above the treetops. Use the same optical path
+ // through the lake reflection as through the air above the far bank.
+ if(uMorningMist>0.){
+  float veil=uMorningMist*level*smoothstep(19.,197.,r);
+  haze+=.64*veil*(1.-haze);
+  clouds=mix(clouds,uHorizon,.39*veil);
+ }
  float layer=level*smoothstep(19.,153.,r)*(1.-smoothstep(205.,663.,r));
  float dry=(1.-uWeather.y)*(1.-uBlueHour);
  float glint=sunset*sun*dry;
@@ -665,6 +695,7 @@ vec3 air(vec3 col,vec3 p,float r){
 }
 vec3 air(vec3 col,vec3 p){return air(col,p,length(p-cameraPosition));}
 vec3 skyLight(vec3 ray){
+ if(uFogDensity>0.)return fogLight(ray);
  float u=clamp(ray.y,.0,1.);
  float alignment=dot(uSun,ray);
  float ds=clamp(alignment,0.,1.);
@@ -729,7 +760,7 @@ float cloudAlpha(float coverage,float y){
 }
 // In blue hour the cloud deck reaches much lower. Start at zero opacity
 // on both presets so the horizon cannot cut a hard line across a pane.
-bool reflectedClouds(float y){return y>(snowDusk()?.022:.098);}
+bool reflectedClouds(float y){return uFogDensity==0.&&y>(snowDusk()?.022:.098);}
 vec3 skyReturn(vec3 ray,bool pane){
  float ds=max(.0,dot(uSun,ray));
  vec3 c=skyLight(ray);
@@ -769,12 +800,13 @@ vec3 leafPalette(vec3 c,float n){
 const skyMat=makeShader(`varying vec3 v;void main(){v=position;vec4 p=projectionMatrix*modelViewMatrix*vec4(position,1.0);gl_Position=p.xyww;}`,
 sharedGL+`
 varying vec3 v;
+uniform float uSkyTime;
 
 // Wisps higher than the mapped cumulus, projected onto a sloping sheet.
 // Perspective gathers fine fibres at the horizon without angular seams.
 vec3 winterClouds(vec3 sky,vec3 ray,float sun,float y,float lower){
  vec2 p=mat2(.694,.72,-.72,.694)*ray.xz*(2.979/(.239+y));
- p=p*vec2(.78,1.38)+vec2(22.48,39.693)-vec2(.006,.0025)*uTime;
+ p=p*vec2(.78,1.38)+vec2(22.48,39.693)-vec2(.006,.0025)*uSkyTime;
  vec2 bend=texture2D(uGrain,(p*.458+61.78)*.001953125).gb-.5;
  p+=bend*1.26;
  if(uLow<.5&&uReflection<.5){
@@ -852,16 +884,20 @@ vec3 starField(vec3 ray,float pixel){
  // Cap magnification in photo mode. A star stays a point source.
  float variance=min(core+.139*footprint*footprint,.72*footprint*footprint);
  float psf=exp(-.5*r2/variance)*min(1.,core/variance)*(1.-smoothstep(.062,.11,r2));
- float radiance=.257+.475*intensity*intensity+.032*sin(1436.*star+uTime*.82);
+ float radiance=.257+.475*intensity*intensity+.032*sin(1436.*star+uSkyTime*.82);
  return mix(vec3(.682,.823,1.),vec3(1.,.924,.78),fract(97.*star))*(radiance*psf);
 }
 void main(){
  vec3 ray=normalize(v);
  vec3 c=skyLight(ray);
+ if(uFogDensity>0.){
+  gl_FragColor=vec4(c+(hash12(gl_FragCoord.xy)-.5)*.003,1.);
+  return;
+ }
  float y=max(ray.y,0.);
  float ds=clamp(dot(uSun,ray),0.,1.);
  vec2 uv=skyUV(ray);
- vec2 wind=uv*132.+vec2(.034,.008)*uTime;
+ vec2 wind=uv*132.+vec2(.034,.008)*uSkyTime;
  vec2 shear=texture2D(uGrain,wind*.001953125).gb-.5;
  // Break up the optical depth at billow edges. Keep the day and low-sun
  // radiance premultiplied when displacing the same sample in all channels.
@@ -886,7 +922,7 @@ void main(){
  if(uBlueHour<.9999&&uReflection<.5&&(uLow<.5||uEvening>.35)){
   // Fine wind-sheared strands above the lower deck. A warped projection
   // avoids streaks radiating out from a single point near the horizon.
-  vec2 jet=mat2(.935,.356,-.356,.935)*uv*vec2(11.7,19.1)-uTime*vec2(.003,.002);
+  vec2 jet=mat2(.935,.356,-.356,.935)*uv*vec2(11.7,19.1)-uSkyTime*vec2(.003,.002);
   float cirrus;
   if(uLow>.5){
    // The low-cost pass reuses the much finer cumulus displacement.
@@ -946,11 +982,11 @@ void main(){
  if(uFineLight<.5&&uNight>.05&&y>.03&&uBlueHour<.9999){
   vec2 s=ray.xz/(y+.43)*381.;
   float star=hash12(floor(s));
-  float light=step(.9953,star)*(1.-smoothstep(.03,.39,length(fract(s)-.5)))*(.46+.14*sin(star*97.+uTime*.86));
+  float light=step(.9953,star)*(1.-smoothstep(.03,.39,length(fract(s)-.5)))*(.46+.14*sin(star*97.+uSkyTime*.86));
   c+=light*uNight*smoothstep(.05,.36,y)*(1.-cut)*(1.-uBlueHour);
  }
  if(uWeather.y>.001){
-  vec2 flow=uv*8.4+vec2(.012,.005)*uTime;
+  vec2 flow=uv*8.4+vec2(.012,.005)*uSkyTime;
   float fog=.65*no(flow)+.35*no(flow*2.27+shear);
   vec3 deck=mix(uHorizon,uZenith,smoothstep(.0,.57,y+.125*(fog-.5)));
   deck*=.846+.237*fog+.113*layer.g;
@@ -969,6 +1005,9 @@ float poleRadius(float y){
 }
 `;
 const surfaceVS=`
+#ifndef USE_INSTANCING
+ uniform float uSeasonTurn;
+#endif
 #ifdef PROFILE
  ${poleGL}
 #endif
@@ -1069,6 +1108,14 @@ void main(){
    int id=int(finish.x)-2;
    vC=texelFetch(uFacePalette,ivec2(id&255,id>>8),0);
   }
+ #endif
+ #ifndef USE_INSTANCING
+ // Lower the snow lip into the water, leaving the railings, rocks and
+ // dry reeds in the same batch at their surveyed heights.
+ if(abs(vC.a*255.-58.)<.5){
+  p.y-=.369*uSeasonTurn;
+  vC.a=10./255.;
+ }
  #endif
  vN=normalize(mat3(modelMatrix)*norm);
  vP=(modelMatrix*p).xyz;
@@ -1271,7 +1318,8 @@ void main(){
  if(m==40.||m==42.||m==43.||m==44.||m==46.)m=5.;
  float st=hash12(floor(vec2(p.x*.28+p.z*.27+.52,p.y*.249+.18)));
  vec2 uv=(abs(n.y)>.55)?p.xz:vec2(abs(n.x)>.62?p.z:p.x,p.y);
- vec3 granules=texture2D(uGrain,uv*.116).rgb-.5;
+ bool fabric=m==56.||m==57.;
+ vec3 granules=texture2D(uGrain,uv*(fabric?vec2(1.71,.94):vec2(.116))).rgb-.5;
  float grit=granules.r;
  float tint=no(uv*.92+2.45)+.33*no(uv*4.6)-.665;
  float ao=1.,glass=0.,glint=0.,emission=0.,rebound=0.;
@@ -1406,7 +1454,7 @@ void main(){
   if(uSeason>2.5&&uNight>.01){
    float rim=exp(-12.4*max(.0,b));
    rebound=rim*smoothstep(.32,.526,seed)*(.151-.073*glass)*(.765+.235*uNight);
-   rebound*=(1.-smoothstep(.104,.437,aa))*smoothstep(.01,.42,uNight);
+   rebound*=(1.-smoothstep(.104,.437,aa))*smoothstep(.01,.42,uNight)*(1.-uSeasonTurn);
   }
   ao*=.77+.23*smoothstep(-.06,.015,b);
   ao*=1.-.18*(1.-smoothstep(.016,.065,abs(f.y-(.50-halfH))))*step(k.x,.035);
@@ -1900,8 +1948,14 @@ void main(){
    }
   }
  }
- if(m!=7.&&m!=6.&&m!=5.)c*=1.+.108*grit+.093*tint;
- if(uIndoor<.5&&uReflection<.5&&ds<85.&&m!=5.&&m!=6.&&m!=7.){
+ // Short pile scatters skylight along a grazing edge. Use the existing
+ // grain sample, keeping road paint and brick weathering off the fabric.
+ if(fabric){
+  float fuzz=1.-abs(dot(n,rd));
+  c*=1.+.139*grit+.036*granules.g+.083*fuzz*fuzz;
+  c+=vec3(.031,.021,.015)*fuzz*fuzz;
+ }else if(m!=7.&&m!=6.&&m!=5.)c*=1.+.108*grit+.093*tint;
+ if(uIndoor<.5&&uReflection<.5&&ds<85.&&!fabric&&m!=5.&&m!=6.&&m!=7.){
   float fade=1.-smoothstep(40.,85.,ds);
   above=p.y-gradeOf(texture2D(uOcc,mapUV(p.xz)));
   float h=max(0.,above);
@@ -1968,7 +2022,7 @@ void main(){
   glint+=.23*wet;
  }
  #endif
- if(uSeason>2.5&&(n.y>.21||shrub)&&m!=5.&&m!=6.&&uIndoor<.5&&m!=7.){
+ if(uSeason>2.5&&(n.y>.21||shrub)&&m!=5.&&m!=6.&&uIndoor<.5&&m!=7.&&m!=56.){
   // Snow catches on the roof and outer walk. Feather its edge just
   // inside the eaves, keeping the benches and central planks dry.
   float flank=n.y+.26*tint+.18*grit;
@@ -2056,7 +2110,7 @@ void main(){
   float stamped=.0;
   if(uLow<.5&&uReflection<.5&&n.y>.64&&ds<10.)
    stamped=trackMark(p,ds)*smoothstep(.013,.31,cover);
-  cover*=1.-.807*stamped;
+  cover*=(1.-.807*stamped)*(1.-uSeasonTurn);
   c=mix(c,vec3(.929,.955,.988)*(1.+dust),cover)*(1.-.188*stamped);
   sheen*=1.-cover;
   glint*=1.-.83*cover;
@@ -2096,6 +2150,9 @@ void main(){
  if(facingSun>.001||glass>.003)sh=directShadow(p,planeNormal);
  float glancing=sh*smoothstep(.001,.116,facingSun);
  vec3 o=illuminate(c,n,p,sh,ao);
+ // Return a little amber light from the recessed lining. Keep the
+ // outside dimmer and let the snow on the crown retain its sky colour.
+ if(fabric)o+=c*vec3(.131,.073,.029)*uNight*(m==56.?1.:.52-.39*max(n.y,0.));
  // The reflected sky has already been lit. Apply local occlusion to
  // the return, without multiplying it by the sun for a second time.
  o+=sheen*(.36+.64*ao)*(.74+.26*glancing);
@@ -2215,7 +2272,7 @@ void main(){
    spill*=.232+.616*smoothstep(.066,.563,bay.z);
    spill*=smoothstep(2.65,4.12,h)*(1.-smoothstep(22.26,23.24,h));
    float reveal=exp(-.514*abs(abs(wall.x)-10.98))*(1.-smoothstep(19.,24.,h));
-   float strength=facing*(.68+.32*uNight)*smoothstep(.01,.42,uNight)*(1.-smoothstep(177.,245.,ds));
+   float strength=facing*(.68+.32*uNight)*smoothstep(.01,.42,uNight)*(1.-smoothstep(177.,245.,ds))*(1.-uSeasonTurn);
    o+=strength*c*(vec3(.231,.138,.103)+vec3(.248,.24,.123)*(spill+.53*reveal));
   }
  }
@@ -3165,6 +3222,7 @@ function createGlows(){
  const all=b.length;
  let geo=new T.BufferGeometry();geo.setAttribute('position',new T.Float32BufferAttribute(a,3));geo.setAttribute('strength',new T.Float32BufferAttribute(b,1));geo.setAttribute('hue',new T.Uint8BufferAttribute(c,3,true));
  const mat=makeShader(`
+  ${fogGL}
   attribute float strength;attribute vec3 hue;varying vec3 vHue;varying float vWindow;uniform float uNight,uSeason,uLevel;
   uniform vec4 uWeather;
   void main(){
@@ -3181,12 +3239,25 @@ function createGlows(){
     if(z>215.||z<3.){gl_Position=vec4(2.,2.,2.,1.);return;}
     gl_PointSize=clamp(uLevel*(-strength)*3.26/z,2.,172.);
     vHue=hue*(.113+.029*uNight)*smoothstep(3.,14.,z)*(1.-smoothstep(97.,215.,z))*smoothstep(.02,.38,uNight);
+    if(uFogDensity>0.)vHue*=fogTransmission(length(p.xyz));
     return;
    }
    // A wider aureole in humid air, anchored to the emitter in both
    // a wide walking view and a longer photographic lens.
    float spread=mix(1.87,2.74,uWeather.x);
    float zoom=clamp(projectionMatrix[1][1]*.565,.77,1.71);
+   if(uFogDensity>0.){
+    // Bright filaments carry farther than reflected light. Small marker
+    // lamps stay dim so a row of them cannot turn into a solid stripe.
+    float d=length(p.xyz);
+    float lamp=smoothstep(.6,1.46,strength);
+    float distant=smoothstep(98.,197.,d);
+    float scatter=mix(2.7,7.+5.3*distant,lamp)*clamp(projectionMatrix[1][1]*.58,.8,3.);
+    gl_PointSize=clamp(uLevel*strength*scatter/z,2.,199.);
+    float gain=mix(.27,1.18+.91*distant,lamp)*smoothstep(.02,.57,uNight);
+    vHue=mix(hue,vec3(1.,.925,.787),.37*lamp)*gain*sqrt(fogTransmission(d))*(1.-smoothstep(185.,280.,d));
+    return;
+   }
    gl_PointSize=clamp(uLevel*strength*(frost?2.83:spread*zoom)/z,2.,199.);
    vHue=hue*(.15+uNight*.7)*(1.-smoothstep(90.,280.,z))*smoothstep(.02,.23,uNight);
    if(frost){
@@ -3194,11 +3265,15 @@ function createGlows(){
     vHue*=mix(vec3(1.),vec3(1.25,1.012,.77),neutral)*(1.34-.22*uNight);
    }
   }
- `,`varying vec3 vHue;varying float vWindow;uniform float uSeason;uniform vec4 uWeather;
+ `,`varying vec3 vHue;varying float vWindow;uniform float uSeason,uFogDensity;uniform vec4 uWeather;
   void main(){
    float r=length(gl_PointCoord-.5)*2.;
    float halo;
    if(vWindow>.5)halo=exp(-r*r*5.72)*(1.-smoothstep(.86,1.,r));
+   else if(uFogDensity>0.){
+    float core=.77*exp(-r*r*288.);
+    halo=(core+.39*exp(-r*5.4)+.128*exp(-r*r*3.8))*(1.-smoothstep(.74,1.,r));
+   }
    else if(uSeason>2.5){
     float core=exp(-r*r*84.);
     halo=(.74*pow(max(0.,1.-r),3.3)+.32*core+.113*exp(-r*r*3.7))*(1.-smoothstep(.78,1.,r));
@@ -3225,6 +3300,11 @@ function layoutSigns(){
   const vertical=h>w*1.5&&Array.from(text).length>1;
   let oh=round(clamp(h*108,36,178)),ow=round(clamp(oh*w/h,42,1160));
   if(h>w*1.5){oh=round(clamp(text.length*54,60,644));ow=round(clamp(oh*w/h,45,147))}
+  // The cat portrait camera can fill the view with a palm-sized plaque.
+  // Share both inscriptions across the wooden houses in the existing atlas.
+  if(textureTier&&style==='kai'&&w<.2&&h<.1&&!vertical){
+   ow=max(ow,round(w*2048));oh=max(oh,round(h*2048))
+  }
   if(style==='dut')ow=oh=180;
   // Pack the inscription sideways in a normal row. Match its resolution
   // to the short screen edge so small displays don't fade it across the road.

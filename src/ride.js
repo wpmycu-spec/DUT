@@ -164,7 +164,7 @@ async function buildRide(B,checkpoint) {
         batch.p.push(p.getX(i),p.getY(i),p.getZ(i));
         batch.n.push(n.getX(i),n.getY(i),n.getZ(i));
         const rgb=baseColor||c[i];
-        batch.c.push(rgb.r,rgb.g,rgb.b,k);
+        batch.c.push(rgb.r,rgb.g,rgb.b,Array.isArray(k)?k[i]:k);
       }
       const index=g.getIndex();
       if(index)for(let i=0;i<index.count;i++)batch.ind.push(base+index.getX(i));
@@ -658,24 +658,27 @@ async function buildRide(B,checkpoint) {
     const knee=campusJoint([side*.087,.843,0],ankle,[side*.13,.913,.384],.374,.378);
     return {ankle,knee,foot:[accelerator?-.456:0,0,0],
       shoulder:[side*.154,.843+.405*cos(lean),.405*sin(lean)],
-      elbow:[],wrist:[],palm:[],grip:.93};
+      elbow:[],wrist:[],palm:[],grip:.64};
   }
   const driverPose={hip:[0,.843,0],body:[lean,0,0],head:[0,0,0],
     left:seatedSide(1),right:seatedSide(-1),time:0,dt:0,speech:0,blink:0};
   const tilt=new T.Matrix4().makeRotationX(-wheel.rotation.x);
-  const curl=new T.Matrix4().makeRotationX(-HALF);
+  // Palm curl in the wheel's radial frame. Mirror the two wrists about
+  // the car centreline, keeping the thumb on the near side of the rim.
+  const curl=side=>new T.Matrix4().makeRotationFromEuler(new T.Euler(-1.8102,side*.4237,side*.6983));
+  const leftGrip=curl(1),rightGrip=curl(-1);
   const handFrame=new T.Matrix4(),rotation=new T.Euler(),grip=V(),pole=[];
   function steeringArm(arm,side,steer){
-    // Hold the rim above its spokes. The palm centre lies 40 mm below
-    // the neutral wrist. Rotate that offset with the wheel and its rake.
+    // Rotate the wrist offset with the rim. The fitted fingers and thumb
+    // now straddle its 21 mm tube, including at full steering lock.
     const {palm,wrist,shoulder}=arm;
     const angle=.36*side-steer;
     handFrame.makeRotationZ(angle).premultiply(tilt);
-    grip.set(side*.183/size,0,-.04).applyMatrix4(handFrame);
+    grip.set(side*(.183/size-.00602),-.0099,-.06338).applyMatrix4(handFrame);
     wrist[0]=grip.x;
     wrist[1]=grip.y+.843+(wheel.position.y-hipY)/size;
     wrist[2]=grip.z+(hipZ-wheel.position.z)/size;
-    rotation.setFromRotationMatrix(handFrame.multiply(curl));
+    rotation.setFromRotationMatrix(handFrame.multiply(side>0?leftGrip:rightGrip));
     palm[0]=rotation.x;palm[1]=rotation.y;palm[2]=rotation.z;
     pole[0]=side*.267;pole[1]=.982;pole[2]=.133;
     campusJoint(shoulder,wrist,pole,.216,.258,arm.elbow);

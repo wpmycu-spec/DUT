@@ -109,6 +109,30 @@
    test(!activeCycle&&same(coordinates(b),restored[bikes.indexOf(b)]),'graduate bicycle return',b.x,z);
    report.gradRides++;
  }
+ // The climbing race goes live on Fridays, Beijing time. The Xishan
+ // docks overlap its start area and both actions use the bike icon.
+ const xishan=docks.find(s=>s.tag==='西山生活区');
+ const frame=B.frame(xishan.x,xishan.z,xishan.yaw);
+ const midnight=Date.UTC(2026,11,31,16),clock=Date.now;
+ try{
+   for(const offset of [-1,0]){
+     Date.now=()=>midnight+offset;
+     placeWalker(...frame.pt(-(xishan.count-1)*.46,1.77),PI-xishan.yaw);
+     const loan=nearbyCycle(walker,3.9);
+     scanActivities();
+     const choices=offers.map(o=>o.s);
+     test(loan?.dock===xishan.tag&&choices[0]===cyclePrompt(loan),'default dock action',offset,choices);
+     test(choices.includes('参加西山爬坡赛')===(offset===0),'race availability',offset,choices);
+     if(loan&&choices[0]===cyclePrompt(loan)){
+       doInteract();
+       test(walker.bike&&activeCycle===loan,'quick borrow',offset);
+       if(walker.bike)changeTravel('bike');
+     }
+   }
+   placeWalker(-225,-29,PI);
+   scanActivities();
+   test(offers[0]?.s==='参加西山爬坡赛','race start',offers.map(o=>o.s));
+ }finally{Date.now=clock}
  for(const site of docks){
    const items=added.filter(b=>b.dock===site.tag);
    const f=B.frame(site.x,site.z,site.yaw);

@@ -617,14 +617,21 @@ function createCampusNetwork(onChange=()=>{},onChat=()=>{},onEvent=()=>{}){
   function serverTime(){
     return link?.clock?link.clock.time+(performance.now()-link.clock.at)*.001:Date.now()/1000;
   }
+  function sampleTime(s,time){
+    if(Number.isFinite(time)&&time>1e9&&time<1e11)s.clock={time,at:performance.now()};
+  }
   function receive(s,data){
     // A keyed v2 invitation needs the same identity check as the home.
     // Only a legacy room can begin by sending the roster directly.
     if(s.account&&!s.admitted&&!data?.welcome){
       terminate('error',s.home?'没有收到主世界的入校确认，请联系房主。':'没有收到房间的加入确认，请联系房主。');return;
     }
-    const time=data?.welcome?.time??data?.time;
-    if(Number.isFinite(time)&&time>1e9&&time<1e11)s.clock={time,at:performance.now()};
+    if(!s.account&&Array.isArray(data?.players)){
+      // Older hosts also send milliseconds in roster snapshots. The first
+      // one can be cached from an empty room. Wait for a fresh publication.
+      if(s.seenRoster&&Number.isFinite(data.time))sampleTime(s,data.time/1000);
+      s.seenRoster=true;
+    }else sampleTime(s,data?.welcome?.time??data?.time);
     if(data?.welcome){
       const w=data.welcome;
       if(w.version!==2||typeof w.id!=='string'||!/^[a-zA-Z0-9_-]{8,32}$/.test(w.id)){
@@ -713,7 +720,10 @@ function createCampusNetwork(onChange=()=>{},onChat=()=>{},onEvent=()=>{}){
       if(!res.headers.get('content-type')?.startsWith('text/event-stream')||!res.body){
         terminate('error',s.home?'主世界暂不可用，请确认房主已开启服务。':'未找到校园房间，请使用房主提供的完整邀请链接。');return;
       }
-      s.joined=!s.account;
+      s.joined=!s.account;s.seenRoster=false;
+      // Classic LAN hosts send only a roster. New ones also date the stream
+      // in Unix milliseconds. V2 already sends seconds in the welcome frame.
+      if(!s.account)sampleTime(s,Number(res.headers.get('X-Campus-Time'))/1000);
       const reader=res.body.getReader(), decoder=new TextDecoder();
       let buf='';
       while(link===s&&s.abort===stream){
@@ -911,5 +921,6 @@ function createCampusNetwork(onChange=()=>{},onChat=()=>{},onEvent=()=>{}){
     for(let y=0;y<n;y++)for(let x=0;x<n;x++)if(selected[y][x])g.fillRect((x+4)*step,(y+4)*step,step,step);
     return c;
   }
-  return {connect,connectGuest,disconnect,setDataSaver,update,beforeCapture,peers:()=>list,status,invite,qr,say,worldAvailable,act,transferInfo,now:serverTime,social:()=>community};
+  return {connect,connectGuest,disconnect,setDataSaver,update,beforeCapture,peers:()=>list,status,invite,qr,say,worldAvailable,act,transferInfo,
+    now:serverTime,hasClock:()=>!!link?.clock,social:()=>community};
 }

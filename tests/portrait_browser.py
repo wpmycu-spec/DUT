@@ -100,6 +100,24 @@ async ([output,cast,guest,card])=>{
     drawCreatorFrame(1/30);
     if(Math.abs(initial-crank.rotation.x)<.001)throw Error('Static crank '+p.character);
   }
+  // Use the last rendered camera matrices as well as the pixel mask. A
+  // close-up aimed at the standing height used to miss seated faces.
+  for(const motion of ['bike','sit']){
+    reset(296,392);
+    for(const [i,p] of profiles.entries()){
+      creator={...p,orbit:{offsetLeft:1},focus:0,turn:0,yaw:-1.32,close:true,
+        motion,motionId:3,next:studio.t+4};
+      drawCreatorFrame(1/30);
+      const eye=CampusCast.get(p.character).eye??1.466,head=new T.Vector3();
+      if(!studioHead(studio.model.actor('self'),p.character,eye,head))
+        throw Error('Missing focus joint '+p.character);
+      head.project(studio.cam);
+      if(Math.abs(head.x)>.01||head.y<.02||head.y>.54)
+        throw Error('Missed eyes '+p.character+' '+motion+' '+head.toArray());
+      sample(canvas,i,false);
+    }
+    if(output)images[motion+'Face']=sheet.toDataURL();
+  }
   creator=null;discardStudio();
   return images;
 }
@@ -132,7 +150,7 @@ def check(out):
                 out.mkdir(parents=True, exist_ok=True)
                 for name, data in images.items():
                     (out / (name + '.png')).write_bytes(base64.b64decode(data.split(',')[1]))
-            print('PASS 10 distinct cached cards, 50 WebGL previews, seat and pedal motion')
+            print('PASS 10 distinct cached cards, 70 WebGL previews, seated and cycling focus, pedal motion')
         finally:
             browser.close()
 
