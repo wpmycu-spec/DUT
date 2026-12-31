@@ -65,7 +65,7 @@ function buildCats(B,spots){
   if(typeof campusClothingLight==='function'){
     campusClothingLight(furMaterial);
     const light=furMaterial.onBeforeCompile;
-    furMaterial.customProgramCacheKey=()=>'dut-cats-2';
+    furMaterial.customProgramCacheKey=()=>'dut-cats-3';
     furMaterial.onBeforeCompile=(shader,renderer)=>{
       light(shader,renderer);
       campusJoints.shader(shader);
@@ -97,12 +97,13 @@ function buildCats(B,spots){
       shader.fragmentShader=vary+shader.fragmentShader.replace('#include <opaque_fragment>',`
         float ds2=dot(vViewPosition,vViewPosition);
         float portrait=1.-smoothstep(1.4,13.,ds2);
-        // Soft reflected light under the chin after dusk. Let the dark
-        // markings and pupils retain their contrast, especially in snow.
+        // Soft reflected light under the chin after dusk.
         if(uNight>.01&&ds2<36.&&uReflection<.5){
           float pool=(1.-smoothstep(5.,36.,ds2))*uNight*(uSeason>2.5?.42:1.);
           float up=clamp(dot(normal,viewMatrix[1].xyz),-1.,1.);
-          outgoingLight+=diffuseColor.rgb*vec3(.089,.062,.045)*pool*(.84-.16*up);
+          // The warm bounce follows the coat colour, preserving dark
+          // markings. On snow the existing blue fill does most of the work.
+          outgoingLight+=diffuseColor.rgb*vec3(.146,.107,.071)*pool*(.91-.09*up);
         }
         if(portrait>0.&&uReflection<.5){
           vec3 viewRay=normalize(vViewPosition);
@@ -112,13 +113,16 @@ function buildCats(B,spots){
             // highlights and the dark ring still read at viewing distance.
             vec3 r=reflect(-viewRay,normal);
             float window=smoothstep(.03,.61,r.y+.19*r.x*r.x)*(1.-smoothstep(.52,1.,r.y));
-            outgoingLight+=vec3(.038,.052,.073)*portrait*(.64*window+.24*rim*rim)*(1.-.49*uNight);
+            outgoingLight+=vec3(.038,.052,.073)*portrait*(.64*window+.24*rim*rim)*(1.-.19*uNight);
+            // Only the colourless highlights catch the windows at night.
+            float catchlight=smoothstep(.91,1.49,min(diffuseColor.r,min(diffuseColor.g,diffuseColor.b)));
+            outgoingLight+=vec3(.38,.336,.29)*catchlight*portrait*uNight;
           }else if(coatMix.y>0.){
             vec2 a=texture2D(uGrain,coatUV.xy).rg;
             vec2 b=texture2D(uGrain,coatUV.zw).rg;
             vec2 tips=mix(a,b,coatMix.x)-.5;
             float down=portrait*coatMix.y;
-            float glancing=rim*rim*(1.-.69*uNight);
+            float glancing=rim*rim*(1.-.35*uNight);
             outgoingLight*=1.+down*(.318*tips.x+.086*tips.y);
             outgoingLight+=down*glancing*(.015+.022*tips.y)*vec3(1.,.92,.86);
           }
@@ -571,7 +575,9 @@ function buildCats(B,spots){
   const doorsteps=(B.catShelters||[]).map(({id,x,z,yaw,style})=>{
     const sn=sin(yaw),cs=cos(yaw);
     const h=(u,v)=>B.floor(x+cs*u+sn*v,z-sn*u+cs*v);
-    const r=.371,a=h(-r,-r),b=h(r,-r),c=h(r,r),d=h(-r,r);
+    // Sample the wider footprint of the wooden plinth and bowl so the
+    // contact patch follows the sloping lawn at the north end of campus.
+    const r=style?.371:.48,a=h(-r,-r),b=h(r,-r),c=h(r,r),d=h(-r,r);
     return {id,x,z,y:(a+b+c+d)/4,yaw,style,sn,cs,limit:style?.768:.856,
       w:style?1.19:1.29,d:style?1.164:1.121,rx:(a+b-c-d)/(4*r),rz:(b+c-a-d)/(4*r)};
   });
@@ -956,7 +962,7 @@ function buildCats(B,spots){
     catGroup.visible=!ctx.indoor;
     if(!catGroup.visible)return;
     shadows.count=0;
-    const fill=(ctx.night||0)*(portrait>=0?.019:.006);
+    const fill=(ctx.night||0)*.006;
     furMaterial.emissive.setRGB(fill,fill*.78,fill*.72);
     for(const h of hearts)h.visible=false;
     const cam=ctx.camera,checkCamera=cam&&cam.isCamera;
