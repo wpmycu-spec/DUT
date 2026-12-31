@@ -732,9 +732,11 @@ const campusSight=(()=>{
  // does. Only neighbouring rows can share a draw. Detailed plant meshes
  // and mutable bikes retain their slots and separate runs on either side.
  const centre=new T.Vector3(),fullView=new T.Frustum(),projectionView=mat4();
+ // A 128-instance page holds 6 KiB of transforms. A busy street can
+ // spend several pages on one uninterrupted run of small opaque rows.
+ const boxPage=128;
  const plants=[],byDepth=(a,b)=>a.depth-b.depth||a.o.id-b.o.id;
- function blockStream(capacity,slots=1){
-  const size=capacity*slots;
+ function blockStream(size){
   const matrix=new T.InstancedInterleavedBuffer(new Float32Array(size*12),12);
   const tint=new T.InstancedInterleavedBuffer(new Uint8Array(size*4),4);
   matrix.setUsage(T.DynamicDrawUsage);tint.setUsage(T.DynamicDrawUsage);
@@ -770,15 +772,16 @@ const campusSight=(()=>{
    const right=max(b,last.start+last.count);
    old.start=min(old.start,a);old.count=right-old.start;
    data.updateRanges.length=1
-  }else if(gapEnd-gapStart>=128){
+  }else if(gapEnd-gapStart>=boxPage){
    data.addUpdateRange(a,(gapStart-first)*data.stride);
    data.addUpdateRange(gapEnd*data.stride,(end-gapEnd)*data.stride)
   }else data.addUpdateRange(a,b-a);
   data.needsUpdate=true
  }
  function joinBlocks(result,cam,currentProjection){
+  const keep=result===main&&pan.ready,rows=keep?pan.blocks:order;
   if(T.REVISION!=='160'||!viewBoxMaterial.isShaderMaterial||renderer.sortObjects===false||
-     !cam.isPerspectiveCamera||scene.overrideMaterial||order.length<4)return;
+     !cam.isPerspectiveCamera||scene.overrideMaterial||rows.length<4)return;
   // The main and mirror box streams still own at most 9216 transforms
   // and tints. Only the main view borrows space for distant foliage.
   const list=result.ret;
@@ -786,39 +789,70 @@ const campusSight=(()=>{
   const lens=direct?pv:projectionView.multiplyMatrices(cam.projectionMatrix,cam.matrixWorldInverse);
   const frustum=direct?view:fullView.setFromProjectionMatrix(lens);
   const fit=result.packed&&result.used<=plantBase;
-  let count=0,leaves=0;
-  for(let i=0;i<order.length;i++){
-   const block=order[i],o=block.o;
-   if(block.plant&&!fit)continue;
-   if(o.material!==(block.plant?plantMaterial:viewBoxMaterial)||!o.visible||!o.layers.test(cam.layers))continue;
+  let count=0,leaves=0,other=0;
+  for(let i=0;i<rows.length;i++){
+   const block=rows[i],o=block.o;
+   if(keep)block.slot=pan.slots[i];
+   if(block.plant&&!fit||o.material!==(block.plant?plantMaterial:viewBoxMaterial)||!o.visible||!o.layers.test(cam.layers)){
+    if(keep)shortlist[other++]=block;
+    continue
+   }
    if(o.renderOrder||!block.fixed&&!o.matrixWorld.equals(identity))return;
-   if(!frustum.intersectsSphere(o.boundingSphere))continue;
+   if(!frustum.intersectsSphere(o.boundingSphere)){
+    if(keep)shortlist[other++]=block;
+    continue
+   }
    block.depth=centre.copy(o.boundingSphere.center).applyMatrix4(lens).z;
    if(block.plant)plants[leaves++]=block;
    else order[count++]=block
   }
   order.length=count;plants.length=leaves;
-  if(count>1)joinRuns(result,order,false);
-  if(leaves>1)joinRuns(result,plants,true);
+  if(count>1)joinRuns(result,order,false,currentProjection===null);
+  if(leaves>1)joinRuns(result,plants,true,currentProjection===null);
+  if(keep){
+   // Start the next small turn close to depth order. Restore every
+   // candidate, including those outside the previous exact frustum.
+   // All depths and the complete ordering are recomputed on each turn.
+   for(let i=0;i<rows.length;i++){
+    const b=i<count?order[i]:i<count+leaves?plants[i-count]:shortlist[i-count-leaves];
+    rows[i]=b;pan.slots[i]=b.slot
+   }
+  }
   if(!result.joins)return;
   let n=0;
   for(let i=0;i<list.length;i++)if(list[i])list[n++]=list[i];
   list.length=n
  }
- function joinRuns(result,order,plant){
-  order.sort(byDepth);
+ // Neighbouring rows usually cross only a handful of times during a
+ // guarded turn. Fall back to the standard sort for a disordered list.
+ function sortTurn(list){
+  let moves=4*list.length;
+  for(let i=1;i<list.length;i++){
+   const item=list[i];let j=i;
+   if(byDepth(item,list[j-1])>=0)continue;
+   do{list[j]=list[j-1];j--;moves--}while(j&&byDepth(item,list[j-1])<0);
+   list[j]=item;
+   if(moves<0){list.sort(byDepth);return}
+  }
+ }
+ function joinRuns(result,order,plant,turn){
+  if(turn)sortTurn(order);else order.sort(byDepth);
   const slots=result===main?24:12,list=result.ret;
+  // Under pressure keep the pages for short rows. With at most four
+  // rows per two pages, allowing a quarter page more helps small views.
+  const maxRow=plant?Infinity:order.length>slots*4?boxPage:boxPage*1.25;
+  const limit=plant?packedCapacity:2*boxPage*slots;
   let stream=plant?result.plants:result.stream,nextSlot=0,base=plant?plantBase:0;
   // At most two uploads per buffer. Skip the widest unchanged region
-  // when it saves at least a full slot (6 KiB of transforms).
+  // when it saves at least a full page (6 KiB of transforms).
   let firstDirty=Infinity,endDirty=0,gapStart=0,gapEnd=0;
-  for(let i=0;i<order.length-1&&nextSlot<slots;i++){
-   const head=order[i].o,capacity=plant?packedCapacity-base:256;
-   if(!order[i].fixed||head.count>=capacity||plant&&head.geometry!==order[i].far)continue;
+  for(let i=0;i<order.length-1&&nextSlot<slots&&base<limit;i++){
+   const head=order[i].o,capacity=limit-base;
+   if(!order[i].fixed||head.count>=capacity||head.count>maxRow||plant&&head.geometry!==order[i].far)continue;
    let end=i+1,count=head.count;
    while(end<order.length){
     const o=order[end].o;
-    if(count+o.count>capacity||!order[end].fixed||o.geometry.index!==head.geometry.index||
+    if(count+o.count>capacity||o.count>maxRow||!order[end].fixed||o.geometry.index!==head.geometry.index||
        plant&&(o.geometry!==order[end].far||!sameTemplate(o.geometry,head.geometry)))break;
     count+=o.count;end++
    }
@@ -827,10 +861,11 @@ const campusSight=(()=>{
     if(plant){
      const {matrix,tint}=result.packed;
      stream=result.plants={matrix,tint,batches:[]}
-    }else stream=result.stream=blockStream(capacity,slots)
+    }else stream=result.stream=blockStream(limit)
    }
    const {matrix,tint}=stream;
-   const job=blockBatch(stream,nextSlot++,head.geometry,base);
+   const job=blockBatch(stream,plant?nextSlot:base/boxPage,head.geometry,base);
+   nextSlot++;
    result.joined[result.joins++]=job;
    job.head=head;job.count=count;
    // A small turn may keep exactly the same runs in the same slots.
@@ -857,7 +892,17 @@ const campusSight=(()=>{
     if(j!==i)list[slot]=null
    }
    sources.length=end-i;
-   base=plant?to:base+capacity;
+   if(plant)base=to;
+   else{
+    // A box binding stays at a fixed offset. A longer run overwrites
+    // every old binding it spans. Invalidate those before reusing them.
+    const next=max(base/boxPage+1,Math.ceil(to/boxPage));
+    for(let j=base/boxPage+1;j<next;j++){
+     const old=stream.batches[j];
+     if(old)old.sources.length=0
+    }
+    base=next*boxPage
+   }
    i=end-1
   }
   // A short list may move into a former neighbour's space. Do not
@@ -965,14 +1010,10 @@ const campusSight=(()=>{
   }
  }
  function restoreTurn(){
-  const {objects,blocks,slots}=pan;
+  const {objects}=pan;
   main.joins=0;
   main.ret.length=objects.length;
   for(let i=0;i<objects.length;i++)main.ret[i]=objects[i];
-  order.length=blocks.length;
-  for(let j=0;j<blocks.length;j++){
-   order[j]=blocks[j];order[j].slot=slots[j]
-  }
   return main.ret
  }
  function draw(cam=camera,projection=cam.projectionMatrix){

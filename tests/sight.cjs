@@ -994,6 +994,63 @@ async function joinedSlices(){
  }
  console.log('PASS joined equal-length ranges, paint refresh and cancellation')
 }
+// An intervening movable object breaks a continuous run. Without that
+// barrier the first draw can overwrite pages cached by the second one.
+async function boxPages(){
+ const saved=camera.clone(),prior=context.renderer.render,stage=staticStage.children;
+ savedMeshes.length=stage.length=0;
+ const previous=context.viewBoxMaterial,mat=context.viewBoxMaterial=new T.ShaderMaterial({defines:{PRIMITIVE:1,BOX_VIEW:1}});
+ camera.position.set(0,0,0);camera.rotation.set(0,0,0);camera.updateMatrixWorld();
+ const mirror=camera.clone(),shape=new T.BoxGeometry(),sizes=[58,62,1,71,72];
+ for(const [id,n] of sizes.entries()){
+  const g=new T.BufferGeometry(),v=new Float32Array(n*12),ink=new Uint8Array(n*4),z=-12-id;
+  for(let k=0;k<n;k++){
+   v[k*12]=v[k*12+4]=v[k*12+8]=.01;
+   v[k*12+9]=k/128;v[k*12+11]=z;ink[k*4]=id;ink[k*4+1]=k
+  }
+  g.attributes={...shape.attributes,finish:new T.InstancedBufferAttribute(ink,4,true)};g.index=shape.index;
+  const o=new T.InstancedMesh(g,mat,0);o.count=n;o.userData.borrowable=id===2;
+  o.instanceMatrix=new T.InstancedBufferAttribute(v,12);
+  o.boundingSphere=new T.Sphere(new T.Vector3(0,0,z),1);
+  savedMeshes.push({x:0,y:0,z,lod:1,obj:o});stage.push(o)
+ }
+ await api.prepare();
+ const original=stage.map(o=>[o.instanceMatrix,o.geometry]);
+ let fail=false;
+ context.renderer.render=(_,cam)=>{
+  const ordered=staticStage.children.filter(o=>o.visible).sort((a,b)=>b.boundingSphere.center.z-a.boundingSphere.center.z);
+  const groups=stage[2].visible?[[0,1],[2],[3,4]]:[[0,1,3,4]];
+  assert.equal(ordered.length,groups.length);
+  for(const [i,ids] of groups.entries()){
+   const o=ordered[i],m=o.instanceMatrix,c=o.geometry.attributes.finish;
+   if(ids.length>1)assert.equal(m.data.count,cam===camera?6144:3072);
+   let k=0;
+   for(const id of ids)for(let j=0;j<sizes[id];j++,k++){
+    assert.equal(m.array[(m.offset||0)+k*12+9],j/128);
+    assert.equal(m.array[(m.offset||0)+k*12+11],-12-id);
+    assert.equal(c.array[(c.offset||0)+4*k],id);assert.equal(c.array[(c.offset||0)+4*k+1],j)
+   }
+   assert.equal(o.count,k)
+  }
+  if(fail)throw Error('interrupted pages')
+ };
+ try{
+  for(const visible of [true,false,true,false,true]){
+   stage[2].visible=visible;context.sceneryIndex={last:{}};
+   for(const cam of [camera,mirror]){
+    fail=!visible&&cam===camera;
+    if(fail)assert.throws(()=>api.draw(cam),/interrupted pages/);else api.draw(cam);
+    assert.equal(staticStage.children,stage);
+    for(const [i,o] of stage.entries()){
+     assert.equal(o.count,sizes[i]);assert.equal(o.instanceMatrix,original[i][0]);assert.equal(o.geometry,original[i][1])
+    }
+   }
+  }
+ }finally{
+  camera.copy(saved);context.renderer.render=prior;context.viewBoxMaterial=previous;context.sceneryIndex=null
+ }
+ console.log('PASS joined box pages, barrier changes, mirror and interrupted draws')
+}
 // Only adjacent, far rows with the same template may share a draw.
 // Let a dense facade reclaim the borrowed space, then verify the plants
 // and their paint on return, including a template switch in the same slot.
@@ -1288,5 +1345,5 @@ function mirrorGrid(){
 }
 check().then(ranges).then(slices).then(canopyRows).then(terrain).then(groupedDraws)
  .then(()=>middleRanges()).then(()=>middleRanges('wood')).then(diningRoom).then(faceRanges)
- .then(shortTurns).then(joinedSlices).then(joinedPlants).then(mirrorSamples).then(mirrorGrid).then(waterCorners)
+ .then(shortTurns).then(joinedSlices).then(boxPages).then(joinedPlants).then(mirrorSamples).then(mirrorGrid).then(waterCorners)
  .catch(e=>{console.error(e);process.exitCode=1});
