@@ -1466,7 +1466,7 @@ function* assembleResidences(B){
   function secondBeds(f,edge,height,zAt,n){
     const saved=forcedLOD,seed=randomSeed(288731),z0=zAt(11),end=zAt(n);
     const crest=z=>height(z)+.081+.279*smooth((z-z0)/4.57);
-    const soil=(x,z)=>mix(f.g(x,z0)+.014,crest(end)-.067,(z-z0)/(end-z0));
+    const soil=(x,z)=>max(f.g(x,z)+.034,mix(f.g(x,z0)+.028,crest(end)-.067,(z-z0)/(end-z0)));
     // A cast coping follows the tight return. Meet at the same section
     // on both sides of a corner, including the crossfall of the bank.
     function wall(a,b,c,d){
@@ -1494,47 +1494,91 @@ function* assembleResidences(B){
     // of separate blades alive in the shadow pass or on small screens.
     const grass='dut-plant-mondo';
     if(typeof shapeBank!=='undefined'&&!shapeBank.has(grass)){
+      // Pairs of points follow the curve of a blade. The outer leaves
+      // arch back down, while three younger centres stay upright.
       for(let level=0;level<4;level++){
-        const blades=[8,6,4,3][level],p=[];
+        const positions=[],uv=[],indices=[],blades=[9,6,4,3][level];
         for(let j=0;j<blades;j++){
-          const a=2.4*j,s=sin(a),c=cos(a),t=j/blades;
-          const leaf=(u,v,h)=>[u*c+v*s,h,v*c-u*s];
-          const w=.181+.04*level,y=1.403-.66*t,r=.331+.766*t;
-          const l=leaf(-w,.018,-.168),b=leaf(w,.018,-.168),tip=leaf(.075,r,y);
-          if(!level&&j>4){
-            const knee=leaf(w,r*.46,y*.887);
-            p.push(...l,...b,...knee,...l,...knee,...tip);
-          }else p.push(...l,...b,...tip);
+          const a=2.4*j,s=sin(a),c=cos(a),rank=(j%3)*.357+floor(j/3)*.11;
+          const steps=level>1?1:j%3?(level?3:5):(level?1:2);
+          const reach=.433+rank*1.484,tip=1.54-1.099*rank;
+          const crook=.179*sin(3.86*j),span=.106+.048*level+.015*cos(3.72*j);
+          let k=positions.length/3;
+          for(let i=0;i<=steps;i++){
+            const t=i/steps,end=i===steps;
+            const y=mix(-.249,tip,t)+t*(1.-t)*(1.171+1.893*rank);
+            const r=.077+reach*t*(.318+.682*t),curl=crook*t*t;
+            for(let side=end?0:-1;side<=1;side+=2){
+              const w=span*side*(1.-.554*t*t);
+              const u=curl+w,v=r+t*w*.45*cos(2.94*j);
+              positions.push(u*c+v*s,y,v*c-u*s);
+              uv.push(12+side,t-4);
+            }
+            if(end)break;
+            indices.push(k,k+2,k+1);
+            if(i+1<steps)indices.push(k+1,k+2,k+3);
+            k+=2;
+          }
         }
         const g=new T.BufferGeometry();
-        g.setAttribute('position',new T.Float32BufferAttribute(p,3));
-        g.computeVertexNormals();
+        g.setAttribute('position',new T.Float32BufferAttribute(positions,3));
+        g.setAttribute('uv',new T.Float32BufferAttribute(uv,2));
+        g.setIndex(indices);g.computeVertexNormals();
         shapeBank.set(grass+(level?'-'+level:''),g);
       }
     }
-    function tuft(x,z){
-      const [u,v]=f.pt(x,z),a=seed()*TAU,r=.074+seed()*.057;
-      const col=['#425e2e','#38552d','#5e7337','#41572d','#4c6937'][floor(seed()*5)];
-      instance(grass,u,f.y+soil(x,z),v,r,r*(.918+.167*seed()),r,col,a,'evergreen',2);
+    function tuft(x,z,y){
+      const [u,v]=f.pt(x,z),a=seed()*TAU,r=.109+seed()*.079;
+      const col=['#547234','#4a672c','#699142','#4f702d','#567a36'][floor(seed()*5)];
+      instance(grass,u,f.y+y,v,r,r*(.918+.167*seed()),r,col,a,'evergreen',2);
     }
     for(const [left,right] of [[-20.15,null],[null,-2.478],[2.478,16.61]]){
       const span=z=>[left??edge(1,z)+.139,right??edge(-1,z)-.139];
-      const row=(z,k)=>{const x=span(z)[k];return [x,soil(x,z),z]};
-      // Suppress the procedural meadow where the new soil meets grade.
-      // The coarse plan also keeps the bed visible behind the near mesh.
+      // Build the surface across the slope as well as down it. The
+      // outer wall follows the path, so each successive cross-section
+      // has a different width. Use the same triangle split for plant
+      // roots, a player's footing and the rendered earth.
       const stations=Array.from({length:n-10},(_,k)=>zAt(11+k));
-      f.ground([...stations.map(z=>[span(z)[0],z]),
-        ...stations.reverse().map(z=>[span(z)[1],z])],'treewell');
+      const cols=ceil(max(...stations.map(z=>{const [l,r]=span(z);return r-l}))/1.88);
+      let highest=-Infinity;
+      const rows=stations.map(z=>{
+        const [l,r]=span(z);
+        return Array.from({length:cols+1},(_,i)=>{
+          const x=mix(l,r,i/cols),y=soil(x,z);
+          highest=max(highest,y);
+          return [x,y,z];
+        });
+      });
+      const rim=[...rows.map(q=>q[0]),...rows.map(q=>q[cols]).reverse()].map(([x,,z])=>[x,z]);
+      f.ground(rim,'treewell');
       const [a,b]=span(end),lip=(x,z)=>[x,crest(end),z];
       wall(lip(a,end),lip(a,end+.166),lip(b,end+.166),lip(b,end));
-      for(let i=11;i<n;i++){
-        const u=zAt(i),v=zAt(i+1);
-        f.face([row(u,0),row(v,0),row(v,1),row(u,1)],i%4?'#8c704f':'#8b704f','lawn');
-        // Broad, shallow slices keep the turf at foot level along the
-        // unguarded edge. The wall itself has a separate collision outline.
-        const z=(u+v)/2,[l,r]=span(z),x=(l+r)/2;
-        f.step(x,z,r-l-.012,v-u+.004,soil(x,z));
+      // Reserve five steps per planting space and seventeen per row in
+      // the byte UVs. These are also the axes of the broad root shadows.
+      const pitch=x=>abs(x)>11?.445:.341;
+      const furrow=([x,,z])=>{
+        let l=span(z)[0]+.304,col=1;
+        while(l+pitch(l)<x){l+=pitch(l);col++}
+        return [round((col+(x-l)/pitch(l))*5),round((z-z0)/.346*17)];
+      };
+      for(let i=0;i<rows.length-1;i++){
+        const a=rows[i],b=rows[i+1];
+        for(let j=0;j<cols;j++){
+          const points=[a[j],b[j],b[j+1],a[j+1]];
+          polygonFace(points.map(q=>f.wp(q)),'#74543b','mulch',points.map(furrow));
+        }
       }
+      function bed(x,z){
+        const t=clamp((z-z0)/(end-z0),0,1)*(n-11),i=min(n-12,floor(t)),w=t-i;
+        const a=rows[i],b=rows[i+1],l=mix(a[0][0],b[0][0],w),r=mix(a[cols][0],b[cols][0],w);
+        const j=clamp(floor(cols*(x-l)/(r-l)),0,cols-1);
+        const [x0,y0]=a[j],[x1,y1]=b[j+1];
+        const seam=mix(x0,x1,w),y=mix(y0,y1,w);
+        const slope=x<seam?(y1-b[j][1])/(x1-b[j][0]):(a[j+1][1]-y0)/(a[j+1][0]-x0);
+        return y+(x-seam)*slope;
+      }
+      const deck=markPoly(walkable,f.coords(rim),f.y+highest);
+      deck.surface=(x,z)=>f.y+bed(f.c*(x-f.x)-f.s*(z-f.z),f.s*(x-f.x)+f.c*(z-f.z));
       for(const x of [left,right]){
         if(x==null)continue;
         const r=x+(x===left?.155:-.155),point=u=>[u,soil(u,z0)+.066,z0];
@@ -1544,8 +1588,9 @@ function* assembleResidences(B){
       forcedLOD=2;
       for(let z=z0+.164;z<end-.122;z+=.346){
         const [l,r]=span(z);
-        for(let x=l+.304;x<r-.225;x+=abs(x)>11?.445:.341){
-          tuft(x+.093*(seed()-.5),z+.088*(seed()-.5));
+        for(let x=l+.304;x<r-.225;x+=pitch(x)){
+          const u=x+.093*(seed()-.5),v=z+.088*(seed()-.5);
+          tuft(u,v,bed(u,v));
         }
       }
       forcedLOD=1;

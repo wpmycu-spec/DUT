@@ -1870,7 +1870,17 @@ void main(){
   // The large folded leaves in the flower beds are single blades,
   // so give them a midrib and arching veins instead of the hedge stamp.
   bool folded=vUV.x>4.5&&vUV.y< -2.;
-  if(folded){
+  if(folded&&vUV.x>10.){
+   // The narrow leaves read light along the blade, with a shaded
+   // sheath at ground level and a paler waxy edge on each fold.
+   float t=clamp(vUV.y+4.,0.,1.),x=abs(vUV.x-12.);
+   float edge=smoothstep(.57,.94,x);
+   float sheen=(1.-smoothstep(.0,.22,x))*(1.-smoothstep(.14,.93,fwidth(vUV.x)));
+   float light=smoothstep(.06,.88,t);
+   c=c*(.451+.681*light+.157*edge+.119*grit);
+   c+=vec3(.126,.177,.078)*(.37*sheen+.225*light+.29*edge);
+   n=normalize(n+vec3(.037*grit,.183*(1.-x),.042*tint));
+  }else if(folded){
    float t=clamp(vUV.y+4.,0.,1.),x=abs(vUV.x-6.);
    float blade=t*(1.-t);
    float relief=.0;
@@ -2065,6 +2075,21 @@ void main(){
   c+=vec3(.005,.001,-.007)*change*nearPaver+.037*granules.g;
   ao=texture2D(uAO,mapUV(p.xz)).r;
  }
+ else if(m==61.){
+  // Damp leaf mould under the mondo grass. Resolve individual fibres
+  // and the shadow of a rosette only within a few steps of the bank.
+  float fade=1.-smoothstep(5.,18.,ds);
+  c*=.95+.171*tint-.23*uWet;
+  if(fade>.0&&uReflection<.5){
+   vec4 crumb=texture2D(uGrain,p.xz*vec2(.369,.442))-.5;
+   vec2 cell=fract(vUV*vec2(.2,1./17.)+vec2(.5,.026)+crumb.rg*.124)-.5;
+   float root=1.-smoothstep(.046,.487,length(cell));
+   c*=1.+fade*(.379*crumb.r+.358*crumb.g+.513*grit-.198*root);
+   c+=fade*vec3(.127,.101,.056)*smoothstep(.149,.376,crumb.a+crumb.r);
+   ao*=1.-fade*(.047+.284*root);
+   n=normalize(n+vec3(crumb.r,.0,crumb.g)*(.537*fade));
+  }
+ }
  #endif
  #endif
  else if(m==10.){
@@ -2194,6 +2219,13 @@ void main(){
     if(m==31.||m==35.){
      seat=.586+.327*local+.201*abs(n.y);
      n=normalize(vec3(n.x,.462+.631*abs(n.y),n.z));
+    }else if(vUV.x>10.&&vUV.y< -2.){
+     // Snow lodges on the crest of each blade and slips from the
+     // exposed tip. Leave the upright centre and sheath dark green.
+     float t=clamp(vUV.y+4.,0.,1.);
+     float crest=smoothstep(.17,.5,t)*(1.-smoothstep(.72,1.,t));
+     seat=.441*crest+.528*n.y-.286-.161*abs(vUV.x-12.);
+     n=normalize(n+vec3(.0,.18*crest,.0));
     }else{
      seat=local*.982+.249;
      n=normalize(vec3(.813*n.x,.181*n.y+.755*local+.221,.813*n.z));

@@ -267,10 +267,48 @@ assert.equal(inlets,housings);
 console.log('七舍墙号避开开启窗，空调外机',inlets,'台，通风口',discs,'个');
 const forms=['','-1','-2','-3'].map(s=>ctx.shapeBank.get('dut-plant-mondo'+s));
 for(let j=0;j<forms.length;j++){
-  const {position,normal}=forms[j].attributes;
-  assert(position.count===normal.count&&position.count%3===0);
-  if(j)assert(forms[j-1].attributes.position.count>position.count);
-  for(const value of normal.array)assert(Number.isFinite(value));
+  const {position,normal,uv}=forms[j].attributes,{index}=forms[j];
+  assert(position.count===normal.count&&uv.count===position.count&&index.count%3===0);
+  if(j)assert(forms[j-1].attributes.position.count>position.count&&forms[j-1].index.count>index.count);
+  const n=new ctx.THREE.Vector3();
+  for(let k=0;k<position.count;k++){
+    assert(Math.abs(n.fromBufferAttribute(normal,k).length()-1)<1e-6);
+    assert(uv.getX(k)>=11&&uv.getX(k)<=13&&uv.getY(k)>=-4&&uv.getY(k)<=-3);
+  }
+  for(let k=0;k<index.count;k+=3){
+    triangle.setFromAttributeAndIndices(position,index.getX(k),index.getX(k+1),index.getX(k+2));
+    assert(triangle.getArea()>.0001);
+  }
+  assert(index.count/3<=[64,24,4,3][j]);
+}
+// Validate the earth under the new blades using the packed triangles.
+// A single broad step at the centre of this bank lifted walkers at one
+// end and buried plants at the other, especially near the southwest lip.
+{
+  const T=ctx.THREE,soil=[],hit=new T.Vector3(),p=new T.Vector3();
+  const ray=new T.Ray(new T.Vector3(),new T.Vector3(0,-1,0));
+  for(const b of api.triBatches.values())for(let i=0;i<b.indexCount;i+=3){
+    if(b.c[4*b.idx[i]+3]!==api.MM.mulch)continue;
+    const t=new T.Triangle(...Array.from(b.idx.subarray(i,i+3),j=>new T.Vector3().fromArray(b.p,3*j)));
+    for(const point of [t.a,t.b,t.c,t.getMidpoint(p)]){
+      assert(point.y>B.g(point.x,point.z)+.008,'露出下层坡面');
+      assert(Math.abs(point.y-floorAt(point.x,point.z))<.001,'坡地落脚点不贴土面');
+    }
+    soil.push(t);
+  }
+  assert(soil.length>100&&soil.length<800);
+  let plants=0;
+  for(const b of api.batches.values())if(b.kind==='dut-plant-mondo'){
+    const m=b.m;
+    for(let j=b.stride*3/4;j<m.length;j+=b.stride){
+      ray.origin.set(m[j],m[j+1]+1,m[j+2]);
+      const touched=soil.some(t=>ray.intersectTriangle(t.a,t.b,t.c,false,hit));
+      assert(touched&&Math.abs(hit.y-m[j+1])<.001,'二舍麦冬根部与土面错位');
+      assert(Math.abs(hit.y-floorAt(hit.x,hit.z))<.001);
+      plants++;
+    }
+  }
+  assert.equal(plants,975);
 }
 // Validate the packed triangles as drawn, including the second half of
 // each quad. Concave fan blades and tightly turning hedges used to fold
