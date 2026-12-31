@@ -114,9 +114,9 @@ function* assembleAcademic(B){
                   [-133.2,-122,-132.86,-110,7.3],[16.4,-124.4,16.8,-114,7],[155.4,-139,155.5,-119,8],
                   [-217.95,-423.3,-228.3,-423.1,4.48],[-282.5,-204.6,-287.2,-209,4.45]])
     B.path([[p[0],p[1]],[p[2],p[3]]],p[4],'asphalt');
-  function curb(f,x,z0,z1,up=.118,w=.213,shade=stone){
+  function curb(f,x,z0,z1,up=.118,w=.213,shade=stone,end=up){
     const h0=f.g(x,z0),h1=f.g(x,z1);
-    f.beam([x,h0+up-.119,z0],[x,h1+up-.119,z1],w,.238,shade,'stone');
+    f.beam([x,h0+up-.119,z0],[x,h1+end-.119,z1],w,.238,shade,'stone');
   }
   function inlet(f,x,z){
     const a=f.frame(x,z,0,f.g(x,z));
@@ -174,39 +174,111 @@ function* assembleAcademic(B){
       ||Math.abs(z+334.92)<6&&x>-158&&x<-123
       ||Math.abs(z+296)<8&&x>-144&&x<-130;
   }
-  function paintRoad(s){
-    const {f,id,i,d,w,key,mode}=s, shoulder=key==='aisle'||key==='lot',ped=mode==='walk';
-    const n=ceil(d/1.49);
+  // Keep the original survey stations for drains, openings and the seeded
+  // stone colours. Each mask distinguishes a side road (0), a pedestrian
+  // cut (1) and a full kerb (2). No raised geometry on the service aisles.
+  for(const [i,s] of zones.entries()){
+    const {f,id,d,w,key}=s;
+    if(key==='aisle'||key==='lot')continue;
+    const n=s.n=ceil(d/1.49),l=s.l=d/n;
+    s.edge={};
     for(const k of both){
-      const x=k*(w+.065),q=k*(w-.36);
+      const edge=s.edge[k]=new Uint8Array(n);
       for(let j=0;j<n;j++){
-        const z=(j+.5)*d/n,l=d/n,[X,Z]=f.pt(x,z);
+        const [X,Z]=f.pt(k*(w+.065),(j+.5)*d/n);
         if(junction(X,Z,id,l*.52+.46,false))continue;
-        const opening=bufferDoor(X,Z)||junction(X,Z,id,l*.53+.31,true);
-        if(!opening && !shoulder) {
-          curb(f,x,z-l*.5+.018,z+l*.5-.018,.115,.225,choice(['#c4bfb3','#bcbdb5','#adaca5','#c3c4be']));
-          line(f,k*(w-.13),z,.166,l,'#66686a',.03);
-          if((j+i*11+(k+1)*6)%19===1)inlet(f,k*(w-.286),z);
-        }
-        if(shoulder) continue;
-        if(ped){
-          if(!opening)line(f,k*(w-.29),z,.11,l,'#e3d5ae',.042);
-        }else{
-          const painted=key==='south'||key==='spine'||key==='cross'||key==='lane'||(j+i)%3!==0;
-          if(painted)line(f,q,z,.124,l+.004,k===1&&key==='lane'?gold:chalk,.048);
-        }
+        edge[j]=bufferDoor(X,Z)||junction(X,Z,id,l*.53+.31,true)?1:2;
       }
     }
-    if(shoulder)return;
+    const prev=zones[i-1];
+    if(!prev||prev.id!==id||prev.i+1!==s.i)continue;
+    s.before=prev.edge;prev.after=s.edge;
+    // Round only the last and first paving stones. Both halves of the
+    // bend use the very same cross-section at the join. A quadratic's
+    // tangent gives parallel paint and kerbs even on the wider outer edge.
+    const a=prev.f,dx=a.s*prev.l,dz=a.c*prev.l,ex=f.s*l,ez=f.c*l;
+    const halves=max(1,ceil(abs(atan2(a.c*f.s-a.s*f.c,a.s*f.s+a.c*f.c))/.119));
+    const frames=[];
+    for(let j=0;j<=2*halves;j++){
+      const t=j/(2*halves),u=1-t;
+      frames.push(B.frame(s.p[0]-u*u*dx+t*t*ex,s.p[1]-u*u*dz+t*t*ez,
+        atan2(u*dx+t*ex,u*dz+t*ez)));
+    }
+    prev.exit=frames.slice(0,halves+1);s.enter=frames.slice(halves);
+  }
+  const bend=(s,j)=>j===0?s.enter:j===s.n-1?s.exit:null;
+  function roadBand(s,x,w,c,h,paint){
+    const {f,n,l}=s;
+    const point=(q,u,v)=>q.wp([u,q.g(u,v)+h,v]);
+    const span=(a,u,b,v)=>B.drape([point(a,x-w/2,u),point(b,x-w/2,v),
+      point(b,x+w/2,v),point(a,x+w/2,u)],c,'flat');
+    for(let j=0;j<n;j++){
+      if(!paint(j))continue;
+      const turn=bend(s,j);
+      if(turn){
+        for(let k=1;k<turn.length;k++)span(turn[k-1],0,turn[k],0);
+      }else{
+        // Drape one continuous marking over the terrain triangles. Stop
+        // at an actual gap or bend, without overlapping every stone joint.
+        const start=j*l;
+        while(j+1<n&&!bend(s,j+1)&&paint(j+1))j++;
+        span(f,start,f,(j+1)*l);
+      }
+    }
+  }
+  function curvedCurb(turn,x,start,end,c){
+    // Flush joints on the tight inner radius. A separate rectangular
+    // beam per chord would leave a row of wedges on the outside edge.
+    const old=forcedLOD;
+    try{
+      forcedLOD=1;
+      let left,right;
+      for(let i=0;i<turn.length;i++){
+        const q=turn[i],h=start+(end-start)*i/(turn.length-1);
+        const side=u=>{
+          const top=q.wp([u,q.g(u,0)+h,0]);
+          return [top,[top[0],top[1]-.238,top[2]]];
+        };
+        const a=side(x-.1125),b=side(x+.1125);
+        if(!i)B.face([a[0],b[0],b[1],a[1]],c);
+        else{
+          B.face([left[0],a[0],b[0],right[0]],c);
+          B.face([left[0],left[1],a[1],a[0]],c);
+          B.face([b[0],b[1],right[1],right[0]],c);
+        }
+        left=a;right=b;
+      }
+      B.face([right[0],left[0],left[1],right[1]],c);
+    }finally{forcedLOD=old}
+  }
+  function paintRoad(s){
+    if(!s.edge)return;
+    const {f,id,i,d,w,key,mode,n,l}=s,ped=mode==='walk';
+    for(const k of both){
+      const x=k*(w+.065),edge=s.edge[k];
+      for(let j=0;j<n;j++){
+        if(edge[j]!==2)continue;
+        const z=(j+.5)*d/n,turn=bend(s,j);
+        const c=choice(['#c4bfb3','#bcbdb5','#adaca5','#c3c4be']);
+        const before=j?edge[j-1]:s.before?.[k].at(-1);
+        const after=j+1<n?edge[j+1]:s.after?.[k][0];
+        const h0=before===2?.115:.018,h1=after===2?.115:.018;
+        if(turn)curvedCurb(turn,x,h0,h1,c);
+        else curb(f,x,z-l*.5+.018,z+l*.5-.018,h0,.225,c,h1);
+        if((j+i*11+(k+1)*6)%19===1)inlet(f,k*(w-.286),z);
+      }
+      roadBand(s,k*(w-.13),.166,'#66686a',.03,j=>edge[j]===2);
+      if(ped)roadBand(s,k*(w-.29),.11,'#e3d5ae',.042,j=>edge[j]===2);
+      else roadBand(s,k*(w-.36),.124,k===1&&key==='lane'?gold:chalk,.048,
+        j=>edge[j]&&(key!=='west'||(j+i)%3!==0));
+    }
+    const centre=new Uint8Array(n),one=mode==='one'||mode==='reverse';
     let prev=-1000;
     for(let j=0;j<n;j++){
-      const z=(j+.5)*d/n,l=d/n,[X,Z]=f.pt(0,z);
+      const z=(j+.5)*d/n,[X,Z]=f.pt(0,z);
       const nearCross=junction(X,Z,id,4.8,false);
       if(nearCross||z<.4||z>d-.35)continue;
-      if(!ped&&mode!=='one'&&mode!=='reverse'){
-        if(key!=='west'||(j%6)<3)line(f,0,z,.152,l+.004,gold,.045);
-      }else if(!ped&&(j%5)<2)
-        line(f,0,z,.128,l,mode==='one'?chalk:gold,.043);
+      if(!ped)centre[j]=one?j%5<2:key!=='west'||j%6<3;
       // White arrows sit to either side of the yellow centre line.
       if(z>7&&z<d-7&&z-prev>(key==='spine'?34:38)&&!junction(X,Z,id,9.11,false)){
         prev=z;
@@ -229,6 +301,7 @@ function* assembleAcademic(B){
       }
       if(j%31===13&&key!=='spine'||j%43===17&&key==='spine')manhole(f,-.84,z);
     }
+    if(!ped)roadBand(s,0,one?.128:.152,mode==='one'?chalk:gold,one?.043:.045,j=>centre[j]);
   }
   for(const s of zones)paintRoad(s);
   // Two different sightlines leave the southwest gate. Stay inside the
