@@ -1276,7 +1276,9 @@ const eventsUI=(()=>{
    for(const k of ['concert','climb','newyear','fresh','graduate','snow']){
     if(!active[k])continue;
     const [x,z]=home[k];
-    if(at(x,z,k==='climb'?10:17))add('参加'+info[k][0],info[k][1],1.5,()=>begin(k,false));
+    // Friday's start zone includes the Xishan rack. Leave the bike
+    // loan (rank 2.58) first there, with the race still on the menu.
+    if(at(x,z,k==='climb'?10:17))add('参加'+info[k][0],info[k][1],k==='climb'?2.7:1.5,()=>begin(k,false));
    }
    return;
   }
