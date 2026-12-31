@@ -1670,23 +1670,23 @@ void main(){
   #else
   const bool head=false;
   #endif
-  if(uSeason>2.5)c=vec3(.337,.334,.246);
-  else if(head){
-   if(uSeason<.5)c=mix(vec3(.213,.347,.17),vec3(.591,.693,.378),lip);
-   else if(uSeason<1.5)c=mix(c*vec3(.713,.731,.822),mix(c,vec3(1.,.96,1.),.327),lip);
-   else{
-    // Faded pink and muted parchment retain some of the summer colour.
-    c=mix(vec3(.397,.341,.244)+.103*c,driedHydrangea(c),lip);
+  // The shaded flowers persist below their three-dimensional sepals
+  // as these fold away before dawn. Give both the same ripening clock.
+  vec3 petals=vec3(.337,.334,.246)*uGrowth.w;
+  if(head){
+   if(uGrowth.x>0.)petals+=uGrowth.x*mix(vec3(.213,.347,.17),vec3(.591,.693,.378),lip);
+   if(uGrowth.y>0.)petals+=uGrowth.y*mix(c*vec3(.713,.731,.822),mix(c,vec3(1.,.96,1.),.327),lip);
+   if(uGrowth.z>0.)petals+=uGrowth.z*mix(vec3(.397,.341,.244)+.103*c,driedHydrangea(c),lip);
+  }else{
+   if(uGrowth.x>0.){
+    vec3 bud=mix(vec3(.297,.428,.211),vec3(.532,.619,.319),lip);
+    float blush=m==31.?smoothstep(.248,.566,c.r-c.g)*smoothstep(.503,.973,lip):0.;
+    petals+=uGrowth.x*mix(bud,mix(c,vec3(.932,.721,.658),.587),blush);
    }
+   if(uGrowth.y>0.)petals+=uGrowth.y*mix(c*.813,c*.961+vec3(.094,.074,.079),lip);
+   if(uGrowth.z>0.)petals+=uGrowth.z*mix(vec3(.347,.269,.186),vec3(.585,.472,.264)+.189*c,lip);
   }
-  else if(uSeason<.5){
-   vec3 bud=mix(vec3(.297,.428,.211),vec3(.532,.619,.319),lip);
-   // A touch of the rose's own colour shows through the opening bud.
-   float blush=m==31.?smoothstep(.248,.566,c.r-c.g)*smoothstep(.503,.973,lip):0.;
-   c=mix(bud,mix(c,vec3(.932,.721,.658),.587),blush);
-  }
-  else if(uSeason>1.5)c=mix(vec3(.347,.269,.186),vec3(.585,.472,.264)+.189*c,lip);
-  else c=mix(c*.813,c*.961+vec3(.094,.074,.079),lip);
+  c=petals;
   if(m==35.&&uSeason<2.5&&ds<(head?32.:8.)&&uLow<.5&&uReflection<.5){
    vec2 q;
    if(head){
@@ -1701,17 +1701,17 @@ void main(){
    float ca=cos(theta),sa=sin(theta);
    vec2 cell=fract(q)-.5;
    vec2 r=mat2(ca,-sa,sa,ca)*cell;
-   vec2 f=abs(r)*(uSeason<.5?1.326:1.);
+   vec2 f=abs(r)*(1.+.326*uGrowth.x);
    vec2 ridge=f.x>f.y?vec2(sign(r.x),0.):vec2(0.,sign(r.y));
    vec2 slope=mat2(ca,sa,-sa,ca)*(r-.229*ridge);
-   vec3 heart=uSeason<.5?vec3(.12,.127,.038):uSeason<1.5?vec3(.338,.289,.16):-c*.553;
+   vec3 heart=uGrowth.x*vec3(.12,.127,.038)+uGrowth.y*vec3(.338,.289,.16)-uGrowth.z*c*.553;
    if(head){
     float l=length(vec2(max(f.x,f.y)-.224,min(f.x,f.y)*1.129));
     vec2 dx=dFdx(q),dy=dFdy(q);
     float pixel=max(length(dx),length(dy)),aa=clamp(.49*pixel,.017,.216);
     float rim=1.-smoothstep(.204-aa,.237+aa,l);
     float pollen=(1.-smoothstep(.031,.103,length(r)))*(1.-smoothstep(.069,.236,pixel));
-    float amount=(1.-smoothstep(22.,32.,ds))*(1.-smoothstep(.242,.771,pixel));
+    float amount=(1.-uGrowth.w)*(1.-smoothstep(22.,32.,ds))*(1.-smoothstep(.242,.771,pixel));
     // Offset the lower whorl by half a cell. Only the upper sepals,
     // never the gaps behind them, carry the individual floret colour.
     vec2 b=.5-abs(cell);
@@ -1733,7 +1733,7 @@ void main(){
    }else{
     float l=length(vec2(max(f.x,f.y)-.229,min(f.x,f.y)*1.271));
     float rim=1.-smoothstep(.132,.256,l),pollen=1.-smoothstep(.023,.109,length(r));
-    float amount=(1.-smoothstep(2.,8.,ds))*(1.-smoothstep(.126,.46,length(fwidth(q))));
+    float amount=(1.-uGrowth.w)*(1.-smoothstep(2.,8.,ds))*(1.-smoothstep(.126,.46,length(fwidth(q))));
     vec3 sepal=c*(.737+.283*rim+.145*hash12(a))+vec3(.069,.061,.071)*rim;
     c=mix(c,sepal+heart*pollen,amount);
     vec3 fold=abs(n.y)>.55?vec3(slope.x,0.,slope.y):abs(n.x)>.62?
@@ -1760,9 +1760,45 @@ void main(){
   // the three projections with the actual (inverse scaled) surface normal.
   vec3 coarse=texture2D(uGrain,vec2(.61*p.x+.83*p.z,p.y+.78*p.x-.47*p.z)*.0063).rgb-.5;
   float shrubTone=no(p.xz*.137);
+  #ifdef PLANT_BATCH
+  // The deciduous and evergreen patches grow through each other here.
+  // Let chlorosis spread across adjacent leaves instead of turning
+  // one entire mound yellow while its neighbours stay dark green.
+  if(vUV.x>7.5||vUV.y< -2.){
+   float growth=clamp(.376+.284*n.y+.25*coarse.g+.19*coarse.x,0.,1.);
+   float maturity=smoothstep(.234,.943,shrubTone+.274*growth+.37*coarse.r);
+   float flush=uGrowth.x*(.102+.229*growth);
+   float fall=uGrowth.z*(.052+.284*maturity*growth+(m==8.?.036:0.));
+   c+=flush*(vec3(.456,.611,.232)-c)+fall*(vec3(.627,.441,.107)-c);
+   c*=1.-uGrowth.w*vec3(.171,.165,.067);
+  }else
+  #endif
   if(m==8.)c=shrubPalette(c,shrubTone,.328+.251*n.y+.297*coarse.r+.267*coarse.g);
   else if(uSeason>2.5)c*=mix(vec3(.86,.88,.96),vec3(1.),uSeasonTurn);
   c*=.982+.194*coarse.x+.182*coarse.b+.086*grit+.048*n.y;
+  #ifdef PLANT_BATCH
+  // The large folded leaves in the flower beds are single blades,
+  // so give them a midrib and arching veins instead of the hedge stamp.
+  bool folded=vUV.x>4.5&&vUV.y< -2.;
+  if(folded){
+   float t=clamp(vUV.y+4.,0.,1.),x=abs(vUV.x-6.);
+   float blade=t*(1.-t);
+   float relief=.0;
+   if(ds<12.&&uLow<.5&&uReflection<.5){
+    float rib=(t-.13*x-.074*x*x)*8.4;
+    float aa=clamp(fwidth(rib),.02,1.);
+    float fade=(1.-smoothstep(.16,.86,aa))*(1.-smoothstep(7.,12.,ds));
+    float border=3.84*blade+.014*grit;
+    float vein=1.-smoothstep(.014,.068+.36*aa,abs(fract(rib+.5)-.5));
+    float margin=border-x;
+    if(margin+fade*(.024*vein+.017*tint)<-.024-(1.-fade)*.38)discard;
+    float centre=1.-smoothstep(.006,.032+.058*aa,x);
+    relief=fade*(.128*vein+.294*centre+.149*(1.-smoothstep(.0,.078,margin)));
+   }
+   c=c*(.647+.451*t+.276*blade+.089*grit)+vec3(.231,.284,.124)*relief;
+   n=normalize(n+vec3(.044*grit,.087*(1.-x),.052*tint));
+  }else
+  #endif
   if(ds<27.&&uReflection<.5){
    bool deciduous=m==8.&&uSeason<2.5&&uIndoor<.5;
    vec3 q=p*.657+coarse*.004;
@@ -1784,12 +1820,21 @@ void main(){
     surface=dot(foliage,w);
    }
    float fade=1.-smoothstep(11.,27.,ds);
+   #ifdef PLANT_BATCH
+   // Erode only the silhouette. The shaded core still supports the
+   // hydrangeas, also when the foreground blades leave the detail band.
+   if(vUV.x>7.5&&uLow<.5&&ds<12.){
+    float fringe=(1.-smoothstep(.0,.48,abs(dot(n,rd))))*(1.-smoothstep(6.,12.,ds));
+    if(surface<.553*fringe)discard;
+    c*=1.+.077*fringe;
+   }
+   #endif
    if(deciduous){
     // Read the folds and veins of the existing leaf stamp on the sides
     // as well as on the sunlit crown. Its mipmaps fade to a neutral mean.
     float edge=smoothstep(.61,.961,surface)*fade;
-    vec3 rim=uSeason<.5?vec3(.095,.107,.04):uSeason<1.5?
-     vec3(.067,.096,.044):mix(vec3(.135,.117,.041),vec3(.184,.096,.035),shrubTone);
+    vec3 rim=uGrowth.x*vec3(.095,.107,.04)+uGrowth.y*vec3(.067,.096,.044)
+     +uGrowth.z*mix(vec3(.135,.117,.041),vec3(.184,.096,.035),shrubTone);
     c=c*(1.+(surface-.505)*1.118*fade)+rim*edge;
     #ifdef PLANT_BATCH
     // Open tiny notches only on the outer silhouette. The walled core,
@@ -1812,10 +1857,6 @@ void main(){
    n=normalize(n+.264*vec3(grit,tint,coarse.b));
   }
   if(vUV.x>4.5&&vUV.y>2.)c*=.846+.361*(vUV.y-3.);
-  if(vUV.x>4.5&&vUV.y< -2.){
-   float tip=smoothstep(-4.5,-3.18,vUV.y);
-   c=c*(.693+.493*tip)+vec3(.047,.059,.016)*tip;
-  }
   if(vUV.x>4.5&&uSeason<2.5){
    float crown=smoothstep(-.81,.85,vPane+.241*coarse.y);
    c*=mix(vec3(.712,.836,.963),vec3(1.085,1.069,.955),crown);

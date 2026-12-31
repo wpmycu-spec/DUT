@@ -5,9 +5,10 @@ const read=name=>fs.readFileSync(path.join(__dirname,'../src',name+'.js'),'utf8'
 const T=require('../assets/three.min.js');
 const game=Function('THREE','WORLD',read('core')+'\n'+read('sprigs')+`
  let quality=2;
+ const uniforms={uSeasonTurn:{value:0},uTime:{value:0}};
  const tinyDevice=false,visualOptions={conserve:false};
  function campusClothingLight(){}
- return {sprigGeometry,seasonalSprigs,wall:p=>markPoly(solids,p),visualOptions,set:q=>quality=q}
+ return {uniforms,sprigGeometry,seasonalSprigs,wall:p=>markPoly(solids,p),visualOptions,set:q=>quality=q}
 `)(T,require('../assets/world.json'));
 function garden(locations){
  let root,tick;
@@ -23,7 +24,8 @@ function garden(locations){
  return {camera,show,root}
 }
 const near=garden(Array.from({length:7},(_,i)=>[i-3,0,-5,0,i]));
-const types=new Map();
+const types=new Map(),bindings=new Map();
+const seats=new Map(),arm=new T.Vector3(.3125,.875,.8125),goal=new T.Vector3(),p=new T.Vector3();
 for(const [s,expected] of [
  ['spring','Pine','springWillow','cherry','fan','magnolia'],
  ['plane','Pine','greenWillow','fruit','fan','leaf'],
@@ -37,14 +39,45 @@ for(const [s,expected] of [
   if(types.has(m.name))assert.equal(types.get(m.name),m.geometry);
   types.set(m.name,m.geometry)
  }
- const version=visible.map(m=>m.instanceMatrix.version);
- near.show(s);
- assert.deepEqual(visible.map(m=>m.instanceMatrix.version),version,'static camera re-uploaded branch matrices')
+ const versions=ms=>ms.map(m=>[m.name,m.count,m.instanceMatrix.version,m.instanceColor.version]);
+ const version=versions(visible);
+ for(const {name,geometry:g,material} of visible){
+  assert(!g.attributes.twigSeat);
+  if(!seats.has(name))seats.set(name,g.userData.seats);
+  const shader={vertexShader:T.ShaderLib.lambert.vertexShader,uniforms:{}};
+  material.onBeforeCompile(shader);
+  assert.equal(shader.uniforms.uSeasonTurn,game.uniforms.uSeasonTurn);
+ }
+ // Entering and leaving dawn must work without a camera move. Do not
+ // invalidate the branch matrices every frame, or reallocate the target.
+ for(const mix of [.001,.42,1,1,.42,0,.12,0]){
+  game.uniforms.uSeasonTurn.value=mix;
+  const ms=near.show(s);
+  assert.deepEqual(versions(ms),version,'static camera re-uploaded branch matrices or colours');
+  for(const {name,geometry:g} of ms){
+   const attr=g.attributes.twigSeat;
+   if(!mix||name==='Pine'){assert(!attr);continue}
+   assert(attr.normalized&&attr.array instanceof Int8Array);
+   assert.equal(attr.count,g.attributes.position.count);
+   if(bindings.has(name)){assert.equal(bindings.get(name),attr);continue}
+   bindings.set(name,attr);
+   const rows=seats.get(name);
+   for(let i=0;i<rows.length;i+=5){
+    goal.fromArray(rows,i+2);
+    for(let j=rows[i];j<rows[i+1];j++){
+     p.fromBufferAttribute(attr,j).multiply(arm);
+     assert(p.z>0&&p.distanceTo(goal)<.005,name+' folded to a different fork');
+    }
+   }
+  }
+ }
 }
 const v=new T.Vector3(),triangle=new T.Triangle();
-let triangles=0;
+let triangles=0,bytes=0;
 for(const [name,g] of types){
  const {position,normal,color}=g.attributes;
+ assert(normal.normalized&&normal.array instanceof Int16Array);
+ bytes+=position.array.byteLength+normal.array.byteLength+color.array.byteLength+g.index.array.byteLength;
  assert.equal(position.count,normal.count);
  assert.equal(position.count,color.count);
  assert(color.normalized&&color.array instanceof Uint8Array);
@@ -59,6 +92,9 @@ for(const [name,g] of types){
   triangles++
  }
 }
+assert.equal(bindings.size,types.size-1);
+const peak=bytes+[...bindings.values()].reduce((n,a)=>n+a.array.byteLength,0);
+assert(peak<=450405,'including all folded targets, the old branch geometry took 450405 bytes');
 assert.notDeepEqual(types.get('magnolia').attributes.position.array,types.get('cherry').attributes.position.array);
 assert.notDeepEqual(types.get('fan').attributes.color.array,types.get('gold').attributes.color.array);
 assert(types.get('snowPine').index.count>types.get('Pine').index.count);

@@ -215,7 +215,13 @@ function courtPlantTemplate(type,level=0){
         uv.push(3+p[0],p[2]);
       }else if(type==='mophead'){
         uv.push(6+p[0],p[2]);
-      }else if(type==='twig'||type==='juniper'||type==='boxwood'||type==='shrub'||type==='rosette'||type==='groundcover'){
+      }else if(type==='rosette'){
+        // Signed span and distance from the root. Bind the midrib,
+        // margin and veins to each blade, including the shared base.
+        uv.push(6+p[4],p[3]);
+      }else if(type==='groundcover'){
+        uv.push(9+p[1],p[0]);
+      }else if(type==='twig'||type==='juniper'||type==='boxwood'||type==='shrub'){
         uv.push(6+p[1],p[3]??p[0]);
       }else uv.push(p[0]*.5+.5,p[2]*.5+.5);
       normals.push(n.x,n.y,n.z);
@@ -316,25 +322,33 @@ function courtPlantTemplate(type,level=0){
   }else if(type==='rosette'){
     // Broad leaves share a root. Separate shoulders curl back down
     // from the midrib, with a shorter, upright crop in the middle.
-    const count=[9,6,5,4][level],root=[0,-.916,0];
+    const count=[8,6,5,4][level],root=[0,-.916,0,-4,0];
     for(let i=0;i<count;i++){
       const a=i*2.39996,u=i/count,c=cos(a),s=sin(a);
-      const length=1.205-.581*u,top=.311+.682*u+.164*cos(i*2.219);
-      const curl=.31*sin(1.513*i),width=(.185+.058*sin(i*3.71))*(1+.32*level);
-      const point=(t,h,d=0)=>{
-        const x=length*t,z=d+curl*t*t;
-        return [c*x+s*z,h,s*x-c*z,-4+.88*t];
+      const length=1.136-.507*u,top=.268+.589*u+.106*cos(i*2.219);
+      const curl=.197*sin(1.513*i),width=(.207+.054*sin(i*3.71))*(1+.28*level);
+      const point=(t,h,span=0)=>{
+        const x=length*t,z=span*width+curl*t*t;
+        return [c*x+s*z,h,s*x-c*z,-4+t,span];
       };
-      const end=point(1,top-.831*(1-u)),l=point(.45,top-.216,-width);
-      const r=point(.47,top-.292,width);
-      if(!level&&i%2===0){
-        const mid=point(.43,top-.14),rib=point(.741,top-.143);
-        const left=point(.718,top-.226,-.752*width),right=point(.753,top-.275,.697*width);
-        tri(root,mid,r,.32);tri(root,l,mid,.32);
-        tri(l,left,mid,.34);tri(mid,left,rib,.33);tri(mid,rib,r,.34);tri(r,rib,right,.33);
-        tri(left,end,rib,.28);tri(rib,end,right,.28);
-      }else if(level===0||level===1&&i===2){
-        const mid=point(.552,top-.056);
+      const end=point(1,top-.481*(1-u)),l=point(.443,top-.24,-1);
+      const r=point(.475,top-.271,1);
+      if(!level){
+        // Broad shoulders on all eight leaves, with an extra folded
+        // section on the four outer blades. Keep the 56-face budget.
+        const mid=point(.48,top-.108),twist=.041*sin(2.9*i);
+        const left=point(.744,top-.196+twist,-.764),right=point(.77,top-.225-twist,.748);
+        tri(root,mid,r,.28);tri(root,l,mid,.28);
+        tri(l,left,mid,.32);tri(r,mid,right,.32);
+        if(i<4){
+          const rib=point(.749,top-.114);
+          tri(mid,left,rib,.316);tri(mid,rib,right,.316);
+          tri(left,end,rib,.263);tri(rib,end,right,.263)
+        }else{
+          tri(mid,left,end,.32);tri(mid,end,right,.32)
+        }
+      }else if(level===1&&i===2){
+        const mid=point(.552,top-.074);
         tri(root,mid,r,.42);tri(root,l,mid,.42);tri(l,end,mid,.34);tri(mid,end,r,.34);
       }else{
         tri(root,l,r,.47);tri(l,end,r,.47);

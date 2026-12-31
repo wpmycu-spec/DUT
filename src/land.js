@@ -622,9 +622,9 @@ function makeGroundMaterial(winter){
   float gold=clamp(mix(leaf*1.44+.56*tone-.595,.53+.37*tone,fade),.0,1.);
   // Folded fans have an ochre underside. A few late leaves still
   // carry a yellow-green cast between the ribs.
-  vec3 tint=mix(vec3(.668,.304,.065),vec3(1.13,.906,.226),gold);
+  vec3 tint=mix(vec3(.632,.263,.054),vec3(1.142,.917,.253),gold);
   tint+=vec3(-.116,.032,.028)*smoothstep(.69,.92,tone);
-  vec3 shadow=base*(1.-.67*keep*max(-leaf,0.));
+  vec3 shadow=base*(1.-.817*keep*max(-leaf,0.));
   return mix(shadow,tint,keep*smoothstep(.0,.58,leaf));
  }
  // Alternate the two feet along a path measured in metres. Vary the toe
@@ -1222,11 +1222,16 @@ function makeGroundMaterial(winter){
     // Keep patches of deeper and thinner litter visible when the fan
     // shapes themselves have already disappeared into the mip chain.
     float patches=no(g*vec2(1.631,1.258)+.37*grit.xy)-.5;
-    row=alley*clamp(mix(drift,.841+.132*verge+.156*curb+.373*gust+.279*patches-worn,carpet),.014,1.);
+    // Foot traffic clears two winding lines. Keep a few eddies in
+    // the middle and a dense, uneven band against the stone edging.
+    float track=1.-smoothstep(.062,.54,abs(across-.938-.382*f2-.237*soilPatch));
+    float windrow=.687+.249*verge+.195*curb+.538*gust+.433*patches-worn;
+    windrow-=track*(.243+.18*soilPatch+.116*f);
+    row=alley*clamp(mix(drift,windrow,carpet),.014,1.);
     float scatter=uLow>.5?.55+.6*speckle+.34*grit.x:.45;
     float cover=mix(row*row*clamp(scatter+.14*f2,.0,.9),
-                    row*clamp(.867+.417*speckle+.26*grit.x+.251*f2,.36,1.),carpet);
-    vec3 gold=vec3(.879,.604,.136)+carpet*(vec3(.052,.077,.049)+vec3(.18,.26,.143)*grit.g+.119*gust);
+                    row*clamp(.736+.497*speckle+.32*grit.x+.295*f2,.263,1.),carpet);
+    vec3 gold=vec3(.879,.604,.136)+carpet*(vec3(.068,.067,.019)+vec3(.21,.36,.127)*grit.g+.149*gust);
     base=mix(base,gold,cover);
     if(uLow>.5&&uReflection<.5&&carpet>.01&&d<17.){
      vec3 fans=rainOfGold(base,g*.452,row,smoothstep(3.,14.,d),.56+soilPatch);

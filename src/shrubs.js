@@ -63,6 +63,17 @@ function fillHedgeMask(bytes,n){
 // is only created for the nearby detail pool, never in economy mode.
 function hedgeSprays(){
  const bytes=new Uint8Array(256*128),shapes=hedgeLeafStamps(),rand=randomSeed(54102);
+ // Fit the whole leaf in the diamond rather than shearing the outer
+ // tips along its four straight boundaries. The diagonal extrema are
+ // shared by every use of a stamp across the two cutouts.
+ const margins=shapes.map(shape=>{
+  let xl=0,xr=0,yl=0,yr=0;
+  for(let j=0;j<shape.length;j+=3){
+   const x=shape[j]+shape[j+1],y=shape[j]-shape[j+1];
+   xl=min(xl,x);xr=max(xr,x);yl=min(yl,y);yr=max(yr,y)
+  }
+  return [68-xl,188-xr,-60-yl,60-yr]
+ });
  for(let row=0;row<2;row++){
   function ink(x,y,value){
    if(abs(x-64)+abs(y-64)>61)return;
@@ -76,27 +87,37 @@ function hedgeSprays(){
    }
   }
   function leaf(x,y,a,tone){
-   const size=floor(rand()*3),shape=shapes[((round(a*24/TAU)+24)%24)*3+size];
-   const r=6+2.13*size,u=round(x+r*cos(a)),v=round(y+r*sin(a));
-   for(let i=0;i<shape.length;i+=3)ink(u+shape[i],v+shape[i+1],tone*shape[i+2])
+   const size=floor(rand()*3),id=((round(a*24/TAU)+24)%24)*3+size;
+   const shape=shapes[id],m=margins[id],r=6+2.13*size;
+   const cx=x+r*cos(a),cy=y+r*sin(a);
+   const along=clamp(cx+cy,m[0],m[1]),across=clamp(cx-cy,m[2],m[3]);
+   const u=round((along+across)*.5),v=round((along-across)*.5);
+   for(let i=shape.length-3;i>=0;i-=3){
+    const px=u+shape[i],py=v+shape[i+1];
+    // A thin contact shadow separates neighbouring blades, even when
+    // the twig is viewed directly from above.
+    const k=(py-1)*256+px+row*128;
+    if(bytes[k])bytes[k]=max(87,bytes[k]*.743);
+    ink(px,py,tone*shape[i+2])
+   }
   }
-  const drift=(row?1:-1)*6;
+  const drift=row?7:-5;
   stem(64,4,64+drift,99);
   for(let j=0;j<6;j++)for(const sign of [-1,1]){
-   const h=18+j*14+5*rand(),x=64+drift*(h-4)/95;
+   const h=18+j*14+4*rand()+sign*(row?3.1:1.6),x=64+drift*(h-4)/95;
    const spread=sin(.584*j+.116);
-   const a=PI*.5-sign*(.547+.276*rand()+.529*spread);
-   const r=7+spread*(23+rand()*6),u=x+r*cos(a),v=h+r*sin(a);
+   const a=PI*.5-sign*((row?.411:.639)+.323*rand()+.532*spread);
+   const r=6+spread*((row?19:25)+rand()*6),u=x+r*cos(a),v=h+r*sin(a);
    stem(x,h,u,v);
    const light=125+35*rand()+h*.277;
    if(j>0&&j<5){
-    leaf(mix(x,u,.508),mix(h,v,.508),a+.79*sign,light*.919);
-    leaf(mix(x,u,.788),mix(h,v,.788),a-.583*sign,light*.876);
+    leaf(mix(x,u,.479),mix(h,v,.479),a+.826*sign,light*.893);
+    leaf(mix(x,u,.752),mix(h,v,.752),a-.617*sign,light*.902);
    }
-   leaf(u,v,a+.325*sign,light*1.129);
+   leaf(u,v,a+(row?.19:.363)*sign,light*1.129);
    leaf(x,h,a+.063,light)
   }
-  leaf(64+drift,98,PI*.5+.066*drift,191)
+  leaf(64+drift,98,PI*.5+.035*drift,191)
  }
  return packedMask(bytes,256,128,1)
 }
@@ -104,31 +125,40 @@ function hedgeSprays(){
 function hydrangeaGL(){return `
 // Keep the close petals and their underlying head in the same autumn tint.
 vec3 driedHydrangea(vec3 petal){
- return mix(vec3(.704,.605,.438),vec3(.759,.517,.485),smoothstep(.05,.417,petal.r-petal.g));
+ float rose=smoothstep(-.109,.233,petal.r-.43*petal.g-.57*petal.b);
+ return mix(vec3(.652,.531,.347),vec3(.758,.474,.433),rose);
 }
 `}
 function shrubPaletteGL(){return `
 // Keep the hedge and the individual shoots in the same colour family.
 // The existing red-leaf cultivar above No. 7 stays burgundy even in May.
 vec3 shrubPalette(vec3 c,float bedTone,float tip){
- if(uSeason>2.5||uIndoor>.5)return leafPalette(c,bedTone);
+ if(uGrowth.w>=1.||uIndoor>.5)return leafPalette(c,bedTone);
+ vec3 colour=vec3(0.);
  float red=smoothstep(.027,.128,c.r-c.g);
  tip=clamp(tip,.0,1.);
- if(uSeason<.5){
+ if(uGrowth.x>0.){
   vec3 flush=mix(vec3(.593,.744,.353),vec3(.781,.417,.326),red);
-  c=mix(c*vec3(.912,1.,1.148),flush,tip*(.32+.26*bedTone));
- }else if(uSeason<1.5){
+  colour+=uGrowth.x*mix(c*vec3(.912,1.,1.148),flush,tip*(.32+.26*bedTone));
+ }
+ if(uGrowth.y>0.){
   vec3 shade=c*vec3(.664,.874,1.017)+vec3(.0,.018,.067);
-  c=mix(shade,c*vec3(.977,1.108,.975)+vec3(.035,.054,.024),tip);
- }else{
+  colour+=uGrowth.y*mix(shade,c*vec3(.977,1.108,.975)+vec3(.035,.054,.024),tip);
+ }
+ if(uGrowth.z>0.){
   // A single bed ripens from the outside in. Keep the cool growth
   // under the new shoots, even when the tips have turned amber.
   float turn=smoothstep(.371,.821,bedTone+.274*tip+.229*red);
   vec3 bronze=mix(vec3(.846,.63,.176),vec3(.746,.283,.173),
                   max(red,smoothstep(.614,.947,bedTone)));
-  c=mix(c*vec3(.756,.904,1.156),bronze,turn*smoothstep(.077,.863,tip)*.928);
+  colour+=uGrowth.z*mix(c*vec3(.756,.904,1.156),bronze,turn*smoothstep(.077,.863,tip)*.928);
  }
- return mix(c,vec3(dot(c,vec3(.213,.715,.072))),.064);
+ colour=mix(colour,vec3(dot(colour,vec3(.213,.715,.072))),.064);
+ if(uGrowth.w>0.){
+  vec3 bare=mix(c,vec3(.409,.424,.331),.42);
+  colour+=uGrowth.w*mix(bare,vec3(dot(bare,vec3(.213,.715,.072))),.091);
+ }
+ return colour;
 }
 `}
 
@@ -245,25 +275,15 @@ const hedgeTips=(()=>{
   });
   const soft=typeof renderer!=='undefined'&&!!renderer.getContext?.()?.getContextAttributes?.()?.antialias;
   const mat=makeShader(hydrangeaGL()+`
-    uniform float uSeason,uHedgeReach,uTime;
+    uniform float uSeason,uSeasonTurn,uHedgeReach,uTime;uniform vec4 uGrowth;
     attribute vec4 blade;
     attribute vec4 origin,sizeSeed,coat,bud;
     varying vec3 vP,vN;
     varying vec4 vC;varying vec3 floret;
-    vec3 turnHedge(vec3 v,float a){
-     float c=cos(a),s=sin(a);
-     return vec3(c*v.x+s*v.z,v.y,c*v.z-s*v.x);
+    vec3 turnHedge(vec3 v,vec2 a){
+     return vec3(a.x*v.x+a.y*v.z,v.y,a.x*v.z-a.y*v.x);
     }
     void main(){
-     // Split the pairs around the crown for even coverage, except for
-     // the spring buds which share the same centre and open together.
-     float spin=sizeSeed.w+((uSeason<.5&&bud.w>0.)?.0:sign(blade.w)*.745);
-     vec3 root=turnHedge(position,spin)*sizeSeed.xyz;
-     vec3 limb=turnHedge(blade.xyz,spin);
-     vec3 n=turnHedge(normal,spin);
-     float tip=uv.x*uv.x;
-     float exposure=.211+.261*position.y+.167*uv.y+.192*uv.x;
-     vC=vec4(coat.rgb*(.703+.271*uv.y+.213*uv.x)+uv.x*vec3(.018,.023,.011),exposure);
      // Withdraw the shoots into the shrub continuously. The last metre
      // of the search circle is reserved for refreshing the CPU candidate list.
      float d=distance(cameraPosition,origin.xyz);
@@ -271,14 +291,15 @@ const hedgeTips=(()=>{
      // hydrangea foliage (1) and the much smaller flower heads (2).
      bool head=coat.a>1.5;
      float reach=head?min(uHedgeReach,${flowerReach}):uHedgeReach;
-     float detail=1.-smoothstep((head?.72:.61)*reach,reach,d);
-     // Fold each shoot over the shoulder of the shrub. The shortest
-     // sprays stay within the cut line of a narrow box hedge.
+     float detail=(1.-uSeasonTurn)*(1.-smoothstep((head?.72:.61)*reach,reach,d));
+     // All vertices of a crown retire together. Skip the rotations,
+     // wind and lighting varyings when every triangle is below the hull.
+     if(detail<=0.){gl_Position=vec4(2.,2.,2.,1.);return;}
+     vec3 root,limb,n;
+     float spread=0.,tip=uv.x*uv.x;
      float corner=floor(abs(blade.w));
      float seed=fract(sizeSeed.w*2.87+(uv.y-(corner==3.?.158:0.))*.73);
      floret=vec3(3.+(corner==2.?-.5:corner==4.?.5:0.),uv.x,seed);
-     float spread=smoothstep(.2,.493,min(sizeSeed.y,min(sizeSeed.x,sizeSeed.z)));
-     if(uSeason<2.5)limb*=1.+2.237*spread;
      if(head){
       // Fold each pair over the curved flower head rather than pushing
       // two thin diamonds out along the same radial line.
@@ -290,44 +311,61 @@ const hedgeTips=(()=>{
       floret.xy=corner<1.5?vec2(-1.,-1.):corner<2.5?vec2(-1.,1.):
               corner<3.5?vec2(0.):corner<4.5?vec2(1.,-1.):vec2(1.);
       float petal=abs(floret.x);
-      float open=uSeason<.5?.016:uSeason<1.5?.023:.019;
+      float open=dot(uGrowth.xyz,vec3(.016,.023,.019));
       root=d*sizeSeed.xyz*(2.*fract(abs(blade.w)));
-      vec3 lip=tangent*floret.x+across*floret.y;
-      limb=lip*open+d*(-.00074+.009*petal);
-      n=normalize(d-lip*.224);
-      vec3 colour=uSeason<.5?vec3(.633,.732,.416):uSeason<1.5?
-       mix(coat.rgb,vec3(.969,.947,.998),.124+.233*uv.y):driedHydrangea(coat.rgb);
-      vC=vec4(colour*(.824+.237*uv.y),-1.);
-     }else if(uSeason<.5){
-      // Keep the darker, blue-green hydrangea leaves vegetative. The
-      // flowering heads on those beds have their own placement and tint.
-      if(bud.w>0.&&coat.a<.5&&coat.g>=coat.r&&fract(sizeSeed.w*.649+bud.w*.197)>.374){
-       limb=turnHedge(bud.xyz*.0005,sizeSeed.w);
-       floret=vec3(3.);
-       n=normalize(root)-limb*12.;
-       vec3 cup=mix(coat.rgb,vec3(.688,.429,.127),smoothstep(.0,.37,uv.x));
-       vC=vec4(mix(cup,vec3(.873,.802,.617),smoothstep(.014,.059,length(limb)))*(.781+.223*uv.y),-1.);
-      }else{
-       limb.xz*=.857;
-       limb.y+=uv.x*(.022+.021*uv.y);
-       n.y+=.126;
-      }
-     }else if(uSeason<1.5){
-      // Long summer shoots are broad at the shoulder and sag at the tip.
-      limb.xz*=1.103;
-      limb.y+=uv.x*.039-tip*.055;
-      n.y-=.12*tip;
-     }else if(uSeason<2.5){
-      limb.y+=uv.x*.036-tip*(.039+.027*uv.y);
-      limb.xz*=1.-.105*tip;
-      n.y-=.259*tip;
+      // Give each sepal cross its own turn and degree of opening.
+      // Its raycast centre stays fixed against the measured head.
+      vec2 rim=floret.xy+.84*(seed-.5)*vec2(-floret.y,floret.x);
+      vec3 lip=tangent*rim.x+across*rim.y;
+      limb=lip*open*(.843+.241*seed)+d*(-.00074+(.0067+.0043*seed)*petal);
+      n=normalize(d-lip*(.177+.081*seed));
+      vec3 colour=uGrowth.x*vec3(.633,.732,.416)
+       +uGrowth.y*mix(coat.rgb,vec3(.969,.947,.998),.124+.233*uv.y)
+       +uGrowth.z*driedHydrangea(coat.rgb)+uGrowth.w*vec3(.337,.334,.246);
+      vC=vec4(colour*(.824+.149*uv.y+.088*seed),-1.);
      }else{
-      // On a snow-covered hedge the leading leaves bend down under
-      // their load. Shorter shoots at the sides keep their olive backs.
-      float cap=smoothstep(.03,.72,root.y/sizeSeed.y);
-      root.y*=1.-.105*cap;
-      limb.y+=tip*(.022*uv.y-.049*cap);
-      limb.xz*=1.+.15*cap;
+      // Split leaf pairs around the crown, keeping the two halves
+      // of the early hedge buds together. Share the rotation.
+      float angle=sizeSeed.w+((uSeason<.5&&bud.w>0.)?0.:sign(blade.w)*.745);
+      vec2 spin=vec2(cos(angle),sin(angle));
+      root=turnHedge(position,spin)*sizeSeed.xyz;
+      limb=turnHedge(blade.xyz,spin);
+      n=turnHedge(normal,spin);
+      float exposure=.211+.261*position.y+.167*uv.y+.192*uv.x;
+      vC=vec4(coat.rgb*(.703+.271*uv.y+.213*uv.x)+uv.x*vec3(.018,.023,.011),exposure);
+      spread=smoothstep(.2,.493,min(sizeSeed.y,min(sizeSeed.x,sizeSeed.z)));
+      if(uSeason<2.5)limb*=(1.+2.237*spread)*(.927+.146*seed);
+      if(uSeason<.5){
+       // Keep the darker, blue-green hydrangea leaves vegetative. The
+       // flowering heads on those beds have their own placement and tint.
+       if(bud.w>0.&&coat.a<.5&&coat.g>=coat.r&&fract(sizeSeed.w*.649+bud.w*.197)>.374){
+        limb=turnHedge(bud.xyz*.0005,spin);
+        floret.y+=2.;
+        n=normalize(root)-limb*12.;
+        vec3 cup=mix(coat.rgb,vec3(.688,.429,.127),smoothstep(.0,.37,uv.x));
+        vC=vec4(mix(cup,vec3(.873,.802,.617),smoothstep(.014,.059,length(limb)))*(.781+.223*uv.y),-1.);
+       }else{
+        limb.xz*=.857;
+        limb.y+=uv.x*(.022+.021*uv.y);
+        n.y+=.126;
+       }
+      }else if(uSeason<1.5){
+       // Long summer shoots are broad at the shoulder and sag at the tip.
+       limb.xz*=1.103;
+       limb.y+=uv.x*.039-tip*.055;
+       n.y-=.12*tip;
+      }else if(uSeason<2.5){
+       limb.y+=uv.x*.036-tip*(.039+.027*uv.y);
+       limb.xz*=1.-.105*tip;
+       n.y-=.259*tip;
+      }else{
+       // On a snow-covered hedge the leading leaves bend down under
+       // their load. Shorter shoots at the sides keep their olive backs.
+       float cap=smoothstep(.03,.72,root.y/sizeSeed.y);
+       root.y*=1.-.105*cap;
+       limb.y+=tip*(.022*uv.y-.049*cap);
+       limb.xz*=1.+.15*cap;
+      }
      }
      vec3 pos=root*(.79+.21*detail)+limb*detail;
      if(floret.x>1.5&&floret.y<1.5){
@@ -342,10 +380,11 @@ const hedgeTips=(()=>{
       float limit=1.139+.075*seed;
       pos*=min(1.,limit/max(.001,length(pos/sizeSeed.xyz)));
      }
-     vP=origin.xyz+turnHedge(pos,origin.w);
+     vec2 yaw=vec2(cos(origin.w),sin(origin.w));
+     vP=origin.xyz+turnHedge(pos,yaw);
      // Squat hedges need the inverse scale so the top faces the sky.
      vec3 outward=normalize(root/(sizeSeed.xyz*sizeSeed.xyz));
-     vN=turnHedge(normalize(n*.437+outward*.957),origin.w);
+     vN=turnHedge(normalize(n*.437+outward*.957),yaw);
      gl_Position=campusClip(vP);
     }`,sharedGL+shrubPaletteGL()+`
     varying vec3 vP,vN;
@@ -361,7 +400,8 @@ const hedgeTips=(()=>{
       if(d>.454)discard;
       float lip=smoothstep(.276,.454,d);
       float gold=1.-smoothstep(.082,.191,length(q));
-      base=mix(base+.116*lip,vec3(.959,.813,.477),gold);
+      vec3 heart=mix(vec3(.878,.657,.284),vec3(.997,.917,.653),floret.z);
+      base=mix(base+.116*lip,heart,gold);
      }else if(floret.y<1.5){
       vec2 q=floret.xy-vec2(3.,.5);
       if(fract(floret.z*2.)<.5)q.x=-q.x;
@@ -375,6 +415,13 @@ const hedgeTips=(()=>{
       #endif
       base*=.488+.972*leaf;
       base+=vec3(.081,.082,.036)*smoothstep(.608,.973,leaf);
+     }else{
+      // The small spring cups use their own rounded rim within the
+      // diamond. Its narrow foot stays attached beneath the leaves.
+      vec2 q=floret.xy-vec2(3.,2.5);
+      float edge=dot(q,q*vec2(1.,.588));
+      if(edge>.178)discard;
+      base*=.971+.126*smoothstep(.08,.178,edge);
      }
      if(uSeason>2.5){
       // Match snow on the underlying clipped hedge. Snow sits on the
@@ -382,7 +429,7 @@ const hedgeTips=(()=>{
       vec2 cut=vec2(.79*vP.x+.615*vP.z,vP.y-.513*vP.x+.657*vP.z);
       vec4 bed=texture2D(uGrain,cut*.0249)-.5;
       float tip=texture2D(uGrain,cut*.581).a-.496;
-      float cap=smoothstep(.168,.652,n.y+.329*bed.r+.185*bed.g+.244*tip);
+      float cap=(1.-uSeasonTurn)*smoothstep(.168,.652,n.y+.329*bed.r+.185*bed.g+.244*tip);
       base=mix(base*(.924+.217*tip),vec3(.918,.953,.988)*(.997+.119*bed.b),.96*cap);
       n=normalize(n+vec3(.23*bed.x,.248*cap,.22*bed.y));
      }
@@ -396,11 +443,14 @@ const hedgeTips=(()=>{
   const mesh=new T.Mesh(g,mat);
   mesh.name='近处冬青嫩枝';mesh.frustumCulled=false;mesh.visible=false;
   mesh.matrixAutoUpdate=false;scene.add(mesh);
-  return {g,mesh,attributes,reach,r:0,x:Infinity,z:Infinity,px:Infinity,pz:Infinity}
+  return {g,mesh,attributes,reach,r:0,x:Infinity,z:Infinity,px:Infinity,pz:Infinity,stock:[],list:[]}
  }
  function replenish(data,x,z,r,winter){
   data.x=x;data.z=z;data.r=r;data.winter=winter;
-  const list=[],limit=quality===2?maxCount:56;
+  // The dense beds can contribute hundreds of candidates. Reuse
+  // their records across cell crossings, retaining the stable tie order.
+  const {list,stock}=data,limit=quality===2?maxCount:56;
+  list.length=0;
   for(let u=floor((x-r)/step);u<=floor((x+r)/step);u++)for(let v=floor((z-r)/step);v<=floor((z+r)/step);v++){
    const items=cells.get(u*10000+v);if(!items)continue;
    for(let j=0;j<items.length;j+=2){
@@ -411,7 +461,8 @@ const hedgeTips=(()=>{
     if(d>=r*r)continue;
     const head=batch&&batch.geometry.attributes.finish.array[i*4+3]===MM.hydrangea;
     if(head&&d>(flowerReach+1.1)**2)continue;
-    list.push({batch,i,d,head})
+    const row=stock[list.length]??={};
+    row.batch=batch;row.i=i;row.d=d;row.head=head;list.push(row)
    }
   }
   if(list.length>limit)list.sort((a,b)=>a.d-b.d);

@@ -182,3 +182,53 @@ async function test(){
  console.log('PASS curled litter and rank, warm seasons, sparse snow, stable roots and meadow buffers')
 }
 test().catch(e=>{console.error(e);process.exitCode=1});
+
+// Draw the real lane on a sloping plane. The photo stand's artwork
+// is the only part that needs a canvas, unrelated to the fallen fans.
+function festival(){
+ const noop=()=>{},paint=new Proxy({createLinearGradient:()=>({addColorStop:noop})},
+  {get:(obj,key)=>obj[key]||noop});
+ const document={createElement:()=>({getContext:()=>paint})};
+ const {start,MM}=Function('THREE','WORLD','document',read('core')+'\n'+read('terraces')+`
+  const solidMat=new T.MeshBasicMaterial(),canvasTex=()=>new T.Texture(),visualOptions={conserve:false};
+  let quality=2;
+  return {MM,start:ginkgoFestival};
+ `)(T,world,document);
+ let root,step;
+ const grade=(x,z)=>2+.037*x+.126*z;
+ start({x:0,z:0,c:1,s:0,g:grade,add:m=>root=m,tick:f=>step=f});
+ const fans=root.children.find(m=>m.geometry.attributes.finish);
+ const {index,attributes:{position,normal,finish}}=fans.geometry;
+ assert.equal(root.children.length,4);
+ assert(position.count>=900*11);
+ assert([position,normal,finish,index].reduce((n,a)=>n+a.array.byteLength,0)<290000);
+ let lo=1,hi=0;
+ for(let i=0;i<position.count;i++){
+  const h=position.getY(i)-grade(position.getX(i),position.getZ(i));
+  lo=Math.min(lo,h);hi=Math.max(hi,h);
+  // The outside of one curled lobe can reach about 65 degrees.
+  assert.equal(Math.round(finish.getW(i)*255),MM.white);
+  assert(normal.getY(i)>(i%11===1?.38:.55),'inverted fan '+i);
+ }
+ assert(lo>.004&&hi>.025&&hi<.04,'the fans should curl above the grade');
+ const ctx={season:2,x:0,z:0,night:0};
+ for(const z of [-80,-57,-40,0,46,57,80]){
+  step(1,.016,{...ctx,z});
+  const {start,count}=fans.geometry.drawRange;
+  assert.equal(fans.visible,Math.abs(z)<80);
+  if(fans.visible){
+   assert(start%21===0&&count%21===0&&count<=13*24*21&&start+count<=index.count);
+   for(let i=start;i<start+count;i++)assert(Math.abs(position.getZ(index.getX(i))-z)<20.4);
+  }
+ }
+ step(1,.016,{...ctx,seasonTurn:.6});
+ assert(root.visible&&fans.position.y<-.03);
+ assert(root.children.filter(x=>x!==fans).every(x=>x.material.opacity===.4));
+ for(const opts of [{indoor:true},{season:3},{seasonTurn:1}]){
+  step(1,.016,{...ctx,...opts});
+  assert(!root.visible);
+ }
+ step(1,.016,ctx);
+ assert(root.visible&&fans.visible&&fans.position.y===0);
+}
+festival();

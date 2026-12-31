@@ -2637,7 +2637,8 @@ function ginkgoFestival(f){
   const g=new T.BufferGeometry();
   g.setAttribute('position',new T.Float32BufferAttribute(P,3));
   g.setAttribute('color',new T.Float32BufferAttribute(C,3));
-  const art=new T.MeshBasicMaterial({vertexColors:true,side:T.DoubleSide});
+  const art=new T.MeshBasicMaterial({vertexColors:true,side:T.DoubleSide,transparent:true});
+  art.forceSinglePass=true;
   root.add(new T.Mesh(g,art));
   const canvas=makeCanvas(512,640),ctx=canvas.getContext('2d');
   const bg=ctx.createLinearGradient(0,0,438,628);
@@ -2671,7 +2672,7 @@ function ginkgoFestival(f){
   ctx.font='bold 20px sans-serif';ctx.fillText('D U T    ·    A U T U M N',256,610);
   const photo=canvasTex(canvas);
   photo.colorSpace=T.SRGBColorSpace;
-  const surface=new T.MeshBasicMaterial({map:photo,alphaTest:.5});
+  const surface=new T.MeshBasicMaterial({map:photo,alphaTest:.5,transparent:true});
   const shape=new T.PlaneGeometry(2.01,2.513);
   for(const side of [-1,1]){
     const panel=new T.Mesh(shape,surface);
@@ -2682,32 +2683,63 @@ function ginkgoFestival(f){
   // Ground shading carries the continuous layer. A few curled fans at
   // shoe height add actual parallax in the foreground. Build in road
   // order so a single index range covers just the nearby stations.
-  const gold=new CampusFaces(2),r=randomSeed(71358),cuts=[0];
-  for(let j=0;j<40;j++){
-    for(let k=0;k<14;k++){
-      const side=r()>.5?1:-1,x=side*(k<7?2.121+.472*r():2.48*r());
-      const z=(j-20+r())*2.89,turn=r()*TAU,w=.033+.027*r(),curl=.18+.36*r();
-      const point=(u,v,h)=>{
-        const a=x+w*(u*cos(turn)+v*sin(turn)),b=z+w*(v*cos(turn)-u*sin(turn));
-        return [a,f.g(a,b)+.006+w*h,b];
+  // Each curled blade has eight shared vertices and a three-point stem.
+  // Spend the saved space on small eddies against the kerb rather than
+  // more triangles on a single fan. No extra material or station draw.
+  const r=randomSeed(71358),per=24,stations=40,total=stations*per;
+  const vertices=new Float32Array(total*33),finish=new Uint8Array(total*44),index=new Uint16Array(total*21);
+  const inks=['#df9924','#efc441','#e5b427','#d28018','#e6a529','#c09b36'].map(rgb);
+  let written=0,base=0;
+  for(let j=0;j<stations;j++){
+    const edge=r()>.5?1:-1,drift=r(),bank=2.289+.245*r();
+    for(let k=0;k<per;k++){
+      const huddle=k>=16;
+      const side=huddle?edge:r()>.5?1:-1,x=side*(huddle?bank+.206*(r()-.5):k<7?2.057+.529*r():2.48*r());
+      const along=huddle?clamp(drift+.23*(r()-.5),.01,.99):r();
+      const z=(j-20+along)*2.89,turn=r()*TAU,w=.033+.026*r(),curl=.156+.319*r();
+      const a=cos(turn)*w,b=sin(turn)*w,c=pick(inks,r),y=f.g(x,z);
+      // A fan spans less than a hand. Follow the two local tangents
+      // including the sloping ends of the lane, with its stalk resting
+      // just above the paving. Saddle the two lobes around the cleft.
+      const slopeX=(f.g(x+.087,z)-y)/.087,slopeZ=(f.g(x,z+.087)-y)/.087;
+      const point=(i,u,v,h,gain)=>{
+        const dx=u*a+v*b,dz=v*a-u*b;
+        const vertex=base+i,tone=vertex*4;
+        vertices[vertex*3]=x+dx;vertices[vertex*3+1]=y+slopeX*dx+slopeZ*dz+.005+w*h;
+        vertices[vertex*3+2]=z+dz;
+        for(let q=0;q<3;q++)finish[tone+q]=min(255,round(c[q]*gain));
+        finish[tone+3]=MM.white
       };
-      const leaf=[[.019,0,0],[-.834,.62,.116],[-.941,.91,curl],[-.49,1.137,curl*.401],
-        [0,.881,.027],[.351,1.158,.128],[.892,.922,.227],[.78,.618,.031]].map(t=>point(...t));
-      const c=pick(['#e2a729','#edbf31','#edb625','#d58a24','#e29d13'],r);
-      for(let i=1;i<7;i++)polygonFace([leaf[0],leaf[i],leaf[i+1]],i%3?c:'#f0c048','white',null,null,gold);
-      polygonFace([point(-.034,.02,0),point(.032,.021,0),point(.071,-.817,.104)],'#a77824','white',null,null,gold);
+      point(0,.019,0,.013,.719);
+      point(1,-.834,.62,.116,.909);point(2,-.941,.91,curl,1.058);
+      point(3,-.49,1.137,curl*.401,1.116);point(4,0,.881,.027,.843);
+      point(5,.351,1.158,.128,1.057);point(6,.892,.922,.227,1.089);
+      point(7,.78,.618,.031,.914);
+      point(8,-.034,.02,0,.689);point(9,.032,.021,0,.632);point(10,.071,-.817,.047,.613);
+      for(let i=1;i<=6;i++){
+        index[written++]=base;index[written++]=base+i;index[written++]=base+i+1
+      }
+      index[written++]=base+8;index[written++]=base+9;index[written++]=base+10;
+      base+=11
     }
-    cuts.push(gold.indexCount);
   }
-  const fans=new T.Mesh(gold.geometry(),solidMat);
+  const gold=new T.BufferGeometry();
+  gold.setAttribute('position',new T.BufferAttribute(vertices,3));
+  gold.setAttribute('finish',new T.BufferAttribute(finish,4,true));
+  gold.setIndex(new T.BufferAttribute(index,1));gold.computeVertexNormals();
+  gold.setAttribute('normal',new T.BufferAttribute(Int16Array.from(gold.attributes.normal.array,x=>round(x*32767)),3,true));
+  const fans=new T.Mesh(gold,solidMat);
   root.add(fans);
   root.visible=false;
   f.add(root);
   f.tick((t,dt,ctx)=>{
-    root.visible=ctx.season===2&&!ctx.indoor&&dist2(ctx.x,ctx.z,f.x,f.z)<134*134;
+    const turn=ctx.seasonTurn||0;
+    root.visible=ctx.season===2&&turn<.999&&!ctx.indoor&&dist2(ctx.x,ctx.z,f.x,f.z)<134*134;
     if(!root.visible)return;
     const dx=ctx.x-f.x,dz=ctx.z-f.z,station=floor((dx*f.s+dz*f.c)/2.89)+20;
-    const from=cuts[clamp(station-6,0,40)],to=cuts[clamp(station+7,0,40)];
+    const from=clamp(station-6,0,stations)*per*21,to=clamp(station+7,0,stations)*per*21;
+    fans.position.y=-.057*turn;
+    art.opacity=surface.opacity=1-turn;surface.alphaTest=.5*surface.opacity;
     fans.visible=quality>0&&!visualOptions.conserve&&to>from&&abs(dx*f.c-dz*f.s)<17;
     if(fans.visible)fans.geometry.setDrawRange(from,to-from);
     const sun=.78-.672*ctx.night;
@@ -2855,14 +2887,18 @@ function qingyunBed(q,w,d,tall,seed,{slot}){
       const spire=k!==0&&i===0;
       courtClump(q,x,h*.521,z,.944,h*.604,1.026,shade,'evergreen','groundcover');
       if(spire)courtClump(q,x,h+.086,z,.434,.707+.336*rnd(),.457,'#345e48','evergreen','spire');
-      else courtClump(q,x,h*.845,z,.717,h*.57,.794,'#537539','leaf','groundcover');
+      else courtClump(q,x,h*.845,z,.717,h*.57,.794,'#3a6335','leaf','groundcover');
       for(let j=0;j<7;j++){
         const a=TAU*(j+.49*seed())/7,r=.461+.416*seed();
         const u=x+r*sin(a),v=z+r*cos(a),y=h*(1.53-.765*r)+.198*rnd();
         const flowering=!spire&&j!==1;
         courtClump(flowering?crown:q,u,y-.298,v,.435,.244,.419,shade,'evergreen','groundcover');
         courtClump(q,u,y-.033,v,.492,.349,.461,j%2?'#305929':'#426434','evergreen','rosette');
-        courtClump(q,u+.168*sin(a),y-.216,v+.168*cos(a),.372,.314,.356,'#45652d','evergreen','rosette');
+        // Turn alternate lower whorls inward over the centre. Keep
+        // their roots in the mound and leave the conical junipers free.
+        if(!spire&&j%2)courtClump(q,x+.212*sin(a),h*1.251,z+.212*cos(a),.36,.237,.342,
+          j===3?'#416637':'#335933','evergreen','rosette');
+        else courtClump(q,u+.168*sin(a),y-.216,v+.168*cos(a),.372,.314,.356,'#45652d','evergreen','rosette');
         if(flowering){
           const colors=i?['#857fc4','#93b7ed','#bab2ee']:['#e098b1','#dcb1d2','#efcbbc'];
           const size=.126+.066*rnd();
