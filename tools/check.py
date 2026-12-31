@@ -24,7 +24,7 @@ JOBS = {
         "node bochuan_atrium.cjs", "node lake_terraces.cjs", "node west_track.cjs",
         "node mingde_fronts.cjs", "node college_fronts.cjs", "node haiyu_depth.cjs",
         "node gate_detail.cjs", "node hd10_lake.cjs", "node lily_detail.cjs", "node hd10_plaza.cjs", "node fountain.cjs", "node hd10_secrets.cjs",
-        "node research_walks.cjs", "node academic_curbs.cjs", "node streets.cjs", "node terrain.cjs", "node building_types.cjs", "node block_relief.cjs", "node terraced_windows.cjs", "node vehicle_details.cjs", "node tube_traffic.cjs",
+        "node research_walks.cjs", "node academic_curbs.cjs", "node streets.cjs", "node terrain.cjs", "node building_types.cjs", "node block_relief.cjs", "node district_skyline.cjs", "node terraced_windows.cjs", "node vehicle_details.cjs", "node tube_traffic.cjs",
         "node gait.cjs", "node people.cjs", "node crowd_pose.cjs", "node songbirds.cjs", "node student_details.cjs",
         "node people_perf.cjs --quick", "node hedges.cjs", "node hydrangeas.cjs",
         "node avatar_fit.cjs", "node avatar_motion.cjs", "node avatar_passes.cjs", "node cat_model.cjs", "node cat_shelters.cjs", "node cat_camera.cjs",
