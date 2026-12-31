@@ -322,36 +322,43 @@ class Community:
         p.card = card
         p.public_card = dict(card, canMeet=False)
 
-    def _save(self, p):
+    def _save(self, p, *, login=False):
         p.last_save = time.monotonic()
         # Offline cards are the last PUBLIC profile. Editing a character while
         # invisible must not update a friend's roster during a tick or logout.
         if p.invisible:
             return
         card = {k: p.card[k] for k in STATIC}
-        if card != p.static:
-            try:
+        changed = card != p.static
+        if not (changed or login):
+            return
+        try:
+            if login:
+                # The initial public card, visit and history trim share one
+                # durable write while the room lock is held. Never wait for
+                # a later tick to flush a profile or change visibility.
+                self.db.execute("BEGIN IMMEDIATE")
+            if changed:
                 self.db.execute("UPDATE accounts SET card=? WHERE uid=?", (encode(card).decode(), p.uid))
-            except sqlite3.Error as exc:
-                # A failed cosmetic update should not prevent logout or
-                # revocation. Leave the cache unchanged so it can be retried.
-                self._error("profile","write",exc)
-                return
+            if login:
+                entered = int(time.time())
+                self.db.execute("INSERT OR REPLACE INTO public_logins(uid,entered) VALUES (?,?)", (p.uid, entered))
+                self.db.execute("""DELETE FROM public_logins WHERE seq <=
+                    (SELECT seq FROM public_logins ORDER BY seq DESC LIMIT 1 OFFSET ?)""", (LOGIN_HISTORY,))
+                self.db.commit()
+        except sqlite3.Error as exc:
+            if login:
+                self.db.rollback()
+            self._error("public_logins" if login else "profile", "write", exc)
+            return
+        if changed:
             self._remember(p.uid, card)
             p.static = card
-
-    def _record_login(self, uid):
-        entered = int(time.time())
-        self._logins[uid] = entered
-        self._logins.move_to_end(uid)
-        if len(self._logins) > LOGIN_HISTORY:
-            self._logins.popitem(last=False)
-        try:
-            self.db.execute("INSERT OR REPLACE INTO public_logins(uid,entered) VALUES (?,?)", (uid,entered))
-            self.db.execute("""DELETE FROM public_logins WHERE seq <=
-                (SELECT seq FROM public_logins ORDER BY seq DESC LIMIT 1 OFFSET ?)""", (LOGIN_HISTORY,))
-        except sqlite3.Error as exc:
-            self._error("public_logins", "write", exc)
+        if login:
+            self._logins[p.uid] = entered
+            self._logins.move_to_end(p.uid)
+            if len(self._logins) > LOGIN_HISTORY:
+                self._logins.popitem(last=False)
 
     def _recent_logins(self, viewer):
         rows = []
@@ -370,6 +377,7 @@ class Community:
     def update(self, p, data, *, compact=False):
         if data["room"] == "dorm" and not self._scope(p.uid):
             return 423
+        login = self.campus_visits and p.login_pending
         if not p.pose:
             self._recent_exits.pop(p.uid, None)
         # Compact requests inherit the exact previously confirmed pose.
@@ -383,7 +391,7 @@ class Community:
             if p.pose is None or p.card != card:
                 self._set_card(p, card)
                 self.refresh()
-                if not p.static or time.monotonic()-p.last_save >= 5:
+                if not login and (not p.static or time.monotonic()-p.last_save >= 5):
                     self._save(p)
             if self.campus_visits and p.pose and p.pose["room"] != data["room"]:
                 self.refresh()
@@ -400,10 +408,9 @@ class Community:
             p.basis = head, tail, prefix, suffix, signature, action
         head, tail, prefix, suffix, signature, action = p.basis
         p.pose = data
-        if self.campus_visits and p.login_pending:
+        if login:
             p.login_pending = False
-            if not p.invisible:
-                self._record_login(p.uid)
+            self._save(p, login=True)
         # normalize_coords accepts only finite built-in int/float values.
         x, y, z, yaw = data["x"], data["y"], data["z"], data["yaw"]
         p.pose_bytes = head + f',"x":{x},"y":{y},"z":{z},"yaw":{yaw},'.encode("ascii") + tail
