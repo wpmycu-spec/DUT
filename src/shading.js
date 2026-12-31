@@ -3006,10 +3006,20 @@ function indexScenery(){
   const a=savedMeshes[i];
   info[j]=a.x;info[j+1]=a.y;info[j+2]=a.z;info[j+3]=a.r;
   info[j+4]=a.tile?-1:a.lod;
-  info[j+5]=a.cellX||0;info[j+6]=a.cellZ||0;
   objects.push(a.obj);
+  const model=a.obj.userData.parked;
   kind[i]=a.x>4000?0:a.tile?1:a.bareCount?2:a.fittings?4:
-    a.obj.userData.parked!=null?5:a.obj.userData.poolKind!=null?6:a.plantScale?7:a.curveScale?8:a.intake?9:a.rounded?3:0;
+    model!=null?5:a.obj.userData.poolKind!=null?6:a.plantScale?7:a.curveScale?8:a.intake?9:a.rounded?3:0;
+  // Only paired canopies need a cell centre. For rounded batches
+  // pack the immutable detail scale and root flag in those slots.
+  if(a.lod===5||a.lod===7){info[j+5]=a.cellX||0;info[j+6]=a.cellZ||0}
+  else if(kind[i]>=3){
+   // Resolve trim by vehicle size. A long bicycle rack should not
+   // promote all its tyres when just one end is near the eye.
+   info[j+5]=kind[i]===5?(model===3?5:model===2?1.75:2.5):kind[i]===6?16:
+     kind[i]===7?a.plantScale:kind[i]===8?a.curveScale:1;
+   info[j+6]=kind[i]===8&&a.rooted?1:0
+  }
   if(a.obj.visible){current.level[i]=255;current.ids[current.size++]=i}
  }
  return sceneryIndex={info,kind,objects,current,next:selection(),bands:new Uint8Array(count),near:ids()}
@@ -3178,7 +3188,8 @@ function fitVisible(pos,isMirror=false,stable=false,zoom=1){
    lodIndex=season===3?1:0
   }else if(kind[i]>=3){
    const radius=kind[i]===6?.54:info[j+3];
-   let edge=max(0,sqrt(d)-radius)*roundScale;
+   const scale=info[j+5];
+   let edge=max(0,sqrt(d)-radius)*roundScale*scale;
    // A 96 m batch may surround the eye while its nearest lamp is
    // several streets away. Reserve the finest trim for a nearby base.
    // Retain the wider silhouette bands and their hysteresis as usual.
@@ -3189,28 +3200,14 @@ function fitVisible(pos,isMirror=false,stable=false,zoom=1){
      closest=min(closest,(v[k]-x)**2+(v[k+2]-z)**2);
     edge=max(edge,sqrt(closest))
    }
-   // Resolve wheel trim and mirrors by vehicle size. Distant
-   // parking rows need fewer facets than pillars of a tall building.
-   if(kind[i]===5){
-    const model=index.objects[i].userData.parked;
-    edge*=model===3?5:model===2?1.75:2.5
-   }
-   // Keep a long bicycle rack from promoting all its tyres to the
-   // top band just because a near end of the rack touched the eye.
-   if(kind[i]===6)edge*=16;
-   if(kind[i]===7)edge*=savedMeshes[i].plantScale;
-   if(kind[i]===8){
-    // A tall tree's sphere can overlap the eye even across a road.
-    // Reserve detailed roots and bindings for the nearest stands.
-    const curve=savedMeshes[i];
-    edge*=curve.curveScale;
-    if(curve.rooted&&edge<125){
-     const m=curve.obj.instanceMatrix,step=m.itemSize,v=m.array;
-     let closest=Infinity;
-     for(let k=step*3/4;k<v.length;k+=step)
-      closest=min(closest,(v[k]-x)**2+(v[k+2]-z)**2);
-     edge=max(edge,(sqrt(closest)-.8)*roundScale*curve.curveScale)
-    }
+   // A tall tree's sphere can overlap the eye even across a road.
+   // Reserve detailed roots and bindings for the nearest stands.
+   if(info[j+6]&&edge<125){
+    const m=index.objects[i].instanceMatrix,step=m.itemSize,v=m.array;
+    let closest=Infinity;
+    for(let k=step*3/4;k<v.length;k+=step)
+     closest=min(closest,(v[k]-x)**2+(v[k+2]-z)**2);
+    edge=max(edge,(sqrt(closest)-.8)*roundScale*scale)
    }
    const level=edge>118?3:edge>48?2:edge>17||quality===0&&lod!==0?1:0;
    lodIndex=stable?steadyDetail(index.bands,i,level,edge,roundBands):level

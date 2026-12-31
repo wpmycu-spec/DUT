@@ -10,6 +10,7 @@ window.inspectVisibility=()=>{
  const plants=new Map();
  for(const [id,row] of savedMeshes.entries()){
   const o=row.obj,kind=o.userData.probeKind;
+  if((row.lod===5||row.lod===7)&&row.rounded)fail(id,'canopy cell overlaps rounded detail');
   if(!kind?.startsWith('dut-plant-'))continue;
   let radius=0;
   for(let j=0;j<o.count;j++){
