@@ -66,7 +66,7 @@ function simulated({fps=0,tier=1,auto=false,scale=1,touch=false,online=false}={}
   profile:{frames:fps,quality:tier,autoQuality:auto,statsView:false,scale,shadows:true,reflections:true,meadows:true},
   quality:tier,thinDevice:touch,defaultPhoneHD:false,maxTex:4096,visualOptions:{},renderScale:scale,shadowRT:target(4096),
   mirrorBuffer:target(960),shadowPreset:0,mirrorTime:0,performance:{now:()=>t},
-  max:Math.max,min:Math.min,resize(){},clearTimeout,document:{hidden:false},
+  max:Math.max,min:Math.min,resize(){},clearTimeout,dom:()=>null,document:{hidden:false},
   screenCanvas:{width:460,height:390},renderer:{info:{render:{calls:104,triangles:35000}}},
   firstFrame:{busy:false,backlog:()=>false,reset(){}},
   camera:{position:{}},fieldRun:null,finished:true,creator:null,panelKey:'',mode:null,
@@ -81,6 +81,41 @@ function simulated({fps=0,tier=1,auto=false,scale=1,touch=false,online=false}={}
  const api=vm.runInContext(methods+'\napplyQuality();({metrics,sceneStep,applyQuality,queueDraw,frameGoal});',context);
  function frames(n,ms){for(let i=0;i<n;i++)api.sceneStep(t+=ms)}
  return {api,context,frames,stats:()=>({draws,forced,sends,disposed,largestStep,uiFrames,worldTime})}
+}
+// A change to the frame clock must not force a fresh campus render
+// behind Settings or silently restore an automatically lowered tier.
+{
+ const s=simulated({tier:2,auto:true}),c=s.context,m=s.api.metrics;
+ const diary=fs.readFileSync(path.join(__dirname,'../src/diary.js'),'utf8');
+ let delayed=null;
+ Object.assign(c,{panelKey:'settings',syncSettings(){},clamp:(v,a,b)=>Math.max(a,Math.min(v,b)),
+  setTimeout(fn){delayed=fn;return 1},clearTimeout(){delayed=null}});
+ const click=vm.runInContext(diary.slice(diary.indexOf('function diaryClick('))+'\ndiaryClick',c);
+ s.frames(6,34);
+ const start=s.stats().forced;
+ c.quality=m.quality=1;c.renderScale=m.scale=.75;c.mirrorTime=42;c.shadowPreset=831;
+ for(const [key,n] of [['capFPS',30],['goalFPS',30],['goalFPS',45],['capFPS',60]]){
+  m.stalls=700;m.slow=1;m.points.push(888);
+  click(key,String(n));
+  assert.equal(delayed,null);
+  assert(!m.stalls&&!m.slow&&!m.points.length);
+  s.frames(6,34);
+  assert.equal(s.stats().forced,start);
+  assert.deepEqual([c.quality,m.scale,c.renderScale,c.shadowPreset,c.mirrorTime],[1,.75,.75,831,42])
+ }
+ assert.equal(s.api.frameGoal(),45);
+ click('quality','0');
+ const waiting=delayed;
+ assert.equal(typeof waiting,'function');
+ click('capFPS','24');assert.equal(waiting,delayed);
+ delayed();
+ assert.equal(c.quality,0);assert.equal(s.api.frameGoal(),24);
+ s.frames(6,34);
+ assert.equal(s.stats().forced,start+1);
+ s.api.applyQuality(true);
+ click('goalFPS','60');
+ delayed();
+ assert(!m.recovering)
 }
 // Keeping the letter open on a high refresh display or scrubbing a paused
 // film generates many immediate redraws. None may charge future play time.
@@ -111,6 +146,26 @@ for(let cap of [0,24,30,45,60,90,120]){
  const expected=(cap||120)*10;
  assert.ok(Math.abs(s.stats().draws-expected)<=2,JSON.stringify({cap,expected,...s.stats()}));
  assert.equal(s.stats().forced,1)
+}
+{
+ const s=simulated({tier:2,auto:true}),{context:c,api:{metrics:m}}=s;
+ s.frames(3,16.7);
+ c.shadowPreset=81;c.mirrorTime=12;
+ const count=s.stats().forced;
+ // Measure the first two automatic downshifts in a desktop walk.
+ // Neither changes the offscreen targets or the light direction.
+ for(const scale of [.87,.74]){
+  for(let i=0;i<100&&!m.deferDisplay;i++)s.frames(1,80);
+  assert(m.deferDisplay);s.frames(1,80);
+  assert.equal(c.quality,2);assert.equal(c.renderScale,scale);
+  assert.equal(c.shadowPreset,81);assert.equal(c.mirrorTime,12);
+  assert.equal(s.stats().forced,count);assert.equal(s.stats().disposed,0);
+  assert(!m.viewportDirty&&!m.screenDirty)
+ }
+ s.api.queueDraw();m.deferDisplay=true;s.frames(1,80);
+ assert.equal(s.stats().forced,count+1,'lost an explicit redraw');
+ c.panelKey='settings';m.deferDisplay=true;s.frames(1,80);
+ assert.equal(s.stats().forced,count+2,'paused resize requires a fresh frame')
 }
 {
  const s=simulated({tier:2,auto:true}),{context:c,api:{metrics:m}}=s;

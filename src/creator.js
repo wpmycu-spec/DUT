@@ -196,7 +196,8 @@ function openCreator(method='edit'){
  closePage();hideChat();releaseMotion();
  // Enter on the letter can leave focus inside the name field behind
  // the dialog. Only transfer text focus when no touch keyboard is expected.
- const fromName=!touched&&document.activeElement===dom('recipient');
+ const trigger=document.activeElement;
+ const fromName=!touched&&trigger===dom('recipient');
  prepareStudio();
  const opt=studioChoices;
  const row=(values,key)=>values.map((title,i)=>btn('style',title,'','chip',key+i)).join('');
@@ -207,12 +208,13 @@ function openCreator(method='edit'){
    return `<button class="dye" data-act="style" data-val="${key+i}" style="--color:${dye}" title="${n}" aria-label="${n+title}"></button>`;
   }).join(''),'dyes');
  const tabs=['形象','五官','穿搭','档案'];
- creator={editing,method,fromName,color:profile.color,...unpackWardrobe(profile.look||0,profile.extra),yaw:.16,turn:.16,close:false,focus:0,tab:0,
+ creator={editing,method,fromName,trigger:trigger?.closest?.('.entryPoints button'),color:profile.color,...unpackWardrobe(profile.look||0,profile.extra),yaw:.16,turn:.16,close:false,focus:0,tab:0,
   starterHair:!editing&&!profile.enrolled&&!profile.look&&!profile.color&&!profile.extra,
   motion:'wave',next:(studio?.t||0)+1.72};
- // A new arrival at the gate starts dressed for the selected season.
+ // A new arrival at the gate or lake starts dressed for the selected season.
  // Registration and existing wardrobes keep their exact saved preferences.
  const winter=(method==='fresh'||method==='gate')&&!profile.enrolled;
+ const destination=method==='fresh'?'凌水湖畔':method==='gate'?'西南门':'凌水校区';
  const initialRole=profile.role||(!editing&&!profile.enrolled?'准大一新生':'');
  if(winter&&!profile.look)creator.look=styleWith(creator.look,'outfit',2);
  const box=dom('atelier');box.classList.toggle('winter',winter);box.hidden=false;
@@ -229,7 +231,7 @@ function openCreator(method='edit'){
    </div>
   </div>
   <div class="wardrobe">
-   <header class="lookHeader"><div class="kicker">${winter?WINTER_VIEWS[winterView].label:'凌水校区'}　/　${editing?'个人档案':'入校登记'}</div>
+   <header class="lookHeader"><div class="kicker">${destination}　/　${editing?'个人档案':'入校登记'}</div>
    <h2>${title}</h2></header>
    <div class="idLine">
     <label>昵称<input id="nick" value="${esc(profile.name)}" placeholder="取个昵称" maxlength="16" required autocomplete="nickname"></label>
@@ -440,8 +442,8 @@ function creatorAction(cmd,k){
    dom('prologue').inert=false;
    if(save)enterGame(c.method);
    else{
-    const link=c.fromName?dom('recipient'):c.method==='ride'?
-     (dom('document').hidden?dom('unseal'):dom('document').querySelector('[data-act=ride]')):dom('fastStart');
+    const link=c.trigger||(c.fromName?dom('recipient'):c.method==='ride'?
+     (dom('document').hidden?dom('unseal'):dom('document').querySelector('[data-act=ride]')):dom('fastStart'));
     link?.focus({preventScroll:true})
    }
   }

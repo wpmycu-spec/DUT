@@ -185,10 +185,11 @@ def run_browser(page, webgl, out, errors):
     radar = js("""(()=>{
       const c=dom('radar'),g=c.getContext('2d'),draw=g.drawImage,colors=new Set();
       const {x,yaw}=walker,save=visualOptions.conserve,auto=profile.autoQuality;
-      let paints=0,sample=false;
+      let paints=0,sample=false,copies=0;
       g.drawImage=function(...a){
        draw.apply(this,a);paints++;
        if(sample){
+        if(a[0]===radarGround)copies++;
         const pixels=new Uint32Array(g.getImageData(0,0,c.width,c.height).data.buffer);
         let hash=0;for(const color of pixels)hash=(hash*31+color)|0;
         colors.add(hash)
@@ -209,7 +210,12 @@ def run_browser(page, webgl, out, errors):
        const rates=[turn(30,false),turn(60,false),turn(120,false),turn(60,true)];
        sample=true;
        for(let i=1;i<=8;i++){walker.x=x+i/(8*nearbyInk.k);paintMini()}
-       return {rates,steps:colors.size}
+       sample=false;
+       const direct=c.toDataURL(),heading=walker.yaw;
+       walker.yaw+=.28;paintMini();
+       const turned=c.toDataURL()!==direct;
+       walker.yaw=heading;paintMini();
+       return {rates,steps:colors.size,copies,turned,matches:c.toDataURL()===direct}
       }finally{
        g.drawImage=draw;walker.x=x;walker.yaw=yaw;
        visualOptions.conserve=save;profile.autoQuality=auto;updateHUD(true)
@@ -218,6 +224,7 @@ def run_browser(page, webgl, out, errors):
     assert [paints for paints, _ in radar['rates']] == [30, 60, 60, 30], radar
     assert all(5 <= info <= 8 for _, info in radar['rates']), radar
     assert radar['steps'] >= 6, radar
+    assert radar['copies'] == 0 and radar['turned'] and radar['matches'], radar
     check_point('Minimap refresh, power saving, idle cache and subpixel scrolling')
     page.keyboard.down('w')
     js("tickTest(8,32)")

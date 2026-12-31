@@ -22,7 +22,7 @@ const api=vm.compileFunction(code+`
   for(const group of entityGroups.slice(first))group.traverse(obj=>{if(obj.isLineSegments)flows.push(obj)});
   const updates=ticks.slice(start);
   xishanCanal(B);
-  return {B,pressed,walker,travelSteps,interacts,signs,triBatches,MM,flows,updates,passable,floorAt,lod:forcedLOD,
+  return {B,pressed,walker,travelSteps,interacts,signs,triBatches,MM,flows,updates,ponds,passable,floorAt,lod:forcedLOD,
     plaza:xiuqiSouth(B).frame(-36,-20,0,1.68),side:B.frame(-232.26,-8.87,PI+.011,1.68).frame(0,12.507),
     lamps:entityGroups.filter(o=>o.material?.blending===T.AdditiveBlending&&o.isMesh),quality:v=>quality=v};
 `,Object.keys(env))(...Object.values(env));
@@ -116,8 +116,9 @@ for(const b of api.triBatches.values())for(let i=0;i<b.count;i++){
 assert(angles.size>=10,'Curve missing from the static mesh');
 
 // Every live pool writes only the visible part of its preallocated buffer.
-// The phone omits fine spray. Both systems stop in winter and while indoors.
+// The phone omits fine spray. Both recirculating courts stay open in snow.
 assert.equal(api.flows.length,2);
+assert.equal(api.ponds.filter(p=>p.circulating).length,2);
 let t=0;
 for(const flow of api.flows){
   const {x,z}=flow.parent.position,g=flow.geometry;
@@ -136,10 +137,14 @@ for(const flow of api.flows){
   const low=update(0);
   assert(low>0&&low<full,'Missing reduced spray');
   assert.equal(p.updateRanges[0].count,low*p.itemSize);
+  const begin=p.array.slice();
+  assert.equal(update(0,{season:3}),low);
+  assert(flow.visible);
+  assert.notDeepEqual(p.array,begin);
   const version=p.version;
   const camera=new env.THREE.PerspectiveCamera(55,1,.18,300);
   camera.position.set(x,3,z-15);camera.updateMatrixWorld();
-  for(const opts of [{season:3},{indoor:'room'},{x:x+190},{camera}]){
+  for(const opts of [{season:3,indoor:'room'},{indoor:'room'},{x:x+190},{camera}]){
     update(1,opts);
     assert(!flow.visible&&p.version===version,'Culled pool still active');
   }

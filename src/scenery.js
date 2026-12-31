@@ -3,6 +3,9 @@
 // exported as part of the student's profile or sent to other players.
 const scenicWalk=(()=>{
  let home=null,frame=null,etchings,seasonFilter='all';
+ const lake=SCENIC_VIEWS.find(row=>row.id==='lake');
+ // The map identifies a place even after zooming out of its exact lens.
+ function atLakeView({x,z}){return dist2(x,z,lake.camera[0],lake.camera[2])<.18}
  // Small engravings on the eight swatches, drawn in the ink of each card.
  function drawing(index){
   if(etchings)return etchings[index];
@@ -92,7 +95,12 @@ const scenicWalk=(()=>{
   const w=sat((aspect-.82)/(16/9-.82));
   const dx=mix(portrait[0],tx,w)-walker.x,dz=mix(portrait[2],tz,w)-walker.z;
   const dh=mix(portrait[1],ty,w)-y;
-  let lens=mix(view.vertical,fov,w);
+  // The lake is also the loading photograph. Its 16:9 cover fills the
+  // height of a landscape tablet and the width of a wide phone. Match
+  // that scale through the dissolve while keeping the bridge in view.
+  let lens=mix(view.vertical,fov,view===lake?sat((aspect-.82)/.28):w);
+  if(view===lake&&aspect>16/9)
+   lens=max(22,2*Math.atan(Math.tan(fov*PI/360)*16/9/aspect)*180/PI);
   // Tall phones would crop the two sides of the 9:16 shot. Keep its
   // horizontal coverage and allow extra sky and ground instead.
   if(aspect<9/16)
@@ -108,10 +116,58 @@ const scenicWalk=(()=>{
   return frame&&!frame.moving&&!walker.third&&!walker.fly&&!walker.bike&&!indoor&&
    dist2(walker.x,walker.z,frame.x,frame.z)<.18?frame.view:null
  }
+ function composed(){
+  return !frame.manual&&abs(frame.yaw-walker.yaw)<=.0001&&abs(frame.pitch-walker.pitch)<=.0001
+ }
  function framedLens(aspect){
-  if(!viewpoint()||abs(frame.yaw-walker.yaw)>.0001||
-     abs(frame.pitch-walker.pitch)>.0001||abs(fovBase-frame.fov)>.001)return null;
+  if(!viewpoint()||!composed()||abs(fovBase-frame.fov)>.001)return null;
   return composition(frame.view,aspect)
+ }
+ // A wheel adjustment is local to this shot. Walking away should still
+ // release the narrow lens, and a resize must not undo manual framing.
+ function zoom(delta){
+  const here=viewpoint();
+  // A wheel event during the first strides must not cancel the handoff
+  // below walking range. Ease into the requested lens without a snap.
+  if(!here&&frame&&(fovBase<41||frame.walkLens!==undefined)){
+   frame.walkLens=clamp((frame.walkLens??fovBase)+delta,41,92);
+   return
+  }
+  const lens=clamp(fovBase+delta,here?22:41,92);
+  if(lens===fovBase)return;
+  if(here){frame.manual=true;frame.fov=lens}
+  fovBase=lens
+ }
+ // Save only the current position's lens. The return link and its sky
+ // stay local to the excursion. Recompose untouched shots on a new screen.
+ function remember(spot){
+  const view=viewpoint();
+  if(!view||abs(fovBase-frame.fov)>.001)return;
+  spot.view=view.id;
+  if(!composed())spot.lens=fovBase
+ }
+ function resume(spot){
+  if(!spot?.view)return;
+  const view=SCENIC_VIEWS.find(v=>v.id===spot.view);
+  if(!view||dist2(walker.x,walker.z,view.camera[0],view.camera[2])>=.18)return;
+  const aspect=innerWidth/max(1,innerHeight);
+  walker.third=false;
+  if(Number.isFinite(spot.lens)){
+   fovBase=spot.lens;
+   frame={x:walker.x,z:walker.z,view,aspect,manual:true,fov:fovBase}
+  }else frameAt(view,aspect)
+ }
+ function standAt(view){
+  const [x,,z]=view.camera;
+  placeWalker(x,z);walker.third=false;
+  frameAt(view,innerWidth/max(1,innerHeight))
+ }
+ // Use the album's exact red-bridge composition, including portrait framing.
+ // Do not run a teleport, change the clock or save a temporary gate position.
+ function landAtLake(previous){
+  if(previous&&!atLakeView(previous))
+   home={...previous,third:profile.third,season,period,sunSlot,fov:profile.fov,...campusWeather.capture()};
+  standAt(lake)
  }
  function go(id,keepLight=false){
   const view=SCENIC_VIEWS.find(row=>row.id===id);
@@ -120,12 +176,16 @@ const scenicWalk=(()=>{
   if(seasonFilter!=='all')seasonFilter=String(view.season);
   // Capture the player's sky and pose after releasing any event override.
   modulesUI.events?.cancel?.('travel');
-  if(!home)home={...outsidePose(),season,period,sunSlot,fov:fovBase,...campusWeather.capture()};
+  // Recentring at the current stop needs no return link. Choosing a
+  // different sky at that same spot still needs an undo for the weather.
+  if(!home&&(!keepLight||viewpoint()!==view)){
+   home={...outsidePose(),season,period,sunSlot,fov:frame?.moving?profile.fov:fovBase,...campusWeather.capture()};
+   remember(home)
+  }
   prepare();
   if(!keepLight){modulesUI.day.manualTime();season=view.season;setLighting(view.time);campusWeather.restore()}
-  const [x,,z]=view.camera;
-  placeWalker(x,z);walker.third=false;
-  frameAt(view,innerWidth/max(1,innerHeight));
+  standAt(view);
+  if(id==='lake')visitStop('lake',true);
   onTravel(view.title);queueDraw();saveProgress()
  }
  function back(){
@@ -134,23 +194,27 @@ const scenicWalk=(()=>{
   const s=home;home=null;prepare();
   season=s.season;setLighting(s.period,s.sunSlot);campusWeather.restore(s);
   placeWalker(s.x,s.z,s.yaw,s.pitch,s.floor);walker.third=s.third;fovBase=s.fov;
+  resume(s);
   onTravel(locateName(walker.x,walker.z));queueDraw();saveProgress()
  }
  function step(dt){
   if(!frame)return;
-  // Once a player edits the zoom or travels elsewhere the normal camera
+  // Once a player edits the preference or travels elsewhere the normal camera
   // owns the lens again. Do not write a postcard FOV into their preferences.
   if(abs(fovBase-frame.fov)>.001){frame=null;return}
   if(viewpoint()){
    const aspect=innerWidth/max(1,innerHeight);
-   if(abs(aspect-frame.aspect)>.001&&
-      abs(frame.yaw-walker.yaw)<.0001&&abs(frame.pitch-walker.pitch)<.0001)
+   if(abs(aspect-frame.aspect)>.001&&composed())
     frameAt(frame.view,aspect);
    return
   }
   frame.moving=true;
-  fovBase=frame.fov=mix(fovBase,profile.fov,reduceMotion()?1:1-exp(-dt*4.8));
-  if(abs(fovBase-profile.fov)<.08){fovBase=profile.fov;frame=null}
+  // While the scenic camera is active the walking camera uses the lens
+  // directly. Ease all the way to the effective touch lens before handing
+  // back the saved base setting, or a narrow window widens in one frame.
+  const base=frame.walkLens??profile.fov,target=touchLens(base);
+  fovBase=frame.fov=mix(fovBase,target,reduceMotion()?1:1-exp(-dt*4.8));
+  if(abs(fovBase-target)<.08){fovBase=base;frame=null}
  }
- return {go,back,link,step,viewpoint,framedLens,preview,page,drawing,mount,filter,clear(){home=frame=null;seasonFilter='all'},get active(){return !!frame}}
+ return {go,landAtLake,atLakeView,back,link,step,viewpoint,framedLens,zoom,remember,resume,preview,page,drawing,mount,filter,clear(){home=frame=null;seasonFilter='all'},get active(){return !!frame}}
 })();

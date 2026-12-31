@@ -117,3 +117,92 @@ const riding=pose('bike',0,3);
 assert(riding.image.height>away.image.height);
 assert.equal(pose('wave',0,15),riding);
 console.log('PASS compact bone texture grows and retires safely, stationary shadows stay resident');
+
+// A planted shoe or parked bike may reuse the complete static terrain
+// solution. Check deck and garment changes, motion and reduced motion.
+{
+ let calls=0,still=false;
+ const ground=(x,z,y)=>{calls++;return (y>2?4:0)+.031*z+.016*x};
+ const make=Function('THREE','floorAt','reduceMotion',source+'\nreturn buildAvatars')(T,ground,()=>still);
+ const crew=make({floor:ground,add(){},tick(){}});
+ const local={id:'self',x:0,y:0,z:0,yaw:0,look:0,color:0,room:'',action:'idle'};
+ let t=0;
+ function advance(n=1){
+  calls=0;
+  for(let i=0;i<n;i++)crew.update([local],t+=1/30,1/30);
+  crew.root.updateMatrixWorld(true);
+  return calls;
+ }
+ assert(advance()>100);
+ assert.equal(advance(30),0,'probed the same footprint twice');
+ local.y=4;
+ assert(advance()>100,'reused footprint on another deck');
+ const who=crew.actor('self'),leaf=who.getObjectByName('银杏挂坠'),body=who.getObjectByName('body');
+ function checkPin(){
+  const {skinIndex,position}=body.geometry.attributes,rig=body.skeleton.bones;
+  const v=new T.Vector3();
+  let leafCount=0,pinned=false;
+  for(let i=0;i<position.count;i++){
+   const bone=rig[skinIndex.getX(i)];
+   if(bone===leaf)leafCount++;
+   if(bone===leaf.parent&&v.fromBufferAttribute(position,i).distanceTo(leaf.position)<1e-6)pinned=true;
+  }
+  assert(leafCount>30&&pinned,'charm not attached to the graded bag');
+  assert.equal(who.children.filter(o=>o.isSkinnedMesh&&o.visible).length,1);
+ }
+ checkPin();
+ const pin=leaf.position.clone();
+ local.look=(2<<13)|(3<<16);
+ advance();checkPin();
+ assert(leaf.position.z<pin.z-.07,'trail pack retained the lighter bag pivot');
+ const turns=[];
+ local.action='run';
+ for(let i=0;i<48;i++){
+  local.x+=.15;advance();
+  assert(Math.abs(leaf.rotation.z)<=.46);
+  turns.push(leaf.rotation.z);
+ }
+ assert(Math.max(...turns)-Math.min(...turns)>.12,'pendant stayed rigid');
+ still=true;local.action='idle';advance(20);
+ assert.equal(leaf.rotation.z,0);
+ local.action='bike';
+ assert(advance()>=44);
+ assert.equal(advance(30),0,'probed the same tyre patches twice');
+ local.yaw+=.04;
+ assert(advance()>=44,'ignored steering motion');
+ assert(advance()>=44,'stopped fitting before the fork settled');
+ advance(58);
+ assert.equal(advance(30),0,'fork settling kept the parked bicycle probing terrain');
+ local.z+=.12;local.yaw+=.24;
+ assert(advance()>=44,'ignored a moving turn');
+ assert(advance()>=44,'stopped fitting before the bank settled');
+ advance(58);
+ assert.equal(advance(30),0,'bank settling kept the parked bicycle probing terrain');
+ local.y=0;
+ assert(advance()>=44,'reused tyre contacts on another deck');
+ local.x+=1e-7;
+ assert(advance()>=44,'ignored a change in tyre position');
+ console.log('PASS backpack pivot and pendulum, stationary feet and wheel support');
+
+ // Crossing two metres in one display frame is normal on a fast bike.
+ // Compare the wheel and pedal phase on the same straight at each rate.
+ local.room='test';local.yaw=0;
+ for(const speed of [15.8,-15.8,15.8*1.21]){
+  let reference;
+  for(const hz of [144,60,10,8,7]){
+   crew.update([],t);local.z=0;crew.update([local],t,.01);
+   for(let i=0;i<hz;i++){
+    local.z+=speed/hz;
+    crew.update([local],t+=1/hz,1/hz);
+   }
+   const rider=crew.actor('self'),turn=name=>rider.getObjectByName(name).rotation.x;
+   const angle=turn('后轮'),crank=turn('曲柄');
+   assert(Math.abs(angle-speed/.317%(2*Math.PI))<1e-6,'lost wheel travel at '+hz);
+   reference??=crank;
+   assert(Math.abs(crank-reference)<1e-6,'pedalling cadence changed at '+hz);
+   local.z+=50;crew.update([local],t+=1/hz,1/hz);
+   assert.equal(turn('后轮'),angle,'teleport turned the wheels');
+  }
+ }
+ console.log('PASS downhill, forward and reversing wheel travel at 7–144 Hz');
+}

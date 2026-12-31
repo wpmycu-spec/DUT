@@ -433,6 +433,22 @@ const campusSight=(()=>{
   ids.length=spans.length;slot.source=source;slot.base=base;
   return same
  }
+ // Twelve floats per transform and four bytes per finish. Short spans
+ // can copy four elements at a time without creating two array views.
+ // Source offsets count elements, the destination counts instances.
+ function copyInstances(m,c,v,t,a,b,to,count){
+  if(count>28){
+   m.set(v.subarray(a,a+12*count),12*to);
+   c.set(t.subarray(b,b+4*count),4*to);
+   return
+  }
+  for(let k=12*to,end=k+12*count;k<end;k+=4,a+=4){
+   m[k]=v[a];m[k+1]=v[a+1];m[k+2]=v[a+2];m[k+3]=v[a+3]
+  }
+  for(let k=4*to,end=k+4*count;k<end;k+=4,b+=4){
+   c[k]=t[b];c[k+1]=t[b+1];c[k+2]=t[b+2];c[k+3]=t[b+3]
+  }
+ }
  function packInstances(o,b,first,end,line,limit,i){
   const {views,step,runs}=b,start=first/6*step,n=limit-start;
   // Trunks and fittings both use immutable 3x4 transforms and four
@@ -455,14 +471,7 @@ const campusSight=(()=>{
    const v=views.base.array,t=views.tint.array,m=matrix.array,c=tint.array;
    for(let j=0;j<spans.length;j+=2){
     const a=spans[j],z=spans[j+1];
-    // Short spans dominate partial rows. Avoid two temporary views each.
-    if(z-a>48){
-     m.set(v.subarray(12*a,12*z),12*to);
-     c.set(t.subarray(4*a,4*z),4*to)
-    }else{
-     for(let k=12*a,h=12*to;k<12*z;k++)m[h++]=v[k];
-     for(let k=4*a,h=4*to;k<4*z;k++)c[h++]=t[k]
-    }
+    copyInstances(m,c,v,t,12*a,4*a,to,z-a);
     to+=z-a
    }
    main.begin=min(main.begin,base);main.end=to
@@ -760,8 +769,10 @@ const campusSight=(()=>{
     const version=result.packed&&m.data===result.packed.matrix?result.packed.revision:0;
     if(sources[k]!==m||offsets[k]!==to||sizes[k]!==o.count||versions[k]!==version){
      const c=o.geometry.attributes.finish,a=m.offset||0,b=c.offset||0;
-     matrix.array.set(o.count===m.count?m.array:m.array.subarray(a,a+12*o.count),12*to);
-     tint.array.set(o.count===c.count?c.array:c.array.subarray(b,b+4*o.count),4*to);
+     if(o.count===m.count&&o.count===c.count){
+      matrix.array.set(m.array,12*to);
+      tint.array.set(c.array,4*to)
+     }else copyInstances(matrix.array,tint.array,m.array,c.array,a,b,to,o.count);
      sources[k]=m;offsets[k]=to;sizes[k]=o.count;versions[k]=version;
      if(endDirty&&to-endDirty>gapEnd-gapStart){gapStart=endDirty;gapEnd=to}
      firstDirty=min(firstDirty,to);endDirty=to+o.count

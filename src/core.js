@@ -201,16 +201,19 @@ function nearestRd(x,z,maxDist=35){
 function markPoly(index,p,h=0){
  if(p.length<3)return;
  const item={...bounds(p),p,h};
+ if(index===solids||index===waters)routeCells.cover(item,routeBarrier);
+ else if(index===walkable)routeCells.cover(item,routeDeck);
  index.add(item,p,index===reserved?7:1.4,item);return item
 }
 function contains2(it,x,z,r=0){
  return x>=it.l-r&&x<=it.r+r&&z>=it.t-r&&z<=it.b+r&&inPoly(x,z,it.p,r)
 }
 function overlaps(index,x,z,r=0){for(let it of index.at(x,z))if(contains2(it,x,z,r))return true;return false}
+function nearTube(x,z){return x< -580&&x> -815&&z< -17&&z> -670}
 // A single XZ can belong to a footbridge or to the street below it.
 // With no previous elevation (a teleport), always choose the upper walkable surface.
 function floorAt(x,z,fromY=Infinity){
- if(x< -580&&x> -815&&z< -17&&z> -670&&typeof boyuanTube!=='undefined'){
+ if(nearTube(x,z)&&typeof boyuanTube!=='undefined'){
   const lower=boyuanTube.probe(x,z,fromY);
   if(lower!==null)return lower;
  }
@@ -231,7 +234,7 @@ function southLimit(x,base=groundBounds.south){
 // from fromY, which selects a deck and is also used by spawns and routes.
 function passable(x,z,r=.32,fromY=Infinity,lift=0,canCross=null){
  if(!Number.isFinite(x+z))return false;
- if(x< -580&&x> -815&&z< -17&&z> -670&&typeof boyuanTube!=='undefined'){
+ if(nearTube(x,z)&&typeof boyuanTube!=='undefined'){
   const lower=boyuanTube.probe(x,z,fromY,r);
   if(lower!==null)return lower;
  }
@@ -245,6 +248,31 @@ function passable(x,z,r=.32,fromY=Infinity,lift=0,canCross=null){
  for(let it of waters.at(x,z))if(contains2(it,x,z,r*.78)&&floorAt(x,z,fromY)<it.h+.015)return false;
  return true;
 }
+// Route probes are only a few centimetres apart. A two-metre grid
+// rules out expensive polygon tests on open ground. Keep a separate
+// bit for stairs and decks so a clear path never implies a flat floor.
+const routeBarrier=1,routeDeck=2,routeRadius=.35,routeEdge=.08;
+const routeCells=(()=>{
+ const {west,east,north,south}=groundBounds;
+ const stride=floor((east-west)/32)+1,rows=floor((south-north)/2)+1;
+ const cells=new Uint32Array(stride*rows); // 16 cells per word
+ function cover(it,flag){
+  // Include the full probe radius and a centimetre for rounding.
+  // Removed temporary props only leave an extra checked cell.
+  const pad=(flag===routeBarrier?routeRadius:routeEdge)+.01;
+  const l=max(0,floor((it.l-pad-west)*.5)),r=min(stride*16-1,floor((it.r+pad-west)*.5));
+  const t=max(0,floor((it.t-pad-north)*.5)),b=min(rows-1,floor((it.b+pad-north)*.5));
+  for(let j=t;j<=b;j++)for(let i=l;i<=r;i++)cells[j*stride+(i>>4)]|=flag<<((i&15)*2)
+ }
+ function at(x,z){
+  // The tunnel, interiors and irregular south boundary have their own
+  // height and clearance rules. Always run the exact checks there.
+  if(!(x>=west&&x<=east&&z>=north&&z<=south)||nearTube(x,z))return routeBarrier|routeDeck;
+  const i=floor((x-west)*.5),j=floor((z-north)*.5);
+  return cells[j*stride+(i>>4)]>>>((i&15)*2)&3
+ }
+ return {cover,at}
+})();
 function findFree(x,z,r=.36,limit=60,fromY=Infinity){
  // Saved altitude only selects the appropriate deck. The terrain always
  // supplies the actual foot height, even for a save from an older map.
@@ -354,8 +382,11 @@ class CampusBatch{
  get a(){return this.finishes.subarray(0,this.count*4)}
  grow(){
   const capacity=8+Math.trunc(this.capacity*1.4);
-  this.transforms=resizeBatch(this.transforms,Float32Array,capacity*this.stride);
-  this.finishes=resizeBatch(this.finishes,Uint8Array,capacity*4);
+  // Full affine matrices have three implicit zeros, so only the
+  // compact layout can safely reuse a previously written buffer.
+  const allocate=this.stride===12?growBatch:resizeBatch;
+  this.transforms=allocate(this.transforms,Float32Array,capacity*this.stride);
+  this.finishes=growBatch(this.finishes,Uint8Array,capacity*4);
   this.capacity=capacity
  }
  append(a,w,h,d,x,y,z,col,m){
@@ -382,6 +413,21 @@ function resizeBatch(source,Type,length){
  }
  const array=new Type(length);if(source)array.set(source);return array
 }
+// The same capacities recur across district batches. Keep one spare per
+// type and size only while building the campus. Spare arrays may contain
+// old vertices. Only use them for fields written in full before upload.
+const batchSpares=new Map([Float32Array,Uint8Array,Int16Array,Uint16Array].map(Type=>[Type,new Map()]));
+function growBatch(source,Type,length){
+ const slots=batchSpares.get(Type);
+ if(!slots||length*Type.BYTES_PER_ELEMENT>131072)return resizeBatch(source,Type,length);
+ let array=slots.get(length);
+ if(array)slots.delete(length);else array=new Type(length);
+ if(source){
+  array.set(source);
+  if(slots.size<24)slots.set(source.length,source)
+ }
+ return array
+}
 function instance(kind,x,y,z,w,h,d,c,yaw,m,lod=0,quat=null){
  if(!Number.isFinite(x+y+z+w+h+d)||!Number.isFinite(yaw)||
     (quat&&!Number.isFinite(quat.x+quat.y+quat.z+quat.w)))throw new Error('模型坐标或朝向不合法 '+kind+' '+[x,y,z,w,h,d,yaw]);
@@ -406,12 +452,18 @@ class CampusFaces{
  ensure(n,needsUV){
   if(this.count+n>this.capacity){
    const size=max(this.count+n,32+Math.trunc(this.capacity*1.55));
-   this.p=resizeBatch(this.p,Float32Array,size*3);
-   this.n=resizeBatch(this.n,Int16Array,size*3);
-   this.c=resizeBatch(this.c,Uint8Array,size*4);
-   this.idx=resizeBatch(this.idx,size<65535?Uint16Array:Uint32Array,size*3);
+   this.p=growBatch(this.p,Float32Array,size*3);
+   this.n=growBatch(this.n,Int16Array,size*3);
+   this.c=growBatch(this.c,Uint8Array,size*4);
    if(this.uv)this.uv=resizeBatch(this.uv,this.uv.constructor,size*2);
    this.capacity=size
+  }
+  // A quad needs six indices. Long polygon fans can approach three
+  // indices per vertex. Grow those separately, preserving the index type.
+  const end=this.indexCount+3*(n-2);
+  if(!this.idx||end>this.idx.length||this.capacity>=65535&&this.idx instanceof Uint16Array){
+   const size=max((this.capacity*3+1)>>1,end,this.idx?this.idx.length*2:0);
+   this.idx=growBatch(this.idx,this.capacity<65535?Uint16Array:Uint32Array,size);
   }
   // Window UVs count whole bays and floors. WebGL reads unnormalised
   // bytes as the same floats, including the zeros of neighbouring faces.
@@ -497,9 +549,11 @@ class Builder{
  frame(x,z,a=0,y=0){const [u,v]=this.pt(x,z);return new Builder(u,v,this.a+a,this.y+y)}
  continuous(build){const was=forcedLOD;forcedLOD=8;try{return build()}finally{forcedLOD=was}}
  rand(){return rand()}
- g(x,z){return terrain(...this.pt(x,z))-this.y}
- floor(x,z){return floorAt(...this.pt(x,z))-this.y}
- free(x,z,r=.32){return passable(...this.pt(x,z),r)}
+ // Walkers and cyclists query the campus root in world coordinates.
+ // Only local building frames need a transformed point and height offset.
+ g(x,z){return this===B?terrain(x,z):terrain(...this.pt(x,z))-this.y}
+ floor(x,z){return this===B?floorAt(x,z):floorAt(...this.pt(x,z))-this.y}
+ free(x,z,r=.32){return this===B?passable(x,z,r):passable(...this.pt(x,z),r)}
  box(x,y,z,w,h,d,c,a=0,m='stone'){
   let [u,v]=this.pt(x,z);let width=max(w,h,d),lod=width<.68?2:width<3.3&&min(w,h,d)<.15&&m!=='glass'?1:0;
   instance('b',u,y+this.y,v,w,h,d,c,this.a+a,m,lod)
@@ -652,7 +706,7 @@ class Builder{
  }
  lamp(x,z,h=4.3){buildLamp(this.frame(x,z,0,this.g(x,z)),h)}
  bench(x,z,yaw=0){buildBench(this.frame(x,z,yaw,this.g(x,z)))}
- water(p,y){ponds.push({p:this.coords(p),y:y+this.y})}
+ water(p,y,{circulating=false}={}){ponds.push({p:this.coords(p),y:y+this.y,circulating})}
  pond(p,y){markPoly(waters,this.coords(p),y+this.y)}
  light(x,y,z,size=1,color='#ffdc94'){glows.push([...this.wp([x,y,z]),size,color])}
  ground(p,type='paving'){if(p.length>2)groundPaint.push({p:this.coords(p),type,w:0})}

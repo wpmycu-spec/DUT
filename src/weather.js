@@ -5,6 +5,13 @@ const campusWeather=(()=>{
  const weather=uniforms.uWeather.value;
  const colors=new WeakMap(),sky=V3(),moon=V3();
  const dawn=['#4668a0','#ffdaa8','#ffb476','#b7c5ed','#ecbfb1','#c88d76',null,.16,.98];
+ // Keep one dawn clock. Only the sky, ground and reflected light
+ // change with the season, as they do in the daytime presets.
+ const dawnLight=[dawn,
+  ['#365e97','#ffe1ba','#ffc28d','#b6d4ef','#e4c9bf','#b18e79'],
+  ['#3e598a','#ffd1a2','#ffac6b','#b7c9eb','#e1baae','#c58263'],
+  ['#304f88','#ffdad2','#ffb886','#bfd9fa','#c3c6dd','#b9c6e4']
+ ];
  const sunset=['#193971','#ffd2a5','#ff8846','#9bacdc','#d8958c','#ba7362',null,.27,1];
  const blue=['#162e65','#d7a8b4','#fa966b','#96b0de','#919bbe','#796282',null,.68,.63];
  const times=[0,4.7,5.45,6,7.6,10,12.15,14.65,16.65,18,18.62,19.65,24];
@@ -23,7 +30,10 @@ const campusWeather=(()=>{
  // Selecting the same dawn or dusk again can restart a local performance.
  let clockRevision=0;
  function inks(a){
+  if(a===dawn)a=dawnLight[season];
   if(a===daylight[0])a=morningLight[season];
+  if(a===daylight[1])a=eveningLight[season][1];
+  if(a===sunset&&season!==3)a=eveningLight[season][2];
   if(!colors.has(a))colors.set(a,a.slice(0,6).map(colV));
   return colors.get(a)
  }

@@ -19,6 +19,8 @@ function releaseMotion(){
  const b=document.querySelector('#joystick b');if(b)b.style.transform='';
  walker.vx=walker.vz=walker.speed=0
 }
+// Input, save validation and placement must agree at both tilt limits.
+function clampWalkPitch(pitch){return clamp(pitch,-1.36,1.39)}
 function placeWalker(x,z,yaw=0,pitch=0,fromY=Infinity){
  const p=walker;
  if(!Number.isFinite(x+z+yaw+pitch))return;
@@ -37,7 +39,7 @@ function placeWalker(x,z,yaw=0,pitch=0,fromY=Infinity){
    if(abs(h-f)<1.5&&passable(a,b,.38,h)&&!B.traffic.blocked(a,b,.5,0,h)){xx=a;zz=b;f=h;break}
   }
  }
- Object.assign(p,{x:xx,z:zz,y:f,floor:f,yaw,pitch:clamp(pitch,-1.34,1.36),facing:PI-yaw,
+ Object.assign(p,{x:xx,z:zz,y:f,floor:f,yaw,pitch:clampWalkPitch(pitch),facing:PI-yaw,
   speed:0,vx:0,vz:0,vy:0,phase:0,stepOffset:0,stepVelocity:0,jump:0,jumpFrom:null,bank:0,grounded:true,fly:false,flyReady:false,launch:1,sprintNoteUntil:0,bike:false,gesture:'',gestureUntil:0});
  sprintLock=false;releaseMotion();shadowPreset=-1;mirrorTime=-100;fovBase=profile.fov;
  cats?.focus(-1);
@@ -238,42 +240,56 @@ function travelSteps(dt){
  let v=held('KeyD')-held('KeyA')+stick.x;
  let n=max(1,hypot(u,v));u/=n;v/=n;
  const turn=held('ArrowRight')-held('ArrowLeft');
- const bike=p.bike,air=p.fly;
+ const bike=p.bike,air=p.fly,brake=bike&&held('Space'),yaw0=p.yaw;
  p.yaw+=dt*turn*(bike?1.65*(profile.bikeTurn||1):2.07*(profile.keyTurn||1));
- p.pitch=clamp(p.pitch+dt*1.21*(profile.keyTurn||1)*(profile.verticalSense||1)*(held('KeyI')-held('KeyK')),-1.35,1.39);
+ p.pitch=clampWalkPitch(p.pitch+dt*1.21*(profile.keyTurn||1)*(profile.verticalSense||1)*(held('KeyI')-held('KeyK')));
  if(!air&&bike){
-  p.yaw+=v*dt*(p.speed>.64?1.66:1.28)*(profile.bikeTurn||1);
+  // Use the moving turn rate on the first throttle sample too. Waiting
+  // for last frame's measured speed costs a full frame on a slow display.
+  p.yaw+=v*dt*(p.speed>.64||!brake&&abs(u)>.1?1.66:1.28)*(profile.bikeTurn||1);
   p.bank=mix(p.bank,clamp((v+turn)*-.133,-.16,.16),1-exp(-dt*6.3));v=0;
  }
  if((u||v||air)&&p.gesture)p.gesture='';
- const speed=air?airSpeed(p,run)*(profile.flightSpeed||1):bike?ridingSpeed(p,run,u<0):walkingSpeed(indoor,run,profile.pace);
+ // A parked bike needs no grade or tyre probes until it rolls or turns.
+ const speed=air?airSpeed(p,run)*(profile.flightSpeed||1):
+  bike?(u||p.vx||p.vz?ridingSpeed(p,run,u<0):0):walkingSpeed(indoor,run,profile.pace);
  // Release the boost on this frame, retaining direction and normal inertia.
  if(!run){
   const current=hypot(p.vx,p.vz);
   if(current>speed){p.vx*=speed/current;p.vz*=speed/current}
  }
- const brake=held('Space')&&bike,rate=brake?23.2:air?13:bike?5.8:22;
+ // Match the former 60 Hz walking run-up with continuous integration.
+ // Its effective time constant was 1 / (60 * (exp(22 / 60) - 1)).
+ const rate=brake?23.2:air?13:bike?5.8:26.6;
  const accel=1-exp(-dt*rate),sn=sin(p.yaw),cs=cos(p.yaw);
- const targetX=brake?0:(u*sn+v*cs)*speed,targetZ=brake?0:(v*sn-u*cs)*speed;
+ // Keyboard steering spans the frame, whereas a mouse turn has already
+ // taken place. Aim the travel at the midpoint of that swept heading.
+ const turning=!air&&p.yaw!==yaw0,mid=.5*(p.yaw+yaw0);
+ const midSin=turning?sin(mid):sn,midCos=turning?cos(mid):cs;
+ const targetX=brake?0:(u*midSin+v*midCos)*speed,targetZ=brake?0:(v*midSin-u*midCos)*speed;
  const x0=p.x,z0=p.z;
  // Tyres roll along the steering direction. Carry forward momentum
  // through a turn without letting the old sideways component slide the
  // bicycle into the inside of a gate or around a sharp corner.
- const rolling=bike?p.vx*sn-p.vz*cs:0;
- const vx=bike?rolling*sn:p.vx,vz=bike?-rolling*cs:p.vz;
+ const rolling=bike?turning?p.vx*sin(yaw0)-p.vz*cos(yaw0):p.vx*sn-p.vz*cs:0;
+ const vx=bike?rolling*midSin:p.vx,vz=bike?-rolling*midCos:p.vz;
  p.vx=mix(vx,targetX,accel);p.vz=mix(vz,targetZ,accel);
+ if(bike&&turning){
+  const forward=p.vx*midSin-p.vz*midCos;
+  p.vx=forward*sn;p.vz=-forward*cs;
+ }
  if(hypot(p.vx,p.vz)<.028)p.vx=p.vz=0;
- // Integrate velocity over the whole frame for wheels and flight. Even a
- // long frame should give the same run-up and stopping distance by a wall.
- const dx=bike||air?targetX*dt+(vx-targetX)*accel/rate:p.vx*dt;
- const dz=bike||air?targetZ*dt+(vz-targetZ)*accel/rate:p.vz*dt;
+ // Integrate the exponential response for walking as well as riding.
+ // Multiplying end velocity by dt overstates the first step after a hitch.
+ const dx=targetX*dt+(vx-targetX)*accel/rate;
+ const dz=targetZ*dt+(vz-targetZ)*accel/rate;
  if(air){
   const lift=held('Space','PageUp')-held('KeyC','KeyQ','PageDown');
   flyStep(p,dx,dz,dt,lift,run,profile.flightSpeed||1);
   const facing=hypot(p.vx,p.vz)>1?atan2(p.vx,p.vz):PI-p.yaw;
   p.facing=mix(p.facing,nearAng(p.facing,facing),1-exp(-dt*10));
  }else{
-  let floorY=p.floor,contact=bike?cycleContact(p.x,p.z,p.floor,sn,-cs):0;
+  let floorY=p.floor,contact=bike&&(dx||dz)?cycleContact(p.x,p.z,p.floor,sn,-cs):0;
   const steps=max(1,Math.ceil(hypot(dx,dz)/.124)),sx=dx/steps,sz=dz/steps;
   const jumping=!p.grounded,stepTime=dt/steps,gravity=10.45;
   const probe=jumping&&!indoor&&!bike?canCross:null;
@@ -309,9 +325,12 @@ function travelSteps(dt){
    p.x=x;p.z=z;floorY=nh;return true
   }
   function advance(mx,mz){
-   if(tryMove(mx,mz))return;
-   if(mx&&!tryMove(mx,0)&&bike)p.vx=0;
-   if(mz&&!tryMove(0,mz)&&bike)p.vz=0;
+   if(tryMove(mx,mz))return true;
+   // Slide along an open axis, without testing the same blocked move
+   // twice when the input was already parallel to it.
+   const movedX=mx&&mz&&tryMove(mx,0),movedZ=mx&&mz&&tryMove(0,mz);
+   if(bike){if(!movedX)p.vx=0;if(!movedZ)p.vz=0}
+   return movedX||movedZ
   }
   for(let j=0;j<steps&&(dx||dz||jumping);j++){
    // Sample the ballistic arc at the same time as each horizontal step.
@@ -320,7 +339,9 @@ function travelSteps(dt){
     p.jump+=stepTime*(p.vy-.5*gravity*stepTime);
     p.vy-=stepTime*gravity;
    }
-   if(dx||dz)advance(sx,sz);
+   // The next identical ground sample cannot clear a blocked path.
+   // Keep sampling a jump: the feet might still rise above the obstacle.
+   if((dx||dz)&&!advance(sx,sz)&&!jumping)break;
    // Support the feet only while stepping off the top. Limit that step
    // to walking pace, even on a frame with no directional input.
    if(p.jumpFrom&&p.vy<0&&!passable(p.x,p.z,.284,floorY,p.jump)){
@@ -360,7 +381,12 @@ function travelSteps(dt){
    // real tread at contact. Never lower the shoes through a hurdle.
    const lift=p.jump+clamp(p.stepOffset,-.28,.28)*smooth(p.jump/.42);
    p.y=p.floor+max(p.jumpFrom?.top||0,lift);
-  }else p.y=mix(p.y,p.floor,1-exp(-dt*32));
+  }else if(p.y!==p.floor&&dt>0){
+   // Finish the descent exactly. A residual near zero otherwise keeps
+   // invalidating the shoe and tyre contact caches on every frame.
+   p.y=mix(p.y,p.floor,1-exp(-dt*32));
+   if(abs(p.y-p.floor)<1e-6)p.y=p.floor;
+  }
  }
  const delta=hypot(p.x-x0,p.z-z0),previous=p.facing;
  p.speed=min(speed*1.16,delta/max(dt,.002));
@@ -425,25 +451,35 @@ function touchLens(fov){
 // steep pitch the eye can be metres above a wall but still on its near side.
 function orbitLimit(p,fx,fz,d,tilt,target,head,air){
  const scale=cos(tilt),drop=sin(tilt);
- let limit=d,step=.17;
- for(let t=step;t<d+step;t+=step){
-  const s=min(t,d),arm=s*scale,x=p.x-fx*arm,z=p.z-fz*arm,y=target-s*drop-.145;
+ // Test the padding beyond the requested eye too. Otherwise the first
+ // contact at full extension abruptly takes 20 cm off the camera arm.
+ const padding=.2,end=d+padding;
+ let limit=d,free=0,hit=Infinity;
+ while(free<end){
+  const s=hit===Infinity?min(free+.17,end):(free+hit)*.5;
+  const arm=s*scale,x=p.x-fx*arm,z=p.z-fz*arm,y=target-s*drop-.145;
+  let clear;
   if(air){
    const roof=flightFloor(x,z,.145);
-   if(roof<=y){
-    // Ease back out as the sightline clears the top edge of a wall.
-    if(roof>p.floor+.28&&y-roof<1.5)limit=min(limit,mix(max(0,s-.2),d,smooth((y-roof)/1.5)));
-    continue
-   }
+   clear=roof<=y;
+   // Ease back out as the sightline clears the top edge of a wall.
+   if(clear&&roof>p.floor+.28&&y-roof<1.5)limit=min(limit,mix(max(0,s-padding),d,smooth((y-roof)/1.5)));
   }else{
    const floor=floorAt(x,z,p.floor);
-   if(floor<=head+.46&&passable(x,z,.145,p.floor,y-floor))continue
+   clear=floor<=head+.46&&passable(x,z,.145,p.floor,y-floor)
   }
-  // A full sample near the head would pop between first and third person.
-  if(s<1.5&&step>.05){t-=step;step*=.5;continue}
-  return min(limit,max(0,s-.20))
+  if(clear)free=s;
+  else hit=s;
+  // Refine only the first obstructed interval. A coarse sample alone
+  // makes the eye jump one full step at a time when backing up to a wall.
+  if(hit-free<.004)return min(limit,max(0,free-padding))
  }
  return limit
+}
+// The camera and the viewfinder share a standing eye, including student
+// height. Sitting on the bicycle fixes the eye relative to the saddle.
+function walkEyeHeight(p,crouch=false){
+ return p.bike?1.66:(crouch?1.16:1.663)*studentDyes.height[(profile.look>>>10)&7]/165
 }
 function walkingView(){
  const p=walker,fx=sin(p.yaw),fz=-cos(p.yaw);
@@ -451,9 +487,8 @@ function walkingView(){
  const rise=p.fly?smooth(p.launch):0;
  const distance=profile.orbitDistance||1;
  let d=p.third?(indoor?2.34:p.bike?4.7:3.55)*distance:0;
- const ratio=studentDyes.height[(profile.look>>>10)&7]/165;
  const crouch=!p.fly&&!p.bike&&walkerAction()==='crouch';
- const head=p.bike?1.66:(crouch?1.16:1.663)*ratio;
+ const head=walkEyeHeight(p,crouch);
  const ground=p.bike?p.y:p.floor+p.stepOffset+p.jump;
  const base=p.fly?p.y:ground;
  const h=base+head,angle=p.pitch;
@@ -573,7 +608,7 @@ function lookAround(dx,dy){
  if(mode&&rotateActivity(dx*sense,dy*sense,touch))return;
  const zoom=turnZoom();
  walker.yaw-=dx*sense*zoom;
- walker.pitch=clamp(walker.pitch+dy*sense*zoom*(profile.invert&&!touch?-1:1),-1.36,1.39)
+ walker.pitch=clampWalkPitch(walker.pitch+dy*sense*zoom*(profile.invert&&!touch?-1:1))
 }
 function turnSensitivity(touch){return .00366*(touch?profile.touchSensitivity:profile.sensitivity)}
 function turnZoom(){return clamp(fovBase/64,.44,1.1)}

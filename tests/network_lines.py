@@ -64,7 +64,11 @@ def together():
             else:
                 assert c.act(a,"invite",dict(kind=kind,target=b.uid))["ok"]
                 code = next(k for k,r in c._invites.items() if r[2]==kind)
-                assert c.act(b,"respond",dict(id=code,accept=True))["ok"]
+                accepted = time.time()
+                with patch.object(time,"time",return_value=accepted):
+                    assert c.act(b,"respond",dict(id=code,accept=True))["ok"]
+                if kind == "photo":
+                    expiry = accepted+120
         assert c.act(hidden,"privacy",dict(invisible=True))["ok"]
         assert c.act(a,"block",dict(target=blocked.uid))["ok"]
         for p in users[:-4]:
@@ -83,7 +87,14 @@ def together():
         assert a.last_social["areas"] == [dict(area="主楼广场",count=2)]
         assert a.last_social["people"] == [dict(b.card,canMeet=True)]
         assert all(q["line"] == a.line for q in b.last_social["team"])
-        assert c.act(a,"posePhoto",dict(target=b.uid,theme="grad"))["ok"]
+        # A successful shot or an existing team must never extend consent.
+        # Check the other direction at the boundary, before periodic cleanup.
+        with patch.object(time,"time",return_value=expiry-.01):
+            assert c.act(a,"posePhoto",dict(target=b.uid,theme="grad"))["ok"]
+        before_reply = len(a.pending)
+        with patch.object(time,"time",return_value=expiry):
+            late = c.act(b,"posePhoto",dict(target=a.uid,theme="grad"))
+        assert not late["ok"] and "2 分钟" in late["message"] and len(a.pending)==before_reply
         assert c.act(a,"meet",dict(target=b.uid))["pos"]["id"] == b.uid
         assert c.act(b,"respond",dict(id=b.last_social["inbox"][0]["id"],accept=True))["ok"]
         assert social.encode(before) == text

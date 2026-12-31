@@ -287,53 +287,77 @@ async function groundMask(commands,checkpoint){
  const cols=2560,rows=2200,out=new Uint8Array(cols*rows/8).fill(255);
  const left=-1500,north=-1360,ceil=Math.ceil;
  const mm=x=>round(x*1000)*.001;
- const crossings=[];
+ const xx=[],zz=[],crossings=[];
+ function paint(z,lo,hi,grass){
+  if(lo>=hi)return;
+  const base=z*(cols>>3),first=base+(lo>>3),last=base+((hi-1)>>3);
+  const head=255<<(lo&7),tail=255>>((8-hi)&7);
+  if(first===last){
+   const bits=head&tail;
+   if(grass)out[first]|=bits;else out[first]&=~bits;
+   return
+  }
+  if(grass){out[first]|=head;out[last]|=tail}
+  else{out[first]&=~head;out[last]&=~tail}
+  for(let j=first+1;j<last;j++)out[j]=grass?255:0
+ }
+ function stroke(a,b,c,d,radius,start,end,grass){
+  const r2=radius*radius;
+  const dx=c-a,dz=d-b,dd=dx*dx+dz*dz;
+  const x0=max(0,ceil(min(a,c)-radius)),x1=min(cols-1,floor(max(a,c)+radius));
+  const z0=max(0,ceil(min(b,d)-radius)),z1=min(rows-1,floor(max(b,d)+radius));
+  // Every horizontal section of a capsule (including butt ends) is
+  // a single interval. Test its endpoints exactly, then fill its interior.
+  const trim=abs(dz)>1&&x1-x0>2*radius+6;
+  const width=trim?radius*sqrt(dd)/abs(dz)+1e-7:0;
+  function inside(e,f){
+   const u=dd?(e*dx+f*dz)/dd:0;
+   if(start&&u<0||end&&u>1)return false;
+   const k=u<0?0:u>1?1:u,p=e-dx*k,q=f-dz*k;
+   return p*p+q*q<=r2
+  }
+  for(let z=z0;z<=z1;z++){
+   const f=z-b,cx=trim?a+dx*f/dz:0;
+   let lo=trim?max(x0,ceil(cx-width)):x0,hi=trim?min(x1,floor(cx+width)):x1;
+   while(lo<=hi&&!inside(lo-a,f))lo++;
+   while(hi>lo&&!inside(hi-a,f))hi--;
+   if(lo<=hi)paint(z,lo,hi+1,grass)
+  }
+ }
+ function fill(count,z0,z1,grass){
+  // Only visit the rows an edge actually crosses. Keep the half-open
+  // rule at shared vertices and the exact intersection order.
+  for(let n=0,m=count-1;n<count;m=n++){
+   const a=zz[n],b=zz[m],begin=max(z0,ceil(min(a,b))),end=min(z1,ceil(max(a,b)));
+   for(let z=begin;z<end;z++){
+    const x=xx[n]+(z-a)*(xx[m]-xx[n])/(b-a);
+    (crossings[z]??=[]).push(x)
+   }
+  }
+  for(let z=z0;z<z1;z++){
+   const row=crossings[z];
+   if(!row||!row.length)continue;
+   if(row.length>2)row.sort((a,b)=>a-b);
+   for(let i=1;i<row.length;i+=2){
+    const a=row[i-1],b=row[i];
+    paint(z,max(0,ceil(min(a,b))),min(cols,ceil(max(a,b))),grass)
+   }
+   row.length=0
+  }
+ }
  let done=0;
  for(const item of commands){
   if(checkpoint&&!(++done%512))await checkpoint(.39+.52*done/commands.length);
-  const pts=item.p.map(([x,z])=>[mm(x)-left-.5,mm(z)-north-.5]);
-  const grass=item.c===surfaceColors.lawn;
-  if(item.w){
-   const radius=mm(item.w)*.5,r2=radius*radius;
-   for(let n=1;n<pts.length;n++){
-    const [a,b]=pts[n-1],[c,d]=pts[n];
-    const dx=c-a,dz=d-b,dd=dx*dx+dz*dz;
-    const x0=max(0,ceil(min(a,c)-radius)),x1=min(cols-1,floor(max(a,c)+radius));
-    const z0=max(0,ceil(min(b,d)-radius)),z1=min(rows-1,floor(max(b,d)+radius));
-    // A capsule cannot extend outside the two infinite parallel lines at
-    // its radius. Limit each long diagonal scan to this narrow interval,
-    // then retain the exact cap, butt and millimetre tests below.
-    const trim=abs(dz)>1&&x1-x0>2*radius+6;
-    const width=trim?radius*sqrt(dd)/abs(dz)+1e-7:0;
-    for(let z=z0;z<=z1;z++){
-     const f=z-b,cx=trim?a+dx*f/dz:0;
-     const lo=trim?max(x0,ceil(cx-width)):x0,hi=trim?min(x1,floor(cx+width)):x1;
-     for(let x=lo,j=z*cols+lo;x<=hi;x++,j++){
-      const e=x-a,u=dd?(e*dx+f*dz)/dd:0;
-      if(item.square&&(n===1&&u<0||n===pts.length-1&&u>1))continue;
-      const k=u<0?0:u>1?1:u,p=e-dx*k,q=f-dz*k;
-      if(p*p+q*q>r2)continue;
-      if(grass)out[j>>3]|=1<<(j&7);else out[j>>3]&=~(1<<(j&7))
-     }
-    }
-   }
-  }else{
-   const z0=max(0,ceil(mm(item.t)-north-.5)),z1=min(rows,ceil(mm(item.b)-north-.5));
-   for(let z=z0;z<z1;z++){
-    crossings.length=0;
-    for(let n=0,m=pts.length-1;n<pts.length;m=n++){
-     const a=pts[n],b=pts[m];
-     if((a[1]>z)!==(b[1]>z))crossings.push(a[0]+(z-a[1])*(b[0]-a[0])/(b[1]-a[1]))
-    }
-    crossings.sort((a,b)=>a-b);
-    for(let n=1;n<crossings.length;n+=2){
-     const lo=max(0,ceil(crossings[n-1])),hi=min(cols,ceil(crossings[n]));
-     for(let j=z*cols+lo,end=z*cols+hi;j<end;j++){
-      if(grass)out[j>>3]|=1<<(j&7);else out[j>>3]&=~(1<<(j&7))
-     }
-    }
-   }
+  const count=item.p.length,grass=item.c===surfaceColors.lawn;
+  for(let i=0;i<count;i++){
+   xx[i]=mm(item.p[i][0])-left-.5;
+   zz[i]=mm(item.p[i][1])-north-.5
   }
+  if(item.w){
+   const r=mm(item.w)*.5;
+   for(let i=1;i<count;i++)stroke(xx[i-1],zz[i-1],xx[i],zz[i],r,
+    item.square&&i===1,item.square&&i===count-1,grass)
+  }else fill(count,max(0,ceil(mm(item.t)-north-.5)),min(rows,ceil(mm(item.b)-north-.5)),grass)
  }
  return out
 }
@@ -349,19 +373,22 @@ function isGrass(x,z){
 // tiles can choose a different level, even when a reflection uses another LOD.
 // Near the walker the unmodified collision-grid triangles remain in use.
 function terrainPyramid(geometry,width,height,x,z,step,layout=terrainLayout(width,height)){
- const stride=width+1,pos=geometry.attributes.position.array;
+ const pos=geometry.attributes.position.array;
  const {err,roots,bySize,boundary,indices}=layout;
  err.set(boundary);
- // At each level, finish BOTH halves of all edge pairs before reading
- // their shared midpoint in a parent. Depth-first updates can miss a crack.
+ // A shared diagonal has one midpoint. Its two triangles have opposite
+ // third vertices, reflected through that midpoint. Combine all four
+ // child errors before the next coarser level reads this shared value.
  for(let k=1;k<bySize.length;k++){
   const row=bySize[k];
   for(let t=0;t<row.length;t+=3){
-   const a=row[t],b=row[t+1],c=row[t+2],m=(a+b)>>1,i=m%stride,j=floor(m/stride);
-   let e=k===1?err[m]:max(err[m],err[(c+a)>>1],err[(c+b)>>1]);
-   if(!i||!j||i===width||j===height)e=Infinity;
-   else e=max(e,abs(pos[m*3+1]-(pos[3*a+1]+pos[3*b+1])*.5));
-   err[m]=e;
+   const a=row[t],b=row[t+1],m=(a+b)>>1;
+   let e=abs(pos[m*3+1]-(pos[3*a+1]+pos[3*b+1])*.5);
+   if(k>1){
+    const c=row[t+2],d=a+b-c;
+    e=max(e,err[(c+a)>>1],err[(c+b)>>1],err[(d+a)>>1],err[(d+b)>>1])
+   }
+   err[m]=e
   }
  }
  const levels=[geometry.index];
@@ -415,7 +442,10 @@ function terrainLayout(width,height){
  function visit(a,b,c,size){
   if(size<2)return;
   const m=(a+b)>>1,k=31-Math.clz32(size);
-  (bySize[k]??=[]).push(a,b,c);
+  // Each interior edge occurs in both directions. Keep it once,
+  // excluding the fixed outer rim and the seams between strips.
+  const row=bySize[k]??=[];
+  if(a<b&&!boundary[m])row.push(a,b,c);
   visit(c,a,m,size*.5);visit(b,c,m,size*.5);
  }
  // The last, shorter row has three power-of-two strips. Preserve their
@@ -429,6 +459,7 @@ function terrainLayout(width,height){
   }
   j+=side
  }
+ for(let j=0;j<=height;j++)boundary[j*stride]=boundary[j*stride+width]=Infinity;
  for(const args of roots)visit(...args);
  return {err:new Float32Array(boundary.length),roots,bySize,boundary,
   base:new T.BufferAttribute(indices,1),byCount:new Map(),indices:new Uint16Array(indices.length)}

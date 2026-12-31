@@ -229,6 +229,19 @@ console.log('Flight passed 96 scaled speed runs and 48 thin-wall approaches at 6
 env.profile.flightSpeed=1;
 game.wall(518,-828,12,1,108);
 game.wall(502,-828,9,1,104);
+// Move in 5 mm increments from a wall to full arm extension. The
+// eye should stay still against the wall and then follow the player.
+placeWalker(518,-825.6,PI,.338);p.third=true;
+let lastEye;
+for(let i=0;i<=480;i++){
+ p.z=-825.6+.005*i;
+ assert(game.walkingView());
+ const eye=game.viewZ();
+ assert(eye>-827.5+.14,'clipped the wall');
+ if(i)assert(abs(eye-lastEye)<.008,'stepped orbit at '+p.z);
+ lastEye=eye;
+}
+assert(abs(p.z-lastEye-3.55)<.001,'camera failed to return to full extension');
 // Back into a wall while looking up. Keep the camera outside the wall
 // and move continuously to eye height as the avatar leaves the frame.
 placeWalker(518,-824.1,PI,1.36);p.third=true;pressed.add('KeyS');

@@ -95,6 +95,13 @@ window.sampleLighting=()=>{
  const drift=change(sheet,render(sky,white,6));
  if(freeze.count<500||motion.count<50||drift.peak>1)
   throw Error('Ice and channel motion '+JSON.stringify({freeze,motion,drift}));
+ // The exact same shader must leave a recirculating pool free of ice.
+ const pump=streams.children[0].geometry.getAttribute('circulating');
+ pump.array.fill(1);pump.needsUpdate=true;
+ const court=render(sky,white);
+ if(change(court,channel).peak>1||change(court,render(sky,white,6)).count<50)
+  throw Error('Recirculating pool froze in winter');
+ pump.array.fill(0);pump.needsUpdate=true;
  setU('uMirrorOn',0);setU('uLow',1);
  if(change(render(sky,black,3,0),render(dark,black,3,0)).peak)throw Error('Disabled mirror sampled');
  // With a moving low-detail observer the same map contains both the
@@ -115,6 +122,24 @@ window.sampleLighting=()=>{
  const mid=render(split,black,3,0),span=change(start,end);
  if(span.peak<10||change(start,mid).sum<span.sum*.2||change(end,mid).sum<span.sum*.2)
   throw Error('Missing shoreline interpolation '+JSON.stringify(span));
+ // In automatic fallback only the measured profiles remain. Present two
+ // opposite stale textures and make sure neither bleeds into the lake.
+ cam.position.set(-447,1.8,-388);
+ cam.lookAt(-455,-3,-418);cam.updateMatrixWorld();
+ season=3;setLighting(2);
+ bank.set(-1e4,0,0);
+ const empty=render(black,black,3,0);
+ bank.set(0,0,2);
+ const bridge=render(black,black,3,0);
+ uniforms.uPavilionRoof.value.set(-444,4.2,-410,3.81);
+ const both=render(black,black,3,0);
+ const arch=change(empty,bridge),eaves=change(bridge,both);
+ if(arch.count<40||eaves.count<40||change(both,render(white,black,3,0)).peak)
+  throw Error('Missing or stale low-cost landmarks '+JSON.stringify({arch,eaves}));
+ pump.array.fill(1);pump.needsUpdate=true;
+ if(change(empty,render(white,black,3,0)).peak)throw Error('Landmarks reflected in an unrelated pool');
+ pump.array.fill(0);pump.needsUpdate=true;
+ bank.set(-1e4,0,0);look(0);
  // Look down through open water with the same dark reflection and no
  // specular light. The only differences should come from the water tint.
  cam.lookAt(-330,0,-361);cam.updateMatrixWorld();aimMirror(cam,0);
@@ -130,6 +155,10 @@ window.sampleLighting=()=>{
  const spring=poolTone(0,0),summer=poolTone(1,0),autumn=poolTone(2,0),warm=poolTone(1,1),grey=poolTone(1,1,1);
  if(autumn[0]-spring[0]<4||spring[2]-autumn[2]<4||warm[0]-summer[0]<12||warm[0]-grey[0]<8)
   throw Error('Lost seasonal or low sun tint '+JSON.stringify({spring,summer,autumn,warm,grey}));
+ // Amber sun on the ripples must not turn the whole body of water brown.
+ // Check the diffuse colour separately from the reflected light above.
+ if(warm[2]<summer[2]-5||warm[2]-warm[0]<26)
+  throw Error('Lost cool colour below the reflected sky '+JSON.stringify({summer,warm}));
  if(renderer.getContext().getError())throw Error('Water WebGL error');
  renderer.setRenderTarget(null);target.dispose();
  // A long diagonal river. Every eye position is inside its bounding box,
@@ -153,7 +182,7 @@ window.sampleLighting=()=>{
  ponds.reverse();
  if(strength(155)!==1)throw Error('Reflection depends on shoreline order');
  return {glints,path,covered,basicCovered,streak,direct,sunset,nudge,pan,freeze,motion,drift,span,
-  spring,summer,autumn,warm,grey}
+  spring,summer,autumn,warm,grey,arch,eaves}
 };
 """
 

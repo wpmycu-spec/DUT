@@ -134,7 +134,9 @@ function resetActivity(){
  if(m.kind==='run'){walker.speed=0;walker.third=profile.third;evaluateAwards();saveProgress()}
  mode=null;releaseMotion();dom('activity').hidden=true;dom('activity').replaceChildren();
  dom('hud').hidden=activeScene!=='walk'||!!creator;
- if(!((m.kind==='camera'||m.kind==='wed')&&scenicWalk.viewpoint()))fovBase=profile.fov;
+ // The viewfinder owns its own zoom. Closing it restores the walker's
+ // wheel setting, including manually composed shots away from the atlas.
+ if(m.kind!=='camera'&&m.kind!=='wed')fovBase=profile.fov;
  hintTag='#';
  if(activeScene==='walk'&&finished)updateHUD(true)
 }

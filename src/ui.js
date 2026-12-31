@@ -125,6 +125,7 @@ function guideBrief(k,always=false){
 }
 function updateAudioMix(){
  soundscape.mixVolume(profile.volWorld/100,profile.volFX/100,profile.volMusic/100,profile.volVoice/100);
+ syncCatVolume();
  if(concert){concert.volume=profile.volMusic/100;concert.muted=!profile.audio||!profile.volMusic}
  if(voiceNow){voiceNow.volume=profile.volVoice/100;voiceNow.muted=!profile.audio||!profile.volVoice}
 }
@@ -181,12 +182,12 @@ function setSound(on){
 }
 function freeWalkMusic(){
  return activeScene==='walk'&&!mode&&!panelKey&&!indoor&&!walker.fly&&!creator&&
-   !voiceNow&&!inConcert&&!calling&&!nowChatting&&!modulesUI.events?.playing()
+   !voiceNow&&!inConcert&&!catAudioFocus()&&!nowChatting&&!modulesUI.events?.playing()
 }
 function tickSounds(){
  if(!profile.audio||!audioUp)return;
  if(!freeWalkMusic())soundscape.hush();
- const p=walker,outside=!indoor&&!panelKey&&!creator&&!inConcert&&!calling&&!modulesUI.events?.playing();
+ const p=walker,outside=!indoor&&!panelKey&&!creator&&!inConcert&&!catAudioFocus()&&!modulesUI.events?.playing();
  soundscape.update({x:p.x,z:p.z,yaw:p.yaw,floor:p.floor,
   walkMusic:profile.walkMusic&&outside&&(!mode||mode.kind==='bus'),
   // Keep the water score in sync while composing a photo, then fade in review.
@@ -212,6 +213,14 @@ function pageMarkup(key){
 function clearWalkNotices(){
  for(const el of dom('messages').querySelectorAll('[data-walk]'))el.remove()
 }
+function revealActiveChapter(){
+ const tabs=dom('tabs'),focus=document.activeElement,nearest={block:'nearest',inline:'nearest'};
+ // Resizing can move the keyboard cursor below the fold, or leave it
+ // on a chapter that the reader has not opened yet.
+ if(tabs.scrollWidth>tabs.clientWidth||tabs.scrollHeight>tabs.clientHeight)
+  (tabs.querySelector('button:focus-visible')||tabs.querySelector('.is-active'))?.scrollIntoView(nearest);
+ if(focus?.matches('#settingsBody :focus-visible'))focus.scrollIntoView(nearest)
+}
 function openPage(key,opts={}){
  if(activeScene!=='walk'||creator||!key)return;
  if(key==='gate')leaveArrival();
@@ -226,14 +235,20 @@ function openPage(key,opts={}){
  }
  toursUI.dismiss();
  cancelCapture();modulesUI[panelKey]?.unmount?.(key);
- const p=dom('page'),wrapper=dom('panel'),sy=opts.keep?p.scrollTop:0;
+ const p=dom('page'),wrapper=dom('panel'),book=dom('book'),sy=opts.keep?p.scrollTop:0;
  // Settings redraws (e.g. switching tabs) must preserve the original mouse state.
  if(key!==panelKey)resumeSettingsLook=!panelKey&&key==='settings'&&freeMouse.active();
  const oldKey=panelKey;panelKey=key;freeMouse.release();hideChat();releaseMotion();
+ // Cancel and chapter changes dismiss a pending import just like Escape.
+ if(oldKey==='restore'&&key!=='restore')pendingSave=null;
  dom('tutorial').hidden=true;dom('landmark').hidden=true;dom('chatLine').hidden=true;dom('overhead').replaceChildren();
  if(oldKey!==key)soundCue('page');
  let section=({framing:'album',gate:'day',lesson:'school',curriculum:'school',elect:'school',lunch:'trails',restore:'settings',weather:'scenery',gestures:'profile',note:'trails',notes:'trails',bus:'trails',tours:'trails',contact:'online',report:'online',transfer:'online',focus:'school',bridgegame:'school',catclub:'cats'})[key]||key;
- const tabs=dom('tabs');
+ const tabs=dom('tabs'),focus=document.activeElement;
+ // After keyboard navigation, Tab should continue from the chosen chapter.
+ // The book itself owns the Tab shortcut only when opened from the scene.
+ const byKey=oldKey&&focus?.matches?.('#book button:focus-visible')&&
+  (tabs.contains(focus)||key==='settings'&&oldKey!==key);
  if(!tabs.childElementCount)tabs.innerHTML='<button class="tab-head" data-act="page" data-val="profile">'+campusEmblem+'<strong>云游大工</strong></button>'+
   panelSections.map(([label,items])=>'<div class="tab-group" role="group" aria-label="'+label+'">'+
    items.map(([k,name,icon])=>btn('page',name,icon,'',k)).join('')+'</div>').join('');
@@ -242,20 +257,26 @@ function openPage(key,opts={}){
   tab.classList.toggle('is-active',current);
   if(current)tab.setAttribute('aria-current','page');else tab.removeAttribute('aria-current');
  }
+ // Fix the layout before revealing/focusing the book. A key press on a
+ // hybrid device must not resize an already open touch settings window.
+ book.dataset.chapter=key;
+ if(oldKey!==key){
+  const phone=key==='settings'&&touched;
+  book.classList.toggle('touch-settings',phone);
+  book.classList.toggle('in-handbook',phone&&!!oldKey)
+ }
  p.className='sheet-'+key;
  p.innerHTML=pageMarkup(key);
+ if(key==='settings')syncSettings();
  if(key==='scenery'||key==='weather'||key==='framing')scenicWalk.mount(p);
- wrapper.hidden=false;dom('book').focus({preventScroll:true});
- dom('book').dataset.chapter=key;
+ wrapper.hidden=false;
+ const target=byKey&&tabs.querySelector('.is-active')||book;
+ target.focus({preventScroll:true});
  if(key==='map')hookMap();
  if(key==='online'||key==='contact'||key==='report')mountCommunity(key);
  modulesUI[key]?.mount?.();
  p.scrollTop=sy;
- const selected=tabs.querySelector('.is-active');
- if(selected){
-  if(tabs.scrollWidth>tabs.clientWidth)tabs.scrollLeft=selected.offsetLeft-(tabs.clientWidth-selected.offsetWidth)*.5;
-  else if(tabs.scrollHeight>tabs.clientHeight)selected.scrollIntoView({block:'nearest'})
- }
+ if(oldKey!==key)revealActiveChapter();
  tickSounds()
 }
 function closePage({resumeLook=false}={}){

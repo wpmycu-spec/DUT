@@ -251,10 +251,16 @@ def exercise(a,b,webgl,out,errors):
         click(p,"contact",scope="#peopleList")
         panel(p,"contact")
 
-    # Different seasons share the gate and peer radius after the film.
+    # The new lake start and the September film now land half a kilometre
+    # apart. They share a roster, but neither client should stream the
+    # other's nearby avatar until the desktop walks over via the map.
     ready(a, "net.social().total===2&&net.social().people.length===1")
-    require(a, "profile.visits.includes('west')&&season===3")
+    require(a, "profile.visits.includes('lake')&&!profile.visits.includes('west')&&season===3")
     require(b, "profile.visits.includes('west')&&season===1")
+    for p in (a,b):
+        ready(p,"net.social().total===2&&net.social().people.length===1&&!net.peers().length")
+    travel(a,"west")
+    require(a,"profile.visits.includes('lake')&&season===3")
     for p in (a,b):
         ready(p,"net.social().total===2&&net.social().people.length===1&&net.peers().length===1")
         require(p,"net.social().line===1&&net.social().lines.length===1&&!net.status().temporary")

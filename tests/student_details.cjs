@@ -295,3 +295,122 @@ function flock(t,zoom){
 for(let i=0;i<96;i++)assert.deepEqual(flock(i*.423,1),flock(i*.423,3));
 assert(shapes.size===4&&cuts.size>=3&&turns>1200);
 console.log(turns,'gulls,',cuts.size,'active flight levels');
+
+// Two real seated rigs without unrelated pedestrian traffic. Read the
+// visible face directions and the contact points of the supporting hands.
+{
+  const x=-367.7,y=.24,z=-394,scene=new T.Scene();
+  let step;
+  const B={data:{roads:[]},g:()=>0,floor:()=>0,free:()=>false,
+    lakeSeats:[-.374,.374].map(dx=>({x:x+dx,y,z,yaw:0})),
+    add:m=>scene.add(m),tick:f=>step=f};
+  Function('THREE','B',read('life')+'\nbuildLife(B)')(T,B);
+  const faces=scene.getObjectByName('陶土面颊'),parts=scene.getObjectByName('发型与五官');
+  const camera=new T.PerspectiveCamera(65,1.7,.04,80);
+  camera.position.set(x,1.35,z+2);camera.lookAt(x,.83,z);camera.updateMatrixWorld(true);
+  function watch(t,night=0,lens=null){
+    step(t,.04,{x,h:1.35,z:z+2,night,camera:lens,mirrorWater:false,season:2});
+    assert.equal(faces.count,2);
+    const hands=[],eyes=[];
+    for(let i=0;i<parts.count;i++){
+      parts.getMatrixAt(i,a);
+      const v=new T.Vector3().setFromMatrixPosition(a);
+      if(Math.abs(v.z-z)<.2&&v.y<y+.06&&v.y>y-.01)hands.push(v);
+    }
+    for(let i=0;i<faces.count;i++){
+      faces.getMatrixAt(i,a);
+      eyes.push(new T.Vector3().setFromMatrixColumn(a,2).normalize());
+    }
+    return {hands,eyes};
+  }
+  const quiet=watch(0),hello=watch(1),answer=watch(3);
+  assert(hello.eyes[0].x>.55&&Math.abs(hello.eyes[1].x)<.18,'missing delayed response');
+  assert(answer.eyes[0].x>.55&&answer.eyes[1].x<-.55,'friends never faced each other');
+  assert(quiet.hands.length>=10);
+  assert.deepEqual(quiet.hands,answer.hands,'fingers slid off the board during the turn');
+  const day=watch(12);
+  assert(day.eyes.every(v=>v.y>.06),'missed the low flock');
+  assert.deepEqual(watch(12,0,camera).eyes,day.eyes,'view culling moved the gaze');
+  assert(watch(12,1).eyes.every(v=>v.y<.06),'watched an absent bird at night');
+  console.log('PASS lakeside conversation, planted palms and camera-independent attention');
+}
+
+// The timber step is 24 cm above the next tread. Use all six seeded
+// figures, with the real spacing and orientation of each pair. Record the
+// draw ranges on either side of a wrist, then test the submitted meshes.
+{
+  const scene=new T.Scene(),x=-367.7,z=-394,y=.24,yaw=.158;
+  const lakeSeats=Array.from({length:6},(_,i)=>{
+    const dx=1.7*((i>>1)-1)+(i%2?.374:-.374);
+    return {x:x+dx*Math.cos(yaw),y,z:z-dx*Math.sin(yaw),yaw};
+  });
+  const spans=[];
+  let step;
+  const B={data:{roads:[]},g:()=>0,floor:()=>0,free:()=>false,lakeSeats,
+    add:m=>scene.add(m),tick:f=>step=f,spans};
+  const code=read('life')
+    .replace('      arms(body,a,level,season,s,phase,lean,hip,0,false,false,0,frame);',`
+      const mark=()=>({nLimb,nIndex,parts:new Map([egg,joint,spar].map(m=>[m,m.count]))});
+      const start=mark();
+      $&
+      const cuff=mark();`)
+    .replace('      legs(frame,body,a,level,season,s,hip,0,ay,az,0,false,false);',`$&
+      B.spans.push({start,cuff,end:mark(),s,a,level});`);
+  Function('THREE','B',code+'\nbuildLife(B)')(T,B);
+  const strip=scene.getObjectByName('近景衣袖与双腿'),matrix=new T.Matrix4();
+  const ray=new T.Ray(new T.Vector3(),new T.Vector3(0,-1,0)),hit=new T.Vector3();
+  function vertices(start,end,triangles){
+    const points=[];
+    function sample(mesh,instance,lo,hi,first,last){
+      mesh.getMatrixAt(instance,matrix);
+      const {attributes:{position},index}=mesh.geometry,base=points.length-lo;
+      for(let j=lo;j<hi;j++)points.push(new T.Vector3().fromBufferAttribute(position,j).applyMatrix4(matrix));
+      if(triangles)for(let j=first;j<last;j++)triangles.push(points[base+index.getX(j)]);
+    }
+    sample(strip,0,start.nLimb,end.nLimb,start.nIndex,end.nIndex);
+    for(const [m,count] of start.parts)for(let i=count;i<end.parts.get(m);i++)
+      sample(m,i,0,m.geometry.attributes.position.count,0,m.geometry.index.count);
+    return points;
+  }
+  function clearance({start,cuff,end}){
+    const arm=vertices(start,cuff).filter(p=>p.y<y+.43),leg=[];
+    vertices(cuff,end,leg);
+    let gap=Infinity;
+    for(let i=0;i<leg.length;i+=3){
+      const a=leg[i],b=leg[i+1],c=leg[i+2];
+      if(Math.max(a.y,b.y,c.y)<y)continue;
+      const left=Math.min(a.x,b.x,c.x),right=Math.max(a.x,b.x,c.x);
+      const back=Math.min(a.z,b.z,c.z),front=Math.max(a.z,b.z,c.z);
+      for(const p of arm){
+        if(p.x<left||p.x>right||p.z<back||p.z>front)continue;
+        ray.origin.set(p.x,y+1,p.z);
+        if(ray.intersectTriangle(a,b,c,false,hit))gap=Math.min(gap,p.y-hit.y);
+      }
+    }
+    return gap;
+  }
+  const camera=new T.PerspectiveCamera(65,1.7,.04,80);
+  let count=0;
+  for(const distance of [2,12,21,32])for(let season=0;season<4;season++){
+    const raised=new Set(),resting=new Set();
+    camera.position.set(x,1.35,z+distance);camera.lookAt(x,.83,z);camera.updateMatrixWorld(true);
+    for(const t of [0,1.6,3.67,10.1,12.2,15.25,17.35]){
+      spans.length=0;
+      step(t,.04,{x,h:1.35,z:z+distance,night:0,camera:distance===2?null:camera,mirrorWater:false,season});
+      assert.equal(spans.length,12);
+      for(const span of spans){
+        const {a,s,level}=span,id=2*a.cohort+Number(a.pair>0),gap=clearance(span);
+        const pose='seat '+id+', season '+season+', '+distance+' m, '+t+' s, gap '+gap;
+        assert.equal(level,Number(distance>23));
+        assert(gap>=-.001,'sleeve or hand under the thigh at '+pose);
+        if(s*a.pair>0){
+          if(a.seat.lift>.5){assert(gap>.02,'gesture stuck to knee at '+pose);raised.add(id)}
+          if(!a.seat.lift){assert(gap<.018,'hand hovering off lap at '+pose);resting.add(id)}
+        }
+        count++;
+      }
+    }
+    assert.equal(resting.size,6);assert.equal(raised.size,6);
+  }
+  console.log('PASS',count,'seated arm and knee fits across seasons, gestures and viewing distances');
+}

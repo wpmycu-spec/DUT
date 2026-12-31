@@ -186,7 +186,18 @@ window.cycleProbe=()=>{
  }
  quality=tier;visualOptions.conserve=lowPower;
  const balance=[.042,.013,-.016],luma=[.2126,.7152,.0722];
+ const dawns=[];
  for(season=0;season<4;season++){
+  setLighting(0);w.restore({weather:'clear',skyTime:'auto',skyHour:6});
+  const palette=()=>lightKeys.flatMap(k=>uniforms[k].value.toArray());
+  const dawn=palette();
+  if(abs(night-.16)>1e-6||uniforms.uAmbient.value.z<=uniforms.uAmbient.value.x||
+     uniforms.uDirect.value.z>=uniforms.uDirect.value.x)throw Error('sunrise colour or duration');
+  for(const old of dawns)
+   if(max(...old.map((c,j)=>abs(c-dawn[j])))<.05)throw Error('indistinct dawns');
+  dawns.push(dawn);
+  w.chooseTime('sunrise');
+  if(palette().some((c,j)=>abs(c-dawn[j])>1e-6))throw Error('preset dawn changed colour');
   setLighting(0);w.restore({weather:'auto',skyTime:'auto',skyHour:0});
   const p=V3(-109,terrain(-109,163)+1.72,163);
   const prev=uniforms.uSun.value.clone();

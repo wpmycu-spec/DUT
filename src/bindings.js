@@ -28,27 +28,44 @@ function mappedCode(raw){
  for(let id in table)if(table[id]===cap)return 'Key'+id;
  return table[cap]?'Unbound':raw
 }
+const bindingLabel=id=>'修改'+bindLabels[id]+'按键，当前 '+keyName(id);
 function keyboardOptions(){
  return `<div class="chapter spread wrap"><h3>漫游按键</h3>${btn('resetKeys','恢复默认按键','restart','hollow small')}</div>
  <p class="muted">点按键后按新的字母或数字键。选到已绑定的键时会自动对调。小游戏内按屏幕提示操作。</p>
- <div class="bind-list">${bindNames.map(id=>`<button class="spread" data-act="capture" data-val="${id}" aria-label="修改${bindLabels[id]}按键，当前 ${keyName(id)}"><span>${bindLabels[id]}</span><kbd>${keyName(id)}</kbd></button>`).join('')}</div>`
+ <div class="bind-list">${bindNames.map(id=>`<button class="spread" data-act="capture" data-val="${id}" aria-label="${bindingLabel(id)}"><span>${bindLabels[id]}</span><kbd>${keyName(id)}</kbd></button>`).join('')}</div>`
+}
+// The settings shortcut is also Tab. Replacing the whole page after a
+// rebind used to focus the book and close it on the very next Tab.
+function saveBindings(){
+ releaseMotion();saveProgress();
+ const page=dom('page');
+ for(const b of page.querySelectorAll('[data-act="capture"]')){
+  const id=b.dataset.val;
+  b.setAttribute('aria-label',bindingLabel(id));
+  b.querySelector('kbd').textContent=keyName(id)
+ }
+ for(const el of page.querySelectorAll('[data-walk-help]'))el.textContent=walkHelp(el.dataset.walkHelp)
 }
 function cancelCapture(){
  if(captureKey){
   const el=dom('page')?.querySelector('.await-key');
-  if(el){el.classList.remove('await-key');el.querySelector('kbd').textContent=keyName(captureKey)}
+  if(el){
+   el.classList.remove('await-key');el.querySelector('kbd').textContent=keyName(captureKey);
+   el.setAttribute('aria-label',bindingLabel(captureKey))
+  }
  }
  captureKey=''
 }
 function captureBinding(cmd,key){
  const was=captureKey;cancelCapture();
  if(cmd==='resetKeys'){
-  profile.bindings={};saveProgress();openPage('settings',{keep:true});return
+  profile.bindings={};saveBindings();return
  }
  if(was===key||panelKey!=='settings'||!bindNames.includes(key))return;
  const el=dom('page').querySelector(`[data-act="capture"][data-val="${key}"]`);if(!el)return;
  captureKey=key;
  el.classList.add('await-key');el.querySelector('kbd').textContent='请按键';
+ el.setAttribute('aria-label',bindLabels[key]+'，请按字母或数字键，Esc 取消');
  el.focus({preventScroll:true})
 }
 function handleBinding(e){
@@ -61,7 +78,7 @@ function handleBinding(e){
  let next={...profile.bindings};
  if(other)next[other]=keyName(id);
  next[id]=cap;profile.bindings=checkedBinds(next);
- cancelCapture();releaseMotion();saveProgress();openPage('settings',{keep:true});
+ cancelCapture();saveBindings();
  toast(bindLabels[id]+'　'+cap+(other&&other!==id?'　·　'+bindLabels[other]+'　'+keyName(other):''),'check');
  return true
 }

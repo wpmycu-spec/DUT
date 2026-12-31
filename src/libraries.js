@@ -2253,7 +2253,7 @@ function* libraryCourts(B) {
       return [r*Math.cos(theta),r*Math.sin(theta)];
     });
     b.barrier(petals);
-    b.water(petals,waterY);
+    b.water(petals,waterY,{circulating:true});
     const line=(a,c,y,w,d,col,mat='granite')=>b.beam([a[0],y,a[1]],[c[0],y,c[1]],w,d,col,mat);
     // Splayed granite coping and an inset bronze band follow the original
     // scallops. Use the same edge vertices for adjoining stones at the cusps.
@@ -2279,7 +2279,7 @@ function* libraryCourts(B) {
       return [r*cos(TAU*i/16),r*sin(TAU*i/16)];
     });
     const innerY=.784;
-    b.water(star,innerY);
+    b.water(star,innerY,{circulating:true});
     for(let i=0;i<16;i++) {
       const p=star[i],q=star[(i+1)%16];
       line(p,q,.542,.52,.54,'#516f76');
@@ -2323,19 +2323,22 @@ function* libraryCourts(B) {
       [[.83,.88,1],[.85,.52,1],[.36,.64,1],[1,.53,.71],[.24,.94,1]],
       [[1,.91,.67],[1,.61,.41],[.92,.43,.66],[.28,.85,1],[.52,.51,1]]
     ];
-    let last=-1;
+    let last=-1,previousPalette;
+    group.visible=false;
     B.tick((t,dt,ctx)=>{
-      const d=dist2(ctx.x,ctx.z,b.x,b.z);
-      group.visible=!ctx.indoor&&ctx.season!==3&&d<300**2;
+      const above=max(0,(ctx.h??b.y)-b.y-waterY);
+      const d=dist2(ctx.x,ctx.z,b.x,b.z)+above*above;
+      group.visible=!ctx.indoor&&d<300**2;
       if(!group.visible)return;
-      const lite=typeof quality!=='undefined'&&quality===0;
+      const lite=typeof quality!=='undefined'&&quality===0||
+        typeof visualOptions!=='undefined'&&visualOptions.conserve;
       spray.visible=d<135**2;wakes.visible=d<112**2;
       spray.geometry.setDrawRange(0,d>72**2?28:lite?50:88);
       params.clock.value=t;
-      const light=smooth(ctx.night/.57);
-      if(t>last&&t-last<(d>130**2?.083:.015)&&abs(light-params.dusk.value)<.01)return;
+      const light=smooth(ctx.night/.57),palette=ctx.season===3?winterFountain:colours;
+      if(palette===previousPalette&&t>=last&&t-last<(d>130**2?.083:lite?.031:.015)&&abs(light-params.dusk.value)<.01)return;
       const step=last<0?0:clamp(t-last,0,.25);
-      last=t;params.dusk.value=light;
+      last=t;params.dusk.value=light;previousPalette=palette;
       const span=fountainShow.phrase,part=floor(t/span)%3,blend=smooth(t%span-span+1),next=(part+1)%3;
       const crown=(part===0?1-blend:next===0?blend:0);
       const weave=(part===1?1-blend:next===1?blend:0);
@@ -2373,7 +2376,7 @@ function* libraryCourts(B) {
         // Integrate the changing flight rate (1 / sqrt(8h/g)) so a
         // pressure change cannot jump the droplets after a long session.
         jets[n].phase=(jets[n].phase+step*sqrt(1.226/height))%1;
-        const key=max(0,k-1),a=colours[part][key],q=colours[next][key];
+        const key=max(0,k-1),a=palette[part][key],q=palette[next][key];
         lamp.setXYZW(n,mix(.52,mix(a[0],q[0],blend),light),
           mix(.86,mix(a[1],q[1],blend),light),mix(.98,mix(a[2],q[2],blend),light),jets[n].phase);
       }

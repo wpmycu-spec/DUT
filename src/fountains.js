@@ -1,3 +1,11 @@
+// Candlelight in the centre, glacier blue on the rim. The smaller court
+// uses the first four circuits. Changing season never resets a pump phase.
+const winterFountain=[
+  [[1,.78,.41],[1,.9,.67],[.51,.87,1],[.32,.72,1],[.74,.9,1]],
+  [[.93,.95,1],[.58,.84,1],[.39,.76,1],[1,.79,.55],[1,.89,.74]],
+  [[1,.87,.67],[1,.66,.48],[.99,.8,.74],[.65,.75,1],[.32,.84,.99]]
+];
+
 // Both fountains use the same three instanced draws and shader programs.
 // The path lives in basin-local metres. Scale the splash footprints and
 // droplets separately from the height and span of the individual jets.

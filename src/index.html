@@ -23,7 +23,7 @@
   <small>云游大工　·　永远不会毕业的大工</small>
  </div>
 </dialog>
-<canvas id="view" tabindex="0" aria-label="凌水校园三维场景，拖动查看，WASD 移动"></canvas>
+<canvas id="view" tabindex="-1" aria-label="凌水校园三维场景，拖动查看，WASD 移动"></canvas>
 <div id="overhead" aria-label="附近同学"></div>
 <div id="hud" hidden>
  <div class="hud-haze"></div>
@@ -112,19 +112,22 @@
     <div class="edition">LINGSHUI CAMPUS　·　HD 10.2</div>
    </div>
    <div class="entryPoints">
-    <button id="unseal" data-act="startNow" title="拆开通知书，乘车入校">
-     <span id="mail" aria-hidden="true">
-      <svg viewBox="0 0 44 32" fill="none">
-       <rect x="1" y="1" width="42" height="30" rx="2.5" fill="#af352b" stroke="#ffd5a0" stroke-width="1.5"/>
-       <path d="M2 29 19 15H25L42 29M2 3 22 19 42 3" stroke="#f8c88c" stroke-width="1.3"/>
-       <path d="M2 3 22 19 42 3" fill="#db5a43"/>
-       <circle cx="22" cy="18" r="4" fill="#ffde93" stroke="#9f4e24" stroke-width=".8"/>
-      </svg>
-     </span>
-     <span id="openLabel">新生报到</span>
-    </button>
-    <button id="fastStart" data-act="skipIntro" title="跳过报到剧情，从西南门外步行入校"><span data-icon="compass" class="wayCompass" aria-hidden="true"></span><span id="roamLabel">跳过剧情</span></button>
-    <button id="enterGate" data-act="enterGate" hidden><span data-icon="pin"></span>回到西南门</button>
+    <button id="fastStart" data-act="lakeStart" title="在凌水湖畔看红桥倒影"><span data-icon="compass" class="wayCompass" aria-hidden="true"></span><span id="roamLabel">去凌水湖逛逛</span></button>
+    <button id="enterGate" data-act="enterGate" title="从西南门出发，随心逛校园"><span data-icon="pin" aria-hidden="true"></span><span id="gateLabel">自由漫游</span></button>
+    <button id="lakeStart" data-act="lakeStart" title="从凌水湖畔的红桥取景地开始，保留当前季节和天气" hidden><span data-icon="camera" aria-hidden="true"></span>去凌水湖逛逛</button>
+    <div class="entryLinks">
+     <button id="unseal" data-act="unseal" title="拆开通知书，乘车入校">
+      <span id="mail" aria-hidden="true">
+       <svg viewBox="0 0 44 32" fill="none">
+        <rect x="1" y="1" width="42" height="30" rx="2.5" fill="#af352b" stroke="#ffd5a0" stroke-width="1.5"/>
+        <path d="M2 29 19 15H25L42 29M2 3 22 19 42 3" stroke="#f8c88c" stroke-width="1.3"/>
+        <path d="M2 3 22 19 42 3" fill="#db5a43"/>
+        <circle cx="22" cy="18" r="4" fill="#ffde93" stroke="#9f4e24" stroke-width=".8"/>
+       </svg>
+      </span>
+      <span id="openLabel">新生报到</span>
+     </button>
+    </div>
    </div>
   </div>
   <aside id="installHint" hidden>
@@ -244,19 +247,16 @@
  };
  window.campusError=fail;
  document.getElementById('reload').onclick=()=>location.reload();
- document.getElementById('backToGate').onclick=()=>{
-  const url=new URL(location.href);url.searchParams.set('start','gate');url.searchParams.delete('lite');url.searchParams.delete('compat');
-  location.replace(url.href)
- };
  // The menu can paint before the embedded map, graphics and audio have
  // finished arriving. Remember an early tap without loading or changing a save.
  let queued='';
  const label=document.getElementById('loadingText'),menu=document.getElementById('parcel');
  const queue=e=>{
   const action=e.target.closest('[data-act]')?.dataset.act;
-  if(action!=='skipIntro'&&action!=='startNow')return;
+  if(!['lakeStart','unseal','enterGate'].includes(action))return;
   queued=action;
-  label.textContent=action==='skipIntro'?'文件就绪后会跳过剧情':'文件就绪后会自动拆信';
+  label.textContent=action==='unseal'?'文件就绪后会自动拆信':
+   action==='lakeStart'?'文件就绪后会前往凌水湖':'文件就绪后会从西南门入校';
  };
  menu.addEventListener('click',queue);
  const slow=setTimeout(()=>{
@@ -278,20 +278,42 @@
  // A one-use restart marker, local to this tab. Do not modify the save
  // or an invite fragment when boot has not yet reached the main script.
  window.campusRescue=/(?:^|[?&])lite=1(?:&|$)/.test(location.search);
+ // The host accepts only its exact homepage or invitation URL. Carry
+ // recovery choices across one reload without appending query parameters.
  const key='dut.lingshui.recover';
+ let restart;
  try{
-  window.campusRescue=window.campusRescue||sessionStorage.getItem(key)==='1';
-  sessionStorage.removeItem(key);
+  restart=sessionStorage.getItem(key);
+  sessionStorage.removeItem(key)
  }catch(_){}
+ if(history.state?.campusRestart){
+  const {campusRestart,...prior}=history.state;
+  restart=campusRestart;
+  try{history.replaceState(prior,'')}catch(_){}
+ }
+ window.campusRescue=window.campusRescue||restart==='1';
+ window.campusGate=restart==='gate'||new URLSearchParams(location.search).get('start')==='gate';
+ if(window.campusGate){
+  // A recovery click can arrive before the map and profile are ready.
+  // Keep the first two actions identical on both sides of that boundary.
+  const walk=document.getElementById('fastStart'),gate=document.getElementById('enterGate');
+  walk.dataset.act='enterGate';walk.title='从西南门外步行入校';
+  document.getElementById('roamLabel').textContent='西南门入校';
+  gate.hidden=true;document.getElementById('unseal').after(gate);
+  document.getElementById('lakeStart').hidden=false
+ }
+ function restartAt(choice){
+  try{sessionStorage.setItem(key,choice)}
+  catch(_){
+   try{history.replaceState({...history.state,campusRestart:choice},'')}
+   catch(_){fail('浏览器未允许保存重启选项。请重新加载后选择入校方式。');return}
+  }
+  location.reload()
+ }
  const btn=document.getElementById('rescue');
  btn.hidden=window.campusRescue;
- btn.onclick=()=>{
-  try{sessionStorage.setItem(key,'1');location.reload()}
-  catch(_){
-   const url=new URL(location.href);url.searchParams.set('lite','1');
-   location.replace(url.href)
-  }
- };
+ btn.onclick=()=>restartAt('1');
+ document.getElementById('backToGate').onclick=()=>restartAt('gate');
  window.addEventListener('error',e=>{
   if(!window.gameStarted&&!document.getElementById('fatal').hidden)return;
   if(!window.gameStarted)fail('场景启动遇到问题。请用新版 Chrome、Edge、Firefox 或 Safari 打开，检查浏览器的硬件加速是否可用。\n'+(e.message||''));

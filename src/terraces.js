@@ -1107,7 +1107,7 @@ function futureForecourt(f,wing){
     const pool=[[-lip,-3.5],[lip-1.95,-3.5],[lip,-1.49],[lip,1.474],[lip-1.95,3.54],[-lip,3.54]];
     if(north)for(const pt of pool)pt[0]*=-1;
     q.barrier(pool);
-    q.water(pool,.041);
+    q.water(pool,.041,{circulating:true});
     for(let i=0;i<pool.length;i++){
       const [x,z]=pool[i],[u,v]=pool[(i+1)%pool.length];
       q.beam([x,-.58,z],[u,-.58,v],.278,1.352,'#27252a','granite');
@@ -1185,7 +1185,7 @@ function futureWaterCurtain(q,spill=null){
   let last=-1,detailed=false;
   q.tick((t,dt,ctx)=>{
     const d=dist2(ctx.x,ctx.z,q.x,q.z);
-    lines.visible=!ctx.indoor&&ctx.season!==3&&d<(spill?58*58:116*116);
+    lines.visible=!ctx.indoor&&d<(spill?58*58:116*116);
     if(lines.visible&&ctx.camera){
       matrix.multiplyMatrices(ctx.camera.projectionMatrix,ctx.camera.matrixWorldInverse);
       lines.visible=view.setFromProjectionMatrix(matrix).intersectsSphere(bounds);
@@ -2961,7 +2961,7 @@ function eighthGarden(B){
   f.barrier(ring(4.057));
   const lights=xishanCoveLight();
   qingyunBasin(f,seed,lights);
-  f.water(ring(qingyunPool.radius),qingyunPool.waterY);
+  f.water(ring(qingyunPool.radius),qingyunPool.waterY,{circulating:true});
   gardenFountain(f);
   f.landmark(-4.881,.832,'青云路喷泉');
   forcedLOD=1;
@@ -3202,12 +3202,12 @@ function gardenFountain(b){
     [[.97,.89,1],[.66,.55,1],[.19,.87,1],[1,.41,.61]],
     [[1,.92,.67],[1,.49,.34],[.99,.65,.34],[.26,.91,.87]]
   ];
-  let last=-1;
+  let last=-1,previousPalette;
   group.visible=false;
   b.tick((t,dt,ctx)=>{
     const above=max(0,(ctx.h??b.y)-b.y-waterY);
     const d=dist2(ctx.x,ctx.z,b.x,b.z)+above*above;
-    group.visible=!ctx.indoor&&ctx.season!==3&&d<144**2;
+    group.visible=!ctx.indoor&&d<144**2;
     if(!group.visible)return;
     const lite=typeof quality!=='undefined'&&quality===0||
       typeof visualOptions!=='undefined'&&visualOptions.conserve;
@@ -3216,11 +3216,11 @@ function gardenFountain(b){
     wakes.visible=d<52**2;
     spray.geometry.setDrawRange(0,d>35**2?28:lite?44:88);
     streams.geometry.instanceCount=far?17:jets.length;
-    const light=smooth(ctx.night/.69);
+    const light=smooth(ctx.night/.69),palette=ctx.season===3?winterFountain:palettes;
     params.clock.value=t;
-    if(t>=last&&t-last<(far?.08:lite?.031:.015)&&abs(light-params.dusk.value)<.01)return;
+    if(palette===previousPalette&&t>=last&&t-last<(far?.08:lite?.031:.015)&&abs(light-params.dusk.value)<.01)return;
     const dtFlow=last<0?0:clamp(t-last,0,.25);
-    last=t;params.dusk.value=light;
+    last=t;params.dusk.value=light;previousPalette=palette;
     const span=fountainShow.phrase,part=floor(t/span)%3,next=(part+1)%3;
     const fade=smooth(t%span-span+1);
     const bloom=part===0?1-fade:next===0?fade:0;
@@ -3254,7 +3254,7 @@ function gardenFountain(b){
       }
       arc.setXYZW(n,c*reach-s*twist+breeze,height,s*reach+c*twist,j.rise);
       j.phase=(j.phase+dtFlow*sqrt(1.226/height))%1;
-      const from=palettes[part][k],to=palettes[next][k];
+      const from=palette[part][k],to=palette[next][k];
       const energy=k===0?1:.85+.15*beat+.19*sweep*chase;
       lamp.setXYZW(n,mix(.59,energy*mix(from[0],to[0],fade),light),
         mix(.84,energy*mix(from[1],to[1],fade),light),
