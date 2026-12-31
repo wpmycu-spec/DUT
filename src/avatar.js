@@ -4995,11 +4995,20 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
           cap(thumb,vertex(-s*.014,-.073,.044,.16));
           (fingerSpans??=[]).push([a,wrist,thumbStart,P.length/3]);
         }else{
-          loft(a.palm,skin,[[-.113,.011,.027,.005,-s*.007],[-.094,.015,.037,.003],
-            [-.06,.015,.04,.003,s*.006],[-.029,.021,.043,.005],[.004,.021,.026],[.026,.016,.019]],5);
-          if(!reduced)loft(a.palm,skin,[[-.069,.007,.007,.046,-s*.015],
-            [-.047,.012,.012,.045,-s*.011],[-.028,.013,.015,.036,-s*.006],
-            [-.011,.011,.012,.02,-s*.002]],5,.94,true,false);
+          // At middle distance carry the same finger lengths and resting
+          // curl on the existing palm bone. A raised hand keeps its thumb
+          // even when the whole outfit is batched into one draw.
+          loft(a.palm,skin,[[-.061,.014,.038,.003,s*.005],[-.033,.021,.041,.005],
+            [.004,.021,.026],[.025,.016,.019]],5);
+          const tips=[-.111,-.119,-.112,-.097];
+          for(let f=0;f<4;f++){
+            const z=.0305-f*.0187,w=.0102-f*.0005,y=tips[f];
+            loft(a.palm,skin,[[y,.005,w*.52,z+.0025-.0017*f,-s*(.008+f*.003)],
+              [y+.013,.009,w*.92,z+.0015-.001*f,-s*(.001+f*.002)],
+              [-.046,.012,w*1.08,z,s*.004]],4,.8,true,false);
+          }
+          loft(a.palm,skin,[[-.073,.006,.006,.045,-s*.014],[-.054,.012,.012,.049,-s*.011],
+            [-.029,.014,.015,.036,-s*.005],[-.011,.011,.012,.02,-s*.002]],4,.9,true,false);
         }
         if(varsityTop)sprintLeg(a);
         else if(sport){
@@ -6432,10 +6441,11 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
   }
 
   // The camera, local player and special poses always resolve immediately.
-  // A new peer can wear the same outfit at street resolution while the
+  // A new peer can wear the same outfit at a lower resolution while the
   // detailed mesh is sewn between frames. One pending job per unique cut.
   const idle=typeof requestIdleCallback==='function'?requestIdleCallback:null;
   const staged=!preview&&!staff&&(idle||typeof requestAnimationFrame==='function');
+  let fittingFrame=-1;
   function schedule(){
     if(scheduled)return;
     scheduled=true;
@@ -6445,12 +6455,20 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
   function prepare(deadline){
     scheduled=false;
     const start=performance.now(),budget=deadline&&!deadline.didTimeout?3.5:2;
-    for(const [sku,job] of pending){
-      // Drop unused requests. Finish a partially built piece across short
-      // doorway and distance changes, without ever binding it to an ID.
-      if(job.frame!==serial&&(!job.steps||serial-job.frame>12)){
-        pending.delete(sku);continue;
+    while(pending.size){
+      // A classmate entering the foreground shouldn't have to wait for
+      // a roomful of distant outfits. A head start keeps similar distances
+      // from repeatedly interrupting each other when the camera moves.
+      let job,best=Infinity;
+      for(const candidate of pending.values()){
+        if(candidate.frame!==serial&&(!candidate.steps||serial-candidate.frame>12)){
+          pending.delete(candidate.sku);continue;
+        }
+        const rank=candidate.frame===serial?candidate.distance*(candidate.steps?.5:1):Infinity;
+        if(!job||rank<best){job=candidate;best=rank}
       }
+      if(!job)return;
+      const sku=job.sku;
       job.steps??=sew('body',job.style,job.lod,job.look,job.worn);
       let part;
       do{
@@ -6466,15 +6484,18 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
       }while(!part.done);
     }
   }
-  function selectBody(s,lod,pack,gradual){
+  function outfitKey(look,style,lod,layers){
+    return look+0x1000000*(style+4*(lod+3*layers));
+  }
+  function selectBody(s,lod,pack,gradual,distance=Infinity,close=false){
     const style=s.style>>3;
     // Glasses are separate meshes. Reuse one of their masked-out bits
     // only in the local cut, so loose and tucked tails can coexist.
     const tuck=!lod&&s.extra===3&&style===1&&s.design.face===2;
     const look=(s.look&~((7<<10)|(3<<18)))|(tuck?tuckedHair:0);
-    const layers=pack?1+s.frames+4*s.extra:0;
+    const wornLayers=1+s.frames+4*s.extra,layers=pack?wornLayers:0;
     // The extra bit for summer clothing lives only in this local cache.
-    const sku=look+0x1000000*(style+4*(lod+3*layers));
+    const sku=outfitKey(look,style,lod,layers);
     let fit=s.own;
     if(fit?.sku!==sku){
       fit=wardrobe.get(sku);
@@ -6482,14 +6503,27 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
         if(gradual&&lod<2){
           let job=pending.get(sku);
           if(!job){
-            job={look,style,lod,layers,worn:pack?{extra:s.extra,frames:s.frames}:null};
+            job={sku,look,style,lod,layers,worn:pack?{extra:s.extra,frames:s.frames}:null};
             pending.set(sku,job);schedule();
           }
+          job.distance=job.frame===serial?min(job.distance,distance):distance;
           job.frame=serial;
+          const same=s.own&&s.own.look===look&&s.own.style===style&&
+            (!s.own.layers||s.own.layers===wornLayers);
+          // Keep the fingers, footwear and garment silhouette readable at
+          // conversation distance. Only one cold intermediate cut per frame,
+          // never during a mass arrival. Cached cuts are shared as usual.
+          if(!lod&&close&&(!same||s.own.lod===2)){
+            const mid=outfitKey(look&~tuckedHair,style,1,wornLayers);
+            if(wardrobe.has(mid))return selectBody(s,1,true,false);
+            if(fittingFrame!==serial&&seen.size<=16&&!pending.get(mid)?.steps){
+              fittingFrame=serial;
+              return selectBody(s,1,true,false);
+            }
+          }
           // Keep the current silhouette on screen when just the distance
           // changes. A different outfit must show its own colours at once.
-          if(s.own&&s.own.look===look&&s.own.style===style&&
-             (!s.own.layers||s.own.layers===1+s.frames+4*s.extra)){
+          if(same){
             fit=s.own;lod=fit.lod;pack=!!fit.layers;
           }else return selectBody(s,2,true,false);
         }else{
@@ -8122,7 +8156,7 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
       const lod=preview?previewLOD:d<=priority||d<(near+(s.level===0?2:0))**2?0:d<(mid+(s.level===1?4:0))**2?1:2;
       const peer=!special&&!p.costume&&p.id!=='self'&&p.id!=='me';
       s.level=lod;
-      selectBody(s,lod,peer&&lod>0,staged&&peer);
+      selectBody(s,lod,peer&&lod>0,staged&&peer,d,!saver&&d<(6.1*zoom)**2);
       s.obj.visible=true;animate(s,p,t,dt,fresh,immediate);
     }
     shadows.visible=shadows.count>0;students.visible=active.size>0;
