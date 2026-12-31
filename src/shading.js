@@ -720,6 +720,15 @@ vec3 air(vec3 col,vec3 p,float r){
   clouds+=vec3(.111,.053,.019)*veil*uBlueHour;
   haze*=mix(1.,.845+.13*smoothstep(90.,315.,r)+.30*veil,uBlueHour);
  }
+ // The late sun is much brighter than the air in front of a solid
+ // building. The farthest towers were inheriting the full sun halo.
+ // Separate their silhouette from the sky beyond the university.
+ if(r>287.){
+  float ridge=smoothstep(287.,986.,r)*(1.-.91*uNight)*(1.-.79*uWeather.y);
+  vec3 veil=mix(uHaze,uHorizon,.037+.338*sun)*(.872-.072*sunset);
+  veil+=vec3(.154,.049,.013)*glint;
+  clouds=mix(clouds,veil,ridge);
+ }
  return mix(col,clouds,clamp(haze,0.,.997));
 }
 vec3 air(vec3 col,vec3 p){return air(col,p,length(p-cameraPosition));}

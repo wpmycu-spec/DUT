@@ -434,7 +434,7 @@ uniform float uTime,uSeason;
 uniform vec4 uGrowth;
 uniform vec3 uSun;
 varying vec2 st;
-varying vec3 vP;
+varying vec3 vRay;
 varying vec4 col;
 varying float facing,leafSeason;
 attribute vec4 shade;
@@ -518,12 +518,14 @@ void main(){
   }
   p.xz+=vec2(1.,.48)*breeze*tip*(leafSeason>2.5?.24:1.);
  }
- vP=p;gl_Position=campusClip(p);
+ // Interpolate the short ray beneath the canopy. Screen neighbours
+ // of a leaf can be much closer than a millimetre at a long focal length.
+ vRay=p-cameraPosition;gl_Position=campusClip(p);
 }`;
 const treeClip=`
 uniform sampler2D uLeaves;
 varying vec2 st;
-varying vec3 vP;
+varying vec3 vRay;
 varying vec4 col;
 varying float facing,leafSeason;
 vec4 sprig(float season){
@@ -828,6 +830,7 @@ async function createGroves(checkpoint){
  canopyMaterial=makeShader(treeVS,sharedGL+treeClip+`
  uniform sampler2D uOcc;
  void main(){
+  vec3 vP=cameraPosition+vRay;
   if(uReflection>.5&&vP.y<uClip)discard;
   if(col.a<0.){
    vec3 o=col.rgb*(.39+.31*st.y)*(.46+.54*uAmbient)*(1.-.67*uNight);
@@ -838,8 +841,9 @@ async function createGroves(checkpoint){
   vec4 leaf=sprig(leafSeason);
   // Receiver-plane filtering needs the actual slope of the branch.
   // Capture both derivatives before the coverage test discards pixels.
-  vec3 dx=dFdx(vP),dy=dFdy(vP);
-  float d=length(vP-cameraPosition);
+  vec3 dx=dFdx(vRay),dy=dFdy(vRay);
+  vec3 plane=cross(dx,dy);
+  float area2=dot(plane,plane),d=length(vRay);
   bool pine=type==1.,willow=type==2.,flower=type==3.,ginkgo=type==4.,met=type==7.;
   bool bare=leafSeason>2.5&&!pine;
   // A spray seen edge-on can look like a bright straight rod. Measure
@@ -848,7 +852,16 @@ async function createGroves(checkpoint){
   if(!bare&&uReflection<.5&&d<96.){
    vec2 x=dFdx(st),y=dFdy(st);
    float ratio=abs(x.x*y.y-x.y*y.x)/max(1.e-12,dot(x,x)+dot(y,y));
-   leaf*=mix(smoothstep(.028,.162,ratio),1.,smoothstep(32.,96.,d));
+   float visibility=smoothstep(.028,.162,ratio);
+   // At arm's length a long fork can project to a square footprint
+   // even when nearly edge-on. Check its angle on both the leaf and
+   // inner twig layers. Restore the whole crown beyond the tree.
+   if(d<5.5&&!pine&&!willow&&!met&&area2>1.e-20){
+    float projected=dot(plane,vRay),scale=area2*d*d;
+    float side=smoothstep(.0144*scale,.1024*scale,projected*projected);
+    visibility*=mix(side,1.,smoothstep(1.9,5.5,d));
+   }
+   leaf*=mix(visibility,1.,smoothstep(32.,96.,d));
   }
   float thresh=bare?mix(.29,.096,smoothstep(7.,76.,d)):mix(.51,.178,smoothstep(11.,146.,d));
   if(pine&&leafSeason<2.5)thresh=mix(.464,.182,smoothstep(11.,124.,d));
@@ -869,8 +882,7 @@ async function createGroves(checkpoint){
   float warm=signal.g-.5,blade=smoothstep(.1,.73,signal.b);
   if(leafSeason<.5&&(flower||type==6.))warm=level-.683;
   // Both faces cast shadows. Point the depth offset towards the sun.
-  vec3 plane=cross(dx,dy);
-  plane*=(dot(plane,uSun)<0.?-1.:1.)*inversesqrt(max(dot(plane,plane),1.e-20));
+  plane*=(dot(plane,uSun)<0.?-1.:1.)*inversesqrt(max(area2,1.e-20));
   float sun=directShadow(vP,plane);
   float pollen=no(vP.xz*.72+vP.y*.18);
   if(leafSeason>2.5){
