@@ -369,7 +369,7 @@ async function startRoute(target,keep=false){
 }
 function routeUpdate(){
  const r=route,el=dom('objective');
- if(!r||indoor){el.hidden=true;return}
+ if(!r||indoor){if(!el.hidden)el.hidden=true;return}
  const p=walker,t=r.target;
  if(p.fly!==r.air){
   if(!p.fly){startRoute(t,true);return}
@@ -775,10 +775,10 @@ function markerIds(peers,social){
  }
  return ids
 }
-function mapDraw(c,cx,cz,scale,w,h,mini=false){
+function mapDraw(c,cx,cz,scale,w,h,mini=false,context){
  const d=mini?min(432/w,clamp(devicePixelRatio||1,2,3)):min(2,devicePixelRatio||1,1680/max(w,h));
  if(c.width!==round(w*d)||c.height!==round(h*d)){c.width=round(w*d);c.height=round(h*d)}
- const g=c.getContext('2d',{alpha:false,willReadFrequently:true}),m=mapState;
+ const g=context||c.getContext('2d',{alpha:false,willReadFrequently:true}),m=mapState;
  const X=x=>w*.5+(x-cx)*scale,Z=z=>h*.5+(z-cz)*scale;
  if(mini||scale>=.65)drawNeighbourhood(g,cx,cz,w,h,d,scale,mini);
  else{
@@ -928,11 +928,16 @@ function mapDraw(c,cx,cz,scale,w,h,mini=false){
  }
  mapHeading(g,X(p.x),Z(p.z),p.yaw,w,d,false)
 }
+let radarFan;
 function mapHeading(g,x,z,yaw,w,d,mini){
  g.save();g.translate(x,z);g.rotate(yaw);
  if(mini){
-  const gr=g.createRadialGradient(0,0,0,0,0,w*.47);
-  gr.addColorStop(0,'#035aea8c');gr.addColorStop(1,'#035aea00');g.fillStyle=gr;
+  if(radarFan?.g!==g||radarFan.w!==w||radarFan.d!==d){
+   const gr=g.createRadialGradient(0,0,0,0,0,w*.47);
+   gr.addColorStop(0,'#035aea8c');gr.addColorStop(1,'#035aea00');
+   radarFan={g,w,d,gr}
+  }
+  g.fillStyle=radarFan.gr;
   g.beginPath();g.moveTo(0,0);g.arc(0,0,w*.47,-2.28,-.86);g.fill();
   g.scale(.89,.89);
   g.shadowColor='#0a2e63ad';g.shadowBlur=1.8*d;g.shadowOffsetY=d;
@@ -1049,9 +1054,9 @@ function paintMini(){
  // the final resolution. Rebuild the detached layer when stopping to
  // turn, or when classmates can appear. It never contains peer dots.
  const direct=previous&&(previous.x!==x||previous.z!==z)&&!peers.length;
- const g=canvas.getContext('2d',{alpha:false,willReadFrequently:true});
+ const g=previous?.canvas===canvas?previous.g:canvas.getContext('2d',{alpha:false,willReadFrequently:true});
  let d;
- if(direct)d=mapDraw(canvas,x,z,scale,w,h,true);
+ if(direct)d=mapDraw(canvas,x,z,scale,w,h,true,g);
  else{
   // Keep lettering off the live element when name tags are moving:
   // setting the font on that element can force a style flush.
@@ -1076,7 +1081,7 @@ function paintMini(){
  }
  mapHeading(g,w*.5,h*.5,yaw,w,d,true);
  if(same){previous.cached=true;previous.yaw=yaw;stillRadar=previous;return}
- stillRadar={cached:!direct,ink:nearbyInk,dpr:devicePixelRatio,canvas,x,z,yaw,scale,d,visits:profile.visits,
+ stillRadar={cached:!direct,ink:nearbyInk,dpr:devicePixelRatio,canvas,g,x,z,yaw,scale,d,visits:profile.visits,
     path:route?.outline,idx:route?.idx,off:route?.off,tx:route?.target.x,tz:route?.target.z,
     pets:profile.pets,petCount:profile.pets.length,
     count:profile.visits.length,width:w,height:h}
