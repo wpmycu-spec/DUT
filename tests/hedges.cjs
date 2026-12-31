@@ -30,10 +30,10 @@ const build=Function('THREE','WORLD','compactTransforms',src+textureFactory+`
   if(court)courtHedge(B,...args);else B.hedge(...args);
   return {batches,next:rand(),occupied:solids.items.length+reserved.items.length+walkable.items.length}
  }
- return {family,mask:fillHedgeMask,record:hedgeTips.record,visit,row,terrain,randomSeed,B,batches,rand}
+ return {family,topiary:hedgeTips.topiary,mask:fillHedgeMask,record:hedgeTips.record,visit,row,terrain,randomSeed,B,batches,rand}
 `);
 const world=require(join(root,'assets/world.json'));
-const {family,mask,record,visit,randomSeed}=build(T,world);
+const {family,topiary,mask,record,visit,randomSeed}=build(T,world);
 const shrubs=family('shrub'),g=shrubs[0];
 // A new near mesh can still use the first plant's shared distance bands.
 // Their shape and the UV strip used for leaf shading are applied only once.
@@ -250,6 +250,10 @@ for(let i=0;i<batch.count;i++){
  batch.setMatrixAt(i,new T.Matrix4().makeScale(.43,.36,.41).setPosition((i%53-26)*.73,.4,1+Math.floor(i/53)*.63));
  finish.setXYZW(i,.31,.53,.22,8/255)
 }
+const shell=topiary(shrubs)[4];
+assert.equal(topiary(shrubs).length,5);
+assert.equal(shell.attributes.finish,finish);
+assert.equal(topiary(family('shrub'))[4].attributes.position,shell.attributes.position);
 record(batch);
 assert(!visit(0,0)&&!visit(0,2,true),'shoots allocated on lightweight preset');
 // Both shoots occupy a folded diamond. A clear margin along all four
@@ -267,6 +271,48 @@ for(let y=0;y<128;y++)for(let x=0;x<128;x++){
 }
 assert(coverage.every(n=>n>2600&&n<6700)&&different>1200,'indistinct shoots '+coverage+' / '+different);
 assert.equal(visit(0,2).material.uniforms.uSprays.value,texture,'new texture on quality change');
+// Measure the contact surface independently, on all 44 leaf axes. The
+// higher band should flatten back to the base without opening a seam.
+{
+ const {position,blade,bud,leafFrame}=visit(0,2).geometry.attributes;
+ const shape=shell.clone(),{position:p,normal:n,uv}=shape.attributes;
+ const xyz=(attr,i)=>new T.Vector3().fromBufferAttribute(attr,i);
+ const body=new T.Mesh(shape,new T.MeshBasicMaterial({side:T.DoubleSide}));
+ const box=new T.Box3().setFromBufferAttribute(g.attributes.position);
+ const links=new Map(),order=shape.index.array;
+ assert(p.count<=58&&order.length<=112*3);
+ for(let i=0;i<order.length;i++){
+  const a=order[i],b=order[i%3===2?i-2:i+1],key=a*p.count+b;
+  assert(!links.has(key)&&a!==b,'repeated edge');
+  links.set(key,b*p.count+a)
+ }
+ for(const back of links.values())assert(links.has(back),'open edge');
+ const sockets=[];
+ for(let i=0;i<position.count;i+=5){
+  const axis=xyz(position,i).normalize();
+  const turn=bud.getW(i)?0:.168*Math.sign(blade.getW(i));
+  axis.addScaledVector(new T.Vector3(-axis.z,0,axis.x).normalize(),turn).normalize();
+  sockets.push({ray:new T.Raycaster(new T.Vector3(),axis),w:leafFrame.getW(i)})
+ }
+ assert.equal(sockets.length,44);
+ for(let j=0;j<=24;j++){
+  const t=j/24;
+  for(let k=g.attributes.position.count;k<p.count;k++){
+   const v=xyz(shell.attributes.position,k).addScaledVector(xyz(n,k),t*(uv.getX(k)-16));
+   assert(box.distanceToPoint(v)<1e-5&&g.boundingSphere.distanceToPoint(v)<1e-5);
+   p.setXYZ(k,v.x,v.y,v.z)
+  }
+  for(let k=0;k<order.length;k+=3){
+   const a=xyz(p,order[k]),b=xyz(p,order[k+1]),c=xyz(p,order[k+2]);
+   assert(b.sub(a).cross(c.sub(a)).dot(a)>0,'folded face')
+  }
+  for(const {ray,w} of sockets){
+   const radius=Math.floor(w)/4096+(w%1-.125)*.5*t;
+   const gap=radius-ray.intersectObject(body,false)[0].distance;
+   assert(gap<0&&gap>-.003,'leaf socket left the crown '+gap)
+  }
+ }
+}
 // The CPU/older-engine layout has a fourth component per column. Each
 // seed and shoot must match when the same anchor uses affine columns.
 const packed=build(T,world),full=batch.instanceMatrix.array;
@@ -285,6 +331,7 @@ for(const tier of [1,2]){
  let last,low=Infinity,high=0;
  for(let i=-424;i<=160;i++){
   const o=visit(i/16,tier),range=o.material.uniforms.uHedgeReach.value;
+  assert.equal(o.material.uniforms.uRounded.value,tier===2?1:0);
   if(last!=null)assert(Math.abs(range-last)<=1/16+1e-6,'hedge detail popped');
   assert(o.geometry.instanceCount<=(tier===1?56:108)&&o.geometry.index.count/3<=180);
   low=Math.min(low,range);high=Math.max(high,range);last=range

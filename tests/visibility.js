@@ -133,6 +133,14 @@ window.inspectVisibility=()=>{
      }
      if(!nearby)level=1;
     }
+    if(!level&&q===2&&!s&&!mirror&&a.rounded[4]&&o.userData.probeKind==='dut-plant-shrub'){
+     for(let n=0;n<o.count;n++){
+      o.getMatrixAt(n,placement);
+      if(axis.setFromMatrixPosition(placement).distanceTo(p)<Math.sqrt(26)){
+       level=4;break
+      }
+     }
+    }
     if(o.geometry!==a.rounded[level])fail(i,'curved details')
    }
   }

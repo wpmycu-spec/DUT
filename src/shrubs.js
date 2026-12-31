@@ -166,8 +166,6 @@ vec3 shrubPalette(vec3 c,float bedTone,float tip){
 void clippedLeaves(inout vec3 c,inout vec3 n,vec3 rd,vec3 coarse,
                    float leaf,float crest,float d){
  float fade=1.-smoothstep(16.,27.,d);
- // The folded shoots already break the outline. Keep their supporting
- // crown closed so a grazing view cannot expose the dark inner shell.
  // Ease the contrast of foreshortened leaves near the silhouette.
  leaf=mix(.509,leaf,.674+.326*smoothstep(.051,.338,abs(dot(n,rd))));
  // At street width the mip chain averages several blades. Recover the
@@ -196,7 +194,7 @@ const hedgeTips=(()=>{
  // horizontal footprint, culling bounds and exact index lists intact.
  function crown(levels){
   if(shaped.has(levels[0].attributes.position))return levels;
-  crownShape=levels[0];
+  if(!crownShape)crownShape=levels[0];
   const sphere=levels[0].boundingSphere;
   for(const g of levels){
    const {position:p,normal:n,uv}=g.attributes;
@@ -222,6 +220,66 @@ const hedgeTips=(()=>{
     uv.setXY(i,6+v.y,1.75+.19*ridge)
    }
   }
+  return levels
+ }
+ // One subdivided shell for walking distance. Each new midpoint
+ // starts on its original edge and bows out towards the two tangent
+ // planes, inside the same culling bounds as the original crown.
+ let fine;
+ function topiary(levels){
+  if(tinyDevice||levels[4])return levels;
+  const source=levels[0];
+  if(!fine){
+   // Keep both ends of the measured growth tied to this same template.
+   // A later batch can arrive with an independently clamped sphere.
+   crownShape=source;
+   const {position:p,normal:n,uv}=source.attributes;
+   const pos=[...p.array],norm=[...n.array],tex=[...uv.array],idx=[];
+   const box=new T.Box3().setFromBufferAttribute(p),sphere=source.boundingSphere;
+   const edges=new Map();
+   function split(i,j){
+    const id=min(i,j)*p.count+max(i,j);
+    if(edges.has(id))return edges.get(id);
+    const a=V3().fromBufferAttribute(p,i),b=V3().fromBufferAttribute(p,j);
+    const u=V3().fromBufferAttribute(n,i),v=V3().fromBufferAttribute(n,j);
+    const mid=a.clone().lerp(b,.5),dir=u.clone().add(v).normalize();
+    let d=clamp(b.sub(a).dot(v.sub(u))*.137,0,.168);
+    // Short edges on the skirt are already below the shoot thickness.
+    if(d<.061||mid.y<-.29){edges.set(id,-1);return -1}
+    const k=pos.length/3;
+    edges.set(id,k);
+    const radial=mid.clone().sub(sphere.center).dot(dir);
+    d=min(d,sqrt(max(0,radial*radial+sphere.radius**2-mid.distanceToSquared(sphere.center)))-radial);
+    for(const key of ['x','y','z']){
+     const t=dir[key];
+     if(abs(t)>1e-5)d=min(d,((t>0?box.max:box.min)[key]-mid[key])/t)
+    }
+    pos.push(mid.x,mid.y,mid.z);norm.push(dir.x,dir.y,dir.z);
+    tex.push(16+max(0,d),.5*(uv.getY(i)+uv.getY(j)));
+    return k
+   }
+   function patch(a,b,c,x,y,z){
+    if(x<0&&y<0&&z<0)idx.push(a,b,c);
+    else if(x<0||y<0&&z>=0)patch(b,c,a,y,z,x);
+    else if(y<0)idx.push(a,x,c,x,b,c);
+    else if(z<0)idx.push(a,x,c,x,b,y,x,y,c);
+    else idx.push(a,x,z,x,b,y,z,y,c,x,y,z)
+   }
+   const order=source.index.array;
+   for(let k=0;k<order.length;k+=3){
+    const a=order[k],b=order[k+1],c=order[k+2];
+    patch(a,b,c,split(a,b),split(b,c),split(c,a))
+   }
+   fine=new T.BufferGeometry();
+   fine.setIndex(idx);
+   fine.setAttribute('position',new T.Float32BufferAttribute(pos,3));
+   fine.setAttribute('normal',new T.Float32BufferAttribute(norm,3));
+   fine.setAttribute('uv',new T.Float32BufferAttribute(tex,2))
+  }
+  const g=new T.BufferGeometry();
+  g.attributes={...fine.attributes,finish:source.attributes.finish};
+  g.index=fine.index;g.boundingSphere=source.boundingSphere;
+  levels.push(g);
   return levels
  }
  function index(x,z,batch,anchor){
@@ -278,6 +336,19 @@ const hedgeTips=(()=>{
    }
    return .94
   }
+  // The inserted vertices move out along their normals at close range.
+  // Trace this shared shell once at full extension. A second ray against
+  // the base shell below anchors both ends of the transition.
+  let extended;
+  if(fine){
+   const {position,normal,uv}=fine.attributes;
+   const outer=position.clone(),v=V3(),n=V3();
+   for(let i=0;i<position.count;i++)if(uv.getX(i)>=16){
+    v.fromBufferAttribute(position,i).addScaledVector(n.fromBufferAttribute(normal,i),uv.getX(i)-16);
+    outer.setXYZ(i,v.x,v.y,v.z)
+   }
+   extended={index:fine.index,attributes:{position:outer}}
+  }
   // Opposite pairs of leaves, each folded along its rib. The blades
   // share a buried root, so even a small crown cannot expose a cut stem.
   for(let i=0;i<22;i++){
@@ -292,7 +363,11 @@ const hedgeTips=(()=>{
     const norm=end.clone().cross(side).normalize();
     if(norm.dot(dir)<0)norm.negate();
     const k=base.length/3,shade=r(),radius=seat(dir,axis,j,headShape);
-    const support=seat(dir,axis,bloom?0:j,crownShape);
+    const hand=bloom?0:j,support=seat(dir,axis,hand,crownShape);
+    // Keep the same eight attributes. The integer part stores the base
+    // radius, just below the skin. Its fraction stores the outward travel.
+    const deltaR=extended?seat(dir,axis,hand,extended)-support:0;
+    const socket=floor(4096*support-.93)+.125+2*clamp(deltaR,0,.428);
     for(const [along,across,rib] of [[0,0,0],[.47,-.278,0],[.49,0,1],[.53,.292,0],[1,0,0]]){
      const pos=dir.clone().multiplyScalar(along?collar+.041*along:.796);
      const dv=end.clone().multiplyScalar(length*along).addScaledVector(side,length*across*1.879);
@@ -302,7 +377,7 @@ const hedgeTips=(()=>{
      // corners, fraction stores the distance to the flower head.
      delta.push(...dv.toArray(),j*(1+base.length/3-k+.5*radius));
      base.push(...pos.toArray());
-     frame.push(...norm.clone().addScaledVector(side,.949*across).normalize().toArray(),support);
+     frame.push(...norm.clone().addScaledVector(side,.949*across).normalize().toArray(),socket);
      uv.push(along,.842*shade+.158*rib);
      // Four shoots can open on a hedge. On the much smaller hydrangea
      // heads all 22 pairs form cupped florets with the same eight facets.
@@ -328,14 +403,14 @@ const hedgeTips=(()=>{
   g.setAttribute('bud',new T.Int8BufferAttribute(bud,4));
   g.setAttribute('uv',new T.Float32BufferAttribute(uv,2));
   g.setIndex(idx);g.instanceCount=0;
-  const reach={value:0};
+  const reach={value:0},rounded={value:0};
   const attributes=['origin','sizeSeed','coat'].map(key=>{
    const buf=new T.InstancedBufferAttribute(new Float32Array(maxCount*4),4);
    buf.setUsage(T.DynamicDrawUsage);g.setAttribute(key,buf);return buf;
   });
   const soft=typeof renderer!=='undefined'&&!!renderer.getContext?.()?.getContextAttributes?.()?.antialias;
   const mat=makeShader(hydrangeaGL()+`
-    uniform float uSeason,uSeasonTurn,uHedgeReach,uTime;uniform vec4 uGrowth;
+    uniform float uSeason,uSeasonTurn,uHedgeReach,uRounded,uTime;uniform vec4 uGrowth;
     attribute vec4 blade,leafFrame;
     attribute vec4 origin,sizeSeed,coat,bud;
     varying vec3 vP,vN;
@@ -384,14 +459,15 @@ const hedgeTips=(()=>{
        +uGrowth.z*driedHydrangea(coat.rgb)+uGrowth.w*vec3(.337,.334,.246);
       vC=vec4(colour*(.824+.149*uv.y+.088*seed),-1.);
      }else if(coat.w<-.5){
-      // Anchor a single folded blade on each of the 44 existing fans.
-      // Project its local tangent after scaling, so a shallow hedge and
-      // a round shrub both carry the same small, naturally curved leaf.
+      // Alternate close folded blades with longer sprays. Their roots
+      // follow the same bow as the surface at walking distance.
       float hand=sign(blade.w);
       vec3 ray=normalize(position);
       vec3 side=normalize(vec3(-ray.z,0.,ray.x));
       vec3 axis=normalize(ray+side*(bud.w>0.?0.:.168*hand));
-      root=sizeSeed.xyz*axis*leafFrame.w;
+      float radius=floor(leafFrame.w)/4096.;
+      float bow=(fract(leafFrame.w)-.125)*.5*uRounded;
+      root=sizeSeed.xyz*axis*(radius+bow*(1.-smoothstep(1.45,4.67,d)));
       vec3 face=normalize(axis/sizeSeed.xyz);
       if(uSeason<.5&&bud.w>0.&&coat.g>=coat.r&&fract(sizeSeed.w*.649+bud.w*.197)>.374){
        // The two spring cups share a socket and the unfurled rim.
@@ -408,8 +484,11 @@ const hedgeTips=(()=>{
        vec3 edge=cross(face,along);
        float u=floret.x-3.,t=1.265*uv.x-.141;
        float span=smoothstep(.171,.544,min(sizeSeed.x,sizeSeed.z));
-       float len=(.067+.031*span)*(.827+.418*seed)*dot(uGrowth,vec4(.94,1.088,.965,.767));
+       bool spray=fract(seed*9.74)>.157;
+       if(spray)t=uv.x-.082;
+       float len=(spray?.169+.163*span:.058+.018*span)*(.837+.394*seed)*dot(uGrowth,vec4(.94,1.063,.965,.767));
        float fold=.513*t-.061+(corner==1.?-.126:corner==3.?.146:corner==5.?0.:.077);
+       if(spray)fold=.398*t-.046+(corner==1.?-.126:corner==3.?.107:corner==5.?0.:-.057);
        float front=t*(1.-t)*(.165-.334*seed);
        float wind=sin(dot(origin.xz,vec2(.67,.52))+uTime*1.8+1.8*axis.y);
        limb=len*(along*t+edge*(u+front)+face*fold);
@@ -417,7 +496,7 @@ const hedgeTips=(()=>{
        n=normalize(face+edge*(1.064*u)-along*(.785-.594*t));
        float exposure=.289+.216*face.y+.17*seed+.188*uv.x;
        vC=vec4(coat.rgb*(.78+.141*seed+.204*uv.x),exposure);
-       floret.y=t+4.;
+       floret.y=spray?uv.x+6.:t+4.;
       }
      }else{
       // Split leaf pairs around the crown, keeping the two halves
@@ -498,7 +577,7 @@ const hedgeTips=(()=>{
       float gold=1.-smoothstep(.082,.191,length(q));
       vec3 heart=mix(vec3(.878,.657,.284),vec3(.997,.917,.653),floret.z);
       base=mix(base+.116*lip,heart,gold);
-     }else if(floret.y>3.5){
+     }else if(floret.y>3.5&&floret.y<5.5){
       // Rounded blade tapering to its petiole and tip. A dark lower lip
       // and a rolled midrib catch light on opposite sides of the fold.
       float t=floret.y-4.,h=2.*t-1.;
@@ -515,8 +594,8 @@ const hedgeTips=(()=>{
       float sheen=.772+.278*sqrt(max(0.,margin))+.065*x+.109*vein;
       base*=sheen;
       base+=vec3(.057,.069,.019)*smoothstep(.262,.957,t)*(1.-uGrowth.w);
-     }else if(floret.y<1.5){
-      vec2 q=floret.xy-vec2(3.,.5);
+     }else if(floret.y<1.5||floret.y>5.5){
+      vec2 q=floret.xy-vec2(3.,floret.y>5.5?6.5:.5);
       if(fract(floret.z*2.)<.5)q.x=-q.x;
       vec2 uv=vec2(.25+.5*(q.x+step(.5,floret.z)),q.y+.5);
       float leaf=texture2D(uSprays,uv).r;
@@ -542,7 +621,7 @@ const hedgeTips=(()=>{
       vec2 cut=vec2(.79*vP.x+.615*vP.z,vP.y-.513*vP.x+.657*vP.z);
       vec4 bed=texture2D(uGrain,cut*.0249)-.5;
       float tip=texture2D(uGrain,cut*.581).a-.496;
-      float cap=(1.-uSeasonTurn)*smoothstep(.168,.652,n.y+.329*bed.r+.185*bed.g+.244*tip);
+      float cap=(1.-uSeasonTurn)*smoothstep(.303,.827,n.y+.387*bed.r+.234*bed.g+.318*tip);
       base=mix(base*(.924+.217*tip),vec3(.918,.953,.988)*(.997+.119*bed.b),.96*cap);
       n=normalize(n+vec3(.23*bed.x,.248*cap,.22*bed.y));
      }
@@ -551,12 +630,12 @@ const hedgeTips=(()=>{
      if(uSeason<2.5&&vC.w>=0.)c+=base*(.06+.164*max(0.,dot(n,-uSun)))*(1.-uNight);
      if(uNight>.01)c+=pavementLight(vP,1.)*base*.48;
      gl_FragColor=vec4(air(c,vP),coverage);
-    }`,{uniforms:{...uniforms,uHedgeReach:reach,uSprays:{value:hedgeSprays()}},
+    }`,{uniforms:{...uniforms,uHedgeReach:reach,uRounded:rounded,uSprays:{value:hedgeSprays()}},
           alphaToCoverage:soft,defines:soft?{SOFT_SPRAYS:1}:{}});
   const mesh=new T.Mesh(g,mat);
   mesh.name='近处冬青嫩枝';mesh.frustumCulled=false;mesh.visible=false;
   mesh.matrixAutoUpdate=false;scene.add(mesh);
-  return {g,mesh,attributes,reach,r:0,x:Infinity,z:Infinity,px:Infinity,pz:Infinity,stock:[],list:[]}
+  return {g,mesh,attributes,reach,rounded,r:0,x:Infinity,z:Infinity,px:Infinity,pz:Infinity,stock:[],list:[]}
  }
  function replenish(data,x,z,r,winter){
   data.x=x;data.z=z;data.r=r;data.winter=winter;
@@ -624,7 +703,8 @@ const hedgeTips=(()=>{
   a.px=p.x;a.pz=p.z;
   a.range=changed||moved>1.1?a.target:clamp(a.target,a.range-moved,a.range+moved);
   a.reach.value=mix(.025,a.range,smooth((7.5-elevation)*.4));
+  a.rounded.value=quality===2?1:0;
   a.mesh.visible=!!a.g.instanceCount
  }
- return {record,clipped,crown,hide,update}
+ return {record,clipped,crown,topiary,hide,update}
 })();

@@ -1089,6 +1089,13 @@ void main(){
  #endif
  #ifdef USE_INSTANCING
  mat3 m=mat3(instanceMatrix);
+ #ifdef PLANT_BATCH
+ if(uv.x>=16.&&uv.x<17.){
+  float bulge=(uv.x-16.)*(1.-smoothstep(1.45,4.67,distance(instanceMatrix[3].xyz,cameraPosition)));
+  p.xyz+=normal*bulge;
+  vPane=p.y;vUV.x=6.+p.y;
+ }
+ #endif
  #ifdef BOX_VIEW
  // One of each pair of opposite faces can face a perspective camera.
  // Rotate the positive face by a half-turn about a tangent when the
@@ -1290,6 +1297,7 @@ void main(){
  // even when the observer looks through its underside.
  bool sprout=vUV.x<-.5;
  vec4 tuft;
+ vec4 winterTip=vec4(.0);
  if(sprout){
   vec2 branch=vec2(vUV.x+2.,vUV.y);
   tuft=texture2D(uLeaves,(vec2(1.,2.)+branch)/3.);
@@ -1873,6 +1881,7 @@ void main(){
   // Let chlorosis spread across adjacent leaves instead of turning
   // one entire mound yellow while its neighbours stay dark green.
   bool clipped=vUV.y>1.5&&vUV.y<2.&&vUV.x>4.5&&vUV.x<7.5;
+  if(clipped)winterTip.rgb=coarse;
   if(vUV.x>7.5||vUV.y< -2.){
    float growth=clamp(.376+.284*n.y+.25*coarse.g+.19*coarse.x,0.,1.);
    float maturity=smoothstep(.234,.943,shrubTone+.274*growth+.37*coarse.r);
@@ -1922,13 +1931,21 @@ void main(){
    bool deciduous=m==8.&&uSeason<2.5&&uIndoor<.5;
    vec3 q=p*.657+coarse*.004;
    #ifdef PLANT_BATCH
-   q*=clipped?.858:1.433;
+   q*=clipped?1.118:1.433;
    if(vUV.x>4.5&&vUV.y>2.){
     q*=vec3(2.972,1.699,2.942);q.xz+=vec2(.262,-.387)*q.y;
    }
    #endif
-   vec3 w=n*n;w*=w;
+   vec3 w=n;
+   #ifdef PLANT_BATCH
+   if(clipped)w+=.181*coarse.bgr;
+   #endif
+   w*=w;w*=w;
+   #ifdef PLANT_BATCH
+   if(deciduous&&!clipped)w*=w;
+   #else
    if(deciduous)w*=w;
+   #endif
    w/=max(.001,w.x+w.y+w.z);
    float surface;
    if(uLow>.5){
@@ -1947,7 +1964,15 @@ void main(){
     if(surface<.553*fringe)discard;
     c*=1.+.077*fringe;
    }
-   if(clipped)clippedLeaves(c,n,rd,coarse,surface,5.263*(vUV.y-1.75),ds);
+   if(clipped){
+    float edge=abs(dot(n,rd));
+    if(uLow<.5&&edge<.36&&ds<11.&&surface<.38){
+     float margin=(1.-smoothstep(.031,.36,edge))*(1.-smoothstep(6.,11.,ds));
+     if(surface<.38*margin)discard;
+    }
+    winterTip.w=(surface-.506)*fade;
+    clippedLeaves(c,n,rd,coarse,surface,5.263*(vUV.y-1.75),ds);
+   }
    else
    #endif
    if(deciduous){
@@ -2224,6 +2249,18 @@ void main(){
   float flank=n.y+.26*tint+.18*grit;
   float cover=.875*smoothstep(.549,.855,flank);
   if(shrub){
+   #ifdef PLANT_BATCH
+   if(vUV.y>1.5&&vUV.y<2.&&vUV.x>4.5&&vUV.x<7.5){
+    // Snow catches on upward blades and gathers in the hollows.
+    // Read the same projections as the leaves to avoid sliding stripes.
+    float seat=.58*vPane+.42*n.y+.541*winterTip.r+.185*winterTip.g;
+    cover=.961*smoothstep(.231,.766,seat+.431*winterTip.w);
+    c*=.96+.271*winterTip.b+.117*winterTip.w;
+    c+=vec3(.013,.032,.047)*(1.-cover);
+    n=normalize(mix(n,vec3(.19*winterTip.g+.91*n.x,.49*n.y+.48*vPane+.219,.849*n.z+.145*winterTip.r),cover));
+   }else
+   #endif
+   {
    // A hedge holds a continuous blanket across the clipped tips. Vary
    // the depth in leaf-sized patches, independent of the facet edges.
    vec2 cut=vec2(.79*p.x+.615*p.z,p.y-.513*p.x+.657*p.z);
@@ -2273,6 +2310,7 @@ void main(){
    c*=.935+.22*bed.b+.167*tip;
    c+=vec3(.014,.033,.038)*(1.-cover);
    n=normalize(n+vec3(.23*bed.x,.248*cover,.22*bed.y));
+   }
   }else if(m==12.||m==15.||m==16.){
    // A narrow broken shelf of snow follows the real upper side of
    // each limb, including the long shallow shoulders of the ginkgo.
@@ -2710,7 +2748,7 @@ function curveBands(o,m,stride){
 function roundedDetail(o,original,curve){
  if(o.kind.startsWith('dut-plant-')&&typeof courtPlantDetail==='function'){
   const levels=courtPlantDetail(o.kind,original);
-  return o.kind==='dut-plant-shrub'&&typeof hedgeTips!=='undefined'?hedgeTips.crown(levels):levels
+  return o.kind==='dut-plant-shrub'&&typeof hedgeTips!=='undefined'?hedgeTips.topiary(hedgeTips.crown(levels)):levels
  }
  if(o.kind==='air-guard'||o.kind.startsWith('lamp-')||o.kind.startsWith('goal-')||o.kind==='bench-iron'||o.kind==='tree-guard'){
   const levels=[original],count=o.kind==='air-guard'?3:4;
@@ -3322,7 +3360,15 @@ function fitVisible(pos,isMirror=false,stable=false,zoom=1){
     edge=max(edge,(sqrt(closest)-.8)*roundScale*scale)
    }
    const level=edge>118?3:edge>48?2:edge>17||quality===0&&lod!==0?1:0;
-   lodIndex=stable?steadyDetail(index.bands,i,level,edge,roundBands):level
+   lodIndex=stable?steadyDetail(index.bands,i,level,edge,roundBands):level;
+   // Only a nearby cluster gets the subdivided crown. Retire the
+   // displacement by 4.67 m, before returning to its 44 faces at 5.1 m.
+   if(!lodIndex&&kind[i]===7&&quality===2&&!isMirror&&!saving&&savedMeshes[i].rounded?.[4]){
+    const m=index.objects[i].instanceMatrix,v=m.array,step=m.itemSize;
+    for(let k=3*step/4;k<v.length;k+=step){
+     if((v[k]-x)**2+(v[k+1]-y)**2+(v[k+2]-z)**2<26){lodIndex=4;break}
+    }
+   }
   }
   next.ids[count++]=i;
   next.level[i]=lodIndex+1
