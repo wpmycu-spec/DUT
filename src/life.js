@@ -750,7 +750,8 @@ function buildLife(B) {
       x.push(Math.sign(sin(a))*abs(sin(a))**power);
       z.push(Math.sign(cos(a))*abs(cos(a))**power);
     }
-    return {x,z,n,r2:x[0]**2+z[0]**2};
+    // Pleats override the radial normals independently of the ring shape.
+    return {x,z,n,nx:x,nz:z,r2:x[0]**2+z[0]**2};
   }
   const roundRing=profile(sides),soleRing=profile(sides,.45),fineCollar=profile(sides*2);
   let nLimb=0,nIndex=0,beginStrip=0,bodyScale=1;
@@ -910,10 +911,10 @@ function buildLife(B) {
       }
     }
     // The opposite half of every section shares its axial slope.
-    const xs=shape.x,zs=shape.z,half=count>>1;
+    const xs=shape.x,zs=shape.z,half=count>>1,nxs=shape.nx,nzs=shape.nz;
     const nx=slope*y.x,ny=slope*y.y,nz=slope*y.z;
     for(let k=0;k<half;k++){
-      const u=xs[k],v=zs[k],a=w*u,h=d*v,i=start+k*3,j=i+half*3;
+      const u=nxs[k],v=nzs[k],a=w*xs[k],h=d*zs[k],i=start+k*3,j=i+half*3;
       const dx=a*x.x+h*z.x,dy=a*x.y+h*z.y,dz=a*x.z+h*z.z;
       p[i]=centre.x+dx;p[i+1]=centre.y+dy;p[i+2]=centre.z+dz;
       p[j]=centre.x-dx;p[j+1]=centre.y-dy;p[j+2]=centre.z-dz;
@@ -984,7 +985,7 @@ function buildLife(B) {
       section(.5+u,r*width,r+.005+.002*k,.01*k-.004,c,.958+.073*k,0,bendAxis(u),roundRing,0,span);
     }
   }
-  function trouser(body,s,a,short,run,ride,covered){
+  function trouser(body,s,a,short,run,ride,covered,skirt){
     const c=a.leg,k=a.skin,cut=run?.364:.245;
     const width=a.pony?.951:1;
     if(short){
@@ -1000,6 +1001,12 @@ function buildLife(B) {
         section(.917,.044*width,.045,-.002,k,1,0,3);
         section(1,.045,.048,.001,k);
         section(1.085,.051,.055,.002,k,1,0,4);
+      }
+      if(skirt){
+        // Taper the thigh once it enters the lined skirt.
+        section(1.28,.044,.047,0,k,.762,.18);
+        section(1.537,.017,.02,0,ink,.62,.264);
+        return;
       }
       section(1+cut-.02,.061,.067,0,k,.87);
       section(1+cut,.071,.073,0,a.accent,.74,-.8);
@@ -1900,7 +1907,7 @@ function buildLife(B) {
   const sweep=[[24,145,51,11,7],[52,109,91,29,13],
     [67,59,95,24,17],[87,5,53,1,1]];
   const centreLock=[[-13,148,53,13,-2],[-14,111,104,27,-4],
-    [-8,56,121,23,-1],[15,14,105,1,1]];
+    [-7,56,121,23,-1],[9,12,108,1,1]];
   const temple=[[69,116,43,9,14],[89,70,69,17,22],
     [94,18,51,13,17],[85,-46,36,1,1]];
   const tendril=[[74,89,65,7,7],[87,40,75,12,12],
@@ -1910,7 +1917,7 @@ function buildLife(B) {
   const quiff=[[-25,144,53,9,-6],[3,101,112,23,3],
     [18,65,127,20,7],[56,29,87,1,1]];
   const flick=[[4,144,55,9,1],[28,98,112,21,6],
-    [36,53,119,16,8],[22,22,108,1,1]];
+    [26,53,119,16,8],[38,25,104,1,1]];
   const curtain=[[1,147,52,9,0],[25,111,103,23,5],
     [46,66,111,23,12],[77,18,77,1,1]];
   const wisp=[[22,148,54,7,3],[9,103,115,13,2],
@@ -2453,8 +2460,62 @@ function buildLife(B) {
     [.05,-.004,-.029],[.051,-.018,-.029],[.052,-.019,.014],[.053,-.04,.014],
     [.052,-.024,.05],[.053,-.039,.05],[.052,-.028,.101],[.053,-.035,.101]
   ]);
-  function legs(frame,body,a,level,season,s,hipY,hipZ,ankleY,ankleZ,toe,run,ride,sway=0){
-    const short=(run&&season!==3)||(season===1&&a.style===4),x=s*(a.electric?.106:ride?.126:.093);
+  // The pleats open over the leading knee, with an unbroken lining on
+  // the underside. Reuse the hidden trouser stations in the clothing batch.
+  // Six double-width rows replace seven hidden rings per leg.
+  const pleat=profile(sides*2);
+  pleat.nx=[];pleat.nz=[];
+  for(let i=0;i<sides;i++){
+    const phi=TAU*i/pleat.n+(i%2?.465:-.465);
+    pleat.nx.push(sin(phi));pleat.nz.push(cos(phi));
+  }
+  const skirtRows=[
+    // fraction down the thigh, half width, half depth, brightness, slope
+    [.58,.078,0,.38,-4.7],[.899,.219,.163,.794,-.623],
+    [.876,.218,.162,1,-.144],[.853,.217,.161,.96,-.164],
+    [.312,.189,.138,1,-.142],[-.174,.136,.092,.56,.385]
+  ];
+  function skirtHem(frame,a,level,hip,sway,left,right){
+    const tone=a.style===2?0x3b4054:a.leg;
+    const shift=.5*(right+left),lead=.5*(right-left),lift=lead*lead+shift*shift;
+    if(level){
+      // Match the front and back of the hem without tilting its rim.
+      // The distant tapered sleeves have the wider end uppermost.
+      const far=spar===longRods,span=abs(lead),height=.374-.92*lift;
+      const base=bone(frame,sway*.72,hip-.5*height+.036,shift*.425),m=base.elements;
+      for(let i=0;i<3;i++){
+        m[i+4]-=2.44*shift*m[i+8];
+        m[i]+=(far?1.76:2.72)*lead*m[i+8];
+      }
+      if(far)part(spar,base,0,0,0,.454,height,.304+1.08*span,tone,0,0,PI);
+      else{
+        part(joint,base,0,0,0,.414,height,.282+1.108*span,tone,0,0,PI);
+        part(rounded,base,0,-height*.375,0,.429,height*.264,.276+1.057*span,tone);
+      }
+      return;
+    }
+    beginStrip=nLimb;
+    upright(frame);
+    for(let row=0;row<skirtRows.length;row++){
+      const [t,w,d,gain,slope]=skirtRows[row],u=max(0,t);
+      const dz=lead*u,travel=shift*u;
+      const drop=t*(.386-.997*lift);
+      line[0].set(sway*(1-.578*u),hip-drop,travel).applyMatrix4(frame);
+      // Stretch along the axis joining the two knees, leaving the
+      // pleat seams facing forward as the legs pass one another.
+      const reach=sqrt(.078*.078+dz*dz),nx=.078/reach,nz=dz/reach;
+      const extend=w-.078+reach-d;
+      for(let i=0;i<sides;i++){
+        const x=fineCollar.x[i],z=fineCollar.z[i],s=extend*(nx*x+nz*z);
+        const fold=row===0?1:1+(i%2?-.056:.033)*u;
+        pleat.x[i]=row===0?.078*x:fold*(d*x+s*nx);
+        pleat.z[i]=row===0?dz*x:fold*(d*z+s*nz);
+      }
+      section(0,1,1,0,row===0?ink:row===2?light:tone,gain,slope,5,pleat);
+    }
+  }
+  function legs(frame,body,a,level,season,s,hipY,hipZ,ankleY,ankleZ,toe,run,ride,sway=0,skirt=false){
+    const short=skirt||(run&&season!==3)||(season===1&&a.style===4),x=s*(a.electric?.106:ride?.126:.093);
     const shift=sway*(ride?.36:.68);
     if(!ride)hipY+=s*shift*.32;
     // Pedal and bench targets are fixed in the world. Lengthen the
@@ -2464,9 +2525,11 @@ function buildLife(B) {
     const shape=level===2?spar:joint,shirt=short?a.skin:a.leg;
     if(level===0){
       limb(frame,x,ankleY,ankleZ,x*(ride?.909:.838)+shift*.32,ky,kz,x*.837+shift,hipY,hipZ,true);
-      trouser(body,s,a,short,run,ride,season===3?parkaHem(a):0);
+      trouser(body,s,a,short,run,ride,season===3?parkaHem(a):0,skirt);
     }else link(shape,frame,x,ankleY,ankleZ,x,ky,kz,short?.096:.123,short?.103:.132,shirt,.074);
-    if(level!==0&&(!short||level===2)){
+    if(skirt&&level){
+      link(shape,frame,x,ky,kz,x*.89+shift,ky+(hipY-ky)*.52,kz*.48,.108,.114,a.skin,.041);
+    }else if(level!==0&&(!short||level===2)){
       // The trouser leg emerges at the coat hem. Keeping its upper end
       // tucked behind the flap avoids a triangular break at toe-off.
       const covered=season===3?parkaHem(a):0;
@@ -2476,9 +2539,9 @@ function buildLife(B) {
     if(level===2){
       const c=cos(toe),t=sin(toe);
       part(rounded,frame,x,ankleY-.044*c-.047*t,ankleZ+.047*c-.044*t,soleWidth,.102,.243,a.shoe,toe);
-      return;
+      return kz;
     }
-    if(level===1&&short){
+    if(level===1&&short&&!skirt){
       const u=run?.364:.245,y=ky+(hipY-ky)*u,z=kz+(hipZ-kz)*u;
       link(joint,frame,x,ky,kz,x,y,z,.105,.114,a.skin,.055);
       link(joint,frame,x,y,z,x*.807+shift,hipY-.013,hipZ,.159,.166,a.leg,.057);
@@ -2489,7 +2552,7 @@ function buildLife(B) {
     // reference point remain the same on bicycles and electric scooters.
     if(closePortrait){
       emit(trainer,foot,a.shoe);
-      return;
+      return kz;
     }
     if(level===1)part(rounded,foot,0,-.042,.055,.108,.06,.24,a.shoe,.075);
     part(rounded,foot,0,-.077,.055,soleWidth,.035,.243,run?a.accent:lace);
@@ -2503,6 +2566,7 @@ function buildLife(B) {
       }
       part(rounded,foot,0,-.02,-.058,.061,.036,.013,a.accent);
     }
+    return kz;
   }
 
   function sunshade(body,a,level){
@@ -3319,8 +3383,10 @@ function buildLife(B) {
       else bicycle(frame,a,phase,level,dist);
     }
     const body=bone(frame,sway,hipY,hipZ,angle,ride?0:(run?.159:.102)*cos(phase-.3),sway*.925);
+    const skirt=season===1&&a.role===WALK&&a.pony&&(a.style===2||a.style===5);
+    let leftKnee;
     if(ride)part(joint,body,0,.022,0,.307,.146,.188,a.leg);
-    else if(level!==0)part(level===2?spar:joint,body,0,.019,0,.143,.277,.166,a.leg,0,0,PI/2);
+    else if(level!==0&&!skirt)part(level===2?spar:joint,body,0,.019,0,.143,.277,.166,a.leg,0,0,PI/2);
     outfit(body,a,level,season,phase,ride,run);
     if(level!==2)face(body,a,level,clock,season,ride,run,phase);
     if(shadow){
@@ -3374,7 +3440,11 @@ function buildLife(B) {
           penumbra(shadow,frame,0,.018,axle,0,.636,axle,.311,.669*cast);
         }
       }
-      legs(frame,body,a,level,season,s,hipY,hipZ,ay,az,toe,run,ride,sway);
+      const knee=legs(frame,body,a,level,season,s,hipY,hipZ,ay,az,toe,run,ride,sway,skirt);
+      if(skirt){
+        if(s<0)leftKnee=knee;
+        else skirtHem(frame,a,level,hipY,sway,leftKnee,knee);
+      }
     }
   }
 
