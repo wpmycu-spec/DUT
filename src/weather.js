@@ -339,5 +339,5 @@ const campusWeather=(()=>{
   get period(){return currentPeriod()},get sunSlot(){return currentSlot()},
   get hour(){return hour},get clockRevision(){return clockRevision},
   get weather(){return kind},get clock(){return mode},get autoSeason(){return rotate},get fade(){return fall},
-  get icon(){return skyIcon()}}
+  get haze(){return kind==='fog'?1:mist},get icon(){return skyIcon()}}
 })();

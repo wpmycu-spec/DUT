@@ -488,6 +488,33 @@ def run_browser(page, webgl, out, errors):
         assert all(item['diff'] == 0 and item['optimized'] > 0 for item in report), report
         assert sum(item['optimized'] for item in report) < sum(item['reference'] for item in report), report
         check_point('Room furniture and views through the windows match unfiltered WebGL')
+    verify("""(()=>{
+     const saved=campusWeather.capture(),before=season;
+     enterRoom('read','',true);
+     try{
+      let texture,stamp,direction;
+      for(const [s,h,w] of [[0,5.7,'auto'],[1,12,'clear'],[2,18.4,'fog'],[3,21.9,'snow']]){
+       season=s;setLighting(period,sunSlot);
+       campusWeather.restore({skyTime:'auto',skyHour:h,weather:w});
+       gaze(5000,1.64,1.4,4991,1.61,1.86,64);
+       prepareCampusView(0,{});
+       const room=scene.getObjectByName('凌水 · read');
+       let front;
+       room.traverse(o=>{
+        if(o.material?.customProgramCacheKey?.().endsWith('-window'))front=o.material.map
+       });
+       if(!front?.isCanvasTexture||front.image.width*7!==12*front.image.height)return false;
+       texture??=front;stamp??=texture.version;
+       if(texture!==front||stamp!==texture.version)return false;
+       const sun=uniforms.uRoomSun.value;
+       if(direction?.equals(sun)||!Number.isFinite(sun.w))return false;
+       if(w!=='auto'&&campusWeather.haze!==(w==='fog'?1:0))return false;
+       direction=sun.clone()
+      }
+      return true
+     }finally{exitRoom();season=before;setLighting(period,sunSlot);campusWeather.restore(saved)}
+    })()""")
+    check_point('Reading room follows all four seasons with a single, unchanged window texture')
     # Track the real CanvasTextures, not a timer. The moving sun must
     # change wall colour without repainting every room surface each frame.
     verify("""(()=>{

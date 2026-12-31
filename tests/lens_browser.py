@@ -281,6 +281,29 @@ EXERCISE = r"""
  night=0;season=1;uniforms.uWeather.value.set(0,1,0,0);
  quality=1;image();check(renderer.info.memory.textures<firstTextures,'fine targets retained');
  quality=2;image();check(renderer.info.memory.textures===firstTextures,'tier switch leak');
+ // Enter a room immediately after moving down the street. Only the
+ // local relief and grade passes remain, even without a sun atlas.
+ const savedSun=uniforms.uSun.value.clone(),outside=image(true,null,5);
+ indoor='read';uniforms.uShadowOn.value=0;
+ view(320,180,.065);
+ const raw=image(false);
+ const passes=renderer.info.render.calls;
+ masks.length=copies=0;
+ const room=image(true,null,5.016);
+ check(renderer.info.render.calls===passes+2,'unexpected room passes');
+ check(masks.length===1&&!copies,'extra indoor colour copies');
+ check(room.some((v,i)=>abs(v-raw[i])>5),'contact pass missing inside');
+ uniforms.uSun.value.set(0,.16,-1).normalize();
+ uniforms.uWeather.value.y=0;
+
+ check(same(image(),room),'street shafts leaked into room');
+ quality=1;
+ check(image().every((v,i)=>v===raw[i]),'balanced indoor pass');
+ quality=2;indoor='';uniforms.uShadowOn.value=1;
+ uniforms.uSun.value.copy(savedSun);uniforms.uWeather.value.y=1;view(320,180,.18);
+ const restored=image(true,null,5.032);
+ check(outside.every((v,i)=>restored[i]===v),'room lighting survived exit');
+ check(renderer.info.memory.textures===firstTextures,'room texture leak');
  visualOptions.conserve=true;image();check(!campusLens.active,'economy lens');
  visualOptions.conserve=false;quality=0;image();check(!campusLens.active,'light lens');
  quality=2;visualOptions.lens=false;image();check(!campusLens.active,'preference ignored');
@@ -307,6 +330,8 @@ EXERCISE = r"""
  gl.blitFramebuffer=()=>{attempts++;throw Error('unsupported format')};
  const fallback=image();gl.blitFramebuffer=original;image();
  check(attempts===1&&campusLens.active&&fallback.every((v,i)=>v===expected[i]),'colour fallback');
+ indoor='read';view(320,180,.065);
+ check(image().every((v,i)=>v===raw[i]),'unsupported depth changed the room');
  return {samples:gl.getParameter(gl.SAMPLES),subject,background,travel,measured,motion,rays,far,disc,edge:{peak,jumps},pool};
 """
 

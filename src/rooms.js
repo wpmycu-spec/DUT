@@ -38,18 +38,37 @@ vec2 roomLightField(vec3 p,vec3 n,float low){
  float transmission=uRoomSun.w*smoothstep(.04,.34,incidence);
  if(low<.5&&transmission>.001&&(k>0.||uChamber.x!=6000.)){
   float distanceToPane=d/max(incidence,.12);
-  float fuzz=.029+.013*distanceToPane;
+  float fuzz=.028+.016*distanceToPane;
   float across=offset+distanceToPane*(tall?uRoomSun.x:uRoomSun.z);
   float sunY=p.y+distanceToPane*uRoomSun.y;
   float spread=roomBand(across,window.z,fuzz)*roomBand(sunY-(window.x+window.y)*.5,(window.y-window.x)*.5,fuzz);
   float mullion=roomBar(across+window.z,window.w);
   float trim=tall?roomBar(sunY,3.929):abs(sunY-mix(window.x,window.y,.79));
-  spread*=.295+.705*smoothstep(.012,fuzz+.071,mullion);
+  spread*=.153+.847*smoothstep(.023,fuzz+.118,mullion);
   spread*=.332+.668*smoothstep(.019,fuzz+(tall?.442:.071),trim);
-  reach=transmission*spread*clamp(.30+.55*n.y+.55*face,0.,1.)*(1.-smoothstep(1.4,tall?13.6:7.52,d));
+  float normal=max(0.,dot(n,uRoomSun.xyz));
+  reach=transmission*spread*clamp(.196+.541*normal+.359*n.y+.293*face,0.,1.)*(1.-smoothstep(1.4,tall?16.1:11.52,d));
  }
  return vec2(skylight,reach);
 }
+// Sky bounced from the sills lifts the lit side of a room. Long tubes
+// return a softer, warmer pool from above when the windows go dark.
+vec3 interiorFill(vec3 p,vec3 n,float night,float warmth,float sky){
+ float x=p.x-uChamber.x;
+ float d=uChamber.y-abs(x);
+ float rise=clamp(p.y/max(1.,uChamber.w),0.,1.);
+ float strip=uChamber.x==5000.?2.07:uChamber.x==5200.?3.79:4.24;
+ float tube=roomBand(roomBar(p.z,strip),.66,1.23);
+ float top=smoothstep(.41,.971,rise);
+ float glow=tube*(.086+.131*top)*(.38+.62*abs(n.y));
+ vec3 floorLight=mix(vec3(.819,.842,.887),vec3(.857,.788,.715),night);
+ vec3 ceiling=mix(vec3(.89,.9,.884),vec3(.89,.822,.737),night);
+ vec3 lamp=vec3(1.,.855,.649)*(.18+.82*night);
+ float windowLight=(1.-smoothstep(.1,5.88,d))*sky;
+ vec3 bleed=mix(vec3(.69,.866,1.),vec3(1.,.644,.425),warmth);
+ return mix(floorLight,ceiling,rise)+lamp*glow+bleed*windowLight*.207;
+}
+
 `}
 function roomIlluminationGL(){return roomLightFieldGL()+`
 // The seventh residence has one end window and two facing rows of bunks.
@@ -113,8 +132,9 @@ vec3 roomLight(vec3 lit,vec3 p,vec3 n,vec3 rd,float m){
  vec3 cool=mix(vec3(.78,.928,1.22),vec3(1.17,.845,.598),uEvening);
  vec3 fill=mix(vec3(.916,.932,.971),vec3(1.05,1.047,1.04),level);
  float side=clamp(.51+.41*n.y+.21*n.z-.155*n.x,.0,1.);
- vec3 rgb=lit*contact*fill*(.865+.173*side)*(1.-.107*uNight);
- rgb+=lit*(light.x*.246*cool+light.y*vec3(.291,.259,.212));
+ vec3 ambient=interiorFill(p,n,uNight,uEvening,light.x);
+ vec3 rgb=lit*contact*fill*(.836+.192*side)*ambient;
+ rgb+=lit*(light.x*.198*cool+light.y*mix(vec3(.434,.421,.387),vec3(.682,.412,.239),uEvening));
  if(uChamber.x==5000.){
   // Perforated black acoustic panels at the suspension grid.
   if(n.y<-.8&&p.y>3.997){
@@ -242,9 +262,10 @@ function* assembleRooms(B) {
   function daylightMaterial(material,kind) {
     // Reuse the campus grain for a near-field roughness response. The
     // mobile path uses just the painted map. No extra camera or render pass.
-    material.customProgramCacheKey=()=>`reading-daylight-v2-${kind}`;
+    material.customProgramCacheKey=()=>`reading-daylight-v3-${kind}`;
     material.onBeforeCompile=shader=>{
       Object.assign(shader.uniforms,roomUniforms);
+      if(kind==='window')Object.assign(shader.uniforms,{uVistaAir:vistaAir,uVistaGrowth:vistaGrowth});
       if(kind!=='window'&&typeof uniforms!=='undefined')shader.uniforms.uRoomGrain=uniforms.uGrain;
       shader.vertexShader='varying vec3 roomP;\n'+shader.vertexShader.replace('#include <begin_vertex>',`
         #include <begin_vertex>
@@ -275,6 +296,52 @@ function* assembleRooms(B) {
           return roomBand(roomBar(x-(id==5600.?3.32:0.),lamp.x),lamp.z,a)*roomBand(roomBar(z,lamp.y),lamp.w,a);
         }
       `;
+      const panes=kind==='window'?`
+        // The two bands are the same panorama before and after leaf fall.
+        // Alpha carries the transmitted light of individual windows.
+        uniform vec4 uVistaGrowth;
+        uniform vec3 uVistaAir; // overcast, mist, snow
+        vec3 courtyard(sampler2D atlas,vec2 uv){
+          float fade=clamp(uRoomDay.x,0.,1.);
+          float warmth=uRoomDay.y*(1.-.74*uVistaAir.x);
+          float cold=uVistaGrowth.w;
+          vec2 st=vec2(uv.x,clamp(uv.y,.012,.988)*.5);
+          vec4 view=texture2D(atlas,st+vec2(0.,.5));
+          if(cold>0.)view=mix(view,texture2D(atlas,st),cold);
+          vec3 col=view.rgb;
+          // Keep mixed pixels on a crown edge close to the underlying
+          // sky. Only green foliage receives the blossom / autumn tint.
+          float other=max(col.r,col.b);
+          float foliage=smoothstep(.007,.057,col.g-other)*smoothstep(.12,.278,uv.y);
+          foliage*=smoothstep(-.016,.057,col.r-col.b+.034*col.g);
+          float rose=smoothstep(.217,.602,(col.r-col.b)/(.03+col.g));
+          float leaf=col.g+.026;
+          vec3 spring=mix(col*vec3(1.029,1.133,.979),vec3(1.64,1.036,1.089)*(leaf+.044),rose);
+          vec3 amber=mix(vec3(1.416,.391,.156),vec3(2.013,1.187,.219),rose);
+          vec3 autumn=mix(col,leaf*amber,.712+.238*rose);
+          col+=foliage*(uVistaGrowth.x*(spring-col)+uVistaGrowth.z*(autumn-col));
+          // Cool the sky and admit a warmer pool of low light at the eaves.
+          float elevation=smoothstep(.41,.961,uv.y);
+          float sky=elevation*smoothstep(.04,.31,col.b-col.r);
+          vec3 peach=vec3(1.093,.897,.751);
+          col*=mix(vec3(.956,1.019,1.068),mix(peach,vec3(.731,.888,1.21),elevation),warmth);
+          col+=vec3(.101,.029,.017)*warmth*(1.-elevation);
+          float frost=uVistaAir.z*smoothstep(.21,.54,col.b)*(1.-elevation);
+          col=mix(col,vec3(.699,.773,.83),.18*frost);
+          float y=dot(col,vec3(.257,.656,.087));
+          col=mix(col,y*vec3(.713,.792,.881)+.009,.79*uVistaAir.x);
+          // Do not let a bright daytime sky survive into the blue hour.
+          vec3 night=vec3(.0041,.011,.026)+col*vec3(.061,.103,.139);
+          night+=vec3(.009,.023,.065)*(1.-elevation);
+          night*=1.-.74*sky;
+          col=mix(col,night,1.-pow(1.-fade,2.7));
+          float windows=smoothstep(.06,.86,1.-view.a);
+          vec3 emit=mix(vec3(.789,.483,.201),vec3(.746,.855,1.)*(1.-uVistaAir.x),step(.69,uv.y));
+          col+=emit*windows*smoothstep(.081,.664,fade);
+          vec3 mist=mix(vec3(.656,.737,.791),vec3(.052,.073,.101),fade);
+          return mix(col,mist,.723*uVistaAir.y);
+        }
+      `:'';
       const light=kind==='window'?`
         // A view-dependent virtual backdrop behind the two side elevations.
         // Leave the open terrace dome and the separate Lingxi courtyard alone.
@@ -284,16 +351,16 @@ function* assembleRooms(B) {
           float origin=.5+face*.041+.057*sin(uChamber.x*.03);
           vec2 uv=vec2(origin+.219*az+(vMapUv.x-.5)*.099,
             clamp(.487+.806*ray.y+.015*(roomP.y-1.65),.012,.984));
-          vec3 sky=texture2D(map,uv).rgb;
+          vec3 sky=courtyard(map,uv);
           vec3 inside=vec3(-ray.x,ray.y,ray.z);
-          float shine=ceilingImage(lv,inside,.054);
+          float shine=ceilingImage(lv,inside,.074);
           float rim=1.-abs(ray.x);rim*=rim;
           float bar=roomBar(lv.z+uOpenings.z,uOpenings.w);
           float edge=smoothstep(.014,.129,bar);
-          vec3 tint=mix(vec3(1.37,1.41,1.53),vec3(1.32,.934,.73),uRoomDay.y);
+          vec3 tint=mix(vec3(1.231,1.274,1.327),vec3(1.301,.976,.836),uRoomDay.y);
           vec3 glazed=sky*mix(tint,vec3(.68,.81,1.07),darkness);
           glazed+=vec3(.91,.986,1.08)*((1.-darkness)*.033+rim*.047);
-          glazed+=vec3(.97,.989,1.)*shine*(.22+darkness*.32+rim*.18);
+          glazed+=vec3(.97,.989,1.)*shine*(.107+darkness*.261+rim*.143);
           // At dusk the darkening pane picks up the opposite wall jambs.
           if(darkness>.1&&uRoomDay.z<.5){
             vec3 hit=lv+inside*(2.*uChamber.y/max(.001,abs(ray.x)));
@@ -308,15 +375,28 @@ function* assembleRooms(B) {
           // Tie the horizon to the courtyard floor behind the actual wings.
           float slope=ray.y/max(.001,-ray.z);
           vec2 uv=vec2(vMapUv.x,clamp(.522+.72*slope,.02,.97));
-          vec3 sky=texture2D(map,uv).rgb;
+          vec3 sky=courtyard(map,uv);
           vec3 tint=mix(vec3(1.45,1.69,2.24),vec3(1.39,.958,.865),uRoomDay.y);
           diffuseColor.rgb=sky*mix(tint,vec3(.77,.88,1.076),darkness);
-        }`:`
+        }else diffuseColor.rgb=courtyard(map,vMapUv);`:`
         vec2 light=roomLightField(roomP,vec3(0.,1.,0.),uRoomDay.z)*(1.-darkness);
         vec3 cool=mix(vec3(.78,.968,1.22),vec3(1.29,.781,.528),uRoomDay.y);
-        float sky=mix(.779,.681,darkness);
+        vec3 base=interiorFill(roomP,vec3(0.,1.,0.),darkness,uRoomDay.y,light.x);
         float desk=${kind==='desk'?'1.':'0.'};
-        vec3 tone=vec3(sky+desk*.153)+light.x*.316*cool+light.y*vec3(.613,.536,.365);
+        vec3 beams=mix(vec3(.993,.877,.696),vec3(1.32,.717,.329),uRoomDay.y);
+        vec3 tone=base*base*(.806+desk*.184)+light.x*.342*cool+light.y*beams;
+        if(uChamber.x==5000.&&desk>.5){
+          // Three double-sided reading lamps per table. The shade
+          // screens the brass column and throws light across both pads.
+          float x=abs(lv.x)-3.484;
+          x-=1.09*clamp(floor(x/1.09+.5),-1.,1.);
+          float z=roomBar(lv.z-.58,3.95);
+          float r2=x*x*3.87+(z-.145)*(z-.145)*3.09;
+          float beam=(1.-smoothstep(.283,1.42,r2))/(1.+r2*1.67);
+          float foot=1.-smoothstep(.092,.19,length(vec2(x,z)));
+          tone+=vec3(.926,.685,.353)*beam*(.422+.631*darkness);
+          tone*=1.-.46*foot;
+        }
         float gleam=0.;
         if(uRoomDay.z<.5&&ray.y<-.01){
           vec3 r=vec3(ray.x,-ray.y,ray.z);
@@ -359,8 +439,8 @@ function* assembleRooms(B) {
         }
         diffuseColor.rgb=diffuseColor.rgb*tone+gleam*vec3(.883,.961,1.);
       `;
-      shader.fragmentShader=common+'\n'+shader.fragmentShader.replace('#include <map_fragment>',`
-        #include <map_fragment>
+      shader.fragmentShader=common+panes+'\n'+shader.fragmentShader.replace('#include <map_fragment>',`
+        ${kind==='window'?'':'#include <map_fragment>'}
         {
           vec3 lv=roomP-vec3(uChamber.x,0.,0.);
           vec3 ray=normalize(roomP-cameraPosition);
@@ -404,63 +484,110 @@ function* assembleRooms(B) {
   // A few forked crowns provide porous silhouettes at the windows. Each
   // season uses the same limb positions. In winter bare trees and evergreen
   // accents both remain visible between the lecture buildings.
-  function treeStudy(shape,season,dark) {
-    const saved=seed;seed=82641+shape*157;
-    const c=paper(152,194),conifer=shape===3,flower=shape===1&&season===0;
+  // Draw each specimen once in leaf and once after leaf fall, using the
+  // same branch stream. Interpolating the two never moves the trunk.
+  function treeStudy(shape,bare) {
+    const pine=shape===3,thin=shape===2;
+    const twig=randomSeed(82641+shape*157),leaf=randomSeed(27173+shape*73);
+    const c=paper(152,194,compactRooms?1:1.5);
     c.translate(0,14);
-    const trunk=dark?'#182638':season===3?'#574a42':'#484537';
-    const leaves=dark?['#122739','#1e384a','#294252','#354e60']:
-      conifer?['#1c4239','#2d5547','#45674d',season===3?'#c5d6dd':'#6f8757']:
-      flower?['#864e5e','#c37888','#dfa4aa','#ffdbd3']:
-      season===2?(shape===2?['#7b3731','#984c30','#b65929','#e68b43']:
-        ['#795132','#be7f2e','#da9d33','#fad05a']):
-      shape===1?['#2c492e','#3e673b','#6b933d','#a6bc58']:
-        ['#1e402d','#385d37','#597d3d','#8da454'];
-    c.lineCap='round';
-    const axis=[12,-9,3,-2][shape],crowns=[];
-    const lift=(x,y,r)=>{
-      // Offset the sunlit tips and leave the opposite side in shade.
-      const shade=+(y>67)+(+((x>78)&&!conifer));
-      for(let i=0;i<25;i++){
-        const a=random()*TAU,s=Math.sqrt(random())*r;
-        const dx=Math.cos(a)*s,dy=Math.sin(a)*s;
-        const tint=1+(dy<0?1:0)+(dx+dy<-.49*r?1:0);
-        const colour=leaves[Math.max(0,tint-(random()*2<shade?1:0))];
-        if(i<14)dot(c,x+dx,y+.81*dy,1.7+random()*2.67,colour);
-        for(let j=0;j<5;j++)rect(c,x+dx+random()*12-7,y+.78*dy+random()*9-6,
-          1+random()*2.77,1+random()*1.5,colour);
-      }
-    };
-    path(c,[[73,180],[74,107],[76+axis,19],[79,106],[80,180]],trunk);
-    for(let i=0;i<20;i++){
-      const y=120-i*4.8,s=i%2?-1:1,x=76+axis*(109-y)/90;
-      const length=conifer?Math.max(3,y*.344):
-        (shape===2?25:42)*(.408+.743*random())*Math.min(1,y/64);
-      const X=x+s*length,Y=conifer?y+3:y-7-random()*Math.min(37,y*.42);
-      const a=x+s*length*.56,b=Y+(y-Y)*.34+1;
-      line(c,[[x,y],[a,b],[X,Y]],trunk,Math.max(.76,(20-i)*.101));
-      for(let j=0;j<3;j++){
-        const k=.526+.373*j/2;
-        const o=x+(X-x)*k+random()*9-4,t=(y+(Y-y)*k)-random()*11;
-        line(c,[[a,b],[o,t],[o+3*s,t-5]],trunk,.87);
-        if(season===3&&!conifer){
-          line(c,[[o,t],[o-4*s,t-6],[o,t-10]],trunk,.64);
-          line(c,[[o-3*s,t-5],[o-8*s,t-8]],trunk,.49);
-        }else if(j!==1)crowns.push([o,t,conifer?7:10+random()*4]);
+    const trunk=bare?'#635248':'#454037',branch=bare?'#534039':'#493a2b';
+    const greens=pine?['#1c3934','#294e44','#4d7161',bare?'#cadae2':'#708b71']:
+      shape===1?['#354423','#566c30','#829444','#b1bf69']:
+        ['#1d3d2e','#385d37','#647d40','#91a254'];
+    // Reuse a small cluster with a shaded heart and a ragged perimeter.
+    const sprays=[];
+    if(pine||!bare)for(let k=0;k<5;k++){
+      const g=paper(48,42);
+      sprays.push(g.canvas);
+      const t=14+k%3;
+      const shade=g.createRadialGradient(24,21,0,24,21,16.3);
+      shade.addColorStop(0,greens[0]);shade.addColorStop(.7,greens[1]+'b7');
+      shade.addColorStop(1,greens[1]+'00');
+      dot(g,24,21,17,shade);
+      for(let i=0;i<16;i++){
+        const a=(i*.618+leaf()*.185)*TAU,r=Math.sqrt(leaf())*t;
+        const u=24+Math.cos(a)*r,v=21+Math.sin(a)*r*.802;
+        const tier=Math.floor((34-v)*.097+leaf()-.25);
+        const tone=greens[Math.max(0,Math.min(3,tier))];
+        g.beginPath();
+        for(let j=0;j<9;j++){
+          const x=u+leaf()*10-5,y=v+leaf()*8-4;
+          const w=1.25+leaf()*2.426,h=pine?.847:1.27+leaf()*.849;
+          g.moveTo(x-w,y);g.quadraticCurveTo(x,y-1.6*h,x+w,y-.28*h);
+          g.quadraticCurveTo(x,y+1.31*h,x-w,y);
+        }
+        g.fillStyle=tone;g.fill();
       }
     }
-    for(const crown of crowns)lift(...crown);
-    seed=saved;
+    const crowns=[];
+    function stem(x,y,u,v,w,r){
+      const d=Math.max(.1,Math.hypot(u-x,v-y)),a=(y-v)/d,b=(u-x)/d;
+      const half=w*.5;
+      path(c,[[x-half*a,y-half*b],[x+half*a,y+half*b],
+        [u+r*a,v+r*b],[u-r*a,v-r*b]],w>2.8?trunk:branch);
+      if(w>1.71)line(c,[[x-.46*half*a,y-.46*half*b],[u-.56*r*a,v-.56*r*b]],'#ac987464',.74);
+      if(bare&&Math.abs(b)>.49&&w>1.09)line(c,[[x,y-.46*w],[u,v-.96*r]],'#d9e5ef',.72);
+    }
+    let x=76,y=180;
+    const lean=[.93,-.77,.28,-.15][shape];
+    c.lineCap='round';c.lineJoin='round';
+    const n=pine?15:11;
+    for(let j=0;j<=n;j++){
+      const t=j/n,v=121-108*t,u=x+lean+(twig()-.5)*(pine?1.81:4.31);
+      const w=4.34*(1.-t)+.49;
+      stem(x,y,u,v,j?w+.44:7.32,w*.5);
+      if(!j)line(c,[[x-1.54,y],[u-1.06,v]],'#b8986b90',.979);
+      x=u;y=v;
+      for(const side of sides){
+        const reach=(pine?47*(1-t)+3:(thin?28:45)*Math.min(1.,1.67*(1.-t)+.13))*(.53+.62*twig());
+        const a=x+side*reach,b=y+(pine?(.47+twig()*.32)*reach-7:-(9+(thin?1.2:.749)*reach*twig()));
+        const m=x+side*reach*(.32+.341*twig());
+        const h=y+(b-y)*(.24+.47*twig())+(pine?6:twig()*17-8);
+        const gauge=.494+(1-t)*(pine?1.17:2.19);
+        stem(x,y,m,h,gauge,gauge*.342);
+        stem(m,h,a,b,gauge*.696,.228);
+        c.beginPath();
+        for(let k=0;k<4;k++){
+          const q=.29*k+.127*twig();
+          const xx=m+(a-m)*q,yy=h+(b-h)*q;
+          const reach=(pine?5:9)+twig()*(pine?8:16);
+          const endX=xx+reach*(twig()*1.297-.382)*side;
+          const endY=Math.max(-4,yy-reach*(pine?.47:.821));
+          const joint=xx+(endX-xx)*.47+(twig()-.5)*7;
+          const elbow=yy+(endY-yy)*(.34+.33*twig());
+          c.moveTo(xx,yy);c.lineTo(joint,elbow);c.lineTo(endX,endY);
+          c.moveTo(joint,elbow);
+          c.quadraticCurveTo(joint-4*side,elbow-2,joint+9*twig()-5,endY-5*twig());
+          if(sprays.length){
+            const r=pine?13+leaf()*12:17+leaf()*16;
+            crowns.push([sprays[Math.floor(leaf()*sprays.length)],endX-r*.5,endY-r*.39,r,r*.824]);
+          }
+        }
+        c.strokeStyle=branch;c.lineWidth=.391+twig()*.421;c.stroke();
+      }
+    }
+    for(const crown of crowns)c.drawImage(...crown);
+    for(const spray of sprays)spray.width=spray.height=1;
     return c.canvas;
   }
-  function skyline(season,night) {
-    // One reused panorama per lighting/season change. Its random stream is
-    // independent of the furnishings, so scenery changes never move a stool.
-    const savedSeed=seed;
+  // Initialise the room view once. Recolour it under the same sun and
+  // cloud front as the street without re-rasterising a panorama at dusk.
+  function skyline(){
+    const saved=seed,c=paper(1536,896,compactRooms?.625:1);
+    for(const bare of [false,true]){
+      c.save();
+      if(bare)c.translate(0,448);
+      c.beginPath();c.rect(0,0,1536,448);c.clip();
+      drawView(c,bare);
+      c.restore();
+    }
+    seed=saved;
+    vista.map=texture(c);
+  }
+  function drawView(c,bare){
     seed=190227;
-    const c=vista.map?vista.map.image.getContext('2d'):paper(1536,448);
-    const sky=night>.7?['#101a39','#1a3658','#485b72']:night>.1?['#597592','#deb292','#ffc797']:
-      season===3?['#b8d3e4','#e7eff2','#cfdde0']:['#96ceec','#d7e8ed','#f7eed5'];
+    const sky=bare?['#91b7d3','#cddce5','#e9e3cf']:['#6da9d9','#b8d5e1','#f7e5cc'];
     rect(c,0,0,1536,448,gradient(c,0,0,0,325,...sky));
     // Keep a clear zenith. Each degree of elevation occupies fewer
     // pixels near the top of the terrace dome than near the horizon.
@@ -468,79 +595,101 @@ function* assembleRooms(B) {
     for(let i=0;i<80;i++) {
       const x=1536*random(),y=353+random()*628,r=random()*84+15;
       const patch=c.createRadialGradient(x,y,3,x,y,r*1.7);
-      patch.addColorStop(0,night>.7?'#69809710':'#fff8ed44');
+      patch.addColorStop(0,'#fff8ed68');
       patch.addColorStop(1,'#fff8ed00');
       rect(c,x-r*2,y-r*2,r*4,r*4,patch);
     }
     c.restore();
+    // Stars share the window mask, behind the skyline and branches.
+    c.save();c.scale(1,.285);
+    c.globalCompositeOperation='destination-out';
+    for(let j=0;j<148;j++)dot(c,1536*random(),109+362*random(),.61+random()*1.22,'#000000ae');
+    c.translate(1028,243);c.rotate(-.78);
+    c.beginPath();c.arc(0,0,19,-PI/2,PI/2,true);
+    c.bezierCurveTo(-12,11,-12,-11,0,-19);c.fillStyle='#000000ed';c.fill();c.restore();
     for(let i=0;i<3;i++) {
       const pts=[[0,449]];
       for(let x=0;x<=1540;x+=4)pts.push([x,181+37*i+Math.sin(x*.009+i*3)*30+
         Math.cos(x*.022+.6*i)*13+Math.sin(x*.047+i)*5+random()*4]);
-      pts.push([1540,449]);path(c,pts,(night>.7?['#39526b','#2b445b','#243c54']:['#a6bec7','#8caeaa','#6c9991'])[i]);
+      pts.push([1540,449]);path(c,pts,(['#a6bec7','#8caeaa','#6c9991'])[i]);
     }
-    const dark=night>.7;
     for(let i=0;i<12;i++) {
       const x=i*143-68,y=196+Math.floor(random()*78),w=96+random()*71;
-      const wall=pick(dark?['#33465d','#283c51','#344b5c']:['#dfc7aa','#dcd6bf','#b79580','#b77356','#aebcc2']);
-      const cornice=dark?'#182d42':season===3?'#f0f0e8':'#78655c';
+      const wall=pick(['#dfc7aa','#dcd6bf','#b79580','#b77356','#aebcc2']);
+      const cornice=bare?'#f0f0e8':'#78655c';
       rect(c,x+w*.49,y-12,19,17,wall);rect(c,x+w*.49-1,y-13,21,2,cornice);
-      rect(c,x,y,w,171,wall);rect(c,x+w-19,y,19,171,dark?'#0b192b50':'#5238445b');
+      rect(c,x,y,w,171,wall);rect(c,x+w-19,y,19,171,'#52384467');
       if(i%3===1){
-        path(c,[[x-4,y],[x+22,y-14],[x+w-27,y-14],[x+w+2,y]],dark?'#253247':'#893e33');
+        path(c,[[x-4,y],[x+22,y-14],[x+w-27,y-14],[x+w+2,y]],'#893e33');
       }
       rect(c,x-3,y-4,w+5,5,cornice);rect(c,x,y,w,4,'#271a253c');
+      for(let j=1;j<5;j++){
+        const t=x+12+(w-24)*j/5;
+        rect(c,t,y+4,1.08,156,'#412c2221');
+        rect(c,t-1,y+4,1.08,156,'#ffebdc33');
+      }
+      rect(c,x+2,y-1,1.47,150,'#645d58a1');
+      rect(c,x+w-3,y+2,1.73,151,'#534744c2');
       for(let f=y+8;f<345;f+=20){
-        rect(c,x-1,f+13,w+2,1.66,dark?'#546473':'#fff9e3b7');
+        rect(c,x-1,f+13,w+2,1.66,'#fff9e393');
         for(let k=5;k<w-8;k+=13) {
-          rect(c,x+k,f,9,13,dark?'#182a41':'#71685e');
-          rect(c,x+k+1,f+1,7,11,pick(night>.1?['#ebbb7a','#304869','#203755','#ffe7b7','#827767','#223c5a','#24395a']:['#587f97','#5e7e8a','#89a8bd']));
+          rect(c,x+k,f,9,13,'#524944');
+          rect(c,x+k+1,f+1,7,11,pick(['#3c5668','#435a61','#7598b1','#60819b']));
+          if(random()<.48){
+            c.globalCompositeOperation='destination-out';
+            rect(c,x+k+1,f+1.1,7,10.8,random()<.39?'#00000086':'#000000de');
+            c.globalCompositeOperation='source-over';
+          }
+          rect(c,x+k-1,f+13,11,1,'#5c4d4267');
           rect(c,x+k+4,f,1,12,'#dddcd47f');rect(c,x+k,f+4,9,1,'#dbded18a');
         }
       }
     }
-    const trees=[0,1,2,3].map(k=>treeStudy(k,season,dark));
+    const trees=[0,1,2,3].map(k=>treeStudy(k,bare));
     rect(c,0,335,1536,113,gradient(c,0,335,0,448,
-      ...(dark?['#182730','#0c191f']:season===3?['#bdceda','#e6edf0']:['#56723e','#829944'])));
-    rect(c,0,387,1536,13,dark?'#22323a':season===3?'#a6b4b6':'#a59e88');
-    rect(c,0,387,1536,2,dark?'#334554':'#cec8ad');
+      ...(bare?['#bdceda','#e6edf0']:['#56723e','#829944'])));
+    rect(c,0,387,1536,13,bare?'#a6b4b6':'#a59e88');
+    rect(c,0,387,1536,2,'#cec8ad');
+    for(let x=0;x<1536;x+=22){
+      line(c,[[x,389],[x+(x-768)*.013,400]],'#60534059',.562);
+    }
+    const old=seed;
+    for(let k=0;k<3721;k++){
+      const x=random()*1536,y=random()*104+342;
+      if(y<387||y>400)rect(c,x,y,.944+random()*8,1.41,k%2?'#31433129':'#f5f4c226');
+    }
+    seed=old;
     for(let j=0;j<86;j++){
       const x=j*18,y=333+4*Math.cos(j*.38);
-      rect(c,x,y,18,14,dark?'#101e28':season===3?'#687e79':'#365a34');
-      rect(c,x,y,18,4,dark?'#294150':season===3?'#e9e8e3':'#779344');
+      rect(c,x,y,18,14,bare?'#687e79':'#365a34');
+      rect(c,x,y,18,4,bare?'#e9e8e3':'#779344');
     }
     for(let k=0;k<3;k++){
-      rect(c,0,150,1536,298,dark?'#5776961b':k?'#cde5e826':'#d9e9e936');
+      rect(c,0,150,1536,298,k?'#cde5e811':'#d9e9e932');
       const pitch=49+41*k;
       for(let i=0;i*pitch<=1580;i++){
         const x=i*pitch+random()*pitch*.76-29;
         const base=355+49*k+random()*17;
         const h=(.62+.71*random())*(98+84*k);
-        const w=h*(.69+.354*random());
+        const w=h*(.621+.317*random());
         c.save();c.translate(x,base);c.scale(i%2?1:-1,1);
         c.beginPath();c.ellipse(8,0,w*.177,h*.017,.02,0,TAU);
         c.fillStyle='#1620206e';c.fill();
+        const sign=i%2?-1:1;
+        line(c,[[0,0],[-w*.114*sign,h*.019],[-w*.273*sign,h*.026]],'#2326305c',w*.031);
+        c.beginPath();c.ellipse(-w*.261*sign,h*.037,w*.184,h*.014,.013,0,TAU);
+        c.fillStyle='#252e3858';c.fill();
         c.drawImage(pick(trees),-w*.5,-h,w,h);
         c.restore();
       }
     }
-    if(!dark&&night>.1)rect(c,0,0,1536,448,gradient(c,0,13,0,413,'#30245900','#5237615a','#152030bd'));
     for(const tree of trees)tree.width=tree.height=1;
-    if(night>.7) {
-      c.save();c.scale(1,.285);
-      for(let j=0;j<148;j++)dot(c,1536*random(),109+362*random(),.61+random()*1.22,'#fcf8dfc9');
-      c.translate(1028,243);c.rotate(-.78);
-      c.beginPath();c.arc(0,0,19,-PI/2,PI/2,true);
-      c.bezierCurveTo(-12,11,-12,-11,0,-19);c.fillStyle='#fff0c6';c.fill();c.restore();
-    } else rect(c,0,0,1536,448,gradient(c,0,0,1536,40,'#e4f6ff30','#fffceb24','#d2ebfc3e'));
-    // Blend the upper few texels to one colour where all azimuths meet.
+    // Blend the zenith on the terrace dome.
     rect(c,0,0,1536,67,gradient(c,0,0,0,67,sky[0],sky[0]+'aa',sky[0]+'00'));
-    seed=savedSeed;
-    if(vista.map)vista.map.needsUpdate=true;
-    else vista.map=texture(c);
   }
   const vista=daylightMaterial(new T.MeshBasicMaterial({side:T.DoubleSide,toneMapped:false}),'window');
-  let vistaState=-1;
+  const vistaAir={value:new T.Vector3()};
+  const vistaGrowth=typeof uniforms!=='undefined'&&uniforms.uGrowth||{value:new T.Vector4(0,1,0,0)};
   // Ground texture uses the same footprint as player collision. Soft contact
   // shadows are drawn into the tile pattern rather than individual decal meshes.
   const grains=new Map();
@@ -3162,7 +3311,9 @@ function* assembleRooms(B) {
           sheen=.063*roomBand(span,.39,.98)*side;
         }
         vec3 neutral=mix(diffuseColor.rgb,outgoingLight,.61)*vec3(.918,.989,1.049);
-        vec3 fill=vec3(.862-.103*uRoomDay.x+.04*n.y)+sun.x*.41*cool+sun.y*vec3(.663,.574,.401);
+        vec3 base=interiorFill(roomP,n,uRoomDay.x,uRoomDay.y,sun.x);
+        vec3 beams=mix(vec3(1.21,1.18,.95),vec3(1.87,1.02,.482),uRoomDay.y);
+        vec3 fill=base*base*(.806+.073*n.y)+sun.x*.391*cool+sun.y*beams;
         outgoingLight=neutral*contact*fill+sheen*vec3(.836,.938,1.)*contact;
        }
        #include <opaque_fragment>
@@ -5471,7 +5622,7 @@ function* assembleRooms(B) {
   buildFifthLevels({entries,shell,fern,reader,meal,steam,rect,foodSurface,counterShield,...fifthBoards});
   // The individual rooms retain their packed poses, not the build scratch.
   reader.shapes=reader.work=null;
-  let active=null,lastLight=-1;
+  let active=null;
   // The reading room uses the library's rotated campus grid. The glazed
   // end of the court is at local -Z and the opposite wall is solid.
   const bearing=typeof uniforms!=='undefined'?uniforms.uLingxiRoof?.value.w||0:0;
@@ -5526,9 +5677,12 @@ function* assembleRooms(B) {
       if(room.X===5600)roomSun.value.set(axisX*sun.x-axisZ*sun.z,sun.y,axisZ*sun.x+axisX*sun.z,direct);
       else roomSun.value.set(sun.x,sun.y,sun.z,direct)
     }
-    const next=season+4*(n>.7?2:n>.1?1:0);
-    if(vistaState!==next&&room.materials.has(vista)){skyline(season,n);vistaState=next;}
-    if(lastLight!==n){vista.color.setRGB(1-.12*n,1-.09*n,1-.07*n);lastLight=n;}
+    if(room.materials.has(vista)){
+      if(!vista.map)skyline();
+      const fog=ctx.climate?.haze||0;
+      if(typeof uniforms!=='undefined')vistaAir.value.set(uniforms.uWeather.value.y,fog,
+        season===3?1-(uniforms.uSeasonTurn?.value||0):0);
+    }
     for(const update of room.updates)update(time,dt,ctx);
   });
   return entries;
