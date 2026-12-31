@@ -261,6 +261,52 @@ function stairFront(f,len,bays,h,floors,color,style,red){
  f.facade([u,0,0],[half,0,0],h,n,floors,color,style,bays-n);
  for(const x of [-u,u])f.box(x,h*.5,.091,.238,h,.244,red?'#cbb699':'#d5d3c8');
 }
+// A5 sits across the slope. Continue the edges of each glazed stair
+// into the exposed retaining wall. High vents step out on the lower
+// side only, with a folded metal blade and a projecting stone sill.
+function libraryPlinth(f,len,bays,batch){
+ if(!batch){
+  const previous=forcedLOD;
+  try{forcedLOD=2;batch=faceBatch(f.x,f.z)}finally{forcedLOD=previous}
+ }
+ const pitch=len/bays,n=floor((bays-1)*.5),u=len*.5-pitch*n;
+ const stone='#b5b3a8',reveal='#787c78';
+ function strip(l,r,a,b,y,z,c,m='stone'){
+  f.face([[l,a,b],[r,a,b],[r,y,z],[l,y,z]],c,m,batch)
+ }
+ function vent(x,y,w,panels){
+  const l=x-w*.5,r=x+w*.5,top=y+1.026;
+  // Louvres share their folds. There is no coplanar dark backing.
+  for(let k=0;k<3;k++){
+   const h=y+k*.342;
+   strip(l,r,h,.18,h+.221,.243,'#36454b','metal');
+   strip(l,r,h+.221,.243,h+.342,.18,'#748383','metal')
+  }
+  strip(l-.12,r+.12,y-.165,.129,y-.05,.257,stone);
+  strip(l-.12,r+.12,y-.05,.257,y,.18,'#c5c4b9');
+  strip(l-.12,r+.12,top,.18,top+.144,.134,reveal);
+  for(const s of [-1,1]){
+   const a=x+s*w*.5,b=a+s*.12;
+   f.face([[a,y,.244],[b,y,.133],[b,top,.133],[a,top,.244]],reveal,'stone',batch)
+  }
+  for(let i=1;i<panels;i++){
+   const a=l+w*i/panels;
+   strip(a-.067,a+.067,y,.258,top,.258,'#a4a89f','metal')
+  }
+ }
+ for(const s of [-1,1]){
+  const x=s*u,y=f.g(x,.216)-.14;
+  strip(x-.137,x+.137,y,.242,.418,.242,stone);
+  for(const t of [-1,1]){
+   const a=x+t*.137,b=x+t*.209;
+   f.face([[a,y,.242],[b,y,.13],[b,.418,.13],[a,.418,.242]],reveal,'stone',batch)
+  }
+  const mid=s*(u+n*pitch*.5),w=pitch*(n-.497);
+  if(max(f.g(mid-w*.5,.24),f.g(mid+w*.5,.24))< -2.785)vent(mid,-2.141,w,n)
+ }
+ if(max(f.g(-u,.24),f.g(u,.24))< -5.823)vent(0,-4.897,2*u-.986,bays-2*n);
+ return batch
+}
 function blockRoof(edge,p,type,level,color,red,bare){
  const {front:f,len}=edge;
  const depth=max(...p.map(([x,z])=>(f.x-x)*f.s+(f.z-z)*f.c));
@@ -542,7 +588,7 @@ function* secondaryBlocks(B){
    area+=a[0]*b[1]-a[1]*b[0];longest=max(longest,hypot(b[0]-a[0],b[1]-a[1]))
   }
   if(type!=='shop')blockFooting(B,p,area,low,base,min(.562,pitch*.118),red);
-  let longFace;
+  let longFace,retaining;
   const edges=[],details=[];
   for(let i=0;i<p.length;i++){
    let a=p[i],b=p[(i+1)%p.length];if(area>0)[a,b]=[b,a];
@@ -576,6 +622,8 @@ function* secondaryBlocks(B){
     if(!stair&&!balcony&&nBays===2)
      front.box(0,h*.5,.078,.273,h,.234,red?'#965144':'#dfdbcd')
    }
+   if(id===231922799&&stair&&front.g(0,.2)<-pitch)
+    retaining=libraryPlinth(front,len,nBays,retaining);
    if(!c)continue;
    front.box(0,h-.15,.097,len+.23,.172,.395,red?'#673e36':'#b7a991');
    if(type==='shop'&&!shopfront)front.box(0,.3,.07,len+.04,.62,.16,'#867c71');

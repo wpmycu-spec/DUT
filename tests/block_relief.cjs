@@ -7,7 +7,9 @@ const T=require('../assets/three.min.js');
 const world=JSON.parse(read('assets/world.json'));
 const ids=[232259612,1038730281,1038730282,233806463,277568657,277568622,277568814,233806548,
  1384290165,233806458,1381605743];
-world.buildings=world.buildings.filter(b=>ids.includes(b.id));
+// Append the off-campus site after the existing seeded fixtures.
+const library=world.buildings.find(b=>b.id===231922799);
+world.buildings=world.buildings.filter(b=>ids.includes(b.id)).concat(library);
 const source=['core','grading','cycling','blocks'].map(n=>read('src/'+n+'.js')).join('\n');
 const game=Function('THREE','WORLD',source+`
  fitStreetGrades();indexCampusRoads();
@@ -19,7 +21,7 @@ const game=Function('THREE','WORLD',source+`
   try{return plinth.apply(this,arguments)}finally{footing=false}
  };
  blockType=b=>{
-  target={b,panels:[],boxes:[],windows:[]};records.push(target);
+  target={b,panels:[],boxes:[],windows:[],relief:[]};records.push(target);
   return classify(b)
  };
  api.box=function(x,y,z,w,h,d,c,a,m){
@@ -30,17 +32,18 @@ const game=Function('THREE','WORLD',source+`
   target.windows.push({a,b,h,bays,rows,style,w:hypot(a[0]-b[0],a[2]-b[2])});
   return grid.apply(this,arguments)
  };
- polygonFace=function(p,c,m,uv){
+ polygonFace=function(p,c,m,uv,nrm,batch){
   // The stepped infill in a hillside bay has the same stone finish,
   // but only the continuous outer plinth needs a mitre at every corner.
   if(footing&&(m==='ashlar'||m===MM.ashlar))target.panels.push({p,uv});
+  if(target.b.id===231922799&&batch?.lod===2)target.relief.push({p,m,batch});
   return poly.apply(this,arguments)
  };
  genericCampus(B);
- return {records,batches,triBatches,passable,objects,inPoly,segD2,forcedLOD,shapeStats};
+ return {records,batches,triBatches,passable,objects,inPoly,segD2,forcedLOD,shapeStats,terrain};
 `)(T,world);
 const {records,batches,triBatches,objects,inPoly,segD2}=game;
-assert.equal(records.length,ids.length);
+assert.equal(records.length,ids.length+1);
 assert.equal(game.forcedLOD,0);
 const geometry=new T.BoxGeometry(),material=new T.MeshBasicMaterial({side:T.DoubleSide});
 const solids=[];
@@ -54,7 +57,7 @@ for(const q of triBatches.values()){
 }
 const near=(a,b,name)=>assert(Math.abs(a-b)<.0003,name+' '+a+' vs '+b);
 let corners=0,sights=0,grilles=0,stairs=0,returns=0,plants=0,shallow=0,caps=0;
-for(const {b,panels,windows,boxes} of records){
+for(const {b,panels,windows,boxes,relief} of records){
  const home=objects.items.find(o=>o.id===b.id);
  // Outside masonry follows the true offset polygon, including inside corners.
  assert.equal(panels.length,b.p.length,b.id+' missing plinth');
@@ -79,6 +82,22 @@ for(const {b,panels,windows,boxes} of records){
    assert(Math.min(a[2],other[2])<0&&Math.max(a[2],other[2])>.4);
    returns++;
   }
+ }
+ if(b.id===231922799){
+  assert.equal(new Set(relief.map(o=>o.batch)).size,1,'A5 missing its shared near batch');
+  assert(relief.reduce((n,o)=>n+o.p.length-2,0)<=480);
+  assert(!b.door&&!home.canopy);
+  const exposed=new Set();
+  for(const {p,m} of relief)for(const [x,y,z] of p){
+   const ds=b.p.map((a,i)=>segD2(x,z,a,b.p[(i+1)%b.p.length]));
+   const d=Math.min(...ds);
+   assert(!inPoly(x,z,b.p)&&d<.26**2,'A5 retaining detail outside the wall clearance');
+   if(m==='metal'){
+    assert(y>game.terrain(x,z)+.6,'A5 vent meets the hillside');
+    exposed.add(ds.indexOf(d))
+   }
+  }
+  assert(exposed.size>=5,'A5 exposed segments still bare');
  }
  const rain=boxes.filter(o=>o.c==='#d1d4cb');
  assert(rain.length<=1,'repeated extraction run');
