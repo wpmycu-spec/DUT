@@ -23,7 +23,7 @@ const build=Function('THREE','WORLD',[
     elapsed+=delta;time=t;w.update(delta);cloudDrift(w.skySeconds());
     const read=k=>uniforms[k].value.toArray();
     return {season,period:w.period,slot:w.sunSlot,icon:w.icon,clock:w.timeText(),...w.capture(),
-     light:read('uDirect'),sun:read('uSun'),flow:read('uFlow'),cloud:uniforms.uSkyTime.value,
+     light:read('uDirect'),sun:read('uSun'),flow:read('uFlow'),deck:read('uCloudDeck'),cloud:uniforms.uSkyTime.value,
      ground:!!terrainMaterial.defines.WINTER_GROUND,mask:read('uWeather'),wet:uniforms.uWet.value,haze:scene.fog.density,
      turn:uniforms.uSeasonTurn.value,growth:read('uGrowth'),fill:read('uSkyFill'),bounce:hemi.intensity,
      mist:uniforms.uMorningMist.value,fog:uniforms.uFogDensity.value,
@@ -88,6 +88,8 @@ test('a suspended laptop and a late arrival draw the same four seasons, clouds a
   assert.equal(x.ground,x.season===3);
   assert.equal(x.clock,Math.floor(4+i/60)%24+'点');
   assert(x.sun.every(Number.isFinite)&&Math.abs(Math.hypot(...x.sun)-1)<1e-8);
+  const [u,v,z,veil]=x.deck;
+  assert(Math.hypot(u,v)<1+z&&veil>=0&&veil<=1,'clouds left the projected sky');
   assert(x.haze>=.0013&&x.haze<.003+.0028*x.mist);
   assert(x.mist>=0&&x.mist<=1&&x.fog===0);
   if(x.mist)assert(x.skyHour>4.7&&x.skyHour<7.65&&x.mask[0]===0);
@@ -118,7 +120,7 @@ test('season changes retain moon position and the snow bounce fades before the c
   assert.equal(at.turn,1);
   for(const adjacent of [before,after]){
    assert(Math.abs(at.bounce-adjacent.bounce)<.0001);
-   for(const k of ['sun','flow','fill'])assert(at[k].every((v,j)=>Math.abs(v-adjacent[k][j])<.0002),k);
+   for(const k of ['sun','flow','deck','fill'])assert(at[k].every((v,j)=>Math.abs(v-adjacent[k][j])<.0002),k);
   }
  }
  // A fixed winter photograph must never inherit the automatic thaw,
@@ -132,6 +134,7 @@ test('season changes retain moon position and the snow bounce fades before the c
  assert.equal(b.sample(0).turn,1);
  b.w.chooseTime('fixed');
  assert.equal(b.sample(0).turn,0);
+ assert(b.sample(0).deck.every(v=>v===0),'the moving projection leaked into the fixed sky');
  b.w.restore({skyTime:'auto',skyHour:4,autoSeason:false});
  assert.equal(b.sample(0).turn,0)
 });

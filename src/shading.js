@@ -248,6 +248,7 @@ async function maskTex(canvas,channel,aniso,checkpoint){
 // the decoded source lets Three recreate the texture after context loss.
 reg('uCloud',null);
 const cloudFlow=reg('uFlow',new T.Vector4(1,0,0,1)).value;
+const cloudDeck=reg('uCloudDeck',new T.Vector4(0,0,0,0)).value;
 const paneMip=reg('uPaneMip',1.88);
 let cloudBearing=0;
 reg('uSkyTime',0);
@@ -256,6 +257,14 @@ function cloudDrift(seconds=elapsed){
  // Limit angular drift so the baked bright edges remain on the sun side.
  const a=cloudBearing+.156*sin(seconds*.00335);
  cloudFlow.x=cos(a);cloudFlow.y=sin(a);
+ // The horizon stays on the rim of the atlas. Keep the length of the
+ // drift below 1 + z so every direction above it remains inside too.
+ // A low summer bank gives way to higher, wind-sheared autumn cloud.
+ const {x,y,z,w}=growth,live=uniforms.uWeather.value.w*(1-uniforms.uBlueHour.value);
+ const west=sin(seconds*.00271),north=sin(seconds*.00193);
+ cloudDeck.set(.26*x-.056*y-.165*z-.096*w+.11*west,
+               .281*x+.08*y+.32*z-.34*w+.076*north,
+               -.13*x+.11*y-.118*z-.19*w,.407*x+.749*z+.87*w).multiplyScalar(live);
  // At the centre of a perspective image a pixel subtends 2/(h*f).
  // The half-width of the cloud projection cancels that factor of two.
  // Use the actual backing store, including dynamic scaling and photos.
@@ -594,6 +603,7 @@ float directShadow(vec3 p,vec3 n){
  return mix(res,1.,smoothstep(.80,1.,border));
 }
 uniform vec4 uFlow;
+uniform vec4 uCloudDeck;
 uniform sampler2D uCloud;
 uniform float uPaneMip;
 vec2 skyUV(vec3 ray);
@@ -771,7 +781,9 @@ vec3 skyLight(vec3 ray){
  return c;
 }
 vec2 skyUV(vec3 ray){
- vec2 uv=ray.xz/(1.+max(.0,ray.y));
+ // Use the same projected direction for cloud shadows, mirrors and glass.
+ float y=max(.0,ray.y);
+ vec2 uv=(ray.xz+uCloudDeck.xy*y)/(1.+y*(1.+uCloudDeck.z));
  return mat2(uFlow.x,uFlow.y,-uFlow.y,uFlow.x)*uv*(1.-.167*uBlueHour);
 }
 vec3 cloudColor(vec3 layer,float ds,float y){
@@ -808,7 +820,7 @@ vec3 skyReturn(vec3 ray,bool pane){
   // Use the sphere projection's local scale for glass. Moving water
   // still needs the wider footprint of the waves themselves.
   vec2 uv=.5+.5*skyUV(ray);
-  vec3 depth=pane?textureLod(uCloud,uv,max(.0,uPaneMip-log2(1.+ray.y))).rgb
+  vec3 depth=pane?textureLod(uCloud,uv,max(.0,uPaneMip-log2(1.+ray.y*(1.+uCloudDeck.z)))).rgb
                  :texture2D(uCloud,uv,1.88).rgb;
   c=mix(c,cloudColor(depth,ds,ray.y),cloudAlpha(depth.g,ray.y)*.89);
  }
@@ -960,9 +972,11 @@ void main(){
  }
  if(snowDusk())c=mix(c,winterClouds(c,ray,ds,y,cut),uBlueHour);
  if(uBlueHour<.9999&&uReflection<.5&&(uLow<.5||uEvening>.35)){
-  // Fine wind-sheared strands above the lower deck. A warped projection
-  // avoids streaks radiating out from a single point near the horizon.
-  vec2 jet=mat2(.935,.356,-.356,.935)*uv*vec2(11.7,19.1)-uSkyTime*vec2(.003,.002);
+  // Stretch the existing high veil into finer strands in colder air.
+  // Keep some warp to break up the radial pattern near the horizon.
+  float stream=uCloudDeck.w;
+  vec2 jet=mat2(.935,.356,-.356,.935)*uv*(vec2(11.7,19.1)+vec2(-5.35,12.8)*stream)
+          -uSkyTime*vec2(.003,.002);
   float cirrus;
   if(uLow>.5){
    // The low-cost pass reuses the much finer cumulus displacement.
@@ -972,7 +986,7 @@ void main(){
    cirrus=.68*no(jet)+.32*no(jet*2.24+15.74);
   }else{
    vec2 bend=texture2D(uGrain,(jet*vec2(.28,.18)+41.3)*.001953125).gb-.5;
-   jet+=bend*vec2(1.162,1.749);
+   jet+=bend*vec2(1.162,1.749)*(1.-.573*stream);
    cirrus=.52*no(jet)+.305*no(jet*2.24+15.74)+.175*no(jet*5.31-3.1);
   }
   vec3 haze=mix(uHorizon,vec3(1.),.62*(1.-uNight));
@@ -981,8 +995,9 @@ void main(){
   float scatter=amber*belt*(.18+.82*ds*ds*ds);
   vec3 blush=mix(vec3(.635,.414,.519),vec3(1.17,.554,.281),ds*ds);
   float veil=(.142-.104*uNight)*smoothstep(.076,.411,y)+.413*scatter;
+  veil+=stream*(.139+.134*amber)*smoothstep(.061,.257,y)*(1.-.71*uNight)*(1.-uWeather.y);
   if(uLow>.5)veil*=smoothstep(.35,.71,uEvening);
-  c=mix(c,mix(haze,blush,amber),smoothstep(.423,.752,cirrus)*veil*(1.-cut)*(1.-uBlueHour));
+  c=mix(c,mix(haze,blush,amber),smoothstep(.423+.048*stream,.752,cirrus)*veil*(1.-cut)*(1.-uBlueHour));
  }
  if(uFineLight>.5){
   float belt=exp(-abs(y-.105)*6.5);

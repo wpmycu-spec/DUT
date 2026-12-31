@@ -28,7 +28,7 @@ const campusWeather=(()=>{
  // The same bank of clouds should not sit over the pavilion all year.
  // Cross the change in wind before sunrise, in the map shared by cloud
  // shadow, sky, glass and water, without moving the solar azimuth.
- const prevailing=[-.097,.195,.411,.019];
+ const prevailing=[-.376,.096,.346,.394];
  // Clear July paving dries first. The front is longer than any drying
  // interval, so even the drying tail can be read directly from the clock.
  const dryAt=[326,294,314];
