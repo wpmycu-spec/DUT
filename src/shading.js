@@ -48,7 +48,7 @@ function makeNoise(){
 const grain=makeNoise();
 reg('uFacePalette',null);reg('uGrain',grain);reg('uTime',0);reg('uSun',V3(1,1,1).normalize());
 reg('uWeather',new T.Vector4(0,0,0,0)); // rain, cloud, particle override, solar cycle
-reg('uFogDensity',0);reg('uMorningMist',0);
+reg('uFogDensity',0);reg('uMorningMist',0);reg('uSeasonTurn',0);
 for(let k of ['uZenith','uHorizon','uDirect','uAmbient','uHaze','uGround'])reg(k,V3());
 for(let k of ['uSeason','uNight','uEvening','uIndoor','uPhoto','uReflection','uLow','uShadowOn','uClip','uLevel'])reg(k,0);
 reg('uSurface',null);reg('uAO',null);reg('uStreet',null);reg('uOcc',null);reg('uLeaves',null);
@@ -316,6 +316,7 @@ const winterEvenings=[null,
  ['#041331','#516f9f','#c3ddff','#8eb4f8','#496396','#375387',[-.84,.384,.564],1,0]
 ];
 const eveningLight=[daylight,summerEvenings,autumnEvenings,winterEvenings];
+const cloudOpacity=[.9,1,.813,.887];
 const seasonalSun=[
  [.53,.91,.68], [.52,1.18,.65], [.54,.756,.724], [.49,.466,.804]
 ];
@@ -357,7 +358,7 @@ function setLighting(periodValue=period,slot=0){
  const low=period===1||period===2||sunSlot===1;
  const sun=uniforms.uSun.value;
  cloudBearing=(low?atan2(1.73,-3.88):atan2(.8734,.6582))-atan2(sun.z,sun.x);
- cloudFlow.z=low?1:0;cloudFlow.w=[.9,1,.813,.887][season];cloudDrift();
+ cloudFlow.z=low?1:0;cloudFlow.w=cloudOpacity[season];cloudDrift();
  sunLamp.position.copy(uniforms.uSun.value).multiplyScalar(150);
  scene.fog=new T.FogExp2(a[4],.0013);
  diffuseLight();
@@ -366,9 +367,9 @@ function setLighting(periodValue=period,slot=0){
 // Project the current sky onto ground, vertical and upward normals once
 // per lighting update. A quadratic through the three values keeps curved
 // stone and tree trunks smooth even where the normal crosses horizontal.
-function diffuseLight(){
+function diffuseLight(thaw=0){
  const u=uniforms,fill=u.uSkyFill.value.elements,key=u.uSunFill.value.elements;
- const snow=season===3?night:0,dusk=u.uEvening.value,cloud=u.uWeather.value.y;
+ const snow=season===3?night*(1-thaw):0,dusk=u.uEvening.value,cloud=u.uWeather.value.y;
  const open=1-night*.315,clear=(1-night)*(1-cloud);
  const direct=(.957+.224*dusk)*(1-.858*night)*(1-.42*u.uBlueHour.value);
  const low=(1-u.uSun.value.y)*clear;
@@ -382,7 +383,7 @@ function diffuseLight(){
  // Lift the underside of a crown and the faces looking away from the
  // sun. Keep the snowy reflector and the night fixtures independent.
  const shade=clear*(season===3?.245:1)*(.029+.018*dusk);
- const openWall=night*(season===3?.028:.016);
+ const openWall=night*.016+snow*.012;
  const keyLight=clear*(1-u.uBlueHour.value);
  let groundGain=1;
  for(let i=0;i<3;i++){
@@ -451,7 +452,7 @@ const sharedGL=terrainLevelGL+fogGL+`
 uniform sampler2D uGrain, uSunMap, uAO, uStreet;
 uniform vec4 uWeather;
 uniform float uTime,uNight,uEvening,uSeason,uIndoor,uShadowOn,uTap,uReflection,uClip,uLow;
-uniform float uFineLight,uBlueHour,uMorningMist;
+uniform float uFineLight,uBlueHour,uMorningMist,uSeasonTurn;
 #ifdef WINTER_GROUND
 #define uSeason 3.
 #endif
@@ -480,7 +481,7 @@ bool snowDusk(){return uBlueHour>.0001;}
 vec3 lampSpill(vec3 source){
  if(uSeason<2.5)return source*uNight;
  float white=smoothstep(.37,.82,min(source.r,min(source.g,source.b))/max(.001,max(source.r,max(source.g,source.b))));
- vec3 tint=mix(vec3(1.),vec3(1.238,.99,.713),white);
+ vec3 tint=mix(vec3(1.),vec3(1.238,.99,.713),white*(1.-uSeasonTurn));
  return source*tint*(uNight+.242*uEvening*smoothstep(.0,.27,uNight));
 }
 // Street luminaires are baked from their actual in-game mounting points.
@@ -1004,6 +1005,9 @@ float poleRadius(float y){
 }
 `;
 const surfaceVS=`
+#ifndef USE_INSTANCING
+ uniform float uSeasonTurn;
+#endif
 #ifdef PROFILE
  ${poleGL}
 #endif
@@ -1104,6 +1108,14 @@ void main(){
    int id=int(finish.x)-2;
    vC=texelFetch(uFacePalette,ivec2(id&255,id>>8),0);
   }
+ #endif
+ #ifndef USE_INSTANCING
+ // Lower the snow lip into the water, leaving the railings, rocks and
+ // dry reeds in the same batch at their surveyed heights.
+ if(abs(vC.a*255.-58.)<.5){
+  p.y-=.369*uSeasonTurn;
+  vC.a=10./255.;
+ }
  #endif
  vN=normalize(mat3(modelMatrix)*norm);
  vP=(modelMatrix*p).xyz;
@@ -1442,7 +1454,7 @@ void main(){
   if(uSeason>2.5&&uNight>.01){
    float rim=exp(-12.4*max(.0,b));
    rebound=rim*smoothstep(.32,.526,seed)*(.151-.073*glass)*(.765+.235*uNight);
-   rebound*=(1.-smoothstep(.104,.437,aa))*smoothstep(.01,.42,uNight);
+   rebound*=(1.-smoothstep(.104,.437,aa))*smoothstep(.01,.42,uNight)*(1.-uSeasonTurn);
   }
   ao*=.77+.23*smoothstep(-.06,.015,b);
   ao*=1.-.18*(1.-smoothstep(.016,.065,abs(f.y-(.50-halfH))))*step(k.x,.035);
@@ -2098,7 +2110,7 @@ void main(){
   float stamped=.0;
   if(uLow<.5&&uReflection<.5&&n.y>.64&&ds<10.)
    stamped=trackMark(p,ds)*smoothstep(.013,.31,cover);
-  cover*=1.-.807*stamped;
+  cover*=(1.-.807*stamped)*(1.-uSeasonTurn);
   c=mix(c,vec3(.929,.955,.988)*(1.+dust),cover)*(1.-.188*stamped);
   sheen*=1.-cover;
   glint*=1.-.83*cover;
@@ -2260,7 +2272,7 @@ void main(){
    spill*=.232+.616*smoothstep(.066,.563,bay.z);
    spill*=smoothstep(2.65,4.12,h)*(1.-smoothstep(22.26,23.24,h));
    float reveal=exp(-.514*abs(abs(wall.x)-10.98))*(1.-smoothstep(19.,24.,h));
-   float strength=facing*(.68+.32*uNight)*smoothstep(.01,.42,uNight)*(1.-smoothstep(177.,245.,ds));
+   float strength=facing*(.68+.32*uNight)*smoothstep(.01,.42,uNight)*(1.-smoothstep(177.,245.,ds))*(1.-uSeasonTurn);
    o+=strength*c*(vec3(.231,.138,.103)+vec3(.248,.24,.123)*(spill+.53*reveal));
   }
  }

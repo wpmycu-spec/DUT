@@ -87,6 +87,14 @@ function lilyRanges(batch){
   index.needsUpdate=true
  }}
 }
+// Move the two existing meshes through the waterline. Pads emerge in
+// spring and sink in late autumn. Only the flowers move in summer.
+function lilyDepth(key,{season,climate},turn){
+ if(!turn)return 0;
+ if(key==='flowers')return .39*turn;
+ const after=climate.hour>=climate.seasonHour;
+ return (season===0&&after||season===2&&!after) ? .16*turn : 0
+}
 function buildWater(){
  streams=new T.Group();scene.add(streams);
  // The low-cost skyline misses open structures. Project their measured
@@ -106,6 +114,7 @@ function buildWater(){
     mesh.visible=!ctx.indoor&&ctx.season!==3&&(key==='pads'||ctx.season===1)&&
      abs(ctx.x+371)<206&&abs(ctx.z+324)<230;
     if(mesh.visible){
+     mesh.position.y=-lilyDepth(key,ctx,uniforms.uSeasonTurn.value);
      ranges.select(ctx);
      mesh.visible=mesh.geometry.drawRange.count>0
     }
@@ -306,7 +315,7 @@ function buildWater(){
    float rim=texture2D(uLakeIce,st).r;
    if(st.x<0.||st.y<0.||st.x>=1.||st.y>=1.)rim=.78;
    field=rim+.37*bed.r+.32*plates.x+.19*grain.z;
-   ice=smoothstep(.32,.50,field)*smoothstep(.09,.27,rim);
+   ice=smoothstep(.32,.50,field)*smoothstep(.09,.27,rim)*(1.-uSeasonTurn);
    dust=clamp(.63*plates.g+.44*bed.b+.38*grain.r,-1.,1.);
    if(uFineLight>.5){
     // A thin vein of trapped air where clear plates meet. Average its
@@ -404,11 +413,11 @@ function buildWater(){
   back*=.71+.31*shadow-.22*shore;
   if(uSeason>2.5&&uNight>.01){
    vec3 cool=mix(vec3(.111,.194,.318),vec3(.033,.072,.141),uNight)*(.72+.28*shadow-.22*shore);
-   back=mix(back,cool,smoothstep(.01,.4,uNight));
+   back=mix(back,cool,smoothstep(.01,.4,uNight)*(1.-uSeasonTurn));
   }
   float edge=1.-cosEye;
   float fres=.154+.67*edge*edge*edge;
-  if(uSeason>2.5)fres+=.107*(1.-cosEye);
+  if(uSeason>2.5)fres+=.107*(1.-cosEye)*(1.-uSeasonTurn);
   // Daylight caught in wave crests and the long amber path below a low sun.
   vec3 o=mix(back,reflected*(.966-.163*shore),fres);
   float specular=clamp(dot(ref,uSun),0.,1.);

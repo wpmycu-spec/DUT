@@ -123,7 +123,7 @@ function lakeSnow(B){
       const width=(pond?1.06:.68)+.36*crest,back=(pond?1.72:1.29)+.36*crest;
       const toe=(pond?.13:.386)+.31*crest+.12*sin(3.1*X-2.31*Z);
       const h=(pond?.301:.174)+.137*crest;
-      const at=(u,y,c)=>put(g,f,x+s*u*side,y,z+side*u,c);
+      const at=(u,y,c)=>put(g,f,x+s*u*side,y,z+side*u,c,MM.snowBank);
       const ground=u=>f.g(x+s*u*side,z+side*u);
       const first=at(-back,ground(-back)-.028,crust);
       at(-width,ground(-width)+(pond?.128:.024)+.087*crest,high);

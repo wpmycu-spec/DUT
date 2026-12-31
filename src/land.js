@@ -747,6 +747,9 @@ function makeGroundMaterial(winter){
      grass*=1.+.118*tuft.y*near;
     }
     grass*=1.-.11*stamped;
+    // Flattened tips appear as the blanket thins, without binding the
+    // summer turf atlas or changing the winter terrain program.
+    grass=mix(grass,vec3(.466,.542,.296)*snow,uSeasonTurn);
    }else{
     vec2 warp=texture2D(uGrain,g*.00073).gb-.5;
     vec2 bed=g+warp*.64;
@@ -875,7 +878,7 @@ function makeGroundMaterial(winter){
       base=mix(base,mulch,pattern*cover*(.19+.746*straw));
      }
     }
-    if(uSeason>2.5)base=mix(base,vec3(.846,.867,.887),.36+.21*f);
+    if(uSeason>2.5)base=mix(base,vec3(.846,.867,.887),(.36+.21*f)*(1.-uSeasonTurn));
    }else if(swatch(base,vec3(111.,95.,78.))||swatch(base,vec3(170.,139.,94.))){
     // The exposed earth inside the kerb. Angular bark chips and short
     // dry fibres settle into the grain without inheriting the slab grid.
@@ -891,7 +894,7 @@ function makeGroundMaterial(winter){
     // way up to the stone edging. Reorient the blade texture as dry mulch.
     paver=0.;
     base*=.915+.164*soilPatch+.163*f2+.087*grit.g;
-    if(uSeason>2.5)base=mix(base,vec3(.829,.857,.889),.61+.289*f);
+    if(uSeason>2.5)base=mix(base,vec3(.829,.857,.889),(.61+.289*f)*(1.-uSeasonTurn));
     else if(pattern>.01){
      vec2 straw=texture2D(uBlade,g*vec2(.238,.434)).gr-.45;
      if(uLow<.5&&uReflection<.5)
@@ -1186,7 +1189,7 @@ function makeGroundMaterial(winter){
      cover=mix(cover,.69+.19*fluff,(1.-smoothstep(.68,1.46,edge))*fresh);
     }
     #endif
-    float exposed=smoothstep(-.39,.04,shelterEdge(vP)+.14*gust);
+    float exposed=smoothstep(-.39,.04,shelterEdge(vP)+.14*gust)*(1.-uSeasonTurn);
     cover*=exposed*(1.-.808*prints)*(1.-.928*letters.x);
     float crust=.992+.069*rind.g+(.062*speckle+.079*grit.x)*(1.-.5*asphalt)+.053*f2;
     base=mix(base,vec3(.929,.955,.988)*crust,cover);

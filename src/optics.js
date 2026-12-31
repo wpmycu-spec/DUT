@@ -640,7 +640,7 @@ const campusLens=(()=>{
     }
    }
    renderer.autoClear=false;renderer.info.autoReset=false;
-   u.mood.value.set(night,uniforms.uEvening.value,season===3?1:0);
+   u.mood.value.set(night,uniforms.uEvening.value,season===3?1-uniforms.uSeasonTurn.value:0);
    u.fine.value=quality===2?1:0;
    if(focus?.distance>0)u.portrait.value.set(focus.distance,focus.amount);
    else u.portrait.value.set(0,0);

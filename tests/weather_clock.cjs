@@ -24,6 +24,7 @@ const build=Function('THREE','WORLD',[
     return {season,period:w.period,slot:w.sunSlot,icon:w.icon,clock:w.timeText(),...w.capture(),
      light:read('uDirect'),sun:read('uSun'),flow:read('uFlow'),cloud:uniforms.uSkyTime.value,
      ground:!!terrainMaterial.defines.WINTER_GROUND,mask:read('uWeather'),haze:scene.fog.density,
+     turn:uniforms.uSeasonTurn.value,fill:read('uSkyFill'),bounce:hemi.intensity,
      mist:uniforms.uMorningMist.value,fog:uniforms.uFogDensity.value,
      fade:w.fade,night}
    }}`].join('\n'));
@@ -76,6 +77,37 @@ test('a suspended laptop and a late arrival draw the same four seasons, clouds a
  assert.deepEqual(x,a.sample(t-.6));
  assert.deepEqual(a.sample(t+year*17+490),b.sample(t+year*17+490));
  assert.notEqual(a.sample(t+year*17+490).weatherPhase,a.sample(t+year*17+490+day).weatherPhase)
+});
+test('season changes retain moon position and the snow bounce fades before the calendar turns',()=>{
+ const a=make();
+ a.join(epoch-60);
+ for(let i=0;i<4;i++){
+  const t=epoch+i*day;
+  const frames=[-30,-15,-1/60,0,1/60,15,30].map(dt=>a.sample(t+dt));
+  const [early,settling,before,at,after,rising,late]=frames;
+  assert.equal(before.season,(i+3)%4);
+  assert.equal(at.season,i);
+  assert.equal(early.turn,0);assert.equal(late.turn,0);
+  assert(settling.turn>.3&&settling.turn<.45&&Math.abs(settling.turn-rising.turn)<1e-6);
+  assert.equal(at.turn,1);
+  for(const adjacent of [before,after]){
+   assert(Math.abs(at.bounce-adjacent.bounce)<.0001);
+   for(const k of ['sun','flow','fill'])assert(at[k].every((v,j)=>Math.abs(v-adjacent[k][j])<.0002),k);
+  }
+ }
+ // A fixed winter photograph must never inherit the automatic thaw,
+ // including when a player chooses it exactly at the seasonal boundary.
+ const b=make();
+ b.set(3,2,{skyTime:'auto',skyHour:4});
+ assert.equal(b.sample(0).turn,1);
+ b.w.cycleSeasons(false);
+ assert.equal(b.sample(0).turn,0);
+ b.w.cycleSeasons(true);
+ assert.equal(b.sample(0).turn,1);
+ b.w.chooseTime('fixed');
+ assert.equal(b.sample(0).turn,0);
+ b.w.restore({skyTime:'auto',skyHour:4,autoSeason:false});
+ assert.equal(b.sample(0).turn,0)
 });
 test('daybreak mist rolls in gradually and a dense local fog never leaks to a peer',()=>{
  const a=make(),b=make();

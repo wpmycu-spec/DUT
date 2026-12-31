@@ -100,6 +100,7 @@ const campusWeather=(()=>{
   kind=value;front=0;dirty=true;update(0)
  }
  function cycleSeasons(on){
+  if(rotate!==on)dirty=true;
   rotate=on;
   if(rotate&&mode!=='auto')chooseTime('auto')
  }
@@ -112,12 +113,19 @@ const campusWeather=(()=>{
   setLighting(period,sunSlot);
   dirty=true;update(0)
  }
+ // The moon keeps moving through the same sky as the calendar turns.
+ // Meet the neighbouring season halfway at 04:00, before sunrise.
+ function nightValue(values){
+  const h=hour-seasonHour;
+  if(!rotate||mode!=='auto'||abs(h)>=1)return values[season];
+  return mix(values[season],values[(season+(h<0?1:3))%4],smooth(.5-.5*abs(h)))
+ }
  function sunPosition(){
   // The sun crosses the southern sky from east to west. Both lights
   // skim the horizon at the changeover, without interpolating through
   // a zero direction. Winter's noon is lower than summer's.
   const arc=(hour-6)*PI/12,alt=sin(arc);
-  const meridian=schoolLight[2].sun[season],south=horizonZ[season];
+  const meridian=schoolLight[2].sun[season],south=nightValue(horizonZ);
   // Sunset falls north of west over the lake in summer, south of west
   // in winter. Both arcs meet at the horizon throughout the year.
   sky.set(cos(arc),.119+max(0,alt)*meridian[1],mix(south,meridian[2],max(0,alt))).normalize();
@@ -134,6 +142,7 @@ const campusWeather=(()=>{
    if(twilight)u.uSun.value.lerp(winterSun,twilight).normalize();
    // Change the light on the clouds without spinning the whole sky.
    cloudBearing=mix(.13,winterBearing,twilight);
+   cloudFlow.w=nightValue(cloudOpacity);
    cloudFlow.z=1-(1-twilight)*smooth((u.uSun.value.y-.12)*2.1);
    sunLamp.position.copy(u.uSun.value).multiplyScalar(150)
   }
@@ -164,7 +173,8 @@ const campusWeather=(()=>{
    u.uDirect.value.multiplyScalar(1-.75*cover);
    u.uGround.value.multiplyScalar(1-.12*cover)
   }
-  diffuseLight();
+  const thaw=season===3?u.uSeasonTurn.value:0;
+  diffuseLight(thaw);
   if(scene.fog){
    const haze=u.uHaze.value;
    scene.fog.color.setRGB(haze.x,haze.y,haze.z,T.SRGBColorSpace);
@@ -176,7 +186,7 @@ const campusWeather=(()=>{
   const sun=u.uDirect.value,ground=u.uGround.value;
   hemi.color.copy(dayWhite).lerp(nightWhite,night);
   hemi.groundColor.setRGB(ground.x,ground.y,ground.z,T.SRGBColorSpace);
-  hemi.intensity=2.02-night*(season===3?.54:.83)+cover*.12;
+  hemi.intensity=2.02-night*(season===3?mix(.54,.83,thaw):.83)+cover*.12;
   sunLamp.color.setRGB(sun.x,sun.y,sun.z,T.SRGBColorSpace);
   sunLamp.intensity=1.99-night*1.32
  }
@@ -205,6 +215,10 @@ const campusWeather=(()=>{
   let rain=kind==='rain'?1:0,cover=rain|| (kind==='snow'?.57:0);
   let particle=kind==='snow'?1:rain?2:0;
   fall=kind==='clear'&&season===3?0:1;
+  // Ease the snow, lake ice, lilies and their reflected light over the
+  // existing cloud front. No second scene or saved frame is required.
+  const turn=rotate&&moving?1-smooth(abs(hour-seasonHour)/.42):0;
+  setU('uSeasonTurn',turn);
   mist=0;
   if(kind==='fog'){cover=1;fall=0}
   if(variable){
@@ -230,8 +244,7 @@ const campusWeather=(()=>{
    if(rotate&&moving){
     // Before dawn, thin cloud softens the change of canopy. Let the
     // old particles settle before switching from leaves to snow or rain.
-    const veil=1-smooth(abs(hour-seasonHour)/.42);
-    cover=max(cover,.82*veil);rain*=1-veil;fall*=1-veil
+    cover=max(cover,.82*turn);rain*=1-turn;fall*=1-turn
    }
   }
   weather.set(rain,cover,particle,mode!=='fixed'?1:0);
