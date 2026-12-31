@@ -757,6 +757,7 @@ function* plantCampus(){
    }
    continue;
   }
+  if(road.id===-7113)westDriveApron(road);
   if(road.planted||road.k==='steps'||road.w<3||road.id<0&&r()<.55)continue;
   let spacing=road.w>=10?8.8:road.w>=6?9.6:12.8;
   let kind=pick(['poplar','decid','ginkgo','decid','decid','decid','decid','cherry','magnolia'],r);
@@ -859,4 +860,115 @@ function* plantCampus(){
    forcedLOD=previous;
   }
  }
+}
+// The walkable campus stops short of the surrounding residential streets.
+// Keep these off-site groves out of the map, route grid and planting stream.
+// Work on the same four-metre ground mesh, clear of the distant skyline.
+function districtPlanting(){
+ const plants=new Spatial(16),{west,east,north}=groundBounds;
+ function add(x,z,h,type,row=false){
+  const edge=max(west-x,x-east,north-z,z-southLimit(x));
+  if(edge<max(2.9,h*.626)||x< -1345||x>853||z< -1190||z>731)return;
+  const small=h<3.5,pine=type==='pine',space=h*(small?.344:pine?.236:.294);
+  const margin=row?3.93:1.904+h*(small?.74:pine?.43:.581);
+  if(isRoad(x,z,margin)||!isGrass(x,z)||overlaps(objects,x,z,small?3.1:5.6)||
+     overlaps(waters,x,z,1.3)||overlaps(walkable,x,z,1.3)||overlaps(reserved,x,z,2.8)||
+     overlaps(solids,x,z,1.31)||planting.at(x,z).some(t=>dist2(x,z,t.x,t.z)<(space+t.h*.27)**2))return;
+  for(const t of plants.at(x,z))if(dist2(x,z,t.x,t.z)<(space+t.space)**2)return;
+  const y=terrain(x,z),form=row?'verge':'copse';
+  plants.add({x,y,z,h,type,form,space},[[x,z]],9);
+  if(edge<44&&typeof groundShade==='function')groundShade(x,z,space,space,0,small?.64:.46)
+ }
+ // Follow the existing chainage, including the bend where the street
+ // beyond Hanlinyuan turns behind the apartments. Skip crossings and
+ // leave breaks between groups for a view of the distant hill.
+ for(const [id,l,r,t,b,sign,type] of [
+   [934162262,740,815,-491,-219,-1,'decid'],
+   [34047367,-1305,-1238,-243,184,1,'decid'],
+   [949569122,754,822,486,548,-1,'decid'],
+   [33175260,-467,-265,619,681,1,'cherry'],
+   [1138698262,-926,-862,607,717,-1,'poplar']
+ ]){
+  const road=world.roads.find(v=>v.id===id);
+  if(!road)continue;
+  const rng=randomSeed(id^56342),stride=type==='cherry'?10.94:13.81;
+  for(let i=1;i<road.p.length;i++){
+   const [x,z]=road.p[i-1],[u,v]=road.p[i],len=hypot(u-x,v-z);
+   if(min(x,u)>r+14||max(x,u)<l-14||min(z,v)>b+14||max(z,v)<t-14||len<5)continue;
+   const dx=(u-x)/len,dz=(v-z)/len,n=max(1,round(len/stride));
+   for(let j=0;j<n;j++){
+    const d=(j+.36+.28*rng())*len/n,o=sign*(road.w*.5+4.71+.97*rng());
+    const a=x+dx*d+dz*o,c=z+dz*d-dx*o;
+    if(a<l||a>r||c<t||c>b||rng()<.11)continue;
+    add(a,c,(type==='cherry'?5.8:type==='poplar'?10.3:7.9)+rng()*2.5,type,true)
+   }
+  }
+ }
+ // Irregular, partially overlapping islands. Higher leaders in the
+ // middle, light-seeking broadleaves along the margin and drifts of low
+ // evergreen growth at the foot. No full-height screen along a boundary.
+ for(const [x,z,rx,rz,angle,h,n] of [
+   [755,-1136,17,31,.42,13.83,11],[754,-1109,13,16,-.48,12.98,7],[777,-1098,39,15,-.42,11.2,17],
+   [803,-1058,19,33,.48,8.2,11],[768,-1031,12,29,-.29,8.9,9],
+   [766,-279,22,11,-.38,7.1,8],[799,-304,42,20,.32,10.8,19],
+   [783,-364,18,33,.21,11.9,14],[806,-422,33,28,-.18,10.5,15],
+   [-1275,-328,34,22,.29,9.4,13],[-1269,-279,28,20,.32,10.8,15],
+   [-1254,-238,14,24,-.52,8.6,9],[-1316,-223,28,36,.73,11.6,18],
+   [-1292,-133,26,29,.71,10.5,12],[-1265,-43,23,16,-.54,8.4,9],
+   [-1298,12,17,38,.35,12.6,14],[-1282,67,21,16,.41,9.3,10],
+   [-1326,122,29,22,-.34,11.2,14],[-1287,148,18,26,.22,10.2,10],
+   [761,505,11,17,-.3,7.4,7],[806,495,46,18,.28,9.8,17],[822,510,14,8,.33,10.1,6],
+   [824,562,19,13,.41,8.9,8],[786,550,21,9,-.23,8.6,9],
+   [-400,629,28,8,-.33,8.7,11],[-355,632,12,5,-.37,3.16,5],[-324,648,24,8,-.28,7.8,9],
+   [-916,652,11,28,.19,7.8,9],[-961,678,26,16,.64,10.7,13],
+   [-986,637,27,16,-.43,9.3,13],[-1034,678,32,24,-.29,11.3,16],
+   [-1052,715,50,18,.1,12.7,18],[-967,710,36,20,-.21,13.4,19],
+   [-917,713,19,13,.41,10.4,8],[-887,724,14,8,-.26,10.8,5],[-818,663,29,28,.35,11.5,17]
+ ]){
+  const rng=randomSeed((x*6271)^(z*3917)),c=cos(angle),s=sin(angle),needle=.21+.49*rng();
+  for(let i=0;i<n;i++){
+   const a=2.4*i+.88*rng(),d=sqrt((i+rng())/n),u=cos(a)*rx*d,v=sin(a)*rz*d;
+   const X=x+c*u-s*v,Z=z+s*u+c*v,pine=rng()<needle;
+   add(X,Z,h*(1.034+.225*rng()-.462*d*d),pine?'pine':'decid');
+   if(d<.58||rng()<.46)continue;
+   for(let j=0;j<3;j++){
+    const w=(j-1)*2.08;
+    add(X+u*.18+w*c,Z+v*.21+w*s,1.23+1.59*rng(),rng()<.67?'pine':'decid')
+   }
+  }
+ }
+ return plants.items
+}
+// The service drive above Ling'ao Road ends short of the transverse walk.
+// Follow its painted round cap, with a flush centre for pedestrians. Taper
+// the returns back into the existing paved shoulder, not across the walk.
+function westDriveApron({p:[[x,z],[u,v]],w}){
+ const f=B.frame(x,z,atan2(u-x,v-z)),r=w*.5,prior=forcedLOD;
+ const stone=['#b1b1ab','#c5c3b8','#b9b8b1','#c2c0ba','#b9b9ae'];
+ const at=(a,b,h)=>[a,f.g(a,b)+h,b];
+ function section(i){
+  const a=clamp(i,-11,11)*PI/22,s=abs(i);
+  const h=.019+.082*smooth((s-3)/3)-.138*smooth((s-17)/4);
+  const d=max(0,s-11)*.823;
+  const point=(l,h)=>at((r+l)*sin(a),d-(r+l)*cos(a),h);
+  return [point(.013,-.083),point(.013,h-.012),point(.034,h),
+    point(.226,h),point(.226,-.083)]
+ }
+ try{
+  forcedLOD=1;
+  const batch=faceBatch(x,z);
+  let end=section(-21);
+  for(let i=-20;i<=21;i++){
+   const start=end,c=stone[(i+21)%stone.length];
+   end=section(i);
+   for(let k=0;k<4;k++)
+    f.face([start[k],end[k],end[k+1],start[k+1]],k===1?'#d1cfc5':c,'stone',batch)
+  }
+  // A single inset grate on the downhill side, on the same DEM facets.
+  const a=f.g(-r,1.08)<f.g(r,1.08)?.23-r:r-.23;
+  const strip=(z,w,d,h,c)=>f.drape([at(a-w,z-d,h),at(a-w,z+d,h),
+   at(a+w,z+d,h),at(a+w,z-d,h)],c,'metal');
+  strip(1.08,.19,.372,.018,'#636a6b');
+  for(let i=-4;i<=4;i++)strip(1.08+i*.072,.147,.021,.024,'#242d2f')
+ }finally{forcedLOD=prior}
 }

@@ -1095,8 +1095,13 @@ async function createGroves(checkpoint){
   }
   return cell
  }
- for(let {x,z,type,form} of treeList){
+ // Only mapped trees have navigation, collisions and painted tree pits.
+ // Surrounding stands share the atlas, 96 m cells and seasonal passes.
+ const trees=typeof districtPlanting==='function'&&typeof isGrass==='function'?
+  treeList.concat(districtPlanting()):treeList;
+ for(let {x,z,type,form} of trees){
   const cell=cellOf(x,z);
+  if(form==='copse'){cell.size+=12;cell.far.size+=5;continue}
   cell.size+=type==='redwood'?74:type==='poplar'?38:type==='pine'?(form==='spreading'||form==='fir'?44:28):type==='willow'?44:26;
   cell.far.size+=type==='redwood'||type==='poplar'||type==='pine'?5:4
  }
@@ -1192,18 +1197,18 @@ async function createGroves(checkpoint){
   }
   return key
  }
- const keys=new Uint32Array(treeList.length),order=new Uint32Array(treeList.length);
- for(let i=0;i<treeList.length;i++){
-  const {x,z}=treeList[i];order[i]=i;keys[i]=localOrder(x,z)
+ const keys=new Uint32Array(trees.length),order=new Uint32Array(trees.length);
+ for(let i=0;i<trees.length;i++){
+  const {x,z}=trees[i];order[i]=i;keys[i]=localOrder(x,z)
  }
  order.sort((a,b)=>keys[a]-keys[b]);
  let done=0;
  for(const id of order){
-  const tree=treeList[id];
-  if(checkpoint&&!(++done%192))await checkpoint(.16+.77*done/treeList.length);
+  const tree=trees[id];
+  if(checkpoint&&!(++done%192))await checkpoint(.16+.77*done/trees.length);
   // Give each tree its own repeatable crown. Filling a gap at one gate
   // must not bend a willow over a footpath elsewhere on campus.
-  const {x,y,z,h,type}=tree;
+  const {x,y,z,h,type}=tree,copse=tree.form==='copse',verge=tree.form==='verge';
   const r=randomSeed(Math.imul(round(100*x),73856093)^Math.imul(round(100*z),19349663)^771741);
   const bark=pick(['#786148','#594738','#675441','#735844','#715f51','#594837'],r);
   let o=cellOf(x,z);
@@ -1248,7 +1253,7 @@ async function createGroves(checkpoint){
   // real lean and flutes of the trunk, right to the edge of the paint.
   const wh=tree.form==='staked'?0:tree.form==='brushed'?1.2:
    h>=6&&!pine&&!unpainted?(met?1.17:min(1.38,h*.14))+.061*sin(x+z):0;
-  boles.plant(o,met,x,y,z,px,h*stem,pz,trunk,sway,rgb(bark),marked?9:plane?8:typeId,wh);
+  if(!copse)boles.plant(o,met,x,y,z,px,h*stem,pz,trunk,sway,rgb(bark),marked?9:plane?8:typeId,wh);
   const clr=pick(pine?['#385a3c','#386147','#495d40']:willow?['#72933f','#759647']:ginkgo?['#719531','#6c963d']:pop?['#557c39','#628438']:['#53793c','#658d3c','#42713d','#477d37','#658748','#80a53f'],r);
   // In the 00:33.6 south gate view the lower ranks form a deep, nearly
   // closed canopy. Blend back into the open avenue along the bend.
@@ -1257,7 +1262,7 @@ async function createGroves(checkpoint){
   // Neighbouring trees turn in small groups, each at a slightly different
   // time. Store that phase in three low blue bits on both foliage LODs.
   const autumn=round(3.5+1.52*sin(x*.093+z*.064)+1.98*sin(sway*3.71));
-  const branchCount=met||tiered?0:pine?6:5;
+  const branchCount=met||tiered||copse?0:pine?6:5;
   for(let j=0;j<branchCount;j++){
    if(mature){
     // Four alternating laterals and a slimmer leader carry the crown.
@@ -1324,7 +1329,7 @@ async function createGroves(checkpoint){
     if(!j)willowEnds.set([tx,ty,tz],15)
    }
   }
-  if(tips3D&&!pine&&!met){
+  if(tips3D&&!pine&&!met&&!copse&&!verge){
    // Reuse the two lowest real forks. A separate random sample here
    // would rotate the leaves, winter mask and distant crown differently.
    let low=0,other=4;
@@ -1342,7 +1347,7 @@ async function createGroves(checkpoint){
    const ux=sa*st*h/2,uy=ct*h/2,uz=ca*st*h/2;
    const persistent=pine||o!==src||woody;
    const i=reserveCard(o,persistent);
-   const fold=o===src?min(w,h)*(kind===2?.031:kind===6?.011:.107)*sin(1.78*a+cx*.62+cy):0;
+   const fold=o===src||copse?min(w,h)*(kind===2?.031:kind===6?.011:.107)*sin(1.78*a+cx*.62+cy):0;
    // Rotate around the branch axis so a low, almost horizontal pine
    // bough still has visible depth when seen at a walker's eye height.
    const cs=roll?cos(roll):1,sn=roll?sin(roll):0;
@@ -1370,10 +1375,53 @@ async function createGroves(checkpoint){
    }
   }
   const src=o,kind=pine?1:ginkgo?3:pink?4:met?5:0,theta=r()*TAU;
+  if(copse){
+   // Low, multi-stem growth. Keep the five core sprays identical at
+   // both distances. Only small side shoots disappear at the switch.
+   // Two bare fork networks reach the actual foot, even in winter.
+   const shrub=h<3.5,spread=wide*(shrub?1.32:1),origin=shrub?.156:.343;
+   // A low skirt carries the pine and a narrow fork carries the open
+   // broadleaf. Keep their shaded inner planes inside the main crown.
+   for(o of [src,src.far]){
+    for(let j=0;j<2;j++){
+     const a=theta+j*PI*.5;
+     spray(x,y+h*(pine?.223:.329),z,spread*(pine?2.54:shrub?1.287:.916),
+       h*(pine?.52:.733),a,.109*sin(a+z),.729,pine?1:6,true)
+    }
+    for(let j=0;j<3;j++){
+     const a=theta+.76+j*1.047,extent=pine?.784:1.046-origin;
+     const t=pine?.625:1.-extent*.5;
+     const width=pine?1.668-.268*j:2.017-.212*j;
+     spray(x+lean*.41,y+h*t,z,spread*width,h*extent,
+      a,(pine?.092:.148)*sin(a+z),.869+.061*j,kind,true)
+    }
+   }
+   o=src;
+   for(let j=0;j<7;j++){
+    const a=theta+j*2.396,t=(j+.46*r())/7,top=.83+.23*t;
+    // Give the evergreens long low fans with a short rising leader.
+    // Roll each fan around the branch so its snowy top stays visible.
+    const reach=spread*(pine?1.33-.89*t:1.02-.41*t)*(.81+r()*.28);
+    const root=pine?.103+.789*t:origin+.334*t;
+    const rise=h*(pine?.059+.077*r()+.039*t:top-root);
+    const roll=pine?.468*sin(1.73*a):.279*sin(a);
+    spray(x+.5*reach*sin(a),y+h*root+rise*.5,z+.5*reach*cos(a),
+     spread*(pine?1.394-.851*t:1.062),hypot(rise,reach),
+     a,atan2(reach,rise),.708+.301*t+.054*r(),kind,j%3===1,roll)
+   }
+   continue
+  }
   // A two-triangle stem for each crown. It lies inside the detailed
   // trunk and keeps trees grounded when the bark and branches cull first.
   const barkRGB=rgb(bark);
-  for(const bundle of [src,src.far]){
+  if(verge){
+   // Roadside trees have a full sculpted bole and lower forks. A narrow
+   // woody fan roots the distant silhouette after the real trunk culls.
+   for(o of [src,src.far]){
+    const foot=o===src?h*.24:-.17,tip=h*.87;
+    spray(x+px*.69,y+(foot+tip)*.5,z+pz*.69,wide*.683,tip-foot,theta,.036,.804,6,true)
+   }
+  }else for(const bundle of [src,src.far]){
    const i=reserveCard(bundle,true);
    for(let m=0;m<4;m++){
     const p=(i+m)*3,k=(i+m)*2,d=(i+m)*4;
