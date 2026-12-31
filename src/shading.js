@@ -717,9 +717,11 @@ vec3 air(vec3 col,vec3 p,float r){
   // the brightest dust behind them, over the ridge beyond the lake.
   float depth=smoothstep(109.,319.,r);
   float dust=level*sunset*dry*sun;
-  haze*=1.-.17*(1.-level)*(1.-uWeather.y);
+  // The near sun path is resolved from the shadow map. Keep its
+  // radiance out of the first row of tree trunks and campus facades.
+  haze*=1.-.17*(1.-level)*(1.-uWeather.y)-.313*glint*(1.-depth);
   haze+=(1.-haze)*depth*(.208*dust+.05*level*dry*(1.-uNight));
-  clouds+=vec3(.23,.119,.029)*dust;
+  clouds+=vec3(.23,.119,.029)*dust*(.44+.56*depth);
  }
  if(snowDusk()){
   clouds=mix(clouds,mix(uHaze,uHorizon,.063+.54*sun),uBlueHour);

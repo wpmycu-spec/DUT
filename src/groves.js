@@ -1038,10 +1038,18 @@ async function createGroves(checkpoint){
   // separates woody twigs from blades without another alpha texture.
   float vein=blade*smoothstep(.32,.9,level)*(.56+.44*pollen);
   float rim=trans*trans*sun*vein*(1.-uNight)*(1.-.77*uWeather.y);
+  // Let light circulate from the highest blades into the adjoining
+  // spray. The shaded interior and the non-leaf twigs keep their depth.
+  if(uFineLight>.5&&uNight<1.&&uWeather.y<1.){
+   float shell=smoothstep(.254,.779,col.g)*vein*(1.-uWeather.y)*(1.-uNight);
+   float shine=shell*(.143+.857*sun)*(.439+.561*trans);
+   o+=uDirect*vec3(.167,.163,.067)*shine;
+   o+=tint*vec3(.226,.173,.062)*shell*(1.-sun)*(.271+.729*trans);
+  }
   // The underside carries diffuse sky colour, while direct light
   // passes through the thinnest parts of a blade at a low sun angle.
   float lowSun=uEvening*trans*trans;
-  o+=uDirect*vec3(.174,.151,.067)*rim*(.48+.75*uEvening+.82*lowSun);
+  o+=uDirect*vec3(.189,.171,.086)*rim*(.5+.81*uEvening+.987*lowSun);
   if(leafSeason>.5&&leafSeason<1.5&&!pine)o+=uDirect*vec3(.083,.148,.042)*rim;
   // Warm bounce between the faces of a translucent fan. The leaf
   // signal keeps the light off the bark and the canopy's inner wood.
@@ -1060,7 +1068,7 @@ async function createGroves(checkpoint){
   float key=dot(o,vec3(.213,.715,.072));
   float peak=max(o.r,max(o.g,o.b));
   float hot=max(0.,peak-(blossom?.648:.49));
-  float shoulder=1.-hot*hot/((.405+hot)*max(.001,peak));
+  float shoulder=1.-hot*hot/((.433+hot)*max(.001,peak));
   float chroma=blossom?.037:mix(.092,.209,smoothstep(.19,.85,key))*(1.-.19*shade);
   vec3 toned=mix(o,vec3(key),chroma)*(blossom?vec3(1.):vec3(.956,.919,.991));
   o=mix(o,toned*shoulder,(.58+.42*blade)*(1.-uNight));

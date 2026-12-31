@@ -156,6 +156,29 @@ EXERCISE = r"""
  shadow.image.data.fill(255);shadow.needsUpdate=true;
  const clear=image(),rays=delta(blocked,clear,320,180);
  check(rays.lit>16000&&rays.count===0,'blocked light path '+JSON.stringify(rays));
+ // A clear, sunward path through the same air should be much brighter
+ // than the side view. Sweep through the half-rate band on the way.
+ // At this range the wall completely fills the lens and hides the disc.
+ box.visible=false;
+ wall.position.z=-23;wall.scale.setScalar(4);
+ uniforms.uSunMatrix.value.makeScale(.01,.01,.01);
+ const centre=frame=>{
+  let s=0;
+  for(let y=86;y<94;y++)for(let x=156;x<164;x++)s+=frame[4*(y*320+x)];
+  return s/64
+ };
+ uniforms.uWeather.value.y=1;
+ const ambient=centre(image()),profile=[];
+ uniforms.uWeather.value.y=0;
+ for(let j=0;j<=32;j++){
+  const angle=j*Math.PI/64;
+  uniforms.uSun.value.set(Math.sin(angle),.12,-Math.cos(angle)).normalize();
+  profile.push(centre(image())-ambient);
+ }
+ const forward=profile[0],side=profile.at(-1),jump=max(...profile.slice(1).map((v,i)=>abs(v-profile[i])));
+ check(forward>9&&side>=0&&side<=2&&jump<4,'shaft profile '+JSON.stringify(profile));
+ uniforms.uSunMatrix.value.makeScale(.1,.1,.1);
+ box.visible=true;
  // No far-wall darkening across a discontinuity wider than the AO radius.
  uniforms.uSun.value.set(0,1,0);uniforms.uEvening.value=0;
  uniforms.uWeather.value.y=1;wall.position.z=-11;wall.scale.setScalar(4);
@@ -332,7 +355,7 @@ EXERCISE = r"""
  check(attempts===1&&campusLens.active&&fallback.every((v,i)=>v===expected[i]),'colour fallback');
  indoor='read';view(320,180,.065);
  check(image().every((v,i)=>v===raw[i]),'unsupported depth changed the room');
- return {samples:gl.getParameter(gl.SAMPLES),subject,background,travel,measured,motion,rays,far,disc,edge:{peak,jumps},pool};
+ return {samples:gl.getParameter(gl.SAMPLES),subject,background,travel,measured,motion,rays,shaft:{forward,side,jump},far,disc,edge:{peak,jumps},pool};
 """
 
 

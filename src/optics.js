@@ -132,29 +132,40 @@ const campusLens=(()=>{
    }
    return min(.75,sum/6.)*(1.-smoothstep(49.,98.,z));
   }
-  // Integrate only the part of the view ray reaching the visible surface.
-  // The orthographic sun projection makes all increments affine. A shaft
-  // through the trees therefore stays put as the player turns or ducks.
+  // Six interleaved samples in sun space, with the same soft edge as
+  // the regular shadow. The two bands together cover twelve strata.
+  float pathBand(vec3 pos,vec3 stride){
+   float acc=0.;
+   for(int i=0;i<6;i++){
+    float lit=step(pos.z,textureLod(shade,pos.xy,0.).x);
+    float border=max(abs(pos.x-.5),abs(pos.y-.5));
+    acc+=lit*(1.-smoothstep(.399,.496,border));
+    pos+=stride;
+   }
+   return acc/6.;
+  }
+  // Only integrate up to the first wall, leaf or person. Forward
+  // scattering is strongest at low angles, with a much weaker lobe
+  // to the side to keep shade clear when facing away from the sun.
   float lightPath(vec3 dir,float z,float seed){
    if(toLight.w<=.001)return 0.;
-   float forward=clamp(dot(normalize(dir),toLight.xyz),0.,1.);
-   float amount=toLight.w*(.16+.84*forward*forward*forward);
+   float f=clamp(dot(normalize(dir),toLight.xyz),0.,1.);
+   float f2=f*f,f4=f2*f2;
+   float amount=toLight.w*(.036+.288*f2*f+.676*f4*f4);
    float span=min(z,45.);
-   // A fully lit ray this weak would still round to zero in the RGBA8
-   // field. Avoid switching visible shafts off at a fixed view angle.
    float energy=(1.-exp(-span*.035))*amount;
    if(energy<.5/255.)return 0.;
    vec3 start=eyeToSun[3].xyz*.5+.5;
    vec3 stepRay=(mat3(eyeToSun)*dir)*(.5*span/12.);
-   vec3 pos=start+stepRay*(.19+.62*seed);
-   float acc=0.;
-   for(int i=0;i<12;i++){
-    float lit=step(pos.z,textureLod(shade,pos.xy,0.).x);
-    float border=max(abs(pos.x-.5),abs(pos.y-.5));
-    acc+=lit*(1.-smoothstep(.399,.496,border));
-    pos+=stepRay;
-   }
-   return energy*acc/12.;
+   // In weak shafts one tap per pair is enough. As light increases,
+   // shift it from the midpoint to the first stratum and bring in
+   // the second tap continuously. No distance or time boundary.
+   float w=smoothstep(.022,.060,energy);
+   float jitter=(seed-.5)*.62;
+   float a=pathBand(start+stepRay*(1.-.5*w+(2.-w)*jitter),2.*stepRay);
+   if(w==0.)return energy*a;
+   float b=pathBand(start+stepRay*(1.5+jitter),2.*stepRay);
+   return energy*((a+w*b)/(1.+w));
   }
   // A softly falling pool of illuminated air below each lantern. Squash
   // world height so each ellipsoid becomes a sphere. Along the ray its
@@ -429,7 +440,7 @@ const campusLens=(()=>{
    if(frustum.z>.0){
     vec3 local=incident(y);
     c*=1.-local.x*(.58-.27*smoothstep(.63,.94,y))*(1.-.22*night);
-    c+=local.y*tint*(1.-c*.83);
+    c+=local.y*tint*(1.-c*.9);
     if(lampCount>0)c+=local.z*vec3(.368,.216,.103)*(1.-c);
    }
    float openSky=smoothstep(.18,.61,c.b-c.r);
@@ -446,19 +457,19 @@ const campusLens=(()=>{
    c+=glow*(1.-c*.93)*(1.-.42*bright);
    // A small neutral lift in local contrast separates stone courses
    // and lettering from the broad falloff around a window or street lamp.
-   c+=detail*(mid*(.119+.066*fine)*(1.-.48*dusk)+.089*bright);
+   c+=detail*(mid*(.119+.102*fine)*(1.-(.48-.14*fine)*dusk)+.089*bright);
    c+=c*(1.-c)*(.073*sheltered-.061*bright);
    if(fine>.5){
     float toe=1.-smoothstep(.03,.53,y);
     float warm=smoothstep(.43,.88,y)*(1.-night);
     // Add density to the shaded midtones without crushing dark
     // uniforms or greying the reflected sun in glass and water.
-    c+=c*(1.-c)*((y-.39)*(.586-.268*toe)-.069*(1.-night));
-    c+=vec3(-.006,.011,.022)*toe*(1.-.67*night);
+    c+=c*(1.-c)*((y-.39)*(.786-.417*toe-.175*night)-.084*(1.-night));
+    c+=vec3(-.007,.013,.023)*toe*(1.-.67*night);
     // Return some of the street detail above black on a dark night.
-    c+=vec3(.142,.137,.109)*max(.0,y-.017)*night*toe;
-    c+=vec3(.026,.013,-.008)*warm*(.49+.51*dusk);
-    c+=vec3(-.014,.004,.014)*winter*mid*(1.-warm);
+    c+=vec3(.154,.144,.123)*max(.0,y-.017)*night*toe;
+    c+=vec3(.031,.017,-.006)*warm*(.49+.51*dusk);
+    c+=vec3(-.009,.004,.017)*winter*mid*(1.-warm);
     // Red-orange diffusion only around bright sources on a dark field.
     c+=vec3(.187,.061,.021)*max(.0,min(1.,lit.r*optics.z)-y)*(.37+.63*night);
    }else{
@@ -470,7 +481,7 @@ const campusLens=(()=>{
    }
    // Keep detail in pale walls, blossoms and sunlit snow after bloom.
    vec3 high=max(c-.81,vec3(.0));
-   c-=high*high*(.54+.37*fine-.42*night);
+   c-=high*high*(.54-.42*night+(.713-.287*night)*fine);
    vec2 p=v*2.-1.;
    float falloff=smoothstep(.28,1.86,dot(p,p));
    c*=1.-(.054+.042*dusk+.022*night)*falloff;
@@ -591,8 +602,8 @@ const campusLens=(()=>{
   const sun=uniforms.uSun.value,dusk=uniforms.uEvening.value;
   sunRay.copy(sun).transformDirection(camera.matrixWorldInverse);
   const transmission=(1.-uniforms.uWeather.value.y)*(1.-night);
-  u.toLight.value.set(sunRay.x,sunRay.y,sunRay.z,transmission*transmission*(.40+.35*dusk));
-  u.tint.value.copy(uniforms.uDirect.value).multiplyScalar(.198+.128*dusk);
+  u.toLight.value.set(sunRay.x,sunRay.y,sunRay.z,transmission*transmission*(.484+.364*dusk));
+  u.tint.value.copy(uniforms.uDirect.value).multiplyScalar(.231+.146*dusk);
   lanterns(u);
   return true
  }
