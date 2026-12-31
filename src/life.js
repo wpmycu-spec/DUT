@@ -1560,14 +1560,20 @@ function buildLife(B) {
     if(posts)for(const p of posts.at(x,z))if((x-p.x)**2+(z-p.z)**2<(r+p.r)**2)return true;
     return false;
   }
-  // The north access road runs underneath the deck. Query its ground
-  // elevation for both tyres, shoe contacts and obstacle probes.
+  // The route planner already marks every deck and padded obstacle.
+  // Empty cells can rule out those queries independently. The tunnel,
+  // map edge and occupied cells still take the exact height/clearance path.
+  const lanes=typeof routeCells==='undefined'?null:routeCells;
   function streetHeight(c,x,z){
+    if(lanes&&!(lanes.at(x,z)&routeDeck))return terrain(x,z);
     return c.underpass&&typeof floorAt==='function'?floorAt(x,z,B.g(x,z)):B.floor(x,z);
   }
   let arriving=false;
   function roomAt(c,x,z,r){
+    // Street furniture has its own index. Wide probes also need the
+    // full query because they can reach beyond the route cell padding.
     if(!arriving&&nearPost(x,z,r))return false;
+    if(lanes&&r<=routeRadius&&!(lanes.at(x,z)&routeBarrier))return true;
     return c.underpass&&typeof passable==='function'?passable(x,z,r,B.g(x,z)):B.free(x,z,r);
   }
   const weddingZone=(x,z,r=0)=>typeof southStone!=='undefined'&&(x-(southStone.x-3.014))**2+(z-(southStone.z+.739))**2<(11.05+r)**2;
@@ -3710,6 +3716,13 @@ function buildLife(B) {
       zMin=min(zMin,p.z-3);zMax=max(zMax,p.z+3);
     }
   }
+  // Keep the moving guards in both clearance tests without creating
+  // a callback that captures each individual pair of probe coordinates.
+  function guardAt(x,z,r){
+    const posts=B.dutyPosts;
+    if(posts)for(const p of posts)if((x-p.x)**2+(z-p.z)**2<r*r)return true;
+    return false;
+  }
   function classmates(x,y,z,r){
     const cats=B.traffic?.cats;
     if(cats)for(const p of cats)if((x-p.x)**2+(z-p.z)**2<(r+.34)**2)return true;
@@ -3886,7 +3899,7 @@ function buildLife(B) {
       const x=f.x+cs*offset+sn*lead,z=f.z-sn*offset+cs*lead;
       if(c.bridge&&abs(offset)>.72)return false;
       if(weddingZone(x,z,room)||!roomAt(c,x,z,room)||trafficInWay(x,f.y,z,g.agent,sn,cs,.47,!!g.friend)||classmates(x,f.y,z,radius))return false;
-      if(B.dutyPosts?.some(p=>(x-p.x)**2+(z-p.z)**2<(room+.46)**2))return false;
+      if(guardAt(x,z,room+.46))return false;
       if(lead===look)for(const p of candidates){
         const dx=x-p.x-sn*lead,dz=z-p.z-cs*lead;
         if(abs(dx)>8||abs(dz)>8)continue;
@@ -4177,6 +4190,10 @@ function buildLife(B) {
       }
     }
     candidates.sort((a,b)=>a.d2-b.d2);
+    drawPeople(ctx,elapsed,groups,inView,carScene,mirrorPossible,zoom,hadSun);
+  });
+  // Keep pose and upload work separate from the route and steering loop.
+  function drawPeople(ctx,elapsed,groups,inView,carScene,mirrorPossible,zoom,hadSun){
     // Shift only the clothing/face bands. Keep the actual path, all
     // collision queries and the number of students unchanged. Preserve
     // full detail in the car sequence and in the album viewfinder.
@@ -4199,7 +4216,7 @@ function buildLife(B) {
         if(inPath(x,f.y,z,radius,false,f.c,a)||!roomAt(f.c,x,z,.282))continue;
         if(weddingZone(x,z,a.role===RIDE?.94:.34)||trafficInWay(x,f.y,z,a,si,co))continue;
         if(a.role===RIDE&&(!roomAt(f.c,x+si*.726,z+co*.726,.139)||!roomAt(f.c,x-si*.726,z-co*.726,.139)))continue;
-        if(B.dutyPosts?.some(p=>(x-p.x)**2+(z-p.z)**2<(a.role===RIDE?1.12:.64)**2))continue;
+        if(guardAt(x,z,a.role===RIDE?1.12:.64))continue;
         if(classmates(x,f.y,z,a.role===RIDE?.59:.248))continue;
         if(carScene&&z>144&&(drivingLane(x,z)||(!a.freshman&&x< -41&&x> -107&&z<166)))continue;
         const near=f.d2<close*close||(bell&&f.d2<23**2&&hears(x,f.y,z,1.42));
@@ -4295,5 +4312,5 @@ function buildLife(B) {
       if(m.motion)upload(m.motion,m.count);
       flush(m.instanceColor);
     }
-  });
+  }
 }
