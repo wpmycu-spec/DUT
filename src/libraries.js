@@ -2728,6 +2728,7 @@ function* libraryCourts(B) {
     bays(b.frame(-31.78,-51.12,-PI/2),22.53,20.80,7,5,true);
     bays(b.frame(-.13,-39.815,PI),72.0,27.06,24,6,true);
     // Outlying stacks, bridges of blue curtain wall and their recessed louvred windows.
+    const screens=[];
     const towers=[[-66.00,-43.45,-45.84,-.925,-36.33], [48.11,-39.59,61.77,-.49,37.81]];
     for (let k=0;k<towers.length;k++) {
       const [xl,zl,xr,zr,inner]=towers[k];
@@ -2739,11 +2740,17 @@ function* libraryCourts(B) {
       b.box(x,.82,zr+.056,w,1.65,.18,coping);
       for (let j=0; j<4; j++) {
         const y=5.02+4.19*j, ww=6.52, xx=edge+s*4.67;
+        // Folded louvres, as at the back corner. Keep all twelve blades
+        // and close the ends against the jambs, clear of the dark glazing.
         b.box(xx,y,zr+.08,ww,2.72,.14,'#45515a',0,'glass');
         b.box(xx-s*2.64,y,zr+.163,1.04,2.73,.142,paneBlue,0,'glass');
-        b.box(xx-s*2.06,y,zr+.30,.078,2.81,.341,iron,0,'metal');
         b.box(xx,y-1.396,zr+.243,ww+.16,.138,.54,deepRed,0,'brick');
-        for(let q=0;q<12;q++) b.box(xx+s*.61,y-1.236+q*.225,zr+.293,ww-1.37,.096,.35,'#66504b',0,'metal');
+        const cx=xx+s*.59;
+        for(const t of both)b.box(xx+t*3.245,y,zr+.246,.171,2.71,.464,'#493f3c',0,'metal');
+        b.box(xx-s*2.06,y,zr+.30,.148,2.71,.341,'#493f3c',0,'metal');
+        b.box(cx,y,zr+.422,.157,2.706,.156,'#544943',0,'metal');
+        screens.push([cx,y,zr]);
+        b.box(xx,y+1.405,zr+.237,ww+.16,.11,.512,darkBrick,0,'brick');
       }
       const bridgeDepth = 35.32;
       slab(b,mid,-4.69-bridgeDepth/2,glassW,bridgeDepth,16.62,'#616f70',-.14,false,'metal');
@@ -2752,7 +2759,8 @@ function* libraryCourts(B) {
       for (let j=0;j<4;j++) {
         const h=2.55+4.13*j;
         b.box(mid,h,-4.25,glassW,.86,.46,'#36505b',0,'metal');
-        b.box(mid,h+.51,-4.124,glassW,.095,.355,'#77919a',0,'metal');
+        // Seat the cap on the floor band and return it into the glazing.
+        b.box(mid,h+.468,-4.217,glassW,.095,.55,'#77919a',0,'metal');
       }
       b.box(mid,16.654,-22.03,glassW+.09,.148,35.706,'#6d8180',0,'roof');
       b.box(mid,16.74,-4.195,glassW+.14,.272,.77,'#495b61',0,'metal');
@@ -2839,7 +2847,7 @@ function* libraryCourts(B) {
       for(let j=0;j<4;j++){
         const y=3.539+j*4.28;
         front(b,x+dx*.5,y+2.14,-5.421,dx,3.518,coated[groups[j][i]],'glass');
-        front(b,x,y,-4.931,.049,.781,'#192e35','metal');
+        if(j)front(b,x,y,-4.931,.049,.781,'#192e35','metal');
       }
     }
     const vents=[[],[12],[0,1,4,5,7],[1,7,8]];
@@ -2862,19 +2870,33 @@ function* libraryCourts(B) {
     // Window heads and the two charcoal brackets sit beneath the skylight.
     front(b,0,22.563,-5.417,2*half,3.056,'#284453','metal');
     front(b,0,22.739,-5.362,2*half,.771,'#88a99f','glass');
-    for(let i=-13;i<=13;i++)front(b,i*dx*.5,22.739,-5.23,.064,.786,mullion,'metal');
+    // The fourteen full-height mullions continue through the clerestory.
+    for(let i=-6;i<=6;i++)front(b,i*dx,22.739,-5.23,.064,.786,mullion,'metal');
     for(const s of both)b.box(s*7.358,22.565,-4.933,1.049,1.389,.885,'#283c48',0,'metal');
-    for (let j=0;j<5;j++) {
+    // The lowest spandrel is inside the solid landing. Fold the exposed
+    // cappings over the glass and turn the lower drip back to the frame.
+    for(let j=1;j<=4;j++){
       const y=3.539+4.28*j;
       b.box(0,y,-5.18,37.38,.803,.447,'#294451',0,'metal');
-      b.box(0,y+.431,-4.992,37.34,.085,.138,'#7692a1',0,'metal');
+      b.box(0,y+.431,-4.977,37.34,.085,.203,'#7692a1',0,'metal');
+      front(b,0,y+.253,-4.939,21.962,.213,'#394f5d','metal');
+      b.face([[-half,y-.401,-4.954],[half,y-.401,-4.954],
+        [half,y-.264,-4.938],[-half,y-.264,-4.938]],'#192e3e','metal');
     }
     for (const s of both) {
       const x=s*13.36;
       mass(x-2.379,-5.555,x+2.379,.086,24.121,darkBrick,false);
-      b.box(x,3.55,.157,4.81,1.15,.24,deepRed,0,'brick');
-      b.box(x-s*2.34,13.989,.191,.183,19.894,.29,'#713830',0,'brick');
-      b.box(x+s*2.34,13.989,.19,.188,19.889,.292,paleBrick,0,'brick');
+      // Turn the two brick arrises into the reveals. The continuous field
+      // of brick runs between the stone foot and the projecting head.
+      for(const t of both){
+        const at=(u,v,z)=>[x+s*t*u,v,z];
+        function fold(a,d,z,w,tone){
+          b.face([at(a,4.32,z),at(d,4.32,w),at(d,23.998,w),at(a,23.998,z)],tone,'brick');
+        }
+        fold(1.979,2.163,.086,.30,'#733932');
+        fold(2.163,2.356,.30,.331,t>0?paleBrick:rose);
+        fold(2.356,2.379,.331,.086,darkBrick);
+      }
       for (let j=0;j<4;j++) {
         b.box(s*17.208,6.98+4.27*j,-4.88,2.93,.514,.628,'#2b464c',0,'metal');
       }
@@ -2938,16 +2960,9 @@ function* libraryCourts(B) {
     b.box(0,26.711,1.749,37.5,.097,.225,'#582f2b',0,'metal');
     for(const s of both){
       const pier=13.36*s;
-      b.box(pier,4.098,.249,4.761,.27,.436,'#a29a90',0,'granite');
+      b.box(pier,4.446,-2.602,4.804,.272,5.892,'#a29a90',0,'granite');
       b.box(pier,22.759,.244,4.795,.369,.426,'#814038',0,'brick');
       b.box(pier,22.505,.214,4.784,.14,.42,'#bb6951',0,'brick');
-    }
-    // In the east elevation the slab bands are dark behind the glass.
-    // Reflections and reading lights come from the panes, not exterior strips.
-    for(let j=1;j<=4;j++){
-      const y=3.539+4.28*j;
-      front(b,0,y+.253,-4.939,21.962,.213,'#394f5d','metal');
-      front(b,0,y-.345,-4.94,21.962,.066,'#192e3e','metal');
     }
     lingxiVestibule(b,entry);
     // Photo: the notice is mounted on the left jamb, level with the
@@ -2969,6 +2984,17 @@ function* libraryCourts(B) {
     lingxiSteps(b);
     lingxiGarden(b);
     mapleReadingGarden(b);
+    // Keep each bank of slats at the end of its district face batch.
+    // A view across the lawn can then skip the entire far stack.
+    for(const [cx,y,zr] of screens){
+      const l=cx-2.585,r=cx+2.585;
+      for(let q=0;q<12;q++){
+        const h=y+(q-5.5)*.225;
+        b.face([[l,h-.026,zr+.46],[r,h-.026,zr+.46],[r,h+.082,zr+.35],
+          [l,h+.082,zr+.35]],'#736155','metal');
+        front(b,cx,h-.054,zr+.46,r-l,.056,'#574740','metal');
+      }
+    }
   }
 
 

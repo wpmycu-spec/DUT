@@ -78,6 +78,25 @@ for (const s of [-1,1]) {
   assert.equal(wing.length,6*5*2,'six deep lights per floor');
   assert(wing.every(t => !t.lod),'window disappeared at distance');
 }
+// Four louvred openings on either side of the east court. Each sloping
+// blade returns down at its nose. Keep a clear gap above the next one.
+for(const [cx,z] of [[-51.10,-.925],[53.37,-.49]]){
+  const blades=east.triangles.filter(t=>t.finish===MM.metal&&t.points.every(([x,y,d])=>
+    Math.abs(x-cx)<2.61&&d>z+.3&&d<z+.5));
+  for(let j=0;j<4;j++){
+    const cy=5.02+4.19*j;
+    for(let k=0;k<12;k++){
+      const y=cy+(k-5.5)*.225;
+      const slat=blades.filter(t=>t.points.every(p=>Math.abs(p[1]-y)<.106));
+      assert.equal(slat.length,4,'folded blade and lip');
+      assert(slat.every(t=>!t.lod),'louvres must keep their distance band');
+      const ends=slat.flatMap(t=>t.points);
+      const back=ends.filter(p=>p[2]<z+.4),tip=ends.filter(p=>p[2]>z+.4);
+      assert(back.length&&tip.length&&back.every(p=>tip.every(q=>p[1]>q[1])),
+        'the blade must drain towards the court');
+    }
+  }
+}
 const lobby = [...plane(east,-4.027,MM.glass),...plane(east,-4.044,MM.glass)];
 assert.equal(lobby.length,20,'four leaves, four sidelights and two split transom groups');
 for (const t of lobby) {
