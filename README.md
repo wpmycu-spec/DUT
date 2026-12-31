@@ -8,8 +8,8 @@
 </p>
 
 <p align="center">
-  <a href="https://raw.githubusercontent.com/wpmycu-spec/DUT/refs/heads/downloads/v0.3.3/DUT-play.zip"><img width="31%" height="48" src="docs/lingshui/download.svg" alt="单人下载"></a>
-  <a href="https://raw.githubusercontent.com/wpmycu-spec/DUT/refs/heads/downloads/v0.3.3/DUT-LAN.zip"><img width="31%" height="48" src="docs/lingshui/lan.svg" alt="联机下载"></a>
+  <a href="https://raw.githubusercontent.com/wpmycu-spec/DUT/refs/heads/downloads/v0.3.4/DUT-play.zip"><img width="31%" height="48" src="docs/lingshui/download.svg" alt="单人下载"></a>
+  <a href="https://raw.githubusercontent.com/wpmycu-spec/DUT/refs/heads/downloads/v0.3.4/DUT-LAN.zip"><img width="31%" height="48" src="docs/lingshui/lan.svg" alt="联机下载"></a>
   <a href="docs/开始游玩.md"><img width="31%" height="48" src="docs/lingshui/guide.svg" alt="新手指南"></a>
 </p>
 
@@ -19,18 +19,18 @@
 
 ## 怎么进校
 
-下载包为 [v0.3.3 · 银杏路与小凌的认路册](https://github.com/wpmycu-spec/DUT/releases/tag/v0.3.3)。可在[下载目录](https://github.com/wpmycu-spec/DUT/tree/downloads/v0.3.3)查看校验清单。公开服由服主独立更新。
+当前下载版本是 [v0.3.4 · 凌水湖的四季](https://github.com/wpmycu-spec/DUT/releases/tag/v0.3.4)。可在[下载目录](https://github.com/wpmycu-spec/DUT/tree/downloads/v0.3.4)查看校验清单。公开服由服主独立更新。
 
 | 想怎么玩 | 从这里开始 |
 | --- | --- |
 | 和大家一起逛 | 点 **[大工校园公开服](https://47.93.230.250/play)** 直接进校。手机请横屏。按 **O** 或点在线人数找同学。 |
-| 一个人随便逛 | 下载 **[DUT-play.zip](https://raw.githubusercontent.com/wpmycu-spec/DUT/refs/heads/downloads/v0.3.3/DUT-play.zip)**，解压后用支持 WebGL 2 的 Chrome 或 Edge 打开 `云游大工.html`。 |
-| 和室友一起玩 | 房主安装 Python 3.10 或更新版本，再完整解压 **[DUT-LAN.zip](https://raw.githubusercontent.com/wpmycu-spec/DUT/refs/heads/downloads/v0.3.3/DUT-LAN.zip)**。Windows 双击 `start-lan.cmd`，macOS 或 Linux 运行 `sh ./start-lan.sh`。按提示选网卡和「主世界首页」，把地址发给同一局域网的同学。[联机指南](docs/联机.md) |
+| 一个人随便逛 | 下载 **[DUT-play.zip](https://raw.githubusercontent.com/wpmycu-spec/DUT/refs/heads/downloads/v0.3.4/DUT-play.zip)**，解压后用支持 WebGL 2 的 Chrome 或 Edge 打开 `云游大工.html`。 |
+| 和室友一起玩 | 房主安装 Python 3.10 或更新版本，再完整解压 **[DUT-LAN.zip](https://raw.githubusercontent.com/wpmycu-spec/DUT/refs/heads/downloads/v0.3.4/DUT-LAN.zip)**。Windows 双击 `start-lan.cmd`，macOS 或 Linux 运行 `sh ./start-lan.sh`。按提示选网卡和「主世界首页」，把地址发给同一局域网的同学。[联机指南](docs/联机.md) |
 | 已有同学的邀请 | 在浏览器里打开完整链接。用主世界首页时保留「主世界」，带房间码的私有邀请需在「同学在线」点「加入房间」。按 **O** 或点在线人数找人。手机请横屏。[手机与离线](docs/手机与离线.md) |
 
-[从源码启动](#从源码启动)后，第一次可以选 **「去凌水湖逛逛」** 站到湖畔红桥取景地，或选 **「自由漫游」** 从西南门出发。有存档时，选 **「继续漫游」** 回到上次的位置。
+第一次进校，选 **「去凌水湖逛逛」** 就能在东岸看红桥和湖心亭。想从西南门出发，选 **「自由漫游」**。有存档时，选 **「继续漫游」** 回到上次的位置。
 
-在源码版里，试试沿东岸慢慢走近觅食的麻雀，过桥去找喜鹊。可以站在红桥机位看[凌水湖的四季](campus/HD10-湖畔.md#东岸的四季)，也可以去低枝上找玉兰、到银杏树下踩落叶，冬天去听八舍前的音乐喷泉。散步的时候还会听到两首新曲子[《玉兰窗下》和《桥边晚风》](campus/凌水声景.md)。
+沿东岸慢慢走近觅食的树麻雀，再去主楼前找喜鹊。可以站在红桥机位看[凌水湖的四季](campus/HD10-湖畔.md#东岸的四季)，也可以去低枝上找玉兰、到银杏树下踩落叶，冬天去听八舍前的音乐喷泉。散步的时候还会听到两首新曲子[《玉兰窗下》和《桥边晚风》](campus/凌水声景.md)。
 
 首次进校若选「新生报到」，下车后选 **「继续剧情」** 看看谁在喊你的名字，选 **「自由漫游」** 就能自己走。直接走开也不会自动接任务。想回头找小凌，按 **T** 打开校园任务，或在地图里点「西南门 → 校门故事」。
 
@@ -105,7 +105,7 @@ sh ./start-world.sh
 
 Windows 可运行 `py -3 -B tools/build.py`，再双击 `start-world.cmd`。本机入口为 [127.0.0.1:19490](http://127.0.0.1:19490/)，构建生成的单机文件位于 `云游大工/云游大工.html`。
 
-- **发布包**　运行 `python3 -B tools/release.py --out dist`，生成单机 HTML、联机整包、静态网站和校验清单。也可下载 [DUT-web.zip](https://raw.githubusercontent.com/wpmycu-spec/DUT/refs/heads/downloads/v0.3.3/DUT-web.zip)，解压到 HTTPS 目录，提供网页单人漫游。
+- **发布包**　运行 `python3 -B tools/release.py --out dist`，生成单机 HTML、联机整包、静态网站和校验清单。也可下载 [DUT-web.zip](https://raw.githubusercontent.com/wpmycu-spec/DUT/refs/heads/downloads/v0.3.4/DUT-web.zip)，解压到 HTTPS 目录，提供网页单人漫游。
 - **自建主世界**　先在本机试跑，再按[联机部署](docs/联机部署.md)配置 HTTPS。普通入口 `/` 和省电入口 `/?lite=1` 连接同一服务。发行包不含预设公网服务器或私人邀请。
 - **开发与对照**　运行 `python3 -B tools/showcase.py` 可在 `dist` 生成项目画册。更多测试命令见[验收说明](docs/验收.md)。
 
