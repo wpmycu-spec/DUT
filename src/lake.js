@@ -892,7 +892,7 @@ function* assembleLake(B) {
   // Ease the exposed shoulders along the original bedding planes.
   // Keep the irregular rim beneath each snow patch. Packing the rings
   // together shares their colours and normals in the existing lake batch.
-  function riverStone(f,x,z,rx,h,rz,shade,ridge,rim){
+  function riverStone(f,x,z,rx,h,rz,shade,ridge,rim,pool){
     const [u,v]=f.pt(x,z),batch=faceBatch(u,v),tint=rgb(shade);
     const high=rx>.421||h>.39,profiles=high?16:8,stride=high?4:3;
     const xyz=[],ink=[],tri=[],wet=[],top=profiles*stride;
@@ -903,7 +903,7 @@ function* assembleLake(B) {
       const value=level*(.966+.042*fold+.045*stain);
       xyz.push(a,b,d);
       ink.push(round(tint[0]*value),round(tint[1]*value),round(tint[2]*value),MM.lawn);
-      wet.push(236,clamp(round((b-.06)*57),0,9));
+      wet.push(pool?237:236,clamp(round((b-(pool||.08)+.02)*57),0,9));
     }
     function trim(p){
       const u=p[0]-x,v=p[2]-z,r=hypot(u/rx,v/rz);
@@ -940,10 +940,11 @@ function* assembleLake(B) {
     batch.uv.set(wet,batch.count*2);
     batch.appendSurface(f,g)
   }
-  function outcrop(f,x,y,z,rx,h,rz,ochre=false) {
-    const shade=choose(ochre?['#b58561','#a88160','#9a7255','#987758','#b99876']:stones);
+  // A nonzero pool identifies the warm sandstone around the upper
+  // pond and the cascade. Each terrace has its own high-water mark.
+  function outcrop(f,x,y,z,rx,h,rz,pool=0) {
+    const shade=choose(pool?['#ad8361','#ab8c6b','#a17d64','#9e8065','#b39e82']:stones);
     const tilt=(rnd()-.5)*.49,turn=rnd()*TAU,lean=cos(turn)*.23;
-    const dark='#785540',lit='#c49972';
     const ridge=[x+rx*lean,y+h,z+.284*rz*sin(turn)];
     const p=[];
     for(let i=0;i<8;i++){
@@ -953,13 +954,7 @@ function* assembleLake(B) {
       p.push([[x+.87*u*rx,y-.094,z+.888*v*rz],[x+u*rx,y+h*chip*.63,z+v*rz],
               [x+(shoulder*u+lean*.43)*rx,y+h*edge,z+v*rz*shoulder]]);
     }
-    if(!ochre)riverStone(f,x,z,rx,h,rz,shade,ridge,p);
-    else for(let i=0;i<8;i++){
-      const [a,b,c]=p[i],[d,e,g]=p[(i+1)%8];
-      f.face([a,d,e,b],dark,'lawn');
-      f.facets([b,e,g,c],i===5?dark:shade,'lawn');
-      f.face([c,g,ridge],i===3||i===4?shade:lit,'lawn');
-    }
+    riverStone(f,x,z,rx,h,rz,shade,ridge,p,pool);
     snow?.stone(f,x,z,ridge,p,1,2,Math.min(.145,.21*Math.min(rx,rz)));
     return {x,z,rx:1.136*rx,rz:1.136*rz}
   }
@@ -1211,6 +1206,10 @@ function* assembleLake(B) {
   // course of stone. It stops at the broad paved landing on the north.
   function northCove(f,L,n){
     snow?.bank(f,0,L,1,null,snow.mitres(lake,n));
+    // The sandstone spillway takes over from the coping. Its three
+    // ledges occupy the last part of the bend and the whole next span.
+    if(n===23)return;
+    if(n===22)L-=2.58;
     // The running loop is almost level with the water under the red arch.
     // Keep the short stone return visible from the opposite shore. The
     // individual rushes still use their normal near and middle bands.
@@ -1305,7 +1304,7 @@ function* assembleLake(B) {
     // and loose rock flank the seats, out of the stone treads.
     const grass=[];
     bankEdge(f,L,1,null,n<3?L:n===3?4.82:0,snow?.mitres(lake,n),grass);
-    if(n===1)f=northSteps.frame(-20.42,2.197);
+    if(n===1)f=northSteps.frame(-19.44,3.413);
     if(n===2)f=northSteps.frame(13.655,1.431,Math.PI/2);
     // Tufts occur in drifts around the coves. Height falls toward the ends.
     const stands={
@@ -1505,7 +1504,12 @@ function* assembleLake(B) {
               if(n===22)along-=.5;else across-=.5;
             }
           }
-          reeds(f,along,across,.87+.48*rnd(),side,'reed',reedPattern(rnd),setback);
+          // Keep the other banks on the same random stream, including
+          // the two groups replaced by the layered stone at the cascade.
+          const size=.87+.48*rnd(),pattern=reedPattern(rnd);
+          if(isLake&&n===23)continue;
+          if(isLake&&n===22)along=min(along,length-3.387);
+          reeds(f,along,across,size,side,'reed',pattern,setback);
         }
       }
     }
@@ -3063,80 +3067,179 @@ function* assembleLake(B) {
     marker.sign(.381,.411,.102,3.734,.173,'Alumni Communication Center','#fffef3');
     // The stepped sandstone cascades in the dance photographs. Water leaves
     // each lip horizontally and accelerates in a shallow arc down to the lake.
-    const sheets=[],tints=[],flow=[];
+    const sheets=[],sheetIndex=[],flow=[],foam=[],jets=[];
     for(let i=0;i<11;i++) {
       const x=-400.11+1.76*i,z=-392.4-.044*i*(10-i);
       const h=.711+.496*rnd();
-      outcrop(plane,x,.008,z,1.309+.39*rnd(),h,1.03,true);
-      outcrop(plane,x+.17,h-.114,z+.163,1.283+.239*rnd(),.258,.954,true);
+      outcrop(plane,x,.008,z,1.309+.39*rnd(),h,1.03,.08);
+      outcrop(plane,x+.17,h-.114,z+.163,1.283+.239*rnd(),.258,.954,.08);
       const waterfall=(i===1||i===3||i===4||i===7||i===9);
       const height=waterfall?.62+.19*rnd():.37+.273*rnd();
-      outcrop(plane,x-.21,-.037,z+1.218,1.145+.16*rnd(),height,1.023,true);
+      outcrop(plane,x-.21,-.037,z+(waterfall?1.126:1.218),
+        1.145+.16*rnd(),height,waterfall?.879:1.023,.08);
       if(!waterfall) {
-        outcrop(plane,x+.08,-.02,z+2.23,.86+.284*rnd(),.316+.193*rnd(),.71,true);
+        outcrop(plane,x+.08,-.02,z+2.23,.86+.284*rnd(),.316+.193*rnd(),.71,.08);
         continue;
       }
       const w=.281+.177*rnd();
-      const lip=[x-.326,height+.097,z+1.903];
-      for(let n=0;n<8;n++) {
-        const point=(k,j)=>[lip[0]+w*(j/4-1)*(1+.17*k),base+lip[1]-(lip[1]-.073)*k*k,
-                            lip[2]+.57*k+.022*sin(n*8)];
-        for(let j=0;j<5;j++) {
-          const u=j/5,v=(j+1)/5;
-          const a=point(u,n),b=point(v,n),c=point(v,n+1),d=point(u,n+1);
-          sheets.push(...a,...b,...c,...a,...c,...d);
-          const col=new THREE.Color(n%3===0?'#a5cbd4':'#d7eeec');
-          for(let m=0;m<6;m++)tints.push(col.r,col.g,col.b);
-        }
+      // Carry the water down a shallow channel in the upper stone.
+      // Its overhanging nose clears the rock below, including the outer
+      // 1.135-radius shoulder. The winter cap follows the same eight lips.
+      const cx=x-.326,cy=height+.04,cz=z+2.174;
+      const rim=[[1.63,-.558],[1.201,-.143],[.461,-.063],[-.617,-.079],
+        [-1.27,-.179],[-1.658,-.564],[-1.396,-1.217],[1.169,-1.259]];
+      const edge=rim.map(([s,d],index)=>{
+        const cut=.03*sin(2.67*index+i),lift=-.081*d+.069*max(0,abs(s)-.89);
+        return [[cx+s*w*.87,cy-.313,cz+.737*d-.164],
+                [cx+s*w*1.076,cy+lift-.133,cz+d+cut],
+                [cx+s*w,cy+lift-.028+.27*cut,cz+d+cut]];
+      });
+      const ridge=[cx,cy+.03,cz-.762];
+      riverStone(plane,cx,cz-.674,1.76*w,.37,.712,'#9d7e65',ridge,edge,cy+.051);
+      snow?.stone(plane,cx,cz-.674,ridge,edge,1,2,.087);
+      // A second, thinner slab covers the source. Only its ends
+      // bear on the bottom course, leaving a wet slot in the centre.
+      const roof=rim.map(([s,t],k)=>{
+        const z=cz-.626+.732*t,chip=.032*sin(i+1.721*k);
+        const h=cy+.146-.127*smooth((abs(s)-.945)/.477);
+        return [[cx+s*w,h,z-.018],[cx+1.041*s*w,cy+.186+chip,z+chip],
+                [cx+.916*s*w,cy+.236+chip,z-.072]];
+      });
+      const crown=[cx+.047,cy+.28,cz-1.164];
+      riverStone(plane,cx,cz-1.114,w*1.749,.251,.561,'#a48664',crown,roof,.08);
+      snow?.stone(plane,cx,cz-1.114,crown,roof,1,2,.094);
+      for(let j=1;j<4;j++){
+        const a=roof[j][0],b=roof[j+1][0];
+        plane.face([a,b,[b[0],b[1]-.024,b[2]-.324],
+          [a[0],a[1]-.024,a[2]-.324]],'#573f32','lawn')
       }
-      flow.push([lip,w]);
-      plane.light(lip[0],.329,lip[2]+.54,.81,'#ffdcac');
+      const heightAt=base+cy-waterY,period=sqrt(heightAt/4.905);
+      const rows=[-.87,-.61,-.283,-.086,0,.131,.244,.376,.534,.7,.877,1.02];
+      const begin=sheets.length/3;
+      for(let k=0;k<rows.length;k++)for(let j=0;j<=16;j++){
+        const s=j/8-1,u=rows[k],t=max(0,u),q=sin(17.63*s+i),m=cos(7.19*s+i);
+        const warp=.013*q+.026*m,drop=heightAt*t*t;
+        const x=cx+s*w*(1+.17*t+.094*max(0,-u))+.019*q*t;
+        const y=base+cy-drop-.105*min(u,0)+.006*q+.031*s*s*(1.-t);
+        const z=cz+min(u,0)+t*(.57+warp)+warp;
+        sheets.push(x,y,z);flow.push(s,u,(i+.083)*.791,period);
+        const a=begin+k*17+j;
+        if(k&&j)sheetIndex.push(a-18,a-1,a,a-18,a,a-17);
+      }
+      // Spread a shallow foam collar at the end of the falling sheet.
+      for(const t of [-1,1])for(const s of [-1,1]){
+        sheets.push(cx+s*w*1.96,waterY+.009,cz+.59+t*.681);
+        flow.push(s,t+4,i*.49,period);
+      }
+      const m=sheets.length/3;
+      sheetIndex.push(m-4,m-2,m-1,m-4,m-1,m-3);
+      for(let j=0;j<72;j++){
+        const s=sin(j*3.263+i*.71),moving=j%3!==2;
+        const x=cx+s*w,z=cz+.031*sin(4.7*j);
+        const fall=moving?period:.163+.162*cos(5.431*j)**2;
+        const speed=moving?(.551+.071*cos(4.17*j))/fall:.436+.92*sin(j*.763);
+        const side=(moving?.283:.742)*sin(2.85*j+.136*i);
+        foam.push(x,moving?base+cy:waterY+.008,moving?z:z+.57);
+        jets.push(side,fall,speed,(.732*j+.087*i)%1);
+      }
+      plane.light(cx,.329,cz+.54,.81,'#ffdcac');
     }
     const geo=new THREE.BufferGeometry();
     geo.setAttribute('position',new THREE.Float32BufferAttribute(sheets,3));
-    geo.setAttribute('color',new THREE.Float32BufferAttribute(tints,3));
-    const falls=new THREE.Mesh(geo,new THREE.MeshBasicMaterial({
-      vertexColors:true,side:THREE.DoubleSide,transparent:true,opacity:.65,depthWrite:false
+    geo.setAttribute('path',new THREE.Float32BufferAttribute(flow,4));
+    geo.setIndex(sheetIndex);
+    const sky=typeof uniforms!=='undefined'?uniforms:{};
+    const film={grain:sky.uGrain,sun:sky.uSun,horizon:sky.uHorizon,
+      clouds:sky.uWeather,
+      clock:{value:0},light:{value:0},fade:{value:0}};
+    const falls=new THREE.Mesh(geo,new THREE.ShaderMaterial({
+      uniforms:film,side:THREE.DoubleSide,transparent:true,depthWrite:false,forceSinglePass:true,
+      vertexShader:`
+        attribute vec4 path;
+        varying vec4 track;
+        varying vec3 point;
+        void main(){
+          point=position;
+          track=path;
+          gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);
+        }`,
+      fragmentShader:`
+        uniform sampler2D grain;
+        uniform float clock,light,fade;
+        uniform vec3 sun,horizon;
+        uniform vec4 clouds;
+        varying vec4 track;
+        varying vec3 point;
+        void main(){
+          vec2 p=track.xy;
+          float phase=track.z,age=clock/track.w;
+          if(p.y>2.){
+            p.y-=4.;
+            float r=length(p);
+            vec2 q=vec2(p.x*17.,r*18.-clock*5.1)+phase;
+            vec3 speck=texture2D(grain,q/512.).rgb-.5;
+            float water=r+.094*speck.r+.101*speck.g;
+            float foam=smoothstep(.12,.524,water)*(1.-smoothstep(.24,.901,water));
+            float white=1.-smoothstep(.134,.752,water+.192*speck.b);
+            float ripple=sin(43.*water-6.76*clock);
+            float film=white*(.41+.484*speck.g)+foam*(.178+.173*ripple);
+            gl_FragColor=vec4(vec3(.86,.926,.908)*(1.-.48*light),film*fade);
+            return;
+          }
+          // Advection follows time of flight rather than a vertical UV:
+          // the little rivulets stretch as they accelerate over the lip.
+          float u=max(0.,p.y),t=p.y-age;
+          vec2 g=vec2(8.17*p.x,2.61*t)+phase;
+          vec3 braid=texture2D(grain,g/512.).rgb-.5;
+          vec3 air=texture2D(grain,(g*vec2(4.82,2.7)+braid.rg*.32)/512.).rgb-.5;
+          float wash=smoothstep(-.867,-.674,p.y);
+          float foot=smoothstep(.571,1.,u);
+          float strand=braid.r+.47*air.g;
+          float lace=1.-smoothstep(.727,1.042,abs(p.x)+.242*strand);
+          float glint=pow(max(0.,1.-abs(braid.b+air.r*.24)),8.);
+          vec3 n=normalize(vec3(strand*.303,1.,3.1*u));
+          vec3 ray=normalize(point-cameraPosition);
+          float spec=pow(max(0.,dot(reflect(ray,n),sun)),31.)*(1.-clouds.y)*(1.-light);
+          vec3 blue=mix(vec3(.322,.527,.516),horizon,.364);
+          vec3 mist=mix(blue,vec3(.876,.959,.973),.52+.311*foot+.284*braid.g+.29*strand);
+          mist+=vec3(.096,.103,.111)*glint+vec3(.57,.511,.48)*spec;
+          mist*=mix(vec3(1.02),horizon,.19);
+          vec3 high=max(vec3(0.),mist-.814);
+          mist-=high*high/(high+.213);
+          float a=.473+.374*strand+.141*glint+.218*foot+.163*air.r+.23*spec;
+          gl_FragColor=vec4(mist*(1.-light*vec3(.516,.462,.318)),wash*fade*lace*min(1.,a));
+        }`
     }));
     falls.name='凌水湖北岸 · 叠水';
-    const attr=new THREE.BufferAttribute(new Float32Array(flow.length*3*48),3).setUsage(THREE.DynamicDrawUsage);
     const foamGeo=new THREE.BufferGeometry();
-    foamGeo.setAttribute('position',attr);
-    const drops=new THREE.Points(foamGeo,new THREE.PointsMaterial({
-      color:'#e9f6f7',size:.056,transparent:true,opacity:.65,depthWrite:false
-    }));
-    // Bound the whole trajectory once so each view can cull the spray independently.
-    const bounds=new THREE.Box3(),corner=new THREE.Vector3();
-    for(const [[x,h,z],w] of flow){
-      bounds.expandByPoint(corner.set(x-w,base,z-.055));
-      bounds.expandByPoint(corner.set(x+w,base+h,z+.055+.437+.43));
-    }
-    foamGeo.boundingSphere=bounds.getBoundingSphere(new THREE.Sphere());
-    foamGeo.boundingSphere.radius+=drops.material.size;
-    const offsets=Float64Array.from({length:48},(_,j)=>.055*sin(j*1.611));
+    foamGeo.setAttribute('position',new THREE.Float32BufferAttribute(foam,3));
+    foamGeo.setAttribute('flight',new THREE.Float32BufferAttribute(jets,4));
+    const drops=aeratorSpray(foamGeo);
+    falls.visible=drops.visible=false;
+    drops.name='凌水湖北岸 · 叠水飞沫';
+    foamGeo.computeBoundingSphere();
+    foamGeo.boundingSphere.radius+=1.39;
     drops.renderOrder=4;
     B.add(falls);B.add(drops);
     if(typeof firstFrame!=='undefined'&&firstFrame.anticipate){
-      firstFrame.anticipate(falls);
-      firstFrame.anticipate(drops);
+      firstFrame.anticipate(falls);firstFrame.anticipate(drops);
     }
+    const spray=drops.material.uniforms;
+    spray.size.value=.614;
     B.tick((t,dt,ctx)=>{
-      const fade=smooth((103-Math.hypot(ctx.x+391,ctx.z+391))/16);
-      falls.visible=drops.visible=!ctx.indoor&&ctx.season!==3&&fade>0;
-      if(!falls.visible)return;
-      falls.material.opacity=(.65-.39*ctx.night)*fade;
-      drops.material.opacity=(.61-.33*ctx.night)*fade;
-      // Every lip shares the same 48 phases. Keep the original per-lip vertex order.
-      for(let j=0;j<48;j++){
-        const u=(j*.732+t*2.391)%1,drift=sin(j*1.37+u*.674);
-        const advance=j%3?.58*u:.437+.43*u;
-        for(let i=0;i<flow.length;i++){
-          const [lip,w]=flow[i],h=lip[1];
-          attr.setXYZ(i*48+j,lip[0]+w*drift,base+(j%3?h-(h-.103)*u*u:.102+.48*u*(1-u)),
-                      lip[2]+offsets[j]+advance);
-        }
-      }
-      attr.needsUpdate=true;
+      const before=ctx.climate&&ctx.climate.hour<ctx.climate.seasonHour;
+      const ice=ctx.season===2&&before||ctx.season===0&&!before;
+      const d2=dist2(ctx.x,ctx.z,-391,-391)+((ctx.h??waterY)-waterY)**2;
+      falls.visible=drops.visible=false;
+      if(ctx.indoor||ctx.season===3||d2>=103*103)return;
+      const fade=smooth((103-sqrt(d2))/16)*(ice?1-(ctx.seasonTurn||0):1)*(ctx.visibility?.(d2)??1);
+      if(fade<=.001)return;
+      falls.visible=true;
+      drops.visible=d2<61*61;
+      film.clock.value=spray.clock.value=t;
+      film.light.value=spray.light.value=ctx.night;
+      film.fade.value=fade;
+      spray.fade.value=fade*.83*smooth((61-sqrt(d2))/21);
     });
   }
   alumniCentre();yield 0.44;
@@ -3787,8 +3890,8 @@ function* assembleLake(B) {
         const t=x/L;
         if(i>=13&&i<=16&&nearDeck(a[0]+(b[0]-a[0])*t,a[1]+(b[1]-a[1])*t))continue;
         const size=.501+rnd()*.347,v=water+.161+rnd()*.238;
-        outcrop(g,x,-.25,z,size,.25+v,.47+rnd()*.198,true);
-        if(j%3===0)outcrop(g,x+.355,.012,.526,.276,.37,.313,true);
+        outcrop(g,x,-.25,z,size,.25+v,.47+rnd()*.198,water);
+        if(j%3===0)outcrop(g,x+.355,.012,.526,.276,.37,.313,water);
         if(j%2===0){
           const s=g.g(x,-.741);
           g.oval(x,s+.214,-.741,.437,.253+rnd()*.087,.314,
@@ -3846,11 +3949,36 @@ function* assembleLake(B) {
     // Work along the dry bank, omitting the three spans at the deck.
     // The short woody stems survive winter. Only spring has open flowers.
     const counts=[4,5,3,6,7,6,4,4,4,4,4,4,3,0,0,0,4,4,4,5];
-    const green=new CampusFaces(2),springs=new CampusFaces(2),seed=randomSeed(11028);
+    const seed=randomSeed(11028),foliage=[],flowers=[];
+    // A pruned shoot has a real, tapered section even in winter. Reuse
+    // the same three rings in the stone batch under the planting bed.
+    const shoot=new T.BufferGeometry(),stalk=[],tri=[];
+    const bark=['#624834','#886044','#97704b'].map(rgb);
+    for(let j=0;j<3;j++)for(let k=0;k<4;k++){
+      stalk.push(...bark[j],MM.bark);
+      const a=j*4+k,b=j*4+(k+1)%4;
+      if(j)tri.push(a-4,a,b-4,b-4,a,b);
+      if(j===2)tri.push(a,12,b)
+    }
+    stalk.push(...rgb('#ca9065'),MM.bark);
+    shoot.setAttribute('position',new T.BufferAttribute(new Float32Array(39),3));
+    shoot.setAttribute('finish',new T.Uint8BufferAttribute(stalk,4,true));
+    shoot.setIndex(tri);
+    function stem(g,x,y){
+      const points=shoot.attributes.position;
+      for(let i=0;i<3;i++){
+        const u=i===0?0:i===1?x*.6:x,h=i===0?-.034:i===1?y*.67:y-.003;
+        const z=i===1?.018:0,r=.0116-.0032*i;
+        points.setXYZ(i*4,u+r,h,z);points.setXYZ(i*4+1,u,h,z+r);
+        points.setXYZ(i*4+2,u-r,h,z);points.setXYZ(i*4+3,u,h,z-r);
+      }
+      points.setXYZ(12,x,y+.001,0);
+      shoot.computeVertexNormals();faceBatch(g.x,g.z).appendSurface(g,shoot)
+    }
     for(let i=0;i<counts.length;i++){
       if(!counts[i])continue;
       const a=edge[i],b=edge[i+1],bed=f.frame(...a,bearing(a,b)),L=distance(a,b);
-      bed.path([[.218,-1.076],[L-.218,-1.076]],.887,'dirt');
+      bed.path([[.102,-1.156],[L-.102,-1.156]],.856,'treewell');
       for(let j=0;j<counts[i];j++){
         const u=L*(j+.5)/counts[i],v=-1.21-.07*sin(2.56*i+4.3*j);
         const plant=bed.frame(u,v,seed()*TAU,bed.g(u,v));
@@ -3858,52 +3986,182 @@ function* assembleLake(B) {
         for(let k=0;k<5;k++){
           const g=plant.frame(0,0,k*2.4);
           const x=.114+.115*seed(),y=h*(.7+.31*seed());
-          const root=[0,-.034,0],fork=[x*.6,y*.67,.018],tip=[x,y,0];
-          const side=[fork[0]+.014,fork[1],.019];
-          g.face([root,[.023,-.034,0],side,fork],'#694836','lawn');
-          g.face([fork,side,tip,[x-.009,y,0]],'#836445','lawn');
-          for(const s of sides){
-            const tone=s>0?'#47723a':'#577d3b';
-            // The large divided leaves spread below each flower. The
-            // two lobes share a ridge but catch the light differently.
-            const leaf=(base,u,v,w)=>{
-              const mid=[u-.086,v+.03,w*.67],tip=[u,v,w];
-              const a=[u-.068,v+.019,w*.34],b=[u-.143,v+.01,w*.83];
-              g.facets([mid,base,a,tip],tone,'leaf',green);
-              g.facets([mid,tip,b,base],k%2?'#64883e':'#466537','leaf',green);
-            };
-            leaf(fork,x+.157,y-.016,.126*s);
-            leaf([.33*x,.36*y,.008],x+.118,y*.53,.198*s);
-            g.facets([fork,[x-.051,y-.064,s*.113],[x-.094,y-.08,s*.21],
-              [x-.166,y-.115,s*.118]],tone,'leaf',green);
-          }
+          stem(g,x,y);
+          foliage.push([g.frame(x*.6,.018,0,y*.67),.71+1.54*x,.323+1.34*y,.77+.345*sin(g.a*1.98)**2]);
           if(k>1||k&&seed()<.4)continue;
           const blossom=g.frame(x,0,seed()*TAU,y);
-          const pink=['#bc2245','#dd3456','#e15464','#f37c81'][Math.floor(seed()*4)];
-          for(let layer=0;layer<3;layer++){
-            const n=9-2*layer;
-            for(let l=0;l<n;l++){
-              const t=l*TAU/n+.467*layer,r=(.112-.027*layer)*(1+.111*sin(7*t));
-              const m=.048+.024*layer+.014*cos(t*5),half=5.311/n;
-              const petal=(a,v,b)=>[cos(t+half*a)*r*v,m*b,sin(t+half*a)*r*v];
-              const tone=layer===2?'#d62f50':l%4===0?'#a51b40':pink;
-              blossom.face([[0,-.01+.02*layer,0],petal(-1,.57,.56),petal(-.58,.96,.93),
-                petal(.03,1.012,1.078),petal(.59,.94,1),petal(1,.57,.61)],tone,'flat',springs);
+          const spread=.834+.317*seed();
+          flowers.push([blossom,spread,1.44-.487*spread+.107*cos(g.a),spread*(1.013+.08*sin(g.a))]);
+        }
+      }
+    }
+    if(typeof solidMat==='undefined')return;
+    // Each compound leaf splits into three lobes around a raised rib.
+    // Keep its petiole attached at the woody fork through the whole year.
+    function fan(fine,point,indices){
+      for(const s of sides)for(let j=0;j<3;j++){
+        const a=s*(j===0?.547:j===1?1.36:2.247),c=cos(a),d=sin(a);
+        const len=j===0?.258:j===1?.197:.153,breadth=.052+.009*sin(a+3.);
+        const rise=j===0?.124:j===1?.04:-.048;
+        const paint=j===0?'#597f3c':j===1?'#466f38':'#456337';
+        const p=(t,w,lift,tone=paint)=>point(c*len*t-d*w*breadth,rise*t+lift+.034*sin(t*3.142),d*len*t+c*w*breadth,tone,MM.leaf,6+.843*w,t-4);
+        const foot=p(0,0,0),tip=p(1,.12,0,'#96a24d');
+        if(!fine){
+          const l=p(.497,-1,0),r=p(.527,1,0);
+          indices.push(foot,r,tip,tip,l,foot);
+        }else{
+          const l=p(.303,-.67,-.002),a=p(.458,-.995,-.011),
+            b=p(.713,-.396,-.006),ls=p(.754,-.763,-.003),
+            r=p(.348,.752,.006),e=p(.499,1.013,-.005),
+            q=p(.721,.411,.003),rs=p(.813,.736,.004);
+          const mid=p(.486,0,.018,'#799444');
+          indices.push(foot,r,mid,mid,l,foot, r,e,mid,e,rs,mid,rs,q,mid,q,tip,mid,
+            tip,b,mid,b,ls,mid,ls,a,mid,a,l,mid);
+        }
+      }
+    }
+    // Broad guard petals are held nearly horizontal, while the small
+    // inner whorl stands around the stamens. Side-to-side creases run
+    // from the shaded base to a ruffled lip. All dimensions in metres.
+    function flower(fine,point,idx){
+      for(let row=0;row<4;row++){
+        const n=[9,8,7,6][row];
+        for(let i=0;i<n;i++){
+          const roll=sin(4.102*i+1.162*row);
+          const t=i*TAU/n+.519*row+.091*roll,c=cos(t),d=sin(t);
+          const radius=[.114,.093,.063,.038][row]*(1.+.094*roll);
+          const width=radius*(row===3?.917:.602+.069*roll);
+          const rise=[.045,.066,.083,.097][row]+.009*roll;
+          const paint=['#da3154','#c91f41','#de3753','#cd2148'][row];
+          const lip=roll>0?'#fb7889':'#ed6779';
+          const p=(u,v,col=paint)=>{
+            const lobe=cos(v*6.83+1.9*t)+.48*sin(v*15.57-t);
+            const r=radius*(.064+.936*u+.024*u*u*lobe);
+            const w=width*(v+.119*roll*u*u);
+            const curl=.0113*v*v+.008*roll*v+.0031*u*u*lobe;
+            const h=u*(.326+.674*u)*rise-.007+curl;
+            return point(c*r-d*w,h,d*r+c*w,col,MM.petal,3+v,9+u);
+          };
+          const foot=p(0,0,'#801631');
+          if(!fine){
+            const l=p(.696,-1.),r=p(.726,1.),tip=p(1,0,lip);
+            idx.push(foot,r,tip,foot,tip,l);
+          }else{
+            const span=row<2?4:3;
+            for(let j=0;j<4;j++)for(let k=-span;k<=span;k++){
+              const angle=.5*PI*k/span;
+              const u=[.291,.535,.708,.807+.193*cos(angle)][j];
+              const v=j===3?.936*sin(angle):k/span*[.593,.903,1.][j];
+              const b=p(u,v,j===3?lip:paint);
+              if(k===-span)continue;
+              const a=b-2*span-1;
+              if(!j)idx.push(foot,b,b-1);
+              else idx.push(a-1,a,b-1,b-1,a,b);
             }
           }
         }
       }
+      // Close the calyx around the stem, then roll short yellow anthers
+      // out from the centre without allowing gaps into the sky below.
+      const core=point(0,.061,0,'#ed9a33');
+      const stem=point(0,-.012,0,'#697b3b');
+      const n=fine?21:11;
+      for(let i=0;i<n;i++){
+        const a=TAU*i/n,b=a+TAU/n,r=.016+.004*sin(i*3);
+        const x=r*cos(a),z=r*sin(a),h=.077+.008*cos(5*a);
+        const base=point(.022*cos(a),.031,.022*sin(a),'#c04435');
+        const base2=point(.022*cos(b),.031,.022*sin(b),'#ce4d37');
+        const tip=point(x,h,z,'#fff08f');
+        const seed=point(x-.005*sin(a),h-.006,z+.005*cos(a),'#ff9d23');
+        idx.push(stem,base,base2,base,core,base2,core,seed,tip);
+        if(fine) {
+          const bulb=point(x-.004*sin(a),h+.002,z+.004*cos(a),'#ffde57');
+          idx.push(tip,seed,bulb);
+        }
+      }
     }
-    if(typeof solidMat!=='undefined'){
-      const leaves=new THREE.Mesh(green.geometry(),solidMat),blooms=new THREE.Mesh(springs.geometry(),solidMat);
-      leaves.name='凌水湖 · 牡丹园';blooms.name='凌水湖 · 洛阳红';
-      B.add(leaves);B.add(blooms);
-      B.tick((t,dt,c)=>{
-        const range=visualOptions.conserve?38:quality===0?56:93;
-        leaves.visible=!c.indoor&&c.season!==3&&Math.hypot(c.x-deck.x,c.z-deck.z)<range;
-        blooms.visible=leaves.visible&&c.season===0;
-      });
+    // Only expand the sprays the camera can actually approach. Each
+    // plant occupies one level at a time. Keep the matrices and their
+    // spherical bounds stationary when the eye and the season are still.
+    function cluster(buds,poses){
+      const count=poses.length,origin=new Float32Array(count*16),band=new Uint8Array(count);
+      const matrix=new THREE.Matrix4(),tilt=new THREE.Matrix4(),scale=new THREE.Vector3();
+      const near=buds?5.75:9.73;
+      for(let i=0;i<count;i++){
+        const [g,x,y,z]=poses[i];
+        matrix.makeRotationY(g.a).multiply(tilt.makeRotationZ(.194*sin(g.a+g.x*1.78)));
+        matrix.scale(scale.set(x,y,z)).setPosition(g.x,g.y,g.z).toArray(origin,16*i);
+      }
+      function build(fine){
+        const xyz=[],ink=[],uv=[],indices=[];
+        function point(x,y,z,tone,type=MM.flat,u=0,v=0){
+          const i=xyz.length/3;
+          xyz.push(x,y,z);uv.push(u,v);
+          ink.push(...rgb(tone),type);
+          return i;
+        }
+        (buds?flower:fan)(fine,point,indices);
+        const geo=new THREE.BufferGeometry();
+        geo.setAttribute('position',new THREE.Float32BufferAttribute(xyz,3));
+        geo.setAttribute('finish',new THREE.Uint8BufferAttribute(ink,4,true));
+        geo.setAttribute('uv',new THREE.Float32BufferAttribute(uv,2));
+        geo.setIndex(indices);geo.computeVertexNormals();
+        const mat=typeof plantMaterial==='undefined'?solidMat:plantMaterial;
+        const mesh=new THREE.InstancedMesh(geo,mat,count);
+        mesh.instanceMatrix.array.set(origin);mesh.computeBoundingSphere();
+        mesh.name=(buds?'凌水湖 · 洛阳红':'凌水湖 · 牡丹园')+(fine?'近景':'');
+        mesh.visible=false;B.add(mesh);
+        return mesh;
+      }
+      const both=[build(false),build(true)];
+      let x=1e6,z=1e6,y=0,lens=0,amount=0;
+      return (size,ctx)=>{
+        const on=size>.002;
+        if(!on){both[0].visible=both[1].visible=false;return;}
+        const h=ctx.h??waterY;
+        const reach=quality===2&&!visualOptions.conserve?
+          near*clamp(57/(ctx.camera?.fov||61),1,1.7):0;
+        let changed=amount!==size;
+        if(reach!==lens||dist2(ctx.x,ctx.z,x,z)+(h-y)**2>.099){
+          x=ctx.x;z=ctx.z;y=h;lens=reach;
+          for(let i=0;i<band.length;i++){
+            const p=i*16+12;
+            const d=dist2(x,z,origin[p],origin[p+2])+(y-origin[p+1])**2;
+            const next=+(d<(band[i]?1.29:1)*reach*reach);
+            if(next!==band[i]){changed=true;band[i]=next}
+          }
+        }
+        if(changed){
+          amount=size;
+          both[0].count=both[1].count=0;
+          for(let i=0;i<band.length;i++){
+            const mesh=both[band[i]],out=mesh.instanceMatrix.array;
+            const b=mesh.count++*16,a=i*16;
+            for(let j=0;j<12;j++)out[b+j]=origin[a+j]*size;
+            for(let j=12;j<16;j++)out[b+j]=origin[a+j];
+          }
+          for(const mesh of both)if(mesh.count){
+            const attr=mesh.instanceMatrix;
+            attr.clearUpdateRanges();attr.addUpdateRange(0,mesh.count*16);attr.needsUpdate=true;
+          }
+        }
+        both[0].visible=both[0].count>0;both[1].visible=both[1].count>0;
+      };
     }
+    const leaves=cluster(false,foliage),blooms=cluster(true,flowers);
+    B.tick((t,dt,c)=>{
+      const range=visualOptions.conserve?38:quality===0?56:93;
+      const d2=dist2(c.x,c.z,deck.x,deck.z);
+      let leaf=0,bloom=0;
+      if(!c.indoor&&c.season!==3&&d2<range*range){
+        const turn=c.seasonTurn||0;
+        const spring=c.season===0;
+        const next=c.climate&&c.climate.hour<c.climate.seasonHour;
+        leaf=spring&&!next||c.season===2&&next?1-turn:1;
+        bloom=spring?1-turn:0;
+      }
+      leaves(leaf,c);blooms(bloom,c);
+    });
   }
   lotusCourt();
   snow?.finish();
@@ -5640,30 +5898,27 @@ function* assembleLake(B) {
   }
   ducks();
 
-  // Two low aerators in the open channel. The pump positions, velocities and
-  // flight times stay on the GPU. The same arcs serve the eye and its mirror.
-  function aerators(){
-    const centers=[[-349.2,-351.1],[-361.5,-309.17]], total=560;
-    const geo=new THREE.BufferGeometry();
-    const params={clock:{value:0},light:{value:0},fade:{value:0},
+  // The north bank spray and the aerators share one ballistic program.
+  function aeratorSpray(geo){
+    const params={size:{value:1},pool:{value:waterY},clock:{value:0},light:{value:0},fade:{value:0},
       pixels:typeof uniforms!=='undefined'&&uniforms.uLevel||{value:900}};
-    const spray=new THREE.Points(geo,new THREE.ShaderMaterial({
+    return new THREE.Points(geo,new THREE.ShaderMaterial({
       uniforms:params,transparent:true,depthWrite:false,
       vertexShader:`
        attribute vec4 flight;
-       uniform float clock,pixels;
+       uniform float clock,pixels,pool,size;
        varying float shine;
        void main(){
         float t=mod(clock+flight.w,flight.y);
         float phase=t/flight.y;
         vec3 p=position;
         p.xz+=t*flight.xz;
-        p.y+=4.905*t*(flight.y-t)-.22*phase;
+        p.y+=4.905*t*(flight.y-t)-(position.y-pool)*phase;
         vec4 eye=modelViewMatrix*vec4(p,1.);
         gl_Position=projectionMatrix*eye;
         float seed=fract(47.31*flight.w);
         shine=.61+.39*seed;
-        gl_PointSize=clamp((.011+.014*seed+.006*phase)*pixels*projectionMatrix[1][1]/max(.5,-eye.z),1.,15.);
+        gl_PointSize=clamp((.011+.014*seed+.006*phase)*size*pixels*projectionMatrix[1][1]/max(.5,-eye.z),1.,15.);
        }`,
       fragmentShader:`
        varying float shine;
@@ -5675,6 +5930,13 @@ function* assembleLake(B) {
         gl_FragColor=vec4(tint,rim*shine*fade*(.85-.51*light));
        }`
     }));
+  }
+  // Two low aerators in the open channel. The pump positions, velocities and
+  // flight times stay on the GPU. The same arcs serve the eye and its mirror.
+  function aerators(){
+    const centers=[[-349.2,-351.1],[-361.5,-309.17]], total=560;
+    const geo=new THREE.BufferGeometry();
+    const spray=aeratorSpray(geo),params=spray.material.uniforms;
     spray.name='凌水湖 · 循环水花';
     spray.visible=false;
     B.add(spray);

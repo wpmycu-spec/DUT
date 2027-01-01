@@ -1413,11 +1413,22 @@ void main(){
  vec2 uv=(abs(n.y)>.55)?p.xz:vec2(abs(n.x)>.62?p.z:p.x,p.y);
  #ifndef PRIMITIVE
  // A slanted continuous vein across the chipped shoulder of a stone.
- if(m==10.&&vUV.x>235.5&&vUV.x<236.5&&vUV.y<9.5)
+ if(m==10.&&vUV.x>235.5&&vUV.x<237.5&&vUV.y<9.5)
   uv=vec2(.872*p.x+.491*p.z,.698*p.z+.873*p.y-.472*p.x);
  #endif
  bool fabric=m==56.||m==57.;
  vec4 flecks=texture2D(uGrain,uv*(fabric?vec2(1.71,.94):vec2(.116)))-.5;
+ #ifndef PRIMITIVE
+ // The first projection compresses to a line on the steep, wetted
+ // side of the larger stones. Blend in the orthogonal cut at grazing
+ // angles. Both projections use the same grain and mip chain.
+ if(m==10.&&vUV.x>235.5&&vUV.x<237.5&&vUV.y<9.5&&ds<17.&&uLow<.5){
+  float incidence=abs(dot(n,vec3(-.354,-.694,.627)));
+  vec2 cut=vec2(dot(p,vec3(-.24,.87,.418)),dot(p,vec3(.476,.29,-.793)));
+  float edge=(1.-smoothstep(.04,.671,incidence))*(1.-smoothstep(6.,17.,ds));
+  flecks=mix(flecks,texture2D(uGrain,cut*.131)-.5,edge*.811);
+ }
+ #endif
  vec3 granules=flecks.rgb;
  float grit=granules.r;
  float tint=no(uv*.92+2.45)+.33*no(uv*4.6)-.665;
@@ -2185,7 +2196,7 @@ void main(){
   #ifndef PRIMITIVE
   // Keep byte rows 10 and above free for the bridge deck.
   // The last columns of row zero carry dry stalks above the winter ice.
-  if(vUV.x>234.5&&vUV.x<236.5&&vUV.y<9.5){
+  if(vUV.x>234.5&&vUV.x<237.5&&vUV.y<9.5){
    if(vUV.x<235.5){
     // Continue the living lawn all the way to an uneven wet margin.
     vec2 g=p.xz;
@@ -2210,6 +2221,15 @@ void main(){
     c*=mix(vec3(.676,.73,.741),vec3(1.),bare);
     n=normalize(n+near*(.085*granules.gbr+vec3(.036,.127,.035)*tint));
     glint=.021+.109*(1.-bare);
+    if(vUV.x>236.5){
+     // Iron-rich bedding and a narrow olive wash along the pool.
+     // Mica remains cool at grazing angles on the exposed top.
+     float vein=cos(31.2*bedding+1.79*r+1.32*tint);
+     float moss=smoothstep(.201,.45,r-.47*tint+.246*granules.g);
+     c*=1.+near*(.048*vein+.089*tint+.121*grit);
+     c=mix(c,vec3(.311,.334,.174)*(.86+.24*grit),moss*(.58-.389*bare)*near);
+     glint+=.031+.076*uWet;
+    }
    }
   }else if(vUV.x>183.5&&vUV.x<224.5&&vUV.y<8.5){
    // Split each plume along a pale rib, breaking the outer silhouette
@@ -2306,6 +2326,17 @@ void main(){
    float eye=heart*sharp*(1.-uGrowth.w);
    c=mix(mix(c,bloom,.436+.564*sharp),pollen,eye);
    n=normalize(n+.074*vec3(tint,grit,grit));
+  }else if(m==13.&&vUV.y>8.5){
+   // Double peonies have a blade coordinate on each individual petal.
+   float x=vUV.x-3.,t=vUV.y-9.;
+   float crease=5.71*x+.28*t+.063*tint;
+   float fade=(1.-smoothstep(.16,.67,fwidth(crease)))*(1.-smoothstep(4.,11.,ds));
+   float vein=(1.-smoothstep(.017,.136,abs(fract(crease)-.5)))*fade;
+   float roll=.5+.5*cos(x*8.12+.43*t);
+   c*=.84+.151*t+.084*roll+.077*vein+.086*grit;
+   c+=vec3(.04,.027,.019)*t*t;
+   sheen=c*vec3(.492,.357,.259)*(.582+.53*max(0.,dot(-n,uSun)))*(1.-uNight);
+   ao*=.739+.261*smoothstep(.0,.772,t);
   }else if(vUV.x>7.89){
    c=mix(vec3(.134,.276,.077),vec3(.232,.417,.128),smoothstep(-1.93,-.48,vUV.y));
   }else if(m==31.&&vUV.y>1.51){
