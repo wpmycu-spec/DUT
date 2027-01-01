@@ -6,12 +6,13 @@ body{height:var(--game-height,100%);--touch-map:clamp(80px,24vmin,116px)}
 #hud:not(.isTouch) .install-game span{display:none}
 #hud:not(.isTouch) #utilities .install-game{width:var(--tool);padding:0}
 #hud.isTouch{
- --tool:44px;--key:46px;--stick:clamp(78px,23vmin,108px);--radar-size:var(--touch-map);
- /* Leave room to roll the thumb outwards. Keep the extra inset separate
-    from the system's safe area and limit the reach on tablets. */
- --stick-reach:clamp(19px,min(3.8vw,8.3vmin),45px);
- --key-reach:clamp(14px,min(3.05vw,6.6vmin),36px);
- --thumb-base:calc(var(--b) + clamp(12px,5vmin,28px));
+ --tool:44px;--key:50px;--stick:clamp(86px,25vmin,118px);--radar-size:var(--touch-map);
+ /* Centre both thumbs the same distance inside the usable screen. Keep
+    notches outside the control area and cap the reach on tablets. */
+ --thumb-centre:clamp(82px,(100vw - var(--l) - var(--r)) * .13,130px);
+ --stick-reach:calc(var(--thumb-centre) - var(--stick) / 2);
+ --key-reach:calc(var(--thumb-centre) - var(--keys) / 2);
+ --thumb-base:calc(var(--b) + clamp(26px,10vmin,56px));
  --keys:calc(2 * var(--key) + 9px);
  --thumb-room:calc(max(var(--l),var(--r)) + max(var(--stick-reach) + var(--stick),var(--key-reach) + var(--keys)) + 8px);
  --menu-inset:max(0px,var(--key-reach) + var(--key) / 2 - 45px);
@@ -70,14 +71,14 @@ body{height:var(--game-height,100%);--touch-map:clamp(80px,24vmin,116px)}
 
 /* Left-hand mode mirrors only thumb controls. The compass stays north-up. */
 #hud.isTouch #joystick{
- bottom:var(--thumb-base);left:calc(var(--l) + var(--stick-reach));
+ bottom:calc(var(--thumb-base) + max(0px,(var(--keys) - var(--stick)) / 2));left:calc(var(--l) + var(--stick-reach));
  width:var(--stick);opacity:.52;background:#091c385e;border:1px solid #f8fbffd9;
  touch-action:none;transition:opacity .38s
 }
 #hud.isTouch #joystick.pressed{opacity:1;transition-duration:.06s}
 #hud.isTouch #joystick b{width:40%;height:40%;background:#fff6dfed;border:1px solid #fffffff0}
 #hud.isTouch #touchExtra{inset:auto calc(var(--r) + var(--key-reach)) var(--thumb-base) auto;width:var(--keys);height:var(--keys)}
-#hud.isTouch #touchExtra .compact,#hud.isTouch #quickMenu{
+#hud.isTouch #touchExtra .compact,#hud.isTouch #quickMenu,#hud.isTouch #lookCamera{
  position:absolute;display:flex;width:var(--key);height:var(--key);min-width:0;min-height:0;padding:0;
  border-radius:50%;background:#0c223b9c;color:#fff;box-shadow:var(--shade);
  text-shadow:none;touch-action:none
@@ -86,6 +87,16 @@ body{height:var(--game-height,100%);--touch-map:clamp(80px,24vmin,116px)}
  bottom:var(--thumb-base);right:calc(var(--r) + var(--key-reach));
  background:#102841d9;color:#ffe1a7
 }
+/* Use the fourth thumb slot. In flight the down arrow occupies it,
+   so slide the camera one key towards the middle. */
+#hud.isTouch #lookCamera{
+ --camera-inset:calc(var(--key-reach) + var(--keys) - var(--key));
+ bottom:calc(var(--thumb-base) + var(--keys) - var(--key));
+ right:calc(var(--r) + var(--camera-inset))
+}
+#hud.isTouch:has(#touchExtra [data-val=KeyC]) #lookCamera{--camera-inset:calc(var(--key-reach) + var(--keys) + 2px)}
+#hud.isTouch.isLeft #lookCamera{left:calc(var(--l) + var(--camera-inset));right:auto}
+#hud.isTouch #lookCamera:is(.dragging,[aria-pressed=true]){background-color:var(--lamplight);color:#16334b}
 #hud.isTouch #quickMenu[aria-expanded=true],#hud.isTouch #touchExtra .lit,
 #hud.isTouch #touchExtra .compact:active{background:#ffe0a8;color:#19334c}
 #hud.isTouch #touchExtra button span{display:none}
@@ -108,9 +119,9 @@ body{height:var(--game-height,100%);--touch-map:clamp(80px,24vmin,116px)}
 }
 #hud.isTouch.isLeft[data-menu=actions] #actionbar{left:calc(var(--l) + var(--menu-inset));right:auto}
 #hud.isTouch #actionbar .lit .ico{color:inherit}
-#hud.isTouch[data-menu] :is(#dayGuide,#travel,#paceReport,#landmark,#objective,#interact,#touchExtra,#fpsCounter,#walkNote,#joystick),
+#hud.isTouch[data-menu] :is(#dayGuide,#travel,#paceReport,#landmark,#objective,#interact,#touchExtra,#fpsCounter,#walkNote,#joystick,#lookCamera),
 #hud.isTouch[data-menu]~#chatDock,#hud.isTouch.typing #quickMenu,
-#hud.isTouch.immersive #quickMenu{display:none}
+#hud.isTouch:is(.typing,.immersive) #lookCamera,#hud.isTouch.immersive #quickMenu{display:none}
 body:has(#panel:not([hidden]),#atelier:not([hidden]),#starCard[open],#installGuide[open]) #hud.isTouch,
 body:has(#panel:not([hidden]),#atelier:not([hidden]),#starCard[open],#installGuide[open]) #hud.isTouch~#chatDock{visibility:hidden}
 #hud.isTouch.immersive #touchExtra{display:none}
@@ -214,7 +225,7 @@ body.short-view #hud.isTouch:has(:is(#tutorial,#landmark,#objective):not([hidden
 #hud.isTouch #hudHeader,#hud.isTouch :is(#dayGuide,#quickMenu,#minimap,#touchExtra),#hud.isTouch~#chatDock{
  transition:opacity .5s
 }
-#hud.isTouch.at-rest :is(#hudHeader,#dayGuide,#quickMenu,#touchExtra),
+#hud.isTouch.at-rest :is(#hudHeader,#dayGuide,#quickMenu,#touchExtra,#lookCamera[aria-pressed=false]),
 #hud.isTouch.at-rest~#chatDock:not(.preview){opacity:.32}
 #hud.isTouch.at-rest #minimap{opacity:.6}
 #hud.isTouch.at-rest:has(#arrivalHints:not([hidden])) :is(#hudHeader,#minimap){opacity:1}
@@ -228,7 +239,7 @@ body.short-view #hud.isTouch:has(:is(#tutorial,#landmark,#objective):not([hidden
 }
 @media(max-width:380px),(max-height:345px){
  body{--touch-map:78px}
- #hud.isTouch{--key:44px;--stick:74px}
+ #hud.isTouch{--key:44px;--stick:80px}
  #hud.isTouch #utilities .peopleCount{font-size:12px;padding:0 6px}
 }
 @media(max-width:350px){
@@ -252,7 +263,7 @@ body.short-view{
  --touch-map:clamp(58px,var(--game-height,100dvh) - var(--short-base) - 148px,78px)
 }
 body.short-view #hud.isTouch{
- --key:44px;--stick:74px;--keys:calc(2 * var(--key) + 4px);--thumb-base:var(--short-base)
+ --key:44px;--stick:80px;--keys:calc(2 * var(--key) + 4px);--thumb-base:var(--short-base)
 }
 body.short-view #hud.isTouch:not([hidden]):has(#minimap:not([hidden]))~:is(#chatDock,#chatBox){
  --chat-drop:calc(var(--touch-map) + 5px)
@@ -310,27 +321,25 @@ body.short-view #hud.isTouch #actionbar .compact{min-height:44px;gap:2px;padding
 @media (orientation:landscape) and (max-height:600px){
  body:not(.short-view){--touch-map:clamp(78px,19vmin,88px)}
  #hud.isTouch{
-  --key:44px;--keys:calc(2 * var(--key));
-  --stick-reach:clamp(19px,5.2vmin,27px);--key-reach:clamp(14px,4vmin,21px);
-  --thumb-base:calc(var(--b) + clamp(12px,3vmin,17px))
+  --key:clamp(44px,12.35vmin,48px);--keys:calc(2 * var(--key) + 4px)
  }
  #hud.isTouch,.thumb-sample{
-  --stick:clamp(74px,18.5vmin,82px);
+  --stick:clamp(82px,20.75vmin,92px);
   --disc-stick:calc((var(--stick) - 12px) * var(--thumb-scale,1));
-  --disc-key:calc(34px * var(--thumb-scale,1));
-  --icon-key:calc(18px * var(--thumb-scale,1))
+  --disc-key:calc(38px * var(--thumb-scale,1));
+  --icon-key:calc(20px * var(--thumb-scale,1))
  }
- body.short-view .thumb-sample{--stick:74px}
+ body.short-view .thumb-sample{--stick:80px}
  #hud.isTouch #joystick{
   border:calc((var(--stick) - var(--disc-stick)) / 2) solid transparent;background-clip:padding-box;
   box-shadow:inset 0 0 0 1px #f8fbffce
  }
  #hud.isTouch #joystick b{width:38%;height:38%}
- #hud.isTouch #touchExtra .compact,#hud.isTouch #quickMenu{
+ #hud.isTouch #touchExtra .compact,#hud.isTouch #quickMenu,#hud.isTouch #lookCamera{
   border:calc((var(--key) - var(--disc-key)) / 2) solid transparent;background-clip:padding-box;
   box-shadow:inset 0 0 0 1px #d7edff48
  }
- #hud.isTouch #touchExtra .ico,#hud.isTouch #quickMenu .ico,.thumb-sample .ico{width:var(--icon-key);height:var(--icon-key)}
+ #hud.isTouch #touchExtra .ico,#hud.isTouch #quickMenu .ico,#hud.isTouch #lookCamera .ico,.thumb-sample .ico{width:var(--icon-key);height:var(--icon-key)}
  #hud.isTouch #minimap{
   border:4px solid transparent;background-clip:padding-box;
   box-shadow:inset 0 0 0 1px #102a4633
@@ -613,7 +622,7 @@ body.reduced #rotatePhone:not(.need-full) svg g{animation:none}
 .pref-tip svg{margin-top:2px}
 .pref-size{display:flex;align-items:center;gap:14px;padding-bottom:5px;border-bottom:1px solid var(--rule)}
 .thumb-sample{
- width:130px;height:82px;display:flex;align-items:center;justify-content:center;gap:5px;flex:none;
+ width:calc(var(--stick,82px) + 55px);height:calc(var(--stick,82px) + 4px);display:flex;align-items:center;justify-content:center;gap:5px;flex:none;
  border-radius:11px;background:linear-gradient(126deg,#506b77,#1b394b)
 }
 .thumb-sample i,.thumb-sample span{
@@ -659,7 +668,7 @@ body.reduced #rotatePhone:not(.need-full) svg g{animation:none}
  #page .pref-head h3,#beforeTrip .pref-head h3{font-size:14px;letter-spacing:0}
  #book.touch-settings #page.sheet-settings .pref-pair{display:block}
  .pref-size{gap:6px}
- .thumb-sample{width:118px}
+ .thumb-sample{width:calc(var(--stick,82px) + 50px)}
 }
 @media(max-width:440px){
  .pref-head button[data-act=showBench],.pref-head button[data-act=showStick]{display:none}

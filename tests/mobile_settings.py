@@ -94,7 +94,7 @@ def exercise(p, out):
       return [id,e.offsetWidth,e.clientWidth,e.clientHeight,c.borderLeftWidth]
     })""")
     print('Touch target, visible size and rim',hud,flush=True)
-    assert hud[0][1]>=74 and hud[0][2]<=66 and hud[1][1]>=44 and hud[1][2]<=34
+    assert hud[0][1]>=82 and 70<=hud[0][2]<=80 and hud[1][1]>=44 and 38<=hud[1][2]<=40, hud
     assert hud[2][2]<=72 and hud[3][2]<=31
     t.act('settings')
     assert t.js('profile.touchSensitivity')==tuned

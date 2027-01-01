@@ -70,6 +70,19 @@
 #hud #dayGuide.in-day,#hud #walkNote{background:#101b31ed}
 #hud #dayGuide b,#hud #dayGuide .ico,#hud #objective b,#hud #objective i,#tutorial>.ico{color:var(--lamplight)}
 #hud #dayGuide b,#objective b{font-variant-numeric:tabular-nums}
+/* The draggable camcorder controls the view independently of the photo tool. */
+#lookCamera{
+ position:absolute;bottom:calc(var(--b) + 4px);right:var(--r);width:42px;height:42px;border-radius:50%;
+ background:var(--glass);box-shadow:var(--shade);color:var(--ivory);touch-action:none;cursor:grab;
+ -webkit-touch-callout:none
+}
+#lookCamera .ico{width:22px;height:22px;pointer-events:none}
+#hud #lookCamera:is(.dragging,[aria-pressed=true]){background-color:var(--lamplight);color:#16334b}
+#lookCamera.dragging{cursor:grabbing}
+#hud.typing #lookCamera{display:none}
+@media(max-width:600px){
+ #hud:not(.isTouch) #lookCamera{bottom:calc(var(--b) + 63px)}
+}
 #actionbar{bottom:var(--b);left:50%;transform:translateX(-50%);padding:4px}
 #actionbar .compact{min-height:42px;padding:0 14px;gap:8px;font-size:14px;letter-spacing:.02em}
 #actionbar .compact.lit,#touchExtra .lit{background:#f9ce8624;color:var(--lamplight)}

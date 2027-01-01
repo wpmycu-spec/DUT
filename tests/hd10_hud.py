@@ -31,7 +31,7 @@ SCAN = """() => {
  const rect = el => el.getBoundingClientRect();
  const tracks = [...document.querySelectorAll(
    '#hudHeader button,#dayGuide,#objective,#minimap,#tutorial button,#skipHints,#chatDock,#chatLine,#chatBox .cross,'+
-   '#quickMenu,#touchExtra button,#joystick,#actionbar button,#hint,#also button'
+   '#quickMenu,#lookCamera,#touchExtra button,#joystick,#actionbar button,#hint,#also button'
  )].filter(el=>el.offsetWidth && getComputedStyle(el).visibility==='visible');
  const failures=[], controls={};
  // Sum complete hit areas including transparent borders. A pill is a
@@ -53,7 +53,7 @@ SCAN = """() => {
      const x=r.x+parseFloat(tip.style.getPropertyValue('--point'));
      if(!r.width || r.left<0 || r.right>innerWidth+1 || !(x>button.left && x<button.right) ||
         Math.abs(r.top-button.bottom-16)>1) failures.push(label+' misplaced');
-     for(const key of ['tutorial','chatDock','dayGuide','joystick','quickMenu']){
+     for(const key of ['tutorial','chatDock','dayGuide','joystick','quickMenu','lookCamera']){
        const other=rect(get(key));
        if(other.width && r.left<other.right && r.right>other.left && r.top<other.bottom &&
           r.bottom>other.top)failures.push(label+' overlaps '+key);
@@ -254,16 +254,19 @@ def check(page, out):
                 sx,sy,sw,sh=record['controls']['settings']
                 if width-sx-sw>max(12,right+1) or abs(sy-mapping[1])>1:
                     record['failures'].append('corner toolbar inset')
-                stick,menu=(record['controls'][i] for i in ('joystick','quickMenu'))
-                edge=12 if height<=520 else 20
-                if (not 18<=stick[0]-max(left,edge)<=46 or
-                    not 13<=width-menu[0]-menu[2]-max(right,edge)<=37 or
-                    not 11<=height-menu[1]-menu[3]-max(bottom,edge)<=29 or
-                    min(stick[2:])<74 or min(menu[2:])<44):
+                stick,menu,camera=(record['controls'][i] for i in ('joystick','quickMenu','lookCamera'))
+                edge=12 if height<=520 or width<=700 else 20
+                stick_in=stick[0]+stick[2]/2-max(left,edge)
+                keys_in=width-(camera[0]+menu[0]+menu[2])/2-max(right,edge)
+                lift=height-menu[1]-menu[3]-max(bottom,edge)
+                if (not min(.11*width,115)<=stick_in<=min(.17*width+5,135) or
+                    abs(stick_in-keys_in)>2 or not 25<=lift<=57 or
+                    min(stick[2:])<82 or min(menu[2:])<44 or min(camera[2:])<44):
                     record['failures'].append('thumb reach or target size')
             if state in ('online','banner','typing'):
                 mx,my,mw,mh=record['controls']['minimap']
                 if state=='typing':
+                    assert 'lookCamera' not in record['controls']
                     box=page.locator('#chatBox').bounding_box()
                     gap=box['y']-my-mh
                     aligned=abs(box['x']-mx)<=1

@@ -293,7 +293,10 @@ def short_landscape(t):
         t.tap('#quickMenu')
         if h==390:
             page.evaluate("""()=>{delete visualViewport.height;visualViewport.dispatchEvent(new Event('resize'))}""")
-            assert page.evaluate('joystick.getBoundingClientRect().bottom>340')
+            assert page.evaluate("""()=>{
+                const inset=visualViewport.height-joystick.getBoundingClientRect().bottom;
+                return visualViewport.height===390&&inset>58&&inset<78;
+            }""")
     # Browser bars can leave less room than the two thumb rows plus
     # minimap and chat. Reach the actual controls, even with a route open.
     for w,h,b in [(568,205,0),(640,216,0),(844,205,21)]:
@@ -303,8 +306,8 @@ def short_landscape(t):
         for left in ('false','true'):
             t.run(f'profile.boolLeft={left};updateHUD(true)')
             assert page.evaluate("""()=>{
-             const buttons=[chatDock,...document.querySelectorAll('#touchExtra [data-act=hold]')];
-             return buttons.length===3&&buttons.every(el=>{
+             const buttons=[chatDock,document.getElementById('lookCamera'),...document.querySelectorAll('#touchExtra [data-act=hold]')];
+             return buttons.length===4&&buttons.every(el=>{
                const r=el.getBoundingClientRect();
                return r.width>=44&&r.height>=44&&[.15,.5,.85].every(u=>[.15,.5,.85].every(v=>
                   el.contains(document.elementFromPoint(r.left+u*r.width,r.top+v*r.height))));

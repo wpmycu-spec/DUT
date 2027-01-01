@@ -317,6 +317,11 @@ function renderTools(){
  const staff=a.online?(!touched&&home&&innerWidth>660?'主世界 ':'')+onlineCount:
   a.waiting?'断网':a.state==='retrying'?'重连':a.state==='connecting'?'连接中':a.state==='error'?'未连接':home?'单人':'联机';
  const first=compactBtn('online','','people','O','peopleCount');
+ const cameraKey=dom('lookCamera'),observing=!!p.inspection;
+ if(cameraKey.getAttribute('aria-pressed')!==String(observing)){
+  cameraKey.setAttribute('aria-pressed',String(observing));
+  cameraKey.title=observing?'拖动继续观察，点一下回正，开始移动 3 秒后自动回正':'拖动摄像头观察角色，轻点看正面，再点回正'
+ }
  // Keep weather and settings mounted across player-count and travel updates.
  // A live refresh must not interrupt a tap or steal the keyboard focus.
  const actions=dom('utilityActions');
@@ -386,7 +391,7 @@ function renderTools(){
  hud.classList.toggle('isInside',!!indoor);
  hud.classList.toggle('isLeft',profile.boolLeft);
  mobileHUD.sync();
- dom('reticle').hidden=!profile.showReticle;
+ dom('reticle').hidden=!profile.showReticle||observing;
  dom('fpsCounter').hidden=!profile.statsView;
  dom('backUI').hidden=!displayOff;dom('minimap').hidden=!!indoor||!profile.showCompass;
  updateSkyButton()
@@ -437,7 +442,7 @@ function updateWalkInfo(force){
     dist2(p.x,p.z,arrivalStart.x,arrivalStart.z)>1.2**2))leaveArrival();
  modulesUI.day.updateLight();
  walkRecovery.remember();
- const a=net.status(),tag=[a.count,a.state,a.waiting,net.social().total,net.social().presenceCount,indoor,p.bike,p.flyReady,p.fly,p.third,sprintLock,period,sunSlot,season,displayOff,profile.showCompass].join('|');
+ const a=net.status(),tag=[a.count,a.state,a.waiting,net.social().total,net.social().presenceCount,indoor,p.bike,p.flyReady,p.fly,p.third,!!p.inspection,sprintLock,period,sunSlot,season,displayOff,profile.showCompass].join('|');
  if(force||overlayStamp!==tag){renderTools();overlayStamp=tag}
  else if(campusWeather.clock==='auto'||campusWeather.weather==='auto')updateSkyButton();
  if(!indoor&&!p.fly){

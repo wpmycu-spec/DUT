@@ -1,5 +1,5 @@
 // All movement, including the camera, uses metres in the campus tangent plane.
-const walker={x:0,y:0,z:0,yaw:0,pitch:0,facing:0,turnTo:null,bike:false,fly:false,flyReady:false,launch:1,third:false,phase:0,
+const walker={x:0,y:0,z:0,yaw:0,pitch:0,inspection:null,facing:0,turnTo:null,bike:false,fly:false,flyReady:false,launch:1,third:false,phase:0,
  speed:0,vx:0,vz:0,vy:0,bank:0,floor:0,stepOffset:0,stepVelocity:0,jump:0,jumpFrom:null,crouchEye:0,gesture:'',gestureUntil:0,grounded:true};
 const pressed=new Set(),stick={x:0,y:0,pointer:null};
 const reduceMotion=()=>profile?.still??matchMedia('(prefers-reduced-motion:reduce)').matches;
@@ -42,7 +42,7 @@ function placeWalker(x,z,yaw=0,pitch=0,fromY=Infinity){
    if(abs(h-f)<1.5&&passable(a,b,.38,h)&&!B.traffic.blocked(a,b,.5,0,h)){xx=a;zz=b;f=h;break}
   }
  }
- Object.assign(p,{x:xx,z:zz,y:f,floor:f,yaw,pitch:clampWalkPitch(pitch),facing:PI-yaw,turnTo:null,
+ Object.assign(p,{x:xx,z:zz,y:f,floor:f,yaw,pitch:clampWalkPitch(pitch),inspection:null,facing:PI-yaw,turnTo:null,
   speed:0,vx:0,vz:0,vy:0,phase:0,stepOffset:0,stepVelocity:0,jump:0,jumpFrom:null,crouchEye:0,bank:0,grounded:true,fly:false,flyReady:false,launch:1,sprintNoteUntil:0,bike:false,gesture:'',gestureUntil:0});
  sprintLock=false;releaseMotion();shadowPreset=-1;mirrorTime=-100;fovBase=profile.fov;
  cats?.focus(-1);
@@ -93,6 +93,7 @@ function roomArrival(room){
  return {x:room.x,z:inset?room.thirdZ:room.z,yaw:room.yaw||0};
 }
 function chooseTravelView(third){
+ walker.inspection=null;
  walker.third=profile.third=third;
  walker.turnTo=null;
  // Someone changing outfits immediately inside the door is still on the
@@ -259,6 +260,20 @@ function hurdleLanding(p,h,top){
  }
  return goal
 }
+// The inspection camera is a lens offset only. Heading, the network
+// pose, saved view and compass continue to use the normal walk controls.
+const inspectionDelay=3,inspectionEase=.32;
+function stepInspection(p,dt,moving){
+ const v=p.inspection;
+ v.approach=min(1,v.approach+dt/.2);
+ if(v.held||v.time===null&&!moving)return;
+ // Once the player sets off, count three seconds of actual play. Paused
+ // scenes never call travelSteps. Picking up the camera restarts the wait.
+ v.time=(v.time??0)+dt;
+ if(v.time<=inspectionDelay)return;
+ if(reduceMotion()||v.time>=inspectionDelay+inspectionEase){p.inspection=null;return}
+ v.weight=1-smooth((v.time-inspectionDelay)/inspectionEase)
+}
 function travelSteps(dt){
  const p=walker;
  // Keep crouched strides short enough for the supporting leg to reach
@@ -299,7 +314,7 @@ function travelSteps(dt){
  const turning=!air&&p.yaw!==yaw0,mid=.5*(p.yaw+yaw0);
  const midSin=turning?sin(mid):sn,midCos=turning?cos(mid):cs;
  const targetX=brake?0:(u*midSin+v*midCos)*speed,targetZ=brake?0:(v*midSin-u*midCos)*speed;
- const x0=p.x,z0=p.z;
+ const x0=p.x,z0=p.z,y0=p.y;
  // Tyres roll along the steering direction. Carry forward momentum
  // through a turn without letting the old sideways component slide the
  // bicycle into the inside of a gate or around a sharp corner.
@@ -453,6 +468,7 @@ function travelSteps(dt){
  if(bike&&previous!==p.facing&&cycleContact(p.x,p.z,p.floor,sin(p.facing),cos(p.facing))){
   p.facing=cycleContact(p.x,p.z,p.floor,sn,-cs)?previous:PI-p.yaw;
  }
+ if(p.inspection)stepInspection(p,dt,p.speed>.17||air&&abs(p.y-y0)>dt*.17);
  if(elapsed>p.gestureUntil)p.gesture='';
  if(!air&&bike&&p.speed>2&&elapsed-lastGuardAt>23){
   for(const g of guards)if(dist2(p.x,p.z,g.x,g.z)<50){
@@ -523,11 +539,23 @@ function walkEyeHeight(p,crouch=false){
  return p.bike?1.66:(crouch?1.16:1.663)*studentDyes.height[(profile.look>>>10)&7]/165
 }
 function walkingView(dt=1/60){
- const p=walker,fx=sin(p.yaw),fz=-cos(p.yaw);
+ const p=walker,v=!mode&&p.inspection;
+ const weight=v?v.weight:0,extension=p.third?1:weight;
+ const yaw=v?p.yaw+v.yaw*weight:p.yaw,fx=sin(yaw),fz=-cos(yaw);
  const fov=typeof scenicWalk!=='undefined'&&scenicWalk.active?fovBase:touchLens(fovBase);
  const rise=p.fly?smooth(p.launch):0;
- const distance=profile.orbitDistance||1;
- let d=p.third?(indoor?2.34:p.bike?4.7:3.55)*distance:0;
+ // First-person players can inspect themselves without toggling or
+ // saving third person. Always use the ordinary wall and ceiling tests.
+ const armLength=indoor?2.34:p.bike?4.7:3.55;
+ let distance=profile.orbitDistance||1;
+ if(v){
+  // Fit a full standing figure, or leave room for both wheels. Keep a
+  // closer custom lens, and do not change the player's saved distance.
+  const reach=(p.bike?1.98:1.38)/Math.tan(clamp(fov,52,76)*PI/360);
+  distance=mix(distance,min(distance,reach/mix(armLength,4.93,rise)),smooth(v.approach)*weight)
+ }
+ distance*=extension;
+ let d=armLength*distance;
  const crouch=!p.fly&&!p.bike&&walkerAction()==='crouch';
  // Track the same rise and fall as the third-person pelvis. This also
  // works when the avatar is culled in first person or behind a wall.
@@ -536,7 +564,7 @@ function walkingView(dt=1/60){
  const head=mix(walkEyeHeight(p),walkEyeHeight(p,true),squat);
  const ground=p.bike?p.y:p.floor+p.stepOffset+p.jump;
  const base=p.fly?p.y:ground;
- const h=base+head,angle=p.pitch;
+ const h=base+head,angle=v?clampWalkPitch(p.pitch+v.pitch*weight):p.pitch;
  let tilt=clamp(angle-.338,-1.31,.189);
  const chest=p.bike?1.05:1.01-.21*squat;
  let target=base+chest,ceiling=Infinity,first=0;
@@ -545,7 +573,7 @@ function walkingView(dt=1/60){
   first=1-smooth((d-.32)/.96);
   d*=1-first;
  }
- if(p.third&&rise){
+ if(extension&&rise){
   // Solve both ends of the move before extending the camera past a fence.
   // At a covered entrance, pull the eye out from under the roof first.
   const reach=4.93*distance,arm=d*cos(tilt);

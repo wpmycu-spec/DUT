@@ -312,6 +312,76 @@ function dispatch(cmd,v='',el=null){
  else if(cmd==='hold')return;
  else if(!activityClick(cmd,v)&&!mapClick(cmd,v)&&!schoolClick(cmd,v)&&!diaryClick(cmd,v))dispatched(socialClick(cmd,v));
 }
+// Separate pointer capture lets the other thumb steer, jump or brake.
+// This button stays mounted when the action bar or online count changes.
+function bindLookCamera(key){
+ let drag=null;
+ const available=()=>activeScene==='walk'&&!mode&&!creator&&!panelKey&&!nowChatting&&!displayOff&&!sceneInputBlocked();
+ function begin(held,yaw=0,pitch=0){
+  const old=walker.inspection;
+  const approach=!walker.third||reduceMotion()?1:old?old.approach*old.weight:0;
+  walker.inspection={yaw,pitch,approach,weight:1,time:null,held}
+ }
+ function tap(){
+  const p=walker;
+  if(p.inspection){
+   if(reduceMotion()||p.inspection.time>=inspectionDelay)p.inspection=null;
+   else p.inspection.time=inspectionDelay
+  }else{
+   // Look straight at the face, including after the player has backed up.
+   begin(false,nearAng(0,-p.facing-p.yaw),.16-p.pitch)
+  }
+  updateHUD(true)
+ }
+ function cancel(){
+  if(!drag)return;
+  const id=drag.id;drag=null;
+  if(walker.inspection)walker.inspection.held=false;
+  key.classList.remove('dragging');
+  if(key.hasPointerCapture(id))key.releasePointerCapture(id)
+ }
+ key.addEventListener('pointerdown',e=>{
+  if(drag||e.button!==0||!available())return;
+  e.preventDefault();key.setPointerCapture(e.pointerId);
+  const touch=e.pointerType!=='mouse',v=walker.inspection;
+  if(v)v.held=true;
+  drag={id:e.pointerId,x:e.clientX,y:e.clientY,start:e.timeStamp,moved:false,
+   yaw:v?v.yaw*v.weight:0,pitch:v?v.pitch*v.weight:0,
+   gain:turnSensitivity(touch)*(touch?3.25:-4.5)};
+  key.classList.add('dragging')
+ });
+ function move(e){
+  if(e.pointerId!==drag?.id)return;
+  if(!available()){cancel();return}
+  const dx=e.clientX-drag.x,dy=e.clientY-drag.y;
+  if(!drag.moved){
+   if(dx*dx+dy*dy<25)return;
+   drag.moved=true;
+   begin(true)
+  }
+  const v=walker.inspection;
+  if(!v){cancel();return}
+  v.yaw=nearAng(0,drag.yaw+dx*drag.gain);
+  const pitch=walker.pitch+drag.pitch-dy*drag.gain*.52*(profile.verticalSense||1)*(profile.invert?-1:1);
+  v.pitch=clamp(pitch,-.94,.5)-walker.pitch
+ }
+ key.addEventListener('pointermove',move);
+ key.addEventListener('pointerup',e=>{
+  move(e);
+  if(e.pointerId!==drag?.id)return;
+  const short=!drag.moved&&e.timeStamp-drag.start<520;
+  cancel();
+  if(short)tap()
+ });
+ for(const name of ['pointercancel','lostpointercapture'])key.addEventListener(name,e=>{
+  if(e.pointerId===drag?.id)cancel()
+ });
+ // Mouse and touch already handled pointerup, including a second finger
+ // without a click. Leave native keyboard/assistive activation available.
+ key.addEventListener('click',e=>{if(!e.detail&&!drag&&available())tap()});
+ key.addEventListener('contextmenu',e=>e.preventDefault());
+ return cancel
+}
 function bindCampusEvents(){
  bindLaunch();
  mobileHUD.bind();
@@ -500,9 +570,10 @@ function bindCampusEvents(){
  });
  document.addEventListener('keyup',e=>pressed.delete(mappedCode(e.code)));
  dom('radar').addEventListener('contextrestored',()=>{stillRadar=null;miniRefresh=0});
+ const lookCamera=dom('lookCamera'),cancelLookDrag=bindLookCamera(lookCamera);
  const views=new Map(),holds=new Map();
  let downTarget=null,pad=null;
- stick.cancelPointers=()=>{views.clear();holds.clear();hudTaps.clear();downTarget=pad=metrics.stickDraw=null;joy.classList.remove('pressed')};
+ stick.cancelPointers=()=>{cancelLookDrag();views.clear();holds.clear();hudTaps.clear();downTarget=pad=metrics.stickDraw=null;joy.classList.remove('pressed')};
  screenCanvas.addEventListener('pointerdown',e=>{
   if(panelKey||creator||activeScene==='intro'||sceneInputBlocked())return;
   if(nowChatting){hideChat();return}
@@ -577,7 +648,7 @@ function bindCampusEvents(){
  // These surfaces are entirely driven by pointer events. Claim the
  // gesture at the start, so Chromium does not treat a pan as a page fling
  // and consume the next tap on a HUD button or the camera shutter.
- for(const surface of [screenCanvas,joy,extra])surface.addEventListener('touchstart',e=>{
+ for(const surface of [screenCanvas,joy,extra,lookCamera])surface.addEventListener('touchstart',e=>{
   if(e.cancelable&&!panelKey&&!creator&&activeScene!=='intro')e.preventDefault()
  },{passive:false});
  // Keep the latest analogue value immediately. Only the visual knob

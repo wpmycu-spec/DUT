@@ -8,7 +8,7 @@ const mobileHUD=(()=>{
   idleTimer=0;
   if(!touched||hud.hidden||displayOff||menu||panelKey||nowChatting)return;
   const left=lastInput+idleDelay-performance.now();
-  if(left>0||dragging||stick.pointer!=null||pressed.size||hud.querySelector(':focus-visible')){
+  if(left>0||dragging||walker.inspection?.held||stick.pointer!=null||pressed.size||hud.querySelector(':focus-visible')){
    idleTimer=setTimeout(checkIdle,max(400,left));return
   }
   hud.classList.add('at-rest')
@@ -21,7 +21,7 @@ const mobileHUD=(()=>{
  }
  function resting(){
   return touched&&hud.classList.contains('at-rest')&&!menu&&!dragging&&!pressed.size&&
-   stick.pointer==null&&!walker.gesture&&!walker.fly&&!walker.jump&&walker.speed<.03
+   stick.pointer==null&&!walker.inspection?.held&&!walker.gesture&&!walker.fly&&!walker.jump&&walker.speed<.03
  }
  function button(el,open,label,icon){
   el.setAttribute('aria-expanded',String(open));
