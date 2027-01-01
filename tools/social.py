@@ -1168,6 +1168,11 @@ class Community:
             routes = self._call("dorm", "meeting_routes", uid, default={}) if dorm else {}
             if not (self._shared(uid, target, routes) or self._open_visit(uid, target)):
                 return denied("对方未向你开放精确地点，可以先约在公共地标。")
+            # Admission and the first position in the room are separate
+            # requests. Never send a roommate back to the last campus sample
+            # while the target has already been admitted to a private room.
+            if not dorm and self._scope(target):
+                return denied("对方正在进出寝室，请稍后再传送。")
             if dorm and not self._scope_ok(uid, target):
                 # Old clients cannot complete admission. Only an explicit
                 # teleport may change the viewer's room, never a card lookup.

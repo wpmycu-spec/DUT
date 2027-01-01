@@ -44,9 +44,12 @@ window.reunion={
  indoor:()=>indoor,peers:()=>net.peers(),pose:()=>localAvatar(),photo:()=>profile.photographs,
  id:()=>net.status().id,panel:()=>panelKey,
  seesSelf:()=>profile.third&&walker.third&&walkingView(),
+ inDorm(id){
+  return net.social().people.some(p=>p.id===id&&p.area==='学生宿舍'&&p.activity==='在宿舍');
+ },
  near(id){
   const other=net.peers().find(p=>p.id===id);
-  return !!other&&Math.hypot(other.x-walker.x,other.z-walker.z)<3&&passable(walker.x,walker.z,.3,walker.floor)
+  return !!other&&other.room===myRoomId()&&Math.hypot(other.x-walker.x,other.z-walker.z)<3&&passable(walker.x,walker.z,.3,walker.floor)
     &&(indoor!=='dorm'||rooms.dorm.contains(walker.x,walker.z));
  },
  atLake(){
@@ -256,7 +259,7 @@ def travel(pages, captures):
     host.locator('#placeList [data-val="lake"]').click()
     host.locator('#selection [data-act="teleport"]').click()
     host.wait_for_function("reunion.atLake() && !reunion.state().active && reunion.state().seat===-1")
-    friend.wait_for_function("!reunion.state().home.seats.includes(0)")
+    friend.wait_for_function("id=>!reunion.state().home.seats.includes(0) && !reunion.inDorm(id)", arg=destination)
     friend.keyboard.press("o")
     meet(friend, destination)
     friend.wait_for_function("!reunion.indoor() && !reunion.state().active && reunion.state().seat===-1")
@@ -266,6 +269,9 @@ def travel(pages, captures):
     host.locator('#selection [data-act="mapDoor"]').click()
     host.wait_for_function("reunion.indoor()==='dorm' && reunion.state().active==='home'")
     assert host.evaluate("reunion.seesSelf()")
+    # The sender has loaded the room. Wait for its first server-published
+    # position too, before attempting a second meeting from the lake.
+    friend.wait_for_function("id=>reunion.inDorm(id)", arg=destination)
     friend.evaluate("reunion.open()")
     friend.wait_for_selector(f'.rm-bed[data-act="meet"][data-val="{destination}"]')
     if captures:

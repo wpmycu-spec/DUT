@@ -174,6 +174,22 @@ class Roommates(unittest.TestCase):
         self.move(1, True, 423)
         self.assertFalse(self.state(1)["active"])
 
+    def test_meet_ignores_previous_campus_pose_during_admission(self):
+        self.act(0, "create")
+        self.join(1)
+        viewer = self.students[1]
+        target = dict(target=self.uid(0), enterDorm=True)
+        self.assertEqual(self.host.act(viewer, "meet", target)["pos"]["room"], "")
+        self.act(0, "entry")
+        stale = self.host.act(viewer, "meet", target)
+        self.assertFalse(stale["ok"])
+        self.assertNotIn("pos", stale)
+        self.assertFalse(self.state(1)["active"])
+        self.move(0, True)
+        fresh = self.host.act(viewer, "meet", target)
+        self.assertEqual(fresh["pos"]["room"], "dorm")
+        self.assertEqual(fresh["dorm"]["active"], "home")
+
     def test_meet_requires_both_location_sharing_and_dorm_access(self):
         self.act(0, "create")
         self.join(1)
