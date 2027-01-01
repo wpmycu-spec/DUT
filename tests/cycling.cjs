@@ -22,7 +22,7 @@ const game=Function('WORLD','THREE','matchMedia','navigator','document',code+`
    b.cycleRef.attr=a;
    return a.array;
  }
- return {sprint:v=>sprintLock=v,walker,pressed,stick,travelSteps,lookAround,travelYaw,changeTravel,placeWalker,B,ridingSpeed,passable,floorAt,park};
+ return {sprint:v=>sprintLock=v,walker,pressed,stick,travelSteps,lookAround,changeTravel,placeWalker,B,ridingSpeed,passable,floorAt,park};
 `)(require(path.join(root,'assets/world.json')),require(path.join(root,'assets/three.min.js')),
   ()=>({matches:false}),{maxTouchPoints:0},{querySelector:()=>null});
 const {walker:p,pressed,stick,travelSteps:step,changeTravel,placeWalker,B,ridingSpeed,floorAt}=game;
@@ -30,23 +30,22 @@ const east=Math.PI/2,z=149;
 const advance=(hz,n=hz)=>{for(let i=0;i<n;i++)step(1/hz)};
 function frameRates(){
   B.step(90,-51,96,96,100);
-  // A side view must not steer either tyre. Mount while looking sideways,
-  // steer with the left thumb and release both controls before recentering.
+  // Mount facing the view, steer with the thumb and hold the final
+  // heading while stopped. A previous camera pan cannot pull it back.
   for(const hz of [15,60,120]){
     placeWalker(90,-51,0);p.third=true;
-    game.lookAround(-Math.PI/2/.00366*64/62,0);
+    game.lookAround(-east/.00366*64/62,0);
     changeTravel('bike');
-    assert(p.bike&&Math.abs(game.travelYaw(p))<1e-8);
+    assert(p.bike&&Math.abs(p.yaw-east)<1e-6&&Math.abs(p.facing-east)<1e-6);
     stick.y=-1;advance(hz);
-    assert(p.z< -54&&Math.abs(p.x-90)<1e-6&&Math.abs(p.yaw-east)<1e-6);
+    assert(p.x>93&&Math.abs(p.z+51)<1e-6,'bike ignored the view');
     stick.x=.65;advance(hz,Math.ceil(hz*.5));
-    const course=game.travelYaw(p);
-    assert(course>.3&&Math.abs(p.yaw-course-east)<1e-6);
+    const course=p.yaw;
+    assert(course>east+.3&&p.z> -51,'steering did not turn both the view and the bike');
     stick.x=stick.y=0;pressed.add('Space');advance(hz);
-    pressed.clear();advance(hz,hz*4);
-    assert(Math.abs(p.yaw-course-east)<1e-6);
-    advance(hz);
-    assert(!p.orbit&&Math.abs(p.yaw-course)<1e-6);
+    assert(Math.cos(p.facing+course)<-.999,'rider not aligned after braking');
+    pressed.clear();advance(hz,hz*6);
+    assert(Math.abs(p.yaw-course)<1e-6);
     p.third=false;
   }
   for(const reverse of [false,true]){

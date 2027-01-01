@@ -21,7 +21,7 @@ const mobileHUD=(()=>{
  }
  function resting(){
   return touched&&hud.classList.contains('at-rest')&&!menu&&!dragging&&!pressed.size&&
-   stick.pointer==null&&!walker.orbit&&!walker.gesture&&!walker.fly&&!walker.jump&&walker.speed<.03
+   stick.pointer==null&&!walker.gesture&&!walker.fly&&!walker.jump&&walker.speed<.03
  }
  function button(el,open,label,icon){
   el.setAttribute('aria-expanded',String(open));

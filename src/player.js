@@ -1,5 +1,5 @@
 // All movement, including the camera, uses metres in the campus tangent plane.
-const walker={x:0,y:0,z:0,yaw:0,pitch:0,orbit:null,facing:0,turnTo:null,bike:false,fly:false,flyReady:false,launch:1,third:false,phase:0,
+const walker={x:0,y:0,z:0,yaw:0,pitch:0,facing:0,turnTo:null,bike:false,fly:false,flyReady:false,launch:1,third:false,phase:0,
  speed:0,vx:0,vz:0,vy:0,bank:0,floor:0,stepOffset:0,stepVelocity:0,jump:0,jumpFrom:null,crouchEye:0,gesture:'',gestureUntil:0,grounded:true};
 const pressed=new Set(),stick={x:0,y:0,pointer:null};
 const reduceMotion=()=>profile?.still??matchMedia('(prefers-reduced-motion:reduce)').matches;
@@ -42,7 +42,7 @@ function placeWalker(x,z,yaw=0,pitch=0,fromY=Infinity){
    if(abs(h-f)<1.5&&passable(a,b,.38,h)&&!B.traffic.blocked(a,b,.5,0,h)){xx=a;zz=b;f=h;break}
   }
  }
- Object.assign(p,{x:xx,z:zz,y:f,floor:f,yaw,pitch:clampWalkPitch(pitch),orbit:null,facing:PI-yaw,turnTo:null,
+ Object.assign(p,{x:xx,z:zz,y:f,floor:f,yaw,pitch:clampWalkPitch(pitch),facing:PI-yaw,turnTo:null,
   speed:0,vx:0,vz:0,vy:0,phase:0,stepOffset:0,stepVelocity:0,jump:0,jumpFrom:null,crouchEye:0,bank:0,grounded:true,fly:false,flyReady:false,launch:1,sprintNoteUntil:0,bike:false,gesture:'',gestureUntil:0});
  sprintLock=false;releaseMotion();shadowPreset=-1;mirrorTime=-100;fovBase=profile.fov;
  cats?.focus(-1);
@@ -93,7 +93,6 @@ function roomArrival(room){
  return {x:room.x,z:inset?room.thirdZ:room.z,yaw:room.yaw||0};
 }
 function chooseTravelView(third){
- if(walker.third!==third)walker.orbit=null;
  walker.third=profile.third=third;
  walker.turnTo=null;
  // Someone changing outfits immediately inside the door is still on the
@@ -194,8 +193,8 @@ function changeTravel(key,directFlight=false){
   if(p.fly){toast('请先落地','fly');return}
   if(!p.grounded)return;
   const source=p.bike?null:nearbyCycle(p,3.9);
-  if(!p.bike&&!mountCycle(p,travelYaw(p))){toast('车头被挡住了，挪到空地再骑','bike');return}
-  p.flyReady=false;p.bike=!p.bike;useCycle(source);p.gesture='';p.facing=PI-travelYaw(p);p.vx=p.vz=p.bank=p.speed=0;
+  if(!p.bike&&!mountCycle(p)){toast('车头被挡住了，挪到空地再骑','bike');return}
+  p.flyReady=false;p.bike=!p.bike;useCycle(source);p.gesture='';p.facing=PI-p.yaw;p.vx=p.vz=p.bank=p.speed=0;
   if(p.bike){count('rides');soundCue('bell');guideBrief('bike')}
   else toast('已下车','bike')
  }else if(key==='fly'){
@@ -260,33 +259,6 @@ function hurdleLanding(p,h,top){
  }
  return goal
 }
-// yaw is the direction of the lens, including on the compass and in
-// photographs. Only a deliberate third-person pan adds an orbit offset.
-// Steering turns both axes together, so a side view survives a bend.
-function travelYaw(p){
- return p.third&&p.orbit?p.yaw-p.orbit.offset:p.yaw
-}
-function holdOrbit(){
- if(walker.orbit)walker.orbit.idle=0
-}
-function settleOrbit(p,dt,moving){
- const o=p.orbit;
- if(!p.third){p.orbit=null;return}
- if(moving||pressed.size||dragging||stick.pointer!=null||p.speed>.17||p.jump>0){
-  o.idle=0;return
- }
- // Count four seconds of play, excluding menus, background tabs and
- // fullscreen prompts. Return along the shorter arc, keeping pitch and
- // the physical heading fixed. Any input interrupts the ease in place.
- const holding=o.idle<=4;
- o.idle+=dt;
- if(o.idle<=4)return;
- if(holding)o.from=o.offset=nearAng(0,o.offset);
- const t=min(1,(o.idle-4)/.85);
- const offset=o.from*(1-smooth(t));
- p.yaw+=offset-o.offset;o.offset=offset;
- if(t===1)p.orbit=null
-}
 function travelSteps(dt){
  const p=walker;
  // Keep crouched strides short enough for the supporting leg to reach
@@ -297,7 +269,7 @@ function travelSteps(dt){
  let v=held('KeyD')-held('KeyA')+stick.x;
  let n=max(1,hypot(u,v));u/=n;v/=n;
  const turn=held('ArrowRight')-held('ArrowLeft');
- const bike=p.bike,air=p.fly,brake=bike&&held('Space'),yaw0=travelYaw(p);
+ const bike=p.bike,air=p.fly,brake=bike&&held('Space'),yaw0=p.yaw;
  // A scenic stop borrows a first-person lens only while framing the shot.
  if((u||v)&&!p.third&&profile.third&&typeof scenicWalk!=='undefined'&&scenicWalk.viewpoint())p.third=true;
  p.yaw+=dt*turn*(bike?1.65*(profile.bikeTurn||1):2.07*(profile.keyTurn||1));
@@ -310,9 +282,8 @@ function travelSteps(dt){
  }
  if((u||v||air)&&p.gesture)p.gesture='';
  // A parked bike needs no grade or tyre probes until it rolls or turns.
- const yaw=travelYaw(p);
  const speed=air?airSpeed(p,run)*(profile.flightSpeed||1):
-  bike?(u||p.vx||p.vz?ridingSpeed(p,run,u<0,yaw):0):
+  bike?(u||p.vx||p.vz?ridingSpeed(p,run,u<0):0):
   low?1.48:walkingSpeed(indoor,run,profile.pace,pressed.has('KeyQ'));
  // Release the boost on this frame, retaining direction and normal inertia.
  if(!run){
@@ -322,10 +293,10 @@ function travelSteps(dt){
  // Match the former 60 Hz walking run-up with continuous integration.
  // Its effective time constant was 1 / (60 * (exp(22 / 60) - 1)).
  const rate=brake?23.2:air?13:bike?5.8:26.6;
- const accel=1-exp(-dt*rate),sn=sin(yaw),cs=cos(yaw);
+ const accel=1-exp(-dt*rate),sn=sin(p.yaw),cs=cos(p.yaw);
  // Keyboard steering spans the frame, whereas a mouse turn has already
  // taken place. Aim the travel at the midpoint of that swept heading.
- const turning=!air&&yaw!==yaw0,mid=.5*(yaw+yaw0);
+ const turning=!air&&p.yaw!==yaw0,mid=.5*(p.yaw+yaw0);
  const midSin=turning?sin(mid):sn,midCos=turning?cos(mid):cs;
  const targetX=brake?0:(u*midSin+v*midCos)*speed,targetZ=brake?0:(v*midSin-u*midCos)*speed;
  const x0=p.x,z0=p.z;
@@ -347,7 +318,7 @@ function travelSteps(dt){
  if(air){
   const lift=held('Space','PageUp')-held('KeyC','KeyQ','PageDown');
   flyStep(p,dx,dz,dt,lift,run,profile.flightSpeed||1);
-  const facing=hypot(p.vx,p.vz)>1?atan2(p.vx,p.vz):PI-yaw;
+  const facing=hypot(p.vx,p.vz)>1?atan2(p.vx,p.vz):PI-p.yaw;
   p.facing=mix(p.facing,nearAng(p.facing,facing),1-exp(-dt*10));
  }else{
   let floorY=p.floor,contact=bike&&(dx||dz)?cycleContact(p.x,p.z,p.floor,sn,-cs):0;
@@ -454,7 +425,7 @@ function travelSteps(dt){
  // Finish a short tap even after braking. Store the world angle at release
  // so orbiting the camera around a stationary player still works.
  const orbit=p.third&&!bike&&!air;
- if(!orbit||u||v)p.turnTo=orbit&&u<0&&!v?-yaw:null;
+ if(!orbit||u||v)p.turnTo=orbit&&u<0&&!v?-p.yaw:null;
  let looking=p.turnTo;
  p.speed=min(speed*1.16,delta/max(dt,.002));
  if(p.speed>.17){
@@ -468,9 +439,9 @@ function travelSteps(dt){
    // Follow the displacement after collision resolution. Limit half turns
    // without steering first-person movement or changing bicycle handling.
    const reversing=orbit&&targetX*p.vx+targetZ*p.vz<0&&delta>hypot(dx,dz)-.001;
-   looking??=reversing?atan2(targetX,targetZ):orbit?atan2(p.x-x0,p.z-z0):PI-yaw;
+   looking??=reversing?atan2(targetX,targetZ):orbit?atan2(p.x-x0,p.z-z0):PI-p.yaw;
   }
- }else if(!p.third||bike)p.facing=PI-yaw;
+ }else if(!p.third||bike)p.facing=PI-p.yaw;
  if(looking!=null){
   const angle=nearAng(p.facing,looking)-p.facing;
   const change=angle*(1-exp(-dt*(p.turnTo==null?15:19)));
@@ -480,9 +451,8 @@ function travelSteps(dt){
  // Keep free look at a wall. The physical bicycle may only swing if both
  // tyres clear it, even when the rider turns the camera while stopped.
  if(bike&&previous!==p.facing&&cycleContact(p.x,p.z,p.floor,sin(p.facing),cos(p.facing))){
-  p.facing=cycleContact(p.x,p.z,p.floor,sn,-cs)?previous:PI-yaw;
+  p.facing=cycleContact(p.x,p.z,p.floor,sn,-cs)?previous:PI-p.yaw;
  }
- if(p.orbit)settleOrbit(p,dt,u||v||turn);
  if(elapsed>p.gestureUntil)p.gesture='';
  if(!air&&bike&&p.speed>2&&elapsed-lastGuardAt>23){
   for(const g of guards)if(dist2(p.x,p.z,g.x,g.z)<50){
@@ -687,12 +657,7 @@ function lookAround(dx,dy){
  }
  if(mode&&rotateActivity(dx*sense,dy*sense,touch))return;
  const zoom=turnZoom();
- const turn=-dx*sense*zoom;
- if(walker.third&&!mode&&(turn||walker.orbit)){
-  const o=walker.orbit??={offset:0,idle:0};
-  o.offset+=turn;o.idle=0
- }
- walker.yaw+=turn;
+ walker.yaw-=dx*sense*zoom;
  walker.pitch=clampWalkPitch(walker.pitch+dy*sense*zoom*(profile.invert&&!touch?-1:1))
 }
 function turnSensitivity(touch){return .00366*(touch?profile.touchSensitivity:profile.sensitivity)}

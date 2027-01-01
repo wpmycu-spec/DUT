@@ -4,6 +4,7 @@ Use native Chromium fullscreen for the happy path. Exercise denials, legacy
 WebKit and installed-mode signals independently in a loopback-only build.
 """
 import argparse
+import math
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
@@ -133,13 +134,13 @@ def exercise(page, out):
     assert 1<radar[0]<15 and radar[1],radar
     print('PASS slow walk, radar repaints per 60 updates',radar[0],flush=True)
 
-    # Rotate with a real touch drag, then walk with the left thumb. The
-    # camera holds its angle during movement and four seconds of inactivity.
+    # A real drag sets a new forward direction for the left thumb.
+    # Verify the player's displacement, then wait past the former idle timer.
     t.run("chooseTravelView(true);updateHUD(true)")
     bearing=js("walker.yaw")
     t.drag([[(390+f*200,182)] for f in (0,.25,.5,.75,1.)])
     t.frame(2)
-    side=js("walker.yaw")
+    side,x0,z0=js("[walker.yaw,walker.x,walker.z]")
     assert side-bearing>.32,(bearing,side)
     x,y,w,h=t.box('#joystick')
     x+=w/2
@@ -148,16 +149,17 @@ def exercise(page, out):
     try:
         t.event('touchMove',[(x,y-.5*h)])
         t.frame(14,35)
-        assert js("walker.speed>0&&Math.abs(travelYaw(walker)-"+str(bearing)+")<1e-6")
+        x1,z1=js("[walker.x,walker.z]")
+        dx,dz=x1-x0,z1-z0
+        assert dx*math.sin(side)-dz*math.cos(side)>.5, (dx,dz,side)
+        assert abs(dx*math.cos(side)+dz*math.sin(side))<.05, (dx,dz,side)
         assert js("walker.yaw")==side
     finally:
         t.event('touchEnd',[])
-    t.frame(70,50)
+    t.frame(120,50)
     assert js("walker.yaw")==side
-    t.frame(35,50)
-    assert abs(js("walker.yaw")-bearing)<1e-6
     t.run("chooseTravelView(false);updateHUD(true)")
-    print('PASS third-person touch orbit, joystick heading and idle return',flush=True)
+    print('PASS third-person joystick follows the view and keeps the idle camera steady',flush=True)
 
     # A system exit while moving must release both inputs. The scene clock
     # and body stay fixed until a fresh gesture, even after a rotation.

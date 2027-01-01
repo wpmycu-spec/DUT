@@ -22,7 +22,7 @@ const {min,max,cos,sin,atan2,abs,hypot}=Math;
 const deck=100;
 let t=0;
 function reset(height=0,bag=0,outfit=7){
-  Object.assign(p,{x:0,y:deck,z:0,yaw:Math.PI,pitch:0,orbit:null,facing:0,turnTo:null,speed:0,vx:0,vz:0,floor:deck,third:true});
+  Object.assign(p,{x:0,y:deck,z:0,yaw:Math.PI,pitch:0,facing:0,turnTo:null,speed:0,vx:0,vz:0,floor:deck,third:true});
   profile.look=height<<10|bag<<16|outfit<<13;
   pressed.clear();game.sprint(false);stick.y=0;avatars.update([],t);
   return frame(1/60).feet;
@@ -246,36 +246,36 @@ for(const hz of [22,30,60,120])for(const yaw of [0,-1.81,Math.PI,5.31]){
   pressed.delete('KeyD');p.third=false;step(hz);
   assert(cos(p.facing+p.yaw)<-.999,'first person still backs up');
 }
-// Use real mouse and thumb input to orbit. Walking forward must no
-// longer point the player down the camera axis. Keep the pitch even
-// after a four-second rest and interrupt a return without any jump.
+// After a pan, the first forward step follows the new camera heading.
+// An idle pan leaves both the view and the planted feet where they were.
 for(const hz of [15,30,60,120])for(const touch of [false,true]){
   reset();
   const dt=1/hz,step=n=>{for(let i=0;i<n;i++)travelSteps(dt)};
-  const angle=touch?-Math.PI/2:Math.PI*2.5;
-  game.touch(touch);game.lookAround(-angle/.00366,53);game.touch(false);
-  const yaw=p.yaw,pitch=p.pitch;
+  const pan=(angle,dy=0)=>{
+    game.touch(touch);game.lookAround(-angle/.00366,dy);game.touch(false);
+  };
+  pan(touch?-Math.PI/2:Math.PI*2.5,53);
+  const yaw=p.yaw,pitch=p.pitch,side=sin(yaw);
+  assert(abs(side)>.999);
   if(touch)stick.y=-1;else pressed.add('KeyW');
-  step(hz*5);
-  assert(Math.abs(p.x)<.001&&p.z>22&&cos(p.facing)>.999,'forward moved into the lens');
-  assert.equal(p.yaw,yaw);
-  stick.y=0;pressed.clear();step(Math.floor(hz*3.8));
-  assert.equal(p.yaw,yaw,'returned while still active');
-  game.touch(true);step(hz*5);game.touch(false);
-  assert.equal(p.yaw,yaw,'stationary finger was ignored');
-  step(hz*4);assert(Math.abs(p.yaw-yaw)<1e-6,'moved before four seconds');
-  step(Math.round(hz*.4));
-  assert(Math.abs(p.yaw-yaw)>.1&&Math.abs(p.yaw-yaw)<1.3,'wrong arc or instant snap');
-  const stop=p.yaw;
-  pressed.add('KeyW');step(hz);pressed.clear();step(hz*3);
-  assert.equal(p.yaw,stop,'renewed input did not interrupt return');
-  step(hz*3);
-  assert(cos(p.yaw)<-.999999&&Math.abs(p.x)<.001&&p.pitch===pitch,'return changed course or pitch');
-  p.third=false;game.lookAround(-Math.PI/2/.00366,0);
-  pressed.add('KeyW');step(hz);pressed.clear();step(hz*6);
-  assert(p.x< -4&&Math.abs(cos(p.yaw))<.0001,'changed first-person control');
+  step(1);
+  assert(p.x*side>0&&abs(p.z)<1e-6,'first step ignored the camera');
+  step(hz-1);
+  assert(p.x*side>4&&cos(p.facing+yaw)<-.999,'forward did not face the view');
+  pan(-Math.PI/2);
+  step(hz);
+  assert(-p.z*cos(p.yaw)>4&&cos(p.facing+p.yaw)<-.999,'pan while walking');
+  stick.y=0;pressed.clear();step(hz);
+  const heading=p.facing;
+  pan(Math.PI/2);
+  step(hz*6);
+  assert(abs(p.yaw-yaw)<1e-6&&p.pitch===pitch&&abs(p.facing-heading)<1e-6,'idle pan drifted');
+  const x=p.x;
+  p.third=false;
+  pressed.add('KeyW');step(hz);pressed.clear();
+  assert((p.x-x)*side>4,'changed first-person control');
 }
-console.log('PASS third-person side view, independent movement and interruptible four-second idle return');
+console.log('PASS camera-relative third-person movement, mid-stride turns and stable idle view');
 // Heading follows the resolved displacement when moving along a wall.
 reset();
 game.B.block(0,1.75,16,.25);

@@ -314,7 +314,6 @@ function dispatch(cmd,v='',el=null){
 }
 function bindCampusEvents(){
  bindLaunch();
- for(const name of ['pointerdown','keydown','wheel'])document.addEventListener(name,holdOrbit,{capture:true,passive:true});
  mobileHUD.bind();
  dom('starCard').addEventListener('click',e=>{
   if(e.target===e.currentTarget)e.currentTarget.close()
@@ -494,7 +493,7 @@ function bindCampusEvents(){
    if(!e.repeat&&(k==='Space'||k==='PageUp'&&walker.flyReady))hopUp();
    // A small tap may begin and end between two animation frames.
    if(!e.repeat&&(k==='KeyS'||k==='ArrowDown')&&walker.third&&!walker.bike&&!walker.fly&&
-      !held('KeyW','ArrowUp','KeyA','KeyD'))walker.turnTo=-travelYaw(walker);
+      !held('KeyW','ArrowUp','KeyA','KeyD'))walker.turnTo=-walker.yaw;
    pressed.add(k);e.preventDefault();return
   }
   if(shortcuts[k]){e.preventDefault();if(!e.repeat)dispatch(shortcuts[k],k==='KeyF'?'keyboard':'')}
