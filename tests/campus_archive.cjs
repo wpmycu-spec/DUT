@@ -114,6 +114,14 @@ async function verify(){
   assert(archive.maps[model.texture||model.source]);
   if(model.eye!=null)assert(model.eye>1.2&&model.eye<model.top,key+' eye plane');
   assert.equal(model.anchors.length,meta.names.length*3);
+  const palette=archive.joints[key];
+  assert.equal(palette.length,model.jointCount||meta.names.length);
+  assert.equal(palette.includes('Waist'),key==='qinghe',key+' independent waist');
+  assert.equal(palette.includes('CapTop'),key==='graduate'||key==='alumna',key+' tossable cap');
+  for(const [child,parent] of [['Waist','Torso'],['CapTop','Skull']]){
+   const point=name=>model.anchors.slice(3*palette.indexOf(name),3*palette.indexOf(name)+3);
+   if(palette.includes(child))assert.deepEqual(point(child),point(parent));
+  }
   let previous=Infinity;
   for(let level=0;level<4;level++){
    const g=archive.geometry(key,level),before=decodes;

@@ -1411,7 +1411,7 @@ async function buildWedding(B,checkpoint) {
       },[side*subject.halfWidth,1.248,0],to,pole,.216,.258);
     }
     if(photographer||girl){
-      pose.left.grip=photographer?.61:.37;pose.right.grip=photographer?.57:.34;
+      pose.left.grip=photographer?.368:.192;pose.right.grip=photographer?.068:.205;
     }
     if(photographer||girl)kit(p,d=>{
       const {line,arc,box,dot,patch,mount}=d;
@@ -1473,10 +1473,10 @@ async function buildWedding(B,checkpoint) {
           dot('#638eaa',-.007,-.036,.217,.009,.005,.002);
           dot('#cf5552',.072,.047,.068,.007,.007,.003);
         });
-        strap('#402d28',[[-.109,1.356,.237],[-.126,1.242,.248],[-.091,1.054,.209],[.008,.992,.173],
+        strap('#402d28',[[-.109,1.356,.237],[-.087,1.242,.181],[-.068,1.054,.178],[.008,.992,.173],
           [.113,1.072,.192],[.127,1.218,.226],[.114,1.371,.237]],.009,new V(1,.3,.29));
-        strap(leather,[[-.145,.843,-.182],[.032,1.051,-.138],[.104,1.247,-.078],[.121,1.278,.026],
-          [.132,1.226,.108],[.024,1.057,.129],[-.164,.86,.088],[-.259,.808,-.094]],.017,new V(1,-.93,.067));
+        strap(leather,[[-.145,.843,-.182],[.032,1.051,-.136],[.114,1.314,-.115],[.119,1.402,-.005],
+          [.112,1.306,.1],[.024,1.057,.14],[-.164,.86,.141],[-.259,.808,-.094]],.017,new V(1,-.93,.067));
         mount([-.195,.777,-.136],[.035,.447,.114],[.94,.94,.94],()=>{
           pad(trim,0,.005,0,.224,.157,.105,.032,.014);
           pad(leather,0,-.012,-.025,.222,.152,.094,.032,.014);
@@ -1494,8 +1494,9 @@ async function buildWedding(B,checkpoint) {
             dot(champagne,x,-.037,-.1,.005,.005,.003);
           }
         });
-        hold(-1,[-.092,1.231,.295],[-.29,.891,.154],[-2.01,-.24,.18]);
-        hold(1,[.146,1.298,.251],[.27,.9,.134],[-2.78,.13,-.19]);
+        // Support the lens from below and wrap the other hand over the front grip.
+        hold(-1,[-.0767,1.2508,.3246],[-.29,.891,.154],[.232,-.344,1.781]);
+        hold(1,[.1685,1.3087,.2635],[.27,.9,.134],[-1.73,.564,-.54]);
       }else{
         mount([-.058,1.264,.338],[-.082,0,.075],[.8,.8,.8],()=>{
           pad('#985965',0,0,0,.117,.205,.024,.02,.005);
@@ -1512,8 +1513,9 @@ async function buildWedding(B,checkpoint) {
           }
           dot(cream,.021,.074,.015,.006,.006,.002);
         });
-        hold(-1,[-.12,1.205,.331],[-.245,.972,.153],[-2.84,-.24,.22]);
-        hold(1,[.008,1.202,.338],[.172,.944,.207],[-2.91,.18,-.25]);
+        // Thumb pads behind the screen, fingers folded over the case.
+        hold(-1,[-.1169,1.205,.2875],[-.245,.972,.153],[-2.228,-.441,-.036]);
+        hold(1,[.0133,1.2147,.291],[.172,.944,.207],[-2.21,.345,-.121]);
       }
     });
     else{
@@ -1584,12 +1586,14 @@ async function buildWedding(B,checkpoint) {
     function send(_,bend,end){
       point(bend,hand.elbow);point(end,hand.wrist)
     }
-    return (target,pole,rx,ry,rz)=>{
+    return (target,pole,rx,ry,rz,frame)=>{
       shoulder[0]=root.position.x+w*cos(root.rotation.y);
       shoulder[2]=root.position.z-w*sin(root.rotation.y);
       local.copy(root.quaternion).invert();
       reach(send,shoulder,target,pole,.216*scale,.258*scale);
-      palmQ.setFromEuler(palmE.set(rx,ry,rz)).premultiply(local);
+      palmQ.setFromEuler(palmE.set(rx,ry,rz));
+      if(frame)palmQ.premultiply(frame);
+      palmQ.premultiply(local);
       palmE.setFromQuaternion(palmQ);
       hand.palm[0]=palmE.x;hand.palm[1]=palmE.y;hand.palm[2]=palmE.z;
     }
@@ -1597,8 +1601,18 @@ async function buildWedding(B,checkpoint) {
   const bouquetHand=arm(she,-1),brideHand=arm(she,1),groomHand=arm(he,-1),lapelHand=arm(he,1);
   const handle=new V(),gripPoint=[];
   function holdFlowers(pole){
-    handle.set(-.056,0,-.023).applyQuaternion(bouquet.quaternion).add(bouquet.position);
-    bouquetHand(handle.toArray(gripPoint),pole,-1.65,.093,1.072+bouquet.rotation.z);
+    // Keep the palm tangent to the silk binding as the bouquet tilts.
+    handle.set(-.0636,-.0108,-.0228).applyQuaternion(bouquet.quaternion).add(bouquet.position);
+    bouquetHand(handle.toArray(gripPoint),pole,-1.432,-.277,.534,bouquet.quaternion);
+  }
+  function heartGrip(t,start,x,y,z){
+    if(t){
+      handle.set(x,y,z).applyQuaternion(keepsake.quaternion).add(keepsake.position);
+      start[0]=mix(start[0],handle.x,t);
+      start[1]=mix(start[1],handle.y,t);
+      start[2]=mix(start[2],handle.z,t);
+    }
+    return start;
   }
   const actorsReady=()=>typeof CampusCast!=='undefined'&&CampusCast.ready;
   function poseAt(t,dt=0,lod=0){
@@ -1627,28 +1641,31 @@ async function buildWedding(B,checkpoint) {
     spark1.visible=spark2.visible=side||h>.6;
     spark1.scale.setScalar(side?1:smooth((h-.6)/.4));
     spark2.scale.setScalar(side?1:smooth((h-.75)/.25));
-    she.pose.right.grip=.87;he.pose.left.grip=side?.48:.16;
-    she.pose.left.grip=he.pose.right.grip=side?.56:mix(.11,.25,h);
+    she.pose.right.grip=.356;he.pose.left.grip=side?.48:.16;
+    // Open the hands before the expanding bevel reaches the thumbs.
+    const take=h?smooth(h/.64):0;
+    she.pose.left.grip=he.pose.right.grip=side?.56:mix(.11,.06,take);
     if(side){
-      brideHand([-.084,1.08,.179],[-.159,.827,.09],-1.59,.069,1.171);
-      groomHand([.091,1.085,.174],[.172,.807,.081],-1.536,-.099,-1.103);
-      lapelHand([.135,1.096,.285],[.447,.81,.247],-1.303,.188,-1.225);
+      brideHand([-.0818,1.08,.1645],[-.159,.827,.09],-1.59,.069,1.171);
+      groomHand([.0875,1.085,.1645],[.172,.807,.081],-1.536,-.099,-1.103);
+      lapelHand([.149,1.097,.285],[.447,.81,.247],-1.303,.188,-1.225);
       bouquet.position.set(-.014,1.105+.006*sway,.291);
       bouquet.rotation.set(.179,.047*tilt,-.064+.031*sway);
       holdFlowers([-.448,.805,.293]);
     }else{
       // Both palms follow one eased arc, from holding hands to lifting
       // the shared heart. The bouquet dips to keep their faces visible.
-      const wrist=mix(1.004+.009*tilt,1.188+.016*pulse,h),depth=mix(.19,.313,h);
+      const wrist=mix(1.004+.009*tilt,1.219+.016*pulse,h),depth=mix(.19,.313,h);
       keepsake.position.set(0,wrist+.047,depth-.018);
-      keepsake.rotation.set(.02,.04*tilt,.026*sway);
+      keepsake.rotation.set(.02*h,.04*tilt*h,.026*sway*h);
       keepsake.scale.setScalar((1+.042*pulse)*smooth((h-.035)/.81));
-      // Stagger the wrists in depth. The fingertips meet before either
-      // palm rolls up to take its side of the heart.
-      brideHand([mix(-.081,-.139,h),wrist+.002*(1-h),mix(.207,.313,h)],[-.213,.873,.075],
-        mix(-.37,-2.535,h),.029*h,mix(.947,.458,h));
-      groomHand([mix(.089,.139,h),wrist+mix(.008,.004,h),mix(.169,.319,h)],[.215,.888,.065],
-        mix(-.26,-2.52,h),-.078*h,mix(-.87,-.45,h));
+      // Stagger the clasp in depth. As the heart grows, shift each grip
+      // with its edge in the tilted prop frame without scaling the hand.
+      const turn=h&&keepsake.quaternion,grow=.138*Math.max(-.132,keepsake.scale.x-1);
+      const left=heartGrip(take,[-.081,wrist+.002,depth+.017],-.1859-grow,-.052,.0106);
+      const right=heartGrip(take,[.089,wrist+.008,depth-.021],.2043+grow,-.0386,.0128);
+      brideHand(left,[-.213,.873,.075],mix(-.37,-2.433,take),-.12*take,mix(.947,.669,take),turn);
+      groomHand(right,[.215,.888,.065],mix(-.26,-2.518,take),.016*take,mix(-.87,-.662,take),turn);
       bouquet.position.set(mix(-.474,-.506,h),mix(1.076,.972,h)+.008*sway,.326);
       bouquet.rotation.set(.299,.054*tilt,.254+.063*sway);
       holdFlowers([-.667,.836,.088]);

@@ -2,6 +2,7 @@
  * game, not just the heights and rotations of their parent joints. */
 'use strict';
 const assert=require('node:assert/strict');
+const {shutterGap}=require('./character_fixture.cjs');
 const {readFileSync}=require('node:fs'),{join}=require('node:path');
 const root=join(__dirname,'..'),T=require(join(root,'assets','three.min.js'));
 const read=name=>readFileSync(join(root,'src',name+'.js'),'utf8');
@@ -234,12 +235,45 @@ function riding(){
   console.log('PASS',checks,'riding fits across peer and local bikes, both locks, closed first-person hands');
 }
 
+// Test both directions. A finger can pierce the edge of the thumb pad
+// without a single vertex lying on the opposing surface.
+function closedHand({body,by},side,id){
+  const {index}=body.geometry,vertices=[];
+  const fingers=new Set([...by['Knuckles'+side],...by['Digits'+side]]);
+  const thumb=new Set(by['Thumb'+side]),pads=[],curled=[];
+  const pos=i=>vertices[i]??=body.getVertexPosition(i,V());
+  for(let i=0;i<index.count;i+=3){
+    const a=index.getX(i),b=index.getX(i+1),c=index.getX(i+2);
+    const target=thumb.has(a)||thumb.has(b)||thumb.has(c)?pads:
+      fingers.has(a)&&fingers.has(b)&&fingers.has(c)?curled:null;
+    if(!target)continue;
+    const tri=new T.Triangle(pos(a),pos(b),pos(c));
+    target.push([tri,new T.Box3().setFromPoints([tri.a,tri.b,tri.c])]);
+  }
+  const ray=new T.Ray();
+  function cut(a,b,face){
+    ray.origin.copy(a);ray.direction.subVectors(b,a);
+    return ray.intersectTriangle(face.a,face.b,face.c,false,point)&&
+      point.distanceToSquared(a)>1e-14&&point.distanceToSquared(a)<ray.direction.lengthSq()-1e-14;
+  }
+  const overlaps=(u,v)=>cut(u.a,u.b,v)||cut(u.b,u.c,v)||cut(u.c,u.a,v);
+  for(const [pad,pb] of pads)for(const [f,fb] of curled)
+    if(pb.intersectsBox(fb)&&(overlaps(pad,f)||overlaps(f,pad)))
+      assert.fail(id+' thumb through curled fingers '+side);
+  let gap=Infinity;
+  for(const i of thumb)for(const [f] of curled){
+    const p=pos(i);
+    gap=Math.min(gap,f.closestPointToPoint(p,point).distanceToSquared(p));
+  }
+  assert(gap<.004**2,id+' thumb away from fist '+side+' '+Math.sqrt(gap));
+}
+
 function proportions(){
   const crew=buildAvatars({},null,true);
   const events=['alumna','graduate','bride','groom'].map((cut,i)=>({
     ...CampusCast.get(i%2?'chenzhou':'qinghe'),cut,costume:['graduate','graduate','gown','suit'][i]}));
   const actions=['idle','sit','bike','crouch','run','wave','cheer','photo'];
-  let lengths=0,palms=0;
+  let lengths=0,palms=0,shutters=0;
   for(const who of [...CampusCast.residents,...events])for(let h=0;h<8;h++){
     const id=(who.cut||who.key)+' '+studentDyes.height[h]+'cm';
     let rest;
@@ -251,8 +285,16 @@ function proportions(){
       crew.update([person],1,1/30);
       const m=figure(crew),{body,joint}=m,positions=[];
       assert.equal(body.name,who.cut||who.key);
+      if(action==='cheer'&&!who.cut&&studentDyes.height[h]===who.height){
+        for(const k of ['R','L'])closedHand(m,k,id);
+      }
+      if(action==='photo'&&!who.cut){
+        const gap=shutterGap(crew.actor('self'),body);
+        assert(gap<.002,id+' fingertip to shutter gap '+gap);
+        shutters++;
+      }
       for(const k of ['R','L'])for(const [a,b] of [
-        ['Upper','Lower'],['Lower','Hand'],['Hand','Knuckles'],['Thigh','Calf'],['Calf','Shoe']
+        ['Upper','Lower'],['Lower','Hand'],['Hand','Knuckles'],['Hand','Thumb'],['Thigh','Calf'],['Calf','Shoe']
       ])positions.push(joint(a+k).distanceTo(joint(b+k)));
       if(!rest){
         rest=positions;
@@ -271,7 +313,7 @@ function proportions(){
     }
   }
   crew.dispose();
-  console.log('PASS',lengths,'constant segment lengths,',palms,'palms and cuffs over bent knees');
+  console.log('PASS',lengths,'constant segment lengths,',palms,'palms and cuffs over bent knees,',shutters,'shutter contacts');
 }
 
 wardrobeCodes();

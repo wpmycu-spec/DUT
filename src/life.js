@@ -1231,7 +1231,10 @@ function buildLife(B) {
     const rows=path.map(([x,y,z],i)=>{
       const a=path[max(0,i-1)],b=path[min(i+1,path.length-1)];
       const along=new T.Vector3(b[0]-a[0],b[1]-a[1],b[2]-a[2]).normalize();
-      const u=waist?new T.Vector3(0,1,0):new T.Vector3(1,0,0);
+      // Let the strap lie flat against the ribs, then turn its wide
+      // face outward as it crosses the chest.
+      const roll=waist?0:smooth((i-3)/3);
+      const u=new T.Vector3(roll,1-roll,0);
       u.projectOnPlane(along).normalize();
       const v=new T.Vector3().crossVectors(u,along);
       return [x,y,z,u.multiplyScalar(width),v.multiplyScalar(depth)]
@@ -1242,15 +1245,15 @@ function buildLife(B) {
     });
   }
   const webbing=accessory('斜挎肩带',16,(skin,curve)=>{
-    belt(skin,[[177,145,-41],[195,159,-19],[196,173,12],[188,183,39],
-      [165,196,67],[137,211,86],[112,226,98],[81,252,108],[39,295,116],
-      [-17,351,120],[-74,414,108],[-113,463,82],[-119,503,49],
-      [-120,523,13],[-119,520,-26],[-113,496,-62],[-94,454,-89],
-      [-64,408,-107],[3,317,-114],[46,244,-116],[64,216,-132],
+    belt(skin,[[177,145,-41],[170,165,-21],[158,183,8],[152,196,37],
+      [145,209,63],[132,217,87],[112,226,103],[81,252,115],[39,295,120],
+      [-17,351,119],[-74,414,106],[-113,463,78],[-119,503,56],
+      [-120,525,17],[-119,523,-29],[-113,496,-73],[-94,454,-99],
+      [-64,408,-114],[3,317,-127],[46,244,-125],[64,216,-136],
       [71,192,-149],[76,176,-171],[80,149,-196]],18,6);
     for(const [w,d,t] of [[24,8,metal],[17,9,ink]])skin(8,[[1],[-1]],([k],s,c)=>{
       const a=w*curve(s,.541),b=k*(w-9);
-      return [64+.692*a+b*.722,271+.722*a-b*.692,113+d*c+.102*(a-b),t]
+      return [64+.692*a+b*.722,271+.722*a-b*.692,118+d*c+.043*(a-b),t]
     });
   });
   const messenger=accessory('帆布挎包',16,(skin,curve)=>{
@@ -1342,9 +1345,9 @@ function buildLife(B) {
         ([y,w,d],s,c)=>[121*side+w*curve(s,.472),y,92+d*curve(c,.5),metal]);
       skin(8,[[274,21],[288,21]],([y,w],s,c)=>[121*side+w*curve(s,.4),y,103+2*c,ink]);
       for(const y of [316,321])skin(6,[[y,19],[y+1.8,19]],([h,w],s,c)=>[121*side+w*curve(s,.4),h,106+c*1.3,null,1.42]);
-      belt(skin,[[121*side,228,84],[133*side,219,81],[154*side,206,68],
-        [173*side,196,44],[182*side,179,0],[177*side,157,-46],
-        [152*side,142,-93],[119*side,124,-161]],12,5,true);
+      belt(skin,[[121*side,228,84],[126*side,221,76],[135*side,211,57],
+        [141*side,199,30],[143*side,184,-9],[139*side,165,-53],
+        [133*side,146,-98],[119*side,124,-161]],12,5,true);
     }
   });
 
@@ -1461,11 +1464,25 @@ function buildLife(B) {
   function sidePose(){
     return {elbow:[],wrist:[],palm:[],grip:0,knee:[],ankle:[],foot:[],shoulder:[]};
   }
+  // Width, height and depth scales, then the fore/aft offset in metres.
+  // Fit the shared bags to the dressed torsos once per actor.
+  const bagFit={
+    qinghe:[.88,.909,.79,.017],
+    xiacheng:[.91,.881,.905,.018],
+    linyue:[1,.988,.95,.008],
+    yuning:[.88,.906,.82,.016],
+    chenzhou:[1,1.009,1,-.008],
+    zhixia:[.9,.905,.85,.019],
+    jiangxu:[1,1.013,1.015,-.004],
+    taotao:[.935,.929,.889,.017],
+    wenyu:[1,1.03,1,.001]
+  };
   function newActor(model,lod){
     const actor=CampusCast.actor(model.key,{lod});
     actor.mesh.matrixAutoUpdate=false;
     const data={hip:[],body:[],head:[],left:sidePose(),right:sidePose(),time:0,dt:0};
-    return {actor,model,lod,data,fitLod:lod};
+    const fit=bagFit[model.key]||(model.male?bagFit.chenzhou:bagFit.qinghe);
+    return {actor,model,lod,data,fitLod:lod,bagFit:fit};
   }
   const visibleActors=new Set(),spares=[];
   let serial=0,portraits=0,nearbyActors=0,midActors=0,lowDetail=false,saving=false;
@@ -1570,11 +1587,11 @@ function buildLife(B) {
     return bones[at++].makeRotationFromEuler(euler.set(lean,twist,roll,'XYZ')).setPosition(x,y,z);
   }
   function torso(a,frame,local,level,phase,clock){
-    const {data,due,model}=a.slot;
+    const {data,due,bagFit:fit}=a.slot;
     const body=bones[at++].multiplyMatrices(frame,local);
     if(a.gear===1||a.gear===3){
-      const bag=bone(body,0,0,0);
-      bag.scale(scale.set(model.male?1:.934,.849,1));
+      const bag=bone(body,0,0,fit[3]);
+      bag.scale(scale.set(fit[0],fit[1],fit[2]));
       carry(bag,a,level,phase);
     }
     if(a.umbrella)sunshade(body,a,level);

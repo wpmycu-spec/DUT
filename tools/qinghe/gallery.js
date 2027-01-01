@@ -13,6 +13,7 @@ const gallery=(()=>{
  let st,figure,selected,group,player,move='idle',serial=0,time=0,local=0;
  let width=1,height=1,frame=0,previous=0,advance=true,paused=still,spinning=false;
  let yaw=0,target=0,pitch=0,zoom=0,zoomGoal=0,drag=null;
+ let panX=0,panY=0,span=1,rate=1,tabbing=false;
 
  function fillGroup(playable){
   group=roster.filter(c=>c.playable===playable);
@@ -46,7 +47,7 @@ const gallery=(()=>{
   if(instant||paused)zoom=zoomGoal;
   redraw();
  }
- function choose(key){
+ function choose(key,compare=false){
   const item=roster.find(c=>c.key===key);
   if(!item||!st)return;
   if(!selected||item.playable!==selected.playable)fillGroup(item.playable);
@@ -83,10 +84,18 @@ const gallery=(()=>{
    b.onclick=()=>{if(paused)pause(false);go(m)};
    moves.append(b);
   }
-  pitch=0;spin(false);
-  go('idle',true);
+  // The arrow keys are for comparing silhouettes. Keep the lens, orbit,
+  // and any shared gesture when the previous character leaves the stage.
+  const angle=target,close=zoomGoal;
+  if(!compare)pitch=panX=panY=0;
+  spin(false);
+  go(compare&&Array.from(moves.children).some(b=>b.value===move)?move:'idle',true);
+  if(compare){
+   target=yaw=angle;
+   zoomGoal=zoom=close;
+  }
  }
- function offset(i){choose(group[(group.indexOf(selected)+group.length+i)%group.length].key)}
+ function offset(i){choose(group[(group.indexOf(selected)+group.length+i)%group.length].key,true)}
  function orbit(a,instant=false){
   target=yaw+Math.atan2(Math.sin(a-yaw),Math.cos(a-yaw));
   if(instant||still)yaw=target;
@@ -102,7 +111,14 @@ const gallery=(()=>{
  }
  function scale(n){zoomGoal=clampGallery(n,-.18,1.13);if(still)zoom=zoomGoal;redraw()}
  function reset(){
-  pitch=0;scale(0);orbit(-.32);go('idle',true);
+  pitch=panX=panY=0;scale(0);orbit(-.32);go('idle',true);
+ }
+ function step(){
+  // Each click advances the same controller by one 30 Hz sample even
+  // if two keystrokes arrive before the browser can draw another frame.
+  pause(true);spin(false);
+  advance=false;
+  update(1/30);
  }
  function update(dt){
   local+=dt;time+=dt;
@@ -127,18 +143,18 @@ const gallery=(()=>{
   const centre=.834*h+rise*.47-(seated?.13:move==='crouch'?.2:0);
   const far=Math.max(2.105*h+rise-(seated?.224:move==='crouch'?.292:0),(riding?2.62:1.24)*h*height/width);
   const near=Math.max(.52,.48*height/width)*h;
-  const span=far*Math.pow(near/far,zoom);
+  span=far*Math.pow(near/far,zoom);
   const amount=(far-span)/(far-near);
   // A seated or pedalling face can be a whole head below and in front
   // of the neutral pose. Follow its true centre even at a side angle.
   const actor=figure?figure.mesh:st.model.actor('self');
   if(amount<=0||!studioHead(actor,who.key,eyes,point))point.set(0,eyes*h,0);
-  const focus=centre+(point.y+.012*h-centre)*amount;
-  const dx=point.x*amount,dz=point.z*amount;
+  const focus=centre+(point.y+.012*h-centre)*amount+panY;
   const tilt=.068*(1-Math.min(1,amount))+pitch;
   const distance=span/(2*Math.tan(cam.fov*PI/360));
   const spinAngle=move==='turn'&&who.key!=='midolan'?local*PI*.5:0;
   const a=yaw+spinAngle,z=distance*Math.cos(tilt);
+  const dx=point.x*amount+panX*Math.cos(a),dz=point.z*amount+panX*Math.sin(a);
   cam.position.set(dx-Math.sin(a)*z,focus+distance*Math.sin(tilt),dz+Math.cos(a)*z);
   cam.lookAt(dx,focus,dz);
   view.classList.toggle('zoomed',zoom>.105);
@@ -153,7 +169,7 @@ const gallery=(()=>{
   if(spinning)target=yaw+=.46*dt;
   const k=1-Math.exp(-dt*12);
   yaw+=(target-yaw)*k;zoom+=(zoomGoal-zoom)*k;
-  if(!paused||advance)update(advance?1/60:dt);
+  if(!paused||advance)update((advance?1/60:dt)*rate);
   advance=false;
   draw();
   const deg=Math.round((yaw*180/PI%360+360)%360)%360;
@@ -174,19 +190,28 @@ const gallery=(()=>{
  }
  function controls(){
   const c=st.r.domElement;
+  c.oncontextmenu=e=>e.preventDefault();
   c.onpointerdown=e=>{
    if(!e.isPrimary)return;
-   if(move==='turn')go('idle');
-   c.setPointerCapture(e.pointerId);drag=[e.clientX,e.clientY];
+   const pan=e.shiftKey||e.button===2;
+   if(!pan&&move==='turn')go('idle');
+   c.setPointerCapture(e.pointerId);drag={x:e.clientX,y:e.clientY,pan};
+   c.style.cursor=pan?'move':'grabbing';
    target=yaw;spin(false);
   };
   c.onpointermove=e=>{
    if(!drag||!e.isPrimary)return;
-   yaw=target=yaw+(e.clientX-drag[0])*.013;
-   pitch=clampGallery(pitch+(e.clientY-drag[1])*.004,-.24,.62);
-   drag=[e.clientX,e.clientY];redraw();
+   const dx=e.clientX-drag.x,dy=e.clientY-drag.y;
+   if(drag.pan){
+    panX=clampGallery(panX-span*dx/height,-.87,.87);
+    panY=clampGallery(panY+span*dy/height,-1.85,.72);
+   }else{
+    yaw=target=yaw+dx*.013;
+    pitch=clampGallery(pitch+dy*.004,-.24,.62);
+   }
+   drag.x=e.clientX;drag.y=e.clientY;redraw();
   };
-  c.onpointerup=c.onpointercancel=c.onlostpointercapture=()=>{drag=null};
+  c.onpointerup=c.onpointercancel=c.onlostpointercapture=()=>{drag=null;c.style.cursor=''};
   c.onwheel=e=>{e.preventDefault();scale(zoomGoal-e.deltaY*.0012)};
   c.addEventListener('webglcontextlost',e=>{
    e.preventDefault();el('busy').hidden=false;el('busy').textContent='正在恢复画面…';
@@ -198,15 +223,25 @@ const gallery=(()=>{
   };
   el('spin').onclick=()=>spin(!spinning);
   el('reset').onclick=reset;
-  el('far').onclick=()=>scale(0);el('near').onclick=()=>scale(1);
+  el('far').onclick=()=>{panX=panY=0;scale(0)};
+  el('near').onclick=()=>{panX=panY=0;scale(1)};
   el('more').onclick=()=>scale(zoomGoal+.17);el('less').onclick=()=>scale(zoomGoal-.17);
   el('play').onclick=()=>pause(!paused);
+  el('step').onclick=step;
+  el('rate').onclick=()=>{
+   rate=rate===.25?1:rate/2;
+   el('rate').textContent=rate+'×';
+   el('rate').setAttribute('aria-label','当前 '+rate+' 倍速，点击切换');
+  };
+  document.addEventListener('pointerdown',()=>{tabbing=false},true);
   el('people').onclick=()=>{if(!selected.playable)choose(roster[0].key)};
   el('support').onclick=()=>{if(selected.playable)choose(roster.find(c=>!c.playable).key)};
   document.addEventListener('keydown',e=>{
    if(e.altKey||e.ctrlKey||e.metaKey||el('notices').open)return;
    if(e.key==='ArrowRight'||e.key==='ArrowLeft'){offset(e.key==='ArrowRight'?1:-1);e.preventDefault()}
-   if(e.code==='Space'&&!e.target.matches('button:focus-visible')){
+   if(e.code==='Tab')tabbing=true;
+   if(e.code==='Period'){e.preventDefault();step()}
+   if(e.code==='Space'&&!(tabbing&&e.target.matches('button'))){
     e.preventDefault();
     if(!e.repeat)pause(!paused);
    }
@@ -232,5 +267,5 @@ const gallery=(()=>{
   el('busy').textContent='模型载入失败。请把完整 HTML 保存到电脑，用新版 Chrome 或 Edge 打开，并启用硬件加速。';
   throw e;
  });
- return {ready,choose,go,pause,orbit,scale};
+ return {ready,choose,go,pause,step,orbit,scale};
 })();

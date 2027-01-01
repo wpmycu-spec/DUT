@@ -498,7 +498,7 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
     function bar(k,c,A,Z,r,sides=near?7:5){
       if(!near){
         if(r<.012){sides=3;r*=1.135}
-        else sides=min(sides,mid?5:4);
+        else sides=min(sides,k===photo?n:mid?5:4);
       }
       if(!cylinders.has(sides))cylinders.set(sides,post(sides));
       const h=delta.set(Z[0]-A[0],Z[1]-A[1],Z[2]-A[2]).length();
@@ -1130,16 +1130,31 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
       }
     }
     function drawCamera(){
-      cushion(photo,navy,0,0,0,.251,.135,.091);
-      cushion(photo,silver,0,.047,.004,.253,.054,.092);
-      cushion(photo,0x434448,-.095,0,.015,.055,.124,.089);
+      // Keep a broad top plate for the shutter and supporting fingertips.
+      // The lower shell and grip curve in to clear palms and turned cuffs.
+      const top=near?.0738:mid?.068:.062;
+      if(near){
+        loft(photo,navy,[[-.068,.074,.032],[-.053,.091,.045],[.017,.091,.0455],
+          [.047,.113,.0455],[.067,.091,.032]],n,.51);
+        loft(photo,silver,[[.020,.086,.033,.004],[.030,.098,.046,.004],
+          [.066,.125,.046,.004],[top,.096,.0327,.004]],n,.51);
+        loft(photo,0x434448,[[-.061,.016,.022,.027,-.070],[-.048,.019,.029,.031,-.073],
+          [.020,.019,.029,.031,-.071],[.044,.024,.029,.031,-.083],[.062,.018,.021,.027,-.082]],n,.51);
+      }else{
+        // The simpler hands place their finger pads lower. Keep the top
+        // plate under the index finger without adding a per-frame offset.
+        loft(photo,navy,[[-.068,.074,.032],[-.053,.091,.045],[.020,.091,.0455],[top-.008,.091,.038]],n,.51);
+        loft(photo,silver,[[.021,.090,.036,.004],[top-.008,mid?.117:.092,.046,.004],[top,mid?.090:.086,.033,.004]],n,.51);
+        loft(photo,0x434448,[[-.061,.016,.022,.027,-.070],[.020,.019,.029,.031,-.071],
+          [.056,.020,.027,.031,-.081]],n,.51);
+      }
       bar(photo,silver,[0,0,.04],[0,0,.084],.058,near?22:12);
       bar(photo,0x111824,[0,0,.081],[0,0,.091],.047,near?22:12);
       orb(photo,0x2e5e72,0,0,.092,.034,.034,.012);
       orb(photo,0xd1ebf6,-.012,.012,.104,.011,.011,.003);
-      cushion(photo,0xfff8c7,.081,.047,.054,.048,.027,.012);
-      cushion(photo,0xbf4646,-.088,.08,.006,.028,.017,.023);
-      if(mid)arc(photo,dark,[-.085,-.056,.021],[0,-.261,.035],[.104,-.06,.018],.005);
+      cushion(photo,0xfff8c7,far?.067:.081,.047,.049,far?.032:.048,.027,.022);
+      cushion(photo,0xbf4646,far?-.079:-.088,top+.006,.006,near?.028:mid?.018:.016,.017,near?.021:mid?.014:.012);
+      if(mid)arc(photo,dark,[-.070,-.052,.021],[0,-.261,.035],[.070,-.052,.018],.005);
       emblem(flash,0xfff5c0,.002,0,0,.109,.12);
     }
     function drawCheer(){
@@ -1203,7 +1218,7 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
     const count=cuffs?0:K.length;
     const joints=new Uint8Array(count*4),weights=new Uint8Array(count*4);
     for(let i=0;i<count;i++){
-      joints[4*i]=K[i];weights[4*i]=255;
+      joints[4*i]=K[i]-walkingBones;weights[4*i]=255;
     }
     g.setAttribute('color',new T.Uint16BufferAttribute(C,3,true));
     if(finish)g.setAttribute('portraitPart',new T.Uint8BufferAttribute(finish,2));
@@ -1302,9 +1317,9 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
     b.scale.y=d/length;
     b.quaternion.setFromUnitVectors(down,direction.multiplyScalar(1/d));
   }
-  // The two set-in sleeves bind to the shoulder in torso space. All
-  // other parts use identity binds in their own joint coordinates.
-  const bindPose=joints.map(()=>new T.Matrix4());
+  // The first 15 joints guide the wearer on the CPU. Props only bind
+  // to the remaining joints, so their skin indices and texture start here.
+  const bindPose=joints.slice(walkingBones).map(()=>new T.Matrix4());
   const bound=new T.Matrix4();
   // A reflection and the street view can draw the very same pose. Three
   // counts them as separate renders. Propagate the rig once per pose and
@@ -1320,8 +1335,7 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
   }
   function updateBones(){
     if(!preview&&this.poseRevision===revision)return;
-    // Only the stitched sleeves use a non-identity bind. Keep the CPU
-    // matrices in Three's native layout for ray casts and pose queries.
+    // Keep Three's full CPU matrices for ray casts and pose queries.
     const {bones,boneInverses,boneMatrices,boneTexture}=this;
     for(let i=0;i<bones.length;i++){
       const pose=bones[i].matrixWorld,bind=boneInverses[i];
@@ -1334,7 +1348,7 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
     this.poseRevision=revision;
   }
   function makeSkeleton(rig){
-    const skeleton=new T.Skeleton(rig,bindPose.slice(0,rig.length));
+    const skeleton=new T.Skeleton(rig.slice(walkingBones),bindPose.slice(0,rig.length-walkingBones));
     skeleton.computeBoneTexture=campusJoints.texture;
     skeleton.update=updateBones;
     return skeleton;
@@ -1425,19 +1439,20 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
       s.retire+=dt;
       if(s.retire<3)return;
       while(rig.length>count)rig.pop().removeFromParent();
-      skeleton.bones.length=skeleton.boneInverses.length=count;
+      skeleton.bones.length=skeleton.boneInverses.length=count-walkingBones;
     }else if(rig.length===count){
       s.retire=0;return;
     }
     s.retire=0;
+    const first=!rig.length;
     for(let k=rig.length;k<count;k++){
       const bone=new T.Bone();bone.name=joints[k];rig.push(bone);
       (parents[k]<0?s.branch:rig[parents[k]]).add(bone);
-      if(skeleton){skeleton.bones.push(bone);skeleton.boneInverses.push(bindPose[k])}
+      if(skeleton){skeleton.bones.push(bone);skeleton.boneInverses.push(bindPose[k-walkingBones])}
     }
     if(!skeleton){
-      s.skeleton=makeSkeleton(rig);
-      if(!staff)for(const a of limbs){
+      if(count>walkingBones)s.skeleton=makeSkeleton(rig);
+      if(first&&!staff)for(const a of limbs){
         rig[a.upper].scale.set(.837,1,.837);
         rig[a.lower].scale.set(.827,1,.827);
       }
@@ -1620,6 +1635,10 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
       else b[a.palm].scale.set(grip?1.1:1,grip?.65:1,1);
     }
   }
+  // Depth of the viewfinder grip in chest space. Allow for fringe,
+  // glasses and the closest point of the head during the shutter lift.
+  const cameraDepth={qinghe:.172,xiacheng:.168,linyue:.158,yuning:.168,chenzhou:.152,
+    zhixia:.164,jiangxu:.151,taotao:.156,wenyu:.146};
   // Cadence, elbow height above the shoulder, sideways sweep, depth,
   // and return speed. A longer reach needs a slower descent.
   // Give a small wave at the cheek the same arm lengths as a broad hello.
@@ -1744,7 +1763,9 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
       }else if(s.liftProp){
         // Start with the wrists following the forearms. Turn the shutter
         // hand and the supporting palm into their grips on the way up.
-        const reach=s.liftProp*.83;
+        // Keep an early cancelled reach supple. Stop turning the wrist
+        // when the camera clears the chest and becomes visible.
+        const reach=.83*(A==='photo'?smooth((.662-s.reaching)/.142):s.liftProp);
         const tilt=-atan2(z-ez,ey-y)-pitch;
         pitch+=atan2(sin(tilt),cos(tilt))*reach;
         roll=lerp(roll,atan2(x-u*ex,sqrt((y-ey)**2+(z-ez)**2)),reach);
@@ -2273,7 +2294,7 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
     s.wasAir=!posed&&s.inAir;s.inAir=s.flying||jump;
     const progress=beginReach(s,reachKey,t,dt,posed);
     const carry=shutter||heart;
-    const arms=smooth(carry?progress/.73:progress);
+    const arms=smooth(carry?progress/(shutter?.662:.73):progress);
     // The fitted sleeves have their own offsets over the elbows and
     // knees. Release those constraints along the same arc as the hand,
     // including when another action interrupts the first one.
@@ -2374,6 +2395,9 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
     const shoulderLift=gownShot?.039*(1-seat):0;
     r[trunk].position.set(sway,hipY+shoulderLift,hipZ);
     r[trunk].scale.y*=1+.0038*breath*rest;
+    // Level the viewfinder as both hands close. Release the lean again
+    // on the same curve if a turn interrupts the shot.
+    bodyRoll*=1-s.cameraGrip;
     r[trunk].rotation.set(lean,chestYaw,bodyRoll,'YXZ');
     if(cycle||s.studying)inverseChest.copy(r[trunk].quaternion).invert();
     const sundress=s.design.sundress;
@@ -2420,7 +2444,7 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
     const lensPitch=eye?clamp(atan2(eye.y-p.y-1.53*stature,Math.hypot(eye.x-p.x,eye.z-p.z))*.81,-.224,.381):0;
     r[head].rotation.set(bow-lensPitch+(shutter?.076:heart?.052:-.016)+.014*sin(time*2.1)
       +rest*(mood===3?.1:mood===6?-.058:0)-.052*glance+.074*nodHello+.121*radio,
-      -chestYaw+(s.studying||s.fresh||portrait?0:s.turn*.078)+look+.149*radio-.142*guide,
+      -chestYaw+(s.studying||s.fresh||portrait?0:s.turn*.078*(1-s.cameraGrip))+look+.149*radio-.142*guide,
       angle+tiltFace-bodyRoll*.66-(cycle||s.flying?s.tilt*.39:0),'YXZ');
     if(preview&&p.inspectFace)r[head].quaternion.copy(r[trunk].quaternion).invert();
     const fall=s.studying?-.758*r[head].rotation.x:s.flying?.372:cycle?.119:.018;
@@ -2442,7 +2466,9 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
     // Receive a prop below the chest, then lift it into the final grip.
     const liftProp=s.liftProp=carry?1-smooth((progress-.59)/.41):0;
     if(heart){
-      r[love].position.set(.011*sin(time*2.95),.302+.016*sin(time*4)-.15*liftProp,.328);
+      // Keep the striped cuffs clear of the wrists on the way up.
+      const drop=s.figure?.key==='taotao'?.075:.15;
+      r[love].position.set(.011*sin(time*2.95),.302+.016*sin(time*4)-drop*liftProp,.328);
       r[love].rotation.z=.075*sin(time*2.95-.38);
       r[love].scale.setScalar(1+.057*sin(time*5.3));
     }
@@ -2452,12 +2478,17 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
       // The camera follows the cornea height on this cut. Its viewfinder
       // is 34 mm above the lens. Undo the guide torso's vertical stretch.
       const eye=s.figure?.eye;
-      if(eye){
+      if(s.figure?.key==='midolan'){
+        // The guest's head scales with her body. Keep the camera close
+        // to her collar as she lifts so the gloves clear the lace.
+        r[photo].position.set(-.0325,r[head].position.y-.043-.106*liftProp,.185-.012*liftProp);
+      }else if(eye){
         const y=(eye-.843-.033)/upright;
-        r[photo].position.set(masculine?-.026:-.034,y,masculine?.146:.156);
-      }else r[photo].position.set(-.034*headFit,r[head].position.y-.043,.19-.109*(1-headFit));
-      r[photo].position.y-=.29*liftProp;
-      r[photo].position.z+=.126*liftProp;
+        const offset=cameraDepth[s.figure.key]??(masculine?.146:.156);
+        // Bring the camera up clear of the basketball jersey's wide cuffs.
+        const jersey=s.figure.key==='linyue';
+        r[photo].position.set(masculine?-.026:-.034,y-(jersey?.085:.12)*liftProp,offset+(jersey?.048:.015)*liftProp);
+      }else r[photo].position.set(-.034*headFit,r[head].position.y-.043-.29*liftProp,.19-.109*(1-headFit)+.126*liftProp);
       r[photo].rotation.x=-.068;
       r[photo].scale.setScalar(.85);
       r[flash].position.set(.081,.045,.064);

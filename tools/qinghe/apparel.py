@@ -400,7 +400,11 @@ def _windbreaker(m,rows,width,dye):
     for i in range(len(rows)-1):
         for j in range(width*2):
             k=(j+1)%(width*2)
-            if lo<=i<hi and front<=min(j,width-2-j)<back:
+            # Cut the armhole through the sky shell and its reversed lining.
+            # A solid lining over the shoulder would stay on the chest when
+            # the raglan rotates forward and break through the white yoke.
+            column=j if j<width else width*2-2-j
+            if lo<=i<hi and front<=min(column,width-2-column)<back:
                 continue
             m.face([vertex(i,j),vertex(i,k),vertex(i+1,k),vertex(i+1,j)],dye(i,j))
     for end in (0,len(rows)-1):
@@ -492,9 +496,9 @@ def _windbreaker(m,rows,width,dye):
     # Stations follow accumulated folds at the cuff, the elbow flex and
     # a single broad seam sweeping up over the outside of the upper arm.
     profile=[
-        (399,15.8,17,0,.78),(402,19,20,-.6,.72),(406,23,22.9,-1.6,1.55),
-        (409,24.3,24,-1.8,1.92),(413,25.9,24.4,-1.38,1.76),(417,26.7,25.4,-.4,1.22),
-        (424,27.4,26.3,.5,1.53),(431,27.1,26,1.1,1.31),(438,26.1,25.5,1.4,.81),
+        (410,16.61,18.25,0,.55),(413,19.4,20.7,-.56,.72),(416,23,22.9,-1.4,1.35),
+        (419,24.3,24,-1.65,1.83),(422,25.9,24.4,-1.3,1.64),(425,26.7,25.4,-.4,1.12),
+        (429,27.1,26.1,.5,1.49),(433,26.93,25.99,.9,1.16),(438,26.1,25.5,1.4,.81),
         (450,25.16,24.4,1.6,.68),(469,24.3,23.9,1.7,.42),(488,23.7,23,1.6,.34),
         (497,22.9,22.7,1.2,.57),(504,22.7,22.1,.8,.81),
         (510,23.7,23.3,.2,.93),(515,24.2,23.6,0,.93),(520,23.4,22.2,.1,.63),
@@ -509,7 +513,7 @@ def _windbreaker(m,rows,width,dye):
                 a-=(.094*_bell((z-425)/30)+.044*sin(.066*z))*_ramp((542-z)/23)
                 c,u=cos(a),sin(a)
                 f=cos(5*a+.053*z)+.54*sin(7*a-.068*z)
-                squeeze=_bell((z-412)/11)
+                squeeze=_bell((z-421)/10)
                 creases=sin(2.6*a+.24*z)*squeeze+sin(4*a-.23*z)*_bell((z-514)/11)
                 z1=z+3.9*wrinkle*sin(a+.081*z)*squeeze
                 z1+=1.3*wrinkle*cos(3*a+.07*z)
@@ -529,14 +533,14 @@ def _windbreaker(m,rows,width,dye):
         # Sew the rolled cuff to the open sleeve. A solid disc across the
         # wrist would intersect the hand every time the player grips a bar.
         rim=mouth
-        sequence=[(401,16.2,18.15,'rib'),(397,16.6,18.2,'frost'),
-                  (384,15.35,17.5,'cuff'),(382.4,15.15,17.2,'binding'),
-                  (381.6,14.8,16.9,'frost'),(382.5,14.25,16.25,'binding'),
-                  (386,14.25,16.3,'storm'),(398,15.25,17.4,'storm')]
+        sequence=[(412,17.2,19.35,'rib'),(408,17.65,19.35,'frost'),
+                  (398,17.2,19.2,'cuff'),(396.4,17,19.1,'binding'),
+                  (395.6,16.65,18.8,'frost'),(396.5,16.1,18.25,'binding'),
+                  (400,16.1,18.3,'storm'),(409,16.35,18.7,'storm')]
         for z,w,h,colour in sequence:
             row=[]
             for j in range(n):
-                a=tau*(j-3)/n-(.094*_bell((399-425)/30)+.044*sin(.066*399))
+                a=tau*(j-3)/n-(.094*_bell((410-425)/30)+.044*sin(.066*410))
                 rib=-.12 if j%2 else .12
                 k=.78 if j%2 else 1.
                 row.append((s*(77+(w+rib)*sin(a)),-(h+rib)*cos(a),z+.32*sin(a),k))

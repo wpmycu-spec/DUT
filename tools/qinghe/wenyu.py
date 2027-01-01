@@ -118,4 +118,6 @@ def bind(scene,items,key,plan,info):
         k=ob['part']
         if k in ('cargo','boot','pocket'):ob['part']='leg'
         elif k in ('shell','hood','zips'):ob['part']='trunk'
+    from rig import fit_thumb_web
+    fit_thumb_web(items,key)
     return bones

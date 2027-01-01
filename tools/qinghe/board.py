@@ -196,17 +196,17 @@ def plate(d,folder):
 def main(folder,out,motion=None):
     d=json.loads((folder/'plan.json').read_text())['standing']
     svg=plate(d,folder)
-    license=(HERE.parent/'xiyu/ATELIER-LICENSE.txt').read_text()
+    sys.path.insert(0,str(HERE.parent))
+    from build import credits
     root=HERE.parents[1]
     engine='\n'.join((root/'assets'/name).read_text() for name in ('three.min.js','three-gltf.min.js'))
     doc=(HERE/'studio.html').read_text()
-    for name,value in (('SHEET',svg),('RIGHTS',escape(license)),('ENGINE',engine),
+    for name,value in (('SHEET',svg),('RIGHTS',escape(credits())),('ENGINE',engine),
                        ('MODEL',base64.b64encode((motion or folder/'qinghe.glb').read_bytes()).decode('ascii')),
                        ('CARDS',(HERE/'cards.js').read_text()),('ORBIT',(HERE/'turntable.js').read_text())):
         doc=doc.replace('%%'+name+'%%',value)
     out.mkdir(exist_ok=True,parents=True)
     (out/'Qinghe-proportions.html').write_text(doc)
-    sys.path.insert(0,str(HERE.parent))
     import view
     from playwright.sync_api import sync_playwright
     with sync_playwright() as pw:

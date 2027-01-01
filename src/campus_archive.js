@@ -28,6 +28,14 @@ async function readCampusArchive(T,source){
  let [{meta,data}]=await Promise.all([unpack(source),MeshoptDecoder.ready]);
  source=null;
  const {names,models,sections,step}=meta;
+ // Resolve the skin once. Optional garment joints can reuse the same
+ // palette slot as a mortarboard without allocating either on other NPCs.
+ const joints=Object.create(null);
+ for(const [key,model] of Object.entries(models)){
+  const list=model.joints||(model.jointCount?names.slice(0,model.jointCount):names);
+  check(Array.isArray(list)&&list.length>0&&list.length<=names.length,'joint palette');
+  joints[key]=list;
+ }
  const maps=Object.create(null),portraits=Object.create(null),cache=new Map();
  function bytes(start,size){
   check(Number.isInteger(start)&&Number.isInteger(size)&&start>=0&&size>0&&start+size<=data.length,'offset');
@@ -111,7 +119,7 @@ async function readCampusArchive(T,source){
     joint[s]=raw[a+17];joint[s+1]=raw[a+18];joint[s+2]=raw[a+19];joint[s+3]=raw[a+20];
     weight[s]=raw[a+21];weight[s+1]=raw[a+22];weight[s+2]=raw[a+23];
     const last=255-weight[s]-weight[s+1]-weight[s+2];
-    check(last>=0&&paint[k]<=7&&Math.max(joint[s],joint[s+1],joint[s+2],joint[s+3])<names.length,'skin');
+    check(last>=0&&paint[k]<=7&&Math.max(joint[s],joint[s+1],joint[s+2],joint[s+3])<joints[key].length,'skin');
     weight[s+3]=last;
    }
    first+=n;cursor+=m;
@@ -155,5 +163,5 @@ async function readCampusArchive(T,source){
    delete maps[key];
   }
  }
- return {names,models,maps,portraits,geometry,acquire,release,dispose};
+ return {names,models,joints,maps,portraits,geometry,acquire,release,dispose};
 }

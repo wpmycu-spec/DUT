@@ -62,7 +62,10 @@ h3,p{margin:0}
 h3{font:700 clamp(17px,2.2vh,24px)/1.7 var(--serif)}
 p{font-size:clamp(13px,1.69vh,17px);line-height:1.9;color:var(--muted);text-wrap:pretty}
 h4{display:flex;align-items:center;justify-content:space-between;border-top:1px solid var(--line);padding-top:2.3vh;margin:1vh 0 0;font-size:15px;letter-spacing:.1em}
-h4 button{color:var(--tone);font-size:13px;letter-spacing:.1em}
+h4 button{color:var(--tone);font-size:13px;letter-spacing:.04em;min-height:30px}
+h4 button:hover{text-decoration:underline;text-underline-offset:4px}
+#rate{font-variant-numeric:tabular-nums;min-width:3em}
+@media(max-width:1190px){h4{font-size:14px;letter-spacing:0}h4 button{font-size:12px;letter-spacing:0}}
 #moves{display:grid;grid-template-columns:repeat(3,1fr);gap:7px}
 #moves button{background:#fffb;border:1px solid var(--line);border-radius:11px;min-height:clamp(32px,5.2vh,50px);font-size:clamp(13px,1.75vh,17px)}
 #moves button:hover{border-color:var(--tone)}
@@ -98,10 +101,12 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;font:13px/1.72 monospace}
 <h2 id="name" aria-live="polite"></h2><div id="who"></div>
 <div id="swatch" aria-hidden="true"></div>
 <h3 id="story"></h3><p id="detail"></p>
-<h4>动作预览 <button id="play">Ⅱ　暂停</button></h4>
+<h4>动作预览 <button id="rate" title="切换为半速、四分之一速或正常速度" aria-label="当前 1 倍速，点击切换">1×</button>
+<button id="step" title="暂停并前进 1/30 秒" aria-keyshortcuts=".">下一帧</button>
+<button id="play" aria-keyshortcuts="Space">Ⅱ　暂停</button></h4>
 <div id="moves" role="group" aria-label="选择动作"></div>
 </section>
-<footer><span>拖动旋转　·　滚轮缩放　·　左右键换人　·　空格暂停</span>
+<footer><span>拖动旋转　·　右键平移　·　滚轮缩放　·　左右键同角度换人　·　空格暂停</span>
 <button id="reset">重置视角</button><button id="creditsBtn">制作与授权</button></footer>
 </div>
 <dialog id="notices">

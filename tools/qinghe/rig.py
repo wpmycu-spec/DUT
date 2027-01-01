@@ -5,6 +5,56 @@ from ruler import Fit
 import binding as b
 
 
+def fit_thumb_web(items,key):
+    """Ease the weight jump where the index knuckle meets the thumb saddle.
+
+    limbs._arm emits 24 palm/arm rings of 20 (one cutout and its closing
+    vertex cancel), then octagonal thumb rings. Paint only their inner arc,
+    in the same byte units as the exported skin. Leave the fingertips alone.
+    """
+    # Offset on the thumb, Thumb and Knuckles. Hand takes the remainder.
+    rows={
+        'chenzhou':((2,113,0),(10,165,0),(11,54,1),(12,24,1),(13,117,0),
+                    (18,224,0),(19,124,54),(20,68,45),(21,213,3),
+                    (27,185,39),(28,141,77),(36,189,66)),
+        'wenyu':((10,181,0),(11,55,1),(12,25,1),(13,129,0),
+                 (19,143,15),(20,88,30),(21,238,0),(27,223,12),(28,176,54)),
+    }[key]
+    arm=next((ob for ob in items if ob.name.endswith('Forearms and articulated fingers')),None)
+    if arm is None:return  # The portrait study has no limbs.
+    if len(arm.data.vertices)!=2*1070:
+        raise ValueError('Recheck thumb saddle indices after arm topology change')
+    for side,base in (('L',0),('R',1070)):
+        hand,thumb,knuckles=(arm.vertex_groups[n+side] for n in ('Hand','Thumb','Knuckles'))
+        for offset,t,k in rows:
+            index=base+24*20+offset
+            for group,w in ((hand,255-t-k),(thumb,t),(knuckles,k)):
+                if w:group.add([index],w/255,'REPLACE')
+                else:group.remove([index])
+
+
+def _bend_waist(items):
+    """Let the jacket follow the ribs and the pleats follow the pelvis.
+
+    Use the fitted vertices, in metres. Leave the shoulder and four-way
+    gussets at their original influence count, including seam duplicates.
+    """
+    for ob in items:
+        groups=ob.vertex_groups
+        body=groups.get('Torso')
+        if not body:continue
+        waist=groups.new(name='Waist')
+        for v in ob.data.vertices:
+            t=1.-b.smooth(v.co.z,1.080,1.236)
+            if len(v.groups)>=4:t=float(t>=.5)
+            if t<=0:continue
+            w=next((r.weight for r in v.groups if r.group==body.index),0.)
+            if not w:continue
+            if t>=1.:body.remove([v.index])
+            else:body.add([v.index],(1-t)*w,'REPLACE')
+            waist.add([v.index],t*w,'REPLACE')
+
+
 def _sleeve(p,raglan,point):
     """Transport shoulder_rig's independent sleeve crown onto a raglan seam.
 
@@ -133,7 +183,12 @@ def bind(scene,items,key,plan,info):
     if any(ob['part']=='hat' for ob in items):
         _,u,_=bones['Skull']
         bones['CapTop']=('Skull',u,(u[0],u[1],u[2]+9))
+    if key=='qinghe' and tape:
+        _,u,_=bones['Torso']
+        bones['Waist']=('Torso',u,(u[0],u[1],u[2]+64))
     b.rig(scene,items,plan,bones=bones,weight_fn=weights,label=key.capitalize(),fitting=place)
     if tape:
         standing.finish(items)
+        if key=='qinghe':_bend_waist(items)
+    if key=='chenzhou':fit_thumb_web(items,key)
     return bones

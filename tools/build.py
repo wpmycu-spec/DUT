@@ -38,6 +38,13 @@ def read(path):
     return path.read_text(encoding="utf-8-sig")
 
 
+def credits():
+    """Keep the project and third-party notices in every standalone file."""
+    return "\n\n".join(read(root / name) for name in (
+        "THIRD_PARTY_NOTICES.md", "LICENSE", "tools/xiyu/ATELIER-LICENSE.txt",
+        "tools/qinghe/MESHOPT-LICENSE.txt"))
+
+
 def three_engine():
     """Keep the license and make the UMD factory a standalone expression."""
     lib = read(assets / "three.min.js")
@@ -96,9 +103,7 @@ def build(dev=False, dest=None, *, street=False, campus_cast=False, midolan=Fals
     world = json.loads(data)
     if not all(world.get(k) for k in ("dem", "areas", "roads", "buildings")):
         raise ValueError("Incomplete world.json")
-    notices = read(root / "THIRD_PARTY_NOTICES.md")
-    for license_file in ("tools/xiyu/ATELIER-LICENSE.txt", "tools/qinghe/MESHOPT-LICENSE.txt"):
-        notices += "\n\n" + read(root / license_file)
+    notices = credits()
     # All modes use the same pre-compressed models, textures and portraits.
     defer("cast", uri(assets / "campus.cast", "application/gzip"))
     # The guest has an independent 175-joint rig and authored clips. Keep

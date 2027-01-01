@@ -124,7 +124,8 @@ const CampusCast=(()=>{
    shader.uniforms.castFace=face;
    shader.uniforms.castNight=lighting;
    shader.uniforms.castDrape=face.drape||day;
-   shader.vertexShader='attribute float paint; uniform vec4 castFace; uniform float castDrape;\n'+vary+shader.vertexShader
+   if(outline)shader.uniforms.castSleeve=face.sleeve||day;
+   shader.vertexShader='attribute float paint; uniform vec4 castFace; uniform float castDrape; uniform float castSleeve;\n'+vary+shader.vertexShader
     .replace('#include <begin_vertex>',faceMotion)
     .replace('#include <color_vertex>',`
      #include <color_vertex>
@@ -226,6 +227,12 @@ const CampusCast=(()=>{
      if(paint>.5&&paint<1.5){
       float lid=smoothstep(.035,.076,position.z)*smoothstep(.001,.016,abs(position.x));
       width*=1.-lid*(1.-smoothstep(.025,.05,abs(position.y-castFace.x)));
+     }else if(castSleeve>0.&&paint<.5&&position.y>1.11&&position.y<1.36&&abs(position.x)>.064){
+      // Raised sleeves expose the inner cuff and the return fold
+      // under the arm. Expanding their back faces bleeds ink through
+      // the fabric. Retain the lit folds as the hand grips the camera.
+      width*=1.-castSleeve;
+      gl_Position.z+=.00012*castSleeve;
      }else if(castDrape<0.&&paint>6.5&&position.y<.60){
       // The inward return folds over itself on a lifted pedal. Extruding
       // those back faces projects ink through the lining at grazing angles.
@@ -265,8 +272,8 @@ const CampusCast=(()=>{
  // cap and tassel, with no shared buffers or atlas for stage.dispose to free.
  function mortarboard(key){
   const model=archive?.models[key];
-  const bone=archive?.names.indexOf('CapTop')??-1;
-  if(!model||bone<0||bone>=(model.jointCount||archive.names.length))return null;
+  const bone=archive?.joints[key]?.indexOf('CapTop')??-1;
+  if(bone<0)return null;
   const g=archive.acquire(key);
   try{return copyCap(key,model,bone,g)}finally{archive.release(key)}
  }
@@ -349,7 +356,7 @@ const CampusCast=(()=>{
   const model=archive.models[key];
   if(!model)throw Error('Unknown campus actor '+key);
   const {maps}=archive,lighting=studio?day:night;
-  const names=model.jointCount?archive.names.slice(0,model.jointCount):archive.names;
+  const names=archive.joints[key];
   const initial=archive.acquire(key,lod);
   let rig=createCampusPose(T,names,model.anchors,key,model.top,initial);
   const pivot=model.anchors[3*names.indexOf('Skull')+1];
@@ -359,6 +366,7 @@ const CampusCast=(()=>{
   const lashLimit=key==='guard'||key==='coach'?.0085:key==='chef'||key==='shirt'?.0121:
    model.source==='jiangxu'?.0102:male?.0112:.0191;
   const face={drape:{value:0},value:new T.Vector4(model.eye??pivot+(male?.0285:.032),0,0,lashLimit)};
+  if(key==='linyue'||key==='qinghe')face.sleeve={value:0};
   const mesh=new T.Group();
   mesh.name='校园角色 · '+key;mesh.userData.campusCast=key;
   const surface=paint(maps[model.texture||model.source],face,lighting,false);
@@ -400,6 +408,7 @@ const CampusCast=(()=>{
   function pose(data){
    if(disposed||rest)return;
    face.drape.value=0;
+   if(face.sleeve)face.sleeve.value=0;
    face.value.y=current<2?data.blink||0:0;
    face.value.z=data.speech||0;
    rig.pose(data);
@@ -410,6 +419,7 @@ const CampusCast=(()=>{
    // Centre it at -1 (private), -2 (pedal rental) or -3 (electric).
    face.drape.value=key==='yuning'&&current<2&&s.action==='bike'?
     Math.tan(s.steer||0)-(s.electric?3:s.loan?2:1):s.studying?0:s.seat||0;
+   if(face.sleeve)face.sleeve.value=Math.min(1,(s.cameraGrip||0)*3);
    face.value.y=current<2&&s.lastBlink>0?s.lastBlink:0;
    rig.player(trunk,head,hair,limbs,s,t,dt,fresh);
   }

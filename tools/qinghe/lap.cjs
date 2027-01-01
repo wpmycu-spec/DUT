@@ -19,7 +19,7 @@ function lapGap(body){
   for(let i=0;i<skinIndex.count;i++){
    const k=body.skeleton.bones[skinIndex.getX(i)].name;
    if(/^(Hand|Thumb|Knuckles|Digits|Lower)/.test(k))fingers[+k.endsWith('L')].push(i);
-   else if(/^(Back|Front|Thigh|Calf|Torso)/.test(k))lap.push(i);
+   else if(/^(Back|Front|Thigh|Calf|Torso|Waist)/.test(k))lap.push(i);
   }
   selection={fingers,lap};
   indexByCut.set(body.geometry,selection);

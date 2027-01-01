@@ -157,15 +157,53 @@ function midolanMotion(root,clips,trunk,limbs,modelScale=1){
     // The lace has two eight-point control rings. Bend the edge with
     // the palm but leave the sewn row on the black sleeve. Excluding
     // forearm roll here keeps the scallops in their original order.
-    function cuff(side,tip,follow=1){
+    const outer=v();
+    function cuff(side,tip,follow=1,press=false){
       relative.copy(trail).invert().multiply(tip);
       armSpace.copy(side.palmAxis).applyQuaternion(relative);
       swing.setFromUnitVectors(side.palmAxis,armSpace);
-      for(const {j,amount,radial} of side.lace){
+      for(const {j,amount,radial,hem} of side.lace){
         basis.identity().slerp(swing,amount*follow);
-        shift(j,extra.copy(radial).applyQuaternion(basis).sub(radial));
+        extra.copy(radial);
+        if(press){
+          // Gather the bell above the shutter. The seam stays attached,
+          // while the scalloped hem follows the outward edge of the wrist.
+          extra.multiplyScalar(1-.12*hem)
+            .addScaledVector(side.lower,.12*hem*radial.dot(side.lower));
+        }
+        extra.applyQuaternion(basis).sub(radial);
+        if(press)extra.addScaledVector(side.lower,-.03*hem)
+          .addScaledVector(outer,side.a.s*.008*hem);
+        shift(j,extra);
       }
     }
+    // The v015 gloves have a joint on each phalanx. Preserve the
+    // rest axes and precompute the opposing thumb and shutter finger.
+    function cameraGrip(offset,turn,flex){
+      const angles=new T.Euler();
+      const xyz=([x,y,z])=>quat().setFromEuler(angles.set(x,y,z,'XYZ'));
+      const joints=[];
+      for(const row of flex){
+        joints.push(xyz(row),quat().setFromAxisAngle(unitX,row[3]),quat().setFromAxisAngle(unitX,row[4]));
+      }
+      return {offset:v().fromArray(offset),palm:xyz(turn),joints};
+    }
+    const takeR=cameraGrip([-0.057864,-0.016821,-0.014271],
+      [-2.47337,0.03044,0.74527],[
+        [0.57862,0.19172,-0.81901,0.51689,0.32861],
+        [-0.31243,0.34068,-0.5,0.1298,0.11318],
+        [0.12317,-0.24778,0.39257,0.581,0.39258],
+        [0.48744,-0.13489,0.34174,0.36119,0.21283],
+        [0.74775,-0.13582,0.40991,0.11414,0.01303],
+      ]);
+    const takeL=cameraGrip([0.042204,-0.030488,-0.043512],
+      [-2.27045,0.05172,-0.54064],[
+        [0.53298,-0.35199,0.50884,0.7867,0.5705],
+        [-0.35,-0.20627,0.57627,0.55028,-0.0639],
+        [-0.16049,0.06692,-0.21271,0.18086,0.24731],
+        [0.12012,0.06146,-0.11853,0.47993,0.35118],
+        [0.37743,0.11959,-0.30074,0.26412,0.17341],
+      ]);
     const sides=limbs.map(a=>{
       const label=a.s>0?'L':'R',part=k=>rig[k+label];
       const fingers=[];
@@ -178,7 +216,8 @@ function midolanMotion(root,clips,trunk,limbs,modelScale=1){
       const lace=[];
       for(const edge of [false,true])for(let k=0;k<8;k++){
         const j=part((edge?'CuffEdge0':'CuffMid0')+k);
-        lace.push({j,amount:edge?.66:.217,radial:j.center.clone().sub(part('Hand').center)});
+        const amount=edge?.66:.217;
+        lace.push({j,amount,hem:amount/.66,radial:j.center.clone().sub(part('Hand').center)});
       }
       const cap=part('SleeveCap'),bridge=part('SleeveGussetChest'),under=part('SleeveGussetBreath');
       const upper=part('Forearm').center.clone().sub(part('UpperArm').center).normalize();
@@ -197,7 +236,7 @@ function midolanMotion(root,clips,trunk,limbs,modelScale=1){
         ({j,b:j.b,prior:quat(),goal:quat(),priorPoint:v(),target:v()}));
       return {a,align,lace,palmAxis,cap,bridge,under,driven,upper,lower,rest,halfRest,rings,arm:chain(part('UpperArm'),part('Forearm'),part('Hand')),
         leg:chain(part('Thigh'),part('Shin'),part('Foot')),
-        hip:part('Thigh').center,shoulder:part('UpperArm').center,fingers,
+        hip:part('Thigh').center,shoulder:part('UpperArm').center,fingers,shutter:a.s>0?takeL:takeR,
         links:[part('UpperArm'),part('Forearm'),part('Hand')]};
     });
     const rows=['Upper','Mid','Hem'].map(tier=>
@@ -228,10 +267,9 @@ function midolanMotion(root,clips,trunk,limbs,modelScale=1){
           direction.set(-u*.733,.68,.082).applyQuaternion(chest.quaternion);
           thumbAxis.set(u*.66,.66,-.19).applyQuaternion(chest.quaternion);
         }else if(camera){
-          goal.x+=u*.044;goal.y-=.078;goal.z-=.031;
+          goal.add(point.copy(side.shutter.offset).multiply(chest.scale).applyQuaternion(chest.quaternion));
           hint.set(u*.76,-1,-.32);
-          direction.set(-u*.41,.85,.35);
-          thumbAxis.set(0,.38,-1);
+          orientation.copy(chest.quaternion).multiply(side.shutter.palm);
         }else if(heart){
           goal.x+=u*.037;goal.y-=.080;goal.z-=.012;
           hint.set(u*1.55,-.38,.19);
@@ -247,14 +285,16 @@ function midolanMotion(root,clips,trunk,limbs,modelScale=1){
           direction.set(u*(hop?.76:.19),.94,.084);
           thumbAxis.set(-u,.18,.31);
         }
-        frame(direction.normalize(),thumbAxis,orientation).multiply(side.align);
+        if(!camera)frame(direction.normalize(),thumbAxis,orientation).multiply(side.align);
         side.arm(shoulderFrame,orientation);
-        sleeve(side,shoulderFrame);cuff(side,orientation,letter?1.3:1);
-        const curl=camera?.52:heart?.32:letter?.101:.048;
+        sleeve(side,shoulderFrame);
+        if(camera)outer.set(1,0,0).applyQuaternion(chest.quaternion).applyQuaternion(cancel.copy(trail).invert());
+        cuff(side,orientation,letter?1.3:camera?.15:1,camera);
+        const curl=heart?.32:letter?.101:.048;
         for(let i=0;i<side.fingers.length;i++){
           const digit=side.fingers[i];
           const angle=i<3?.33*curl:curl*(i%3===1?1.22:i%3===0?.58:.83);
-          digit.b.quaternion.copy(digit.q).multiply(roll.setFromAxisAngle(unitX,angle));
+          digit.b.quaternion.copy(digit.q).multiply(camera?side.shutter.joints[i]:roll.setFromAxisAngle(unitX,angle));
         }
       }
     }

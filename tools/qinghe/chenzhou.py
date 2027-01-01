@@ -69,6 +69,14 @@ class Standing(Tailored):
                 neck=smooth(y,678.,705.)*smooth(y,733.,703.)
                 x*=1.-.064*neck
                 z+=neck*1.54*smooth(z,-6.,14.)
+                # Taper the nape below the ear, leaving the Oxford collar
+                # and the underside of the jaw in their fitted positions.
+                rise=smooth(y,686.,724.)*smooth(y,756.,724.)
+                back=smooth(z,3.,-21.)
+                z+=5.2*rise*back
+                x*=1.-.033*rise*back
+                warmth=smooth(y,689.,720.)*smooth(y,752.,729.)
+                self.tint(mesh,warmth[:,None]*np.array([.042,.009,.025]))
             if 'trousers' in name:
                 self.chino(ob,p)
                 self.trousers(ob,p)

@@ -6,7 +6,7 @@ import json
 from pathlib import Path
 
 from album import NOTES, PLAYABLE, identity
-from build import assets, block, code, read, root, three_engine, uri
+from build import assets, block, code, credits, read, three_engine, uri
 
 HERE = Path(__file__).resolve().parent
 
@@ -28,12 +28,10 @@ def build(sheets: Path, out: Path):
     )] + ['const T=THREE,B=null,PI=Math.PI;'] + [code(mod) for mod in (
         'avatar', 'midolan_motion', 'midolan', 'campus_archive', 'campus_pose', 'campus_cast', 'creator'
     )] + [read(HERE / 'gallery.js')])
-    credits = '\n\n'.join(read(root / file) for file in (
-        'THIRD_PARTY_NOTICES.md', 'tools/xiyu/ATELIER-LICENSE.txt', 'tools/qinghe/MESHOPT-LICENSE.txt'))
     shell = read(HERE / 'gallery.html')
     blocks = {'cast': uri(assets / 'campus.cast', 'application/gzip'),
               'guest': guest_uri, 'roster': json.dumps(profiles, ensure_ascii=False),
-              'credits': credits, 'viewer': program}
+              'credits': credits(), 'viewer': program}
     for key, content in blocks.items():
         shell = shell.replace('<!--' + key + '-->', block(content))
     out.parent.mkdir(exist_ok=True, parents=True)

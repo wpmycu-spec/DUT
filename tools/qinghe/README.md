@@ -1,0 +1,99 @@
+# 校园角色制作与导出
+
+`cast.py` 管理 9 位可选学生和 11 套场景造型（7 位校园工作人员、4 套典礼服装）。`concept.py` 绘制图纸和贴图，`sculpt.py` 在 Blender 中建模、绑定并导出。两者复用 [汐羽工具](../xiyu/README.md) 的部分模块。汐羽样例不进角色包。画廊另载入[米多岚](../midolan/README.md)，共展示 21 套造型。
+
+## 准备独立工作目录
+
+从 DUT 根目录打开 Bash，按顺序执行以下各段。本次使用 Linux、Python 3.12、Blender 4.3.2、Node.js 24、Chromium 和中文字体（如 Noto CJK）。Inkscape 可选，用于把动作骨架 SVG 转成 PNG。Blender 使用自己的 Python 和临时 HOME。
+
+```bash
+set -euo pipefail
+work=$(mktemp -d)
+echo "$work"
+mkdir "$work/project" "$work/home"
+cp -R tools src assets LICENSE THIRD_PARTY_NOTICES.md "$work/project/"
+cd "$work/project"
+out="$work/models"
+export PYTHONDONTWRITEBYTECODE=1 OPENBLAS_NUM_THREADS=1 NUMBA_CACHE_DIR="$work/cache"
+
+rev=9b42fa92c4f9b9d37085e1571093045f18bfaf44
+export ATELIER_HOME="$work/atelier"
+git clone https://github.com/Asakitan/midolan-atelier-skills.git "$ATELIER_HOME"
+git -C "$ATELIER_HOME" checkout --detach "$rev"
+cmp "$ATELIER_HOME/LICENSE" tools/xiyu/ATELIER-LICENSE.txt
+
+python3.12 -m venv "$work/env"
+source "$work/env/bin/activate"
+python -m pip install numpy==2.3.5 pillow==13.0.0 opencv-python-headless==5.1.0.95 \
+  numba==0.68.1 fonttools==4.61.1 scipy==1.17.0 meshoptimizer==0.2.30a0 \
+  playwright==1.62.0 PyMuPDF==1.26.6
+command -v chromium >/dev/null || python -m playwright install chromium
+
+atelier_blender() {
+  HOME="$work/home" XDG_CACHE_HOME="$work/home/.cache" nice -n 10 \
+    blender --factory-startup -b -t 1 --disable-autoexec --python-exit-code 1 -P "$@"
+}
+```
+
+若已有该版本的干净源码，可省去克隆与检出，将 `ATELIER_HOME` 指向同时包含 `anime-character-drawing/`、`lowpoly-character/` 和 `LICENSE` 的根目录。只在新副本中生成，验收后再保存需要的产物。
+
+## 全量导出、三视图与画廊
+
+`concept.py` 不传角色名时会生成全部基础图纸和典礼所需的变体。`sculpt.py` 全量构建时需要传入完整名单。`pack.py` 会直接写入目标文件，`gallery.py` 从当前项目副本的 `assets/` 读取模型。
+
+```bash
+python tools/qinghe/concept.py "$out"
+read -ra keys <<< "$(cd tools/qinghe && python -c 'from cast import CAST, STAFF; print(*CAST, *STAFF)')"
+atelier_blender tools/qinghe/sculpt.py -- "$out" export "${keys[@]}"
+python tools/qinghe/cards.py "$out" --all --panels --ruler --head --profiles --album
+python tools/qinghe/pack.py "$out" "$work/project/assets/campus.cast"
+python tools/midolan/card.py "$out/midolan"
+python tools/qinghe/gallery.py "$out" "$work/Characters.html"
+python -B tools/build.py --campus-cast --out "$work/Play.html"
+```
+
+- `$out/<角色名>/` 内有可编辑的 `.blend`、带骨架蒙皮的中立姿势 `.glb`、三视图 `panel.jpg`、正交图 `axis*.png` 和选角图 `card.webp`。
+- `$work/project/assets/campus.cast` 是 20 套校园造型的游戏包。米多岚复用仓库中的 `assets/midolan.glb`。如需重建，先按[米多岚说明](../midolan/README.md)在副本内操作。
+- 用支持 WebGL 2 与 `DecompressionStream` 的桌面浏览器打开 `$work/Characters.html`。如需横版图册，运行 `python tools/qinghe/album.py "$out" "$work/book"`，输出 `Characters.pdf` 和分图。
+
+打开 `$work/Play.html` 可从湖边十人选角进入独立试玩存档。选角顺序由 `src/campus_cast.js` 决定，存档和联机沿用原来的槽位号。改顺序时只改显示列表，保留角色槽位。
+
+## 检查动作并导出带动画的 GLB
+
+以晴禾为例。第一条从打包模型采样，第二条用原始 GLB 采样，给烘焙和检查脚本使用。保留已激活的 Python 环境，`--plates` 会调用 `python` 生成动作图。
+
+```bash
+glb="$out/qinghe/qinghe.glb"
+node tools/qinghe/motions.cjs assets/campus.cast "$work/packed" --key qinghe
+node tools/qinghe/motions.cjs "$glb" "$work/motion" --frames lift,idle,wave,cheer,run --plates
+samples="$work/motion/samples.json"
+clip="$work/Qinghe-motion.glb"
+python tools/qinghe/bake.py "$glb" "$samples" "$clip"
+node tools/qinghe/verify.cjs "$clip" "$samples"
+python tools/qinghe/board.py "$out/qinghe" "$work/board" --motion "$clip"
+```
+
+`verify.cjs` 重新加载带动画的 GLB，逐帧比对骨骼原点和世界变换矩阵。打开 `$work/board/Qinghe-proportions.html` 检查转面、比例和抬臂。带动画的 GLB 仅供审片，游戏仍按实时动作驱动原骨架。
+
+若需快速检查衣物接触，可另做稀疏采样。`samples.contacts.json` 只覆盖脚本指定部位和采样帧。需要逐帧复核时，在采样命令末尾加 `--frames all`。目前衣物脚本支持晴禾、夏橙、桃桃、林越各自的检查项。
+
+```bash
+node tools/qinghe/motions.cjs "$glb" "$work/sparse"
+atelier_blender tools/qinghe/check_cloth.py -- "$glb" "$work/sparse/samples.json"
+```
+
+完整的 11 段动作审片可对每位学生单独运行以下命令。米多岚使用上游独立骨架和 7 段原始动作，游戏里的持物与骑行适配见 `src/midolan_motion.js`。
+
+```bash
+key=qinghe
+glb="$out/$key/$key.glb"
+sample="$work/motion-$key"
+node tools/qinghe/motions.cjs "$glb" "$sample" --frames all
+python tools/qinghe/bake.py "$glb" "$sample/samples.json" "$sample/$key.glb" \
+  --clips idle,lift,wave,cheer,walk,run,bike,sit,crouch,heart,photo
+node tools/qinghe/verify.cjs "$sample/$key.glb" "$sample/samples.json"
+```
+
+## 许可
+
+DUT 原创内容按[非商业许可](../../LICENSE)使用。分享时保留署名、许可、修改说明与[第三方声明](../../THIRD_PARTY_NOTICES.md)。[Midolan Atelier Skills](https://github.com/Asakitan/midolan-atelier-skills/tree/9b42fa92c4f9b9d37085e1571093045f18bfaf44) 采用带排除条款的 [MIT + No Capture](../xiyu/ATELIER-LICENSE.txt)（Copyright (c) 2026 Asakitan · `LicenseRef-MITNC-1.1`）。使用和分发前核对其第 1、2 节，保留完整许可、署名和 SPDX 标识。另见 [meshoptimizer 许可](MESHOPT-LICENSE.txt)。

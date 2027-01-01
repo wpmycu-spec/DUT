@@ -590,9 +590,12 @@ class Archive:
             if joint_count<32:
                 points=np.vstack([points,points[names.index('Skull')]])
                 names=names+['CapTop']
-            assert names[-1]=='CapTop' and np.allclose(points[-1],points[names.index('Skull')])
-            if self.names is not None:assert names==self.names
-            self.names=names
+            # The last slot is outfit-specific. A pleated sports skirt
+            # needs a waist pivot, not an invisible graduation cap.
+            parent={'CapTop':'Skull','Waist':'Torso'}[names[-1]]
+            assert np.allclose(points[-1],points[names.index(parent)])
+            if self.names is None:self.names=names[:-1]+['CapTop']
+            assert names[:-1]==self.names[:-1]
             # An event outfit may have a different iris or blush chart
             # to the student it was derived from. Use the actual embedded
             # map, sharing it only where the pixels came from the same file.
@@ -611,6 +614,7 @@ class Archive:
             figure=dict(source=base,anchors=points.round(6).ravel().tolist(),eye=round(eye,6),
                         top=round(top,5),pieces=[])
             if texture!=base:figure['texture']=texture
+            if names!=self.names:figure['joints']=names
             if joint_count<len(names):
                 figure['jointCount']=joint_count
             start=len(self.data)

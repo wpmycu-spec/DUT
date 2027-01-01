@@ -69,8 +69,8 @@ async function packed(){
  // including the real WebP maps, in a separate offscreen WebGL context.
  const data=await read(decoder,class{async decode(){}})(T,fs.readFileSync(input));
  const geometry=data.geometry(key,0),a=geometry.attributes;
- const count=data.models[key].jointCount||data.names.length;
- return {eye:data.models[key].eye,names:data.names.slice(0,count),anchors:data.models[key].anchors.slice(0,3*count),geometry,
+ const names=data.joints[key];
+ return {eye:data.models[key].eye,names,anchors:data.models[key].anchors.slice(0,3*names.length),geometry,
   parts:[[a.position.array,a.skinIndex.array,a.skinWeight.array]]};
 }
 

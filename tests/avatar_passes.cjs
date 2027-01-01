@@ -143,7 +143,28 @@ assert.equal(pose('idle',65,2),body);
 assert.equal(shadow.version,version,'stationary contact shadow uploaded again');
 p.x+=1;pose('idle',65,1);
 assert(shadow.version>version);
+// Prop palettes exclude the CPU-only guides. Check each vertex against
+// its named controller, including expansion and reactivation after retirement.
+function propRig(name,labels,rows){
+ const actor=crowd.actor(p.id),mesh=actor.getObjectByName(name);
+ assert(mesh.visible);
+ const {bones,boneTexture}=mesh.skeleton,index=mesh.geometry.attributes.skinIndex;
+ assert.equal(boneTexture.image.height,rows);
+ const used=new Set();
+ for(let i=0;i<index.count;i++)used.add(bones[index.getX(i)]);
+ assert.equal(used.size,labels.length);
+ for(const label of labels)assert(used.has(actor.getObjectByName(label)),name+' lost '+label);
+ return mesh.skeleton;
+}
+pose('heart',0,15);
+const props=propRig('heart',['爱心'],5);
+pose('photo',0,27);assert.equal(propRig('photo',['相机','闪光'],5),props);
+p.costume='fresh';pose('idle',0,2);delete p.costume;
+assert.equal(propRig('letter',['录取通知书'],5),props);
 assert.equal(pose('bike',0,3).skeleton.boneTexture,close);
+assert.equal(propRig('bike',['自行车架','转向柱','前轮','后轮','曲柄','车座','左踏板','右踏板'],13),props);
+pose('idle',0,100);assert.equal(props.boneTexture,null);
+pose('cheer',0,18);assert.equal(propRig('cheer',['加油'],5),props);
 assert.equal(pose('wave',0,15).skeleton.boneTexture,close);
 assert.equal(disposed,0);
 p.look=cast.get('wenyu').look;

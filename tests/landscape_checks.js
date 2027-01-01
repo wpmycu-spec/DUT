@@ -87,30 +87,53 @@
    const p=prop.geometry.attributes.position;
    return Array.from({length:p.count},(_,i)=>new T.Vector3().fromBufferAttribute(p,i));
   }
-  for(const [pose,lift] of [[0,0],[1,.5],[1,1],[2,0]]){
+  for(const [pose,lift] of [[0,0],[1,.5],[1,.85],[1,1],[2,0]]){
    wedding.pose(pose,lift);
    const bodies=joints(0),couple=bouquet.parent;
    const wrist=(i,side)=>vec(bodies[i].skeleton.getBoneByName('Hand'+side).matrixWorld)
     .applyMatrix4(bodies[i].matrixWorld).applyMatrix4(couple.matrixWorld.clone().invert());
-   if(!bouquet.visible||wrist(0,'R').distanceTo(bouquet.position)>.07||
-      !fingers(bodies[0],'R',bouquet).some(p=>Math.abs(p.y)<.04&&Math.abs(Math.hypot(p.x,p.z)-.031)<.003))
-    throw Error('Dropped bouquet');
+   if(!bouquet.visible||wrist(0,'R').distanceTo(bouquet.position)>.07)throw Error('Dropped bouquet');
+   // The side portrait places all four hands around the same silk wrap.
+   const grips=pose===2?[[0,'R'],[0,'L'],[1,'R'],[1,'L']]:[[0,'R']];
+   for(const [i,s] of grips){
+    const wrap=fingers(bodies[i],s,bouquet).filter(p=>Math.abs(p.y)<.045);
+    const radius=Math.min(...wrap.map(p=>Math.hypot(p.x,p.z)));
+    if(!(radius>.028&&radius<.034))throw Error('Bouquet grip '+bodies[i].name+s);
+   }
    if(pose===1){
     const left=wrist(0,'L'),right=wrist(1,'R');
     if(!keepsake.visible||left.x>0||right.x<0||left.lerp(right,.5).distanceTo(keepsake.position)>.065)
      throw Error('Lost heart');
-    if(lift===1)for(const [i,s] of [[0,'L'],[1,'R']])
-     touch(fingers(bodies[i],s,keepsake),surface(keepsake),.008,'heart '+s);
+    if(lift>=.85)for(const [i,s] of [[0,'L'],[1,'R']]){
+     const hand=fingers(bodies[i],s,keepsake);
+     touch(hand,surface(keepsake),.008,'heart '+s);
+     if(hand.some(p=>Math.abs(p.x)<.122&&p.y>.01&&p.y<.065&&p.z>-.006&&p.z<.025))
+      throw Error('Thumb inside heart '+s);
+    }
    }else{
     if(keepsake.visible)throw Error('Heart still visible');
-    touch(fingers(bodies[0],'L',couple),fingers(bodies[1],'R',couple),pose===0?.003:.009,'couple');
+    touch(fingers(bodies[0],'L',couple),fingers(bodies[1],'R',couple),pose===0?.003:.005,'couple');
    }
    if(pose===0){
     for(const [i,label] of [[2,'camera'],[3,'phone']]){
      const prop=actors[i].root.children.find(m=>m.isMesh);
      if(!prop?.visible)throw Error('Missing '+label);
      const shell=surface(prop).filter(p=>p.y>1.18);
-     for(const s of ['L','R'])touch(fingers(bodies[i],s,prop),shell,.008,label+' '+s);
+     // Test the solid core of each device as well as its outer surface.
+     // Fingers buried in the body can still have a zero surface gap.
+     const center=i===2?new T.Vector3(0,1.338,.237):new T.Vector3(-.058,1.264,.338);
+     const core=i===2?new T.Vector3(.107,.064,.043):new T.Vector3(.039,.069,.007);
+     const turn=new T.Quaternion(),v=new T.Vector3();
+     if(i===3)turn.setFromEuler(new T.Euler(-.082,0,.075,'YXZ')).invert();
+     const inside=p=>{
+      v.subVectors(p,center).applyQuaternion(turn);
+      return Math.abs(v.x)<core.x&&Math.abs(v.y)<core.y&&Math.abs(v.z)<core.z;
+     };
+     for(const s of ['L','R']){
+      const hand=fingers(bodies[i],s,prop);
+      touch(hand,shell,.008,label+' '+s);
+      if(hand.some(inside))throw Error('Fingers inside '+label+' '+s);
+     }
     }
     const guest=s=>fingers(bodies[4],s,actors[4].root);
     touch(guest('L'),guest('R'),.003,'guest hands');

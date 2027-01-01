@@ -119,6 +119,10 @@ for(const hz of [22,60,120])for(const height of [1,0,7])for(const who of profile
         assert(q.knee.distanceTo(p.knee)*hz<6.5,action+' knee jumped');
         assert(q.shoe.distanceTo(p.shoe)*hz<6.2,action+' ankle jumped');
         if(action==='jump')apex=Math.max(apex,q.hand.y-now.head.y);
+        if(action==='photo'&&k>hz*.30){
+          const wrist=q.hand.clone().sub(q.elbow).angleTo(q.finger);
+          assert(wrist<(k>hz*.49?.82:.93),who.key+' bent camera wrist '+wrist);
+        }
         if(action==='photo'&&k>hz*.49){
           const grip=now.at('相机',.129*sides[j],0,.002);
           assert(q.contact.distanceTo(grip)<.001,'missed camera');

@@ -4,6 +4,7 @@
 const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path');
 const {gzipSync}=require('node:zlib'),base=path.resolve(__dirname,'..');
 const T=require(path.join(base,'assets/three.min.js'));
+const {shutterGap}=require('./character_fixture.cjs');
 const src=name=>fs.readFileSync(path.join(base,name),'utf8');
 const data=fs.readFileSync(path.join(base,'assets/midolan.glb'));
 const doc=JSON.parse(data.subarray(20,20+data.readUInt32LE(12)));
@@ -99,6 +100,10 @@ async function test(){
    cast.root.updateMatrixWorld(true);surface.skeleton.update();
    assert.ok(surface.skeleton.boneMatrices.every(Number.isFinite),action);
    assert.ok(Number.isFinite(cast.top('self')));
+  }
+  if(action==='photo'){
+   const gap=shutterGap(actor,surface,'Index03R');
+   assert(gap<.002,'Midolan fingertip to shutter gap '+gap);
   }
   for(const k of ['L','R']){
    const hand=wrist(k);

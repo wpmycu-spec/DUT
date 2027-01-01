@@ -11,4 +11,28 @@ async function loadCharacters(path=join(__dirname,'../assets/campus.cast')){
  if(!await cast.load()) throw new Error('Failed to load campus characters from '+path);
  return cast;
 }
-module.exports={loadCharacters};
+// Work in the camera's coordinate system, independently of player height
+// and lean. Only the shutter rises above the plate on the player's right.
+function shutterGap(root,body,finger='DigitsR'){
+ const camera=root.getObjectByName('photo');
+ const local=root.getObjectByName('相机').matrixWorld.clone().invert();
+ const {index,attributes}=camera.geometry;
+ camera.skeleton.update();
+ const shell=Array.from({length:attributes.position.count},(_,i)=>
+  camera.getVertexPosition(i,new T.Vector3()).applyMatrix4(camera.matrixWorld).applyMatrix4(local));
+ const button=[];
+ for(let i=0;i<index.count;i+=3){
+  const tri=[0,1,2].map(j=>shell[index.getX(i+j)]);
+  if(tri.every(p=>p.x<0&&p.y>.074))button.push(new T.Triangle(...tri));
+ }
+ const joint=body.skeleton.bones.indexOf(body.skeleton.getBoneByName(finger));
+ const joints=body.geometry.attributes.skinIndex,p=new T.Vector3(),closest=new T.Vector3();
+ let gap=Infinity;
+ for(let i=0;i<joints.count;i++){
+  if(joints.getX(i)!==joint)continue;
+  body.getVertexPosition(i,p).applyMatrix4(body.matrixWorld).applyMatrix4(local);
+  for(const tri of button)gap=Math.min(gap,tri.closestPointToPoint(p,closest).distanceToSquared(p));
+ }
+ return Math.sqrt(gap);
+}
+module.exports={loadCharacters,shutterGap};

@@ -13,12 +13,51 @@ import numpy as np
 from scipy.spatial.transform import Rotation
 
 
+def split_folds(matrices):
+    """Express a sheared skirt panel as two ordinary glTF transforms.
+
+    For the moving inside fold on a high pedal, TRS on one bone is not
+    sufficient. Keep the original skin joint and put the stretch on a
+    new parent in the review copy only. SVD axes have arbitrary signs
+    and order. Pick the equivalent basis nearest the previous frame so
+    interpolation cannot introduce a half turn between valid samples.
+    """
+    linear=matrices[:,:3,:3]
+    if np.any(np.linalg.det(linear)<=0):
+        raise ValueError('Cannot bake a reflected or collapsed joint')
+    left,stretch,right=np.linalg.svd(linear)
+    signs=np.sign(np.linalg.det(right))
+    left[:,:,2]*=signs[:,None]
+    right[:,2,:]*=signs[:,None]
+    orientations=Rotation.create_group('O').as_matrix().round()
+    previous=np.eye(3)
+    for frame,basis in enumerate(right):
+        candidates=orientations@basis
+        k=np.argmin(np.sum((candidates-previous)**2,axis=(1,2)))
+        previous=candidates[k]
+        right[frame]=previous
+        left[frame]=left[frame]@orientations[k].T
+        stretch[frame]=np.abs(orientations[k])@stretch[frame]
+    parent=matrices.copy()
+    parent[:,:3,:3]=left*stretch[:,None,:]
+    matrices[:,:3,:3]=right
+    matrices[:,:3,3]=0
+    return parent
+
+
 def local_tracks(world,parents):
     local=world.copy()
     for i,parent in enumerate(parents):
         if parent is not None:
             local[:,i]=np.linalg.inv(world[:,parent])@world[:,i]
     linear=local[...,:3,:3]
+    gram=linear.swapaxes(-1,-2)@linear
+    shear=np.max(np.abs(gram*(1-np.eye(3))),axis=(0,2,3))
+    folds=np.flatnonzero(shear>1.e-7)
+    if len(folds):
+        holders=[split_folds(local[:,i]) for i in folds]
+        local=np.concatenate([local,np.stack(holders,axis=1)],axis=1)
+        linear=local[...,:3,:3]
     scale=np.linalg.norm(linear,axis=-2)
     rotation=linear/scale[...,None,:]
     if not np.allclose(np.linalg.det(rotation),1,atol=1.e-6):
@@ -27,7 +66,7 @@ def local_tracks(world,parents):
     # Pick the same hemisphere at adjacent samples, even across half turns.
     dots=(quats[1:]*quats[:-1]).sum(-1)
     quats[1:]*=np.cumprod(np.where(dots<0,-1,1),axis=0)[...,None]
-    return dict(translation=local[...,:3,3],rotation=quats,scale=scale)
+    return dict(translation=local[...,:3,3],rotation=quats,scale=scale),folds
 
 
 def bake(source,samples,dest,actions):
@@ -44,6 +83,7 @@ def bake(source,samples,dest,actions):
     owner={i:k for k,node in enumerate(nodes) for i in node.get('children',[])}
     index={j:i for i,j in enumerate(joints)}
     parents=[index.get(owner.get(j)) for j in joints]
+    holders={}
     defaults={'translation':[0,0,0],'rotation':[0,0,0,1],'scale':[1,1,1]}
     doc['animations']=[]
 
@@ -65,11 +105,22 @@ def bake(source,samples,dest,actions):
             raise ValueError(f'Missing continuous samples for {name}. Use motions.cjs --frames {name}')
         seconds=floats(times,'SCALAR')
         world=np.asarray([f['world'] for f in seq]).reshape(len(seq),len(joints),4,4).swapaxes(-2,-1)
-        tracks=local_tracks(world,parents)
+        tracks,folds=local_tracks(world,parents)
+        targets=joints.copy()
+        for i in folds:
+            j=joints[i]
+            if j not in holders:
+                if parents[i] is None:
+                    raise ValueError('Unexpected shear at rig root')
+                holders[j]=len(nodes)
+                children=nodes[owner[j]]['children']
+                children[children.index(j)]=holders[j]
+                nodes.append(dict(name=nodes[j]['name']+'_Fold',children=[j]))
+            targets.append(holders[j])
         channels=[]
         samplers=[]
         for path,array in tracks.items():
-            for i,j in enumerate(joints):
+            for i,j in enumerate(targets):
                 v=array[:,i]
                 if np.max(np.abs(v-nodes[j].get(path,defaults[path])))<1.e-7:
                     continue

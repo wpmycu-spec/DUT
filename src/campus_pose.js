@@ -103,7 +103,7 @@ const campusSeatPads={qinghe:42,xiacheng:46,taotao:46,yuning:29,zhixia:61,
 // Right/left wrist offsets in millimetres. Each pair corresponds to one
 // studentDyes.height slot. Refit after a change to a knee or to a hem.
 const campusLapFits={
- qinghe:[17.9,14,6.6,2.8,8.9,4.8,13.3,9.3,22.4,18.8,26.8,24.2,30.8,28.5,35.1,32.7],
+ qinghe:[7.8,4.1,-4.4,-11.1,-2.1,-8.5,2.5,-2,14.1,10,19.9,15.6,25.4,20.2,29.8,25.2],
  xiacheng:[-5.1,-16.1,-12.8,-21.4,-16.1,-25.7,-12.4,-22.9,1.3,-10,7,-4.6,12.3,0.4,17.2,4.4],
  linyue:[-1.6,-6.9,9.6,6.3,6,1.9,2,-2.8,-5,-10.9,-8.3,-14.6,-8.8,-15.6,-4.4,-11.4],
  yuning:[47.2,32,43.2,29.2,39.6,25.1,42.1,27.3,51.7,36.5,56.1,40.7,62.3,45.8,68.2,51.9],
@@ -118,7 +118,92 @@ const campusLapFits={
  groom:[26.7,25.5,38.2,36.1,34.2,32.4,30.3,28.9,23.1,22.3,19.7,19.3,16.4,16.4,13.4,13.9]
 };
 
-// One actor-space skeleton for every mesh and level of detail of a student.
+// XYZ rotations (rad) for the base knuckles, curled fingertips and
+// opposing thumb. Last three values fold the finger pads in length
+// and width, then foreshorten the thumb. No knuckle pivot translates.
+const campusFists={
+ qinghe:[-.0098,.1951,.3781, -.0104,.0481,-.0516, -.0419,.5385,.8872, .2531,.1848,.216],
+ xiacheng:[.0124,.2102,.5671, -.0438,-.0596,.0815, .0268,.3414,.7664, .2125,.1662,.216],
+ linyue:[.1037,.1422,.4523, -.0805,-.0324,.1498, -.1212,.3881,.7917, .2648,.1475,.216],
+ yuning:[.0097,.179,.3628, -.0183,.0468,-.0333, -.0058,.5075,.8895, .2399,.1836,.216],
+ chenzhou:[.0228,.2582,.5715, -.0808,-.0931,.2287, .0284,.5057,.7344, .31,.185,.1947],
+ zhixia:[-.0175,.204,.4306, -.0217,.0335,-.0098, -.0392,.511,.8929, .2348,.1793,.2159],
+ jiangxu:[.0047,.2415,.5649, -.067,-.074,.0544, .1218,.4217,.8414, .31,.185,.1955],
+ taotao:[-.005,.273,.5698, -.0369,-.0229,-.0073, .0345,.3677,.7349, .1324,.1588,.216],
+ wenyu:[.0693,.1888,.4677, -.0558,-.0518,.1426, .0141,.3501,.8233, .2642,.1511,.2155]
+};
+
+// Split the overhead turn between forearm and fist to keep the
+// blended wrist cross-section full. Radians for the right forearm,
+// left forearm and both palms, respectively.
+const campusCheer={
+ qinghe:[.27,.12,1.01],
+ xiacheng:[.35,.23,1.08],
+ linyue:[.33,.15,1.04],
+ yuning:[.38,.26,1.12],
+ chenzhou:[.32,.08,1.02],
+ zhixia:[.37,.23,1.06],
+ jiangxu:[.31,.12,1.02],
+ taotao:[.28,.12,1.03],
+ wenyu:[.22,.12,1.05]
+};
+
+// Photo fit in metres: elbow guide inwards, then the outer end of the
+// clavicle outwards, down and back. Fold each sleeve around a fixed grip.
+const campusPhotoArms={
+ qinghe:  [.037,.013,.026,.027],
+ yuning:  [.046,.011,.025,.003],
+ linyue:  [.084,.039,.024,.008],
+ jiangxu: [.070,   0,.012,.039],
+ xiacheng:[.084,.017,   0,.049],
+ zhixia:  [.048,.019,.027,   0],
+ taotao:  [.055,   0,   0,   0],
+ chenzhou:[.076,   0,.012,.039],
+ wenyu:   [.107,.031,.041,.035]
+};
+
+// Camera grip in wrist space. Each student has a right (shutter)
+// and a left (support) hand. Per row: palm XYZ, knuckle XYZ, extra
+// fingertip flexion and thumb XYZ, all in radians.
+const campusPhotoFits={
+ qinghe:[
+  [-.07527,-.10501,-.30044,.55239,.3363,.58998,.10759,-.23016,-.19611,1.29917],
+  [.01996,.14863,.2094,-.04756,-.21394,-.80274,.03737,-.17261,.2485,-1.39457],
+ ],
+ yuning:[
+  [-.02193,-.2195,-.20944,.4273,.33309,.3468,.42103,-.00352,-.1385,1.1592],
+  [.05085,.22556,.16772,-.0592,-.25582,-.70842,.15275,-.15227,.21017,-1.29832],
+ ],
+ linyue:[
+  [.13265,-.15891,-.33889,.19822,.24927,.67991,.63555,.28937,-.16589,1.73609],
+  [.07305,.17905,.27557,-.15559,-.26641,-.9728,.18986,-.06335,.06435,-1.31772],
+ ],
+ jiangxu:[
+  [-.00283,-.04782,-.30303,.37288,.18007,.55682,.7124,-.33162,-.24398,1.46949],
+  [-.01888,.05378,.23003,-.1104,-.18878,-1.14932,-.18377,-.43294,.14996,-1.36124],
+ ],
+ xiacheng:[
+  [.06887,-.19819,-.2847,.33126,.30144,.72024,.36977,.20679,-.27717,1.59861],
+  [.06818,.13087,.19921,-.0816,-.30496,-.94757,.06562,.43809,.32568,-1.5063],
+ ],
+ zhixia:[
+  [-.01228,-.1724,-.25104,.41923,.29668,.46487,.41719,.05113,-.22008,1.27146],
+  [.04706,.20004,.17878,-.06903,-.23759,-.7652,.15882,-.06954,.21642,-1.25533],
+ ],
+ taotao:[
+  [.11149,-.23361,-.22867,.26413,.34331,.66499,.3604,.55121,-.26848,1.82295],
+  [.14451,.16232,.14663,-.18373,-.3321,-.79436,.24456,.40803,.41182,-1.58433],
+ ],
+ chenzhou:[
+  [-.042,-.0166,-.3104,.4113,.1696,.5923,.7715,-.469,-.2097,1.3655],
+  [-.0524,.063,.2389,-.0719,-.2202,-1.2466,-.2414,-.5905,.0864,-1.3281],
+ ],
+ wenyu:[
+  [-.13801,-.61884,-.54367,.28052,.72541,.91864,.05199,-.2869,.30287,1.74291],
+  [-.12294,.58406,.41886,-.21322,-.60848,-1.20462,-.04111,-.3183,-.34789,-1.63757],
+ ],
+};
+
 // Source actions are measured in the older campus rig. Only contact points
 // are absolute. Segment lengths, joint axes and rest angles come from the fit.
 function createCampusPose(T,names,anchors,source,top,geometry){
@@ -170,6 +255,16 @@ function createCampusPose(T,names,anchors,source,top,geometry){
   const u=offset(from,via),v=offset(via,to);
   return {a:u.length(),b:v.length(),u:u.normalize(),v:v.normalize()};
  }
+ // Precompute the grip rotations once per skeleton. No allocation on a reach.
+ function cameraHand(row){
+  if(!row)return null;
+  return {tilt:read(quat(),row),knuckles:read(quat(),row.slice(3,6)),curl:row[6],thumb:read(quat(),row.slice(7))};
+ }
+ function closedHand(row,s){
+  if(!row)return null;
+  const turn=i=>quat().setFromEuler(angles.set(row[i],-s*row[i+1],-s*row[i+2],'XYZ'));
+  return {knuckles:turn(0),digits:turn(3),thumb:turn(6)};
+ }
  function limb(s){
   const k=s>0?'L':'R';
   const knuckle=offset('Hand'+k,'Knuckles'+k);
@@ -180,7 +275,9 @@ function createCampusPose(T,names,anchors,source,top,geometry){
   const leg=chain('Thigh'+k,'Calf'+k,'Shoe'+k);
   const root=offset('Hand'+k,'Thumb'+k);
   const grip=vector();
-  return {s,arm,leg,align,knuckle,flex:vector().set(0,0,1).applyQuaternion(align.clone().invert()),
+  const camera=cameraHand(campusPhotoFits[source]?.[s<0?0:1]);
+  const closed=closedHand(campusFists[source],s);
+  return {s,arm,leg,align,knuckle,camera,closed,flex:vector().set(0,0,1).applyQuaternion(align.clone().invert()),
    digit:offset('Knuckles'+k,'Digits'+k),root,grip,
    origin:offset('Torso','Upper'+k),pivot:offset('Torso','Thigh'+k),
    tread:treads[k],previous:null,blend:0,sole:rest['Shoe'+k].y,heel:rest['Shoe'+k].z-rest.Torso.z,
@@ -193,6 +290,9 @@ function createCampusPose(T,names,anchors,source,top,geometry){
  const halfHip=.5*(left.pivot.x-right.pivot.x);
  // The old pleated pattern used equal upper/lower legs and an unbroken
  // waist. It has no high lap fold to animate.
+ const belt=m.Waist||m.Torso;
+ const hipInverse=m.Waist?quat():inverse;
+ let skirtTurn=0;
  const highWaist=pleats&&left.leg.b>left.leg.a*1.12;
  function hinge(out,parent,point,rotation){
   out.makeRotationFromQuaternion(rotation).setPosition(point).premultiply(parent);
@@ -248,7 +348,7 @@ function createCampusPose(T,names,anchors,source,top,geometry){
   q.setFromUnitVectors(down,out.normalize());
   out.copy(restAxis).applyQuaternion(q).lerp(delta,1-weight).normalize();
  }
- function arm(side,hold,free,photo=0,riding=false){
+ function arm(side,hold,free,photo=0,riding=false,fist=0,cheer=0){
   const {s,origin,arm}=side;
   const lift=smooth((wrist.y-origin.y+.29)/.52);
   const reach=smooth((wrist.y-origin.y-.14)/.22)*free;
@@ -261,12 +361,10 @@ function createCampusPose(T,names,anchors,source,top,geometry){
   // Unfold the turned cuff and the short sleeve from the inside of
   // the elbow. Keep both wrists fixed on the camera as the arm opens.
   const cameraShirt=photo&&(source==='chenzhou'||source==='jiangxu');
-  if(cameraShirt){shoulder.y-=.012*photo;shoulder.z-=.039*photo}
-  else if(photo&&(court||source==='xiacheng')){shoulder.x+=s*.017*photo;shoulder.z-=.049*photo}
-  else if(photo&&source==='zhixia'){
-   // The knitted cuff runs close to the elbow. Open the crook of the arm
-   // from the shoulder so the forearm clears the ribbing at the shutter.
-   shoulder.x+=s*.012*photo;shoulder.y-=.021*photo;shoulder.z-=.017*photo;elbow.x+=s*.019*photo;
+  if(photo&&photoArm){
+   shoulder.x+=s*photoArm[1]*photo;
+   shoulder.y-=photoArm[2]*photo;
+   shoulder.z-=photoArm[3]*photo;
   }
   if(side.yoke){
    // Rotate the outer end of the clavicle up with the reach. The optional
@@ -337,7 +435,10 @@ function createCampusPose(T,names,anchors,source,top,geometry){
   if(cameraShirt)roll+=s*(source==='chenzhou'?-.43:.35)*photo;
   twist.setFromAxisAngle(arm.u,roll);
   upper.multiplyQuaternions(swing,twist);
-  hinge(side.upper,m.Torso,shoulder,upper);
+  // Rotate the padded sleeve about the humerus independently of the
+  // lower arm so the accordion folds stay outside the elbow.
+  if(hiker&&photo)q.setFromAxisAngle(arm.u,s*.07067*photo).premultiply(upper);
+  hinge(side.upper,m.Torso,shoulder,hiker&&photo?q:upper);
 
   // Atelier sleeve crown, in metres and with +Y up, +Z forward. Ease
   // grows with squared chord length and has zero slope at the seam.
@@ -370,6 +471,20 @@ function createCampusPose(T,names,anchors,source,top,geometry){
    axis.set(0.819875,s*0.377562,-s*0.430410);
    q.premultiply(rot.setFromAxisAngle(axis,0.189440*jerseyLift));
   }
+  if(hiker&&photo){
+   delta.x+=s*.002558*photo;delta.y-=.005255*photo;delta.z+=.000415*photo;
+   axis.set(-.492429,s*.133455,s*.860060);
+   q.premultiply(rot.setFromAxisAngle(axis,.237983*photo));
+  }
+  // Unfold the two jersey gussets between the camera and a high
+  // gesture. The seams have opposite diagonals in the pattern.
+  const turning=photo&&photo<1&&court&&!hiker;
+  const highArm=turning?smooth((start.y+.55)/.25):0;
+  const seam=4*photo*(1-photo)*highArm;
+  if(seam){
+   if(s>0)delta.y-=.018*seam;
+   delta.z-=(s>0?.032:.004)*seam;
+  }
   hinge(side.cap,m.Torso,delta,q);
   if(side.yoke){
    // Support the white shoulder panel as the hand passes shoulder level.
@@ -384,6 +499,11 @@ function createCampusPose(T,names,anchors,source,top,geometry){
      delta.x-=s*.006643*jerseyLift;delta.y+=.022134*jerseyLift;delta.z-=.002720*jerseyLift;
     }
    }
+   if(turning){
+    // Fold the underarm back in as the hand drops below chest level.
+    if(s>0)delta.x+=.0032*seam-.006*(1-highArm)*(1-photo)*smooth(photo/.009);
+    delta.z+=(s>0?.0155:.0023)*seam;
+   }
    hinge(side.yoke,m.Torso,delta,identity);
   }
 
@@ -392,8 +512,17 @@ function createCampusPose(T,names,anchors,source,top,geometry){
   axis.copy(arm.v).applyQuaternion(upper);
   lower.setFromUnitVectors(axis,end).multiply(upper);
   if(cameraShirt&&source==='chenzhou')lower.multiply(q.setFromAxisAngle(arm.v,s*.36*photo));
+  if(cheer){
+   // Roll around the solved forearm axis without moving either joint.
+   // The running grip curls the fingers but does not raise a fist.
+   lower.multiply(q.setFromAxisAngle(arm.v,-s*cheer*cheerFit[s<0?0:1]));
+   palm.premultiply(q.setFromAxisAngle(end,s*cheer*cheerFit[2]));
+  }
   hinge(side.lower,m.Torso,elbow,lower);
   palm.multiply(q.copy(side.align).slerp(identity,free));
+  // Rotate around the fixed grip after the shoulder and cuff are solved.
+  const camera=photo&&!riding&&side.camera;
+  if(camera)palm.multiply(q.copy(identity).slerp(camera.tilt,photo));
   hinge(side.hand,m.Torso,wrist,palm);
   if(riding){
    const f=barFit;
@@ -405,9 +534,25 @@ function createCampusPose(T,names,anchors,source,top,geometry){
    side.thumb.scale(scale.setScalar(.79));
    return;
   }
-  hinge(side.knuckles,side.hand,side.knuckle,q.setFromAxisAngle(side.flex,-s*1.11*hold));
-  hinge(side.digits,side.knuckles,side.digit,q.setFromAxisAngle(side.flex,-s*1.33*hold));
-  hinge(side.thumb,side.hand,side.root,q.setFromEuler(angles.set(.58*hold,-s*.14*hold,-s*.72*hold,'XYZ')));
+  q.setFromAxisAngle(side.flex,-s*1.11*hold);
+  if(fist)q.premultiply(rot.copy(identity).slerp(side.closed.knuckles,fist));
+  if(camera)q.slerp(camera.knuckles,photo);
+  hinge(side.knuckles,side.hand,side.knuckle,q);
+  const curl=1.33*hold+(camera?camera.curl*photo:0);
+  q.setFromAxisAngle(side.flex,-s*curl);
+  if(fist)q.multiply(rot.copy(identity).slerp(side.closed.digits,fist));
+  hinge(side.digits,side.knuckles,side.digit,q);
+  if(fist)side.digits.scale(scale.set(1,1-fistFit[9]*fist,1-fistFit[10]*fist));
+  q.setFromEuler(angles.set(.58*hold,-s*.14*hold,-s*.72*hold,'XYZ'));
+  if(fist){
+   // Sweep outside the curling fingers before laying the pad over
+   // the index finger. Keep the root seated in the palm throughout.
+   q.slerp(side.closed.thumb,fist);
+   q.premultiply(rot.setFromAxisAngle(down,-s*1.8*fist*(1-fist)));
+  }
+  if(camera)q.slerp(camera.thumb,photo);
+  hinge(side.thumb,side.hand,side.root,q);
+  if(fist)side.thumb.scale(scale.setScalar(1-fistFit[11]*fist));
  }
 
  // Rebase the legacy shoe envelope onto the measured sole. The gait
@@ -520,12 +665,12 @@ function createCampusPose(T,names,anchors,source,top,geometry){
   side.thigh.compose(thigh,q.setFromUnitVectors(leg.u,start),scale);
   side.calf.compose(knee,q.setFromUnitVectors(leg.v,end),scale);
   side.shoe.compose(ankle,side.foot,side.footScale);
-  start.applyQuaternion(inverse);
+  start.applyQuaternion(hipInverse);
   side.angle=Math.atan2(start.z,-start.y);
   if(highWaist){
    // While shifting weight, the planted foot holds the thigh out from
    // under the tilted waist. Follow its outside edge at hem height.
-   const dx=delta.subVectors(thigh,hip).applyQuaternion(inverse).x/height-side.pivot.x;
+   const dx=delta.subVectors(thigh,hip).applyQuaternion(hipInverse).x/height-side.pivot.x;
    const shift=s*(dx+.135*(start.x-leg.u.x));
    side.flare=clamp(shift-.005,0,.041)*smooth((shift-.005)/.012);
   }
@@ -641,13 +786,20 @@ function createCampusPose(T,names,anchors,source,top,geometry){
   }
   if(pleats)scale.set(1+.12*fold-.04*lap,1+.12*fold*(1-lap),1-.048*fold*(1-lap));
   else scale.set(1,1-.13*fold,1-.113*fold);
-  side.front.scale(scale).setPosition(delta).premultiply(m.Torso);
+  side.front.scale(scale).setPosition(delta);
+  if(skirtTurn*side.s>0){
+   // Fold the inside edge under a turning forearm only when the
+   // longer leg is at the top of its stroke. Leave the seam in place.
+   const take=smooth((side.angle-1.99)/.225)*smooth((bikeHeight-1.029)/.09)*smooth(Math.abs(skirtTurn)/.37);
+   f[4]+=side.s*.17*take;f[0]-=.048*take;
+  }
+  side.front.premultiply(belt);
   delta.copy(side.pivot);delta.x+=spread;
   delta.y+=pleats?.015*fold-.6*halfHip*lap:0;
   delta.z+=pleats?.044*fold-.014*rear-.9*halfHip*lap:-.035*rear;
   side.back.makeRotationX(rear);
   if(pleats)side.back.scale(scale.set(1+.12*fold,1-.18*fold+.12*lap,1));
-  side.back.setPosition(delta).premultiply(m.Torso);
+  side.back.setPosition(delta).premultiply(belt);
  }
  // The turned double hem has to clear both wrists as the pedals rise.
  // Fit in the bike frame, after solving the knee and the handlebar grips.
@@ -689,6 +841,11 @@ function createCampusPose(T,names,anchors,source,top,geometry){
   dirty=true;
   inverse.copy(body).invert();
   m.Torso.compose(hip,body,scale.setScalar(height));
+  if(m.Waist){
+   skirtTurn=0;
+   m.Waist.copy(m.Torso);
+   hipInverse.copy(inverse);
+  }
   hinge(m.Skull,m.Torso,neck,headQ);
   if(m.CapTop)m.CapTop.copy(m.Skull);
  }
@@ -715,7 +872,10 @@ function createCampusPose(T,names,anchors,source,top,geometry){
   const ripple=t?Math.sin(t*2.45):0;
   hinge(m.Tail,m.Skull,pin,q.setFromEuler(angles.set(.74*flow[0],yaw,sway+.012*ripple,'YXZ')));
   const clear=pony?smooth((lead-.93)/.65):0;
-  const tailLift=pleats?.184*smooth((lead-1.51)/.61):0;
+  // Clear the outside edge of the jacket as the rider looks through
+  // a turn. Shorter riders reach further forward across the same frame.
+  const swingOut=skirtTurn?(.12+.073*smooth((1-bikeHeight)/.09))*smooth(Math.abs(skirtTurn)/.28):0;
+  const tailLift=pleats?.184*smooth((lead-1.51)/.61)+swingOut:0;
   hinge(m.Lengths,m.Tail,lengths,q.setFromEuler(angles.set(tailLift+.11*clear+.22*flow[1]+.016*Math.sin(t*3.4),0,.025*ripple,'XYZ')));
   hinge(m.Tips,m.Lengths,tips,q.setFromEuler(angles.set(.049*clear+.11*flow[2]+.024*Math.sin(t*3.4),0,.036*ripple,'XYZ')));
  }
@@ -897,6 +1057,8 @@ function createCampusPose(T,names,anchors,source,top,geometry){
  // indefinitely. Pitch the rider about the saddle, leaving the pelvis and
  // pedals in place. Work in the guide torso so steering and banking cancel.
  const rideRotation=quat(),rideAxis=vector().set(1,0,0);
+ const photoArm=campusPhotoArms[source];
+ const fistFit=campusFists[source],cheerFit=campusCheer[source];
  const lapFit=campusLapFits[source],pad=(campusSeatPads[source]||0)*.001;
  const barRows=campusBarFits[source==='wenyu'?'linyue':source==='bride'?'zhixia':source==='groom'?'graduate':source]||campusBarFits.qinghe;
  const barFit=new Float32Array(7);
@@ -930,7 +1092,21 @@ function createCampusPose(T,names,anchors,source,top,geometry){
   body.multiply(rideRotation);
   rideRotation.invert();
   headQ.premultiply(rideRotation);
-  torso(s.torsoHeight);
+  torso(height);
+  if(m.Waist&&!s.electric&&s.steer){
+   // Shoulders go with the handlebars. Keep the pelvis on the saddle,
+   // retaining the alternating pressure from the crank in avatar.js.
+   skirtTurn=s.steer;
+   const share=smooth(Math.abs(skirtTurn)/.075);
+   angles.copy(chest.rotation);
+   angles.x+=Math.min(.49,pitch);
+   angles.x-=share*Math.max(0,angles.x-(.548+.30*(height-1)));
+   angles.y-=.66*.139*skirtTurn;
+   angles.z+=.21*s.tilt;
+   hipInverse.setFromEuler(angles);
+   m.Waist.compose(hip,hipInverse,scale.setScalar(height));
+   hipInverse.invert();
+  }
  }
  function playerSide(a,s,ratio,chest,run){
   const {rig:r,action,torsoHeight:h}=s;
@@ -951,7 +1127,7 @@ function createCampusPose(T,names,anchors,source,top,geometry){
    wrist.x+=u*.021*heart;
    wrist.z+=.007*heart;
   }
-  if((court||source==='xiacheng')&&photo)elbow.x+=u*.042*photo;
+  if(photo&&photoArm)elbow.x-=u*photoArm[0]*photo;
   if(s.seat&&!s.studying&&lapFit){
    // A bench is a fixed height regardless of the player's stature. Both
    // hands rest on the actual raised lap, with a separate finger curl.
@@ -989,7 +1165,11 @@ function createCampusPose(T,names,anchors,source,top,geometry){
   if(action==='bike'){
    socket.applyQuaternion(rideRotation);elbow.applyQuaternion(rideRotation);
    wrist.copy(side.grip).applyQuaternion(rideRotation);
-   if(pleats)elbow.x+=u*(.018+(s.electric?0:.035*smooth((h-1)/.09)));
+   if(pleats){
+    const bend=smooth(Math.abs(skirtTurn)/.408);
+    const open=.035*smooth((h-1)/.09)+(u*skirtTurn>0?.065:.07)*bend;
+    elbow.x+=u*(.018+(s.electric?0:open));
+   }
    if(source==='yuning'&&!s.electric)elbow.x+=u*.043;
    elbow.x+=u*.068*side.clearance;
    palm.premultiply(rideRotation);
@@ -1019,7 +1199,10 @@ function createCampusPose(T,names,anchors,source,top,geometry){
    rest+(1.09-rest)*fist+(.43-rest)*photo+(.22-rest)*heart;
   const free=s.fresh||s.studying||action==='bike'?0:
    (1-greeting)*(1-(s.seat||0))*Math.max(0,1-photo-heart-low);
-  arm(side,hold,free,photo,action==='bike');
+  // A running hand closes two thirds as far as a raised fist. Only
+  // the free portion of a gesture picks up the running grip.
+  const grip=fistFit?fist+(run&&rest>.07?run*(2/3)*Math.max(0,1-fist-photo-heart):0):0;
+  arm(side,hold,free,photo,action==='bike',grip,cheerFit?fist:0);
   leg(side,h);
  }
  function player(trunk,head,hair,limbs,s,t,dt,fresh){
