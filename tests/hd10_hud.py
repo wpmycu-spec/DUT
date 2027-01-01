@@ -172,12 +172,12 @@ def check(page, out):
     assert js("uniforms.uSun.value.x<-.85")
     tap('[data-act=solar][data-val=auto]')
     tap('#book>.cross')
-    js("campusWeather.update(30);updateSkyButton();saveProgress()")
+    js("campusWeather.update(-campusWeather.secondsSince(18.5));updateSkyButton();saveProgress()")
     assert page.locator('#weather').text_content() == '金秋 · 18点'
     assert page.locator('#weather').inner_text() == '18点'
     assert page.locator('#weather').get_attribute('aria-label').startswith('金秋 · 18点，')
-    assert js("cleanProgress(profile).skyHour===18.5")
-    js("campusWeather.restore(cleanProgress(profile));campusWeather.update(30);updateSkyButton();saveProgress()")
+    assert js("abs(cleanProgress(profile).skyHour-18.5)<1e-9")
+    js("campusWeather.restore(cleanProgress(profile));campusWeather.update(-campusWeather.secondsSince(19));updateSkyButton();saveProgress()")
     assert page.locator('#weather').text_content() == '金秋 · 19点'
     assert js("cleanProgress(profile).skyHour===19&&profile.skyTime==='auto'&&profile.weather==='rain'")
     assert js("cleanProgress({...profile,weather:'x',skyTime:[],skyHour:99}).skyTime==='fixed'")

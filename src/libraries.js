@@ -2044,7 +2044,8 @@ function* libraryCourts(B) {
       if(sky?.clock==='auto'){
         lowering=sky.hour>=18;
         raised=sky.hour>=6&&!lowering;
-        sec=(sky.hour-(lowering?18:6))*sky.dayMinutes*60/24;
+        // Keep the 52-second ceremony in real time as dawn and dusk slow.
+        sec=sky.secondsSince(lowering?18:6);
       }else if(sky?.clock==='sunrise'||sky?.clock==='sunset'){
         lowering=sky.clock==='sunset';
         if(revision!==sky.clockRevision&&d<81**2){

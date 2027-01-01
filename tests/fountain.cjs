@@ -21,7 +21,7 @@ const find=name=>scene.getObjectByName('音乐喷泉 · '+name);
 const flag=find('五星红旗'),guard=find('国旗护卫队'),water=find('水柱');
 assert.equal(ponds.filter(p=>p.circulating).length,2,'音乐喷泉内外池均须保持流动');
 assert(passable(119,224)&&passable(101.8,195.6),'喷泉和观礼位置应可通行');
-const climate={clock:'auto',clockRevision:0,period:0,hour:0,dayMinutes:24};
+const climate={clock:'auto',clockRevision:0,period:0,hour:0,secondsSince(h){return (this.hour-h)*60}};
 const ctx={climate,x:101.8,z:195.6,season:1,night:0,indoor:''};
 const {arc,lamp,nozzle}=water.children[0].geometry.attributes;
 function frame(t,hour=0,options={}){

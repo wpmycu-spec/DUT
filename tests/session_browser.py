@@ -863,7 +863,7 @@ def run_browser(page, webgl, out, errors):
     act('sky', 'rain')
     act('solar', 'auto')
     act('close')
-    js("campusWeather.update(27);saveProgress()")
+    js("campusWeather.update(-campusWeather.secondsSince(17.1));saveProgress()")
     for festival in ('snow', 'concert', 'newyear'):
         act('events-try', festival)
         verify("eventsUI.holdsLight()")

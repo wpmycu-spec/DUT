@@ -726,6 +726,7 @@ function createCampusNetwork(onChange=()=>{},onChat=()=>{},onEvent=()=>{}){
       s.secureTransfer=w.transfer===true&&window.isSecureContext&&(s.public||location.hostname==='127.0.0.1');
       community={...defaultSocial(),enabled:true,line:w.line,features:w.features||[],total:1,
         capacity:w.capacity||0,split:!!w.split,viewLimit:w.viewLimit||0,
+        weatherAdmin:w.weatherAdmin===true,worldWeather:w.worldWeather,
         invisible:!!w.invisible,share:!!w.share,strangers:w.strangers!==false,transfer:s.secureTransfer};
       if(typeof atob==='function'&&typeof w.packed==='boolean')community.packed=w.packed;
       announce('online',s.home?'已加入主世界':'已加入邀请房间',true);

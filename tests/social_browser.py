@@ -262,7 +262,7 @@ def exercise(a,b,webgl,out,errors):
            const w=campusWeather;
            w.update(0);
            return [w.shared&&!w.previewing&&w.autoSeason&&w.clock==='auto'&&w.weather==='auto',
-              net.now(),season*1440+((w.hour+20)%24)*60,w.capture().weatherPhase*527]
+              net.now(),season*1440+(w.secondsSince(4)+1440)%1440,w.capture().weatherPhase*527]
         })()""")
         ok,t,day,front=values
         assert ok and abs(math.remainder(day-t,5760))<.5 and abs(math.remainder(front-t,527))<.5,values

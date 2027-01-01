@@ -63,6 +63,7 @@ function syncDisplay(inFrame=false){
  renderScale=max(.55,min(m.recovering?.78:1.28,m.scale*profile.scale));
  const shadowWidth=min(maxTex,visualOptions.shadowLimit||4096,quality===0?1024:quality===2?4096:2048);
  if(shadowRT&&(!visualOptions.shadows||shadowRT.width!==shadowWidth)){
+  if(typeof releaseShadowHistory==='function')releaseShadowHistory();
   shadowRT.dispose();shadowRT=null;setU('uSunMap',null);setU('uShadowOn',0)
  }
  if(mirrorBuffer&&(!visualOptions.reflections||!quality||(mirrorBuffer.width===960)!==(quality===2))){
@@ -679,6 +680,7 @@ function bindCampusEvents(){
   campusJoints.release(scene);
   // The lost context has already released its render targets. Disposing
   // their stale WebGL handles after restoration causes INVALID_OPERATION.
+  if(typeof releaseShadowHistory==='function')releaseShadowHistory(true);
   shadowRT=mirrorBuffer=null;
   waterfowlMirror.reset(true);
   if(typeof campusLens!=='undefined')campusLens.reset();
