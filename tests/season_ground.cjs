@@ -226,6 +226,39 @@ function festival(){
  const fans=root.children.find(m=>m.geometry.attributes.finish);
  const {index,attributes:{position,normal,finish}}=fans.geometry;
  assert.equal(root.children.length,4);
+ // The silk, brass and sign share one print. The opening must stay
+ // hollow from either side, even when the path slopes across the feet.
+ const props=root.children.filter(m=>m!==fans);
+ const part=s=>props.find(m=>m.name.endsWith(s));
+ const ribs=part('伞骨'),panel=part('与你杏会');
+ assert.equal(new Set(props.map(m=>m.material)).size,1);
+ const tri=new T.Triangle(),n=new T.Vector3(),tmp=n.clone();
+ let bytes=0,faces=0;
+ for(const {geometry:g} of props){
+  const {position:p,normal:q}=g.attributes,idx=g.index.array;
+  assert(idx instanceof Uint16Array&&q.normalized&&q.array instanceof Int16Array);
+  for(const a of [...Object.values(g.attributes),g.index])bytes+=a.array.byteLength;
+  faces+=idx.length/3;
+  for(let i=0;i<p.count;i++)assert(Math.abs(tmp.fromBufferAttribute(q,i).length()-1)<.00005);
+  for(let i=0;i<idx.length;i+=3){
+   tri.setFromAttributeAndIndices(p,idx[i],idx[i+1],idx[i+2]);
+   assert(tri.getArea()>1e-9);
+   n.set(0,0,0);
+   for(let j=0;j<3;j++)n.add(tmp.fromBufferAttribute(q,idx[i+j]));
+   assert(tri.getNormal(tmp).dot(n)>0);
+  }
+ }
+ assert(bytes<270000&&faces<12000);
+ const x=-1.716,z=-23.581,y=grade(x+.902,z)+.069+1.57;
+ for(const side of [-1,1])for(const dx of [-.952,-.22,0,.22,.952]){
+  const ray=new T.Raycaster(new T.Vector3(x+dx,y,z+side),new T.Vector3(0,0,-side),0,2);
+  assert.equal(ray.intersectObject(panel).length>0,Math.abs(dx)>.9);
+ }
+ step(1,.016,{season:2,x:0,z:31});
+ assert(!ribs.visible);
+ step(1,.016,{season:2,x:0,z:0});
+ const span=ribs.geometry.drawRange;
+ assert(ribs.visible&&span.start>0&&span.count>0&&span.start+span.count===ribs.geometry.index.count);
  assert(position.count>=900*11);
  assert([position,normal,finish,index].reduce((n,a)=>n+a.array.byteLength,0)<290000);
  let lo=1,hi=0;
