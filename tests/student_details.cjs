@@ -89,7 +89,9 @@ const pose=`
 `;
 function prepare(packed){
   const source=read('life').replace('    trafficBounds();',pose+'    trafficBounds();');
-  const code=packed?source:source.replace('function pack(m){','function pack(m){return;');
+  // Select the independent Float32 instance buffer before allocation.
+  const code=packed?source:source.replace('cap:fallback,cloth,true,true);','cap:fallback,cloth,true,false);');
+  if(!packed)assert.notEqual(code,source,'missing float reference path');
   return Function('THREE','WORLD','cycleRecord','CampusCast',[read('core'),defs,read('mobility'),read('wedding'),code,`
     const visualOptions={};
     B.cycleMaterial=new T.MeshBasicMaterial();

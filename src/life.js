@@ -224,13 +224,22 @@ function buildLife(B) {
   const cloth=new T.MeshLambertMaterial({color:0xffffff,vertexColors:true});
   campusClothingLight(cloth,true);
   const kit=[];
-  function batch(name,g,cap,material=cloth,tinted=true){
+  function batch(name,g,cap,material=cloth,tinted=true,packed=false){
     if(material===cloth&&!g.attributes.color){
       const white=new Uint8Array(g.attributes.position.count*3).fill(255);
       g.setAttribute('color',new T.Uint8BufferAttribute(white,3,true));
     }
-    const m=new T.InstancedMesh(g,material,cap);
-    m.name=name;m.count=0;m.frustumCulled=false;m.packed=false;
+    // Packed pools receive every active transform before drawing. Avoid
+    // allocating and filling a throwaway float matrix for all idle slots.
+    const m=new T.InstancedMesh(g,material,packed?0:cap);
+    m.name=name;m.count=0;m.frustumCulled=false;m.packed=packed;
+    if(packed){
+      // Normalized fetch works on ANGLE/D3D11. Keep signed words on the CPU.
+      m.instanceMatrix=new T.InstancedBufferAttribute(new Int16Array(cap*16),16,true);
+      m.getMatrixAt=unpackPose;
+    }
+    // Motion is entirely in the instance attributes.
+    m.matrixAutoUpdate=false;
     m.receiveShadow=(material===cloth);
     m.instanceMatrix.setUsage(T.DynamicDrawUsage);
     if(tinted){
@@ -240,8 +249,16 @@ function buildLife(B) {
     root.add(m);kit.push(m);
     return m;
   }
-  let rounded=batch('随身物件',loft([[-.50,.385,.4],[-.388,.5,.50],[.34,.50,.50],[.50,.39,.39]],8,.40),896);
-  let egg=batch('随身小件',loft([[-.5,.124,.169,.027],[-.332,.368,.394,.026],[-.042,.499,.499],[.199,.457,.455,-.019],[.408,.298,.321,-.009],[.5,.08,.081]],8),384);
+  // The detailed cycles have their own geometry. With those enabled we
+  // need at most 37/9/2 rods per near/mid/far owner (umbrella and flask,
+  // pedals and straps, or luggage), 4/14/4 rounded parts and 8/0/0 umbrella tips.
+  // At most 16 near, 28 mid, 99 total including a final companion. Either
+  // prop band must fit that entire budget. Keep the fallback bikes intact.
+  function packedBatch(name,g,cap,fallback=cap){
+    return batch(name,g,B.cycleMaterial?cap:fallback,cloth,true,true);
+  }
+  let rounded=packedBatch('随身物件',loft([[-.50,.385,.4],[-.388,.5,.50],[.34,.50,.50],[.50,.39,.39]],8,.40),704,896);
+  let egg=packedBatch('随身小件',loft([[-.5,.124,.169,.027],[-.332,.368,.394,.026],[-.042,.499,.499],[.199,.457,.455,-.019],[.408,.298,.321,-.009],[.5,.08,.081]],8),128,384);
   // Smooth sides and flat ends without duplicated UV seams or cap centres.
   function tube(count=6){
     const g=new T.BufferGeometry(),p=[],n=[],idx=[];
@@ -262,7 +279,7 @@ function buildLife(B) {
     g.setIndex(idx);
     return g;
   }
-  let spar=batch('车架与远景',tube(),2800);
+  let spar=packedBatch('车架与远景',tube(),1024,2800);
   // The busiest pools are compact parts. Their X/Z basis vectors fit
   // in a metre and the long Y axis in two. Split world translations at
   // integer metres to preserve sub-millimetre alignment all over campus.
@@ -279,16 +296,7 @@ function buildLife(B) {
     }
     p[3]=p[7]=p[11]=0;p[15]=1;
   }
-  function pack(m){
-    const data=new Int16Array(m.instanceMatrix.count*16);
-    // ANGLE/D3D11 can misread unnormalized SHORT columns of a mat4.
-    // Use signed normalized vertex fetch and keep the CPU words intact.
-    m.instanceMatrix=new T.InstancedBufferAttribute(data,16,true).setUsage(T.DynamicDrawUsage);
-    m.getMatrixAt=unpackPose;
-    m.packed=true;
-  }
-  for(const m of [spar,rounded,egg])pack(m);
-  const ring=!B.cycleMaterial&&batch('车轮',new T.TorusGeometry(.477,.023,5,26).rotateY(PI/2),164);
+  const ring=!B.cycleMaterial&&packedBatch('车轮',new T.TorusGeometry(.477,.023,5,26).rotateY(PI/2),164);
   // One resolution per prop batch, chosen from its closest owner.
   const cuts=[];
   function tailor(pool,levels){
@@ -306,10 +314,9 @@ function buildLife(B) {
   const finalEgg=[[-.49,.251,.269],[-.149,.494,.495,.014],[.268,.458,.466],[.498,.18,.18]];
   const ellipse=(r,d,u,v)=>new T.TorusGeometry(r,d,u,v);
   const nearby={spar,rounded,egg};
-  const longRods=batch('远景车架',tube(4),1550);
-  const smallCase=batch('远景随身物',loft([farBox[0],farBox[2]],4,.145),910);
-  const longSoft=batch('远景轮廓',loft(finalEgg,5),250);
-  for(const m of [longRods,smallCase,longSoft])pack(m);
+  const longRods=packedBatch('远景车架',tube(4),1024,1550);
+  const smallCase=packedBatch('远景随身物',loft([farBox[0],farBox[2]],4,.145),704,910);
+  const longSoft=packedBatch('远景轮廓',loft(finalEgg,5),128,250);
   function smallParts(far){
     if((spar===longRods)===far)return;
     spar=far?longRods:nearby.spar;
@@ -335,7 +342,6 @@ function buildLife(B) {
       pool.geometry=levels[pool.band];
     }
   }
-  if(ring)pack(ring);
   // Sunshades in late-summer class-change photographs. Each rib supports
   // three shallow facets and the outer edge hangs lower between ribs.
   function canopy(){
@@ -2241,27 +2247,48 @@ function buildLife(B) {
     f.yaw=path[k+4];
     return f;
   }
-  // Steering queries each candidate several times. Outside the nearby
-  // players' rectangle none of those queries can hit a student. Cats still
-  // keep their own clearance, including when a student has left the room.
-  let xMin,xMax,zMin,zMax;
-  let carMinX,carMinZ,carMaxX,carMaxZ;
-  const company=[];
+  // A steering probe can ask about the same 49 players several times.
+  // Register each footprint in the cells it can reach. Each side spans
+  // at most two cells. Distant hash collisions only add exact checks.
+  function neighbours(width,radius){
+    const head=new Uint32Array(256),next=[0],items=[null],scale=1/width;
+    let count=0;
+    function clear(){
+      if(!count)return;
+      head.fill(0);items.fill(null,1,count+1);count=0;
+    }
+    function append(x,z,p){
+      const i=(x&15)+((z&15)<<4),k=++count;
+      next[k]=head[i];head[i]=k;items[k]=p;
+    }
+    function add(p){
+      const l=Math.floor((p.x-radius)*scale),r=Math.floor((p.x+radius)*scale);
+      const t=Math.floor((p.z-radius)*scale),b=Math.floor((p.z+radius)*scale);
+      append(l,t,p);
+      if(l!==r)append(r,t,p);
+      if(t!==b){
+        append(l,b,p);
+        if(l!==r)append(r,b,p);
+      }
+    }
+    function at(x,z){
+      if(!count)return 0;
+      return head[(Math.floor(x*scale)&15)+((Math.floor(z*scale)&15)<<4)];
+    }
+    return {clear,add,at,next,items};
+  }
+  // Include the 4.4 m shoulder check and the 11 m vehicle broad phase.
+  const company=neighbours(12,4.5),traffic=neighbours(25,11.1);
+  let remote=false;
   function trafficBounds(){
-    company.length=0;
-    if(foot.person)company.push(foot.person);
-    xMin=zMin=Infinity;xMax=zMax=-Infinity;
-    carMinX=carMinZ=Infinity;carMaxX=carMaxZ=-Infinity;
-    for(const c of B.traffic?.nearby||[]){
-      carMinX=min(carMinX,c.x-11);carMaxX=max(carMaxX,c.x+11);
-      carMinZ=min(carMinZ,c.z-11);carMaxZ=max(carMaxZ,c.z+11);
+    company.clear();traffic.clear();remote=false;
+    // Head insertion in reverse preserves the roster order on equal distances.
+    const peers=B.traffic?.players,cars=B.traffic?.nearby;
+    if(peers)for(let i=peers.length-1;i>=0;i--)if(peers[i]!==foot.person){
+      company.add(peers[i]);remote=true;
     }
-    for(const p of B.traffic?.players||[]){
-      if(p===foot.person)continue;
-      if(p.action!=='bike'&&p.action!=='sit'&&!p.flying)company.push(p);
-      xMin=min(xMin,p.x-3);xMax=max(xMax,p.x+3);
-      zMin=min(zMin,p.z-3);zMax=max(zMax,p.z+3);
-    }
+    if(foot.person)company.add(foot.person);
+    if(cars)for(let i=cars.length-1;i>=0;i--)traffic.add(cars[i]);
   }
   // Keep the moving guards in both clearance tests without creating
   // a callback that captures each individual pair of probe coordinates.
@@ -2273,8 +2300,9 @@ function buildLife(B) {
   function classmates(x,y,z,r){
     const cats=B.traffic?.cats;
     if(cats)for(const p of cats)if((x-p.x)**2+(z-p.z)**2<(r+.34)**2)return true;
-    if(x<xMin||x>xMax||z<zMin||z>zMax)return false;
-    for(const p of B.traffic?.players||[]){
+    if(!remote)return false;
+    for(let i=company.at(x,z);i;i=company.next[i]){
+      const p=company.items[i];
       // In third person the local avatar is also in the render roster.
       // Its walking clearance is already checked against the swept path.
       if(p===foot.person)continue;
@@ -2290,12 +2318,13 @@ function buildLife(B) {
   // Project that footprint onto both axes of the oncoming car. A radius
   // large enough to protect both wheels also closes a parallel bike lane.
   function trafficInWay(x,y,z,a,u,v,lead=0,pair=false){
-    const cars=B.traffic?.nearby;
-    if(!cars||x<carMinX||x>carMaxX||z<carMinZ||z>carMaxZ)return false;
+    let i=traffic.at(x,z);
+    if(!i)return false;
     const rider=a.role===RIDE;
     const half=rider?1.014:pair?.573:a.umbrella?.639:a.luggage?.61:.366;
     const width=rider?.36:pair?.729:a.umbrella?.64:a.luggage?.55:.342;
-    for(const c of cars){
+    for(;i;i=traffic.next[i]){
+      const c=traffic.items[i];
       const dx=x-c.x,dz=z-c.z;
       if(abs(dx)>11||abs(dz)>11||abs(y-c.y)>2.65)continue;
       const sn=abs(u*c.v-v*c.u),cs=abs(u*c.u+v*c.v);
@@ -2426,7 +2455,9 @@ function buildLife(B) {
     // Use the nearest shoulder to steer and to ease a turning pair.
     const radius=g.agent.umbrella?.688:ride?.797:room;
     let beside=null,nearest=4.4**2,left=-Infinity,right=Infinity;
-    if(c.role===WALK)for(const p of company){
+    if(c.role===WALK)for(let i=company.at(f.x,f.z);i;i=company.next[i]){
+      const p=company.items[i];
+      if(p!==foot.person&&(p.action==='bike'||p.action==='sit'||p.flying))continue;
       const x=f.x-p.x,z=f.z-p.z,d=x*x+z*z;
       if(d>=4.4**2||abs(f.y-p.y)>2.12)continue;
       if(d<nearest){nearest=d;beside=p}
@@ -2642,6 +2673,7 @@ function buildLife(B) {
     if(B.traffic)B.traffic.walkers.length=0;
     if(!root.visible){
       releaseActors(true);
+      company.clear();traffic.clear();
       foot.person=null;
       return;
     }

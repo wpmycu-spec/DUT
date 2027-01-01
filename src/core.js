@@ -217,7 +217,12 @@ function floorAt(x,z,fromY=Infinity){
   const lower=boyuanTube.probe(x,z,fromY);
   if(lower!==null)return lower;
  }
- const g=terrain(x,z);let h=g;
+ const g=terrain(x,z);
+ // Sole, tyre and shadow probes often sample the same empty pavement.
+ // Only the campus floor owns this index. Custom road surfaces keep
+ // their own height rules. The mask covers every deck and its margins.
+ if(!(routeCells.at(x,z)&routeDeck))return g;
+ let h=g;
  for(const it of walkable.at(x,z)){
   if(it.h<=h||it.clearance&&it.h-fromY>2&&it.h-g>2.5)continue;
   if(contains2(it,x,z,.017))h=it.surface?max(h,it.surface(x,z)):it.h;
