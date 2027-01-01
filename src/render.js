@@ -949,13 +949,14 @@ function prepareCampusView(dt,opts){
  // Match the pavement shader's threshold. A trace of dawn at arrival
  // should not bake the whole campus light atlas on the first sunny frame.
  if(!indoor&&night>=.01)bakeStreetLight();
- // Resolve the water surface once, before the moving actors choose
- // whether to keep geometry outside the main view for a reflection.
+ // The player pass may already have resolved the water surface before
+ // scheduling out-of-view actors. A null result is a known dry view.
  camera.updateMatrixWorld();
  const ctx={camera,night,season,climate:campusWeather,rain:uniforms.uWeather.value.x,
   seasonTurn:uniforms.uSeasonTurn.value,
   visibility:uniforms.uFogDensity.value?fogVisibility:null,
-  x:p.x,z:p.z,h:p.y,indoor,...opts,mirrorWater:mirrorTarget(camera)};
+  x:p.x,z:p.z,h:p.y,indoor,...opts,
+  mirrorWater:opts.mirrorWater===undefined?mirrorTarget(camera):opts.mirrorWater};
  for(let t of ticks)t(elapsed,dt,ctx);
  floating.visible=driftVisible(p);
  sky.visible=!indoor;

@@ -73,7 +73,11 @@ const CampusCast=(()=>{
     transformed.z-=size*wrap*smoothstep(.078,.109,position.z/size);
    }else if(paint>.5&&paint<3.5&&position.z>.022){
     float dx=abs(position.x),dy=position.y-castFace.x;
-    float blink=castFace.y;
+    #ifdef CAST_GROUP
+     float blink=instanceColor.y;
+    #else
+     float blink=castFace.y;
+    #endif
     if(blink>0.&&dy>-.038){
      // The three socket widths need different falloffs. Keep ends of the
      // lash on the same curve and leave each complete brow stroke alone.
@@ -113,24 +117,30 @@ const CampusCast=(()=>{
   #endif
  `;
  const vary='varying float vCastPaint; varying vec3 vCastNormal;\n';
- function paint(map,face,lighting,outline){
+ function paint(map,face,lighting,outline,palette){
   const material=outline?new T.MeshBasicMaterial({side:T.BackSide}):
    new T.MeshBasicMaterial({map,vertexColors:true,side:T.DoubleSide});
   material.name=outline?'校园 · 轮廓':'校园 · 赛璐珞';
   material.userData.campusCast=true;
-  material.customProgramCacheKey=()=>outline?'campus-rim':'campus-cel';
+  if(palette)material.defines={USE_SKINNING:'',CAST_GROUP:''};
+  material.customProgramCacheKey=()=>palette?'campus-group':outline?'campus-rim':'campus-cel';
   material.onBeforeCompile=shader=>{
    campusJoints.skin(shader);
    shader.uniforms.castFace=face;
    shader.uniforms.castNight=lighting;
    shader.uniforms.castDrape=face.drape||day;
    if(outline)shader.uniforms.castSleeve=face.sleeve||day;
-   shader.vertexShader='attribute float paint; uniform vec4 castFace; uniform float castDrape; uniform float castSleeve;\n'+vary+shader.vertexShader
+   const drape=palette?'#define castDrape instanceColor.z':'uniform float castDrape;';
+   shader.vertexShader='attribute float paint; uniform vec4 castFace; uniform float castSleeve;\n'+drape+'\n'+vary+shader.vertexShader
     .replace('#include <begin_vertex>',faceMotion)
     .replace('#include <color_vertex>',`
-     #include <color_vertex>
-     #ifdef USE_COLOR
-      vColor.rgb*=vColor.rgb;
+     #ifdef CAST_GROUP
+      vColor.rgb=color.rgb*color.rgb;
+     #else
+      #include <color_vertex>
+      #ifdef USE_COLOR
+       vColor.rgb*=vColor.rgb;
+      #endif
      #endif
     `)
     .replace('#include <project_vertex>',`
@@ -214,7 +224,9 @@ const CampusCast=(()=>{
       }
      #endif
      #include <project_vertex>
-     vCastPaint=paint;
+     // Skirts and plain fabric share a surface response. The upper
+     // throat blends from either garment to the jaw's softer lighting.
+     vCastPaint=paint>6.5?0.:paint;
      #ifdef USE_SKINNING
       vCastNormal=transformedNormal;
      #else
@@ -241,6 +253,10 @@ const CampusCast=(()=>{
      gl_Position.xy+=dir.xy*width*vec2(projectionMatrix[0][0],projectionMatrix[1][1]);
      gl_Position.z+=.000016;
     `:''));
+   if(palette){
+    shader.uniforms.bindMatrixInverse={value:new T.Matrix4()};
+    shader.uniforms.boneTexture=palette;
+   }
    shader.fragmentShader='uniform float castNight;\n'+vary+shader.fragmentShader
     .replace('#include <opaque_fragment>',(outline?`
      if(vCastPaint>1.5&&vCastPaint<3.5 || vCastPaint>4.5&&vCastPaint<5.5)discard;
@@ -255,8 +271,10 @@ const CampusCast=(()=>{
      float r=1.-smoothstep(.015,.26,abs(n.z));
      shade*=1.-r*.095;
      shade+=.054*r*smoothstep(.2,.8,n.y);
-     if(vCastPaint>.5&&vCastPaint<1.5)
-       shade=mix(vec3(.948,.888,.920),vec3(1.),smoothstep(-.27,.47,k))*(1.-r*.04);
+     if(vCastPaint>0.&&vCastPaint<1.5){
+       vec3 skin=mix(vec3(.948,.888,.920),vec3(1.),smoothstep(-.27,.47,k))*(1.-r*.04);
+       shade=mix(shade,skin,min(1.,vCastPaint));
+     }
      if(vCastPaint>1.5&&vCastPaint<3.5)shade=vec3(1.);
      if(vCastPaint>5.5&&vCastPaint<6.5)shade+=.031*pow(max(0.,1.-abs(n.z)),3.)*max(n.y,0.);
      outgoingLight=diffuseColor.rgb*shade;
@@ -369,17 +387,24 @@ const CampusCast=(()=>{
   if(key==='linyue'||key==='qinghe')face.sleeve={value:0};
   const mesh=new T.Group();
   mesh.name='校园角色 · '+key;mesh.userData.campusCast=key;
+  // The live player's guide owns the world transform. Static NPC builders
+  // still place and scale this group directly.
+  if(limbs)mesh.matrixAutoUpdate=false;
   const surface=paint(maps[model.texture||model.source],face,lighting,false);
   const identity=new T.Matrix4();
   function skinned(geometry,material){
    const o=new T.SkinnedMesh(geometry,material);
    o.userData.campusCast=key;o.bindMode='detached';
    o.bind(rig.skeleton,identity);
+   // Both skins are drawn in the parent frame. A detached identity bind
+   // never needs a fresh inverse, even when the parent moves between views.
+   o.matrixAutoUpdate=false;
+   o.updateMatrixWorld=T.Object3D.prototype.updateMatrixWorld;
    o.boundingSphere=new T.Sphere(new T.Vector3(0,.91,0),1.55);
    o.name=key;
    return o;
   }
-  let current=lod,body=skinned(initial,surface),rim,rest,disposed=false;
+  let current=lod,bestSole=lod,body=skinned(initial,surface),rim,rest,disposed=false;
   mesh.add(body);
   function outline(){
    if(current===0){
@@ -403,7 +428,12 @@ const CampusCast=(()=>{
     current=value;outline();
     archive.release(key,previous);
    }
-   if(refit)rig.refit(body.geometry);
+   // A peer first seen in the distance starts on a simplified sole.
+   // Keep the finest footprint seen so far as the camera moves away.
+   // NPC slots request their own refit when assigned to another walker.
+   if(refit||limbs&&value<bestSole){
+    rig.refit(body.geometry);bestSole=value;
+   }
   }
   function pose(data){
    if(disposed||rest)return;
@@ -447,7 +477,116 @@ const CampusCast=(()=>{
    surface.dispose();rim?.material.dispose();
    mesh.clear();body=rim=rest=null;
   }
-  return {mesh,pose,player,level,freeze,dispose,key,eye:face.value.x};
+  return {mesh,pose,player,level,freeze,dispose,key,eye:face.value.x,face,skin:limbs?body:null};
  }
- return {available,list,residents,get,forLook,graduateLook,receive,load,actor,mortarboard,night,get ready(){return !!archive}};
+ // Neighbours using the same model and LOD share a draw, never a pose.
+ // One texture carries the same 3x4 float matrices as the individual
+ // skins. A second view, a close-up and a settled idle keep their own
+ // draw so an unchanged pose need not be uploaded with a moving one.
+ function groups(root){
+  const batches=new Map(),palette={value:null},slices=[];
+  // A single stream contains each camera-relative matrix followed by
+  // the joint offset, blink and drape. Each draw gets a view at its own
+  // byte offset. No per-draw instance buffer uploads.
+  const stream=new T.InstancedInterleavedBuffer(new Float32Array(50*19),19).setUsage(T.DynamicDrawUsage);
+  const sphere=new T.Sphere(),projection=new T.Matrix4(),view=new T.Frustum();
+  let small=0;
+  function create(body,face){
+   const shared={value:new T.Vector4(face.value.x,0,0,face.value.w)};
+   const mat=paint(body.material.map,shared,night,false,palette);
+   const mesh=new T.InstancedMesh(body.geometry,mat,0);
+   mesh.name=body.name+' · 同行';
+   mesh.castPalette=palette;
+   // Three's normal instance reader assumes packed 16-float records.
+   // Bounds, picking and developer pose queries need the same slice as GL.
+   mesh.getMatrixAt=function(i,m){
+    const a=this.instanceMatrix;
+    m.fromArray(a.array,a.offset+i*a.data.stride);
+   };
+   mesh.boundingSphere=new T.Sphere();
+   mesh.frustumCulled=false;
+   root.add(mesh);
+   return mesh;
+  }
+  function reset(){
+   for(const b of batches.values()){
+    if(b.mesh)b.mesh.visible=false;
+    for(const s of b.items)s.figure.skin.visible=true;
+    b.items.length=0;
+   }
+  }
+  function dispose(){
+   reset();
+   for(const {mesh} of batches.values())if(mesh){
+    mesh.removeFromParent();mesh.dispose();mesh.material.dispose();
+   }
+   batches.clear();
+   palette.value?.dispose();palette.value=null;
+  }
+  function draw(active,camera){
+   view.setFromProjectionMatrix(projection.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse));
+   for(const s of active.values()){
+    if(!s.level||!s.obj.visible||s.slot==='self'||s.slot==='me'||s.quiet>.8||s.offscreen)continue;
+    const body=s.figure?.skin;
+    if(!body?.visible)continue;
+    s.obj.updateMatrix();
+    sphere.copy(body.boundingSphere).applyMatrix4(s.obj.matrix);
+    if(!view.intersectsSphere(sphere))continue;
+    let b=batches.get(body.geometry);
+    if(!b)batches.set(body.geometry,b={items:[],mesh:null,bounds:new T.Sphere()});
+    if(b.items.length)b.bounds.union(sphere);else b.bounds.copy(sphere);
+    b.items.push(s);
+   }
+   let rows=0;
+   for(const {items} of batches.values()){
+    if(items.length>1)rows+=items.length*items[0].figure.skin.skeleton.boneInverses.length;
+   }
+   if(!rows||rows>2048)return;
+   const height=palette.value?.image.height||0;
+   // Grow in 32-joint blocks. Shrink after sustained underuse rather
+   // than reallocating whenever a person crosses the edge of the view.
+   small=rows<height-32?small+1:0;
+   if(rows>height||small>=12){
+    const h=Math.ceil(rows/32)*32;
+    palette.value?.dispose();
+    palette.value=new T.DataTexture(new Float32Array(h*12),3,h,T.RGBAFormat,T.FloatType);
+    small=0;
+   }
+   const dst=palette.value.image.data,eye=camera.position;
+   let row=0,k=0;
+   for(const b of batches.values()){
+    const {items}=b;
+    if(items.length<2)continue;
+    const first=items[0].figure;
+    const mesh=b.mesh??=create(first.skin,first.face);
+    mesh.visible=true;mesh.count=items.length;
+    // Store the translation relative to the camera. Far campus rooms
+    // use large world coordinates that a float matrix would round off.
+    mesh.position.copy(eye);
+    mesh.boundingSphere.copy(b.bounds).center.sub(eye);
+    const slice=slices[k/19]??={
+     matrix:new T.InterleavedBufferAttribute(stream,16,k),
+     data:new T.InterleavedBufferAttribute(stream,3,k+16)
+    };
+    mesh.instanceMatrix=slice.matrix;mesh.instanceColor=slice.data;
+    const a=stream.array;
+    for(const s of items){
+     const {skin,face}=s.figure,rig=skin.skeleton;
+     skin.visible=false;
+     rig.update();
+     if(rig.boneTexture)dst.set(rig.boneTexture.image.data,row*12);
+     else campusJoints.write(rig,dst,row*12);
+     s.obj.matrix.toArray(a,k);
+     const p=s.obj.position;
+     a[k+12]=p.x-eye.x;a[k+13]=p.y-eye.y;a[k+14]=p.z-eye.z;
+     a[k+16]=row;a[k+17]=face.value.y;a[k+18]=face.drape.value;
+     k+=19;row+=rig.boneInverses.length;
+    }
+   }
+   stream.clearUpdateRanges();stream.addUpdateRange(0,k);stream.needsUpdate=true;
+   palette.value.needsUpdate=true;
+  }
+  return {draw,reset,dispose};
+ }
+ return {available,list,residents,groups,get,forLook,graduateLook,receive,load,actor,mortarboard,night,get ready(){return !!archive}};
 })();

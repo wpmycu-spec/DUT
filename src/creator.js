@@ -30,6 +30,7 @@ function portraitStudio(){
  // A paused preview may never submit a draw to discover a lost canvas.
  // Leave the renderer alive so Three can rebuild the same context.
  r.domElement.addEventListener('webglcontextlost',()=>{
+  campusJoints.release(s);
   if(!creator||studio?.r!==r)return;
   studio.lost=true;hasNoPreview();
  });

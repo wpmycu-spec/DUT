@@ -69,7 +69,8 @@ async function readCampusArchive(T,source){
  function geometry(key,lod=0){
   if(!data)throw Error('Campus archive disposed');
   const id=key+':'+lod;
-  if(cache.has(id))return cache.get(id);
+  const cached=cache.get(id);
+  if(cached)return cached;
   check(Number.isInteger(lod)&&lod>=0&&models[key]?.pieces?.length,'model or level');
   let vertices=0,indices=0,largest=0;
   const pieces=models[key].pieces.map(index=>{
@@ -93,16 +94,18 @@ async function readCampusArchive(T,source){
   const uv=field('uv',Uint16Array,2,true),joint=field('skinIndex',Uint8Array,4);
   const weight=field('skinWeight',Uint8Array,4,true);
   const index=vertices>65535?new Uint32Array(indices):new Uint16Array(indices);
-  const width=index.BYTES_PER_ELEMENT;
+  const width=index.BYTES_PER_ELEMENT,palette=joints[key].length;
   const raw=new Uint8Array(largest*24),view=new DataView(raw.buffer);
+  const bind=new DataView(joint.buffer),blend=new DataView(weight.buffer);
   let first=0,cursor=0;
   for(const [n,m,v,vs,i,is] of pieces){
    MeshoptDecoder.decodeVertexBuffer(raw,n,24,bytes(v,vs));
    // Meshopt writes local indices straight into their final GPU buffer.
    MeshoptDecoder.decodeIndexBuffer(new Uint8Array(index.buffer,cursor*width,m*width),m,width,bytes(i,is));
    for(let j=cursor;j<cursor+m;j++){
-    check(index[j]<n,'triangle index');
-    index[j]+=first;
+    const local=index[j];
+    check(local<n,'triangle index');
+    index[j]=local+first;
    }
    // UV16 starts at the unaligned byte 13. Normals have signed bytes,
    // RGB stays square-root encoded, and the fourth weight is implicit.
@@ -116,11 +119,14 @@ async function readCampusArchive(T,source){
     color[t]=raw[a+10];color[t+1]=raw[a+11];color[t+2]=raw[a+12];
     uv[2*k]=view.getUint16(a+13,true);
     uv[2*k+1]=view.getUint16(a+15,true);
-    joint[s]=raw[a+17];joint[s+1]=raw[a+18];joint[s+2]=raw[a+19];joint[s+3]=raw[a+20];
-    weight[s]=raw[a+21];weight[s+1]=raw[a+22];weight[s+2]=raw[a+23];
-    const last=255-weight[s]-weight[s+1]-weight[s+2];
-    check(last>=0&&paint[k]<=7&&Math.max(joint[s],joint[s+1],joint[s+2],joint[s+3])<joints[key].length,'skin');
-    weight[s+3]=last;
+    // Copy all four influences as one word. The weight load overlaps
+    // the last joint by one byte so it never reads beyond the record.
+    const ids=view.getUint32(a+17,true),weights=view.getUint32(a+20,true)>>>8;
+    const last=255-(weights&255)-(weights>>>8&255)-(weights>>>16);
+    check(last>=0&&raw[a+9]<=7&&(ids&255)<palette&&(ids>>>8&255)<palette&&
+          (ids>>>16&255)<palette&&(ids>>>24)<palette,'skin');
+    bind.setUint32(s,ids,true);
+    blend.setUint32(s,weights|last<<24,true);
    }
    first+=n;cursor+=m;
   }

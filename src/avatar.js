@@ -56,6 +56,20 @@ function studentStride(v){
 // Put translation in the spare channel of each basis vector. Keep Three's
 // full CPU matrices for picking, pose queries and bind-pose inspection.
 const campusJoints={
+  // Three can retain disposal listeners for a previous GL context.
+  // Release while that context is lost. The next view can upload the
+  // existing CPU pose, even when the wearer hasn't moved in between.
+  release(root){
+    const palettes=new Set();
+    root.traverse(o=>{
+      if(o.isSkinnedMesh)o.skeleton?.dispose();
+      if(o.castPalette){
+        o.dispose();
+        palettes.add(o.castPalette.value);
+      }
+    });
+    for(const texture of palettes)texture?.dispose();
+  },
   shader(shader){
     shader.vertexShader=shader.vertexShader.replace('#include <skinning_pars_vertex>',`
       #ifdef USE_SKINNING
@@ -63,6 +77,9 @@ const campusJoints={
         uniform highp sampler2D boneTexture;
         mat4 getBoneMatrix(const in float i){
           int j=int(i);
+          #ifdef CAST_GROUP
+            j+=int(instanceColor.x);
+          #endif
           vec4 a=texelFetch(boneTexture,ivec2(0,j),0);
           vec4 b=texelFetch(boneTexture,ivec2(1,j),0);
           vec4 c=texelFetch(boneTexture,ivec2(2,j),0);
@@ -105,16 +122,16 @@ const campusJoints={
       #endif
     `);
   },
-  write(rig){
-    const src=rig.boneMatrices,dst=rig.boneTexture.image.data;
-    for(let i=0,k=0;i<src.length;i+=16,k+=12){
+  write(rig,dst=rig.boneTexture.image.data,k=0){
+    const src=rig.boneMatrices;
+    for(let i=0;i<src.length;i+=16,k+=12){
       dst[k]=src[i];dst[k+1]=src[i+1];dst[k+2]=src[i+2];dst[k+3]=src[i+12];
       dst[k+4]=src[i+4];dst[k+5]=src[i+5];dst[k+6]=src[i+6];dst[k+7]=src[i+13];
       dst[k+8]=src[i+8];dst[k+9]=src[i+9];dst[k+10]=src[i+10];dst[k+11]=src[i+14];
     }
   },
   texture(){
-    const n=this.bones.length;
+    const n=this.boneInverses.length;
     this.boneTexture=new THREE.DataTexture(new Float32Array(n*12),3,n,THREE.RGBAFormat,THREE.FloatType);
     campusJoints.write(this);
     this.boneTexture.needsUpdate=true;
@@ -240,7 +257,7 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
   if(!preview&&typeof campusClothingLight==='function')campusClothingLight(material);
   portraitFinish(material,preview);
   const students=new T.Group();students.name=staff?'大工保卫':'连理同行';if(!preview)B.add(students);
-  let camera=null;
+  let camera=null,groups=null,groupView=null;
   if(!preview&&typeof B.tick==='function')B.tick((_,__,ctx)=>{
     camera=ctx.camera;
     // Activity cameras may switch the time of day after the pose update.
@@ -248,6 +265,13 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
     const n=ctx.night||0;
     material.emissive.setRGB(n*.013,n*.011,n*.013);
     CampusCast.night.value=n;
+    // Only combine a live, single-view crowd. A portrait, mirror or
+    // scripted shot needs its own culling and independent silhouettes.
+    if(groupView===camera&&camera&&ctx.mirrorWater===null&&ctx.indoor!=='dorm'){
+      groups??=CampusCast.groups(students);
+      groups.draw(active,camera);
+    }
+    groupView=null;
   });
 
   // These guides transfer motion to the selected skinned model. Face,
@@ -1396,13 +1420,22 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
     // reconnects as a student at a desk. The hot pose loop can then read
     // the same fields on a mixed crowd without adding keys mid-stride.
     return {obj,branch,rig,skeleton:null,meshes,slot:null,stamp:-1,style:0,yTop:0,retire:0,
-      figure:null,design:null,level:2,
+      figure:null,design:null,level:2,lag:0,quiet:0,shadowStart:-1,shadowEnd:0,
+      offscreen:false,turning:false,lead:0,transfer:0,stepAside:0,activity:null,room:null,costume:null,flightRequested:false,reduced:false,
       duty:undefined,weight:undefined,action:null,motion:null,motionId:0,start:0,seed:0,flair:0,phase:0,
       x:0,z:0,heading:0,roll:0,steer:0,tilt:0,turn:0,electric:false,loan:null,
       onBench:false,studying:false,fresh:false,flying:false,glide:0,torsoHeight:1,
       raise:0,sitting:0,seat:0,pedal:0,shift:0,lastBlink:-1,
+      heightDelta:0,kneel:0,squat:0,groundedPose:0,planted:0,rest:0,support:0,centre:0,drop:0,
+      inAir:false,wasAir:false,airSpread:0,touchdown:1,lowHands:0,hatAway:false,
+      openPalm:0,waveTime:0,dutySince:0,axles:null,barDelta:null,propLevel:-1,
+      cameraVisible:false,cameraGrip:0,heartGrip:0,fist:0,liftProp:0,
+      reachKey:null,reachTime:0,reaching:1,reachDuration:0,adjustFeet:false,bending:false,
+      fromPose:null,fromHeight:0,fromDepth:0,fromLean:0,fromRoll:0,fromTwist:0,fromSway:0,
+      fromShift:0,fromPlanted:0,fromDrop:0,fromRest:0,fromCamera:0,fromHeart:0,
+      fromFist:0,fromLow:0,fromAirSpread:0,
       stride:{time:0,pace:0,coast:0,feet:[newFoot(),newFoot()],
-        length:0,pivot:0,cross:0,corner:0,push:0,stop:0,support:0,amount:0,adjust:0,
+        length:0,pivot:0,cross:0,corner:0,push:0,stop:0,rejoin:0,support:0,amount:0,adjust:0,
         jog:0,dash:0,walk:0,duration:0,lengthScale:0,reach:0,drive:0,follow:0,step:0,power:0}};
   }
   const identity=new T.Matrix4();
@@ -2025,12 +2058,53 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
   function standYaw(s,u,rest=s.groundedPose){
     return u*(.061+rest*((masculineFace(s.design.face)?.066:.052)-u*stanceSide(s)*.017));
   }
+  // Turning in place is a sequence of small steps. Keep the stance
+  // shoe in the world frame and bring the other one around in an arc.
+  // Limit the twist of a planted ankle on a fast reversal. Heading
+  // belongs to the controller, so no second yaw is applied to the root.
+  function pivotStep(s,theta,rate,dt){
+    const feet=s.stride.feet;
+    if(!s.turning){
+      if(abs(rate)<.48||abs(rate*dt)>1.25)return 0;
+      s.turning=true;s.lead=rate>0?1:0;s.transfer=0;
+      feet[0].yaw=feet[1].yaw=theta-rate*dt;
+      s.stride.power=0;
+    }
+    const p=s.transfer=min(1,s.transfer+dt*min(7.4,3.9+.59*abs(rate)));
+    const gap=feet[s.lead].yaw-theta;
+    const turn=atan2(sin(gap),cos(gap));
+    const amount=smooth((abs(turn)+.08*abs(rate))/.35);
+    const lift=sin(p*PI)**2*amount;
+    const balance=s.lead?-lift:lift;
+    for(let i=0;i<2;i++){
+      const foot=feet[i],u=limbs[i].s,free=i===s.lead;
+      const raw=foot.yaw-theta;
+      const heading=free?turn:atan2(sin(raw),cos(raw));
+      const a=clamp(heading,-.68,.68)*(free?1-smooth(p):1);
+      const x=stanceWidth(s)*u,z=stanceDepth(s,u),c=cos(a),d=sin(a);
+      foot.xLocal=c*x+d*z;foot.zLocal=c*z-d*x;
+      foot.turn=free?.058*lift:0;foot.lift=free?.029*lift:0;
+      foot.weight=0;foot.yawLocal=standYaw(s,u)+a;
+      foot.locked=false;
+      if(!free)foot.yaw=theta+a;
+    }
+    if(p===1){
+      feet[s.lead].yaw=theta;
+      s.lead=1-s.lead;s.transfer=0;
+      if(abs(feet[s.lead].yaw-theta)<.035)s.turning=false;
+    }
+    return balance;
+  }
   // Derive the walk, jog and sprint from the distance the controller or
   // interpolated peer actually covered. No step clock is sent over the wire.
   function stridePose(s,p,A,dt,reset,metres,size,cs,sn,rate){
     const g=s.stride;
-    const low=A==='crouch',moving=A==='walk'||A==='run'||low;
     if(reset)g.time=0;
+    // The last packet announces idle before its final few centimetres
+    // have been interpolated. Let the legs finish that distance. A new
+    // idle, a teleport and a stationary snapshot never start a stride.
+    const braking=A==='idle'&&g.time&&metres>.001&&!preview&&!staff&&p.id!=='self'&&p.id!=='me';
+    const low=A==='crouch',moving=A==='walk'||A==='run'||low||braking;
     if(A==='jump'||A==='sit'||A==='bike'||s.flying||s.fresh){g.time=0;return null}
     if(!moving&&!g.time)return null;
     const v=preview&&moving?(low?0:A==='run'?5.4:1.46):dt>.001?min(11,metres/(dt*size)):0;
@@ -2039,7 +2113,7 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
     if(starting){
       if(!go)return null;
       s.phase=s.seed%1<.5?0:.5;
-      g.length=g.coast=g.pivot=g.cross=g.corner=g.push=g.stop=0;g.pace=v;
+      g.length=g.coast=g.pivot=g.cross=g.corner=g.push=g.stop=g.rejoin=0;g.pace=v;
       // Begin with the shoe already on the ground at the last idle pose.
       for(let i=0;i<2;i++){
         const f=g.feet[i],u=limbs[i].s,x=u*stanceWidth(s),z=stanceDepth(s,u);
@@ -2053,11 +2127,22 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
     // to march through a wall or animating a paused photograph.
     g.coast=go?.078:moving?max(0,g.coast-dt):0;
     const active=g.coast>0;
-    if(active)g.stop=0;
-    else if(!g.stop){
+    if(active){
+      // A direction key can be released and pressed again while the
+      // feet are still returning to rest. Keep the phase and blend from
+      // the *actual* intervening pose, including toe pitch and heel lift.
+      if(g.stop){
+        g.rejoin=1;
+        for(const f of g.feet){
+          f.sx=f.xLocal;f.sz=f.zLocal;f.sy=f.lift;f.pitch=f.turn;f.yaw0=f.yawLocal;
+        }
+      }
+      g.stop=0;
+      g.rejoin=max(0,g.rejoin-dt*9.5);
+    }else if(!g.stop){
       // Retain each actual ankle pose when braking, including a touchdown
       // mid-turn. The lower foot carries the weight until its partner lands.
-      g.stop=g.time;g.support=g.feet[0].lift<=g.feet[1].lift?0:1;
+      g.stop=g.time;g.rejoin=0;g.support=g.feet[0].lift<=g.feet[1].lift?0:1;
       for(const f of g.feet){
         f.sx=f.xLocal;f.sz=f.zLocal;f.sy=f.lift;f.pitch=f.turn;f.yaw0=f.yawLocal;
       }
@@ -2065,7 +2150,9 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
     g.time=clamp(g.time+dt*(active?6.8:-3.35));
     if(g.time<=0)return null;
     g.amount=smooth(g.time);g.adjust=dt*(2.58+.307*min(14,abs(rate)));
-    const pace=g.pace=lerp(g.pace,go?v:active?g.pace:0,1-exp(-dt*(p.id==='self'?12:9)));
+    // Keep the style of the last stride while its amplitude fades. A
+    // second decay of pace would straighten the elbows ahead of the feet.
+    const pace=g.pace=go?lerp(g.pace,v,1-exp(-dt*(p.id==='self'?12:9))):g.pace;
     g.push=lerp(g.push,go?clamp((v-pace)*.027,-.054,.042):0,1-exp(-dt*17));
     g.corner=lerp(g.corner,clamp(abs(rate)/9),1-exp(-dt*18));
     // A quick sprint toggle or two network snapshots in one frame can
@@ -2189,6 +2276,13 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
     const rise=hipY-.001-f.lift-soleHeight(angle);
     const limit=sqrt(max(.025,(staff?.804:.794)**2-rise*rise-(f.xLocal-u*.087)**2));
     f.zLocal=clamp(z+k*f.dz+cos(yaw)*offset,-limit,limit);
+    if(g.rejoin){
+      const ease=smooth(g.rejoin);
+      f.xLocal=lerp(f.xLocal,f.sx,ease);f.zLocal=lerp(f.zLocal,f.sz,ease);
+      f.lift=lerp(f.lift,f.sy,ease);f.turn=lerp(f.turn,f.pitch,ease);
+      f.yawLocal=lerp(f.yawLocal,f.yaw0,ease);
+      if(f.lift>.004)f.locked=false;
+    }
     return f;
   }
   // Lending is local. A remote student's ordinary bicycle must not change
@@ -2196,7 +2290,7 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
   function currentLoan(){
     return typeof activeCycle!=='undefined'&&B.cycleModels?.[activeCycle?.model]?activeCycle:null
   }
-  function animate(s,p,t,dt,fresh,immediate,changed){
+  function animate(s,p,t,dt,fresh,immediate,changed,reduced){
     const r=s.rig,A=actions.has(p.action)?p.action:'idle';
     const letterShown=s.fresh,loan=s.loan;
     const switched=changed||s.action!==A;
@@ -2237,7 +2331,7 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
     // Ease the gesture only on free limbs. New peers, teleports, studio
     // portraits and hands bound to a desk or a prop need a complete pose.
     const reset=fresh||!tracked&&dt>0;
-    const liveWave=preview&&p.motion&&!(typeof reduceMotion==='function'&&reduceMotion());
+    const liveWave=preview&&p.motion&&!reduced;
     if(immediate&&!liveWave||reset||s.flying||s.fresh||!wave&&A!=='idle'&&A!=='walk'&&A!=='run'){
       s.raise=wave&&(immediate||!fresh||p.id!=='self')?1:0;
     }else if(wave||s.raise){
@@ -2283,7 +2377,7 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
       s.start=t;s.action=A;
     }
     const portrait=preview||typeof mode!=='undefined'&&(mode?.kind==='camera'||mode?.kind==='wed');
-    const still=immediate&&!staff&&typeof reduceMotion==='function'&&reduceMotion();
+    const still=reduced&&!staff;
     const age=max(0,t-s.start),time=(still?0:t)*(1+.042*s.flair)+s.seed+5.3*s.flair;
     // A standing jump lasts about .79 s. Bring the arms down ahead of
     // landing. Posed photos and the wardrobe keep the peak silhouette.
@@ -2314,6 +2408,9 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
     else if(s.touchdown<1)s.touchdown+=dt;
     const landing=s.touchdown<.262?smooth(s.touchdown/.087)*smooth((.262-s.touchdown)/.175):0;
     const g=stridePose(s,p,A,dt,reset,tracked?moved:0,stature,cs,sn,rate);
+    const pivot=!g&&!immediate&&!reset&&A==='idle'&&!s.inAir&&!s.fresh&&!s.sitting&&!s.kneel&&
+      moved<.003&&s.figure?.key!=='midolan';
+    if(!pivot)s.turning=false;
     const moving=cycle||!!g;
     if(cycle){
       // Wheel rotation follows distance, including reversing. A rider can stop
@@ -2336,7 +2433,8 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
     // Settle over one hip, shoulders counterbalancing the weight transfer.
     // Fade back into the planted gait before the first foot takes off.
     const grounded=s.groundedPose=!staff&&!s.inAir&&!s.fresh&&!cycle?1-seat:0;
-    s.planted=grounded*(1-squat)*(1-(g?.amount||0));
+    const stepAside=s.stepAside=pivot?pivotStep(s,theta,rate,dt):0;
+    s.planted=grounded*(1-squat)*(1-(g?.amount||0))*(1-.51*abs(stepAside));
     const relaxed=(A==='idle'||crouch||wave||sit||g)?s.planted*(1-greeting):0;
     const rest=s.rest=body<1?lerp(s.fromRest,relaxed,body):relaxed;
     const poise=rest*((suitShot||gownShot)?.36:portrait?.74:1);
@@ -2348,7 +2446,7 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
     const ease=poise&&!portrait&&!still?smooth((sin(time*.463+.33*sin(time*.19))-.619)/.381):0;
     s.centre=poise*ease;
     const settleSide=side*poise*(portrait?1.24:1-.43*ease);
-    const balance=poise*(.004*sin(time*.693)+.0017*s.flair)+settleSide*(masculine?.032:.036);
+    const balance=.019*stepAside+poise*(.004*sin(time*.693)+.0017*s.flair)+settleSide*(masculine?.032:.036);
     // Lengthen the standing stride without lifting seated riders off
     // their saddles or benches. The soles keep their old world anchors.
     // Match the change in leg reach while keeping a soft bend through
@@ -2360,7 +2458,7 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
     const pelvis=s.electric?.793:cycle?.824:lerp(suitShot?.618:.608,.516,seat);
     s.drop=squat*(.325-.092*stride)+(cheery?.017*(1-sin(9.4*time)):0);
     let hipY=rise-.006*abs(settleSide)-.0026*breath*rest+
-      lerp(pelvis+bob,stepY,stride*(1-seat))-s.drop;
+      lerp(pelvis+bob,stepY,stride*(1-seat))-s.drop-.006*abs(stepAside);
     let hipZ=s.electric?-.238:cycle?-.123-post*seatRake:
       (sit&&s.onBench?.276*(1-smooth((s.sitting-.21)/.79)):.072*settle)-.015*seat-squat*(.119-.041*stride);
     const forward=g?g.amount*(.046+.135*g.jog+.077*g.dash+.021*g.jog*sin(2*phase-.21)+g.push):0;
@@ -2377,7 +2475,7 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
     let bodyRoll=cycle?-.21*s.tilt-.028*drive:
       -.927*balance-(g?(sway-balance)*.65+g.step*s.turn*(.012+.009*g.jog):0)-(s.flying?0:.017*s.turn)+.072*greeting+
       (heart?.066*sin(time*2.95):(.013-.008*rest)*sin(time*1.4));
-    let chestYaw=twist*.139+balance*1.492+.046*settleSide+(g?.077*g.step*g.cross:0);
+    let chestYaw=twist*.139+(s.turning?.02*s.turn:0)+balance*1.492+.046*settleSide+(g?.077*g.step*g.cross:0);
     if(body<1){
       hipY=lerp(s.fromHeight,hipY,body);hipZ=lerp(s.fromDepth,hipZ,body);
       lean=lerp(s.fromLean,lean,body);bodyRoll=lerp(s.fromRoll,bodyRoll,body);
@@ -2534,7 +2632,7 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
       const a=limbs[i],u=a.s;
       hands(s,i,comingDown?'idle':A,time,g,sundress,settleSide);
       if(arms<1)blendReach(s,i,arms);
-      const foot=g?g.feet[i]:null;
+      const foot=g||s.turning?s.stride.feet[i]:null;
       let fy=.091,fz=stanceDepth(s,u),turn=0,spread=stanceWidth(s),heelRoll=0;
       if(cycle){
         const lengthScale=staff?1:s.torsoHeight;
@@ -2650,6 +2748,8 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
   // A bounded pool keeps reconnects inexpensive. IDs remain opaque; no labels
   // or user-entered strings are ever rendered by these meshes.
   const active=new Map(),pool=[],seen=new Set(),closest=[];
+  const arrivals=[],ordered=[];
+  let poolAge=0;
   // The hidden rider and the visible handlebar resolve the same cast member.
   function castPerson(p){
     return p?.character?CampusCast.get(p.character):CampusCast.forLook(p?.look);
@@ -2663,32 +2763,75 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
   function castKey(person,dress){
     return dress===3?(person.male?'graduate':'alumna'):dress===4?'groom':dress===5?'bride':person.key;
   }
-  function update(players,t=0,dt=.016667){
+  // Only the walking client passes its current view. Studios, scripted
+  // cameras and callers rendering several views keep full-rate poses.
+  const frustum=new T.Frustum(),projection=new T.Matrix4(),bounds=new T.Sphere(V(),3.25);
+  function update(players,t=0,dt=.016667,view=null){
     ++serial;seen.clear();shadows.count=0;
+    groups?.reset();
     firstMark=shadows.instanceMatrix.count;lastMark=0;
     // Use the same maximum interval as sceneStep. A shorter clock makes
     // real tyre travel look like a teleport and resets the rider's pose.
     dt=clamp(Number.isFinite(dt)?dt:.016667,0,.158);
     t=Number.isFinite(t)?t:0;
     const list=Array.isArray(players)?players:[];
-    if(!preview&&!staff&&B.traffic)B.traffic.players.length=0;
+    const traffic=!preview&&!staff&&B.traffic?.players;
+    let joining=0;
+    if(traffic)traffic.length=0;
     for(const p of list){
       if(seen.size>=50)break;
-      if(!p||p.id==null||!Number.isFinite(p.x+p.y+p.z))continue;
+      if(!p||p.id==null||!Number.isFinite(p.x+p.y+p.z)||seen.has(p.id))continue;
       seen.add(p.id);
+      if(traffic)traffic.push(p);
+      if(view&&p.id!=='self'&&p.id!=='me'&&!active.get(p.id)?.obj.visible)joining++;
     }
     // Large study rooms benefit from lighter meshes behind the first
     // few desks. A narrow photo lens still resolves distant accessories.
     const special=preview||staff||typeof activeScene!=='undefined'&&activeScene==='ride'||
       typeof mode!=='undefined'&&(mode?.kind==='camera'||mode?.kind==='wed'||mode?.kind==='dorm');
-    const immediate=special||typeof reduceMotion==='function'&&reduceMotion();
+    const reduced=typeof reduceMotion==='function'&&reduceMotion();
+    const immediate=special||reduced;
     const saver=!special&&typeof visualOptions!=='undefined'&&visualOptions?.conserve;
     const compact=seen.size>16&&typeof quality==='number'&&quality===0;
-    const zoom=camera?.fov?clamp(.567/Math.tan(camera.fov*PI/360),1,2.65):1;
+    // Use this frame's lens even on the first network snapshot, before
+    // the world's first tick has supplied the fallback camera.
+    const lens=view||camera;
+    const zoom=lens?.fov?clamp(.567/Math.tan(lens.fov*PI/360),1,2.65):1;
     const groupScale=(saver?.57:compact?.66:1)*zoom;
     // Preserve the nearest four classmates within conversation range even
     // in a full classroom. Do not change the number of people in the world.
-    const eye=camera?.position;
+    const eye=lens?.position;
+    const schedule=view?.isPerspectiveCamera&&!special&&dt>0&&
+      !(typeof mode!=='undefined'&&mode?.kind==='bus');
+    groupView=schedule&&seen.size>=8?view:null;
+    if(groups&&seen.size<2){groups.dispose();groups=null}
+    let water,projected=false;
+    // Spread a burst of first poses over a few frames. The server,
+    // interpolation and traffic already have the entire ordered roster.
+    // Re-rank the latest snapshot on every cut: no stale join queue and
+    // no delay for the local player or a classmate already on screen.
+    const burst=schedule&&joining>1;
+    let roster=list,ready=0,deadline=0;
+    if(burst){
+      frustum.setFromProjectionMatrix(projection.multiplyMatrices(view.projectionMatrix,view.matrixWorldInverse));
+      projected=true;
+      // Start the one asynchronous guest decode as soon as the current
+      // roster requires it. It can overlap the first nearby poses.
+      let guest=typeof Midolan!=='undefined'&&Midolan.available&&!Midolan.ready;
+      for(const p of list){
+        if(!p||!seen.has(p.id)||!Number.isFinite(p.x+p.y+p.z))continue;
+        if(p.id==='self'||p.id==='me'||active.get(p.id)?.obj.visible){ordered.push(p);continue}
+        if(guest&&castKey(castPerson(p),castDress(p))==='midolan'){
+          Midolan.load();guest=false;
+        }
+        bounds.center.set(p.x,p.y+.9,p.z);
+        const d=bounds.center.distanceToSquared(eye);
+        arrivals.push({p,rank:d+(d<36||frustum.intersectsSphere(bounds)?0:1e6)});
+      }
+      arrivals.sort((a,b)=>a.rank-b.rank);
+      for(const item of arrivals)ordered.push(item.p);
+      roster=ordered;
+    }
     let priority=0;
     if((compact||saver)&&eye){
       closest.length=0;
@@ -2706,10 +2849,23 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
       // Detach the dormant rig, retaining it for the next room or reconnect.
       s.obj.visible=false;students.remove(s.obj);active.delete(id);pool.push(s);
       s.figure?.dispose();s.figure=null;
+      s.skeleton?.dispose();s.slot=null;
+      poolAge=0;
     }
-    for(const p of list){
+    // Keep a short reconnect window, then release unused guides,
+    // optional prop bones and per-foot probes after leaving a crowd.
+    if(pool.length>4&&(poolAge+=dt)>3)pool.length=4;
+    for(const p of roster){
       if(!p||!seen.has(p.id)||!Number.isFinite(p.x+p.y+p.z))continue;
-      let s=active.get(p.id),fresh=!s;
+      let s=active.get(p.id);
+      const fresh=!s?.figure;
+      const entrant=burst&&p.id!=='self'&&p.id!=='me'&&!s?.obj.visible;
+      // Always admit one. Stop starting new decodes after 6 ms or
+      // twelve arrivals. An individual mesh decode remains indivisible.
+      if(entrant){
+        if(ready>=12||ready&&performance.now()>=deadline)break;
+        if(!ready)deadline=performance.now()+6;
+      }
       if(!s){
         s=pool.pop()||newActor();
         students.add(s.obj);active.set(p.id,s);s.slot=p.id;s.level=2;
@@ -2722,7 +2878,6 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
         s.duty=p.duty;s.weight=p.weight;
         s.openPalm=p.openPalm;s.waveTime=p.waveTime;
       }
-      else if(!preview&&B.traffic)B.traffic.players.push(p);
       const style=clamp(p.color|0,0,31);
       const person=castPerson(p);
       const raw=Number.isInteger(p.look)?p.look:person.look;
@@ -2737,12 +2892,17 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
         Object.assign(s.design,{face:male?0:1,height,outfit:dress||1,bag:1,
           sundress:!dress&&!male&&key!=='xiacheng'&&key!=='zhixia'&&key!=='taotao'});
       }
-      const d=camera?.position?camera.position.distanceToSquared(s.obj.position.set(p.x,p.y,p.z)):0;
+      const d=eye?(eye.x-p.x)**2+(eye.y-p.y)**2+(eye.z-p.z)**2:0;
       const busy=seen.size>16&&p.id!=='self';
       const near=busy?4.5*groupScale:9*zoom,mid=busy?15*groupScale:28*zoom;
       const lod=preview?previewLOD:d<=priority||d<(near+(s.level===0?1:0))**2?0:
         d<(mid+(s.level===1?3:0))**2?1:d<65*65*zoom*zoom?2:3;
-      s.level=lod;
+      const continuing=!changed&&p.action===s.action&&s.room===p.room&&
+        s.activity===p.activity&&s.costume===p.costume&&s.hatAway===!!p.hatAway&&
+        s.studying===(p.action==='sit'&&p.studying===true);
+      const same=continuing&&s.level===lod&&s.flightRequested===!!p.flying&&s.reduced===reduced;
+      s.flightRequested=!!p.flying;s.reduced=reduced;
+      s.level=lod;s.room=p.room;s.activity=p.activity;s.costume=p.costume;
       // The small campus rig still drives hands on handlebars, the camera,
       // and other props. A single retargeted skin owns the entire wearer.
       s.obj.visible=CampusCast.ready;
@@ -2751,6 +2911,7 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
         if(Midolan.available)Midolan.load();
       }
       if(!s.obj.visible)continue;
+      if(entrant)ready++;
       s.motion=preview&&key==='midolan'?p.motion:null;
       s.motionId=preview?p.motionId||0:0;
       if(s.figure?.key!==key){
@@ -2758,9 +2919,56 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
         s.figure=CampusCast.actor(key,{lod,studio:preview,trunk,head,hair,limbs});
         s.obj.add(s.figure.mesh);
       }else s.figure.level(lod);
-      animate(s,p,t,dt,fresh,immediate,changed);
-      s.figure.player(trunk,head,hair,limbs,s,typeof reduceMotion==='function'&&reduceMotion()?0:t,dt,fresh||changed);
+      // An idle remote avatar can breathe at a lower cadence once the
+      // body and both foot contacts have settled. Keep sampling the net
+      // and the collision roster every frame. A move, cut, new costume
+      // or a nearby camera always wakes the actor in this very update.
+      const peer=schedule&&p.id!=='self'&&p.id!=='me';
+      const remote=peer&&lod>0&&d>81*zoom*zoom;
+      const still=peer&&(remote||reduced)&&same&&(p.action==='idle'||p.action==='sit')&&
+        !s.flying&&!p.flying&&!s.fresh&&s.x===p.x&&s.z===p.z&&s.obj.position.y===p.y&&s.heading===p.yaw;
+      s.quiet=still?s.quiet+dt:0;
+      let hidden=false;
+      if(remote&&same&&p.room!=='dorm'){
+        if(!projected){
+          frustum.setFromProjectionMatrix(projection.multiplyMatrices(view.projectionMatrix,view.matrixWorldInverse));
+          projected=true;
+        }
+        bounds.center.set(p.x,p.y+.9,p.z);
+        if(!frustum.intersectsSphere(bounds)){
+          // A lake view can still see a walker behind the main camera.
+          // Query it once, and only if there is an offscreen candidate.
+          if(water===undefined&&typeof mirrorTarget==='function')water=mirrorTarget(view);
+          hidden=water===null;
+        }
+      }
+      const step=continuing&&dt>0?min(.158,dt+s.lag):dt;
+      const held=!s.offscreen&&s.quiet>.8&&s.shadowStart===shadows.count;
+      // In reduced motion, idle breathing and blinking have no phase.
+      // Let any hair follow-through and prop retirement finish first.
+      if(!hidden&&held&&reduced&&s.quiet>2&&s.rig.length===walkingBones){
+        shadows.count=s.shadowEnd;s.lag=0;
+        continue;
+      }
+      if(hidden||held&&remote){
+        // Stagger the work by stable identity, not by changing roster order.
+        const hz=hidden?12:lod>=2?15:30;
+        if(step<1/hz&&Math.floor((t+s.seed)*hz)===Math.floor((t+s.seed-dt)*hz)){
+          s.lag=step;
+          if(hidden){
+            s.yTop+=p.y-s.obj.position.y;
+            s.obj.position.set(p.x,p.y,p.z);
+            s.offscreen=true;
+          }else shadows.count=s.shadowEnd;
+          continue;
+        }
+      }
+      s.offscreen=hidden;s.lag=0;s.shadowStart=shadows.count;
+      animate(s,p,t,step,fresh,immediate,changed,reduced);
+      s.shadowEnd=shadows.count;
+      s.figure.player(trunk,head,hair,limbs,s,reduced?0:t,step,fresh||changed);
     }
+    ordered.length=arrivals.length=0;
     shadows.visible=shadows.count>0;students.visible=active.size>0;
     if(lastMark){
       const a=shadows.instanceMatrix;
@@ -2774,11 +2982,14 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
       }
       a.needsUpdate=true;
     }
+    return water;
   }
   if(staff)return {update};
   // A second, isolated figure for character creation. It owns its scene graph
   // and does not register a camera, traffic target, or terrain dependency.
-  const api={root:students,update,top:id=>active.get(id)?.yTop,actor:id=>active.get(id)?.obj,colors:colors.slice()};
+  const api={root:students,update,top(id){
+    const s=active.get(id);return s?.obj.visible?s.yTop:undefined;
+  },actor:id=>active.get(id)?.obj,colors:colors.slice()};
   if(preview){
     api.dispose=()=>{
       for(const s of [...active.values(),...pool]){

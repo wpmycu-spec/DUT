@@ -466,13 +466,16 @@ console.log('PASS bounded, nonblocking fence overlap, overload, focus, timeouts 
 // A lost WebGL context already owns no usable framebuffer handles. Normal
 // preset changes still dispose live targets in syncDisplay (tested above).
 {
- const s=simulated({tier:2}),c=s.context,events={},values={};
+ const s=simulated({tier:2}),c=s.context,events={},values={},scene={};
+ let releases=0;
+ Object.assign(c,{scene,campusJoints:{release(root){assert.equal(root,scene);releases++}}});
  c.screenCanvas.addEventListener=(key,fn)=>{events[key]=fn};
  Object.assign(c,{setU:(k,v)=>values[k]=v,closeTrip(){},dom:()=>({}),concert:null,calling:null,voiceNow:null,
   freeMouse:{release(){}},releaseMotion(){},toast(){}});
  const i=file.indexOf("screenCanvas.addEventListener('webglcontextlost'");
  vm.runInContext(file.slice(i,file.indexOf('\n}',i)),c);
  events.webglcontextlost();
+ assert.equal(releases,1);
  assert(s.api.metrics.contextLost);
  assert.equal(c.shadowRT,null);assert.equal(c.mirrorBuffer,null);
  assert.deepEqual(values,{uSunMap:null,uShadowOn:0,uMirrorMap:null,uMirrorOn:0});
@@ -491,6 +494,7 @@ console.log('PASS bounded, nonblocking fence overlap, overload, focus, timeouts 
   assert.equal(c.renderScale,.58,'A restore must not increase the last adaptive pixel budget');
   assert.ok(s.api.metrics.conserve&&!c.visualOptions.reflections&&!c.visualOptions.shadows)
  }
+ assert.equal(releases,3);
  s.frames(10800,1000/60);
  assert.equal(c.quality,2);assert.equal(c.renderScale,1);assert.ok(!s.api.metrics.recovering)
 }

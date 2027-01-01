@@ -672,6 +672,7 @@ function bindCampusEvents(){
   metrics.repeated=metrics.lastLoss!=null&&now-metrics.lastLoss<90000;
   metrics.lastLoss=now;
   metrics.contextLost=true;firstFrame.reset();
+  campusJoints.release(scene);
   // The lost context has already released its render targets. Disposing
   // their stale WebGL handles after restoration causes INVALID_OPERATION.
   shadowRT=mirrorBuffer=null;

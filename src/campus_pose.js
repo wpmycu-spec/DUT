@@ -3,35 +3,46 @@
 const campusSoles=new WeakMap();
 function campusTreads(geometry,names,rest){
  if(!geometry)return {};
- if(campusSoles.has(geometry))return campusSoles.get(geometry);
+ const cached=campusSoles.get(geometry);
+ if(cached)return cached;
  const {position,skinIndex,skinWeight}=geometry.attributes;
  const result={};
- for(const side of ['L','R']){
-  const ankle=rest['Shoe'+side],joint=names.indexOf('Shoe'+side),points=new Map();
-  const rim=[];
-  for(let j=0;j<position.count;j++){
-   if(skinIndex.getX(j)!==joint)continue;
-   const h=position.getY(j),y=h-ankle.y,x=position.getX(j)-ankle.x,z=position.getZ(j)-ankle.z;
-   // A pitched toe or heel counter can touch the riser before the
-   // sole. Keep both sides at the tread, bevel, vamp and heel.
-   if(h<.15&&skinWeight.getX(j)>.72){
-    const band=h<.002?0:h<.022?4:h<.048?8:h<.073?12:h<.094?16:20;
-    for(let i=0;i<4;i++){
-     const value=(i&1?z:-z)+(i&2?x:-x)*.065;
-     if(!rim[band+i]||rim[band+i].value<value)rim[band+i]={x,y,z:z+(i&1?.002:-.002),value};
-    }
+ const left=names.indexOf('ShoeL'),right=names.indexOf('ShoeR');
+ const shoes={L:{rim:[],points:new Map()},R:{rim:[],points:new Map()}};
+ for(let j=0;j<position.count;j++){
+  const id=skinIndex.getX(j);
+  if(id!==left&&id!==right)continue;
+  const ankle=id===left?rest.ShoeL:rest.ShoeR;
+  const {rim,points}=id===left?shoes.L:shoes.R;
+  const h=position.getY(j),y=h-ankle.y,x=position.getX(j)-ankle.x,z=position.getZ(j)-ankle.z;
+  const w=skinWeight.getX(j);
+  // A pitched toe or heel counter can touch the riser before the
+  // sole. Keep both sides at the tread, bevel, vamp and heel.
+  if(h<.15&&w>.72){
+   const band=h<.002?0:h<.022?4:h<.048?8:h<.073?12:h<.094?16:20;
+   for(let i=0;i<4;i++){
+    const value=(i&1?z:-z)+(i&2?x:-x)*.065;
+    const r=rim[band+i];
+    if(!r)rim[band+i]={x,y,z:z+(i&1?.002:-.002),value};
+    else if(r.value<value){r.x=x;r.y=y;r.z=z+(i&1?.002:-.002);r.value=value}
    }
-   if(y>0||skinWeight.getX(j)<.999)continue;
-   if(!points.has(z)||points.get(z).y>y)points.set(z,{x,y});
   }
+  if(y>0||w<.999)continue;
+  const prev=points.get(z);
+  if(!prev)points.set(z,{x,z,y,bias:0});
+  else if(y<prev.y){prev.x=x;prev.y=y}
+ }
+ for(const side of ['L','R']){
+  const {rim,points}=shoes[side];
   const hull=[];
-  for(const [z,{x,y}] of Array.from(points).sort((a,b)=>a[0]-b[0])){
+  for(const point of Array.from(points.values()).sort((a,b)=>a.z-b.z)){
+   const {y,z}=point;
    while(hull.length>1){
     const a=hull[hull.length-2],b=hull[hull.length-1];
     if((b.z-a.z)*(y-a.y)>(b.y-a.y)*(z-a.z))break;
     hull.pop();
    }
-   hull.push({x,z,y,bias:0});
+   hull.push(point);
   }
   if(hull.length<2)continue;
   // At a change of support preserve the world position of the new pivot.
@@ -204,6 +215,28 @@ const campusPhotoFits={
  ],
 };
 
+// The detached campus rigs have translation-only inverse binds. Keep the
+// CPU matrices in Three's layout for picking and bake the bind translation
+// directly into the last column. Other skeletons keep the general product.
+function writeCampusPose(matrices,inverses,out){
+ for(let i=0,k=0;i<matrices.length;i++,k+=16){
+  const a=matrices[i].elements,b=inverses[i].elements;
+  const x=b[12],y=b[13],z=b[14];
+  // Match the signed zero produced by the full matrix product for
+  // axis-aligned joints. Reuse the zero terms across each row.
+  const zx=a[0]*0+a[4]*0+a[8]*0+a[12]*0;
+  const zy=a[1]*0+a[5]*0+a[9]*0+a[13]*0;
+  const zz=a[2]*0+a[6]*0+a[10]*0+a[14]*0;
+  out[k]=a[0]+zx;out[k+1]=a[1]+zy;out[k+2]=a[2]+zz;out[k+3]=0;
+  out[k+4]=a[4]+zx;out[k+5]=a[5]+zy;out[k+6]=a[6]+zz;out[k+7]=0;
+  out[k+8]=a[8]+zx;out[k+9]=a[9]+zy;out[k+10]=a[10]+zz;out[k+11]=0;
+  out[k+12]=a[0]*x+a[4]*y+a[8]*z+a[12];
+  out[k+13]=a[1]*x+a[5]*y+a[9]*z+a[13];
+  out[k+14]=a[2]*x+a[6]*y+a[10]*z+a[14];
+  out[k+15]=1;
+ }
+}
+
 // Source actions are measured in the older campus rig. Only contact points
 // are absolute. Segment lengths, joint axes and rest angles come from the fit.
 function createCampusPose(T,names,anchors,source,top,geometry){
@@ -211,27 +244,39 @@ function createCampusPose(T,names,anchors,source,top,geometry){
  const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
  function smooth(x){x=clamp(x,0,1);return x*x*(3-2*x)}
  const rest={},m={},inverses=[];
- const bones=names.map((name,i)=>{
+ const matrices=names.map((name,i)=>{
   const p=rest[name]=vector().fromArray(anchors,3*i);
-  const b=new T.Bone();
-  b.name=name;b.matrixAutoUpdate=false;
-  // Detached bones have no parents. A getWorldPosition call must not
-  // overwrite the solved pose with the default Object3D transform.
-  m[name]=b.matrixWorld=b.matrix.makeTranslation(p.x,p.y,p.z);
   inverses.push(new T.Matrix4().makeTranslation(-p.x,-p.y,-p.z));
-  return b;
+  return m[name]=new T.Matrix4().makeTranslation(p.x,p.y,p.z);
  });
- const skeleton=new T.Skeleton(bones,inverses);
+ // These joints are solved directly in mesh space. Drawing even a large
+ // room only needs matrices. Create detached Object3Ds on the first CPU
+ // bone query (picking, measurements), sharing the live solved matrices.
+ const skeleton=new T.Skeleton(new Array(names.length),inverses);
+ Object.defineProperty(skeleton,'bones',{configurable:true,enumerable:true,get(){
+  const bones=names.map((name,i)=>{
+   const b=new T.Bone();
+   b.name=name;b.matrixAutoUpdate=false;
+   b.matrixWorld=b.matrix=matrices[i];
+   return b;
+  });
+  Object.defineProperty(this,'bones',{configurable:true,enumerable:true,writable:true,value:bones});
+  return bones;
+ }});
  let dirty=true;
  skeleton.computeBoneTexture=campusJoints.texture;
  skeleton.update=function(){
   if(!dirty)return;
-  campusJoints.update.call(this);
+  writeCampusPose(matrices,inverses,this.boneMatrices);
+  if(this.boneTexture){
+   campusJoints.write(this);
+   this.boneTexture.needsUpdate=true;
+  }
   dirty=false;
  };
  const offset=(from,to)=>vector().subVectors(rest[to],rest[from]);
  const down=vector().set(0,-1,0),identity=quat();
- const neck=offset('Torso','Skull'),pin=offset('Skull','Tail');
+ const neck=offset('Torso','Skull'),neckPivot=vector(),pin=offset('Skull','Tail');
  const lengths=offset('Tail','Lengths'),tips=offset('Lengths','Tips');
  const crown=top?top-rest.Skull.y:source==='taotao'?.31:source==='qinghe'?.286:.245;
  const pony=source==='qinghe'||source==='alumna',long=pony||source==='zhixia'||source==='yuning'||source==='bride';
@@ -337,18 +382,23 @@ function createCampusPose(T,names,anchors,source,top,geometry){
 
  // Apply the swing about a hanging arm to the actual curved sleeve.
  // Preserve the natural opening instead of adding two idle splays together.
- function transfer(out,restAxis,s){
+ function transfer(out,restAxis,s,gait){
   if(out.lengthSq()<1e-12){out.copy(restAxis);return}
   out.normalize();
   const weight=smooth((-out.y-.11)/.78);
   if(!weight)return;
   delta.copy(out);
   out.x-=s*clamp(s*out.x,0,.18);
-  out.z-=clamp(out.z,-.08,.17)*.58;
+  const z=out.z,limit=z<0?.08:.17;
+  let rest=clamp(z,-.08,.17);
+  // A hard cutoff at the rest bend arrests the swinging arm twice per
+  // step. Ease into the same limits while the arm passes the ribs.
+  if(gait)rest+=gait*(z*limit/Math.sqrt(z*z+4*limit*limit)-rest);
+  out.z-=rest*.58;
   q.setFromUnitVectors(down,out.normalize());
   out.copy(restAxis).applyQuaternion(q).lerp(delta,1-weight).normalize();
  }
- function arm(side,hold,free,photo=0,riding=false,fist=0,cheer=0){
+ function arm(side,hold,free,photo=0,riding=false,fist=0,cheer=0,gait=0){
   const {s,origin,arm}=side;
   const lift=smooth((wrist.y-origin.y+.29)/.52);
   const reach=smooth((wrist.y-origin.y-.14)/.22)*free;
@@ -358,6 +408,9 @@ function createCampusPose(T,names,anchors,source,top,geometry){
   shoulder.x+=s*(.008*spread-.005*lift-.005*reach);
   shoulder.y+=.013*lift+.003*forward+.012*reach;
   shoulder.z+=.018*forward+.006*reach;
+  // Carry the outside of the clavicle a few millimetres aft as
+  // the elbow goes back, before the trailing wrist has passed the hip.
+  if(gait)shoulder.z+=.027*gait*(elbow.z-socket.z);
   // Unfold the turned cuff and the short sleeve from the inside of
   // the elbow. Keep both wrists fixed on the camera as the arm opens.
   const cameraShirt=photo&&(source==='chenzhou'||source==='jiangxu');
@@ -374,7 +427,7 @@ function createCampusPose(T,names,anchors,source,top,geometry){
   }
   if(free>0){
    start.subVectors(elbow,socket);end.subVectors(wrist,elbow);
-   transfer(start,arm.u,s);transfer(end,arm.v,s);
+   transfer(start,arm.u,s,gait);transfer(end,arm.v,s,gait);
    // Above 112 degrees let the shoulder girdle and bent elbow finish
    // the gesture. Ease the humerus towards 119 degrees without a stop.
    const dot=arm.u.dot(start);
@@ -412,6 +465,24 @@ function createCampusPose(T,names,anchors,source,top,geometry){
     const low=smooth((.156-wrist.y)/.104)*smooth((.203-Math.abs(wrist.z))/.109);
     end.x+=s*low*(scholar?.048:.025)/arm.b;
     end.normalize();
+   }
+   if(gait){
+    if(source==='xiacheng'&&fist){
+     // The half-curled fingertips pass the flared shorts on the first
+     // and last steps. Open the forearm until the hand closes.
+     const curl=Math.min(1,1.5*fist);
+     const clear=.014*4*curl*(1-curl)*smooth((.195-wrist.y)/.14);
+     end.x+=s*clear/arm.b;
+     end.normalize();
+    }
+    // Ease the last few degrees of the sprint fold. Above 110 degrees
+    // the inner forearm starts to press against a turned sleeve. Carry
+    // the hand with the forearm so the wrist keeps its relaxed angle.
+    const fold=smooth((-.342-start.dot(end))/.272);
+    if(fold){
+     q.setFromAxisAngle(axis.crossVectors(end,start).normalize(),.087*fold*gait*free);
+     end.applyQuaternion(q);palm.premultiply(q);
+    }
    }
    start.multiplyScalar(arm.a).add(shoulder);
    end.multiplyScalar(arm.b).add(start);
@@ -591,7 +662,7 @@ function createCampusPose(T,names,anchors,source,top,geometry){
    ankle.add(delta.set(0,sn*shift,c*shift).applyQuaternion(foot));
   }
  }
- function limit(side,height,walk){
+ function limit(side,height,walk,jog){
   if(!side.contact)return 0;
   const {socket,ankle,leg}=side;
   const reach=(leg.a+leg.b)*height;
@@ -599,13 +670,14 @@ function createCampusPose(T,names,anchors,source,top,geometry){
   const d=socket.y-ankle.y-Math.sqrt(Math.max(0,reach*reach-x*x-z*z));
   // Leave a soft knee at full extension. A smooth hinge also avoids a
   // snap when weight moves to the other leg.
-  if(walk){
-   // Leave a slight bend even at maximum reach. Ease the pelvis over
-   // the extending knee instead of straightening it in a single frame.
-   const gap=d+.004;
-   return gap<-.028?0:gap>.028?gap:(gap+.028)*(gap+.028)/.112;
-  }
-  return d<-.003?0:d>.003?d:(d+.003)*(d+.003)/.012;
+  const fixed=d<-.003?0:d>.003?d:(d+.003)*(d+.003)/.012;
+  if(!walk)return fixed;
+  // Ease into the reach limit *before* the knee snaps straight. Blend
+  // back to the planted pose as the last step loses its amplitude.
+  const gap=d+.004+.0025*jog;
+  const band=.028+.019*jog;
+  const soft=gap<-band?0:gap>band?gap:(gap+band)*(gap+band)/(4*band);
+  return fixed+(soft-fixed)*walk;
  }
  // The pelvis rocks under the leaning chest as each knee comes around
  // the top of the crank. Keep the hip axis rigid and the pedals fixed.
@@ -627,8 +699,8 @@ function createCampusPose(T,names,anchors,source,top,geometry){
   a.x=x+spread;b.x=x-spread;
  }
  let pivotHeight;
- function settle(height,walk=false,plant=0){
-  let drop=Math.max(limit(left,height,walk),limit(right,height,walk));
+ function settle(height,walk=false,plant=0,jog=0){
+  let drop=Math.max(limit(left,height,walk,jog),limit(right,height,walk,jog));
   // Keep the trunk at its approach height as the free heel lands.
   // Lower it only if required for reach, then release with the route.
   if(pivotHeight!==undefined&&plant)drop+=Math.max(0,hip.y-drop-pivotHeight)*plant;
@@ -683,7 +755,7 @@ function createCampusPose(T,names,anchors,source,top,geometry){
   q.setFromUnitVectors(side.leg.u,start).slerp(rot.setFromUnitVectors(side.leg.v,end),.5);
   side.back.compose(side.knee,q,scale);
  }
- function panels(side,lead,trail,seat,bikeHeight){
+ function panels(side,lead,trail,seat,bikeHeight,pressure){
   if(shorts){
    // Turn a rolled hem about the outside of the thigh. At the top of
    // a pedal stroke the inside of the leg compresses against the lap.
@@ -767,6 +839,9 @@ function createCampusPose(T,names,anchors,source,top,geometry){
    const knee=Math.max(lead-.305-.21*smooth((lead-1.78)/.44),side.angle);
    front+=lap*(knee-.455+.056*smooth((knee-1.4)/.87)-front);
   }
+  // The moving thigh can lift the centre fold ahead of the side
+  // panel, especially while one leg is braking and the other lands.
+  front+=pressure*.057;
   side.front.makeRotationX(-front);
   const f=side.front.elements;
   delta.copy(side.pivot);delta.x+=spread;
@@ -784,6 +859,7 @@ function createCampusPose(T,names,anchors,source,top,geometry){
    // panel slide ahead of the jacket hem at the top of the stroke.
    delta.z+=lift*(.003+.088*Math.max(0,1-bikeHeight));delta.x-=side.s*lift*.003;
   }
+  delta.z+=pressure*.008;
   if(pleats)scale.set(1+.12*fold-.04*lap,1+.12*fold*(1-lap),1-.048*fold*(1-lap));
   else scale.set(1,1-.13*fold,1-.113*fold);
   side.front.scale(scale).setPosition(delta);
@@ -796,7 +872,7 @@ function createCampusPose(T,names,anchors,source,top,geometry){
   side.front.premultiply(belt);
   delta.copy(side.pivot);delta.x+=spread;
   delta.y+=pleats?.015*fold-.6*halfHip*lap:0;
-  delta.z+=pleats?.044*fold-.014*rear-.9*halfHip*lap:-.035*rear;
+  delta.z+=pleats?.044*fold-.014*rear-.9*halfHip*lap-.006*pressure:-.035*rear;
   side.back.makeRotationX(rear);
   if(pleats)side.back.scale(scale.set(1+.12*fold,1-.18*fold+.12*lap,1));
   side.back.setPosition(delta).premultiply(belt);
@@ -837,6 +913,7 @@ function createCampusPose(T,names,anchors,source,top,geometry){
   }
  }
  const flow=[0,0,0];
+ let sweep=0,tipSweep=0;
  function torso(height){
   dirty=true;
   inverse.copy(body).invert();
@@ -846,12 +923,18 @@ function createCampusPose(T,names,anchors,source,top,geometry){
    m.Waist.copy(m.Torso);
    hipInverse.copy(inverse);
   }
-  hinge(m.Skull,m.Torso,neck,headQ);
+  // A forward nod also rolls the top of the neck over the shoulders.
+  // A fixed pivot at ear level would drive the jaw through the throat
+  // when reading. Only the downward component contributes to this slide.
+  const downPitch=2*(headQ.w*headQ.x-headQ.y*headQ.z);
+  const flex=downPitch*smooth(downPitch*10);
+  neckPivot.set(neck.x,neck.y+.023*flex,neck.z+.041*flex);
+  hinge(m.Skull,m.Torso,neckPivot,headQ);
   if(m.CapTop)m.CapTop.copy(m.Skull);
  }
- function finish(t,dt,reset,wind,breeze,seat=0,bikeHeight=1){
+ function finish(t,dt,reset,wind,breeze,seat=0,bikeHeight=1,pressure=0,turn=0){
   const lead=Math.max(0,left.angle,right.angle),trail=Math.max(0,-left.angle,-right.angle);
-  panels(left,lead,trail,seat,bikeHeight);panels(right,lead,trail,seat,bikeHeight);
+  panels(left,lead,trail,seat,bikeHeight,pressure);panels(right,lead,trail,seat,bikeHeight,pressure);
   if(!long){
    hinge(m.Tail,m.Skull,pin,identity);
    hinge(m.Lengths,m.Tail,lengths,identity);
@@ -863,21 +946,26 @@ function createCampusPose(T,names,anchors,source,top,geometry){
   angles.setFromQuaternion(headQ,'YXZ');
   let target=wind+clamp((breeze?.x||0)-angles.x*.42,-.14,.22);
   if(!pony)target*=.68;
+  // Let a lateral turn and a change of stride reach the roots
+  // before the ends. Reuse the pitch response of each link.
   for(let i=0;i<3;i++){
-   flow[i]+=(target-flow[i])*(reset?1:1-Math.exp(-dt*(22-5*i)));
+   const k=reset?1:1-Math.exp(-dt*(22-5*i));
+   flow[i]+=(target-flow[i])*k;
    target=flow[i];
+   if(i===1)sweep+=(turn-sweep)*k;
+   if(i===2)tipSweep+=(sweep-tipSweep)*k;
   }
   const yaw=clamp((breeze?.y||0)-angles.y*.52,-.54,.54);
   const sway=clamp((breeze?.z||0)-angles.z*.59,-.25,.25);
   const ripple=t?Math.sin(t*2.45):0;
-  hinge(m.Tail,m.Skull,pin,q.setFromEuler(angles.set(.74*flow[0],yaw,sway+.012*ripple,'YXZ')));
+  hinge(m.Tail,m.Skull,pin,q.setFromEuler(angles.set(.74*flow[0],yaw+.34*turn,sway+.012*ripple,'YXZ')));
   const clear=pony?smooth((lead-.93)/.65):0;
   // Clear the outside edge of the jacket as the rider looks through
   // a turn. Shorter riders reach further forward across the same frame.
   const swingOut=skirtTurn?(.12+.073*smooth((1-bikeHeight)/.09))*smooth(Math.abs(skirtTurn)/.28):0;
   const tailLift=pleats?.184*smooth((lead-1.51)/.61)+swingOut:0;
-  hinge(m.Lengths,m.Tail,lengths,q.setFromEuler(angles.set(tailLift+.11*clear+.22*flow[1]+.016*Math.sin(t*3.4),0,.025*ripple,'XYZ')));
-  hinge(m.Tips,m.Lengths,tips,q.setFromEuler(angles.set(.049*clear+.11*flow[2]+.024*Math.sin(t*3.4),0,.036*ripple,'XYZ')));
+  hinge(m.Lengths,m.Tail,lengths,q.setFromEuler(angles.set(tailLift+.11*clear+.22*flow[1]+.016*Math.sin(t*3.4),.42*sweep,.025*ripple-.35*sweep,'XYZ')));
+  hinge(m.Tips,m.Lengths,tips,q.setFromEuler(angles.set(.049*clear+.11*flow[2]+.024*Math.sin(t*3.4),.55*tipSweep,.036*ripple-.66*tipSweep,'XYZ')));
  }
 
  // NPC hand and foot targets are absolute actor coordinates. The elbow
@@ -1017,7 +1105,7 @@ function createCampusPose(T,names,anchors,source,top,geometry){
   side.socket.z+=rest.Torso.z*stand+side.pivot.z*h;
   side.ankle.copy(f.position);side.ankle.z+=side.heel*stand;
   side.foot.copy(f.quaternion);side.footScale=f.scale;side.contact=true;
-  const rolling=s.action==='run'||s.action==='walk'||s.action==='crouch'&&s.stride?.time>0;
+  const rolling=s.stride?.time>0;
   placeFoot(side,f.rotation.x,true,rolling,bike,s.electric,s.action==='jump');
   if(s.seat&&!s.studying&&pad)seatedFoot(side,h,s.seat);
   // The guide shoe and the fitted toe roll over different points. Check
@@ -1026,7 +1114,7 @@ function createCampusPose(T,names,anchors,source,top,geometry){
   if(surface&&side.tread&&(rolling||s.action==='idle')){
    if(surface.tread===side.tread){side.ankle.y+=surface.clearance;return}
    const root=s.obj,from=root.position.y;
-   let lift=0,prev=NaN;
+   let lift=-Infinity,prev=NaN;
    for(const p of side.tread.probes){
     delta.set(p.x,p.y,p.z).multiply(side.footScale).applyQuaternion(side.foot)
      .add(side.ankle).multiply(root.scale).applyQuaternion(root.quaternion).add(root.position);
@@ -1049,7 +1137,11 @@ function createCampusPose(T,names,anchors,source,top,geometry){
     }
    }
    surface.tread=side.tread;
-   surface.clearance=lift>.0005?(lift+.0026)/root.scale.y:0;
+   // On a grade the support shoe can sit just above the guide's
+   // footprint as the other foot pivots. Settle its measured tread
+   // against the slope without pulling a lifted toe down a stair.
+   const planted=surface.fy<=.0911&&lift>-.008;
+   surface.clearance=planted?(lift+.0015)/root.scale.y:lift>.0005?(lift+.0026)/root.scale.y:0;
    side.ankle.y+=surface.clearance;
   }
  }
@@ -1108,7 +1200,7 @@ function createCampusPose(T,names,anchors,source,top,geometry){
    hipInverse.invert();
   }
  }
- function playerSide(a,s,ratio,chest,run){
+ function playerSide(a,s,ratio,chest,run,gait){
   const {rig:r,action,torsoHeight:h}=s;
   const u=a.s,side=u>0?left:right;
   const hand=r[a.palm];
@@ -1187,7 +1279,7 @@ function createCampusPose(T,names,anchors,source,top,geometry){
    const salute=greeting*(1-open),female=source==='guardF';
    q.setFromEuler(angles.set(.12,.22,2.02,'YXZ')).premultiply(headQ);
    delta.set(female?-.067:-.059,female?.086:.082,female?.118:.104)
-    .applyQuaternion(headQ).add(neck);
+    .applyQuaternion(headQ).add(neckPivot);
    delta.addScaledVector(axis.copy(down).applyQuaternion(q),-.142);
    wrist.lerp(delta,salute);
    q.slerp(rot.setFromEuler(angles.set(0,1.4,3.08,'YXZ')),open);
@@ -1202,7 +1294,7 @@ function createCampusPose(T,names,anchors,source,top,geometry){
   // A running hand closes two thirds as far as a raised fist. Only
   // the free portion of a gesture picks up the running grip.
   const grip=fistFit?fist+(run&&rest>.07?run*(2/3)*Math.max(0,1-fist-photo-heart):0):0;
-  arm(side,hold,free,photo,action==='bike',grip,cheerFit?fist:0);
+  arm(side,hold,free,photo,action==='bike',grip,cheerFit?fist:0,gait);
   leg(side,h);
  }
  function player(trunk,head,hair,limbs,s,t,dt,fresh){
@@ -1222,14 +1314,24 @@ function createCampusPose(T,names,anchors,source,top,geometry){
    const l=restSocket(left,s,h),r=restSocket(right,s,h);
    hip.y+=(l+r)*.5;
   }
-  settle(h);
-  const stride=s.stride,run=s.action==='run'&&stride?stride.jog*stride.amount:0;
+  const moving=s.stride?.time>0?s.stride.amount:0;
+  settle(h,moving||Math.abs(s.stepAside||0),0,moving?s.stride.jog:0);
+  // A fast walk and a run can cover the same distance. Release the
+  // elbows and fingers with the braking stride, not at the action change.
+  const stride=s.stride,gait=s.action==='walk'||s.action==='run'||s.action==='idle'?moving:0;
+  const run=gait?stride.jog*gait:0;
   const ratio=chest.scale.y/h;
   if(s.action==='bike')seatRider(s,limbs,chest,ratio);
-  playerSide(limbs[0],s,ratio,chest,run);playerSide(limbs[1],s,ratio,chest,run);
-  const wind=run*.421+(s.action==='walk'&&stride ? .107*stride.amount : 0);
-  finish(t,dt,fresh||!dt,wind,r[hair].rotation,s.studying?0:s.seat,
-    s.action==='bike'&&!s.electric?h:1);
+  playerSide(limbs[0],s,ratio,chest,run,gait);playerSide(limbs[1],s,ratio,chest,run,gait);
+  // A brisk walk and a sprint can have the same measured speed. Let
+  // the hair follow the stride, including a gradual return after braking.
+  const wind=moving?moving*(.107+.314*stride.jog):0;
+  const turn=t&&pony&&(moving||s.turning)?
+   -.049*(s.turn||0)+(moving?.058*stride.follow*stride.power:0):0;
+  // In reduced motion, settle the lengths with the final footstep.
+  // Keep the physical step and the phase of the walk unchanged.
+  finish(t,s.reduced?dt*1.6:dt,fresh||!dt,wind,r[hair].rotation,s.studying?0:s.seat,
+    s.action==='bike'&&!s.electric?h:1,pleats?smooth(moving*2):0,turn);
   if(source==='yuning'&&s.action==='bike'&&!s.electric)pedalVoile(h,s.steer||0);
   // Fold the worn cap inside the head while events.js animates the tossed one.
   if(m.CapTop&&s.hatAway)m.CapTop.scale(scale.setScalar(.001));

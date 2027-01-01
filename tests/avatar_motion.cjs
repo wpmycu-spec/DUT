@@ -180,6 +180,61 @@ for(const hz of [30,60,120])for(const who of profiles){
   }
 }
 
+// Look at the fitted leg, including the transition into the last contact.
+// The guide alone can have a bent knee when the visible skin is locked.
+for(const who of profiles){
+  const dt=1/60;
+  reset(who,0);
+  let prev=pose();
+  for(const speed of [1.55,5.6,9.4]){
+    for(let i=0;i<85;i++){
+      const now=pose(speed>6?'run':'walk',dt,speed);
+      if(i>=35)for(const [j,foot] of now.limbs.entries()){
+        assert(foot.bend>4,who.key+' straightened knee');
+        assert(Math.abs(foot.bend-prev.limbs[j].bend)<23,who.key+' knee snapped');
+      }
+      prev=now;
+    }
+  }
+  for(const wait of [1,3,6,9]){
+    for(let i=0;i<wait;i++)prev=pose();
+    for(let i=0;i<28;i++){
+      const now=pose('walk',dt,5.6);
+      for(const [j,foot] of now.limbs.entries())
+        assert(foot.shoe.distanceTo(prev.limbs[j].shoe)<.19,who.key+' rewound the returning foot');
+      prev=now;
+    }
+  }
+
+  // One foot supports the pivot, the other clears the ground. Both
+  // return to the original height without a second rotation of the root.
+  reset(who,0);
+  const stand=pose(),rise=[0,0];
+  for(let i=0;i<66;i++){
+    if(i<24)actor.yaw+=Math.PI/48;
+    const now=pose();
+    const lift=now.limbs.map((foot,j)=>foot.shoe.y-stand.limbs[j].shoe.y);
+    for(let j=0;j<2;j++)rise[j]=Math.max(rise[j],lift[j]);
+    assert(Math.min(...lift)<.003,who.key+' pivot has no support');
+    if(i===65)assert(lift.every(v=>Math.abs(v)<.001));
+  }
+  assert(rise.every(v=>v>.014),who.key+' turned on two flat feet');
+  actor.yaw=0;
+
+  // An idle flag can precede the final part of the network interpolation.
+  // A peer traversing those last centimetres must still walk them.
+  actor.id='peer';
+  function braking(last){
+    reset(who,0);pose();
+    for(let i=0;i<60;i++)pose('walk',dt,4);
+    return Array.from({length:7},()=>pose(last,dt,4).limbs);
+  }
+  const continued=braking('walk'),coasted=braking('idle');
+  for(let i=0;i<7;i++)for(let j=0;j<2;j++)
+    assert(continued[i][j].shoe.distanceTo(coasted[i][j].shoe)<.001,who.key+' stopped before arrival');
+  actor.id='self';
+}
+
 // A peer may arrive partway through a stride. A paused update must not
 // advance an interrupted gesture. Reduced motion shows the final pose.
 const preview=buildAvatars({},null,true);

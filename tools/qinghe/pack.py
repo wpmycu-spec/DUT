@@ -11,6 +11,7 @@ import meshoptimizer as opt
 import numpy as np
 from PIL import Image
 from cast import CAST, STAFF, origin
+from neckline import fit_neck
 
 ROOT=Path(__file__).resolve().parents[2]
 TYPES={5126:'<f4',5123:'<u2',5121:'u1',5125:'<u4'}
@@ -581,6 +582,7 @@ class Archive:
         for key in keys:
             base=origin(key);src=folder/base
             names,points,top,chunks,atlas=read(folder/key/(key+'.glb'),with_atlas=True)
+            fit_neck(chunks,names,atlas)
             # Keep a common archive palette. Older skins only animate their
             # own prefix, without allocating extra joints per pedestrian.
             joint_count=len(names)
