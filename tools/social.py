@@ -471,12 +471,17 @@ class Community:
             for other in team:
                 self._teams.pop(other, None)
 
-    def _shared(self, viewer, target):
+    def _shared(self, viewer, target, dorm_routes=None):
         if viewer == target or not self.visible(viewer, target) or not self.visible(target, viewer):
             return False
         peer = self.online_users[target]
-        if peer.pose["room"] == "dorm" and not self._scope_ok(viewer, target):
-            return False
+        if peer.pose["room"] == "dorm":
+            if dorm_routes is None:
+                dorm_routes = self._call("dorm", "meeting_routes", viewer, default={})
+            if target not in dorm_routes:
+                return False
+            if self.campus_visits and peer.strangers:
+                return True
         return ((peer.share and self.friends(viewer, target)) or
                 target in self._teams.get(viewer, ()) or
                 self._photo.get(tuple(sorted((viewer, target))), 0) > time.time())
@@ -568,10 +573,12 @@ class Community:
         else:
             people = [c if directory is not None else dict(c) for c in public if c["id"] != uid]
         contacts, partners = self._friends.get(uid, ()), priority.get(uid, ())
-        if not p.invisible and (contacts or partners):
+        # Resolve at most two private rooms per viewer, not per public card.
+        routes = self._call("dorm", "meeting_routes", uid, default={}) if p.pose and not p.invisible else {}
+        if not p.invisible and (contacts or partners or routes):
             for i,c in enumerate(people):
                 target = c["id"]
-                if (target in contacts or target in partners) and self._shared(uid, target):
+                if (target in contacts or target in partners or target in routes) and self._shared(uid, target, routes):
                     people[i] = dict(c, canMeet=True)
         friends = [self._card_for(uid, b) for b in sorted(self._friends.get(uid,()))]
         team = [self._card_for(uid, a) for a in self.team(uid) if self.visible(uid, a)]
@@ -897,6 +904,8 @@ class Community:
         self.db.execute("BEGIN IMMEDIATE")
         self._outbox = []
         try:
+            entering = kind == "dorm" and data.get("op") == "entry" and p.pose["room"] == "dorm"
+            previous = self._scope(p.uid) if entering else ""
             result = self.extensions[kind].act(p.uid, data)
             if (not isinstance(result, dict) or type(result.get("ok")) is not bool
                     or len(encode(result)) > 65536):
@@ -904,7 +913,13 @@ class Community:
             if not result["ok"]:
                 self.db.rollback()
                 return result
+            changed_room = entering and previous != self._scope(p.uid)
             self.db.commit()
+            if changed_room:
+                # Both interiors use the same coordinates. Do not relay the
+                # previous room's pose or private chat to the new occupants.
+                p.pose = p.pose_bytes = p.sample = None
+                self.refresh()
             for uid, packet in self._outbox:
                 if uid in self.online_users:
                     self.online_users[uid].pending.append(packet)
@@ -1149,9 +1164,20 @@ class Community:
             return self._request(p,target,op,now)
         if kind == "meet":
             other = self.online_users[target]
-            if not (self._shared(uid,target) or self._open_visit(uid,target)):
+            dorm = other.pose["room"] == "dorm"
+            routes = self._call("dorm", "meeting_routes", uid, default={}) if dorm else {}
+            if not (self._shared(uid, target, routes) or self._open_visit(uid, target)):
                 return denied("对方未向你开放精确地点，可以先约在公共地标。")
-            if other.pose["room"] != "dorm" and not self._move_line(p,other.line):
+            if dorm and not self._scope_ok(uid, target):
+                # Old clients cannot complete admission. Only an explicit
+                # teleport may change the viewer's room, never a card lookup.
+                if data.get("enterDorm") is not True:
+                    return denied("请先进入对方所在的寝室。")
+                result = self._extension(p, "dorm", dict(op="entry", visit=routes[target] == "visit", switch=True))
+                if not result["ok"]:
+                    return result
+                return ok(pos=json.loads(other.pose_bytes), line=p.line, dorm=result["dorm"])
+            if not dorm and not self._move_line(p,other.line):
                 return denied("对方线路已满，请稍后再试。")
             return ok(pos=json.loads(other.pose_bytes), line=p.line)
         return denied("该服务未启用。")

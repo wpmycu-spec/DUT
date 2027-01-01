@@ -244,9 +244,6 @@ function contactState(){
  const s=net.social(),has=list=>list.some(o=>o.id===socialFocus);
  return JSON.stringify([visibleCard(socialFocus),s.enabled,has(s.friends),has(s.blocked),has(s.team),!!s.dorm?.home,s.openVisits?.includes(socialFocus)])
 }
-function canTravelTo(s,p){
- return p.online!==false&&(!s.enabled||p.canMeet||s.openVisits?.includes(p.id))
-}
 function contactPage(s,p){
  const back=btn('returnRoster','同学在线','back','hollow small');
  if(!p)return sectionTop('同学的玉兰卡','对方已经离开',back);
@@ -263,7 +260,7 @@ function contactPage(s,p){
   ${s.enabled?action('askPhoto','合影邀请','camera'):''}
   ${meetable?action('meet','传送到身边','pin'):districtStop(p.area)?btn('locate','去同一区域','map','minor small',districtStop(p.area)):''}
   ${s.dorm?.home?action('dorm-invite','邀来串寝','home'):''}</div>`;
- if(!offline&&s.enabled)content+=`<p class="muted">${esc(p.activity||'自由探索')} · ${meetable?'可直接传送到这位同学身边。':'暂未开放传送，可先组队或约在附近地标。'}</p>`;
+ if(!offline&&s.enabled)content+=`<p class="muted">${esc(p.activity||'自由探索')} · ${meetable?'可直接传送到这位同学身边。':p.area==='学生宿舍'?'进寝室需同寝或持有有效访客证，对方也需开放会合。':'暂未开放传送，可先组队或约在附近地标。'}</p>`;
  if(!offline&&!s.enabled)content+='<p class="muted">兼容房间会向全员同步游戏位置。好友、屏蔽和举报请使用主世界。</p>';
  if(s.enabled)content+=`<div class="row wrap card-tools">${friend?action('removeFriend','移除好友','x','hollow'):''}${offline?'':action('report','举报','flag','hollow')+action('block','屏蔽','x','danger')}</div>`;
  return content;

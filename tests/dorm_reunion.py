@@ -41,6 +41,16 @@ window.reunion={
  },
  open:()=>openPage('dorm'),connect:()=>net.connect(),state:()=>net.social().dorm,
  indoor:()=>indoor,peers:()=>net.peers(),pose:()=>localAvatar(),photo:()=>profile.photographs,
+ id:()=>net.status().id,panel:()=>panelKey,
+ near(id){
+  const other=net.peers().find(p=>p.id===id);
+  return !!other&&Math.hypot(other.x-walker.x,other.z-walker.z)<3&&passable(walker.x,walker.z,.3,walker.floor)
+    &&(indoor!=='dorm'||rooms.dorm.contains(walker.x,walker.z));
+ },
+ atLake(){
+  const s=stop('lake'),p=profile.last;
+  return !indoor&&!mode&&walker.third===profile.third&&Math.hypot(p.x-s.x,p.z-s.z)<6;
+ },
  visual:()=>rooms.dorm.visual,chat:()=>chatHistory.length,
  outsideHome(){
   const s=stop('xibed'),p=localAvatar();
@@ -198,6 +208,14 @@ def exercise(pages, webgl, captures):
     host.keyboard.press("Escape")
     host.wait_for_function("document.querySelector('#chatBox').hidden")
     host.set_viewport_size(dict(width=848, height=494))
+    # Looking at destinations must not release the chair or change the view.
+    host.keyboard.press("m")
+    host.wait_for_function("reunion.panel()==='map'")
+    host.keyboard.press("Escape")
+    click(host, "online")
+    host.wait_for_function("reunion.panel()==='online'")
+    host.keyboard.press("Escape")
+    assert host.evaluate("reunion.pose().action==='sit' && reunion.state().seat===0")
     click(host, "shop")
     for key, item in (("frame", "portrait"), ("poster", "statics"), ("duvet", "berry")):
         click(host, "class", key)
@@ -208,9 +226,52 @@ def exercise(pages, webgl, captures):
     click(host, "outside")
     host.wait_for_function("!reunion.indoor() && !reunion.state().active")
     assert host.evaluate("reunion.outsideHome()")
+    travel(pages, captures)
     if webgl and captures:
         assert host.evaluate("reunion.hillside()")
         host.screenshot(path=captures / "hillside.jpg", type="jpeg", quality=95)
+
+
+def travel(pages, captures):
+    host, friend = pages[:2]
+    uid = friend.evaluate("reunion.id()")
+    destination = host.evaluate("reunion.id()")
+
+    def meet(page, target):
+        page.locator(f'#page [data-act="meet"][data-val="{target}"]').first.click()
+        page.wait_for_function("id=>!reunion.panel() && reunion.near(id)", arg=target)
+
+    # Arrival at the exact same template must go through room admission.
+    host.keyboard.press("o")
+    meet(host, uid)
+    host.wait_for_function("reunion.state().active==='home'")
+    host.evaluate("reunion.open()")
+    click(host, "sit")
+    host.wait_for_function("reunion.state().seat===0")
+    click(host, "travel")
+    host.locator('#placeList [data-val="lake"]').click()
+    host.locator('#selection [data-act="teleport"]').click()
+    host.wait_for_function("reunion.atLake() && !reunion.state().active && reunion.state().seat===-1")
+    friend.wait_for_function("!reunion.state().home.seats.includes(0)")
+    friend.keyboard.press("o")
+    meet(friend, destination)
+    friend.wait_for_function("!reunion.indoor() && !reunion.state().active && reunion.state().seat===-1")
+
+    host.keyboard.press("m")
+    host.locator('#placeList [data-val="xibed"]').click()
+    host.locator('#selection [data-act="mapDoor"]').click()
+    host.wait_for_function("reunion.indoor()==='dorm' && reunion.state().active==='home'")
+    friend.evaluate("reunion.open()")
+    friend.wait_for_selector(f'.rm-bed[data-act="meet"][data-val="{destination}"]')
+    if captures:
+        friend.screenshot(path=captures / "roommate-travel.jpg", type="jpeg", quality=95)
+    meet(friend, destination)
+    assert friend.evaluate("reunion.indoor()==='dorm'")
+    host.evaluate("reunion.open()")
+    click(host, "travel")
+    host.locator('#selection [data-act="teleport"][data-val="xibed"]').click()
+    host.wait_for_function("!reunion.indoor() && !reunion.state().active && reunion.outsideHome()")
+    print("PASS  desk map, cancel, release, campus rendezvous, map return and roommate teleport", flush=True)
 
 
 def main():

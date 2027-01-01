@@ -502,7 +502,7 @@ function paintPlaceList(){
   ${s.id==='lake'?btn('lakeView','红桥机位','camera','hollow small'):''}
   ${s.id==='qingyun'?btn('gardenShow','夏夜水舞','moon','hollow small'):''}
   ${s.id==='fountain'?btn('flagView','日出升旗','sunrise','hollow small','sunrise')+btn('flagView','日落降旗','dusk','hollow small','sunset'):''}
-  ${doorDest[s.id]?btn('mapDoor','进室内','door','hollow small',s.id):''}${toursUI.mapButton(s.id)}</div>`;
+  ${doorDest[s.id]?btn('mapDoor',doorDest[s.id]==='dorm'?'回寝室':'进室内','door','hollow small',s.id):''}${toursUI.mapButton(s.id)}</div>`;
  dom('selection').hidden=!s;
  dom('selection').classList.remove('more');
  if(list)list.querySelector('.chosen')?.focus({preventScroll:true})

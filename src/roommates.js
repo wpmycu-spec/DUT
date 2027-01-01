@@ -1616,7 +1616,8 @@ function buildDormRoom(B){
       shadePanel.scale.set(half*cam.aspect*2.032,half*2.032,1);
     }
   });
-  return {x:X,z:3.8,yaw:0,seats,slots,apply,canReflect,reflect,get visual(){return current}};
+  return {x:X,z:3.8,yaw:0,seats,slots,apply,canReflect,reflect,
+    contains:(x,z)=>abs(x-X)<a&&abs(z)<l,get visual(){return current}};
 }
 
 // A bedroom has two independent saves. Solo collects validated catalogue IDs
@@ -1759,12 +1760,12 @@ const roomiesUI=(()=>{
     if(e?.topic!=='social'||e.type!=='update'||!enabled())return;
     const changed=lastData!==net.social()?.dorm;
     sync();
-    if(changed&&current&&inside&&inside!=='solo'&&indoor==='dorm'&&!busy&&current.active!==inside){
+    if(changed&&current&&inside&&inside!=='solo'&&indoor==='dorm'&&!busy&&!checking&&current.active!==inside){
       exitAccess('寝室访问已结束，已回到七舍门前。');
       return;
     }
     if(panelKey!=='dorm')return;
-    const key=JSON.stringify([current,tab==='guests'?friendList().map(o=>[o.id,o.name]):[]]);
+    const key=JSON.stringify([current,tab==='guests'?friendList().map(o=>[o.id,o.name]):tab==='room'?destinations():[]]);
     if(key!==seenStamp&&!busy){seenStamp=key;render(true)}
   }
   // Hold one user-initiated update at a time. Visually previewing an item
@@ -1794,39 +1795,55 @@ const roomiesUI=(()=>{
     tab=key;confirmed=clerk=lookup='';openPage('dorm');
   };
   function enter(){
-    if(inside&&indoor==='dorm'){open();return}
+    if(inside&&indoor==='dorm'&&!guest()){open();return}
     if(pending()||online()&&(!live()||!current.home)){
       open(live()&&current.passUntil>now()?'guests':'room');return;
     }
     travel(false);
   }
+  function arrive(where){
+    inside=where;
+    enterRoom('dorm','xibed',true);
+    wasHere=indoor==='dorm';
+    apply();
+    return wasHere;
+  }
+  // One admission path for the map, bedroom panel and student directory.
+  // Never change scenes on a delayed reply to a panel the player has left.
+  async function requestTravel(kind,data){
+    if(checking||busy||pending())return null;
+    const source=indoor,key=panelKey,id=net.status().id;
+    checking=true;
+    try{
+      const result=await net.act(kind,data);
+      if(!online()||id!==net.status().id)return null;
+      if(activeScene!=='walk'||source!==indoor||panelKey!==key){
+        if(result.ok&&result.dorm){
+          if(indoor==='dorm')exitAccess();
+          net.act('dorm',{op:'exit'});
+        }
+        return null;
+      }
+      if(result.ok&&result.dorm){
+        sync(result.dorm);
+        arrive(current.active);
+      }
+      return result;
+    }finally{checking=false}
+  }
+  function meet(target){
+    return requestTravel('meet',{target,enterDorm:live()});
+  }
   async function travel(visit=false){
     if(checking||pending()||busy)return false;
-    if(indoor==='dorm'){
-      if(guest()!==visit){
-        toast('先从这间寝室出门，再去另一间。','home');
-        return false;
-      }
-      closePage();return true;
-    }
+    if(indoor==='dorm'&&guest()===visit){closePage();return true}
     if(online()&&(!live()||visit&&!current.passUntil||!visit&&!current.home)){
       open('room');return false;
     }
-    if(visit&&!live())return false;
-    checking=true;
-    const source=indoor,key=panelKey;
-    try{
-      if(live()&&!await send('entry',{visit}))return false;
-      if(activeScene!=='walk'||source!==indoor||panelKey!==key){
-        if(live())net.act('dorm',{op:'exit'});
-        return false;
-      }
-      inside=live()?(visit?'visit':'home'):'solo';
-      enterRoom('dorm','xibed',true);
-      wasHere=indoor==='dorm';
-      apply();
-      return wasHere;
-    }finally{checking=false}
+    if(!live())return !visit&&arrive('solo');
+    const result=await requestTravel('dorm',{op:'entry',visit,switch:indoor==='dorm'});
+    if(result?.message)toast(result.message,'home');
+    return !!result?.ok&&wasHere;
   }
   function tick(dt){
     if(online()&&enabled()&&lastData!==net.social()?.dorm)onEvent({topic:'social',type:'update'});
@@ -2069,23 +2086,32 @@ const roomiesUI=(()=>{
       ${control('turn',mode.turned?'面向书桌':'转向室友','people','','quiet small')}
       ${live()?control('chat','聊天','chat','','quiet small'):''}
       ${control('snap','拍照','camera','','gilded small')}
+      ${control('travel','地图传送','map','','quiet small')}
+      ${live()?control('online','找同学','people','','quiet small'):''}
       ${control('shop','布置','home','','quiet small')}
       ${btn('done','起身','walk','quiet small')}</div>`;
+  }
+  function destinations(){
+    if(!live())return [];
+    const s=net.social(),members=place()?.members||[];
+    return members.filter(m=>m.id&&s.people.some(p=>p.id===m.id&&canTravelTo(s,p))).map(m=>m.id);
   }
   function hero(){
     // Four made-up quilts in a top-down plan, matching the geometry and its
     // two sliding window sashes. Only local catalogue swatches enter CSS.
-    const room=place(),s=displayData(),dec=s.decor;
+    const room=place(),s=displayData(),dec=s.decor,targets=destinations();
     const quilt=i=>{
       const member=room?.members?.find(m=>m.slot===i);
       const mine=!guest()&&ownSlot()===i;
       const label=mine?'我的床位':live()?(member?(member.name||'室友'):'空床位'):'可换到此处';
       const active=room?.seats?.includes(i),shade=dormOption('duvet',s.members[i].decor.duvet)[3];
-      const key=mine?'shop':!live()?'switch':'';
-      const tag=key?'button':'div';
-      return `<${tag} class="rm-bed ${mine?'rm-mine':''}" ${key?'data-act="dorm-'+key+'" data-val="'+i+'"':''}>
+      const meet=!mine&&targets.includes(member?.id);
+      const action=meet?`data-act="meet" data-val="${esc(member.id)}" aria-label="传送到${esc(label)}身边"`:
+        mine||!live()?`data-act="dorm-${mine?'shop':'switch'}" data-val="${i}"`:'';
+      const tag=action?'button':'div';
+      return `<${tag} class="rm-bed ${mine?'rm-mine':''}" ${action}>
           <i class="rm-quilt" style="--rm-cloth:${shade}"><b></b><em>${slotTag(i)}</em></i>
-          <span>${esc(label)}${active?' · 在座':''}</span></${tag}>`;
+          <span>${meet?'<strong>传送</strong> · ':''}${esc(label)}${active?' · 在座':''}</span></${tag}>`;
     };
     return `<div class="rm-layout" aria-label="四人间平面图">
       <div class="rm-window" style="--rm-drape:${dormOption('curtain',dec.curtain)[3]}"><b>窗</b></div>
@@ -2167,7 +2193,7 @@ const roomiesUI=(()=>{
         <h3>${own?slotTag(n)+' 号床 · '+role(n):'欢迎来串寝'}</h3>
         ${shared&&own?' <p>'+esc(when(joined?.joined))+' 入住，四人在座的重聚日共 '+(house?.reunions|0)+' 天。</p>':''}
         ${extra}
-        <div class="row wrap">${actions}</div>
+        <div class="row wrap">${actions}${shared&&indoor==='dorm'?control('online','找同学','people','','hollow small'):''}</div>
         ${own&&shared?'<small>三位室友在同一世界输入寝室码，收到申请后到「信箱」核对。</small>':''}
         ${personal?control('online','和现实室友一起住','people','','hollow small'):''}
       </article>
@@ -2273,7 +2299,7 @@ const roomiesUI=(()=>{
     sync();
     const personal=!online()&&!pending();
     const title=sectionTop('西山七舍　/　'+(personal?'单人漫游':guest()?'访客':'主世界'),'我的寝室',
-      control('map','七舍位置','pin','','hollow small'));
+      indoor==='dorm'?control('travel','地图传送','map','','hollow small'):control('map','七舍位置','pin','','hollow small'));
     if(!personal&&!live()){
       const waiting=pending()||enabled();
       return `<div class="rm-page">${title}<article class="rm-panel">
@@ -2329,7 +2355,8 @@ const roomiesUI=(()=>{
     switch(cmd){
       case 'dorm-tab':changeTab(arg);return;
       case 'dorm-map':openMapAt('xibed');return;
-      case 'dorm-online':openPage('online');return;
+      case 'dorm-travel':openMapAt();return;
+      case 'dorm-online':dispatch('page','online');return;
       case 'dorm-switch':chooseBed(+arg);return;
       case 'dorm-enter':await travel();return;
       case 'dorm-visit':await travel(true);return;
@@ -2409,11 +2436,13 @@ const roomiesUI=(()=>{
     }
     render(true);
   }
-  function keydown(e){
+  function keydown(e,k=e.code){
     if(e.repeat||!active()||!mode.spot||panelKey||e.metaKey||e.altKey||e.ctrlKey)return false;
-    if(e.code==='Enter'&&live()){openChat();return true}
-    if(e.code==='KeyP'){modulesUI.album?.snap?.();return true}
+    if(k==='KeyM'){openMapAt();return true}
+    if(k==='KeyO'&&live()){dispatch('page','online');return true}
+    if(k==='Enter'&&live()){openChat();return true}
+    if(k==='KeyP'){modulesUI.album?.snap?.();return true}
     return false;
   }
-  return {enter,initialize,page,mount,unmount,action,onEvent,onStatus,tick,offers,controls,view,rotate,end,pose,keydown};
+  return {enter,meet,initialize,page,mount,unmount,action,onEvent,onStatus,tick,offers,controls,view,rotate,end,pose,keydown};
 })();

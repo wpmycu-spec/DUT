@@ -122,10 +122,10 @@ function roomTitle(id){
 }
 async function meetPeer(id){
  const old=net.status();
- const res=net.social().enabled?await net.act('meet',{target:id}):{ok:true,pos:net.peers().find(s=>s.id===id)};
- if(activeScene!=='walk'||!old.online||net.status().id!==old.id||creator)return false;
+ const res=net.social().enabled?await modulesUI.dorm.meet(id):{ok:true,pos:net.peers().find(s=>s.id===id)};
+ if(!res||activeScene!=='walk'||!old.online||net.status().id!==old.id||creator)return false;
  const q=res.pos;
- if(!res.ok||!q||![q.x,q.z,q.y,q.yaw].every(Number.isFinite)){
+ if(!res.ok||!q||q.id!==id||![q.x,q.z,q.y,q.yaw].every(Number.isFinite)){
   toast(res.message||'暂时无法会合，请先邀请对方组队。','people');return false
  }
  if(q.room==='dorm'&&indoor!=='dorm'){
@@ -137,12 +137,13 @@ async function meetPeer(id){
  if(key&&rooms[key]){
   if(myRoomId()!==q.room)enterRoom(key,q.room.startsWith('class_')?q.room.slice(6):'',true);
  }else if(!q.room){
-  indoor='';outdoorEntry=null;roomOrigin='';
+  indoor='';outdoorEntry=null;roomOrigin='';walker.third=profile.third;
  }else return;
  let found=null;
  for(let offset of [1.45,2.18,3.8,6]){
   for(let i=0;i<24;i++){
    let a=q.yaw-1.55+i*TAU/24,x=q.x+offset*sin(a),z=q.z+offset*cos(a);
+   if(indoor==='dorm'&&!rooms.dorm.contains(x,z))continue;
    const h=floorAt(x,z,q.y);
    if(indoor&&(abs(x-rooms[indoor].x)>16||abs(z)>15)||!passable(x,z,.38,h))continue;
    if(abs(h-q.y)>1.5||B.traffic?.blocked(x,z,.56,0,h))continue;
@@ -154,7 +155,7 @@ async function meetPeer(id){
   placeWalker(q.x+2,q.z, -PI/2,0);
   walker.fly=true;walker.grounded=false;walker.y=clamp(q.y,walker.floor+.62,344);
  }else{
-  const {x,z}=found||{x:q.x+2,z:q.z};
+  const {x,z}=found||(indoor==='dorm'?rooms.dorm:{x:q.x+2,z:q.z});
   placeWalker(x,z,atan2(q.x-x,z-q.z),-.173,q.y);
  }
  count('met');toast('已到 '+q.name+' 身旁，可以一起合影了','people',undefined,id);updateHUD(true);return true

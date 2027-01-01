@@ -1,5 +1,8 @@
 // The host serves this same single-file game. No discovery or external API.
 // Opening the page alone never publishes a player's position.
+function canTravelTo(s,p){
+ return p.online!==false&&(!s.enabled||p.canMeet||s.openVisits?.includes(p.id))
+}
 function createCampusNetwork(onChange=()=>{},onChat=()=>{},onEvent=()=>{}){
   const centers=new Map([
     ['class',5200],['class_two',5200],['class_z1',5200],['class_z2',5200],['class_grad',5200],
@@ -682,6 +685,9 @@ function createCampusNetwork(onChange=()=>{},onChat=()=>{},onEvent=()=>{}){
       if(res.status!==200)return {ok:false,message:'房主未能处理这次操作。'};
       const data=await res.json();
       if(link!==s||s.abort!==stream||typeof data?.ok!=='boolean')throw Error();
+      // Different private rooms share the same scene and entrance coordinates.
+      // Re-send a complete pose even when neither the desk nor the camera moved.
+      if(data.ok&&data.dorm?.active&&(kind==='meet'||kind==='dorm'&&payload.op==='entry'))s.lastPose=null;
       return data;
     }catch{return {ok:false,message:'连接中断，请确认当前状态后再试。'}}
     finally{clearTimeout(timer);stream.signal.removeEventListener('abort',cancel)}

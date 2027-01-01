@@ -144,6 +144,20 @@ class Plugin:
         grant = self.grant(uid, now)
         return row["rid"] if grant and grant["rid"] == row["rid"] else ""
 
+    def meeting_routes(self, uid):
+        """Only active occupants of the viewer's home or current visitor pass."""
+        routes = {}
+        for kind, permit in (("home", self.member(uid)), ("visit", self.grant(uid, int(time.time())))):
+            if not permit:
+                continue
+            rid = permit["rid"]
+            for row in self.run("SELECT uid FROM dorm_active WHERE rid=? AND uid<>?", (rid, uid)):
+                # A departed or expired visitor can still have an active row
+                # until the next tick. Never use the shared scene ID as proof.
+                if self.scope(row["uid"]) == rid:
+                    routes[row["uid"]] = kind
+        return routes
+
     def leave(self, uid):
         now = int(time.time())
         self.run("UPDATE dorm_active SET away=? WHERE uid=?", (now, uid))
@@ -425,7 +439,12 @@ class Plugin:
         rid = permit["rid"]
         active = self.active(uid)
         if active and active["rid"] != rid:
-            return fail("请先从当前寝室出门。")
+            if data.get("switch") is not True:
+                return fail("请先从当前寝室出门。")
+            # The new permit is valid. Release the old seat and its facing in
+            # the same transaction, without giving up the visitor pass.
+            self.run("DELETE FROM dorm_active WHERE uid=?", (uid,))
+            self.changed(active["rid"])
         if visit:
             self.run("UPDATE dorm_pass SET away=0 WHERE uid=?", (uid,))
         self.run("INSERT OR REPLACE INTO dorm_active(uid,rid,entered) VALUES (?,?,?)", (uid, rid, now))

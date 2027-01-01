@@ -30,7 +30,7 @@ class Roommates(unittest.TestCase):
         self.start()
 
     def start(self):
-        self.host = Community(self.path, modules=("dorm",))
+        self.host = Community(self.path, modules=("dorm",), campus_visits=True)
         self.d = self.host.extensions["dorm"]
         self.students = {}
         for i in range(8):
@@ -173,6 +173,79 @@ class Roommates(unittest.TestCase):
         self.act(0, "revoke", ticket=ticket)
         self.move(1, True, 423)
         self.assertFalse(self.state(1)["active"])
+
+    def test_meet_requires_both_location_sharing_and_dorm_access(self):
+        self.act(0, "create")
+        self.join(1)
+        self.act(2, "create")
+        self.enter(0)
+        self.enter(2)
+        host, viewer, other = (self.students[i] for i in range(3))
+
+        def can_meet():
+            snapshot = self.host.state(viewer)
+            person = next((c for c in snapshot["people"] if c["id"] == host.uid), {})
+            self.assertNotIn(host.uid, snapshot["openVisits"])
+            self.assertFalse({"x", "z", "room", "rid", "code"} & person.keys())
+            return person.get("canMeet", False)
+
+        def denied(peer, **data):
+            result = self.host.act(peer, "meet", dict(data, target=host.uid))
+            self.assertFalse(result["ok"], result)
+            self.assertNotIn("pos", result)
+            self.assertNotIn("dorm", result)
+
+        self.assertTrue(can_meet())
+        self.assertFalse(self.state(1)["active"])
+        denied(viewer)  # old client, no explicit admission
+        denied(other, enterDorm=True, visit=True, rid=self.d.scope(host.uid))
+        self.assertNotEqual(self.d.scope(host.uid), self.d.scope(other.uid))
+        for user, option, value in ((host, "strangers", False), (host, "invisible", True),
+                                    (viewer, "invisible", True)):
+            self.assertTrue(self.host.act(user, "privacy", {option: value})["ok"])
+            self.assertFalse(can_meet())
+            denied(viewer, enterDorm=True)
+            self.assertTrue(self.host.act(user, "privacy", {option: not value})["ok"])
+        result = self.host.act(viewer, "meet", dict(target=host.uid, enterDorm=True))
+        self.assertEqual(result["dorm"]["active"], "home")
+        self.assertEqual(result["pos"]["id"], host.uid)
+        self.assertEqual(self.host.chat(viewer, "切换中"), 423)
+        self.move(1, True)
+        self.assertTrue(self.host._scope_ok(viewer.uid, host.uid))
+        self.assertFalse(self.host._scope_ok(viewer.uid, other.uid))
+        self.assertTrue(self.host.act(viewer, "meet", dict(target=host.uid))["ok"])
+        self.assertTrue(self.host.act(host, "block", dict(target=viewer.uid, blocked=True))["ok"])
+        self.assertFalse(can_meet())
+        denied(viewer, enterDorm=True)
+
+    def test_meeting_switch_releases_desk_and_rechecks_visitor_pass(self):
+        self.act(0, "create")
+        self.join(1)
+        self.act(2, "create")
+        for i in (0, 1, 2):
+            self.enter(i)
+        self.act(1, "seat", slot=1, turned=True)
+        visitor = self.students[1]
+        invite = self.act(2, "invite", target=visitor.uid)["sent"][0]
+        meet = dict(target=self.uid(2), enterDorm=True)
+        self.assertFalse(self.host.act(visitor, "meet", meet)["ok"])
+        self.assertEqual(self.state(0)["home"]["turned"], [1])
+        self.act(1, "respond", ticket=invite["ticket"], accept=True)
+        guest = self.host.act(visitor, "meet", meet)
+        self.assertEqual(guest["dorm"]["active"], "visit")
+        self.assertNotIn("code", guest["dorm"]["visit"])
+        self.assertIsNone(visitor.pose)
+        self.assertFalse(self.state(0)["home"]["seats"])
+        self.assertFalse(self.state(0)["home"]["turned"])
+        self.move(1, True)
+        self.assertTrue(self.host._scope_ok(visitor.uid, self.uid(2)))
+        back = self.host.act(visitor, "meet", dict(target=self.uid(0), enterDorm=True))
+        self.assertEqual(back["dorm"]["active"], "home")
+        self.move(1, True)
+        self.assertTrue(self.host._scope_ok(visitor.uid, self.uid(0)))
+        self.now = self.state(1)["passUntil"]  # before the cleanup tick
+        self.assertFalse(self.host.act(visitor, "meet", meet)["ok"])
+        self.assertEqual(self.state(1)["active"], "home")
 
     def test_residents_visiting_another_room(self):
         self.act(0, "create")

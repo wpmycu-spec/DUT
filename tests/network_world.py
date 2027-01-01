@@ -322,7 +322,14 @@ def extension_cases(page):
         a.act("dorm",op="respond",ticket=ticket,accept=True)
         b.move(423,room="dorm",x=6300,z=2)
         a.act("dorm",op="entry")
-        visitor = b.act("dorm",op="entry",visit=True)["dorm"]
+        a.move(room="dorm",x=6300,z=2)
+        wait(lambda:any(p["id"]==a.uid and p["canMeet"] for p in b.social["people"]))
+        assert a.uid not in b.social["openVisits"] and not b.social["dorm"]["active"]
+        assert "pos" not in b.act("meet",False,target=a.uid)
+        assert "pos" not in c.act("meet",False,target=a.uid,enterDorm=True)
+        arrival = b.act("meet",target=a.uid,enterDorm=True)
+        assert arrival["pos"]["id"]==a.uid and arrival["pos"]["room"]=="dorm"
+        visitor = arrival["dorm"]
         b.post("chat",{"text":"刚进寝室，消息不能发到全校"},423)
         assert not a.messages and not b.messages and not c.messages
         assert visitor["visit"] and "code" not in visitor["visit"]
@@ -339,6 +346,7 @@ def extension_cases(page):
         a.act("dorm",op="revoke",ticket=badge)
         wait(lambda:any(e.get("type")=="forbidden" for e in b.events))
         b.move(423,room="dorm",x=6300,z=2)
+        assert "pos" not in b.act("meet",False,target=a.uid,enterDorm=True)
         wait(lambda:not a.people)
         for p in (a,c):
             p.act("dorm",op="exit")
