@@ -9,7 +9,7 @@ function campusClothingLight(material,crowd=false){
   if(crowd)material.defaultAttributeValues={campusPart:[0]};
   material.customProgramCacheKey=()=>crowd?'dut-crowd-4':'dut-students-3';
   material.onBeforeCompile=shader=>{
-    for(const key of ['uSunMap','uSunMatrix','uShadowOn','uShadowPitch','uTap','uLow',
+    for(const key of ['uSunMap','uSunMatrix','uPriorSunMap','uPriorSunMatrix','uShadowHistory','uShadowOn','uShadowPitch','uTap','uLow',
       'uReflection','uStreet','uMapSize','uNight','uIndoor','uSeason','uEvening','uSeasonTurn',
       'uLampSite','uLampTone','uGrain'])shader.uniforms[key]=uniforms[key];
     // portraitFinish attaches the portrait mask before compilation. The crowd,
@@ -95,7 +95,7 @@ function campusClothingLight(material,crowd=false){
           vec3 v=(uSunMatrix*vec4(p,1.)).xyz*.5+.5;
           float edge=2.*max(abs(v.x-.5),abs(v.y-.5));
           if(edge<1.&&v.z>0.&&v.z<1.){
-            float value=shTap(v.xy,v.z-.018*uShadowPitch.y,vec2(0.));
+            float value=characterShade(p,.018);
             light=mix(value,1.,max(smoothstep(.84,1.,edge),smoothstep(.59*reach,reach,d2)));
           }
         }
@@ -574,7 +574,7 @@ function buildLife(B) {
   let sun=null,receiverY=0;
   shadeMaterial.customProgramCacheKey=()=> 'dut-moving-shade-1';
   shadeMaterial.onBeforeCompile=shader=>{
-    for(const key of ['uSunMap','uSunMatrix','uShadowPitch','uTap','uShadowOn','uReflection'])shader.uniforms[key]=uniforms[key];
+    for(const key of ['uSunMap','uSunMatrix','uPriorSunMap','uPriorSunMatrix','uShadowHistory','uShadowPitch','uTap','uShadowOn','uReflection'])shader.uniforms[key]=uniforms[key];
     shader.vertexShader='attribute float directSun; varying vec4 shadePoint; varying float strokeRatio;\n'+shader.vertexShader.replace('#include <project_vertex>',`
       strokeRatio=length(instanceMatrix[2].xyz)/max(.001,length(instanceMatrix[0].xyz));
       shadePoint=vec4((modelMatrix*instanceMatrix*vec4(transformed,1.)).xyz,directSun);
@@ -587,8 +587,7 @@ function buildLife(B) {
         uv.y=max(0.,(uv.y-1.)*strokeRatio+1.);
         float cover=1.-smoothstep(.192,.985,dot(uv,uv));
         if(cover<.001)discard;
-        vec3 q=(uSunMatrix*vec4(shadePoint.xyz+vec3(0.,.095,0.),1.)).xyz*.5+.5;
-        float clear=shTap(q.xy,q.z-.049*uShadowPitch.y,vec2(0.));
+        float clear=characterShade(shadePoint.xyz+vec3(0.,.095,0.),.049);
         diffuseColor.a=opacity*shadePoint.w*clear*cover;
       }else{
         #include <map_fragment>

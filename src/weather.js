@@ -23,6 +23,25 @@ const campusWeather=(()=>{
  // won't arrive at the same hour the next day.
  const dayMinutes=24,secondsPerHour=dayMinutes*60/24,seasonHour=4,forecastSeconds=527;
  const daySeconds=dayMinutes*60,previewMinutes=3;
+ // Seconds since 04:00 as a smooth, strictly increasing function of
+ // solar hour. Each 04–08 and 16–20 band gains 10% over a uniform clock,
+ // borrowed equally from midday and midnight. No jumps at the edges.
+ const rate=PI/6,stretch=(4*secondsPerHour*.10)/sqrt(3),startAngle=sin((seasonHour-6)*rate);
+ function secondsAt(h){
+  return (h-seasonHour)*secondsPerHour+stretch*(sin((h-6)*rate)-startAngle)
+ }
+ function phaseAt(h){return secondsAt(h<seasonHour?h+24:h)}
+ function dialAt(seconds){
+  // The derivative is bounded between 52 and 68 s/hour. Three Newton
+  // iterations give a common dial for local play and any arrival time.
+  let h=seasonHour+seconds/secondsPerHour;
+  for(let i=0;i<3;i++)
+   h-=(secondsAt(h)-seconds)/(secondsPerHour+stretch*rate*cos((h-6)*rate));
+  // Snap only rounding noise at exact hour marks, including midnight.
+  const mark=round(h);
+  return (abs(h-mark)<1e-10?mark:h)%24
+ }
+ function secondsSince(h){return secondsAt(hour)-secondsAt(h)}
  const presetHours=[10,16.65,18.38,21];
  const horizonZ=[-.096,-.315,.156,.471];
  // The same bank of clouds should not sit over the pavilion all year.
@@ -37,7 +56,7 @@ const campusWeather=(()=>{
  const winterBearing=atan2(1.73,-3.88)-atan2(winterSun.z,winterSun.x);
  let kind='season',mode='fixed',hour=10,front=0,rotate=false,fall=1,mist=0,dirty=false,prevLight=-1;
  // Selecting the same dawn or dusk again can restart a local performance.
- let clockRevision=0,world=null;
+ let clockRevision=0,world=null,phase=phaseAt(hour);
  function inks(a){
   if(a===dawn)a=dawnLight[season];
   if(a===daylight[1])a=eveningLight[season][1];
@@ -51,6 +70,7 @@ const campusWeather=(()=>{
   kind=Object.hasOwn(skyNames,p.weather)?p.weather:'season';
   mode=Object.hasOwn(timeNames,p.skyTime)?p.skyTime:'fixed';
   hour=mode==='sunrise'?6:mode==='sunset'?18:Number.isFinite(p.skyHour)&&p.skyHour>=0&&p.skyHour<24?p.skyHour:10;
+  phase=phaseAt(hour);
   rotate=p.autoSeason===true;
   front=Number.isFinite(p.weatherPhase)&&p.weatherPhase>=0&&p.weatherPhase<1?p.weatherPhase*forecastSeconds:0;
   dirty=true;
@@ -62,9 +82,20 @@ const campusWeather=(()=>{
   const skyHour=p.skyTime==='auto'?p.skyHour:p.skyTime==='sunrise'?6:p.skyTime==='sunset'?18:presetHours[period];
   restore({weather:'auto',skyTime:'auto',skyHour,weatherPhase:p.weatherPhase,autoSeason:true})
  }
- function joinWorld(now,paused,outside){
-  if(!world)world={now,paused,personal:outside||{season,period,...capture()},slot:sunSlot,until:0,last:0};
-  update(0)
+ function joinWorld(now,paused,outside,report){
+  if(!world)world={now,paused,personal:outside||{season,period,...capture()},slot:sunSlot,until:0,last:0,
+   weather:'auto',revision:-1};
+  if(!applyWorldWeather(report))update(0)
+ }
+ // Acknowledgement and room updates may arrive in either order. A new
+ // decision ends any local preview. Ordinary roster updates do not.
+ function applyWorldWeather(report){
+  if(!world||!report||typeof report.weather!=='string'||!Object.hasOwn(skyNames,report.weather)||
+     !Number.isSafeInteger(report.revision)||report.revision<0||report.revision<=world.revision)return false;
+  world.revision=report.revision;world.weather=report.weather;
+  world.until=0;dirty=true;
+  if(!world.paused())update(0);
+  return true
  }
  function leaveWorld(){
   const {personal,slot}=world;
@@ -90,11 +121,11 @@ const campusWeather=(()=>{
    clockRevision++;mirrorTime=-100;shadowPreset=-1
   }
   world.last=t;world.until=0;
-  kind=mode='auto';rotate=true;
+  kind=world.weather;mode='auto';rotate=true;
   // Anchor day zero at 04:00. No local time zone, join order, frame count
   // or accumulated delta enters the forecast, even after a suspended tab.
   const next=floor(t/daySeconds)%4;
-  hour=(seasonHour+t%daySeconds/secondsPerHour)%24;
+  phase=t%daySeconds;hour=dialAt(phase);
   front=t%forecastSeconds;
   if(next!==season){
    season=next;setLighting(period,sunSlot);mirrorTime=-100
@@ -117,6 +148,7 @@ const campusWeather=(()=>{
   if(mode==='fixed')hour=presetHours[period];
   mode=value;
   if(mode==='sunrise'||mode==='sunset')hour=mode==='sunrise'?6:18;
+  phase=phaseAt(hour);
   setLighting(period,sunSlot);
   dirty=true;update(0)
  }
@@ -219,11 +251,11 @@ const campusWeather=(()=>{
    // part of the night, before dawn, even if a step crosses midnight.
    // Apply rounding once, before both the calendar and the leaf blend
    // read the hour. Repeated half-second steps can stop just shy of 4.
-   let next=hour+dt/secondsPerHour;
-   const boundary=seasonHour+24*round((next-seasonHour)/24);
-   if(abs(next-boundary)<1e-9)next=boundary;
-   const days=floor((next-seasonHour)/24)-floor((hour-seasonHour)/24);
-   hour=next%24;
+   let next=phase+dt;
+   const boundary=daySeconds*round(next/daySeconds);
+   if(abs(next-boundary)<1e-7)next=boundary;
+   const days=floor(next/daySeconds);
+   phase=next%daySeconds;hour=dialAt(phase);
    if(rotate&&days){
     season=(season+days)%4;
     setLighting(period,sunSlot);
@@ -332,8 +364,9 @@ const campusWeather=(()=>{
   if(icon==='cloud'&&(period===0||period===3))return period?'云夜':'多云';
   return periods[period]
  }
- return {capture,restore,roam,joinWorld,leaveWorld,preview,resume,chooseTime,chooseSky,cycleSeasons,update,skySeconds,timeText,lightText,
-  skyNames,timeNames,dayMinutes,seasonHour,previewMinutes,
+ return {capture,restore,roam,joinWorld,leaveWorld,applyWorldWeather,preview,resume,chooseTime,chooseSky,cycleSeasons,update,skySeconds,timeText,lightText,
+  get worldWeather(){return world?.weather||'auto'},get worldRevision(){return world?.revision??-1},
+  skyNames,timeNames,dayMinutes,seasonHour,previewMinutes,secondsSince,
   get automatic(){return rotate&&mode==='auto'&&kind==='auto'},
   get shared(){return !!world},get previewing(){return !!world?.until},get personal(){return world?.personal},
   get period(){return currentPeriod()},get sunSlot(){return currentSlot()},

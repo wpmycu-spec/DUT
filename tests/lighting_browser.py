@@ -31,9 +31,10 @@ PROBE = r"""
   uHorizon:U(V(.957,.717,.694)),uZenith:U(V(.07,.18,.42)),uDirect:U(V(1,.588,.349))};
  const depth=new T.DataTexture(new Uint8Array(32*32*4).fill(128),32,32);
  depth.needsUpdate=true;
- Object.assign(uniforms,{uShadowOn:U(1),uTap:U(1/32),uSunMap:U(depth),uShadowBasis:U(new T.Matrix3()),
+ Object.assign(uniforms,{uLow:U(0),uShadowOn:U(1),uTap:U(1/32),uSunMap:U(depth),uShadowBasis:U(new T.Matrix3()),
   uSunMatrix:U(new T.Matrix4().makeScale(1/16,1/16,-1/16)),uShadowPitch:U(new T.Vector2(1,1/32)),
   uHaze:U(V(.80,.82,.86)),uReflection:U(0),uClip:U(2.96),uFineLight:U(0),
+  uShadowHistory:U(0),uPriorSunMap:U(depth),uPriorSunMatrix:U(new T.Matrix4()),uPriorShadowBasis:U(new T.Matrix3()),
   shadowTest:U(0),slopeTest:U(0),uChamber:U(new T.Vector4(5000,6,12,5)),
   uOpenings:U(new T.Vector4(.4,4,8,2)),uRoomSun:U(new T.Vector4())});
  function sampleMap(r,g,b){
@@ -126,6 +127,36 @@ PROBE = r"""
  const left=receiver(0),right=receiver(.006);
  if(gl.getError()||gl.isContextLost())throw Error('shadow readback');
  stats.shade={changed:left.filter((s,i)=>s!==right[i]).length,levels:new Set(left).size};
+ // Consecutive projections must blend occlusion, not two raw depths.
+ // A high-contrast boundary and different sun bases expose stale matrices.
+ const prior=new T.DataTexture(new Uint8Array(32*32*4).fill(135),32,32);
+ prior.needsUpdate=true;
+ const prevM=new T.Matrix4().makeScale(1/18,1/16,-1/16).setPosition(.144,.04,.03);
+ const prevB=new T.Matrix3().setFromMatrix4(new T.Matrix4().makeRotationY(.34));
+ const sunM=uniforms.uSunMatrix.value,basis=uniforms.uShadowBasis.value;
+ uniforms.uPriorSunMap.value=prior;
+ uniforms.uPriorSunMatrix.value=prevM;uniforms.uPriorShadowBasis.value=prevB;
+ stats.transition=[];
+ for(const simple of [0,1]){
+  uniforms.uLow.value=simple;
+  uniforms.uSunMap.value=prior;uniforms.uSunMatrix.value=prevM;uniforms.uShadowBasis.value=prevB;
+  const older=receiver(0);
+  uniforms.uSunMap.value=depth;uniforms.uSunMatrix.value=sunM;uniforms.uShadowBasis.value=basis;
+  const newer=receiver(0);
+  let error=0,changed=0;
+  for(const weight of [1,.75,.5,.25,0]){
+   uniforms.uShadowHistory.value=weight;
+   const current=receiver(0);
+   for(let i=0;i<current.length;i+=4){
+    if(weight===1&&Math.abs(older[i]-newer[i])>32)changed++;
+    const expected=older[i]*weight+newer[i]*(1-weight);
+    error=Math.max(error,Math.abs(current[i]-expected))
+   }
+  }
+  if(error>1.01||changed<100)throw Error('Shadow blend '+[changed,error]);
+  stats.transition.push({changed,error});
+ }
+ uniforms.uLow.value=0;
  // The camera is at zero, the water at 3 m, the wall at 6 m. In a
  // mirror only the half-ray beyond the water should have accumulated
  // haze. Compare it with the same half in the normal view.

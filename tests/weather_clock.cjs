@@ -32,6 +32,35 @@ const build=Function('THREE','WORLD',[
    }}`].join('\n'));
 const make=()=>build(T,map);
 const day=1440,year=4*day,epoch=Math.ceil(1700000000/(year*2))*year*2;
+const seconds=h=>(h-4)*60+24/Math.sqrt(3)*(Math.sin((h-6)*Math.PI/6)+Math.sqrt(3)/2);
+test('24-minute day, longer dawn and dusk, uniform real-time ceremonies',()=>{
+ const local=make(),host=make();
+ assert.equal(local.w.dayMinutes,24);
+ local.set(0,0,{skyTime:'auto',skyHour:4});host.join(epoch);
+ let last=0;
+ for(const [t,h] of [[0,4],[132,6],[264,8],[492,12],[720,16],[852,18],[984,20],[1212,0],[1440,4]]){
+  for(const s of [local.sample(0,t-last),host.sample(epoch+t)]){
+   assert(Math.abs(s.skyHour-h)<1e-8,'bad hour '+t+' -> '+s.skyHour)
+  }
+  last=t
+ }
+ for(const h of [6,18]){
+  local.set(1,0,{skyTime:'auto',skyHour:h});
+  for(const step of [11,3,24,3,11]){
+   const before=local.w.secondsSince(h);local.w.update(step);
+   assert(Math.abs(local.w.secondsSince(h)-before-step)<1e-8)
+  }
+ }
+ const world=make();world.join(epoch);
+ let prev=4,rate=0;
+ for(let i=1;i<=day*4;i++){
+  const value=world.sample(epoch+i/4).skyHour;
+  const speed=(value-prev+(value<prev?24:0))*4;
+  assert(speed>1/68&&speed<1/52);
+  if(rate)assert(Math.abs(rate-speed)<.00001,'clock discontinuity');
+  rate=speed;prev=value
+ }
+});
 
 test('saved school hours and the moving clock share the twelve seasonal light cues',()=>{
  const scene=make();
@@ -62,9 +91,9 @@ test('old single-player presets start moving, while film and festival clocks rem
  const a=make();
  for(const [p,h] of [10,16.65,18.38,21].entries()){
   a.set(2,p,{skyTime:'fixed',weather:'snow',autoSeason:false,skyHour:1});
-  const s=a.sample(0,60);
+  const s=a.sample(0,seconds(h+1)-seconds(h));
   assert(s.autoSeason&&s.weather==='auto'&&s.skyTime==='auto');
-  assert.equal(s.skyHour,h+1);
+  assert(Math.abs(s.skyHour-h-1)<1e-10);
   a.w.restore({skyTime:'fixed',weather:'clear'});
   const frozen=a.w.capture();
   a.w.update(1900);
@@ -98,7 +127,9 @@ test('a suspended laptop and a late arrival draw the same four seasons, clouds a
   if(i%45===0||i%day===0||i%day===day-1)assert.deepEqual(x,b.sample(t,1200));
   assert.equal(x.season,Math.floor(i/day)%4);
   assert.equal(x.ground,x.season===3);
-  assert.equal(x.clock,Math.floor(4+i/60)%24+'点');
+  const stamped=x.skyHour<4?x.skyHour+24:x.skyHour;
+  assert(Math.abs(seconds(stamped)-i%day)<1e-7);
+  assert.equal(x.clock,Math.floor(stamped+1e-9)%24+'点');
   assert(x.sun.every(Number.isFinite)&&Math.abs(Math.hypot(...x.sun)-1)<1e-8);
   const [u,v,z,veil]=x.deck;
   assert(Math.hypot(u,v)<1+z&&veil>=0&&veil<=1,'clouds left the projected sky');
@@ -123,7 +154,7 @@ test('season changes retain moon position and the snow bounce fades before the c
  a.join(epoch-60);
  for(let i=0;i<4;i++){
   const t=epoch+i*day;
-  const frames=[-30,-15,-1/60,0,1/60,15,30].map(dt=>a.sample(t+dt));
+  const frames=[seconds(3.5),seconds(3.75),-1/60,0,1/60,seconds(4.25),seconds(4.5)].map(dt=>a.sample(t+dt));
   const [early,settling,before,at,after,rising,late]=frames;
   assert.equal(before.season,(i+3)%4);
   assert.equal(at.season,i);
@@ -152,8 +183,9 @@ test('season changes retain moon position and the snow bounce fades before the c
 });
 test('accumulated local time, saved time and season weights agree on the same dawn',()=>{
  const local=make(),saved=make(),host=make();
+ host.join(epoch);
  for(const step of [.5,1/30,1/60])for(let s=0;s<4;s++){
-  const start=2.65,frames=Math.round((4-start)*60/step);
+  const start=host.sample(epoch+year*(1+s)+day-90).skyHour,frames=Math.round(90/step);
   local.set(s,0,{skyTime:'auto',skyHour:start});
   for(let i=1;i<frames;i++)local.w.update(step);
   const before=local.sample(0),at=local.sample(0,step);
@@ -172,7 +204,7 @@ test('accumulated local time, saved time and season weights agree on the same da
  local.set(1,0,{skyTime:'auto',skyHour:4-5e-10});
  assert.equal(local.sample(0,1/60).season,2);
  local.set(3,0,{skyTime:'auto',skyHour:3.99});
- assert.equal(local.sample(0,3*day+.6).season,3);
+ assert.equal(local.sample(0,3*day-seconds(3.99)).season,3);
 });
 test('bud, leaf and dormant weights cross each dawn continuously and match on a late join',()=>{
  const early=make(),late=make();
@@ -185,7 +217,7 @@ test('bud, leaf and dormant weights cross each dawn continuously and match on a 
    assert(v.every(x=>x>=0&&x<=1));
    assert(Math.abs(v.reduce((a,b)=>a+b)-1)<1e-8);
    if(last)assert(v.every((w,i)=>Math.abs(w-last[i])<.005));
-   if(Math.abs(dt)>80)assert.equal(v[s.season],1);
+   if(s.skyHour<2.68||s.skyHour>5.32)assert.equal(v[s.season],1);
    if(s.season===3)assert.equal(v[3],1,'winter renders only the dormant prefix');
    if(dt===0){
     if(season===0||season===3)assert.equal(v[3],1);
@@ -217,7 +249,8 @@ test('daybreak mist rolls in gradually and a dense local fog never leaks to a pe
   assert(Math.abs(s.mist-prev)<.035,'mist jumped at dawn');
   prev=s.mist;
  }
- const t=epoch+year+114;
+ // Choose a morning that overlaps the maximum of the 527 s weather front.
+ const t=epoch+year*1+132;
  const dawn=a.sample(t);
  assert.deepEqual(dawn,b.sample(t,1200));
  assert(dawn.mist>.99&&dawn.icon==='fog'&&dawn.skyTime==='auto');
@@ -237,7 +270,7 @@ test('a warm shower becomes snow in winter. Local clocks and frame budgets canno
   const x=a.sample(sample,199);
   assert.equal(x.icon,season===3?'snow':'rain');
   assert.equal(x.mask[0],season===3?0:1);
-  assert.deepEqual(x,a.sample(sample,1440));
+  assert.deepEqual(x,a.sample(sample,day));
   const clear=a.sample(sample+100);
   assert.equal(clear.mask[0],0);assert.equal(clear.mask[1],0)
  }
