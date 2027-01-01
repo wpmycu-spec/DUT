@@ -572,10 +572,11 @@ function gates(){
     previous=wrist
   }
   assert(wave.distanceTo(previous)<.001);
-  welcome(2);assert.equal(guide.speech,0);
+  welcome(1);assert(guide.speech>0,'学 in 新同学');
+  welcome(1.75);assert(guide.speech>.8);
+  welcome(1.75,0,'reunion');assert.equal(guide.speech,0);
   welcome(2,0,'reunion');assert(guide.speech>.8);
-  welcome(1.5);assert(guide.speech>.8);
-  welcome(1.5,0,'reunion');assert.equal(guide.speech,0);
+  welcome(2.25);assert.equal(guide.speech,0);
   welcome(-1.5);
   assert.equal(guide.speech,0);
   assert.equal(guide.duty,'guide');

@@ -56,6 +56,12 @@ def decode(js):
         for(const key of voiceKeys){
             const raw=Uint8Array.from(atob(CAMPUS_VOICE[key].split(',')[1]),c=>c.charCodeAt(0));
             const clip=await ctx.decodeAudioData(raw.buffer), pcm=clip.getChannelData(0);
+            if(key==='welcome'){
+                // The old edit cut off 学 even though the full line passed the level check.
+                const xue=pcm.subarray(.95*clip.sampleRate,1.15*clip.sampleRate);
+                const rms=Math.sqrt(xue.reduce((sum,x)=>sum+x*x,0)/xue.length);
+                if(!(rms>.02))throw new Error('Missing 学 in 新同学');
+            }
             let energy=0,peak=0;
             for(const x of pcm){energy+=x*x;peak=Math.max(peak,Math.abs(x))}
             stats[key]=[clip.duration,Math.sqrt(energy/pcm.length),peak];
