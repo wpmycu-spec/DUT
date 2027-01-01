@@ -445,7 +445,7 @@ function arrive(resume=false,lake=false){
   if(resume)scenicWalk.resume(t);
   if(resume&&walker.third&&firstLakeTrial&&t.x===-329.56&&t.z===-313.63)walker.facing=-walker.yaw-.2;
  }
- if(!resume&&(profile.character==='gentian'||profile.character==='reen'))walker.third=profile.third=true;
+ if(!resume&&['midolan','gentian','reen'].includes(profile.character))walker.third=profile.third=true;
  displayOff=profile.immersive;dom('backUI').hidden=!displayOff;queueDraw();
  profile.arrived=true;saveProgress();updateHUD(true);
  if(!resume)visitStop(lake?'lake':'west',true);
