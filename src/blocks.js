@@ -385,7 +385,7 @@ function blockRoof(edge,p,type,level,color,red,bare){
    f.box(x,level+1.72,z+1.689,3.4,.132,.352,'#d5d3c8');
    const u=x+side*3.263;
    if(fits(u,z,2.1,2.72)){
-    f.box(u,level+.431,z,1.963,.924,2.532,'#adb3ae',0,'ventTandem');
+    f.extractor(u,level+.431,z,1.963,.924,2.532,'#adb3ae','ventTandem');
     f.box(u,level+.061,z,2.074,.184,2.651,'#737e7e',0,'metal');
     // One service run per roof. Bend into the roof clear of the next
     // enclosure. Test each leg separately on L-shaped footprints.
@@ -417,9 +417,13 @@ function blockRoof(edge,p,type,level,color,red,bare){
   for(const x of [0,-len*.25,len*.25]){
    if(w<1.7||!fits(x,z,w+.38,d+.38))continue;
    f.box(x,level+.014,z,w+.24,.162,d+.24,'#adb0a9');
-   const vent=type==='tower';
-   f.box(x,level+.055,z,w,.193,d,vent?'#a1aaa9':'#64808b',0,vent?'ventPair':'smokedGlass');
-   if(!vent)f.box(x,level+.098,z,.157,.16,d+.046,'#b1b9b3');
+   if(type==='tower'){
+    f.extractor(x,level+.055,z,w,.193,d,'#a1aaa9','ventPair');
+    // The central bolts stand proud of the mesh on the low service deck.
+    return max(.19,.1515+.177*.157*w)
+   }
+   f.box(x,level+.055,z,w,.193,d,'#64808b',0,'smokedGlass');
+   f.box(x,level+.098,z,.157,.16,d+.046,'#b1b9b3');
    break
   }
  }
@@ -770,7 +774,7 @@ function* secondaryBlocks(B){
   if(!crown&&sites.length){
    forcedLOD=1;
    for(const [x,z] of sites){
-    footprint.roof=max(footprint.roof,roof+1.18);
+    footprint.roof=max(footprint.roof,roof+1.19);
     B.box(x,roof+.463,z,3.58,.98,2.13,'#bdbbb3');
     B.box(x,roof+.061,z,3.806,.187,2.374,'#787d79',0,'metal');
     B.extractor(x,roof+1.005,z,3.76,.15,2.4,'#d9d7c9','ventPair');
