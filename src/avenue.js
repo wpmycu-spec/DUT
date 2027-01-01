@@ -1079,10 +1079,78 @@ function* assembleAvenue(B){
     };
     return mat
   }
+  // The trellis curves across forty metres. Instances stay in their
+  // seeded growth order. A bit per short section lets a turn reuse the
+  // same packed rows until a section crosses the edge of the lens.
+  function roseSections(group,bloom){
+    const {instanceMatrix:matrix,instanceColor:tone,boundingSphere:sphere}=group;
+    const {cane,position,distant}=group.geometry.attributes;
+    const boxes=Array.from({length:24},()=>new T.Box3());
+    const bits=new Uint32Array(matrix.count),m=mat4(),v=V3();
+    // Distance morphs interpolate two positions. Closing a cup only
+    // contracts XY and lifts Z by at most .165 * .6 in local space.
+    let radius=0,all=0;
+    for(const attr of [position,distant])for(let i=0;i<attr.count;i++)
+      radius=max(radius,v.fromBufferAttribute(attr,i).length());
+    if(bloom)radius+=.1;
+    for(let i=0;i<bits.length;i++){
+      group.getMatrixAt(i,m);
+      const x=m.elements[12],t=.5+.5*(x-sphere.center.x)/sphere.radius;
+      const j=clamp(floor(t*boxes.length),0,boxes.length-1),box=boxes[j];
+      bits[i]=1<<j;all|=bits[i];
+      const r=m.getMaxScaleOnAxis()*radius;
+      box.expandByPoint(v.setFromMatrixPosition(m).addScalar(-r));
+      box.expandByPoint(v.setFromMatrixPosition(m).addScalar(r));
+      // Each blossom can retreat all the way to its own packed fork.
+      if(bloom)box.expandByPoint(v.fromBufferAttribute(cane,i).multiplyScalar(12).applyMatrix4(m))
+    }
+    for(const box of boxes)box.expandByScalar(.025);
+    const views=[];
+    let count;
+    function select(view,pass){
+      if(!group.visible)return;
+      let mask=0;
+      for(let j=0;j<boxes.length;j++)if((all&1<<j)&&view.intersectsBox(boxes[j]))mask|=1<<j;
+      if(mask===all)return;
+      count=group.count;
+      if(!mask){group.visible=false;return}
+      // Mirror and eye keep separate buffers. The shadow pass always
+      // uses the complete, unmodified seasonal prefix.
+      const slot=views[pass]??={matrix:matrix.clone().setUsage(T.DynamicDrawUsage),
+        tone:tone.clone().setUsage(T.DynamicDrawUsage),cane:cane.clone().setUsage(T.DynamicDrawUsage),
+        prefix:new Uint16Array(bits.length+1)};
+      if(slot.mask!==mask){
+        let n=0;
+        for(let i=0;i<bits.length;i++){
+          if(bits[i]&mask){
+            slot.matrix.copyAt(n,matrix,i);slot.tone.copyAt(n,tone,i);slot.cane.copyAt(n,cane,i);
+            n++
+          }
+          slot.prefix[i+1]=n
+        }
+        for(const attr of [slot.matrix,slot.tone,slot.cane]){
+          const pending=attr.updateRanges?.[0],end=n*attr.itemSize;
+          if(pending)pending.count=max(pending.count,end);
+          else attr.addUpdateRange?.(0,end);
+          attr.needsUpdate=true
+        }
+        slot.mask=mask
+      }
+      group.count=slot.prefix[count];group.visible=!!group.count;
+      group.instanceMatrix=slot.matrix;group.instanceColor=slot.tone;
+      group.geometry.attributes.cane=slot.cane
+    }
+    function restore(){
+      if(count===undefined)return;
+      group.count=count;group.visible=true;count=undefined;
+      group.instanceMatrix=matrix;group.instanceColor=tone;group.geometry.attributes.cane=cane
+    }
+    return {select,restore,group}
+  }
   function roses(){
     if(!buds.length)return;
     const o=new THREE.Object3D(),color=new THREE.Color(),inverse=new THREE.Quaternion(),crowns=new Map();
-    const map=trellisAtlas();
+    const map=trellisAtlas(),runs=[];
     for(const [points,bloom] of [[leaves,false],[buds,true]]){
       const blades=[],shape=roseShape(bloom,blades);
       // One immutable order for both levels. Keep the central flower of
@@ -1126,6 +1194,7 @@ function* assembleAvenue(B){
       }
       // The first frame may already be a sparse winter view.
       group.computeBoundingSphere();group.boundingSphere.radius+=.19;
+      runs.push(roseSections(group,bloom));
       B.tick((elapsed,dt,c)=>{
         const d=hypot(c.x+396.5,c.z+451.33,(c.h??8.55)-8.55);
         // The canes share the level-1 detail band. Even at a reduced view
@@ -1147,6 +1216,14 @@ function* assembleAvenue(B){
         state.y=fade;state.z=smooth((end-d)/13);
         group.count=min(count,Math.ceil(count*state.x))
       });
+    }
+    const view=new T.Frustum(),lens=mat4();
+    function restore(){for(const row of runs)row.restore()}
+    B.trellisView=(cam,projection)=>{
+      if(!cam.isPerspectiveCamera||!runs[0].group.visible&&!runs[1].group.visible)return;
+      view.setFromProjectionMatrix(lens.multiplyMatrices(projection,cam.matrixWorldInverse));
+      for(const row of runs)row.select(view,cam===camera?0:1);
+      return restore
     }
   }
 

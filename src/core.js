@@ -519,6 +519,7 @@ class CampusFaces{
   g.setAttribute('normal',attribute(this.n,3,n,true));
   g.setAttribute('finish',attribute(this.c,4,n,true));
   if(this.uv)g.setAttribute('uv',attribute(this.uv,2,n));
+  if(this.walls)g.userData.walls=new Float64Array(this.walls);
   g.setIndex(attribute(this.idx,1,this.indexCount));
   this.p=this.n=this.c=this.idx=this.uv=null;
   return g
@@ -566,7 +567,23 @@ function polygonFace(points,c,m,uv=null,nrm=null,bb=null){
    bb.uv[j*2]=u;bb.uv[j*2+1]=v
   }
   if(i>1){bb.idx[bb.indexCount++]=start;bb.idx[bb.indexCount++]=j-1;bb.idx[bb.indexCount++]=j}
- }shapeStats.faces++;
+ }
+ // The panes on a continuous facade are shaded on the solid wall.
+ // Keep only rectangular, upright, opaque quads, never the bounding
+ // rectangle of separate bays or a facade with a real opening.
+ if(points.length===4&&bb.lod===0&&!cycleRecord&&a[0]<3800&&
+    (mat>=20&&mat<=23||mat===MM.brick||mat===MM.stone||mat===MM.glass||mat===MM.ashlar)){
+  const e=points[3];
+  if(a[1]===b[1]&&d[1]===e[1]&&e[0]===a[0]&&e[2]===a[2]&&b[0]===d[0]&&b[2]===d[2]){
+   // Take the actual uploaded corners. Inset by the same 2.6% as
+   // the box faces. Zero thickness distinguishes a two-sided sheet.
+   const i=start*3,p=bb.p,x=p[i],y=p[i+1],z=p[i+2];
+   const u=p[i+3]-x,v=p[i+5]-z,h=p[i+7]-y;
+   if(abs(h)>2.7&&u*u+v*v>4.6*4.6)
+    (bb.walls??=[]).push(x+u*.5,y+h*.5,z+v*.5,u*.487,v*.487,abs(h)*.487,0,0)
+  }
+ }
+ shapeStats.faces++;
 }
 // At a sloping verge the first row of glass must end on a sill, not
 // in the soil. Keep whole upper storeys and the original occupied-room

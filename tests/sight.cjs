@@ -153,7 +153,33 @@ add(12,3,-9,17,10,.36,-.41);
 add(0,3,-15,7,7,6,.55);
 add(0,3,-2,14,9,2,.01,false);
 for(let n=0;n<6;n++)add(-20+40*rand(),3+4*rand(),-20-30*rand(),6+20*rand(),7+10*rand(),.32+rand()*11,rand()*Math.PI);
-function hit(origin,u,limit){
+function addPanel(){
+ const build=Function('THREE','WORLD',fs.readFileSync(path.join(root,'src/core.js'),'utf8')+
+  '\nconst cycleRecord=null;return (points,mat,lod)=>{const q=new CampusFaces(lod);polygonFace(points,"#fafafa",mat,null,null,q);return q.geometry()}')(T,require('../assets/world.json'));
+ const points=[[-17,-4,-19],[10,-4,-11],[10,9,-11],[-17,9,-19]];
+ const g=build(points,20,0);
+ assert.equal(g.userData.walls.length,8);
+ for(const [p,m,l] of [
+  [points,'leaf',0],[points,20,1],[[...points,[-17,1,-19]],20,0],
+  [[[-17,-3,-19],...points.slice(1)],20,0],
+  [points.map(([x,y,z])=>[x,y*.1,z]),20,0],
+  [points.map(([x,y,z])=>[x*.1,y,z*.1]),20,0]
+ ])assert(!build(p,m,l).userData.walls);
+ const o=new T.Mesh(g,solidMat);
+ solidMat.side=T.DoubleSide;
+ g.computeBoundingSphere();o.updateMatrixWorld();
+ savedMeshes.push({x:-3.5,y:2.5,z:-15,lod:0,obj:o});staticStage.children.push(o);
+ const inv=new T.Matrix4().makeBasis(new T.Vector3(27,0,8),new T.Vector3(0,13,0),
+  new T.Vector3(-8,0,27).normalize()).setPosition(-3.5,2.5,-15).invert();
+ shapes.push({inv,o,flat:true});
+ return o
+}
+const panel=addPanel();
+function hit(origin,u,limit,flat){
+ if(flat){
+  const t=-origin.z/u.z;
+  return t>=camera.near&&t<=limit&&Math.abs(origin.x+t*u.x)<=.5&&Math.abs(origin.y+t*u.y)<=.5
+ }
  const start=[origin.x,origin.y,origin.z],dir=[u.x,u.y,u.z];
  let a=0,b=limit;
  for(let i=0;i<3;i++){
@@ -203,10 +229,10 @@ async function check(){
      const u=2*(j%W+(k&1)-guard)/(W-2*guard)-1;
      const v=2*(Math.floor(j/W)+(k>>1)-guard)/(H-2*guard)-1;
      dir.copy(forward).addScaledVector(up,v).addScaledVector(right,u);
-     if(!hit(origin,dir,depth[j]))break;
+     if(!hit(origin,dir,depth[j],shape.flat))break;
      for(const {p,e} of probes){
       aim.copy(dir).addScaledVector(e,-1/depth[j]);
-      if(!hit(p,aim,depth[j])||!hit(p,dir,1e5))break sample
+      if(!hit(p,aim,depth[j],shape.flat)||!hit(p,dir,1e5,shape.flat))break sample
      }
      corners++
     }
@@ -235,6 +261,15 @@ async function check(){
  }
  for(const s of shapes)s.o.visible=false;
  inspect();assert.ok(depth.every(x=>x===Infinity),'Invisible walls or parked objects cast an occlusion');
+ panel.visible=true;
+ for(const z of [0,-30]){
+  camera.position.set(0,1,z);camera.lookAt(-3.5,2.5,-15);
+  inspect(.148);assert(depth.some(Number.isFinite),'Both sides of a solid panel must cover cells');
+  solidMat.transparent=true;
+  inspect();assert(depth.every(x=>x===Infinity),'Transparent panel must never hide a cell');
+  solidMat.transparent=false;
+ }
+ panel.visible=false;
  const original=staticStage.children;
  assert.throws(()=>api.draw(),/lost context/);assert.equal(original,staticStage.children);
  assert.ok(checked>20000&&empty&&dropped>0);
@@ -766,15 +801,15 @@ async function faceRanges(){
   return g
  });
  await api.prepare();
- let stream,fail=false;
+ let stream,mirrorStream,fail=false;
  context.renderer.render=(_,cam)=>{
   let base=0;
   for(const [i,g] of meshes.entries()){
    const j=i?level:0;
-   if(cam!==camera){assert.equal(g.index,levels[j]);continue}
+   if(cam!==camera&&cam!==context.mirrorCam){assert.equal(g.index,levels[j]);continue}
    const expected=orders[j].filter(seen).flatMap(band);
-   stream??=g.index;
-   assert.equal(g.index,stream);
+   const expectedStream=cam===camera?(stream??=g.index):(mirrorStream??=g.index);
+   assert.equal(g.index,expectedStream);
    assert.deepEqual(g.drawRange,{start:base,count:expected.length});
    assert.deepEqual(Array.from(g.index.array.subarray(base,base+expected.length)),expected);
    base+=expected.length;
@@ -791,6 +826,12 @@ async function faceRanges(){
  api.draw();check();
  const before=stream.version;
  api.draw(camera.clone());check();
+ const prev=context.uniforms;
+ context.mirrorCam=camera.clone();
+ context.uniforms={uReflection:{value:1},uClip:{value:-200}};
+ api.draw(context.mirrorCam);check();
+ assert(mirrorStream&&mirrorStream!==stream);
+ delete context.mirrorCam;context.uniforms=prev;
  camera.position.x=.017;camera.updateMatrixWorld();api.draw();check();
  assert.equal(stream.version,before);
  level=1;meshes[1].setIndex(levels[1]);context.sceneryIndex.last={};

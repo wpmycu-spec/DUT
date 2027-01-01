@@ -187,6 +187,82 @@ Builder.prototype.box=originalBox;
     assert.equal(g.geometry.index.count,keep);
   }
   assert.deepEqual(update(3,-405,'',1),[true,true,false]);
+  // Reuse the normal draw entry, including the finally path after an
+  // interrupted capture. No static stage or WebGL context is needed.
+  const T=context.THREE,camera=vm.runInContext('camera',context),renderer={};
+  const draw=vm.runInNewContext(read('src/sight.js')+'\ncampusSight.draw',{
+    B,T,camera,scene,renderer,solidMat:{},viewBoxMaterial:{},staticStage:{children:[]},
+    sceneryIndex:null,indoor:'',mat4:()=>new T.Matrix4(),floor:Math.floor,min:Math.min,max,abs
+  });
+  const streams=g=>[g.instanceMatrix,g.instanceColor,g.geometry.attributes.cane];
+  const plants=[flowers,leaves],source=plants.map(streams),view=new T.Frustum();
+  const lens=new T.Matrix4(),m=new T.Matrix4(),clip=new T.Vector4();
+  // Test all seasons at once. Project the world clipping planes into
+  // each rejected instance. A single plane must exclude both LOD poses,
+  // the fork and the complete envelope of closed and lifted petals.
+  function outside(g,i,attrs){
+    const {position,distant}=g.geometry.attributes,cane=attrs[2],flower=g===flowers;
+    m.fromArray(attrs[0].array,i*16).transpose();
+    planes:for(const {normal:n,constant} of view.planes){
+      const {x,y,z,w}=clip.set(n.x,n.y,n.z,constant).applyMatrix4(m);
+      if(w+12*(x*cane.getX(i)+y*cane.getY(i)+z*cane.getZ(i))>=0)continue;
+      for(const p of [position,distant])for(let j=0;j<p.count;j++){
+        const side=x*p.getX(j)+y*p.getY(j);
+        if(w+z*p.getZ(j)+(flower?max(0,side)+max(0,z*.1):side)>=0)continue planes
+      }
+      return true
+    }
+    return false
+  }
+  const shadow=new T.OrthographicCamera(),second=camera.clone();
+  function inspect(cam,cancel=false){
+    const before=plants.map(g=>g.count),state=[];
+    renderer.render=()=>{
+      if(cancel)throw Error('cancel capture');
+      view.setFromProjectionMatrix(lens.multiplyMatrices(cam.projectionMatrix,cam.matrixWorldInverse));
+      for(const [k,g] of plants.entries()){
+        const raw=source[k],live=streams(g),count=g.visible?g.count:0;
+        state.push(count,...live.map(a=>a.version));
+        if(cam===shadow)assert.equal(count,before[k]);
+        let j=0;
+        for(let i=0;i<before[k];i++){
+          if(j===count||live[2].getW(j)!==raw[2].getW(i)){
+            assert(outside(g,i,raw),'漏画花枝 '+i);
+            continue
+          }
+          for(let t=0;t<3;t++){
+            const a=raw[t],b=live[t],n=a.itemSize;
+            assert.equal(a.normalized,b.normalized);
+            for(let h=0;h<n;h++)assert.equal(a.array[n*i+h],b.array[n*j+h]);
+          }
+          j++
+        }
+        assert.equal(j,count,'花梗与花簇顺序错位')
+      }
+    };
+    if(cancel)assert.throws(()=>draw(cam),/cancel capture/);
+    else draw(cam);
+    for(const [k,g] of plants.entries()){
+      assert(g.visible);assert.equal(g.count,before[k]);
+      streams(g).forEach((a,t)=>assert.equal(a,source[k][t]))
+    }
+    return state
+  }
+  for(const season of [0,2,3,1]){
+    update(season,-397);
+    camera.position.set(-397,8.4855,-448);camera.near=.18;
+    camera.lookAt(-451.3,16.3225,-419.8);camera.fov=41.3;camera.aspect=16/9;
+    camera.updateProjectionMatrix();camera.updateMatrixWorld();
+    second.copy(camera);second.rotateY(1.37);second.aspect=9/16;
+    second.updateProjectionMatrix();second.updateMatrixWorld();
+    const a=inspect(camera);
+    assert(a[0]>0&&a[0]<flowers.count*.6&&a[4]>0&&a[4]<leaves.count*.6);
+    inspect(second,true);inspect(second);inspect(shadow);
+    assert.deepEqual(inspect(camera),a,'换镜后主视图重复上传');
+    update(season,-465);
+    camera.position.x=-465;camera.lookAt(-402,8.1,-451);camera.updateMatrixWorld();
+    inspect(camera)
+  }
   console.log('彩虹桥北侧四季花簇与复叶',sizes,'冬季薄雪',cover.index.count/3,'个三角面');
 }
 
