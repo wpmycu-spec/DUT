@@ -26,7 +26,7 @@ import room
 import view
 from network_world import Student
 
-WALK_DRAW = "actualRender(dt,force,{person:local,mirrorOnly,focus:mode?.focus,speaker:mode?.kind==='guard'?mode.g:null})"
+WALK_DRAW = "actualRender(dt,force,{person:local,mirrorOnly,mirrorWater,focus:mode?.focus,speaker:mode?.kind==='guard'?mode.g:null})"
 CPU = r"""
 const renderer={
  capabilities:{maxTextureSize:8192,getMaxAnisotropy:()=>16},

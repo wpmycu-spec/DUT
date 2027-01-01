@@ -1,6 +1,7 @@
 // Persistent solo progress. A game save never contains invite keys, live chat,
 // coordinates from other players or photos. Unlocks are derived, not trusted.
-const SAVE_ID='dut.lingshui.walk.2';
+const lakeTrial=typeof CAMPUS_TRIAL!=='undefined'&&!!CAMPUS_TRIAL;
+const SAVE_ID=lakeTrial?'dut.lingshui.cast.preview.1':'dut.lingshui.walk.2';
 // The September drive and the first steps in the snow meet at the existing
 // fade when the passenger steps out. The walk then follows the regular clock.
 const arrivalHour=7.55;
@@ -20,8 +21,19 @@ const phoneHD={quality:2,frames:60,scale:.94,autoQuality:true,goalFPS:0,shadowLi
  shadows:true,reflections:true,meadows:true,crowd:.75,distance:1};
 const defaultPhoneHD=matchMedia('(pointer:coarse)').matches&&!matchMedia('(any-pointer:fine)').matches&&
  min(screen.width,screen.height)<600&&!tinyDevice&&textureTier>0&&maxTex>=8192;
+// Keep the v2 wardrobe wire format. Only the three height bits are user
+// adjustable. Rebuild the identity bits from the roster, even on import.
+function savedCharacter(d={}){
+ // Save readers can also run without the 3D engine (export and recovery).
+ if(typeof CampusCast==='undefined')return {character:'qinghe',look:0x580000,color:0,extra:0};
+ const valid=Number.isInteger(d.look)&&d.look>=0&&d.look<=0x7fffff;
+ const entry=typeof d.character==='string'?CampusCast.get(d.character):d.midolan===true?CampusCast.get('midolan'):
+  valid&&d.enrolled!==false&&d.xiyu!==true?CampusCast.forLook(d.look,d.color,d.extra):CampusCast.get('qinghe');
+ const look=valid?(entry.look&~(7<<10))|(d.look&(7<<10)):entry.look;
+ return {character:entry.key,look,color:entry.color,extra:0}
+}
 function firstSave(fresh=true){
- return {version:2,bindings:{},name:'',color:0,extra:0,badge:'',enrolled:false,opened:false,arrived:false,fullRide:false,third:false,
+ return {version:2,bindings:{},name:'',...savedCharacter(),badge:'',enrolled:false,opened:false,arrived:false,fullRide:false,third:false,
   fov:64,frames:0,goalFPS:0,shadowLimit:0,reflectionLimit:0,scale:1,crowd:1,distance:1,subtitleSize:1,touchSensitivity:1.14,volWorld:86,volVoice:90,volMusic:70,volFX:91,
   keyTurn:1,verticalSense:1,bikeTurn:1,flightSpeed:1,orbitDistance:1,deadZone:.085,thumbScale:1,
   lens:true,shadows:true,reflections:true,meadows:true,chatBanners:true,dynamicLook:true,rawLook:false,showReticle:true,boolLeft:false,showLandmarks:true,
@@ -30,7 +42,7 @@ function firstSave(fresh=true){
   immersive:false,showCompass:true,showTags:true,showTips:true,statsView:false,subtitles:true,
   season:3,period:2,weather:'auto',weatherPhase:0,skyTime:'auto',skyHour:18.62,autoSeason:true,
   kp:0,walked:0,cycled:0,term:1,plan:{papers:[],date:'',legacy:false},
-  major:'',role:'',motto:'',college:'',year:'',look:0,pace:5.6,paceVersion:1,spent:0,gifts:0,extras:{},focusEarned:[],last:null,catNames:{},records:[],owned:[],trail:'',
+  major:'',role:'',motto:'',college:'',year:'',pace:5.6,paceVersion:1,spent:0,gifts:0,extras:{},focusEarned:[],last:null,catNames:{},records:[],owned:[],trail:'',
   termDone:[],termSkip:[],questions:[],subjects:[0,1,2],studyCount:0,loadTests:[],labCorrect:false,
   bestRun:0,chain:0,article:0,tipRead:[],admittedDay:'',awardedDay:'',
   ...Object.fromEntries(scoreKeys.map(k=>[k,0])),...Object.fromEntries(topics.map(k=>[k,[]]))}
@@ -50,7 +62,7 @@ function cleanProgress(d){
  function list(items,n=120){return Array.isArray(items)?items.slice(0,n):[]}
  function smallIDs(items,limit){return [...new Set(list(items,limit).filter(x=>Number.isInteger(x)&&x>=0&&x<limit))]}
  p.bindings=checkedBinds(d.bindings);
- p.name=shortName(d.name);p.color=floor(num(d.color,31));p.extra=floor(num(d.extra,3));
+ p.name=shortName(d.name);Object.assign(p,savedCharacter(d));
  p.badge=onText(d.badge,24);p.trail=trailData.some(t=>t.id===d.trail)?d.trail:'';
  if(['在校生','毕业生','准大一新生','游客'].includes(d.role))p.role=d.role;
  p.college=onText(d.college??'',24);p.major=onText(d.major??'',24);p.motto=onText(d.motto??'',40);
@@ -64,7 +76,6 @@ function cleanProgress(d){
  p.subtitleSize=clamp(num(d.subtitleSize,1.45)||1,.85,1.45);
  p.scale=clamp(num(d.scale,1.28)||1,.55,1.28);p.touchSensitivity=clamp(num(d.touchSensitivity,3)||1.14,.38,3);
  for(const k of ['volWorld','volVoice','volMusic','volFX'])if(Number.isFinite(d[k]))p[k]=round(num(d[k],100));
- p.look=floor(num(d.look,8388607));
  // Adopt the new default once. Subsequent slider choices of 4.9 or 5.2
  // must round-trip even though they match a previous default.
  if(d.paceVersion||!(d.pace===5.2||Object.hasOwn(d,'toggleRun')&&d.pace===4.9))
@@ -165,6 +176,16 @@ function readProgress(){
  return firstSave();
 }
 let profile=readProgress();
+const firstLakeTrial=lakeTrial&&lastRecord===null;
+if(firstLakeTrial){
+ // The standalone character build starts at the lake. Keep all ordinary
+ // campus saves and any later wardrobe changes in this trial untouched.
+ if(CAMPUS_TRIAL==='midolan')Object.assign(profile,savedCharacter({character:'midolan'}));
+ Object.assign(profile,{name:CampusCast.get(profile.character).name,arrived:true,enrolled:true,opened:true,
+  third:true,showTips:false,season:0,autoSeason:false,period:0,
+  skyTime:'fixed',weather:'clear',skyHour:9.8,audio:false,fov:48,orbitDistance:.8,
+  last:{x:-329.56,z:-313.63,floor:4.65,yaw:-1.15,pitch:.198}});
+}
 function releaseProgress(){
  clearTimeout(savePulse);clearTimeout(saveRetry);savePulse=saveRetry=0;
  try{if(saveLease&&localStorage.getItem(saveLeaseKey)===saveLease)localStorage.removeItem(saveLeaseKey)}catch{}

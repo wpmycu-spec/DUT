@@ -18,18 +18,19 @@ function portraitStudio(){
  r.domElement.id='previewBody';r.domElement.setAttribute('aria-label','拖动旋转人物');
  r.domElement.onpointerdown=e=>{
   if(!creator||!e.isPrimary)return;
+  if(creator.motion==='turn')creator.next=0;
   creator.yaw=creator.turn;creator.drag=e.clientX;r.domElement.setPointerCapture(e.pointerId)
  };
  r.domElement.onpointermove=e=>{
   if(e.isPrimary&&creator?.drag!=null){
-   creator.yaw+=(e.clientX-creator.drag)*.016;creator.drag=e.clientX;
-   if(studio.gen)highlightGenAngle(creator);
+   creator.yaw+=(e.clientX-creator.drag)*.016;creator.drag=e.clientX
   }
  };
  r.domElement.onpointerup=r.domElement.onpointercancel=r.domElement.onlostpointercapture=e=>{if(e.isPrimary&&creator)creator.drag=null};
  // A paused preview may never submit a draw to discover a lost canvas.
  // Leave the renderer alive so Three can rebuild the same context.
  r.domElement.addEventListener('webglcontextlost',()=>{
+  campusJoints.release(s);
   if(!creator||studio?.r!==r)return;
   studio.lost=true;hasNoPreview();
  });
@@ -42,30 +43,75 @@ function portraitStudio(){
    host.replaceChildren(r.domElement);host.classList.remove('missingPreview');
   }
  });
- return {s,model,r,cam,stage,ring,t:0,w:0,h:0,settle:0}
+ return {s,model,r,cam,stage,ring,focusPoint:new T.Vector3(),t:0,w:0,h:0,settle:0}
 }
-// A card is rendered only when that one card opens. Store no nickname,
-// biography or network identifier in the cache. Studio and card are never
-// rendered at the same time, so they can share a single WebGL context.
-const portraitCache=new Map();
-let studioTimer=0,studioRetryAt=0;
+// In a portrait the focus follows the skull, not the neutral standing
+// height. Use the pivot plane instead of the nose to keep a profile
+// centred as the figure turns. This is only queried on a zoomed stage.
+function studioHead(actor,key,eye,out){
+ if(!actor)return false;
+ if(key==='midolan'){
+  const head=actor.getObjectByName('Head');
+  if(!head)return false;
+  // The two corneas are 75.4 mm above this joint in the v015 bind pose.
+  head.localToWorld(out.set(0,.0754,0));
+  return true;
+ }
+ const skin=actor.getObjectByName(key),rig=skin?.skeleton;
+ if(!rig)return false;
+ const skull=rig.getBoneByName('Skull');
+ if(!skull)return false;
+ const bind=rig.boneInverses[rig.bones.indexOf(skull)];
+ // The campus skeleton has detached bones in mesh coordinates.
+ out.set(0,eye+bind.elements[13],0).applyMatrix4(skull.matrixWorld);
+ skin.localToWorld(out);
+ return true;
+}
+// A one-person section of the campus bench, with the same height, depth
+// and 84 mm setback as buildBench / takeSeat. Share one draw for all bars.
+function studioSeat(){
+ const geo=new T.BoxGeometry(1,1,1,4,4,4),pos=geo.attributes.position,norm=geo.attributes.normal;
+ const v=new T.Vector3(),inner=new T.Vector3(),n=new T.Vector3();
+ for(let i=0;i<pos.count;i++){
+  v.fromBufferAttribute(pos,i);
+  inner.copy(v).clampScalar(-.458,.458);
+  n.subVectors(v,inner).normalize();
+  v.copy(inner).addScaledVector(n,.042);
+  pos.setXYZ(i,v.x,v.y,v.z);norm.setXYZ(i,n.x,n.y,n.z);
+ }
+ const seat=new T.InstancedMesh(geo,new T.MeshStandardMaterial({roughness:.71}),22);
+ const node=new T.Object3D(),oak=[0xa56845,0xae7047,0xa96a43,0xb6794d,0xad7049],steel=0x3f5156;
+ let i=0;
+ function slat(x,y,z,w,h,d,color,angle=0){
+  node.position.set(x,y,z-.084);node.scale.set(w,h,d);node.rotation.x=angle;
+  node.updateMatrix();seat.setMatrixAt(i,node.matrix);seat.setColorAt(i++,new T.Color(color));
+ }
+ for(let j=0;j<5;j++)slat(0,.45,-.212+j*.105,.91,.063,.094,oak[j]);
+ for(let j=0;j<3;j++)slat(0,.61+j*.133,-.252-j*.015,.91,.112,.05,oak[j+1],-.112);
+ for(const x of [-.308,.308]){
+  slat(x,.373,0,.06,.114,.491,steel);
+  slat(x,.636,-.295,.053,.611,.051,steel,-.12);
+  slat(x,.277,0,.043,.043,.399,steel);
+  for(const z of [-.193,.193]){
+   slat(x,.188,z,.055,.36,.058,steel);
+   slat(x,.017,z,.092,.034,.094,0x495856);
+  }
+ }
+ seat.name='校园长椅';
+ return seat
+}
+let studioRetryAt=0;
 function discardStudio(){
- clearTimeout(studioTimer);
  if(!studio)return;
  studio.resize?.disconnect();
+ studio.model.dispose?.();
+ for(const prop of [studio.bench,studio.ring,studio.stage])if(prop){
+  prop.dispose?.();prop.geometry.dispose();prop.material.dispose()
+ }
  const r=studio.r;studio=null;
  try{r.dispose();r.forceContextLoss?.()}catch(_){}
 }
-function standbyStudio(){
- if(!studio)return;
- clearTimeout(studioTimer);
- try{
-  studio.r.setSize(1,1,false);studio.w=studio.h=0;
-  studioTimer=setTimeout(()=>{if(!creator)discardStudio()},90000)
- }catch(_){discardStudio()}
-}
 function prepareStudio(){
- clearTimeout(studioTimer);
  if(!studio&&Date.now()<studioRetryAt)return false;
  try{
   if(!studio)studio=portraitStudio();
@@ -78,53 +124,42 @@ function prepareStudio(){
 }
 function hasNoPreview(){
  const el=dom('turntable');if(!el)return;
- el.replaceChildren();el.textContent='暂时无法显示预览，仍可保存装扮。';
+ el.replaceChildren();el.textContent='暂时无法显示预览，仍可保存角色。';
  el.classList.add('missingPreview');
 }
+// The game, student card and roster all use the same character key. A
+// remote card and an older save may only have the compact appearance code.
 function studentPortrait(p){
- if(!p||typeof p!=='object')return '';
- let used=false;
- try{
-  const color=clamp(p.color|0,0,31),extra=clamp(p.extra|0,0,3),look=clamp(p.look|0,0,8388607);
-  const key=look*128+color*4+extra;
-  if(portraitCache.has(key)){
-   const src=portraitCache.get(key);portraitCache.delete(key);portraitCache.set(key,src);return src;
+ if(!p)return '';
+ return (p.character?CampusCast.get(p.character):CampusCast.forLook(p.look,p.color,p.extra)).portrait||''
+}
+function refreshCastPortraits(){
+ if(creator){
+  for(const card of dom('castList').children){
+   const person=CampusCast.get(card.dataset.val),image=card.querySelector('img');
+   if(person.portrait&&!image.hasAttribute('src'))image.src=person.portrait;
   }
-  if(creator||!prepareStudio())return '';
-  used=true;
-  const {s,r,cam,model}=studio,scale=studentModelScale((look>>>10)&7);
-  r.setDrawingBufferSize(240,288,1);
-  cam.fov=40;cam.aspect=5/6;cam.clearViewOffset();
-  // Keep the card framed on the eyes without clipping a bun or headband.
-  cam.position.set(0,1.491*scale,.768*scale);cam.lookAt(0,1.447*scale,0);
-  model.update([{id:'self',x:0,y:0,z:0,yaw:.036,color,extra,look,action:'idle'}],.84,.016);
-  r.render(s,cam);
-  const src=r.domElement.toDataURL('image/png');
-  if(!src.startsWith('data:image/png;base64,')||r.getContext().isContextLost())return '';
-  portraitCache.set(key,src);
-  // A remote student's card can be the first use of this outfit. Replace
-  // only that still-open portrait once the embedded eye charts have decoded.
-  if(isGentian(look,extra,color)&&gentianAtlas?.userData.onReady){
-   gentianAtlas.userData.onReady.push(()=>{
-    if(portraitCache.get(key)!==src)return;
-    portraitCache.delete(key);
-    for(const image of document.querySelectorAll('.student-card .portrait img')){
-     if(image.src===src)image.src=studentPortrait({look,extra,color})||src;
-    }
-   });
+  const guest=creator.character==='midolan'&&!Midolan.ready;
+  dom('turntable').setAttribute('aria-busy',String(!CampusCast.ready||guest));
+  put('castStatus',!CampusCast.ready?'正在加载校园角色…':!guest?'':Midolan.available?'正在载入米多岚…':'米多岚载入失败，请重新打开游戏。');
+  if(CampusCast.ready&&guest&&Midolan.available)Midolan.load().then(()=>{
+   if(creator?.character==='midolan')refreshCastPortraits();
+  });
+  drawCreator(.016);
+ }else if(typeof panelKey!=='undefined'&&panelKey==='profile'){
+  const slot=dom('page')?.querySelector('.student-card .portrait'),src=studentPortrait(profile);
+  if(slot&&src&&!slot.querySelector('img')){
+   const img=new Image();img.alt='角色形象';img.src=src;slot.replaceChildren(img)
   }
-  if(portraitCache.size>8)portraitCache.delete(portraitCache.keys().next().value);
-  return src;
- }catch(_){return ''}
- finally{if(used)standbyStudio()}
+ }
 }
 window.addEventListener('pagehide',()=>{
- portraitCache.clear();
  if(!creator)discardStudio();
  else if(studio)studio.last=null;
 });
 function drawCreator(dt){
- if(!creator||!studio||studio.lost)return;
+ if(!creator||!CampusCast.ready||!studio||studio.lost)return;
+ if(creator.character==='midolan'&&!Midolan.ready)return;
  try{
   drawCreatorFrame(dt)
  }catch(_){
@@ -133,7 +168,7 @@ function drawCreator(dt){
 }
 function drawCreatorFrame(dt){
  if(!creator||!studio)return;
- // Direct renders (including card capture tools) can resize synchronously.
+ // Direct renders can resize synchronously.
  // While the workshop is open, read CSS sizes only after its layout changes.
  const {s,r,cam,model}=studio,opts=creator,inspect=opts.tab===1;
  let {w,h,margin}=studio;
@@ -143,76 +178,107 @@ function drawCreatorFrame(dt){
   margin=opts.orbit.offsetLeft?0:opts.orbit.offsetHeight;
   studio.measure=false;
  }
- const gen=isGentian(opts.look,opts.extra,opts.color);
- const ratio=min(2,max(window.devicePixelRatio||1,gen?2:inspect&&w>=320?1.5:1));
+ const low=typeof quality!=='undefined'&&quality===0;
+ const detail=!low&&w>=320?(inspect?1.5:1.35):1;
+ const ratio=min(low?1.25:2,max(window.devicePixelRatio||1,detail),
+  Math.sqrt((low?600000:1250000)/(w*h)));
  const resized=studio.w!==w||studio.h!==h||r.getPixelRatio()!==ratio;
  if(resized){
   studio.w=w;studio.h=h;
   r.setDrawingBufferSize(w,h,ratio);
  }
  const still=reduceMotion(),ease=still?1:1-exp(-dt*14);
+ const t=studio.t+=dt,move=opts.next>t?opts.motion:'idle';
+ if(studio.move!==move){highlightMove(move);studio.move=move}
  const up=opts.focus=mix(opts.focus,+opts.close,ease);
- opts.turn=mix(opts.turn,nearAng(opts.turn,opts.yaw),opts.drag!=null?1:ease);
+ const guest=opts.character==='midolan';
+ const expression=inspect?opts.expression:'';
+ if(move==='turn'&&!guest){
+  // A full turn in the studio is an orbit, never a network gesture.
+  const u=1-(opts.next-t)/4;
+  opts.turn=opts.yaw+2*PI*u*u*(3-2*u)
+ }else opts.turn=mix(opts.turn,nearAng(opts.turn,opts.yaw),opts.drag!=null?1:ease);
  const scale=studentModelScale((opts.look>>>10)&7),prev=studio.last;
- const ride=opts.previewAction==='bike';
- const framing=gen!==studio.gen||ride!==studio.ride||resized||margin!==studio.margin||up!==studio.focus||scale!==studio.scale||inspect!==prev?.inspectFace;
+ // Leave room for a jump, for the handlebars and for a raised wrist.
+ const framingMove=move==='bike'?3:move==='jump'?2:move==='cheer'||move==='wave'?1:0;
+ const wide=studio.wide=mix(studio.wide||0,framingMove===3?1:0,ease);
+ const lift=studio.lift=mix(studio.lift||0,move==='sit'?-.129:framingMove===2?.179:framingMove===1?.062:0,ease);
+ const tracking=Math.abs(wide-(studio.prevWide||0))>.0002||Math.abs(lift-(studio.prevLift||0))>.0001;
+ const framing=resized||tracking||margin!==studio.margin||up!==studio.focus||scale!==studio.scale||
+  inspect!==prev?.inspectFace||prev?.character!==opts.character;
  if(framing){
-  studio.gen=gen;
-  studio.stage.scale.set(ride?1.18:1,1,ride?1.94:1);
-  studio.ring.scale.set(ride?1.18:1,ride?1.94:1,1);
-  studio.stage.rotation.y=studio.ring.rotation.z=0;
-  studio.ride=ride;studio.margin=margin;studio.focus=up;studio.scale=scale;
+  studio.prevWide=wide;studio.prevLift=lift;
+  studio.margin=margin;studio.focus=up;studio.scale=scale;
   // Keep the full-body podium above the buttons. In a close-up the image
   // continues to the frame edge, including the strip behind the controls.
   const crop=max(1,h-studio.margin*(1-up)),aspect=w/crop;
   // A longer lens keeps the feet in proportion. Frame the plinth
   // and the tallest bun together without filling the top with sky.
-  const distance=ride?4.86*max(1,.94/aspect):(4.735+2.62*(scale-1))*max(1,.569/aspect);
+  const portrait=(4.735+2.62*(scale-1)+4.53*lift)*max(1,.569/aspect);
+  const distance=mix(portrait,max(portrait,4.37/aspect),wide);
   // A longer lens and a level view keep the nose in proportion at 90°.
   // Shift the frame up in narrow panels without tilting the camera.
-  cam.fov=gen&&!ride?mix(11,9,up):inspect?mix(25,12,up):25;
+  cam.fov=inspect?mix(25,12,up):25;
   const lens=Math.tan(25*PI/360)/Math.tan(cam.fov*PI/360);
   cam.setViewOffset(w,crop,0,inspect?up*crop*clamp((.85-aspect)*.38,0,.083):0,w,h);
-  const close=inspect?(gen?1.075:.848)*max(1,.812/aspect):1.396*max(1,.64/aspect);
-  cam.position.set(0,mix(1.128,(inspect?1.443:1.483)*scale,up),lens*mix(distance,close*scale,up));
-  cam.lookAt(0,mix(.831+.663*(scale-1),(inspect?1.443:1.424)*scale,up),0);
+  const coil=opts.character==='reen';
+  const close=inspect?(coil?1.32:1.15)*max(1,.92/aspect):(coil?1.83:1.68)*max(1,.64/aspect);
+  // Centre the eyes while leaving a margin for the ribbon and high bun.
+  // Both measurements are in the 165 cm rest pose, before height scaling.
+  const person=CampusCast.get(opts.character);
+  const eyes=person.eye??1.46,crown=person.top??1.675;
+  const focus=inspect?max(eyes-.020,crown-(coil?.246:.215)):max(eyes-.147,crown-(coil?.349:.314));
+  cam.position.set(0,mix(1.128+lift,(focus+(inspect?0:.06))*scale,up),lens*mix(distance,close*scale,up));
+  cam.lookAt(0,mix(.831+.663*(scale-1)+lift,focus*scale,up),0);
  }
- const t=studio.t+=dt,action=opts.previewAction||(opts.next>t?opts.motion:'idle');
- const yaw=opts.turn+(still||inspect||gen?0:.094*sin(t*.72));
- if(ride){
-  studio.stage.rotation.y=yaw;studio.ring.rotation.z=yaw;
+ const action=move==='turn'||move==='peace'||move==='step'?'idle':move;
+ const flight=move==='jump'?clamp(1-(opts.next-t)/.88,0,1):0;
+ const {look,character,color,turn:yaw}=opts;
+ if(action==='sit'&&!studio.bench)s.add(studio.bench=studioSeat());
+ if(studio.bench){
+  studio.bench.visible=action==='sit';
+  studio.bench.rotation.y=yaw;
  }
- const expression=gen&&inspect?genExpressions[opts.expressionIndex||0]:'';
- const {look,extra}=opts.dressed||packWardrobe(opts);
  // Inspection locks the face, but breathing and hair motion continue.
  // Only reuse an idle pose in reduced motion. After a turn the shoulder
  // lean needs time to settle, even when the orbit snaps into position.
  if(still&&prev){
   if(!studio.still||prev.yaw!==yaw)studio.settle=t+1.8;
   else if(!framing&&t>=studio.settle&&action==='idle'&&prev.action===action&&
-     prev.color===opts.color&&prev.look===look&&prev.extra===extra&&prev.expression===expression)return;
+     prev.look===look&&prev.expression===expression)return;
  }
  if(r.getContext?.()?.isContextLost?.())return;
- const pose={id:'self',x:0,y:0,z:0,yaw,inspectFace:inspect,color:opts.color,look,extra,action,expression};
+ const pose={id:'self',x:0,y:1.04*flight*(1-flight),z:0,yaw,inspectFace:inspect,color,look,character,extra:0,action,
+  motion:move,motionId:opts.motionId,expression};
  model.update([pose],t,dt);
- if(gen&&gentianAtlas?.userData.onReady){studio.last=null;return}
- r.render(s,cam);
+ const shift=studio.focusPoint;
+ const follow=up>.001&&move!=='idle'&&move!=='turn';
+ const eye=CampusCast.get(character).eye??1.466;
+ if(follow&&studioHead(model.actor('self'),character,eye,shift)){
+  shift.y-=eye*scale;
+  cam.position.add(shift.multiplyScalar(up));
+  try{r.render(s,cam)}finally{cam.position.sub(shift)}
+ }else r.render(s,cam);
  studio.still=still;studio.last=pose;
 }
 const enrolmentRoles=['在校生','毕业生','准大一新生','游客'];
-const studioChoices={
- hair:['短发','长发','丸子头','棒球帽'],
- coats:['卫衣','短袖','羽绒服','学士服','西装','婚纱','实验服','运动装','海风裙装','运动背心'],
- colors:['海蓝','杏黄','湖绿','樱粉','米白','藤紫','墨黑','枫红'],
- tint:['原发色','墨黑','栗棕','琥珀','浅金','梅子','靛蓝','银灰'],
- skin:['杏桃','象牙','暖白','蜜桃','小麦','琥珀','可可','黑檀'],
- face:['清俊','清雅','甜美','英朗'],
- features:['明眸','丹凤眼','星星眼','小雀斑'],
- mood:['微笑','大笑','眨眼','害羞','委屈','认真','惊讶','猫猫嘴'],
- bag:['双肩包','不背包','邮差包','登山包'],
- frames:['不戴','圆框','金丝框','墨镜']
+const studioMoves={
+ idle:['站立','person'],wave:['挥手','wave'],heart:['比心','heart'],turn:['转身','restart'],
+ walk:['散步','route'],run:['跑步','run'],bike:['骑车','bike'],jump:['跳跃','jump'],
+ crouch:['蹲下','down'],sit:['坐下','pause'],cheer:['欢呼','star'],photo:['拍照','camera'],
+ peace:['比耶','wave'],step:['提步','route']
 };
-const creatorBits={f:'face',q:'features',m:'mood',s:'skin',l:'height',o:'outfit',b:'bag',g:'frames',t:'tint'};
+function highlightMove(action){
+ for(const el of dom('studioMoves').children){
+  const on=el.dataset.val===action;
+  el.classList.toggle('chosen',on);el.setAttribute('aria-pressed',String(on));
+ }
+}
+function castCard(item,i){
+ const pastel=['#d6e7f4','#e7e1f3','#d6e8d6','#dcefea','#dedff1','#fbe7c2','#f5dddb','#f7dcd5','#d8e5f4','#f3e1d0','#d4e6ff','#f0dbf4'];
+ return `<button class="castChoice" data-act="style" data-val="${item.key}" aria-label="${item.name} · ${item.by}" style="--wash:${pastel[i%pastel.length]}">
+  <img alt="" draggable="false"><span><b>${item.name}</b><small>${item.by}</small></span>${ico('check',15)}</button>`
+}
 function openCreator(method='edit'){
  const editing=activeScene==='walk',card=editing&&method==='card';
  if(editing&&mode)resetActivity();
@@ -222,31 +288,22 @@ function openCreator(method='edit'){
  const trigger=document.activeElement;
  const fromName=!touched&&trigger===dom('recipient');
  prepareStudio();
- const opt=studioChoices;
- const row=(values,key)=>values.map((title,i)=>btn('style',title,'','chip',key+i)).join('');
- const group=(title,content,cls='looks')=>`<div class="styleGroup"><div class="lookLabel">${title}</div><div class="${cls}">${content}</div></div>`;
- const palette=(names,swatches,key,title)=>group(title+'<small id="shade'+key+'"></small>',
-  names.map((n,i)=>{
-   const dye=typeof swatches[i]==='string'?swatches[i]:'#'+swatches[i].toString(16).padStart(6,'0');
-   return `<button class="dye" data-act="style" data-val="${key+i}" style="--color:${dye}" title="${n}" aria-label="${n+title}"></button>`;
-  }).join(''),'dyes');
- const tabs=['形象','五官','穿搭','档案'];
- creator={editing,method,fromName,trigger:trigger?.closest?.('.entryPoints button'),color:profile.color,...unpackWardrobe(profile.look||0,profile.extra),yaw:.16,turn:.16,close:false,focus:0,tab:0,
-  starterHair:!editing&&!profile.enrolled&&!profile.look&&!profile.color&&!profile.extra,
-  motion:'wave',next:(studio?.t||0)+1.72};
- // A new arrival at the gate or lake starts dressed for the selected season.
- // Registration and existing wardrobes keep their exact saved preferences.
+ const tabs=['角色','近看','动作','档案'];
+ const selected=CampusCast.get(profile.character);
+ creator={editing,method,fromName,trigger:trigger?.closest?.('.entryPoints button'),
+  character:selected.key,color:selected.color,look:profile.look,looks:new Map(),
+  yaw:0,turn:0,close:false,focus:0,tab:0,expression:'open',motion:'idle',motionId:0,next:0};
  const winter=(method==='fresh'||method==='gate')&&!profile.enrolled;
  const destination=method==='fresh'?'凌水湖畔':method==='gate'?'西南门':'凌水校区';
  const initialRole=profile.role||(!editing&&!profile.enrolled?'准大一新生':'');
- if(winter&&!profile.look)creator.look=styleWith(creator.look,'outfit',2);
  const box=dom('atelier');box.classList.toggle('winter',winter);box.hidden=false;
- const title=card?'编辑玉兰卡':editing?'更换装扮':'创建你的角色';
+ const title=card?'编辑玉兰卡':editing?'更换角色':'选择你的角色';
  box.setAttribute('aria-label',title);
  box.innerHTML=`<section class="workshop">
   <div class="turntable">
-   <div class="proof">${campusEmblem}<span>云游大工</span><small>LINGSHUI</small></div>
+   <div class="proof">${campusEmblem}<span id="castName"></span><small id="castClub"></small></div>
    <div id="turntable"></div>
+   <div id="castStatus" role="status"></div>
    <div class="orbitKeys">
     <button data-act="spin" data-val="-1" aria-label="向左转">${ico('left')}</button>
     <button data-act="portrait" id="faceScale">${ico('focus',16)} 半身</button>
@@ -261,32 +318,33 @@ function openCreator(method='edit'){
     <label>身份<select id="role"><option value="">选填</option>${enrolmentRoles.map(m=>'<option'+(m===initialRole?' selected':'')+'>'+m+'</option>').join('')}</select></label>
     ${method==='ride'?'<button id="returnVoice" data-act="returnVoice">'+ico('learn',17)+'<span></span></button>':''}
    </div>
-   <div class="lookTabs" aria-label="装扮与档案">
+   <div class="lookTabs" aria-label="角色与档案">
     ${tabs.map((name,i)=>`<button data-act="style" data-val="tab${i}" aria-controls="lookPage${i}">${name}</button>`).join('')}
    </div>
    <div id="lookPages">
     <div id="lookPage0" class="lookPage">
-     ${group('人物',row(['男生','女生'],'p')+btn('style','发电机','','chip genChoice','gen'))}
-     <div id="genActions" hidden></div>
-     ${group('发型',row(opt.hair,'h'))}
-     ${palette(opt.tint,studentDyes.tint,'t','发色')}
-     ${palette(opt.colors,studentDyes.cloth,'c','服装配色')}
-     ${group('头饰',row(['自然','眼镜','猫耳','耳机'],'a'))}
+     <div id="castList" role="group" aria-label="校园角色">${CampusCast.list.map(castCard).join('')}</div>
     </div>
     <div id="lookPage1" class="lookPage" hidden>
-     <div class="genNote" id="genFace" hidden></div>
-     ${group('脸型<small>一键塑形</small>',row(opt.face,'f'))}
-     ${group('五官',row(opt.features,'q'))}
-     ${group('表情',row(opt.mood,'m'))}
-     ${palette(opt.skin,studentDyes.skin,'s','肤色')}
+     <div class="castSwitch">
+      <button data-act="cycleCast" data-val="-1" aria-label="上一个角色">${ico('left')}</button>
+      <strong id="castCaption"></strong>
+      <button data-act="cycleCast" data-val="1" aria-label="下一个角色">${ico('right')}</button>
+     </div>
+     <div class="castAngle" role="group" aria-label="观察角度">
+      ${[['正面',0],['斜侧',.5],['左侧',1],['背面',2],['右侧',3]].map(([name,i])=>btn('angle',name,'','chip',i)).join('')}
+     </div>
+     <div id="castExpression" class="castAngle" role="group" aria-label="表情预览" hidden>
+      ${[['正视','open'],['侧看','look'],['闭眼','closed'],['眨眼','wink']].map(([name,id])=>btn('expression',name,'','chip',id)).join('')}
+     </div>
+     <div class="heightField"><label for="heightDial" class="heightTitle">身高 <output id="heightValue" for="heightDial"></output></label>
+      <div class="heightScale">${btn('style','−','','stepHeight','shorter')}<input type="range" min="150" max="185" step="5" id="heightDial">${btn('style','+','','stepHeight','taller')}</div>
+     </div>
     </div>
     <div id="lookPage2" class="lookPage" hidden>
-     <p class="genNote">发电机使用整套服装，可调整身高。选择男生或女生后可自由搭配。</p>
-     ${group('服装',row(opt.coats,'o'))}
-     ${group('书包',row(opt.bag,'b'))}
-     ${group('眼镜 <small>可和猫耳、耳机叠戴</small>',row(opt.frames,'g'))}
-     <div class="styleGroup"><label for="heightDial" class="heightTitle">身高 <output id="heightValue" for="heightDial"></output></label>
-     <div class="heightScale">${btn('style','−','','stepHeight','shorter')}<input type="range" min="150" max="185" step="5" id="heightDial">${btn('style','+','','stepHeight','taller')}</div></div>
+     <div id="studioMoves" role="group" aria-label="预览动作">
+      ${Object.entries(studioMoves).map(([id,[label,icon]])=>btn('previewMove',label,icon,'chip',id)).join('')}
+     </div>
     </div>
     <div id="lookPage3" class="lookPage" hidden>
      <div class="idLine enrolment">
@@ -300,7 +358,8 @@ function openCreator(method='edit'){
    </div>
    <footer class="lookFooter">
     <div class="lookActions">
-     ${btn('randomLook','随机搭配','restart','hollow')}${btn('saveLook',card?'保存玉兰卡':editing?'保存装扮':method==='ride'?'上车报到':'进入校园','arrow','primary')}
+     ${btn('randomLook','随机角色','restart','hollow')}
+     ${btn('saveLook',card?'保存玉兰卡':editing?'保存角色':method==='ride'?'上车报到':'进入校园','arrow','primary')}
     </div>
     <div id="roleTip" role="status"></div>
    </footer>
@@ -333,15 +392,10 @@ function openCreator(method='edit'){
   dom('role').onchange=paintStoryRole;
   paintStoryRole();
  }
- dom('heightDial').oninput=e=>{
-  const n=studentDyes.height.indexOf(+e.target.value);
-  if(n<0)return;
-  creator.close=false;creator.yaw=.096;creator.look=styleWith(creator.look,'height',n);
-  highlightStyle();drawCreator(.001)
- };
+ dom('heightDial').oninput=()=>creatorAction('style','height');
  dom('year').oninput=e=>e.target.value=e.target.value.normalize('NFKC').replace(/[^0-9]/g,'').slice(0,4);
  dom('nick').oninput=dom('year').onchange=()=>{if(dom('roleTip')?.classList.contains('warning'))highlightStyle()};
- highlightStyle();drawCreator(.016);
+ highlightStyle();refreshCastPortraits();
  if(editing)dom('hud').hidden=true;
  else dom('prologue').inert=true;
  box.tabIndex=-1;
@@ -354,148 +408,78 @@ function paintStoryRole(){
  button.querySelector('span').textContent=alum?'已选毕业生，将播放返校旁白':'选「毕业生」，听一段返校旁白';
 }
 function highlightStyle(){
- const c=creator,a=decodeStyle(c.look),h=studentDyes.height[a.height];
- c.dressed=packWardrobe(c);
- const gen=isGentian(c.look,c.extra,c.color);
- const panel=dom('genActions'),facePanel=dom('genFace');
- dom('lookPages').classList.toggle('genActive',gen);
- panel.hidden=facePanel.hidden=!gen;
- if(gen&&!panel.childElementCount){
-  const choices=(names,prefix)=>'<div class="looks">'+names.map((name,i)=>btn('style',name,'','chip',prefix+i)).join('')+'</div>';
-  panel.innerHTML=`<div class="genTitle"><b>发电机</b><small>GEN　/　YF–05</small></div>
-   <p>银白双马尾 · 蓝色绣球花 · 黑蓝层裙</p>
-   <div class="lookLabel">动作预览</div>
-   ${choices(['站立','走路','骑车','挥手'],'pose')}
-   <div class="lookLabel">观察角度</div>
-   ${choices(['正面','斜侧','侧面','背面'],'angle')}`;
-  facePanel.innerHTML=`<div class="genTitle"><b>发电机</b><small>表情预览</small></div>
-   ${choices(['正视','侧看','闭眼','眨眼'],'expression')}
-   <div class="lookLabel">观察角度</div>
-   ${choices(['正面','左斜','右斜','侧面'],'turnFace')}
-   <p>拖动可转动视角。进入校园后，角色会自然眨眼。</p>`;
- }else if(!gen&&panel.childElementCount){
-  panel.replaceChildren();facePanel.replaceChildren();
+ const c=creator,person=CampusCast.get(c.character),h=studentDyes.height[(c.look>>>10)&7];
+ const guest=person.key==='midolan',moves=dom('studioMoves');
+ moves.classList.toggle('guest',guest);
+ const expressions=dom('castExpression');
+ expressions.hidden=person.key!=='gentian'&&person.key!=='reen';
+ for(const el of expressions.children){
+  const on=el.dataset.val===c.expression;
+  el.classList.toggle('chosen',on);el.setAttribute('aria-pressed',String(on));
  }
- const selected=new Set([masculineFace(a.face)?'p0':'p1','h'+(c.color>>3),'a'+c.extra,'c'+(c.color%8),'tab'+c.tab]);
- if(c.extra===1)a.frames=1;
- if(c.summer)a.outfit=a.outfit===1?8:9;
- for(const [k,key] of Object.entries(creatorBits))selected.add(k+a[key]);
- if(gen){
-  selected.clear();selected.add('gen');selected.add('tab'+c.tab);
-  selected.add('pose'+genPoses.indexOf(c.previewAction||'idle'));
-  selected.add('expression'+(c.expressionIndex||0));
- }
+ for(const el of moves.querySelectorAll('[data-val=peace],[data-val=step]'))el.hidden=!guest;
+ put('castName',person.name);put('castClub',person.by);put('castCaption',person.name+' · '+person.by);
  for(const el of dom('atelier').querySelectorAll('[data-act="style"]')){
-  const k=el.dataset.val,on=selected.has(k);
-  if(k==='h1')el.textContent=a.face===2&&a.outfit!==3&&a.outfit!==5?'双马尾':studioChoices.hair[1];
-  if(k==='h0')el.textContent=a.face===0?'碎发':a.face===3?'侧分':studioChoices.hair[0];
+  const k=el.dataset.val,on=k===person.key||k==='tab'+c.tab;
   if(k==='taller'||k==='shorter'){
    el.disabled=k==='taller'?h===185:h===150;el.setAttribute('aria-label',k==='taller'?'增高五厘米':'降低五厘米');continue;
   }
   el.classList.toggle('chosen',on);el.setAttribute('aria-pressed',String(on));
-  if(on&&el.classList.contains('dye'))put('shade'+k[0],el.title)
  }
  for(let i=0;i<4;i++)dom('lookPage'+i).hidden=i!==c.tab;
- if(gen)highlightGenAngle(c);
  dom('heightDial').value=h;put('heightValue',h+' cm');
  dom('faceScale').innerHTML=ico('focus',16)+(c.close?' 全身':c.tab===1?' 特写':' 半身');
  dom('roleTip').classList.remove('warning');
  const tip=joinCampus&&net.worldAvailable()?'请用昵称。主世界同学可查看你的玉兰卡、寻找你并传送到身边，可在「隐私」中关闭。':
   joinCampus||net.status().online?'联机公开玉兰卡，请用昵称，勿填学号和联系方式。':
   '单人漫游不会公开玉兰卡。请用昵称，勿填学号和联系方式。';
- put('roleTip',a.outfit===3&&c.extra>1&&c.tab!==3?'学位帽会暂时收起头饰，换装后恢复。':tip);
+ put('roleTip',tip);
 }
-const genPoses=['idle','walk','bike','wave'],genExpressions=['open','look','closed','wink'];
-const genAngles={angle:[0,-PI/4,PI/2,PI],turnFace:[0,-PI/4,PI/4,PI/2]};
-function highlightGenAngle(c){
- const panel=c.tab===1?'genFace':'genActions',key=c.tab===1?'turnFace':'angle';
- for(const el of dom(panel).querySelectorAll('[data-val^="'+key+'"]')){
-  const target=genAngles[key][+el.dataset.val.at(-1)];
-  const chosen=Math.abs(c.yaw-nearAng(c.yaw,target))<.012;
-  el.classList.toggle('chosen',chosen);el.setAttribute('aria-pressed',String(chosen));
- }
+// Keep unsaved height edits per person until the user saves or cancels.
+function chooseCharacter(person){
+ const c=creator;
+ // The trial starts with the current character's name. A typed nickname
+ // belongs to the player and must survive all subsequent selections.
+ const nick=dom('nick');
+ if(c.method==='trial'&&nick.value===CampusCast.get(c.character).name)nick.value=person.name;
+ c.looks.set(c.character,c.look);
+ c.character=person.key;c.look=c.looks.get(person.key)??person.look;c.color=person.color;
+ c.close=c.tab===1;c.yaw=c.turn=c.next=0;
+ c.motion='idle';c.expression='open';c.motionId++;
+ highlightStyle();refreshCastPortraits()
 }
 function creatorAction(cmd,k){
  const c=creator;if(!c)return;
  if(cmd==='style'){
-  const n=+k[1];
-  if(k==='gen'){
-   if(!isGentian(c.look,c.extra,c.color)){
-    const {look,extra,summer,color,starterHair}=c;
-    c.previousLook={look,extra,summer,color,starterHair};
-    c.look=styleWith(genLook,'height',decodeStyle(look).height);
-    c.color=genColor;c.extra=0;c.summer=false;c.starterHair=false;
-   }
-   c.close=false;c.yaw=0;c.next=0;c.previewAction='';c.expressionIndex=0;
-  }else if(k.startsWith('angle')||k.startsWith('turnFace')){
-   c.yaw=genAngles[k.slice(0,-1)][+k.at(-1)];c.next=0;
-  }else if(k.startsWith('expression')){
-   c.expressionIndex=+k.at(-1);c.close=true;c.next=0;
-  }else if(k.startsWith('pose')){
-   c.previewAction=genPoses[+k[4]];c.next=0;c.close=false;
-   c.yaw=c.previewAction==='bike'?1.12:c.previewAction==='walk'?.54:0;
-  }else if(k.startsWith('tab')){
-   c.previewAction='';
-   c.tab=+k[3];c.close=c.tab===1;c.yaw=c.close||isGentian(c.look,c.extra,c.color)?0:.064;c.next=0;
-   dom('lookPages').scrollTop=0;
-  }else if(k==='shorter'||k==='taller'){
-   const h=clamp(+dom('heightDial').value+(k==='taller'?5:-5),150,185);
-   c.close=false;c.yaw=.096;c.look=styleWith(c.look,'height',studentDyes.height.indexOf(h));
-  }else{
-   if(k[0]==='p'){
-    if(isGentian(c.look,c.extra,c.color)){
-     const height=decodeStyle(c.look).height;
-     Object.assign(c,c.previousLook||{look:0,extra:0,summer:false,color:0,starterHair:true});
-     c.look=styleWith(c.look,'height',height);c.previewAction='';
-    }
-    const face=decodeStyle(c.look).face;
-    if(masculineFace(face)!==(n===0)){
-     c.look=styleWith(c.look,'face',face^2);
-     // Only the first untouched presets have matching hair. Once the
-     // player makes a choice, keep it through all subsequent changes.
-     if(c.starterHair)c.color=n*8+c.color%8;
-    }
-   }
-   if(k[0]==='h'){c.starterHair=false;c.color=n*8+c.color%8}
-   if(k[0]==='c')c.color=c.color-c.color%8+n;
-   if(k[0]==='a'){
-    if(n===1)c.look=styleWith(c.look,'frames',0);
-    else if(n>1&&c.extra===1)c.look=styleWith(c.look,'frames',1);
-    c.extra=n;
-   }
-   const field=creatorBits[k[0]];
-   if(field&&Number.isInteger(n)){
-    if(field==='outfit'&&n>=3&&n<=5&&decodeStyle(c.look).bag===0)c.look=styleWith(c.look,'bag',1);
-    if(field==='face'&&c.starterHair)c.color=(masculineFace(n)?0:8)+c.color%8;
-    if(field==='frames'&&c.extra===1)c.extra=0;
-    if(field==='outfit')c.summer=n===8||n===9;
-    c.look=styleWith(c.look,field,field==='outfit'&&c.summer?(n===8?1:7):n);
-    if(field==='frames'&&c.extra===0&&n===1){c.extra=1;c.look=styleWith(c.look,field,0)}
-    if(field==='bag'||field==='outfit')c.close=false;
-    if(field==='frames')c.close=true;
-   }
-   c.motion=k[0]==='c'?'wave':'idle';c.next=(studio?.t||0)+1;
-   if(c.tab!==1)c.yaw=k[0]==='b'?PI-.5:.096;
-  }
-  highlightStyle();soundCue('tick')
+  if(k.startsWith('tab')){
+   c.tab=+k[3];c.close=c.tab===1;c.yaw=0;c.next=0;
+   dom('lookPages').scrollTop=0;highlightStyle();
+  }else if(k==='shorter'||k==='taller'||k==='height'){
+   const h=clamp(+dom('heightDial').value+(k==='taller'?5:k==='shorter'?-5:0),150,185);
+   c.close=false;c.look=(c.look&~(7<<10))|(studentDyes.height.indexOf(h)<<10);
+   highlightStyle();
+  }else chooseCharacter(CampusCast.get(k));
+  if(k!=='height')soundCue('tick');
+ }else if(cmd==='previewMove'&&studio&&Object.hasOwn(studioMoves,k)){
+  c.motion=k;c.motionId++;c.close=false;c.yaw=k==='turn'?c.turn:0;
+  c.next=k==='idle'?0:studio.t+(k==='jump'?.88:4);
+  if(k==='bike')c.yaw=-PI*.24;
+  if(k==='sit')c.yaw=-PI*.18;
+  soundCue('tick');highlightStyle();
  }else if(cmd==='returnVoice'&&c.method==='ride'){
   dom('role').value=dom('role').value==='毕业生'?c.otherRole||'':'毕业生';
   paintStoryRole();soundCue('tick')
- }else if(cmd==='spin'){
-  c.yaw+=Number(k)*PI/4;
-  if(isGentian(c.look,c.extra,c.color))highlightGenAngle(c);
+ }else if(cmd==='expression'){
+  c.expression=k;c.close=true;c.next=0;highlightStyle()
+ }else if(cmd==='angle'){c.yaw=-Number(k)*PI/2;c.close=true;highlightStyle()}
+ else if(cmd==='spin'){
+  if(c.motion==='turn'&&c.next){c.next=0;c.yaw=c.turn}
+  c.yaw+=Number(k)*PI/4
  }else if(cmd==='portrait'){c.close=!c.close;highlightStyle()}
- else if(cmd==='randomLook'){
-  c.previewAction='';
-  const random=n=>floor(Math.random()*n);
-  c.starterHair=false;
-  c.color=random(32);c.extra=[0,0,2,3][random(4)];c.look=random(8388608);
-  const a=decodeStyle(c.look);
-  c.summer=(a.outfit===1||a.outfit===7)&&random(2)===1;
-  if(a.outfit>=3&&a.outfit<=5)c.look=styleWith(c.look,'bag',1);
-  if(a.outfit===3)c.extra=0;
-  if(isGentian(c.look,c.extra,c.color))c.look=styleWith(c.look,'frames',0);
-  c.motion='heart';c.close=false;c.next=(studio?.t||0)+1.93;c.yaw=0;highlightStyle();soundCue('pop')
+ else if(cmd==='randomLook'||cmd==='cycleCast'){
+  const list=CampusCast.list,i=list.indexOf(CampusCast.get(c.character));
+  const shift=cmd==='randomLook'?1+floor(Math.random()*(list.length-1)):Number(k);
+  chooseCharacter(list[(i+shift+list.length)%list.length]);soundCue('pop')
  }else if(cmd==='cancelLook'||cmd==='saveLook'){
   const save=cmd==='saveLook';
   if(save){
@@ -508,10 +492,7 @@ function creatorAction(cmd,k){
    if(year&&!/^\d{4}$/.test(year)){
     c.tab=3;highlightStyle();warn('入学年份可留空，填写时请输入四位数字。','year');return
    }
-   if(c.editing&&isGentian(c.look,c.extra,c.color)&&!isGentian(profile.look,profile.extra,profile.color)){
-    walker.third=profile.third=true;
-   }
-   Object.assign(profile,{enrolled:true,name:n,color:c.color,...packWardrobe(c),year,
+   Object.assign(profile,{enrolled:true,name:n,character:c.character,color:c.color,look:c.look,extra:0,year,
     role:onText(dom('role').value,8),college:onText(dom('college').value,24),major:onText(dom('major').value,24),motto:onText(dom('motto').value,40)});
    if(!profile.admittedDay)profile.admittedDay=calendarDate();
    dom('recipient').value=n;
@@ -520,7 +501,7 @@ function creatorAction(cmd,k){
   creator=null;discardStudio();dom('atelier').hidden=true;dom('atelier').replaceChildren();
   if(c.editing){
    dom('hud').hidden=false;
-   if(c.method==='card'||!save){
+   if(c.method==='card'||!save&&c.method!=='trial'){
     openPage('profile');
     const back=dom('page').querySelector(c.method==='card'?'[data-act=editCard]':'[data-act=edit]');
     back?.focus({preventScroll:true})

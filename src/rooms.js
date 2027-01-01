@@ -1585,7 +1585,7 @@ function* assembleRooms(B) {
     }
     p.box(.519,1.189,.038,.54,.039,.43,ash,0,'wood');
     for(let j=0;j<3;j++)p.oval(.387+j*.13,1.267,.045,.105,.07,.145,'#b57238','flat',10);
-    reader(R,-7.653,9.683,PI,2,'serve');
+    reader(R,-7.653,9.683,PI,2,'shirt');
     R.block(-7.41,9.995,5.525,3.921);
     // A wood-framed interactive desk. This is an illustration on the
     // furniture, separate from the player's campus map.
@@ -2466,7 +2466,7 @@ function* assembleRooms(B) {
     c.box(0,2.671,-2.624,3.45,1.041,.145,frame);
     c.sign(0,2.63,-2.536,2.545,.276,'烧烤   ·   茶饮',light);
     for(let j=0;j<16;j++)c.box(-2.127+.271*j,1.224,-1.863,.034,.064,.732,j%4===0?'#da8857':'#3b383a',0,'metal');
-    reader(R,5.24,4.54,0,3,'serve');
+    reader(R,5.24,4.54,0,3,'chef');
     R.block(6.037,4.618,4.82,3.047);
     // Small groups at woven outdoor tables. Raised rims, skewers and paper
     // cups follow the camera close-up at 01:24 in the welcome film.
@@ -3068,7 +3068,7 @@ function* assembleRooms(B) {
       const u=4+340*(i%3),v=166+(i>=3?174:0);
       planes.wall(menu,x,1.972,z-1.96,3.016,1.49,0,u/1024,1-(v+164)/512,(u+332)/1024,1-v/512);
       menuBowls(planes.layer(menu),x,z,i);
-      if(i!==1)reader(R,x-.637,z-.938,0,i+1,'serve');
+      if(i!==1)reader(R,x-.637,z-.938,0,i+1,['shirt',null,'chef','baker','barista'][i]);
       steamSources.push([x+.44,1.205,z]);
     }
     R.block(0,-8.568,21.05,3.349);
@@ -4313,690 +4313,188 @@ function* assembleRooms(B) {
     R.close(()=>{furnish=lectureFittings(R,badge,ledMat,backs,{count,pitch,first,back,landing,drop});});
   }
 
-  // Seated students and apron-clad servers. Their hand and leg placements
-  // are expressed relative to the table so trays, books and stools line up.
-  function reader(R,x,z,yaw,outfit=0,task='study',y=0,batch=null,sleeves=false) {
-    const f=(batch?B:R.b).frame(x,z,yaw,y),server=task==='serve',eating=task==='eat',pony=outfit%3===1;
-    const skin=['#e1aa82','#f3c6a8','#e1b191','#efc8a3'][outfit%4];
-    const hair=['#302435','#472837','#22202b','#513026','#282037','#443132'][outfit%6];
-    const coat=server?'#f0f2e7':['#7b8fa5','#e1c2b7','#28566c','#eee2cf','#aa5438','#607d72'][outfit%6];
-    const hip=server?.93:.538,torso=f.frame(0,0,0,hip),pants=outfit%3===0?'#4b5b65':'#242a34';
-    const green='#346258',binding=server?'#d2dedb':['#576f87','#bb8681','#143f53','#dbb483','#813f31','#415e56'][outfit%6];
-    // Rest an open hand on the raised textbook, thin worksheet or
-    // tray rim. The shorter tables bring the rice bowl closer to the
-    // student. Keep the free palm beside it, with the chopsticks above it.
-    const book=R.id==='class',nearBowl=eating&&R.id!=='canteen';
-    const top=server?({read:1.172,shuiyi:1.133,five:1.124}[R.id]||1.033):
-      eating?(R.id==='canteen'?.841:R.id==='five'?.789:R.id==='seven'?.803:.797):book?.892:.793;
-    // Pitch the entire head about the neck so the gaze meets the page.
-    // Child frames for the fringe, eyes and glasses inherit the same tilt.
-    // Share a fitted pose per task and outfit. Look across the counter,
-    // towards the bowl or along a line of the open book.
-    const attention=[-.93,.71,-.42,.26,.98,-.12][outfit%6];
-    const turn=server?-.17+.118*attention:eating?.071+.089*attention:.103*attention;
-    const skull=torso.frame(0,server?.075:eating?.084:.096,turn,server?.631:.618);
-    const pivot=new T.Vector3(...skull.wp([0,-.066,-.021]));
-    const pitch=server?.061+.026*attention:eating?.163-.041*attention:.247+.03*(outfit%3);
-    const tilt=new T.Quaternion().setFromAxisAngle(new T.Vector3(skull.c,0,-skull.s),pitch);
-    const up=new T.Vector3(0,1,0).applyQuaternion(tilt);
-    function nod(q){
-      const wp=p=>new T.Vector3(...q.wp(p)).sub(pivot).applyQuaternion(tilt).add(pivot).toArray();
-      return {wp,up,across:new T.Vector3(q.c,0,-q.s).applyQuaternion(tilt),
-        frame:(...args)=>nod(q.frame(...args)),
-        face:(points,c)=>polygonFace(points.map(wp),c,'flat',null,null,batch),
-        oval:(x,y,z,...args)=>B.oval(...wp([x,y,z]),...args)};
-    }
-    const head=nod(skull);
-    function pose(s){
-      const holding=eating&&s===1,writing=!eating&&!server&&s===1&&outfit!==0,h=top-hip;
-      const tracing=book&&s===1&&!writing;
-      const k=server?.105+.026*s:eating?(nearBowl?.216:.155):tracing?.098:.113;
-      const reach=server?.454-.043*s:eating?(nearBowl?.355:.454):book?(tracing?.503:.46+.012*s):.395+.018*s;
-      return {holding,writing,tracing,k,reach,h};
-    }
-    if(!batch){
-      // Keep small hand details, ties and props in the existing primitive
-      // batches. Register each full pose, including raised lecture seats.
-      for(const s of sides){
-        const {holding,writing,tracing,k,reach,h}=pose(s);
-        if(writing){
-          const palm=torso.frame(0,reach,0,h);
-          for(let j=0;j<3;j++){
-            const x=.095+.006*j,z=.021-.006*j,y=.027-.007*j;
-            palm.frame(x,z,-.887,y).oval(0,0,0,.008,.0085,.022-.002*j,skin);
-          }
-        }else if(!holding){
-          const palm=torso.frame(s*(k-.005),reach+.011,-s*(server?.31:eating?.17:tracing?.5:.32),h+.011);
-          for(let j=0;j<4;j++){
-            const len=(tracing?[.043,.024,.021,.017]:[.035,.039,.036,.029])[j],dx=s*(j-1.5);
-            palm.frame(dx*.0132,0,dx*.061).oval(0,tracing&&j?.004:0,len*.66,.0076,.009,len,skin);
-          }
-          palm.frame(-s*.028,-.009,-s*.53).oval(0,.006,0,.009,.011,.026,skin);
-        }
+  // Record placements while the rooms are built. Character meshes belong
+  // only to the active room, even when its wall art is retained for later.
+  // The wrist sits above the contact point by the fall of the fingers.
+  // Match each worker's wrist, forearm length and preferred stance.
+  const counterStaff={
+    shirt:  {key:'shirt',  height:179,male:true, rest:.076,span:.148,reach:.393,lean:.054},
+    chef:   {key:'chef',   height:177,male:true, rest:.076,span:.163,reach:.393,lean:.068},
+    barista:{key:'barista',height:168,male:false,rest:.060,span:.132,reach:.358,lean:.087},
+    baker:  {key:'baker',  height:165,male:false,rest:.060,span:.129,reach:.364,lean:.105}
+  };
+  const worktop={read:1.172,shuiyi:1.1325,five:1.02,seven:1.0225,canteen:1.029,
+    five2:.986,five3:.986,westfood:.9865,westfood2:.9865};
+  // Dimensions in the seated student's frame. The meal centres, paper
+  // surfaces and seat heights are measured from each room's furniture.
+  // Front and rear measure the seat pan. Back is clearance for the hair.
+  const deskPlaces={
+    class:  {seat:.4735,half:.319,front:.207,rear:.285,back:.247,lean:.266,reach:.395,rest:.879,point:[.069,.893,.522]},
+    haiyu:  {compact:true,seat:.4635,half:.231,front:.174,rear:.237,back:.214,lean:.216,reach:.293,rest:.791,point:[.057,.791,.404]},
+    canteen:{seat:.517,half:.267,front:.244,rear:.228,back:.242,lean:.285,reach:.375,rest:.823,point:[.085,.938,.723],hold:.248},
+    seven:  {seat:.479,half:.22,front:.227,rear:.215,back:.202,lean:.206,reach:.261,rest:.785,point:[.076,.900,.533],hold:.186},
+    upper:  {tight:true,seat:.470,half:.210,front:.207,rear:.207,back:.163,lean:.204,reach:.285,rest:.779,point:[.072,.895,.526],hold:.183},
+    west:   {tight:true,seat:.486,half:.217,front:.216,rear:.216,back:.190,lean:.186,reach:.253,rest:.779,point:[.074,.895,.502],hold:.179},
+    five:   {seat:.470,half:.21,front:.207,rear:.207,back:.163,lean:.174,reach:.199,rest:.771,point:[.072,.887,.462],hold:.174},
+    shuiyi: {seat:.474,half:.295,front:.254,rear:.212,back:.146,lean:.258,reach:.377,rest:.821,point:[.012,.946,.657],hold:.223}
+  };
+  // Millimetres from the seat to the hip, from the page to a relaxed
+  // wrist, then from a closed grip to the wrist for the pen and chopsticks.
+  const deskHands={
+    qinghe:   {hip:69,rest:46,pen:[31,-35,-34],sticks:[51,-35,-18]},
+    xiacheng: {hip:63,rest:40,pen:[37,-40,-45],sticks:[47,-36,-21]},
+    linyue:   {hip:105,rest:51,pen:[47,-46,-49],sticks:[69,-42,-25]},
+    yuning:   {hip:58,rest:47,pen:[27,-32,-30],sticks:[53,-35,-19]},
+    chenzhou: {hip:85,rest:51,pen:[40,-43,-51],sticks:[72,-44,-28]},
+    zhixia:   {hip:103,rest:48,pen:[33,-37,-38],sticks:[56,-36,-18]},
+    jiangxu:  {hip:90,rest:49,pen:[43,-44,-52],sticks:[72,-44,-28]},
+    taotao:   {hip:76,rest:38,pen:[36,-40,-47],sticks:[41,-34,-20]},
+    wenyu:    {hip:97,rest:51,pen:[43,-44,-48],sticks:[59,-42,-27]}
+  };
+  const penAxis=new T.Vector3(.39,.856,-.341).normalize();
+  function heldPoint(d,t,s=0){
+    const [x,y,z]=d.point;
+    return d.hold?[x+t*(.125+s*.014),y+t*(.44+s*.022),z-t*(.886-s*.008)]:
+      [x+t*.39,y+t*.856,z-t*.341];
+  }
+  function reader(R,x,z,yaw,outfit=0,task='study',y=0){
+    const room=rooms.get(R.X);
+    if(!room||typeof CampusCast==='undefined')return;
+    const server=counterStaff[task],eating=task==='eat';
+    const desk=R.id.startsWith('westfood')?'west':R.id==='five2'||R.id==='five3'?'upper':R.id;
+    const d=server?null:deskPlaces[desk];
+    // The front lip of the counter is below the hot trays behind it.
+    const top=server?worktop[R.id]:d.rest;
+    const write=task==='study'&&outfit!==0,depth=server?server.reach:d.reach;
+    const spots=room.readers??=[];
+    spots.push({x,y,z,yaw,outfit,server,eating,write,top,depth,d,id:R.id});
+    // The pencil tip sits on the paper. The chopsticks converge at the food.
+    const f=R.b.frame(x,z,yaw,y);
+    if(eating){
+      for(const j of [-1,1]){
+        const handle=heldPoint(d,.244,j);
+        f.rod(d.point,handle,.0032,ash,6);
+        f.rod(handle,heldPoint(d,.272,j),.0036,'#ba8955',6)
       }
-      if(server)torso.box(0,.284,.173,.11,.047,.007,'#eddab9');
-      else if(pony){
-        const high=outfit===4;
-        head.oval(0,high?.068:.04,high?-.115:-.132,.04,.032,.041,binding);
-      }
-      // The geometry-only tools build rooms without the game shader.
-      if(R.root&&typeof solidMat!=='undefined'&&typeof compactStaticFaces==='function'){
-        // Torso and head depend on the activity, not the desk height.
-        // The sleeves must also match the table and the bowl position.
-        const spots=rooms.get(R.X).readers??=[];
-        const key=task+'/'+outfit;
-        const armKey=key+'/'+top+(eating&&nearBowl?'/near':'');
-        const body=readerShape(R.id,outfit,task,key,false);
-        const arms=readerShape(R.id,outfit,task,armKey,true);
-        const transform=new T.Matrix4().makeRotationY(yaw).setPosition(x,y,z);
-        const bounds=body.bounds.clone().union(arms.bounds).applyMatrix4(transform);
-        spots.push({pieces:[body,arms],x,y,z,yaw,bounds});
-        return;
-      }
-    }
-    // Static, smooth rings go into one indexed batch. Each
-    // row holds the centre, radii and optional dye, lift, nose and crease.
-    // The section planes ease around each bent elbow and knee.
-    function cloth(frame,rows,color,bend=false,arc=PI,n=8,capped=false){
-      const p=rows.map(row=>new T.Vector3(...frame.wp(row)));
-      const across=frame.across||new T.Vector3(frame.c,0,-frame.s);
-      const last=p.length-1;
-      const rings=rows.map((row,i)=>{
-        const up=frame.up||new T.Vector3(0,1,0);
-        if(bend){
-          up.subVectors(p[Math.max(0,i-1)],p[Math.min(last,i+1)]);
-          up.addScaledVector(p[Math.max(0,i-2)],.34).addScaledVector(p[Math.min(last,i+2)],-.34).normalize();
-        }
-        const front=across.clone().cross(up).normalize(),side=up.clone().cross(front);
-        return Array.from({length:n+1},(_,j)=>{
-          const a=arc*(2*j/n-1);
-          const q=p[i].clone().addScaledVector(side,row[3]*Math.sin(a)).addScaledVector(front,row[4]*Math.cos(a));
-          if(row[6])q.addScaledVector(up,row[6]*(1+Math.cos(a))*.5);
-          if(row[7]&&j===n/2)q.addScaledVector(front,row[7]);
-          if(row[8]){
-            // Compress the inside of a bent sleeve, leaving the outside round.
-            const inside=.5+.5*Math.cos(a);
-            q.addScaledVector(front,-row[8]*inside*inside).addScaledVector(up,row[8]*.5*Math.sin(a));
-          }
-          return q;
-        });
-      });
-      surface(rings,color,arc===PI,capped||!bend&&rows[0][3]>.014,capped||rows[last][3]>.006,rows);
-    }
-    // The sampled head and the round clothing sections share the room's
-    // vertex normals and indexed grid. Each ring has an even span count.
-    function surface(rings,color,closed,top,bottom,rows){
-      const n=rings[0].length-1,last=rings.length-1;
-      const ink=i=>rows?.[i][5]||color;
-      const normal=rings.map((ring,i)=>ring.map((_,j)=>{
-        const lo=j?j-1:closed?n-1:0,hi=j<n?j+1:closed?1:n;
-        const vertical=rings[Math.max(0,i-1)][j].clone().sub(rings[Math.min(last,i+1)][j]);
-        return ring[hi].clone().sub(ring[lo]).cross(vertical).normalize();
-      }));
-      const verts=rings.map(r=>r.map(p=>p.toArray()));
-      // Share a fan across adjacent quads with the same dye. A 2x2
-      // patch uses ten packed vertices instead of sixteen.
-      for(let i=0;i<last;){
-        const dye=ink(i),pair=i+1<last&&dye===ink(i+1);
-        for(let j=0;j<n;j+=2){
-          const fan=grid=>{
-            const a=grid[i],b=grid[i+1],c=grid[i+2];
-            return pair?[b[j+1],b[j],c[j],c[j+1],c[j+2],b[j+2],a[j+2],a[j+1],a[j],b[j]]:
-              [a[j+1],a[j],b[j],b[j+1],b[j+2],a[j+2]];
-          };
-          polygonFace(fan(verts),dye,'flat',null,fan(normal),batch);
-        }
-        i+=pair?2:1;
-      }
-      if(closed&&top)polygonFace(verts[0].slice(0,n),ink(0),'flat',null,null,batch);
-      if(closed&&bottom)polygonFace(verts[last].slice(0,n).reverse(),ink(last-1),'flat',null,null,batch);
-    }
-    const waist=pony?.139:.151,shoulder=pony?.163:.178,fold=server?0:.083;
-    if(sleeves||!batch){
-      for(const s of sides) {
-        const {holding,writing,k,reach,h}=pose(s);
-        const arm=s*(shoulder-.027);
-        const sleeve=[
-          [arm*.681,.43,.041,.014,.02],[arm*.844,.417,.043,.03,.037],
-          [arm*.976,.397,.049,.043,.047],[arm*1.078,.369,.059,.046,.051]
-        ];
-        // Round the outside of the elbow while keeping the cuff tangent
-        // to the forearm. The hand itself is placed against the page.
-        const elbow=holding?.153:server?h-.047:book?.239:h-.037;
-        const upper=[s*(pony?.174:.183),(.39+elbow)*.5,.078];
-        const joint=[s*(holding?.204:pony?.207:.215),elbow-.007,.139];
-        const fore=holding?[.175,.271,.209]:[s*(.141+k*.315),book?.337:h+.021,.228];
-        for(const t of [0,.18,.34,.458,.56,.686,.836,1]){
-          const u=1-t,r=.031+.014*u*u+.005*t*t+(t===.686?.002:0);
-          const p=upper.map((v,i)=>v*u*u+2*u*t*joint[i]+t*t*fore[i]);
-          const crease=t===.56?(holding?.015:.009):t===.458||t===.686?.003:0;
-          sleeve.push([...p,r,r+.003,coat,0,0,crease]);
-        }
-        if(holding){
-          sleeve.push([.154,.314,.201,.036,.038],[.136,.345,.205,.031,.033,binding],
-            [.125,.363,.208,.027,.029,skin],
-            [.115,.381,.210,.022,.021,skin],[.112,.406,.214,.023,.023,skin],
-            [.109,.422,.217,.019,.021,skin],[.106,.429,.218,.011,.013]);
-          // The index controls the movable stick. The second rests on
-          // the ring finger. Keep the thumb pad on the near side of both.
-          const grip={wp:p=>torso.wp(p),across:new T.Vector3(0,1,0)};
-          const crease=['#c68d6f','#ddac8f','#ca997a','#dcae85'][outfit%4];
-          for(let j=0;j<4;j++){
-            const rx=.111+.003*j,ry=.423-.013*j,rz=.218-.002*j;
-            const d=[.028,.026,.024,.018][j];
-            cloth(grip,[
-              [rx,ry,rz,.009,.011,crease],
-              [rx-.004,ry+.004,rz+d*.7,.008,.009],
-              [rx-.017,ry+.002,rz+d,.008,.008],
-              [rx-.027,ry-.005,rz+d-.002,.007,.008,crease],
-              [rx-[.029,.031,.037,.031][j],ry-(j===2?.006:.009),rz+d-.01,.0062,.006]
-            ],skin,true,PI,6);
-          }
-          cloth(torso,[
-            [.107,.386,.208,.012,.012,crease],[.083,.382,.216,.012,.012],
-            [.064,.387,.218,.011,.012],[.061,.406,.227,.01,.01],
-            [.066,.415,.237,.007,.007]
-          ],skin,true,PI,6);
-          for(const raised of [false,true]){
-            // Lacquer ends meet at the tips. Leave a little clearance
-            // between them all the way back to the grip.
-            const rod=[0,.068,.09,.19,1].map((t,i)=>{
-              const x=raised?.084-.030*t:.083-.028*t;
-              const y=raised?.437-.063*t:.408-.039*t;
-              const r=.0037-.0016*t;
-              return [x,y,.164+.233*t,r,r,i===1?'#d9b376':ash];
-            });
-            cloth(torso,rod,ash,true,PI,6,true);
-          }
-        }else if(writing){
-          // The pen passes between thumb and index, with its point on the paper.
-          sleeve.push([.165,h+.034,reach-.129,.034,.035],
-            [.15,h+.036,reach-.101,.035,.035,coat,0,0,-.002],
-            [.137,h+.036,reach-.087,.029,.03,binding],
-            [.122,h+.035,reach-.065,.026,.026,skin],
-            [.115,h+.029,reach-.053,.021,.019,skin],
-            [.096,h+.024,reach-.014,.025,.021,skin],
-            [.09,h+.024,reach+.005,.019,.016,skin],
-            [.086,h+.021,reach+.013,.009,.01]);
-          const crease=['#c68d6f','#ddac8f','#ca997a','#dcae85'][outfit%4];
-          const palm=torso.frame(0,reach,0,h);
-          // The index curls around the front of the barrel. The pad of
-          // the thumb meets it from the other side, just above the tip.
-          cloth(palm,[
-            [.102,.035,-.009,.011,.012,crease],[.098,.049,.009,.011,.012],
-            [.089,.053,.024,.009,.009],[.084,.044,.035,.009,.009],
-            [.076,.035,.037,.008,.008],[.073,.032,.035,.0061,.005]
-          ],skin,true,PI,6);
-          cloth(palm,[
-            [.088,.031,-.019,.014,.013],[.071,.04,-.001,.013,.012],
-            [.061,.038,.014,.011,.011],[.062,.032,.023,.008,.009,crease],
-            [.065,.03,.024,.0061,.006]
-          ],skin,true,PI,6);
-          cloth(torso,[
-            [.149,h+.121,reach-.023,.005,.005,binding],
-            [.137,h+.108,reach-.016,.005,.005,'#274554'],
-            [.056,h+.012,reach+.04,.005,.005,'#daa863'],
-            [.047,h+.001,reach+.046,.001,.001]
-          ],'#274554',true,PI,6);
-        }else{
-          const drift=eating&&nearBowl?.22:1;
-          const cuff=s*(k+.036*drift);
-          const dz=(reach-.083-fore[2])/3;
-          sleeve.push([(2*fore[0]+cuff)/3,h+(book?.013:.032),fore[2]+dz,.036,.037],
-            [(fore[0]+2*cuff)/3,h+.032,fore[2]+2*dz,.033,.033],
-            [(fore[0]+6*cuff)/7,h+.036,reach-.083-.44*dz,.035,.036,coat,0,0,-.002],
-            [cuff,h+.035,reach-.083,.029,.03,binding],
-            [s*(k+.025*drift),h+.031,reach-.062,.026,.027,skin],
-            [s*(k+.018*drift),h+.029,reach-.05,.021,.019,skin],
-            [s*k,h+.017,reach,.031,.015,skin],[s*(k-.005),h+.012,reach+.023,.026,.009,skin],
-            [s*(k-.006),h+.011,reach+.036,.015,.005]);
-        }
-        cloth(torso,sleeve,coat,true);
-      }
-      if(sleeves)return;
-    }
-    // Let the neckband dip at the front. Shoulder height follows the top
-    // of the sleeve, with the fabric turning under the armhole.
-    const step=PI/5,limit=Math.sin(2*step);
-    const shirt=[
-      [0,.505,.052,.063,.061,binding,-.017],
-      [0,.483,.047,.092,.075,coat,-.016],
-      [0,.439,.043,shoulder*.891,.096,coat,-.007],
-      [0,.408,.041,shoulder*.983,.109],
-      [0,.373,.039,shoulder,.118],[0,.321,.035,shoulder*.976,.124],
-      [0,.175,.021,waist,.103],[0,.051,.009,.169,.118,coat,fold*.78],
-      [0,.023,.006,.171,.117,binding,fold],[0,.002,.004,.163,.112,coat,fold]
-    ];
-    cloth(torso,shirt,coat,false,PI,10);
-    cloth(torso,[
-      [0,.59,.069,.045,.044],[0,.543,.061,.039,.04],
-      [0,.51,.053,.046,.046],[0,.474,.052,.06,.059]
-    ],skin,false,PI,8);
-    // Interpolate the actual front panels instead of hanging a flat trim
-    // in front of the chest. This also keeps the V neck attached in profile.
-    function panel(points,dye,lift=.003){
-      function place([x,y]){
-        let u,v;
-        for(const row of shirt){
-          const dx=Math.abs(x)/row[3];
-          if(dx>limit)continue;
-          const a=dx>Math.sin(step)?step:0,b=a+step;
-          const t=(dx-Math.sin(a))/(Math.sin(b)-Math.sin(a));
-          const c=(1-t)*Math.cos(a)+t*Math.cos(b);
-          const h=row[1]+(row[6]||0)*(1+c)*.5,z=row[2]+row[4]*c;
-          if(h<=y)return [x,y,lift+(u===undefined?z:z+(v-z)*(y-h)/(u-h))];
-          u=h;v=z;
-        }
-        return [x,y,v+lift];
-      }
-      torso.face(points.map(place),dye,'flat',batch);
-    }
-    function ribbon(s,rows,color,lift){
-      let prev;
-      for(const [a,h,b,k=h] of rows){
-        const left=[s*a,h],right=[s*b,k];
-        if(prev)panel([prev[0],prev[1],right,left],color,lift);
-        prev=[left,right];
-      }
-    }
-    if(!server){
-      const trim='#f5e9d5';
-      for(const s of sides){
-        if(pony){
-          ribbon(s,[[.009,.481,.045,.48],[.015,.465,.059,.467],
-            [.025,.448,.073,.455],[.046,.423,.055,.431]],trim,.007);
-          panel([[s*.009,.481],[s*.019,.467],[s*.046,.423],[s*.014,.461]],'#d9b699',.008);
-        }else if(outfit%3===2){
-          ribbon(s,[[.041,.478,.058,.476],[.037,.463,.061,.46],
-            [.029,.447,.054,.439],[.016,.432,.037,.419],[0,.417,0,.389]],trim,.006);
-          ribbon(s,[[.064,.458,.07,.456],[.061,.44,.066,.438],[.043,.416,.048,.413],[0,.383,0,.376]],binding,.008);
-        }else{
-          ribbon(s,[[.029,.472,.034],[.035,.445,.04],[.041,.405,.046],[.043,.369,.048]],trim);
-          panel([[s*.042,.377],[s*.049,.377],[s*.05,.361],[s*.043,.361]],'#d6b47f',.005);
-        }
-      }
-      if(pony){
-        ribbon(1,[[-.007,.473,.007],[-.007,.443,.007],[-.006,.399,.006]],binding);
-        for(const h of [.45,.421])panel([[0,h+.004],[.004,h],[0,h-.004],[-.004,h]],trim,.005);
-      }
-      panel([[.054,.352],[.056,.324],[.073,.312],[.09,.324],[.092,.352]],binding,.005);
-      panel([[.061,.344],[.065,.326],[.073,.321],[.082,.326],[.085,.344]],'#e8d3a1',.008);
-    }
-    cloth(torso,[
-      [0,.052,.018,.13,.104],[0,0,.018,.159,.123],
-      [0,-.062,.018,.12,.092],[0,-.084,.018,.064,.053]
-    ],pants);
-    function sculpt(grid,c,closed,top,bottom){
-      const rings=grid.map(row=>row.map(pt=>new T.Vector3(...head.wp(pt))));
-      surface(rings,c,closed,top,bottom);
-    }
-    // Sample the same head as the walking students. Keep more sections
-    // around the bridge and chin than behind the hair.
-    const sample=reader.rings??=campusFaceRings();
-    const cols=[0,2,3,4,5,6,7,8,12,16,17,18,19,20,21,22,0];
-    const soft=pony||outfit===5;
-    const sections=server?[16,13,12,11,10,7,5,2,0]:[16,13,12,11,10,9,7,5,4,3,2,1,0];
-    const rings=sections.map(i=>cols.map(j=>{
-      const [x,y,z]=sample[i][j],jaw=Math.max(0,Math.min(1,(-y-.031)/.046));
-      const width=soft?.97:1+.104*jaw;
-      return [x*width*(server?1-.14*jaw:1),y+(server?.004:soft?0:-.003)*jaw,z];
-    }));
-    sculpt(rings,skin,true,false,true);
-    // Project the lids, lip and brows onto the two surrounding cheek
-    // sections. Their depth follows the temple in the profile view.
-    function depth(x,y){
-      const u=Math.abs(x);
-      let i=1,k=1;
-      while(i<rings.length-1&&rings[i][0][1]>y)i++;
-      const a=rings[i-1],b=rings[i],t=(y-a[0][1])/(b[0][1]-a[0][1]);
-      function mix(j,c){return a[j][c]+t*(b[j][c]-a[j][c])}
-      while(k<7&&mix(k,0)<u)k++;
-      const l=mix(k-1,0),d=(u-l)/(mix(k,0)-l);
-      return mix(k-1,2)+d*(mix(k,2)-mix(k-1,2));
-    }
-    const view=head.across.clone().cross(head.up);
-    function decal(q,c,h){
-      polygonFace(q.map(([x,y])=>head.wp([x,y,depth(x,y)+h])),c,'flat',null,view,batch);
-    }
-    function strip(n,c,h,edge){
-      let prev;
-      for(let j=0;j<=n;j++){
-        const [x,y,w]=edge(j*2/n-1);
-        const a=[x,y-w],b=[x,y+w];
-        if(j)decal([prev[0],a,b,prev[1]],c,h);
-        prev=[a,b];
-      }
-    }
-    const iris=['#b06d44','#b4674f','#4c7198','#6f9591','#905b8e','#bd7042'][outfit%6];
-    const accent=['#675265','#8b5769','#53485f','#8c5240','#5b4372','#795d60'][outfit%6];
-    const glasses=!server&&!pony&&outfit%2===0,part=outfit%2?1:-1,bob=!server&&outfit===5;
-    // The fringe and the hair at the nape follow the same surface.
-    // The shorter cut rolls under each cap, the bob flares behind the ear.
-    const height=server?.103:pony?.131:bob?.135:.121;
-    function scalp(angle,y,lift=0){
-      const x=Math.sin(angle),z=Math.cos(angle);
-      const r=Math.sqrt(Math.max(.002,1-((y-.016)/height)**2));
-      const sweep=bob?Math.max(0,-y)*.457:0;
-      return [x*(.109*r+sweep+lift),y,-.013+z*(.13*r+sweep+lift)];
-    }
-    const count=18,steps=server?6:7,nape=server?.111:bob?.14:pony?.126:.119;
-    const crown=Array.from({length:steps+2},(_,j)=>Array.from({length:count+1},(_,i)=>{
-      const a=(2*i/count-1)*PI,z=Math.cos(a),t=Math.min(j/steps,1);
-      const rear=Math.min(1,Math.max(0,(.75-z)/(bob?1.07:1.5)));
-      const edge=.038-nape*rear*rear*(3-2*rear)+.0027*Math.sin(5*a+part);
-      const y=.016+height*Math.sin(1.451*(1-t)+t*Math.asin((edge-.016)/height));
-      const ridge=Math.cos(6*a+.6*t+part)*.0021*t;
-      const p=scalp(a,y,j>steps?-.035:ridge-Math.max(0,t-.84)*rear*.054);
-      p[0]+=part*(1-t)**2*.014;
-      p[2]+=.012*rear*t**5;
-      if(j>steps)p[1]+=.011+.007*rear;
-      return p;
-    }));
-    sculpt(crown,hair,true,true);
-    // A highlight runs down the curved ridge of a lock. The edges tuck
-    // into the crown to keep the parting continuous in side views.
-    function lock(start,end,tip,width,light=false){
-      const tuft=[];
-      for(let j=0;j<5;j++){
-        const t=j/4,u=1-t,y=(server?.087:.115)*u+tip*t;
-        const a=start+(end-start)*t*(.67+.33*t);
-        const r=width*[.58,1,.83,.49,.005][j];
-        const row=[],raise=[-.003,.009,.013,.008,-.005][j],drop=[.009,.017,.019,.011,.0005][j];
-        for(const [v,h] of [[-1,1],[0,0],[1,1],[0,1.74],[-1,1]]){
-          row.push(scalp(a+v*r,y+v*.004*u,raise-h*drop));
-        }
-        tuft.push(row);
-      }
-      sculpt(tuft,hair,true);
-      if(light){
-        const a=tuft[1][1],b=tuft[2][1];
-        const point=(u,w)=>[a[0]+u*(b[0]-a[0])+w,a[1]+u*(b[1]-a[1]),a[2]+u*(b[2]-a[2])+.0021];
-        head.face([point(.08,0),point(.59,.0057),point(1,0),point(.47,-.002)],accent);
-        head.face([point(.38,-.005),point(.51,-.0031),point(.81,-.0041)],accent);
-      }
-    }
-    if(outfit===4||bob){
-      lock(part*.18,-part*.25,.018,.42,true);
-      lock(-part*.34,-part*.715,.007,.393);
-      lock(part*.28,part*.755,.006,.369,true);
-      lock(part*.337,part*.197,.011,.205);
-    }else{
-      lock(part*.395,-part*.359,soft?.012:.018,.464,true);
-      lock(part*.167,-part*.798,.009,.417);
-      lock(part*.298,part*.889,soft?-.003:.005,.432,true);
-      if(outfit===0)lock(part*.421,part*.101,.014,.209);
-    }
-    for(const s of sides){
-      lock(s*.77,s*1.018,bob?-.095:pony?-.05:outfit===3?-.019:-.033,.263);
-      if(bob&&s===1){
-        for(const y of [.018,.029]){
-          const pin=[[.789,y+.004],[1.176,y+.011],[1.176,y+.008],[.789,y]];
-          head.face(pin.map(([a,h])=>scalp(a,h,.017-.033*(a-.789))),'#e7bc74');
-        }
-      }
-      cloth(head,[
-        [.093*s,.005,.004,.003,.005],[.094*s,-.004,.007,.011,.016],
-        [.09*s,-.024,.012,.011,.014],[.086*s,-.039,.014,.005,.006]
-      ],skin,false,PI,6);
-      head.face([[.101*s,-.005,.017],[.104*s,-.009,.005],[.101*s,-.023,.009],
-        [.097*s,-.028,.019],[.097*s,-.017,.025]],'#ce886f');
-      head.face([[.102*s,-.01,.019],[.105*s,-.013,.011],[.103*s,-.021,.012],
-        [.099*s,-.017,.021]],skin);
-      const ec=.04*s,ey=-.014,wide=soft?.0206:.0197,slant=soft?.0018:.0014;
-      const upper=t=>ey+slant*t+(soft?.0116:.0096)*Math.max(0,1-t*t)**.68;
-      const lower=t=>ey+slant*t-(soft?.0096:.0083)*Math.max(0,1-t*t)**.73;
-      const line='#2f1e29',look=server?.0001:eating?-.00325:-.00384;
-      const white=[];
-      for(let j=0;j<=6;j++){
-        const t=j/3-1;
-        white.push([ec+wide*t,lower(s*t)]);
-      }
-      for(let j=5;j>0;j--){
-        const t=j/3-1;
-        white.push([ec+wide*t,upper(s*t)]);
-      }
-      decal([[ec,ey],...white,white[0]],'#fff6ed',.00155);
-      // Clip the layered iris to both lids. The highlight and iris follow
-      // the gaze to the page or the tray without enlarging the eye opening.
-      function disk(dx,dy,rx,ry,c,h,n=8){
-        const dots=[];
-        for(let j=0;j<n;j++){
-          const a=j*2*PI/n,u=dx+rx*Math.cos(a),t=s*u/wide;
-          const y=ey+look+dy+ry*Math.sin(a);
-          dots.push([ec+u,Math.max(lower(t)+.0005,Math.min(upper(t),y))]);
-        }
-        decal(n>=10?[[ec+dx,ey+look+dy],...dots,dots[0]]:dots,c,h);
-      }
-      const irisX=-s*.0012+attention*(server?.0014:.0022);
-      disk(irisX,0,.0118,.0125,line,.00235,12);
-      disk(irisX,-.0012,.0099,.0076,iris,.00295,10);
-      disk(irisX,.0019,.0056,.0065,'#231c29',.00365);
-      disk(irisX-.004,.0046,.0033,.0033,'#fffcf0',.00432,6);
-      disk(irisX+.004,-.0021,.0016,.00125,'#fce3b6',.00432,4);
-      strip(6,line,.0039,t=>[ec+t*wide,upper(s*t)+.0008,.0004+.00178*(1-t*t)*(1+.39*s*t)]);
-      strip(6,'#a5695f',.0023,t=>[ec+t*wide,lower(s*t),.00015+.0006*(1-t*t)]);
-      strip(6,hair,.00185,t=>[ec+.024*t,.011+(soft?.004:.0028)*(1-t*t)+(soft?.0013:.0022)*t*s,
-        .00025+(soft?.00139:.00208)*(1-t*t)*(1-.35*t*s)]);
-      if(soft)decal([[ec+.009*s,upper(.51)],[ec+.024*s,ey+.008],[ec+wide*s,ey+.002]],line,.0038);
-      if(server){
-        // Close the hem against the cheek before the straps run to the ear.
-        head.face([[.071*s,-.066,.026],[.048*s,-.073,.019],
-          [.035*s,-.053,.003],[.055*s,-.048,.018]],'#bbd7d3');
-        head.face([[.086*s,-.041,.034],[.099*s,-.001,.016],
-          [.099*s,-.006,.016],[.086*s,-.045,.034]],'#d6e8e5');
-        head.face([[.074*s,-.06,.029],[.096*s,-.028,.009],
-          [.096*s,-.032,.009],[.068*s,-.064,.026]],'#c7dfd9');
-      }else decal([[.004*s,-.054],[.009*s,-.0545],[.006*s,-.0556]],'#a96c56',.0016);
-    }
-    if(!server){
-      const smile=(eating?.0038:.0022)+.0012*attention;
-      strip(6,'#813f42',.0019,t=>[.017*t,-.068+.0008*t+smile*t*t,.00027+.00092*(1-t*t)]);
-      strip(4,'#e9957c',.0017,t=>[.012*t,-.07+.0019*t*t,.0001+.0011*(1-t*t)]);
-    }
-    for(const s of sides) {
-      const footX=s*(server?.119:.114),footZ=server?.041*s:.319+.019*s;
-      const leg=server?[
-        [s*.078,.956,0,.062,.071],[s*.083,.835,.004,.085,.099],
-        [s*.098,.657,.023,.074,.077],[s*.108,.504,.042,.06,.066],
-        [s*.113,.347,.012,.068,.072]
-      ]:[
-        [s*.078,.54,-.039,.067,.063],[s*.084,.544,.054,.085,.076],
-        [s*.094,.533,.204,.079,.073],[s*.102,.517,.305,.067,.064],
-        [s*.107,.491,.343,.061,.062],[s*.11,.449,.355,.06,.06],
-        [s*.112,.319,.347,.063,.067]
-      ];
-      leg.push([footX,.159,footZ,.052,.055],[footX,.119,footZ,.055,.058],[footX,.102,footZ,.049,.052]);
-      cloth(f,leg,pants,true,PI,6);
-      const shoe=server?'#343d44':outfit%2?'#f2e6d4':'#62758a';
-      cloth(f.frame(footX,footZ,.082*s),[
-        [0,.115,0,.044,.047],[0,.095,.005,.054,.07],
-        [0,.065,.045,.059,.117],[0,.046,.05,.062,.129],
-        [0,.027,.05,.061,.128,'#ded8c2'],[0,.006,.05,.059,.124]
-      ],shoe,false,PI,6);
-    }
-    if(server) {
-      for(const s of sides){
-        ribbon(s,[[.039,.489,.055,.487],[.049,.466,.069,.463],[.054,.449,.078,.444],
-          [.063,.41,.085],[.065,.35,.089]],green,.006);
-      }
-      cloth(torso,[
-        [0,.355,.124,.116,.047],[0,.317,.118,.123,.055],
-        [0,.2,.061,.163,.078],[0,.149,.042,.176,.091],
-        [0,.033,.03,.201,.135],[0,-.169,.024,.208,.133]
-      ],green,false,1.22,6);
-      torso.face([[-.044,.298,.178],[-.021,.298,.178],[-.021,.271,.178],[-.044,.271,.178]],green,'flat',batch);
-      for(const y of [.291,.28])torso.face([[-.012,y,.178],[.042,y,.178],[.042,y-.004,.178],[-.012,y-.004,.178]],green,'flat',batch);
-      cloth(head,[
-        [0,.173,-.021,.039,.047],[0,.169,-.017,.075,.08],
-        [0,.153,-.01,.106,.113],[0,.123,-.006,.121,.129],[0,.105,-.002,.114,.12,'#d6e5db'],
-        [0,.099,-.002,.114,.12,'#f8f1db'],[0,.082,-.002,.114,.12,'#90b9aa'],
-        [0,.078,-.002,.112,.117]
-      ],'#fffdf0',false,PI,12);
-      cloth(head,[
-        [0,-.05,.033,.087,.073,'#b5d6d4',.018,.004],
-        [0,-.056,.032,.089,.078,null,.017,.004],
-        [0,-.056,.028,.085,.084,null,.002,.004],
-        [0,-.052,.029,.081,.082,'#c2dada',-.014,.003],
-        [0,-.052,.03,.078,.078,null,-.018,.002],
-        [0,-.047,.025,.071,.081,null,-.038,.002],
-        [0,-.042,.02,.056,.073,'#a7c4c4',-.056],
-        [0,-.046,.018,.048,.065,null,-.054],
-        [0,-.025,.015,.027,.043,null,-.068]
-      ],'#d6e8e5',false,1.556);
-    } else if(pony) {
-      const high=outfit===4;
-      cloth(head,[
-        [0,high?.088:.055,high?-.134:-.143,.012,.012],
-        [0,high?.06:.022,high?-.155:-.152,.04,.032],
-        [0,high?.008:-.03,high?-.174:-.163,.045,.044],
-        [.008,-.077,high?-.178:-.157,.043,.038],
-        [.018,-.131,high?-.17:-.151,.033,.027],
-        [.026,high?-.154:-.166,high?-.164:-.153,.021,.017],
-        [.035,high?-.179:-.195,high?-.169:-.165,.002,.004]
-      ],hair);
-    } else if(glasses) {
-      const frame=outfit===2?'#283541':'#583530';
-      const profile=t=>outfit===2?Math.sign(t)*Math.abs(t)**.73:t;
-      const pt=(a,r)=>[.031*r*profile(Math.cos(a)),.02*r*profile(Math.sin(a)),0];
-      for(const s of sides){
-        const q=head.frame(.04*s,.096,.347*s,-.012);
-        for(let i=0;i<12;i++){
-          const a=i*PI/6,b=(i+1)*PI/6;
-          q.face([pt(a,.919),pt(a,1),pt(b,1),pt(b,.919)],frame);
-        }
-        head.face([[s*.089,-.006,.006],[s*.068,-.01,.085],
-          [s*.068,-.013,.085],[s*.089,-.009,.006]],frame);
-      }
-      head.face([[-.012,-.008,.106],[.012,-.008,.106],[.012,-.01,.106],
-        [-.012,-.01,.106]],frame);
+    }else if(write){
+      const nib=heldPoint(d,.018);
+      f.rod(d.point,nib,.0031,'#39414b',6);
+      f.rod(nib,heldPoint(d,.153),.0056,'#245877',6)
     }
   }
-  // Keep a single local-space copy of each pose. Coordinates are within
-  // one metre of the waist, so signed shorts resolve less than 0.04 mm.
-  function readerShape(id,outfit,task,key,sleeves){
-    const shapes=reader.shapes??=new Map();
-    const saved=shapes.get(key);
-    if(saved)return saved;
-    const q=reader.work??=new CampusFaces(0);
-    q.count=q.indexCount=0;
-    reader({id},0,0,0,outfit,task,0,q,sleeves);
-    compactStaticFaces(q);
-    const p=new Int16Array(q.count*3),n=new Int8Array(p.length);
-    for(let i=0;i<p.length;i++){
-      const v=q.p[i]-(i%3===1?.88:0);
-      if(Math.abs(v)>1)throw new RangeError('室内人物局部坐标超出范围');
-      p[i]=Math.round(v*32767);
-      n[i]=Math.round(q.n[i]*127/32767);
+  // Rotate each flower with its supporting triangle as one piece. Skinning
+  // individual petals over the chair edge stretches them into long slivers.
+  function fitFlowers(points,p,flowers){
+    const tri=new T.Triangle(),q=new T.Quaternion();
+    const center=new T.Vector3(),normal=new T.Vector3(),weight=new T.Vector3(),v=new T.Vector3();
+    for(const pin of flowers){
+      const [a,b,c,j]=pin;
+      center.fromArray(p,3*j);
+      tri.a.fromArray(p,3*a);tri.b.fromArray(p,3*b);tri.c.fromArray(p,3*c);
+      tri.getNormal(normal);
+      tri.closestPointToPoint(center,v);tri.getBarycoord(v,weight);
+      tri.a.fromArray(points,3*a);tri.b.fromArray(points,3*b);tri.c.fromArray(points,3*c);
+      q.setFromUnitVectors(normal,tri.getNormal(v));
+      normal.copy(v).multiplyScalar(.0038).addScaledVector(tri.a,weight.x)
+        .addScaledVector(tri.b,weight.y).addScaledVector(tri.c,weight.z);
+      for(let k=3;k<pin.length;k++){
+        const i=pin[k]*3;
+        v.fromArray(p,i).sub(center).applyQuaternion(q).add(normal).toArray(points,i);
+      }
     }
-    const bounds=new T.Box3().setFromArray(q.p.subarray(0,p.length)).expandByScalar(.002);
-    const shape={p,n,bounds,c:q.c.slice(0,4*q.count),idx:q.idx.slice(0,q.indexCount),count:q.count};
-    shapes.set(key,shape);
-    return shape;
   }
-
-  // Only the current interior is attached. Its opaque character mesh and
-  // buffers can be shared across all the lecture halls and dining rooms.
-  function readerStage(){
-    let vertices=0,indices=0;
-    for(const room of rooms.values())if(room.readers){
-      let v=0,i=0;
-      for(const part of room.readers)for(const q of part.pieces){v+=q.count;i+=q.idx.length}
-      vertices=Math.max(vertices,v);indices=Math.max(indices,i);
+  // Fold the draped hem over the edge. Compress the cloth under the
+  // thighs against the seat pan. Only this room's baked copy is fitted.
+  function seatFold(points,d,scale,key,p,flowers){
+    const {seat,half,front,rear,back}=d;
+    const longDress=key==='yuning',longHair=longDress||key==='qinghe';
+    for(let i=0;i<points.length;i+=3){
+      const h=points[i+1]*scale-seat;
+      if(h>.074||h<-.418){
+        // Let the lower curls rest in front of the backrest.
+        if(longHair&&h>.161&&h<.735){
+          const turn=points[i+2]*scale+back-.081;
+          if(turn<0)points[i+2]=(.081*Math.exp(turn/.081)-back)/scale;
+        }
+        continue
+      }
+      const x=points[i]*scale,z=points[i+2]*scale;
+      if(longDress&&(Math.abs(x)>.14||z<-.062)&&z<front+.06){
+        const edge=z>0?front:rear;
+        const u=Math.abs(x)/(half+.033),v=Math.abs(z)/(edge+.035);
+        const reach=Math.max(u,v);
+        if(reach<1){
+          const t=Math.min(1,(.074-h)/.074),fold=t*t*(3-2*t)*Math.min(1,(.456+h)/.323);
+          const k=1+.936*(1/reach-1)*fold;
+          points[i]*=k;points[i+2]*=k;
+        }
+      }else if(h<.012&&h>-.092){
+        const gap=Math.min(half-Math.abs(x),front-z,rear+z);
+        if(gap<-.016)continue;
+        const weight=Math.min(1,1+gap/.016,(.092+h)/.014);
+        points[i+1]+=(.001+.011*Math.exp((h-.012)/.011)-h)*weight/scale;
+      }
     }
-    const g=new T.BufferGeometry();
-    function attribute(Type,count,n,normalized=false){
-      return new T.BufferAttribute(new Type(count*n),n,normalized).setUsage(T.DynamicDrawUsage);
+    if(longDress&&flowers)fitFlowers(points,p,flowers);
+  }
+  function showReaders(room){
+    if(!room.readers||room.people||typeof CampusCast==='undefined'||!CampusCast.ready)return;
+    const list=CampusCast.residents,people=room.people=[];
+    for(const [i,spot] of room.readers.entries()){
+      const {x,y,z,yaw,server,eating,write,depth,top}=spot;
+      const person=server||list[(i*5+(eating?1:4))%list.length],male=person.male;
+      const scale=server?person.height/165:male?1.069:1.021;
+      const actor=CampusCast.actor(person.key,{lod:1});
+      // At the lower counters lean over the front edge. A distant
+      // wrist would otherwise straighten the elbow before reaching it.
+      const low=server&&top<1;
+      const {d}=spot,fit=deskHands[person.key]||deskHands[male?'chenzhou':'qinghe'];
+      const lean=server?server.lean+(low?.043:0):d.lean;
+      const hip=[0,server?.843:(d.seat+fit.hip*.001)/scale,person.key==='yuning'&&d.tight?-.063:0];
+      const pose={time:0,dt:0,hip,body:[lean,0,0],head:[server?.053:eating?.189:.288,
+        server?-.122+.062*(spot.outfit%4):write?.107:-.093,0],left:{},right:{}};
+      for(const s of sides){
+        const hand=s>0?pose.left:pose.right;
+        if(server){
+          const target=[s*server.span,top+server.rest,(low?.383:depth)-.022*s],pole=[s*.343,.945,.152];
+          campusArm(hand,s,male,target.map(v=>v/scale),pole.map(v=>v/scale),
+            [-1.472,-s*1.17,-s*.188],.055,hip,lean);
+          continue
+        }
+        const holding=eating&&s>0,pencil=write&&s>0;
+        const palm=holding?[-2.122,.154,-.536]:pencil?(d.compact?[-1.753,.371,-.718]:[-1.756,.455,-.264]):
+          eating?[-1.596,-s*1.36,-s*.124]:d.compact?[-2.791,-s*.915,-s*1.387]:[-2.578,-s*1.168,-s*1.142];
+        let target;
+        if(holding||pencil){
+          target=heldPoint(d,holding?d.hold:.089);
+          // Turn the hand around the shaft on the shallow desk so the
+          // elbow can come in without losing the thumb contact.
+          const offset=new T.Vector3().fromArray(holding?fit.sticks:fit.pen);
+          if(d.compact)offset.applyAxisAngle(penAxis,-.46);
+          target[0]+=offset.x*.001;target[1]+=offset.y*.001;target[2]+=offset.z*.001;
+        }else target=[s*(eating?.208:d.compact?.157:.146),top+fit.rest*.001,depth+(d.compact?.015:0)];
+        const pole=d.compact?[s*.304,.866,.148]:holding?[s*.268,d.seat+.277,.122]:
+          eating?[s*.238,d.seat+.229,.103]:[s*.259,.79,.137];
+        campusArm(hand,s,male,target.map(v=>v/scale),pole.map(v=>v/scale),palm,
+          holding?.79:pencil?.69:.055,hip,lean);
+        campusLeg(hand,s,hip,[s*.101,.091,(.33+.026*s)/scale]);
+      }
+      actor.pose(pose);
+      if(server)actor.freeze();
+      else actor.freeze('seat:'+spot.id,(points,p,flowers)=>seatFold(points,d,scale,person.key,p,flowers));
+      actor.mesh.position.set(x,y,z);
+      actor.mesh.rotation.y=yaw;
+      actor.mesh.scale.setScalar(scale);
+      room.root.add(actor.mesh);
+      people.push(actor)
     }
-    const pos=attribute(Float32Array,vertices,3),norm=attribute(Int8Array,vertices,3,true);
-    const finish=attribute(Uint8Array,vertices,4,true);
-    g.setAttribute('position',pos);
-    g.setAttribute('normal',norm);
-    g.setAttribute('finish',finish);
-    g.setIndex(attribute(vertices<65535?Uint16Array:Uint32Array,indices,1));
-    const envelope=new T.Box3();
-    g.boundingSphere=new T.Sphere();
-    const mesh=new T.Mesh(g,solidMat);
-    mesh.name='室内人物';
-    mesh.matrixAutoUpdate=false;
-    let parts,dirty=true;
-    const proj=new T.Matrix4(),prev=new T.Matrix4(),frustum=new T.Frustum();
-    // Use the camera of this draw. Moving the camera does not require
-    // any uploads unless an actor crosses a frustum plane.
-    mesh.onBeforeRender=(_,scene,camera)=>{
-      proj.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse).multiply(mesh.matrixWorld);
-      if(!dirty&&proj.equals(prev))return;
-      prev.copy(proj);
-      frustum.setFromProjectionMatrix(proj);
-      // A turn often only adds a reader at the far end of the batch.
-      // Keep any ranges still at their old offsets, including a suffix
-      // after two equally sized students exchange visibility.
-      let n=0,start=Infinity,end=0;
-      const dest=g.index.array;
-      for(const part of parts){
-        if(!frustum.intersectsBox(part.bounds)){part.offset=-1;continue}
-        if(part.offset===n){n+=part.indices;continue}
-        part.offset=n;
-        start=Math.min(start,n);
-        let first=part.first;
-        for(const q of part.pieces){
-          for(let i=0;i<q.idx.length;i++)dest[n++]=q.idx[i]+first;
-          first+=q.count;
-        }
-        part.indices=n-part.offset;
-        end=n;
-      }
-      g.setDrawRange(0,n);
-      if(end){
-        const pending=g.index.updateRanges[0];
-        if(pending){
-          start=Math.min(start,pending.start);
-          end=Math.max(end,pending.start+pending.count);
-        }
-        g.index.clearUpdateRanges();
-        g.index.addUpdateRange(start,end-start);
-        g.index.needsUpdate=true;
-      }
-      dirty=false;
-    };
-    return room=>{
-      if(mesh.parent===room.root)return;
-      parts=room.readers;
-      envelope.makeEmpty();
-      const p=pos.array,n=norm.array;
-      let first=0;
-      for(const part of parts){
-        const {x,y,z,yaw}=part,s=Math.sin(yaw),c=Math.cos(yaw);
-        const ax=c/32767,az=s/32767,straight=yaw===0||yaw===PI;
-        envelope.union(part.bounds);
-        part.first=first;part.offset=-1;
-        for(const q of part.pieces){
-          for(let j=0;j<q.p.length;j+=3){
-            const k=first*3+j;
-            p[k]=x+ax*q.p[j]+az*q.p[j+2];
-            p[k+1]=y+.88+q.p[j+1]/32767;
-            p[k+2]=z+ax*q.p[j+2]-az*q.p[j];
-            n[k+1]=q.n[j+1];
-            if(straight){
-              n[k]=c*q.n[j];
-              n[k+2]=c*q.n[j+2];
-            }else{
-              n[k]=Math.max(-127,Math.min(127,Math.round(c*q.n[j]+s*q.n[j+2])));
-              n[k+2]=Math.max(-127,Math.min(127,Math.round(c*q.n[j+2]-s*q.n[j])));
-            }
-          }
-          finish.array.set(q.c,first*4);
-          first+=q.count;
-        }
-      }
-      envelope.getBoundingSphere(g.boundingSphere);
-      for(const a of [pos,norm,finish]){
-        a.clearUpdateRanges();
-        a.addUpdateRange(0,first*a.itemSize);
-        a.needsUpdate=true;
-      }
-      dirty=true;
-      room.root.add(mesh);
-    };
+  }
+  function removeReaders(room){
+    if(!room.people)return;
+    for(const actor of room.people){
+      actor.mesh.removeFromParent();actor.dispose()
+    }
+    room.people=null
   }
   let mist;
   function steamMaterial(){
@@ -5554,7 +5052,7 @@ function* assembleRooms(B) {
       p.box(0,.155,.414,4.694,.268,.128,'#614530');
       for(let k=-13;k<=13;k++)p.box(.17*k,.59,.457,.019,.569,.03,'#976e4a',0,'wood');
       p.box(0,.538,-2.26,4.54,1.074,.952,'#abb7b5',0,'metal');
-      if(i!==1)reader(R,x-.81,z-.998,-.07,i,'serve');
+      if(i!==1)reader(R,x-.81,z-.998,-.07,i,['baker',null,'barista','chef','shirt'][i]);
       smoke.push([x+.787,1.215,z+.017]);
       p.box(0,1.095,-2.268,4.547,.091,1.09,'#d5d6cf',0,'metal');
       p.box(.256,2.109,-2.64,2.569,1.338,.107,black);
@@ -5836,7 +5334,7 @@ function* assembleRooms(B) {
       p.box(1.989,1.257,.465,.238,.181,.03,'#6bddc9',0,'lit');
       p.sign(1.989,1.257,.498,.212,.08,'玉兰卡','#193d42');
       p.box(1.989,1.087,.476,.129,.035,.044,'#ffd977',0,'lit');
-      if(i!==3)reader(R,x+off,zServe-.987,.099,i,'serve');
+      if(i!==3)reader(R,x+off,zServe-.987,.099,i,['baker','chef','shirt',null,'barista'][i]);
       smoke.push([x-.449,1.145,zServe-.093]);
       rect(floor.c,x-1.687,zServe+1.988,3.374,.058,'#ad914f');
     }
@@ -6097,7 +5595,7 @@ function* assembleRooms(B) {
   // West-campus halls share room collision, window lighting, furniture
   // and serving animations with the original dining rooms.
   if(typeof buildWestDining==='function')buildWestDining(B,{
-    shell,fern,book,laptop,ring,reader,steam,menuBoard,meal,
+    shell,fern,book,laptop,ring,reader,counterShield,steam,menuBoard,meal,
     paper,rect,text,line,dot,path,gradient,canvasMaterial,illustrated,vista,random,pick,
     sides,PI,TAU,ivory,oak,ash,black,steel,brass,jade,ink
   });
@@ -6122,12 +5620,12 @@ function* assembleRooms(B) {
       }
     }
   }
-  let showReaders;
   function switchRoom(next){
     const i=recent.indexOf(next);
     if(i>=0)recent.splice(i,1);
     if(active){
       active.root.visible=false;
+      removeReaders(active);
       if(active.host)active.host.remove(active.root);
       // Desktops retain the last two interiors for quick return visits.
       // A phone keeps only the current room's on-demand textures.
@@ -6140,10 +5638,6 @@ function* assembleRooms(B) {
     vista.depthWrite=active?.X!==5700;
     if(!active){chamberProfile.value.set(0,0,0,0);return;}
     if(active.crown)active.crown.material=canopyMaterial;
-    if(active.readers){
-      showReaders??=readerStage();
-      showReaders(active);
-    }
     chamberProfile.value.copy(active.profile);
     openingsProfile.value.copy(active.openings);
     for(const m of active.materials)if(!m.map)artwork.get(m)?.();
@@ -6156,6 +5650,7 @@ function* assembleRooms(B) {
     const room=Math.abs(ctx.x-X)<32?rooms.get(X)||null:null;
     if(room!==active)switchRoom(room);
     if(!room)return;
+    if(room.readers&&!room.people)showReaders(room);
     const n=ctx.night||0,season=ctx.season||0;
     roomDay.value.set(n,typeof uniforms!=='undefined'?uniforms.uEvening.value:0,
       typeof quality!=='undefined'&&quality>0?0:1,season);

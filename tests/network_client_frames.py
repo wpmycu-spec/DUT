@@ -1,7 +1,7 @@
 """Client frame probe with a temporary loopback world and real SSE participants.
 
 python -B tests/network_client_frames.py --touch --clients 24 --seconds 3
-python -B tests/network_client_frames.py --packed --webgl --output /path/to/review
+python -B tests/network_client_frames.py --cast --clients 49 --packed --webgl --output /path/to/review
 
 Frame times cover the real client update, avatars, labels and 2D maps, without
 3D painting. Gaps include the time outside sceneStep, including SSE handling.
@@ -99,6 +99,7 @@ def report(name, data):
                 ready_ms=round(data["ready"], 1) if data["ready"] is not None else None,
                 cpu_ms=[percentile(work, p) for p in (.5, .95, 1)],
                 gap95_ms=percentile(gap, .95), gap_max_ms=round(max(gap), 2), over25=sum(t > 25 for t in gap),
+                actor_ms=[percentile(avatars, p) for p in (.5, .95)],
                 actor_peak_ms=round(max(avatars), 2),
                 label95_ms=percentile(tags, .95), radar95_ms=percentile(radar, .95),
                 ground_draws=data["maps"], motion_packets=data["motion"], motion_rows=data["rows"],
@@ -133,6 +134,7 @@ def run(page, host, args):
        const z=walker.z-Math.cos(walker.yaw)*d+Math.sin(walker.yaw)*r;
        return [x,floorAt(x,z),z,walker.yaw]
     })""" % args.clients)
+    looks = js("CampusCast.list.map(c=>c.look)") if args.cast else []
     js(DRIVER)
 
     def draw(label):
@@ -147,6 +149,11 @@ def run(page, host, args):
           const gl=renderer.getContext(),start=performance.now();
           window.testDraw=true;
           try{fitBackBuffer();renderWalk(.016,true)}finally{window.testDraw=false}
+          // Record the submitted view synchronously. Simulation frames keep
+          // running during the fence wait and release the instance slices.
+          const groups=avatars.root.children.filter(o=>o.isInstancedMesh&&o.visible&&o.material.userData.campusCast);
+          const submitted={calls:renderer.info.render.calls,triangles:renderer.info.render.triangles,
+            groups:groups.length,batched:groups.reduce((n,o)=>n+o.count,0)};
           // Allow the live stream to make progress during long software GPU work.
           if(gl.fenceSync){
            const fence=gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE,0);
@@ -159,8 +166,7 @@ def run(page, host, args):
            }finally{gl.deleteSync(fence)}
           }
           gl.readPixels(0,0,1,1,gl.RGBA,gl.UNSIGNED_BYTE,new Uint8Array(4));
-          return {ms:Math.round(performance.now()-start),calls:renderer.info.render.calls,
-            triangles:renderer.info.render.triangles,lost:gl.isContextLost()}
+          return {...submitted,ms:Math.round(performance.now()-start),lost:gl.isContextLost()}
         })()""")
         assert not result["lost"] and result["calls"] and result["triangles"], result
         print("Software GL", label, result, flush=True)
@@ -189,9 +195,11 @@ def run(page, host, args):
 
     def pose(i, k=0):
         x, y, z, yaw = positions[i]
-        latest[i] = dict(name="同学"+str(i+1), look=45678+i*127, color=i%24, extra=0,
+        look = looks[i % len(looks)] if looks else 45678+i*127
+        travel = ("walk", "run", "bike")[i % 3] if looks else "walk"
+        latest[i] = dict(name="同学"+str(i+1), look=look, color=i%24, extra=0,
                          x=x+math.sin(k*.22+i*.36)*.9, y=y, z=z+math.cos(k*.17+i*.15)*.45,
-                         yaw=yaw+.27*math.sin(k*.17), action="walk" if k else "idle", activity="自由探索")
+                         yaw=yaw+.27*math.sin(k*.17), action=travel if k else "idle", activity="自由探索")
         peers[i].move(**latest[i])
 
     def add(count):
@@ -274,8 +282,13 @@ def run(page, host, args):
             phase("join"+str(args.clients), lambda: add(args.clients), 1.6, expected=args.clients)
             count(args.clients)
             assert phase("still"+str(args.clients))["in_view"] == args.clients
+            if looks:
+                visible = js("net.peers().map(p=>avatars.actor(p.id).children.find(o=>o.userData.campusCast)?.userData.campusCast)")
+                keys = js("CampusCast.list.map(c=>c.key)")
+                assert sorted(visible) == sorted(keys[i % len(keys)] for i in range(args.clients)), visible
             draw("crowd")
             moving(args.clients)
+            draw("motion")
             phase("leave", leave, 1.6, expected=0)
             count(0)
             s = phase("alone")
@@ -299,6 +312,7 @@ def main():
     parser.add_argument("--seconds", type=float, default=3.2)
     parser.add_argument("--touch", action="store_true")
     parser.add_argument("--packed", action="store_true")
+    parser.add_argument("--cast", action="store_true", help="use the current roster and mix walking, running and cycling")
     parser.add_argument("--webgl", action="store_true")
     parser.add_argument("--output", type=Path)
     args = parser.parse_args()

@@ -84,7 +84,7 @@
 
 | 操作 | 电脑 | 手机横屏 |
 | --- | --- | --- |
-| 走路与转向 | **WASD** 移动，按住 **C** 蹲行，鼠标环顾，**L** 释放或锁定鼠标 | 左手推摇杆，右手滑动视角 |
+| 走路与转向 | **WASD** 移动，按住 **Q** 散步，按住 **C** 蹲行，鼠标环顾，**L** 释放或锁定鼠标 | 左手推摇杆，右手滑动视角 |
 | 设置 | 按 **Tab** 开关设置，全屏时也可用 | 点右上角齿轮 |
 | 冲刺 | 步行、骑车、飞行时按住 **Shift**，松开恢复 | 点加速图标切换 |
 | 校园地图 | 按 **M** 看全校，滚轮缩放，拖动平移 | 点左上角小地图，双指缩放 |
@@ -118,6 +118,7 @@ Windows 可运行 `py -3 -B tools/build.py`，再双击 `start-world.cmd`。本�
 - **发布包**　运行 `python3 -B tools/release.py --out dist`，生成单机 HTML、联机整包、静态网站和校验清单。也可下载 [DUT-web.zip](https://raw.githubusercontent.com/wpmycu-spec/DUT/refs/heads/downloads/v0.3.6/DUT-web.zip)，解压到 HTTPS 目录，提供网页单人漫游。
 - **自建主世界**　先在本机试跑，再按[联机部署](docs/联机部署.md)配置 HTTPS。普通入口 `/` 和省电入口 `/?lite=1` 连接同一服务。发行包不含预设公网服务器或私人邀请。
 - **开发与对照**　运行 `python3 -B tools/showcase.py` 可在 `dist` 生成项目画册。更多测试命令见[验收说明](docs/验收.md)。
+- **十人选角**　运行 `python3 -B tools/build.py --campus-cast --out Play.html`，首次打开 `Play.html` 可从凌水湖畔试穿和选人。试玩存档独立保存。建模、三视图和动画导出见[校园角色制作说明](tools/qinghe/README.md)。
 
 ## 存档和隐私
 

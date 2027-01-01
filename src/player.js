@@ -259,7 +259,7 @@ function travelSteps(dt){
  // A parked bike needs no grade or tyre probes until it rolls or turns.
  const speed=air?airSpeed(p,run)*(profile.flightSpeed||1):
   bike?(u||p.vx||p.vz?ridingSpeed(p,run,u<0):0):
-  low?1.48:walkingSpeed(indoor,run,profile.pace);
+  low?1.48:walkingSpeed(indoor,run,profile.pace,pressed.has('KeyQ'));
  // Release the boost on this frame, retaining direction and normal inertia.
  if(!run){
   const current=hypot(p.vx,p.vz);
@@ -561,7 +561,7 @@ function walkingView(dt=1/60){
 }
 function localAvatar(){
  let p=walker,action=walkerAction(),q={id:'self',name:profile.name,title:wearTitle(),x:p.x,y:p.y,z:p.z,
-  color:profile.color,extra:profile.extra,yaw:p.facing,room:myRoomId(),action};
+  character:profile.character,color:profile.color,extra:0,yaw:p.facing,room:myRoomId(),action};
  if(mode?.kind==='sit')Object.assign(q,mode.spot);
  if(mode?.self)q.yaw=atan2(camera.position.x-p.x,camera.position.z-p.z);
  if(p.fly){q.action='idle';q.flying=true}
@@ -574,6 +574,7 @@ function localAvatar(){
  for(const plugin of pluginList)plugin.pose?.(q);
  return q;
 }
+const walkingPeers=[];
 function renderWalk(dt,force=false){
  if(!finished||activeScene!=='walk')return;
  const p=walker;
@@ -581,14 +582,18 @@ function renderWalk(dt,force=false){
  const visible=activityView()??walkingView(dt);
  let local=localAvatar();
  net.update(local,dt);
- let crowd=net.peers().filter(p=>p.room===myRoomId()&&Number.isFinite(p.y)&&dist2(p.x,p.z,camera.position.x,camera.position.z)<205*205);
+ const room=myRoomId(),eye=camera.position;
+ let crowd=walkingPeers;
+ crowd.length=0;
+ for(const q of net.peers())if(q.room===room&&Number.isFinite(q.y)&&dist2(q.x,q.z,eye.x,eye.z)<205*205)crowd.push(q);
  if(modulesUI.focus)crowd=modulesUI.focus.peers(crowd);
  const mirrorSelf=!visible&&!mode&&indoor==='dorm'&&rooms.dorm?.canReflect?.();
  if(visible||mirrorSelf)crowd.unshift(local);
  if(modulesUI.album)crowd=modulesUI.album.crowd(crowd,local);
  const tracking=season===3&&quality>0&&!visualOptions.conserve&&!indoor&&!p.fly&&(!mode||mode.kind==='run');
  snowTracks.begin(p,elapsed,tracking,visible,studentModelScale((profile.look>>>10)&7));
- avatars.update(crowd,elapsed,dt);
+ const mirrorWater=avatars.update(crowd,elapsed,dt,camera);
+ walkingPeers.length=0;
  const mirrorOnly=mirrorSelf&&avatars.actor('self');
  if(mirrorOnly)mirrorOnly.visible=false;
  snowTracks.finish(p);
@@ -601,7 +606,7 @@ function renderWalk(dt,force=false){
    handle.rotateX(-clamp(p.pitch,-.39,.44)*.51);
   }
  }
- actualRender(dt,force,{person:local,mirrorOnly,focus:mode?.focus,speaker:mode?.kind==='guard'?mode.g:null});
+ actualRender(dt,force,{person:local,mirrorOnly,mirrorWater,focus:mode?.focus,speaker:mode?.kind==='guard'?mode.g:null});
  refreshTags();tickSounds()
 }
 function lookAround(dx,dy){

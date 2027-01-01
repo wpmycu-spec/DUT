@@ -1,6 +1,6 @@
 /* Run with node tests/people.cjs. Uses the bundled three.js distribution.
  * Targets the CPU pose code, independent of browser, camera framerate or server.
- * Character checks use analytical fixtures. Street checks use the base map.
+ * Uses the production character archive, controllers and campus street map.
  */
 'use strict';
 const assert=require('node:assert/strict');
@@ -8,9 +8,14 @@ const {readFileSync}=require('node:fs');
 const {join}=require('node:path');
 const project=join(__dirname,'..');
 const T=require(join(project,'assets','three.min.js'));
-const source=['student_mesh','avatar','guards','cats','catcalling']
+function test(CampusCast){
+const limbs=Function(readFileSync(join(project,'src','wedding.js'),'utf8')+
+  '\nreturn [campusJoint,campusArm,campusLeg]')();
+const runtime=(...args)=>Function('CampusCast','campusJoint','campusArm','campusLeg',...args)
+  .bind(null,CampusCast,...limbs);
+const source=['avatar','guards','cats','catcalling']
   .map(name=>readFileSync(join(project,'src',name+'.js'),'utf8')).join('\n');
-const createCast=Function('THREE','roadHash','waters','overlaps','quality','mode','reduceMotion',source+
+const createCast=runtime('THREE','roadHash','waters','overlaps','quality','mode','reduceMotion',source+
   '\nreturn {buildAvatars,buildCats,buildGuards,decodeStyle,styleWith,quarrels,studentDyes}'
 );
 const cast=(quality,mode,reduceMotion)=>createCast(T,{at:()=>[]},{},()=>false,quality,mode,reduceMotion);
@@ -29,12 +34,43 @@ function fixture(floor=()=>0){
 }
 const actor={id:'self',x:0,y:0,z:0,yaw:0,room:'',color:0,extra:0,look:0,action:'idle'};
 const poses=['idle','walk','run','bike','crouch','jump','wave','heart','sit','cheer','photo'];
+function bodies(root){
+  const list=[];
+  root.traverseVisible(m=>{if(m.isSkinnedMesh&&m.userData.campusCast===m.name)list.push(m)});
+  return list;
+}
+function jointAt(mesh,name,...xyz){
+  return new T.Vector3(...xyz).applyMatrix4(mesh.skeleton.getBoneByName(name).matrixWorld).applyMatrix4(mesh.matrixWorld);
+}
+function bodyOf(root){
+  const list=bodies(root);
+  assert.equal(list.length,1,'expected one visible campus model');
+  return list[0];
+}
+// Map a fitted wrist back to the grip mark on a rigid prop. The heart
+// seats 21 mm inside the palm and the shutter sits above the curled index.
+// Measure the hand length from the current skin, not a model-wide height.
+function gripPoint(mesh,side,prop){
+  const wrist=jointAt(mesh,'Hand'+side),left=side==='L';
+  if(prop==='录取通知书')return wrist;
+  const knuckle=jointAt(mesh,'Knuckles'+side);
+  const length=wrist.distanceTo(knuckle)/mesh.matrixWorld.getMaxScaleOnAxis();
+  const pad=prop==='爱心'?[left?-.021:.021,0,-.007]:[0,Math.max(0,length-.059)+(left?.006:0),0];
+  return wrist.add(jointAt(mesh,'Torso',...pad).sub(jointAt(mesh,'Torso')));
+}
+function faceOf(mesh){
+  const shader={vertexShader:'',fragmentShader:'',uniforms:{}};
+  mesh.material.onBeforeCompile(shader);
+  assert.equal(shader.uniforms.castNight,CampusCast.night);
+  return shader.uniforms.castFace.value;
+}
 function checkSkeletons(root){
   let n=0;
   root.updateMatrixWorld(true);
   root.traverseVisible(obj=>{
     if(!obj.isSkinnedMesh)return;
-    n++;
+    // The silhouette and painted surface share one skin.
+    if(!obj.userData.campusCast||obj.userData.campusCast===obj.name)n++;
     const g=obj.geometry.attributes;
     assert(g.position.count>0);
     assert.equal(g.position.count,g.color.count);
@@ -51,10 +87,11 @@ function preview(){
   const a=buildAvatars(campus,null,true);
   let n=0;
   for(let extra=0;extra<4;extra++)for(let color=0;color<32;color++)for(const action of poses){
-    a.update([{...actor,color,extra,action}],n++/60,1/60);
+    const person=CampusCast.residents[(4*color+extra)%CampusCast.residents.length];
+    a.update([{...actor,look:person.look,color,extra,action}],n++/60,1/60);
     const top=a.top(actor.id);
     assert(top>1&&top<2.5);
-    assert.equal(!!a.root.getObjectByName('extra')?.visible,extra>0);
+    assert.equal(bodyOf(a.root).name,person.key,'load the selected outfit as one model');
     assert.equal(!!a.root.getObjectByName('bike')?.visible,action==='bike');
     assert(checkSkeletons(a.root)>0);
   }
@@ -65,91 +102,98 @@ function preview(){
     for(const [key,k] of Object.entries(decodeStyle(look)))packed=styleWith(packed,key,k);
     assert.equal(packed,look);
     a.update([{...actor,look,extra:i&3,color:i&31,action:poses[i%poses.length]}],i/30);
+    assert.equal(bodyOf(a.root).name,CampusCast.forLook(look).key,'legacy peer wardrobe');
     assert(checkSkeletons(a.root)>0);
   }
-  for(const costume of ['gown','suit','graduate','fresh']){
+  for(const who of ['qinghe','chenzhou'])for(const costume of ['gown','suit','graduate','fresh']){
+    const person=CampusCast.get(who);
+    const key={gown:'bride',suit:'groom',graduate:person.male?'graduate':'alumna',fresh:who}[costume];
     for(const hatAway of [false,true]){
-      a.update([{...actor,costume,hatAway,color:27}],3);
-      assert.equal(a.root.getObjectByName('学士帽').scale.x>.5,costume==='graduate'&&!hatAway);
+      a.update([{...actor,look:person.look,costume,hatAway,color:27}],3);
+      const model=bodyOf(a.root);
+      assert.equal(model.name,key);
+      const cap=model.skeleton.getBoneByName('CapTop');
+      assert.equal(!!cap,costume==='graduate');
+      if(cap)assert.equal(cap.matrixWorld.determinant()>.5,!hatAway);
       assert.equal(!!a.root.getObjectByName('letter')?.visible,costume==='fresh');
       checkSkeletons(a.root);
     }
   }
-  a.update([]);assert(!a.root.visible);
+  a.update([]);assert(!a.root.visible);a.dispose();
   console.log('Preview poses',n,'with 96 additional appearances and 4 photo outfits');
 }
 
-// Check the rendered jaw and crown at all three distances. Farther away
-// a classmate's accessories are folded into the skinned body.
+// Measure the rendered face, sole and crown independently of the name tag.
+// The cast has four levels, with a shared outline only at portrait distance.
 function studentScale(){
   const b=fixture(),a=buildAvatars(b),id='classmate';
-  const cam=new T.PerspectiveCamera(61,1.75,.045,180),reflection=cam.clone();
+  const cam=new T.PerspectiveCamera(61,1.75,.045,180),reflection=cam.clone(),point=new T.Vector3();
   const at=(joint,...p)=>new T.Vector3(...p).applyMatrix4(a.actor(id).getObjectByName(joint).matrixWorld);
-  const point=new T.Vector3();
+  const previous=new Map();
   let frames=0;
-  for(const distance of [4,26,66]){
+  for(const distance of [4,26,44,66]){
     cam.position.set(0,1.66,distance);cam.lookAt(0,.96,0);cam.updateMatrixWorld();
     reflection.position.set(0,-1.66,distance);
     reflection.up.set(0,-1,0);reflection.lookAt(0,-.96,0);reflection.updateMatrixWorld();
     b.advance(1,.016,{camera:cam,night:0});
-    for(let i=0;i<8;i++){
-      const size=studentDyes.height[i]/165;
-      const p={...actor,id,look:i<<10};
+    for(const [i,person] of CampusCast.residents.entries()){
+      const size=studentDyes.height[i%8]/165;
+      const p={...actor,id,look:styleWith(person.look,'height',i%8)};
       const pose=action=>{
         a.update([{...p,action}],2,.033);
         a.root.updateMatrixWorld(true);frames++;
       };
-      // Measure the short-haired mesh itself before adding hats or a bun.
-      // The name tag and camera both follow the rig and can hide a bad scale.
       pose('idle');
-      const plain=a.actor(id).getObjectByName('body');
-      plain.skeleton.update();
-      let top=-Infinity,sole=Infinity;
-      for(let k=0;k<plain.geometry.attributes.position.count;k++){
-        plain.getVertexPosition(k,point).applyMatrix4(plain.matrixWorld);
-        top=Math.max(top,point.y);sole=Math.min(sole,point.y);
+      const body=bodyOf(a.actor(id)),rig=body.skeleton;
+      assert.equal(body.name,person.key);
+      rig.update();
+      const {skinIndex:skin,paint,uv}=body.geometry.attributes;
+      assert.equal(paint.count,skin.count);assert.equal(uv.count,skin.count);
+      assert(skin.count<(previous.get(body.name)??Infinity),'missing level of detail');
+      previous.set(body.name,skin.count);
+      const outline=body.parent.getObjectByName(body.name+' · 描边');
+      assert.equal(!!outline,distance===4);
+      if(outline){
+        assert.equal(outline.geometry,body.geometry);assert.equal(outline.skeleton,rig);
+        assert(body.material.map&&body.material.vertexColors);
+        for(const tag of [0,1,2,3,6])assert(paint.array.includes(tag),'missing portrait part '+tag);
       }
-      assert(Math.abs(sole)<.01&&Math.abs(top-studentDyes.height[i]/100)<.02,
-        'standing height '+studentDyes.height[i]+' cm at '+distance+' m');
-      Object.assign(p,{color:(i%4)*8+i,look:(i<<10)|(i<<13)|(i%4),extra:(i+2)%4});
-      pose('idle');
-      const body=a.actor(id).getObjectByName('body'),eyes=at('眼睛1');
-      assert(eyes.y/size>1.42&&eyes.y/size<1.52,'standing eye level');
-      assert(a.top(id)/size>1.58&&a.top(id)/size<1.76,'height with hair');
-      let chin=Infinity,crown=-Infinity;
-      body.skeleton.update();
-      const {skinIndex:skin,portraitPart}=body.geometry.attributes;
-      if(distance===4){
-        assert.equal(portraitPart.count,skin.count,'missing portrait vertex');
-        assert.equal(portraitPart.itemSize,2);
-        const parts=new Set();
-        for(let j=0;j<skin.count;j++)parts.add(portraitPart.getX(j));
-        assert.deepEqual(parts,new Set([0,1,2,3]),'expected outfit, skin, eyes and hair');
-        for(const u of [-1,1]){
-          const iris=body.skeleton.getBoneByName('瞳孔'+u);
-          assert.equal(iris.parent,body.skeleton.getBoneByName('眼睛'+u));
-          assert(iris.position.length()<.005,'iris outside eyelid');
-        }
-      }else assert.equal(portraitPart,undefined,'uploaded portrait attributes on a distant mesh');
+      let top=-Infinity,sole=Infinity,chin=Infinity;
+      const eyes=[new T.Vector3(),new T.Vector3()],n=[0,0];
       for(let k=0;k<skin.count;k++){
-        if(body.skeleton.bones[skin.getX(k)].name!=='脑袋')continue;
         body.getVertexPosition(k,point).applyMatrix4(body.matrixWorld);
-        if(point.z>.035)chin=Math.min(chin,point.y);
-        crown=Math.max(crown,point.y);
+        top=Math.max(top,point.y);sole=Math.min(sole,point.y);
+        if(rig.bones[skin.getX(k)].name!=='Skull')continue;
+        if(paint.getX(k)===1)chin=Math.min(chin,point.y);
+        if(paint.getX(k)===2){
+          const side=+(body.geometry.attributes.position.getX(k)>0);
+          eyes[side].add(point);n[side]++;
+        }
       }
-      assert((eyes.y-chin)/size<.136&&chin<eyes.y-.07*size,'oversized jaw');
-      assert(crown>eyes.y+.092*size&&crown<a.top(id)+.019,'name above the hair');
+      for(let j=0;j<2;j++){
+        assert(n[j]>10,'missing iris');
+        eyes[j].divideScalar(n[j]);
+      }
+      const eye=eyes[0].clone().lerp(eyes[1],.5);
+      assert(eye.y/size>1.42&&eye.y/size<1.55,'standing eye level');
+      assert(Math.abs(eyes[1].y-eyes[0].y)<.014&&eyes[1].distanceTo(eyes[0])/size>.04,'detached eye');
+      const offset=faceOf(body).x+rig.boneInverses[rig.bones.indexOf(rig.getBoneByName('Skull'))].elements[13];
+      assert(Math.abs(jointAt(body,'Skull',0,offset,.08).y-eye.y)<.009,'blink pivot outside eyelid');
+      assert(Math.abs(sole)<.01&&top/size>1.61&&top/size<1.72,'standing height at '+distance+' m');
+      assert((eye.y-chin)/size<.136&&chin<eye.y-.07*size,'oversized jaw');
+      assert(top>eye.y+.088*size&&top<a.top(id)+.019&&a.top(id)-top<.05,'name above the hair');
       for(const camera of [cam,reflection]){
         const frustum=new T.Frustum().setFromProjectionMatrix(
           new T.Matrix4().multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse));
         assert(frustum.intersectsObject(body),'lost player in normal or reflected view');
       }
       pose('heart');
-      assert(at('手1').distanceTo(at('爱心',.116,-.025,-.005))<.022,'heart grip');
+      assert(gripPoint(body,'L','爱心').distanceTo(at('爱心',.116,-.025,-.005))<.022,'heart grip');
       pose('photo');
-      assert(at('手1').distanceTo(at('相机',.129,0,.002))<.015,'camera grip');
-      assert(Math.abs(at('眼睛1').y-at('相机').y)<.055,'lowered viewfinder');
-      assert(at('眼睛-1').distanceTo(at('相机',0,.04,-.045))<.09,'viewfinder too far away');
+      assert(gripPoint(body,'L','相机').distanceTo(at('相机',.129,0,.002))<.015,'camera grip');
+      const view=jointAt(body,'Skull',0,offset,.08);
+      assert(Math.abs(view.y-at('相机').y)<.055,'lowered viewfinder');
+      assert(view.distanceTo(at('相机',0,.04,-.045))<.09,'viewfinder too far away');
     }
   }
   console.log('Student stature, mirror, accessories and photo props',frames,'frames');
@@ -157,23 +201,23 @@ function studentScale(){
 
 function portraits(){
   const mode={kind:'wed'},a=cast(1,mode).buildAvatars(fixture());
-  // Include consecutive ids as generated by camera.js, plus an intentional
-  // wink. Nobody else should close their eyes at the moment of exposure.
+  // Include consecutive ids as generated by camera.js plus an intentional
+  // cheer. Only that expression should close the eyes at exposure time.
   const group=Array.from({length:30},(_,i)=>({...actor,id:'photo:classmate:'+i,
     x:i%10-5,z:Math.floor(i/10),action:i<8?'wave':i<16?'heart':i<22?'crouch':'idle',
-    look:i===29?styleWith(0,'mood',2):0}));
+    look:CampusCast.residents[i%CampusCast.residents.length].look}));
+  group.at(-1).action='cheer';
+  const faces=new Map();
   let spread=0;
   for(let n=0;n<120;n++){
     mode.kind=n<60?'wed':'camera';
-    a.update(group,n/12,1/12);
+    a.update(group,n/12,1/12);a.root.updateMatrixWorld(true);
     const hands=[];
     for(const p of group){
-      const root=a.actor(p.id);
-      for(const u of [-1,1]){
-        const shut=root.getObjectByName('弯弯眼'+u).scale.x>.5;
-        assert.equal(shut,p.look!==0&&u>0,'unexpected eye closure in class photo');
-      }
-      if(p.action==='wave')hands.push(root.getObjectByName('手1').position.x);
+      const mesh=bodyOf(a.actor(p.id));
+      if(!faces.has(mesh))faces.set(mesh,faceOf(mesh));
+      assert.equal(faces.get(mesh).y,p.action==='cheer'?1:0,'unexpected eye closure in class photo');
+      if(p.action==='wave')hands.push(jointAt(mesh,'HandL').x-p.x);
     }
     spread=Math.max(spread,Math.max(...hands)-Math.min(...hands));
   }
@@ -183,25 +227,46 @@ function portraits(){
   // letter and each shutter cycle. Also check free reaches and desk height.
   const props=[
     ['heart','爱心',.116,-.025,-.005],['photo','相机',.129,0,.002],
-    ['idle','录取通知书',.202,-.047,.013],['jump'],['cheer'],['crouch'],['sit']
+    ['idle','录取通知书',.248,-.066,.014],['jump'],['cheer'],['crouch'],['sit']
   ];
   const models=props.map(([action],i)=>({...actor,id:i,x:i,yaw:i*.21,action,
-    costume:action==='idle'?'fresh':'',studying:action==='sit',look:i<<10}));
+    costume:action==='idle'?'fresh':'',studying:action==='sit',
+    // The wrist depth follows the wearer's knuckle length.
+    look:action==='idle'?styleWith(CampusCast.get('linyue').look,'height',i):i<<10}));
   for(let n=0;n<60;n++){
     a.update(models,n/24,1/24);
     a.root.updateMatrixWorld(true);
     for(const p of models){
       const bone=name=>a.actor(p.id).getObjectByName(name);
       const at=(name,...xyz)=>new T.Vector3(...xyz).applyMatrix4(bone(name).matrixWorld);
-      const [,prop,x,y,z]=props[p.id];
+      const [,prop,x,y,z]=props[p.id],mesh=bodyOf(a.actor(p.id));
       for(const u of [-1,1]){
         const elbow=bone('小臂'+u).position;
         assert(Math.abs(elbow.distanceTo(bone('手'+u).position)-.244)<.002,'forearm stretched');
         assert(Math.abs(elbow.distanceTo(bone('衣袖'+u).position)-.272)<.002,'upper arm stretched');
-        if(prop)assert(at('手'+u).distanceTo(at(prop,u*x,y,z))<.001,'lost grip on '+prop);
-        if(p.studying)assert(at('小臂'+u).y>.85,'elbow below desk');
+        const side=u>0?'L':'R',hand=jointAt(mesh,'Hand'+side),forearm=jointAt(mesh,'Lower'+side);
+        const length=hand.distanceTo(forearm)/a.actor(p.id).scale.x;
+        assert(length>.195&&length<.285,'deformed forearm');
+        if(prop){
+          const target=at(prop,u*x,y,z);
+          assert(at('手'+u).distanceTo(target)<.001,'controller lost '+prop);
+          assert(gripPoint(mesh,side,prop).distanceTo(target)<.001,'lost grip on '+prop);
+        }
+        if(p.studying)assert(forearm.y>.85,'elbow below desk');
       }
-      if(p.action==='photo')assert(at('眼睛-1').distanceTo(at('相机',0,.04,-.045))<.09,'viewfinder too far away');
+      if(p.action==='photo'){
+        // Project the actual right iris through the skin. A hidden helper
+        // bone would stay put even if the mesh lost the camera altogether.
+        const {position,paint}=mesh.geometry.attributes,eye=new T.Vector3(),pt=new T.Vector3();
+        mesh.skeleton.update();
+        let count=0;
+        for(let j=0;j<paint.count;j++)if(paint.getX(j)===2&&position.getX(j)<0){
+          eye.add(mesh.getVertexPosition(j,pt));count++;
+        }
+        assert(count>0,'missing right eye');
+        eye.divideScalar(count).applyMatrix4(mesh.matrixWorld);
+        assert(eye.distanceTo(at('相机',0,.04,-.045))<.09,'viewfinder too far away');
+      }
     }
   }
   console.log('30-person portraits, independent gestures and two-handed prop grips');
@@ -211,47 +276,29 @@ function restingHands(){
   let still=false;
   const a=cast(1,null,()=>still).buildAvatars(fixture());
   const dt=1/30;
-  for(const bag of [0,1,2,3]){
-    const p={...actor,look:bag<<16|(bag===3?2<<13:0)};
-    // Check real fingers against the top of the webbing in chest space.
-    // The wrist itself must stay in front, clear of the buckle.
-    const target=new T.Vector3(-.139,.35,bag===3?.187:.134);
-    const point=new T.Vector3(),chest=new T.Matrix4();
-    let previous,held=0,tips;
+  // Legacy strap bits may no longer pull an arm away from the tailored
+  // outfit. Track the actual detached hand instead of a controller hint.
+  for(const who of CampusCast.residents){
+    const p={...actor,character:who.key};
+    let previous;
     for(let frame=0;frame<420;frame++){
-      a.update([p],frame*dt,dt);
-      const hand=a.actor(p.id).getObjectByName('手-1').position;
-      if(previous)assert(hand.distanceTo(previous)<.1,'hand jumped on the way to the strap');
-      if(hand.y>.23){
-        const body=a.actor(p.id).getObjectByName('body'),rig=body.skeleton;
-        if(!tips){
-          tips=[];
-          const skin=body.geometry.attributes.skinIndex;
-          for(let j=0;j<skin.count;j++)
-            if(/^指(根|节)-1$/.test(rig.bones[skin.getX(j)].name))tips.push(j);
-        }
-        a.root.updateMatrixWorld(true);
-        rig.update();
-        chest.copy(rig.getBoneByName('衣身').matrixWorld).invert().multiply(body.matrixWorld);
-        if(tips.some(j=>body.getVertexPosition(j,point).applyMatrix4(chest).distanceTo(target)<.009)){
-          assert(hand.z>target.z+.02,'wrist through buckle');
-          held++;
-        }
-      }
-      previous=hand.clone();
+      p.look=(frame%4)<<16;
+      a.update([p],frame*dt,dt);a.root.updateMatrixWorld(true);
+      const mesh=bodyOf(a.root),hand=jointAt(mesh,'HandR');
+      if(previous)assert(hand.distanceTo(previous)<.1,'idle hand jumped');
+      assert(hand.y<1.03&&hand.y>.67&&hand.x<-.11,'hand reached for missing strap');
+      previous=hand;
     }
-    if(bag===0||bag===3)assert(held>30,'missed shoulder strap');
-    else assert.equal(held,0,'grasped a non-existent strap');
   }
   still=true;
   const p={...actor};
   a.update([p],0,dt);
-  const hand=a.actor(p.id).getObjectByName('手-1'),fixed=hand.position.clone();
+  const hand=()=>jointAt(bodyOf(a.root),'HandR'),fixed=hand();
   for(let n=1;n<=50;n++){
     a.update([p],n*.31,dt);
-    assert(hand.position.distanceTo(fixed)<1e-6,'idle motion despite reduced motion');
+    assert(hand().distanceTo(fixed)<1e-6,'idle motion despite reduced motion');
   }
-  console.log('Idle shoulder strap reach and reduced motion');
+  console.log('Idle fitted hands and reduced motion');
 }
 
 function locomotion(){
@@ -264,8 +311,8 @@ function locomotion(){
     clock+=dt;
     a.update([p],clock,dt);
     a.root.updateMatrixWorld(true);
-    const body=a.root.getObjectByName('body');
-    if(!bones.size)for(const bone of body.skeleton.bones)bones.set(bone.name,bone);
+    const body=bodyOf(a.root);
+    a.actor(p.id).traverse(b=>{if(b.isBone)bones.set(b.name,b)});
     body.skeleton.update();
     assert(body.skeleton.boneMatrices.every(Number.isFinite),p.action);
     return body;
@@ -281,7 +328,7 @@ function locomotion(){
       indices=[];
       const idx=shoeGeometry.attributes.skinIndex;
       for(let j=0;j<idx.count;j++){
-        if(body.skeleton.bones[idx.getX(j)].name.startsWith('鞋'))indices.push(j);
+        if(body.skeleton.bones[idx.getX(j)].name.startsWith('Shoe'))indices.push(j);
       }
       assert(indices.length>10);
     }
@@ -329,7 +376,7 @@ function locomotion(){
           assert(Math.abs(gap)<.004,'wheel clearance '+gap);
         }
         steer=Math.max(steer,Math.abs(bones.get('转向柱').rotation.y));
-        bank=Math.max(bank,Math.abs(body.parent.rotation.z));
+        bank=Math.max(bank,Math.abs(a.actor(p.id).rotation.z));
         rideFrames++;
       }else checkShoes(body);
     }
@@ -358,7 +405,7 @@ function gestures(){
     const dt=1/hz;
     function pose(action,speed=0){
       p.action=action;p.z+=dt*speed;
-      a.update([p],t+=dt,dt);checks++;
+      a.update([p],t+=dt,dt);a.root.updateMatrixWorld(true);checks++;
     }
     a.update([],t,dt);p.look=height<<10;
     pose('idle');
@@ -371,6 +418,8 @@ function gestures(){
       last.copy(hand);
       if(i>=hz*.42&&i<hz*1.5){
         assert(hand.y>.62,'hand did not reach head height');
+        const mesh=bodyOf(a.root);
+        assert(jointAt(mesh,'HandL').y>jointAt(mesh,'Skull').y-.09,'rendered wave did not reach head height');
         const reach=hand.distanceTo(bone('小臂1').position);
         assert(reach>.23&&reach<.25,'wave stretched the forearm');
         low=Math.min(low,hand.x);high=Math.max(high,hand.x);
@@ -418,28 +467,49 @@ function gestures(){
 function handlebars(){
   const b=fixture(),a=buildAvatars(b),grip=a.handlebar,mesh=grip.children[0];
   const camera=new T.PerspectiveCamera(61,1,.045,500),v=new T.Vector3(),c=new T.Color();
-  const {color,position}=mesh.geometry.attributes;
+  // Each rider has a fitted sleeve and a shaded hand. Test the visible
+  // index range only, including a switch back to a bare wrist.
+  const cuts={
+    qinghe:[0xffe8dc,0xa6c9fa],xiacheng:[0xffe2cf,0xff9b46],linyue:[0xf7c49e,0x292932],
+    yuning:[0xffe9de,0xfff7e8],chenzhou:[0xffe3d0,0x714632],zhixia:[0xffe7da],
+    jiangxu:[0xffe4d5,0x222536],taotao:[0xffd8c4,0xfff3ea],wenyu:[0xf3ba92,0xef8930],
+    midolan:[0xf5efff,0x27222d],gentian:[0x151420,0x191824],reen:[0xffeadf,0x393048],
+    graduate:[0xffe3d0,0x222337],alumna:[0xffe8dc,0x23243e],
+    groom:[0xffe3d0,0x1e2a48],bride:[0xffe9de,0xfffff3]
+  };
+  const riders=CampusCast.list.map(c=>[c.key,c.key,'']);
+  riders.push(['graduate','chenzhou','graduate'],['alumna','qinghe','graduate'],
+    ['groom','chenzhou','suit'],['bride','qinghe','gown']);
   grip.visible=true;
   let views=0;
   for(const aspect of [.461,1.57,2.19])for(const fov of [46,64,88]){
     camera.aspect=aspect;
     camera.fov=fov;
     camera.updateProjectionMatrix();
-    for(let k=0;k<8;k++){
-      const person={...actor,color:k,look:k<<7|k<<13,action:'bike'};
+    const widths=new Map();
+    for(const [key,character,costume] of riders){
+      const person={...actor,look:CampusCast.get(character).look,action:'bike',costume};
       b.advance(views/30,1/30,{camera,person});
-      let visible=0,skin=0;
-      for(let i=0;i<position.count;i++){
-        if(c.fromBufferAttribute(color,i).getHex()!==studentDyes.skin[k])continue;
+      const {index,attributes:{position,color},drawRange:{count}}=mesh.geometry;
+      assert(count<=index.count&&count%3===0);
+      widths.set(key,count);
+      const [base,trim]=cuts[key],active=new Set(index.array.subarray(0,count));
+      let visible=0,skin=0,cuff=0;
+      for(const i of active){
+        const ink=c.fromBufferAttribute(color,i).getHex();
+        if(ink===trim)cuff++;
+        if(ink!==base)continue;
         skin++;
         v.fromBufferAttribute(position,i).applyMatrix4(mesh.matrixWorld).project(camera);
         if(Math.abs(v.x)>1||Math.abs(v.y)>1)continue;
         assert(Math.abs(v.z)<=1,'handlebar near clipping');
         visible++;
       }
-      assert(skin>0&&visible>skin*.5,'hands outside field of view');
+      assert(skin>0&&visible>skin*.5,key+' hands outside field of view');
+      if(trim)assert(cuff>0,key+' missing wrist trim');
       views++;
     }
+    assert(widths.get('zhixia')<widths.get('qinghe'),'stale sleeves on bare hands');
   }
   console.log('First-person handlebar views',views);
 }
@@ -449,11 +519,12 @@ function classroom(){
   for(let height=0;height<8;height++){
     a.update([{...actor,action:'sit',studying:true,look:height<<10}],1);
     checkSkeletons(a.root);
-    const hand=a.root.getObjectByName('手1').getWorldPosition(new T.Vector3());
-    assert(Math.abs(hand.y-.904)<.018&&Math.abs(hand.z-.372)<.033);
+    const hand=jointAt(bodyOf(a.root),'HandL');
+    assert(Math.abs(hand.y-.916)<.018&&Math.abs(hand.z-.372)<.033);
   }
   const crowd=Array.from({length:54},(_,i)=>({
-    ...actor,id:i,x:i%8-4,z:Math.floor(i/8)+3,color:i%32,action:'sit',studying:true
+    ...actor,id:i,x:i%8-4,z:Math.floor(i/8)+3,color:i%32,action:'sit',studying:true,
+    look:CampusCast.residents[i%CampusCast.residents.length].look
   }));
   const camera=new T.PerspectiveCamera(62,1.5,.05,200);
   for(const z of [0,47,0]){
@@ -473,11 +544,12 @@ function classroom(){
     return n;
   }
   const normal=triangles(a.root);
-  const light=a.root.getObjectByName('body').material.emissive;
+  const light=CampusCast.night;
+  faceOf(bodies(a.root)[0]);
   b.advance(1,.016,{camera,night:1});
-  assert(light.r>0&&light.g>0&&light.b>0);
+  assert.equal(light.value,1);
   b.advance(1,.016,{camera,night:0});
-  assert.equal(light.getHex(),0);
+  assert.equal(light.value,0);
   low.advance(1,.016,{camera,night:0});
   students.update(crowd,1,.016);
   assert.equal(checkSkeletons(students.root),50);
@@ -486,14 +558,23 @@ function classroom(){
   camera.fov=19;
   students.update(crowd,1.016,.016);
   assert(triangles(students.root)>compact);
-  const rigs=new Set();
-  a.root.traverse(m=>{if(m.isSkinnedMesh)rigs.add(m.skeleton)});
-  assert.equal(rigs.size,50);
+  camera.fov=62;
+  const actors=new Set(),geometries=new Set(),released=new Set();
+  for(const m of bodies(a.root)){
+    actors.add(m.parent.parent);geometries.add(m.geometry);
+    m.material.addEventListener('dispose',()=>released.add(m));
+  }
+  assert.equal(actors.size,50);
+  assert.equal(new Set(bodies(a.root).map(m=>m.skeleton)).size,50);
   a.update([]);assert.equal(b.traffic.players.length,0);
+  assert.equal(released.size,50,'stale classroom materials');
   a.root.traverse(m=>assert(!m.isBone&&!m.isSkinnedMesh,'empty room updates hidden rigs'));
   a.update(crowd,1.032,.016);
   assert.equal(checkSkeletons(a.root),50);
-  a.root.traverseVisible(m=>{if(m.isSkinnedMesh)assert(rigs.has(m.skeleton),'lost a pooled rig')});
+  for(const mesh of bodies(a.root)){
+    assert(actors.has(mesh.parent.parent),'lost a pooled actor');
+    assert(geometries.has(mesh.geometry),'lost a cached classroom mesh');
+  }
   console.log('Study positions at 8 heights and a 50-student room');
 }
 
@@ -510,38 +591,42 @@ function gates(){
     assert(staff.every(g=>g.duty==='salute'));
     // Use the rendered uniform, not the declared character height. Check
     // that the new cap still meets the fingertips on all nine attendants.
-    b.scene.traverseVisible(mesh=>{
-      if(!mesh.isSkinnedMesh)return;
+    const uniforms=bodies(b.scene);
+    assert.equal(uniforms.length,staff.length);
+    assert.deepEqual(new Set(uniforms.map(m=>m.name)),new Set(['guard','guardF']));
+    for(const mesh of uniforms){
       mesh.skeleton.update();
-      const {skinIndex}=mesh.geometry.attributes,pt=new T.Vector3();
+      const {skinIndex,paint}=mesh.geometry.attributes,pt=new T.Vector3();
+      const brim=[],tip=[];
       let chin=Infinity,cap=-Infinity,neck=-Infinity,sole=Infinity;
       for(let i=0;i<skinIndex.count;i++){
         const name=mesh.skeleton.bones[skinIndex.getX(i)].name;
         const y=mesh.getVertexPosition(i,pt).applyMatrix4(mesh.matrixWorld).y;
-        if(name==='脑袋'){chin=Math.min(chin,y);cap=Math.max(cap,y)}
-        if(name==='衣身')neck=Math.max(neck,y);
-        if(name.startsWith('鞋'))sole=Math.min(sole,y);
+        if(name==='Skull'){
+          if(paint.getX(i)===1)chin=Math.min(chin,y);
+          if(paint.getX(i)===0){brim.push(pt.clone());cap=Math.max(cap,y)}
+        }
+        if(name==='Torso')neck=Math.max(neck,y);
+        if(name==='DigitsR')tip.push(pt.clone());
+        if(name.startsWith('Shoe'))sole=Math.min(sole,y);
       }
-      const at=(name,...xyz)=>mesh.skeleton.getBoneByName(name).localToWorld(new T.Vector3(...xyz));
-      const heads=(cap-sole)/(cap-chin),eye=at('眼睛1').y;
-      assert(heads>6&&heads<7.4&&eye>1.44&&eye<1.62,'attendant proportions');
+      const heads=(cap-sole)/(cap-chin),eye=jointAt(mesh,'Skull',0,.045,.08).y;
+      assert(heads>6&&heads<7.6&&eye>1.44&&eye<1.62,'attendant proportions');
       assert(neck>chin&&neck-chin<.08&&Math.abs(sole)<.006,'neck or shoe contact');
-      assert(at('手-1',0,.068,0).distanceTo(at('脑袋',-.208,.113,.218))<.052,'missed salute');
-    });
+      assert(tip.some(t=>brim.some(b=>b.y>eye&&t.distanceTo(b)<.009)),'missed salute');
+    }
     ctx.season=3;
     for(let k=2;k<=20;k++){
       b.advance(k/10,.1,ctx);
-      b.scene.traverseVisible(mesh=>{
-        if(!mesh.isSkinnedMesh)return;
-        const p=name=>mesh.skeleton.getBoneByName(name).position;
-        for(const side of [-1,1]){
-          const elbow=p('小臂'+side);
-          for(const end of ['衣袖','手']){
-            const length=elbow.distanceTo(p(end+side));
-            assert(length>.22&&length<.32,'arm collapsed during greeting');
+      for(const mesh of bodies(b.scene)){
+        for(const side of ['L','R']){
+          const elbow=jointAt(mesh,'Lower'+side);
+          for(const end of ['Upper','Hand']){
+            const length=elbow.distanceTo(jointAt(mesh,end+side));
+            assert(length>.195&&length<.32,'arm collapsed during greeting');
           }
         }
-      });
+      }
     }
     assert(staff.every(g=>g.duty==='wave'));
     assert(checkSkeletons(b.scene)>=staff.length);
@@ -552,13 +637,10 @@ function gates(){
   function welcome(t,dt=0,welcomeLine='welcome'){
     b.advance(51,dt,{x:guide.x-10,z:guide.z+2,h:1.67,season:1,welcomeTime:t,welcomeLine});
     const hands=[];
-    b.scene.traverseVisible(mesh=>{
-      if(!mesh.isSkinnedMesh)return;
-      const head=mesh.skeleton.getBoneByName('脑袋');
-      if(Math.abs(head.getWorldPosition(new T.Vector3()).x-guide.x)>.5)return;
-      const wrist=mesh.skeleton.getBoneByName('手-1').getWorldPosition(new T.Vector3());
-      hands.push(wrist)
-    });
+    for(const mesh of bodies(b.scene)){
+      if(Math.abs(jointAt(mesh,'Skull').x-guide.x)>.5)continue;
+      hands.push(jointAt(mesh,'HandR'));
+    }
     assert.equal(hands.length,1);
     return hands[0]
   }
@@ -597,11 +679,11 @@ function gates(){
 
 function arrivals(){
   // Watch full strides on an incline. Measure the head and the actual
-  // grip and hand centres straight from the instanced street meshes.
+  // handle from the suitcase batch and the hand from the fitted skin.
   const floor=(x,z)=>.046*(x+93)+.055*(z-160),b=fixture(floor);
   b.g=floor;b.data={roads:[]};b.traffic.walkers=[];
   const source=readFileSync(join(project,'src','life.js'),'utf8');
-  Function('THREE','visualOptions','B',source+'\n buildLife(B);')(T,{},b);
+  runtime('THREE','visualOptions','B',source+'\n buildLife(B);')(T,{},b);
   const instances=name=>{
     const mesh=b.scene.getObjectByName(name);
     return Array.from({length:mesh.count},(_,i)=>{
@@ -643,24 +725,42 @@ function arrivals(){
         assert(m[3]===0&&m[7]===0&&m[11]===0&&m[15]===1);
       }
     });
-    const faces=instances('陶土面颊').filter(m=>extent(m,4)>.215);
-    assert(faces.length>=2);
-    for(const m of faces){
-      const h=extent(m,4),width=extent(m,0),eye=m[13]-floor(m[12],m[14]);
-      assert(h<.28&&width>.14&&width<.22&&eye/h>5.8&&eye/h<7.4,'street proportions');
+    const arrivals=bodies(b.scene).filter(mesh=>b.traffic.walkers.some(w=>{
+      const m=mesh.matrixWorld.elements;
+      return w.luggage&&Math.hypot(w.x-m[12],w.z-m[14])<.005;
+    }));
+    assert.equal(arrivals.length,2);
+    for(const mesh of arrivals){
+      const head=jointAt(mesh,'Skull'),hip=jointAt(mesh,'Torso');
+      const eye=head.y-floor(head.x,head.z);
+      assert(eye>1.29&&eye<1.78&&head.distanceTo(hip)>.52&&head.distanceTo(hip)<.78,'street proportions');
     }
     // In fixed-point a basis vector can lose one unit per coordinate.
     // Test all three dimensions against the same scale, without dividing
     // by a short, quantised axis.
-    const grips=instances('鞋履与随身物').filter(m=>{
+    const grips=instances('随身物件').filter(m=>{
       const size=extent(m,0)/.172,unit=Math.sqrt(3)/32768;
       return size>.84&&size<1.12&&Math.abs(extent(m,4)-size*.027)<2.2*unit&&
         Math.abs(extent(m,8)-size*.042)<1.25*unit;
     });
-    const hands=instances('发型与五官').concat(instances('握拉杆'));
     assert.equal(grips.length,2);
-    for(const m of grips)assert(hands.some(p=>
-      Math.hypot(p[12]-m[12],p[13]-m[13],p[14]-m[14])<.008),'lost suitcase grip');
+    for(const mesh of arrivals){
+      // Check contact against the actual 27 x 42 mm handle. The new
+      // hand has separate phalanges and its wrist trails the grip.
+      const wrist=jointAt(mesh,'HandL'),finger=jointAt(mesh,'KnucklesL');
+      const bar=grips.find(m=>finger.distanceTo(new T.Vector3().fromArray(m,12))<.032);
+      assert(bar&&wrist.distanceTo(finger)<.082,'lost suitcase grip');
+      const axis=new T.Vector3().fromArray(bar).normalize(),centre=new T.Vector3().fromArray(bar,12);
+      const index=mesh.geometry.attributes.skinIndex,point=new T.Vector3();
+      mesh.skeleton.update();
+      let gap=Infinity;
+      for(let j=0;j<index.count;j++){
+        if(!/^(Hand|Knuckles|Digits|Thumb)L$/.test(mesh.skeleton.bones[index.getX(j)].name))continue;
+        mesh.getVertexPosition(j,point).applyMatrix4(mesh.matrixWorld).sub(centre);
+        gap=Math.min(gap,point.addScaledVector(axis,-Math.max(-.073,Math.min(.073,point.dot(axis)))).length());
+      }
+      assert(gap<.016,'fingers outside handle');
+    }
     // Sample the actual two leading tyre meshes in world space. Check
     // both the up-slope and down-slope end throughout a whole stride.
     const p=b.scene.getObjectByName('新生行李箱').geometry.attributes.position;
@@ -709,6 +809,15 @@ function calls(){
 }
 
 
+function residentAt(meshes,w){
+  const mesh=meshes.find(m=>{
+    const p=m.matrixWorld.elements;
+    return Math.hypot(p[12]-w.x,p[14]-w.z)<.005;
+  });
+  assert(mesh,'missing resident at '+[w.x,w.z]);
+  return mesh;
+}
+
 function ambientCrowd(){
   // An isolated block of parallel streets fits entirely within the active
   // traffic radius. Position changes must never choose a new subset of NPCs.
@@ -719,28 +828,30 @@ function ambientCrowd(){
   }))};
   b.traffic.walkers=[];
   const script=readFileSync(join(project,'src','life.js'),'utf8');
-  const scene=Function('THREE','visualOptions','B',script+
+  const scene=runtime('THREE','visualOptions','B',script+
     "\nlet activeScene='walk';buildLife(B);return s=>{activeScene=s}")(T,options,b);
-  const jackets=b.scene.getObjectByName('外套');
   const wings=['海鸥飞羽','海鸥远翼'].map(name=>b.scene.getObjectByName(name));
-  const sample=(crowd,x,z,t)=>{
+  const sample=(crowd,x,z,t,character)=>{
     options.crowd=crowd;
-    b.advance(t,.02,{x,z,h:8,night:0,season:1});
-    const ids=[];
-    for(let i=0;i<jackets.count;i++){
-      // Ignore Float32 rotation noise when identifying coats by height and colour.
-      const y=16*i+4,m=jackets.instanceMatrix.array,c=jackets.instanceColor.array;
-      ids.push([Math.hypot(m[y],m[y+1],m[y+2]).toFixed(4),...c.subarray(3*i,3*i+3)].join('/'));
-    }
-    assert.equal(new Set(ids).size,ids.length,'ambiguous coat IDs in crowd fixture');
+    const person=character?{x,y:0,z,yaw:0,character,action:'idle'}:undefined;
+    b.advance(t,.02,{x,z,h:8,night:0,season:1,person});
+    // Match the actual residents by outfit and continuous model scale.
+    // A pooled resident can be reattached in a different scene order.
+    const meshes=bodies(b.scene);
+    const identity=m=>m.name+'-'+m.matrixWorld.getMaxScaleOnAxis().toFixed(6);
+    const ids=meshes.map(identity);
+    assert.equal(new Set(ids).size,ids.length,'ambiguous residents in crowd fixture');
+    assert(meshes.every(m=>m.name==='coach'||CampusCast.residents.some(c=>c.key===m.name)));
+    assert.equal(meshes.filter(m=>m.name==='coach').length,x===202?1:0);
     const pairs=[];
     if(x===2000){
       const walkers=b.traffic.walkers;
       assert.equal(walkers.length,ids.length);
+      const ordered=walkers.map(w=>identity(residentAt(meshes,w)));
       for(let i=1;i<walkers.length;i++){
         const p=walkers[i-1],q=walkers[i];
         if(p.role!==0||q.role!==0||p.speed!==q.speed||p.yaw!==q.yaw)continue;
-        if(Math.abs(Math.hypot(p.x-q.x,p.z-q.z)-.81)<.001)pairs.push([ids[i-1],ids[i]]);
+        if(Math.abs(Math.hypot(p.x-q.x,p.z-q.z)-.81)<.001)pairs.push([ordered[i-1],ordered[i]]);
       }
       pairs.sort();
     }
@@ -750,13 +861,11 @@ function ambientCrowd(){
   };
   const levels=[.25,.5,.75,1];
   const roads=levels.map(n=>sample(n,2000,0,3));
-  // Match rendered face centres to pedestrians on level ground. Riders
+  // Match rendered head pivots to pedestrians on level ground. Riders
   // sit on different frames and the tallest hats vary with the season.
-  const faces=b.scene.getObjectByName('陶土面颊'),heights=[];
-  for(let i=0;i<faces.count;i++){
-    const m=faces.instanceMatrix.array,k=16*i;
-    const p=b.traffic.walkers.find(w=>Math.hypot(w.x-m[k+12],w.z-m[k+14])<.2);
-    if(p?.role===0)heights.push(m[k+13]-p.y);
+  const heights=[],residents=bodies(b.scene);
+  for(const p of b.traffic.walkers){
+    if(p.role===0)heights.push(jointAt(residentAt(residents,p),'Skull').y-p.y);
   }
   const mean=heights.reduce((sum,h)=>sum+h,0)/heights.length;
   assert(heights.length>=16&&Math.abs(mean-1.51)<.025,'street students out of scale');
@@ -822,6 +931,16 @@ function ambientCrowd(){
     kept+=main.length;dropped+=all.length-main.length
   }
   assert(kept&&dropped);
+  // A wardrobe change can happen on the same stretch of road with
+  // the same groups still in view. Leave the companions distinct.
+  scene('walk');
+  for(const {key} of CampusCast.residents){
+    const now=sample(1,2000,0,3,key);
+    assert.equal(now.ids.length,roads[3].ids.length,'lost pedestrians on a change of clothes');
+    assert(!now.ids.some(id=>id.startsWith(key+'-')),'pedestrian duplicates '+key);
+    for(const [a,b] of now.pairs)assert.notEqual(a.split('-')[0],b.split('-')[0]);
+    assert.deepEqual(sample(1,2000,0,3.02,key).ids,now.ids,'pedestrian changed on the next frame');
+  }
   console.log('Gull instances across 16 directions',{kept,dropped});
   console.log('Crowd levels',roads.map(m=>m.ids.length),'including riders',roads.map(m=>m.riders),
     'runners',track.map(m=>m.ids.length));
@@ -838,7 +957,7 @@ function sidesteps(){
     b.g=()=>0;
     b.data={roads:[{id:705,w:8.2,p:[[1935,0],[2065,0]]}]};
     b.traffic.walkers=[];
-    Function('THREE','B',code+'\nbuildLife(B)')(T,b);
+    runtime('THREE','B',code+'\nbuildLife(B)')(T,b);
     b.advance(8,dt,ctx);
     const list=b.traffic.walkers;
     const p=list.find(a=>a.role===0&&Math.abs(a.x-2000)<58&&
@@ -865,16 +984,14 @@ function sidesteps(){
     }
     const q=overhead(2.18);
     assert(q&&d(p,q)<.001,'lost walker under a clear chase camera');
-    const hair=b.scene.getObjectByName('发顶'),pos=hair.geometry.attributes.position;
-    const m=new T.Matrix4(),point=new T.Vector3();
+    const mesh=residentAt(bodies(b.scene),q),point=new T.Vector3();
+    const {skinIndex,paint}=mesh.geometry.attributes;
+    mesh.skeleton.update();
     let visible=false;
-    for(let i=0;i<hair.count&&!visible;i++){
-      hair.getMatrixAt(i,m);
-      if(d(p,point.setFromMatrixPosition(m))>.3)continue;
-      for(let j=0;j<pos.count;j++){
-        point.fromBufferAttribute(pos,j).applyMatrix4(m).project(camera);
-        if(Math.max(Math.abs(point.x),Math.abs(point.y),Math.abs(point.z))<1){visible=true;break}
-      }
+    for(let j=0;j<skinIndex.count;j++){
+      if(paint.getX(j)!==6||mesh.skeleton.bones[skinIndex.getX(j)].name!=='Skull')continue;
+      mesh.getVertexPosition(j,point).applyMatrix4(mesh.matrixWorld).project(camera);
+      if(Math.max(Math.abs(point.x),Math.abs(point.y),Math.abs(point.z))<1){visible=true;break}
     }
     assert(visible,'fixture must show the crown in the frame');
     assert(!overhead(1.63),'low camera entered the walker');
@@ -1029,7 +1146,7 @@ function cycleBrake(){
   b.data={roads:[{id:705,w:8.2,p:[[1935,0],[2065,0]]}]};
   b.traffic.walkers=[];
   const code=readFileSync(join(project,'src','life.js'),'utf8');
-  Function('THREE','B',code+'\nbuildLife(B)')(T,b);
+  runtime('THREE','B',code+'\nbuildLife(B)')(T,b);
   b.advance(8,dt,ctx);
   const rider=()=>b.traffic.walkers.find(q=>q.role===1);
   const p=rider();
@@ -1055,7 +1172,7 @@ function pairedRoad(){
   b.data={roads:[{id:705,w:8.2,p:[[1615,0],[2385,0]]}]};
   const list=b.traffic.walkers=[];
   const code=readFileSync(join(project,'src','life.js'),'utf8');
-  Function('THREE','B',code+'\nbuildLife(B)')(T,b);
+  runtime('THREE','B',code+'\nbuildLife(B)')(T,b);
   b.advance(t,dt,ctx);
   const i=list.findIndex((p,j)=>p.role===0&&list[j+1]?.role===0&&p.speed===list[j+1].speed&&
     Math.abs(p.x-ctx.x)<20&&Math.abs(Math.hypot(p.x-list[j+1].x,p.z-list[j+1].z)-.81)<.001);
@@ -1072,13 +1189,12 @@ function pairBrake(){
   ctx.person={...actor,x:x+3.64*v,z:z-3.64*u};
   b.traffic.nearby=[{x:x+u*1.77,y:0,z:z+v*1.77,half:.43,width:4.62,u,v,speed:0}];
   // Check the rendered sway and bounce in each walker's turning frame.
-  const jackets=b.scene.getObjectByName('外套');
   function pose(a){
-    const j=list.findIndex(w=>w.phase===a.phase);
-    assert(j>=0&&j<jackets.count,'lost companion in turn');
-    const w=list[j],m=jackets.instanceMatrix.array,k=16*j;
-    const dx=m[k+12]-w.x,dz=m[k+14]-w.z,s=Math.sin(w.yaw),c=Math.cos(w.yaw);
-    return new T.Vector3(dx*c-dz*s,m[k+13]-w.y,dx*s+dz*c);
+    const w=list.find(w=>w.phase===a.phase);
+    assert(w,'lost companion in turn');
+    const p=jointAt(residentAt(bodies(b.scene),w),'Torso');
+    const dx=p.x-w.x,dz=p.z-w.z,s=Math.sin(w.yaw),c=Math.cos(w.yaw);
+    return new T.Vector3(dx*c-dz*s,p.y-w.y,dx*s+dz*c);
   }
   const start=pair.map(pose),last=start.slice();
   for(let frame=1;frame<=40;frame++){
@@ -1104,7 +1220,6 @@ function passingView(){
   assert(solo&&rider);
   const camera=new T.PerspectiveCamera(62,16/9,.18,620),point=new T.Vector3();
   const edge=Math.PI/2+Math.atan(1/camera.projectionMatrix.elements[0]);
-  const jackets=b.scene.getObjectByName('外套');
   for(const [gap,people] of [[1,pair],[3,[solo]],[9,[rider]]]){
     const a=people[0],u=Math.sign(Math.sin(a.yaw));
     const x=a.x+gap*u*a.speed,z=(a.z+people.at(-1).z)/2;
@@ -1120,12 +1235,9 @@ function passingView(){
         const q=list.find(w=>w.phase===p.phase);
         assert(q,'lost passing student at frame '+[gap,i]);
         assert(Math.abs(point.set(q.x,q.y+.83,q.z).project(camera).x)<1);
-        let nearest=Infinity;
-        for(let j=0;j<jackets.count;j++){
-          const m=jackets.instanceMatrix.array,k=16*j;
-          nearest=Math.min(nearest,Math.hypot(m[k+12]-q.x,m[k+14]-q.z));
-        }
-        assert(nearest<.49,'missing visible coat');
+        const mesh=residentAt(bodies(b.scene),q);
+        const torso=jointAt(mesh,'Torso');
+        assert(Math.hypot(torso.x-q.x,torso.z-q.z)<.49,'missing visible resident');
       }
     }
     // The wider steering test must not keep drawing the empty lane.
@@ -1142,7 +1254,7 @@ function bridgeWalkers(){
     .map(name=>readFileSync(join(project,'src',name+'.js'),'utf8')).join('\n');
   const data=require(join(project,'assets','world.json'));
   const world={...data,roads:data.roads.filter(r=>r.id===31305886||r.id===759760164)};
-  const {B,ticks}=Function('THREE','WORLD','cycleRecord',script+
+  const {B,ticks}=runtime('THREE','WORLD','cycleRecord',script+
     `;
     indexCampusRoads();
     dagongBridge(B);
@@ -1200,7 +1312,7 @@ function streets(){
     fillText(value){led=value},fillRect(){}
   })})};
   const gaze=(...v)=>{assert(v.every(Number.isFinite));cameraFrames++};
-  const {service,free,scene,ticks,B}=Function('THREE','WORLD','document','gaze','cycleRecord',script+
+  const {service,free,scene,ticks,B}=runtime('THREE','WORLD','document','gaze','cycleRecord',script+
     `;
     indexCampusRoads();
     B.traffic={blocked:()=>false,nearby:[],players:[],walkers:[]};
@@ -1288,6 +1400,14 @@ function streets(){
         assert(f<0||f>2.21||Math.abs(u)>.39,'rider path obstructed');
       }
       for(const m of life.children){
+        if(m.userData.campusCast){
+          assert(m.matrix.elements.every(Number.isFinite));
+          const mesh=bodyOf(m);
+          if(i%9===0){
+            mesh.skeleton.update();assert(mesh.skeleton.boneMatrices.every(Number.isFinite));
+          }
+          continue;
+        }
         assert(m.count<=m.instanceMatrix.count);
         if(i%9===0)assert(m.instanceMatrix.array.subarray(0,m.count*16).every(Number.isFinite));
       }
@@ -1305,7 +1425,7 @@ function sidewalkStudents(){
   const code=names.map(n=>readFileSync(join(project,'src',n+'.js'),'utf8')).join('\n');
   const world=JSON.parse(readFileSync(join(project,'assets','world.json'),'utf8'));
   const opts={crowd:1,conserve:false};
-  const {B,base,current,segD2,paved,scene,bends}=Function('THREE','WORLD','quality','visualOptions',code+`
+  const {B,base,current,segD2,paved,scene,bends}=runtime('THREE','WORLD','quality','visualOptions',code+`
     const solidMat={};
     let activeScene='walk';
     fitStreetGrades();adjustXishanTerrain();adjustWestTerrain();indexCampusRoads();
@@ -1475,3 +1595,5 @@ passingView();
 bridgeWalkers();
 streets();
 sidewalkStudents();
+}
+require('./character_fixture.cjs').loadCharacters().then(test).catch(e=>{console.error(e);process.exitCode=1});

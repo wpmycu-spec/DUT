@@ -185,13 +185,13 @@ function buildCampusBus(B){
     eye.applyQuaternion(cabin.root.quaternion).add(cabin.root.position);
     ray.set(sin(yaw),Math.tan(pitch),-cos(yaw)).applyQuaternion(cabin.root.quaternion).add(eye);
     gaze(eye.x,eye.y,eye.z,ray.x,ray.y,ray.z,67+12*clamp((1.29-camera.aspect)*1.86));
-    cabin.display(stops[next].name,hold>0||finished,stops[last].name);
+    cabin.display(stops[next].name,hold>0||finished,stops[last].name,age,dt);
     return {x:body.x,y:body.y,z:body.z,yaw:body.yaw,speed,station:stops[last].name,next:stops[next].name,
       progress,remaining,holding:hold>0||finished,to:stops[to].name,arrived:finished};
   }
   function leave(){
     if(!active)return null;
-    active=false;cabin.root.visible=false;
+    active=false;cabin.root.visible=false;cabin.dismiss();
     const nearStation=hold>0||finished||s-station(last)<4.64;
     const next=finished?last:last+dir;
     let exit=null;
@@ -458,11 +458,56 @@ function busInterior(B){
     p.multiplyScalar(.146).add(mid);
     pos.setXYZ(i,p.x,p.y,p.z);
   }
-  // The driver's station, handwheel and rail collars are one indexed
-  // surface. Positive weights turn with the steering column, negative
-  // weights look into the bend. Sleeves blend to a fixed elbow.
-  const wheelCentre=new T.Vector3(-.45,1.271,-1.952);
-  const driverLook=new T.Vector4(1,0,1,0);
+  // Hands and the wheel use the same moving contact points in cabin space.
+  // Turn the driver towards -Z without mirroring the steering direction.
+  const wheelCentre=new T.Vector3(-.45,1.271,-1.952),tilt=.68;
+  const driverLook=new T.Vector2(1,0);
+  const wheelAxis=new T.Vector3(0,sin(tilt),-cos(tilt)),turn=new T.Quaternion();
+  const grip=new T.Quaternion(),handAngles=new T.Euler(),gripOffset=new T.Vector3();
+  const driverArm=s=>({
+    wrist:[],palm:[],pole:[s*.225,.585,.173],
+    restGrip:new T.Quaternion().setFromEuler(handAngles.set(-1.1042,-s*.0791,s*.6334)),
+    restOffset:new T.Vector3(-s*.001,.02705,-.05245)
+  });
+  const driverPose={left:driverArm(1),right:driverArm(-1),hip:[0,.501,0],body:[.058,0,0],head:[0,0,0]};
+  let driver=null;
+  function drive(time,dt){
+    if(typeof CampusCast==='undefined'||!CampusCast.ready)return;
+    const seat=driverPose,scale=1.095;
+    if(!driver){
+      driver=CampusCast.actor('guard',{lod:0});
+      driver.mesh.position.set(-.46,.487,-1.558);
+      driver.mesh.rotation.y=PI;
+      driver.mesh.scale.setScalar(scale);
+      root.add(driver.mesh);
+      for(const s of [-1,1])campusLeg(s>0?seat.left:seat.right,s,seat.hip,[s*.104,.091,.415+.024*s]);
+    }
+    const {x,y,z}=driver.mesh.position;
+    turn.setFromAxisAngle(wheelAxis,steer);
+    for(const s of [-1,1]){
+      const a=.341+steer*(s>0?-1:1);
+      const wx=wheelCentre.x-s*.194*cos(a),dy=.194*sin(a);
+      const wy=wheelCentre.y+dy*cos(tilt),wz=wheelCentre.z-dy*sin(tilt);
+      // The grip and its wrist offset turn together about the column.
+      // The 17 mm rim sits between the four curled fingers and the thumb.
+      const limb=s>0?seat.left:seat.right,{wrist,palm}=limb;
+      gripOffset.copy(limb.restOffset).applyQuaternion(turn);
+      wrist[0]=(x-wx)/scale+gripOffset.x;
+      wrist[1]=(wy-y)/scale+gripOffset.y;
+      wrist[2]=(z-wz)/scale+gripOffset.z;
+      grip.multiplyQuaternions(turn,limb.restGrip);
+      handAngles.setFromQuaternion(grip);
+      palm[0]=handAngles.x;palm[1]=handAngles.y;palm[2]=handAngles.z;
+      campusArm(limb,s,true,wrist,limb.pole,palm,.8,seat.hip,seat.body[0])
+    }
+    seat.head[1]=.28*steer;seat.time=time;seat.dt=dt;
+    seat.blink=Math.max(0,1-Math.abs((time+.58)%4.23-.122)/.104);
+    driver.pose(seat);
+  }
+  function dismiss(){
+    if(!driver)return;
+    driver.mesh.removeFromParent();driver.dispose();driver=null
+  }
   function driverStation(){
     const verts=[],normals=[],paint=[],idx=[],weights=[];
     function add(g,c,weight=0){
@@ -471,7 +516,7 @@ function busInterior(B){
         verts.push(p.getX(i),p.getY(i),p.getZ(i));
         normals.push(n.getX(i),n.getY(i),n.getZ(i));
         paint.push(key.r,key.g,key.b);
-        weights.push(weight===2?Math.min(1,Math.max(0,(-p.getZ(i)-1.715)/.19)):weight);
+        weights.push(weight);
       }
       for(const j of g.index.array)idx.push(base+j);
       g.dispose();
@@ -485,7 +530,7 @@ function busInterior(B){
       g.applyQuaternion(rot.setFromUnitVectors(up,v.normalize()));
       add(g.translate(mid.x,mid.y,mid.z),c,f);
     }
-    const tilt=.68,at=(x,y,z=0)=>[wheelCentre.x+x,wheelCentre.y+y*cos(tilt)+z*sin(tilt),
+    const at=(x,y,z=0)=>[wheelCentre.x+x,wheelCentre.y+y*cos(tilt)+z*sin(tilt),
       wheelCentre.z-y*sin(tilt)+z*cos(tilt)];
     add(new T.TorusGeometry(.194,.017,7,32).rotateX(-tilt)
       .translate(wheelCentre.x,wheelCentre.y,wheelCentre.z),trim,1);
@@ -495,53 +540,36 @@ function busInterior(B){
     }
     oval(...at(0,0),.086,.067,.059,door,1,12,7);
     oval(...at(0,0,.052),.036,.02,.022,metal,1);
-    const ink=0x162634,uniform=0x366688,sleeve=0x325978,edge=0x90aeca;
-    const skin=0xd8996e,shadow=0xaa6146,hair=0x2d2929;
-    // Keep the waist inside the seat and the shoulders clear of its
-    // headrest. The driving position is visible from the right rear.
-    oval(-.461,1.207,-1.566,.198,.302,.151,uniform,0,15,9);
-    oval(-.46,1.423,-1.55,.228,.104,.137,uniform,0,13,7);
-    line([-.459,1.459,-1.554],[-.46,1.628,-1.591],.073,.065,skin,0,12);
-    line([-.46,1.468,-1.55],[-.46,1.521,-1.561],.116,.087,ink,0,14);
-    line([-.46,1.497,-1.558],[-.46,1.527,-1.566],.108,.094,edge,0,14);
-    oval(-.46,1.663,-1.587,.113,.138,.122,skin,-1,20,13);
-    oval(-.46,1.695,-1.559,.119,.126,.114,hair,-1,18,11);
-    oval(-.46,1.679,-1.689,.017,.028,.03,skin,-1,8);
-    // A short peaked cap with a woven band, crown button and piping.
-    oval(-.46,1.788,-1.585,.137,.078,.144,ink,-1,18,9);
-    oval(-.46,1.761,-1.693,.139,.016,.117,ink,-1,16,6);
-    line([-.46,1.747,-1.583],[-.46,1.777,-1.583],.138,.15,ink,-1,24,true);
-    line([-.46,1.767,-1.583],[-.46,1.773,-1.583],.148,.15,0x9ca8aa,-1,24);
-    oval(-.46,1.864,-1.585,.016,.008,.016,sleeve,-1,8);
-    for(const k of [-1,1]){
-      const x=-.46+k*.109;
-      oval(x,1.658,-1.578,.019,.032,.021,skin,-1,10,7);
-      oval(x+.015*k,1.658,-1.58,.005,.017,.012,shadow,-1,7);
-      line([x+k*.007,1.688,-1.571],[x-k*.018,1.682,-1.679],.0044,.0042,ink,-1,6);
-      line([x-k*.018,1.682,-1.679],[-.46+.048*k,1.681,-1.71],.0042,.0041,ink,-1,6);
-      line([-.46+.073*k,1.504,-1.552],[-.46+.213*k,1.475,-1.578],.026,.019,ink);
-      line([-.46+.17*k,1.488,-1.575],[-.46+.178*k,1.486,-1.576],.023,.023,0xe4ba66);
-      const shoulder=[-.46+k*.175,1.413,-1.569],elbow=[-.46+k*.242,1.189,-1.728];
-      const wrist=at(k*.199,.051,.095),hand=at(k*.188,.058,.019);
-      oval(...shoulder,.083,.085,.096,uniform,0,11,6);
-      line(shoulder,elbow,.081,.061,sleeve,0,11);
-      oval(...elbow,.061,.064,.062,sleeve,0,10,6);
-      line(elbow,wrist,.062,.039,sleeve,2,11);
-      line(at(k*.205,.042,.117),wrist,.045,.043,edge,1,10,true);
-      line(wrist,hand,.034,.033,skin,1,9);
-      oval(...hand,.03,.043,.037,skin,1);
-      for(let j=0;j<4;j++){
-        const y=.087-.018*j,x=k*Math.sqrt(.194**2-y*y);
-        line(at(x+.003*k,y,.026),at(x+.024*k,y,.004),.009,.0094,skin,1,6);
-        line(at(x+.024*k,y,.004),at(x+.009*k,y,-.024),.0098,.0086,skin,1,6,true);
+    // Wide woven webbing follows the seated driver's shoulder and chest.
+    // Bake it into the station with the rest of the non-steering vertices.
+    const web=new T.CatmullRomCurve3([
+      [-.685,1.526,-1.384],[-.655,1.596,-1.477],[-.626,1.616,-1.546],
+      [-.614,1.616,-1.605],[-.603,1.593,-1.661],[-.569,1.521,-1.697],
+      [-.508,1.441,-1.714],[-.443,1.359,-1.712],[-.362,1.258,-1.682],
+      [-.314,1.191,-1.659],[-.276,1.137,-1.622],[-.254,1.075,-1.588],
+      [-.252,1.012,-1.562]
+    ].map(p=>new T.Vector3(...p)));
+    const band=new T.Color(0x263444),edge=new T.Color(0x475364);
+    const weave=[[-1,-1],[-1,1],[-.89,1],[.89,1],[1,1],[1,-1]];
+    const across=new T.Vector3(),normal=new T.Vector3(),centre=new T.Vector3(),tangent=new T.Vector3();
+    for(let i=0;i<=32;i++){
+      web.getPoint(i/32,centre);
+      web.getTangent(i/32,tangent);
+      across.set(1,0,0).addScaledVector(tangent,-tangent.x).normalize();
+      normal.crossVectors(across,tangent);
+      for(let j=0;j<weave.length;j++){
+        const a=verts.length/3,[u,h]=weave[j],b=a+(j===weave.length-1?1-weave.length:1);
+        const p=centre.clone().addScaledVector(across,.022*u).addScaledVector(normal,.002*h);
+        verts.push(p.x,p.y,p.z);
+        normals.push(normal.x*h,normal.y*h,normal.z*h);
+        paint.push(...(Math.abs(u)===1?edge:band).toArray());
+        weights.push(0);
+        if(i>0)idx.push(a-6,b-6,a,b-6,b,a)
       }
-      oval(...at(k*.164,.057,.022),.016,.033,.014,skin,1,8);
-      line([-.46+.101*k,1.023,-1.592],[-.46+.127*k,.992,-1.927],.09,.078,ink);
-      line([-.46+.127*k,.992,-1.927],[-.46+.114*k,.568,-2.09],.081,.046,ink);
     }
-    const belt=[[-.715,1.527,-1.437],[-.597,1.516,-1.611],[-.54,1.443,-1.702],
-      [-.335,1.216,-1.713],[-.262,.99,-1.573]];
-    for(let i=1;i<belt.length;i++)line(belt[i-1],belt[i],.023,.023,trim,0,7);
+    add(new T.BoxGeometry(.052,.075,.035).rotateX(-.336).translate(-.251,1.024,-1.572),trim);
+    add(new T.BoxGeometry(.037,.014,.017).rotateX(-.336).translate(-.251,1.041,-1.597),0xe2563e);
+    add(new T.BoxGeometry(.061,.058,.06).translate(-.686,1.522,-1.384),door);
     for(const [m,c] of batches[2])add(new T.SphereGeometry(1,8,5).applyMatrix4(m),c);
     const g=new T.BufferGeometry();
     g.setAttribute('position',new T.Float32BufferAttribute(verts,3));
@@ -554,20 +582,20 @@ function busInterior(B){
       shader.uniforms.coachPose={value:driverLook};
       shader.vertexShader=`
         attribute float steering;
-        uniform vec4 coachPose;
+        uniform vec2 coachPose;
         vec3 coachRotate(vec3 v){
-          vec3 axis=steering<0.?vec3(0.,1.,0.):vec3(0.,.628793,.777573);
-          vec2 cs=steering<0.?coachPose.zw:coachPose.xy;
+          vec3 axis=vec3(0.,.628793,.777573);
+          vec2 cs=coachPose;
           vec3 p=cs.x*v+cs.y*cross(axis,v)+(1.-cs.x)*dot(v,axis)*axis;
-          return mix(v,p,abs(steering));
+          return mix(v,p,steering);
         }
       `+shader.vertexShader.replace('#include <beginnormal_vertex>',
         'vec3 objectNormal=coachRotate(normal);').replace('#include <begin_vertex>',`
-        vec3 centre=steering<0.?vec3(-.46,1.65,-1.587):vec3(-.45,1.271,-1.952);
+        vec3 centre=vec3(-.45,1.271,-1.952);
         vec3 transformed=centre+coachRotate(position-centre);`);
     };
-    const driver=new T.Mesh(g,coat);
-    driver.name='校车驾驶位';root.add(driver);
+    const station=new T.Mesh(g,coat);
+    station.name='校车驾驶位';root.add(station);
   }
   // Authored in seat coordinates. The stitch pattern fades before two
   // stitches fall in one pixel. All rows share the same geometry and pass.
@@ -668,7 +696,7 @@ function busInterior(B){
   }
   let steer=0;
   function reset(){
-    steer=0;driverLook.set(1,0,1,0);
+    steer=0;driverLook.set(1,0);
     lean=0;swing=0;pitchRate=0;rollRate=0;rotateStraps();
   }
   function motion(dt,longitudinal,lateral,speed=6){
@@ -676,7 +704,7 @@ function busInterior(B){
     // wheel at low speed. Ease the head by a fraction of the wheel angle.
     const target=Math.max(-.47,Math.min(.47,-6.1*lateral/Math.max(8,speed*speed)));
     steer+=(target-steer)*(1-Math.exp(-8.3*dt));
-    driverLook.set(cos(steer),sin(steer),cos(.28*steer),sin(.28*steer));
+    driverLook.set(cos(steer),sin(steer));
     const bounded=a=>Math.max(-.245,Math.min(.245,-a/9.81));
     pitchRate+=(47*(bounded(longitudinal)-lean)-4.31*pitchRate)*dt;
     rollRate+=(43*(bounded(lateral)-swing)-4.08*rollRate)*dt;
@@ -691,7 +719,8 @@ function busInterior(B){
     light.position.set(x,y,z);light.rotation.y=yaw;root.add(light);
   }
   let before='';
-  function display(next,here,last){
+  function display(next,here,last,time,dt){
+    drive(time,dt);
     rotateStraps();
     const label=(here?'到站  ':'下一站  ')+(here?last:next);
     if(label===before)return;
@@ -704,5 +733,5 @@ function busInterior(B){
     for(let y=0;y<124;y+=5)text.fillRect(0,y,768,1.3);
     texture.needsUpdate=true;
   }
-  return {root,display,motion,reset};
+  return {root,display,motion,reset,dismiss};
 }

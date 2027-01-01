@@ -2425,7 +2425,7 @@ function buildWest(B) {
 // lighting, food counters, returns and entrances. Materials follow the campus
 // services album. Arrangement of the seats and menus is an interpretation.
 function buildWestDining(B,A) {
-  const {shell,fern,book,reader,steam,meal,paper,rect,text,line,dot,path,gradient,
+  const {shell,fern,book,reader,counterShield,steam,meal,paper,rect,text,line,dot,path,gradient,
          illustrated,sides,PI,TAU,ivory,steel,ash,brass}=A;
   const charcoal='#283837',cream='#efeae0',steeltop='#c2cccc',wood='#c9a572',red='#ac432b';
   // Three menu boards are printed on different strips of the same atlas.
@@ -2587,7 +2587,8 @@ function buildWestDining(B,A) {
       for(let k=0;k<6;k++)pan(p,(k-2.5)*.905,shades[(i*4+k)%6],!nine);
       p.box(0,1.739,-.499,w-.739,.039,.861,nine?'#9da6a4':'#b6b9b6',0,'metal');
       p.box(0,1.722,-.068,w-.754,.038,.036,nine?'#e1decc':'#f5f1d5',0,'lit');
-      p.box(0,1.361,-.903,w-1,.728,.021,'#445b58',0,'metal');
+      // Leave a clear serving gap above the worktop, under the glass.
+      counterShield(R,p,x,z,(w-1)*.5,1.71,-.085);
       // Individual card reader and the customer's order number.
       const terminal=p.frame(w*.5-.749,.498);
       terminal.cyl(0,1.153,-.105,.04,.059,.353,steel,8);
@@ -2604,7 +2605,8 @@ function buildWestDining(B,A) {
           p.cyl(v,1.105+.155*j,-.251,.22,.22,.041,'#996434',12,'wood');
         }
       }
-      reader(R,x-1.37,z-1.282,0,i+1,'serve');
+      const workers=nine?['baker','shirt','chef']:['chef','barista','baker'];
+      reader(R,x-1.37,z-1.282,0,i+1,workers[i]);
       mist.push([x+.484,1.275,z-.099],[x-1.263,1.275,z-.099]);
     }
     R.block(0,(-l+z+.894)*.5,R.w-.084,l+z+.894);

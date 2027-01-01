@@ -2,10 +2,10 @@
  * game, not just the heights and rotations of their parent joints. */
 'use strict';
 const assert=require('node:assert/strict');
+const {shutterGap}=require('./character_fixture.cjs');
 const {readFileSync}=require('node:fs'),{join}=require('node:path');
 const root=join(__dirname,'..'),T=require(join(root,'assets','three.min.js'));
 const read=name=>readFileSync(join(root,'src',name+'.js'),'utf8');
-const source=['student_mesh','avatar'].map(read).join('\n');
 // Use the parked meshes so currentLoan follows the same path as in the game.
 const shaders=read('shading');
 const shapes=shaders.slice(shaders.indexOf('const shapeBank='),shaders.indexOf('function roundedDetail('));
@@ -16,61 +16,60 @@ const rides=[
   ...cycleModels.map((_,model)=>({model,electric:model>=3,blue:true,tint:model>=3?'#119be3':'#1684c5'}))
 ];
 const loan={...rides[0]};
-const {buildAvatars,studentDyes,studentHead,packWardrobe,unpackWardrobe,decodeStyle}=
-  Function('THREE','activeCycle',source+'\nreturn {buildAvatars,studentDyes,studentHead,packWardrobe,unpackWardrobe,decodeStyle}')(T,loan);
-const actor={id:'self',x:0,y:0,z:0,room:'',yaw:.18,look:0,color:0,extra:0,action:'idle'};
 
-function collars(){
-  const students=buildAvatars({},null,true);
-  const p=new T.Vector3(),range=Array.from({length:8},()=>[Infinity,-Infinity]);
-  for(let outfit=0;outfit<8;outfit++)for(let style=0;style<4;style++)for(let h=0;h<8;h++){
-    const look=style|(style<<2)|((h&3)<<4)|(h<<7)|(h<<10)|(outfit<<13)|(1<<16);
-    students.update([{...actor,look,color:style*8+h}],.84,1/60);
-    students.root.updateMatrixWorld(true);
-    const body=students.actor(actor.id).getObjectByName('body');
-    body.skeleton.update();
-    const {position,skinIndex,portraitPart}=body.geometry.attributes;
-    const bones=body.skeleton.bones;
-    const inverse=body.skeleton.getBoneByName('衣身').matrixWorld.clone().invert().multiply(body.matrixWorld);
-    const contact=new Map();
-    let chin=Infinity,nape=-Infinity,left=Infinity,right=-Infinity;
-    // The top of the neck shares vertices with the skull. Measure that
-    // physical seam in the posed mesh, including both sides under the ears.
-    const index=body.geometry.index.array;
-    const head=bones.findIndex(b=>b.name==='脑袋'),neck=bones.findIndex(b=>b.name==='颈根');
-    for(let i=0;i<index.length;i+=3){
-      if(skinIndex.getX(index[i])!==neck&&skinIndex.getX(index[i+1])!==neck&&skinIndex.getX(index[i+2])!==neck)continue;
-      for(let j=i;j<i+3;j++)if(skinIndex.getX(index[j])===head){
-        body.getVertexPosition(index[j],p).applyMatrix4(inverse);
-        nape=Math.max(nape,p.y);left=Math.min(left,p.x);right=Math.max(right,p.x);
-      }
+const {lapGap}=require('../tools/qinghe/lap.cjs');
+const V=(...a)=>new T.Vector3(...a),M=()=>new T.Matrix4();
+const point=V(),axis=V(),centre=V(),local=M(),rim=M(),pedal=M(),indices=new WeakMap();
+const actor={id:'self',x:0,y:0,z:0,room:'',yaw:0,look:0,color:0,extra:0,action:'idle'};
+
+function figure(crew,id='self'){
+  const root=crew.actor(id),bone=n=>root.getObjectByName(n);
+  const body=root.children.find(x=>x.userData.campusCast).children[0];
+  const {skeleton:rig,geometry:g}=body;
+  root.updateMatrixWorld(true);
+  rig.update();
+  let by=indices.get(g);
+  if(!by){
+    by={};
+    const {skinIndex}=g.attributes;
+    for(let i=0;i<skinIndex.count;i++){
+      const k=rig.bones[skinIndex.getX(i)].name;
+      (by[k]??=[]).push(i);
     }
-    for(let k=0;k<position.count;k++){
-      const name=bones[skinIndex.getX(k)].name,skin=portraitPart.getX(k)===1;
-      if(name==='脑袋'&&skin){
-        body.getVertexPosition(k,p).applyMatrix4(inverse);
-        if(p.z>.039&&Math.abs(p.x)<.031)chin=Math.min(chin,p.y);
-      }else if(name==='衣身'){
-        p.fromBufferAttribute(position,k);
-        if(p.y<.418)continue;
-        const key=p.toArray().join(',');
-        contact.set(key,(contact.get(key)||0)|(skin?1:2));
-      }
-    }
-    const id='style '+style+', '+studentDyes.height[h]+' cm, outfit '+outfit;
-    assert(left<-.04&&right>.04,'neck missing a shared under-ear seam: '+id);
-    assert(nape>chin+.035&&nape<chin+.117,'jaw not seated on neck: '+id);
-    if(outfit===5)continue; // A continuous bare shoulder, no shirt collar.
-    const edges=[...contact].filter(([,flags])=>flags===3);
-    assert(edges.length>=16,'open joint between shirt and throat: '+id);
-    const lip=Math.min(...edges.map(([xyz])=>Number(xyz.split(',')[1])));
-    const gap=chin-lip;
-    assert(gap>.012&&gap<.069,'unexpected neck exposure '+gap+' for '+id);
-    range[outfit][0]=Math.min(range[outfit][0],gap);
-    range[outfit][1]=Math.max(range[outfit][1],gap);
+    indices.set(g,by);
   }
-  console.log('256 jaw / collar fits, exposed throat by outfit (mm, torso space)',
-    range.map(([a,b])=>Number.isFinite(a)?Math.round(a*1000)+'–'+Math.round(b*1000):'bare shoulders'));
+  return {body,bone,by,joint:n=>V().setFromMatrixPosition(rig.getBoneByName(n).matrixWorld).applyMatrix4(body.matrixWorld)};
+}
+
+async function verify(CampusCast){
+const {buildAvatars,studentDyes,packWardrobe,unpackWardrobe,decodeStyle}=
+  Function('THREE','activeCycle','CampusCast',read('avatar')+
+    '\nreturn {buildAvatars,studentDyes,packWardrobe,unpackWardrobe,decodeStyle}')(T,loan,CampusCast);
+
+function wardrobeCodes(){
+  // Round glasses alone have two equivalent legacy representations.
+  // Neither pair may change its appearance on opening an old save.
+  const used=new Set();
+  for(let outfit=0;outfit<10;outfit++)for(const head of [0,2,3])for(let frames=0;frames<4;frames++){
+    const extra=!head&&frames===1?1:head,summer=outfit>=8;
+    const look=(outfit===8?1:outfit===9?7:outfit)<<13|(extra===1?0:frames)<<18;
+    for(const rest of [0,0x731fff,0x201215]){
+      const style={look:look|rest,extra,summer};
+      const saved=packWardrobe(style);
+      assert(saved.look>=0&&saved.look<=0x7fffff&&saved.extra>=0&&saved.extra<=3);
+      assert.deepEqual(unpackWardrobe(saved.look,saved.extra),style);
+      if(!summer)assert.deepEqual(saved,{look:style.look,extra:style.extra});
+      if(!rest){
+        const key=saved.look*4+saved.extra;
+        assert(!used.has(key),'summer code collision');used.add(key);
+      }
+    }
+  }
+  for(let outfit=0;outfit<8;outfit++){
+    const legacy=(outfit<<13)|(1<<18);
+    assert.equal(decodeStyle(unpackWardrobe(legacy,0).look).frames,1);
+    assert.deepEqual(packWardrobe(unpackWardrobe(legacy,0)),{look:legacy,extra:0});
+  }
 }
 
 // Inspect the actual first-person mesh in the plane perpendicular to
@@ -83,7 +82,7 @@ function roundedHands(g){
   const edges=new Map(),ids=g.index.array;
   const volume=[0,0];
   const a=new T.Vector3(),b=new T.Vector3(),c=new T.Vector3();
-  for(let i=0;i<ids.length;i+=3){
+  for(let i=0;i<Math.min(g.drawRange.count,ids.length);i+=3){
     if(portraitPart.getX(ids[i])!==4)continue;
     for(let j=0;j<3;j++){
       const x=ids[i+j],y=ids[i+(j+1)%3];
@@ -118,746 +117,230 @@ function roundedHands(g){
   }
 }
 
+function hands({body,bone,by},s,electric,id){
+  const key=s>0?'L':'R';
+  // Work in the turning fork frame, including the rake of the electric grips.
+  local.copy(bone('转向柱').matrixWorld).invert().multiply(body.matrixWorld);
+  centre.set(s*.219,.901,.386);axis.set(s,0,0);
+  if(electric){
+    centre.set(s*.239,1.034+.006*61/129,.23123-.017*61/129);
+    axis.set(s*.129,.006,-.017).normalize();
+  }
+  // Reen keeps her hands inside the bell sleeves. Gen's gloves are a
+  // single piece and have no separate thumb mesh.
+  const parts=body.name==='reen'?['Hand']:body.name==='gentian'?['Hand','Knuckles']:
+    ['Hand','Knuckles','Digits','Thumb'];
+  for(const part of parts){
+    let closest=Infinity,lo=Infinity,hi=-Infinity,z=0;
+    for(const i of by[part+key]){
+      body.getVertexPosition(i,point).applyMatrix4(local).sub(centre);
+      const along=point.dot(axis);
+      if(Math.abs(along)>.06)continue;
+      point.addScaledVector(axis,-along);
+      const r=point.length();
+      if(r<closest){closest=r;z=point.z}
+      if(r<(body.name==='reen'?.054:.029)){lo=Math.min(lo,along);hi=Math.max(hi,along)}
+    }
+    if(body.name==='reen'){
+      point.setFromMatrixPosition(body.skeleton.getBoneByName(part+key).matrixWorld).applyMatrix4(local).sub(centre);
+      assert(Math.abs(point.dot(axis))<.001&&point.length()<.08,id+' wrist shifted off grip');
+      assert(closest<.041&&hi-lo>.091,id+' cuff no longer spans grip '+closest);
+      continue;
+    }
+    if(body.name==='gentian'){
+      assert(closest>.014&&closest<.021,id+' glove left the grip '+closest);
+      continue;
+    }
+    const finger=part==='Digits'||part==='Thumb';
+    assert(closest>.016&&closest<(finger?.022:.027),id+' '+part+' gap '+closest);
+    if(part==='Digits')assert(z>0&&lo<-.015&&hi>.015,id+' fingers on far side');
+    if(part==='Thumb')assert(z<0&&lo<-.025,id+' thumb opposite fingers');
+  }
+}
+
+function shoes({body,bone,by},s,electric,id){
+  const platform=bone(electric?'自行车架':s>0?'右踏板':'左踏板');
+  pedal.copy(platform.matrixWorld).invert().multiply(body.matrixWorld);
+  rim.copy(bone('前轮').matrixWorld).invert().multiply(body.matrixWorld);
+  const support=V(),tread=V();
+  let low=1,x0=1,x1=-1,z0=1,z1=-1,clearance=1;
+  for(const i of by[s>0?'ShoeL':'ShoeR']){
+    body.getVertexPosition(i,tread);
+    support.copy(tread).applyMatrix4(pedal);
+    if(electric)support.sub(centre.set(.082*s,.289,.06+.018*s));
+    else support.y-=.0195;
+    low=Math.min(low,support.y);
+    if(support.y<.004){
+      x0=Math.min(x0,support.x);x1=Math.max(x1,support.x);
+      z0=Math.min(z0,support.z);z1=Math.max(z1,support.z);
+    }
+    tread.applyMatrix4(rim);
+    const r=Math.hypot(tread.y,tread.z),x=Math.abs(tread.x);
+    // Use the actual torus for the private bike. On the rentals measure
+    // the envelope of the tread and both slopes of the rounded sidewall.
+    const R=electric?.212:.317,W=electric?.043:.023,bead=electric?.159:.278;
+    const shoulder=(r-(R-.009))/.009;
+    const edge=W*(.88-.41*shoulder);
+    const gap=loan.model===null?Math.hypot(x,r-.294)-.023:
+      Math.max(x-W,r-R,bead-r,Math.min(x-edge,x-W*.47));
+    clearance=Math.min(clearance,gap);
+  }
+  assert(Math.abs(low)<.0001,id+' tread height '+low);
+  const halfWidth=body.name==='gentian'||body.name==='reen'?.018:.025;
+  assert(x0<-halfWidth&&x1>halfWidth&&z0<-.045&&z1>.044,id+' shoe off the platform');
+  assert(clearance>.0005,id+' shoe on front tyre '+clearance);
+}
+
 function riding(){
-  const ticks=[],V=(...a)=>new T.Vector3(...a);
-  const crew=buildAvatars({cycleModels,add(){},floor:()=>0,tick:fn=>ticks.push(fn)});
+  const ticks=[],crew=buildAvatars({cycleModels,add(){},floor:()=>0,tick:fn=>ticks.push(fn)});
   const camera=new T.PerspectiveCamera(64,16/9,.18,200),dt=1/30;
   const p={...actor,action:'bike'},peer={...p,id:'peer',x:1.6};
-  const point=V(),color=new T.Color();
-  let time=0,checked=0,steer=0,views=0;
-  function advance(distance=2){
-    time+=dt;
+  let time=0,steer=0,checks=0;
+  function step(turn,distance=2){
+    time+=dt;p.yaw+=turn;
+    p.x+=.14*Math.sin(p.yaw);p.z+=.14*Math.cos(p.yaw);
+    peer.yaw=p.yaw;peer.x=p.x+1.6;peer.z=p.z;
     camera.position.set(p.x,1.7,p.z+distance);
     for(const tick of ticks)tick(time,dt,{camera,person:p,night:0});
     crew.update([p,peer],time,dt);
-    crew.root.updateMatrixWorld(true);
-    crew.handlebar.updateMatrixWorld(true);
-  }
-  function checkHands(person,electric){
-    const o=crew.actor(person.id),bone=n=>o.getObjectByName(n);
-    const fork=bone('转向柱'),bike=bone('bike'),g=bike.geometry.attributes;
-    const local=fork.matrixWorld.clone().invert().multiply(bike.matrixWorld);
-    bike.skeleton.update();
-    steer=Math.max(steer,Math.abs(fork.rotation.y));
-    if(!electric){
-      // Check the moving seat surface on both the stock and rental
-      // meshes. The narrow post and the rear reflector are not padding.
-      const saddle=bone('车座'),hip=bone('衣身').position;
-      let top=-Infinity,back=Infinity,front=-Infinity;
-      for(let i=0;i<g.position.count;i++){
-        if(bike.skeleton.bones[g.skinIndex.getX(i)]!==saddle)continue;
-        bike.getVertexPosition(i,point);
-        if(Math.abs(point.x)<.045)continue;
-        top=Math.max(top,point.y);
-        back=Math.min(back,point.z);front=Math.max(front,point.z);
-      }
-      assert(hip.y-top>.012&&hip.y-top<.051,'pelvis not supported by saddle');
-      assert(hip.z>back+.025&&hip.z<front-.025,'rider slipped off saddle');
-    }
-    for(const side of [-1,1]){
-      if(electric){
-        const sole=V(0,-.0905,.034).applyMatrix4(bone('鞋'+side).matrixWorld);
-        const board=V(side*.082,.289,.06+side*.018).applyMatrix4(bone('自行车架').matrixWorld);
-        assert(sole.distanceTo(board)<.0001,'sole slipped off the electric footboard')
-      }
-      const hand=bone('环握'+side),lower=bone('小臂'+side);
-      assert(bone('手'+side).scale.x<.001,'two palms on one grip');
-      const wrist=V(side*.028,.064,-.003).applyMatrix4(hand.matrixWorld);
-      assert(wrist.distanceTo(V(0,-.245,0).applyMatrix4(lower.matrixWorld))<.00004,'wrist slipped');
-      // Measure in the fork frame independent of rider height and steering.
-      const center=electric?V(side*.239,1.034+.006*61/129,.23123-.017*61/129):V(side*.219,.901,.386);
-      const axis=electric?V(side*.129,.006,-.017).normalize():V(side,0,0);
-      let thumb=false,skin=false,bridge=0,inside=Infinity;
-      const contacts=[false,false,false,false];
-      for(let i=0;i<g.position.count;i++){
-        const joint=bike.skeleton.bones[g.skinIndex.getX(i)];
-        if(joint===lower)bridge++;
-        if(joint!==hand)continue;
-        assert.equal(g.portraitPart.getX(i),1);
-        skin ||= color.fromBufferAttribute(g.color,i).getHex()===studentDyes.skin[person.look>>7&7];
-        bike.getVertexPosition(i,point).applyMatrix4(local).sub(center);
-        const along=point.dot(axis);
-        point.addScaledVector(axis,-along);
-        const r=point.length();
-        inside=Math.min(inside,r);
-        if(r>.023)continue;
-        if(along<-.04&&point.z<-.009)thumb=true;
-        if(point.z>.008&&point.y<.01){
-          const strip=Math.floor((along+.04)/.02);
-          if(strip>=0&&strip<4)contacts[strip]=true;
-        }
-      }
-      assert(thumb&&contacts.every(Boolean),'incomplete wrap '+[thumb,...contacts]);
-      assert(inside>.015&&inside<.0215,'pinched rubber or floating palm '+inside);
-      assert(skin&&bridge>=10,'wrong skin dye or disconnected forearm');
-      checked++;
-    }
-  }
-  // Turn each way with the widest sneakers on the tallest student.
-  // Sample one revolution after the steering reaches its stop.
-  function checkFrontWheel(side){
-    const self=crew.actor(p.id),body=self.getObjectByName('body');
-    const wheel=self.getObjectByName('前轮'),shoe=self.getObjectByName('鞋'+side);
-    const toWheel=new T.Matrix4(),joints=body.geometry.attributes.skinIndex,vertices=[];
-    for(let i=0;i<joints.count;i++)if(body.skeleton.bones[joints.getX(i)]===shoe)vertices.push(i);
-    assert(vertices.length);
-    let gap=Infinity;
-    for(let i=0;i<52;i++){
-      p.yaw-=side*.26;
-      p.x+=4.83/32*Math.sin(p.yaw);p.z+=4.83/32*Math.cos(p.yaw);
-      advance();
-      if(i<20)continue;
-      assert(-side*self.getObjectByName('转向柱').rotation.y>.4,'missed full steering lock');
-      body.skeleton.update();
-      toWheel.copy(wheel.matrixWorld).invert().multiply(body.matrixWorld);
-      for(const j of vertices){
-        body.getVertexPosition(j,point).applyMatrix4(toWheel);
-        // Enclose the stock and borrowed tyres in a square section.
-        const radius=Math.hypot(point.y,point.z);
-        gap=Math.min(gap,Math.max(Math.abs(point.x)-.023,radius-.317,.276-radius));
-      }
-    }
-    assert(gap>.001,'shoe crossed front tyre '+[loan.model,side,gap]);
   }
   crew.handlebar.visible=true;
   for(const ride of rides){
     Object.assign(loan,ride);
-    for(let h=0;h<8;h++){
-      p.look=h<<7|h<<10|h<<13;p.color=h;
-      peer.look=(7-h)<<7|(7-h)<<10|(7-h)<<13;
-      for(let i=0;i<12;i++){
-        p.yaw+=h%2?.093:-.093;
-        p.x+=.13*Math.sin(p.yaw);p.z+=.13*Math.cos(p.yaw);
-        peer.yaw=p.yaw;peer.x=p.x+1.6;peer.z=p.z;
-        advance();
-        if(i===0||i===11){
-          checkHands(p,loan.electric);
-          checkHands(peer,false);
+    for(const who of [...CampusCast.residents,CampusCast.get('gentian'),CampusCast.get('reen')]){
+      p.character=who.key;
+      for(let h=0;h<studentDyes.height.length;h++){
+        p.look=(who.look&~(7<<10))|(h<<10);
+        peer.look=(who.look&~(7<<10))|((7-h)<<10);
+        for(let i=0;i<12;i++){
+          step(h%2?.217:-.217);
+          if(i!==0&&i!==11)continue;
+          for(const person of [p,peer]){
+            const m=figure(crew,person.id);
+            assert.equal(m.body.name,who.key,'peer selected a different skin');
+            const electric=person===p&&ride.electric;
+            const id=[who.key,person.id,ride.model,studentDyes.height[h],i].join('/');
+            const fork=m.bone('转向柱');
+            steer=Math.max(steer,Math.abs(fork.rotation.y));
+            const hip=m.joint('Torso').applyMatrix4(m.bone('车座').matrixWorld.clone().invert());
+            assert(Math.abs(hip.z+(electric?.238:.123))<.005&&
+              Math.abs(hip.y-(electric?.793:.824))<.014,id+' shifted on saddle');
+            for(const s of [-1,1])hands(m,s,electric,id);
+            // Peer pedal motion uses the regular frame even when a loan is active.
+            if(person===p)for(const s of [-1,1])shoes(m,s,electric,id);
+            checks++;
+          }
         }
       }
-    }
-    if(!ride.electric)for(const side of [-1,1])checkFrontWheel(side);
-    // At maximum lean and both steering locks, even the sleeve edge must
-    // clear the outdoor near plane. The first-person rig is a separate mesh.
-    const bar=crew.handlebar,mesh=bar.children[0],{position,portraitPart}=mesh.geometry.attributes;
-    roundedHands(mesh.geometry);
-    for(const fov of [46,64,92])for(const roll of [-.16,0,.16])for(const turn of [-.141,.141]){
-      camera.fov=fov;camera.updateProjectionMatrix();
-      advance();bar.rotation.set(.199,0,roll,'ZXY');mesh.rotation.y=turn;
-      bar.updateMatrixWorld(true);
-      let visible=0,total=0;
-      for(let i=0;i<position.count;i++){
-        const skin=portraitPart.getX(i)===4; // First-person grip shading.
-        if(skin)total++;
-        point.fromBufferAttribute(position,i).applyMatrix4(mesh.matrixWorld);
-        const depth=-point.z;
-        point.applyMatrix4(camera.projectionMatrix);
-        if(Math.abs(point.y)>1||Math.abs(point.x)>1)continue;
-        assert(depth>camera.near,'handlebar near clipping');
-        if(skin)visible++;
+      // A whole revolution with the longest footwear at both steering locks.
+      if(!ride.electric)for(const turn of [-.27,.27])for(let f=0;f<54;f++){
+        step(turn);
+        if(f<20)continue;
+        const m=figure(crew);
+        assert(Math.abs(m.bone('转向柱').rotation.y)>.4);
+        for(const s of [-1,1])shoes(m,s,false,who.key+' full turn '+f);
       }
-      assert(total>0&&visible>total*.55,'first-person hand framing');
-      views++;
     }
+    roundedHands(crew.handlebar.children[0].geometry);
   }
   Object.assign(loan,rides[0]);
-  assert(steer>.21,'missed steering motion');
-  for(const distance of [22,66]){
-    advance(distance);
-    const o=crew.actor(peer.id);
-    assert(!o.getObjectByName('bike').geometry.attributes.portraitPart);
-    assert(o.getObjectByName('手1').scale.x>.7,'distant hand still hidden');
-  }
-  p.action='wave';advance();
-  const self=crew.actor(p.id);
-  assert(!self.getObjectByName('bike').visible&&self.getObjectByName('手1').scale.x>.7);
-  console.log(checked,'steering hand fits and',views,'first-person views');
+  assert(steer>.32);
+  p.action='wave';step(0);
+  assert(!crew.actor(p.id).getObjectByName('bike').visible);
+  console.log('PASS',checks,'riding fits across peer and local bikes, both locks, closed first-person hands');
 }
 
-function profiles(){
-  // The final neck cut must not invalidate the exclusive end of the ear
-  // range. Both ears are sampled from the source material on the same mesh.
-  for(const face of [0,2]){
-    const {ear,earShade,neck}=studentHead(face);
-    assert(ear[0]>0&&ear[1]===neck[0][0]&&earShade.length===ear[1]-ear[0],
-      'lost ear shading when joining the neck');
+// Test both directions. A finger can pierce the edge of the thumb pad
+// without a single vertex lying on the opposing surface.
+function closedHand({body,by},side,id){
+  const {index}=body.geometry,vertices=[];
+  const fingers=new Set([...by['Knuckles'+side],...by['Digits'+side]]);
+  const thumb=new Set(by['Thumb'+side]),pads=[],curled=[];
+  const pos=i=>vertices[i]??=body.getVertexPosition(i,V());
+  for(let i=0;i<index.count;i+=3){
+    const a=index.getX(i),b=index.getX(i+1),c=index.getX(i+2);
+    const target=thumb.has(a)||thumb.has(b)||thumb.has(c)?pads:
+      fingers.has(a)&&fingers.has(b)&&fingers.has(c)?curled:null;
+    if(!target)continue;
+    const tri=new T.Triangle(pos(a),pos(b),pos(c));
+    target.push([tri,new T.Box3().setFromPoints([tri.a,tri.b,tri.c])]);
   }
-  const preview=buildAvatars({},null,true),point=new T.Vector3();
-  const depth=(points,y0,y1)=>Math.max(...points.filter(([y])=>y>=y0&&y<=y1).map(([,z])=>z));
-  let minBridge=Infinity,maxBridge=0;
-  for(let style=0;style<4;style++)for(let face=0;face<4;face++)for(let features=0;features<4;features++){
-    const look=face|(features<<2)|((style+face)<<7)|(1<<13);
-    preview.update([{...actor,look,color:8*style+features}],.87,1/60);
-    preview.root.updateMatrixWorld(true);
-    const body=preview.actor(actor.id).getObjectByName('body');
-    const {position,skinIndex,portraitPart}=body.geometry.attributes;
-    const bones=body.skeleton.bones;
-    const {surface,p,rim}=studentHead(face);
-    const local=body.skeleton.getBoneByName('脑袋').matrixWorld.clone().invert().multiply(body.matrixWorld);
-    body.skeleton.update();
-    const cheek=[],front=[],irises=[[],[]],lips=[];
-    for(let i=0;i<position.count;i++){
-      const joint=bones[skinIndex.getX(i)].name;
-      // Seen from the side, iris width is the depth span of the posed
-      // vertices. Measure both eyes and the moving lips against the skin.
-      if(joint==='瞳孔1'||joint==='瞳孔-1'||joint==='笑'){
-        body.getVertexPosition(i,point).applyMatrix4(local);
-        const gap=point.z-surface(point.x,point.y);
-        if(joint==='笑')lips.push(gap);
-        else{
-          assert(gap>0&&gap<.022,'iris clipping or floating off the eye socket');
-          irises[joint==='瞳孔1'?1:0].push(point.z);
-        }
-      }
-      if(joint!=='脑袋'||portraitPart.getX(i)!==1)continue;
-      const x=Math.abs(position.getX(i)),y=position.getY(i),z=position.getZ(i);
-      if(x<.001&&z>.13)front.push([y,z]);
-      if(x>.089&&x<.113&&z>.13)cheek.push([y,z]);
-    }
-    const tip=depth(front,-.099,-.081),bridge=tip-depth(front,-.042,-.018);
-    const mouth=depth(front,-.135,-.125),chin=depth(front,-.177,-.157);
-    const relief=depth(cheek,-.081,-.055)-depth(cheek,-.039,-.017);
-    minBridge=Math.min(minBridge,bridge);maxBridge=Math.max(maxBridge,bridge);
-    // The forehead should still bow out above the brow after fitting
-    // the fringe. Check the centre profile of the actual posed head.
-    assert(depth(front,.052,.103)>.23,'receding forehead under the fringe');
-    assert(bridge>.02&&bridge<.038&&tip>mouth+.008,'bridge and nose tip');
-    assert(chin>.213&&mouth>chin+.005,'profile below lower lip');
-    assert(relief>.004&&relief<.034,'cheek / orbital rim');
-    for(const iris of irises){
-      const width=Math.max(...iris)-Math.min(...iris);
-      assert(width>.026&&width<.045,'side view of iris');
-    }
-    assert(lips.length&&Math.min(...lips)>.0004&&Math.max(...lips)<.005,'lip fit');
-    const throat=Math.max(...rim.map(i=>p[3*i+2]));
-    assert(surface(0,-.16)-throat>.108,'neck hides the jaw');
+  const ray=new T.Ray();
+  function cut(a,b,face){
+    ray.origin.copy(a);ray.direction.subVectors(b,a);
+    return ray.intersectTriangle(face.a,face.b,face.c,false,point)&&
+      point.distanceToSquared(a)>1e-14&&point.distanceToSquared(a)<ray.direction.lengthSq()-1e-14;
   }
-  console.log('64 sculpted profiles, nose bridge rise (mm)',
-    (minBridge*456).toFixed(1)+'–'+(maxBridge*456).toFixed(1));
-  // The street meshes use a much smaller set of cross sections. Check
-  // that the front of the jaw and the nose survive both distance changes.
-  for(const lod of [1,2]){
-    const crowd=buildAvatars({},null,true,lod);
-    for(let face=0;face<4;face++){
-      crowd.update([{...actor,look:face}],.87,1/60);
-      const body=crowd.actor(actor.id).getObjectByName('body');
-      const {position,skinIndex}=body.geometry.attributes,front=[];
-      for(let i=0;i<position.count;i++){
-        if(body.skeleton.bones[skinIndex.getX(i)].name==='脑袋'&&Math.abs(position.getX(i))<.001)
-          front.push([position.getY(i),position.getZ(i)]);
-      }
-      const tip=depth(front,-.104,-.084),mouth=depth(front,-.14,-.12),jaw=depth(front,-.17,-.15);
-      assert(tip>mouth+.015&&tip<mouth+.036&&mouth>jaw&&jaw>.19,'street profile');
-    }
+  const overlaps=(u,v)=>cut(u.a,u.b,v)||cut(u.b,u.c,v)||cut(u.c,u.a,v);
+  for(const [pad,pb] of pads)for(const [f,fb] of curled)
+    if(pb.intersectsBox(fb)&&(overlaps(pad,f)||overlaps(f,pad)))
+      assert.fail(id+' thumb through curled fingers '+side);
+  let gap=Infinity;
+  for(const i of thumb)for(const [f] of curled){
+    const p=pos(i);
+    gap=Math.min(gap,f.closestPointToPoint(p,point).distanceToSquared(p));
   }
+  assert(gap<.004**2,id+' thumb away from fist '+side+' '+Math.sqrt(gap));
 }
 
-collars();
-profiles();
-riding();
-// Run the browser branch deterministically, allowing one modelling step per
-// idle callback. The Node headless path otherwise resolves each mesh inline.
-function classmates(){
-  const jobs=[],ticks=[],mode={kind:''},camera=new T.PerspectiveCamera(60,1.8,.18,200);
-  const cast=Function('THREE','mode','requestIdleCallback',source+'\nreturn buildAvatars;')(T,mode,f=>jobs.push(f));
-  const crowd=cast({add(){},tick:f=>ticks.push(f),floor:()=>0,traffic:{players:[]}});
-  const step=()=>jobs.shift()({timeRemaining:()=>0});
-  const drain=()=>{
-    let count=0;
-    while(jobs.length){
-      assert.equal(jobs.length,1,'more than one idle callback queued');
-      assert(++count<500,'wardrobe queue did not empty');step();
-    }
-    return count;
-  };
-  let serial=0;
-  function update(list,z=3){
-    camera.position.set(0,1.6,z);
-    for(const tick of ticks)tick(++serial/60,1/60,{camera,night:0,person:actor});
-    crowd.update(list,serial/60,1/60);
-    crowd.root.updateMatrixWorld(true);
-    let visible=0;
-    crowd.root.traverseVisible(it=>{if(it.isSkinnedMesh&&it.name==='body')visible++});
-    assert.equal(visible,list.length,'waiting for detail hid a classmate');
-    for(const p of list)assert(Number.isFinite(crowd.top(p.id)));
-  }
-  const p={...actor,id:'a',look:1<<13,color:10},q={...p,id:'b',x:.72,yaw:1.4,look:p.look|(4<<10),action:'bike'};
-  const r={...p,id:'c',color:11,x:-.7,action:'wave'};
-  const people=[p,q,r],body=id=>crowd.actor(id).getObjectByName('body'),geometry=id=>body(id).geometry;
-  function compare(){
-    const a=geometry('a'),b=geometry('b'),c=geometry('c');
-    assert.equal(a,b,'duplicate cut at a different height');
-    assert.equal(a.attributes.position,c.attributes.position);
-    assert.equal(a.index,c.index);assert.notEqual(a.attributes.color,c.attributes.color);
-    assert.notDeepEqual(a.attributes.color.array,c.attributes.color.array);
-    assert.notEqual(body('a').skeleton,body('b').skeleton);
-    assert.notEqual(body('a').skeleton.bones[0],body('b').skeleton.bones[0]);
-    assert(crowd.actor('b').getObjectByName('bike')?.visible);
-    return a;
-  }
-  update(people);
-  const first=compare();
-  assert(!first.attributes.portraitPart);
-  step();update([]);update(people);assert(drain()>2);
-  update(people);const close=compare();
-  assert(close.attributes.portraitPart);
-  update(people,25);assert.equal(compare(),first,'foreground arrival did not share the intermediate outfit');
-  update(people,65);
-  const street=compare();
-  assert(!street.attributes.portraitPart);
-  assert(street.index.count<first.index.count&&first.index.count<close.index.count,'arrival used the street mesh');
-  for(let i=0;i<4;i++){
-    update(people,65);assert.equal(compare(),street);
-    update(people);assert.equal(compare(),close);
-    update([]);update(people);assert.equal(compare(),close);
-  }
-  assert(!jobs.length,'cached LOD was rebuilt');
-  // Give the nearer peer a different outfit and put them last in the
-  // roster. Even when the background piece has started, nearby classmates
-  // should resolve first and the old job must still finish afterwards.
-  const far={...r,id:'d',z:-16,look:7<<13},near={...p,id:'e',look:6<<13};
-  update([far]);const basic=geometry('d');step();
-  const pair=[far,near];
-  update(pair);
-  const arrival=geometry('e');
-  for(let i=0;i<100&&geometry('e')===arrival;i++){
-    step();update(pair);
-    assert.equal(geometry('d'),basic,'foreground waited behind a distant classmate');
-  }
-  assert(geometry('e').attributes.portraitPart,'foreground stayed at reduced detail');
-  drain();update(pair);assert.notEqual(geometry('d'),basic);
-  p.look=2<<13;update(people);step();
-  p.look=4<<13;update(people);drain();update(people);
-  const suit=geometry('a');
-  assert.notEqual(suit,close);assert(suit.attributes.portraitPart);
-  update([{...p,id:'self'}]);assert.equal(geometry('self'),suit,'old request replaced the new outfit');
-  update([{...q,look:5<<13}]);assert(jobs.length);
-  mode.kind='camera';update([{...q,look:5<<13}]);
-  const studio=geometry('b');assert(studio.attributes.portraitPart);
-  drain();update([{...q,look:5<<13}]);assert.equal(geometry('b'),studio);
-  mode.kind='';update(people);
-  let released=0,activeRelease=0;
-  close.addEventListener('dispose',()=>activeRelease++);
-  for(let j=0;j<40;j++){
-    update([q,{...actor,look:(j+1)*137}]);
-    geometry('self').addEventListener('dispose',()=>released++);
-  }
-  assert.equal(activeRelease,0,'released an outfit still in use');
-  assert(released>0,'unused wardrobe was unbounded');
-  console.log('Staged arrivals, independent poses, shared colours, LOD and wardrobe eviction passed');
-}
-classmates();
-
-function wardrobeCodes(){
-  // Round glasses alone have two equivalent legacy representations.
-  // Neither pair may change its appearance on opening an old save.
-  const used=new Set();
-  for(let outfit=0;outfit<10;outfit++)for(const head of [0,2,3])for(let frames=0;frames<4;frames++){
-    const extra=!head&&frames===1?1:head,summer=outfit>=8;
-    const look=(outfit===8?1:outfit===9?7:outfit)<<13|(extra===1?0:frames)<<18;
-    for(const rest of [0,0x731fff,0x201215]){
-      const style={look:look|rest,extra,summer};
-      const saved=packWardrobe(style);
-      assert(saved.look>=0&&saved.look<=0x7fffff&&saved.extra>=0&&saved.extra<=3);
-      assert.deepEqual(unpackWardrobe(saved.look,saved.extra),style);
-      if(!summer)assert.deepEqual(saved,{look:style.look,extra:style.extra});
-      if(!rest){
-        const key=saved.look*4+saved.extra;
-        assert(!used.has(key),'summer code collision');used.add(key);
-      }
-    }
-  }
-  for(let outfit=0;outfit<8;outfit++){
-    const legacy=(outfit<<13)|(1<<18);
-    assert.equal(decodeStyle(unpackWardrobe(legacy,0).look).frames,1);
-    assert.deepEqual(packWardrobe(unpackWardrobe(legacy,0)),{look:legacy,extra:0});
-  }
-  const preview=buildAvatars({},null,true),ticks=[];
-  const cast=buildAvatars({tick:f=>ticks.push(f),floor:()=>0,add(){}});
-  const camera=new T.PerspectiveCamera(64,1.8,.18,180);
-  cast.handlebar.visible=true;
-  for(const outfit of [1,7]){
-    const common=(outfit<<13)|(1<<16)|1;
-    preview.update([{...actor,look:common}],.84);
-    const model=preview.actor(actor.id).getObjectByName('body'),previous=model.geometry,rig=model.skeleton;
-    assert(!rig.getBoneByName('肩峰1'),'covered shoulder should not need a cap joint');
-    const p={...actor,...packWardrobe({look:common,extra:0,summer:true})};
-    preview.update([p],.84);
-    const current=preview.actor(actor.id).getObjectByName('body').geometry;
-    assert.notEqual(previous.index.count,current.index.count);
-    assert.equal(preview.actor(actor.id).getObjectByName('body').skeleton,rig);
-    if(outfit===7){
-      const {skinIndex,skinWeight}=current.attributes;
-      for(const side of [-1,1]){
-        const cap=rig.getBoneByName('肩峰'+side),upper=rig.getBoneByName('衣袖'+side);
-        assert(cap&&upper);
-        let count=0;
-        for(let i=0;i<skinIndex.count;i++)if(rig.bones[skinIndex.getY(i)]===cap){
-          assert.equal(rig.bones[skinIndex.getX(i)],upper);
-          assert(skinWeight.getY(i)>0);count++;
-        }
-        assert(count>0,'the exposed shoulder must follow its cap');
-        preview.update([{...p,action:'cheer'}],1.2);
-        const lift=cap.position.y-upper.position.y;
-        assert(lift>0&&lift<.03,'shoulder should rise gently when cheering');
-        assert(cap.quaternion.angleTo(upper.quaternion)>.1,'cap follows only part of the arm rotation');
-      }
-    }
-    for(const extra of [0,1,2,3]){
-      const pair=packWardrobe({look:common|(extra===1?0:3)<<18,extra,summer:true});
-      const user={...actor,...pair};
-      preview.update([user],.84);
-      const who=preview.actor(actor.id);
-      assert.equal(who.getObjectByName('body').geometry,current);
-      assert.equal(!!who.getObjectByName('extra')?.visible,!!extra);
-      assert.equal(!!who.getObjectByName('frames')?.visible,extra!==1);
-      preview.update([{...user,costume:'graduate'}],.84);
-      assert(who.getObjectByName('学士帽').scale.x>.5);
-      for(const f of ticks)f(.84,1/60,{camera,night:0,person:user});
-      assert(Number.isFinite(cast.handlebar.children[0].geometry.drawRange.count),'long sleeves on summer handlebars');
-    }
-    for(const z of [2,25,70]){
-      camera.position.set(0,1.55,z);
-      for(const tick of ticks)tick(.84,1/60,{camera,night:0,person:p});
-      for(const action of ['idle','run','sit','bike','wave','crouch']){
-        cast.update([{...p,id:'classmate',action}],.84);
-        cast.root.updateMatrixWorld(true);
-        const body=cast.actor('classmate').getObjectByName('body');
-        body.skeleton.update();
-        const {skinWeight,position}=body.geometry.attributes;
-        assert(body.skeleton.boneMatrices.every(Number.isFinite));
-        if(action!=='bike')continue;
-        assert(position.array.every(Number.isFinite));
-        for(let i=0;i<skinWeight.count;i++){
-          const weight=skinWeight.getX(i)+skinWeight.getY(i)+skinWeight.getZ(i)+skinWeight.getW(i);
-          assert(Math.abs(weight-1)<1e-5,'non-unit skin weight');
-        }
-      }
-    }
-  }
-  console.log(used.size,'distinct outfits with glasses and headgear');
-}
-wardrobeCodes();
-
-// Project the fingers onto the actual lap surface. A wrist can have the
-// right height while fingertips poke through cloth or float above it.
-function restingPalms(body,label){
-  const {skinIndex}=body.geometry.attributes,index=body.geometry.index.array;
-  const ray=new T.Ray(new T.Vector3(),new T.Vector3(0,-1,0)),hit=new T.Vector3();
-  const lap=[],hands=[[],[]],gap=[Infinity,Infinity];
-  for(let k=0;k<skinIndex.count;k++){
-    const name=body.skeleton.bones[skinIndex.getX(k)].name;
-    const hand=/^(手|指根|指节|拇指)/.test(name);
-    if(!hand&&!/^(膝盖|股骨|大腿|小腿|裙摆)/.test(name))continue;
-    const p=body.getVertexPosition(k,new T.Vector3()).applyMatrix4(body.matrixWorld);
-    if(hand)hands[name.endsWith('-1')?0:1].push(p);
-    else if(p.y>.41&&p.z>.085)lap[k]=p;
-  }
-  for(let i=0;i<index.length;i+=3){
-    const a=lap[index[i]],b=lap[index[i+1]],c=lap[index[i+2]];
-    if(!a||!b||!c)continue;
-    const x0=Math.min(a.x,b.x,c.x),x1=Math.max(a.x,b.x,c.x);
-    const z0=Math.min(a.z,b.z,c.z),z1=Math.max(a.z,b.z,c.z);
-    for(let side=0;side<2;side++)for(const p of hands[side]){
-      if(p.x<x0||p.x>x1||p.z<z0||p.z>z1)continue;
-      ray.origin.set(p.x,1,p.z);
-      if(ray.intersectTriangle(a,b,c,false,hit))gap[side]=Math.min(gap[side],p.y-hit.y);
-    }
-  }
-  for(const d of gap)assert(d>-.005&&d<.013,'palm to lap distance '+d+' for '+label);
-}
-
-// A seat and the bicycle stay full-size for every student. Compare both
-// arms and legs with the same student's standing pose in world space.
 function proportions(){
-  const crew=buildAvatars({},null,true),v=new T.Vector3();
-  let checks=0;
-  for(const face of [0,1]){
-    const ratios=[];
-    for(const h of [1,0,7]){
-      const person={...actor,yaw:0,look:face|(h<<10)|(1<<13)|(1<<16),color:face*8};
-      let standing;
-      for(const action of ['idle','sit','bike']){
-        crew.update([],0);crew.update([{...person,action}],.41,1/60);
-        crew.root.updateMatrixWorld(true);
-        const body=crew.actor(person.id).getObjectByName('body'),rig=body.skeleton;
-        rig.update();
-        if(action==='sit')restingPalms(body,'face '+face+', height '+h);
-        const at=(name,x=0,y=0,z=0)=>new T.Vector3(x,y,z).applyMatrix4(rig.getBoneByName(name).matrixWorld);
-        const joints=[];
-        for(const side of [-1,1]){
-          const arm=at('衣袖'+side),elbow=at('小臂'+side),wrist=at('小臂'+side,0,-.245);
-          const hip=at('大腿'+side),knee=at('小腿'+side),ankle=at('鞋'+side);
-          joints.push(arm.distanceTo(elbow),elbow.distanceTo(wrist),hip.distanceTo(knee),knee.distanceTo(ankle),
-            ankle.distanceTo(at('鞋'+side,0,0,.2)));
+  const crew=buildAvatars({},null,true);
+  const events=['alumna','graduate','bride','groom'].map((cut,i)=>({
+    ...CampusCast.get(i%2?'chenzhou':'qinghe'),cut,costume:['graduate','graduate','gown','suit'][i]}));
+  const actions=['idle','sit','bike','crouch','run','wave','cheer','photo'];
+  let lengths=0,palms=0,shutters=0;
+  for(const who of [...CampusCast.residents,...events])for(let h=0;h<8;h++){
+    const id=(who.cut||who.key)+' '+studentDyes.height[h]+'cm';
+    let rest;
+    const person={...actor,look:who.look&~(7<<10)|h<<10,character:who.key,costume:who.costume};
+    for(const action of actions){
+      person.action=action;person.activity=action==='sit'?'休息':'';
+      crew.update([],0);
+      crew.update([person],0,1/30);
+      crew.update([person],1,1/30);
+      const m=figure(crew),{body,joint}=m,positions=[];
+      assert.equal(body.name,who.cut||who.key);
+      if(action==='cheer'&&!who.cut&&studentDyes.height[h]===who.height){
+        for(const k of ['R','L'])closedHand(m,k,id);
+      }
+      if(action==='photo'&&!who.cut){
+        const gap=shutterGap(crew.actor('self'),body);
+        assert(gap<.002,id+' fingertip to shutter gap '+gap);
+        shutters++;
+      }
+      for(const k of ['R','L'])for(const [a,b] of [
+        ['Upper','Lower'],['Lower','Hand'],['Hand','Knuckles'],['Hand','Thumb'],['Thigh','Calf'],['Calf','Shoe']
+      ])positions.push(joint(a+k).distanceTo(joint(b+k)));
+      if(!rest){
+        rest=positions;
+        const shoulders=joint('UpperL').distanceTo(joint('UpperR'))*165/studentDyes.height[h];
+        assert(shoulders>.225&&shoulders<.35,id+' shoulders '+shoulders);
+        if(body.name==='qinghe')for(const side of ['L','R']){
+          const knee=joint('Calf'+side),thigh=knee.distanceTo(joint('Thigh'+side));
+          const shin=knee.distanceTo(joint('Shoe'+side));
+          assert(Math.abs(shin/thigh-.95)<.01,id+' shin/thigh ratio '+shin/thigh);
         }
-        if(!standing){
-          standing=joints;
-          const {portraitPart,skinIndex}=body.geometry.attributes;
-          let top=-Infinity,chin=Infinity,sole=Infinity;
-          const jaw=at('脑袋').z+.03;
-          for(let k=0;k<skinIndex.count;k++){
-            const name=rig.bones[skinIndex.getX(k)].name;
-            if(name!=='脑袋'&&!name.startsWith('鞋'))continue;
-            body.getVertexPosition(k,v).applyMatrix4(body.matrixWorld);
-            sole=Math.min(sole,v.y);top=Math.max(top,v.y);
-            if(name==='脑袋'&&portraitPart.getX(k)===1&&v.z>jaw)chin=Math.min(chin,v.y);
-          }
-          const ratio=(top-sole)/(top-chin);
-          assert(ratio>6.45&&ratio<7.7,'head to body ratio '+ratio);
-          ratios.push(ratio);
-        }else for(let i=0;i<joints.length;i++){
-          const tolerance=i%5===4?.001:.135;
-          assert(Math.abs(joints[i]/standing[i]-1)<tolerance,
-            'limb or shoe changed length '+[face,studentDyes.height[h],action,i]);
-          checks++;
+      }else positions.forEach((v,i)=>{
+        assert(Math.abs(v-rest[i])<.0002,id+' '+action+' segment '+i+' length drift '+(v-rest[i]));
+        lengths++;
+      });
+      if(action==='sit'){
+        for(const g of lapGap(body)){
+          assert(g>.0005&&g<.012,id+' finger to lap gap '+g);
+          palms++;
         }
       }
     }
-    assert(ratios[0]+.12<ratios[1]&&ratios[1]+.17<ratios[2],'head grew in proportion to stature');
   }
-  console.log(checks,'limb and shoe lengths across standing, sitting and cycling');
+  crew.dispose();
+  console.log('PASS',lengths,'constant segment lengths,',palms,'palms and cuffs over bent knees,',shutters,'shutter contacts');
 }
+
+wardrobeCodes();
 proportions();
-
-// Check the outer calf and the front of the shin, where a forward foot
-// can break through a pleat even though the knee is fully covered.
-function coveredShins(body,label){
-  const {skinIndex}=body.geometry.attributes,index=body.geometry.index.array;
-  const ray=new T.Ray(new T.Vector3(),new T.Vector3(0,0,1)),hit=new T.Vector3();
-  const cloth=[],legs=[];
-  for(let k=0;k<skinIndex.count;k++){
-    const name=body.skeleton.bones[skinIndex.getX(k)].name;
-    if(name==='裙摆')cloth[k]=body.getVertexPosition(k,new T.Vector3());
-    if(name.startsWith('小腿'))legs[k]=body.getVertexPosition(k,new T.Vector3());
-  }
-  function front(points){
-    let z=-Infinity;
-    for(let i=0;i<index.length;i+=3){
-      const a=points[index[i]],b=points[index[i+1]],c=points[index[i+2]];
-      if(a&&b&&c&&ray.intersectTriangle(a,b,c,false,hit))z=Math.max(z,hit.z);
-    }
-    return z;
-  }
-  for(const side of [-1,1])for(const x of [.087,.123]){
-    ray.origin.set(side*x,.275,0);
-    const shin=front(legs);
-    assert(shin>0&&front(cloth)>shin,'exposed shin '+label);
-  }
+riding();
 }
-
-// Change from a long gown to a sailor skirt on the same rig. Check
-// that the trailing pleats land on the seat while the front of the
-// skirt still clears the knees, even at the extremes of stature.
-function seatedCloth(){
-  const v=new T.Vector3();
-  let cases=0;
-  for(const lod of [0,1,2]){
-    const crew=buildAvatars({},null,true,lod);
-    for(const h of [1,0,7])for(const outfit of [5,3,1]){
-      const look=1|(h<<10)|(outfit<<13)|(1<<16),summer=outfit===1;
-      const person={...actor,...packWardrobe({look,extra:0,summer}),action:'sit',weight:1};
-      for(let i=0;i<45;i++)crew.update([person],i/60,1/60);
-      crew.root.updateMatrixWorld(true);
-      const body=crew.actor(person.id).getObjectByName('body'),rig=body.skeleton;
-      rig.update();
-      const toBody=rig.getBoneByName('衣身').matrixWorld.clone().invert().multiply(body.matrixWorld);
-      const hem=rig.bones.indexOf(rig.getBoneByName('裙摆'));
-      const {skinIndex,position}=body.geometry.attributes;
-      let front=-Infinity,back=Infinity,frontY,backY;
-      for(let i=0;i<position.count;i++){
-        if(skinIndex.getX(i)!==hem||position.getY(i)>-.208)continue;
-        body.getVertexPosition(i,v).applyMatrix4(toBody);
-        if(v.z>front){front=v.z;frontY=v.y}
-        if(v.z<back){back=v.z;backY=v.y}
-      }
-      const label='outfit '+outfit+', height '+h+', LOD '+lod;
-      if(!lod)restingPalms(body,label);
-      if(!lod&&!summer)coveredShins(body,label);
-      assert(back<-.06&&backY>-.16&&backY<-.03,'misplaced back pleats: '+label);
-      if(summer){
-        assert(front>.23&&front<.34&&frontY>.014&&frontY<.073,'folded lap: '+label);
-        const band=rig.getBoneByName('袍腰');
-        assert(band.quaternion.w===1&&band.scale.z===1,'stale gown transform: '+label);
-      }else assert(front>.34&&front<.48&&frontY<0,'gown overhang: '+label);
-      cases++;
-    }
-  }
-  console.log(cases,'seated skirt and gown fits');
-}
-seatedCloth();
-
-// Sample a complete turn of the crank. Project each raised knee
-// forward onto the skinned gown, including its coarser silhouettes.
-function pedalClearance(){
-  const ray=new T.Ray(new T.Vector3(),new T.Vector3(0,0,1)),hit=new T.Vector3();
-  const a=new T.Vector3(),b=new T.Vector3();
-  let samples=0;
-  const models=[0,1,2].map(lod=>buildAvatars({},null,true,lod));
-  for(const [lod,crew] of models.entries())for(const outfit of [3,5])for(const height of [1,0,7]){
-    crew.update([],0);
-    const p={...actor,yaw:0,action:'bike',look:1|(height<<10)|(outfit<<13)|(1<<16)};
-    const points=[];
-    const straightest=[0,0];
-    let least=Infinity,count=0;
-    for(let j=0;j<44;j++){
-      p.z+=4.83/32;
-      crew.update([p],j/30,1/30);
-      if(j<12)continue;
-      crew.root.updateMatrixWorld(true);
-      const mesh=crew.actor(p.id).getObjectByName('body'),rig=mesh.skeleton;
-      rig.update();
-      const g=mesh.geometry,indices=g.index.array,joints=g.attributes.skinIndex;
-      const hem=rig.bones.indexOf(rig.getBoneByName('裙摆'));
-      for(let i=0;i<joints.count;i++){
-        if(joints.getX(i)===hem)mesh.getVertexPosition(i,points[i]??=new T.Vector3()).applyMatrix4(mesh.matrixWorld);
-      }
-      for(const side of [-1,1]){
-        const hip=rig.getBoneByName('大腿'+side),knee=rig.getBoneByName('小腿'+side);
-        const ankle=rig.getBoneByName('鞋'+side),pedal=rig.getBoneByName(side<0?'左踏板':'右踏板');
-        // A higher saddle must open the knee on the downstroke, while
-        // the ball of the shoe stays on the rotating pedal at every LOD.
-        const angle=a.subVectors(hip.position,knee.position).angleTo(b.subVectors(ankle.position,knee.position));
-        const leg=side<0?0:1;
-        straightest[leg]=Math.max(straightest[leg],angle);
-        assert(angle>50*Math.PI/180&&angle<158*Math.PI/180,'folded or locked knee');
-        a.set(0,-.0905,.048).applyMatrix4(ankle.matrixWorld);
-        b.set(0,.0195,0).applyMatrix4(pedal.matrixWorld);
-        assert(a.distanceTo(b)<.0001,'shoe left pedal');
-        knee.getWorldPosition(ray.origin);
-        if(ray.origin.y<.71)continue;
-        let front=-Infinity;
-        for(let i=0;i<indices.length;i+=3){
-          const a=points[indices[i]],b=points[indices[i+1]],c=points[indices[i+2]];
-          if(a&&b&&c&&ray.intersectTriangle(a,b,c,false,hit))front=Math.max(front,hit.z);
-        }
-        least=Math.min(least,front-ray.origin.z);
-        count++;
-      }
-    }
-    assert(straightest.every(x=>x>130*Math.PI/180),'rider never extended the leg');
-    // The joint sits roughly 5 cm behind the front of the kneecap.
-    assert(count>0&&least>.06,'exposed knee in outfit '+outfit+', LOD '+lod+', height '+height);
-    samples+=count;
-  }
-  console.log(samples,'raised knees covered by the riding gown');
-}
-pedalClearance();
-
-// A sharp elbow or knee can turn an inside ring back through its neighbour.
-// Measure the actually posed skin, including stretched IK and wrist roll.
-function foldedLimbs(){
-  const crew=buildAvatars({cycleModels,tick(){},add(){},floor:()=>0});
-  const p={...actor,extra:2},axis=new T.Vector3(),lo=new T.Vector3(),hi=new T.Vector3();
-  const body=()=>crew.actor(p.id).getObjectByName('body');
-  crew.update([p],0,1/30);
-  assert(!body().skeleton.getBoneByName('肘弯1'),'hidden joints on a long sleeve');
-  let rig,first,cut,frames=0;
-  for(const outfit of [7,4])for(const motion of ['idle','walk','run','wave','cheer','heart','photo','sit','crouch','bike','read']){
-    for(let vehicle=0;vehicle<(motion==='bike'?rides.length:1);vehicle++)for(let h=0;h<8;h++){
-      Object.assign(loan,rides[vehicle]);
-      p.look=(outfit<<13)|(h<<10)|(1<<16);
-      p.studying=motion==='read';p.action=p.studying?'sit':motion;
-      for(let i=0;i<24;i++){
-        if(p.action==='bike')p.yaw+=.149*Math.sin(i*.23);
-        p.z+=p.action==='sit'?0:.098;
-        crew.update([p],i/30,1/30);crew.root.updateMatrixWorld(true);
-        const mesh=body();
-        if(cut!==outfit){
-          cut=outfit;rig??=mesh.skeleton;
-          first=new Map();
-          const {skinIndex,skinWeight}=mesh.geometry.attributes;
-          for(let j=0;j<skinWeight.count;j++){
-            const bone=rig.bones[skinIndex.getY(j)];
-            if(skinWeight.getY(j)>0&&/^(膝盖|肘弯)/.test(bone.name)&&!first.has(bone))first.set(bone,j);
-          }
-          assert.equal(first.size,outfit===7?4:2,'both knees and any exposed elbows must blend');
-        }
-        assert.equal(mesh.skeleton,rig);
-        rig.update();
-        for(const [joint,start] of first){
-          axis.set(0,1,0).transformDirection(joint.matrixWorld);
-          // Include both rigid borders of the fifteen knee or seven
-          // elbow rings. Skin and twill have different cross sections.
-          const knee=joint.name.startsWith('膝盖'),rings=knee?15:7;
-          const n=knee?(outfit===4?12:16):12;
-          for(let j=start-n;j<start+rings*n;j++){
-            mesh.getVertexPosition(j,lo).applyMatrix4(mesh.matrixWorld);
-            mesh.getVertexPosition(j+n,hi).applyMatrix4(mesh.matrixWorld);
-            assert(hi.sub(lo).dot(axis)>0,motion+' folded '+joint.name);
-          }
-        }
-        frames++;
-      }
-    }
-  }
-  for(const outfit of [2,1,5,7]){
-    p.look=outfit<<13;
-    crew.update([p],1,1/30);
-    for(const mesh of crew.actor(p.id).children)if(mesh.isSkinnedMesh)assert.equal(mesh.skeleton,rig);
-  }
-  Object.assign(loan,rides[0]);
-  console.log(frames,'frames with continuous inner elbow and knee rings');
-}
-foldedLimbs();
-
-// Project the skinned back into the plane of the shirt. From the
-// third-person camera the hair must cover the collar, and a veil must
-// hang behind the hair. This also catches gaps when the rider leans in.
-function backLayers(){
-  const crew=buildAvatars({add(){},tick(){},floor:()=>0});
-  const inv=new T.Matrix4(),v=new T.Vector3();
-  const dt=1/30;
-  let checks=0;
-  for(const outfit of [0,1,2,5,7]){
-    const p={...actor,look:1|outfit<<13|1<<16,color:8};
-    for(const action of ['idle','run','bike','wave']){
-      crew.update([],0,dt);
-      p.action=action;
-      for(let frame=0;frame<=32;frame++){
-        p.yaw=.24*Math.sin(frame*.117);
-        if(action==='run'||action==='bike')p.z+=.133;
-        crew.update([p],frame*dt,dt);
-        if(frame!==12&&frame!==30)continue;
-        crew.root.updateMatrixWorld(true);
-        const body=crew.actor(p.id).getObjectByName('body'),bones=body.skeleton.bones;
-        body.skeleton.update();
-        inv.copy(body.skeleton.getBoneByName('衣身').matrixWorld).invert().multiply(body.matrixWorld);
-        const {skinIndex,portraitPart}=body.geometry.attributes,index=body.geometry.index.array;
-        const layers=[[],[],[]],points=[];
-        for(let i=0;i<index.length;i+=3){
-          const a=index[i],name=bones[skinIndex.getX(a)].name;
-          const material=portraitPart.getX(a);
-          const layer=name==='衣身'&&material===0?0:name==='发梢'?(material===3?1:2):-1;
-          if(layer<0)continue;
-          for(let j=i;j<i+3;j++){
-            const k=index[j];
-            points[k]??=body.getVertexPosition(k,v).applyMatrix4(inv).clone();
-            layers[layer].push(points[k]);
-          }
-        }
-        for(const x of [-.045,0,.045]){
-          const y=.395;
-          const [cloth,hair,lace]=layers.map(points=>{
-            let z=Infinity;
-            for(let j=0;j<points.length;j+=3){
-              const a=points[j],b=points[j+1],c=points[j+2];
-              const det=(b.x-a.x)*(c.y-a.y)-(b.y-a.y)*(c.x-a.x);
-              if(Math.abs(det)<1e-10)continue;
-              const u=((x-a.x)*(c.y-a.y)-(y-a.y)*(c.x-a.x))/det;
-              const w=((b.x-a.x)*(y-a.y)-(b.y-a.y)*(x-a.x))/det;
-              if(u>=0&&w>=0&&u+w<=1)z=Math.min(z,a.z*(1-u-w)+b.z*u+c.z*w);
-            }
-            return z;
-          });
-          const id=outfit+' '+action+' '+frame+' '+x;
-          assert(Number.isFinite(cloth)&&Number.isFinite(hair)&&hair<cloth,'hair hidden by collar '+id);
-          if(outfit===5)assert(lace<hair,'veil through hair '+id);
-          checks++;
-        }
-      }
-    }
-  }
-  console.log(checks,'back views of long hair over collar and under veil');
-}
-backLayers();
+require('./character_fixture.cjs').loadCharacters(undefined,{guests:true}).then(verify).catch(e=>{
+  console.error(e);
+  process.exitCode=1;
+});

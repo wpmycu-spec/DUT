@@ -14,6 +14,7 @@ function createCampusNetwork(onChange=()=>{},onChat=()=>{},onEvent=()=>{}){
   const periodMs=125, heartbeatMs=20000, legacyHeartbeatMs=5000, stallsMs=15000, awayMs=12000;
   const invalid=/[\p{Cc}\p{Cf}\p{Cs}\p{Zl}\p{Zp}<>"\\'&]/gu;
   const roster=new Map();
+  let revision=0;
   let link=null, local=null, state='offline', message='单人漫游', list=[], guestOffer='';
 
   const defaultSocial=()=>({enabled:false,features:[],total:0,line:0,lines:[],people:[],areas:[],activities:[],
@@ -76,6 +77,7 @@ function createCampusNetwork(onChange=()=>{},onChat=()=>{},onEvent=()=>{}){
   }
   function clean(s,maxLen){
     const text=typeof s==='string'?s.replace(invalid,'').trim():'';
+    if(text.length<=maxLen)return text;
     let out='';
     for(const c of text){if(out.length+c.length>maxLen)break;out+=c}
     return out.trim();
@@ -97,16 +99,36 @@ function createCampusNetwork(onChange=()=>{},onChat=()=>{},onEvent=()=>{}){
     fields.studying=!!p.studying&&p.action==='sit'&&['read','lingread','future'].includes(p.room);
     return fields;
   }
-  function encode(p){
+  // Older lightweight hosts reject any extra pose fields. Negotiate the
+  // 23-bit outfit alone, keeping the rest of the profile in the world.
+  function outfit(p){
+    return Number.isInteger(p.look)&&p.look>=0&&p.look<=0x7fffff?{look:p.look}:{};
+  }
+  // Compare only exported fields, never the identity of localAvatar().
+  // A caller may mutate the same input or supply a fresh one every frame.
+  function sameProfile(s,p,q){
+    if(p.name!==q.name||(p.title??'')!==q.title||(p.room??'')!==q.room||
+       (p.color??0)!==q.color||(p.extra??0)!==q.extra||p.action!==q.action)return false;
+    if(!s.world)return q.look===(s.looks?p.look:undefined);
+    if((p.look??0)!==q.look||(p.pets??0)!==q.pets||(p.kp??0)!==q.kp||!!p.studying!==q.studying)return false;
+    for(const k in profileLimits)if((p[k]??'')!==q[k])return false;
+    return true;
+  }
+  function encode(s,p){
     if(!p||(p.room!==undefined&&!rooms.has(p.room))||!inBounds(p))return '';
-    const round3=v=>Math.round(v*1000)/1000;
+    const round3=v=>Math.round(v*1000)/1000,old=s.lastPose;
+    const x=round3(p.x),y=round3(p.y),z=round3(p.z);
+    const yaw=round3(Math.atan2(Math.sin(p.yaw),Math.cos(p.yaw)));
+    if(old&&sameProfile(s,p,old)){
+      if(old.x===x&&old.y===y&&old.z===z&&old.yaw===yaw)return old;
+      return {...old,x,y,z,yaw};
+    }
     return {
-      ...(link?.world?profile(p):{}),
+      ...(s.world?profile(p):s.looks?outfit(p):{}),
       name:clean(p.name,16)||'大工同学',title:clean(p.title,24),
       color:Math.max(0,Math.min(31,p.color|0)),extra:Math.max(0,Math.min(3,p.extra|0)),
       room:rooms.has(p.room)?p.room:'',
-      x:round3(p.x),y:round3(p.y),z:round3(p.z),
-      yaw:round3(Math.atan2(Math.sin(p.yaw),Math.cos(p.yaw))),
+      x,y,z,yaw,
       action:actions.has(p.action)?p.action:'idle'
     };
   }
@@ -119,92 +141,140 @@ function createCampusNetwork(onChange=()=>{},onChat=()=>{},onEvent=()=>{}){
   function valid(p){
     return identity(p)&&rooms.has(p.room)&&actions.has(p.action)&&inBounds(p);
   }
-  function clearPeers(){roster.clear();list=[]}
+  // A finished pose can stay visible indefinitely. Only unfinished blends
+  // need work on a render frame. Maintain dense indices when a peer leaves.
+  const blending=[];
+  function settle(slot){
+    const i=slot.blend;
+    if(i<0)return;
+    const last=blending.pop();
+    if(last!==slot){blending[i]=last;last.blend=i}
+    slot.blend=-1;
+  }
+  function clearPeers(){blending.length=0;roster.clear();list=[]}
 
   // A packed row has a slot from the last delivered frame, three signed
   // 24-bit coordinates, signed 16-bit yaw and the usual action/study flags.
   // Reuse the v2 slot, room and bounds checks. Never accumulate movement.
+  const empty=[];
   function unpackMotion(m){
-    const maxRows=community.viewLimit||49;
-    if(typeof community.packed!=='boolean'||typeof m!=='string'||!m.length||m.length>4*Math.ceil(13*maxRows/3))throw Error();
-    const raw=atob(m),move=[],u=i=>raw.charCodeAt(i);
+    const maxRows=Math.min(200,community.viewLimit||49);
+    if(typeof community.packed!=='boolean'||typeof m!=='string'||!m.length||
+       !Number.isInteger(maxRows)||m.length>4*Math.ceil(13*maxRows/3))throw Error();
+    const raw=atob(m);
     if(!raw.length||raw.length%13||raw.length>13*maxRows)throw Error();
-    const mm=i=>(u(i)<<24|u(i+1)<<16|u(i+2)<<8)>>8;
-    for(let i=0;i<raw.length;i+=13)
-      move.push([u(i),mm(i+1),mm(i+4),mm(i+7),(u(i+10)<<24|u(i+11)<<16)>>16,u(i+12)]);
-    return {patch:2,players:[],gone:[],move}
+    return raw;
+  }
+  function mm(raw,i){
+    return (raw.charCodeAt(i)<<24|raw.charCodeAt(i+1)<<16|raw.charCodeAt(i+2)<<8)>>8;
   }
   // Render one short sample behind the sender. Teleports and changes between
   // indoor and outdoor coordinate frames must never sweep through the map.
   function sample(slot,p,now,switched=false){
     const v=slot.view,t=slot.target;
+    if(v.action!==p.action)slot.cadence=0;
     v.action=p.action;v.studying=!!p.studying;
     // Another player's packet must not shorten this player's next interval.
     if(!switched&&t.x===p.x&&t.y===p.y&&t.z===p.z&&t.yaw===p.yaw)return;
     const dx=p.x-v.x,dy=p.y-v.y,dz=p.z-v.z;
     if(switched||dx*dx+dy*dy+dz*dz>49){
       v.x=p.x;v.y=p.y;v.z=p.z;v.yaw=p.yaw;
-      slot.age=1;
+      slot.cadence=0;settle(slot);
     }else{
       const u=slot.from,diff=p.yaw-v.yaw;
       u.x=v.x;u.y=v.y;u.z=v.z;u.yaw=v.yaw;
       slot.turn=Math.abs(diff)<=Math.PI?diff:Math.atan2(Math.sin(diff),Math.cos(diff));
-      slot.span=Math.max(.080,Math.min(.165,(now-slot.at)*.001));
+      // A late packet often precedes an early one. Filter the spacing per
+      // player instead of replaying that jitter on the following segment.
+      const gap=(now-slot.at)*.001;
+      if(gap>.20){
+        // A missed tick or a long pause is not a new sample rate.
+        slot.cadence=0;slot.span=.165;
+      }else if(slot.blend<0||slot.age>0){
+        // At 60 fps a 125 ms tick alternates seven and eight frames.
+        // Carry unfinished travel time with decay, never extrapolate.
+        // Multiple packets before a draw share the first packet's span.
+        const rest=slot.cadence?Math.max(0,slot.span-slot.age):0;
+        const estimate=slot.cadence?slot.cadence+(gap-slot.cadence)*.2:gap;
+        slot.cadence=Math.max(.080,Math.min(.165,estimate));
+        slot.span=Math.min(.165,slot.cadence+.85*rest);
+      }
       slot.age=0;
+      if(slot.blend<0)slot.blend=blending.push(slot)-1;
     }
     t.x=p.x;t.y=p.y;t.z=p.z;t.yaw=p.yaw;
     slot.at=now;
   }
   function receivedRoster(s,changed){
     if(changed)list=Array.from(roster.values(),r=>r.view);
-    if(s.lastBody)s.attempt=0;
+    if(s.lastPose)s.attempt=0;
     const count=s.world?Math.max(1,community.total):list.length+1;
     announce('online',(s.world?'校园在线 ':'房间内共 ')+count+' 人',changed);
   }
-  function snapshot(s,data){
-    if(s.world&&data?.m!==undefined)data=unpackMotion(data.m);
-    if(!Array.isArray(data?.players)||data.players.length>(s.world?200:16))throw new Error('roster');
-    const now=performance.now();
-    let players=data.players;
-    if(s.world){
-      if(!data.patch){s.remote.clear();s.slots=null}
-      if(data.patch){
-        if(!Array.isArray(data.gone)||!Array.isArray(data.move)||data.move.length>200||data.gone.length>200)throw Error();
-        // Compact movement references the previous frame's sorted IDs. Build
-        // the table before removing classmates who have just walked away.
-        const slots=data.patch===2?(s.slots??=Array.from(s.remote.keys()).sort()):null;
-        const membership=data.gone.length||players.length;
-        if(membership)s.slots=null;
-        let motionOnly=!membership&&s.remote.size===roster.size;
-        for(const id of data.gone)s.remote.delete(id);
-        for(let [id,x,y,z,yaw,action,studying] of data.move){
-          if(slots){
-            if(!Number.isInteger(id)||!Number.isInteger(action)||action<0||action>31)throw Error();
-            id=slots[id];
-            // No implicit conversion of null, strings or booleans to a pose.
-            if(Number.isSafeInteger(x)&&Number.isSafeInteger(y)&&Number.isSafeInteger(z)&&Number.isSafeInteger(yaw)){
-              x/=1000;y/=1000;z/=1000;yaw/=1000;
-            }else x=y=z=yaw=NaN;
-            studying=!!(action&16);action=codes[action&15];
-          }
-          const old=s.remote.get(id);
-          if(old===undefined||!actions.has(action))throw Error();
-          if(old===null){motionOnly=false;continue}
-          // The room and identity were validated at admission. Only these
-          // six fields may change in place. Views and endpoints are separate.
-          old.x=x;old.y=y;old.z=z;old.yaw=yaw;old.action=action;old.studying=studying;
-          if(motionOnly&&(!roster.has(id)||!inBounds(old)))motionOnly=false;
-        }
-        if(motionOnly){
-          // Process the final absolute sample for each changed row only.
-          // Invalid bounds, hidden rows and roster changes take the full path.
-          for(const row of data.move){
-            const id=slots?slots[row[0]]:row[0];
-            sample(roster.get(id),s.remote.get(id),now);
-          }
-          return receivedRoster(s,false);
-        }
+  function applyMoves(s,data,packed,now){
+    const gone=packed?empty:data.gone,move=packed?empty:data.move;
+    if(!Array.isArray(gone)||!Array.isArray(move)||move.length>200||gone.length>200)throw Error();
+    // Mixed patches must index the previous frame, before removals.
+    // Reuse wire and view references only during pure motion.
+    const n=packed?packed.length/13:move.length;
+    const slots=(packed||data.patch===2)&&n?(s.slots??={ids:Array.from(s.remote.keys()).sort()}):null;
+    let motionOnly=!gone.length&&(packed||!data.players.length)&&s.remote.size===roster.size;
+    const direct=slots&&motionOnly?(slots.pairs??=slots.ids.map(id=>
+      ({pose:s.remote.get(id),slot:roster.get(id)}))):null;
+    for(const id of gone)s.remote.delete(id);
+    for(let i=0;i<n;i++){
+      let id,x,y,z,yaw,action,studying;
+      if(packed){
+        // Decode into scalars directly. No transient array per player.
+        const j=i*13;
+        id=packed.charCodeAt(j);
+        x=mm(packed,j+1);y=mm(packed,j+4);z=mm(packed,j+7);
+        yaw=(packed.charCodeAt(j+10)<<24|packed.charCodeAt(j+11)<<16)>>16;
+        action=packed.charCodeAt(j+12);
+      }else{
+        const row=move[i];
+        if(!Array.isArray(row))throw Error();
+        id=row[0];x=row[1];y=row[2];z=row[3];yaw=row[4];action=row[5];studying=row[6];
       }
+      if(slots){
+        if(!Number.isInteger(id)||!Number.isInteger(action)||action<0||action>31)throw Error();
+        // No implicit conversion of null, strings or booleans to a pose.
+        if(packed||Number.isSafeInteger(x)&&Number.isSafeInteger(y)&&Number.isSafeInteger(z)&&Number.isSafeInteger(yaw)){
+          x/=1000;y/=1000;z/=1000;yaw/=1000;
+        }else x=y=z=yaw=NaN;
+        studying=!!(action&16);action=codes[action&15];
+      }
+      const entry=direct?.[id];
+      const old=direct?entry?.pose:s.remote.get(slots?slots.ids[id]:id);
+      if(old===undefined||!actions.has(action))throw Error();
+      if(old===null){motionOnly=false;continue}
+      // The room and identity were validated at admission. Only these
+      // six fields may change in place. Views and endpoints are separate.
+      old.x=x;old.y=y;old.z=z;old.yaw=yaw;old.action=action;old.studying=studying;
+      if(motionOnly&&(!(entry?entry.slot:roster.has(id))||!inBounds(old)))motionOnly=false;
+    }
+    if(!motionOnly)return false;
+    // Resolve duplicate slots against the final absolute sample. Do
+    // not present intermediate positions, even for a single frame.
+    for(let i=0;i<n;i++){
+      const id=packed?packed.charCodeAt(i*13):move[i][0];
+      if(direct){
+        const e=direct[id];
+        sample(e.slot,e.pose,now);
+      }else sample(roster.get(id),s.remote.get(id),now);
+    }
+    return true;
+  }
+  function snapshot(s,data){
+    const packed=s.world&&data?.m!==undefined?unpackMotion(data.m):'';
+    let players=packed?empty:data?.players;
+    if(!Array.isArray(players)||players.length>(s.world?200:16))throw new Error('roster');
+    if(!s.world)s.looks=data.looks===1;
+    const now=performance.now();
+    if(s.world){
+      if(!packed&&!data.patch)s.remote.clear();
+      else if(applyMoves(s,data,packed,now))return receivedRoster(s,false);
+      s.slots=null;
       for(const p of players){
         // Keep rejected identities out of views without shifting the sorted
         // wire slots underneath the remaining classmates.
@@ -214,38 +284,49 @@ function createCampusNetwork(onChange=()=>{},onChat=()=>{},onEvent=()=>{}){
       if(s.remote.size>200)throw Error();
       players=s.remote.values();
     }
-    const seen=new Set();
-    let changed=false;
+    // A generation on each live slot doubles as duplicate suppression and
+    // departure detection, without allocating a set for every roster.
+    const stamp=++revision;
+    let changed=false,count=0;
     for(const p of players){
-      if(!valid(p)||p.id===(s.uid||s.id)||seen.has(p.id)||seen.size>=(s.world?199:15))continue;
-      seen.add(p.id);
-      let slot=roster.get(p.id);
+      // Admission already validated the immutable fields of world rows.
+      // Retest the coordinates, which a rejected motion may later repair.
+      if(s.world?!p||!inBounds(p):!valid(p))continue;
+      if(p.id===(s.uid||s.id)||count>=(s.world?199:15))continue;
+      const slot=roster.get(p.id);
+      if(slot?.stamp===stamp)continue;
+      count++;
       if(!slot){
         const view={id:p.id,name:p.name,title:p.title,room:p.room,color:p.color,extra:p.extra??0,
           action:p.action,look:p.look??0,studying:!!p.studying,x:p.x,y:p.y,z:p.z,yaw:p.yaw};
         const target={x:p.x,y:p.y,z:p.z,yaw:p.yaw};
-        roster.set(p.id,{view,target,from:{...target},turn:0,at:now,span:.125,age:1});
+        roster.set(p.id,{stamp,view,target,from:{...target},turn:0,at:now,span:.125,cadence:0,age:1,blend:-1});
         changed=true;
         continue;
       }
+      slot.stamp=stamp;
       const v=slot.view, switched=v.room!==p.room;
       if(switched||p.name!==v.name||p.title!==v.title||p.color!==v.color||(p.extra??0)!==v.extra||(p.look??0)!==v.look)changed=true;
       v.look=p.look??0;
       v.name=p.name;v.title=p.title;v.color=p.color;v.extra=p.extra??0;v.room=p.room;
       sample(slot,p,now,switched);
     }
-    for(const id of roster.keys())if(!seen.has(id)){roster.delete(id);changed=true}
+    if(count!==roster.size)for(const id of roster.keys()){
+      const slot=roster.get(id);
+      if(slot.stamp!==stamp){settle(slot);roster.delete(id);changed=true}
+    }
     receivedRoster(s,changed);
   }
 
   function advance(dt){
     const step=Number.isFinite(dt)?Math.max(0,dt):1/60;
-    for(const a of roster.values()){
-      if(a.age>=a.span)continue;
+    for(let i=blending.length-1;i>=0;i--){
+      const a=blending[i];
       a.age+=step;
       const k=Math.min(1,a.age/a.span),v=a.view,u=a.from,t=a.target;
       v.x=u.x+(t.x-u.x)*k;v.y=u.y+(t.y-u.y)*k;v.z=u.z+(t.z-u.z)*k;
       v.yaw=k===1?t.yaw:u.yaw+k*a.turn;
+      if(k===1)settle(a);
     }
   }
 
@@ -261,7 +342,7 @@ function createCampusNetwork(onChange=()=>{},onChat=()=>{},onEvent=()=>{}){
   function stopStream(s){
     clearTimeout(s.retry);clearTimeout(s.stallTimer);s.retry=s.stallTimer=null;
     const stream=s.abort;
-    s.abort=null;stream?.abort();s.remote.clear();s.slots=null;
+    s.abort=null;stream?.abort();s.remote.clear();s.slots=null;s.lastPose=null;
     clearPeers();community=defaultSocial();
   }
   function retry(s,delay){
@@ -368,7 +449,7 @@ function createCampusNetwork(onChange=()=>{},onChat=()=>{},onEvent=()=>{}){
   // channel, never camera data. Repeated shots cannot force a burst.
   function beforeCapture(){
     const s=link;
-    if(!s?.admitted||!s.lastBody||s.refusedDorm)return;
+    if(!s?.admitted||!s.lastPose||s.refusedDorm)return;
     const now=performance.now();
     if(now-s.lastSent>=5000)send(s,now,true);
   }
@@ -378,32 +459,29 @@ function createCampusNetwork(onChange=()=>{},onChat=()=>{},onEvent=()=>{}){
   function send(s,now,refresh=false){
     if(s.sending||!s.abort||state!=='online'||s.home&&document.hidden||now-s.lastSent<periodMs||now<s.nextCheck)return;
     s.nextCheck=now+32;
-    const packet=encode(local);
+    const packet=encode(s,local),old=s.lastPose;
     if(!packet)return;
-    const body=JSON.stringify(packet);
+    // Cleaned values can also agree after trimming, clamping or filtering.
+    const same=old&&(old===packet||sameProfile(s,packet,old));
     // The Python world accepts 35 s of upload silence. Incoming SSE comments
     // keep the separate receive timeout live. Movement bypasses this interval.
     const idle=s.world&&!s.refusedDorm?heartbeatMs:legacyHeartbeatMs;
-    if(!refresh&&body===s.lastBody&&now-s.lastSent<idle&&(s.seq===null||s.lastHidden===community.invisible))return;
+    if(!refresh&&same&&old.x===packet.x&&old.y===packet.y&&old.z===packet.z&&old.yaw===packet.yaw&&
+       now-s.lastSent<idle&&(s.seq===null||s.lastHidden===community.invisible))return;
     if(local.room==='dorm'&&!s.world){
       if(!s.refusedDorm)notify({topic:'dorm',type:'forbidden',message:'轻量房间不支持寝室共享。'});
       s.refusedDorm=true;return;
     }
-    post(s,packet,body,now);
+    post(s,packet,same,now);
   }
-  async function post(s,packet,body,now){
+  async function post(s,packet,same,now){
     const stream=s.abort,room=packet.room,hidden=community.invisible;
     const headers={...s.headers,'Content-Type':'application/json'};
-    let wire=body,base='';
-    if(s.seq!==null){
-      const {x,y,z,yaw,...fields}=packet;
-      base=JSON.stringify(fields);
-      headers['X-Campus-Sync']=String(s.seq);
-      // Coordinates are absolute. A room, pose, profile or visibility change
-      // always starts a new baseline. Refresh every five seconds while moving.
-      if(s.base===base&&s.lastHidden===hidden&&now-s.fullAt<5000)
-        wire=JSON.stringify([x,y,z,yaw]);
-    }
+    // Choose the wire format before encoding. Keep one sanitized,
+    // acknowledged pose per stream; never retain the caller's object.
+    const compact=s.seq!==null&&same&&s.lastHidden===hidden&&now-s.fullAt<5000;
+    if(s.seq!==null)headers['X-Campus-Sync']=String(s.seq);
+    const wire=JSON.stringify(compact?[packet.x,packet.y,packet.z,packet.yaw]:packet);
     s.sending=true;s.lastSent=now;
     try{
       const res=await fetch('/sync'+s.tail,{...fetchOpts,method:'POST',headers,body:wire,signal:stream.signal});
@@ -411,13 +489,13 @@ function createCampusNetwork(onChange=()=>{},onChat=()=>{},onEvent=()=>{}){
       if(res.status===204){
         if(s.seq!==null){
           s.seq++;s.lastHidden=hidden;
-          if(wire===body){s.base=base;s.fullAt=now}
+          if(!compact)s.fullAt=now;
         }
-        s.lastBody=body;s.lastRoom=room;s.refusedDorm=false;s.attempt=s.throttle=0
+        s.lastPose=packet;s.lastRoom=room;s.refusedDorm=false;s.attempt=s.throttle=0
       }
       else if(res.status===409||res.status===412)fault(s,stream);
       else if(res.status===428||res.status===429){
-        s.base='';s.lastBody='';
+        s.lastPose=null;
         if(res.status===429){
           // Keep only the current pose while the host is throttling us.
           s.throttle=Math.min(4000,(s.throttle||250)*2);
@@ -426,7 +504,7 @@ function createCampusNetwork(onChange=()=>{},onChat=()=>{},onEvent=()=>{}){
       }
       else if(res.status===423){
         if(!s.refusedDorm)notify({topic:'dorm',type:'forbidden',message:'请先获得寝室访问权限。'});
-        s.base='';s.refusedDorm=true;s.lastBody=body;
+        s.fullAt=-Infinity;s.refusedDorm=true;s.lastPose=packet;
       }else fault(s,stream,res.status);
     }catch{fault(s,stream)}
     finally{
@@ -450,7 +528,7 @@ function createCampusNetwork(onChange=()=>{},onChat=()=>{},onEvent=()=>{}){
   }
   function receiveChat(s,c){
     if(!identity(c)||chatError(c.text)||c.text!==c.text.trim())return;
-    onChat({id:c.id,name:c.name,title:c.title,color:c.color,extra:c.extra??0,...(s.world?{look:c.look??0}:{}),text:c.text,own:c.id===(s.uid||s.id)});
+    onChat({id:c.id,name:c.name,title:c.title,color:c.color,extra:c.extra??0,...(s.world?{look:c.look??0}:outfit(c)),text:c.text,own:c.id===(s.uid||s.id)});
   }
   function say(value){
     const s=link;
@@ -458,7 +536,7 @@ function createCampusNetwork(onChange=()=>{},onChat=()=>{},onEvent=()=>{}){
     const text=typeof value==='string'?value.trim():'',error=chatError(text);
     if(error)return {ok:false,message:error};
     if(community.invisible)return {ok:false,message:'隐身时不能发言。'};
-    if(!s.lastBody)return {ok:false,message:'个人玉兰卡正在同步，请稍后再发。'};
+    if(!s.lastPose)return {ok:false,message:'个人玉兰卡正在同步，请稍后再发。'};
     if(s.world&&(s.refusedDorm||s.lastRoom!==(local?.room||'')))
       return {ok:false,message:'正在确认新场景，请稍后再发消息。'};
     const now=performance.now();
@@ -681,8 +759,8 @@ function createCampusNetwork(onChange=()=>{},onChat=()=>{},onEvent=()=>{}){
     if(s.home&&browserOffline()){suspend({type:'offline'});return}
     if(s.home&&document.hidden){suspend({type:'visibilitychange'});return}
     const stream=s.abort=new AbortController();
-    s.firstSync=s.seq=null;s.base='';s.lastHidden=undefined;s.admitted=s.joined=false;s.throttle=0;
-    s.started=s.received=performance.now();s.lastSent=-Infinity;s.nextCheck=0;s.lastBody='';s.sending=false;s.chatPending=false;
+    s.firstSync=s.seq=null;s.fullAt=-Infinity;s.lastHidden=undefined;s.admitted=s.joined=false;s.throttle=0;
+    s.started=s.received=performance.now();s.lastSent=-Infinity;s.nextCheck=0;s.lastPose=null;s.sending=false;s.chatPending=false;
     try{
       const headers={...s.headers,Accept:'text/event-stream'};
       if(s.account){

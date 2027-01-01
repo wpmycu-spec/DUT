@@ -81,6 +81,11 @@ function receiveCampusMedia(){
      if(img.hasAttribute('src'))img.src=view.image;
     }
     RIDE_VIEWS.src=read('rear','image/webp');
+    CampusCast.receive(read('cast','application/gzip'),{
+     gentian:read('gentian','application/gzip'),reen:read('reen','application/gzip')
+    });
+    Midolan.receive(read('midolan','application/gzip'));
+    for(const key of ['midolan','gentian','reen'])CampusCast.get(key).portrait=read(key+'-card','image/webp');
     for(const shot of SCENIC_VIEWS){
      if(!shot.cover)shot.image=read('scenic-'+shot.id,'image/webp')
     }
@@ -437,9 +442,10 @@ function arrive(resume=false,lake=false){
   const t=resume&&profile.last||arrivalFilm.landing;
   placeWalker(t.x,t.z,t.yaw,t.pitch,t.floor);
   walker.third=!!(resume&&profile.third);
-  if(resume)scenicWalk.resume(t)
+  if(resume)scenicWalk.resume(t);
+  if(resume&&walker.third&&firstLakeTrial&&t.x===-329.56&&t.z===-313.63)walker.facing=-walker.yaw-.2;
  }
- if(!resume&&isGentian(profile.look,profile.extra,profile.color))walker.third=profile.third=true;
+ if(!resume&&(profile.character==='gentian'||profile.character==='reen'))walker.third=profile.third=true;
  displayOff=profile.immersive;dom('backUI').hidden=!displayOff;queueDraw();
  profile.arrived=true;saveProgress();updateHUD(true);
  if(!resume)visitStop(lake?'lake':'west',true);

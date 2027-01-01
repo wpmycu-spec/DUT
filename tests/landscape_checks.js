@@ -1,34 +1,63 @@
 // Runs only inside the temporary application built by landscape_browser.py.
 (()=>{
- // At both resolutions a hand is one closed surface, including each
- // finger web. Every edge needs precisely two opposite traversals.
- if(dollHands.length!==10)throw Error('Missing hands');
- for(const hand of dollHands)for(const ids of [hand.index.array,hand.userData.far]){
-  const edges=new Map(),vertices=new Set(),p=hand.attributes.position;
-  for(let i=0;i<ids.length;i+=3)for(let j=0;j<3;j++){
-   const a=ids[i+j],b=ids[i+(j+1)%3];
-   if(a===b||a>=p.count||!Number.isFinite(p.getX(a)+p.getY(a)+p.getZ(a)))throw Error('Invalid knuckle');
-   const id=Math.min(a,b)*p.count+Math.max(a,b);
-   const edge=edges.get(id)||[0,0];
-   edge[0]++;edge[1]+=a<b?1:-1;edges.set(id,edge);vertices.add(a);
-  }
-  if([...edges.values()].some(([count,winding])=>count!==2||winding)||
-     vertices.size-edges.size+ids.length/3!==2)throw Error('Open or folded palm');
- }
  {
   const {ranges,bloom,flowers,detail,buds}=portraitSet;
   const lens=new T.PerspectiveCamera(55,1.7,.12,600);
+  let time=12;
   function frame(distance,fov){
    lens.position.fromArray(wedding.stagePoint(-3,distance,1.8));
    lens.lookAt(...wedding.stagePoint(-3,.65,1.6));
    lens.fov=fov;lens.updateProjectionMatrix();lens.updateMatrixWorld();
    const {x,y:h,z}=lens.position;
-   weddingTest(12,.02,{x,z,h,camera:lens,season:1,night:0,indoor:''});
+   // Distant poses and character LOD are updated at 12 Hz.
+   weddingTest(time+=.1,.1,{x,z,h,camera:lens,season:1,night:0,indoor:''});
   }
   frame(32,55);
+  const {actors,bouquet,keepsake}=portraitSet;
+  if(actors.map(a=>a.key).join()!=='bride,groom,jiangxu,zhixia,wenyu')throw Error('Wedding cast');
+  const rigs=new Map(),vec=m=>new T.Vector3().setFromMatrixPosition(m);
+  function joints(level){
+   const bodies=actors.map(({actor,key,pose,root,lod})=>{
+    const group=actor?.mesh,body=group?.getObjectByName(key);
+    if(!body?.isSkinnedMesh||group.parent!==root||!group.visible||!body.visible||lod!==level)
+     throw Error(key+' missing rig at LOD '+level);
+    const {skeleton,geometry}=body,outline=group.getObjectByName(key+' · 描边');
+    if(level===0?outline?.geometry!==geometry||outline.skeleton!==skeleton:outline)
+     throw Error(key+' outline at LOD '+level);
+    if(rigs.has(key)&&rigs.get(key)!==skeleton)throw Error(key+' replaced skeleton');
+    rigs.set(key,skeleton);
+    root.updateWorldMatrix(true,true);skeleton.update();
+    if(!skeleton.boneMatrices.every(Number.isFinite))throw Error(key+' invalid pose');
+    // The five outfits have different fitted lengths. Compare each
+    // detached chain to its own bind pose, including the curling fingers.
+    for(const side of ['L','R']){
+     const {wrist,elbow,palm}=side==='L'?pose.left:pose.right;
+     if(![...wrist,...elbow,...palm].every(Number.isFinite))throw Error(key+' invalid wrist');
+     let prev,rest;
+     for(const part of ['Upper','Lower','Hand','Knuckles','Digits']){
+      const i=skeleton.bones.findIndex(b=>b.name===part+side);
+      if(i<0)throw Error(key+' missing '+part+side);
+      const joint=vec(skeleton.bones[i].matrixWorld),bind=vec(skeleton.boneInverses[i].clone().invert());
+      if(prev&&Math.abs(prev.distanceTo(joint)-rest.distanceTo(bind))>.001)
+       throw Error(key+' stretched '+part+side);
+      prev=joint;rest=bind;
+     }
+    }
+    return body;
+   });
+   if(new Set(rigs.values()).size!==5)throw Error('Shared wedding skeleton');
+   return bodies;
+  }
+  const counts=level=>joints(level).map(m=>m.geometry.index.count);
+  const street=counts(2);
   if(!ranges.length||ranges.some(({g,fine,coarse})=>g.drawRange.start!==fine||
      g.drawRange.count!==coarse||coarse>=fine||fine+coarse!==g.index.count))throw Error('Street detail');
+  frame(58,55);const far=counts(3);
+  frame(14,55);const medium=counts(1);
   frame(16,11.4);
+  const fine=counts(0);
+  if(far.some((n,i)=>!(n>0&&n<street[i]&&street[i]<medium[i]&&medium[i]<fine[i])))
+   throw Error('Wedding character detail');
   if(ranges.some(({g,fine})=>g.drawRange.start||g.drawRange.count!==fine))throw Error('Telephoto detail');
   if(!flowers.count||flowers.count>=buds||!bloom.count||bloom.count>=buds)throw Error('Full-width bed submitted');
   const versions=()=>[bloom,flowers,detail].map(m=>m.instanceMatrix.version+':'+m.instanceColor.version).join();
@@ -36,6 +65,81 @@
   if(first!==versions())throw Error('Stationary portrait uploaded again');
   frame(16,92);
   if(versions()===first||bloom.count!==buds||flowers.count!==buds)throw Error('Lost rows when zooming out');
+  if(counts(2).some((n,i)=>n!==street[i]))throw Error('Wedding character zoom out');
+
+  // Sample the rendered skin, in the prop's own frame. A correct wrist
+  // target alone cannot catch a dropped object or a reversed hand.
+  function fingers(body,side,space){
+   space.updateWorldMatrix(true,false);
+   const transform=space.matrixWorld.clone().invert().multiply(body.matrixWorld);
+   const {skinIndex}=body.geometry.attributes,points=[];
+   const bones=['Hand','Knuckles','Digits','Thumb'].map(k=>body.skeleton.getBoneByName(k+side));
+   for(let i=0;i<skinIndex.count;i++)if(bones.includes(body.skeleton.bones[skinIndex.getX(i)]))
+    points.push(body.getVertexPosition(i,new T.Vector3()).applyMatrix4(transform));
+   if(!points.length)throw Error(body.name+' missing hand '+side);
+   return points;
+  }
+  function touch(a,b,gap,label){
+   for(const p of a)for(const q of b)if(p.distanceToSquared(q)<gap*gap)return;
+   throw Error('Lost contact on '+label);
+  }
+  function surface(prop){
+   const p=prop.geometry.attributes.position;
+   return Array.from({length:p.count},(_,i)=>new T.Vector3().fromBufferAttribute(p,i));
+  }
+  for(const [pose,lift] of [[0,0],[1,.5],[1,.85],[1,1],[2,0]]){
+   wedding.pose(pose,lift);
+   const bodies=joints(0),couple=bouquet.parent;
+   const wrist=(i,side)=>vec(bodies[i].skeleton.getBoneByName('Hand'+side).matrixWorld)
+    .applyMatrix4(bodies[i].matrixWorld).applyMatrix4(couple.matrixWorld.clone().invert());
+   if(!bouquet.visible||wrist(0,'R').distanceTo(bouquet.position)>.07)throw Error('Dropped bouquet');
+   // The side portrait places all four hands around the same silk wrap.
+   const grips=pose===2?[[0,'R'],[0,'L'],[1,'R'],[1,'L']]:[[0,'R']];
+   for(const [i,s] of grips){
+    const wrap=fingers(bodies[i],s,bouquet).filter(p=>Math.abs(p.y)<.045);
+    const radius=Math.min(...wrap.map(p=>Math.hypot(p.x,p.z)));
+    if(!(radius>.028&&radius<.034))throw Error('Bouquet grip '+bodies[i].name+s);
+   }
+   if(pose===1){
+    const left=wrist(0,'L'),right=wrist(1,'R');
+    if(!keepsake.visible||left.x>0||right.x<0||left.lerp(right,.5).distanceTo(keepsake.position)>.065)
+     throw Error('Lost heart');
+    if(lift>=.85)for(const [i,s] of [[0,'L'],[1,'R']]){
+     const hand=fingers(bodies[i],s,keepsake);
+     touch(hand,surface(keepsake),.008,'heart '+s);
+     if(hand.some(p=>Math.abs(p.x)<.122&&p.y>.01&&p.y<.065&&p.z>-.006&&p.z<.025))
+      throw Error('Thumb inside heart '+s);
+    }
+   }else{
+    if(keepsake.visible)throw Error('Heart still visible');
+    touch(fingers(bodies[0],'L',couple),fingers(bodies[1],'R',couple),pose===0?.003:.005,'couple');
+   }
+   if(pose===0){
+    for(const [i,label] of [[2,'camera'],[3,'phone']]){
+     const prop=actors[i].root.children.find(m=>m.isMesh);
+     if(!prop?.visible)throw Error('Missing '+label);
+     const shell=surface(prop).filter(p=>p.y>1.18);
+     // Test the solid core of each device as well as its outer surface.
+     // Fingers buried in the body can still have a zero surface gap.
+     const center=i===2?new T.Vector3(0,1.338,.237):new T.Vector3(-.058,1.264,.338);
+     const core=i===2?new T.Vector3(.107,.064,.043):new T.Vector3(.039,.069,.007);
+     const turn=new T.Quaternion(),v=new T.Vector3();
+     if(i===3)turn.setFromEuler(new T.Euler(-.082,0,.075,'YXZ')).invert();
+     const inside=p=>{
+      v.subVectors(p,center).applyQuaternion(turn);
+      return Math.abs(v.x)<core.x&&Math.abs(v.y)<core.y&&Math.abs(v.z)<core.z;
+     };
+     for(const s of ['L','R']){
+      const hand=fingers(bodies[i],s,prop);
+      touch(hand,shell,.008,label+' '+s);
+      if(hand.some(inside))throw Error('Fingers inside '+label+' '+s);
+     }
+    }
+    const guest=s=>fingers(bodies[4],s,actors[4].root);
+    touch(guest('L'),guest('R'),.003,'guest hands');
+   }
+  }
+  wedding.pose(0);
  }
  const north=B.frame(southStone.x,southStone.z,southStone.a,-2);
  const left=B.frame(325.19,537.83,.5759,-2),right=B.frame(379.74,538.67,-.3346,-2);

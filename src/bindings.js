@@ -3,7 +3,7 @@
 const bindLabels={
  W:'向前',S:'向后',A:'左移或左转',D:'右移或右转',I:'抬头',K:'低头',C:'蹲行或飞行下降',
  B:'骑车或下车',G:'车铃',F:'切换飞行模式',V:'切换人称',L:'锁定或放开鼠标',
- E:'互动',R:'回到室外',M:'地图',J:'手册',O:'在线同学',X:'动作',P:'拍照',H:'沉浸界面',T:'校园任务'
+ E:'互动',R:'回到室外',M:'地图',J:'手册',O:'在线同学',X:'动作',P:'拍照',H:'沉浸界面',T:'校园任务',Q:'散步或飞行下降'
 };
 let captureKey='';
 const bindNames=Object.keys(bindLabels);
@@ -12,9 +12,10 @@ function checkedBinds(obj){
  const table={},used=new Set();
  for(const id of bindNames){
   let k=Object.hasOwn(obj,id)?obj[id]:id;
-  // A pre-task save may have assigned T to an existing control. Put the
-  // new action on the vacated key and keep the student's other bindings.
-  if(id==='T'&&used.has('T')&&!Object.hasOwn(obj,'T'))k=bindNames.find(key=>!used.has(key));
+  // Older saves may have assigned T or Q to another control. Give the
+  // newly added action a vacated key without losing the existing bindings.
+  if((id==='T'||id==='Q')&&used.has(id)&&!Object.hasOwn(obj,id))
+   k=bindNames.find(key=>!used.has(key));
   if(typeof k!=='string'||!/^[A-Z0-9]$/.test(k)||used.has(k))return {};
   if(k!==id)table[id]=k;
   used.add(k)

@@ -1,9 +1,4 @@
-"""Test Gen through registration, the in-world bicycle and a real save reload.
-
-python -B tools/build.py
-python -B tests/gentian_browser.py --soft --output review/gen
-"""
-
+"""Select both fitted guests and cycle from a saved profile in the offline game."""
 import argparse
 import sys
 from pathlib import Path
@@ -56,54 +51,64 @@ def main():
             page.wait_for_function("window.gameStarted || !fatal.hidden")
             page.locator("#fastStart").tap()
             page.fill("#nick", "小蓝")
-            option("gen")
+            page.wait_for_function("""[...document.querySelectorAll('#castList img')]
+                .filter(i=>i.complete&&i.naturalWidth>0).length===12""")
+            assert page.locator("#castList button").count() == 12
+            option("gentian")
             page.wait_for_selector("#previewBody")
             page.set_viewport_size({"width": 390, "height": 844})
             page.wait_for_selector("#rotatePhone[open]")
             page.set_viewport_size({"width": 740, "height": 360})
             page.wait_for_selector("#rotatePhone", state="hidden")
-            option("angle0")
+            def fits():
+                layout = page.locator("#lookPages").evaluate("""p=>({
+                  content:p.scrollHeight,visible:p.clientHeight,width:p.scrollWidth,view:p.clientWidth,
+                  clipped:[...p.querySelectorAll('button')].filter(b=>b.offsetHeight&&
+                     b.scrollWidth>b.clientWidth+1).map(b=>b.textContent)
+                })""")
+                assert not layout["clipped"] and layout["content"] <= layout["visible"] + 1, layout
+                assert layout["width"] <= layout["view"] + 1, layout
+
+            fits()
             shot("01-mobile")
-            layout = page.locator("#lookPages").evaluate("""p=>({
-                content:p.scrollHeight,visible:p.clientHeight,
-                clipped:[...p.querySelectorAll('#genActions button')].some(b=>b.scrollWidth>b.clientWidth+1)
-            })""")
-            assert not layout["clipped"] and layout["content"] <= layout["visible"] + 1, layout
             page.set_viewport_size({"width": 940, "height": 520})
-            for key in [
-                "angle1",
-                "angle2",
-                "angle3",
-                "pose1",
-                "pose2",
-                "pose3",
-                "tab1",
-                "expression1",
-                "expression2",
-                "expression3",
-                "turnFace1",
-            ]:
+            fits()
+            for key in ["midolan", "reen", "gentian"]:
                 option(key)
-                assert page.locator(f'#atelier [data-val="{key}"]').get_attribute("aria-pressed") == "true"
-                if key in ("angle1", "pose1", "pose2", "tab1", "turnFace1"):
-                    shot(key)
-            option("tab2")
-            page.locator("#heightDial").wait_for()
-            before = int(page.locator("#heightDial").input_value())
-            option("taller")
-            assert int(page.locator("#heightDial").input_value()) == before + 5
+                assert page.locator(f'#castList [data-val="{key}"]').get_attribute("aria-pressed") == "true"
+                page.wait_for_selector("#previewBody")
+                option("tab1")
+                if key == "midolan":
+                    assert page.locator("#castExpression").is_hidden()
+                else:
+                    fits()
+                    for expr in ["look", "closed", "wink", "open"]:
+                        option(expr)
+                        assert page.locator(f'#castExpression [data-val="{expr}"]').get_attribute("aria-pressed") == "true"
+                    for value in ["0.5", "1", "2", "3", "0"]:
+                        page.locator(f'#atelier [data-act="angle"][data-val="{value}"]').tap()
+                    shot(key + "-face")
+                before = int(page.locator("#heightDial").input_value())
+                option("taller")
+                assert int(page.locator("#heightDial").input_value()) == before + 5
+                option("tab2")
+                for move in ["walk", "run", "bike"]:
+                    option(move)
+                    page.wait_for_selector(f'#studioMoves [data-val="{move}"].chosen')
+                shot(key + "-bike")
+                option("tab0")
+                assert page.locator("#nick").input_value() == "小蓝"
+            option("reen")
+            option("tab1")
+            assert int(page.locator("#heightDial").input_value()) == 155
             option("tab0")
-            option("p1")
-            assert page.locator("#genActions").is_hidden()
-            option("gen")
+            option("gentian")
             page.locator('#atelier [data-act="saveLook"]').tap()
             page.wait_for_function("JSON.parse(localStorage.getItem('dut.lingshui.walk.2')).arrived")
             in_game()
             first = save()
             assert first["third"] and first["color"] == 14 and first["extra"] == 0
-            assert (first["look"] & ~(7 << 10)) == (
-                2 | (5 << 4) | (2 << 7) | (5 << 13) | (1 << 16) | (1 << 18) | (7 << 20)
-            )
+            assert first["character"] == "gentian" and first["look"] == 0x58000A
             shot("02-entered")
             page.keyboard.down("w")
             page.wait_for_timeout(1650)
@@ -121,9 +126,9 @@ def main():
             page.locator("#fastStart").tap()
             in_game()
             restored = save()
-            assert all(restored[k] == first[k] for k in ["look", "extra", "color", "third"])
+            assert all(restored[k] == first[k] for k in ["look", "extra", "color", "third", "character"])
             shot("05-resumed")
-            print("PASS Gen touch controls, poses, expressions, height, riding and saved appearance")
+            print("PASS all three guest previews, Gen touch controls, poses, expressions, height, riding and saved appearance")
         except Exception:
             if args.output:
                 page.screenshot(path=args.output / "error.png")

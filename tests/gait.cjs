@@ -5,15 +5,17 @@
 const assert=require('node:assert/strict');
 const {readFileSync}=require('node:fs'),{join}=require('node:path');
 const root=join(__dirname,'..');
-const source=['core','student_mesh','avatar','player'].map(file=>readFileSync(join(root,'src',file+'.js'),'utf8')).join('\n');
+const source=['core','avatar','player'].map(file=>readFileSync(join(root,'src',file+'.js'),'utf8')).join('\n');
 const T=require(join(root,'assets/three.min.js'));
-const game=Function('THREE','WORLD','matchMedia','navigator',source+`
+async function checkGait(){
+const cast=await require('./character_fixture.cjs').loadCharacters();
+const game=Function('CampusCast','THREE','WORLD','matchMedia','navigator',source+`
   B.step(0,0,120,120,100);
   const profile={pace:4.9,color:2,pets:[],walked:0},pluginList=[];
   const wearTitle=()=>'',publicActivity=()=>'',campusArea=()=>'';
   let elapsed=0,indoor='';
   return {sprint:v=>sprintLock=v,B,walker,profile,pressed,stick,localAvatar,travelSteps,avatars:buildAvatars(B)};
-`)(T,require(join(root,'assets/world.json')),()=>({matches:false}),{});
+`)(cast,T,require(join(root,'assets/world.json')),()=>({matches:false}),{});
 const {walker:p,profile,pressed,stick,localAvatar,travelSteps,avatars}=game;
 const {min,max,cos,sin,atan2,abs,hypot}=Math;
 const deck=100;
@@ -40,7 +42,7 @@ function frame(dt,peer=null){
     const gap=min(...rim.map(pt=>pt.y-deck));
     assert(gap>=-.001&&gap<.33,actor.action+' sole gap '+gap);
     return {rim,down:gap<.004,shoe:b.position.clone(),hand:bone('手'+side).position.clone(),
-      hip:bone('大腿'+side).position.clone(),
+      elbow:bone('小臂'+side).position.clone(),hip:bone('大腿'+side).position.clone(),
       shoulder:bone('衣袖'+side).position.clone().applyMatrix4(bone('衣身').matrix),
       knee:bone('小腿'+side).position.clone(),stretch:bone('大腿'+side).scale.y};
   }
@@ -54,12 +56,22 @@ function cruise(hz,speed,height){
   else pressed.add('KeyW');
   game.sprint(speed>6.4);
   const contacts=[];
+  let wristHeight=-Infinity,armLength;
   let previous,flight=0,counter=0,maxSlide=0,opposed=0,single=0,balanced=0;
   const n=3*hz;
   for(let i=-hz;i<n;i++){
     const current=frame(1/hz);
     if(i>=0){
       const [a,b]=current.feet;
+      // Wrist and elbow both live in chest space. The palm clears the
+      // shirt on the return stroke without stretching the forearm.
+      for(const {elbow,hand} of current.feet){
+        const reach=hand.distanceTo(elbow);
+        armLength??=reach;
+        assert(abs(reach-armLength)<.0001,'forearm stretches during a stride');
+        if(speed>4&&abs(hand.z)<.055)assert(abs(hand.x)>.201,'hand crossed the hem');
+        wristHeight=max(wristHeight,hand.y);
+      }
       if(!a.down&&!b.down)flight++;
       if((b.hand.z-a.hand.z)*(b.shoe.z-a.shoe.z)<0)counter++;
       if((b.shoulder.z-a.shoulder.z)*(b.hip.z-a.hip.z)<0)opposed++;
@@ -80,6 +92,7 @@ function cruise(hz,speed,height){
     previous=current;
   }
   assert(abs(speed-p.speed)<.001,'travel speed changed');
+  if(speed>4)assert(wristHeight>.251,'running wrist never reached the chest');
   assert(counter/n>.66,'arm and opposite leg lost their rhythm');
   assert(opposed/n>.87,'hips and shoulders failed to counter-rotate');
   assert(single>0&&balanced/single>.88,'weight shifted off the supporting foot');
@@ -164,6 +177,22 @@ function crouching(hz,height,ctrl){
   for(let i=0;i<hz;i++)previous=frame(1/hz);
   settled(previous.feet,rest);
 }
+// A ground-only modifier makes the slow walk reachable at the default
+// travel setting. Sprint and crouch still have their original priorities.
+reset();
+profile.pace=5.6;
+pressed.add('KeyW');
+for(const [key,down,target] of [['KeyQ',true,1.45],['ShiftLeft',true,9.4],['ShiftLeft',false,1.45],
+    ['KeyC',true,1.48],['KeyC',false,1.45],['KeyQ',false,5.6]]){
+  if(down)pressed.add(key);else pressed.delete(key);
+  for(let i=0;i<40;i++)frame(1/60);
+  assert(abs(p.speed-target)<.001,key+' speed '+p.speed);
+  assert.equal(profile.pace,5.6);
+}
+const remap=Function(readFileSync(join(root,'src/bindings.js'),'utf8')+'\nreturn checkedBinds;')();
+assert.deepEqual(remap({A:'Q',B:'Z'}),{A:'Q',B:'Z',Q:'A'});
+assert.deepEqual(remap({A:'Q',Q:'A'}),{A:'Q',Q:'A'});
+
 for(const hz of [22,30,60]){
   crouching(hz,1,'ControlLeft');crouching(hz,7,'ControlRight');crouching(hz,0,'KeyC');
   const results=[1.45,2.1,5.6,9.4].map(speed=>cruise(hz,speed,0));
@@ -205,3 +234,5 @@ pressed.add('KeyD');
 for(let i=0;i<35;i++)frame(1/60);
 assert(p.x<-.5&&abs(p.facing+Math.PI/2)<.02,'facing into the wall');
 console.log('Third-person walking, running, starts, turns, stops and peer recovery passed');
+}
+checkGait().catch(e=>{console.error(e);process.exitCode=1});

@@ -215,6 +215,94 @@ test('independent pose intervals, shortest turns and exact landing on intermitte
   p.net.disconnect();
 });
 
+test('a steady walking turn survives uneven delivery without coasting past a stop',async()=>{
+  for(const [ms,jitter] of [[100,0],[125,0],[100,20],[125,20]]){
+    const p=phone();await p.connect();
+    await deliver(p,{players:[{...classmate('studentA'),yaw:3.1}]});
+    const [v]=p.net.peers();
+    // 4 m/s, 1 rad/s at 60 fps. Alternate early/late arrivals and cross ±π.
+    let index=1,last=0,x=0,yaw=3100,frames=0,error=0,turn=0,lag=0;
+    for(let f=1;f<=180;f++){
+      const t=f*1000/60,emit=index*ms,arrival=emit+(index%2?jitter:-jitter);
+      if(arrival<=t){
+        const theta=3.1+emit*.001;
+        x=4*emit;yaw=Math.round(1000*Math.atan2(Math.sin(theta),Math.cos(theta)));
+        await deliver(p,motion(row(0,x,yaw)),arrival-last);
+        last=arrival;index++;
+      }
+      const before=v.x,heading=v.yaw;
+      p.net.update(p.who,1/60);
+      assert(v.x>=before&&v.x<=x/1000+1e-9);
+      if(f>60){
+        const a=v.yaw-heading;
+        error+=((v.x-before)*15-1)**2;
+        turn+=(Math.atan2(Math.sin(a),Math.cos(a))*60-1)**2;
+        lag=Math.max(lag,t-v.x*250);frames++;
+      }
+    }
+    const limit=jitter ? .30 : .06;
+    assert(Math.sqrt(error/frames)<limit&&Math.sqrt(turn/frames)<limit,ms+' ms ±'+jitter);
+    assert(lag<=ms+jitter+10);
+    await deliver(p,motion(row(0,x,yaw,0)),ms);
+    assert.equal(v.action,'idle');
+    p.net.update(p.who,.165);
+    for(let i=0;i<30;i++)p.net.update(p.who,.1);
+    assert.equal(v.x,x/1000);assert.equal(v.yaw,yaw/1000);
+    p.net.disconnect();
+  }
+});
+
+test('an interrupted blend cannot move a departed, teleported or replacement actor',async()=>{
+  const p=phone();await p.connect();
+  const a=classmate('studentA'),b=classmate('studentB'),c=classmate('studentC');
+  await deliver(p,{players:[c,b,a]});
+  const [third,second,first]=p.net.peers();
+  await deliver(p,motion(row(0,1000),row(1,2000),row(2,3000)),125);
+  p.net.update(p.who,.03125);
+  assert.deepEqual([first.x,second.x,third.x],[.25,.5,.75]);
+  await deliver(p,{...motion(),gone:[b.id],players:[{...c,room:'read',x:5000}]});
+  // Duplicate rows must use only the final target. A transient teleport
+  // must not cancel a blend or disturb the time of the next sample.
+  await deliver(p,motion(row(0,99000),row(0,1000)));
+  p.net.update(p.who,.03125);
+  assert.deepEqual([first.x,second.x,third.x],[.5,.5,5000]);
+  await deliver(p,{...motion(),players:[{...b,x:4}]});
+  const replacement=p.net.peers().find(o=>o.id===b.id);
+  assert.notEqual(replacement,second);
+  await deliver(p,motion(row(0,80000),row(1,6000),row(2,5002000)),125);
+  p.net.update(p.who,.0625);
+  assert.deepEqual([first.x,second.x,replacement.x,third.x],[80,.5,5,5001]);
+  await p.event('offline');await p.event('online');
+  p.net.update(p.who,.2);
+  assert.deepEqual([replacement.x,third.x],[5,5001]);
+  assert.equal(p.net.peers().length,0);
+  p.net.disconnect();
+});
+
+test('only acknowledged public fields can be reused for a compact upload',async()=>{
+  const p=phone({sync:[204,423,204]});
+  Object.assign(p.who,{name:' 同学<甲> ',title:'',look:0x7fffff,x:5000,room:'read',
+                       action:'sit',studying:true,motto:'好好学习',privateValue:'never share'});
+  await p.connect();
+  const last=()=>JSON.parse(p.sent('/sync').at(-1).body);
+  const move=async patch=>{
+    Object.assign(p.who,patch);
+    p.advance(125);p.net.update(p.who,.125);await tick();
+  };
+  assert.equal(last().name,'同学甲');assert(!('privateValue' in last()));
+  await move({name:'同学甲',x:5000.0001,privateValue:'still private'});
+  assert.equal(p.sent('/sync').length,1);
+  await move({x:5000.001});assert.deepEqual(last(),[5000.001,1,2,0]);
+  // A refused upload never establishes a baseline.
+  await move({x:5000.002});assert.equal(last().x,5000.002);
+  await move({x:5000.003});assert.deepEqual(last(),[5000.003,1,2,0]);
+  await move({look:0x3fffff});assert.equal(last().look,0x3fffff);
+  await move({studying:false});assert.equal(last().studying,false);
+  await move({motto:'明天见'});assert.equal(last().motto,'明天见');
+  assert(!('privateValue' in last()));
+  p.net.disconnect();
+});
+
 test('mixed roster patches use the previous sorted IDs and invalidate them before packed movement',async()=>{
   const p=phone();await p.connect();
   const a=classmate('studentA'),b=classmate('studentB'),c=classmate('studentC');

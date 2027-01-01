@@ -1,14 +1,15 @@
 // node tests/vehicle_details.cjs
-// Exercise the actual fleet, parking LODs and bus interior on the CPU.
+// Exercise the actual fleet, parking LODs and both passenger cabins on the CPU.
 'use strict';
 const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path');
 const T=require('../assets/three.min.js'),data=require('../assets/world.json');
 const read=file=>fs.readFileSync(path.join(__dirname,'..','src',file+'.js'),'utf8');
 const shaders=read('shading');
 const shapes=shaders.slice(shaders.indexOf('const shapeBank='),shaders.indexOf('function roundedDetail('));
-const source=[read('core'),shapes,read('mobility'),read('bus'),`
+const source=[read('core'),shapes,read('mobility'),read('wedding'),read('bus'),read('ride'),
+  read('arrival').split('const arrivalFilm=')[0],`
   const cycleRecord=null,sharedGL='',uniforms={},canvasTex=()=>null,isGrass=()=>false;
-  const makeShader=()=>new T.MeshBasicMaterial();
+  const gaze=()=>{},makeShader=()=>new T.MeshBasicMaterial();
   indexCampusRoads();
   // Supply the marked bays normally added by the surrounding buildings.
   B.carPorts=[{x:238,z:-771,shuttle:true}];
@@ -21,10 +22,17 @@ const source=[read('core'),shapes,read('mobility'),read('bus'),`
   batches.clear();triBatches.clear();signs.length=0;
   const service=buildCampusBus(B);
   const marker={service,signs,forcedLOD,batches,triBatches,geomOf};
-  return {fleet,parked,scooter,loans:cycleStyles.map(twoWheeler),cabin:busInterior(B),marker};
+  return {fleet,parked,scooter,loans:cycleStyles.map(twoWheeler),cabin:busInterior(B),marker,buildRide};
 `].join('\n');
-const dom={createElement:()=>({getContext:()=>({fillText(){},fillRect(){}})})};
-const {fleet,parked,scooter,loans,cabin,marker}=Function('THREE','WORLD','document',source)(T,data,dom);
+// No GPU or text rasterizer is needed for the interior geometry.
+const gradient=()=>({addColorStop(){}});
+const ctx=new Proxy({createLinearGradient:gradient,createRadialGradient:gradient,
+  createImageData:(w,h)=>({data:new Uint8ClampedArray(w*h*4)})},
+  {get:(o,k)=>o[k]??(()=>{})});
+const dom={createElement:()=>({getContext:()=>ctx})};
+async function check(CampusCast){
+const {fleet,parked,scooter,loans,cabin,marker,buildRide}=
+  Function('THREE','WORLD','document','CampusCast',source)(T,data,dom,CampusCast);
 
 // Build each actual station at its roadside angle. Check the highlighted
 // name, the printed timetable and what remains when small fittings vanish.
@@ -241,28 +249,88 @@ for(const side of [-1,1])for(const z of [-1.723,1.667])for(const sign of [-1,1])
   }
 }
 
-const parts=cabin.root.children;
+// The driver is a normal campus actor. Measure both hands on the skinned
+// surface, in the frame of the rim, independently of the animation targets.
+function driverMesh(root,key,maxVertices,maxTriangles){
+  const meshes=[];
+  root.traverse(m=>{if(m.isSkinnedMesh)meshes.push(m)});
+  const actor=root.getObjectByName(key),outline=meshes.find(m=>m!==actor);
+  assert(actor?.isSkinnedMesh&&meshes.length===2,key+' driver and outline');
+  assert(outline.geometry===actor.geometry&&outline.skeleton===actor.skeleton,'unshared driver outline');
+  const g=actor.geometry;
+  assert(g.attributes.position.count<=maxVertices&&g.index.count/3<=maxTriangles,key+' driver budget');
+  return actor;
+}
+function checkGrip(mesh,toWheel,radius,tube,angle){
+  const frame=toWheel.clone().multiply(mesh.matrixWorld),v=new T.Vector3();
+  const {position,skinIndex}=mesh.geometry.attributes;
+  for(const [side,sign] of [['L',-1],['R',1]]){
+    const mark=new T.Vector3(sign*radius*Math.cos(angle),radius*Math.sin(angle),0);
+    const groups=['Hand','Knuckles','Thumb','Digits'].map(name=>name+side);
+    const bones=groups.map(name=>mesh.skeleton.bones.findIndex(b=>b.name===name));
+    const minDistance=groups.map(()=>Infinity),toMark=groups.map(()=>Infinity);
+    for(let i=0;i<position.count;i++){
+      const k=bones.indexOf(skinIndex.getX(i));
+      if(k<0)continue;
+      v.fromBufferAttribute(position,i);
+      mesh.applyBoneTransform(i,v).applyMatrix4(frame);
+      const distance=Math.hypot(Math.hypot(v.x,v.y)-radius,v.z);
+      minDistance[k]=Math.min(minDistance[k],distance);
+      toMark[k]=Math.min(toMark[k],v.distanceTo(mark));
+    }
+    for(const [k,name] of groups.entries()){
+      const gap=minDistance[k]-tube;
+      // The guard's palm is arched 4 mm back from the contacting knuckles.
+      const tolerance=k===0&&mesh.name==='guard' ? .005 : .0015;
+      assert(toMark[k]<.04&&gap>-.0015&&gap<tolerance,
+        mesh.name+' '+name+' rim gap: '+(gap*1000).toFixed(2)+' mm');
+    }
+  }
+}
+function headYaw(mesh){
+  return new T.Euler().setFromRotationMatrix(mesh.skeleton.getBoneByName('Skull').matrixWorld).y;
+}
+
+const parts=cabin.root.children.slice();
 assert.equal(parts.length,7,'unexpected extra cabin mesh');
 const tris=parts.reduce((sum,m)=>sum+m.geometry.index.count/3*(m.isInstancedMesh?m.count:1),0);
 assert(tris<=19960,'coach interior grew beyond its original triangle budget');
-const driver=cabin.root.getObjectByName('校车驾驶位');
-const weight=driver.geometry.attributes.steering.array;
-assert(weight.includes(-1)&&weight.includes(1)&&weight.some(w=>w>0&&w<1));
-assert(weight.every(w=>Math.abs(w)<=1));
+const station=cabin.root.getObjectByName('校车驾驶位');
+const weight=station.geometry.attributes.steering.array;
+assert.deepEqual(new Set(weight),new Set([0,1]),'only the wheel should turn on the station');
 const shader={uniforms:{},fragmentShader:"",vertexShader:'#include <beginnormal_vertex>\n#include <begin_vertex>'};
-driver.material.onBeforeCompile(shader);
+station.material.onBeforeCompile(shader);
 const pose=shader.uniforms.coachPose.value;
-assert.deepEqual(pose.toArray(),[1,0,1,0]);
+assert.deepEqual(pose.toArray(),[1,0]);
+const display=()=>{
+  cabin.display('大工商店',false,'体育场',1,.05);
+  cabin.root.updateMatrixWorld(true);
+};
+display();
+const guard=driverMesh(cabin.root,'guard',43000,67000);
+// Undo the steering column rake and the shader rotation about the hub.
+const hub=new T.Matrix4().makeRotationX(.68).multiply(new T.Matrix4().makeTranslation(.45,-1.271,1.952));
+function checkCoach(){
+  const steer=Math.atan2(pose.y,pose.x),yaw=headYaw(guard);
+  assert(Math.abs(Math.hypot(pose.x,pose.y)-1)<1e-6);
+  assert(Math.abs(yaw-.28*steer)<1e-5,'guard should follow the wheel with a gentler head turn');
+  checkGrip(guard,new T.Matrix4().makeRotationZ(-steer).multiply(hub),.194,.017,.341);
+}
+checkCoach();
 // Sightlines in the seat's own frame. The labelled part of the board
 // has to clear the rails even at the two extremes of the suspension.
 cabin.root.updateMatrixWorld(true);
 const solids=parts.filter(mesh=>!mesh.material.transparent);
+const withDriver=[...solids,guard],guardBounds=new T.Box3().setFromObject(guard,true);
 const signsOnBoard=solids.filter(mesh=>mesh.geometry.type==='PlaneGeometry');
 assert.equal(signsOnBoard.length,2);
 for(const lean of [-1,0,1]){
   const eye=new T.Vector3(.446+.011*lean,1.681-.008*lean,.121);
-  const nearest=v=>new T.Raycaster(eye,v.sub(eye).normalize()).intersectObjects(solids,false)[0]?.object;
-  assert.equal(nearest(new T.Vector3(-.46,1.685,-1.587))?.name,driver.name);
+  const nearest=v=>{
+    const ray=new T.Raycaster(eye,v.sub(eye).normalize());
+    return ray.intersectObjects(ray.ray.intersectsBox(guardBounds)?withDriver:solids,false)[0]?.object;
+  };
+  assert(nearest(new T.Vector3(-.46,1.685,-1.587))===guard,'driver obscured');
   for(const board of signsOnBoard){
     const {width,height}=board.geometry.parameters;
     for(let i=-9;i<=9;i++)for(const j of [-1,0,1]){
@@ -283,12 +351,11 @@ for(let i=0;i<position.count;i++){
 }
 const rails=parts.find(m=>m.geometry.type==='CylinderGeometry').instanceMatrix;
 const rest=rails.array.slice(),before=rails.version;
-const display=()=>cabin.display('大工商店',false,'体育场');
 cabin.reset();display();display();
 assert.equal(rails.version,before,'idle straps uploaded');
 cabin.motion(.05,2.3,.31);display();
-assert(pose.y<pose.w&&pose.w<0,'driver should follow a right turn');
-assert(Math.abs(Math.hypot(pose.x,pose.y)-1)<1e-6);
+assert(pose.y<0,'right turn');
+checkCoach();
 assert.equal(rails.version,before+1);
 const changed=new Set();
 for(let i=0;i<rest.length;i++)if(rest[i]!==rails.array[i]){
@@ -297,10 +364,47 @@ for(let i=0;i<rest.length;i++)if(rest[i]!==rails.array[i]){
 }
 assert.equal(changed.size,8*4,'only the eight hanging handles should swing');
 assert(rails.updateRanges.reduce((n,r)=>n+r.count,0)<rest.length/2,'unnecessary full upload');
-cabin.reset();
-assert.deepEqual(pose.toArray(),[1,0,1,0]);
-for(let i=0;i<14;i++)cabin.motion(.05,-.6,-1.7,4);
-assert(pose.y>pose.w&&pose.w>0,'driver should follow a left turn');
-cabin.reset();
+cabin.reset();display();
+assert.deepEqual(pose.toArray(),[1,0]);
+for(const side of [-1,1]){
+  for(let i=0;i<14;i++)cabin.motion(.05,-.6,-side*1.7,4);
+  display();
+  assert(side*pose.y>.44,'steering lock');
+  checkCoach();
+}
+cabin.reset();display();checkCoach();
 assert(rails.array.every((v,i)=>v===rest[i]),'strap reset drifted');
-console.log('PASS  3 road vehicles, 36 parking LODs including scooter and 5 rentals, 8 moving straps, '+tris+' bus interior triangles');
+cabin.dismiss();
+assert(!cabin.root.getObjectByName('guard'));
+assert(service.board(service.stops[0].id));
+service.sample(0);
+const passengerDriver=driverMesh(service.cabin,'guard',43000,67000);
+let released=0;
+passengerDriver.material.addEventListener('dispose',()=>released++);
+assert(service.leave()&&!service.cabin.visible&&!service.cabin.getObjectByName('guard'));
+assert.equal(released,1,'on leaving the coach release the driver');
+
+// Arrival uses a different actor, a thicker rim and a separate steering mesh.
+let tick;
+const ride=await buildRide({tick:f=>tick=f,add(){}});
+ride.root.visible=true;
+const wheel=ride.root.getObjectByName('方向盘');
+for(const steer of [0,-.16,.16,-.34,.34]){
+  ride.update(10,2,5,.8,.2,false,0,4,steer/1.5);
+  ride.root.updateMatrixWorld(true);
+  const driver=driverMesh(ride.root,'xiacheng',60000,91000);
+  assert(Math.abs(wheel.rotation.z-steer)<1e-6);
+  if(steer)assert(headYaw(driver)*steer<0,'arrival driver should look into the turn');
+  checkGrip(driver,wheel.matrixWorld.clone().invert(),.183,.021,.36);
+}
+const summer=ride.root.getObjectByName('xiacheng');
+summer.material.addEventListener('dispose',()=>released++);
+ride.root.visible=false;tick();
+assert(!ride.root.getObjectByName('xiacheng')&&released===2,'walking chapter retained driver');
+ride.root.visible=true;tick();
+assert(driverMesh(ride.root,'xiacheng',60000,91000)!==summer,'seek remount');
+ride.release();tick();
+assert(!ride.root.getObjectByName('xiacheng'),'end of ride retained driver');
+console.log('PASS  3 road vehicles, 36 parking LODs including scooter and 5 rentals, 8 moving straps, '+tris+' bus interior triangles, 2 skinned drivers');
+}
+require('./character_fixture.cjs').loadCharacters().then(check).catch(e=>{console.error(e);process.exitCode=1});

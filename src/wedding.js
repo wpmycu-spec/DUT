@@ -1,4 +1,35 @@
-// 南门的「连理」。独立的定格小剧场，所有图形、手写铜字、服装与人物都由本地几何体生成。
+// Shared two-link IK for campus actors. Coordinates are absolute in the
+// actor's unscaled frame, +Z forward and +X towards the left arm. Clamp the
+// target itself to anatomical reach so forearms never stretch to reach a prop.
+function campusJoint(from,to,pole,a,b,out=[]){
+  const x=to[0]-from[0],y=to[1]-from[1],z=to[2]-from[2];
+  const len=Math.sqrt(x*x+y*y+z*z),d=Math.max(Math.abs(a-b)+1e-6,Math.min(a+b,len));
+  const dx=len?x/len:0,dy=len?y/len:-1,dz=len?z/len:0;
+  if(len!==d){to[0]=from[0]+d*dx;to[1]=from[1]+d*dy;to[2]=from[2]+d*dz}
+  const u=pole[0]-from[0],v=pole[1]-from[1],w=pole[2]-from[2],dot=u*dx+v*dy+w*dz;
+  const bx=u-dot*dx,by=v-dot*dy,bz=w-dot*dz;
+  const reach=(d*d+a*a-b*b)/(2*d);
+  const bend=Math.sqrt(Math.max(0,a*a-reach*reach)/Math.max(1e-14,bx*bx+by*by+bz*bz));
+  out[0]=from[0]+dx*reach+bx*bend;
+  out[1]=from[1]+dy*reach+by*bend;
+  out[2]=from[2]+dz*reach+bz*bend;
+  return out
+}
+function campusArm(hand,side,male,wrist,pole,palm,grip=0,hip=null,lean=0){
+  const shoulder=[side*(male?.16324:.154),1.248,0];
+  if(hip){
+    shoulder[0]+=hip[0];shoulder[1]=hip[1]+.405*Math.cos(lean);shoulder[2]=hip[2]+.405*Math.sin(lean)
+  }
+  hand.elbow=campusJoint(shoulder,wrist,pole,.216,.258,hand.elbow);
+  hand.wrist=wrist;hand.palm=palm;hand.grip=grip
+}
+function campusLeg(leg,side,hip,ankle,pitch=0){
+  const thigh=[hip[0]+side*.087,hip[1],hip[2]];
+  leg.knee=campusJoint(thigh,ankle,[side*.118,hip[1]-.26,hip[2]+.61],.374,.378,leg.knee);
+  leg.ankle=ankle;leg.foot=[pitch,0,0]
+}
+
+// 南门的「连理」。婚礼人物使用校园角色骨架，头纱、捧花和相机在场景中独立定位。
 async function buildWedding(B,checkpoint) {
   const T=THREE, {sin,cos,PI,pow,sqrt}=Math, TAU=PI*2, V=T.Vector3;
   // Tangent of the two-lane road between Huiying and the hotel parking drive.
@@ -229,7 +260,7 @@ async function buildWedding(B,checkpoint) {
     `);
   };
   const tulle=new T.MeshLambertMaterial({vertexColors:true,transparent:true,opacity:.49,depthWrite:false,side:T.DoubleSide});
-  // Subtle warm bounce on the faces, equivalent to a photographer's reflector.
+  // Subtle warm bounce on the props, equivalent to a photographer's reflector.
   const softbox={value:.19};
   if(checkpoint)await checkpoint(.14);
   for(const mat of [porcelain,tulle]) {
@@ -242,7 +273,7 @@ async function buildWedding(B,checkpoint) {
         'outgoingLight += diffuseColor.rgb * uBounce * vec3(1.,.92,.88) * (.55 + .45 * abs(normal.z));\n'+rim+'\n#include <opaque_fragment>');
     };
   }
-  // No UVs on the hand-painted figures. Share both poles and the
+  // No UVs on the hand-painted props. Share both poles and the
   // longitudinal seam. The distant silhouette uses the same vertices.
   function globe(n,m) {
     const g=new T.BufferGeometry(),v=[0,1,0];
@@ -267,7 +298,7 @@ async function buildWedding(B,checkpoint) {
     g.setIndex(faces(1));g.userData.far=faces(2);
     return g;
   }
-  const ball=globe(14,10),bead=globe(8,6),pin=globe(6,4),coiffure=globe(18,12);
+  const bead=globe(8,6),pin=globe(6,4);
   const ranges=[];
   // Parametric grids can shed alternate strips without changing their
   // outline, end points or UV-free normals. Retain open edges on both sides.
@@ -287,7 +318,7 @@ async function buildWedding(B,checkpoint) {
   function kit(parent,build,material=porcelain) {
     const figures=material===porcelain||material===tulle;
     const pos=[],norm=[],rgb=[],ix=[],far=[];
-    // Guest cameras, bags and stationary limbs share the same draw.
+    // Guest cameras and bags share the same draw.
     let frame;
     function mount(p,rotation,scale,draw){
       const turn=rotation.isQuaternion?rotation:new T.Quaternion().setFromEuler(new T.Euler(...rotation,'YXZ'));
@@ -323,7 +354,6 @@ async function buildWedding(B,checkpoint) {
         else for(let i=start;i<ix.length;i++)far.push(ix[i]);
       }
     }
-    const oval=(...args)=>put(args[4]>.09?coiffure:ball,...args);
     const dot=(...args)=>put(Math.max(args[4],args[5],args[6])<.012?pin:bead,...args);
     const box=(...args)=>put(cube,...args);
     function line(color,a,b,r){
@@ -356,10 +386,10 @@ async function buildWedding(B,checkpoint) {
       }));
       patch(color,grid,range===PI);return grid;
     }
-    build({put,oval,dot,box,line,arc,patch,cloth,mount});
+    build({put,dot,box,line,arc,patch,cloth,mount});
     const g=new T.BufferGeometry();
     g.setAttribute('position',new T.Float32BufferAttribute(pos,3));
-    // Keep dark hair and the small differences in ivory fabric in linear RGB.
+    // Keep the small differences in ivory fabric in linear RGB.
     if(figures){
       g.setAttribute('normal',new T.BufferAttribute(new Int16Array(norm),3,true));
       g.setAttribute('color',new T.Uint16BufferAttribute(rgb,3,true));
@@ -1181,9 +1211,7 @@ async function buildWedding(B,checkpoint) {
   driftMesh.castShadow=false;
   // Characters and portrait poses are in the same local space as the sign.
   if(checkpoint)await checkpoint(.82);
-  const skin='#ffd1b0',cheek='#f69187',cream='#fff7ee',silk='#fdfcfa',rose='#df536b';
-  const champagne='#d6ae73',petal='#ffab9a',navy='#22283a',dark='#151827',black='#311f27';
-  const moon='#ffefc2',glint='#ffffff',A=PI/2;
+  const cream='#fff7ee',silk='#fdfcfa',rose='#df536b',champagne='#d6ae73',moon='#ffefc2',A=PI/2;
   // Rest the soles and the lower folds of the skirt at the crowns
   // of the washed stones. The two figures share this moving frame.
   const couple=group(cast,-3.023,.055+lift,.704);
@@ -1223,117 +1251,53 @@ async function buildWedding(B,checkpoint) {
     const h=petals===5?.476:.293;
     d.dot(petals===5?moon:color,...point(0,0,h),.126*r,.126*r,.128*r);
   }
-  function hair(d,girl,shade) {
-    const {oval,dot,arc}=d;
-    oval(shade,0,.034,-.052,.252,.244,.198);
-    // Taper the locks into the crown and tuck the tips under the nape.
-    for(let i=-5;i<=5;i++){
-      const u=i*.236;
-      const path=Array.from({length:12},(_,j)=>{
-        const p=j/11,s=sin(p*PI),a=-1.23+2.43*p+.086*cos(i*2)*s;
-        const mid=u*(1.016-(girl?.65:.298)*p)+.085*sin(6*p+i*.49)-.114*s;
-        return [-1,-.46,.09,.65,1].map(k=>{
-          const b=mid+k*(.076+.092*s),r=.976+s*(.062-.067*k*k+.008*cos(i*3));
-          return [.252*r*cos(a)*sin(b),.034+.244*r*sin(a),-.052-.198*r*cos(a)*cos(b)];
-        });
-      });
-      d.patch(shade,path,false,2);
-    }
-    for(const t of half) {
-      oval(shade,t*.208,.016,-.001,.051,.147,.12,.063,0,t*.15);
-      oval(shade,t*.193,.127,.063,.067,.124,.104,0,.49*t,t*.365);
-    }
-    if(girl) {
-      oval(shade,.003,.156,-.19,.16,.128,.129);
-      oval('#6d4032',.012,.179,-.211,.141,.108,.125);
-      for(const t of half) {
-        oval(shade,t*.112,.174,.114,.14,.061,.076,-.14,t*.487,-.58*t);
-        arc('#78503c',.005,[[0,.219,.184],[t*.107,.154,.184],[t*.188,.117,.138],[t*.231,.062,.074]]);
-        arc(shade,.018,[[t*.199,.082,.114],[t*.219,-.018,.082],[t*.218,-.107,.094],[t*.237,-.141,.116]]);
-        dot(shade,t*.237,-.141,.116,.018,.018,.018);
-        dot(moon,t*.244,-.1,.013,.014,.023,.014);
-      }
-      for(let j=-4;j<=4;j++) {
-        const a=.254*j;
-        dot(silk,.208*sin(a),.196+.055*cos(a),.152*cos(a)+.032,.011,.011,.011);
-      }
-      arc(champagne,.0065,[[-.191,.184,.136],[-.119,.224,.17],[0,.245,.181],[.119,.224,.17],[.19,.175,.132]]);
-      for(const [x,y,z,r,col] of [[-.181,.166,.176,.043,cream],[-.14,.208,.164,.033,petal],[-.212,.124,.144,.027,'#fff1d1'],[.19,.155,.168,.026,cream]])
-        flower(d,x,y,z+.016,r,col,5,x*2.42);
-    } else {
-      oval(shade,-.041,.188,.041,.216,.094,.159,-.11,-.09,.279);
-      for(let j=0;j<6;j++){
-        const x=-.163+.058*j;
-        oval(j===1?'#452e2b':shade,x,.172+.023*sin(j*.85),.133-.035*Math.abs(j-3),.072,.124,.078,.326,x*1.7,-.66-.155*sin(j*.88));
-      }
-      oval(shade,.149,.149,.093,.11,.063,.096,.05,.4,-.71);
-      arc('#59403a',.006,[[.086,.219,.19],[-.036,.184,.212],[-.121,.136,.167]]);
-    }
-  }
-  function head(parent,girl,h,complexion=skin,shade=girl?'#573226':'#30232a',detailed=true) {
-    const p=group(parent,0,h,.012);
-    kit(p,d=>{
-      const {oval,dot,arc}=d;
-      // Roll the jaw forward into the chin, leaving the throat behind it.
-      d.cloth(complexion,[[-.222,.002,.002,.135],[-.211,.074,.067,.104],[-.19,.139,.117,.073],
-        [-.148,.182,.157,.039],[-.11,.208,.18,.022],[-.054,.229,.201,.018],[0,.239,.206,.018],
-        [.06,.23,.202,.015],[.11,.208,.178,.012],[.16,.164,.145,.014],[.22,.027,.03,0]],32);
-      for(const t of half){
-        oval(complexion,t*.229,-.046,-.002,.033,.051,.033);
-        dot('#eb9981',t*.241,-.049,.017,.017,.028,.017);
-        oval(cheek,t*.145,-.076,.158,.04,.014,.011,.293,t*.688,.072*t);
-        if(detailed) {
-          for(let i=0;i<3;i++) {
-            const xx=t*(.134+i*.013);
-            dot('#ea776d',xx,-.079,.178-i*.011,.0032,.009,.003,.21,t*.53,-.3);
-          }
-        }
-        arc(shade,.006,[[t*.061,.047,.211],[t*.092,.063,.199],[t*.123,.057,.187]],5);
-        if(girl)dot(champagne,t*.247,-.084,.018,.012,.013,.013);
-      }
-      dot(complexion,0,-.066,.216,.014,.027,.014,-.45);
-      arc('#923e4a',.0058,[[-.037,-.098,.202],[0,-.109,.203],[.037,-.098,.202]],8);
-      hair(d,girl,shade);
-    });
-    const eyes=group(p,0,-.031,0);
-    kit(eyes,({oval,dot,arc})=>{
-      for(const t of half) {
-        const x=t*.091;
-        // Keep every catchlight and lash on the eyelid pivot. The cool
-        // upper iris gives way to a warm reflected crescent below.
-        oval('#fff4ec',x,0,.202,.04,.037,.012,0,t*.37,0);
-        oval(black,x,0,.205,.031,.039,.014,0,t*.37,0);
-        dot(girl?'#9d5544':'#665065',x,-.011,.214,.023,.024,.006,0,t*.37,0);
-        dot(black,x,.002,.217,.015,.023,.004,0,t*.37,0);
-        arc(girl?'#fbb46f':'#d48e76',.003,[[x-.012,-.021,.22+t*.004],
-          [x,-.026,.219],[x+.012,-.021,.22-t*.004]],6,4);
-        dot(glint,x-.008,.013,.219+(t===1?.002:-.003),.009,.009,.006);
-        dot(glint,x+.007,-.013,.22-(t===1?.002:-.003),.0044,.0044,.0037);
-        arc(black,.0045,[[x-t*.028,.019,.219],[x,.036,.21],[x+t*.031,.022,.196]],7,5);
-        if(girl)arc(black,.0048,[[x+t*.015,.031,.205],[x+t*.028,.028,.198],[x+t*.043,.039,.189]],5);
-      }
-    });
-    return {pivot:p,eyes};
+  // All wrist targets below are in metres. Guests keep their gear in the
+  // same frame as their skeleton. The newlyweds share props in couple space.
+  const actors=[];
+  function performer(root,key,scale,male){
+    root.scale.setScalar(scale);
+    const arm=()=>({elbow:[0,0,0],wrist:[0,0,0],palm:[0,0,0]});
+    const pose={left:arm(),right:arm(),head:[0,0,0],blink:0,time:0,dt:0};
+    const player={root,key,pose,halfWidth:male?.16324:.154,scale,actor:null};
+    actors.push(player);
+    return player
   }
   const bride=group(couple),groom=group(couple);
-  // These are the same two actors in the arrival shot, the street and
-  // the album. Feet stay planted at y=0. Move each joint, never scale the
-  // assembled pair (the shared heart and bouquet have their own pivots).
-  const brideHead=1.306,groomHead=1.386;
-  const hBride=head(bride,true,brideHead),hGroom=head(groom,false,groomHead,'#fac7a2');
-  hBride.pivot.scale.set(.873,.899,.877);
-  hGroom.pivot.scale.set(.821,.855,.832);
-  // Both scalloped selvages are taken from the tulle itself, including
-  // its pleats. The train and the shorter shoulder layer sway as one.
-  const veil=group(bride,0,1.515,-.117);
-  veil.scale.set(.966,1.081,.96);
+  const she=performer(bride,'bride',1.025,false),he=performer(groom,'groom',1.108,true);
+  // The comb follows the skull, but the train hangs under gravity.
+  // The bridal hairstyle sits at 1.636 m, just under the pearl band.
+  const comb=group(bride,0,1.403,0),anchor=new V(0,.217,-.068);
+  kit(comb,d=>{
+    // A fine pearl headband and a pair of silk flowers hold the tulle.
+    const band=Array.from({length:23},(_,i)=>{
+      const a=(i-11)*.107;
+      return [.141*sin(a),.078+.158*cos(a),-.02+.028*sin(a)**2];
+    });
+    d.arc(champagne,.0027,band,24,5);
+    for(const [x,y,z] of band)d.dot(silk,x,y+.003,z,.0053,.0053,.0053);
+    for(const side of half){
+      flower(d,side*.132,.14,.026,.031,'#fff6eb',6,side*.902);
+      flower(d,side*.136,.116,.014,.019,'#ffced5',5,side*1.086);
+      d.arc(champagne,.0018,[[side*.135,.118,.015],[side*.145,.068,.018],[side*.139,.012,.019]],8,4);
+      d.dot(silk,side*.139,.009,.019,.006,.011,.006);
+      // Short comb teeth fasten the gathered edge behind the crown.
+      d.arc(champagne,.0021,[[side*.044,.226,-.017],[side*.038,.223,-.044],
+        [side*.022,.216,-.065],[0,anchor.y,anchor.z]],10,5);
+      d.dot(silk,side*.025,.218,-.065,.006,.006,.006);
+    }
+  });
+  const veil=group(bride);
+  veil.position.copy(comb.position).add(anchor);
+  veil.scale.set(.94,1.166,1.08);
   let train,mantle;
   kit(veil,({cloth})=>{
-    train=cloth('#f6faff',[[-1.31,.404,.303,-.13,.075],[-1.19,.36,.332,-.121,.108],
+    train=cloth('#f6faff',[[-1.31,.443,.352,-.143,.067],[-1.19,.403,.356,-.135,.084],
       [-.8,.301,.227,-.088,.12],[-.48,.271,.186,-.046,.064],[-.219,.276,.15,.018,.048],
-      [-.039,.201,.096,.023,.069],[.02,.11,.095,.031,.043]],52,13,1.747);
-    mantle=cloth('#fff7fd',[[-.652,.34,.16,.006,.13],[-.518,.298,.17,-.021,.119],
-      [-.302,.292,.15,.029,.084],[-.056,.215,.137,.056,.041],[.027,.092,.056,.043,.056]],36,8,1.66);
+      [-.042,.179,.111,.009,.069],[-.006,.131,.091,.015,.039],
+      [.012,.072,.047,.024,.043]],52,13,1.747);
+    mantle=cloth('#fff7fd',[[-.652,.34,.186,-.031,.13],[-.518,.298,.209,-.047,.119],
+      [-.302,.292,.178,.014,.084],[-.056,.187,.123,.022,.041],
+      [-.003,.139,.095,.016,.036],[.013,.065,.041,.026,.053]],36,8,1.66);
   },tulle);
   kit(veil,({dot,arc,patch})=>{
     for(const layer of [train,mantle]){
@@ -1356,353 +1320,6 @@ async function buildWedding(B,checkpoint) {
       }
     }
   });
-  function dress(p,color,bridal) {
-    kit(p,d=>{
-      const {oval,cloth,dot,arc}=d;
-      oval(skin,0,.928,.003,.07,.107,.068);
-      oval(skin,0,.882,0,.181,.078,.098);
-      // Long fluted skirt with a second scalloped satin hem.
-      const hem=bridal?.381:.26;
-      cloth(color,[[.016,.027,.024,-.042],[.017,hem*.99,hem*.94,-.052,.041],[.079,hem,hem*.97,-.04,.043],
-        [.23,hem*.852,hem*.83,-.03,.033],[.441,hem*.606,hem*.587,-.016,.057],
-        [.591,.158,.137,-.012,.025],[.659,.116,.09,0,.001],[.768,.144,.102],[.826,.156,.105],
-        [.876,.158,.099],[.895,.129,.076],[.881,.036,.041]],64,14);
-      cloth(bridal?'#ecd8ba':'#aa859e',[[.04,hem+.004,hem*.979,-.047,.04],[.061,hem+.005,hem*.983,-.047,.043]],64,14);
-      cloth(bridal?champagne:'#a67a99',[[.628,.137,.114,-.006],[.631,.143,.119,-.006],
-        [.655,.126,.103,-.002],[.674,.124,.101],[.677,.12,.095]],40);
-      for(const t of half){
-        oval(color,t*.15,.871,0,.074,.064,.077,0,0,.401*t);
-        arc(bridal?cream:'#c69eb2',.016,[[0,.852,.112],[t*.092,.867,.09],[t*.14,.897,.057]],8);
-      }
-      if(!bridal){
-        const ribbon='#ac7895';
-        for(const t of half){
-          arc('#ebc2c7',.007,[[0,.872,-.101],[t*.083,.886,-.09],[t*.139,.901,-.077]],10);
-          for(let i=0;i<4;i++){
-            const y=.702+i*.043;
-            dot(cream,t*.027,y,-.102,.006,.006,.007);
-            arc('#f6d2cd',.0028,[[t*.027,y,-.1],[0,y+.024,-.109],[-t*.027,y+.042,-.099]],6,4);
-          }
-          const loop=[],sash=[];
-          for(let j=0;j<=12;j++){
-            const f=j/12,h=sin(PI*f);
-            loop.push([-1,-.36,0,.47,1].map(k=>[t*(.013+.087*h),.644+.024*h+.021*sin(TAU*f)+k*(.01+.019*h),
-              -.129-.026*sin(PI*f)-.018*sin(TAU*f)+.011*k*k]));
-            sash.push([-1,-.5,0,.5,1].map(k=>[t*(.016+.056*f+.019*k),.643-f*(.214-.026*t)+(j===12?.016*(1-Math.abs(k)):0),
-              -.134-.062*f-.024*h-.01*k*sin(8*f)]));
-          }
-          d.patch(ribbon,sash,false,2);
-          d.patch('#c790a4',loop,false,2);
-        }
-        flower(d,0,.648,-.16,.037,cream,6,PI);
-        flower(d,.066,.646,.099,.029,'#ffd2c5',6,.55);
-      }
-      if(bridal) {
-        dot(moon,0,.857,.116,.014,.013,.013);
-        for(let j=-6;j<=6;j++) {
-          const f=j*.164;
-          dot(cream,.117*sin(f),.908+.039*(1-cos(f)),.096*cos(f),.0092,.0092,.0092);
-        }
-        dot(champagne,0,.894,.1,.012,.018,.013);
-        for(let j=-13;j<=13;j++){
-          const a=j*PI/13.5;
-          dot(silk,.382*sin(a),.069+.015*cos(5*a),-.045+.371*cos(a),.014,.008,.017);
-        }
-        for(let j=0;j<9;j++) {
-          const a=j*TAU/9;
-          arc('#fbf8f4',.004,[[.143*sin(a),.594,.135*cos(a)],[.197*sin(a),.421,.204*cos(a)-.025],[.356*sin(a),.16,.306*cos(a)-.018]],7,4);
-        }
-        // Champagne thread meanders across the outside of the pleated hem.
-        for(let i=-4;i<=4;i++){
-          const a=i*.318;
-          const edge=[-1,-.5,0,.5,1].map(k=>{
-            const b=a+.159*k, y=.081+.033*k*k;
-            const r=(.388-(y-.079)*.38)*(1+.041*cos(14*b));
-            return [r*sin(b),y,-.039+.974*r*cos(b)];
-          });
-          arc('#d6b387',.0038,edge,7,4);
-          dot('#daa365',...edge[2],.008,.011,.007);
-        }
-        flower(d,-.067,.647,.101,.038,cream,5,-.46);
-        for(const t of half)oval(silk,t*.085,.633,-.127,.107,.061,.039,.1,.015,.304*t);
-      }
-    });
-  }
-  const gown=group(bride);
-  gown.scale.y=1.158;
-  dress(gown,silk,true);
-  function guestSuit(p,color,shirt){
-    kit(p,d=>{
-      const {oval,cloth,dot,box,patch,line,arc}=d;
-      for(const t of half) {
-        oval('#241d27',t*.085,.052,.035,.083,.052,.137,0,.1*t,0);
-        oval('#463c40',t*.084,.031,.03,.087,.025,.14,0,.1*t,0);
-        line(color,[t*.086,.075,0],[t*.081,.587,0],.074);
-        oval(color,t*.084,.143,0,.077,.033,.076);
-      }
-      oval(skin,0,1.005,.001,.081,.103,.075);
-      for(const t of half){
-        arc('#534236',.003,[[t*.095,.101,.127],[t*.126,.105,.12],[t*.143,.079,.102]],7,4);
-        for(let i=0;i<3;i++)line('#3e3535',[t*.06,.099+i*.008,.092-i*.015],[t*.121,.099+i*.008,.092-i*.015],.003);
-      }
-      cloth(color,[[.473,.043,.031],[.482,.177,.116],[.541,.183,.128],[.715,.156,.12],
-        [.889,.19,.129],[.943,.194,.109],[.979,.133,.092],[.986,.071,.068]],24);
-      patch(shirt,[[[-.013,.65,.122],[.014,.65,.122]],[[-.08,.886,.133],[.08,.886,.133]],[[-.092,.984,.07],[.092,.984,.07]]]);
-      for(const t of half) {
-        const a='#a98779';
-        patch(a,[[[t*.011,.62,.12],[t*.023,.62,.12]],[[t*.071,.842,.136],[t*.144,.897,.111]],[[t*.073,.97,.088],[t*.118,.938,.088]]]);
-        patch(shirt,[[[t*.007,.937,.113],[t*.039,.877,.142]],[[t*.066,.995,.078],[t*.099,.906,.118]]]);
-        oval(rose,.042*t,.914,.149,.049,.028,.018,0,0,.2*t);
-      }
-      const seam=color==='#556d63'?'#435b53':'#b29579';
-      cloth(shirt,[[.954,.089,.085],[.988,.086,.084],[1.014,.082,.079]],18);
-      arc(seam,.0024,[[0,.496,-.119],[0,.546,-.128],[0,.718,-.12],[0,.888,-.129],[0,.935,-.111]],20,5);
-      for(const t of half){
-        arc(seam,.0027,[[0,.884,-.129],[t*.058,.9,-.12],[t*.12,.914,-.093],[t*.164,.933,-.058]],11,5);
-        arc(seam,.0025,[[t*.126,.5,-.085],[t*.119,.546,-.096],[t*.101,.719,-.091]],8,4);
-      }
-      dot(rose,0,.916,.164,.027,.026,.022);
-      for(let i=0;i<3;i++) dot('#ba9566',-.011,.684-.079*i,.13,.009,.009,.007);
-      patch(shirt,[[[.081,.782,.113],[.14,.788,.075]],[[.1,.814,.11],[.129,.816,.084]]]);
-      arc(seam,.006,[[.08,.782,.112],[.121,.784,.095],[.143,.786,.072]],6,5);
-    });
-  }
-  // A higher trouser break and a shaped waist leave room between the
-  // jacket hem and the knees. Offset the weight-bearing and forward leg.
-  kit(groom,d=>{
-    const {cloth,oval,patch,arc,dot,line}=d;
-    const trousers='#282f44',lapel='#37415a',velvet='#752437',stitch='#46526a';
-    for(const t of half){
-      const forward=t<0,step=forward?.039:-.034,toe=t*.102;
-      const leg=(y,w,r,z,spread,fold=0)=>[y,w,r,z,fold,spread*t];
-      cloth(trousers,[
-        leg(.091,.051,.057,step,.102),
-        leg(.109,.066,.071,step,.102,.035),
-        leg(.132,.064,.07,step+.005,.101,.027),
-        leg(.171,.059,.067,step,.099),
-        leg(.331,.063,.071,step*.78+.009,.093),
-        leg(.386,.065,.073,step*.74+.019,.09,.018),
-        leg(.439,.068,.072,step*.61+.015,.089),
-        leg(.639,.081,.09,step*.12,.082),
-        leg(.75,.082,.092,0,.079),
-        leg(.794,.073,.084,0,.075)
-      ],20,5);
-      arc('#353c52',.0027,[[toe,.139,step+.073],[t*.093,.33,step*.78+.078],
-        [t*.09,.386,step*.74+.091],[t*.082,.637,step*.12+.089]],8,4);
-      // Low heel, separate sole and laced upper. The shoe angles follow
-      // the splay of the ankle instead of sharing a single straight axis.
-      const foot=(x,y,z)=>[toe+x+t*z*.137,y,step+z];
-      const leather='#2e2731';
-      oval('#211d27',...foot(0,.018,-.023),.071,.018,.068,0,t*.137,0);
-      oval('#1c1822',...foot(0,.029,.048),.078,.023,.142,0,t*.137,0);
-      oval(leather,...foot(0,.054,.046),.076,.036,.137,0,t*.137,0);
-      oval(leather,...foot(0,.082,.004),.071,.058,.091,.31,t*.137,0);
-      arc('#554655',.003,[foot(-.062,.065,.118),foot(0,.086,.12),foot(.062,.065,.118)],8,4);
-      for(let i=0;i<3;i++){
-        const y=.111-i*.007,z=.05+i*.014;
-        line('#1a1520',foot(-.035,y,z),foot(.035,y,z),.004);
-      }
-    }
-    // The neck passes behind a closed shirt collar even when he nods.
-    oval('#fac7a2',0,1.193,.004,.076,.116,.072);
-    cloth(navy,[[.628,.069,.061],[.631,.176,.115],[.657,.185,.125],[.717,.181,.132],
-      [.829,.157,.121],[.974,.178,.134],[1.078,.208,.129],[1.118,.201,.111],
-      [1.145,.139,.099],[1.157,.082,.081]],32);
-    cloth(silk,[[1.107,.087,.087],[1.152,.092,.086],[1.179,.078,.079]],24);
-    patch(silk,[[[-.004,.843,.125],[.004,.843,.125]],[[-.05,.975,.137],[.05,.975,.137]],
-      [[-.069,1.059,.133],[.069,1.059,.133]],[[-.079,1.112,.124],[.079,1.112,.124]],
-      [[-.072,1.155,.101],[.072,1.155,.101]],[[-.065,1.168,.091],[.065,1.168,.091]]]);
-    for(const t of half){
-      // Roll, notch and peak of a satin lapel. Keep the outer corners
-      // attached to the curved chest under oblique views.
-      patch(lapel,[[[t*.003,.824,.126],[t*.012,.821,.126]],
-        [[t*.048,.958,.141],[t*.158,1.059,.094]],
-        [[t*.072,1.063,.139],[t*.114,1.075,.119]],
-        [[t*.08,1.093,.133],[t*.156,1.101,.09]],
-        [[t*.073,1.149,.093],[t*.103,1.137,.099]]]);
-      arc(stitch,.0027,[[t*.012,.823,.128],[t*.09,.986,.124],[t*.157,1.058,.097]],8,4);
-      patch('#fffdf8',[[[0,1.116,.128],[t*.063,1.059,.144]],
-        [[t*.038,1.17,.084],[t*.095,1.129,.108]]]);
-      // Pinch the centre of each wing into the velvet knot.
-      patch(velvet,[[[t*.012,1.08,.157],[t*.073,1.061,.148],[t*.082,1.065,.14]],
-        [[t*.013,1.094,.167],[t*.061,1.096,.166],[t*.083,1.095,.148]],
-        [[t*.012,1.108,.157],[t*.076,1.129,.152],[t*.082,1.124,.142]]]);
-      arc('#af4559',.003,[[t*.019,1.097,.167],[t*.049,1.105,.166],[t*.074,1.117,.156]],6,4);
-      arc(lapel,.006,[[t*.075,.755,.108],[t*.088,.752,.115],[t*.131,.748,.092],
-        [t*.149,.751,.069],[t*.146,.753,.056]],9,6);
-    }
-    dot('#972f41',0,1.093,.169,.022,.023,.017);
-    for(const [y,z] of [[.812,.125],[.732,.136]]){
-      dot('#171725',0,y,z,.011,.012,.007);
-      dot('#dcb988',-.002,y+.002,z+.006,.006,.006,.003);
-    }
-    // Folded pocket square, two myrtle leaves and a miniature rose.
-    patch(cream,[[[.102,.953,.119],[.166,.959,.067]],[[.116,.979,.112],[.15,.984,.086]]]);
-    arc(lapel,.007,[[.094,.951,.121],[.134,.952,.099],[.163,.956,.069]],5,5);
-    oval('#526347',.147,1.029,.108,.016,.037,.012,0,.44,-.53);
-    oval('#75906b',.117,1.011,.128,.011,.024,.009,0,.32,.5);
-    flower(d,.13,1.034,.142,.03,rose,7,.34);
-    flower(d,.15,1.046,.149,.014,'#fb8c88',5);
-  });
-  // Roll the palm into four fingers with shared webs and a thumb opening.
-  // Local coordinates are millimetres. At street scale we skip intermediate
-  // rings, preserving all five points of contact without extra meshes.
-  function portraitHand(d,role){
-    const flower=role==='flowers',jacket=role==='jacket',front=role==='bride',back=role==='groom';
-    const base=flower?-41:-6,dir=flower||front||role==='left'?1:-1,side=back?-1:1;
-    const color=back||jacket?'#fac6a1':skin;
-    const relief=flower?13:jacket?-4:3;
-    const pos=[],shade=[],fine=[],far=[];
-    function vertex(x,y,z,k){
-      pos.push(dir*(base+x)*.001,y*.001,side*z*.001);
-      shade.push(k);
-      return shade.length-1;
-    }
-    const connect=(a,b,ix,opening=false)=>{
-      for(let i=0;i<a.length;i++){
-        if(opening&&(i>=23||i<2))continue;
-        const j=(i+1)%a.length;
-        ix.push(a[i],a[j],b[i],a[j],b[j],b[i]);
-      }
-    };
-    function close(last,id,ix){
-      for(let i=0;i<last.length;i++)ix.push(last[i],last[(i+1)%last.length],id);
-    }
-    const wrist=vertex(-37,-2,0,.75);
-    let palm,baseRing,thumb;
-    for(const [x,y,z,w,h,f] of [
-      [-34,-2,0,17,12,0],[-24,-1,2,27,21,.03],[-9,0,6,32,23,.17],
-      [10,0,12,35,18,.4],[17,0,18,36,14,.69],[23,0,22,35,10,1]
-    ]){
-      const ring=[];
-      for(let j=0;j<26;j++){
-        const i=j<13?j:25-j,a=TAU*(j+.5)/26,web=i%3===0;
-        const yy=y+mix(w*cos(a),35.2-i*17.6/3,f);
-        const spread=f*f,ridge=(web?.41:.96)*(j<13?1:-1);
-        const zz=z+f*relief+h*mix(sin(a),ridge,spread);
-        ring.push(vertex(x-.0016*yy*yy,yy,zz,.956-.084*web*spread-.093*(j>=13)));
-      }
-      if(palm){
-        const open=x===10;
-        if(open)thumb=[23,24,25,0,1,2].map(i=>palm[i]).concat([2,1,0,25,24,23].map(i=>ring[i]));
-        connect(palm,ring,fine,open);
-        if(x!==-24&&x!==17){connect(baseRing,ring,far,open);baseRing=ring}
-      }else{
-        for(const ix of [fine,far])close(ring.slice().reverse(),wrist,ix);
-        baseRing=ring;
-      }
-      palm=ring;
-    }
-    for(let f=0;f<4;f++){
-      const j=f*3,len=[.931,1,.966,.816][f],mid=26.4-f*17.6;
-      let row=palm.slice(j,j+4).concat(palm.slice(22-j,26-j)),simple=row;
-      const band=[];
-      for(const [x,z,w,bend,keep] of [
-        [29,24,1,.194],[35,25,.974,.116,1],[42,26,1,0],
-        [51,24,.952,-.32,1],[59,19,.939,-.587],[66,13,.825,-.86,1],[69,9,.518,-.947]
-      ]){
-        const ring=[],gold=[];
-        const cx=23+(x-23)*len-.0016*mid*mid,cy=mid-(x-23)*.071;
-        for(let k=0;k<8;k++){
-          const a=TAU*(k+.5)/8,h=8.98*cos(a)*w,r=10*sin(a)*w;
-          const point=s=>[cx-s*r*sin(bend),cy+s*h,z+relief+s*r*cos(bend)];
-          ring.push(vertex(...point(1),.963+.033*sin(a)-.084*Math.abs(cos(a))));
-          if(f===2&&(front||back)&&x<=35){
-            const [u,v,t]=point(1.122);
-            gold.push([dir*(base+u)*.001,v*.001,side*t*.001]);
-          }
-        }
-        if(gold.length)band.push(gold);
-        connect(row,ring,fine);row=ring;
-        if(keep){connect(simple,ring,far);simple=ring}
-      }
-      const tip=vertex(23+48*len-.0016*mid*mid,mid-3,6+relief,.88);
-      close(row,tip,fine);close(simple,tip,far);
-      if(band.length){
-        d.patch(champagne,band,true);
-        if(front){
-          d.dot(champagne,.025,-.009,.038,.006,.006,.004);
-          d.dot(silk,.025,-.009,.041,.004,.004,.003);
-        }
-      }
-    }
-    // Turn from the saddle of the thumb across the index finger.
-    let simple=thumb;
-    for(const [x,y,z,r,bend,keep] of [
-      [1,31,7,14,.27],[6,36,10,14,.72,1],[13,39,11,13,1.09],
-      [22,41,11,12,1.48,1],[30,41,9,11,1.71],[36,39,6,8,1.95,1],[39,38,4,5,2]
-    ]){
-      const ring=[];
-      for(let k=0;k<12;k++){
-        const a=TAU*(k+.5)/12,h=r*sin(a),c=cos(a);
-        ring.push(vertex(x-h*cos(bend),y+h*sin(bend),z-r*c-(flower?.89*x:0),.945-.045*c));
-      }
-      connect(thumb,ring,fine);thumb=ring;
-      if(keep){connect(simple,ring,far);simple=ring}
-    }
-    const end=vertex(41,37,flower?-34:3,.92);
-    close(thumb,end,fine);close(simple,end,far);
-    const g=new T.BufferGeometry();
-    g.setAttribute('position',new T.Float32BufferAttribute(pos,3));
-    if(dir*side<0){fine.reverse();far.reverse()}
-    g.setIndex(fine);g.computeVertexNormals();g.userData.shade=shade;g.userData.far=far;
-    d.put(g,color);
-  }
-  // Reusable upper-arm + forearm rig. Endpoints are articulated in the
-  // subject's own frame, and eased to keep the wrists joined in every pose.
-  function arm(p,color,kind=0,role) {
-    function sleeve({cloth}){
-      const r=kind===0?.045:.069;
-      cloth(color,[[-.156,.001,.001],[-.116,r*.731,r*.731],[0,r,r],[.82,r*.963,r*.963],
-        [.975,r*.921,r*.921],[1.072,r*.85,r*.85],[1.142,r*.664,r*.664],
-        [1.18,r*.372,r*.372],[1.192,.001,.001]],role?16:12);
-    }
-    function cuff({cloth,dot}){
-      if(kind){
-        cloth(color,[[-.024,.053,.053],[0,.061,.061],[.5,.055,.055],[.789,.051,.051],
-          [.817,.049,.049],[.817,.039,.039]],16);
-        cloth(cream,[[.781,.046,.046],[.867,.046,.046],[.882,.043,.043],[.881,.029,.029]],16);
-        if(role)dot(champagne,0,.84,.046,.006,.022,.004);
-      }else{
-        cloth(champagne,[[.714,.034,.034],[.717,.035,.035],[.761,.035,.035],[.773,.032,.032]],16);
-        if(role)for(let i=0;i<16;i++){
-          const a=TAU*i/16;
-          dot(cream,.034*sin(a),.78,.034*cos(a),.006,.026,.006);
-        }
-      }
-      cloth(kind?'#fac6a1':skin,[[0,.039,.039],[.063,.04,.04],[.67,.034,.034],
-        [.846,.032,.032],[.963,.027,.027],[1.039,.018,.018],[1.061,.002,.002]],14);
-    }
-    if(!role)return (d,a,b,e,t,rotation)=>{
-      function place(from,to,draw){
-        const axis=new V(...to).sub(new V(...from)),length=axis.length();
-        d.mount(from,new T.Quaternion().setFromUnitVectors(up,axis.normalize()),[1,length,1],()=>draw(d));
-      }
-      place(a,b,sleeve);place(b,e,cuff);
-      d.mount(e,rotation,[.925,.918,.915],()=>portraitHand(d,t<0?'left':'right'));
-    };
-    const upper=kit(p,sleeve),lower=kit(p,cuff),glove=kit(p,d=>portraitHand(d,role));
-    function align(mesh,p1,p2) {
-      v.set(p2[0]-p1[0],p2[1]-p1[1],p2[2]-p1[2]);
-      mesh.position.fromArray(p1);mesh.scale.y=v.length();
-      mesh.quaternion.setFromUnitVectors(up,v.normalize());
-    }
-    return (a,b,e)=>{
-      align(upper,a,b);align(lower,b,e);
-      glove.position.fromArray(e);
-      if(role==='flowers'){
-        glove.position.copy(bouquet.position);
-        glove.quaternion.copy(bouquet.quaternion);
-      }else if(role==='jacket')glove.rotation.set(0,0,current===2?.044:.46);
-      else{
-        const front=role==='bride',dir=front?1:-1,h=current===2?.58:heartLift;
-        glove.rotation.set(0,(front?-.1:.14)-.254*h,dir*mix(-.55,.23,h));
-        glove.position.z+=(front?.005:-.011)+h*(front?.004:.042);
-      }
-    };
-  }
-  const bL=arm(couple,skin,0,'flowers'), bR=arm(couple,skin,0,'bride');
-  const gL=arm(couple,navy,1,'groom'), gR=arm(couple,navy,1,'jacket');
   const bouquet=kit(couple,d=>{
     const {dot,line,arc,patch}=d;
     for(let k=0;k<18;k++) {
@@ -1777,16 +1394,26 @@ async function buildWedding(B,checkpoint) {
   const keepsake=heart(couple,'#de3357',1);
   const spark1=heart(couple,'#f57283',.316),spark2=heart(couple,'#f7a77d',.205);
   const changes=[];
-  // Guests stand at the shoulders of the photographer, outside the three
-  // framing cones. Their sight lines converge on the wedding couple.
-  function guest(x,z,angle,y,girl,photographer=false) {
-    const p=group(cast,x,y,z);
+  const joint=new V(),elbow=[];
+  function reach(draw,from,to,pole,upper,forearm){
+    joint.fromArray(campusJoint(from,to,pole,upper,forearm,elbow));
+    draw(from,joint.toArray(elbow),to);
+  }
+  // The three guests sight the couple from outside all three framing cones.
+  function guest(x,z,angle,y,key,photographer=false){
+    const p=group(cast,x,y,z),girl=key==='zhixia';
     p.rotation.y=angle;
-    const coat=photographer?'#556d63':girl?'#d4a8bb':'#bfa283';
-    const h=head(p,girl,girl?1.187:1.257,photographer?'#e8b28d':'#ffcaab',girl?'#72462f':'#392d2b',false);
-    if(girl)dress(p,coat,false);else guestSuit(p,coat,'#fcf2da');
-    const place=arm(p,girl?skin:coat,girl?0:1);
-    kit(p,d=>{
+    const subject=performer(p,key,girl?1.03:1.11,!girl),pose=subject.pose;
+    function hold(side,to,pole,palm){
+      const hand=side>0?pose.left:pose.right;
+      reach((_,bend,end)=>{
+        hand.elbow=bend.slice();hand.wrist=end;hand.palm=palm
+      },[side*subject.halfWidth,1.248,0],to,pole,.216,.258);
+    }
+    if(photographer||girl){
+      pose.left.grip=photographer?.368:.192;pose.right.grip=photographer?.068:.205;
+    }
+    if(photographer||girl)kit(p,d=>{
       const {line,arc,box,dot,patch,mount}=d;
       // Radiused corners, rolled edges, and flat front and rear faces.
       function pad(c,x,y,z,w,h,depth,r,b){
@@ -1814,7 +1441,7 @@ async function buildWedding(B,checkpoint) {
       }
       if(photographer){
         const chrome='#939997',rubber='#242833',leather='#865035',trim='#552e26';
-        mount([0,1.225,.312],[0,0,0],[1,1,1],()=>{
+        mount([0,1.338,.237],[0,0,0],[.78,.78,.78],()=>{
           pad('#1b222b',0,0,0,.304,.193,.133,.025,.009);
           pad('#4f5660',0,.082,0,.301,.042,.134,.017,.004);
           pad(rubber,.124,-.006,.03,.082,.18,.142,.029,.012);
@@ -1846,11 +1473,11 @@ async function buildWedding(B,checkpoint) {
           dot('#638eaa',-.007,-.036,.217,.009,.005,.002);
           dot('#cf5552',.072,.047,.068,.007,.007,.003);
         });
-        strap('#402d28',[[-.146,1.25,.308],[-.134,1.184,.303],[-.095,.966,.195],[.008,.8,.165],
-          [.13,.927,.181],[.133,1.162,.265],[.139,1.268,.312]],.011,new V(1,.3,.29));
-        strap(leather,[[-.117,.626,-.222],[.019,.816,-.15],[.14,.976,-.086],[.152,.993,.027],
-          [.152,.931,.099],[.033,.748,.143],[-.156,.601,.091],[-.267,.585,-.091]],.018,new V(1,-.93,.067));
-        mount([-.181,.538,-.149],[.035,.447,.114],[1,1,1],()=>{
+        strap('#402d28',[[-.109,1.356,.237],[-.087,1.242,.181],[-.068,1.054,.178],[.008,.992,.173],
+          [.113,1.072,.192],[.127,1.218,.226],[.114,1.371,.237]],.009,new V(1,.3,.29));
+        strap(leather,[[-.145,.843,-.182],[.032,1.051,-.136],[.114,1.314,-.115],[.119,1.402,-.005],
+          [.112,1.306,.1],[.024,1.057,.14],[-.164,.86,.141],[-.259,.808,-.094]],.017,new V(1,-.93,.067));
+        mount([-.195,.777,-.136],[.035,.447,.114],[.94,.94,.94],()=>{
           pad(trim,0,.005,0,.224,.157,.105,.032,.014);
           pad(leather,0,-.012,-.025,.222,.152,.094,.032,.014);
           pad(trim,0,.033,-.065,.23,.117,.037,.029,.01);
@@ -1867,10 +1494,11 @@ async function buildWedding(B,checkpoint) {
             dot(champagne,x,-.037,-.1,.005,.005,.003);
           }
         });
-        place(d,[-.174,.904,0],[-.204,.967,.234],[-.107,1.147,.445],-1,[-.06,-.19,-.211]);
-        place(d,[.174,.904,0],[.233,1.009,.187],[.171,1.236,.395],1,[.01,.121,-.186]);
-      }else if(girl){
-        mount([-.085,1.076,.348],[-.082,0,.075],[1,1,1],()=>{
+        // Support the lens from below and wrap the other hand over the front grip.
+        hold(-1,[-.0767,1.2508,.3246],[-.29,.891,.154],[.232,-.344,1.781]);
+        hold(1,[.1685,1.3087,.2635],[.27,.9,.134],[-1.73,.564,-.54]);
+      }else{
+        mount([-.058,1.264,.338],[-.082,0,.075],[.8,.8,.8],()=>{
           pad('#985965',0,0,0,.117,.205,.024,.02,.005);
           pad('#f1c4aa',0,0,.007,.113,.202,.014,.018,.004);
           pad('#263049',0,0,-.011,.109,.197,.007,.016,.002);
@@ -1885,26 +1513,27 @@ async function buildWedding(B,checkpoint) {
           }
           dot(cream,.021,.074,.015,.006,.006,.002);
         });
-        place(d,[-.167,.883,0],[-.214,.772,.182],[-.151,1.026,.356],-1,[-.11,-.187,.19]);
-        place(d,[.167,.883,0],[.154,.767,.188],[-.016,1.017,.358],1,[-.12,.15,-.23]);
-      }else{
-        place(d,[-.18,.91,0],[-.256,.736,.098],[-.031,.856,.319],-1,[.135,.22,1.11]);
-        place(d,[.18,.91,0],[.225,.748,.113],[.038,.874,.309],1,[.1,-.09,-1.08]);
+        // Thumb pads behind the screen, fingers folded over the case.
+        hold(-1,[-.1169,1.205,.2875],[-.245,.972,.153],[-2.228,-.441,-.036]);
+        hold(1,[.0133,1.2147,.291],[.172,.944,.207],[-2.21,.345,-.121]);
       }
     });
-    p.scale.setScalar(photographer?.984:girl?.966:.95);
+    else{
+      hold(-1,[-.071,1.012,.233],[-.239,.945,.031],[-1.33,.52,1.253]);
+      hold(1,[.075,1.044,.222],[.229,.916,.059],[-1.19,-.52,-1.281]);
+    }
     changes.push((t,posing)=>{
       const nod=photographer||posing?0:smooth((sin(t*.937+x)-.65)/.35);
-      h.pivot.rotation.x=.052*nod;
-      h.pivot.rotation.z=.033*sin(t*1.52+z)+(girl?.074:0);
-      h.pivot.rotation.y=.04*sin(t*.913+x)+.084*nod*(girl?1:-1);
-      if(!photographer)h.eyes.scale.y=posing?1:1-.932*pow(Math.max(0,cos(1.933*t+x)),111);
+      pose.head[0]=photographer?-.043:(girl?.128:-.064)+.052*nod;
+      pose.head[1]=photographer?-.042:(girl?-.129:.044)+.032*sin(t*.913+x)+.084*nod*(girl?1:-1);
+      pose.head[2]=photographer?.037:.033*sin(t*1.52+z)+(girl?.074:0);
+      pose.blink=posing?0:pow(Math.max(0,cos(1.933*t+x)),111)
     });
     wall.block(x,z,.48,.478);
   }
-  guest(.423,5.622,-PI+.606,.026,false,true);
-  guest(-6.338,4.371,2.391,.221,true);
-  guest(2.285,4.353,-2.164,.221,false);
+  guest(.423,5.622,-PI+.606,.026,'jiangxu',true);
+  guest(-6.338,4.371,2.391,.221,'zhixia');
+  guest(2.285,4.353,-2.164,.221,'wenyu');
   wall.block(-3.022,.718,1.315,.742);
   // Feathered contact shadows keep the figures seated on the pebble bed
   // even when the global shadow cascade is in the low-power preset.
@@ -1945,71 +1574,116 @@ async function buildWedding(B,checkpoint) {
   // The photographer leaves the wall to the visitors during a posed portrait.
   // The change is local to this view and never moves the permanent actors.
   let studio='',current=0,elapsed=0,heartLift=0;
-  const shoulder=(p,t,h,w)=>[p.position.x+w*t*cos(p.rotation.y),h,p.position.z-w*t*sin(p.rotation.y)];
-  // Solve a two-link arm to the actual contact point. The pole controls
-  // which way each elbow bends as the couple raises the heart together.
-  const axis=new V(),joint=new V(),elbow=[];
-  function reach(draw,from,to,pole,upper,forearm){
-    axis.fromArray(to).sub(joint.fromArray(from));
-    const distance=axis.length();
-    axis.multiplyScalar(1/distance);
-    joint.fromArray(pole).sub(v.fromArray(from));
-    joint.addScaledVector(axis,-joint.dot(axis)).normalize();
-    const along=(distance*distance+upper*upper-forearm*forearm)/(2*distance);
-    joint.multiplyScalar(sqrt(Math.max(0,upper*upper-along*along))).addScaledVector(axis,along).add(v);
-    draw(from,joint.toArray(elbow),to);
+  // Keep the contact points fixed as the actors turn towards each other.
+  // Convert the two IK joints back into the unscaled local skeleton frame.
+  const wristVector=new V(),palmQ=new T.Quaternion(),palmE=new T.Euler();
+  function arm({root,pose,halfWidth,scale},side){
+    const hand=side>0?pose.left:pose.right;
+    const shoulder=[0,1.248*scale,0],w=side*halfWidth*scale,local=new T.Quaternion();
+    function point(p,out){
+      wristVector.fromArray(p).sub(root.position).applyQuaternion(local).multiplyScalar(1/scale).toArray(out);
+    }
+    function send(_,bend,end){
+      point(bend,hand.elbow);point(end,hand.wrist)
+    }
+    return (target,pole,rx,ry,rz,frame)=>{
+      shoulder[0]=root.position.x+w*cos(root.rotation.y);
+      shoulder[2]=root.position.z-w*sin(root.rotation.y);
+      local.copy(root.quaternion).invert();
+      reach(send,shoulder,target,pole,.216*scale,.258*scale);
+      palmQ.setFromEuler(palmE.set(rx,ry,rz));
+      if(frame)palmQ.premultiply(frame);
+      palmQ.premultiply(local);
+      palmE.setFromQuaternion(palmQ);
+      hand.palm[0]=palmE.x;hand.palm[1]=palmE.y;hand.palm[2]=palmE.z;
+    }
   }
+  const bouquetHand=arm(she,-1),brideHand=arm(she,1),groomHand=arm(he,-1),lapelHand=arm(he,1);
   const handle=new V(),gripPoint=[];
-  function holdFlowers(shoulder,pole){
-    handle.set(-.051,0,-.003).applyQuaternion(bouquet.quaternion).add(bouquet.position);
-    reach(bL,shoulder,handle.toArray(gripPoint),pole,.22,.217);
+  function holdFlowers(pole){
+    // Keep the palm tangent to the silk binding as the bouquet tilts.
+    handle.set(-.0636,-.0108,-.0228).applyQuaternion(bouquet.quaternion).add(bouquet.position);
+    bouquetHand(handle.toArray(gripPoint),pole,-1.432,-.277,.534,bouquet.quaternion);
   }
-  function poseAt(t){
+  function heartGrip(t,start,x,y,z){
+    if(t){
+      handle.set(x,y,z).applyQuaternion(keepsake.quaternion).add(keepsake.position);
+      start[0]=mix(start[0],handle.x,t);
+      start[1]=mix(start[1],handle.y,t);
+      start[2]=mix(start[2],handle.z,t);
+    }
+    return start;
+  }
+  const actorsReady=()=>typeof CampusCast!=='undefined'&&CampusCast.ready;
+  function poseAt(t,dt=0,lod=0){
+    // World construction can finish before the compressed models arrive.
+    // Create the five instances once, when the south gate first enters view.
+    if(!actorsReady())return;
     const tilt=sin(t*1.163), sway=sin(t*2.022), pulse=.5+.5*sin(t*2.328);
     const side=current===2,h=heartLift,offset=side?.296:mix(.36,.315,h);
     bride.position.set(-offset,0,.011);groom.position.set(offset,0,-.023);
     bride.rotation.y=(side?.65:mix(.145,.125,h))+.012*tilt;
     groom.rotation.y=-(side?.68:mix(.167,.114,h))+.015*tilt;
-    hBride.pivot.rotation.set(side?-.113:.024*tilt,(side?.388:-.077)+.031*tilt,side?-.116:-.104+.019*sway);
-    hGroom.pivot.rotation.set(side?.112:.019*sway,(side?-.367:.076)+.025*sway,side?.094:.086+.018*tilt);
-    hBride.pivot.position.y=brideHead+.005*sin(2.164*t);
-    hGroom.pivot.position.y=groomHead+.005*sin(1.903*t);
     const posing=typeof mode!=='undefined'&&(mode?.kind==='wed'||mode?.kind==='camera');
-    hBride.eyes.scale.y=posing?1:1-.938*pow(Math.max(0,cos(1.71*t+2.638)),129);
-    hGroom.eyes.scale.y=posing?1:1-.945*pow(Math.max(0,cos(1.92*t+1.716)),132);
-    veil.rotation.z=.017*sway;veil.rotation.x=.018*tilt;
-    veil.position.x=.024*tilt;veil.position.y=1.515+.006*sway;
-    const b0=shoulder(bride,-1,1.006,.165),b1=shoulder(bride,1,1.006,.165);
-    const g0=shoulder(groom,-1,1.064,.194),g1=shoulder(groom,1,1.064,.194);
+    const bh=she.pose.head,gh=he.pose.head;
+    bh[0]=side?-.129:.009*tilt;
+    bh[1]=(side?.488:-.098)+.027*tilt;
+    bh[2]=side?-.084:-.081+.018*sway;
+    gh[0]=side?.153:.013*sway;
+    gh[1]=(side?-.446:.125)+.023*sway;
+    gh[2]=side?.063:.065+.012*tilt;
+    she.pose.blink=posing?0:pow(Math.max(0,cos(1.71*t+2.638)),129);
+    he.pose.blink=posing?0:pow(Math.max(0,cos(1.92*t+1.716)),132);
+    comb.rotation.set(...bh);
+    veil.position.copy(anchor).applyQuaternion(comb.quaternion).add(comb.position);
+    veil.rotation.set(.027+.018*tilt,bh[1]*.39,.017*sway);
     keepsake.visible=h>.035;
     spark1.visible=spark2.visible=side||h>.6;
     spark1.scale.setScalar(side?1:smooth((h-.6)/.4));
     spark2.scale.setScalar(side?1:smooth((h-.75)/.25));
+    she.pose.right.grip=.356;he.pose.left.grip=side?.48:.16;
+    // Open the hands before the expanding bevel reaches the thumbs.
+    const take=h?smooth(h/.64):0;
+    she.pose.left.grip=he.pose.right.grip=side?.56:mix(.11,.06,take);
     if(side){
-      reach(bR,b1,[-.031,.875,.162],[-.121,.711,.034],.218,.217);
-      reach(gL,g0,[.034,.879,.169],[.133,.71,.042],.238,.231);
-      reach(gR,g1,[.084,.891,.258],[.455,.63,.337],.238,.231);
-      bouquet.position.set(-.012,.891+.006*sway,.203);
-      bouquet.rotation.set(.236,.047*tilt,-.075+.034*sway);
-      holdFlowers(b0,[-.457,.618,.312]);
+      brideHand([-.0818,1.08,.1645],[-.159,.827,.09],-1.59,.069,1.171);
+      groomHand([.0875,1.085,.1645],[.172,.807,.081],-1.536,-.099,-1.103);
+      lapelHand([.149,1.097,.285],[.447,.81,.247],-1.303,.188,-1.225);
+      bouquet.position.set(-.014,1.105+.006*sway,.291);
+      bouquet.rotation.set(.179,.047*tilt,-.064+.031*sway);
+      holdFlowers([-.448,.805,.293]);
     }else{
-      // Both wrists travel along the same eased arc. Pin the two palms
-      // to the lower lobes, including the very first frame of the lift.
-      const wrist=mix(.711+.009*tilt,1.017+.016*pulse,h),depth=mix(.165,.343,h);
-      keepsake.position.set(0,wrist+.048,depth-.023);
-      keepsake.rotation.set(.02,.04*tilt,.026*sway);
+      // Both palms follow one eased arc, from holding hands to lifting
+      // the shared heart. The bouquet dips to keep their faces visible.
+      const wrist=mix(1.004+.009*tilt,1.219+.016*pulse,h),depth=mix(.19,.313,h);
+      keepsake.position.set(0,wrist+.047,depth-.018);
+      keepsake.rotation.set(.02*h,.04*tilt*h,.026*sway*h);
       keepsake.scale.setScalar((1+.042*pulse)*smooth((h-.035)/.81));
-      reach(bR,b1,[mix(-.029,-.098,h),wrist,depth],[-.136,.629,.011],.218,.217);
-      reach(gL,g0,[mix(.03,.096,h),wrist+.002,depth+.008],[.139,.649,-.001],.238,.231);
-      const bx=mix(-.474,-.513,h),by=mix(.904,.766,h)+.009*sway;
-      bouquet.position.set(bx,by,.304);bouquet.rotation.set(.32,.058*tilt,.332+.096*sway);
-      holdFlowers(b0,[-.684,.669,.091]);
-      reach(gR,g1,[groom.position.x+.146,.742+.005*tilt,.135],[groom.position.x+.293,.737,.008],.238,.231);
+      // Stagger the clasp in depth. As the heart grows, shift each grip
+      // with its edge in the tilted prop frame without scaling the hand.
+      const turn=h&&keepsake.quaternion,grow=.138*Math.max(-.132,keepsake.scale.x-1);
+      const left=heartGrip(take,[-.081,wrist+.002,depth+.017],-.1859-grow,-.052,.0106);
+      const right=heartGrip(take,[.089,wrist+.008,depth-.021],.2043+grow,-.0386,.0128);
+      brideHand(left,[-.213,.873,.075],mix(-.37,-2.433,take),-.12*take,mix(.947,.669,take),turn);
+      groomHand(right,[.215,.888,.065],mix(-.26,-2.518,take),.016*take,mix(-.87,-.662,take),turn);
+      bouquet.position.set(mix(-.474,-.506,h),mix(1.076,.972,h)+.008*sway,.326);
+      bouquet.rotation.set(.299,.054*tilt,.254+.063*sway);
+      holdFlowers([-.667,.836,.088]);
+      lapelHand([groom.position.x+.17,.906+.004*tilt,.163],[groom.position.x+.241,.876,-.032],-.56,.094,-.166);
     }
-    spark1.position.set(side?.047:-.035,1.751+.033*tilt,.052);
-    spark2.position.set(side?-.057:.073,1.818+.032*sway,.067);
+    spark1.position.set(side?.047:-.035,1.779+.033*tilt,.052);
+    spark2.position.set(side?-.057:.073,1.849+.032*sway,.067);
     spark1.rotation.z=-.186+.09*sway;spark2.rotation.z=.316+.078*tilt;
     for(const change of changes)change(t,posing);
+    for(const player of actors){
+      if(!player.actor){
+        player.actor=CampusCast.actor(player.key,{lod});
+        player.root.add(player.actor.mesh);
+      }else if(player.lod!==lod)player.actor.level(lod);
+      player.lod=lod;
+      player.pose.time=t;player.pose.dt=dt;
+      player.actor.pose(player.pose);
+    }
     falling.forEach(([x,y,z,phase,r],i)=>{
       const rot=phase+t*.822;
       const h=3.76-((y+t*(.231+.078*Math.abs(cos(phase))))%3.72);
@@ -2022,15 +1696,18 @@ async function buildWedding(B,checkpoint) {
     });
     petals.instanceMatrix.needsUpdate=true;
   }
-  poseAt(0);
+  cast.visible=false;
   const focus=world(-3.023,1+lift,.704);
   let reduced=false;
   B.tick((t,dt,ctx)=>{
     const d2=Math.min((ctx.x-X)**2+(ctx.z-Z)**2,(ctx.camera.position.x-X)**2+(ctx.camera.position.z-Z)**2);
+    if((ctx.indoor||d2>142**2)&&actors[0].actor)for(const player of actors){
+      player.actor.mesh.removeFromParent();player.actor.dispose();player.actor=null;
+    }
     backdrop.visible=!ctx.indoor && d2<360**2;
     inlays.visible=backdrop.visible&&d2<145**2;
     flag(t,backdrop.visible&&d2<258**2);
-    cast.visible=!ctx.indoor && d2<118**2 && (!studio||studio==='wed');
+    cast.visible=!ctx.indoor&&d2<118**2&&(!studio||studio==='wed')&&actorsReady();
     if(!backdrop.visible)return;
     if(d2<77**2&&ctx.season!==3)leafProjection();
     pebbles.visible=d2<52**2;
@@ -2059,7 +1736,10 @@ async function buildWedding(B,checkpoint) {
         reduced=distant;
         for(const {g,fine,coarse} of ranges)g.setDrawRange(distant?fine:0,distant?coarse:fine);
       }
-      elapsed=t;poseAt(t)
+      if(!distant||!actors[0].actor||!elapsed||t<elapsed||t-elapsed>=1/12){
+        const lod=studio==='wed'?0:span2>420?3:span2>72?2:distant?1:0;
+        poseAt(t,distant&&t>elapsed?Math.min(.12,t-elapsed):dt,lod);elapsed=t
+      }
     }
   });
   const spot=world(-4.52,0,6.58);

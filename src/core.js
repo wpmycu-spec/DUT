@@ -217,7 +217,12 @@ function floorAt(x,z,fromY=Infinity){
   const lower=boyuanTube.probe(x,z,fromY);
   if(lower!==null)return lower;
  }
- const g=terrain(x,z);let h=g;
+ const g=terrain(x,z);
+ // Sole, tyre and shadow probes often sample the same empty pavement.
+ // Only the campus floor owns this index. Custom road surfaces keep
+ // their own height rules. The mask covers every deck and its margins.
+ if(!(routeCells.at(x,z)&routeDeck))return g;
+ let h=g;
  for(const it of walkable.at(x,z)){
   if(it.h<=h||it.clearance&&it.h-fromY>2&&it.h-g>2.5)continue;
   if(contains2(it,x,z,.017))h=it.surface?max(h,it.surface(x,z)):it.h;
@@ -292,7 +297,8 @@ function canTakeOff(p){
   !(typeof boyuanTube!=='undefined'&&boyuanTube.inside(p.x,p.z,p.y))
 }
 // Shared by the game and street preview. Indoor corridors use shorter strides.
-function walkingSpeed(inside,fast,pace=5.6){
+function walkingSpeed(inside,fast,pace=5.6,stroll=false){
+ if(stroll&&!fast)return 1.45;
  return inside?(fast?5.8:3.4):fast?9.4:pace
 }
 // Hold the low speed through takeoff, then ease to full cruise at 10.5 m.

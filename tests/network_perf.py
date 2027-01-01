@@ -203,6 +203,40 @@ def equivalence():
           " unchanged frames and delayed full/v1/v2 reconstruction")
 
 
+def view_limit_transition():
+    # Cross the 49-neighbor limit in both directions while a slow viewer
+    # holds the earlier snapshot. A different room must never consume a slot.
+    h, players = host(51)
+    try:
+        viewer, mover, entrant = players[0], players[1], players[-1]
+        for i,p in enumerate(players[:-1]):
+            pose(h,p,i)
+        pose(h,entrant,50,room="read",x=5000)
+        h.publish()
+        prior = viewer.packet
+        expected = [p.uid for p in players[1:-1]]
+        assert list(prior) == expected and not entrant.packet
+        saved = social.Community.frame(None, prior, 0)
+        pose(h,entrant,50,x=.001)
+        h.publish()
+        active = viewer.packet
+        assert set(active) == set(expected[:-1]) | {entrant.uid}
+        verify_frame(prior, active, 2)
+        assert social.Community.frame(prior, active, 3) == social.Community.frame(prior, active, 2)
+        pose(h,mover,1,x=-.001,y=2.125,z=-0.0,yaw=-.23)
+        entrant.invisible = True
+        h.publish()
+        assert list(viewer.packet) == expected and not entrant.packet
+        assert b'"x":-0.001,"y":2.125,"z":-0.0,"yaw":-0.23,' in mover.pose_bytes
+        assert b',-0.001,2.125,-0.0,-0.23,' in mover.sample[2]
+        assert social.Community.frame(None, prior, 0) == saved
+        for version in (0,1,2):
+            verify_frame(prior, viewer.packet, version)
+    finally:
+        h.social.close()
+    print("PASS  50/51/50 occupancy, hidden entrant, stable decimals and delayed motion")
+
+
 def request(p, row):
     h = p.handler.server
     body = social.encode(row)
@@ -335,6 +369,7 @@ def main():
     if not 2 <= opt.clients <= social.MAX_WORLD or min(opt.rounds,opt.publications) < 0:
         ap.error("expected 2 to 200 clients and non-negative rounds")
     equivalence()
+    view_limit_transition()
     request_compatibility()
     if opt.publications:
         publications(opt.clients,opt.publications)

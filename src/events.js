@@ -676,7 +676,7 @@ const eventsUI=(()=>{
  // Temporary crowd-safe scenery. Small repeated parts are instanced within
  // each moving subassembly. No scene geometry survives a finished session.
  function stage(s){
-  const root=new T.Group(),shapes=new Map(),mats=new Map(),parts=new Map(),updates=[];
+  const root=new T.Group(),shapes=new Map(),mats=new Map(),parts=new Map(),updates=[],artists=[];
   // Temporary props participate in normal walking and bike collision checks.
   // Keep exact references so clearing a scene never removes a campus object.
   const temporary=new Set();
@@ -763,6 +763,10 @@ const eventsUI=(()=>{
   function dispose(){
    scene.remove(root);
    clearProps();
+   // Actor materials and geometry are shared with the rest of the campus.
+   // Detach them before disposing of lights, signs and instruments.
+   for(const actor of artists){actor.mesh.removeFromParent();actor.dispose()}
+   artists.length=0;
    const assets=new Set([...mats.values(),...shapes.values()]);
    root.traverse(o=>{
     if(o.geometry)assets.add(o.geometry);
@@ -855,43 +859,82 @@ const eventsUI=(()=>{
     const b=group(g,(i-14)*.33,1.08,-1.69);
     box(b,glow[i%4],0,.48,0,.21,.96,.046);bars.push(b);
    }
-   // Small original clay figures. The rocking bodies and hands animate to
-   // the same 96 BPM reference as the player, independent of graphics FPS.
-   const band=[];
-   for(let i=0;i<3;i++){
-    const p=group(g,(i-1)*3.12,.668,i===1?.66:.1),d=group(p);
-    band.push(d);const shirt=[pine,red,'#6d599a'][i],hair=['#361f2a','#253645','#713c34'][i],skin='#ffe0be';
-    for(const j of sides){
-     cyl(p,blue,j*.184,.34,0,.113,.61);orb(p,cream,j*.184,.087,.06,.155,.113,.203);
-     pole(d,shirt,[j*.26,1.02,0],[j*.434,.79,.16],.117);
-     pole(d,skin,[j*.434,.79,.16],[j*.261,.93,.32],.078);
-     orb(d,skin,j*.26,.94,.32,.106);
-    }
-    orb(d,shirt,0,.778,0,.388,.473,.291);cyl(d,cream,0,1.123,0,.251,.104);
-    orb(d,skin,0,1.606,0,.476,.473,.433);
-    orb(d,skin,0,1.503,.417,.03,.041,.031);
-    orb(d,hair,0,1.77,-.084,.514,.427,.475);
-    for(let j=-2;j<=2;j++)orb(d,hair,j*.176,1.855-.03*j*j,.278-.036*j*j,.174,.151,.151);
-    for(const j of sides){
-     // Press the eyes and blush into the clay along the cheek normal.
-     part(d,'ball',ink,j*.167,1.554,.396,.041,.063,.019,new T.Quaternion().setFromAxisAngle(W,.34*j));
-     part(d,'ball','#ff9c95',j*.265,1.477,.326,.078,.035,.015,new T.Quaternion().setFromAxisAngle(W,.65*j));
-     orb(d,hair,j*.436,1.656,.019,.112,.229,.13);
-    }
-    part(d,'ball','#913e46',0,1.437,.396,.054,.033,.017,0,.35);
-    if(i===1){
-     pole(p,ink,[0,.02,.57],[0,1.34,.57],.028);cyl(p,ink,0,.036,.57,.19,.043);
-     pole(p,ink,[0,1.34,.57],[0,1.46,.41],.062);orb(p,'#8f9694',0,1.45,.43,.084);
-    }else if(i===0){
-     const axe=group(d,0,.885,.372);axe.rotation.z=.52;
-     orb(axe,'#ecaa59',-.246,0,0,.242,.319,.10);orb(axe,'#ecaa59',.025,0,0,.221,.236,.095);
-     orb(axe,'#693a35',-.157,0,.103,.083,.089,.025);
-     box(axe,'#8d5f3c',.446,0,0,.783,.095,.075);box(axe,gold,.876,0,0,.166,.126,.088);
-     for(const j of sides)box(axe,cream,.296,j*.022,.112,1.13,.01,.01);
-    }else{
-     box(p,ink,0,.854,.426,1.78,.182,.54);
-     for(let j=0;j<16;j++)box(p,cream,(j-7.5)*.1,.952,.47,.095,.052,.359);
-     for(const j of sides)pole(p,ink,[j*.69,.025,.41],[-j*.6,.84,.41],.052);
+   // Three players on the same metre grid as their instruments. Only the
+   // hands follow the keys and strings. Shoes stay planted on the stage.
+   const band=['jiangxu','taotao','zhixia'].map((key,i)=>{
+    const mount=group(g,(i-1)*3.12,.68,i===1?.66:.1),scale=i?1.031:1.116;
+    return {key,mount,scale,pose:{left:{},right:{},body:[0,0,0],head:[0,0,0]}}
+   });
+   const guitar=group(band[0].mount,0,1.014,.249);
+   guitar.rotation.z=.371;
+   // Walnut sides, a light binding, six tuners and a rosewood bridge.
+   for(const [x,y,w,h] of [[-.216,-.02,.19,.216],[.01,.01,.157,.172]]){
+    orb(guitar,'#783b27',x,y,0,w,h,.071);
+    orb(guitar,cream,x,y,.028,w*.966,h*.966,.054);
+    orb(guitar,'#d98c51',x,y,.04,w*.93,h*.925,.048);
+   }
+   orb(guitar,ink,-.118,0,.084,.065,.065,.009);
+   ring(guitar,cream,-.118,0,.096,.067);
+   box(guitar,'#59352d',-.264,0,.093,.032,.125,.021);
+   box(guitar,'#774532',.311,0,.03,.631,.072,.05);
+   box(guitar,'#422d29',.311,0,.065,.623,.063,.018);
+   box(guitar,'#834a30',.685,0,.047,.146,.085,.035);
+   for(let i=0;i<15;i++)box(guitar,'#dac9a9',.604-.039*i,.001,.076,.004,.065,.005);
+   for(const j of sides)for(let i=0;i<3;i++)
+    cyl(guitar,gold,.644+.043*i,.047*j,.049,.011,.018);
+   for(let i=0;i<6;i++)box(guitar,cream,.195,(i-2.5)*.009,.091,.918,.0019,.0019);
+   const mic=band[1].mount;
+   pole(mic,ink,[0,.02,.332],[0,1.302,.332],.013);
+   cyl(mic,ink,0,.019,.332,.134,.026);
+   cyl(mic,gold,0,1.29,.332,.021,.025);
+   pole(mic,ink,[0,1.297,.332],[0,1.382,.214],.023);
+   orb(mic,'#868e97',0,1.394,.191,.043);
+   ring(mic,'#3c4556',0,1.394,.191,.043,.62);
+   const keys=band[2].mount;
+   box(keys,ink,0,.958,.386,1.38,.126,.432);
+   box(keys,'#a54344',0,1.026,.517,1.367,.03,.121);
+   for(let i=0;i<26;i++){
+    const x=(i-12.5)*.049;
+    box(keys,cream,x,1.026,.319,.0465,.043,.234);
+    if(i<25&&i%7!==2&&i%7!==6)box(keys,'#202432',x+.0245,1.056,.364,.026,.039,.143);
+   }
+   for(const j of sides)pole(keys,ink,[j*.515,.025,.387],[-j*.466,.912,.387],.031);
+   let lastTime;
+   function play(t,a,b){
+    if(typeof CampusCast==='undefined'||!CampusCast.ready)return;
+    const dt=lastTime==null?0:clamp(t-lastTime,0,.1);lastTime=t;
+    for(const [i,{key,mount,scale,pose}] of band.entries()){
+     if(!artists[i]){
+      const actor=artists[i]=CampusCast.actor(key,{lod:0});
+      actor.mesh.scale.setScalar(scale);mount.add(actor.mesh);
+     }
+     pose.time=t;pose.dt=dt;
+     pose.head[0]=(i===2?.263:i===0?.106:-.067)+.055*sin(a+.41*i)*b;
+     pose.head[1]=.112*sin(a*.25+.51*i)*b;
+     pose.head[2]=.062*sin(a*.5+i)*b;
+     pose.blink=b*max(0,1-abs((t+i*1.65)%4.07-.11)/.098);
+     const lean=pose.body[0]=i===2?.102:i===0?.043:.018;
+     const hip=[0,.843,0];
+     function hand(side,wrist,palm,grip,pole){
+      campusArm(side>0?pose.left:pose.right,side,i===0,wrist.map(k=>k/scale),
+       pole||[side*.312,.941,.105],palm,grip,hip,lean);
+     }
+     if(i===0){
+      const slide=.036*sin(a*.25)*b,stroke=.059*sin(a)*b;
+      guitar.rotation.z=.371+.018*sin(a*.5)*b;
+      const at=(x,y,z)=>[x*cos(guitar.rotation.z)-y*sin(guitar.rotation.z),
+       1.014+x*sin(guitar.rotation.z)+y*cos(guitar.rotation.z),.249+z];
+      hand(1,at(.385+slide,-.06,.003),[-2.88,-.119,-.266],.76,[.385,.951,.118]);
+      hand(-1,at(-.161,.063+stroke,.127),[-.384,.089,.532],.4,[-.308,1.015,.114]);
+     }else if(i===1){
+      const wave=sin(a*.5)*b;
+      hand(-1,[-.044,1.213,.311],[-2.04,.183,.535],.84);
+      hand(1,[.355+.046*wave,1.133+.156*wave,.253],[-1.72-.61*wave,-.498,-.517],.117);
+     }else for(const side of sides){
+      const key=.061*sin(a*.5+side)*b,press=.012*cos(2*a+side)*b;
+      hand(side,[side*.157+key,1.103+press,.243],[-1.08,-side*1.31,-side*.062],.16)
+     }
+     artists[i].pose(pose);
     }
    }
    const cones=[];
@@ -909,7 +952,7 @@ const eventsUI=(()=>{
     const a=TAU*(u-s.startMusic)/BEAT,b=reduceMotion()?0:1;
     bars.forEach((o,i)=>{o.scale.y=.32+(1.04+sin(.61*i+a*.5)*.58+sin(.83*i-a)*.30)*(.54+b*.31)});
     cones.forEach((o,i)=>{o.rotation.z=.51*sin(i*1.86+a*.104)});
-    band.forEach((o,i)=>{o.rotation.z=sin(i*.931+a*.5)*.076*b;o.position.y=(1-cos(a))*.041*b});
+    play(t,a,b);
    });
   }
   function race(){
@@ -988,22 +1031,57 @@ const eventsUI=(()=>{
       }
      }
     }
-    const hat=group(root),square=group(hat,0,0,0,PI/4);
-    const ratio=studentModelScale((profile.look>>>10)&7);
-    hat.scale.setScalar(ratio);
-    box(square,'#1f243b',0,.022,0,.541,.036,.528);
-    cyl(hat,'#262c43',0,-.054,0,.226,.122);
-    pole(hat,gold,[0,.051,0],[-.287,.042,.108],.008);
-    pole(hat,gold,[-.287,.042,.108],[-.287,-.026,.171],.007);
-    cyl(hat,gold,-.287,-.092,.171,.019,.132);
+    // Keep the lofted cap in the event scene even in first person. Take
+    // off from the actual graduate and only seek the head on final approach.
+    const caps=new Map(),start=new T.Object3D(),land=new T.Object3D();
+    const target=new T.Matrix4(),spin=new T.Quaternion(),turn=new T.Euler();
+    let prop,launched;
+    function headFrame(out){
+     const body=avatars?.actor('self')?.getObjectByName(prop.key);
+     const head=body?.skeleton?.getBoneByName('Skull');
+     if(head){
+      body.updateWorldMatrix(true,false);
+      target.multiplyMatrices(body.matrixWorld,head.matrixWorld);
+      target.decompose(out.position,out.quaternion,out.scale);
+      out.translateY(prop.rise*out.scale.y);
+     }else{
+      const ratio=studentModelScale((profile.look>>>10)&7);
+      out.position.set(walker.x,walker.y+prop.pivot*ratio,walker.z);
+      out.rotation.set(0,walker.facing,0);
+      out.scale.setScalar(ratio);
+     }
+    }
     updates.push((t,u)=>{
-     const a=(u-s.celebrate)/CAP_TIME;hat.visible=a>=0&&a<=1;
-     if(hat.visible){
-      // One slow-motion parabolic throw. The graduate's actual cap is hidden
-      // during the arc and reappears on landing, even after a camera switch.
-      const wave=sin(PI*a);
-      hat.position.set(walker.x+.529*wave,walker.y+1.685*ratio+4.79*a*(1-a),walker.z-.25*wave);
-      if(!reduceMotion())hat.rotation.set(.63*wave,a*TAU,-.52*sin(a*TAU));
+     const a=(u-s.celebrate)/CAP_TIME;
+     if(prop)prop.mesh.visible=false;
+     if(a<0||a>=1||typeof CampusCast==='undefined'||!CampusCast.ready)return;
+     if(launched!==s.celebrate){
+      const key=CampusCast.get(profile.character).male?'graduate':'alumna';
+      prop=caps.get(key);
+      if(!prop){
+       prop=CampusCast.mortarboard(key);
+       if(!prop)return;
+       root.add(prop.mesh);caps.set(key,prop);
+      }
+      headFrame(start);
+      launched=s.celebrate;
+     }
+     const hat=prop.mesh,arc=4*a*(1-a),ease=T.MathUtils.smoothstep(a,.68,1);
+     hat.visible=true;
+     hat.position.copy(start.position);
+     hat.quaternion.copy(start.quaternion);
+     hat.scale.copy(start.scale);
+     if(ease>0){
+      headFrame(land);
+      hat.position.lerp(land.position,ease);
+      hat.quaternion.slerp(land.quaternion,ease);
+      hat.scale.lerp(land.scale,ease);
+     }
+     hat.position.y+=1.1975*arc;
+     if(!reduceMotion()){
+      hat.position.x+=.346*arc;
+      hat.position.z-=.164*arc;
+      hat.quaternion.multiply(spin.setFromEuler(turn.set(.39*arc,a*TAU,-.31*sin(a*TAU))));
      }
     });
    }

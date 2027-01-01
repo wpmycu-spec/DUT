@@ -1,109 +1,141 @@
-// node tests/gentian.cjs — exercise the real wardrobe, skin and bicycle rig.
+// Exercise both atelier drawings through the same loader, studio and
+// network wardrobe used for enrolment. Wheel contacts live in avatar_fit.
 'use strict';
 const assert=require('node:assert/strict');
 const {readFileSync}=require('node:fs'),{join}=require('node:path');
 const T=require('../assets/three.min.js');
-const source=['student_mesh','gentian_mesh','gentian','avatar'].map(n=>readFileSync(join(__dirname,'..','src',n+'.js'),'utf8')).join('\n');
-const {buildAvatars,genColor,genLook,isGentian,packWardrobe,unpackWardrobe}=
-  Function('THREE',source+'\nreturn {buildAvatars,genColor,genLook,isGentian,packWardrobe,unpackWardrobe}')(T);
-const player={id:'self',x:0,y:0,z:0,yaw:0,action:'idle',extra:0,color:genColor,look:genLook};
-for(let h=0;h<8;h++){
-  const look=genLook|(h<<10);
-  assert(look<=0x7fffff&&isGentian(look,0,genColor));
-  assert.deepEqual(packWardrobe(unpackWardrobe(look,0)),{look,extra:0});
-  assert(!isGentian(look,1,genColor)&&!isGentian(look,0,genColor+1));
+const {loadCharacters}=require('./character_fixture.cjs');
+const read=name=>readFileSync(join(__dirname,'..','src',name+'.js'),'utf8');
+const keys=['gentian','reen'];
+const legacy=2|(5<<4)|(2<<7)|(5<<13)|(1<<16)|(1<<18)|(7<<20);
+
+function wardrobe(cast){
+  const source=read('awards');
+  const saved=Function('CampusCast',source.slice(source.indexOf('function savedCharacter'),
+    source.indexOf('function firstSave'))+'\nreturn savedCharacter')(cast);
+  for(let h=0;h<8;h++){
+    const look=legacy|(h<<10);
+    const migrated=saved({look,extra:0,color:14});
+    assert.equal(migrated.character,'gentian');
+    assert.equal((migrated.look>>10)&7,h);
+    assert.notEqual(saved({look,extra:1,color:14}).character,'gentian');
+    assert.notEqual(saved({look,extra:0,color:15}).character,'gentian');
+    assert.equal(saved({look,extra:0,color:14,enrolled:false}).character,'qinghe');
+    assert.deepEqual(saved(migrated),migrated);
+    for(const item of cast.list){
+      const code=(item.look&~(7<<10))|(h<<10);
+      const wire={look:code,color:item.color,extra:0};
+      assert.equal(cast.forLook(code),item);
+      assert.deepEqual(saved(wire),{character:item.key,...wire});
+      assert.equal(saved({...wire,character:item.key}).look,code);
+    }
+  }
+  assert.equal(saved({midolan:true}).character,'midolan');
+  assert.equal(cast.get('midolan').look&31,9);
+  assert.deepEqual(keys.map(k=>cast.get(k).look&31),[10,11]);
 }
-function checkBody(mesh){
-  const {position,skinWeight,skinIndex,color}=mesh.geometry.attributes;
-  assert(position.count===color.count&&position.count===skinWeight.count);
-  const blues=new T.Color(0x94cefa);
-  let skirt=0;
-  const boots=[0,0],point=new T.Vector3(),rest=new T.Vector3();
+
+function checkBody(mesh,lod){
+  const {position,skinWeight,skinIndex,color,uv}=mesh.geometry.attributes;
+  for(const a of [skinWeight,skinIndex,color,uv])assert.equal(a.count,position.count);
+  const bones=mesh.skeleton.bones,groups=new Set(),point=new T.Vector3(),rest=new T.Vector3();
+  let painted=0,outline=0;
   for(let i=0;i<position.count;i++){
     let sum=0;
     for(let j=0;j<4;j++){
-      sum+=skinWeight.array[4*i+j];
-      if(skinWeight.array[4*i+j])assert(skinIndex.array[4*i+j]<mesh.skeleton.bones.length);
+      const v=skinWeight.array[4*i+j];
+      if(!v)continue;
+      const name=bones[skinIndex.array[4*i+j]].name;
+      groups.add(name);sum+=v;
     }
     assert.equal(sum,255);
-    assert(Number.isFinite(position.getX(i)+position.getY(i)+position.getZ(i)));
     rest.fromBufferAttribute(position,i);
     assert(mesh.getVertexPosition(i,point).distanceTo(rest)<.0001,'neutral pose moved a fitting');
-    if(rest.y<.125){
-      // Check actual boot vertices. A correct pedal track alone would
-      // not catch the right toe accidentally bound to the left ankle.
-      const side=rest.x<0?-1:1;
-      assert.equal(mesh.skeleton.bones[skinIndex.getX(i)].name,'鞋'+side);
-      boots[+(side>0)]++;
+    if(rest.y<.055){
+      assert.equal(bones[skinIndex.getX(i)].name,rest.x<0?'ShoeR':'ShoeL');
     }
-    if(Math.abs(color.getX(i)-blues.r)+Math.abs(color.getY(i)-blues.g)+Math.abs(color.getZ(i)-blues.b)<.001)skirt++;
+    painted+=+(uv.getX(i)>0);outline+=+(uv.getX(i)<-.5);
   }
-  assert(skirt>0&&boots.every(n=>n>=10));
+  for(const k of ['EyeL','EyeR','ShoeL','ShoeR','HandL','HandR','Skull',
+    mesh.name==='gentian'?'Tips':'Curl'])assert(groups.has(k),mesh.name+' lost '+k);
+  assert(painted>80);
+  assert(lod?outline===0:outline>100);
+  assert(groups.size>49);
   assert(mesh.geometry.index.array.every(i=>i<position.count));
   return mesh.geometry.index.count/3;
 }
-function checkHandlebar(mesh){
-  const {skinIndex}=mesh.geometry.attributes,p=new T.Vector3();
-  let count=0;
-  for(let i=0;i<skinIndex.count;i++){
-    const joint=mesh.skeleton.bones[skinIndex.getX(i)].name;
-    if(!/^(小臂|环握)/.test(joint))continue;
-    mesh.getVertexPosition(i,p);
-    assert(Math.abs(p.x)<.32&&p.y>.79&&p.y<1.05&&p.z>.21&&p.z<.52,'wrist left handlebar');
-    count++;
-  }
-  assert(count>0);
-}
-const sizes=[];
-for(let lod=0;lod<=2;lod++){
-  const model=buildAvatars({},null,true,lod);
+
+function preview(cast,build,key,lod){
+  const model=build({},null,true,lod),info=cast.get(key),dt=1/60;
+  const player={id:'self',x:0,y:0,z:0,yaw:0,look:info.look,color:info.color,
+    character:key,extra:0,expression:'open'};
   let t=0;
   function pose(action){
-    player.action=action;
-    model.update([player],t+=1/60,1/60);
-    model.root.updateMatrixWorld(true);
-    const body=model.actor('self').getObjectByName('body');
-    body.skeleton.update();
+    player.action=player.motion=action;
+    model.update([player],t+=dt,dt);
+    const root=model.actor('self'),body=root.getObjectByName(key);
+    root.updateMatrixWorld(true);body.skeleton.update();
     assert(body.skeleton.boneMatrices.every(Number.isFinite));
     return body;
   }
-  const body=pose('idle'),geometry=body.geometry;
-  sizes.push(checkBody(body));
-  const bone=label=>body.skeleton.getBoneByName(label);
+  const body=pose('idle'),count=checkBody(body,lod);
+  const matrix=k=>body.skeleton.getBoneByName(k).matrixWorld;
   if(!lod){
     for(const [expression,values] of [['closed',[0,1,0,1]],['wink',[0,0,0,1]],['open',[0,0,0,0]]]){
       player.expression=expression;
       assert.deepEqual(pose('idle').morphTargetInfluences,values);
     }
     player.expression='look';pose('idle');
-    for(const s of [-1,1])assert(bone('眼睛'+s).rotation.y<-.15);
-    delete player.expression;
+    for(const side of ['L','R'])assert(matrix('Eye'+side).elements[8]<-.15);
   }
-  for(const mode of ['walk','bike']){
+  delete player.expression;
+  for(const mode of ['walk','run','bike']){
     const positions=[];
     for(let i=0;i<120;i++){
       pose(mode);
-      const shoe=bone('鞋1').position;
-      positions.push(shoe.z);
-      if(mode==='bike'){
-        const bike=model.actor('self').getObjectByName('bike');
-        assert(bike.visible);
-        if(!lod&&i%30===0)checkHandlebar(bike);
-        const pedal=bone('右踏板').position;
-        assert(shoe.distanceTo(pedal)<.18);
-      }
+      positions.push(matrix('ShoeL').elements[14]);
+      assert.equal(!!model.actor('self').getObjectByName('bike')?.visible,mode==='bike');
     }
-    assert(Math.max(...positions)-Math.min(...positions)>.25,mode);
+    assert(Math.max(...positions)-Math.min(...positions)>.25,key+' '+mode+' stride');
   }
-  pose('wave');
-  assert(!model.actor('self').getObjectByName('bike').visible);
-  player.color++;
-  assert.notEqual(pose('idle').geometry,geometry);
-  assert(body.skeleton.boneInverses.every(m=>m.equals(new T.Matrix4())));
-  player.color--;
-  player.expression='open';
-  assert.equal(checkBody(pose('idle')),sizes[lod]);
-  delete player.expression;
+  for(const mode of ['idle','wave','photo','cheer','heart','jump','sit','crouch']){
+    for(let i=0;i<36;i++)pose(mode);
+    assert(!model.actor('self').getObjectByName('bike')?.visible);
+    const bounds=new T.Box3().setFromObject(body,true);
+    assert(bounds.min.y>-.018&&bounds.max.y<2.5&&bounds.max.y>.85,
+      [key,lod,mode,bounds.min.y,bounds.max.y].join(' '));
+  }
+  model.dispose();
+  return count;
 }
-assert(sizes[0]>sizes[1]&&sizes[1]>sizes[2]);
-console.log('PASS Gen profile, all heights, weighted mesh, gait, pedal contact and wardrobe cache. Triangles:',sizes);
+
+function sharing(cast,key){
+  const a=cast.actor(key,{studio:true}),b=cast.actor(key,{studio:true});
+  const g=a.skin.geometry;
+  assert.equal(b.skin.geometry,g);
+  assert.notEqual(a.skin.skeleton,b.skin.skeleton);
+  a.pose({expression:'closed'});b.pose({expression:'open'});
+  assert.deepEqual(a.skin.morphTargetInfluences,[0,1,0,1]);
+  assert.deepEqual(b.skin.morphTargetInfluences,[0,0,0,0]);
+  let releases=0;
+  g.addEventListener('dispose',()=>releases++);
+  for(const level of [1,2,3,0]){
+    b.level(level);b.pose({expression:'wink'});
+    assert.equal(g===b.skin.geometry,level===0);
+    assert.equal(releases,0);
+  }
+  assert.deepEqual(b.skin.morphTargetInfluences,[0,0,0,1]);
+  b.dispose();assert.equal(releases,0);
+  a.dispose();a.dispose();assert.equal(releases,1);
+}
+
+loadCharacters(undefined,{guests:true}).then(cast=>{
+  const build=Function('THREE','CampusCast',read('avatar')+'\nreturn buildAvatars')(T,cast);
+  wardrobe(cast);
+  for(const key of keys){
+    const sizes=[0,1,2].map(lod=>preview(cast,build,key,lod));
+    assert(sizes[0]>sizes[1]&&sizes[1]>sizes[2]);
+    sharing(cast,key);
+    console.log('PASS',key,'wardrobe, fitting, expression, gait, gear, peer and LODs',sizes);
+  }
+}).catch(error=>{console.error(error);process.exitCode=1});

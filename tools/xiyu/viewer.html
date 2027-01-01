@@ -1,0 +1,144 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#f2f7f7">
+<link rel="icon" href="data:,">
+<title>汐羽 · 凌水角色图鉴</title>
+<style>
+*{box-sizing:border-box}
+:root{color:#122e47;font-family:"PingFang SC","Microsoft YaHei","Noto Sans CJK SC",system-ui,sans-serif;--ink:#122e47;--teal:#1a6873;--gold:#b38846;--light:#fffefc;--line:#38647933;--focus:#205962}
+body{margin:0;background:#142c44;height:100dvh;overflow:hidden;display:grid;place-items:center}
+main{position:relative;background:radial-gradient(ellipse at 94% 90%,#f3e9e880,transparent 43%),linear-gradient(114deg,#fffdf7 2%,#f4f9fa 35%,#deebf4 62%,#d6e7f2 80%,#eeeaf6);width:min(100vw,220vh);height:min(100vh,79vw);overflow:hidden;isolation:isolate;container-type:size;--cx:65%;--u:min(1cqw,1.85cqh);user-select:none}
+.orbit{position:absolute;z-index:-3;pointer-events:none;width:108cqh;height:108cqh;top:49%;left:var(--cx);transform:translate(-50%,-50%);overflow:visible}
+.water{position:absolute;z-index:-2;inset:65% 0 0;opacity:.56;background:linear-gradient(175deg,transparent 16%,#b3d5eb65 16.25%,#e7eff6 55%,#f5f6fa);mask-image:linear-gradient(90deg,transparent 15%,#000 50%)}
+.water svg{width:100%;height:100%}
+#ground{position:absolute;z-index:-1;left:var(--cx);top:90.6%;width:min(39cqw,67cqh);height:10cqh;transform:translate(-50%,-50%);background:radial-gradient(ellipse,#4877aa26,transparent 64%);border:1px solid #ffffffba;border-radius:100%;transition:opacity .25s}
+#ground:after{content:"";position:absolute;inset:10% 5%;border:1px solid #54799630;border-radius:100%}
+canvas{position:absolute;inset:0;width:100%;height:100%;touch-action:none;cursor:grab;outline:none}
+canvas:active{cursor:grabbing}
+button{border:0;background:none;color:inherit;cursor:pointer;transition:background .18s,box-shadow .18s,color .18s;display:inline-flex;align-items:center;justify-content:center;gap:.62em;font:inherit;white-space:nowrap;line-height:1.5}
+button:focus-visible{outline:2px solid #3b92a6;outline-offset:3px}
+button:hover{background:#ffffffcf}
+button:active{transform:translateY(1px)}
+button[aria-pressed=true]{color:#fff;background:var(--focus);box-shadow:0 .2em .7em #12395422}
+[hidden]{display:none!important}
+button svg,.icon{width:1.24em;height:1.24em;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round;flex:none}
+.brand{position:absolute;left:5.8%;top:5.5%;display:flex;align-items:center;gap:.8em;font-size:calc(1.2 * var(--u));font-weight:600;color:#1b4555;letter-spacing:.13em}
+.brand svg{width:2.2em;height:2.2em}
+.brand small,.cap{font:600 calc(.86 * var(--u))/1.4 Georgia,serif;letter-spacing:.22em;color:#587589}
+.brand small{font-family:Arial,sans-serif;border-left:1px solid #a3b9be;padding-left:1.1em;letter-spacing:.13em}
+#framing{position:absolute;top:5.4%;right:4.6%;display:flex;align-items:center;background:#ffffff99;border:1px solid #fff8;border-radius:4em;padding:.29em;font-size:calc(1.06 * var(--u));box-shadow:0 1em 3em #22385708}
+#framing button{height:2.37em;padding:0 1.26em;border-radius:3em;font-weight:600}
+aside{position:absolute;left:6%;top:49%;transform:translateY(-50%);width:calc(24 * var(--u));pointer-events:none}
+.subtitle{color:var(--teal);font-size:calc(1.13 * var(--u));letter-spacing:.28em;font-weight:600;display:flex;align-items:center;gap:.7em}
+.subtitle:before{content:"";height:1px;width:2.8em;background:currentColor}
+h1{font:650 calc(6 * var(--u))/1.18 "Songti SC",STSong,"Noto Serif CJK SC",serif;margin:.13em 0 0 -.035em;letter-spacing:.11em;color:#173755}
+h1 small{display:inline-block;font:italic 350 .32em Georgia,serif;letter-spacing:.06em;color:#377080;vertical-align:.35em}
+.detail{display:flex;align-items:center;gap:.64em;color:#866b47;font-size:calc(1.02 * var(--u));letter-spacing:.08em;margin:1.55cqh 0 6cqh}
+.detail svg{color:var(--gold)}
+#poses{display:grid;grid-template-columns:repeat(3,1fr);gap:calc(.64 * var(--u));font-size:calc(1.11 * var(--u));pointer-events:auto}
+#poses button{background:#ffffffab;border:1px solid #b8d0d977;color:#224758;border-radius:.8em;flex-direction:column;gap:.36em;height:5.15em;letter-spacing:.09em}
+#poses button svg{width:1.89em;height:1.89em}
+#poses button:hover{background:white;border-color:#538b9a}
+#poses button[aria-pressed=true]{background:#174b5c;color:white;border-color:#174b5c;box-shadow:0 .36em 1.4em #153a501b}
+#poses button[aria-pressed=true] svg{color:#9ce2df}
+.label{display:flex;align-items:center;margin:0 0 1.5cqh;font-size:calc(.98 * var(--u));font-weight:600;letter-spacing:.16em;gap:.75em;color:#557689}
+.label:after{content:"";flex:1;border-bottom:1px solid var(--line)}
+.tools{position:absolute;left:5.3%;bottom:5.4%;display:flex;gap:.45em;align-items:center;font-size:calc(1.04 * var(--u));color:#1d5665;font-weight:500}
+.tools button{padding:.65em .85em;border-radius:3em}
+.tools button[aria-pressed=true]{background:#d0eae6;color:#164453;box-shadow:none}
+.hint{position:absolute;bottom:4%;right:4.7%;font-size:calc(.93 * var(--u));color:#446278;display:flex;align-items:center;gap:.65em;pointer-events:none}
+#loading{font-size:calc(1.4 * var(--u));color:#325767;position:absolute;left:var(--cx);top:46%;transform:translate(-50%,-50%)}
+@media (prefers-reduced-motion:reduce){*{transition:none!important}}
+@container (aspect-ratio < 1.47){.hint{bottom:2%}.brand{font-size:1.55cqw}#framing,.tools,#poses{font-size:1.32cqw}aside{width:27cqw}.detail,.label,.subtitle{font-size:1.17cqw}h1{font-size:7.5cqw}}
+</style>
+<body>
+<main>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+ <symbol id="star" viewBox="0 0 20 20"><path fill="currentColor" stroke="none" d="M10 0Q11.6 8.4 20 10Q11.6 11.6 10 20Q8.4 11.6 0 10Q8.4 8.4 10 0Z"/></symbol>
+ <symbol id="idle" viewBox="0 0 32 32"><circle cx="16" cy="6.8" r="3.4"/><path d="M7 27v-4q0-5 3-7t6-2 6 2 3 7v4M11 22v5m10-5v5"/></symbol>
+ <symbol id="wave" viewBox="0 0 32 32"><circle cx="15" cy="7" r="3.3"/><path d="M7 27v-5q0-8 8-8h5q5 0 5-6m-14 14v5m9-7v7M28 12q2.4-3 1-7M5 12Q1 9 3 5"/></symbol>
+ <symbol id="walk" viewBox="0 0 32 32"><circle cx="18" cy="5" r="2.8"/><path d="M7 17l3-5 6-2 5 6 5 1m-10-7-2 9 6 3 3 7m-9-10-3 7-5 3"/></symbol>
+ <symbol id="run" viewBox="0 0 32 32"><circle cx="22" cy="6" r="2.65"/><path d="m7 12 6-3 6 2 4 7 6-3m-10-4-6 8 7 3 5 7m-12-10-4 5-7-2M4 16h5m-7 3h4"/></symbol>
+ <symbol id="sit" viewBox="0 0 32 32"><circle cx="14" cy="6" r="3"/><path d="m12 13 1 7 9 1 3 7h3M6 12v12h12M9 24v5"/></symbol>
+ <symbol id="bike" viewBox="0 0 32 32"><circle cx="7.2" cy="21" r="5.3"/><circle cx="25" cy="21" r="5.3"/><path d="m7 21 6-9h8l-5 9H7m18 0L19 7h4m-7 14L12 9H9m2 0h4"/></symbol>
+ <symbol id="pause" viewBox="0 0 24 24"><path d="M8 5v14M16 5v14" stroke-width="3"/></symbol>
+ <symbol id="play" viewBox="0 0 24 24"><path d="M6 4v16l13-8Z"/></symbol>
+ <symbol id="spin" viewBox="0 0 24 24"><path d="M6 7Q2 9 2 12q0 5 10 5t10-5Q22 7 12 7l2-3m-2 3 2 3"/></symbol>
+ <symbol id="restore" viewBox="0 0 24 24"><path d="M4 4v6h6M4 10a8.5 8.5 0 1 1 .8 6"/></symbol>
+ <symbol id="drag" viewBox="0 0 24 24"><path d="M2 12h20m-4-4 4 4-4 4M6 8l-4 4 4 4"/></symbol>
+</svg>
+<svg aria-hidden="true" viewBox="-400 -400 800 800" class="orbit">
+ <defs>
+  <linearGradient id="sky" x2="35%" y2="100%">
+   <stop stop-color="#fffdf6" stop-opacity=".96"/><stop offset="1" stop-color="#f2f6ff" stop-opacity=".62"/>
+  </linearGradient>
+ </defs>
+ <circle r="322" fill="url(#sky)"/>
+ <g fill="none" stroke-width="1">
+  <circle r="335" stroke="#fff" opacity=".96"/>
+  <circle r="343" stroke="#628996" opacity=".45" stroke-dasharray="1 8.48"/>
+  <path stroke="#98b7c5" d="M-264-244A359 359 0 0 0-334 130M-340-148A371 371 0 0 1-88-360M80-350A359 359 0 0 1 344 103"/>
+  <circle r="311" stroke="#ccc2a4" opacity=".6" stroke-dasharray="2 11.58"/>
+  <ellipse rx="438" ry="99" stroke="#fff" transform="rotate(-27)"/>
+  <path stroke="#fff" d="M-205-218h32m-16-16v32M192 95h68m-34-34v68"/>
+  <g fill="#fff" stroke="#9bb7c4"><circle cx="-335" cy="0" r="4"/><circle cx="335" cy="0" r="4"/><circle cx="264" cy="206" r="4"/></g>
+ </g>
+ <g color="#e5b96e">
+  <use href="#star" x="-319" y="-175" width="33" height="33"/><use href="#star" x="-324" y="-186" width="12" height="12"/>
+  <use href="#star" x="244" y="-107" width="22" height="22"/>
+  <use href="#star" x="310" y="106" width="47" height="47"/><use href="#star" x="298" y="141" width="14" height="14"/>
+  <use href="#star" x="-211" y="34" width="17" height="17"/>
+ </g>
+ <g color="#fff"><use href="#star" x="280" y="-180" width="69" height="69"/>
+  <use href="#star" x="-307" y="106" width="50" height="50"/></g>
+</svg>
+<div class="water">
+ <svg viewBox="0 0 1300 280" preserveAspectRatio="none" aria-hidden="true">
+  <path d="M150 214Q443 112 868 71T1350 36V280H150Z" fill="#d6e7ed" opacity=".46"/>
+  <path d="M7 222Q312 172 932 87T1520 34" fill="none" stroke="#fff"/>
+  <path d="M0 113Q666 211 1570 18V280H0Z" fill="#fff" opacity=".35"/>
+  <path d="M860 191h212m34-8h77m-71-17h91m-40-19h98M477 237h108m-55 12h117" stroke="#fff" stroke-width="2" opacity=".9"/>
+ </svg>
+</div>
+<div id="ground"></div>
+<canvas aria-label="汐羽的三维模型，拖动转身，滚轮缩放" id="portrait"></canvas>
+<header class="brand">
+ <svg viewBox="0 0 40 40" fill="none" aria-hidden="true"><circle cx="20" cy="20" r="19" stroke="currentColor"/><path d="M22 6a13 13 0 1 0 12 18A13 13 0 0 1 22 6Z" fill="currentColor"/><g color="#bc9148"><use href="#star" width="15" height="15" x="18" y="10"/><use href="#star" width="6" height="6" x="28" y="7"/></g></svg>
+ 云游大工 <small>凌水角色图鉴</small>
+</header>
+<nav id="framing" aria-label="取景">
+ <button data-frame="all" aria-pressed="true">全身</button>
+ <button data-frame="half">半身</button>
+ <button data-frame="face">近景</button>
+ <button data-frame="side">侧颜</button>
+</nav>
+<aside>
+ <div class="subtitle">星海观测社</div>
+ <h1>汐羽<small>Xiyu</small></h1>
+ <div class="detail"><svg class="icon" aria-hidden="true"><use href="#star"/></svg>月牙发夹 · 星图裙摆</div>
+ <h2 class="label">动作</h2>
+ <div id="poses" role="group" aria-label="动作选择">
+  <button data-pose="idle" aria-pressed="true"><svg><use href="#idle"/></svg>站立</button>
+  <button data-pose="wave"><svg><use href="#wave"/></svg>招手</button>
+  <button data-pose="walk"><svg><use href="#walk"/></svg>散步</button>
+  <button data-pose="run"><svg><use href="#run"/></svg>奔跑</button>
+  <button data-pose="sit"><svg><use href="#sit"/></svg>坐下</button>
+  <button data-pose="bike"><svg><use href="#bike"/></svg>骑车</button>
+ </div>
+</aside>
+<footer class="tools">
+ <button id="playback" aria-pressed="false"><svg><use href="#pause"/></svg><span>暂停</span></button>
+ <button id="orbit" aria-pressed="false"><svg><use href="#spin"/></svg>自动旋转</button>
+ <button id="reset"><svg><use href="#restore"/></svg>复位</button>
+</footer>
+<div class="hint"><svg class="icon"><use href="#drag"/></svg>拖动旋转　滚轮缩放</div>
+<div id="loading" role="status">正在载入汐羽…</div>
+</main>
+<script type="text/plain" id="credits"><!--CREDITS--></script>
+<script type="text/plain" id="model"><!--GLB--></script>
+<script>
+<!--ENGINE-->
+</script>
+</body></html>

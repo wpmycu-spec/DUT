@@ -421,8 +421,9 @@ function mountCommunity(key){
  }
 }
 function refreshCommunity(){
+ if(!socialDirty)return;
  const t=performance.now();
- if(!socialDirty||communityTick>t)return;
+ if(communityTick>t)return;
  communityTick=t+580;
  if(panelKey==='map'){paintMap();socialDirty=false;return}
  // An open card should follow consent changes and team membership without
@@ -555,9 +556,9 @@ async function socialClick(cmd,v){
  }
 }
 const projection=V3(),tagDepth=V3();
-let nextTagTest=0;
-function nameVisible(x,y,z){
- const eye=camera.position,d=hypot(eye.x-x,eye.z-z);
+let nextTagTest=0,tagFrame=0,pendingNearTags;
+function nameVisible(x,y,z,d){
+ const eye=camera.position;
  // The collision hash rejects peers behind walls without a scene-wide raycast.
  if(d<1.5||d>48)return d<=48;
  const n=Math.ceil(d/.96);
@@ -576,16 +577,30 @@ function playerTag(area,id,distant,group=false){
   const anchor=document.createElement('div'),b=document.createElement('button');
   anchor.className='tag-anchor';
   b.dataset.act=group?'page':'contact';b.dataset.val=group?'online':id;
-  state={anchor,b};nameNodes.set(id,state);
+  state={id,anchor,b};nameNodes.set(id,state);
   anchor.append(b);area.append(anchor)
  }
+ state.frame=tagFrame;
  if(state.distant!==distant){
+  state.box=distant?{id,group}:{id};
+  state.message=state.title=null;
   state.distant=distant;state.text=null;state.clear=undefined;
-  state.sx=state.sy=state.radius=undefined;
+  state.sx=state.sy=state.radius=state.below=undefined;
   state.b.className=group?'tag distant tag-count':distant?'tag distant':'tag';
   state.b.removeAttribute('title')
  }
  return state
+}
+// A pick box belongs to the current button. Refresh its coordinates every
+// frame, even when overlapping text is hidden or the DOM needs no update.
+function tagBox(state,sx,sy,bottom,width,d){
+ const box=state.box;
+ box.sx=sx;box.sy=sy;box.bottom=bottom;box.width=width;box.d=d;
+ tagList.push(box)
+}
+function crowdedName(placed,x,y){
+ for(const p of placed)if(abs(p.sx-x)<92&&abs(p.sy-y)<29)return true;
+ return false
 }
 // Prefer the actual projection, then the closest open positions. Equal
 // distances favour horizontal offsets so small groups line up side by side.
@@ -593,18 +608,32 @@ const markerOffsets=[];
 // Seven steps reach past the stacked phone header, compass and chat dock.
 for(let y=-7;y<=7;y++)for(let x=-7;x<=7;x++)markerOffsets.push([x,y]);
 markerOffsets.sort(([x,y],[u,v])=>x*x+y*y-u*u-v*v||Math.abs(y)-Math.abs(v));
+function firstMarkerGroup(groups,ax,ay,step){
+ for(let i=0;i<groups.length;i++){
+  const g=groups[i];
+  if(abs(g.ax-ax)<step&&abs(g.ay-ay)<step)return g;
+ }
+}
 let markerObstacles=[],markerViewport='';
-function drawDistantPlayers(area,live,w,h,placed,refresh,s,blocked){
+function drawDistantPlayers(area,w,h,placed,refresh,s,blocked){
  if(indoor||!profile.showTags||s.invisible||!s.beacons||!Array.isArray(s.openVisits)||!s.openVisits.length)return;
  // Use the same public, filtered directory as the teleport buttons. Markers
  // have no 3D model or occlusion test and stay visible across hills.
  let allowed,team,friends;
  const radius=touched?18:14,step=2*radius+4,edge=radius+4;
- const occupied=[];
+ // Two markers can only overlap in the same or adjacent columns.
+ // Keep the exact pixel test and the original placement priority.
+ const columns=[];
  function available(x,y){
   if(x<edge||x>w-edge||y<edge||y>h-edge)return false;
-  for(const dot of occupied)if(abs(dot.sx-x)<step&&abs(dot.sy-y)<step)return false;
-  for(const [u,v] of placed)if(abs(u-x)<56+radius&&abs(v-14-y)<16+radius)return false;
+  const col=Math.floor(x/step);
+  for(let i=col-1;i<=col+1;i++)for(let dot=columns[i];dot;dot=dot.next){
+   if(abs(dot.sx-x)<step&&abs(dot.sy-y)<step)return false;
+  }
+  for(let i=0;i<placed.length;i++){
+   const p=placed[i];
+   if(abs(p.sx-x)<56+radius&&abs(p.sy-14-y)<16+radius)return false;
+  }
   for(const r of markerObstacles)if(x>r.left-edge&&x<r.right+edge&&y>r.top-edge&&y<r.bottom+edge)return false;
   return true
  }
@@ -612,8 +641,8 @@ function drawDistantPlayers(area,live,w,h,placed,refresh,s,blocked){
  // reveal a location, including anonymously in a group count.
  const candidates=[];
  for(const p of s.people){
-  const id=p.id,point=s.beacons[id];
-  if(live.has(id)||blocked.has(id)||p.online===false||p.invisible||
+  const id=p.id,point=s.beacons[id],state=nameNodes.get(id);
+  if(state?.frame===tagFrame||blocked?.has(id)||p.online===false||p.invisible||
      !Array.isArray(point)||point.length!==3||!point.every(Number.isFinite))continue;
   allowed??=new Set(s.openVisits);
   if(!allowed.delete(id))continue;
@@ -630,7 +659,6 @@ function drawDistantPlayers(area,live,w,h,placed,refresh,s,blocked){
   const priority=team.has(id)?0:friends.has(id)?1:2;
   // Keep an existing dot in a near tie, so a small step does not reassign
   // the same tap target to another person in the crowd.
-  const state=nameNodes.get(id);
   const distance=state?.distant&&abs(state.distance-d)<1?state.distance:d;
   const rank=distance-(state?.distant?2:0);
   candidates.push({id,name:p.name,ax,ay,d,distance,rank,priority})
@@ -650,7 +678,7 @@ function drawDistantPlayers(area,live,w,h,placed,refresh,s,blocked){
  const groups=[];
  for(const point of candidates){
   const {ax,ay}=point;
-  let group=groups.find(g=>abs(g.ax-ax)<step&&abs(g.ay-ay)<step);
+  let group=firstMarkerGroup(groups,ax,ay,step);
   if(!group){group={ax,ay,rows:[],priority:0};groups.push(group)}
   group.rows.push(point);
   if(point.priority<2)group.priority++
@@ -658,35 +686,42 @@ function drawDistantPlayers(area,live,w,h,placed,refresh,s,blocked){
  function place({id,name,ax,ay,d,distance},count=0){
   let sx=ax,sy=ay;
   if(!available(sx,sy)){
-   const slot=markerOffsets.find(([dx,dy])=>available(ax+dx*step,ay+dy*step));
-   if(!slot)return;
-   sx+=slot[0]*step;sy+=slot[1]*step
+   let found=false;
+   for(let i=1;i<markerOffsets.length;i++){
+    const slot=markerOffsets[i];
+    sx=ax+slot[0]*step;sy=ay+slot[1]*step;
+    if(available(sx,sy)){found=true;break}
+   }
+   if(!found)return
   }
-  occupied.push({sx,sy});
+  const col=Math.floor(sx/step);
+  columns[col]={sx,sy,next:columns[col]};
   // '+' is outside the ID alphabet. A summary never reuses a contact.
   if(count)id='+'+id;
   const state=playerTag(area,id,true,!!count),b=state.b;
-  live.add(id);if(b.hidden)b.hidden=false;
+  if(b.hidden)b.hidden=false;
   state.distance=distance;
-  const label=count?'这个方向还有 '+count+' 人，查看在线名单':name+' · '+round(d)+' 米';
-  if(state.text!==label){
+  const meters=count||round(d);
+  if(state.meters!==meters||!count&&state.text!==name){
+   const label=count?'这个方向还有 '+count+' 人，查看在线名单':name+' · '+meters+' 米';
    if(count){
     b.textContent='+'+count;b.title=label;
    }else{
     if(state.text===null)b.innerHTML='<i></i><small></small>';
     b.lastElementChild.textContent=label
    }
-   state.text=label;
+   state.text=name;state.meters=meters;
    b.setAttribute('aria-label',count?label:'查看玉兰卡 · '+label);
   }
   if(state.radius!==radius||state.sx!==sx||state.sy!==sy){
    if(state.radius!==radius)b.style.setProperty('--reach',radius+'px');
    if(state.sx!==sx&&!count)b.style.setProperty('--marker-x',sx+'px');
    state.radius=radius;state.sx=sx;state.sy=sy;
-   b.classList.toggle('below',sy<radius+40);
+   const below=sy<radius+40;
+   if(state.below!==below){state.below=below;b.classList.toggle('below',below)}
    state.anchor.style.transform='translate('+sx+'px,'+sy+'px) translate(-50%,-50%)'
   }
-  tagList.push({id,sx,sy:sy-radius,bottom:sy+radius,width:radius,d,group:!!count})
+  tagBox(state,sx,sy-radius,sy+radius,radius,d)
  }
  // Keep a small cluster near its projection instead of spreading a crowd
  // across the screen. Full teams (up to six players) still fit individually.
@@ -699,55 +734,65 @@ function drawDistantPlayers(area,live,w,h,placed,refresh,s,blocked){
 }
 function refreshTags(){
  const area=dom('overhead'),now=performance.now();
+ const waiting=pendingNearTags;
+ pendingNearTags=undefined;
  tagList.length=0;
  if(panelKey||creator||mode||displayOff||!net.status().online){
   if(area.childElementCount)area.replaceChildren();nameNodes.clear();return;
  }
- const w=innerWidth,h=innerHeight,live=new Set(),expensive=now>nextTagTest;
- const s=net.social(),peers=net.peers(),blocked=new Set();
- for(const p of s.blocked)blocked.add(p.id);
+ ++tagFrame;
+ const w=innerWidth,h=innerHeight,expensive=now>nextTagTest;
+ const s=net.social(),peers=net.peers(),room=myRoomId();
+ let blocked;
+ for(const p of s.blocked)(blocked??=new Set()).add(p.id);
  // A movement snapshot can briefly outlive a directory or privacy change.
  const visible=s.enabled&&peers.length?new Set():null;
  if(visible)for(const p of s.people)if(!p.invisible&&p.online!==false)visible.add(p.id);
  if(expensive)nextTagTest=now+275;
  for(const [id,msg] of chatBubbles)if(msg.until<=now)chatBubbles.delete(id);
- let placed=[];
- for(let obj of peers){
-  if(obj.invisible||obj.online===false)blocked.add(obj.id);
-  if(obj.room!==myRoomId()||blocked.has(obj.id)||visible&&!visible.has(obj.id))continue;
-  let top=avatars.top(obj.id);if(!Number.isFinite(top))continue;
+ const placed=[];
+ for(const obj of peers){
+  if(obj.invisible||obj.online===false)(blocked??=new Set()).add(obj.id);
+  if(obj.room!==room||blocked?.has(obj.id)||visible&&!visible.has(obj.id))continue;
   const {x,z,id}=obj;
   const d=hypot(camera.position.x-x,camera.position.z-z);
   // Admit names at 46 m, retain them up to the 48 m occlusion limit.
   // Camera bob near either edge cannot flip between a name and a beacon.
-  if(d<.37||d>48||(d>46&&nameNodes.get(id)?.distant!==false))continue;
+  if(d<.37||d>48||(d>46&&nameNodes.get(id)?.distant!==false&&!waiting?.has(id)))continue;
+  const top=avatars.top(id);
+  if(!Number.isFinite(top)){
+   // A new arrival can still be waiting for a model. Retain the near
+   // threshold without showing a beacon or hit box through a wall.
+   (pendingNearTags??=new Set()).add(id);
+   (blocked??=new Set()).add(id);
+   continue;
+  }
   projection.set(x,top+.19,z).project(camera);
   if(projection.z< -1||projection.z>=1||abs(projection.x)>1.09||abs(projection.y)>1.6)continue;
   const sx=round((1+projection.x)*w*.5),sy=round((1-projection.y)*h*.5);
   tagDepth.set(x,obj.y,z).project(camera);
   const bottom=round((1-tagDepth.y)*h*.5),width=clamp((bottom-sy)*.186,10,125);
   const state=playerTag(area,id,false);
-  if(expensive||state.clear===undefined)state.clear=nameVisible(x,top,z);
-  let b=state.b;live.add(id);
+  if(expensive||state.clear===undefined)state.clear=nameVisible(x,top,z,d);
+  const b=state.b;
   if(!state.clear||bottom<0||sy>h){if(!b.hidden)b.hidden=true;continue}
-  tagList.push({id,sx,sy:sy-5,bottom:bottom+7,width,d});
+  tagBox(state,sx,sy-5,bottom+7,width,d);
   const message=chatBubbles.get(id)?.msg||'';
-  if(!profile.showTags||sy<24||(touched&&(sx<0||sx>w))||!message&&placed.some(([u,v])=>abs(u-sx)<92&&abs(v-sy)<29)){
+  if(!profile.showTags||sy<24||(touched&&(sx<0||sx>w))||!message&&crowdedName(placed,sx,sy)){
    if(!b.hidden)b.hidden=true;continue;
   }
-  placed.push([sx,sy]);if(b.hidden)b.hidden=false;
-  let key=obj.name+'|'+obj.title+'|'+message;
-  if(key!==state.text){
-   state.text=key;
+  placed.push(state);if(b.hidden)b.hidden=false;
+  if(state.text!==obj.name||state.title!==obj.title||state.message!==message){
+   state.text=obj.name;state.title=obj.title;state.message=message;
    b.innerHTML=(message?'<span>'+esc(message)+'</span>':'')+'<i></i>'+esc(obj.name);
    b.title='查看玉兰卡 · '+obj.name;
    b.setAttribute('aria-label',b.title+(message?'，'+message:''));
   }
   const scale=clamp(1.16-d/90,.76,1);
-  if(state.sx===sx&&state.sy===sy&&state.scale===scale&&state.width===w&&
-    state.touch===touched&&state.bubble===!!message)continue;
+  const sameSpace=state.sx===sx&&state.scale===scale&&state.width===w&&state.bubble===!!message;
+  if(sameSpace&&state.sy===sy&&state.touch===touched)continue;
   state.sx=sx;state.sy=sy;state.scale=scale;state.width=w;state.touch=touched;state.bubble=!!message;
-  if(message){
+  if(message&&!sameSpace){
    // Keep the speech bubble in the viewport even as the camera pans past
    // its speaker. The pointer stays aimed at the tag. No forced layout read.
    b.style.setProperty('--space-l',((sx-8)/scale)+'px');
@@ -756,8 +801,10 @@ function refreshTags(){
   const offset=touched?'clamp('+(8-sx)+'px,-50%,calc('+(w-sx-8)+'px - 100%))':'-50%';
   state.anchor.style.transform='translate('+sx+'px,'+sy+'px) translate('+offset+',-100%) scale('+scale+')';
  }
- drawDistantPlayers(area,live,w,h,placed,expensive,s,blocked);
- for(let [id,s] of nameNodes)if(!live.has(id)){s.anchor.remove();nameNodes.delete(id)}
+ drawDistantPlayers(area,w,h,placed,expensive,s,blocked);
+ for(const state of nameNodes.values())if(state.frame!==tagFrame){
+  state.anchor.remove();nameNodes.delete(state.id)
+ }
 }
 function pickStudent(x,y){
  let found;

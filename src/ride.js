@@ -43,32 +43,14 @@ async function buildRide(B,checkpoint) {
   // A turn moves the shadow of the A pillar across the dash and the seat.
   const material=new T.ShaderMaterial({
     uniforms:{uGrain:{value:grain},uSun:cabinSun,uLow:sky.uLow||{value:0},
-      uCar:{value:root.position},uTurn:{value:turn},uNeedle:{value:needle},
-      uSleeve:{value:new T.Vector2(1,0)},uGaze:{value:V(1,0,1)},uSpeech:{value:0}},
+      uCar:{value:root.position},uTurn:{value:turn},uNeedle:{value:needle}},
     side:T.DoubleSide, toneMapped:false, fog:false,
     vertexShader:[
       '#include <common>', '#include <logdepthbuf_pars_vertex>',
       'attribute vec4 coat; varying vec4 vCoat; varying vec3 vP,vN,vEye;',
-      'uniform mat4 uNeedle; uniform vec3 uCar,uGaze; uniform vec2 uTurn,uSleeve; uniform float uSpeech; void main(){',
+      'uniform mat4 uNeedle; uniform vec3 uCar; uniform vec2 uTurn; void main(){',
       'vec4 q=vec4(position,1.0); vec3 n=normal; vCoat=coat;',
-      'if(coat.a>7.5){',
-      // The lower lip is part of the existing head batch. Its throw
-      // tapers to zero at the corners. Let the chin follow the jaw.
-      ' if(coat.a>=12.){',
-      '  float open=(coat.a-12.)*uSpeech;',
-      '  q.yz+=vec2(-.011,.0049)*open; vCoat.a=9.;',
-      ' }else if(coat.a==9.)q.y-=.0045*uSpeech*(1.-smoothstep(-.111,-.046,q.y));',
-      ' mat2 glance=mat2(uGaze.x,-uGaze.y,uGaze.y,uGaze.x);',
-      ' vec2 pivot=vec2(-.799,-.086);',
-      ' q.xz=pivot+glance*(q.xz-pivot); n.xz=glance*n.xz;',
-      ' if(coat.a>9.5&&coat.a<10.5)q.y=.011+(q.y-.011)*uGaze.z;',
-      ' if(coat.a>10.5&&coat.a<11.5)vCoat.a=2.;',
-      // Subtract steering progressively, reaching full cancellation at the elbow.
-      '}else if(coat.a>6.5){',
-      ' mat2 undo=mat2(uSleeve.x,-uSleeve.y,uSleeve.y,uSleeve.x);',
-      ' float b=clamp((coat.a-6.75)*2.,0.,1.);',
-      ' q.xy=mix(q.xy,undo*q.xy,b); n.xy=mix(n.xy,undo*n.xy,b); vCoat.a=4.;',
-      '}else if(coat.a>5.5)q=uNeedle*q;',
+      'if(coat.a>5.5)q=uNeedle*q;',
       'vN=mat3(modelMatrix)*n; vec4 wp=modelMatrix*q;',
       'vec3 local=wp.xyz-uCar; vP=vec3(dot(local.xz,uTurn*vec2(1.,-1.)),local.y,dot(local.xz,uTurn.yx));',
       'vEye=cameraPosition-wp.xyz; gl_Position=projectionMatrix*modelViewMatrix*q;',
@@ -130,19 +112,6 @@ async function buildRide(B,checkpoint) {
       ' else if(k<2.5){outC*=.74+sky*.38+silk*.05;outC+=.064*f+.21*pow(s,33.);}',
       ' else if(k<3.5){outC+=vec3(.049,.072,.083)*f*f+.177*pow(s,45.);}',
       ' else if(k<4.5){outC*=.91+silk*.16;}',
-      ' else if(k>7.5&&k<8.5){',
-      '  float lobe=1.-abs(dot(N,normalize(vec3(.28,.86,-.32)))-.65);',
-      '  outC*=.96+.17*silk;',
-      '  outC+=vec3(.035,.021,.016)*pow(max(.0,lobe),8.)*(.42+.58*beam)+.009*f*f;',
-      ' }else if(k>8.5&&k<9.5){',
-      '  vec2 cheek=(vP.yz+vec2(.029,.155))*vec2(22.,20.);',
-      '  float blush=1.-smoothstep(.21,1.21,dot(cheek,cheek));',
-      '  outC*=vec3(1.022,1.-.21*blush,1.-.126*blush);',
-      '  float temple=smoothstep(-.03,.081,vP.y+.38*(vP.z+.145));',
-      '  float chin=1.-smoothstep(-.144,-.071,vP.y);',
-      '  outC*=(1.-.155*temple)*(1.-.34*chin);',
-      '  outC+=vec3(.051,.023,.015)*f*f+.009*pow(s,12.);',
-      ' }else if(k>9.5){outC+=.041*pow(s,15.);}',
       ' else {outC=C;}',
       ' gl_FragColor=vec4(outC,1.0);',
       ' #include <colorspace_fragment>',
@@ -190,12 +159,12 @@ async function buildRide(B,checkpoint) {
       if(typeof renderer!=='undefined'&&renderer?.software&&typeof canvasRidePart==='function'&&!(g=canvasRidePart(g)))return;
       g.applyMatrix4(transform);
       const p=g.getAttribute('position'),n=g.getAttribute('normal'),base=batch.p.length/3;
-      const baseColor=Array.isArray(c)?null:color(c),lip=g.getAttribute('lip'),modes=Array.isArray(k);
+      const baseColor=Array.isArray(c)?null:color(c);
       for(let i=0;i<p.count;i++) {
         batch.p.push(p.getX(i),p.getY(i),p.getZ(i));
         batch.n.push(n.getX(i),n.getY(i),n.getZ(i));
         const rgb=baseColor||c[i];
-        batch.c.push(rgb.r,rgb.g,rgb.b,lip?12+lip.getX(i):modes?k[i]:k);
+        batch.c.push(rgb.r,rgb.g,rgb.b,Array.isArray(k)?k[i]:k);
       }
       const index=g.getIndex();
       if(index)for(let i=0;i<index.count;i++)batch.ind.push(base+index.getX(i));
@@ -674,253 +643,99 @@ async function buildRide(B,checkpoint) {
   }
   s.rim(0,0,.05,.0208,.0027,alloy,2);
   s.box(0,-.109,0,.059,.096,.032,ash,1,.011);
-  // A seated profile, visible in the bank and bus stop shots. The belt
-  // runs from the left shoulder down to the buckle by the centre console.
-  const driver=cabin.frame(-.799,0,0);
-  const skin='#e4a17d',cheek='#d58769',hair='#32262a',cloth='#435e62',seam='#294349',denim='#2c3747';
-  // One rolled cuff and a continuous sleeve. Keep the gold piping on
-  // the same surface even at the steering limits. The weight of each
-  // cross-section fades from elbow space to the turning wrist.
-  function sleeve(k){
-    const start=V(k*.222,-.194,.327),axis=V(k*.196,.039,.105).sub(start);
-    const length=axis.length(),gold='#e6be82';
-    const bands=[[0,.064,cloth],[.26,.063,cloth],[.47,.057,cloth],[.64,.052,cloth],
-      [.78,.046,cloth],[.844,.044,cloth],[.855,.047,seam],[.872,.048,seam],[.95,.0455,seam],
-      [.952,.0459,gold],[.964,.0456,gold],[.966,.045,seam],[.99,.044,seam],[1,.041,seam],
-      [1,.012,'#1c3038']];
-    const g=new T.LatheGeometry(bands.map(([t,r])=>new T.Vector2(r,t*length)),14);
-    const matrix=new T.Matrix4().makeRotationFromQuaternion(new T.Quaternion().setFromUnitVectors(V(0,1,0),axis.normalize()));
-    const dyes=[],weights=[];
-    for(let i=0;i<g.attributes.position.count;i++){
-      const [t,,c]=bands[i%bands.length],u=min(1,max(0,(.84-t)/.79));
-      dyes.push(color(c));weights.push(6.75+.5*u*u*(3-2*u));
-    }
-    s.add(g,dyes,weights,matrix.setPosition(start));
+  // The car faces -Z. Keep all targets in the actor's +Z-forward,
+  // unscaled frame, with the hip just above the leather seat cushion.
+  const driverSeat=new T.Group(),size=1.074,hipY=-.617,hipZ=-.081,lean=.173;
+  driverSeat.name='凌水路 · 驾驶员';
+  driverSeat.position.set(wheel.position.x,hipY-.843*size,hipZ);
+  driverSeat.rotation.y=PI;
+  driverSeat.scale.setScalar(size);
+  root.add(driverSeat);
+  function seatedSide(side){
+    const accelerator=side<0;
+    const ankle=[side*(accelerator?.105:.124)/size,.843+((accelerator?-.937:-.953)-hipY)/size,
+      (hipZ+(accelerator?.556:.539))/size];
+    const knee=campusJoint([side*.087,.843,0],ankle,[side*.13,.913,.384],.374,.378);
+    return {ankle,knee,foot:[accelerator?-.456:0,0,0],
+      shoulder:[side*.154,.843+.405*cos(lean),.405*sin(lean)],
+      elbow:[],wrist:[],palm:[],grip:.64};
   }
-  // The back of the hand fans out from the wrist. Split the final
-  // ring into four closed webs and wrap the fingers around the actual
-  // rim. The smaller joints sit closer together on the little finger.
-  function steeringHand(k){
-    const grip=s.frame(0,0,0,0,0,k*.36),pos=[],indices=[],dyes=[];
-    function vertex(x,y,z,shade){
-      pos.push(k*x,y,z);
-      dyes.push(color(skin).clone().multiplyScalar(shade));
-      return dyes.length-1;
-    }
-    function join(a,b,opening=false){
-      for(let i=0;i<a.length;i++){
-        if(opening&&i>=18&&i<23)continue;
-        const j=(i+1)%a.length;
-        indices.push(a[i],b[i],a[j],a[j],b[i],b[j]);
-      }
-    }
-    const edges=[.04,.019,.0001,-.0191,-.036];
-    let palm,thumb;
-    for(const [x,y,z,w,h,tilt,spread,opening] of [
-      [.193,-.048,.126,.025,.021,.04,0],[.195,-.035,.105,.026,.02,.07,0],
-      [.193,-.021,.084,.029,.019,.195,.093],[.191,-.011,.062,.034,.021,.24,.236],
-      [.193,-.004,.044,.039,.02,.342,.44,true],[.199,0,.029,.04,.014,.482,.76],
-      [.2084,0,.0178,.04,.0102,.609,1]
-    ]){
-      const ring=[];
-      for(let j=0;j<26;j++){
-        const i=j<13?j:25-j,f=min(3,Math.floor(i/3)),u=(i-f*3)/3;
-        const a=TAU*(j+.5)/26,v=edges[f]+(edges[f+1]-edges[f])*u;
-        const yy=y+w*cos(a)*(1-spread)+v*spread;
-        const ridge=i%3?.926:.39;
-        const r=h*(sin(a)*(1-spread*spread)+(j<13?1:-1)*spread*spread*ridge);
-        const shade=.976-.128*spread*spread*(i%3?0:1)-.153*(j>=13)-.096*(1-spread);
-        ring.push(vertex(x+cos(tilt)*r-spread*yy*yy/.366,yy,z+sin(tilt)*r,shade));
-      }
-      if(palm){
-        if(opening)thumb=palm.slice(18,24).concat(ring.slice(18,24).reverse());
-        join(palm,ring,opening);
-      }else{
-        const wrist=vertex(.193,-.052,.132,.81);
-        for(let i=0;i<ring.length;i++)indices.push(ring[i],ring[(i+1)%ring.length],wrist);
-      }
-      palm=ring;
-    }
-    for(let f=0;f<4;f++){
-      const j=3*f,half=(edges[f]-edges[f+1])/2,mid=edges[f]-half;
-      let prev=palm.slice(j,j+4).concat(palm.slice(22-j,26-j));
-      const length=[2.97,3.126,2.935,2.58][f];
-      for(const [t,scale] of [[.126,1],[.278,.948],[.405,1],[.556,.94],[.7,.921],[.816,.883],[.927,.747],[.978,.45]]){
-        const a=.962+t*length,ring=[];
-        for(let j=0;j<8;j++){
-          const q=TAU*(j+.5)/8,side=sin(q);
-          const y=mid+cos(q)*half*scale+(.001-.0008*f)*t;
-          const r=.0303+half*side*scale;
-          const shade=.96-.179*(1-side)-.09*abs(cos(q))-.058*(t===.405||t===.7);
-          ring.push(vertex(.183+r*sin(a)-y*y/.366,y,r*cos(a),shade));
-        }
-        join(prev,ring);prev=ring;
-      }
-      const a=.962+length,id=vertex(.183+.03*sin(a)-mid*mid/.366,mid,.03*cos(a),.87);
-      for(let j=0;j<8;j++)indices.push(prev[j],id,prev[(j+1)%8]);
-    }
-    // Roll the opposing thumb along its tangent from an opening on
-    // the inner palm, so no detached cylinder shows when looking down.
-    const arc=[[.176,0,.047,.016],[.164,.002,.045,.015],[.156,.007,.036,.014],
-      [.152,.013,.029,.014],[.151,.021,.019,.0135],[.151,.029,.009,.013],
-      [.152,.034,.003,.0115],[.153,.038,-.001,.0075],[.154,.04,-.003,.004],[.154,.041,-.004,0]];
-    for(let i=1;i<arc.length-1;i++){
-      const [x,y,z,r]=arc[i],ring=[];
-      const tangent=V(...arc[i+1]).sub(V(...arc[i-1])).normalize();
-      const side=V(0,1,0).cross(tangent).normalize(),up=tangent.clone().cross(side);
-      for(let j=0;j<12;j++){
-        const t=TAU*(j+.5)/12;
-        const v=V(x,y,z).addScaledVector(up,-r*cos(t)).addScaledVector(side,r*sin(t));
-        ring.push(vertex(v.x,v.y,v.z,.948-.084*cos(t)));
-      }
-      join(thumb,ring);thumb=ring;
-    }
-    const tip=vertex(...arc[arc.length-1].slice(0,3),.88);
-    for(let i=0;i<12;i++)indices.push(thumb[i],tip,thumb[(i+1)%12]);
-    const g=new T.BufferGeometry();
-    g.setAttribute('position',new T.Float32BufferAttribute(pos,3));
-    g.setIndex(indices);g.computeVertexNormals();
-    grip.add(g,dyes,1);
-    grip.frame(k*.142,.033,.014,-.536,-k*.724,0).oval(0,0,0,.007,.009,.003,'#f8c1ae',1,8);
+  const driverPose={hip:[0,.843,0],body:[lean,0,0],head:[0,0,0],
+    left:seatedSide(1),right:seatedSide(-1),time:0,dt:0,speech:0,blink:0};
+  const tilt=new T.Matrix4().makeRotationX(-wheel.rotation.x);
+  // Palm curl in the wheel's radial frame. Mirror the two wrists about
+  // the car centreline, keeping the thumb on the near side of the rim.
+  const curl=side=>new T.Matrix4().makeRotationFromEuler(new T.Euler(-1.8102,side*.4237,side*.6983));
+  const leftGrip=curl(1),rightGrip=curl(-1);
+  const handFrame=new T.Matrix4(),rotation=new T.Euler(),grip=V(),pole=[];
+  function steeringArm(arm,side,steer){
+    // Rotate the wrist offset with the rim. The fitted fingers and thumb
+    // now straddle its 21 mm tube, including at full steering lock.
+    const {palm,wrist,shoulder}=arm;
+    const angle=.36*side-steer;
+    handFrame.makeRotationZ(angle).premultiply(tilt);
+    grip.set(side*(.183/size-.00602),-.0099,-.06338).applyMatrix4(handFrame);
+    wrist[0]=grip.x;
+    wrist[1]=grip.y+.843+(wheel.position.y-hipY)/size;
+    wrist[2]=grip.z+(hipZ-wheel.position.z)/size;
+    rotation.setFromRotationMatrix(handFrame.multiply(side>0?leftGrip:rightGrip));
+    palm[0]=rotation.x;palm[1]=rotation.y;palm[2]=rotation.z;
+    pole[0]=side*.267;pole[1]=.982;pole[2]=.133;
+    campusJoint(shoulder,wrist,pole,.216,.258,arm.elbow);
   }
-  driver.oval(0,-.424,-.032,.203,.272,.153,cloth,4,20);
-  driver.oval(0,-.253,-.059,.218,.098,.114,cloth,4,16);
-  driver.rod([0,-.209,-.062],[0,-.057,-.081],.06,'#cf8969',1,22,.048);
-  const collar=driver.frame(0,-.149,-.069,-.08);
-  collar.rod([0,-.033,0],[0,.011,0],.097,seam,4,32,.08);
-  collar.rod([0,-.019,0],[0,.009,0],.094,cloth,4,32,.082);
-  collar.rod([0,.002,0],[0,.004,0],.086,'#c49a63',4,32,.085);
-  const head=driver.frame(0,.004,-.086,.025);
-  // Concentrate loops along the cheek, nose and moving lips. The same
-  // profile positions the smile so it hugs the jaw even in a side view.
-  const axis=V(0,0,0);
-  const bell=(x,y,w,h)=>Math.exp(-(x*x/(w*w)+y*y/(h*h)));
-  const jawLift=y=>{const j=-y/.146-.21;return .5*(j+Math.sqrt(j*j+.016))};
-  const faceWidth=y=>.116*(1-.46*jawLift(y))*Math.sqrt(max(0,1-(y/.146)**2));
-  function profileDepth(x,y,front){
-    const j=jawLift(y);
-    let z=-.082*j*j-.119*front*(1-.185*j)*Math.sqrt(max(0,1-(y/.146)**2));
-    if(front<=0)return z;
-    const tip=.008*bell(x,y+.022,.014,.012)+.005*bell(x,y+.011,.011,.024);
-    const cheek=.0048*bell(abs(x)-.064,y+.032,.03,.024);
-    const smile=.0027*bell(x,y+.058,.036,.018);
-    return z-front*(tip+cheek+smile);
+  let driver=null,lastSteer=null,posed=false;
+  function releaseDriver(){
+    if(!driver)return;
+    driver.mesh.removeFromParent();
+    driver.dispose();
+    driver=null;posed=false;
   }
-  const face=new T.BufferGeometry(),verts=[],faces=[],columns=48;
-  const rows=[-145,-142,-136,-128,-117,-107,-96,-85,-75,-68,-62,-56,-50,-43,-36,-31,
-    -27,-23,-19,-14,-7,1,9,18,29,41,54,69,84,99,112,124,134,141,145];
-  for(const mm of rows){
-    const y=mm*.001,w=faceWidth(y),base=verts.length/3;
-    for(let i=0;i<columns;i++){
-      const u=i*TAU/columns,phi=u-.54*sin(u),x=w*sin(phi);
-      verts.push(x,y+.272*max(0,-.072-y),profileDepth(x,y,cos(phi)));
-      if(base){
-        const a=base+i,b=base+(i+1)%columns;
-        faces.push(a-columns,a,b-columns,b-columns,a,b);
-      }
+  function mountDriver(){
+    if(driver||!root.visible||typeof CampusCast==='undefined'||!CampusCast.ready)return;
+    const model=CampusCast.residents.find(c=>c.key==='xiacheng')||CampusCast.get('qinghe');
+    driver=CampusCast.actor(model.key,{lod:0});
+    driverSeat.add(driver.mesh);
+    driver.pose(driverPose);
+    posed=true;
+  }
+  function drive(t,dt,steer,still,speech,look){
+    const moved=steer!==lastSteer;
+    if(moved){
+      steeringArm(driverPose.left,1,steer);
+      steeringArm(driverPose.right,-1,steer);
+      lastSteer=steer;
     }
+    const time=still?0:t;
+    const glance=still?0:.029*sin(t*.89)-.38*steer-.037*cos(t*1.69)-.342*look;
+    const blink=still?0:1-min(1,abs((t+.347)%3.71-1.855)*10.4);
+    const voice=still?0:speech;
+    if(posed&&!moved&&time===driverPose.time&&glance===driverPose.head[1]&&
+       voice===driverPose.speech&&blink===driverPose.blink)return;
+    driverPose.time=time;
+    driverPose.dt=still||dt<0||dt>.28?0:dt;
+    driverPose.head[0]=-lean+.018+(still?0:.011*sin(t*1.73)+.032*voice+.022*look);
+    driverPose.head[1]=glance;
+    driverPose.head[2]=still?0:-.033*look;
+    driverPose.blink=blink;
+    driverPose.speech=voice;
+    if(driver)driver.pose(driverPose);
+    else mountDriver();
   }
-  const top=verts.length/3-columns;
-  for(let i=1;i<columns-1;i++)faces.push(0,i,i+1,top,top+i+1,top+i);
-  face.setAttribute('position',new T.Float32BufferAttribute(verts,3));
-  face.setIndex(faces);face.computeVertexNormals();head.add(face,skin,9);
-  // A continuous swept hairline. The temple turns above the ear and the
-  // nape wraps under the bun, with a few fine highlights following the part.
-  const crown=new T.BufferGeometry(),points=[0,.174,.014],indices=[];
-  const scalp=(u,v,lift=0)=>{
-    const phi=v*(1.574-.598*cos(u)-.126*sin(2*u)+.028*cos(5*u));
-    const t=u+.228*(1-v);
-    const depth=sin(phi)*(.13+lift+.0014*cos(17*t-5*v));
-    return [depth*sin(t),.014+(.16+lift)*cos(phi),.014-depth*cos(t)*1.109]
-  };
-  for(let i=1;i<=13;i++)for(let j=0;j<44;j++){
-    const a=points.length/3,b=1+(i-1)*44+(j+1)%44;
-    points.push(...scalp(j*TAU/44,i/13,i===13?-.032:i===12?-.003:0));
-    if(i===1)indices.push(0,b,a);else indices.push(a-44,b-44,a,b-44,b,a)
-  }
-  crown.setAttribute('position',new T.Float32BufferAttribute(points,3));
-  crown.setIndex(indices);crown.computeVertexNormals();head.add(crown,hair,8);
-  head.oval(0,.042,.141,.068,.075,.055,hair,8,22);
-  // A small magnolia clasp picks up the enamel pendant on the mirror.
-  head.pipe([[.038,.117,.103],[.078,.081,.121],[.094,.032,.117],[.079,-.003,.086]],
-    .0024,'#d0a168',11,7,11);
-  const clasp=head.frame(.089,.048,.139,.06,-1.79,.18);
-  for(let i=0;i<5;i++)clasp.frame(0,0,0,0,0,i*TAU/5)
-    .oval(0,.01,0,.0058,.011,.0036,'#fff0d8',11,8);
-  clasp.oval(0,0,-.003,.006,.006,.006,'#e0ad5a',11,10);
-  // Follow the sculpted cheek instead of laying a flat smile over it.
-  function smile(top,bottom,c){
-    const p=[],flex=[],tri=[];
-    for(let i=0;i<=16;i++){
-      const t=i/8-1,x=t*.033,weight=1-t*t;
-      for(const [h,d,amount] of [top,bottom]){
-        const y=-.054-(.008-h)*weight;
-        const z=profileDepth(x,y,Math.sqrt(1-(x/faceWidth(y))**2));
-        p.push(x,y,z-.0007-d*weight);flex.push(weight*amount);
-      }
-      const j=2*i;
-      if(i)tri.push(j-2,j,j-1,j-1,j,j+1);
-    }
-    const g=new T.BufferGeometry();
-    g.setAttribute('position',new T.Float32BufferAttribute(p,3));
-    g.setAttribute('lip',new T.Float32BufferAttribute(flex,1));
-    g.setIndex(tri);g.computeVertexNormals();head.add(g,c,9);
-  }
-  const upper=[.0007,.0015,0],lower=[-.0017,.0013,1],teeth=[.0005,.0013,.187];
-  smile([.0045,0,0],upper,'#aa4e4a');
-  smile(upper,teeth,'#ffdfc2');
-  smile(teeth,lower,'#713839');
-  smile(lower,[-.0055,-.0006,1],'#da7768');
-  for(const k of [-1,1]){
-    head.oval(k*.11,-.016,.001,.016,.032,.021,skin,9,14);
-    head.oval(k*.124,-.013,.001,.004,.018,.011,cheek,9,9);
-    head.pipe([[k*.121,-.021,.014],[k*.125,-.004,.014],[k*.124,.006,0],
-      [k*.122,-.002,-.012],[k*.124,-.012,-.008]],.0033,'#efac87',9,6,10);
-    head.oval(k*.124,-.017,-.007,.004,.008,.005,skin,9,8);
-    head.oval(k*.119,-.038,.002,.0054,.006,.006,'#bd8746',11,9);
-    head.oval(k*.123,-.039,.002,.0052,.0052,.0052,'#fff0d5',11,10);
-    const eye=head.frame(k*.052,.004,-.106,0,-.538*k);
-    eye.oval(0,0,0,.0192,.0123,.0037,'#ffeadb',10,12);
-    eye.oval(0,0,-.0022,.0106,.0119,.0036,'#462c27',10,12);
-    eye.oval(-k*.001,.0007,-.0048,.0068,.0089,.0018,'#211a20',10,10);
-    eye.oval(k*.004,.005,-.0066,.0024,.0024,.0017,'#fff5e9',10,8);
-    eye.pipe([[-k*.014,.006,-.001],[0,.0125,-.004],[k*.013,.009,-.002],
-      [k*.02,.011,0]],.0019,hair,10,5,7);
-    head.pipe([[k*.03,.033,-.112],[k*.051,.037,-.104],[k*.069,.03,-.091]],.0026,hair,8,6,6);
-    const lock=new T.CatmullRomCurve3([[.074,.106,-.074],[.103,.068,-.056],
-      [.111,.034,-.036],[.114,.002,-.027],[.107,-.025,-.022]].map(([x,y,z])=>V(k*x,y,z)));
-    const wave=new T.TubeGeometry(lock,16,.013,9,false);
-    for(let i=0;i<=16;i++){
-      const base=lock.getPointAt(i/16),scale=1-.981*(i/16)**1.87;
-      for(let j=0;j<=9;j++){
-        const h=10*i+j,p=axis.fromBufferAttribute(wave.attributes.position,h);
-        p.sub(base).multiplyScalar(scale).add(base);
-        wave.attributes.position.setXYZ(h,p.x,p.y,p.z);
-      }
-    }
-    head.add(wave,hair,8);
-    // A finer wisp rests against the temple instead of a straight cut.
-    head.pipe([[k*.081,.091,-.069],[k*.108,.061,-.048],[k*.112,.027,-.024],
-      [k*.115,.009,-.021],[k*.111,-.014,-.023]],.0021,'#443031',8,6,13);
-    for(let j=0;j<7;j++){
-      const path=[];
-      for(let l=0;l<7;l++)path.push(scalp(k*(.48+.176*j+l*.206),.853-.078*j+.019*l,.00115));
-      head.pipe(path,.00061,j%2?'#61413a':'#4e3934',8,5,11);
-    }
-    driver.rod([k*.092,-.612,-.026],[k*.118,-.563,-.43],.104,denim,4,14,.078);
-    driver.oval(k*.118,-.567,-.427,.078,.079,.08,denim,4,12);
-    driver.rod([k*.118,-.56,-.43],[k*.121,-.974,-.58],.078,denim,4,12,.048);
-    driver.oval(k*.121,-1,-.618,.065,.062,.115,'#493938',0,10);
-    const shoulder=[k*.177,-.236,-.067],elbow=[k*.222,-.441,-.232];
-    driver.oval(...shoulder,.082,.081,.082,cloth,4,12);
-    driver.rod(shoulder,elbow,.083,cloth,4,14,.065);
-    driver.oval(...elbow,.065,.064,.066,cloth,4,12);
-    sleeve(k);steeringHand(k);
-  }
-  const driverBelt=[[-.234,-.138,.063],[-.167,-.17,-.091],[-.119,-.235,-.166],
-    [-.028,-.337,-.19],[.072,-.454,-.183],[.161,-.566,-.13],[.22,-.657,-.05]];
-  driver.ribbon(driverBelt,driverBelt.map(([x,y,z])=>[x-.034,y-.032,z]),'#252d34',4);
-  driver.pipe(driverBelt,.002,'#586064',4,5,12);
+  // A seek can return to the car after the walking chapter. Detach the
+  // actor then recreate it on demand, including when loading finishes late.
+  B.tick(()=>{
+    if(!root.visible)releaseDriver();
+    else if(lastSteer!==null)mountDriver();
+  });
+  function release(){lastSteer=null;releaseDriver();rearView?.release()}
+  root.addEventListener('removed',release);
+
+  // Keep the belt against the shoulder and chest above the seat buckle.
+  const harness=cabin.frame(wheel.position.x,0,0);
+  const driverBelt=[[-.234,-.138,.063],[-.167,-.17,-.14],[-.119,-.235,-.231],
+    [-.028,-.337,-.249],[.072,-.454,-.218],[.161,-.566,-.154],[.22,-.657,-.05]];
+  harness.ribbon(driverBelt,driverBelt.map(([x,y,z])=>[x-.034,y-.032,z]),'#252d34',4);
+  harness.pipe(driverBelt,.002,'#586064',4,5,12);
   for(const side of [-1,1]){
     const arm=x=>[-.799+side*x,-.326+x*.156,-.685+x*.085];
     cabin.rod(arm(.049),arm(.164),.008,ash,1);
@@ -1174,12 +989,8 @@ async function buildRide(B,checkpoint) {
     // Right dial reads the sampled road speed in km/h, even when seeking.
     needle.copy(pivot).multiply(sweep.makeRotationZ(-4.63*min(1,max(0,velocity)*3.6/180))).multiply(zero);
     wheel.rotation.z=steer;
-    material.uniforms.uSleeve.value.set(cos(steer),sin(steer));
+    drive(t,dt,steer,still,speech,look);
     const sway=still?0:1;
-    const glance=sway*(.029*sin(t*.89)-.38*steer-.037*cos(t*1.69)-.342*look);
-    material.uniforms.uSpeech.value=still?0:speech;
-    const blink=min(1,abs((t+.347)%3.71-1.855)*10.4);
-    material.uniforms.uGaze.value.set(cos(glance),sin(glance),still?1:.092+.908*blink);
     charm.rotation.y=.456+sway*(.055*sin(t*1.17)+swing*.3);
     charm.rotation.z=sway*(swing+.009*sin(t*3.08));
     charm.rotation.x=sway*(.022*sin(t*2.43)+.009*cos(t*3.85));
@@ -1192,6 +1003,5 @@ async function buildRide(B,checkpoint) {
     rearMirror.offset.x=.065+shift+sway*.247*seat;
     lastTime=t;
   }
-  return {root,update,edition,release:rearView?.release};
+  return {root,update,edition,release,driverPose};
 }
-

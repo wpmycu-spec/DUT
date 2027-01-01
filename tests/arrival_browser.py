@@ -55,26 +55,39 @@ window.arrivalCheck=(full=false)=>{
  };
  demand(guide&&traffic&&body,'Missing scene actors');
  const {stone,gate}=window.rideSubjects();
- const mirrors=[];
- let triangles=0,vertices=0,geometryBytes=0,draws=0,rays=0;
- body.traverse(m=>{
-   if(!m.isMesh)return;
-   const {attributes,index}=m.geometry;
-   const size=attributes.position.count;
-   vertices+=size;
-   for(const attr of Object.values(attributes)){
-     demand(attr.count===size&&attr.array.every(Number.isFinite),'invalid cabin vertex data',m.name);
-     geometryBytes+=attr.array.byteLength
+ // Count the cabin once, separately from the two passes over one skinned actor.
+ function validateMesh(m,label){
+   const {attributes,index}=m.geometry,size=attributes.position.count;
+   let bytes=0;
+   for(const [name,attr] of Object.entries(attributes)){
+     const bad=attr.array.findIndex(v=>!Number.isFinite(v));
+     demand(attr.count===size&&bad<0,'invalid vertex data',label,name,attr.count,size,bad);
+     bytes+=attr.array.byteLength
    }
    if(index){
-     demand(index.array.every(i=>i<size),'invalid cabin index',m.name);
-     geometryBytes+=index.array.byteLength
+     demand(index.count%3===0&&index.array.every(i=>i>=0&&i<size),'invalid triangle index',label);
+     bytes+=index.array.byteLength
    }
+   return bytes
+ }
+ const mirrors=[],panels=[],stitches=[];
+ let triangles=0,vertices=0,geometryBytes=0,draws=0,rays=0;
+ body.traverse(m=>{
+   if(!m.isMesh||m.isSkinnedMesh)return;
+   panels.push(m);
+   const {attributes,index}=m.geometry;
+   geometryBytes+=validateMesh(m,m.name||m.parent.name+' #'+panels.length);
+   vertices+=attributes.position.count;
+   const coat=attributes.coat;
+   if(coat)for(let i=0;i<coat.count;i++)if(coat.getW(i)<0)stitches.push(coat.getW(i));
    draws+=m.material.transparent&&m.material.side===T.DoubleSide&&!m.material.forceSinglePass?2:1;
    triangles+=(index||attributes.position).count/3;
    const map=m.material.map;
    if(map&&abs(map.repeat.x)===.87)mirrors.push(map);
  });
+ // Two upper and two lower distances on each of the seven door panels.
+ demand(stitches.length===28&&stitches.every((v,i)=>abs(v+(i%4<2 ? .018 : .077))<1e-6),
+   'invalid window-ledge stitching',stitches);
  demand(draws<=13&&triangles<=45996,'cabin budget',draws,triangles);
  demand(vertices<=32000&&geometryBytes<=1600000,'shared bevels and stitches',vertices,geometryBytes);
  demand(mirrors.length===3&&mirrors.filter(m=>m.repeat.x<0).length===1,'mirror orientation');
@@ -104,71 +117,88 @@ window.arrivalCheck=(full=false)=>{
    const a=i*Math.PI/16;
    for(const slope of [1.66,2.5,5]){
      ray.set(eye,new T.Vector3(Math.sin(a),-slope,-Math.cos(a)).transformDirection(body.matrixWorld));
-     const hit=ray.intersectObject(body,true).find(h=>!h.object.material.transparent);
+     const hit=ray.intersectObjects(panels,false).find(h=>!h.object.material.transparent);
      demand(hit&&body.worldToLocal(hit.point).y>-1.15,'open cabin floor',i,slope);
      floorRays++;
    }
  }
  report.cabin={triangles,vertices,geometryBytes,draws,rays,floorRays};
  const wheel=body.getObjectByName('方向盘'),angles=[],poses=[];
- const grip=wheel.children.find(m=>m.material?.uniforms?.uGaze);
- demand(grip,'missing driver');
- const {uGaze:{value:gaze},uSpeech:speech,uSleeve:{value:sleeve}}=grip.material.uniforms;
- // The whole cuff turns with the hand, while the elbow must remain
- // attached to the upper arm. Validate the interpolation on both sides.
- const {position,coat}=grip.geometry.attributes;
- for(const side of [-1,1]){
-   const weights=new Set(),elbow=new T.Vector3(side*.222,-.194,.327);
-   const axis=new T.Vector3(side*.196,.039,.105).sub(elbow),v=new T.Vector3();
-   for(let i=0;i<coat.count;i++){
-     const mode=coat.getW(i);
-     if(mode<6.5||mode>7.5||position.getX(i)*side<.08)continue;
-     const b=2*(mode-6.75);
-     demand(b>=0&&b<=1,'invalid sleeve weight',side,b);
-     const t=v.fromBufferAttribute(position,i).sub(elbow).dot(axis)/axis.lengthSq();
-     if(t<.05)demand(b===1,'loose elbow',side,b);
-     if(t>.85)demand(b===0,'slipping cuff',side,b);
-     weights.add(b)
+ const driver=ride.driverPose,seat=body.getObjectByName('凌水路 · 驾驶员');
+ const actor=seat?.getObjectByName('xiacheng');
+ demand(driver&&actor?.isSkinnedMesh,'missing arrival driver');
+ const outline=seat.getObjectByName('xiacheng · 描边');
+ demand(outline?.geometry===actor.geometry&&outline.skeleton===actor.skeleton,'unshared driver outline');
+ const {position,skinWeight,skinIndex}=actor.geometry.attributes;
+ const bones=actor.skeleton.bones;
+ report.cabin.driverBytes=validateMesh(actor,actor.name);
+ report.cabin.driverTriangles=actor.geometry.index.count/3;
+ demand(report.cabin.driverTriangles<=91000&&position.count<=60000,'driver budget');
+ demand(skinIndex.array.every(j=>j<bones.length)&&bones.every(b=>b.matrixWorld.elements.every(Number.isFinite)),
+   'invalid driver joints');
+ for(let i=0;i<position.count;i++){
+   const sum=skinWeight.getX(i)+skinWeight.getY(i)+skinWeight.getZ(i)+skinWeight.getW(i);
+   demand(abs(sum-1)<1e-6,'unnormalized driver weights',i,sum);
+ }
+ // The Node test measures skin-to-rim contact. Here the actual finger bones
+ // must stay fixed relative to the turning wheel through the whole film.
+ const grasp=new Map();
+ function onWheel(){
+   wheel.updateWorldMatrix(true,false);
+   actor.updateWorldMatrix(true,false);
+   const toWheel=wheel.matrixWorld.clone().invert().multiply(actor.matrixWorld);
+   for(const side of [-1,1]){
+     const arm=side>0?driver.left:driver.right;
+     const mark=new T.Vector3(-side*.183*cos(.36),.183*sin(.36),0);
+     for(const name of ['Hand','Knuckles','Thumb','Digits']){
+       const bone=actor.skeleton.getBoneByName(name+(side>0?'L':'R'));
+       const p=new T.Vector3().setFromMatrixPosition(bone.matrixWorld).applyMatrix4(toWheel);
+       if(!grasp.has(bone))grasp.set(bone,p);
+       demand(p.distanceTo(mark)<.072&&p.distanceTo(grasp.get(bone))<.0001,'loose steering hand',bone.name,p.toArray());
+     }
+     const elbow=new T.Vector3(...arm.elbow);
+     demand(abs(elbow.distanceTo(new T.Vector3(...arm.shoulder))-.216)<1e-6,'upper arm',side);
+     demand(abs(elbow.distanceTo(new T.Vector3(...arm.wrist))-.258)<1e-6,'forearm',side);
    }
-   demand(weights.has(0)&&weights.has(1)&&weights.size>=4,'missing sleeve blend',side)
  }
  for(const cue of [3.65,11.2,27.25+offset,35.72+offset]){
    let peak=0;
    for(let j=0;j<26;j++){
      const t=cue+.05*j;
      film.sample(t);
-     const open=speech.value;
+     const open=driver.speech;
      demand(open>=0&&open<=1,'mouth shape',t,open);
      peak=max(peak,open);
      film.sample(t,0,0,false,true);
-     demand(speech.value===0,'driver speaking over alumni narration',t);
+     demand(driver.speech===0,'driver speaking over alumni narration',t);
      film.sample(t);
-     demand(speech.value===open,'mouth after seek',t)
+     demand(driver.speech===open,'mouth after seek',t)
    }
    demand(peak>.6,'silent line',cue)
  }
  film.sample(29.93+offset);
- demand(gaze.y<-.12,'missing glance',gaze.y);
+ demand(driver.head[1]<-.12,'missing glance',driver.head[1]);
  film.sample(29.93+offset,0,0,true);
- demand(gaze.y===0&&speech.value===0,'motion disabled');
+ demand(driver.head[1]===0&&driver.speech===0,'motion disabled');
  for(let i=0;i<=400;i++){
    film.sample(i*.05);
    const angle=wheel.rotation.z;
    demand(abs(angle)<=.34&&(!i||abs(angles[i-1]-angle)<.08),'steering jump',i,angle);
-   demand(abs(sleeve.x-Math.cos(angle))+abs(sleeve.y-Math.sin(angle))<1e-7,'arm steering mismatch',i);
+   onWheel();
    angles.push(angle);
-   demand(abs(gaze.x*gaze.x+gaze.y*gaze.y-1)<.000001&&gaze.z>=.09&&gaze.z<=1.000001,'driver pose',i,gaze);
-   poses.push(gaze.clone());
+   demand(driver.head.every(Number.isFinite)&&driver.blink>=0&&driver.blink<=1,'driver pose',i);
+   poses.push([...driver.head,driver.blink]);
  }
- demand(poses.some(p=>p.z<.41)&&poses.some(p=>p.z>.99),'missing blink');
+ demand(poses.some(p=>p[3]>.59)&&poses.some(p=>p[3]===0),'missing blink');
  demand(max(...angles)>.05&&min(...angles)<-.05,'steering range',min(...angles),max(...angles));
  for(let i=400;i>=0;i-=7){
    film.sample(i*.05);
    demand(abs(wheel.rotation.z-angles[i])<1e-7,'steering after seek',i);
-   demand(gaze.distanceToSquared(poses[i])<1e-12,'driver after seek',i);
+   onWheel();
+   demand([...driver.head,driver.blink].every((x,j)=>abs(x-poses[i][j])<1e-7),'driver after seek',i);
  }
  film.sample(7.1,0,0,true);
- demand(gaze.x===1&&gaze.y===0&&gaze.z===1,'reduced motion driver');
+ demand(driver.head[1]===0&&driver.head[2]===0&&driver.blink===0,'reduced motion driver');
  report.cabin.steer=[min(...angles),max(...angles)];
  // The two curves past the wedding are the tightest on the route.
  // Look for yaw-rate steps at the survey knots, including at high refresh.
@@ -354,7 +384,7 @@ window.arrivalCheck=(full=false)=>{
  }
  demand(report.vehicles&&report.pedestrians&&report.lanes,'No traffic sampled');
  demand(dist2(camera.position.x,camera.position.z,film.landing.x,film.landing.z)<.001,'landing');
- film.end();demand(!body.visible,'cabin');
+ film.end();demand(!body.visible&&!seat.getObjectByName('xiacheng'),'cabin or driver retained');
  return report
 };
 let lastCheckTime=0;

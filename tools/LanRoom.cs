@@ -89,7 +89,7 @@ namespace LingShuiWalk
     }
 
     // Closed schema, no object deserialization. Strings and finite numbers are the only values.
-    // Clients post {name,color,room,x,y,z,yaw,action,title,extra?}. 'id' comes from the event URL.
+    // Clients post {name,color,room,x,y,z,yaw,action,title,extra?,look?}. 'id' comes from the event URL.
     internal static class Pose
     {
         private static readonly CultureInfo Invariant = CultureInfo.InvariantCulture;
@@ -185,10 +185,18 @@ namespace LingShuiWalk
             while (true)
             {
                 Match m = Pair.Match(json, pos);
-                if (!m.Success || args.Count >= 10 || args.ContainsKey(m.Groups[1].Value)) return null;
+                if (!m.Success || args.Count >= 11 || args.ContainsKey(m.Groups[1].Value)) return null;
                 args.Add(m.Groups[1].Value, m.Groups[2].Value);
                 pos += m.Length;
                 if (m.Groups[3].Value == "}") break;
+            }
+            string outfit="", raw;
+            if(args.TryGetValue("look",out raw))
+            {
+                int look;
+                if(!int.TryParse(raw,NumberStyles.None,Invariant,out look) || look<0 || look>0x7fffff) return null;
+                outfit=",\"look\":"+look.ToString(Invariant);
+                args.Remove("look");
             }
             if(!args.ContainsKey("extra")) args.Add("extra","0");
             if (pos != json.Length || args.Count != 10 ||
@@ -209,7 +217,7 @@ namespace LingShuiWalk
 
             // All interpolated strings were validated above. No raw request bytes are echoed.
             profile="\"id\":\""+id+"\",\"name\":\""+name+"\",\"color\":"+color.ToString(Invariant)+
-                ",\"extra\":"+extra.ToString(Invariant)+",\"title\":\""+title+"\"";
+                ",\"extra\":"+extra.ToString(Invariant)+",\"title\":\""+title+"\""+outfit;
             return "{"+profile+",\"room\":\""+room+"\",\"x\":"+Format(x)+",\"y\":"+Format(y)+
                 ",\"z\":"+Format(z)+",\"yaw\":"+Format(yaw)+",\"action\":\""+action+"\"}";
         }
@@ -609,7 +617,7 @@ namespace LingShuiWalk
         private byte[] Snapshot()
         {
             string players=String.Join(",",peers.Values.Where(p=>p.Pose!=null).Select(p=>p.Pose));
-            return Utf8.GetBytes("data: {\"players\":["+players+"],\"time\":"+UnixMillis.ToString(CultureInfo.InvariantCulture)+"}\n\n");
+            return Utf8.GetBytes("data: {\"players\":["+players+"],\"looks\":1,\"time\":"+UnixMillis.ToString(CultureInfo.InvariantCulture)+"}\n\n");
         }
 
         // Throttling after aggregation keeps every client on the same snapshot.
@@ -1009,6 +1017,8 @@ namespace LingShuiWalk
                     Check(Status("/chat"+tail,Hello)==409,"subscribe before chat");
                     Check(Pose.Parse("Campus_a",Good).Contains("\"extra\":0") &&
                         Pose.Parse("Campus_a",Good.Replace("}",",\"extra\":3}")).Contains("\"extra\":3"),"optional accessory");
+                    Check(Pose.Parse("Campus_a",Good.Replace("}",",\"extra\":1,\"look\":5767177}")).Contains("\"look\":5767177") &&
+                        Pose.Parse("Campus_a",Good.Replace("}",",\"look\":8388608}"))==null,"optional outfit");
                     foreach (string tag in new string[] { "lingread", "shuiyi", "future", "seven" })
                         Check(Pose.Parse("Campus_a",Good.Replace("read",tag))!=null,"independent interior " + tag);
                     string haiyu=Good.Replace("read","haiyu").Replace("33.5","6000").Replace("211","3");
