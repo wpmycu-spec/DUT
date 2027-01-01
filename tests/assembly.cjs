@@ -15,6 +15,7 @@ const build=Function('T','webgl2',`
  const surfaceVS='',solidMat=new T.MeshBasicMaterial(),makeShader=()=>solidMat;
  const {abs,round,min,max,sqrt}=Math;
  const shapeStats={faces:0},batchKey=()=>'',forcedLOD=0,cycleRecord=null,rgb=c=>c;
+ ${part('core','const MM=','const palette=')}
  ${part('core','class CampusBatch','function instance(')}
  ${part('core','class CampusFaces','let treeList=')}
  ${part('shading','async function maskRows','function packedMask')}
