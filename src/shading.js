@@ -56,6 +56,10 @@ reg('uSurface',null);reg('uAO',null);reg('uStreet',null);reg('uOcc',null);reg('u
 reg('uMapSize',new T.Vector4(-1500,-1360,2560,2200));
 reg('uShadowPitch',new T.Vector2(.1,.0017));reg('uSunMap',null);reg('uSunMatrix',mat4());reg('uTap',1/2048);
 reg('uShadowBasis',new T.Matrix3());
+// Consecutive depth maps are in different light spaces. Keep each projection
+// with its own depth and receiver basis, and interpolate visibility only.
+reg('uShadowHistory',0);reg('uPriorSunMap',null);
+reg('uPriorSunMatrix',mat4());reg('uPriorShadowBasis',new T.Matrix3());
 reg('uSkyFill',new T.Matrix3());reg('uSunFill',new T.Matrix3());
 reg('uMirrorMap',null);reg('uMirrorMatrix',mat4());reg('uMirrorOn',0);
 reg('uMirrorCapture',new T.Vector4());
@@ -489,6 +493,10 @@ float fogTransmission(float metres){
 `;
 const sharedGL=terrainLevelGL+fogGL+`
 uniform sampler2D uGrain, uSunMap, uAO, uStreet;
+uniform sampler2D uPriorSunMap;
+uniform mat4 uPriorSunMatrix;
+uniform mat3 uPriorShadowBasis;
+uniform float uShadowHistory;
 uniform vec4 uWeather,uGrowth;
 uniform float uTime,uNight,uEvening,uSeason,uIndoor,uShadowOn,uTap,uReflection,uClip,uLow;
 uniform float uFineLight,uBlueHour,uMorningMist,uSeasonTurn,uWet;
@@ -556,42 +564,41 @@ vec3 localLight(vec3 p,vec3 n,vec3 viewRay,vec3 albedo,float distanceToEye,float
 // Receiver-plane filtering. Project the normal onto the tangent plane of
 // the orthographic sun camera, then use the appropriate receiver depth at
 // *each* texel. A fixed depth bias otherwise detaches a curb's entire shadow.
-float shTap(vec2 q,float z,vec2 slope){
+float shTap(sampler2D depths,vec2 q,float z,vec2 slope){
  vec2 uv=q/uTap-.5, f=fract(uv), r=(floor(uv)+.5)*uTap;
- vec4 depth=vec4(texture2D(uSunMap,r).x,texture2D(uSunMap,r+vec2(uTap,0.)).x,
-                 texture2D(uSunMap,r+vec2(0.,uTap)).x,texture2D(uSunMap,r+vec2(uTap)).x);
+ vec4 depth=vec4(texture2D(depths,r).x,texture2D(depths,r+vec2(uTap,0.)).x,
+                 texture2D(depths,r+vec2(0.,uTap)).x,texture2D(depths,r+vec2(uTap)).x);
  vec4 pass=step(vec4(z-dot(slope,f))+vec4(0.,slope.x,slope.y,slope.x+slope.y),depth);
  return mix(mix(pass.x,pass.y,f.x),mix(pass.z,pass.w,f.x),f.y);
 }
 // Separable quadratic PCF. The nine distinct depth texels have continuous
 // weights at pixel boundaries. Offset each by its receiver-plane slope so a
 // shallow paving stone does not shade itself near the tip of a long shadow.
-vec3 shadowRow(vec2 uv,float z,float dx){
+vec3 shadowRow(sampler2D depths,vec2 uv,float z,float dx){
  vec2 offset=vec2(uTap,0.);
- vec3 light=vec3(texture2D(uSunMap,uv-offset).x,texture2D(uSunMap,uv).x,texture2D(uSunMap,uv+offset).x);
+ vec3 light=vec3(texture2D(depths,uv-offset).x,texture2D(depths,uv).x,texture2D(depths,uv+offset).x);
  return step(z+vec3(-dx,0.,dx),light);
 }
-float filteredShadow(vec2 uv,float z,vec2 slope){
+float filteredShadow(sampler2D depths,vec2 uv,float z,vec2 slope){
  vec2 p=uv/uTap,r=floor(p)+.5,f=p-r;
  vec2 a=.5*(.5-f)*(.5-f),c=.5*(.5+f)*(.5+f);
  vec2 b=1.-a-c;
  vec2 centre=r*uTap,off=vec2(0.,uTap);
  float depth=z-dot(slope,f);
- vec3 band=shadowRow(centre-off,depth-slope.y,slope.x)*a.y
-          +shadowRow(centre,depth,slope.x)*b.y
-          +shadowRow(centre+off,depth+slope.y,slope.x)*c.y;
+ vec3 band=shadowRow(depths,centre-off,depth-slope.y,slope.x)*a.y
+          +shadowRow(depths,centre,depth,slope.x)*b.y
+          +shadowRow(depths,centre+off,depth+slope.y,slope.x)*c.y;
  return dot(band,vec3(a.x,b.x,c.x));
 }
-float directShadow(vec3 p,vec3 n){
- if(uShadowOn<.5||uIndoor>.5)return 1.;
+float mapVisibility(sampler2D depths,mat4 sunMatrix,mat3 basis,vec3 p,vec3 n){
  float spacing=uShadowPitch.x;
  // The sun moves every frame, its depth grid does not. Transform the
  // normal with the actual light camera that wrote the current map.
- vec3 receiver=uShadowBasis*n;
+ vec3 receiver=basis*n;
  float ca=receiver.z;
  float incidence=max(.001,abs(ca));
  float offset=min(.031,spacing*(.067+.119*(1.-incidence)));
- vec3 v=(uSunMatrix*vec4(p+n*offset,1.)).xyz*.5+.5;
+ vec3 v=(sunMatrix*vec4(p+n*offset,1.)).xyz*.5+.5;
  float border=max(abs(v.x-.5),abs(v.y-.5))*2.;
  if(border>.998||v.z>1.0||v.z<0.)return 1.;
  float dz=spacing*uShadowPitch.y;
@@ -601,8 +608,23 @@ float directShadow(vec3 p,vec3 n){
  // in the weather cycle, then bound the singularity on edge-on faces.
  vec2 slope=receiver.xy*(sign(ca)*dz/max(incidence,.04));
  float depth=v.z-.006*uShadowPitch.y-dz*(.088+.198*(1.-incidence));
- float res=uLow>.5||uReflection>.5?shTap(v.xy,depth,slope):filteredShadow(v.xy,depth,slope);
+ float res=uLow>.5||uReflection>.5?shTap(depths,v.xy,depth,slope):filteredShadow(depths,v.xy,depth,slope);
  return mix(res,1.,smoothstep(.80,1.,border));
+}
+float directShadow(vec3 p,vec3 n){
+ if(uShadowOn<.5||uIndoor>.5)return 1.;
+ float light=mapVisibility(uSunMap,uSunMatrix,uShadowBasis,p,n);
+ if(uShadowHistory<=0.)return light;
+ float last=mapVisibility(uPriorSunMap,uPriorSunMatrix,uPriorShadowBasis,p,n);
+ return mix(light,last,uShadowHistory);
+}
+// Pose and contact shading use a cheaper four-tap lookup.
+float characterShade(vec3 p,float bias){
+ vec3 v=(uSunMatrix*vec4(p,1.)).xyz*.5+.5;
+ float lit=shTap(uSunMap,v.xy,v.z-bias*uShadowPitch.y,vec2(0.));
+ if(uShadowHistory<=0.)return lit;
+ vec3 prev=(uPriorSunMatrix*vec4(p,1.)).xyz*.5+.5;
+ return mix(lit,shTap(uPriorSunMap,prev.xy,prev.z-bias*uShadowPitch.y,vec2(0.)),uShadowHistory);
 }
 uniform vec4 uFlow;
 uniform vec4 uCloudDeck;
@@ -1300,21 +1322,26 @@ varying float vPane;
 // A shadow texel spans multiple folds in the stone. A hard depth test
 // makes the carving shadow itself in steps. Soften each of the four
 // depths over one texel while retaining cast shadows from the visor.
-float carvedShadow(vec3 p,vec3 n){
- if(uShadowOn<.5||uIndoor>.5)return 1.;
- vec3 v=(uSunMatrix*vec4(p,1.)).xyz*.5+.5;
+float reliefVisibility(sampler2D depths,mat4 sunMatrix,mat3 basis,vec3 p,vec3 n){
+ vec3 v=(sunMatrix*vec4(p,1.)).xyz*.5+.5;
  float border=max(abs(v.x-.5),abs(v.y-.5))*2.;
  if(border>.998||v.z>1.||v.z<0.)return 1.;
  vec2 uv=v.xy/uTap-.5,f=fract(uv),r=(floor(uv)+.5)*uTap;
- vec4 depth=vec4(texture2D(uSunMap,r).x,texture2D(uSunMap,r+vec2(uTap,0.)).x,
-                 texture2D(uSunMap,r+vec2(0.,uTap)).x,texture2D(uSunMap,r+vec2(uTap)).x);
- vec3 receiver=uShadowBasis*n;
+ vec4 depth=vec4(texture2D(depths,r).x,texture2D(depths,r+vec2(uTap,0.)).x,
+                 texture2D(depths,r+vec2(0.,uTap)).x,texture2D(depths,r+vec2(uTap)).x);
+ vec3 receiver=basis*n;
  vec2 slope=receiver.xy/max(.48,receiver.z);
  vec4 gap=(v.z-depth)/(uShadowPitch.x*uShadowPitch.y)
           +vec4(0.,slope.x,slope.y,slope.x+slope.y)-dot(slope,f);
  vec4 pass=1.-smoothstep(.08,1.42,gap);
  float sun=mix(mix(pass.x,pass.y,f.x),mix(pass.z,pass.w,f.x),f.y);
  return mix(sun,1.,smoothstep(.8,1.,border));
+}
+float carvedShadow(vec3 p,vec3 n){
+ if(uShadowOn<.5||uIndoor>.5)return 1.;
+ float lit=reliefVisibility(uSunMap,uSunMatrix,uShadowBasis,p,n);
+ if(uShadowHistory<=0.)return lit;
+ return mix(lit,reliefVisibility(uPriorSunMap,uPriorSunMatrix,uPriorShadowBasis,p,n),uShadowHistory);
 }
 #endif
 void main(){
@@ -4024,7 +4051,12 @@ async function drawSigns(checkpoint,prepared){
 }
 let shadowRT,shadowX=1e7,shadowZ=1e7,shadowPreset=-1;
 const shadowDirection=V3();
-let lastShadowFrame=-1;
+let lastShadowFrame=-1,priorShadowRT=null,shadowHistoryReady=false;
+function releaseShadowHistory(lost=false){
+ if(priorShadowRT&&!lost)priorShadowRT.dispose();
+ priorShadowRT=null;shadowHistoryReady=false;
+ setU('uPriorSunMap',null);setU('uShadowHistory',0)
+}
 const sunCam=new T.OrthographicCamera(-115,115,115,-115,1,550);
 sunCam.layers.set(2);
 const shadowMat=new T.MeshDepthMaterial({side:T.DoubleSide,depthPacking:T.BasicDepthPacking,colorWrite:false});
@@ -4081,26 +4113,53 @@ function makeShadowTarget(size){
  }))
 }
 function refreshShadow(pos,force=false){
- if(indoor||!visualOptions.shadows){setU('uShadowOn',0);return}
+ if(indoor||!visualOptions.shadows){
+  if(priorShadowRT)releaseShadowHistory();
+  shadowPreset=-1;setU('uShadowOn',0);return
+ }
  const size=min(maxTex,visualOptions.shadowLimit||4096,quality===0?1024:quality===2?4096:2048);
  if(!shadowRT||shadowRT.width!==size){
+  releaseShadowHistory();
   if(shadowRT)shadowRT.dispose();
   shadowRT=makeShadowTarget(size);setU('uTap',1/size);force=true
  }
  setU('uShadowOn',1);
- const h=pos.y-terrain(pos.x,pos.z),span=h>42?min(560,188+h*.8):quality===2?123:quality===0?73:96;
+ const h=pos.y-terrain(pos.x,pos.z);
+ let span=h>42?min(560,188+h*.8):quality===2?123:quality===0?73:96;
  const targetX=pos.x,targetZ=pos.z,key=sunSlot*256+season*64+period*12+quality*2+(h>42?1:0);
  // A vertical flight changes the required footprint even when x and z
  // stay fixed. Keep a margin so each metre of ascent does not re-render
  // the map, and measure horizontal travel against the actual depth map.
- if(!force&&shadowPreset===key&&abs(span-sunCam.right)<sunCam.right*.125&&
-    dist2(shadowX,shadowZ,targetX,targetZ)<(sunCam.right*.3)**2){
-  // In a time lapse, update only when the sun has visibly moved. The
-  // shadow camera and depth matrix stay paired between these passes.
-  const tolerance=quality===2?.0017:quality?.0034:.007;
-  if(shadowDirection.distanceToSquared(uniforms.uSun.value)<tolerance*tolerance||
-    elapsed>=lastShadowFrame&&elapsed-lastShadowFrame<(quality===2?.215:quality?.4:.87))return
+ const age=elapsed-lastShadowFrame,angle2=shadowDirection.distanceToSquared(uniforms.uSun.value);
+ const moving=activeScene==='walk'&&campusWeather.clock==='auto';
+ const nearby=!force&&shadowPreset===key&&abs(span-sunCam.right)<sunCam.right*.125&&
+    dist2(shadowX,shadowZ,targetX,targetZ)<(sunCam.right*.3)**2;
+ // Reuse both maps for all the intervening frames. A regular cadence
+ // keeps the transition speed predictable even near noon. Linear weights
+ // avoid the repeated stop/start of easing every individual clock sample.
+ const cadence=quality===2?.35:quality===1?.5:.8;
+ // Keep a common scale while climbing inside the existing coverage band.
+ // A larger altitude change starts a new pair instead of blending scales.
+ if(nearby&&h>42)span=sunCam.right;
+ const continuous=moving&&nearby&&age>=0&&
+    age<=cadence+.24&&angle2<.025*.025;
+ if(continuous&&(age+1e-7<cadence||angle2<1e-13)){
+  setU('uShadowHistory',shadowHistoryReady?max(0,1-age/cadence):0);
+  return
  }
+ if(!moving&&priorShadowRT)releaseShadowHistory();
+ if(nearby&&!moving&&angle2<1e-13)return;
+ // A cut, teleport, explicit light choice, first-frame batch, change of
+ // resolution or major clock correction must start from one fresh map.
+ shadowHistoryReady=continuous&&!!shadowRT.depthTexture;
+ if(shadowHistoryReady){
+  const next=priorShadowRT||makeShadowTarget(size);
+  priorShadowRT=shadowRT;shadowRT=next;
+  uniforms.uPriorSunMatrix.value.copy(uniforms.uSunMatrix.value);
+  uniforms.uPriorShadowBasis.value.copy(uniforms.uShadowBasis.value);
+  setU('uPriorSunMap',priorShadowRT.depthTexture)
+ }
+ setU('uShadowHistory',shadowHistoryReady?1:0);
  shadowDirection.copy(uniforms.uSun.value);lastShadowFrame=elapsed;
  shadowPreset=key;shadowX=targetX;shadowZ=targetZ;
  const aim=V3(targetX,terrain(targetX,targetZ)+4,targetZ);

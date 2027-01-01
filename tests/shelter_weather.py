@@ -215,11 +215,14 @@ window.cycleProbe=()=>{
   const p=V3(-109,terrain(-109,163)+1.72,163);
   const prev=uniforms.uSun.value.clone();
   let rain=0,snow=0,nightHours=0,leap=0,low=1,high=-1,angle=0;
-  const stepsPerHour=60*4; // 60 seconds of roaming, sampled four times a second.
+  const stepsPerHour=60*4; // Average only. At 06:00 and 18:00 the two arcs balance.
+  const marks=Array.from({length:25},(_,h)=>60*h+24/Math.sqrt(3)*Math.sin((h-6)*Math.PI/6));
+  let hourIndex=0;
   for(let i=1;i<=24*stepsPerHour;i++){
    const old=night;
    w.update(.25);
-   const expected=Math.floor(i/stepsPerHour)%24+'点';
+   while(hourIndex<24&&marks[hourIndex+1]<=i*.25+1e-9)hourIndex++;
+   const expected=hourIndex%24+'点';
    if(w.timeText()!==expected)throw Error('expected '+expected+' at step '+i+', got '+w.timeText());
    const sun=uniforms.uSun.value;
    if(Math.abs(sun.length()-1)>1e-6||sun.y<.04||
@@ -274,8 +277,11 @@ window.cycleProbe=()=>{
  w.update(30);
  if(uniforms.uBlueHour.value<.99||night>.5)throw Error('brief winter dusk');
  const blue=w.capture();
- w.update(120);
- if(uniforms.uBlueHour.value!==0||night<.99)throw Error('frozen clock');
+ w.update(90);
+ if(w.hour<=20||w.hour>=20.87||uniforms.uBlueHour.value<=0)throw Error('winter dusk cut short');
+ // Check the same 21:07 scene after the new, longer dusk.
+ w.update(-w.secondsSince(21.12));
+ if(abs(w.hour-21.12)>1e-7||uniforms.uBlueHour.value!==0||night<.99)throw Error('frozen clock');
  w.restore(blue);
  if(uniforms.uBlueHour.value<.99||night>.5)throw Error('blue hour reload');
  // A summer walk gets clear skies before the first cloud front. Preserve
@@ -289,16 +295,17 @@ window.cycleProbe=()=>{
  if(!w.autoSeason||u.x<.95||wetLight.distanceTo(uniforms.uDirect.value)>1e-6)throw Error('storm reset');
  w.update(100);if(u.x||u.y)throw Error('sky did not clear');
  const today=w.capture().weatherPhase;
- w.update(1440);
+ w.update(w.dayMinutes*60);
  if(abs(w.capture().weatherPhase-today)<.03)throw Error('rain repeats at the same hour every day');
  season=1;setLighting(0);
  // The clock may cross midnight without advancing the season. At 04:00
  // the full terrain material and sun must agree on the next season.
+ const fromFour=h=>60*(h-4)+24/Math.sqrt(3)*Math.sin((h-6)*Math.PI/6)+12;
  w.restore({...saved,skyHour:23.75});
  for(const expected of [2,3,0,1]){
-  w.update(15);
+  w.update(fromFour(24)-fromFour(23.75));
   if(w.timeText()!=='0点'||season===expected)throw Error('early season change');
-  w.update(239.75);
+  w.update(1440-fromFour(24)-.25);
   if(season===expected)throw Error('season changed before 4');
   if(expected===3){
    prepareCampusView(.25,{});
@@ -306,11 +313,11 @@ window.cycleProbe=()=>{
   }else w.update(.25);
   if(w.timeText()!=='4点'||w.fade>.001||u.x>.001||u.y<.8||season!==expected||uniforms.uSeason.value!==season||
      !!terrainMaterial.defines.WINTER_GROUND!==(season===3))throw Error('wrong season at dawn');
-  w.update(1185);
+  w.update(fromFour(23.75));
  }
- w.chooseTime('sunset');w.update(1440);
+ w.chooseTime('sunset');w.update(w.dayMinutes*60);
  if(season!==1||w.timeText()!=='日落')throw Error('fixed time advanced');
- w.chooseTime('auto');w.cycleSeasons(false);w.update(1440);
+ w.chooseTime('auto');w.cycleSeasons(false);w.update(w.dayMinutes*60);
  if(season!==1||w.timeText()!=='18点')throw Error('manual season changed');
  season=3;setLighting(0);w.restore({weather:'clear'});if(driftVisible(eye))throw Error('clear winter');
  w.restore();if(!driftVisible(V3(-109,1.72,163))||u.x||u.y||u.z||u.w)throw Error('winter restore');

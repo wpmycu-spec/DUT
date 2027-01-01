@@ -25,6 +25,19 @@ LINE_GRACE = 12  # Longer than the four ordinary stream retries combined.
 PRESENCE_GRACE = 180  # Display only. Departed players free their real slots immediately.
 RECENT_LOGINS = 5
 LOGIN_HISTORY = 32  # A small reserve for viewers with blocks. One row per public ID.
+
+# Membership is provisioned by the host, never through the game or a nickname.
+# Both tables are additive and only used by the shared public campus.
+WEATHER_KINDS = frozenset(("season","clear","rain","snow","fog","auto"))
+WEATHER_SCHEMA = (
+    "CREATE TABLE IF NOT EXISTS weather_admins("
+    "uid TEXT PRIMARY KEY NOT NULL REFERENCES accounts(uid) ON DELETE CASCADE)",
+    "CREATE TABLE IF NOT EXISTS world_weather("
+    "id INTEGER PRIMARY KEY CHECK(id=1), weather TEXT NOT NULL "
+    "CHECK(weather IN ('season','clear','rain','snow','fog','auto')), "
+    "revision INTEGER NOT NULL CHECK(revision>=0))",
+    "INSERT OR IGNORE INTO world_weather(id,weather,revision) VALUES (1,'auto',0)",
+)
 NEAR = 85
 # avatar.js reserves one of its 50 active slots for the local character.
 VIEW_LIMIT = 49
@@ -130,6 +143,10 @@ class Community:
             rows = self.db.execute("""SELECT uid, entered FROM public_logins
                 JOIN accounts USING(uid) WHERE invisible=0 ORDER BY seq DESC LIMIT ?""", (LOGIN_HISTORY,))
             self._logins.update(reversed(rows.fetchall()))
+            for statement in WEATHER_SCHEMA:
+                self.db.execute(statement)
+            current = self.db.execute("SELECT weather,revision FROM world_weather WHERE id=1").fetchone()
+            self.world_weather = dict(current)
         self.online_users = {}
         self._friends, self._blocks = {}, {}
         for a,b in self.db.execute("SELECT a,b FROM friendships"):
@@ -291,6 +308,8 @@ class Community:
         # Replacing the stream of a live tab is not another campus visit.
         peer.login_pending = previous.login_pending if previous else True
         peer.fingerprint = fingerprint
+        peer.weather_admin = self.campus_visits and bool(self.db.execute(
+            "SELECT 1 FROM weather_admins WHERE uid=?", (peer.uid,)).fetchone())
         peer.invisible, peer.share, peer.strangers = map(bool, (row["invisible"], row["share"], row["strangers"]))
         peer.line = previous.line if previous else self._admit_line(peer.uid)
         self._set_card(peer, previous.card if previous else {})
@@ -311,6 +330,8 @@ class Community:
             "line": peer.line, "features": list(self.extensions), "time": time.time(),
             "capacity":self.max_world, "split":self.split, "viewLimit":VIEW_LIMIT,
             "transfer":self.transfer_enabled,
+            **({"weatherAdmin":peer.weather_admin, "worldWeather":self.world_weather}
+               if self.campus_visits else {}),
             "invisible":peer.invisible, "share":peer.share, "strangers":peer.strangers}})
         self.refresh(peer.uid)
         return 200
@@ -593,6 +614,8 @@ class Community:
         if self.campus_visits:
             state["openVisits"] = [c["id"] for c in people if self._open_visit(uid, c["id"])]
             state["recentLogins"] = self._recent_logins(uid)
+            state["weatherAdmin"] = p.weather_admin
+            state["worldWeather"] = self.world_weather
         if p.pose:
             for name in self.extensions:
                 extension = self._call(name, "state", uid, default={})
@@ -1038,6 +1061,40 @@ class Community:
                   message=p.card["name"] + (" 同意了邀请" if accept else " 婉拒了邀请"))
         return ok(message="已同意。" if accept else "已婉拒。", kind=kind, target=sender)
 
+    def _set_world_weather(self, p, data):
+        # CampusRoom.action has authenticated this exact stream. Also check the
+        # current account grant inside the write transaction, even for a tab
+        # that was granted permission before an operator revoked it.
+        if not self.campus_visits or self.online_users.get(p.uid) is not p:
+            return denied("当前账号没有全服天气权限。")
+        choice = data.get("weather")
+        if set(data) != {"weather"} or not isinstance(choice,str) or choice not in WEATHER_KINDS:
+            return denied("天气选项无效。")
+        if not p.weather_admin:
+            return denied("当前账号没有全服天气权限。")
+        try:
+            self.db.execute("BEGIN IMMEDIATE")
+            updated = self.db.execute("""UPDATE world_weather SET weather=?,revision=revision+1
+                WHERE id=1 AND EXISTS(SELECT 1 FROM weather_admins WHERE uid=?)""",
+                (choice,p.uid)).rowcount
+            if updated != 1:
+                self.db.rollback()
+                p.weather_admin = False
+                self.refresh(p.uid)
+                return denied("当前账号没有全服天气权限。")
+            current = dict(self.db.execute(
+                "SELECT weather,revision FROM world_weather WHERE id=1").fetchone())
+            self.db.commit()
+        except sqlite3.Error as exc:
+            self.db.rollback()
+            self._error("world_weather","write",exc)
+            return denied("未能保存全服天气，请稍后重试。")
+        # Replace the object to keep each peer's previous delta immutable.
+        self.world_weather = current
+        self.refresh()
+        self._next_flush = 0
+        return ok(worldWeather=current)
+
     def act(self, p, kind, data):
         if not p.pose:
             return denied("玉兰卡尚未同步，请稍后再试。")
@@ -1048,6 +1105,8 @@ class Community:
             # The per-session rolling window in CampusRoom.action applies
             # across plugins, including a small burst of study receipt ACKs.
             return self._extension(p,kind,data)
+        if kind == "setWeather":
+            return self._set_world_weather(p,data)
         if kind == "packMotion":
             if (getattr(p, "patches", 0) not in (2,3) or data.keys() != {"enabled"}
                     or type(data["enabled"]) is not bool):

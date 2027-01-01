@@ -3,7 +3,7 @@
 const firstFrame=(()=>{
  const gl=renderer.capabilities.isWebGL2&&renderer.getContext?.();
  const enabled=!!(gl&&gl.fenceSync&&renderer.compile);
- let ready=!enabled,busy=false,failed=false,serial=0,foregroundAt=0;
+ let ready=!enabled,busy=false,painting=false,failed=false,serial=0,foregroundAt=0;
  let oldestAt=0,newestAt=0,progressAt=0,polledAt=0,drainUntil=0,confirming=null;
  const pending=[];
  let welcome=null,entered=ready,reveal=null;
@@ -79,7 +79,7 @@ const firstFrame=(()=>{
   if(ready)callback();else welcome=callback
  }
  function reset(){
-  ++serial;ready=!enabled;busy=failed=false;pending.length=0;confirming=null;
+  ++serial;ready=!enabled;busy=painting=failed=false;pending.length=0;confirming=null;
   oldestAt=newestAt=progressAt=polledAt=drainUntil=0;
   compiling.clear();warmed=walkIndex=0;
   reveal?.();
@@ -178,7 +178,7 @@ const firstFrame=(()=>{
   const id=++serial;
   run(dt,opts,id).catch(e=>{
    if(id!==serial||gl.isContextLost())return;
-   busy=false;failed=true;dom('preparing').hidden=true;
+   busy=painting=false;failed=true;dom('preparing').hidden=true;
    console.error(e);
    window.campusError('图形准备中断 · '+dom('gpuStage').textContent+'\n'+(e.message||e))
   });
@@ -238,16 +238,25 @@ const firstFrame=(()=>{
   const encountered=new Set();
   let batches=0,maxCalls=0,maxFaces=0;
   async function paint(label,begin,end,draw){
-   let first=0,total=0;
-   do{
+   let first=0,total=0,restarts=0;
+   const prefix=[];
+   for(;;){
     check(id);
     const startAt=first,old=renderer.renderBufferDirect,clear=renderer.autoClear;
-    let index=0,faces=0,calls=0,stop=false;
+    let index=0,faces=0,calls=0,stop=false,changed=false;
     stage(label,begin+(total?floor((end-begin)*first/total):0));
     renderer.autoClear=first===0;
     renderer.renderBufferDirect=function(cam,world,g,mat,o,group){
      const current=index++;
-     if(current<startAt||stop)return;
+     if(stop)return;
+     // A skipped prefix is valid only for the exact same draw list.
+     // A swap of two equally sized groups would pass a count-only check.
+     if(current<startAt){
+      const prev=prefix[current];
+      if(prev.o!==o||prev.g!==g||prev.mat!==mat||prev.start!==group?.start||
+         prev.count!==group?.count||prev.side!==mat.side)changed=stop=true;
+      return
+     }
      const available=(g.index||g.attributes.position)?.count||0;
      const n=max(0,min(available-g.drawRange.start,g.drawRange.count,group?.count??Infinity));
      const count=o.isInstancedMesh?o.count:g.isInstancedBufferGeometry?g.instanceCount:1;
@@ -257,17 +266,29 @@ const firstFrame=(()=>{
      if(calls&&(calls>=56||faces+weight>76000||cold)){
       stop=true;return
      }
+     prefix[current]={o,g,mat,start:group?.start,count:group?.count,side:mat.side};
      old.call(this,cam,world,g,mat,o,group);
      encountered.add(key);
      calls++;faces+=weight;first++;
      if(cold)stop=true
     };
     try{draw()}finally{renderer.renderBufferDirect=old;renderer.autoClear=clear}
-    if(total&&index!==total)throw Error('准备场景时视角发生变化');
-    total=index;
     maxCalls=max(maxCalls,calls);maxFaces=max(maxFaces,faces);batches++;
-    await drain()
-   }while(first<total)
+    if(changed||total&&index!==total){
+     // Never combine a partial target with a different visibility list.
+     // Repaint only this target, clearing it on the next first batch.
+     await drain();check(id);
+     first=total=prefix.length=0;
+     if(++restarts<=2)continue;
+     // Continuous invalidation: submit this one pass atomically, as in
+     // an ordinary frame. Retain the GPU fence and real error checks.
+     try{renderer.autoClear=true;draw()}finally{renderer.autoClear=clear}
+     await drain();check(id);return
+    }
+    total=index;
+    await drain();
+    if(first>=total)return
+   }
   }
   stage('准备校园视野',2);
   await waitFrame();await yieldTask();check(id);
@@ -297,6 +318,8 @@ const firstFrame=(()=>{
    }
   }
   await finishPrograms(3,15);
+  // From this point all sliced renders must refer to one sun and season.
+  painting=true;
   const water=prepareCampusView(dt,opts)?.mirrorWater;
   const p=camera.position;
   await paint('日影与树影',16,35,()=>refreshShadow(p,true));
@@ -320,10 +343,10 @@ const firstFrame=(()=>{
   console.info('CAMPUS READY',JSON.stringify({ms:round(performance.now()-start),width:screenCanvas.width,height:screenCanvas.height,
    quality,shadow:shadowRT?.width||0,mirror:mirrorBuffer?.width||0,batches,maxCalls,maxFaces,programs:renderer.info.programs.length}));
   screenCanvas.dataset.stage='校园漫游';
-  finishPoster(panel);ready=true;busy=false;entered=true;
+  finishPoster(panel);ready=true;busy=painting=false;entered=true;
   if(activeScene==='walk')saveProgress();
   const show=welcome;welcome=null;show?.()
  }
- return {take,reset,warm,anticipate,submitted,backlog,focusChanged,whenReady,get lost(){return lost()},
+ return {take,reset,warm,anticipate,submitted,backlog,focusChanged,whenReady,get painting(){return painting},get lost(){return lost()},
   get pendingEntry(){return !entered},get busy(){return busy||failed}}
 })();

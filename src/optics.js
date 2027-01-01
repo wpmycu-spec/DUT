@@ -84,8 +84,9 @@ const campusLens=(()=>{
  // the actual projection, including the short near plane inside the car.
  // At silhouettes take the derivative on the continuous side of each axis.
  const contact=base+`
-  uniform highp sampler2D shade;
-  uniform mat4 eyeToSun;
+  uniform highp sampler2D shade,priorShade;
+  uniform mat4 eyeToSun,eyeToPriorSun;
+  uniform float history;
   uniform vec2 fieldScale;
   uniform vec4 toLight;
   uniform mat3 toWorld;
@@ -134,15 +135,30 @@ const campusLens=(()=>{
   }
   // Six interleaved samples in sun space, with the same soft edge as
   // the regular shadow. The two bands together cover twelve strata.
-  float pathBand(vec3 pos,vec3 stride){
+  float pathBand(highp sampler2D depths,vec3 pos,vec3 stride){
    float acc=0.;
    for(int i=0;i<6;i++){
-    float lit=step(pos.z,textureLod(shade,pos.xy,0.).x);
+    float lit=step(pos.z,textureLod(depths,pos.xy,0.).x);
     float border=max(abs(pos.x-.5),abs(pos.y-.5));
     acc+=lit*(1.-smoothstep(.399,.496,border));
     pos+=stride;
    }
    return acc/6.;
+  }
+  // Use the matching camera for each set of depth samples so light
+  // through a moving tree crown changes with its shadow on the path.
+  float shaftVisibility(highp sampler2D depths,mat4 projectionToSun,vec3 dir,float span,float seed,float energy){
+   vec3 start=projectionToSun[3].xyz*.5+.5;
+   vec3 stepRay=(mat3(projectionToSun)*dir)*(.5*span/12.);
+   // In weak shafts one tap per pair is enough. As light increases,
+   // shift it from the midpoint to the first stratum and bring in
+   // the second tap continuously. No distance or time boundary.
+   float w=smoothstep(.022,.060,energy);
+   float jitter=(seed-.5)*.62;
+   float a=pathBand(depths,start+stepRay*(1.-.5*w+(2.-w)*jitter),2.*stepRay);
+   if(w==0.)return energy*a;
+   float b=pathBand(depths,start+stepRay*(1.5+jitter),2.*stepRay);
+   return energy*((a+w*b)/(1.+w));
   }
   // Only integrate up to the first wall, leaf or person. Forward
   // scattering is strongest at low angles, with a much weaker lobe
@@ -155,17 +171,9 @@ const campusLens=(()=>{
    float span=min(z,45.);
    float energy=(1.-exp(-span*.035))*amount;
    if(energy<.5/255.)return 0.;
-   vec3 start=eyeToSun[3].xyz*.5+.5;
-   vec3 stepRay=(mat3(eyeToSun)*dir)*(.5*span/12.);
-   // In weak shafts one tap per pair is enough. As light increases,
-   // shift it from the midpoint to the first stratum and bring in
-   // the second tap continuously. No distance or time boundary.
-   float w=smoothstep(.022,.060,energy);
-   float jitter=(seed-.5)*.62;
-   float a=pathBand(start+stepRay*(1.-.5*w+(2.-w)*jitter),2.*stepRay);
-   if(w==0.)return energy*a;
-   float b=pathBand(start+stepRay*(1.5+jitter),2.*stepRay);
-   return energy*((a+w*b)/(1.+w));
+   float lit=shaftVisibility(shade,eyeToSun,dir,span,seed,energy);
+   if(history<=0.)return lit;
+   return mix(lit,shaftVisibility(priorShade,eyeToPriorSun,dir,span,seed,energy),history);
   }
   // A softly falling pool of illuminated air below each lantern. Squash
   // world height so each ellipsoid becomes a sphere. Along the ray its
@@ -542,7 +550,7 @@ const campusLens=(()=>{
   s.depth=s.field=null;
   const u=s.uniforms;
   u.frustum.value.z=0;
-  u.depths.value=u.relief.value=u.shade.value=null
+  u.depths.value=u.relief.value=u.shade.value=u.priorShade.value=null
  }
  // Resolve colour and depth together. The fine lens already needs both
  // full-size images. One target saves a second resolve of the screen on
@@ -591,6 +599,9 @@ const campusLens=(()=>{
   u.frustum.value.set(1/m[0],1/m[5],-.5*m[14],.5*(1-m[10]));
   u.depths.value=s.depth.depthTexture;
   u.shade.value=uniforms.uSunMap.value;
+  u.history.value=indoor?0:uniforms.uShadowHistory?.value||0;
+  u.priorShade.value=u.history.value?uniforms.uPriorSunMap.value:null;
+  if(u.history.value)u.eyeToPriorSun.value.multiplyMatrices(uniforms.uPriorSunMatrix.value,camera.matrixWorld);
   // In a furnished room only the camera depth is relevant. The
   // street view and its lamps can still be resident from the entrance.
   if(indoor){
@@ -628,6 +639,7 @@ const campusLens=(()=>{
    lampCount:{value:0},toWorld:{value:new T.Matrix3()},fieldScale:{value:new T.Vector2()},
    lamp:{value:Array.from({length:lampLimit},()=>new T.Vector4())},
    strength:{value:Array.from({length:lampLimit},()=>new T.Vector2())},
+   priorShade:{value:null},eyeToPriorSun:{value:mat4()},history:{value:0},
    eyeToSun:{value:mat4()},toLight:{value:new T.Vector4()},tint:{value:V3()}};
   const make=(fragmentShader,vertexShader=vertex)=>new T.RawShaderMaterial({uniforms,vertexShader,fragmentShader,
    glslVersion:T.GLSL3,depthTest:false,depthWrite:false,blending:T.NoBlending,toneMapped:false});

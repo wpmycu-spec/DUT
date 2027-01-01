@@ -20,7 +20,7 @@ ROOT = Path(__file__).resolve().parent.parent
 JOBS = {
     "unit": [
         "node detail.js", "node assembly.cjs", "node geometry_buffers.cjs", "node tree_well.cjs",
-        "node library_facades.cjs", "node pitch_details.cjs", "node touch_pan.cjs", "node walk_programs.cjs",
+        "node library_facades.cjs", "node pitch_details.cjs", "node touch_pan.cjs", "node walk_programs.cjs", "node firstframe_clock.cjs",
         "node court_walks.cjs", "node main_hall.cjs", "node pavilion.cjs", "node library_walks.cjs", "node teaching_walks.cjs", "node gym_walks.cjs", "node stadium_walks.cjs", "node field_geometry.cjs", "node air_geometry.cjs", "node bridge_walk.cjs", "node sight.cjs", "node pacing.cjs", "node pointer.cjs", "node walk_music.cjs", "node cycling.cjs", "node jump.cjs", "node footprints.cjs", "node save_tabs.cjs", "node network_identity.cjs", "node network_recovery.cjs", "node weather_clock.cjs", "node rainbow.js", "node xishan.cjs",
         "node gate_passages.cjs", "node wayfinding.cjs", "node sign_packing.cjs", "node west_garden.cjs",
         "node bochuan_atrium.cjs", "node terrace.cjs", "node room_seating.cjs", "node lake_terraces.cjs", "node west_track.cjs",
@@ -36,7 +36,7 @@ JOBS = {
         "node season_canopy.cjs", "node district_planting.cjs", "node drive_apron.cjs", "node sprigs.cjs", "node streetlights.cjs", "node street_furniture.cjs", "node season_ground.cjs", "node season_hedges.cjs",
         "node field_residences.cjs", "node dorm_facades.cjs", "node entry_support.cjs", "node field_future.cjs",
         "bridgegame.py", "community_dorm.py", "community_study.py", "community_events.py",
-        "network.py --roster", "network_privacy.py", "network_blocks.py", "network_lines.py", "network_delivery.py", "network_world.py --extensions", "network_deploy.py",
+        "network.py --roster", "network_privacy.py", "weather_admin.py", "network_blocks.py", "network_lines.py", "network_delivery.py", "network_world.py --extensions", "network_deploy.py",
         "network_guide.py", "network_sync.py", "network_transfer.py", "distribution.py",
     ],
     "browser": [
@@ -51,7 +51,7 @@ JOBS = {
         "scenic_browser.py", "album_browser.py", "presence_tags.py",
         "network.py --browser", "network_saver.py --browser", "network_world.py --browser --extensions",
         "network_sync.py --browser", "network_transfer.py --game --browser",
-        "network_https.py", "showcase_browser.py", "social_browser.py", "offline_browser.py",
+        "network_https.py", "showcase_browser.py", "social_browser.py", "weather_admin.py --browser", "offline_browser.py",
     ],
     "render": [
         "coat_programs.py",
