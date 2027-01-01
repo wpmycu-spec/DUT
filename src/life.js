@@ -1615,11 +1615,11 @@ function buildLife(B) {
     if(!due)return body;
     const ride=a.role===RIDE,run=a.role===RUN,seat=a.seat;
     const chat=seat?seat.chat:a.pair?smooth(.4+.65*sin(clock*.93+a.phase)):0;
-    const up=seat?seat.pitch:ride?-.85*data.body[0]:run?-.113:(a.gear===2?.116:-.009)+.023*sin(phase);
+    const up=seat?seat.pitch:ride?-.85*data.body[0]:run?-.113:(a.gear===2?.116:-.009)+.012*sin(phase-.32);
     const nod=seat?seat.nod:chat*.048*sin(4.53*clock+a.phase)+a.wave*.036*sin(3.807*clock+a.phase);
     const yaw=seat?seat.turn:sin(clock*.71+a.phase)*(ride||run?.054:a.pair?.083:.16)
       -a.pair*(.25+chat*1.18)*(1-min(1,abs(a.look)))+a.look+(ride?.41*a.steer:0);
-    const tilt=.021*sin(phase)+a.wave*(.068+.015*sin(clock*3.3));
+    const tilt=(!seat&&!ride&&!run?-.62*data.body[2]:.021*sin(phase))+a.wave*(.068+.015*sin(clock*3.3));
     set3(data.head,up+nod,yaw,tilt);
     if(winterEye&&!ride){
       const head=bones[at++].makeRotationFromEuler(euler.set(up+nod,yaw,tilt,'XYZ'));
@@ -1690,7 +1690,7 @@ function buildLife(B) {
       if(level===0)part(rounded,body,.17,.211,.006,.058,.204,.014,a.bag,-.092,0,.124);
     }
   }
-  function arms(a,frame,local,body,level,season,phase,s,side,rest=0){
+  function arms(a,frame,local,body,level,season,phase,s,side,rest=0,drive=0,lag=0){
     const ride=a.role===RIDE,run=a.role===RUN;
     const books=a.gear===2&&s===1,free=season===3&&!ride&&!run&&!a.seat&&
       !a.freshman&&!a.luggage&&!a.umbrella&&!books;
@@ -1747,25 +1747,31 @@ function buildLife(B) {
       // Opposite arm and foot lead. Shorten the backswing on the
       // satchel side and keep the runner's forearm bent, close to the ribs.
       const sling=s===1&&a.gear===3;
-      const drive=s*cos(phase-.266)*(1-rest),lag=s*sin(phase-.32)*(1-rest);
       let swing,flex,elbow,palmX;
       if(run){
-        swing=.196+s*.738*cos(phase-.374);flex=1.42-.127*lag;
+        swing=.196+s*.738*cos(phase-.374);flex=1.42-.127*s*sin(phase-.32);
         elbow=s*.21;palmX=s*(.168-.056*max(0,-sin(swing)));
       }else if(sling){
         swing=-.229+.254*drive+.106*rest;flex=.336-.06*lag-.073*rest;
         elbow=.224;palmX=.243;
       }else{
-        swing=.126+(.29+.012*(a.style%3))*drive-rest*(.033+.018*s);
-        flex=.293-.061*drive-.063*lag-rest*(.074+.019*s);
-        elbow=s*.19;palmX=s*(.204-.017*drive*drive-.007*rest);
+        // The shoulder turns first, then the elbow leads the wrist. Keep
+        // some flex as the hand passes the hip rather than locking it.
+        swing=.034+(.306+.008*(a.style%3))*drive+rest*(.079-.018*s);
+        flex=.249-.016*drive-.096*lag-rest*(.030+.019*s);
+        // Clear the overshirt at the elbow and turn the fingertips away
+        // from the forward fold of the flowered skirt.
+        const coat=a.slot.model.key==='chenzhou';
+        elbow=s*(coat?.212:.19);
+        palmX=s*((coat?.236:.205)-.017*drive*drive+.005*lag-.008*rest);
       }
       const fore=swing-flex;
       const upper=sqrt(.216**2-(elbow-dx)**2),lower=sqrt(.258**2-(palmX-elbow)**2);
       const y=.405-upper*cos(swing),z=-upper*sin(swing);
       point(pole,local,elbow,y,z);
       point(wrist,local,palmX,y-lower*cos(fore),z-lower*sin(fore));
-      set3(palm,fore+a.slot.data.body[0],-.096*s,-.034*s);
+      const roll=!run&&a.slot.model.key==='yuning'?.018:-.034;
+      set3(palm,fore+a.slot.data.body[0],-.096*s,roll*s);
       side.grip=run?.62:.14;
     }
     if(a.wave&&s<0){
@@ -1838,13 +1844,14 @@ function buildLife(B) {
     const ride=a.role===RIDE,run=a.role===RUN;
     const sz=ride?a.size:a.size*(1.67/1.6);
     const dist=travel/sz,step=dist/(ride?5.13:run?1.89:1.116)+a.cycle;
-    const phase=TAU*(step%1),bounce=cos(2*phase-(run?1.981:ride?.87:0));
+    const phase=TAU*(step%1),bounce=cos(2*phase-(run?1.981:ride?.87:.928));
     // The route clock is shared through a turn, a replay and a view cut.
-    // Settle both feet before releasing them over the speed ramp.
+    // Keep the weight over the planted foot when the route clock stops.
+    // Settle the arms and the free foot without moving the root again.
     const walk=a.role===WALK,stop=walk&&brake!==undefined?clock-brake:0;
     const release=stop>.36?smooth((stop-.36)/.4):0;
     const rest=stop>0?smooth(stop/.285)*(1-release):0;
-    const sway=ride?(a.electric?.003*sin(clock*1.4):.012*sin(phase)):run?.018*sin(phase+.47):.024*sin(phase-.36);
+    const sway=ride?(a.electric?.003*sin(clock*1.4):.012*sin(phase)):run?.018*sin(phase+.47):.0275*sin(phase-.302);
     const sn=si*sz,csz=co*sz;
     const ground=bones[at++].set(csz,0,sn,x, 0,sz,0,y+.012, -sn,0,csz,z, 0,0,0,1);
     const cs=!ride&&slope?cos(slope):1,grade=!ride&&slope?sin(slope)/cs:0;
@@ -1895,11 +1902,13 @@ function buildLife(B) {
       submit(a,frame);
       return;
     }
-    const stride=ride?0:cos(phase-.3);
-    data.pelvis=walk?(.011-.007*rest)*stride:undefined;
+    // The left heel strikes at phase zero. Shift weight onto that leg
+    // and let the trunk rise over the middle of stance, at .298 cycles.
+    const stride=ride?0:cos(phase+(run?-.3:.416));
+    data.pelvis=walk?(.0058-.0018*rest)*stride:undefined;
     data.slope=slope;data.grade=grade;data.cs=cs;
-    const hipZ=ride?(a.electric?-.28:-.182):0;
-    let hipY=ride?(a.electric?.81:.927+.006*bounce):run?.861-.047*bounce:.817-.021*bounce;
+    const hipZ=ride?(a.electric?-.28:-.182):walk?.008:0;
+    let hipY=ride?(a.electric?.81:.927+.006*bounce):run?.861-.047*bounce:.813-.016*bounce;
     data.plant=stop>0?1-release:0;
     // Resolve both shoe contacts first. The fitted rig settles the pelvis
     // on its measured leg lengths. Keep the extra reach guide only for
@@ -1925,11 +1934,11 @@ function buildLife(B) {
         }else{
           const f=t/.595,u=clamp((t-.595)/.405);
           const swing=sin(PI*u);
-          // Centre the contact arc under the fitted hip. Time the low
-          // point of the pelvis to the heel strike, before load transfer.
+          // Match the road speed at both ends of the arc. Squaring the
+          // lift gives zero vertical speed at toe-off and heel contact.
           az=t<.595?.292-1.116*t:-.37202+.66402*smooth(u)-1.116*.405*u*(1-u)*(1-2*u);
-          lift=.078*swing*(1.47-1.07*u)*smooth(u/.17)*smooth((1-u)/.19);
-          toe=t<.595?-.124*(1-smooth(f*5))+.4*smooth((f-.76)/.24):.4-.524*smooth(u)+.19*sin(TAU*u)*swing;
+          lift=.057*swing*swing*(1.34-.68*u)/(.25+.75*swing);
+          toe=t<.595?-.156*(1-smooth(f*5))+.432*smooth((f-.744)/.256):.432-.588*smooth(u)+.095*sin(TAU*u)*swing;
           if(rest){
             // Bring the free shoe in first. Leave the weight-bearing
             // leg close to its contact point, including double support.
@@ -1970,8 +1979,11 @@ function buildLife(B) {
       set3(side.foot,toe,fan,0);
       if(run)hipY=min(hipY,ay+sqrt(max(0,.7515**2-(footX-sway-s*.087)**2-az*az)));
     }
-    const angle=ride?(a.electric?.295:.57+.012*bounce)+.306*abs(a.steer):run?.176+.03*bounce:.043+.012*bounce-rest*(.011+.008*bounce);
-    const twist=ride?.34*a.steer:(run?.159:.093-.067*rest)*stride,roll=sway*(walk?-.34:.925);
+    const angle=ride?(a.electric?.295:.57+.012*bounce)+.306*abs(a.steer):run?.176+.03*bounce:.035+.004*cos(2*phase+.48)-rest*.003;
+    const twist=ride?.34*a.steer:run?.159*stride:(.053-.027*rest)*cos(phase+.565);
+    // A small counter-lean keeps the skull inside the pelvis' lateral
+    // arc. The shoulders crest first, as the other foot leaves the road.
+    const roll=walk?.024*sin(phase+.023)*(1-.68*rest):.925*sway;
     const local=upperFrame(data,sway,hipY,hipZ,angle,twist,roll);
     const body=torso(a,frame,local,level,phase,clock);
     if(shadow){
@@ -1980,9 +1992,13 @@ function buildLife(B) {
       penumbra(shadow,body,0,.577,.016,0,.747,.022,.28,.878*cast);
       if(a.umbrella)penumbra(shadow,body,.25,1.213,.158,.25,1.213,.158,1.321*(.18+.82*a.spread),.831*cast);
     }
+    // Sample the walking arm cycle once. Both sides use it, a half
+    // stride apart. A fixed hand can still take its own prop target.
+    const drive=walk&&due?cos(phase+.238)*(1-rest):0;
+    const lag=walk&&due?sin(phase+.238)*(1-rest):0;
     for(let s=-1;s<=1;s+=2){
       const side=s>0?data.left:data.right;
-      arms(a,frame,local,body,level,season,phase,s,side,rest);
+      arms(a,frame,local,body,level,season,phase,s,side,rest,s*drive,s*lag);
       if(due)solveLeg(side,s,data.hip,data.pelvis);
       if(shadow){
         const {shoulder,wrist,ankle}=side;

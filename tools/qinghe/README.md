@@ -64,6 +64,10 @@ python -B tools/build.py --campus-cast --out "$work/Play.html"
 
 ## 检查动作并导出带动画的 GLB
 
+晴禾的关节定位在 `measurements/qinghe.json`，每单位为 2 毫米。第 3 版膝关节高度为 247.5 单位，即 49.5 厘米，髋和踝的位置保持不变。在已有全套模型的工作目录里，修改关节后可单独执行 `python tools/qinghe/concept.py "$out" qinghe` 和 `atelier_blender tools/qinghe/sculpt.py -- "$out" export qinghe`，再按上面的命令重新打包。运行 `node tools/qinghe/lap.cjs assets/campus.cast qinghe`，用输出更新 `src/campus_pose.js` 中 `campusLapFits` 的晴禾一行。用 `node tests/avatar_fit.cjs` 复核八档身高的坐姿和骑行。
+
+步态参考米多岚 v015 的 Walk 第 38–66 帧和 Run 第 51–71 帧。校园角色用前两阶谐波近似肩臂和躯干的摆动，再按自身腿长和实际位移解算脚底接触。进入试玩后按住 Q 和方向键慢走，松开 Q 恢复常速，按住 Shift 冲刺。
+
 以晴禾为例。第一条从打包模型采样，第二条用原始 GLB 采样，给烘焙和检查脚本使用。保留已激活的 Python 环境，`--plates` 会调用 `python` 生成动作图。
 
 ```bash

@@ -1,6 +1,6 @@
 /**
  * Fit both palms to the actual skinned lap above a fixed campus bench.
- * node tools/qinghe/lap.cjs [assets/campus.cast]
+ * node tools/qinghe/lap.cjs [assets/campus.cast] [model]
  * Prints a replacement for campusLapFits in src/campus_pose.js. No part
  * of the ray casting or iteration is shipped in the game.
  */
@@ -55,7 +55,7 @@ function lapGap(body){
  return gap;
 }
 
-async function calibrate(filename){
+async function calibrate(filename,model){
  const read=file=>fs.readFileSync(path.join(root,file),'utf8');
  const source=['assets/meshopt_decoder.js','src/avatar.js','src/campus_archive.js',
   'src/campus_pose.js','src/campus_cast.js'].map(read).join('\n');
@@ -66,7 +66,8 @@ async function calibrate(filename){
  const crew=buildAvatars({},null,true),dt=1/30;
  const events=['alumna','graduate','bride','groom'].map((cut,i)=>({
   ...cast.get(i%2?'chenzhou':'qinghe'),cut,costume:['graduate','graduate','gown','suit'][i]}));
- const roster=[...cast.residents,...events];
+ const roster=[...cast.residents,...events].filter(who=>!model||(who.cut||who.key)===model);
+ if(!roster.length)throw Error('Unknown model '+model);
  // Set up the reference arrays before creating a rig. A rig holds one
  // reference for its entire lifetime, including returns to the pool.
  for(const who of roster)fits[who.cut||who.key]=Array(2*studentDyes.height.length).fill(40);
@@ -85,7 +86,7 @@ async function calibrate(filename){
    crew.update([person],0,dt);
    // Allow a little space for trim, cloth texture and breathing. Calibrate
    // both extrema of torso pitch so the final fit is independent of phase.
-   let min;
+   let min,previous;
    for(let pass=0;pass<9;pass++){
     const samples=[0,1,2,3,4].map(measure);
     min=[0,1].map(s=>Math.min(...samples.map(a=>a[s])));
@@ -93,8 +94,13 @@ async function calibrate(filename){
     if(pass===8||!min.every(Number.isFinite))throw Error(key+' / '+height+' cm, gap '+min);
     for(let s=0;s<2;s++){
      const n=2*h+s;
-     fit[n]=Math.round((fit[n]+(3.2-min[s])*165/height)*10)/10;
+     // A hand may alternate between two nearby folds. Once the initial
+     // fit has settled, halve a correction that crossed the target.
+     const oscillating=pass>=4&&(min[s]-3.2)*(previous[s]-3.2)<0;
+     const step=(3.2-min[s])*165/height;
+     fit[n]=Math.round((fit[n]+(oscillating?step*.5:step))*10)/10;
     }
+    previous=min;
    }
   }
   process.stdout.write(' '+key+':'+JSON.stringify(fit)+',\n');
@@ -102,6 +108,6 @@ async function calibrate(filename){
  crew.dispose();
 }
 
-if(require.main===module)calibrate(process.argv[2]||path.join(root,'assets/campus.cast'))
+if(require.main===module)calibrate(process.argv[2]||path.join(root,'assets/campus.cast'),process.argv[3])
  .catch(e=>{console.error(e);process.exitCode=1});
 module.exports={lapGap};

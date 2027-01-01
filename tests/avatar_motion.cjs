@@ -187,13 +187,25 @@ for(const who of profiles){
   reset(who,0);
   let prev=pose();
   for(const speed of [1.55,5.6,9.4]){
+    const steady=[];
     for(let i=0;i<85;i++){
       const now=pose(speed>6?'run':'walk',dt,speed);
+      if(i>=35)steady.push(now);
       if(i>=35)for(const [j,foot] of now.limbs.entries()){
         assert(foot.bend>4,who.key+' straightened knee');
         assert(Math.abs(foot.bend-prev.limbs[j].bend)<23,who.key+' knee snapped');
       }
       prev=now;
+    }
+    // Once up to speed the trunk counters the weight transfer. The
+    // hands still swing through a full arc as the head steadies.
+    const span=values=>Math.max(...values)-Math.min(...values);
+    const hips=span(steady.map(f=>f.limbs[0].hip.x));
+    const head=span(steady.map(f=>f.head.x));
+    assert(hips>.02&&head<hips*(speed<2?.8:.55),who.key+' lateral head sway at '+speed);
+    for(const i of [0,1]){
+      const reach=span(steady.map(f=>f.limbs[i].hand.z));
+      assert(reach>.18&&reach<.36,who.key+' wrist swing at '+speed);
     }
   }
   for(const wait of [1,3,6,9]){

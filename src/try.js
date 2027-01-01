@@ -74,7 +74,7 @@ function tryStep(ts){
  let moving=u||v;tp.yaw+=2*dt*(k('ArrowRight')-k('ArrowLeft'));
  if(moving&&closeMode)resumeTry();
  const fast=k('ShiftLeft','ShiftRight');
- let mult=dt*(fly?airSpeed(tp,fast):bike?ridingSpeed(tp,fast,u<0):walkingSpeed(indoor,fast))/max(1,hypot(u,v));
+ let mult=dt*(fly?airSpeed(tp,fast):bike?ridingSpeed(tp,fast,u<0):walkingSpeed(indoor,fast,undefined,k('KeyQ')))/max(1,hypot(u,v));
  let dx=(u*sin(tp.yaw)+v*cos(tp.yaw))*mult,dz=(v*sin(tp.yaw)-u*cos(tp.yaw))*mult;
  if(fly)flyStep(tp,dx,dz,dt,k('Space','PageUp')-k('KeyC','KeyQ','PageDown'),fast);
  else{

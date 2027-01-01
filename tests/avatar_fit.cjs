@@ -300,6 +300,11 @@ function proportions(){
         rest=positions;
         const shoulders=joint('UpperL').distanceTo(joint('UpperR'))*165/studentDyes.height[h];
         assert(shoulders>.225&&shoulders<.35,id+' shoulders '+shoulders);
+        if(body.name==='qinghe')for(const side of ['L','R']){
+          const knee=joint('Calf'+side),thigh=knee.distanceTo(joint('Thigh'+side));
+          const shin=knee.distanceTo(joint('Shoe'+side));
+          assert(Math.abs(shin/thigh-.95)<.01,id+' shin/thigh ratio '+shin/thigh);
+        }
       }else positions.forEach((v,i)=>{
         assert(Math.abs(v-rest[i])<.0002,id+' '+action+' segment '+i+' length drift '+(v-rest[i]));
         lengths++;

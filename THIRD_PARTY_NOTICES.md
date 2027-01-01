@@ -54,6 +54,7 @@ Midolan Atelier Skills · Copyright (c) 2026 Asakitan · SPDX-License-Identifier
 - [工具版本和完整许可](https://github.com/Asakitan/midolan-atelier-skills/blob/9b42fa92c4f9b9d37085e1571093045f18bfaf44/LICENSE)
 - 工具使用 MIT + No Capture License (MITNC-1.1)，许可全文保存在 `tools/xiyu/ATELIER-LICENSE.txt` 并随离线包附上。
 - 米多岚 v015 的角色设计、四视图、模型、纹理与原始七段动作均来自上述项目。DUT 做了网格合批、描边、三档远景简化和游戏动作适配，保留了近景造型。重建说明见 `tools/midolan`。独立设计的汐羽试验模型未装入游戏。
+- `src/avatar.js` 和 `src/life.js` 中校园角色的步态参考了米多岚 v015 的 Walk 和 Run 动作。肩臂和躯干的摆动经过采样和拟合，脚部按游戏地形和角色骨架实时定位。
 
 ## meshoptimizer 0.24
 

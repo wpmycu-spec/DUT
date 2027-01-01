@@ -48,8 +48,11 @@ function masculineFace(face){return face===0||face===3}
 // speed by stature first, then scale distance back for the actual shoe.
 // Keep fast runners from simply stepping faster on a short rig.
 function studentStride(v){
-  const walkHz=Math.min(1.48,.51+.457*v),runHz=.53+.51*Math.sqrt(v)+.034*v;
-  return Math.max(.51,v/Math.min(2.34,Math.max(walkHz,runHz)));
+  // Midolan's travelling takes use 28 frames for a walk and 20 for
+  // a run at 30 Hz. Shorten a slow step before slowing the whole body.
+  const walk=Math.min(1.55,.413+.704*v);
+  const hz=v<=2.1?walk:walk+.72*(1-Math.exp((2.1-v)*.295));
+  return Math.max(.51,v/hz);
 }
 
 // A joint matrix is affine, including after applying its inverse bind.
@@ -1436,7 +1439,8 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
       fromFist:0,fromLow:0,fromAirSpread:0,
       stride:{time:0,pace:0,coast:0,feet:[newFoot(),newFoot()],
         length:0,pivot:0,cross:0,corner:0,push:0,stop:0,rejoin:0,support:0,amount:0,adjust:0,
-        jog:0,dash:0,walk:0,duration:0,lengthScale:0,reach:0,drive:0,follow:0,step:0,power:0}};
+        jog:0,dash:0,walk:0,duration:0,lengthScale:0,reach:0,drive:0,follow:0,step:0,power:0,
+        sin:0,cos:0,sin2:0,cos2:0,rock:0}};
   }
   const identity=new T.Matrix4();
   function show(s,name,active){
@@ -1501,8 +1505,8 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
     const size=staff?1:s.torsoHeight;
     const x=side*spread,hipX=side*.087*size+s.shift;
     if(foot){
-      hipY+=side*s.shift*(.36-.17*s.rest);
-      hipZ+=side*s.stride.drive*s.stride.power*.012;
+      hipY+=side*s.stride.rock;
+      hipZ+=side*s.stride.drive*s.stride.step*(.0058+.0012*s.stride.jog);
     }
     const dy=fy-hipY,dz=fz-hipZ,dist2=max(.00001,dy*dy+dz*dz);
     // The bicycle and chair stay at their physical size. Retain the
@@ -1812,35 +1816,54 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
     const rest=.062+u*(.03*cos(time*1.47-.09)+.03*s.flair)+.013*sin(time*2.06)
       +.088*weight-.064*free;
     const curl=g?g.jog*g.amount:0;
-    // The rear hand passes the hip and the leading thumb rises towards
-    // the chest. The elbow folds most at the front of the swing.
-    const flex=g?g.amount*(.122+.941*g.jog+.154*g.dash)+
-      curl*(.208-.132*u*g.drive):0;
-    const theta=g?lerp(rest,.128-.023*g.jog+.064*g.dash,g.amount)
-      +u*g.drive*g.power*(.703+.19*g.jog+.053*s.flair):rest;
-    // The forearm and wrist trail the shoulder at the two reversals.
-    const tip=theta-.231-.178*free-.069*weight-flex+(g?u*g.power*(.445*(g.follow-g.drive)+(.161-.053*g.jog)*g.drive):0);
+    let theta=rest,tip=theta-.231-.178*free-.069*weight;
+    let lag=0,arcOut=0,tuck=0,flare=0,drift=0;
+    if(g&&!staff){
+      // Fit the first two harmonics of Midolan v015's walk and run in
+      // chest space, aligned at 30.7% and 14.5% of each loop. The right
+      // side is half a cycle later, so only the first harmonic changes sign.
+      const b=u*g.sin,c=u*g.cos,b2=g.sin2,c2=g.cos2,jog=g.jog;
+      const arm=lerp(-.145*b-.118*c-.013*b2+.003*c2,
+                     -.313*b+.070*c+.005*b2+.010*c2,jog);
+      const fore=lerp(-.271*b-.102*c-.010*b2+.003*c2,
+                      -.463*b+.251*c+.036*b2+.043*c2,jog);
+      // The sleeve has its own rest bend. Add only the remaining pitch.
+      const sweep=g.step*(1+.13*g.dash+.058*s.flair);
+      theta=lerp(rest,-.017-.052*jog,g.amount)+sweep*(1.36-.18*jog)*arm;
+      tip=lerp(tip,-.193-1.321*jog,g.amount)+sweep*(1.29-.29*jog)*fore;
+      lag=g.amount*(.127+.116*jog)+sweep*lerp(.018*b-.041*c-.29*fore,-.031*b-.015*c,jog);
+      tuck=g.step*lerp(.009+.009*b,.014+.018*b-.011*c,jog);
+      arcOut=g.step*lerp(.016-.012*b-.003*c-.004*b2,.008-.008*b+.007*c,jog);
+      // The elbow makes a small oval as the wrist passes the hip.
+      drift=g.step*(1-jog)*(-.07*b-.02*c);
+      flare=g.step*lerp(.019*b+.008*c-.017*b2+.004*c2,.008*b-.007*c+.005*b2+.011*c2,jog);
+    }else if(g){
+      const flex=g.amount*(.122+.941*g.jog+.154*g.dash)+curl*(.208-.132*u*g.drive);
+      theta=lerp(rest,.128-.023*g.jog+.064*g.dash,g.amount)
+        +u*g.drive*g.power*(.703+.19*g.jog+.053*s.flair);
+      tip=theta-.231-.178*free-.069*weight-flex+u*g.power*(.445*(g.follow-g.drive)+(.161-.053*g.jog)*g.drive);
+      tuck=g.power*(.029+.012*g.jog-(.025+.019*g.jog)*u*g.drive);
+    }
     const outfit=s.design.outfit,padded=outfit===2;
     const room=outfit===5?.082:sundress?
       .053+(i?0:.024*s.raise)+(g ? .058*abs(g.cross)*g.amount : 0):robe?.05:
       padded?.04:outfit===0?.017:outfit===6?.012:0;
     // A relaxed upper arm hangs close to the ribs. Give the wrist more
     // room than the elbow over flared hems, and less under a heavy sleeve.
-    const elbow=staff?.241:shoulder+.033+.017*curl+room*(padded?.94:.52)+.006*weight+.004*free;
+    const elbow=staff?.241:shoulder+.033+.017*curl+room*(padded?.94:.52)+.006*weight+.004*free+(male?.257:.246)*flare;
     const upper=staff?.271:sqrt((male?.257:.246)**2-(elbow-shoulder)**2);
     const y=.384-upper*cos(theta),z=-upper*sin(theta),swing=-sin(tip);
-    const tuck=g?g.power*(.029+.012*g.jog-(.025+.019*g.jog)*u*g.drive):0;
     let x=(staff?.24:male?.209:.197)+room+.009*weight-(room?.008:male?.012:.021)*free-tuck*(robe?.21:1);
     // Trace an arc around the hem. At chest height the hand can cross
     // in front of the body again, without changing the length of the arm.
     if(!staff&&g){
       const across=smooth((.356-abs(z+(forearm+.046)*swing))/.286);
       const clear=padded?.263:sundress?.25:outfit===5?.294:robe?.273:outfit===6?.258:.225+.013*curl;
-      x+=max(0,clear-x)*across*g.amount;
+      x+=max(0,clear-x)*across*g.amount+arcOut;
     }
     const twist=staff?0:-u*(.537+.19*free+.044*weight-.252*curl+(g ? .095*g.follow*g.power : 0));
-    const bank=staff?0:u*clamp((x-elbow)/forearm,-.251,.13);
-    const pitch=tip+(staff?-.093:.042+.012*curl+.134*free+.044*weight);
+    const bank=staff?0:u*(clamp((x-elbow)/forearm,-.251,.13)+drift);
+    const pitch=tip+(staff?-.093:.042+.012*curl+.134*free+.044*weight+lag);
     if(i&&s.raise){
       // The hand leads through chest height. Let the elbow follow, then
       // open the palm beside the face before the sideways sweep.
@@ -2158,7 +2181,7 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
     // A quick sprint toggle or two network snapshots in one frame can
     // cross the whole jogging range. Bound the change in posture, while
     // the stride itself still follows the distance covered this frame.
-    const jogTarget=smooth((pace-1.5)/2.5),dashTarget=smooth((pace-4.12)/4.33);
+    const jogTarget=smooth((pace-1.56)/1.66),dashTarget=smooth((pace-4.12)/4.33);
     const change=dt*9.5;
     const jog=g.jog=starting?jogTarget:clamp(jogTarget,g.jog-change,g.jog+change);
     const dash=g.dash=starting?dashTarget:clamp(dashTarget,g.dash-change,g.dash+change);
@@ -2173,16 +2196,19 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
     g.cross=lerp(g.cross,cross,1-exp(-dt*22));
     // Phase zero is mid-stance. The support part shortens at running
     // speeds while the swing remains long enough for a full knee recovery.
-    const support=.697-.052*smooth((pace-2.14)/1.17);
+    const support=.678-.154*smooth((pace-2.14)/1.17);
     // Keep a short double-support interval even on a tight walking turn.
     // Shorter steps let the free foot land sooner on the new heading.
     g.walk=smooth((2.855-pace*size)/.629);
-    g.duration=max(.514*g.walk,min(.61,support/max(.51,g.length))*(1-.415*g.pivot));
+    g.duration=max(.514*g.walk,min(.614,support/max(.51,g.length))*(1-.415*g.pivot));
     g.lengthScale=1-.175*g.pivot-.343*g.corner;
     g.reach=min(support,g.length*g.duration)*g.lengthScale;
-    const a=s.phase*TAU;
-    g.drive=-sin(a-.106);
-    g.follow=-sin(a-.529);
+    // Phase zero is the middle of left support. Project the walk and
+    // run in heading space once, then share the phase across the rig.
+    const a=s.phase*TAU,b=g.sin=sin(a),c=g.cos=cos(a);
+    g.sin2=2*b*c;g.cos2=c*c-b*b;
+    g.drive=lerp(-.89*b-.455*c,-.968*b+.25*c,jog);
+    g.follow=-.863*b+.505*c;
     g.step=g.amount*(.48+.52*smooth(pace/1.36))*(1-.47*g.pivot);
     g.power=g.step*(.53+.29*jog+.18*dash)*(1-.39*s.squat);
     return g;
@@ -2205,28 +2231,56 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
     const q=(phase+(i?0:.5))%1;
     const h=.5+(q<.5?q:q-1)/duration,t=clamp((q-duration*.5)/(1-duration));
     const stance=h>=0&&h<=1;
-    const heel=-.155+.077*jog+.039*dash,toe=.364+.211*jog+.122*dash;
-    const mid=(-.028-.031*jog-.012*dash)*g.lengthScale;
+    // A rigid school shoe rolls over a longer sole than the bare foot
+    // in the take. Keep heel strike brief and delay the trailing heel.
+    const heel=-.202+.112*jog+.031*dash,toe=.432-.154*jog+.051*dash;
+    const mid=(-.017-.012*jog-.002*dash)*g.lengthScale;
+    const peak=.577+.054*jog+.065*dash,high=1.22*heel;
+    const early=.164+.116*jog,late=.846-.064*jog,air=1-duration;
+    // Match angular velocity across toe-off and heel strike.
+    const toeRate=min(2.62+.36*jog,2*(peak-toe)/(air*early));
+    const heelRate=min(.94,2*(heel-high)/(air*(1-late)));
     let z,angle,lift=0;
     if(stance){
-      angle=heel*(1-smooth(h/.224))+toe*smooth((h-.538)/.462);
+      const landing=.211+.105*jog,release=.398+.075*jog;
+      const heelDown=clamp(1-h/landing),push=clamp(1-(1-h)/release);
+      angle=heel*smooth(heelDown)+toe*smooth(push)+duration*(
+        heelRate*landing*heelDown*heelDown*(1-heelDown)-toeRate*release*push*push*(1-push));
       z=mid+g.reach*(.5-h);
     }else{
-      // Match the relative speed of the pavement on takeoff and landing.
-      // Round the two changes of direction before the shin comes through.
+      // Match ground speed at both contacts. Let the heel fold up first
+      // and keep the swinging shoe behind its knee through the passing pose.
       const end=mid-g.reach*.5,start=mid+g.reach*.5;
       const slope=max(.01,g.reach*(1-duration)/duration);
-      const back=min(.092*slope,(.028+.033*jog+.023*dash)*g.lengthScale);
-      const front=min(.092*slope,(.024+.019*jog+.014*dash)*g.lengthScale);
+      const back=min((.059+.075*jog)*slope,(.029+.005*jog+.018*dash)*g.lengthScale);
+      const front=min((.052+.044*jog)*slope,(.022+.012*jog+.007*dash)*g.lengthScale);
       const up=2*back/slope,down=2*front/slope;
       if(t<up)z=end-back*rollFoot(t/up);
       else if(t>1-down)z=start+front*rollFoot((1-t)/down);
-      else z=lerp(end-back,start+front,smooth((t-up)/(1-down-up)));
-      angle=toe*(1-smooth((t-.191)/.55))+heel*smooth((t-.543)/.304)
-        +(.052+.217*jog+.195*dash)*sin(PI*clamp(t/.523))**2;
-      lift=(.064+.094*jog+.051*dash)*Math.pow(sin(PI*t),1.25)*(1+(.237+.114*jog)*cos(PI*t));
+      else{
+        const w=(t-up)/(1-down-up),tuck=w*(1-w);
+        const roll=smooth(w)-.72*tuck*tuck,carry=.60*smooth((w-.25)/.75)+.40*smooth((w-.325)/.365);
+        z=lerp(end-back,start+front,lerp(roll,carry,jog));
+      }
+      z-=jog*.061*smooth(t/.28)*smooth((.59-t)/.32);
+
+      if(t<early){
+        const k=t/early;
+        angle=lerp(toe,peak,smooth(k))+toeRate*air*early*k*(1-k)*(1-k);
+      }else if(t>late){
+        const k=(1-t)/(1-late);
+        angle=lerp(heel,high,smooth(k))-heelRate*air*(1-late)*k*(1-k)*(1-k);
+      }else angle=lerp(peak,high,smooth((t-early)/(late-early)));
+      // An early recovery followed by a lower, longer reach. Both
+      // lobes have zero slope where the shoe meets the ground.
+      const a=t*t,b=(1-t)*(1-t),arch=45.5625*a*b;
+      const walk=arch*(.035*b+.012*a);
+      const running=.018*smooth(t/.033)*smooth((1-t)/.054)+.010*arch*(a+b)+
+        (.064+.05*dash)*smooth((t-.243)/.168)*smooth((.61-t)/.189);
+      lift=lerp(walk,running,jog);
     }
-    const x=lerp(f.restX,u*.094,amount);
+    const pass=16*t*t*(1-t)*(1-t);
+    const x=lerp(f.restX,u*(.073+.011*pass),amount);
     // Lead into the new heading, keeping both knees on their own side.
     const lead=u*clamp(.105*u*g.cross,-.019,.077);
     z=lerp(f.restZ,z,amount);
@@ -2424,8 +2478,8 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
     }
     s.x=p.x;s.z=p.z;
     const idle=time*1.87,phase=moving&&!s.electric?s.phase*TAU:idle;
-    const nod=g?lerp(sin(idle),sin(phase),g.amount):sin(phase);
-    const bounce=g?lerp(cos(2*idle),cos(2*phase),g.amount):cos(2*phase);
+    const nod=g?lerp(sin(idle),g.sin,g.amount):sin(phase);
+    const bounce=g?lerp(cos(2*idle),g.cos2,g.amount):cos(2*phase);
     const breath=sin(time*1.665+.159*sin(time*.79)),breathing=.0033*breath;
     const bob=s.flying?.018*sin(time*3.46):cycle?.006*s.pedal*bounce:cheery?0:breathing*(1-seat);
     // Preserve the formal pair stance in front of the wedding backdrop.
@@ -2454,14 +2508,19 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
     const post=cycle&&!s.electric?.094+.56*s.heightDelta:0;
     const rise=staff?.24:cycle?post:.235*(1-seat);
     const stride=g?g.step:0;
-    const stepY=g?.586+(.018-.039*g.jog-.009*g.dash)*cos(2*phase)-.038*g.corner+.192*min(0,g.push):0;
+    // The hips crest over a straight walking leg. At a run they compress
+    // just after contact and rise into flight. Keep the two beats offset.
+    const jog=g?g.jog:0;
+    const stepY=g?.589-.024*jog+lerp(.017*g.cos2-.0026*g.sin2,
+      -.017*g.cos2-.013*g.sin2,jog)-.038*g.corner+.192*min(0,g.push):0;
     const pelvis=s.electric?.793:cycle?.824:lerp(suitShot?.618:.608,.516,seat);
     s.drop=squat*(.325-.092*stride)+(cheery?.017*(1-sin(9.4*time)):0);
     let hipY=rise-.006*abs(settleSide)-.0026*breath*rest+
       lerp(pelvis+bob,stepY,stride*(1-seat))-s.drop-.006*abs(stepAside);
     let hipZ=s.electric?-.238:cycle?-.123-post*seatRake:
       (sit&&s.onBench?.276*(1-smooth((s.sitting-.21)/.79)):.072*settle)-.015*seat-squat*(.119-.041*stride);
-    const forward=g?g.amount*(.046+.135*g.jog+.077*g.dash+.021*g.jog*sin(2*phase-.21)+g.push):0;
+    const forward=g?g.amount*(.045+.133*jog+.055*g.dash+g.push+
+      lerp(.0064*g.sin2-.003*g.cos2,-.009*g.sin2-.011*g.cos2,jog)):0;
     let lean=s.flying?.355+.582*s.glide:s.electric?.2:
       cycle?.428+.36*s.heightDelta+s.pedal*(.067+.012*bounce):s.studying?.193:
       seat*(.055+.02*sin(time*1.51))+.246*settle+
@@ -2469,13 +2528,20 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
       poise*((mood===3?.057:mood===5?-.018:.018)-.012*breath);
     const swing=g?.power||0,drive=cycle?s.pedal*sin(phase):0;
     const twist=g?g.drive*swing*(1+.21*g.jog):cycle?.34*drive+.66*s.steer:0;
-    let sway=balance+(g?cos(phase-.118)*g.step*(.028-.012*g.jog):cycle?.013*drive:
+    // Midolan v015, Walk 38–66 and Run 51–71. The shoulder line turns
+    // before the wrist comes through. Tilt back across the supporting
+    // hip so lateral weight transfer does not carry the face with it.
+    const sideStep=g?stride*lerp(.0284*g.cos-.0017*g.sin,.0114*g.cos+.0094*g.sin,jog):0;
+    let sway=balance+(g?sideStep:cycle?.013*drive:
       greeting?.018*greeting*sin(time*4.1):heart?.018*sin(time*2.95):0);
-    s.shift=g?balance+(sway-balance)*.72:cycle?sway*.39:balance;
+    s.shift=g?balance+.95*sideStep:cycle?sway*.39:balance;
+    const counter=g?stride*lerp(.022*g.cos-.010*g.sin,
+      .029*g.cos-(.012+.009*g.dash)*g.sin,jog):0;
     let bodyRoll=cycle?-.21*s.tilt-.028*drive:
-      -.927*balance-(g?(sway-balance)*.65+g.step*s.turn*(.012+.009*g.jog):0)-(s.flying?0:.017*s.turn)+.072*greeting+
-      (heart?.066*sin(time*2.95):(.013-.008*rest)*sin(time*1.4));
-    let chestYaw=twist*.139+(s.turning?.02*s.turn:0)+balance*1.492+.046*settleSide+(g?.077*g.step*g.cross:0);
+      -.927*balance+counter-(s.flying?0:s.turn*(.017+stride*(.012+.009*jog)))+.072*greeting+
+      (heart?.066*sin(time*2.95):(.013-.008*rest)*sin(time*1.4)*(g?1-g.amount:1));
+    let chestYaw=(g?stride*lerp(-.049*g.sin-.049*g.cos,-.128*g.sin+.03*g.cos,jog):twist*.139)
+      +(s.turning?.02*s.turn:0)+balance*1.492+.046*settleSide+(g?.077*stride*g.cross:0);
     if(body<1){
       hipY=lerp(s.fromHeight,hipY,body);hipZ=lerp(s.fromDepth,hipZ,body);
       lean=lerp(s.fromLean,lean,body);bodyRoll=lerp(s.fromRoll,bodyRoll,body);
@@ -2483,6 +2549,7 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
       s.shift=lerp(s.fromShift,s.shift,body);
       s.planted=lerp(s.fromPlanted,s.planted,body);s.drop=lerp(s.fromDrop,s.drop,body);
     }
+    if(g)g.rock=(s.shift-.95*sideStep)*(.36-.17*rest)+sideStep*(.118+.052*jog);
     if(landing){
       const absorb=landing*(1-stride*.54)*(1-squat);
       hipY-=.052*absorb;hipZ-=.028*absorb;lean+=.087*absorb;
@@ -2504,7 +2571,7 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
       r[letter].position.set(0,crouch&&s.figure?.key==='yuning'?.366:.303,.279);
       r[letter].rotation.set(-.084,0,.017*sin(time*1.58));
     }
-    const angle=heart?.113*sin(time*2.95):cheery?.058*sin(time*9.4):lerp(.018*nod,.132+.022*sin(time*4.1),greeting);
+    const angle=heart?.113*sin(time*2.95):cheery?.058*sin(time*9.4):lerp(.018*nod*(g?1-g.amount:1),.132+.022*sin(time*4.1),greeting);
     // Adult head dimensions vary less than stature. Carry the change
     // through the entire skull (including spectacles, lashes and hats),
     // keeping the lower neck fixed to its original collar seam.
@@ -2540,10 +2607,17 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
     // ceiling limit. Keep a comfortable neck angle even at full lift.
     const eye=(portrait&&p.faceLens||listening)&&camera?.position;
     const lensPitch=eye?clamp(atan2(eye.y-p.y-1.53*stature,Math.hypot(eye.x-p.x,eye.z-p.z))*.81,-.224,.381):0;
-    r[head].rotation.set(bow-lensPitch+(shutter?.076:heart?.052:-.016)+.014*sin(time*2.1)
+    // Stabilise the gaze in heading space. Leave a small delayed nod
+    // and yaw, independent of the larger counter-rotation at the ribs.
+    const nodStep=g?stride*(.022+.014*jog+
+      lerp(.003*g.cos2-.005*g.sin2,.008*g.cos2+.006*g.sin2,jog)):0;
+    const lookStep=g?stride*lerp(-.015*g.cos+.006*g.sin,.028*g.cos-.014*g.sin,jog):0;
+    const tipStep=g?stride*(lean*chestYaw+
+      lerp(.003*g.cos-.004*g.sin,-.005*g.cos+.01*g.sin,jog)):0;
+    r[head].rotation.set(bow-lensPitch+(shutter?.076:heart?.052:-.016)+.014*sin(time*2.1)*(1-stride)+nodStep
       +rest*(mood===3?.1:mood===6?-.058:0)-.052*glance+.074*nodHello+.121*radio,
-      -chestYaw+(s.studying||s.fresh||portrait?0:s.turn*.078*(1-s.cameraGrip))+look+.149*radio-.142*guide,
-      angle+tiltFace-bodyRoll*.66-(cycle||s.flying?s.tilt*.39:0),'YXZ');
+      -chestYaw+(s.studying||s.fresh||portrait?0:s.turn*.078*(1-s.cameraGrip))+look+lookStep+.149*radio-.142*guide,
+      angle+tiltFace+tipStep-bodyRoll*.66-(cycle||s.flying?s.tilt*.39:0),'YXZ');
     if(preview&&p.inspectFace)r[head].quaternion.copy(r[trunk].quaternion).invert();
     const fall=s.studying?-.758*r[head].rotation.x:s.flying?.372:cycle?.119:.018;
     r[hair].rotation.set(fall+bounce*(.012+.067*swing),.029*nod-.23*look,-.042*twist-.33*tiltFace,'XYZ');
@@ -2603,7 +2677,7 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
       const oldA=g.feet[0],oldB=g.feet[1],ax=oldA.xLocal,az=oldA.zLocal,bx=oldB.xLocal,bz=oldB.zLocal;
       const a=strideFoot(g,0,p,s.phase,stature,cs,sn,theta,hipY);
       const b=strideFoot(g,1,p,s.phase,stature,cs,sn,theta,hipY);
-      const overlap=.079+.088*smooth((.421-abs(a.zLocal-b.zLocal))/.226)+a.xLocal-b.xLocal;
+      const overlap=.079+.073*smooth((.421-abs(a.zLocal-b.zLocal))/.226)+a.xLocal-b.xLocal;
       if(overlap>0){
         const free=a.landing?1:b.landing?0:smooth(.5+12*(a.lift-b.lift));
         a.xLocal-=overlap*free;b.xLocal+=overlap*(1-free);

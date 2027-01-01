@@ -14,10 +14,11 @@ const point=(a,b,note)=>near(a.distanceTo(b),0,note);
 // and reverse the joint order so that hard-coded bone indices cannot pass.
 const soleProfile=[[-.070,-.112],[-.059,-.114],[.116,-.114],[.145,-.113],
  [.157,-.111],[.174,-.106],[.181,-.104],[.184,-.103]];
-function fixture(width,fitted=false,yoke=false){
+function fixture(width,fitted=false,yoke=false,waist=false){
  const bind={Torso:v(0,.868,0),Skull:v(0,1.4028,0),Tail:v(0,1.6188,-.1006),
   Lengths:v(.012,1.4504,-.2031),Tips:v(.0056,1.1681,-.2273)};
  if(fitted){bind.Torso.set(0,.898,-.004);bind.Skull.y=1.4283}
+ if(waist)bind.Waist=bind.Torso.clone();
  for(const s of [1,-1]){
   const add=(name,x,y,z)=>bind[name+(s>0?'L':'R')]=v(s*x,y,z);
   if(fitted){
@@ -27,7 +28,7 @@ function fixture(width,fitted=false,yoke=false){
    add('Knuckles',.21551,.80697,.02441);add('Digits',.21199,.77677,.0244);
    add('Thumb',.20734,.83097,.04882);
    for(const name of ['Thigh','Front','Back'])add(name,.070,.898,-.004);
-   add('Calf',.056,.558,.012);add('Shoe',.058,.114,-.024);
+   add('Calf',.056,.495,.012);add('Shoe',.058,.114,-.024);
    continue;
   }
   add('Upper',width+.1172,1.2757,-.0082);add('Cap',width+.1172,1.2757,-.0082);
@@ -117,13 +118,13 @@ function planted(matrix,side,ground){
 }
 // Two extra shoulder-panel carriers on the 31-joint rig. The older
 // 29-joint wardrobe must continue to run with the same input poses.
-{
- const {actor,sk,bind,matrix,pos,check}=fixture(0,true,true);
+for(const waist of [false,true]){
+ const {actor,sk,bind,matrix,pos,check}=fixture(0,true,true,waist);
  actor.pose({});check();
  sk.boneMatrices.forEach((x,i)=>near(x,Number((i%16)%5===0),'yoke neutral'));
  sk.computeBoneTexture();
  assert.equal(sk.boneTexture.image.width,3);
- assert.equal(sk.boneTexture.image.height,31);
+ assert.equal(sk.boneTexture.image.height,waist?32:31);
  const initial=sk.boneMatrices.slice();
  const gesture={wrist:[.27,1.51,.16],elbow:[.37,1.32,.07],palm:[-2.9,-.6,0],grip:.74};
  actor.pose({left:gesture});check();

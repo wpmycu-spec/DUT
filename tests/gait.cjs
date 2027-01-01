@@ -177,6 +177,22 @@ function crouching(hz,height,ctrl){
   for(let i=0;i<hz;i++)previous=frame(1/hz);
   settled(previous.feet,rest);
 }
+// A ground-only modifier makes the slow walk reachable at the default
+// travel setting. Sprint and crouch still have their original priorities.
+reset();
+profile.pace=5.6;
+pressed.add('KeyW');
+for(const [key,down,target] of [['KeyQ',true,1.45],['ShiftLeft',true,9.4],['ShiftLeft',false,1.45],
+    ['KeyC',true,1.48],['KeyC',false,1.45],['KeyQ',false,5.6]]){
+  if(down)pressed.add(key);else pressed.delete(key);
+  for(let i=0;i<40;i++)frame(1/60);
+  assert(abs(p.speed-target)<.001,key+' speed '+p.speed);
+  assert.equal(profile.pace,5.6);
+}
+const remap=Function(readFileSync(join(root,'src/bindings.js'),'utf8')+'\nreturn checkedBinds;')();
+assert.deepEqual(remap({A:'Q',B:'Z'}),{A:'Q',B:'Z',Q:'A'});
+assert.deepEqual(remap({A:'Q',Q:'A'}),{A:'Q',Q:'A'});
+
 for(const hz of [22,30,60]){
   crouching(hz,1,'ControlLeft');crouching(hz,7,'ControlRight');crouching(hz,0,'KeyC');
   const results=[1.45,2.1,5.6,9.4].map(speed=>cruise(hz,speed,0));

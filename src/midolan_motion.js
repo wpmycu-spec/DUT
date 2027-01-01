@@ -808,7 +808,13 @@ function midolanMotion(root,takes,trunk,limbs,modelScale=1){
     const bike=kind==='bike',crouch=kind==='crouch';
     const resting=limbs&&(bike||crouch||kind==='sit'||kind==='idle'&&s.seat>0);
     const hands=s.fresh||kind==='heart'||kind==='photo'||kind==='cheer'||kind==='jump';
-    const still=!resting&&typeof reduceMotion==='function'&&reduceMotion()&&!(s.motionId&&kind!=='idle');
+    const reduced=!resting&&typeof reduceMotion==='function'&&reduceMotion()&&!(s.motionId&&kind!=='idle');
+    // Keep real footfalls, including the final interpolated travel of an
+    // idle packet. Finish planting the feet before holding the neutral pose.
+    const stepping=reduced&&s.stride&&!s.motionId&&!hands&&
+      (kind==='walk'||kind==='run'||kind==='idle')&&
+      (s.stride.time>0&&!s.stride.stop||walk.weight||run.weight);
+    const still=reduced&&!stepping;
     const heldHands=hands&&still&&blend===1&&!seated&&previousId===s.motionId;
     if(limbs&&!fresh&&!s.fresh&&(resting||heldHands)){
       contact??=contacts();
@@ -830,7 +836,7 @@ function midolanMotion(root,takes,trunk,limbs,modelScale=1){
     const name=kind==='jump'?'step':hands?'idle':kind;
     const gait=s.stride,speed=gait?.pace||0;
     const moving=!s.motionId&&(name==='walk'||name==='run'||!hands&&kind==='idle'&&gait?.time>0&&!gait.stop);
-    const travel=moving&&(still||gait?.time!==0&&!gait?.stop);
+    const travel=moving&&gait?.time!==0&&!gait?.stop;
     // The map's default walk covers 5.6 m/s. Choose the take by actual
     // speed. Distinct thresholds keep the gait stable near a gear change.
     const fast=still||gait?.time===undefined?name==='run':
@@ -856,10 +862,10 @@ function midolanMotion(root,takes,trunk,limbs,modelScale=1){
       // it would snap the still-visible wrist and ankle to the first frame.
       if(!returning||restart||kind==='jump'||s.motionId)
         move.time=kind==='jump'?1.29:travel?phase*move.take.duration:0;
-      if(still&&name!=='idle')move.time=travel?move.take.duration*.25:2;
+      if(still&&move!==moves.get('idle'))move.time=travel?move.take.duration*.25:2;
       current=move;
     }
-    current.speed=kind==='jump'?1.8:travel?cadence(speed,fast):1;
+    current.speed=kind==='jump'?1.8:travel?cadence(speed,fast):stepping?0:1;
     if(current===run){
       run.warp=still?0:maxWarp*Math.min(1,Math.max(0,speed-2.2)/3.8);
       run.boost=still?0:Math.min(1,Math.max(0,speed-5.8)/3.6);

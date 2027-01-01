@@ -73,6 +73,34 @@ async function test(){
  // Recreate the texture from the CPU palette without advancing the pose.
  a.sk.dispose();a.draw();
  assert.notEqual(tex,a.sk.boneTexture);assert.deepEqual(a.sk.boneTexture.image.data,still);
+ // Reduced motion still needs a planted stride while the actor travels.
+ // Use foot positions in the actor frame. A moving or turning parent can
+ // change the palette without the wearer taking a single step.
+ const quiet=peer(),gait=quiet.state.stride={time:1,pace:0,stop:0};
+ const shoe=quiet.sk.getBoneByName('FootL'),foot=new T.Vector3();
+ for(const [action,pace] of [['walk',1.45],['walk',5.6],['run',9.4]]){
+  gait.pace=pace;gait.stop=0;
+  let lo=Infinity,hi=-Infinity;
+  for(let i=0;i<30;i++){
+   quiet.step(action,0,dt);
+   const z=foot.setFromMatrixPosition(shoe.matrixWorld).z;
+   lo=Math.min(lo,z);hi=Math.max(hi,z);
+  }
+  assert(hi-lo>.24,'frozen reduced-motion '+action+' at '+pace);
+  // The final network segment still moves after announcing idle.
+  foot.setFromMatrixPosition(shoe.matrixWorld);
+  for(let i=0;i<3;i++)quiet.step('idle',0,dt);
+  assert(foot.distanceTo(shoe.getWorldPosition(new T.Vector3()))>.005);
+  gait.stop=1;
+  for(let i=0;i<12;i++)quiet.step('idle',0,dt);
+  const cached=quiet.sk.boneTexture.version;
+  gait.time=0;
+  for(let i=0;i<12;i++)quiet.step(i<6?'walk':'idle',0,dt);
+  assert.equal(quiet.sk.boneTexture.version,cached,'idle kept animating');
+  assert.deepEqual(quiet.sk.boneTexture.image.data,still);
+  gait.time=1;
+ }
+ quiet.actor.dispose();
  reduced=false;
  a.step('idle',0,dt);
  assert.notDeepEqual(a.sk.boneTexture.image.data,still);

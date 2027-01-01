@@ -297,7 +297,8 @@ function canTakeOff(p){
   !(typeof boyuanTube!=='undefined'&&boyuanTube.inside(p.x,p.z,p.y))
 }
 // Shared by the game and street preview. Indoor corridors use shorter strides.
-function walkingSpeed(inside,fast,pace=5.6){
+function walkingSpeed(inside,fast,pace=5.6,stroll=false){
+ if(stroll&&!fast)return 1.45;
  return inside?(fast?5.8:3.4):fast?9.4:pace
 }
 // Hold the low speed through takeoff, then ease to full cruise at 10.5 m.

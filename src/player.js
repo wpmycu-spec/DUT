@@ -259,7 +259,7 @@ function travelSteps(dt){
  // A parked bike needs no grade or tyre probes until it rolls or turns.
  const speed=air?airSpeed(p,run)*(profile.flightSpeed||1):
   bike?(u||p.vx||p.vz?ridingSpeed(p,run,u<0):0):
-  low?1.48:walkingSpeed(indoor,run,profile.pace);
+  low?1.48:walkingSpeed(indoor,run,profile.pace,pressed.has('KeyQ'));
  // Release the boost on this frame, retaining direction and normal inertia.
  if(!run){
   const current=hypot(p.vx,p.vz);

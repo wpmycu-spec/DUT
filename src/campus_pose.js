@@ -114,7 +114,7 @@ const campusSeatPads={qinghe:42,xiacheng:46,taotao:46,yuning:29,zhixia:61,
 // Right/left wrist offsets in millimetres. Each pair corresponds to one
 // studentDyes.height slot. Refit after a change to a knee or to a hem.
 const campusLapFits={
- qinghe:[7.8,4.1,-4.4,-11.1,-2.1,-8.5,2.5,-2,14.1,10,19.9,15.6,25.4,20.2,29.8,25.2],
+ qinghe:[-11.3,-24.8,1.1,-11.9,-3.3,-16.5,-7.4,-20.7,-15,-28.6,-18.5,-32.3,-20.9,-34.7,-19.2,-31.8],
  xiacheng:[-5.1,-16.1,-12.8,-21.4,-16.1,-25.7,-12.4,-22.9,1.3,-10,7,-4.6,12.3,0.4,17.2,4.4],
  linyue:[-1.6,-6.9,9.6,6.3,6,1.9,2,-2.8,-5,-10.9,-8.3,-14.6,-8.8,-15.6,-4.4,-11.4],
  yuning:[47.2,32,43.2,29.2,39.6,25.1,42.1,27.3,51.7,36.5,56.1,40.7,62.3,45.8,68.2,51.9],
@@ -338,7 +338,7 @@ function createCampusPose(T,names,anchors,source,top,geometry){
  const belt=m.Waist||m.Torso;
  const hipInverse=m.Waist?quat():inverse;
  let skirtTurn=0;
- const highWaist=pleats&&left.leg.b>left.leg.a*1.12;
+ const highWaist=pleats&&!!m.Waist;
  function hinge(out,parent,point,rotation){
   out.makeRotationFromQuaternion(rotation).setPosition(point).premultiply(parent);
  }
@@ -700,7 +700,15 @@ function createCampusPose(T,names,anchors,source,top,geometry){
  }
  let pivotHeight;
  function settle(height,walk=false,plant=0,jog=0){
-  let drop=Math.max(limit(left,height,walk,jog),limit(right,height,walk,jog));
+  const a=limit(left,height,walk,jog),b=limit(right,height,walk,jog);
+  let drop=Math.max(a,b);
+  // Blend between two knees near extension during double support.
+  // Equal slopes at the crossover avoid a hitch as the leading leg
+  // takes over. A single loaded leg still uses its exact reach.
+  if(walk&&a>0&&b>0){
+   const low=Math.min(a,b);
+   drop+=walk*low*low*low/(5*drop*drop);
+  }
   // Keep the trunk at its approach height as the free heel lands.
   // Lower it only if required for reach, then release with the route.
   if(pivotHeight!==undefined&&plant)drop+=Math.max(0,hip.y-drop-pivotHeight)*plant;
@@ -932,7 +940,7 @@ function createCampusPose(T,names,anchors,source,top,geometry){
   hinge(m.Skull,m.Torso,neckPivot,headQ);
   if(m.CapTop)m.CapTop.copy(m.Skull);
  }
- function finish(t,dt,reset,wind,breeze,seat=0,bikeHeight=1,pressure=0,turn=0){
+ function finish(t,dt,reset,wind,breeze,seat=0,bikeHeight=1,pressure=0,turn=0,cycling=false){
   const lead=Math.max(0,left.angle,right.angle),trail=Math.max(0,-left.angle,-right.angle);
   panels(left,lead,trail,seat,bikeHeight,pressure);panels(right,lead,trail,seat,bikeHeight,pressure);
   if(!long){
@@ -963,7 +971,10 @@ function createCampusPose(T,names,anchors,source,top,geometry){
   // Clear the outside edge of the jacket as the rider looks through
   // a turn. Shorter riders reach further forward across the same frame.
   const swingOut=skirtTurn?(.12+.073*smooth((1-bikeHeight)/.09))*smooth(Math.abs(skirtTurn)/.28):0;
-  const tailLift=pleats?.184*smooth((lead-1.51)/.61)+swingOut:0;
+  // Keep the ponytail clear of the rear pleat through the crank cycle.
+  // On a bench only the transition needs lift, at most .02 radians.
+  const clearance=highWaist?(cycling?.107:.08*seat*(1-seat)):0;
+  const tailLift=pleats?.184*smooth((lead-1.51)/.61)+swingOut+clearance:0;
   hinge(m.Lengths,m.Tail,lengths,q.setFromEuler(angles.set(tailLift+.11*clear+.22*flow[1]+.016*Math.sin(t*3.4),.42*sweep,.025*ripple-.35*sweep,'XYZ')));
   hinge(m.Tips,m.Lengths,tips,q.setFromEuler(angles.set(.049*clear+.11*flow[2]+.024*Math.sin(t*3.4),.55*tipSweep,.036*ripple-.66*tipSweep,'XYZ')));
  }
@@ -1094,6 +1105,9 @@ function createCampusPose(T,names,anchors,source,top,geometry){
   // knee. Guide the two bends apart while keeping pedal and grip fixed.
   side.clearance=bike&&!s.electric&&(court||tailored)?
    smooth(((s.steer||0)*a.s-.08)/.22)*smooth((h-.975)/.087):0;
+  // Keep the knee over the crank as the longer thigh passes the front
+  // pleat. Smaller riders reach farther out to the same pedal spacing.
+  if(highWaist&&bike&&!s.electric)side.knee.x-=a.s*(.013+.084*Math.max(0,1-h));
   if(source==='yuning'&&bike&&!s.electric){
    const turn=smooth((s.steer||0)*a.s/.42);
    side.knee.x-=a.s*(.02*smooth((h-.97)/.156)+.005*turn*smooth((h-.93)/.116));
@@ -1309,7 +1323,8 @@ function createCampusPose(T,names,anchors,source,top,geometry){
    const lift=pad*h*s.seat;
    hip.y+=lift;left.socket.y+=lift;right.socket.y+=lift;
   }
-  if(s.action==='bike'&&!s.electric)pedal(h);
+  const cycling=s.action==='bike'&&!s.electric;
+  if(cycling)pedal(h);
   if(s.rest>0){
    const l=restSocket(left,s,h),r=restSocket(right,s,h);
    hip.y+=(l+r)*.5;
@@ -1331,8 +1346,8 @@ function createCampusPose(T,names,anchors,source,top,geometry){
   // In reduced motion, settle the lengths with the final footstep.
   // Keep the physical step and the phase of the walk unchanged.
   finish(t,s.reduced?dt*1.6:dt,fresh||!dt,wind,r[hair].rotation,s.studying?0:s.seat,
-    s.action==='bike'&&!s.electric?h:1,pleats?smooth(moving*2):0,turn);
-  if(source==='yuning'&&s.action==='bike'&&!s.electric)pedalVoile(h,s.steer||0);
+    cycling?h:1,pleats?smooth(moving*2):0,turn,cycling);
+  if(source==='yuning'&&cycling)pedalVoile(h,s.steer||0);
   // Fold the worn cap inside the head while events.js animates the tossed one.
   if(m.CapTop&&s.hatAway)m.CapTop.scale(scale.setScalar(.001));
   delta.set(0,crown,0).applyMatrix4(m.Skull);

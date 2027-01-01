@@ -75,6 +75,9 @@ function test(CampusCast){
         hip:point('Thigh'),knuckle:point('Knuckles'),knee:point('Calf'),ankle:point('Shoe')};
     });
   }
+  function jointX(body,name){
+    return v.setFromMatrixPosition(body.skeleton.getBoneByName(name).matrixWorld).applyMatrix4(body.matrixWorld).x;
+  }
   let frames=0,model;
   function pose(cycle,{size=1,lod=0,season=2,style=0,gear=0,stop,pace=1.31}={}){
     const scale=size*1.67/1.6,ramp=stop===undefined?1:Math.min(1,Math.max(0,(stop-.36)/.4));
@@ -90,15 +93,16 @@ function test(CampusCast){
     }
     assert(Math.min(feet[0].gap,feet[1].gap)<.006,model.key+' lost support at LOD '+lod);
     frames++;
-    return {feet,scale,travel};
+    return {body,feet,scale,travel};
   }
   let peakKnee=0,peakDrift=0,peakJump=0,peakWrist=0,peakStopped=0,peakDetail=0;
   for(model of CampusCast.residents){
     for(const [size,slope,season] of [[.925,-.13,1],[1,0,2],[1.071,.13,3]]){
       grade=slope;
-      let last,opposed=0,counter=0,heel,toe;
+      let last,opposed=0,counter=0,heel,toe,hipSwing=0,headSwing=0;
+      const arcs={shoulder:[0,0],elbow:[0,0],wrist:[0,0]};
       for(let j=0;j<=240;j++){
-        const cycle=j/240,{feet,scale,travel}=pose(cycle,{size,season});
+        const cycle=j/240,{body,feet,scale,travel}=pose(cycle,{size,season});
         const [a,b]=feet;
         if((a.hip.z-b.hip.z)*(a.shoulder.z-b.shoulder.z)<0)opposed++;
         if((a.ankle.z-b.ankle.z)*(a.wrist.z-b.wrist.z)<0)counter++;
@@ -107,6 +111,18 @@ function test(CampusCast){
           if(f.gap>.012)assert((a.hip.x+b.hip.x)*(i?1:-1)<0,'leaning over the free foot');
         }
         if(!grade){
+          // Compare one complete cycle, omitting the repeated heel strike.
+          // The first harmonic measures travel timing across different cuts
+          // without relying on the exact frame of a rounded extremum.
+          if(j<240){
+            const phase=2*Math.PI*cycle,c=Math.cos(phase),s=Math.sin(phase);
+            hipSwing=Math.max(hipSwing,Math.abs(a.hip.x+b.hip.x)/2);
+            headSwing=Math.max(headSwing,Math.abs(jointX(body,'Skull')));
+            for(const name of Object.keys(arcs)){
+              const distance=b[name].z-a[name].z;
+              arcs[name][0]+=distance*c;arcs[name][1]+=distance*s;
+            }
+          }
           // Follow one fixed, loaded vertex per roll in world Z. The
           // turnover angle, rather than the end of a rounded toe cap,
           // identifies the middle of each model's actual contact patch.
@@ -119,6 +135,12 @@ function test(CampusCast){
           }
         }
         last=feet;
+      }
+      if(!grade){
+        const peak=([c,s])=>Math.atan2(s,c)/(2*Math.PI);
+        const shoulder=peak(arcs.shoulder),elbow=peak(arcs.elbow),wrist=peak(arcs.wrist);
+        assert(hipSwing>.018&&headSwing>.25*hipSwing&&headSwing<.8*hipSwing,model.key+' lost counter-lean');
+        assert(shoulder<elbow&&elbow<wrist&&wrist-shoulder>.015,model.key+' arms swing as one rigid link');
       }
       assert(opposed>225&&counter>205,model.key+' lost counter-rotation');
     }
