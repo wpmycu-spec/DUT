@@ -303,6 +303,7 @@ const campusLens=(()=>{
  `;
  const finish=base+`
   flat in vec4 optics;
+  uniform bool softenEdges;
   uniform sampler2D light;
   uniform sampler2D relief;
   uniform vec3 tint;
@@ -411,8 +412,23 @@ const campusLens=(()=>{
    float veil=.81*exp(-34.*r)+.71*ray*ray*exp(-27.*r);
    return optics.w*veil*(1.-smoothstep(.072,.11,r));
   }
+  // High-DPI phones without MSAA: use the existing full-size colour
+  // pass to soften stair steps. Prefer oblique edges and isolated bright
+  // pixels over straight architectural lines and low-contrast texture.
+  vec3 smoothEdge(vec3 c){
+   vec3 l=textureOffset(source,v,ivec2(-1,0)).rgb;
+   vec3 r=textureOffset(source,v,ivec2(1,0)).rgb;
+   vec3 b=textureOffset(source,v,ivec2(0,-1)).rgb;
+   vec3 t=textureOffset(source,v,ivec2(0,1)).rgb;
+   vec3 average=(l+r+b+t)*.25;
+   vec3 lum=vec3(.25,.625,.125);
+   float diagonal=min(abs(dot(r-l,lum)),abs(dot(t-b,lum)));
+   float outlier=abs(dot(c-average,lum));
+   return mix(c,average,.47*smoothstep(.045,.41,diagonal+.53*outlier));
+  }
   void main(){
    vec3 c=texture(source,v).rgb;
+   if(softenEdges)c=smoothEdge(c);
    if(frustum.z>0.){
     if(motion.x>0.&&portrait.y<.19){
      vec3 moving=expose(c);
@@ -593,11 +609,13 @@ const campusLens=(()=>{
    releaseDepth(s);
    return false
   }finally{renderer.setRenderTarget(null)}
-  if(fresh){
-   const div=max(2,w/920,h/578);
-   s.field=new T.WebGLRenderTarget(round(w/div),round(h/div),{
-    minFilter:T.LinearFilter,magFilter:T.LinearFilter,depthBuffer:false,stencilBuffer:false,generateMipmaps:false})
-  }
+  // Keep source colour, depth and the indoor contact grid unchanged.
+  // Outdoors the broad light shafts tolerate a coarser sampling grid.
+  const div=s.mobile&&!indoor?max(3,w/656,h/408):max(2,w/920,h/578);
+  const fw=round(w/div),fh=round(h/div);
+  if(!s.field)s.field=new T.WebGLRenderTarget(fw,fh,{
+    minFilter:T.LinearFilter,magFilter:T.LinearFilter,depthBuffer:false,stencilBuffer:false,generateMipmaps:false});
+  else if(s.field.width!==fw||s.field.height!==fh)s.field.setSize(fw,fh);
   const u=s.uniforms,m=camera.projectionMatrix.elements;
   u.fieldScale.value.set(w/s.field.width,h/s.field.height);
   u.frustum.value.set(1/m[0],1/m[5],-.5*m[14],.5*(1-m[10]));
@@ -637,7 +655,7 @@ const campusLens=(()=>{
   for(let i=1;i<=lampLimit;i++)vertices.push(-1,-1,i,1,-1,i,1,1,i,-1,-1,i,1,1,i,-1,1,i);
   geometry.setAttribute('position',new T.Float32BufferAttribute(vertices,3));
   const uniforms={source:{value:null},stepUV:{value:new T.Vector2()},mood:{value:V3()},light:{value:null},
-   motion:{value:new T.Vector2()},worldSweep:{value:mat4()},localSweep:{value:mat4()},
+   softenEdges:{value:false},motion:{value:new T.Vector2()},worldSweep:{value:mat4()},localSweep:{value:mat4()},
    portrait:{value:new T.Vector2()},fine:{value:0},sunEdge:{value:new T.Vector4()},diffusion:{value:new T.Vector2()},
    depths:{value:null},relief:{value:null},shade:{value:null},frustum:{value:new T.Vector4()},
    lampCount:{value:0},toWorld:{value:new T.Matrix3()},fieldScale:{value:new T.Vector2()},
@@ -688,11 +706,12 @@ const campusLens=(()=>{
   const auto=renderer.autoClear,reset=renderer.info.autoReset;
   const gl=renderer.getContext();
   try{
-   const fresh=!s.a||s.width!==w||s.height!==h;
+   const mobile=!!visualOptions.phoneView;
+   const fresh=!s.a||s.width!==w||s.height!==h||s.mobile!==mobile;
    if(fresh){
     release();
-    s.width=w;s.height=h;
-    const div=max(3,h/296,w/608);
+    s.width=w;s.height=h;s.mobile=mobile;
+    const div=mobile?max(4,h/240,w/480):max(3,h/296,w/608);
     const target=()=>new T.WebGLRenderTarget(round(w/div),round(h/div),{
      minFilter:T.LinearFilter,magFilter:T.LinearFilter,depthBuffer:false,stencilBuffer:false,generateMipmaps:false});
     s.a=target();s.b=target()
@@ -747,6 +766,8 @@ const campusLens=(()=>{
     renderer.render(s.stage,s.eye)
    }
    const dx=1/s.a.width,dy=1/s.a.height;
+   // Drop the four extra texture reads first if a phone falls behind.
+   u.softenEdges.value=mobile&&visualOptions.phoneBudget===1&&quality===2&&!smoothEdges;
    if(depth){
     pass(s.occlude,input,s.field,1/w,1/h);
     u.relief.value=s.field.texture
@@ -758,8 +779,9 @@ const campusLens=(()=>{
     return
    }
    pass(s.pick,input,s.a,.25*dx,.25*dy);
-   pass(s.soften,s.a.texture,s.b,dx*1.43,0);
-   pass(s.soften,s.b.texture,s.a,0,dy*1.43);
+   const spread=mobile?1.1:1.43;
+   pass(s.soften,s.a.texture,s.b,dx*spread,0);
+   pass(s.soften,s.b.texture,s.a,0,dy*spread);
    u.light.value=s.a.texture;
    pass(s.grade,input,null,0,0)
   }catch(e){

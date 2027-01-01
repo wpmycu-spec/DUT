@@ -469,7 +469,11 @@ console.log('PASS bounded, nonblocking fence overlap, overload, focus, timeouts 
 // preset changes still dispose live targets in syncDisplay (tested above).
 {
  const s=simulated({tier:2}),c=s.context,events={},values={},scene={};
- let releases=0;
+ let releases=0,checks=0;
+ c.mobileHUD={orient(){
+  assert(!s.api.metrics.contextLost,'checked fullscreen before graphics recovery');
+  assert.equal(s.api.metrics.restoreCount,++checks);
+ }};
  Object.assign(c,{scene,campusJoints:{release(root){assert.equal(root,scene);releases++}}});
  c.screenCanvas.addEventListener=(key,fn)=>{events[key]=fn};
  Object.assign(c,{setU:(k,v)=>values[k]=v,closeTrip(){},dom:()=>({}),concert:null,calling:null,voiceNow:null,
@@ -497,7 +501,7 @@ console.log('PASS bounded, nonblocking fence overlap, overload, focus, timeouts 
   assert.equal(c.renderScale,.58,'A restore must not increase the last adaptive pixel budget');
   assert.ok(s.api.metrics.conserve&&!c.visualOptions.reflections&&!c.visualOptions.shadows)
  }
- assert.equal(releases,3);
+ assert.equal(releases,3);assert.equal(checks,3,'missing fullscreen check after restoration');
  s.frames(10800,1000/60);
  assert.equal(c.quality,2);assert.equal(c.renderScale,1);assert.ok(!s.api.metrics.recovering)
 }

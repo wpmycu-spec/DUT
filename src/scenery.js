@@ -109,7 +109,7 @@ const scenicWalk=(()=>{
  }
  function frameAt(view,aspect){
   const {yaw,pitch,fov}=composition(view,aspect);
-  walker.yaw=yaw;walker.facing=PI-yaw;walker.pitch=pitch;fovBase=fov;
+  walker.orbit=null;walker.yaw=yaw;walker.facing=PI-yaw;walker.pitch=pitch;fovBase=fov;
   frame={x:walker.x,z:walker.z,view,aspect,yaw,pitch,fov}
  }
  function viewpoint(){

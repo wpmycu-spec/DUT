@@ -21,7 +21,7 @@ const scene=new T.Scene(),material=new T.MeshBasicMaterial({color:0x999999});
 const wall=new T.Mesh(new T.PlaneGeometry(25,20),material);
 const box=new T.Mesh(new T.BoxGeometry(1.25,1.65,.32),material);
 wall.position.z=-4;box.position.z=-3.84;scene.add(wall,box);
-const tinyDevice=false,visualOptions={shadows:true,lens:true};
+const tinyDevice=false,smoothEdges=aa,visualOptions={shadows:true,lens:true};
 const porchLights={lanterns:[]},campusWeather={fade:.8};
 let quality=2,season=1,night=0,indoor='';
 const uniform=value=>({value});
@@ -327,6 +327,38 @@ EXERCISE = r"""
  const restored=image(true,null,5.032);
  check(outside.every((v,i)=>restored[i]===v),'room lighting survived exit');
  check(renderer.info.memory.textures===firstTextures,'room texture leak');
+ // Capture the actual render targets at constant canvas size. The depth
+ // grid must return to half resolution indoors, even without a resize.
+ const trace=[],draw=renderer.render;
+ let edges;
+ renderer.render=function(root,...args){
+  if(root!==scene){
+   const target=renderer.getRenderTarget();
+   trace.push(target?target.width+'x'+target.height:'canvas');
+   edges=root.children[0].material.uniforms.softenEdges.value
+  }
+  return draw.call(this,root,...args)
+ };
+ function expectPasses(actual,edge){
+  check(trace.join(' ')==actual,'lens passes '+trace.join(' '));
+  check(edges===edge,'wrong edge smoothing for this device');
+  check(renderer.info.memory.textures===firstTextures,'phone texture leak');
+  trace.length=0
+ }
+ visualOptions.phoneView=true;visualOptions.phoneBudget=1;
+ const phoneOutside=image();
+ const wide='107x60 80x45 80x45 80x45 canvas';
+ expectPasses(wide,!aa);
+ indoor='dorm';image();
+ expectPasses('160x90 canvas',!aa);
+ indoor='';
+ check(same(image(),phoneOutside),'phone light grid changed on return');
+ expectPasses(wide,!aa);
+ visualOptions.phoneBudget=2;image();
+ expectPasses(wide,false);
+ visualOptions.phoneView=false;image();
+ expectPasses('160x90 107x60 107x60 107x60 canvas',false);
+ renderer.render=draw;
  visualOptions.conserve=true;image();check(!campusLens.active,'economy lens');
  visualOptions.conserve=false;quality=0;image();check(!campusLens.active,'light lens');
  quality=2;visualOptions.lens=false;image();check(!campusLens.active,'preference ignored');

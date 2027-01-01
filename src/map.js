@@ -1038,7 +1038,16 @@ function paintMini(){
  const canvas=dom('radar'),{clientWidth:w,clientHeight:h}=measureRadar(canvas);
  if(!w||!h)return;
  const scale=w/(walker.fly?620:walker.bike?264:w>120?216:172);
- const {x,z,yaw}=walker,previous=stillRadar;
+ const {yaw}=walker,previous=stillRadar;
+ let {x,z}=walker;
+ // A slow step often moves the map by less than a tenth of a backing
+ // pixel. Keep the last centre until the accumulated displacement
+ // reaches half a pixel. Sample the exact stop, heading, route and
+ // visible classmates independently of this background threshold.
+ if(visualOptions.phoneBudget&&previous&&previous.scale===scale&&walker.speed>.17&&
+    dist2(previous.x,previous.z,x,z)*(scale*previous.d)**2<.25){
+  x=previous.x;z=previous.z
+ }
  // Pathfinding publishes a new outline as a whole. Its cursor, mode and
  // moving destination may still change without a step from the player.
  const peers=net.peers(),changed=updateRadarDots(peers,x,z,scale,w,h);

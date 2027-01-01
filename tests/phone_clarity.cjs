@@ -16,6 +16,7 @@ function phone(options={},prefs={}){
   reflections:true,meadows:true,shadowLimit:2048,reflectionLimit:15,crowd:.75,distance:1,...prefs};
  const c=vm.createContext({
   profile,renderer,screenCanvas:canvas,visualOptions:{},quality:1,renderScale:1,shadowRT:null,mirrorBuffer:null,
+  window:{campusScreen:{handheld:true}},mobileHUD:{resting:()=>false},
   shadowPreset:-1,mirrorTime:0,devicePixelRatio:2.75,innerWidth:915,innerHeight:412,maxTex:16384,
   thinDevice:true,coarseScreen:true,tinyDevice:false,textureTier:1,defaultPhoneHD:true,
   performance:{now:()=>clock},document:{hidden:false},clearTimeout,max:Math.max,min:Math.min,sqrt:Math.sqrt,floor:Math.floor,
@@ -126,5 +127,32 @@ function phone(options={},prefs={}){
 for(const [ctx,prefs] of [[{defaultPhoneHD:false},{}],[{thinDevice:false},{}],[{devicePixelRatio:1},{}],
  [{},{quality:1}],[{},{scale:.6}],[{},{autoQuality:false}]]){
  assert.equal(phone(ctx,prefs).api.metrics.phone,null)
+}
+{
+ let idle=false,draws=0;
+ const {c,run,api,sizes}=phone({mobileHUD:{resting:()=>idle},renderWalk:()=>draws++});
+ assert.equal(c.visualOptions.phoneBudget,1);
+ const start=draws;
+ idle=true;run(3000,1000/120);
+ assert(Math.abs(draws-start-90)<=1,'phone rest cap');
+ assert.equal(api.metrics.slow,0);
+ assert.equal(api.metrics.good,0);
+ const quiet=draws;
+ idle=false;run(1000/120,1000/120);
+ assert.equal(draws,quiet+1,'first touch waited behind idle deadline');
+ run(2000,1000/120);
+ assert(Math.abs(draws-quiet-121)<=1,'active 60 Hz');
+ run(2200,90,true);
+ assert.ok(api.metrics.phone.step>=2&&c.visualOptions.phoneBudget===2,'sustained severe load');
+ const reduced=sizes.length;
+ idle=true;run(16000,1000/120);
+ assert.equal(sizes.length,reduced,'idle samples changed the quality tier');
+ c.profile.autoQuality=false;api.applyQuality();
+ assert.equal(c.visualOptions.phoneBudget,0);
+ assert(c.visualOptions.handheld,'handheld density is independent of auto quality');
+ const manual=draws;
+ run(2000,1000/120);assert(Math.abs(draws-manual-120)<=1);
+ c.window.campusScreen.handheld=false;c.profile.autoQuality=true;api.applyQuality();
+ assert.equal(c.visualOptions.phoneBudget,0,'changed a non-phone renderer');
 }
 console.log('PASS dense phone visibility, resolution and tier steps, prolonged pan, severe stalls, recovery, manual limits and unchanged desktop path');

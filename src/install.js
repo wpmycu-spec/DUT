@@ -16,10 +16,6 @@ const campusInstall=(()=>{
  }
  function attachManifest(){
   if(!document.querySelector('link[rel=manifest]')){
-   for(const [name,content] of [['mobile-web-app-capable','yes'],['apple-mobile-web-app-capable','yes'],
-    ['apple-mobile-web-app-title','云游大工'],['apple-mobile-web-app-status-bar-style','black-translucent']]){
-    const el=document.createElement('meta');el.name=name;el.content=content;document.head.append(el)
-   }
    for(const [rel,href] of [['manifest',base+'campus-offline.webmanifest'],['apple-touch-icon',base+'campus-180.png']]){
     const link=document.createElement('link');
     link.rel=rel;link.href=href;
@@ -49,7 +45,7 @@ const campusInstall=(()=>{
   ]:[
    '在 Chrome 或 Edge 中打开首页，点浏览器菜单 '+ico('more',17)+'。',
    '选择「安装应用」或「添加到主屏幕」，按系统提示确认。',
-   '如果浏览器里没有安装选项，仍可用链接直接游玩。'
+   '没有安装选项时，可在支持全屏的浏览器里打开链接。'
   ];
   instructions.querySelector('ol').innerHTML=steps.map(t=>'<li>'+t+'</li>').join('');
   const icon=instructions.querySelector('img');

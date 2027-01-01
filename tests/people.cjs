@@ -908,8 +908,30 @@ function ambientCrowd(){
   assert(rain.length>drizzle.length&&drizzle.every(p=>rain.includes(p)));
   assert.deepEqual(umbrellas(.35),drizzle,'changed umbrella owners as the shower passed');
   assert.equal(umbrellas(0).length,0);
+  options.handheld=true;
+  const mobile=levels.map(n=>sample(n,2000,0,3));
+  for(const [i,row] of mobile.entries()){
+    assert.deepEqual(row,sample(levels[i],2000,0,4.2),'mobile density flicker');
+    assert(row.ids.every(id=>roads[i].ids.includes(id)),'phone replaced an existing walker');
+    assert.equal(row.riders,roads[i].riders);
+    if(i)assert(mobile[i-1].ids.every(id=>row.ids.includes(id)));
+    for(const [a,b] of roads[i].pairs)assert.equal(row.ids.includes(a),row.ids.includes(b));
+  }
+  assert.deepEqual(mobile[0],roads[0],'quiet streets became empty');
+  for(const i of [2,3]){
+    const less=(roads[i].ids.length-mobile[i].ids.length)/(roads[i].ids.length-roads[i].riders);
+    assert(less>=.09&&less<=.26,'phone walking reduction '+less);
+  }
+  console.log('Walking groups on the same roads, desktop and phone',...[roads,mobile].map(list=>list.map(row=>row.ids.length-row.riders)));
   scene('ride');
-  assert.deepEqual(sample(.25,2000,0,3),roads[3],'arrival film thinned');
+  const film=sample(.25,2000,0,3);
+  options.handheld=false;
+  assert.deepEqual(film,sample(1,2000,0,3),'arrival film depends on density');
+  assert.equal(film.riders,roads[3].riders,'lost a cyclist');
+  const fraction=(film.ids.length-roads[3].ids.length)/(film.ids.length-film.riders);
+  assert(fraction>=.06&&fraction<=.18,'ordinary walker reduction '+fraction);
+  assert(roads[3].ids.every(id=>film.ids.includes(id)),'reseeded the street cast');
+  for(const [a,b] of film.pairs)assert.equal(roads[3].ids.includes(a),roads[3].ids.includes(b));
   assert.deepEqual(sample(.25,202,276,3),track[3]);
   // Near and distant flocks each use one matrix per bird. Compare
   // both sets of transforms to an independent frustum over a full turn.

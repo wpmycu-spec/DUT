@@ -402,7 +402,7 @@ const dayUI=(()=>{
   if(plan!==route||!plan?.outline[1]||panelKey||mode||indoor||walker.fly||
      x!==walker.x||z!==walker.z||walker.yaw!==yaw||walker.pitch!==pitch)return;
   const a=plan.outline[1];
-  walker.yaw=atan2(a.x-x,z-a.z);walker.facing=PI-walker.yaw;walker.pitch=-.026;
+  walker.orbit=null;walker.yaw=atan2(a.x-x,z-a.z);walker.facing=PI-walker.yaw;walker.pitch=-.026;
   updateHUD(true);saveProgress()
  }
  function jump(r){

@@ -51,10 +51,10 @@ function useCycle(target=null){
  shadowPreset=-1
 }
 // Positive slope slows the rider, gravity gives a modest downhill assist.
-function ridingSpeed(p,run,reverse=false){
+function ridingSpeed(p,run,reverse=false,heading=p.yaw){
  // Sample the surface occupied by the tyres. On a grade-separated bridge
  // the ground below can slope in the opposite direction to the roadway.
- const dx=sin(p.yaw),dz=-cos(p.yaw);
+ const dx=sin(heading),dz=-cos(heading);
  const h0=floorAt(p.x-dx,p.z-dz,p.floor);
  const h1=floorAt(p.x+dx,p.z+dz,p.floor);
  const side=reverse?-1:1,rise=(h1-h0)*side;
@@ -89,16 +89,16 @@ function cycleContact(x,z,y,u,v){
 // A pedestrian can stand closer to a rack than the length of a wheel.
 // Keep the view if a short step on the same pavement makes room. Only
 // align with an aisle when even the nearest free spot is too narrow.
-function mountCycle(p){
+function mountCycle(p,heading=p.yaw){
  // Retry diagonal gaps between skewed racks only if all eight initial
  // directions are blocked. A successful mount keeps its original pose.
  for(const offset of [0,PI/12,-PI/12])for(const turn of [0,PI*.25,-PI*.25,PI*.5]){
-  const yaw=p.yaw+turn,u=sin(yaw),v=-cos(yaw);
+  const yaw=p.yaw+turn,u=sin(heading+turn),v=-cos(heading+turn);
   const contact=cycleContact(p.x,p.z,p.floor,u,v);
   if(!contact&&passable(p.x,p.z,.33,p.floor)){p.yaw=yaw;return true}
   let best=.81,site=null;
   for(const k of [0,1,-1,2,-2,3,-3,4]){
-   const a=yaw+(contact&1?PI:0)+k*PI/4+offset,dx=sin(a),dz=-cos(a);
+   const a=heading+turn+(contact&1?PI:0)+k*PI/4+offset,dx=sin(a),dz=-cos(a);
    for(let d=.1;d<best;d+=.1){
     const x=p.x+d*dx,z=p.z+d*dz,y=floorAt(x,z,p.floor);
     if(abs(y-p.floor)>.235||!passable(x,z,.284,y)||B.traffic?.blocked(x,z,.31,0,y))break;

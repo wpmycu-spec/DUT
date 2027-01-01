@@ -521,6 +521,7 @@ function creatorAction(cmd,k){
    dom('prologue').inert=false;
    if(save)enterGame(c.method);
    else{
+    mobileHUD.endPlay();
     const link=c.trigger||(c.fromName?dom('recipient'):c.method==='ride'?
      (dom('document').hidden?dom('unseal'):dom('document').querySelector('[data-act=ride]')):dom('fastStart'));
     link?.focus({preventScroll:true})

@@ -3,6 +3,18 @@
 const {readFileSync}=require('node:fs'),vm=require('node:vm'),path=require('node:path');
 const assert=require('node:assert/strict');
 const source=id=>readFileSync(path.join(__dirname,'../src',id+'.js'),'utf8');
+// Device preferences are read before opening WebGL. Dense touch displays
+// should not allocate MSAA unless the player has explicitly selected it.
+const graphics=source('shading').split('const deviceBoot=')[0].split('const hardwareKey=')[1];
+function hardware(handheld,devicePixelRatio,stored){
+ const context={devicePixelRatio,window:{campusScreen:{handheld}},localStorage:{getItem:()=>JSON.stringify(stored)}};
+ return vm.runInNewContext('const hardwareKey='+graphics+'\ndevicePreferences()',context)
+}
+for(const [phone,ratio,aa] of [[true,1.75,true],[true,2,false],[true,3,false],[false,3,true]]){
+ assert.equal(hardware(phone,ratio).aa,aa);
+ assert.equal(hardware(phone,ratio,{maps:2}).maps,2);
+ for(const toggle of [true,false])assert.equal(hardware(phone,ratio,{aa:toggle}).aa,toggle);
+}
 const saves=source('awards').split('const saveLeaseKey=')[0];
 const presets=source('launch').split('const launchKeys=')[0];
 function device({coarse=true,fine=false,width=915,height=412,tinyDevice=false,

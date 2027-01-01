@@ -963,6 +963,20 @@ function buildLife(B) {
     seed=prev;
   }
 
+  // Keep the quietest cohort and the complete arrival film. Space out
+  // ordinary walkers once, after all seeded routes have been built. A
+  // companion shares the same group and a density change cannot reshuffle
+  // anyone who remains. No random draws or list building during a frame.
+  const spacing=[0,0,1,2],phoneSpacing=[0,1,2,3];
+  for(const c of circuits){
+    c.ambient=c.mobile=c.group;
+    if(c.role!==WALK||c.pavement||c.group.length<3)continue;
+    // Thin solo walkers on busy roads first. On a phone skip one in
+    // four of the remaining extra groups, always as a complete group.
+    c.ambient=c.group.filter(g=>!g.cohort||g.agent.freshman||g.friend||++spacing[g.cohort]%4!==0);
+    c.mobile=c.ambient.filter(g=>!g.cohort||g.agent.freshman||++phoneSpacing[g.cohort]%4!==0);
+  }
+
   // The north bank's timber seats are registered by the lake builder.
   // Sample both feet only once, after stair and board heights are final.
   // Keep these choices independent of the seeded routes and gulls.
@@ -1501,7 +1515,7 @@ function buildLife(B) {
     return {actor,model,lod,data,fitLod:lod,bagFit:fit};
   }
   const visibleActors=new Set(),spares=[];
-  let serial=0,portraits=0,nearbyActors=0,midActors=0,lowDetail=false,saving=false;
+  let serial=0,portraits=0,nearbyActors=0,midActors=0,lowDetail=false,saving=false,phone=0;
   function prepareActor(a,ctx,x,y,z,clock,zoom){
     if(typeof CampusCast==='undefined'||!CampusCast.ready||!CampusCast.residents.length)return false;
     const reserved=ctx.person?.character;
@@ -1517,9 +1531,9 @@ function buildLife(B) {
     // on the other two cuts when the camera rocks back and forth.
     let lod=3;
     if(d2<9&&portraits<3){lod=0;portraits++}
-    else if(nearbyActors<(saving?2:lowDetail?4:8)&&depth<((lowDetail?8:12)+(last===1?1:0))**2){
+    else if(nearbyActors<(saving?2:lowDetail?4:phone?5:8)&&depth<((lowDetail?8:phone?9.5:12)+(last===1?1:0))**2){
       lod=1;nearbyActors++;
-    }else if(midActors<(saving?12:lowDetail?20:32)&&depth<((lowDetail?25:38)+(last===2?3:0))**2){
+    }else if(midActors<(saving?12:lowDetail?20:phone?24:32)&&depth<((lowDetail?25:phone?30:38)+(last===2?3:0))**2){
       lod=2;midActors++;
     }
     let reused=false;
@@ -1543,7 +1557,7 @@ function buildLife(B) {
     }
     // Update world transforms each frame, but stagger solving and uploading
     // the distant rigs. Always pose immediately on a cut or a change of LOD.
-    const hz=lod===3?(lowDetail?8:12):lowDetail?18:26,prev=slot.data.time;
+    const hz=lod===3?(lowDetail?8:phone?10:12):lowDetail?18:phone?22:26,prev=slot.data.time;
     slot.due=last!==lod||lod<2||d2<16**2||clock<prev||
       Math.floor(clock*hz+a.cycle)!==Math.floor(prev*hz+a.cycle);
     if(slot.due){
@@ -2709,6 +2723,7 @@ function buildLife(B) {
     candidates.length=0;
     const carScene=typeof ride!=='undefined'&&ride?.root.visible;
     arriving=carScene||typeof activeScene!=='undefined'&&activeScene==='ride';
+    const mobile=typeof visualOptions!=='undefined'&&visualOptions?.handheld;
     const crowd=typeof visualOptions!=='undefined'?visualOptions?.crowd:undefined;
     const groups=arriving||!Number.isFinite(crowd)?4:clamp(Math.round(4*crowd),1,4);
     const inView=!!(ctx.camera&&ctx.camera.isCamera);
@@ -2741,7 +2756,8 @@ function buildLife(B) {
       // Only a turn cooldown or a braking history needs offscreen work.
       if(offscreen&&!c.pavement&&!c.hasStops)continue;
       const metres=c.pace*elapsed;
-      for(const g of c.group){
+      const groupsOnPath=arriving?c.group:mobile?c.mobile:c.ambient;
+      for(const g of groupsOnPath){
         if(g.cohort>=groups&&!g.agent.freshman)continue;
         if(c.pavement&&g.cohort&&ctx.night>.55)continue;
         if(ctx.night>.84&&g.agent.style===0)continue;
@@ -2802,10 +2818,11 @@ function buildLife(B) {
     // full detail in the car sequence and in the album viewfinder.
     posing=typeof mode!=='undefined'&&(mode?.kind==='camera'||mode?.kind==='wed');
     const photo=arriving||posing;
-    const low=!photo&&typeof quality==='number'&&quality===0;
+    phone=!photo&&typeof visualOptions!=='undefined'?visualOptions?.phoneBudget||0:0;
+    const low=!photo&&(phone===2||typeof quality==='number'&&quality===0);
     const save=low&&typeof visualOptions!=='undefined'&&visualOptions?.conserve;
-    const close=low?min(23,(save?11.8:15.5)*zoom):23;
-    const middle=low?min(56,(save?29:39)*zoom):56;
+    const close=min(23,(save?11.8:low?15.5:phone?19:23)*zoom);
+    const middle=min(56,(save?29:low?39:phone?47:56)*zoom);
     const regularView=inView&&!photo;
     serial++;portraits=nearbyActors=midActors=0;
     lowDetail=low;saving=save;

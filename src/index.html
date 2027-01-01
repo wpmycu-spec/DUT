@@ -2,8 +2,12 @@
 <html lang="zh-CN">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,interactive-widget=resizes-visual">
 <meta name="theme-color" content="#14233d">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="云游大工">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="referrer" content="no-referrer">
 <title>云游大工 · 凌水校区 · HD 10.2</title>
 <link rel="icon" type="image/png" sizes="64x64" href="%%CAMPUS_ICON%%">
@@ -13,13 +17,17 @@
 <dialog id="rotatePhone" aria-labelledby="rotateTitle" aria-describedby="rotateHelp">
  <div>
   <svg viewBox="0 0 94 82" width="94" height="82" aria-hidden="true" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" fill="none">
-   <path d="M10 34A37 37 0 0 1 40 5m-10-2 11 2-5 10M84 48a37 37 0 0 1-30 29m10 2-11-2 5-10"/>
+   <path class="turn-arrows" d="M10 34A37 37 0 0 1 40 5m-10-2 11 2-5 10M84 48a37 37 0 0 1-30 29m10 2-11-2 5-10"/>
+   <path class="full-corners" d="M4 24V11h14m58 0h14v13M4 58v13h14m58 0h14V58"/>
    <g><rect x="16" y="24" width="62" height="34" rx="6"/><path d="M71 37v8" stroke-width="3.5"/></g>
   </svg>
   <h2 id="rotateTitle">请横屏游玩</h2>
-  <p id="rotateHelp">关闭竖屏锁定，将手机横过来</p>
+  <p id="rotateHelp" aria-live="polite">关闭竖屏锁定，将手机横过来</p>
   <button type="button" class="gilded" id="turnScreen" hidden>全屏并旋转</button>
-  <button type="button" data-act="offlineInstall" hidden><span data-icon="phone"></span>添加到桌面</button>
+  <div class="screen-links">
+   <button type="button" data-act="offlineInstall" hidden><span data-icon="phone"></span>添加到桌面</button>
+   <button type="button" id="cancelScreen" hidden>返回首页</button>
+  </div>
   <small>云游大工　·　永远不会毕业的大工</small>
  </div>
 </dialog>
@@ -243,10 +251,37 @@
 <script>
 (function(){
  const fail=(reason)=>{
+  // Top-layer prompts otherwise cover the recovery actions, regardless
+  // of z-index. Recheck the current display mode after graphics recovery.
+  for(const dialog of document.querySelectorAll('dialog[open]'))dialog.close();
   const f=document.getElementById('fatal');
   f.hidden=false;document.getElementById('fatalReason').textContent=reason;
  };
  window.campusError=fail;
+ // A tap on the small loading menu is already a user gesture. Request
+ // fullscreen here, before downloading/parsing the rest of the game can
+ // consume that activation. Use the same policy after the menu connects.
+ const root=document.documentElement;
+ const coarse=matchMedia('(pointer:coarse)'),fine=matchMedia('(any-pointer:fine)');
+ const app=matchMedia('(display-mode: standalone)'),immersive=matchMedia('(display-mode: fullscreen)');
+ const display=window.campusScreen={
+  queries:[coarse,fine,app,immersive],
+  get handheld(){return !fine.matches&&(coarse.matches||navigator.maxTouchPoints>0)},
+  get full(){return !!(document.fullscreenElement||document.webkitFullscreenElement)},
+  get installed(){return app.matches||!!navigator.standalone},
+  get ready(){return this.full||this.installed||immersive.matches},
+  get supported(){return root.requestFullscreen?document.fullscreenEnabled!==false:
+    !!root.webkitRequestFullscreen&&document.webkitFullscreenEnabled!==false},
+  async request(){
+   if(this.ready)return true;
+   if(!this.supported)return false;
+   try{
+    if(root.requestFullscreen)await root.requestFullscreen({navigationUI:'hide'});
+    else await root.webkitRequestFullscreen();
+    return true
+   }catch(_){return false}
+  }
+ };
  document.getElementById('reload').onclick=()=>location.reload();
  // The menu can paint before the embedded map, graphics and audio have
  // finished arriving. Remember an early tap without loading or changing a save.
@@ -256,6 +291,7 @@
   const action=e.target.closest('[data-act]')?.dataset.act;
   if(!['lakeStart','unseal','enterGate'].includes(action))return;
   queued=action;
+  if(action!=='unseal'&&display.handheld&&!display.ready)display.early=display.request();
   label.textContent=action==='unseal'?'文件就绪后会自动拆信':
    action==='lakeStart'?'文件就绪后会前往凌水湖':'文件就绪后会从西南门入校';
  };

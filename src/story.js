@@ -304,6 +304,7 @@ function beginEntry(method){
  if(!dom('document').hidden)letterName();
  if(creator)return;
  stopVoice();unlockAudio();
+ if(!mobileHUD.requirePlay(()=>beginEntry(method)))return;
  winterRequest=winterView;
  if(!profile.enrolled){openCreator(method);return}
  enterGame(method)
@@ -318,6 +319,7 @@ function arrivalLight(walking){
  shadowPreset=-1;mirrorTime=-100
 }
 function enterGame(method,alumni=profile.role==='毕业生'){
+ if(!mobileHUD.requirePlay(()=>enterGame(method,alumni)))return;
  if(!window.gameStarted){
   introState.queue=method;dom('prologue').classList.add('queued');introProgress(null,'正在准备，完成后自动进入…');
   dom('prologue').hidden=false;return;
@@ -503,6 +505,7 @@ function paintEntry(){
  document.body.classList.toggle('reduced',p.still)
 }
 function toTitle(){
+ mobileHUD.endPlay();
  leaveArrival();
  arrivalHints.hide();
  modulesUI.gate?.leave();

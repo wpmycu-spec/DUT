@@ -11,17 +11,18 @@ async function checkGait(){
 const cast=await require('./character_fixture.cjs').loadCharacters();
 const game=Function('CampusCast','THREE','WORLD','matchMedia','navigator',source+`
   B.step(0,0,120,120,100);
-  const profile={pace:4.9,color:2,pets:[],walked:0},pluginList=[];
+  const profile={pace:4.9,color:2,pets:[],walked:0,sensitivity:1,touchSensitivity:1},pluginList=[];
   const wearTitle=()=>'',publicActivity=()=>'',campusArea=()=>'';
-  let elapsed=0,indoor='';
-  return {sprint:v=>sprintLock=v,B,walker,profile,pressed,stick,localAvatar,travelSteps,avatars:buildAvatars(B)};
+  let elapsed=0,indoor='',activeScene='walk',fovBase=64;
+  return {sprint:v=>sprintLock=v,B,walker,profile,pressed,stick,localAvatar,travelSteps,lookAround,
+    touch:v=>dragging=v?{touch:true}:null,avatars:buildAvatars(B)};
 `)(cast,T,require(join(root,'assets/world.json')),()=>({matches:false}),{});
 const {walker:p,profile,pressed,stick,localAvatar,travelSteps,avatars}=game;
 const {min,max,cos,sin,atan2,abs,hypot}=Math;
 const deck=100;
 let t=0;
 function reset(height=0,bag=0,outfit=7){
-  Object.assign(p,{x:0,y:deck,z:0,yaw:Math.PI,facing:0,turnTo:null,speed:0,vx:0,vz:0,floor:deck,third:true});
+  Object.assign(p,{x:0,y:deck,z:0,yaw:Math.PI,pitch:0,orbit:null,facing:0,turnTo:null,speed:0,vx:0,vz:0,floor:deck,third:true});
   profile.look=height<<10|bag<<16|outfit<<13;
   pressed.clear();game.sprint(false);stick.y=0;avatars.update([],t);
   return frame(1/60).feet;
@@ -245,6 +246,36 @@ for(const hz of [22,30,60,120])for(const yaw of [0,-1.81,Math.PI,5.31]){
   pressed.delete('KeyD');p.third=false;step(hz);
   assert(cos(p.facing+p.yaw)<-.999,'first person still backs up');
 }
+// Use real mouse and thumb input to orbit. Walking forward must no
+// longer point the player down the camera axis. Keep the pitch even
+// after a four-second rest and interrupt a return without any jump.
+for(const hz of [15,30,60,120])for(const touch of [false,true]){
+  reset();
+  const dt=1/hz,step=n=>{for(let i=0;i<n;i++)travelSteps(dt)};
+  const angle=touch?-Math.PI/2:Math.PI*2.5;
+  game.touch(touch);game.lookAround(-angle/.00366,53);game.touch(false);
+  const yaw=p.yaw,pitch=p.pitch;
+  if(touch)stick.y=-1;else pressed.add('KeyW');
+  step(hz*5);
+  assert(Math.abs(p.x)<.001&&p.z>22&&cos(p.facing)>.999,'forward moved into the lens');
+  assert.equal(p.yaw,yaw);
+  stick.y=0;pressed.clear();step(Math.floor(hz*3.8));
+  assert.equal(p.yaw,yaw,'returned while still active');
+  game.touch(true);step(hz*5);game.touch(false);
+  assert.equal(p.yaw,yaw,'stationary finger was ignored');
+  step(hz*4);assert(Math.abs(p.yaw-yaw)<1e-6,'moved before four seconds');
+  step(Math.round(hz*.4));
+  assert(Math.abs(p.yaw-yaw)>.1&&Math.abs(p.yaw-yaw)<1.3,'wrong arc or instant snap');
+  const stop=p.yaw;
+  pressed.add('KeyW');step(hz);pressed.clear();step(hz*3);
+  assert.equal(p.yaw,stop,'renewed input did not interrupt return');
+  step(hz*3);
+  assert(cos(p.yaw)<-.999999&&Math.abs(p.x)<.001&&p.pitch===pitch,'return changed course or pitch');
+  p.third=false;game.lookAround(-Math.PI/2/.00366,0);
+  pressed.add('KeyW');step(hz);pressed.clear();step(hz*6);
+  assert(p.x< -4&&Math.abs(cos(p.yaw))<.0001,'changed first-person control');
+}
+console.log('PASS third-person side view, independent movement and interruptible four-second idle return');
 // Heading follows the resolved displacement when moving along a wall.
 reset();
 game.B.block(0,1.75,16,.25);

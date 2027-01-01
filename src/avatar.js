@@ -2908,12 +2908,13 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
     const reduced=typeof reduceMotion==='function'&&reduceMotion();
     const immediate=special||reduced;
     const saver=!special&&typeof visualOptions!=='undefined'&&visualOptions?.conserve;
+    const phone=!special&&typeof visualOptions!=='undefined'?visualOptions?.phoneBudget||0:0;
     const compact=seen.size>16&&typeof quality==='number'&&quality===0;
     // Use this frame's lens even on the first network snapshot, before
     // the world's first tick has supplied the fallback camera.
     const lens=view||camera;
     const zoom=lens?.fov?clamp(.567/Math.tan(lens.fov*PI/360),1,2.65):1;
-    const groupScale=(saver?.57:compact?.66:1)*zoom;
+    const groupScale=(saver?.57:compact?.66:phone===2?.69:phone?.8:1)*zoom;
     // Preserve the nearest four classmates within conversation range even
     // in a full classroom. Do not change the number of people in the world.
     const eye=lens?.position;
@@ -2949,7 +2950,7 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
       roster=ordered;
     }
     let priority=0;
-    if((compact||saver)&&eye){
+    if((compact||saver||phone&&seen.size>4)&&eye){
       closest.length=0;
       for(const p of list){
         if(!p||p.id==='self'||!seen.has(p.id))continue;
@@ -3010,10 +3011,14 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
           sundress:!dress&&!male&&key!=='xiacheng'&&key!=='zhixia'&&key!=='taotao'});
       }
       const d=eye?(eye.x-p.x)**2+(eye.y-p.y)**2+(eye.z-p.z)**2:0;
-      const busy=seen.size>16&&p.id!=='self';
-      const near=busy?4.5*groupScale:9*zoom,mid=busy?15*groupScale:28*zoom;
+      // Preserve the player and conversation group. Smaller screens
+      // resolve fewer distant accessories, even in a partly full room.
+      const peerView=p.id!=='self'&&p.id!=='me';
+      const busy=peerView&&(seen.size>16||phone&&seen.size>8);
+      const reach=phone&&peerView?groupScale:zoom;
+      const near=busy?4.5*groupScale:9*reach,mid=busy?15*groupScale:28*reach;
       const lod=preview?previewLOD:d<=priority||d<(near+(s.level===0?1:0))**2?0:
-        d<(mid+(s.level===1?3:0))**2?1:d<65*65*zoom*zoom?2:3;
+        d<(mid+(s.level===1?3:0))**2?1:d<65*65*reach*reach?2:3;
       const continuing=!changed&&p.action===s.action&&s.room===p.room&&
         s.activity===p.activity&&s.costume===p.costume&&s.hatAway===!!p.hatAway&&
         s.studying===(p.action==='sit'&&p.studying===true);
@@ -3041,7 +3046,7 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
       // body and both foot contacts have settled. Keep sampling the net
       // and the collision roster every frame. A move, cut, new costume
       // or a nearby camera always wakes the actor in this very update.
-      const peer=schedule&&p.id!=='self'&&p.id!=='me';
+      const peer=schedule&&peerView;
       const remote=peer&&lod>0&&d>81*zoom*zoom;
       const still=peer&&(remote||reduced)&&same&&(p.action==='idle'||p.action==='sit')&&
         !s.flying&&!p.flying&&!s.fresh&&s.x===p.x&&s.z===p.z&&s.obj.position.y===p.y&&s.heading===p.yaw;
@@ -3070,7 +3075,7 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
       }
       if(hidden||held&&remote){
         // Stagger the work by stable identity, not by changing roster order.
-        const hz=hidden?12:lod>=2?15:30;
+        const hz=hidden?(phone?8:12):lod>=2?(phone?12:15):phone?24:30;
         if(step<1/hz&&Math.floor((t+s.seed)*hz)===Math.floor((t+s.seed-dt)*hz)){
           s.lag=step;
           if(hidden){

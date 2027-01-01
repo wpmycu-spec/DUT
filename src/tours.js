@@ -154,7 +154,7 @@ const toursUI=(()=>{
   if(op==='listen')listen();
   if(op==='face'&&note){
    const t=stop(note),p=walker;
-   p.yaw=atan2(t.tx-p.x,p.z-t.tz);p.pitch=t.pitch;
+   p.orbit=null;p.yaw=atan2(t.tx-p.x,p.z-t.tz);p.pitch=t.pitch;
    if(!p.bike)p.facing=PI-p.yaw;
    queueDraw()
   }

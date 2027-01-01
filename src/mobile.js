@@ -19,6 +19,10 @@ const mobileHUD=(()=>{
   if(hud.classList.contains('at-rest'))hud.classList.remove('at-rest');
   if(!idleTimer)idleTimer=setTimeout(checkIdle,idleDelay)
  }
+ function resting(){
+  return touched&&hud.classList.contains('at-rest')&&!menu&&!dragging&&!pressed.size&&
+   stick.pointer==null&&!walker.orbit&&!walker.gesture&&!walker.fly&&!walker.jump&&walker.speed<.03
+ }
  function button(el,open,label,icon){
   el.setAttribute('aria-expanded',String(open));
   el.title=(open?'收起':'展开')+label;
@@ -64,66 +68,99 @@ const mobileHUD=(()=>{
    if(touched)wake()
   }
  }
- const full=()=>document.fullscreenElement||document.webkitFullscreenElement;
+ const display=window.campusScreen;
+ const shield=dom('rotatePhone'),turn=dom('turnScreen'),cancel=dom('cancelScreen');
+ const portrait=matchMedia('(orientation: portrait)');
+ let playing=false,waiting=null,resume=false,failed=false,requesting=false;
  function fullButton(){
-  return compactBtn('fullscreen',full()?'退出全屏':'全屏',full()?'exitFull':'full')
+  if(display.installed&&!display.full)return '';
+  return compactBtn('fullscreen',display.full?'退出全屏':'全屏',display.full?'exitFull':'full')
  }
  async function landscape(){
-  // Browsers may require fullscreen or an installed application. A physical
-  // rotation is always sufficient, even with no Screen Orientation API.
+  // A physical rotation is sufficient if this browser cannot lock.
   try{await screen.orientation?.lock?.('landscape')}catch(_){}
  }
- async function fullscreen(turn=false){
-  const root=document.documentElement;
-  try{
-   if(full()&&!turn){
-    await (document.exitFullscreen||document.webkitExitFullscreen).call(document);
-    return
-   }
-   if(!full()){
-    if(root.requestFullscreen)await root.requestFullscreen({navigationUI:'hide'});
-    else if(root.webkitRequestFullscreen)await root.webkitRequestFullscreen();
-    else throw Error('unavailable')
-   }
-   if(touched||turn)await landscape()
-  }catch(_){
-   if(!turn)toast(touched?'浏览器不支持当前全屏请求。可在主世界首页选择“添加到桌面”。':'请使用浏览器的全屏功能。','full',4200)
+ async function fullscreen(turning=false){
+  if(display.full&&!turning){
+   try{await (document.exitFullscreen||document.webkitExitFullscreen).call(document)}
+   catch(_){toast('请使用浏览器的退出全屏功能。','full',4200)}
+   return
   }
+  if(requesting)return;
+  requesting=true;
+  const ok=await (display.early||display.request());
+  display.early=null;requesting=false;
+  failed=!ok;
+  if(ok&&(turning||display.handheld))landscape();
+  if(!ok&&!turning)toast('请使用浏览器的全屏功能。','full',4200);
+  orient()
  }
- function bindRotation(){
-  const shield=dom('rotatePhone'),turn=dom('turnScreen');
-  const portrait=matchMedia('(orientation: portrait)'),coarse=matchMedia('(pointer: coarse)');
-  const standalone=matchMedia('(display-mode: standalone)').matches||navigator.standalone;
-  let resume=false;
-  turn.hidden=!screen.orientation?.lock||!document.fullscreenEnabled;
-  turn.addEventListener('click',async()=>{
-   await fullscreen(true);
-   if(shield.open)put('rotateHelp','若未自动旋转，请关闭竖屏锁定并横握手机')
-  });
-  shield.addEventListener('cancel',e=>e.preventDefault());
-  function orient(){
-   const stop=portrait.matches&&(coarse.matches||navigator.maxTouchPoints>0&&!matchMedia('(any-pointer:fine)').matches);
-   if(stop===shield.open)return;
+ function requirePlay(next){
+  const first=!playing;
+  playing=true;
+  if(!display.handheld||display.ready&&!portrait.matches){
+   display.early=null;
+   return true
+  }
+  // Hold the actual entry (including room join, film and creator) until
+  // permission is granted. Never auto-request again after a user exits.
+  waiting=next;
+  if(first&&(display.early||navigator.userActivation?.isActive!==false))fullscreen(true);
+  if(!requesting||portrait.matches)orient();
+  return false
+ }
+ function endPlay(){
+  playing=failed=false;waiting=null;
+  orient()
+ }
+ function orient(){
+  if(!dom('fatal').hidden)return;
+  const rotate=display.handheld&&portrait.matches;
+  const blocked=playing&&display.handheld&&!display.ready;
+  const stop=rotate||blocked;
+  if(stop){
+   const canAsk=!display.ready&&display.supported;
+   shield.classList.toggle('need-full',!rotate);
+   turn.hidden=!canAsk&&!(rotate&&screen.orientation?.lock&&display.ready);
+   cancel.hidden=!(waiting&&!creator&&activeScene==='intro'&&!introState.queue&&!rotate);
+   put('rotateTitle',rotate?'请横屏游玩':waiting?'全屏进入校园':'已暂停漫游');
+   put('turnScreen',rotate?(display.ready?'切换横屏':'全屏并旋转'):waiting?'全屏进入':'全屏继续');
+   put('rotateHelp',rotate?'关闭竖屏锁定，将手机横过来':!canAsk?
+    '当前浏览器无法全屏。请换用支持全屏的浏览器，或在 Safari 点「分享」→「添加到主屏幕」，再从图标打开。':
+    failed?'请允许此页面全屏，再点一次下方按钮。若在应用内打开，请改用系统浏览器。':
+    '手机需在横屏全屏模式下游玩');
+  }
+  if(stop!==shield.open||stop!==!!metrics.turnPhone){
    metrics.turnPhone=stop;
    metrics.next=metrics.prev=metrics.start=0;
    if(fieldRun)fieldRun.prev=0;
    if(stop){
     close();releaseMotion();hideChat();
     if(inField(document.activeElement))document.activeElement.blur();
-    resume=activeScene==='ride'&&!introState.paused;
-    if(resume)pauseFilm(true);
+    if(activeScene==='ride'&&!introState.paused){resume=true;pauseFilm(true)}
     if(dom('installGuide').open)dom('installGuide').close();
-    shield.showModal();
+    shield.showModal()
    }else{
     shield.close();
     if(resume&&activeScene==='ride'&&!document.hidden)pauseFilm(false);
+    resume=false;
     queueResize();wake()
    }
   }
+  if(!stop&&waiting&&!document.hidden){
+   const next=waiting;waiting=null;next()
+  }
+ }
+ function bindRotation(){
+  turn.addEventListener('click',()=>fullscreen(true));
+  cancel.addEventListener('click',endPlay);
+  shield.addEventListener('cancel',e=>e.preventDefault());
+  for(const query of [...display.queries,portrait])query.addEventListener?.('change',orient);
   window.addEventListener('resize',orient);
-  for(const query of [coarse,portrait])query.addEventListener?.('change',orient);
+  window.addEventListener('pageshow',orient);
+  document.addEventListener('visibilitychange',orient);
   orient();
-  if(standalone&&coarse.matches)landscape();
+  if(display.ready&&display.handheld)landscape();
   document.body.classList.add('orientation-ready')
  }
  function viewportChanged(){
@@ -138,9 +175,33 @@ const mobileHUD=(()=>{
    viewTimer=setTimeout(queueResize,110)
   }
  }
+ // iOS can move only visualViewport while editing a name or searching
+ // the map. Keep the active field above the keyboard without shrinking
+ // the WebGL canvas or changing the scroll position of the whole page.
+ let raised=null,raisedY=0,fieldFrame=0;
+ function fitField(){
+  fieldFrame=0;
+  const vv=window.visualViewport,field=document.activeElement;
+  const form=touched&&!nowChatting&&vv&&Math.abs(vv.scale-1)<.01&&innerHeight-vv.height>48&&
+   field?.matches('textarea,input:not([type=range])')&&field.closest('.workshop,#book,#document');
+  if(raised&&raised!==form){
+   raised.style.removeProperty('translate');raised=null;raisedY=0
+  }
+  if(!form)return;
+  const rect=field.getBoundingClientRect(),pad=max(0,min(12,(vv.height-rect.height)/2));
+  const y=round(clamp(0,vv.offsetTop+pad-rect.top+raisedY,vv.offsetTop+vv.height-pad-rect.bottom+raisedY));
+  if(raisedY!==y){
+   form.style.translate=y?'0 '+y+'px':'';
+   raised=y?form:null;raisedY=y
+  }
+ }
+ function updateField(){
+  if(!fieldFrame&&(raised||inField(document.activeElement)))fieldFrame=requestAnimationFrame(fitField)
+ }
  function bind(){
   bindRotation();
-  if(touched)put('pcExperience','横屏游玩');
+  if(touched)put('pcExperience',!display.handheld||display.ready?'横屏游玩':
+   display.supported?'横屏游玩 · 入校自动全屏':'请从主屏幕打开游戏');
   document.addEventListener('pointerdown',e=>{
    if(menu&&!e.target.closest?.('#quickMenu,#toggleHudHeader,#actionbar,#here,.tool-tray'))close();
    wake()
@@ -149,7 +210,7 @@ const mobileHUD=(()=>{
   // Browsers shrink or move the visual viewport independently of the
   // layout viewport. Keep the canvas stable while a text field has focus.
   function fit(){
-   fitChatInput();
+   fitChatInput();updateField();
    if(!touched){
     document.body.style.removeProperty('--game-height');
     document.body.classList.remove('short-view','tight-view');
@@ -173,7 +234,8 @@ const mobileHUD=(()=>{
    }
   }
   window.visualViewport?.addEventListener('resize',fit);
-  window.visualViewport?.addEventListener('scroll',fitChatInput);
+  window.visualViewport?.addEventListener('scroll',()=>{fitChatInput();updateField()});
+  document.addEventListener('focusin',updateField);
   window.addEventListener('resize',fit);
   document.addEventListener('focusout',()=>requestAnimationFrame(fit));
   document.addEventListener('visibilitychange',()=>{
@@ -183,15 +245,16 @@ const mobileHUD=(()=>{
   const fullMode=matchMedia('(display-mode: fullscreen)'),hint=dom('fullscreenHint');
   let hintTimer;
   function refreshFullscreen(){
+   orient();
    clearTimeout(hintTimer);
-   hint.hidden=touched||activeScene!=='walk'||!(full()||fullMode.matches);
+   hint.hidden=touched||activeScene!=='walk'||!(display.full||fullMode.matches);
    if(!hint.hidden){
     hint.textContent=walkHelp(profile.dynamicLook?'Tab 开关设置　｜　L 释放鼠标':'Tab 开关设置');
     hintTimer=setTimeout(()=>hint.hidden=true,4200)
    }
    if(panelKey==='settings'){
     const key=dom('page').querySelector('[data-act=fullscreen]');
-    if(key)key.innerHTML=ico(full()?'exitFull':'full',18)+(full()?'退出全屏':'全屏')
+    if(key)key.innerHTML=ico(display.full?'exitFull':'full',18)+(display.full?'退出全屏':'全屏')
    }else if(!hud.hidden)updateHUD(true);
    fit()
   }
@@ -199,5 +262,5 @@ const mobileHUD=(()=>{
   fullMode.addEventListener?.('change',refreshFullscreen);
   fit()
  }
- return {close,toggle,task,sync,bind,fullButton,fullscreen,wake,viewportChanged,get expanded(){return !!menu}}
+ return {close,toggle,task,sync,bind,fullButton,fullscreen,requirePlay,endPlay,wake,resting,viewportChanged,orient,get expanded(){return !!menu}}
 })();

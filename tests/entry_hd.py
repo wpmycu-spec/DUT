@@ -67,7 +67,12 @@ def run(browser, url, arg):
             area = [984000,2230000,4790000][tier]
             ratio = min(arg.dpr,cap,math.sqrt(area/(w*h)))*(.94 if phone else 1)
             scale = min(ratio,tex/max(w,h),math.sqrt((1430000 if small else 3420000)/(w*h)))
-            assert reports[-1]['quality']==tier and reports[-1]['mirror']==[0,384 if w<h else 640,960][tier], reports[-1]
+            assert page.evaluate("!campusScreen.handheld || campusScreen.ready")
+            mobile = page.evaluate("campusScreen.handheld")
+            mirror = [0,384 if w<h else 512,768] if mobile else [0,384 if w<h else 640,960]
+            assert reports[-1]['quality']==tier and reports[-1]['mirror']==mirror[tier], reports[-1]
+            if mobile and arg.dpr>=2:
+                assert not quality[2], "Dense screens default to a single-sample backbuffer"
             if phone:
                 assert reports[-1]['shadow']==2048, reports[-1]
             assert quality[:2]==[int(w*scale),int(h*scale)], (w,h,quality,scale)

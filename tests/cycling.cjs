@@ -9,8 +9,8 @@ const root=path.join(__dirname,'..');
 const code=['core','cycling','player']
   .map(name=>fs.readFileSync(path.join(root,'src',name+'.js'),'utf8')).join('\n');
 const game=Function('WORLD','THREE','matchMedia','navigator','document',code+`
- const profile={pace:4.9,cycled:0,walked:0,fov:62},cats=null,guards=[];
- let elapsed=0,indoor='',shadowPreset=-1,mirrorTime=0,fovBase=0;
+ const profile={pace:4.9,cycled:0,walked:0,fov:62,sensitivity:1},cats=null,guards=[];
+ let elapsed=0,activeScene='walk',indoor='',shadowPreset=-1,mirrorTime=0,fovBase=0;
  const count=()=>{},soundCue=()=>{},toast=()=>{},guideBrief=()=>{},updateHUD=()=>{};
  function park(x,z){
    const b={};
@@ -22,7 +22,7 @@ const game=Function('WORLD','THREE','matchMedia','navigator','document',code+`
    b.cycleRef.attr=a;
    return a.array;
  }
- return {sprint:v=>sprintLock=v,walker,pressed,stick,travelSteps,changeTravel,placeWalker,B,ridingSpeed,passable,floorAt,park};
+ return {sprint:v=>sprintLock=v,walker,pressed,stick,travelSteps,lookAround,travelYaw,changeTravel,placeWalker,B,ridingSpeed,passable,floorAt,park};
 `)(require(path.join(root,'assets/world.json')),require(path.join(root,'assets/three.min.js')),
   ()=>({matches:false}),{maxTouchPoints:0},{querySelector:()=>null});
 const {walker:p,pressed,stick,travelSteps:step,changeTravel,placeWalker,B,ridingSpeed,floorAt}=game;
@@ -30,6 +30,25 @@ const east=Math.PI/2,z=149;
 const advance=(hz,n=hz)=>{for(let i=0;i<n;i++)step(1/hz)};
 function frameRates(){
   B.step(90,-51,96,96,100);
+  // A side view must not steer either tyre. Mount while looking sideways,
+  // steer with the left thumb and release both controls before recentering.
+  for(const hz of [15,60,120]){
+    placeWalker(90,-51,0);p.third=true;
+    game.lookAround(-Math.PI/2/.00366*64/62,0);
+    changeTravel('bike');
+    assert(p.bike&&Math.abs(game.travelYaw(p))<1e-8);
+    stick.y=-1;advance(hz);
+    assert(p.z< -54&&Math.abs(p.x-90)<1e-6&&Math.abs(p.yaw-east)<1e-6);
+    stick.x=.65;advance(hz,Math.ceil(hz*.5));
+    const course=game.travelYaw(p);
+    assert(course>.3&&Math.abs(p.yaw-course-east)<1e-6);
+    stick.x=stick.y=0;pressed.add('Space');advance(hz);
+    pressed.clear();advance(hz,hz*4);
+    assert(Math.abs(p.yaw-course-east)<1e-6);
+    advance(hz);
+    assert(!p.orbit&&Math.abs(p.yaw-course)<1e-6);
+    p.third=false;
+  }
   for(const reverse of [false,true]){
     const key=reverse?'KeyS':'KeyW';
     let reference;

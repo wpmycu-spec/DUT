@@ -156,13 +156,14 @@ for(const [ms,pan,auto,expected] of [[50,true,true,[1,1,1,.87]],[80,true,true,[1
  const target={addEventListener:(key,f)=>events[key]=f};
  const joy={...target,clientWidth:100,setPointerCapture(){},classList:{add(){},remove(){}},
   getBoundingClientRect(){measures++;return {left:0,top:0,width:100,height:100}}};
- const ctx={stick,metrics,joy,knob:{style},profile:{deadZone:.1},pad:null,document:target,
+ const ctx={stick,metrics,firstFrame:{busy:false},joy,knob:{style},profile:{deadZone:.1},pad:null,document:target,
   hudTaps:new Map(),holds:new Map(),min:Math.min,max:Math.max,hypot:Math.hypot,unlockAudio(){}};
  const actions=main.slice(main.indexOf('function stickBounds('),main.indexOf("extra.addEventListener('pointerdown'"));
  const end=main.indexOf("for(let name of ['pointercancel','pointerup','lostpointercapture'])");
- vm.runInNewContext(actions+main.slice(end,main.indexOf("window.addEventListener('blur'",end)),ctx);
+ vm.runInNewContext(blocking+actions+main.slice(end,main.indexOf("window.addEventListener('blur'",end)),ctx);
  const event=(type,x,id=4)=>events[type]({type,button:0,pointerId:id,clientX:x,clientY:50});
- event('pointerdown',84);assert.equal(writes,1);assert.equal(stick.x,1);
+ metrics.turnPhone=true;event('pointerdown',84);assert.equal(stick.pointer,null);assert.equal(writes,0);
+ metrics.turnPhone=false;event('pointerdown',84);assert.equal(writes,1);assert.equal(stick.x,1);
  for(let j=0;j<50;j++)event('pointermove',50-j);
  event('pointermove',84,5);
  assert.equal(stick.x,-1);assert.equal(writes,1);assert.equal(measures,1);

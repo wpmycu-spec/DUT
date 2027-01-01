@@ -967,11 +967,15 @@ function captureReflections(force,water){
  setU('uMirrorOn',water.strength);
  // A portrait phone sees a narrow horizontal slice. Keep the full vertical
  // resolution for ripples and lights, without shading a landscape-width map.
- const mw=quality===2?960:thinDevice&&camera.aspect<1?384:640,mh=quality===2?600:384;
+ // The moving ducks have a separate, frame-synchronous target. Reduce
+ // only the slower background pass on phones. Keep the normal photo lens.
+ const mobile=visualOptions.phoneView;
+ const mw=quality===2?(mobile?768:960):thinDevice&&camera.aspect<1?384:mobile?512:640;
+ const mh=quality===2?(mobile?480:600):mobile?320:384;
  const interval=max(quality===2?1/30:1/15,1/(visualOptions.reflectionLimit||30));
  const age=elapsed-mirrorTime;
  const continuous=!force&&age>=0&&reflectionLevel===level&&mirrorBuffer?.width===mw&&
-  mirrorCam.aspect===camera.aspect;
+  mirrorBuffer.height===mh&&mirrorCam.aspect===camera.aspect;
  // A preset or time change can enable lamp streaks between captures.
  // Never read the wider offsets from a previous, daylight-only window.
  const streaks=(season===3||quality===2)&&night>.0099;
@@ -1002,7 +1006,7 @@ function captureReflections(force,water){
   const depthTexture=waterfowlMirror.enabled?new T.DepthTexture(mw,mh,T.UnsignedIntType):null;
   mirrorBuffer=new T.WebGLRenderTarget(mw,mh,{colorSpace:T.SRGBColorSpace,samples,depthTexture})
  }
- else if(mirrorBuffer.width!==mw)mirrorBuffer.setSize(mw,mh);
+ else if(mirrorBuffer.width!==mw||mirrorBuffer.height!==mh)mirrorBuffer.setSize(mw,mh);
  // The lake spans about 170 m. Focus between the red bridge and the
  // opposite facade. Small pools use the original surface projection.
  const range=water.area>=640&&!water.circulating?min(110,.65*max(water.w,water.d)):0;
@@ -1062,6 +1066,10 @@ function fogVisibility(distanceSquared){
 }
 function prepareCampusView(dt,opts){
  let p=camera.position;
+ // A wide view at walking distance needs fewer offscreen samples.
+ // Use the requested quality for the film and the full photo session.
+ visualOptions.phoneView=visualOptions.phoneBudget&&!opts.ride&&
+  !(typeof mode!=='undefined'&&(mode?.kind==='camera'||mode?.kind==='wed'));
  // Preserve space for the dashboard and close indoor interactions. Outside,
  // a fixed 18 cm near plane gives four times the former depth precision at
  // the far end of a street. Avoid continuously varying it with head bob.

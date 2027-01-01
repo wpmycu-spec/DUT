@@ -97,8 +97,9 @@ function count(root,camera){
   });
   return {calls,tri,bodies,rigs,upload,boneUpload};
 }
-function scenario(n,q,saver=false,back=false,west=false){
+function scenario(n,q,saver=false,back=false,west=false,budget=null){
   const mode={kind:''},options={conserve:saver,reflections:q>0};
+  if(budget!==null)Object.assign(options,{handheld:!!budget,phoneBudget:budget,crowd:.75});
   const {B,a,camera,inScene,jobs,roots}=factory(CampusCast,T,world,dom,q,options,mode,'walk',null);
   // Looking along Shuyang Road. Four foreground peers stay
   // around three metres away. Other rows extend to about forty metres.
@@ -213,8 +214,11 @@ function scenario(n,q,saver=false,back=false,west=false){
     assert.equal(count(roots[0],camera).bodies,n);
     assert.deepEqual(actors.slice(0,4).map(wardrobe),near);
   }
-  results.push(rec);
-  if(!quiet)console.log(JSON.stringify(rec));
+  if(budget===null){
+    results.push(rec);
+    if(!quiet)console.log(JSON.stringify(rec));
+  }
+  return rec;
 }
 // A brief glance above the street should detach the crowd without
 // rebuilding it on return. Indoor transitions must release even idle rigs.
@@ -250,6 +254,40 @@ function crowdTurn(){
   assert.equal(live.size,0,'indoor transition left spare outdoor rigs');
 }
 crowdTurn();
+// Exercise the bundled road network as well as the controlled fixtures
+// in people.cjs. Sample the same plazas and both lake shores at three
+// times. Count the pedestrians in the traffic simulation, independently
+// of which meshes happen to be visible to the current camera.
+function campusWalkers(handheld){
+  const options={crowd:.75,reflections:true,handheld,phoneBudget:handheld?1:0};
+  const {B,jobs}=factory(CampusCast,T,world,dom,2,options,{kind:''},'walk',null);
+  return [[-4,69],[-111,164],[-59,-166],[71,214],[-322,-361],[-398,-327],[-487,-287],[314,164]].map(([x,z])=>{
+    const y=B.floor(x,z);
+    const ctx={x,z,h:y+1.68,season:1,night:0,indoor:'',person:{x,y,z,action:'idle'}};
+    let n=0;
+    for(const time of [5,45,85]){
+      for(const tick of jobs[1])tick(time,.035,ctx);
+      n+=B.traffic.walkers.filter(p=>p.role===0&&Math.hypot(p.x-x,p.z-z)<85).length;
+    }
+    return n;
+  });
+}
+const desktopCount=campusWalkers(false),phoneCount=campusWalkers(true);
+const sum=counts=>counts.reduce((a,b)=>a+b,0);
+const ratio=sum(phoneCount)/sum(desktopCount);
+if(!quiet)console.log('Campus pedestrian samples',sum(desktopCount),sum(phoneCount));
+assert(ratio>.72&&ratio<.94,'unexpected phone reduction '+ratio);
+assert(phoneCount.every((n,i)=>n>0&&n<=desktopCount[i]),'lost a route or added a crowd');
+// Compare the same classmates, angle and crowd setting. Only distant
+// detail and ambient pedestrians may change on a phone.
+const high=budget=>scenario(49,2,false,false,false,budget);
+const standard=high(0),mobile=high(1),limited=high(2);
+for(const key of ['avatars','life']){
+  const tri=[standard,mobile,limited].map(result=>result[key].tri);
+  if(!quiet)console.log('Triangles, desktop, phone and phone under load',key,tri);
+  assert(tri[1]<tri[0]&&tri[2]<=tri[1],key+' detail budgets '+tri);
+}
+for(const r of [standard,mobile,limited])assert.equal(r.avatars.bodies,49);
 for(const n of [1,20,49])scenario(n,0);
 scenario(49,0,true);scenario(49,0,false,true);
 scenario(49,1);

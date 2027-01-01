@@ -42,6 +42,11 @@ function fitBackBuffer(){
 function syncDisplay(inFrame=false){
  const m=metrics;m.deferDisplay=false;
  visualOptions.conserve=m.conserve;
+ // A transient budget for touch screens. Never bake the automatic
+ // limits into an imported profile, or override a fixed preset.
+ visualOptions.handheld=typeof window!=='undefined'&&!!window.campusScreen?.handheld;
+ visualOptions.phoneBudget=visualOptions.handheld&&profile.autoQuality?
+  (m.phone?.step||quality<2||m.conserve?2:1):0;
  visualOptions.distance=m.conserve?min(.8,profile.distance||1):(profile.distance||1);
  visualOptions.crowd=m.conserve?min(.5,profile.crowd||1):(profile.crowd||1);
  visualOptions.shadows=profile.shadows&&!m.conserve;
@@ -66,7 +71,7 @@ function syncDisplay(inFrame=false){
   if(typeof releaseShadowHistory==='function')releaseShadowHistory();
   shadowRT.dispose();shadowRT=null;setU('uSunMap',null);setU('uShadowOn',0)
  }
- if(mirrorBuffer&&(!visualOptions.reflections||!quality||(mirrorBuffer.width===960)!==(quality===2))){
+ if(mirrorBuffer&&(!visualOptions.reflections||!quality||(mirrorBuffer.width>640)!==(quality===2))){
   mirrorBuffer.dispose();mirrorBuffer=null;setU('uMirrorMap',null);setU('uMirrorOn',0);
   waterfowlMirror.reset()
  }
@@ -129,7 +134,7 @@ function planPhoneStep(t,target,median,count){
  const m=metrics,p=m.phone;
  if(p.next!==null)return;
  const severe=median>1000/(target*.55),turning=t-p.panAt<140;
- const drop=severe&&p.step&&count>=4?1:turning&&!severe?3:2;
+ const drop=severe&&count>=5?1:turning&&!severe?3:2;
  if(m.slow>=drop&&p.step<phoneSteps.length-1){
   // At very low frame rates take a real pixel saving on the first step.
   p.next=severe&&!p.step?2:p.step+1;
@@ -182,13 +187,16 @@ function recordPerformance(t,gap){
  m.calls=renderer.info.render.calls;m.tri=renderer.info.render.triangles;
  if(!m.start||!Number.isFinite(gap)||gap<=0){m.start=t;m.frames=0;m.points=[];return}
  m.points.push(gap);m.frames++;
- if(t-m.start<1190)return;
+ // Respond within a second to sustained, very slow phone frames.
+ // Isolated stalls and high-refresh timing jitter use the full window.
+ if(t-m.start<1190&&(t-m.start<850||!m.phone||m.frames<6||
+    gap<70||!m.points.every(ms=>ms>=70)))return;
  m.fps=1000*m.frames/max(1,t-m.start);m.start=t;m.frames=0;
  if(profile.statsView)put('fpsCounter',performanceText());
  // Use sustained sampling windows so an isolated shader compile or photo
  // doesn't decide the next quality level.
  const sorted=m.points.sort((a,b)=>a-b);m.points=[];
- if(!profile.autoQuality||m.cool>t||mode?.kind==='focus'||mode?.kind==='wed'||mode?.kind==='camera'||!sorted.length){
+ if(!profile.autoQuality||m.cool>t||m.resting||mode?.kind==='focus'||mode?.kind==='wed'||mode?.kind==='camera'||!sorted.length){
   m.slow=m.good=0;return
  }
  const target=frameGoal();
@@ -230,6 +238,7 @@ function dispatched(f){
 }
 function dispatch(cmd,v='',el=null){
  if(!cmd||firstFrame.busy||metrics.exposing)return;
+ if(metrics.turnPhone&&(creator||activeScene!=='intro')&&!cmd.startsWith('offline'))return;
  arrivalHints.hide();
  if(cmd==='skipHints')return;
  if(cmd.startsWith('offline')){mobileHUD.close();return offlineAction(cmd)}
@@ -305,6 +314,7 @@ function dispatch(cmd,v='',el=null){
 }
 function bindCampusEvents(){
  bindLaunch();
+ for(const name of ['pointerdown','keydown','wheel'])document.addEventListener(name,holdOrbit,{capture:true,passive:true});
  mobileHUD.bind();
  dom('starCard').addEventListener('click',e=>{
   if(e.target===e.currentTarget)e.currentTarget.close()
@@ -329,7 +339,7 @@ function bindCampusEvents(){
    inputMode(e.pointerType==='touch'||e.pointerType==='pen')
   if(e.pointerType!=='touch'||e.button!==0)return;
   if(e.isPrimary){handledTouch=null;return}
-  if(activeScene!=='walk'||mode||panelKey||creator||nowChatting)return;
+  if(activeScene!=='walk'||mode||panelKey||creator||nowChatting||sceneInputBlocked())return;
   const el=e.target.closest?.('#hud button[data-act],#chatDock');
   if(!el||el.disabled||el.closest('#touchExtra'))return;
   e.preventDefault();el.setPointerCapture(e.pointerId);
@@ -484,7 +494,7 @@ function bindCampusEvents(){
    if(!e.repeat&&(k==='Space'||k==='PageUp'&&walker.flyReady))hopUp();
    // A small tap may begin and end between two animation frames.
    if(!e.repeat&&(k==='KeyS'||k==='ArrowDown')&&walker.third&&!walker.bike&&!walker.fly&&
-      !held('KeyW','ArrowUp','KeyA','KeyD'))walker.turnTo=-walker.yaw;
+      !held('KeyW','ArrowUp','KeyA','KeyD'))walker.turnTo=-travelYaw(walker);
    pressed.add(k);e.preventDefault();return
   }
   if(shortcuts[k]){e.preventDefault();if(!e.repeat)dispatch(shortcuts[k],k==='KeyF'?'keyboard':'')}
@@ -595,14 +605,14 @@ function bindCampusEvents(){
   stick.x=x;stick.y=y;metrics.stickDraw=paintStick
  }
  joy.addEventListener('pointerdown',e=>{
-  if(stick.pointer!=null||e.button!==0)return;
+  if(stick.pointer!=null||e.button!==0||sceneInputBlocked())return;
   pad=null;
   joy.setPointerCapture(e.pointerId);stick.pointer=e.pointerId;joy.classList.add('pressed');unlockAudio();moveStick(e);
   metrics.stickDraw?.()
  });
  joy.addEventListener('pointermove',moveStick);
  extra.addEventListener('pointerdown',e=>{
-  const key=e.target.closest('button[data-act]');if(!key||key.disabled||e.button!==0)return;
+  const key=e.target.closest('button[data-act]');if(!key||key.disabled||e.button!==0||sceneInputBlocked())return;
   const {act,val}=key.dataset;
   // Secondary fingers do not produce click while a thumb steers. Capture
   // on the persistent parent in case the player mounts or lands mid-touch.
@@ -634,13 +644,20 @@ function bindCampusEvents(){
    dispatch(el.dataset.act,el.dataset.val||'',el)
  },true);
  window.addEventListener('blur',()=>{releaseMotion();cancelCapture()});
+ let layoutFrame=0;
+ function resizeInterface(){
+  layoutFrame=0;
+  if(metrics.turnPhone)return;
+  if(panelKey)revealActiveChapter();
+  if(panelKey==='map')paintMap(document.activeElement!==dom('placeQuery'));
+  if(activeScene==='walk')updateHUD(true)
+ }
  window.addEventListener('resize',()=>{
   pad=null;
   if(stick.pointer!=null)metrics.stickDraw=paintStick;
   mobileHUD.viewportChanged();
-  if(panelKey)revealActiveChapter();
-  if(panelKey==='map')paintMap(document.activeElement!==dom('placeQuery'));
-  if(activeScene==='walk')updateHUD(true)
+  if(!touched)resizeInterface();
+  else if(!layoutFrame)layoutFrame=requestAnimationFrame(resizeInterface)
  });
  document.addEventListener('visibilitychange',()=>{
   firstFrame.focusChanged();
@@ -700,6 +717,7 @@ function bindCampusEvents(){
   // save and temporarily reduce the GPU load for this walk.
   const protect=!!(metrics.repeated||metrics.recovering);
   applyQuality(protect,true);
+  mobileHUD.orient();
   if(!document.hidden&&activeScene==='walk'&&profile.audio&&inConcert)playConcert(true);
   toast(protect?'本次以轻量画面恢复，已保留原画质设置。':'正在恢复校园画面','check')
  });
@@ -724,7 +742,16 @@ function sceneStep(t){
  const reading=activeScene==='walk'&&(panelKey||m.modal?.open||mode?.review&&(mode.kind==='wed'||mode.kind==='camera'));
  const focusLimit=mode?.kind==='focus'&&!dragging&&!m.screenDirty;
  const cap=m.recovering?min(profile.frames||60,30):profile.frames;
- const limit=creator?30:reading&&!m.screenDirty?15:focusLimit?min(cap||60,mode.quiet?12:24):cap;
+ // A stationary phone can keep the live campus at 30 Hz without
+ // biasing quality estimates. A touch or an explicit redraw immediately
+ // changes the clock, including on displays refreshing at 90 or 120 Hz.
+ const resting=!!(visualOptions.phoneBudget&&activeScene==='walk'&&!reading&&!fieldRun&&!creator&&
+  !mode&&!nowChatting&&!m.screenDirty&&!(profile.goalFPS>30)&&mobileHUD.resting());
+ if(resting!==!!m.resting){
+  m.resting=resting;m.start=m.slow=m.good=0
+ }
+ const limit=creator?30:reading&&!m.screenDirty?15:focusLimit?min(cap||60,mode.quiet?12:24):
+  resting?min(cap||60,30):cap;
  // On high-refresh displays many ticks only update the touch controls.
  // Poll GL only when the scene is due. A blocked draw must not consume
  // the deadline or add simulation debt after a resize or a paused film.
@@ -739,7 +766,7 @@ function sceneStep(t){
  const walking=activeScene==='walk'&&!creator&&!mode&&!reading&&!m.screenDirty&&!m.conserve&&!m.recovering&&!nowChatting;
  if(firstFrame.backlog(walking))return;
  m.next=next;m.limit=limit;
- const paused=creator||reading||mode||activeScene==='ride'&&introState.paused;
+ const paused=creator||reading||mode||resting||activeScene==='ride'&&introState.paused;
  relieveStalls(t,paused);
  if(m.phone)commitPhoneStep(t,paused);
  // A change to just the render scale must not re-bake a 4096² shadow
@@ -840,8 +867,11 @@ async function startCampus(){
  window.gameStarted=true;introProgress(1,entryText());
  if(introState.queue)enterGame(introState.queue);
  else if(lakeTrial&&!creator&&activeScene==='intro'&&dom('document').hidden&&canResume()){
-  dispatch('startNow');
-  if(firstLakeTrial&&activeScene==='walk')openCreator('trial');
+  const startTrial=()=>{
+   dispatch('startNow');
+   if(firstLakeTrial&&activeScene==='walk')openCreator('trial')
+  };
+  if(mobileHUD.requirePlay(startTrial))startTrial()
  }
 }
 startCampus().catch(e=>{console.error(e);window.campusError('校园加载遇到问题。请检查浏览器的硬件加速，并重新载入。'+(e.message||e))});

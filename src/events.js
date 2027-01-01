@@ -427,7 +427,7 @@ const eventsUI=(()=>{
     placeWalker(x,45,0,.045);
     setNote(s,grad?'欢迎回来！再抛一次帽子吧。':'已经报到，欢迎回社团留影。',3);
    }else{
-    walker.yaw=atan2(-3-walker.x,walker.z-45);walker.pitch=.025;
+    walker.orbit=null;walker.yaw=atan2(-3-walker.x,walker.z-45);walker.pitch=.025;
     setNote(s,grad?'学士服已穿好，继续走到花道尽头。':'报到完成，走近摊位继续选社团。',3);
    }
   }
@@ -547,7 +547,7 @@ const eventsUI=(()=>{
   if(!at(-8.5,61,5.1)){setNote(s,'再靠近一点报到台');return}
   if(!await submit(s,'collect',{},()=>({mine:[0,1,-1]}))||s!==session)return;
   soundCue('stamp');setNote(s,s.key==='fresh'?'报到成功，选一家社团吧！':'学士服已穿好，到花道尽头抛帽吧！',3);
-  walker.yaw=atan2(-3-walker.x,walker.z-45);walker.pitch=.025;
+  walker.orbit=null;walker.yaw=atan2(-3-walker.x,walker.z-45);walker.pitch=.025;
  }
  function nearestClub(){
   let k=0;for(let i=1;i<3;i++)if(distance(tracks[i],45)<distance(tracks[k],45))k=i;
@@ -565,7 +565,7 @@ const eventsUI=(()=>{
   if(!at(-3,45,4.1)){setNote(s,'请走到花道尽头');return}
   if(!s.mine[0]&&!await submit(s,'toss',{},()=>({mine:[1,1,-1]})))return;
   if(s!==session)return;
-  releaseMotion();walker.yaw=0;walker.pitch=.363;walker.third=true;
+  releaseMotion();walker.orbit=null;walker.yaw=0;walker.pitch=.363;walker.third=true;
   s.celebrate=secs();s.burst=secs();
   complete(s,'毕业快乐！给这一刻留张照片吧。');
  }
@@ -640,8 +640,8 @@ const eventsUI=(()=>{
    const c=gates[i+1],v=(ahead-remain)/hypot(c[0]-b[0],c[1]-b[1]);
    x+=(c[0]-b[0])*v;z+=(c[1]-b[1])*v;
   }
-  let a=nearAng(p.yaw,atan2(x-p.x,p.z-z));
-  p.yaw+=clamp((a-p.yaw)*(1-exp(-dt*8.4)),-dt*1.84,dt*1.84);
+  const yaw=travelYaw(p),a=nearAng(yaw,atan2(x-p.x,p.z-z));
+  p.yaw+=clamp((a-yaw)*(1-exp(-dt*8.4)),-dt*1.84,dt*1.84);
  }
  function raceTick(s,u,dt){
   if(s.finished)return;
@@ -1423,7 +1423,7 @@ const eventsUI=(()=>{
    if(key==='club'&&s.key==='fresh')joinClub(s,n);
    if(key==='aim'){
     const [x,z]=objective(s);
-    walker.yaw=atan2(x-walker.x,walker.z-z);walker.pitch=.038;
+    walker.orbit=null;walker.yaw=atan2(x-walker.x,walker.z-z);walker.pitch=.038;
    }
   }
   s.nextDraw=0;

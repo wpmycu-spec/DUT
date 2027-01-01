@@ -8,7 +8,11 @@ const hardwareKey='dut.lingshui.device.1';
 function devicePreferences(){
  let stored=null;
  try{stored=JSON.parse(localStorage.getItem(hardwareKey))}catch{}
- return {maps:[0,1,2].includes(stored?.maps)?stored.maps:-1,aa:stored?.aa!==false}
+ // A high-density phone already renders the walk at up to two pixels
+ // per CSS pixel. Avoid another multisampled colour and depth buffer
+ // by default on those screens. A saved hardware switch still wins.
+ const dense=window.campusScreen?.handheld&&devicePixelRatio>=2;
+ return {maps:[0,1,2].includes(stored?.maps)?stored.maps:-1,aa:typeof stored?.aa==='boolean'?stored.aa:!dense}
 }
 const deviceBoot=devicePreferences();
 const tinyDevice=rescueBoot||typeof navigator!=='undefined'&&navigator.deviceMemory>0&&navigator.deviceMemory<=2;
