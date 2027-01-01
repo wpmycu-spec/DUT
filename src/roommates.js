@@ -78,6 +78,12 @@ function buildDormRoom(B){
     const mat=new T.MeshBasicMaterial({map:tex,side:T.DoubleSide,toneMapped:false});
     return mat;
   }
+  // A single depth unit is enough to break ties on 16-bit buffers. A
+  // slope bias would pull oblique labels through their handles and books.
+  function decal(mat){
+    mat.polygonOffset=true;mat.polygonOffsetUnits=-1;
+    return mat;
+  }
   const planes=new T.PlaneGeometry(1,1);
   function card(frame,x,y,z,w,h,mat,rx=0,ry=0){
     const obj=new T.Mesh(planes,mat),[u,v]=frame.pt(x,z);
@@ -501,20 +507,19 @@ function buildDormRoom(B){
     rect(image,surfaceNoise()*image.canvas.width,surfaceNoise()*image.canvas.height,.7,.74,'#62534314');
   }
   const plasterMat=fromPaper(plaster),ceilingMat=fromPaper(ceil),wallPanel=panels(768,288);
-  // Deep collision margins keep meeting teleports inside the room.
-  b.box(0,-.088,0,W+.23,.166,L+.2,wall);
-  card(b,0,.002,0,W,L,floorMat,-PI/2);
-  b.box(0,H+.113,0,W+.22,.229,L+.28,'#ede8dc',0,'flat');
-  card(b,0,H-.006,0,W,L,ceilingMat,PI/2);
+  // The opaque, double-sided paint is the room shell. A second wall a few
+  // millimetres behind it can win the depth test as the view turns. Run
+  // the planes just past the corners and keep collision margins separate.
+  card(b,0,.002,0,W,L+.024,floorMat,-PI/2);
+  card(b,0,H-.006,0,W,L+.024,ceilingMat,PI/2);
   for(let s of sides){
-    b.box(s*(a+.092),H/2,0,.184,H,L+.25,wall,0,'flat');
-    wallPanel(b.frame(s*(a-.004),0,-PI/2),0,H/2,0,L,H);
+    wallPanel(b.frame(s*(a-.004),0,-PI/2),0,H/2,0,L+.024,H+.016);
     b.box(s*(a-.027),.068,0,.061,.145,L,'#887561');
     b.box(s*(a-.071),H-.062,0,.147,.119,L,'#e1dac9',0,'flat');
     b.block(s*(a+6),0,12,L+24);
     b.block(0,s*(l+6),W+24,12);
     b.box(s*(a+1.39)/2,H/2,-l-.067,a-1.39,H,.146,wall,0,'flat');
-    b.box(s*1.406,1.682,-l+.032,.094,2.231,.222,ivory,0,'flat');
+    b.box(s*1.406,1.726,-l+.032,.094,2.143,.222,ivory,0,'flat');
     b.box(s*1.406,1.703,-l+.073,.028,2.164,.177,'#aeaaa1',0,'flat');
     b.box(s*.051,1.671,-l+.038,.073,2.073,.143,ivory,0,'flat');
     b.box(s*.094,1.468,-l+.104,.014,1.544,.014,'#546065',0,'flat');
@@ -524,8 +529,8 @@ function buildDormRoom(B){
   }
   wallPanel.finish(plasterMat);
   for(let y of [.616,2.267,2.74])b.box(0,y,-l+.038,2.798,.068,.166,ivory,0,'flat');
-  b.box(0,.305,-l-.075,2.834,.611,.163,wall,0,'flat');
-  b.box(0,3.013,-l-.075,2.836,.544,.163,wall,0,'flat');
+  b.box(0,.305,-l-.075,2.78,.611,.163,wall,0,'flat');
+  b.box(0,3.013,-l-.075,2.78,.544,.163,wall,0,'flat');
   b.box(0,.613,-l+.091,3.04,.093,.372,'#d6cfc2',0,'flat');
   b.box(0,H/2,l+.088,W,H,.176,wall,0,'flat');
   // Iron radiator, external guardrail, insulated pipes, indoor drying rod.
@@ -573,7 +578,7 @@ function buildDormRoom(B){
     for(const y of [.052,.188])door.rod([s*.558,y,.099],[s*.558,y,.103],.006,steel);
     door.rod([s*.2,1.83,.139],[s*.2,1.83,.146],.005,brass);
   }
-  door.box(0,2.25,.066,1.339,.052,.046,walnut,0,'wood');
+  door.box(0,2.25,.066,1.235,.052,.046,walnut,0,'wood');
   for(const y of [.351,1.105,1.993]){
     door.box(.582,y,.09,.055,.117,.008,steel,0,'metal');
     door.rod([.606,y-.069,.103],[.606,y+.069,.103],.011,'#858583');
@@ -718,7 +723,7 @@ function buildDormRoom(B){
     deskMat.map.needsUpdate=true;
   }
   const seats=[],slots=[];
-  const paper=canvas(512,256),mBoard=fromPaper(paper);
+  const paper=canvas(512,256),mBoard=decal(fromPaper(paper));
   const board=door.frame(1.522,.018);
   board.box(0,1.512,0,1.402,.845,.116,walnut,0,'wood');
   board.box(0,1.512,.064,1.374,.812,.015,'#cba882');
@@ -760,14 +765,14 @@ function buildDormRoom(B){
   }
   for(let s of sides){
     const q=b.frame(s*1.593,4.194,PI);
-    q.box(0,.387,-.214,1.367,.722,.036,'#5f422f',0,'wood');
+    q.box(0,.387,-.214,1.298,.722,.036,'#5f422f',0,'wood');
     q.box(0,.031,-.014,1.338,.054,.397,walnut,0,'wood');
     for(const e of sides)q.box(e*.666,.392,0,.034,.737,.465,oak,0,'wood');
     q.box(0,.747,0,1.38,.038,.477,oat,0,'wood');
     q.block(0,0,1.371,.474);
     for(let j=0;j<3;j++){
       const y=.067+j*.233;
-      q.box(0,y-.015,.016,1.303,.03,.42,oak,0,'wood');
+      q.box(0,y-.015,.014,1.303,.03,.417,oak,0,'wood');
       q.box(0,y-.011,.227,1.293,.022,.009,oat,0,'wood');
       for(let k=0;k<3;k++)for(let e of sides){
         const tone=(k+2*j+(s<0?0:3))%6;
@@ -806,7 +811,7 @@ function buildDormRoom(B){
       const target=new T.WebGLRenderTarget(unit*8,unit*13,{colorSpace:T.SRGBColorSpace});
       target.texture.repeat.x=-1;target.texture.offset.x=1;
       const mat=new T.MeshBasicMaterial({map:target.texture,toneMapped:false,transparent:true,depthWrite:false});
-      const panel=card(mirror,0,1.617,.059,.76,1.234,mat);
+      const panel=card(mirror,0,1.617,.059,.76,1.234,decal(mat));
       // Keep the new sampler out of its own first draw as well as later
       // ones. Even a depth-rejected triangle would be a feedback loop.
       panel.visible=false;panel.renderOrder=1;
@@ -1194,10 +1199,12 @@ function buildDormRoom(B){
       q.box(d*.232,2.149,1.003,1.996,.055,.054,rail,0,'flat');
       q.box(d*.331,1.946,1.011,1.716,.218,.034,'#c99867',0,'wood');
       for(let j of sides)q.box(d*.331+j*.816,1.948,1.034,.032,.211,.018,rail,0,'flat');
-      q.box(d*.331,1.838,1.018,1.721,.027,.046,walnut,0,'wood');
+      // Seat the wood strip on the beam. Their overlapping front faces
+      // were separated by only one world-coordinate float at X=6300.
+      q.box(d*.331,1.848,1.015,1.721,.014,.046,walnut,0,'wood');
       for(let j=0;j<3;j++){
         const x=d*(-.799+j*.287);
-        q.box(x,1.983,1.003,.045,.342,.054,rail,0,'flat');
+        q.box(x,1.983,1.009,.045,.342,.054,rail,0,'flat');
       }
       q.box(d*.198,1.951,1.039,.369,.147,.027,'#275c6a',0,'metal');
       q.sign(d*.198,1.952,1.056,.257,.12,'0'+(i+1),white);
@@ -1246,7 +1253,7 @@ function buildDormRoom(B){
       // Artwork and nameplates can change with the occupants.
       const pic=canvas(240,320),tag=canvas(384,96),photo=canvas(448,296);
       photo.scale(2,2);
-      const picture=fromPaper(pic),tagMat=fromPaper(tag),photoMat=fromPaper(photo);
+      const picture=decal(fromPaper(pic)),tagMat=decal(fromPaper(tag)),photoMat=decal(fromPaper(photo));
       q.box(closet+.226*d,1.287,.853,.389,.501,.02,'#ede1cc');
       card(q,closet+.226*d,1.287,.869,.355,.466,picture);
       for(let e of sides)q.box(closet+.226*d+.147*e,1.522,.883,.052,.047,.011,'#ccb27b');
@@ -1265,7 +1272,7 @@ function buildDormRoom(B){
       slots[i]={i,q,desk,closet,d,chair,pic,picture,tag,tagMat,photo,photoMat};
     }
   }
-  patch.finish(deskMat);
+  patch.finish(decal(deskMat));
   // Small student-made prints. No external images, names or textures load.
   function poster(ctx,id){
     const col=dormOption('poster',id)[3],cream='#f8f0d4',dark='#16384c';

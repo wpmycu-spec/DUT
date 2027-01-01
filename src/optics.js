@@ -105,13 +105,17 @@ const campusLens=(()=>{
    vec3 norm=cross(dx,dy);
    norm*=inversesqrt(max(1.e-21,dot(norm,norm)));
    // A small radius for upholstery, a broader one for plinths and eaves.
-   float radius=fine>1.5?min(.069+.109*z,.647):min(.095+.144*z,1.34+.013*z);
+   // The bunks and walls already have broad baked shadows. Restrict the
+   // dorm pass to the joints and feet, and use fixed opposing samples.
+   // A screen-space random pattern crawls across plaster when panning.
+   bool dorm=fine>2.5;
+   float radius=dorm?min(.055+.073*z,.42):fine>1.5?min(.069+.109*z,.647):min(.095+.144*z,1.34+.013*z);
    float span=clamp(radius/(2.*frustum.y*px.y*z),4.,max(4.,.063/px.y));
    // Three interleaved rings. Opposite samples at the same radius keep
    // the contact shadow on a passing sill instead of on the pixel grid.
    // When the rings are wider than the reconstruction footprint,
    // spread their samples within each band to avoid visible terraces.
-   float spread=smoothstep(14.,30.,span);
+   float spread=dorm?0.:smoothstep(14.,30.,span);
    float invRadius2=1./(radius*radius);
    float angle=.2617994+(seed-.5)*spread*1.570796;
    vec2 axis=vec2(cos(angle),sin(angle));
@@ -713,7 +717,7 @@ const campusLens=(()=>{
    }
    renderer.autoClear=false;renderer.info.autoReset=false;
    u.mood.value.set(night,uniforms.uEvening.value,season===3?1-uniforms.uSeasonTurn.value:0);
-   u.fine.value=indoor?2:quality===2?1:0;
+   u.fine.value=indoor==='dorm'?3:indoor?2:quality===2?1:0;
    if(focus?.distance>0)u.portrait.value.set(focus.distance,focus.amount);
    else u.portrait.value.set(0,0);
    const edge=u.sunEdge.value.set(.5,.5,camera.aspect,0);

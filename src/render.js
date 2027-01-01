@@ -1065,7 +1065,9 @@ function prepareCampusView(dt,opts){
  // Preserve space for the dashboard and close indoor interactions. Outside,
  // a fixed 18 cm near plane gives four times the former depth precision at
  // the far end of a street. Avoid continuously varying it with head bob.
- const near=opts.ride?.08:indoor?.065:.18;
+ // The dorm has a short, enclosed sightline. Its aisle and chair views
+ // leave enough space to nearly double precision at the far row of desks.
+ const near=opts.ride?.08:indoor==='dorm'?.125:indoor?.065:.18;
  if(camera.near!==near){camera.near=near;camera.updateProjectionMatrix()}
  // The street preview can switch season without changing the time.
  if(uniforms.uSeason.value!==season)setLighting(period,sunSlot);
