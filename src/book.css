@@ -736,8 +736,8 @@ body:has(#panel:not([hidden])) #chatLine,body:has(#panel:not([hidden])) #tutoria
 .sky-live button:hover{background:#c1ddcd}
 #skyNote{margin:0 0 14px}
 #weatherAdminHint:not([hidden]){display:flex;flex-wrap:wrap;align-items:center;gap:3px 9px;margin:0 0 9px;
- padding:5px 9px;background:#1a3950;border:1px solid #264b62;color:#e2f0f6;font-size:12px;line-height:1.45;border-radius:8px}
-#weatherAdminHint b{font-size:12px;font-weight:500;color:#fff}
+ padding:5px 9px;background:transparent;border:1px solid transparent;color:#425c6a;font-size:12px;line-height:1.45;border-radius:8px}
+#weatherAdminHint b{font-size:12px;font-weight:500;color:inherit}
 @media(max-width:900px),(pointer:coarse){#weatherAdminHint b{font-size:11px}}
 #weatherAdminHint span{font-size:12px}
 #weatherAdminHint[hidden],#weatherAdminBadge[hidden]{display:none}

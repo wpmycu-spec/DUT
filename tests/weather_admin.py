@@ -74,6 +74,20 @@ def server_test():
             a.close()
     print('PASS authenticated private test: grant, second admin, same-name ordinary user, six choices, late join, denial, revocation, rollback, restart',flush=True)
 
+def check_panel_hint(page, size):
+    hint=page.locator('#weatherAdminHint')
+    assert hint.evaluate('''el=>{
+        const panel=getComputedStyle(el.closest('.climate'));
+        const body=getComputedStyle(el.closest('.climate').querySelector('p'));
+        const row=getComputedStyle(el);
+        return panel.backgroundColor==='rgb(232, 237, 235)' &&
+            row.backgroundColor==='rgba(0, 0, 0, 0)' && row.borderTopColor==='rgba(0, 0, 0, 0)' &&
+            body.color==='rgb(66, 92, 106)' &&
+            ['b','span'].every(k=>getComputedStyle(el.querySelector(k)).color===body.color)
+    }''')
+    assert hint.locator('b').evaluate('el=>getComputedStyle(el).fontSize')==size
+
+
 def browser_test():
     from playwright.sync_api import sync_playwright
     from social_browser import build, js, ready, click
@@ -114,7 +128,7 @@ def browser_test():
                     assert p.locator('#weatherAdminHint').is_visible()==(not phone)
                     ps.append(p)
                 admin,other=ps
-                assert admin.locator('#weatherAdminHint b').evaluate("el=>[getComputedStyle(el).fontSize,getComputedStyle(el).color]")==['12px','rgb(255, 255, 255)']
+                check_panel_hint(admin,'12px')
                 assert '当前为管理员权限' in admin.locator('#weatherAdminHint').inner_text()
                 assert '当前为管理员权限' not in other.locator('body').inner_text()
                 click(other,'sky','fog')
@@ -152,7 +166,7 @@ def browser_test():
                 assert clear
                 app.locator('#weather').tap()
                 ready(app,"panelKey==='weather'")
-                assert app.locator('#weatherAdminHint b').evaluate("el=>[getComputedStyle(el).fontSize,getComputedStyle(el).color]")==['11px','rgb(255, 255, 255)']
+                check_panel_hint(app,'11px')
                 click(app,'sky','rain')
                 for p in (other,admin,app):ready(p,"campusWeather.weather==='rain'&&campusWeather.worldRevision===7")
                 click(app,'sky','auto')
