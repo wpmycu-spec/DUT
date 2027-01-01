@@ -54,12 +54,12 @@ const walkRecovery=(()=>{
   if(activeScene!=='walk'||panelKey!=='settings'||creator)return;
   const room=rooms[indoor],target=route?.target;
   modulesUI.events?.cancel?.('travel');resetActivity();hideChat();freeMouse.release();
-  const site=room?{x:room.x,z:room.z,yaw:room.yaw||0}:nearby(walker);
+  const site=room?roomArrival(room):nearby(walker);
   trail.length=0;
   // Reuse the normal placement path so parked bikes are returned and
   // jump, drag, sprint, velocity, pose and camera state reset together.
   placeWalker(site.x,site.z,site.yaw,-.035,site.floor);
-  walker.third=room?false:profile.third;
+  walker.third=profile.third;
   if(target)clearRoute();
   closePage();queueDraw();screenCanvas.focus?.({preventScroll:true});
   if(target&&!room)dispatched(startRoute(target,true));

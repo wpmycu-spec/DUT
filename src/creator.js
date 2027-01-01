@@ -495,6 +495,10 @@ function creatorAction(cmd,k){
    if(year&&!/^\d{4}$/.test(year)){
     c.tab=3;highlightStyle();warn('入学年份可留空，填写时请输入四位数字。','year');return
    }
+   if(profile.character!==c.character){
+    profile.viewChosen=false;
+    if(CampusCast.isGuest(c.character))chooseTravelView(true);
+   }
    Object.assign(profile,{enrolled:true,name:n,character:c.character,color:c.color,look:c.look,extra:0,year,
     role:onText(dom('role').value,8),college:onText(dom('college').value,24),major:onText(dom('major').value,24),motto:onText(dom('motto').value,40)});
    if(!profile.admittedDay)profile.admittedDay=calendarDate();
@@ -509,7 +513,8 @@ function creatorAction(cmd,k){
     const back=dom('page').querySelector(c.method==='card'?'[data-act=editCard]':'[data-act=edit]');
     back?.focus({preventScroll:true})
    }else{
-    walker.third=true;doGesture('wave');updateHUD(true);
+    if(!profile.viewChosen||profile.third)doGesture('wave');
+    updateHUD(true);
     dom('view').focus({preventScroll:true})
    }
   }else{

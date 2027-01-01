@@ -7,7 +7,7 @@ const SAVE_ID=lakeTrial?'dut.lingshui.cast.preview.1':'dut.lingshui.walk.2';
 const arrivalHour=7.55;
 const scoreKeys=['focusCount','attended','skipped','answers','selfStudy','experiments','examPass','meals','lap','photographs','wedding','portraits','met','group','rides','flights','gestures','bell','guide','chat','viewings','dojo'];
 const topics=['visits','rooms','pets','photos','dishes','stamps','found','moments','terms','collections','tourMarks'];
-const taskTopics=['enrolled','opened','arrived','fullRide','third','invert','still','audio','walkMusic','autoQuality','showTags','showCompass','showTips','immersive','statsView','subtitles','lens','shadows','reflections','meadows','chatBanners','dynamicLook','rawLook','showReticle','boolLeft','showLandmarks'];
+const taskTopics=['enrolled','opened','arrived','fullRide','third','viewChosen','invert','still','audio','walkMusic','autoQuality','showTags','showCompass','showTips','immersive','statsView','subtitles','lens','shadows','reflections','meadows','chatBanners','dynamicLook','rawLook','showReticle','boolLeft','showLandmarks'];
 const extraControls={
  keyTurn:['键盘转头速度',.35,2.25,.05,'×'],
  verticalSense:['上下视角速度',.35,2.3,.05,'×'],bikeTurn:['骑车转向速度',.55,1.8,.05,'×'],
@@ -33,7 +33,7 @@ function savedCharacter(d={}){
  return {character:entry.key,look,color:entry.color,extra:0}
 }
 function firstSave(fresh=true){
- return {version:2,bindings:{},name:'',...savedCharacter(),badge:'',enrolled:false,opened:false,arrived:false,fullRide:false,third:false,
+ return {version:2,bindings:{},name:'',...savedCharacter(),badge:'',enrolled:false,opened:false,arrived:false,fullRide:false,third:false,viewChosen:false,
   fov:64,frames:0,goalFPS:0,shadowLimit:0,reflectionLimit:0,scale:1,crowd:1,distance:1,subtitleSize:1,touchSensitivity:1.14,volWorld:86,volVoice:90,volMusic:70,volFX:91,
   keyTurn:1,verticalSense:1,bikeTurn:1,flightSpeed:1,orbitDistance:1,deadZone:.085,thumbScale:1,
   lens:true,shadows:true,reflections:true,meadows:true,chatBanners:true,dynamicLook:true,rawLook:false,showReticle:true,boolLeft:false,showLandmarks:true,
@@ -114,6 +114,9 @@ function cleanProgress(d){
  // version does not display the new composition challenges.
  if(p.extras.album?.framing!=null)p.extras.album.framing=framingUI.clean(p.extras.album.framing);
  for(const key of taskTopics)if(typeof d[key]==='boolean')p[key]=d[key];
+ // Earlier wardrobe edits showed the new guest for a wave but saved the
+ // old camera. Default those saves to third person until the player opts out.
+ if(!p.viewChosen&&typeof CampusCast!=='undefined'&&CampusCast.isGuest(p.character))p.third=true;
  if(!p.name)p.enrolled=false;
  for(const key of [...scoreKeys,'kp','studyCount','article','chain'])p[key]=floor(num(d[key],1e7));
  for(const key of ['walked','cycled','bestRun'])p[key]=num(d[key],1e9);

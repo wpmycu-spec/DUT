@@ -22,8 +22,10 @@ const CampusCast=(()=>{
  }));
  const byKey=new Map(slots.map(x=>[x.key,x]));
  const residents=slots.slice(0,9);
- const list=['midolan','gentian','reen','qinghe','yuning','linyue',
-             'jiangxu','xiacheng','zhixia','taotao','chenzhou','wenyu'].map(key=>byKey.get(key));
+ const guests=slots.slice(9);
+ const isGuest=key=>guests.includes(byKey.get(key));
+ const list=guests.concat(['qinghe','yuning','linyue','jiangxu','xiacheng',
+                           'zhixia','taotao','chenzhou','wenyu'].map(key=>byKey.get(key)));
  const fallback=byKey.get('qinghe');
  const men=residents.filter(c=>c.male),women=residents.filter(c=>!c.male);
  const get=key=>byKey.get(key)||fallback;
@@ -596,5 +598,5 @@ const CampusCast=(()=>{
   }
   return {draw,reset,dispose};
  }
- return {available,list,residents,groups,get,forLook,graduateLook,receive,load,actor,mortarboard,night,get ready(){return !!archive}};
+ return {available,list,residents,groups,get,isGuest,forLook,graduateLook,receive,load,actor,mortarboard,night,get ready(){return !!archive}};
 })();

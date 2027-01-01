@@ -45,7 +45,10 @@
      const online={...status(),online:true,id:'observer'};
      net.status=()=>online;
      net.social=()=>({...social(),enabled:true});
-     net.act=async()=>({ok:true,pos:{name:'校友',x,y,z,yaw:0,room:''}});
+     const target={id:'guest',name:'校友',x,y,z,yaw:0,room:''};
+     net.act=async()=>({ok:true,pos:target});
+     invariant(!await meetPeer('other'),title+' accepted a mismatched rendezvous');
+     check(y,'mismatched rendezvous moved the player');
      const ok=await meetPeer('guest');
      invariant(ok&&!walker.fly&&abs(walker.floor-y)<1.51&&dist2(walker.x,walker.z,x,z)<=6.01**2,title+' rendezvous')
     }finally{Object.assign(net,{status,act,social})}

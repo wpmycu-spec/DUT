@@ -303,6 +303,45 @@ def run_browser(page, webgl, out, errors):
     page.keyboard.press('f')
     verify('!walker.fly&&!walker.flyReady&&walker.grounded&&walker.y===walker.floor&&passable(walker.x,walker.z,.28)')
     check_point('FPS input, first and third person, bike, bell, brake, flight and landing')
+    # Switching from a first-person student must persist each new guest's camera
+    # before the greeting. A deliberate first-person choice survives travel.
+    js("window.beforeGuest={...savedCharacter(profile),third:profile.third,viewChosen:profile.viewChosen}")
+    for key in ["midolan", "gentian", "reen"]:
+        js("walker.third=profile.third=false;profile.viewChosen=true")
+        if key == 'midolan':
+            act('mapDoor', 'xibed')
+            verify("indoor==='dorm'&&!walkingView()")
+        js("openCreator('edit')")
+        act('style', key)
+        act('saveLook')
+        verify(f"profile.character==='{key}'&&profile.third&&walker.third&&readProgress().third")
+        verify("cleanProgress({...profile,third:false,viewChosen:undefined}).third")
+        if key != 'midolan':
+            act('mapDoor', 'xibed')
+        verify("indoor==='dorm'&&walkingView()&&rooms.dorm.contains(walker.x,walker.z)")
+        if key == 'midolan':
+            # The CPU harness skips the wardrobe renderer and its asynchronous preload.
+            assert js('Midolan.load()')
+        # The key is released between two frames. Complete the turn on the spot.
+        page.keyboard.press('s')
+        js('tickTest(22,25)')
+        verify("walkingView()&&cos(localAvatar().yaw+walker.yaw)>.999&&avatars.actor('self')?.visible")
+        page.keyboard.down('w')
+        js("tickTest(16,25)")
+        page.keyboard.up('w')
+        verify("walkingView()&&cos(localAvatar().yaw+walker.yaw)<-.99")
+        page.keyboard.press('v')
+        verify("!walker.third&&!readProgress().third&&readProgress().viewChosen")
+        act('teleport', 'lake')
+        verify("!indoor&&!walker.third")
+        act('mapDoor', 'xibed')
+        verify("indoor==='dorm'&&!walker.third")
+        page.keyboard.press('v')
+        verify("walker.third&&walkingView()&&readProgress().third")
+        act('teleport', 'main')
+        verify("!indoor&&walker.third&&walkingView()")
+    js("Object.assign(profile,beforeGuest);walker.third=profile.third;saveProgress()")
+    check_point('Guest selection, saved camera, dorm entry, reverse portrait and manual first person')
     # Every public teleport and interior type including shared on-campus dorm.
     report = js("""(()=>{
      const bad=[],seen=new Set(),third=profile.third;

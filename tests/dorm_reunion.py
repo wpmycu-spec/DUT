@@ -31,8 +31,9 @@ import view
 PROBE = """
 window.reunion={
  boot(n){
-  Object.assign(profile,{enrolled:true,arrived:true,audio:false,name:['大工','小连','小理','伯川'][n],
-    major:'工程力学',look:[649,27434,17252,3810][n],extra:[0,3,1,2][n],color:[8,12,2,14][n],
+  const character=['midolan','gentian','reen','qinghe'][n];
+  Object.assign(profile,savedCharacter({character}),{enrolled:true,arrived:true,audio:false,
+    name:CampusCast.get(character).name,third:CampusCast.isGuest(character),major:'工程力学',
     quality:1,scale:1,autoQuality:false,showCompass:false});
   renderScale=1;quality=1;joinCampus=false;
   enterGame('resume');setLighting(0);season=2;
@@ -42,6 +43,7 @@ window.reunion={
  open:()=>openPage('dorm'),connect:()=>net.connect(),state:()=>net.social().dorm,
  indoor:()=>indoor,peers:()=>net.peers(),pose:()=>localAvatar(),photo:()=>profile.photographs,
  id:()=>net.status().id,panel:()=>panelKey,
+ seesSelf:()=>profile.third&&walker.third&&walkingView(),
  near(id){
   const other=net.peers().find(p=>p.id===id);
   return !!other&&Math.hypot(other.x-walker.x,other.z-walker.z)<3&&passable(walker.x,walker.z,.3,walker.floor)
@@ -174,10 +176,11 @@ def exercise(pages, webgl, captures):
         click(host, "tab", "inbox")
         click(host, "accept")
         page.wait_for_function("!!reunion.state().home")
-    for page in pages:
+    for i, page in enumerate(pages):
         click(page, "tab", "room")
         click(page, "enter")
         page.wait_for_function("reunion.indoor()==='dorm'")
+        assert page.evaluate("reunion.seesSelf()") == (i < 3)
         page.evaluate("reunion.open()")
     click(host, "tab", "store")
     for key, item in (("chair", "fern"), ("gift", "plant"), ("rug", "reed"),
@@ -240,6 +243,7 @@ def travel(pages, captures):
     def meet(page, target):
         page.locator(f'#page [data-act="meet"][data-val="{target}"]').first.click()
         page.wait_for_function("id=>!reunion.panel() && reunion.near(id)", arg=target)
+        assert page.evaluate("reunion.seesSelf()"), "no third-person camera clearance on arrival"
 
     # Arrival at the exact same template must go through room admission.
     host.keyboard.press("o")
@@ -261,6 +265,7 @@ def travel(pages, captures):
     host.locator('#placeList [data-val="xibed"]').click()
     host.locator('#selection [data-act="mapDoor"]').click()
     host.wait_for_function("reunion.indoor()==='dorm' && reunion.state().active==='home'")
+    assert host.evaluate("reunion.seesSelf()")
     friend.evaluate("reunion.open()")
     friend.wait_for_selector(f'.rm-bed[data-act="meet"][data-val="{destination}"]')
     if captures:

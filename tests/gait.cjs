@@ -21,7 +21,7 @@ const {min,max,cos,sin,atan2,abs,hypot}=Math;
 const deck=100;
 let t=0;
 function reset(height=0,bag=0,outfit=7){
-  Object.assign(p,{x:0,y:deck,z:0,yaw:Math.PI,facing:0,speed:0,vx:0,vz:0,floor:deck,third:true});
+  Object.assign(p,{x:0,y:deck,z:0,yaw:Math.PI,facing:0,turnTo:null,speed:0,vx:0,vz:0,floor:deck,third:true});
   profile.look=height<<10|bag<<16|outfit<<13;
   pressed.clear();game.sprint(false);stick.y=0;avatars.update([],t);
   return frame(1/60).feet;
@@ -224,6 +224,27 @@ settled(frame(1/60,remote).feet,remoteRest);
 for(let i=0;i<36;i++){remote.z+=.08;frame(1/60,remote)}
 remote.z+=14;
 settled(frame(1/60,remote).feet,remoteRest);
+// Reverse faces the camera in any compass direction. A tap shorter than
+// the turn must finish at rest. Free orbit afterwards must not turn the feet.
+for(const hz of [22,30,60,120])for(const yaw of [0,-1.81,Math.PI,5.31]){
+  reset();
+  p.yaw=yaw;p.facing=Math.PI-yaw;
+  const dt=1/hz,step=n=>{for(let i=0;i<n;i++)travelSteps(dt)};
+  pressed.add('KeyS');step(1);pressed.clear();step(hz);
+  assert(abs(p.yaw-yaw)<1e-8&&cos(p.facing+yaw)>.99999,'tap S at '+hz);
+  assert(p.z*cos(yaw)-p.x*sin(yaw)>0&&p.speed<.01);
+  const heading=p.facing;
+  p.yaw+=.86;step(hz);
+  assert(abs(p.facing-heading)<1e-6,'orbit dragged the idle player');
+  pressed.add('KeyW');step(hz);
+  assert(cos(p.facing+p.yaw)<-.999,'forward after facing camera');
+  pressed.clear();pressed.add('KeyS');step(Math.ceil(hz*.36));
+  assert(cos(p.facing+p.yaw)>.998&&p.speed>4,'moving towards camera');
+  pressed.add('KeyD');step(hz);
+  assert(abs(cos(p.facing+p.yaw)-Math.SQRT1_2)<.01,'diagonal movement');
+  pressed.delete('KeyD');p.third=false;step(hz);
+  assert(cos(p.facing+p.yaw)<-.999,'first person still backs up');
+}
 // Heading follows the resolved displacement when moving along a wall.
 reset();
 game.B.block(0,1.75,16,.25);

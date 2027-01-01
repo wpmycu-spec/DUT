@@ -1616,7 +1616,8 @@ function buildDormRoom(B){
       shadePanel.scale.set(half*cam.aspect*2.032,half*2.032,1);
     }
   });
-  return {x:X,z:3.8,yaw:0,seats,slots,apply,canReflect,reflect,
+  // Leave space behind a third-person arrival for the camera and a step back.
+  return {x:X,z:3.8,thirdZ:.62,yaw:0,seats,slots,apply,canReflect,reflect,
     contains:(x,z)=>abs(x-X)<a&&abs(z)<l,get visual(){return current}};
 }
 

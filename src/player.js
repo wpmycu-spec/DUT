@@ -1,5 +1,5 @@
 // All movement, including the camera, uses metres in the campus tangent plane.
-const walker={x:0,y:0,z:0,yaw:0,pitch:0,facing:0,bike:false,fly:false,flyReady:false,launch:1,third:false,phase:0,
+const walker={x:0,y:0,z:0,yaw:0,pitch:0,facing:0,turnTo:null,bike:false,fly:false,flyReady:false,launch:1,third:false,phase:0,
  speed:0,vx:0,vz:0,vy:0,bank:0,floor:0,stepOffset:0,stepVelocity:0,jump:0,jumpFrom:null,crouchEye:0,gesture:'',gestureUntil:0,grounded:true};
 const pressed=new Set(),stick={x:0,y:0,pointer:null};
 const reduceMotion=()=>profile?.still??matchMedia('(prefers-reduced-motion:reduce)').matches;
@@ -17,7 +17,7 @@ const crouchHeld=()=>pressed.has('KeyC')||pressed.has('ControlLeft')||pressed.ha
 const sprinting=()=>sprintLock||pressed.has('ShiftLeft')||pressed.has('ShiftRight');
 function releaseMotion(){
  stick.cancelPointers?.();
- pressed.clear();dragging=null;stick.x=stick.y=0;stick.pointer=null;
+ pressed.clear();walker.turnTo=null;dragging=null;stick.x=stick.y=0;stick.pointer=null;
  if(walker.fly)sprintLock=false;
  const b=document.querySelector('#joystick b');if(b)b.style.transform='';
  walker.vx=walker.vz=walker.speed=0
@@ -42,7 +42,7 @@ function placeWalker(x,z,yaw=0,pitch=0,fromY=Infinity){
    if(abs(h-f)<1.5&&passable(a,b,.38,h)&&!B.traffic.blocked(a,b,.5,0,h)){xx=a;zz=b;f=h;break}
   }
  }
- Object.assign(p,{x:xx,z:zz,y:f,floor:f,yaw,pitch:clampWalkPitch(pitch),facing:PI-yaw,
+ Object.assign(p,{x:xx,z:zz,y:f,floor:f,yaw,pitch:clampWalkPitch(pitch),facing:PI-yaw,turnTo:null,
   speed:0,vx:0,vz:0,vy:0,phase:0,stepOffset:0,stepVelocity:0,jump:0,jumpFrom:null,crouchEye:0,bank:0,grounded:true,fly:false,flyReady:false,launch:1,sprintNoteUntil:0,bike:false,gesture:'',gestureUntil:0});
  sprintLock=false;releaseMotion();shadowPreset=-1;mirrorTime=-100;fovBase=profile.fov;
  cats?.focus(-1);
@@ -87,6 +87,21 @@ function useDoor(it){
  if(it.id==='exit')exitRoom();else if(it.id==='dorm')modulesUI.dorm?.enter();else if(it.id==='five'&&it.level===1)enterRoom('fivebase','five');
  else enterRoom(it.id,doorPlace(it));
 }
+function roomArrival(room){
+ // An invited player may switch back to third person right at the doorway.
+ const inset=room.thirdZ!=null&&(profile.third||CampusCast.isGuest(profile.character));
+ return {x:room.x,z:inset?room.thirdZ:room.z,yaw:room.yaw||0};
+}
+function chooseTravelView(third){
+ walker.third=profile.third=third;
+ walker.turnTo=null;
+ // Someone changing outfits immediately inside the door is still on the
+ // first-person spawn. Leave every point they walked to alone.
+ const room=indoor&&rooms[indoor];
+ if(third&&room?.thirdZ!=null&&walker.x===room.x&&walker.z===room.z){
+  placeWalker(room.x,room.thirdZ,walker.yaw,walker.pitch)
+ }
+}
 function enterRoom(key,origin='',fromMap=false){
  const room=rooms[key];if(!room)return;
  modulesUI.events?.cancel?.('travel');
@@ -94,7 +109,8 @@ function enterRoom(key,origin='',fromMap=false){
  const back=fromMap&&landmark?streetArrival(landmark):outsidePose();
  resetActivity();closePage();hideChat();clearRoute();
  outdoorEntry=back;roomOrigin=landmark?.id||'';indoor=key;
- walker.third=false;placeWalker(room.x,room.z,room.yaw||0,-.038);
+ const entry=roomArrival(room);
+ walker.third=profile.third;placeWalker(entry.x,entry.z,entry.yaw,-.038);
  if(roomOrigin)visitStop(roomOrigin);
  collect('rooms',key);onTravel(interiorName());soundCue('door');
  if(key==='lab')rooms.lab.load(0);
@@ -139,7 +155,8 @@ async function meetPeer(id){
  }else if(!q.room){
   indoor='';outdoorEntry=null;roomOrigin='';walker.third=profile.third;
  }else return;
- let found=null;
+ const frameRoommate=indoor==='dorm'&&walker.third;
+ let found=null,best=-1;
  for(let offset of [1.45,2.18,3.8,6]){
   for(let i=0;i<24;i++){
    let a=q.yaw-1.55+i*TAU/24,x=q.x+offset*sin(a),z=q.z+offset*cos(a);
@@ -147,15 +164,20 @@ async function meetPeer(id){
    const h=floorAt(x,z,q.y);
    if(indoor&&(abs(x-rooms[indoor].x)>16||abs(z)>15)||!passable(x,z,.38,h))continue;
    if(abs(h-q.y)>1.5||B.traffic?.blocked(x,z,.56,0,h))continue;
-   found={x,z};break;
+   if(!frameRoommate){found={x,z};break}
+   // A clear spot for feet beside a bunk may put the camera inside it.
+   // Rank nearby options by the same arm sweep used by walkingView.
+   const reach=orbitLimit({x,z,floor:h},(q.x-x)/offset,(q.z-z)/offset,2.34,-.511,h+1.01,h+walkEyeHeight(walker),false);
+   if(reach>best){found={x,z};best=reach}
+   if(reach>=2.2)break;
   }
-  if(found)break
+  if(found&&(!frameRoommate||best>=1.6||offset>=2.18))break
  }
  if(!found&&q.y>terrain(q.x,q.z)+4&&!indoor){
   placeWalker(q.x+2,q.z, -PI/2,0);
   walker.fly=true;walker.grounded=false;walker.y=clamp(q.y,walker.floor+.62,344);
  }else{
-  const {x,z}=found||(indoor==='dorm'?rooms.dorm:{x:q.x+2,z:q.z});
+  const {x,z}=found||(indoor==='dorm'?roomArrival(rooms.dorm):{x:q.x+2,z:q.z});
   placeWalker(x,z,atan2(q.x-x,z-q.z),-.173,q.y);
  }
  count('met');toast('已到 '+q.name+' 身旁，可以一起合影了','people',undefined,id);updateHUD(true);return true
@@ -164,7 +186,7 @@ function changeTravel(key,directFlight=false){
  const p=walker;
  if(mode)resetActivity();
  if(key==='angle'){
-  p.third=!p.third;profile.third=p.third;saveProgress();
+  chooseTravelView(!p.third);profile.viewChosen=true;saveProgress();
   toast(p.third?'第三人称':'第一人称','eye')
  }else if(indoor){toast('先回到室外，再骑车或起飞','door');return}
  else if(key==='bike'){
@@ -248,6 +270,8 @@ function travelSteps(dt){
  let n=max(1,hypot(u,v));u/=n;v/=n;
  const turn=held('ArrowRight')-held('ArrowLeft');
  const bike=p.bike,air=p.fly,brake=bike&&held('Space'),yaw0=p.yaw;
+ // A scenic stop borrows a first-person lens only while framing the shot.
+ if((u||v)&&!p.third&&profile.third&&typeof scenicWalk!=='undefined'&&scenicWalk.viewpoint())p.third=true;
  p.yaw+=dt*turn*(bike?1.65*(profile.bikeTurn||1):2.07*(profile.keyTurn||1));
  p.pitch=clampWalkPitch(p.pitch+dt*1.21*(profile.keyTurn||1)*(profile.verticalSense||1)*(held('KeyI')-held('KeyK')));
  if(!air&&bike){
@@ -397,6 +421,12 @@ function travelSteps(dt){
   }
  }
  const delta=hypot(p.x-x0,p.z-z0),previous=p.facing;
+ // A straight step towards the camera is also a way to turn for a portrait.
+ // Finish a short tap even after braking. Store the world angle at release
+ // so orbiting the camera around a stationary player still works.
+ const orbit=p.third&&!bike&&!air;
+ if(!orbit||u||v)p.turnTo=orbit&&u<0&&!v?-p.yaw:null;
+ let looking=p.turnTo;
  p.speed=min(speed*1.16,delta/max(dt,.002));
  if(p.speed>.17){
   // Match the visible footfall to the cadence in the soundscape. A high
@@ -408,13 +438,16 @@ function travelSteps(dt){
    if(!indoor&&typeof dayUI!=='undefined')dayUI.walk(delta,bike);
    // Follow the displacement after collision resolution. Limit half turns
    // without steering first-person movement or changing bicycle handling.
-   const orbit=!bike&&p.third;
    const reversing=orbit&&targetX*p.vx+targetZ*p.vz<0&&delta>hypot(dx,dz)-.001;
-   const looking=reversing?atan2(targetX,targetZ):orbit?atan2(p.x-x0,p.z-z0):PI-p.yaw;
-   const change=(nearAng(p.facing,looking)-p.facing)*(1-exp(-dt*15));
-   p.facing+=orbit?clamp(change,-dt*15,dt*15):change
+   looking??=reversing?atan2(targetX,targetZ):orbit?atan2(p.x-x0,p.z-z0):PI-p.yaw;
   }
  }else if(!p.third||bike)p.facing=PI-p.yaw;
+ if(looking!=null){
+  const angle=nearAng(p.facing,looking)-p.facing;
+  const change=angle*(1-exp(-dt*(p.turnTo==null?15:19)));
+  p.facing+=orbit?clamp(change,-dt*15,dt*15):change;
+  if(abs(angle)<.001)p.turnTo=null;
+ }
  // Keep free look at a wall. The physical bicycle may only swing if both
  // tyres clear it, even when the rider turns the camera while stopped.
  if(bike&&previous!==p.facing&&cycleContact(p.x,p.z,p.floor,sin(p.facing),cos(p.facing))){

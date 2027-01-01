@@ -48,6 +48,8 @@ async function test(){
  assert.equal(CampusCast.get('unknown').key,'qinghe');
  assert.equal(CampusCast.forLook(0).key,'qinghe');
  assert.equal(CampusCast.forLook(0x58001f).key,'qinghe');
+ assert.deepEqual(CampusCast.list.filter(c=>CampusCast.isGuest(c.key)).map(c=>c.key),['midolan','gentian','reen']);
+ assert(!CampusCast.isGuest('unknown'));
  assert.equal(CampusCast.residents.length,9);
  assert(!CampusCast.residents.includes(CampusCast.get('midolan')));
  for(const c of CampusCast.list)for(let height=0;height<8;height++){

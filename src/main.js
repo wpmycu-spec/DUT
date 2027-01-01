@@ -480,6 +480,9 @@ function bindCampusEvents(){
   }
   if(movingKeys.has(k)){
    if(!e.repeat&&(k==='Space'||k==='PageUp'&&walker.flyReady))hopUp();
+   // A small tap may begin and end between two animation frames.
+   if(!e.repeat&&(k==='KeyS'||k==='ArrowDown')&&walker.third&&!walker.bike&&!walker.fly&&
+      !held('KeyW','ArrowUp','KeyA','KeyD'))walker.turnTo=-walker.yaw;
    pressed.add(k);e.preventDefault();return
   }
   if(shortcuts[k]){e.preventDefault();if(!e.repeat)dispatch(shortcuts[k],k==='KeyF'?'keyboard':'')}
