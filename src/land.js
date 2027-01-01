@@ -937,7 +937,9 @@ function makeGroundMaterial(winter){
      }
      if(uSeason<2.5){
       vec2 needles=texture2D(uBlade,mat2(.161,.115,-.237,.324)*g).rg-.45;
-      float fall=step(1.5,uSeason),edge=.0;
+      // Follow the canopy into autumn. Fade both litter layers to bare
+      // ground before the winter program takes over at dawn.
+      float fall=uGrowth.z,edge=.0;
       if(uLow<.5&&uReflection<.5&&d<24.){
        vec2 p=g*vec2(1.,-1.)/96.;
        vec2 h=vec2(.68,.733)*(.289+.15*f+.134*f2)/96.;
@@ -945,7 +947,7 @@ function makeGroundMaterial(winter){
        edge=smoothstep(.025,.14,abs(r-1.451))*(1.-smoothstep(14.,24.,d));
       }
       float straw=smoothstep(.071,.251,needles.g+.62*needles.r+.277*speckle);
-      float cover=clamp(.067+edge*.572+fall*.328+wear,0.,1.);
+      float cover=clamp(.067+edge*.572+fall*.328+wear,0.,1.)*(1.-uGrowth.w);
       vec3 mulch=mix(vec3(.364,.259,.161),vec3(.812,.492,.217),.51+.42*fall+.36*grit.r);
       base=mix(base,mulch,pattern*cover*(.19+.746*straw));
      }
@@ -972,7 +974,7 @@ function makeGroundMaterial(winter){
      if(uLow<.5&&uReflection<.5)
       straw+=.77*(texture2D(uBlade,mat2(.081,.346,-.192,.073)*g).gr-.45);
      float litter=max(-.214,straw.x*.468+straw.y*.675);
-     base+=litter*vec3(.548,.391,.226)*pattern;
+     base+=litter*vec3(.548,.391,.226)*(pattern*(1.-uGrowth.w));
     }
    }else if(xishan&&
             (swatch(base,vec3(176.,152.,131.))||swatch(base,vec3(163.,181.,164.)))){
@@ -1261,7 +1263,7 @@ function makeGroundMaterial(winter){
       float run=abs(abs(across+.037*sin(1.16*along))-.392);
       float swept=1.-smoothstep(.044,.171,run+.057*gust+.048*grit.x);
       cover=mix(.777+.194*fluff,.044+.203*fluff,swept);
-      base*=1.-.314*swept;
+      base*=1.-.314*swept*(1.-uSeasonTurn);
      }
     }else if(g.x> -374.&&g.x< -344.&&abs(g.y+100.)<64.){
      // The asphalt walk by dorm seven is a polygon, not a centreline.

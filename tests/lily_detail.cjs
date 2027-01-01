@@ -53,8 +53,11 @@ for(const [name,batch] of Object.entries(beds)){
  assert.equal(depth(0,4,0),0);
  assert.equal(depth(1,4,.5),name==='pads'?0:low*.5);
  if(name==='pads')assert.equal(depth(0,3.99,1)+depth(2,4,1),0);
- for(let i=0;i<position.count;i++)
+ const clip=Math.min(...planes)-.04;
+ for(let i=0;i<position.count;i++){
   assert(position.getY(i)-low<surface(position.getX(i),position.getZ(i)),'emerging '+name);
+  assert(position.getY(i)-low<clip,'reflecting submerged '+name);
+ }
  const original=index.array.slice();
  function check(x,z,fov=62){
   update({x,z,camera:{fov}});

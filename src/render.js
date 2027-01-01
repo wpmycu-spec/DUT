@@ -102,11 +102,13 @@ function lilyRanges(batch){
 }
 // Move the two existing meshes through the waterline. Pads emerge in
 // spring and sink in late autumn. Only the flowers move in summer.
+// Both ponds share the lower reflection plane. Clear its 4 cm clip
+// margin even for the highest petals in the pond 17.6 cm above it.
 function lilyDepth(key,{season,climate},turn){
  if(!turn)return 0;
- if(key==='flowers')return .39*turn;
+ if(key==='flowers')return .55*turn;
  const after=climate.hour>=climate.seasonHour;
- return (season===0&&after||season===2&&!after) ? .16*turn : 0
+ return (season===0&&after||season===2&&!after) ? .28*turn : 0
 }
 function buildWater(){
  streams=new T.Group();scene.add(streams);

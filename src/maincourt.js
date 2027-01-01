@@ -3768,7 +3768,13 @@ function* assembleMainCourt(B){
       const d=(ctx.x-cx)**2+(ctx.z-cz)**2;
       mesh.visible=!ctx.indoor&&d<165**2&&(ctx.season===1||ctx.season===2);
       if(!mesh.visible)return;
-      material.opacity=smooth((165**2-d)/(165**2-137**2));
+      // Keep the flags up between summer and autumn. Only fade at the
+      // start and end of the two-season display, on the occupied side.
+      const turn=ctx.seasonTurn||0;
+      const after=turn&&ctx.climate.hour>=ctx.climate.seasonHour;
+      const fade=(ctx.season===1?after:!after)?turn:0;
+      material.opacity=(1-fade)*smooth((165**2-d)/(165**2-137**2));
+      if(material.opacity<.001){mesh.visible=false;return}
       if(typeof profile==='object'&&profile?.still)return;
       if(t>=last&&t-last<(d<66**2?.041:.123))return;
       shape(t);last=t;

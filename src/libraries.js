@@ -2335,7 +2335,9 @@ function* libraryCourts(B) {
       [[.83,.88,1],[.85,.52,1],[.36,.64,1],[1,.53,.71],[.24,.94,1]],
       [[1,.91,.67],[1,.61,.41],[.92,.43,.66],[.28,.85,1],[.52,.51,1]]
     ];
-    let last=-1,previousPalette;
+    // Blend each circuit once, before applying the individual jet accents.
+    const lamps=colours[0].map(()=>[0,0,0]);
+    let last=-1,previousWinter=-1;
     group.visible=false;
     B.tick((t,dt,ctx)=>{
       const above=max(0,(ctx.h??b.y)-b.y-waterY);
@@ -2348,16 +2350,20 @@ function* libraryCourts(B) {
       spray.geometry.setDrawRange(0,d>72**2?28:lite?50:88);
       params.clock.value=t;
       params.visibility.value=ctx.visibility?.(d)??1;
-      const light=smooth(ctx.night/.57),palette=ctx.season===3?winterFountain:colours;
-      if(palette===previousPalette&&t>=last&&t-last<(d>130**2?.083:lite?.031:.015)&&abs(light-params.dusk.value)<.01)return;
+      const light=smooth(ctx.night/.57),winter=ctx.season===3?1-(ctx.seasonTurn||0):0;
+      if(abs(winter-previousWinter)<.01&&t>=last&&t-last<(d>130**2?.083:lite?.031:.015)&&abs(light-params.dusk.value)<.01)return;
       const step=last<0?0:clamp(t-last,0,.25);
-      last=t;params.dusk.value=light;previousPalette=palette;
+      last=t;params.dusk.value=light;previousWinter=winter;
       const span=fountainShow.phrase,part=floor(t/span)%3,blend=smooth(t%span-span+1),next=(part+1)%3;
       const crown=(part===0?1-blend:next===0?blend:0);
       const weave=(part===1?1-blend:next===1?blend:0);
       const chase=1-crown-weave;
       const beat=t*PI,breath=.5+.5*cos(beat*.5),swell=.5+.5*sin(beat*.25);
       const wind=.18*sin(t*.71);
+      for(let k=0;k<lamps.length;k++)for(let j=0;j<3;j++){
+        const base=mix(colours[part][k][j],colours[next][k][j],blend);
+        lamps[k][j]=winter?mix(base,mix(winterFountain[part][k][j],winterFountain[next][k][j],blend),winter):base;
+      }
       for(let n=0;n<jets.length;n++){
         const {k,i,c,s,angle,rise}=jets[n];
         const wave=.5+.5*cos(2*angle-beat*.5),pulse=.5+.5*sin(4*angle-beat);
@@ -2389,9 +2395,8 @@ function* libraryCourts(B) {
         // Integrate the changing flight rate (1 / sqrt(8h/g)) so a
         // pressure change cannot jump the droplets after a long session.
         jets[n].phase=(jets[n].phase+step*sqrt(1.226/height))%1;
-        const key=max(0,k-1),a=palette[part][key],q=palette[next][key];
-        lamp.setXYZW(n,mix(.52,mix(a[0],q[0],blend),light),
-          mix(.86,mix(a[1],q[1],blend),light),mix(.98,mix(a[2],q[2],blend),light),jets[n].phase);
+        const rgb=lamps[max(0,k-1)];
+        lamp.setXYZW(n,mix(.52,rgb[0],light),mix(.86,rgb[1],light),mix(.98,rgb[2],light),jets[n].phase);
       }
       arc.needsUpdate=lamp.needsUpdate=true;
     });

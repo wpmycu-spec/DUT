@@ -3420,11 +3420,25 @@ function wisteriaBloom(vine){
   }
   flowers.computeBoundingSphere();
   flowers.visible=false;
+  // Grow along the hanging stems. Keep each attachment fixed, and
+  // retain the full-grown bounds for both the eye and the reflection.
+  const stems=flowers.instanceMatrix,rest=stems.array.slice();
+  let previousGrowth=1;
   vine.add(flowers);
   vine.tick((t,dt,ctx)=>{
     const d=dist2(ctx.x,ctx.z,vine.x,vine.z);
-    flowers.visible=ctx.season===0&&!ctx.indoor&&d<70*70;
+    const growth=ctx.season===0?1-(ctx.seasonTurn||0):0;
+    flowers.visible=growth>.001&&!ctx.indoor&&d<70*70;
     if(!flowers.visible)return;
+    if(growth!==previousGrowth){
+      const width=Math.sqrt(growth);
+      for(let i=0;i<rest.length;i+=16)for(let j=0;j<12;j+=4){
+        const scale=j===4?growth:width;
+        for(let k=i+j;k<i+j+3;k++)stems.array[k]=rest[k]*scale;
+      }
+      stems.needsUpdate=true;
+      previousGrowth=growth;
+    }
     flowers.count=d>35*35?28:typeof quality!=='undefined'&&quality===0?52:count;
     art.color.setScalar(.835-ctx.night*.648);
     flowers.position.x=.027*sin(t*1.4);
@@ -3474,7 +3488,9 @@ function gardenFountain(b){
     [[.97,.89,1],[.66,.55,1],[.19,.87,1],[1,.41,.61]],
     [[1,.92,.67],[1,.49,.34],[.99,.65,.34],[.26,.91,.87]]
   ];
-  let last=-1,previousPalette;
+  // Blend each circuit once, before applying the individual jet accents.
+  const lamps=palettes[0].map(()=>[0,0,0]);
+  let last=-1,previousWinter=-1;
   group.visible=false;
   b.tick((t,dt,ctx)=>{
     const above=max(0,(ctx.h??b.y)-b.y-waterY);
@@ -3488,12 +3504,12 @@ function gardenFountain(b){
     wakes.visible=d<52**2;
     spray.geometry.setDrawRange(0,d>35**2?28:lite?44:88);
     streams.geometry.instanceCount=far?17:jets.length;
-    const light=smooth(ctx.night/.69),palette=ctx.season===3?winterFountain:palettes;
+    const light=smooth(ctx.night/.69),winter=ctx.season===3?1-(ctx.seasonTurn||0):0;
     params.clock.value=t;
     params.visibility.value=ctx.visibility?.(d)??1;
-    if(palette===previousPalette&&t>=last&&t-last<(far?.08:lite?.031:.015)&&abs(light-params.dusk.value)<.01)return;
+    if(abs(winter-previousWinter)<.01&&t>=last&&t-last<(far?.08:lite?.031:.015)&&abs(light-params.dusk.value)<.01)return;
     const dtFlow=last<0?0:clamp(t-last,0,.25);
-    last=t;params.dusk.value=light;previousPalette=palette;
+    last=t;params.dusk.value=light;previousWinter=winter;
     const span=fountainShow.phrase,part=floor(t/span)%3,next=(part+1)%3;
     const fade=smooth(t%span-span+1);
     const bloom=part===0?1-fade:next===0?fade:0;
@@ -3502,6 +3518,10 @@ function gardenFountain(b){
     const phrase=TAU*(t%span)/span,bar=4*phrase;
     const swell=.5+.5*sin(phrase),pulse=.5+.5*cos(bar);
     const breeze=.064*sin(phrase*2);
+    for(let k=0;k<lamps.length;k++)for(let j=0;j<3;j++){
+      const base=mix(palettes[part][k][j],palettes[next][k][j],fade);
+      lamps[k][j]=winter?mix(base,mix(winterFountain[part][k][j],winterFountain[next][k][j],fade),winter):base;
+    }
     for(let n=0;n<jets.length;n++){
       const j=jets[n],{k,i,c,s,a}=j;
       const sign=i%2?1:-1;
@@ -3527,11 +3547,9 @@ function gardenFountain(b){
       }
       arc.setXYZW(n,c*reach-s*twist+breeze,height,s*reach+c*twist,j.rise);
       j.phase=(j.phase+dtFlow*sqrt(1.226/height))%1;
-      const from=palette[part][k],to=palette[next][k];
-      const energy=k===0?1:.85+.15*beat+.19*sweep*chase;
-      lamp.setXYZW(n,mix(.59,energy*mix(from[0],to[0],fade),light),
-        mix(.84,energy*mix(from[1],to[1],fade),light),
-        mix(.965,energy*mix(from[2],to[2],fade),light),j.phase);
+      const rgb=lamps[k],energy=k===0?1:.85+.15*beat+.19*sweep*chase;
+      lamp.setXYZW(n,mix(.59,energy*rgb[0],light),
+        mix(.84,energy*rgb[1],light),mix(.965,energy*rgb[2],light),j.phase);
     }
     arc.needsUpdate=lamp.needsUpdate=true;
   });
