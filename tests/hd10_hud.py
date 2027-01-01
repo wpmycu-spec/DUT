@@ -292,9 +292,12 @@ def check(page, out):
         js("updateHUD(true)")
         assert toggle.get_attribute('aria-expanded')=='true' and page.locator('#here').is_visible()
         journal=page.locator('#utilities [data-act=handbook]')
-        assert journal.inner_text().strip()=='手册'
+        assert journal.inner_text().strip()==journal.get_attribute('aria-label')=='取景点'
+        assert journal.evaluate('b=>b.scrollWidth<=b.clientWidth+1')
         journal.tap()
-        assert js("panelKey==='map'")
+        assert js("panelKey==='scenery'")
+        assert page.locator('#tabs [aria-current=page]').get_attribute('data-val')=='scenery'
+        assert page.locator('#page [data-act=scenicGo][data-val=lake]').count()==1
         tap('#book>.cross')
         tap('#weather')
         assert page.locator('#page [data-act=sky]').evaluate_all("""buttons=>buttons.length===6&&

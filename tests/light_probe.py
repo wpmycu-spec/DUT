@@ -8,7 +8,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
 import build, view
 
 
-def sample_lighting(probe):
+def sample_lighting(probe, *, width=320, height=240, touch=False):
     # Replace the inspector including its onload hook. The shader, uniforms
     # and assets are real, but no world, saved character or network is needed.
     with TemporaryDirectory() as folder, view.sync_playwright() as pw:
@@ -18,7 +18,8 @@ def sample_lighting(probe):
         browser = view.launch(pw, "soft")
         server, url = view.local_preview(doc)
         try:
-            page = browser.new_page(viewport={"width": 320, "height": 240})
+            page = browser.new_page(viewport={"width": width, "height": height},
+                                    is_mobile=touch, has_touch=touch)
             errors = []
             page.on("pageerror", lambda err: errors.append(str(err)))
             page.on("console", lambda msg: errors.append(msg.text[:2000]) if msg.type == "error" else None)

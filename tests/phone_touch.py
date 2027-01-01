@@ -328,7 +328,7 @@ class Touch:
         yaw,pitch=self.swipe_view()
         assert min(yaw,pitch)>.01
         self.act('handbook',root='#utilities')
-        self.wait("panelKey==='map'")
+        self.wait("panelKey==='scenery'")
         self.act('page','profile','#tabs')
         self.wait("panelKey==='profile'")
         self.snap('12-book','#panel')

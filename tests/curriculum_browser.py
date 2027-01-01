@@ -76,6 +76,8 @@ def run(p, url, out):
     })()""")
     print('PASS retained legacy award and verified historical papers, ignored invalid records', flush=True)
     act('handbook')
+    expect("panelKey==='scenery'")
+    click('page','profile','#tabs .tab-group')
     click('page','curriculum')
     expect("panelKey==='curriculum'&&!curriculumStatus().ready")
     act('graduatePlan')
@@ -205,7 +207,9 @@ def main():
         html = Path(work)/'plan.html'
         private_build(html,False)
         server,url = view.local_preview(html)
-        browser = view.launch(pw,'soft')
+        # This WebGL-free fixture uses CPU rasterization to keep the detailed
+        # canvas certificate responsive under software graphics drivers.
+        browser = view.launch(pw,'cpu')
         try:
             p = browser.new_page(viewport=dict(width=844,height=390),has_touch=True,is_mobile=True)
             p.route('**/*',lambda r:r.continue_() if r.request.url.startswith((url,'blob:','data:')) else r.abort())

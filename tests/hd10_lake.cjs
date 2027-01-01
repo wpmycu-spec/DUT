@@ -381,8 +381,13 @@ assert(adults.every(g=>g.index===adults[0].index&&g.attributes.color===adults[0]
 const ducks=flocks.filter(m=>m.name==='凌水湖 · 鸭群');
 assert.equal(ducks.length,3);
 assert.equal(new Set(flocks.map(m=>m.material)).size,1);
+const turns=[];
 for(const m of ducks){
-  const {index,attributes:{position:p,normal:n,color:c,tract:r}}=m.geometry;
+  const {index,attributes:{position:p,normal:n,color:c,tract:r,duckPose:pose}}=m.geometry;
+  assert(pose.isInstancedBufferAttribute&&pose.array instanceof Int16Array&&pose.normalized);
+  assert.equal(pose.itemSize,4);assert.equal(pose.count,m.count);
+  assert.equal(pose.usage,THREE.DynamicDrawUsage);
+  for(let i=0;i<m.count;i++)turns.push({pose,i,yaw:[],pitch:[]});
   assert(index.array instanceof Uint16Array&&n.normalized&&c.normalized);
   assert(p.count===n.count&&n.count===r.count&&p.count===c.count);
   const tri=new THREE.Triangle(),a=new THREE.Vector3(),b=a.clone(),normal=a.clone();
@@ -442,10 +447,34 @@ for(let i=0;i<64;i++){
       }
     }
   }
+  for(const {pose,i,yaw,pitch} of turns){
+    yaw.push(pose.getX(i));pitch.push(pose.getY(i));
+    assert(Math.abs(yaw.at(-1))<.58&&Math.abs(pitch.at(-1))<.4&&Math.abs(pose.getZ(i))<.99);
+  }
   const active=checkWake();
   least=Math.min(least,active);most=Math.max(most,active);
 }
 assert(most>least,'低头觅食时应有额外水纹');
+// Each swimmer has an independent glance, dip and bob cycle.
+// The same five poses must be recovered after culling, including at a seek.
+assert.equal(turns.length,5);
+assert.equal(new Set(turns.map(t=>t.yaw.join(','))).size,5);
+for(const {pitch,yaw} of turns){
+  assert(Math.max(...yaw)>.27&&Math.min(...yaw)<-.27,'水鸟没有独立左右转头');
+  assert(Math.max(...pitch)>.028&&Math.min(...pitch)<-.17,'水鸟没有低头或抬头');
+}
+const pause=turns.map(({pose})=>pose.version);
+frame(-379.75,-339.5,1,'room');
+assert.deepEqual(turns.map(({pose})=>pose.version),pause);
+// Include coincident neck and stroke extrema well into a long session.
+// An overflowing negative value in the packed attribute wraps to positive.
+for(const time of [1585.68,2007.62,8]){
+  for(const tick of ticks)tick(time,.016,{x:-332.48,z:-232.16,season:1,night:.72,indoor:''});
+  for(const {pose,i} of turns)assert(pose.getZ(i)>-.96&&pose.getZ(i)<.54);
+}
+for(const {pose,i,yaw,pitch} of turns){
+  assert.equal(pose.getX(i),yaw[16]);assert.equal(pose.getY(i),pitch[16]);
+}
 
 // A paused photo switches index ranges without uploading new geometry.
 {

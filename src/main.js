@@ -66,7 +66,8 @@ function syncDisplay(inFrame=false){
   shadowRT.dispose();shadowRT=null;setU('uSunMap',null);setU('uShadowOn',0)
  }
  if(mirrorBuffer&&(!visualOptions.reflections||!quality||(mirrorBuffer.width===960)!==(quality===2))){
-  mirrorBuffer.dispose();mirrorBuffer=null;setU('uMirrorMap',null);setU('uMirrorOn',0)
+  mirrorBuffer.dispose();mirrorBuffer=null;setU('uMirrorMap',null);setU('uMirrorOn',0);
+  waterfowlMirror.reset()
  }
  if(inFrame){
   // An adaptive step is already inside a live draw. The shadow and mirror
@@ -286,7 +287,7 @@ function dispatch(cmd,v='',el=null){
  }
  else if(cmd==='map')openMapAt();
  else if(cmd==='routeView')routeView();
- else if(cmd==='handbook')openMapAt();
+ else if(cmd==='handbook')openPage('scenery');
  else if(cmd==='day')openPage('day');
  else if(cmd==='settings'||cmd==='school'||cmd==='weather'||cmd==='gestures')openPage(cmd);
  else if(cmd==='camera')startCamera();
@@ -679,6 +680,7 @@ function bindCampusEvents(){
   // The lost context has already released its render targets. Disposing
   // their stale WebGL handles after restoration causes INVALID_OPERATION.
   shadowRT=mirrorBuffer=null;
+  waterfowlMirror.reset(true);
   if(typeof campusLens!=='undefined')campusLens.reset();
   setU('uSunMap',null);setU('uShadowOn',0);
   setU('uMirrorMap',null);setU('uMirrorOn',0);

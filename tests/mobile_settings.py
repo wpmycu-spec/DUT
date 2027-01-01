@@ -155,7 +155,7 @@ def exercise(p, out):
     assert t.js('profile.boolLeft && dom("page").scrollTop>0')
     scan(False,SIZES[0],'controls')
     t.act('settingsTab','help')
-    t.tap('#page [data-act=handbook]')
+    t.tap('#page [data-act=page][data-val=map]')
     assert t.js("panelKey==='map'") and p.locator('#tabs').is_visible()
     # Entering settings from the handbook is a chapter change, not a
     # request to shrink the handbook to the floating HUD window.

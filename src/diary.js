@@ -164,8 +164,8 @@ function settingsBody(){
    ${when('shadows',`<div class="spread wrap fps-select"><span>阴影贴图上限</span><div class="chips">${preferenceChoices('shadowLimit',[0,512,1024,2048],i=>i||'随画质')}</div></div>
    <p>调低后阴影边缘会变软，可减少显存占用。轻量、均衡、精细档最高分别为 1024、2048、4096 像素。</p>`)}
    ${switchRow('reflections','水面实时倒影','均衡和精细档在水边开启。')}
-   ${when('reflections',`<div class="spread wrap fps-select"><span>倒影每秒更新上限</span><div class="chips">${preferenceChoices('reflectionLimit',[0,6,10,15],i=>i||'随画质')}</div></div>
-   <p>均衡档最高 15 次，精细档最高 30 次。水波仍随画面实时变化。</p>`)}
+   ${when('reflections',`<div class="spread wrap fps-select"><span>全景倒影每秒更新上限</span><div class="chips">${preferenceChoices('reflectionLimit',[0,6,10,15],i=>i||'随画质')}</div></div>
+   <p>均衡档最高 15 次，精细档最高 30 次。水波和凌水湖鸭群的倒影随画面实时变化。</p>`)}
    ${switchRow('meadows','近处草丛','在均衡和精细档，草叶随风摆动。')+(touch?'':switchRow('statsView','显示性能数据','在画面上显示实际帧率、渲染尺寸与档位。'))}</div>
    <div class="chapter"><h3>当前设备</h3></div>
    <div class="tile"><p id="settingsMetrics"></p>
@@ -177,15 +177,16 @@ function settingsBody(){
   <div class="row wrap chapter">${btn('testVolume','试听车铃','bell','minor small','bell')}${btn('testVolume','试听门卫欢迎语','chat','hollow small','welcome')}</div>
   <p class="muted">如果浏览器或手机正在静音，请同时检查系统媒体音量。</p>`
  }else if(tab==='help'){
-  if(touch)html+='<div class="pref-tools">'+btn('handbook','校园手册','book','minor small')+settingsTools()+'</div>';
-  const keys=[['W A S D','步行，骑车时 A 和 D 转向'],['鼠标 / L','点画面跟随鼠标，按 L 释放或重新锁定'],['Tab','开关设置，按 Shift + Tab 进入控件导航'],['方向键 · I K','前后移动、左右转头，抬头或低头'],['Q','步行时按住散步，飞行时下降'],['Shift','按住冲刺，松开恢复常速'],['空格','跳跃、骑车刹车，飞行时上升'],['C','按住蹲行，飞行时下降'],['Ctrl','原地蹲下，蹲行建议用 C 避开浏览器快捷键'],['B · G','骑车或下车、响铃'],['V','切换人称'],['F','在开阔处起飞，悬停在离地 2.5 米处，再按 F 落地'],['E · R','周围互动、离开室内'],['M · J','打开全校地图、手册'],['T','校园任务 · 大工学生的一天'],['P · X','拍照、动作'],['O · 回车','同学在线、打开聊天或发送'],['H · Esc','沉浸模式、关闭当前界面']];
+  if(touch)html+='<div class="pref-tools">'+btn('page','校园手册','book','minor small','map')+settingsTools()+'</div>';
+  const keys=[['W A S D','步行，骑车时 A 和 D 转向'],['鼠标 / L','点画面跟随鼠标，按 L 释放或重新锁定'],['Tab','开关设置，按 Shift + Tab 进入控件导航'],['方向键 · I K','前后移动、左右转头，抬头或低头'],['Q','步行时按住散步，飞行时下降'],['Shift','按住冲刺，松开恢复常速'],['空格','跳跃、骑车刹车，飞行时上升'],['C','按住蹲行，飞行时下降'],['Ctrl','原地蹲下，蹲行建议用 C 避开浏览器快捷键'],['B · G','骑车或下车、响铃'],['V','切换人称'],['F','在开阔处起飞，悬停在离地 2.5 米处，再按 F 落地'],['E · R','周围互动、离开室内'],['M · J','打开全校地图、取景点'],['T','校园任务 · 大工学生的一天'],['P · X','拍照、动作'],['O · 回车','同学在线、打开聊天或发送'],['H · Esc','沉浸模式、关闭当前界面']];
   html+=touch?[
     ['viewpoint','转向','一手推摇杆，另一手在空白处滑动看四周。'],
     ['map','地图','点左上角小地图，双指缩放，单指拖动。'],
+    ['scenery','取景点','点右上角三横线，选「取景点」，点照片前往机位。'],
     ['grid','动作','点四格菜单骑车、拍照或飞行。点 ↑ 起飞，长按升高，按 ↓ 下降。'],
     ['chat','打招呼','点同学头顶的昵称，查看玉兰卡。']
    ].map(([icon,title,note])=>`<div class="pref-tip">${ico(icon,18)}<b>${title}</b><span>${note}</span></div>`).join(''):
-   `<div class="chapter"><h3>触屏</h3></div><p class="muted">横屏握住手机，推摇杆走路，另一只手滑动画面看四周。点左上角小地图查看全校，双指缩放，拖动查看，右下角的四格菜单里可以骑车、拍照和做动作。选飞行后点 ↑ 起飞，长按继续升高，按 ↓ 下降。点右上角三横线打开手册、全屏或将游戏添加到桌面。想和同学打招呼，点一下真人头顶昵称。</p>`;
+   `<div class="chapter"><h3>触屏</h3></div><p class="muted">横屏握住手机，推摇杆走路，另一只手滑动画面看四周。点左上角小地图查看全校，双指缩放，拖动查看，右下角的四格菜单里可以骑车、拍照和做动作。选飞行后点 ↑ 起飞，长按继续升高，按 ↓ 下降。点右上角三横线打开「取景点」、切换全屏或将游戏添加到桌面。想和同学打招呼，点一下真人头顶昵称。</p>`;
   html+=`${keyboardOptions()}<div class="chapter"><h3>键盘与鼠标</h3></div>${keys.map(([k,v])=>'<div class="record spread"><kbd data-walk-help="'+esc(k)+'">'+walkHelp(k)+'</kbd><span data-walk-help="'+esc(v)+'">'+walkHelp(v)+'</span></div>').join('')}`
  }else{
   html+=`<div class="chapter"><h3>带走我的手册</h3></div>

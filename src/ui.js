@@ -4,7 +4,7 @@ let panelKey='',previousFocus=null,resumeSettingsLook=false,landmarkTimer=0,guid
 let audioUp=false,voiceNow=null,concert=null,inConcert=false;
 const soundscape=createAmbience();
 const panelSections=[
- ['漫游',[['map','校园地图','map'],['scenery','取景地图鉴','camera'],['trails','打卡路线','route'],['album','纪念相册','photo']]],
+ ['漫游',[['map','校园地图','map'],['scenery','取景地图鉴','scenery'],['trails','打卡路线','route'],['album','纪念相册','photo']]],
  ['校园生活',[['profile','我的角色','person'],['online','同学在线','people'],['school','我的学业','learn'],['dorm','我的寝室','home'],['cats','校园猫','cat']]],
  ['活动与荣誉',[['day','校园任务','tasks'],['events','校园活动','calendar'],['awards','成就称号','trophy']]],
  ['系统',[['settings','设置帮助','setting']]]
@@ -320,13 +320,13 @@ function renderTools(){
  // Keep weather and settings mounted across player-count and travel updates.
  // A live refresh must not interrupt a tap or steal the keyboard focus.
  const actions=dom('utilityActions');
- const book=compactBtn('handbook','手册','book','J','journal');
+ const views=compactBtn('handbook','取景点','scenery','J','journal');
  const eye=compactBtn('immersive','沉浸','eye','H','circle-icon');
  const install=campusCopy.canInstall?compactBtn('offlineInstall','添加到桌面','phone','','install-game'):'';
  const rebuilt=paintTools('utilityActions',first+(touched?
-  '<div class="tool-tray">'+book+eye+mobileHUD.fullButton()+install+'</div>':
+  '<div class="tool-tray">'+views+eye+mobileHUD.fullButton()+install+'</div>':
   (a.online?compactBtn('chat','聊天','chat','↵','chat-quick'):'')+
-  compactBtn('camera','拍照','camera','P','photo-quick')+book+eye+install));
+  compactBtn('camera','拍照','camera','P','photo-quick')+views+eye+install));
  const peers=actions.firstElementChild;
  peers.classList.toggle('live',a.online);
  const label=peers.querySelector('span');

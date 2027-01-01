@@ -34,7 +34,7 @@ const weatherUI=(()=>{
   const calendar=['校道花开','绿荫与音乐喷泉','西山银杏正黄','操场铺了层薄雪'];
   const day=['日光落在教学楼','云边一抹霞光','路灯初亮','去湖畔看星星'];
   return '<header class="atlas-head"><h2>四季与光线</h2><div class="atlas-tools">'+
-  scenicWalk.link()+btn('scenery','取景地图鉴','camera','atlas-light')+'</div></header>'+
+  scenicWalk.link()+btn('scenery','取景地图鉴','scenery','atlas-light')+'</div></header>'+
   '<section class="climate"><div class="sky-live"><b id="skySource"></b><span id="skyNow"></span>'+
   '<button id="skyResume" data-act="weather-resume" hidden></button></div>'+options('sky',climate.skyNames,climate.weather,{season:'leaf',clear:'sun',rain:'rain',snow:'snow',fog:'fog',auto:'cloud'})+
   options('solar',climate.timeNames,climate.clock,{fixed:'clock',sunrise:'sunrise',sunset:'dusk',auto:'restart'})+

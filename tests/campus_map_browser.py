@@ -223,7 +223,16 @@ def exercise(page, touch, output):
         press('#quickMenu')
         press('#actionbar [data-act=map]')
     else:
+        entry = page.locator('#utilities [data-act=handbook]')
+        assert entry.get_attribute('aria-label') == '取景点'
+        assert entry.get_attribute('aria-keyshortcuts') == 'J'
+        press('#utilities [data-act=handbook]')
+        assert js("panelKey==='scenery'")
         page.keyboard.press('j')
+        assert js("!panelKey")
+        page.keyboard.press('j')
+        assert js("panelKey==='scenery'")
+        press('#tabs [data-val=map]')
     overview(initial)
     press('#placeTabs [data-val="学习"]')
     page.fill('#placeQuery', '伯川')

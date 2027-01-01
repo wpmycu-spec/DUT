@@ -1,6 +1,7 @@
 
 const mirrorCam=new T.PerspectiveCamera();
 let mirrorBuffer,mirrorTime=-1,reflectionLevel=-999,streams;
+reg('uFlockMap',null);reg('uFlockMatrix',mat4());reg('uFlockArea',new T.Vector2());
 // On tile GPUs the colour image must survive presentation and photos,
 // but unused depth need not be written back to shared memory. Never
 // discard a partial first frame or the source of the fine lens pass.
@@ -8,10 +9,10 @@ const releaseViewDepth=(()=>{
  const gl=coarseScreen&&renderer.capabilities.isWebGL2&&renderer.getContext?.();
  if(!gl?.invalidateFramebuffer)return null;
  const screen=[gl.DEPTH],reflection=[gl.DEPTH_ATTACHMENT];
- return mirror=>{
+ return (target=null)=>{
   if(typeof firstFrame!=='undefined'&&firstFrame.busy)return;
-  if(renderer.getRenderTarget()!==(mirror?mirrorBuffer:null))return;
-  gl.invalidateFramebuffer(gl.FRAMEBUFFER,mirror?reflection:screen)
+  if(renderer.getRenderTarget()!==target)return;
+  gl.invalidateFramebuffer(gl.FRAMEBUFFER,target?reflection:screen)
  }
 })();
 // The snow preset shows partial ice, not a walkable deck. Paint a small
@@ -168,8 +169,9 @@ function buildWater(){
  varying vec3 vP,vMirror;
  varying float vCirculating;
  varying vec4 vPool;
- uniform sampler2D uMirrorMap,uLakeIce;
- uniform mat4 uMirrorMatrix;
+ uniform sampler2D uMirrorMap,uLakeIce,uFlockMap;
+ uniform mat4 uMirrorMatrix,uFlockMatrix;
+ uniform vec2 uFlockArea;
  uniform float uMirrorOn;
  uniform vec4 uMirrorCapture;
  uniform vec3 uShore;
@@ -367,6 +369,7 @@ function buildWater(){
   float shadow=directShadow(vP,vec3(0.,1.,0.));
   float amount=0.;
   vec2 t=vec2(.5);
+  vec3 wave=vec3(0.);
   float dusk=lake?smoothstep(.04,.46,uNight):0.;
   if(uMirrorOn>.002&&abs(uClip+.04-vP.y)<.2){
    // A wave bends a ray in world space, not in the axes of a moving
@@ -379,7 +382,7 @@ function buildWater(){
    // times (1 - water depth / bank depth), zero beyond that plane.
    vec3 travel=(uMirrorCapture.xyz-cameraPosition)*vec3(1.,-1.,1.);
    float parallax=max(0.,uMirrorCapture.w-vMirror.z)/max(1.,uMirrorCapture.w);
-   vec3 wave=(imageRay-flatRay)*rayLength*roughness*(1.-.15*dusk*uFineLight);
+   wave=(imageRay-flatRay)*rayLength*roughness*(1.-.15*dusk*uFineLight);
    vec4 bend=uMirrorMatrix*vec4(wave+travel*parallax,0.);
    vec2 drift=(bend.xy-uv*bend.w)*(.5/max(.001,vMirror.z+bend.w));
    t=uv*.5+.5+clamp(drift,vec2(-.019,-.038),vec2(.019,.038));
@@ -407,6 +410,16 @@ function buildWater(){
     float scatter=(1.-ice)*smoothstep(.01,.4,uNight);
     reflected+=scatter*(.072*(a+b-2.*reflected)+
                (1.-.31*dusk)*(streak*(.26+.22*uNight+.19*ripple.r)+.37*core));
+   }
+   // The birds use this frame's eye. Bend their image with the same swell
+   // as the bank, without the distant facade's parallax correction.
+   if(uFlockArea.x>0.){
+    vec4 q=uFlockMatrix*vec4(vP+wave,1.);
+    vec2 uv=q.xy*(.5/max(.001,q.w))+.5;
+    if(q.w>0.&&all(greaterThan(uv,vec2(0.)))&&all(lessThan(uv,uFlockArea))){
+     vec4 bird=texture2D(uFlockMap,uv);
+     reflected=reflected*(1.-bird.a)+bird.rgb;
+    }
    }
   }
   if(amount<.999){
@@ -781,18 +794,129 @@ const mirrorWindow=(()=>{
 const mirrorDirection=V3(),mirrorUp=V3();
 let mirrorStreaks=false,mirrorLead=0;
 const mirrorEye=new T.Quaternion();
+function reflectEye(out,eye,level){
+ const p=eye.position;
+ out.copy(eye);out.position.set(p.x,2*level-p.y,p.z);
+ const direction=eye.getWorldDirection(mirrorDirection);direction.y*=-1;
+ const up=mirrorUp.set(0,1,0).applyQuaternion(eye.quaternion);up.y*=-1;
+ out.up.copy(up);out.lookAt(direction.add(out.position));out.updateMatrixWorld()
+}
+// The shore is expensive to redraw. Isolate the swimming birds in a small
+// transparent crop so their silhouettes follow the same poses as the main
+// pass, even on frames which reuse the previous shore image.
+const waterfowlMirror=(()=>{
+ let surface,flocks,wakes,layer,target,lastTime;
+ const depth={value:null},eye=new T.PerspectiveCamera(),oldColour=new T.Color();
+ const box=new T.Box3(),crop=mat4(),last=mat4(),projection=mat4(),view=new T.Frustum();
+ function attach(y,groups,foam){
+  if(!renderer.capabilities?.isWebGL2)return;
+  surface=y;flocks=groups;wakes=foam;
+  // A non-owning draw list. Keep the original parents, instance matrices,
+  // head poses, LOD ranges and current lights, without any geometry copies.
+  layer=new T.Scene();layer.matrixAutoUpdate=false;
+  layer.children.push(hemi,sunLamp,...groups.map(g=>g.mesh))
+ }
+ function clip(shader){
+  if(!renderer.capabilities?.isWebGL2)return;
+  // Test the bird against the actual saved mirror depth, including the red
+  // bridge, reeds and pavilion. The two captures can use different eyes.
+  shader.uniforms.uBankDepth=depth;
+  shader.uniforms.uMirrorMatrix=uniforms.uMirrorMatrix;
+  shader.fragmentShader='uniform sampler2D uBankDepth; uniform mat4 uMirrorMatrix;\n'+shader.fragmentShader
+   .replace('#include <clipping_planes_fragment>',`
+    #include <clipping_planes_fragment>
+    if(uReflection>.5){
+     vec4 h=uMirrorMatrix*vec4(waterPosition,1.);
+     vec3 bank=h.xyz*(.5/max(.001,h.w))+.5;
+     if(bank.z>texture2D(uBankDepth,bank.xy).r+.000001)discard;
+    }
+   `)
+ }
+ function reset(lost=false){
+  if(!lost)target?.dispose();
+  lastTime=undefined;target=depth.value=null;
+  setU('uFlockMap',null);uniforms.uFlockArea.value.set(0,0)
+ }
+ function include(visible){
+  if(!layer)return;
+  // Foam is already blended on the water. Reflecting it again would leave
+  // a second, frozen trail in the slow map.
+  flocks[0].mesh.material.visible=wakes.material.visible=visible
+ }
+ function active(level){return !!layer&&abs(surface-level)<.2}
+ function draw(water,fresh){
+  if(!layer)return;
+  const area=uniforms.uFlockArea.value;
+  if(!water||!active(water.y)||!wakes.visible){area.set(0,0);return}
+  reflectEye(eye,camera,water.y);
+  projection.multiplyMatrices(eye.projectionMatrix,eye.matrixWorldInverse);
+  if(!fresh&&lastTime===elapsed&&area.x&&last.equals(projection))return;
+  view.setFromProjectionMatrix(projection);
+  let left=1,bottom=1,right=-1,top=-1;
+  // Use each swimmer's above-water envelope. A single sphere around a
+  // whole family wastes most of the vertical detail on a long lens.
+  for(const {mesh,radius:r} of flocks){
+   if(!mesh.visible||!view.intersectsSphere(mesh.boundingSphere))continue;
+   const a=mesh.instanceMatrix.array;
+   for(let k=12;k<a.length;k+=16){
+    box.min.set(a[k]-r,surface-.004,a[k+2]-r);
+    box.max.set(a[k]+r,a[k+1]+r,a[k+2]+r);
+    if(!view.intersectsBox(box))continue;
+    // A box crossing the near plane cannot be projected by its corners.
+    if(box.intersectsPlane(view.planes[5])){left=bottom=-1;right=top=1;break}
+    box.applyMatrix4(projection);
+    left=min(left,box.min.x);right=max(right,box.max.x);
+    bottom=min(bottom,box.min.y);top=max(top,box.max.y)
+   }
+  }
+  if(right<=left||top<=bottom){area.set(0,0);return}
+  if(!target){
+   const fine=quality===2&&!thinDevice&&!visualOptions.conserve;
+   // Reuse the desktop antialiasing preference for thin beaks and eye
+   // highlights. A handheld or balanced view keeps a single sample.
+   const samples=fine?mirrorBuffer.samples:0;
+   target=new T.WebGLRenderTarget(fine?772:452,fine?260:148,{colorSpace:T.SRGBColorSpace,samples});
+   target.scissorTest=true
+  }
+  // Snap to a stable texel grid as the flock swims. Only clear the active
+  // area, retaining two texels on each side for bilinear filtering.
+  const W=target.width,H=target.height;
+  let w=2*mirrorBuffer.width,h=2*mirrorBuffer.height;
+  left=max(-1,left);bottom=max(-1,bottom);right=min(1,right);top=min(1,top);
+  while(w*(right-left)>(W-4)*2)w*=.5;
+  while(h*(top-bottom)>(H-4)*2)h*=.5;
+  w=max(w,W-4);h=max(h,H-4);
+  const x=floor((1+left)*w*.5)-2,y=floor((1+bottom)*h*.5)-2;
+  const sw=min(W,Math.ceil((1+right)*w*.5)+2-x),sh=min(H,Math.ceil((1+top)*h*.5)+2-y);
+  target.scissor.set(0,0,sw,sh);
+  crop.set(w/W,0,0,(w-W-2*x)/W,0,h/H,0,(h-H-2*y)/H,0,0,1,0,0,0,0,1);
+  eye.projectionMatrix.premultiply(crop);eye.projectionMatrixInverse.copy(eye.projectionMatrix).invert();
+  uniforms.uFlockMatrix.value.multiplyMatrices(crop,projection);
+  layer.fog=scene.fog;depth.value=mirrorBuffer.depthTexture;
+  const alpha=renderer.getClearAlpha();renderer.getClearColor(oldColour);
+  try{
+   setU('uReflection',1);renderer.setClearColor(0,0);renderer.setRenderTarget(target);
+   renderer.render(layer,eye);
+   // Only the shore depth will be sampled on later frames.
+   releaseViewDepth?.(target);
+   setU('uFlockMap',target.texture);area.set((sw-.5)/W,(sh-.5)/H);
+   lastTime=elapsed;last.copy(projection)
+  }finally{
+   renderer.setRenderTarget(null);renderer.setClearColor(oldColour,alpha);
+   setU('uReflection',0);depth.value=null
+  }
+ }
+ return {attach,clip,include,active,draw,reset,get enabled(){return !!layer}}
+})();
 function aimMirror(eye,level,align=false,range=0){
  const p=eye.position,previous=mirrorCam.projectionMatrix.elements;
  const capture=uniforms.uMirrorCapture.value;
  const lastX=previous[8],lastY=previous[9];
- mirrorCam.copy(eye);mirrorCam.position.set(p.x,2*level-p.y,p.z);
+ reflectEye(mirrorCam,eye,level);
  const m=mirrorCam.projectionMatrix.elements;
  // Reserve a guard band so a turn or the initial walk-lens zoom does not
  // expose the fallback sky at the edge between reflection captures.
  if(range){m[0]/=1.10;m[5]/=1.13}
- const direction=eye.getWorldDirection(mirrorDirection);direction.y*=-1;
- const up=mirrorUp.set(0,1,0).applyQuaternion(eye.quaternion);up.y*=-1;
- mirrorCam.up.copy(up);mirrorCam.lookAt(direction.add(mirrorCam.position));mirrorCam.updateMatrixWorld();
  // During a turn a distant window can be only two mirror texels wide.
  // Move the central ray by whole texels in the previous map's basis.
  // The same off-axis projection is used for drawing and water lookup,
@@ -831,6 +955,11 @@ function aimMirror(eye,level,align=false,range=0){
  if(align||range||near>eye.near)mirrorCam.projectionMatrixInverse.copy(mirrorCam.projectionMatrix).invert()
 }
 function updateReflections(force=false,water=mirrorTarget(camera)){
+ const fresh=captureReflections(force,water);
+ waterfowlMirror.draw(water,fresh);
+ return fresh
+}
+function captureReflections(force,water){
  const p=camera.position;
  lowWaterline.update(p);
  if(!water){setU('uMirrorOn',0);mirrorTime=-100;return}
@@ -870,7 +999,8 @@ function updateReflections(force=false,water=mirrorTarget(camera)){
   // Resolve the coverage of far rails and narrow lights in the mirror
   // itself. Respect disabled AA and keep the single-sample phone path.
   const samples=!thinDevice&&smoothEdges&&renderer.capabilities.maxSamples>=4?4:0;
-  mirrorBuffer=new T.WebGLRenderTarget(mw,mh,{colorSpace:T.SRGBColorSpace,samples})
+  const depthTexture=waterfowlMirror.enabled?new T.DepthTexture(mw,mh,T.UnsignedIntType):null;
+  mirrorBuffer=new T.WebGLRenderTarget(mw,mh,{colorSpace:T.SRGBColorSpace,samples,depthTexture})
  }
  else if(mirrorBuffer.width!==mw)mirrorBuffer.setSize(mw,mh);
  // The lake spans about 170 m. Focus between the red bridge and the
@@ -883,11 +1013,13 @@ function updateReflections(force=false,water=mirrorTarget(camera)){
  streams.visible=false;setU('uReflection',1);setU('uClip',level-.04);
  let vis=floating.visible;floating.visible=false;
  fitVisibleFrame(p,true);sky.position.copy(mirrorCam.position);
+ waterfowlMirror.include(false);
  try{
   renderer.setRenderTarget(mirrorBuffer);campusSight.draw(mirrorCam,scope);
-  releaseViewDepth?.(true);
+  if(!waterfowlMirror.active(level))releaseViewDepth?.(mirrorBuffer);
   setU('uMirrorMap',mirrorBuffer.texture)
  }finally{
+  waterfowlMirror.include(true);
   renderer.setRenderTarget(null);setU('uReflection',0);streams.visible=true;floating.visible=vis
  }
  return true;
@@ -975,9 +1107,9 @@ function actualRender(dt=.016,force=false,opts={}){
  if(indoor==='dorm')rooms.dorm?.reflect?.(force,opts.mirrorOnly);
  sky.position.copy(p);campusSight.draw();
  const keepDepth=quality===2&&visualOptions.shadows;
- if(!keepDepth)releaseViewDepth?.(false);
+ if(!keepDepth)releaseViewDepth?.();
  if(typeof campusLens!=='undefined')campusLens.draw(opts.focus,opts.shutter,opts.shutter!=null&&opts.ride?ride?.root:null);
- if(keepDepth)releaseViewDepth?.(false);
+ if(keepDepth)releaseViewDepth?.();
  if(typeof firstFrame!=='undefined')firstFrame.submitted()
 }
 let wedding,rooms,cats,avatars,ride,campusBus;

@@ -66,6 +66,7 @@ function simulated({fps=0,tier=1,auto=false,scale=1,touch=false,online=false}={}
   profile:{frames:fps,quality:tier,autoQuality:auto,statsView:false,scale,shadows:true,reflections:true,meadows:true},
   quality:tier,thinDevice:touch,defaultPhoneHD:false,maxTex:4096,visualOptions:{},renderScale:scale,shadowRT:target(4096),
   mirrorBuffer:target(960),shadowPreset:0,mirrorTime:0,performance:{now:()=>t},
+  waterfowlMirror:{releases:[],reset(lost=false){this.releases.push(lost)}},
   max:Math.max,min:Math.min,resize(){},clearTimeout,dom:()=>null,document:{hidden:false},
   screenCanvas:{width:460,height:390},renderer:{info:{render:{calls:104,triangles:35000}}},
   firstFrame:{busy:false,backlog:()=>false,reset(){}},
@@ -110,6 +111,7 @@ function simulated({fps=0,tier=1,auto=false,scale=1,touch=false,online=false}={}
  click('capFPS','24');assert.equal(waiting,delayed);
  delayed();
  assert.equal(c.quality,0);assert.equal(s.api.frameGoal(),24);
+ assert.deepEqual(c.waterfowlMirror.releases,[false]);
  s.frames(6,34);
  assert.equal(s.stats().forced,start+1);
  s.api.applyQuality(true);
@@ -478,6 +480,7 @@ console.log('PASS bounded, nonblocking fence overlap, overload, focus, timeouts 
  assert.equal(releases,1);
  assert(s.api.metrics.contextLost);
  assert.equal(c.shadowRT,null);assert.equal(c.mirrorBuffer,null);
+ assert.deepEqual(c.waterfowlMirror.releases,[true]);
  assert.deepEqual(values,{uSunMap:null,uShadowOn:0,uMirrorMap:null,uMirrorOn:0});
  events.webglcontextrestored();
  assert.equal(s.stats().disposed,0);

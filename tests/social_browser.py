@@ -84,7 +84,7 @@ def click(p, key, value=None, scope="#page"):
 def open_profile(p):
     p.locator("#toggleHudHeader").tap()
     click(p,"handbook",scope="#utilities")
-    panel(p,"map")
+    panel(p,"scenery")
     p.locator('#tabs button:not(.tab-head)[data-val=profile]').tap()
 
 
