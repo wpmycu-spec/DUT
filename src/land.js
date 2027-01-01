@@ -1642,46 +1642,94 @@ function hillsGrid(){
 function horizonRange(g){
  const sectors=64,steps=5,points=g.attributes.position.array,src=g.index.array,n=src.length;
  const cx=dem.x0+dem.step*(dem.nx-1)*.5,cz=dem.z0+dem.step*(dem.nz-1)*.5;
- const boxes=Array.from({length:sectors*steps},()=>new T.Box3()),v=new T.Vector3();
- const bins=new Uint8Array(n/3),offset=new Uint32Array(sectors+1);
+ // Use the nearest cardinal axis as depth. The other horizontal
+ // coordinate divided by depth bounds the bearing of each slice.
+ const bands=Array.from({length:sectors},(_,k)=>({box:new T.Box3(),alongZ:floor(4*k/sectors+.5)&1}));
+ const slices=Array.from({length:sectors*steps},()=>({
+  box:new T.Box3(),left:Infinity,right:-Infinity,from:n,to:0
+ }));
+ const v=new T.Vector3();
+ const bins=new Uint16Array(n/3),offset=new Uint32Array(sectors+1);
  for(let i=0;i<n;i+=3){
   const a=3*src[i],b=3*src[i+1],c=3*src[i+2];
   const x=(points[a]+points[b]+points[c])/3-cx,z=(points[a+2]+points[b+2]+points[c+2])/3-cz;
   const k=floor((atan2(z,x)/TAU+.5)*sectors)&(sectors-1);
-  bins[i/3]=k;offset[k+1]+=3;
-  const r=max(abs(x),abs(z)),box=boxes[k*steps+(r<1550?0:r<2100?1:r<2850?2:r<3900?3:4)];
-  for(let j=i;j<i+3;j++)box.expandByPoint(v.fromArray(points,3*src[j]))
+  const r=max(abs(x),abs(z)),slot=k*steps+(r<1550?0:r<2100?1:r<2850?2:r<3900?3:4);
+  bins[i/3]=slot;offset[k+1]+=3;
+  const s=slices[slot],alongZ=bands[k].alongZ;
+  for(let j=i;j<i+3;j++){
+   s.box.expandByPoint(v.fromArray(points,3*src[j]));
+   const u=v.x-cx,w=v.z-cz,t=alongZ?u/w:w/u;
+   s.left=min(s.left,t);s.right=max(s.right,t)
+  }
  }
  for(let k=0;k<sectors;k++)offset[k+1]+=offset[k];
  // Repeat just the indices. An arc crossing the seam can then be submitted
  // in a single draw with no index uploads or extra vertices during a turn.
  const ids=new src.constructor(2*n),next=offset.slice();
  for(let i=0;i<n;i+=3){
-  const k=bins[i/3],j=next[k];
-  ids[j]=src[i];ids[j+1]=src[i+1];ids[j+2]=src[i+2];next[k]+=3
+  const slot=bins[i/3],k=floor(slot/steps),j=next[k],s=slices[slot];
+  ids[j]=src[i];ids[j+1]=src[i+1];ids[j+2]=src[i+2];next[k]+=3;
+  s.from=min(s.from,j);s.to=j+3
  }
  ids.set(ids.subarray(0,n),n);
  g.setIndex(new T.BufferAttribute(ids,1));g.setDrawRange(0,n);
- for(const box of boxes)if(!box.isEmpty())box.expandByScalar(.5);
+ for(let i=0;i<slices.length;i++){
+  const s=slices[i];
+  if(s.to)bands[floor(i/steps)].box.union(s.box.expandByScalar(.5))
+ }
  const frustum=new T.Frustum(),pv=new T.Matrix4();
+ // Tighten only against the four side planes. The plane distance is
+ // linear in depth at fixed slope and vice versa, so its maximum occurs
+ // at a corner. Keep the original near/far cuts and half-metre margin.
+ function hitsSides(s,alongZ){
+  const lo=alongZ?s.box.min.z-cz:s.box.min.x-cx,hi=alongZ?s.box.max.z-cz:s.box.max.x-cx;
+  if(lo*hi<=0)return true;
+  for(let j=0;j<4;j++){
+   const p=frustum.planes[j],{x,y,z}=p.normal;
+   const u=alongZ?z:x,w=alongZ?x:z,a=u+w*s.left,b=u+w*s.right;
+   const support=max(a*lo,a*hi,b*lo,b*hi);
+   const top=y*(y>0?s.box.max.y:s.box.min.y);
+   if(support+top+p.constant+x*cx+z*cz+.5*(abs(x)+abs(z))<0)return false
+  }
+  return true
+ }
+ // Keep the original gap, including ties. Trimming the ends of this
+ // same arc preserves submission order even at the duplicated seam.
+ function edge(k,last,dir){
+  for(;k!==last;k+=dir){
+   const sector=k%sectors,alongZ=bands[sector].alongZ;
+   let from=n,to=0;
+   for(let i=sector*steps;i<(sector+1)*steps;i++){
+    const s=slices[i];
+    if(!s.to||!hitsSides(s,alongZ))continue;
+    from=min(from,s.from);to=max(to,s.to)
+   }
+   if(to)return (k>=sectors?n:0)+(dir>0?from:to)
+  }
+  return -1
+ }
  return function(cam){
   frustum.setFromProjectionMatrix(pv.multiplyMatrices(cam.projectionMatrix,cam.matrixWorldInverse));
   // Drop the longest fully invisible gap on the circle. A steep aerial
   // view may need the entire ring. A view straight up may need none.
-  let first=-1,end=0,gap=0,start=0;
+  let first=-1,end=0,gap=0,start=0,stop=0;
   for(let k=0;k<sectors;k++){
+   if(!frustum.intersectsBox(bands[k].box))continue;
    const limit=(k+1)*steps;
    for(let i=k*steps;i<limit;i++){
-    const box=boxes[i];
-    if(box.isEmpty()||!frustum.intersectsBox(box))continue;
-    if(first<0)first=offset[k];
-    else if(offset[k]-end>gap){gap=offset[k]-end;start=offset[k]}
-    end=offset[k+1];break
+    const s=slices[i];
+    if(!s.to||!frustum.intersectsBox(s.box))continue;
+    if(first<0)first=k;
+    else if(offset[k]-offset[end]>gap){gap=offset[k]-offset[end];start=k;stop=end}
+    end=k+1;break
    }
   }
-  if(first<0)g.setDrawRange(0,0);
-  else if(n-end+first>=gap)g.setDrawRange(first,end-first);
-  else g.setDrawRange(start,n-gap)
+  if(first<0)return g.setDrawRange(0,0);
+  if(n-offset[end]+offset[first]<gap){first=start;end=stop+sectors}
+  const from=edge(first,end,1);
+  if(from<0)return g.setDrawRange(0,0);
+  g.setDrawRange(from%n,edge(end-1,first-1,-1)-from)
  }
 }
 function buildHills(belt){

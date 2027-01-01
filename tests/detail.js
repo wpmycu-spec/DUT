@@ -228,37 +228,81 @@ for(const size of [1024,1536]){
  assert.equal(joins,count);
  assert.ok(Math.abs(area-2*off*(x1-x0+z1-z0+2*off))<.001);
  console.log('远山接合通过。',joins,'个接点，',idx.length/3,'个三角形');
- // A rejection must put all three original vertices outside the same
- // clip plane. Check arbitrary directions and the seam without using bins.
+ // Rebuild the original sector draws using lists and compare exact
+ // submission order, including both copies at the wraparound seam.
  const g=new T.BufferGeometry().setAttribute('position',new T.Float32BufferAttribute(pos,3)).setIndex(idx);
  const select=horizonRange(g),ids=g.index.array,n=idx.length;
- assert.deepEqual(ids.subarray(n),ids.subarray(0,n));
- const key=(a,i)=>(a[i]*N+a[i+1])*N+a[i+2];
- const faces=new Set();
- for(let i=0;i<n;i+=3)faces.add(key(idx,i));
- for(let i=0;i<n;i+=3)assert(faces.delete(key(ids,i)));
- assert.equal(faces.size,0);
- const cam=new T.PerspectiveCamera(65,1,.18,5200),pv=new T.Matrix4();
+ const radii=[1550,2100,2850,3900,Infinity];
+ const bands=Array.from({length:64},()=>({indices:[],boxes:radii.map(()=>new T.Box3())}));
+ const point=new T.Vector3(),p=g.attributes.position;
+ for(let i=0;i<n;i+=3){
+  const a=idx[i],b=idx[i+1],c=idx[i+2];
+  const x=(p.getX(a)+p.getX(b)+p.getX(c))/3-(x0+x1)/2;
+  const z=(p.getZ(a)+p.getZ(b)+p.getZ(c))/3-(z0+z1)/2;
+  const band=bands[Math.floor((Math.atan2(z,x)/Math.PI+1)*32)%64];
+  const r=Math.max(Math.abs(x),Math.abs(z));
+  const box=band.boxes[radii.findIndex(limit=>r<limit)];
+  band.indices.push(a,b,c);
+  for(const j of [a,b,c])box.expandByPoint(point.fromBufferAttribute(p,j))
+ }
+ const ordered=new ids.constructor(n);
+ let at=0;
+ for(const band of bands){
+  band.start=at;ordered.set(band.indices,at);at+=band.indices.length;band.end=at;
+  for(const box of band.boxes)box.expandByScalar(.5)
+ }
+ const frustum=new T.Frustum(),pv=new T.Matrix4();
+ function originalArc(){
+  frustum.setFromProjectionMatrix(pv);
+  const active=bands.filter(b=>b.boxes.some(box=>!box.isEmpty()&&frustum.intersectsBox(box)));
+  // Try all starts. On ties the original draw favours the unwrapped arc.
+  let start=0,count=Infinity;
+  for(let i=0;i<active.length;i++){
+   const length=active.at(i-1).end+(i?n:0)-active[i].start;
+   if(length<count){start=active[i].start;count=length}
+  }
+  return {start,count:active.length?count:0}
+ }
+ // Every rejected triangle must have all three vertices outside one
+ // common clip plane. Compute clip codes independently of the bounds.
  const codes=new Uint8Array(N),v=new T.Vector4();
- let wrapped=0,drawn=0,views=0;
+ let wrapped=0,drawn=0,before=0,views=0;
+ function checkView(cam){
+  cam.updateMatrixWorld();pv.multiplyMatrices(cam.projectionMatrix,cam.matrixWorldInverse);
+  const old=originalArc();select(cam);
+  assert.equal(g.index.array,ids);
+  assert.deepEqual(ids.subarray(0,n),ordered);
+  assert.deepEqual(ids.subarray(n),ordered);
+  const {start,count}=g.drawRange;
+  assert(count>=0&&start>=0&&start<n&&count<=n&&start+count<=ids.length&&!(start%3||count%3));
+  assert(count<=old.count,'Horizon grew');
+  assert(!count||(start+n-old.start)%n+count<=old.count,'Horizon changed draw order');
+  wrapped+=start+count>n;drawn+=count;before+=old.count;views++;
+  for(let i=0;i<N;i++){
+   const {x,y,z,w}=v.fromBufferAttribute(p,i).setW(1).applyMatrix4(pv);
+   codes[i]=(x< -w)|((x>w)<<1)|((y< -w)<<2)|((y>w)<<3)|((z< -w)<<4)|((z>w)<<5)
+  }
+  for(let i=start+count;i<start+n;i+=3)
+   assert(codes[ids[i]]&codes[ids[i+1]]&codes[ids[i+2]],'Visible hill omitted')
+ }
+ const cam=new T.PerspectiveCamera(65,1,.18,5200);
  for(const [x,y,z,aspect,tilt] of [[0,51,0,1.78,0],[-364,-8,-338,2.16,.3],
      [-1223,36,592,.44,-.2],[739,208,-1167,3.4,0],[-312,1184,-293,1,-1.45],[3,30,25,1.6,1.48]]){
   cam.position.set(x,y,z);cam.aspect=aspect;cam.updateProjectionMatrix();
   for(let j=0;j<24;j++){
-   cam.rotation.set(tilt,j*Math.PI/12,0,'YXZ');cam.updateMatrixWorld();
-   select(cam);
-   const {start,count}=g.drawRange;
-   assert(count>=0&&start>=0&&count<=n&&start+count<=ids.length&&!(start%3||count%3));
-   wrapped+=start+count>n;drawn+=count;views++;
-   pv.multiplyMatrices(cam.projectionMatrix,cam.matrixWorldInverse);
-   for(let i=0;i<N;i++){
-    const {x,y,z,w}=v.fromBufferAttribute(g.attributes.position,i).setW(1).applyMatrix4(pv);
-    codes[i]=(x< -w)|((x>w)<<1)|((y< -w)<<2)|((y>w)<<3)|((z< -w)<<4)|((z>w)<<5)
-   }
-   for(let i=start+count;i<start+n;i+=3)
-    assert(codes[ids[i]]&codes[ids[i+1]]&codes[ids[i+2]],'Visible hill omitted')
+   cam.rotation.set(tilt,j*Math.PI/12,0,'YXZ');checkView(cam)
   }
  }
- assert(wrapped>0&&drawn<views*n*.6);
- console.log('远山视锥通过。',views,'个视角，平均提交',Math.round(drawn/(views*3)),'个三角形')
+ // Full-ring aerial, short uphill view, off-axis reflection and orthographic.
+ for(const [x,y,z,tilt,yaw,fov,aspect,near,far] of [
+    [-578,1692,772,-1.075,5.211,128,2.35,1.9,5451],[691,1276,-1120,.232,5.461,66,2.97,4.1,1409]]){
+  const eye=new T.PerspectiveCamera(fov,aspect,near,far);
+  eye.position.set(x,y,z);eye.rotation.set(tilt,yaw,0,'YXZ');checkView(eye)
+ }
+ cam.position.set(-364,-8,-338);cam.rotation.set(.12,Math.PI*.5,Math.PI,'YXZ');
+ cam.setViewOffset(1536,960,365,192,811,442);checkView(cam);
+ const ortho=new T.OrthographicCamera(-1510,580,900,-1550,.18,12000);
+ ortho.position.set(-700,1900,-380);ortho.rotation.set(-1.34,2.1,-.2,'YXZ');checkView(ortho);
+ assert(wrapped>0&&drawn<views*n*.6&&drawn<before*.95);
+ console.log('远山视锥通过。',views,'个视角，平均提交',Math.round(before/(views*3)),'→',Math.round(drawn/(views*3)),'个三角形')
 }
