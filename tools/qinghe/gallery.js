@@ -9,7 +9,8 @@ const gallery=(()=>{
                   bride:['yuning','gown'],groom:['chenzhou','suit']};
  const pressed=(element,state)=>element.setAttribute('aria-pressed',String(state));
  const clampGallery=(x,a,b)=>Math.max(a,Math.min(b,x));
- const first=roster.find(c=>c.key===location.hash.slice(1))||roster[0];
+ const players=CampusCast.list.map(person=>roster.find(c=>c.key===person.key));
+ const first=roster.find(c=>c.key===location.hash.slice(1))||players[0];
  let st,figure,selected,group,player,move='idle',serial=0,time=0,local=0;
  let width=1,height=1,frame=0,previous=0,advance=true,paused=still,spinning=false;
  let yaw=0,target=0,pitch=0,zoom=0,zoomGoal=0,drag=null;
@@ -43,7 +44,7 @@ const gallery=(()=>{
  }
 
  function fillGroup(playable){
-  group=roster.filter(c=>c.playable===playable);
+  group=playable?players:roster.filter(c=>!c.playable);
   pressed(el('people'),playable);pressed(el('support'),!playable);
   cards.classList.toggle('npcs',!playable);
   cards.replaceChildren();
@@ -275,7 +276,7 @@ const gallery=(()=>{
    el('rate').setAttribute('aria-label','当前 '+rate+' 倍速，点击切换');
   };
   document.addEventListener('pointerdown',()=>{tabbing=false},true);
-  el('people').onclick=()=>{if(!selected.playable)choose(roster[0].key)};
+  el('people').onclick=()=>{if(!selected.playable)choose(players[0].key)};
   el('support').onclick=()=>{if(selected.playable)choose(roster.find(c=>!c.playable).key)};
   document.addEventListener('keydown',e=>{
    if(e.altKey||e.ctrlKey||e.metaKey||el('notices').open)return;

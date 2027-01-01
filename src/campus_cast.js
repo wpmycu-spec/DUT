@@ -22,10 +22,11 @@ const CampusCast=(()=>{
  }));
  const byKey=new Map(slots.map(x=>[x.key,x]));
  const residents=slots.slice(0,9);
- const list=['qinghe','midolan','yuning','linyue','jiangxu',
-             'xiacheng','zhixia','taotao','chenzhou','wenyu','gentian','reen'].map(key=>byKey.get(key));
+ const list=['midolan','gentian','reen','qinghe','yuning','linyue',
+             'jiangxu','xiacheng','zhixia','taotao','chenzhou','wenyu'].map(key=>byKey.get(key));
+ const fallback=byKey.get('qinghe');
  const men=residents.filter(c=>c.male),women=residents.filter(c=>!c.male);
- const get=key=>byKey.get(key)||list[0];
+ const get=key=>byKey.get(key)||fallback;
  // events.pose encodes a robe and sash in the outfit bits of a wire slot.
  // Only accept the exact ceremony signature and a known roster index.
  function graduateLook(look){
@@ -35,9 +36,9 @@ const CampusCast=(()=>{
  // Previous releases saved Gen as a single reserved dye + outfit pair.
  const oldGen=2|(5<<4)|(2<<7)|(5<<13)|(1<<16)|(1<<18)|(7<<20);
  function forLook(look,color,extra){
-  if(!Number.isInteger(look)||look<=0||look>0x7fffff)return list[0];
+  if(!Number.isInteger(look)||look<=0||look>0x7fffff)return fallback;
   if(color===14&&extra===0&&(look&~(7<<10))===oldGen)return get('gentian');
-  if((look&~0x1c1f)===0x580000||graduateLook(look))return slots[look&31]||list[0];
+  if((look&~0x1c1f)===0x580000||graduateLook(look))return slots[look&31]||fallback;
   // Older peers still send their 23-bit wardrobe. Choose a stable classmate
   // of the same presentation without keeping any of the retired meshes.
   const pool=masculineFace(look&3)?men:women;

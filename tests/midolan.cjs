@@ -38,10 +38,18 @@ async function test(){
   reen:fs.readFileSync(path.join(base,'assets/reen.cast'))
  });
  assert(await CampusCast.load());
- assert.equal(CampusCast.list.length,12);
+ assert.deepEqual(CampusCast.list.map(c=>c.key),[
+  'midolan','gentian','reen','qinghe','yuning','linyue','jiangxu','xiacheng','zhixia','taotao','chenzhou','wenyu'
+ ]);
+ // Display order must not change persisted IDs, wire slots or the legacy default.
+ assert.deepEqual(Object.fromEntries(CampusCast.list.map(c=>[c.key,c.look&31])),{
+  qinghe:0,xiacheng:1,linyue:2,yuning:3,chenzhou:4,zhixia:5,jiangxu:6,taotao:7,wenyu:8,midolan:9,gentian:10,reen:11
+ });
+ assert.equal(CampusCast.get('unknown').key,'qinghe');
+ assert.equal(CampusCast.forLook(0).key,'qinghe');
+ assert.equal(CampusCast.forLook(0x58001f).key,'qinghe');
  assert.equal(CampusCast.residents.length,9);
  assert(!CampusCast.residents.includes(CampusCast.get('midolan')));
- assert.equal(new Set(CampusCast.list.map(c=>c.look&31)).size,12);
  for(const c of CampusCast.list)for(let height=0;height<8;height++){
   const look=(c.look&~0x1c00)|(height<<10);
   assert.equal(CampusCast.forLook(look),c);

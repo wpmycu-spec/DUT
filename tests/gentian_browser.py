@@ -55,7 +55,8 @@ def main():
             page.fill("#nick", "小蓝")
             page.wait_for_function("""[...document.querySelectorAll('#castList img')]
                 .filter(i=>i.complete&&i.naturalWidth>0).length===12""")
-            assert page.locator("#castList button").count() == 12
+            order = page.locator("#castList button").evaluate_all("buttons=>buttons.map(b=>b.dataset.val)")
+            assert len(order) == 12 and order[:3] == ["midolan", "gentian", "reen"], order
             option("gentian")
             page.wait_for_selector("#previewBody")
             page.set_viewport_size({"width": 390, "height": 844})

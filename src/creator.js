@@ -274,9 +274,12 @@ function highlightMove(action){
   el.classList.toggle('chosen',on);el.setAttribute('aria-pressed',String(on));
  }
 }
-function castCard(item,i){
- const pastel=['#d6e7f4','#e7e1f3','#d6e8d6','#dcefea','#dedff1','#fbe7c2','#f5dddb','#f7dcd5','#d8e5f4','#f3e1d0','#d4e6ff','#f0dbf4'];
- return `<button class="castChoice" data-act="style" data-val="${item.key}" aria-label="${item.name} · ${item.by}" style="--wash:${pastel[i%pastel.length]}">
+const castWash={
+ midolan:'#e7e1f3',gentian:'#d4e6ff',reen:'#f0dbf4',qinghe:'#d6e7f4',yuning:'#d6e8d6',linyue:'#dcefea',
+ jiangxu:'#dedff1',xiacheng:'#fbe7c2',zhixia:'#f5dddb',taotao:'#f7dcd5',chenzhou:'#d8e5f4',wenyu:'#f3e1d0'
+};
+function castCard(item){
+ return `<button class="castChoice" data-act="style" data-val="${item.key}" aria-label="${item.name} · ${item.by}" style="--wash:${castWash[item.key]}">
   <img alt="" draggable="false"><span><b>${item.name}</b><small>${item.by}</small></span>${ico('check',15)}</button>`
 }
 function openCreator(method='edit'){
