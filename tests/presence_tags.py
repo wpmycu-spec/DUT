@@ -155,13 +155,19 @@ def exercise(page, url, touch):
       const repeats=checks;
       wall=false;nextTagTest=0;frame(46.01);
       const back=!b.hidden&&tagList.length===1;
+      // Before the model is ready a public beacon must not replace the
+      // occluded name. Also cross the 46 m threshold while still waiting.
+      wall=true;avatars.top=()=>undefined;
+      const waiting=[10,45.99,46.01].every(d=>!frame(d)&&!tagList.length);
+      avatars.top=()=>-1.19;nextTagTest=Infinity;
+      const covered=frame(46.08)?.hidden&&!tagList.length;
       s.people=[];frame(45.99);
       const stale=nameNodes.size;
       [passable,floorAt,avatars.top]=old;
-      return {flips,rebuilds,ease,modes,hidden,repeats,back,stale}
+      return {flips,rebuilds,ease,modes,hidden,repeats,back,waiting,covered,stale}
     })()""")
     assert jitter == dict(flips=0, rebuilds=0, ease="0s", modes=[True, True, True, False],
-                          hidden=True, repeats=0, back=True, stale=0), jitter
+                          hidden=True, repeats=0, back=True, waiting=True, covered=True, stale=0), jitter
 
     # Directory entries alone cannot grant a beacon, including inside a count.
     filtered = js("""(()=>{
@@ -191,6 +197,18 @@ def exercise(page, url, touch):
       refreshTags();return boxes()
     })()""")
     assert len(sparse) == 3 and all(b[3] == 1 and b[4] for b in sparse), sparse
+
+    # Projections straddling a marker column still need separate tap targets.
+    across = js("""(()=>{
+      const s=crowd(2),step=touched?40:32,x=Math.floor(innerWidth/2/step)*step;
+      for(let i=0;i<2;i++){
+        const p=s.beacons[s.people[i].id];
+        p[0]=450+((x+2*i-1)*2/innerWidth-1)*120/camera.projectionMatrix.elements[0]
+      }
+      refreshTags();return boxes()
+    })()""")
+    assert len(across) == 2 and all(b[4] for b in across), across
+    assert max(abs(across[0][i] - across[1][i]) for i in (1, 2)) >= (40 if touch else 32), across
 
     friends = js("""(()=>{
       const s=crowd(119);

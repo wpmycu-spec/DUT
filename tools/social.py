@@ -413,8 +413,10 @@ class Community:
             self._save(p, login=True)
         # normalize_coords accepts only finite built-in int/float values.
         x, y, z, yaw = data["x"], data["y"], data["z"], data["yaw"]
-        p.pose_bytes = head + f',"x":{x},"y":{y},"z":{z},"yaw":{yaw},'.encode("ascii") + tail
-        movement = prefix + f',{x},{y},{z},{yaw},'.encode("ascii") + suffix
+        # Reuse the same decimal spelling for the full sample and the v1 delta.
+        sx, sy, sz, sa = str(x), str(y), str(z), str(yaw)
+        p.pose_bytes = head + f',"x":{sx},"y":{sy},"z":{sz},"yaw":{sa},'.encode("ascii") + tail
+        movement = prefix + f',{sx},{sy},{sz},{sa},'.encode("ascii") + suffix
         # Protocol 2 keeps millimetres, milliradians and the study flag.
         mm = round(x*1000), round(y*1000), round(z*1000), round(yaw*1000), action
         row = b'%d,%d,%d,%d,%d]' % mm
@@ -611,24 +613,42 @@ class Community:
             scope = p.scope if room == "dorm" else p.line
             group = groups.setdefault((room, scope), [])
             x, y, z = p.pose["x"], p.pose["y"], p.pose["z"]
-            previous, candidates, blocked = p.packet, nearby[uid], self._blocks.get(uid, ())
-            for other, bx, by, bz, prior, others, denied in group:
-                if abs(y-by) >= 35:
-                    continue
-                dx, dz = x-bx, z-bz
-                d = dx*dx + dz*dz
-                if d <= NEAR*NEAR and other not in blocked and uid not in denied:
-                    # Use the previous selection only to resolve crowding. A
-                    # position outside the raw radius above can never qualify.
-                    candidates[other] = d*.92 if other in previous else d
-                    others[uid] = d*.92 if uid in prior else d
-            group.append((uid, x, y, z, previous, candidates, blocked))
+            group.append((uid, x, y, z, p.packet, nearby[uid], self._blocks.get(uid, ()), p.sample))
+        # A group of at most VIEW_LIMIT+1 always fits after excluding self.
+        # Store samples directly for these groups, distances only for groups
+        # that may need ranking. Both paths apply the same visibility checks.
+        radius2 = NEAR*NEAR
+        ranked = set()
+        for group in groups.values():
+            crowded = len(group) > VIEW_LIMIT+1
+            seen = []
+            for member in group:
+                uid, x, y, z, previous, candidates, blocked, sample = member
+                if crowded:
+                    ranked.add(uid)
+                for other, bx, by, bz, prior, others, denied, row in seen:
+                    if not -35 < y-by < 35:
+                        continue
+                    dx, dz = x-bx, z-bz
+                    d = dx*dx + dz*dz
+                    if d <= radius2 and other not in blocked and uid not in denied:
+                        if crowded:
+                            # Share the distance, but check retention per viewer.
+                            retained = d*.92
+                            candidates[other] = retained if other in previous else d
+                            others[uid] = retained if uid in prior else d
+                        else:
+                            candidates[other] = row
+                            others[uid] = sample
+                seen.append(member)
         # Build distance/ID tuples for only the current viewer. The sort
         # preserves the original distance, tie-breaker and partner priority.
-        priority = self._partners()
+        priority = self._partners() if ranked else {}
         for uid, candidates in nearby.items():
             viewer = users[uid]
-            if len(candidates) > VIEW_LIMIT:
+            if uid not in ranked:
+                packet = candidates
+            elif len(candidates) > VIEW_LIMIT:
                 pairs = sorted(zip(candidates.values(), candidates))
                 partners = priority.get(uid)
                 if partners:

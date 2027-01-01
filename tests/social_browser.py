@@ -186,8 +186,12 @@ def login(p,name,mobile):
         p.locator("#fastStart").click(timeout=150000)
     p.locator("#nick").fill(name)
     p.locator("#role").select_option(label="在校生")
-    for value in (["h1","c1","a2","tab2","o1"] if mobile else ["a1"]):
-        click(p,"style",value,"#atelier")
+    character = "yuning" if mobile else "linyue"
+    click(p,"style",character,"#atelier")
+    if mobile:
+        click(p,"style","tab1","#atelier")
+        click(p,"style","taller","#atelier")
+        require(p,"dom('heightDial').value==='170'")
     click(p,"style","tab3","#atelier")
     p.locator("#major").fill("建筑学" if mobile else "海洋工程")
     p.locator("#college").fill("建筑与艺术学院" if mobile else "船舶工程学院")
@@ -200,7 +204,7 @@ def login(p,name,mobile):
         click(p,"leaveRide",scope="#cinema")
     ready(p,"activeScene==='walk'&&!creator&&net.status().online&&net.social().enabled")
     p.evaluate("""window.socialClock=setInterval(()=>{if(!window.manualSteps)tickTest(1,90)},90);void 0""")
-    assert js(p,"profile.name")==name
+    assert js(p,"[profile.name,profile.character]")==[name,character]
     print("Joined", "phone" if mobile else "desktop",flush=True)
 
 
@@ -307,6 +311,11 @@ def exercise(a,b,webgl,out,errors):
     for p in (a,b):
         ready(p,"net.social().total===2&&net.social().people.length===1&&net.peers().length===1")
         require(p,"net.social().line===1&&net.social().lines.length===1&&!net.status().temporary")
+    # Appearance and the adjusted height must survive the wire lookup.
+    for viewer, other in ((a,b),(b,a)):
+        look, key = js(other,"[profile.look,profile.character]")
+        ready(viewer,"net.peers()[0]?.look==="+str(look))
+        assert js(viewer,"CampusCast.forLook(net.peers()[0].look).key")==key
     assert js(a,"net.status().id")!=js(b,"net.status().id")
     assert js(b,"touched&&innerHeight<=390&&innerWidth>innerHeight")
     checkpoint("Two normal player identities, one homepage and one shared world, desktop and touch viewport")
