@@ -1519,13 +1519,25 @@ function* libraryCourts(B) {
     const site=b.frame(0,34.142,PI);
     const radius=6.091, pieces=48;
     site.ground(circle(0,0,radius),'rose');
-    // BC03 shows exposed granite even with the trees in leaf. Keep the
-    // radial paving walkable year round. The fountain is east of here.
-    markPoly(walkable,site.coords(circle(0,0,radius,pieces)),site.y+.059);
-    const at=(r,i,y=.058)=>[r*Math.sin(TAU*(i-.5)/pieces),y,r*Math.cos(TAU*(i-.5)/pieces)];
-    // The actual joints are the radial gaps and the circular bands.
-    // The general wall stone would cut a second grid through each slab.
-    const radii=[.978,1.542,2.263,2.971,3.327,4.041,4.769,5.461,radius];
+    // Return the red outer course and the grey edging to plaza level.
+    // Keep the actual stone joints, including the one at the colour change.
+    const bend=5.461,edge=radius-.016,outer=radius+.135;
+    const height=r=>.058-.054*clamp((r-bend)/(outer-bend),0,1);
+    const at=(r,i,y=height(r))=>[r*Math.sin(TAU*(i-.5)/pieces),y,r*Math.cos(TAU*(i-.5)/pieces)];
+    const outline=Array.from({length:pieces},(_,i)=>{
+      const [x,,z]=at(outer,i);
+      return site.pt(x,z);
+    });
+    // The bottom course is wide enough to put a foot on. Splay its toe
+    // into the paving and keep the shaft's flat sides for sliding past it.
+    const toe=1.118,neck=.884;
+    const skirt=r=>.058+clamp(toe-r,0,toe-neck)/3;
+    const floor=markPoly(walkable,outline,site.y+.001+skirt(neck));
+    floor.surface=(x,z)=>{
+      const r=Math.hypot(x-site.x,z-site.z);
+      return site.y+.001+(r<toe?skirt(r):height(r));
+    };
+    const radii=[.978,1.542,2.263,2.971,3.327,4.041,4.769,bend,edge];
     for(let i=0;i<pieces;i++){
       for(let k=0;k<radii.length-1;k++){
         const u=radii[k]+.005,v=radii[k+1]-.005;
@@ -1535,16 +1547,16 @@ function* libraryCourts(B) {
     }
     // Short grey edging stones with open joints.
     for(let i=0;i<pieces;i++){
-      const t=i+.008,u=i+.992,l=radius-.016,r=radius+.135;
-      site.face([at(l,t,.145),at(l,u,.145),at(r,u,.145),at(r,t,.145)],i%3?granite:stone,'granite');
-      for(const d of [l,r])site.face([at(d,t,-.037),at(d,u,-.037),at(d,u,.145),at(d,t,.145)],'#928f87','granite');
+      const t=i+.008,u=i+.992,l=edge,r=outer;
+      site.face([at(l,t),at(l,u),at(r,u),at(r,t)],i%3?granite:stone,'granite');
+      for(const d of [l,r])site.face([at(d,t,-.037),at(d,u,-.037),at(d,u),at(d,t)],'#928f87','granite');
     }
     // Model the stepped plinth as joined rings, with one shared edge
     // between stone and metal. No coincident circular caps at a distance.
     const dark='#695655',rim='#cfb6a4',shaft='#9d8176',gold='#d4a458',bronze='#49635e';
     const profile=[
-      [1.118,-.025],[1.118,.126,dark],[1.078,.164,rim],[.884,.164,shaft],
-      [.884,.207,dark],[.849,.244,rim],[.792,.244,shaft],[.789,.301,dark],
+      [toe,-.025],[toe,.058,dark],[1.078,skirt(1.078),rim],[neck,skirt(neck),shaft],
+      [neck,.207,dark],[.849,.244,rim],[.792,.244,shaft],[.789,.301,dark],
       [.759,.328,gold],[.719,.328,dark],[.719,.392,shaft],[.693,.425,rim],
       [.674,1.582,shaft],[.692,1.604,rim],[.692,1.633,dark],[.711,1.645,gold],
       [.713,1.701,bronze],[.761,1.736,rim],[.761,1.798,shaft],[.719,1.833,rim],
@@ -2388,7 +2400,7 @@ function* libraryCourts(B) {
 
   // Low, double-sided, walk-around sculpture seen in DLUT's East Entrance panorama LX01.
   // The lettering is raised solid geometry so that side views reveal the individual strokes.
-  function reliefStroke(b,path,w=.103,ink='#f0f3ef',depth=.204,z=0) {
+  function reliefStroke(b,path,w=.103,ink='#f0f3ef',depth=.204,z=0,bevel=0) {
     // Continuous mitered ribbons keep curved metal strokes closed at grazing angles.
     const p=path.filter((v,i)=>!i||Math.hypot(v[0]-path[i-1][0],v[1]-path[i-1][1])>.00025);
     if(p.length<2)return;
@@ -2405,14 +2417,23 @@ function* libraryCourts(B) {
       return [x+e*c[1],y-e*c[0],u,v];
     });
     const at=(i,s,zs)=>[joints[i][0]+s*joints[i][2],joints[i][1]+s*joints[i][3],z+zs*.5*depth];
+    // Fold the edge of the large enamel letters, leaving the thin seal
+    // and book lettering unchanged. The same joints close both returns.
+    const u=1-2*bevel/w,v=1-2*bevel/depth;
     for(let j=0;j<p.length-1;j++)for(const s of both) {
-      b.face([at(j,-1,s),at(j,1,s),at(j+1,1,s),at(j+1,-1,s)],ink,'lit');
-      b.face([at(j,s,-1),at(j,s,1),at(j+1,s,1),at(j+1,s,-1)],ink,'metal');
+      b.face([at(j,-u,s),at(j,u,s),at(j+1,u,s),at(j+1,-u,s)],ink,'lit');
+      b.face([at(j,s,-v),at(j,s,v),at(j+1,s,v),at(j+1,s,-v)],ink,'metal');
+      if(bevel)for(const t of both)
+        b.face([at(j,s*u,t),at(j,s,t*v),at(j+1,s,t*v),at(j+1,s*u,t)],ink,'metal');
     }
-    for(const j of [0,p.length-1]) b.face([at(j,-1,-1),at(j,-1,1),at(j,1,1),at(j,1,-1)],ink,'metal');
+    for(const j of [0,p.length-1]) {
+      const cap=bevel?[[-1,-v],[-1,v],[-u,1],[u,1],[1,v],[1,-v],[u,-1],[-u,-1]]:
+                       [[-1,-1],[-1,1],[1,1],[1,-1]];
+      b.face(cap.map(([s,t])=>at(j,s,t)),ink,'metal');
+    }
   }
-  function letters(b,offset,y,scale=1,ink='#f4f5ef'){
-    const mark=(dx,pts)=>reliefStroke(b,pts.map(([x,h])=>[offset+(x+dx)*scale,y+h*scale]),.179*scale,ink,.26*scale);
+  function letters(b,offset,y,scale=1,ink='#f4f5ef',bevel=0){
+    const mark=(dx,pts)=>reliefStroke(b,pts.map(([x,h])=>[offset+(x+dx)*scale,y+h*scale]),.179*scale,ink,.26*scale,0,bevel);
     mark(0,[[.075,0],[.075,1]]);
     mark(0,[[0,.916],...Array.from({length:14},(_,i)=>[.421+.348*Math.sin(i*PI/13),.5+.416*Math.cos(i*PI/13)]),[0,.084]]);
     mark(1.029,[[.089,1],...Array.from({length:12},(_,i)=>[.422-.333*Math.cos(i*PI/11),.383-.296*Math.sin(i*PI/11)]),[.755,1]]);
@@ -3545,31 +3566,56 @@ function* libraryCourts(B) {
     // A smaller 'I love DUT' lawn sign on the northern verge.
     const x=24.857,z=126.455;
     const love=b.frame(x,z,.485,b.g(x,z));
-    // The dimensional metal letters sit on one continuous, stepped stone
-    // shoe. The central heart's tip and the individual letters meet the shoe.
-    love.box(0,-.083,0,6.487,.481,.678,'#67615c',0,'granite');
-    love.box(0,.162,0,6.474,.055,.651,'#282e32',0,'metal');
-    love.box(0,.208,0,6.455,.055,.617,'#b4afa6',0,'granite');
+    // Across the sign the lawn climbs 43 cm. Keep a level shoe above
+    // the high end and bury the foundation below both downhill corners.
+    const grade=both.flatMap(s=>both.map(t=>love.g(3.244*s,.34*t)));
+    const ledge=Math.max(...grade)+.075,top=ledge+.079,seat=top+.033;
+    slab(love,0,0,6.487,.678,ledge,'#67615c',Math.min(...grade)-.045,false,'granite');
+    slab(love,0,0,6.418,.619,ledge+.025,'#282e32',ledge,false,'metal');
     for(const side of both){
-      love.box(0,.128,side*.34,6.269,.022,.01,'#b6895f',0,'lit');
-      for(const x of [-2.796,-1.675,-.28,.897,2.44])
-        love.box(x,.24,side*.081,.19,.058,.064,'#746652',0,'metal');
+      love.box(0,ledge-.032,side*.34,6.269,.022,.01,'#b6895f',0,'lit');
+      for(const x of [-1.946,-.649,.649,1.946]){
+        const lo=love.g(x,side*.34)-.006,hi=ledge-.043;
+        front(love,x,(lo+hi)/2,side*.341,.009,hi-lo,'#3c3937');
+      }
     }
+    // Closed bevels on the coping and five cast mounting shoes. Share
+    // the letter batch so that the mounts survive the same viewing range.
+    function rim(x,y,w,d){return [[x-w,y,-d],[x-w,y,d],[x+w,y,d],[x+w,y,-d]]}
+    function band(lo,hi,ink,mat){
+      for(let i=0;i<4;i++){
+        const j=(i+1)%4;
+        love.face([lo[i],lo[j],hi[j],hi[i]],ink,mat);
+      }
+    }
+    const under=rim(0,ledge+.025,3.229,.327),edge=rim(0,top-.012,3.229,.327),face=rim(0,top,3.217,.315);
+    love.face(under,'#867f79','granite');
+    band(under,edge,'#b4afa6','granite');
+    band(edge,face,'#c5bfb4','granite');
+    love.face(face,'#b4afa6','granite');
     love.block(0,0,6.435,.667);
-    letters(love,-.378,.242,1.153);
-    reliefStroke(love,[[-2.815,.258],[-2.815,1.411]],.242,'#f2f0e9',.24);
+    const dx=-.378,scale=1.153;
+    for(const at of [-2.815,-1.679,dx+.075*scale,dx+1.451*scale,dx+2.447*scale]){
+      const plate=rim(at,top,.147,.206),foot=rim(at,top+.014,.147,.206),mount=rim(at,seat+.011,.103,.133);
+      band(plate,foot,'#514943','metal');
+      band(foot,mount,'#746652','metal');
+      love.face(mount,'#746652','metal');
+    }
+    letters(love,dx,seat+.007,scale,'#f4f5ef',.011);
+    reliefStroke(love,[[-2.815,seat+.007],[-2.815,seat+1.16]],.242,'#f2f0e9',.24,0,.011);
+    const center=seat+17*.047;
     const heart=[];
     for(let i=0;i<48;i++) {
       const t=i*TAU/48;
-      heart.push([-1.679+.049*16*Math.pow(Math.sin(t),3),.934+.047*(13*Math.cos(t)-5*Math.cos(2*t)-2*Math.cos(3*t)-Math.cos(4*t))]);
+      heart.push([-1.679+.049*16*Math.pow(Math.sin(t),3),center+.047*(13*Math.cos(t)-5*Math.cos(2*t)-2*Math.cos(3*t)-Math.cos(4*t))]);
     }
     for(let i=0;i<heart.length;i++){
       const [x1,y1]=heart[i],[x2,y2]=heart[(i+1)%heart.length];
       for(const side of both){
         // A rounded enamel return catches the light at the edge of the face.
-        const inset=(x,y)=>[-1.679+(x+1.679)*.948,.934+(y-.934)*.948,.156*side];
+        const inset=(x,y)=>[-1.679+(x+1.679)*.948,center+(y-center)*.948,.156*side];
         const a=inset(x1,y1), c=inset(x2,y2);
-        love.face([[-1.679,.934,.156*side],a,c],'#d41d31','lit');
+        love.face([[-1.679,center,.156*side],a,c],'#d41d31','lit');
         love.face([a,c,[x2,y2,.115*side],[x1,y1,.115*side]],'#98202c','lit');
       }
       love.face([[x1,y1,-.115],[x2,y2,-.115],[x2,y2,.115],[x1,y1,.115]],'#8b2335','metal');
