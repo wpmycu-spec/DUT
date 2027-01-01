@@ -126,4 +126,3 @@ for(const b of boards){
   }
 }
 console.log('宿舍外机',log.ac,'台，含檐台机',roof,'台。',plates.length,'块门牌和',boards.length,'块公告栏的背面支撑及净空通过。');
-
