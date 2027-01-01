@@ -823,7 +823,7 @@ function makeGroundMaterial(winter){
     vec2 warp=texture2D(uGrain,g*.00073).gb-.5;
     vec2 bed=g+warp*.64;
     float tuft=no(bed*1.26+vec2(16.3,1.59))-.5;
-    float thinned=vergeSoil(g,soilPatch,f,f2,tuft);
+    float thinned=vergeSoil(vergePatch(g,soilPatch,f,f2,tuft));
     float across;
     bool mown=deckLawn(g,across);
     grass=turfTint(soilPatch+.26*thinned,f,f2,tuft,mown);
@@ -1844,12 +1844,16 @@ function packLawnLitter(data,mask,n){
 const lawnGL=`
  // Open triangle between the gate access drive and Lingshui Road. The
  // herb layer and individual grass blades share one soil footprint.
- float vergeSoil(vec2 g,float soil,float field,float swath,float tuft){
-  if(g.y<556.||g.x<328.||g.x>493.||g.y>661.)return 0.;
+ vec2 vergePatch(vec2 g,float soil,float field,float swath,float tuft){
+  if(g.y<556.||g.x<328.||g.x>493.||g.y>661.)return vec2(0.);
   float depth=min(g.y-556.-1.20*max(0.,g.x-424.),550.+.612*(g.x-307.7)-g.y);
   float zone=smoothstep(.0,4.71,depth)*smoothstep(328.,337.,g.x)*(1.-smoothstep(476.,493.,g.x));
   float patches=.43*soil-.399*field+.337*swath+.314*tuft;
-  return zone*clamp(dot(uGrowth,vec4(.446,.292,.381,.381))+patches,.0,1.);
+  return vec2(zone,patches);
+ }
+ float vergeWear(vec2 v,float exposure){return v.x*clamp(exposure+v.y,.0,1.);}
+ float vergeSoil(vec2 v){
+  return v.x>.0?vergeWear(v,dot(uGrowth,vec4(.446,.292,.381,.381))):.0;
  }
  // Inside the two long clipped hedges over Boyuan Road. Follow the
  // bend used by southDeck so the faint mowing passes run lengthwise.
@@ -1934,23 +1938,32 @@ function meadowSheet(){
   if(k>=4){
    // Red marks petals. Blue gives the lightness of individual florets.
    for(let j=0;j<(k===4?3:2);j++){
-    const x=26+rand()*74,y=28+rand()*53,r=4.4+rand()*1.94;
-    g.beginPath();g.strokeStyle='#9e9e9e';g.lineWidth=2.17;
-    g.moveTo(x+4,height);g.quadraticCurveTo(x-5,y+61,x,y);g.stroke();
-    g.save();g.translate(x,y);g.rotate(.19*sin(x));g.scale(r,r*1.58);
+    // Separate the heads at full bloom. Taper the arching stalks as
+    // they leave the rosette, with a darker cup below each flower.
+    const x=(k===4?24+j*31:36+j*39)+rand()*11;
+    const y=(j===1?27:j===2?64:48)+rand()*17,r=4.4+rand()*1.94;
+    const foot=x+(64-x)*.43,arc=x+(j===1?9:-8);
+    const stem=g.createLinearGradient(foot,height,x,y);
+    stem.addColorStop(0,'#545454');stem.addColorStop(.74,'#b4b4b4');stem.addColorStop(1,'#878787');
+    g.fillStyle=stem;g.beginPath();g.moveTo(foot-1.45,height);
+    g.quadraticCurveTo(arc-1,y+61,x-.83,y);
+    g.lineTo(x+.83,y);g.quadraticCurveTo(arc+1,y+61,foot+1.45,height);g.fill();
+    g.save();g.translate(x,y);g.rotate(.17*sin(x)+(x-foot)*.009);g.scale(r,r*1.58);
+    g.fillStyle='#747474';g.beginPath();
+    g.ellipse(0,.69,.64,.42,0,0,TAU);g.fill();
     if(k===4){
      // A rounded white clover head. The older, lower flowers turn down.
-     for(let m=0;m<24;m++){
-      const a=m*2.4,d=sqrt(1.-m/24),v=sin(a)*d;
-      g.fillStyle='rgb(255,41,'+round(149-84*v+21*cos(a))+')';g.beginPath();
-      g.ellipse(cos(a)*d,v,.416,.265,a,0,TAU);g.fill()
+     for(let m=0;m<27;m++){
+      const a=m*2.4+j,d=sqrt(1.-m/27),v=sin(a)*d;
+      g.fillStyle='rgb(255,41,'+min(255,round(148-89*v+29*cos(a*3)))+')';g.beginPath();
+      g.ellipse(cos(a)*d,v,.399,.238,a,0,TAU);g.fill()
      }
     }else{
      // Two overlapping whorls of narrow rays around the golden disc.
      for(let m=0;m<30;m++){
-      const a=m*TAU/30,d=m%2?.777:1.12;
+      const a=m*TAU/30,d=(m%2?.777:1.12)+.102*sin(m*4.3+j);
       g.fillStyle=m%2?'#fb3538':'#ff2eba';g.beginPath();
-      g.ellipse(cos(a)*d,sin(a)*d*.676,.609,.174,a,0,TAU);g.fill()
+      g.ellipse(cos(a)*d,sin(a)*d*.676,.596,.164,a,0,TAU);g.fill()
      }
      g.fillStyle='#ef4718';g.beginPath();g.ellipse(0,.04,.565,.361,0,0,TAU);g.fill()
     }
@@ -1963,9 +1976,12 @@ function meadowSheet(){
  // filaments would become solid with a hard fragment coverage test.
  g.save();g.translate(width*6,0);
  for(let j=0;j<18;j++){
-  const x=37+rand()*57;
-  g.strokeStyle=leafInk(round(79+rand()*109));g.lineWidth=1+rand()*3;
-  g.beginPath();g.moveTo(x,191);g.quadraticCurveTo(x,155,x+rand()*33-16,87+rand()*72);g.stroke()
+  const x=37+rand()*57,v=round(79+rand()*109),w=1+rand()*3;
+  const bend=rand()*33-16,h=87+rand()*72;
+  // A pointed rosette, with the leaf bases tucked behind the stems.
+  g.fillStyle=leafInk(v);g.beginPath();g.moveTo(x-.31*w,height);
+  g.quadraticCurveTo(x-w,155,x+bend,h);
+  g.quadraticCurveTo(x+w,155,x+.31*w,height);g.fill()
  }
  for(const [x,y,size] of [[28,77,7.7],[83,36,10.3]]){
   g.beginPath();g.moveTo(57,192);g.quadraticCurveTo(x-8,120,x,y);
@@ -2040,14 +2056,45 @@ function createMeadow(){
  varying vec3 groundNormal;
  float no(vec2 p){return texture2D(uGrain,p*0.001953125).r;}
  `+lawnGL+`
+ // A fixed order within each patch, independent of view and frame rate.
+ float grassOrder(float seed){return .117+.766*fract(seed*71.13);}
+ float meadowBloom(vec2 soil,float wear){return smoothstep(-.08,.24,soil.x-.37*(soil.y+.26*wear));}
+ float meadowKind(float seed,vec2 soil,float wear,bool mown,float bed,float stage){
+  if(seed*.37+.338<wear)return -1.;
+  float bloom=meadowBloom(soil,wear);
+  float k=floor(fract(seed*38.561)*4.);
+  if(!mown){
+   float sprout=fract(seed*29.37);
+   if(sprout<.012+.148*bloom)k=stage<.5?(seed>.716?5.:4.):7.;
+   else if(stage>.5&&stage<1.5&&sprout>.988-.041*bloom)k=4.;
+  }
+  if(bed>=2.&&stage<1.5){
+   float ripe=.054+.208*bloom+(bed>=4.?.22:0.);
+   if(fract(seed*31.61)<ripe*(stage<.5?1.:.47))k=6.;
+  }
+  return k;
+ }
  void main(){
   vec3 root=clump.xyz;
   float seed=fract(clump.w);
-  bool library=clump.w>1.;
   vec3 offset=root-cameraPosition;
   float d=length(offset);
-  float reach=clump.w>3.?uGrassRange*1.61:uGrassRange;
-  float fade=(1.-smoothstep(reach*.67,reach,d))*(1.-uSeasonTurn);
+  bool winter=uSeason>2.5,stem=winter;
+  float reach=uGrassRange,fade=1.;
+  // Ease the outer bed back to the normal range before retiring its roots.
+  if(clump.w>=4.)reach*=1.+.61*(uGrowth.x+uGrowth.y);
+  if(!winter&&uGrowth.w>.0){
+   // The low bit marks exactly the roots retained by the sparse snow
+   // buffer. Match its radius before the CPU switches buffers at dawn.
+   float t=uGrowth.w-grassOrder(seed);
+   stem=t>.0;
+   if(stem){
+    if(mod(clump.w,2.)<1.){gl_Position=vec4(2.,2.,2.,1.);return;}
+    reach=uGrassRange*(2./3.);
+   }
+   fade=smoothstep(.0,.115,abs(t));
+  }
+  fade*=1.-smoothstep(reach*.67,reach,d);
   // Tall seed heads close to the portrait lens can hide a cat's eyes.
   // Keep the grass behind the subject at its original height.
   if(uGrassFocus>.0)fade*=smoothstep(.78*uGrassFocus,1.34*uGrassFocus,d);
@@ -2066,51 +2113,53 @@ function createMeadow(){
   float f=no(g*.085)-.5,f2=no(g*.29+.1)-.5;
   float tuft=no((g+warp*.64)*1.26+vec2(16.3,1.59))-.5;
   float soil=no(g*.19+3.82)-.5;
-  float thinned=vergeSoil(g,soil,f,f2,tuft);
-  if(thinned>.0){
-   if(seed*.37+.338<thinned){gl_Position=vec4(2.,2.,2.,1.);return;}
-   soil+=.26*thinned;
-  }
+  vec2 verge=vergePatch(g,soil,f,f2,tuft);
+  float thinned=vergeSoil(verge),wear=thinned;
+  if(verge.x>.0&&!winter&&uGrowth.w>.0)wear=vergeWear(verge,stem||uSeason>1.5?.381:.446);
   float phase=dot(root.xz,vec2(.67,.52))+uTime*1.8;
-  float k=floor(fract(seed*38.561)*4.);
-  // The same open patches flower in spring, then bear green spikes
-  // which dry on their stems in autumn. Keep the short deck turf clear.
-  float bloom=smoothstep(-.08,.24,f2+.56*tuft-.37*soil);
   float across;
   bool mown=deckLawn(g,across);
-  if(!mown&&uSeason<2.5){
-   float sprout=fract(seed*29.37);
-   if(sprout<.012+.148*bloom)k=uSeason<.5?(seed>.716?5.:4.):7.;
-   else if(uSeason>.5&&uSeason<1.5&&sprout>.988-.041*bloom)k=4.;
-  }
-  if(library&&uSeason<1.5){
-   float ripe=.054+.208*bloom+(clump.w>3.?.22:0.);
-   if(fract(seed*31.61)<ripe*(uSeason<.5?1.:.47))k=6.;
-  }
-  float height=(.115+.068*fract(seed*6.67)+.022*sin(root.x*.93+root.z*.468))*(k>=4.?1.31:1.);
-  if(k>6.5)height=.274+.158*fract(seed*31.8);
-  else if(k>5.5)height=.196+.141*fract(seed*31.8);
-  else if(!mown)height*=1.+(.149+.26*bloom)*(uSeason<.5?.813:uSeason<1.5?1.207:.934);
-  if(mown)height*=.49;
-  bool winter=uSeason>2.5;
-  if(winter){
-   // Only the taller stems break through the drift. Patches of windblown
-   // snow and the close-mown deck remain undisturbed.
-   if(mown||tuft+.37*f2<-.06){gl_Position=vec4(2.,2.,2.,1.);return;}
+  float k,height;
+  if(stem){
+   // The same stubble is visible on both sides of an exposed winter lawn.
+   if(mown||tuft+.37*f2<-.06||seed*.37+.338<wear){gl_Position=vec4(2.,2.,2.,1.);return;}
    k=seed>.54?1.:3.;
    height=.088+.078*seed+.024*tuft;
+  }else{
+   vec2 field=vec2(f2+.56*tuft,soil);
+   float vigour=uSeason<.5?.813:uSeason<1.5?1.207:.934;
+   if(uGrowth.y>.0&&uGrowth.y<1.){
+    // Only a tuft that changes silhouette has to turn over. Its old
+    // flowers settle below the turf before the new heads emerge.
+    float other=uGrowth.x>.0?0.:2.;
+    // Resolve both endpoints before the handoff. The moving soil
+    // threshold must not switch a flower at full height on the verge.
+    float left=vergeWear(verge,other<.5?.446:.381),right=vergeWear(verge,.292);
+    float a=meadowKind(seed,field,left,mown,clump.w,other);
+    float b=meadowKind(seed,field,right,mown,clump.w,1.);
+    float t=uGrowth.y-grassOrder(seed);
+    if(a!=b)fade*=smoothstep(.0,.095,abs(t));
+    k=t<.0?a:b;
+    vigour=mix(other<.5?.813:.934,1.207,uGrowth.y);
+   }else k=meadowKind(seed,field,wear,mown,clump.w,uSeason);
+   if(k<.0){gl_Position=vec4(2.,2.,2.,1.);return;}
+   height=(.115+.068*fract(seed*6.67)+.022*sin(root.x*.93+root.z*.468))*(k>=4.?1.31:1.);
+   if(k>6.5)height=.274+.158*fract(seed*31.8);
+   else if(k>5.5)height=.196+.141*fract(seed*31.8);
+   else if(!mown)height*=1.+(.149+.26*meadowBloom(field,thinned))*vigour;
+   if(mown)height*=.49;
   }
   vec3 edge=texture2D(uLocalPlan,lawnUV+axis.xz*position.x*vec2(1.,-1.)/96.).rgb;
   float trim=smoothstep(.024,.073,edge.g-edge.r)*(1.-smoothstep(.365,.42,edge.b));
   vec3 p=root+axis*position.x*trim;
-  p.y+=position.y*height*fade*(1.-.54*thinned)-(winter?.049:.017);
-  p.xz+=vec2(.028,.015)*fade*(sin(phase)*.43+sin(phase*.67+seed)*.41)*position.y*(winter?.24:k>6.5?1.63:1.);
+  p.y+=position.y*height*fade*(1.-.54*thinned)-(winter?mix(.049,.017,uSeasonTurn):.017);
+  p.xz+=vec2(.028,.015)*fade*(sin(phase)*.43+sin(phase*.67+seed)*.41)*position.y*(stem?.24:k>6.5?1.63:1.);
   float acrossSheet=position.x;
-  if(k>5.5){
+  if(k>3.5){
    // Mirror and lean individual clumps in a stable direction. Bending
    // only the tops keeps the same footprint on the edge of the lawn.
    float habit=fract(seed*17.43)-.5;
-   p.xz+=axis.xz*(habit*.287*position.y*fade*trim);
+   p.xz+=axis.xz*(habit*(k>5.5?.287:.147)*position.y*fade*trim);
    if(habit<.0)acrossSheet=-acrossSheet;
   }
   coord=vec2((k+acrossSheet+.5)/8.,position.y);
@@ -2119,7 +2168,7 @@ function createMeadow(){
   float fine=1.-smoothstep(.335,.475,max(abs(local.x),abs(local.y)));
   float contact=mix(1.,max(.42,surface.a),fine);
   vec3 straw=mix(vec3(.523,.416,.306),vec3(.758,.677,.542),seed);
-  bladeTint=vec4((winter?straw:turfTint(soil,f,f2,tuft,mown))*strength,contact);
+  bladeTint=vec4((stem?straw:turfTint(soil+.26*thinned,f,f2,tuft,mown))*strength,contact);
   groundNormal=normalize(vec3(-axis.x*axis.y,dot(axis.xz,axis.xz),-axis.z*axis.y));
   worldPos=p;gl_Position=campusClip(p);
  }`,sharedGL+`
@@ -2147,8 +2196,8 @@ function createMeadow(){
   if(flower>.0){
    vec3 tip;
    if(coord.x>7./8.){
-    tip=uSeason<1.5?mix(vec3(.311,.396,.136),vec3(.792,.802,.407),leaf.b):
-     mix(vec3(.538,.317,.139),vec3(.949,.779,.448),leaf.b);
+    tip=mix(mix(vec3(.311,.396,.136),vec3(.792,.802,.407),leaf.b),
+     mix(vec3(.538,.317,.139),vec3(.949,.779,.448),leaf.b),uGrowth.z+uGrowth.w);
    }else if(seedHead)tip=mix(vec3(.447,.294,.148),vec3(.911,.895,.812),smoothstep(.08,.91,leaf.b));
    else if(coord.x<5./8.)tip=mix(vec3(.812,.553,.503),vec3(1.,.991,.879),leaf.b);
    else tip=mix(vec3(.927,.517,.036),vec3(1.,.915,.226),leaf.b);
@@ -2179,12 +2228,15 @@ function lingxiLawn(x,z){
  const across=.223882*dx-.974616*dz,along=.974616*dx+.223882*dz;
  return abs(across)<14.11&&along>69.64&&along<169.52
 }
+function extendedLawn(cx,cz){
+ return cx>-910&&cx<-710&&cz>-516&&cz<-369&&(season<2||season===2&&uniforms.uGrowth.value.y>0)
+}
 function plantMeadow(data,cx,cz,radius){
  const winter=season===3;
  const a=data.clumps.array,b=data.axes.array,r=radius+3;
  // Continue a single root per metre into the next bed. Even in the
  // largest circle this is under 14,300 tufts in the 16,641-slot buffer.
- const east=season<2&&cx>-910&&cx<-710&&cz>-516&&cz<-369;
+ const east=extendedLawn(cx,cz);
  const reach=east?Math.ceil(radius*1.61)+3:r;
  const seats=B.catSeats?.filter(p=>abs(p.x-cx)<reach+2&&abs(p.z-cz)<reach+2);
  // On a three-metre step most cells are unchanged. Reuse their exact
@@ -2194,7 +2246,7 @@ function plantMeadow(data,cx,cz,radius){
  // The inner circle spans at most 43 cells so the 64-cell wrap is unique.
  const cells=data.cells??=new Uint32Array(64*64);
  const ox=data.x,oz=data.z,n=data.geo.instanceCount;
- const reuse=n&&data.season===season&&data.r===radius&&data.east===east&&
+ const reuse=n&&data.winter===winter&&data.r===radius&&data.east===east&&
   (cx-ox)**2+(cz-oz)**2<r*r;
  let old;
  if(reuse){
@@ -2203,7 +2255,7 @@ function plantMeadow(data,cx,cz,radius){
   if(!data.previous||data.previous.length<7*n)data.previous=new Float32Array(Math.ceil(n/2048)*2048*7);
   old=data.previous;old.set(a.subarray(0,4*n));old.set(b.subarray(0,3*n),4*n)
  }
- data.x=cx;data.z=cz;data.r=radius;data.season=season;data.east=east;
+ data.x=cx;data.z=cz;data.r=radius;data.winter=winter;data.east=east;
  let count=0;
  for(let i=cx-reach;i<=cx+reach;i++)for(let j=cz-reach;j<=cz+reach;j++){
   const d2=(i-cx)**2+(j-cz)**2,outer=d2>r*r;
@@ -2243,7 +2295,8 @@ function plantMeadow(data,cx,cz,radius){
    bits=Math.imul(bits^(bits>>>16),0x45d9f3b)+612737;
    // Keep the same roots across seasons. Reject buried clumps before
    // sampling three terrain heights or uploading instance attributes.
-   if(winter&&((bits^(bits>>>13))&31)>2)continue;
+   const stem=((bits^(bits>>>13))&31)<=2;
+   if(winter&&!stem)continue;
    const x=i+(k%3+(bits&255)/256)/3,z=j+(floor(k/3)+((bits>>>8)&255)/256)/3;
    if(seat&&dist2(x,z,seat.x,seat.z)<.49**2)continue;
    const angle=library?1.777+((bits>>>16)-32768)*.000031:(bits>>>16)*.00009587;
@@ -2255,7 +2308,8 @@ function plantMeadow(data,cx,cz,radius){
    // Keep both ends and the centre buried where two terrain triangles meet.
    const mid=.5*(l0+l1),y=min(mid,c-.2*(mid-c)),slope=l1-l0;
    const v=count*4,l=count*3;
-   a[v]=x;a[v+1]=y;a[v+2]=z;a[v+3]=library?seed+(!k&&east?4:2):seed;
+   // The fractional seed is exact even with all three integer bits.
+   a[v]=x;a[v+1]=y;a[v+2]=z;a[v+3]=seed+(stem?1:0)+(library?(!k&&east?4:2):0);
    b[l]=dx;b[l+1]=slope;b[l+2]=dz;count++
   }
   if(key>=0)cells[key]=(start<<4)|(count-start+1)
@@ -2274,7 +2328,9 @@ function updateMeadow(p){
  const portrait=typeof mode!=='undefined'&&(mode?.kind==='kitty'||mode?.kind==='debate');
  setU('uGrassFocus',portrait?clamp(mode.focus?.distance||1.64,.38,3):0);
  const r=winter?(quality===2?12:8):(quality===2?18:12);
- if(season!==data.season||r!==data.r||abs(data.x-p.x)>1.8||abs(data.z-p.z)>1.8){
+ // Spring, summer and autumn share every root in the normal radius.
+ if(winter!==data.winter||r!==data.r||abs(data.x-p.x)>1.8||abs(data.z-p.z)>1.8||
+  data.east!==extendedLawn(data.x,data.z)){
   setU('uGrassRange',r);
   plantMeadow(data,round(p.x/3)*3,round(p.z/3)*3,r)
  }

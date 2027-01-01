@@ -33,8 +33,9 @@ const build=Function('THREE','WORLD','document',[read('core'),`
   plantMask=await groundMask([{w:4,p:[[-50,0],[50,0]],c:surfaceColors.asphalt}]);
   markPoly(waters,rectAt(5,5,4,4));
  }
- function frame(s,q=2,x=0,z=0,height=1.65,conserve=false){
+ function frame(s,q=2,x=0,z=0,height=1.65,conserve=false,blend){
   season=s;quality=q;visualOptions.conserve=conserve;setLighting(0);
+  if(blend)seasonGrowth(...blend);
   if(meadow)meadow.mesh.visible=false;
   updateMeadow({x,y:terrain(x,z)+height,z});
   return meadow
@@ -177,6 +178,31 @@ async function test(){
     const n=moved.geo.instanceCount*moved[key].itemSize;
     assert.deepEqual(moved[key].array.subarray(0,n),cold[key].array.subarray(0,n),key+' at '+[q,s,x,z]);
    }
+  }
+  // Hold the same library bed through both sides of the two warm
+  // dawns. Keep its extended range until all summer growth is gone.
+  const at=(s,blend)=>frame(s,q,-819,-450,1.65,false,blend);
+  const long=at(0,[1,.49]).geo.instanceCount,first=clumps.version;
+  for(const [s,blend] of [[1,[0,.49]],[1,[2,.49]],[2,[1,.49]],[2,[1,.001]]]){
+   assert.equal(at(s,blend).geo.instanceCount,long);
+   assert.equal(clumps.version,first,'replanted the same warm roots')
+  }
+  const short=at(2).geo.instanceCount;
+  assert(short<long&&clumps.version===first+1,'did not retire the finished library ring');
+  // At the autumn/winter boundary the compact upload must contain
+  // exactly the marked roots, seeds and axes in the shorter radius.
+  const stems=[],r=(q===2?12:8)+3;
+  at(2,[3,.999]);
+  assert.equal(clumps.version,first+1,'rebuilt ordinary autumn roots');
+  for(let i=0;i<short;i++){
+   const x=Math.floor(clumps.getX(i))+819,z=Math.floor(clumps.getZ(i))+450;
+   if(x*x+z*z<=r*r&&(clumps.getW(i)&1))stems.push(i)
+  }
+  assert(stems.length>0);
+  const expected=[clumps,axes].map(v=>stems.flatMap(i=>[...v.array.subarray(i*v.itemSize,(i+1)*v.itemSize)]));
+  assert.equal(at(3).geo.instanceCount,stems.length);
+  for(const [i,v] of [clumps,axes].entries()){
+   assert.deepEqual([...v.array.subarray(0,expected[i].length)],expected[i],'snow stems moved at dawn')
   }
  }
  console.log('PASS curled litter and rank, warm seasons, sparse snow, stable roots and meadow buffers')
