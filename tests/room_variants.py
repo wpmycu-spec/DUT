@@ -61,10 +61,29 @@ CHECK = r"""
  }
  const near=item=>Math.abs((item.l+item.r)/2-5200)<32;
  const shape=[solids.items.filter(near),walkable.items.filter(near),route];
+ // The room owns fixed meshes and a separate group for each seated
+ // student. Leaving unloads those groups. On return the students should
+ // be in the same seats, but their new meshes can have different IDs.
+ const resources=[],students=[];
+ for(const o of root.children){
+   const key=o.userData.campusCast;
+   if(!key){
+     if(!o.isMesh||!o.geometry||!o.material)throw Error('unexpected classroom node '+o.name);
+     resources.push([o.id,o.geometry.id,o.material.id]);
+     continue
+   }
+   const model=o.getObjectByName(key);
+   if(!o.isGroup||!o.visible||!model?.isMesh||!model.visible||!model.material||
+       !model.geometry.getAttribute('position')?.count)throw Error('missing seated student '+key);
+   students.push([key,...o.position.toArray(),o.rotation.y]);
+ }
+ // One student per side in each of the first seven rows.
+ if(students.length!==14||new Set(students.map(([,x,,z])=>x+','+z)).size!==14)
+   throw Error('missing or duplicate seats '+room);
  const info={
    room,shape:JSON.stringify(shape),count:bodies.map(o=>o.count),
    versions:bodies.map(o=>o.instanceMatrix.version),
-   resources:root.children.map(o=>[o.id,o.geometry.id,o.material.id]),
+   resources,students,
    panels:boards.map(o=>[o.position.x,o.scale.x])
  };
  if(!boards.length||!route.includes(1.152))throw Error('incomplete '+room);
@@ -95,7 +114,9 @@ def verify(page, gpu, output):
     run("""Object.assign(profile,{enrolled:true,arrived:true,audio:false,still:true,quality:1,
             autoQuality:false,scale:1,showTips:false,showLandmarks:false,showCompass:false,
             visits:['one','two','z1','z2','grad']});
-            enterGame('resume');applyQuality();displayOff=true;updateHUD(true)""")
+            enterGame('resume')""")
+    page.wait_for_function("""sessionEval("activeScene==='walk'&&!metrics.turnPhone")""")
+    run("applyQuality();displayOff=true;updateHUD(true)")
     first = None
     variants = {}
     for origin in ('one', 'two', 'z1', 'z2', 'grad', 'one'):
@@ -106,6 +127,7 @@ def verify(page, gpu, output):
         if first is None:
             first = data
         assert data['resources'] == first['resources'] and data['shape'] == first['shape']
+        assert data['students'] == first['students']
         if origin in variants:
             assert data['count'] == first['count'] and data['panels'] == first['panels']
             break
@@ -130,7 +152,9 @@ def verify(page, gpu, output):
     # not change, including when the clock has not yet advanced to the next second.
     run("dispatch('mapDoor','one')")
     frame(draw=False)
-    assert evaluate(CHECK)['resources'] == first['resources']
+    returned = evaluate(CHECK)
+    assert returned['resources'] == first['resources']
+    assert returned['students'] == first['students']
 
 
 def main():

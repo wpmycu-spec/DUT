@@ -224,25 +224,37 @@ def unrelated(b, host):
     print("PASS unrelated registration preserved", flush=True)
 
 
-def static_site(b, file):
+def static_site(b, file, host):
     # A subdirectory site must never request the root page, another app's
     # assets, the real-time API, or the root-scoped offline worker.
-    base = "http://127.0.0.1:49288/college/"
+    prefix = "/college/"
+    base = host.origin + prefix
     files = release.website(file.read_bytes())
     p = b.new_page(has_touch=True, viewport={"width": 740, "height": 360})
     wrong = []
 
+    # Send the full game over loopback. Fulfilling a 50 MB page over the
+    # browser automation pipe re-encodes it and can time out before load.
+    class Static(Probe):
+        def dispatch(self):
+            name = self.path.removeprefix(prefix) or "index.html"
+            if not self.path.startswith(prefix) or name not in files:
+                wrong.append(self.path)
+                return self.canned(b"", status=404)
+            mime = "image/png" if name.endswith(".png") else ("text/html;charset=utf-8"
+                    if name.endswith(".html") else "application/manifest+json")
+            return self.canned(files[name], mime=mime)
+
+        do_GET = do_HEAD = do_POST = dispatch
+
+    host.RequestHandlerClass = Static
+
     def local(r):
         url = r.request.url
-        if url.startswith(("data:", "blob:")):
+        if url.startswith((base, "data:", "blob:")):
             return r.continue_()
-        name = url[len(base):] or "index.html"
-        if not url.startswith(base) or name not in files:
-            wrong.append(url)
-            return r.abort()
-        mime = "image/png" if name.endswith(".png") else ("text/html;charset=utf-8"
-                if name.endswith(".html") else "application/manifest+json")
-        r.fulfill(body=files[name], content_type=mime)
+        wrong.append(url)
+        return r.abort()
 
     try:
         p.route("**/*", local)
@@ -377,7 +389,10 @@ def verify(p, c, h, output, errors):
     assert p.locator("#installHint").is_hidden() and not js(p, "campusCopy.canInstall")
     assert js(p, "joinCampus&&!net.status().online&&profile.kp===37&&profile.name==='凌水校园猫'&&profile.arrived")
     p.locator("#fastStart").tap()
-    assert js(p, "activeScene==='walk'&&net.status().waiting&&!net.status().online&&passable(walker.x,walker.z,.3)")
+    # Offline entry also waits for the browser's fullscreen transition.
+    p.wait_for_function("""sessionEval("activeScene==='walk'&&!metrics.turnPhone")""")
+    assert p.evaluate("campusScreen.handheld && campusScreen.full")
+    assert js(p, "net.status().waiting&&!net.status().online&&passable(walker.x,walker.z,.3)")
     assert not h.peers
     js(p, "profile.kp+=4;saveProgress();dispatch('settings');dispatch('settingsTab','save')")
     p.locator("#page [data-campus-copy]").scroll_into_view_if_needed()
@@ -467,7 +482,8 @@ def run(output):
                 assert not local.locator("link[rel=manifest]").count()
                 assert not local.evaluate("navigator.serviceWorker.getRegistrations().then(r=>r.length)")
             local.close()
-            static_site(b, page)
+            with server(page) as website:
+                static_site(b, page, website)
             # Use the gateway's actual insertion point inside the game scope.
             # A public-world page with the private feed must not offer a copy,
             # even if the server has added the normal offline metadata.
