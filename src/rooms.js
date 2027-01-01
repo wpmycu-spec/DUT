@@ -3011,7 +3011,8 @@ function* assembleRooms(B) {
     const R=shell('seven',5900,21.2,20.2,4.086,'hall','#efdfc8','#654a3d',3.297);
     const {b,h,l,a,planes}=R,ochre='#dd8f49',red='#b5362b',cream='#f0dfc4',walnut='#744333',
       menu=illustrated(seventhMenu),steamSources=[];
-    for(const s of sides)R.windows(s,12,14.208,.773,3.46);
+    const span=14.208;
+    for(const s of sides)R.windows(s,12,span,.773,3.46);
     for(let j=-3;j<=3;j++)for(let k=-3;k<=3;k++) {
       const x=3.092*k,z=2.68*j;
       b.cyl(x,h-.016,z,.091,.117,.04,'#bc9c73',10,'metal');
@@ -3102,12 +3103,52 @@ function* assembleRooms(B) {
       p.sign(0,1.845,-.51,3.512,.35,'餐 具 回 收',walnut);
       R.block(6.771*s,9.415,4.303,1.163);
       fern(R,3.453*s,8.985,1.713);
-      for(const z of [-4.3,2.6]) {
-        const q=b.frame((a-.294)*s,z,-s*PI/2);
-        q.rod([0,2.461,-.256],[0,2.87,.276],.037,steel);
-        q.rod([0,2.87,.045],[0,2.87,.178],.37,black,16);
-        for(let i=0;i<12;i++)q.rod([0,2.87,.255],[.344*Math.sin(i*PI/6),2.87+.344*Math.cos(i*PI/6),.192],.007,steel,6);
-        q.rod([0,2.87,.182],[0,2.87,.261],.071,'#626663',10);
+      // Every third mullion is a pier. Its inner face is .445 m in
+      // from the wall, well clear of the glass and the upper louvres.
+      for(const z of [-span/4,span/4])
+        wallFan(b.frame((a-.445)*s,z,-s*PI/2),s*.41+z);
+    }
+    function wallFan(q,phase){
+      // The short arm meets the motor under the shaft. Pitch the whole
+      // assembly, including both guards, down towards the dining tables.
+      const c=Math.cos(.21),s=Math.sin(.21);
+      const pt=(x,y,d)=>[x,2.825+c*y-s*d,.318+s*y+c*d];
+      const polar=(r,t,d)=>pt(r*Math.cos(t),r*Math.sin(t),d);
+      q.box(0,2.519,.018,.144,.251,.044,'#45545a',0,'metal');
+      q.beam([0,2.483,.029],pt(0,-.047,-.148),.059,.069,steel);
+      q.rod(pt(0,0,-.211),pt(0,0,-.026),.086,black,6);
+      q.rod(pt(0,0,-.038),pt(0,0,.114),.062,'#334852',6);
+      // Folded steel rim, circular wires and the centre button share
+      // the room's face batch. The guard is open on both sides.
+      function band(r,d,u,v,n,color){
+        for(let i=0;i<n;i++){
+          const a=i*TAU/n,b=(i+1)*TAU/n;
+          q.face([polar(r,a,d),polar(r,b,d),polar(u,b,v),polar(u,a,v)],color,'metal');
+        }
+      }
+      const wire='#a8b4b2';
+      band(.368,-.043,.368,.042,24,'#52656a');
+      band(.368,.042,.353,.049,24,wire);
+      band(.247,.068,.238,.074,20,wire);
+      band(.151,.089,.142,.094,16,wire);
+      band(.068,.103,.055,.118,12,steel);
+      q.face(Array.from({length:12},(_,i)=>polar(.055,i*TAU/12,.118)),'#d2d8cf','metal');
+      for(let i=0;i<16;i++){
+        const a=i*TAU/16,x=Math.cos(a),y=Math.sin(a);
+        const at=(r,d,w)=>pt(r*x-w*y,r*y+w*x,d);
+        q.face([at(.051,.112,-.005),at(.364,.045,-.005),at(.364,.045,.005),at(.051,.112,.005)],wire,'metal');
+        if(i%2===0)q.face([at(.062,-.071,-.007),at(.368,-.037,-.007),
+          at(.368,-.037,.007),at(.062,-.071,.007)],'#4e636a','metal');
+      }
+      // Three swept blades. A thin, cambered leading edge catches the
+      // window light without filling the gaps between neighbouring tips.
+      const vane=[[.034,.05,.38],[.102,.16,.58],[.218,.36,.51],[.3,.52,.345],[.329,.61,.148]];
+      for(let k=0;k<3;k++){
+        const blade=([r,a,w],t)=>polar(r+(t?0:.009),phase+k*TAU/3+a+t*w,t?.019*t:.009);
+        for(let i=1;i<vane.length;i++)for(const t of [-1,0]){
+          const a=vane[i-1],b=vane[i];
+          q.facets([blade(a,t),blade(b,t),blade(b,t+1),blade(a,t+1)],t?'#345967':'#527888','metal');
+        }
       }
     }
     // Campus card reissue is available on the ground floor. A model only,
