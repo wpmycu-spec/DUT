@@ -224,7 +224,7 @@ def exercise(page, touch, output):
         press('#actionbar [data-act=map]')
     else:
         entry = page.locator('#utilities [data-act=handbook]')
-        assert entry.get_attribute('aria-label') == '取景点'
+        assert entry.get_attribute('aria-label') == '手册'
         assert entry.get_attribute('aria-keyshortcuts') == 'J'
         press('#utilities [data-act=handbook]')
         assert js("panelKey==='scenery'")

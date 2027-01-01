@@ -292,7 +292,7 @@ def check(page, out):
         js("updateHUD(true)")
         assert toggle.get_attribute('aria-expanded')=='true' and page.locator('#here').is_visible()
         journal=page.locator('#utilities [data-act=handbook]')
-        assert journal.inner_text().strip()==journal.get_attribute('aria-label')=='取景点'
+        assert journal.inner_text().strip()==journal.get_attribute('aria-label')=='手册'
         assert journal.evaluate('b=>b.scrollWidth<=b.clientWidth+1')
         journal.tap()
         assert js("panelKey==='scenery'")

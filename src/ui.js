@@ -320,13 +320,13 @@ function renderTools(){
  // Keep weather and settings mounted across player-count and travel updates.
  // A live refresh must not interrupt a tap or steal the keyboard focus.
  const actions=dom('utilityActions');
- const views=compactBtn('handbook','取景点','scenery','J','journal');
+ const book=compactBtn('handbook','手册','book','J','journal');
  const eye=compactBtn('immersive','沉浸','eye','H','circle-icon');
  const install=campusCopy.canInstall?compactBtn('offlineInstall','添加到桌面','phone','','install-game'):'';
  const rebuilt=paintTools('utilityActions',first+(touched?
-  '<div class="tool-tray">'+views+eye+mobileHUD.fullButton()+install+'</div>':
+  '<div class="tool-tray">'+book+eye+mobileHUD.fullButton()+install+'</div>':
   (a.online?compactBtn('chat','聊天','chat','↵','chat-quick'):'')+
-  compactBtn('camera','拍照','camera','P','photo-quick')+views+eye+install));
+  compactBtn('camera','拍照','camera','P','photo-quick')+book+eye+install));
  const peers=actions.firstElementChild;
  peers.classList.toggle('live',a.online);
  const label=peers.querySelector('span');
