@@ -56,6 +56,10 @@ python -B tools/build.py --campus-cast --out "$work/Play.html"
 - `$work/project/assets/campus.cast` 是 20 套校园造型的游戏包。米多岚复用仓库中的 `assets/midolan.glb`。如需重建，先按[米多岚说明](../midolan/README.md)在副本内操作。
 - 用支持 WebGL 2 与 `DecompressionStream` 的桌面浏览器打开 `$work/Characters.html`。如需横版图册，运行 `python tools/qinghe/album.py "$out" "$work/book"`，输出 `Characters.pdf` 和分图。
 
+`pack.py` 调用 `neckline.py`，从每套衣领原有的颈圈向头部网格下表面投射，在两者之间补出六圈带渐变权重的截面。中立姿势下头和肩的高度不变。原始 GLB 和导出图不包含这一步。检查下颌、耳后和领口时，请用刚生成的 `campus.cast` 重建画廊，再运行 `node tests/avatar_neck.cjs` 检查弯曲后的网格。
+
+在人物志中选「慢走 · 跑步 · 急停」，角色会在平地上从慢走加速到跑步和冲刺，停下后再起步。镜头会跟随角色，脚下仍按实际位移计算着地。点倍速可降到 0.25 倍，空格暂停，句号键前进 1/30 秒。暂停后用左右键切换可选角色，可以在同一机位对照这段动作的同一时刻。
+
 打开 `$work/Play.html` 可从湖边十人选角进入独立试玩存档。选角顺序由 `src/campus_cast.js` 决定，存档和联机沿用原来的槽位号。改顺序时只改显示列表，保留角色槽位。
 
 ## 检查动作并导出带动画的 GLB

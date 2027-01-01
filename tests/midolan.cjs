@@ -71,6 +71,29 @@ async function test(){
  assert.notEqual(copy.skeleton,surface.skeleton);
  assert.equal(copy.geometry,surface.geometry);
  assert.equal(decodes,1);
+ // A guest on the wire uses the same scheduler as a campus student.
+ // Her attached skeleton also follows changes to the world transform.
+ const jobs=[],view=new T.PerspectiveCamera(60,16/9,.18,900);
+ view.position.set(0,1.6,0);view.updateMatrixWorld();
+ const crew=buildAvatars({floor:()=>0,tick:f=>jobs.push(f),add(){}});
+ const visitor={id:'guest',look:p.look,x:0,y:0,z:-35,yaw:0,room:'',action:'idle'};
+ let clock=0;
+ function renderPeer(night){
+  crew.update([visitor],++clock/60,1/60,view);
+  for(const job of jobs)job(clock/60,1/60,{camera:view,night,person:{},mirrorWater:null});
+  const guest=crew.actor(visitor.id).getObjectByName('MidolanSurface');
+  crew.root.updateMatrixWorld();guest.skeleton.update();
+  if(!guest.skeleton.boneTexture)guest.skeleton.computeBoneTexture();
+  return guest;
+ }
+ for(let i=0;i<100;i++)renderPeer(0);
+ const guest=renderPeer(0),tex=guest.skeleton.boneTexture,ver=tex.version;
+ for(let i=0;i<60;i++)renderPeer(1);
+ assert.equal(tex.version-ver,15);
+ assert.equal(guest.material.color.r,1-.57);
+ visitor.action='run';visitor.x+=.01;renderPeer(0);
+ assert.equal(tex.version-ver,16);
+ crew.update([],clock/60);
  // Different distances must not replace the hero's shared GPU index.
  const peer=Midolan.create();
  const other=peer.mesh.getObjectByName('MidolanSurface');

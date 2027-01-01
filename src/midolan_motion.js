@@ -1,8 +1,10 @@
 // Midolan v015 was authored as seven four-second takes at 30 fps.
 // Both travelling takes include a full start and stop. Loop one steady
 // stride anchored on the left heel, preserving the dense foot IK keys.
-function midolanMotion(root,clips,trunk,limbs,modelScale=1){
-  const T=THREE,mixer=new T.AnimationMixer(root),moves=new Map();
+function midolanTakes(scene,clips){
+  const T=THREE;
+  const skin=scene.getObjectByName('MidolanSurface').skeleton,rest=skin.bones;
+  const names=new Map(rest.map((b,i)=>[b.name,i]));
   function stride(clip,start,frames){
     const duration=frames/30;
     const tracks=clip.tracks.map(source=>{
@@ -27,26 +29,150 @@ function midolanMotion(root,clips,trunk,limbs,modelScale=1){
     });
     return new T.AnimationClip(clip.name,duration,tracks);
   }
-  for(const clip of clips){
-    const name=clip.name.toLowerCase();
-    moves.set(name,{clip,action:null,weight:0,from:0});
+  // All seven takes target whole bone vectors or quaternions. Resolve
+  // their 268 distinct paths once for the decoded rig, in skeleton order.
+  const channels=[],slots=new Map();
+  for(const clip of clips)for(const track of clip.tracks){
+    if(slots.has(track.name))continue;
+    const [name,key]=track.name.split('.'),bone=names.get(name);
+    if(bone===undefined||!['position','quaternion','scale'].includes(key))
+      throw Error('Invalid Midolan track '+track.name);
+    slots.set(track.name,channels.length);
+    channels.push({bone,key,rotation:key==='quaternion'});
+  }
+  // Interpolants and their last sample belong to the take. Peers in the
+  // same phase share the exact result. A different time is always evaluated
+  // immediately, including subframes of the 240 Hz foot curves.
+  const samples=new Map();
+  function take(clip,travel){
+    const id=clip.name+(travel?'-stride':'');
+    if(samples.has(id))return samples.get(id);
+    if(travel)clip=clip.name==='Run'?stride(clip,51,20):stride(clip,38,28);
+    const tracks=clip.tracks.map(track=>{
+      const index=slots.get(track.name);
+      const curve=track.createInterpolant(new Float64Array(track.getValueSize()));
+      const lower=travel&&clip.name==='Run'&&/^(Pelvis|Hip|Thigh|Shin|Foot|Toe|Skirt)/.test(track.name);
+      return {index,curve,rotation:channels[index].rotation,lower};
+    });
+    const data={duration:clip.duration,tracks,time:NaN};
+    samples.set(id,data);
+    return data;
+  }
+  // The sole touches at the heel, metatarsals or upturned toe. Store
+  // those five points once in the unscaled v015 joint frames.
+  const soles=[];
+  for(const u of [1,-1]){
+    for(const [part,x,y,z] of [['Foot',.03846,0,-.0386],['Foot',.0363,0,.0495],
+      ['Toe',.03587,0,.0597],['Toe',.03137,.00369,.0849],['Toe',.03128,.00559,.10058]]){
+      const i=names.get(part+(u>0?'L':'R'));
+      soles.push({i,p:new T.Vector3(u*x,y,z).applyMatrix4(skin.boneInverses[i])});
+    }
+  }
+  let neutral;
+  function bindPose(root){
+    if(neutral)return neutral;
+    // The clone is still in its scaled showroom frame, before any take
+    // or player transform. Keep the shared bind vectors on the source rig.
+    root.updateWorldMatrix(true,true);
+    const inv=root.matrixWorld.clone().invert(),matrix=new T.Matrix4(),unit=new T.Vector3();
+    const initial=root.getObjectByName('MidolanSurface').skeleton.bones;
+    neutral=rest.map((b,i)=>{
+      const center=new T.Vector3(),base=new T.Quaternion();
+      matrix.multiplyMatrices(inv,initial[i].matrixWorld).decompose(center,base,unit);
+      const parent=b.quaternion.clone().multiply(base.clone().invert());
+      return {center,base,parent,p:b.position,q:b.quaternion};
+    });
+    return neutral;
+  }
+  // Hem and middle panels, all keyed relative to the pelvis.
+  const panels=['Front','Back'].map(edge=>['Hem','Mid'].map(row=>['','L','R'].map(suffix=>
+    names.get('Skirt'+row+edge+suffix))));
+  return {clips,channels,take,bindPose,soles,panels,rootScale:scene.scale,napeScale:rest[names.get('HairNape')].scale};
+}
+function midolanMotion(root,takes,trunk,limbs,modelScale=1){
+  const T=THREE,moves=new Map(),bones=root.getObjectByName('MidolanSurface').skeleton.bones;
+  const rest=limbs?takes.bindPose(root):null;
+  const targets=takes.channels.map(({bone,key})=>bones[bone][key]);
+  for(const clip of takes.clips)moves.set(clip.name.toLowerCase(),{
+    clip,take:null,time:0,speed:1,weight:0,from:0
+  });
+  const active=[],count=targets.length,refs=new Uint8Array(count);
+  const home=new Float64Array(count*4);
+  let sums,mixed;
+  function play(move){
+    for(const {index} of move.take.tracks){
+      if(!refs[index]++)targets[index].toArray(home,index*4);
+    }
+    move.weight=0;active.push(move);
+  }
+  function stop(i){
+    for(const {index} of active[i].take.tracks){
+      if(!--refs[index])targets[index].fromArray(home,index*4);
+    }
+    active[i].weight=0;active.splice(i,1);
+  }
+  function stopAll(){
+    while(active.length)stop(active.length-1);
+  }
+  function write(target,buf,k,rotation){
+    if(target.x!==buf[k]||target.y!==buf[k+1]||target.z!==buf[k+2]||rotation&&target.w!==buf[k+3])
+      target.fromArray(buf,k);
+  }
+  function mix(k,buf,start,weight,rotation){
+    if(rotation)T.Quaternion.slerpFlat(mixed,k,mixed,k,buf,start,weight);
+    else for(let i=0;i<3;i++)mixed[k+i]=mixed[k+i]*(1-weight)+buf[start+i]*weight;
+  }
+  function sample(dt){
+    // One take can write directly to the local bones. Only crossfades need
+    // running sums and the unkeyed part of the original bind transforms.
+    const single=active.length===1&&active[0].weight===1;
+    if(!single&&!sums){sums=new Float64Array(count);mixed=new Float64Array(4*count)}
+    for(const move of active){
+      const {take,speed,weight}=move;
+      let time=move.time+dt*speed;
+      if(time>=take.duration||time<0)time-=take.duration*Math.floor(time/take.duration);
+      move.time=time;
+      if(!weight)continue;
+      // The run's left and right mid-stance are about 2 and 12 frames
+      // into a 20-frame cycle. Move faster through support and give that
+      // time back to flight. Arms and the overall frequency are unchanged.
+      let lower=time;
+      if(move.warp){
+        lower+=move.warp*take.duration*Math.sin(4*Math.PI*(time/take.duration-.11));
+        if(lower<0)lower+=take.duration;
+        if(lower>=take.duration)lower-=take.duration;
+      }
+      if(time!==take.time||lower!==take.lower){
+        for(const t of take.tracks)t.curve.evaluate(t.lower?lower:time);
+        take.time=time;take.lower=lower;
+      }
+      if(single){
+        for(const t of take.tracks)write(targets[t.index],t.curve.resultBuffer,0,t.rotation);
+      }else for(const t of take.tracks){
+        const i=t.index,k=4*i,buf=t.curve.resultBuffer,prior=sums[i];
+        sums[i]=prior+weight;
+        if(!prior)mixed.set(buf,k);
+        else mix(k,buf,0,weight/sums[i],t.rotation);
+      }
+    }
+    if(!single)for(let i=0;i<count;i++){
+      if(!sums[i])continue;
+      const k=4*i,rotation=takes.channels[i].rotation;
+      if(sums[i]<1)mix(k,home,k,1-sums[i],rotation);
+      write(targets[i],mixed,k,rotation);
+      sums[i]=0;
+    }
   }
   // Seats and pedals have fixed dimensions and are not part of the seven
   // takes. Solve in the neutral character's metre space, then convert the
   // rotations to each bone's own (non-axis-aligned) Blender rest frame.
   function contacts(){
     const v=()=>new T.Vector3(),quat=()=>new T.Quaternion();
-    const unitX=v().set(1,0,0),unitY=v().set(0,1,0),homeScale=root.scale.clone();
-    const rig=Object.create(null),bones=[],inv=new T.Matrix4(),matrix=new T.Matrix4();
-    root.updateWorldMatrix(true,true);
-    inv.copy(root.matrixWorld).invert();
-    root.traverse(b=>{
-      if(!b.isBone)return;
-      const joint={b,p:b.position.clone(),q:b.quaternion.clone(),center:v(),base:quat(),parent:quat()};
-      matrix.multiplyMatrices(inv,b.matrixWorld).decompose(joint.center,joint.base,v());
-      joint.parent.copy(b.quaternion).multiply(quat().copy(joint.base).invert());
-      rig[b.name.replaceAll('.','')]=joint;
-      bones.push(joint);
+    const unitX=v().set(1,0,0),unitY=v().set(0,1,0),homeScale=takes.rootScale;
+    const rig=Object.create(null),inv=new T.Matrix4(),matrix=new T.Matrix4();
+    const joints=bones.map((b,i)=>{
+      const j={b,...rest[i]};rig[b.name.replaceAll('.','')]=j;
+      return j;
     });
     const {Pelvis,Spine,Neck,HairNape}=rig;
     const delta=v(),origin=v(),goal=v(),hint=v(),direction=v(),normal=v(),scratch=v();
@@ -300,9 +426,11 @@ function midolanMotion(root,clips,trunk,limbs,modelScale=1){
     }
     let gesture=0;
     function clear(){
-      if(gesture)for(const side of sides)for(const j of side.driven){
+      if(!gesture)return false;
+      for(const side of sides)for(const j of side.driven){
         j.b.quaternion.copy(j.prior);j.b.position.copy(j.priorPoint);
       }
+      return true;
     }
     function hands(s,t,request,dt,instant){
       if(!request&&!gesture)return;
@@ -322,7 +450,7 @@ function midolanMotion(root,clips,trunk,limbs,modelScale=1){
     // Local X closes each phalanx in the original glove. The shorter
     // fingers follow a smaller arc around the outer end of the grip.
     const grasp=[1.011,.134,.497, .397,.493,.334, .631,.559,.284, .547,.46,.392, .22,.444,.675];
-    const steering=quat(),napeScale=HairNape.b.scale.clone();
+    const steering=quat(),napeScale=takes.napeScale;
     const left=sides.find(side=>side.a.s>0),right=sides.find(side=>side.a.s<0);
     function solve(s,bike,crouch){
       gesture=0;
@@ -464,75 +592,307 @@ function midolanMotion(root,clips,trunk,limbs,modelScale=1){
         shift(rows[row][i],normal.multiplyScalar(seated));
       }
     }
-    return {solve,hands,clear,restore(){
+    // A parked bike, a settled seat or a reduced-motion gesture can stay
+    // fixed for many frames. Reuse only identical solver inputs, including
+    // every wrist and pedal anchor. No time or angle is quantised.
+    const last=[];
+    let cursor,match;
+    function check(value){
+      if(last[cursor]!==value){match=false;last[cursor]=value}
+      cursor++;
+    }
+    function xyz(v){check(v.x);check(v.y);check(v.z)}
+    function sameInputs(s,heldHands){
+      cursor=0;match=true;
+      const r=s.rig,chest=r[trunk];
+      check(s.torsoHeight);check(s.seat);check(s.studying);
+      check(s.electric);check(!!s.loan);check(s.pedal);check(s.steer);check(s.phase);
+      xyz(chest.position);xyz(chest.scale);xyz(chest.quaternion);
+      check(chest.quaternion.w);check(chest.rotation.x);
+      for(const a of limbs){
+        xyz(r[a.palm].position);
+        const shoe=r[a.shoe];
+        xyz(shoe.position);xyz(shoe.quaternion);check(shoe.quaternion.w);
+      }
+      if(heldHands){
+        root.updateWorldMatrix(true,false);
+        for(const x of root.matrixWorld.elements)check(x);
+      }
+      return match;
+    }
+    return {solve,hands,clear,sameInputs,restore(){
       root.scale.copy(homeScale);
       HairNape.b.scale.copy(napeScale);
-      for(const j of bones){j.b.position.copy(j.p);j.b.quaternion.copy(j.q)}
+      for(const j of joints){j.b.position.copy(j.p);j.b.quaternion.copy(j.q)}
     }};
   }
-  // Read bind frames while all seven actions are still at rest.
-  const contact=limbs?contacts():null;
-  let seated=false;
-  const active=[];
-  let current,previousId,blend=1;
+  // Locomotion loops have separate clocks from the seven full studio takes.
+  const walk={...moves.get('walk'),travel:true},run={...moves.get('run'),travel:true};
+  function cadence(speed,fast){
+    // At recorded speed the v015 support foot recedes by 1.03 / 2.05 m/s.
+    // Follow slow travel directly. Compress the very high map speeds.
+    if(fast)return speed<2.05?Math.max(.78,speed/2.05):1+.52*(1-Math.exp((2.05-speed)*.31));
+    return speed<1.37?Math.max(.5,speed/1.03):1.33+.152*(1-Math.exp((1.37-speed)*5));
+  }
+  const foot=new T.Vector3(),axis=new T.Euler(),q=new T.Quaternion();
+  const hips=bones.find(b=>b.name==='Pelvis'),spine=bones.find(b=>b.name==='Spine');
+  const neck=bones.find(b=>b.name==='Neck');
+  function clearance(side){
+    const count=takes.soles.length/2;
+    let low=Infinity;
+    for(let j=side*count;j<(side+1)*count;j++){
+      const {i,p}=takes.soles[j];
+      foot.copy(p);
+      for(let b=bones[i];b.isBone;b=b.parent)foot.multiply(b.scale).applyQuaternion(b.quaternion).add(b.position);
+      low=Math.min(low,foot.y);
+    }
+    return low;
+  }
+  function settle(){
+    // A blend of local rotations can extend one leg below both source
+    // poses. Lift only penetration, preserving the airborne frames.
+    hips.position.y-=Math.min(0,clearance(0),clearance(1));
+  }
+  // v015 reaches neutral shin pitch around frames 3 and 13 of the run.
+  // Rotate each segment about the world lateral axis in the rig's own
+  // frame, undoing the pitch at the next joint. Never stretch a bone.
+  const maxWarp=.041,world=new T.Quaternion();
+  const left=bones.find(b=>b.name==='FootL'),right=bones.find(b=>b.name==='FootR');
+  function swing(bone,child,angle){
+    q.set(Math.sin(angle*.5),0,0,Math.cos(angle*.5));
+    foot.copy(child.position).applyQuaternion(world);
+    const drop=foot.y-foot.applyQuaternion(q).y;
+    q.multiply(world).premultiply(world.invert());
+    bone.quaternion.multiply(q);
+    child.quaternion.premultiply(q.invert());
+    return drop;
+  }
+  function pulse(x){return Math.exp(-x*x)}
+  function extendStep(){
+    const angle=2*Math.PI*(run.take.lower/run.take.duration-.148);
+    const amplitude=.18*run.weight*run.warp/maxWarp;
+    const wave=amplitude*Math.sin(angle),support=Math.cos(angle);
+    const sprint=run.weight*run.boost;
+    let lift=0;
+    for(let side=1;side>=-1;side-=2){
+      const phase=side*support;
+      if(phase<=-.46&&!sprint)continue;
+      const w=Math.max(0,Math.min(1,(phase+.46)/.8));
+      let pitch=side*wave*(1+.4*phase)*w*w*(3-2*w),drop=0;
+      const ankle=side>0?left:right,shin=ankle.parent,thigh=shin.parent;
+      world.copy(hips.quaternion).multiply(thigh.parent.quaternion).multiply(thigh.quaternion);
+      if(sprint){
+        // At 9.4 m/s a planted foot travels 157 mm relative to the hips
+        // per 60 Hz frame. Lead into contact, push back from the hip, then
+        // fold the knee on recovery. Envelopes fitted to the v015 sole
+        // curves keep the long skirt clear and the upper take on time.
+        let t=run.time/run.take.duration+(side>0?0:.5);
+        t-=Math.floor(t+.09);
+        const drive=.364*pulse((t-.176)/.076)-.04*pulse((t-.024)/.025);
+        pitch+=sprint*(.155*pulse((t-.097)/.069)+.43*pulse((t-.46)/.16));
+        drop=swing(thigh,shin,sprint*drive);
+        world.copy(hips.quaternion).multiply(thigh.parent.quaternion).multiply(thigh.quaternion);
+      }
+      world.multiply(shin.quaternion);
+      drop+=swing(shin,ankle,pitch);
+      // Follow the planted foot a few mm into push-off. The other leg
+      // is airborne and outside the correction window.
+      if(phase>.5&&side*wave>0&&drop<0){
+        const s=2*phase-1;
+        lift=.4*drop*s*s;
+      }else if(phase>-.46)lift=Math.max(lift,drop);
+    }
+    hips.position.y+=lift;
+  }
+  // Capture the outgoing foot positions only on braking. Finish a short
+  // recovery step with one leg before transferring weight to the other.
+  // Positive while stopping, negative while releasing the correction on
+  // a quick re-press. The normal looping takes need no extra leg state.
+  let feet,landing=0;
+  function locate(f){
+    const ankle=f.ankle,shin=ankle.parent,thigh=shin.parent;
+    world.copy(hips.quaternion).multiply(thigh.parent.quaternion);
+    f.hip.copy(thigh.position).applyQuaternion(world).add(hips.position);
+    f.thigh.copy(world.multiply(thigh.quaternion));
+    f.u.copy(shin.position).applyQuaternion(world);
+    f.shin.copy(world.multiply(shin.quaternion));
+    f.v.copy(ankle.position).applyQuaternion(world);
+    f.y=f.hip.y+f.u.y+f.v.y;
+    f.z=f.hip.z+f.u.z+f.v.z;
+    if(landing>0)f.lift=clearance(ankle===left?0:1);
+  }
+  function stopStep(){
+    landing=1;
+    feet??=[left,right].map(ankle=>({ankle,hip:new T.Vector3(),u:new T.Vector3(),v:new T.Vector3(),
+      thigh:new T.Quaternion(),shin:new T.Quaternion()}));
+    for(const f of feet){
+      locate(f);
+      f.y0=f.lift;f.z0=f.z;f.dy=f.dz=0;
+    }
+    feet[0].last=feet[0].y0<feet[1].y0;
+    feet[1].last=!feet[0].last;
+  }
+  function plantStep(){
+    const clamp=x=>Math.min(1,Math.max(0,x));
+    let dip=0;
+    for(const f of feet){
+      locate(f);
+      const t=landing<0?clamp(blend*1.6):clamp((blend-(f.last?.49:0))/.51);
+      const ease=t*t*(3-2*t);
+      if(landing<0){
+        f.goalZ=f.z+f.dz*(1-ease);
+        f.goalY=f.y+f.dy*(1-ease);
+      }else{
+        // Both v015 ankle pivots rest at z = -30 mm in the idle take.
+        // Only lift a foot that still has ground to cover.
+        const step=Math.sin(Math.PI*t),amount=clamp(Math.abs(f.z0+.03)/.14);
+        f.goalZ=f.z0-(.03+f.z0)*ease;
+        f.goalY=f.y-f.lift+f.y0*(1-(f.last?clamp(blend*4):ease))+.03*amount*step*step;
+        f.dz=f.goalZ-f.z;
+        f.dy=f.goalY-f.y;
+      }
+      // Preserve the lateral track and the ankle's authored orientation.
+      const {u,v}=f,z=f.goalZ-f.hip.z;
+      f.a=Math.hypot(u.y,u.z);f.b=Math.hypot(v.y,v.z);
+      const length=f.a+f.b-.0012;
+      dip=Math.max(dip,f.hip.y-f.goalY-Math.sqrt(Math.max(.01,length*length-z*z)));
+    }
+    // Lower the pelvis to keep both targets in reach. Solve in the
+    // sagittal plane on each side with the original projected lengths.
+    dip=Math.min(.044,dip);
+    hips.position.y-=dip;
+    for(const f of feet){
+      const {u,v,a,b,ankle}=f,shin=ankle.parent;
+      const z=f.goalZ-f.hip.z,y=f.hip.y-dip-f.goalY;
+      const d=Math.max(.1,Math.min(a+b-.0004,Math.hypot(y,z)));
+      const sweep=Math.atan2(z,y);
+      const c=(a*a-b*b+d*d)/(2*d),h=Math.sqrt(Math.max(0,a*a-c*c));
+      const upper=sweep+Math.atan2(h,c),knee=f.hip.z+a*Math.sin(upper);
+      const shift=knee-f.hip.z-u.z;
+      f.front=Math.max(0,Math.min(knee-.136,.86*shift));
+      f.back=Math.max(0,Math.min(-knee-.07,-.86*shift));
+      world.copy(f.thigh);
+      swing(shin.parent,shin,Math.atan2(u.z,-u.y)-upper);
+      world.copy(f.shin);
+      swing(shin,ankle,Math.atan2(v.z,-v.y)-sweep+Math.atan2(h,d-c));
+    }
+    // The authored skirt follows the unmodified take. Move only the
+    // panels pushed by the extra knee motion, easing toward the waist.
+    world.copy(hips.quaternion).invert();
+    for(let i=0;i<2;i++){
+      const l=i?feet[0].back:feet[0].front,r=i?feet[1].back:feet[1].front;
+      if(!l&&!r)continue;
+      foot.set(0,.145,i?-1:1).applyQuaternion(world);
+      for(const [middle,left,right] of takes.panels[i]){
+        bones[middle].position.addScaledVector(foot,Math.max(l,r)*.96);
+        bones[left].position.addScaledVector(foot,l*.91);
+        bones[right].position.addScaledVector(foot,r*.91);
+        foot.multiplyScalar(.4);
+      }
+    }
+    if(landing<0&&blend>=1/1.6)landing=0;
+  }
+  // The controller already turns the feet. Bank from the waist and let
+  // the neck counter the roll while the gaze leads into the bend.
+  function balance(s,weight,speed){
+    const turn=weight*(s.turn||0),bank=turn*(.013+.0031*Math.min(8,speed));
+    const push=weight*(s.stride?.push||0)+run.weight*Math.min(.09,Math.max(0,speed-4)*.016);
+    if(Math.abs(turn)+Math.abs(push)<.0001)return;
+    spine.quaternion.premultiply(q.setFromEuler(axis.set(push*.66,.021*turn,-bank,'YXZ')));
+    neck.quaternion.premultiply(q.setFromEuler(axis.set(-push*.38,.035*turn,bank*.52,'YXZ')));
+  }
+  // Ordinary idle, walk, run and wave actions need no contact IK state.
+  let contact,seated=false,current,previousId,held,blend=1,rate=6;
   function pose(s,t,dt,fresh){
-    contact?.clear();
     const kind=s.motion||s.action;
     const bike=kind==='bike',crouch=kind==='crouch';
-    if(limbs&&(bike||crouch||kind==='sit'||kind==='idle'&&s.seat>0)){
+    const resting=limbs&&(bike||crouch||kind==='sit'||kind==='idle'&&s.seat>0);
+    const hands=s.fresh||kind==='heart'||kind==='photo'||kind==='cheer'||kind==='jump';
+    const still=!resting&&typeof reduceMotion==='function'&&reduceMotion()&&!(s.motionId&&kind!=='idle');
+    const heldHands=hands&&still&&blend===1&&!seated&&previousId===s.motionId;
+    if(limbs&&!fresh&&!s.fresh&&(resting||heldHands)){
+      contact??=contacts();
+      if(contact.sameInputs(s,heldHands)&&held===kind)return false;
+      held=kind;
+    }else held=null;
+    const clearing=contact?.clear();
+    if(resting){
       if(!seated){
-        mixer.stopAllAction();active.length=0;current=null;
+        stopAll();current=null;
         seated=true;
       }
+      contact??=contacts();
       contact.solve(s,bike,crouch);
       if(s.fresh)contact.hands(s,t,'fresh',dt,true);
-      return;
+      return true;
     }
     if(seated){contact.restore();seated=false}
-    const hands=s.fresh||kind==='heart'||kind==='photo'||kind==='cheer'||kind==='jump';
     const name=kind==='jump'?'step':hands?'idle':kind;
-    const move=moves.get(name)||moves.get('idle');
-    // Studio buttons play the entire original take, including the stops.
-    const run=name==='run',travel=!s.motionId&&(run||name==='walk');
-    const still=typeof reduceMotion==='function'&&reduceMotion()&&!(s.motionId&&kind!=='idle');
+    const gait=s.stride,speed=gait?.pace||0;
+    const moving=!s.motionId&&(name==='walk'||name==='run'||!hands&&kind==='idle'&&gait?.time>0&&!gait.stop);
+    const travel=moving&&(still||gait?.time!==0&&!gait?.stop);
+    // The map's default walk covers 5.6 m/s. Choose the take by actual
+    // speed. Distinct thresholds keep the gait stable near a gear change.
+    const fast=still||gait?.time===undefined?name==='run':
+      speed>(current===run?1.76:name==='run'?1.87:2.15);
+    const move=travel?(fast?run:walk):moves.get(moving?'idle':name)||moves.get('idle');
     const restart=s.motionId!==previousId;
     previousId=s.motionId;
-    if(fresh||restart||move!==current){
-      if(!move.action){
-        const clip=travel?stride(move.clip,run?51:38,run?20:28):move.clip;
-        move.action=mixer.clipAction(clip);
-      }
-      const a=move.action,old=current?.action;
-      const follow=travel&&old&&(old===moves.get('walk')?.action||old===moves.get('run')?.action);
-      const phase=follow?old.time/old.getClip().duration:0;
-      if(fresh||still){mixer.stopAllAction();active.length=0}
+    const changed=fresh||restart||move!==current;
+    if(changed){
+      move.take??=takes.take(move.clip,travel);
+      if(fresh||still)stopAll();
+      const old=active.find(m=>m.travel);
+      const phase=old?old.time/old.take.duration:0;
+      const ending=old&&!hands&&!s.motionId&&move===moves.get('idle')&&(walk.weight||run.weight);
+      rate=travel?(old?5.2:6.5):ending?3.7:6;
       blend=active.length?0:1;
-      if(!active.includes(move)){move.weight=0;active.push(move)}
-      for(const m of active)m.from=m.weight;
-      a.reset().play();
-      a.time=kind==='jump'?1.29:follow&&!fresh?phase*a.getClip().duration:0;
-      if(still&&name!=='idle')a.time=travel?a.getClip().duration*.25:2;
+      const returning=active.includes(move);
+      if(ending)stopStep();
+      else landing=old&&travel&&landing>0?-1:0;
+      if(!returning)play(move);
+      for(const m of active){m.from=m.weight;m.exit=m.speed}
+      // A released key can return before its take has faded out. Rewinding
+      // it would snap the still-visible wrist and ankle to the first frame.
+      if(!returning||restart||kind==='jump'||s.motionId)
+        move.time=kind==='jump'?1.29:travel?phase*move.take.duration:0;
+      if(still&&name!=='idle')move.time=travel?move.take.duration*.25:2;
       current=move;
     }
-    // Walk speed on the compressed campus can exceed 5 m/s. A bounded
-    // cadence avoids playing every footfall at five times recording speed.
-    const speed=s.stride?.pace||0;
-    current.action.timeScale=kind==='jump'?1.8:travel?
-      Math.max(.7,Math.min(1.44,.72+speed*(run?.056:.082))):1;
-    blend=Math.min(1,blend+dt*(travel?8:6));
+    current.speed=kind==='jump'?1.8:travel?cadence(speed,fast):1;
+    if(current===run){
+      run.warp=still?0:maxWarp*Math.min(1,Math.max(0,speed-2.2)/3.8);
+      run.boost=still?0:Math.min(1,Math.max(0,speed-5.8)/3.6);
+    }
+    // Keep the cadence current while paused. It becomes the outgoing
+    // action's playback speed if motion resumes on a crossfade.
+    if(!changed&&blend===1&&!hands&&!clearing&&(still||!dt))return false;
+    blend=Math.min(1,blend+dt*rate);
     const fade=blend*blend*(3-2*blend);
     for(let i=active.length-1;i>=0;i--){
       const m=active[i];
       if(m!==current&&blend===1){
-        m.action.stop();active.splice(i,1);
+        stop(i);
       }else{
         const target=m===current?1:0;
-        m.action.weight=m.weight=m.from+(target-m.from)*fade;
+        m.weight=m.from+(target-m.from)*fade;
+        // During a stop the two feet are returning to idle. Let the
+        // outgoing take drift slightly without starting a new step.
+        if(m.travel&&m!==current)m.speed=travel?
+          current.speed*m.take.duration/current.take.duration:m.exit*(1-.78*fade)*(landing>0?.08:1);
       }
     }
-    mixer.update(still?0:dt);
+    if(blend===1)landing=0;
+    sample(still?0:dt);
+    if(!still&&!s.motionId&&(walk.weight||run.weight)){
+      if(run.weight&&run.warp)extendStep();
+      if(landing)plantStep();
+      if(blend<1&&landing<=0)settle();
+      balance(s,walk.weight+run.weight,speed);
+    }
+    if(hands&&limbs)contact??=contacts();
     contact?.hands(s,still?0:t,s.fresh?'fresh':hands&&kind,dt,still||fresh||s.fresh);
+    return true;
   }
-  pose.mixer=mixer;
   return pose;
 }

@@ -3,7 +3,7 @@
 const gallery=(()=>{
  const el=id=>document.getElementById(id),roster=JSON.parse(el('roster').textContent);
  const view=el('view'),cards=el('cards'),moves=el('moves');
- const order=['idle','wave','heart','walk','run','bike','sit','crouch','photo','cheer','jump','turn','peace','step'];
+ const order=['gait','idle','wave','heart','walk','run','bike','sit','crouch','photo','cheer','jump','turn','peace','step'];
  const still=matchMedia('(prefers-reduced-motion: reduce)').matches;
  const dressing={alumna:['qinghe','graduate'],graduate:['chenzhou','graduate'],
                   bride:['yuning','gown'],groom:['chenzhou','suit']};
@@ -14,6 +14,33 @@ const gallery=(()=>{
  let width=1,height=1,frame=0,previous=0,advance=true,paused=still,spinning=false;
  let yaw=0,target=0,pitch=0,zoom=0,zoomGoal=0,drag=null;
  let panX=0,panY=0,span=1,rate=1,tabbing=false;
+ let lane=null,velocity=0;
+
+ // A normal walking actor travels across level ground. Move its parent
+ // back by the same distance to keep the camera on the turntable. This
+ // exercises world-space contacts, including Midolan's retargeted steps.
+ function walk(dt){
+  if(!lane){
+   const root=new T.Group();
+   st.s.add(root);
+   lane={root,model:buildAvatars({add:o=>root.add(o),tick(){},floor:()=>0})};
+  }
+  // Split a slow preview or a manual 30 Hz step into controller samples.
+  const count=Math.max(1,Math.ceil(dt*60-1e-8)),h=dt/count;
+  for(let i=count-1;i>=0;i--){
+   const t=(local-i*h+1e-9)%6;
+   const target=t<.3?0:t<1.9?1.45:t<3?5.6:t<3.85?9.4:t<4.5?0:t<5.2?5.6:0;
+   if(target<=5.6)velocity=Math.min(5.6,velocity);
+   const change=(target-velocity)*(1-Math.exp(-26.6*h));
+   const distance=target*h-change/26.6;
+   velocity+=change;
+   if(velocity<.028)velocity=0;
+   player.z+=distance;
+   player.action=target>5.6&&distance>3.28*h?'run':distance>.17*h?'walk':'idle';
+   lane.root.position.z=-player.z;
+   lane.model.update([player],time-i*h,h);
+  }
+ }
 
  function fillGroup(playable){
   group=roster.filter(c=>c.playable===playable);
@@ -30,9 +57,16 @@ const gallery=(()=>{
  }
  function go(key,instant=false){
   if(!selected)return;
+  if(move==='gait'&&lane)lane.model.update([],time,0);
+  if(key==='gait'){
+   st.model.update([],time,0);
+   velocity=0;
+  }
   if(key==='turn')spin(false);
   move=key;local=0;serial++;advance=true;
   if(player){
+   player.y=player.z=0;
+   player.inspectFace=false;
    player.action=['turn','peace','step'].includes(key)?'idle':key;
    player.motion=key;player.motionId=serial;
   }
@@ -42,7 +76,8 @@ const gallery=(()=>{
   st.stage.scale.set(radius,1,radius);st.ring.scale.set(radius,radius,1);
   for(const b of moves.children)pressed(b,b.value===key);
   if(key!=='idle')zoomGoal=0;
-  if(key==='bike'||key==='sit')orbit(key==='bike'?-.99:-.59,instant);
+  if(key==='gait')orbit(-PI/2,instant);
+  else if(key==='bike'||key==='sit')orbit(key==='bike'?-.99:-.59,instant);
   else if(instant)orbit(-.32,true);
   if(instant||paused)zoom=zoomGoal;
   redraw();
@@ -80,19 +115,24 @@ const gallery=(()=>{
    if(figure&&!['idle','turn'].includes(m))continue;
    if((m==='peace'||m==='step')&&key!=='midolan')continue;
    const b=document.createElement('button');
-   b.textContent=studioMoves[m][0];b.value=m;
+   b.textContent=m==='gait'?'慢走 · 跑步 · 急停':studioMoves[m][0];b.value=m;
    b.onclick=()=>{if(paused)pause(false);go(m)};
    moves.append(b);
   }
   // The arrow keys are for comparing silhouettes. Keep the lens, orbit,
   // and any shared gesture when the previous character leaves the stage.
-  const angle=target,close=zoomGoal;
+  const angle=target,close=zoomGoal,phase=local%6;
   if(!compare)pitch=panX=panY=0;
   spin(false);
   go(compare&&Array.from(moves.children).some(b=>b.value===move)?move:'idle',true);
   if(compare){
    target=yaw=angle;
    zoomGoal=zoom=close;
+   // A paused comparison should stay on the same part of the stride.
+   // Rebuild the new actor's contact history for at most one short lap.
+   if(paused&&move==='gait'&&phase>.001){
+    local=phase;walk(phase);advance=false;
+   }
   }
  }
  function offset(i){choose(group[(group.indexOf(selected)+group.length+i)%group.length].key,true)}
@@ -122,6 +162,7 @@ const gallery=(()=>{
  }
  function update(dt){
   local+=dt;time+=dt;
+  if(move==='gait'&&player)return walk(dt);
   if(figure){
    const beat=(time+1.7)%4.8;
    figure.pose({time,dt,head:[.008*Math.cos(time*2.2),.061*Math.sin(time*1.6),.011],
@@ -147,7 +188,7 @@ const gallery=(()=>{
   const amount=(far-span)/(far-near);
   // A seated or pedalling face can be a whole head below and in front
   // of the neutral pose. Follow its true centre even at a side angle.
-  const actor=figure?figure.mesh:st.model.actor('self');
+  const actor=figure?figure.mesh:(move==='gait'?lane:st).model.actor('self');
   if(amount<=0||!studioHead(actor,who.key,eyes,point))point.set(0,eyes*h,0);
   const focus=centre+(point.y+.012*h-centre)*amount+panY;
   const tilt=.068*(1-Math.min(1,amount))+pitch;

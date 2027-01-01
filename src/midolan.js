@@ -5,24 +5,94 @@ const Midolan=(()=>{
  const T=THREE;
  let source,resource,pending,failed=false;
  const available=typeof DecompressionStream==='function'&&typeof document!=='undefined';
+ const pause=()=>globalThis.scheduler?.postTask?.(()=>{})??new Promise(done=>setTimeout(done,0));
+ function unpack(data){
+  // Each base64 block ends on a complete quartet. Feed the inflater
+  // directly, without an extra 6 MB binary string or compressed Blob.
+  let offset=data.indexOf(',')+1,tick=performance.now();
+  const stream=new ReadableStream({
+   async pull(sink){
+    if(performance.now()-tick>6){
+     await pause();
+     tick=performance.now();
+    }
+    const end=offset+256*1024,text=data.slice(offset,end);
+    let bytes;
+    if(Uint8Array.fromBase64)bytes=Uint8Array.fromBase64(text);
+    else{
+     const raw=atob(text);
+     bytes=new Uint8Array(raw.length);
+     for(let i=0;i<raw.length;i++)bytes[i]=raw.charCodeAt(i);
+    }
+    sink.enqueue(bytes);
+    offset=end;
+    if(offset>=data.length)sink.close();
+   }
+  });
+  return new Response(stream.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();
+ }
+ // The 4096² WebP can finish with a large pixel copy on the UI thread.
+ // Match Three's ImageBitmapLoader options and transfer the bitmap once.
+ async function decodeAtlas({data}){
+  try{
+   const image=await createImageBitmap(data,{premultiplyAlpha:'none',colorSpaceConversion:'none'});
+   postMessage(image,[image]);
+  }catch{postMessage(null)}
+ }
+ function prepareAtlas(parser){
+  const original=parser.textureLoader;
+  if(!original?.isImageBitmapLoader||typeof Worker==='undefined')return;
+  parser.textureLoader={
+   isImageBitmapLoader:true,
+   async load(url,ready,...rest){
+    if(!url.startsWith('blob:'))return original.load(url,ready,...rest);
+    let script,worker,timer,image;
+    try{
+     // The loader supplies a local Blob URL for v015's embedded image.
+     const blob=await (await fetch(url)).blob();
+     script=URL.createObjectURL(new Blob(['onmessage=',decodeAtlas],{type:'text/javascript'}));
+     worker=new Worker(script);
+     image=await new Promise(resolve=>{
+      worker.onmessage=({data})=>resolve(data);
+      worker.onerror=e=>{e.preventDefault();resolve(null)};
+      worker.onmessageerror=()=>resolve(null);
+      timer=setTimeout(resolve,16000);
+      worker.postMessage(blob);
+     });
+    }catch{
+     // A restrictive host can block local workers.
+    }finally{
+     clearTimeout(timer);worker?.terminate();
+     if(script)URL.revokeObjectURL(script);
+    }
+    if(image){await pause();ready(image)}
+    else original.load(url,ready,...rest);
+   }
+  };
+ }
  async function decode(){
   if(!source&&document.readyState==='loading')
    await new Promise(done=>document.addEventListener('DOMContentLoaded',done,{once:true}));
   if(!source)throw Error('Missing Midolan model');
-  const text=source.slice(source.indexOf(',')+1);
+  // A newly visible peer can request this in the middle of a frame.
+  await pause();
+  const packed=unpack(source);
   source=null;
-  let bytes;
-  if(Uint8Array.fromBase64)bytes=Uint8Array.fromBase64(text);
-  else{
-   // Uint8Array.from(string, ...) first expands the entire model into
-   // millions of single-character array entries in older browsers.
-   const raw=atob(text);
-   bytes=new Uint8Array(raw.length);
-   for(let i=0;i<raw.length;i++)bytes[i]=raw.charCodeAt(i);
-  }
-  const stream=new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'));
-  const buffer=await new Response(stream).arrayBuffer();
-  const {scene,animations,parser}=await new MidolanThree.GLTFLoader().parseAsync(buffer,'');
+  const buffer=await packed;
+  await pause();
+  const loader=new MidolanThree.GLTFLoader();
+  // Give the browser a rendering opportunity between the seven takes.
+  // Three still parses all channels and starts the image in parallel.
+  let queue=Promise.resolve();
+  loader.register(parser=>({
+   name:'MidolanTakes',
+   beforeRoot(){prepareAtlas(parser);return pause()},
+   loadAnimation(i){
+    return queue=queue.then(pause).then(()=>parser.loadAnimation(i));
+   }
+  }));
+  const {scene,animations,parser}=await loader.parseAsync(buffer,'');
+  await pause();
   const surface=scene.getObjectByName('MidolanSurface');
   if(surface?.skeleton?.bones.length!==175||animations.length!==7||
      surface.geometry.index.count!==76842*3||!surface.material.map)throw Error('Invalid Midolan bundle');
@@ -54,7 +124,9 @@ const Midolan=(()=>{
   // Crown of the v015 hair, excluding horns. Match the campus reference
   // height so that all ten entries share the same 5 cm height increments.
   const scale=1.65/1.6376;
-  return {scene,animations,hull,map,scale,levels};
+  const takes=midolanTakes(scene,animations);
+  await pause();
+  return {scene,takes,hull,map,scale,levels};
  }
  function load(){
   if(!available)return Promise.resolve(false);
@@ -102,7 +174,7 @@ const Midolan=(()=>{
   return ink;
  }
  function create(trunk,head,hair,limbs,lighting={value:0},lod=0){
-  const {scene,animations,hull,map,scale,levels}=resource;
+  const {scene,takes,hull,map,scale,levels}=resource;
   const root=MidolanThree.clone(scene),mesh=new T.Group();
   mesh.name='Midolan';mesh.userData.campusCast='midolan';
   mesh.add(root);
@@ -112,8 +184,25 @@ const Midolan=(()=>{
   body.material=surface;
   surface.onBeforeCompile=campusJoints.skin;
   surface.customProgramCacheKey=()=> 'midolan-color-v1';
-  body.skeleton.computeBoneTexture=campusJoints.texture;
-  body.skeleton.update=campusJoints.update;
+  const skeleton=body.skeleton;
+  skeleton.computeBoneTexture=campusJoints.texture;
+  // The attached rig includes the actor's world transform. Repeated
+  // camera passes can reuse a pose only while that transform also agrees.
+  const joint=skeleton.bones[0],world=new T.Matrix4();
+  const updateWorld=joint.updateMatrixWorld;
+  let dirty=true,upload=true;
+  joint.updateMatrixWorld=function(force){
+   if(!dirty&&world.equals(root.matrixWorld))return;
+   updateWorld.call(this,force);
+   world.copy(root.matrixWorld);
+   dirty=false;upload=true;
+  };
+  skeleton.update=function(){
+   // A caller may also have used updateWorldMatrix(true,true) directly.
+   if(!upload&&!dirty&&world.equals(root.matrixWorld))return;
+   campusJoints.update.call(this);
+   upload=false;
+  };
   const pen=new T.SkinnedMesh(hull,contour());
   pen.name='MidolanInk';
   pen.bind(body.skeleton,body.bindMatrix);
@@ -125,28 +214,30 @@ const Midolan=(()=>{
   for(const part of [body,pen]){
    part.boundingSphere=new T.Sphere(new T.Vector3(0,.86,0),1.46);
   }
-  const animate=midolanMotion(root,animations,trunk,limbs,scale);
+  const animate=midolanMotion(root,takes,trunk,limbs,scale);
   let lastNight=-1;
+  function tint(){
+   if(lastNight===lighting.value)return;
+   const n=lastNight=lighting.value;
+   surface.color.setRGB(1-.57*n,1-.51*n,1-.32*n);
+  }
   function level(value){
+   // A stationary remote wearer can hold a pose while the sun moves.
+   tint();
    body.geometry=levels[value]||levels[0];
    pen.visible=value===0;
   }
   level(lod);
   function pose(s,t,dt,fresh){
-   animate(s,t,dt,fresh);
+   if(animate(s,t,dt,fresh))dirty=true;
    if(!s.seat&&s.action!=='bike'&&s.action!=='crouch')
     s.yTop=s.obj.position.y+1.691*s.obj.scale.y;
   }
   function player(_trunk,_head,_hair,_limbs,state,t,dt,fresh){
-   if(lastNight!==lighting.value){
-    const n=lastNight=lighting.value;
-    surface.color.setRGB(1-.57*n,1-.51*n,1-.32*n);
-   }
+   tint();
    pose(state,t,dt,fresh);
   }
   function dispose(){
-   animate.mixer.stopAllAction();
-   animate.mixer.uncacheRoot(root);
    mesh.removeFromParent();
    body.skeleton.dispose();
    surface.dispose();pen.material.dispose();mesh.clear();
