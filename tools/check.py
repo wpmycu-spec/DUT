@@ -29,7 +29,7 @@ JOBS = {
         "node research_walks.cjs", "node academic_curbs.cjs", "node road_paint.cjs", "node streets.cjs", "node terrain.cjs", "node building_types.cjs", "node block_relief.cjs", "node district_skyline.cjs", "node terraced_windows.cjs", "node vehicle_details.cjs", "node tube_traffic.cjs",
         "node gait.cjs", "node people.cjs", "node crowd_pose.cjs", "node songbirds.cjs", "node student_details.cjs",
         "node people_perf.cjs --quick", "node hedges.cjs", "node hydrangeas.cjs",
-        "node avatar_fit.cjs", "node avatar_motion.cjs", "node avatar_passes.cjs", "node cat_model.cjs", "node cat_shelters.cjs", "node cat_camera.cjs",
+        "node gentian.cjs", "node avatar_fit.cjs", "node avatar_motion.cjs", "node avatar_passes.cjs", "node cat_model.cjs", "node cat_shelters.cjs", "node cat_camera.cjs",
         "node mobile_profiles.cjs", "node phone_clarity.cjs",
         "node season_canopy.cjs", "node district_planting.cjs", "node drive_apron.cjs", "node sprigs.cjs", "node streetlights.cjs", "node street_furniture.cjs", "node season_ground.cjs", "node season_hedges.cjs",
         "node field_residences.cjs", "node dorm_facades.cjs", "node entry_support.cjs", "node field_future.cjs",
@@ -63,7 +63,7 @@ JOBS = {
         "entry_hd.py 云游大工/云游大工.html --fine --view 1 --recover --width 1024 --height 624",
         "entry_hd.py 云游大工/云游大工.html --touch --quick --width 844 --height 390 --dpr 2",
         "release_browser.py --recover --touch", "release_browser.py --offline",
-        "portrait_browser.py",
+        "portrait_browser.py", "gentian_browser.py",
         "social_browser.py --webgl", "dorm_reunion.py --webgl", "camera_browser.py --webgl", "framing_browser.py --webgl",
     ],
     "deploy": ["hot_update.py", "ssh_release.py"],
@@ -93,7 +93,7 @@ def check(args):
                 command = ['node', 'tests/' + parts[1], *parts[2:]]
             else:
                 command = [sys.executable, '-B', '-X', 'utf8', '-u', 'tests/' + parts[0], *parts[1:]]
-            if args.soft and parts[0] in ('release_browser.py', 'performance.py', 'entry_hd.py'):
+            if args.soft and parts[0] in ('gentian_browser.py', 'release_browser.py', 'performance.py', 'entry_hd.py'):
                 command += ['--soft']
             if args.soft and parts[0] == 'coat_programs.py':
                 command += ['--channel', 'soft']

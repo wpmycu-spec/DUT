@@ -279,3 +279,36 @@
 .winter .turntable:before{background:radial-gradient(ellipse at 48% 48%,#ffe2c98a,transparent 68%),linear-gradient(transparent 68%,#1f396757)}
 .winter .proof{color:#152c4f}
 .winter .orbitKeys button{background:#fff9edeb;color:#223655}
+
+/* Fixed character outfits leave the player's height and enrolment editable. */
+#lookPage0 .genChoice{grid-column:span 2;gap:7px}
+.genChoice::before{content:"";width:9px;height:9px;transform:rotate(45deg);background:#6aaee9;box-shadow:inset 0 0 0 2px #bde4ff}
+.genChoice.chosen{background:#282739;border-color:#282739}
+.genNote,.genActive #lookPage0>.styleGroup:not(:first-child),
+.genActive #lookPage1>.styleGroup,.genActive #lookPage2>.styleGroup:has(.looks){display:none}
+#genActions,.genActive .genNote{grid-column:1/-1;display:block;margin-top:var(--space);padding:clamp(10px,2vh,20px);border:1px solid #cad6e1;border-radius:13px;background:linear-gradient(115deg,#edf5fa,#e0e8f4);color:#282739;font-size:14px;line-height:1.65}
+.genTitle{display:flex;align-items:baseline;gap:10px}
+.genTitle b{font:700 22px var(--song)}
+.genTitle small{color:#486384;letter-spacing:.09em}
+#genActions p{margin:4px 0 14px}
+#genActions .looks{grid-template-columns:repeat(4,minmax(0,1fr))}
+#genActions .chosen{background:#315682}
+#genActions .looks+.lookLabel{margin-top:11px}
+#genFace .looks{grid-template-columns:repeat(4,minmax(0,1fr));margin-top:12px}
+#genFace p{margin:12px 0 0}
+#genFace .chosen{background:#315682}
+#genFace .lookLabel{margin:12px 0 -7px}
+@container choices (max-height:270px){
+ #genActions{display:grid;grid-template-columns:60px minmax(0,1fr);align-items:center;gap:6px;padding:7px 9px}
+ #genActions .genTitle{grid-column:1/-1;line-height:1.1}
+ #genActions .genTitle b,#genFace .genTitle b{font-size:17px}
+ #genActions p,#genFace p{display:none}
+ #genActions .lookLabel,#genActions .looks{margin:0;font-size:13px}
+ #genFace{padding:6px 9px;line-height:1.2}
+ #genFace .looks,#genFace .lookLabel{margin:5px 0 0}
+}
+@container choices (max-height:155px){
+ #genActions .genTitle,#genFace .genTitle{display:none}
+ #genActions,#genFace{padding:3px 5px;gap:4px}
+ #genFace .looks{margin-top:2px}
+}

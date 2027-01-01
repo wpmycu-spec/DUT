@@ -15,7 +15,7 @@ from xml.etree import ElementTree
 root = Path(__file__).resolve().parent.parent
 src, assets, review, target = (root / name for name in ("src", "assets", "review", "云游大工"))
 modules = """core atlas footprints streetlights fittings shading sight grading maincourt teaching extra fountains libraries xishan sports lake
-wedding rooms fifth life songbirds student_mesh avatar cats ride score audio land blocks sprigs groves shrubs optics weather render streets content
+wedding rooms fifth life songbirds student_mesh gentian_mesh gentian avatar cats ride score audio land blocks sprigs groves shrubs optics weather render streets content
 mobility dorms west shops shuyang southroad westwing academic avenue terraces arrival guards
 quad bus pointer cycling roommates east courts shilin training""".split()
 game = """icons bindings player network map recovery school framing awards walkcard walkprint tours creator catcalling activities ui

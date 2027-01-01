@@ -439,6 +439,7 @@ function arrive(resume=false,lake=false){
   walker.third=!!(resume&&profile.third);
   if(resume)scenicWalk.resume(t)
  }
+ if(!resume&&isGentian(profile.look,profile.extra,profile.color))walker.third=profile.third=true;
  displayOff=profile.immersive;dom('backUI').hidden=!displayOff;queueDraw();
  profile.arrived=true;saveProgress();updateHUD(true);
  if(!resume)visitStop(lake?'lake':'west',true);

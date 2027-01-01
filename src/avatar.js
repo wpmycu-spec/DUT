@@ -42,6 +42,14 @@ function packWardrobe({look,extra,summer}){
   const slot=((look>>>13&7)===7?4:0)+frame;
   return {look:styleWith(styleWith(look,'outfit',slot),'frames',Math.max(1,extra)),extra:1};
 }
+// The studio encodes round glasses without headgear as extra=1, frames=0.
+// Use the alternate representation only for this exact fixed ensemble.
+// Older clients still see a silver-haired student in a long dress.
+const genLook=2|(5<<4)|(2<<7)|(5<<13)|(1<<16)|(1<<18)|(7<<20);
+const genColor=14;
+function isGentian(look,extra,color){
+  return color===genColor&&extra===0&&(look&~(7<<10))===genLook;
+}
 function masculineFace(face){return face===0||face===3}
 
 // Decode only the head or haircut requested for a close-up. Each source
@@ -404,7 +412,7 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
   // Joint centres are inside the sleeve cap. Both the pose solver and
   // the skin must use the same socket, including while reaching for props.
   const shoulderSpan=[.172,.153,.156,.178];
-  const shoulderOf=s=>staff?.18:shoulderSpan[s.design.face];
+  const shoulderOf=s=>staff?.18:s.gen?.096:shoulderSpan[s.design.face];
   const lipLine=-.13;
   const fit=new Float32Array(joints.length).fill(1);
   for(const a of limbs){
@@ -491,6 +499,7 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
   const shadowsBySkin=[0xe89675,0xeab6a0,0xe4936e,0xda9169,0xbb7350,0x94543b,0x723b2c,0x4a251f];
   const gripTints=[];
   function gripInk(tone,tag){
+    if(tone===8)return rgb(0x1c1a29);
     const shades=gripTints[tone]??=[];
     return shades[tag]??=rgb(studentDyes.skin[tone]).clone().lerp(rgb(shadowsBySkin[tone]),(tag-8)/31);
   }
@@ -630,7 +639,10 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
   }
   // The local fitting room and the local player each need only the
   // last face. Never retain a separate copy per visiting classmate.
-  let portrait;
+  let portrait,gentian;
+  function genRig(){
+    return gentian??=makeGentian({preview,joints,parents,head,hair,trunk,hem,waist,train,limbs,link});
+  }
   function buildTemplate(name,style,lod,look=0,worn=null,local=false){
     return finishTemplate(sew(name,style,lod,look,worn,local));
   }
@@ -643,6 +655,7 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
     // At medium and long distances eyewear and headgear are rigid to the
     // head. Build them into the very same indexed body, so an individual
     // keeps one skeleton and one body draw in both the main and mirror views.
+    if(name==='body'&&!staff&&(look&genCut))return yield* genRig().sew(lod);
     const reduced=!!worn,far=reduced&&lod===2;
     const officer=staff&&lod===0;
     const design=decodeStyle(look);
@@ -6408,7 +6421,7 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
   // A look excludes height (a rig transform), the garment dye, and separate
   // glasses. Index and shape buffers can then be shared by all matching
   // classmates, even if they change colours while standing together.
-  const tuckedHair=1<<18;
+  const tuckedHair=1<<18,genCut=1<<19;
   const wardrobe=new Map(),spare=new Map(),pending=new Map();
   let retained=0,scheduled=false;
   function remember(look,style,lod,layers,sku,fit){
@@ -6416,6 +6429,7 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
     fit.sku=sku;fit.look=look;fit.style=style;fit.lod=lod;fit.layers=layers;
     fit.refs=0;fit.dyes=[g];fit.bytes=g.index.array.byteLength+fit.tones.byteLength;
     for(const a of Object.values(g.attributes))fit.bytes+=a.array.byteLength;
+    for(const a of g.morphAttributes.position||[])fit.bytes+=a.array.byteLength;
     wardrobe.set(sku,fit);
     return fit;
   }
@@ -6492,7 +6506,7 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
     // Glasses are separate meshes. Reuse one of their masked-out bits
     // only in the local cut, so loose and tucked tails can coexist.
     const tuck=!lod&&s.extra===3&&style===1&&s.design.face===2;
-    const look=(s.look&~((7<<10)|(3<<18)))|(tuck?tuckedHair:0);
+    const look=(s.look&~((7<<10)|(3<<18)))|(s.gen?genCut:tuck?tuckedHair:0);
     const wornLayers=1+s.frames+4*s.extra,layers=pack?wornLayers:0;
     // The extra bit for summer clothing lives only in this local cache.
     const sku=outfitKey(look,style,lod,layers);
@@ -6598,7 +6612,12 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
   }
   function updateBones(){
     if(!preview&&this.poseRevision===revision)return;
-    // Each inverse bind matrix is identity.
+    if(this.gen){
+      campusJoints.update.call(this);
+      this.poseRevision=revision;
+      return;
+    }
+    // The other students are authored directly in bone space.
     const {bones,boneMatrices,boneTexture}=this;
     for(let i=0;i<bones.length;i++)bones[i].matrixWorld.toArray(boneMatrices,i*16);
     if(boneTexture){
@@ -6647,9 +6666,9 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
     const asset=name==='extra'?extras[s.extra]:name==='frames'?frames[s.frames]:
       loan?'rental':
       name==='bike'&&s.pack&&s.lod===2?'streetBike':name;
-    const skin=name==='bike'&&!s.lod?s.design.skin:0,key=s.style+32*s.lod+128*skin;
+    const skin=name==='bike'&&!s.lod?(s.gen?8:s.design.skin):0,key=s.style+32*s.lod+128*skin;
     let geometry;
-    if(name==='body')geometry=paintedBody(s.own,s.style&7);
+    if(name==='body')geometry=s.gen?s.own.g:paintedBody(s.own,s.style&7);
     else{
       if(mesh&&mesh.userData.asset===asset&&mesh.userData.key===key&&mesh.userData.loan===loan){mesh.visible=true;return}
       geometry=loan?rentalGeometry(loan,s.lod,skin):getGeometry(asset,s.style,s.lod,skin);
@@ -6665,7 +6684,11 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
       s.meshes[name]=mesh;s.obj.add(mesh);
     }
     if(name!=='body'){mesh.userData.asset=asset;mesh.userData.key=key;mesh.userData.loan=loan}
-    if(mesh.geometry!==geometry)mesh.geometry=geometry;
+    if(name==='body')mesh.material=s.gen?gentian.material:material;
+    if(mesh.geometry!==geometry){
+      mesh.geometry=geometry;
+      if(geometry.morphAttributes.position)mesh.updateMorphTargets();
+    }
     mesh.visible=true;
   }
   // Allocate the right size on the first pose. Keep the same skeleton
@@ -6741,7 +6764,7 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
     // Shift the pelvis onto the stance leg, counter-rotating relative
     // to the shoulders. The foot target remains fixed on the pavement.
     const size=staff?1:s.torsoHeight;
-    const x=side*spread,hipX=side*.087*size+s.shift;
+    const x=side*spread,hipX=side*(s.gen?.062:.087)*size+s.shift;
     if(foot){
       hipY+=side*s.shift*(.36-.17*s.rest);
       hipZ+=side*s.stride.drive*s.stride.power*.012;
@@ -7085,6 +7108,15 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
     // room than the elbow over flared hems, and less under a heavy sleeve.
     const bib=outfit===7&&!s.design.varsityTop;
     const ease=staff||satchel||robe?0:(male?.004:.014)+(bib?.008:outfit===4?.017:outfit===1||outfit===7?-.003:padded?.018:.013);
+    if(s.gen&&!s.seat&&(!i||!s.raise)){
+      // The puff ends above the elbow. Use the measured, shorter upper
+      // arm so the gloves clear both flounces throughout a walk.
+      const drive=g?.amount||0,up=theta-.103,down=tip+.114;
+      const elbow=.108+.035*drive,dy=.208+.176*(1-cos(up)),dz=-.176*sin(up);
+      poseArms(s,i,A,.171+.054*drive,dy-.184*cos(down),dz+.004-.184*sin(down),
+        elbow,dy,dz,down,u*.023*drive,-u*.14*drive);
+      return;
+    }
     const elbow=staff?.241:shoulder+.033+room*(satchel?.87:padded?.94:.52)+ease+.003*weight+.005*free;
     const upper=staff?.271:sqrt((male?.257:.246)**2-(elbow-shoulder)**2);
     const y=.384-upper*cos(theta),z=-upper*sin(theta);
@@ -7332,15 +7364,16 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
     return c;
   }
   // Keep the relaxed foot targets through the first and final steps.
-  function stanceWidth(s){return staff?.094:masculineFace(s.design.face)?.103:.083}
+  function stanceWidth(s){return staff?.094:s.gen?.027:masculineFace(s.design.face)?.103:.083}
   function stanceSide(s){
     const face=s.design.face;
     return (face===1||face===3?-1:1)*(s.flair<-.54?-1:1);
   }
   function stanceDepth(s,u){
-    return staff?.024:.024-u*stanceSide(s)*(masculineFace(s.design.face)?.032:.047);
+    return staff?.024:s.gen?0:.024-u*stanceSide(s)*(masculineFace(s.design.face)?.032:.047);
   }
   function standYaw(s,u,rest=s.groundedPose){
+    if(s.gen)return u*.016;
     return u*(.061+rest*((masculineFace(s.design.face)?.066:.052)-u*stanceSide(s)*.017));
   }
   // Derive the walk, jog and sprint from the distance the controller or
@@ -7530,6 +7563,7 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
     const angle=clamp(s.sway,-.46,.46);
     joint.rotation.set(.196+.072*abs(angle),angle*.32,angle,'ZXY');
   }
+  const inverseBody=new T.Quaternion();
   function animate(s,p,t,dt,fresh,immediate){
     const r=s.rig,A=actions.has(p.action)?p.action:'idle';
     const {face,features,mood,height,outfit}=s.design,masculine=!staff&&masculineFace(face);
@@ -7549,7 +7583,17 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
       if(staff||outfit===1||outfit===5||outfit===7)count=s.design.varsityTop?joints.length:armBones;
       else count=outfit===3?handBones:legBones;
     }
+    // Keep the dress sleeve on the twist-free forearm joint. The
+    // bike wrist sockets use the regular forearm in joint-local space.
+    if(s.gen)count=armBones;
     fitRig(s,count,dt);
+    if(!!s.skeleton.gen!==!!s.gen){
+      // Only Gen has a non-identity bind. The player and bike still
+      // share a single skeleton. Restore the campus bind on a change.
+      const target=s.gen?genRig().inverses:bindPose;
+      for(let i=0;i<s.rig.length;i++)s.skeleton.boneInverses[i]=target[i];
+      s.skeleton.gen=s.gen;
+    }
     const dy=p.y,theta=Number.isFinite(p.yaw)?p.yaw:0;
     const cs=cos(theta),sn=sin(theta);
     const outdoors=!preview&&!p.room&&p.x<4000&&typeof B.floor==='function';
@@ -7563,7 +7607,7 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
       // Scatter their gestures around a cycle without a random frame clock.
       s.flair=staff?0:2*(s.seed*22.806%1)-1;
     }
-    const moved=Math.hypot(p.x-s.x,p.z-s.z);
+    const moved=preview&&cycle&&s.gen?dt*3.8:Math.hypot(p.x-s.x,p.z-s.z);
     // The fastest downhill bicycle reaches 19.12 m/s and a boosted
     // flight can reach 126 m/s. Keep a hitch distinct from a teleport.
     const tracked=dt>.001&&moved<max(2,dt*(s.flying?130:cycle?21:17));
@@ -7786,7 +7830,7 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
       const lift=cycle?.018:.121*bend+((s.lod?.022:.005)+.2*s.heightDelta)*seat;
       const forward=(cycle?.087:.104*squat+.072*seat)+.4*overhang;
       fold.position.set(sway*.61,hipY+.023+.009*squat+lift,hipZ+forward);
-      fold.rotation.set(swingX-.017*twist,twist*.061,bodyRoll*.44);
+      fold.rotation.set(swingX+(s.gen&&!cycle?.032:0)-.017*twist,twist*.061,bodyRoll*.44);
       fold.scale.set(width,drape,reach+2.57*overhang+.018*bounce);
       // The shin pulls back as the knee pushes forward. A separate
       // depth and centre for the upper folds keep the bell from bulging.
@@ -7803,6 +7847,14 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
         band.position.set(0,(s.lod?.308:.25)-.03*(1-abs(pedal)),.001);
         band.rotation.set(-.336,0,.132*pedal);
         band.scale.set(1.154,.89,s.lod?1.448:1.42);
+        if(s.gen){
+          fold.scale.set(.97,.88,1.37);
+          fold.position.z=hipZ+.117;
+          band.position.y=.155-.026*(1-abs(pedal));
+          band.scale.set(1.07,.86,1.24);
+          r[train].scale.y=.78;
+          r[train].position.z=-.05;
+        }
       }else{
         band.position.set(0,.082*bend/fold.scale.y,(flex-.028*seat)/fold.scale.z);
         band.rotation.set(-.143*bend,0,0);
@@ -7819,13 +7871,14 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
     // Adult head dimensions vary less than stature. Carry the change
     // through the entire skull (including spectacles, lashes and hats),
     // keeping the lower neck fixed to its original collar seam.
-    const headFit=staff?1:.956-.31*s.heightDelta;
+    const headFit=staff?1:(s.gen?1:.956)-.31*s.heightDelta;
     const faceY=officer?patrol.y:staff?.566:headHeight[face]*.476*headFit;
     // The raised winter collar needs a little more clearance when
     // looking down. Keep the IK shoulder sockets fixed in every outfit.
     const headY=officer?patrol.height:staff?.656:outfit===2?.599:.59;
     r[head].scale.set(officer?patrol.x[(s.style>>3)&1]:staff?.393:headWidth[face]*headFit*.978,
       faceY,officer?patrol.z:staff?.47:.456*headFit);
+    if(s.gen)r[head].scale.set(.465*headFit,.47*headFit,.456*headFit);
     // Reach a little forward over the book. The raised collar needs
     // different clearance under each jaw, especially at the back of the neck.
     const lift=s.studying?(outfit===2?studyLift[face]:.008):0;
@@ -7881,6 +7934,15 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
       r[hair].rotation.set(fall+bounce*(.012+.067*swing),.029*nod-.23*look,-.042*twist-.33*tiltFace,'XYZ');
       r[hair].position.set(0,s.studying?.207*sin(r[hair].rotation.x):0,s.studying?-.017:0);
       r[hair].scale.set(1,s.studying?.904:1,1);
+    }
+    if(s.gen){
+      // The tail roots follow the head. The tips hang under gravity and
+      // stream back behind the shoulders when leaning into the handlebars.
+      r[hair].quaternion.copy(r[head].quaternion).invert().multiply(inverseBody.copy(r[trunk].quaternion).invert());
+      r[hair].rotateX((cycle?.29:seat?.22:.012)+.143*swing+.03*bounce*swing);
+      r[hair].rotateZ(.018*sin(time*2.1)+.035*twist);
+      r[hair].position.set(0,0,0);
+      r[hair].scale.set(1,(cycle?.76:1-.36*seat-.16*squat)/headFit,1);
     }
     if(staff&&s.lod)r[mouth].position.set(0,-.105,.204);
     else if(officer&&portraitFace===3)r[mouth].position.set(0,lipLine-.007,.2044);
@@ -8076,7 +8138,7 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
       // Continue the stride solver's pelvis tilt smoothly as both feet
       // come to rest, without moving either shoe on the ground.
       solveLeg(s,i,foot?hipY:hipY+u*balance*(.36-.17*rest),hipZ,fy,fz,turn,spread,cycle,heelRoll,foot);
-      if(!s.lod){
+      if(!s.lod||s.gen){
         if(staff||outfit===1||outfit===5||outfit===7)bendPose(s,a,outfit!==5);
         else if(outfit!==3){
           roundBend(r[a.leg],r[a.knee],r[a.thigh],r[a.shin],true);
@@ -8091,7 +8153,7 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
     r[mortar].scale.setScalar(capped?1:.001);
     r[chignon].scale.setScalar(capped?.001:1);
     if(capped)top=.319;
-    if(outfit===5)top=max(.296,top);
+    if(outfit===5)top=max(s.gen?.418:.296,top);
     s.yTop=axleHeight+(hipY+shoulderLift)*s.obj.scale.y+((headY*cos(lean)+top*faceY)*upright-r[head].position.z*sin(lean))*stature+.007;
     if(cycle||s.flying){
       r[head].updateWorldMatrix(true,false);
@@ -8110,8 +8172,20 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
       if(cheery)r[cheer].scale.multiplyScalar(max(.0001,smooth((progress-.55)/.31)));
     }
     show(s,'frames',!s.pack&&s.frames>0&&s.extra!==1);show(s,'letter',s.fresh);
+    if(s.gen){
+      if(preview&&A==='idle')gentian.rest(r);
+      gentian.eyes(r,gazeX*38+(preview&&p.expression==='look'?-.174:0),gazeY*38);
+    }
     show(s,'body',true);show(s,'extra',!s.pack&&!!s.extra);show(s,'bike',cycle);show(s,'heart',heart);
     show(s,'photo',shutter&&progress>=.662);show(s,'cheer',cheery);
+    if(s.gen&&!s.lod){
+      const lids=s.meshes.body.morphTargetInfluences;
+      for(let i=0;i<2;i++){
+        const b=preview&&p.expression==='closed'?1:preview&&p.expression==='wink'?i:
+          preview&&p.expression?0:shutter&&i?1:blink;
+        lids[2*i]=1-abs(2*b-1);lids[2*i+1]=max(0,2*b-1);
+      }
+    }
   }
   // A bounded pool keeps reconnects inexpensive. IDs remain opaque; no labels
   // or user-entered strings are ever rendered by these meshes.
@@ -8180,7 +8254,8 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
       s.stamp=serial;s.style=clamp(p.color|0,0,31);
       const raw=staff?0:clamp(p.look|0,0,0x7fffff),extra=staff?0:clamp(p.extra|0,0,3);
       const dress=p.costume==='graduate'?3:p.costume==='suit'?4:p.costume==='gown'?5:0;
-      const key=raw+(extra<<23)+(dress<<25);
+      const gen=!dress&&isGentian(raw,extra,s.style);
+      const key=raw+(extra<<23)+(dress<<25)+(gen?1<<27:0);
       if(s.appearance!==key){
         const outfit=unpackWardrobe(raw,extra);
         const look=dress?styleWith(styleWith(outfit.look,'outfit',dress),'bag',1):outfit.look;
@@ -8188,7 +8263,7 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
         s.look=look|(!dress&&outfit.summer?0x800000:0);
         s.design.sundress=!dress&&outfit.summer&&s.design.outfit===1;
         s.design.varsityTop=!dress&&outfit.summer&&s.design.outfit===7;
-        s.frames=s.design.frames;s.extra=outfit.extra;
+        s.gen=gen;s.frames=gen?0:s.design.frames;s.extra=outfit.extra;
         if((dress||s.design.outfit===3)&&s.extra>1)s.extra=0;
       }
       const d=camera?.position?camera.position.distanceToSquared(s.obj.position.set(p.x,p.y,p.z)):0;
@@ -8228,22 +8303,23 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
   // Update one colour buffer when the outfit changes, keeping one mesh.
   let worn=-1,lastPaint;
   function dressHands(person){
-    const look=person?.look|0,tone=look>>>7&7,dye=person?.color&7;
+    const look=person?.look|0,gen=isGentian(look,person?.extra,person?.color);
+    const tone=gen?8:look>>>7&7,dye=person?.color&7;
     const coat=person?.extra===1&&(look>>>18&3)?1:look>>>13&7;
     const loan=currentLoan();
     // Zero is the standard bicycle. Borrowed bars use the same five
     // styles as the parked and skinned frames, offset by one.
-    const model=loan?loan.model+1:0,id=model*512+coat*64+tone*8+dye;
+    const model=loan?loan.model+1:0,id=model*1024+coat*72+tone*8+dye;
     const paint=loan?.tint??0xebb434;
     if(id===worn&&paint===lastPaint)return;
     worn=id;lastPaint=paint;
     const gripFit=grips[model]??=buildTemplate('handlebar',model,0);
     grip.geometry=gripFit.g;
-    const short=coat===1||coat===5||coat===7;
+    const short=!gen&&(coat===1||coat===5||coat===7);
     grip.geometry.setDrawRange(0,short?gripFit.bare:Infinity);
-    const sleeve=coat===3?rgb(0x202638):coat===4?rgb(0x29324a):
+    const sleeve=gen?rgb(0x181726):coat===3?rgb(0x202638):coat===4?rgb(0x29324a):
       coat===6?rgb(0xe9eced):swatches[dye][0];
-    const edge=coat===3?swatches[dye][-stole-1]:coat===4||coat===6?rgb(cream):swatches[dye][1];
+    const edge=gen?rgb(0x35344a):coat===3?swatches[dye][-stole-1]:coat===4||coat===6?rgb(cream):swatches[dye][1];
     const attr=gripFit.g.attributes.color;
     for(let i=0;i<gripFit.tones.length;i++){
       const tag=gripFit.tones[i];
