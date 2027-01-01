@@ -339,7 +339,7 @@ const hedgeTips=(()=>{
   // The inserted vertices move out along their normals at close range.
   // Trace this shared shell once at full extension. A second ray against
   // the base shell below anchors both ends of the transition.
-  let extended;
+  let extended,envelope=1.215;
   if(fine){
    const {position,normal,uv}=fine.attributes;
    const outer=position.clone(),v=V3(),n=V3();
@@ -367,6 +367,8 @@ const hedgeTips=(()=>{
     // Keep the same eight attributes. The integer part stores the base
     // radius, just below the skin. Its fraction stores the outward travel.
     const deltaR=extended?seat(dir,axis,hand,extended)-support:0;
+    // Include both ends of the curved sockets, and the entire flower head.
+    envelope=max(envelope,radius,support,support+deltaR);
     const socket=floor(4096*support-.93)+.125+2*clamp(deltaR,0,.428);
     for(const [along,across,rib] of [[0,0,0],[.47,-.278,0],[.49,0,1],[.53,.292,0],[1,0,0]]){
      const pos=dir.clone().multiplyScalar(along?collar+.041*along:.796);
@@ -635,7 +637,12 @@ const hedgeTips=(()=>{
   const mesh=new T.Mesh(g,mat);
   mesh.name='近处冬青嫩枝';mesh.frustumCulled=false;mesh.visible=false;
   mesh.matrixAutoUpdate=false;scene.add(mesh);
-  return {g,mesh,attributes,reach,rounded,r:0,x:Infinity,z:Infinity,px:Infinity,pz:Infinity,stock:[],list:[]}
+  // Keep all nearby anchors in their original density order, even
+  // when the camera turns away from them between cell refreshes.
+  const anchors=attributes.map(a=>new T.BufferAttribute(new Float32Array(a.array.length),4));
+  return {g,mesh,attributes,anchors,envelope,radii:new Float32Array(maxCount),order:new Uint8Array(maxCount),
+    lens:mat4(),prior:mat4(),view:new T.Frustum(),bound:new T.Sphere(),
+    reach,rounded,r:0,x:Infinity,z:Infinity,px:Infinity,pz:Infinity,stock:[],list:[]}
  }
  function replenish(data,x,z,r,winter){
   data.x=x;data.z=z;data.r=r;data.winter=winter;
@@ -659,7 +666,7 @@ const hedgeTips=(()=>{
   }
   if(list.length>limit)list.sort((a,b)=>a.d-b.d);
   data.target=max(1.,(list.length>limit?sqrt(list[limit].d):r)-1.1);
-  const [origin,sizeSeed,coat]=data.attributes;
+  const [origin,sizeSeed,coat]=data.anchors;
   let count=0;
   for(let j=0;j<min(limit,list.length);j++){
    const {batch,i,head}=list[j];
@@ -680,12 +687,50 @@ const hedgeTips=(()=>{
    coat.setXYZW(count,c[i*4]/255,c[i*4+1]/255,c[i*4+2]/255,kind);
    count++
   }
-  for(const buf of data.attributes){
-   buf.clearUpdateRanges?.();
-   if(count)buf.addUpdateRange?.(0,count*buf.itemSize);
+  // Beds are clipped to 1.214 radii. The spring cups and florets
+  // protrude by less than 9 cm. A measured crown also carries sprays
+  // up to .435 m long that can fold, sway and sag at the tip.
+  for(let i=0;i<count;i++){
+   const scale=max(sizeSeed.getX(i),sizeSeed.getY(i),sizeSeed.getZ(i));
+   data.radii[i]=data.envelope*scale+(coat.getW(i)<-.5?.58:.09)
+  }
+  data.total=count;data.order.fill(255);data.lastReach=-1
+ }
+ function submit(data,p){
+  if(!data.total){data.g.instanceCount=0;return}
+  const {view,lens,prior,bound,anchors,attributes,order}=data;
+  // The main view alone draws the tips, after mirrors and shadows.
+  // Keep the complete list for position-only queries without a camera.
+  const projected=p===camera.position,range=projected?data.reach.value:0;
+  if(projected)lens.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse);
+  if(range===data.lastReach&&(!projected||lens.equals(prior)))return;
+  if(projected)view.setFromProjectionMatrix(prior.copy(lens));
+  data.lastReach=range;
+  const [origin,,coat]=anchors;
+  let n=0,dirty=false;
+  for(let i=0;i<data.total;i++){
+   if(projected){
+    const kind=coat.getW(i),reach=kind>1.5?min(flowerReach,range):range;
+    bound.center.fromBufferAttribute(origin,i);
+    // The vertex shader already collapses the entire plant at reach.
+    if(bound.center.distanceToSquared(p)>(reach+.015)**2)continue;
+    bound.radius=data.radii[i];
+    if(!view.intersectsSphere(bound))continue
+   }
+   if(order[n]!==i){
+    order[n]=i;dirty=true;
+    for(let k=0;k<3;k++)attributes[k].copyAt(n,anchors[k],i)
+   }
+   n++
+  }
+  data.g.instanceCount=n;
+  if(dirty)for(const buf of attributes){
+   // A cancelled draw can leave a longer prefix waiting to be uploaded.
+   const pending=buf.updateRanges?.[0],end=n*buf.itemSize;
+   if(pending)pending.count=max(pending.count,end);
+   else buf.addUpdateRange?.(0,end);
    buf.needsUpdate=true
   }
-  data.g.instanceCount=count
  }
  function hide(){if(pool)pool.mesh.visible=false}
  function update(p){
@@ -704,6 +749,7 @@ const hedgeTips=(()=>{
   a.range=changed||moved>1.1?a.target:clamp(a.target,a.range-moved,a.range+moved);
   a.reach.value=mix(.025,a.range,smooth((7.5-elevation)*.4));
   a.rounded.value=quality===2?1:0;
+  submit(a,p);
   a.mesh.visible=!!a.g.instanceCount
  }
  return {record,clipped,crown,topiary,hide,update}
