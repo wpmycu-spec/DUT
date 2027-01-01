@@ -3092,8 +3092,7 @@ function* assembleRooms(B) {
       const busy=z<0&&base<4||z>1&&base>6;
       if(busy||s<0)meal(R,x-.573,z+.143,.7845);
       if(busy)reader(R,x-.569,z+.717,PI,Math.round(base+z+11)%6,'eat');
-      p.box(.241,.872,-.137,.242,.176,.135,'#974734',0,'wood');
-      p.box(.241,.968,-.137,.112,.044,.046,ivory,0,'flat');
+      tissueBox(p.frame(.241,-.137,0,.784),s*Math.sin(x+z));
       R.block(x,z,2.323,1.966);
     }
     for(const s of sides) {
@@ -3107,6 +3106,35 @@ function* assembleRooms(B) {
       // from the wall, well clear of the glass and the upper louvres.
       for(const z of [-span/4,span/4])
         wallFan(b.frame((a-.445)*s,z,-s*PI/2),s*.41+z);
+    }
+    function tissueBox(p,fold){
+      // Stop the box below the rim. The bevel turns into a narrow
+      // slot, with the two lips of the folded sheet seated inside.
+      p.box(0,.088,0,.242,.176,.135,'#974734',0,'wood');
+      const ring=(x,z,r,y)=>[[-x+r,y,z],[x-r,y,z],[x,y,z-r],[x,y,-z+r],
+        [x-r,y,-z],[-x+r,y,-z],[-x,y,-z+r],[-x,y,z-r]];
+      let edge=ring(.121,.0675,.001,.173);
+      function lip(next,col){
+        for(let j=0;j<8;j++){
+          const k=(j+1)%8;
+          p.face([edge[j],edge[k],next[k],next[j]],col,'wood')
+        }
+        edge=next;
+      }
+      lip(ring(.123,.0695,.004,.18),'#5e3027');
+      lip(ring(.119,.0655,.004,.184),'#b56d48');
+      lip(ring(.075,.011,.009,.184),'#984936');
+      lip(ring(.069,.009,.008,.178),'#6c382b');
+      p.face(edge,'#3e2923','flat');
+      const sheet=(i,t)=>{
+        const x=i/3-1,bend=t*t;
+        const crease=Math.sin(7*x+fold);
+        return [.058*x+.013*bend*fold,
+          .179+t*(.041+.009*Math.cos(3*x+fold)+.006*crease),
+          (.004+.005*t)*crease-.004+.024*bend]
+      };
+      for(let i=0;i<6;i++)for(const [a,b,c] of [[0,.53,'#e7e1d0'],[.53,1,'#faf7ed']])
+        p.facets([sheet(i,a),sheet(i+1,a),sheet(i+1,b),sheet(i,b)],c,'flat')
     }
     function wallFan(q,phase){
       // The short arm meets the motor under the shaft. Pitch the whole
