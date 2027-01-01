@@ -54,13 +54,16 @@ python -B tools/build.py --campus-cast --out "$work/Play.html"
 
 - `$out/<角色名>/` 内有可编辑的 `.blend`、带骨架蒙皮的中立姿势 `.glb`、三视图 `panel.jpg`、正交图 `axis*.png` 和选角图 `card.webp`。
 - `$work/project/assets/campus.cast` 是 20 套校园造型的游戏包。米多岚复用仓库中的 `assets/midolan.glb`。如需重建，先按[米多岚说明](../midolan/README.md)在副本内操作。
+- 互动人物志会额外加载 `assets/gentian.cast`、`assets/reen.cast` 和两张同名选角卡。两位的打包方法见[角色制作说明](../../docs/发电机.md)。横版图册仍以原有的 21 套图纸为准。
 - 用支持 WebGL 2 与 `DecompressionStream` 的桌面浏览器打开 `$work/Characters.html`。如需横版图册，运行 `python tools/qinghe/album.py "$out" "$work/book"`，输出 `Characters.pdf` 和分图。
+
+在压缩前，`pack.py` 用 `proportions.py` 对 20 套校园造型的各档网格和关节一起做调整。`FIT` 依次给出膝高、肘高、手腕下移量（毫米）和头部横向缩放系数。晴禾保持原有的 495 毫米膝高。髋、脚底、眼高与角色身高均保留。修改肢体或裙长后，运行 `node tools/qinghe/lap.cjs assets/campus.cast 角色键名` 校准坐姿，更新 `src/campus_pose.js` 中对应的 `campusLapFits`，再用 `node tests/avatar_fit.cjs` 检查座位和踏板接触。
 
 `pack.py` 调用 `neckline.py`，从每套衣领原有的颈圈向头部网格下表面投射，在两者之间补出六圈带渐变权重的截面。中立姿势下头和肩的高度不变。原始 GLB 和导出图不包含这一步。检查下颌、耳后和领口时，请用刚生成的 `campus.cast` 重建画廊，再运行 `node tests/avatar_neck.cjs` 检查弯曲后的网格。
 
 在人物志中选「慢走 · 跑步 · 急停」，角色会在平地上从慢走加速到跑步和冲刺，停下后再起步。镜头会跟随角色，脚下仍按实际位移计算着地。点倍速可降到 0.25 倍，空格暂停，句号键前进 1/30 秒。暂停后用左右键切换可选角色，可以在同一机位对照这段动作的同一时刻。
 
-打开 `$work/Play.html` 可从湖边十人选角进入独立试玩存档。选角顺序由 `src/campus_cast.js` 决定，存档和联机沿用原来的槽位号。改顺序时只改显示列表，保留角色槽位。
+打开 `$work/Play.html` 可从湖边十二人选角进入独立试玩存档。选角顺序由 `src/campus_cast.js` 决定，存档和联机沿用原来的槽位号。改顺序时只改显示列表，保留角色槽位。
 
 ## 检查动作并导出带动画的 GLB
 

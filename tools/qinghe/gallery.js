@@ -296,7 +296,8 @@ const gallery=(()=>{
   };
   el('dismiss').onclick=()=>el('notices').close();
   const take=id=>{const m=el(id),v=m.textContent;m.remove();return v};
-  CampusCast.receive(take('cast'));Midolan.receive(take('guest'));
+  CampusCast.receive(take('cast'),{gentian:take('gentian'),reen:take('reen')});
+  Midolan.receive(take('guest'));
   if(!(await Promise.all([CampusCast.load(),Midolan.load()])).every(Boolean))throw Error('Models');
   st=portraitStudio();view.append(st.r.domElement);
   controls();choose(first.key);pause(paused);

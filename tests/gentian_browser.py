@@ -1,4 +1,4 @@
-"""Select both fitted guests and cycle from a saved profile in the offline game."""
+"""Check all three guests, then cycle and reload as the requested rider."""
 import argparse
 import sys
 from pathlib import Path
@@ -13,6 +13,8 @@ import view
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output", type=Path)
+    riders = {"gentian": (14, 0x58000A), "reen": (5, 0x58080B), "midolan": (6, 0x581009)}
+    parser.add_argument("--rider", choices=riders, default="gentian")
     parser.add_argument("--soft", action="store_true")
     args = parser.parse_args()
     if args.output:
@@ -60,6 +62,7 @@ def main():
             page.wait_for_selector("#rotatePhone[open]")
             page.set_viewport_size({"width": 740, "height": 360})
             page.wait_for_selector("#rotatePhone", state="hidden")
+
             def fits():
                 layout = page.locator("#lookPages").evaluate("""p=>({
                   content:p.scrollHeight,visible:p.clientHeight,width:p.scrollWidth,view:p.clientWidth,
@@ -71,6 +74,11 @@ def main():
 
             fits()
             shot("01-mobile")
+            option("tab1")
+            fits()
+            option("tab2")
+            fits()
+            option("tab0")
             page.set_viewport_size({"width": 940, "height": 520})
             fits()
             for key in ["midolan", "reen", "gentian"]:
@@ -102,13 +110,14 @@ def main():
             option("tab1")
             assert int(page.locator("#heightDial").input_value()) == 155
             option("tab0")
-            option("gentian")
+            option(args.rider)
             page.locator('#atelier [data-act="saveLook"]').tap()
             page.wait_for_function("JSON.parse(localStorage.getItem('dut.lingshui.walk.2')).arrived")
             in_game()
             first = save()
-            assert first["third"] and first["color"] == 14 and first["extra"] == 0
-            assert first["character"] == "gentian" and first["look"] == 0x58000A
+            color, look = riders[args.rider]
+            assert first["third"] and first["color"] == color and first["extra"] == 0
+            assert first["character"] == args.rider and first["look"] == look
             shot("02-entered")
             page.keyboard.down("w")
             page.wait_for_timeout(1650)
@@ -128,7 +137,8 @@ def main():
             restored = save()
             assert all(restored[k] == first[k] for k in ["look", "extra", "color", "third", "character"])
             shot("05-resumed")
-            print("PASS all three guest previews, Gen touch controls, poses, expressions, height, riding and saved appearance")
+            print("PASS all three guest previews, touch layout, poses, expressions, height,",
+                  args.rider, "riding and saved appearance")
         except Exception:
             if args.output:
                 page.screenshot(path=args.output / "error.png")

@@ -55,8 +55,8 @@ const Atelier=(()=>{
   }
   // Four horizontal rings below the fitted waist. Both skirts and the
   // overcoat follow the same continuous surface as the knees separate.
-  const levels=reen?[.977,.844,.706,.546,.39]:[1.016,.864,.721,.553,.343];
-  const radius=reen?[0,.122,.157,.205,.256]:[0,.124,.166,.209,.232];
+  const levels=reen?[.977,.856,.744,.637,.541]:[1.016,.864,.721,.553,.343];
+  const radius=reen?[0,.129,.167,.196,.212]:[0,.124,.166,.209,.232];
   const pins=[];
   for(let j=1;j<levels.length;j++)for(let i=0;i<sectors;i++){
    const sin=Math.sin(i*step),cos=Math.cos(i*step),key='Fold'+pins.length;
@@ -64,7 +64,16 @@ const Atelier=(()=>{
    pin(key,x,levels[j],z);
    pins.push({key,x,z,y:levels[j]-hip,j,sin,cos});
   }
-  return {key:data.key,data,reen,scale,rings:levels,pins,line,eye:line*scale,top:(line+(reen?.283:.208))*scale,
+  // The open coat has a separate facing on each side. Support the
+  // full width of its bows so the kneecap never pulls the knot apart.
+  const coat=[];
+  if(reen)for(const level of [.764,.571])for(let i=-3;i<=3;i++){
+   const key='Coat'+coat.length,a=.724*i,r=level>.7?.167:.242;
+   const x=r*Math.sin(a),z=-r*Math.cos(a);
+   pin(key,x,level,z);
+   coat.push({key,x,y:level-hip,z,front:Math.abs(i)/3,outer:Math.sign(i)});
+  }
+  return {key:data.key,data,reen,scale,rings:levels,pins,coat,line,eye:line*scale,top:(line+(reen?.283:.208))*scale,
    bones,names,anchors,levels:[],map:null};
  }
 
@@ -158,6 +167,18 @@ const Atelier=(()=>{
    bone.set([j===1?b.Torso:row-sectors+k,j===1?b.Torso:row-sectors+next,row+k,row+next],4*i);
    weight.set([upper-s,s,lower-t,t],4*i);
   }
+  function facing(i,x,y,z){
+   if(y>=.977)return tie(i,b.Torso);
+   // Blend across the back and stop at the open seam at either side.
+   const slot=Math.max(0,Math.min(6,3+Math.atan2(x,-z)/.724));
+   const j=Math.floor(slot),l=Math.min(6,j+1),f=slot-j;
+   const high=y>.764;
+   const row=b.Coat0+(high?0:7);
+   const w=Math.round(255*Math.min(1,high?(.977-y)/.213:(.764-y)/.193));
+   const s=Math.round((255-w)*f),t=Math.round(w*f);
+   bone.set([high?b.Torso:row-7+j,high?b.Torso:row-7+l,row+j,row+l],4*i);
+   weight.set([255-w-s,s,w-t,t],4*i);
+  }
   function dress(i,kind,k,x,y,z){
    switch(kind){
     case 'head':return tie(i,b.Skull);
@@ -169,10 +190,12 @@ const Atelier=(()=>{
      return tie(i,b.Lengths,b.Tips,smooth((.843-y)/.406));
     case 'Neck':return tie(i,b.Torso,b.Skull,smooth((y-line+.103)/.054));
     case 'Brooch':return tie(i,b.Torso,b.CapR,.42*smooth((-x-.067)/.103));
-    case 'Tier':case 'Dress':case 'Wrap':return panel(i,x,y,z);
+    case 'Wrap':return facing(i,x,y,z);
+    case 'Tier':case 'Dress':return panel(i,x,y,z);
     case 'Globe':return tie(i,b['Eye'+k]);
     case 'Boot':return tie(i,b['Shoe'+k]);
     case 'Leg':case 'Calf':{
+     if(reen&&y>.742)return tie(i,b['Thigh'+k],b.Waist,smooth((y-.742)/.147));
      const ankle=reen?.069:.162;
      if(y<ankle+.069)return tie(i,b['Shoe'+k],b['Calf'+k],smooth((y-ankle)/.069));
      return tie(i,b['Calf'+k],b['Thigh'+k],smooth((y-(reen?.385:.427))/.096));
@@ -303,11 +326,12 @@ const Atelier=(()=>{
    }
   }
   const upright=new T.Matrix4(),local=new T.Matrix4(),knees=[new T.Vector3(),new T.Vector3()];
-  const lap=reen?[0,.23,.58,.93,1]:[0,.22,.6,.986,1];
-  const drop=reen?[0,.061,.066,.044,-.097]:[0,.069,.078,.034,-.139];
-  const sideDrop=[0,.021,-.071,-.172,-.296];
+  const lap=reen?[0,.19,.586,.925,1]:[0,.19,.555,.955,1];
+  const tuck=new T.Matrix4(),roll=reen?[0,.234,.91,.42,.02]:[0,.17,.54,.44,.025];
+  const drop=reen?[0,.078,.087,.039,-.171]:[0,.072,.083,.063,-.198];
+  const sideDrop=reen?[0,.023,-.055,-.137,-.252]:[0,.021,-.071,-.171,-.317];
   const lead=[0,.14,.442,.886,1.05],width=[0,.109,.154,.19,.226];
-  const behind=[0,.008,-.049,-.108,-.17];
+  const behind=reen?[0,.006,-.031,-.062,-.12]:[0,.008,-.061,-.148,-.293];
   let sweep=0,fold=0;
   function drape(s,seat,activity){
    const {pins,scale}=pattern;
@@ -326,11 +350,11 @@ const Atelier=(()=>{
     const side=smooth(.5+sin*1.21);
     const knee=sin>0?left:right,other=sin>0?right:left;
     const l=lead[j],power=lap[j],lift=drop[j];
-    const front=smooth((cos+.12)/.9),outer=smooth((.45-cos)/1.45);
+    const front=smooth((cos+.114)/.764),outer=smooth((.45-cos)/1.45);
     // Move the leading edge ahead of a rising knee. The opposite hem
     // lifts less and falls back a fraction of a beat after foot contact.
     const zLeg=right.z+(left.z-right.z)*side;
-    const runner=Math.max(0,zLeg-.085,reach-.192);
+    const runner=Math.max(0,zLeg-(reen?.079:.035),reach-(reen?.192:.118));
     const trail=Math.max(0,-zLeg-.107);
     let dz=l*(front*runner*.947-outer*trail*.86-drag-wind*.21);
     let dy=l*(front*runner*.23+outer*trail*.205+wind*.059);
@@ -339,15 +363,15 @@ const Atelier=(()=>{
      // Project the apron over the thigh, then let the ruffles drop
      // past the knee. The rear gathers behind the hips on a saddle.
      const share=.5-.5*smooth(Math.abs(sin)*1.9);
-     const ky=knee.y+Math.max((other.y-knee.y)*share,other.y-knee.y-.143);
+     const ky=j===4?knee.y+(other.y-knee.y)*share:Math.max(knee.y,other.y-.034-.314*Math.abs(sin));
      const kz=knee.z+(other.z-knee.z)*share;
      const fz=power*(Math.max(.238,kz)+.036)+.064-.014*(j===4);
-     const fy=ky*power+lift;
+     const fy=ky*power+lift+(bike&&j<4?.019*smooth((ky+.226)/.168):0);
      const back=smooth(-cos/.96);
      const fySide=sideDrop[j]+.33*power*Math.max(-.175,ky);
-     const fyRear=bike?behind[j]:behind[j]*(1.44+.48*squat);
+     const fyRear=bike?behind[j]:behind[j]*(reen?.89:.84)+.078*squat*power;
      const targetY=fySide+(fy-fySide)*front+(fyRear-fySide)*back;
-     const targetZ=fz*(.418+.582*front)-(.418*fz+width[j])*back;
+     const targetZ=fz*(.395+.605*front)-(.395*fz+width[j])*back;
      const extra=Math.min(.064,Math.max(0,Math.abs(knee.x)-.047));
      const targetX=sin*(width[j]+extra*(.26+.81*power)+.026*front);
      dx+=bend*(targetX-x-dx);dy+=bend*(targetY-y-dy);dz+=bend*(targetZ-z-dz);
@@ -355,6 +379,9 @@ const Atelier=(()=>{
     // Keep local folds in full 3D. The lower rings stay near vertical
     // when the rider leans over the bars. The belt still follows the spine.
     const joint=m[key].copy(upright);
+    // Swing each band over the thigh. Turning its local normal with the
+    // fold leaves the outer layers above the lining on a horizontal lap.
+    if(bend)joint.multiply(tuck.makeRotationX(-bend*roll[j]*front));
     offset.set(scale*(x+dx),scale*(y+Math.max(dy,-y-e[13]/(height*scale)+.072)),scale*(z+dz));
     offset.applyMatrix4(upright);
     if(j===1){
@@ -365,6 +392,16 @@ const Atelier=(()=>{
      p.z+=.48*carry*((e[2]-upright.elements[2])*x+e[6]*y+(e[10]-upright.elements[10])*z);
     }
     joint.setPosition(offset);
+   }
+   for(const {key,x,y,z,front,outer} of pattern.coat){
+    const side=(outer>0?left:right),power=y<-.15?1:.45;
+    const lift=power*(.266-.204*front+.106*squat);
+    const catchAir=power*front*(.035+front*Math.max(.136,side.z*.55));
+    const dx=.039*power*bend*front*outer+power*sweep*.102;
+    const dy=bend*lift+.034*power*activity;
+    const dz=bend*catchAir-power*(drag+wind*.163);
+    offset.set(x+dx,Math.max(y+dy,-e[13]/(height*scale)+.172),z+dz).multiplyScalar(scale).applyMatrix4(upright);
+    m[key].copy(upright).multiply(tuck.makeRotationX(-.46*front*power*bend)).setPosition(offset);
    }
   }
   function layers(s,time,dt,fresh){

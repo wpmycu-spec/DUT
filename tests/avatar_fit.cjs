@@ -289,7 +289,9 @@ function proportions(){
     ...CampusCast.get(i%2?'chenzhou':'qinghe'),cut,costume:['graduate','graduate','gown','suit'][i]}));
   const actions=['idle','sit','bike','crouch','run','wave','cheer','photo'];
   let lengths=0,palms=0,shutters=0;
-  for(const who of [...CampusCast.residents,...events])for(let h=0;h<8;h++){
+  const guests=['gentian','reen'].map(CampusCast.get);
+  for(const who of [...CampusCast.residents,...events,...guests])for(let h=0;h<8;h++){
+    const guest=guests.includes(who);
     const id=(who.cut||who.key)+' '+studentDyes.height[h]+'cm';
     let rest;
     const person={...actor,look:who.look&~(7<<10)|h<<10,character:who.key,costume:who.costume};
@@ -300,10 +302,10 @@ function proportions(){
       crew.update([person],1,1/30);
       const m=figure(crew),{body,joint}=m,positions=[];
       assert.equal(body.name,who.cut||who.key);
-      if(action==='cheer'&&!who.cut&&studentDyes.height[h]===who.height){
+      if(action==='cheer'&&!guest&&!who.cut&&studentDyes.height[h]===who.height){
         for(const k of ['R','L'])closedHand(m,k,id);
       }
-      if(action==='photo'&&!who.cut){
+      if(action==='photo'&&!guest&&!who.cut){
         const gap=shutterGap(crew.actor('self'),body);
         assert(gap<.002,id+' fingertip to shutter gap '+gap);
         shutters++;
@@ -314,7 +316,7 @@ function proportions(){
       if(!rest){
         rest=positions;
         const shoulders=joint('UpperL').distanceTo(joint('UpperR'))*165/studentDyes.height[h];
-        assert(shoulders>.225&&shoulders<.35,id+' shoulders '+shoulders);
+        assert(guest?shoulders>.18&&shoulders<.21:shoulders>.225&&shoulders<.35,id+' shoulders '+shoulders);
         if(body.name==='qinghe')for(const side of ['L','R']){
           const knee=joint('Calf'+side),thigh=knee.distanceTo(joint('Thigh'+side));
           const shin=knee.distanceTo(joint('Shoe'+side));

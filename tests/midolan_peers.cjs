@@ -18,8 +18,8 @@ async function test(){
  const data=fs.readFileSync(path.join(base,'assets/midolan.glb'));
  Midolan.receive('data:application/gzip;base64,'+gzipSync(data,{level:1}).toString('base64'));
  assert(await Midolan.load());
- function peer(){
-  const actor=Midolan.create(),obj=new T.Group(),state={obj};
+ function peer(limbs){
+  const actor=Midolan.create(undefined,undefined,undefined,limbs),obj=new T.Group(),state={obj};
   obj.add(actor.mesh);
   const body=obj.getObjectByName('MidolanSurface'),sk=body.skeleton;
   function draw(){
@@ -175,7 +175,23 @@ async function test(){
   }
   assert(drag<.08,'stop after '+pace+' m/s dragged '+drag+' m');
  }
- for(const p of [a,b,c,moving])p.actor.dispose();
+ // Two identical travel clocks. The turning wearer gets a delayed
+ // response at the tips without disturbing the other wearer's take.
+ const inside=peer([]),outside=peer([]);
+ const quat=(peer,name)=>peer.sk.getBoneByName(name).quaternion.clone().normalize();
+ const gap=name=>quat(inside,name).angleTo(quat(outside,name));
+ for(const p of [inside,outside])p.state.stride={time:1,pace:4.7,push:0};
+ for(let frame=0;frame<105;frame++){
+  inside.state.turn=frame<50?2.1:0;
+  for(const p of [inside,outside])p.step('walk',0,dt);
+  if(frame===0)assert(gap('HairUpper')>gap('HairTail'));
+  if(frame===49)assert(gap('HairTail')>.04&&gap('HairTail')<.104);
+  if(frame===52)assert(gap('HairUpper')<gap('HairTail'));
+  for(const name of ['FootL','FootR'])assert(inside.sk.getBoneByName(name).quaternion
+    .equals(outside.sk.getBoneByName(name).quaternion));
+ }
+ assert(gap('HairTail')<.001);
+ for(const p of [a,b,c,moving,inside,outside])p.actor.dispose();
  console.log('PASS Midolan full takes against Three, independent peers, frozen palettes and regeneration');
 }
 test().catch(e=>{console.error(e);process.exitCode=1});

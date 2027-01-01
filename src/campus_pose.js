@@ -114,6 +114,8 @@ const campusSeatPads={qinghe:42,xiacheng:46,taotao:46,yuning:29,zhixia:61,
 // Right/left wrist offsets in millimetres. Each pair corresponds to one
 // studentDyes.height slot. Refit after a change to a knee or to a hem.
 const campusLapFits={
+ gentian:[7.1,11.1,-2.6,-1.6,-0.4,2.9,3.1,7.1,10.8,14.8,14.3,18.3,17.6,21.8,20.8,25.1],
+ reen:[63.1,51.9,67.1,55.2,65.7,53.8,64.3,52.8,62.8,51.2,63.3,50.6,63.6,50.1,64,49.8],
  qinghe:[-8.6,-24.5,2.8,-11.9,-1.1,-16.4,-5.1,-20.7,-12,-28.3,-15.5,-32.1,-18,-34.5,-16.2,-31.8],
  xiacheng:[-4.4,-16.6,7.7,-2.3,3.4,-7.3,-0.6,-12.1,-8.2,-20.8,-11.7,-24.9,-15.1,-28.8,-11.5,-25.4],
  linyue:[15.3,-1.1,25.6,11.7,21.6,6.7,17.8,1.9,12,-5.1,8.1,-9.6,3.8,-14,0.6,-17],
@@ -398,7 +400,7 @@ function createCampusPose(T,names,anchors,source,top,geometry){
   q.setFromUnitVectors(down,out.normalize());
   out.copy(restAxis).applyQuaternion(q).lerp(delta,1-weight).normalize();
  }
- function arm(side,hold,free,photo=0,riding=false,fist=0,cheer=0,gait=0){
+ function arm(side,hold,free,photo=0,riding=false,fist=0,cheer=0,gait=0,holding=false){
   const {s,origin,arm}=side;
   const lift=smooth((wrist.y-origin.y+.29)/.52);
   const reach=smooth((wrist.y-origin.y-.14)/.22)*free;
@@ -597,7 +599,7 @@ function createCampusPose(T,names,anchors,source,top,geometry){
   // Reen holds the grip inside an open bell sleeve. Carry most of its
   // rotation with the forearm so a flick of the wrist won't fold the
   // opening back over the embroidered bows.
-  if(source==='reen')palm.slerp(lower,riding?.68:.82);
+  if(source==='reen'&&!holding)palm.slerp(lower,riding?.68:.82);
   hinge(side.hand,m.Torso,wrist,palm);
   if(riding){
    const f=barFit;
@@ -1251,6 +1253,12 @@ function createCampusPose(T,names,anchors,source,top,geometry){
    if(source==='chenzhou'||source==='groom')wrist.z-=.050*s.seat;
    if(source==='jiangxu')wrist.z-=.022*s.seat;
   }
+  if((source==='reen'||source==='gentian')&&!s.fresh&&!s.studying){
+   // Both cuffs share the crouch height. The belled sleeve also needs
+   // lateral room on a bench to avoid crossing the other wrist.
+   wrist.y+=.092*low;elbow.y+=.057*low;
+   if(source==='reen')wrist.x+=u*(.055*s.seat+.047*low);
+  }
   if(warmUp&&low&&!s.fresh){
    // Keep the turned cuff outside the moving knee. Draw the wrist up as
    // it opens so the elbow stays soft during a sideways crouched step.
@@ -1315,7 +1323,7 @@ function createCampusPose(T,names,anchors,source,top,geometry){
   // A running hand closes two thirds as far as a raised fist. Only
   // the free portion of a gesture picks up the running grip.
   const grip=fistFit?fist+(run&&rest>.07?run*(2/3)*Math.max(0,1-fist-photo-heart):0):0;
-  arm(side,hold,free,photo,action==='bike',grip,cheerFit?fist:0,gait);
+  arm(side,hold,free,photo,action==='bike',grip,cheerFit?fist:0,gait,s.fresh);
   leg(side,h);
  }
  function player(trunk,head,hair,limbs,s,t,dt,fresh){

@@ -4318,10 +4318,12 @@ function* assembleRooms(B) {
   // The wrist sits above the contact point by the fall of the fingers.
   // Match each worker's wrist, forearm length and preferred stance.
   const counterStaff={
-    shirt:  {key:'shirt',  height:179,male:true, rest:.076,span:.148,reach:.393,lean:.054},
-    chef:   {key:'chef',   height:177,male:true, rest:.076,span:.163,reach:.393,lean:.068},
-    barista:{key:'barista',height:168,male:false,rest:.060,span:.132,reach:.358,lean:.087},
-    baker:  {key:'baker',  height:165,male:false,rest:.060,span:.129,reach:.364,lean:.105}
+    // Shoulder turn, gaze and leading hand follow the work being done.
+    // The palm height is measured from the surface of each counter.
+    shirt:  {key:'shirt',  height:179,male:true, rest:.076,span:.148,reach:.393,lean:.054,turn: .099,nod:.024,tilt:-.026,lead: .027},
+    chef:   {key:'chef',   height:177,male:true, rest:.076,span:.163,reach:.393,lean:.068,turn:-.116,nod:.148,tilt: .034,lead:-.031},
+    barista:{key:'barista',height:168,male:false,rest:.060,span:.132,reach:.358,lean:.087,turn: .137,nod:.064,tilt: .058,lead: .037},
+    baker:  {key:'baker',  height:165,male:false,rest:.060,span:.129,reach:.364,lean:.105,turn:-.071,nod:.121,tilt:-.049,lead:-.019}
   };
   const worktop={read:1.172,shuiyi:1.1325,five:1.02,seven:1.0225,canteen:1.029,
     five2:.986,five3:.986,westfood:.9865,westfood2:.9865};
@@ -4451,12 +4453,14 @@ function* assembleRooms(B) {
       const {d}=spot,fit=deskHands[person.key]||deskHands[male?'chenzhou':'qinghe'];
       const lean=server?server.lean+(low?.043:0):d.lean;
       const hip=[0,server?.843:(d.seat+fit.hip*.001)/scale,person.key==='yuning'&&d.tight?-.063:0];
-      const pose={time:0,dt:0,hip,body:[lean,0,0],head:[server?.053:eating?.189:.288,
-        server?-.122+.062*(spot.outfit%4):write?.107:-.093,0],left:{},right:{}};
+      const tilt=server?server.tilt:person.carriage.tilt,turn=server?server.turn:0;
+      const pose={time:0,dt:0,hip,body:[lean,turn,-.47*tilt],
+        head:[server?server.nod:eating?.189:.288,server?-.54*turn:write?.107:-.093,tilt],left:{},right:{}};
       for(const s of sides){
         const hand=s>0?pose.left:pose.right;
         if(server){
-          const target=[s*server.span,top+server.rest,(low?.383:depth)-.022*s],pole=[s*.343,.945,.152];
+          const target=[s*server.span,top+server.rest,(low?.383:depth)-server.lead*s];
+          const pole=[s*.343+.26*turn,.945-.17*s*turn,.152-server.lead*s];
           campusArm(hand,s,male,target.map(v=>v/scale),pole.map(v=>v/scale),
             [-1.472,-s*1.17,-s*.188],.055,hip,lean);
           continue
@@ -4480,7 +4484,7 @@ function* assembleRooms(B) {
         campusLeg(hand,s,hip,[s*.101,.091,(.33+.026*s)/scale]);
       }
       actor.pose(pose);
-      if(server)actor.freeze();
+      if(server)actor.freeze('counter:'+top);
       else actor.freeze('seat:'+spot.id,(points,p,flowers)=>seatFold(points,d,scale,person.key,p,flowers));
       actor.mesh.position.set(x,y,z);
       actor.mesh.rotation.y=yaw;

@@ -477,6 +477,8 @@ function midolanMotion(root,takes,trunk,limbs,modelScale=1){
       body.setFromAxisAngle(unitX,lean);
       if(bike)body.multiply(roll.setFromAxisAngle(unitY,s.steer*(pedal?1.2:1.31)));
       head.setFromAxisAngle(unitX,chest.rotation.x*(bike?.23:.57));
+      // Look round the bend, keeping both hands in the fork frame.
+      if(bike)head.premultiply(roll.setFromAxisAngle(unitY,.58*s.steer));
       rotate(Spine,body);rotate(Neck,head,body);
       // Keep the long curls clear of the rear wheel. At a seat, gather
       // length and depth in the nape frame, preserving the fan's width.
@@ -792,6 +794,35 @@ function midolanMotion(root,takes,trunk,limbs,modelScale=1){
     }
     if(landing<0&&blend>=1/1.6)landing=0;
   }
+  // Filter the direction change down the three locks in their individual
+  // Blender rest frames. The clip writes each joint before this pass, so
+  // even a long turn cannot accumulate a permanent twist.
+  const locks=limbs&&['HairUpper','HairMiddle','HairTail'].map(name=>{
+    const i=bones.findIndex(b=>b.name===name),frame=rest[i].parent;
+    return {joint:bones[i],frame,back:frame.clone().invert(),turn:0,swing:0};
+  });
+  let trailing=false;
+  function follow(s,weight,dt,reset){
+    if(!locks)return;
+    if(reset){
+      for(const link of locks)link.turn=link.swing=0;
+      trailing=false;return;
+    }
+    let turn=weight*(s.turn||0);
+    let swing=weight*((s.stride?.push||0)-.067*+(s.stride?.stop>0));
+    if(!trailing&&!turn&&!swing)return;
+    trailing=false;
+    for(let i=0;i<locks.length;i++){
+      const link=locks[i],alpha=1-Math.exp(-(19-4*i)*dt);
+      turn=link.turn+=(turn-link.turn)*alpha;
+      swing=link.swing+=(swing-link.swing)*alpha;
+      if(Math.abs(turn)*.04+Math.abs(swing)<.00015)continue;
+      trailing=true;
+      q.setFromEuler(axis.set(swing*.51,-.033*turn,.016*turn,'YXZ'));
+      link.joint.quaternion.premultiply(q.premultiply(link.frame).multiply(link.back));
+    }
+  }
+
   // The controller already turns the feet. Bank from the waist and let
   // the neck counter the roll while the gaze leads into the bend.
   function balance(s,weight,speed){
@@ -824,6 +855,7 @@ function midolanMotion(root,takes,trunk,limbs,modelScale=1){
     const clearing=contact?.clear();
     if(resting){
       if(!seated){
+        if(trailing)follow(s,0,dt,true);
         stopAll();current=null;
         seated=true;
       }
@@ -895,6 +927,9 @@ function midolanMotion(root,takes,trunk,limbs,modelScale=1){
       if(landing)plantStep();
       if(blend<1&&landing<=0)settle();
       balance(s,walk.weight+run.weight,speed);
+    }
+    if(limbs&&(walk.weight||run.weight||trailing)){
+      follow(s,walk.weight+run.weight,dt,still||fresh||!!s.motionId||hands);
     }
     if(hands&&limbs)contact??=contacts();
     contact?.hands(s,still?0:t,s.fresh?'fresh':hands&&kind,dt,still||fresh||s.fresh);

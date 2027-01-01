@@ -118,7 +118,7 @@ Windows 可运行 `py -3 -B tools/build.py`，再双击 `start-world.cmd`。本�
 - **发布包**　运行 `python3 -B tools/release.py --out dist`，生成单机 HTML、联机整包、静态网站和校验清单。也可下载 [DUT-web.zip](https://raw.githubusercontent.com/wpmycu-spec/DUT/refs/heads/downloads/v0.3.6/DUT-web.zip)，解压到 HTTPS 目录，提供网页单人漫游。
 - **自建主世界**　先在本机试跑，再按[联机部署](docs/联机部署.md)配置 HTTPS。普通入口 `/` 和省电入口 `/?lite=1` 连接同一服务。发行包不含预设公网服务器或私人邀请。
 - **开发与对照**　运行 `python3 -B tools/showcase.py` 可在 `dist` 生成项目画册。更多测试命令见[验收说明](docs/验收.md)。
-- **十人选角**　运行 `python3 -B tools/build.py --campus-cast --out Play.html`，首次打开 `Play.html` 可从凌水湖畔试穿和选人。试玩存档独立保存。建模、三视图和动画导出见[校园角色制作说明](tools/qinghe/README.md)。
+- **十二人选角**　九位校园学生和[米多岚、发电机、日寄郁](docs/发电机.md)都可步行或骑车。运行 `python3 -B tools/build.py --campus-cast --out Play.html`，首次打开 `Play.html` 可从凌水湖畔试穿和选人。试玩存档独立保存。建模、三视图和动画导出见[校园角色制作说明](tools/qinghe/README.md)。
 
 ## 存档和隐私
 

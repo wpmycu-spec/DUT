@@ -122,7 +122,7 @@ const Midolan=(()=>{
   }
   hull.setIndex(new T.BufferAttribute(visible,1));
   // Crown of the v015 hair, excluding horns. Match the campus reference
-  // height so that all ten entries share the same 5 cm height increments.
+  // height so that all entries share the same 5 cm height increments.
   const scale=1.65/1.6376;
   const takes=midolanTakes(scene,animations);
   await pause();

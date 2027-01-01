@@ -19,7 +19,7 @@ function lapGap(body){
   for(let i=0;i<skinIndex.count;i++){
    const k=body.skeleton.bones[skinIndex.getX(i)].name;
    if(/^(Hand|Thumb|Knuckles|Digits|Lower)/.test(k))fingers[+k.endsWith('L')].push(i);
-   else if(/^(Back|Front|Thigh|Calf|Torso|Waist)/.test(k))lap.push(i);
+   else if(/^(Back|Front|Thigh|Calf|Torso|Waist|Fold|Coat)/.test(k))lap.push(i);
   }
   selection={fingers,lap};
   indexByCut.set(body.geometry,selection);
@@ -58,15 +58,18 @@ function lapGap(body){
 async function calibrate(filename,model){
  const read=file=>fs.readFileSync(path.join(root,file),'utf8');
  const source=['assets/meshopt_decoder.js','src/avatar.js','src/campus_archive.js',
-  'src/campus_pose.js','src/campus_cast.js'].map(read).join('\n');
+  'src/campus_pose.js','src/gentian.js','src/campus_cast.js'].map(read).join('\n');
  const {CampusCast:cast,buildAvatars,campusLapFits:fits,studentDyes}=Function('THREE','Image',source+
   '\nreturn {CampusCast,buildAvatars,campusLapFits,studentDyes}')(T,class{async decode(){}});
- cast.receive(fs.readFileSync(filename));
+ const guests=['gentian','reen'];
+ const studies=Object.fromEntries(guests.filter(k=>!model||model===k)
+  .map(k=>[k,fs.readFileSync(path.join(root,'assets',k+'.cast'))]));
+ cast.receive(fs.readFileSync(filename),studies);
  if(!await cast.load())throw Error('Failed to load '+filename);
  const crew=buildAvatars({},null,true),dt=1/30;
  const events=['alumna','graduate','bride','groom'].map((cut,i)=>({
   ...cast.get(i%2?'chenzhou':'qinghe'),cut,costume:['graduate','graduate','gown','suit'][i]}));
- const roster=[...cast.residents,...events].filter(who=>!model||(who.cut||who.key)===model);
+ const roster=[...cast.residents,...events,...guests.map(cast.get)].filter(who=>!model||(who.cut||who.key)===model);
  if(!roster.length)throw Error('Unknown model '+model);
  // Set up the reference arrays before creating a rig. A rig holds one
  // reference for its entire lifetime, including returns to the pool.
