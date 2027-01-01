@@ -13,15 +13,35 @@ const env={
 };
 const src=['core','grading','arrival','maincourt','fountains','libraries','mobility','cycling','player','activities','map']
   .map(name=>fs.readFileSync(path.join(root,'src',name+'.js'),'utf8')).join('\n');
-const {walker,pressed,floorAt,passable,travelSteps,interacts,benchSpots,south,north,east,west,walkPath,canWalkSegment,seat}=vm.compileFunction(src+`
+const {faceBatch,walker,pressed,floorAt,passable,travelSteps,interacts,benchSpots,south,north,east,west,walkPath,canWalkSegment,seat}=vm.compileFunction(src+`
   fitStreetGrades();indexCampusRoads();
   buildMainCourt(B);buildLibraries(B);
   const south=B.frame(4,234,0,B.g(4,234)),north=south.frame(0,-66.38,PI);
   const east=B.frame(-925,-470,1.345,B.g(-925,-470)),west=east.frame(0,-51.174,PI);
   startActivity=m=>{mode=m};
-  return {walker,pressed,floorAt,passable,travelSteps,interacts,benchSpots,south,north,east,west,walkPath,canWalkSegment,
+  return {faceBatch,walker,pressed,floorAt,passable,travelSteps,interacts,benchSpots,south,north,east,west,walkPath,canWalkSegment,
     seat:b=>{takeSeat(b);const s=mode.spot;mode=null;return s}};
 `,Object.keys(env))(...Object.values(env));
+// Probe the rendered faces in the same batch as the emblem.
+function vertical(frame){
+  const T=env.THREE,faces=faceBatch(frame.x,frame.z).geometry();
+  const mesh=new T.Mesh(faces,new T.MeshBasicMaterial({side:T.DoubleSide}));
+  return (x,z)=>{
+    const ray=new T.Raycaster(new T.Vector3(...frame.wp([x,2,z])),new T.Vector3(0,-1,0),0,2.1);
+    return ray.intersectObject(mesh).map(hit=>hit.point.y-frame.y);
+  };
+}
+{
+  const lawn=east.frame(24.857,126.455,.485,east.g(24.857,126.455)),levels=vertical(lawn);
+  const top=levels(3.12,.04)[0];
+  for(const x of [-3.24,3.24])for(const z of [-.34,.34])
+    assert(top-lawn.g(x,z)>.14,'令希草坪高端埋住石座');
+  for(const x of [-2.815,-1.6787,-.2915,1.295,2.4434]){
+    const foot=levels(x,.02).filter(v=>v>top+.005&&v<top+.069);
+    assert(foot.length>=2&&foot[0]-foot.at(-1)<.015,'字脚与支座脱开 '+x);
+  }
+  assert(!lawn.free(0,0,.28)&&lawn.free(0,.78,.33));
+}
 const routes=[];
 function add(door,frame,points,ascending=true){
   const entry=interacts.find(p=>p.label===door);
@@ -33,6 +53,18 @@ function add(door,frame,points,ascending=true){
     assert(Math.abs(floorAt(x,z)-floorAt(entry.x,entry.z))<.085,'wrong landing '+door);
   }
   routes.push({door,path,ascending})
+}
+// The circular edging descends onto the plaza on every approach.
+{
+  const plaza=south.frame(0,34.142,Math.PI),levels=vertical(plaza);
+  for(let i=0;i<48;i++){
+    const x=Math.sin(i*Math.PI/24),z=Math.cos(i*Math.PI/24);
+    assert(!plaza.free(x*.9,z*.9,.284)&&plaza.free(x*1.5,z*1.5,.33),'书雕圆座占地异常');
+    for(const r of [1,1.09,5.6,6.02,6.15,6.2])
+      assert(Math.abs(levels(x*r,z*r)[0]-plaza.floor(x*r,z*r))<.003,'书雕踏面错层');
+    assert(Math.abs(plaza.floor(x*6.25,z*6.25))<.003,'接缝未回到广场标高');
+  }
+  for(const x of [-2.35,2.35])add('',plaza,[[x,-6.4],[x,7.9]],false);
 }
 // BC03: six podium risers, eleven curved steps and seventeen straight
 // steps. Check the collision surface independently of the decorative lips.

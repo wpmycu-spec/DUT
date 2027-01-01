@@ -36,11 +36,27 @@ PROBE = r"""
   uHaze:U(V(.80,.82,.86)),uReflection:U(0),uClip:U(2.96),uFineLight:U(0),
   shadowTest:U(0),slopeTest:U(0),uChamber:U(new T.Vector4(5000,6,12,5)),
   uOpenings:U(new T.Vector4(.4,4,8,2)),uRoomSun:U(new T.Vector4())});
+ function sampleMap(r,g,b){
+  const t=new T.DataTexture(new Uint8Array([r,g,b,255]),1,1);
+  t.needsUpdate=true;
+  return U(t)
+ }
+ Object.assign(uniforms,{uGrain:sampleMap(170,191,128),uSurface:sampleMap(81,122,53),
+   uAO:sampleMap(255,0,0),uGrowth:U(new T.Vector4()),uSeasonTurn:U(0)});
  const material=new T.ShaderMaterial({uniforms,depthTest:false,depthWrite:false,
   vertexShader:'void main(){gl_Position=vec4(position.xy,0.,1.);}',
   fragmentShader:shared+windows+rooms+`
    uniform float shadowTest,slopeTest;
    void main(){
+    if(shadowTest>9.){
+     // A single crown in the reflected courtyard, then the same
+     // sunlight on the ground directly below the glass.
+     vec3 p=vec3(0.,6.,0.),sky=vec3(.81,.87,.94);
+     float shade=courtyardMask(p,vec2(0.,-7.5));
+     float tree=traceCourtyard(p,vec3(0.,0.,-1.),vec2(1.,0.),sky,8.).r;
+     float ground=traceCourtyard(p,vec3(0.,-1.,0.),vec2(1.,0.),sky,8.).b;
+     gl_FragColor=vec4(shade,tree,ground,1.);return;
+    }
     if(shadowTest<0.){
      // Scan a strip of floor parallel to a side window or the glazed court.
      float along=(gl_FragCoord.x-128.)*.04;
@@ -175,6 +191,21 @@ PROBE = r"""
  }
  stats.rooms=[room(6000,.8,0),room(5600,0,-.8),room(6000,-.8,0),room(5600,0,.8),
               room(6000,.8,0,0),room(6000,.8,0,1,1),room(5000,.01,.8)];
+ // Hold the calendar on either side of the turn with the very same
+ // dormant canopy and no snow. The thawed window must be identical.
+ for(let i=0;i<tile.length;i+=4)if(tile[i]){tile[i]=0;tile[i+1]=121}
+ occ.needsUpdate=true;
+ uniforms.shadowTest.value=10;uniforms.uNight.value=0;
+ function courtyard(season,turn,bare){
+  uniforms.uSeason.value=season;uniforms.uSeasonTurn.value=turn;
+  uniforms.uGrowth.value.set(1-bare,0,0,bare);
+  renderer.render(scene,camera);
+  gl.readPixels(0,0,1,1,gl.RGBA,gl.UNSIGNED_BYTE,buf);
+  return Array.from(buf.subarray(0,3))
+ }
+ stats.courtyard=[courtyard(3,0,1),courtyard(3,1,1),courtyard(0,1,1),
+                  courtyard(0,.5,.5),courtyard(0,0,0)];
+ if(gl.getError()||gl.isContextLost())throw Error('courtyard readback');
  renderer.dispose();
  return stats
 }
@@ -202,6 +233,9 @@ def run():
                 # A flat or missing reflection is not a smooth transition.
                 assert stats[key]['range'] > minimum and stats[key]['peak'] < 12, stats
             assert stats['shade']['levels'] > 40 and not stats['shade']['changed'], stats
+            ice, thaw, bare, half, leaf = stats['courtyard']
+            assert thaw == bare and ice[2] > bare[2] + 45, stats
+            assert bare[0] + 30 < half[0] < leaf[0] - 30 and bare[1] > leaf[1] + 40, stats
             assert all(lit == 255 and dark == 0 for _, _, lit, dark in stats['slope']), stats
             assert all(sky > 100 for sky, _ in stats['rooms']), stats
             assert all(beam > 130 for _, beam in stats['rooms'][:2]), stats

@@ -6,8 +6,8 @@ const T=require('../assets/three.min.js');
 const src=['core','fittings','grading','sports','cycling'].map(k=>
   fs.readFileSync(path.join(__dirname,'../src',k+'.js'),'utf8')).join('\n');
 const nets=[];
-const {batches,triBatches,goalFrame,terrain,MM}=Function('THREE','WORLD','staticItem','flatGeom',src+
- '\nfitStreetGrades();indexCampusRoads();buildSports(B);return {batches,triBatches,goalFrame,terrain,MM}')(
+const {batches,triBatches,goalFrame,terrain,MM,B,sportsSites}=Function('THREE','WORLD','staticItem','flatGeom',src+
+ '\nfitStreetGrades();indexCampusRoads();buildSports(B);return {batches,triBatches,goalFrame,terrain,MM,B,sportsSites}')(
   T,require('../assets/world.json'),
   mesh=>{if(mesh.name==='球门网')nets.push(mesh.geometry)},
   (p,n,c,uv,idx)=>{
@@ -83,9 +83,27 @@ for(const g of nets){
 assert.equal(corners.length,cornersSeen.size);
 let steps=0,prints=0;
 const heights=new Map();
+// At the west runway the stripes and two boards now share the rubber
+// surface. Count duplicate corners too, including each T junction.
+const [wx,wz,yaw]=sportsSites.west;
+const runway=B.frame(wx,wz,yaw,terrain(wx,wz)).frame(0,-62.4);
+const cuts=[-15.91,-14.785,-14.575,-2.825,-2.615,23.17];
+const inlays=new Map();
+for(let i=1;i<cuts.length;i++)for(const x of [cuts[i-1],cuts[i]]){
+ const edges=[-.751,-.667,.667,.751];
+ if(i%2===0)edges.push(-.667,.667);
+ for(const z of edges){
+  const p=runway.wp([x,.014,z]).map(Math.fround).join();
+  inlays.set(p,(inlays.get(p)||0)+1);
+ }
+}
 for(const [kind,b] of triBatches){
  for(let i=0;i<b.count;i++){
   const m=b.c[4*i+3];
+  if(m===MM.flat&&b.c[4*i]===254&&b.c[4*i+1]===251&&b.c[4*i+2]===240){
+   const p=b.p.subarray(3*i,3*i+3).join();
+   if(inlays.has(p))inlays.set(p,inlays.get(p)-1);
+  }
   if(m===MM.overprint){
    const [x,y,z]=b.p.subarray(3*i,3*i+3),k=Math.round((y-terrain(x,z))*10000);
    heights.set(k,(heights.get(k)||0)+1);prints++;
@@ -100,9 +118,10 @@ assert.equal(placements,30);
 assert.equal(goalTypes.size,8);
 assert(maxCount<=1400&&lower<=112,'frame triangle budget');
 assert(steps>18000&&prints>15000,'missing bevels or markings');
-// The only permitted heights are 1.5 mm above a playing surface.
+assert([...inlays.values()].every(n=>n===0),'missing or duplicated runway inlay');
+// The remaining overprinted markings sit 1.5 mm above a playing surface.
 // All measurements use the packed positions, including the sloped courts.
-const surfaces=[.002,.023,.027,.032,.035,.037,.038,.043,.044];
+const surfaces=[.002,.023,.027,.032,.035,.038,.043,.044];
 assert.deepEqual([...heights.keys()].sort((a,b)=>a-b),surfaces.map(x=>Math.round((x+.0015)*10000)));
 for(const kind of ['natural','western','fu']){
  const b=triBatches.get('比赛用球 · '+kind);

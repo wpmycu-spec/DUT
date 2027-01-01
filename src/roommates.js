@@ -126,16 +126,119 @@ function buildDormRoom(B){
     shade.addColorStop(0,c);shade.addColorStop(.49,c);shade.addColorStop(1,c.slice(0,7)+'00');
     rect(ctx,-1,-1,2,2,shade);ctx.restore();
   }
-  const roomFloor=canvas(544,960),floorMat=fromPaper(roomFloor);
-  const sky=canvas(1024,544),skyMat=fromPaper(sky),vines=canvas(896,384),vineMat=fromPaper(vines);
+  // Keep the four painted surfaces at their original sizes. The facade
+  // and trees store masks, while tiles and desks retain their sRGB inks.
+  // Only the shared vectors change with the local or network clock.
+  const light=new T.Vector4(),canopy=new T.Vector4(),solar=new T.Vector4();
+  const ceilingSky=V3(),horizon=V3(),mist=V3(),lampTint=new T.Vector4(1,.92,.78,0);
+  const roomLighting={
+    roomRay:typeof uniforms!=='undefined'&&uniforms.uSun||{value:V3(.3,.8,.52).normalize()},
+    roomLight:{value:light},roomLeaves:{value:canopy},roomSun:{value:solar},
+    roomZenith:{value:ceilingSky},roomHorizon:{value:horizon},roomMist:{value:mist},lampTint:{value:lampTint}
+  };
+  function litPaper(ctx,key,lighting,mask=false){
+    const mat=fromPaper(ctx);
+    if(mask)mat.map.colorSpace=T.NoColorSpace;
+    mat.customProgramCacheKey=()=>'dorm-'+key;
+    mat.onBeforeCompile=shader=>{
+      Object.assign(shader.uniforms,roomLighting);
+      shader.fragmentShader=`
+        uniform vec4 roomLight,roomLeaves,roomSun,lampTint;
+        uniform vec3 roomZenith,roomHorizon,roomMist,roomRay;
+        vec3 dormLinear(vec3 c){
+          c=clamp(c,0.,1.);
+          return mix(pow((c+.055)/1.055,vec3(2.4)),c/12.92,vec3(lessThanEqual(c,vec3(.04045))));
+        }
+        float pool(vec2 d){return 1.-smoothstep(.15,1.,dot(d,d));}
+      `+shader.fragmentShader.replace('#include <map_fragment>',`{
+        vec4 ink=texture2D(map,vMapUv);
+        float dark=roomLight.x,warm=roomLight.y,cloud=roomLight.z,haze=roomLight.w;
+        ${lighting}
+      }`);
+    };
+    return mat;
+  }
+  const roomFloor=canvas(544,960),floorMat=litPaper(roomFloor,'tiles',`
+    // Trace the sill, stem and transom using the same slopes as the bunks.
+    vec2 p=vec2(5.02*(vMapUv.x-.5),8.86*(1.-vMapUv.y));
+    vec2 hit=vec2(p.x-p.y*roomSun.x,p.y*roomSun.y);
+    float pen=.038+.023*p.y;
+    float frame=(1.-smoothstep(.586-pen,.586+pen,abs(abs(hit.x)-.684)))*
+      (1.-smoothstep(1.019-pen,1.019+pen,abs(hit.y-1.684)))*
+      smoothstep(.043-pen,.043+pen,abs(hit.y-2.267));
+    float shaft=frame*(1.-dark)*(1.-.92*cloud)*(1.-.95*haze);
+    float bounce=pool((p-vec2(0.,1.18))/vec2(1.74,2.24));
+    float ceiling=pool(vec2(p.x/.72,(mod(p.y-4.43+1.156,2.312)-1.156)/.97));
+    vec3 paper=ink.rgb*mix(vec3(1.),vec3(.50,.57,.63),dark);
+    paper*=mix(vec3(1.),vec3(.72,.80,.94),cloud*(1.-dark));
+    paper*=mix(vec3(1.),lampTint.rgb,.27);
+    vec3 beam=mix(vec3(1.,.923,.715),vec3(1.,.603,.265),warm);
+    // Leave headroom in the pale tiles so the grout stays visible at noon.
+    paper+=ink.rgb*beam*shaft*mix(.545,.282,smoothstep(.66,2.715,hit.y))*(1.-.415*paper);
+    paper+=bounce*mix(vec3(.104,.121,.127),vec3(.057,.11,.196),dark)*(.3+.7*ink.r);
+    paper+=lampTint.rgb*ceiling*(.025+.033*dark);
+    diffuseColor.rgb=paper;
+  `);
+  const sky=canvas(1024,544),skyMat=litPaper(sky,'horizon',`
+    // The window looks south. Project the campus light in the viewer's
+    // direction so the lintel can hide the high sun, even in the mirror.
+    vec3 p=vec3(6300.,1.217,-9.361)+vec3((vMapUv-.5)*vec2(17.25,9.2),0.);
+    vec3 ray=normalize((p-cameraPosition)*vec3(-1.,1.,-1.));
+    float dist=length(ray-roomRay),lunar=smoothstep(.564,.943,dark);
+    float radius=mix(.00725,.0132,lunar);
+    float glow=(1.-smoothstep(radius-.0014,radius+.0014,dist))+.46*exp(-dist*17.);
+    vec3 air=mix(roomZenith,roomHorizon,exp(-max(0.,ray.y)*4.2));
+    vec3 halo=mix(vec3(1.,.95,.81),vec3(.892,.923,1.),lunar);
+    air=mix(air,halo,min(1.,glow)*(1.-cloud)*(1.-haze));
+    // Premultiply before filtering so clear texels never darken a ridge.
+    ink.rgb/=max(.001,ink.a);
+    // Red is value, green separates warm brick from snow-catching roofs,
+    // blue marks lit panes. Coverage keeps skyline edges antialiased.
+    float v=ink.r,red=max(0.,2.*ink.g-1.),snow=max(0.,1.-2.*ink.g)*roomSun.w;
+    vec3 stone=mix(vec3(.84,.988,1.066),vec3(1.043,1.,.929),smoothstep(.49,.92,v));
+    vec3 day=v*mix(stone,vec3(1.256,.792,.629),red);
+    day=mix(day,vec3(.866,.899,.924),snow);
+    day*=mix(vec3(1.),vec3(1.084,.894,.772),warm);
+    day*=mix(vec3(1.),vec3(.715,.774,.848),cloud);
+    vec3 evening=vec3(.028,.085,.157)+vec3(.427,.414,.406)*v*v;
+    evening+=vec3(.118,.148,.189)*snow;
+    vec3 facade=mix(day,evening,smoothstep(.015,.964,dark));
+    float lamps=smoothstep(.12,.76,dark+.069*cloud);
+    vec3 glowTint=mix(vec3(1.,.809,.51),vec3(1.,.977,.853),smoothstep(.65,.83,vMapUv.y));
+    facade=mix(facade,glowTint,lamps*ink.b);
+    facade=mix(facade,roomMist,min(.84,.134*cloud+.61*haze));
+    float ridge=smoothstep(.607,.765,vMapUv.y);
+    vec3 distanceTint=mix(roomHorizon,roomMist,.36);
+    facade*=mix(vec3(1.),vec3(.72,.895,1.061),ridge*(1.-.82*warm));
+    facade=mix(facade,distanceTint,(.58+.31*haze)*ridge);
+    float stars=smoothstep(.671,.69,vMapUv.y)*ink.b;
+    diffuseColor.rgb=dormLinear(mix(air,facade,ink.a*(1.-stars*(1.-lamps))));
+  `,true);
+  skyMat.map.premultiplyAlpha=true;
+  const vines=canvas(896,384),vineMat=litPaper(vines,'branches',`
+    // Retain every bare branch behind the leaf mask. Sparse tips lose
+    // colour before dense clusters, even if a season turns while indoors.
+    float wood=min(1.,2.*ink.r),tone=ink.b/max(.001,ink.g);
+    float leaves=ink.g*(1.-smoothstep(.025+.36*tone,.61+.39*tone,roomLeaves.w));
+    float cover=leaves+(1.-leaves)*wood;
+    vec3 bark=mix(vec3(.235,.211,.193)+vec3(.174,.135,.111)*ink.r,vec3(.83,.884,.931),smoothstep(.525,.89,ink.r)*roomSun.w);
+    vec3 fresh=mix(vec3(.147,.279,.169),vec3(.788,.855,.427),tone);
+    vec3 green=mix(vec3(.073,.214,.175),vec3(.611,.754,.304),tone);
+    vec3 amber=mix(vec3(.358,.181,.081),vec3(1.075,.845,.298),tone);
+    vec3 leaf=(fresh*roomLeaves.x+green*roomLeaves.y+amber*roomLeaves.z)/max(.001,1.-roomLeaves.w);
+    vec3 tree=mix(bark,leaf,leaves/max(.001,cover));
+    tree*=mix(vec3(1.),vec3(1.12,.89,.675),warm);
+    tree*=1.-.18*cloud;
+    tree=mix(tree,vec3(.051,.096,.151)+tree*vec3(.195,.24,.37),dark);
+    diffuseColor=vec4(dormLinear(mix(tree,roomMist,.137*haze)),cover);
+  `,true);
   vineMat.transparent=true;vineMat.depthWrite=false;
-  const outPlate=card(b,0,1.217,-9.361,17.25,9.2,skyMat),
-    foliage=card(b,0,.083,-6.521,11.836,5.251,vineMat);
+  card(b,0,1.217,-9.361,17.25,9.2,skyMat);
+  card(b,0,.083,-6.521,11.836,5.251,vineMat);
   // Two depths of scenery, plus a faint reflection on the actual glazing.
   // Project the three ceiling strips and the two bed frames into the pane.
-  const lampTint=new T.Vector4(1,.92,.78,0);
   const pane=new T.ShaderMaterial({
-    transparent:true,depthWrite:false,toneMapped:false,uniforms:{lampTint:{value:lampTint}},
+    transparent:true,depthWrite:false,toneMapped:false,uniforms:roomLighting,
     vertexShader:`
       varying vec3 panePoint;
       void main(){
@@ -145,7 +248,7 @@ function buildDormRoom(B){
       }`,
     fragmentShader:`
       varying vec3 panePoint;
-      uniform vec4 lampTint;
+      uniform vec4 lampTint,roomSun,roomLight;
       void main(){
         vec3 p=panePoint-vec3(6300.,0.,0.);
         vec3 r=normalize(panePoint-cameraPosition);r.z=-r.z;
@@ -159,92 +262,170 @@ function buildDormRoom(B){
         bed*=1.-smoothstep(1.16,1.25,abs(abs(side.z)-1.465));
         float fade=1.-smoothstep(4.19,4.43,abs(side.z));
         float edge=1.-smoothstep(.018,.127,min(abs(abs(p.x)-1.35),abs(abs(p.x)-.095)));
-        float frost=.041+.115*(1.-r.z)+.045*edge;
+        float frost=.041+.115*(1.-r.z)+.045*edge+.048*roomSun.z+.041*roomLight.w;
         float sheen=(.27*light+.081*bed*fade)*(.31+.69*lampTint.w);
         gl_FragColor=vec4(mix(vec3(.33,.53,.71),lampTint.xyz,sheen/(sheen+frost)),frost+sheen);
         #include <colorspace_fragment>
       }`
   });
   card(b,0,1.688,-l+.022,2.747,2.112,pane).renderOrder=2;
-  function windowView(s,n,cue){
-    const rng=randomSeed(33061),c=sky,night=n>.66,dawn=cue===1;
-    const colors=night?['#0a1b37','#264570','#605f77']:cue===4||n>.1?['#6388b9','#ffd090','#ecc197']:
-      dawn?['#678fb7','#e0e3de','#ffdbaf']:s===3?['#79a5ca','#e6eef1','#f4ece3']:['#528ac7','#acd6ec','#eef1d5'];
-    rect(c,0,0,1024,544,grad(c,0,0,0,246,...colors));
-    for(let i=0;i<55;i++){
-      if(night)circle(c,1024*rng(),170*rng(),.42+rng()*.69,'#fdfbce');
-      else soft(c,1024*rng(),172*rng(),45+rng()*63,3+rng()*8,'#fffaea40');
+  function drawWindow(){
+    // Use the empty sky canvas as scratch space. Adding the channels
+    // preserves even the twigs hidden behind the summer canopy.
+    const c=sky,v=vines,branch=randomSeed(4756),leaf=randomSeed(5188);
+    const fine=(typeof thinDevice==='undefined'||!thinDevice)&&(typeof textureTier==='undefined'||textureTier>0);
+    rect(v,0,0,896,384,'black');
+    v.lineCap='round';
+    // Reuse small flecked brush marks during this first paint only.
+    // Neither the brushes nor their canvases are retained as textures.
+    const brushes=[];
+    for(let tile=0;tile<(fine?8:4);tile++){
+      const pad=canvas(48,48),x=24,y=24,r=17;
+      brushes.push(pad.canvas);
+      // A shaded core and broken leaf sprays catching light from above.
+      const tint=38+leaf()*95;
+      soft(pad,x,y,r*.93,r*.64,'#00ff'+round(tint).toString(16)+'ea');
+      for(let i=0;i<7;i++){
+        const angle=leaf()*TAU,a=x+r*.71*cos(angle),b=y+r*.43*sin(angle);
+        const value=round(clamp(tint+15-73*sin(angle)+leaf()*72-29,19,218));
+        pad.fillStyle='rgb(0,255,'+value+')';pad.beginPath();
+        for(let k=0;k<(fine?11:8);k++){
+          const u=a+(leaf()-.5)*r*.82,z=b+(leaf()-.5)*r*.57;
+          const w=(.72+leaf()*1.57)*(fine?1:1.4),d=w*(leaf()*1.8-1);
+          pad.moveTo(u-w,z+d);pad.lineTo(u+.19*d,z-w*.67);pad.lineTo(u+w,z-d);pad.lineTo(u-.19*d,z+w*.75);
+        }
+        pad.fill();
+      }
     }
-    const sunX=dawn?670:cue===4?332:617;
-    soft(c,sunX,103,104,89,night?'#d7e3ff21':'#fff0bb68');
-    circle(c,sunX,103,night?11:19,night?'#efe6c9':'#fff4dca1');
-    const skyline=randomSeed(844);
+    // Taper each trunk through its forks. The high part of red keeps
+    // a snow cap on upper surfaces without obscuring the thin twigs.
+    function stem(x,y,u,z,w){
+      const dx=z-y,dy=x-u,q=.5*w/max(.1,hypot(dx,dy));
+      const a=dx*q,b=dy*q;
+      shape(v,[[x+a,y+b],[u+a*.81,z+b*.81],[u-a*.81,z-b*.81],[x-a,y-b]],'#800000');
+      if(w>1.29)shape(v,[[x-.49*a,y-.49*abs(b)],[u-.36*a,z-.36*abs(b)]],'#eb0000',min(1.14,w*.43));
+    }
+    for(const [x,y] of [[62,98],[175,107],[289,81],[354,149],[537,129],[618,83],[747,111],[842,88]]){
+      const base=x+branch()*61-30;
+      let px=base,py=384;
+      for(let j=0;j<12;j++){
+        const z=y+211-j*19,u=mix(base,x,j/11)+branch()*12-6;
+        stem(px,py,u,z,15-j*1.22);
+        for(let side of sides){
+          const q=branch()*(j?.87:.12),rootX=mix(u,px,q),rootY=mix(z,py,q);
+          const a=u+side*(11+branch()*(74-j*4.2)),b=z-11-branch()*29;
+          const m=mix(rootX,a,.4)+branch()*11-5,n=mix(rootY,b,.41+branch()*.31);
+          stem(rootX,rootY,m,n,3.7-.23*j);stem(m,n,a,b,2.4-.146*j);
+          for(let k=0;k<3;k++){
+            const f=a+(branch()-.31)*37*side,h=b-branch()*23;
+            const t=mix(m,a,k*.47),s=mix(n,b,k*.47);
+            const jx=mix(t,f,.59),jy=mix(s,h,.39);
+            v.beginPath();v.moveTo(t,s);v.lineTo(jx,jy);v.lineTo(f,h);
+            v.lineWidth=.43+branch()*.72;
+            const end=f+branch()*16-8,tip=h-branch()*8;
+            if(fine&&k!==1){v.moveTo(jx,jy);v.lineTo(end,tip)}
+            v.strokeStyle='#8c0000';v.stroke();
+            const tile=floor(leaf()*brushes.length),w=32+branch()*31,d=w*(.72+leaf()*.41);
+            c.drawImage(brushes[tile],f-w*.5,h-d*.5,w,d);
+          }
+        }
+        px=u;py=z;
+      }
+    }
+    v.globalCompositeOperation='lighter';v.drawImage(c.canvas,0,0);
+    v.globalCompositeOperation='source-over';vineMat.map.needsUpdate=true;
+    c.clearRect(0,0,1024,544);
+    const rng=randomSeed(33061),skyline=randomSeed(844),shadeSeed=randomSeed(664);
+    const paint=(value,tone=128,lit=0)=>'rgb('+value+','+tone+','+lit+')';
+    for(let i=0;i<15;i++){
+      const x=1024*rng(),y=162*rng();
+      for(let k=0;k<6;k++)soft(c,x+rng()*109,y+rng()*12,16+rng()*34,1.7+rng()*7,'#ff80001c');
+    }
+    for(let i=0;i<79;i++)circle(c,1024*rng(),170*rng(),.33+rng()*.57,'#ff80ff9a');
+    // Layered ridges lighten into the valley. Keep the taller ridgeline
+    // ragged, with low-contrast wooded spurs fading toward the horizon.
     for(let j=0;j<3;j++){
-      const pts=[[0,540]];
-      for(let x=0;x<=1025;x+=4)pts.push([x,144+24*j+28*sin(x*.012+j*.92)+11*cos(x*.033-j*.24)+skyline()*6]);
-      shape(c,[...pts,[1025,540]],(night?['#243957','#20334e','#1b2f46']:['#b2c4cb','#95aeaf','#7d9890'])[j]);
+      const h=144+31*j,t=155-22*j;
+      c.beginPath();c.moveTo(0,544);
+      for(let x=0;x<=1024;x+=fine?2:4){
+        const crest=24*sin(x*.012+j*.92)+10*cos(x*.033-j*.24)+4*sin(x*.092+j)+1.7*cos(x*.23+j);
+        c.lineTo(x,h+crest+skyline()*3.3);
+      }
+      c.lineTo(1024,544);c.fillStyle=grad(c,0,h-24,0,h+48,paint(t,115),paint(t+47,126));c.fill();
+      for(let i=0;i<23;i++)soft(c,skyline()*1024,h+skyline()*51,21+skyline()*55,3+skyline()*9,'#eb800013');
     }
-    // Roofs, lit windows and air conditioners stay put across lighting changes.
     for(const [x,y] of [[-22,241],[348,211],[742,248]]){
-      rect(c,x,y,339,292,night?'#2a394d':'#b9755e');
-      rect(c,x,y,339,41,night?'#45556c':'#d9d0bc');
-      shape(c,[[x-8,y],[x+23,y-16],[x+315,y-16],[x+348,y]],s===3&&!night?'#d9dedf':night?'#20314a':'#626b75');
-      for(let j=0;j<3;j++)rect(c,x+61+j*112,y-20,9,9,night?'#24354b':'#757475');
-      rect(c,x-5,y,350,4,night?'#536077':'#ede4cf');
-      rect(c,x,y+4,339,6,grad(c,0,y+4,0,y+10,'#17223594','#17223500'));
+      const line=paint(197),edge=paint(97),shade=paint(72),reveal=paint(99,177);
+      rect(c,x,y,339,292,grad(c,x,0,x+339,0,paint(111,213),paint(157,237),paint(136,231)));
+      rect(c,x,y,339,41,grad(c,0,y,0,y+41,paint(116),paint(206),paint(189)));
+      if(fine){
+        for(let k=44;k<292;k+=2.5)rect(c,x,y+k,339,.51,'#6adc0051');
+        for(let k=0;k<108;k++)rect(c,x+rng()*329,y+42+rng()*236,2+rng()*7,1.84,'#71cc005e');
+      }
+      // The shallow slate hip, folded flashing and the shaded eaves.
+      shape(c,[[x-8,y],[x+23,y-16],[x+315,y-16],[x+348,y]],grad(c,0,y-16,0,y,paint(135,6),paint(84,16)));
+      for(let j=0;j<48;j++)rect(c,x+23+j*6.17,y-16,.68,16,'#27380060');
+      rect(c,x+21,y-17,295,1.6,paint(165,2));
+      for(let j=0;j<3;j++){
+        const u=x+61+j*112;
+        rect(c,u,y-23,8,11,edge);rect(c,u+3,y-23,5,11,paint(142));
+        rect(c,u-1,y-24,10,2,paint(193,6));rect(c,u,y-22,8,1.4,shade);
+      }
+      rect(c,x-5,y-1,349,4,paint(215,64));rect(c,x-4,y+2,347,2,edge);
+      rect(c,x,y+4,339,9,grad(c,0,y+4,0,y+13,'#248000ac','#24800000'));
+      rect(c,x,y+41,339,1.7,line);rect(c,x,y+42,339,2.3,paint(93,194));
+      // A narrow return is visible beyond the main facade.
+      shape(c,[[x+339,y],[x+354,y-8],[x+354,y+281],[x+339,y+292]],grad(c,x+339,0,x+354,0,paint(98,217),paint(83,219)));
+      shape(c,[[x+339,y+1],[x+354,y-8],[x+354,y+32],[x+339,y+42]],paint(119));
+      shape(c,[[x+315,y-16],[x+356,y-8],[x+340,y],[x+339,y]],paint(82,39));
+      shape(c,[[x+340,y],[x+356,y-8]],paint(156),3);
+      for(let r=0;r<6;r++)rect(c,x+345,y+8+r*41,4,22,shade);
+      for(let j=0;j<4;j++){
+        const u=x+4+j*110;
+        rect(c,u-2,y+4,3,286,'#3b9e007a');rect(c,u,y+4,2,286,edge);rect(c,u+1,y+4,1.1,286,line);
+      }
       for(let r=0;r<6;r++)for(let j=0;j<9;j++){
-        const u=x+11+j*37,v=y+10+r*41,lit=skyline(),litFrame=lit<.4;
-        const trim=night?'#606978':'#e5dccc';
-        rect(c,u-1,v-1,24,25,night?'#1c293e':'#784f41');
-        rect(c,u,v,22,23,trim);
-        rect(c,u+2,v+2,18,19,night?(litFrame?(lit<.18?'#ffd697':'#e3cda7'):'#142840'):lit>.46?'#526876':'#889fa5');
-        if(night&&litFrame)soft(c,u+11,v+11,22,21,'#ffb86434');
-        rect(c,u+10,v+2,1.8,20,trim);rect(c,u,v+7,21,1.6,trim);
-        if(lit>.76)rect(c,u+1,v+9,5,12,night?'#6a6562':'#beb9ac');
-        rect(c,u-2,v+22,26,2,night?'#566275':'#eee2ce');
-        if(j%2){
-          rect(c,u+24,v+12,10,8,night?'#596173':'#eee6d5');
-          circle(c,u+28,v+16,2.8,night?'#333d4e':'#afb4b1');
+        const u=x+11+j*37,z=y+10+r*41,lit=shadeSeed(),t=lit>.46?87:119;
+        const lamp=lit<.18?255:lit<.4?207:0;
+        rect(c,u-2,z-1,26,26,reveal);rect(c,u,z,23,23,shade);
+        rect(c,u+1,z+2,21,21,line);
+        rect(c,u+2,z+3,19,19,grad(c,0,z+3,0,z+22,paint(t-25,128,lamp),paint(t+24,128,lamp*.61)));
+        if(lit<.4)soft(c,u+11,z+12,24,23,'#8e80ff24');
+        if(lit>.76||lit<.17)rect(c,u+2,z+9,3+shadeSeed()*6,13,paint(151,141,lamp*.51));
+        if(shadeSeed()>.57)rect(c,u+12,z+9,8,5+shadeSeed()*8,paint(132,157,lamp*.46));
+        rect(c,u+10,z+2,1.4,20,line);rect(c,u+1,z+8,21,1.3,line);
+        rect(c,u-2,z+24,26,3,'#41960099');rect(c,u-2,z+23,26,1.8,line);
+        if(j%2&&shadeSeed()>.16){
+          rect(c,u+23,z+13,11,9,paint(84,176));
+          rect(c,u+24,z+12,10,8,paint(194));
+          circle(c,u+28,z+16,2.8,paint(119));circle(c,u+28,z+16,1.2,paint(155));
+          rect(c,u+24,z+12,10,1,paint(226));
         }
       }
     }
     skyMat.map.needsUpdate=true;
-    // Sun angle changes leave the near branches and foliage unchanged.
-    const canopyKey=s+'/'+night;
-    if(lastCanopy===canopyKey)return;
-    lastCanopy=canopyKey;
-    const v=vines,branch=randomSeed(4756),leaf=randomSeed(5188);
-    v.clearRect(0,0,896,384);
-    const palette=night?['#102136','#1b3450','#254355','#334d5f']:[
-      ['#506e36','#75934a','#90aa55','#acc66a'],['#2f5535','#436c40','#678843','#92a856'],
-      ['#855f24','#c18424','#dfac36','#f1cf60'],['#635b52','#76756d','#bbc3c2','#dce2e3']][s];
-    v.lineCap='round';
-    for(const [x,y] of [[68,85],[192,104],[301,49],[377,134],[525,142],[611,54],[739,89],[842,58]]){
-      const bark=night?'#142131':'#5c5345';
-      const base=x+branch()*54-27;
-      shape(v,[[base-10,383],[x-5,y+97],[x,y],[x+6,y+102],[base+11,383]],bark);
-      for(let j=0;j<13;j++){
-        const u=x+(j%2?-1:1)*(12+branch()*87),z=y+j*11+branch()*23;
-        const mid=x*.47+u*.53;
-        shape(v,[[x,z+81],[mid,z+44],[u,z]],bark,2+j*.138);
-        for(let k=0;k<4;k++){
-          const a=u+branch()*54-27,f=z+branch()*36-18;
-          shape(v,[[mid,z+44],[u,z+19],[a,f]],bark,1.25);
-          if(s===3){if(k===0)shape(v,[[a,f],[u,z+19]],'#d8e4e87a',1);continue}
-          const tint=palette[(j+k)%3];
-          for(let h=0;h<6;h++){
-            const dx=a+leaf()*35-18,dy=f+leaf()*22-11,w=6+leaf()*8;
-            shape(v,[[dx-w,dy],[dx-4,dy-w*.6],[dx+6,dy-w*.87],[dx+w,dy],[dx+3,dy+6],[dx-7,dy+4]],h===5?palette[3]:tint);
-          }
-        }
-      }
-    }
-    vineMat.map.needsUpdate=true;
   }
-  function floorPlan(data,n,cue){
+  function windowView(ctx,n){
+    const u=typeof uniforms==='undefined'?null:uniforms;
+    const climate=ctx.climate||(typeof campusWeather==='undefined'?null:campusWeather);
+    const season=ctx.season??1,turn=ctx.seasonTurn??u?.uSeasonTurn?.value??0;
+    const cloud=u?.uWeather?.value.y??ctx.rain??0,haze=climate?.haze??+(climate?.weather==='fog');
+    light.set(n,u?.uEvening?.value||0,cloud,haze);
+    if(u?.uGrowth)canopy.copy(u.uGrowth.value);
+    else canopy.set(0,0,0,0).setComponent(season,1);
+    if(u?.uZenith){
+      ceilingSky.copy(u.uZenith.value);horizon.copy(u.uHorizon.value);mist.copy(u.uHaze.value);
+    }else{
+      ceilingSky.set(.29,.52,.78);horizon.set(.88,.93,.98);mist.copy(horizon);
+    }
+    const sun=u?.uSun?.value;
+    const skew=sun?.x??-.42,rise=sun?.y??.69;
+    solar.set(.5*skew,.36+rise*rise,ctx.rain??u?.uWeather?.value.x??0,season===3?1-turn:0);
+    u?.uDormSun?.value.set(solar.x,solar.y);
+  }
+  function floorPlan(rug){
     const c=roomFloor,p=544/W,rng=randomSeed(5139);
-    const variant=data.decor.lighting,tone=n>.68?'#8d928e':'#c6bfb5';
-    rect(c,0,0,544,960,tone);
+    rect(c,0,0,544,960,'#c6bfb5');
     for(let j=0;j<12;j++)for(let k=0;k<7;k++){
       const x=k*544/7,y=j*80,t=.024+rng()*.068;
       rect(c,x,y,544/7-1,79,'rgba(255,248,244,'+t+')');
@@ -252,7 +433,6 @@ function buildDormRoom(B){
     }
     for(let k=0;k<6273;k++)rect(c,rng()*544,rng()*960,.72+rng()*.72,1.2,'#6851431c');
     rect(c,0,0,544,960,grad(c,0,0,544,0,'#45322288','#473f3332','#f4f2dc17','#5e50392b','#291b12a6'));
-    const rug=data.decor.rug;
     if(rug!=='tile'){
       const tint=dormOption('rug',rug)[3],gold='#e8d6b699';
       soft(c,277,480,116,375,'#3322157c');
@@ -268,22 +448,6 @@ function buildDormRoom(B){
           for(let u of sides)for(let v of sides)circle(c,x+u*7,y+v*7,6,gold);
         }else shape(c,[[x,y-23],[x+14,y],[x,y+23],[x-14,y],[x,y-23]],gold,2);
       }
-    }
-    // The sill keeps the first strip of tile out of direct sunlight.
-    soft(c,269,128,184,224,n>.66?'#a6cfff49':'#fff9d962');
-    const rise=cue===1?.575:cue===2?1.285:cue===4?.46:.84;
-    const skew=cue===1?.294:cue===2?.046:cue===4?-.45:-.21;
-    if(typeof uniforms!=='undefined')uniforms.uDormSun?.value.set(skew,rise);
-    if(n<.66){
-      const project=(x,y)=>[272+p*(x+skew*y/rise),p*y/rise];
-      const beam=grad(c,0,0,0,2.91*p/rise,
-        cue===1||cue===4?'#ffdf9fb9':'#fff9dfad','#fff0d34f');
-      c.save();c.globalAlpha=1-n;
-      for(const [u,w] of [[-1.27,-.098],[.098,1.27]])for(const [lo,hi] of [[.665,2.224],[2.31,2.703]]){
-        const pts=[project(u,lo),project(w,lo),project(w,hi),project(u,hi)];
-        c.shadowBlur=7;c.shadowColor='#ffeebe69';shape(c,pts,beam);
-      }
-      c.restore();
     }
     for(let s of sides){
       const x=272+s*p*(a-.413);
@@ -315,9 +479,6 @@ function buildDormRoom(B){
         contact(.228*e,-.192,10,10,'#241c154d');
       }
     }
-    for(let k=-1;k<=1;k++)soft(c,272,480+k*2.312*p,76,102,n>.66?'#ffedbf28':'#fff6dc13');
-    if(variant==='moon')rect(c,0,0,544,960,'#28376233');
-    if(variant==='evening')rect(c,0,0,544,960,'#f191291a');
     floorMat.map.needsUpdate=true;
   }
   forcedLOD=0;
@@ -441,7 +602,21 @@ function buildDormRoom(B){
   interacts[interacts.length-1].r=1.335;
   // All four desk tops, alcove backs, keyboards and small screens share
   // one batch. Fill the canvas only on entering, not in the campus build.
-  const deskPaper=canvas(1,1),deskMat=fromPaper(deskPaper),patch=panels(672,580);
+  const deskPaper=canvas(1,1),patch=panels(672,580);
+  const deskMat=litPaper(deskPaper,'desk',`
+    vec2 pixel=vec2(vMapUv.x,1.-vMapUv.y)*vec2(672.,580.);
+    vec3 wood=ink.rgb;
+    if(pixel.x<408.&&pixel.y<438.){
+      float shelf=step(218.,pixel.y);
+      vec2 lamp=mix(vec2(119.,110.),vec2(122.,354.),shelf);
+      vec2 screen=mix(vec2(229.,102.),vec2(232.,390.),shelf);
+      float desk=pool((pixel-lamp)/mix(vec2(118.,115.),vec2(154.,123.),shelf));
+      float lcd=pool((pixel-screen)/mix(vec2(96.,83.),vec2(123.,88.),shelf));
+      wood*=1.-.148*dark-.08*cloud;
+      wood+=dark*(desk*vec3(.229,.137,.052)*lampTint.rgb+lcd*vec3(.054,.126,.187));
+    }else if(pixel.x>312.&&pixel.x<321.&&pixel.y>470.)wood*=lampTint.rgb;
+    diffuseColor.rgb=wood;
+  `);
   function deskFaces(q,d,i){
     patch(q,d*.487,.7878,.379,d*1.412,.751,0,0,408,218,true);
     patch(q,d*.463,1.167,.0545,d*1.364,.733,0,218,408,220);
@@ -450,8 +625,8 @@ function buildDormRoom(B){
     patch(p,0,.945,-.0656,.391,.211,408,i*144,264,144);
     patch(p,0,.823,.048,.398,.232,0,438,312,142,true);
   }
-  function paintDesks(n,type){
-    const c=deskPaper,night=n>.66,rng=randomSeed(4371);
+  function paintDesks(){
+    const c=deskPaper,rng=randomSeed(4371);
     const scale=typeof thinDevice!=='undefined'&&thinDevice ? .75 : 1;
     if(c.canvas.width===1){
       c.canvas.width=672*scale;c.canvas.height=580*scale;
@@ -464,8 +639,8 @@ function buildDormRoom(B){
       shape(c,[[u-75,v],[u,v+.58],[u+112,v]],i%2?'#fff2d323':'#80451828',rng()+.35);
     }
     rect(c,0,0,408,218,grad(c,0,0,408,0,'#3521179e','#47281108','#30160a09','#55331a32'));
-    soft(c,119,110,118,115,night?'#ffdf83b4':'#ffeda55a');
-    soft(c,229,102,96,83,night?'#b3e7ff99':'#c4d4da48');
+    soft(c,119,110,118,115,'#ffeda55a');
+    soft(c,229,102,96,83,'#c4d4da48');
     soft(c,78,74,33,28,'#4b28199e');
     soft(c,338,66,32,23,'#44241397');
     soft(c,336,148,14,19,'#4426139c');
@@ -476,8 +651,8 @@ function buildDormRoom(B){
     // Perforations and the twin five-hole outlets sit above desk height.
     rect(c,0,218,408,220,grad(c,0,218,0,438,'#655641','#b4afa1','#d4d2c6','#bab09e','#857864'));
     rect(c,0,218,408,220,grad(c,0,0,408,0,'#3021185e','#5a483600','#48362500','#56352550'));
-    soft(c,122,354,154,123,night?'#ffebadce':'#fff4d798');
-    soft(c,232,390,123,88,night?'#7faaca83':'#93979c39');
+    soft(c,122,354,154,123,'#fff4d798');
+    soft(c,232,390,123,88,'#93979c39');
     for(let j=0;j<11;j++)for(let k=0;k<5;k++){
       const u=267+j*12.3,v=276+k*12.9;
       circle(c,u,v+1,1.75,'#e9e3d3');circle(c,u,v,1.54,'#787567');
@@ -502,7 +677,7 @@ function buildDormRoom(B){
       rect(c,x,y,k===5&&j===4?124:16,11.7,'#1f292f');rect(c,x+3,y+3,3,1,'#a1aab2');
     }
     rect(c,105,534,103,39,'#788690');rect(c,106,535,101,37,'#b7c3c6');
-    rect(c,312,470,9,110,type==='moon'?'#d5ddff':type==='evening'?'#ffdd96':night?'#ffefce':'#fffce7');
+    rect(c,312,470,9,110,'#fffce7');
     // Vertical grain on the warm laminate cupboard face.
     rect(c,321,470,87,110,grad(c,0,470,0,580,'#9d7756','#d3af89','#dbb58f','#c8a583','#886648'));
     for(let j=0;j<112;j++){
@@ -1359,8 +1534,10 @@ function buildDormRoom(B){
   }
   // A single layer across four interchangeable lamps and shared decorations.
   // The number of geometry buffers and textures stays fixed through edits.
-  let current=null,lastKey='',lastLight='',lastWindow='',lastCanopy='',lastFloor='',lastDesks='';
-  const ambient=canvas(128,96),tint=fromPaper(ambient);
+  let current=null,lastKey='',lastLight='',lastLate=false,lastRug='',prepared=false;
+  const ambient=canvas(2,1),tint=fromPaper(ambient);
+  tint.map.repeat.set(0,0);tint.map.generateMipmaps=false;
+  tint.map.minFilter=T.LinearFilter;tint.map.anisotropy=1;
   tint.transparent=true;tint.depthWrite=false;tint.depthTest=false;tint.fog=false;
   const shadePanel=new T.Mesh(planes,tint);shadePanel.frustumCulled=false;shadePanel.renderOrder=1234;
   root.add(shadePanel);
@@ -1408,31 +1585,30 @@ function buildDormRoom(B){
     if(!root.visible){lastReflection=-1;return}
     showFigures??=deskFigures();
     showFigures(current.members,ctx.camera);
-    const s=ctx.season??1,n=ctx.night||0,type=current.decor.lighting;
-    const cue=campusWeather.period===1?4:campusWeather.sunSlot;
-    // The sun moves continuously. Only repaint a canvas when its palette
-    // or cast shadow changes. Keep the lamp and wall uniforms continuous.
-    const dark=n>.66,skyKey=s+'/'+(dark?2:n>.1?1:0)+'/'+cue;
-    const lightKey=(n>.5)+'/'+type,deskKey=dark+'/'+type;
-    const beam=n<.66?min(.659,Math.round(n*24)/24):n>.68?1:dark?.67:.66;
-    const floorKey=type+'/'+current.decor.rug+'/'+cue+'/'+beam;
-    if(skyKey!==lastWindow){lastWindow=skyKey;windowView(s,n,cue)}
-    if(floorKey!==lastFloor){lastFloor=floorKey;floorPlan(current,beam,cue)}
-    if(deskKey!==lastDesks){lastDesks=deskKey;paintDesks(n,type)}
-    plasterMat.color.setRGB(1-.24*n,1-.25*n,1-.19*n);
-    ceilingMat.color.setRGB(1-.083*n,1-.107*n,1-.125*n);
+    const n=ctx.night||0,type=current.decor.lighting;
+    if(!prepared){drawWindow();paintDesks();prepared=true}
+    windowView(ctx,n);
+    if(lastRug!==current.decor.rug){
+      lastRug=current.decor.rug;floorPlan(lastRug);
+    }
+    const cloud=light.z*(1-n);
+    plasterMat.color.setRGB(1-.24*n-.091*cloud,1-.25*n-.067*cloud,1-.19*n-.036*cloud);
+    ceilingMat.color.setRGB(1-.083*n-.053*cloud,1-.107*n-.038*cloud,1-.125*n-.019*cloud);
     lampTint.set(1,type==='evening'?.72:.93,type==='moon'?1.3:type==='evening'?.38:.81,n);
-    if(lightKey!==lastLight){
-      lastLight=lightKey;
-      const c=ambient;c.clearRect(0,0,128,96);
-      if(type==='evening')rect(c,0,0,128,96,'#f1973920');
-      if(type==='moon')rect(c,0,0,128,96,'#1c2e6440');
-      if(n>.5)rect(c,0,0,128,96,'#20274322');
+    // The themed wash and night blue are stacked translucent colours.
+    // Interpolate between adjacent stops instead of snapping at twilight.
+    const dusk=smooth(n),late=dusk>.5;
+    if(type!==lastLight||late!==lastLate){
+      lastLight=type;lastLate=late;
+      ambient.clearRect(0,0,2,1);
+      if(type==='evening')rect(ambient,0,0,2,1,'#f1973920');
+      if(type==='moon')rect(ambient,0,0,2,1,'#1c2e6440');
+      rect(ambient,late?0:1,0,1,1,'#20274311');
+      if(late)rect(ambient,1,0,1,1,'#20274322');
       tint.map.needsUpdate=true;
     }
-    // Camera-relative tint is switched on only for themed lighting. Parent scene
-    // visibility and render order keep it out of other rooms and campus photos.
-    shadePanel.visible=current.decor.lighting!=='daylight'||n>.5;
+    tint.map.offset.set(.25+dusk-(late?.5:0),.5);
+    shadePanel.visible=type!=='daylight'||dusk>.0001;
     if(shadePanel.visible&&ctx.camera){
       const cam=ctx.camera,offset=max(cam.near*2,.156),half=offset*Math.tan(cam.fov*PI/360);
       shadePanel.position.set(0,0,-offset).applyQuaternion(cam.quaternion).add(cam.position);

@@ -690,15 +690,34 @@ function buildWest(B) {
   function bar(b,x,z,y,len,a=0,w=.119,h=.058,c='#dac074'){
     b.box(x,y,z,len,h,w,c,a,'flat');
   }
-  // Terrain-following lane marking. Each section is kept shorter than the terrain cells.
-  function line(b,from,to,width,col,rise=.041) {
-    const dx=to[0]-from[0],dz=to[1]-from[1];
-    const n=Math.max(1,Math.ceil(Math.hypot(dx,dz)/3.0));
-    let prev=[from[0],b.g(...from)+rise,from[1]];
-    for(let j=1;j<=n;j++){
-      const x=from[0]+j*dx/n,z=from[1]+j*dz/n,next=[x,b.g(x,z)+rise,z];
-      b.beam(prev,next,width,.026,col,'flat');prev=next;
-    }
+  // Keep all markings on the same approach in one detail band. Sample
+  // both edges, then split only at the largest break of grade. A level
+  // street gets long strips, while a zebra on a crest follows the crown.
+  function roadPaint(name){
+    const batch=new CampusFaces(1);
+    triBatches.set(name,batch);
+    return (f,from,to,width,col)=>{
+      const [x,z]=f.pt(...from),[a,b]=f.pt(...to),d=hypot(a-x,b-z);
+      if(d<.001)return;
+      const n=Math.ceil(d/.18),dx=(a-x)/n,dz=(b-z)/n;
+      const u=(b-z)*width/(2*d),v=(x-a)*width/(2*d),h=new Float64Array(2*n+2);
+      for(let i=0;i<=n;i++){
+        h[2*i]=terrain(x+i*dx+u,z+i*dz+v)+.019;
+        h[2*i+1]=terrain(x+i*dx-u,z+i*dz-v)+.019;
+      }
+      const p=(i,s)=>[x+i*dx+(s?-u:u),h[2*i+s],z+i*dz+(s?-v:v)];
+      function strip(i,j){
+        let peak=.0028,split=0;
+        for(let k=i+1;k<j;k++)for(let s=0;s<2;s++){
+          const gap=abs(h[2*k+s]-mix(h[2*i+s],h[2*j+s],(k-i)/(j-i)));
+          if(gap>peak){peak=gap;split=k}
+        }
+        if(split){strip(i,split);strip(split,j)}
+        else polygonFace([p(i,0),p(i,1),p(j,1),p(j,0)],col,'flat',null,null,batch);
+      }
+      // Bound the width of each range for approach and shadow culling.
+      for(let i=0;i<n;i+=96)strip(i,min(i+96,n));
+    };
   }
   function pole(b,x,z,a=0,h=6.2){
     const q=b.frame(x,z,a,b.g(x,z));
@@ -2223,6 +2242,7 @@ function buildWest(B) {
     }
     // Paint the two narrow Bowen / Minxue junction crossings and paired
     // diamonds, following the oblique alignment of each traffic lane.
+    const line=roadPaint('博文路口标线');
     const crossings=[
       [[-742.3,-436.8],[-749.7,-470.8]],
       [[-746.3,-417.9],[-759.2,-398.9]],
@@ -2234,12 +2254,12 @@ function buildWest(B) {
       const f=B.frame(x,z,-Math.atan2(c-z,a-x));
       if(i<2){
         for(let k=-4;k<=4;k++){
-          line(f,[1.43,k*.758],[5.03,k*.758],.404,'#eceadd',.038);
+          line(f,[1.43,k*.758],[5.03,k*.758],.404,'#eceadd');
         }
-        line(f,[5.89,-3.468],[5.89,-.211],.257,'#eceadd',.039);
+        line(f,[5.89,-3.468],[5.89,-.211],.257,'#eceadd');
       }
       const x1=i<2?8.01:1.01;
-      line(f,[x1,0],[length-.211,0],.149,'#d5ab62',.047);
+      line(f,[x1,0],[length-.211,0],.149,'#d5ab62');
       for(let d of both){
         line(f,[x1,d*3.263],[length-.211,d*3.263],.091,white);
         const center=x1+(length-x1)*.504;
@@ -2253,6 +2273,7 @@ function buildWest(B) {
   // Narrow lawns and pedestrian crossings distinguish residential streets
   // from the broad stone apron in front of the library.
   function residenceStreets(){
+    const line=roadPaint('西区宿舍街道标线');
     const axes=[
       [[220,-119],[280,-113],[405,-112],[515,-112],[598,-112]],
       [[215,-6],[290,-5],[366,-5],[402,-5],[511,-5],[588,-5]],
@@ -2264,18 +2285,26 @@ function buildWest(B) {
       for(let i=1;i<road.length;i++){
         const [x,z]=road[i-1],[v,u]=road[i],L=Math.hypot(v-x,u-z);
         if(L<26)continue;
-        const q=W.frame(x,z,-Math.atan2(u-z,v-x));
-        line(q,[5.32,0],[L-5.32,0],.096,'#d3ac63');
+        const q=W.frame(x,z,-Math.atan2(u-z,v-x)),crossing=i>=3||a>=2;
+        line(q,[crossing?9.85:5.32,0],[L-5.32,0],.096,'#d3ac63');
         for(let d of both){
           // End the two footways at the junctions with the Zhishun drive.
           const from=a===1&&i===1&&d>0?5.5:0,to=a===2&&i===3&&d>0?L-7.9:L;
-          line(q,[from+4.374,d*(half-.215)],[to-4.374,d*(half-.215)],.098,white,.031);
+          line(q,[from+4.374,d*(half-.215)],[to-4.374,d*(half-.215)],.098,white);
           strip(q,[[from+6.021,d*(half+1.22)],[to-6.021,d*(half+1.22)]],2.153,a<2?'pinkwalk':'path');
           strip(q,[[from+5.73,d*(half+.085)],[to-5.73,d*(half+.085)]],.213,'curb');
           if(a<2&&i>1){
-            for(let t=8.316;t<L-8.086;t+=3.417){
-              const h=q.g(t,d*(half+.132)),h1=q.g(t+3.398,d*(half+.132));
-              q.beam([t,h+.055,d*(half+.132)],[t+3.398,h1+.055,d*(half+.132)],.174,.141,'#b3b1a9','stone');
+            // The granite returns start beyond the last stripe. Spread
+            // the cut over the full row so the far junction stays put.
+            const count=Math.ceil((L-8.316-8.086)/3.417),start=crossing?9.85:8.316;
+            const end=8.316+count*3.417-.019,joint=.009;
+            const pitch=(end-start+joint)/count,side=d*(half+.132);
+            // Seat the underside across changes of grade, retaining the
+            // original 12.55 cm stone height and a narrow joint.
+            const point=t=>[t,q.g(t,side)+.033,side];
+            for(let k=0;k<count;k++){
+              const t=start+k*pitch;
+              q.beam(point(t),point(t+pitch-joint),.174,.185,'#b3b1a9','stone');
             }
           }
           if(a<2)for(let t=15.172+(d>0?7.2:0);t<L-7.44;t+=28.731){
@@ -2290,14 +2319,15 @@ function buildWest(B) {
             }
           }
         }
-        if(i>=3||a>=2)for(let k=-4;k<=4;k++){
-          line(q,[6.63,k*.692],[9.567,k*.692],.358,'#efece2',.04);
+        if(crossing){
+          const pitch=Math.min(.692,(half-.52)/4);
+          for(let k=-4;k<=4;k++)line(q,[6.63,k*pitch],[9.567,k*pitch],.358,'#efece2');
         }
         if(i>=2){
           for(let k of both){
             const x=k>0?L-13.12:13.22,z=-k*1.488;
-            for(let d of both)line(q,[x,z],[x+1.61*k,z+d*.671],.157,'#d9ded5',.047);
-            line(q,[x,z],[x+3.282*k,z],.174,'#e0e4db',.047);
+            for(let d of both)line(q,[x,z],[x+1.61*k,z+d*.671],.157,'#d9ded5');
+            line(q,[x,z],[x+3.282*k,z],.174,'#e0e4db');
           }
         }
       }

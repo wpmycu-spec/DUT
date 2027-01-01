@@ -37,21 +37,72 @@ function magnoliaMask(ctx,w,h,spray){
   if(!spray){bloom(52,64,1.06,-.09);return}
   ctx.stroke(new Path2D('M47 95 Q50 67 28 34 M46 80 Q58 56 78 49 M40 57 L20 59'));
   ctx.fill(new Path2D('M47 82 Q43 65 18 72 Q29 88 47 82 M49 78 Q65 72 81 77 Q59 89 49 78 M53 68 Q48 52 53 45 Q64 55 53 68'));
-  bloom(28,35,.52,-.35);bloom(75,51,.415,.46);bloom(18,58,.242,-1.3)
+  bloom(28,35,.52,-.35);bloom(75,51,.415,.46);bloom(18,58,.242,-1.3);
+  // The narrow cuts through the ivory enamel reveal the rusted steel.
+  // Omit hairlines when the entire emblem occupies a small atlas cell.
+  if(Math.min(w,h)>130){
+    ctx.globalCompositeOperation='destination-out';
+    ctx.lineWidth=.96;
+    ctx.stroke(new Path2D('M24 73 Q36 74 43 80 M55 79 Q64 76.4 74 77 M53 51 Q56 58 54 64'));
+    ctx.stroke(new Path2D('M27 31 Q19 25 18 16 M28 30 Q33 21 28 12 M31 31 Q38 30 42 24 M24 33 Q16 33 10 27'));
+    ctx.stroke(new Path2D('M72 48 Q68 42 70 35 M75 47 Q80 41 81 34 M78 49 Q87 48 90 44'));
+    ctx.lineWidth=.48;
+    ctx.stroke(new Path2D('M26 28 Q23 23 22 19 M35 25 Q38 23 39 19 M76 44 Q76 40 78 38'));
+  }
 }
 function magnoliaMarker(f){
   const rust='#904931',gold='#f6edda';
   f.box(0,.414,0,1.083,.96,.411,rust,0,'metal');
+  // Fold the steel over the sloping cap. The base sits on a narrow
+  // recessed joint above a stone toe, including on the downhill side.
+  f.box(0,-.036,0,1.118,.15,.448,'#827770',0,'granite');
+  f.box(0,.044,0,1.096,.011,.427,'#523731',0,'metal');
+  f.box(0,.889,0,1.087,.012,.415,'#603326',0,'metal');
   for(const s of [-1,1]){
-    const u=s*.541;
-    f.face([[u,.89,-.205],[u,1.176,-.205],[u,.892,.205]],'#7b3926','metal')
+    const u=s*.5415;
+    f.face([[u,.894,-.2055],[u,1.178,-.2055],[u,.894,.2055]],'#7b3926','metal')
   }
-  f.face([[-.542,1.176,-.205],[.542,1.176,-.205],[.542,.892,.205],[-.542,.892,.205]],'#ae6950','metal');
-  f.face([[-.542,.891,-.205],[-.542,1.176,-.205],[.542,1.176,-.205],[.542,.891,-.205]],rust,'metal');
+  f.face([[-.5415,1.178,-.2055],[.5415,1.178,-.2055],[.5415,.894,.2055],[-.5415,.894,.2055]],'#ae6950','metal');
+  f.face([[-.5415,.894,-.2055],[-.5415,1.178,-.2055],[.5415,1.178,-.2055],[.5415,.894,-.2055]],rust,'metal');
   const n=signs.length;
-  f.sign(0,1.055,.007,.885,.202,'玉兰大道',gold,null,0,'kai');
-  if(signs.length>n)signs[n].slope=-.41/.284;
-  f.sign(0,.461,.216,.863,.791,'玉兰花枝',gold,null,0,'magnolia')
+  f.sign(0,1.043,0,.885,.202,'玉兰大道',gold,null,0,'kai');
+  if(signs.length>n)signs[n].slope=-.411/.284;
+  f.sign(0,.461,.211,.863,.791,'玉兰花枝',gold,null,0,'magnolia')
+}
+// The pressed brackets are visible when returning along the opposite
+// footway. Print the walking figure into the face, freeing the triangles
+// that used to be spent on five separate rods and a sphere.
+function crossingPanel(f,markerSide){
+  const zinc='#899698',ink='#283a42';
+  const bottom=Math.min(-.076,f.g(0,0)-.046),top=2.583;
+  if(markerSide)f.box(0,-.082,0,.165,.203,.166,'#8f9389',0,'granite');
+  f.continuous(()=>{
+    f.cyl(0,(top+bottom)/2,0,.031,.051,top-bottom,zinc,8,'metal');
+    f.box(0,2.346,.071,.696,.696,.023,'#ebece8',0,'metal');
+    f.box(0,2.346,.085,.649,.651,.007,'#1c609b',0,'metal');
+    f.face([[-.274,2.116,.094],[.274,2.116,.094],[0,2.596,.094]],'#f9f6df','flat');
+    const print=p=>f.face(p.map(([x,y])=>[x,y+2.346,.101]),ink,'flat');
+    print(Array.from({length:12},(_,i)=>[-.016+.032*Math.cos(i*PI/6),.101+.032*Math.sin(i*PI/6)]));
+    // Forward shoulder, bent forearms, heel and the trailing foot.
+    print([[-.006,.059],[.024,.064],[.073,-.05],[.02,-.072]]);
+    print([[.004,.059],[-.031,.046],[-.091,.018],[-.076,-.004],[.018,.032]]);
+    print([[-.091,.018],[-.129,-.052],[-.105,-.06],[-.062,.006]]);
+    print([[.024,.060],[.074,.019],[.061,-.013],[.007,.03]]);
+    print([[.062,.029],[.133,-.017],[.122,-.04],[.053,-.006]]);
+    print([[.015,-.039],[.056,-.058],[-.031,-.114],[-.058,-.087]]);
+    print([[-.058,-.087],[-.027,-.101],[-.108,-.17],[-.142,-.17]]);
+    print([[.027,-.067],[.065,-.035],[.113,-.095],[.078,-.118]]);
+    print([[.078,-.101],[.113,-.095],[.136,-.17],[.098,-.17]]);
+    for(let j=-2;j<=2;j++){
+      const x=j*.084;
+      print([[x-.031,-.214],[x+.031,-.214],[x+.026,-.188],[x-.026,-.188]]);
+    }
+  });
+  for(const y of [2.151,2.52]){
+    f.box(0,y,.044,.511,.043,.036,'#a3aead',0,'metal');
+    f.box(0,y,-.033,.098,.032,.015,'#677277',0,'metal');
+    for(const s of [-1,1])f.box(.043*s,y,.002,.012,.032,.075,zinc,0,'metal');
+  }
 }
 // Draw the arrows as raised enamel marks. A turn around the post
 // reverses both axes, keeping the destination fixed in campus space.
@@ -61,11 +112,41 @@ function campusGuideLabel(frame,y,z,w,title,arrow,reverse,ink,accent){
   const dy=(arrow==='↑'?1:arrow==='↓'?-1:0)*flip;
   const x=(dx<0?-1:1)*(w/2-.231);
   const span=Math.min(w-.681,Math.max(.79,title.length*.304));
-  frame.sign(dx<0?.111:-.111,y,z,span,.255,title,ink);
+  frame.sign(dx<0?.111:-.111,y,z,span,.255,title,ink,null,0,'guide');
   const pt=(u,v)=>[x+u*dx-v*dy,y+u*dy+v*dx,z];
   frame.face([pt(-.117,-.026),pt(.013,-.026),pt(.013,.026),pt(-.117,.026)],accent,'flat');
   frame.face([pt(.013,-.097),pt(.126,0),pt(.013,.097)],accent,'flat');
 }
+// Share vertices within each raised lane. At a fill edge match the smooth
+// ground normals. Above the retaining wall follow the deck, not the bank.
+function raisedLaneGeometry(polys){
+  const p=[],idx=[],ids=new Map(),step=dem.step;
+  for(const poly of polys){
+    let a,b;
+    for(const [x,y,z] of poly){
+      const key=[Math.fround(x),Math.fround(y),Math.fround(z)].join(',');
+      let k=ids.get(key);
+      if(k===undefined){k=p.length/3;ids.set(key,k);p.push(x,y,z)}
+      if(a===undefined){a=k;continue}
+      if(b!==undefined)idx.push(a,b,k);
+      b=k
+    }
+  }
+  const geo=new T.BufferGeometry();
+  geo.setAttribute('position',new T.Float32BufferAttribute(p,3));
+  geo.setIndex(idx);
+  geo.computeVertexNormals();
+  const n=geo.attributes.normal.array;
+  for(let i=0;i<p.length;i+=3){
+    const x=p[i],z=p[i+2],t=smooth((p[i+1]-terrain(x,z)-.034)/.25);
+    if(t===1)continue;
+    const dx=terrain(x-step,z)-terrain(x+step,z),dz=terrain(x,z-step)-terrain(x,z+step);
+    const k=1/hypot(dx,step*2,dz);
+    n[i]=mix(dx*k,n[i],t);n[i+1]=mix(step*2*k,n[i+1],t);n[i+2]=mix(dz*k,n[i+2],t)
+  }
+  return geo
+}
+
 function buildAvenue(B,checkpoint){return assembleInStages(assembleAvenue(B),checkpoint)}
 function* assembleAvenue(B){
   const {abs,min,max,hypot,sin,cos,atan2,PI}=Math;
@@ -301,6 +382,9 @@ function* assembleAvenue(B){
       }
     }
   }
+  // Only the raised lane fragments need geometry. Keep both fills in the
+  // same ground plan as the road beside them, including snow and rain.
+  const eastLane=[],channelLane=[];
   function eastAbutment(r){
     // The alumni-centre stairs interrupt the wall. To their east it becomes
     // a short, low curb and tapers back into the surrounding courtyard.
@@ -337,8 +421,9 @@ function* assembleAvenue(B){
         const p=r.at(h,x),e=r.at(h,v);
         if(p.y-B.g(p.x,p.z)<.002&&e.y-B.g(e.x,e.z)<.002)continue;
         const offset=pad?.008:.005;
-        face([r.pt(s,u,offset),r.pt(t,u,offset),r.pt(t,pad?edgeT:v,offset),
-              r.pt(s,pad?edgeS:v,offset)],pad?'#ba9e92':'#62646a',pad?'lawn':'flat');
+        if(pad)face([r.pt(s,u,offset),r.pt(t,u,offset),r.pt(t,edgeT,offset),
+                     r.pt(s,edgeS,offset)],'#ba9e92','lawn');
+        else eastLane.push([r.pt(s,u,offset),r.pt(s,v,offset),r.pt(t,v,offset),r.pt(t,u,offset)]);
         B.step(p.x,p.z,distance(r.flat(s,x),r.flat(t,x))+.044,v-u+.047,p.y+offset,p.a);
       }
       if(h<24.5||h>29.5)panel(s,t);
@@ -376,6 +461,7 @@ function* assembleAvenue(B){
   eastAbutment(middle);
   yield 0.21;
   function channelDeck(r) {
+    const emit=p=>channelLane.push(p);
     const lo=r.station(-298,-177),hi=r.L;
     const parts=Math.ceil((hi-lo)/.69), lateral=[-3.56,-2.27,-1.14,0,1.14,2.27,3.56];
     for(let i=0;i<parts;i++){
@@ -385,7 +471,8 @@ function* assembleAvenue(B){
         const u=lateral[j-1],v=lateral[j],m=r.at(mid,(u+v)*.5);
         const extra=m.z>-113&&v>1.87;
         if(!extra&&rise(m.x,m.z)<.002&&rise(...r.flat(b,u))<.002&&rise(...r.flat(a,v))<.002)continue;
-        B.drape([r.pt(a,u,.005),r.pt(a,v,.005),r.pt(b,v,.005),r.pt(b,u,.005)],'#696b71','flat');
+        drapeFace([r.pt(a,u,.005),r.pt(a,v,.005),r.pt(b,v,.005),r.pt(b,u,.005)],
+                  null,null,null,emit);
         B.step(m.x,m.z,distance(r.flat(a,(u+v)*.5),r.flat(b,(u+v)*.5))+.065,
                v-u+.034,m.y+.006,m.a);
       }
@@ -409,6 +496,7 @@ function* assembleAvenue(B){
     }
   }
   channelDeck(lake);
+  B.raisedLanes=[eastLane,channelLane].filter(row=>row.length).map(raisedLaneGeometry);
   yield 0.33;
 
   for(const r of lines) {
@@ -613,8 +701,10 @@ function* assembleAvenue(B){
     // the pole into the footway. The lowest board clears walkers' heads.
     const atRoses=r===middle&&s===24&&d<0;
     const lift=atRoses?.509:0;
-    post.cyl(0,1.66+lift*.5,0,.046,.077,3.21+lift,metal,9,'metal');
-    post.cyl(0,3.351+lift,0,.038,.11,.116,'#d3dcd8',9,'metal');
+    // Run the upright through the cap. It should stay as long as the
+    // blade signs even when looking down the whole length of the path.
+    post.continuous(()=>post.cyl(0,1.698+lift*.5,0,.046,.077,3.274+lift,metal,9,'metal'));
+    post.cyl(0,3.321+lift,0,.038,.11,.116,'#d3dcd8',9,'metal');
     if(atRoses){
       // The brackets meet the gap and the upper lip, clear of the text.
       for(const y of [2.809,3.777])post.box(0,y,.302,.079,.031,.608,metal,0,'metal');
@@ -627,7 +717,7 @@ function* assembleAvenue(B){
     for(const reverse of [false,true]){
       const a=reverse?g.frame(0,0,PI):g;
       a.box(0,3.017,.095,2.66,.464,.037,navy,0,'flat');
-      a.sign(0,3.083,.127,1.263,.292,street,'#fffffa');
+      a.sign(0,3.083,.127,1.263,.292,street,'#fffffa',null,0,'guide');
       a.sign(0,2.862,.127,1.50,.096,street==='修齐路'?'XIUQI  LU':'XIUYUAN  LU','#e8e9dd');
       for(const s of signs){
         const name=street==='修齐路'?(a.s*s>0?'北':'南'):(a.c*s>0?'东':'西');
@@ -658,16 +748,7 @@ function* assembleAvenue(B){
     if(byPark(r,s))continue;
     if(nearby(r,t,.571)||nextToAnything(m.x,m.z,.43)||occupied(m.x,m.z,1.6))continue;
     const f=r.frame(t,u,.14,-d*PI*.5);
-    if(markerSide)f.box(0,-.082,0,.165,.203,.166,'#8f9389',0,'granite');
-    f.cyl(0,1.177,0,.031,.051,2.371,'#8f9898',8,'metal');
-    f.box(0,2.346,0,.696,.696,.05,'#ebece8',0,'metal');
-    f.box(0,2.346,.037,.649,.651,.03,'#1c609b',0,'metal');
-    f.face([[-.274,2.116,.061],[.274,2.116,.061],[0,2.596,.061]],'#f9f6df','flat');
-    f.oval(.015,2.437,.072,.036,.033,.018,'#38474b','flat',7);
-    for(const [x,y,xx,yy] of [[.012,2.394,-.032,2.282],[-.032,2.282,-.111,2.185],
-                             [-.032,2.282,.087,2.19],[-.009,2.358,.109,2.302],[-.002,2.365,-.096,2.32]])
-      f.rod([x,y,.073],[xx,yy,.073],.015,'#38474b',5,'metal');
-    for(let x=-2;x<=2;x++)f.box(x*.083,2.144,.073,.053,.021,.016,'#4b5357');
+    crossingPanel(f,markerSide);
     if(markerSide)f.block(0,0,.165,.166);
     else f.block(0,0,.057,.057);
     poles.push([m.x,m.z]);
@@ -771,28 +852,66 @@ function* assembleAvenue(B){
           const bud=[c[0]+w*cos(a),c[1]+w*sin(a),c[2]-.044*r0()];
           const small=i>1&&i===amount-1;
           buds.push([f.wp(bud),radius*(i?.72+.321*r0():1),family[i%3],
-             f.a+.336+1.891*shift(),(trailing?.191:-.39)+1.231*shift(),a,small,top]);
+             f.a+.336+1.891*shift(),(trailing?.191:-.39)+1.231*shift(),a,small,top,f.wp(c),i===0]);
         }
         spray(c,2.13+(accent??s)*2.21,.169+.051*sy,2,turn*.6);
       }
     }
   }
-  // Two shared templates for the entire 34 m run. Off-axis leaves overlap
-  // and curl away from their midrib. Each flower is a staggered outer cup,
-  // a second whorl with lighter rims, and a tight dark centre.
-  function roseShape(bloom,far){
-    const pos=[],tint=[];
-    function tri(p,q,r,a,b,c){
-      pos.push(...p,...q,...r);
-      for(const v of [a,b,c]){
-        if(Array.isArray(v))tint.push(...v);
-        else tint.push(v,v,v);
+  // Serrated leaflets and the scalloped rims of the outer cups.
+  // Two small cutouts with baked veins share a single mip pyramid.
+  function trellisAtlas(){
+    const data=new Uint8Array(256*128);
+    for(let j=0;j<128;j++)for(let i=0;i<256;i++){
+      const k=j*256+i,y=(j+.5)/128,x=((i%128)+.5)/64-1,u=abs(x);
+      let edge,light;
+      if(i<128){
+        const vein=y*7-u*(.745+.73*u);
+        const rib=sat(1-u*19),veins=pow(sat(cos(vein*TAU)),7)*(1-rib);
+        const tooth=vein-floor(vein);
+        edge=pow(sin(PI*y),.677)*(.934-.266*y+.083*tooth)-u;
+        light=.678+.121*sin(y*PI)+.067*(x>0?1:-1)+.236*rib+.123*veins-.168*u;
+      }else{
+        edge=min(.939-.458*u*u-.036*cos(6.3*x),1.148-.448*u)-y;
+        const lines=cos(x*31/(y+.29)+sin(9*y));
+        light=.64+.21*y+.045*lines+.096*smooth((.08-edge)*17);
       }
+      // Solid margin for the stalks and the distant, uncut geometry.
+      if(u>.949){light=1;edge=1}
+      data[k]=round(sat(light)*sat(edge*58+.5)*255);
+    }
+    const map=new THREE.DataTexture(data,256,128,THREE.RedFormat);
+    map.generateMipmaps=true;map.needsUpdate=true;
+    map.minFilter=THREE.LinearMipmapLinearFilter;map.magFilter=THREE.LinearFilter;
+    return map
+  }
+  // Each flower is a staggered outer cup, a second whorl with lighter
+  // rims, and a tight dark centre. Share the normals across each fold.
+  function roseShape(bloom,blades){
+    const pos=[],tint=[],uv=[],index=[],low=[],coarse=[];
+    function vertex(p,c,target){
+      if(p.id!==undefined)return p.id;
+      p.id=pos.length/3;
+      pos.push(...p);uv.push(...(p.uv||[.5,.5]));
+      coarse.push(...(target||p.to||p));
+      if(Array.isArray(c))tint.push(...c);
+      else tint.push(c,c,c);
+      return p.id
+    }
+    function tri(a,b,c,x,y,z,seam=null){
+      const i=vertex(a,x,seam),j=vertex(b,y,seam),k=vertex(c,z,seam);
+      index.push(i,j,k);
+      if(!seam)low.push(i,j,k)
     }
     if(bloom){
+      // Carry each off-axis bud back to the branch. The vertex shader
+      // places the shared root at the measured fork of this instance.
+      for(const a of [[.061,0],[0,.061]])
+        tri([0,0,-1],[a[0],a[1],-.301],[-a[0],-a[1],-.301],.33,.49,.49);
       const ring=(t,r,h)=>[r*cos(t),r*sin(t),h];
-      for(let k=0;k<(far?1:2);k++){
-        const n=far?8:6-k;
+      const core=[0,0,.073];
+      for(let k=0;k<2;k++){
+        const n=6-k;
         for(let i=0;i<n;i++){
           const phi=2*PI*i/n+.618*k,r=(k?.664:1)+.092*sin(5.4*i);
           const lift=.304+.307*k+.149*sin(i*2.61+1.71*k);
@@ -800,45 +919,54 @@ function* assembleAvenue(B){
           const a=ring(phi-3.91/n,.877*r,lift-.146);
           const b=ring(phi+.074,r,lift+.12);
           const c=ring(phi+3.9/n,.853*r,lift+.042);
-          if(far)tri(base,a,c,.423,1.149,.92);
-          else{
-            // Fold the broad petal back at the rim. A brighter, cooler
-            // edge separates overlapping whorls even in tree shade.
-            const fold=ring(phi-.083,.699*r,lift+.048);
-            tri(base,a,fold,.215,.763,.953);
-            const rim=[1.38,3.28,1.96];
-            tri(fold,a,b,.923,.814,rim);
-            tri(fold,b,c,.91,rim,.854);
-            tri(base,fold,c,.287,.953,.757);
-          }
+          // As the inner whorl closes and each fold straightens, only
+          // the two outer triangles of a petal retain any screen area.
+          const fold=ring(phi-.083,.699*r,lift+.048);
+          base.uv=[.75,0];fold.uv=[.744,.636];fold.to=base;
+          a.uv=[.536,.747];b.uv=[.752,1];c.uv=[.964,.743];
+          const rim=[1.62,3.61,2.1],centre=k?core:null;
+          tri(fold,a,b,1.141,.986,rim,centre);
+          tri(fold,b,c,1.141,rim,1.052,centre);
+          tri(base,a,fold,.336,.986,1.141,centre||base);
+          tri(base,fold,c,.336,1.141,1.052,centre||base);
         }
       }
-      if(!far)for(let k=0;k<5;k++){
+      for(let k=0;k<5;k++){
         const a=k*1.25664;
-        tri([0,0,.487],ring(a,.363,.796),ring(a+1.55,.331,.701),.233,1.221,.621);
+        tri([0,0,.487],ring(a,.363,.796),ring(a+1.55,.331,.701),.233,1.221,.621,core);
       }
     }else{
       tri([-.027,0,0],[.023,0,0],[.039,.764,.066],.39,.624,.81);
-      const count=far?3:7;
-      for(let j=0;j<count;j++){
-        const tip=j===count-1,s=j%2?1:-1;
-        const y=.13+(far?.386:.184)*Math.floor(j/2);
-        const a=[y*.051,y,.092*y],b=tip?[.108,1.02,.286]:
+      for(let j=0;j<7;j++){
+        const y=.13+.184*floor(j/2),s=j%2?1:-1;
+        const a=[y*.051,y,.092*y],b=j===6?[.108,1.02,.286]:
           [s*(.449-.018*j),y+.156+.117*sin(5*j+.69),.117+.122*cos(2.611*j)];
-        const x=(a[0]+b[0])*.5,h=(a[1]+b[1])*.5,z=(a[2]+b[2])*.5;
+        // Retire four smaller leaflets into the midrib before changing
+        // the index list. All surviving blades keep the same normals.
         const dx=(b[1]-a[1])*.312,dy=(a[0]-b[0])*.312;
-        tri(a,[x+dx,h+dy,z-.033],b,.51,.863,1.18);
-        tri(a,b,[x-dx,h-dy,z-.097],.443,1.11,.718);
+        const corner=(p,t,i)=>{
+          const v=[p[0]+t*dx,p[1]+t*dy,p[2]+t*.043*sin(j*2.5+i*.64)];
+          v.uv=[.25+t*.22,i];
+          return v
+        };
+        const A=corner(a,-1,0),B=corner(a,1,0),C=corner(b,1,1),D=corner(b,-1,1);
+        const seam=j%3?a:null;
+        tri(A,B,C,.823,1.031,1.482,seam);tri(C,D,A,1.482,1.177,.823,seam);
+        for(const t of [.33,.69])blades.push([mix(a[0],b[0],t),mix(a[1],b[1],t),mix(a[2],b[2],t)]);
       }
     }
-    const g=new THREE.BufferGeometry();
+    const g=new THREE.BufferGeometry(),far=new THREE.BufferGeometry();
+    g.setIndex(index);
     g.setAttribute('position',new THREE.Float32BufferAttribute(pos,3));
+    g.setAttribute('distant',new THREE.Float32BufferAttribute(coarse,3));
+    g.setAttribute('uv',new THREE.Float32BufferAttribute(uv,2));
     g.setAttribute('color',new THREE.Float32BufferAttribute(tint,3));
     g.computeVertexNormals();
-    return g;
+    far.attributes={...g.attributes};far.setIndex(low);
+    return [g,far]
   }
-  // One static snow mesh for both fences. Use a small crown of snow on
-  // exposed blooms, with a thinner ridge following the sloping steel rail.
+  // Small caps sit on winter leaflets. A single snow mesh includes the
+  // thinner ridges that follow both sloping steel rails.
   function roseSnow(crowns){
     const pos=[],index=[];
     for(const [a,b] of snowLine){
@@ -868,33 +996,192 @@ function* assembleAvenue(B){
     snow.name='修远路 · 花墙薄雪';snow.visible=false;B.add(snow);
     return snow;
   }
+  // Keep a few red trusses in the winter view. Outer buds close first,
+  // then their sprays withdraw without detaching from the parent cane.
+  function trellisMaterial(state,map){
+    const mat=new THREE.ShaderMaterial({
+      uniforms:{uTrellis:{value:state},uRose:{value:map}},
+      vertexColors:true,side:THREE.DoubleSide,
+      vertexShader:`
+      attribute vec4 cane;
+      attribute vec3 distant;
+      uniform vec3 uTrellis;
+      uniform vec4 uGrowth;
+      uniform float uSeasonTurn,uSeason;
+      varying vec3 vP,vN,vColor;
+      varying vec2 vUV;
+      void main(){
+        mat3 axes=mat3(instanceMatrix);
+        vN=normalize(axes*(normal/vec3(dot(axes[0],axes[0]),dot(axes[1],axes[1]),dot(axes[2],axes[2]))));
+        vColor=color*instanceColor;
+        vUV=uv;
+        vec3 transformed=mix(position,distant,uTrellis.y);
+        float order=abs(cane.w),dry=uGrowth.z,dormant=uGrowth.w;
+        float early=uGrowth.x,young=fract(order*123.42);
+        bool flower=cane.w>0.;
+        bool base=flower&&position.z<-.8;
+        float frost=uSeason>2.5?1.-uSeasonTurn:0.;
+        float crown=abs(vN.y);
+        float snow=smoothstep(.46,.984,crown+.092*young)*frost;
+        // Close the corolla around a darker heart. Offset sprays keep
+        // their own short stems down to the actual fork in the trellis.
+        if(flower){
+          float full=1.-early*(.102+.17*young)-dry*(.197+.31*young)-dormant*(.238+.362*young);
+          float rim=smoothstep(-.34,.624,transformed.z);
+          transformed.xy*=full*(1.-rim*(1.-full)*.533);
+          transformed.z+=rim*(1.-full)*.165;
+          vColor.rgb*=vec3(1.03,1.14,1.19)+early*vec3(.17,.19,.25)
+             +dry*vec3(.113,.71,-.44)+dormant*vec3(-.056,.19,-.68);
+          vColor.rgb=mix(vColor.rgb,vec3(.668,.026,.041),dormant*.383);
+          snow*=.691*smoothstep(.09,.69,position.z);
+          if(base)transformed=cane.xyz*12.;
+          if(base||position.z<-.16&&abs(position.x)+abs(position.y)<.09)
+            vColor.rgb=mix(vColor.rgb,vec3(.078,.132,.033),base?1.:.65);
+        }else{
+          vec3 warm=vec3(1.12,.814,.459)+vec3(1.632,.167,-.123)*young;
+          vColor.rgb*=vec3(1.086,1.128,1.057)+early*vec3(.448,.16,.067)
+                        +dry*(warm-1.)+dormant*vec3(.827,-.434,-.256);
+          snow*=smoothstep(.033,.76,position.y);
+        }
+        vColor.rgb=mix(vColor.rgb,vec3(.731,.816,.905),.834*snow);
+        float open=smoothstep(.0,.084,uTrellis.x-order)*uTrellis.z;
+        transformed=mix(flower?cane.xyz*12.:vec3(0.),transformed,open);
+        vP=(instanceMatrix*vec4(transformed,1.)).xyz;
+        gl_Position=campusClip(vP);
+      }`,
+      fragmentShader:`
+      varying vec3 vP,vN,vColor;
+      varying vec2 vUV;
+      uniform sampler2D uRose;
+      void main(){
+        float leaf=texture2D(uRose,vUV).r;
+        if(leaf<.328||uReflection>.5&&vP.y<uClip)discard;
+        vec3 n=normalize(vN)*(gl_FrontFacing?1.:-1.);
+        float d=length(vP-cameraPosition);
+        vec3 pigment=sqrt(max(vec3(.0),leaf*vColor));
+        float visible=dot(n,uSun),sh=0.;
+        if(uLow<.5||visible>0.)sh=directShadow(vP,n);
+        vec3 lit=illuminate(pigment,n,vP,sh,.981);
+        float petal=smoothstep(.061,.228,pigment.r-pigment.g);
+        // Light scattered inside a cup and off the neighbouring leaves.
+        lit+=pigment*(.089+.106*petal)*(1.-uNight);
+        // Translucent petal edges glow where the sun hits their back.
+        float back=max(0.,-visible)*sh*(1.-uNight);
+        lit+=pigment*vec3(.269,.182,.085)*back*uDirect;
+        if(uNight>.004)lit+=pavementLight(vP,1.43)*(pigment*.693+.086)*(.868+.239*n.y);
+        gl_FragColor=vec4(air(lit,vP,d),1.);
+      }`
+    });
+    mat.onBeforeCompile=shader=>{
+      Object.assign(shader.uniforms,uniforms);
+      shader.vertexShader=worldVertex+shader.vertexShader;
+      shader.fragmentShader=sharedGL+shader.fragmentShader
+    };
+    return mat
+  }
+  // The trellis curves across forty metres. Instances stay in their
+  // seeded growth order. A bit per short section lets a turn reuse the
+  // same packed rows until a section crosses the edge of the lens.
+  function roseSections(group,bloom){
+    const {instanceMatrix:matrix,instanceColor:tone,boundingSphere:sphere}=group;
+    const {cane,position,distant}=group.geometry.attributes;
+    const boxes=Array.from({length:24},()=>new T.Box3());
+    const bits=new Uint32Array(matrix.count),m=mat4(),v=V3();
+    // Distance morphs interpolate two positions. Closing a cup only
+    // contracts XY and lifts Z by at most .165 * .6 in local space.
+    let radius=0,all=0;
+    for(const attr of [position,distant])for(let i=0;i<attr.count;i++)
+      radius=max(radius,v.fromBufferAttribute(attr,i).length());
+    if(bloom)radius+=.1;
+    for(let i=0;i<bits.length;i++){
+      group.getMatrixAt(i,m);
+      const x=m.elements[12],t=.5+.5*(x-sphere.center.x)/sphere.radius;
+      const j=clamp(floor(t*boxes.length),0,boxes.length-1),box=boxes[j];
+      bits[i]=1<<j;all|=bits[i];
+      const r=m.getMaxScaleOnAxis()*radius;
+      box.expandByPoint(v.setFromMatrixPosition(m).addScalar(-r));
+      box.expandByPoint(v.setFromMatrixPosition(m).addScalar(r));
+      // Each blossom can retreat all the way to its own packed fork.
+      if(bloom)box.expandByPoint(v.fromBufferAttribute(cane,i).multiplyScalar(12).applyMatrix4(m))
+    }
+    for(const box of boxes)box.expandByScalar(.025);
+    const views=[];
+    let count;
+    function select(view,pass){
+      if(!group.visible)return;
+      let mask=0;
+      for(let j=0;j<boxes.length;j++)if((all&1<<j)&&view.intersectsBox(boxes[j]))mask|=1<<j;
+      if(mask===all)return;
+      count=group.count;
+      if(!mask){group.visible=false;return}
+      // Mirror and eye keep separate buffers. The shadow pass always
+      // uses the complete, unmodified seasonal prefix.
+      const slot=views[pass]??={matrix:matrix.clone().setUsage(T.DynamicDrawUsage),
+        tone:tone.clone().setUsage(T.DynamicDrawUsage),cane:cane.clone().setUsage(T.DynamicDrawUsage),
+        prefix:new Uint16Array(bits.length+1)};
+      if(slot.mask!==mask){
+        let n=0;
+        for(let i=0;i<bits.length;i++){
+          if(bits[i]&mask){
+            slot.matrix.copyAt(n,matrix,i);slot.tone.copyAt(n,tone,i);slot.cane.copyAt(n,cane,i);
+            n++
+          }
+          slot.prefix[i+1]=n
+        }
+        for(const attr of [slot.matrix,slot.tone,slot.cane]){
+          const pending=attr.updateRanges?.[0],end=n*attr.itemSize;
+          if(pending)pending.count=max(pending.count,end);
+          else attr.addUpdateRange?.(0,end);
+          attr.needsUpdate=true
+        }
+        slot.mask=mask
+      }
+      group.count=slot.prefix[count];group.visible=!!group.count;
+      group.instanceMatrix=slot.matrix;group.instanceColor=slot.tone;
+      group.geometry.attributes.cane=slot.cane
+    }
+    function restore(){
+      if(count===undefined)return;
+      group.count=count;group.visible=true;count=undefined;
+      group.instanceMatrix=matrix;group.instanceColor=tone;group.geometry.attributes.cane=cane
+    }
+    return {select,restore,group}
+  }
   function roses(){
     if(!buds.length)return;
-    const o=new THREE.Object3D(),color=new THREE.Color(),crowns=new Map();
+    const o=new THREE.Object3D(),color=new THREE.Color(),inverse=new THREE.Quaternion(),crowns=new Map();
+    const map=trellisAtlas(),runs=[];
     for(const [points,bloom] of [[leaves,false],[buds,true]]){
-      const shape=[roseShape(bloom,false),roseShape(bloom,true)];
-      const mat=new THREE.MeshLambertMaterial({vertexColors:true,side:THREE.DoubleSide});
+      const blades=[],shape=roseShape(bloom,blades);
+      // One immutable order for both levels. Keep the central flower of
+      // each cluster and a scattering of exposed leaves through winter.
+      const r=randomSeed(bloom?31746:2440),state=new THREE.Vector3(1.084,0,1);
+      const mat=trellisMaterial(state,map);
+      for(const p of points)p.rank=r()+(bloom&&!p[9]?1:0);
+      points.sort((a,b)=>a.rank-b.rank);
+      const count=points.length,packed=new Int16Array(count*4);
+      const cane=new THREE.InstancedBufferAttribute(packed,4,true);
+      for(const g of shape)g.setAttribute('cane',cane);
       const group=new THREE.InstancedMesh(shape[0],mat,points.length);
       const v=new THREE.Vector3();
-      points.forEach(([p,sz,tone,yaw,pitch,spin,small,top],i)=>{
+      points.forEach(([p,sz,tone,yaw,pitch,spin,small,top,origin],i)=>{
         const width=small?sz*.52:sz;
         o.position.set(...p);o.scale.set(width,width*(.949+.146*sin(i*1.34)),small?sz*.87:sz);
         o.rotation.set(pitch,yaw,spin,'YXZ');
         o.updateMatrix();group.setMatrixAt(i,o.matrix);
         group.setColorAt(i,color.set(tone));
-        if(top&&!small){
-          // Compete for the same patch so a leaf shading a bloom
-          // catches the snow in its place. Keep lower canes clear.
-          const vertices=shape[0].attributes.position;
-          for(let k=0;k<vertices.count;k++){
-            v.fromBufferAttribute(vertices,k).applyMatrix4(o.matrix);
+        const rank=(i+.5)/count;
+        if(origin)v.fromArray(origin).sub(o.position).applyQuaternion(inverse.copy(o.quaternion).invert()).divide(o.scale);
+        else v.set(0,0,0);
+        const unit=32767/12;
+        packed[4*i]=round(v.x*unit);packed[4*i+1]=round(v.y*unit);
+        packed[4*i+2]=round(v.z*unit);packed[4*i+3]=round((bloom?rank:-rank)*32767);
+        if(!bloom&&top&&rank<.242){
+          // Rest the thin caps on leaves retained throughout winter.
+          for(const blade of blades){
+            v.fromArray(blade).applyMatrix4(o.matrix);
             const key=Math.floor(v.x*8);
-            if(!crowns.has(key)||v.y>crowns.get(key).peak){
-              // Settle on the blade, not beyond its pointed tip.
-              const inset=bloom?.11:.18;
-              crowns.set(key,{peak:v.y,x:v.x+(p[0]-v.x)*inset,y:v.y+(p[1]-v.y)*inset,
-                z:v.z+(p[2]-v.z)*inset,r:bloom?sz*1.11:sz*.179});
-            }
+            if(!crowns.has(key)||v.y>crowns.get(key).y)crowns.set(key,{x:v.x,y:v.y,z:v.z,r:sz*.173});
           }
         }
       });
@@ -902,7 +1189,12 @@ function* assembleAvenue(B){
       group.name='修远路 · '+(bloom?'蔷薇花墙':'蔷薇复叶');
       B.add(group);
       const snow=bloom?roseSnow(crowns):null;
-      let season=-1;
+      if(snow){
+        snow.material.transparent=true;snow.material.forceSinglePass=true;
+      }
+      // The first frame may already be a sparse winter view.
+      group.computeBoundingSphere();group.boundingSphere.radius+=.19;
+      runs.push(roseSections(group,bloom));
       B.tick((elapsed,dt,c)=>{
         const d=hypot(c.x+396.5,c.z+451.33,(c.h??8.55)-8.55);
         // The canes share the level-1 detail band. Even at a reduced view
@@ -911,14 +1203,27 @@ function* assembleAvenue(B){
         const range=options?.conserve?70:typeof quality!=='undefined'&&quality===0?104:187;
         const end=min(110,range*(options?.distance||1)-23);
         group.visible=!c.indoor&&d<end;
-        if(snow)snow.visible=group.visible&&c.season===3&&d<min(48,end*.54);
-        if(!group.visible)return;
-        group.geometry=shape[d<min(48,end*.54)?0:1];
-        if(!bloom&&season!==c.season){
-          season=c.season;
-          mat.color.setHex([0xfffae5,0xffffff,0xffce98,0xc6d9dc][season]);
+        const close=min(48,end*.54),fade=smooth((d/close-.698)/.302);
+        if(snow){
+          snow.material.opacity=(1-(c.seasonTurn||0))*(1-fade);
+          snow.visible=group.visible&&c.season===3&&snow.material.opacity>.001
         }
+        if(!group.visible)return;
+        group.geometry=shape[d<close?0:1];
+        const weights=typeof growth==='undefined'?null:growth;
+        const autumn=weights?weights.z:+(c.season===2),winter=weights?weights.w:+(c.season===3);
+        state.x=1.084-(bloom?.243:.161)*autumn-(bloom?.589:.704)*winter;
+        state.y=fade;state.z=smooth((end-d)/13);
+        group.count=min(count,Math.ceil(count*state.x))
       });
+    }
+    const view=new T.Frustum(),lens=mat4();
+    function restore(){for(const row of runs)row.restore()}
+    B.trellisView=(cam,projection)=>{
+      if(!cam.isPerspectiveCamera||!runs[0].group.visible&&!runs[1].group.visible)return;
+      view.setFromProjectionMatrix(lens.multiplyMatrices(projection,cam.matrixWorldInverse));
+      for(const row of runs)row.select(view,cam===camera?0:1);
+      return restore
     }
   }
 

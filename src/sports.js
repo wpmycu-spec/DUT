@@ -2317,6 +2317,69 @@ function* assembleSports(B){
 
   // The small access routes also cut through the fence behind the seats.
   const westBays=[[-76.6,-67.1],[-63.9,-41.1],[-37.9,37.9],[41.1,71.9]];
+  // Keep the green landing area and the two white take-off boards
+  // at their original positions on the north apron of the western stadium.
+  function westRunway(b){
+    const t=b.frame(0,-62.4),h=.014,left=-24.65,join=-15.91,end=23.17;
+    // Inlay the paint, including the four T joints at the boards.
+    // The edges are shared so the white strips never fight the rubber.
+    const cuts=[join,-14.785,-14.575,-2.825,-2.615,end];
+    for(let i=1;i<cuts.length;i++){
+      const l=cuts[i-1],r=cuts[i],board=i%2===0;
+      function fill(a,z,c,m){
+        t.face([[l,h,a],[l,h,z],[r,h,z],[r,h,a]],c,m);
+      }
+      fill(-.97,-.751,'#d65c42','track');
+      fill(-.751,-.667,line,'flat');
+      fill(-.667,.667,board?line:'#d65c42',board?'flat':'track');
+      fill(.667,.751,line,'flat');
+      fill(.751,.97,'#d65c42','track');
+    }
+    // A continuous lip returns to the apron. Omit the shared edge
+    // between the approach and the wider cover.
+    function edge(x,z,u,v,c){
+      t.face([[x,h,z],[u,h,v],[u,-.004,v],[x,-.004,z]],c,'flat');
+    }
+    for(const s of [-1,1]){
+      edge(join,.97*s,end,.97*s,'#984535');
+      edge(join,.97*s,join,1.52*s,'#334b40');
+      edge(left,1.52*s,join,1.52*s,'#334b40');
+    }
+    edge(end,-.97,end,.97,'#984535');
+    edge(left,-1.52,left,1.52,'#334b40');
+    t.step(3.63,0,39.08,1.94,h+.001);
+    t.step(-20.28,0,8.74,3.04,h+.001);
+
+    // Recessed binding around the green sheet, with narrow folded
+    // seams and a few millimetres of relief between the tensioned edges.
+    const q=t.frame(-20.28,0),w=4.25,d=1.4;
+    const corners=(x,z,y)=>rect(0,0,2*x,2*z).map(([u,v])=>[u,y,v]);
+    let border=corners(4.37,1.52,h);
+    function binding(x,z,y,color){
+      const inner=corners(x,z,y);
+      for(let i=0;i<4;i++){
+        const j=(i+1)%4;
+        q.face([border[i],border[j],inner[j],inner[i]],color,'track');
+      }
+      border=inner;
+    }
+    binding(4.318,1.468,.017,'#718078');
+    binding(4.291,1.441,.011,'#2b4938');
+    binding(w,d,h,'#54794b');
+    for(let k=0;k<3;k++){
+      const l=w*(2*k/3-1),r=w*(2*(k+1)/3-1);
+      const xs=[l,l+.029,l+.212,(l+r)/2,r-.353,r-.055,r];
+      const zs=[-d,-d+.123,-.672,.421,d-.143,d];
+      const at=(i,j)=>{
+        const x=xs[i],z=zs[j],edge=!i||!j||i===xs.length-1||j===zs.length-1;
+        const fold=i===1?.0026:.0016*sin(x*7.4+z*3.18)+.001*cos(z*5.36-x);
+        return [x,h+(edge?0:fold),z];
+      };
+      for(let i=1;i<xs.length;i++)for(let j=1;j<zs.length;j++)
+        q.facets([at(i-1,j-1),at(i-1,j),at(i,j),at(i,j-1)],
+          i===1?'#315936':i===6?'#426e3d':'#396638','track');
+    }
+  }
   function stadium(b,east) {
     // Lane 1 measured on a radius of 36.80 m. Other lanes use 20 cm from the inner marking.
     const R=36.5,L=42.195,lane=1.22,N=8,outer=R+lane*N;
@@ -2457,14 +2520,9 @@ function* assembleSports(B){
       }
     } else {
       // Western infield. A runway and two shot-put sectors are distinct from the main track.
-      panel(b,3.63,-62.4,39.08,1.94,'#d65c42','track',.034);
-      panel(b,-20.28,-62.4,8.74,3.04,'#396638','flat',.037);
-      const runway=markSurface(b.frame(0,0),.037),sector=markSurface(b.frame(0,0),.043);
-      for(const d of [-1,1]){
-        stripe(runway,-15.91,-62.4+d*.709,23.17,-62.4+d*.709,.084);
-        stripe(apron,-23.85,-68.59+d*.605,15.33,-68.59+d*.605,.092);
-      }
-      for(const x of [-14.68,-2.72])stripe(runway,x,-63.11,x,-61.69,.21);
+      westRunway(b);
+      const sector=markSurface(b.frame(0,0),.043);
+      for(const d of [-1,1])stripe(apron,-23.85,-68.59+d*.605,15.33,-68.59+d*.605,.092);
       stripe(apron,15.33,-71.69,15.33,-65.49,.105);
       for(let j=0;j<20;j++)stripe(apron,14.3-j,-69.46,14.3-j,-69.19,.084);
       for(const k of [-1,1]){

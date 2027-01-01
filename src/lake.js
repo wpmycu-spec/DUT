@@ -69,12 +69,19 @@ function lakeSnow(B){
   function tile(f,x,z){
     const [u,v]=f.pt(x,z),key=floor((u+439)/40)+32*floor((v+421)/40);
     let g=tiles.get(key);
-    if(!g){g={pos:[],tint:[],idx:[]};tiles.set(key,g)}
+    if(!g){g={pos:[],tint:[],thaw:[],idx:[]};tiles.set(key,g)}
     return g;
   }
-  function put(g,f,x,y,z,c,m=MM.lawn){
+  // All four kinds of winter trim retire into their own support, even
+  // when joining the shared clock in the last seconds of the thaw.
+  // UV.x carries signed X/Z in 1/128 m units, UV.y the drop in 1/8192 m
+  // units and a high bit for the dry stems. No per-frame buffer writes.
+  function put(g,f,x,y,z,c,drop,dx=0,dz=0,dry=false){
     g.pos.push(f.x+f.c*x+f.s*z,f.y+y,f.z-f.s*x+f.c*z);
-    g.tint.push(c>>16,c>>8&255,c&255,m);
+    g.tint.push(c>>16,c>>8&255,c&255,MM.snowBank);
+    const u=clamp(128+round(128*(dx*f.c+dz*f.s)),0,255);
+    const v=clamp(128+round(128*(dz*f.c-dx*f.s)),0,255);
+    g.thaw.push(u*256+v,clamp(round(8192*drop),0,32767)+(dry?32768:0));
     return g.pos.length/3-1;
   }
   // Each profile runs from dry ground towards the water. Make both the
@@ -87,16 +94,18 @@ function lakeSnow(B){
   // return tucks back inside the stone so there is no hovering white disc.
   function stone(f,x,z,ridge,p,lower,upper,depth){
     if(depth<.032)return;
-    const g=tile(f,x,z),centre=put(g,f,ridge[0],ridge[1]+depth,ridge[2],high);
+    const g=tile(f,x,z),low=min(...p.map(section=>section[lower][1]))-.023;
+    const cap=(u,y,v,c)=>put(g,f,u,y,v,c,y-low,.399*(x-u),.399*(z-v));
+    const centre=cap(ridge[0],ridge[1]+depth,ridge[2],high);
     const N=p.length,phase=sample()*6.28;
     for(let i=0;i<N;i++){
       const foot=p[i][lower],rim=p[i][upper],s=.48+.17*sin(i*1.73+phase);
       const h=depth*(.86+.13*sin(i*2.25+phase)),y=rim[1];
       const a=mix(foot[0],rim[0],s),b=mix(foot[2],rim[2],s),low=mix(foot[1],y,s);
-      put(g,f,mix(ridge[0],rim[0],.73),mix(ridge[1],y,.61)+h,ridge[2]*.27+rim[2]*.73,high);
-      put(g,f,mix(rim[0],a,.43),y+.58*h,mix(rim[2],b,.43),crust);
-      put(g,f,x+1.03*(a-x),low+.42*h,z+1.03*(b-z),crust);
-      put(g,f,x+.89*(a-x),low-.014,z+.89*(b-z),shadow);
+      cap(mix(ridge[0],rim[0],.73),mix(ridge[1],y,.61)+h,ridge[2]*.27+rim[2]*.73,high);
+      cap(mix(rim[0],a,.43),y+.58*h,mix(rim[2],b,.43),crust);
+      cap(x+1.03*(a-x),low+.42*h,z+1.03*(b-z),crust);
+      cap(x+.89*(a-x),low-.014,z+.89*(b-z),shadow);
       const u=centre+1+i*4,v=centre+1+((i+1)%N)*4;
       g.idx.push(centre,v,u);
       connect(g,u,v,4,-1);
@@ -123,7 +132,7 @@ function lakeSnow(B){
       const width=(pond?1.06:.68)+.36*crest,back=(pond?1.72:1.29)+.36*crest;
       const toe=(pond?.13:.386)+.31*crest+.12*sin(3.1*X-2.31*Z);
       const h=(pond?.301:.174)+.137*crest;
-      const at=(u,y,c)=>put(g,f,x+s*u*side,y,z+side*u,c,MM.snowBank);
+      const at=(u,y,c)=>put(g,f,x+s*u*side,y,z+side*u,c,max(.369,y+.023));
       const ground=u=>f.g(x+s*u*side,z+side*u);
       const first=at(-back,ground(-back)-.028,crust);
       at(-width,ground(-width)+(pond?.128:.024)+.087*crest,high);
@@ -137,11 +146,12 @@ function lakeSnow(B){
   // Remnants of silver grass. A bowed rachis and a few alternating sprays
   // catch the winter sun above the shorter, darker cattails. The patches
   // are deliberately local to the coves, leaving wide gaps for reflections.
-  function plumes(f,x,z,height,width,seed){
+  function plumes(f,x,z,height,width,seed,seat=null){
     const g=tile(f,x,z),r=randomSeed(seed),n=Math.ceil(width*2.26);
-    const dot=(p,c)=>put(g,f,p[0],p[1],p[2],c,MM.flat);
     for(let k=0;k<n;k++){
-      const v=(floor(k/3)+.25+.45*r())/Math.ceil(n/3),u=x+width*(v-.5),q=z+.42*(r()-.5);
+      const v=(floor(k/3)+.25+.45*r())/Math.ceil(n/3),u=x+width*(v-.5),offset=z+.42*(r()-.5);
+      const q=seat?seat(u,offset,-.119):offset;
+      const dot=([x,y,z],c)=>put(g,f,x,y,z,c,y+.027,.486*(u-x),.486*(q-z),true);
       const h=height*(.409+.448*r()+.271*sin(PI*v)),bend=-.138+.496*r(),s=.39*(r()-.5);
       const dx=sin(2.4*k+.53),dz=cos(2.4*k+.53);
       const stem=(t,w)=>[u+bend*t*t+w*dx,.044+h*t,q+s*t*t+w*dz];
@@ -165,8 +175,8 @@ function lakeSnow(B){
         if((k+2*j)%4===0){
           const frost=(t,w,lift)=>{
             const p=leaf(.53,w),edge=leaf(t<0?0:1,0),r=Math.abs(t);
-            return put(g,f,mix(p[0],edge[0],r),mix(p[1],edge[1],r)+lift,
-              mix(p[2],edge[2],r),w?crust:high,MM.flat);
+            return dot([mix(p[0],edge[0],r),mix(p[1],edge[1],r)+lift,
+              mix(p[2],edge[2],r)],w?crust:high);
           };
           const e=frost(-.36,0,.002);
           frost(0,-.011,.002);frost(0,0,.014);frost(0,.011,.002);
@@ -209,7 +219,7 @@ function lakeSnow(B){
         const p=mix(ends[0][0],ends[1][0],t)*side,q=mix(ends[0][1],ends[1][1],t)*side;
         dx=p*f.c-q*f.s;dz=p*f.s+q*f.c;
       }
-      const at=(v,z,c)=>put(g,f,x+dx*z,v,dz*z,c);
+      const at=(v,z,c,base=crest-.019)=>put(g,f,x+dx*z,v,dz*z,c,v-base,-dx*z,-dz*z);
       const first=at(crest-.011,-half,shadow);
       at(crest+.74*depth,-half*.76,crust);
       at(crest+depth,.006,high);
@@ -219,7 +229,7 @@ function lakeSnow(B){
       if(i)connect(g,first-count,first,5,1);
       if(!verge)continue;
       const h=.041+.087*bank,w=.136+.296*bank;
-      const skirt=(z,v,c)=>at(y+v,side*z,c);
+      const skirt=(z,v,c)=>at(y+v,side*z,c,y-.029);
       skirt(-w,-.006,crust);
       skirt(-w*.52,h*.58,high);
       skirt(-.083,h,high);
@@ -230,18 +240,26 @@ function lakeSnow(B){
   }
   function finish(){
     const snow=[];
-    for(const {pos,tint,idx} of tiles.values()){
+    for(const {pos,tint,idx,thaw} of tiles.values()){
       const geo=new THREE.BufferGeometry();
       geo.setAttribute('position',new THREE.Float32BufferAttribute(pos,3));
       geo.setAttribute('finish',new THREE.Uint8BufferAttribute(tint,4,true));
+      geo.setAttribute('uv',new THREE.Uint16BufferAttribute(thaw,2));
       geo.setIndex(idx);geo.computeVertexNormals();geo.computeBoundingSphere();
+      // A downturned lower lip can extend just outside the snow bound.
+      // Include both ends of the straight travel in the tile's sphere.
+      geo.boundingSphere.radius+=.034;
+      // The same signed normal format as the underlying shoreline pays
+      // for the travel vectors while keeping the complete snow layer smaller.
+      const n=Int16Array.from(geo.attributes.normal.array,v=>round(v*32767));
+      geo.setAttribute('normal',new THREE.BufferAttribute(n,3,true));
       const mesh=new THREE.Mesh(geo,solidMat);
       mesh.name='凌水湖 · 冬岸积雪';mesh.visible=false;
       snow.push(mesh);B.add(mesh);
     }
     tiles.clear();
     B.tick((t,dt,ctx)=>{
-      const active=!ctx.indoor&&ctx.season===3;
+      const active=!ctx.indoor&&ctx.season===3&&(ctx.seasonTurn||0)<.99999;
       const reach=visualOptions.conserve?15:quality===0?21:quality===1?27:34;
       for(const m of snow){
         const {center,radius}=m.geometry.boundingSphere;
@@ -373,7 +391,7 @@ function* assembleLake(B) {
   avoidScenery(circuit,8.1);
   // The last 2026 aerial shows the small white arch bridge *north* of the
   // junction to the gazebo. Its west stairs meet the upper canteen road.
-  const crossing=plane.frame(-462,-374,.267);
+  const crossing=plane.frame(-462,-374,.267),westLip=-14.42,northLip=9.23;
   const bluff=plane.frame(-442.85,-326.8,1.9635);
   const pier=plane.frame(-406.7,-300.9,1.735),pierHalf=8.36;
   const westPath=[
@@ -384,9 +402,13 @@ function* assembleLake(B) {
   // The south footbridge is almost seven metres below the landing between
   // dormitories 7 and 8. Meet the upper road just west of the east-west stairs.
   const southAscent=[[-361.7,-200.8],[-371.18,-173.65]];
+  // Local stations on the edge of 544369559's rounded end and the
+  // adjoining tangent of 544369561. The road stays clear to the kerb.
+  const southLip=[[23.33,-1.676],[23.634,-1.207],[24.12,-.65],[24.68,-.232],
+    [25.43,.134],[26.044,.65],[26.748,1.676]];
   const westJunction=[[-422.2,-209.5],[-396.5,-216.1],[-381.8,-209.2],[-367,-206]];
   const links = [
-    [crossing.pt(-21.4,0),crossing.pt(-16.2,0)],
+    [crossing.pt(-21.4,0),crossing.pt(westLip,0)],
     [crossing.pt(39,0),crossing.pt(40.46,0),[-419.2,-377.4]],
     [[-387.52,-432.61],[-389.3,-421.3],[-389.4,-400.4]],
     [[-347.5,-410],[-331.9,-418.4],[-314,-422],[-303.9,-421]],
@@ -430,6 +452,11 @@ function* assembleLake(B) {
     if(line===westJunction){
       B.ground([[-419.609,-211.998],[-417.733,-212.479],[-416.850,-209.041],[-419.215,-208.434]],'path');
       B.path([[-417.456,-210.718],...line.slice(1)],3.55,'path');
+    }else if(line===southAscent){
+      // The next link already rounds off the shared lakeside foot.
+      // Stop this strip at the last slab, before the asphalt crossing.
+      const strip=B.frame(...line[0],bearing(...line));
+      strip.ground([[0,-1.775],...southLip,[0,1.775]],'path');
     }else B.path(line,3.55,'path');
     avoidScenery(line,4.8);
   }
@@ -533,25 +560,57 @@ function* assembleLake(B) {
     for(const dir of sides) f.box(x+dir*(length/2-.021),h+.55,z,.045,1.08,.055,color,0,'metal');
     });
   }
-  function lifeRing(f,x,y,z,yaw=0,anchor){
-    // A single curved float with four bands of retroreflective tape. Reuse
-    // the normals at every join instead of capping 20 separate cylinders.
-    const r=f.frame(x,z,yaw,y);
-    const ring=Array.from({length:24},(_,i)=>{
-      const a=i*TAU/24;
-      return Array.from({length:6},(_,j)=>{
-        const t=(j+.5)*TAU/6,u=cos(t)*cos(a),v=cos(t)*sin(a),w=sin(t);
-        return {p:r.wp([.346*cos(a)+.073*u,.346*sin(a)+.073*v,.073*w]),
-          n:V3(r.c*u+r.s*w,v,r.c*w-r.s*u)}
-      })
-    });
-    for(let i=0;i<24;i++){
-      const a=ring[i],b=ring[(i+1)%24],c=i%6===2||i%6===3?'#ffefd1':'#ec4d28';
-      for(let j=0;j<6;j++){
-        const k=(j+1)%6,quad=[a[j],b[j],b[k],a[k]];
-        polygonFace(quad.map(v=>v.p),c,'flat',null,quad.map(v=>v.n))
+  // Share the indexed section through the tape and along the inside
+  // of the rolled rim. Only the eight colour seams need duplicate rows.
+  function rescueWheel(housing){
+    const steps=housing?40:32,p=[],normal=[],finish=[],index=[];
+    function band(section,first,count,dye,material){
+      const m=section.length,base=p.length/3,paint=rgb(dye);
+      const wrapped=count===steps;
+      for(let i=0;i<(wrapped?count:count+1);i++){
+        const a=TAU*((first+i)%steps)/steps,c=cos(a),s=sin(a);
+        for(let j=0;j<m;j++){
+          const [r,z,n,nz]=section[j];
+          p.push(r*c,r*s,z);normal.push(n*c,n*s,nz);finish.push(...paint,material);
+          if(i===count)continue;
+          const v=base+i*m+j,w=base+i*m+(j+1)%m;
+          const stride=wrapped&&i+1===steps?-i*m:m;
+          index.push(v,v+stride,w,w,v+stride,w+stride)
+        }
       }
     }
+    const tube=Array.from({length:8},(_,i)=>{
+      const a=(i+.5)*TAU/8,c=cos(a),s=sin(a);
+      return [(housing?.342:.346)+.071*c,.071*s-(housing?.064:0),c,s]
+    });
+    const quarter=steps/4,start=housing?3:2;
+    for(let k=0;k<steps;k+=quarter){
+      band(tube,k+start,quarter-start-3,'#fff0d1',MM.flat);
+      band(tube,k+quarter-3,start+3,'#f25b27',MM.flat)
+    }
+    if(housing){
+      // Retain a wide opening on the lake side. The front lip narrows
+      // only beyond the float's most forward point, leaving a finger gap.
+      const inset=[[.417,-.115,-1,0],[.418,-.122,-.6,-.8],[.432,-.122,.6,-.8],
+        [.439,-.115,1,0],[.439,.122,1,0],[.432,.137,.6,.8],[.391,.137,-.6,.8],
+        [.384,.129,-1,0],[.384,.106,-.6,-.8],[.417,.093,-1,0]];
+      band(inset,0,steps,'#25689e',MM.metal);
+      // Two rubber pads seat the ring on the bottom of the reel.
+      const r=tube[0][0];
+      const pad=[[r,-.087,-1,0],[.418,-.093,0,-1],[.418,-.035,1,0],[r,-.041,-1,0]];
+      for(const j of [25,33])band(pad,j,2,'#274050',MM.flat)
+    }
+    const g=new T.BufferGeometry();
+    g.setAttribute('position',new T.Float32BufferAttribute(p,3));
+    g.setAttribute('normal',new T.Float32BufferAttribute(normal,3));
+    g.setAttribute('finish',new T.Uint8BufferAttribute(finish,4,true));
+    g.setIndex(index);
+    return g
+  }
+  const railFloat=rescueWheel(false),rescueReel=rescueWheel(true);
+  function lifeRing(f,x,y,z,yaw=0,anchor){
+    const r=f.frame(x,z,yaw,y);
+    faceBatch(r.x,r.z).appendSurface(r,anchor?railFloat:rescueReel);
     if(!anchor)return;
     // Four loose rope bights tuck under the white bands. Keep them
     // inside the vertical clearance between the rail and the deck.
@@ -577,29 +636,28 @@ function* assembleLake(B) {
   // triangular stay and the retaining rope visible from the grass side.
   function rescueStation(x,z,angle){
     const f=B.frame(x,z,angle,B.g(x,z)),r=f.frame(0,0,0,1.06);
-    const blue='#1c6098',rim='#3571a3',navy='#10365f',red='#db3829';
+    const blue='#1c6098',navy='#10365f',red='#db3829';
     const P=(i,radius,depth)=>[radius*cos(i*TAU/24),radius*sin(i*TAU/24),depth];
     f.block(0,0,.893,.285);
     f.box(0,.044,0,.517,.101,.285,'#757b7b',0,'metal');
+    // Cut the stay to the same six lower facets as the curved casing.
+    const lip=(i,d)=>[.439*sin(i*TAU/40),1.06-.439*cos(i*TAU/40),d*.089];
+    const foot=(i,d)=>[i*.226/3,.085,d*.116];
     for(const d of sides){
-      f.face([[-.226,.085,d*.116],[.226,.085,d*.116],[.182,.737,d*.089],[-.182,.737,d*.089]],blue,'metal');
-      f.face([[d*.226,.085,-.116],[d*.226,.085,.116],[d*.182,.737,.089],[d*.182,.737,-.089]],navy,'metal');
+      for(let i=-3;i<3;i++)
+        f.face([foot(i,d),foot(i+1,d),lip(i+1,d),lip(i,d)],blue,'metal');
+      f.face([foot(d*3,-1),foot(d*3,1),lip(d*3,1),lip(d*3,-1)],navy,'metal');
     }
     // A circular equipment label in place of the crest on the original.
     const badge=f.frame(0,0,0,.338);
     for(let i=0;i<24;i++)
       badge.face([P(i,.153,.118),P(i+1,.153,.118),P(i+1,.141,.118),P(i,.141,.118)],'#f6e7c6','flat');
     badge.sign(0,0,.121,.241,.096,'救生圈','#fff3d4');
+    lifeRing(r,0,0,0);
     for(let i=0;i<24;i++){
-      const q=i+1;
-      r.face([P(i,.439,.137),P(q,.439,.137),P(q,.439,-.122),P(i,.439,-.122)],rim,'metal');
-      r.face([P(i,.387,.137),P(q,.387,.137),P(q,.387,-.122),P(i,.387,-.122)],navy,'metal');
-      for(const h of [.137,-.122])
-        r.face([P(i,.439,h),P(q,.439,h),P(q,.387,h),P(i,.387,h)],blue,'metal');
-      if(i%3===0&&i!==18)r.beam(P(i,.428,.039),P(i,.509,.039),.057,.066,blue,'metal');
-      if(i%8===1)r.beam(P(i,.238,.132),P(i,.405,.132),.038,.023,blue,'metal');
+      if(i%3===0&&i!==18)r.beam(P(i,.434,.039),P(i,.49,.039),.046,.055,blue,'metal');
+      if(i%8===1)r.beam(P(i,.254,.124),P(i,.403,.124),.038,.022,blue,'metal');
     }
-    lifeRing(r,0,0,-.12);
     // The disc, lettering and crossed swimmer are all made in scene units.
     for(const v of [.142,.105])
       r.face(Array.from({length:24},(_,i)=>P(i,.282,v)),blue,'metal');
@@ -629,8 +687,11 @@ function* assembleLake(B) {
       for(let i=0;i<6;i++)stroke(wave(i),wave(i+1),.009);
     }
     stroke([-.105,.105],[.105,-.105],.021,red,.157);
-    const rope=[[-.294,-.181,-.132],[-.461,-.156,.035],[-.451,-.089,.096],[-.429,-.104,.144],
-                [-.283,-.145,.162],[-.176,-.178,.126],[-.196,-.374,.035],[-.202,-.523,-.043]];
+    // The line follows the outside of the front guard. Both ends tuck
+    // into the two cleats instead of cutting through the metal skin.
+    const rope=[[-.454,.003,.053],[-.463,-.038,.121],[-.44,-.098,.154],
+                [-.361,-.204,.162],[-.267,-.266,.165],[-.174,-.31,.168],
+                [-.118,-.291,.155],[-.078,-.244,.129]];
     for(let i=1;i<rope.length;i++)r.rod(rope[i-1],rope[i],.008,'#ed7229',6,'flat');
     forcedLOD=prev;
   }
@@ -716,7 +777,7 @@ function* assembleLake(B) {
     B.tick((t,dt,ctx)=>{
       const fade=Math.min(1,(315-Math.hypot(ctx.x+380,ctx.z+309))/72);
       mesh.visible=!ctx.indoor&&ctx.night>.01&&fade>0;
-      if(mesh.visible)mat.opacity=(ctx.season===3?.648:.864)*ctx.night*fade;
+      if(mesh.visible)mat.opacity=(ctx.season===3?.648+.216*(ctx.seasonTurn||0):.864)*ctx.night*fade;
     });
   }
   function railSplice(u,v){
@@ -828,10 +889,62 @@ function* assembleLake(B) {
 
   // Split stone at the waterline. A leaning, broken ridge replaces the
   // straight sides and flat cap, with a darker lower course in the water.
-  function outcrop(f,x,y,z,rx,h,rz,ochre=false) {
-    const shade=choose(ochre?['#b58561','#a88160','#9a7255','#987758','#b99876']:stones);
+  // Ease the exposed shoulders along the original bedding planes.
+  // Keep the irregular rim beneath each snow patch. Packing the rings
+  // together shares their colours and normals in the existing lake batch.
+  function riverStone(f,x,z,rx,h,rz,shade,ridge,rim,pool){
+    const [u,v]=f.pt(x,z),batch=faceBatch(u,v),tint=rgb(shade);
+    const high=rx>.421||h>.39,profiles=high?16:8,stride=high?4:3;
+    const xyz=[],ink=[],tri=[],wet=[],top=profiles*stride;
+    function vertex(p,level){
+      const [a,b,d]=p;
+      const fold=sin(15.6*a+13.7*b-9.1*d)+.561*sin(13.3*d-6.7*a);
+      const stain=.53+.47*cos(5.1*d-8.3*b+fold);
+      const value=level*(.966+.042*fold+.045*stain);
+      xyz.push(a,b,d);
+      ink.push(round(tint[0]*value),round(tint[1]*value),round(tint[2]*value),MM.lawn);
+      wet.push(pool?237:236,clamp(round((b-(pool||.08)+.02)*57),0,9));
+    }
+    function trim(p){
+      const u=p[0]-x,v=p[2]-z,r=hypot(u/rx,v/rz);
+      return r<=1.135?p:[x+1.135*u/r,p[1],z+1.135*v/r]
+    }
+    for(let i=0;i<profiles;i++){
+      const j=high?floor(i/2):i,step=high&&i%2;
+      const p=rim[j],q=rim[(j+1)%8];
+      function at(k){
+        if(!step)return p[k];
+        const a=rim[(j+7)%8][k],b=rim[(j+2)%8][k];
+        return p[k].map((value,d)=>{
+          const mid=.5*(value+q[k][d]);
+          return mid+(2*mid-a[d]-b[d])*(d===1?.039:.047)
+        })
+      }
+      const foot=at(0),face=at(1),lip=at(2);
+      vertex(foot,.642);vertex(trim(face),.864);
+      if(high){
+        const t=.58+.101*sin(face[0]*7.94+2.9*face[2]),k=1.129+.046*sin(3.1*i+u);
+        vertex(trim([x+(mix(face[0],lip[0],t)-x)*k,mix(face[1],lip[1],t),z+(mix(face[2],lip[2],t)-z)*k]),.977)
+      }
+      vertex(lip,1.035);
+      const a=i*stride,b=(i+1)%profiles*stride;
+      for(let j=0;j<stride-1;j++)tri.push(a+j,a+j+1,b+j,a+j+1,b+j+1,b+j);
+      tri.push(a+stride-1,top,b+stride-1)
+    }
+    vertex(ridge,1.067);
+    const g=new T.BufferGeometry();
+    g.setAttribute('position',new T.Float32BufferAttribute(xyz,3));
+    g.setAttribute('finish',new T.Uint8BufferAttribute(ink,4,true));
+    g.setIndex(tri);g.computeVertexNormals();
+    batch.ensure(wet.length/2,true,tri.length/3);
+    batch.uv.set(wet,batch.count*2);
+    batch.appendSurface(f,g)
+  }
+  // A nonzero pool identifies the warm sandstone around the upper
+  // pond and the cascade. Each terrace has its own high-water mark.
+  function outcrop(f,x,y,z,rx,h,rz,pool=0) {
+    const shade=choose(pool?['#ad8361','#ab8c6b','#a17d64','#9e8065','#b39e82']:stones);
     const tilt=(rnd()-.5)*.49,turn=rnd()*TAU,lean=cos(turn)*.23;
-    const dark=ochre?'#785540':'#777462',lit=ochre?'#c49972':'#b6ad96';
     const ridge=[x+rx*lean,y+h,z+.284*rz*sin(turn)];
     const p=[];
     for(let i=0;i<8;i++){
@@ -841,56 +954,144 @@ function* assembleLake(B) {
       p.push([[x+.87*u*rx,y-.094,z+.888*v*rz],[x+u*rx,y+h*chip*.63,z+v*rz],
               [x+(shoulder*u+lean*.43)*rx,y+h*edge,z+v*rz*shoulder]]);
     }
-    for(let i=0;i<8;i++){
-      const [a,b,c]=p[i],[d,e,g]=p[(i+1)%8];
-      f.face([a,d,e,b],dark,'lawn');
-      f.facets([b,e,g,c],i===5?dark:shade,'lawn');
-      f.face([c,g,ridge],i===3||i===4?shade:lit,'lawn');
-    }
+    riverStone(f,x,z,rx,h,rz,shade,ridge,p,pool);
     snow?.stone(f,x,z,ridge,p,1,2,Math.min(.145,.21*Math.min(rx,rz)));
+    return {x,z,rx:1.136*rx,rz:1.136*rz}
+  }
+  // Irregular shoulders stay inside a 1.135-radius ellipse. Along a
+  // long bank, move the foot towards water (+) or dry ground (-).
+  // Leave a gap on the islets where pushing out would miss the bank.
+  function stoneMargin(ledges,islet=false){
+    return (u,v,pad)=>{
+      for(const a of ledges){
+        const dx=(u-a.x)/(a.rx+abs(pad));
+        if(abs(dx)>=1)continue;
+        const span=(a.rz+abs(pad))*sqrt(1-dx*dx);
+        if(islet){
+          if(abs(v-a.z)<span)return null
+        }else v=pad>0?max(v,a.z+span):min(v,a.z-span)
+      }
+      return v
+    }
   }
   // Byte marker for the late-season straw tint in shading.js. Shrubs
   // and water lilies in the same tile retain their own foliage colour.
   const straw=Array(5).fill([255,0]);
   const reedFace=(f,p,c)=>polygonFace(p.map(v=>f.wp(v)),c,'lawn',straw);
 
+  // A strip shares both edges through the bend. Smooth the transverse
+  // normal along the centreline instead of lighting each panel separately.
+  // The final row can be a single point or a narrow pair below a seed head.
+  function reedStrip(f,rows,colour,tip=null,stalk=false,ear=0){
+    const [x,,z]=rows[0][0],g=faceBatch(...f.pt(x,z)),count=rows.length*2+(tip?1:0);
+    g.ensure(count,true,count-2);
+    const ink=rgb(colour);
+    let nx=0,ny=0,nz=0;
+    function add([u,y,v],value,side=0,along=0){
+      const i=g.count++,j=i*3,k=i*4;
+      g.p[j]=f.x+u*f.c+v*f.s;g.p[j+1]=f.y+y;g.p[j+2]=f.z-u*f.s+v*f.c;
+      g.n[j]=nx;g.n[j+1]=ny;g.n[j+2]=nz;
+      g.c[k]=round(ink[0]*value);g.c[k+1]=round(ink[1]*value);g.c[k+2]=round(ink[2]*value);
+      g.c[k+3]=MM.lawn;
+      g.uv[i*2]=ear?ear+side*8:255;
+      g.uv[i*2+1]=along;
+    }
+    for(let i=0;i<rows.length;i++){
+      const [a,b]=rows[i],previous=rows[max(0,i-1)],next=rows[i+1];
+      const l=next?next[0]:tip||a,r=next?next[1]:tip||b;
+      const dx=b[0]-a[0],dy=b[1]-a[1],dz=b[2]-a[2];
+      const sx=l[0]+r[0]-previous[0][0]-previous[1][0];
+      const sy=l[1]+r[1]-previous[0][1]-previous[1][1];
+      const sz=l[2]+r[2]-previous[0][2]-previous[1][2];
+      const u=dy*sz-dz*sy,y=dz*sx-dx*sz,v=dx*sy-dy*sx,k=32767/(hypot(u,y,v)||1);
+      nx=round((u*f.c+v*f.s)*k);ny=round(y*k);nz=round((v*f.c-u*f.s)*k);
+      const t=i/(rows.length-1),level=ear?.838+.236*t:.716+.344*t;
+      const p=g.count;
+      if(ear){add(a,level,-1,t*8);add(b,level,1,t*8)}
+      else{add(a,level*(stalk?.94:.894));add(b,level)}
+      if(i){
+        g.idx[g.indexCount++]=p-2;g.idx[g.indexCount++]=p-1;g.idx[g.indexCount++]=p;
+        g.idx[g.indexCount++]=p;g.idx[g.indexCount++]=p-1;g.idx[g.indexCount++]=p+1;
+      }
+    }
+    if(tip){
+      const p=g.count;
+      g.idx[g.indexCount++]=p-2;g.idx[g.indexCount++]=p-1;g.idx[g.indexCount++]=p;
+      add(tip,1.089)
+    }
+    shapeStats.faces++
+  }
+  // A stalk bearing a spike has two intersecting planes. Both keep
+  // their width up to the socket, even when the first is seen edge-on.
+  function reedStem(f,axis,heading,flower){
+    const base=axis(0),mid=axis(.56),end=axis(1);
+    for(let i=0;i<(flower?2:1);i++){
+      const a=heading+1.571*i,x=sin(a),z=cos(a);
+      const pair=([u,y,v],r)=>[[u-x*r,y,v-z*r],[u+x*r,y,v+z*r]];
+      const rows=[pair(base,.0076),pair(mid,.0057)];
+      if(flower&&end[1]-base[1]>.714)rows.push(pair(axis(.823),.0054));
+      if(flower)rows.push(pair(end,.0049));
+      reedStrip(f,rows,i?'#a89b57':'#9e9c49',flower?null:end,true)
+    }
+    return end
+  }
+
+  // Two tapered, twisting fans share one centreline. Keep the fibres
+  // perpendicular to the bend, even where the last few centimetres curl
+  // over the water. Byte columns 184..200 and 208..224 mark the two sides.
+  function panicle(f,curve,angle,width){
+    const rows=[[],[]],seed=sin(7.57*angle);
+    for(let k=0;k<=4;k++){
+      const t=k*.25,here=curve(t),a=curve(t-.01),b=curve(t+.01);
+      const d=V3().fromArray(b).sub(V3().fromArray(a)).normalize();
+      const u=V3(d.z,0,-d.x).normalize(),v=d.clone().cross(u);
+      const r=width*(.05+.951*sin(PI*t)+.097*(1-t));
+      for(let j=0;j<2;j++){
+        const rot=angle+t*.318+j*PI*.5;
+        const ray=u.clone().multiplyScalar(cos(rot)).addScaledVector(v,sin(rot));
+        const pair=sides.map(sign=>{
+          const radius=sign*r*(.991+.139*sin(k*1.74+sign*.875+angle*1.684));
+          return [here[0]+radius*ray.x,here[1]+radius*ray.y,here[2]+radius*ray.z]
+        });
+        rows[j].push(pair)
+      }
+    }
+    reedStrip(f,rows[0],seed>.13?'#d6b788':'#c8b494',null,false,192);
+    reedStrip(f,rows[1],seed>.13?'#dfcaa3':'#d2bc98',null,false,216)
+  }
+
   // A reed leaf has a narrow foot and twists as it bends toward the lake.
   // Use two-sided tapered strips in the existing vegetation batches.
-  function reeds(f,x,z,size,side,kind='reed',sample=rnd){
+  function reedPattern(sample){
+    const picks=[sample()];
+    for(let i=0;i<13;i++)picks.push(sample(),sample());
+    return picks
+  }
+  function reeds(f,x,z,size,side,kind='reed',picks=reedPattern(rnd),seat=null){
     const previous=forcedLOD;
     forcedLOD=1;
-    const seed=sample(),rush=kind==='rush',plume=kind==='plume';
+    const seed=picks[0],rush=kind==='rush',plume=kind==='plume';
     const green=['#829842','#819347','#627e43','#94a756','#73904d'];
     const bowed=(a,b,c,d,w,clr)=>{
       const pair=(p,k,t)=>[[p[0]-w*k*cos(t),p[1],p[2]-w*k*sin(t)],
                            [p[0]+w*k*cos(t),p[1],p[2]+w*k*sin(t)]];
       const yaw=Math.atan2(c[2]-a[2],c[0]-a[0])+1.45;
-      const A=pair(a,.65,yaw-.49),B0=pair(b,1,yaw-.14),C=pair(c,.55,yaw+.35);
-      reedFace(f,[A[0],A[1],B0[1],B0[0]],clr);
-      // At the bend the tip faces away from the lower part of the leaf.
-      reedFace(f,[C[0],B0[0],B0[1],C[1]],clr);
-      reedFace(f,[C[0],C[1],d],clr);
+      const rows=[pair(a,.48,yaw-.43)];
+      if(d[1]-a[1]>.344)rows.push(pair(b,1,yaw-.118));
+      rows.push(pair(c,.665,yaw+.229));
+      if(d[1]-a[1]>.716){
+        const turn=[mix(c[0],d[0],.489),mix(c[1],d[1],.729),mix(c[2],d[2],.489)];
+        rows.push(pair(turn,.391,yaw+.552));
+      }
+      reedStrip(f,rows,clr,d);
     };
     const stalk=(px,pz,h,sway,lean,bloom)=>{
       const p=t=>[px+sway*(.54*t+.46*t*t),.041+h*t,pz+lean*t*t];
-      const edge=(t,w)=>[p(t)[0]+w,p(t)[1],p(t)[2]-.46*w];
-      reedFace(f,[edge(0,-.008),edge(0,.008),edge(.54,.006),edge(.54,-.006)],'#888d43');
-      reedFace(f,[edge(.54,-.006),edge(.54,.006),edge(1,.004),edge(1,-.004)],'#aca758');
+      reedStem(f,p,1.947+4.8*lean,bloom);
       if(!bloom)return;
       if(plume){
-        // Fine barbs stand out from a pale curved rachis, as in the autumn
-        // view across the water. The stems bend in the same light breeze.
         const [u,v,q]=p(1),arc=side*(.106+.068*sin(42.8*u));
-        const tip=(t,w)=>[u+arc*(t*t+.45*t)+w,v+t*.372-.13*t*t-w*.34,q+.096*t+lean*t+w*.41];
-        for(let j=0;j<12;j++){
-          const t=.067*j,w=(j%2?1:-1)*(.048+.017*sin(j+v*3.87))*(1-.356*t);
-          f.face([tip(t,.002),tip(t+.09,w*.214),tip(t+.255,w)],j%3?'#ddcda8':'#fff2d7','flat');
-        }
-        const width=t=>.004+.015*sin(t*Math.PI);
-        for(let j=0;j<3;j++){
-          const a=j/3,b=(j+1)/3;
-          f.face([tip(a,-width(a)),tip(a,width(a)),tip(b,width(b)),tip(b,-width(b))],'#f1deb0','flat');
-        }
+        panicle(f,t=>[u+arc*(t*t+.45*t),v+t*.372-.13*t*t,q+(.096+lean)*t],v*7.8,.041);
       }else{
         // The brown spike of Typha sits above the water on a fine bare stem.
         for(const [u,v] of [[.014,.008],[-.008,.014]]){
@@ -902,8 +1103,10 @@ function* assembleLake(B) {
       }
     };
     for(let j=0;j<13;j++){
-      const a=sample()*TAU,v=sample(),dx=cos(a),dz=sin(a),s=.72*seed+.28*v;
-      const px=x+(.237+.093*v)*dx,pz=z+.206*dz;
+      const a=picks[j*2+1]*TAU,v=picks[j*2+2],dx=cos(a),dz=sin(a),s=.72*seed+.28*v;
+      const px=x+(.237+.093*v)*dx,raw=z+.206*dz;
+      const pz=seat?seat(px,raw,side*(.092+.073*v)):raw;
+      if(pz===null)continue;
       const length=size*(.45+.632*v),fall=(rush?.057:.157)+.213*(1-v);
       const end=length*(.146+.459*s),lean=.056*side;
       const P=(t,h)=>[px+dx*end*t+lean*t*t,.033+h*length,pz+dz*end*t+.028*t];
@@ -921,7 +1124,7 @@ function* assembleLake(B) {
 
   // Bank-to-water transition. Short, bent blades surround the taller
   // plume-bearing reeds, with an irregular amount of bare soil showing.
-  function rushes(f,a,b,density,blade,near=false){
+  function rushes(f,a,b,density,blade,near=false,seat=null){
     const prev=forcedLOD;
     forcedLOD=near?2:1;
     try{
@@ -930,14 +1133,18 @@ function* assembleLake(B) {
       const base=near?-.022:.041;
       for(let j=0;j<(near?16:9)+12*density;j++){
         const t=blade(),k=spread*(blade()-.5);
-        const x=a[0]+dx*t+dz*k,z=a[2]+dz*t-dx*k;
+        const x=a[0]+dx*t+dz*k,raw=a[2]+dz*t-dx*k;
+        const z=seat?seat(x,raw,-.113):raw;
         const angle=j*2.4+t,u=cos(angle),v=sin(angle);
         const h=.252+density*(.161+.685*blade()),w=(.012+.017*blade())*(near?.683:1);
         const lean=h*(.103+.346*blade());
+        if(z===null)continue;
         const leaf=(width,y,l)=>[x+lean*l*u+width*v,base+y*h,z+lean*l*v-width*u];
         const color=colors[j%4];
-        reedFace(f,[leaf(-w,0,0),leaf(w,0,0),leaf(w*.8,.62,.32),leaf(-w*.8,.62,.32)],color);
-        reedFace(f,[leaf(-w*.8,.62,.32),leaf(w*.8,.62,.32),leaf(0,1,1)],color);
+        const rows=[[leaf(-w,0,0),leaf(w,0,0)]];
+        if(near&&h>.547)rows.push([leaf(-.929*w,.408,.137),leaf(.929*w,.408,.137)]);
+        rows.push([leaf(-w*.71,.713,.428),leaf(w*.71,.713,.428)]);
+        reedStrip(f,rows,color,leaf(0,1,1));
       }
     }finally{forcedLOD=prev}
   }
@@ -945,14 +1152,15 @@ function* assembleLake(B) {
   // Low, arching leaves on the dry side of the bank. Thin seed heads
   // emerge from a few of the taller stems. Keep the gaps between groups
   // and the silhouette of the far shore seen from the east running lane.
-  function reedDrift(f,x,y,z,height,width,seed){
+  function reedDrift(f,x,y,z,height,width,seed,seat=null){
     const prev=forcedLOD,sample=randomSeed(seed),n=Math.ceil(width*2.76);
     const tones=['#a6a958','#91a94e','#7d9448','#bfac65','#d4b978'];
     try{
       forcedLOD=1;
       for(let i=0;i<n;i++){
         const t=(i+.1+.8*sample())/n;
-        const u=x+(t-.5)*width,v=z+.352*(sample()-.5);
+        const u=x+(t-.5)*width,raw=z+.352*(sample()-.5);
+        const v=seat?seat(u,raw,-.198-.047*sin(i*.945)):raw;
         const h=height*(.49+.411*sin(Math.PI*t)+.258*sample());
         for(let j=0;j<10;j++){
           const a=j*2.4+i,u0=cos(a),v0=sin(a),r=.093*sample();
@@ -962,19 +1170,16 @@ function* assembleLake(B) {
           const w=ear?.009:.009+.01*sample(),tone=tones[(j+i)%5];
           const p=(t,twist)=>[u+u0*(r+reach*t*t)+.084*h*t+w*twist*v0,
             y+h*s*(t+(ear?0:.528*t*(1-t)))-twist*w*.32,v+v0*(r+reach*t*t)-w*twist*u0];
-          const a0=p(0,-1),a1=p(0,1),b0=p(.62,-.65),b1=p(.62,.65);
-          reedFace(f,[a0,a1,b1,b0],tone);
-          reedFace(f,[b0,b1,p(1,0)],tone);
-          if(!ear)continue;
-          const [X,Y,Z]=p(1,0),tilt=.09+.083*sample();
-          const tip=(k,d)=>[X+tilt*k+.087*k*k+d,Y+.32*k-.111*k*k-d*.53,Z+.062*k+.61*d];
-          const body=i%2?'#e8d2ae':'#ecd4a2';
-          f.facets([tip(.41,.012),tip(0,0),tip(.32,-.013),tip(.66,-.009),tip(1,0)],body,'flat');
-          for(let j=0;j<9;j++){
-            const t=.081*j,side=j%2?1:-1;
-            f.face([tip(t,.0),tip(t+.085,.009*side),tip(t+.334,.046*side*(1-.49*t))],
-              (j+i)%3?'#f6e5c0':'#dcb474','flat');
+          if(!ear){
+            const pair=(t,k)=>[p(t,-k),p(t,k)];
+            const rows=[pair(0,.684)];
+            if(h*s>.496)rows.push(pair(.341,1.043));
+            rows.push(pair(.716,.694));
+            reedStrip(f,rows,tone,p(1,0));
+            continue
           }
+          const [X,Y,Z]=reedStem(f,t=>p(t,0),a,true),tilt=.09+.083*sample();
+          panicle(f,k=>[X+tilt*k+.079*k*k,Y+.319*k-.116*k*k,Z+.074*k*k],a,.034+.01*cos(i*.871));
         }
       }
     }finally{forcedLOD=prev}
@@ -983,30 +1188,16 @@ function* assembleLake(B) {
   // A few ripe seed heads survive along the stone outcrops. The axis
   // bows down towards its tip. Short, offset sprays wrap around it so
   // it still has a soft outline when seen lengthwise from the path.
-  function bankPlumes(f,x,h,seed){
+  function bankPlumes(f,x,h,seed,seat){
     const sample=randomSeed(seed),prev=forcedLOD;
     try{
       forcedLOD=2;
       for(let i=0;i<4;i++){
-        const u=x+(i-1.5)*.297,v=-.468-.131*sample();
+        const u=x+(i-1.5)*.297,v=seat(u,-.468-.131*sample(),-.092);
         const height=h*(.71+.448*sample()),sway=-.143+.195*sample();
-        const stem=(t,k)=>[u+sway*t*t+k,height*t-.01,v+.064*t-.44*k];
-        reedFace(f,[stem(0,-.008),stem(0,.008),stem(.62,.006),stem(.62,-.006)],'#ad9d57');
-        reedFace(f,[stem(.62,-.006),stem(.62,.006),stem(1,.004),stem(1,-.004)],'#b3a45b');
-        const [X,Y,Z]=stem(1,0),tilt=.112+sample()*.139;
-        const plume=(t,r,a)=>[X-tilt*t*(.51+t)+r*cos(a),Y+.373*t-.205*t*t+.311*r*cos(a),
-          Z+.112*t*t+r*sin(a)];
-        for(let j=0;j<8;j++){
-          const t=j/8,a=j*2.39+i;
-          const p=plume(t,0,0);
-          f.face([p,plume(t,.01,a),plume(t+.137,.008,a),plume(t+.137,0,0)],'#faf0d5','flat');
-          for(let k=0;k<4;k++){
-            const b=a+1.57*k,tint=['#fff5dc','#f6dfb6','#e3c592','#ffefc4'][k];
-            const r=(.029+.04*sample())*(1-.531*t),length=.104+.104*sample();
-            f.facets([p,plume(t+length*.45,.59*r,b-.21),plume(t+length,r,b),
-              plume(t+.076,.39*r,b+.32)],tint,'flat');
-          }
-        }
+        const [X,Y,Z]=reedStem(f,t=>[u+sway*t*t,height*t-.01,v+.064*t],2.12*i,true);
+        const tilt=.112+sample()*.139;
+        panicle(f,t=>[X-tilt*t*(.51+t),Y+.373*t-.205*t*t,Z+.112*t*t],i*.91,.048+.01*sample());
       }
     }finally{forcedLOD=prev}
   }
@@ -1015,6 +1206,10 @@ function* assembleLake(B) {
   // course of stone. It stops at the broad paved landing on the north.
   function northCove(f,L,n){
     snow?.bank(f,0,L,1,null,snow.mitres(lake,n));
+    // The sandstone spillway takes over from the coping. Its three
+    // ledges occupy the last part of the bend and the whole next span.
+    if(n===23)return;
+    if(n===22)L-=2.58;
     // The running loop is almost level with the water under the red arch.
     // Keep the short stone return visible from the opposite shore. The
     // individual rushes still use their normal near and middle bands.
@@ -1041,7 +1236,7 @@ function* assembleLake(B) {
       // Leave room for the root spread on each side of the coping.
       const turf=back-.265;
       rushes(f,[x-.32,0,turf],[x+.32,0,turf],Math.max(.04,density),sample,true);
-      if(density>.671)reeds(f,x,lip+.287,.91+.451*sample(),1,'plume',sample);
+      if(density>.671)reeds(f,x,lip+.287,.91+.451*sample(),1,'plume',reedPattern(sample));
       if(density>.59&&i%2===0)reedDrift(f,x,-.013,turf,density+.16,1.371,211*n+i);
     }
     // The plumes in N159115-002 are on the lake side of the
@@ -1055,7 +1250,7 @@ function* assembleLake(B) {
 
   // Narrow earth lip, broken by grass down to the high-water line.
   // The river and the lake outline their banks in opposite directions.
-  function bankEdge(f,L,side,contour=null,start=0,ends=null){
+  function bankEdge(f,L,side,contour=null,start=0,ends=null,grass=null){
     snow?.bank(f,start,L,side,contour,ends);
     const dirt=['#927752','#937853','#967a55','#90764f'];
     const count=Math.ceil(L/(contour ? .72 : 1.197));
@@ -1064,7 +1259,10 @@ function* assembleLake(B) {
     // this narrow ribbon reads as separate paving slabs at walking height.
     const slope=rise=>V3(f.s*rise,-side,f.c*rise).normalize();
     const grassNormal=slope(.34),soilNormal=slope(-.081);
-    const strip=(p,color,normal)=>polygonFace(p.map(v=>f.wp(v)),color,'lawn',null,normal);
+    // The two ribbons share the same texture coordinates across the
+    // grass/soil seam. The last row darkens at the shallow waterline.
+    const strip=(p,color,normal,a,b)=>polygonFace(p.map(v=>f.wp(v)),color,'lawn',
+      [[235,a],[235,a],[235,b],[235,b]],normal);
     let last;
     for(let i=0;i<=count;i++){
       const u=L*i/count,edge=contour?contour(u):0;
@@ -1080,8 +1278,8 @@ function* assembleLake(B) {
       if(last){
         const shade=choose(dirt);
         if(last[0][0]>=start){
-          strip([last[0],p[0],p[1],last[1]],'#648336',grassNormal);
-          strip([last[1],p[1],p[2],last[2]],shade,soilNormal);
+          strip([last[0],p[0],p[1],last[1]],'#648336',grassNormal,0,5);
+          strip([last[1],p[1],p[2],last[2]],shade,soilNormal,5,9);
           f.face([last[2],p[2],p[3],last[3]],'#534c38','lawn');
         }
         if(last[0][0]>=start&&blade()<.55){
@@ -1089,8 +1287,10 @@ function* assembleLake(B) {
           const h=.062+.13*blade(),lean=(blade()-.5)*.113;
           for(let k=0;k<8;k++){
             const a=k*2.4+t,w=.009+blade()*.018,b=x+.147*cos(a),c=z+.087*sin(a);
-            f.face([[b-w,.048,c],[b+w,.048,c-w],[b+lean+.084*cos(a),.102+h*blade(),c+side*.076]],
-                   k%3===0?'#8e9b46':k%3===1?'#718636':'#58762c','leaf');
+            const p=[[b-w,.048,c],[b+w,.048,c-w],[b+lean+.084*cos(a),.102+h*blade(),c+side*.076]];
+            const tint=k%3===0?'#8e9b46':k%3===1?'#718636':'#58762c';
+            if(grass)grass.push({p,tint});
+            else f.face(p,tint,'leaf');
           }
         }
       }
@@ -1102,8 +1302,9 @@ function* assembleLake(B) {
   function lakesideMargin(f,L,n){
     // Leave a clean stone lip where the seats meet the water. The rushes
     // and loose rock flank the seats, out of the stone treads.
-    bankEdge(f,L,1,null,n<3?L:n===3?4.82:0,snow?.mitres(lake,n));
-    if(n===1)f=northSteps.frame(-20.42,2.197);
+    const grass=[];
+    bankEdge(f,L,1,null,n<3?L:n===3?4.82:0,snow?.mitres(lake,n),grass);
+    if(n===1)f=northSteps.frame(-19.44,3.413);
     if(n===2)f=northSteps.frame(13.655,1.431,Math.PI/2);
     // Tufts occur in drifts around the coves. Height falls toward the ends.
     const stands={
@@ -1117,38 +1318,62 @@ function* assembleLake(B) {
          [35.81,8,.81],[40.75,6,.61]],
       9:[[2.02,5,.64]],10:[[.89,3,.47]],11:[[6.26,5,.79]],12:[[3.27,5,.96],[9.27,3,.65]]
     };
-    for(const [u,amount,h] of stands[n]||[]){
+    // Keep the original wet-side positions and seeds. The next draws
+    // describe the outcrops that actually grew between these stands.
+    const groups=stands[n]||[],tufts=[],ledges=[];
+    for(const [u,amount,h] of groups)for(let k=0;k<amount;k++){
+      const d=k-(amount-1)*.5,s=.92-.74*Math.abs(d/amount);
+      const kind=Math.abs(d/amount)>.31?'rush':n%3===0?'plume':'reed';
+      const x=u+d*(.576+.209*rnd()),z=.028+.493*rnd();
+      tufts.push({u,h,x,z,kind,size:h*s*(.831+.414*rnd()),picks:reedPattern(rnd)})
+    }
+    const accents={1:[6.19],3:[6.83],4:[7.37],6:[7.3,25.75,35.41],7:[6.285,34.62,55.23],
+                   8:[7.81,36.42],9:[5.11],10:[5.02],11:[1.19],12:[9.07]};
+    for(const u of accents[n]||[]){
+      const factor=.675+.503*rnd();
+      ledges.push(outcrop(f,u,-.042,.227,.816*factor,.479*factor,.467));
+      ledges.push(outcrop(f,u+(.742+.127*cos(u))*factor,-.08,.218+.201*cos(u),.489+.132*cos(n),.298*factor,.423));
+      for(let j=0;j<4;j++){
+        const q=.138+rnd()*.204;
+        ledges.push(outcrop(f,u-1.1+.607*rnd(),.005,.075+.618*rnd(),q*1.17,q*.718,q));
+      }
+    }
+    const seat=stoneMargin(ledges);
+    for(const {p,tint} of grass){
+      const [u,,v]=p[0];
+      if(seat(u,v,-.195)===v)reedFace(f,p,tint);
+    }
+    for(const [u,amount,h] of groups){
       if(n>=3&&h>.425){
         const width=Math.min(amount*.563,2*u,2*(L-u));
-        reedDrift(f,u,-.018,-.343,h*1.196,width,Math.round(n*77+u*101));
+        reedDrift(f,u,-.018,-.343,h*1.196,width,Math.round(n*77+u*101),seat);
       }
       if(n===6){
         const sample=randomSeed(1381615918+Math.round(u*71));
         for(let i=0;i<amount+2;i++){
           const t=i/(amount+1),x=u+(t-.5)*amount*.78;
           if(x<.3||x>L-.3)continue;
-          rushes(f,[x-.285,0,-.13],[x+.285,0,-.13],(.15+.81*h)*sin(t*Math.PI),sample,true);
-          if(i%3===1)reeds(f,x,.184,h+.23+.172*sample(),1,'plume',sample);
+          rushes(f,[x-.285,0,-.13],[x+.285,0,-.13],(.15+.81*h)*sin(t*Math.PI),sample,true,seat);
+          if(i%3===1)reeds(f,x,.184,h+.23+.172*sample(),1,'plume',reedPattern(sample),seat);
         }
-      }
-      for(let k=0;k<amount;k++){
-        const d=k-(amount-1)*.5,s=.92-.74*Math.abs(d/amount),kind=Math.abs(d/amount)>.31?'rush':n%3===0?'plume':'reed';
-        const x=u+d*(.576+.209*rnd()),z=.028+.493*rnd();
-        // Short broken blades at the dry foot of each tuft. These occupy the
-        // soil-water seam, leaving the wider grass strip to the terrain pass.
-        for(let i=0;i<6;i++){
-          const t=3.63*i+u,v=x+.273*cos(t),q=-.069+.173*sin(t*4.38),a=cos(t*.714);
-          const H=.139+.124*h+.069*a;
-          for(const dir of sides){
-            const move=dir*.131*cos(.81*t),rise=H+.024*dir;
-            reedFace(f,[[v-.009,.043,q],[v+.011,.043,q-.009],[v+move,rise,q+.116*sin(t)]],
-                     i%2?'#758d3a':'#8d9a48');
-          }
-        }
-        reeds(f,x,z,h*s*(.831+.414*rnd()),1,kind);
       }
     }
-    if(n===7)reedDrift(f,54.19,-.013,-.448,.535,1.682,961);
+    for(const {x,z,u,h,kind,size,picks} of tufts){
+      // Short broken blades at the dry foot of each tuft. These occupy the
+      // soil-water seam, leaving the wider grass strip to the terrain pass.
+      for(let i=0;i<6;i++){
+        const t=3.63*i+u,v=x+.273*cos(t),q=-.069+.173*sin(t*4.38),a=cos(t*.714);
+        if(seat(v,q,-.039)!==q)continue;
+        const H=.139+.124*h+.069*a;
+        for(const dir of sides){
+          const move=dir*.131*cos(.81*t),rise=H+.024*dir;
+          reedFace(f,[[v-.009,.043,q],[v+.011,.043,q-.009],[v+move,rise,q+.116*sin(t)]],
+                   i%2?'#758d3a':'#8d9a48');
+        }
+      }
+      reeds(f,x,z,size,1,kind,picks,seat);
+    }
+    if(n===7)reedDrift(f,54.19,-.013,-.448,.535,1.682,961,seat);
     const oldStands={
       3:[[11.41,.97,2.93]],6:[[10.86,.98,2.75],[26.17,.93,1.81],
          [30.54,1.04,1.23],[35.26,1.11,1.57],[41.2,1.19,3.76]],
@@ -1157,20 +1382,9 @@ function* assembleLake(B) {
       8:[[2.11,.75,2.04],[11.59,.894,3.49],[36.42,1.17,3.98]],
       11:[[6.15,.86,1.73]],12:[[3.43,.91,2.84]]
     };
-    for(const [x,h,width] of oldStands[n]||[])snow?.plumes(f,x,-.199,h,width,Math.round(x*143+n));
+    for(const [x,h,width] of oldStands[n]||[])snow?.plumes(f,x,-.199,h,width,Math.round(x*143+n),seat);
     const plumes={6:[[12.17,.91],[26.56,.71]],7:[[34.87,.886],[54.39,.706],[59.64,.84]],8:[[11.18,.86]]};
-    for(const [x,h] of plumes[n]||[])bankPlumes(f,x,h,Math.round(81*x));
-    const accents={1:[6.19],3:[6.83],4:[7.37],6:[7.3,25.75,35.41],7:[6.285,34.62,55.23],
-                   8:[7.81,36.42],9:[5.11],10:[5.02],11:[1.19],12:[9.07]};
-    for(const u of accents[n]||[]){
-      const factor=.675+.503*rnd();
-      outcrop(f,u,-.042,.227,.816*factor,.479*factor,.467);
-      outcrop(f,u+(.742+.127*cos(u))*factor,-.08,.218+.201*cos(u),.489+.132*cos(n),.298*factor,.423);
-      for(let j=0;j<4;j++){
-        const q=.138+rnd()*.204;
-        outcrop(f,u-1.1+.607*rnd(),.005,.075+.618*rnd(),q*1.17,q*.718,q);
-      }
-    }
+    for(const [x,h] of plumes[n]||[])bankPlumes(f,x,h,Math.round(81*x),seat);
   }
   // Flat-bedded, split limestone. A chipped shoulder and a smaller,
   // sloping crown preserve the horizontal bedding of the stacked blocks.
@@ -1260,12 +1474,13 @@ function* assembleLake(B) {
       for (let i=0;i<count;i++) {
         const t=(i+0.5)/count, px=x+t*(b[0]-x), pz=z+t*(b[1]-z);
         if (skip.some(q=>distance([px,pz],q) < (q[1]===-422 ? 10 : 4.2))) continue;
+        let setback=null;
         if (exposed) {
           const color=choose(['#c2bcac','#b9b4a5','#c4bfb2']);
           if(t*length<capLength)f.box(t*length,.192,0,length/count-.02,.078,.58,color);
         } else if (!isLake&&rnd()<.13) {
           const r=.241+rnd()*.41;
-          outcrop(f,t*length,-.054,.28*rnd()-.1,r*1.29,r*(.39+.329*rnd()),r);
+          setback=stoneMargin([outcrop(f,t*length,-.054,.28*rnd()-.1,r*1.29,r*(.39+.329*rnd()),r)]);
         }
         const edge=!isLake&&n>=9&&n<=12;
         if(!exposed&&rnd()<(edge?.46:isLake?.23:.034)) {
@@ -1289,7 +1504,12 @@ function* assembleLake(B) {
               if(n===22)along-=.5;else across-=.5;
             }
           }
-          reeds(f,along,across,.87+.48*rnd(),side);
+          // Keep the other banks on the same random stream, including
+          // the two groups replaced by the layered stone at the cascade.
+          const size=.87+.48*rnd(),pattern=reedPattern(rnd);
+          if(isLake&&n===23)continue;
+          if(isLake&&n===22)along=min(along,length-3.387);
+          reeds(f,along,across,size,side,'reed',pattern,setback);
         }
       }
     }
@@ -2212,7 +2432,7 @@ function* assembleLake(B) {
     // between them in winter. Join the turf, gravel and wet lip at shared
     // vertices instead of overlapping several bright green ellipsoids.
     const blade=randomSeed(1531591149);
-    function sward(bank,rx,rz) {
+    function sward(bank,rx,rz,seat) {
       const rim=[],n=Math.ceil(12.9*rx),small=rx<3;
       for(let i=0;i<n;i++){
         const a=TAU*i/n,r=1+.054*cos(a*3)+.027*sin(7*a)+.038*(blade()-.5);
@@ -2231,7 +2451,7 @@ function* assembleLake(B) {
         // A ragged fringe with open shallows between the hummocks. The
         // reeds use the existing seasonal palette and middle distance band.
         const density=.53+.29*sin(i*.483)+.25*cos(i*.84);
-        if(density>.31)rushes(bank,b,q,density,blade);
+        if(density>.31)rushes(bank,b,q,density,blade,false,seat);
       }
     }
     const island=plane.frame(-374.55,-330.35,-.315);
@@ -2254,19 +2474,21 @@ function* assembleLake(B) {
     }
     for(const [x,z,rx,rz] of [[-385.77,-342.434,2.39,3.148],[-374.06,-329.85,5.156,9.11]]){
       const bank=plane.frame(x,z,-.27);
-      sward(bank,rx,rz);
+      const ledges=[],fringe=[],n=rx<3?12:25;
+      for(let j=0;j<n;j++){
+        const a=TAU*(j+.121*rnd())/n;
+        const u=rx*cos(a)*.929,v=rz*sin(a)*.94;
+        if(j%5===1)ledges.push(outcrop(bank,u,.107,v,.34+.193*rnd(),.19+.145*rnd(),.343+rnd()*.24));
+        else if(j%4!==2)fringe.push([u,v,.717+rnd()*.569,1,j%3?'reed':'plume',reedPattern(rnd)]);
+      }
+      const seat=stoneMargin(ledges,true);
+      sward(bank,rx,rz,seat);
       for(let k=0;k<(rx<3?3:8);k++){
         const a=k*2.4+.42;
         reedDrift(bank,.54*rx*cos(a),.26,.61*rz*sin(a),.862+.284*cos(a*2),rx*.681,328+k);
         if(k%2===0)snow?.plumes(bank,.57*rx*cos(a),.58*rz*sin(a),1.237,rx*.71,632+k);
       }
-      const n=rx<3?12:25;
-      for(let j=0;j<n;j++){
-        const a=TAU*(j+.121*rnd())/n;
-        const u=rx*cos(a)*.929,v=rz*sin(a)*.94;
-        if(j%5===1)outcrop(bank,u,.107,v,.34+.193*rnd(),.19+.145*rnd(),.343+rnd()*.24);
-        else if(j%4!==2)reeds(bank,u,v,.717+rnd()*.569,1,j%3?'reed':'plume');
-      }
+      for(const args of fringe)reeds(bank,...args,seat);
     }
     flagstone(island,1.564,.197,.824,.672,.305,.429);
     flagstone(island,-.65,.193,4.611,.767,.443,.526);
@@ -2845,80 +3067,179 @@ function* assembleLake(B) {
     marker.sign(.381,.411,.102,3.734,.173,'Alumni Communication Center','#fffef3');
     // The stepped sandstone cascades in the dance photographs. Water leaves
     // each lip horizontally and accelerates in a shallow arc down to the lake.
-    const sheets=[],tints=[],flow=[];
+    const sheets=[],sheetIndex=[],flow=[],foam=[],jets=[];
     for(let i=0;i<11;i++) {
       const x=-400.11+1.76*i,z=-392.4-.044*i*(10-i);
       const h=.711+.496*rnd();
-      outcrop(plane,x,.008,z,1.309+.39*rnd(),h,1.03,true);
-      outcrop(plane,x+.17,h-.114,z+.163,1.283+.239*rnd(),.258,.954,true);
+      outcrop(plane,x,.008,z,1.309+.39*rnd(),h,1.03,.08);
+      outcrop(plane,x+.17,h-.114,z+.163,1.283+.239*rnd(),.258,.954,.08);
       const waterfall=(i===1||i===3||i===4||i===7||i===9);
       const height=waterfall?.62+.19*rnd():.37+.273*rnd();
-      outcrop(plane,x-.21,-.037,z+1.218,1.145+.16*rnd(),height,1.023,true);
+      outcrop(plane,x-.21,-.037,z+(waterfall?1.126:1.218),
+        1.145+.16*rnd(),height,waterfall?.879:1.023,.08);
       if(!waterfall) {
-        outcrop(plane,x+.08,-.02,z+2.23,.86+.284*rnd(),.316+.193*rnd(),.71,true);
+        outcrop(plane,x+.08,-.02,z+2.23,.86+.284*rnd(),.316+.193*rnd(),.71,.08);
         continue;
       }
       const w=.281+.177*rnd();
-      const lip=[x-.326,height+.097,z+1.903];
-      for(let n=0;n<8;n++) {
-        const point=(k,j)=>[lip[0]+w*(j/4-1)*(1+.17*k),base+lip[1]-(lip[1]-.073)*k*k,
-                            lip[2]+.57*k+.022*sin(n*8)];
-        for(let j=0;j<5;j++) {
-          const u=j/5,v=(j+1)/5;
-          const a=point(u,n),b=point(v,n),c=point(v,n+1),d=point(u,n+1);
-          sheets.push(...a,...b,...c,...a,...c,...d);
-          const col=new THREE.Color(n%3===0?'#a5cbd4':'#d7eeec');
-          for(let m=0;m<6;m++)tints.push(col.r,col.g,col.b);
-        }
+      // Carry the water down a shallow channel in the upper stone.
+      // Its overhanging nose clears the rock below, including the outer
+      // 1.135-radius shoulder. The winter cap follows the same eight lips.
+      const cx=x-.326,cy=height+.04,cz=z+2.174;
+      const rim=[[1.63,-.558],[1.201,-.143],[.461,-.063],[-.617,-.079],
+        [-1.27,-.179],[-1.658,-.564],[-1.396,-1.217],[1.169,-1.259]];
+      const edge=rim.map(([s,d],index)=>{
+        const cut=.03*sin(2.67*index+i),lift=-.081*d+.069*max(0,abs(s)-.89);
+        return [[cx+s*w*.87,cy-.313,cz+.737*d-.164],
+                [cx+s*w*1.076,cy+lift-.133,cz+d+cut],
+                [cx+s*w,cy+lift-.028+.27*cut,cz+d+cut]];
+      });
+      const ridge=[cx,cy+.03,cz-.762];
+      riverStone(plane,cx,cz-.674,1.76*w,.37,.712,'#9d7e65',ridge,edge,cy+.051);
+      snow?.stone(plane,cx,cz-.674,ridge,edge,1,2,.087);
+      // A second, thinner slab covers the source. Only its ends
+      // bear on the bottom course, leaving a wet slot in the centre.
+      const roof=rim.map(([s,t],k)=>{
+        const z=cz-.626+.732*t,chip=.032*sin(i+1.721*k);
+        const h=cy+.146-.127*smooth((abs(s)-.945)/.477);
+        return [[cx+s*w,h,z-.018],[cx+1.041*s*w,cy+.186+chip,z+chip],
+                [cx+.916*s*w,cy+.236+chip,z-.072]];
+      });
+      const crown=[cx+.047,cy+.28,cz-1.164];
+      riverStone(plane,cx,cz-1.114,w*1.749,.251,.561,'#a48664',crown,roof,.08);
+      snow?.stone(plane,cx,cz-1.114,crown,roof,1,2,.094);
+      for(let j=1;j<4;j++){
+        const a=roof[j][0],b=roof[j+1][0];
+        plane.face([a,b,[b[0],b[1]-.024,b[2]-.324],
+          [a[0],a[1]-.024,a[2]-.324]],'#573f32','lawn')
       }
-      flow.push([lip,w]);
-      plane.light(lip[0],.329,lip[2]+.54,.81,'#ffdcac');
+      const heightAt=base+cy-waterY,period=sqrt(heightAt/4.905);
+      const rows=[-.87,-.61,-.283,-.086,0,.131,.244,.376,.534,.7,.877,1.02];
+      const begin=sheets.length/3;
+      for(let k=0;k<rows.length;k++)for(let j=0;j<=16;j++){
+        const s=j/8-1,u=rows[k],t=max(0,u),q=sin(17.63*s+i),m=cos(7.19*s+i);
+        const warp=.013*q+.026*m,drop=heightAt*t*t;
+        const x=cx+s*w*(1+.17*t+.094*max(0,-u))+.019*q*t;
+        const y=base+cy-drop-.105*min(u,0)+.006*q+.031*s*s*(1.-t);
+        const z=cz+min(u,0)+t*(.57+warp)+warp;
+        sheets.push(x,y,z);flow.push(s,u,(i+.083)*.791,period);
+        const a=begin+k*17+j;
+        if(k&&j)sheetIndex.push(a-18,a-1,a,a-18,a,a-17);
+      }
+      // Spread a shallow foam collar at the end of the falling sheet.
+      for(const t of [-1,1])for(const s of [-1,1]){
+        sheets.push(cx+s*w*1.96,waterY+.009,cz+.59+t*.681);
+        flow.push(s,t+4,i*.49,period);
+      }
+      const m=sheets.length/3;
+      sheetIndex.push(m-4,m-2,m-1,m-4,m-1,m-3);
+      for(let j=0;j<72;j++){
+        const s=sin(j*3.263+i*.71),moving=j%3!==2;
+        const x=cx+s*w,z=cz+.031*sin(4.7*j);
+        const fall=moving?period:.163+.162*cos(5.431*j)**2;
+        const speed=moving?(.551+.071*cos(4.17*j))/fall:.436+.92*sin(j*.763);
+        const side=(moving?.283:.742)*sin(2.85*j+.136*i);
+        foam.push(x,moving?base+cy:waterY+.008,moving?z:z+.57);
+        jets.push(side,fall,speed,(.732*j+.087*i)%1);
+      }
+      plane.light(cx,.329,cz+.54,.81,'#ffdcac');
     }
     const geo=new THREE.BufferGeometry();
     geo.setAttribute('position',new THREE.Float32BufferAttribute(sheets,3));
-    geo.setAttribute('color',new THREE.Float32BufferAttribute(tints,3));
-    const falls=new THREE.Mesh(geo,new THREE.MeshBasicMaterial({
-      vertexColors:true,side:THREE.DoubleSide,transparent:true,opacity:.65,depthWrite:false
+    geo.setAttribute('path',new THREE.Float32BufferAttribute(flow,4));
+    geo.setIndex(sheetIndex);
+    const sky=typeof uniforms!=='undefined'?uniforms:{};
+    const film={grain:sky.uGrain,sun:sky.uSun,horizon:sky.uHorizon,
+      clouds:sky.uWeather,
+      clock:{value:0},light:{value:0},fade:{value:0}};
+    const falls=new THREE.Mesh(geo,new THREE.ShaderMaterial({
+      uniforms:film,side:THREE.DoubleSide,transparent:true,depthWrite:false,forceSinglePass:true,
+      vertexShader:`
+        attribute vec4 path;
+        varying vec4 track;
+        varying vec3 point;
+        void main(){
+          point=position;
+          track=path;
+          gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);
+        }`,
+      fragmentShader:`
+        uniform sampler2D grain;
+        uniform float clock,light,fade;
+        uniform vec3 sun,horizon;
+        uniform vec4 clouds;
+        varying vec4 track;
+        varying vec3 point;
+        void main(){
+          vec2 p=track.xy;
+          float phase=track.z,age=clock/track.w;
+          if(p.y>2.){
+            p.y-=4.;
+            float r=length(p);
+            vec2 q=vec2(p.x*17.,r*18.-clock*5.1)+phase;
+            vec3 speck=texture2D(grain,q/512.).rgb-.5;
+            float water=r+.094*speck.r+.101*speck.g;
+            float foam=smoothstep(.12,.524,water)*(1.-smoothstep(.24,.901,water));
+            float white=1.-smoothstep(.134,.752,water+.192*speck.b);
+            float ripple=sin(43.*water-6.76*clock);
+            float film=white*(.41+.484*speck.g)+foam*(.178+.173*ripple);
+            gl_FragColor=vec4(vec3(.86,.926,.908)*(1.-.48*light),film*fade);
+            return;
+          }
+          // Advection follows time of flight rather than a vertical UV:
+          // the little rivulets stretch as they accelerate over the lip.
+          float u=max(0.,p.y),t=p.y-age;
+          vec2 g=vec2(8.17*p.x,2.61*t)+phase;
+          vec3 braid=texture2D(grain,g/512.).rgb-.5;
+          vec3 air=texture2D(grain,(g*vec2(4.82,2.7)+braid.rg*.32)/512.).rgb-.5;
+          float wash=smoothstep(-.867,-.674,p.y);
+          float foot=smoothstep(.571,1.,u);
+          float strand=braid.r+.47*air.g;
+          float lace=1.-smoothstep(.727,1.042,abs(p.x)+.242*strand);
+          float glint=pow(max(0.,1.-abs(braid.b+air.r*.24)),8.);
+          vec3 n=normalize(vec3(strand*.303,1.,3.1*u));
+          vec3 ray=normalize(point-cameraPosition);
+          float spec=pow(max(0.,dot(reflect(ray,n),sun)),31.)*(1.-clouds.y)*(1.-light);
+          vec3 blue=mix(vec3(.322,.527,.516),horizon,.364);
+          vec3 mist=mix(blue,vec3(.876,.959,.973),.52+.311*foot+.284*braid.g+.29*strand);
+          mist+=vec3(.096,.103,.111)*glint+vec3(.57,.511,.48)*spec;
+          mist*=mix(vec3(1.02),horizon,.19);
+          vec3 high=max(vec3(0.),mist-.814);
+          mist-=high*high/(high+.213);
+          float a=.473+.374*strand+.141*glint+.218*foot+.163*air.r+.23*spec;
+          gl_FragColor=vec4(mist*(1.-light*vec3(.516,.462,.318)),wash*fade*lace*min(1.,a));
+        }`
     }));
     falls.name='凌水湖北岸 · 叠水';
-    const attr=new THREE.BufferAttribute(new Float32Array(flow.length*3*48),3).setUsage(THREE.DynamicDrawUsage);
     const foamGeo=new THREE.BufferGeometry();
-    foamGeo.setAttribute('position',attr);
-    const drops=new THREE.Points(foamGeo,new THREE.PointsMaterial({
-      color:'#e9f6f7',size:.056,transparent:true,opacity:.65,depthWrite:false
-    }));
-    // Bound the whole trajectory once so each view can cull the spray independently.
-    const bounds=new THREE.Box3(),corner=new THREE.Vector3();
-    for(const [[x,h,z],w] of flow){
-      bounds.expandByPoint(corner.set(x-w,base,z-.055));
-      bounds.expandByPoint(corner.set(x+w,base+h,z+.055+.437+.43));
-    }
-    foamGeo.boundingSphere=bounds.getBoundingSphere(new THREE.Sphere());
-    foamGeo.boundingSphere.radius+=drops.material.size;
-    const offsets=Float64Array.from({length:48},(_,j)=>.055*sin(j*1.611));
+    foamGeo.setAttribute('position',new THREE.Float32BufferAttribute(foam,3));
+    foamGeo.setAttribute('flight',new THREE.Float32BufferAttribute(jets,4));
+    const drops=aeratorSpray(foamGeo);
+    falls.visible=drops.visible=false;
+    drops.name='凌水湖北岸 · 叠水飞沫';
+    foamGeo.computeBoundingSphere();
+    foamGeo.boundingSphere.radius+=1.39;
     drops.renderOrder=4;
     B.add(falls);B.add(drops);
     if(typeof firstFrame!=='undefined'&&firstFrame.anticipate){
-      firstFrame.anticipate(falls);
-      firstFrame.anticipate(drops);
+      firstFrame.anticipate(falls);firstFrame.anticipate(drops);
     }
+    const spray=drops.material.uniforms;
+    spray.size.value=.614;
     B.tick((t,dt,ctx)=>{
-      const fade=smooth((103-Math.hypot(ctx.x+391,ctx.z+391))/16);
-      falls.visible=drops.visible=!ctx.indoor&&ctx.season!==3&&fade>0;
-      if(!falls.visible)return;
-      falls.material.opacity=(.65-.39*ctx.night)*fade;
-      drops.material.opacity=(.61-.33*ctx.night)*fade;
-      // Every lip shares the same 48 phases. Keep the original per-lip vertex order.
-      for(let j=0;j<48;j++){
-        const u=(j*.732+t*2.391)%1,drift=sin(j*1.37+u*.674);
-        const advance=j%3?.58*u:.437+.43*u;
-        for(let i=0;i<flow.length;i++){
-          const [lip,w]=flow[i],h=lip[1];
-          attr.setXYZ(i*48+j,lip[0]+w*drift,base+(j%3?h-(h-.103)*u*u:.102+.48*u*(1-u)),
-                      lip[2]+offsets[j]+advance);
-        }
-      }
-      attr.needsUpdate=true;
+      const before=ctx.climate&&ctx.climate.hour<ctx.climate.seasonHour;
+      const ice=ctx.season===2&&before||ctx.season===0&&!before;
+      const d2=dist2(ctx.x,ctx.z,-391,-391)+((ctx.h??waterY)-waterY)**2;
+      falls.visible=drops.visible=false;
+      if(ctx.indoor||ctx.season===3||d2>=103*103)return;
+      const fade=smooth((103-sqrt(d2))/16)*(ice?1-(ctx.seasonTurn||0):1)*(ctx.visibility?.(d2)??1);
+      if(fade<=.001)return;
+      falls.visible=true;
+      drops.visible=d2<61*61;
+      film.clock.value=spray.clock.value=t;
+      film.light.value=spray.light.value=ctx.night;
+      film.fade.value=fade;
+      spray.fade.value=fade*.83*smooth((61-sqrt(d2))/21);
     });
   }
   alumniCentre();yield 0.44;
@@ -3053,8 +3374,8 @@ function* assembleLake(B) {
     f.step(x,z,b-a+.027,w+.066,y);
     for(const side of sides)f.box(x,y-.068,z+side*w*.5,b-a,.16,.125,'#edece6');
   }
-  function stairs(f,a,b,z,w,lo,hi,guard=true,wood=false,setback=0) {
-    const n=Math.ceil(Math.abs(hi-lo)/.155),pitch=(b-a)/n;
+  function treads(f,a,b,z,w,lo,hi,n,wood=false) {
+    const pitch=(b-a)/n;
     for(let i=0;i<n;i++){
       const y=lo+(hi-lo)*(i+.5)/n, x=a+pitch*(i+.5);
       if(wood){
@@ -3075,18 +3396,29 @@ function* assembleLake(B) {
       }
       f.step(x,z,pitch+.023,w+.005,y);
     }
-    if(guard)for(const d of sides) {
-      f.beam([a,lo-.007,z+d*w/2],[b,hi-.007,z+d*w/2],.203,.184,'#e6e5dc','stone');
-      riverRail(f,a+setback,b,z+d*w/2,lo+(hi-lo)*setback/(b-a),hi);
-    }
+  }
+  function stairRail(f,a,b,z,lo,hi,setback=0,ends=true){
+    f.beam([a,lo-.007,z],[b,hi-.007,z],.203,.184,'#e6e5dc','stone');
+    riverRail(f,a+setback,b,z,lo+(hi-lo)*setback/(b-a),hi,ends);
+  }
+  function stairs(f,a,b,z,w,lo,hi,guard=true,wood=false,setback=0) {
+    treads(f,a,b,z,w,lo,hi,Math.ceil(Math.abs(hi-lo)/.155),wood);
+    if(guard)for(const d of sides)stairRail(f,a,b,z+d*w/2,lo,hi,setback);
   }
   // The smaller bridge has four pale arch openings between the two banks.
   // The stairs over the approach wall and the lower riverside walk both join it.
   function whiteBridge(){
     const f=crossing,y=1.85,w=4.68;
     f.clear(11.5,0,64,10.1);
-    stairs(f,-16.3,-5.82,0,w,f.g(-16.26,0)+.042,y,true,false,1.16);
-    landing(f,-5.82,8.9,0,w,y);
+    // Keep the upper landing clear of the diagonal drain at 五食堂. The
+    // south bank stays high until the crest, then drops to deck level.
+    const crest=-10.71,foot=-4.46,upper=f.g(westLip,w/2)+.036;
+    const rise=(upper-y)/Math.ceil((upper-y)/.155);
+    landing(f,westLip,crest,0,w,upper);
+    // Both landings supply a tread. Inset each end by half a riser so
+    // the first and last steps match all the intervening ones.
+    stairs(f,crest,foot,0,w,upper-rise/2,y+rise/2,false);
+    landing(f,foot,8.9,0,w,y);
     landing(f,8.9,31,0,w,y,true);
     landing(f,31,31.8,0,w,y);
     stairs(f,31.8,39,0,w,y,.083);
@@ -3098,19 +3430,13 @@ function* assembleLake(B) {
       const turnOff=d<0&&x>=turn-.23||Math.abs(x-1.18)<1.81;
       return turnOff?2.184:1.46+.12*sin(x*.681+d)+.09*swept();
     };
-    // At the southwest corner the bank rises into the first boards.
-    // Fit the edge to the actual grade, including the fine snow streaks.
-    const board=(x,z,dy=.008)=>[x,(x< -4.5&&z>1.18?Math.max(y,f.g(x,z)+.008):y)+dy,z];
+    const board=(x,z,dy=.008)=>[x,y+dy,z],pitch=(31.8-foot)/tiles;
     for(let i=0;i<tiles;i++){
-      const x=-5.82+i*37.62/tiles,end=x+37.62/tiles-.007;
+      const x=foot+i*pitch,end=x+pitch-.007;
       const left=-shoulder(x,-1),right=shoulder(x,1);
       const plank=['#aa9077','#b19a82','#b5987c','#bfa389','#a9907d'][Math.floor(scuff()*5)];
       for(const [a,b,m] of [[-2.274,left,'wood'],[left,right,'flat'],[right,2.274,'wood']]){
-        const cuts=x< -4.5&&a>0?4:1;
-        for(let k=0;k<cuts;k++){
-          const u=a+(b-a)*k/cuts,v=a+(b-a)*(k+1)/cuts;
-          f.face([board(x,u),board(x,v),board(end,v),board(end,u)],plank,m);
-        }
+        f.face([board(x,a),board(x,b),board(end,b),board(end,a)],plank,m);
       }
       // Thin streaks run along the grain. A broken fringe of winter
       // snow remains where the shovel stopped on either side.
@@ -3147,15 +3473,16 @@ function* assembleLake(B) {
     };
     for(const d of sides) {
       const z=d*w/2;
-      pickets(-5.82,1.18-2.1,z);
+      riverRail(f,westLip,crest,z,upper);
+      stairRail(f,crest,foot,z,upper,y,0,false);
+      pickets(foot,1.18-2.1,z);
       pickets(1.18+2.1,d<0?turn:31.8,z);
       const lampX=d<0?27.97:5.04;
       const lampZ=z-d*.177;
       lakeLamp(f.frame(lampX,lampZ,0,y),3.662);
       f.block(lampX,lampZ,.174,.174);
       const side=f.frame(1.18,z,-d*Math.PI/2);
-      stairs(side,0,6.45,0,4.2,y,Math.max(.08,side.g(6.45,0)+.03));
-      side.clear(3.23,0,7.6,6.1);
+      bankSteps(side,d);
     }
     // A square overlook and steps branch north from the eastern landing.
     // The low curtain of pale pickets also defines the turn in the bank.
@@ -3175,29 +3502,49 @@ function* assembleLake(B) {
       for(const d of sides){
         const z=d*(w/2+.026);
         const light=(a,b,h,k=h)=>f.beam([a,h+.168,z],[b,k+.168,z],.037,.042,'#ffefc7','lit');
-        light(-15.14,-5.82,f.g(-16.26,0)+.042,y);
-        light(-5.82,-.92,y);light(3.28,d<0?turn:31.8,y);
+        light(westLip,crest,upper);light(crest,foot,upper,y);
+        light(foot,-.92,y);light(3.28,d<0?turn:31.8,y);
         light(31.8,39,y,.083);
         const p=turnout;
         p.beam([0,y+.168,d*(eastWidth*.5)],[3.66,y+.168,d*(eastWidth*.5)],.039,.041,'#ffefc7','lit');
         p.beam([3.66,y+.168,d*(eastWidth*.5)],[end,p.g(end,0)+.203,d*(eastWidth*.5)],.039,.041,'#ffefc7','lit');
       }
     });
-    // The riverside walk has a crossfall. Taper the final riser into it
-    // instead of letting the downhill end of the tread hang over the slope.
-    const start=8.79,flat=.033+f.g(1.18,start),width=4.18;
-    const toe=(x,z)=>flat+(f.g(x,start+1.97)+.017-flat)*(z-start)/1.97;
-    for(let i=0;i<8;i++){
-      const x0=1.18+width*(i/8-.5),x1=x0+width/8;
-      for(let k=0;k<5;k++) {
-        const z=start+k*1.97/5,end=z+1.97/5;
-        f.face([[x0,toe(x0,z),z],[x0,toe(x0,end),end],[x1,toe(x1,end),end],[x1,toe(x1,z),z]],
-               k===3?'#b6b5b1':'#c6c5be');
-        f.step((x0+x1)/2,(z+end)/2,width/8+.016,end-z+.011,toe((x0+x1)/2,(z+end)/2));
+    // The two riverside paths fall sideways by up to 70 cm. Stop the
+    // level treads above the high verge, then fan the apron down to the
+    // existing path. Both cheeks close the gap on the low side.
+    function bankSteps(g,d){
+      const south=d>0,run=south?4.12:4.52,end=south?9.58:northLip-w/2,sill=south?1.018:.461;
+      // Seat the end course on the actual terrain creases. A straight
+      // chord across the 4 m grid left the nose up to 7 cm in the air.
+      const joints=south?[-2.1,-1.78,-1.268,-.757,-.186,.386,.957,1.529,2.1]:
+        [-2.1,-1.643,-1.186,-.729,-.163,.403,.968,1.534,2.1];
+      const rows=south?8:4,dx=(end-run)/rows;
+      const toe=z=>g.g(end,z)+.009;
+      treads(g,0,run,0,4.2,y,sill,south?10:12);
+      g.clear(end/2,0,end+1.1,6.1);
+      for(const z of [-2.1,2.1]){
+        stairRail(g,0,run,z,y,sill,0,false);
+        stairRail(g,run,end,z,sill,toe(z));
+        g.face([[run,sill,z],[end,toe(z),z],[end,-.08,z],[run,-.08,z]],'#a4a49d');
+      }
+      for(let i=1;i<joints.length;i++){
+        const z=joints[i-1],v=joints[i],dz=v-z,h=toe(z),k=toe(v);
+        g.face([[end,h,z],[end,k,v],[end,k-.12,v],[end,h-.12,z]],'#b6b5b1');
+        for(let j=0;j<rows;j++){
+          const x=run+j*dx,u=x+dx;
+          const a=mix(sill,h,j/rows),b=mix(sill,k,j/rows),c=mix(sill,k,(j+1)/rows),e=mix(sill,h,(j+1)/rows);
+          g.face([[x,a,z],[x,b,v],[u,c,v],[u,e,z]],j===rows-2?'#b6b5b1':'#c6c5be');
+          // Match the diagonal of the two rendered triangles. Keep the
+          // route planner's height bound local to this paving slab.
+          const deck=markPoly(walkable,g.coords([[x,z],[x,v],[u,v],[u,z]]),g.y+max(a,b,c,e));
+          deck.surface=(X,Z)=>{
+            const p=(g.c*(X-g.x)-g.s*(Z-g.z)-x)/dx,q=(g.s*(X-g.x)+g.c*(Z-g.z)-z)/dz;
+            return g.y+mix(a,c,p)+(q-p)*(q>p?b-a:c-e);
+          };
+        }
       }
     }
-    f.face([[3.27,flat,start],[3.27,f.g(3.27,start),start],[3.27,toe(3.27,start+1.97),start+1.97]],
-           '#8c8d89');
     for(let i=0;i<4;i++) {
       const mid=8.9+22.1*(i+.5)/4;
       const arc=(a,d)=>[mid-2.55*cos(a),.013+1.33*sin(a),d*w/2];
@@ -3262,18 +3609,39 @@ function* assembleLake(B) {
       for(let i=1;i<p.length;i++){
         const a=p[i-1],b=p[i],length=distance(a,b),frame=B.frame(...a,bearing(a,b));
         if(i>5)continue;
+        const entrance=id===23&&i===1;
         for(const d of sides){
           const z=d*1.76,n=Math.ceil(length/1.416);
           for(let j=0;j<n;j++){
-            const s=length*j/n,t=length*(j+1)/n;
-            frame.beam([s,frame.g(s,z)+.029,z],[t,frame.g(t,z)+.029,z],.142,.082,
-                       j%3?'#c6bbad':'#b9ab9e','stone');
+            const s=length*j/n,t=length*(j+1)/n,c=j%3?'#c6bbad':'#b9ab9e';
+            if(entrance&&j<3){
+              // Fan the path out to the post feet. Each pair of adjacent
+              // stones shares a full-width end, including at the elbow.
+              const foot=r=>crossing.pt(1.18+2.1*d+r,-northLip);
+              const point=(u,r)=>{
+                const a=j?frame.pt(s,z+r):foot(r),b=frame.pt(t,z+r);
+                const x=mix(a[0],b[0],u),v=mix(a[1],b[1],u);
+                return [x,B.g(x,v)+.07,v];
+              };
+              if(!j)B.ground([foot(0),foot(-d*.64),frame.pt(t,z-d*.64),frame.pt(t,z)],'pinkwalk');
+              const drop=([x,h,v])=>[x,h-.128,v],pieces=d<0?4:1,old=forcedLOD;
+              forcedLOD=1;
+              for(let k=0;k<pieces;k++){
+                const a=point(k/pieces,-.071),b=point(k/pieces,.071);
+                const p=point((k+1)/pieces,-.071),q=point((k+1)/pieces,.071);
+                B.face([a,b,q,p],c);
+                B.face([a,p,drop(p),drop(a)],c);
+                B.face([b,drop(b),drop(q),q],c);
+              }
+              forcedLOD=old;
+            }else frame.beam([s,frame.g(s,z)+.029,z],[t,frame.g(t,z)+.029,z],.142,.082,c,'stone');
           }
         }
         const count=Math.ceil(length/.679);
         for(let j=0;j<count;j++){
           const x=length*j/count;
-          if(Math.abs(frame.g(x,-1)-frame.g(x,1))>.061)continue;
+          const shoulder=entrance?1.712:1;
+          if(entrance&&j<2||Math.abs(frame.g(x,-shoulder)-frame.g(x,shoulder))>.061)continue;
           frame.beam([x,frame.g(x,-1.712)+.011,-1.712],[x,frame.g(x,1.712)+.011,1.712],
                      .015,.011,'#968a80','flat');
         }
@@ -3387,68 +3755,126 @@ function* assembleLake(B) {
   beds.pads.spans=[];beds.flowers.spans=[];
   // Two contiguous index ranges per plant. Both variants use the same
   // outline, water level and stem so the flower stays put across a switch.
+  // A whole pad (or corolla) belongs to one draw range. Share the lip
+  // and midrib vertices inside that range. The two byte UVs describe
+  // a point on the blade, or width and opening on a single sepal.
   function plantDetail(g,batch,make){
+    function build(fine){
+      const xyz=[],ink=[],uv=[],idx=[];
+      function point(x,y,z,colour,material,u=0,v=0){
+        const id=xyz.length/3;
+        xyz.push(g.x+g.c*x+g.s*z,g.y+y,g.z-g.s*x+g.c*z);
+        ink.push(...rgb(colour),material);
+        uv.push(round(127+u*127),round(127+v*127));
+        return id
+      }
+      make(fine,point,idx);
+      const total=xyz.length/3,base=batch.count;
+      batch.ensure(total,true,idx.length/3);
+      batch.p.set(xyz,base*3);batch.c.set(ink,base*4);batch.uv.set(uv,base*2);
+      for(const i of idx)batch.idx[batch.indexCount++]=base+i;
+      batch.count+=total;shapeStats.faces+=idx.length/3;
+    }
     const start=batch.indexCount;
-    make(false);
+    build(false);
     const split=batch.indexCount;
-    make(true);
+    build(true);
     batch.spans.push({x:g.x,z:g.z,start,split,end:batch.indexCount,level:-1});
   }
-  function lily(g,y,r,d,leaf,bloom){
-    const origin=[0,y-.021,0];
-    plantDetail(g,beds.pads,fine=>{
-      const count=fine?24:12;
-      const point=(i,u)=>{
-        const t=.337+i*5.856/count;
-        const lift=.013*cos(3.67*t)+.014*sin(t);
-        const lip=fine?.016*cos(8*t+g.a):0;
-        const w=u*(1+lip);
-        return [r*w*cos(t),y-.021*(1-u)+u*lift+.008*u*u*sin(7*t),d*w*sin(t)];
+  function lily(g,y,r,d,leaf,bloom,water=waterY-base){
+    // Each pond has its own water level. Keep the stalk under it and
+    // the centre of the leaf in contact, with a wavy, partially raised
+    // margin. Opening the rim on the stalk side gives the natural cleft.
+    const curl=clamp((y-water)*.245,.008,.021),phase=g.a;
+    plantDetail(g,beds.pads,(fine,point,idx)=>{
+      const count=fine?44:12;
+      const centre=point(0,water+.002,0,leaf,MM.lily);
+      const rib=(i,t)=>{
+        const a=.319+5.903*i/count;
+        const edge=1+.041*cos(3*a+phase)+.048*sin(2*a)-.057*cos(a);
+        const radius=t*(edge+(fine?.019*cos(8*a+phase):0));
+        const u=radius*cos(a),v=radius*sin(a);
+        const lift=(.008+.697*curl)*sin(a+phase)+.011*cos(3*a)+.006*sin(7*a+phase);
+        const h=.002+.002*t+(lift+curl*.453)*t*t*t;
+        return point(r*u,water+max(.002,h),d*v,leaf,MM.lily,.851*u,.851*v);
       };
-      for(let i=0;i<count;i++){
-        const a=point(i,1),b=point(i+1,1);
-        if(!fine){
-          g.face([origin,a,b],leaf,'leaf',beds.pads);
-          continue
-        }
-        const u=point(i,.72),v=point(i+1,.72);
-        g.face([origin,u,v],leaf,'leaf',beds.pads);
-        g.facets([u,a,b,v],i%4===0?'#88a65b':leaf,'leaf',beds.pads);
-        if(i%2===0){
-          const tip=[u[0],u[1]+.003,u[2]];
-          const fork=point(i+.14,.35);
-          fork[1]+=.005;
-          g.face([[0,y-.017,0],tip,fork],'#afbf69','leaf',beds.pads);
-        }
+      let rim=rib(0,1),mid=fine?rib(0,.666):0;
+      for(let i=1;i<=count;i++){
+        const next=rib(i,1);
+        if(fine){
+          const inner=rib(i,.666);
+          idx.push(centre,inner,mid,mid,inner,rim,rim,inner,next);
+          mid=inner;
+        }else idx.push(centre,next,rim);
+        rim=next;
       }
     });
     if(!bloom)return;
-    const h=y+.12;
-    const face=(p,points,color)=>p.face(points,color,'flat',beds.flowers);
-    plantDetail(g,beds.flowers,fine=>{
-      for(let i=0;i<(fine?2:1);i++)
-        face(g.frame(0,0,i*TAU/4),[[-.012,y-.022,0],[.012,y-.022,0],[.01,h,0],[-.01,h,0]],'#778a46');
-      // Staggered whorls, rising towards the stamens. Lift both shoulders
-      // above the midrib to catch a narrow rim of light from the side.
+    const h=water+.093+.024*cos(phase*1.747);
+    const scale=min(1.142,.729+.927*r);
+    plantDetail(g,beds.flowers,(fine,point,idx)=>{
+      // Taper the stem into the receptacle. A closed cross-section stays
+      // visible from the boardwalk, under the arch and in the reflection.
+      const stem=fine?10:3;
+      for(let i=0;i<stem;i++){
+        const a=TAU*i/stem,x=sin(a),z=cos(a);
+        const k=point(.007*x,water-.017,.007*z,'#51743d',MM.flat);
+        point(.011*x,h+.012,.011*z,'#8a923f',MM.flat);
+        const j=(i+1)%stem*2;
+        idx.push(k,j,k+1,k+1,j,j+1);
+      }
+      // Alternate a low, spreading whorl with a narrower upright cup.
+      // The outer margin curves up, then rolls out just below the tip.
       for(let row=0;row<2;row++){
-        const n=row?5:7,reach=row?.091:.156;
-        for(let k=0;k<n;k++){
-          const p=g.frame(0,0,k*TAU/n+row*.37);
-          const base=[0,h-.041,0],tip=[0,h+(row?.129:.066)+.009*sin(k*4),reach];
-          const centre=[0,h+(row?.033:-.006),reach*.56];
-          for(const a of sides){
-            const edge=[a*(row?.039:.053),centre[1]+.027,reach*.55];
-            const tint=row?'#ffe1ce':a>0?'#ee93af':'#f6b7bf';
-            if(!fine){face(p,[base,edge,tip],tint);continue}
-            const curl=[edge[0]*.64,tip[1]-.014,reach*.87];
-            face(p,[base,edge,centre],row?'#ffb9a2':'#ce597f');
-            face(p,[edge,curl,centre],tint);
-            face(p,[centre,curl,tip],row?'#fff3d8':'#ffd6da');
+        const n=fine?(row?6:8):(row?4:7);
+        for(let i=0;i<n;i++){
+          const a=i*TAU/n+row*.338+.047*sin(phase+i*3.719),c=cos(a),s=sin(a);
+          const variation=sin(i*4.201+phase);
+          const height=(row?.138:.08)+.018*variation;
+          const spread=(row?.094:.157)-.013*variation;
+          const width=(row?.042:.057)+.006*cos(i*2.739);
+          const colour=row?'#ff9eac':variation>0?'#ec4a7a':'#f77894';
+          function petal(t,span,dip){
+            const forward=.003+spread*t,side=span*width+t*t*.008*variation;
+            const rise=height*(.183+.817*t)*t+dip+.006*span*variation;
+            return point((s*forward+c*side)*scale,h+rise*scale,(c*forward-s*side)*scale,
+              colour,MM.lotus,span,t);
           }
+          const b=petal(0,0,0),tip=petal(1,0,.003);
+          if(!fine){
+            const l=petal(.527,-1,.034),r=petal(.555,1,.036);
+            idx.push(b,l,tip,b,tip,r);
+            continue;
+          }
+          let left,rib,right;
+          for(let j=0;j<4;j++){
+            const t=[.21,.493,.764,.914][j],w=[.603,1,.841,.509][j];
+            const roll=4*t*(1-t);
+            const l=petal(t,-w,.031*roll),m=petal(t,0,.0017*roll),r=petal(t,w,.035*roll);
+            if(!j)idx.push(b,l,m,b,m,r);
+            else idx.push(left,l,rib,l,m,rib,rib,m,right,m,r,right);
+            left=l;rib=m;right=r;
+          }
+          idx.push(left,tip,rib,rib,tip,right);
         }
       }
-      const heart=Array.from({length:8},(_,i)=>[.043*sin(i*TAU/8),h+.044,.043*cos(i*TAU/8)]);
-      for(let i=0;i<8;i++)face(g,[heart[i],heart[(i+1)%8],[0,h+.074,0]],'#ffcb52');
+      // The seed pod sits inside a ring of short, tilted stamens.
+      const heart=point(0,h+.066*scale,0,'#f5dc67',MM.flat);
+      const n=fine?16:6;
+      for(let i=0;i<n;i++){
+        const a=TAU*i/n,c=cos(a),s=sin(a),t=scale*(i%2?.038:.042);
+        point(c*t,h+scale*(i%2?.03:.034),s*t,'#c66e17',MM.flat);
+        idx.push(heart,heart+1+(i+1)%n,heart+1+i);
+      }
+      if(fine)for(let i=0;i<n;i++){
+        const a=TAU*(i+.105)/n,c=cos(a)*scale,s=sin(a)*scale;
+        const base=heart+1+i,y=h+scale*(.068+.007*cos(i*6.597));
+        const x=.04*c,z=.04*s;
+        const tip=point(x+.004*s,y,z-.004*c,'#ffd062',MM.flat);
+        const edge=point(x-.006*s,y,z+.006*c,'#ff9734',MM.flat);
+        const pollen=point(x-.005*c,y+.006,z-.005*s,'#ffe685',MM.flat);
+        idx.push(base,edge,tip,tip,edge,pollen);
+      }
     });
   }
   function lotusCourt(){
@@ -3464,8 +3890,8 @@ function* assembleLake(B) {
         const t=x/L;
         if(i>=13&&i<=16&&nearDeck(a[0]+(b[0]-a[0])*t,a[1]+(b[1]-a[1])*t))continue;
         const size=.501+rnd()*.347,v=water+.161+rnd()*.238;
-        outcrop(g,x,-.25,z,size,.25+v,.47+rnd()*.198,true);
-        if(j%3===0)outcrop(g,x+.355,.012,.526,.276,.37,.313,true);
+        outcrop(g,x,-.25,z,size,.25+v,.47+rnd()*.198,water);
+        if(j%3===0)outcrop(g,x+.355,.012,.526,.276,.37,.313,water);
         if(j%2===0){
           const s=g.g(x,-.741);
           g.oval(x,s+.214,-.741,.437,.253+rnd()*.087,.314,
@@ -3517,17 +3943,42 @@ function* assembleLake(B) {
       if(x>39&&x<52&&z>23.51&&z<31.6&&rnd()>.132)continue;
       const r=.138+rnd()*.251,y=water+.039+rnd()*.073,g=f.frame(x,z,TAU*rnd());
       const leaf=choose(['#66844b','#7a9845','#8c9b41','#55834a','#899f53']);
-      lily(g,y,r,r,leaf,j%11===0);
+      lily(g,y,r,r,leaf,j%11===0,water);
     }
     // 75 'Luoyang Red' peonies, donated by the Luoyang alumni chapter.
     // Work along the dry bank, omitting the three spans at the deck.
     // The short woody stems survive winter. Only spring has open flowers.
     const counts=[4,5,3,6,7,6,4,4,4,4,4,4,3,0,0,0,4,4,4,5];
-    const green=new CampusFaces(2),springs=new CampusFaces(2),seed=randomSeed(11028);
+    const seed=randomSeed(11028),foliage=[],flowers=[];
+    // A pruned shoot has a real, tapered section even in winter. Reuse
+    // the same three rings in the stone batch under the planting bed.
+    const shoot=new T.BufferGeometry(),stalk=[],tri=[];
+    const bark=['#624834','#886044','#97704b'].map(rgb);
+    for(let j=0;j<3;j++)for(let k=0;k<4;k++){
+      stalk.push(...bark[j],MM.bark);
+      const a=j*4+k,b=j*4+(k+1)%4;
+      if(j)tri.push(a-4,a,b-4,b-4,a,b);
+      if(j===2)tri.push(a,12,b)
+    }
+    stalk.push(...rgb('#ca9065'),MM.bark);
+    shoot.setAttribute('position',new T.BufferAttribute(new Float32Array(39),3));
+    shoot.setAttribute('finish',new T.Uint8BufferAttribute(stalk,4,true));
+    shoot.setIndex(tri);
+    function stem(g,x,y){
+      const points=shoot.attributes.position;
+      for(let i=0;i<3;i++){
+        const u=i===0?0:i===1?x*.6:x,h=i===0?-.034:i===1?y*.67:y-.003;
+        const z=i===1?.018:0,r=.0116-.0032*i;
+        points.setXYZ(i*4,u+r,h,z);points.setXYZ(i*4+1,u,h,z+r);
+        points.setXYZ(i*4+2,u-r,h,z);points.setXYZ(i*4+3,u,h,z-r);
+      }
+      points.setXYZ(12,x,y+.001,0);
+      shoot.computeVertexNormals();faceBatch(g.x,g.z).appendSurface(g,shoot)
+    }
     for(let i=0;i<counts.length;i++){
       if(!counts[i])continue;
       const a=edge[i],b=edge[i+1],bed=f.frame(...a,bearing(a,b)),L=distance(a,b);
-      bed.path([[.218,-1.076],[L-.218,-1.076]],.887,'dirt');
+      bed.path([[.102,-1.156],[L-.102,-1.156]],.856,'treewell');
       for(let j=0;j<counts[i];j++){
         const u=L*(j+.5)/counts[i],v=-1.21-.07*sin(2.56*i+4.3*j);
         const plant=bed.frame(u,v,seed()*TAU,bed.g(u,v));
@@ -3535,52 +3986,182 @@ function* assembleLake(B) {
         for(let k=0;k<5;k++){
           const g=plant.frame(0,0,k*2.4);
           const x=.114+.115*seed(),y=h*(.7+.31*seed());
-          const root=[0,-.034,0],fork=[x*.6,y*.67,.018],tip=[x,y,0];
-          const side=[fork[0]+.014,fork[1],.019];
-          g.face([root,[.023,-.034,0],side,fork],'#694836','lawn');
-          g.face([fork,side,tip,[x-.009,y,0]],'#836445','lawn');
-          for(const s of sides){
-            const tone=s>0?'#47723a':'#577d3b';
-            // The large divided leaves spread below each flower. The
-            // two lobes share a ridge but catch the light differently.
-            const leaf=(base,u,v,w)=>{
-              const mid=[u-.086,v+.03,w*.67],tip=[u,v,w];
-              const a=[u-.068,v+.019,w*.34],b=[u-.143,v+.01,w*.83];
-              g.facets([mid,base,a,tip],tone,'leaf',green);
-              g.facets([mid,tip,b,base],k%2?'#64883e':'#466537','leaf',green);
-            };
-            leaf(fork,x+.157,y-.016,.126*s);
-            leaf([.33*x,.36*y,.008],x+.118,y*.53,.198*s);
-            g.facets([fork,[x-.051,y-.064,s*.113],[x-.094,y-.08,s*.21],
-              [x-.166,y-.115,s*.118]],tone,'leaf',green);
-          }
+          stem(g,x,y);
+          foliage.push([g.frame(x*.6,.018,0,y*.67),.71+1.54*x,.323+1.34*y,.77+.345*sin(g.a*1.98)**2]);
           if(k>1||k&&seed()<.4)continue;
           const blossom=g.frame(x,0,seed()*TAU,y);
-          const pink=['#bc2245','#dd3456','#e15464','#f37c81'][Math.floor(seed()*4)];
-          for(let layer=0;layer<3;layer++){
-            const n=9-2*layer;
-            for(let l=0;l<n;l++){
-              const t=l*TAU/n+.467*layer,r=(.112-.027*layer)*(1+.111*sin(7*t));
-              const m=.048+.024*layer+.014*cos(t*5),half=5.311/n;
-              const petal=(a,v,b)=>[cos(t+half*a)*r*v,m*b,sin(t+half*a)*r*v];
-              const tone=layer===2?'#d62f50':l%4===0?'#a51b40':pink;
-              blossom.face([[0,-.01+.02*layer,0],petal(-1,.57,.56),petal(-.58,.96,.93),
-                petal(.03,1.012,1.078),petal(.59,.94,1),petal(1,.57,.61)],tone,'flat',springs);
+          const spread=.834+.317*seed();
+          flowers.push([blossom,spread,1.44-.487*spread+.107*cos(g.a),spread*(1.013+.08*sin(g.a))]);
+        }
+      }
+    }
+    if(typeof solidMat==='undefined')return;
+    // Each compound leaf splits into three lobes around a raised rib.
+    // Keep its petiole attached at the woody fork through the whole year.
+    function fan(fine,point,indices){
+      for(const s of sides)for(let j=0;j<3;j++){
+        const a=s*(j===0?.547:j===1?1.36:2.247),c=cos(a),d=sin(a);
+        const len=j===0?.258:j===1?.197:.153,breadth=.052+.009*sin(a+3.);
+        const rise=j===0?.124:j===1?.04:-.048;
+        const paint=j===0?'#597f3c':j===1?'#466f38':'#456337';
+        const p=(t,w,lift,tone=paint)=>point(c*len*t-d*w*breadth,rise*t+lift+.034*sin(t*3.142),d*len*t+c*w*breadth,tone,MM.leaf,6+.843*w,t-4);
+        const foot=p(0,0,0),tip=p(1,.12,0,'#96a24d');
+        if(!fine){
+          const l=p(.497,-1,0),r=p(.527,1,0);
+          indices.push(foot,r,tip,tip,l,foot);
+        }else{
+          const l=p(.303,-.67,-.002),a=p(.458,-.995,-.011),
+            b=p(.713,-.396,-.006),ls=p(.754,-.763,-.003),
+            r=p(.348,.752,.006),e=p(.499,1.013,-.005),
+            q=p(.721,.411,.003),rs=p(.813,.736,.004);
+          const mid=p(.486,0,.018,'#799444');
+          indices.push(foot,r,mid,mid,l,foot, r,e,mid,e,rs,mid,rs,q,mid,q,tip,mid,
+            tip,b,mid,b,ls,mid,ls,a,mid,a,l,mid);
+        }
+      }
+    }
+    // Broad guard petals are held nearly horizontal, while the small
+    // inner whorl stands around the stamens. Side-to-side creases run
+    // from the shaded base to a ruffled lip. All dimensions in metres.
+    function flower(fine,point,idx){
+      for(let row=0;row<4;row++){
+        const n=[9,8,7,6][row];
+        for(let i=0;i<n;i++){
+          const roll=sin(4.102*i+1.162*row);
+          const t=i*TAU/n+.519*row+.091*roll,c=cos(t),d=sin(t);
+          const radius=[.114,.093,.063,.038][row]*(1.+.094*roll);
+          const width=radius*(row===3?.917:.602+.069*roll);
+          const rise=[.045,.066,.083,.097][row]+.009*roll;
+          const paint=['#da3154','#c91f41','#de3753','#cd2148'][row];
+          const lip=roll>0?'#fb7889':'#ed6779';
+          const p=(u,v,col=paint)=>{
+            const lobe=cos(v*6.83+1.9*t)+.48*sin(v*15.57-t);
+            const r=radius*(.064+.936*u+.024*u*u*lobe);
+            const w=width*(v+.119*roll*u*u);
+            const curl=.0113*v*v+.008*roll*v+.0031*u*u*lobe;
+            const h=u*(.326+.674*u)*rise-.007+curl;
+            return point(c*r-d*w,h,d*r+c*w,col,MM.petal,3+v,9+u);
+          };
+          const foot=p(0,0,'#801631');
+          if(!fine){
+            const l=p(.696,-1.),r=p(.726,1.),tip=p(1,0,lip);
+            idx.push(foot,r,tip,foot,tip,l);
+          }else{
+            const span=row<2?4:3;
+            for(let j=0;j<4;j++)for(let k=-span;k<=span;k++){
+              const angle=.5*PI*k/span;
+              const u=[.291,.535,.708,.807+.193*cos(angle)][j];
+              const v=j===3?.936*sin(angle):k/span*[.593,.903,1.][j];
+              const b=p(u,v,j===3?lip:paint);
+              if(k===-span)continue;
+              const a=b-2*span-1;
+              if(!j)idx.push(foot,b,b-1);
+              else idx.push(a-1,a,b-1,b-1,a,b);
             }
           }
         }
       }
+      // Close the calyx around the stem, then roll short yellow anthers
+      // out from the centre without allowing gaps into the sky below.
+      const core=point(0,.061,0,'#ed9a33');
+      const stem=point(0,-.012,0,'#697b3b');
+      const n=fine?21:11;
+      for(let i=0;i<n;i++){
+        const a=TAU*i/n,b=a+TAU/n,r=.016+.004*sin(i*3);
+        const x=r*cos(a),z=r*sin(a),h=.077+.008*cos(5*a);
+        const base=point(.022*cos(a),.031,.022*sin(a),'#c04435');
+        const base2=point(.022*cos(b),.031,.022*sin(b),'#ce4d37');
+        const tip=point(x,h,z,'#fff08f');
+        const seed=point(x-.005*sin(a),h-.006,z+.005*cos(a),'#ff9d23');
+        idx.push(stem,base,base2,base,core,base2,core,seed,tip);
+        if(fine) {
+          const bulb=point(x-.004*sin(a),h+.002,z+.004*cos(a),'#ffde57');
+          idx.push(tip,seed,bulb);
+        }
+      }
     }
-    if(typeof solidMat!=='undefined'){
-      const leaves=new THREE.Mesh(green.geometry(),solidMat),blooms=new THREE.Mesh(springs.geometry(),solidMat);
-      leaves.name='凌水湖 · 牡丹园';blooms.name='凌水湖 · 洛阳红';
-      B.add(leaves);B.add(blooms);
-      B.tick((t,dt,c)=>{
-        const range=visualOptions.conserve?38:quality===0?56:93;
-        leaves.visible=!c.indoor&&c.season!==3&&Math.hypot(c.x-deck.x,c.z-deck.z)<range;
-        blooms.visible=leaves.visible&&c.season===0;
-      });
+    // Only expand the sprays the camera can actually approach. Each
+    // plant occupies one level at a time. Keep the matrices and their
+    // spherical bounds stationary when the eye and the season are still.
+    function cluster(buds,poses){
+      const count=poses.length,origin=new Float32Array(count*16),band=new Uint8Array(count);
+      const matrix=new THREE.Matrix4(),tilt=new THREE.Matrix4(),scale=new THREE.Vector3();
+      const near=buds?5.75:9.73;
+      for(let i=0;i<count;i++){
+        const [g,x,y,z]=poses[i];
+        matrix.makeRotationY(g.a).multiply(tilt.makeRotationZ(.194*sin(g.a+g.x*1.78)));
+        matrix.scale(scale.set(x,y,z)).setPosition(g.x,g.y,g.z).toArray(origin,16*i);
+      }
+      function build(fine){
+        const xyz=[],ink=[],uv=[],indices=[];
+        function point(x,y,z,tone,type=MM.flat,u=0,v=0){
+          const i=xyz.length/3;
+          xyz.push(x,y,z);uv.push(u,v);
+          ink.push(...rgb(tone),type);
+          return i;
+        }
+        (buds?flower:fan)(fine,point,indices);
+        const geo=new THREE.BufferGeometry();
+        geo.setAttribute('position',new THREE.Float32BufferAttribute(xyz,3));
+        geo.setAttribute('finish',new THREE.Uint8BufferAttribute(ink,4,true));
+        geo.setAttribute('uv',new THREE.Float32BufferAttribute(uv,2));
+        geo.setIndex(indices);geo.computeVertexNormals();
+        const mat=typeof plantMaterial==='undefined'?solidMat:plantMaterial;
+        const mesh=new THREE.InstancedMesh(geo,mat,count);
+        mesh.instanceMatrix.array.set(origin);mesh.computeBoundingSphere();
+        mesh.name=(buds?'凌水湖 · 洛阳红':'凌水湖 · 牡丹园')+(fine?'近景':'');
+        mesh.visible=false;B.add(mesh);
+        return mesh;
+      }
+      const both=[build(false),build(true)];
+      let x=1e6,z=1e6,y=0,lens=0,amount=0;
+      return (size,ctx)=>{
+        const on=size>.002;
+        if(!on){both[0].visible=both[1].visible=false;return;}
+        const h=ctx.h??waterY;
+        const reach=quality===2&&!visualOptions.conserve?
+          near*clamp(57/(ctx.camera?.fov||61),1,1.7):0;
+        let changed=amount!==size;
+        if(reach!==lens||dist2(ctx.x,ctx.z,x,z)+(h-y)**2>.099){
+          x=ctx.x;z=ctx.z;y=h;lens=reach;
+          for(let i=0;i<band.length;i++){
+            const p=i*16+12;
+            const d=dist2(x,z,origin[p],origin[p+2])+(y-origin[p+1])**2;
+            const next=+(d<(band[i]?1.29:1)*reach*reach);
+            if(next!==band[i]){changed=true;band[i]=next}
+          }
+        }
+        if(changed){
+          amount=size;
+          both[0].count=both[1].count=0;
+          for(let i=0;i<band.length;i++){
+            const mesh=both[band[i]],out=mesh.instanceMatrix.array;
+            const b=mesh.count++*16,a=i*16;
+            for(let j=0;j<12;j++)out[b+j]=origin[a+j]*size;
+            for(let j=12;j<16;j++)out[b+j]=origin[a+j];
+          }
+          for(const mesh of both)if(mesh.count){
+            const attr=mesh.instanceMatrix;
+            attr.clearUpdateRanges();attr.addUpdateRange(0,mesh.count*16);attr.needsUpdate=true;
+          }
+        }
+        both[0].visible=both[0].count>0;both[1].visible=both[1].count>0;
+      };
     }
+    const leaves=cluster(false,foliage),blooms=cluster(true,flowers);
+    B.tick((t,dt,c)=>{
+      const range=visualOptions.conserve?38:quality===0?56:93;
+      const d2=dist2(c.x,c.z,deck.x,deck.z);
+      let leaf=0,bloom=0;
+      if(!c.indoor&&c.season!==3&&d2<range*range){
+        const turn=c.seasonTurn||0;
+        const spring=c.season===0;
+        const next=c.climate&&c.climate.hour<c.climate.seasonHour;
+        leaf=spring&&!next||c.season===2&&next?1-turn:1;
+        bloom=spring?1-turn:0;
+      }
+      leaves(leaf,c);blooms(bloom,c);
+    });
   }
   lotusCourt();
   snow?.finish();
@@ -4354,15 +4935,32 @@ function* assembleLake(B) {
     const a=southAscent[0],f=plane.frame(a[0],a[1],bearing(...southAscent));
     const w=3.31,top=f.g(26.78,0)+.041;
     const elevations=[.027,1.684,3.36,5.498,top];
-    const spans=[[.14,6.08,7.74],[7.74,13.47,14.87],[14.87,19.89,20.83],[20.83,24.41,26.78]];
+    // Clear the sloping ground before the shoulder of the road.
+    // Four flights (11 + 11 + 14 + 10) on a 375 mm going, separated
+    // by 1.31 m level rests. Retain the guard up to the flat verge.
+    const spans=[[.14,4.265,5.575],[5.575,9.7,11.01],
+      [11.01,16.26,17.57],[17.57,21.32,23.177]];
     // Keep the colours of previously seeded rocks, planting and wildfowl.
     const before=state;
     for(let i=0;i<spans.length;i++){
       const [s,e,r]=spans[i],lo=elevations[i],hi=elevations[i+1];
       stairs(f,s,e,0,w,lo,hi,true,false,i?0:.77);
       landing(f,e,r,0,w,hi);
-      if(i+1<spans.length)for(const d of sides)riverRail(f,e,r,w*.5*d,hi);
+      for(const d of sides){
+        const stop=i+1<spans.length?r:d<0?23.213:25.66;
+        riverRail(f,e,stop,w*.5*d,hi);
+      }
     }
+    // Widen the last slab toward the uphill sidewalk. Build the top in
+    // strips so the small outside bend does not fold into a triangle fan.
+    const u=spans[3][2]+.0135;
+    const edge=[[u,-1.676],...southLip,[u,1.676]];
+    for(let i=1;i<edge.length;i++){
+      const [x,z]=edge[i-1],[v,t]=edge[i];
+      if(t>z)f.face([[u,top,z],[u,top,t],[v,top,t],[x,top,z]],'#c9c8c1');
+      f.face([[x,top,z],[v,top,t],[v,top-.417,t],[x,top-.417,z]],'#a4a49d');
+    }
+    markPoly(walkable,f.coords(edge),f.y+top);
     state=before;
     for(const [x,d] of [[5.56,-1],[10.368,1],[15.34,-1],[19.472,1],[22.173,-1]]){
       const z=d*(w*.5+1.17),g=f.g(x,z);
@@ -4575,7 +5173,7 @@ function* assembleLake(B) {
       const {start,reduced,full}=spring?petals:leaves;
       geo.setDrawRange(start,quality===0||visualOptions.conserve?reduced:full);
       if(typeof reduceMotion==='function'&&reduceMotion())t=0;
-      mesh.position.set(.139*sin(.34*t)+.046*sin(.71*t),.002*sin(1.64*t),.207*sin(.21*t));
+      mesh.position.set(.139*sin(.34*t)+.046*sin(.71*t),.002*sin(1.64*t)-.072*(ctx.seasonTurn||0),.207*sin(.21*t));
     });
   }
   if(typeof solidMat!=='undefined')eastBankDrift();
@@ -4585,11 +5183,289 @@ function* assembleLake(B) {
   // Their tracks avoid the gazebo, landing, lily beds and dry banks.
   function ducks() {
     const bodyMaterial = new THREE.MeshLambertMaterial({vertexColors:true});
-    const forms = [
-      {down:'#bc6b41', wing:'#a85b31', head:'#f5edd5', tip:'#35363c'},
-      {down:'#98715c', wing:'#827f72', head:'#24584d', tip:'#414e58'},
-      {down:'#f3c867', wing:'#d39e47', head:'#efd184', tip:'#bf8747'}
-    ];
+    // Reuse the campus mip chain for feather barbs. Local coordinates
+    // follow the bird through turns; the eye and the bill stay smooth.
+    // One program serves the existing flocks, including the plain swans.
+    if(typeof uniforms!=='undefined'&&uniforms.uGrain){
+      bodyMaterial.customProgramCacheKey=()=>'dut-waterfowl-1';
+      bodyMaterial.onBeforeCompile=shader=>{
+        for(const k of ['uGrain','uLow','uReflection','uNight'])shader.uniforms[k]=uniforms[k];
+        const vary='varying vec4 feather;\n';
+        shader.vertexShader=vary+'attribute float tract;\n'+shader.vertexShader
+          .replace('#include <begin_vertex>',`
+            #include <begin_vertex>
+            float side=abs(position.z),x=position.x,y=position.y;
+            float head=smoothstep(.221,.343,y)*smoothstep(.017,.16,x);
+            vec2 lane=vec2(x+.31*side,y+.165*x+.36*x*x+.48*side);
+            vec2 comb=vec2(x-.29*y+.35*side,y+.43*x-.3*side);
+            feather=vec4(mix(lane,comb,head),head,tract);
+          `);
+        shader.fragmentShader=vary+'uniform sampler2D uGrain; uniform float uLow,uReflection,uNight;\n'+shader.fragmentShader
+          .replace('#include <opaque_fragment>',`
+            float ds2=dot(vViewPosition,vViewPosition);
+            if(feather.w>.5&&ds2<78.&&uReflection<.5&&uLow<.5){
+              float detail=1.-smoothstep(7.,78.,ds2);
+              vec3 eye=normalize(vViewPosition);
+              float grazing=1.-clamp(dot(normal,eye),0.,1.);
+              if(feather.w<2.5){
+                // The short, fine crown feathers run across the longer
+                // oblique lines of the shoulder. A coarser pass breaks up
+                // the flow along the edges of the folded wing.
+                vec2 lane=feather.xy*mix(vec2(.152,.694),vec2(.413,.867),feather.z);
+                vec2 tuft=texture2D(uGrain,lane*vec2(.291,.211)).rg-.5;
+                vec2 barb=texture2D(uGrain,lane+tuft*.00289).rg-.5;
+                float cover=feather.w>1.5?.374:.227;
+                outgoingLight*=1.+detail*(cover*tuft.x+.509*barb.x+.131*barb.y);
+                outgoingLight+=detail*grazing*grazing*(.012+.017*tuft.y)*vec3(.92,.96,1.)*(1.-.68*uNight);
+              }else{
+                vec3 ray=reflect(-eye,normal);
+                float sky=smoothstep(.02,.68,ray.y+.18*ray.x);
+                float shine=feather.w>3.5?.078:.019;
+                outgoingLight+=vec3(.68,.82,1.)*detail*shine*(sky+.48*grazing*grazing)*(1.-.63*uNight);
+              }
+            }
+            #include <opaque_fragment>
+          `);
+      };
+    }
+    // The hull rises into the neck and head in a continuous loft. X runs
+    // from stern to bill. Upright sections turn towards the crown, so the
+    // front of a neck is the underside of the same section rotated 90°.
+    const tones=new Map();
+    function tone(hex){
+      if(!tones.has(hex))tones.set(hex,new THREE.Color(hex));
+      return tones.get(hex)
+    }
+    function duckShape(variant,positions,normals,colors,indices,regions){
+      let tract=1;
+      const chick=variant===2,drake=variant===1,scale=chick?.817:1;
+      const light=[],distant=[];
+      const shoulder=(x,c)=>max(smooth((x/scale+.016)*9),smooth((-.104-c)*2.85));
+      // One ring of shared vertices per station, including the seam. The
+      // reduced meshes skip meridians, then intermediate profile stations.
+      function loft(rows,n,upright=false,detail=2){
+        const start=[],last=[-1,-1,-1],steps=[1,2,2],lists=[indices,light,distant];
+        for(let j=0;j<rows.length;j++){
+          const [x,y,z,h,w,paint,omit]=rows[j],base=positions.length/3;
+          start.push(base);
+          const a=rows[max(0,j-1)],b=rows[min(j+1,rows.length-1)];
+          const tx=b[0]-a[0],curve=rows[j][7]||0;
+          for(let i=0;i<(h?n:1);i++){
+            const c=cos(TAU*i/n),s=sin(TAU*i/n);
+            const ty=(upright?-1:1)*(b[1]-a[1])+(b[3]-a[3])*c-((b[7]||0)-(a[7]||0))*s*s;
+            const tz=b[2]-a[2]+(b[4]-a[4])*s,r=h+2*curve*c;
+            const dx=h?-w*c*ty-r*s*tz:j?1:-1,dy=tx*w*c,dz=tx*r*s;
+            const len=Math.hypot(dx,dy,dz);
+            if(upright){
+              const bend=chick?-.013*(c+.32)**2*smooth((x-.265)*14)*(1-smooth((x-.367)*13)):0;
+              positions.push(y-h*c+curve*s*s,x+bend,z+w*s);
+              normals.push(-dy/len,dx/len,dz/len)
+            }else{
+              positions.push(x,y+h*c,z+w*s);
+              if(tract===2){
+                // Root coverts lie flat against the breast and sides.
+                // Blend their normals as the mantle meets the flank.
+                const u=shoulder(x,c)*.835;
+                const xx=mix(dx/len,x*.97,u),yy=mix(dy/len,(y+h*c-.076)*5.75,u);
+                const zz=mix(dz/len,s,u),r=Math.hypot(xx,yy,zz);
+                normals.push(xx/r,yy/r,zz/r)
+              }else normals.push(dx/len,dy/len,dz/len)
+            }
+            // Interpolate in linear light. Lateral colour stays distinct
+            // from the darker mantle and from the reflected light below.
+            regions.push(tract);
+            const col=typeof paint==='function'?upright?paint(y-h*c+curve*s*s,x,c):paint(x,y+h*c,c):paint;
+            const mid=col.isColor?col:tone(typeof col==='string'?col:col[1]);
+            const side=col.isColor||typeof col==='string'?mid:tone(col[c>0?2:0]);
+            const q=abs(c)**1.6;
+            const shade=upright?1:tract===2?.981+.019*c:.945+.071*c;
+            colors.push(mix(mid.r,side.r,q)*shade,mix(mid.g,side.g,q)*shade,mix(mid.b,side.b,q)*shade);
+          }
+          for(let l=0;l<=detail;l++){
+            if(omit>=3-l)continue; // 1 skips distant, 2 skips both coarser levels.
+            const k=last[l],step=steps[l],dst=lists[l];
+            if(k>=0)for(let i=0;i<n;i+=step){
+              const u=(i+step)%n,p=start[k];
+              if(rows[k][3])dst.push(p+i,p+u,base+(h?i:0));
+              if(h)dst.push(p+(rows[k][3]?u:0),base+u,base+i);
+            }
+            last[l]=j
+          }
+        }
+      }
+      // One closed surface rises from the keel into the chest, nape and
+      // crown. The broadest point travels forward under the breast; the
+      // shorter bill and plump cheek change the outline of a chick.
+      const bib=chick?'#e1bd79':drake?'#854737':'#c56a37';
+      const rump=chick?'#806348':drake?'#293137':'#32363a';
+      const side=chick?'#d8b976':drake?'#c4c3b9':'#cb773d';
+      function body(x,y,c){
+        const col=tone(side).clone();
+        if(chick){
+          const cap=smooth((y-.069)*9.2)*smooth((.13-x)*6.4);
+          return col.lerp(tone('#745441'),cap).lerp(tone('#ae824e'),.54*smooth((-x-.074)*7.8))
+        }
+        if(drake){
+          const chest=smooth((x-.097+y*.38)*8.24);
+          col.lerp(tone('#81796c'),smooth((y-.104)*9.03));
+          col.lerp(tone('#ede2cd'),smooth((-x-.147)*10.08)*smooth((.115-y)*10.71));
+          col.lerp(tone(bib),chest).lerp(tone('#68372f'),chest*smooth((-c-.45)*1.8))
+        }else col.lerp(tone(bib),smooth(-c));
+        return col.lerp(tone(rump),smooth((-x-.204)*11.6))
+      }
+      const crown=chick?'#67503b':drake?'#173e3a':'#e1c99f';
+      const cheek=chick?'#ebcd90':drake?['#1e493e','#216553','#194e43']:'#ead9b7';
+      const throat=chick?'#daba7c':drake?'#153e37':'#dfcfae';
+      const stripe=drake?'#f0eddb':'#453329';
+      const nape=(x,y,c)=>tone(cheek).clone().lerp(tone('#6f553e'),smooth((c-.37)*1.94));
+      const brow=(x,y,c)=>tone(cheek).clone().lerp(tone('#614a3c'),smooth((c+.23)*1.45));
+      const eyeLine=(x,y,c)=>tone(cheek).clone().lerp(tone('#46372f'),smooth((c+.679)*3.3));
+      const keel=[
+        [-.101,.007,.007,0,body],[-.044,-.262,.274,.119,body,1],
+        [.002,-.309,.345,.162,body],[.022,-.331,.365,.17,body,2],[.049,-.35,.378,.18,body],
+        [.082,-.36,.384,.185,body,1],[.106,-.359,.382,.184,body,1,.016],[.128,-.351,.375,.18,body,1,.029],
+        [.153,-.326,.362,.162,body,1,.052],[.176,-.28,.35,.142,body,0,.062],
+        [.193,-.218,.342,.126,body,1,.073],[.204,-.149,.334,.115,body,0,.065],
+        [.21,-.048,.326,.108,body,1,.046]
+      ].map(([y,a,b,w,c,omit,k=0])=>[y,scale*(a+b)/2,0,scale*(b-a)/2,w,c,omit,k*scale]);
+      loft(keel.concat(chick?[
+        [.218,.153,0,.113,.106,bib],[.237,.179,0,.095,.103,throat,1],
+        [.261,.195,0,.104,.105,throat],[.293,.205,0,.128,.119,nape],
+        [.324,.209,0,.14,.131,nape,1],[.337,.208,0,.143,.132,nape],
+        [.35,.207,0,.144,.132,eyeLine],[.365,.205,0,.143,.131,eyeLine],
+        [.377,.203,0,.141,.129,brow],[.39,.201,0,.136,.125,brow,1],
+        [.402,.199,0,.13,.119,crown],[.426,.195,0,.112,.105,crown],[.44,.193,0,.094,.093,crown,1],
+        [.452,.192,0,.069,.069,'#785e46',1],[.463,.189,0,0,0,'#84694e']
+      ]:[
+        [.214,.179,0,.144,.107,body,0,.029],[.225,.214,0,.104,.102,bib,1],
+        [.238,.23,0,.093,.095,bib],[.245,.232,0,.092,.093,stripe],
+        [.258,.236,0,.09,.089,stripe],[.263,.238,0,.088,.086,throat],
+        [.282,.246,0,.09,.083,throat,1],[.306,.259,0,.104,.092,cheek],
+        [.341,.274,0,.119,.101,cheek],[.37,.276,0,.119,.102,cheek,1],
+        [.39,.272,0,.113,.099,crown,1],[.405,.267,0,.102,.094,crown],[.421,.259,0,.085,.081,crown],
+        [.435,.256,0,.061,.058,crown,1],[.442,.252,0,0,0,crown]
+      ]),20,true);
+      loft([[-.452*scale,.151,0,0,0,rump],[-.413*scale,.143,0,.016,.062,rump],
+        [-.352*scale,.133,0,.04,.085,rump],[-.278*scale,.132,0,.047,.109,rump],
+        [-.218*scale,.126,0,0,0,rump]],10);
+      // The nail curves down from a broad, flattened tip. The lower
+      // mandible peeks out below a thin dark cutting edge.
+      tract=3;
+      const bill=chick?'#705645':drake?'#d4af46':'#333638';
+      const nail=chick?'#463735':drake?'#534733':'#282932';
+      const jaw=chick?'#9f7145':drake?'#b27e35':'#20252c';
+      const muzzle=rows=>rows.map(([x,y,h,w,c,k])=>
+        [chick?.285+(x-.319)*.721:x,chick?y-.012:y-.016,0,h*(chick?.85:1),w,c,k]);
+      loft(muzzle([[.319,.348,0,0,bill],[.355,.35,.043,.051,bill],
+        [.383,.347,.036,.057,bill],[.407,.339,.027,.055,bill,1],
+        [.45,.332,.019,.052,bill],[.486,.327,.017,.058,bill],
+        [.507,.324,.016,.052,bill,1],[.521,.321,.014,.039,bill],
+        [.528,.318,.012,.022,nail],[.536,.313,0,0,nail]]),12);
+      loft(muzzle([[.323,.31,0,0,jaw],[.371,.316,.013,.049,jaw],
+        [.42,.313,.011,.052,jaw],[.479,.308,.01,.051,jaw,1],
+        [.517,.306,.006,.033,nail],[.528,.308,0,0,nail]]),8);
+      const mantle=chick?'#765641':drake?'#948675':'#c97f49';
+      const flight=chick?'#6f533b':drake?'#3f4345':'#3d3837';
+      const upper=chick?'#614832':drake?'#655f56':'#a65e3d';
+      function coverts(x,y,c){
+        const col=tone(mantle).clone().lerp(tone(upper),smooth((c-.12)*1.12));
+        col.lerp(body(x,y,0),shoulder(x,c));
+        if(chick){
+          // Colour the down itself rather than laying hard spots on top.
+          const speck=(u,v)=>Math.exp(-((x-u)**2*481+(y-v)**2*1170));
+          col.lerp(tone('#e6c48d'),.792*(speck(-.178,.135)+speck(-.043,.184)))
+        }
+        return col.lerp(tone(flight),smooth(-10*(x+.212)))
+      }
+      // Both folded wings share a broad mantle across the back. The vanes
+      // follow its cross sections and taper to a single vertex at each end.
+      tract=2;
+      const foil=[
+        [-.405,.166,0,0,flight],[-.357,.162,.032,.117,coverts],
+        [-.302,.157,.06,.163,coverts],[-.242,.155,.074,.187,coverts],
+        [-.17,.148,.094,.2,coverts],[-.102,.14,.108,.207,coverts],
+        [-.035,.132,.113,.208,coverts],[.042,.131,.106,.193,coverts],
+        [.102,.127,.081,.17,coverts],[.168,.125,.048,.142,coverts],[.214,.123,0,0,bib]
+      ];
+      loft(foil.map(([x,y,h,w,col])=>[x*scale,y,0,h,w,col]),32);
+      for(const d of sides){
+        tract=2;
+        function vane(i,j,root,tip,width,paints,detail){
+          const lanes=paints.length;
+          let prev;
+          for(let k=i;k<=j;k++){
+            const t=(k-i)/(j-i),half=k===i||k===j?0:width*sin(t*Math.PI)**.58;
+            const [x,y,h,w]=foil[k],base=positions.length/3;
+            const a=foil[k-1],b=foil[k+1],dx=(b[0]-a[0])*scale;
+            for(let l=0;l<(half?lanes:1);l++){
+              const u=half?2*l/(lanes-1)-1:0,c=clamp(mix(root,tip,t)+u*half,-.968,.968),s=sqrt(1-c*c);
+              const stain=tone(paints[l]),rise=.0052-.0029*u*u;
+              const nx=-w*c*(b[1]-a[1]+(b[2]-a[2])*c)-h*s*s*(b[3]-a[3]);
+              const ny=dx*w*(c+.085*u),nz=dx*h*s,len=Math.hypot(nx,ny,nz);
+              positions.push(x*scale,y+(h+rise)*c,d*(w+rise)*s);regions.push(2);
+              normals.push(nx/len,ny/len,d*nz/len);colors.push(stain.r,stain.g,stain.b)
+            }
+            if(k>i)for(let n=0;n<=detail;n++){
+              const dst=n? n===1?light:distant:indices;
+              function face(a,b,c){if(d>0)dst.push(a,b,c);else dst.push(a,c,b)}
+              for(let l=0;l<lanes-1;l++){
+                if(k<j)face(k===i+1?prev:prev+l,base+l,base+l+1);
+                if(k>i+1)face(prev+l,k===j?base:base+l+1,prev+l+1)
+              }
+            }
+            prev=base
+          }
+        }
+        if(!chick){
+          const blue=drake?'#364779':'#295b50',white='#f0e6d2';
+          vane(1,6,.023,-.326,.199,[white,blue,blue,blue,white],2);
+          const ink=drake?'#746b5f':'#a25b39',edge=drake?'#a39683':'#d78d53';
+          vane(1,7,.354,-.113,.117,[ink,mantle,edge],1);
+          vane(2,8,.64,.092,.138,[ink,mantle,edge],0);
+          vane(3,8,.814,.38,.111,[ink,mantle,edge],0);
+          vane(4,8,.918,.628,.076,[upper,mantle,edge],0)
+        }
+        if(drake)loft([[.163,-.346,d*.022,0,0,rump],[.196,-.356,d*.022,.029,.016,rump],
+          [.221,-.379,d*.022,.022,.013,'#252d31'],[.243,-.372,d*.022,.017,.011,'#1f292f'],
+          [.254,-.351,d*.022,.012,.008,'#283034'],[.263,-.333,d*.022,0,0,rump]],8,true,1);
+        // A shallow cornea is tangent to the cheek. The iris and
+        // catchlight share the eye's normal and follow it through turns.
+        const x=chick?.254:.314,y=chick?.358:.362,z=chick?.123:.096;
+        const r=chick?.019:.0148;
+        const layers=[[1.16,-.005,'#372d22'],[1,.001,drake?'#9c6831':'#845d3d'],
+          [.822,.0037,'#51321f'],[.71,.0053,'#111014'],[.36,.0068,'#0b0b0f'],[0,.007,'#0b0b0f']];
+        const first=positions.length/3,n=14;
+        tract=4;
+        for(const [size,h,tint] of layers)for(let j=0;j<(size?n:1);j++){
+          const u=size*cos(TAU*j/n),v=size*sin(TAU*j/n),ink=tone(tint);
+          const nx=.31+u*.83,ny=.064+v*.85,nz=1-.39*size*size,len=Math.hypot(nx,ny,nz);
+          positions.push(x+r*u,y+r*v*.959,d*(z+h-r*(.307*u+.052*v)));
+          normals.push(nx/len,ny/len,d*nz/len);colors.push(ink.r,ink.g,ink.b);
+          regions.push(tract)
+        }
+        for(const [list,step,bands] of [[indices,1,[0,1,2,3,4,5]],[light,2,[0,1,3,5]],[distant,2,[0,5]]]){
+          const emit=(a,b,c)=>d>0?list.push(a,b,c):list.push(a,c,b);
+          for(let k=1;k<bands.length;k++){
+            const i=first+bands[k-1]*n,j=first+bands[k]*n;
+            for(let a=0;a<n;a+=step){
+              const b=(a+step)%n;
+              if(bands[k]===5)emit(i+a,i+b,j);
+              else{emit(i+a,i+b,j+a);emit(i+b,j+b,j+a)}
+            }
+          }
+        }
+        function spot(x,y,z,rx,ry,rz,color){
+          loft([[x-rx,y,z*d,0,0,color],[x-.594*rx,y,z*d,.806*ry,.806*rz,color],
+            [x+.34*rx,y,z*d,.94*ry,.94*rz,color],[x+rx,y,z*d,0,0,color]],6,false,1)
+        }
+        spot(x+.004,y+.0045,z+.006,.0037,.0037,.0028,'#fffbe8');
+        tract=3;
+        spot(chick?.356:.414,chick?.335:.331,.049,.011,.0036,.0044,nail);
+      }
+      const full=indices.length,mid=light.length;
+      indices.push(...light,...distant);
+      return [full,mid,distant.length]
+    }
     const matrix = new THREE.Object3D();
     // The family stays near the southern inscription. A third adult circles
     // the north side of the pavilion. Arc length offsets keep chicks in tow.
@@ -4623,7 +5499,6 @@ function* assembleLake(B) {
     let adultShape;
     for(const group of flocks) {
       group.bounds=group.channel?.bounds||new THREE.Sphere(V3(group.x,waterY,group.z),max(group.rx,group.rz)+4);
-      const palette=forms[group.variant];
       const positions=[],normals=[],colors=[],indices=[];
       function part(x,y,z,rx,ry,rz,color,detail=10,angle=0) {
         const offset=positions.length/3, ink=new THREE.Color(color);
@@ -4823,22 +5698,17 @@ function* assembleLake(B) {
           }
         };
       } else {
-        part(0,.095,0,.38,.19,.185,palette.down,13);
-        part(-.301,.18,0,.158,.067,.11,palette.tip,8,-.34);
-        part(.204,.23,0,.132,.188,.115,palette.down,10,-.23);
-        part(.244,.32,0,.098,.116,.093,palette.head,9);
-        if(group.variant===1) part(.224,.271,0,.112,.034,.105,'#ede6ca',9);
-        part(.266,.39,0,.129,.128,.12,palette.head,12);
-        part(.406,.375,0,.129,.041,.074,group.variant===0?'#35383b':'#ecaa43',9,-.10);
-        for(const dir of sides) {
-          part(-.073,.16,.136*dir,.238,.103,.065,palette.wing,10,-.11);
-          part(.305,.431,.105*dir,.021,.021,.013,'#24211e',7);
-          part(.312,.44,.115*dir,.006,.006,.005,'#fff6df',6);
-        }
+        const regions=[];
+        group.bands=duckShape(group.variant,positions,normals,colors,indices,regions);
+        group.tract=new THREE.Uint8BufferAttribute(regions,1);
       }
       const geometry=new THREE.BufferGeometry();
       geometry.setAttribute('position',new THREE.Float32BufferAttribute(positions,3));
-      geometry.setAttribute('normal',new THREE.Float32BufferAttribute(normals,3));
+      geometry.setAttribute('normal',group.channel?new THREE.Float32BufferAttribute(normals,3):
+        new THREE.BufferAttribute(Int16Array.from(normals,v=>round(v*32767)),3,true));
+      if(group.bands)geometry.setDrawRange(0,group.bands[0]);
+      geometry.setAttribute('tract',group.tract||(group.variant===3&&adultShape?
+        adultShape.attributes.tract:new THREE.BufferAttribute(new Uint8Array(positions.length/3),1)));
       // All three adults share the same topology and plumage. Only their
       // positions and normals differ when one bird turns or dips its bill.
       if(group.variant===3&&adultShape){
@@ -4933,13 +5803,31 @@ function* assembleLake(B) {
       for(let i=0;i<flocks.length;i++)if(view.intersectsSphere(flocks[i].bounds))mask|=1<<i;
       return mask
     }
+    // A photograph can change focal length while time is stopped. Only
+    // move the draw range across the three immutable index lists.
+    function duckDetail(group,ctx){
+      const {mesh,bands,variant}=group,eye=ctx.camera;
+      const p=mesh.boundingSphere.center,q=eye?.position;
+      const d2=dist2(p.x,p.z,q?.x??ctx.x,q?.z??ctx.z)+(p.y-(q?.y??ctx.h??waterY))**2;
+      const focal=eye?.isPerspectiveCamera?eye.projectionMatrix.elements[5]:1.7;
+      const size=focal*(variant===2?.619:1);
+      const save=typeof quality!=='undefined'&&quality===0||
+        typeof visualOptions!=='undefined'&&visualOptions.conserve;
+      const mode=d2>(size*(save?10.5:14.6))**2?2:save||d2>(size*5.35)**2?1:0;
+      if(group.detail===mode)return;
+      group.detail=mode;
+      mesh.geometry.setDrawRange(mode===2?bands[0]+bands[1]:mode?bands[0]:0,bands[mode]);
+    }
     let previousTime=-1,previousRoutes=0;
     B.tick((elapsed,dt,ctx)=>{
       const routes=activeRoutes(ctx);
       // A paused photograph or a mirror at the same instant can reuse
       // all the neck, head and wake buffers. Turning can reveal a route.
       wakeMat.opacity=.424-.324*ctx.night;
-      if(routes===previousRoutes&&(!routes||elapsed===previousTime))return;
+      if(routes===previousRoutes&&(!routes||elapsed===previousTime)){
+        if(routes)for(const group of flocks)if(group.bands&&group.mesh.visible)duckDetail(group,ctx);
+        return
+      }
       previousTime=elapsed;previousRoutes=routes;
       wakes.visible=!!routes;
       let wi=seam*9,pulses=0,active=0;
@@ -4972,7 +5860,7 @@ function* assembleLake(B) {
             yaw=Math.atan2(-rz*speed*cos(phase),-rx*speed*sin(phase));
           }
           const bob=sin(elapsed*2.9+(channel?group.shift+delay:phase*16));
-          matrix.position.set(x,waterY+.012+.014*bob,z);
+          matrix.position.set(x,waterY+(channel?.012+.014*bob:scale*(.005+.008*bob)),z);
           matrix.rotation.set(.029*bob,yaw,.028*sin(elapsed*2.22+delay*8),'YXZ');
           matrix.scale.setScalar(scale);
           matrix.updateMatrix();
@@ -4996,6 +5884,7 @@ function* assembleLake(B) {
           }
         }
         mesh.boundingSphere.radius+=group.variant===3?1.7:.875;
+        if(!channel)duckDetail(group,ctx);
         mesh.instanceMatrix.needsUpdate=true;
       }
       if(routes){
@@ -5009,30 +5898,27 @@ function* assembleLake(B) {
   }
   ducks();
 
-  // Two low aerators in the open channel. The pump positions, velocities and
-  // flight times stay on the GPU. The same arcs serve the eye and its mirror.
-  function aerators(){
-    const centers=[[-349.2,-351.1],[-361.5,-309.17]], total=560;
-    const geo=new THREE.BufferGeometry();
-    const params={clock:{value:0},light:{value:0},fade:{value:0},
+  // The north bank spray and the aerators share one ballistic program.
+  function aeratorSpray(geo){
+    const params={size:{value:1},pool:{value:waterY},clock:{value:0},light:{value:0},fade:{value:0},
       pixels:typeof uniforms!=='undefined'&&uniforms.uLevel||{value:900}};
-    const spray=new THREE.Points(geo,new THREE.ShaderMaterial({
+    return new THREE.Points(geo,new THREE.ShaderMaterial({
       uniforms:params,transparent:true,depthWrite:false,
       vertexShader:`
        attribute vec4 flight;
-       uniform float clock,pixels;
+       uniform float clock,pixels,pool,size;
        varying float shine;
        void main(){
         float t=mod(clock+flight.w,flight.y);
         float phase=t/flight.y;
         vec3 p=position;
         p.xz+=t*flight.xz;
-        p.y+=4.905*t*(flight.y-t)-.22*phase;
+        p.y+=4.905*t*(flight.y-t)-(position.y-pool)*phase;
         vec4 eye=modelViewMatrix*vec4(p,1.);
         gl_Position=projectionMatrix*eye;
         float seed=fract(47.31*flight.w);
         shine=.61+.39*seed;
-        gl_PointSize=clamp((.011+.014*seed+.006*phase)*pixels*projectionMatrix[1][1]/max(.5,-eye.z),1.,15.);
+        gl_PointSize=clamp((.011+.014*seed+.006*phase)*size*pixels*projectionMatrix[1][1]/max(.5,-eye.z),1.,15.);
        }`,
       fragmentShader:`
        varying float shine;
@@ -5044,6 +5930,13 @@ function* assembleLake(B) {
         gl_FragColor=vec4(tint,rim*shine*fade*(.85-.51*light));
        }`
     }));
+  }
+  // Two low aerators in the open channel. The pump positions, velocities and
+  // flight times stay on the GPU. The same arcs serve the eye and its mirror.
+  function aerators(){
+    const centers=[[-349.2,-351.1],[-361.5,-309.17]], total=560;
+    const geo=new THREE.BufferGeometry();
+    const spray=aeratorSpray(geo),params=spray.material.uniforms;
     spray.name='凌水湖 · 循环水花';
     spray.visible=false;
     B.add(spray);

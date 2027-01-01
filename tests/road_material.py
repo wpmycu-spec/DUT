@@ -11,6 +11,97 @@ import build, view
 
 PROBE = r"""
 window.roadProbe=async()=>{
+ // Sample the landscape atlas on the centreline of each through road
+ // at the survey boundary. Include both axes and both directions.
+ {
+  const original=basePlan;
+  basePlan=makeCanvas(1);
+  const mask=await districtMask([],[]);
+  basePlan=original;
+  const {data,width,height}=mask.image,seen=[0,0,0,0];
+  const pixel=(side,across,d)=>{
+   const x=floor(width*(.5+across/3328)),y=floor(height*(1-.25*(side+(d+24)/416)));
+   return data[y*width+x]
+  };
+  for(const r of world.roads){
+   if(r.below||r.w<6||['footway','path','steps','pedestrian'].includes(r.k))continue;
+   for(let i=1;i<r.p.length;i++){
+    const [a,b]=r.p[i-1],[x,z]=r.p[i];
+    for(const [side,u,v] of [[0,-1360-b,-1360-z],[1,b-840,z-840],[2,-1500-a,-1500-x],[3,a-1060,x-1060]]){
+     if(u===v||u*v>0)continue;
+     const t=u/(u-v),lateral=side>=2;
+     const across=lateral?mix(b,z,t)+260:mix(a,x,t)+220;
+     if(abs(across)>(lateral?1100:1280))continue;
+     if(pixel(side,across,0)<(compactMaps?165:210))throw Error('Road cut off at '+side+' / '+across);
+     seen[side]++
+    }
+   }
+  }
+  if(min(...seen)<4||pixel(1,-749.53+220,81.62)<220)throw Error('Missing road continuation');
+  mask.dispose()
+ }
+ // The map and the near surface must replay the painted road width.
+ // At this junction the surveyed asphalt replaces a narrower map line.
+ {
+  const line=[[-131.3,-29.4],[-128,75.6]],p=[[-129.3,34.4],[-118,34.4]];
+  const card=makeCanvas(256),pen=card.getContext('2d',{willReadFrequently:true});
+  const angle=atan2(3.3,105),x=-131.3+3.3*(34.4+29.4)/105;
+  function centre(scale){
+   pen.setTransform(scale,0,0,scale,128-x*scale,128-34.4*scale);
+  }
+  centre(16);
+  recordPlan=true;
+  stamp(pen,line,surfaceColors.road,7.3);
+  stamp(pen,line,surfaceColors.asphalt,8.096);
+  stamp(pen,p,surfaceColors.path,2.779,false,{type:'path'});
+  recordPlan=false;
+  const path=pavement.items.at(-1);
+  if(path.cuts?.length!==1||path.cuts[0].w!==8.096||kerbEnds(line,3,'path'))
+   throw Error('Incorrect kerb selection');
+  for(const scale of [16,8]){
+   if(scale===8){
+    centre(scale);
+    stamp(pen,line,surfaceColors.asphalt,8.096);
+    stamp(pen,path.p,path.c,path.w,false,path)
+   }
+   const sample=t=>pen.getImageData(128+Math.floor(t*scale/cos(angle)),128,1,1).data[0];
+   if(sample(2.1)>125||sample(3.86)>125||sample(4.26)<163)throw Error('Lane cap crossed asphalt');
+   pen.fillStyle='#fff';pen.fillRect(x-.6,33.8,1.2,1.2);
+   if(sample(0)!==255)throw Error('Kerb clipped the next crossing')
+  }
+ }
+ // At the bridge, check both edges of the oblique road at 16 texels/m.
+ // Two opposing paths must keep the stone lip and the full 3.55 m opening.
+ {
+  const lane=world.roads.find(r=>r.id===544369563),[[x,z],[u,v]]=lane.p.slice(2,4);
+  const f=B.frame(x,z,atan2(u-x,v-z)).frame(0,12.8),pen=makeCanvas(256).getContext('2d',{willReadFrequently:true});
+  pen.fillStyle=surfaceColors.curb;pen.fillRect(0,0,256,256);
+  pen.setTransform(16,0,0,16,128-16*f.x,128-16*f.z);
+  recordPlan=true;
+  stamp(pen,[[x,z],[u,v]],surfaceColors.road,lane.w,false,null,1/16);
+  for(const s of [-1,1])stamp(pen,[f.pt(0,0),f.pt(s*7,0)],surfaceColors.path,3.55,false,{type:'path'});
+  recordPlan=false;
+  const {data}=pen.getImageData(0,0,256,256),ramps=[0,0];
+  const [road,stone,path]=[surfaceColors.road,surfaceColors.curb,surfaceColors.path].map(c=>rgb(c)[0]);
+  let area=0;
+  for(let j=0;j<256;j++)for(let i=0;i<256;i++){
+   const r=data[4*(j*256+i)];
+   if(r<stone)area+=(stone-r)/(stone-road);
+   if(r>road+3&&r<stone-3)ramps[(i-128)*f.c>(j-128)*f.s?1:0]++;
+  }
+  // Each edge runs 256/cos(angle) pixels. The two offset strokes should
+  // cover between 1.25 and 2.25 partially filled texels per unit length.
+  if(abs(area*f.c/(16*256)-lane.w)>.03||ramps.some(n=>n*f.c/256<1.25||n*f.c/256>2.25))
+   throw Error('Diagonal road coverage '+[area,ramps]);
+  function red(d,t=0){
+   const [a,b]=f.pt(d,t);
+   return data[4*(floor(128+16*(a-f.x))+256*floor(128+16*(b-f.z)))]
+  }
+  for(const s of [-1,1])for(const t of [-1,1]){
+   if(red(s*2.78)!==road||red(s*3)!==stone||red(s*3.32,t*1.67)!==path||red(s*3.32,t*1.88)!==stone)
+    throw Error('Bridge crossing leaked at '+[s,t]);
+  }
+ }
  const w=128,h=80,target=new T.WebGLRenderTarget(w,h);
  const road=new T.Scene(),cam=new T.PerspectiveCamera(57,w/h,.08,64);
  const plane=new T.PlaneGeometry(68,62).rotateX(-Math.PI/2).translate(-59,0,-195);
@@ -29,9 +120,9 @@ window.roadProbe=async()=>{
  reg('uBlade',asphalt);reg('uLabSketch',asphalt);
  setU('uPlanCenter',new T.Vector2(-59,-176));setU('uTime',3);
  renderer.setRenderTarget(target);
- function render(occ,rain,detail=1,offset=0){
+ function render(occ,rain,detail=1,offset=0,film=rain){
   setU('uOcc',occ);setU('uFineLight',detail);setU('uLow',1-detail);
-  uniforms.uWeather.value.x=rain;
+  uniforms.uWeather.value.x=rain;setU('uWet',film);
   cam.position.set(-59,1.67,-166+offset);cam.lookAt(-59,.19,-172+offset);
   return sample()
  }
@@ -56,6 +147,13 @@ window.roadProbe=async()=>{
  if(!(dry>covered&&rain>tree&&rain-facade>dry-covered))throw Error('Missing wet skyline');
  if(same(wet,render(sky,1,1,-.076))||!same(wet,render(sky,1)))throw Error('Unstable road after camera motion');
  if(!same(render(sky,1,0),render(wall,1,0)))throw Error('Skyline on low detail');
+ // The drying film still reflects the sky. Turning off the droplets
+ // leaves no animated strikes behind on the wet surface.
+ const puddles=render(sky,0,1,0,.69);
+ setU('uTime',4.23);
+ if(!same(puddles,render(sky,0,1,0,.69))||same(puddles,render(sky,0))||same(wet,render(sky,1)))
+  throw Error('Wrong drying or rain animation');
+ setU('uTime',3);
  // Use the real plan projection and ranked fan mask. A tree beside this
  // ordinary road should leave a sparse, stable patch only in autumn.
  function planted(type){
@@ -69,7 +167,7 @@ window.roadProbe=async()=>{
  const fans=[];
  for(const detail of [0,1]){
   setU('uOcc',sky);setU('uFineLight',detail);setU('uLow',1-detail);
-  uniforms.uWeather.value.x=0;
+  uniforms.uWeather.value.x=0;setU('uWet',0);
   cam.position.set(-58,.89,-168);cam.lookAt(-58,.04,-169.41);
   const probe=plan=>{setU('uSurface',plan);return sample()};
   season=2;setLighting(0);
@@ -119,7 +217,7 @@ window.roadProbe=async()=>{
  if(!same(pool,render(sky,1)))throw Error('Rain did not return to the same lamp');
  tint.w=0;
  if(!same(off,render(sky,1)))throw Error('Retired lamp left a streak');
- uniforms.uWeather.value.x=0;
+ uniforms.uWeather.value.x=0;setU('uWet',0);
  season=3;setLighting(0);
  const snow=green(render(sky,0));
  setU('uLocalPlan',tracks);
@@ -153,6 +251,22 @@ window.roadProbe=async()=>{
  const walk=solid(...rgb(surfaceColors.pinkwalk));
  const jointPixels=atTurn(-72,165.45,walk);
  if(tyrePixels<50||jointPixels<100)throw Error('Missing west bend '+[tyrePixels,jointPixels]);
+ // Replay both sides of the 11.5 cm white line by the lake. With one
+ // identical solid texel in each plan, only the close joint mask changes.
+ function lakePaint(colour,x=-326.46){
+  const ink=solid(...colour);
+  place(x,-314,ink);cam.position.set(x-1.8,1.54,-314);cam.lookAt(x,0,-314);
+  const near=sample();setU('uPlanCenter',new T.Vector2(x+96,-314));
+  const count=difference(near,sample());ink.dispose();
+  return count
+ }
+ const trackEdges=['track','lawn'].map(k=>rgb(surfaceColors[k]).map((c,i)=>round((c+rgb(surfaceColors.white)[i])*.5)));
+ for(const colour of trackEdges){
+  if(lakePaint(colour)<100||lakePaint(colour,-171)>0)throw Error('Lake paint joints '+colour)
+ }
+ for(const k of ['curb','path','brick']){
+  if(lakePaint(rgb(surfaceColors[k]))>0)throw Error('Lost lakeside paving '+k)
+ }
  const c=Math.cos(-1.349),s=Math.sin(-1.349);
  const gate=(x,y,z)=>[-91.21+c*x+s*z,y,159.24-s*x+c*z];
  place(-91.21,159.24,walk);

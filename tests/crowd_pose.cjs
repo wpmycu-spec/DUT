@@ -189,6 +189,38 @@ function test(CampusCast){
   const traffic={players:[],walkers:[],nearby:[],blocked:()=>false};
   const path=[[1950,0],[2050,0]],ctx={x:2000,z:0,h:1.65,season:2,night:0};
   const street={...B,traffic,studentWalks:[{path,divided:true}],tick:f=>street.step=f,add:m=>street.root=m};
+  // Follow a real street actor through 04:00. Manual time, a room
+  // correction or a cut must end the continuity of the shot.
+  {
+    const climate={clock:'auto',autoSeason:true,clockRevision:1};
+    const coats=new Map();
+    const scene={...street,coats,tick:f=>scene.step=f,add:()=>{}};
+    build(scene,source.replace(/  function avatar\(a,[^{}]+\{/, '$& B.coats.set(a,season);'));
+    let walker;
+    function costume(season,indoor=false){
+      coats.clear();
+      scene.step(5,1/60,{...ctx,night:1,season,climate,indoor});
+      if(indoor){assert.equal(coats.size,0);return}
+      walker??=coats.keys().next().value;
+      assert(coats.has(walker),'the same walker must remain in the shot');
+      return coats.get(walker);
+    }
+    assert.equal(costume(2),2);
+    assert.equal(costume(3),2);
+    assert.equal(costume(3),2);
+    climate.clockRevision++;
+    assert.equal(costume(3),3);
+    assert.equal(costume(0),3);
+    costume(0,true);
+    assert.equal(costume(0),0);
+    climate.autoSeason=false;
+    assert.equal(costume(1),1);
+    climate.autoSeason=true;
+    assert.equal(costume(2),2);
+    climate.clock='fixed';
+    assert.equal(costume(3),3);
+    traffic.walkers.length=0;
+  }
   build(street,source);
   const dt=1/30;
   street.step(5,dt,ctx);

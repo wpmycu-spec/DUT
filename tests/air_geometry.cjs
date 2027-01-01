@@ -30,7 +30,10 @@ for(let l=0;l<3;l++){
  }
 }
 assert(bands.every((n,i)=>n>0&&n<=[1600,420,56][i]),'fan triangle budget');
-const dims=[[.776,.487,.31],[1.032,.682,.242],[.82,.55,.216],[.988,.637,.427]];
+const dims=[[.776,.487,.31],[1.032,.682,.242],[.82,.55,.216],[.988,.637,.427],
+ [.6285,.487,.31],[.618,.524,.356]];
+const decks=[[1.521,.963,1.643,'ventRoof'],[3.76,.15,2.4,'ventPair'],[1.66,.127,3.21,'ventTandem'],
+ [1.963,.924,2.532,'ventTandem'],[1.7,.193,1.79,'ventPair'],[3.61,.193,1.79,'ventPair']];
 const mat=new T.Matrix4();
 for(const yaw of [0,-.527,Math.PI/2,Math.PI,3.817])for(const side of [-1,1]){
  const b=B.frame(219.14,316.653,yaw,14.327);
@@ -48,7 +51,7 @@ for(const yaw of [0,-.527,Math.PI/2,Math.PI,3.817])for(const side of [-1,1]){
   assert(a.distanceTo(d.set(Math.sin(yaw),0,Math.cos(yaw)))<.00001,'reversed outlet');
   batches.clear()
  }
- for(const [w,h,z,layout] of [[1.521,.963,1.643,'ventRoof'],[3.76,.15,2.4,'ventPair'],[1.66,.127,3.21,'ventTandem']]){
+ for(const [w,h,z,layout] of decks){
   b.extractor(1.32,4.642,.931,w,h,z,'#cecec6',layout);
   const boxes=[...batches.values()].filter(q=>q.kind==='b');
   assert.equal(boxes[0].a[3],MM[layout]);
@@ -66,4 +69,4 @@ for(const yaw of [0,-.527,Math.PI/2,Math.PI,3.817])for(const side of [-1,1]){
   batches.clear()
  }
 }
-console.log('外机护网与扇叶面数',bands,'，5 种朝向、40 套墙面机位及 30 组屋面机位通过');
+console.log('外机护网与扇叶面数',bands,'，5 种朝向、',10*dims.length,'套墙面机位及',10*decks.length,'组屋面机位通过');

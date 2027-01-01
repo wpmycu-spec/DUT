@@ -15,6 +15,7 @@ const build=Function('T','webgl2',`
  const surfaceVS='',solidMat=new T.MeshBasicMaterial(),makeShader=()=>solidMat;
  const {abs,round,min,max,sqrt}=Math;
  const shapeStats={faces:0},batchKey=()=>'',forcedLOD=0,cycleRecord=null,rgb=c=>c;
+ ${part('core','const MM=','const palette=')}
  ${part('core','class CampusBatch','function instance(')}
  ${part('core','class CampusFaces','let treeList=')}
  ${part('shading','async function maskRows','function packedMask')}
@@ -22,9 +23,37 @@ const build=Function('T','webgl2',`
  // The production check lives next to the depth shader, outside the slice above.
  ${part('shading','const pairedSun=','if(compactTransforms&&!pairedSun)')}
  ${part('groves','const groveUnits=','const treeVS=')}
- return {maskRows,batches,triBatches,polygonFace,savedMeshes,pairedBoxes,commitGeometry,CampusBatch,CampusFaces,batchSpares,compactStaticFaces,facePalette,groveIndex,grovePoint,groveHeight,groveUnits,roundSolid}
+ return {assemblyBoxes,maskRows,batches,triBatches,polygonFace,savedMeshes,pairedBoxes,commitGeometry,CampusBatch,CampusFaces,batchSpares,compactStaticFaces,facePalette,groveIndex,grovePoint,groveHeight,groveUnits,roundSolid,staticSphere}
 `);
 const game=build(T,true);
+// Off-index summer tips must still bound an otherwise bare winter tree.
+// Attribute decoders and morph targets remain Three's responsibility.
+function staticBounds(){
+ const xyz=[-3,-5.71,77,1,49,185,2.389,-73,-57,30901,33,-3034];
+ const padded=new T.InterleavedBuffer(Float32Array.from(xyz),4);
+ for(const p of [
+  new T.Float32BufferAttribute(xyz,3),new T.Int16BufferAttribute(xyz,3),
+  new T.Int16BufferAttribute(xyz,3,true),new T.Float32BufferAttribute([],3),
+  new T.Float32BufferAttribute([-0,1,2,0,-2,2,-0,3,1],3),
+  new T.InterleavedBufferAttribute(padded,3,1)
+ ]){
+  const g=new T.BufferGeometry();
+  g.setAttribute('position',p);
+  if(p.count>=3){g.setIndex([0,1,2]);g.setDrawRange(0,3)}
+  for(let i=0;i<3;i++){
+   if(i===1&&p.count)p.setX(0,.131);
+   if(i===2&&p.count)g.morphAttributes.position=[new T.Float32BufferAttribute(xyz.map(x=>x*8),3)];
+   const first=g.boundingSphere;
+   game.staticSphere(g);
+   if(first)assert.equal(first,g.boundingSphere);
+   const got=g.boundingSphere.clone();
+   if(!i&&p.count&&p.isBufferAttribute&&!p.normalized)
+    assert.deepEqual(game.assemblyBoxes.get(p),new T.Box3().setFromBufferAttribute(p));
+   g.computeBoundingSphere();
+   assert.deepEqual(got,g.boundingSphere)
+  }
+ }
+}
 let seed=667;
 function random(){
  seed=(Math.imul(1664525,seed)+1013904223)>>>0;
@@ -319,6 +348,7 @@ async function profiles(active){
  }
  assert.ok(expected.every(x=>!x))
 }
+staticBounds();
 roundSolids();
 growingFaces();
 // Simulate a different Three.js release to exercise the full-matrix path.

@@ -18,7 +18,16 @@ function blockType({k,n,l,c}){
 function projectingWindows(f,x,y,w,height,depth,columns,rows,stone){
  // Keep the opening hollow. A solid backing directly behind the pane
  // would fight it in the depth buffer in a long street or aerial view.
- for(const s of [-1,1])f.box(x+s*w*.475,y+height*.5,depth*.5,w*.05,height,depth,stone);
+ for(const s of [-1,1]){
+  // Wrap daylight round the corners of deep bays. The panel ends inside
+  // the jamb and passes just behind the wall, under the existing caps.
+  const d=depth>.5?.152:depth;
+  if(d<depth){
+   const side=x+s*(w*.5-.037),a=[side,y,-.012],b=[side,y,depth-.108];
+   f.facade(s>0?b:a,s>0?a:b,height,1,rows,'#788582',2)
+  }
+  f.box(x+s*w*.475,y+height*.5,depth-d*.5,w*.05,height,d,stone)
+ }
  f.facade([x-w*.45,y,depth-.042],[x+w*.45,y,depth-.042],height,columns,rows,'#677478',2);
  for(const h of [y,y+height])f.box(x,h,depth*.56,w+.13,.135,depth*1.29,stone)
 }
@@ -219,7 +228,86 @@ function blockFront(edge,type,pitch,floors,red,entrance){
   }
  }
 }
-function blockRoof(edge,p,type,level,color,red){
+// Continue the stone base round each corner, including the inside of a
+// notch. The two neighbouring walls share their mitre, even on a slope.
+function blockFooting(B,p,area,low,base,height,red){
+ const n=p.length,offset=area>0?-.276:.276;
+ const foot=p.map(([x,z],i)=>{
+  const [a,b]=p[(i+n-1)%n],[c,d]=p[(i+1)%n];
+  const u=max(.001,hypot(x-a,z-b)),v=max(.001,hypot(c-x,d-z));
+  const dx=(b-z)/u+(z-d)/v,dz=(x-a)/u+(c-x)/v;
+  const m=offset/max(.5,dx*dx+dz*dz);
+  return [x+m*dx,z+m*dz]
+ });
+ const top=base+height,rows=clamp(round((top-low)/.338),1,255);
+ for(let i=0;i<n;i++){
+  const j=(i+1)%n,l=area>0?j:i,r=area>0?i:j;
+  const [a,b]=foot[l],[c,d]=foot[r],w=hypot(a-c,b-d);
+  if(w<.045)continue;
+  const bays=clamp(round(w/.958),1,255);
+  const q=[a,top,b],s=[c,top,d];
+  polygonFace([[a,low,b],[c,low,d],s,q],red?'#99897b':'#928d82','ashlar',
+    [[0,0],[bays,0],[bays,rows],[0,rows]]);
+  B.face([q,s,[p[r][0],top+.037,p[r][1]],[p[l][0],top+.037,p[l][1]]],red?'#cbbca6':'#bcbcb3')
+ }
+}
+// End walls facing the hillside often have no entrance or sunroom.
+// Fold the actual grid through a small stair projection; retain the
+// original bay numbers on the flanks for independent occupied rooms.
+function stairFront(f,len,bays,h,floors,color,style,red){
+ const half=len*.5,n=floor((bays-1)*.5),u=half-len*n/bays;
+ f.facade([-half,0,0],[-u,0,0],h,n,floors,color,style);
+ f.facade([-u,0,.093],[u,0,.093],h,bays-2*n,floors*2,red?'#806257':'#74827e',2);
+ f.facade([u,0,0],[half,0,0],h,n,floors,color,style,bays-n);
+ for(const x of [-u,u])f.box(x,h*.5,.091,.238,h,.244,red?'#cbb699':'#d5d3c8');
+}
+// A5 sits across the slope. Continue the edges of each glazed stair
+// into the exposed retaining wall. High vents step out on the lower
+// side only, with a folded metal blade and a projecting stone sill.
+function libraryPlinth(f,len,bays,batch){
+ if(!batch){
+  const previous=forcedLOD;
+  try{forcedLOD=2;batch=faceBatch(f.x,f.z)}finally{forcedLOD=previous}
+ }
+ const pitch=len/bays,n=floor((bays-1)*.5),u=len*.5-pitch*n;
+ const stone='#b5b3a8',reveal='#787c78';
+ function strip(l,r,a,b,y,z,c,m='stone'){
+  f.face([[l,a,b],[r,a,b],[r,y,z],[l,y,z]],c,m,batch)
+ }
+ function vent(x,y,w,panels){
+  const l=x-w*.5,r=x+w*.5,top=y+1.026;
+  // Louvres share their folds. There is no coplanar dark backing.
+  for(let k=0;k<3;k++){
+   const h=y+k*.342;
+   strip(l,r,h,.18,h+.221,.243,'#36454b','metal');
+   strip(l,r,h+.221,.243,h+.342,.18,'#748383','metal')
+  }
+  strip(l-.12,r+.12,y-.165,.129,y-.05,.257,stone);
+  strip(l-.12,r+.12,y-.05,.257,y,.18,'#c5c4b9');
+  strip(l-.12,r+.12,top,.18,top+.144,.134,reveal);
+  for(const s of [-1,1]){
+   const a=x+s*w*.5,b=a+s*.12;
+   f.face([[a,y,.244],[b,y,.133],[b,top,.133],[a,top,.244]],reveal,'stone',batch)
+  }
+  for(let i=1;i<panels;i++){
+   const a=l+w*i/panels;
+   strip(a-.067,a+.067,y,.258,top,.258,'#a4a89f','metal')
+  }
+ }
+ for(const s of [-1,1]){
+  const x=s*u,y=f.g(x,.216)-.14;
+  strip(x-.137,x+.137,y,.242,.418,.242,stone);
+  for(const t of [-1,1]){
+   const a=x+t*.137,b=x+t*.209;
+   f.face([[a,y,.242],[b,y,.13],[b,.418,.13],[a,.418,.242]],reveal,'stone',batch)
+  }
+  const mid=s*(u+n*pitch*.5),w=pitch*(n-.497);
+  if(max(f.g(mid-w*.5,.24),f.g(mid+w*.5,.24))< -2.785)vent(mid,-2.141,w,n)
+ }
+ if(max(f.g(-u,.24),f.g(u,.24))< -5.823)vent(0,-4.897,2*u-.986,bays-2*n);
+ return batch
+}
+function blockRoof(edge,p,type,level,color,red,bare){
  const {front:f,len}=edge;
  const depth=max(...p.map(([x,z])=>(f.x-x)*f.s+(f.z-z)*f.c));
  const fits=(x,z,w,d)=>{
@@ -237,6 +325,7 @@ function blockRoof(edge,p,type,level,color,red){
   for(const face of [[a,b,v,u],[b,c,v],[c,d,u,v],[d,a,u]])f.face(face,tint,'shingle');
   for(const [i,j] of [[a,u],[b,v],[c,v],[d,u],[u,v]])f.beam(i,j,.115,.127,'#64615c','shingle');
   for(const z of [.24,-depth-.24])f.box(0,y-.032,z,len+.64,.116,.143,'#686863',0,'metal');
+  for(const x of [-r,r])f.box(x,y-.039,-depth*.5,.117,.096,depth+.56,'#686863',0,'metal');
   // Two small exhaust stacks, flashed into the rear slope near the ridge.
   for(const side of [-1,1]){
    const x=side*s*.66,z=-depth*.59;
@@ -288,10 +377,55 @@ function blockRoof(edge,p,type,level,color,red){
    if(!fits(x,z,5.32,3.86))continue;
    f.box(x,level+1.04,z,4.66,2.15,3.21,red?'#ab705e':'#c6c2b6',0,red?'brick':'stone');
    f.box(x,level+2.192,z,5.02,.20,3.56,'#d5d3c9',0,'roof');
-   f.box(x,level+1.09,z+1.616,2.816,.787,.089,'#5a6667',0,'metal');
+   const side=i<n*.5?1:-1;
+   // A clerestory tucked under its own drip cap, and the much lower
+   // fan deck on the service side. Keep out of re-entrant corners.
+   f.box(x,level+1.13,z+1.563,3.235,1.204,.157,'#556160',0,'metal');
+   f.facade([x-1.51,level+.623,z+1.672],[x+1.51,level+.623,z+1.672],1.052,2,1,'#606f70',2);
+   f.box(x,level+1.72,z+1.689,3.4,.132,.352,'#d5d3c8');
+   const u=x+side*3.263;
+   if(fits(u,z,2.1,2.72)){
+    f.extractor(u,level+.431,z,1.963,.924,2.532,'#adb3ae','ventTandem');
+    f.box(u,level+.061,z,2.074,.184,2.651,'#737e7e',0,'metal');
+    // One service run per roof. Bend into the roof clear of the next
+    // enclosure. Test each leg separately on L-shaped footprints.
+    const a=u+.923,b=x+min(8.74,len/(2*n)-1.13),run=b-a;
+    const reach=min(6.34,depth+z-1.34),end=z-reach;
+    if(!i&&run>1.86&&reach>2.5&&fits((a+b)*.5,z-.283,run+.98,.982)&&
+      fits(b,z-reach*.5,1.58,reach+1.62)){
+     const steel='#abb3b1',strap='#727f82';
+     f.box((a+b)*.5,level+.355,z-.283,run,.514,.742,steel,0,'metal');
+     f.box(b,level+.387,z-reach*.5+.029,.78,.607,reach+.161,steel,0,'metal');
+     f.box((a+b)*.5,level+.319,z-.283,.177,.717,.834,strap,0,'metal');
+     for(const k of reach>5?[.29,.689]:[.5])
+      f.box(b,level+.354,z-reach*k,.874,.774,.184,strap,0,'metal');
+     // Open slot beneath a projecting rain cap on the exhaust riser.
+     f.box(b,level+.403,end,1.095,.857,1.151,'#929d9c',0,'metal');
+     f.box(b,level+.913,end,1.04,.202,1.072,'#445154',0,'metal');
+     f.box(b,level+1.06,end,1.394,.164,1.467,'#d1d4cb',0,'metal')
+    }
+   }
    added=true
   }
   if(added)return 2.3
+ }
+ if(bare){
+  // Small roofs remain below the parapet clearance. A single curb
+  // carries either a low twin exhaust or a split glass roof light.
+  const z=-min(depth*.5,3.9),d=1.79;
+  const w=min(3.61,len*.59);
+  for(const x of [0,-len*.25,len*.25]){
+   if(w<1.7||!fits(x,z,w+.38,d+.38))continue;
+   f.box(x,level+.014,z,w+.24,.162,d+.24,'#adb0a9');
+   if(type==='tower'){
+    f.extractor(x,level+.055,z,w,.193,d,'#a1aaa9','ventPair');
+    // The central bolts stand proud of the mesh on the low service deck.
+    return max(.19,.1515+.177*.157*w)
+   }
+   f.box(x,level+.055,z,w,.193,d,'#64808b',0,'smokedGlass');
+   f.box(x,level+.098,z,.157,.16,d+.046,'#b1b9b3');
+   break
+  }
  }
  return 0
 }
@@ -304,23 +438,86 @@ function* secondaryBlocks(B){
  // Same opening proportions as the four facade materials. Keep the first
  // physical sill just below the painted frame, even on a sloping street.
  const sillW=[.692,.744,.998,.626],sillY=[.215,.207,.148,.194];
- function lowerStoreys(f,len,bays,pitch,floors,style,named,entrance,type){
+ // Unlabelled residential and utility blocks have no playable entrance.
+ // Give one street-facing bay a closed steel hatch with a louvred grille.
+ // The fixed panels and drip cap stay within the wall's .26 m clearance.
+ function serviceBay(edge,pitch,id,other){
+  const {front:f,len,nBays:bays,stair,style}=edge;
+  const stride=len/bays,w=stride*sillW[style];
+  const end=stair?floor((bays-1)*.5):Math.ceil(bays*.5);
+  if(bays<3)return false;
+  const top=pitch*(1.032-sillY[style]);
+  let x,a,b,low,j,ok=false;
+  for(let i=other?1:0;i<(other?2*end:1);i++){
+   const k=end-1-floor(i*.5);
+   j=(id+i)%2?k:bays-1-k;
+   x=stride*(j+.5-bays*.5);
+   a=f.g(x-w*.5,.24);b=f.g(x+w*.5,.24);low=min(a,b)-.073;
+   if(top-max(a,b)<2.42||top-low>3.8||abs(a-b)>.192||
+     !f.free(x,.75,.34)||!f.free(x,1.5,.38))continue;
+   ok=true;break
+  }
+  if(!ok)return false;
+  const old=forcedLOD;forcedLOD=2;
+  const steel=style===3?'#53615c':'#4c5e64',trim=style===3?'#cdbb9f':'#bdbfb6';
+  f.box(x,(low+top)*.5,.091,w,top-low+.109,.21,steel,0,'metal');
+  const sill=max(a,b),nickel='#b7bcb3';
+  for(const s of [-1,1]){
+   f.box(x+s*(w*.5+.043),(low+top)*.5,.111,.158,top-low+.124,.246,trim);
+   for(const h of [sill+.381,top-.979])
+    f.box(x+s*(w*.5-.056),h,.216,.066,.155,.062,'#87928c',0,'metal')
+  }
+  f.box(x,top+.115,.118,w+.453,.195,.259,trim);
+  f.box(x,top-.384,.118,w-.205,.647,.19,'#303b3c',0,'metal');
+  for(let i=-2;i<=2;i++)f.box(x,top-.377+.116*i,.153,w-.247,.054,.184,'#899592',0,'metal');
+  f.box(x,top-.708,.121,w+.024,.064,.218,'#76817e',0,'metal');
+  f.box(x,(top+low)*.5-.364,.221,.032,top-low-.709,.039,'#303b3c',0,'flat');
+  f.box(x,sill+.108,.123,w,.189,.214,'#858c85',0,'metal');
+  // The return of the lever meets a lock plate on the active leaf.
+  f.box(x+.092,sill+1.013,.201,.094,.287,.032,nickel,0,'metal');
+  f.box(x+.092,sill+1.069,.227,.047,.052,.042,'#818c89',0,'metal');
+  f.box(x+.157,sill+1.069,.243,.173,.033,.029,'#d9d7c8',0,'metal');
+  f.box(x+.092,sill+.951,.222,.036,.048,.019,'#303c3e',0,'metal');
+  forcedLOD=old;
+  edge.service=j;
+  return true
+ }
+ function lowerStoreys(edge,pitch,floors,style,named,entrance,type){
+  const {front:f,len,nBays:bays,stair,service}=edge;
   const stride=len/bays,old=forcedLOD,brown=style===3;
   const stone=brown?'#d3c4aa':'#c4c5bd',pipe=brown?'#7a6358':'#788381';
   forcedLOD=2;
   const sill=pitch*sillY[style]-.052;
+  const flank=stair?floor((bays-1)*.5):bays;
   for(let j=0;j<bays;j++){
    const x=stride*(j+.5-bays/2),g=f.g(x,.3);
-   const byDoor=entrance>0&&Math.abs(x)<entrance+stride*sillW[style]*.5;
-   if(!byDoor&&style!==2&&type!=='shop'&&sill>g+.168)f.box(x,sill,.102,stride*sillW[style],.115,.297,stone);
+   const byDoor=entrance>0&&abs(x)<entrance+stride*sillW[style]*.5;
+   if(j>=flank&&j<bays-flank){
+    const landing=pitch*.574-.052;
+    if(landing>g+.168)f.box(x,landing,.146,stride-.07,.115,.226,stone);
+   }else if(!byDoor&&j!==service&&style!==2&&type!=='shop'&&sill>g+.168)
+    f.box(x,sill,.102,stride*sillW[style],.115,.297,stone);
    if(named&&floors>2&&style!==2&&sill+pitch>g+.168&&(!byDoor||sill+pitch>f.g(0,0)+4.22))
     f.box(x,sill+pitch,.098,stride*sillW[style],.106,.281,stone);
    if(!byDoor&&g< -1.21&&j%2===0){
     // The vents and bed joints break up the tall exposed downhill plinth.
     const y=Math.max(g+.533,-1.226);
-    f.box(x,y,.052,1.062,.44,.127,'#505a5a');
-    for(const a of [-.127,0,.127])f.box(x,y+a,.127,1.035,.042,.053,'#9a9c93');
-    f.box(x,y-.274,.082,1.22,.102,.276,stone);
+    f.box(x,y,.139,1.062,.44,.127,'#505a5a');
+    for(const a of [-.127,0,.127])f.box(x,y+a,.218,1.035,.042,.053,'#9a9c93');
+    f.box(x,y-.274,.121,1.22,.102,.276,stone);
+   }
+  }
+  // Course over groups of ground floor windows. Keep a clear span for
+  // the porch, the half-landings and the taller workshop lights.
+  if(style!==2&&type!=='shop'&&type!=='workshop'){
+   const group=type==='house'?1:type==='flats'?2:3;
+   const y=pitch*(1.032-sillY[style])+.109;
+   for(let j=0;j<bays;){
+    if(j===flank)j=bays-flank;
+    const n=min(group,(j<flank?flank:bays)-j),x=stride*(j+.5*n-bays*.5),w=stride*(n-1+sillW[style]);
+    if((j!==service||n!==1)&&(!entrance||abs(x)>entrance+w*.5+.25))
+     f.box(x,y,.088,w,.174,.229,brown?'#ac7258':'#cfcec3',0,brown?'soldier':'stone')
+    j+=n;
    }
   }
   if(type==='workshop')f.box(0,2*sill+.052,.162,len,.123,.321,stone);
@@ -394,7 +591,8 @@ function* secondaryBlocks(B){
    const a=p[i],b=p[(i+1)%p.length];
    area+=a[0]*b[1]-a[1]*b[0];longest=max(longest,hypot(b[0]-a[0],b[1]-a[1]))
   }
-  let longFace;
+  if(type!=='shop')blockFooting(B,p,area,low,base,min(.562,pitch*.118),red);
+  let longFace,retaining;
   const edges=[],details=[];
   for(let i=0;i<p.length;i++){
    let a=p[i],b=p[(i+1)%p.length];if(area>0)[a,b]=[b,a];
@@ -405,21 +603,34 @@ function* secondaryBlocks(B){
    const ribbon=shopfront&&l>2||type==='college'&&!red&&l>=5&&len>20&&(min(bb.w,bb.d)<h||len>72);
    const style=ribbon?2:variant;
    const nBays=max(1,round(len/(ribbon?4.28:broad?bayWidth:bayWidth+.47)));
+   const balcony=residential&&broad&&len>13&&nBays>=4&&l>=2;
+   const stair=!balcony&&nBays>=3&&l>=2&&(!c||type==='annex'&&(len<29||l<3)||type==='flats');
    if(len===longest)longFace={len,front};
+   // Put the projecting glass first in the shared facade batch so the
+   // depth test can reject the covered portion of the wall behind it.
+   if(balcony)residentialFront(front,len,nBays,pitch,l,type,terrace,red);
    if(shopfront){
     front.face([[-len*.5,0,0],[len*.5,0,0],[len*.5,pitch,0],[-len*.5,pitch,0]],color);
     if(l>1)front.facade([-len*.5,pitch,0],[len*.5,pitch,0],h-pitch,nBays,l-1,color,style)
    }else if(workshop&&len>10&&l>2){
     front.facade([-len*.5,0,0],[len*.5,0,0],pitch*2,nBays,1,color,2);
     front.facade([-len*.5,pitch*2,0],[len*.5,pitch*2,0],h-pitch*2,nBays,l-2,color,0);
-   }else if(len>2.85)B.facade([a[0],base,a[1]],[b[0],base,b[1]],h,nBays,l,color,style);
+   }else if(stair)stairFront(front,len,nBays,h,l,color,style,red);
+   else if(len>2.85)B.facade([a[0],base,a[1]],[b[0],base,b[1]],h,nBays,l,color,style);
    else front.face([[-len*.5,0,0],[len*.5,0,0],[len*.5,h,0],[-len*.5,h,0]],color,red?'brick':'stone');
-   front.face([[-len/2,low-base,0],[len/2,low-base,0],[len/2,.02,0],[-len/2,.02,0]],'#8d8579');
+   if(type==='shop')front.face([[-len/2,low-base,0],[len/2,low-base,0],[len/2,0,0],[-len/2,0,0]],'#8d8579');
    front.box(0,h+.177,0,len+.22,.37,.36,red?'#ddd5c5':'#d3d2ca',0,'stone');
-   if(residential&&broad&&len>13)residentialFront(front,len,nBays,pitch,l,type,terrace,red);
-   if(!c||len<3.6)continue;
+   if(len<3.6)continue;
+   if((!c||len<=10)&&l>1){
+    front.box(0,pitch-.048,.05,len+.19,.218,.21,red?'#dac9ac':'#c9c6ba');
+    if(!stair&&!balcony&&nBays===2)
+     front.box(0,h*.5,.078,.273,h,.234,red?'#965144':'#dfdbcd')
+   }
+   if(id===231922799&&stair&&front.g(0,.2)<-pitch)
+    retaining=libraryPlinth(front,len,nBays,retaining);
+   if(!c)continue;
    front.box(0,h-.15,.097,len+.23,.172,.395,red?'#673e36':'#b7a991');
-   if(!shopfront)front.box(0,.3,.07,len+.04,.62,.16,'#867c71');
+   if(type==='shop'&&!shopfront)front.box(0,.3,.07,len+.04,.62,.16,'#867c71');
    if(len>10){
     const stride=len/nBays;
     let sx=sin(yaw),sz=cos(yaw),flag=0;
@@ -427,12 +638,13 @@ function* secondaryBlocks(B){
      if(isRoad(cx+sx*v,cz+sz*v,.3)){flag=30-v;break}
     }
     let valid=!inPoly(cx+sx*3,cz+sz*3,p)&&!overlaps(objects,cx+sx*4,cz+sz*4,1);
-    const edge={front,cx,cz,yaw,len,nBays,style,ribbon,sc:flag+min(24,len*.5)+sz*3};
+    const edge={front,cx,cz,yaw,len,nBays,style,ribbon,stair,balcony,sc:flag+min(24,len*.5)+sz*3};
     if(valid)edges.push(edge);
     details.push(edge);
     if(!workshop&&!ribbon&&type!=='lab'&&nBays>=3){
      const lower=shopfront?pitch:0;
      for(let j=0;j<=nBays;j+=dorm?2:3){
+      if(stair&&min(j,nBays-j)===floor((nBays-1)*.5))continue;
       front.box((j-nBays/2)*stride,(h+lower)*.49,.062,.22,(h-lower)*.98,.178,red?'#944d40':'#e6ddcc',0,red?'brick':'stone')
      }
     }
@@ -447,14 +659,26 @@ function* secondaryBlocks(B){
   if(workshop)for(const edge of details){
    if(edge.front.c<-.7&&(longFace.front.c>=-.7||edge.len>longFace.len))longFace=edge
   }
-  const crown=longFace&&blockRoof(longFace,p,type,roof-base,roofColor,red);
+  // A narrow or concave roof can reject all the sampled plant positions.
+  // Keep the same random draws and give it the small low-profile alternative.
+  const sites=[];
+  for(let j=0;j<plantCount;j++){
+   const x=bb.x+bb.w*(r()-.5)*.73,z=bb.z+bb.d*(r()-.5)*.73;
+   if(rectAt(x,z,3.83,2.48).every(q=>inPoly(...q,p)))sites.push([x,z])
+  }
+  const crown=longFace&&blockRoof(longFace,p,type,roof-base,roofColor,red,!sites.length);
   if(crown)footprint.roof=roof+crown;
   if(!c)continue;
   const edge=edges.sort((a,b)=>b.sc-a.sc)[0];
   const entranceWidth=edge&&n?clamp(edge.len*.38,3.32,lab?9.4:dorm?5.2:7):0;
+  if(!n&&(type==='flats'||type==='annex'))for(const other of [false,true]){
+   // The shadow-side stair glazing already comes down to pavement level.
+   if(edges.some(s=>(!s.balcony||s.front.c>.24||abs(s.front.c)<=.24&&s.front.s>0)&&
+      serviceBay(s,pitch,id,other)))break
+  }
   for(const s of details){
    const door=s===edge?entranceWidth:0;
-   lowerStoreys(s.front,s.len,s.nBays,pitch,l,workshop?2:s.style,!!n,door*.5,type);
+   lowerStoreys(s,pitch,l,workshop?2:s.style,!!n,door*.5,type);
    if(type==='house'||door&&(workshop||type==='lab'))facadeGarden(s,door,id);
    if(!residential)blockFront(s,type,pitch,l,red,door)
   }
@@ -523,19 +747,36 @@ function* secondaryBlocks(B){
     f.ground([[-edge,.3],[edge,.3],[edge,end],[-edge,end]])
    }
    else f.path([[0,.3],[0,road||4.2]],width+.21,'paving');
+   // At a few service entrances the carriageway touches the facade.
+   // Lay a flush stone sill beneath the doors, with a narrow covered
+   // drain at its outer edge. Leave the actual driving surface level.
+   if(road===3&&type!=='shop'){
+    const span=width*.5+.308;
+    f.ground([[-span,.067],[-span,.979],[.233-span,1.212],[span-.233,1.212],
+     [span,.979],[span,.067]],'paving');
+    const save=forcedLOD;forcedLOD=2;
+    const piece=(l,r,b,t,c,y)=>{
+     const v=(x,z)=>[x,f.g(x,z)+y,z];
+     f.drape([v(l,b),v(l,t),v(r,t),v(r,b)],c,'metal')
+    };
+    piece(-1.248,1.248,.927,1.051,'#464c4b',.009);
+    piece(-1.251,1.251,1.051,1.069,'#9e9c8e',.01);
+    for(let j=-12;j<=12;j++){
+     const x=j*.099;piece(x-.017,x+.017,.929,1.05,'#929183',.013)
+    }
+    forcedLOD=save
+   }
    doors++;
    if(dorm&&label.length<=11&&len>13)f.doorPlate(width*.493-.1465,g+1.96,.586,1.1,.636,label.replace('西山','').replace('北山',''),'#ffffff','#215080');
    f.light(0,g+3,1.62,.87);
    info.door=f.pt(0,4);info.face=yaw;
   }
-  if(plantCount){
+  if(!crown&&sites.length){
    forcedLOD=1;
-   for(let j=0;j<plantCount;j++){
-    let x=bb.x+bb.w*(r()-.5)*.73,z=bb.z+bb.d*(r()-.5)*.73;
-    if(crown)continue;
-    if(!rectAt(x,z,3.83,2.48).every(q=>inPoly(...q,p)))continue;
-    footprint.roof=max(footprint.roof,roof+1.18);
+   for(const [x,z] of sites){
+    footprint.roof=max(footprint.roof,roof+1.19);
     B.box(x,roof+.463,z,3.58,.98,2.13,'#bdbbb3');
+    B.box(x,roof+.061,z,3.806,.187,2.374,'#787d79',0,'metal');
     B.extractor(x,roof+1.005,z,3.76,.15,2.4,'#d9d7c9','ventPair');
    }forcedLOD=0
   }
@@ -587,6 +828,7 @@ function* plantCampus(){
    }
    continue;
   }
+  if(road.id===-7113)westDriveApron(road);
   if(road.planted||road.k==='steps'||road.w<3||road.id<0&&r()<.55)continue;
   let spacing=road.w>=10?8.8:road.w>=6?9.6:12.8;
   let kind=pick(['poplar','decid','ginkgo','decid','decid','decid','decid','cherry','magnolia'],r);
@@ -659,30 +901,333 @@ function* plantCampus(){
   if(!good(x,z,h)||isRoad(x,z,3.6)||overlaps(objects,x,z,4.4)||overlaps(reserved,x,z,2.9))continue;
   B.tree(x,z,h,kind);
  }
- // A readable silhouette beyond the modelled campus. No invented building names.
- for(let i=0;i<360;i++){
-  let side=floor(r()*4),x=side===0?-1380-r()*800:side===1?890+r()*720:-1670+r()*3000;
-  let z=side===2?-1220-r()*650:side===3?761+r()*680:-1090+r()*1680;
-  let h=12+r()**1.4*77,c=pick(['#bfbcb1','#a89c8e','#d1c5b8','#acaeae','#c5c5bf'],r);
-  let sz=16+r()*21;{if(x>820&&z>350&&r()<.6)continue;
-   // The Beishan ridge has its own skyline. Keep the central crest clear
-   // to avoid false towers sprouting above the wooded hill.
-   if(side===2&&x> -760&&x<805)continue;
-   const s=sz*.74,d=sz*.59,a=side===2?-.095:side===3?-.16:.18;
-   const heights=rectAt(x,z,sz,sz*.83,a).map(([u,v])=>outerHeight(u,v));
-   const y=outerHeight(x,z),top=max(y+h,max(...heights)+6),foot=min(y,...heights)-7;
-   const origin=B.frame(x,z,a,y),tall=top-y,n=max(3,round(tall/3.22));
-   const previous=forcedLOD;forcedLOD=4;
-   origin.box(0,(foot-y)*.5,0,sz,y-foot+.03,sz*.83,'#958c82',0,'flat');
-   for(let sign of [-1,1]){
-    const f=origin.frame(0,sign*sz*.415,sign<0?PI:0);
-    f.facade([-sz*.5,0,0],[sz*.5,0,0],tall,round(sz/3.41),n,c,i%3);
-    const e=origin.frame(sign*sz*.5,0,sign*PI*.5);
-    e.facade([-sz*.415,0,0],[sz*.415,0,0],tall,round(sz/4.28),n,c,i%2)
+ distantDistricts(r)
+}
+// Keep the old population and random samples beyond the surveyed blocks.
+// A private footprint index includes roads and measured roofs, but never
+// contributes obstacles, map pins or tree placements to the campus.
+const districtLots=[];
+// The western carriageway ends 65 m beyond the survey. Taper its
+// shoulder into the through road. Keep this outside the navigation map.
+const xueziMerge={p:[[-762.6,905],[-756.23,914.56],[-749.53,921.62],[-736.6,932.2]],w:14};
+function distantDistricts(r){
+ districtLots.length=0;
+ const sites=new Spatial(64);
+ for(const {p} of world.buildings){
+  const b=bounds(p);
+  if(b.l< -1320||b.r>830||b.t< -1160||b.b>701)sites.add({p},p,36,b)
+ }
+ for(const {rd,a,b} of roadHash.items){
+  if(min(a[0],b[0])< -1320||max(a[0],b[0])>830||min(a[1],b[1])< -1160||max(a[1],b[1])>701)
+   sites.add({a,b,r:rd.w*.5+2.36},[a,b],42)
+ }
+ function occupied(x,z,radius){
+  for(const v of sites.at(x,z)){
+   if(v.p?inPoly(x,z,v.p,radius+4):
+      v.a?segD2(x,z,v.a,v.b)<(radius+v.r)**2:dist2(x,z,v.x,v.z)<(radius+v.r+6)**2)return true
+  }
+  return false
+ }
+ // Outside the fine DEM the hill strips interpolate progressively
+ // wider triangles. Smooth a short footprint sample over those ridges
+ // only for the chosen lot. Keep the inner four-metre grid untouched.
+ const east=dem.x0+(dem.nx-1)*dem.step,south=dem.z0+(dem.nz-1)*dem.step;
+ function contour(x,z){
+  const off=max(dem.x0-x,x-east,dem.z0-z,z-south);
+  if(off<=0)return terrain(x,z);
+  const d=min(16,off*.093);
+  return (outerHeight(x,z)*2+outerHeight(x-d,z-d)+outerHeight(x+d,z-d)+
+   outerHeight(x-d,z+d)+outerHeight(x+d,z+d))/6
+ }
+ const prior=forcedLOD;
+ try{
+  forcedLOD=4;
+  for(let i=0;i<360;i++){
+   const side=floor(r()*4),cx=side===0?-1380-r()*800:side===1?890+r()*720:-1670+r()*3000;
+   const cz=side===2?-1220-r()*650:side===3?761+r()*680:-1090+r()*1680;
+   const h=12+r()**1.4*77,c=pick(['#bfbcb1','#a89c8e','#d1c5b8','#acaeae','#c5c5bf'],r);
+   const sz=16+r()*21;
+   if(cx>820&&cz>350&&r()<.6)continue;
+   // Keep the wooded Beishan crest free of invented towers.
+   if(side===2&&cx> -760&&cx<805)continue;
+   const w=max(h*.325,sz*(h<32?1.29:1.055)),d=max(h*.224,sz*(h<32?.684:.781));
+   const radius=.5*hypot(w,d),street=floor((side<2?cz:cx)/194);
+   const grid=(side<2?.18:side===2?-.095:-.16)+.096*sin(street*2.61+side);
+   let site=null,best=Infinity;
+   // Leave a sound site in place. On steep or occupied lots walk out
+   // along a spiral, orienting the longer walls along the contour.
+   for(let j=0;j<36;j++){
+    const az=2.4*j+i*2.131,dist=j?21+6.7*j:0;
+    const x=cx+dist*cos(az),z=cz+dist*sin(az);
+    if(side===0?x> -1380:side===1?x<890:side===3?z<761:
+       z> -1220||x> -760-radius&&x<805+radius)continue;
+    if(occupied(x,z,radius))continue;
+    const dx=outerHeight(x+12,z)-outerHeight(x-12,z),dz=outerHeight(x,z+12)-outerHeight(x,z-12);
+    const a=mix(grid,.5*nearAng(grid*2,2*atan2(dx,dz)),smooth((hypot(dx,dz)-1.16)/2.04));
+    const grade=outerHeight(x,z);
+    let lo=grade,hi=grade;
+    for(const p of rectAt(x,z,w,d,a)){
+     const y=outerHeight(...p);lo=min(lo,y);hi=max(hi,y)
+    }
+    const rise=hi-lo,score=rise+dist*.008;
+    if(score<best){site={x,z,a,rise};best=score}
+    if(rise<4.03)break
    }
-   origin.box(0,tall,0,sz+.24,.35,sz*.83+.24,'#dbd8ce',0,'roof');
-   origin.box(0,tall+.85,0,s,1.7,d,'#949d9e',0,'metal');
-   forcedLOD=previous;
+   if(!site)continue;
+   const {x,z,a,rise}=site;
+   // A hillside block steps back on its narrow side. Keep the first
+   // window course above the upper bank and embed the downhill side.
+   const setback=smooth((rise-3.45)/3.09);
+   const width=w*(1-.187*setback),depth=d*(1-.253*setback);
+   const grade=contour(x,z);
+   let lo=grade,hi=grade;
+   const plan=rectAt(x,z,width,depth,a);
+   for(let j=0;j<4;j++){
+    const p=plan[j],q=plan[(j+1)%4],bank=contour(...p);
+    lo=min(lo,bank);hi=max(hi,bank);
+    if(x>dem.x0-75&&x<east+75&&z>dem.z0-75&&z<south+75)
+     hi=max(hi,contour((p[0]+q[0])*.5,(p[1]+q[1])*.5))
+   }
+   const y=hi+.786,foot=lo-8,scale=1-.233*smooth((grade-39)/42)-.196*setback;
+   const top=max(y+9.6,grade+h*scale);
+   sites.add({x,z,r:radius},[[x,z]],radius+36);
+   districtLots.push(plan);
+   districtShell({x,z,a,w:width,d:depth,foot,y,top},i,c)
+  }
+ }finally{forcedLOD=prior}
+}
+// Complete each distant block in one indexed face stream. The four
+// elevations, exposed plinth and roof travel together through culling.
+// Stairs project into the reserved footprint, not across a street.
+function districtShell({x,z,a,w,d,foot,y,top},i,c){
+ const batch=faceBatch(192*floor(x/192)+96,192*floor(z/192)+96);
+ const tall=top-y,n=max(3,round(tall/3.22)),base=foot-y;
+ const step=n>=10&&i%4!==0,depth=step?min(2.37,d*.124):0;
+ const front=d*.5-depth,back=-d*.5,half=w*.5;
+ const width=step?min(3.78,w*.107):w*(i%2?.18:.249);
+ const shift=(i%3-1)*w*(step?.158:.097),left=shift-width,right=shift+width;
+ const f=B.frame(x,z,a+(cos(a)>0?PI:0),y);
+ const stone=i%2?'#918a81':'#97958b',roof=i%3?'#9d9b95':'#858b8b';
+ function plate(f,x0,x1,low,high,col){
+  f.face([[x0,low,0],[x1,low,0],[x1,high,0],[x0,high,0]],col,'stone',batch)
+ }
+ function panes(f,x0,x1,col,style,pitch,rows=n,height=tall){
+  const k=max(1,round((x1-x0)/pitch));
+  polygonFace([[x0,0,0],[x1,0,0],[x1,height,0],[x0,height,0]].map(p=>f.wp(p)),col,
+    20+style,[[0,0],[k,0],[k,rows],[0,rows]],null,batch);
+  shapeStats.facades++
+ }
+ function cap(l,r,z0,z1,h){
+  f.face([[l,h,z0],[l,h,z1],[r,h,z1],[r,h,z0]],roof,'roof',batch)
+ }
+ const wall=f.frame(0,front),rear=f.frame(0,back,PI);
+ plate(wall,-half,half,base,0,stone);
+ if(step){
+  panes(wall,-half,left,c,i%2,3.46);
+  panes(wall,right,half,c,i%2,3.46)
+ }else panes(wall,-half,half,c,i%2,3.46);
+ plate(rear,-half,half,base,0,stone);
+ panes(rear,-half,half,c,i%3===1?1:0,3.68);
+ for(const s of [-1,1]){
+  const end=f.frame(s*half,(back+front)*.5,s*PI*.5),r=(front-back)*.5;
+  plate(end,-r,r,base,0,stone);
+  panes(end,-r,r,c,0,5.13)
+ }
+ // Low apartment rows use two shallow pitches in place of a lift
+ // house. The end triangles share their ridge with both roof planes.
+ if(n<=6&&i%3!==2){
+  const rise=tall+min(2.58,d*.127),tiles=i%2?'#896860':'#747e84';
+  f.face([[-half,tall,back],[-half,rise,0],[half,rise,0],[half,tall,back]],tiles,'roof',batch);
+  f.face([[-half,rise,0],[-half,tall,front],[half,tall,front],[half,rise,0]],tiles,'roof',batch);
+  for(const s of [-1,1])f.frame(s*half,0,s*PI*.5).face(
+   [[back,tall,0],[front,tall,0],[0,rise,0]],c,'stone',batch);
+  return
+ }
+ cap(-half,half,back,front,tall);
+ const head=tall+(step?2.48:1.316+.33*(i%4)),rearZ=step?front:-d*.227;
+ const faceZ=step?d*.5:d*.176,core=f.frame(0,faceZ);
+ if(step){
+  plate(core,left,right,base,0,stone);
+  panes(core,left,right,i%2?'#92989a':'#a29f98',2,3.54,n+1,head)
+ }else plate(core,left,right,tall,head,'#b1aca4');
+ plate(f.frame(0,rearZ,PI),-right,-left,tall,head,'#a09d97');
+ for(const s of [-1,1]){
+  const r=(faceZ-rearZ)*.5;
+  plate(f.frame(shift+s*width,faceZ-r,s*PI*.5),-r,r,step?base:tall,head,'#908e85')
+ }
+ cap(left,right,rearZ,faceZ,head)
+}
+// The walkable campus stops short of the surrounding residential streets.
+// Keep these off-site groves out of the map, route grid and planting stream.
+// Work on the same four-metre ground mesh, clear of the distant skyline.
+function districtPlanting(){
+ const plants=new Spatial(16),{west,east,north}=groundBounds;
+ function add(x,z,h,type,row=false){
+  const edge=max(west-x,x-east,north-z,z-southLimit(x));
+  if(edge<max(2.9,h*.626)||x< -1345||x>853||z< -1190||z>731)return;
+  const small=h<3.5,pine=type==='pine',space=h*(small?.344:pine?.236:.294);
+  const margin=row?3.93:1.904+h*(small?.74:pine?.43:.581);
+  if(isRoad(x,z,margin)||!isGrass(x,z)||overlaps(objects,x,z,small?3.1:5.6)||
+     overlaps(waters,x,z,1.3)||overlaps(walkable,x,z,1.3)||overlaps(reserved,x,z,2.8)||
+     overlaps(solids,x,z,1.31)||planting.at(x,z).some(t=>dist2(x,z,t.x,t.z)<(space+t.h*.27)**2))return;
+  for(const t of plants.at(x,z))if(dist2(x,z,t.x,t.z)<(space+t.space)**2)return;
+  const y=terrain(x,z),form=row?'verge':'copse';
+  plants.add({x,y,z,h,type,form,space},[[x,z]],9);
+  if(edge<44&&typeof groundShade==='function')groundShade(x,z,space,space,0,small?.64:.46)
+ }
+ // Follow the existing chainage, including the bend where the street
+ // beyond Hanlinyuan turns behind the apartments. Skip crossings and
+ // leave breaks between groups for a view of the distant hill.
+ for(const [id,l,r,t,b,sign,type] of [
+   [934162262,740,815,-491,-219,-1,'decid'],
+   [34047367,-1305,-1238,-243,184,1,'decid'],
+   [949569122,754,822,486,548,-1,'decid'],
+   [33175260,-467,-265,619,681,1,'cherry'],
+   [1138698262,-926,-862,607,717,-1,'poplar']
+ ]){
+  const road=world.roads.find(v=>v.id===id);
+  if(!road)continue;
+  const rng=randomSeed(id^56342),stride=type==='cherry'?10.94:13.81;
+  for(let i=1;i<road.p.length;i++){
+   const [x,z]=road.p[i-1],[u,v]=road.p[i],len=hypot(u-x,v-z);
+   if(min(x,u)>r+14||max(x,u)<l-14||min(z,v)>b+14||max(z,v)<t-14||len<5)continue;
+   const dx=(u-x)/len,dz=(v-z)/len,n=max(1,round(len/stride));
+   for(let j=0;j<n;j++){
+    const d=(j+.36+.28*rng())*len/n,o=sign*(road.w*.5+4.71+.97*rng());
+    const a=x+dx*d+dz*o,c=z+dz*d-dx*o;
+    if(a<l||a>r||c<t||c>b||rng()<.11)continue;
+    add(a,c,(type==='cherry'?5.8:type==='poplar'?10.3:7.9)+rng()*2.5,type,true)
+   }
   }
  }
+ // Irregular, partially overlapping islands. Higher leaders in the
+ // middle, light-seeking broadleaves along the margin and drifts of low
+ // evergreen growth at the foot. No full-height screen along a boundary.
+ for(const [x,z,rx,rz,angle,h,n] of [
+   [755,-1136,17,31,.42,13.83,11],[754,-1109,13,16,-.48,12.98,7],[777,-1098,39,15,-.42,11.2,17],
+   [803,-1058,19,33,.48,8.2,11],[768,-1031,12,29,-.29,8.9,9],
+   [766,-279,22,11,-.38,7.1,8],[799,-304,42,20,.32,10.8,19],
+   [783,-364,18,33,.21,11.9,14],[806,-422,33,28,-.18,10.5,15],
+   [-1275,-328,34,22,.29,9.4,13],[-1269,-279,28,20,.32,10.8,15],
+   [-1254,-238,14,24,-.52,8.6,9],[-1316,-223,28,36,.73,11.6,18],
+   [-1292,-133,26,29,.71,10.5,12],[-1265,-43,23,16,-.54,8.4,9],
+   [-1298,12,17,38,.35,12.6,14],[-1282,67,21,16,.41,9.3,10],
+   [-1326,122,29,22,-.34,11.2,14],[-1287,148,18,26,.22,10.2,10],
+   [761,505,11,17,-.3,7.4,7],[806,495,46,18,.28,9.8,17],[822,510,14,8,.33,10.1,6],
+   [824,562,19,13,.41,8.9,8],[786,550,21,9,-.23,8.6,9],
+   [-400,629,28,8,-.33,8.7,11],[-355,632,12,5,-.37,3.16,5],[-324,648,24,8,-.28,7.8,9],
+   [-916,652,11,28,.19,7.8,9],[-961,678,26,16,.64,10.7,13],
+   [-986,637,27,16,-.43,9.3,13],[-1034,678,32,24,-.29,11.3,16],
+   [-1052,715,50,18,.1,12.7,18],[-967,710,36,20,-.21,13.4,19],
+   [-917,713,19,13,.41,10.4,8],[-887,724,14,8,-.26,10.8,5],[-818,663,29,28,.35,11.5,17]
+ ]){
+  const rng=randomSeed((x*6271)^(z*3917)),c=cos(angle),s=sin(angle),needle=.21+.49*rng();
+  for(let i=0;i<n;i++){
+   const a=2.4*i+.88*rng(),d=sqrt((i+rng())/n),u=cos(a)*rx*d,v=sin(a)*rz*d;
+   const X=x+c*u-s*v,Z=z+s*u+c*v,pine=rng()<needle;
+   add(X,Z,h*(1.034+.225*rng()-.462*d*d),pine?'pine':'decid');
+   if(d<.58||rng()<.46)continue;
+   for(let j=0;j<3;j++){
+    const w=(j-1)*2.08;
+    add(X+u*.18+w*c,Z+v*.21+w*s,1.23+1.59*rng(),rng()<.67?'pine':'decid')
+   }
+  }
+ }
+ return plants.items
+}
+// The service drive above Ling'ao Road ends short of the transverse walk.
+// Follow its painted round cap, with a flush centre for pedestrians. Taper
+// the returns back into the existing paved shoulder, not across the walk.
+function westDriveApron({p:[[x,z],[u,v]],w}){
+ const f=B.frame(x,z,atan2(u-x,v-z)),r=w*.5,prior=forcedLOD;
+ const stone=['#b1b1ab','#c5c3b8','#b9b8b1','#c2c0ba','#b9b9ae'];
+ const at=(a,b,h)=>[a,f.g(a,b)+h,b];
+ function section(i){
+  const a=clamp(i,-11,11)*PI/22,s=abs(i);
+  const h=.019+.082*smooth((s-3)/3)-.138*smooth((s-17)/4);
+  const d=max(0,s-11)*.823;
+  const point=(l,h)=>at((r+l)*sin(a),d-(r+l)*cos(a),h);
+  return [point(.013,-.083),point(.013,h-.012),point(.034,h),
+    point(.226,h),point(.226,-.083)]
+ }
+ try{
+  forcedLOD=1;
+  const batch=faceBatch(x,z);
+  let end=section(-21);
+  for(let i=-20;i<=21;i++){
+   const start=end,c=stone[(i+21)%stone.length];
+   end=section(i);
+   for(let k=0;k<4;k++)
+    f.face([start[k],end[k],end[k+1],start[k+1]],k===1?'#d1cfc5':c,'stone',batch)
+  }
+  // A single inset grate on the downhill side, on the same DEM facets.
+  const a=f.g(-r,1.08)<f.g(r,1.08)?.23-r:r-.23;
+  const strip=(z,w,d,h,c)=>f.drape([at(a-w,z-d,h),at(a-w,z+d,h),
+   at(a+w,z+d,h),at(a+w,z-d,h)],c,'metal');
+  strip(1.08,.19,.372,.018,'#636a6b');
+  for(let i=-4;i<=4;i++)strip(1.08+i*.072,.147,.021,.024,'#242d2f')
+ }finally{forcedLOD=prior}
+}
+
+// Small stands around the residential blocks beyond the walkable area.
+// Keep them clear of actual roads and walls and out of the route grid.
+function districtTrees(lots){
+ const index=new Spatial(36),sites=new Spatial(14),rng=randomSeed(37581);
+ for(const p of lots)index.add({p},p,12);
+ for(const {p} of world.buildings){
+  const b=bounds(p);
+  if(b.l< -1320||b.r>830||b.t< -1160||b.b>701)index.add({p},p,12,b)
+ }
+ function plant(x,z,h,pine){
+  const dep=max(-1500-x,x-1060,-1360-z,z-840);
+  if(dep>342||x>=-1356&&x<=867&&z>=-1207&&z<=745)return;
+  const r=h*(pine?.273:.374);
+  if(isRoad(x,z,r+1.66)||index.at(x,z).some(k=>inPoly(x,z,k.p,r+.84)))return;
+  if(z>885&&z<953&&xueziMerge.p.some((b,i,p)=>i&&segD2(x,z,p[i-1],b)<(r+1.66+xueziMerge.w*.5)**2))return;
+  for(const p of sites.at(x,z))if(dist2(x,z,p.x,p.z)<(.68*(r+p.r))**2)return;
+  const y=dep<=0?terrain(x,z):null;
+  sites.add({x,y,z,h,r,pine},[[x,z]],9)
+ }
+ for(const p of lots){
+  const {x,z}=bounds(p);
+  if(max(-1500-x,x-1060,-1360-z,z-840)>390)continue;
+  const step=floor(rng()*4);
+  for(let i=step;i<step+3;i++){
+   const [a,b]=p[i%4],[u,v]=p[(i+1)%4];
+   const width=hypot(u-a,v-b),length=width*(.885+.512*rng()),h=5.9+rng()*5.71,off=5.1+rng()*6;
+   const type=.12+.58*rng();
+   for(let j=0,n=Math.ceil(length/5.5);j<n;j++){
+    if(rng()<.183)continue;
+    const t=(j+.148+.72*rng())/n-.5,w=off+3.68*rng();
+    const px=(u+a)*.5+((u-a)*length*t+(v-b)*w)/width,pz=(v+b)*.5+((v-b)*length*t-(u-a)*w)/width;
+    plant(px,pz,h*(.706+.461*rng()),rng()<type)
+   }
+  }
+ }
+ // Break the boundary of the survey with an uneven verge on the longer
+ // streets. Both ends of a segment refer to the same plan as the paving.
+ for(const {a:[x,z],b:[u,v],rd} of roadHash.items){
+  if(rd.w<5||min(x,u)>-1350&&max(x,u)<864&&max(z,v)<742&&min(z,v)>-1200)continue;
+  const len=hypot(u-x,v-z);
+  for(const sign of [-1,1])for(let i=7+rng()*4;i<len;i+=10.5+rng()*3.4){
+   if(rng()<.173)continue;
+   const w=sign*(rd.w*.5+5.32+2.28*rng());
+   plant(x+((u-x)*i+(v-z)*w)/len,z+((v-z)*i-(u-x)*w)/len,6.86+3.28*rng(),rng()<.246)
+  }
+ }
+ // Small stands on the sloping banks between the streets.
+ for(let i=0;i<253;i++){
+  const side=i%4,t=rng(),v=rng()*364;
+  const x=side<2?(side?-1636:1185)+v-184:-1430+t*2540;
+  const z=side<2?-1340+2180*t:side===3?866+v*.768:-1210-v;
+  const turn=rng()*PI,ca=cos(turn),sa=sin(turn);
+  const h=5.6+rng()*8.17,pine=rng()*.886;
+  const count=floor(rng()*13)+7;
+  for(let k=0;k<count;k++){
+   const a=k*2.4+.74*rng(),d=sqrt((k+rng())/count);
+   const u=cos(a)*d*27,w=sin(a)*d*11;
+   plant(x+u*ca+w*sa,z+w*ca-u*sa,h*(1+.276*rng()-.56*d*d),rng()<pine)
+  }
+ }
+ return sites.items
 }

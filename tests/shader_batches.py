@@ -80,6 +80,24 @@ CHECK_BATCHES = r"""(()=>{
  const frames=new Map();
  const grilles=[0,1,2].map(i=>geomOf('air-guard'+(i?':'+i:'')));
  const fans=new Map(grilles.map(g=>[g.attributes.position,grilles]));
+ // The far shader paints circles in unit-box coordinates. Match each
+ // physical grille to its circle on the actual campus, including narrow
+ // condensers on dorm piers and both orientations of twin roof plants.
+ const fitted=[],sockets=[];
+ function housing(id,m){
+  const size=V3().setFromMatrixScale(m);
+  function vent(x,y,z,r,up=true){
+   const normal=(up?V3(0,1,0):V3(0,0,1)).transformDirection(m);
+   sockets.push({centre:V3(x,y,z).applyMatrix4(m),normal,r})
+  }
+  if(id===MM.airLeft||id===MM.airRight)
+   vent(id===MM.airLeft?-.109:.109,0,.5,Math.min(.402*size.y,.246*size.x),false);
+  else if(id===MM.ventRoof)vent(0,.5,0,.392*Math.min(size.x,size.z));
+  else for(const side of [-1,1]){
+   if(id===MM.ventPair)vent(.226*side,.5,0,.157*size.x);
+   else vent(0,.5,.218*side,.156*size.z)
+  }
+ }
  count.inlets=0;count.cases=0;count.twin=0;count.goals=0;
  for(const [key,g] of shapeBank)if(key.startsWith('goal-')&&!key.includes(':')){
   const bands=[g,geomOf(key+':1'),geomOf(key+':2'),geomOf(key+':3')];
@@ -138,7 +156,7 @@ CHECK_BATCHES = r"""(()=>{
   if(fixture){
    // The parts of each fixture share index and colour streams between
    // placements. Only the affine transform should advance per instance.
-   const sizeOK=inlet?row.intake>.17&&row.intake<.7:
+   const sizeOK=inlet?row.intake>.154&&row.intake<.7:
     (goal||row.rooted)&&row.curveScale===(goal?4.64:4.05);
    if(!closed||!sizeOK||row.rounded?.length!==fixture.length||
       !perInstance(o.instanceMatrix)||o.count!==o.instanceMatrix.count)
@@ -154,6 +172,12 @@ CHECK_BATCHES = r"""(()=>{
     if(goal||inlet){
      if(ids.size!==1||!ids.has(MM.metal))throw Error('Invalid fitting coating')
     }else if(ids.size!==2||!ids.has(MM.lit)||!ids.has(MM.metal))throw Error('Inconsistent luminaire')
+   }
+   if(inlet)for(let j=0;j<o.count;j++){
+    o.getMatrixAt(j,m);
+    const r=m.getMaxScaleOnAxis();
+    if(r<.154||r>row.intake+.000001)throw Error('Fan outside detail band');
+    fitted.push({centre:V3().setFromMatrixPosition(m),normal:V3(0,0,1).transformDirection(m),r})
    }
    count[goal?'goals':inlet?'inlets':'posts']+=o.count;
    continue
@@ -195,7 +219,9 @@ CHECK_BATCHES = r"""(()=>{
    if(faceOnly.has(id)||box&&nonBox.has(id))
     throw Error('Shader excludes finish '+id+' in mesh '+o.id+', instance '+i);
    if(plant&&!plantFinishes.has(id))throw Error('Unexpected plant finish '+id);
-   if(id>=MM.airLeft&&id<=MM.ventTandem)count.cases++;
+   if(id>=MM.airLeft&&id<=MM.ventTandem){
+    o.getMatrixAt(i,m);housing(id,m);count.cases++
+   }
    if(id===MM.ventPair||id===MM.ventTandem)count.twin++;
    count[box?'boxes':plant?'plants':'closed']++;
    if(id===10){road=true;count.surfaces++}
@@ -235,11 +261,24 @@ CHECK_BATCHES = r"""(()=>{
   throw Error('Uncovered stems '+JSON.stringify([count.painted,painted.size,count.wrapped,staked.size]));
  for(const {kind} of fittings.values())if(!count[kind])throw Error('Missing '+kind);
  if(count.goals!==30)throw Error('Goal frames missing');
- // northFacade checks 1.92 m of clearance against the finished slope.
- // The revised grade exposes two low bays near Beishan and hides one farther north.
- // Twin-fan roof units need exactly one extra inlet each.
- if(count.cases!==5470||count.twin!==28||count.inlets!==count.cases+count.twin)
+ if(count.cases!==5767||count.twin!==325||count.inlets!==count.cases+count.twin)
   throw Error('Incomplete coolers '+JSON.stringify(count));
+ // Limit the search to one millimetre in X. A rotated instance's packed
+ // translation can differ from a point on the housing by one float ULP.
+ const byX=(a,b)=>a.centre.x-b.centre.x;
+ fitted.sort(byX);sockets.sort(byX);
+ let lo=0;
+ for(const {centre,normal,r} of sockets){
+  while(lo<fitted.length&&fitted[lo].centre.x<centre.x-.001)lo++;
+  let match=false;
+  for(let i=lo;i<fitted.length&&fitted[i].centre.x<=centre.x+.001;i++){
+   const v=fitted[i];
+   if(!v.used&&Math.abs(v.r-r)<.000001&&v.centre.distanceTo(centre)<.0003&&
+      v.normal.distanceTo(normal)<.00001){match=true;v.used=true;break}
+  }
+  if(!match)throw Error('Unmatched grille at '+centre.toArray())
+ }
+ if(fitted.some(v=>!v.used))throw Error('Orphaned grille');
  return count
 })()"""
 

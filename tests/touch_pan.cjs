@@ -4,20 +4,22 @@
 const assert=require('node:assert/strict'),vm=require('node:vm'),fs=require('node:fs'),path=require('node:path');
 const read=name=>fs.readFileSync(path.join(__dirname,'../src',name+'.js'),'utf8');
 const player=read('player'),main=read('main'),sense=.00366*1.14;
+const blocking=main.slice(main.indexOf('function sceneInputBlocked()'),main.indexOf('function wheelPixels('));
 const handlers=main.slice(main.indexOf('const views=new Map()'),main.indexOf("screenCanvas.addEventListener('wheel'"));
-const pan=player.slice(player.indexOf('function lookAround('));
+const pan=player.slice(player.indexOf('function clampWalkPitch('),player.indexOf('function placeWalker('))+
+ player.slice(player.indexOf('function lookAround('));
 const close=(a,b)=>assert.ok(Math.abs(a-b)<1e-8,a+' != '+b);
 function input(){
  const events={};let now=0,targets=0;
  const ctx={
   screenCanvas:{setPointerCapture(){},addEventListener:(key,fn)=>events[key]=fn},
   performance:{now:()=>now},freeMouse:{locked:()=>false},pickStudent(){targets++},unlockAudio(){},
-  panelKey:'',nowChatting:false,creator:null,mode:null,dragging:null,stick:{},activeScene:'walk',
+  firstFrame:{busy:false},metrics:{},panelKey:'',nowChatting:false,creator:null,mode:null,dragging:null,stick:{},activeScene:'walk',
   walker:{yaw:0,pitch:0},fovBase:64,profile:{touchSensitivity:1.14,verticalSense:1,sensitivity:.55},
   max:Math.max,min:Math.min,abs:Math.abs,hypot:Math.hypot,exp:Math.exp,
   dist2:(x,y,u,v)=>(x-u)**2+(y-v)**2,clamp:(x,a,b)=>Math.max(a,Math.min(b,x))
  };
- vm.runInNewContext(pan+'\n'+handlers,ctx);
+ vm.runInNewContext(blocking+'\n'+pan+'\n'+handlers,ctx);
  function event(type,x,y=0,id=1,opts={}){
   events[type]({type,button:0,pointerType:'touch',pointerId:id,clientX:x,clientY:y,...opts})
  }

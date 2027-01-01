@@ -61,18 +61,27 @@ function winterIce(plan){
 // vertex buffer, and only repack indices when the observer changes bands.
 function lilyRanges(batch){
  const spans=batch.spans;
- compactStaticFaces(batch);
+ // The two indexed ranges already share the blade and petal folds.
+ // Accumulate area-weighted normals before packing into signed shorts.
  const geometry=batch.geometry(),index=geometry.index;
+ const packed=geometry.attributes.normal;
+ geometry.deleteAttribute('normal');
+ geometry.computeVertexNormals();
+ const normals=geometry.attributes.normal.array;
+ for(let i=0;i<normals.length;i++)packed.array[i]=round(normals[i]*32767);
+ geometry.setAttribute('normal',packed);
  const source=index.array.slice();
  let x=Infinity,z=Infinity,previous=-1;
  return {geometry,select(ctx){
-  const fine=quality===2&&!visualOptions.conserve&&!tinyDevice;
-  if(previous===fine&&dist2(ctx.x,ctx.z,x,z)<.25)return;
-  x=ctx.x;z=ctx.z;previous=fine;
+  const lens=ctx.camera?.fov||62;
+  const fine=visualOptions.conserve||tinyDevice?0:quality===2?20:quality===1?10:0;
+  const reach=fine*clamp(57/lens,1,2);
+  if(previous===reach&&dist2(ctx.x,ctx.z,x,z)<.25)return;
+  x=ctx.x;z=ctx.z;previous=reach;
   let changed=false;
   for(const s of spans){
    const d=dist2(x,z,s.x,s.z);
-   const level=d>112**2?0:fine&&d<(s.level===2?23:20)**2?2:1;
+   const level=d>112**2?0:reach&&d<(s.level===2?reach*1.15:reach)**2?2:1;
    if(level!==s.level){s.level=level;changed=true}
   }
   if(!changed)return;
@@ -84,16 +93,22 @@ function lilyRanges(batch){
    count+=b-a
   }
   geometry.setDrawRange(0,count);
-  index.needsUpdate=true
+  if(count){
+   index.clearUpdateRanges?.();
+   index.addUpdateRange?.(0,count);
+   index.needsUpdate=true
+  }
  }}
 }
 // Move the two existing meshes through the waterline. Pads emerge in
 // spring and sink in late autumn. Only the flowers move in summer.
+// Both ponds share the lower reflection plane. Clear its 4 cm clip
+// margin even for the highest petals in the pond 17.6 cm above it.
 function lilyDepth(key,{season,climate},turn){
  if(!turn)return 0;
- if(key==='flowers')return .39*turn;
+ if(key==='flowers')return .55*turn;
  const after=climate.hour>=climate.seasonHour;
- return (season===0&&after||season===2&&!after) ? .16*turn : 0
+ return (season===0&&after||season===2&&!after) ? .28*turn : 0
 }
 function buildWater(){
  streams=new T.Group();scene.add(streams);
@@ -127,7 +142,7 @@ function buildWater(){
   uniform mat4 uMirrorMatrix;
   uniform vec3 uHorizon,uZenith,uSun;
   uniform float uNight,uEvening,uSeason,uBlueHour;
-  uniform vec4 uWeather;
+  uniform vec4 uWeather,uGrowth;
   varying vec3 vP,vMirror;
   varying vec4 vPool;
   void main(){
@@ -139,13 +154,13 @@ function buildWater(){
    vMirror=(uMirrorMatrix*vec4(position,1.)).xyw;
    // Open water picks up the colour of the open sky. Its suspended
    // sediment warms in autumn, and the cool sky takes over at dusk.
-   vec3 pool=vec3(.118,.344,.381)+vec3(.023,-.008,-.018)*(uSeason-1.);
+   vec3 pool=vec3(.118,.344,.381)+vec3(.023,-.008,-.018)*(uGrowth.z-uGrowth.x);
    float warm=uEvening*(1.-uWeather.y);
    // Keep the diffuse colour cooler than the sunlit horizon. The
    // specular lobe and the mirrored bank carry the amber highlights.
    pool=mix(pool,mix(uHorizon,uZenith,.3)*vec3(.352,.376,.5),warm*.59);
    pool=mix(pool,vec3(.179,.293,.352),uWeather.y*.66);
-   if(uSeason>2.5)pool=vec3(.135,.326,.319);
+   pool=mix(pool,vec3(.135,.326,.319),uGrowth.w);
    vPool=vec4(mix(pool,vec3(.035,.094,.145),uNight),
      warm*(1.-uBlueHour)*(1.-smoothstep(.14,.53,uSun.y)));
   }
@@ -938,6 +953,7 @@ function prepareCampusView(dt,opts){
  // whether to keep geometry outside the main view for a reflection.
  camera.updateMatrixWorld();
  const ctx={camera,night,season,climate:campusWeather,rain:uniforms.uWeather.value.x,
+  seasonTurn:uniforms.uSeasonTurn.value,
   visibility:uniforms.uFogDensity.value?fogVisibility:null,
   x:p.x,z:p.z,h:p.y,indoor,...opts,mirrorWater:mirrorTarget(camera)};
  for(let t of ticks)t(elapsed,dt,ctx);
@@ -1038,7 +1054,8 @@ async function initWorld(progress=async()=>{}){
  await progress(.68,'点亮路灯和楼宇');
  await commitGeometry(phase(.68,.753,'安装门窗与栏杆'));
  await drawSigns(phase(.753,.811,'挂起校园铭牌'),paintedSigns);
- await campusSight.prepare(phase(.811,.818,'核对街景视线'));
+ await campusSight.prepare(phase(.811,.818,'核对街景视线'),assemblyBoxes);
+ assemblyBoxes=undefined;
  createGlows();driftingLeaves();
  await progress(.82,'等猫咪伸个懒腰');
  buildLife(B);buildSongbirds(B);await checkpoint(.835,'等校车靠站');

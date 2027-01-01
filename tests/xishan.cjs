@@ -228,6 +228,14 @@ function surfaceAt(x,z){
   }
   return surface;
 }
+// Leave the base road visible between the lake stair and Hall 8.
+for(const [x,z] of [[-365.72,-174.99],[-371.18,-173.65],[-367.4,-174.7],[-365.66,-173.1],[-370.4,-176.23]]){
+  assert.equal(surfaceAt(x,z),undefined,'楼梯铺装延伸至路口 '+[x,z]);
+  assert(B.free(x,z,.34),'楼梯口通行受阻');
+}
+assert.equal(surfaceAt(-369.343,-178.57),'path');
+assert.equal(surfaceAt(-363.3,-174.7),'paving');
+assert.equal(surfaceAt(-363.3,-172.3),'path');
 assert.equal(surfaceAt(-102.911,151.114),'lawn');
 for(let i=0;i<=8;i++)assert.equal(surfaceAt(...gate.pt(15+i,5.43-.34*i)),'paving');
 const alley=[[-98.432,147.946],[-102.466,148.183],[-109.313,148.51],[-121.216,148.368],[-123.33,148.419]];

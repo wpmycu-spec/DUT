@@ -16,20 +16,47 @@ const build=Function('THREE','WORLD',[
  let time=0,paused=false;
  function set(s,p,sky){season=s;setLighting(p);w.roam(sky)}
  set(3,2,{skyTime:'auto',skyHour:18.62});
- return {w,set,join(t){time=t;w.joinWorld(()=>time,()=>paused)},
+ const swatch=()=>lightKeys.flatMap(key=>uniforms[key].value.toArray());
+ return {w,set,swatch,get deck(){return cloudDeck.toArray()},
+   fixed(s,slot){season=s;setLighting(0,slot);return swatch()},join(t){time=t;w.joinWorld(()=>time,()=>paused)},
    pause(v){paused=v},get season(){return season},get lights(){return lightingRevision},
    sample(t,delta=0){
     elapsed+=delta;time=t;w.update(delta);cloudDrift(w.skySeconds());
     const read=k=>uniforms[k].value.toArray();
     return {season,period:w.period,slot:w.sunSlot,icon:w.icon,clock:w.timeText(),...w.capture(),
-     light:read('uDirect'),sun:read('uSun'),flow:read('uFlow'),cloud:uniforms.uSkyTime.value,
-     ground:!!terrainMaterial.defines.WINTER_GROUND,mask:read('uWeather'),haze:scene.fog.density,
-     turn:uniforms.uSeasonTurn.value,fill:read('uSkyFill'),bounce:hemi.intensity,
+     light:read('uDirect'),sun:read('uSun'),flow:read('uFlow'),deck:read('uCloudDeck'),cloud:uniforms.uSkyTime.value,
+     ground:!!terrainMaterial.defines.WINTER_GROUND,mask:read('uWeather'),wet:uniforms.uWet.value,haze:scene.fog.density,
+     turn:uniforms.uSeasonTurn.value,growth:read('uGrowth'),fill:read('uSkyFill'),bounce:hemi.intensity,
      mist:uniforms.uMorningMist.value,fog:uniforms.uFogDensity.value,
      fade:w.fade,night}
    }}`].join('\n'));
 const make=()=>build(T,map);
 const day=1440,year=4*day,epoch=Math.ceil(1700000000/(year*2))*year*2;
+
+test('saved school hours and the moving clock share the twelve seasonal light cues',()=>{
+ const scene=make();
+ for(const [slot,h] of [[1,7.6],[2,12.15],[3,14.65]]){
+  const swatches=[];
+  for(let season=0;season<4;season++){
+   const expected=scene.fixed(season,slot);
+   assert.equal(expected.length,18);
+   const palette=t=>{
+    scene.set(season,0,{skyTime:'auto',skyHour:t,weatherPhase:.12});
+    return scene.swatch()
+   };
+   const current=palette(h);
+   assert(current.every((c,i)=>c>=0&&c<=1&&Math.abs(c-expected[i])<1e-8));
+   for(const other of swatches){
+    // A blue or amber tint on a single material is insufficient.
+    assert(current.slice(0,6).some((c,i)=>Math.abs(c-other[i])>.026),'same sky');
+    assert(current.slice(9).some((c,i)=>Math.abs(c-other[i+9])>.026),'same ambient light');
+   }
+   swatches.push(current);
+   for(const t of [h-.001,h+.001])
+    assert(palette(t).every((c,i)=>Math.abs(c-current[i])<.0001),'visible jump at '+h);
+  }
+ }
+});
 
 test('old single-player presets start moving, while film and festival clocks remain fixed',()=>{
  const a=make();
@@ -49,6 +76,17 @@ test('old single-player presets start moving, while film and festival clocks rem
   assert.equal(a.w.capture().weatherPhase,.37)
  }
 });
+test('each moving sky has its own projection and fixed photos reset it before the first render',()=>{
+ const a=make(),decks=[];
+ for(let s=0;s<4;s++){
+  a.set(s,0,{skyTime:'auto',skyHour:12.15,weatherPhase:.08});
+  const now=a.sample(0).deck;
+  for(const prev of decks)assert(now.some((v,i)=>Math.abs(v-prev[i])>.1));
+  decks.push(now);
+  a.fixed(s,2);
+  assert(a.deck.every(v=>v===0))
+ }
+});
 test('a suspended laptop and a late arrival draw the same four seasons, clouds and lamps',()=>{
  const a=make(),b=make();
  b.set(1,1,{skyTime:'sunset',weatherPhase:.81});
@@ -62,6 +100,8 @@ test('a suspended laptop and a late arrival draw the same four seasons, clouds a
   assert.equal(x.ground,x.season===3);
   assert.equal(x.clock,Math.floor(4+i/60)%24+'点');
   assert(x.sun.every(Number.isFinite)&&Math.abs(Math.hypot(...x.sun)-1)<1e-8);
+  const [u,v,z,veil]=x.deck;
+  assert(Math.hypot(u,v)<1+z&&veil>=0&&veil<=1,'clouds left the projected sky');
   assert(x.haze>=.0013&&x.haze<.003+.0028*x.mist);
   assert(x.mist>=0&&x.mist<=1&&x.fog===0);
   if(x.mist)assert(x.skyHour>4.7&&x.skyHour<7.65&&x.mask[0]===0);
@@ -92,7 +132,7 @@ test('season changes retain moon position and the snow bounce fades before the c
   assert.equal(at.turn,1);
   for(const adjacent of [before,after]){
    assert(Math.abs(at.bounce-adjacent.bounce)<.0001);
-   for(const k of ['sun','flow','fill'])assert(at[k].every((v,j)=>Math.abs(v-adjacent[k][j])<.0002),k);
+   for(const k of ['sun','flow','deck','fill'])assert(at[k].every((v,j)=>Math.abs(v-adjacent[k][j])<.0002),k);
   }
  }
  // A fixed winter photograph must never inherit the automatic thaw,
@@ -106,8 +146,67 @@ test('season changes retain moon position and the snow bounce fades before the c
  assert.equal(b.sample(0).turn,1);
  b.w.chooseTime('fixed');
  assert.equal(b.sample(0).turn,0);
+ assert(b.sample(0).deck.every(v=>v===0),'the moving projection leaked into the fixed sky');
  b.w.restore({skyTime:'auto',skyHour:4,autoSeason:false});
  assert.equal(b.sample(0).turn,0)
+});
+test('accumulated local time, saved time and season weights agree on the same dawn',()=>{
+ const local=make(),saved=make(),host=make();
+ for(const step of [.5,1/30,1/60])for(let s=0;s<4;s++){
+  const start=2.65,frames=Math.round((4-start)*60/step);
+  local.set(s,0,{skyTime:'auto',skyHour:start});
+  for(let i=1;i<frames;i++)local.w.update(step);
+  const before=local.sample(0),at=local.sample(0,step);
+  assert.equal(before.season,s);
+  assert.equal(at.season,(s+1)%4);
+  assert.equal(at.skyHour,4);
+  saved.set(at.season,0,at);
+  host.join(epoch+(s+1)*day);
+  for(const v of [saved.sample(0),host.sample(epoch+(s+1)*day)]){
+   assert.deepEqual(at.growth,v.growth);
+   assert.deepEqual(at.sun,v.sun)
+  }
+  assert(before.growth.every((v,i)=>Math.abs(v-at.growth[i])<.006));
+  assert.equal(local.sample(0,step).season,at.season);
+ }
+ local.set(1,0,{skyTime:'auto',skyHour:4-5e-10});
+ assert.equal(local.sample(0,1/60).season,2);
+ local.set(3,0,{skyTime:'auto',skyHour:3.99});
+ assert.equal(local.sample(0,3*day+.6).season,3);
+});
+test('bud, leaf and dormant weights cross each dawn continuously and match on a late join',()=>{
+ const early=make(),late=make();
+ early.join(epoch-170);
+ for(let season=0;season<4;season++){
+  const boundary=epoch+season*day;
+  let last=null;
+  for(let dt=-100;dt<=100;dt+=.25){
+   const t=boundary+dt,s=early.sample(t,.25),v=s.growth;
+   assert(v.every(x=>x>=0&&x<=1));
+   assert(Math.abs(v.reduce((a,b)=>a+b)-1)<1e-8);
+   if(last)assert(v.every((w,i)=>Math.abs(w-last[i])<.005));
+   if(Math.abs(dt)>80)assert.equal(v[s.season],1);
+   if(s.season===3)assert.equal(v[3],1,'winter renders only the dormant prefix');
+   if(dt===0){
+    if(season===0||season===3)assert.equal(v[3],1);
+    else assert.equal(v[season],.5);
+   }
+   if(dt%17===0){
+    late.join(t);
+    assert.deepEqual(v,late.sample(t).growth)
+   }
+   last=v;
+  }
+ }
+ // Manually frozen views return to a single palette in the same frame.
+ const shot=make();
+ shot.set(2,0,{skyTime:'auto',skyHour:4});
+ assert.deepEqual(shot.sample(0).growth,[0,.5,.5,0]);
+ shot.w.cycleSeasons(false);
+ assert.deepEqual(shot.sample(0).growth,[0,0,1,0]);
+ shot.w.cycleSeasons(true);
+ shot.w.chooseTime('fixed');
+ assert.deepEqual(shot.sample(0).growth,[0,0,1,0])
 });
 test('daybreak mist rolls in gradually and a dense local fog never leaks to a peer',()=>{
  const a=make(),b=make();
@@ -142,6 +241,42 @@ test('a warm shower becomes snow in winter. Local clocks and frame budgets canno
   const clear=a.sample(sample+100);
   assert.equal(clear.mask[0],0);assert.equal(clear.mask[1],0)
  }
+});
+test('the ground stays wet after the last drops, with faster summer drying and no state on rejoin',()=>{
+ const a=make(),b=make();
+ const tails=[];
+ for(let s=0;s<4;s++){
+  const at=(phase,h=14)=>{
+   const v={weather:'auto',weatherPhase:phase/527,skyTime:'auto',skyHour:h,autoSeason:true};
+   a.set(s,0,v);
+   return a.sample(0)
+  };
+  assert.equal(at(0).wet,0);
+  assert.equal(at(218).wet,s===3?0:1);
+  let last=1;
+  for(let phase=220;phase<=359;phase++){
+   const {wet,mask}=at(phase);
+   assert(wet>=mask[0]&&wet<=last&&wet>=0&&wet<=1);
+   if(phase>=249)assert.equal(mask[0],0);
+   last=wet;
+  }
+  assert.equal(last,0);
+  const dry=at(276),dark=at(276,23);
+  if(s<3)assert(dark.wet>dry.wet&&dry.wet>.01&&dry.wet<.56);
+  else assert.equal(dark.wet,0);
+  tails.push(dry.wet);
+  assert.equal(at(265,4).wet,0);
+ }
+ assert(tails[0]>tails[2]&&tails[2]>tails[1]);
+ a.join(epoch);b.join(epoch);
+ const t=epoch+day*2+100,now=t+(527+259-t%527)%527;
+ a.sample(now-50);
+ const late=b.sample(now,1900);
+ assert(late.wet>.3&&late.mask[0]===0);
+ assert.deepEqual(a.sample(now),late);
+ b.w.preview();b.w.chooseSky('clear');
+ assert.equal(b.sample(now+1).wet,0);
+ b.w.resume();assert.equal(b.sample(now+2).wet,a.sample(now+2).wet)
 });
 test('local previews expire, an event can borrow the sky and disconnect restores personal time',()=>{
  const a=make(),w=a.w,b=make(),saved=w.capture();

@@ -11,7 +11,8 @@ const assert=require('node:assert/strict');
 const root=path.join(__dirname,'..');
 const read=name=>fs.readFileSync(path.join(root,name),'utf8');
 const context=vm.createContext({
-  THREE:require(path.join(root,'assets/three.min.js')),
+  // Three checks the exact typed array constructor for normalized data.
+  THREE:require(path.join(root,'assets/three.min.js')),Int16Array,
   WORLD:JSON.parse(read('assets/world.json')),
   atob:s=>Buffer.from(s,'base64').toString('latin1'),
   // Only the browser lookups in player.js need stand-ins. The movement,
@@ -38,15 +39,24 @@ function local([x,y,z]){
 const dist=(a,b)=>hypot(a[0]-b[0],a[1]-b[1],a[2]-b[2]);
 const point=p=>p.map(k=>k.toFixed(3)).join(', ');
 const metal=[],caps=[],finials=[];
+const white=B.frame(-462,-374,.267,terrain(-363,-324)),whiteRails=[],northJoints=[];
 const branches=[],cornerPosts=[],trackEnds=[];
 const braces=[],lids=[],haihanCrossing=[],markers=[];
+const zebraPanels=[],masts=new Map();
 const pavilion=B.frame(-379.75,-339.50,-.923,B.g(-363,-324));
 function toWalk([X,Y,Z]){
  return [(X-pavilion.x)*pavilion.c-(Z-pavilion.z)*pavilion.s,Y-pavilion.y,
          (X-pavilion.x)*pavilion.s+(Z-pavilion.z)*pavilion.c]
 }
 const originalBeam=Builder.prototype.beam,originalBox=Builder.prototype.box;
+function northJoint([x,,z]){
+  const u=(x-white.x)*white.c-(z-white.z)*white.s,v=(x-white.x)*white.s+(z-white.z)*white.c;
+  if(abs(u-1.18)<2.2&&v<-7&&v>-10)northJoints.push([u,v]);
+}
 Builder.prototype.beam=function(a,b,w,d,c,m,rod){
+  if(w===.142||c==='#968a80')for(const end of [a,b])northJoint(this.wp(end));
+  if(this.x===white.x&&this.z===white.z&&a[0]<-4&&abs(abs(a[2])-2.34)<.05)
+    whiteRails.push({a,b,w,m,band:detail()});
   if(c==='#bfa076'&&m==='wood'&&w===.061&&d===.072)braces.push([this.wp(a),this.wp(b)]);
   if(m==='metal'&&!rod){
     const p=local(this.wp(a)),q=local(this.wp(b));
@@ -58,9 +68,17 @@ Builder.prototype.beam=function(a,b,w,d,c,m,rod){
   }
   return originalBeam.apply(this,arguments);
 };
+const originalCylinder=Builder.prototype.cyl;
+Builder.prototype.cyl=function(x,y,z,r0,r1,h,c,s,m){
+  if(r0===.031&&r1===.051&&m==='metal')masts.set(this,{x,z,r:r1,bottom:y-h/2,top:y+h/2,band:detail(),clamps:[]});
+  return originalCylinder.apply(this,arguments);
+};
 Builder.prototype.box=function(x,y,z,w,h,d,c,a,m){
-  if(c==='#1c609b'&&w===.649&&h===.651&&hypot(this.x+295,this.z+439)<4)
-    haihanCrossing.push(this);
+  if(c==='#1c609b'&&w===.649&&h===.651){
+    if(hypot(this.x+295,this.z+439)<4)haihanCrossing.push(this);
+    zebraPanels.push({frame:this,z,y,h,d,band:detail()});
+  }
+  if(w===.511&&m==='metal'&&masts.has(this))masts.get(this).clamps.push({y,z,d});
   if(w===1.083&&h===.96&&d===.411)markers.push(this);
   if(m==='metal'&&c==='#bcc1bf'&&h===.058&&d===.094){
     for(const k of [-1,1]){
@@ -73,10 +91,14 @@ Builder.prototype.box=function(x,y,z,w,h,d,c,a,m){
   if(w===.206&&h===.119&&d===.172&&m==='metal')caps.push(local(this.wp([x,y,z])));
   return originalBox.apply(this,arguments);
 };
+const originalFace=Builder.prototype.face;
+Builder.prototype.face=function(p,c,m){
+  if(c==='#b9ab9e')for(const q of p)northJoint(this.wp(q));
+  return originalFace.apply(this,arguments);
+};
 buildLake(B);
 const {scene,ticks}=vm.runInContext('({scene,ticks})',context);
 const beforeAvenue=ticks.length;
-const originalFace=Builder.prototype.face;
 Builder.prototype.face=function(p,c,m){
   if(c==='#626861'&&m==='metal'){
     assert.equal(detail(),2);
@@ -88,6 +110,24 @@ try{buildAvenue(B)}finally{Builder.prototype.face=originalFace}
 Builder.prototype.beam=originalBeam;
 Builder.prototype.box=originalBox;
 
+// The lane near the inspection cover meets the terrain within millimetres.
+// Above the retaining wall and canal, keep the actual elevated walking deck.
+{
+  const T=context.THREE;
+  assert.equal(B.raisedLanes.length,2);
+  const [east,canal]=B.raisedLanes.map(g=>new T.Mesh(g));
+  for(const [mesh,x,z,rise] of [[east,-402.827,-440.369,.005],
+      [east,-400.268,-438.528,.411],[canal,-294.38,-157.726,.528]]){
+    const ray=new T.Raycaster(new T.Vector3(x,20,z),new T.Vector3(0,-1,0));
+    const [hit]=ray.intersectObject(mesh);
+    assert(hit&&hit.normal.y>.95&&abs(hit.point.y-terrain(x,z)-rise)<.004,'车道补面缺失或错层');
+  }
+  for(const {geometry:g} of [east,canal]){
+    assert(g.attributes.position.count<g.index.count/2,'相邻补面应共用顶点');
+    assert(g.attributes.normal.array.every(Number.isFinite));
+  }
+}
+
 // The two climbing-rose runs keep their colour throughout the year.
 {
   const groups=['蔷薇花墙','蔷薇复叶','花墙薄雪'].map(name=>scene.getObjectByName('修远路 · '+name));
@@ -97,20 +137,133 @@ Builder.prototype.box=originalBox;
   const cover=snow.geometry;
   assert(cover.attributes.position.array.every(Number.isFinite));
   assert(cover.index.count>0&&cover.index.count<30000,'积雪细节超出预算');
-  const update=(season,x=-405,indoor='')=>{
-    for(const tick of ticks.slice(beforeAvenue))tick(0,.016,{season,x,z:-447,indoor});
+  const atlas=flowers.material.uniforms.uRose.value;
+  assert.equal(atlas,leaves.material.uniforms.uRose.value);
+  assert(atlas.generateMipmaps&&atlas.image.data.byteLength<=32768);
+  const update=(season,x=-405,indoor='',seasonTurn=0)=>{
+    for(const tick of ticks.slice(beforeAvenue))tick(0,.016,{season,x,z:-447,indoor,seasonTurn});
     return groups.map(g=>g.visible);
   };
+  const sizes=[];
   for(const season of [3,0,1,2,3]){
     assert.deepEqual(update(season),[true,true,season===3]);
+    if(sizes[season])assert.deepEqual(sizes[season],[flowers.count,leaves.count]);
+    sizes[season]=[flowers.count,leaves.count];
     assert.equal(snow.geometry,cover);
-    const near=flowers.geometry;
+    const near=[flowers.geometry,leaves.geometry];
     assert.deepEqual(update(season,-465),[true,true,false]);
-    assert.notEqual(near,flowers.geometry);
+    for(const [i,g] of near.entries()){
+      const far=groups[i].geometry;
+      assert.notEqual(g,far);
+      assert.equal(g.attributes.cane,far.attributes.cane);
+      assert.equal(g.attributes.position,far.attributes.position);
+      assert(far.index.count<g.index.count*.5);
+      assert.equal(groups[i].material.uniforms.uTrellis.value.y,1);
+    }
     assert.deepEqual(update(season,-590),[false,false,false]);
     assert.deepEqual(update(season,-405,'five'),[false,false,false]);
   }
-  console.log('彩虹桥北侧四季花墙',flowers.count,'朵，冬季薄雪',cover.index.count/3,'个三角面');
+  for(const i of [0,1]){
+    assert(sizes[3][i]>sizes[1][i]*.31&&sizes[3][i]<sizes[2][i]&&sizes[2][i]<sizes[1][i]);
+    const g=groups[i],{cane,distant}=g.geometry.attributes;
+    assert(cane.isInstancedBufferAttribute&&cane.normalized);
+    let order=0;
+    for(let k=0;k<cane.count;k++){
+      const rank=cane.getW(k)*(i?-1:1);
+      assert(rank>order&&rank<=1&&Math.hypot(cane.getX(k),cane.getY(k),cane.getZ(k))<.8);
+      order=rank;
+    }
+    update(3,-405,'',.65);
+    assert(Math.abs(snow.material.opacity-.35)<1e-6);
+    const idx=g.geometry.index.array;
+    let keep=0;
+    // A triangle is removed only after it has closed down onto an
+    // edge or a point. Measure the GPU targets, including inner petals.
+    for(let j=0;j<idx.length;j+=3){
+      const [a,b,c]=[0,1,2].map(k=>new context.THREE.Vector3().fromBufferAttribute(distant,idx[j+k]));
+      if(b.sub(a).cross(c.sub(a)).lengthSq()>1e-12)keep+=3;
+    }
+    update(3,-465);
+    assert.equal(g.geometry.index.count,keep);
+  }
+  assert.deepEqual(update(3,-405,'',1),[true,true,false]);
+  // Reuse the normal draw entry, including the finally path after an
+  // interrupted capture. No static stage or WebGL context is needed.
+  const T=context.THREE,camera=vm.runInContext('camera',context),renderer={};
+  const draw=vm.runInNewContext(read('src/sight.js')+'\ncampusSight.draw',{
+    B,T,camera,scene,renderer,solidMat:{},viewBoxMaterial:{},staticStage:{children:[]},
+    sceneryIndex:null,indoor:'',mat4:()=>new T.Matrix4(),floor:Math.floor,min:Math.min,max,abs
+  });
+  const streams=g=>[g.instanceMatrix,g.instanceColor,g.geometry.attributes.cane];
+  const plants=[flowers,leaves],source=plants.map(streams),view=new T.Frustum();
+  const lens=new T.Matrix4(),m=new T.Matrix4(),clip=new T.Vector4();
+  // Test all seasons at once. Project the world clipping planes into
+  // each rejected instance. A single plane must exclude both LOD poses,
+  // the fork and the complete envelope of closed and lifted petals.
+  function outside(g,i,attrs){
+    const {position,distant}=g.geometry.attributes,cane=attrs[2],flower=g===flowers;
+    m.fromArray(attrs[0].array,i*16).transpose();
+    planes:for(const {normal:n,constant} of view.planes){
+      const {x,y,z,w}=clip.set(n.x,n.y,n.z,constant).applyMatrix4(m);
+      if(w+12*(x*cane.getX(i)+y*cane.getY(i)+z*cane.getZ(i))>=0)continue;
+      for(const p of [position,distant])for(let j=0;j<p.count;j++){
+        const side=x*p.getX(j)+y*p.getY(j);
+        if(w+z*p.getZ(j)+(flower?max(0,side)+max(0,z*.1):side)>=0)continue planes
+      }
+      return true
+    }
+    return false
+  }
+  const shadow=new T.OrthographicCamera(),second=camera.clone();
+  function inspect(cam,cancel=false){
+    const before=plants.map(g=>g.count),state=[];
+    renderer.render=()=>{
+      if(cancel)throw Error('cancel capture');
+      view.setFromProjectionMatrix(lens.multiplyMatrices(cam.projectionMatrix,cam.matrixWorldInverse));
+      for(const [k,g] of plants.entries()){
+        const raw=source[k],live=streams(g),count=g.visible?g.count:0;
+        state.push(count,...live.map(a=>a.version));
+        if(cam===shadow)assert.equal(count,before[k]);
+        let j=0;
+        for(let i=0;i<before[k];i++){
+          if(j===count||live[2].getW(j)!==raw[2].getW(i)){
+            assert(outside(g,i,raw),'漏画花枝 '+i);
+            continue
+          }
+          for(let t=0;t<3;t++){
+            const a=raw[t],b=live[t],n=a.itemSize;
+            assert.equal(a.normalized,b.normalized);
+            for(let h=0;h<n;h++)assert.equal(a.array[n*i+h],b.array[n*j+h]);
+          }
+          j++
+        }
+        assert.equal(j,count,'花梗与花簇顺序错位')
+      }
+    };
+    if(cancel)assert.throws(()=>draw(cam),/cancel capture/);
+    else draw(cam);
+    for(const [k,g] of plants.entries()){
+      assert(g.visible);assert.equal(g.count,before[k]);
+      streams(g).forEach((a,t)=>assert.equal(a,source[k][t]))
+    }
+    return state
+  }
+  for(const season of [0,2,3,1]){
+    update(season,-397);
+    camera.position.set(-397,8.4855,-448);camera.near=.18;
+    camera.lookAt(-451.3,16.3225,-419.8);camera.fov=41.3;camera.aspect=16/9;
+    camera.updateProjectionMatrix();camera.updateMatrixWorld();
+    second.copy(camera);second.rotateY(1.37);second.aspect=9/16;
+    second.updateProjectionMatrix();second.updateMatrixWorld();
+    const a=inspect(camera);
+    assert(a[0]>0&&a[0]<flowers.count*.6&&a[4]>0&&a[4]<leaves.count*.6);
+    inspect(second,true);inspect(second);inspect(shadow);
+    assert.deepEqual(inspect(camera),a,'换镜后主视图重复上传');
+    update(season,-465);
+    camera.position.x=-465;camera.lookAt(-402,8.1,-451);camera.updateMatrixWorld();
+    inspect(camera)
+  }
+  console.log('彩虹桥北侧四季花簇与复叶',sizes,'冬季薄雪',cover.index.count/3,'个三角面');
 }
 
 // The photos place the lookout west of the naval school. Check the
@@ -142,6 +295,18 @@ Builder.prototype.box=originalBox;
   assert(sign&&sign.slope< -1,'铭牌未贴合斜面');
   assert.equal(haihanCrossing.length,1,'海涵楼过街标志缺失');
   assert.equal(markers.length,1);
+  assert.equal(zebraPanels.length,18,'missing crossing panel');
+  for(const {frame,y,z,h,d,band} of zebraPanels){
+    const mast=masts.get(frame);
+    assert(mast&&mast.bottom<=frame.g(mast.x,mast.z),'crossing mast hangs above the bank');
+    assert(mast.band===band&&band===8,'mast and sign would disappear at different distances');
+    assert(mast.z+mast.r<z-d/2,'mast passes through the painted face');
+    assert.equal(mast.clamps.length,2);
+    for(const rail of mast.clamps){
+      assert(rail.y>y-h/2&&rail.y<y+h/2&&rail.y<mast.top,'rail misses mast or panel');
+      assert(rail.z+rail.d/2<z-d/2,'rear channel visible through sign');
+    }
+  }
   const mast=haihanCrossing[0],marker=markers[0];
   // Verify the actual two sight lines. The plaque should face a walker
   // at the zebra and the crossing sign should face northbound traffic.
@@ -170,7 +335,7 @@ Builder.prototype.box=originalBox;
   const lane=world.roads.find(r=>r.id===544369563);
   const [[x,z],[u,v]]=lane.p.slice(2,4);
   const f=B.frame(x,z,atan2(u-x,v-z)),face=Builder.prototype.face;
-  let ribs=0,slots=0;
+  let ribs=0,slots=0,sills=0;
   Builder.prototype.face=function(p,c,m,...args){
     if(m==='metal'&&detail()===2){
       for(const [a,y,b] of p){
@@ -179,12 +344,25 @@ Builder.prototype.box=originalBox;
       }
       ribs++;
     }
+    if(m==='granite'){
+      assert.equal(detail(),1);
+      // Sample both seams and the diagonal across the sloping slab.
+      for(const [i,j] of [[0,1],[3,2],[0,2]]){
+        const [a,y,b]=p[i],[u,v,w]=p[j];
+        for(let k=0;k<=8;k++){
+          const t=k/8,x=a+t*(u-a),z=b+t*(w-b),h=y+t*(v-y)-this.g(x,z);
+          assert(x>0&&x<=.275&&h>.010&&h<.018,'桥口花岗岩越出路缘或脱离坡面');
+        }
+      }
+      sills++;
+    }
     if(c==='#303536')slots++;
     return face.call(this,p,c,m,...args);
   };
   try{fifthGutter(B)}finally{Builder.prototype.face=face}
   assert.equal(detail(),0);
   assert.equal(slots,6);
+  assert.equal(sills,19);
   assert(ribs>350&&ribs<500,'排水篦缺失或近景细节超预算');
   for(let i=0;i<=200;i++)for(let k of [-1,0,1])
     assert(f.free(k*(lane.w/2-.5),14+i*.09,.34),'五食堂东侧车道受阻');
@@ -301,7 +479,52 @@ const towpaths=groundPaint.filter(({p,type,w})=>w===3.55&&type==='path'&&
   p.some(([x,z])=>hypot(x-site.x,z-site.z)<15.08));
 assert.equal(towpaths.length,2,'两岸应各有一条桥下步行道');
 for(const {p} of towpaths)bothWays('桥下河岸',p,[0,.74,-.74]);
-bothWays('白色步桥',B.frame(-462,-374,.267).coords([[-21.4,0],[39.58,0]]),[0,1.21,-1.21]);
+bothWays('白色步桥',white.coords([[-21.4,0],[39.58,0]]),[0,1.21,-1.21]);
+// The gutter is 649 mm wide. A white stair cheek used to cross it and
+// stick up through the asphalt, while the other end vanished under turf.
+{
+  const lane=B.data.roads.find(r=>r.id===544369563),[u,v]=lane.p.slice(2,4);
+  const distance=vm.runInContext('segD2',context);
+  for(const {a,b,w} of whiteRails)for(const [x,,z] of [a,b])
+    assert(Math.sqrt(distance(...white.pt(x,z),u,v))>lane.w/2+.649+w/2,'白桥构件穿入排水沟');
+  for(const side of [-1,1]){
+    for(const mat of ['metal','lit']){
+      const bars=whiteRails.filter(t=>t.a[2]*side>0&&t.m===mat&&(mat==='lit'||t.w===.079));
+      assert(bars.length>=2&&bars.every(t=>t.band===8),'白桥西端栏杆或灯带缺段');
+      for(let j=1;j<bars.length;j++)assert(dist(bars[j-1].b,bars[j].a)<.001,'白桥灯带或栏杆断开');
+    }
+    let falls=0,h=white.floor(-14,0);
+    for(let i=0;i<=200;i++){
+      const x=-14+i*.05,z=side*2.16,y=white.floor(x,z);
+      assert(abs(y-white.floor(x,0))<.001&&y>white.g(x,z)+.012,'白桥台阶被坡地吞没');
+      assert(!white.free(x,side*2.34,.05)&&h>=y&&h-y<.156,'白桥护栏缺碰撞或踏步异常');
+      if(h-y>.01)falls++;
+      h=y;
+    }
+    assert.equal(falls,14,'西端平台与桥面之间须有完整的 13 级踏步');
+  }
+}
+// The hillside shoulder is higher than the river edge on each side.
+// Keep every column of the paved apron above the grass and walk it both ways.
+assert(northJoints.every(([,v])=>v<=-9.229),'伸缩缝或路缘石穿入北坡脚');
+for(const d of [-1,1]){
+  for(const edge of [-.071,.071])
+    assert(northJoints.some(([u,v])=>hypot(u-1.18-2.1*d-edge,v+9.23)<.002),'北坡路缘石与栏脚脱开');
+  const reach=d<0?9.23:11.92;
+  for(let x=-.88;x<3.27;x+=.047){
+    const clearance=white.floor(x,reach*d)-white.g(x,reach*d);
+    assert(clearance>.006&&clearance<.012,'坡脚与河岸路面高差异常');
+  }
+  bothWays('白桥两侧河岸',white.coords([[1.18,0],[1.18,(reach+.71)*d]]),[-1.62,0,1.62]);
+  for(const x of [-.76,1.18,3.12]){
+    let y=white.floor(x,7*d);
+    for(let s=7.05;s<reach;s+=.05){
+      const h=white.floor(x,s*d);
+      assert(h>white.g(x,s*d)+.006&&abs(h-y)<.015,'白桥坡脚穿地或行走面脱节');
+      y=h;
+    }
+  }
+}
 for(const z of [-479.71,-585.68]){
   bothWays('红色木步桥',[[northRiverEdge(z-1.5,-1)-7.26,z-1.71],[northRiverEdge(z+1.5,1)+7.35,z+1.77]],[0,.74,-.74]);
 }

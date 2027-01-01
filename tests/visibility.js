@@ -10,6 +10,7 @@ window.inspectVisibility=()=>{
  const plants=new Map();
  for(const [id,row] of savedMeshes.entries()){
   const o=row.obj,kind=o.userData.probeKind;
+  if((row.lod===5||row.lod===7)&&row.rounded)fail(id,'canopy cell overlaps rounded detail');
   if(!kind?.startsWith('dut-plant-'))continue;
   let radius=0;
   for(let j=0;j<o.count;j++){
@@ -131,6 +132,14 @@ window.inspectVisibility=()=>{
       if(Math.hypot(placement.elements[12]-x,placement.elements[14]-z)<=17)nearby=true;
      }
      if(!nearby)level=1;
+    }
+    if(!level&&q===2&&!s&&!mirror&&a.rounded[4]&&o.userData.probeKind==='dut-plant-shrub'){
+     for(let n=0;n<o.count;n++){
+      o.getMatrixAt(n,placement);
+      if(axis.setFromMatrixPosition(placement).distanceTo(p)<Math.sqrt(26)){
+       level=4;break
+      }
+     }
     }
     if(o.geometry!==a.rounded[level])fail(i,'curved details')
    }
@@ -368,7 +377,11 @@ function inspectCanopies(){
        (u[p+5]&3)!==y+1||(u[p+6]&7)!==x||(u[p+7]&3)!==y+1)throw Error('Grove tile encoding');
     for(let i=p;i<p+8;i+=2){
      const dx=(u[i]>>3)&7,dy=(u[i+1]>>2)&7,dz=(u[i]>>6)|((u[i+1]>>3)&4);
-     if(u[i+1]>63||dx===4||dy===4||dz===4)throw Error('Grove precision bits')
+     // The next bit belongs to the winter draw range. Check all four
+     // corners, including near-only sprays after the last dormant fork.
+     const seasonal=row.lod===5&&p/8*6>=row.bareCount;
+     if((u[i+1]>>6)!==+seasonal)throw Error('Grove seasonal flag');
+     if(dx===4||dy===4||dz===4)throw Error('Grove precision bits')
     }
    }
   }
