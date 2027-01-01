@@ -270,9 +270,8 @@ for(const size of [1024,1536]){
  function checkView(cam){
   cam.updateMatrixWorld();pv.multiplyMatrices(cam.projectionMatrix,cam.matrixWorldInverse);
   const old=originalArc();select(cam);
-  assert.equal(g.index.array,ids);
-  assert.deepEqual(ids.subarray(0,n),ordered);
-  assert.deepEqual(ids.subarray(n),ordered);
+  assert(g.index.array===ids&&ids.length===2*n);
+  for(let i=0;i<n;i++)if(ids[i]!==ordered[i]||ids[i+n]!==ordered[i])assert.fail('Horizon index '+i);
   const {start,count}=g.drawRange;
   assert(count>=0&&start>=0&&start<n&&count<=n&&start+count<=ids.length&&!(start%3||count%3));
   assert(count<=old.count,'Horizon grew');
