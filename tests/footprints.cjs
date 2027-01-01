@@ -73,3 +73,69 @@ assert.equal(frame.w,0);
 step(22.8,-10);step(23,-9.8);
 assert.equal(frame.w,0,'no old mark when the season changes');
 console.log('PASS   snow tracks, planted shoes, tyre grade, movement, fading and reuse');
+
+// Exercise the WebGL2 path with a CPU texture unit. Mirror the bundled
+// renderer's full first bind, version checks and unpack stride on subimages.
+{
+ const u={},q={...p,bike:false},rowLength=3314;
+ let stride=0,lost=false,interrupt=false,version=0,pixels,transfers=0,total=0,strip,offset;
+ const gl={
+  UNPACK_ROW_LENGTH:rowLength,isContextLost:()=>lost,
+  pixelStorei(k,v){assert.equal(k,rowLength);stride=v}
+ };
+ function bind(tex){
+  if(version===tex.version)return;
+  assert(tex.version>0);
+  version=tex.version;pixels=tex.image.data.slice()
+ }
+ const renderer={capabilities:{isWebGL2:true},getContext:()=>gl,
+  copyTextureToTexture(pos,src,tex){
+   bind(tex);
+   strip??=src;offset??=pos;
+   assert.equal(strip,src);assert.equal(offset,pos);
+   if(interrupt)throw Error('interrupted upload');
+   const {width:w,height:h,data}=src.image,{x,y}=pos;
+   const pitch=stride||w;
+   assert(w>0&&h>0&&x>=0&&y>=0&&x+w<=512&&y+h<=512);
+   assert.equal(data.buffer,tex.image.data.buffer,'no staging copy');
+   assert.equal(data.length,2*((h-1)*pitch+w));
+   for(let j=0;j<h;j++)pixels.set(data.subarray(2*j*pitch,2*(j*pitch+w)),2*((y+j)*512+x));
+   total+=2*h*w;transfers++
+  }
+ };
+ const subject=Function('WORLD','THREE','renderer',code+'\nreturn snowTracks')(require('../assets/world.json'),T,renderer);
+ subject.bind((key,value)=>u[key]={value});
+ let time=0;
+ function tick(dx,dz,enabled=true,dt=.2){
+  q.x+=dx;q.z+=dz;time+=dt;
+  subject.begin(q,time,enabled,false);subject.finish(q);
+  const tex=u.uTreads.value;
+  assert.equal(stride,0,'restore unpack state');
+  if(strip)assert.equal(strip.image.data,null);
+  if(!tex||lost)return;
+  bind(tex);
+  assert(Buffer.from(pixels.buffer).equals(Buffer.from(tex.image.data.buffer)),'every texel must match after each draw')
+ }
+ for(let i=0;i<24;i++)tick(.78,0);
+ const moving=transfers;
+ tick(0,0);tick(0,0);
+ assert.equal(transfers,moving);
+ tick(0,0,false);
+ assert.equal(u.uTreadFrame.value.w,0);
+ q.bike=true;q.facing=0;
+ for(let i=0;i<18;i++)tick(0,.7);
+ subject.reset();tick(.4,0);tick(.4,0);tick(.9,0);
+ renderer.capabilities.isWebGL2=false;tick(.8,.3);
+ renderer.capabilities.isWebGL2=true;tick(.7,.4);
+ lost=true;tick(.7,.2);lost=false;version=0;tick(0,0);
+ version=0;tick(.8,.4); // first bind after restoration is a partial update
+ const beforeInterrupt=transfers;
+ interrupt=true;tick(.6,.1);
+ assert.equal(stride,0);assert.equal(strip.image.data,null);
+ interrupt=false;tick(0,0);tick(0,0,true,19);
+ assert.equal(u.uTreadFrame.value.w,0);
+ tick(.5,.6);
+ assert.equal(transfers,beforeInterrupt,'retain full upload fallback after a rejected subimage');
+ assert(transfers>35&&total<transfers*512*512,'update small regions of RG8');
+}
+console.log('PASS   snow subimages, stale region removal, fallback and recovery');

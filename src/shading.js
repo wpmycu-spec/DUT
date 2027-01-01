@@ -48,6 +48,7 @@ function makeNoise(){
 const grain=makeNoise();
 reg('uFacePalette',null);reg('uGrain',grain);reg('uTime',0);reg('uSun',V3(1,1,1).normalize());
 reg('uWeather',new T.Vector4(0,0,0,0)); // rain, cloud, particle override, solar cycle
+reg('uWet',0);
 reg('uFogDensity',0);reg('uMorningMist',0);reg('uSeasonTurn',0);
 for(let k of ['uZenith','uHorizon','uDirect','uAmbient','uHaze','uGround'])reg(k,V3());
 for(let k of ['uSeason','uNight','uEvening','uIndoor','uPhoto','uReflection','uLow','uShadowOn','uClip','uLevel'])reg(k,0);
@@ -155,7 +156,7 @@ const porchLights=(()=>{
   const refresh=dist2(cx,cz,p.x,p.z)>8*8||grid.items.length!==glows.length;
   if(refresh)gather(p);
   const moved=refresh||!enabled||!last.equals(p);
-  const wet=season===3||uniforms.uWeather.value.x>=.001;
+  const wet=season===3||uniforms.uWet.value>=.001;
   if(wet)camera.getWorldDirection(look);
   if(moved||wet!==lastWet||wet&&(look.x!==forwardX||look.z!==forwardZ)){
    reflections(p,wet);lastWet=wet;forwardX=look.x;forwardZ=look.z
@@ -247,14 +248,23 @@ async function maskTex(canvas,channel,aniso,checkpoint){
 // the decoded source lets Three recreate the texture after context loss.
 reg('uCloud',null);
 const cloudFlow=reg('uFlow',new T.Vector4(1,0,0,1)).value;
+const cloudDeck=reg('uCloudDeck',new T.Vector4(0,0,0,0)).value;
 const paneMip=reg('uPaneMip',1.88);
 let cloudBearing=0;
 reg('uSkyTime',0);
-function cloudDrift(seconds=elapsed){
+function cloudDrift(seconds=elapsed,moving=uniforms.uWeather.value.w){
  setU('uSkyTime',seconds);
  // Limit angular drift so the baked bright edges remain on the sun side.
  const a=cloudBearing+.156*sin(seconds*.00335);
  cloudFlow.x=cos(a);cloudFlow.y=sin(a);
+ // The horizon stays on the rim of the atlas. Keep the length of the
+ // drift below 1 + z so every direction above it remains inside too.
+ // A low summer bank gives way to higher, wind-sheared autumn cloud.
+ const {x,y,z,w}=growth,live=moving*(1-uniforms.uBlueHour.value);
+ const west=sin(seconds*.00271),north=sin(seconds*.00193);
+ cloudDeck.set(.26*x-.056*y-.165*z-.096*w+.11*west,
+               .281*x+.08*y+.32*z-.34*w+.076*north,
+               -.13*x+.11*y-.118*z-.19*w,.407*x+.749*z+.87*w).multiplyScalar(live);
  // At the centre of a perspective image a pixel subtends 2/(h*f).
  // The half-width of the cloud projection cancels that factor of two.
  // Use the actual backing store, including dynamic scaling and photos.
@@ -286,7 +296,7 @@ async function prepareSky(){
 // reflection and material, including Three's dynamic characters. Heights
 // are chosen for the campus latitude in a playable part of each season.
 const daylight=[
- ['#397eb6','#fbf5ed','#fff6e9','#cbe1f3','#d6e3ed','#c5b69e',[.52,.79,.69],0,0],
+ ['#3479b5','#fcf1df','#fff2df','#c8e1f6','#d8e5ec','#c1b194',[.52,.79,.69],0,0],
  ['#476da5','#ffe5db','#ffd1ac','#bfd3f5','#ead8de','#c48f79',[-.86,.376,.117],0,.91],
  ['#2a4077','#fac6c1','#ffaf7e','#a5b7e1','#b7a4bd','#966c71',[-.97,.128,-.096],.49,.78],
  ['#07132c','#475a7d','#a6bfff','#7391c2','#405070','#4a4667',[.22,.77,-.56],1,0]
@@ -295,9 +305,9 @@ const daylight=[
 // Use a clearer vault in July and a little more amber in the October sun.
 const morningLight=[
  daylight[0],
- ['#286fae','#e2f3f8','#fff8f1','#c4e0f5','#cce2ec','#b7b29b',null,0,0],
- ['#396fa8','#fff1d9','#ffefdc','#cadff6','#e8e2d9','#c4ad91',null,0,0],
- ['#467ab9','#f1f6fb','#fff1df','#cee3ff','#d8e3f1','#c8d5ea',null,0,0]
+ ['#1c629f','#daf3f9','#fff6e6','#b0d7f2','#b9dbe7','#a9b393',null,0,0],
+ ['#285f9c','#fff0cf','#ffe9c4','#bfd9f5','#e4ddca','#c9a578',null,0,0],
+ ['#325fad','#f6f3fa','#ffe8cc','#c1d9ff','#ccdeef','#b6cce7',null,0,0]
 ];
 // Looking across the lake from its east bank, summer's long evening puts
 // the low sun north of west. Move the light south in autumn and cool the
@@ -316,25 +326,51 @@ const winterEvenings=[null,
  ['#041331','#516f9f','#c3ddff','#8eb4f8','#496396','#375387',[-.84,.384,.564],1,0]
 ];
 const eveningLight=[daylight,summerEvenings,autumnEvenings,winterEvenings];
-const cloudOpacity=[.9,1,.813,.887];
+const cloudOpacity=[.903,1,.778,.838];
 const seasonalSun=[
  [.53,.91,.68], [.52,1.18,.65], [.54,.756,.724], [.49,.466,.804]
 ];
 // The timetable has three daytime lighting cues. They share the original
 // four saved periods. Move the sun from east, through south to south-west,
 // with longer ground shadows in winter. These are art-directed game times.
+// The maritime haze over summer lawns, amber late autumn and the cool
+// ground bounce of snow all affect shadow, water and glass at the same
+// time. Share the swatches between a saved shot and the moving clock.
 const schoolLight=[null,
  {label:'清晨',sun:[[.94,.54,.27],[.96,.68,.17],[.93,.46,.32],[.87,.283,.47]],
-  sky:['#5086b8','#fff3e4','#ffe0b5','#c3dbf8','#e3e4e4','#c1a58c',null,0,.245]},
+  sky:[
+   ['#4c80b5','#fff3de','#ffdeb0','#c9def7','#e5e1d9','#c3a481'],
+   ['#397ab2','#f8f1dc','#ffe7bf','#badbed','#d0e5eb','#b9b295'],
+   ['#345f99','#ffe2b6','#ffd28b','#bcd9f4','#e6d8c7','#c99368'],
+   ['#3c62a4','#ffe8dc','#ffce9b','#b7d5ff','#dae0ef','#b9c5db']
+  ].map(c=>[...c,null,0,.245])},
  {label:'正午',sun:[[.03,1.12,.66],[.06,1.52,.56],[.025,.96,.72],[.024,.559,.793]],
-  sky:['#3977b9','#f6f9ff','#fffaf2','#c9dff4','#d5e3f0','#bcab97',null,0,0]},
+  sky:[
+   ['#3171b3','#f5f8fa','#fff9e7','#c3dbf1','#d3e3ee','#b7ab8f'],
+   ['#155795','#e0f6f7','#fffaef','#b4d8f3','#bedce5','#a3b394'],
+   ['#225b99','#fff2dc','#ffecd2','#b4d6ef','#d8d9d5','#bea27e'],
+   ['#2b5ca8','#e9f2ff','#ffecd8','#b1d2f9','#cbdbed','#b4ccea']
+  ].map(c=>[...c,null,0,0])},
  {label:'午后',sun:[[-.46,.975,.682],[-.45,1.23,.63],[-.48,.807,.719],[-.438,.482,.805]],
-  sky:['#417eba','#faf8f1','#fff0d9','#cbdef5','#dce3ea','#c2ac94',null,0,.065]}
+  sky:[
+   ['#3677ac','#fdf7e6','#ffebcf','#c5dcf3','#dce4e7','#c1aa8d'],
+   ['#1e66a4','#eaf7f0','#fff1dc','#b1d6eb','#c9e0e6','#adb393'],
+   ['#2d619e','#ffecca','#ffdda5','#b1cef1','#e0d5c1','#bf9468'],
+   ['#2e5699','#ffece1','#ffd3a4','#b7d0f4','#ccd9ed','#afbfdf']
+  ].map(c=>[...c,null,0,.065])}
 ];
 let sunSlot=0;
+// Shares of spring, summer, autumn and winter at the canopy. Unlike the
+// calendar, this can straddle dawn. A fixed photograph always has one season.
+const growth=new T.Vector4(1,0,0,0);reg('uGrowth',growth);
+function seasonGrowth(other=season,amount=0){
+ growth.set(0,0,0,0);
+ growth.setComponent(other,amount);
+ growth.setComponent(season,1-amount)
+}
 const lightKeys=['uZenith','uHorizon','uDirect','uAmbient','uHaze','uGround'];
 function lightCue(){
- return schoolLight[sunSlot]?.sky||(!period&&morningLight[season])||eveningLight[season][period]||daylight[period]
+ return schoolLight[sunSlot]?.sky[season]||(!period&&morningLight[season])||eveningLight[season][period]||daylight[period]
 }
 function setLighting(periodValue=period,slot=0){
  // In deep winter neither the turf atlas nor the autumn leaf map is
@@ -348,6 +384,7 @@ function setLighting(periodValue=period,slot=0){
   }
  }
  period=periodValue;sunSlot=period===0&&schoolLight[slot]?slot:0;
+ seasonGrowth();
  const cue=schoolLight[sunSlot],a=lightCue();
  setU('uBlueHour',+(season===3&&period===2));
  night=a[7];setU('uNight',night);setU('uSeason',season);setU('uEvening',a[8]);
@@ -358,7 +395,9 @@ function setLighting(periodValue=period,slot=0){
  const low=period===1||period===2||sunSlot===1;
  const sun=uniforms.uSun.value;
  cloudBearing=(low?atan2(1.73,-3.88):atan2(.8734,.6582))-atan2(sun.z,sun.x);
- cloudFlow.z=low?1:0;cloudFlow.w=cloudOpacity[season];cloudDrift();
+ // Rebuild a preset independently of the previous clock. A moving
+ // scene will apply its own projection after resolving this frame.
+ cloudFlow.z=low?1:0;cloudFlow.w=cloudOpacity[season];cloudDrift(undefined,0);
  sunLamp.position.copy(uniforms.uSun.value).multiplyScalar(150);
  scene.fog=new T.FogExp2(a[4],.0013);
  diffuseLight();
@@ -382,14 +421,14 @@ function diffuseLight(thaw=0){
  const bounce=clear*(season===3?.048:season===2?.047:.034);
  // Lift the underside of a crown and the faces looking away from the
  // sun. Keep the snowy reflector and the night fixtures independent.
- const shade=clear*(season===3?.245:1)*(.029+.018*dusk);
+ const shade=clear*(season===3?.245:1)*(.011+.032*dusk);
  const openWall=night*.016+snow*.012;
  const keyLight=clear*(1-u.uBlueHour.value);
  let groundGain=1;
  for(let i=0;i<3;i++){
   const sky=u.uAmbient.value.getComponent(i),ground=u.uGround.value.getComponent(i);
   const sun=u.uDirect.value.getComponent(i),horizon=u.uHorizon.value.getComponent(i);
-  const vault=i===0?-.076:i===1?.009:.108;
+  const vault=i===0?-.098:i===1?.011:.143;
   const returnLight=i===0?.081:i===1?.043:.014;
   const floor=(.194+.806*mix(ground,sky,.24))*(.389+.036*cloud+.55*shade)*open*(1+.117*snow)+sun*(.043*clear+returnLight*dry)+ground*bounce;
   const wall=(.194+.806*mix(ground,sky,.65))*(.536+.028*cloud+.023*night+shade)*open*(1+.18*snow);
@@ -450,9 +489,9 @@ float fogTransmission(float metres){
 `;
 const sharedGL=terrainLevelGL+fogGL+`
 uniform sampler2D uGrain, uSunMap, uAO, uStreet;
-uniform vec4 uWeather;
+uniform vec4 uWeather,uGrowth;
 uniform float uTime,uNight,uEvening,uSeason,uIndoor,uShadowOn,uTap,uReflection,uClip,uLow;
-uniform float uFineLight,uBlueHour,uMorningMist,uSeasonTurn;
+uniform float uFineLight,uBlueHour,uMorningMist,uSeasonTurn,uWet;
 #ifdef WINTER_GROUND
 #define uSeason 3.
 #endif
@@ -462,6 +501,7 @@ uniform mat3 uShadowBasis;
 uniform mat3 uSkyFill,uSunFill;
 uniform vec4 uMapSize;
 uniform vec2 uShadowPitch;
+float snowLoad(){return uSeason>2.5?1.-uSeasonTurn:0.;}
 float hash12(vec2 p){vec3 a=fract(vec3(p.xyx)*vec3(0.1031,0.11369,0.13787));a+=dot(a,a.yzx+19.19);return fract((a.x+a.y)*a.z);}
 float no(vec2 p){return texture2D(uGrain,p*0.001953125).r;}
 // Each strike lives inside its cell, expanding and fading before the
@@ -565,6 +605,7 @@ float directShadow(vec3 p,vec3 n){
  return mix(res,1.,smoothstep(.80,1.,border));
 }
 uniform vec4 uFlow;
+uniform vec4 uCloudDeck;
 uniform sampler2D uCloud;
 uniform float uPaneMip;
 vec2 skyUV(vec3 ray);
@@ -599,7 +640,7 @@ vec3 illuminate(vec3 c,vec3 n,vec3 p,float sh,float ao){
   // In the penumbra the sky is the principal light. Keep the return
   // from the ground warmer under a soffit than on horizontal paving.
   float cool=clear*up*(1.-min(exposure*2.,1.));
-  amb*=vec3(1.)+vec3(-.052,.002,.044)*cool;
+  amb*=vec3(1.)+vec3(-.067,.004,.046)*cool;
  }
  return c*sqrt(max(vec3(0.),amb*amb*(ao*ao)+uSunFill[0]*exposure));
 }
@@ -614,10 +655,10 @@ vec3 surfaceTone(vec3 col){
  // Preserve dark bark, bronze and the recesses of a night facade.
  float l=dot(c,vec3(.239,.667,.094));
  float toe=1.-smoothstep(.036,.32,l);
- col+=.222*(c-.477)*c*(1.-c)*(1.-.84*uNight)*(1.-.76*toe);
+ col+=.261*(c-.48)*c*(1.-c)*(1.-.84*uNight)*(1.-.76*toe);
  col+=vec3(.019,.028,.032)*toe*(.49+.51*uNight);
- col=mix(col,vec3(l),.066*(1.-.61*uNight));
- col+=vec3(.013,.017,.024)*(1.-l)*(1.-uNight);
+ col=mix(col,vec3(l),.053*(1.-.61*uNight));
+ col+=vec3(.006,.012,.016)*(1.-l)*(1.-uNight);
  return rollWhite(col);
 }
 // Use the same horizon in the sky, on distant geometry and in the lake.
@@ -645,7 +686,7 @@ vec3 air(vec3 col,vec3 p,float r){
  if(uFogDensity>0.)return mix(fogLight(normalize(v)),col,fogTransmission(r));
  float sun=ds*ds;sun=sun*sun*ds;
  float sunset=uEvening*(1.-uNight*.52);
- float haze=1.-exp(-max(0.,r-6.)*(.00124+.00034*smoothstep(70.,670.,r)+.00064*uNight+.00034*uEvening+.00072*sun));
+ float haze=1.-exp(-max(0.,r-6.)*(.00109+.00059*smoothstep(105.,635.,r)+.00079*uNight+.00016*uEvening+.00065*sun));
  // Preserve contrast across sunlit courts while the distant residential
  // ridges still recede in haze. The effect falls away in rain and dusk.
  float clearDay=(1.-uWeather.y)*(1.-uNight)*(1.-.73*uEvening);
@@ -664,21 +705,23 @@ vec3 air(vec3 col,vec3 p,float r){
   haze+=.64*veil*(1.-haze);
   clouds=mix(clouds,uHorizon,.39*veil);
  }
- float layer=level*smoothstep(19.,153.,r)*(1.-smoothstep(205.,663.,r));
+ float layer=level*smoothstep(35.,196.,r)*(1.-smoothstep(292.,663.,r));
  float dry=(1.-uWeather.y)*(1.-uBlueHour);
  float glint=sunset*sun*dry;
- haze+=(1.-haze)*layer*(.071*clearDay+.026*dry*sunset+.033*glint+.101*uNight*dry);
- clouds+=vec3(.079,.036,-.013)*glint+vec3(-.129,-.029,.055)*(1.-ds)*clearDay;
+ haze+=(1.-haze)*layer*(.094*clearDay+.042*dry*sunset+.031*glint+.101*uNight*dry);
+ clouds+=vec3(.079,.036,-.013)*glint+vec3(-.157,-.035,.078)*(1.-ds)*clearDay;
  // A denser layer near eye level separates successive tree lines.
  // Roofs seen above it and the near bank keep their local contrast.
  if(uFineLight>.5){
   // The near trees already receive shafts in the optics pass. Keep
   // the brightest dust behind them, over the ridge beyond the lake.
-  float depth=smoothstep(76.,252.,r);
+  float depth=smoothstep(109.,319.,r);
   float dust=level*sunset*dry*sun;
-  haze*=1.-.17*(1.-level)*(1.-uWeather.y);
-  haze+=(1.-haze)*depth*.16*dust;
-  clouds+=vec3(.23,.119,.029)*dust;
+  // The near sun path is resolved from the shadow map. Keep its
+  // radiance out of the first row of tree trunks and campus facades.
+  haze*=1.-.17*(1.-level)*(1.-uWeather.y)-.313*glint*(1.-depth);
+  haze+=(1.-haze)*depth*(.208*dust+.05*level*dry*(1.-uNight));
+  clouds+=vec3(.23,.119,.029)*dust*(.44+.56*depth);
  }
  if(snowDusk()){
   clouds=mix(clouds,mix(uHaze,uHorizon,.063+.54*sun),uBlueHour);
@@ -690,6 +733,15 @@ vec3 air(vec3 col,vec3 p,float r){
   float veil=low*smoothstep(24.,178.,r)*(1.-.67*smoothstep(221.,536.,r));
   clouds+=vec3(.111,.053,.019)*veil*uBlueHour;
   haze*=mix(1.,.845+.13*smoothstep(90.,315.,r)+.30*veil,uBlueHour);
+ }
+ // The late sun is much brighter than the air in front of a solid
+ // building. The farthest towers were inheriting the full sun halo.
+ // Separate their silhouette from the sky beyond the university.
+ if(r>287.){
+  float ridge=smoothstep(287.,986.,r)*(1.-.91*uNight)*(1.-.79*uWeather.y);
+  vec3 veil=mix(uHaze,uHorizon,.037+.338*sun)*(.872-.072*sunset);
+  veil+=vec3(.154,.049,.013)*glint;
+  clouds=mix(clouds,veil,ridge);
  }
  return mix(col,clouds,clamp(haze,0.,.997));
 }
@@ -704,7 +756,7 @@ vec3 skyLight(vec3 ray){
  // A deeper upper sky over the warm, narrow band seen from the east
  // lawns at sunset. Apply the same gradient to water and glass.
  float afterglow=uWeather.w*(1.-uBlueHour)*uEvening*(1.-smoothstep(-.83,-.29,uSun.x));
- float falloff=exp(-u*(3.31+afterglow*1.97+.57*uEvening*(1.-uWeather.w)));
+ float falloff=exp(-u*(3.76+afterglow*1.71+.73*uEvening*(1.-uWeather.w)));
  vec3 c=mix(uZenith,uHorizon,falloff);
  // Deeper blue at right angles to the sun. Keep the horizon, cloudy
  // weather and low sun neutral, including in glass and lake reflections.
@@ -712,12 +764,12 @@ vec3 skyLight(vec3 ray){
  c*=1.-vec3(.193,.086,.019)*crossLight*smoothstep(.018,.51,u);
  if(uBlueHour<.9999){
   float d2=ds*ds,d6=d2*d2*d2;
-  float glow=d6*.121+pow(ds,34.)*.211+pow(ds,105.)*.244;
+  float glow=d6*.111+pow(ds,34.)*.248+pow(ds,105.)*.334;
   c+=uDirect*glow*(1.-uNight*.81)*(1.-.24*afterglow);
   float band=exp(-abs(ray.y-.068)*6.32);
   c+=vec3(.213,.049,-.073)*uEvening*band*(.159+.841*d2);
   c+=vec3(.23,-.047,-.108)*afterglow*ds*ds*exp(-abs(u-.126)*9.);
-  c+=vec3(.097,.092,.073)*(1.-uNight)*u*(1.-u);
+  c+=vec3(.037,.064,.053)*(1.-uNight)*u*(1.-u);
  }
  if(snowDusk()){
   // Cold upper air above a belt of rose-coloured backscatter. The
@@ -733,20 +785,22 @@ vec3 skyLight(vec3 ray){
  return c;
 }
 vec2 skyUV(vec3 ray){
- vec2 uv=ray.xz/(1.+max(.0,ray.y));
+ // Use the same projected direction for cloud shadows, mirrors and glass.
+ float y=max(.0,ray.y);
+ vec2 uv=(ray.xz+uCloudDeck.xy*y)/(1.+y*(1.+uCloudDeck.z));
  return mat2(uFlow.x,uFlow.y,-uFlow.y,uFlow.x)*uv*(1.-.167*uBlueHour);
 }
 vec3 cloudColor(vec3 layer,float ds,float y){
  float gain=1./max(.059,layer.g);
  float bright=clamp(mix(layer.r,layer.b,uFlow.z)*gain,.0,1.);
  float soft=sqrt(bright);
- vec3 white=mix(vec3(.465,.557,.685),vec3(1.071,1.065,1.051),soft);
- vec3 warm=mix(vec3(.434,.412,.521),vec3(1.237,.915,.663),soft);
+ vec3 white=mix(vec3(.356,.463,.606),vec3(1.128,1.114,1.078),soft);
+ vec3 warm=mix(vec3(.341,.331,.462),vec3(1.267,.94,.689),soft);
  vec3 dusk=mix(white,warm,uEvening);
  vec3 dim=mix(vec3(.049,.072,.136),vec3(.213,.272,.371),.64*bright+.35*ds);
  vec3 puff=mix(dusk,dim,uNight);
  puff+=uDirect*pow(ds,9.)*(.093+.225*(1.-layer.g))*(1.-uNight);
- puff=mix(uHorizon,puff,.41+.59*smoothstep(.116,.503,y));
+ puff=mix(uHorizon,puff,.56+.44*smoothstep(.116,.503,y));
  if(snowDusk()){
   vec3 shade=mix(vec3(.315,.354,.597),vec3(.195,.298,.56),smoothstep(.13,.59,y));
   vec3 lit=mix(vec3(1.04,.603,.672),vec3(1.31,.693,.403),ds*ds);
@@ -770,7 +824,7 @@ vec3 skyReturn(vec3 ray,bool pane){
   // Use the sphere projection's local scale for glass. Moving water
   // still needs the wider footprint of the waves themselves.
   vec2 uv=.5+.5*skyUV(ray);
-  vec3 depth=pane?textureLod(uCloud,uv,max(.0,uPaneMip-log2(1.+ray.y))).rgb
+  vec3 depth=pane?textureLod(uCloud,uv,max(.0,uPaneMip-log2(1.+ray.y*(1.+uCloudDeck.z)))).rgb
                  :texture2D(uCloud,uv,1.88).rgb;
   c=mix(c,cloudColor(depth,ds,ray.y),cloudAlpha(depth.g,ray.y)*.89);
  }
@@ -789,9 +843,11 @@ vec3 wornMark(vec3 paint,vec2 g,vec3 fleck,float distanceToEye){
 }
 float slim(vec2 uv,vec2 border){vec2 m=smoothstep(border*.42,border+fwidth(uv)*.55,min(fract(uv),1.-fract(uv)));return min(m.x,m.y);}
 vec3 leafPalette(vec3 c,float n){
- if(uSeason<.5)c=mix(c*vec3(1.04,.971,1.036),vec3(.56,.623,.33),n*.235);
- else if(uSeason>1.5&&uSeason<2.5)c=mix(c,vec3(.718,.427,.166)*(.72+.51*n),.55*n+.17);
- else if(uSeason>2.5)c=mix(c,vec3(.56,.62,.58),.55);
+ vec3 spring=mix(c*vec3(1.04,.971,1.036),vec3(.56,.623,.33),n*.235);
+ vec3 autumn=mix(c,vec3(.718,.427,.166)*(.72+.51*n),.55*n+.17);
+ vec3 bare=mix(c,vec3(.409,.424,.331),.42);
+ vec3 winter=mix(bare,mix(c,vec3(.56,.62,.58),.55),snowLoad());
+ c+=uGrowth.x*(spring-c)+uGrowth.z*(autumn-c)+uGrowth.w*(winter-c);
  return mix(c,vec3(dot(c,vec3(.213,.715,.072))),.091);
 }
 `;
@@ -914,15 +970,17 @@ void main(){
  float cut=cloudAlpha(layer.g,y);
  if(cut>.002){
   vec3 puff=cloudColor(layer,ds,y);
-  puff*=1.+.229*billow;
+  puff*=1.+.342*billow;
   if(uFineLight>.5)puff=billowLight(puff,cloudUV,layer.g,cut,ds);
   c=mix(c,puff,cut*(.974-.21*uNight));
  }
  if(snowDusk())c=mix(c,winterClouds(c,ray,ds,y,cut),uBlueHour);
  if(uBlueHour<.9999&&uReflection<.5&&(uLow<.5||uEvening>.35)){
-  // Fine wind-sheared strands above the lower deck. A warped projection
-  // avoids streaks radiating out from a single point near the horizon.
-  vec2 jet=mat2(.935,.356,-.356,.935)*uv*vec2(11.7,19.1)-uSkyTime*vec2(.003,.002);
+  // Stretch the existing high veil into finer strands in colder air.
+  // Keep some warp to break up the radial pattern near the horizon.
+  float stream=uCloudDeck.w;
+  vec2 jet=mat2(.935,.356,-.356,.935)*uv*(vec2(11.7,19.1)+vec2(-5.35,12.8)*stream)
+          -uSkyTime*vec2(.003,.002);
   float cirrus;
   if(uLow>.5){
    // The low-cost pass reuses the much finer cumulus displacement.
@@ -932,7 +990,7 @@ void main(){
    cirrus=.68*no(jet)+.32*no(jet*2.24+15.74);
   }else{
    vec2 bend=texture2D(uGrain,(jet*vec2(.28,.18)+41.3)*.001953125).gb-.5;
-   jet+=bend*vec2(1.162,1.749);
+   jet+=bend*vec2(1.162,1.749)*(1.-.573*stream);
    cirrus=.52*no(jet)+.305*no(jet*2.24+15.74)+.175*no(jet*5.31-3.1);
   }
   vec3 haze=mix(uHorizon,vec3(1.),.62*(1.-uNight));
@@ -940,9 +998,10 @@ void main(){
   float belt=smoothstep(.038,.129,y)*(1.-smoothstep(.264,.69,y));
   float scatter=amber*belt*(.18+.82*ds*ds*ds);
   vec3 blush=mix(vec3(.635,.414,.519),vec3(1.17,.554,.281),ds*ds);
-  float veil=(.102-.053*uNight)*smoothstep(.076,.411,y)+.379*scatter;
+  float veil=(.142-.104*uNight)*smoothstep(.076,.411,y)+.413*scatter;
+  veil+=stream*(.139+.134*amber)*smoothstep(.061,.257,y)*(1.-.71*uNight)*(1.-uWeather.y);
   if(uLow>.5)veil*=smoothstep(.35,.71,uEvening);
-  c=mix(c,mix(haze,blush,amber),smoothstep(.423,.752,cirrus)*veil*(1.-cut)*(1.-uBlueHour));
+  c=mix(c,mix(haze,blush,amber),smoothstep(.423+.048*stream,.752,cirrus)*veil*(1.-cut)*(1.-uBlueHour));
  }
  if(uFineLight>.5){
   float belt=exp(-abs(y-.105)*6.5);
@@ -989,7 +1048,7 @@ void main(){
   vec2 flow=uv*8.4+vec2(.012,.005)*uSkyTime;
   float fog=.65*no(flow)+.35*no(flow*2.27+shear);
   vec3 deck=mix(uHorizon,uZenith,smoothstep(.0,.57,y+.125*(fog-.5)));
-  deck*=.846+.237*fog+.113*layer.g;
+  deck*=.772+.331*fog+.139*layer.g;
   c=mix(c,deck,uWeather.y*(.94-.19*cut));
  }
  c+=(hash12(gl_FragCoord.xy)-.5)*.003;
@@ -1007,6 +1066,12 @@ float poleRadius(float y){
 const surfaceVS=`
 #ifndef USE_INSTANCING
  uniform float uSeasonTurn;
+#endif
+#ifdef PLANT_BATCH
+ uniform vec4 uGrowth;
+ vec2 bloomAxis(float row){
+  ${bloomAxisGL()}
+ }
 #endif
 #ifdef PROFILE
  ${poleGL}
@@ -1032,6 +1097,29 @@ void main(){
  #endif
  #ifdef USE_INSTANCING
  mat3 m=mat3(instanceMatrix);
+ #ifdef PLANT_BATCH
+ if(uv.x>=16.&&uv.x<17.){
+  float bulge=(uv.x-16.)*(1.-smoothstep(1.45,4.67,distance(instanceMatrix[3].xyz,cameraPosition)));
+  p.xyz+=normal*bulge;
+  vPane=p.y;vUV.x=6.+p.y;
+ }else if(uv.y>14.){
+  float row=floor(uv.y*.25+.5);
+  vUV.y-=row*4.;
+  // Leave the cut flowers in arrangements open. In the beds the petals
+  // fold up around each throat in spring and curl in as they dry out.
+  if(finish.a*255.>30.5&&uGrowth.y<1.){
+   vec2 radius=position.xz-bloomAxis(row);
+   float r=length(radius);
+   float vigour=.812+.346*fract(dot(instanceMatrix[3].xz,vec2(.953,3.917))+.279*row);
+   float pinch=vigour*dot(uGrowth.xzw,vec3(.373,.112,.476));
+   float pitch=vigour*dot(uGrowth.xzw,vec3(.263,-.104,.102));
+   p.xz-=pinch*radius;p.y+=pitch*r;
+   // Inverse transpose of the radial contraction and the conical lift.
+   norm.xz=(norm.xz-pitch*norm.y*radius/max(.001,r))/(1.-pinch);
+   vPane=p.y;
+  }
+ }
+ #endif
  #ifdef BOX_VIEW
  // One of each pair of opposite faces can face a perspective camera.
  // Rotate the positive face by a half-turn about a tangent when the
@@ -1110,11 +1198,15 @@ void main(){
   }
  #endif
  #ifndef USE_INSTANCING
- // Lower the snow lip into the water, leaving the railings, rocks and
- // dry reeds in the same batch at their surveyed heights.
+ // Winter caps retreat towards the stone, handrail or stem carrying
+ // them. The last step across 04:00 must not shed a whole white layer.
  if(abs(vC.a*255.-58.)<.5){
-  p.y-=.369*uSeasonTurn;
-  vC.a=10./255.;
+  float dry=step(32768.,uv.y);
+  vec2 travel=vec2(floor(uv.x/256.),mod(uv.x,256.))-128.;
+  p.xz+=travel*(uSeasonTurn/128.);
+  p.y-=(uv.y-32768.*dry)*(uSeasonTurn/8192.);
+  vC.a=(10.-3.*dry)/255.;
+  vUV=vec2(0.);
  }
  #endif
  vN=normalize(mat3(modelMatrix)*norm);
@@ -1190,7 +1282,7 @@ float shelterEdge(vec3 p){
 }`;
 // Geometry checks can load these shaders without the play-session track map.
 const snowPathGL=typeof trackGL==='string'?trackGL:'float trackMark(vec3 p,float d){return 0.;}';
-const solidMat=makeShader(surfaceVS,sharedGL+shrubPaletteGL()+hydrangeaGL()+shelterGL+snowPathGL+`
+const solidMat=makeShader(surfaceVS,sharedGL+shrubPaletteGL()+hydrangeaGL()+shelterGL+snowPathGL+turfPaletteGL()+`
 uniform vec3 uGateBase;
 uniform vec2 uGateAxis;
 varying vec4 vC;
@@ -1233,6 +1325,7 @@ void main(){
  // even when the observer looks through its underside.
  bool sprout=vUV.x<-.5;
  vec4 tuft;
+ vec4 winterTip=vec4(.0);
  if(sprout){
   vec2 branch=vec2(vUV.x+2.,vUV.y);
   tuft=texture2D(uLeaves,(vec2(1.,2.)+branch)/3.);
@@ -1318,8 +1411,25 @@ void main(){
  if(m==40.||m==42.||m==43.||m==44.||m==46.)m=5.;
  float st=hash12(floor(vec2(p.x*.28+p.z*.27+.52,p.y*.249+.18)));
  vec2 uv=(abs(n.y)>.55)?p.xz:vec2(abs(n.x)>.62?p.z:p.x,p.y);
+ #ifndef PRIMITIVE
+ // A slanted continuous vein across the chipped shoulder of a stone.
+ if(m==10.&&vUV.x>235.5&&vUV.x<237.5&&vUV.y<9.5)
+  uv=vec2(.872*p.x+.491*p.z,.698*p.z+.873*p.y-.472*p.x);
+ #endif
  bool fabric=m==56.||m==57.;
- vec3 granules=texture2D(uGrain,uv*(fabric?vec2(1.71,.94):vec2(.116))).rgb-.5;
+ vec4 flecks=texture2D(uGrain,uv*(fabric?vec2(1.71,.94):vec2(.116)))-.5;
+ #ifndef PRIMITIVE
+ // The first projection compresses to a line on the steep, wetted
+ // side of the larger stones. Blend in the orthogonal cut at grazing
+ // angles. Both projections use the same grain and mip chain.
+ if(m==10.&&vUV.x>235.5&&vUV.x<237.5&&vUV.y<9.5&&ds<17.&&uLow<.5){
+  float incidence=abs(dot(n,vec3(-.354,-.694,.627)));
+  vec2 cut=vec2(dot(p,vec3(-.24,.87,.418)),dot(p,vec3(.476,.29,-.793)));
+  float edge=(1.-smoothstep(.04,.671,incidence))*(1.-smoothstep(6.,17.,ds));
+  flecks=mix(flecks,texture2D(uGrain,cut*.131)-.5,edge*.811);
+ }
+ #endif
+ vec3 granules=flecks.rgb;
  float grit=granules.r;
  float tint=no(uv*.92+2.45)+.33*no(uv*4.6)-.665;
  float ao=1.,glass=0.,glint=0.,emission=0.,rebound=0.;
@@ -1486,6 +1596,69 @@ void main(){
   }
  }else
  #endif
+ #ifndef PRIMITIVE
+ if(m==59.){
+  // Float leaves are waxy and palmately veined. Keep their pattern
+  // attached to the pad as the camera and the water both move.
+  vec2 disc=(vUV-127.)/108.;
+  float r=length(disc);
+  vec3 fresh=c*vec3(.792,.902,.862)+vec3(.054,.035,.011);
+  vec3 summer=c*vec3(.511,.758,.81)+vec3(.0,.024,.057);
+  float gold=smoothstep(.137,.938,r*.887+.522*grit+.38*tint);
+  vec3 fall=mix(vec3(.424,.473,.194),vec3(.739,.422,.087),gold);
+  c=fresh*uGrowth.x+summer*uGrowth.y+fall*uGrowth.z+vec3(.321,.302,.153)*uGrowth.w;
+  float lip=smoothstep(.923,1.,r);
+  c*=.781+.194*r+.198*grit+.226*tint;
+  c+=vec3(.094,.069,.01)*lip;
+  if(ds<18.&&uReflection<.5&&uLow<.5&&r>.014){
+   float angle=atan(disc.y,disc.x)*2.546479;
+   // A slight tangential drift breaks the grid between neighbouring
+   // rays. Stop before small veins can alias in a distant reflection.
+   angle+=disc.x*(.497*disc.y+.243)+.069*grit+.042*tint;
+   float lane=floor(angle+.5),stem=abs(angle-lane);
+   float branch=hash12(vec2(lane,vC.g));
+   float curve=fract((6.+branch*2.)*r-1.744*stem+.131*tint+.063*grit+branch)-.5;
+   float footprint=length(fwidth(disc));
+   float pixel=min(1.,footprint*2.627/max(.1,r));
+   float open=1.-smoothstep(.164,.69,pixel);
+   float spine=1.-smoothstep(.003,.024+.268*pixel,stem);
+   float lateral=(1.-smoothstep(.009,.049+.433*pixel,abs(curve)))*(1.-smoothstep(.09,.48,stem));
+   float rib=(spine+.41*lateral)*open*(1.-smoothstep(6.,15.,ds));
+   c+=vec3(.096,.097,.04)*rib;
+   c+=vec3(.083,.037,-.014)*smoothstep(.277,.501,grit-.19*tint)*open;
+   n=normalize(n+vec3(disc.x,.08,disc.y)*(.109*rib+.051*grit));
+   // Water beads up on this cuticle. Resolve the darker meniscus and
+   // a pin of light opposite it only while the drop spans pixels.
+   if(uWet>.09&&ds<7.&&footprint<.026){
+    vec2 cell=disc*6.693;
+    float seed=hash12(floor(cell)+vC.gb*19.1);
+    vec2 q=(fract(cell)-.5+vec2(.17,-.176)*cos(seed*63.))/(.038+.156*seed);
+    float d=dot(q,q);
+    if(d<1.24){
+     float bead=(1.-smoothstep(.557,1.24,d))*smoothstep(.387,.814,seed)
+       *smoothstep(.09,.57,uWet)*(1.-smoothstep(.008,.026,footprint))*(1.-smoothstep(4.,7.,ds));
+     c*=1.+bead*(.212+.461*q.x-.194*q.y-.391*d);
+     vec2 fleck=q+vec2(.313,-.279);
+     c+=vec3(.421,.476,.504)*bead*(1.-smoothstep(.0,.148,dot(fleck,fleck)));
+    }
+   }
+  }
+  float oblique=clamp(1.-abs(dot(n,rd)),0.,1.);
+  sheen=uHorizon*(.009+.026*oblique*oblique+.106*pow(max(0.,dot(reflect(rd,n),uSun)),52.))*(1.-uNight);
+ }else if(m==60.){
+  vec2 arc=(vUV-127.)/127.;
+  float t=arc.y,edge=abs(arc.x);
+  float lip=smoothstep(.483,1.,t+.117*edge+.073*tint);
+  float stripe=arc.x*4.38+.53+.16*t;
+  float aa=fwidth(stripe);
+  float ridge=(1.-smoothstep(.019,.046+.4*aa,abs(fract(stripe)-.5)))*(1.-smoothstep(.13,.64,aa));
+  vec3 blush=mix(vec3(1.,.938,.819),c,.064+.789*lip);
+  c=blush*(.896+.161*t+.088*edge+.069*ridge+.082*grit);
+  ao=.793+.207*smoothstep(.03,.652,t);
+  // A petal transmits some of the light incident on its back face.
+  sheen=c*vec3(.467,.363,.334)*(.512+.582*max(.0,dot(-n,uSun)))*(1.-uNight);
+ }else
+ #endif
  if(m==18.||m==19.||m==45.){
   // Stack-bond facing tiles and the narrow, upright courses over windows.
   // Integrate the 5 mm joints over the pixel footprint. Blend each axis
@@ -1594,8 +1767,8 @@ void main(){
   else c*=.711+.235*scale+.23*ridged+.078*knot;
   if(uSeason>2.5){
    // Pale reflected light reaches even the underside of the forks.
-   c*=vec3(1.061,1.083,1.104)*(.964+.124*ridged);
-   c+=vec3(.031,.041,.061)*(.83+.381*scale);
+   vec3 pale=c*vec3(1.061,1.083,1.104)*(.964+.124*ridged);
+   c=mix(c,pale+vec3(.031,.041,.061)*(.83+.381*scale),1.-uSeasonTurn);
   }
   #ifndef BOX_VIEW
   // On the two branch templates the grain follows the branch axis,
@@ -1657,23 +1830,23 @@ void main(){
   #else
   const bool head=false;
   #endif
-  if(uSeason>2.5)c=vec3(.337,.334,.246);
-  else if(head){
-   if(uSeason<.5)c=mix(vec3(.213,.347,.17),vec3(.591,.693,.378),lip);
-   else if(uSeason<1.5)c=mix(c*vec3(.713,.731,.822),mix(c,vec3(1.,.96,1.),.327),lip);
-   else{
-    // Faded pink and muted parchment retain some of the summer colour.
-    c=mix(vec3(.397,.341,.244)+.103*c,driedHydrangea(c),lip);
+  // The shaded flowers persist below their three-dimensional sepals
+  // as these fold away before dawn. Give both the same ripening clock.
+  vec3 petals=vec3(.337,.334,.246)*uGrowth.w;
+  if(head){
+   if(uGrowth.x>0.)petals+=uGrowth.x*mix(vec3(.213,.347,.17),vec3(.591,.693,.378),lip);
+   if(uGrowth.y>0.)petals+=uGrowth.y*mix(c*vec3(.713,.731,.822),mix(c,vec3(1.,.96,1.),.327),lip);
+   if(uGrowth.z>0.)petals+=uGrowth.z*mix(vec3(.397,.341,.244)+.103*c,driedHydrangea(c),lip);
+  }else{
+   if(uGrowth.x>0.){
+    vec3 bud=mix(vec3(.297,.428,.211),vec3(.532,.619,.319),lip);
+    float blush=m==31.?smoothstep(.248,.566,c.r-c.g)*smoothstep(.503,.973,lip):0.;
+    petals+=uGrowth.x*mix(bud,mix(c,vec3(.932,.721,.658),.587),blush);
    }
+   if(uGrowth.y>0.)petals+=uGrowth.y*mix(c*.813,c*.961+vec3(.094,.074,.079),lip);
+   if(uGrowth.z>0.)petals+=uGrowth.z*mix(vec3(.347,.269,.186),vec3(.585,.472,.264)+.189*c,lip);
   }
-  else if(uSeason<.5){
-   vec3 bud=mix(vec3(.297,.428,.211),vec3(.532,.619,.319),lip);
-   // A touch of the rose's own colour shows through the opening bud.
-   float blush=m==31.?smoothstep(.248,.566,c.r-c.g)*smoothstep(.503,.973,lip):0.;
-   c=mix(bud,mix(c,vec3(.932,.721,.658),.587),blush);
-  }
-  else if(uSeason>1.5)c=mix(vec3(.347,.269,.186),vec3(.585,.472,.264)+.189*c,lip);
-  else c=mix(c*.813,c*.961+vec3(.094,.074,.079),lip);
+  c=petals;
   if(m==35.&&uSeason<2.5&&ds<(head?32.:8.)&&uLow<.5&&uReflection<.5){
    vec2 q;
    if(head){
@@ -1688,17 +1861,17 @@ void main(){
    float ca=cos(theta),sa=sin(theta);
    vec2 cell=fract(q)-.5;
    vec2 r=mat2(ca,-sa,sa,ca)*cell;
-   vec2 f=abs(r)*(uSeason<.5?1.326:1.);
+   vec2 f=abs(r)*(1.+.326*uGrowth.x);
    vec2 ridge=f.x>f.y?vec2(sign(r.x),0.):vec2(0.,sign(r.y));
    vec2 slope=mat2(ca,sa,-sa,ca)*(r-.229*ridge);
-   vec3 heart=uSeason<.5?vec3(.12,.127,.038):uSeason<1.5?vec3(.338,.289,.16):-c*.553;
+   vec3 heart=uGrowth.x*vec3(.12,.127,.038)+uGrowth.y*vec3(.338,.289,.16)-uGrowth.z*c*.553;
    if(head){
     float l=length(vec2(max(f.x,f.y)-.224,min(f.x,f.y)*1.129));
     vec2 dx=dFdx(q),dy=dFdy(q);
     float pixel=max(length(dx),length(dy)),aa=clamp(.49*pixel,.017,.216);
     float rim=1.-smoothstep(.204-aa,.237+aa,l);
     float pollen=(1.-smoothstep(.031,.103,length(r)))*(1.-smoothstep(.069,.236,pixel));
-    float amount=(1.-smoothstep(22.,32.,ds))*(1.-smoothstep(.242,.771,pixel));
+    float amount=(1.-uGrowth.w)*(1.-smoothstep(22.,32.,ds))*(1.-smoothstep(.242,.771,pixel));
     // Offset the lower whorl by half a cell. Only the upper sepals,
     // never the gaps behind them, carry the individual floret colour.
     vec2 b=.5-abs(cell);
@@ -1720,7 +1893,7 @@ void main(){
    }else{
     float l=length(vec2(max(f.x,f.y)-.229,min(f.x,f.y)*1.271));
     float rim=1.-smoothstep(.132,.256,l),pollen=1.-smoothstep(.023,.109,length(r));
-    float amount=(1.-smoothstep(2.,8.,ds))*(1.-smoothstep(.126,.46,length(fwidth(q))));
+    float amount=(1.-uGrowth.w)*(1.-smoothstep(2.,8.,ds))*(1.-smoothstep(.126,.46,length(fwidth(q))));
     vec3 sepal=c*(.737+.283*rim+.145*hash12(a))+vec3(.069,.061,.071)*rim;
     c=mix(c,sepal+heart*pollen,amount);
     vec3 fold=abs(n.y)>.55?vec3(slope.x,0.,slope.y):abs(n.x)>.62?
@@ -1731,14 +1904,15 @@ void main(){
   c*=.98+.132*no(p.xz*5.37)+.081*granules.y;
  }
  #ifdef PLANT_BATCH
- else if(m==13.&&uSeason<2.5&&vUV.x>4.5){
+ else if(m==13.&&vUV.x>4.5&&uGrowth.w<1.){
   // Only the modelled bedding flowers carry the local calyx height.
   // Other petal finishes include indoor ornaments and the lotus pond.
   float y=vPane,lip=smoothstep(-.104,.641,y+.19*tint);
-  vec3 edge=uSeason<.5?vec3(.211,.168,.133):uSeason<1.5?vec3(.085,.068,.041):vec3(.124,.076,.018);
-  if(uSeason>1.5)c=mix(c,vec3(.648,.375,.144),.642-.278*lip);
-  c=mix(c*.682,c*.946+edge,lip);
-  c=mix(c,vec3(.284,.382,.164),1.-smoothstep(-.549,-.152,y));
+  vec3 edge=uGrowth.x*vec3(.211,.168,.133)+uGrowth.y*vec3(.085,.068,.041)+uGrowth.z*vec3(.124,.076,.018);
+  vec3 fresh=mix(c,vec3(.648,.375,.144),(.642-.278*lip)*uGrowth.z);
+  fresh=mix(fresh*.682,fresh*.946+edge,lip);
+  fresh=mix(fresh,vec3(.284,.382,.164),1.-smoothstep(-.549,-.152,y));
+  c=mix(fresh,c,uGrowth.w);
  }
  #endif
  #endif
@@ -1747,20 +1921,76 @@ void main(){
   // the three projections with the actual (inverse scaled) surface normal.
   vec3 coarse=texture2D(uGrain,vec2(.61*p.x+.83*p.z,p.y+.78*p.x-.47*p.z)*.0063).rgb-.5;
   float shrubTone=no(p.xz*.137);
+  #ifdef PLANT_BATCH
+  // The deciduous and evergreen patches grow through each other here.
+  // Let chlorosis spread across adjacent leaves instead of turning
+  // one entire mound yellow while its neighbours stay dark green.
+  bool clipped=vUV.y>1.5&&vUV.y<2.&&vUV.x>4.5&&vUV.x<7.5;
+  if(clipped)winterTip.rgb=coarse;
+  if(vUV.x>7.5||vUV.y< -2.){
+   float growth=clamp(.376+.284*n.y+.25*coarse.g+.19*coarse.x,0.,1.);
+   float maturity=smoothstep(.234,.943,shrubTone+.274*growth+.37*coarse.r);
+   float flush=uGrowth.x*(.102+.229*growth);
+   float fall=uGrowth.z*(.052+.284*maturity*growth+(m==8.?.036:0.));
+   c+=flush*(vec3(.456,.611,.232)-c)+fall*(vec3(.627,.441,.107)-c);
+   c*=1.-uGrowth.w*vec3(.171,.165,.067);
+  }else
+  #endif
   if(m==8.)c=shrubPalette(c,shrubTone,.328+.251*n.y+.297*coarse.r+.267*coarse.g);
-  else if(uSeason>2.5)c*=vec3(.86,.88,.96);
+  else if(uSeason>2.5)c*=mix(vec3(.86,.88,.96),vec3(1.),uSeasonTurn);
   c*=.982+.194*coarse.x+.182*coarse.b+.086*grit+.048*n.y;
+  #ifdef PLANT_BATCH
+  // The large folded leaves in the flower beds are single blades,
+  // so give them a midrib and arching veins instead of the hedge stamp.
+  bool folded=vUV.x>4.5&&vUV.y< -2.;
+  if(folded&&vUV.x>10.){
+   // The narrow leaves read light along the blade, with a shaded
+   // sheath at ground level and a paler waxy edge on each fold.
+   float t=clamp(vUV.y+4.,0.,1.),x=abs(vUV.x-12.);
+   float edge=smoothstep(.57,.94,x);
+   float sheen=(1.-smoothstep(.0,.22,x))*(1.-smoothstep(.14,.93,fwidth(vUV.x)));
+   float light=smoothstep(.06,.88,t);
+   c=c*(.451+.681*light+.157*edge+.119*grit);
+   c+=vec3(.126,.177,.078)*(.37*sheen+.225*light+.29*edge);
+   n=normalize(n+vec3(.037*grit,.183*(1.-x),.042*tint));
+  }else if(folded){
+   float t=clamp(vUV.y+4.,0.,1.),x=abs(vUV.x-6.);
+   float blade=t*(1.-t);
+   float relief=.0;
+   if(ds<12.&&uLow<.5&&uReflection<.5){
+    float rib=(t-.13*x-.074*x*x)*8.4;
+    float aa=clamp(fwidth(rib),.02,1.);
+    float fade=(1.-smoothstep(.16,.86,aa))*(1.-smoothstep(7.,12.,ds));
+    float border=3.84*blade+.014*grit;
+    float vein=1.-smoothstep(.014,.068+.36*aa,abs(fract(rib+.5)-.5));
+    float margin=border-x;
+    if(margin+fade*(.024*vein+.017*tint)<-.024-(1.-fade)*.38)discard;
+    float centre=1.-smoothstep(.006,.032+.058*aa,x);
+    relief=fade*(.128*vein+.294*centre+.149*(1.-smoothstep(.0,.078,margin)));
+   }
+   c=c*(.647+.451*t+.276*blade+.089*grit)+vec3(.231,.284,.124)*relief;
+   n=normalize(n+vec3(.044*grit,.087*(1.-x),.052*tint));
+  }else
+  #endif
   if(ds<27.&&uReflection<.5){
-   bool deciduous=m==8.&&uSeason<2.5&&uIndoor<.5;
+   bool deciduous=m==8.&&uGrowth.w<1.&&uIndoor<.5;
    vec3 q=p*.657+coarse*.004;
    #ifdef PLANT_BATCH
-   q*=1.433;
+   q*=clipped?1.118:1.433;
    if(vUV.x>4.5&&vUV.y>2.){
     q*=vec3(2.972,1.699,2.942);q.xz+=vec2(.262,-.387)*q.y;
    }
    #endif
-   vec3 w=n*n;w*=w;
-   if(deciduous)w*=w;
+   vec3 w=n;
+   #ifdef PLANT_BATCH
+   if(clipped)w+=.181*coarse.bgr;
+   #endif
+   w*=w;w*=w;
+   #ifdef PLANT_BATCH
+   if(deciduous&&!clipped)w*=mix(w,vec3(1.),uGrowth.w);
+   #else
+   if(deciduous)w*=mix(w,vec3(1.),uGrowth.w);
+   #endif
    w/=max(.001,w.x+w.y+w.z);
    float surface;
    if(uLow>.5){
@@ -1771,19 +2001,40 @@ void main(){
     surface=dot(foliage,w);
    }
    float fade=1.-smoothstep(11.,27.,ds);
+   #ifdef PLANT_BATCH
+   // Erode only the silhouette. The shaded core still supports the
+   // hydrangeas, also when the foreground blades leave the detail band.
+   if(vUV.x>7.5&&uLow<.5&&ds<12.){
+    float fringe=(1.-smoothstep(.0,.48,abs(dot(n,rd))))*(1.-smoothstep(6.,12.,ds));
+    if(surface<.553*fringe)discard;
+    c*=1.+.077*fringe;
+   }
+   if(clipped){
+    float edge=abs(dot(n,rd));
+    if(uLow<.5&&edge<.36&&ds<11.&&surface<.38){
+     float margin=(1.-smoothstep(.031,.36,edge))*(1.-smoothstep(6.,11.,ds));
+     if(surface<.38*margin)discard;
+    }
+    winterTip.w=(surface-.506)*fade;
+    clippedLeaves(c,n,rd,coarse,surface,5.263*(vUV.y-1.75),ds);
+   }
+   else
+   #endif
    if(deciduous){
     // Read the folds and veins of the existing leaf stamp on the sides
     // as well as on the sunlit crown. Its mipmaps fade to a neutral mean.
     float edge=smoothstep(.61,.961,surface)*fade;
-    vec3 rim=uSeason<.5?vec3(.095,.107,.04):uSeason<1.5?
-     vec3(.067,.096,.044):mix(vec3(.135,.117,.041),vec3(.184,.096,.035),shrubTone);
-    c=c*(1.+(surface-.505)*1.118*fade)+rim*edge;
+    vec3 rim=uGrowth.x*vec3(.095,.107,.04)+uGrowth.y*vec3(.067,.096,.044)
+     +uGrowth.z*mix(vec3(.135,.117,.041),vec3(.184,.096,.035),shrubTone);
+    float relief=mix((surface-.505)*1.118,(surface-.494)*1.036,uGrowth.w);
+    c=c*(1.+relief*fade)+rim*edge;
+    c+=uGrowth.w*vec3(.103,.124,.038)*smoothstep(.6,.972,surface)*fade;
     #ifdef PLANT_BATCH
     // Open tiny notches only on the outer silhouette. The walled core,
     // roots and shadow caster remain continuous behind the new shoots.
     if(vUV.x>4.5&&abs(vUV.y)<1.5&&surface<.43&&uLow<.5){
      float silhouette=1.-smoothstep(.045,.365,abs(dot(n,rd)));
-     if(surface<.428*silhouette*fade)discard;
+     if(surface<.428*silhouette*fade*(1.-uGrowth.w))discard;
     }
     #endif
    }else{
@@ -1798,15 +2049,17 @@ void main(){
    c+=vec3(.081,.103,.023)*smoothstep(.68,1.,light)*vUV.y;
    n=normalize(n+.264*vec3(grit,tint,coarse.b));
   }
-  if(vUV.x>4.5&&vUV.y>2.)c*=.846+.361*(vUV.y-3.);
-  if(vUV.x>4.5&&vUV.y< -2.){
-   float tip=smoothstep(-4.5,-3.18,vUV.y);
-   c=c*(.693+.493*tip)+vec3(.047,.059,.016)*tip;
+  // At a distance the leaf relief subsides into broad clusters.
+  // Read them from the alpha of the grain already used for this face.
+  if(clipped){
+   float mass=mix(.179,.837,smoothstep(11.,28.,ds))*(1.-smoothstep(41.,62.,ds));
+   c*=1.+mass*(flecks.a-.009+.146*coarse.g);
   }
-  if(vUV.x>4.5&&uSeason<2.5){
+  if(vUV.x>4.5&&vUV.y>2.)c*=.846+.361*(vUV.y-3.);
+  if(vUV.x>4.5&&uGrowth.w<1.){
    float crown=smoothstep(-.81,.85,vPane+.241*coarse.y);
-   c*=mix(vec3(.712,.836,.963),vec3(1.085,1.069,.955),crown);
-   n=normalize(n+.176*coarse);
+   c*=mix(mix(vec3(.712,.836,.963),vec3(1.085,1.069,.955),crown),vec3(1.),uGrowth.w);
+   n=normalize(n+.176*coarse*(1.-uGrowth.w));
   }
   if(vUV.x>1.45&&vUV.x<4.5){
    // Fine, deep-green needles trail from each bent outer edge. The
@@ -1921,15 +2174,88 @@ void main(){
   c+=vec3(.005,.001,-.007)*change*nearPaver+.037*granules.g;
   ao=texture2D(uAO,mapUV(p.xz)).r;
  }
+ else if(m==61.){
+  // Damp leaf mould under the mondo grass. Resolve individual fibres
+  // and the shadow of a rosette only within a few steps of the bank.
+  float fade=1.-smoothstep(5.,18.,ds);
+  c*=.95+.171*tint-.23*uWet;
+  if(fade>.0&&uReflection<.5){
+   vec4 crumb=texture2D(uGrain,p.xz*vec2(.369,.442))-.5;
+   vec2 cell=fract(vUV*vec2(.2,1./17.)+vec2(.5,.026)+crumb.rg*.124)-.5;
+   float root=1.-smoothstep(.046,.487,length(cell));
+   c*=1.+fade*(.379*crumb.r+.358*crumb.g+.513*grit-.198*root);
+   c+=fade*vec3(.127,.101,.056)*smoothstep(.149,.376,crumb.a+crumb.r);
+   ao*=1.-fade*(.047+.284*root);
+   n=normalize(n+vec3(crumb.r,.0,crumb.g)*(.537*fade));
+  }
+ }
  #endif
  #endif
  else if(m==10.){
   c*=.93+.14*no(uv*.55);
   #ifndef PRIMITIVE
-  // Reed cards reserve the final columns of UV row zero. The dry stems
-  // keep a straw tint above the ice after the green blades have faded.
-  if(vUV.x>240.&&vUV.y<1.&&uSeason>1.5)
-   c=mix(c,vec3(.985,.715,.408)*(.82+.31*tint),uSeason>2.5?.79:.41);
+  // Keep byte rows 10 and above free for the bridge deck.
+  // The last columns of row zero carry dry stalks above the winter ice.
+  if(vUV.x>234.5&&vUV.x<237.5&&vUV.y<9.5){
+   if(vUV.x<235.5){
+    // Continue the living lawn all the way to an uneven wet margin.
+    vec2 g=p.xz;
+    float soil=no(g*.19+3.82)-.5,tuft=no(g*1.26)-.5;
+    vec3 grass=turfTint(soil,no(g*.085)-.5,no(g*.29+.1)-.5,tuft,false);
+    float band=vUV.y+3.91*tuft+2.03*grit+2.85*tint;
+    float edge=smoothstep(3.97,7.32,band);
+    vec3 dry=vec3(.504,.397,.254)*(.938+.42*soil+.22*granules.b);
+    c=mix(grass,dry,edge);
+    c*=1.+.207*grit+.163*granules.g-.286*smoothstep(7.19,9.62,band);
+   }else{
+    // Fine pale seams through weathered gneiss. The water-darkened
+    // footing reaches only a few centimetres above the soil.
+    float bare=smoothstep(.24,5.,vUV.y+.624*grit);
+    float bedding=dot(p,vec3(.238,.932,-.38));
+    float r=no(p.xz*4.17+p.yy*7.56)-.5;
+    float seam=abs(fract(bedding*3.78+.168*r+.159*tint)-.5);
+    float dust=1.-smoothstep(.007,.063,seam);
+    float near=1.-smoothstep(6.,21.,ds);
+    c*=.933+.067*tint+.069*grit+.071*r+near*(.087*granules.b+.139*dust);
+    c+=vec3(.034,.016,-.001)*smoothstep(.125,.437,r-.136*granules.g);
+    c*=mix(vec3(.676,.73,.741),vec3(1.),bare);
+    n=normalize(n+near*(.085*granules.gbr+vec3(.036,.127,.035)*tint));
+    glint=.021+.109*(1.-bare);
+    if(vUV.x>236.5){
+     // Iron-rich bedding and a narrow olive wash along the pool.
+     // Mica remains cool at grazing angles on the exposed top.
+     float vein=cos(31.2*bedding+1.79*r+1.32*tint);
+     float moss=smoothstep(.201,.45,r-.47*tint+.246*granules.g);
+     c*=1.+near*(.048*vein+.089*tint+.121*grit);
+     c=mix(c,vec3(.311,.334,.174)*(.86+.24*grit),moss*(.58-.389*bare)*near);
+     glint+=.031+.076*uWet;
+    }
+   }
+  }else if(vUV.x>183.5&&vUV.x<224.5&&vUV.y<8.5){
+   // Split each plume along a pale rib, breaking the outer silhouette
+   // into overlapping curls. Reuse the grain atlas. As the fronds shrink
+   // their footprint averages into a single, narrower head of seeds.
+   float side=step(204.,vUV.x);
+   float x=.125*(vUV.x-192.-24.*side),u=abs(x),t=.125*vUV.y;
+   float drift=t-.221*u+.045*u*u-.046*x-.017*tint;
+   vec2 silk=vec2(u*6.1,drift*73.)+vec2(side*13.,step(0.,x)*71.);
+   vec3 tuft=texture2D(uGrain,silk*.001953125).rgb-.5;
+   float detail=1.-smoothstep(.026,.088,fwidth(t));
+   float dry=dot(uGrowth,vec4(.843,.848,1.,.91));
+   float hair=dot(tuft,vec3(.944,.434,.757));
+   float barb=abs(fract(drift*25.+.37*tuft.r+.413*step(0.,x))-.5);
+   float w=.544-.117*t+.228*(1.-u)+detail*(.72*hair+.167*grit+.217-.783*barb);
+   if(u>max(.109,w*dry))discard;
+   float vein=1.-smoothstep(.016,.096,u);
+   c*=.978+.074*grit+.161*granules.b+detail*(.26*hair-.133*tuft.g+.125-.441*barb)+.162*vein;
+   c*=1.+uGrowth.y*vec3(-.038,.015,-.053)+uGrowth.w*vec3(.084,.119,.151);
+   n=normalize(n*.463+vec3(.24*x,.726+.231*t,.144*x)+tuft*.252);
+   c*=1.+.23*smoothstep(.217,1.,dot(uSun,rd))*(1.-uNight);
+  }else if(vUV.x>240.&&vUV.y<1.){
+   c*=1.+uGrowth.x*vec3(.163,.091,-.079);
+   float straw=.51*uGrowth.z+.82*uGrowth.w;
+   c=mix(c,vec3(.988,.756,.491)*(.824+.31*tint),straw);
+  }
   #endif
   if(n.y>.90&&c.g>c.r+.054&&ds<53.){
    // Include the 22.5 degree grass bank below the canteen lettering.
@@ -1990,44 +2316,69 @@ void main(){
    float sharp=1.-smoothstep(.108,.375,aa);
    float rim=smoothstep(.75,1.076,t);
    float seam=smoothstep(.625,1.,curl)*smoothstep(.21,.691,r);
-   vec3 glow=uSeason>1.5?vec3(.133,.098,.053):vec3(.228,.158,.142);
+   vec3 glow=mix(vec3(.228,.158,.142),vec3(.133,.098,.053),uGrowth.z+uGrowth.w);
    float vein=cos(34.*mu+1.37*grit)*.026*sharp;
    vec3 bloom=c*(.588+.49*smoothstep(.132,.883,t)-.144*seam+vein)+glow*(rim+.173*grit);
    float heart=1.-smoothstep(.101,.187,r);
    vec2 bead=fract(10.7*v+vec2(.42,.19))-.5;
    float seeds=1.-smoothstep(.173,.472,length(bead));
    vec3 pollen=mix(vec3(.806,.457,.069),vec3(1.,.864,.381),seeds);
-   float eye=heart*sharp*(1.-step(2.5,uSeason));
+   float eye=heart*sharp*(1.-uGrowth.w);
    c=mix(mix(c,bloom,.436+.564*sharp),pollen,eye);
    n=normalize(n+.074*vec3(tint,grit,grit));
+  }else if(m==13.&&vUV.y>8.5){
+   // Double peonies have a blade coordinate on each individual petal.
+   float x=vUV.x-3.,t=vUV.y-9.;
+   float crease=5.71*x+.28*t+.063*tint;
+   float fade=(1.-smoothstep(.16,.67,fwidth(crease)))*(1.-smoothstep(4.,11.,ds));
+   float vein=(1.-smoothstep(.017,.136,abs(fract(crease)-.5)))*fade;
+   float roll=.5+.5*cos(x*8.12+.43*t);
+   c*=.84+.151*t+.084*roll+.077*vein+.086*grit;
+   c+=vec3(.04,.027,.019)*t*t;
+   sheen=c*vec3(.492,.357,.259)*(.582+.53*max(0.,dot(-n,uSun)))*(1.-uNight);
+   ao*=.739+.261*smoothstep(.0,.772,t);
   }else if(vUV.x>7.89){
    c=mix(vec3(.134,.276,.077),vec3(.232,.417,.128),smoothstep(-1.93,-.48,vUV.y));
-  }else if(m==31.&&vUV.y>1.51&&uSeason<2.5){
+  }else if(m==31.&&vUV.y>1.51){
    float d=vUV.y-6.;
-   c*=.712+.432*smoothstep(-2.31,.381,d);
-   c+=vec3(.407,.238,.33)*smoothstep(.063,.874,d);
+   c*=mix(.712+.432*smoothstep(-2.31,.381,d),1.,uGrowth.w);
+   c+=vec3(.407,.238,.33)*smoothstep(.063,.874,d)*(1.-uGrowth.w);
   }
  }
  #endif
  bool shrub=m==8.||m==30.||m==31.||m==35.;
  #ifndef PLANT_BATCH
- if(uWeather.x>.001&&uIndoor<.5&&ds<89.&&(m==0.||m==1.||m==2.||m==34.)){
+ if(uWet>.001&&uIndoor<.5&&ds<89.&&(m==0.||m==1.||m==2.||m==34.)){
   float exposed=smoothstep(-.17,.23,shelterEdge(p));
-  float wet=uWeather.x*exposed*(1.-smoothstep(52.,89.,ds));
+  float wet=uWet*exposed*(1.-smoothstep(52.,89.,ds));
   float pooling=smoothstep(.11,.91,n.y);
-  wet*=clamp(.51+.51*pooling+.35*tint,.0,1.);
+  wet*=clamp(.51+.51*pooling+.35*tint,.0,1.)*mix(uWet,1.,pooling);
   c*=1.-wet*(m==1.?.25:.15);
   float grazing=1.-abs(dot(n,rd));
   c=mix(c,uHorizon,wet*grazing*grazing*(.081+.17*pooling));
   glint+=.23*wet;
  }
  #endif
- if(uSeason>2.5&&(n.y>.21||shrub)&&m!=5.&&m!=6.&&uIndoor<.5&&m!=7.&&m!=56.){
+ if(uSeason>2.5&&uSeasonTurn<1.&&(n.y>.21||shrub)&&m!=5.&&m!=6.&&uIndoor<.5&&m!=7.&&m!=56.){
+  vec3 bareColour=c,bareNormal=n;
+  float bareGlint=glint;
   // Snow catches on the roof and outer walk. Feather its edge just
   // inside the eaves, keeping the benches and central planks dry.
   float flank=n.y+.26*tint+.18*grit;
   float cover=.875*smoothstep(.549,.855,flank);
   if(shrub){
+   #ifdef PLANT_BATCH
+   if(vUV.y>1.5&&vUV.y<2.&&vUV.x>4.5&&vUV.x<7.5){
+    // Snow catches on upward blades and gathers in the hollows.
+    // Read the same projections as the leaves to avoid sliding stripes.
+    float seat=.58*vPane+.42*n.y+.541*winterTip.r+.185*winterTip.g;
+    cover=.961*smoothstep(.231,.766,seat+.431*winterTip.w);
+    c*=.96+.271*winterTip.b+.117*winterTip.w;
+    c+=vec3(.013,.032,.047)*(1.-cover);
+    n=normalize(mix(n,vec3(.19*winterTip.g+.91*n.x,.49*n.y+.48*vPane+.219,.849*n.z+.145*winterTip.r),cover));
+   }else
+   #endif
+   {
    // A hedge holds a continuous blanket across the clipped tips. Vary
    // the depth in leaf-sized patches, independent of the facet edges.
    vec2 cut=vec2(.79*p.x+.615*p.z,p.y-.513*p.x+.657*p.z);
@@ -2050,6 +2401,13 @@ void main(){
     if(m==31.||m==35.){
      seat=.586+.327*local+.201*abs(n.y);
      n=normalize(vec3(n.x,.462+.631*abs(n.y),n.z));
+    }else if(vUV.x>10.&&vUV.y< -2.){
+     // Snow lodges on the crest of each blade and slips from the
+     // exposed tip. Leave the upright centre and sheath dark green.
+     float t=clamp(vUV.y+4.,0.,1.);
+     float crest=smoothstep(.17,.5,t)*(1.-smoothstep(.72,1.,t));
+     seat=.441*crest+.528*n.y-.286-.161*abs(vUV.x-12.);
+     n=normalize(n+vec3(.0,.18*crest,.0));
     }else{
      seat=local*.982+.249;
      n=normalize(vec3(.813*n.x,.181*n.y+.755*local+.221,.813*n.z));
@@ -2070,6 +2428,7 @@ void main(){
    c*=.935+.22*bed.b+.167*tip;
    c+=vec3(.014,.033,.038)*(1.-cover);
    n=normalize(n+vec3(.23*bed.x,.248*cover,.22*bed.y));
+   }
   }else if(m==12.||m==15.||m==16.){
    // A narrow broken shelf of snow follows the real upper side of
    // each limb, including the long shallow shoulders of the ginkgo.
@@ -2110,6 +2469,15 @@ void main(){
   float stamped=.0;
   if(uLow<.5&&uReflection<.5&&n.y>.64&&ds<10.)
    stamped=trackMark(p,ds)*smoothstep(.013,.31,cover);
+  // Melt the relief and the rim as well as the white colour. Otherwise
+  // the same bed flips its lighting when the winter program switches.
+  if(uSeasonTurn>0.){
+   c=mix(c,bareColour,uSeasonTurn);
+   n=mix(n,bareNormal,uSeasonTurn);
+   n*=inversesqrt(max(.000001,dot(n,n)));
+   glint=mix(glint,bareGlint,uSeasonTurn);
+   stamped*=1.-uSeasonTurn;
+  }
   cover*=(1.-.807*stamped)*(1.-uSeasonTurn);
   c=mix(c,vec3(.929,.955,.988)*(1.+dust),cover)*(1.-.188*stamped);
   sheen*=1.-cover;
@@ -2157,10 +2525,10 @@ void main(){
  // the return, without multiplying it by the sun for a second time.
  o+=sheen*(.36+.64*ao)*(.74+.26*glancing);
  // Warm transmission through backlit leaves, including their reflection.
- if(uFineLight>.5&&m==8.&&uSeason<2.5&&uIndoor<.5){
+ if(uFineLight>.5&&m==8.&&uGrowth.w<1.&&uIndoor<.5){
   float facing=max(0.,dot(rd,uSun));
   float wrap=facing*facing*facing*(.38+.62*abs(dot(n,uSun)));
-  o+=c*vec3(.59,.48,.22)*wrap*ao*(1.-uNight)*(1.-uWeather.y);
+  o+=c*vec3(.59,.48,.22)*wrap*ao*(1.-uNight)*(1.-uWeather.y)*(1.-uGrowth.w);
  }
  #ifndef PLANT_BATCH
  // Light returned by the open apron and the pair of brass lanterns at the
@@ -2416,13 +2784,48 @@ staticStage.name='校园固定景物';
 staticStage.matrixAutoUpdate=staticStage.matrixWorldAutoUpdate=false;
 scene.add(staticStage);
 let sceneryIndex=null;
+// The visibility index needs these same local boxes just once, after
+// assembly. Feed its position-attribute cache during the sphere pass.
+let assemblyBoxes=new WeakMap();
+// Fixed faces, terrain and local tree patches use raw XYZ triples.
+// Match Three's box midpoint and test every vertex in double precision,
+// including points outside the index or the current winter draw range.
+function staticSphere(g){
+ const p=g.attributes?.position,a=p?.array,base=T.BufferAttribute.prototype;
+ if(!(a instanceof Float32Array||a instanceof Int16Array)||!a.length||!p.isBufferAttribute||p.isGLBufferAttribute||
+    p.itemSize!==3||p.count*3!==a.length||p.normalized||g.morphAttributes?.position||
+    p.getX!==base.getX||p.getY!==base.getY||p.getZ!==base.getZ||
+    g.computeBoundingSphere!==T.BufferGeometry.prototype.computeBoundingSphere)return g.computeBoundingSphere();
+ const n=a.length;
+ let x0=a[0],x1=x0,y0=a[1],y1=y0,z0=a[2],z1=z0,r2=0;
+ for(let i=3;i<n;i+=3){
+  const x=a[i],y=a[i+1],z=a[i+2];
+  x0=min(x0,x);x1=max(x1,x);
+  y0=min(y0,y);y1=max(y1,y);
+  z0=min(z0,z);z1=max(z1,z)
+ }
+ const cx=(x0+x1)*.5,cy=(y0+y1)*.5,cz=(z0+z1)*.5;
+ for(let i=0;i<n;i+=3){
+  const x=cx-a[i],y=cy-a[i+1],z=cz-a[i+2];
+  r2=max(r2,x*x+y*y+z*z)
+ }
+ // Preserve diagnostics for non-finite data.
+ if(!Number.isFinite(r2))return g.computeBoundingSphere();
+ const sphere=g.boundingSphere||(g.boundingSphere=new T.Sphere());
+ sphere.center.set(cx,cy,cz);sphere.radius=sqrt(r2);
+ if(assemblyBoxes){
+  const b=new T.Box3();
+  b.min.set(x0,y0,z0);b.max.set(x1,y1,z1);
+  assemblyBoxes.set(p,b)
+ }
+}
 function staticItem(mesh,lod=0,shade=true){
  mesh.updateMatrix();mesh.updateMatrixWorld(true);
  mesh.matrixAutoUpdate=mesh.matrixWorldAutoUpdate=false;
  mesh.visible=false;sceneryIndex=null;
  if(shade)mesh.layers.enable(2);
  if(mesh.isInstancedMesh){if(!mesh.boundingSphere)mesh.computeBoundingSphere()}
- else mesh.geometry.computeBoundingSphere();
+ else staticSphere(mesh.geometry);
  const local=mesh.isInstancedMesh?mesh.boundingSphere:mesh.geometry.boundingSphere;
  const sphere=mesh.userData.localPatch?local.clone().applyMatrix4(mesh.matrixWorld):local,c=sphere.center;
  savedMeshes.push({obj:mesh,x:c.x,y:c.y,z:c.z,r:sphere.radius,lod});
@@ -2470,7 +2873,10 @@ function curveBands(o,m,stride){
 // Reuse colour and transform buffers for every resolution. Never decimate
 // structural runs (LOD 8), borrowed bicycle parts or handmade silhouettes.
 function roundedDetail(o,original,curve){
- if(o.kind.startsWith('dut-plant-')&&typeof courtPlantDetail==='function')return courtPlantDetail(o.kind,original);
+ if(o.kind.startsWith('dut-plant-')&&typeof courtPlantDetail==='function'){
+  const levels=courtPlantDetail(o.kind,original);
+  return o.kind==='dut-plant-shrub'&&typeof hedgeTips!=='undefined'?hedgeTips.topiary(hedgeTips.crown(levels)):levels
+ }
  if(o.kind==='air-guard'||o.kind.startsWith('lamp-')||o.kind.startsWith('goal-')||o.kind==='bench-iron'||o.kind==='tree-guard'){
   const levels=[original],count=o.kind==='air-guard'?3:4;
   for(let i=1;i<count;i++){
@@ -2536,7 +2942,13 @@ function detailParts(o){
   const vertical=rise>max(w,h);
   const axis=vertical?origin+1:w>h?origin:origin+2,middle=(vertical?y0+y1:w>h?x0+x1:z0+z1)*.5;
   const a=[],b=[];
-  for(const i of list)(t[i*stride+axis]<middle?a:b).push(i);
+  // A piece of street furniture can straddle the partition. Cut by
+  // its centre once for the frame, feet and boards in the same band.
+  for(const i of list){
+   const root=o.fixtureCentres?.get(i);
+   const v=root?(vertical?root.y:axis===origin?root.x:root.z):t[i*stride+axis];
+   (v<middle?a:b).push(i)
+  }
   if(!a.length||!b.length){out.push(depth?list:null);return}
   partition(a,depth+1);partition(b,depth+1)
  }
@@ -2660,12 +3072,15 @@ function batchSphere(mesh){
 // those corners. Keep both words of floating UVs, including signed zero.
 // A hash collision can only miss a reuse. Borrowable bikes edit vertices
 // by their original offsets and must keep the full ranges.
-function compactStaticFaces(q){
+function compactStaticFaces(q,scratch){
  if(q.count<128||q.cycleRef)return;
  const p=new Uint32Array(q.p.buffer),n=q.n,c=new Uint32Array(q.c.buffer);
  const wide=q.uv instanceof Float32Array;
  const uv=q.uv&&(wide?new Uint32Array(q.uv.buffer):new Uint16Array(q.uv.buffer));
- const slots=new Uint32Array(1024),remap=new q.idx.constructor(q.count);
+ // The hash requires empty slots, but every remap entry is overwritten
+ // before the triangle pass. Large faces keep their own wide indices.
+ const slots=scratch?scratch.slots.fill(0):new Uint32Array(1024);
+ const remap=scratch&&q.count<=scratch.map.length?scratch.map:new q.idx.constructor(q.count);
  let used=0;
  for(let i=0;i<q.count;i++){
   const a=i*3,slot=Math.imul((p[a]*17+p[a+1]*7+p[a+2])^c[i],0x9e3779b1)>>>22;
@@ -2697,14 +3112,15 @@ function facePalette(){
   const source=g.attributes.finish.array;
   const packed=new Uint32Array(source.buffer,source.byteOffset,source.length/4);
   const codes=new Uint16Array(packed.length);
-  for(let i=0;i<codes.length;i++){
+  for(let i=0;i<codes.length;){
    const word=packed[i];
    let id=ids.get(word);
    if(id===undefined){
     if(words.length>=65534)return;
     id=words.length+2;ids.set(word,id);words.push(word)
    }
-   codes[i]=id
+   // One lookup for a contiguous group of identical RGBA words.
+   do{codes[i++]=id}while(i<codes.length&&packed[i]===word)
   }
   g.setAttribute('finish',new T.BufferAttribute(codes,1))
  }
@@ -2761,7 +3177,9 @@ async function commitGeometry(checkpoint){
   if(checkpoint&&!(++done%56))await checkpoint(done/total);
   const shape=geomOf(o.kind),plant=o.kind.startsWith('dut-plant-'),closed=!o.mirrored&&!plant;
   if(!shape.boundingSphere)shape.computeBoundingSphere();
-  for(const ids of detailParts(o)){
+  const parts=detailParts(o);
+  if(o.fixtureCentres)o.fixtureCentres=null;
+  for(const ids of parts){
    // Fixed vertex paint lets every batch of a fitting use exactly one
    // geometry per detail level. Only its instance transforms are local.
    const shared=!!shape.attributes.finish;
@@ -2837,9 +3255,12 @@ async function commitGeometry(checkpoint){
  }
  batches.clear();
  const palette=renderer.capabilities.isWebGL2===false?null:facePalette();
+ // Only the upload owns this workspace. A 16-bit map can name
+ // all vertices of a batch with at most 65,536 source addresses.
+ const scratch={slots:new Uint32Array(1024),map:new Uint16Array(65536)};
  for(let q of triBatches.values()){
   if(checkpoint&&!(++done%64))await checkpoint(done/total);
-  compactStaticFaces(q);
+  compactStaticFaces(q,scratch);
   const geo=q.geometry();
   if(q.cycleRef){q.cycleRef.attr=geo.attributes.position;geo.userData.borrowable=true}
   if(!q.cycleRef)palette?.encode(geo);
@@ -2862,10 +3283,20 @@ function indexScenery(){
   const a=savedMeshes[i];
   info[j]=a.x;info[j+1]=a.y;info[j+2]=a.z;info[j+3]=a.r;
   info[j+4]=a.tile?-1:a.lod;
-  info[j+5]=a.cellX||0;info[j+6]=a.cellZ||0;
   objects.push(a.obj);
+  const model=a.obj.userData.parked;
   kind[i]=a.x>4000?0:a.tile?1:a.bareCount?2:a.fittings?4:
-    a.obj.userData.parked!=null?5:a.obj.userData.poolKind!=null?6:a.plantScale?7:a.curveScale?8:a.intake?9:a.rounded?3:0;
+    model!=null?5:a.obj.userData.poolKind!=null?6:a.plantScale?7:a.curveScale?8:a.intake?9:a.rounded?3:0;
+  // Only paired canopies need a cell centre. For rounded batches
+  // pack the immutable detail scale and root flag in those slots.
+  if(a.lod===5||a.lod===7){info[j+5]=a.cellX||0;info[j+6]=a.cellZ||0}
+  else if(kind[i]>=3){
+   // Resolve trim by vehicle size. A long bicycle rack should not
+   // promote all its tyres when just one end is near the eye.
+   info[j+5]=kind[i]===5?(model===3?5:model===2?1.75:2.5):kind[i]===6?16:
+     kind[i]===7?a.plantScale:kind[i]===8?a.curveScale:1;
+   info[j+6]=kind[i]===8&&a.rooted?1:0
+  }
   if(a.obj.visible){current.level[i]=255;current.ids[current.size++]=i}
  }
  return sceneryIndex={info,kind,objects,current,next:selection(),bands:new Uint8Array(count),near:ids()}
@@ -3034,7 +3465,8 @@ function fitVisible(pos,isMirror=false,stable=false,zoom=1){
    lodIndex=season===3?1:0
   }else if(kind[i]>=3){
    const radius=kind[i]===6?.54:info[j+3];
-   let edge=max(0,sqrt(d)-radius)*roundScale;
+   const scale=info[j+5];
+   let edge=max(0,sqrt(d)-radius)*roundScale*scale;
    // A 96 m batch may surround the eye while its nearest lamp is
    // several streets away. Reserve the finest trim for a nearby base.
    // Retain the wider silhouette bands and their hysteresis as usual.
@@ -3045,31 +3477,25 @@ function fitVisible(pos,isMirror=false,stable=false,zoom=1){
      closest=min(closest,(v[k]-x)**2+(v[k+2]-z)**2);
     edge=max(edge,sqrt(closest))
    }
-   // Resolve wheel trim and mirrors by vehicle size. Distant
-   // parking rows need fewer facets than pillars of a tall building.
-   if(kind[i]===5){
-    const model=index.objects[i].userData.parked;
-    edge*=model===3?5:model===2?1.75:2.5
-   }
-   // Keep a long bicycle rack from promoting all its tyres to the
-   // top band just because a near end of the rack touched the eye.
-   if(kind[i]===6)edge*=16;
-   if(kind[i]===7)edge*=savedMeshes[i].plantScale;
-   if(kind[i]===8){
-    // A tall tree's sphere can overlap the eye even across a road.
-    // Reserve detailed roots and bindings for the nearest stands.
-    const curve=savedMeshes[i];
-    edge*=curve.curveScale;
-    if(curve.rooted&&edge<125){
-     const m=curve.obj.instanceMatrix,step=m.itemSize,v=m.array;
-     let closest=Infinity;
-     for(let k=step*3/4;k<v.length;k+=step)
-      closest=min(closest,(v[k]-x)**2+(v[k+2]-z)**2);
-     edge=max(edge,(sqrt(closest)-.8)*roundScale*curve.curveScale)
-    }
+   // A tall tree's sphere can overlap the eye even across a road.
+   // Reserve detailed roots and bindings for the nearest stands.
+   if(info[j+6]&&edge<125){
+    const m=index.objects[i].instanceMatrix,step=m.itemSize,v=m.array;
+    let closest=Infinity;
+    for(let k=step*3/4;k<v.length;k+=step)
+     closest=min(closest,(v[k]-x)**2+(v[k+2]-z)**2);
+    edge=max(edge,(sqrt(closest)-.8)*roundScale*scale)
    }
    const level=edge>118?3:edge>48?2:edge>17||quality===0&&lod!==0?1:0;
-   lodIndex=stable?steadyDetail(index.bands,i,level,edge,roundBands):level
+   lodIndex=stable?steadyDetail(index.bands,i,level,edge,roundBands):level;
+   // Only a nearby cluster gets the subdivided crown. Retire the
+   // displacement by 4.67 m, before returning to its 44 faces at 5.1 m.
+   if(!lodIndex&&kind[i]===7&&quality===2&&!isMirror&&!saving&&savedMeshes[i].rounded?.[4]){
+    const m=index.objects[i].instanceMatrix,v=m.array,step=m.itemSize;
+    for(let k=3*step/4;k<v.length;k+=step){
+     if((v[k]-x)**2+(v[k+1]-y)**2+(v[k+2]-z)**2<26){lodIndex=4;break}
+    }
+   }
   }
   next.ids[count++]=i;
   next.level[i]=lodIndex+1
@@ -3223,7 +3649,7 @@ function createGlows(){
  let geo=new T.BufferGeometry();geo.setAttribute('position',new T.Float32BufferAttribute(a,3));geo.setAttribute('strength',new T.Float32BufferAttribute(b,1));geo.setAttribute('hue',new T.Uint8BufferAttribute(c,3,true));
  const mat=makeShader(`
   ${fogGL}
-  attribute float strength;attribute vec3 hue;varying vec3 vHue;varying float vWindow;uniform float uNight,uSeason,uLevel;
+  attribute float strength;attribute vec3 hue;varying vec3 vHue;varying float vWindow;uniform float uNight,uSeason,uSeasonTurn,uLevel;
   uniform vec4 uWeather;
   void main(){
    vec4 p=modelViewMatrix*vec4(position,1.);
@@ -3232,13 +3658,13 @@ function createGlows(){
    vWindow=step(strength,.0);
    p.xyz*=1.-min(.2,(.19+.224*vWindow)/max(.15,-p.z));
    float z=max(.15,-p.z);
-   bool frost=uSeason>2.5;
+   float frost=uSeason>2.5?1.-uSeasonTurn:0.;
    if(z>=280.){gl_Position=vec4(2.,2.,2.,1.);return;}
    gl_Position=projectionMatrix*p;
    if(vWindow>.5){
     if(z>215.||z<3.){gl_Position=vec4(2.,2.,2.,1.);return;}
     gl_PointSize=clamp(uLevel*(-strength)*3.26/z,2.,172.);
-    vHue=hue*(.113+.029*uNight)*smoothstep(3.,14.,z)*(1.-smoothstep(97.,215.,z))*smoothstep(.02,.38,uNight);
+    vHue=hue*frost*(.113+.029*uNight)*smoothstep(3.,14.,z)*(1.-smoothstep(97.,215.,z))*smoothstep(.02,.38,uNight);
     if(uFogDensity>0.)vHue*=fogTransmission(length(p.xyz));
     return;
    }
@@ -3258,14 +3684,14 @@ function createGlows(){
     vHue=mix(hue,vec3(1.,.925,.787),.37*lamp)*gain*sqrt(fogTransmission(d))*(1.-smoothstep(185.,280.,d));
     return;
    }
-   gl_PointSize=clamp(uLevel*strength*(frost?2.83:spread*zoom)/z,2.,199.);
+   gl_PointSize=clamp(uLevel*strength*mix(spread*zoom,2.83,frost)/z,2.,199.);
    vHue=hue*(.15+uNight*.7)*(1.-smoothstep(90.,280.,z))*smoothstep(.02,.23,uNight);
-   if(frost){
+   if(frost>0.){
     float neutral=smoothstep(.37,.82,min(hue.r,min(hue.g,hue.b))/max(.001,max(hue.r,max(hue.g,hue.b))));
-    vHue*=mix(vec3(1.),vec3(1.25,1.012,.77),neutral)*(1.34-.22*uNight);
+    vHue*=mix(vec3(1.),mix(vec3(1.),vec3(1.25,1.012,.77),neutral)*(1.34-.22*uNight),frost);
    }
   }
- `,`varying vec3 vHue;varying float vWindow;uniform float uSeason,uFogDensity;uniform vec4 uWeather;
+ `,`varying vec3 vHue;varying float vWindow;uniform float uSeason,uSeasonTurn,uFogDensity;uniform vec4 uWeather;
   void main(){
    float r=length(gl_PointCoord-.5)*2.;
    float halo;
@@ -3274,12 +3700,14 @@ function createGlows(){
     float core=.77*exp(-r*r*288.);
     halo=(core+.39*exp(-r*5.4)+.128*exp(-r*r*3.8))*(1.-smoothstep(.74,1.,r));
    }
-   else if(uSeason>2.5){
-    float core=exp(-r*r*84.);
-    halo=(.74*pow(max(0.,1.-r),3.3)+.32*core+.113*exp(-r*r*3.7))*(1.-smoothstep(.78,1.,r));
-   }else{
+   else{
     float taper=max(0.,1.-r*r);
     halo=taper*taper*(.86/(1.+31.*r*r)+(.115+.093*uWeather.x)/(1.+4.8*r*r));
+    if(uSeason>2.5){
+     float core=exp(-r*r*84.);
+     float ice=(.74*pow(max(0.,1.-r),3.3)+.32*core+.113*exp(-r*r*3.7))*(1.-smoothstep(.78,1.,r));
+     halo=mix(ice,halo,uSeasonTurn);
+    }
    }
    gl_FragColor=vec4(vHue,halo);
   }`,
@@ -3305,6 +3733,14 @@ function layoutSigns(){
   if(textureTier&&style==='kai'&&w<.2&&h<.1&&!vertical){
    ow=max(ow,round(w*2048));oh=max(oh,round(h*2048))
   }
+  // A single waist-high marker fills the view from the path. Resolve
+  // the cut enamel and calligraphy at arm's length in the shared atlas.
+  if(textureTier&&(style==='magnolia'&&text==='玉兰花枝'||style==='kai'&&text==='玉兰大道')){
+   ow=round(372*w);oh=round(372*h)
+  }
+  if(textureTier&&style==='guide'){
+   ow=max(ow,round(301*w));oh=max(oh,round(301*h))
+  }
   if(style==='dut')ow=oh=180;
   // Pack the inscription sideways in a normal row. Match its resolution
   // to the short screen edge so small displays don't fade it across the road.
@@ -3313,33 +3749,72 @@ function layoutSigns(){
   }
   const k=[text,style,ow,oh,vertical].join('\0');
   let slot=unique.get(k);
-  if(!slot){slot={text,style,ow,oh,vertical,copies:[]};unique.set(k,slot)}
+  if(!slot){
+   const weight=clamp(Math.pow(94/min(oh,ow),.43),.78,1.67);
+   slot={text,style,ow,oh,vertical,weight,copies:[]};unique.set(k,slot)
+  }
   slot.copies.push(it);
  }
  const order=[...unique.values()].sort((a,b)=>b.oh-a.oh||b.ow-a.ow);
  function pack(ratio){
   let x=pad,y=pad,lh=0;
   for(const item of order){
-   const factor=item.style==='westName'?1:min(1,ratio*clamp(Math.pow(94/min(item.oh,item.ow),.43),.78,1.67));
+   const factor=item.style==='westName'?1:min(1,ratio*item.weight);
    item.w=max(12,round(item.ow*factor));item.h=max(12,round(item.oh*factor));
    if(x+item.w+pad>size){x=pad;y+=lh+pad*2;lh=0}
    item.x=x;item.y=y;x+=item.w+pad*2;lh=max(lh,item.h);
   }
   return y+lh+pad;
  }
- let height=0,r=1;
+ let height=0,r=1,ratio;
  do{
-  height=pack(r);r*=min(.96,sqrt(size/height)*.978);
+  ratio=r; height=pack(r);r*=min(.96,sqrt(size/height)*.978);
  }while(height>size&&r>.08);
  if(height>size)throw Error('铭牌图集超出设备范围');
+ // Keep the chosen size of every glyph and the original order of the
+ // transparent meshes. Only the painter walks the compacted rows.
+ const rows=[],free=[],sorted=order.slice().sort((a,b)=>b.h-a.h);
+ const gap=2*pad,leastH=gap+(sorted[sorted.length-1]?.h||0);
+ let leastW=size,bottom=0;
+ for(const slot of sorted)leastW=min(leastW,slot.w+gap);
+ function offer(row,x,y,w,h){
+  if(w>=leastW&&h>=leastH)free.push({row,x,y,w,h})
+ }
+ for(const slot of sorted){
+  const w=slot.w+gap,h=slot.h+gap;
+  // Reuse space below narrow vertical plaques as well as at row ends.
+  // Limit the search even when the campus has many distinct inscriptions.
+  let index=-1,area=Infinity;
+  for(let i=max(0,free.length-32);i<free.length;i++){
+   const r=free[i];
+   if(r.w>=w&&r.h>=h&&r.w*r.h<area){index=i;area=r.w*r.h}
+  }
+  let cell;
+  if(index<0){
+   cell={row:[],x:0,y:bottom,w:size,h};
+   rows.push(cell.row);bottom+=h
+  }else{
+   cell=free[index];free[index]=free[free.length-1];free.pop()
+  }
+  const {row,x,y}=cell;
+  slot.x=x+pad;slot.y=y+pad;row.push(slot);
+  offer(row,x,y+h,w,cell.h-h);
+  offer(row,x+w,y,cell.w-w,cell.h)
+ }
+ let paintOrder;
+ if(bottom>0&&bottom<height){height=bottom;paintOrder=rows.flat()}
+ else{
+  pack(ratio);
+  paintOrder=order.slice().sort((a,b)=>a.y-b.y||b.h-a.h)
+ }
  height=min(size,Math.ceil(height/4)*4);
- return {order,size,pad,height,seal:DUT_SEAL,name:DUT_NAME,count:signs.length,
+ return {order,paintOrder,size,pad,height,seal:DUT_SEAL,name:DUT_NAME,count:signs.length,
   edge:min(innerWidth,innerHeight)}
 }
 
 // These functions also run on the painting thread. They receive
 // plain glyph positions and the two local outlines, never any game state.
-async function paintSignMask({order,size,pad,height,seal:DUT_SEAL,name:DUT_NAME},checkpoint){
+async function paintSignMask({order,paintOrder=order,size,pad,height,seal:DUT_SEAL,name:DUT_NAME},checkpoint){
  const fonts={sans:'"Microsoft YaHei","PingFang SC",sans-serif',kai:'KaiTi,"STKaiti","SimSun",serif',brush:'STXingkai,KaiTi,"STKaiti",serif',serif:'"STZhongsong","SimSun",serif'};
  // Keep only the tallest packed row in RGBA. The final row may include
  // three extra blank lines from aligning the mask height to four texels.
@@ -3347,17 +3822,22 @@ async function paintSignMask({order,size,pad,height,seal:DUT_SEAL,name:DUT_NAME}
  for(const slot of order)rowHeight=max(rowHeight,slot.h+pad*2+3);
  const atlas=makeCanvas(size,rowHeight),ctx=atlas.getContext('2d',{willReadFrequently:true});
  const data=new Uint8Array(size*height);
- let done=0,top=0,font='';
+ let done=0,top=0,end=0,font='';
  ctx.fillStyle='#fff';ctx.textAlign='center';ctx.textBaseline='middle';
  const flush=bottom=>maskRows(ctx,data,3,size,height,top,bottom-top,
   checkpoint&&(()=>checkpoint(.96*done/max(1,order.length))));
- for(const slot of order){
+ for(const slot of paintOrder){
   const {x,y,w,h,text,style,vertical}=slot;
-  if(y>top+pad){
+  // A shorter inscription can sit beneath the first one in this strip.
+  // Flush only once the next row begins, below every mark already drawn.
+  if(end&&y>end){
    await flush(y-pad);
-   ctx.clearRect(0,0,size,rowHeight);
+   // The tallest slot leads each strip. Clear all pixels about to be
+   // read, including up to three lines of alignment on the final strip.
+   ctx.clearRect(0,0,size,h+pad*2+3);
    top=y-pad
   }
+  end=max(end,y+h+pad);
   if(checkpoint&&!(++done%15))await checkpoint(.96*done/order.length);
   const chars=Array.from(text);
   let fs=round(min(vertical?w*.89:h*.86,vertical?h*.92/chars.length:w*.98/(chars.length*.97)));
@@ -3412,8 +3892,9 @@ function warmSigns(){
    worker.onerror=e=>{e.preventDefault();finish(null)};
    worker.onmessageerror=()=>finish(null);
    timer=setTimeout(()=>finish(null),16000);
-   const order=layout.order.map(({x,y,w,h,text,style,vertical})=>({x,y,w,h,text,style,vertical}));
-   worker.postMessage({...layout,order})
+   const {paintOrder,...sheet}=layout;
+   const order=paintOrder.map(({x,y,w,h,text,style,vertical})=>({x,y,w,h,text,style,vertical}));
+   worker.postMessage({...sheet,order})
   }catch{finish(null)}
  });
  return {layout,ready}
@@ -3503,6 +3984,13 @@ async function drawSigns(checkpoint,prepared){
     mask+=mask*(1.-mask)*detail*(mask-.02);
     // Suppress stray coverage from adjacent glyphs before fading. A
     // fixed alpha test after the fade would make dark strokes pop off.
+    // At arm's length a single atlas texel can span several screen
+    // pixels. Narrow its soft edge, retaining the original area when
+    // the sign is oblique or its strokes approach one screen pixel.
+    float width=max(footprint.x,footprint.y);
+    float zoom=1.-smoothstep(.19,.94,width);
+    float stroke=.146+.458*width;
+    mask=mix(mask,smoothstep(.496-stroke,.496+stroke,mask),.861*zoom);
     float edge=mix(.26,.045,detail);
     mask*=smoothstep(.43*edge,edge,mask);
     mask*=1.-smoothstep(5.5,11.,span);

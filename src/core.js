@@ -110,10 +110,10 @@ function levelStrip(x,z,yaw,halfWidth,halfDepth=0){
 // Split a convex decal at the same X, Z and diagonal seams as terrain().
 // Interpolate its texture coordinates at each cut, then sample the new
 // vertices. Raised decks and sloped ramps keep their designed elevations.
-function drapeFace(points,color,material,uv){
+function drapeFace(points,color,material,uv,emit=polygonFace){
  const {x0,z0,step}=dem;
  const lift=([x,y,z])=>y-terrain(x,z),offset=lift(points[0]);
- if(points.some(p=>abs(lift(p)-offset)>.001))return polygonFace(points,color,material,uv);
+ if(points.some(p=>abs(lift(p)-offset)>.001))return emit(points,color,material,uv);
  const axes=[p=>p[0]-x0,p=>p[2]-z0,p=>p[0]+p[2]-x0-z0];
  function cut(poly,axis){
   for(;axis<3;axis++){
@@ -133,7 +133,7 @@ function drapeFace(points,color,material,uv){
    cut(left,axis+1);cut(right,axis);
    return;
   }
-  polygonFace(poly.map(([x,,z])=>[x,terrain(x,z)+offset,z]),color,material,
+  emit(poly.map(([x,,z])=>[x,terrain(x,z)+offset,z]),color,material,
               uv?poly.map(p=>[p[3],p[4]]):null);
  }
  cut(uv?points.map((p,i)=>p.concat(uv[i])):points,0);
@@ -220,7 +220,7 @@ function floorAt(x,z,fromY=Infinity){
  const g=terrain(x,z);let h=g;
  for(const it of walkable.at(x,z)){
   if(it.h<=h||it.clearance&&it.h-fromY>2&&it.h-g>2.5)continue;
-  if(contains2(it,x,z,.017))h=it.h;
+  if(contains2(it,x,z,.017))h=it.surface?max(h,it.surface(x,z)):it.h;
  }
  return h;
 }
@@ -357,17 +357,30 @@ const hemi=new T.HemisphereLight('#fff7ed','#ced1d1',1.86),sunLamp=new T.Directi
 scene.add(hemi,sunLamp);
 // The root stays at the origin. Descendants manage their own updates.
 scene.matrixAutoUpdate=false;
-const MM={stone:0,brick:1,wood:2,metal:3,roof:4,glass:5,lit:6,flat:7,leaf:8,track:9,lawn:10,white:11,bark:12,petal:13,shingle:14,plane:15,cedar:16,atrium:17,tile:18,soldier:19,evergreen:30,summerBloom:31,walkBrick:32,walkStone:33,granite:34,hydrangea:35,bronze:36,gardenWalk:37,tunnel:38,ashlar:39,smokedGlass:40,trimLight:41,curtainedGlass:44,squareTile:45,foyerGlass:46,airLeft:47,airRight:48,ventRoof:49,ventPair:50,ventTandem:51,wrap:52,terrace:53,overprint:54,carvedStone:55,fleece:56,plush:57,snowBank:58};
+const MM={stone:0,brick:1,wood:2,metal:3,roof:4,glass:5,lit:6,flat:7,leaf:8,track:9,lawn:10,white:11,bark:12,petal:13,shingle:14,plane:15,cedar:16,atrium:17,tile:18,soldier:19,evergreen:30,summerBloom:31,walkBrick:32,walkStone:33,granite:34,hydrangea:35,bronze:36,gardenWalk:37,tunnel:38,ashlar:39,smokedGlass:40,trimLight:41,curtainedGlass:44,squareTile:45,foyerGlass:46,airLeft:47,airRight:48,ventRoof:49,ventPair:50,ventTandem:51,wrap:52,terrace:53,overprint:54,carvedStone:55,fleece:56,plush:57,snowBank:58,lily:59,lotus:60,mulch:61};
 const palette=new Map();
 function rgb(c){
- if(palette.has(c))return palette.get(c);
+ const current=palette.get(c);if(current)return current;
  let n=typeof c==='number'?c:typeof c==='string'&&c.length===7&&c[0]==='#'?parseInt(c.slice(1),16):new T.Color(c||'#ccc').getHex();
  let v=[n>>16&255,n>>8&255,n&255];palette.set(c,v);return v
 }
-const batches=new Map(),triBatches=new Map(),savedMeshes=[],shapeStats={boxes:0,fine:0,facades:0,faces:0};
+// For a run of details in one district, go directly to the last
+// matching batch. Keep string keys and insertion order in the map.
+// Special fixtures, indoor rooms and mutable bikes use the original path.
+class BuilderMap extends Map{
+ constructor(){super();this.recent=[]}
+ set(key,batch){
+  if(this.has(key))this.recent.length=0;
+  return super.set(key,batch)
+ }
+ delete(key){this.recent.length=0;return super.delete(key)}
+ clear(){this.recent.length=0;super.clear()}
+}
+const batches=new BuilderMap(),triBatches=new BuilderMap(),savedMeshes=[],shapeStats={boxes:0,fine:0,facades:0,faces:0};
 const tmpMat=mat4(),tmpQ=new T.Quaternion(),Yaxis=V3(0,1,0);
 let forcedLOD=0;
-function batchKey(x,z){return x>4000?'r'+round(x/100):floor((x+48)/96)+'x'+floor((z+48)/96)}
+function batchCoord(t){return floor((t+48)/96)}
+function batchKey(x,z){return x>4000?'r'+round(x/100):batchCoord(x)+'x'+batchCoord(z)}
 // Build into the native GPU layout from the first instance. A campus with
 // half a million transforms would otherwise retain millions of boxed
 // coordinates until the last draw call was assembled.
@@ -381,7 +394,9 @@ class CampusBatch{
  get m(){return this.transforms.subarray(0,this.count*this.stride)}
  get a(){return this.finishes.subarray(0,this.count*4)}
  grow(){
-  const capacity=8+Math.trunc(this.capacity*1.4);
+  // Small clusters still start at eight. Leave a quarter of headroom
+  // when the many district buffers coexist before the upload.
+  const capacity=8+Math.trunc(this.capacity*1.25);
   // Full affine matrices have three implicit zeros, so only the
   // compact layout can safely reuse a previously written buffer.
   const allocate=this.stride===12?growBatch:resizeBatch;
@@ -407,7 +422,7 @@ class CampusBatch{
 // A Uint16 -> Uint32 index upgrade must convert values, not raw bytes.
 function resizeBatch(source,Type,length){
  if(source&&source.constructor===Type){
-  if(source.byteLength>=16384&&source.buffer.transferToFixedLength)
+  if(source.byteLength>=4096&&source.buffer.transferToFixedLength)
    return new Type(source.buffer.transferToFixedLength(length*Type.BYTES_PER_ELEMENT));
   if(source.length>length)return source.slice(0,length)
  }
@@ -428,7 +443,7 @@ function growBatch(source,Type,length){
  }
  return array
 }
-function instance(kind,x,y,z,w,h,d,c,yaw,m,lod=0,quat=null){
+function instance(kind,x,y,z,w,h,d,c,yaw,m,lod=0,quat=null,fixture=null){
  if(!Number.isFinite(x+y+z+w+h+d)||!Number.isFinite(yaw)||
     (quat&&!Number.isFinite(quat.x+quat.y+quat.z+quat.w)))throw new Error('模型坐标或朝向不合法 '+kind+' '+[x,y,z,w,h,d,yaw]);
  if(abs(w*h*d)<1e-10)return;
@@ -436,10 +451,18 @@ function instance(kind,x,y,z,w,h,d,c,yaw,m,lod=0,quat=null){
  // Otherwise thin rods vanished at 56 m, leaving the rail apparently broken.
  const tall=max(abs(w),abs(h),abs(d));
  let level=forcedLOD||lod;
- if(level!==8&&!cycleRecord&&x<3800&&m==='metal'&&kind==='b'&&
+ if(level!==8&&!cycleRecord&&x<3800&&m==='metal'&&kind==='b'&&!fixture&&
     min(abs(w),abs(d))<=.16&&tall>=.418&&tall<5.6&&y-terrain(x,z)<4.65)level=8;
- let id=(cycleRecord?.batch||batchKey(x,z))+'/'+kind+'/'+level+(cycleRecord?'/park':''),o=batches.get(id);
- if(!o){o=new CampusBatch(kind,level,!!cycleRecord);batches.set(id,o)}
+ const last=x<=4000&&!cycleRecord&&!fixture?(batches.recent[level]??=new Map()):null;
+ const i=last&&batchCoord(x),j=last&&batchCoord(z);
+ let o=last?.get(kind);
+ if(!o||o.ix!==i||o.iz!==j){
+  const id=(cycleRecord?.batch||fixture?.key||batchKey(x,z))+'/'+kind+'/'+level+(cycleRecord?'/park':'');
+  o=batches.get(id);
+  if(!o){o=new CampusBatch(kind,level,!!cycleRecord);batches.set(id,o)}
+  if(last){o.ix=i;o.iz=j;last.set(kind,o)}
+ }
+ if(fixture)(o.fixtureCentres??=new Map()).set(o.count,fixture);
  if(cycleRecord)cycleRange(o,o.count*16,16,true);
  if(quat)tmpMat.makeRotationFromQuaternion(quat);else tmpMat.makeRotationY(yaw);
  o.append(tmpMat.elements,w,h,d,x,y,z,rgb(c),MM[m]??0);
@@ -451,7 +474,7 @@ class CampusFaces{
  constructor(lod){this.count=0;this.indexCount=0;this.capacity=0;this.lod=lod}
  ensure(n,needsUV,triangles=n-2){
   if(this.count+n>this.capacity){
-   const size=max(this.count+n,32+Math.trunc(this.capacity*1.55));
+   const size=max(this.count+n,32+Math.trunc(this.capacity*1.22));
    this.p=growBatch(this.p,Float32Array,size*3);
    this.n=growBatch(this.n,Int16Array,size*3);
    this.c=growBatch(this.c,Uint8Array,size*4);
@@ -462,7 +485,7 @@ class CampusFaces{
   // indices per vertex. Grow those separately, preserving the index type.
   const end=this.indexCount+3*triangles;
   if(!this.idx||end>this.idx.length||this.capacity>=65535&&this.idx instanceof Uint16Array){
-   const size=max((this.capacity*3+1)>>1,end,this.idx?this.idx.length*2:0);
+   const size=max((this.capacity*3+1)>>1,end,this.idx?Math.trunc(this.idx.length*1.35):0);
    this.idx=growBatch(this.idx,this.capacity<65535?Uint16Array:Uint32Array,size);
   }
   // Window UVs count whole bays and floors. WebGL reads unnormalised
@@ -490,28 +513,40 @@ class CampusFaces{
   const g=new T.BufferGeometry(),n=this.count;
   function attribute(a,size,count,norm=false){
    const end=size*count;
-   return new T.BufferAttribute(a.length>end*1.08?resizeBatch(a,a.constructor,end):a.subarray(0,end),size,norm)
+   return new T.BufferAttribute(a.length>end*1.04?resizeBatch(a,a.constructor,end):a.subarray(0,end),size,norm)
   }
   g.setAttribute('position',attribute(this.p,3,n));
   g.setAttribute('normal',attribute(this.n,3,n,true));
   g.setAttribute('finish',attribute(this.c,4,n,true));
   if(this.uv)g.setAttribute('uv',attribute(this.uv,2,n));
+  if(this.walls)g.userData.walls=new Float64Array(this.walls);
   g.setIndex(attribute(this.idx,1,this.indexCount));
   this.p=this.n=this.c=this.idx=this.uv=null;
   return g
  }
 }
+function faceBatch(x,z){
+ const cache=!cycleRecord&&x<=4000&&triBatches.recent;
+ const i=cache&&batchCoord(x),j=cache&&batchCoord(z);
+ let bb=cache&&cache[forcedLOD];
+ if(bb&&bb.ix===i&&bb.iz===j)return bb;
+ const k=(cycleRecord?.batch||batchKey(x,z))+'/'+forcedLOD;
+ bb=triBatches.get(k);
+ if(!bb){bb=new CampusFaces(forcedLOD);triBatches.set(k,bb)}
+ if(cache){bb.ix=i;bb.iz=j;cache[forcedLOD]=bb}
+ return bb
+}
+// Unspecified normals are packed immediately. Keep the two edge
+// vectors private to this synchronous cross product.
+const faceU=new T.Vector3(),faceV=new T.Vector3();
 function polygonFace(points,c,m,uv=null,nrm=null,bb=null){
  if(points.length<3)return;
  const [a,b,d]=points;
- if(!bb){
-  const k=(cycleRecord?.batch||batchKey(a[0],a[2]))+'/'+forcedLOD;
-  bb=triBatches.get(k);
-  if(!bb){bb=new CampusFaces(forcedLOD);triBatches.set(k,bb)}
- }
+ if(!bb)bb=faceBatch(a[0],a[2]);
  bb.ensure(points.length,!!uv);
  const normals=Array.isArray(nrm)?nrm:null;
- let normal=normals?normals[0]:nrm||V3(b[0]-a[0],b[1]-a[1],b[2]-a[2]).cross(V3(d[0]-a[0],d[1]-a[1],d[2]-a[2])).normalize();
+ const normal=normals?normals[0]:nrm||faceU.set(b[0]-a[0],b[1]-a[1],b[2]-a[2])
+   .cross(faceV.set(d[0]-a[0],d[1]-a[1],d[2]-a[2])).normalize();
  let color=rgb(c),mat=typeof m==='number'?m:MM[m]??0;
  if(cycleRecord)cycleRange(bb,bb.count*3,3*points.length,false);
  const start=bb.count,ix=round(32767*normal.x),iy=round(32767*normal.y),iz=round(32767*normal.z);
@@ -532,7 +567,78 @@ function polygonFace(points,c,m,uv=null,nrm=null,bb=null){
    bb.uv[j*2]=u;bb.uv[j*2+1]=v
   }
   if(i>1){bb.idx[bb.indexCount++]=start;bb.idx[bb.indexCount++]=j-1;bb.idx[bb.indexCount++]=j}
- }shapeStats.faces++;
+ }
+ // The panes on a continuous facade are shaded on the solid wall.
+ // Keep only rectangular, upright, opaque quads, never the bounding
+ // rectangle of separate bays or a facade with a real opening.
+ if(points.length===4&&bb.lod===0&&!cycleRecord&&a[0]<3800&&
+    (mat>=20&&mat<=23||mat===MM.brick||mat===MM.stone||mat===MM.glass||mat===MM.ashlar)){
+  const e=points[3];
+  if(a[1]===b[1]&&d[1]===e[1]&&e[0]===a[0]&&e[2]===a[2]&&b[0]===d[0]&&b[2]===d[2]){
+   // Take the actual uploaded corners. Inset by the same 2.6% as
+   // the box faces. Zero thickness distinguishes a two-sided sheet.
+   const i=start*3,p=bb.p,x=p[i],y=p[i+1],z=p[i+2];
+   const u=p[i+3]-x,v=p[i+5]-z,h=p[i+7]-y;
+   if(abs(h)>2.7&&u*u+v*v>4.6*4.6)
+    (bb.walls??=[]).push(x+u*.5,y+h*.5,z+v*.5,u*.487,v*.487,abs(h)*.487,0,0)
+  }
+ }
+ shapeStats.faces++;
+}
+// At a sloping verge the first row of glass must end on a sill, not
+// in the soil. Keep whole upper storeys and the original occupied-room
+// seeds. End groups of lower bays on a stepped masonry water table.
+// All coordinates remain in the original wall's batch, with byte UVs.
+function bankWindows(p,h,bays,rows,colour,style,first){
+ const [[x,y,z],[u,v,w]]=p;
+ if(forcedLOD===4||x>3800||y!==v||bays<1||rows<1||!Number.isInteger(bays)||!Number.isInteger(rows))return false;
+ const a=(u-x)/bays,b=(w-z)/bays,pitch=h/rows,length=hypot(a,b);
+ if(length<.1||pitch<.36)return false;
+ const nx=-b/length,nz=a/length;
+ // Match the bottom of the outside frame in the facade shader.
+ const sill=style===2?.132:style===3?.178:style===1?.191:.199;
+ const rim=style===2?.499:style===3?.286:style===1?.355:.327;
+ const start=y+sill*pitch-.159;
+ let lifts=null,highest=0;
+ for(let i=0;i<bays;i++){
+  const cx=x+(i+.5)*a,cz=z+(i+.5)*b;
+  let grade=-Infinity;
+  // Include the edge of the stone reveal as well as its face. The
+  // floor and the planting follow the same triangulated height field.
+  for(let j=-2;j<=2;j++){
+   const xx=cx+a*rim*j*.5,zz=cz+b*rim*j*.5;
+   grade=max(grade,terrain(xx,zz),terrain(xx+.13*nx,zz+.13*nz))
+  }
+  if(grade<=start)continue;
+  const top=(grade+.159-y)/pitch,skip=floor(top);
+  let cut=Math.ceil((top-skip-sill)*8/(1-sill));
+  if(cut>4)cut=8;
+  const rise=min(rows*8,8*skip+max(0,cut));
+  if(!lifts)lifts=new Uint16Array(bays);
+  lifts[i]=rise;highest=max(highest,rise)
+ }
+ if(!lifts)return false;
+ const batch=faceBatch(x,z);
+ const at=(i,t)=>[i===bays?u:x+i*a,y+pitch*t,i===bays?w:z+i*b];
+ function panel(i,j,lo,hi,paint=colour,m=20+style,left=first+i,base=floor(lo),right=first+j,top=hi){
+  const uv=[[left,base],[right,base],[right,top],[left,top]];
+  polygonFace([at(i,lo),at(j,lo),at(j,hi),at(i,hi)],paint,m,uv,null,batch);
+ }
+ const split=Math.ceil(highest/8);
+ if(split<rows)panel(0,bays,split,rows);
+ for(let i=0;i<bays;){
+  const lo=lifts[i]/8,upper=Math.ceil(lo);
+  let j=i+1;
+  while(j<bays&&lifts[j]===lifts[i])j++;
+  if(lo>0){
+   const wide=clamp(round((j-i)*length/.964),1,255),courses=clamp(round(lo*pitch/.341),1,255);
+   panel(i,j,0,lo,style===3?'#927d70':'#9b9388',MM.ashlar,0,0,wide,courses)
+  }
+  if(lo<upper)panel(i,j,lo,upper);
+  if(upper<split)panel(i,j,upper,split);
+  i=j
+ }
+ return true
 }
 let treeList=[];
 // Lamp heads, in the local upright frame. Y, reach, half width,
@@ -631,9 +737,11 @@ class Builder{
   const v=p.map(t=>this.wp(t));
   for(let i=2;i<v.length;i++)polygonFace([v[0],v[i-1],v[i]],c,m,null,null,batch)
  }
- facade(a,b,h,bays,floors,color,variant=0){
-  let p=[a,b,[b[0],b[1]+h,b[2]],[a[0],a[1]+h,a[2]]].map(t=>this.wp(t));
-  polygonFace(p,color,20+variant,[[0,0],[bays,0],[bays,floors],[0,floors]]);shapeStats.facades++
+ facade(a,b,h,bays,floors,color,variant=0,first=0){
+  const p=[a,b,[b[0],b[1]+h,b[2]],[a[0],a[1]+h,a[2]]].map(t=>this.wp(t));
+  if(!bankWindows(p,h,bays,floors,color,variant,first))
+   polygonFace(p,color,20+variant,[[first,0],[first+bays,0],[first+bays,floors],[first,floors]]);
+  shapeStats.facades++
  }
  sign(x,y,z,w,h,text,fg='#ffffff',bg=null,yaw=0,style='sans'){
   let [u,v]=this.pt(x,z);signs.push({x:u,y:y+this.y,z:v,w,h,text:String(text),fg,bg,a:yaw+this.a,style})
@@ -904,6 +1012,18 @@ function buildLamp(b,h){
  // Only the two visible halos need the half-span of the physical fixture.
  glows.push([b.x,b.y+4.19*scale,b.z,1.7*scale,'#ffe2aa',.385*scale*b.c,-.385*scale*b.s]);
 }
+// A free-standing fixture belongs to one cell, even across a tile seam.
+// Keep its frame with its panels instead of treating the struts as railings.
+const fixtureEuler=new T.Euler(0,0,0,'YXZ');
+function furnitureParts(b){
+ const anchor={key:batchKey(b.x,b.z),x:b.x,y:b.y,z:b.z};
+ return (x,y,z,w,h,d,c,pitch=0,m='metal',lod=1)=>{
+  const [u,v]=b.pt(x,z);
+  if(pitch)tmpQ.setFromEuler(fixtureEuler.set(pitch,b.a,0));
+  instance('b',u,b.y+y,v,w,h,d,c,b.a,m,lod,pitch?tmpQ:null,anchor)
+ }
+}
+const benchRake=-atan2(.073,.608);
 // One set of ironwork shared by all the benches. The timber and the
 // individual feet still follow the exact slope and contact map below.
 function benchIron(level){
@@ -927,15 +1047,15 @@ function benchIron(level){
    if(i)join(start,count)
   }
  }
- function rivet(x,y,z,up){
-  const count=8,start=p.length/3;
+ function rivet(x,y,z,pitch,r=.016){
+  const count=6,start=p.length/3,u=cos(pitch),v=sin(pitch),h=r*.35;
   for(let j=0;j<count;j++){
-   const c=cos(TAU*j/count),s=sin(TAU*j/count),r=up?.009:.016;
-   p.push(x+c*r,y+(up?0:s*r),z+(up?-s*r:0));
-   n.push(.8*c,up?.6:.8*s,up?-.8*s:.6);
+   const c=cos(TAU*j/count),s=sin(TAU*j/count);
+   p.push(x+c*r,y+s*r*u,z+s*r*v);
+   n.push(.8*c,.8*s*u-.6*v,.8*s*v+.6*u);
    idx.push(start+j,start+(j+1)%count,start+count)
   }
-  p.push(x,y+(up?.003:0),z+(up?0:.006));n.push(0,up?1:0,up?0:1)
+  p.push(x,y-h*v,z+h*u);n.push(0,-v,u)
  }
  for(const x of [-.728,.728]){
   const side=x*1.109;
@@ -953,9 +1073,15 @@ function benchIron(level){
      [[-.196,.289],[-.151,.338],[-.098,.369],[.098,.369],[.151,.338],[.196,.289]],.024,.018,level?4:6)
   }
   if(!level){
-   for(let i=0;i<5;i++)rivet(x,.4817,-.212+i*.105,true);
-   for(let i=0;i<3;i++)rivet(x,.611+i*.133,-.2265-i*.015,false);
-   rivet(side,.587,.21,false)
+   // Six-sided heads leave room for the matching nuts on the back.
+   const u=cos(benchRake),v=sin(benchRake);
+   for(let i=0;i<5;i++)rivet(x,.4817,-.212+i*.105,-PI/2,.009);
+   for(let i=0;i<3;i++){
+    const y=.61+i*.133,z=-.252-i*.015;
+    rivet(x,y-v*.0254,z+u*.0254,benchRake);
+    rivet(x,y+v*.0314,-.258+(y-.33)*v/u-u*.0314,benchRake+PI)
+   }
+   rivet(side,.587,.21,0)
   }
  }
  const g=new T.BufferGeometry();
@@ -966,8 +1092,9 @@ function benchIron(level){
 }
 function buildBench(b){
  const c='#344143',oak=['#995630','#aa683e','#a05b32','#b67143','#9f5c36'];
- for(let i=0;i<5;i++)b.box(0,.45,-.212+i*.105,1.86,.063,.094,oak[i],0,'wood');
- for(let i=0;i<3;i++)b.box(0,.61+i*.133,-.252-i*.015,1.86,.112,.05,oak[i+1],0,'wood');
+ const part=furnitureParts(b);
+ for(let i=0;i<5;i++)part(0,.45,-.212+i*.105,1.86,.063,.094,oak[i],0,'wood');
+ for(let i=0;i<3;i++)part(0,.61+i*.133,-.252-i*.015,1.86,.112,.05,oak[i+1],benchRake,'wood');
  // The seat stays level. Set each foot into its own patch of sloping
  // ground, except for seats placed explicitly on raised decks.
  const graded=abs(b.g(0,0))<.01;
@@ -975,17 +1102,21 @@ function buildBench(b){
  if(contact)groundShade(b.x,b.z,1.48,.64,b.a,.54);
  instance('bench-iron',b.x,b.y,b.z,1,1,1,'#435051',b.a,'metal',1);
  for(let s of [-.728,.728]){
-  b.box(s,.373,0,.069,.114,.514,c,0,'metal');
+  part(s,.373,0,.069,.114,.514,c);
   for(let a of [-.193,.193]){
-   const y=graded?clamp(b.g(s,a),-.23,.214):0;
-   b.box(s,(y+.313)/2,a,.066,.382-y,.068,c,0,'metal');
-   b.box(s,y+.017,a,.119,.051,.129,'#505b57',0,'metal');
+   const y=graded?clamp(b.g(s,a),-.31,.307):0;
+   // A shoe can straddle the low edge of a cross-slope. Leave the
+   // upper face level and allow its skirt to follow the lowest corner.
+   const base=graded?min(y-.0085,b.g(s-.0595,a-.0645)-.003,b.g(s-.0595,a+.0645)-.003,
+    b.g(s+.0595,a-.0645)-.003,b.g(s+.0595,a+.0645)-.003):y-.0085;
+   part(s,(y+.313)/2,a,.066,.382-y,.068,c);
+   part(s,(base+y+.0425)*.5,a,.119,y+.0425-base,.129,'#505b57',0,'metal',2);
    if(contact)groundShade(...b.pt(s,a),.249,.225,b.a,.95);
   }
-  b.beam([s,.33,-.258],[s,.938,-.331],.072,.062,c);
+  part(s,.634,-.2945,.072,hypot(.608,.073),.062,c,benchRake);
   const u=s*1.109;
-  b.beam([s,.606,-.292],[u,.606,-.266],.041,.045,c);
-  b.beam([u,.658,-.229],[u,.682,.182],.075,.031,oak[1],'wood');
+  part((s+u)*.5,.606,-.281,abs(u-s)+.013,.045,.041,c,0,'metal',2);
+  part(u,.668,-.0305,.075,.031,hypot(.02,.375),oak[1],-atan2(.02,.375),'wood',2);
  }
  b.block(0,0,1.8,.39);benchSpots.push({x:b.x,z:b.z,a:b.a,y:b.y})
 }

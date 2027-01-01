@@ -33,8 +33,9 @@ const build=Function('THREE','WORLD','document',[read('core'),`
   plantMask=await groundMask([{w:4,p:[[-50,0],[50,0]],c:surfaceColors.asphalt}]);
   markPoly(waters,rectAt(5,5,4,4));
  }
- function frame(s,q=2,x=0,z=0,height=1.65,conserve=false){
+ function frame(s,q=2,x=0,z=0,height=1.65,conserve=false,blend){
   season=s;quality=q;visualOptions.conserve=conserve;setLighting(0);
+  if(blend)seasonGrowth(...blend);
   if(meadow)meadow.mesh.visible=false;
   updateMeadow({x,y:terrain(x,z)+height,z});
   return meadow
@@ -178,7 +179,115 @@ async function test(){
     assert.deepEqual(moved[key].array.subarray(0,n),cold[key].array.subarray(0,n),key+' at '+[q,s,x,z]);
    }
   }
+  // Hold the same library bed through both sides of the two warm
+  // dawns. Keep its extended range until all summer growth is gone.
+  const at=(s,blend)=>frame(s,q,-819,-450,1.65,false,blend);
+  const long=at(0,[1,.49]).geo.instanceCount,first=clumps.version;
+  for(const [s,blend] of [[1,[0,.49]],[1,[2,.49]],[2,[1,.49]],[2,[1,.001]]]){
+   assert.equal(at(s,blend).geo.instanceCount,long);
+   assert.equal(clumps.version,first,'replanted the same warm roots')
+  }
+  const short=at(2).geo.instanceCount;
+  assert(short<long&&clumps.version===first+1,'did not retire the finished library ring');
+  // At the autumn/winter boundary the compact upload must contain
+  // exactly the marked roots, seeds and axes in the shorter radius.
+  const stems=[],r=(q===2?12:8)+3;
+  at(2,[3,.999]);
+  assert.equal(clumps.version,first+1,'rebuilt ordinary autumn roots');
+  for(let i=0;i<short;i++){
+   const x=Math.floor(clumps.getX(i))+819,z=Math.floor(clumps.getZ(i))+450;
+   if(x*x+z*z<=r*r&&(clumps.getW(i)&1))stems.push(i)
+  }
+  assert(stems.length>0);
+  const expected=[clumps,axes].map(v=>stems.flatMap(i=>[...v.array.subarray(i*v.itemSize,(i+1)*v.itemSize)]));
+  assert.equal(at(3).geo.instanceCount,stems.length);
+  for(const [i,v] of [clumps,axes].entries()){
+   assert.deepEqual([...v.array.subarray(0,expected[i].length)],expected[i],'snow stems moved at dawn')
+  }
  }
  console.log('PASS curled litter and rank, warm seasons, sparse snow, stable roots and meadow buffers')
 }
 test().catch(e=>{console.error(e);process.exitCode=1});
+
+// Draw the real lane on a sloping plane. The photo stand's artwork
+// is the only part that needs a canvas, unrelated to the fallen fans.
+function festival(){
+ const noop=()=>{},paint=new Proxy({createLinearGradient:()=>({addColorStop:noop})},
+  {get:(obj,key)=>obj[key]||noop});
+ const document={createElement:()=>({getContext:()=>paint})};
+ const {start,MM}=Function('THREE','WORLD','document',read('core')+'\n'+read('terraces')+`
+  const solidMat=new T.MeshBasicMaterial(),canvasTex=()=>new T.Texture(),visualOptions={conserve:false};
+  let quality=2;
+  return {MM,start:ginkgoFestival};
+ `)(T,world,document);
+ let root,step;
+ const grade=(x,z)=>2+.037*x+.126*z;
+ start({x:0,z:0,c:1,s:0,g:grade,add:m=>root=m,tick:f=>step=f});
+ const fans=root.children.find(m=>m.geometry.attributes.finish);
+ const {index,attributes:{position,normal,finish}}=fans.geometry;
+ assert.equal(root.children.length,4);
+ // The silk, brass and sign share one print. The opening must stay
+ // hollow from either side, even when the path slopes across the feet.
+ const props=root.children.filter(m=>m!==fans);
+ const part=s=>props.find(m=>m.name.endsWith(s));
+ const ribs=part('伞骨'),panel=part('与你杏会');
+ assert.equal(new Set(props.map(m=>m.material)).size,1);
+ const tri=new T.Triangle(),n=new T.Vector3(),tmp=n.clone();
+ let bytes=0,faces=0;
+ for(const {geometry:g} of props){
+  const {position:p,normal:q}=g.attributes,idx=g.index.array;
+  assert(idx instanceof Uint16Array&&q.normalized&&q.array instanceof Int16Array);
+  for(const a of [...Object.values(g.attributes),g.index])bytes+=a.array.byteLength;
+  faces+=idx.length/3;
+  for(let i=0;i<p.count;i++)assert(Math.abs(tmp.fromBufferAttribute(q,i).length()-1)<.00005);
+  for(let i=0;i<idx.length;i+=3){
+   tri.setFromAttributeAndIndices(p,idx[i],idx[i+1],idx[i+2]);
+   assert(tri.getArea()>1e-9);
+   n.set(0,0,0);
+   for(let j=0;j<3;j++)n.add(tmp.fromBufferAttribute(q,idx[i+j]));
+   assert(tri.getNormal(tmp).dot(n)>0);
+  }
+ }
+ assert(bytes<270000&&faces<12000);
+ const x=-1.716,z=-23.581,y=grade(x+.902,z)+.069+1.57;
+ for(const side of [-1,1])for(const dx of [-.952,-.22,0,.22,.952]){
+  const ray=new T.Raycaster(new T.Vector3(x+dx,y,z+side),new T.Vector3(0,0,-side),0,2);
+  assert.equal(ray.intersectObject(panel).length>0,Math.abs(dx)>.9);
+ }
+ step(1,.016,{season:2,x:0,z:31});
+ assert(!ribs.visible);
+ step(1,.016,{season:2,x:0,z:0});
+ const span=ribs.geometry.drawRange;
+ assert(ribs.visible&&span.start>0&&span.count>0&&span.start+span.count===ribs.geometry.index.count);
+ assert(position.count>=900*11);
+ assert([position,normal,finish,index].reduce((n,a)=>n+a.array.byteLength,0)<290000);
+ let lo=1,hi=0;
+ for(let i=0;i<position.count;i++){
+  const h=position.getY(i)-grade(position.getX(i),position.getZ(i));
+  lo=Math.min(lo,h);hi=Math.max(hi,h);
+  // The outside of one curled lobe can reach about 65 degrees.
+  assert.equal(Math.round(finish.getW(i)*255),MM.white);
+  assert(normal.getY(i)>(i%11===1?.38:.55),'inverted fan '+i);
+ }
+ assert(lo>.004&&hi>.025&&hi<.04,'the fans should curl above the grade');
+ const ctx={season:2,x:0,z:0,night:0};
+ for(const z of [-80,-57,-40,0,46,57,80]){
+  step(1,.016,{...ctx,z});
+  const {start,count}=fans.geometry.drawRange;
+  assert.equal(fans.visible,Math.abs(z)<80);
+  if(fans.visible){
+   assert(start%21===0&&count%21===0&&count<=13*24*21&&start+count<=index.count);
+   for(let i=start;i<start+count;i++)assert(Math.abs(position.getZ(index.getX(i))-z)<20.4);
+  }
+ }
+ step(1,.016,{...ctx,seasonTurn:.6});
+ assert(root.visible&&fans.position.y<-.03);
+ assert(root.children.filter(x=>x!==fans).every(x=>x.material.opacity===.4));
+ for(const opts of [{indoor:true},{season:3},{seasonTurn:1}]){
+  step(1,.016,{...ctx,...opts});
+  assert(!root.visible);
+ }
+ step(1,.016,ctx);
+ assert(root.visible&&fans.visible&&fans.position.y===0);
+}
+festival();

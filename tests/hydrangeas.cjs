@@ -62,8 +62,30 @@ function gardenBatch(type,count,budget){
  shapes.forEach((g,i)=>assert(g.index.count/3<=budget[i],type+' triangle budget '+i));
  return {batch:rows[0],shapes}
 }
-gardenBatch('rosette',386,[56,14,10,8]);
+const rosettes=gardenBatch('rosette',386,[56,14,10,8]);
+for(const [i,g] of rosettes.shapes.entries()){
+ const {position,uv}=g.attributes;
+ let roots=0,tips=0;
+ for(let j=0;j<position.count;j++){
+  const width=uv.getX(j)-6,t=uv.getY(j)+4;
+  assert(Math.abs(width)<=1&&t>=0&&t<=1,'invalid leaf coordinate');
+  if(t===0){
+   assert(position.getY(j)<-.9&&width===0);
+   roots++;
+  }
+  if(t===1){
+   assert(position.getY(j)>-.4&&width===0);
+   tips++;
+  }
+ }
+ assert.equal(roots,1);
+ assert.equal(tips,[8,6,5,4][i]);
+}
 const cover=gardenBatch('groundcover',310,[18,10,10,10]);
+for(const g of cover.shapes){
+ const uv=g.attributes.uv;
+ for(let i=0;i<uv.count;i++)assert(uv.getX(i)>7.5&&Math.abs(uv.getY(i))<1.5);
+}
 const flowers=plants(gardenBatch('mophead',64,[110,48,18,10]).batch,MM.hydrangea);
 const evergreen=plants(cover.batch,MM.evergreen);
 const bases=evergreen.filter(o=>flowers.some(({p})=>p.x===o.p.x&&p.z===o.p.z));

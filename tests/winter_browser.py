@@ -84,6 +84,38 @@ def exercise(page, url, webgl, output):
           }finally{window.testDraw=false}
          })()""")
         assert len(image) > 14000 and not errors, errors
+        if name in ('prints', 'walk', 'bike') and js('!!renderer.capabilities.isWebGL2'):
+            # Read back the submitted RG8 image before a rebind can hide
+            # a stale subimage. Both pressure and elevation must match.
+            ink = js("""(()=>{
+             const gl=renderer.getContext(),tex=uniforms.uTreads.value;
+             if(!tex||!renderer.capabilities.isWebGL2||gl.isContextLost())throw Error('Need active WebGL2 tracks');
+             const handle=renderer.properties.get(tex).__webglTexture;
+             if(!handle||!gl.isTexture(handle))throw Error('No submitted tread texture');
+             if(gl.getParameter(gl.UNPACK_ROW_LENGTH)!==0)throw Error('Unpack stride leaked');
+             if(gl.getError()!==gl.NO_ERROR)throw Error('Pre-existing WebGL error');
+             const {width,height,data}=tex.image,pixels=new Uint8Array(4*width*height);
+             const previous=gl.getParameter(gl.READ_FRAMEBUFFER_BINDING),target=gl.createFramebuffer();
+             if(!target)throw Error('No read framebuffer');
+             try{
+              gl.bindFramebuffer(gl.READ_FRAMEBUFFER,target);
+              gl.framebufferTexture2D(gl.READ_FRAMEBUFFER,gl.COLOR_ATTACHMENT0,gl.TEXTURE_2D,handle,0);
+              if(gl.checkFramebufferStatus(gl.READ_FRAMEBUFFER)!==gl.FRAMEBUFFER_COMPLETE)throw Error('Incomplete RG8 read framebuffer');
+              gl.readPixels(0,0,width,height,gl.RGBA,gl.UNSIGNED_BYTE,pixels);
+              if(gl.getError()!==gl.NO_ERROR)throw Error('WebGL read error');
+              let ink=0;
+              for(let p=0;p<width*height;p++){
+               if(data[2*p]!==pixels[4*p]||data[2*p+1]!==pixels[4*p+1])
+                throw Error('Snow RG8 mismatch at '+(p%width)+','+Math.floor(p/width));
+               if(data[2*p])ink++
+              }
+              return ink
+             }finally{
+              gl.bindFramebuffer(gl.READ_FRAMEBUFFER,previous);
+              gl.deleteFramebuffer(target)
+             }
+            })()""")
+            assert ink > 0, name
         if output:
             (output / (name + '.png')).write_bytes(base64.b64decode(image))
 

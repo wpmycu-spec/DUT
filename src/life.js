@@ -9,7 +9,7 @@ function campusClothingLight(material,crowd=false){
   material.customProgramCacheKey=()=>crowd?'dut-crowd-4':'dut-students-3';
   material.onBeforeCompile=shader=>{
     for(const key of ['uSunMap','uSunMatrix','uShadowOn','uShadowPitch','uTap','uLow',
-      'uReflection','uStreet','uMapSize','uNight','uIndoor','uSeason','uEvening',
+      'uReflection','uStreet','uMapSize','uNight','uIndoor','uSeason','uEvening','uSeasonTurn',
       'uLampSite','uLampTone','uGrain'])shader.uniforms[key]=uniforms[key];
     // portraitFinish attaches the portrait mask before compilation. The crowd,
     // cats and uniforms share this hook but have no such vertex channel.
@@ -107,8 +107,8 @@ function campusClothingLight(material,crowd=false){
         if(uSeason>2.5){
           // Soft snow bounce and the warm edge on hats and woollen sleeves.
           float facing=clamp(dot(normal,viewMatrix[1].xyz)*.5+.5,.0,1.);
-          outgoingLight+=diffuseColor.rgb*vec3(.097,.105,.137)*uNight*(1.05-.43*facing);
-          outgoingLight+=vec3(.047,.025,.011)*rim*rim*facing*uEvening;
+          outgoingLight+=diffuseColor.rgb*vec3(.097,.105,.137)*uNight*(1.05-.43*facing)*(1.-uSeasonTurn);
+          outgoingLight+=vec3(.047,.025,.011)*rim*rim*facing*uEvening*(1.-uSeasonTurn);
         }
         if(uNight>.01&&d2<9216.){
           outgoingLight+=pavementLight(p,1.)*(diffuseColor.rgb*.654+.026);
@@ -1284,13 +1284,13 @@ function buildLife(B) {
         #include <colorspace_fragment>
       }`
   }),false);
-  let winterEye=null;
+  let winterEye=null,breath=1;
   function exhale(head,a,clock,run){
     const m=head.elements,d2=(m[12]-winterEye.x)**2+(m[13]-winterEye.y)**2+(m[14]-winterEye.z)**2;
     if(d2>=121)return;
     const t=(clock+a.phase)%(run?1.78:3.31);
     if(t>1.06)return;
-    const gain=.101*smooth((121-d2)/72);
+    const gain=.101*breath*smooth((121-d2)/72);
     for(let i=0;i<3;i++){
       const age=(t-i*.116)/.82;
       if(age<=0||age>=1)continue;
@@ -1454,7 +1454,7 @@ function buildLife(B) {
   function circuit(p,role,gap,offset=0,pairs=false,fixed=0) {
     const arc=arcTable(p);
     if(!arc)return;
-    const {length}=arc;
+    const {d,segments,length,x0,x1,z0,z1}=arc;
     const count=fixed||max(1,Math.round(length/gap)),group=[],initial=rnd();
     const pace=role===RIDE?3.4+rnd()*1.91:role===RUN?2.6+rnd()*1.16:1.06+rnd()*.39;
     for(let i=0;i<count;i++){
@@ -1466,9 +1466,14 @@ function buildLife(B) {
         if(friend.features===agent.features)friend.features=(friend.features+3)%6;
         if(friend.haircut===agent.haircut)friend.haircut=(friend.haircut+1)%6;
       }
-      group.push({shift,cohort,agent,friend});
+      // Turns and braking can happen in any order. Keep the same fields
+      // on every group and allocate its pose sample only when first seen.
+      group.push({shift,cohort,agent,friend,segment:0,sample:null,reverse:false,prev:undefined,
+        turnUntil:0,wait:undefined,brake:undefined,paused:undefined,slide:0,facing:0,
+        lateralX:0,lateralZ:0,centreX:0,centreZ:0});
     }
-    const route={...arc,role,group,pace,offset};
+    const route={d,segments,length,x0,x1,z0,z1,role,group,pace,offset,
+      pavement:null,underpass:false,bridge:false,classes:false,hasStops:false};
     circuits.push(route);
     return route;
   }
@@ -1555,14 +1560,20 @@ function buildLife(B) {
     if(posts)for(const p of posts.at(x,z))if((x-p.x)**2+(z-p.z)**2<(r+p.r)**2)return true;
     return false;
   }
-  // The north access road runs underneath the deck. Query its ground
-  // elevation for both tyres, shoe contacts and obstacle probes.
+  // The route planner already marks every deck and padded obstacle.
+  // Empty cells can rule out those queries independently. The tunnel,
+  // map edge and occupied cells still take the exact height/clearance path.
+  const lanes=typeof routeCells==='undefined'?null:routeCells;
   function streetHeight(c,x,z){
+    if(lanes&&!(lanes.at(x,z)&routeDeck))return terrain(x,z);
     return c.underpass&&typeof floorAt==='function'?floorAt(x,z,B.g(x,z)):B.floor(x,z);
   }
   let arriving=false;
   function roomAt(c,x,z,r){
+    // Street furniture has its own index. Wide probes also need the
+    // full query because they can reach beyond the route cell padding.
     if(!arriving&&nearPost(x,z,r))return false;
+    if(lanes&&r<=routeRadius&&!(lanes.at(x,z)&routeBarrier))return true;
     return c.underpass&&typeof passable==='function'?passable(x,z,r,B.g(x,z)):B.free(x,z,r);
   }
   const weddingZone=(x,z,r=0)=>typeof southStone!=='undefined'&&(x-(southStone.x-3.014))**2+(z-(southStone.z+.739))**2<(11.05+r)**2;
@@ -3705,6 +3716,13 @@ function buildLife(B) {
       zMin=min(zMin,p.z-3);zMax=max(zMax,p.z+3);
     }
   }
+  // Keep the moving guards in both clearance tests without creating
+  // a callback that captures each individual pair of probe coordinates.
+  function guardAt(x,z,r){
+    const posts=B.dutyPosts;
+    if(posts)for(const p of posts)if((x-p.x)**2+(z-p.z)**2<r*r)return true;
+    return false;
+  }
   function classmates(x,y,z,r){
     const cats=B.traffic?.cats;
     if(cats)for(const p of cats)if((x-p.x)**2+(z-p.z)**2<(r+.34)**2)return true;
@@ -3881,7 +3899,7 @@ function buildLife(B) {
       const x=f.x+cs*offset+sn*lead,z=f.z-sn*offset+cs*lead;
       if(c.bridge&&abs(offset)>.72)return false;
       if(weddingZone(x,z,room)||!roomAt(c,x,z,room)||trafficInWay(x,f.y,z,g.agent,sn,cs,.47,!!g.friend)||classmates(x,f.y,z,radius))return false;
-      if(B.dutyPosts?.some(p=>(x-p.x)**2+(z-p.z)**2<(room+.46)**2))return false;
+      if(guardAt(x,z,room+.46))return false;
       if(lead===look)for(const p of candidates){
         const dx=x-p.x-sn*lead,dz=z-p.z-cs*lead;
         if(abs(dx)>8||abs(dz)>8)continue;
@@ -4056,8 +4074,23 @@ function buildLife(B) {
     }
     return nearbyPaths;
   }
+  // Keep a coat on the student already in the shot. New arrivals wear
+  // the new season. A cut, a manual time change or a room clock reset
+  // must immediately honour the selected view, even at exactly 04:00.
+  let streetFrame=0,outfitClock=-1;
+  function streetSeason(a,current){
+    if(outfitClock<0)return current;
+    if(a.streetFrame!==streetFrame-1||a.outfitClock!==outfitClock){
+      a.dressedFor=current;
+      a.outfitClock=outfitClock
+    }
+    a.streetFrame=streetFrame;
+    return a.dressedFor
+  }
   let posing=false;
   B.tick((elapsed,dt,ctx)=>{
+    streetFrame++;
+    outfitClock=ctx.climate?.autoSeason&&ctx.climate.clock==='auto'?ctx.climate.clockRevision:-1;
     root.visible=!ctx.indoor;
     if(B.traffic)B.traffic.walkers.length=0;
     if(!root.visible){
@@ -4076,6 +4109,7 @@ function buildLife(B) {
     const crowd=typeof visualOptions!=='undefined'?visualOptions?.crowd:undefined;
     const groups=arriving||!Number.isFinite(crowd)?4:clamp(Math.round(4*crowd),1,4);
     const inView=!!(ctx.camera&&ctx.camera.isCamera);
+    breath=1-(ctx.seasonTurn||0);
     winterEye=inView&&ctx.season===3&&(typeof quality==='undefined'||quality!==0)?ctx.camera.position:null;
     if(inView){
       // Standalone animation callers may not have prepared a view.
@@ -4136,7 +4170,7 @@ function buildLife(B) {
         // moves in. No extra draw calls per walker or per-frame randomness.
         const umbrellaHand=c.role===WALK&&!a.freshman&&!g.friend&&a.gear!==2;
         const shower=ctx.rain>0&&a.cycle<.68?smooth((ctx.rain-.06-a.cycle*.86)*3.25):0;
-        a.spread=sunny||snowfall?1:shower;
+        a.spread=sunny?1:snowfall?max(shower,breath):shower;
         a.umbrella=umbrellaHand&&a.spread>.006;
         // Companions travel the same distance through a stop and restart.
         // Each still has their own stride length and starting phase.
@@ -4156,6 +4190,10 @@ function buildLife(B) {
       }
     }
     candidates.sort((a,b)=>a.d2-b.d2);
+    drawPeople(ctx,elapsed,groups,inView,carScene,mirrorPossible,zoom,hadSun);
+  });
+  // Keep pose and upload work separate from the route and steering loop.
+  function drawPeople(ctx,elapsed,groups,inView,carScene,mirrorPossible,zoom,hadSun){
     // Shift only the clothing/face bands. Keep the actual path, all
     // collision queries and the number of students unchanged. Preserve
     // full detail in the car sequence and in the album viewfinder.
@@ -4178,7 +4216,7 @@ function buildLife(B) {
         if(inPath(x,f.y,z,radius,false,f.c,a)||!roomAt(f.c,x,z,.282))continue;
         if(weddingZone(x,z,a.role===RIDE?.94:.34)||trafficInWay(x,f.y,z,a,si,co))continue;
         if(a.role===RIDE&&(!roomAt(f.c,x+si*.726,z+co*.726,.139)||!roomAt(f.c,x-si*.726,z-co*.726,.139)))continue;
-        if(B.dutyPosts?.some(p=>(x-p.x)**2+(z-p.z)**2<(a.role===RIDE?1.12:.64)**2))continue;
+        if(guardAt(x,z,a.role===RIDE?1.12:.64))continue;
         if(classmates(x,f.y,z,a.role===RIDE?.59:.248))continue;
         if(carScene&&z>144&&(drivingLane(x,z)||(!a.freshman&&x< -41&&x> -107&&z<166)))continue;
         const near=f.d2<close*close||(bell&&f.d2<23**2&&hears(x,f.y,z,1.42));
@@ -4236,7 +4274,7 @@ function buildLife(B) {
         detailDepth=f.d2/(zoom*zoom);
         smallParts(regularView&&detailDepth>20**2);
         portraitRange(a,level,detailDepth);
-        avatar(a,x,y,z,f.yaw,slope,level,elapsed,f.speed,ctx.season,cast,si,co,f.travel,f.g.brake);
+        avatar(a,x,y,z,f.yaw,slope,level,elapsed,f.speed,streetSeason(a,ctx.season),cast,si,co,f.travel,f.g.brake);
         total++;if(level===0)high++;if(level===1)medium++;
       }
     }
@@ -4254,7 +4292,7 @@ function buildLife(B) {
       smallParts(regularView&&d2>20**2*zoom*zoom);
       detailDepth=d2/(zoom*zoom);
       portraitRange(a,near?0:1,detailDepth);
-      watchLake(a,near?0:1,elapsed,ctx.season);
+      watchLake(a,near?0:1,elapsed,streetSeason(a,ctx.season));
       total++;if(near)high++;else medium++;
     }
     // The main coat batch keeps every fold in the viewfinder
@@ -4274,5 +4312,5 @@ function buildLife(B) {
       if(m.motion)upload(m.motion,m.count);
       flush(m.instanceColor);
     }
-  });
+  }
 }

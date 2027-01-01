@@ -531,22 +531,34 @@ function* assembleTraining(B){
    treadStrip(8.91+extension/2,22.836+a,y,53.82+extension,.421,i);
    if(i<13)treadStrip(35.819+a,9.735+i*.2105,y,.421,26.212+i*.421,i);
   }
-  // Central hedge terraces break up the very wide stair.
+  // The lower two planters sit on the graded apron. Keep their stone
+  // edges above the uphill corners and trim the foliage down in steps.
   for(let i=0;i<4;i++){
-   const z=24.17+2.372*i,y=-.888*i-.056,w=12.1+1.771*i;
+   const z=24.17+2.372*i,w=12.1+1.771*i,h=1-.14*i;
+   const y=max(-.888*i-.056,f.g(7.95-w/2,z-1.205),f.g(7.95+w/2,z-1.205));
    f.box(7.95,y-.565,z,w,1.397,2.392,'#9c9586');
    f.block(7.95,z,w,2.41);
-   f.leafBed(7.95,y+.524,z,w,.742,2.101,i===1?'#718635':'#4e7133');
-   for(let k=-6;k<=6;k++)f.hedgeCrown(7.95+k*(w-.66)/12,y+.81,z,.864,.336,1.122,i?'#668039':'#567538');
+   f.leafBed(7.95,y+.1335+.376*h,z,w,.742*h,2.101,i===1?'#718635':'#4e7133');
+   for(let k=-6;k<=6;k++)f.hedgeCrown(7.95+k*(w-1.54)/12,y+.1335+.676*h,z,.864,.336*h,1.122,i?'#668039':'#567538');
   }
-  for(let x of [-17.71,-7.188,24.19,35.412]){
-   const n=x<-12?23:x<0?20:15;
-   for(let k=0;k<=n;k+=3){
-    const y=-(k+1)*.173,z=23.047+k*.421;
-    bar(f,x,y+.512,z,.06,1.017,.066);
-   }
-   f.beam([x,.891,22.91],[x,.891-n*.173,22.91+n*.421],.084,.093,metal);
-   f.block(x,22.91+n*.2105,.069,n*.421);
+  // Each flight disappears into the slope at a different tread. Plant
+  // the last support on the apron, then stop the collision at the cap.
+  for(const x of [-17.71,-7.188,24.19,35.412]){
+   const tread=i=>22.836+(i+.5)*.421,a=tread(0);
+   let n=1;
+   while(n<28&&f.floor(x,tread(n))>f.g(x,tread(n))+.005)n++;
+   const b=tread(n),top=f.floor(x,a)+1,slope=(f.floor(x,b)+.955-top)/(b-a);
+   const point=z=>[x,top+(z-a)*slope,z],over=.11,width=.069,depth=.085;
+   f.continuous(()=>{
+    const count=Math.ceil(n/3);
+    for(let k=0;k<=count;k++){
+     const z=tread(round(k*n/count)),base=f.floor(x,z)-.025,y=point(z)[1];
+     bar(f,x,(base+y)/2,z,.06,y-base,.066);
+    }
+    f.beam(point(a-over),point(b+over),width,depth,metal);
+   });
+   const pad=over+depth*.5*abs(slope)/hypot(1,slope);
+   f.block(x,(a+b)/2,width,b-a+2*pad);
   }
   plot(f,-2.85,31.087,82.22,14.778);
   plot(f,37.12,1.2,14.77,46.2);

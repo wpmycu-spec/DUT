@@ -8,17 +8,32 @@ const env={THREE:require('../assets/three.min.js'),WORLD:JSON.parse(read('assets
   matchMedia:()=>({matches:false})};
 const source=['core','content','arrival','grading','terraces','xishan','west','maincourt','southroad',
   'mobility','cycling','player'].map(k=>read('src/'+k+'.js')).join('\n');
-const {B,walker,pressed,travelSteps,panels,signs,treeList,level}=Function(...Object.keys(env),source+`
+const {B,walker,pressed,travelSteps,panels,signs,treeList,level,returns}=Function(...Object.keys(env),source+`
   fitStreetGrades();adjustXishanTerrain();adjustWestTerrain();indexCampusRoads();
   const panels=[],face=polygonFace;
   polygonFace=function(p,c,m){
     if(m==='walkStone'&&c==='#c8ae93')panels.push({p,lod:forcedLOD});
     return face.apply(this,arguments);
   };
-  try{westGarden(B)}finally{polygonFace=face}
-  return {B,walker,pressed,travelSteps,panels,signs,treeList,level:forcedLOD};
+  const beam=B.beam,returns=[],lane=B.data.roads.find(r=>r.id===1108279698);
+  B.beam=function(a,b,w,d){
+    if(w===.175&&d===.171&&a[2]<-24){
+      const dx=b[0]-a[0],dz=b[2]-a[2],scale=w*.5/hypot(dx,dz);
+      // Protect both corners, including on the diagonal approach.
+      for(const r of [-scale,scale]){
+        const x=a[0]+r*dz,z=a[2]-r*dx;
+        const gap=min(...lane.p.slice(1).map((p,i)=>sqrt(segD2(x,z,lane.p[i],p))))-lane.w*.5;
+        returns.push(gap)
+      }
+    }
+    return beam.apply(this,arguments)
+  };
+  try{westGarden(B)}finally{polygonFace=face;delete B.beam}
+  return {B,walker,pressed,travelSteps,panels,signs,treeList,level:forcedLOD,returns};
 `)(...Object.values(env));
 assert.equal(level,0);
+assert.equal(returns.length,6);
+assert(returns.every(g=>g>.02&&g<.14),'granite kerbs at 尚书路 '+returns);
 let samples=0;
 for(const {p,lod} of panels){
   assert.equal(lod,2);

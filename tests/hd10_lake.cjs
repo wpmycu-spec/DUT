@@ -15,16 +15,37 @@ const {B,scene,ticks,ponds,passable,benchSpots,inPoly,triBatches,MM}=Function(..
 const tiles=scene.children.filter(m=>m.name==='凌水湖 · 冬岸积雪');
 assert(tiles.length>0);
 const marks=tiles.map(m=>m.geometry);
+let stalks=0,powder=0;
+const moved=new THREE.Vector3();
 for(const m of tiles){
   assert.equal(m.material,env.solidMat);
   assert(!m.visible);
-  const {index,attributes:{position:p,normal:n,finish:c},boundingSphere}=m.geometry;
+  const {index,attributes:{position:p,normal:n,finish:c,uv},boundingSphere}=m.geometry;
   assert(Number.isFinite(boundingSphere.radius)&&boundingSphere.radius>0);
   assert.equal(p.count,n.count);assert.equal(p.count,c.count);
   assert(p.array.every(Number.isFinite)&&n.array.every(Number.isFinite));
   assert(index.array.every(i=>i<p.count));
   assert.equal(index.count%3,0);
+  assert(n.normalized&&n.array instanceof Int16Array);
+  assert(!uv.normalized&&uv.array instanceof Uint16Array&&uv.count===p.count);
+  // Decode the resting end independently of the shader. A thaw moves a
+  // vertex along a straight segment, so the two endpoints bound its path.
+  for(let i=0;i<p.count;i++){
+    const h=uv.getX(i),v=uv.getY(i);
+    const dx=(h>>8)-128,dz=(h&255)-128,drop=(v&32767)/8192;
+    assert.equal(c.array[i*4+3],MM.snowBank);
+    assert(Math.abs(dx)<127&&Math.abs(dz)<127&&drop>0&&drop<2);
+    moved.fromBufferAttribute(p,i);
+    assert(boundingSphere.containsPoint(moved));
+    moved.x+=dx/128;moved.z+=dz/128;moved.y-=drop;
+    assert(boundingSphere.containsPoint(moved),'thaw escaped the tile bounds');
+    if(v>=32768){
+      assert(Math.abs(moved.y-ponds[0].y+.107)<.0001,'unseated winter plume');
+      stalks++;
+    }else powder++;
+  }
 }
+assert(stalks>10000&&powder>30000);
 assert.equal(ponds.length,4);
 assert(ponds.every(p=>!p.circulating),'自然水域应当保留冬季薄冰');
 assert.equal(B.winterShore.paths.length,2);
@@ -56,6 +77,130 @@ for(const {p,c,n,count} of triBatches.values())for(let i=0;i<count;i++){
 }
 assert(folds.size>12,'missing folded roof on the lake pavilion');
 assert.equal(ribs.size,4);
+// Measure the actual ring and rear opening in the coordinate system of
+// each roadside case. The front retaining lip sits ahead of the float.
+for(const [x,z,a] of [[-332.25,-311.93,1.387],[-323.99,-392.23,1.744],[-419.05,-365.64,-1.32]]){
+  const origin=B.g(x,z)+1.06,c=Math.cos(a),s=Math.sin(a);
+  let inner=1,front=1,outer=0,tip=-1,pad=1,vertices=0;
+  const azimuths=new Set();
+  for(const g of triBatches.values())for(let i=0;i<g.count;i++){
+    const dx=g.p[3*i]-x,dz=g.p[3*i+2]-z;
+    if(Math.abs(dx)>.6||Math.abs(dz)>.6)continue;
+    const u=c*dx-s*dz,v=g.p[3*i+1]-origin,r=Math.hypot(u,v),depth=s*dx+c*dz;
+    if(r>.5||Math.abs(depth)>.19)continue;
+    const k=i*4,colour=g.c[k]*65536+g.c[k+1]*256+g.c[k+2];
+    if(colour===0x25689e){
+      if(depth<.03)inner=Math.min(inner,r);
+      if(r<.414)front=Math.min(front,depth);
+      azimuths.add(Math.round(Math.atan2(v,u)*20/Math.PI)%40);
+    }else if(colour===0x274050)pad=Math.min(pad,r);
+    else if(colour===0xf25b27||colour===0xfff0d1){
+      outer=Math.max(outer,r);tip=Math.max(tip,depth);
+      assert(Math.abs(Math.hypot(...g.n.subarray(3*i,3*i+3))-32767)<2);
+      vertices++;
+    }
+  }
+  assert(azimuths.size>=40&&vertices>=320&&vertices<=480,'case or curved float missing');
+  assert(outer>.40&&inner<.423&&inner*Math.cos(Math.PI/40)-outer>.006,'float cuts through rear casing');
+  assert(front<.14&&front-tip>.07,'retaining lip cuts the ring');
+  assert(Math.abs(pad-outer)<.0001,'ring is not seated on its pads');
+}
+// Trace actual blade edges through actual stone faces, including the
+// reverse test for a sharp corner cutting the middle of a thin blade.
+// A point sample at the stem base would miss a crossing half way up.
+{
+  const grid=new Map(),ray=new THREE.Ray(),hit=new THREE.Vector3();
+  let rocks=0,leaves=0,heads=0,vertices=0,sandstone=0,sandstoneVerts=0;
+  function range(a,b,c){
+    return [Math.floor(Math.min(a,b,c)),Math.floor(Math.max(a,b,c))]
+  }
+  function material(g,i){
+    const u=g.uv[2*i];
+    if(g.c[4*i+3]!==MM.lawn||g.uv[2*i+1]>=10)return;
+    if(u===236||u===237||u===255||u>=184&&u<=224)return u;
+  }
+  function crosses(a,b){
+    for(let j=0;j<3;j++){
+      const p=a[j],q=a[(j+1)%3];
+      ray.origin.copy(p);ray.direction.subVectors(q,p);
+      if(ray.intersectTriangle(b[0],b[1],b[2],false,hit)&&p.distanceToSquared(hit)<=p.distanceToSquared(q))
+        return true;
+    }
+    return false;
+  }
+  // UV row 10 and above belongs to the deck of Xiuyuan Road.
+  for(const stone of [true,false])for(const g of triBatches.values()){
+    if(!g.uv)continue;
+    if(stone)for(let i=0;i<g.count;i++){
+      if(!material(g,i))continue;
+      assert(Math.abs(Math.hypot(g.n[3*i],g.n[3*i+1],g.n[3*i+2])-32767)<2,'missing shore normal');
+      if(material(g,i)===237)sandstoneVerts++;else vertices++;
+    }
+    for(let k=0;k<g.indexCount;k+=3){
+      const u=material(g,g.idx[k]);
+      if(!u||stone!==(u===236||u===237))continue;
+      const tri=[];
+      for(let j=k;j<k+3;j++){
+        const v=g.idx[j];
+        tri.push(new THREE.Vector3().fromArray(g.p,3*v));
+      }
+      if(u===237)sandstone++;else if(stone)rocks++;else if(u===255)leaves++;else heads++;
+      const [l,r]=range(tri[0].x,tri[1].x,tri[2].x);
+      const [a,b]=range(tri[0].z,tri[1].z,tri[2].z);
+      for(let x=l;x<=r;x++)for(let z=a;z<=b;z++){
+        const key=x*4096+z;
+        if(stone){
+          if(!grid.has(key))grid.set(key,[]);
+          grid.get(key).push(tri);
+        }else for(const face of grid.get(key)||[]){
+          if(face.every(p=>p.y<tri[0].y&&p.y<tri[1].y&&p.y<tri[2].y))continue;
+          assert(!crosses(face,tri)&&!crosses(tri,face),'reed cuts a boulder near '+[x,z]);
+        }
+      }
+    }
+  }
+  // Every falling sheet and all 360 airborne arcs must clear the
+  // projecting noses. The flat foam on the lake can lap at their feet.
+  function clearance(tri,wet){
+    const [l,r]=range(...tri.map(p=>p.x)),[a,b]=range(...tri.map(p=>p.z));
+    for(let x=l;x<=r;x++)for(let z=a;z<=b;z++)for(const face of grid.get(x*4096+z)||[])
+      assert(!crosses(tri,face)&&(!wet||!crosses(face,tri)),(wet?'sheet':'drop')+' cuts stone near '+[x,z]);
+  }
+  const {index,attributes:{position:p,path}}=scene.getObjectByName('凌水湖北岸 · 叠水').geometry;
+  assert.equal(p.count,path.count);
+  assert(p.count<=1080&&index.count/3<=1800);
+  const outlets=new Set();
+  for(let i=0;i<index.count;i+=3){
+    const first=index.getX(i);
+    if(path.getY(first)>2||path.getY(first)<-.8)continue;
+    outlets.add(path.getZ(first));
+    const tri=[0,1,2].map(k=>new THREE.Vector3().fromBufferAttribute(p,index.getX(i+k)));
+    assert(tri.every(v=>Number.isFinite(v.lengthSq())));
+    clearance(tri,true)
+  }
+  assert.equal(outlets.size,5);
+  const spray=scene.getObjectByName('凌水湖北岸 · 叠水飞沫');
+  const {position:origin,flight}=spray.geometry.attributes;
+  assert.equal(origin.count,360);assert.equal(flight.count,origin.count);
+  const pool=ponds[0].y;
+  assert.equal(spray.material.uniforms.pool.value,pool);
+  for(let i=0;i<origin.count;i++){
+    let prev=new THREE.Vector3().fromBufferAttribute(origin,i);
+    const t=flight.getY(i);
+    for(let j=1;j<=8;j++){
+      const next=new THREE.Vector3().fromBufferAttribute(origin,i),age=t*j/8;
+      next.x+=age*flight.getX(i);next.z+=age*flight.getZ(i);
+      next.y+=4.905*age*(t-age)-(next.y-pool)*j/8;
+      assert(spray.geometry.boundingSphere.containsPoint(next));
+      assert(j===8?Math.abs(next.y-pool)<1e-5:next.y>pool);
+      clearance([prev,next,next],false);prev=next
+    }
+  }
+  console.log('检查岸石与苇丛', {rocks,leaves,heads,vertices,sandstone,sandstoneVerts});
+  assert(sandstone>14000&&sandstone<=16700&&sandstoneVerts<=9800);
+  assert(rocks>=7000&&leaves>45000&&heads>4000);
+  assert(rocks+leaves+heads<=79000&&vertices<=110000);
+}
 for(const section of ribs.values()){
   const width=(h,m)=>section.find(pt=>pt.m===m&&Math.abs(pt.h-h)<.001)?.width;
   for(const h of [.434,-.256]){
@@ -66,8 +211,8 @@ for(const section of ribs.values()){
 }
 const seats=benchSpots.filter(b=>Math.hypot(b.x+379.75,b.z+339.50)<4);
 assert.equal(seats.length,5);
-function frame(x,z,season,indoor=''){
-  const ctx={x,z,night:.72,season,indoor};
+function frame(x,z,season,indoor='',seasonTurn=0){
+  const ctx={x,z,night:.72,season,indoor,seasonTurn};
   for(const tick of ticks)tick(1.87,.016,ctx);
   let count=0;
   for(const [i,m] of tiles.entries()){
@@ -83,6 +228,8 @@ for(const [x,z] of points){
   controls.conserve=false;
   const full=frame(x,z,3);
   assert(full>0);
+  assert.equal(frame(x,z,3,'',.5),full);
+  assert.equal(frame(x,z,3,'',1),0);
   for(const season of [0,1,2])assert.equal(frame(x,z,season),0);
   assert.equal(frame(x,z,3,'room'),0);
   controls.conserve=true;
@@ -168,6 +315,61 @@ assert(!initial.equals(drift.position));
 assert.equal(foam.material.uniforms.clock.value,3);
 assert.deepEqual([launch.version,flight.version,leaf.version],versions,'水花和漂浮物不应逐帧上传顶点');
 frame(east,north,3,'room');
+// Test the flowering bed up close and through both ends of spring.
+// At most one copy of a flower should be visible, including while aiming.
+{
+  const pairs=['牡丹园','洛阳红'].map(n=>['','近景'].map(s=>scene.getObjectByName('凌水湖 · '+n+s)));
+  const [green,red]=pairs,plants=pairs.flat();
+  const falls=scene.getObjectByName('凌水湖北岸 · 叠水'),mist=scene.getObjectByName('凌水湖北岸 · 叠水飞沫');
+  const counts=group=>group.reduce((n,m)=>n+(m.visible?m.count:0),0);
+  let bytes=0;
+  for(const plant of plants){
+    const {attributes:a,index}=plant.geometry;
+    assert(index.array instanceof Uint16Array&&index.array.every(i=>i<a.position.count));
+    const n=new THREE.Vector3();
+    for(let i=0;i<a.normal.count;i++)assert(Math.abs(n.fromBufferAttribute(a.normal,i).length()-1)<.001);
+    for(const attr of [...Object.values(a),index,plant.instanceMatrix])bytes+=attr.array.byteLength;
+  }
+  assert(bytes<125000,'peony geometry and poses');
+  const water=[falls,mist].flatMap(o=>Object.values(o.geometry.attributes));
+  const version=()=>water.map(a=>a.version),upload=version();
+  function visit(season,turn=0,hour=12,x=-418.23,fov=60,indoor=''){
+    for(const tick of ticks)tick(3.24,.016,{x,z:-394.45,h:5.47,season,seasonTurn:turn,night:0,indoor,
+      camera:{fov},climate:{seasonHour:4,hour}});
+  }
+  visit(0);
+  assert.equal(counts(green),375);assert.equal(counts(red),119);
+  const near=red[1].count;
+  assert(near>0&&near<30);
+  const revisions=()=>plants.map(o=>o.instanceMatrix.version),still=revisions();
+  visit(0);assert.deepEqual(revisions(),still);
+  visit(0,0,12,-418.23,29);
+  assert(red[1].count>near&&counts(red)===119&&counts(green)===375);
+  controls.conserve=true;visit(0);
+  assert.equal(counts(green),375);assert.equal(counts(red),119);
+  assert(!green[1].visible&&!red[1].visible);
+  const stems=green[0].instanceMatrix,petals=red[0].instanceMatrix;
+  const h=stems.array[5],k=petals.array[5];
+  visit(0,.5,4.12);
+  assert(Math.abs(stems.array[5]-h/2)<1e-5&&Math.abs(petals.array[5]-k/2)<1e-5);
+  assert.equal(falls.material.uniforms.fade.value,.5);
+  visit(0,.5,3.88);
+  assert.equal(stems.array[5],h);assert.equal(falls.material.uniforms.fade.value,1);
+  visit(0,1,3.999);assert.equal(counts(red),0);assert.equal(counts(green),375);
+  visit(1);assert.equal(counts(red),0);assert.equal(counts(green),375);
+  visit(2,1,3.999);assert.equal(counts(green),0);assert(!falls.visible&&!mist.visible);
+  visit(3);assert(!falls.visible&&!mist.visible&&foam.visible);
+  visit(0,1,4);assert(!falls.visible&&!mist.visible&&counts(green)===0&&counts(red)===0);
+  visit(0,0,13,-418,60,'room');
+  assert(!falls.visible&&!mist.visible&&counts(green)===0&&counts(red)===0);
+  controls.conserve=false;
+  visit(1,0,12,-456);assert(falls.visible&&!mist.visible);
+  visit(1,0,12,-391);assert(falls.visible&&mist.visible);
+  assert.equal(mist.material.uniforms.clock.value,falls.material.uniforms.clock.value);
+  assert.equal(mist.material.vertexShader,foam.material.vertexShader);
+  assert.deepEqual(version(),upload);
+  frame(east,north,3,'room')
+}
 // Turning and feeding move the head beyond the rest pose. Verify the
 // moving culling bounds in world space for each actual instance.
 const flocks=scene.children.filter(m=>m.isInstancedMesh&&/^凌水湖 · (黑天鹅|灰绒幼鹅|鸭群)$/.test(m.name));
@@ -176,6 +378,27 @@ const adults=flocks.filter(m=>m.name==='凌水湖 · 黑天鹅').map(m=>m.geomet
 assert.equal(adults.length,3);
 assert.equal(new Set(adults.map(g=>g.attributes.position)).size,3);
 assert(adults.every(g=>g.index===adults[0].index&&g.attributes.color===adults[0].attributes.color));
+const ducks=flocks.filter(m=>m.name==='凌水湖 · 鸭群');
+assert.equal(ducks.length,3);
+assert.equal(new Set(flocks.map(m=>m.material)).size,1);
+for(const m of ducks){
+  const {index,attributes:{position:p,normal:n,color:c,tract:r}}=m.geometry;
+  assert(index.array instanceof Uint16Array&&n.normalized&&c.normalized);
+  assert(p.count===n.count&&n.count===r.count&&p.count===c.count);
+  const tri=new THREE.Triangle(),a=new THREE.Vector3(),b=a.clone(),normal=a.clone();
+  for(let i=0;i<p.count;i++){
+    assert(Math.abs(a.fromBufferAttribute(n,i).length()-1)<.001);
+    assert(r.getX(i)>=1&&r.getX(i)<=4);
+  }
+  // Reduced meridians and skipped stations must still wind consistently.
+  for(let i=0;i<index.count;i+=3){
+    const x=index.getX(i),y=index.getX(i+1),z=index.getX(i+2);
+    assert(Math.max(x,y,z)<p.count&&r.getX(x)===r.getX(y)&&r.getX(y)===r.getX(z));
+    tri.setFromAttributeAndIndices(p,x,y,z);
+    normal.fromBufferAttribute(n,x).add(a.fromBufferAttribute(n,y)).add(b.fromBufferAttribute(n,z));
+    assert(tri.getArea()>1e-9&&tri.getNormal(a).dot(normal)>0);
+  }
+}
 const wakes=scene.getObjectByName('凌水湖 · 水鸟尾迹');
 const shade=scene.getObjectByName('湖心亭 · 座椅与柱脚');
 assert(!wakes.visible&&!shade.visible&&flocks.every(m=>!m.visible));
@@ -223,6 +446,47 @@ for(let i=0;i<64;i++){
   least=Math.min(least,active);most=Math.max(most,active);
 }
 assert(most>least,'低头觅食时应有额外水纹');
+
+// A paused photo switches index ranges without uploading new geometry.
+{
+  const photo=new THREE.PerspectiveCamera(62,16/9,.08,700);
+  const ctx={x:-340,z:-315,season:1,night:0,indoor:''};
+  const advance=()=>ticks.forEach(tick=>tick(14,.016,ctx));
+  advance();
+  const stamps=()=>[...ducks.flatMap(m=>[m.instanceMatrix,m.geometry.index,
+    ...Object.values(m.geometry.attributes)]),position].map(a=>a.version);
+  const before=stamps();
+  const total=[0,0,0];
+  for(const m of ducks){
+    const center=m.boundingSphere.center;
+    ctx.x=center.x;ctx.z=center.z;
+    const band=(h,save)=>{
+      controls.conserve=save;ctx.h=surface+h;advance();
+      return {...m.geometry.drawRange};
+    };
+    const high=band(1,false),mid=band(1,true),far=band(100,false);
+    assert(high.count>mid.count&&mid.count>far.count);
+    let first=0;
+    for(const [i,band] of [high,mid,far].entries()){
+      assert.equal(band.start,first);
+      first+=band.count;total[i]+=m.count*band.count/3;
+    }
+    assert.equal(first,m.geometry.index.count);
+  }
+  assert(total[0]<12500&&total[1]<5800&&total[2]<3800);
+  const drake=ducks.find(m=>m.count===1),center=drake.boundingSphere.center;
+  ctx.camera=photo;
+  photo.position.copy(center).add(new THREE.Vector3(18,1,1));
+  photo.lookAt(center);photo.updateMatrixWorld();
+  const zoom=fov=>{
+    photo.fov=fov;photo.updateProjectionMatrix();
+    photo.projectionMatrix.elements[8]=.003;advance();
+    return drake.geometry.drawRange.count;
+  };
+  const far=zoom(93),mid=zoom(57),high=zoom(16);
+  assert(high>mid&&mid>far);
+  assert.deepEqual(stamps(),before);
+}
 
 // Turn in place, even with the clock paused. Any disabled route must be
 // outside both the eye and the reflected view at the very same instant.

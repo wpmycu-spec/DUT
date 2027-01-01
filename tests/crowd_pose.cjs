@@ -31,7 +31,8 @@ const draw=`
     closePortrait=level===0;
     distant=level>0;
     smallParts(distant);
-    avatar(actor,0,0,0,0,slope,level,elapsed,speed,ctx.season,0,0,1,travel,brake);
+    B.coat=streetSeason(actor,ctx.season);
+    avatar(actor,0,0,0,0,slope,level,elapsed,speed,B.coat,0,0,1,travel,brake);
     smallParts(false);
     finishLimbs();
     return;
@@ -77,6 +78,31 @@ function pose(cycle,{size=1,level=0,season=2,style=0,gear=0,stop,pace=1.31}={}){
   });
   assert(Math.min(...feet.map(f=>f.gap))<.006,'lost support');
   return {feet,scale,travel,spans};
+}
+// Follow the same student through 04:00. A selection, a room time
+// correction, or leaving the frame must end the continuity of the shot.
+{
+  const climate={clock:'auto',autoSeason:true,clockRevision:1};
+  function costume(season,indoor=false){
+    B.spans=[];
+    B.step(10,1/60,{x:0,h:1.65,z:0,night:1,travel:0,size:1,level:0,season,
+      style:0,gear:0,slope:0,speed:1,climate,indoor});
+    return B.coat;
+  }
+  assert.equal(costume(2),2);
+  assert.equal(costume(3),2);
+  assert.equal(costume(3),2);
+  climate.clockRevision++;
+  assert.equal(costume(3),3);
+  assert.equal(costume(0),3);
+  costume(0,true);
+  assert.equal(costume(0),0);
+  climate.autoSeason=false;
+  assert.equal(costume(1),1);
+  climate.autoSeason=true;
+  assert.equal(costume(2),2);
+  climate.clock='fixed';
+  assert.equal(costume(3),3);
 }
 for(const [size,slope,season] of [[.925,-.13,1],[1,0,2],[1.071,.13,3]]){
   grade=slope;

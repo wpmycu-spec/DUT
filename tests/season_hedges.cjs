@@ -16,14 +16,14 @@ const fixture=Function('THREE','WORLD',src+`
  f.box=()=>{};
  f.face=p=>{if(p.length===4&&p[0][2]<0&&p[2][2]>0)tops.push(p)};
  xishanClipped(f,3.42,.821,-.104,.959,5,randomSeed(73773));
- function view(s,q){
+ function view(s,q,throughLens=false){
   quality=q;uniforms.uSeason.value=s;
-  hedgeTips.hide();hedgeTips.update({x:f.x,y:f.y+1.66,z:f.z});
+  hedgeTips.hide();hedgeTips.update(throughLens?camera.position:{x:f.x,y:f.y+1.66,z:f.z});
   return scene.children.find(a=>a.isMesh)
  }
- return {f,tops,view,record:hedgeTips.record}
+ return {f,tops,view,camera,record:hedgeTips.record}
 `);
-const {f,tops,view,record}=fixture(T,require(join(root,'assets/world.json')));
+const {f,tops,view,camera,record}=fixture(T,require(join(root,'assets/world.json')));
 assert.equal(tops.length,5);
 assert(!view(0,0),'lightweight view allocated a shoot pool');
 const mesh=view(0,1),g=mesh.geometry;
@@ -78,9 +78,9 @@ function bed(blue){
   batch.setMatrixAt(i,new T.Matrix4().makeScale(r,flower?.118:.33,r).setPosition(x,f.y+(blue?.3:1.7),f.z+Math.floor(i/8)*.46));
   finish.setXYZW(i,.243,.398,.171,(flower?35:8)/255)
  }
- record(batch,blue)
+ record(batch,blue);return geometry
 }
-bed(false);bed(true);
+const shrubs=bed(false);bed(true);
 for(const q of [1,2]){
  const counts=[];
  for(const s of [3,1,3]){
@@ -92,5 +92,49 @@ for(const q of [1,2]){
   if(s===3)counts.push(origin.array.slice(0,4*n))
  }
  assert.deepEqual(counts[1],counts[0],'seasonal anchors displaced winter shoots')
+}
+// Use the measured-shrub strip for this run. A position-only visit
+// gives the full density-limited list before each series of camera cuts.
+shrubs.setAttribute('uv',new T.Float32BufferAttribute([6,1.75],2));
+camera.position.set(f.x,f.y+1.66,f.z);
+camera.near=.18;
+const streams=[origin,sizeSeed,g.attributes.coat],sphere=new T.Sphere();
+const lens=new T.Matrix4(),frustum=new T.Frustum();
+for(const s of [1,2,3,0])for(const tier of [2,1]){
+ view(s,tier);
+ const all=streams.map(a=>a.clone()),n=g.instanceCount,reach=mesh.material.uniforms.uHedgeReach.value;
+ let skipped=0,kept=0;
+ for(let j=0;j<24;j++){
+  const a=Math.floor(j/2)*Math.PI/6;
+  camera.aspect=j%2?9/16:16/9;camera.fov=j%2?27:63;
+  camera.updateProjectionMatrix();
+  camera.lookAt(f.x+Math.cos(a),f.y+1.49,f.z+Math.sin(a));camera.updateMatrixWorld();
+  frustum.setFromProjectionMatrix(lens.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse));
+  view(s,tier,true);
+  assert.equal(mesh.visible,g.instanceCount>0);
+  assert.equal(mesh.material.uniforms.uHedgeReach.value,reach);
+  let k=0;
+  for(let i=0;i<n;i++){
+   const kind=all[2].getW(i),limit=kind>1.5?Math.min(3.65,reach):reach;
+   sphere.center.fromBufferAttribute(all[0],i);
+   sphere.radius=1.214*Math.max(all[1].getX(i),all[1].getY(i),all[1].getZ(i))+(kind<0?.5:.07);
+   const selected=k<g.instanceCount&&origin.getX(k)===sphere.center.x&&origin.getY(k)===sphere.center.y&&
+     origin.getZ(k)===sphere.center.z&&g.attributes.coat.getW(k)===kind;
+   if(sphere.center.distanceTo(camera.position)<limit&&frustum.intersectsSphere(sphere))
+    assert(selected,'visible shoot missing at a lens edge');
+   if(!selected)continue;
+   for(let t=0;t<3;t++)for(let h=0;h<4;h++)assert.equal(streams[t].array[4*k+h],all[t].array[4*i+h]);
+   k++
+  }
+  assert.equal(k,g.instanceCount,'anchor order changed');
+  skipped+=n-k;kept+=k;
+  // The first cut can precede upload of the longer position-only list.
+  if(!j)for(const b of streams)assert.equal(b.updateRanges[0].count,n*4);
+  for(const b of streams)b.clearUpdateRanges();
+  const versions=streams.map(b=>b.version);
+  view(s,tier,true);
+  assert.deepEqual(streams.map(b=>b.version),versions,'stationary camera uploaded again')
+ }
+ assert(kept>0&&skipped>kept,'turn did not trim the draw')
 }
 console.log('PASS clipped hedge placement, flower bases, curb clearance, hydrangeas and winter instance order');

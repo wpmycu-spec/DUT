@@ -1943,7 +1943,7 @@ function buildTraffic(B,familyCar,shuttle,palette,parkedRows){
           float h=p.y-gradeOf(field);
           float roof=smoothstep(1.92,4.22,field.r*94.44-h);
           float crown=smoothstep(.38,3.6,field.g*36.43-h)*smoothstep(1.24,3.57,h);
-          float mask=max(roof,crown*(uSeason>2.5?.43:1.))*smoothstep(-.7,.46,h);
+          float mask=max(roof,crown*(1.-.57*uGrowth.w))*smoothstep(-.7,.46,h);
           vec3 wall=mix(vec3(.384,.41,.421),vec3(.442,.307,.242),smoothstep(.4,.65,field.b));
           vec3 leaf=leafPalette(vec3(.134,.242,.132),.51);
           vec3 tint=mix(leaf,wall,roof)*(.72+.19*ref.y)*(1.-.72*uNight);

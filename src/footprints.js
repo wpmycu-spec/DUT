@@ -20,6 +20,9 @@ const snowTracks=(()=>{
  const size=512,scale=size/16;
  const trail=[],planted=[null,null];
  let frame,map,last=null,accept=false,dirty=false,nextPaint=0,nextFade=0,now=0;
+ // Bounds belong to the retained texture, not the trail. Keep them through
+ // reset, expiry and quality changes so the next upload erases the old marks.
+ let loX=size,hiX=0,loZ=size,hiZ=0,strip,offset,partial=true;
  function bind(register){
   frame=register('uTreadFrame',new T.Vector4(0,0,0,0)).value;
   map=register('uTreads',null)
@@ -103,6 +106,7 @@ const snowTracks=(()=>{
   const x0=max(0,floor(midX-extent)),x1=min(size,Math.ceil(midX+extent));
   const z0=max(0,floor(midZ-extent)),z1=min(size,Math.ceil(midZ+extent));
   if(x0>=x1||z0>=z1||abs(t.y-frame.z)>3.95)return;
+  loX=min(loX,x0);hiX=max(hiX,x1);loZ=min(loZ,z0);hiZ=max(hiZ,z1);
   for(let z=z0;z<z1;z++)for(let x=x0;x<x1;x++){
    const dx=(x+.5-midX)/scale,dz=(z+.5-midZ)/scale;
    const a=dx*t.cs-dz*t.sn,b=dx*t.sn+dz*t.cs;
@@ -125,6 +129,37 @@ const snowTracks=(()=>{
    }
   }
  }
+ // Keep the entire RG8 image current for renderer/context recovery. Only
+ // send the union of the last and current footprints after the first paint.
+ function upload(tex,x0,x1,z0,z1){
+  if(!partial||!tex.version||typeof renderer==='undefined'||!renderer?.capabilities?.isWebGL2||
+     !renderer.copyTextureToTexture||!renderer.getContext||
+     (x0===0&&x1===size&&z0===0&&z1===size)){
+   tex.needsUpdate=true;return
+  }
+  if(z1<=z0)return;
+  const gl=renderer.getContext();
+  if(gl.isContextLost()){tex.needsUpdate=true;return}
+  strip??=new T.DataTexture(null,size,0,T.RGFormat);
+  offset??=new T.Vector2();
+  const src=strip.image,data=tex.image.data;
+  src.height=z1-z0;
+  src.width=x1-x0;
+  src.data=data.subarray(2*(z0*size+x0),2*((z1-1)*size+x1));
+  // Zero-copy region of a full-width image. Three r160 uses the default
+  // unpack row length of zero elsewhere, including on context restoration.
+  try{
+   gl.pixelStorei(gl.UNPACK_ROW_LENGTH,size);
+   renderer.copyTextureToTexture(offset.set(x0,z0),strip,tex)
+  }catch{
+   // Keep walking if a renderer rejects row-strided updates. The backing
+   // store is complete, so an ordinary texture refresh can recover it.
+   partial=false;tex.needsUpdate=true
+  }finally{
+   gl.pixelStorei(gl.UNPACK_ROW_LENGTH,0);
+   src.data=null
+  }
+ }
  function finish(p){
   accept=false;
   if(!trail.length)return;
@@ -141,10 +176,12 @@ const snowTracks=(()=>{
   }
   // Snapping to whole metres keeps a fixed world sample grid when recentered.
   frame.set(round(p.x),round(p.z),round(p.floor),1);
-  const data=map.value.image.data;
-  data.fill(0);
+  const data=map.value.image.data,x0=loX,x1=hiX,z0=loZ,z1=hiZ;
+  data.fill(0,2*size*z0,2*size*z1);
+  loX=size;hiX=0;loZ=size;hiZ=0;
   for(const t of trail)stamp(data,t,smooth((18-now+t.time)/7));
-  map.value.needsUpdate=true;dirty=false;nextPaint=now+.074
+  upload(map.value,min(x0,loX),max(x1,hiX),min(z0,loZ),max(z1,hiZ));
+  dirty=false;nextPaint=now+.074
  }
  return {bind,begin,shoe,finish,reset}
 })();

@@ -2396,7 +2396,7 @@ function westGarden(B){
     }
   }
   function edge(points,granite=true,pale=true,w=.175){
-    steps(points,1.63,(a,b,c,j)=>{
+    steps(points,granite?1.63:5,(a,b,c,j)=>{
       if(granite){
         // The service road uses individual granite blocks with a narrow
         // chamfer. On the bends, the bevel follows the real grade.
@@ -2413,7 +2413,29 @@ function westGarden(B){
         }
         B.face([top(u,1,.019),top(v,1,.019),top(v,-1,.019),top(u,-1,.019)],tone,'white');
       }
-      else B.beam(pt(a,.027),pt(b,.027),w,.045,pale?'#eee9d8':'#dcb04b','flat');
+      else{
+        // The bars stop 2.566 m either side of each crossing. Clip in
+        // the crossing frame so a bend can fall inside the paint gap.
+        if(!pale)for(const [f] of crossings){
+          if(abs(c[0]-f.x)>6||abs(c[1]-f.z)>6)continue;
+          const u=(a[0]-f.x)*f.s+(a[1]-f.z)*f.c,v=(b[0]-f.x)*f.s+(b[1]-f.z)*f.c;
+          const gap=2.73,inside=abs(u)<gap;
+          if(inside&&abs(v)<gap)return;
+          if(inside||abs(v)<gap){
+            const t=(Math.sign(inside?v:u)*gap-u)/(v-u);
+            const end=[mix(a[0],b[0],t),mix(a[1],b[1],t)];
+            if(inside)a=end;else b=end;
+          }
+        }
+        const dx=b[0]-a[0],dz=b[1]-a[1],length=hypot(dx,dz);
+        if(length<.001)return;
+        const k=w*.5/length,p=([x,z],s)=>pt([x-s*dz*k,z+s*dx*k],.019);
+        const old=forcedLOD;
+        try{
+          forcedLOD=1;
+          B.drape([p(a,-1),p(a,1),p(b,1),p(b,-1)],pale?'#eee9d8':'#dcb04b','flat');
+        }finally{forcedLOD=old}
+      }
     })
   }
   function tree(x,z,h,kind='decid',r=1.357){
@@ -2458,6 +2480,9 @@ function westGarden(B){
   }
   // Original service routes. Restore their centres after the much wider
   // Shuyang Road and entrance forecourt are painted on the ground.
+  const crossings=[[-104.866,122.626,.591,8.046],[-115.764,134.223,1.67567,7.125],
+   [-82.113,147.327,-.106,7.265],[-129.288,34.612,.03142,8.096],[-127.44,76.886,.30,8.096]]
+   .map(([x,z,a,w])=>[at(x,z,a),w]);
   const xi=[[-202.9,-28.7],[-143.4,131],[-139.8,134.7],[-133.6,136.1],[-93.7,131.9]];
   const hui=[[-131.3,-29.4],[-128,75.6],[-118.1,102.9],[-102.2,126.6],[-93.7,131.9],[-88.8,135],[-81.3,139.8]];
   const spur=[[-81.3,139.8],[-83.2,157.4]];
@@ -2491,14 +2516,16 @@ function westGarden(B){
   const turn=[[-113.632,130.313],[-109.738,129.893],[-108.846,129.712],[-108.155,129.417],
     [-107.645,129.033],[-107.323,128.57],[-107.226,128.015],[-107.311,127.437],[-107.533,126.859]];
   for(const path of [
-    [[-127.193,-28.667],[-125.313,31.918]],
+    // Start all three granite returns on the south edge of 尚书路.
+    // The surveyed approaches extend to its centreline, past the kerb.
+    [[-127.089,-25.308],[-125.313,31.918]],
     [[-125.129,36.412],[-123.985,74.991]],
     [[-123.026,78.934],[-115.01,100.61]],
     [[-113.214,102.954],[-102.819,118.479]],
     [[-99.753,122.377],[-98.435,124.293],[-93.051,127.621],[-88.248,131.023],[-80.125,135.719],[-44.012,143.68]],
-    [[-135.383,-25.214],[-133.622,31.734]],
+    [[-135.382,-25.173],[-133.622,31.734]],
     [[-133.402,36.355],[-132.159,76.465],[-121.695,104.931],[-110.386,121.835]],
-    [[-199.228,-28.564],[-141.286,126.793],[-138.541,131.036],[-133.626,132.428],[-118.616,130.828]],
+    [[-197.726,-24.536],[-141.286,126.793],[-138.541,131.036],[-133.626,132.428],[-118.616,130.828]],
     turn,
     [[-136.783,139.511],[-118.136,138.156]],
     [[-112.995,137.666],[-94.376,135.802],[-90.897,138.137],[-85.393,141.663],[-85.564,145.529]]
@@ -2555,18 +2582,16 @@ function westGarden(B){
   // Both sides of this fork carry traffic. A raised edge here would leave
   // an isolated stone rib across the lanes in the first playable view.
   edge([[-78.181,145.612],[-77.713,145.166],[-76.431,145.246],[-69.533,146.737],[-60.797,148.641]],false,true,.132);
-  const crossings=[[-104.866,122.626,.591,8.046],[-115.764,134.207,1.466,7.23],
-   [-82.113,147.327,-.106,7.265],[-128.993,34.612,.026,8.178],[-127.8,76.886,.149,8.194]];
-  for(const [x,z,a,w] of crossings){
-    const f=at(x,z,a);
+  for(const [f,w] of crossings){
+    const paint=(l,r,a,b)=>f.drape([[l,a],[l,b],[r,b],[r,a]].map(([u,v])=>[u,f.g(u,v)+.019,v]),ivory,'flat');
     for(let k=-4;k<=4;k++){
       const p=k*w/9;
-      f.face([[-.216,-1.641],[-.216,1.64],[.216,1.64],[.216,-1.641]].map(([u,v])=>[p+u,f.g(p+u,v)+.031,v]),ivory,'flat');
+      paint(p-.216,p+.216,-1.641,1.64);
     }
     for(const sign of [-1,1]){
       const ln=sign*2.449;
-      if(x===-82.113&&sign<0)continue; // Broken yield bars on the southbound approach in shuyang.js.
-      f.beam([sign*.071,.03,ln],[sign*(w/2-.182),.03,ln],.234,.018,ivory,'flat')
+      if(f.x===-82.113&&sign<0)continue; // Broken yield bars on the southbound approach in shuyang.js.
+      paint(sign<0?.182-w/2:.071,sign<0?-.071:w/2-.182,ln-.117,ln+.117);
     }
   }
   const loop=[[-136.938,-15.771],[-157.53,-1.244],[-166.245,11.188],
@@ -2896,15 +2921,55 @@ function westStreetCorner(B,snow=null){
   // Fit the asphalt to the two turning arcs. A broad rectangular patch
   // would erase the new walk, leaving the pedestrian lights in traffic.
   B.ground([...bank,gate(5.17,rim-.13),...southApron.slice().reverse(),p(16.8,6.128)],'asphalt');
-  B.ground([...bank,gate(0,12.686),[-107.117,159.025],[-99.135,151.467],[-96.12,149.218],[-96.88,146.646],
+  // Cover the rounded end of the public road all the way to its kerb.
+  B.ground([...bank,gate(5.17,rim),gate(5.17,12.686),[-99.135,151.467],[-96.12,149.218],[-96.88,146.646],
     [-122.967,146.294],[-131.292,144.014],[-141.22,147.15],[-144.528,156.337],[-139.336,164.741]],'paving');
   B.ground([[-141.22,147.15],[-139.834,139.753],[-128.517,138.43],[-128.616,145.619]],'paving');
   border(bank);
-  // Close the gate drive against the r = 12.686 m edge of the Lingshui
-  // footway, between the kiosk asphalt and the garden paving.
-  B.ground([[-105.273,149.436],[-98.721,149.661],[-97.734,150.744],[-96.214,152.917],
-    [-95.331,157.541],[-94.109,162.417],[-95.108,163.991],[-98.135,166.447],
-    [-98.824,168.433],[-106.025,157.990],[-103.622,155.715]],'asphalt');
+  // Two tangent turns between the north kiosk, the Lingshui footway
+  // and the drop-off on the south side. Use the same line for the asphalt
+  // and both sides of the dressed edge so the footway stays level.
+  const lodge=B.frame(-91.21,159.24,-1.349);
+  const q=(u,d)=>lodge.pt(u,d),edge=[q(-9.59,11.349)];
+  function along(a,b,t){return [mix(a[0],b[0],t),mix(a[1],b[1],t)]}
+  function turn(c,b,n){
+    const a=edge.at(-1);
+    for(let i=1;i<=n;i++){
+      const t=i/n;
+      edge.push(along(along(a,c,t),along(c,b,t),t));
+    }
+  }
+  function run(b){
+    const a=edge.at(-1);
+    step(0,1,1.052/hypot(a[0]-b[0],a[1]-b[1]),(_,t)=>edge.push(along(a,b,t)));
+  }
+  const shoulder=q(-6.17,11.349),bend=gate(.232,12.686);
+  turn(shoulder,along(shoulder,bend,.5),7);
+  turn(bend,gate(2.955,12.686),9);
+  run(gate(11.21,12.686));
+  turn(gate(12.917,12.686),q(8.69,9.45),4);
+  run(q(9.756,9.45));
+  turn(q(11.339,9.45),q(11.339,7.867),8);
+  run(q(11.339,4.954));
+  turn(q(11.339,3.371),q(9.756,3.371),8);
+  B.ground([...edge,q(-9.59,3.371)],'asphalt');
+  const saved=forcedLOD;
+  try{
+    forcedLOD=1;
+    const seam=edge.map((a,i)=>{
+      const [x,z]=edge[max(0,i-1)],[u,v]=edge[min(edge.length-1,i+1)];
+      const k=.113/hypot(u-x,v-z);
+      return [[a[0]+k*(z-v),a[1]+k*(u-x)],[a[0]-k*(z-v),a[1]-k*(u-x)]];
+    });
+    for(let i=1;i<edge.length;i++){
+      const [a,b]=seam[i-1],[c,d]=seam[i];
+      const gap=.006/hypot(c[0]-a[0],c[1]-a[1]);
+      const ends=(p,r)=>[h(along(p,r,gap),.017),h(along(r,p,gap),.017)];
+      const tone=['#aaa598','#aaa79f','#9a988e','#aaa698','#b1ada0'][i%5];
+      B.drape([...ends(a,c),...ends(d,b)],tone,'granite');
+      B.drape([h(c,.013),h(d,.013),h(b,.013),h(a,.013)],'#5d5b55','granite');
+    }
+  }finally{forcedLOD=saved}
   const outer=[[-115.57,150.164],[-113.677,150.094],[-108.853,149.783],[-103.228,149.883],
     [-100.858,150.055],[-99.759,150.617],[-99.487,151.352],[-99.845,152.027],[-102.294,152.14],
     [-107.306,152.802],[-111.365,153.501],[-114.533,154.072],[-117.733,154.653],[-120.735,155.821],
@@ -2970,7 +3035,7 @@ function westStreetCorner(B,snow=null){
   }
   // Truncated end strips are resolved as curves at the branching corners.
   B.ground([[-78.926,144.268],[-74.908,143.891],[-67.712,145.142],[-62.366,146.813],[-74.553,151.044],[-79.566,149.644]],'asphalt');
-  B.path([[-97.514,150.283],[-97.561,148.244],[-98.432,147.946],[-102.466,148.183],[-109.313,148.51],[-121.216,148.368],[-123.33,148.419],
+  B.path([[-97.531,149.527],[-97.561,148.244],[-98.432,147.946],[-102.466,148.183],[-109.313,148.51],[-121.216,148.368],[-123.33,148.419],
     [-130.735,146.094],[-138.583,148.546]],1.83,'paving');
   B.path([[-122.381,158.211],gate(-8.14,3.37),gate(-6.51,5.32),gate(-4.85,6.32),
     gate(-3.18,6.86),gate(7.484,6.86)],.354,'pinkwalk');

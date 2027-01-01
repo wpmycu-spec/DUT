@@ -2227,56 +2227,117 @@ function* assembleExtra(B){
         const q=thickness/Math.max(.001,Math.hypot(u-x,v-y)),s=(v-y)*q,t=(x-u)*q;
         a.face([[x+s,y+t,z],[u+s,v+t,h],[u-s,v-t,h],[x-s,y-t,z]],'#634537','bark',patch);
       }
-      function runner(points,width,ratio){
+      function runner(points,width,ratio,fork){
         for(let i=1;i<points.length;i++){
           const from=points[i-1],to=points[i];
-          branch(from,to,.018-.009*i/points.length);
-          const [x,y,z]=to;
-          // Leave a fine, forked tendril at the edge of each spray.
+          const [x,y,z,growth,gap]=to;
+          if(!gap)branch(from,to,.018-.009*i/points.length);
+          let shoot=to;
+          // Fork earlier on the older stems. Repurpose one existing spray
+          // as a small low shoot instead of repeating the full crown.
           if(i%3===1){
-            const angle=r()*2*PI,tip=[clampX(x+.532*Math.cos(angle)),y+.534*Math.sin(angle),z+.017];
-            branch(to,tip,.009);
-            branch(tip,[clampX(tip[0]+r()*.53-.265),tip[1]-.237,z+.036],.006);
+            const angle=r()*2*PI,side=r()-.5;
+            if(i===1&&fork){
+              const s=Math.sin(.98*fork[0]+.68)<0?-1:1;
+              const elbow=[fork[0]+s*(.156+.174*side),fork[1]+.178+.096*Math.cos(angle),fork[2]+.026];
+              const bud=[elbow[0]+s*(.116+.038*Math.cos(angle)),elbow[1]+.121+.079*Math.sin(angle),elbow[2]+.033];
+              branch(fork,elbow,.013);
+              branch(elbow,bud,.008);
+              if(fork[1]<1.26)shoot=bud;
+            }else{
+              const span=.18+.333*growth;
+              const tip=[clampX(x+span*Math.cos(angle)),y+span*Math.sin(angle),z+.017];
+              branch(to,tip,.009);
+              branch(tip,[clampX(tip[0]+side*span),tip[1]-.437*span,z+.036],.006);
+            }
           }
           const u=(x-left)/dx,v=y/pitch;
           // Red below the exposed south windows, amber at the top and
           // a bank of olive leaves over the lower north windows.
           const stain=Math.sin(.83*u+.78*v)+Math.cos(.34*u-1.15*v);
           const shade=Math.max(0,Math.min(6,Math.floor((u-3.71)*.49+.6*stain+r()*1.9)));
-          const scale=(.66+.52*r())*width;
-          sprays.push([x,y,z,scale,scale*ratio,shade]);
+          const scale=(.66+.52*r())*width*(shoot===to?growth:.21+.066*Math.sin(x*3.06));
+          sprays.push([shoot[0],shoot[1],shoot[2],scale,scale*ratio,shade]);
         }
       }
+      const stems=[];
+      // Keep the original number of samples on every runner. Its reach
+      // can change without rotating the leaves on the rest of the wall.
       for(let j=1;j<bays;j++){
         const y0=j<4?1.88:j<8?1.05:.28;
         const y1=[0,2.24,2.36,2.64,2.46,3.04,3.64,3.44,5.83,5.896,5.807,5.946,5.951,5.867,5.802,5.932][j];
         const points=[],count=Math.max(1,Math.ceil((y1-y0)*pitch/.542));
+        const start=j<4?y0*pitch:[3.08,2.38,3.76,1.67,.466,2.19,1.096,2.87,.75,1.53,.58,2.37][j-4];
+        const end=y1*pitch-(j<8?0:1.014+.97*Math.sin(j*2.27));
+        const axis=left+j*dx+.064;
         for(let i=0;i<=count;i++){
-          const y=(y0+(y1-y0)*i/count)*pitch;
-          const x=left+j*dx+.065+.157*Math.sin(y*1.56+j)+.158*(r()-.5);
-          points.push([x,y,.424+.045*r()]);
+          const y=start+(end-start)*i/count;
+          const x=axis+.167*Math.sin(.71*y+j*2.36)+.097*Math.sin(1.32*y-2*j)+.136*(r()-.5);
+          const swell=.897+.154*Math.sin(y*1.37+j)+.106*Math.cos(.743*y-.857*j);
+          const rim=Math.min(1,.412+.327*Math.min(i,count-i));
+          // Carry both endpoints past the projecting first-floor rail.
+          const z=.424+.045*r()+(Math.abs(y-pitch)<.93?.109:0);
+          points.push([x,y,z,swell*rim]);
         }
+        stems[j]=points;
+        let fork;
         if(j>=4){
-          const x=left+j*dx+.064;
-          let from=[x,a.g(x,.168),.142];
+          const soil=a.g(axis,.168),lean=.223*Math.sin(3.465*j);
+          let from=[axis,soil,.142];
           for(let k=1;k<=6;k++){
-            const to=k===6?points[0]:[x+.108*Math.sin(k*1.776+j),points[0][1]*k/6,.136+.037*k];
-            branch(from,to,.024);from=to;
+            const t=k/6,bow=Math.sin(t*PI);
+            const x=axis+(points[0][0]-axis)*t+bow*(lean+.077*Math.cos(7.5*t+j));
+            const to=k===6?points[0]:[x,soil+(start-soil)*t,.156+.254*t*t];
+            branch(from,to,.028-.012*t);from=to;
+            if(k===2+(j*2+2)%3)fork=to;
           }
         }
-        runner(points,j<4?.21:j<8?.486:.69,1.14);
+        runner(points,j<4?.21:j<8?.486:.69,1.14,fork);
       }
+      const verticalCount=sprays.length;
+      // Stagger the gaps between neighbouring curtains of foliage. A
+      // runner turns down at the free ends and clings to a real stem
+      // where it crosses a pier. Keep the window centres clear.
+      const reaches=[
+        [1.48,4.31,5.66,8.17,9.69,11.39,12.74,13.31,14.54,15.893],
+        [.14,4.52,5.66,7.29,8.62,10.34,11.82,15.893],
+        [4.31,6.57,7.68,9.52,10.69,13.19,14.63,15.893],
+        [7.41,8.46,9.64,11.17,12.67,15.893],
+        [4.56,8.41,9.75,12.25,13.61,15.893]
+      ];
       for(let k=1;k<=5;k++){
-        const first=[0,1.48,.14,4.31,7.41,4.56][k],last=bays-.107;
-        const count=Math.ceil((last-first)*dx/.617),points=[];
+        const span=reaches[k-1],count=Math.ceil((bays-.107-span[0])*dx/.617),points=[];
+        let length=0;
+        for(let i=0;i<span.length;i+=2)length+=span[i+1]-span[i];
+        let p=0,offset=0;
         for(let i=0;i<=count;i++){
-          const x=left+(first+(last-first)*i/count)*dx;
-          const y=k*pitch+.533+.185*Math.sin(.89*x+k)+.196*(r()-.5);
-          points.push([x,y,.493+.042*r()]);
+          const d=length*i/count;
+          let gap=false;
+          while(p+2<span.length&&d-offset>span[p+1]-span[p]){
+            offset+=span[p+1]-span[p];p+=2;gap=true;
+          }
+          const u=span[p]+d-offset,edge=Math.min(1,Math.min(u-span[p],span[p+1]-u)*1.97);
+          const j=Math.round(u),stem=stems[j];
+          let x=left+u*dx;
+          const y=k*pitch+.558+.244*Math.sin(.74*x+2.21*k)+.188*(r()-.5)
+            -(1-edge)*(.468+.247*Math.cos(p*2.81+k));
+          let z=(k===1?.542:.493)+.042*r();
+          if(stem&&Math.abs(u-j)<.091){
+            const t=(y-stem[0][1])/(stem[1][1]-stem[0][1]),m=Math.floor(t);
+            if(m>=0&&m+1<stem.length){
+              x=stem[m][0]+(stem[m+1][0]-stem[m][0])*(t-m);
+              z=stem[m][2]+(stem[m+1][2]-stem[m][2])*(t-m);
+            }
+          }
+          const spread=(.32+.68*edge)*(.879+.159*Math.cos(1.33*x-k));
+          points.push([x,y,z,spread,gap]);
         }
         runner(points,k===2?.616:.514,.818);
       }
       const bare=patch.indexCount,start=patch.count;
+      // Seven fan triangles plus four folded leaves of two quads each.
+      // Fit the whole foliage pass in a single buffer growth.
+      patch.ensure(sprays.length*(7*3+4*8),false,sprays.length*(7+4*4));
       // A thin, uneven bed hidden by the outer leaves. Only span the
       // middle of each spray so that it breaks up against the wall.
       for(const [x,y,z,s,t,id] of sprays){
@@ -2291,7 +2352,7 @@ function* assembleExtra(B){
       // Fold the two halves of the leaf around its raised central vein.
       for(const [x,y,z,s,t,id] of sprays){
         for(let i=0;i<4;i++){
-          const angle=(i+r())*PI*.5,q=.32+.71*r(),size=.108+r()*.097;
+          const angle=(i+r())*PI*.5,q=.32+.71*r(),size=Math.min(.108+r()*.097,.071+s*.36);
           const u=clampX(x+Math.cos(angle)*s*q),v=y+Math.sin(angle)*t*q;
           const dz=z+.118+.104*(1-q)+r()*.062,tilt=(r()-.5)*1.57;
           const point=(a,b,d)=>[u+size*(a*Math.cos(tilt)+b*Math.sin(tilt)),
@@ -2317,14 +2378,21 @@ function* assembleExtra(B){
       for(let i=0;i<cards;i++){
         const [x,y,z,s,t,id]=sprays[i%sprays.length],turn=i<sprays.length?-1:1;
         const angle=turn*(.37+.96*r()),u=Math.sin(angle),v=Math.cos(angle);
-        const wide=s*(.731+.382*r()),long=t*(1.17+.54*r());
+        let wide=s*(.731+.382*r()),long=t*(1.17+.54*r());
+        // Keep even the outer card corners out of the window centres.
+        if(i%sprays.length<verticalCount){
+          const off=x-left-dx*Math.round((x-left)/dx);
+          const room=dx*.5-.342-Math.abs(off);
+          const span=Math.abs(v)*wide+Math.abs(u)*.908*long;
+          if(span>room){wide*=room/span;long*=room/span}
+        }
         for(let k=0;k<4;k++){
           const j=4*i+k,side=(k===1||k===2)?1:-1;
           const across=side*wide,along=(k>1?.908:-.237)*long;
           const p=[clampX(x+v*across+u*along),y+u*across-v*along,
             z+(k>1?.202:.082)+.047*side*turn];
           pos.set(a.wp(p),3*j);
-          uv[j*2]=+(side*turn>0);uv[j*2+1]=2+(k>1);
+          uv[j*2]=+(side*turn>0);uv[j*2+1]=64+2+(k>1); // This vine sheds every spray.
           tint.set(rgb(green[id]),j*4);
           tint[j*4+3]=code;
         }
@@ -2346,34 +2414,74 @@ function* assembleExtra(B){
         const j=i*4;
         index[i-start]=ids.get(colors[j]*65536+colors[j+1]*256+colors[j+2]);
       }
+      // Scatter whole shoots, never individual triangles. Use the same
+      // orientation and first card phase as the canopy shader. Both detail
+      // levels keep their own short prefix, the woody runners never move.
+      const count=colorsBySpray.length;
+      const rank=i=>(code*.618034+.183+i*.21461)%1;
+      const order=Array.from({length:count},(_,i)=>i).sort((a,b)=>rank(a)-rank(b));
+      function seasons(full,base,width,extra){
+        const dst=full.array,src=dst.slice(base),low=dst.slice(0,base+count*width);
+        for(let i=0;i<count;i++){
+          const j=order[i],p=j*width,q=count*width+j*extra;
+          const first=src.subarray(p,p+width),at=base+i*(width+extra);
+          low.set(first,base+i*width);
+          dst.set(first,at);
+          dst.set(src.subarray(q,q+extra),at+width);
+        }
+        return new THREE.BufferAttribute(low,1);
+      }
+      const panels=g.index,crown=leaf.index,bed=(middle-bare)/count,fold=(panels.count-middle)/count;
+      const simple=seasons(panels,bare,bed,fold),single=seasons(crown,0,6,6);
+      // Blend the seven inks on a byte-scale clock. A palette step changes
+      // each channel by at most one. Upload only when this wall is visible.
       const palettes=[spring,green,autumn].map(p=>p.map(rgb));
+      const ink=new Uint8Array(4*green.length),words=new Uint32Array(ink.buffer);
+      const skin=new Uint32Array(colors.buffer,colors.byteOffset+4*start,index.length);
+      const fringe=new Uint32Array(tint.buffer);
+      let coat=128;
+      function paint(key){
+        const a=key<128?0:1,t=key/128-a;
+        for(let j=0;j<green.length;j++){
+          const lo=palettes[a][j],hi=palettes[a+1][j];
+          for(let k=0;k<3;k++)ink[j*4+k]=Math.round(lo[k]+(hi[k]-lo[k])*t);
+          ink[j*4+3]=MM.evergreen;
+        }
+        for(let i=0;i<index.length;i++)skin[i]=words[index[i]];
+        for(let j=3;j<ink.length;j+=4)ink[j]=code;
+        for(let i=0;i<cards;i++){
+          const word=words[colorsBySpray[i%count]],j=i*4;
+          fringe[j]=fringe[j+1]=fringe[j+2]=fringe[j+3]=word;
+        }
+        finish.clearUpdateRanges();finish.addUpdateRange(4*start,index.length*4);
+        leaf.attributes.shade.needsUpdate=finish.needsUpdate=true;
+        coat=key;
+      }
       g.computeBoundingSphere();
       mesh.name='数学科学学院 · 东墙爬山虎';
       mesh.visible=false;
       B.add(mesh);
-      let coat=1;
       B.tick((time,dt,ctx)=>{
         const x=ctx.x-a.x,z=ctx.z-a.z,along=Math.max(0,Math.abs(x*a.c-z*a.s)-w*.5);
         const away=x*a.s+z*a.c,d2=along*along+away*away;
         mesh.visible=!ctx.indoor&&away>-.32&&d2<150*150;
+        if(!mesh.visible){tips.visible=false;return;}
         const season=ctx.season,detail=typeof quality==='undefined'||quality>0;
-        tips.visible=!!(mesh.visible&&season!==3&&d2<104*104&&typeof canopyMaterial!=='undefined'&&canopyMaterial);
-        if(!mesh.visible)return;
+        const clock=typeof uniforms!=='undefined'&&uniforms.uGrowth?.value;
+        const winter=season===3?1:clock?.w||0,n=Math.round((1-winter)*count);
+        const close=detail&&d2<54*54;
+        g.setIndex(close?panels:simple);
+        g.setDrawRange(0,bare+n*(close?bed+fold:bed));
+        tips.visible=!!(n&&d2<104*104&&typeof canopyMaterial!=='undefined'&&canopyMaterial);
         if(tips.visible){
+          const paired=detail&&d2<59*59;
           tips.material=canopyMaterial;
-          leaf.setDrawRange(0,detail&&d2<59*59?cards*6:cards*3);
+          leaf.setIndex(paired?crown:single);
+          leaf.setDrawRange(0,n*(paired?12:6));
         }
-        if(season!==3&&season!==coat){
-          const palette=palettes[season];
-          for(let j=0;j<index.length;j++)colors.set(palette[index[j]],(j+start)*4);
-          for(let i=0;i<cards;i++){
-            const c=palette[colorsBySpray[i%colorsBySpray.length]];
-            for(let k=0;k<4;k++)tint.set(c,i*16+k*4);
-          }
-          leaf.attributes.shade.needsUpdate=true;
-          finish.needsUpdate=true;coat=season;
-        }
-        g.setDrawRange(0,season===3?bare:detail&&d2<54*54?g.index.count:middle);
+        if(!n)return;
+        const key=clock&&!winter?Math.round(128*(clock.y+2*clock.z)):128*season;
+        if(key!==coat)paint(key);
       });
     }
     const roof=shell(p,base,6,3.65,true,(a,w,i,h,n,pitch)=>{

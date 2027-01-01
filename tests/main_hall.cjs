@@ -15,11 +15,11 @@ const env={
 };
 const src=['core','grading','maincourt','mobility','cycling','player']
   .map(name=>read('src/'+name+'.js')).join('\n');
-const {walker:p,pressed,floorAt,passable,travelSteps,walkingView,roof,hall,front,facade,blocks,MM,east,wings}=Function(...Object.keys(env),src+`
+const {walker:p,pressed,floorAt,passable,travelSteps,walkingView,roof,hall,front,facade,blocks,MM,east,wings,courtyard}=Function(...Object.keys(env),src+`
   // Keep the real room mesh but omit the browser canvas used by its painting.
   hallMaterial=()=>new T.MeshBasicMaterial({side:T.DoubleSide});
   fitStreetGrades();indexCampusRoads();buildMainCourt(B);
-  return {walker,pressed,floorAt,passable,travelSteps,walkingView,roof:mainHallCeiling,hall:mainHallMesh(),
+  return {courtyard:{wells:groundPaint.filter(a=>a.type==="treewell"),treeList},walker,pressed,floorAt,passable,travelSteps,walkingView,roof:mainHallCeiling,hall:mainHallMesh(),
     east:B.frame(69.07,31.95+(73.12-2.1)/24,PI/2,B.g(-2,25)),
     wings:[0,1,2,8].flatMap(lod=>{
       const k='1x0/',batch=triBatches.get(k+lod),boxes=batches.get(k+'b/'+lod),items=[];
@@ -41,6 +41,41 @@ const size=g.index.array.byteLength+Object.values(g.attributes).reduce((sum,a)=>
 assert(g.attributes.position.array.every(Number.isFinite));
 assert(g.index.array.every(i=>i<g.attributes.position.count));
 assert(g.index.count/3<=14216&&size<=291312,'主楼门厅超出细化前的几何预算');
+// Check the painted wells on the finished ground against the real tree
+// locations, then the new shoots in the vestibule against both walls.
+const wells=courtyard.wells.filter(a=>a.p.every(([,z])=>Math.abs(z+7.421)<.8));
+assert.equal(wells.length,4);
+for(const {p} of wells){
+  const x=p.reduce((sum,v)=>sum+v[0]/p.length,0);
+  const near=courtyard.treeList.filter(t=>Math.hypot(t.x-x,t.z+7.421)<.003);
+  assert.equal(near.length,1);
+  for(const [u,v] of p){
+    assert(Math.abs(u-x)>.64&&Math.abs(v-near[0].z)>.64,'树池需覆盖格栅');
+  }
+}
+const mark=i=>g.attributes.finish.array[4*i+3];
+const vertex=i=>new Vector3().fromBufferAttribute(g.attributes.position,i);
+let leaves=0;
+for(let i=0;i<g.attributes.position.count;i++){
+  if(mark(i)!==8)continue;
+  const root=vertex(i);
+  const small=root.z< -7;
+  for(let j=0;j<5;j++){
+    assert.equal(mark(i+j),8+j);
+    const {x,y,z}=vertex(i+j),edge=Math.abs(x);
+    assert(y>.46);
+    if(small)assert(edge>2.434&&edge<3.308&&z> -10.211,'叶子穿过楼梯扶手或后墙');
+    else assert(edge<6.13&&z> -5.775,'叶子穿过大厅饰面');
+  }
+  // Even the terminal leaf must begin on the stem, not near it.
+  const first=i-5*(leaves%7)-6;
+  const mid=k=>vertex(first+k).add(vertex(first+k+2)).add(vertex(first+k+4)).multiplyScalar(1/3);
+  const a=mid(0),axis=mid(1).sub(a),r=root.sub(a);
+  const t=r.dot(axis)/axis.lengthSq();
+  assert(t>.2&&t<1.0001&&r.distanceTo(axis.multiplyScalar(t))<.0001,'叶柄脱离枝条');
+  leaves++;
+}
+assert(leaves>=1000&&leaves%7===0);
 function firstFinish(x,y,z,dir){
   const r=new Raycaster(new Vector3(x,y,z),new Vector3(0,0,dir));
   const hit=r.intersectObject(hall,false)[0];

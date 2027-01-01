@@ -176,13 +176,13 @@ function dongshanBays(f,bays,s,{num,paint,pitch,floors,variant}){
  // Keep UVs in the original wall grid so lights and curtains don't start
  // repeating from window zero every time a run of brickwork is split.
  function strip(i,j,y,top,z,colour,style,columns=j-i,rows=floors-1){
-  const l=edge(i),r=edge(j),v=y?1:0;
+  const l=edge(i),r=edge(j);
   const p=[[l,y,z],[r,y,z],[r,top,z],[l,top,z]];
   polygonFace(p.map(q=>f.wp(q)),colour,20+style,
-   [[i,v],[i+columns,v],[i+columns,v+rows],[i,v+rows]]);
+   [[i,1],[i+columns,1],[i+columns,1+rows],[i,1+rows]]);
   shapeStats.facades++
  }
- strip(0,bays,0,pitch,0,paint,variant,bays,1);
+ f.facade([edge(0),0,0],[edge(bays),0,0],pitch,bays,1,paint,variant);
  let start=0;
  for(const i of starts){
   const end=i+span,l=edge(i),r=edge(end),x=(l+r)*.5;
@@ -1598,9 +1598,12 @@ function northYoungLeaves(points,x,z){
    const q=side*span,l=(top===1?1:j<2?-1:-.411)*length;
    const curl=.121*side*top*sin(a*1.4+cy),drift=r*l+up*curl;
    grovePoint(patch,k*3,cx+w*(v*q+u*drift),cy+h*(up*l-r*curl),cz+d*(v*drift-u*q));
-   uv[k*2]=+(side*(i%2?1:-1)>0);uv[k*2+1]=2+(top>0);
+   uv[k*2]=+(side*(i%2?1:-1)>0);uv[k*2+1]=64+2+(top>0);
    const gain=1.061+.135*top+.105*sin(i+j*1.45);
    for(let b=0;b<3;b++)tone[k*4+b]=min(255,round(tint[b]*gain));
+   // Share one bud phase across all four vertices. All five sprays
+   // disappear in winter, so each carries the dormant flag in UV.y.
+   tone[k*4+2]=(tone[k*4+2]&248)|(i&7);
    tone[k*4+3]=azimuth;
   }
  }
@@ -3481,15 +3484,31 @@ function northCourtyards(B){
  }
  function bin(x,z,angle){
   if(!free(x,z,.706))return;
-  const f=B.frame(x,z,angle,B.g(x,z));
-  for(let i of [-1,1]){
-   const a=f.frame(i*.268,0);
-   a.box(0,.406,0,.507,.69,.422,i<0?'#527570':'#587389',0,'metal');
-   a.box(0,.533,.215,.395,.052,.019,'#d9e3e1',0,'metal');
-   a.box(0,.775,0,.485,.046,.413,ink,0,'metal');
-   for(let s of [-1,1])a.box(s*.218,.842,-.169,.041,.241,.067,silver,0,'metal');
+  const f=B.frame(x,z,angle,B.g(x,z)),part=furnitureParts(f);
+  // The path at the sports hall falls across the two doors. Sink the
+  // shared plinth past its low corner while keeping the rim horizontal.
+  let low=-.018;
+  for(const u of [-.49,.49])for(const v of [-.177,.177])low=min(low,f.g(u,v)-.012);
+  part(0,(.094+low)*.5,0,.98,.094-low,.354,ink);
+  if(typeof groundShade==='function')groundShade(x,z,1.06,.514,angle,.81);
+  for(const i of [-1,1]){
+   const u=i*.268;
+   part(u,.398,0,.507,.618,.414,i<0?'#244a69':'#39464b');
+   part(u,.404,.204,.461,.566,.027,i<0?'#386992':'#607074',0,'metal',2);
+   part(u,.559,.219,.214,.073,.01,i<0?'#dbe7f0':'#e4e8ea',0,'metal',2);
+   f.sign(u,.559,.226,.139,.036,i<0?'可回收物':'其他垃圾','#203a43');
+   // Recess each opening below the folded lip. The front and rear
+   // returns meet the side pieces without overlapping their top faces.
+   part(u,.708,0,.479,.009,.38,'#162022');
+   for(const side of [-1,1]){
+    part(u,.734,.185*side,.515,.061,.054,'#8e9d9f');
+    part(u+side*.236,.734,0,.043,.061,.316,'#8e9d9f')
+   }
+   part(u+i*.172,.418,.222,.021,.118,.017,'#1f3038',0,'metal',2);
+   part(u+i*.169,.428,.235,.024,.094,.016,'#a8b4b4',0,'metal',2);
+   part(i*.486,.852,-.169,.047,.217,.066,silver);
   }
-  f.box(0,.954,0,1.101,.064,.487,silver,0,'metal');
+  part(0,.944,0,1.1,.049,.483,silver,.07);
   f.block(0,0,1.074,.439);
  }
  function cycleBay(x,z,a,n,tag,cover,reach=3.81){

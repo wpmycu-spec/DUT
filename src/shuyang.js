@@ -112,6 +112,7 @@ function westGateSnow(B){
         // Season and indoor changes still clear the shadow caster at once.
         const reach=radius+range+(m.visible?3:0);
         m.visible=active&&dist2(ctx.x,ctx.z,center.x,center.z)<reach*reach;
+        if(m.visible)m.position.y=-.238*(ctx.seasonTurn||0);
       }
     });
   }

@@ -27,7 +27,12 @@ const slope=([x,y,z])=>[(x-bluff.x)*bluff.c-(z-bluff.z)*bluff.s,y-bluff.y,
   (x-bluff.x)*bluff.s+(z-bluff.z)*bluff.c];
 const canopy=[],slats=[];
 const inside=([x,,z])=>abs(x)<11.7&&z>=-34&&z<4.6;
-const {beam,box,face}=Builder.prototype,bars=[],posts=[],boards=[];
+const {beam,box,face,step}=Builder.prototype,bars=[],posts=[],boards=[],ascent=[];
+Builder.prototype.step=function(x,z,w,d,y){
+  if(abs(this.x+361.7)<.0001&&abs(this.z+200.8)<.0001&&d>3.31&&d<3.4)
+    ascent.push({frame:this,x,z,w,y});
+  return step.apply(this,arguments);
+};
 Builder.prototype.beam=function(a,b,w,d,c,m){
   if(m==='metal'&&w===.079){
     const u=local(this.wp(a)),v=local(this.wp(b));
@@ -63,7 +68,7 @@ Builder.prototype.face=function(pts,c,m){
   }
   return face.apply(this,arguments);
 };
-try{buildLake(B)}finally{Object.assign(Builder.prototype,{beam,box,face})}
+try{buildLake(B)}finally{Object.assign(Builder.prototype,{beam,box,face,step})}
 assert.equal(new Set(boards.map(([h])=>h.toFixed(4))).size,24,'三段踏步缺板');
 for(const [height,z] of boards)for(const x of [-2,0,2]){
   assert(abs(height-f.floor(x,z))<.001,'木板与可行走面脱离 '+[x,z]);
@@ -130,6 +135,20 @@ function both(a,b,frame=f){
     }
   }
 }
+// The level shoulder of the road at Hall 8 used to swallow the last
+// flight. Probe every actual tread and landing out to both stringers.
+assert.equal(ascent.length,50,'凌水湖南坡须有四段楼梯和四处平台');
+for(const {frame,x,z,w,y} of ascent){
+  for(let i=-8;i<=8;i++){
+    const v=z+.2*i;
+    assert(abs(frame.floor(x,v)-y)<.001,'南坡脚下高度与踏步不符 '+[x,v]);
+    for(let j=-4;j<=4;j++){
+      const u=x+j*(w-.024)/8;
+      assert(frame.g(u,v)<y-.005,'南坡地面穿过踏步 '+[u,v]);
+    }
+  }
+}
+for(const z of [-1.1,0,1.1])both([-.16,z],[27.63,z],ascent[0].frame);
 for(const x of [-2.1,-1,0,1,2.1])both([x,-39],[x,3.94]);
 for(const d of [-1,1]){
   for(const z of [-3.39,-3.1,-1.46])both([d*3.5,z],[d*12.45,z]);
@@ -239,7 +258,8 @@ const causeway=[[-411.651,-339.005],[-414.109,-340.194],[-416.238,-341.411],[-41
 const shopPath=alumni.coords([[9.63,6.83],[15.31,6.83],[20.34,6.83],[24.13,6.83]]);
 const onLoop=shore.coords([[-11.6,-5.4],[-9,-4.8],[-6.1,-4.3],[-3.3,-4.1],[-.6,-4.3],[1.6,-5.2],
   [3.6,-6.5],[5.7,-8],[8.2,-9.2],[10.3,-9.8],[12.4,-10.5],[14.8,-11],[19.7,-11.7]]);
-for(const route of [promenade,causeway,shopPath,onLoop]){
+const southStair=ascent[0].frame.coords([[-.22,0],[4.84,0],[10.14,0],[16.83,0],[22.3,0],[27.7,0]]);
+for(const route of [promenade,causeway,shopPath,onLoop,southStair]){
   for(let j=1;j<route.length;j++){
     const [x,z]=route[j-1],[u,v]=route[j],len=hypot(u-x,v-z);
     for(const d of [-.79,0,.79]){
@@ -266,7 +286,7 @@ for(const route of [promenade,causeway,shopPath,onLoop]){
 }
 const viewsAt=f.coords([[0,-31],[2.45,-23.23],[.4,-16.1],[5.4,-13.1],[-9.74,-18],
   [-2.1,-5.96],[0,-3.27],[10.41,-2.26],[7.66,3.86],[7,-7.49],[-7,-7.49]]);
-viewsAt.push(...promenade.slice(2,8),...shopPath,...onLoop.slice(5,9),shore.pt(5.31,1.381),
+viewsAt.push(...southStair,...promenade.slice(2,8),...shopPath,...onLoop.slice(5,9),shore.pt(5.31,1.381),
   causeway[0],causeway[8],[-386.4,-294.2],[-396.01,-327.3]);
 for(const [x,z] of viewsAt){
   const floor=floorAt(x,z);

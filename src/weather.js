@@ -14,8 +14,9 @@ const campusWeather=(()=>{
  const sunset=['#193971','#ffd2a5','#ff8846','#9bacdc','#d8958c','#ba7362',null,.27,1];
  const blue=['#162e65','#d7a8b4','#fa966b','#96b0de','#919bbe','#796282',null,.68,.63];
  const times=[0,4.7,5.45,6,7.6,10,12.15,14.65,16.65,18,18.62,19.65,24];
- const cues=[daylight[3],daylight[3],blue,dawn,schoolLight[1].sky,daylight[0],schoolLight[2].sky,
-  schoolLight[3].sky,daylight[1],sunset,blue,daylight[3],daylight[3]];
+ const cues=morningLight.map((morning,s)=>[daylight[3],daylight[3],blue,dawn,
+  schoolLight[1].sky[s],morning,schoolLight[2].sky[s],schoolLight[3].sky[s],
+  daylight[1],sunset,blue,daylight[3],daylight[3]]);
  const skyNames={season:'应季',clear:'晴朗',rain:'下雨',snow:'飘雪',fog:'大雾',auto:'自动天气'};
  const timeNames={fixed:'固定时段',sunrise:'日出',sunset:'日落',auto:'自动昼夜'};
  // Offset the fronts from the day length. A shower on the first morning
@@ -24,6 +25,13 @@ const campusWeather=(()=>{
  const daySeconds=dayMinutes*60,previewMinutes=3;
  const presetHours=[10,16.65,18.38,21];
  const horizonZ=[-.096,-.315,.156,.471];
+ // The same bank of clouds should not sit over the pavilion all year.
+ // Cross the change in wind before sunrise, in the map shared by cloud
+ // shadow, sky, glass and water, without moving the solar azimuth.
+ const prevailing=[-.376,.096,.346,.394];
+ // Clear July paving dries first. The front is longer than any drying
+ // interval, so even the drying tail can be read directly from the clock.
+ const dryAt=[326,294,314];
  const dayWhite=new T.Color('#fbfbff'),nightWhite=new T.Color('#a2b9f4');
  const winterSun=V3(...winterEvenings[2][6]).normalize();
  const winterBearing=atan2(1.73,-3.88)-atan2(winterSun.z,winterSun.x);
@@ -32,7 +40,6 @@ const campusWeather=(()=>{
  let clockRevision=0,world=null;
  function inks(a){
   if(a===dawn)a=dawnLight[season];
-  if(a===daylight[0])a=morningLight[season];
   if(a===daylight[1])a=eveningLight[season][1];
   if(a===sunset&&season!==3)a=eveningLight[season][2];
   if(!colors.has(a))colors.set(a,a.slice(0,6).map(colV));
@@ -120,6 +127,17 @@ const campusWeather=(()=>{
   if(!rotate||mode!=='auto'||abs(h)>=1)return values[season];
   return mix(values[season],values[(season+(h<0?1:3))%4],smooth(.5-.5*abs(h)))
  }
+ // A bare crown is a subset of the summer geometry. Lose the last leaves
+ // before the winter draw range shrinks, and open the buds only after it
+ // expands again. In the two leafy transitions each side meets halfway.
+ // Resolve from the clock, including when joining a room mid-transition.
+ function grow(moving){
+  const h=hour-seasonHour;
+  if(!rotate||!moving||season===3||abs(h)>=1.32)return seasonGrowth();
+  const next=(season+(h<0?1:3))%4;
+  const t=abs(h)/1.32;
+  seasonGrowth(next,next===3?1-smooth(t):smooth(.5-.5*t))
+ }
  function sunPosition(){
   // The sun crosses the southern sky from east to west. Both lights
   // skim the horizon at the changeover, without interpolating through
@@ -137,11 +155,11 @@ const campusWeather=(()=>{
   const u=uniforms;
   if(mode!=='fixed'){
    let i=1;while(i<times.length-1&&hour>times[i])i++;
-   a=cues[i-1];b=cues[i];k=smooth((hour-times[i-1])/(times[i]-times[i-1]));
+   a=cues[season][i-1];b=cues[season][i];k=smooth((hour-times[i-1])/(times[i]-times[i-1]));
    sunPosition();
    if(twilight)u.uSun.value.lerp(winterSun,twilight).normalize();
    // Change the light on the clouds without spinning the whole sky.
-   cloudBearing=mix(.13,winterBearing,twilight);
+   cloudBearing=mix(nightValue(prevailing),winterBearing,twilight);
    cloudFlow.w=nightValue(cloudOpacity);
    cloudFlow.z=1-(1-twilight)*smooth((u.uSun.value.y-.12)*2.1);
    sunLamp.position.copy(u.uSun.value).multiplyScalar(150)
@@ -199,8 +217,12 @@ const campusWeather=(()=>{
   if(moving&&dt>0){
    // Advance only in simulation time. Change the landscape at the darkest
    // part of the night, before dawn, even if a step crosses midnight.
-   const next=hour+dt/secondsPerHour;
-   const days=floor((next-seasonHour+1e-9)/24)-floor((hour-seasonHour+1e-9)/24);
+   // Apply rounding once, before both the calendar and the leaf blend
+   // read the hour. Repeated half-second steps can stop just shy of 4.
+   let next=hour+dt/secondsPerHour;
+   const boundary=seasonHour+24*round((next-seasonHour)/24);
+   if(abs(next-boundary)<1e-9)next=boundary;
+   const days=floor((next-seasonHour)/24)-floor((hour-seasonHour)/24);
    hour=next%24;
    if(rotate&&days){
     season=(season+days)%4;
@@ -219,6 +241,7 @@ const campusWeather=(()=>{
   // existing cloud front. No second scene or saved frame is required.
   const turn=rotate&&moving?1-smooth(abs(hour-seasonHour)/.42):0;
   setU('uSeasonTurn',turn);
+  grow(moving);
   mist=0;
   if(kind==='fog'){cover=1;fall=0}
   if(variable){
@@ -247,6 +270,14 @@ const campusWeather=(()=>{
     cover=max(cover,.82*turn);rain*=1-turn;fall*=1-turn
    }
   }
+  // A passing shower leaves damp paving, not more falling drops.
+  // Recover the wet state directly instead of integrating per client.
+  let wet=rain;
+  if(variable&&season<3&&front>220){
+   const end=dryAt[season]+(moving?18*smooth((abs(hour-12)-4.5)/2.5):18*night);
+   if(front<end)wet=max(wet,smooth((end-front)/(end-220))*(1-turn))
+  }
+  setU('uWet',wet);
   weather.set(rain,cover,particle,mode!=='fixed'?1:0);
   setU('uMorningMist',indoor?0:mist);
   setU('uFogDensity',kind==='fog'&&!indoor?.011:0);
@@ -308,5 +339,5 @@ const campusWeather=(()=>{
   get period(){return currentPeriod()},get sunSlot(){return currentSlot()},
   get hour(){return hour},get clockRevision(){return clockRevision},
   get weather(){return kind},get clock(){return mode},get autoSeason(){return rotate},get fade(){return fall},
-  get icon(){return skyIcon()}}
+  get haze(){return kind==='fog'?1:mist},get icon(){return skyIcon()}}
 })();
