@@ -1,0 +1,127 @@
+// node tests/axis_survey.cjs
+// Exercise every route in both directions, with the real building mesh,
+// collision index, player steps and camera. No DOM or renderer is needed.
+'use strict';
+const assert=require('node:assert/strict');
+const fs=require('node:fs'),path=require('node:path');
+const read=p=>fs.readFileSync(path.join(__dirname,'..',p),'utf8');
+const THREE=require('../assets/three.min.js');
+let eye,festive=false;
+const env={
+  THREE,WORLD:JSON.parse(read('assets/world.json')),
+  atob:s=>Buffer.from(s,'base64').toString('latin1'),
+  profile:{walked:0,cycled:0,pace:4.9,still:true},elapsed:0,indoor:'',guards:[],
+  navigator:{maxTouchPoints:0},matchMedia:()=>({matches:false}),
+  studentDyes:{height:[165,185]},fovBase:66,gaze:(...ray)=>{eye=ray},
+  eventsUI:{plazaFlags:()=>festive}
+};
+const source=['core','grading','maincourt','mobility','cycling','player']
+  .map(m=>read('src/'+m+'.js')).join('\n');
+const game=Function(...Object.keys(env),source+`
+  fitStreetGrades();indexCampusRoads();buildMainCourt(B);
+  return {B,ticks,scene,walker,pressed,travelSteps,walkingView,passable,floorAt,
+    outdoorCeiling,flightFloor,canTakeOff,batches,triBatches};
+`)(...Object.values(env));
+const {B,walker:p,pressed,passable,floorAt,outdoorCeiling}=game;
+const east=31.95+(73.12-2.1)/24;
+const front=B.frame(-1.86,19.19,.0091);
+const links=[-50.9,54.36].map(x=>front.frame(x,-.46));
+const close=(a,b)=>assert(Math.abs(a-b)<1e-5,a+' ≠ '+b);
+
+// A horizontal sightline should cross both mouths and the low door
+// heads. This catches an uncut plinth or glass sheet with no collision.
+const meshes=[],material=new THREE.MeshBasicMaterial({side:THREE.DoubleSide});
+const nearby=k=>/^(-?1|0)x0\//.test(k);
+for(const [k,batch] of game.triBatches){
+  if(nearby(k))meshes.push(new THREE.Mesh(batch.geometry(),material));
+}
+for(const [k,batch] of game.batches){
+  if(!nearby(k)||batch.kind!=='b')continue;
+  const mesh=new THREE.InstancedMesh(new THREE.BoxGeometry(),material,batch.count);
+  mesh.instanceMatrix.array.set(batch.m);
+  meshes.push(mesh);
+}
+function sight(from,to,y){
+  const a=new THREE.Vector3(from[0],y,from[1]),b=new THREE.Vector3(to[0],y,to[1]);
+  const ray=new THREE.Raycaster(a,b.clone().sub(a).normalize(),0,a.distanceTo(b));
+  const hit=ray.intersectObjects(meshes,false)[0];
+  assert(!hit,'通道被实体遮挡 '+hit?.point.toArray());
+}
+function covered(x,z){
+  assert(Number.isFinite(outdoorCeiling(x,z)),'檐下缺少限高 '+[x,z]);
+  assert(!game.canTakeOff({x,z,y:floorAt(x,z)}));
+  assert(game.flightFloor(x,z)>16,'飞行穿过楼板');
+}
+for(const frame of links){
+  for(const x of [-1.68,0,1.68]){
+    for(const y of [.19,1.68,3.749])sight(frame.pt(x,.977),frame.pt(x,-8.533),y);
+    for(let z=-7.9;z<0;z+=.37){
+      const [u,v]=frame.pt(x,z);
+      assert(passable(u,v,.35),'门洞撞墙 '+[u,v]);
+      close(floorAt(u,v),0);covered(u,v);
+    }
+  }
+  for(const s of [-1,1]){
+    assert(!passable(...frame.pt(s*2.78,-3.96),.284),'穿过桥墩');
+    assert(!passable(...frame.pt(s*.928,-9.358),.284),'入口石球未挡车');
+  }
+}
+for(const dz of [-.263,0,.263])sight([54.32,east+dz],[74.68,east+dz],2.391);
+for(let x=58.21;x<71.75;x+=.291)covered(x,east);
+close(floorAt(56.73,east),.34);
+close(floorAt(60.79,east),.34);
+close(floorAt(64.71,east),1.19);
+close(floorAt(70.61,east),1.19);
+assert(!passable(59.62,east+2.72,.284),'楼梯两侧应封闭');
+assert(!passable(66.8,east-4.93,.284),'侧墙穿透');
+
+let runs=0,probes=0;
+function walk(from,to,hz,steps){
+  const [x,z]=from,[tx,tz]=to,y=floorAt(x,z);
+  Object.assign(p,{x,y,z,floor:y,vx:0,vz:0,vy:0,fly:false,bike:false,grounded:true,
+    third:false,jump:0,yaw:Math.atan2(tx-x,z-tz)});
+  pressed.clear();pressed.add('KeyW');
+  let count=0,frame=0;
+  while(Math.hypot(tx-p.x,tz-p.z)>.185){
+    const previous=p.floor;
+    game.travelSteps(1/hz);
+    assert(passable(p.x,p.z,.284,p.floor),'穿墙 '+[p.x,p.z]);
+    const rise=Math.abs(p.floor-previous);
+    assert(rise<.171,'台阶跳级 '+[p.x,p.z,rise]);
+    if(rise>.13)count++;
+    assert(++frame<hz*18,'行走受阻 '+[p.x,p.z]);
+    if(frame%5)continue;
+    for(const third of [false,true])for(const pitch of [-1.24,-.19,.811]){
+      Object.assign(p,{third,pitch});
+      game.walkingView(1/hz);
+      const [u,h,v]=eye;
+      assert(eye.every(Number.isFinite));
+      assert(h<=outdoorCeiling(u,v)+.001,'镜头越过檐口 '+[u,v,h]);
+      assert(h>=floorAt(u,v,p.floor)+.259,'镜头掉入台阶 '+[u,v,h]);
+      probes++;
+    }
+  }
+  assert.equal(count,steps);
+  runs++;
+}
+for(const hz of [30,60])for(const direction of [1,-1]){
+  function run(a,b,count){walk(...(direction===1?[a,b]:[b,a]),hz,count)}
+  for(const delta of [-.212,0,.212]){
+    for(const q of links)run(q.pt(delta,10.211),q.pt(delta,-17.411),0);
+    run([38.12,east+delta],[87.38,east+delta],14);
+  }
+}
+
+// Flags belong to the graduation and welcome events. Their removal
+// must leave the same ten pole bases and the same walkable surfaces.
+const flags=game.scene.getObjectByName('主楼广场节庆红旗');
+assert(flags);
+const garden=B.frame(-5.38,100.75,-.0431);
+for(const season of [0,1,2,3])for(festive of [false,true,false]){
+  const ctx={x:-5.9,z:114.01,h:1.71,indoor:'',season,night:0};
+  for(const tick of game.ticks)tick(1.87,.016,ctx);
+  assert.equal(flags.visible,festive,'活动旗帜显隐 '+[season,festive]);
+  for(const side of [-1,1])for(let k=0;k<5;k++)
+    assert(!passable(...garden.pt(side*(3.351+k*3.908),-12.364),.284));
+}
+console.log('主楼南北穿堂、东侧楼贯通门厅共 '+runs+' 次通行及 '+probes+' 次镜头复核，四季旗杆与活动显隐通过。');
