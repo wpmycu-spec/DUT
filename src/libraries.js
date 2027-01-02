@@ -158,12 +158,46 @@ function* libraryCourts(B) {
     }
     q.rod([-2.1,.414,1.378],[4.534,.414,1.378],.081,stainless);
   }
-  // Start at the top landing. Each tread is a distinct walkable surface.
-  function stair(b, x, z, w, h, n, rise, run, flare = 0, trim = chalk) {
-    for (let i=0; i<n; i++) {
-      const y=h-(i+1)*rise, zz=z+(i+.5)*run, width=w + i*flare;
-      slab(b,x,zz,width,run,y,i%4===1?stone:'#c7c7bd',-.11,true);
-      b.box(x,y-.049,zz+run/2+.019,width+.032,.074,.053,trim);
+  // A single skin from the top landing to the apron. The former trim
+  // boxes partly intersected adjacent risers at each nose. A chamfer now
+  // meets both surfaces along exactly the same edge. Odd V values sample
+  // mid-course and the alternating U origin staggers the granite joints.
+  function stair(b,x,z,w,h,n,rise,run,{flare=0,inlay=0,foot=null,pale=false}={}){
+    for(let i=0;i<n;i++){
+      const width=w+i*flare,left=x-width*.5,right=x+width*.5;
+      const high=h-i*rise,y=high-rise,u=z+i*run,v=z+(i+1)*run;
+      b.step(x,(u+v)*.5,width,run,y);
+      const outline=[[u,high],[u+.022,high-.019],[u+.022,y],[v,y]];
+      const at=(a,k)=>[a,outline[k][1],outline[k][0]];
+      const granite=pale?['#dfddd4','#aaa69e','#c6c3bc']:['#d9dad8','#9e9fa1','#b9bdc0'];
+      function ribbon(a,d,c){
+        const ox=i%2,ex=ox+Math.max(1,Math.round((d-a)*.431)),t=2*i+1;
+        const grid=[[ox,t],[ox,t],[ex,t],[ex,t]];
+        for(let j=0;j<3;j++){
+          const p=[at(a,j),at(a,j+1),at(d,j+1),at(d,j)];
+          polygonFace(p.map(q=>b.wp(q)),c[j],'walkStone',grid);
+        }
+      }
+      if(inlay){
+        // The cool centre panel in BC04 is stone set into the steps.
+        ribbon(left,x-inlay/2,granite);
+        ribbon(x-inlay/2,x+inlay/2,['#bbcad4','#7b8a9b','#98aab8']);
+        ribbon(x+inlay/2,right,granite);
+      }else ribbon(left,right,granite);
+      for(const a of [left,right]){
+        b.face([[a,-.11,u],at(a,0),at(a,1),at(a,2)],ash);
+        b.face([[a,-.11,u],at(a,2),at(a,3),[a,-.11,v]],ash);
+        if(flare&&i>0){
+          const edge=a+(a===left?1:-1)*flare*.5;
+          b.face([[a,-.11,u],[a,high,u],[edge,high,u],[edge,-.11,u]],ash);
+        }
+      }
+    }
+    // Only an unconnected last step needs a front face. Extend past
+    // the uneven ground to close the dark gap under the lowest stone.
+    if(foot!==null){
+      const a=x-(w+(n-1)*flare)*.5,d=2*x-a,y=h-n*rise,t=z+n*run;
+      dressed(b,[[a,foot,t],[d,foot,t],[d,y,t],[a,y,t]],'#959597',Math.ceil((d-a)/1.27),1);
     }
   }
   function rail(b, x, z1, z2, y1, y2, radius=.044, finish=stainless, tall=.91, joined=false) {
@@ -221,10 +255,10 @@ function* libraryCourts(B) {
   // The ribbed return above the north entrance frames the narrow coloured
   // relief. Build the two bursts from folded facets.
   function knowledgePanel(q){
-    const blue=['#3378ae','#2e83ba','#3974af','#235983','#4099bc','#4589a4'];
+    const blue=['#5d9fc6','#4c93b9','#699eb5','#4385b4','#72afc3','#67a5ac'];
     const flame=['#e89835','#f3c658','#d15f38','#fde788','#e58a38','#edb035'];
     const tile=['#de6644','#f4bc51','#90bb9a','#f6df86','#508c9b','#c44c39'];
-    q.box(0,9.33,.08,2.657,6.281,.108,'#23364a',0,'metal');
+    q.box(0,9.33,.08,2.657,6.281,.108,'#275586',0,'metal');
     for(let k=-15;k<=15;k++)for(const y of [6.002,12.655])
       q.box(k*.083,y,.055,.036,.378,.096,'#4a5861',0,'metal');
     for(const s of both){
@@ -236,14 +270,34 @@ function* libraryCourts(B) {
         q.face([xy(-.021,.012,.283),xy(1.285,y,.149),xy(1.285,y+.128,d)],blue[(i+4)%6],'metal');
         q.face([xy(-.021,.012,.283),xy(1.285,y+.128,d),xy(1.285,y+.258,.149)],blue[i%6],'metal');
       }
+      // The larger folded plates project from the top and bottom of the
+      // blue field. They stay readable across Shuyang Road; the small
+      // facets and the rolled edges only come in on the approach.
+      for(const [i,x] of [-.959,-.477,.013,.518,.966].entries()){
+        const y=2.153+.236*Math.cos(i*2.153),depth=.527+.023*(i%2);
+        const peak=xy(x,y+.226,depth+.159),root=xy(x-.13,1.177+i%3*.136,depth-.051);
+        const l=xy(x-.233,y+.044,depth),r=xy(x+.227,y+.086,depth);
+        const valley=xy(x+.043,y-.397,depth+.168);
+        q.face([l,peak,valley],tile[i],'granite');
+        q.face([peak,r,valley],flame[(i+2)%6],'metal');
+        q.face([l,valley,root],tile[(i+2)%6],'metal');
+        q.face([valley,r,root],blue[(i+2)%6],'granite');
+        q.face([r,peak,xy(x,y+.218,.137),xy(x+.227,y+.086,.137)],'#416478','metal');
+      }
+      for(let j=-2;j<=2;j++) {
+        const y=j*.297,x=1.279,front=xy(x,y,.489+.039*(j%2));
+        const root=xy(.208,y*.19,.513);
+        q.face([root,xy(x,y+.087,.433),front],tile[j+3],'granite');
+        q.face([root,front,xy(x,y-.076,.416)],flame[j+3],'metal');
+      }
       near(()=>{
         // Slim folded fins catch the light at an angle. They meet the
         // centre of the disc at one end and break into fragments above it.
-        for(let j=0;j<7;j++){
-          const y=(j-3)*.244+(j%2)*.083, d=.274+(j%3)*.031;
-          const p=xy(.037,y*.048,.458),t=xy(1.273,y,d+.078);
-          q.face([p,xy(1.273,y-.095,d),t],flame[j%6],'metal');
-          q.face([p,t,xy(1.273,y+.046,d)],tile[(j+1)%6],'metal');
+        for(let j=0;j<6;j++){
+          const y=(j-2.5)*.297, d=.278+(j%3)*.031;
+          const p=xy(.037,y*.048,.325),t=xy(1.273,y,d+.081);
+          q.face([p,xy(1.273,y-.048,d),t],flame[j%6],'metal');
+          q.face([p,t,xy(1.273,y+.043,d)],tile[(j+1)%6],'metal');
         }
         for(let j=-6;j<=6;j++) {
           const x=j*.191, y=1.782+.556*Math.cos(.53*j)+.239*Math.cos(.95*j);
@@ -261,31 +315,59 @@ function* libraryCourts(B) {
     }
     for(let i=0;i<14;i++) {
       const at=(j,r,d)=>[r*Math.sin(j*TAU/14),9.33+r*Math.cos(j*TAU/14),d];
-      q.face([at(i,.389,.46),at(i+1,.389,.46),at(i+1,.266,.535),at(i,.266,.535)],tile[i%6],'metal');
-      q.face([at(i,.266,.535),at(i+1,.266,.535),[0,9.33,.648]],flame[(i+1)%6],'metal');
+      q.face([at(i,.389,.528),at(i+1,.389,.528),at(i+1,.266,.585),at(i,.266,.585)],tile[i%6],'metal');
+      q.face([at(i,.266,.585),at(i+1,.266,.585),[0,9.33,.711]],flame[(i+1)%6],'granite');
     }
   }
 
-  // The inlaid bands sit just above the slab. Keep the stair landings
-  // on the same walkable surface as the rest of the court.
+  // Stone, red inlay and shadow lines occupy disjoint areas of one
+  // level surface. No floating stripes to fight the marble on a low ray.
   function marbleCourt(n){
-    const band=(x0,x1,z0,z1,c)=>n.face([[x0,.553,z0],[x0,.553,z1],[x1,.553,z1],[x1,.553,z0]],c,'granite');
-    const wine='#794945', slate='#555750';
-    slab(n,0,-18.262,27.548,37.342,.545,'#e1dfcf',-.113,true,'granite');
+    const y=.545,back=-36.933,front=.409,w=13.774;
+    const wine='#794945',slate='#555750',stone='#d9d4c8',warmStone='#d4cfc4';
+    n.step(0,(front+back)/2,w*2,front-back,y);
     for(const s of both){
-      const strip=(x,w,z0,z1,c)=>band(s*x,s*(x+w),z0,z1,c);
-      strip(3.063,.143,-28.53,.331,wine);
-      strip(3.27,.049,-28.53,.331,slate);
-      strip(9.317,.146,-36.93,.331,wine);
-      strip(9.514,.053,-36.93,.331,slate);
-      strip(12.518,.078,-36.93,.331,slate);
-      for(let j=0;j<13;j++) {
-        const z=-.215-2.34*j;
-        if(j<12)strip(0,3.061,z-.039,z,slate);
-        strip(3.32,5.993,z-.098,z,wine);
-        strip(3.32,5.993,z-.209,z-.157,slate);
-        strip(9.57,2.946,z-.057,z,slate);
+      const x=w*s,z=s===1?front:back;
+      n.face([[x,-.11,front],[x,-.11,back],[x,y,back],[x,y,front]],'#a4a198');
+      n.face([[-w,-.11,z],[w,-.11,z],[w,y,z],[-w,y,z]],'#a4a198');
+    }
+    function tile(a,d,u,v,c,grid=false){
+      const l=Math.min(a,d),r=Math.max(a,d);
+      const points=[[l,y,u],[l,y,v],[r,y,v],[r,y,u]];
+      if(!grid)return n.face(points,c,'granite');
+      const nx=Math.max(1,Math.round(r-l)),nz=Math.max(2,Math.round((v-u)*1.71));
+      polygonFace(points.map(p=>n.wp(p)),c,'walkStone',[[0,0],[0,nz],[nx,nz],[nx,0]]);
+    }
+    function aisle(l,r,kind){
+      const end=kind===0?-28.53:back;
+      let v=front;
+      for(let j=0;j<13;j++){
+        const u=-.215-2.34*j,base=kind===1?.098:kind===0?.039:.057;
+        tile(l,r,u,v,j%4===1?warmStone:stone,true);
+        tile(l,r,u-base,u,kind===1?wine:slate);
+        v=u-base;
+        if(kind===1){
+          tile(l,r,u-.157,v,stone);
+          tile(l,r,u-.209,u-.157,slate);
+          v=u-.209;
+        }
       }
+      tile(l,r,end,v,stone,true);
+      if(kind===0)tile(-3.319,3.319,back,end,warmStone,true);
+    }
+    aisle(-3.063,3.063,0);
+    for(const s of both){
+      const stripe=(x,u,c,z=back)=>tile(s*x,s*u,z,front,c);
+      stripe(3.063,3.206,wine,-28.53);
+      stripe(3.206,3.27,stone,-28.53);
+      stripe(3.27,3.319,slate,-28.53);
+      aisle(3.319*s,9.317*s,1);
+      stripe(9.317,9.463,wine);
+      stripe(9.463,9.514,stone);
+      stripe(9.514,9.567,slate);
+      aisle(9.567*s,12.518*s,2);
+      stripe(12.518,12.596,slate);
+      tile(s*12.596,s*w,back,front,warmStone,true);
     }
   }
 
@@ -467,18 +549,13 @@ function* libraryCourts(B) {
     }
     // Three shallow treads lead to the open portico.
     marbleCourt(n);
-    stair(n,0,.409,24.22,.545,2,.182,.518,.34);
-    n.box(0,5.946,-10.659,27.526,.527,20.225,'#c2c7cc');
-    near(()=>{
-      for(let i=-11;i<=11;i++){
-        const x=i*1.19;
-        n.face([[x,5.675,-.551],[x+.02,5.675,-.551],[x+.02,5.675,-20.7],[x,5.675,-20.7]],'#899098');
-      }
-      for(let j=0;j<16;j++){
-        const z=-1.22-j*1.234;
-        n.face([[-13.71,5.674,z],[13.71,5.674,z],[13.71,5.674,z-.019],[-13.71,5.674,z-.019]],'#899198');
-      }
-    });
+    stair(n,0,.409,24.22,.545,2,.182,.518,{flare:.34,inlay:2.924,foot:-.11,pale:true});
+    // A single grid on the inner soffit. Crossing strips 1 mm apart used
+    // to compete above the camera, especially at the far end of the aisle.
+    const soffit=5.6825,back=-20.7715,lip=-.5465;
+    dressed(n,[[-13.763,soffit,lip],[-13.763,soffit,back],[13.763,soffit,back],[13.763,soffit,lip]],
+      '#c7c8c7',16,23);
+    front(n,0,(6.115+soffit)/2,back,27.526,6.115-soffit,'#abb4b8');
     // In the head-on north photograph the curved panel is ~0.29 as high
     // as it is wide. The two pale bands sit outside the coloured insert.
     // Raise the fascia, retaining the walk-through and its snow cutoff.
@@ -486,11 +563,41 @@ function* libraryCourts(B) {
     n.box(0,13.631,-10.919,27.502,.125,20.461,'#68717a',0,'roof');
     for(const s of both) {
       for(const px of [5.71,12.91]) for(const z of [-1.518,-10.384,-19.669]) {
-        n.box(s*px,3.14,z,.713,5.195,.728,'#a5a7a5');
-        n.box(s*px,.733,z,.839,.396,.868,'#858d8e');
+        n.box(s*px,3.14,z,.713,5.195,.728,'#a8aaac');
+        n.box(s*px,.733,z,.839,.396,.868,'#868b8f',0,'granite');
         n.box(s*px,.593,z,.847,.104,.876,'#66737a');
         n.box(s*px,5.619,z,.782,.126,.817,'#898d8e');
         n.block(s*px,z,.693,.717);
+        if(z===-1.518&&px===5.71){
+          // Two blue information plates show on the inner piers in
+          // team-bochuan-2026-front. The print cannot be identified.
+          const post=n.frame(s*px,z+.364);
+          // The blue field replaces the middle of the surround. Keep
+          // a single exposed face even at the far end of the court.
+          front(post,0,2.119,.056,.486,.372,'#316a94');
+          for(const side of both){
+            front(post,side*.2475,2.119,.056,.009,.372,'#77858a','metal');
+            front(post,0,2.119+side*.19025,.056,.504,.0085,'#77858a','metal');
+            const x=side*.252,y=2.119+side*.1945;
+            post.face([[x,1.9245,0],[x,2.3135,0],[x,2.3135,.056],[x,1.9245,.056]],'#77858a','metal');
+            post.face([[-.252,y,0],[.252,y,0],[.252,y,.056],[-.252,y,.056]],'#77858a','metal');
+          }
+          near(()=>{
+            front(post,0,2.064,.065,.481,.019,'#a7c8d3');
+            for(const side of both)for(const v of [1.973,2.265])
+              front(post,side*.209,v,.067,.02,.02,'#acb9be','metal');
+            for(let i=0;i<3;i++)front(post,-.023*i,2.131+.05*i,.065,.31-.059*i,.021,'#d3e0df');
+          });
+        }
+        near(()=>{
+          const foot=n.frame(s*px,z);
+          for(const a of [0,PI/2,PI,-PI/2]){
+            const f=foot.frame(0,0,a),dx=a===0||a===PI?.4195:.434;
+            const edge=(dx===.4195?.434:.4195);
+            f.face([[-dx,.931,edge],[dx,.931,edge],[dx-.049,.986,edge-.049],
+              [-dx+.049,.986,edge-.049]],'#959c9f','granite');
+          }
+        });
       }
       const wall=n.frame(s*13.745,-11.25,-s*PI/2);
       for(let j=-1;j<=1;j++) {
@@ -506,22 +613,40 @@ function* libraryCourts(B) {
       n.cyl(i*3.61,5.613,z,.111,.111,.043,'#ffecca',9,'lit');
       if(i%3===0)n.light(i*3.61,5.512,z,.992,'#ffddae');
     }
-    // Slightly bowed wall with a narrow polychrome relief above the portico.
+    // BC04 and the 00:55 close-up show the projecting drip and the
+    // shallow central bow. Fold continuous rings around the corner rather
+    // than interleaving rotated boxes against the tile.
     const curve=x=>.335+.00472*x*x;
-    for(let i=0;i<24;i++) {
-      const x=-13.695+27.39*i/24, x2=x+27.39/24;
-      const mid=(x+x2)/2,slope=-Math.atan2(curve(x2)-curve(x),x2-x);
-      const len=Math.hypot(x2-x,curve(x2)-curve(x));
-      n.box(mid,9.745,curve(mid)-1.044,len+.019,7.893,2.12,grey,slope,'tile');
-      for(const [y,h] of [[5.986,.49],[13.246,.891]]){
-        n.box(mid,y,curve(mid)-.392,len+.033,h,.998,'#c4c7c9',slope,'tile');
+    const trim=[
+      [soffit,.123,'#c7c8c7','stone'],[5.761,.123,'#838d96','metal'],
+      [5.783,.144,'#c4c7c9','metal'],[6.217,.144,'#c4c7c9','tile'],
+      [6.217,.015,'#bbc0bf','granite'],[12.819,.015,'#929ca6','tile'],
+      [12.819,.138,'#9b9d9f','granite'],[13.6935,.138,'#c4c7c9','tile'],
+      [13.756,.156,'#89989e','metal'],[13.786,-.024,'#88959b','metal']
+    ];
+    function section(x){
+      return [[x,soffit,lip],...trim.map(([y,d])=>[x,y,curve(x)+d]),[x,13.6935,-.6885]];
+    }
+    const halfBow=28.78-30.05/2;
+    let left=section(-halfBow);
+    for(let i=1;i<=32;i++){
+      const right=section(halfBow*(i/16-1));
+      for(let j=1;j<left.length;j++){
+        const surface=[left[j-1],right[j-1],right[j],left[j]];
+        const [,,c,m]=trim[j-1]||[null,null,'#68717a','roof'];
+        n.face(surface,c,m);
       }
-      n.box(mid,5.686,curve(mid)-.507,len+.037,.103,1.255,'#8b969b',slope,'metal');
-      n.box(mid,13.734,curve(mid)-.477,len+.017,.085,1.217,'#89989e',slope,'metal');
-      for(let j=0;j<3;j++) {
-        const u=x+(j+.5)*(x2-x)/3;
-        n.box(u,9.516,curve(u)+.034,.021,6.575,.029,'#737d86',0,'metal');
-      }
+      left=right;
+    }
+    // The ends project over a metre beyond the wings. Close only the
+    // exposed part of each return so it never covers the wing's wall.
+    for(const s of both){
+      const x=s*halfBow,profile=section(x),tip=profile.at(-2),back=profile.at(-1);
+      const y=tip[1]+(back[1]-tip[1])*tip[2]/(tip[2]-back[2]);
+      const rim=[[x,soffit,0],...profile.slice(1,-1),[x,y,0]];
+      const outline=rim.map(p=>new THREE.Vector2(p[1],p[2]));
+      for(const ids of THREE.ShapeUtils.triangulateShape(outline,[]))
+        n.face((s>0?ids:ids.reverse()).map(i=>rim[i]),'#919ca6','tile');
     }
     knowledgePanel(n.frame(0,.43,0,.269));
     // The 2026 maintenance report gives the north skylight a span of
@@ -898,7 +1023,7 @@ function* libraryCourts(B) {
     // The wide flight and both turning landings are level with the risers.
     // Keep the courtyard datum .545 m and the door threshold at 4.32 m.
     // Fifteen treads above the marble floor form sixteen rises.
-    stair(n,0,-33.85,6.36,2.641,15,.131,.33125);
+    stair(n,0,-33.85,6.36,2.641,15,.131,.33125,{foot:.53,pale:true});
     slab(n,0,-35.401,6.36,3.102,2.641,pale,.502,true);
     n.box(0,2.869,-36.825,13.641,4.679,.259,pale,0,'granite');
     n.block(0,-36.825,13.641,.259);
@@ -940,7 +1065,7 @@ function* libraryCourts(B) {
       terraceWall(n,s*3.365,.37,-33.85,-28.55,3.529,1.433,pale,coping);
       n.beam([s*3.365,3.634,-33.85],[s*3.365,1.538,-28.55],.382,.041,'#9b5442','wood');
       const f=n.frame(s*6.82,-35.472,-s*PI/2);
-      stair(f,0,0,2.446,4.32,10,.1679,.364);
+      stair(f,0,0,2.446,4.32,10,.1679,.364,{pale:true});
       terraceWall(f,s*1.394,.342,0,3.64,5.208,3.529,pale,coping);
       n.box(s*3.365,3.574,-33.962,.448,.093,.265,coping);
       n.box(s*7.878,5.253,-34.078,2.236,.093,.425,coping);
@@ -1534,7 +1659,7 @@ function* libraryCourts(B) {
     out.box(0,3.06,.582,2.389,.223,1.211,granite);
     out.box(0,2.942,1.142,2.37,.059,.09,steel,0,'metal');
     slab(out,0,.444,2.41,.861,.632,'#a9afb0',-.091,true);
-    stair(out,0,.874,2.41,.632,3,.158,.313,0,'#bec1bc');
+    stair(out,0,.874,2.41,.632,3,.158,.313,{foot:-.11});
     for(const s of both){
       out.box(s*1.205,.382,.436,.144,.813,.876,'#a0a5a7');
       out.box(s*1.205,.803,.455,.177,.048,.902,granite);
@@ -3181,34 +3306,6 @@ function* libraryCourts(B) {
       }
     }
   }
-  // The pale stone steps below the book are a favourite photo spot.
-  // Three continuous faces per tread. The walkStone shader filters joints
-  // before they get narrower than a pixel; no duplicate strips on the riser.
-  function bookSteps(b,w,start,end,height,count){
-    const run=(end-start)/count,rise=.14;
-    for(let j=0;j<count;j++){
-      const high=height-rise*j,y=high-rise,z=start+j*run,v=z+run;
-      b.step(0,(z+v)/2,w,run,y);
-      // 12 UV units give 20 stones across the flight. Odd V values sample
-      // midway through a row. Shift alternate courses by a third of a stone.
-      const u=j%2,t=2*j+1;
-      const uv=[[u,t],[u,t],[u+12,t],[u+12,t]];
-      function course(a,c,finish){
-        const at=(s,p)=>b.wp([s*w*.5,p[0],p[1]]);
-        polygonFace([at(-1,a),at(-1,c),at(1,c),at(1,a)],finish,'walkStone',uv);
-      }
-      const bevel=[high-.019,z+.022],toe=[y,z+.022];
-      course([high,z],bevel,'#d8d6cd');
-      course(bevel,toe,'#aaa6a1');
-      course(toe,[y,v],'#c4c2b9');
-      for(const s of both){
-        const x=w*.5*s;
-        b.face([[x,-.11,z],[x,high,z],[x,high-.019,z+.022],[x,y,z+.022]],ash);
-        b.face([[x,-.11,z],[x,y,z+.022],[x,y,v],[x,-.11,v]],ash);
-      }
-    }
-  }
-
   function entryGlobes(b,x,z){
     b.cyl(x,6.085,z,.067,.098,5.16,'#4f5e61',12,'metal');
     for (const r of both) {
@@ -3366,7 +3463,7 @@ function* libraryCourts(B) {
     // Paved east forecourt. The sculpture stands on the landing, not on the main stairs.
     for(const s of both) {
       const edge=b.frame(34.42*s,23.086,s*PI/2);
-      stair(edge,0,0,28.427,2.52,13,.18,.445);
+      stair(edge,0,0,28.427,2.52,13,.18,.445,{foot:-.63});
       apronTreads(edge,0,13*.445,28.427,.445);
       for(const side of both){
         rail(edge,side*14.112,0,5.801,2.52,.18,.039);
@@ -3411,17 +3508,13 @@ function* libraryCourts(B) {
       const w=s===0?27.858:13.557, x=s*24.134;
       // Preserve the landing and the garden datum. Shorter risers
       // lead to a long upper flight and five visible lower drops.
-      if(s===0){
-        bookSteps(lower,w,0,4.888,2.52,13);
-        bookSteps(lower,w,5.991,8.087,.7,4);
-      }else{
-        stair(lower,x,0,w,2.52,13,.14,.376);
-        stair(lower,x,5.991,w,.7,4,.14,.524);
-      }
+      stair(lower,x,0,w,2.52,13,.14,.376);
+      stair(lower,x,5.991,w,.7,4,.14,.524,{foot:-.63});
       slab(lower,x,5.4395,w,1.103,.7,ash,-.113,true);
       apronTreads(lower,x,8.087,w,.48);
       for(let j=-1;j<=1;j++) {
-        lower.box(x+j*w*.296,.113,8.125,.479,.057,.044,warm,0,'lit');
+        lower.box(x+j*w*.296,.087,8.097,.479,.081,.036,'#454e51',0,'metal');
+        lower.box(x+j*w*.296,.084,8.118,.408,.031,.009,warm,0,'lit');
       }
     }
   }
