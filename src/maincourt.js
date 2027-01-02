@@ -1843,90 +1843,89 @@ function* assembleMainCourt(B){
     const h=south?.height??(wing?2.42:2.456),z=south?.depth??(wing?.257:.334);
     const trim=south?.color??cream,finish=south?'granite':'stone';
     const bottom=y-h/2,top=y+h/2,rail=y+h*(high?.196:.221);
-    const inset=.076,half=w/2,jamb=wing?.134:.179,mullion=.443;
+    const inset=.078,half=w/2,jamb=wing?.134:.179,mullion=.443;
     const frame='#2c393d',cut='#a69884',bed='#c9baa2';
     // A single random draw per architectural bay keeps the rest of the
     // garden deterministic. Tints follow the sections of the facade.
     const lot=Math.floor(Math.abs(Math.sin(x*23.56+y*73.3))*5);
     const tint=['#44707f','#437282','#477887','#4b7e89','#456f7c'][lot];
-    // Body and clerestory sit in the same rebate. A dark border and the
-    // metal rails cover their ends, which removes any light leak at grazing
-    // angles. The pale strip below the sill is its drip edge.
-    // The back of the rebate is buried in the returns on all four
-    // sides. Keep its face at the same depth and in its original tier.
-    panel(a,x,y,.0635,w+.135,h+.142,'#403f3a','flat',max(w+.135,h+.142)<3.3?1:0);
-    if(south){
-      // The panes fill the deep rebate. Their backs never face a visitor.
-      panel(a,x,(bottom+rail)/2,inset+.0095,w,rail-bottom-.016,c,'glass',0);
-      panel(a,x,(top+rail)/2,inset+.0095,w,top-rail-.016,tint,'glass',0);
-    }else{
-      a.box(x,(bottom+rail)/2,inset,w,rail-bottom-.016,.019,c,0,'glass');
-      a.box(x,(top+rail)/2,inset,w,top-rail-.016,.019,tint,0,'glass');
-    }
+    // Looking across the square from Bochuan, the old 8.5 mm gap
+    // between glass and blind could fit in a single depth interval.
+    // Make the opaque wall the backing, with independent planes for
+    // glass, fabric and steel. The four reveals meet the glass directly.
+    const blind=.145,metal=.208,railInset=.064;
+    panel(a,x,(bottom+rail)/2,inset,w,rail-bottom,c,'glass',0);
+    panel(a,x,(top+rail)/2,inset,w,top-rail,tint,'glass',0);
     const lip=w+(south?.092:.327);
     a.box(x,bottom-.092,(z+.113)*.5,lip,.119,z+.128,south?'#d8c2a0':sill);
     panel(a,x,bottom-.172,z-.009,lip-.034,.041,'#9e8c78','stone',1);
-    panel(a,x,bottom-.054,z+.125,lip-.011,.016,'#fff4e1','stone');
+    panel(a,x,bottom-.054,z+.144,lip-.011,.016,'#fff4e1','stone');
     // Sloping sill, shadowed soffit and splayed vertical jambs. Only the
     // front of each side rebate is sunlit. No duplicated coplanar faces.
-    const l=x-half,r=x+half,edge=inset+.022;
+    const l=x-half,r=x+half,edge=inset;
     a.face([[l,bottom,edge],[l-.042,bottom-.033,z+.106],
             [r+.042,bottom-.033,z+.106],[r,bottom,edge]],'#e5d8bd');
     a.face([[l,top,edge],[r,top,edge],[r+.04,top+.039,z],[l-.04,top+.039,z]],cut);
     if(!south)a.box(x,top+.119,z*.495,w+.326,.156,z+.013,cream);
-    else panel(a,x,top-.029,edge+.008,w,.065,frame,'metal',0);
+    else panel(a,x,top-.029,metal,w,.065,frame,'metal',0);
     for(const s of sides){
       const x1=x+s*half,x2=x1+s*.04;
       const returns=[[x1,bottom,edge],[x1,top,edge],[x2,top+.039,z],[x2,bottom-.033,z]];
       a.face(s===1?returns.reverse():returns,bed);
       // Terminate the shallow bevel before it runs into the flanking pier.
       if(!south)a.box(x2+s*(jamb-.04)*.5,y,z*.5,jamb-.04,h+.077,z,'#ded2bd');
-      panel(a,x1-s*.02,y,edge+.008,.076,h+.018,frame,'metal',1);
-      panel(a,x2+s*.003,y,z+.003,.017,h+.047,'#efe5d0','stone');
+      panel(a,x1-s*.035,y,metal,.058,h-.151,frame,'metal',1);
     }
     if(high){
       a.box(x,rail,z*.5,w+.08,.223,z+.071,trim,0,finish);
-      panel(a,x,rail-.118,z,w,.031,cut,'stone',1);
-      if(split)steel(a,x,(top+rail)/2,.127,.062,top-rail,.064,frame);
-    }else steel(a,x,rail,.117,w,.086,.059,frame);
+      panel(a,x,rail-.13,z,w,.031,cut,'stone',1);
+      if(split)panel(a,x,(top+rail)/2+.025,metal,.062,top-rail-.178,frame,'metal',1);
+    }
     const head=high?rail-.109:top+.036;
     if(split){
       a.box(x,(bottom+head)/2,z*.5,mullion,head-bottom+.042,z,trim,0,finish);
-      for(const s of sides)panel(a,x+s*(mullion+.046)*.5,(bottom+head)*.5,
-        .102,.063,head-bottom,frame,'metal',1);
+      const end=high?head:top;
+      for(const s of sides)panel(a,x+s*(mullion+.061)*.5,(bottom+end)*.5,
+        metal,.058,end-bottom-.151,frame,'metal',1);
     }
     const width=split?(w-mullion)*.5:w, lower=high?rail-.129:rail-.048;
     for(const s of split?sides:[0]){
       const p=x+s*(w-width)*.5;
-      // From the square most fanlights are screened. The shades terminate
-      // above the dark lower sashes and sit behind the original steel bars.
+      // Each upper roller has its own stop. The slat along the bottom
+      // replaces part of the fabric; no second surface lies on top of it.
       const draw=abs(sin(p*19.417+y*7.391+p*y*.123)),upper=high?rail+.112:rail+.043;
       if(high||draw>(south?.07:.164)){
-        const ht=(top-upper)*(high?.861+.124*draw:.67+.311*draw),fan=high&&split?w*.5:width;
+        const ht=(top-upper-.069)*(high?.861+.124*draw:.67+.311*draw),fan=high&&split?w*.5:width;
         const cx=x+s*(w-fan)*.5;
-        panel(a,cx,top-.028-ht*.5,.095,fan-.073,ht,
+        panel(a,cx,top-.051-ht*.5,blind,fan-.1,ht,
           draw>.686?'#e2dbcc':'#cfcbbf','flat',1);
-        panel(a,cx,top-.021-ht,.097,fan-.074,.033,'#807b6c','metal',2);
+        panel(a,cx,top-.066-ht,blind,fan-.1,.029,'#807b6c','metal',2);
       }
       // On the upper row there is another narrow light above each pair
       // of movable leaves, below the plaster strip under the long transom.
       if(high){
-        panel(a,p,lower-.256,.116,width-.046,.479,draw>.331?'#d8d5c9':'#c2bbaa','flat',1);
-        panel(a,p,lower-.511,.129,width,.064,frame,'metal',1);
-      }
+        panel(a,p,lower-.256,blind,width-.086,.479,draw>.331?'#d8d5c9':'#c2bbaa','flat',1);
+        panel(a,p,lower-.511,metal,width-2*railInset,.064,frame,'metal',1);
+      }else panel(a,p,rail,metal,width-2*railInset,.086,frame,'metal',1);
       const sash=high?lower-.535:lower;
       if(!wing&&draw<(south?.764:.498)){
         const ht=(sash-bottom-.066)*(.591+(south?.518:.801)*draw),side=sin(p*7.19+y)>0?1:-1;
-        panel(a,p+side*width*.25,sash-.019-ht*.5,.094,width*.5-.086,ht,
-          draw>.21?'#b9b9ae':'#969d9b','flat',1);
-        for(let j=-1;j<=1;j++)panel(a,p+side*width*.25+j*.137,sash-.023-ht*.5,.096,
-          .039,ht-.031,'#a3a7a2','flat');
+        const cw=width*.5-.087,cx=p+side*width*.25;
+        // Pleats share edges in the same tier. No floating narrow strips
+        // remain when the covered half of a sash is viewed at a distance.
+        const old=forcedLOD;
+        try{
+          forcedLOD=1;
+          const corner=(i,t)=>[cx+cw*(i/4-.5),sash-.019-t*(ht-.011*cos(2*i+p)),
+            blind+.012*(i%2)-.005*t];
+          for(let j=0;j<4;j++)a.face([corner(j,1),corner(j+1,1),corner(j+1,0),corner(j,0)],
+            draw>.21?(j%2?'#c9c4b6':'#b2afa5'):(j%2?'#a5a49a':'#8a908e'),'flat');
+        }finally{forcedLOD=old}
       }
-      panel(a,p,(bottom+sash)*.5,.125,.061,sash-bottom,frame,'metal',1);
-      panel(a,p+.023,(bottom+sash)*.5,.129,.013,sash-bottom,'#778082','metal');
-      if(!high)panel(a,p,sash-.027,.137,width-.028,.049,frame,'metal');
-      panel(a,p,bottom+.021,.131,width,.069,frame,'metal',1);
-      panel(a,p,bottom+.057,.134,width-.038,.015,'#989e98','metal');
+      panel(a,p-.007,(bottom+sash)*.5+.031,metal,.047,sash-bottom-.081,frame,'metal',1);
+      panel(a,p+.023,(bottom+sash)*.5+.031,metal,.013,sash-bottom-.081,'#778082','metal');
+      panel(a,p,bottom+.027,metal,width,.054,frame,'metal',1);
+      panel(a,p,bottom+.062,metal,width-.038,.015,'#989e98','metal');
     }
   }
   // team-main-2026-facade: nine pairs between narrow end lights. The
@@ -2000,19 +1999,19 @@ function* assembleMainCourt(B){
   // The less prominent rear and side windows retain a simpler surround.
   function windowBay(a,x,y,w,h,split,detail){
     const c=glass[Math.floor(rand()*glass.length)],yy=y+h*.226;
-    a.box(x,y,.049,w+.153,h+.137,.111,'#534c44');
-    a.box(x,y,.093,w,h,.049,c,0,'glass');
+    a.box(x,y,.012,w+.153,h+.137,.045,'#534c44');
+    panel(a,x,y,.108,w,h,c,'glass',0);
     if(split)a.box(x,y,.162,.408,h+.149,.287,cream);
     if(detail){
-      steel(a,x,yy,.137,w,.081,.049,'#524e48');
+      steel(a,x,yy,.208,w-.116,.081,.041,'#524e48');
       const hash=Math.abs(Math.sin(x*14.3+y*77.33));
       if(hash>.61){
         const ht=h*(.232+hash*.029);
-        a.box(x,y+h*.5-ht*.5,.127,w-.074,ht,.006,hash>.825?'#849399':'#829194',0,'flat');
+        panel(a,x,y+h*.5-ht*.5,.172,w-.074,ht,hash>.825?'#849399':'#829194','flat',1);
       }
       for(const s of sides){
         a.box(x+(w+.161)*.5*s,y,.139,.141,h+.154,.261,'#e7d9be');
-        steel(a,x+s*(w/2-.028),y,.145,.058,h,.059,'#524e48');
+        steel(a,x+s*(w/2-.028),y,.217,.058,h,.041,'#524e48');
       }
       a.box(x,y+h/2+.119,.152,w+.295,.172,.249,cream);
     }

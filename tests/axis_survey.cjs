@@ -19,10 +19,10 @@ const source=['core','grading','maincourt','mobility','cycling','player']
   .map(m=>read('src/'+m+'.js')).join('\n');
 const game=Function(...Object.keys(env),source+`
   fitStreetGrades();indexCampusRoads();buildMainCourt(B);
-  return {B,ticks,scene,walker,pressed,travelSteps,walkingView,passable,floorAt,
+  return {B,MM,ticks,scene,walker,pressed,travelSteps,walkingView,passable,floorAt,
     outdoorCeiling,flightFloor,canTakeOff,batches,triBatches};
 `)(...Object.values(env));
-const {B,walker:p,pressed,passable,floorAt,outdoorCeiling}=game;
+const {B,MM,walker:p,pressed,passable,floorAt,outdoorCeiling}=game;
 const east=31.95+(73.12-2.1)/24;
 const front=B.frame(-1.86,19.19,.0091);
 const links=[-50.9,54.36].map(x=>front.frame(x,-.46));
@@ -31,10 +31,13 @@ const close=(a,b)=>assert(Math.abs(a-b)<1e-5,a+' ≠ '+b);
 
 // A horizontal sightline should cross both mouths and the low door
 // heads. This catches an uncut plinth or glass sheet with no collision.
-const meshes=[],material=new THREE.MeshBasicMaterial({side:THREE.DoubleSide});
+const meshes=[],facade=[],material=new THREE.MeshBasicMaterial({side:THREE.DoubleSide});
 const nearby=k=>/^(-?1|0)x0\//.test(k);
 for(const [k,batch] of game.triBatches){
-  if(nearby(k))meshes.push(new THREE.Mesh(batch.geometry(),material));
+  if(!nearby(k))continue;
+  const mesh=new THREE.Mesh(batch.geometry(),material);
+  meshes.push(mesh);
+  if(k.startsWith('0x0/'))facade[batch.lod]=mesh;
 }
 for(const [k,batch] of game.batches){
   if(!nearby(k)||batch.kind!=='b')continue;
@@ -53,6 +56,44 @@ function covered(x,z){
   assert(!game.canTakeOff({x,z,y:floorAt(x,z)}));
   assert(game.flightFloor(x,z)>16,'飞行穿过楼板');
 }
+
+// At 175 m one 24-bit depth increment is about 1 cm for a 0.18 m near
+// plane. Aim through the actual detail meshes. The bare glass must still
+// cover each opening when the two finer detail tiers drop away.
+function windowLayers(x,y){
+  const ray=new THREE.Raycaster(new THREE.Vector3(...front.wp([x,y,.35])),
+    new THREE.Vector3(-front.s,0,-front.c),0,.35);
+  const hits=ray.intersectObjects([facade[0],facade[1],facade[2]],false);
+  assert(hits.length,'窗洞缺面 '+[x,y]);
+  const kinds=hits.map(h=>h.object.geometry.attributes.finish.array[h.face.a*4+3]);
+  assert.equal(kinds.at(-1),MM.glass,'窗洞背衬或玻璃重叠 '+[x,y]);
+  assert.equal(hits.at(-1).object,facade[0],'远景玻璃丢失 '+[x,y]);
+  assert(.35-hits.at(-1).distance>.05,'玻璃太靠近实体墙 '+[x,y]);
+  for(let i=1;i<hits.length;i++)
+    assert(hits[i].distance-hits[i-1].distance>.045,'窗框或帘布叠面 '+[x,y,kinds]);
+  return kinds;
+}
+let shades=0,open=0;
+for(let k=-5;k<=5;k++){
+  const end=Math.abs(k)===5,x=end?Math.sign(k)*19.634:k*4.018;
+  for(const side of end?[0]:[-1,1]){
+    const u=x+side*.808;
+    assert.deepEqual(windowLayers(u+.163,23.73),[MM.flat,MM.glass],'顶层上亮卷帘');
+    assert.deepEqual(windowLayers(u-.009,18.71),[MM.metal,MM.glass],'窗扇竖框');
+    for(const dx of [-.304,.304]){
+      const kinds=windowLayers(u+dx,18.713);
+      if(kinds[0]===MM.flat){
+        assert.deepEqual(kinds,[MM.flat,MM.glass],'褶帘覆盖了相邻窗扇');
+        shades++;
+      }else{
+        assert.deepEqual(kinds,[MM.glass],'窗扇被遮挡');
+        open++;
+      }
+    }
+  }
+}
+assert(shades>0&&open>=20,'成对窗扇应同时保留帘布和透光面');
+console.log('主楼南窗 20 处上亮、20 处竖框与 40 扇下窗分层通过。');
 for(const frame of links){
   for(const x of [-1.68,0,1.68]){
     for(const y of [.19,1.68,3.749])sight(frame.pt(x,.977),frame.pt(x,-8.533),y);
