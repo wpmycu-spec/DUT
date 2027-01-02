@@ -792,7 +792,9 @@ function* plantCampus(){
  // (negative denotes side -1). A retired lamp or sign keeps its samples,
  // so the trees and wayfinding flags in other districts stay at their sites.
  const oldLamps=typeof boyuanTube==='undefined'?{}:{
-   33126282:[23,30,-27,29], // 明德路北段，新树替代的两处旧灯仍保留随机序列。
+   // The surveyed walk from the football ground to the campus shops
+   // replaces the generic verge without moving trees on other roads.
+   33126282:[23,91,-27,29,37,-55,-67,69,73,77,-87],
    // [first station, last station, ...signed lamp stations]
    176050673:[31,35,-31],176050674:[1,25,-11],
    176050677:[1,13,-11],176050678:[1,4],176050679:[1,27,-3,-7,-15,17,-19,21,-23,-27],
@@ -901,6 +903,22 @@ function* plantCampus(){
   let kind=pick(hillside?['pine','decid','pine','poplar','decid']:['decid','ginkgo','pine','cherry','decid','decid'],r),h=kind==='cherry'?5+r()*3.4:5+r()*9;
   if(!good(x,z,h)||isRoad(x,z,3.6)||overlaps(objects,x,z,4.4)||overlaps(reserved,x,z,2.9))continue;
   B.tree(x,z,h,kind);
+ }
+ // Keep the individual pits and collision trunks. The dense row in
+ // the walking footage reaches across the road, unlike young campus
+ // trees. Set its mature height after random planting so the changed
+ // crown radius cannot shift the next row, cars or signs elsewhere.
+ const avenue=world.roads.find(rd=>rd.id===33126282);
+ if(avenue&&typeof northLine==='function'){
+  const path=northLine(B,avenue.p.slice(2));
+  for(const tree of treeList){
+   if(tree.type!=='decid'||tree.x<133||tree.x>172||tree.z< -625||tree.z>6)continue;
+   const x=path.pt(path.tForZ(tree.z))[0],offset=tree.x-x;
+   if(abs(offset)>9.19||abs(offset)<4.1)continue;
+   tree.streetSide=Math.sign(offset);
+   const mature=13.84+1.09*sin(tree.z*.256+tree.x)+.6*sin(tree.x+tree.z);
+   tree.h=max(tree.h,mature);
+  }
  }
  distantDistricts(r)
 }

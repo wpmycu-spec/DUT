@@ -1012,7 +1012,7 @@ async function createGroves(checkpoint){
     if(leafSeason<.5){
      vec3 fresh=mix(vec3(.42,.64,.218),vec3(.698,.779,.265),tips);
      tint=mix(tint,fresh*(.381+1.047*col.g),willow?.61:.502);
-    }else tint*=mix(vec3(.628,.914,1.051),vec3(.984,1.092,.948),tips);
+   }else tint*=mix(vec3(.818,.881,.902),vec3(1.053,1.014,.803),tips);
    }
    tint*=mix(vec3(.776,.813,.932),vec3(1.046,.994,.919),tips)*(1.-.327*max(0.,col.g-.33));
   }
@@ -1025,14 +1025,18 @@ async function createGroves(checkpoint){
   float shade=blade*(1.-sun)*(.29+.71*level)*(1.-uNight);
   if(leafSeason>1.5&&leafSeason<2.5&&ginkgo)openSky+=.053+.218*shade;
   else if(!pine)openSky+=.056*shade;
-  vec3 ambient=mix(uAmbient,vec3(1.),.28)*openSky;
+  // The undersides of overlapping sprays see very little direct sky.
+  // Keep the scattered green return and separate the tips in sunlight.
+  float summer=uGrowth.y*(1.-uNight)*(1.-uWeather.y);
+  openSky*=1.-summer*(.092+.143*(1.-level)*(1.-sun));
+  vec3 ambient=mix(uAmbient,vec3(1.),.34)*openSky;
   vec3 direct=uDirect*(.13+.656*facing+.103*level)*sun;
   vec3 base=tint*(.387+.829*level)*(.822+.324*pollen);
   vec3 o=base*(ambient+direct)*(1.-uNight*.73);
   vec3 viewDir=(vP-cameraPosition)/max(.0001,d);
   float trans=max(0.,dot(viewDir,uSun));
   float glow=trans*trans*trans*blade*(.19+.81*sun)*(1.-uNight)*(1.-.79*uWeather.y);
-  o+=vec3(.009,.022,.032)*(1.-sun)*(1.-uNight)*(.74+level*.38);
+  o+=vec3(.009,.017,.023)*(1.-sun)*(1.-uNight)*(.74+level*.38);
   o+=tint*vec3(.727,.635,.295)*glow*(.43+.48*level);
   // Soft transmission through thin leaves. The canopy's existing signal
   // separates woody twigs from blades without another alpha texture.
@@ -1050,7 +1054,7 @@ async function createGroves(checkpoint){
   // passes through the thinnest parts of a blade at a low sun angle.
   float lowSun=uEvening*trans*trans;
   o+=uDirect*vec3(.189,.171,.086)*rim*(.5+.81*uEvening+.987*lowSun);
-  if(leafSeason>.5&&leafSeason<1.5&&!pine)o+=uDirect*vec3(.083,.148,.042)*rim;
+  if(leafSeason>.5&&leafSeason<1.5&&!pine)o+=uDirect*vec3(.148,.158,.049)*rim;
   // Warm bounce between the faces of a translucent fan. The leaf
   // signal keeps the light off the bark and the canopy's inner wood.
   if(ginkgo&&leafSeason>1.5&&leafSeason<2.5)
@@ -1228,7 +1232,12 @@ async function createGroves(checkpoint){
   const spreading=pine&&tree.form==='spreading',screen=pine&&tree.form==='screen';
   const columnar=screen||pine&&tree.form==='columnar';
   const tiered=pine&&!columnar&&!spreading,fir=tiered&&tree.form==='fir';
-  const wide=h*(met?.213:pop?.171:spreading?.411:screen?.172:columnar?.118:fir?.223:pine?.256:willow?.414:pink?.421:ginkgo?.382:.421)*(.88+r()*.25);
+  // Mature planes on Mingde Road fork above the whitewashed band and
+  // reach towards the opposite row. Use one habit across detail levels,
+  // including the real branches exposed when the leaves fall.
+  const avenue=type==='decid'&&tree.streetSide;
+  const wide=h*(met?.213:pop?.171:spreading?.411:screen?.172:columnar?.118:fir?.223:pine?.256:willow?.414:pink?.421:ginkgo?.382:avenue?.503:.421)*(.88+r()*.25);
+  if(avenue)tree.shadeRadius=wide*.618;
   // Keep low limbs of pines and young street trees clear of a walker.
   const roadside=h>=3.1&&(pine||h<7.71)&&isRoad(x,z,wide*(tiered?1.43:1.13));
   let tall=met?h-clamp(h*.226,3.94,5.3):h*(pop?.661:pine?.812:willow?.56:.59);
@@ -1251,7 +1260,7 @@ async function createGroves(checkpoint){
   const sway=sin(x*56.19+z*7.37)*PI;
   const spread=tree.form==='staked'?0:h*(plane?.041:willow?.035:met?.0031:mature?.017+.013*sin(sway*5.3):ginkgo?.013:.019);
   const headingX=cos(sway),headingZ=sin(sway);
-  const px=headingX*spread,pz=headingZ*spread;
+  const px=headingX*spread-(avenue||0)*.611,pz=headingZ*spread;
   // Only the timber walk needs the lower pruning height. The grove
   // beyond it shares its bare bark, right up to the white avenue row.
   const byArch=met&&segD2(x,z,[78.26,356.19],[153.7,408.01])<3.7**2;
@@ -1298,10 +1307,11 @@ async function createGroves(checkpoint){
    }
    const a=TAU*j/branchCount+r()*.92;
    const swayArm=sin(x+z*1.57+j*3.819);
-   const span=wide*(pine?.239:willow?.411:.322+.052*swayArm);
+   const span=wide*(pine?.239:willow?.411:avenue?.374+.084*swayArm:.322+.052*swayArm);
    const ty=base+tall*(.046+.232*r());
    let initial=y+h*(.204+r()*.14);
    if(pine)initial=base+tall*(.03+r()*.24);
+   else if(avenue)initial=y+2.443+.273*swayArm+j*.156;
    else if(plane)initial=max(initial,y+2.09+.14*swayArm);
    else if(roadside)initial=max(initial,y+2.074);
    const bend=(plane?.545:.38)*swayArm;
@@ -1455,7 +1465,7 @@ async function createGroves(checkpoint){
   }else{
    for(let j=0;j<3;j++){
     const tilt=columnar?.047*sin(theta+j*2.41):j===2?.86:-.18;
-    spray(x+lean*.42,base+tall*.50,z,wide*2.215,tall*(columnar?1.023:1.18),theta+j*1.047,tilt,.91,kind)
+    spray(x+lean*.42-(avenue||0)*1.11,base+tall*.50,z,wide*2.215,tall*(columnar?1.023:1.18),theta+j*1.047,tilt,.91,kind)
    }
    if(pop||columnar)spray(x,base+tall*(columnar?.386:.31),z,wide*2.58,tall*.78,theta+2.69,-.037,.79,kind)
   }
@@ -1656,7 +1666,8 @@ async function createGroves(checkpoint){
      }else{
       // Crossing sprays fill out the upper crown between the major forks.
       const drift=mature?wide*(.075+.089*t):0;
-      spray(x+sin(a)*rr+lean*t+headingX*drift,cy,z+cos(a)*rr+headingZ*drift,w,l,angle,tilt,shade,kind)
+      const cant=avenue?avenue*(.57+.94*t):0;
+      spray(x+sin(a)*rr+lean*t+headingX*drift-cant,cy,z+cos(a)*rr+headingZ*drift,w,l,angle,tilt,shade,kind)
      }
     }
     if(willow&&j===1){

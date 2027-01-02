@@ -20,6 +20,8 @@ ROOT = Path(__file__).resolve().parent.parent
 JOBS = {
     "unit": [
         "node detail.js", "node assembly.cjs", "node geometry_buffers.cjs", "node tree_well.cjs",
+        "node axis_survey.cjs", "node academic_survey.cjs", "node library_survey.cjs", "node lake_survey.cjs",
+        "node sports_survey.cjs", "node gate_survey.cjs", "node westhill_survey.cjs", "node east_survey.cjs",
         "node library_facades.cjs", "node pitch_details.cjs", "node touch_pan.cjs", "node walk_programs.cjs", "node firstframe_clock.cjs",
         "node court_walks.cjs", "node main_hall.cjs", "node pavilion.cjs", "node library_walks.cjs", "node teaching_walks.cjs", "node gym_walks.cjs", "node stadium_walks.cjs", "node field_geometry.cjs", "node air_geometry.cjs", "node bridge_walk.cjs", "node sight.cjs", "node pacing.cjs", "node pointer.cjs", "node walk_music.cjs", "node cycling.cjs", "node jump.cjs", "node footprints.cjs", "node save_tabs.cjs", "node network_identity.cjs", "node network_recovery.cjs", "node weather_clock.cjs", "node rainbow.js", "node xishan.cjs",
         "node gate_passages.cjs", "node wayfinding.cjs", "node sign_packing.cjs", "node west_garden.cjs",

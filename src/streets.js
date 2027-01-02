@@ -1528,7 +1528,7 @@ function streetScene(B,checkpoint){
  return buildSections(B,[
   dagongBridge,bridgeStreet,haishanPlaza,postgraduateCourt,graduateSlope,boliuBend,boliuEight,
   cultureCourt,beichenRoad,eastNeighborhood,beishanSlope,
-  artsWalk,yannanStreet,beishanHorizon,northCourtyards
+  artsWalk,mingdeArcadeWalk,yannanStreet,beishanHorizon,northCourtyards
  ],checkpoint)
 }
 
@@ -2544,7 +2544,12 @@ function northCover(a){
 }
 function northTreeWell(a,h,kind,hedge=false){
  a.tree(0,0,h,kind);
+ northWellRim(a,hedge);
+ if(hedge)a.hedge(0,0,1.07,.373,1.177);
+}
+function northWellRim(a,hedge=false){
  a.ground(rectAt(0,0,1.19,1.27),hedge?'lawn':'gravel');
+ const saved=forcedLOD;
  forcedLOD=1;
  for(let s of [-1,1]){
   a.beam([s*.595,a.g(s*.595,-.655)+.018,-.655],[s*.595,a.g(s*.595,.655)+.018,.655],.113,.076,'#a9a79d','stone');
@@ -2552,8 +2557,7 @@ function northTreeWell(a,h,kind,hedge=false){
   if(abs(r-l)>.04)a.beam([-.64,l+.019,z],[.64,r+.019,z],.09,.074,'#a9a79d','stone');
   else a.box(0,a.g(0,z)+.019,z,1.28,.074,.09,'#a9a79d');
  }
- if(hedge)a.hedge(0,0,1.07,.373,1.177);
- forcedLOD=0;
+ forcedLOD=saved;
 }
 // 校基建处 1018/2647 总图、1018/3095 竣工北立面和校新闻网
 // 1022/143385 博留北侧。以八舍斜向北墙中点为原点，沿街向东。
@@ -3817,6 +3821,93 @@ function artsWalk(B){
   t.cyl(0,3.587,0,.376,.111,.329,'#b9b9a6',10,'metal');
   t.cyl(0,3.732,0,.356,.357,.067,'#f0eee3',10,'lit');
   t.light(0,3.816,0,1.768,'#ffe5c7');
+ }
+}
+
+// From the museum crossing to the shops (04:20–08:05). Keep the white
+// bars, trolley stops and shop aprons that already meet this street.
+function mingdeArcadeWalk(B){
+ const rd=B.data.roads.find(r=>r.id===33126282);
+ if(!rd)return;
+ const line=northLine(B,rd.p.slice(4)),at=z=>line.tForZ(z);
+ // The same vehicular line drives the bus, the worn edge and the kerbs.
+ // Stop the centre line before the crosswalks. Do not close the lateral
+ // entrances with a curb or paint the shop parking spaces orange.
+ const path=(z0,z1,west=true)=>{
+  const t=at(z0),u=at(z1);
+  line.ribbon(t,u,0,7.963,'asphalt',true);
+  line.ribbon(t+.46,u-.46,0,.126,'yellow');
+  for(const side of [-1,1]){
+   line.ribbon(t,u,side*3.756,.113,'white');
+   if(!west&&side<0)continue;
+   const d=side===1?4.345:3.531;
+   line.ribbon(t,u,side*(4.05+d/2),d,'clayset');
+   northKerb(B,line,t,u,side*4.069,.174,true,true);
+   if(u-t>18)for(let i=t+7.79+1.53*side;i<u-1.2;i+=24.32)
+    northGrate(line.at(i,side*3.69));
+  }
+ };
+ path(-211.7,-208.77,false);
+ path(-198.73,-139.161,false);
+ path(-121.893,-44.25);
+ path(-26.73,2.03);
+ for(const z of [-138.284,-121.988,-200.721])northCrosswalk(line,at(z),3.931,3.73);
+ for(const z of [-14.43,-72.7,-151.3])northCover(line.at(at(z),z< -120?-1.753:2.41));
+ // The continuous fence along the west footway is interrupted by the
+ // south museum forecourt. Stone coping follows its own cross slope.
+ function verge(z0,z1,v,w){
+  const t=at(z0),u=at(z1);
+  line.ribbon(t,u,v,w,'lawn');
+  const n=Math.ceil((u-t)/2.08);
+  const color=['#4c653e','#4a6b42','#465e3b','#3e5838'];
+  const offset=v-Math.sign(v)*(w*.5-.104);
+  for(let k=0;k<n;k++){
+   const lo=mix(t,u,k/n),hi=mix(t,u,(k+1)/n),mid=(lo+hi)/2;
+   const f=line.at(mid,v);
+   const height=.56+.087*sin(mid*.358);
+   if(!f.free(0,0,.64)||northJunction([f.x,f.z],[rd.id],.972,true))continue;
+   line.bar(lo+.004,hi-.004,offset,.222,.255,.052,'#a5a394','granite');
+   line.bar(lo+.008,hi-.008,offset,.247,.064,.197,'#cac6b8','granite');
+   f.hedgeCrown(0,height*.503,0,w*.478,height*.633,1.292,color[k%4]);
+   if(k%2===0)f.hedgeCrown(-Math.sign(v)*.389,height*.43,.615,
+     w*.323,height*.518,.812,color[(k+1)%4],1);
+  }
+ }
+ verge(-116.2,-95.4,9.53,2.314);
+ verge(-84.2,-58.34,9.63,2.576);
+ verge(-188.6,-144.235,9.357,1.752);
+ verge(-25.26,-3.349,-8.612,1.931);
+ // Existing trees belong to the academy and the museum. Put the stone
+ // ring around their own roots. Plant the missing row beside the shops.
+ for(const tree of treeList){
+  if(tree.z< -121||tree.z> -44||tree.x<145||tree.x>166)continue;
+  const dist=tree.x-line.pt(at(tree.z))[0];
+  if(abs(dist)<4.43||abs(dist)>8.66)continue;
+  const a=B.frame(tree.x,tree.z,line.at(at(tree.z)).a,tree.y);
+  northWellRim(a);
+ }
+ for(const [z,v] of [[-194.7,5.471],[-185.934,5.423],[-176.522,5.46],[-166.51,5.549],
+  [-157.42,5.376],[-147.96,5.517],[-141.04,5.49],[-117.07,5.61],[-54.31,-5.761],
+  [-21.543,-5.487],[-20.61,5.493],[-11.64,-5.444],[-11.51,5.488],[-2.684,-5.416]]){
+  const a=line.at(at(z),v);
+  if(northClear(a.x,a.z,1.025))northTreeWell(a,10.82+1.21*sin(z*.322),'decid');
+ }
+ // Narrow poles with a blue base and a long straight outreach. Keep the
+ // base out of the southbound lane, near-side cycles and sight triangles.
+ for(const [z,dir] of [[-182.1,1],[-144.05,1],[-91.76,-1],[-59.384,1],[-16.57,1]]){
+  const a=line.at(at(z),dir*4.601,dir*PI*.5);
+  if(!northClear(a.x,a.z,.223))continue;
+  (B.streetPosts||=[]).push([a.x,a.z,.114]);
+  const blue='#225981',nickel='#b6bcb8';
+  a.cyl(0,.982,0,.079,.106,2.012,blue,10,'metal');
+  a.cyl(0,3.95,0,.056,.082,4.309,nickel,10,'metal');
+  a.cyl(0,.152,0,.133,.152,.344,'#5e6769',9,'metal');
+  a.cyl(0,1.93,0,.099,.099,.083,'#e3e6df',9,'metal');
+  a.rod([0,5.896,0],[0,6.32,-1.73],.055,nickel);
+  a.rod([0,6.32,-1.73],[0,6.34,-2.37],.051,nickel);
+  a.box(0,6.321,-2.489,.278,.165,.871,blue,0,'metal');
+  a.box(0,6.24,-2.481,.255,.061,.78,'#fff8d5',0,'lit');
+  a.light(0,6.139,-2.49,2.077,'#ffe7bd');
  }
 }
 
