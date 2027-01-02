@@ -27,8 +27,10 @@ RECENT_LOGINS = 5
 LOGIN_HISTORY = 32  # A small reserve for viewers with blocks. One row per public ID.
 
 # Membership is provisioned by the host, never through the game or a nickname.
-# Both tables are additive and only used by the shared public campus.
-WEATHER_KINDS = frozenset(("season","clear","rain","snow","fog","auto"))
+# The public campus day starts at 04:00, also the origin used by weather.js.
+WORLD_DAY_SECONDS = 24 * 60
+SEASON_LABELS = ("春日", "盛夏", "金秋", "初雪")
+WEATHER_LABELS = {"season":"应季", "clear":"晴朗", "rain":"下雨", "snow":"飘雪", "fog":"大雾", "auto":"自动天气"}
 WEATHER_SCHEMA = (
     "CREATE TABLE IF NOT EXISTS weather_admins("
     "uid TEXT PRIMARY KEY NOT NULL REFERENCES accounts(uid) ON DELETE CASCADE)",
@@ -37,6 +39,10 @@ WEATHER_SCHEMA = (
     "CHECK(weather IN ('season','clear','rain','snow','fog','auto')), "
     "revision INTEGER NOT NULL CHECK(revision>=0))",
     "INSERT OR IGNORE INTO world_weather(id,weather,revision) VALUES (1,'auto',0)",
+    # Additive so a previous host can still open the same database.
+    "CREATE TABLE IF NOT EXISTS world_season("
+    "id INTEGER PRIMARY KEY CHECK(id=1), season_offset INTEGER NOT NULL CHECK(season_offset BETWEEN 0 AND 3))",
+    "INSERT OR IGNORE INTO world_season(id,season_offset) VALUES (1,0)",
 )
 NEAR = 85
 # avatar.js reserves one of its 50 active slots for the local character.
@@ -145,8 +151,7 @@ class Community:
             self._logins.update(reversed(rows.fetchall()))
             for statement in WEATHER_SCHEMA:
                 self.db.execute(statement)
-            current = self.db.execute("SELECT weather,revision FROM world_weather WHERE id=1").fetchone()
-            self.world_weather = dict(current)
+            self.world_weather = self._read_world_weather()
         self.online_users = {}
         self._friends, self._blocks = {}, {}
         for a,b in self.db.execute("SELECT a,b FROM friendships"):
@@ -1061,20 +1066,35 @@ class Community:
                   message=p.card["name"] + (" 同意了邀请" if accept else " 婉拒了邀请"))
         return ok(message="已同意。" if accept else "已婉拒。", kind=kind, target=sender)
 
-    def _set_world_weather(self, p, data):
+    def _read_world_weather(self):
+        row = self.db.execute("""SELECT weather,revision,season_offset AS seasonOffset
+            FROM world_weather JOIN world_season USING(id) WHERE id=1""").fetchone()
+        if row is None:
+            raise sqlite3.IntegrityError("Missing world sky")
+        return dict(row)
+
+    def _set_world_weather(self, p, data, *, change_season=False):
         # CampusRoom.action has authenticated this exact stream. Also check the
         # current account grant inside the write transaction, even for a tab
         # that was granted permission before an operator revoked it.
         if not self.campus_visits or self.online_users.get(p.uid) is not p:
             return denied("当前账号没有全服天气权限。")
-        choice = data.get("weather")
-        if set(data) != {"weather"} or not isinstance(choice,str) or choice not in WEATHER_KINDS:
-            return denied("天气选项无效。")
         if not p.weather_admin:
             return denied("当前账号没有全服天气权限。")
+        if change_season:
+            index = data.get("season")
+            if set(data) != {"season"} or type(index) is not int or not 0 <= index < len(SEASON_LABELS):
+                return denied("季节选项无效。")
+            choice = None
+            message = "管理员已切换季节 · " + SEASON_LABELS[index]
+        else:
+            choice = data.get("weather")
+            if set(data) != {"weather"} or not isinstance(choice,str) or choice not in WEATHER_LABELS:
+                return denied("天气选项无效。")
+            message = "管理员已切换天气 · " + WEATHER_LABELS[choice]
         try:
             self.db.execute("BEGIN IMMEDIATE")
-            updated = self.db.execute("""UPDATE world_weather SET weather=?,revision=revision+1
+            updated = self.db.execute("""UPDATE world_weather SET weather=COALESCE(?,weather),revision=revision+1
                 WHERE id=1 AND EXISTS(SELECT 1 FROM weather_admins WHERE uid=?)""",
                 (choice,p.uid)).rowcount
             if updated != 1:
@@ -1082,15 +1102,24 @@ class Community:
                 p.weather_admin = False
                 self.refresh(p.uid)
                 return denied("当前账号没有全服天气权限。")
-            current = dict(self.db.execute(
-                "SELECT weather,revision FROM world_weather WHERE id=1").fetchone())
+            if change_season:
+                # Shift the cycle, never the clock. The next 04:00 advances
+                # by one season whether or not a player was connected.
+                day = int(time.time()) // WORLD_DAY_SECONDS
+                offset = (index - day) % len(SEASON_LABELS)
+                self.db.execute("UPDATE world_season SET season_offset=? WHERE id=1", (offset,))
+            current = self._read_world_weather()
             self.db.commit()
         except sqlite3.Error as exc:
             self.db.rollback()
             self._error("world_weather","write",exc)
-            return denied("未能保存全服天气，请稍后重试。")
+            return denied("未能保存全服天色，请稍后重试。")
         # Replace the object to keep each peer's previous delta immutable.
         self.world_weather = current
+        # A live event, separate from the durable snapshot. No sender ID,
+        # replay on login, or extra client-side toast for the administrator.
+        for uid in self.online_users:
+            self.emit(uid, "social", type="notice", message=message)
         self.refresh()
         self._next_flush = 0
         return ok(worldWeather=current)
@@ -1105,8 +1134,8 @@ class Community:
             # The per-session rolling window in CampusRoom.action applies
             # across plugins, including a small burst of study receipt ACKs.
             return self._extension(p,kind,data)
-        if kind == "setWeather":
-            return self._set_world_weather(p,data)
+        if kind in ("setWeather","setSeason"):
+            return self._set_world_weather(p,data,change_season=kind=="setSeason")
         if kind == "packMotion":
             if (getattr(p, "patches", 0) not in (2,3) or data.keys() != {"enabled"}
                     or type(data["enabled"]) is not bool):

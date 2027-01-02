@@ -311,12 +311,15 @@ test('the ground stays wet after the last drops, with faster summer drying and n
  assert.equal(b.sample(now+1).wet,0);
  b.w.resume();assert.equal(b.sample(now+2).wet,a.sample(now+2).wet)
 });
-test('local previews expire, an event can borrow the sky and disconnect restores personal time',()=>{
+test('local previews are untimed, an event can borrow the sky and disconnect restores personal time',()=>{
  const a=make(),w=a.w,b=make(),saved=w.capture();
  a.join(epoch);b.join(epoch);
  w.preview();w.chooseSky('snow');w.chooseTime('sunrise');
- const until=epoch+w.previewMinutes*60;
- assert.equal(a.sample(until-.01).skyTime,'sunrise');
+ const until=epoch+year*2;
+ assert.equal(a.sample(epoch+181,181).skyTime,'sunrise');
+ assert.equal(a.sample(until,year).weather,'snow');
+ assert(w.previewing);
+ w.resume();
  assert.deepEqual(a.sample(until),b.sample(until));
  assert(!w.previewing);
  w.preview();w.chooseTime('sunset');w.resume();
@@ -329,4 +332,33 @@ test('local previews expire, an event can borrow the sky and disconnect restores
  w.preview();w.chooseSky('rain');
  assert.deepEqual(w.leaveWorld(),{season:3,period:2,sunSlot:0,...saved});
  assert(!w.shared&&!w.previewing)
+});
+
+test('season shifts follow the shared 04:00 boundary, and only a newer decision ends a preview',()=>{
+ const a=make(),b=make(),base={revision:4,weather:'snow',seasonOffset:2};
+ a.join(epoch);b.join(epoch);
+ assert(a.w.applyWorldWeather(base));
+ const t=epoch+day-.05;
+ const before=a.sample(t);
+ assert.equal(before.season,2);
+ assert.equal(before.weather,'snow');
+ assert(Math.abs(before.skyHour-b.sample(t).skyHour)<1e-8);
+ const dawn=a.sample(t+.05);
+ assert.equal(dawn.season,3);assert.equal(dawn.skyHour,4);
+ assert.equal(a.sample(epoch+2*day).season,0);
+ a.w.preview();a.w.chooseSky('rain');
+ assert(!a.w.applyWorldWeather(base));
+ assert(!a.w.applyWorldWeather({...base,revision:3}));
+ for(const bad of [-1,4,'1',.5,null])assert(!a.w.applyWorldWeather({...base,revision:5,seasonOffset:bad}));
+ assert.equal(a.sample(epoch+4*day,2*day).weather,'rain');
+ assert(a.w.previewing);
+ const next={...base,revision:5,seasonOffset:1};
+ assert(a.w.applyWorldWeather(next));
+ assert(!a.w.previewing);assert.equal(a.season,1);assert.equal(a.w.weather,'snow');
+ a.w.preview();a.w.chooseSky('clear');
+ assert(a.w.applyWorldWeather({...next,weather:'rain',revision:6}));
+ assert(!a.w.previewing);assert.equal(a.w.weather,'rain');assert.equal(a.season,1);
+ const late=make();late.join(epoch+5*day+10);
+ late.w.applyWorldWeather({...next,weather:'rain',revision:6});
+ assert.equal(late.season,2);assert.equal(late.w.weather,'rain');
 });

@@ -22,7 +22,7 @@ const campusWeather=(()=>{
  // Offset the fronts from the day length. A shower on the first morning
  // won't arrive at the same hour the next day.
  const dayMinutes=24,secondsPerHour=dayMinutes*60/24,seasonHour=4,forecastSeconds=527;
- const daySeconds=dayMinutes*60,previewMinutes=3;
+ const daySeconds=dayMinutes*60;
  // Seconds since 04:00 as a smooth, strictly increasing function of
  // solar hour. Each 04–08 and 16–20 band gains 10% over a uniform clock,
  // borrowed equally from midday and midnight. No jumps at the edges.
@@ -83,7 +83,7 @@ const campusWeather=(()=>{
   restore({weather:'auto',skyTime:'auto',skyHour,weatherPhase:p.weatherPhase,autoSeason:true})
  }
  function joinWorld(now,paused,outside,report){
-  if(!world)world={now,paused,personal:outside||{season,period,...capture()},slot:sunSlot,until:0,last:0,
+  if(!world)world={now,paused,personal:outside||{season,period,...capture()},slot:sunSlot,local:false,last:0,seasonOffset:0,
    weather:'auto',revision:-1};
   if(!applyWorldWeather(report))update(0)
  }
@@ -92,8 +92,12 @@ const campusWeather=(()=>{
  function applyWorldWeather(report){
   if(!world||!report||typeof report.weather!=='string'||!Object.hasOwn(skyNames,report.weather)||
      !Number.isSafeInteger(report.revision)||report.revision<0||report.revision<=world.revision)return false;
-  world.revision=report.revision;world.weather=report.weather;
-  world.until=0;dirty=true;
+  // Old hosts use the unshifted calendar. Never let a malformed offset
+  // select an undefined seasonal palette.
+  const offset=report.seasonOffset===undefined?0:report.seasonOffset;
+  if(!Number.isInteger(offset)||offset<0||offset>3)return false;
+  world.revision=report.revision;world.weather=report.weather;world.seasonOffset=offset;
+  world.local=false;dirty=true;
   if(!world.paused())update(0);
   return true
  }
@@ -103,28 +107,27 @@ const campusWeather=(()=>{
   return {...personal,sunSlot:slot}
  }
  function preview(){
-  if(world&&!world.paused())world.until=world.now()+previewMinutes*60
+  if(world&&!world.paused())world.local=true
  }
  function resume(){
   if(!world){roam(capture());return}
-  world.until=0;dirty=true;update(0)
+  world.local=false;dirty=true;update(0)
  }
  function followWorld(){
-  if(!world||world.paused())return false;
+  if(!world||world.local||world.paused())return false;
   let t=world.now();
-  if(t<world.until)return false;
   // A delayed SSE frame near dawn must not swap the entire canopy back
   // and forth. Accept a large clock correction from a restarted host.
   if(t<world.last&&world.last-t<2)t=world.last;
-  if(t===world.last&&!world.until&&!dirty)return true;
-  if(world.until||abs(t-world.last)>2){
+  if(t===world.last&&!dirty)return true;
+  if(abs(t-world.last)>2){
    clockRevision++;mirrorTime=-100;shadowPreset=-1
   }
-  world.last=t;world.until=0;
+  world.last=t;
   kind=world.weather;mode='auto';rotate=true;
   // Anchor day zero at 04:00. No local time zone, join order, frame count
   // or accumulated delta enters the forecast, even after a suspended tab.
-  const next=floor(t/daySeconds)%4;
+  const next=(floor(t/daySeconds)+world.seasonOffset)%4;
   phase=t%daySeconds;hour=dialAt(phase);
   front=t%forecastSeconds;
   if(next!==season){
@@ -322,7 +325,7 @@ const campusWeather=(()=>{
  // Fold at dawn so the GPU gets short, continuous seconds instead of a
  // Unix timestamp with too few fractional bits for a smooth pan.
  function skySeconds(){
-  if(!world||world.until||world.paused())return elapsed;
+  if(!world||world.local||world.paused())return elapsed;
   const span=4*daySeconds;
   return span-abs(world.last%(2*span)-span)
  }
@@ -366,9 +369,9 @@ const campusWeather=(()=>{
  }
  return {capture,restore,roam,joinWorld,leaveWorld,applyWorldWeather,preview,resume,chooseTime,chooseSky,cycleSeasons,update,skySeconds,timeText,lightText,
   get worldWeather(){return world?.weather||'auto'},get worldRevision(){return world?.revision??-1},
-  skyNames,timeNames,dayMinutes,seasonHour,previewMinutes,secondsSince,
+  skyNames,timeNames,dayMinutes,seasonHour,secondsSince,
   get automatic(){return rotate&&mode==='auto'&&kind==='auto'},
-  get shared(){return !!world},get previewing(){return !!world?.until},get personal(){return world?.personal},
+  get shared(){return !!world},get previewing(){return !!world?.local},get personal(){return world?.personal},
   get period(){return currentPeriod()},get sunSlot(){return currentSlot()},
   get hour(){return hour},get clockRevision(){return clockRevision},
   get weather(){return kind},get clock(){return mode},get autoSeason(){return rotate},get fade(){return fall},

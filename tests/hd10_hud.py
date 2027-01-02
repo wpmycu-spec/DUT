@@ -197,8 +197,7 @@ def check(page, out):
           net.worldAvailable=()=>true;
           net.status=()=>window.online?{...originalState(),online:true,count:128,state:'online'}:originalState();
           dom('landmark').hidden=true;dom('messages').replaceChildren();void 0""")
-    # Stay in the handbook for the whole local preview. The same
-    # focused control should survive expiry, including a season boundary.
+    # Keep a manual choice across the old timeout and a season boundary.
     js("""window.online=true;window.skyTestTime=1440*1600000+1430;
           campusWeather.joinWorld(()=>window.skyTestTime,()=>false)""")
     tap('#weather')
@@ -207,8 +206,11 @@ def check(page, out):
     assert js("season===2&&dom('skySource').textContent==='本机预览'")
     js("""window.selectedSky=dom('page').querySelector('[data-act=season][data-val="2"]');
           selectedSky.focus();window.skyScroll=dom('page').scrollTop;
-          window.skyTestTime+=campusWeather.previewMinutes*60;
+          window.skyTestTime+=900;
           weatherUI.tick()""")
+    assert js("season===2&&campusWeather.previewing&&!dom('skyResume').hidden")
+    assert js("dom('skySource').textContent==='本机预览'&&selectedSky===document.activeElement")
+    js("weatherUI.action('weather-resume')")
     assert js("season===1&&campusWeather.automatic&&dom('skyResume').hidden")
     assert js("dom('skySource').textContent==='全服同步'&&selectedSky===document.activeElement")
     assert js("selectedSky.getAttribute('aria-pressed')==='false'&&dom('page').scrollTop===skyScroll")

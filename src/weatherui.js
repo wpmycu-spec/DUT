@@ -37,25 +37,33 @@ const weatherUI=(()=>{
    else if(panelKey==='weather'&&dom('weatherAdminHint')?.hidden===canPublish())refresh()
   }
  }
- async function publishWeather(value){
-  if(publishing||!canPublish()||!Object.hasOwn(climate.skyNames,value))return;
-  if(held()){toast('请先退出当前活动再更换全服天气。','hint');return}
+ function canSetSeason(){
+  return Number.isInteger(net.social()?.worldWeather?.seasonOffset)
+ }
+ async function publishSky(cmd,value){
+  if(publishing||!canPublish())return;
+  const changingSeason=cmd==='season';
+  if(changingSeason){
+   if(!canSetSeason()||!['0','1','2','3'].includes(String(value)))return
+  }else if(!Object.hasOwn(climate.skyNames,value))return;
+  if(held()){toast('请先退出当前活动再更换全服天色。','hint');return}
   const owner=net.status().id;
   publishing=true;
   if(panelKey==='weather')refresh();
   try{
-   const result=await net.act('setWeather',{weather:value});
+   const result=changingSeason?await net.act('setSeason',{season:+value}):await net.act('setWeather',{weather:value});
    if(!net.status().online||net.status().id!==owner)return;
-   if(!result.ok){toast(result.message||'天气未能同步，请重试。','hint',3500);return}
+   if(!result.ok){toast(result.message||'天色未能同步，请重试。','hint',3500);return}
    const report=result.worldWeather;
-   if(!report||report.weather!==value||!Number.isSafeInteger(report.revision))return;
+   if(!report||!Number.isSafeInteger(report.revision))return;
    acceptWeather(report);
    if(report.revision===climate.worldRevision){
-    toast(value==='auto'?'全服已恢复自动天气':'全服天气已切换为'+climate.skyNames[value],'check',2800);
+    // New hosts send one public notice to everyone, including the sender.
+    if(report.seasonOffset===undefined)toast('全服天气已切换为'+climate.skyNames[value],'check',2800);
     soundCue('tick')
    }
   }catch{
-   toast('全服天气未确认，请检查联机状态。','hint',3200)
+   toast('全服天色未确认，请检查联机状态。','hint',3200)
   }finally{
    publishing=false;
    if(panelKey==='weather')refresh()
@@ -111,7 +119,7 @@ const weatherUI=(()=>{
   '<p class="muted" id="skyNote"></p>'+scenicWalk.preview();
  }
  // Keep the original controls, scroll position and keyboard focus in place
- // while a preview expires or the season changes behind the handbook.
+ // while a shared setting or the season changes behind the handbook.
  function putAdminText(el,text){if(el.textContent!==text)el.textContent=text}
  function refresh(){
   const shared=climate.shared,show=source();
@@ -123,7 +131,7 @@ const weatherUI=(()=>{
   hint.hidden=!admin;
   if(admin){
    putAdminText(hint.querySelector('b'),adminText);
-   putAdminText(hint.querySelector('span'),publishing?'正在同步全服天气…':'下方六项天气对全服生效')
+   putAdminText(hint.querySelector('span'),publishing?'正在同步全服天色…':canSetSeason()?'天气和季节对全服生效':'下方六项天气对全服生效')
   }else{
    putAdminText(hint.querySelector('b'),'');putAdminText(hint.querySelector('span'),'')
   }
@@ -131,12 +139,12 @@ const weatherUI=(()=>{
   button.hidden=eventsUI.holdsLight()||(shared?!climate.previewing:climate.automatic);
   put('skyResume',shared?'恢复同步':'恢复自动');
   put('skyNote',eventsUI.holdsLight()?'活动期间使用专属天色，结束后自动恢复。':
-   admin?'全服当前为'+climate.skyNames[climate.worldWeather]+'。选「自动天气」恢复自然变化。季节和时段只在本机预览。':
-   shared?'手选只在本机预览，'+climate.previewMinutes+' 分钟后自动跟上校园的天色。':'手选只对本次漫游生效。下次入校，四季、天气和昼夜会自动变化。');
+   admin?'全服天气为'+climate.skyNames[climate.worldWeather]+'。'+(canSetSeason()?'换季后，游戏时间凌晨 4 点继续轮转。':'')+'时段设置只影响自己。':
+   shared?'个人设置不限时。点「恢复同步」或管理员切换天气、季节时，重新跟随全服。':'手选只对本次漫游生效。下次入校，四季、天气和昼夜会自动变化。');
   const values={sky:admin?climate.worldWeather:climate.weather,solar:climate.clock,season,period:climate.clock==='fixed'?period:-1};
   for(const el of dom('page').querySelectorAll('.sky-options button,.weather-swatch')){
    const {act,val}=el.dataset,yes=String(values[act])===val;
-   if(act==='sky')el.disabled=admin&&(publishing||held());
+   if(act==='sky'||act==='season')el.disabled=admin&&(publishing||held());
    if(el.getAttribute('aria-pressed')===String(yes))continue;
    el.setAttribute('aria-pressed',yes);
    if(el.classList.contains('weather-swatch')){
@@ -161,7 +169,7 @@ const weatherUI=(()=>{
   if(before!==season||preview!==climate.previewing)queueDraw()
  }
  function action(cmd,v){
-  if(cmd==='sky'&&canPublish()){publishWeather(v);return}
+  if(canPublish()&&(cmd==='sky'||cmd==='season'&&canSetSeason())){publishSky(cmd,v);return}
   if(cmd==='weather-resume'){
    if(eventsUI.holdsLight())return;
    modulesUI.day.manualTime();climate.resume()

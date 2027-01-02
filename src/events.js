@@ -378,7 +378,7 @@ const eventsUI=(()=>{
    s.third=walker.third;s.newThird=true;walker.third=true;
   }
   if(k==='snow'||k==='newyear'||k==='concert'){
-   if(campusWeather.previewing)campusWeather.resume();
+   // Borrow a personal sky too. A newer administrator decision still wins on return.
    s.atmosphere=campusWeather.capture();
    if(k!=='concert')season=3;
    setLighting(k==='snow'?0:3);campusWeather.restore();
