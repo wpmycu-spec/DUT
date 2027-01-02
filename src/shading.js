@@ -1299,11 +1299,17 @@ float shelterEdge(vec3 p){
   return max(d.y,.8660254*d.x+.5*d.y)-.8660254*uPavilionRoof.w;
  }
  q=p-uHallRoof.xyz;
- if(q.y<0.&&dot(q.xz,q.xz)<324.){
+ // The wing passages are offset from the main hall, with much lower
+ // ceilings. Keep the two courts under open sky right up to each lintel.
+ if(q.y<0.&&abs(q.z)<15.&&abs(q.x)<58.){
   float depth=dot(q.xz,uHallAxis.yx);
-  float side=abs(dot(q.xz,uHallAxis.xy*vec2(1.,-1.)));
-  return max(side-uHallAxis.z,max(depth-uHallAxis.w,-depth-uHallRoof.w));
+  float x=dot(q.xz,uHallAxis.xy*vec2(1.,-1.));
+  if(q.y< -2.25&&abs(x)>40.)
+   return max(min(abs(x+50.9),abs(x-54.36))-2.34,abs(depth+4.465)-4.15);
+  return max(abs(x)-uHallAxis.z,max(depth-uHallAxis.w,-depth-uHallRoof.w));
  }
+ if(p.y<4.85&&abs(p.z-34.909)<5.6)
+  return max(abs(p.x-65.03)-6.85,abs(p.z-34.909)-4.75);
  return 1.;
 }`;
 // Geometry checks can load these shaders without the play-session track map.
