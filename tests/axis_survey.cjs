@@ -26,6 +26,7 @@ const {B,walker:p,pressed,passable,floorAt,outdoorCeiling}=game;
 const east=31.95+(73.12-2.1)/24;
 const front=B.frame(-1.86,19.19,.0091);
 const links=[-50.9,54.36].map(x=>front.frame(x,-.46));
+const north=B.frame(-2.319,-18.716,Math.PI+.0091);
 const close=(a,b)=>assert(Math.abs(a-b)<1e-5,a+' ≠ '+b);
 
 // A horizontal sightline should cross both mouths and the low door
@@ -74,6 +75,15 @@ close(floorAt(64.71,east),1.19);
 close(floorAt(70.61,east),1.19);
 assert(!passable(59.62,east+2.72,.284),'楼梯两侧应封闭');
 assert(!passable(66.8,east-4.93,.284),'侧墙穿透');
+const roofs=B.data.buildings.find(o=>o.id===547580516).roofSections;
+assert(roofs.every(([p,y,clear=y])=>p.length>=3&&y>0&&clear>=y));
+assert(roofs.some(([,y])=>y>26)&&roofs.some(([,y])=>y>17&&y<18));
+assert(game.flightFloor(...north.pt(0,2.09))>5.96,'北入口檐口飞行穿透');
+for(const x of [-2.631,0,2.631]){
+  assert(!passable(...north.pt(x,1.39),.284),'北侧门扇碰撞缺失');
+  close(floorAt(...north.pt(x,2.153)),1.944);
+  close(floorAt(...north.pt(x,6.25)),0);
+}
 
 let runs=0,probes=0;
 function walk(from,to,hz,steps){
@@ -110,6 +120,8 @@ for(const hz of [30,60])for(const direction of [1,-1]){
     for(const q of links)run(q.pt(delta,10.211),q.pt(delta,-17.411),0);
     run([38.12,east+delta],[87.38,east+delta],14);
   }
+  for(const x of [-5.676,0,5.676])run(north.pt(x,7.774),north.pt(x,2.082),12);
+  for(const s of [-1,1])run(north.pt(s*13.219,.511),north.pt(s*7.677,.511),12);
 }
 
 // Flags belong to the graduation and welcome events. Their removal
@@ -124,4 +136,4 @@ for(const season of [0,1,2,3])for(festive of [false,true,false]){
   for(const side of [-1,1])for(let k=0;k<5;k++)
     assert(!passable(...garden.pt(side*(3.351+k*3.908),-12.364),.284));
 }
-console.log('主楼南北穿堂、东侧楼贯通门厅共 '+runs+' 次通行及 '+probes+' 次镜头复核，四季旗杆与活动显隐通过。');
+console.log('主楼两翼穿堂、东侧楼门厅及北面阶梯共 '+runs+' 次通行及 '+probes+' 次镜头复核，四季旗杆与活动显隐通过。');
