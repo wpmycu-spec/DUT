@@ -19,12 +19,41 @@ const base=terrain(-363,-324),west=B.frame(-406.7,-300.9,1.735,base);
 const stair=B.frame(-420.83,-266.91,0,base);
 const white=B.frame(-462,-374,.267,base),hedge=B.frame(-442.85,-326.8,1.9635,base);
 const local=(f,x,z)=>[(x-f.x)*f.c-(z-f.z)*f.s,(x-f.x)*f.s+(z-f.z)*f.c];
-const treads=[],step=Builder.prototype.step;
+// Record the actual dash polygons, including the extra triangles
+// created where their corners straddle one of the four-metre seams.
+const treads=[],step=Builder.prototype.step,paint=Builder.prototype.drape;
+let dashes=0;
+Builder.prototype.drape=function(p,c,m){
+  if(c==='#f0e9d6'&&m==='flat'){
+    for(const v of p){
+      const [x,y,z]=this.wp(v);
+      assert(abs(y-terrain(x,z)-.012)<.0001,'跑道线离地高度错误');
+    }
+    dashes++;
+  }
+  return paint.apply(this,arguments)
+};
 Builder.prototype.step=function(x,z,w,d,h){
   if(hypot(this.x-stair.x,this.z-stair.z)<.001&&d>2.38&&d<2.43)treads.push({x,z,w,d,h});
   return step.apply(this,arguments);
 };
-try{buildLake(B)}finally{Builder.prototype.step=step}
+try{buildLake(B)}finally{Builder.prototype.step=step;Builder.prototype.drape=paint}
+assert(dashes>100,'东岸虚线没有沿地形切分');
+let bankN=0,crest=0,abrupt=0;
+const circuit=B.lakeCircuit.p;
+for(let i=1;i<circuit.length;i++){
+  const [a,b]=circuit[i-1],[x,z]=circuit[i];
+  if(x< -333||z< -385||z> -246)continue;
+  for(const d of [-1,0,1]){
+    let h=terrain(a+d,b);
+    for(let k=1;k<=24;k++){
+      const y=terrain(a+d+(x-a)*k/24,b+(z-b)*k/24);
+      abrupt=max(abrupt,abs(y-h));crest=max(crest,y-base);h=y;bankN++
+    }
+  }
+}
+assert(bankN>3000&&crest>.25&&abrupt<.046,'东岸地形异常 '+[bankN,crest,abrupt]);
+console.log('东岸',bankN,'个样本，最高处相对湖底',crest.toFixed(3),'米，跑道线分段',dashes);
 assert.equal(treads.length,17,'两段石阶与中间平台');
 let clearance=Infinity,peak=0,samples=0;
 for(const {x,z,w,d,h} of treads){
@@ -102,6 +131,10 @@ for(const t of planted){
   assert(abs(x)>5&&abs(x)<8&&z< -10.2&&z> -11.6&&t.y>base+2.5,'树根须在花槽中');
 }
 const porch=B.frame(-348.65,-434.85,.08582,terrain(-349,-438));
+for(const t of treeList){
+  const [u,v]=local(porch,t.x,t.z);
+  assert(!(v>11&&v<30&&u> -33&&u< -10),'校友交流中心西廊前场有树干 '+[u,v])
+}
 for(const u of [-42,-41,-40]){
   assert(porch.free(u,4.15,.36),'雨棚斜撑堵住西侧通道');
   assert(flightFloor(...porch.pt(u,4.15))>=porch.y+4.78,'飞行未避开廊顶');
