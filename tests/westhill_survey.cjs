@@ -12,20 +12,26 @@ const ctx={
 const modules=['core','content','arrival','grading','fountains','terraces','xishan','dorms','shops',
   'blocks','avenue','extra','sports','lake','west','cycling','player','southroad','westwing','maincourt','mobility'];
 const program=modules.map(n=>read('src/'+n+'.js')).join('\n');
-const {B,log,east,stair,ginkgo,world,passable,floorAt,walker,pressed,travelSteps,lod}=Function(
+const {B,log,east,stair,ginkgo,world,passable,floorAt,walker,pressed,travelSteps,lod,signs}=Function(
   ...Object.keys(ctx),program+`
   fitStreetGrades();adjustXishanTerrain();adjustWestTerrain();indexCampusRoads();
   buildExtra(B);buildSports(B);buildXishan(B);buildLake(B);
   const log=buildDorms(B);
   buildShops(B);genericCampus(B);westApproach(B);buildTerraces(B);buildAvenue(B);
   return {B,log,east:eighthEntry(B),stair:eighthCrossing(B),ginkgo:seventhLane(B),
-    world,passable,floorAt,walker,pressed,travelSteps,lod:forcedLOD};
+    world,passable,floorAt,walker,pressed,travelSteps,lod:forcedLOD,signs};
 `)(...Object.values(ctx));
 assert.equal(lod,0);
 const hall=i=>log.halls.find(h=>h.i===i);
 for(const [i,n] of [[1,7],[3,6],[4,7],[7,6],[8,6],[20,6]])
   assert.equal(hall(i).levels,n,i+' 舍层数不符');
 const north=world.buildings.find(b=>b.id===543818289).p[2];
+const numbers=signs.filter(s=>s.text==='3'&&s.fg==='#bf2330'&&s.x< -400&&s.x> -500);
+assert(numbers.length>=2,'三舍北侧与山坡侧都要保留楼号');
+for(const plaque of numbers)for(const u of [-.5,0,.5]){
+  const y=B.g(plaque.x+u*plaque.w*Math.cos(plaque.a),plaque.z-u*plaque.w*Math.sin(plaque.a));
+  assert(plaque.y-plaque.h*.5>y,'三舍楼号被坡面掩埋');
+}
 assert(Math.abs(hall(3).base-B.g(...north))<.42,'三舍北侧不能有高出地面数米的假地下室');
 const west=log.gates.find(g=>g.i===3).wall;
 assert(Math.abs(hall(3).base+3.12-B.g(...west)-.382)<.01,'三舍西入口没有接到上一层');

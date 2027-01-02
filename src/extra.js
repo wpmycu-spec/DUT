@@ -1168,7 +1168,8 @@ function* assembleExtra(B){
       }
       // The parapet stops at the lobby opening. The flat section follows
       // the same crossfall as the drivable surface, including its west fork.
-      for(const [x0,x1] of [[51.56,81.86],[94.16,99.77]]){
+      // Leave the full four-metre north/south footway open at x≈53.7.
+      for(const [x0,x1] of [[56.2,81.86],[94.16,99.77]]){
         const n=Math.ceil((x1-x0)/2.03);
         const point=(x,h)=>[x,B.g(x,zAt(x)-s*3.19)+h,zAt(x)-s*3.19];
         for(let k=0;k<=n;k++){
@@ -1191,7 +1192,7 @@ function* assembleExtra(B){
     }
     // Paired stone stops at the two ends of the landing. No fixed post
     // on the line connecting the public roadway to the passage.
-    for(const x of [55.51,100.84])for(const s of S){
+    for(const x of [57.16,100.84])for(const s of S){
       const z=zAt(x)+s*1.49,h=B.g(x,z);
       B.cyl(x,h+.301,z,.168,.231,.631,'#d4d2ca',10,'granite');
       B.cyl(x,h+.552,z,.188,.201,.084,'#515953',10,'metal');

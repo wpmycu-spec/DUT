@@ -933,7 +933,12 @@ function* assembleResidences(B){
         const x=attic?(i===1?1:-1)*(w*.5-1.23):clamp(door.u,-w*.5+1.25,w*.5-1.25);
         unitNumber(f,x,stride*1.56,i);
       }else if(i!==1&&i!==4&&i!==12&&!balconies){
-        unitNumber(f,i===24&&f.c>0?0:-w*.241,4.68,i,1.811);
+        // No. 3 has a low north entrance, but the opposite gable meets
+        // the hill two floors higher. Seat the disc on the first exposed
+        // storey here, retaining its place between horizontal courses.
+        const x=i===24&&f.c>0?0:-w*.241;
+        const hill=i===3?Math.max(f.g(x-.61,.04),f.g(x,.04),f.g(x+.61,.04)):0;
+        unitNumber(f,x,4.68+Math.max(0,Math.ceil((hill-3.42)/stride))*stride,i,1.811);
       }
       if(attic||redSet)for(let j of [1,n-1])f.box(0,j*stride,.051,w,.174,.084,a.trim);
       return;
