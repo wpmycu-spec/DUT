@@ -24,7 +24,7 @@ const api=Function('THREE','WORLD','profile','navigator','matchMedia',code+`
   return oldFace.apply(this,arguments);
  };
  genericCampus(B);
- return {B,draws,panes,roofs,objects,forcedLOD,groundPaint,terrain,passable,
+ return {B,draws,panes,roofs,objects,signs,forcedLOD,groundPaint,terrain,passable,
   flightFloor,canTakeOff,floorAt,isRoad,walker,pressed,travelSteps,walkable};
 `)(T,world,profile,{maxTouchPoints:0},()=>({matches:false}));
 const {B,passable,flightFloor,floorAt,walker,pressed,travelSteps}=api;
@@ -33,6 +33,9 @@ assert.equal(api.forcedLOD,0);
 const corner=world.buildings.find(b=>b.id===300180523);
 const dining=world.buildings.find(b=>b.id===300184006);
 assert.equal(corner.l,3);
+assert.equal(corner.n,'1949咖啡厅');
+assert(api.signs.some(s=>s.text===corner.n&&s.w>3));
+assert(!api.signs.some(s=>s.text==='大工商店'));
 assert(Math.cos(corner.face)>.69&&Math.sin(corner.face)>.69,'lost diagonal entrance');
 assert.equal(dining.l,1);
 assert(Math.sin(dining.face)>.998,'dining entrance not on Mingde');

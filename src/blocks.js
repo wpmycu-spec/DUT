@@ -9,7 +9,7 @@ function blockType({k,n,l,c}){
  if(!c)return l>=7?'tower':'annex';
  if(/汽车实验室|机械工厂|铸造中心|起重实验室/.test(n))return 'workshop';
  if(/实验|研究所/.test(n))return 'lab';
- if(/食府|商店/.test(n))return 'shop';
+ if(/食府|商店|咖啡厅/.test(n))return 'shop';
  if(/活动中心|训练中心|浴池/.test(n))return 'hall';
  return n?'college':'annex'
 }
@@ -431,11 +431,12 @@ function blockRoof(edge,p,type,level,color,red,bare){
 }
 
 // Chuyang × Mingde. The clipped corner opens towards the crossing. North
-// of it a single low eave runs behind the marked parking bays. Keep the
-// game names; neither source map way contains a storey count.
+// of it a single low eave runs behind the marked parking bays. The map
+// extract predates the cafe name and contains no storey counts.
 // BV1GkmTzyERG 06:55–07:45 and campus/明德路商铺.md.
 function mingdeShopSite(B,info){
  if(info.id===300180523){
+  info.n='1949咖啡厅';
   // Keep the south and rear returns. Set back the splayed face to fit
   // the podium without moving the old shuttle marker or zebra.
   info.p=[[119.2,-144.8],[138.10,-145.1],[146.85,-153.8],[146.01,-167.2],
@@ -610,7 +611,18 @@ function mingdeCorner(B,info,site){
  f.box(0,3.729,2.307,width+.233,.763,.221,'#555450',0,'metal');
  f.box(0,3.379,2.446,width+.28,.118,.093,'#a59476',0,'metal');
  f.box(0,4.144,2.298,width+.344,.118,.314,'#c8b9a0');
- f.sign(0,3.781,2.449,4.374,.685,info.n,gold,null,0,'kai');
+ // Gold lettering and a round cup medallion on the dark fascia. All
+ // strokes stand clear of the metal, including where the trim returns.
+ f.sign(-2.036,3.772,2.492,3.236,.643,info.n,gold);
+ f.sign(1.946,3.772,2.492,2.971,.6,'COFFEE',gold);
+ const medallion=(i,r)=>[r*cos(TAU*i/24),3.768+r*sin(TAU*i/24),2.487];
+ for(let j=0;j<24;j++)
+  f.face([medallion(j,.311),medallion(j+1,.311),medallion(j+1,.263),medallion(j,.263)],gold,'metal');
+ f.face([[-.092,3.674,2.488],[.062,3.674,2.488],[.119,3.803,2.488],[-.147,3.803,2.488]],gold,'metal');
+ f.rod([-.14,3.64,2.488],[.123,3.64,2.488],.017,gold,6);
+ for(const a of [-.06,.03])f.rod([a,3.843,2.488],[a+.035,3.929,2.488],.016,gold,6);
+ f.rod([.11,3.788,2.488],[.17,3.757,2.488],.017,gold,6);
+ f.rod([.17,3.757,2.488],[.086,3.702,2.488],.017,gold,6);
  for(const s of [-1,1]){
   for(const x of [s*1.482,s*4.531]){
    f.box(x,1.573,2.031,.343,3.154,.393,stone);
@@ -618,7 +630,7 @@ function mingdeCorner(B,info,site){
    f.block(x,2.04,.433,.464);
    f.box(x,2.779,2.247,.161,.217,.085,'#f1d9ab',0,'lit');
   }
-  f.box(s*4.239,3.757,2.428,2.431,.037,.047,gold,0,'metal');
+  f.box(s*4.842,3.757,2.463,1.709,.037,.047,gold,0,'metal');
   f.box(s*3.166,3.139,1.388,.964,.051,.267,'#ffedc2',0,'lit');
   f.light(s*2.312,2.927,1.087,1.064);
  }
@@ -643,9 +655,13 @@ function mingdeCorner(B,info,site){
   }
   const board=f.frame(3.338,1.525,.147);
   board.box(0,.755,0,.781,1.343,.126,'#284c65');
-  board.box(0,.798,.071,.673,.969,.027,'#6e979d',0,'flat');
+  board.box(0,.798,.071,.673,.969,.027,'#315253',0,'flat');
   board.box(0,.11,0,.94,.224,.445,'#565853',0,'metal');
-  for(let i=0;i<4;i++)board.box(0,.61+i*.131,.102,.483-i*.054,.029,.014,'#eff2e5',0,'flat');
+  board.sign(0,1.103,.114,.491,.187,'1949',gold);
+  board.sign(0,.931,.114,.573,.102,'COFFEE','#ffedcb');
+  board.box(0,.823,.102,.472,.018,.014,gold,0,'metal');
+  for(const [i,name] of ['美式','拿铁','手冲'].entries())
+   board.sign(0,.704-i*.138,.114,.284,.101,name,'#f3ebd7');
   board.block(0,0,.963,.493);
  }finally{forcedLOD=old}
  // The apron runs to the kerb and continues south towards the old stop.
