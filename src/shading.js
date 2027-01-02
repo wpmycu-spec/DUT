@@ -1284,6 +1284,15 @@ float shelterEdge(vec3 p){
   vec2 door=lingxiLocal(lx);
   return max(abs(door.x)-10.98,abs(door.y+1.367)-3.983);
  }
+ // Lingxi west: daylight passes through the upper glass, precipitation
+ // stops there. Only the narrower pitched canopy extends into the square.
+ if(p.y<uLingxiRoof.z-2.846&&abs(lx.x+56.)<10.&&abs(lx.y+13.)<13.){
+  vec2 west=lingxiLocal(lx);
+  float high=max(abs(west.x)-10.075,abs(west.y+56.966)-5.645);
+  float low=p.y<uLingxiRoof.z-18.028-.12356*abs(west.x)?
+      max(abs(west.x)-4.354,abs(west.y+57.733)-5.999):1.;
+  return min(high,low);
+ }
  // The open training-hall passage and its western connector meet at
  // a stepped joint. Treat the shared span as a single continuous roof.
  vec2 t=p.xz-uTrainingFrame.xy;
