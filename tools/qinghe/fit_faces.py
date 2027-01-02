@@ -56,6 +56,31 @@ def mix(x,a,b):
 
 def bell(x): return np.exp(-x*x)
 
+def patrol_jaw(key,x,y,z):
+    """Blend the cheek into a wider jaw, keeping a short, rounded chin.
+
+    All distances are in the neutral 165 cm drawing space. Fit the lower
+    face *after* the individual eye and lip placement. The head-following
+    neck rings use this same function, including their hidden overlap.
+    """
+    male=key=='guard'
+    depth=86.0 if male else 87.7
+    a=np.abs(x)
+    h=-y
+    # The lower rim contracts more quickly on Su Lan's original model.
+    # Move the lateral walls, leaving the lips and philtrum stationary.
+    flank=mix(a,9.,41.)*mix(a,95.,64.)
+    fullness=mix(h,18. if male else 14.,62.)*mix(h,95.,73.)
+    front=mix(z,-36.,32.)
+    width=(5.1 if male else 7.1)*flank*fullness*front
+    # The slope of the vertical map gets shallower towards the base of
+    # the chin. Keep it strictly positive to avoid folding the underside.
+    t=np.clip((h-47.)/(depth-47.),0.,1.05)
+    low=t**(2.65 if male else 2.22)
+    rise=(8.2 if male else 9.7)*low
+    tip=bell(a/29.)*mix(z,33.,72.)
+    return x+np.sign(x)*width, y+rise, z-low*tip*(1.9 if male else 2.4)
+
 def projected(p,key,part):
     # Local meridians respect the socket, locks and accessory seams. The iris,
     # brow, lid, sphere and frame live in the same field as their face.
@@ -149,6 +174,8 @@ def projected(p,key,part):
             # semicircle. The upper and lower rims still share both tips.
             yy+=orbital*(1.08*bell((h-19.)/7.8)*bell((a-cx)/18.)+.034*(a-cx))
             yy-=1.28*orbital*mix(y,20.,30.)*bell((a-49.)/12.)
+    if key in ('guard','guardF'):
+        xx,yy,zz=patrol_jaw(key,xx,yy,zz)
     out=np.column_stack((xx,yy,zz))
     return out
 
