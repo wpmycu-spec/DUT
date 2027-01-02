@@ -10,7 +10,7 @@ const profile={walked:0,cycled:0,pace:4.9};
 const scene=Function('THREE','WORLD','navigator','matchMedia','profile',source+`
  let elapsed=0,indoor='',guards=[];
  fitStreetGrades();adjustXishanTerrain();adjustWestTerrain();indexCampusRoads();
- const result=[],oldFace=polygonFace,oldBox=Builder.prototype.box;
+ const result=[],oldFace=polygonFace,oldBox=Builder.prototype.box,oldCyl=Builder.prototype.cyl;
  for(const b of world.buildings){
   alignNorthFootprint(b);
   const p=b.p;
@@ -18,20 +18,24 @@ const scene=Function('THREE','WORLD','navigator','matchMedia','profile',source+`
   if(b.p!==p)throw Error('reapplied footprint '+b.id);
   const shell=markPoly(objects,p);
   if(!/^大工东山(5|9|10|11|15)栋$/.test(b.n))continue;
-  const faces=[],boxes=[];
+  const faces=[],boxes=[],pipes=[];
   polygonFace=function(p,c,m){
    faces.push({p,m,lod:forcedLOD});
    return oldFace.apply(this,arguments)
   };
-  Builder.prototype.box=function(x,y,z,w,h,d){
-   boxes.push({p:this.wp([x,y,z]),w,h,d});
+  Builder.prototype.box=function(x,y,z,w,h,d,c,a=0){
+   boxes.push({p:this.wp([x,y,z]),w,h,d,yaw:this.a+a});
    return oldBox.apply(this,arguments)
+  };
+  Builder.prototype.cyl=function(x,y,z,r0,r1,h){
+   pipes.push({p:this.wp([x,y,z]),h});
+   return oldCyl.apply(this,arguments)
   };
   try{
    if(!northBuilding(B,b,bounds(p)))throw Error('missing building '+b.id)
-  }finally{polygonFace=oldFace;Builder.prototype.box=oldBox}
+  }finally{polygonFace=oldFace;Builder.prototype.box=oldBox;Builder.prototype.cyl=oldCyl}
   if(forcedLOD)throw Error('leaking near detail '+b.id);
-  result.push({b,shell,faces,boxes});
+  result.push({b,shell,faces,boxes,pipes});
  }
  beichenPaintedFence=()=>{};
  beichenRoad(B);eastNeighborhood(B);
@@ -50,12 +54,48 @@ const expected=new Map([
 ]);
 const near=(a,b,r,label)=>assert(Math.abs(a-b)<r,label+' '+a+' expected '+b);
 const dist=(u,v)=>Math.hypot(u[0]-v[0],u.at(-1)-v.at(-1));
-let faceCount=0,boxCount=0;
+// Group same-facing rectangles in the local axes of each building.
+// Shared edges are fine. Shared *areas* let the depth test alternate
+// between a sill and a step, or the underside of a header and its reveal.
+function checkPlanes(frame,faces,boxes,label){
+ const groups=new Map();
+ const local=([x,y,z])=>[(x-frame.x)*frame.c-(z-frame.z)*frame.s,y,
+  (x-frame.x)*frame.s+(z-frame.z)*frame.c];
+ function put(k,sign,level,lo,hi){
+  const key=[k,sign,Math.round(level*1e6)].join('/'),other=groups.get(key)||[];
+  const u=(k+1)%3,v=(k+2)%3;
+  for(const [a,b] of other){
+   const overlap=i=>Math.min(b[i],hi[i])-Math.max(a[i],lo[i]);
+   if(overlap(u)>.0001&&overlap(v)>.0001)assert.fail(label+' coplanar faces '+[key,lo,hi,a,b]);
+  }
+  other.push([lo,hi]);groups.set(key,other);
+ }
+ for(const {p} of faces){
+  if(p.length!==4)continue;
+  const q=p.map(local),[a,b,c]=q;
+  const lo=a.map((_,i)=>Math.min(...q.map(x=>x[i]))),hi=a.map((_,i)=>Math.max(...q.map(x=>x[i])));
+  const k=lo.findIndex((x,i)=>hi[i]-x<1e-6);
+  if(k<0)continue;
+  const u=(k+1)%3,v=(k+2)%3;
+  const cross=(b[u]-a[u])*(c[v]-a[v])-(c[u]-a[u])*(b[v]-a[v]);
+  if(Math.abs(Math.abs(cross)-(hi[u]-lo[u])*(hi[v]-lo[v]))<1e-7)put(k,Math.sign(cross),lo[k],lo,hi);
+ }
+ for(const {p,w,h,d,yaw} of boxes){
+  if(Math.abs(Math.sin(2*(yaw-frame.a)))>1e-6)continue;
+  const c=local(p),size=Math.abs(Math.cos(yaw-frame.a))>.5?[w,h,d]:[d,h,w];
+  const lo=c.map((x,i)=>x-size[i]/2),hi=c.map((x,i)=>x+size[i]/2);
+  for(let k=0;k<3;k++){
+   put(k,-1,lo[k],lo,hi);put(k,1,hi[k],lo,hi);
+  }
+ }
+}
+let faceCount=0,boxCount=0,doorRise=0,flues=0;
 assert.equal(result.length,5);
-for(const {b,shell,faces,boxes} of result){
+for(const {b,shell,faces,boxes,pipes} of result){
  const [x,z,w,d,lights,grilles,stacks]=expected.get(b.id);
  const [nw,sw]=b.p,ne=b.p.at(-1);
  const l=b.n,frame=scene.B.frame((nw[0]+ne[0])/2,(nw[1]+ne[1])/2,-Math.atan2(ne[1]-nw[1],ne[0]-nw[0]));
+ checkPlanes(frame,faces,boxes,l);
  assert.equal(b.l,3,l);
  near(nw[0],x,.02,l);near(nw[1],z,.02,l);
  near(dist(nw,ne),w,.02,l);near(dist(nw,sw),d,.02,l);
@@ -79,7 +119,10 @@ for(const {b,shell,faces,boxes} of result){
  const midsurface=terrain(...frame.pt(0,d/2));
  assert(ridge-midsurface>11.7&&ridge-midsurface<13.1,l+' height');
  assert.equal(boxes.filter(({p,d})=>d===1.051&&p[1]>ridge).length,stacks,l+' stacks');
- const highest=Math.max(...boxes.map(({p,h})=>p[1]+h*.5),ridge);
+ const tops=pipes.filter(({p,h})=>p[1]>ridge&&h>.1);
+ assert.equal(tops.length,[1384290196,1384290197].includes(b.id)?stacks*2:0,l+' chimney pipes');
+ flues+=tops.length;
+ const highest=Math.max(...boxes.concat(pipes).map(({p,h})=>p[1]+h*.5),ridge);
  assert(flightFloor(...frame.pt(0,d/2))>=highest,l+' flight through chimney');
  assert(shell.p===b.p&&shell.roof>=highest,l+' stale occupancy');
  const windows=faces.filter(({m,p})=>['glass','smokedGlass'].includes(m)&&p.length===4);
@@ -87,6 +130,8 @@ for(const {b,shell,faces,boxes} of result){
  assert.equal(front.length,3*lights,l+' south lights');
  const north=windows.filter(({p})=>p[0][0]>p[1][0]+.8&&p[2][1]-p[0][1]<1);
  assert.equal(north.length,grilles,l+' decorative lights on the landings');
+ const open=windows.filter(({p})=>Math.abs(p[1][0]-p[0][0])>.48&&Math.abs(p[1][2]-p[0][2])>.19);
+ assert.equal(open.length,b.id===1384290190?2:b.id===1384290191?1:0,l+' open casements');
  for(const {p} of windows){
   for(const [u,y,v] of p)assert(y>=terrain(u,v)+.05,l+' window intersects grade '+[u,v]);
  }
@@ -96,6 +141,16 @@ for(const {b,shell,faces,boxes} of result){
   const treads=boxes.filter(t=>t.h===.189);
   assert.equal(treads.length,72,'No. 11 twin stair stacks');
   for(const s of [-1,1])assert(!frame.free(s*17,-.63),'walk through stairs');
+  for(const s of [-1,1])for(const dx of [-.22,0,.22]){
+   const u=s*12.824+dx;
+   let y=frame.floor(u,-3.12);
+   for(let j=1;j<=132;j++){
+    const v=-3.12+.02*j,next=frame.floor(u,v);
+    assert(frame.free(u,v,.36),'No. 11 stair pier blocks the door');
+    doorRise=Math.max(doorRise,Math.abs(next-y));y=next;
+   }
+  }
+  assert(doorRise<.16,'No. 11 entrance step '+doorRise);
  }
  for(const {p} of faces){
   const v=p.map(q=>new T.Vector3(...q));
@@ -144,4 +199,4 @@ for(const route of routes)for(const hz of [30,60])for(const bike of [false,true]
  runs++;
 }
 assert(peak>.1&&peak<.21,'stair discontinuity '+peak);
-console.log('PASS Dongshan houses, entry grades, flight, walks and rides',{runs,peak,faceCount,boxCount});
+console.log('PASS Dongshan houses, entry grades, flight, walks and rides',{runs,peak,doorRise,flues,faceCount,boxCount});

@@ -191,15 +191,32 @@ function dongshanPanel(f,left,right,low,high,z,colour,material='stone'){
 }
 function dongshanWall(f,width,home,bays,finish='brick'){
  const {eave,brick,num}=home,colour=finish==='brick'?brick:'#ae7e66';
+ const north=f.c<-.99,classic=num===5||num===9||num===10;
+ const gallery=north&&num===11;
  const plinth=num===11?.4:num===15?.55:.79;
  const stone=num===5?'#c4b49a':'#a89985',trim='#dbcfb7';
  const shades=['#4a5f68','#4e636a','#486170','#58686c','#3e535c','#55646a'];
  const previous=forcedLOD,draw=randomSeed(round(521*f.x)+round(991*f.z));
- function pier(l,r,b,t){
+ function pier(l,r,b,t,underWindow=false){
   if(r-l<.001)return;
-  if(b<plinth)dongshanPanel(f,l,r,b,min(t,plinth),0,stone);
-  if(b<plinth&&t>=plinth)f.box((l+r)/2,plinth-.06,.018,r-l-.002,.12,.166,trim);
-  dongshanPanel(f,l,r,max(b,plinth),t,0,colour,finish);
+  // Sheets 15/21/23: a lighter rendered foot below the brown belt,
+  // not large square stone tiles. No. 11 has plaster spandrels between
+  // the continuous corridor lights; the brick piers stay exposed.
+  if(b<plinth){
+   const course=plinth-.422;
+   dongshanPanel(f,l,r,b,min(t,course),0,'#b8ad97','granite');
+   dongshanPanel(f,l,r,max(b,course),min(t,plinth),0,stone,'granite');
+  }
+  // Stop the projecting course at the masonry face. A back lip would
+  // intersect the return on the gable and put both caps on one plane.
+  if(b<plinth&&t>=plinth){
+   const start=home.innerEnd===-1?max(l,-width/2+.101):l;
+   const end=home.innerEnd===1?min(r,width/2-.101):r;
+   f.box((start+end)/2,plinth-.06,.0505,end-start-.002,.12,.101,trim);
+  }
+  const band=gallery&&underWindow&&b>2.1;
+  dongshanPanel(f,l,r,max(b,plinth),t,0,band?'#b6b0a0':colour,band?'granite':finish);
+  if(band)f.box((l+r)*.5,b+.208,.031,r-l-.004,.104,.094,'#9f9b90',0,'granite')
  }
  let edge=-width*.5;
  try{
@@ -208,8 +225,8 @@ function dongshanWall(f,width,home,bays,finish='brick'){
    pier(edge,l,-2.46,eave);
    let y=-2.46;
    for(const [s,t,kind,columns] of openings){
-    pier(l,r,y,s);
-    const door=kind==='door',grille=kind==='grille',depth=door?.221:grille?.062:.149;
+    pier(l,r,y,s,kind==='corridor');
+    const door=kind==='door',grille=kind==='grille',depth=door?.221:grille?.129:.149;
     const dark=door?'#675245':'#756459';
     f.face([[l,s,0],[l,s,-depth],[l,t,-depth],[l,t,0]],dark);
     f.face([[r,s,-depth],[r,s,0],[r,t,0],[r,t,-depth]],'#917460');
@@ -219,28 +236,50 @@ function dongshanWall(f,width,home,bays,finish='brick'){
      dongshanDoor(f,x,w,s,t,depth,num);
     }else if(grille){
      dongshanLattice(f,x,w,s,t,depth);
+    }else if(kind==='infill'){
+     // The pale blocked ground-floor openings in the survey remain
+     // inside their reveals. No reflective or lit pane underneath.
+     const tone=['#aca99f','#9f9e99','#b2afa4'][floor(3*draw())];
+     dongshanPanel(f,l,r,s,t,-depth,tone,'granite');
+     f.box(x,s-.046,.004,w+.102,.113,.166,'#9d9280');
     }else{
      // A single sheet keeps the courtyard reflection continuous across
      // muntins. Physical sills, header bricks and grilles are near detail.
-     dongshanPanel(f,l,r,s,t,-depth,shades[floor(shades.length*draw())],draw()<.37?'smokedGlass':'glass');
-     const rail=kind==='corridor',paint=rail?'#b9b7a8':draw()>.59?'#c4c4b7':'#d6cdb8';
+     const rail=kind==='corridor',ajar=kind==='ajar',paired=kind==='paired'||ajar;
+     const bar=mix(s,t,rail?.76:paired?.744:.684);
+     const glass=shades[floor(shades.length*draw())],finish=draw()<.37?'smokedGlass':'glass';
+     if(ajar){
+      // The transom stays put. Cut the opening out of the backing pane
+      // so the open casement never coincides with a second sheet of glass.
+      const sash=f.frame(r-.035,.026-depth,.417);
+      dongshanPanel(f,l,r,bar,t,-depth,glass,'curtainedGlass');
+      dongshanPanel(f,l,x,s,bar,-depth,glass,finish);
+      dongshanPanel(f,x,r,s,bar,-depth,'#292c2c','flat');
+      dongshanPanel(sash,.052-w/2,-.009,s+.029,bar-.029,0,glass,'glass');
+      for(const u of [.05-w/2,-.012])sash.box(u,(s+bar)/2,.011,.049,bar-s,.062,'#c6c2b5',0,'wood');
+      for(const y of [s+.036,bar-.038])sash.box(.02-w/4,y,.011,w/2-.075,.067,.066,'#dbd3c6',0,'wood')
+     }else dongshanPanel(f,l,r,s,t,-depth,glass,finish);
+     const paint=rail?'#b9b7a8':paired?'#e2e1d9':draw()>.59?'#c4c4b7':'#d6cdb8';
      forcedLOD=1;
      f.box(x,s-.037,.028,w+.146,.09,.206,'#c5b9a3');
      const z=.024-depth;
      for(const u of [l+.031,r-.031])dongshanPanel(f,u-.032,u+.032,s,t,z,paint,'wood');
      for(let i=1;i<columns;i++){
       const u=l+i*w/columns,radius=i*2===columns?.031:.021;
-      dongshanPanel(f,u-radius,u+radius,s,t,z,paint,'wood')
+      dongshanPanel(f,u-radius,u+radius,s,paired?bar:t,z,paint,'wood')
      }
-     for(const u of [s+.029,mix(s,t,rail?.76:.684),t-.035])
+     for(const u of [s+.029,bar,t-.035])
       dongshanPanel(f,l,r,u-.032,u+.032,z+.012,paint,'wood');
      forcedLOD=2;
-     if(!rail&&w>=1.24&&num!==11)dongshanPanel(f,l,r,t,t+.177,.009,colour,'soldier');
-     for(const v of rail?[.26,.51]:[.193,.411]){
+     if(!rail&&w>=1.24&&classic&&s<6.5){
+      const h=min(.177,eave-t);
+      f.box(x,t+h/2,.018,w,h,.036,colour,0,'soldier');
+     }
+     for(const v of paired?[]:rail?[.26,.51]:[.193,.411]){
       const u=mix(s,t,v);
       dongshanPanel(f,l,r,u-.012,u+.012,z+.009,'#a9a999','wood')
      }
-     if(num===5&&s<1.24&&w>1.2){
+     if(num===5&&s<1.24&&w>1.2&&!paired){
       for(let k=1;k<9;k++){
        const u=l+w*k/9;
        dongshanPanel(f,u-.013,u+.013,s,s+1.31,-.048,'#625c51','metal')
@@ -260,35 +299,39 @@ function dongshanWall(f,width,home,bays,finish='brick'){
 // The landing panels use two 套方锦纹 grilles, each composed of a central
 // square with four offset corner keys. They are not extra full storeys.
 function dongshanLattice(f,x,w,s,t,d){
- const h=t-s,y=(s+t)/2,shade='#ccc1a8',half=w/2;
+ const h=t-s,y=(s+t)/2,shade='#b2ab97',half=w/2;
  dongshanPanel(f,x-half,x+half,s,t,-d,'#403c37','smokedGlass');
  for(const a of [-1,1]){
-  f.box(x+a*(half+.035),y,.008,.09,h+.178,.137,shade);
-  f.box(x,y+a*(h/2+.047),.018,w+.13,.102,.161,shade);
+  f.box(x+a*(half+.061),y,.012,.127,h+.244,.194,shade,0,'granite');
+  f.box(x,y+a*(h/2+.061),.012,w-.005,.123,.194,shade,0,'granite');
  }
  f.box(x,y,-.015,.057,h,.084,shade);
  const old=forcedLOD;forcedLOD=2;
  for(const side of [-1,1]){
   const c=x+side*w*.25;
-  for(const i of [-1,1])for(const j of [-1,1]){
-   const l=c+i*.127,b=y+j*.127;
-   dongshanPanel(f,min(l,c),max(l,c),b-.018,b+.018,.011,shade);
-   dongshanPanel(f,l-.018,l+.018,min(b,y),max(b,y),.011,shade);
-   const a=c+i*.25,v=y+j*.25;
-   dongshanPanel(f,a-.016,a+.016,min(y,v),max(y,v),.012,shade);
-   dongshanPanel(f,min(c,a),max(c,a),v-.016,v+.016,.012,shade);
-   dongshanPanel(f,min(l,c+i*half*.5),max(l,c+i*half*.5),y+j*.076-.016,y+j*.076+.016,.018,shade);
-   dongshanPanel(f,c+i*.076-.016,c+i*.076+.016,min(b,y+j*h*.5),max(b,y+j*h*.5),.018,shade)
+  // Model the two orthogonal sets of rods on different planes. The
+  // stepped ends interlock instead of stacking coplanar corner decals.
+  const brass='#d6c8a9';
+  for(const i of [-1,1]){
+   const u=c+i*.119,v=y+i*.119;
+   dongshanPanel(f,c-.348,c+.348,v-.016,v+.016,-.027,brass,'metal');
+   dongshanPanel(f,u-.016,u+.016,s,t,-.055,brass,'metal');
+   for(const j of [-1,1]){
+    const l=c+i*.242,b=y+j*.242;
+    dongshanPanel(f,min(l,u)-.017,max(l,u)+.017,b-.016,b+.016,-.027,brass,'metal');
+    dongshanPanel(f,l-.016,l+.016,min(b,y+j*.119),max(b,y+j*.119),-.055,brass,'metal');
+   }
   }
  }
  forcedLOD=old;
 }
 function dongshanDoor(f,x,w,s,t,d,num){
  const a=f.frame(x,0,0,s),h=t-s,trim='#d0c5ac';
+ const enamel=num===5?'#bba573':num===10?'#486f75':num===9?'#41575c':'#825f48';
  dongshanPanel(a,-w/2,w/2,0,h,-d,'#624439','wood');
  for(const side of [-1,1]){
   const u=side*w/4;
-  for(let k=0;k<3;k++)a.box(u,(k+.5)*h/3,.027-d,w*.457,h*.287,.044,k?'#825f48':'#785643',0,'wood');
+  for(let k=0;k<3;k++)a.box(u,(k+.5)*h/3,.027-d,w*.457,h*.287,.044,enamel,0,'wood');
   a.box(side*(w/2+.091),h/2,.025,.196,h+.082,.153,trim);
   a.box(side*.089,1.046,.118-d,.029,.248,.063,'#afa17b',0,'metal');
   for(const y of [.944,1.148])a.box(side*.089,y,.078-d,.041,.04,.104,'#b2a280',0,'metal');
@@ -297,8 +340,9 @@ function dongshanDoor(f,x,w,s,t,d,num){
   a.box(0,h+.12,.05,w+.49,.245,.317,trim);
   return
  }
+ a.box(0,.091,.001,w+.102,.181,.317,'#81766a',0,'granite');
  const wall='#938470',y=h+.586;
- a.box(0,y,.055,w+.223,.919,.172,wall);
+ a.box(0,y,.055,w+.223,.919,.172,wall,0,'granite');
  a.box(0,h+.086,.104,w+.514,.184,.419,'#d4ccb9');
  a.box(0,h+.979,.096,w+.411,.139,.349,trim);
  a.box(0,h+1.087,.118,w+.524,.091,.457,'#c6b89e');
@@ -312,7 +356,8 @@ function dongshanDoor(f,x,w,s,t,d,num){
  for(const dir of [-1,1]){
   for(let i=1;i<shape.length;i++){
    const [u,v]=shape[i-1],[p,q]=shape[i],l=u*dir,r=p*dir;
-   dongshanPanel(a,min(l,r)-.016,max(l,r)+.016,y+min(v,q)-.015,y+max(v,q)+.015,.155+i%2*.002,'#e1d7c3');
+   dongshanPanel(a,min(l,r)-(min(l,r)===0?0:.016),max(l,r)+(max(l,r)===0?0:.016),
+    y+min(v,q)-.015,y+max(v,q)+.015,.155+i%2*.002,'#e1d7c3');
   }
  }
  forcedLOD=old;
@@ -336,7 +381,8 @@ function dongshanBalcony(f,x,y,width,kind,glazed=false){
  a.box(0,.456,d-.046,width,.896,.122,cap);
  const old=forcedLOD;
  for(const side of [-1,1]){
-  a.box(side*(w-.066),.456,d*.447,.132,.895,d*.88,cap);
+  const end=kind===11?d-.107:d*.887;
+  a.box(side*(w-.066),.456,(end+d*.007)*.5,.132,.895,end-d*.007,cap);
   if(kind!==11)a.box(side*(w-.093),.54,d-.06,.18,1.094,.174,chalk);
   if(glazed){
    a.box(side*(w-.032),1.886,d*.49,.065,1.982,d*.98,'#596667',0,'glass');
@@ -354,7 +400,7 @@ function dongshanBalcony(f,x,y,width,kind,glazed=false){
    const u=width*(i/15-.5);
    dongshanPanel(a,u-.016,u+.016,.073,.824,d+.026,'#958d7f','metal');
   }
-  a.box(0,.498,d+.026,width,.046,.037,base);
+  a.box(0,.498,d+.026,width-.024,.046,.037,base);
  }else{
   for(const side of [-1,1]){
    const u=w*.433*side;
@@ -386,6 +432,8 @@ function dongshanGable(f,home,side){
  bays.push(dongshanBay(room,classic?1.46:1.641,3,'room',classic?1.916:1.541,.908,pitch));
  if(classic)bays.push(dongshanBay(side*.81,.805,2,'room',.804,1.337));
  dongshanWall(g,d,home,bays,num===9&&side===1?'stone':'brick');
+ if(num===5&&side===1)g.sign(3.613,4.271,.053,.417,.503,'5','#ebdfbc');
+ if(num===11&&side===-1)g.sign(-1.974,3.32,.046,.733,.451,'11','#ede3ce');
  const trim=classic?'#d8ccb7':'#bca988';
  g.face([[-r,eave,0],[r,eave,0],[0,ridge,0]],brick,'brick');
  g.box(0,eave-.167,0,d+.206,.17,.235,trim);
@@ -395,6 +443,15 @@ function dongshanGable(f,home,side){
   g.beam([0,ridge-.02,.076],[dir*(r+.386),eave-dy-.02,.076],.326,.077,'#d7cbb1','stone');
  }
  if(classic){
+  // The small square bathroom lights have a pronounced stone casing
+  // independent of the balcony beside them (DL-GX-122-01, east face).
+  for(let j=0;j<3;j++){
+   const x=side*.81,y=1.739+j*3.16;
+   for(const s of [-1,1]){
+    g.box(x+s*.463,y,.031,.116,1.052,.229,'#cabb9f',0,'granite');
+    g.box(x,y+s*.462,.031,.806,.119,.229,'#cabb9f',0,'granite');
+   }
+  }
   for(const j of [1,2])dongshanBalcony(g,room,j*pitch+.24,2.19,num,num===9||num===10&&side===1&&j===2);
   const y=ridge-.961;
   const diamond=[[0,y-.429,.02],[.92,y,.02],[0,y+.429,.02],[-.92,y,.02]];
@@ -407,6 +464,18 @@ function dongshanGable(f,home,side){
  }else if(num===11){
   dongshanPanel(g,-.391,.391,eave+.46,eave+1.69,.012,'#585145','flat');
   for(let i=0;i<9;i++)g.box(0,eave+.53+i*.13,.061,.769,.046,.094,'#ba9959',0,'wood');
+  // Yellow fascia boards, projecting gable soffit and rafters in the
+  // detail plate. Follow the actual slope to the longer south eave.
+  for(const j of [-1,1]){
+   const run=r+.369+(j===-side?.68:0),drop=run*(ridge-eave)/r;
+   g.beam([0,ridge-.121,.548],[j*run,ridge-drop-.121,.548],.127,.267,'#c69c48','wood');
+   const old=forcedLOD;forcedLOD=2;
+   for(let k=0;k<14;k++){
+    const u=(k+.5)/14;
+    g.box(j*u*run,ridge-u*drop-.081,.277,.091,.169,.532,'#6a5037',0,'wood')
+   }
+   forcedLOD=old;
+  }
  }else{
   g.box(0,6.402,.026,d+.026,.179,.148,trim);
   g.sign(side*1.83,5.498,.028,.812,.712,'15','#eee4c8')
@@ -455,10 +524,15 @@ function dongshanRoof(f,home){
   f.box(x,(base+top)*.5,z,cap,top-base,.963,'#925a44',0,'brick');
   f.box(x,top,z,cap+.099,.098,1.051,'#866c57');
   const previous=forcedLOD;forcedLOD=1;
-  for(const j of [-1,1])f.box(x,top+.053,z+j*.223,cap*.594,.023,.303,'#483c35',0,'flat');
+  for(const j of [-1,1]){
+   if(num===5||num===15){
+    f.cyl(x,top+.168,z+j*.223,.098,.106,.327,'#706457',8,'metal');
+    f.cyl(x,top+.329,z+j*.223,.076,.076,.02,'#423832',8,'flat');
+   }else f.box(x,top+.053,z+j*.223,cap*.594,.023,.303,'#483c35',0,'flat');
+  }
   forcedLOD=previous;
  }
- return ridge+.54
+ return ridge+(num===5||num===15?.875:.54)
 }
 
 // The stoop ends on the local grade, not the mean elevation of a long
@@ -469,10 +543,10 @@ function dongshanStoop(f,x,num){
  const n=clamp(Math.ceil(-toe/.156),1,8),run=.317*n;
  for(let i=0;i<n;i++){
   const z=.466+i*.317,y=min(0,toe)*i/n;
-  a.box(0,y-.391,z,w,.782,.32,'#b6aa96');
+  a.box(0,y-.391,z,w,.782,.317,'#b6aa96');
   a.step(0,z,w,.32,y);
  }
- a.box(0,-.358,.116,w,.716,.381,'#afa38f');
+ a.box(0,-.358,.15375,w,.716,.3075,'#afa38f');
  a.step(0,.116,w,.381,0);
  a.clear(0,1.81,w+.83,4.45);
  a.path([[0,run+.18],[0,num===5?7.1:num===15?10.69:4.87]],w+.34,'paving')
@@ -489,7 +563,22 @@ function dongshanClassic(f,home){
    bays.push({x,w:1.493,openings});
    doors.push(x);
    dongshanStoop(north,x,num);
-  }else bays.push(dongshanBay(x,1.386,3,'room',1.918,.991));
+  }else{
+   const bay=dongshanBay(x,1.386,3,'room',1.918,.991);
+   // The orthographic elevations show the original grid. Field photos
+   // on plates 15, 21 and 23 also show replacement two-leaf sashes and
+   // several infilled openings, specifically on the north ground floor.
+   for(let j=0;j<3;j++){
+    if((short&&[3,4,9].includes(i)||num===9&&i<=9||num===10&&i%3===1)&&!j)
+     bay.openings[j][2]='infill';
+    else if(!short||(i+2*j)%4===0){
+     const ajar=num===9&&(i===5&&j===1||i===13&&j===2)||num===10&&i===9&&j===2;
+     bay.openings[j][2]=ajar?'ajar':'paired';
+     bay.openings[j][3]=2;
+    }
+   }
+   bays.push(bay);
+  }
  }
  dongshanWall(north,w,home,bays);
  const centres=short?[.032,.096,.198,.290,.394,.468]:
@@ -508,49 +597,84 @@ function dongshanClassic(f,home){
  }
  return north.frame(doors[1],0)
 }
-// Twin exterior stair stacks on No. 11. Each upper flight crosses back
-// over the lower one, with a half-landing and a continuous solid parapet.
-// The former housing has no playable interior. Keep its access footprint
-// outside the public footway, just as for an enclosed stair tower.
+// No. 11. Each exterior stair stack lands in front of the corresponding
+// gallery door. The street rises to the east; only the lower flight and
+// threshold change elevation. The gallery slabs stay level along the block.
 function dongshanStair(north,side){
  const pitch=2.994,start=side*21.13,dx=-side;
- const flight=2.907,d=1.413,hop=1.241,span=2*flight+hop;
- const apron=1.416,stone='#b4ae99',cap='#dacfba',a=north.frame(start,0);
- const pad=(x,y,w)=>a.box(x*dx,y-.104,d/2,w,.208,d,stone);
- a.block(dx*span/2,d/2,span+apron*2,d+.076);
+ const d=1.413,hop=1.241,apron=1.535,doorX=12.824;
+ const span=abs(start)-doorX-apron/2,flight=(span-hop)/2;
+ const stone='#b8afa0',cap='#cfc4ac',a=north.frame(start,0);
+ const landing=a.frame(-dx*apron,d/2,side*PI/2);
+ const base=max(0,...[-.68,0,.68].map(u=>landing.g(u,0)+.072));
+ const levels=[base,(pitch+base)/2,pitch,1.5*pitch,2*pitch];
+ const pad=(x,y,w)=>a.box(x*dx,y-.104,d/2,w,.208,d,stone,0,'granite');
+ // Keep the ground floor accessible below the upper landing. The flight
+ // itself is scenery and the adjacent masonry pier remains solid.
+ a.block(dx*(span-apron+.186)*.5,d/2,span+apron+.186,d+.076);
  for(const x of [0,flight+hop*.5,span]){
-  const low=min(-.16,a.g(x*dx,d)-.223),top=x===0?pitch:x===span?2*pitch:1.5*pitch;
-  for(const z of [.182,d-.204])a.box(x*dx,(low+top)*.5,z,.36,top-low,.324,'#985d46',0,'brick');
- }
- for(const [u,v] of [[-apron,0],[flight,flight+hop],[span,span+apron]]){
-  const x=(u+v)/2;
-  for(const j of [0,1]){
-   const y=(j+(u<0?0:u===span?1:.5))*pitch;
-   pad(x,y,v-u);
-   a.box(dx*x,y+.468,d-.024,v-u,.942,.126,stone);
-   a.box(dx*x,y+.962,d-.026,v-u,.062,.168,cap);
+  const top=(x===0?pitch:x===span?2*pitch:1.5*pitch)-.104;
+  for(const z of [.182,d-.204]){
+   const g=a.g(x*dx,z),low=g-.287;
+   a.box(x*dx,(low+top)*.5,z,.36,top-low,.324,'#985d46',0,'brick');
+   a.box(x*dx,g+.021,z,.392,.468,.353,'#8b8275',0,'granite');
   }
  }
+ for(const [index,[u,v]] of [[-apron,0],[flight,flight+hop],[span,span+apron]].entries()){
+  const x=(u+v)/2;
+  for(const j of [0,1]){
+   const y=levels[index+2*j];
+   pad(x,y,v-u);
+   a.box(dx*x,y+.4655,d-.024,v-u-.006,.931,.126,stone,0,'granite');
+   a.box(dx*x,y+.962,d-.026,v-u,.062,.168,cap,0,'granite');
+   if(index===2){
+    a.box(dx*(v-.067),y+.466,d*.5,.128,.947,d-.174,stone,0,'granite');
+    a.box(dx*(v-.067),y+.961,d*.5,.157,.068,d-.111,cap,0,'granite')
+   }
+  }
+ }
+ const gate=north.frame(side*doorX,0);
+ const sill=max(0,gate.g(0,.551)+.061),toe=min(...[-.632,0,.632].map(u=>gate.g(u,2.19)));
+ const steps=max(1,Math.ceil((sill-toe)/.143));
+ gate.box(0,sill-.537,.2725,1.457,1.074,.545,'#948879',0,'granite');
+ gate.step(0,.257,1.457,.576,sill);
+ if(toe<sill)for(let k=0;k<steps;k++){
+  const top=mix(sill,toe,(k+1)/(steps+1)),z=.547+.279*(k+.5);
+  gate.box(0,top-.47,z,1.45,.94,.279,'#a79c8b',0,'granite');
+  gate.step(0,z,1.45,.281,top)
+ }
+ gate.path([[0,.531],[0,2.99]],1.58,'paving');
+ a.ground(rectAt(dx*span/2,.941,span+apron*2.67,1.91),'gravel');
  // Start the lower landing on a stone plinth and carry a return flight
  // down to the street-side footpath. The two sides land at different grades.
- const landing=a.frame(-dx*apron,d/2,side*PI/2);
  const ground=min(...[-.69,.69].map(u=>landing.g(u,1.253)));
- const n=clamp(Math.ceil(-ground/.159),1,7),run=.298;
- landing.box(0,-.829,-apron/2,d-.028,1.318,apron-.047,'#978e7f');
+ const n=clamp(Math.ceil((base-ground)/.159),1,7),run=.298;
+ landing.box(0,base-.829,-apron/2,d-.028,1.318,apron-.047,'#978e7f',0,'granite');
  for(let i=0;i<n;i++){
-  const t=run*(i+.5),y=min(0,ground)*(i+1)/(n+1);
-  landing.box(0,y-.514,t,d-.046,1.028,run,'#aa9d89');
+  const t=run*(i+.5),y=mix(base,min(base,ground),(i+1)/(n+1));
+  landing.box(0,y-.514,t,d-.046,1.028,run,'#aa9d89',0,'granite');
   landing.step(0,t,d-.046,run+.006,y)
  }
- landing.box(0,pitch+.459,-.063,d-.171,.911,.126,stone);
- landing.box(0,pitch+.953,-.063,d-.138,.081,.173,cap);
+ landing.box(0,pitch+.459,-.063,d-.171,.911,.126,stone,0,'granite');
+ landing.box(0,pitch+.953,-.063,d-.138,.081,.173,cap,0,'granite');
  for(const j of [0,1,2,3]){
-  const x=j%2?flight+hop:0,y=j*pitch*.5;
-  const b=[dx*x,y,d-.027],e=[dx*(x+flight),y+pitch/2,d-.027];
-  a.beam([b[0],b[1]-.119,d*.5],[e[0],e[1]-.119,d*.5],d,.196,'#908577','stone');
-  a.face([b,e,[e[0],e[1]+.944,e[2]],[b[0],b[1]+.944,b[2]]],stone);
-  a.beam([b[0],b[1]+.978,b[2]],[e[0],e[1]+.978,e[2]],.162,.07,cap,'stone');
-  for(let k=0;k<9;k++)a.box(dx*(x+(k+.5)*flight/9),y+pitch*(k+1)/18-.094,d*.5,flight/9,.189,d-.09,stone);
+  const x=j%2?flight+hop:0,y=levels[j],h=levels[j+1],b=dx*x,e=dx*(x+flight);
+  a.beam([b,y-.119,d*.5],[e,h-.119,d*.5],d,.196,'#908577','granite');
+  for(const z of [d+.039,d-.087]){
+   const p=[[b,y-.073,z],[e,h-.073,z],[e,h+.944,z],[b,y+.944,z]];
+   if((z<d)!==(dx<0))p.reverse();
+   a.face(p,stone,'granite')
+  }
+  a.beam([b,y+.978,d-.024],[e,h+.978,d-.024],.162,.07,cap,'granite');
+  // A second, low cheek against the wall and the inner steel handrail.
+  a.beam([b,y+.28,.08],[e,h+.28,.08],.141,.794,'#989083','granite');
+  a.rod([b,y+.921,.139],[e,h+.921,.139],.041,'#6d6b64');
+  for(const t of [.14,.83]){
+   const u=mix(b,e,t),v=mix(y,h,t);
+   a.rod([u,v+.551,.14],[u,v+.917,.14],.028,'#665f55')
+  }
+  for(let k=0;k<9;k++)a.box(mix(b,e,(k+.5)/9),mix(y,h,(k+1)/9)-.094,.66,
+   flight/9,.189,d-.164,'#8d877c',0,'granite');
  }
 }
 function dongshanLong(f,home){
@@ -561,7 +685,8 @@ function dongshanLong(f,home){
   // The two end recesses return to the gable. Break the south face there
   // instead of projecting terraces through a continuous vertical wall.
   for(const s of [-1,1]){
-   dongshanWall(south.frame(s*(w/2-1.5),0),3,home,[dongshanBay(s*.245,1.47,3,'room',1.524,.964,pitch)]);
+   dongshanWall(south.frame(s*(w/2-1.5),0),3,{...home,innerEnd:-s},
+    [dongshanBay(s*.245,1.47,3,'room',1.524,.964,pitch)]);
    const returnWall=south.frame(s*(w/2-3),.34,s*PI/2);
    const ledge=home.eave-(home.ridge-home.eave)*1.36/d;
    dongshanWall(returnWall,.68,{...home,eave:ledge},[]);
@@ -603,8 +728,8 @@ function dongshanLong(f,home){
    }
   }
   dongshanWall(south,w,home,front);
-  south.box(0,6.815,.074,w,.166,.218,'#cec1a9');
-  north.box(0,6.815,.074,w,.166,.218,'#c3b399');
+  south.box(0,6.815,.074,w-.018,.166,.218,'#cec1a9');
+  north.box(0,6.815,.074,w-.018,.166,.218,'#c3b399');
  }
  dongshanWall(north,w,home,back);
  return north.frame(stairs?12.824:17.49,0)
@@ -650,6 +775,85 @@ function dongshanFittings(f,home){
   }
  }finally{forcedLOD=old}
 }
+
+// Survey plates 15, 21 and 23 show small vents in the rendered plinth
+// with a few woody climbers rooted immediately below the window piers.
+// The probes stay out of the entry aprons. No global planting samples.
+function dongshanVerge(f,home){
+ const {w,d,num}=home,north=f.frame(0,-d*.5,PI),rng=randomSeed(17507+num);
+ const old=forcedLOD;
+ function climber(x,h){
+  const g=north.g(x,.276),top=max(g+.45,h),n=11;
+  // Tapering stems and young side shoots lie at different depths. They
+  // reach around the stone belt instead of being drawn onto the brick.
+  let prev=[x,g-.067,.278];
+  for(let k=1;k<=n;k++){
+   const v=k/n,angle=x+v*6.88;
+   const u=x+.179*sin(angle)+.138*sin(angle*2.49),y=mix(g,top,v),z=.215+.04*cos(angle);
+   const r=.034-.021*v;
+   north.face([[prev[0]-r,prev[1],prev[2]],[prev[0]+r,prev[1],prev[2]],[u+r,y,z],[u-r,y,z]],'#655039','wood');
+   const reach=(k%2?1:-1)*(.282+.309*rng()),tip=y+.479*rng();
+   north.face([[u-.009,y,z],[u+.009,y+.024,z],[u+reach,tip,z+.049]],'#69503b','wood');
+   for(let i=0;i<3;i++){
+    const t=.38+i*.309,l=mix(u,u+reach,t),b=mix(y,tip,t),s=.057+rng()*.053;
+    const a=(i%2?.94:-.88)+.53*(rng()-.5);
+    const p=(w,d)=>[l+s*(w*cos(a)+d*sin(a)),b+s*(d*cos(a)-w*sin(a)),z+.049*t+.03*d];
+    north.face([p(0,0),p(-.61,.42),p(.016,1.23),p(.59,.63)],i===2?'#677444':'#54623c','leaf');
+   }
+   prev=[u,y,z]
+  }
+ }
+ try{
+  if(num===11){
+   // The service run follows the face of the projecting landings. A
+   // short return at each end actually connects it to the gallery piers.
+   forcedLOD=1;
+   for(const side of [-1,1]){
+    const a=north.frame(0,0),y=3.674,post=side*12.331;
+    const cable=[[side*10.88,y+.067,.044],[post,y,1.548],[side*15.27,y-.064,1.538],
+     [side*18.09,y+.022,1.542],[side*20.79,y-.027,1.532],[side*22.52,y+.015,1.515],
+     [side*23.87,y+.143,.063]];
+    for(let i=1;i<cable.length;i++)a.beam(cable[i-1],cable[i],.029,.034,'#53483c','flat');
+    for(const [x,h,z] of [cable[1],cable[5]]){
+     a.box(x,h,.779,.102,.186,1.574,'#958a74',0,'metal');
+     a.box(x,h,z+.015,.087,.103,.109,'#635442',0,'metal')
+    }
+    const loop=i=>[post+.176*cos(TAU*i/12),y-.153+.164*sin(TAU*i/12),1.619];
+    for(let k=0;k<12;k++)a.beam(loop(k),loop(k+1),.027,.027,'#4c4135','flat');
+   }
+  }
+  if(num===15||num===11)return;
+  forcedLOD=1;
+  for(const side of [-1,1]){
+   const a=side===-1?north:f.frame(0,d/2);
+   const locations=num===5?[-12.1,-3.042,2.112,11.247]:[-19.8,-9.418,-3.867,6.162,12.147,18.737];
+   for(const x of locations){
+    const y=max(.128,a.g(x,.137)+.161);
+    if(y>.513)continue;
+    a.box(x,y,.026,.352,.247,.104,'#776b59',0,'granite');
+    dongshanPanel(a,x-.128,x+.128,y-.087,y+.087,.094,'#37392e','flat');
+    for(let k=-1;k<=1;k++)dongshanPanel(a,x-.131,x+.131,y+k*.048-.009,y+k*.048+.009,.123,'#8f836d','metal')
+   }
+  }
+  forcedLOD=2;
+  const stems=num===5?[[-5.54,4.5],[-2.76,8.72],[2.92,6.83],[11.38,4.82]]:
+   num===9?[[-11.54,3.12],[5.69,6.4],[17.32,4.86]]:[[-17.21,5.41],[2.73,3.58],[11.42,5.25]];
+  for(const [x,h] of stems){
+   climber(x,h);
+   // A pocket of soil follows the existing grade. Narrow blades along
+   // the wall have no trunk collision and never intrude into a doorway.
+   north.ground([[x-1.079,.038],[x+1.259,.041],[x+.85,.417],[x+.108,.659],[x-.87,.472]],'pinebed');
+   for(let i=0;i<15;i++){
+    const u=x-.819+i*.122,v=.233+.31*rng(),y=north.g(u,v)-.017;
+    const high=.154+rng()*.32;
+    for(const side of [-1,1]){
+     north.face([[u-.035,y,v],[u+.035,y,v],[u+side*high*.371,y+high,v+.116]],
+      i%2?'#73793e':'#4c673a','leaf');
+    }
+   }
+  }
+ }finally{forcedLOD=old}
+}
 function buildDongshanHouse(B,info,home){
  const {num,x,z,a,grade,w,d}=home,f=B.frame(x,z,a,grade);
  B.barrier(info.p);
@@ -659,6 +863,7 @@ function buildDongshanHouse(B,info,home){
  const entry=num===15||num===11?dongshanLong(f,home):dongshanClassic(f,home);
  for(const side of [-1,1])dongshanGable(f,home,side);
  dongshanFittings(f,home);
+ dongshanVerge(f,home);
  const clear=grade+dongshanRoof(f,home);
  const shell=objects.at(x,z).find(b=>b.p===info.p);
  if(shell){
