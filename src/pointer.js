@@ -1,7 +1,7 @@
 // Relative mouse movement for desktop. Pointer Lock requires a foreground user
 // gesture. Restricted embedded browsers can still use free movement, without
 // holding a button. Touch and pen gestures remain independent.
-function createMouseLook(surface,allowed,look,notify=()=>{},raw=()=>false){
+function createMouseLook(surface,allowed,look,notify=()=>{},raw=()=>false,forwardEscape=()=>false){
  let fallback=false,requested=false,granted=false,waiting=0,attempt=0,pending=false;
  let previous=false,oldX=0,oldY=0,limitX=0,limitY=0;
  // Pointer lock can produce many samples between paints. Measure only
@@ -89,7 +89,11 @@ function createMouseLook(surface,allowed,look,notify=()=>{},raw=()=>false){
  window.addEventListener('blur',release);
  document.addEventListener('visibilitychange',()=>{if(document.hidden)release()});
  document.addEventListener('keydown',e=>{
-  if(e.code==='Escape'&&active()&&!e.repeat){release();e.stopImmediatePropagation()}
+  if(e.code==='Escape'&&active()&&!e.repeat){
+   release();
+   // An active inspection also needs this key in the walk input router.
+   if(!forwardEscape())e.stopImmediatePropagation()
+  }
  },true);
  return {active,locked,acquire,release}
 }

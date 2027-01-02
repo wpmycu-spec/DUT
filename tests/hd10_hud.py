@@ -23,10 +23,11 @@ SIZES = [
     (472, 800, (0, 0, 0, 0)), (473, 800, (0, 0, 0, 0)),
     (568, 320, (0, 0, 0, 0)), (667, 375, (0, 0, 0, 0)),
     (740, 360, (0, 44, 21, 44)), (844, 390, (0, 47, 21, 47)),
+    (844, 520, (0, 0, 0, 0)), (900, 540, (0, 0, 0, 0)),
     (1024, 768, (0, 0, 0, 0)), (1440, 810, (0, 0, 0, 0)),
 ]
 
-SCAN = """() => {
+SCAN = r"""() => {
  const get = id => document.getElementById(id);
  const rect = el => el.getBoundingClientRect();
  const tracks = [...document.querySelectorAll(
@@ -68,8 +69,11 @@ SCAN = """() => {
     b.right<innerWidth*.7 || a.height<short || b.height<short)failures.push('row');
  if(!w.textContent.trim() || !w.getAttribute('aria-label')?.includes(w.textContent) ||
     w.scrollWidth>w.clientWidth+1)failures.push('weather label');
- if(w.textContent.endsWith('点') && w.innerText!==(touch?w.textContent.split(' · ')[1]:w.textContent))
-   failures.push('clock hidden');
+ const words=w.innerText.replace(/[\s·]/g,'');
+ if(touch && (!/^(阵雨|飘雪|大雾|晨雾|多云|晴夜|晴朗)/.test(words) ||
+    words!==w.textContent.replace(/[\s·]/g,'') || w.scrollHeight>w.clientHeight+1))
+   failures.push('weather or time hidden');
+ if(!touch&&w.textContent.endsWith('点')&&w.innerText!==w.textContent)failures.push('clock hidden');
  if(getComputedStyle(w.querySelector('.ico')).color!==getComputedStyle(w).color)
    failures.push('weather icon contrast');
  if(!touch&&get('loc').getBoundingClientRect().width<42) failures.push('place collapsed');
@@ -107,8 +111,7 @@ def check(page, out):
     js("dom('hud').classList.add('at-rest')")
     assert js("['hudHeader','minimap'].every(k=>getComputedStyle(dom(k)).opacity==='1')")
     js("mobileHUD.wake()")
-    assert page.locator('#weather').text_content() == '初雪 · 18点'
-    assert page.locator('#weather').inner_text() == '18点'
+    assert page.locator('#weather').inner_text() == '飘雪 · 18点'
     assert js("profile.autoSeason && profile.skyTime==='auto' && profile.weather==='auto'")
     js("dom('tutorial').hidden=true;paintMini()")
     assert js("!inkPlan && nearbyInk.canvas.width<600")
@@ -146,7 +149,7 @@ def check(page, out):
             switch.tap()
             tap('[data-act=period][data-val="3"]')
         tap('#book>.cross')
-    assert page.locator('#weather').text_content() == '金秋 · 星夜'
+    assert page.locator('#weather').inner_text() == js('weatherUI.condition()')
     page.locator('#weather').focus()
     page.keyboard.press('Enter')
     assert js('panelKey') == 'weather'
@@ -173,12 +176,11 @@ def check(page, out):
     tap('[data-act=solar][data-val=auto]')
     tap('#book>.cross')
     js("campusWeather.update(-campusWeather.secondsSince(18.5));updateSkyButton();saveProgress()")
-    assert page.locator('#weather').text_content() == '金秋 · 18点'
-    assert page.locator('#weather').inner_text() == '18点'
-    assert page.locator('#weather').get_attribute('aria-label').startswith('金秋 · 18点，')
+    assert page.locator('#weather').inner_text() == '阵雨 · 18点'
+    assert page.locator('#weather').get_attribute('aria-label').startswith('阵雨 · 18点，')
     assert js("abs(cleanProgress(profile).skyHour-18.5)<1e-9")
     js("campusWeather.restore(cleanProgress(profile));campusWeather.update(-campusWeather.secondsSince(19));updateSkyButton();saveProgress()")
-    assert page.locator('#weather').text_content() == '金秋 · 19点'
+    assert page.locator('#weather').inner_text() == '阵雨 · 19点'
     assert js("cleanProgress(profile).skyHour===19&&profile.skyTime==='auto'&&profile.weather==='rain'")
     assert js("cleanProgress({...profile,weather:'x',skyTime:[],skyHour:99}).skyTime==='fixed'")
     assert js("""(()=>{const old=cleanProgress({version:2,season:2,period:1});
@@ -189,8 +191,7 @@ def check(page, out):
     tap('[data-act=sky][data-val=season]')
     tap('#book>.cross')
     assert js("campusWeather.clock==='fixed'&&campusWeather.weather==='season'&&night===.49")
-    assert page.locator('#weather').text_content() == '初雪 · 蓝调'
-    assert page.locator('#weather').inner_text() == ''
+    assert page.locator('#weather').inner_text() == '飘雪'
     js("campusWeather.chooseTime('auto');updateSkyButton()")
     js("""window.originalState=net.status;window.online=false;
           net.worldAvailable=()=>true;
@@ -244,20 +245,28 @@ def check(page, out):
             if state=='typing':
                 js("openChat()")
             record=page.evaluate(SCAN)
+            if state=='desktop':
+                cx,cy,cw,ch=record['controls']['lookCamera']
+                sx,sy,sw,sh=record['controls']['settings']
+                if cx<sx+sw or width-cx-cw>max(20,insets[1])+1 or abs(cy-sy)>3:
+                    record['failures'].append('desktop camera outside top right')
             y, right, bottom, left = insets
             if state in ('walk','online'):
                 if record['clear']<.85:
                     record['failures'].append('less than 85% visible')
                 mapping=record['controls']['minimap']
-                if mapping[0]>max(12,left+1) or mapping[1]>10 or mapping[2]<77:
+                minimum=90 if 390<=height<=600 else 82 if 350<=height<390 else 77
+                if mapping[0]>max(12,left+1) or mapping[1]>10 or mapping[2]<minimum or mapping[2]!=mapping[3]:
                     record['failures'].append('compass size/location')
                 sx,sy,sw,sh=record['controls']['settings']
-                if width-sx-sw>max(12,right+1) or abs(sy-mapping[1])>1:
-                    record['failures'].append('corner toolbar inset')
-                stick,menu,camera=(record['controls'][i] for i in ('joystick','quickMenu','lookCamera'))
+                stick,menu,camera,sprint=(record['controls'][i] for i in ('joystick','quickMenu','lookCamera','sprint'))
+                cx,cy,cw,ch=camera
+                if (width-cx-cw>max(12,right+1) or abs(sy-mapping[1])>1 or
+                    not 0<=cx-sx-sw<=4 or abs(cy-sy)>1):
+                    record['failures'].append('camera and corner toolbar inset')
                 edge=12 if height<=520 or width<=700 else 20
                 stick_in=stick[0]+stick[2]/2-max(left,edge)
-                keys_in=width-(camera[0]+menu[0]+menu[2])/2-max(right,edge)
+                keys_in=width-(sprint[0]+menu[0]+menu[2])/2-max(right,edge)
                 lift=height-menu[1]-menu[3]-max(bottom,edge)
                 if (not min(.11*width,115)<=stick_in<=min(.17*width+5,135) or
                     abs(stick_in-keys_in)>2 or not 25<=lift<=57 or

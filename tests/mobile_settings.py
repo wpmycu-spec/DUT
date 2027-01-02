@@ -95,7 +95,9 @@ def exercise(p, out):
     })""")
     print('Touch target, visible size and rim',hud,flush=True)
     assert hud[0][1]>=82 and 70<=hud[0][2]<=80 and hud[1][1]>=44 and 38<=hud[1][2]<=40, hud
-    assert hud[2][2]<=72 and hud[3][2]<=31
+    # 915 x 412 phone, with the larger map and a 2px touch rim.
+    assert 94<=hud[2][1]<=100 and 90<=hud[2][2]<=96 and hud[2][2]==hud[2][3], hud
+    assert hud[3][2]<=31
     t.act('settings')
     assert t.js('profile.touchSensitivity')==tuned
     assert p.locator('#tabs').is_hidden()

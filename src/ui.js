@@ -318,9 +318,12 @@ function renderTools(){
   a.waiting?'断网':a.state==='retrying'?'重连':a.state==='connecting'?'连接中':a.state==='error'?'未连接':home?'单人':'联机';
  const first=compactBtn('online','','people','O','peopleCount');
  const cameraKey=dom('lookCamera'),observing=!!p.inspection;
- if(cameraKey.getAttribute('aria-pressed')!==String(observing)){
+ const exitKeys=observing?keyName('H')+' Escape':null;
+ if(cameraKey.getAttribute('aria-pressed')!==String(observing)||cameraKey.getAttribute('aria-keyshortcuts')!==exitKeys){
   cameraKey.setAttribute('aria-pressed',String(observing));
-  cameraKey.title=observing?'拖动继续观察，点一下回正，开始移动 3 秒后自动回正':'拖动摄像头观察角色，轻点看正面，再点回正'
+  if(exitKeys)cameraKey.setAttribute('aria-keyshortcuts',exitKeys);
+  else cameraKey.removeAttribute('aria-keyshortcuts');
+  cameraKey.title=observing?walkHelp('再点一下或按 H、Esc 退出观察，开始移动 3 秒后自动回正'):'拖动摄像头观察角色，轻点看正面，再点回正'
  }
  // Keep weather and settings mounted across player-count and travel updates.
  // A live refresh must not interrupt a tap or steal the keyboard focus.
@@ -398,8 +401,10 @@ function renderTools(){
 }
 function updateSkyButton(){
  const weather=dom('weather'),clock=campusWeather.timeText(),source=weatherUI.source();
- const prefix=seasons[season]+' · ',sky=prefix+campusWeather.lightText(clock);
- const icon=campusWeather.icon||(clock?night>.71?'moon':campusWeather.clock==='sunrise'?'sunrise':night>.1?'dusk':'sun':
+ const current=campusWeather.icon,name=touched?weatherUI.condition(current):seasons[season];
+ const when=touched?clock:campusWeather.lightText(clock);
+ const sky=when?name+' · '+when:name;
+ const icon=current||(clock?night>.71?'moon':campusWeather.clock==='sunrise'?'sunrise':night>.1?'dusk':'sun':
   period===0?'sun':period===3?'moon':'dusk');
  if(weather.textContent!==sky||weather.dataset.iconName!==icon||weather.dataset.sky!==campusWeather.weather||weather.dataset.source!==source){
   if(weather.dataset.iconName!==icon){
@@ -409,10 +414,13 @@ function updateSkyButton(){
   weather.dataset.sky=campusWeather.weather;
   const label=weather.querySelector('span'),timed=campusWeather.clock==='auto';
   weather.classList.toggle('timed',timed);
-  if(timed){
-   // The compact toolbar has room for the hour, but not the season.
+  if(touched&&clock){
+   const gap=document.createElement('span');
+   gap.className='sky-gap';gap.textContent=' · ';
+   label.replaceChildren(name,gap,clock)
+  }else if(timed){
    const seasonName=document.createElement('span');
-   seasonName.textContent=prefix;
+   seasonName.textContent=name+' · ';
    label.replaceChildren(seasonName,clock)
   }else label.textContent=sky;
   weather.dataset.source=source;

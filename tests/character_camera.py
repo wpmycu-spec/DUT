@@ -60,18 +60,30 @@ def exercise(page, touch, output):
 
     x, y = center("#lookCamera")
     start, rear = pose(), eye()
+    width = page.viewport_size["width"]
+    assert width-50 < x < width and 0 < y < 50, (x,y)
+    assert key.evaluate("""button=>{
+        const icon=button.querySelector('.ico'),css=getComputedStyle(button);
+        const r=button.getBoundingClientRect(),s=document.getElementById('settings').getBoundingClientRect();
+        return Math.min(r.width,r.height)>=44 && r.left>=s.right && Math.abs(r.top-s.top)<=3 &&
+            icon.getBoundingClientRect().width<=17 && css.backgroundColor==='rgba(0, 0, 0, 0)' &&
+            Number(css.opacity)>.4 && Number(css.opacity)<1;
+    }""")
+    camera_center = x,y
     if touch:
         # This is the uncut 844 x 390 phone viewport. Compare the two
         # thumb centres and check both visible discs and actual touch areas.
         jx, jy = center("#joystick")
         mx, my = center("#quickMenu")
         assert 115 <= jx <= 122 and 98 <= 390-jy <= 104, (jx, jy)
-        assert abs(jx+(x+mx)/2-844)<1 and abs(jy-(my+y)/2)<1
+        sx, _ = center("#touchExtra [data-act=sprint]")
+        _, hy = center("#touchExtra [data-act=hop]")
+        assert abs(jx+(sx+mx)/2-844)<1 and abs(jy-(my+hy)/2)<1
         sizes = page.evaluate("""()=>['joystick','lookCamera','quickMenu'].map(id=>{
             const e=document.getElementById(id);
             return [e.offsetWidth,e.clientWidth]
         })""")
-        assert sizes==[[82,70],[48,38],[48,38]], sizes
+        assert sizes==[[82,70],[44,44],[48,38]], sizes
         t.drag([[(x-i*25,y-i*3)] for i in range(6)])
     else:
         page.mouse.move(x,y)
@@ -84,7 +96,7 @@ def exercise(page, touch, output):
     assert key.get_attribute("aria-pressed")=="true" and js("!mode&&!walker.inspection.held")
     assert js("avatars.actor('self')?.visible&&dom('reticle').hidden")
     # The CSS transition uses the browser clock, independently of tickTest.
-    page.wait_for_function("""getComputedStyle(document.getElementById('lookCamera')).backgroundColor
+    page.wait_for_function("""getComputedStyle(document.getElementById('lookCamera')).color
         === 'rgb(255, 225, 167)'""", timeout=4000)
     shot("touch-side" if touch else "mouse-side")
     t.frame(105,60)
@@ -109,6 +121,47 @@ def exercise(page, touch, output):
     t.frame(8,50)
     assert math.dist(first,eye())<.001 and pose()==start
     print("PASS temporary external view, original first-person save and pose", flush=True)
+
+    # A single key exits the temporary camera without hiding the HUD,
+    # opening settings, or writing a new saved perspective.
+    for shortcut in ("h","Escape"):
+        tap()
+        assert js("!!walker.inspection") and key.get_attribute("aria-keyshortcuts")=="H Escape"
+        page.keyboard.down(shortcut)
+        t.frame(8,50)
+        page.keyboard.down(shortcut)  # auto-repeat after the return must be inert
+        page.keyboard.up(shortcut)
+        assert js("!walker.inspection&&!panelKey&&!displayOff&&!walker.third&&!profile.third")
+        assert key.get_attribute("aria-pressed")=="false" and not key.get_attribute("aria-keyshortcuts")
+        assert pose()==start and math.dist(first,eye())<.001
+
+    if not touch:
+        page.keyboard.press("h")
+        assert js("displayOff")
+        page.keyboard.press("h")
+        page.keyboard.press("Escape")
+        assert js("!displayOff&&panelKey==='settings'")
+        page.keyboard.press("Escape")
+        assert js("!panelKey")
+        page.mouse.move(x,y)
+        page.mouse.down()
+        page.mouse.move(x-90,y+20,steps=5)
+        assert js("walker.inspection.held")
+        page.keyboard.press("Escape")
+        page.mouse.move(x-105,y+24)
+        page.mouse.up()
+        t.frame(8,50)
+        assert js("!walker.inspection&&!panelKey&&!displayOff&&!dom('lookCamera').classList.contains('dragging')")
+        # Escape should still work while movement falls back to unlocked mouse input.
+        t.run("profile.dynamicLook=true;screenCanvas.requestPointerLock=undefined")
+        tap()
+        t.run("freeMouse.acquire()")
+        assert js("freeMouse.active()")
+        page.keyboard.press("Escape")
+        t.frame(8,50)
+        assert js("!freeMouse.active()&&!walker.inspection&&!panelKey&&!displayOff")
+        t.run("delete screenCanvas.requestPointerLock")
+    print("PASS H/Escape close inspection only, original view restored", "touch" if touch else "mouse",flush=True)
 
     t.run("chooseTravelView(true);updateHUD(true)")
     if not touch:
@@ -163,10 +216,10 @@ def exercise(page, touch, output):
 
     t.run("profile.boolLeft=true;dispatch('teleport','main');changeTravel('bike');updateHUD(true)")
     x, y = center("#lookCamera")
-    assert x<page.viewport_size["width"]/2 and js("walker.bike")
+    assert (x,y)==camera_center and js("walker.bike")
     start = pose()
     t.event("touchStart",[(x,y)])
-    t.event("touchMove",[(x+120,y-16)])
+    t.event("touchMove",[(x-120,y+16)])
     t.event("touchCancel",[])
     t.frame(8,40)
     assert js("walker.inspection&&!walker.inspection.held&&!mode&&walker.bike")
@@ -180,15 +233,14 @@ def exercise(page, touch, output):
     assert js("!walker.inspection&&walker.bike")
     print("PASS mirrored controls, riding, cancellation and menu recovery", flush=True)
 
-    # The descent key takes the fourth slot in flight. The camera must
-    # remain usable on both sides, even in reduced motion mode.
+    # Handedness and the descent key must not move the inspection camera.
     t.run("profile.still=true;changeTravel('fly');updateHUD(true)")
     assert js("walker.flyReady&&!walker.bike")
     for left in ("true","false"):
         t.run(f"profile.boolLeft={left};updateHUD(true)")
         x, y = center("#lookCamera")
         dx, dy = center("#touchExtra [data-val=KeyC]")
-        assert abs(x-dx)>=48 and abs(y-dy)<1
+        assert (x,y)==camera_center and dy-y>=48
         tap()
         assert js("walker.inspection&&!held('KeyC')")
         tap()
