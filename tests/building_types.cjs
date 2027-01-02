@@ -115,7 +115,13 @@ for(const id of [ids.shop,dining]){
 assert(get('shop').faces.some(f=>f.m==='flat'),'missing shop valance');
 assert(records[dining].boxes.some(b=>b.m==='wood'&&b.lod===1),'missing restaurant screens');
 assert(get('shop').windows.every(w=>w.w<=10||w.rows===1),'old windows overlap the display cases');
-assert(records[dining].windows.some(w=>w.w>15&&w.rows===2&&w.style===2),'upper dining room lost its glazing');
+// In BV1GkmTzyERG at 07:30 the restaurant has a single street level
+// beneath a continuous pitched roof. The old second-floor ribbons
+// belonged to the former generated three-storey shell.
+assert.equal(world.buildings.find(b=>b.id===dining).l,1,'restaurant must be one storey');
+assert(records[dining].windows.some(w=>w.w>30&&w.rows===1),'lost the low dining-room windows');
+assert(records[dining].windows.every(w=>w.rows===1),'upper glazing above the low shop');
+assert.equal(records[dining].faces.filter(f=>f.m==='shingle').length,4,'missing a hip or slope over the dining room');
 assert(records[corridor].windows.some(w=>w.w>45&&w.rows===7&&w.style===2),'missing long corridor ribbons');
 assert(get('lab').boxes.some(b=>b.w>10&&b.d>.8&&b.lod===1),'lab sun shades');
 assert(get('college').windows.some(w=>w.style===2&&w.cols===3&&w.h>6),'missing classroom stair lights');

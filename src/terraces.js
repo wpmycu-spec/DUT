@@ -1,9 +1,23 @@
 // Western residence district. All stations are in the original OSM tangent plane.
 // Apply the grading once, before foundations, roads, trees and player floors are sampled.
+function sixthEntry(B){
+  // Short south edge of 543818284, facing the paved college square.
+  return B.frame(-422.05,-53.9,Math.atan2(2,19.7));
+}
 function seventhLane(B){
   // First leg of 544369559 from (-367.4,-174.7) to (-351.1,-26.9).
   return B.frame(-359.161773,-100,.10984029);
 }
+// Hall 8 straddles two terraces. The front of the glazed stairwell is the
+// east edge of the projection on OSM 543818286. Use the same two frames for
+// grading, stairs, planting and collision, even when a detail tier is culled.
+function eighthEntry(B){
+  return B.frame(-324.65,-133.5,Math.atan2(25,-3.5));
+}
+function eighthCrossing(B){
+  return seventhLane(B).frame(7.5,.063,Math.atan2(15.62,-1.952));
+}
+const eighthCourt={street:5.36,sill:6.135,upper:11.974,lower:7.37,apron:7.18};
 // West side of the fifth dining hall. The entry and the former service
 // terrace are one storey apart. Use the ramp stations for both the grading
 // and the pavement so the western approach has no step at the joint.
@@ -22,7 +36,10 @@ function adjustXishanTerrain(){
   // the provisional footway chords ran diagonally through the residence slabs.
   // Keep IDs intact so painting, cycling and navigation use the same centreline.
   for(const [id,points] of [
-    [544369556,[[-271.7,-29],[-307.9,-59.6],[-318.3,-125.4],[-323.5,-155],[-329.4,-161.8],[-336.2,-166.6],[-349.1,-173.2]]],
+    [544369556,[[-271.7,-29],[-307.9,-59.6],
+      // Bend around the blue-grey canopy and red paving. The first straight
+      // past the fountain and both ends of this street stay where they were.
+      [-316.098,-111.473],[-315.975,-123.607],[-318.886,-144.404],[-323.5,-155],[-329.4,-161.8],[-336.2,-166.6],[-349.1,-173.2]]],
     [544369565,[[-499.4,-382.3],[-526.99,-377.1],[-522.93,-321],[-565.1,-316.6],[-571.2,-368.3],[-572.5,-373.7],[-577.4,-377.5],[-587.2,-378.2],[-594.4,-378.1],[-608.9,-376.3],[-615.4,-372.7],[-616.2,-361.4],[-610.79,-319.6],[-610.51,-298.4],[-612.1,-283.3],[-563,-289.3],[-565.1,-316.6]]],
     [544369569,[[-550.6,-268.9],[-580.58,-266.1]]],
     [544369570,[[-580.58,-266.1],[-569.1,-147],[-566.8,-121],[-561,-54.1],[-557.8,-17.1]]],
@@ -202,6 +219,36 @@ function adjustXishanTerrain(){
     }
   }
   for(const [id,h] of adjusted)heights[id]=h;
+  // 2026 repair album, Hall 8. The shared drying court sits on the lower
+  // terrace west of the hall. The old unfitted path dropped ~4.6 m in
+  // under 13 m. Cut the soil back under the two flights, while keeping
+  // the 7-side bike wheels and the 8-side landing at grade.
+  const stair=eighthCrossing(B),entry=eighthEntry(B);
+  for(let j=Math.ceil((-155-z0)/step);z0+j*step<-56;j++){
+    for(let i=Math.ceil((-355-x0)/step);x0+i*step<-308;i++){
+      const x=x0+i*step,z=z0+j*step,id=j*nx+i;
+      const u=(x-seven.x)*seven.c-(z-seven.z)*seven.s;
+      const v=(x-seven.x)*seven.s+(z-seven.z)*seven.c;
+      const q=(x-stair.x)*stair.c-(z-stair.z)*stair.s;
+      const d=(x-stair.x)*stair.s+(z-stair.z)*stair.c;
+      const a=(x-entry.x)*entry.c-(z-entry.z)*entry.s;
+      const b=(x-entry.x)*entry.s+(z-entry.z)*entry.c;
+      const {street,upper,lower,apron}=eighthCourt;
+      let y=.01*heights[id];
+      const yard=smooth((v-1)/6)*smooth((42-v)/7)*smooth((26-u)/3)*smooth((u-10.95)/4.8);
+      y=mix(y,apron-.012,yard);
+      if(d>1.6&&d<17.75){
+        const weight=smooth((6.8-abs(q))/3)*smooth((d-1.6)/1.21)*smooth((17.75-d)/3.3);
+        const stepY=mix(upper,lower,sat((d-.5)/11.61));
+        y=mix(y,stepY-.586*smooth((13.8-d)/3.4),weight);
+      }
+      // A small crossfall runs away from the entrance, with a shallow
+      // crown on the lane. No changes to the lower riverside promenade.
+      const crossing=smooth((20-abs(a))/10)*smooth((b+6)/4)*smooth((12.7-b)/5.2);
+      y=mix(y,street-.006*min(4,max(0,b))+.019*smooth((b-4.3)/2.8),crossing);
+      heights[id]=round(y*100);
+    }
+  }
   // The new granite forecourt has two real flights. Keep the ground under
   // them at street level so the ground mesh cannot swallow the lower treads.
   const a=xiuqiSouth(B);
@@ -259,6 +306,10 @@ function adjustXishanTerrain(){
     [-602.23,-227.85,-1.5],[-649.58,-151.13,1.66],// 25, 26
     [-616.16,-305.2,1.68],[-587.47,-296.46,.12]   // 27, 28
   ])levelStrip(x,z,a,2.92);
+  // The southern door of 6 has three shallow steps inside the jambs.
+  // Bring the paving under them onto one level before the downhill turn.
+  const six=sixthEntry(B);
+  levelStrip(...six.pt(0,1.92),six.a,3.01,1.49);
   cutXishanChannel();
 }
 
@@ -861,14 +912,29 @@ function xishanGlobe(b,stone=false){
   const metal='#3c4148',cream='#eadcbb',glass='#fff2cb',h=stone?3.17:3.84;
   if(stone){
     b.box(0,.15,0,.832,.40,.832,'#ab9a86');
-    b.box(0,1.451,0,.558,2.487,.558,cream);
+    // The Xishan approach has fluted, tapering stone piers instead
+    // of the round posts at the learning centre. Draw the chamfers as
+    // part of the section so the narrow faces catch raking sunlight.
+    const profile=[[.35,.392],[.457,.392],[.614,.317],[2.563,.25],
+      [2.66,.344],[2.702,.371],[2.795,.371],[2.934,.24],[2.984,.157]];
     for(let k=0;k<4;k++){
       const q=b.frame(0,0,k*PI/2);
-      q.box(0,1.464,.28,.382,2.055,.032,'#d3c4aa');
-      q.box(0,1.464,.304,.308,1.946,.033,'#e4d8c2');
+      for(let j=1;j<profile.length;j++){
+        const row=([y,r],u,z=0)=>[u*r,y,r+z],a=profile[j-1],c=profile[j];
+        if(j===3){
+          for(const [y,r] of [a,c]){
+            const seam=[[-.621*r,y,r],[-.543*r,y,r-.019],[.543*r,y,r-.019],[.621*r,y,r]];
+            q.face(y===a[0]?seam.reverse():seam,'#c1b49e','granite');
+          }
+        }
+        const section=j===3?[[-1,0],[-.621,0],[-.543,-.019],[.543,-.019],[.621,0],[1,0]]:[[-1,0],[1,0]];
+        for(let n=1;n<section.length;n++){
+          const l=section[n-1],r=section[n];
+          q.face([row(a,...l),row(a,...r),row(c,...r),row(c,...l)],j===3&&n===3?'#d2c5ad':cream,'granite');
+        }
+      }
     }
-    b.box(0,2.652,0,.655,.18,.655,'#bba98d');
-    b.box(0,2.822,0,.791,.16,.791,cream);
+    b.box(0,2.987,0,.317,.048,.317,'#6d6758',0,'metal');
   }else{
     b.cyl(0,.204,0,.162,.24,.49,metal,10,'metal');
     b.cyl(0,h*.498,0,.063,.121,h-.34,metal,10,'metal');
@@ -1535,7 +1601,7 @@ function westAvenue(B){
   }
   for(const [x,z,tree] of [
     [-254.8,5.74,'ginkgo'],[-264.77,5.85,'decid'],[-274.53,6.29,'decid'],[-288.49,6.1,'ginkgo'],[-299.43,5.69,'decid'],
-    [-241.65,-5.31,'decid'],[-248.89,-5.54,'decid'],[-262.35,-5.17,'ginkgo'],
+    [-241.65,-5.31,'decid'],[-247.34,-5.54,'decid'],[-262.35,-5.17,'ginkgo'],
     [-285.986,-6.751,'pine'],[-307.182,-6.142,'decid'],[-314.8,-5.96,'ginkgo'],[-324.21,-6.08,'ginkgo'],[-333.69,-6.11,'decid'],[-342.866,-5.771,'decid'],
     [-359.68,-6.08,'decid'],[-371.39,-6.16,'ginkgo'],[-380.96,-6.097,'ginkgo'],[-391.047,-6.422,'decid'],
     [-369.9,6.124,'ginkgo'],[-382.24,6.04,'ginkgo'],[-397.917,6.104,'decid'],[-413.673,6.026,'decid'],
@@ -1546,8 +1612,8 @@ function westAvenue(B){
     const q=local(x,z);
     if(!q.free(0,0,.788)||overlaps(walkable,q.x,q.z,.96)||isRoad(q.x,q.z,.627))continue;
     if(planting.at(q.x,q.z).some(t=>dist2(q.x,q.z,t.x,t.z)<16))continue;
-    const h=8.912+gen()*2.67;
-    q.tree(0,0,h,tree);
+    const h=9.479+gen()*3.14+.576*cos(.143*x);
+    q.tree(0,0,h,tree,tree==='pine'?'spreading':'brushed');
     xishanTreeBed(q,true,limestone);
   }
   // Direction plates at the forks refer to mapped nearby doors.
@@ -1976,15 +2042,16 @@ function xishanClinic(B){
       }
     }
     if(i!==0)continue;
-    rec.door=q.pt(0,1.674);
+    rec.door=q.pt(0,1.176);
     rec.face=q.a;
     q.box(0,1.727,.052,9.3,3.735,.327,plinth);
     for(let j=-3;j<=3;j++){
       q.box(j*1.15,1.523,.272,1.107,2.929,.078,'#3c5d65',0,'glass');
       q.box(j*1.15+.562,1.521,.333,.066,2.95,.096,al,0,'metal');
-      q.box(j*1.15,1.345,.312,1.152,.123,.027,green,0,'metal');
+      q.box(j*1.15,1.507,.312,1.148,.123,.027,green,0,'metal');
     }
-    q.box(0,2.457,.337,8.09,.107,.078,al,0,'metal');
+    q.box(0,2.659,.337,8.09,.107,.078,al,0,'metal');
+    q.box(0,1.601,.329,8.095,.037,.014,'#bed1c8',0,'metal');
     q.box(0,3.488,.862,10.875,.851,1.807,'#f4efe2',0,'metal');
     q.box(0,3.021,.833,11.07,.12,1.873,green,0,'metal');
     q.box(0,2.941,1.127,8.75,.037,.077,'#fff4ca',0,'lit');
@@ -1992,8 +2059,51 @@ function xishanClinic(B){
     q.box(-3.659,3.511,1.788,.63,.633,.047,green);
     q.box(-3.659,3.511,1.841,.447,.151,.045,'#ffffff');
     q.box(-3.659,3.511,1.841,.151,.447,.044,'#ffffff');
-    q.box(0,-.046,.538,8.274,.297,1.263,plinth);
-    q.step(0,.617,8.274,1.184,.103);
+    // The street falls eastwards by ~56 cm over this doorway. A fixed
+    // low sill disappeared below grade on the west. Put the threshold
+    // above the high corner and daylight each tread into the crossfall.
+    // This is a local fit, not a change to the grade of the main lane.
+    const sill=.561,reach=1.578,tread=.342,half=4.137;
+    const aim=q.g(half,reach+tread*3),rise=(sill-aim)/4;
+    const granite='#bfbcb3';
+    for(let j=0;j<4;j++){
+      const y=sill-rise*j,end=reach+j*tread,start=j===0?0:end-tread;
+      let a=-half,b=half;
+      if(j){
+        for(let i=0;i<12;i++){
+          const mid=(a+b)*.5;
+          if(q.g(mid,end)>y+.012)a=mid;
+          else b=mid;
+        }
+      }
+      const u=(a+half)/2,w=half-a;
+      q.box(u,(y-.276)/2,(start+end)/2,w,y+.276,end-start,j?'#aaa79e':granite,0,'granite');
+      q.step(u,(start+end)/2,w,end-start,y);
+      q.box(u,y-.015,end,w,.036,.041,'#d6d2c8',0,'granite');
+      for(const offset of [.061,.096])
+        q.face([[a+.041,y+.004,end-offset],[a+.041,y+.004,end-offset+.011],
+          [half-.063,y+.004,end-offset+.011],[half-.063,y+.004,end-offset]],'#655f57','flat');
+    }
+    // Keep the uphill side flush. Wrap the handrail over the exposed
+    // edge only, leaving the through sidewalk and tree wells untouched.
+    const xPost=half+.077;
+    q.block(xPost,1.727,.191,1.738);
+    const at=(z,dy)=>[xPost,sill-rise*max(0,(z-reach)/tread)+dy,z];
+    q.box(xPost,.251,1.219,.181,.816,.793,plinth,0,'granite');
+    q.beam(at(reach,-.149),at(2.592,-.149),.185,.531,plinth,'granite');
+    q.continuous(()=>{
+      for(const [a,b] of [[.835,reach],[reach,2.592]]){
+        q.beam(at(a,.113),at(b,.113),.217,.073,granite,'granite');
+        q.rod(at(a,.891),at(b,.891),.037,'#6f7b7a');
+      }
+      for(const z of [.921,reach,2.529])q.rod(at(z,.101),at(z,.901),.032,'#6f7b7a');
+    });
+    q.box(0,sill+.031,.488,8.1,.069,.205,'#a19d94',0,'metal');
+    for(const s of [-1,1]){
+      const u=s*.185;
+      q.rod([u,1.299,.487],[u,2.011,.487],.031,'#d2d7d3');
+      for(const y of [1.389,1.921])q.rod([u,y,.317],[u,y,.497],.027,'#b7c1bd');
+    }
     for(const s of [-1,1]){
       q.box(s*4.315,1.461,.509,.334,3.215,.566,'#b8b2ac');
       q.block(s*4.315,.509,.343,.556);
@@ -2457,7 +2567,9 @@ function seventhWalk(B){
       const z=(k<11?-1:1)*(4.756+5.383*(k%11)),x=side*3.606;
       const t=f.frame(x,z,0,f.g(x,z));
       if(!t.free(0,0,.613))continue;
-      const height=8.604+1.31*seed()-.37*cos(.5*k)+.336*side;
+      // In the low November sun the two rows do not line up as a flat
+      // vault. Let the older crowns break above the third-storey sills.
+      const height=9.18+2.36*seed()-.75*cos(.77*k+.67*side)+.294*side;
       t.tree(0,0,height,'ginkgo');
       xishanTreeBed(t,false,curb);
       if(k%4===2&&k!==10){
@@ -2521,16 +2633,17 @@ function seventhWalk(B){
     const x=-5.933-.0042*(v+55.65);
     const t=f.frame(x,v,0,f.g(x,v));
     const rnd=randomSeed((v*11417)|0);
-    // Vary the spreading red-leaved shrubs behind the hedge. One taller
-    // leader and lower lateral branches share the same five crown volumes.
-    const turn=rnd()*TAU,lift=.35*rnd()-.093;
+    // Let the low red crowns break into the gold canopy. Offset the
+    // spreading branch tips so the upper outline varies from tree to tree.
+    const turn=rnd()*TAU,lift=.68*rnd()-.128;
     t.cyl(0,.832,0,.061,.081,1.655,'#5b4639',7,'bark');
     for(let k=0;k<5;k++){
       const a=turn+k*1.571+.579*rnd(),u=(k?.218+.164*rnd():.068)*cos(a);
       const z=(k?.572+.259*rnd():.154)*sin(a);
       const y=(k?1.677:2.39)+lift+seed()*.552,r=(k?.476:.667)+rnd()*.176,ry=.231+r*.506;
       t.rod([0,.741+rnd()*.493,0],[u,y-.142,z],k?.035:.057,'#534037',6,'bark');
-      t.oval(u,y,z,r*.704,ry,r*1.102,['#704149','#60393d','#694149','#713c42','#67373b'][k],'leaf',8);
+      const colour=['#704149','#60393d','#694149','#713c42','#67373b'][k];
+      t.hedgeCrown(u,y,z,r*.743,ry*.922,r*1.132,colour,1);
       forcedLOD=2;
       for(let j=0;j<7;j++){
         const p=a+2.4*j,dx=cos(p),dz=sin(p),dy=rnd()*1.214-.355;
@@ -3245,7 +3358,7 @@ function eighthGarden(B){
     qingyunSeats(f,s);
     for(let v of [3.815,9.071,17.423]){
       const x=-11.179;
-      f.tree(x,v*s,10.68+seed()*2.3,v>6?'pine':'decid');
+      f.tree(x,v*s,11.48+seed()*2.41,v>6?'pine':'decid',v>6?'spreading':'brushed');
       f.hedge(x, v*s,1.831,.795,1.742);
     }
   }

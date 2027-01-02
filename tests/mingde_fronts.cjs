@@ -15,14 +15,15 @@ const game=Function(...Object.keys(env),scripts.map(n=>read('src/'+n+'.js')).joi
   const solidMat=new T.MeshBasicMaterial();
   fitStreetGrades();adjustXishanTerrain();adjustWestTerrain();indexCampusRoads();
   buildExtra(B);buildShilin(B);buildQuadrangle(B);genericCampus(B);buildAcademic(B);
-  return {B,world,walker,pressed,passable,floorAt,travelSteps,interacts,forcedLOD,MM,batches,triBatches};
+  return {B,world,walker,pressed,passable,floorAt,travelSteps,interacts,forcedLOD,MM,batches,triBatches,
+          canTakeOff,flightFloor,outdoorCeiling};
 `)(...Object.values(env));
 const {B,world,walker,pressed,passable,floorAt,travelSteps,MM}=game;
 assert.equal(game.forcedLOD,0,'建筑细节不应改变相邻街景的显示距离');
 const solid=new T.MeshBasicMaterial({side:T.DoubleSide});
-function surfaces(key){
+function surfaces(...keys){
   const objects=[];
-  for(const lod of [0,1,2,8]){
+  for(const key of keys)for(const lod of [0,1,2,8]){
     const batch=game.triBatches.get(key+'/'+lod);
     if(batch)objects.push(new T.Mesh(batch.geometry(),solid));
     const group=game.batches.get(key+'/b/'+lod);
@@ -117,7 +118,7 @@ console.log('明德路校史馆 | 24 格门扇玻璃、6 排回纹、41 条纵�
 const [nw,,,sw]=plan(1381605740);
 const end=[nw[0]+(-324.7-nw[1])*(sw[0]-nw[0])/(sw[1]-nw[1]),-324.7];
 const terrace=west(nw,end,1.79).frame(47.88,0),column=terrace.frame(-5.743,6.815);
-const gallery=surfaces('2x-4');
+const gallery=surfaces('2x-5','2x-4','2x-3');
 for(let i=0;i<24;i++){
   const a=i*Math.PI/12,dx=Math.cos(a),dz=Math.sin(a);
   assert(!column.free(dx*.854,dz*.854,.012));
@@ -155,3 +156,28 @@ walk('大活南侧门厅',terrace,[[-17,8.49],[23.84,8.49],[13,8.49],[13,5.24]])
 for(const sign of [-1,1])walk('大活斜向跨灯带',terrace,[
   [-10.814+sign*8.46,19.13],[-10.814-sign*8.46,8.94]]);
 console.log('学生文化中心 | 24 向柱身与钢环、',samples,'处楼梯，实走',runs-savedRuns,'次，最大相邻高差',adjacent.toFixed(3),'米');
+// East and west doorways, including the strip where the entrance slab
+// meets the sloping arcade. A visual opening must also be walkable.
+// Include adjacent cells because the full-length wing starts in the
+// northern cell. First verify the closed walls on both sides.
+for(const z of [-358.9,-346.02]){
+  assert(gallery(B,178.4,16.58,z,1,0,0,9),'西墙几何缺失');
+  assert(gallery(B,225.2,16.58,z,-1,0,0,9),'东墙几何缺失');
+}
+for(const z of [-356.53,-354.7,-352.5,-350.7,-348.5]){
+  walk('学活东广场至伞柱下',B,[[178.21,z],[227.23,z]]);
+  for(let x=178.31;x<226.64;x+=.097){
+    const y=floorAt(x,z);
+    assert(passable(x,z,.33)&&Math.abs(y-floorAt(x+.05,z))<.133,'入口与架廊接缝 '+[x,z]);
+    if(x>181.95&&x<223.25){
+      assert(game.outdoorCeiling(x,z)>y+2.65&&game.outdoorCeiling(x,z)<21.1);
+      assert(!game.canTakeOff({x,y,z})&&game.flightFloor(x,z)>35,'飞行穿过连廊');
+    }
+  }
+  // At both ceiling heights a ray from the landing reaches the court.
+  for(const h of [16.58,17.37]){
+    assert(!gallery(B,178.4,h,z,1,0,0,46.8),'西面连廊出现假墙 '+z);
+    assert(!gallery(B,225.2,h,z,-1,0,0,46.8),'东门洞被裙房封住 '+z);
+  }
+}
+console.log('学活东西架廊五条横断面通行、透景与净空通过');

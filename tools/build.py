@@ -71,9 +71,21 @@ def block(s):
     return re.sub(r"</script", r"<\\/script", s, flags=re.I)
 
 
-def viewpoints():
+def viewpoints(*, include_walk=False):
     covers = {r["id"]: r for r in json.loads(read(assets / "winter.json"))}
     records = json.loads(read(assets / "scenic.json"))
+    if include_walk:
+        # The original four-season print album remains a standalone set.
+        walk = json.loads(read(assets / "fieldwalk.json"))
+        last = -1
+        for i, stop in enumerate(walk, 1):
+            if (stop.get("cover") or not isinstance(stop.get("second"), int)
+                    or stop["second"] <= last or stop.get("slot", 0) not in range(4)
+                    or stop.get("slot") and stop["time"]):
+                raise ValueError("Invalid walking sequence")
+            last = stop["second"]
+            stop["walk"] = i
+        records.extend(walk)
     if len({r['id'] for r in records}) != len(records):
         raise ValueError("Duplicate scenic view")
     for r in records:
@@ -180,7 +192,7 @@ def build(dev=False, dest=None, *, street=False, campus_cast=False, midolan=Fals
         html = html.replace("%%WINTER_TITLE%%", read(assets / "winter-title.svg"))
         html = html.replace("%%WINTER_SCENES%%", "".join(pictures))
         script += "const WINTER_VIEWS=" + json.dumps(shots, ensure_ascii=False) + ";\n"
-        views = viewpoints()
+        views = viewpoints(include_walk=True)
         for place in views:
             image = uri(assets / 'views' / (place['id'] + '.webp'), 'image/webp')
             if place.get('cover'):

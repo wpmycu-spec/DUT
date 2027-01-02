@@ -128,6 +128,36 @@ route('海晖楼穿堂',entryFrame(12166305,2.67),[[0,8.91],[0,-17.4]]);
 route('海宇楼南门',entryFrame(1381605733,4.856),[[0,9.21],[0,1.478]]);
 route('船舶工程学院门前',entryFrame(1381605728,5.539),[[0,9.12],[0,1.41]]);
 route('海山楼下通道',B,[[46.4,-743.3],[105.6,-743.3]]);
+const haishan=building(1381605755);
+const risers=game.signs.filter(s=>s.style==='riser');
+assert.equal(risers.length,24);
+for(let i=0;i<risers.length;i++){
+  const s=risers[i],k=i%8;
+  assert.equal(s.text,'海山楼南阶'+k);
+  assert(Math.abs(s.y+.104-floorAt(s.x,s.z-.117))<.001,'画带偏离踏步');
+  assert(s.y+s.h/2<floorAt(s.x,s.z-.117)-.044,'画带穿过踏步前缘');
+}
+assert.equal(haishan.roofSections.length,5,'海山楼两塔与低翼应独立反射');
+assert(game.flightFloor(84,-756)>109&&game.flightFloor(137,-781)>81,'两塔净空');
+assert(game.flightFloor(87,-743.3)>109,'穿堂可步行、不可垂直穿越屋顶');
+assert.equal(game.flightFloor(67,-743.3),floorAt(67,-743.3),'西侧天井应露天');
+assert(game.flightFloor(82,-697)<33,'低翼误用高层轮廓');
+for(const x of [109.43,111.5,113.62]){
+  route('海山楼三折台地 '+x,B,[[x,-683],[x,-743.3],[46.4,-743.3]]);
+  for(const t of [702,715,728]){
+    let prev=floorAt(x,-t+.13);
+    for(let j=0;j<8;j++){
+      const y=floorAt(x,-t-(j+.5)*.388);
+      assert(y-prev>.145&&y-prev<.179,'海山楼踏面与坡面穿插 '+[x,t,j,y-prev]);
+      prev=y;
+    }
+  }
+}
+route('南端低廊',B,[[107.52,-670],[107.52,-713]]);
+for(const dx of [-1.53,0,1.53])
+  route('海山楼西侧十字步道 '+dx,B,[[54+dx,-755.9],[53.44+dx,-731]]);
+for(const [x,z] of [[108.86,-711],[115,-703],[115,-716],[115,-729],[57.16,-744.71]])
+  assert(!passable(x,z),'花池、栏杆或石墩缺碰撞 '+[x,z]);
 route('学活南连廊下',B,[[172.6,-240],[241.2,-252.1]]);
 route('学活北连廊下',B,[[171.9,-316.5],[242.7,-318.4]]);
 route('修远路石铺地至学活东广场',B,[[156,-471],[178,-472.18],[232,-472.59],[232,-465]]);

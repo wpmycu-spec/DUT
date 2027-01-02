@@ -20,6 +20,9 @@ ROOT = Path(__file__).resolve().parent.parent
 JOBS = {
     "unit": [
         "node detail.js", "node assembly.cjs", "node geometry_buffers.cjs", "node tree_well.cjs",
+        "node axis_survey.cjs", "node academic_survey.cjs", "node library_survey.cjs", "node lake_survey.cjs",
+        "node sports_survey.cjs", "node gate_survey.cjs", "node westhill_survey.cjs", "node east_survey.cjs",
+        "node mingde_shops.cjs",
         "node library_facades.cjs", "node pitch_details.cjs", "node touch_pan.cjs", "node walk_programs.cjs", "node firstframe_clock.cjs",
         "node court_walks.cjs", "node main_hall.cjs", "node pavilion.cjs", "node library_walks.cjs", "node teaching_walks.cjs", "node gym_walks.cjs", "node stadium_walks.cjs", "node field_geometry.cjs", "node air_geometry.cjs", "node bridge_walk.cjs", "node sight.cjs", "node pacing.cjs", "node pointer.cjs", "node walk_music.cjs", "node cycling.cjs", "node jump.cjs", "node footprints.cjs", "node save_tabs.cjs", "node network_identity.cjs", "node network_recovery.cjs", "node weather_clock.cjs", "node rainbow.js", "node xishan.cjs",
         "node gate_passages.cjs", "node wayfinding.cjs", "node sign_packing.cjs", "node west_garden.cjs",
@@ -60,7 +63,7 @@ JOBS = {
         "coat_programs.py",
         "lighting_browser.py", "sky_light.py", "porch_light.py", "window_light.py", "lake_light.py", "lake_flock.py",
         "lens_browser.py", "road_material.py", "haiyu_browser.py", "hd10_west.py",
-        "render_stability.py --webgl", "render_stability.py --webgl --desktop",
+        "render_stability.py --webgl", "render_stability.py --webgl --desktop", "walk_stability.py",
         "shelter_weather.py", "dorm_stability.py", "winter_browser.py --webgl", "stability_browser.py --webgl", "session_browser.py --webgl", "day_browser.py --webgl", "arrival_browser.py --full --captures review/follow",
         "endurance_browser.py --webgl --touch --cycles 3",
         "performance.py --webgl --compare-boxes --compare-sight --compare-groves --quality 0 --width 768 --height 432 --views west,rainbow,lake,main,read",
@@ -98,7 +101,7 @@ def check(args):
                 command = ['node', 'tests/' + parts[1], *parts[2:]]
             else:
                 command = [sys.executable, '-B', '-X', 'utf8', '-u', 'tests/' + parts[0], *parts[1:]]
-            if args.soft and parts[0] in ('gentian_browser.py', 'release_browser.py', 'performance.py', 'entry_hd.py'):
+            if args.soft and parts[0] in ('gentian_browser.py', 'release_browser.py', 'performance.py', 'entry_hd.py', 'walk_stability.py'):
                 command += ['--soft']
             if args.soft and parts[0] == 'coat_programs.py':
                 command += ['--channel', 'soft']

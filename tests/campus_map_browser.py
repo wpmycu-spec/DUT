@@ -283,6 +283,10 @@ def exercise(page, touch, output):
         assert js('!route')
         action('wholeMap')
         overview(initial)
+    for keyword in ('1949', '咖啡厅', '大工商店'):
+        page.fill('#placeQuery', keyword)
+        assert js("mapFiltered().map(s=>s.id)") == ['cafe']
+        assert '1949咖啡厅' in page.locator('#placeList .chosen').inner_text()
     page.fill('#placeQuery', '音乐喷泉')
     assert js("mapFiltered().map(s=>s.id)") == ['fountain', 'qingyun']
     assert page.locator('#placeList .chosen').get_attribute('data-val') == 'fountain'

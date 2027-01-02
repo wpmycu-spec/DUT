@@ -55,9 +55,10 @@ def check(page, out):
     js("""Object.assign(profile,{arrived:true,enrolled:true,audio:false,still:true,quality:0,autoQuality:false});
         dispatch('startNow');applyQuality();resize();""")
     assert js("finished&&activeScene==='walk'&&!mode")
-    rows = build.viewpoints()
+    rows = build.viewpoints(include_walk=True)
     ids = [v['id'] for v in rows]
-    assert len(ids) == 12 and 'fountain' in ids
+    assert len(build.viewpoints()) == 12 and 'fountain' in ids
+    assert len(ids) == 24 and [v['walk'] for v in rows if 'walk' in v] == list(range(1,13))
     sizes = [(1440, 900), (1024, 600), (960, 551), (844, 390), (640, 360), (568, 320),
              (390, 844), (320, 568), (768, 1024)]
     for w, h in sizes:
@@ -80,11 +81,11 @@ def check(page, out):
         if out:
             page.locator('#book').screenshot(path=out / f'atlas-{w}.png', animations='disabled')
         js('window.firstPlate=document.querySelector(".view-card img")')
-        for index in ('0', '1', '2', '3', 'all'):
+        for index in ('0', '1', '2', '3', 'walk', 'all'):
             button = page.locator(f'[data-act=scenicFilter][data-val="{index}"]')
             button.focus()
             button.press('Enter')
-            expected = [v['id'] for v in rows if index in ('all', str(v['season']))]
+            expected = [v['id'] for v in rows if index in ('all', str(v['season'])) or index=='walk' and 'walk' in v]
             assert page.locator('.view-card:visible').evaluate_all('bs=>bs.map(b=>b.dataset.val)') == expected
             assert page.locator('.atlas-total').inner_text() == f'{len(expected)} 个机位'
             assert button.evaluate("e=>e.matches(':focus[aria-pressed=true]')&&firstPlate===document.querySelector('.view-card img')")
@@ -99,12 +100,14 @@ def check(page, out):
         atlas()
         if place['id'] == 'fountain':
             page.locator('[data-act=scenicFilter][data-val="1"]').click()
+        if place.get('walk'):
+            page.locator('[data-act=scenicFilter][data-val=walk]').click()
         page.locator(f'[data-act=scenicGo][data-val="{place["id"]}"]').click()
         assert js(f"""(()=>{{
             const v=SCENIC_VIEWS[{i}],s=scenicWalk.framedLens(16/9);
             return !panelKey&&!walker.third&&walker.grounded&&passable(walker.x,walker.z,.31)&&
              abs(walker.x-v.camera[0])+abs(walker.z-v.camera[2])<.01&&
-             season===v.season&&period===v.time&&scenicWalk.viewpoint()===v&&s&&abs(s.fov-v.camera[6])<.001&&
+             season===v.season&&period===v.time&&sunSlot===(v.slot||0)&&scenicWalk.viewpoint()===v&&s&&abs(s.fov-v.camera[6])<.001&&
              abs(s.yaw-walker.yaw)+abs(s.pitch-walker.pitch)<.001
         }})()"""), place['id']
         if place['id'] == 'fountain':

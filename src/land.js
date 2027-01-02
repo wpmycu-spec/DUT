@@ -1355,6 +1355,20 @@ function makeGroundMaterial(winter){
   vec3 eyeRay=(vP-cameraPosition)/max(.0001,d);
   float sh=directShadow(vP,n);vec3 c=illuminate(base,n,vP,sh,ao);
   c*=.965+.041*no(g*.032);
+  // Shallow glints break across the same aggregate as the diffuse
+  // pavement. The lobe follows the world sun and the local road grade.
+  // A sheltered slab does not shine through trees, roofs or snowfall.
+  if(d<87.&&sh>.001&&uReflection<.5&&uLow<.5&&uNight<.64){
+   float apron=clamp(paver*.8+asphalt*.62,.0,1.)*(1.-grassy);
+   vec3 bounce=reflect(eyeRay,n);
+   float matchSun=clamp(dot(bounce,uSun),.0,1.);
+   float lobe=matchSun*matchSun;lobe*=lobe;lobe*=lobe;lobe*=lobe;
+   float gritMask=clamp(.67+.17*soilPatch+.24*grit.g+.29*speckle,.24,1.);
+   float rake=1.-smoothstep(.29,.74,uSun.y);
+   float dry=sh*apron*gritMask*(1.-uWet)*(1.-uWeather.y)*(1.-snowLoad());
+   float energy=(.062+.157*rake)*lobe+(.087+.364*rake)*lobe*lobe*lobe;
+   c+=uDirect*dry*energy*(1.-.72*c)*(1.-smoothstep(34.,87.,d));
+  }
   vec3 skyMask=vec3(1.);
   if(uFineLight>.5&&uReflection<.5&&paver>.015&&snowLoad()<1.&&d<66.){
    // A rough stone slab reflects a broad patch of the sky near the
@@ -1773,8 +1787,17 @@ function buildHills(belt){
   vec3 lawn=mix(turfTint(soil,f,f2,dry,false),winter*(.991+.044*f+.051*f2+.024*soil),uGrowth.w);
   vec3 thicket=uGrowth.x*vec3(.294,.462,.244)+uGrowth.y*vec3(.181,.312,.216)
               +uGrowth.z*vec3(.416,.294,.168)+uGrowth.w*mix(vec3(.318,.288,.25),vec3(.472,.53,.56),cover);
-  float mottled=.84+.32*bank+.216*(high-.5)+.101*dry;
-  vec3 wall=mix(lawn,thicket*mottled,belt);
+  // Retain the measured ridge profile. The pattern belongs to the
+  // ground, so a distant copse holds its position while flying or zooming.
+  float slope=clamp(1.-n.y,.0,.6);
+  float coverLight=clamp(.55+dot(n.xz,uSun.xz)*.74,.0,1.);
+  float stand=no(q*.0115+vec2(bank*.24,low*.47));
+  float brush=clamp(.42*bank+.31*low+.27*stand,0.,1.);
+  float mottled=.695+.453*brush+.177*(high-.5)+.066*dry+.14*coverLight;
+  vec3 trees=mix(thicket*vec3(.797,.901,1.08),thicket*vec3(1.23,1.064,.88),stand);
+  vec3 rock=mix(vec3(.418,.403,.372),vec3(.709,.741,.77),cover);
+  vec3 slopeColour=mix(trees*mottled,rock,smoothstep(.12,.39,slope+.096*(brush-.5)));
+  vec3 wall=mix(lawn,slopeColour,mix(belt,.74+.26*belt,smoothstep(93.,415.,depth)));
   float ao=1.;
   if(depth<366.){
    bool lateral=margin.x>margin.y;
@@ -1793,7 +1816,11 @@ function buildHills(belt){
   float shadow=directShadow(vP,n);
   vec3 o=illuminate(wall,n,vP,shadow,ao)*(.965+.041*no(q*.032));
   vec3 local=air(o,vP,d);
-  vec3 remote=mix(o,mix(uHaze,uHorizon,.35),.44+.545*smoothstep(475.,4160.,d));
+  float skyward=max(0.,dot(normalize(vP-cameraPosition),uSun));
+  float warm=skyward*skyward*(.287+.413*uEvening);
+  vec3 distantAir=mix(uHaze*vec3(.829,.912,1.013),uHorizon,.16+warm);
+  float column=1.-exp(-d*(.00069+.00018*warm+.00039*uWeather.y));
+  vec3 remote=mix(surfaceTone(o),distantAir,.193+.8*column);
   gl_FragColor=vec4(uFogDensity>0.?local:mix(local,remote,smoothstep(54.,850.,depth)),1.);
  }`,{},'hills');
  const mesh=new T.Mesh(g,mat),select=horizonRange(g),count=idx.length;

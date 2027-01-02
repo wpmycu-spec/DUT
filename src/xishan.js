@@ -1799,6 +1799,66 @@ function buildXishan(B) {
     }finally{forcedLOD=old}
   }
 
+  // Paired galvanized cowls stand above the *high* roof in the lakeside
+  // view, though their ducts begin on the lower dining wing. Keep the
+  // profile and the dark mouths in the distant silhouette. Flanges,
+  // rain lips, outlet vanes and cross-bracing are for the near batches.
+  // https://news.dlut.edu.cn/info/1022/159115.htm
+  function fiveKitchenDucts(f){
+    const saved=forcedLOD,fold='#cad6da',side='#adbfc7',lip='#879fa9',strap='#73878f';
+    const radius=.697,half=.378,tangent=20.588,angle=PI*.634,depth=.424;
+    for(const x of [2.942,5.03]){
+      const q=f.frame(x,-5.123);
+      forcedLOD=0;
+      q.box(0,15.069,4.238,.677,1.628,1.004,pale,0,'metal');
+      q.box(0,15.507,2.189,.744,.815,4.325,side,0,'metal');
+      q.box(0,(tangent+14.45)/2,0,2*half,tangent-14.45,2*depth,fold,0,'metal');
+      q.box(0,14.716,0,1.149,.588,1.207,'#7d807e');
+      const ring=(theta,r,d)=>[radius-r*Math.cos(theta),tangent+r*Math.sin(theta),d];
+      const loop=t=>[ring(t,radius+half,-depth),ring(t,radius+half,depth),
+        ring(t,radius-half,depth),ring(t,radius-half,-depth)];
+      let a=loop(0);
+      for(let j=1;j<=8;j++){
+        const b=loop(j*angle/8);
+        for(let k=0;k<4;k++)q.face([a[k],a[(k+1)%4],b[(k+1)%4],b[k]],k===0?fold:k===2?lip:side,'metal');
+        a=b;
+      }
+      q.face(a,'#283c45','flat');
+      forcedLOD=1;
+      for(let k=0;k<4;k++)q.beam(a[k],a[(k+1)%4],.073,.067,fold);
+      for(const delta of [-.197,0,.197]){
+        const at=d=>ring(angle,radius+delta,d);
+        const [u,y]=at(0);
+        q.box(u+.018,y-.009,0,.052,.043,2*depth,strap,0,'metal');
+      }
+      for(let k=0;k<6;k++)q.box(0,15.502,4.171-k*.739,.772,.849,.052,strap,0,'metal');
+      for(let k=0;k<4;k++)q.box(0,tangent-1.284*k,0,.821,.058,.906,strap,0,'metal');
+      for(const d of [-1,1]){
+        q.beam([0,18.862,d*.395],[0,14.536,d*1.819],.062,.073,strap);
+        q.box(0,14.542,d*1.819,.578,.172,.354,stone);
+        for(const i of [3,6])q.beam(ring(angle*i/8,radius-half,d*depth),
+          ring(angle*i/8,radius+half,d*depth),.036,.028,lip);
+      }
+    }
+    // Two banks of fan housings sit behind the parapet, just east of
+    // the ridge light and behind the vent heads. View from the east bank.
+    for(const [left,z,n] of [[7.741,-11.974,6],[19.27,-9.863,4]]){
+      const span=1.286;
+      forcedLOD=0;
+      const q=f.frame(left,z,0,19.592);
+      q.box((n-1)*span*.5,.129,0,span*n+.24,.268,1.374,'#898b88',0,'metal');
+      for(let i=0;i<n;i++){
+        const u=i*span;
+        q.extractor(u,.932,0,1.212,1.357,1.098,i%2?'#dadfd9':'#d4dcda');
+        forcedLOD=1;
+        q.box(u,.944,.557,.985,.704,.036,'#778282',0,'metal');
+        for(let k=-2;k<=2;k++)q.box(u,.944+.144*k,.591,1.048,.069,.052,'#bec9c9',0,'metal');
+        forcedLOD=0;
+      }
+    }
+    forcedLOD=saved;
+  }
+
   function fiveShop(f,len) {
     fiveEatingGarden(f);
     // The east entry was renovated with a recessed footway and a row of cafe fronts.
@@ -1880,14 +1940,7 @@ function buildXishan(B) {
       }
     }
     for(let i of [-1,1])f.box(2.942+i*1.146,7.157,1.002,.083,14.339,.14,steel,0,'metal');
-    // Extract ducts, roof curb and braced white exhaust risers silhouette the annex.
-    for(const x of [2.942,5.03]){
-      f.box(x,15.069,-.885,.677,1.628,1.004,pale,0,'metal');
-      f.box(x,15.507,-2.934,.744,.815,4.325,silver,0,'metal');
-      f.cyl(x,15.887,-5.123,.31,.381,1.283,silver,10,'metal');
-      f.cyl(x,16.579,-5.123,.424,.424,.113,cap,10,'metal');
-      for(let j=0;j<6;j++)f.box(x,15.502,-.952-j*.739,.772,.849,.052,cap,0,'metal');
-    }
+    fiveKitchenDucts(f);
     f.box(15.89,15.626,-2.511,3.542,2.91,5.389,plane,0,'brick');
     f.box(15.89,17.154,-2.529,3.751,.178,5.565,steel,0,'metal');
     // South end of the lake facade under the same black cladding as the
@@ -2427,14 +2480,18 @@ function buildXishan(B) {
 
   // Southwest pedestrian gate, looking east from the 406 stop.
   function westGate() {
-    const b=at(-91.21,159.24,-1.349);
+    // Keep the established reader lanes and pier centres. One additional
+    // ashlar course lengthens the tablet towards the lintel without
+    // raising the paving, the canopy or the sill seen from the arriving car.
+    const b=at(-91.21,159.24,-1.349),course=.722,gateLift=course;
     if(typeof uniforms!=='undefined'&&uniforms.uGateBase){
       uniforms.uGateBase.value.set(b.x,b.y,b.z);
       uniforms.uGateAxis.value.set(b.c,b.s);
+      if(uniforms.uGateLift)uniforms.uGateLift.value=gateLift;
     }
     const snow=typeof westGateSnow==='function'?westGateSnow(B):null;
-    const yellowStone='#d8cfba',paleStone='#ece5d2',iron='#4e493d',joint='#756755';
-    const ashlar=['#d8cfb8','#dcd1be','#d6cbb6','#dcd3c0','#d7cdb9','#d9d1bd','#ded6c3'];
+    const yellowStone='#dfcda8',paleStone='#efe5d1',iron='#4e493d',joint='#746347';
+    const ashlar=['#e4d0ac','#e2cdaa','#dfc9a3','#e5d1b2','#e0caa6','#e5d1aa','#e3cfa8'];
     // Only the reverse and the graduate-school suffix use these strokes.
     // Triplets give x, y and brush radius in hundredths of a character.
     const ink={
@@ -2543,7 +2600,18 @@ function buildXishan(B) {
     function reader(q,card){
       const satin='#abb4b4',lip='#d8ddd8',rim='#536064',seal='#222c30',lit='#70f5c4';
       q.box(0,.038,0,.262,.076,1.685,'#353b37',0,'metal');
-      q.box(0,.532,0,.194,.918,1.328,satin,0,'metal');
+      // The real unit is open under the card deck. Retain the folded
+      // spindle and the end cabinets, with sight lines through both bays.
+      q.continuous(()=>{
+        q.box(0,.156,0,.194,.16,1.33,satin,0,'metal');
+        q.box(0,.247,0,.18,.023,1.317,rim,0,'metal');
+        for(const k of [-1,1]){
+          q.box(0,.567,k*.565,.194,.646,.198,satin,0,'metal');
+          q.box(0,.567,k*.458,.177,.641,.018,rim,0,'metal');
+        }
+        q.box(0,.571,0,.172,.647,.236,rim,0,'metal');
+        q.box(0,.573,0,.19,.642,.195,'#94a4a6',0,'metal');
+      });
       q.box(0,.946,0,.202,.139,1.434,seal,0,'metal');
       q.box(0,1.018,0,.203,.023,1.443,rim,0,'metal');
       q.box(0,1.032,0,.185,.024,1.413,lip,0,'metal');
@@ -2579,12 +2647,12 @@ function buildXishan(B) {
         }
         cut(f,0,.208,.708,.127,.208,'#838e8e');
         cut(f,0,1.449,.051,.16,.225,'#345966','glass');
-        cut(side,0,.694,.1,1.32,.053,'#425256');
-        cut(side,0,.47,.102,.64,.758,'#758486');
-        cut(side,0,.627,.104,.612,.415,'#bfd2cd');
-        cut(side,-.248,.467,.106,.053,.74,'#52666b');
-        cut(side,.285,.474,.106,.013,.709,'#eaf1e6');
-        cut(side,.023,.403,.107,.445,.034,'#54676b');
+        // Stowed swing blade edges meet the spindle. A thin coloured
+        // border leaves the view between adjacent readers unobstructed.
+        cut(side,0,.573,.097,.151,.604,'#bfcac9');
+        cut(side,0,.315,.099,.146,.025,'#405052');
+        cut(side,0,.869,.099,.156,.022,'#dce1d9');
+        cut(side,0,.173,.099,1.30,.029,'#738283');
         gateDetail(1,()=>{
           // Yellow-black diagonal hazard tape on both end caps and long sides of the plinth.
           cut(f,0,.04,.845,.258,.064,'#1d2226','flat');
@@ -2624,9 +2692,9 @@ function buildXishan(B) {
           for(let i=0;i<4;i++)cut(f,0,.153+i*.019,.71,.09,.007,rim,'flat');
           for(const k of [-1,1]){
             cut(side,k*.476,.695,.102,.064,.036,'#1a2429','flat');
-            cut(side,k*.333,.47,.101,.009,.744,rim);
+            cut(side,k*.536,.553,.101,.012,.606,rim);
             cut(side,k*.549,.814,.1,.109,.013,lip);
-            cut(side,-.248,.463+k*.262,.108,.069,.1,lip);
+            cut(side,-.078,.578+k*.219,.103,.034,.084,lip);
             cut(f,k*.063,1.449,.053,.012,.212,'#2d4853','flat');
             // Meet the indicator strokes edge to edge. None of the
             // opaque display layers should compete for the same pixels.
@@ -2664,13 +2732,13 @@ function buildXishan(B) {
     // each edge. A dark core shows through the recessed stone joints.
     function pier(col,side){
       col.block(0,0,1.236,1.827);
-      col.box(0,2.491,0,1.202,5.221,1.388,joint,0,'white');
+      col.box(0,2.491+gateLift/2,0,1.202,5.221+gateLift,1.388,joint,0,'white');
       col.box(0,.084,0,1.337,.187,1.63,'#92867b',0,'granite');
       col.box(0,.204,0,1.314,.062,1.595,'#c4b8a4',0,'white');
-      col.box(0,5.395,0,1.131,.663,1.289,yellowStone,0,'white');
-      for(let i=0;i<7;i++){
-        const a=i?.722*i:.238,h=.722*(i+1)-a-.016,y=a+h/2;
-        col.box(0,y,0,1.239,h,1.439,ashlar[i],0,'granite');
+      col.box(0,5.395+gateLift,0,1.131,.663,1.289,yellowStone,0,'white');
+      for(let i=0;i<8;i++){
+        const a=i?course*i:.238,h=course*(i+1)-a-.016,y=a+h/2;
+        col.box(0,y,0,1.239,h,1.439,ashlar[i%7],0,'granite');
         for(const sign of [-1,1]){
           const f=col.frame(0,0,sign===1?0:PI),shade=ashlar[(i+3+(side===1?1:0))%7];
           // Return to the face of the 1.439 m pier without doubling
@@ -2680,41 +2748,43 @@ function buildXishan(B) {
         }
       }
       for(const t of [0,PI]){
-        const f=col.frame(0,0,t);
-        f.box(0,2.665,.744,.906,4.737,.079,joint,0,'white');
-        f.box(0,.166,.822,1.041,.171,.208,'#af9d84',0,'white');
-        f.box(0,.254,.832,1.063,.035,.219,paleStone,0,'white');
-        // The two entrance plaques keep the dimensions of the arrival
-        // framing. The shorter reverse inscription sits below the canopy.
-        const outer=t===0,y=outer?2.09:1.883,h=outer?3.175:2.232;
+        const panel=col.frame(0,0,t);
+        panel.box(0,2.665+gateLift/2,.744,.906,4.737+gateLift,.079,joint,0,'white');
+        panel.box(0,.166,.822,1.041,.171,.208,'#af9d84',0,'white');
+        panel.box(0,.254,.832,1.063,.035,.219,paleStone,0,'white');
+        // The two outward tablets rise from the old 50 cm base. The
+        // shorter inscription on the back stays below the low canopy.
+        const outer=t===0,y=outer?2.09+gateLift/2:1.883,h=outer?3.175+gateLift:2.232;
+        const offset=outer?.048:0;
         // The porcelain plates stand proud of the pier. Keep the ochre
         // return, thin steel clips and drip lip behind the brush strokes.
         gateDetail(1,()=>{
           for(const k of [-1,1]){
-            f.box(.335*k,y-.013,.843,.033,h+.077,.062,'#b6a786',0,'granite');
-            f.box(.312*k,y,.919,.015,h-.011,.012,'#887d66',0,'metal');
-            for(const d of [-1,1])f.box(.319*k,y+d*(h*.5-.091),.894,.037,.054,.121,'#b4ac98',0,'metal');
+            panel.box((.335+offset)*k,y-.013,.843,.033,h+.077,.062,'#b6a786',0,'granite');
+            panel.box((.312+offset)*k,y,.919,.015,h-.011,.012,'#887d66',0,'metal');
+            for(const d of [-1,1])panel.box((.319+offset)*k,y+d*(h*.5-.091),.894,.037,.054,.121,'#b4ac98',0,'metal');
           }
-          f.box(0,y+h*.5+.029,.901,.724,.042,.214,paleStone,0,'white');
-          f.box(0,y+h*.5+.011,.996,.703,.019,.042,'#958772',0,'metal');
-          foldedRim(f,surround(.303,y,h*.5,.946),surround(.29,y,h*.5-.0145,.958),
+          panel.box(0,y+h*.5+.029,.901,.724+2*offset,.042,.214,paleStone,0,'white');
+          panel.box(0,y+h*.5+.011,.996,.703+2*offset,.019,.042,'#958772',0,'metal');
+          foldedRim(panel,surround(.303+offset,y,h*.5,.946),surround(.29+offset,y,h*.5-.0145,.958),
             ['#b2a082','#cfbf9f','#e4d4b3','#c4b495']);
-          cut(f,0,y-h*.5-.013,.921,.61,.012,'#5a5040');
-          if(outer)snow?.cap(f,0,y+h*.5+.05,.952,.718,.121,.029);
+          cut(panel,0,y-h*.5-.013,.921,.61+2*offset,.012,'#5a5040');
+          if(outer)snow?.cap(panel,0,y+h*.5+.05,.952,.718+2*offset,.121,.029);
         });
-        f.box(0,y-.005,.86,.626,h+.018,.119,'#928673',0,'granite');
-        f.box(0,y,.894,.606,h,.103,'#f4f2e8',0,'white');
-        f.box(0,y,.947,.58,h-.029,.022,'#fffef5',0,'white');
-        for(const x of [-.252,.252])for(const s of [-1,1])
-          f.oval(x,y+s*(h*.5-.09),.96,.012,.012,.007,iron,'metal',6);
+        panel.box(0,y-.005,.86,.626+2*offset,h+.018,.119,'#928673',0,'granite');
+        panel.box(0,y,.894,.606+2*offset,h,.103,'#f4f2e8',0,'white');
+        panel.box(0,y,.947,.58+2*offset,h-.029,.022,'#fffef5',0,'white');
+        for(const x of [-.252-offset,.252+offset])for(const s of [-1,1])
+          panel.oval(x,y+s*(h*.5-.09),.96,.012,.012,.007,iron,'metal',6);
         if(outer){
           // On the left tablet the calligraphy is wider and more closely
           // spaced, with a small gap above the four upright characters.
           const graduate=side<0;
-          f.sign(0,y+(graduate?.575:0),.965,graduate?.469:.379,graduate?1.865:2.88,
+          panel.sign(0,y+(graduate?.702:0),.965,graduate?.532:.476,graduate?2.249:3.532,
             '大连理工大学','#241d19',null,0,'westName');
-          if(graduate)closeBy(()=>tablet(f,'研究生院',y-.944,1.08,.399));
-        }else closeBy(()=>tablet(f,'西南门',y,h-.15));
+          if(graduate)closeBy(()=>tablet(panel,'研究生院',y-1.129,1.324,.399));
+        }else closeBy(()=>tablet(panel,'西南门',y,h-.15));
+        const f=col.frame(0,0,t,gateLift);
         // Narrow lantern, amber diffuser and the bronze ribs that cast
         // shadows across the glass, visible also when the light is off.
         f.box(0,4.216,.867,.291,.806,.126,'#42392c',0,'metal');
@@ -2771,7 +2841,18 @@ function buildXishan(B) {
             // The pressed bosses can be seen on both faces when walking
             // out between the folded grilles. Keep them in the same batch
             // as the upright instead of duplicating a front-only disc.
-            if(j)f.box(x,y,0,.057,.062,.054,'#afb4b3',0,'metal');
+            // A fluted boss hides the crossing of the two arches.
+            // Both faces remain readable from beneath the canopy.
+            if(j)closeBy(()=>{
+              for(const face of [-1,1]){
+                const ring=(r,d,n)=>Array.from({length:n},(_,i)=>{
+                  const a=face*i*TAU/n;
+                  return [x+r*cos(a),y+r*sin(a),face*d];
+                });
+                f.face(ring(.036,.024,8),paleStone,'metal');
+                f.face(ring(.017,.029,6),'#7d776a','metal');
+              }
+            });
             for(const s of [-1,1])if(abs(k+s)<=6){
               // On these 19 cm arcs a 30 degree chord stays within
               // 7 mm of the bend. Keep the joints on the original centres.
@@ -2859,7 +2940,7 @@ function buildXishan(B) {
       q.box(-.368,1.066,.076,.033,.033,.061,'#b9c2c1',0,'metal');
       q.box(-.314,1.066,.112,.148,.026,.031,'#c1c6c1',0,'metal');
     }
-    const panels=['#dbd1b9','#dfd6c0','#dbd0b9','#ddd4be','#dacfb8','#dcd2bd','#ded7bf'];
+    const panels=['#decead','#e3d4b7','#decfae','#e2d2b2','#dbcaa9','#decfb2','#e0d2b0'];
     // Keep the individual stone colours and the cut courses around each
     // opening. Continuous faces let the shader filter the narrow joints
     // without exposing dark one-pixel gaps on a moving low-resolution view.
@@ -2945,6 +3026,16 @@ function buildXishan(B) {
         for(let x=-1;x<=1;x++)f.box(x*1.19,2.02,-.042,.048,1.617,.069,dark,0,'metal');
         return;
       }
+      // Two overlapping sliding sashes sit in separate grooves. Keep
+      // the desk opening and the white transfer notice clear.
+      if(centreU!==128)gateDetail(1,()=>{
+        for(const k of [-1,1]){
+          const x=k*.022;
+          f.box(x,1.686,-.029+k*.023,.039,.725,.042,frame,0,'metal');
+          f.box(x,1.689,-.008+k*.023,.016,.691,.014,'#879695',0,'metal');
+        }
+        f.box(.036,1.656,.033,.013,.168,.029,'#9ba19b',0,'metal');
+      });
       // Extend the opening through the stone. A real sill catches the
       // fanlight glow and the recess masks the desk at oblique angles.
       const profile=z=>surround(w*.5-.087,1.685,.366,z);
@@ -2993,22 +3084,23 @@ function buildXishan(B) {
         b.box(5.013*s,y,.752,.064,.159,.087,'#ddd8c9',0,'metal');
       }
     }
-    b.box(0,5.696,0,12.65,.451,1.5,yellowStone,0,'white');
-    b.box(0,6.23,0,14.526,.741,2.765,'#988c77',0,'white');
-    for(let i=0;i<14;i++)b.box((i-6.5)*1.04,6.23,0,1.029,.763,2.813,ashlar[(i*2)%7],0,'granite');
-    b.box(0,6.631,0,14.598,.045,2.851,'#d1c5ad',0,'white');
+    const lintel=b.frame(0,0,0,gateLift);
+    lintel.box(0,5.696,0,12.65,.451,1.5,yellowStone,0,'white');
+    lintel.box(0,6.23,0,14.526,.741,2.765,'#988c77',0,'white');
+    for(let i=0;i<14;i++)lintel.box((i-6.5)*1.04,6.23,0,1.029,.763,2.813,ashlar[(i*2)%7],0,'granite');
+    lintel.box(0,6.631,0,14.598,.045,2.851,'#d1c5ad',0,'white');
     gateDetail(1,()=>{
       // Thin zinc flashing with a projecting drip. Take the folds around
       // the ends as well, so the profile holds up from the bus window.
       const cap=(x,y,z)=>[[-x,y,z],[x,y,z],[x,y,-z],[-x,y,-z]];
       const a=cap(7.277,6.587,1.41),d=cap(7.361,6.635,1.477),e=cap(7.361,6.676,1.477);
-      foldedRim(b,a,d,'#968976');
-      foldedRim(b,d,e,'#c5b79c');
-      b.face(e,'#b5ad9e','metal');
+      foldedRim(lintel,a,d,'#968976');
+      foldedRim(lintel,d,e,'#c5b79c');
+      lintel.face(e,'#b5ad9e','metal');
     });
-    snow?.cap(b,0,6.676,0,14.763,2.995,.159);
+    snow?.cap(lintel,0,6.676,0,14.763,2.995,.159);
     for(const s of [-1,1]){
-      const f=b.frame(0,0,s===1?0:PI);
+      const f=lintel.frame(0,0,s===1?0:PI);
       f.box(0,5.823,1.069,14.49,.064,.661,'#c6baa4',0,'white');
       f.box(0,5.779,1.329,14.455,.043,.053,'#b4a68f',0,'white');
       // Thin shadow joints are particularly visible on the long return
@@ -3049,17 +3141,17 @@ function buildXishan(B) {
     // The inset soffit follows the existing 1.063 m rhythm on its face.
     closeBy(()=>{
       for(const s of [-1,1]){
-        b.box(0,5.467,s*.663,9.53,.014,.035,'#b7a990',0,'white');
-        b.box(0,5.455,s*.703,9.57,.035,.049,paleStone,0,'white');
+        lintel.box(0,5.467,s*.663,9.53,.014,.035,'#b7a990',0,'white');
+        lintel.box(0,5.455,s*.703,9.57,.035,.049,paleStone,0,'white');
       }
       for(let i=-4;i<=4;i++)if(i)
-        b.box(i*1.063,5.469,0,.014,.009,1.312,'#9d8f76',0,'white');
-      b.box(0,5.461,0,.588,.029,.588,'#b5a58a',0,'white');
-      b.box(0,5.447,0,.514,.024,.514,'#e5d9bf',0,'white');
+        lintel.box(i*1.063,5.469,0,.014,.009,1.312,'#9d8f76',0,'white');
+      lintel.box(0,5.461,0,.588,.029,.588,'#b5a58a',0,'white');
+      lintel.box(0,5.447,0,.514,.024,.514,'#e5d9bf',0,'white');
     });
-    b.cyl(0,5.417,0,.221,.212,.11,dark,12,'metal');
-    b.cyl(0,5.353,0,.186,.174,.048,'#fff0cb',12,'lit');
-    b.light(0,5.278,0,1.01,'#ffe0ac');
+    lintel.cyl(0,5.417,0,.221,.212,.11,dark,12,'metal');
+    lintel.cyl(0,5.353,0,.186,.174,.048,'#fff0cb',12,'lit');
+    lintel.light(0,5.278,0,1.01,'#ffe0ac');
     function cameraUnit(f,y,d,h){
       f.rod([0,y,0],[0,y+h+.034,d/2],.022,iron);
       f.beam([0,y+h+.073,d*.18],[0,y+h,d],d*.44,d*.394,trim);
@@ -3127,7 +3219,7 @@ function buildXishan(B) {
       const a=depth(j),c=depth(j+1);
       for(let k=-4;k<=3;k++){
         const l=k===-4?-5.115:k*1.247,r=k===3?5.115:(k+1)*1.247;
-        const tone=['#bccad0','#b5c1c6','#c6d1d3','#c3ced0'][(k+4)%4];
+        const tone=['#d8d4c5','#d2cbb8','#e2dac8','#d8d5c7'][(k+4)%4];
         b.face([[l,h(j),a],[l,h(j+1),c],[r,h(j+1),c],[r,h(j),a]],tone,'metal');
       }
       B.continuous(()=>{
@@ -3278,20 +3370,30 @@ function buildXishan(B) {
         }
       });
     }
-    // Removable cast-iron grates below the two entrances. Close the
-    // joints between trays. The gaps read as slots against a dark well.
-    for(let i=-5;i<=5;i++){
-      const f=b.frame(i*1.112,3.171,0,b.g(i*1.112,3.171));
-      f.box(0,.005,0,1.109,.032,.397,'#38332e',0,'flat');
-      for(const s of [-1,1]){
-        f.box(0,.024,s*.18,1.104,.025,.042,'#766e64',0,'metal');
-        f.box(s*.537,.025,0,.034,.027,.318,'#665b52',0,'metal');
-      }
-      f.box(0,.02,0,1.065,.023,.045,'#645c54',0,'metal');
-      for(let k=-9;k<=9;k++){
-        const x=k*.0547,c=k%4?'#80786e':'#726b62';
-        f.face([[x-.015,.037,-.159],[x-.015,.037,.159],[x+.015,.037,.159],[x+.015,.037,-.159]],c,'metal');
-      }
+    // The channel consists of short three-bank castings across the
+    // pavement. Recess each lifting eye and the slots below the lip so
+    // that the dark drain reads in grazing light, not as a black stripe.
+    for(let i=-8;i<=8;i++){
+      const f=b.frame(i*.72,3.171,0,b.g(i*.72,3.171));
+      f.box(0,.005,0,.717,.03,.391,'#736b60',0,'granite');
+      f.box(0,.018,0,.663,.015,.362,'#2b2824',0,'flat');
+      const plate=(x,y,z,w,d,c)=>f.face([[x-w,y,z-d],[x-w,y,z+d],
+        [x+w,y,z+d],[x+w,y,z-d]],c,'metal');
+      closeBy(()=>{
+        const tint=['#7a7063','#746959','#85796b'][(i+8)%3];
+        for(const k of [-1,1]){
+          plate(.323*k,.031,0,.011,.18,tint);
+          plate(.104*k,.031,.018,.012,.141,tint);
+          plate(0,.031,.1695*k,.312,.0105,tint);
+          plate(.143*k,.031,-.141,.051,.018,'#958777');
+        }
+        plate(0,.031,-.141,.024,.018,tint);
+        for(let j=0;j<10;j++){
+          const z=-.115+.0294*j;
+          plate(0,.031,z,.092,.008,tint);
+          for(const k of [-1,1])plate(.214*k,.031,z,.098,.008,tint);
+        }
+      });
     }
     // Follow the curved walls to the two rail piers.
     for(const side of [-1,1]){

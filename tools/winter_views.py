@@ -3,6 +3,7 @@
 python -B tools/winter_views.py --soft
 python -B tools/winter_views.py --soft --portrait
 python -B tools/winter_views.py --soft --cards --compression .87
+python -B tools/winter_views.py --cards --walk --compression .85
 python -B tools/winter_views.py --soft --width 1280 --out review/views --only main,lake
 Regeneration needs the same optional Playwright setup as tools/view.py.
 Ordinary offline builds just embed the resulting WebP files.
@@ -24,7 +25,9 @@ STILLS = ROOT / 'assets/winter'
 
 
 def shoot(args):
-    photos = build.viewpoints() if args.cards else json.loads(args.manifest.read_text(encoding='utf8'))
+    photos = build.viewpoints(include_walk=args.walk) if args.cards else json.loads(args.manifest.read_text(encoding='utf8'))
+    if args.walk:
+        photos = [p for p in photos if 'walk' in p]
     if args.cards:
         args.out = args.out or ROOT / 'assets/views'
         args.width = args.width or 640
@@ -64,7 +67,7 @@ def shoot(args):
                 # Capture during this draw. preserveDrawingBuffer stays disabled.
                 info, data = page.evaluate("""([s,q,w,h])=>{
                     const c=check.renderer.domElement;
-                    const r=check.inspect(s.camera,s.time,s.season??3,2,s.clock??1.87);
+                    const r=check.inspect(s.camera,s.time,s.season??3,2,s.clock??1.87,s.slot??0);
                     const gl=check.renderer.getContext();
                     if(gl.isContextLost()||gl.getError()!==gl.NO_ERROR)throw Error('WebGL error');
                     let frame=c;
@@ -94,6 +97,7 @@ if __name__ == '__main__':
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument('--soft', action='store_true')
     p.add_argument('--cards', action='store_true', help='Capture the live scenic-view thumbnails')
+    p.add_argument('--walk', action='store_true', help='Capture only the walking route thumbnails')
     p.add_argument('--out', type=Path)
     p.add_argument('--manifest', type=Path, default=COVER)
     p.add_argument('--width', type=int, help='long edge in pixels (landscape 2560, portrait 2048)')
@@ -101,6 +105,8 @@ if __name__ == '__main__':
     p.add_argument('--compression', type=float, default=.93, help='WebP quality in [0,1]')
     p.add_argument('--only', default='', help='comma-separated camera ids')
     args = p.parse_args()
+    if args.walk and not args.cards:
+        p.error('--walk requires --cards')
     if args.cards and args.portrait:
         p.error("Scenic cards use a landscape frame.")
     if args.width is not None and (args.width % 16 or not 640 <= args.width <= 2880):

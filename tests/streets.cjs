@@ -19,10 +19,12 @@ const {B,walker,pressed,passable,floorAt,travelSteps,paths,roads,mural,ticks,pav
   for(const info of world.buildings){
     alignNorthFootprint(info);markPoly(objects,info.p)
   }
-  // Compare three adjacent Dongshan blocks with the same 15-bay frontage.
+  // Keep No. 8 and its tennis court walk. Nos. 9 and 10 have three
+  // storeys per DL-GX-122, so exercise the six-storey sunroom patterns
+  // on Nos. 31, 32 and 33, three adjacent rows with nine bays each.
   // Capture the actual wall polygons before they are batched by map tile.
   const rows=[],face=polygonFace,box=Builder.prototype.box;
-  for(const id of [1384290189,1384290190,1384290191]){
+  for(const id of [1384290189,1384290177,1384290178,1384290179]){
     const info=world.buildings.find(b=>b.id===id);
     const row={panes:[],top:-Infinity},bb=bounds(info.p);
     polygonFace=function(p,c,m,uv){

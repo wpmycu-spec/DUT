@@ -303,7 +303,7 @@ station.material.onBeforeCompile(shader);
 const pose=shader.uniforms.coachPose.value;
 assert.deepEqual(pose.toArray(),[1,0]);
 const display=()=>{
-  cabin.display('大工商店',false,'体育场',1,.05);
+  cabin.display('1949咖啡厅',false,'体育场',1,.05);
   cabin.root.updateMatrixWorld(true);
 };
 display();

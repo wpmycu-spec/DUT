@@ -1064,6 +1064,37 @@ function fogVisibility(distanceSquared){
  const density=uniforms.uFogDensity.value;
  return exp(-density*density*distanceSquared)
 }
+// Hold the near plane through head bob, jumps and landings. A long lens
+// covers less foreground, and can spend a few more centimetres on distant
+// detail. Keep the normal walking, bike and passenger view unchanged.
+function outdoorNearPlane(p){
+ const bike=typeof walker!=='undefined'&&walker.bike;
+ const close=bike ? .18 : .18+.073*smooth((44-camera.fov)/10);
+ const lift=p.y-terrain(p.x,p.z);
+ if(lift<=16.)return close;
+ // Above the trees, roofs and slender mullions hundreds of metres away
+ // otherwise quantise to the same depth. Keep the camera clear of nearby
+ // walls, even at the widest framing, and protect third-person flight.
+ const m=camera.projectionMatrix.elements,corner=hypot(1,1/m[0],1/m[5]);
+ const third=typeof walker!=='undefined'&&walker.third;
+ const limit=third ? .49 : min(1.9,6/corner);
+ let room=smooth((lift-16.)/43.);
+ function clearance(box,top){
+  if(!Number.isFinite(top)||top<p.y-10)return;
+  const edge=max(box.l-p.x,p.x-box.r,box.t-p.z,p.z-box.b,p.y-top);
+  if(Number.isFinite(edge))room=min(room,smooth((edge-.9)/9.1));
+ }
+ // The four corners cover the whole 20 m square in the 24 m grid.
+ // Full clearance is reached before any candidate can leave the set.
+ for(let i=0;i<4;i++){
+  for(const b of objects.at(p.x+(i&1?10:-10),p.z+(i&2?10:-10))){
+   clearance(b,b.roof);
+   if(b.canopy)clearance(b.canopy,b.canopy.h);
+   if(!room)return close;
+  }
+ }
+ return mix(close,limit,room)
+}
 function prepareCampusView(dt,opts){
  let p=camera.position;
  // A wide view at walking distance needs fewer offscreen samples.
@@ -1071,11 +1102,11 @@ function prepareCampusView(dt,opts){
  visualOptions.phoneView=visualOptions.phoneBudget&&!opts.ride&&
   !(typeof mode!=='undefined'&&(mode?.kind==='camera'||mode?.kind==='wed'));
  // Preserve space for the dashboard and close indoor interactions. Outside,
- // a fixed 18 cm near plane gives four times the former depth precision at
+ // an 18 cm normal near plane gives four times the former depth precision at
  // the far end of a street. Avoid continuously varying it with head bob.
  // The dorm has a short, enclosed sightline. Its aisle and chair views
  // leave enough space to nearly double precision at the far row of desks.
- const near=opts.ride?.08:indoor==='dorm'?.125:indoor?.065:.18;
+ const near=opts.ride?.08:indoor==='dorm'?.125:indoor?.065:outdoorNearPlane(p);
  if(camera.near!==near){camera.near=near;camera.updateProjectionMatrix()}
  // The street preview can switch season without changing the time.
  if(uniforms.uSeason.value!==season)setLighting(period,sunSlot);

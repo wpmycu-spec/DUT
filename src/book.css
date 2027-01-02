@@ -574,6 +574,20 @@ body:has(#panel:not([hidden])) #chatLine,body:has(#panel:not([hidden])) #tutoria
 .atlas-bar button[aria-pressed=true],.atlas-bar button:hover{color:#0d615a;font-weight:650}
 .atlas-bar button[aria-pressed=true]:after{content:"";position:absolute;inset:auto 0 -1px;height:3px;border-radius:3px;background:#176e68}
 .atlas-total{font-size:13px;font-variant-numeric:tabular-nums;color:#596e72}
+.atlas-bar .atlas-walk{font-weight:650;color:#10665d;white-space:nowrap}
+.atlas-bar .atlas-walk:before{content:"";position:absolute;left:calc(clamp(10px,2.1vw,29px) * -.5);top:28%;height:44%;border-left:1px solid #bdcfc8}
+.view-card[data-stop] .atlas-copy small span{font:600 11.5px/1.2 var(--sans);font-variant-numeric:tabular-nums;letter-spacing:.015em}
+@media(max-width:900px),(max-height:510px){
+ .sheet-scenery .atlas-bar>div{gap:clamp(4px,1vw,10px)}
+ .sheet-scenery .atlas-bar button{padding-inline:3px;white-space:nowrap}
+ .atlas-bar .atlas-walk:before{display:none}
+}
+@media(max-width:520px){
+ .sheet-scenery .atlas-bar>div{flex:1;justify-content:space-between}
+ .sheet-scenery .atlas-bar button{font-size:12px;padding-inline:1px;letter-spacing:0}
+ .atlas-total{position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden;white-space:nowrap}
+ .view-card[data-stop] .atlas-copy small span{padding-right:4px;margin-right:4px;font-size:11px}
+}
 .view-cards{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:22px 18px}
 .view-card{min-width:0;text-align:left;position:relative;display:block;width:100%}
 .view-card:focus-visible{outline:3px solid var(--teal);outline-offset:3px}

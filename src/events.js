@@ -1429,6 +1429,7 @@ const eventsUI=(()=>{
   s.nextDraw=0;
  }
  return {initialize,page,mount,unmount,tick,action,keydown,offers,cancel,pose,onEvent,onStatus,
+  plazaFlags:()=>session?.key==='fresh'||session?.key==='graduate',
   commencement:()=>{if(profile.plan.date)begin('graduate',true,true)},
   playing:()=>!!session,holdsLight:()=>!!session?.atmosphere,outsideSky,setOutsideSky,beginSkyEdit,restoreClock};
 })();

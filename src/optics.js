@@ -115,7 +115,10 @@ const campusLens=(()=>{
    // the contact shadow on a passing sill instead of on the pixel grid.
    // When the rings are wider than the reconstruction footprint,
    // spread their samples within each band to avoid visible terraces.
-   float spread=dorm?0.:smoothstep(14.,30.,span);
+   // Outdoors a wide random rotation crawls over bright stone steps
+   // and thin window reveals on every pan. Keep the three rings
+   // interleaved, with only a small offset to break up radial bands.
+   float spread=dorm?0.:smoothstep(14.,30.,span)*(fine>1.5?1.:.23);
    float invRadius2=1./(radius*radius);
    float angle=.2617994+(seed-.5)*spread*1.570796;
    vec2 axis=vec2(cos(angle),sin(angle));
@@ -171,7 +174,9 @@ const campusLens=(()=>{
    if(toLight.w<=.001)return 0.;
    float f=clamp(dot(normalize(dir),toLight.xyz),0.,1.);
    float f2=f*f,f4=f2*f2;
-   float amount=toLight.w*(.036+.288*f2*f+.676*f4*f4);
+   // A narrow forward lobe catches the sun through the plane trees.
+   // Do not lift the unlit half of the road to get brighter shafts.
+   float amount=toLight.w*(.016+.188*f2*f+.54*f4*f4+.407*f4*f4*f4*f4);
    float span=min(z,45.);
    float energy=(1.-exp(-span*.035))*amount;
    if(energy<.5/255.)return 0.;
@@ -303,7 +308,7 @@ const campusLens=(()=>{
  `;
  const finish=base+`
   flat in vec4 optics;
-  uniform bool softenEdges;
+  uniform bool softenEdges,filterLines;
   uniform sampler2D light;
   uniform sampler2D relief;
   uniform vec3 tint;
@@ -422,13 +427,26 @@ const campusLens=(()=>{
    vec3 t=textureOffset(source,v,ivec2(0,1)).rgb;
    vec3 average=(l+r+b+t)*.25;
    vec3 lum=vec3(.25,.625,.125);
+   if(filterLines){
+    // A rail, glazing bar or leaf tip can be narrower than one sample.
+    // Detect a local maximum/minimum on each axis separately. A true
+    // step edge has the centre colour on at least one side, and keeps
+    // its contrast. The same rule works on highlights and dark lines.
+    vec4 delta=vec4(dot(l-c,lum),dot(r-c,lum),dot(b-c,lum),dot(t-c,lum));
+    vec2 ridge=max(vec2(0.),delta.xz*delta.yw);
+    vec2 spread=smoothstep(vec2(.0036),vec2(.071),ridge);
+    vec3 dx=.5*(l+r)-c,dy=.5*(b+t)-c;
+    // Reconstruct from this frame only. Resuming a paused walk, turning
+    // sharply, or jumping never reprojects unrelated colours or trails.
+    return c+.336*(dx*spread.x+dy*spread.y)/(1.+.536*(spread.x+spread.y));
+   }
    float diagonal=min(abs(dot(r-l,lum)),abs(dot(t-b,lum)));
    float outlier=abs(dot(c-average,lum));
    return mix(c,average,.47*smoothstep(.045,.41,diagonal+.53*outlier));
   }
   void main(){
    vec3 c=texture(source,v).rgb;
-   if(softenEdges)c=smoothEdge(c);
+   if(softenEdges||filterLines)c=smoothEdge(c);
    if(frustum.z>0.){
     if(motion.x>0.&&portrait.y<.19){
      vec3 moving=expose(c);
@@ -467,17 +485,17 @@ const campusLens=(()=>{
    float sheltered=1.-smoothstep(.11,.38,lit.a);
    if(frustum.z>.0){
     vec3 local=incident(y);
-    c*=1.-local.x*(.58-.27*smoothstep(.63,.94,y))*(1.-.22*night);
+    c*=1.-local.x*(.654-.303*smoothstep(.63,.94,y))*(1.-.286*night);
     c+=local.y*tint*(1.-c*.9);
     if(lampCount>0)c+=local.z*vec3(.368,.216,.103)*(1.-c);
    }
    float openSky=smoothstep(.18,.61,c.b-c.r);
    // Soft toe in cool shadows, clear white detail on snow and stucco.
    float shade=(1.-smoothstep(.038,.49,y))*(.38+.62*night);
-   c+=shade*vec3(.009,.018,.024);
+   c+=shade*vec3(.008,.012,.016);
    c+=c*(1.-c)*(c-.417)*(.346-.151*fine+.104*dusk);
    float mid=smoothstep(.08,.33,y)*(1.-smoothstep(.62,.94,y));
-   c+=mid*(vec3(.016,.013,.008)+winter*vec3(.003,.004,.012));
+   c+=mid*(vec3(.012,.01,.005)+winter*vec3(.007,.007,.015));
    c=mix(vec3(dot(c,vec3(.236,.661,.103))),c,.982+.027*dusk-.066*openSky);
    // A warm lamp keeps its own colour. Daylight diffusion is restrained.
    vec3 glow=lit.rgb*optics.x;
@@ -486,17 +504,17 @@ const campusLens=(()=>{
    // A small neutral lift in local contrast separates stone courses
    // and lettering from the broad falloff around a window or street lamp.
    c+=detail*(mid*(.119+.102*fine)*(1.-(.48-.14*fine)*dusk)+.089*bright);
-   c+=c*(1.-c)*(.073*sheltered-.061*bright);
+   c+=c*(1.-c)*(.063*sheltered-.086*bright);
    if(fine>.5){
     float toe=1.-smoothstep(.03,.53,y);
     float warm=smoothstep(.43,.88,y)*(1.-night);
     // Add density to the shaded midtones without crushing dark
     // uniforms or greying the reflected sun in glass and water.
     c+=c*(1.-c)*((y-.39)*(.786-.417*toe-.175*night)-.084*(1.-night));
-    c+=vec3(-.007,.013,.023)*toe*(1.-.67*night);
+    c+=vec3(-.004,.005,.011)*toe*(1.-.67*night);
     // Return some of the street detail above black on a dark night.
     c+=vec3(.154,.144,.123)*max(.0,y-.017)*night*toe;
-    c+=vec3(.031,.017,-.006)*warm*(.49+.51*dusk);
+    c+=vec3(.023,.012,-.006)*warm*(.49+.51*dusk);
     c+=vec3(-.009,.004,.017)*winter*mid*(1.-warm);
     // Red-orange diffusion only around bright sources on a dark field.
     c+=vec3(.187,.061,.021)*max(.0,min(1.,lit.r*optics.z)-y)*(.37+.63*night);
@@ -507,12 +525,21 @@ const campusLens=(()=>{
     vec3 keyHue=vec3(.021,.008,-.013);
     c+=mid*mix(shadeHue,keyHue,smoothstep(.29,.74,y))*(1.-.54*winter)*(1.-.74*night);
    }
+   // Expose reflected stone, bark and painted road markings together.
+   // Compress luminance rather than clipping the strongest channel.
+   // Fixed coefficients avoid pumping while a column crosses the view.
+   float daylight=(1.-night)*(1.-.83*winter);
+   float lightness=dot(c,vec3(.236,.661,.103));
+   float density=smoothstep(.04,.24,lightness)*(1.-smoothstep(.52,.84,lightness));
+   float roll=smoothstep(.61,.97,lightness);
+   c*=1.-daylight*(density*.073+roll*.033);
+   c=mix(c,vec3(lightness),daylight*(.038+.12*roll));
    // Keep detail in pale walls, blossoms and sunlit snow after bloom.
    vec3 high=max(c-.81,vec3(.0));
    c-=high*high*(.54-.42*night+(.713-.287*night)*fine);
    vec2 p=v*2.-1.;
    float falloff=smoothstep(.28,1.86,dot(p,p));
-   c*=1.-(.054+.042*dusk+.022*night)*falloff;
+   c*=1.-(.054+.042*dusk+.022*night+.054*daylight)*falloff;
    if(portrait.y>0.){
     // Lift shaded faces gently. Preserve sunlit fabric and snow.
     float centre=1.-smoothstep(.08,1.24,dot(p,p));
@@ -636,7 +663,8 @@ const campusLens=(()=>{
   sunRay.copy(sun).transformDirection(camera.matrixWorldInverse);
   const transmission=(1.-uniforms.uWeather.value.y)*(1.-night);
   u.toLight.value.set(sunRay.x,sunRay.y,sunRay.z,transmission*transmission*(.484+.364*dusk));
-  u.tint.value.copy(uniforms.uDirect.value).multiplyScalar(.231+.146*dusk);
+  const raking=smooth((.67-sun.y)*2.28);
+  u.tint.value.copy(uniforms.uDirect.value).multiplyScalar(.189+.127*dusk+.132*raking);
   lanterns(u);
   return true
  }
@@ -655,7 +683,7 @@ const campusLens=(()=>{
   for(let i=1;i<=lampLimit;i++)vertices.push(-1,-1,i,1,-1,i,1,1,i,-1,-1,i,1,1,i,-1,1,i);
   geometry.setAttribute('position',new T.Float32BufferAttribute(vertices,3));
   const uniforms={source:{value:null},stepUV:{value:new T.Vector2()},mood:{value:V3()},light:{value:null},
-   softenEdges:{value:false},motion:{value:new T.Vector2()},worldSweep:{value:mat4()},localSweep:{value:mat4()},
+   softenEdges:{value:false},filterLines:{value:false},motion:{value:new T.Vector2()},worldSweep:{value:mat4()},localSweep:{value:mat4()},
    portrait:{value:new T.Vector2()},fine:{value:0},sunEdge:{value:new T.Vector4()},diffusion:{value:new T.Vector2()},
    depths:{value:null},relief:{value:null},shade:{value:null},frustum:{value:new T.Vector4()},
    lampCount:{value:0},toWorld:{value:new T.Matrix3()},fieldScale:{value:new T.Vector2()},
@@ -748,7 +776,7 @@ const campusLens=(()=>{
      const fade=smooth((1.16-max(abs(sunRay.x),abs(sunRay.y)))*3.2);
      const dry=1.-uniforms.uWeather.value.y;
      edge.x=sunRay.x*.5+.5;edge.y=sunRay.y*.5+.5;
-     edge.w=.183*fade*dry*dry*smooth((.69-sun.y)*2.21)*smooth((.55-night)*3.8)
+     edge.w=.226*fade*dry*dry*smooth((.69-sun.y)*2.21)*smooth((.55-night)*3.8)
     }
    }
    u.diffusion.value.set(.105+.216*night+.092*u.mood.value.y,max(0,edge.w-.001));
@@ -768,6 +796,7 @@ const campusLens=(()=>{
    const dx=1/s.a.width,dy=1/s.a.height;
    // Drop the four extra texture reads first if a phone falls behind.
    u.softenEdges.value=mobile&&visualOptions.phoneBudget===1&&quality===2&&!smoothEdges;
+   u.filterLines.value=!mobile&&!indoor&&quality===2;
    if(depth){
     pass(s.occlude,input,s.field,1/w,1/h);
     u.relief.value=s.field.texture
