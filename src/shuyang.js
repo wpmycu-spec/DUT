@@ -179,15 +179,17 @@ function* assembleShuyang(B){
     B.ground(p,type);
   }
   function metal(b,x,y,z,w,h,d,c=zinc,a=0){b.box(x,y,z,w,h,d,c,a,'metal')}
-  function paint(p,col=white,y=.018) {
-    B.drape(p.map(([x,d])=>wp(x,d,y)),col,'flat');
+  // Match the terrain triangle by triangle. Only the gutter and its
+  // edge retain their physical height. Lane paint uses clip-space bias.
+  function paint(p,col=white,y=.003,mat='overprint') {
+    B.drape(p.map(([x,d])=>wp(x,d,y)),col,mat);
   }
-  function bar(x0,x1,d,w,col=white,y=.018) {
+  function bar(x0,x1,d,w,col=white,y=.003,mat='overprint') {
     if(x1<=x0+.011)return;
     const n=Math.max(1,Math.ceil((x1-x0)/2.1));
     for(let j=0;j<n;j++) {
       const a=x0+(x1-x0)*j/n,b=x0+(x1-x0)*(j+1)/n;
-      paint([[a,d-w/2],[b,d-w/2],[b,d+w/2],[a,d+w/2]],col,y);
+      paint([[a,d-w/2],[b,d-w/2],[b,d+w/2],[a,d+w/2]],col,y,mat);
     }
   }
   function gapFree(lo,hi,holes,draw) {
@@ -242,8 +244,8 @@ function* assembleShuyang(B){
         B.beam(wp(lo,side*8.938,.025*h),wp(hi,side*8.938,.025*h),.278,.175*h,
           i%5===0?'#b8afa5':i%3?'#c7c0b4':'#c2baad','stone');
       }
-      bar(a,b,side*8.619,.284,'#585c5d',.015);
-      bar(a,b,side*7.751,.124);
+      bar(a,b,side*8.619,.284,'#585c5d',.015,'flat');
+      bar(a,b,side*7.751,.124,white,.018,'flat');
     });
     gapFree(-75.55,404.25,merges,(a,b)=>{
       for(let x=a+.45;x<b-.7;x+=5.64)bar(x,Math.min(b-.08,x+2.216),side*4.124,.147);
@@ -251,19 +253,19 @@ function* assembleShuyang(B){
     });
   }
   for(const x of zebra) {
-    for(let j=-9;j<=9;j++)bar(x-2.174,x+2.174,j*.894,.457,white,.022);
+    for(let j=-9;j<=9;j++)bar(x-2.174,x+2.174,j*.894,.457,white,.0035);
     // Opposite stop bars, split across several DEM triangles on the hillside.
     for(const s of both)for(let j=0;j<6;j++)bar(x-s*3.183-.163,x-s*3.183+.163,
-      s*(1.248+j*1.172),1.172,white,.021);
+      s*(1.248+j*1.172),1.172,white,.0035);
   }
   // Straight and turn arrows on the approach to the intersections.
   function arrow(x,d,s,turn=0) {
-    const glyph=(p,y=.026)=>paint(p.map(([u,v])=>[x+s*u,d+s*v]),white,y);
-    bar(x-2.164,x+2.164,d,.231,white,.024);
+    const glyph=(p,y=.004)=>paint(p.map(([u,v])=>[x+s*u,d+s*v]),white,y);
+    bar(x-2.164,x+2.164,d,.231,white,.003);
     glyph([[.531,-.586],[2.623,0],[.531,.586]]);
     if(turn) {
       glyph([[-.987,0],[-.785,0],[.224,.964*turn],[-.122,.964*turn]]);
-      glyph([[-.625,.724*turn],[.811,.954*turn],[-.547,1.259*turn]],.031);
+      glyph([[-.625,.724*turn],[.811,.954*turn],[-.547,1.259*turn]],.005);
     }
   }
   for(const s of both) {
@@ -281,11 +283,11 @@ function* assembleShuyang(B){
     [230.12,236.51],[284.52,288.19],[346.4,352.89],[376.5,381.61]].sort((a,b)=>a[0]-b[0]);
   gapFree(-76.1,407.51,medianOpen,(a,b)=>{
     const planted=a<46&&b>-77;
-    for(const t of both)bar(a,b,t*(planted?.654:.149),.115,amber,.025);
+    for(const t of both)bar(a,b,t*(planted?.654:.149),.115,amber,.003);
     if(planted) {
       for(let x=a+.123;x<b-1.101;x+=2.15)
-        paint([[x,-.593],[x+.267,-.593],[x+1.047,.59],[x+.78,.59]],'#e1ce89',.026);
-      for(const x of [a,b])bar(x-.062,x+.062,0,1.319,amber,.027);
+        paint([[x,-.593],[x+.267,-.593],[x+1.047,.59],[x+.78,.59]],'#e1ce89',.004);
+      for(const x of [a,b])bar(x-.062,x+.062,0,1.319,amber,.005);
     }
   });
   function fence(a,b,d=0,high=.798) {
@@ -293,7 +295,8 @@ function* assembleShuyang(B){
     for(let j=0;j<=count;j++){
       const x=a+w*j,post=frame(x,d);
       const cap=j===0||j===count;
-      metal(post,0,.057,0,.279,.106,.426,'#41494d');
+      const base=Math.min(...rectAt(0,0,.279,.426).map(p=>post.g(...p)))-.012;
+      metal(post,0,(base+.11)/2,0,.279,.11-base,.426,'#41494d');
       metal(post,0,high*.532,0,.083,high,.088,cream);
       metal(post,0,high*.784,0,.102,.115,.102,cap?'#d49630':'#206299');
       metal(post,0,high+.032,0,.132,.084,.131,cream);
@@ -306,11 +309,15 @@ function* assembleShuyang(B){
         snow.cap(rail,0,t=>high-.026+t*(Y-y)/L,0,L-.078,.081,.042);
         if(j%5!==3)snow.bank(rail,.113,.027,L*.977,.403+.092*(j%3),.122+.031*(j%4));
       }
-      for(const h of [.177,high-.057])B.beam(wp(x,d,h),wp(x+w,d,h),.055,.063,d!==0&&h<.2?'#39759b':cream);
+      // Pickets are welded into straight panels. Follow the same chord
+      // as both horizontal rails instead of sampling the curving curb or
+      // the DEM again at each picket. This matters at the western bend.
+      const [u,y,v]=wp(x,d),[U,Y,V]=wp(x+w,d),yaw=Math.atan2(v-V,U-u);
+      for(const h of [.177,high-.057])B.beam([u,y+h,v],[U,Y+h,V],.055,.063,d!==0&&h<.2?'#39759b':cream);
       const div=Math.max(3,Math.round(w/(d?.286:.262)));
       for(let k=1;k<div;k++) {
-        const q=frame(x+w*k/div,d);
-        metal(q,0,high/2+.053,0,.027,high-.224,.037,'#e7e9e3');
+        const t=k/div;
+        metal(B,mix(u,U,t),mix(y,Y,t)+high/2+.053,mix(v,V,t),.027,high-.224,.037,'#e7e9e3',yaw);
       }
     }
     // At the west bend a straight chord cuts into the pedestrian lane.
@@ -1016,8 +1023,8 @@ function* assembleShuyang(B){
   for(const [l,r,surface] of [[8.843,13.584,walk],[9.067,9.392,'curb'],
     [11.071,11.349,rose],[13.253,13.584,'paving']])
     stamp(-85.786,surface===rose?-81.969:-82.179,l,r,surface);
-  bar(-85.75,-81.522,8.619,.284,'#585c5d',.015);
-  bar(-83.716,-81.522,7.751,.124);
+  bar(-85.75,-81.522,8.619,.284,'#585c5d',.015,'flat');
+  bar(-83.716,-81.522,7.751,.124,white,.018,'flat');
   // Shallow individual stones stop at the threshold. Keep the accessible
   // crossing flat, with narrow shadow joints instead of full kerb blocks.
   const seat=([x,z],y)=>[x,B.g(x,z)+y,z];

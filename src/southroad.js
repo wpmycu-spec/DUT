@@ -704,9 +704,9 @@ function buildLingshui(B){
     split(a,b,1.81,(_,s)=>{p.push(at(s,l));q.push(at(s,r))});
     B.ground(p.concat(q.reverse()),type);
   }
-  function paint(a,b,l,r,color=white,height=.03){
+  function paint(a,b,l,r,color=white,height=.003){
     if(l>r)[l,r]=[r,l];
-    split(a,b,1.68,(s,t)=>B.drape([pt(s,l,height),pt(t,l,height),pt(t,r,height),pt(s,r,height)],color,'flat'));
+    split(a,b,1.68,(s,t)=>B.drape([pt(s,l,height),pt(t,l,height),pt(t,r,height),pt(s,r,height)],color,'overprint'));
   }
   const curbCuts=[[4.98,10.18],[251.95,255.35],[559.23,562.46],[603.91,607.56]];
   const brickRuns=[[18.41,251.95],[255.35,555.32]];
@@ -771,10 +771,10 @@ function buildLingshui(B){
     for(const s of k>0?[11.22,256.68,609.29]:[250.23,585.04])paint(s,s+.296,.103*k,k*(edge+.055));
   }
   for(const s of [253.65,605.76]){
-    for(let i=-4;i<=4;i++)paint(s-1.607,s+1.607,.854*i-.212,.854*i+.212,'#efefdf',.044);
+    for(let i=-4;i<=4;i++)paint(s-1.607,s+1.607,.854*i-.212,.854*i+.212,'#efefdf',.004);
   }
   function arrow(s,k,turn=0){
-    const a=(l,t)=>pt(s-k*t,k*(lingshuiLane+l),.045),poly=pts=>B.face(pts.map(p=>a(...p)),white,'flat');
+    const a=(l,t)=>pt(s-k*t,k*(lingshuiLane+l),.004),poly=pts=>B.drape(pts.map(p=>a(...p)),white,'overprint');
     // At the pedestrian entrance the public road turns left. There is
     // no straight driving arrow pointing into the gate or the forecourt.
     if(s===19){
@@ -1284,8 +1284,16 @@ function buildSouthThreshold(B){
   const rng=randomSeed(11021),pearl='#eeeade',dark='#38424a',gold='#e5b546',steel='#bcc5c2',blue='#175b90';
   const base=(x,z,a=0)=>f.frame(x,z,a,f.g(x,z));
   const pt=(x,z,h=.034)=>[x,f.g(x,z)+h,z];
-  function paint(x,z,w,d,c=pearl,y=.034){
-    f.face([pt(x-w/2,z-d/2,y),pt(x-w/2,z+d/2,y),pt(x+w/2,z+d/2,y),pt(x+w/2,z-d/2,y)],c,'flat');
+  // Follow the actual mesh diagonals, including the crossfall in the
+  // hotel car park. A level box there used to float at one end and
+  // vanish into the opposite end of the bay. Keep paint off the curbs.
+  function stripe(q,x0,z0,x1,z1,w,c,lift=.003){
+    const u=x1-x0,v=z1-z0,t=w/(2*hypot(u,v));
+    const edge=(x,z,k)=>{
+      const a=x+k*t*v,b=z-k*t*u;
+      return [a,q.g(a,b)+lift,b];
+    };
+    q.drape([edge(x0,z0,-1),edge(x1,z1,-1),edge(x1,z1,1),edge(x0,z0,1)],c,'overprint');
   }
   const west=B.frame(325.19,537.83,.5759,B.g(325.19,537.83));
   const east=B.frame(379.74,538.67,-.3346,B.g(379.74,538.67));
@@ -1358,9 +1366,9 @@ function buildSouthThreshold(B){
       const t=j-(n-1)/2;
       const corner=(a,b)=>{
         const X=x+t*dx+a*u+b*v*w,Z=z+t*dz+a*v-b*u*w;
-        return [X,q.g(X,Z)+.031,Z];
+        return [X,q.g(X,Z)+.004,Z];
       };
-      q.face([corner(-1,-1),corner(1,-1),corner(1,1),corner(-1,1)],c,'flat');
+      q.drape([corner(-1,-1),corner(1,-1),corner(1,1),corner(-1,1)],c,'overprint');
     }
   }
   // Join the side walks to the apron. The optional third coordinate
@@ -1411,13 +1419,15 @@ function buildSouthThreshold(B){
         i%3?'#b7b3a8':'#aaa89e','stone');
       // Broken lane-edge strokes leave the photo area clear.
       if(s>623.2&&s<658.64&&i%7<4&&!(s>649.79&&s<655.75)){
-        B.beam(roadAt(a,k*3.379,.028),roadAt(b,k*3.379,.028),.109,.017,pearl,'flat');
+        const p=entranceDrive(a,k*3.379),r=entranceDrive(b,k*3.379);
+        stripe(B,p.x,p.z,r.x,r.z,.109,pearl);
       }
     }
   }
   for(let s=605.2;s<702.2;s+=6.374){
     if(s>615&&s<625||s>647&&s<666)continue;
-    B.beam(roadAt(s,0,.025),roadAt(s+3.234,0,.025),.108,.016,'#e5bc69','flat');
+    const p=entranceDrive(s),r=entranceDrive(s+3.234);
+    stripe(B,p.x,p.z,r.x,r.z,.108,'#e5bc69');
   }
   // At the southeastern fork the northbound lane opens out on the
   // inside of the turn. Retain the tree line on the rounded corner.
@@ -1441,7 +1451,10 @@ function buildSouthThreshold(B){
   B.path([a,tip,b],.179,'white');
   for(let i=0;i<12;i++)B.path([mark(a,.16+i*.069),mark(b,.113+i*.069)],.334,'white');
   // The faded central crossing joins the fan to the eastern lantern.
-  for(let i=0;i<15;i++)paint(10.926,5.869+i*.771,3.674,.373,'#dedbd0');
+  for(let i=0;i<15;i++){
+    const z=5.869+i*.771;
+    stripe(f,9.089,z,12.763,z,.373,'#dedbd0',.004);
+  }
   for(const s of [632.58,648.67]){
     const r=entranceDrive(s,northEdge(s)-.267);
     const q=B.frame(r.x,r.z,-atan2(r.dz,r.dx),B.g(r.x,r.z));
@@ -1804,28 +1817,28 @@ function buildSouthThreshold(B){
   }
   for(const i of [-1,1]){
     // Stop the paint at the leading lip of the rubber strip.
-    west.box(i*.203,.028,2.175,.088,.014,5.167,cream,0,'flat');
-    west.box(i*4.229,.031,.525,.118,.014,8.467,cream,0,'flat');
-    west.beam([i*.203,.028,-.406],[i*.936,.028,-2.612],.088,.014,cream,'flat');
-    west.beam([i*.936,.028,-2.612],[i*.963,.028,-12.819],.088,.014,cream,'flat');
+    stripe(west,i*.203,-.408,i*.203,4.758,.088,cream);
+    stripe(west,i*4.229,-3.708,i*4.229,4.758,.118,cream);
+    stripe(west,i*.203,-.408,i*.936,-2.612,.088,cream);
+    stripe(west,i*.936,-2.612,i*.963,-12.819,.088,cream);
   }
   for(let j=0;j<7;j++){
     const z=-5.011-1.106*j,w=.886;
-    west.beam([-w,.037,z],[w,.037,z-.331],.121,.017,cream,'flat');
+    stripe(west,-w,z,w,z-.331,.121,cream);
   }
-  east.box(0,.024,-9.434,.124,.013,29.142,'#e0b86f',0,'flat');
+  stripe(east,0,-24.005,0,5.137,.124,'#e0b86f');
   for(const [q,x,z] of [[east,-1.607,2.498],[west,-2.265,2.573]]){
     // Flush, mitred paint follows the grade around both yield triangles.
-    const point=(u,v)=>[x+u,q.g(x+u,z+v)+.022,z+v];
+    const point=(u,v)=>[x+u,q.g(x+u,z+v)+.003,z+v];
     const outer=[point(-.674,.704),point(.674,.704),point(0,-1.333)];
     const inner=[point(-.507,.581),point(.507,.581),point(0,-.941)];
     for(let i=0;i<3;i++){
       const k=(i+1)%3;
-      q.face([outer[i],outer[k],inner[k],inner[i]],cream,'flat');
+      q.drape([outer[i],outer[k],inner[k],inner[i]],cream,'overprint');
     }
     for(let j=-2;j<=2;j++){
       const u=j*.636;
-      q.face([point(u-.21,1.387),point(u-.21,1.553),point(u+.21,1.553),point(u+.21,1.387)],cream,'flat');
+      q.drape([point(u-.21,1.387),point(u-.21,1.553),point(u+.21,1.553),point(u+.21,1.387)],cream,'overprint');
     }
   }
   stripes(west,.252,9.281,19,1.021,.341,-.146,1.391,'#dbd8cc');
@@ -1888,8 +1901,9 @@ function buildSouthThreshold(B){
   f.ground([[38.023,-83.469],[59.812,-83.504],[59.783,-79.129],[38.365,-78.824]],'asphalt');
   for(let j=0;j<7;j++){
     const x=41.342+2.689*j,z=-79.587;
-    paint(x-1.344,z,.072,5.6);paint(x,z-2.786,2.689,.064);
-    if(j===6)paint(x+1.344,z,.072,5.6);
+    stripe(f,x-1.344,z-2.75,x-1.344,z+2.8,.072,pearl);
+    stripe(f,x-1.344,z-2.786,x+1.344,z-2.786,.064,pearl);
+    if(j===6)stripe(f,x+1.344,z-2.75,x+1.344,z+2.8,.072,pearl);
     if(j===2||j===4)continue;
     const q=base(x,z,j===0||j===5?0:PI);
     (B.carPorts??=[]).push({x:q.x,z:q.z,a:q.a,tag:'会议中心东侧'});
@@ -1922,8 +1936,9 @@ function buildSouthThreshold(B){
   // The cross-drive carries west-pointing arrows, visible at each opening.
   for(const x of [344.112,361.162,378.838]){
     const a=B.frame(x,505.856-.017*(x-345),.015,B.g(x,506));
-    a.box(.521,.026,0,2.218,.013,.199,'#dedcd1',0,'flat');
-    a.face([[-1.652,.034,0],[-.574,.034,-.538],[-.574,.034,.538]],'#dedcd1','flat');
+    stripe(a,-.574,0,1.63,0,.199,'#dedcd1');
+    a.drape([[-1.652,0],[-.574,-.538],[-.574,.538]].map(([x,z])=>[x,a.g(x,z)+.003,z]),
+      '#dedcd1','overprint');
   }
   // Pale walkway to the three flags; retaining the three levels lets a
   // visitor step onto the low plinth without being caught by the curb.
@@ -1944,9 +1959,9 @@ function buildSouthThreshold(B){
   }
   for(let i=0;i<22;i++){
     const q=B.frame(324.61+i*2.671,481.915-i*.036,.013,B.g(325,482));
-    q.box(-1.328,.026,0,.076,.016,5.103,cream,0,'flat');
-    q.box(0,.026,-2.551,2.658,.017,.073,cream,0,'flat');
-    if(i===21)q.box(1.33,.026,0,.076,.016,5.103,cream,0,'flat');
+    stripe(q,-1.328,-2.514,-1.328,2.551,.076,cream);
+    stripe(q,-1.329,-2.551,1.329,-2.551,.073,cream);
+    if(i===21)stripe(q,1.33,-2.514,1.33,2.551,.076,cream);
     if(i===1||i===6||i===10||i===11||i===13||i===17)continue;
     (B.carPorts??=[]).push({x:q.x,z:q.z,a:q.a+(i%3?PI:0),tag:'国际会议中心停车场'});
   }
@@ -1954,8 +1969,8 @@ function buildSouthThreshold(B){
   B.ground([[383.33,478.926],[400.181,478.717],[393.239,493.62],[377.874,493.542]],'asphalt');
   for(const x of [382.975,385.691,388.407,391.123]){
     const p=B.frame(x,487.425,.012,B.g(x,487.425));
-    for(const s of [-1,1])p.box(s*1.346,.03,0,.056,.017,5.019,pearl,0,'flat');
-    p.box(0,.029,-2.513,2.69,.016,.061,pearl,0,'flat');
+    for(const s of [-1,1])stripe(p,s*1.346,-2.48,s*1.346,2.51,.056,pearl);
+    stripe(p,-1.345,-2.513,1.345,-2.513,.061,pearl);
     (B.carPorts??=[]).push({x:p.x,z:p.z,a:p.a+PI,tag:'会议中心东侧'});
   }
   // A low clipped border in the photographs keeps both entrance signs
@@ -1964,20 +1979,52 @@ function buildSouthThreshold(B){
     const x=-13.993+i*6.931,h=6.39+rng()*1.932;
     if(i===0||i===7)f.tree(x,-65.355,h,'decid');
     if(i===4||i===5)continue;
+    // The forecourt drops towards the parked cars. The clipped row
+    // and the round shrubs grow from the same raised strip. Leave the
+    // central break open between the drive, flag terrace and front steps.
+    const bed=base(x,-63.921);
+    const rim=[[-3.296,-1.292],[-3.118,-1.546],[3.118,-1.546],[3.296,-1.292],
+      [3.296,1.381],[3.069,1.654],[-3.069,1.654],[-3.296,1.381]];
+    const onBed=([u,v],lift)=>[u,bed.g(u,v)+lift,v];
+    bed.ground(rim,'treewell');
+    bed.drape(rim.map(p=>onBed(p,.041)),'#645849','bark');
+    for(let i=0;i<rim.length;i++){
+      const [u,v]=rim[i],[a,b]=rim[(i+1)%rim.length];
+      const n=Math.ceil(hypot(a-u,b-v)/1.62);
+      const edge=t=>onBed([mix(u,a,t/n),mix(v,b,t/n)],.034);
+      for(let j=0;j<n;j++)bed.beam(edge(j+.006),edge(j+.994),.114,.166,'#b6b2a6','granite');
+    }
     courtHedge(f,x,-63.076,6.378,.764,1.445);
-    for(let j=-1;j<=1;j++)f.oval(x+1.948*j,.495,-64.733,.753,.649,.757,
-      j===0?'#587637':'#46632c','leaf',11);
+    for(let j=-1;j<=1;j++){
+      const q=base(x+1.948*j,-64.733+.146*sin(2*i+j));
+      const height=.524+.063*cos(i+3*j);
+      courtClump(q,0,height,0,.703,height+.089,.707,
+        j===0?'#647c35':'#476827','evergreen','boxwood');
+    }
   }
   for(const x of [-9.218,10.383,31.683]){
     const q=base(x,-65.457);
     q.block(0,0,.252,.248);
     q.cyl(0,1.964,0,.104,.118,3.928,'#927055',10,'metal');
     for(let i=0;i<8;i++)q.cyl(0,.319+i*.454,0,.129,.132,.069,'#73503e',10,'metal');
+    // Split, curved shades in front of the hotel. The rim, translucent
+    // lower panel and dark spine share the same profile on both halves.
     for(const k of [-1,1]){
-      q.beam([0,3.94,0],[.517*k,3.868,0],.438,.129,'#b09066');
-      q.beam([0,3.848,0],[.486*k,3.79,0],.394,.054,pearl,'lit');
+      const point=(t,z,d=0)=>[k*(.008+.543*t),3.917+.412*t-.334*t*t+d,z];
+      for(let i=0;i<5;i++){
+        const a=i/5,b=(i+1)/5;
+        for(const [z,tone] of [[.218,'#a79065'],[-.218,'#846c49']])
+          q.face([point(a,z),point(b,z),point(b,z,.072),point(a,z,.072)],tone,'metal');
+        for(const z of [-1,1]){
+          const d=z>0?.072:0;
+          q.face([point(a,-.218,d),point(a,.218,d),point(b,.218,d),point(b,-.218,d)],
+            z>0?'#bdb096':'#fff4d4',z>0?'metal':'lit');
+        }
+      }
+      q.face([point(1,-.218),point(1,.218),point(1,.218,.072),point(1,-.218,.072)],'#9f865b','metal');
+      q.rod([k*.051,3.684,0],[k*.19,3.997,0],.024,'#896944');
     }
-    q.light(0,3.742,0,1.338);
+    q.light(0,3.792,0,1.338);
   }
   for(let j=0;j<5;j++){
     for(const k of [-1,1]){
@@ -1993,8 +2040,8 @@ function buildSouthThreshold(B){
   }
   for(let j=-3;j<=3;j++){
     const x=j*5.473;
-    if(Math.abs(j)>1)f.tree(x,-15.318,6.712+rng()*2.144,'pine');
-    if(Math.abs(j)>=2)f.tree(x+1.828,-26.164,7.245+rng()*2.153,'decid');
+    if(Math.abs(j)>1)f.tree(x,-15.318,7.155+rng()*2.647,'pine','fir');
+    if(Math.abs(j)>=2)f.tree(x+1.828,-26.164,8.712+rng()*2.793,'pine','fir');
   }
 
   // A low grey shelter appears between the trees on the left of the
@@ -2099,15 +2146,15 @@ function buildSouthThreshold(B){
     [374.694,507.114,8.932,'decid'],[379.059,513.825,7.784,'pine']])canopy(x,z,h,type);
   for(let j=-3;j<=3;j++){
     const x=j*3.411+garden()*.927;
-    canopy(...f.pt(x,-14.583-.813*garden()),abs(j)<2?5.157+garden()*.498:6.566+garden()*1.989,j%3?'cherry':'decid');
+    canopy(...f.pt(x,-14.583-.813*garden()),abs(j)<2?5.073+garden()*.515:5.674+garden()*.964,j%3?'cherry':'decid');
     if(abs(j)<2)continue;
-    canopy(...f.pt(x,-19.336-garden()*2.619),7.489+garden()*2.154,'decid');
+    canopy(...f.pt(x,-19.336-garden()*2.619),7.326+garden()*2.093,'pine');
   }
   // Reinforce the low green backdrop of the wall. The right-hand verge
   // remains open around the turn for the hotel, while the tall firs are
   // confined to the west in the aerial and roadside views.
   for(const [x,z,h,k] of [[337.4,520.61,8.49,'pine'],[344.22,520.11,8.11,'pine'],
-    [351.03,522.76,7.91,'decid'],[357.5,521.36,8.32,'decid'],[359.12,525.19,6.47,'cherry'],
+    [351.03,522.76,6.341,'decid'],[357.5,521.36,6.12,'decid'],[359.12,525.19,5.6,'cherry'],
     [367.11,521.32,7.15,'decid'],[373.09,516.17,8.71,'decid'],[378.26,516.96,8.27,'pine']]){
     canopy(x,z,h,k);
   }
