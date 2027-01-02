@@ -55,7 +55,7 @@ function* assembleExtra(B){
     if(!block)lid(p,base,'#b8b3a8','stone');
     for(let i=0;i<p.length;i++){
       const {f,w,z,yaw}=side(p,i,base);
-      function body(a,d){
+      function body(a,d,continuous=false){
         if(block) {
           face(a,0,(bottom-base)*.5,0,d,base-bottom,'#a99d8e');
           a.box(0,.07,.053,d,.2,.18,limestone);
@@ -63,16 +63,22 @@ function* assembleExtra(B){
             face(a,0,y,.029,d,.036,'#756f67','flat');
         }
         face(a,0,h/2,-.018,d,h,'#877d72');
-        decorate(a,d,i,h,n,pitch);
+        if(!continuous)decorate(a,d,i,h,n,pitch);
       }
       if(passage && passage.edges.includes(i)){
         const ux=-Math.sin(yaw);
         const [left,right]=passage.z.map(value=>(value-z)/ux).sort((a,b)=>a-b);
-        if(w/2+left>.01)body(f.frame((left-w/2)*.5,0),w/2+left);
-        if(w/2-right>.01)body(f.frame((right+w/2)*.5,0),w/2-right);
+        // One uninterrupted upper gallery may span both abutments.
+        // Its own glazing and rails align to the entire street facade.
+        const continuous=passage.gallery===i;
+        if(w/2+left>.01)body(f.frame((left-w/2)*.5,0),w/2+left,continuous);
+        if(w/2-right>.01)body(f.frame((right+w/2)*.5,0),w/2-right,continuous);
         const head=f.frame((left+right)*.5,0,0,passage.height);
-        facade(head,right-left,h-passage.height,Math.max(1,n-2),ivory,2,3.4,2);
-        head.box(0,.14,.02,right-left,.29,.57,sand);
+        if(continuous)decorate(f,w,i,h,n,pitch);
+        else {
+          facade(head,right-left,h-passage.height,Math.max(1,n-2),ivory,2,3.4,2);
+          head.box(0,.14,.02,right-left,.29,.57,sand);
+        }
       }else body(f,w);
       f.box(0,h-.17,.09,w+.02,.17,.37,ivory);
       f.box(0,h+.145,.016,w+.05,.32,.26,limestone);
@@ -1682,6 +1688,75 @@ function* assembleExtra(B){
     info.roofOutline=[...north.slice(0,3),middle[1],se,sw];
     const nd=floorAt(north,3,.88),md=floorAt(middle,3,.64),sd=floorAt(south,2,.71);
     const pearl='#e8e6df',shadow='#46545a',copper='#bc613f', waterGlass='#52747e';
+    // 09:30–10:05. Daylight passes under the two hanging walks. Retain
+    // the real west landing and the surveyed pavement on the east. The
+    // concealed section is a playable interpretation of the grade change.
+    const opening={edges:[1,3],z:[-357.43,-347.54],height:6.56,gallery:3};
+    const [zN,zS]=opening.z;
+    const east=z=>at(north[1],north[2],z);
+    const eN=east(zN),eS=east(zS),wN=L(zN),wS=L(zS);
+    B.barrier([north[0],north[1],eN,wN]);
+    B.barrier([wS,eS,north[2],north[3]]);
+    function arcade(){
+      const x0=Math.min(wN[0],wS[0])-.17,x1=Math.max(eN[0],eS[0])+.68;
+      const fg=nd+.91,top=nd+opening.height;
+      const run=x1-x0,width=zS-zN,center=(zN+zS)*.5;
+      // Piecewise, planar elevation shared with the collision surface.
+      const eastLevel=Math.max(B.g(x1,zN),B.g(x1,zS),B.g(x1,center))+.035;
+      const level=x=>mix(fg,eastLevel,sat((x-x0)/run));
+      const span=[[x0,zN],[x1,zN],[x1,zS],[x0,zS]];
+      const floor=markPoly(walkable,span,eastLevel);
+      floor.surface=level;
+      B.ground([[x0,zN],[x1+1,zN],[x1+1,zS],[x0,zS]],'squaretile');
+      B.clear((x0+x1)*.5,center,run+1.61,width);
+      const floorPanel=(u,v,c)=>{
+        const p=[[x0,fg,u],[x0,fg,v],[x1,eastLevel,v],[x1,eastLevel,u]];
+        polygonFace(p,c,'walkStone',p.map(([x,,z])=>[x-x0,z-zN]));
+      };
+      floorPanel(zN,zN+1.04,'#928a80');
+      floorPanel(zN+1.04,zS-1.04,'#c5bdb0');
+      floorPanel(zS-1.04,zS,'#928a80');
+      B.box((x0+x1)/2,top+.18,center,run,.36,width+.048,pearl);
+      // The inner walls have separate kick plates, deep frames and
+      // opaque spandrels. Let the daylight at either end be the key.
+      for(const s of S){
+        const z=s<0?zN:zS;
+        const yaw=s<0?0:PI;
+        const q=B.frame((x0+x1)*.5,z,yaw,0);
+        const n=10,step=run/n;
+        q.block(0,.085,run,.202);
+        for(let i=0;i<n;i++){
+          const x=(i+.5-n/2)*step;
+          const f=q.frame(x,0),base=level(f.x),h=top-base;
+          f.box(0,base+h/2-.11,-.078,step+.006,h+.33,.192,s<0?'#cdc5b7':'#ae5a41');
+          f.box(0,base+.34,.051,step,.92,.143,'#988c7b',0,'granite');
+          f.box(0,base+2.097,.083,step-.45,2.59,.164,'#475254',0,'metal');
+          for(let j=-1;j<=1;j++){
+            const w=(step-.51)/3;
+            f.box(w*j,base+2.103,.171,w-.083,2.392,.036,'#5f7172',0,'smokedGlass');
+          }
+          f.box(0,base+2.885,.193,step-.42,.066,.082,silverRail,0,'metal');
+          f.box(step/2-.071,base+h*.5,.181,.161,h+.17,.264,pearl);
+          if(!(i%2)){
+            f.box(0,top-.061,2.08,1.51,.137,.193,'#fff6df',0,'lit');
+            f.light(0,top-.22,2.082,1.931,'#ffe4b7');
+          }
+        }
+        B.beam([x0,fg+.033,z-s*.54],[x1,eastLevel+.033,z-s*.54],.138,.079,'#a29887','granite');
+      }
+      for(let i=0;i<6;i++){
+        const x=x0+run*(i+.5)/6;
+        B.box(x,top-.124,center,.294,.273,width,pearl);
+      }
+      const cover=[[x0-5.01,zN],[x1-.684,zN],[x1-.684,zS],[x0-5.01,zS]];
+      const canopy={...bounds(cover),p:cover,h:nd+25.79};
+      objects.add({...canopy,canopy},cover);
+      B.culturePass={...bounds(cover),height:top-.32};
+      if(typeof uniforms!=='undefined'&&uniforms.uCultureRoof)
+        uniforms.uCultureRoof.value.set(x0-5.012,x1-.68,top-.28,center);
+    }
+    const silverRail='#a6b3b3';
+    arcade();
     // Tianjin University's design photos show a white, folded stone
     // enclosure, ribbon windows, terraced stairs and a rounded copper hall.
     // Mingde Road elevation. The club wing and the concert foyer converge
@@ -1716,7 +1791,14 @@ function* assembleExtra(B){
       for(let i=1;i<count;i+=2)lower.box((i/count-.5)*span,2.43,.418,.168,5.73,.263,'#425d64',0,'metal');
       // Recessed gallery, two stone fascias and V-braced horizontal passage.
       const link=f.frame(-6.7,.106);
-      curtain(link,31.5,10.06,16,4);
+      const toU=z=>(z-link.z)/-link.s;
+      const openLeft=toU(zN),openRight=toU(zS);
+      for(const [l,r] of [[-15.75,openLeft],[openRight,15.75]]){
+        const panel=link.frame((l+r)/2,0);
+        curtain(panel,r-l,4.413,Math.ceil((r-l)/1.96),2);
+        panel.block(0,.214,r-l,.638);
+      }
+      curtain(link,31.5,5.447,16,2,4.663);
       // Through the open V frames the pale north return meets the
       // copper-coloured auditorium cladding. Keep the joint visible in shade.
       const claddingTile=(a,p,color)=>polygonFace(p.map(v=>a.wp(v)),color,'ashlar',[[0,0],[1,0],[1,1],[0,1]]);
@@ -2008,13 +2090,17 @@ function* assembleExtra(B){
       for(const side of S)for(const x of [1.79,4.59])
         f.rod([-13.1+x*side,3.433,2.313],[-13.1+x*side,4.207,.392],.025,silver,6);
       f.sign(-13.1,3.72,2.661,7.89,.471,'学生文化中心',pearl,'#30526a',0,'kai');
-      f.block(-6.781,.33,30.871,.646);
       yard(f,52.26,20.57);
     }
     const no=shell(north,nd,5,4.43,true,(a,w,i,h,n,pitch)=>{
       if(i===3){
         westTerrace(a,w,h,n,pitch);
       }else if(i===1){
+        if(w<59){
+          facade(a,w,h,n,pearl,2,3.48,4);
+          ribbons(a,w,n,pitch,pearl,.49);
+          return;
+        }
         const slabN=(w-22)/2;
         for(const s of S){
           const l=a.frame(s*(11+slabN/2),0);
@@ -2028,7 +2114,7 @@ function* assembleExtra(B){
         facade(a,w,h,n,pearl,2,3.21);
         for(let j=0;j<4;j++)a.box(0,(j+1)*pitch,.22,w,1.32,.62,pearl);
       }
-    },'#a5acaa');
+    },'#a5acaa',opening);
     const mo=shell(middle,md,4,4.47,true,(a,w,i,h,n,pitch)=>{
       if(i===1||i===3) {
         face(a,0,h*.5,.04,w,h,copper,'metal');

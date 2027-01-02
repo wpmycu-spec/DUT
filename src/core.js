@@ -292,6 +292,9 @@ function outdoorCeiling(x,z){
  const gallery=B.haishanPass;
  if(gallery&&z<gallery.south&&z>gallery.north&&x>=gallery.left&&x<=gallery.right)
   return gallery.top-.5;
+ const arts=B.culturePass;
+ if(arts&&z<arts.b&&z>arts.t&&x>=arts.l&&x<=arts.r)
+  return x<182?arts.height-1.198:arts.height;
  const hall=typeof mainHallCeiling==='function'?mainHallCeiling(x,z):Infinity;
  return min(hall,B.pavilionCeiling?.(x,z)??Infinity);
 }
