@@ -279,6 +279,10 @@ function createCampusPose(T,names,anchors,source,top,geometry){
  const offset=(from,to)=>vector().subVectors(rest[to],rest[from]);
  const down=vector().set(0,-1,0),identity=quat();
  const neck=offset('Torso','Skull'),neckPivot=vector(),pin=offset('Skull','Tail');
+ // The rounded patrol jaws sit higher on the original neck rings.
+ // Seat the two heads at the collar in rig space. The visor and the
+ // saluting fingers use this same pivot, including during a turn.
+ const collarFit=source==='guard' ? .011 : source==='guardF' ? .015 : 0;
  const lengths=offset('Tail','Lengths'),tips=offset('Lengths','Tips');
  const crown=top?top-rest.Skull.y:source==='taotao'?.31:source==='qinghe'?.286:.245;
  const pony=source==='qinghe'||source==='alumna',long=pony||source==='gentian'||source==='zhixia'||source==='yuning'||source==='bride';
@@ -1040,7 +1044,7 @@ function createCampusPose(T,names,anchors,source,top,geometry){
   // when reading. Only the downward component contributes to this slide.
   const downPitch=2*(headQ.w*headQ.x-headQ.y*headQ.z);
   const flex=downPitch*smooth(downPitch*10);
-  neckPivot.set(neck.x,neck.y+.023*flex,neck.z+.041*flex);
+  neckPivot.set(neck.x,neck.y-collarFit+.023*flex,neck.z+.041*flex);
   hinge(m.Skull,m.Torso,neckPivot,headQ);
   if(m.CapTop)m.CapTop.copy(m.Skull);
  }
