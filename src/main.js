@@ -914,7 +914,8 @@ async function startCampus(){
  // World construction overlaps decompression. Never start with a stand-in.
  const loading=media.then(async ok=>{
   if(!ok)return false;
-  const [cast,guest]=await Promise.all([CampusCast.load(),profile.character==='midolan'?Midolan.load():true]);
+  const rig=studioRig(profile.character);
+  const [cast,guest]=await Promise.all([CampusCast.load(),rig?rig.load():true]);
   return cast&&guest;
  }).then(ok=>{
   if(ok)refreshCastPortraits();

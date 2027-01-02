@@ -48,9 +48,9 @@ function masculineFace(face){return face===0||face===3}
 // speed by stature first, then scale distance back for the actual shoe.
 // Keep fast runners from simply stepping faster on a short rig.
 function studentStride(v){
-  // Midolan's travelling takes use 28 frames for a walk and 20 for
-  // a run at 30 Hz. Shorten a slow step before slowing the whole body.
-  const walk=Math.min(1.55,.413+.704*v);
+  // At campus walking speed let the supporting leg travel from heel
+  // to toe. Lengthen the step before adding the brisk-walk cadence.
+  const walk=Math.min(1.55,.377+.536*v+.099*Math.max(0,v-1.45));
   const hz=v<=2.1?walk:walk+.72*(1-Math.exp((2.1-v)*.295));
   return Math.max(.51,v/hz);
 }
@@ -105,8 +105,9 @@ const campusJoints={
           if(skinWeight.y>0.)pose+=skinWeight.y*getBoneMatrix(skinIndex.y);
           if(skinWeight.z>0.)pose+=skinWeight.z*getBoneMatrix(skinIndex.z);
           // A short vertex attribute reads as (x,0,0,1), (x,y,0,1) or
-          // (x,y,z,1). A real fourth weight leaves at least 1/255 free.
-          if(skinWeight.w>0.&&skinWeight.x+skinWeight.y+skinWeight.z<.999)
+          // (x,y,z,1). Real 16-bit influences can be as small as
+          // 1/65535. Only the implicit w=1 needs a sum check.
+          if(skinWeight.w>0.&&(skinWeight.w<1.||skinWeight.x+skinWeight.y+skinWeight.z<.999))
             pose+=skinWeight.w*getBoneMatrix(skinIndex.w);
         }
       #endif
@@ -256,6 +257,7 @@ const studentCarriage={
   wenyu:    carriage(.114,-.046, .91, .106, .101, .83, .054,-.021),
   gentian:  carriage(.067, .038, .83,-.123,-.112, .79,-.013, .021),
   reen:     carriage(.072,-.032, .76,-.214,-.211, .85, .008,-.046),
+  glm:      carriage(.071, .035, .81,-.154,-.117, .84, .003, .026),
   guard:    carriage(.105, .02, .81,-.075,-.035, .74,-.006, .008),
   guardF:   carriage(.087,-.023, .89, .084, .017, .85, .002,-.019)
 };
@@ -1435,7 +1437,7 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
   function newFoot(){
     return {restX:0,restZ:0,x:0,z:0,yaw:0,dx:0,dz:0,da:0,release:0,
       xLocal:0,zLocal:0,yawLocal:0,turn:0,weight:0,lift:0,
-      sx:0,sy:0,sz:0,yaw0:0,pitch:0,locked:false,landing:false,contact:null};
+      sx:0,sy:0,sz:0,yaw0:0,pitch:0,targetYaw:0,locked:false,landing:false,contact:null};
   }
   function newActor(){
     const obj=new T.Group(),rig=[],meshes=Object.create(null);
@@ -1449,10 +1451,10 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
     return {obj,branch,rig,skeleton:null,meshes,slot:null,stamp:-1,style:0,yTop:0,retire:0,
       figure:null,design:null,level:2,lag:0,quiet:0,shadowStart:-1,shadowEnd:0,
       offscreen:false,turning:false,lead:0,transfer:0,stepAside:0,activity:null,room:null,costume:null,flightRequested:false,reduced:false,
-      duty:undefined,weight:undefined,action:null,motion:null,motionId:0,start:0,seed:0,flair:0,phase:0,
-      x:0,z:0,heading:0,roll:0,steer:0,tilt:0,turn:0,electric:false,loan:null,
+      duty:undefined,weight:undefined,action:null,motion:null,motionTime:undefined,motionId:0,start:0,seed:0,flair:0,phase:0,
+      x:0,z:0,heading:0,roll:0,steer:0,tilt:0,turn:0,lookAhead:0,ribs:0,bank:0,electric:false,loan:null,
       onBench:false,studying:false,fresh:false,flying:false,glide:0,torsoHeight:1,
-      raise:0,sitting:0,seat:0,pedal:0,shift:0,lastBlink:-1,
+      raise:0,sitting:0,seat:0,pedal:0,shift:0,lastBlink:-1,faceFront:false,speech:0,
       heightDelta:0,kneel:0,squat:0,groundedPose:0,planted:0,rest:0,support:0,centre:0,drop:0,
       inAir:false,wasAir:false,airSpread:0,touchdown:1,lowHands:0,hatAway:false,
       openPalm:0,waveTime:0,dutySince:0,axles:null,barDelta:null,propLevel:-1,
@@ -1463,6 +1465,7 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
       fromFist:0,fromLow:0,fromAirSpread:0,
       stride:{time:0,pace:0,coast:0,feet:[newFoot(),newFoot()],
         length:0,pivot:0,cross:0,corner:0,push:0,stop:0,rejoin:0,support:0,amount:0,adjust:0,
+        drift:0,brace:0,braking:0,fold:0,
         jog:0,dash:0,walk:0,duration:0,lengthScale:0,reach:0,drive:0,follow:0,step:0,power:0,
         sin:0,cos:0,sin2:0,cos2:0,rock:0}};
   }
@@ -1583,6 +1586,7 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
     // Sole thickness stays fixed to the pedal and pavement contacts.
     k[a.shoe].scale.set(girth,1,size);
     k[a.shoe].rotation.set(turn,foot?foot.yawLocal:bike?0:standYaw(s,side),roll,'YXZ');
+    k[a.shoe].pivotYaw=s.turning&&foot?foot.yawLocal-standYaw(s,side):0;
   }
   // A reach is defined at the shoulder and elbow, in chest space. Save
   // the pose on a change of gesture only. An interrupted lift can then
@@ -1699,7 +1703,7 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
   // Depth of the viewfinder grip in chest space. Allow for fringe,
   // glasses and the closest point of the head during the shutter lift.
   const cameraDepth={qinghe:.172,xiacheng:.168,linyue:.158,yuning:.168,chenzhou:.152,
-    zhixia:.164,jiangxu:.151,taotao:.156,wenyu:.146};
+    zhixia:.164,jiangxu:.151,taotao:.156,wenyu:.146,glm:.178};
   // Cadence, elbow height above the shoulder, sideways sweep, depth,
   // and return speed. A longer reach needs a slower descent.
   // Give a small wave at the cheek the same arm lengths as a broad hello.
@@ -1709,7 +1713,7 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
     taotao:[9.47,.118,.493,.065,2.19],linyue:[7.96,.111,.422,.086,2.02],
     jiangxu:[6.31,.048,.268,.119,2.23],chenzhou:[7.28,.064,.312,.101,2.24],
     wenyu:[7.64,.098,.348,.083,2.12],gentian:[6.58,.055,.324,.12,2.21],
-    reen:[6.05,.019,.283,.147,1.96]
+    reen:[6.05,.019,.283,.147,1.96],glm:[6.84,.064,.288,.114,2.16]
   };
   const gripTarget=V(),inverseChest=new T.Quaternion();
   function hands(s,i,A,time,g,sundress,settleSide) {
@@ -1870,6 +1874,10 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
       theta=lerp(rest,-.017-.052*jog,g.amount)+sweep*(1.36-.18*jog)*arm;
       const flex=(bearing?.bend||0)*(.69+.31*jog);
       tip=lerp(tip,-.193-1.321*jog-flex,g.amount)+sweep*(1.29-.29*jog)*fore;
+      // Counter the torso's pitch in shoulder space. Carry the elbow
+      // behind the ribs on push-off, closing it as the hand comes up.
+      theta+=curl*(.211+.047*g.dash);
+      tip+=curl*(.069+.107*fore+.156*arm+.37*max(0,flex));
       lag=g.amount*(.127+.116*jog)+sweep*lerp(.018*b-.041*c-.29*fore,-.031*b-.015*c,jog);
       tuck=g.step*lerp(.009+.009*b,.014+.018*b-.011*c,jog);
       arcOut=g.step*lerp(.016-.012*b-.003*c-.004*b2,.008-.008*b+.007*c,jog);
@@ -1882,6 +1890,13 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
         +u*g.drive*g.power*(.703+.19*g.jog+.053*s.flair)*(bearing?.arc??1);
       tip=theta-.231-.178*free-.069*weight-flex+u*g.power*(.445*(g.follow-g.drive)+(.161-.053*g.jog)*g.drive);
       tuck=g.power*(.029+.012*g.jog-(.025+.019*g.jog)*u*g.drive);
+    }
+    if(!staff){
+      // The outer arm sweeps ahead on a corner. During deceleration the
+      // forearm carries on a little farther than the upper arm.
+      const turn=u*(.46*s.ribs+.21*s.bank);
+      theta+=turn-(g?.063*g.braking:0);
+      tip+=.63*turn-(g?.144*g.braking:0);
     }
     const outfit=s.design.outfit,padded=outfit===2;
     const room=outfit===5?.082:sundress?
@@ -1899,6 +1914,12 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
       const across=smooth((.356-abs(z+(forearm+.046)*swing))/.286);
       const clear=padded?.263:sundress?.25:outfit===5?.294:robe?.273:outfit===6?.258:.225+.013*curl;
       x+=max(0,clear-x)*across*g.amount+arcOut;
+      // In a deep backswing the curled fingertips pass the two overshirts.
+      // The basketball shorts and cargo pockets only need extra room
+      // while the loose hand is closing on the first or last step.
+      const key=s.figure?.key;
+      if(key==='chenzhou'||key==='jiangxu')x+=.034*g.jog*g.step*across;
+      if(key==='linyue'||key==='wenyu')x+=.044*g.jog*4*g.amount*(1-g.amount)*across;
     }
     const twist=staff?0:-u*(.537+.19*free+.044*weight-.252*curl+(g ? .095*g.follow*g.power : 0));
     const bank=staff?0:u*(clamp((x-elbow)/forearm,-.251,.13)+drift);
@@ -2128,13 +2149,30 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
   // belongs to the controller, so no second yaw is applied to the root.
   function pivotStep(s,theta,rate,dt){
     const feet=s.stride.feet;
+    if(!dt)return s.stepAside;
     if(!s.turning){
       if(abs(rate)<.48||abs(rate*dt)>1.25)return 0;
       s.turning=true;s.lead=rate>0?1:0;s.transfer=0;
       feet[0].yaw=feet[1].yaw=theta-rate*dt;
-      s.stride.power=0;
+      feet[0].landing=feet[1].landing=false;
+      s.stride.power=s.stride.step=s.stride.rock=0;
     }
-    const p=s.transfer=min(1,s.transfer+dt*min(7.4,3.9+.59*abs(rate)));
+    const cadence=min(8.9,3.8+.64*abs(rate));
+    // A frame can straddle a touchdown. Use the heading at that instant
+    // and spend the remainder on the next step, even on a slow device.
+    let p=s.transfer+dt*cadence;
+    while(p>=1){
+      p--;
+      const foot=feet[s.lead];
+      foot.yaw=foot.landing?foot.targetYaw:theta-rate*p/cadence;
+      foot.landing=false;s.lead=1-s.lead;
+      const a=feet[0].yaw-theta,b=feet[1].yaw-theta;
+      if(abs(rate)<.48&&abs(atan2(sin(a),cos(a)))<.014&&abs(atan2(sin(b),cos(b)))<.014){
+        s.turning=false;s.transfer=0;
+        return 0;
+      }
+    }
+    s.transfer=p;
     const gap=feet[s.lead].yaw-theta;
     const turn=atan2(sin(gap),cos(gap));
     const amount=smooth((abs(turn)+.08*abs(rate))/.35);
@@ -2144,7 +2182,18 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
       const foot=feet[i],u=limbs[i].s,free=i===s.lead;
       const raw=foot.yaw-theta;
       const heading=free?turn:atan2(sin(raw),cos(raw));
-      const a=clamp(heading,-.68,.68)*(free?1-smooth(p):1);
+      let a=clamp(heading,-.78,.78);
+      if(free){
+        // Take the shoe's weight off before rotating it. Pick the landing
+        // direction in world space while airborne, then keep it through
+        // heel strike. A flat shoe no longer swivels with the controller.
+        if(!foot.landing){
+          foot.targetYaw=theta+clamp(rate*(1-p)/cadence,-.47,.47);
+          foot.landing=p>=.79;
+        }
+        const aim=foot.targetYaw-theta;
+        a=clamp(lerp(heading,clamp(atan2(sin(aim),cos(aim)),-.38,.38),smooth((p-.11)/.74)),-.94,.94);
+      }else foot.landing=false;
       const x=stanceWidth(s)*u,z=stanceDepth(s,u),c=cos(a),d=sin(a);
       foot.xLocal=c*x+d*z;foot.zLocal=c*z-d*x;
       foot.turn=free?.058*lift:0;foot.lift=free?.029*lift:0;
@@ -2152,12 +2201,20 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
       foot.locked=false;
       if(!free)foot.yaw=theta+a;
     }
-    if(p===1){
-      feet[s.lead].yaw=theta;
-      s.lead=1-s.lead;s.transfer=0;
-      if(abs(feet[s.lead].yaw-theta)<.035)s.turning=false;
-    }
     return balance;
+  }
+  // A heading arrives from either the controller or the peer interpolator.
+  // The neck follows the upcoming path first, the shoulder line next and
+  // the weight of the torso last. These are local offsets. Applying them
+  // to the root would also drag the contacts and steer the camera.
+  function facePath(s,g,rate,dt,cut){
+    if(cut){s.lookAhead=s.ribs=s.bank=0;return}
+    const moving=g?.step||0,run=g?g.jog*moving:0;
+    const aim=clamp(.067*rate+(g?.122*g.cross*moving:0),-.315,.315);
+    const bank=clamp(rate,-3.2,3.2)*(.012+.014*moving+.024*run);
+    s.lookAhead=lerp(s.lookAhead,aim,1-exp(-dt*23));
+    s.ribs=lerp(s.ribs,s.lookAhead*(.38-.16*moving),1-exp(-dt*12));
+    s.bank=lerp(s.bank,bank,1-exp(-dt*9.5));
   }
   // Derive the walk, jog and sprint from the distance the controller or
   // interpolated peer actually covered. No step clock is sent over the wire.
@@ -2169,7 +2226,7 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
     // idle, a teleport and a stationary snapshot never start a stride.
     const braking=A==='idle'&&g.time&&metres>.001&&!preview&&!staff&&p.id!=='self'&&p.id!=='me';
     const low=A==='crouch',moving=A==='walk'||A==='run'||low||braking;
-    if(A==='jump'||A==='sit'||A==='bike'||s.flying||s.fresh){g.time=0;return null}
+    if(A==='jump'||A==='sit'||A==='bike'||s.flying||s.fresh||s.reduced&&!moving){g.time=0;return null}
     if(!moving&&!g.time)return null;
     const v=preview&&moving?(low?0:A==='run'?5.4:1.46):dt>.001?min(11,metres/(dt*size)):0;
     const go=moving&&(v>.065||dt===0&&(!low||g.time));
@@ -2178,6 +2235,7 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
       if(!go)return null;
       s.phase=s.seed%1<.5?0:.5;
       g.length=g.coast=g.pivot=g.cross=g.corner=g.push=g.stop=g.rejoin=0;g.pace=v;
+      g.drift=g.brace=0;
       // Begin with the shoe already on the ground at the last idle pose.
       for(let i=0;i<2;i++){
         const f=g.feet[i],u=limbs[i].s,x=u*stanceWidth(s),z=stanceDepth(s,u);
@@ -2211,7 +2269,8 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
         f.sx=f.xLocal;f.sz=f.zLocal;f.sy=f.lift;f.pitch=f.turn;f.yaw0=f.yawLocal;
       }
     }
-    g.time=clamp(g.time+dt*(active?6.8:-3.35));
+    // A very short tap still needs enough time to set the foot back.
+    g.time=clamp(g.time+dt*(active?6.8:-g.stop/(.142+.166*g.stop)));
     if(g.time<=0)return null;
     g.amount=smooth(g.time);g.adjust=dt*(2.58+.307*min(14,abs(rate)));
     // Keep the style of the last stride while its amplitude fades. A
@@ -2226,6 +2285,14 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
     const change=dt*9.5;
     const jog=g.jog=starting?jogTarget:clamp(jogTarget,g.jog-change,g.jog+change);
     const dash=g.dash=starting?dashTarget:clamp(dashTarget,g.dash-change,g.dash+change);
+    // The legs settle into their own footprints. Arms follow through
+    // from the measured cadence without advancing the gait clock.
+    const follow=g.stop?min(.84,.402*pace/max(.51,g.length))*g.stop:0;
+    g.drift=lerp(g.drift,follow,1-exp(-dt*15.6));
+    const brake=go?clamp((pace-v-.19)*.47):g.stop?.36+.64*jog:0;
+    g.brace=lerp(g.brace,brake,1-exp(-dt*16));
+    g.braking=g.brace*g.amount*(1-s.squat);
+    g.fold=.109+.077*smooth((pace-2.1)/3.5)+.044*dash;
     if(go&&v>0){
       const base=studentStride(v)*(1-.158*s.squat),stride=lerp(base,min(base,1.344),smooth((2.94-v*size)/.776));
       g.length=g.length?lerp(g.length,stride,1-exp(-dt*13)):stride;
@@ -2237,7 +2304,7 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
     g.cross=lerp(g.cross,cross,1-exp(-dt*22));
     // Phase zero is mid-stance. The support part shortens at running
     // speeds while the swing remains long enough for a full knee recovery.
-    const support=.678-.154*smooth((pace-2.14)/1.17);
+    const support=.682-.094*smooth((pace-2.14)/1.17);
     // Keep a short double-support interval even on a tight walking turn.
     // Shorter steps let the free foot land sooner on the new heading.
     g.walk=smooth((2.855-pace*size)/.629);
@@ -2246,7 +2313,7 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
     g.reach=min(support,g.length*g.duration)*g.lengthScale;
     // Phase zero is the middle of left support. Project the walk and
     // run in heading space once, then share the phase across the rig.
-    const a=s.phase*TAU,b=g.sin=sin(a),c=g.cos=cos(a);
+    const a=s.phase*TAU+g.drift,b=g.sin=sin(a),c=g.cos=cos(a);
     g.sin2=2*b*c;g.cos2=c*c-b*b;
     g.drive=lerp(-.89*b-.455*c,-.968*b+.25*c,jog);
     g.follow=-.863*b+.505*c;
@@ -2275,8 +2342,8 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
     // A rigid school shoe rolls over a longer sole than the bare foot
     // in the take. Keep heel strike brief and delay the trailing heel.
     const heel=-.202+.112*jog+.031*dash,toe=.432-.154*jog+.051*dash;
-    const mid=(-.017-.012*jog-.002*dash)*g.lengthScale;
-    const peak=.577+.054*jog+.065*dash,high=1.22*heel;
+    const mid=(-.017-.019*jog-.006*dash)*g.lengthScale;
+    const peak=.577+.252*jog+.133*dash,high=1.22*heel;
     const early=.164+.116*jog,late=.846-.064*jog,air=1-duration;
     // Match angular velocity across toe-off and heel strike.
     const toeRate=min(2.62+.36*jog,2*(peak-toe)/(air*early));
@@ -2293,17 +2360,17 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
       // and keep the swinging shoe behind its knee through the passing pose.
       const end=mid-g.reach*.5,start=mid+g.reach*.5;
       const slope=max(.01,g.reach*(1-duration)/duration);
-      const back=min((.059+.075*jog)*slope,(.029+.005*jog+.018*dash)*g.lengthScale);
+      const back=min((.059+.075*jog)*slope,(.029+.046*jog+.021*dash)*g.lengthScale);
       const front=min((.052+.044*jog)*slope,(.022+.012*jog+.007*dash)*g.lengthScale);
       const up=2*back/slope,down=2*front/slope;
       if(t<up)z=end-back*rollFoot(t/up);
       else if(t>1-down)z=start+front*rollFoot((1-t)/down);
       else{
         const w=(t-up)/(1-down-up),tuck=w*(1-w);
-        const roll=smooth(w)-.72*tuck*tuck,carry=.60*smooth((w-.25)/.75)+.40*smooth((w-.325)/.365);
+        const roll=smooth(w)-.72*tuck*tuck,carry=.48*smooth((w-.12)/.84)+.52*smooth((w-.255)/.405);
         z=lerp(end-back,start+front,lerp(roll,carry,jog));
       }
-      z-=jog*.061*smooth(t/.28)*smooth((.59-t)/.32);
+      z-=jog*.045*smooth(t/.28)*smooth((.59-t)/.32);
 
       if(t<early){
         const k=t/early;
@@ -2316,8 +2383,11 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
       // lobes have zero slope where the shoe meets the ground.
       const a=t*t,b=(1-t)*(1-t),arch=45.5625*a*b;
       const walk=arch*(.035*b+.012*a);
-      const running=.018*smooth(t/.033)*smooth((1-t)/.054)+.010*arch*(a+b)+
-        (.064+.05*dash)*smooth((t-.243)/.168)*smooth((.61-t)/.189);
+      // Recover the heel behind the thigh, then drive the knee forward
+      // before the shoe opens out. The polynomial peaks at t=.4 with
+      // horizontal tangents at both contacts, independent of frame rate.
+      const running=28.935185*a*b*(1-t)*g.fold+.032*16*a*b+
+        .015*smooth(t/.045)*smooth((1-t)/.033);
       lift=lerp(walk,running,jog);
     }
     const pass=16*t*t*(1-t)*(1-t);
@@ -2503,6 +2573,8 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
     else if(s.touchdown<1)s.touchdown+=dt;
     const landing=s.touchdown<.262?smooth(s.touchdown/.087)*smooth((.262-s.touchdown)/.175):0;
     const g=stridePose(s,p,A,dt,reset,tracked?moved:0,stature,cs,sn,rate);
+    const directLook=portrait||still||staff||s.inAir||s.fresh||cycle||sit||s.studying||shutter;
+    facePath(s,g,rate,dt,directLook||reset);
     const pivot=!g&&!immediate&&!reset&&A==='idle'&&!s.inAir&&!s.fresh&&!s.sitting&&!s.kneel&&
       moved<.003&&s.figure?.key!=='midolan';
     if(!pivot)s.turning=false;
@@ -2552,8 +2624,8 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
     // The hips crest over a straight walking leg. At a run they compress
     // just after contact and rise into flight. Keep the two beats offset.
     const jog=g?g.jog:0;
-    const stepY=g?.589-.024*jog+lerp(.017*g.cos2-.0026*g.sin2,
-      -.017*g.cos2-.013*g.sin2,jog)-.038*g.corner+.192*min(0,g.push):0;
+    const stepY=g?.589-.017*jog+lerp(.0185*g.cos2-.0026*g.sin2,
+      -(.023+.004*g.dash)*g.cos2-.0135*g.sin2,jog)-.024*g.corner+.192*min(0,g.push):0;
     const pelvis=s.electric?.793:cycle?.824:lerp(suitShot?.618:.608,.516,seat);
     s.drop=squat*(.325-.092*stride)+(cheery?.017*(1-sin(9.4*time)):0);
     let hipY=rise-.006*abs(settleSide)-.0026*breath*rest+
@@ -2561,8 +2633,12 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
     let hipZ=s.electric?-.238:cycle?-.123-post*seatRake:
       (sit&&s.onBench?.276*(1-smooth((s.sitting-.21)/.79)):.072*settle)-.015*seat-squat*(.119-.041*stride);
     const bearing=s.carriage;
+    const brake=g?.braking||0;
+    const lunge=g&&!g.stop?.136*g.amount*(1-g.amount)*(.44+.56*jog):0;
+    hipY-=.032*brake+.23*lunge;
+    hipZ-=.027*brake;
     const forward=g?g.amount*(.045+.133*jog+.055*g.dash+g.push+(bearing?.lean||0)+
-      lerp(.0064*g.sin2-.003*g.cos2,-.009*g.sin2-.011*g.cos2,jog)):0;
+      lerp(.0064*g.sin2-.003*g.cos2,-.009*g.sin2-.011*g.cos2,jog))+lunge-.086*brake:0;
     let lean=s.flying?.355+.582*s.glide:s.electric?.2:
       cycle?.428+.36*s.heightDelta+s.pedal*(.067+.012*bounce):s.studying?.193:
       seat*(.055+.02*sin(time*1.51))+.246*settle+
@@ -2580,10 +2656,10 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
     const counter=g?stride*(bearing?.roll??1)*lerp(.022*g.cos-.010*g.sin,
       .029*g.cos-(.012+.009*g.dash)*g.sin,jog):0;
     let bodyRoll=cycle?-.21*s.tilt-.028*drive:
-      -.927*balance+counter-(s.flying?0:s.turn*(.017+stride*(.012+.009*jog)))+.072*greeting+
+      -.927*balance+counter-(directLook?(s.flying?0:s.turn*.017):s.bank)+.072*greeting+
       (heart?.066*sin(time*2.95):(.013-.008*rest)*sin(time*1.4)*(g?1-g.amount:1));
     let chestYaw=(g?stride*(bearing?.roll??1)*lerp(-.049*g.sin-.049*g.cos,-.128*g.sin+.03*g.cos,jog):twist*.139)
-      +(s.turning?.02*s.turn:0)+balance*1.492+.046*settleSide+(g?.077*stride*g.cross:0);
+      +s.ribs+balance*1.492+.046*settleSide+(g?.077*stride*g.cross:0);
     if(body<1){
       hipY=lerp(s.fromHeight,hipY,body);hipZ=lerp(s.fromDepth,hipZ,body);
       lean=lerp(s.fromLean,lean,body);bodyRoll=lerp(s.fromRoll,bodyRoll,body);
@@ -2610,7 +2686,9 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
     const sundress=s.design.sundress;
     if(s.fresh){
       // The two tiers of daisies rise well above the knees when crouching.
-      r[letter].position.set(0,crouch&&s.figure?.key==='yuning'?.366:.303,.279);
+      // GLM's shorter forearms bring the letter closer to the collar.
+      if(crouch&&s.figure?.key==='glm')r[letter].position.set(0,.394,.249);
+      else r[letter].position.set(0,crouch&&s.figure?.key==='yuning'?.366:.303,.279);
       r[letter].rotation.set(-.084,0,.017*sin(time*1.58));
     }
     const angle=heart?.113*sin(time*2.95):cheery?.058*sin(time*9.4):lerp(.018*nod*(g?1-g.amount:1),.132+.022*sin(time*4.1),greeting);
@@ -2633,7 +2711,7 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
     // on the lens and preserve intentional expressions through exposure.
     const listening=staff&&p.listening;
     const attentive=!listening&&!portrait&&!still&&!shutter&&!s.fresh;
-    const glance=attentive?poise*smooth((sin(time*.841)-.43)/.57):0;
+    const glance=attentive?poise*smooth((sin(time*.841)-.43)/.57)*(1-smooth(abs(s.lookAhead)*5)):0;
     const duty=staff&&attentive?s.weight||0:0;
     const radio=s.duty==='radio'?duty:0,guide=s.duty==='guide'?duty:0;
     const hello=attentive?(staff&&s.duty==='wave'?duty:greeting):0;
@@ -2658,7 +2736,7 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
       lerp(.003*g.cos-.004*g.sin,-.005*g.cos+.01*g.sin,jog)):0;
     r[head].rotation.set(bow-lensPitch+(shutter?.076:heart?.052:-.016)+.014*sin(time*2.1)*(1-stride)+nodStep
       +rest*(mood===3?.1:mood===6?-.058:0)-.052*glance+.074*nodHello+.121*radio,
-      -chestYaw+(s.studying||s.fresh||portrait?0:s.turn*.078*(1-s.cameraGrip))+look+lookStep+.149*radio-.142*guide,
+      -chestYaw+(s.studying||s.fresh||portrait?0:directLook?s.turn*.078*(1-s.cameraGrip):s.lookAhead)+look+lookStep+.149*radio-.142*guide,
       angle+tiltFace+tipStep-bodyRoll*.66-(cycle||s.flying?s.tilt*.39:0),'YXZ');
     if(preview&&p.inspectFace)r[head].quaternion.copy(r[trunk].quaternion).invert();
     const fall=s.studying?-.758*r[head].rotation.x:s.flying?.372:cycle?.119:.018;
@@ -2743,7 +2821,12 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
       const h=groundAt(p.x,p.z,dy);if(isFinite(h)&&dy-h<4&&dy>h)ground=h;
     }
     if(!s.flying)mark(p.x,ground,p.z,theta,cycle?.77:.87,cycle?1.93:.82,pitch);
-    s.lastBlink=blink;
+    // A gesture switches an intention on one tick. Sweep the lids faster
+    // going down than up. A fresh pose or a posed photograph is absolute.
+    s.lastBlink=!portrait&&!still&&!fresh&&dt>0&&s.lastBlink>=0?
+      clamp(blink,s.lastBlink-11*dt,s.lastBlink+18*dt):blink;
+    s.faceFront=portrait||!!listening;
+    s.speech=staff&&!reduced?clamp(p.speech||0):0;
     for(let i=0;i<2;i++){
       const a=limbs[i],u=a.s;
       hands(s,i,comingDown?'idle':A,time,g,sundress,settleSide);
@@ -2858,7 +2941,8 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
     if(switched||loan!==s.loan||letterShown!==s.fresh||s.propLevel!==s.level||s.cameraVisible!==cameraVisible){
       s.propLevel=s.level;s.cameraVisible=cameraVisible;
       show(s,'letter',s.fresh);show(s,'bike',cycle);
-      show(s,'heart',heart);show(s,'photo',cameraVisible);show(s,'cheer',cheery);
+      // GLM brings her fingertips together in the authored heart pose.
+      show(s,'heart',heart&&s.figure?.key!=='glm');show(s,'photo',cameraVisible);show(s,'cheer',cheery);
     }
   }
   // A bounded pool keeps reconnects inexpensive. IDs remain opaque; no labels
@@ -2932,14 +3016,17 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
     if(burst){
       frustum.setFromProjectionMatrix(projection.multiplyMatrices(view.projectionMatrix,view.matrixWorldInverse));
       projected=true;
-      // Start the one asynchronous guest decode as soon as the current
-      // roster requires it. It can overlap the first nearby poses.
+      // Start each asynchronous guest decode once per roster. It can
+      // overlap the first nearby poses in a crowded arrival.
       let guest=typeof Midolan!=='undefined'&&Midolan.available&&!Midolan.ready;
+      let fox=typeof Glm!=='undefined'&&Glm.available&&!Glm.ready&&!Glm.failed;
       for(const p of list){
         if(!p||!seen.has(p.id)||!Number.isFinite(p.x+p.y+p.z))continue;
         if(p.id==='self'||p.id==='me'||active.get(p.id)?.obj.visible){ordered.push(p);continue}
-        if(guest&&castKey(castPerson(p),castDress(p))==='midolan'){
-          Midolan.load();guest=false;
+        if(guest||fox){
+          const pendingKey=castKey(castPerson(p),castDress(p));
+          if(guest&&pendingKey==='midolan'){Midolan.load();guest=false}
+          if(fox&&pendingKey==='glm'){Glm.load();fox=false}
         }
         bounds.center.set(p.x,p.y+.9,p.z);
         const d=bounds.center.distanceToSquared(eye);
@@ -2999,7 +3086,10 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
       const person=castPerson(p);
       const raw=Number.isInteger(p.look)?p.look:person.look;
       const dress=castDress(p);
-      const key=staff?((style>>3)&1?'guardF':'guard'):castKey(person,dress);
+      let key=staff?((style>>3)&1?'guardF':'guard'):castKey(person,dress);
+      // A missing or failed guest decode must still draw the player.
+      // Preserve the wardrobe, wire ID and first-person sleeve palette.
+      if(key==='glm'&&(typeof Glm==='undefined'||Glm.failed||!Glm.ready&&!Glm.available))key='qinghe';
       const height=staff?0:(raw>>>10)&7;
       const changed=fresh||s.figure?.key!==key||s.style!==style||s.design?.height!==height;
       s.stamp=serial;s.style=style;
@@ -3017,8 +3107,20 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
       const busy=peerView&&(seen.size>16||phone&&seen.size>8);
       const reach=phone&&peerView?groupScale:zoom;
       const near=busy?4.5*groupScale:9*reach,mid=busy?15*groupScale:28*reach;
-      const lod=preview?previewLOD:d<=priority||d<(near+(s.level===0?1:0))**2?0:
+      let lod=preview?previewLOD:d<=priority||d<(near+(s.level===0?1:0))**2?0:
         d<(mid+(s.level===1?3:0))**2?1:d<65*65*reach*reach?2:3;
+      if(key==='glm'&&peerView&&!preview&&eye){
+        // This guest has a much denser outline than the campus cast.
+        // Let a long portrait lens buy some detail, but keep the mobile
+        // budget even for peers in the usual four-person priority group.
+        const light=phone||saver||(!special&&typeof quality==='number'&&quality===0);
+        const lensScale=light?1:zoom;
+        const close=(light?2.64:busy?3.62:5.5)*lensScale+(s.level===0?.36:0);
+        const medium=(light?9:busy?12:17)*lensScale+(s.level===1?1:0);
+        const distant=(light?18:busy?27:38)*lensScale+(s.level===2?2:0);
+        const tier=d<close**2?0:d<medium**2?1:d<distant**2?2:3;
+        lod=max(lod,tier,busy&&priority&&d>priority?1:0);
+      }
       const continuing=!changed&&p.action===s.action&&s.room===p.room&&
         s.activity===p.activity&&s.costume===p.costume&&s.hatAway===!!p.hatAway&&
         s.studying===(p.action==='sit'&&p.studying===true);
@@ -3028,15 +3130,17 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
       // The small campus rig still drives hands on handlebars, the camera,
       // and other props. A single retargeted skin owns the entire wearer.
       s.obj.visible=CampusCast.ready;
-      if(key==='midolan'&&s.obj.visible&&!Midolan.ready){
+      const authored=key==='midolan'?Midolan:key==='glm'?Glm:null;
+      if(authored&&s.obj.visible&&!authored.ready){
         s.obj.visible=false;
-        if(Midolan.available)Midolan.load();
+        if(authored.available)authored.load();
       }
       if(!s.obj.visible)continue;
       if(entrant)ready++;
-      s.motion=preview&&key==='midolan'?p.motion:null;
+      s.motion=preview&&authored?p.motion:null;
       s.expression=preview?p.expression:null;
       s.motionId=preview?p.motionId||0:0;
+      s.motionTime=preview&&key==='glm'?p.motionTime:undefined;
       if(s.figure?.key!==key){
         s.figure?.dispose();
         s.figure=CampusCast.actor(key,{lod,studio:preview,trunk,head,hair,limbs});
@@ -3143,6 +3247,7 @@ function buildAvatars(B,staff=null,preview=false,previewLOD=0){
     midolan:  ['lace',  0xf5efff,0xbda6cd, 0x27222d,0xfffafd,0xe1d4e5,0,0xbfacd2],
     gentian:  ['lace',  0x151420,0x292736, 0x191824,0x8acbfd,0xf8f8ff,0,0x3387db],
     reen:     ['bell',  0xffeadf,0xd9a49b, 0x393048,0x9373ae,0xfff6ee,0,0xf1c3d9],
+    glm:      ['lace',  0xffe7e3,0xe6adb4, 0xf7f2ff,0x31263e,0xd4c4e9,0,0x4556a4],
     graduate: ['bell',  0xffe3d0,0xe09a8e, 0x222337,0x36538d,0xe8bf79,0,0x789adb],
     alumna:   ['bell',  0xffe8dc,0xe5a4a6, 0x23243e,0x4264a8,0xe9c77f,0,0x92b4ec],
     bride:    ['beads', 0xffe9de,0xe6acad, 0xfffff3,0,0xe9b774],

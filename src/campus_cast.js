@@ -17,10 +17,14 @@ const CampusCast=(()=>{
   ['midolan','米多岚','特邀角色',165,false,6],
   ['gentian','发电机','特邀角色',160,false,14],
   ['reen','日寄郁','特邀角色',150,false,5],
+  ['glm','GLM','特邀角色',160,false,7],
  ].map(([key,name,by,height,male,color],i)=>({
   key,name,by,height,male,color,carriage:studentCarriage[key],look:0x580000|(studentDyes.height.indexOf(height)<<10)|i,portrait:''
  }));
  const byKey=new Map(slots.map(x=>[x.key,x]));
+ // Head tracking uses the same rest scale as Glm.create, before the
+ // player's saved height is applied. Leave room for both moving ears.
+ Object.assign(byKey.get('glm'),{eye:1.431677*1.65/1.6167,top:1.649*1.65/1.6167});
  const residents=slots.slice(0,9);
  const guests=slots.slice(9);
  const isGuest=key=>guests.includes(byKey.get(key));
@@ -68,8 +72,33 @@ const CampusCast=(()=>{
   });
  }
 
- // Shape expressions in the head's rest frame before skinning. The iris
- // keeps its proportions while the skin closes over it, even on a turn.
+ // The two painted corneas share a polar UV chart (tools/xiyu/face.py).
+ // Rotate the *direction* sampled on that sphere. Moving the mesh would
+ // push its fitted, non-spherical sides through the inner lid on a turn.
+ // Only the front 1.03 radians use the full-resolution polar projection.
+ // Keep the compressed rear cap and the border between the two eyes fixed.
+ const eyeMotion=`
+  #if defined(USE_MAP) && defined(USE_SKINNING) && !defined(CAST_GROUP)
+   if(paint>1.5&&paint<2.5&&(castLook.x!=0.||castLook.y!=0.)){
+    const float scaleEye=191./(1024.*1.03);
+    vec2 centre=vec2(.75,uv.y>.5?.75:.25);
+    vec2 d=(uv-centre)*vec2(1.,-1.)/scaleEye;
+    float a=length(d);
+    if(a<1.03){
+     vec3 p=vec3(d*(a<.0001?1.:sin(a)/a),cos(a));
+     vec2 angle=castLook.xy*(1.-smoothstep(.75,1.03,a));
+     vec2 sn=sin(angle),cs=cos(angle);
+     p.xz=vec2(cs.x*p.x-sn.x*p.z,cs.x*p.z+sn.x*p.x);
+     p.yz=vec2(cs.y*p.y-sn.y*p.z,cs.y*p.z+sn.y*p.y);
+     float r=length(p.xy);
+     vec2 sampleEye=p.xy*(r<.0001?1.:atan(r,p.z)/r);
+     vMapUv+=scaleEye*(sampleEye-d)*vec2(1.,-1.);
+    }
+   }
+  #endif
+ `;
+ // Shape expressions in the head's rest frame before skinning. Both
+ // lids meet on one curve. The brow, lashes and corneas move separately.
  const faceMotion=`
   #include <begin_vertex>
   #ifdef USE_SKINNING
@@ -80,25 +109,38 @@ const CampusCast=(()=>{
     float x=abs(position.x)/size;
     float wrap=(.0016+.008*smoothstep(.012,.064,x))*(1.-smoothstep(.077,.097,x));
     transformed.z-=size*wrap*smoothstep(.078,.109,position.z/size);
-   }else if(paint>.5&&paint<3.5&&position.z>.022){
+   }else if(((paint>.5&&paint<1.5)||(paint>2.5&&paint<3.5))&&position.z>.022){
     float dx=abs(position.x),dy=position.y-castFace.x;
     #ifdef CAST_GROUP
      float blink=instanceColor.y;
+     float smile=0.;
     #else
      float blink=castFace.y;
+     float smile=castLook.z;
+     if(castLook.w*position.x>0.)blink=abs(castLook.w);
+     // A slight offset in closure speed, with the same open/closed ends.
+     blink+=sign(position.x)*blink*(1.-blink)*.103;
     #endif
     if(blink>0.&&dy>-.038){
      // The three socket widths need different falloffs. Keep ends of the
      // lash on the same curve and leave each complete brow stroke alone.
      float size=castFace.w<.0115?.672:castFace.w<.015?.812:1.;
      float x=dx/size;
-     float arc=size*(-.0008-3.6*(x-.047)*(x-.047));
+     float edge=(x-.047)*(x-.047);
+     float arc=size*mix(-.0051+(size<.8?1.8:2.3)*edge,-.0008-3.6*edge,smile);
+     // Roll the lower lid up and out across the cornea. The two arcs
+     // meet in depth as well as height, even from below. The eye itself
+     // stays seated throughout the blink.
+     float forward=blink*(.001+.405*clamp(-dy,0.,.021*size))*
+                   smoothstep(.018,.031,x)*(1.-smoothstep(.066,.090,x));
      if(paint<1.5){
-      float weight=smoothstep(.007,.018,x)*(1.-smoothstep(.079,.1,x))*
-                   (1.-smoothstep(.015,.021,dy/size))*smoothstep(-.037,-.024,dy/size);
+      // The lash can extend beyond the skin seam. Keep the whole socket
+      // rim at full weight (including the broader guards' outer corners).
+      float endEye=size<.8?.093:size<.9?.085:.081;
+      float weight=smoothstep(.007,.018,x)*(1.-smoothstep(endEye,endEye+.021,x))*
+                   (1.-smoothstep(.021,.025,dy/size))*smoothstep(-.039,-.029,dy/size);
       transformed.y+=weight*blink*(arc-dy);
-     }else if(paint<2.5){
-      transformed.z-=.019*blink;
+      transformed.z+=weight*forward;
      }
      #ifdef USE_COLOR
      else if(dy>-.026){
@@ -111,16 +153,23 @@ const CampusCast=(()=>{
       }else if(dy<castFace.w){
        float stroke=.52*max(0.,dy)-size*.0054;
        transformed.y+=blink*(arc+stroke-dy);
-       transformed.z+=blink*.0017;
+       transformed.z+=blink*.0017+forward;
       }
      }
      #endif
     }
-    if(castFace.z>0.&&dy<-.03&&dx<.024){
+    #if defined(USE_COLOR) && !defined(CAST_GROUP)
+     if(paint>2.5&&color.r<.6&&dy>castFace.w&&dy<.043){
+      float raise=.0015*smile+.012*max(0.,castLook.y)-.00095*blink;
+      transformed.y+=raise*(1.-.6*smoothstep(.016,.068,dx));
+     }
+    #endif
+    if((castFace.z>0.||smile>0.)&&dy<-.03&&dx<.024){
      // Ease the lower lip and chin into speech without folding a smile
      // through itself or dragging the corners off the cheek.
-     float lip=smoothstep(.038,.051,-dy)*(1.-smoothstep(.055,.074,-dy));
+     float lip=smoothstep(.031,.042,-dy)*(1.-smoothstep(.06,.074,-dy));
      transformed.y-=castFace.z*lip*(1.-smoothstep(.004,.023,dx))*.0052;
+     transformed.y+=smile*lip*smoothstep(.002,.014,dx)*(1.-smoothstep(.016,.023,dx))*.0025;
     }
    }
   #endif
@@ -136,11 +185,13 @@ const CampusCast=(()=>{
   material.onBeforeCompile=shader=>{
    campusJoints.skin(shader);
    shader.uniforms.castFace=face;
+   if(face.look)shader.uniforms.castLook=face.look;
    shader.uniforms.castNight=lighting;
    shader.uniforms.castDrape=face.drape||day;
    if(outline)shader.uniforms.castSleeve=face.sleeve||day;
    const drape=palette?'#define castDrape instanceColor.z':'uniform float castDrape;';
-   shader.vertexShader='attribute float paint; uniform vec4 castFace; uniform float castSleeve;\n'+drape+'\n'+vary+shader.vertexShader
+   shader.vertexShader='attribute float paint; uniform vec4 castFace,castLook; uniform float castSleeve;\n'+drape+'\n'+vary+shader.vertexShader
+    .replace('#include <uv_vertex>','#include <uv_vertex>\n'+eyeMotion)
     .replace('#include <begin_vertex>',faceMotion)
     .replace('#include <color_vertex>',`
      #ifdef CAST_GROUP
@@ -377,8 +428,47 @@ const CampusCast=(()=>{
   return record;
  }
 
+ // Timed from each walker's clock and phase, so skipping distant frames
+ // or lending a pooled rig to somebody else cannot leave one lid shut.
+ function easeEye(x){return x<=0?0:x>=1?1:x*x*(3-2*x)}
+ function closeLids(d){
+  return d<0?easeEye(1+d/.078):easeEye(1-(d-.016)/.137);
+ }
+ function streetBlink(time,phase){
+  const u=(time*(.948+.096*(phase%1))+phase*1.61)%10.63;
+  return Math.max(closeLids(u-1.31),closeLids(u-5.08-.149*phase),
+    phase>4.43?.85*closeLids(u-5.42-.149*phase):closeLids(u-9.18));
+ }
+ // One glance has a rapid shift, a fixation and a slower return. The
+ // eyes hold on the new direction while the neck catches up. No random
+ // jitter per frame. Deliberately posed portraits retain a fixed gaze.
+ function eyes(face,near,expression,blink,horizontal,vertical,smile,time,seed){
+  const v=face.look.value;
+  face.value.y=Math.max(0,Math.min(1,blink));
+  if(!near){v.set(0,0,0,0);return}
+  if(expression&&expression!=='auto'){
+   face.value.y=expression==='closed'||expression==='happy'?1:expression==='soft'?.5:0;
+   const wink=expression==='wink'||expression==='wink-l'?1:expression==='wink-r'?-1:0;
+   const scan=expression==='look'||expression==='look-r'?-.176:expression==='look-l'?.176:0;
+   const warm=expression==='happy'||expression==='smile'?1:wink?.55:0;
+   v.set(scan,0,warm,wink);
+   return;
+  }
+  if(time){
+   const clock=time+seed*1.73;
+   const first=clock%4.21,second=clock%6.53;
+   const glance=easeEye((first-.49)/.099)*easeEye((1.29-first)/.163);
+   const other=easeEye((second-3.57)/.095)*easeEye((4.83-second)/.186);
+   const attention=(1-Math.min(1,Math.abs(horizontal)*5.3));
+   horizontal+=attention*(.054*glance-.073*other);
+   vertical+=attention*(.022*glance-.019*other);
+  }
+  v.set(Math.max(-.19,Math.min(.19,horizontal)),Math.max(-.098,Math.min(.082,vertical)),
+    Math.max(0,Math.min(1,smile)),0);
+ }
  function actor(key,{lod=0,studio=false,trunk,head,hair,limbs}={}){
   if(!archive)throw Error('Campus cast is not ready');
+  if(key==='glm')return Glm.create(trunk,head,hair,limbs,studio?day:night,lod);
   if(key==='midolan')return Midolan.create(trunk,head,hair,limbs,studio?day:night,lod);
   if(key==='gentian'||key==='reen')return Atelier.create(key,studio?day:night,lod,studio);
   const model=archive.models[key];
@@ -392,8 +482,9 @@ const CampusCast=(()=>{
   // and brow. Wider eye cuts need a longer arc at the outer corner.
   const male=get(model.source).male;
   const lashLimit=key==='guard'||key==='coach'?.0085:key==='chef'||key==='shirt'?.0121:
-   model.source==='jiangxu'?.0102:male?.0112:.0191;
-  const face={drape:{value:0},value:new T.Vector4(model.eye??pivot+(male?.0285:.032),0,0,lashLimit)};
+   model.source==='jiangxu'?.0102:male?.0112:key==='xiacheng'?.0156:.0177;
+  const face={drape:{value:0},look:{value:new T.Vector4(0,0,0,0)},
+   value:new T.Vector4(model.eye??pivot+(male?.0285:.032),0,0,lashLimit)};
   if(key==='linyue'||key==='qinghe')face.sleeve={value:0};
   const mesh=new T.Group();
   mesh.name='校园角色 · '+key;mesh.userData.campusCast=key;
@@ -449,7 +540,11 @@ const CampusCast=(()=>{
    if(disposed||rest)return;
    face.drape.value=0;
    if(face.sleeve)face.sleeve.value=0;
-   face.value.y=current<2?data.blink||0:0;
+   const phased=data.blinkPhase!==undefined;
+   const t=phased?data.time||0:0;
+   const blink=current<2?data.blink??(phased?streetBlink(t,data.blinkPhase):0):0;
+   eyes(face,current===0,data.expression,blink,.172*(data.gaze||0),0,
+     Math.max(data.smile||0,.25*(data.speech||0)),t,data.blinkPhase||0);
    face.value.z=data.speech||0;
    rig.pose(data);
   }
@@ -460,7 +555,14 @@ const CampusCast=(()=>{
    face.drape.value=key==='yuning'&&current<2&&s.action==='bike'?
     Math.tan(s.steer||0)-(s.electric?3:s.loan?2:1):s.studying?0:s.seat||0;
    if(face.sleeve)face.sleeve.value=Math.min(1,(s.cameraGrip||0)*3);
-   face.value.y=current<2&&s.lastBlink>0?s.lastBlink:0;
+   const fixed=s.reduced||studio||s.faceFront||s.fresh;
+   const read=s.studying,attention=1-(s.cameraGrip||0);
+   const yaw=fixed?0:read?.035*Math.sin(t*1.56):attention*(.42*(s.lookAhead||0)+.021*(s.turn||0));
+   const pitch=fixed?0:read?-.078:-.039*(s.heartGrip||0)+.018*(s.raise||0);
+   const smile=(s.heartGrip||0)+.72*(s.raise||0)+.98*(s.fist||0);
+   const blink=current<2&&s.lastBlink>0?s.lastBlink:0;
+   eyes(face,current===0,s.expression,blink,yaw,pitch,smile,fixed||read||attention<.95?0:t,s.seed||0);
+   face.value.z=s.speech||0;
    rig.player(trunk,head,hair,limbs,s,t,dt,fresh);
   }
   function dropRig(){

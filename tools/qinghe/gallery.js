@@ -3,19 +3,40 @@
 const gallery=(()=>{
  const el=id=>document.getElementById(id),roster=JSON.parse(el('roster').textContent);
  const view=el('view'),cards=el('cards'),moves=el('moves');
- const order=['gait','idle','wave','heart','walk','run','bike','sit','crouch','photo','cheer','jump','turn','peace','step'];
+ const order=['gait','idle','wave','heart','walk','run','bike','sit','crouch','photo','cheer','jump','turn','peace','step','eyes','tails','arrival'];
+ const lengthGLM={idle:4,eyes:4,heart:4,tails:3.2,turn:2.4,arrival:8.6,walk:2,run:1.4};
  const still=matchMedia('(prefers-reduced-motion: reduce)').matches;
  const dressing={alumna:['qinghe','graduate'],graduate:['chenzhou','graduate'],
                   bride:['yuning','gown'],groom:['chenzhou','suit']};
  const pressed=(element,state)=>element.setAttribute('aria-pressed',String(state));
  const clampGallery=(x,a,b)=>Math.max(a,Math.min(b,x));
  const players=CampusCast.list.map(person=>roster.find(c=>c.key===person.key));
- const first=roster.find(c=>c.key===location.hash.slice(1))||players[0];
+ const first=roster.find(c=>c.key===location.hash.slice(1))||roster.find(c=>c.key==='glm')||players[0];
  let st,figure,selected,group,player,move='idle',serial=0,time=0,local=0;
  let width=1,height=1,frame=0,previous=0,advance=true,paused=still,spinning=false;
  let yaw=0,target=0,pitch=0,zoom=0,zoomGoal=0,drag=null;
  let panX=0,panY=0,span=1,rate=1,tabbing=false;
  let lane=null,velocity=0;
+ let duration=0;
+ function expression(id){
+  if(!player)return;
+  player.expression=id;
+  for(const b of el('facePad').children)pressed(b,b.value===id);
+  if(paused)update(0);
+  redraw();
+ }
+ function faces(){
+  const pad=el('facePad'),glm=selected.key==='glm';
+  pad.replaceChildren();pad.toggleAttribute('data-extended',glm);
+  pad.hidden=!selected.playable||move==='gait';
+  if(pad.hidden)return;
+  const looks=glm?glmExpressions:[['自然','auto'],...basicExpressions];
+  for(const [name,id] of looks){
+   const b=document.createElement('button');
+   b.type='button';b.textContent=name;b.value=id;b.onclick=()=>expression(id);
+   pressed(b,id==='auto');pad.append(b);
+  }
+ }
 
  // A normal walking actor travels across level ground. Move its parent
  // back by the same distance to keep the camera on the turntable. This
@@ -63,14 +84,19 @@ const gallery=(()=>{
    st.model.update([],time,0);
    velocity=0;
   }
-  if(key==='turn')spin(false);
+  if(key==='turn'||key==='arrival')spin(false);
   move=key;local=0;serial++;advance=true;
+  duration=selected.key==='glm'?(lengthGLM[key]||0):0;
+  el('takeLine').hidden=!duration;
+  if(duration){el('take').max=duration;el('take').value=0}
   if(player){
    player.y=player.z=0;
    player.inspectFace=false;
-   player.action=['turn','peace','step'].includes(key)?'idle':key;
+   player.action=baseStudioAction(key,selected.key);
    player.motion=key;player.motionId=serial;
+   player.expression='auto';player.motionTime=undefined;
   }
+  faces();
   if(key==='sit'&&!st.bench)st.s.add(st.bench=studioSeat());
   if(st.bench)st.bench.visible=key==='sit';
   const radius=key==='bike'?2.02:1;
@@ -91,8 +117,9 @@ const gallery=(()=>{
   const idx=group.indexOf(item);
   for(const [i,b] of Array.from(cards.children).entries())pressed(b,i===idx);
   const card=cards.children[idx];
-  if(card.offsetTop<cards.offsetTop+cards.scrollTop||card.offsetTop+card.clientHeight>cards.offsetTop+cards.scrollTop+cards.clientHeight)
-   card.scrollIntoView({block:'nearest',inline:'nearest'});
+  const box=card.getBoundingClientRect(),panel=cards.getBoundingClientRect();
+  if(box.left<panel.left||box.right>panel.right)cards.scrollLeft+=box.left-panel.left-(panel.width-box.width)*.5;
+  if(box.top<panel.top||box.bottom>panel.bottom)cards.scrollTop+=box.top-panel.top-(panel.height-box.height)*.5;
   el('part').textContent=(item.playable?'PLAYER':'CAMPUS')+'　'+String(idx+1).padStart(2,'0')+'　／　'+group.length;
   el('mark').textContent=item.roman;el('name').textContent=item.name;
   el('who').textContent=item.role+(item.height?'　·　'+item.height+' cm':'');
@@ -115,6 +142,7 @@ const gallery=(()=>{
   for(const m of order){
    if(figure&&!['idle','turn'].includes(m))continue;
    if((m==='peace'||m==='step')&&key!=='midolan')continue;
+   if(studyOnly.has(m)&&key!=='glm')continue;
    const b=document.createElement('button');
    b.textContent=m==='gait'?'慢走 · 跑步 · 急停':studioMoves[m][0];b.value=m;
    b.onclick=()=>{if(paused)pause(false);go(m)};
@@ -172,6 +200,14 @@ const gallery=(()=>{
    const flight=move==='jump'?Math.min(1,local%1.48/.88):0;
    player.y=1.04*flight*(1-flight);
    player.inspectFace=zoom>.76&&move==='idle';
+   if(duration){
+    const finish=move==='turn'||move==='arrival';
+    if(local>=duration&&finish&&!paused)pause(true);
+    player.motionTime=finish||paused?Math.min(local,duration):local%duration;
+    if(!finish&&local>duration&&!paused)local=player.motionTime;
+    el('take').value=player.motionTime;
+    el('position').value=player.motionTime.toFixed(2)+' / '+duration.toFixed(2)+' s';
+   }
    if(move==='jump')player.action=flight===1?'idle':'jump';
    st.model.update([player],time,dt);
   }
@@ -194,7 +230,7 @@ const gallery=(()=>{
   const focus=centre+(point.y+.012*h-centre)*amount+panY;
   const tilt=.068*(1-Math.min(1,amount))+pitch;
   const distance=span/(2*Math.tan(cam.fov*PI/360));
-  const spinAngle=move==='turn'&&who.key!=='midolan'?local*PI*.5:0;
+  const spinAngle=move==='turn'&&who.key!=='midolan'&&who.key!=='glm'?local*PI*.5:0;
   const a=yaw+spinAngle,z=distance*Math.cos(tilt);
   const dx=point.x*amount+panX*Math.cos(a),dz=point.z*amount+panX*Math.sin(a);
   cam.position.set(dx-Math.sin(a)*z,focus+distance*Math.sin(tilt),dz+Math.cos(a)*z);
@@ -268,7 +304,11 @@ const gallery=(()=>{
   el('far').onclick=()=>{panX=panY=0;scale(0)};
   el('near').onclick=()=>{panX=panY=0;scale(1)};
   el('more').onclick=()=>scale(zoomGoal+.17);el('less').onclick=()=>scale(zoomGoal-.17);
-  el('play').onclick=()=>pause(!paused);
+  el('play').onclick=()=>{if(paused&&duration&&local>=duration)local=0;pause(!paused)};
+  el('take').oninput=e=>{
+   if(!duration)return;
+   pause(true);advance=false;local=Number(e.target.value);update(0);redraw();
+  };
   el('step').onclick=step;
   el('rate').onclick=()=>{
    rate=rate===.25?1:rate/2;
@@ -279,13 +319,13 @@ const gallery=(()=>{
   el('people').onclick=()=>{if(!selected.playable)choose(players[0].key)};
   el('support').onclick=()=>{if(selected.playable)choose(roster.find(c=>!c.playable).key)};
   document.addEventListener('keydown',e=>{
-   if(e.altKey||e.ctrlKey||e.metaKey||el('notices').open)return;
+   if(e.altKey||e.ctrlKey||e.metaKey||el('notices').open||e.target===el('take'))return;
    if(e.key==='ArrowRight'||e.key==='ArrowLeft'){offset(e.key==='ArrowRight'?1:-1);e.preventDefault()}
    if(e.code==='Tab')tabbing=true;
    if(e.code==='Period'){e.preventDefault();step()}
    if(e.code==='Space'&&!(tabbing&&e.target.matches('button'))){
     e.preventDefault();
-    if(!e.repeat)pause(!paused);
+    if(!e.repeat)el('play').click();
    }
   });
   document.addEventListener('visibilitychange',()=>{previous=0;redraw()});
@@ -299,7 +339,8 @@ const gallery=(()=>{
   const take=id=>{const m=el(id),v=m.textContent;m.remove();return v};
   CampusCast.receive(take('cast'),{gentian:take('gentian'),reen:take('reen')});
   Midolan.receive(take('guest'));
-  if(!(await Promise.all([CampusCast.load(),Midolan.load()])).every(Boolean))throw Error('Models');
+  Glm.receive(take('glm'));
+  if(!(await Promise.all([CampusCast.load(),Midolan.load(),Glm.load()])).every(Boolean))throw Error('Models');
   st=portraitStudio();view.append(st.r.domElement);
   controls();choose(first.key);pause(paused);
   el('busy').hidden=true;

@@ -1,4 +1,4 @@
-"""Check all three guests, then cycle and reload as the requested rider."""
+"""Check all four guests, then cycle and reload as the requested rider."""
 import argparse
 import sys
 from pathlib import Path
@@ -13,7 +13,7 @@ import view
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output", type=Path)
-    riders = {"gentian": (14, 0x58000A), "reen": (5, 0x58080B), "midolan": (6, 0x581009)}
+    riders = {"gentian": (14, 0x58000A), "reen": (5, 0x58080B), "midolan": (6, 0x581009), "glm": (7, 0x58000C)}
     parser.add_argument("--rider", choices=riders, default="gentian")
     parser.add_argument("--soft", action="store_true")
     args = parser.parse_args()
@@ -54,9 +54,9 @@ def main():
             page.locator("#fastStart").tap()
             page.fill("#nick", "小蓝")
             page.wait_for_function("""[...document.querySelectorAll('#castList img')]
-                .filter(i=>i.complete&&i.naturalWidth>0).length===12""")
+                .filter(i=>i.complete&&i.naturalWidth>0).length===13""")
             order = page.locator("#castList button").evaluate_all("buttons=>buttons.map(b=>b.dataset.val)")
-            assert len(order) == 12 and order[:3] == ["midolan", "gentian", "reen"], order
+            assert len(order) == 13 and order[:4] == ["midolan", "gentian", "reen", "glm"], order
             option("gentian")
             page.wait_for_selector("#previewBody")
             page.set_viewport_size({"width": 390, "height": 844})
@@ -82,26 +82,26 @@ def main():
             option("tab0")
             page.set_viewport_size({"width": 940, "height": 520})
             fits()
-            for key in ["midolan", "reen", "gentian"]:
+            for key in ["midolan", "reen", "gentian", "glm"]:
                 option(key)
                 assert page.locator(f'#castList [data-val="{key}"]').get_attribute("aria-pressed") == "true"
                 page.wait_for_selector("#previewBody")
                 option("tab1")
-                if key == "midolan":
-                    assert page.locator("#castExpression").is_hidden()
-                else:
-                    fits()
-                    for expr in ["look", "closed", "wink", "open"]:
-                        option(expr)
-                        assert page.locator(f'#castExpression [data-val="{expr}"]').get_attribute("aria-pressed") == "true"
-                    for value in ["0.5", "1", "2", "3", "0"]:
-                        page.locator(f'#atelier [data-act="angle"][data-val="{value}"]').tap()
-                    shot(key + "-face")
+                fits()
+                expressions = ["look", "closed", "wink", "open"] if key != "glm" else [
+                    "auto", "soft", "look-l", "look-r", "closed", "wink-l", "wink-r", "happy", "smile", "open"]
+                for expr in expressions:
+                    option(expr)
+                    assert page.locator(f'#castExpression [data-val="{expr}"]').get_attribute("aria-pressed") == "true"
+                for value in ["0.5", "1", "2", "3", "0"]:
+                    page.locator(f'#atelier [data-act="angle"][data-val="{value}"]').tap()
+                shot(key + "-face")
                 before = int(page.locator("#heightDial").input_value())
                 option("taller")
                 assert int(page.locator("#heightDial").input_value()) == before + 5
                 option("tab2")
-                for move in ["walk", "run", "bike"]:
+                extra = ["heart", "eyes", "tails", "turn", "arrival"] if key == "glm" else []
+                for move in extra + ["walk", "run", "bike"]:
                     option(move)
                     page.wait_for_selector(f'#studioMoves [data-val="{move}"].chosen')
                 shot(key + "-bike")
@@ -138,7 +138,7 @@ def main():
             restored = save()
             assert all(restored[k] == first[k] for k in ["look", "extra", "color", "third", "character"])
             shot("05-resumed")
-            print("PASS all three guest previews, touch layout, poses, expressions, height,",
+            print("PASS all four guest previews, touch layout, poses, expressions, height,",
                   args.rider, "riding and saved appearance")
         except Exception:
             if args.output:

@@ -25,18 +25,22 @@ const dom=id=>document.getElementById(id);
 
 """
 CHECK = """
-async ([output,cast,guest,cards,studies])=>{
+async ([output,cast,guest,glm,cards,studies])=>{
   CampusCast.receive(cast,studies);
   Midolan.receive(guest);
+  Glm.receive(glm);
   for(const [key,value] of Object.entries(cards))CampusCast.get(key).portrait=value;
-  if(!await CampusCast.load()||!await Midolan.load())throw Error('Missing models');
+  if(!(await Promise.all([CampusCast.load(),Midolan.load(),Glm.load()])).every(Boolean))
+    throw Error('Missing models');
   const profiles=CampusCast.list.map(c=>({character:c.key,color:c.color,look:c.look}));
-  if(profiles.length!==12)throw Error('Incomplete roster');
+  if(profiles.length!==13||!profiles.some(p=>p.character==='glm')||
+    new Set(profiles.map(p=>p.character)).size!==13)throw Error('Incomplete roster');
+  const columns=Math.ceil(profiles.length/2);
   const sheet=document.createElement('canvas'),ctx=sheet.getContext('2d');
   const pixels=document.createElement('canvas'),read=pixels.getContext('2d',{willReadFrequently:true});
   const images={};
   function reset(w,h){
-    sheet.width=w*6;sheet.height=h*2;
+    sheet.width=w*columns;sheet.height=h*2;
     ctx.fillStyle='#e2eff6';ctx.fillRect(0,0,sheet.width,sheet.height);
     pixels.width=w;pixels.height=h;
   }
@@ -50,7 +54,38 @@ async ([output,cast,guest,cards,studies])=>{
     }
     if(first<2||first>h*.34||last<h*.78||n<w*h*.064)
       throw Error(JSON.stringify({i,card,first,last,n,w,h}));
-    ctx.drawImage(pixels,i%6*w,Math.floor(i/6)*h);
+    ctx.drawImage(pixels,i%columns*w,Math.floor(i/columns)*h);
+  }
+  // The real skin has to be present in the picture. A white placeholder
+  // has precisely the right silhouette and used to pass every test above.
+  function eyeColour(key){
+    if(key!=='gentian'&&key!=='reen')return;
+    const point=new T.Vector3(),{width:w,height:h}=pixels;
+    if(!studioHead(studio.model.actor('self'),key,CampusCast.get(key).eye,point))
+      throw Error('No facial focus '+key);
+    point.project(studio.cam);
+    const x=Math.round((1+point.x)*w/2),y=Math.round((1-point.y)*h/2);
+    const {data}=read.getImageData(x-44,y-15,88,30);
+    let l=0,r=0;
+    for(let j=0;j<data.length;j+=4){
+      const red=data[j],green=data[j+1],blue=data[j+2];
+      const iris=key==='gentian'?blue>red+42&&blue>green+20&&green>40&&red<190:
+        red>green+45&&blue>green+40&&red>160&&blue>145;
+      if(iris&&data[j+3]>128){if(j/4%88<44)l++;else r++}
+    }
+    if(min(l,r)<10)throw Error('Missing iris colour '+key+' '+[l,r]);
+  }
+  async function readyPortrait(){
+    const pending=new Set();
+    studio.model.actor('self').traverse(o=>{
+      const ready=o.material?.map?.userData?.ready;
+      if(ready)pending.add(ready);
+    });
+    if(pending.size){
+      await Promise.all(pending);
+      // Do not advance the clock while the higher resolution chart loads.
+      studio.r.render(studio.s,studio.cam);
+    }
   }
   reset(240,288);
   const unique=new Set();
@@ -67,14 +102,18 @@ async ([output,cast,guest,cards,studies])=>{
   const canvas=studio.r.domElement;
   document.body.append(canvas);
   for(const [name,w,h,yaw,close] of [['front',280,460,.32,false],['back',280,460,2.85,false],
-                                    ['detail',270,330,-.36,true],['landscape',320,196,.33,true]]){
+                                    ['detail',270,330,-.36,true],['landscape',320,196,.33,true],
+                                    ['inspect',300,360,0,true]]){
     reset(w,h);canvas.style.width=w+'px';canvas.style.height=h+'px';
     for(const [i,p] of profiles.entries()){
-      creator={...p,orbit:{offsetLeft:1},focus:0,turn:0,yaw,close,next:0};
+      creator={...p,orbit:{offsetLeft:1},focus:0,turn:0,yaw,close,next:0,
+        tab:name==='inspect'?1:0,expression:'open'};
       drawCreatorFrame(.016);
+      await readyPortrait();
       const gl=studio.r.getContext();
       if(gl.isContextLost()||gl.getError())throw Error('WebGL failure '+i);
       sample(canvas,i,false);
+      if(name==='inspect')eyeColour(p.character);
     }
     if(output)images[name]=sheet.toDataURL();
   }
@@ -124,9 +163,9 @@ async ([output,cast,guest,cards,studies])=>{
 """
 
 
-def check(out):
+def check(out, gpu='soft', guest_cards=None, cast=None):
     with sync_playwright() as pw:
-        browser = view.launch(pw, 'soft')
+        browser = view.launch(pw, gpu)
         try:
             page = browser.new_page(device_scale_factor=2)
             errors = []
@@ -136,23 +175,25 @@ def check(out):
             for asset in ('three.min.js','three-gltf.min.js','meshopt_decoder.js'):
                 page.add_script_tag(path=ROOT / 'assets' / asset)
             page.add_script_tag(content=PROBE)
-            for name in ('avatar','midolan_motion','midolan','campus_pose','campus_archive','gentian','campus_cast','creator'):
+            for name in ('avatar','midolan_motion','midolan','glm_motion','glm',
+                         'campus_pose','campus_archive','gentian','campus_cast','creator'):
                 page.add_script_tag(path=ROOT / 'src' / (name + '.js'))
             def url(file, content_type='application/gzip', compress=False):
                 data = (ROOT / 'assets' / file).read_bytes()
                 if compress:
                     data = gzip.compress(data, compresslevel=1)
                 return f'data:{content_type};base64,' + base64.b64encode(data).decode('ascii')
-            cards = {k:url(k+'.webp','image/webp') for k in ('midolan','gentian','reen')}
+            cards = {k:url((guest_cards/k/'card.webp').resolve() if guest_cards else k+'.webp','image/webp')
+                     for k in ('midolan','gentian','reen','glm')}
             studies = {k:url(k+'.cast') for k in ('gentian','reen')}
-            images = page.evaluate(CHECK, [bool(out), url('campus.cast'), url('midolan.glb',compress=True),
-                                           cards, studies])
+            images = page.evaluate(CHECK, [bool(out), url(cast.resolve() if cast else 'campus.cast'),
+                                           url('midolan.glb',compress=True), url('glm.glb',compress=True), cards, studies])
             assert not errors, errors
             if out:
                 out.mkdir(parents=True, exist_ok=True)
                 for name, data in images.items():
                     (out / (name + '.png')).write_bytes(base64.b64decode(data.split(',')[1]))
-            print('PASS 12 distinct cached cards, 84 WebGL previews, seated and cycling focus, pedal motion')
+            print('PASS 13 distinct cards, 104 WebGL previews, decoded irises, seated and cycling focus, pedal motion')
         finally:
             browser.close()
 
@@ -160,4 +201,8 @@ def check(out):
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--output', type=Path)
-    check(parser.parse_args().output)
+    parser.add_argument('--gpu', choices=('soft','high','native'), default='soft')
+    parser.add_argument('--guest-cards', type=Path, help='Check staged <guest>/card.webp files before packing')
+    parser.add_argument('--cast', type=Path, help='Override the game campus.cast for a fitting proof')
+    args = parser.parse_args()
+    check(args.output, args.gpu, args.guest_cards, args.cast)

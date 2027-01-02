@@ -85,7 +85,8 @@ function receiveCampusMedia(){
      gentian:read('gentian','application/gzip'),reen:read('reen','application/gzip')
     });
     Midolan.receive(read('midolan','application/gzip'));
-    for(const key of ['midolan','gentian','reen'])CampusCast.get(key).portrait=read(key+'-card','image/webp');
+    Glm.receive(read('glm','application/gzip'));
+    for(const key of ['midolan','gentian','reen','glm'])CampusCast.get(key).portrait=read(key+'-card','image/webp');
     for(const shot of SCENIC_VIEWS){
      if(!shot.cover)shot.image=read('scenic-'+shot.id,'image/webp')
     }

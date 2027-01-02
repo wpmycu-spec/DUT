@@ -1,6 +1,39 @@
 # 校园角色制作与导出
 
-`cast.py` 管理 9 位可选学生和 11 套场景造型（7 位校园工作人员、4 套典礼服装）。`concept.py` 绘制图纸和贴图，`sculpt.py` 在 Blender 中建模、绑定并导出。两者复用 [汐羽工具](../xiyu/README.md) 的部分模块。汐羽样例不进角色包。画廊另载入[米多岚](../midolan/README.md)，共展示 21 套造型。
+`cast.py` 管理 9 位可选学生和 11 套场景造型（7 位校园工作人员、4 套典礼服装）。`concept.py` 绘制图纸和贴图，`sculpt.py` 在 Blender 中建模、绑定并导出。两者复用 [汐羽工具](../xiyu/README.md) 的部分模块。汐羽样例不进角色包。画廊另载入[四位特邀角色](../../docs/发电机.md)，共展示 24 套造型。
+
+## 直接查看游戏中的人物
+
+已提交精修后的离线角色包。普通游戏构建只需 Python 标准库。要从实机模型重拍 24 张卡片并生成可旋转、逐帧查看的单文件人物志，需要 Python、Pillow、Playwright 和 Chromium 或 Chrome。
+
+```sh
+python -B tools/qinghe/cast_cards.py --out review/cards --sheet
+python -B tools/qinghe/gallery.py review/cards review/Characters.html
+```
+
+## 重新制作脸部和眼睛
+
+[脸部拟合](fit_faces.py)以每人自己的眼球中心平面为零点。夏橙的眼眶、眼球、眉睫、鬓发、下颌和隐藏的颈圈共同调整。保持 UV 边界、关节权重、顶点数和索引不变。四档使用同一变形场，法向按局部导数的逆转置传递。[虹膜绘制](cast_eyes.cjs)在原有极角坐标中生成晶状高光和瞳孔，眼神运动使用 `src/campus_cast.js` 的对应球面采样。
+
+下列操作在独立工作副本运行，需 Python 3.12、NumPy 2、Node.js 24、Playwright 和浏览器。以合入镜头改动的 `b891694` 为未精修基线。**不要对已精修的包重复变形。** 下面用 Node 的二进制写入导出旧包，避免命令行文本转码。
+
+```sh
+mkdir -p review/faces
+node -e "const b=require('node:child_process').execFileSync('git',['show','b891694:assets/campus.cast'],{maxBuffer:40000000});require('node:fs').writeFileSync('review/base.cast',b)"
+npm install --prefix review/authoring --no-save --ignore-scripts meshoptimizer@0.25.0 @napi-rs/canvas@1.2.1
+export NODE_PATH="$PWD/review/authoring/node_modules"
+node tools/qinghe/cast_codec.cjs unpack review/base.cast review/faces
+python -B tools/qinghe/fit_faces.py review/faces
+node tools/qinghe/cast_eyes.cjs review/faces
+node tools/qinghe/cast_codec.cjs pack review/base.cast review/faces review/fitted.cast
+python -B tools/qinghe/cast_cards.py --cast review/fitted.cast --out review/cards --sheet
+node tools/qinghe/cast_codec.cjs pack review/base.cast review/faces review/final.cast review/cards
+python -B tests/portrait_browser.py --cast review/final.cast --guest-cards review/cards --output review/portraits
+```
+
+核对正面、斜侧、侧面、眨眼和车辆姿势，再使用 `review/final.cast` 更新 `assets/campus.cast`。四位特邀人物的卡片分别取 `review/cards/<key>/card.webp`，写入 `assets/<key>.webp`。画廊和游戏使用同一组骨架。不同浏览器输出的卡片编码可能不同。
+
+核验步态用 `node tests/campus_life_motion.cjs` 和 `node tests/avatar_locomotion_quality.cjs`。手指、衣物及颈圈用 `node tests/avatar_hand_clearance.cjs`、`node tests/campus_rig_quality.cjs` 和 `node tests/avatar_neck.cjs`。下文保留从原始建模脚本到基础包的制作步骤。
 
 ## 准备独立工作目录
 
@@ -63,7 +96,7 @@ python -B tools/build.py --campus-cast --out "$work/Play.html"
 
 在人物志中选「慢走 · 跑步 · 急停」，角色会在平地上从慢走加速到跑步和冲刺，停下后再起步。镜头会跟随角色，脚下仍按实际位移计算着地。点倍速可降到 0.25 倍，空格暂停，句号键前进 1/30 秒。暂停后用左右键切换可选角色，可以在同一机位对照这段动作的同一时刻。
 
-打开 `$work/Play.html` 可从湖边十二人选角进入独立试玩存档。选角顺序由 `src/campus_cast.js` 决定，存档和联机沿用原来的槽位号。改顺序时只改显示列表，保留角色槽位。
+打开 `$work/Play.html` 可从湖边十三人选角进入独立试玩存档。选角顺序由 `src/campus_cast.js` 决定，存档和联机沿用原来的槽位号。改顺序时只改显示列表，保留角色槽位。
 
 ## 检查动作并导出带动画的 GLB
 

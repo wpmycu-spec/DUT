@@ -39,16 +39,16 @@ async function test(){
  });
  assert(await CampusCast.load());
  assert.deepEqual(CampusCast.list.map(c=>c.key),[
-  'midolan','gentian','reen','qinghe','yuning','linyue','jiangxu','xiacheng','zhixia','taotao','chenzhou','wenyu'
+  'midolan','gentian','reen','glm','qinghe','yuning','linyue','jiangxu','xiacheng','zhixia','taotao','chenzhou','wenyu'
  ]);
  // Display order must not change persisted IDs, wire slots or the legacy default.
  assert.deepEqual(Object.fromEntries(CampusCast.list.map(c=>[c.key,c.look&31])),{
-  qinghe:0,xiacheng:1,linyue:2,yuning:3,chenzhou:4,zhixia:5,jiangxu:6,taotao:7,wenyu:8,midolan:9,gentian:10,reen:11
+  qinghe:0,xiacheng:1,linyue:2,yuning:3,chenzhou:4,zhixia:5,jiangxu:6,taotao:7,wenyu:8,midolan:9,gentian:10,reen:11,glm:12
  });
  assert.equal(CampusCast.get('unknown').key,'qinghe');
  assert.equal(CampusCast.forLook(0).key,'qinghe');
  assert.equal(CampusCast.forLook(0x58001f).key,'qinghe');
- assert.deepEqual(CampusCast.list.filter(c=>CampusCast.isGuest(c.key)).map(c=>c.key),['midolan','gentian','reen']);
+ assert.deepEqual(CampusCast.list.filter(c=>CampusCast.isGuest(c.key)).map(c=>c.key),['midolan','gentian','reen','glm']);
  assert(!CampusCast.isGuest('unknown'));
  assert.equal(CampusCast.residents.length,9);
  assert(!CampusCast.residents.includes(CampusCast.get('midolan')));
@@ -181,7 +181,10 @@ async function test(){
   cast.update([{...peer,look:robe}]);
   assert.deepEqual(visible('peer'),['校园角色 · '+(c.male?'graduate':'alumna')]);
   cast.update([peer]);
-  assert.deepEqual(visible('peer'),[c.key==='midolan'?'Midolan':'校园角色 · '+c.key]);
+  // This fixture deliberately omits the GLM decoder. Its network code
+  // survives the visual fallback. glm_motion.cjs exercises the loaded rig.
+  assert.deepEqual(visible('peer'),[c.key==='midolan'?'Midolan':'校园角色 · '+(c.key==='glm'?'qinghe':c.key)]);
+  assert.equal(CampusCast.forLook(peer.look).key,c.key);
  }
  // Work in the admission letter's frame. Both sets of fingertips must
  // reach the cover while leaving the gold title clear, also on a crouch.
@@ -190,7 +193,7 @@ async function test(){
   const player={...p,character:c.key,look:c.look,motion:action,action,costume:'fresh'};
   cast.update([player],t+=1/30,1/30);
   const root=cast.actor('self');root.updateMatrixWorld(true);
-  const body=root.getObjectByName(c.key==='midolan'?'MidolanSurface':c.key);
+  const body=root.getObjectByName(c.key==='midolan'?'MidolanSurface':c.key==='glm'?'qinghe':c.key);
   const cover=root.getObjectByName('letter');
   assert.ok(cover.visible);
   const joint=cover.skeleton.bones[cover.geometry.attributes.skinIndex.getX(0)];
@@ -210,6 +213,6 @@ async function test(){
  }
  assert.equal(decodes,1);
  studio.dispose();cast.dispose();
- console.log('PASS twelve playable models, wire IDs, Midolan 7 clips, seat, cycling, disposal and costume events');
+ console.log('PASS twelve models + GLM fallback, wire IDs, Midolan 7 clips, seat, cycling, disposal and costume events');
 }
 test().catch(e=>{console.error(e);process.exitCode=1});

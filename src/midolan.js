@@ -70,6 +70,30 @@ const Midolan=(()=>{
    }
   };
  }
+ // One deformation in the decoded rest mesh, shared by all four LODs.
+ // Match the hollow below the cheek to the side locks without moving the
+ // eye rig, nose, mouth centre or chin tip. Transport the ink directions
+ // with the inverse transpose of that same field.
+ function cheek({position:p,_ink:ink}){
+  const ramp=u=>u<=0?0:u>=1?1:u*u*(3-2*u);
+  const slope=u=>u<=0||u>=1?0:6*u*(1-u);
+  for(let i=0;i<p.count;i++){
+   const d=1.4554-p.getY(i),x=p.getX(i),a=Math.abs(x),z=p.getZ(i);
+   if(d<=.031||d>=.074||a<=.012||a>=.093||z<=.012)continue;
+   const s=Math.sign(x),l=(a-.012)/.03,r=(.093-a)/.026;
+   const top=(d-.031)/.018,bottom=(.074-d)/.024,front=(z-.012)/.022;
+   const side=ramp(l)*ramp(r),arc=ramp(top)*ramp(bottom),f=ramp(front);
+   const amount=.0035;
+   p.setX(i,x-s*amount*side*arc*f);
+   if(!ink.getW(i))continue;
+   const dx=amount*arc*f*(slope(l)*ramp(r)/.03-ramp(l)*slope(r)/.026);
+   const dy=s*amount*side*f*(slope(top)*ramp(bottom)/.018-ramp(top)*slope(bottom)/.024);
+   const dz=s*amount*side*arc*slope(front)/.022;
+   const nx=(ink.getX(i)-128)/(1-dx),ny=ink.getY(i)-128-dy*nx,nz=ink.getZ(i)-128+dz*nx;
+   const norm=127/Math.max(.0001,Math.hypot(nx,ny,nz));
+   ink.setXYZ(i,128+Math.round(norm*nx),128+Math.round(norm*ny),128+Math.round(norm*nz));
+  }
+ }
  async function decode(){
   if(!source&&document.readyState==='loading')
    await new Promise(done=>document.addEventListener('DOMContentLoaded',done,{once:true}));
@@ -97,6 +121,7 @@ const Midolan=(()=>{
   if(surface?.skeleton?.bones.length!==175||animations.length!==7||
      surface.geometry.index.count!==76842*3||!surface.material.map)throw Error('Invalid Midolan bundle');
   const geo=surface.geometry,attrs=geo.attributes;
+  cheek(attrs);
   // Lower tiers are just alternate triangle lists into the same skin.
   // Do not mutate a shared index when two peers are at different distances.
   const levels=[geo],lod=parser.json.meshes[0].extras.lod;
@@ -182,8 +207,27 @@ const Midolan=(()=>{
   const body=root.getObjectByName('MidolanSurface');
   const surface=new T.MeshBasicMaterial({map,side:T.DoubleSide});
   body.material=surface;
-  surface.onBeforeCompile=campusJoints.skin;
-  surface.customProgramCacheKey=()=> 'midolan-color-v1';
+  const smile={value:0};
+  surface.onBeforeCompile=shader=>{
+   campusJoints.skin(shader);
+   // The lip is a pressure stroke on v015's face chart. A small local
+   // change of coordinates carries that stroke with the cheek, remaining
+   // correct in profile and sharing the original material and draw.
+   shader.uniforms.midolanSmile=smile;
+   shader.fragmentShader='uniform float midolanSmile;\n'+shader.fragmentShader.replace('#include <map_fragment>',`
+    #ifdef USE_MAP
+     vec2 st=vMapUv,m=st-vec2(.4379,.4602);
+     if(abs(m.x)<.008&&abs(m.y)<.005){
+      float w=1.-smoothstep(.68,1.,max(abs(m.x)/.008,abs(m.y)/.005));
+      float x=m.x*(.951-.175*midolanSmile);
+      st.x+=w*(x-m.x);
+      st.y-=w*min(1.,x*x/.000011)*(.00032+.00177*midolanSmile);
+     }
+     diffuseColor*=texture2D(map,st,-.45);
+    #endif
+   `);
+  };
+  surface.customProgramCacheKey=()=> 'midolan-color-v2';
   const skeleton=body.skeleton;
   skeleton.computeBoneTexture=campusJoints.texture;
   // The attached rig includes the actor's world transform. Repeated
@@ -230,6 +274,10 @@ const Midolan=(()=>{
   level(lod);
   function pose(s,t,dt,fresh){
    if(animate(s,t,dt,fresh))dirty=true;
+   const e=s.expression;
+   const target=e==='wink'||e==='wink-l'||e==='wink-r'||e==='smile'||e==='happy'?1:
+    e&&e!=='auto'?0:s.action==='wave'||s.action==='heart'||s.action==='cheer'?.86:0;
+   smile.value+=(target-smile.value)*(e||fresh||!dt||s.reduced?1:1-Math.exp(-dt*13));
    if(!s.seat&&s.action!=='bike'&&s.action!=='crouch')
     s.yTop=s.obj.position.y+1.691*s.obj.scale.y;
   }

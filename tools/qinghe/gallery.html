@@ -32,6 +32,7 @@ aside nav button{width:50%;border-radius:10px;padding:.55em 0;font-weight:600}
 aside nav button[aria-pressed=true],#moves button[aria-pressed=true]{background:var(--tone);color:white}
 #cards{min-height:0;flex:1;display:grid;grid-template-columns:repeat(2,1fr);grid-template-rows:repeat(6,minmax(76px,1fr));gap:clamp(6px,1.1vh,12px);overflow:auto;scrollbar-width:thin;padding:3px}
 #cards.npcs{grid-template-rows:repeat(6,minmax(77px,1fr))}
+#cards:not(.npcs){grid-template-rows:repeat(7,minmax(68px,1fr))}
 #cards button{position:relative;isolation:isolate;overflow:hidden;border-radius:15px;border:1px solid #ffffffcc;background:linear-gradient(144deg,color-mix(in srgb,var(--card) 17%,white),#fff);box-shadow:0 2px 8px #16202d0a}
 #cards img{display:block;position:absolute;left:0;top:1%;width:100%;height:108%;object-fit:contain;object-position:50% 8%;z-index:-1;transition:transform .18s}
 #cards button:hover img{transform:scale(1.06)}
@@ -70,6 +71,13 @@ h4 button:hover{text-decoration:underline;text-underline-offset:4px}
 #moves button{background:#fffb;border:1px solid var(--line);border-radius:11px;min-height:clamp(32px,5.2vh,50px);font-size:clamp(13px,1.75vh,17px)}
 #moves button[value=gait]{grid-column:1/-1;font-weight:600;letter-spacing:.09em}
 #moves button:hover{border-color:var(--tone)}
+#facePad{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:4px}
+#facePad[data-extended]{grid-template-columns:repeat(5,minmax(0,1fr))}
+#facePad[hidden],#takeLine[hidden]{display:none}
+#facePad button{min-height:29px;border:1px solid var(--line);border-radius:7px;background:#fffa;font-size:clamp(11px,1vw,14px)}
+#facePad button[aria-pressed=true]{background:var(--tone);color:white}
+#takeLine{display:flex;gap:9px;align-items:center;font-size:12px;font-variant-numeric:tabular-nums}
+#takeLine input{min-width:0;flex:1;accent-color:var(--tone)}
 dialog{max-width:min(820px,87vw);padding:28px;border:none;border-radius:22px;color:var(--ink);background:var(--paper)}
 dialog::backdrop{background:#17253466}
 dialog header{position:sticky;top:-28px;background:var(--paper);padding:.8em 0;font-weight:bold}
@@ -81,7 +89,61 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;font:13px/1.72 monospace}
  #tools div{padding:2px}#moves{gap:4px}h4{padding-top:1vh}
  footer{font-size:11px}header span{font-size:10px}
 }
-@media(orientation:portrait),(max-width:809px),(max-height:449px){body{overflow:auto}}
+#facePad:not([data-extended]){grid-template-columns:repeat(5,minmax(0,1fr))}
+#cards:not(.npcs) button:last-child{grid-column:1/-1;width:calc(50% - 4px);justify-self:center}
+section{gap:clamp(6px,.88vh,11px);padding-block:1.7vh;scroll-padding-block:10px}
+h2{font-size:clamp(32px,5.45vh,58px)}
+h4{margin-top:.45vh;padding-top:1.1vh}
+#moves button{min-height:clamp(29px,4.3vh,42px)}
+#moves,#facePad{gap:clamp(4px,.71vh,8px)}
+#swatch{margin:.25vh 0}
+#detail{line-height:1.7}
+#cards:not(.npcs){grid-template-rows:repeat(7,minmax(57px,1fr))}
+#takeLine{margin-block:1px}
+#take{accent-color:var(--tone);cursor:pointer}
+#takeLine output{white-space:nowrap}
+#tools button{padding-inline:clamp(4px,.62vw,10px)}
+@media(max-height:790px),(max-width:1120px){
+ section{gap:5px;padding-block:8px}
+ h2{font-size:clamp(27px,5vh,36px)}
+ #mark{font-size:10px}
+ #swatch{margin:3px 0}
+ #who,#detail{font-size:13px;line-height:1.52}
+ h4{margin:0;padding-top:4px}
+ #moves button,#facePad button{font-size:13px;min-height:clamp(26px,4.05vh,33px)}
+ #moves,#facePad{gap:4px}
+ #cards,#cards:not(.npcs),#cards.npcs{gap:6px}
+}
+@media(max-height:615px) and (orientation:landscape),(max-width:900px) and (orientation:landscape){
+ #layout{height:100dvh;min-height:0;min-width:0;grid-template-columns:clamp(132px,20vw,188px) minmax(0,1fr) clamp(172px,26vw,260px);grid-template-rows:33px minmax(0,1fr) 28px;--gap:clamp(6px,1.5vw,14px)}
+ header,footer{gap:8px}header h1,header strong{font-size:15px}
+ aside,section{padding-block:6px;gap:6px}main{margin-bottom:6px}
+ aside nav{gap:3px;padding:2px}aside nav button{font-size:12px;padding:4px 1px}
+ #tools{flex-wrap:wrap;gap:1px}
+ #tools button{padding-inline:4px;min-height:26px;min-width:22px;font-size:12px}
+ #cards button{border-radius:8px}
+ #cards b{padding:1px 0;font-size:12px}
+ #detail,#swatch,#mark{display:none}#who{font-size:11px;letter-spacing:.05em}
+ h3{font-size:14px}h4{font-size:12px;letter-spacing:0}
+ h4 button{font-size:11px}#rate{min-width:0}
+ #facePad button{font-size:11px}#moves button{font-size:12px;min-height:28px}
+ footer{font-size:11px}footer span{font-size:0}footer span:before{content:"拖动旋转　·　暂停后可逐帧看动作";font-size:11px}
+}
+@media(orientation:portrait),(max-width:580px){
+ body{overflow:auto}#layout{display:flex;flex-direction:column;height:auto;min-height:100dvh;min-width:0;padding:0 13px}
+ header,footer{gap:9px;letter-spacing:.03em;min-height:46px}
+ header span{font-size:10px}header h1{font-size:16px}header strong{font-size:15px}
+ main{order:1;height:51dvh;min-height:306px;margin:0;position:sticky;top:0;z-index:3;background:linear-gradient(#fbf9f5 93%,#fbf9f500)}
+ #tools{flex-wrap:wrap;gap:2px}#tools button{font-size:12px;padding-inline:5px;min-width:24px;min-height:28px}
+ aside{order:2;gap:4px;padding-block:8px}
+ aside nav{align-self:center;width:72%;padding:2px}aside nav button{padding:4px;font-size:13px}
+ #cards,#cards:not(.npcs),#cards.npcs{display:flex;overflow:auto;flex:none;height:91px;gap:6px;scroll-snap-type:x proximity}
+ #cards button,#cards:not(.npcs) button:last-child{scroll-snap-align:center;flex:0 0 73px}
+ #cards b{font-size:12px;padding:1px}section{order:3;overflow:visible;gap:7px}
+ h2{font-size:28px}#who,#detail{font-size:13px}
+ #moves button,#facePad button{min-height:35px}
+ footer{order:4}footer span{font-size:0}footer span:before{content:"拖动可旋转";font-size:12px}
+}
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
 </style>
 <div id="layout">
@@ -106,6 +168,8 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;font:13px/1.72 monospace}
 <button id="step" title="暂停并前进 1/30 秒" aria-keyshortcuts=".">下一帧</button>
 <button id="play" aria-keyshortcuts="Space">Ⅱ　暂停</button></h4>
 <div id="moves" role="group" aria-label="选择动作"></div>
+<label id="takeLine" hidden><input id="take" aria-label="动作时间" type="range" min="0" max="4" step=".001" value="0"><output id="position"></output></label>
+<div id="facePad" role="group" aria-label="表情预览"></div>
 </section>
 <footer><span>拖动旋转　·　右键平移　·　滚轮缩放　·　左右键同角度换人　·　空格暂停</span>
 <button id="reset">重置视角</button><button id="creditsBtn">制作与授权</button></footer>
@@ -118,6 +182,7 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;font:13px/1.72 monospace}
 <script type="application/json" id="roster"><!--roster--></script>
 <script type="text/plain" id="cast"><!--cast--></script>
 <script type="text/plain" id="guest"><!--guest--></script>
+<script type="text/plain" id="glm"><!--glm--></script>
 <script type="text/plain" id="gentian"><!--gentian--></script>
 <script type="text/plain" id="reen"><!--reen--></script>
 <script><!--viewer--></script>

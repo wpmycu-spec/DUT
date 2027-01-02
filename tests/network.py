@@ -349,7 +349,7 @@ def browser_test(url, python_room=None, *, tls_fixture=False):
             except ImportError:
                 print("SKIP  optional QR decoding, install Pillow and zxing-cpp to verify")
                 break
-            import io, base64
+            import io
             scan = Image.open(io.BytesIO(base64.b64decode(encoded)))
             assert zxingcpp.read_barcode(scan).text == address
         else:

@@ -636,6 +636,17 @@ function buildLife(B) {
   const saddles=[0x328698,0xc55041,0x4d80ac,0xeba93b,0x40566c,0x2b9679,0xd9e3dd];
   const ink=0x20252c,lace=0xf2ede3,light=0xc4cbd0,metal=0x8397a4;
   const WALK=0, RIDE=1, RUN=2;
+  // A circuit has a fixed cruising pace, even through a stop. For a run,
+  // choose a cadence in steps/minute before deriving a full, two-step
+  // stride. Otherwise a shorter runner on the fast lane takes tiny steps.
+  function strideScale(a,pace){
+    const speed=pace/(a.size*(1.67/1.6));
+    if(a.role===RUN){
+      const cadence=174+16*(speed-2.7)+4*(a.identity-.5);
+      return clamp(120*speed/(1.89*cadence),.96,1.238);
+    }
+    return clamp(1.057+.28*(speed-1.19)+.045*(a.identity-.5),.978,1.136);
+  }
   function person(role,pair=0){
     const female=rnd()<.46,electric=role===RIDE&&rnd()<.53;
     const gear=role===RUN?0:role===RIDE?(rnd()<.63?1:0):pick([1,1,1,1,2,3,0,0]);
@@ -649,6 +660,7 @@ function buildLife(B) {
     if(role!==RIDE)rnd();
     rnd();
     return {role,female,pair,gear,electric,look:0,wave:0,size,identity,bag,accent,bike,
+      stride:1,notice:undefined,nod:0,
       style:(rnd()*6)|0,phase:rnd()*TAU,cycle:rnd(),slot:null};
   }
 
@@ -706,7 +718,14 @@ function buildLife(B) {
       const shift=length*((initial+(i+.32*rnd())/count)%1);
       const cohort=densityOrder[(i+Math.floor(4*initial))%4];
       const agent=person(role,pair?-.405:0),friend=pair?person(role,.405):null;
-      if(friend)friend.partner=agent;
+      if(role!==RIDE)agent.stride=strideScale(agent,pace);
+      if(friend){
+        friend.partner=agent;
+        friend.stride=strideScale(friend,pace);
+        // Both students use the same sentence clock, not the same
+        // walking phase. The listener turns after the speaker.
+        agent.talk=friend.talk=agent.phase+.72*friend.phase;
+      }
       // Turns and braking can happen in any order. Keep the same fields
       // on every group and allocate its pose sample only when first seen.
       group.push({shift,cohort,agent,friend,segment:0,sample:null,reverse:false,prev:undefined,
@@ -922,6 +941,7 @@ function buildLife(B) {
       const lead=track.group.find(g=>g.cohort===0)||track.group[0];
       lead.agent.female=false;
       lead.agent.size=1.82/1.65*(1.6/1.67);
+      lead.agent.stride=strideScale(lead.agent,track.pace);
       lead.agent.model={key:'coach',male:true};
     }
   }
@@ -1491,8 +1511,9 @@ function buildLife(B) {
     }
     return a.model=rosters[0][+a.female][0];
   }
-  function sidePose(){
-    return {elbow:[],wrist:[],palm:[],grip:0,knee:[],ankle:[],foot:[],shoulder:[]};
+  function sidePose(heel){
+    return {elbow:[],wrist:[],palm:[],grip:0,loose:0,knee:[],ankle:[],foot:[],shoulder:[],
+      print:{heel,x:0,z:0,yaw:0,dx:0,dz:0,twist:0,loaded:false,at:0}};
   }
   // Width, height and depth scales, then the fore/aft offset in metres.
   // Fit the shared bags to the dressed torsos once per actor.
@@ -1510,9 +1531,16 @@ function buildLife(B) {
   function newActor(model,lod){
     const actor=CampusCast.actor(model.key,{lod});
     actor.mesh.matrixAutoUpdate=false;
-    const data={hip:[],body:[],head:[],left:sidePose(),right:sidePose(),time:0,dt:0};
+    // The pose fitter adds the rest heel offset after receiving our
+    // targets. Include it in the footprint when changing local frames.
+    const rig=actor.mesh.children[0]?.skeleton;
+    const restZ=k=>-(rig?.boneInverses[rig.bones.findIndex(b=>b.name===k)]?.elements[14]||0);
+    const hip=restZ('Torso');
+    const data={hip:[],body:[],head:[],left:sidePose(restZ('ShoeL')-hip),right:sidePose(restZ('ShoeR')-hip),time:0,dt:0,
+      gaze:0,blinkPhase:undefined,motionPhase:0,turn:0,speech:0,smile:0};
     const fit=bagFit[model.key]||(model.male?bagFit.chenzhou:bagFit.qinghe);
-    return {actor,model,lod,data,fitLod:lod,bagFit:fit};
+    return {actor,model,lod,data,fitLod:lod,bagFit:fit,turn:0,aim:0,heading:0,
+      lastStep:0,rootX:0,rootZ:0,contact:false,pivot:0,cruise:1};
   }
   const visibleActors=new Set(),spares=[];
   let serial=0,portraits=0,nearbyActors=0,midActors=0,lowDetail=false,saving=false,phone=0;
@@ -1551,7 +1579,7 @@ function buildLife(B) {
       // A student entering from the far end of the street may start
       // with a decimated heel. Promote the contact profile once per
       // finer mesh already in view; never request geometry for a fit.
-      const fit=reused||a.role===WALK&&lod<slot.fitLod;
+      const fit=reused||a.role!==RIDE&&lod<slot.fitLod;
       slot.actor.level(lod,fit);slot.lod=lod;
       if(fit)slot.fitLod=lod;
     }
@@ -1616,6 +1644,11 @@ function buildLife(B) {
     set3(data.body,lean,twist,roll);
     return bones[at++].makeRotationFromEuler(euler.set(lean,twist,roll,'XYZ')).setPosition(x,y,z);
   }
+  // Direct attention towards an event, hold it, then return to the path.
+  // A phase-only loop is stable across camera cuts and missed updates.
+  function glanceAt(t,duration){
+    return smooth(t/.38)*smooth((duration-t)/.59);
+  }
   function torso(a,frame,local,level,phase,clock){
     const {data,due,bagFit:fit}=a.slot;
     const body=bones[at++].multiplyMatrices(frame,local);
@@ -1627,12 +1660,53 @@ function buildLife(B) {
     if(a.umbrella)sunshade(body,a,level);
     if(!due)return body;
     const ride=a.role===RIDE,run=a.role===RUN,seat=a.seat;
-    const chat=seat?seat.chat:a.pair?smooth(.4+.65*sin(clock*.93+a.phase)):0;
-    const up=seat?seat.pitch:ride?-.85*data.body[0]:run?-.113:(a.gear===2?.116:-.009)+.012*sin(phase-.32);
-    const nod=seat?seat.nod:chat*.048*sin(4.53*clock+a.phase)+a.wave*.036*sin(3.807*clock+a.phase);
-    const yaw=seat?seat.turn:sin(clock*.71+a.phase)*(ride||run?.054:a.pair?.083:.16)
-      -a.pair*(.25+chat*1.18)*(1-min(1,abs(a.look)))+a.look+(ride?.41*a.steer:0);
-    const tilt=(!seat&&!ride&&!run?-.62*data.body[2]:.021*sin(phase))+a.wave*(.068+.015*sin(clock*3.3));
+    const near=level!==2&&!calm,{turn,aim}=a.slot;
+    let up,yaw,tilt,nod=0,gaze=0,voice=0;
+    if(seat){
+      up=seat.pitch;yaw=seat.turn;tilt=.021*sin(phase);nod=seat.nod;
+      gaze=seat.turn*.55;
+      voice=seat.voice;
+    }else{
+      // Stabilise the view against the shoulder swing. The eyes start
+      // a glance before the neck and settle while the head catches up.
+      const route=ride?.41*a.steer:.28*aim+.09*turn;
+      const focus=1-min(1,abs(a.look)*1.73+abs(aim)*.84);
+      up=ride?-.85*data.body[0]:run?-.74*data.body[0]+.009*sin(phase):
+        (a.gear===2?.079:-.014)+.011*sin(phase-.32);
+      yaw=route+a.look-(ride?0:.58*data.body[1]);
+      tilt=-(ride?.33:.68)*data.body[2]+.009*sin(phase-.4);
+      gaze=.74*aim+.16*turn+.75*a.look;
+      if(near){
+        if(a.pair){
+          const beat=(clock+(a.talk??a.phase))%10.93;
+          const other=a.pair>0;
+          const speech=beat-(other?1.27:.58),answer=beat-(other?6.16:6.78);
+          const chat=glanceAt(speech,2.98)+glanceAt(answer,2.51);
+          voice=focus*(other?glanceAt(beat-2.63,1.31)+glanceAt(beat-6.16,1.45):
+            glanceAt(beat-.85,1.69)+glanceAt(beat-7.63,1.38));
+          yaw-=a.pair*(.12+1.06*chat)*focus;
+          tilt-=a.pair*chat*.091*focus;
+          nod=.064*focus*smooth(1-abs(beat-(other?2.61:7.91))/.29);
+          gaze-=a.pair*1.44*focus*(glanceAt(speech+.18,2.53)+glanceAt(answer+.18,2.1));
+        }else{
+          const beat=(clock+1.81*a.phase)%(11.73+a.identity*2.41);
+          const scan=glanceAt(beat-.7,1.86)-.75*glanceAt(beat-6.45,1.51);
+          const side=(a.style%2?1:-1)*(ride||run?.068:a.gear===2?.11:.205);
+          yaw+=scan*side*focus;
+          gaze+=3.1*side*focus*(glanceAt(beat-.55,1.41)-.78*glanceAt(beat-6.3,1.24));
+          up+=(.018+.029*(a.gear===2))*abs(scan)*focus;
+        }
+        nod+=.009*sin(1.37*clock+a.phase)+a.nod+a.wave*.036*sin(3.807*clock+a.phase);
+        tilt+=a.wave*(.068+.015*sin(clock*3.3));
+      }
+    }
+    data.gaze=near?clamp(gaze,-1,1):0;
+    data.blinkPhase=near&&!posing?a.phase:undefined;
+    data.motionPhase=a.phase;
+    data.smile=near&&!posing?.63*a.wave+.24*voice:0;
+    data.speech=near&&!posing&&voice?voice*(.45+.28*sin(clock*13+a.phase)+.14*sin(clock*22.7)):0;
+    data.turn=seat||!near?0:-.28*turn;
+    yaw=clamp(yaw,-1.031,1.031);
     set3(data.head,up+nod,yaw,tilt);
     if(winterEye&&!ride){
       const head=bones[at++].makeRotationFromEuler(euler.set(up+nod,yaw,tilt,'XYZ'));
@@ -1672,7 +1746,8 @@ function buildLife(B) {
         }
       }
     }else{
-      const swing=.078*sin(phase);
+      const swing=(.095*sin(phase-.47)+.024*sin(2*phase+.14))*(1-(a.slot.data.plant||0))
+        -.045*a.slot.turn;
       if(level===0){
         part(webbing,body,0,0,0,1,1,1,bag);
         part(messenger,body,.137,.182,-.139,1,1,1,bag,swing,.479);
@@ -1703,6 +1778,7 @@ function buildLife(B) {
       if(level===0)part(rounded,body,.17,.211,.006,.058,.204,.014,a.bag,-.092,0,.124);
     }
   }
+  const waveTarget=[];
   function arms(a,frame,local,body,level,season,phase,s,side,rest=0,drive=0,lag=0){
     const ride=a.role===RIDE,run=a.role===RUN;
     const books=a.gear===2&&s===1,free=season===3&&!ride&&!run&&!a.seat&&
@@ -1714,7 +1790,7 @@ function buildLife(B) {
     const dx=s*(a.slot.model.male?.16324:.154);
     point(shoulder,local,dx,.405,0);
     point(pole,local,s*.258,.194,-.034);
-    side.grip=.16;
+    side.grip=.16;side.loose=0;
     if(a.seat){
       const brace=a.style%2===0&&s*a.pair<0;
       const lift=s*a.pair>0?a.seat.lift:0;
@@ -1762,9 +1838,15 @@ function buildLife(B) {
       const sling=s===1&&a.gear===3,bearing=a.slot.model.carriage;
       let swing,flex,elbow,palmX;
       if(run){
-        const arc=.738*(1+.54*((bearing?.arc??1)-1));
-        swing=.196+s*arc*cos(phase-.374);flex=1.42+.55*(bearing?.bend||0)-.127*s*sin(phase-.32);
-        elbow=s*.21;palmX=s*(.168-.056*max(0,-sin(swing)));
+        // The elbow leads the return. Bring the hand across the ribs
+        // only on the forward stroke and keep it outside the jacket
+        // on the backswing. The arc belongs to the upper arm, not the fist.
+        const arc=.61*(1+.48*((bearing?.arc??1)-1));
+        const beat=s*cos(phase+.39),back=s*sin(phase+.39);
+        swing=.351+arc*beat+.034*beat*back;
+        flex=1.725+.28*(bearing?.bend||0)-.153*back-.029*beat;
+        elbow=s*(.21+.012*beat);
+        palmX=s*(.178-.057*smooth((.475-swing)/.869));
       }else if(sling){
         swing=-.229+.254*drive+.106*rest;flex=.336-.06*lag-.073*rest;
         elbow=.224;palmX=.243;
@@ -1774,8 +1856,9 @@ function buildLife(B) {
         // Use the same shoulder lead as the playable student, preserving
         // the distance-based heel cycle and the prop-side constraints.
         const reach=bearing?.arc??1;
-        swing=.034+(.306+.008*(a.style%3))*reach*drive+rest*(.079-.018*s);
-        flex=.249+.48*(bearing?.bend||0)-.016*drive-.096*lag-rest*(.030+.019*s);
+        const load=a.umbrella||a.luggage||a.gear===2?.93:1;
+        swing=.038+(.341+.011*(a.style%3))*load*reach*drive+rest*(.075-.018*s);
+        flex=.277+.44*(bearing?.bend||0)-.032*drive-.117*lag-rest*(.058+.019*s);
         // Clear the overshirt at the elbow and turn the fingertips away
         // from the forward fold of the flowered skirt.
         const coat=a.slot.model.key==='chenzhou';
@@ -1790,21 +1873,30 @@ function buildLife(B) {
       const roll=!run&&a.slot.model.key==='yuning'?.018:-.034;
       set3(palm,fore+a.slot.data.body[0],-.096*s,roll*s);
       side.grip=run?.62:.14;
+      side.loose=run?.35:sling?.74:1;
     }
     if(a.wave&&s<0){
-      const w=a.wave,lift=sin(PI*w),angle=.22-.446*sin(a.gesture);
-      const hx=-.326-.204*sin(angle),hy=.403+.208*cos(angle);
-      const m=local.elements;
-      wrist[0]+=(m[12]+hx-wrist[0])*w-.04*lift;
-      wrist[1]+=(m[13]+hy-wrist[1])*w;
-      wrist[2]+=(.182-wrist[2])*w+.13*lift;
-      pole[0]+=(-.397-pole[0])*w-.094*lift;
-      pole[1]+=(m[13]+.357-pole[1])*w;
-      pole[2]+=(.068-pole[2])*w;
-      palm[0]+=(-PI-palm[0])*w;
-      palm[1]+=(1.15-palm[1])*w;
-      palm[2]+=(angle-palm[2])*w;
-      side.grip*=1-w;
+      // Travel out around the elbow, then open the palm. Sweep about
+      // the forward axis, so a sideways hello doesn't twist the hand
+      // through the cuff. The wrist changes direction after the arm.
+      const w=a.wave,lift=sin(PI*w),beat=a.gesture,arc=a.slot.model.carriage?.arc??1;
+      const angle=.044-.327*arc*sin(beat),rise=.437+.015*cos(beat*.5);
+      point(waveTarget,local,-.323-.209*sin(angle),rise+.224*cos(angle),.157+.019*cos(beat));
+      wrist[0]+=(waveTarget[0]-wrist[0])*w-.062*lift;
+      wrist[1]+=(waveTarget[1]-wrist[1])*w;
+      wrist[2]+=(waveTarget[2]-wrist[2])*w+.194*lift;
+      point(waveTarget,local,-.371,rise-.047,.092);
+      pole[0]+=(waveTarget[0]-pole[0])*w-.083*lift;
+      pole[1]+=(waveTarget[1]-pole[1])*w;
+      pole[2]+=(waveTarget[2]-pole[2])*w;
+      child.makeRotationFromEuler(euler.set(palm[0],palm[1],palm[2],'XYZ'));
+      euler.setFromRotationMatrix(child,'ZXY');
+      euler.x+=(-2.97+.045*cos(beat)-euler.x)*w;
+      euler.y+=(1.452+.076*sin(beat)-euler.y)*w;
+      euler.z+=(.061-.432*arc*sin(beat-.29)-euler.z)*w;
+      euler.setFromRotationMatrix(child.makeRotationFromEuler(euler),'XYZ');
+      set3(palm,euler.x,euler.y,euler.z);
+      side.grip*=1-w;side.loose*=1-w;
     }
     campusJoint(shoulder,wrist,pole,.216,.258,side.elbow);
   }
@@ -1826,7 +1918,9 @@ function buildLife(B) {
     const lean=.079+.042*sin(phase*.31)+.037*chat;
     const twist=-a.pair*(.118+.28*chat);
     const {data,due}=a.slot,roll=.017*cos(phase*.63);
-    data.pelvis=undefined;
+    data.pelvis=undefined;data.jog=data.plant=0;
+    a.slot.aim=a.slot.turn=0;
+    a.slot.contact=false;
     const local=upperFrame(data,0,hip,0,lean,twist,roll);
     // Follow the low flock's leader over the water during a pause.
     // Capture the bird before view culling so turning the player camera
@@ -1856,19 +1950,67 @@ function buildLife(B) {
     submit(a,frame);
   }
 
-  function avatar(a,x,y,z,yaw,slope,level,clock,speed,season,cast=0,si=sin(yaw),co=cos(yaw),travel=speed*clock,brake) {
+  // Plant the neutral sole in world space. The fitted rig rolls around
+  // its actual heel and ball vertices; pinning the ankle instead would
+  // make the sole slide as it pitches. Fade the correction on lift-off.
+  function footprint(mark,slot,s,x,z,si,co,sz,yaw,delta,fx,fz,fan,t,advance,stride,loaded,braking,lead){
+    const {time,dt}=slot.data;
+    const fresh=!slot.contact||!dt||advance<0||advance>.28||abs(delta)>.82;
+    if(fresh){
+      mark.loaded=false;mark.dx=mark.dz=mark.twist=0;
+    }
+    const carry=fresh?0:smooth(1-(time-mark.at)/(braking?.112:.187));
+    if(!loaded){mark.loaded=false;return carry}
+    const heel=fz+mark.heel;
+    if(!mark.loaded){
+      // The contact can begin between two frames. Reconstruct the heel
+      // strike rather than pinning a different patch at 24 and at 60 Hz.
+      const back=!fresh&&!braking&&t<advance?t/advance:0;
+      const u=back?sin(yaw-delta*back):si,v=back?cos(yaw-delta*back):co;
+      // A pivot can touch down before the previous offset has decayed.
+      // Start that footprint where the foot is, without a one-frame snap.
+      const start=heel+(back?t*stride:0)+carry*mark.dz-s*lead*.108,across=fx+carry*mark.dx;
+      mark.x=x+back*(slot.rootX-x)+sz*(v*across+u*start);
+      mark.z=z+back*(slot.rootZ-z)+sz*(v*start-u*across);
+      mark.yaw=yaw+fan-back*delta+carry*mark.twist+lead;
+      mark.loaded=true;
+    }
+    const dx=(mark.x-x)/sz,dz=(mark.z-z)/sz;
+    // A tight U-turn or an avoidance sidestep can travel farther than
+    // one leg can safely follow. Keep a corridor between the ankles.
+    const bend=mark.yaw-yaw-fan;
+    let shift=co*dx-si*dz-fx,reach=si*dx+co*dz-heel;
+    mark.twist=clamp(abs(bend)>PI?atan2(sin(bend),cos(bend)):bend,-.535,.535);
+    if(abs(bend)>.535&&!braking){
+      // At the inside of a very tight bend turn around the forefoot,
+      // once there is no more ankle rotation to give.
+      const pivot=.148*smooth((t-.21)/.181);
+      shift+=pivot*(sin(fan+bend)-sin(fan+mark.twist));
+      reach+=pivot*(cos(fan+bend)-cos(fan+mark.twist));
+    }
+    mark.dx=s*clamp(s*shift,-.039,.087);
+    mark.dz=clamp(reach,-.046,.056);
+    mark.at=time;
+    return 1;
+  }
+  function avatar(a,x,y,z,yaw,slope,level,clock,speed,season,cast=0,si=sin(yaw),co=cos(yaw),travel=speed*clock,brake,lookAhead=0) {
     at=0;
     const ride=a.role===RIDE,run=a.role===RUN;
     const sz=ride?a.size:a.size*(1.67/1.6);
-    const dist=travel/sz,step=dist/(ride?5.13:run?1.89:1.116)+a.cycle;
-    const phase=TAU*(step%1),bounce=cos(2*phase-(run?1.981:ride?.87:.928));
+    const dist=travel/sz,length=ride?5.13:(run?1.89:1.116)*a.stride,step=dist/length+a.cycle;
+    // A larger stride spends more of its cycle in swing, leaving the
+    // loaded leg within reach. Keep the weight shift centred on stance.
+    const base=ride?0:run?.336:.595,stance=base/a.stride;
+    const phase=TAU*(step%1)+PI*(base-stance),bounce=cos(2*phase-(run?1.68:ride?.87:.928));
     // The route clock is shared through a turn, a replay and a view cut.
     // Keep the weight over the planted foot when the route clock stops.
     // Settle the arms and the free foot without moving the root again.
     const walk=a.role===WALK,stop=walk&&brake!==undefined?clock-brake:0;
     const release=stop>.36?smooth((stop-.36)/.4):0;
     const rest=stop>0?smooth(stop/.285)*(1-release):0;
-    const sway=ride?(a.electric?.003*sin(clock*1.4):.012*sin(phase)):run?.018*sin(phase+.47):.0275*sin(phase-.302);
+    const bearing=a.slot.model.carriage;
+    const sway=ride?(a.electric?.003*sin(clock*1.4):.012*sin(phase)):run?.018*sin(phase+.47):
+      (.0275+.011*(bearing?.bend||0))*sin(phase-.302)+.0011*sin(3*phase-.89);
     const sn=si*sz,csz=co*sz;
     const ground=bones[at++].set(csz,0,sn,x, 0,sz,0,y+.012, -sn,0,csz,z, 0,0,0,1);
     const cs=!ride&&slope?cos(slope):1,grade=!ride&&slope?sin(slope)/cs:0;
@@ -1912,58 +2054,83 @@ function buildLife(B) {
       else if(a.electric)scooter(frame,a,level,dist);
       else bicycle(frame,a,phase,level,dist);
     }
-    const {data,due}=a.slot;
+    const slot=a.slot,{data,due}=slot;
     // A distant rig between scheduled poses still travels with the road.
     // Only a carried prop or a contact shadow needs fresh local targets.
     if(!due&&level!==0&&!a.gear&&!a.umbrella&&(season!==3||run||ride||a.style!==1)){
       submit(a,frame);
       return;
     }
+    const change=yaw-slot.heading,delta=abs(change)>PI?atan2(sin(change),cos(change)):change;
+    if(due){
+      const dt=data.dt;
+      // Do not aim a turning step at the new lane until the pivot has
+      // handed off to the walking cycle. A cut has no prior footstep.
+      slot.cruise=brake!==undefined?0:dt?min(1,slot.cruise+dt/.24):1;
+      slot.heading=yaw;
+      if(dt&&level!==2&&!calm){
+        const rate=delta/dt;
+        slot.turn+=(clamp(rate*(ride?.46:run?.56:.297),-1,1)-slot.turn)*(1-Math.exp(-dt*10));
+        slot.aim+=(lookAhead-slot.aim)*(1-Math.exp(-dt*15));
+      }else{
+        slot.aim=calm?0:lookAhead;slot.turn=0;
+      }
+    }
+    const {turn,aim}=slot;
     // The left heel strikes at phase zero. Shift weight onto that leg
     // and let the trunk rise over the middle of stance, at .298 cycles.
-    const stride=ride?0:cos(phase+(run?-.3:.416));
-    data.pelvis=walk?(.0058-.0018*rest)*stride:undefined;
+    const stride=ride?0:cos(phase+(run?.48:.416));
+    data.pelvis=ride?undefined:(run?.0094:.0067-.0027*rest)*stride;
+    data.jog=run?1:0;
     data.slope=slope;data.grade=grade;data.cs=cs;
     const hipZ=ride?(a.electric?-.28:-.182):walk?.008:0;
-    let hipY=ride?(a.electric?.81:.927+.006*bounce):run?.861-.047*bounce:.813-.016*bounce;
+    const hipY=ride?(a.electric?.81:.927+.006*bounce):run?.794+laneTop/sz-.027*bounce:.813-.016*bounce;
     data.plant=stop>0?1-release:0;
-    // Resolve both shoe contacts first. The fitted rig settles the pelvis
-    // on its measured leg lengths. Keep the extra reach guide only for
-    // the longer running stride, or a walking heel strike dips twice.
-    if(due||level===0||run)for(let s=-1;s<=1;s+=2){
+    const close=!ride&&due&&level===0;
+    // Point the arriving sole through the bend, with a longer outside
+    // step. This leaves room for the shin to pass over the fixed foot.
+    const landing=close&&walk?clamp(.48*aim+.43*turn,-.359,.359)*smooth(slot.cruise):0;
+    if(!stop||!slot.contact)slot.pivot=step%1>(stance-.5)*.5&&step%1<(stance+.5)*.5?-1:1;
+    // Both gaits transfer a knee pole and a footprint. A second hard
+    // reach limit on the generic legs would drop the runner's chest
+    // at toe-off, then jerk it back up during the flight phase.
+    if(due||level===0)for(let s=-1;s<=1;s+=2){
       let ay,az,toe;
       const t=(step+(s<0?.5:0))%1;
-      const footX=s*(a.electric?.106:ride?.126:run?.093:.082+.012*rest);
-      const fan=walk?s*(.041+.006*(a.style%3)+.068*rest):0;
+      const side=s>0?data.left:data.right;
+      let footX=s*(a.electric?.106:ride?.126:run?.073:.082+.012*rest);
+      let fan=ride?0:run?s*.028:s*(.041+.006*(a.style%3)+.068*rest);
       if(ride){
         toe=a.electric?0:.065+.117*s*sin(phase);
         az=a.electric?.07:-.03+.16*s*sin(phase)-.055*cos(toe)+.105*sin(toe);
         ay=a.electric?.398:.312+.16*s*cos(phase)+.105*cos(toe)+.055*sin(toe);
       }else{
+        const f=t/stance,u=clamp((t-stance)/(1-stance));
+        // The Hermite swing matches road speed at both ends. The loaded
+        // segment remains exactly linear in travelled metres.
+        az=(run?.223:.292)+length*(t<stance?-t:stance*(smooth(u)-1)-(1-stance)*u*(1-u)*(1-2*u));
         let lift;
         if(run){
-          const f=t/.336,u=clamp((t-.336)/.664);
-          // Match pavement speed at both ends of the swing. The cubic
-          // term has unit slope on takeoff and again on heel strike.
-          az=t<.336?.217-.635*f:-.418+.635*smooth(u)-1.89*.664*u*(1-u)*(1-2*u);
-          lift=.252*sin(PI*u)*(1.5-.975*u);
-          toe=t<.336?-.061+.55*smooth((f-.56)/.44):.489-.55*smooth(u)+.59*sin(TAU*u);
+          const arc=4*u*(1-u);
+          // Delay the leading ankle until the knee has begun to open.
+          // The short initial pulse clears the rear leg during flight.
+          az-=.246*arc*arc*u**4;
+          lift=arc*arc*(.241-.048*u+.4*(1-u)**8);
+          toe=t<stance?-.094*(1-smooth(f/.283))+.782*smooth((f-.46)/.54):
+            .782+.468*smooth(u/.227)-1.344*smooth((u-.227)/.685);
         }else{
-          const f=t/.595,u=clamp((t-.595)/.405);
           const swing=sin(PI*u);
-          // Match the road speed at both ends of the arc. Squaring the
-          // lift gives zero vertical speed at toe-off and heel contact.
-          az=t<.595?.292-1.116*t:-.37202+.66402*smooth(u)-1.116*.405*u*(1-u)*(1-2*u);
+          // Squaring the lift gives zero vertical speed at toe-off and landing.
           lift=.057*swing*swing*(1.34-.68*u)/(.25+.75*swing);
-          toe=t<.595?-.156*(1-smooth(f*5))+.432*smooth((f-.744)/.256):.432-.588*smooth(u)+.095*sin(TAU*u)*swing;
+          toe=t<stance?-.156*(1-smooth(f*5))+.432*smooth((f-.744)/.256):.432-.588*smooth(u)+.095*sin(TAU*u)*swing;
           if(rest){
             // Bring the free shoe in first. Leave the weight-bearing
             // leg close to its contact point, including double support.
             const settle=.21,delay=.128;
-            const support=smooth(t/.095)*smooth((.595-t)/.095);
+            const support=smooth(t/(stance-.5))*smooth((stance-t)/(stance-.5));
             const down=smooth((stop-delay*support)/settle)*(1-release);
-            const stance=.68*support*az+(1-support)*(.064*s*stride+.029);
-            az+=(stance-az)*down;
+            const stoppedZ=.68*support*az+(1-support)*(.064*s*stride+.029);
+            az+=(stoppedZ-az)*down;
             toe*=1-down;
             lift=lift*(1-down)+.076*down*(1-down)*max(0,1-2*support);
             // Once the other foot has landed the old support can take
@@ -1973,7 +2140,41 @@ function buildLife(B) {
               const u=(stop-start)/(delay*transfer);
               lift+=.019*transfer*sin(PI*u)**2;
             }
+            // On a tight return, pick the free foot up a second time.
+            // The opposite leg is still supporting the paused stride.
+            if(s===slot.pivot&&stop>.36&&stop<.524&&abs(turn)>.14){
+              const u=(stop-.36)/.164;
+              lift+=.031*sin(PI*u)**2*smooth((abs(turn)-.14)/.53)*smooth((t-stance+.02)/.056);
+            }
           }
+        }
+        if(close){
+          const mark=side.print;
+          if(landing&&t>stance){
+            const lead=landing*smooth((t-stance-.029)/(.942-stance));
+            az-=s*lead*.108;
+            fan+=lead;
+          }
+          const loaded=lift<.0001&&(!!stop||t<stance);
+          let weight=footprint(mark,slot,s,x,z,si,co,sz,yaw,delta,footX,az,fan,t,
+            step-slot.lastStep,length,loaded,!!stop,landing);
+          if(stop)weight*=smooth(abs(turn)*2.2)*smooth((.71-stop)/.297);
+          if(brake!==undefined){
+            // When friends pivot about their common path the outside
+            // shoulder can travel almost a metre per second even at a
+            // complete stop. Swivel about a bent knee, never stretch
+            // that leg to chase the old print and pull both hips down.
+            const px=sway+s*.087,pz=hipZ+s*data.pelvis;
+            const u=footX-px,v=az-pz,r=(u*u+v*v)*(1-.27*rest);
+            const du=weight*mark.dx,dv=weight*mark.dz;
+            const d=(u+du)**2+(v+dv)**2;
+            const k=d>r?sqrt(r/d):1;
+            footX=px+(u+du)*k;az=pz+(v+dv)*k;
+          }else{
+            footX+=weight*mark.dx;
+            az+=weight*mark.dz;
+          }
+          fan+=weight*mark.twist;
         }
         // Support the two bevel rings of the rounded shoe on the slope.
         // The first edge touches when flat, the outer edge at toe-off.
@@ -1982,28 +2183,31 @@ function buildLife(B) {
         // removes a few millimetres from the contact edge.
         const clearance=walk?.0015:.003;
         ay=reach/cs+lift+az*grade+(clearance-.012)/sz;
-        if(run)toe-=slope;
         let rise=0;
         if(level===0&&lift<.16&&typeof floorAt==='function'){
-          rise=plantShoe(ground,footX,ay,az,toe,lift,fan,walk?grade:0,walk?cs:1,clearance)*smooth((.16-lift)/.071);
+          rise=plantShoe(ground,footX,ay,az,toe,lift,fan,grade,cs,clearance)*smooth((.16-lift)/.071);
           ay+=rise;
         }
         if(run){rise+=laneTop/sz;ay+=laneTop/sz}
         if(level===0&&lift<.068)part(shade,ground,footX,(az+.056)*grade+rise,az+.056,.286,1,.406,null,-slope,fan);
       }
-      const side=s>0?data.left:data.right;
       set3(side.ankle,footX,ay,az);
       set3(side.foot,toe,fan,0);
-      if(run)hipY=min(hipY,ay+sqrt(max(0,.7515**2-(footX-sway-s*.087)**2-az*az)));
     }
-    const bearing=a.slot.model.carriage;
+    slot.contact=close&&stop<.642;
+    if(close){
+      slot.rootX=x;slot.rootZ=z;slot.lastStep=step;
+    }
     const lead=(bearing?.lean||0)*(1-.73*rest);
+    const breathIn=calm?0:.007*sin(clock*(1.37+.43*a.identity)+a.phase);
     const angle=ride?(a.electric?.295:.57+.012*bounce)+.306*abs(a.steer):
-      lead+(run?.176+.03*bounce:.035+.004*cos(2*phase+.48)-rest*.003);
-    const twist=ride?.34*a.steer:(bearing?.roll??1)*(run?.159*stride:(.053-.027*rest)*cos(phase+.565));
+      lead+breathIn+(run?.156+.018*bounce:.036+.007*cos(2*phase+.48)-rest*.009);
+    const twist=ride?.34*a.steer:(bearing?.roll??1)*(run?.143*cos(phase+.66):(.069-.043*rest)*cos(phase+.565))
+      +.093*aim+.072*turn+.136*a.look;
     // A small counter-lean keeps the skull inside the pelvis' lateral
     // arc. The shoulders crest first, as the other foot leaves the road.
-    const roll=walk?.024*sin(phase+.023)*(1-.68*rest):.925*sway;
+    const roll=walk?.025*sin(phase+.023)*(1-.68*rest)-.045*turn*(1-.64*rest):
+      .925*sway-(run?.106*turn:0);
     const local=upperFrame(data,sway,hipY,hipZ,angle,twist,roll);
     const body=torso(a,frame,local,level,phase,clock);
     if(shadow){
@@ -2014,10 +2218,10 @@ function buildLife(B) {
     }
     // Sample the walking arm cycle once. Both sides use it, a half
     // stride apart. A fixed hand can still take its own prop target.
-    const armCos=walk&&due?cos(phase+.238)*(1-rest):0,armSin=walk&&due?sin(phase+.238)*(1-rest):0;
+    const armCos=walk&&due?cos(phase+.22)*(1-rest):0,armSin=walk&&due?sin(phase+.22)*(1-rest):0;
     // Keep the shoulder ahead of the elbow even on the shortest stride.
     const offset=.26*(bearing?.sin||0);
-    const drive=armCos-armSin*offset,lag=armSin+armCos*offset;
+    const drive=armCos*(1+.131*armSin*armSin)-armSin*offset,lag=armSin+armCos*offset;
     for(let s=-1;s<=1;s+=2){
       const side=s>0?data.left:data.right;
       arms(a,frame,local,body,level,season,phase,s,side,rest,s*drive,s*lag);
@@ -2281,9 +2485,27 @@ function buildLife(B) {
     const f=g.sample||(g.sample={});
     f.edge=edge;
     f.checkView=close&&inView;
-    f.x=x;f.y=y;f.z=z;f.d2=d2;
+    f.x=x;f.y=y;f.z=z;f.d2=d2;f.along=d;
     f.yaw=path[k+4];
     return f;
+  }
+  // Follow a short chord of the actual lane before the root reaches the
+  // corner. Include steering away from a blocked path, but never feed
+  // the look direction back into traffic, collisions or path progress.
+  function bendAhead(f){
+    if(calm||f.d2>23**2)return 0;
+    const {c,g}=f,span=c.d.length-1,sign=g.reverse?-1:1;
+    let i=g.segment,at=f.along,x=0,z=0,remaining=c.pace*(c.role===RUN?.48:.71);
+    for(let n=0;n<7&&remaining>0;n++){
+      const edge=g.reverse?c.d[i]:c.d[i+1];
+      const step=min(remaining,abs(edge-at));
+      x+=step*c.segments[5*i+2];z+=step*c.segments[5*i+3];
+      remaining-=step;
+      if(!remaining)break;
+      i=(i+sign+span)%span;at=c.d[i+(g.reverse?1:0)];
+    }
+    if(x*x+z*z<.0001)return 0;
+    return clamp(atan2(sign*(f.cs*x-f.sn*z),sign*(f.sn*x+f.cs*z)),-1,1);
   }
   // A steering probe can ask about the same 49 players several times.
   // Register each footprint in the cells it can reach. Each side spans
@@ -2703,6 +2925,7 @@ function buildLife(B) {
     a.streetFrame=streetFrame;
     return a.dressedFor
   }
+  let calm=false;
   let posing=false;
   B.tick((elapsed,dt,ctx)=>{
     streetFrame++;
@@ -2817,6 +3040,7 @@ function buildLife(B) {
     // collision queries and the number of students unchanged. Preserve
     // full detail in the car sequence and in the album viewfinder.
     posing=typeof mode!=='undefined'&&(mode?.kind==='camera'||mode?.kind==='wed');
+    calm=typeof reduceMotion==='function'&&reduceMotion();
     const photo=arriving||posing;
     phone=!photo&&typeof visualOptions!=='undefined'?visualOptions?.phoneBudget||0:0;
     const low=!photo&&(phone===2||typeof quality==='number'&&quality===0);
@@ -2829,7 +3053,7 @@ function buildLife(B) {
     let total=0,high=0,medium=0,nearest=Infinity;
     for(const f of candidates){
       if(total>=98)break;
-      const co=f.cs,si=f.sn;
+      const co=f.cs,si=f.sn,aim=bendAhead(f);
       for(let j=0;j<(f.g.friend?2:1);j++){
         const a=j?f.g.friend:f.g.agent;
         const x=f.x+co*a.pair,z=f.z-si*a.pair;
@@ -2857,18 +3081,26 @@ function buildLife(B) {
           if(!frustum.intersectsSphere(bubble))continue;
         }
         const oldLook=a.look,oldWave=a.wave;
-        a.look=a.wave=0;
+        a.look=a.wave=a.nod=0;
         if(level===0&&a.role===WALK&&f.d2<11**2){
           const turn=atan2(ctx.x-x,ctx.z-z)-f.yaw;
-          const glance=smooth((11-sqrt(f.d2))/5)*smooth((cos(turn)+.21)/.55);
-          a.look=glance*clamp(atan2(sin(turn),cos(turn)),-.528,.528);
-          if(a.style%3===0){
-            // Friends greet in turn as they approach the camera.
-            const follow=j&&f.g.agent.style%3===0;
-            a.wave=glance*smooth((sqrt(f.d2)-(follow?2.89:1.6))/1.7);
-            a.gesture=elapsed*(7.6+.84*a.cycle)+a.phase;
+          const range=sqrt(f.d2),sight=smooth((cos(turn)+.12)/.58);
+          const glance=smooth((9.15-range)/1.96)*sight;
+          // One brief greeting per encounter, not a salute held for
+          // the whole time a player walks alongside a friend.
+          if(glance>0&&!calm){
+            if(a.notice===undefined||elapsed<a.lastGesture||elapsed-a.lastGesture>.45)
+              a.notice=elapsed-max(0,(9.15-range)/f.c.pace);
+            const age=elapsed-a.notice-(a.cycle*.32+.13)-(j&&f.g.agent.style%3===0?.78:0);
+            const interest=glance*glanceAt(age,3.32);
+            a.look=interest*clamp(atan2(sin(turn),cos(turn)),-.528,.528);
+            a.nod=.065*interest*smooth(1-abs(age-.82)/.31);
+            if(a.style%3===0){
+              a.wave=glance*smooth((age-.39)/.59)*smooth((2.96-age)/.7);
+              a.gesture=(age-.96)*(7.6+.84*a.cycle)+a.phase;
+            }
           }
-        }
+        }else a.notice=undefined;
         if(level===0&&a.role===WALK&&hears(x,y,z,1.42)){
           const t=elapsed-bell.at;
           const heard=smooth((t-.061)/.239)*smooth((1.83-t)/.513);
@@ -2895,7 +3127,7 @@ function buildLife(B) {
         detailDepth=f.d2/(zoom*zoom);
         smallParts(regularView&&detailDepth>20**2);
         if(prepareActor(a,ctx,x,y+.87,z,elapsed,zoom))
-          avatar(a,x,y,z,f.yaw,slope,level,elapsed,f.speed,streetSeason(a,ctx.season),cast,si,co,f.travel,f.g.brake);
+          avatar(a,x,y,z,f.yaw,slope,level,elapsed,f.speed,streetSeason(a,ctx.season),cast,si,co,f.travel,f.g.brake,aim);
         total++;if(level===0)high++;if(level===1)medium++;
       }
     }

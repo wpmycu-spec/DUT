@@ -87,7 +87,20 @@ function midolanTakes(scene,clips){
   // Hem and middle panels, all keyed relative to the pelvis.
   const panels=['Front','Back'].map(edge=>['Hem','Mid'].map(row=>['','L','R'].map(suffix=>
     names.get('Skirt'+row+edge+suffix))));
-  return {clips,channels,take,bindPose,soles,panels,rootScale:scene.scale,napeScale:rest[names.get('HairNape')].scale};
+  // Read the two actual eyelid stops from v015, including the inner and
+  // outer corners. A private interpolant must not disturb the shared take
+  // cache when a peer opens the studio halfway through a blink.
+  const idle=clips.find(c=>c.name==='Idle');
+  const eyes=['L','R'].map(side=>{
+    const index=names.get('Eye'+side);
+    const lids=['Upper','Lower','Inner','Outer'].map(part=>{
+      const name='Lid'+part+side,curve=idle.tracks.find(t=>t.name===name+'.position').createInterpolant();
+      const at=t=>new T.Vector3().fromArray(curve.evaluate(t));
+      return {index:names.get(name),open:at(0),closed:at(1)};
+    });
+    return {index,neutral:rest[index].quaternion.clone(),lids};
+  });
+  return {clips,channels,take,bindPose,soles,panels,eyes,rootScale:scene.scale,napeScale:rest[names.get('HairNape')].scale};
 }
 function midolanMotion(root,takes,trunk,limbs,modelScale=1){
   const T=THREE,moves=new Map(),bones=root.getObjectByName('MidolanSurface').skeleton.bones;
@@ -609,6 +622,7 @@ function midolanMotion(root,takes,trunk,limbs,modelScale=1){
       const r=s.rig,chest=r[trunk];
       check(s.torsoHeight);check(s.seat);check(s.studying);
       check(s.electric);check(!!s.loan);check(s.pedal);check(s.steer);check(s.phase);
+      check(s.expression);check(s.faceFront);check(s.lastBlink);check(s.lookAhead);
       xyz(chest.position);xyz(chest.scale);xyz(chest.quaternion);
       check(chest.quaternion.w);check(chest.rotation.x);
       for(const a of limbs){
@@ -832,10 +846,41 @@ function midolanMotion(root,takes,trunk,limbs,modelScale=1){
     spine.quaternion.premultiply(q.setFromEuler(axis.set(push*.66,.021*turn,-bank,'YXZ')));
     neck.quaternion.premultiply(q.setFromEuler(axis.set(-push*.38,.035*turn,bank*.52,'YXZ')));
   }
+  // The cropped 28/20-frame gait cycles contain no closed frames. Let
+  // the player's independent blink clock continue through them. The full
+  // seven studio takes retain all their authored looks and lid positions.
+  const eyelid=new T.Vector3();
+  function face(s,resting,weight){
+    const mode=s.expression==='auto'?'':s.expression;
+    const photo=s.action==='photo';
+    if(!mode&&(!s.rig||s.motion||s.motionId||s.level>1||s.reduced)&&!resting)return;
+    const fixed=mode||resting||photo||s.faceFront;
+    const turn=fixed&&!resting||s.reduced?0:s.lookAhead||0;
+    if(!fixed&&!weight&&!turn)return;
+    const look=mode==='look'||mode==='look-r'?-.159:mode==='look-l'?.159:
+      mode||s.faceFront||photo?0:Math.max(-.143,Math.min(.143,.54*turn));
+    const bow=!mode&&resting&&s.studying?.085:0;
+    q.setFromEuler(axis.set(bow,look,0,'YXZ'));
+    const blink=mode==='closed'||mode==='happy'?1:mode==='soft'?.5:mode?0:Math.min(1,Math.max(0,s.lastBlink||0));
+    for(let i=0;i<2;i++){
+      const eye=takes.eyes[i],globe=bones[eye.index].quaternion;
+      if(fixed)globe.copy(eye.neutral);
+      if(look||bow)globe.premultiply(q);
+      const close=(i===0?(mode==='wink'||mode==='wink-l'):mode==='wink-r'||photo&&!mode)?1:blink;
+      for(const lid of eye.lids){
+        const p=bones[lid.index].position;
+        eyelid.lerpVectors(lid.open,lid.closed,close);
+        if(fixed)p.copy(eyelid);
+        else if(weight)p.lerp(eyelid,weight);
+      }
+    }
+  }
   // Ordinary idle, walk, run and wave actions need no contact IK state.
-  let contact,seated=false,current,previousId,held,blend=1,rate=6;
+  let contact,seated=false,current,previousId,previousExpression,held,blend=1,rate=6;
   function pose(s,t,dt,fresh){
     const kind=s.motion||s.action;
+    const refocus=s.expression!==previousExpression;
+    previousExpression=s.expression;
     const bike=kind==='bike',crouch=kind==='crouch';
     const resting=limbs&&(bike||crouch||kind==='sit'||kind==='idle'&&s.seat>0);
     const hands=s.fresh||kind==='heart'||kind==='photo'||kind==='cheer'||kind==='jump';
@@ -862,6 +907,7 @@ function midolanMotion(root,takes,trunk,limbs,modelScale=1){
       contact??=contacts();
       contact.solve(s,bike,crouch);
       if(s.fresh)contact.hands(s,t,'fresh',dt,true);
+      face(s,true,0);
       return true;
     }
     if(seated){contact.restore();seated=false}
@@ -904,7 +950,7 @@ function midolanMotion(root,takes,trunk,limbs,modelScale=1){
     }
     // Keep the cadence current while paused. It becomes the outgoing
     // action's playback speed if motion resumes on a crossfade.
-    if(!changed&&blend===1&&!hands&&!clearing&&(still||!dt))return false;
+    if(!changed&&!refocus&&blend===1&&!hands&&!clearing&&(still||!dt))return false;
     blend=Math.min(1,blend+dt*rate);
     const fade=blend*blend*(3-2*blend);
     for(let i=active.length-1;i>=0;i--){
@@ -933,6 +979,7 @@ function midolanMotion(root,takes,trunk,limbs,modelScale=1){
     }
     if(hands&&limbs)contact??=contacts();
     contact?.hands(s,still?0:t,s.fresh?'fresh':hands&&kind,dt,still||fresh||s.fresh);
+    face(s,false,walk.weight+run.weight);
     return true;
   }
   return pose;

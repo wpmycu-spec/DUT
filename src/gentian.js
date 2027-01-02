@@ -11,6 +11,11 @@ const Atelier=(()=>{
    const data=await campusStream(source).json();
    if(data.key!==key||data.meshes?.length!==3||data.paint?.length<2)throw Error('Invalid guest '+key);
    const pattern=fit(data);
+   // The studio can render several characters synchronously in one frame.
+   // A 2 MiB first paint must already contain the face and both pupils.
+   // Start while the larger campus archive is inflating, without creating
+   // a full resolution GPU texture for a guest who may never be selected.
+   if(globalThis.document?.createElement)pattern.map=await paintAtlas(pattern,.5);
    patterns.set(key,pattern);
    const card=get(key);
    card.eye=pattern.eye;card.top=pattern.top;
@@ -46,6 +51,9 @@ const Atelier=(()=>{
     joint('Hand',.267,.716,.003);joint('Knuckles',.274,.657,.004);
     joint('Digits',.278,.63,.004);joint('Thumb',.26,.68,.017);
     joint('Bunch',.102,1.222,-.034);
+    joint('Cuff',.267,.716,.003);
+    joint('Fall',.174,.936,.004);
+    joint('Lift',.174,.936,.004);
    }else{
     joint('Upper',.096,1.267);joint('Lower',.111,1.063);
     joint('Hand',.173,.872,.004);joint('Knuckles',.192,.813,.005);
@@ -74,45 +82,74 @@ const Atelier=(()=>{
    coat.push({key,x,y:level-hip,z,front:Math.abs(i)/3,outer:Math.sign(i)});
   }
   return {key:data.key,data,reen,scale,rings:levels,pins,coat,line,eye:line*scale,top:(line+(reen?.283:.208))*scale,
-   bones,names,anchors,levels:[],map:null};
+   bones,names,anchors,levels:[],map:null,viewers:new Set()};
  }
 
  // Use the full width of each painted iris. Reen has independent left
  // and right highlights. Gen's two identical charts share the same tile.
- function atlas(pattern){
-  if(pattern.map||!globalThis.document?.createElement)return pattern.map;
+ async function paintAtlas(pattern,ratio){
   const charts=pattern.data.paint,canvas=document.createElement('canvas');
-  canvas.width=2048;canvas.height=1024;
-  const ctx=canvas.getContext('2d');
-  ctx.fillStyle='#fff';ctx.fillRect(0,0,canvas.width,canvas.height);
-  const map=pattern.map=new T.CanvasTexture(canvas);
-  map.flipY=false;map.anisotropy=4;map.colorSpace=T.SRGBColorSpace;
-  map.userData.ready=Promise.all(charts.map(async (chart,i)=>{
+  canvas.width=2048*ratio;canvas.height=1024*ratio;
+  const ctx=canvas.getContext('2d',{alpha:false});
+  ctx.imageSmoothingQuality='high';
+  await Promise.all(charts.map(async (chart,i)=>{
    const sheet=new Image();
    sheet.src='data:image/png;base64,'+chart;
    await sheet.decode();
-   if(!i)ctx.drawImage(sheet,sheet.width*.25,0,sheet.width*.5,sheet.height,0,0,1536,1024);
+   if(!i)ctx.drawImage(sheet,sheet.width*.25,0,sheet.width*.5,sheet.height,0,0,1536*ratio,1024*ratio);
    else{
-    const h=1024/(charts.length-1);
-    ctx.drawImage(sheet,1538,(i-1)*h,508,h);
+    // The globe's UV seam passes through the *visible* iris. Tile a
+    // gutter on both sides so trilinear filtering never samples the
+    // neighbouring cheek or an empty column on that horizontal ray.
+    const h=1024*ratio/(charts.length-1),y=(i-1)*h;
+    const x=1544*ratio,w=496*ratio,pad=8*ratio;
+    ctx.drawImage(sheet,x,y,w,h);
+    ctx.drawImage(canvas,x+w-pad,y,pad,h,x-pad,y,pad,h);
+    ctx.drawImage(canvas,x,y,pad,h,x+w,y,pad,h);
    }
-   map.needsUpdate=true;
   }));
+  const map=new T.CanvasTexture(canvas);
+  map.flipY=false;map.anisotropy=4;map.colorSpace=T.SRGBColorSpace;
   return map;
  }
- function surface(pattern,light,studio){
-  const material=new T.MeshBasicMaterial({vertexColors:true,side:T.DoubleSide,map:atlas(pattern)});
+ function detail(pattern){
+  const first=pattern.map;
+  if(!first||first.image.width===2048||first.userData.ready)return;
+  first.userData.ready=paintAtlas(pattern,1).then(map=>{
+   // Swap complete textures only. Three's immutable storage cannot resize
+   // after a draw, and a shared material must never see half a chart.
+   pattern.map=map;
+   for(const material of pattern.viewers)material.map=map;
+   first.dispose();pattern.data.paint.fill(null);
+  }).catch(error=>console.warn('保留角色预览贴图',pattern.key,error));
+ }
+ function surface(pattern,light,studio,mouth){
+  const material=new T.MeshBasicMaterial({vertexColors:true,side:T.DoubleSide,map:pattern.map});
+  pattern.viewers.add(material);
+  material.addEventListener('dispose',()=>pattern.viewers.delete(material));
   material.userData.campusCast=true;
-  material.customProgramCacheKey=()=>studio?'atelier-paper':'atelier-campus';
+  material.customProgramCacheKey=()=>studio?'atelier-paper-2':'atelier-campus-2';
   material.onBeforeCompile=shader=>{
    campusJoints.skin(shader);
    shader.uniforms.atelierNight=light;
+   shader.uniforms.atelierMouth=mouth;
    // The inversion stroke is one-sided. Store its pressure in the spare
    // UV channel and thicken fine ink by at most three mm at a distance.
-   shader.fragmentShader='uniform float atelierNight;\n'+shader.fragmentShader.replace('#include <map_fragment>',`
+   shader.fragmentShader='uniform float atelierNight;uniform vec3 atelierMouth;\n'+shader.fragmentShader.replace('#include <map_fragment>',`
     #ifdef USE_MAP
      if(vMapUv.x<-.5&&!gl_FrontFacing)discard;
-     if(vMapUv.x>=0.)diffuseColor*=texture2D(map,vMapUv,-1.35);
+     if(vMapUv.x>=0.){
+      // Lift the two corners of the existing lip stroke in its own UV
+      // chart. The chin, blusher and eye socket never move with it.
+      vec2 st=vMapUv,uv=st-vec2(.374,atelierMouth.x);
+      if(abs(uv.x)<.048&&abs(uv.y)<.031){
+       float w=1.-smoothstep(.65,1.,max(abs(uv.x)/.048,abs(uv.y)/.031));
+       float x=uv.x*atelierMouth.y;
+       st.x+=w*(x-uv.x);
+       st.y+=w*atelierMouth.z*min(1.,x*x/(atelierMouth.x>.85?.000325:.000016));
+      }
+      diffuseColor*=texture2D(map,st,-1.35);
+     }
      diffuseColor.rgb*=mix(vec3(1.),vec3(.41,.51,.72),atelierNight);
     #endif
    `);
@@ -206,9 +243,23 @@ const Atelier=(()=>{
     case 'Sleeve':
      if(reen&&y>1.123)return tie(i,b.Torso,b['Cap'+k],smooth((1.207-y)/.084));
      if(reen&&y>1.021)return tie(i,b['Cap'+k],b['Upper'+k],smooth((1.123-y)/.102));
-     if(reen&&y<.741)return tie(i,b['Hand'+k],b['Lower'+k],smooth((y-.604)/.137));
+     if(reen&&y<.741){
+      // Leave the real palm on the prop. Let the cloth gather below
+      // the wrist while sharing the old forearm seam and normal.
+      tie(i,b['Hand'+k],b['Fall'+k],smooth((y-.604)/.137));
+      const cuff=Math.round(weight[4*i]*smooth((.738-y)/.065));
+      bone[4*i+2]=b['Cuff'+k];weight[4*i+2]=cuff;weight[4*i]-=cuff;
+      return;
+     }
      if(!reen&&y<.908)return tie(i,b['Lower'+k],b['Hand'+k],smooth((.908-y)/.049));
-     return tie(i,b['Upper'+k],b['Lower'+k],smooth(((reen?1.015:1.114)-y)/(reen?.159:.091)));
+     if(reen){
+      tie(i,b['Upper'+k],b['Fall'+k],smooth((1.021-y)/.166));
+      // Only the cloth above the grip can be lifted by a rising knee.
+      const lift=Math.round(weight[4*i+1]*smooth((y-.741)/.092));
+      bone[4*i+2]=b['Lift'+k];weight[4*i+2]=lift;weight[4*i+1]-=lift;
+      return;
+     }
+     return tie(i,b['Upper'+k],b['Lower'+k],smooth((1.114-y)/.091));
     case 'Glove':
      if(y<.817)return tie(i,b['Knuckles'+k],b['Digits'+k],smooth((.817-y)/.046));
      return tie(i,b['Hand'+k],b['Knuckles'+k],smooth((.86-y)/.043));
@@ -226,13 +277,44 @@ const Atelier=(()=>{
     for(let i=v;i<v+n;i++){
       const x=s16()/32767,y=s16()/32767+line-.65,z=s16()/32767;
       pos[i*3]=x*scale;pos[i*3+1]=y*scale;pos[i*3+2]=z*scale;
+      // Keep the entire measured lid sweep (lowest point -31.1 mm)
+      // untouched. Taper only the outer cheek just under it, carrying
+      // the side lock, bandage and linework through the same field.
+      if(kind==='head'&&y<line-.032&&y>line-.069&&z>0){
+        const depth=line-y,across=Math.abs(x);
+        const arc=smooth((depth-.032)/.014)*smooth((.069-depth)/.021);
+        const edge=smooth((across-.012)/.025)*smooth((.093-across)/.026);
+        pos[i*3]-=Math.sign(x)*scale*(reen?.0037:.0027)*arc*edge*smooth(z/.016);
+      }
       dress(i,kind,side,x,y,z);
       uv[i*2]=-.25;
     }
-    for(let i=v;i<v+n;i++)color.set(skin[byte(j++)],i*3);
+    // Keep the supplied flats, but let the ink-dark locks separate in
+    // shade and the fringe cast a soft shadow on the upper iris. Bake
+    // these into the same stream as the garment colours at every LOD.
+    const hair=kind==='head'||kind==='Tail'||kind==='Curl'||kind==='Bunch';
+    for(let i=v;i<v+n;i++){
+      const id=byte(j++),c=3*i;
+      color.set(skin[id],c);
+      const y=pos[c+1]/scale-line;
+      if(paint==='Globe'){
+        const shadow=smooth((y+.006)/.016)*smooth((pos[c+2]/scale-.034)/.014);
+        color[c]*=1-.31*shadow;color[c+1]*=1-.37*shadow;color[c+2]*=1-.19*shadow;
+      }else if(!paint&&hair){
+        const x=Math.abs(pos[c]/scale),front=smooth((pos[c+2]/scale+.107)/.169);
+        const band=1-smooth(Math.abs(y-.058-.24*x)/.042);
+        if(reen&&(id===2||id===3||id===4)){
+          const light=(.12+front*.35+band*(.67+.55*front))*(id===2?.67:id===4?.84:1);
+          color[c]+=light*560;color[c+1]+=light*412;color[c+2]+=light*1110;
+        }else if(!reen&&(id===45||id===46||id===48||id===76)){
+          const shade=.5+.5*smooth((.04-y)/.13)-.45*band;
+          color[c]*=1-.121*shade;color[c+1]*=1-.085*shade;color[c+2]*=1-.026*shade;
+        }
+      }
+    }
     if(paint)for(let i=v;i<v+n;i++){
       const u=u16()/65535;
-      uv[2*i]=paint==='Face'?.75*Math.max(.001,Math.min(.999,2*u-.5)):(1538+508*u)/2048;
+      uv[2*i]=paint==='Face'?.75*Math.max(.001,Math.min(.999,2*u-.5)):(1544+496*u)/2048;
       const t=u16()/65535;
       uv[2*i+1]=paint==='Globe'&&charts.length>2?(t+(side==='R'?1:0))*.5:t;
     }
@@ -296,9 +378,11 @@ const Atelier=(()=>{
   const mesh=new T.Group();
   mesh.name='校园角色 · '+key;mesh.userData.campusCast=key;
   let current=Math.min(2,lod),disposed=false;
+  if(!current)detail(pattern);
   const geometry=acquire(pattern,current);
   const rig=createCampusPose(T,names,anchors,key,top,geometry);
-  const skin=new T.SkinnedMesh(geometry,surface(pattern,light,studio));
+  const mouth={value:new T.Vector3(reen?.835:.863,1,0)};
+  const skin=new T.SkinnedMesh(geometry,surface(pattern,light,studio,mouth));
   skin.name=key;skin.userData.campusCast=key;skin.bindMode='detached';
   skin.bind(rig.skeleton,new T.Matrix4());
   skin.matrixAutoUpdate=false;
@@ -312,27 +396,60 @@ const Atelier=(()=>{
    offset.x-=anchors[i];offset.y-=anchors[i+1];offset.z-=anchors[i+2];
    m[joint].makeRotationFromEuler(angles.set(x,y,z,'YXZ')).setPosition(offset).premultiply(m[parent]);
   }
-  function face(expression,blink,shutter,time){
+  let warmth=0;
+  function face(s,blink,time,dt,fresh){
    // Rotate about each cornea. A measured half-blink keeps the lid on the
    // globe instead of drawing a chord straight through the iris.
+   const expression=s.expression==='auto'?'':s.expression,shutter=s.action==='photo';
    const lids=skin.morphTargetInfluences;
-   const look=expression==='look'?-.174:expression||!time?0:.048*Math.sin(time*1.42);
-   const pitch=expression||!time?0:.019*Math.sin(time*.89);
+   let look=expression==='look'||expression==='look-r'?-.174:expression==='look-l'?.174:0;
+   let pitch=0;
+   if(!expression&&time&&current!==2&&!s.faceFront&&!shutter&&!s.reduced){
+    // Brief saccades separated by held fixations; a walking player
+    // looks into the turn before the chest has caught up.
+    const tick=(time+(s.seed||0)+12)%8.36;
+    const first=smooth((tick-.76)/.091)*smooth((1.48-tick)/.132);
+    const second=smooth((tick-4.31)/.107)*smooth((5.51-tick)/.119);
+    const attention=s.action==='bike'?.12:s.stride?.time>0?.34:1;
+    look=Math.max(-.154,Math.min(.154,
+      (first*.088-second*.063)*attention+.52*(s.lookAhead||0)));
+    pitch=s.studying?.053:(.023*first-.016*second)*attention;
+   }
    hinge('EyeL','Skull',pitch,look,0);
    hinge('EyeR','Skull',pitch,look,0);
+   const wink=expression==='wink'||expression==='wink-l';
+   const smile=expression==='happy'||expression==='smile'||wink||expression==='wink-r'?1:
+     expression?0:s.action==='wave'||s.action==='heart'||s.action==='cheer'?.86:0;
+   warmth+=(smile-warmth)*(fresh||expression||!time||!dt?1:1-Math.exp(-dt*13));
+   // Different natural stroke widths on the two charts. Keep the
+   // original tiny dot in Reen's neutral face recognisable.
+   mouth.value.y=reen?.59-.35*warmth:.88-.21*warmth;
+   mouth.value.z=reen?.001+.008*warmth:.0035+.009*warmth;
    if(current===0)for(let i=0;i<2;i++){
-    const b=expression==='closed'?1:expression==='wink'?i:expression?0:shutter&&i?1:Math.max(0,blink||0);
+    const b=expression==='closed'||expression==='happy'?1:expression==='soft'?.5:
+     wink?i:expression==='wink-r'?1-i:expression?0:shutter&&i?1:Math.min(1,Math.max(0,blink||0));
     lids[2*i]=1-Math.abs(2*b-1);lids[2*i+1]=Math.max(0,2*b-1);
    }
   }
   const upright=new T.Matrix4(),local=new T.Matrix4(),knees=[new T.Vector3(),new T.Vector3()];
+  const ankles=[new T.Vector3(),new T.Vector3()];
   const lap=reen?[0,.19,.586,.925,1]:[0,.19,.555,.955,1];
   const tuck=new T.Matrix4(),roll=reen?[0,.234,.91,.42,.02]:[0,.17,.54,.44,.025];
   const drop=reen?[0,.078,.087,.039,-.171]:[0,.072,.083,.063,-.198];
   const sideDrop=reen?[0,.023,-.055,-.137,-.252]:[0,.021,-.071,-.171,-.317];
   const lead=[0,.14,.442,.886,1.05],width=[0,.109,.154,.19,.226];
   const behind=reen?[0,.006,-.031,-.062,-.12]:[0,.008,-.061,-.148,-.293];
-  let sweep=0,fold=0;
+  // Exact step of a damped oscillator with a piecewise constant target,
+  // in the wearer's frame. No displacement survives a cut or a recycle.
+  const cloth=new Float64Array(8),freq=Math.sqrt(1-.76*.76);
+  function follow(slot,goal,rate,dt,reset){
+   if(reset){cloth[slot+1]=0;return cloth[slot]=goal}
+   const v=cloth[slot+1],x=cloth[slot]-goal,q=rate*dt;
+   const damp=Math.exp(-.76*q),c=Math.cos(freq*q),sn=Math.sin(freq*q)/freq;
+   cloth[slot+1]=damp*((c-.76*sn)*v-rate*sn*x);
+   return cloth[slot]=goal+damp*((c+.76*sn)*x+v*sn/rate);
+  }
+  let sweep=0,fold=0,tip=0,rollBack=0;
   function drape(s,seat,activity){
    const {pins,scale}=pattern;
    const frame=m.Waist,e=frame.elements;
@@ -341,9 +458,19 @@ const Atelier=(()=>{
    local.copy(upright).invert();
    const right=knees[0].setFromMatrixPosition(m.CalfR).applyMatrix4(local).divideScalar(scale);
    const left=knees[1].setFromMatrixPosition(m.CalfL).applyMatrix4(local).divideScalar(scale);
+   const shoeR=ankles[0].setFromMatrixPosition(m.ShoeR).applyMatrix4(local).divideScalar(scale);
+   const shoeL=ankles[1].setFromMatrixPosition(m.ShoeL).applyMatrix4(local).divideScalar(scale);
    const bike=s.action==='bike',squat=s.squat||0;
    const reach=Math.max(0,left.z,right.z);
-   const bend=Math.max(seat,squat,smooth((Math.max(left.y,right.y)+.232)/.19));
+   const liftKnee=Math.max(left.y,right.y);
+   const bend=Math.max(seat,squat,smooth((liftKnee+.156)/.142));
+   // A knee can pass the next row on a sprint, and the heel can swing
+   // *behind* the shin on recovery. Test both in the pelvis frame. The
+   // skirt rim reaches only partway down the shin in a slower stride.
+   const kick=smooth((liftKnee+.36)/.16);
+   const rearR=right.z+(shoeR.z-right.z)*Math.min(1,Math.max(0,.546+right.y)/Math.max(.035,right.y-shoeR.y));
+   const rearL=left.z+(shoeL.z-left.z)*Math.min(1,Math.max(0,.546+left.y)/Math.max(.035,left.y-shoeL.y));
+   const rear=Math.max(0,-Math.min(rearR,rearL)-.103);
    const wind=fold*(1-bend),drag=.013*activity;
    for(const pin of pins){
     const {key,j,cos,sin,x,y,z}=pin;
@@ -358,7 +485,19 @@ const Atelier=(()=>{
     const trail=Math.max(0,-zLeg-.107);
     let dz=l*(front*runner*.947-outer*trail*.86-drag-wind*.21);
     let dy=l*(front*runner*.23+outer*trail*.205+wind*.059);
-    let dx=l*(sweep*.113+sin*.007*activity);
+    const lower=j===4?1:j===3?.5:0;
+    let dx=l*((sweep+(tip-sweep)*lower)*.145+sin*.007*activity);
+    if(!reen&&j>1&&bend<1){
+     const shift=front*Math.max(0,reach-.067+kick*.036);
+     const clearance=shift*(j===2?.66+kick*.32:j===3?1.035:1.13);
+     const back=rear*(j===2?.113:j===3?.595:1.24)*smooth((.046-cos)/.77);
+     dz+=Math.max(0,clearance-dz)*front;
+     dz-=Math.max(0,back+dz)*smooth(-cos/.77);
+     dy+=l*(.055*kick*front+.099*back);
+     dx+=sin*front*kick*(j===2?.038:.017);
+     // Residual air drag may not pull the lining back through a knee.
+     dz+=lower*Math.min(0,rollBack-fold)*.069*(1-front);
+    }
     if(bend>0){
      // Project the apron over the thigh, then let the ruffles drop
      // past the knee. The rear gathers behind the hips on a saddle.
@@ -366,14 +505,18 @@ const Atelier=(()=>{
      const ky=j===4?knee.y+(other.y-knee.y)*share:Math.max(knee.y,other.y-.034-.314*Math.abs(sin));
      const kz=knee.z+(other.z-knee.z)*share;
      const fz=power*(Math.max(.238,kz)+.036)+.064-.014*(j===4);
-     const fy=ky*power+lift+(bike&&j<4?.019*smooth((ky+.226)/.168):0);
+     const fy=ky*power+lift+(bike&&j<4?(reen?.019:.032)*smooth((ky+.226)/.168):0);
      const back=smooth(-cos/.96);
      const fySide=sideDrop[j]+.33*power*Math.max(-.175,ky);
      const fyRear=bike?behind[j]:behind[j]*(reen?.89:.84)+.078*squat*power;
-     const targetY=fySide+(fy-fySide)*front+(fyRear-fySide)*back;
-     const targetZ=fz*(.395+.605*front)-(.395*fz+width[j])*back;
+     // The inner dress rolls down the outside of the knee. Avoid
+     // pulling its free hem up against the rising bell sleeve.
+     const tuckSide=bike&&reen?(j===4?.57:1)*power*front*smooth((ky+.25)/.18):0;
+     const targetY=fySide+(fy-fySide)*front+(fyRear-fySide)*back-.201*tuckSide*sin*sin;
+     const targetZ=fz*(.395+.605*front)-(.395*fz+width[j])*back-.072*tuckSide*Math.abs(sin);
      const extra=Math.min(.064,Math.max(0,Math.abs(knee.x)-.047));
-     const targetX=sin*(width[j]+extra*(.26+.81*power)+.026*front);
+     const gather=bike?(reen?.115:.049)*power*front*smooth((ky+.191)/.153):0;
+     const targetX=sin*(width[j]+extra*(.26+.81*power)+.026*front-gather);
      dx+=bend*(targetX-x-dx);dy+=bend*(targetY-y-dy);dz+=bend*(targetZ-z-dz);
     }
     // Keep local folds in full 3D. The lower rings stay near vertical
@@ -406,20 +549,67 @@ const Atelier=(()=>{
   }
   function layers(s,time,dt,fresh){
    const cycling=s.action==='bike',seated=cycling?1:s.seat||0;
-   const activity=s.stride?.amount||0;
-   const strength=time?activity*(.052+.071*(s.stride?.jog||0)):0;
-   const phase=time?time*3:0;
+   const gait=s.stride,activity=gait?.time?gait.amount||0:0;
+   const strength=time?activity*(.052+.071*(gait?.jog||0)):0;
+   const phase=time?time*2.54+(s.seed||0):0;
    const turn=time?Math.max(-1,Math.min(1,s.turn||0)):0;
-   const follow=fresh||!dt?1:1-Math.exp(-dt*10);
-   sweep+=(.086*turn+strength*Math.sin(phase)-sweep)*follow;
-   fold+=(strength+seated*.21-fold)*follow;
+   const reset=fresh||!dt||!time||s.reduced||current===2;
+   const force=.097*turn+strength*(gait?.follow||0);
+   sweep=follow(0,force,21,dt,reset);
+   tip=follow(2,sweep,15,dt,reset);
+   fold=follow(4,strength+seated*.21,17,dt,reset);
+   rollBack=follow(6,fold,11,dt,reset);
    if(reen){
     // The forelock bends from the root, the short ties pivot below the
     // beads. Keep a separate, slower response for the open back panels.
     hinge('Curl','Skull',-.31*fold,.12*sweep,.021*Math.sin(phase)+.61*sweep);
     for(const k of ['L','R']){
      const u=k==='L'?1:-1;
-     hinge('Bunch'+k,'Skull',fold*.6,.5*sweep,.7*sweep+u*.023*Math.sin(phase));
+     const low=s.squat||0;
+     hinge('Bunch'+k,'Skull',fold*.6+.64*low,.5*sweep,.94*tip+u*.023*Math.sin(phase));
+     const cuff=m['Cuff'+k].copy(m['Hand'+k]);
+     const fall=m['Fall'+k].copy(m['Lower'+k]);
+     const lift=m['Lift'+k].copy(fall);
+     if(s.fresh)continue;
+     if(cycling){
+      // Keep the wrist and sleeve opening on the handlebar. A local
+      // pressure fold responds to the pedal on that side only.
+      const e=lift.elements;
+      const load=smooth((m['Calf'+k].elements[13]-m.Waist.elements[13]+.392)/.22);
+      const sx=1-.46*load,sy=1-.24*load;
+      e[0]*=sx;e[4]*=sx;e[8]*=sx;
+      e[1]*=sy;e[5]*=sy;e[9]*=sy;
+      e[12]+=.073*u*load;e[13]+=.042*load;
+      continue;
+     }
+     const photo=s.cameraGrip??+(s.action==='photo'),heart=s.heartGrip??+(s.action==='heart');
+     const hold=photo+heart;
+     const pass=activity*smooth((.247-Math.abs(cuff.elements[14]-m.Waist.elements[14]))/.147);
+     const lap=seated;
+     // Keep the roll between the elbow and wrist outside the moving
+     // knee and the bows. Offsets belong to cloth, never to the IK bones.
+     fall.elements[12]+=u*(.116*heart+.011*lap+.018*pass);
+     fall.elements[13]+=.002*lap;
+     fall.elements[14]+=.098*heart;
+     lift.copy(fall);
+     if(heart){
+      // Gather the elbow folds against the facing as the arms close.
+      const l=lift.elements,sx=1-.295*heart,sz=1-.225*heart;
+      l[0]*=sx;l[4]*=sx;l[8]*=sx;
+      l[2]*=sz;l[6]*=sz;l[10]*=sz;l[13]+=.009*heart;
+     }
+     // The bell extends beyond the fist. Let it trail the arm, then
+     // open to either side of the prop before the two cuffs meet.
+     const x=u*(.026*heart+.069*photo+.077*pass)+.081*(tip-sweep);
+     const y=.012*photo+.009*u*(tip-sweep)+.024*low;
+     const z=-.046*heart-.022*photo+.064*u*(sweep-tip);
+     const e=cuff.elements;
+     e[12]+=x;e[13]+=y;e[14]+=z;
+     if(hold){
+      // Compress only the transverse fold facing the other hand.
+      const shrink=1-.22*hold;
+      e[0]*=shrink;e[4]*=shrink;e[8]*=shrink;
+     }
     }
    }
    if(!reen){
@@ -439,21 +629,22 @@ const Atelier=(()=>{
    const still=studio&&s.action==='idle'&&!s.fresh&&!s.flying;
    if(still){
     rig.bindPose();s.yTop=s.obj.position.y+top*s.obj.scale.y+.017;
-    sweep=fold=0;
+    sweep=fold=tip=rollBack=0;cloth.fill(0);
    }else{
     rig.player(trunk,head,hair,limbs,s,t,dt,fresh);
     layers(s,t,dt,fresh);
    }
-   face(s.expression,s.lastBlink,s.action==='photo',still?0:t);
+   face(s,s.lastBlink,still?0:t,dt,fresh);
   }
   function pose(data={}){
    rig.pose(data);
    layers(data,data.time||0,data.dt||0,!data.dt);
-   face(data.expression,data.blink,false,data.time);
+   face(data,data.blink,data.time,data.dt,!data.dt);
   }
   function level(value){
    const next=Math.min(2,value);
    if(disposed||next===current)return;
+   if(!next)detail(pattern);
    const g=acquire(pattern,next);
    release(pattern,current);current=next;
    skin.geometry=g;skin.updateMorphTargets();rig.refit(g);
