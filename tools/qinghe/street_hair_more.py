@@ -1,4 +1,4 @@
-"""Day clothes: turn the existing five haircuts and make matching pins in bind space."""
+"""Restyle five pedestrian haircuts and make matching pins in bind space."""
 import numpy as np
 
 from charbuild.locks import sweep_lock
@@ -13,7 +13,7 @@ _END = {'mint': (18787, 3980, 683, 239), 'sun': (16066, 3916, 717, 268),
         'daisy': (16346, 3770, 797, 313)}
 
 # Shadow, local colour and edge light. The fitted locks already contain
-# separate return, ink and crest strokes; preserve their relative values.
+# separate return, ink and crest strokes. Preserve their relative values.
 _RAMP = {'coast': (45, '261A22', '3A2B2A', '835944'),
          'oat': (52, '271D27', '4B3431', '8B634F'),
          'mint': (96, '39232A', '714A40', 'C08B70'),
@@ -44,39 +44,49 @@ def _comb(style, face, lod, src, origin):
             dz = 5.*front*top + 7.*nape
         elif style == 'oat':
             # Tuck the outer ends and let a softer peak fall over the part.
-            turn = np.exp(-((y-62.)/50.)**2)*front
+            turn = np.exp(-((y-62.)/50.)**2)*front*smooth(y, 11., 46.)
             dx = x*(.094*top-.02*turn) - 13.*turn + 9.*front*top
             dy = 13.*top - 4.*turn
             dz = 4.*top + 3.*turn
         elif style == 'mint':
-            tips = smooth(-y, -3., 81.)
+            # Turn up the underside of the bob, out of the collar as the
+            # rider raises her chin. Keep the outer layer at jaw height.
+            tips = smooth(-y, 0., 88.)
+            nape = smooth(-y, 5., 92.)*smooth(-z, -8., 38.)
             flair = np.exp(-((y+46.)/36.)**2)
-            dx = x*(.055*flair-.048*top) + 7.*top*front - 4.*smooth(y, 0., 62.)*front
-            dy = -9.*tips + 7.*smooth(y, 94., 162.)
-            dz = 8.*smooth(-z, 74., 163.) + 6.*tips
+            dx = x*(.055*flair-.032*top)*smooth(abs(y), 12., 52.)
+            dx += 7.*top*front - 4.*smooth(y, 0., 62.)*front
+            dy = 4.*tips + 19.*nape + 7.*smooth(y, 94., 162.)
+            dz = 8.*smooth(-z, 74., 163.) + 4.*tips - 54.*nape*smooth(z, -172., -55.)
         elif style == 'sun':
             # Wave and shorten the *free* ponytail, fading displacement
             # to zero at its hinge. Leave the Skull/Tail transition sewn.
             tail = smooth(-z, 101., 178.)*smooth(-y, -155., 43.)
             curl = np.sin(.025*y+.010*x)
-            cheek = smooth(z, 16., 56.)*smooth(-y, -60., 75.)
+            cheek = smooth(z, 16., 56.)*smooth(-y, 14., 62.)
             dx = tail*(16.*curl + .047*x) + .09*x*cheek*np.sin(.065*y)
             dy = -.118*y*tail
             dz = tail*(12.*np.sin(.023*y+1.4)-9.) + 4.*np.sin(.07*y)*cheek
+            # Roll the underside away from the hood at the back.
+            dz -= 31.*smooth(-y, 18., 115.)*smooth(-z, 32., 92.)*smooth(z, -237., -138.)
         else:
             # A gently staggered S-curve down the back with wisps at
             # the temples. Preserve the full depth around the shoulders.
             wave = smooth(-y, -10., 185.)
-            dx = x*wave*(.084*np.sin(.031*y)-.096)+5.*top*front
-            dy = -4.*top - wave*(24.+11.*np.cos(x*.045))*smooth(-y, 208., 433.)
-            dz = wave*(11.*np.sin(.029*y+.003*x)-16.)
+            dx = x*wave*(.086*np.sin(.031*y)-.131)+5.*top*front
+            # Preserve cover where L1 drops a layer over the left brow.
+            dy = (3. if lod == 1 else -4.)*top - wave*(24.+11.*np.cos(x*.045))*smooth(-y, 208., 433.)
+            dz = wave*(10.*np.sin(.029*y+.003*x)-16.)
+            back = smooth(-y, -15., 142.)*smooth(z, -238., -75.)
+            dz -= back*(38.+17.*np.exp(-((y+115.)/92.)**2))
         return p + np.column_stack((dx, dy, dz))*.001
 
     grade(row, slice(None), fit)
     mid, *colors = _RAMP[style]
     ramp = np.array([dye(c) for c in colors])
     scale = row['rgb'][:, 0].astype(float)/mid
-    row['rgb'][:] = np.rint(np.array([np.interp(scale, [.54, 1., 2.24], c) for c in ramp.T]).T)
+    colors = [np.interp(scale, [.54, 1., 2.24], channel) for channel in ramp.T]
+    row['rgb'][:] = np.rint(np.column_stack(colors))
     return row, tri
 
 
@@ -139,7 +149,7 @@ def _fringe(style, p, tri, lod):
     height = ((points-root)*rays).sum(1).reshape(-1,len(u))
     for i, (_, _, _, width, lift) in enumerate(guides):
         path = rays.reshape(-1, len(u), 3)[i, ::4]
-        # Bridge the valleys between combed strands. Keep both roots
+        # Bridge the valleys between combed strands. Keep the roots
         # below the surface even where a flyaway crosses the guide.
         distance = np.abs(u[::4, None]-u[None, :])
         h = np.max(height[i] - 45.*distance, axis=1)
@@ -167,7 +177,10 @@ def _clips(p, tri, lod):
         path = _surface(p, tri, base, ray)
         r = ((path-base)*ray).sum(1)
         r = np.max(r[None, :]-np.abs(t[:, None]-t[None, :])*12., axis=1)
-        path = base+(r[:, None]+1.25)*ray
+        # The reduced side locks sit deeper. Tuck the closed end of
+        # each slide through the remaining groove at its stored LOD.
+        tuck = (0., 2.4, 5., 11.)[lod] * (1.-.6*t)
+        path = base + (r + 1.25 - tuck)[:, None]*ray
         path[1:-1] += .23*(path[:-2]+path[2:]-2.*path[1:-1])
         spans = np.array([.54,1.,1.,1.,1.,1.,.54])
         if lod >= 2:
@@ -216,12 +229,14 @@ def _daisy(p, tri, lod):
     else:
         yield _sweep(center+np.outer([-1., 4., 6.], out), [38., 48., 33.], [38., 48., 33.],
                      along, 8, 3, ('FFF1DF','FFFFFA'))
-    path = center + np.outer([-3., 6., 11.], out)
+    # Keep the stud sunk through the simplified temple on the far mesh.
+    path = center + np.outer([(-3., -3., -6., -13.)[lod], 6., 11.], out)
     yield _sweep(path, [11., 20., 12.], [11., 20., 12.], along, (12, 8, 4, 4)[lod],
                  (5, 3, 3, 3)[lod], ('E38B11', 'FFD242'))
 
 
 def make(style, face, lod, src):
+    """Keep root weights and use L0 support for identical accessory positions."""
     origin = np.array([0., src.meta['models'][face]['eye']*1000., 0.])
     row, tri = _comb(style, face, lod, src, origin)
     if style == 'sun':
@@ -237,6 +252,7 @@ def make(style, face, lod, src):
     else:
         extra = ()
     pieces, indices, count = [row], [tri], len(row['p'])
+    # New pins and short forelocks ride rigidly with the skull.
     for p, n, rgb, triangles in extra:
         piece = {k: np.repeat(v[:1], len(p), axis=0) for k, v in row.items()}
         piece.update(p=(p+origin)*.001, n=n, rgb=rgb)
@@ -250,5 +266,5 @@ def make(style, face, lod, src):
     n = np.rint(row['n']*127).astype('i8')
     a, b, c = p[tri].transpose(1, 0, 2)
     dot = (np.cross(b-a, c-a)*n[tri].sum(1)).sum(1)
-    tri[dot<0] = tri[dot<0][:, [0,2,1]]
-    return compact(row, tri[dot!=0])
+    tri[dot < 0] = tri[dot < 0][:, [0, 2, 1]]
+    return compact(row, tri[dot != 0])

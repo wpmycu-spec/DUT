@@ -837,6 +837,12 @@ function createCampusPose(T,names,anchors,source,top,geometry,hairSource=source)
   q.setFromUnitVectors(side.leg.u,start).slerp(rot.setFromUnitVectors(side.leg.v,end),.5);
   side.back.compose(side.knee,q,scale);
  }
+ // A pleat takes up slack gradually as the knee passes underneath.
+ // Join the stationary hem to the thigh angle with matching velocities.
+ function pleatAngle(a,cap){
+  const r=.065;
+  return a>=r?Math.min(a,cap):a<=-r?0:(a+r)*(a+r)/(4*r);
+ }
  function panels(side,lead,trail,seat,bikeHeight,pressure){
   if(!side.front)return;
   if(shorts){
@@ -909,10 +915,10 @@ function createCampusPose(T,names,anchors,source,top,geometry,hairSource=source)
   // Extra clearance belongs only to the high pedal, otherwise the low
   // side of the skirt lifts away from the trailing thigh.
   const high=smooth((side.angle-1.66)/.29);
-  let front=pleats?clamp(Math.max(lead-.72,side.angle)-.17,0,2.33):
+  let front=pleats?pleatAngle(Math.max(lead-.72,side.angle)-.17,2.33):
    clamp(Math.max(lead-.71,side.angle)-.33-.19*fold+.096*high,0,1.84);
   if(scholar)front=clamp(Math.max(lead-.38,side.angle)-.093-.216*fold-.147*high,0,1.76);
-  const rear=pleats?clamp(Math.max(trail-.7,-side.angle)-.216,0,1.04):
+  const rear=pleats?pleatAngle(Math.max(trail-.7,-side.angle)-.216,1.04):
    clamp(Math.max(.54*trail,-side.angle)-(scholar?.086:.186),0,1.016);
   // A seated pleat folds at the high waist, above the thigh socket.
   // Share the pull at the centre seam, keeping the outer hem on the lap.
@@ -1059,6 +1065,11 @@ function createCampusPose(T,names,anchors,source,top,geometry,hairSource=source)
   angles.setFromQuaternion(headQ,'YXZ');
   let target=wind+clamp((breeze?.x||0)-angles.x*.42,-.14,.22);
   if(!pony)target*=.68;
+  // The flower pin and long hair above the denim bib follow the skull.
+  // Let the lengths fall back from the jacket as a rider looks up and
+  // through a bend. Feed the spring instead of snapping the tips outward.
+  if(source==='zhixia'&&hairSource==='yuning')
+   target+=.72*clamp(-angles.x,0,.62)+.23*Math.abs(angles.y);
   hairResponse(target,turn,dt,reset);
   const yaw=clamp((breeze?.y||0)-angles.y*.52,-.54,.54);
   const sway=clamp((breeze?.z||0)-angles.z*.59,-.25,.25);

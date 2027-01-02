@@ -5,8 +5,9 @@ panel samples the deformed clothing block, including the waist and arm chains.
 Keep source indices stable until the head and complexion have been fitted.
 """
 import numpy as np
-from charbuild.surfaces import first_hit
-from street_source import anchor, dye, grade, influences, smooth, tint, unit
+from charbuild.surfaces import first_hit, transverse_pairs
+from street_source import dye, grade, influences, smooth, tint, unit
+from street_menswear import _seam
 from street_womenswear import _bounds, _patch
 
 
@@ -18,7 +19,27 @@ def _sew(row, tri, piece):
     return np.vstack((tri, faces + start))
 
 
-def _sheet(row, support, centre, direction, ease, colour):
+def _allowance(p, tri, normal, row, support):
+    """Clear creases cut across the diagonal of a coarse panel.
+
+    Test the quantised cloth. Allowance follows the casting direction at
+    each corner so the same fitting works at the shoulder and centre back.
+    """
+    cloth = np.rint(row['p']*16384)
+    q = np.rint(p*16384)
+    inside = ((cloth[support].max(1) >= q.min(0)-200) &
+              (cloth[support].min(1) <= q.max(0)+200)).all(1)
+    for _ in range(18):
+        pairs = transverse_pairs(q, tri, cloth, support[inside])
+        if not len(pairs):
+            return
+        ids = np.unique(tri[pairs[:, 0]])
+        p[ids] += normal[ids]*.00112
+        q[ids] = np.rint(p[ids]*16384)
+    raise ValueError('A fold comes through the panel')
+
+
+def _sheet(row, support, centre, direction, ease, colour, width=None):
     """Project a two-dimensional cut onto a curved support, in millimetres.
 
     Rays can turn around the shoulders and sides. The fastening direction
@@ -31,13 +52,21 @@ def _sheet(row, support, centre, direction, ease, colour):
     base, out = c.reshape(-1, 3)*.001, unit(d.reshape(-1, 3))
     depth, face, bary = first_hit(base+.36*out, -out, row['p'], support)
     if (face < 0).any() or (depth > .36).any():
-        raise ValueError(('Cut runs off backing cloth', base[(face<0)|(depth>.36)][:6]))
+        raise ValueError(('Cut runs off backing cloth', base[(face < 0) | (depth > .36)][:6]))
     j, w = influences(row, support[face], bary)
     relief = .001*np.broadcast_to(ease, (ny, nx)).ravel()
     points = base + (.36-depth+relief)[:, None]*out
     ids = np.arange(len(points), dtype='u4').reshape(ny, nx)
     a, b, c, d = ids[:-1, :-1], ids[:-1, 1:], ids[1:, 1:], ids[1:, :-1]
     tri = np.stack([a, b, c, a, c, d], -1).reshape(-1, 3)
+    if width is not None:
+        bridge = points.reshape(ny, nx, 3)
+        bridge[:, :, 0] = width*.001
+        bridge[:, :, 2] = np.maximum(bridge[:, :, 2], bridge[:, ::-1, 2])
+    allowance = 0. if width is not None else .0015
+    points -= allowance*out
+    _allowance(points, tri, out, row, support)
+    points += allowance*out
     dy, dx = np.gradient(points.reshape(ny, nx, 3), axis=(0, 1))
     normal = unit(np.cross(dx, dy).reshape(-1, 3))
     if (normal*out).sum() < 0:
@@ -75,14 +104,8 @@ def _fasten(row, support, lod, stations, drop, edge):
     depth = [1.6, 2.8, 3.7, 3.7, 2.8, 1.6] if lod < 2 else 3.2
     colour = [edge, 'DBCFC4', 'FEFCF4', 'E5DED6', 'D8CDC1', edge] if lod < 2 else [edge, 'FDEEDF']
     # Both tape edges sit on real cloth. Bridge the narrow slit at x=0.
-    piece, faces = _sheet(row, support, (np.sign(x)*abs(x).max(), y, 0), (0, 0, 1),
-                          depth, [dye(c) for c in colour])
-    p = piece['p'].reshape(len(h), -1, 3)
-    p[:, :, 0] = x*.001
-    p[:, :, 2] = np.maximum(p[:, :, 2], p[:, ::-1, 2])
-    dy, dx = np.gradient(p, axis=(0, 1))
-    piece['n'] = unit(np.cross(dx, dy).reshape(-1, 3))
-    return piece, faces
+    return _sheet(row, support, (np.sign(x)*abs(x).max(), y, 0), (0, 0, 1),
+                  depth, [dye(c) for c in colour], width=x)
 
 
 def _close(row, cloth, stations, drop):
@@ -97,9 +120,10 @@ def _close(row, cloth, stations, drop):
         # Ease over the front tee and flare slightly over the waistband.
         z = z + .239*take
         band = smooth(y, 1170., 1040.)*smooth(abs(x), 152., 113.)
-        return .001*np.column_stack((x*(1+.073*band), y-drop*band, z*(1+.097*band)))
+        waist = .024*smooth(y, 1090., 1040.)*band if stations is _TRACK else 0.
+        return .001*np.column_stack((x*(1+.073*band+waist), y-drop*band, z*(1+.097*band+waist)))
 
-    grade(row, cloth & (np.isin(row['j'][:, 0], [0, 31]) | (row['p'][:, 1]>1.17)), fit)
+    grade(row, cloth & (np.isin(row['j'][:, 0], [0, 31]) | (row['p'][:, 1] > 1.17)), fit)
 
 
 def _tab(row, tri, lod, height):
@@ -115,35 +139,64 @@ def _tab(row, tri, lod, height):
     return tri
 
 
-def _tapes(row, support, lod):
-    """Twin white tapes continue past the elbow and round the shoulder."""
+def _tapes(row, tri, coat, lod):
+    """Weave the twin stripes through the sleeve and around the shoulder.
+
+    Follow the arm's front/back sweep and the middle of the upper yoke.
+    A split of the actual cloth follows a bent elbow even during a wave.
+    """
     if lod == 3:
-        return
-    h = np.array([893, 899, 904, 910, 917, 924, 932, 943, 957, 975, 996, 1016,
-                  1035, 1044, 1052, 1061, 1070, 1080, 1104, 1123, 1143, 1165,
-                  1188, 1206, 1219, 1230, 1241])
-    depth = np.interp(h, [893, 915, 942, 975, 1016, 1044, 1070, 1104, 1206, 1241],
-                      [15, 12, 7, 1, -7, -11, -16, -16, -11, -9])
-    # Straight courses end just below the shoulder cap. The last rays sweep
-    # a quarter turn, then climb the yoke to the outside of the collar.
-    angle = np.arange(1, 9)*np.pi/16
-    x = np.r_[np.full(len(h)+len(angle), 127.), [118, 110, 102, 94, 86, 78, 70]]
-    y = np.r_[h, np.full(len(x)-len(h), h[-1])]
-    z = np.r_[depth, np.linspace(-9, -5, len(x)-len(h))]
-    theta = np.r_[np.zeros(len(h)), angle, np.full(7, np.pi/2)]
-    step = (1, 2, 3)[lod]
-    ids = np.unique(np.r_[np.arange(0, len(x), step), len(x)-1])
-    x, y, z, theta = [v[ids, None] for v in (x, y, z, theta)]
-    for side in (-1, 1):
-        for strip in (-1, 1):
-            a = strip*np.array([3., 7.5, 12.]) if lod == 0 else strip*np.array([3., 12.])
-            yield _sheet(row, support, (side*x, y, z+a), (side*np.cos(theta), np.sin(theta), 0),
-                         (1.3, 2., 3.)[lod], dye('FFFEF7'))
+        return tri
+    x, y, z = (row['p']*1000).T
+    guide = np.interp(y, [893, 915, 942, 975, 1016, 1044, 1070, 1104, 1206, 1241, 1324],
+                      [15, 12, 7, 1, -7, -11, -16, -16, -11, -9, -5])
+    root = np.interp(y, [882, 936, 1023, 1114, 1219, 1264, 1306, 1330],
+                     [199, 197, 176, 158, 142, 131, 89, 67])
+    outside = coat & (y > 898) & (abs(x) > root)
+    station = z-guide
+    levels = [-11.93, -3.23, 3.23, 11.93]
+    # Leave a few position quanta on either side of each new seam.
+    for level in levels:
+        d = station-level
+        station = level + np.where(abs(d) < .16, np.where(d >= 0, .16, -.16), d)
+    return _seam(row, tri, outside, station, levels,
+                 [None, 'FFFEF6', None, 'FFFEF6', None], np.ones(len(x)))
+
+
+def _waist_seam(row, tri, mask, height, tuck, flex):
+    """Restore the bend between the hip and the waist on reduced skirts.
+
+    A long diagonal from hem to waistband otherwise lifts through the
+    jacket when the rider raises her knee. The lining bends lower down.
+    """
+    start = len(row['p'])
+    mask = np.pad(mask, (0, start-len(mask)))
+    tri = _seam(row, tri, mask, row['p'][:, 1], [height], [], np.ones(start))
+    # _seam leaves matching edges for two different dyes. Here the cloth
+    # is continuous. Use the second lip to mix in Waist, then weld it.
+    half = (len(row['p'])-start)//2
+    edge = np.arange(start, start+half)
+    row['j'][edge+half] = [31, 0, 0, 0]
+    row['w'][edge+half] = [255, 0, 0, 0]
+    anchors = np.column_stack((edge, edge+half))
+    weights = np.broadcast_to([flex, 1.-flex], (half, 2))
+    row['j'][edge], row['w'][edge] = influences(row, anchors, weights)
+    tri[tri >= start+half] -= half
+    for key in row:
+        row[key] = row[key][:start+half]
+
+    def draw(p):
+        x, y, z = p.T
+        k = 1.-tuck*smooth(y, height-.025, height)
+        return np.column_stack((k*x, y, k*z))
+
+    grade(row, np.r_[mask, np.ones(half, bool)], draw)
+    return tri
 
 
 def _mint(lod, row, tri, lo, hi):
     r, g, b = row['rgb'].astype(float).T
-    x, y, z = row['p'].copy().T
+    x, y, _ = row['p'].copy().T
     coat = (lo[0] < -.2) & (hi[0] > .2)
     collar = (lo[1] > 1.25) & (hi[1] > 1.35) & (hi[1] < 1.37)
     band = (lo[1] > 1.05) & (hi[1] < 1.10) & (hi[0] > .08) & (lo[0] < -.08)
@@ -163,7 +216,8 @@ def _mint(lod, row, tri, lo, hi):
     def pleat(p):
         x, y, z = p.T
         fall = smooth(y, 1.026, .797)
-        return np.column_stack((x*(1+.050*fall), y-.037*fall, z*(1+.029*fall)))
+        return np.column_stack((x*(1+.050*fall), y-.021*fall,
+                                z*(1+(.029+.135*smooth(z, -.064, .070))*fall)))
 
     def sleeve(p):
         x, y, z = p.T
@@ -174,20 +228,23 @@ def _mint(lod, row, tri, lo, hi):
 
     grade(row, skirt, pleat)
     grade(row, coat & (abs(x) > .122) & (y < 1.20), sleeve)
-    _close(row, coat, _TRACK, 44.)
+    _close(row, coat, _TRACK, 21.)
     support = tri[coat[tri].all(1)]
-    tri = _sew(row, tri, _fasten(row, support, lod, _TRACK, 44., '758E86'))
+    tri = _tapes(row, tri, coat, lod)
+    tri = _sew(row, tri, _fasten(row, support, lod, _TRACK, 21., '758E86'))
     tri = _tab(row, tri, lod, 1255.)
-    for part in _tapes(row, support, lod):
-        tri = _sew(row, tri, part)
     if lod < 2:
         for side in (-1, 1):
-            welt = np.array([(68, 1077), (74, 1075), (81, 1051), (89, 1024),
-                             (84, 1021), (75, 1050)]) * [side, 1]
+            welt = np.array([(68, 1094), (74, 1092), (81, 1068), (89, 1041),
+                             (84, 1038), (75, 1067)]) * [side, 1]
             tri = _sew(row, tri, _patch(row, support, welt,
                                         [(1., -.5, shell), (.92, 1.5, '557E76'), (.66, 2.9, 'FAF5EB')]))
+    if lod:
+        tri = _waist_seam(row, tri, skirt, .971, .14 if lod == 3 else .03, .36)
+        if lod >= 2:
+            lining = (lo[1] > .76) & (lo[1] < .81) & (hi[1] > 1.01) & ~skirt
+            tri = _waist_seam(row, tri, lining, .872, .18 if lod == 3 else .09, 0.)
     return row, tri
-
 
 
 def _sunflower(row, tri, support, lod):
@@ -213,7 +270,7 @@ def _sunflower(row, tri, support, lod):
 def _pouch(row, support, side, lod):
     y = np.array([1014, 1016, 1021, 1028, 1033, 1041, 1054, 1068, 1082, 1096,
                   1107, 1111, 1113])[:, None]
-    width = np.interp(y, [1014, 1019, 1046, 1090, 1107, 1113], [90, 97, 96, 71, 64, 60])
+    width = np.interp(y, [1014, 1019, 1046, 1090, 1107, 1113], [88, 94, 94, 71, 64, 60])
     u = np.array([0., .04, .26, .53, .74, .90, .95, .982, 1.])
     if lod == 1:
         u, y, width = u[::2], y[::2], width[::2]
@@ -221,15 +278,13 @@ def _pouch(row, support, side, lod):
     # Highlight the returned upper lip and darken the open sloping welt.
     shade = np.interp(u, [0., .04, .90, .95, .982, 1.], [.85, 1., .99, 1.17, .91, .68])
     shade = shade*np.interp(y, [1014, 1019, 1107, 1111, 1113], [.67, .92, 1., 1.09, .8])
-    lift = np.interp(u, [0., .14, .75, .95, 1.], [2., 4., 5., 5.8, .8])
+    lift = np.interp(u, [0., .14, .75, .95, 1.], [2., 4., 5., 5.8, 1.45])
     return _sheet(row, support, (x, y, 0), (0, 0, 1), lift, dye('FEA349')*shade[..., None])
 
 
 def _sun(lod, row, tri, lo, hi):
-    from street_menswear import _seam
-
     r, g, b = row['rgb'].astype(float).T
-    x, y, z = row['p'].copy().T
+    x, y, _ = row['p'].copy().T
     coat = (lo[1] > 1.02) & (lo[1] < 1.03) & (hi[1] > 1.30)
     hood = (lo[1] > 1.19) & (hi[1] < 1.345) & (lo[2] < -.120)
     sleeves = (lo[1] > 1.09) & (hi[1] > 1.29) & (hi[1] < 1.31)
@@ -240,7 +295,7 @@ def _sun(lod, row, tri, lo, hi):
     tri = tri[~retire[tri[:, 0]]]
     denim = row['uv'][:, 0] < 32768
     tint(row, coat | hood, 'FFA044', np.where(r-g < 18, .99, r/249.).clip(.54, 1.06))
-    tint(row, denim & (b > r+22) & (b-r > 39), '6885A7', b/189.)
+    tint(row, denim & (b-r > 39), '6885A7', b/189.)
     tint(row, denim & (b > r+12) & (b-r <= 39), 'A8BBD1', b/251.)
     tint(row, (hi[1] < .18) & (r > b+68), 'FF984A', r/248.)
 
@@ -268,8 +323,8 @@ def _sun(lod, row, tri, lo, hi):
         # Keep the crimped aglets hanging as a unit, clear of the sunflower.
         p = row['p'][cords]
         p[:, 0] -= .031*np.sign(p[:, 0])
-        slide = smooth(p[:, 1], 1.251, 1.186)
-        p[:, 2] += .019 + .0006*slide
+        slide = smooth(p[:, 1], 1.191, 1.119)
+        p[:, 2] += .0047 - .023*slide
         row['p'][cords] = p
     tone = np.clip(g/215., .56, 1.05)
     station = y-.39*(abs(x)-.145)
@@ -281,7 +336,6 @@ def _sun(lod, row, tri, lo, hi):
         for side in (-1., 1.):
             tri = _sew(row, tri, _pouch(row, support, side, lod))
     return row, tri
-
 
 
 def _denim(cut):
@@ -301,15 +355,14 @@ def _denim(cut):
 def _bib(row, support, back, lod):
     """Front and rear bibs rise together out of one joined waist seam."""
     heights = [981, 984, 987, 993, 1004, 1010, 1018, 1027, 1034, 1041, 1056,
-               1074, 1094, 1115, 1137, 1154, 1167, 1171, 1174] if back else [
-                981, 984, 987, 993, 1004, 1010, 1018, 1027, 1034, 1041, 1056,
-                1074, 1094, 1115, 1137, 1154, 1171, 1188, 1205, 1218, 1221, 1224]
-    y = np.r_[heights[:-1:(1, 2, 3, 5)[lod]], heights[-1]][:, None]
+               1074, 1094, 1115, 1137, 1154]
+    heights += [1167, 1171, 1174] if back else [1171, 1188, 1205, 1218, 1221, 1224]
+    y = np.r_[heights[:-1:(1, 2, 3, 3)[lod]], heights[-1]][:, None]
     # Sides meet exactly at ±90 degrees and turn under each arm above the belt.
     opening = np.interp(y, [1027, 1041, 1074, 1115, 1154, 1174] if back else
                         [1027, 1041, 1074, 1115, 1171, 1224],
                         [90., 81., 62., 54., 48., 46.] if back else [90., 78., 61., 53., 45., 46.])
-    v = np.linspace(-1., 1., (29, 19, 11, 7)[lod])
+    v = np.linspace(-1., 1., (29, 19, 11, 9)[lod])
     if lod < 2:
         v = np.r_[-1., -.984, -.964, v[1:-1], .964, .984, 1.]
     a = np.deg2rad(v*opening)
@@ -319,16 +372,19 @@ def _bib(row, support, back, lod):
                     [.68, 1.33, .89, 1., .94, 1.30, .71])
     colour = dye('7796B8')*(fade*edge*top)[..., None]
     out = (np.sin(a), 0, (-1 if back else 1)*np.cos(a))
-    return _denim(_sheet(row, support, (0, y, 0), out, (3., 4., 5.5, 8.)[lod], colour))
+    allowance = (3., 4., 5.5, 8.)[lod] + 2.65*smooth(y, 1077, 1041)
+    return _denim(_sheet(row, support, (0, y, 0), out, allowance, colour))
 
 
 def _strap(row, support, side, lod):
     # The cross sections start just under the brass hooks, roll over the top
     # of the shoulder, then return behind the rear bib. Register to the tee.
-    a = np.linspace(.26, 3.34, (37, 23, 13, 8)[lod])[:, None]
-    u = np.array([-1., -.86, -.75, 0., .75, .86, 1.]) if lod == 0 else np.linspace(-1., 1., (7, 5, 3, 2)[lod])
+    a = np.linspace(.26, 3.34, (37, 23, 15, 12)[lod])[:, None]
+    u = np.linspace(-1., 1., (7, 5, 3, 3)[lod])
+    if lod == 0:
+        u = np.array([-1., -.86, -.75, 0., .75, .86, 1.])
     x = side*(62.+7.*np.sin(a)-13.*smooth(a, 1.60, 2.8)+14.5*u)
-    rise = np.interp(a, [.26, .52, .90, 2.65, 3., 3.34], [7., 7., 3., 3., 6., 7.])
+    rise = np.interp(a, [.26, .52, .90, 1.45, 2.20, 2.65, 3., 3.34], [7., 7., 3., 5., 5., 3., 6., 7.])
     seam = np.interp(abs(u), [0., .75, .86, 1.], [1., .97, 1.35, .68])
     if lod >= 2:
         seam = np.ones_like(u)
@@ -348,7 +404,7 @@ def _chest_pocket(row, support, lod):
     turn = np.interp(y, [1062, 1065, 1067, 1071, 1143, 1146, 1150, 1163, 1166, 1168],
                      [.63, 1.41, .94, 1., .76, 1.35, .96, .91, 1.44, .75])
     stitch = np.interp(abs(u), [0., .775, .80, .84, .93, .97, 1.], [1., .99, .74, 1.25, .9, 1.4, .55])
-    ease = np.interp(y, [1062, 1071, 1143, 1150, 1168], [1., 3., 4., 6., 5.])
+    ease = np.interp(y, [1062, 1071, 1143, 1150, 1168], [2.5, 3.8, 4., 6., 5.])
     return _denim(_sheet(row, support, (x, y+rise, 0), (0, 0, 1), ease+lod,
                          dye('7899BD')*(turn*stitch)[..., None]))
 
@@ -410,6 +466,15 @@ def _daisy(lod, row, tri, lo, hi):
     grade(row, shirt & (row['p'][:, 1] < 1.05), tuck)
     grade(row, sleeves, puff)
     grade(row, denim, trouser)
+    if lod == 3:
+        # The far cut collapses the hip into one thigh-to-waist diagonal.
+        # Restore its horizontal seat seam, keeping both lips with Torso.
+        start = len(u)
+        tri = _seam(row, tri, denim, row['p'][:, 1], [.926], [None, None], np.ones(start))
+        row['w'][start:] = [255, 0, 0, 0]
+        row['j'][start:] = 0
+        denim = row['uv'][:, 0] < 32768
+        shirt = np.r_[shirt, np.zeros(len(row['p'])-start, bool)]
     backing = tri[(shirt | denim)[tri].all(1) & (row['p'][tri, 1].max(1) > .968)]
     top = tri[shirt[tri].all(1)]
     start = len(tri)

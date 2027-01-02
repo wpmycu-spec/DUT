@@ -11,9 +11,10 @@ const joint=Function(read('wedding')+'\nreturn campusJoint')();
 const probe=`
   let actor;
   B.routes=circuits;
+  B.resolve=modelFor;
   B.reset=()=>{releaseActors(true);actor=null};
   B.pose=(model,role,time,travel,x,z,yaw,speed,aim=0,brake,stride=1)=>{
-    const a=actor??(actor={...person(role),size:1.6/1.67,model,cycle:0,phase:1,style:0,gear:0});
+    const a=actor??(actor={...person(role),size:1.6/1.67,model,cycle:0,phase:1,style:0,gear:0,identity:.36});
     a.stride=stride;
     serial++;portraits=nearbyActors=midActors=0;
     prepareActor(a,{x,h:1.65,z},x,0,z,time,1);
@@ -133,6 +134,35 @@ function running(B,cast){
   console.log(cast.pedestrians.length,'runners and coach, minimum ankle angle',minJoint.toFixed(2),
     'degrees, maximum knee angle',maxKnee.toFixed(2),'degrees, peak hip speed',maxSpeed.toFixed(3),'m/s');
 }
+function streetCast(cast){
+  const {routes,resolve}=fixture(cast,require('../assets/world.json').roads);
+  const students=new Set(cast.pedestrians.map(c=>c.key));
+  const cut=c=>c.outfit||c.key;
+  for(const level of ['group','ambient','mobile']){
+    const groups=new Set(),seen=new Set(),staff=[];
+    for(const route of routes)for(const g of route[level]){
+      if(groups.has(g))continue;
+      groups.add(g);
+      const a=resolve(g.agent);
+      if(!students.has(a.key)){
+        assert(!g.friend,'Employee joined a student pair');
+        assert.equal(g.agent.role,a.key==='coach'?2:0);
+        if(a.key!=='coach')assert.equal(g.agent.gear,0);
+        staff.push(a.key);
+        continue;
+      }
+      seen.add(a.key);
+      if(g.friend){
+        const b=resolve(g.friend);
+        assert.notEqual(cut(a),cut(b),'Matching outfits on a pair');
+        assert.notEqual(a.face||a.key,b.face||b.key,'Matching faces on a pair');
+        seen.add(b.key);
+      }
+    }
+    assert.deepEqual(seen,students);
+    assert.deepEqual(staff.sort(),['baker','barista','chef','coach']);
+  }
+}
 function cadence(B,cast){
   const world=require('../assets/world.json');
   const {routes}=fixture(cast,world.roads);
@@ -149,11 +179,13 @@ function cadence(B,cast){
     const slow=rates[0],fast=rates.at(-1);
     assert(slow.rate>(run?155:95)&&fast.rate<(run?200:149),'Unbalanced cadence');
     let minLag=Infinity,maxLag=0,minimumCounter=1;
+    const traces=new Set();
     for(const model of cast.pedestrians)for(const {pace,stride} of [slow,fast]){
       B.reset();
       const ticks=160,period=base*stride/pace;
       const first={Upper:[0,0],Lower:[0,0],Hand:[0,0],Shoe:[0,0]};
       let opposed=0;
+      const trace=[];
       for(let i=0;i<ticks;i++){
         const t=i/ticks,angle=t*2*Math.PI,d=t*period*pace;
         const mesh=B.pose(model,role,1+t*period,d,0,d,0,pace,0,undefined,stride);
@@ -164,7 +196,11 @@ function cadence(B,cast){
           p[0]+=v*Math.cos(angle);p[1]+=v*Math.sin(angle);
         }
         opposed+=+(spread('Hand')*spread('Shoe')<0);
+        if(i%10===0)trace.push(Math.round(1000*spread('Hand')));
       }
+      // Eliminate all differences in identity, speed, height and timing.
+      // A shared coat may not give two people the same arm trajectory.
+      if(pace===slow.pace&&stride===slow.stride)traces.add(trace.join(','));
       // Phase of the first harmonic is less sensitive to where a
       // rounded maximum happens to fall between two samples.
       const peak=k=>Math.atan2(first[k][1],first[k][0]);
@@ -174,6 +210,7 @@ function cadence(B,cast){
       minLag=Math.min(minLag,wait);maxLag=Math.max(maxLag,wait);
       minimumCounter=Math.min(minimumCounter,opposed/ticks);
     }
+    assert.equal(traces.size,cast.pedestrians.length,'Duplicated swing');
     assert(minLag>.012&&maxLag<.086&&minimumCounter>.8,'Rigid or in-phase arms');
     console.log(run?'Run':'Walk',rates.length,'route actors, median',rates[rates.length>>1].rate.toFixed(1),
       'steps per minute, shoulder to wrist',Math.round(minLag*1000),'-',Math.round(maxLag*1000),'ms');
@@ -236,6 +273,7 @@ function attention(B){
   console.log('One passing greeting and',blinks,'blinks in eleven seconds, reduced motion checked');
 }
 loadCharacters().then(cast=>{
+  streetCast(cast);
   const B=fixture(cast);
   bends(B,cast);running(B,cast);cadence(B,cast);pivot(B,cast);attention(B);
 }).catch(e=>{console.error(e);process.exitCode=1});

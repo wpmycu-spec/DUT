@@ -910,7 +910,9 @@ function buildLife(B) {
       const loop=road(path,max(.36,w*.5-.87),busy?34:w<4?91:67,WALK,w>=5.2);
       const staff=errands.get(r.id);
       if(staff&&loop){
-        const solo=loop.group.find(g=>!g.friend&&g.cohort===0);
+        // The fitted terrain and the bare map can seed different pairs.
+        // Some short paths have a solo walker only at a denser setting.
+        const solo=loop.group.find(g=>!g.friend&&g.cohort===0)||loop.group.find(g=>!g.friend);
         if(solo){
           const a=solo.agent;
           a.model=staff;a.female=!staff.male;a.gear=0;
@@ -1504,11 +1506,13 @@ function buildLife(B) {
   // people or floating props during startup. Traffic keeps its own clock.
   let rosters;
   const outfitOf=model=>model.outfit||model.key;
+  const distinctPair=(model,mate)=>!mate||outfitOf(model)!==outfitOf(mate)&&
+    (model.face||model.key)!==(mate.face||mate.key);
   function modelFor(a){
     // The route seed owns the outfit. A player's choice, local or remote,
     // must never change the cast. Only the two NPCs in a pair coordinate.
     if(a.model)return a.model;
-    const mate=a.partner&&outfitOf(modelFor(a.partner));
+    const mate=a.partner&&modelFor(a.partner);
     if(!rosters){
       const list=CampusCast.pedestrians||CampusCast.residents;
       const sport=list.filter(person=>person.face!=='coach'&&/球社|街舞|登山/.test(person.by));
@@ -1522,11 +1526,11 @@ function buildLife(B) {
     for(let group=+(a.role===RUN);group>=0;group--){
       const choices=rosters[group][+a.female],id=a.identity*choices.length;
       const i=Math.floor(id),first=choices[i];
-      if(outfitOf(first)!==mate)return a.model=first;
+      if(distinctPair(first,mate))return a.model=first;
       let count=0;
-      for(const c of choices)if(outfitOf(c)!==mate)count++;
+      for(const c of choices)if(distinctPair(c,mate))count++;
       let k=Math.floor((id-i)*count);
-      for(const c of choices)if(outfitOf(c)!==mate&&k--===0)return a.model=c;
+      for(const c of choices)if(distinctPair(c,mate)&&k--===0)return a.model=c;
     }
     return a.model=rosters[0][+a.female][0];
   }
@@ -1584,7 +1588,12 @@ function buildLife(B) {
     chenzhou: [[1.008,1.008,.969,-.008],[.984,1.015,.982,-.005],[1.077,1.043,1.066,.004]],
     taotao:   [[.961,.714,.837,.001,.110],[.963,.938,.893,.014],[.934,.728,.853,.008,.052]],
     zhixia:   [[.864,.825,.745,.006,.042],[.82,.922,.858,.021],[.797,.72,.785,.024,.061]],
-    yuning:   [[.791,.912,.740,0],[.776,.922,.8,.017],[.746,.84,.777,.01]]
+    yuning:   [[.791,.912,.740,0],[.776,.922,.8,.017],[.746,.84,.777,.01]],
+    'street-coast': [[.997,.930,.957,-.006,.046],[.938,1.002,.991,-.002,.018],[1.061,.900,1.050,.007,.072]],
+    'street-oat':   [[.944,1.042,1.005,-.017],[.880,1.070,.950,.008,-.003],[.925,.878,.997,-.005,.058]],
+    'street-mint':  [[.853,.942,.738,.001,-.018],[.833,.984,.855,.012,-.036],[.853,.882,.739,.007,-.034]],
+    'street-sun':   [[.881,.905,.819,.003,-.014],[.94,.947,.924,.017,-.032],[.877,.812,.814,.007,-.009]],
+    'street-daisy': [[.827,.802,.714,.006,.052],[.759,.924,.87,.02,-.007],[.764,.721,.824,.028,.059]]
   };
   function newActor(model,lod){
     const actor=CampusCast.actor(model.key,{lod});
@@ -1598,7 +1607,8 @@ function buildLife(B) {
       gaze:0,blinkPhase:undefined,motionPhase:0,turn:0,speech:0,smile:0};
     const fit=bagFit[outfitOf(model)]||(model.male?bagFit.chenzhou:bagFit.qinghe);
     const motion=streetMotion[model.key]||model.carriage;
-    return {actor,model,lod,data,fitLod:lod,motion,bags:streetBags[model.outfit],bagFit:fit,turn:0,aim:0,heading:0,
+    const bags=model.outfit&&(streetBags[model.key]||streetBags[model.outfit]);
+    return {actor,model,lod,data,fitLod:lod,motion,bags,bagFit:fit,turn:0,aim:0,heading:0,
       lastStep:0,rootX:0,rootZ:0,contact:false,pivot:0,cruise:1};
   }
   const visibleActors=new Set(),spares=[];
@@ -1839,6 +1849,20 @@ function buildLife(B) {
     }
   }
   const waveTarget=[];
+  // Fitted against the actual 31 mm parasol handle. Each hand mesh has
+  // a different palm width and thumb pivot. The handle stays in its socket
+  // while the wrist (XYZ), palm rotation and finger curl change together.
+  const parasolGrip={
+    qinghe:   [.269,.322,.112,-1.966,-.105,.215,.781],
+    xiacheng: [.276,.308,.094,-1.714, .559,.161,.632],
+    linyue:   [.279,.313,.097,-1.664, .493,.181,.773],
+    yuning:   [.279,.329,.112,-2.060,-.319,.021,.784],
+    chenzhou: [.275,.311,.111,-2.070, .199,.111,1],
+    zhixia:   [.274,.323,.110,-1.940, .072,.064,.834],
+    jiangxu:  [.279,.335,.102,-1.857,-.293,.006,.923],
+    taotao:   [.271,.321,.091,-1.788, .542,.264,.677],
+    wenyu:    [.276,.312,.094,-1.747, .496,.242,.720]
+  };
   function arms(a,frame,local,body,level,season,phase,s,side,rest=0,drive=0,lag=0){
     const ride=a.role===RIDE,run=a.role===RUN;
     const books=a.gear===2&&s===1,free=season===3&&!ride&&!run&&!a.seat&&
@@ -1847,7 +1871,7 @@ function buildLife(B) {
     if(drink||books)handProps(body,a,level,drink,phase);
     if(!a.slot.due)return;
     const {shoulder,wrist,palm}=side;
-    const {model,motion:bearing}=a.slot,male=model.male;
+    const {model,motion:bearing}=a.slot,male=model.male,cut=outfitOf(model);
     const dx=s*(male?.16324:.154);
     point(shoulder,local,dx,.405,0);
     point(pole,local,s*.258,.194,-.034);
@@ -1871,18 +1895,15 @@ function buildLife(B) {
       set3(palm,euler.x,euler.y,euler.z);
       side.grip=.91;
     }else if(books){
-      if(male){
-        point(wrist,local,.239,.135,.157);
-        set3(palm,-1.025,.025,-.078);
-      }else{
-        point(wrist,local,.222,.117,.175);
-        set3(palm,-1.745,.21,-1.04);
-      }
+      // Support the book at its lower outside edge with a neutral wrist.
+      point(wrist,local,male?.239:.236,male?.135:.133,male?.157:.158);
+      set3(palm,-1.025,.025,-.078);
       side.grip=.48;
     }else if(s===1&&a.umbrella){
-      point(wrist,local,.262,.323,.116);
-      set3(palm,-1.571,0,-.25);
-      side.grip=.84;
+      const fit=parasolGrip[cut]||(male?parasolGrip.chenzhou:parasolGrip.zhixia);
+      point(wrist,local,fit[0],fit[1],fit[2]);
+      set3(palm,fit[3],fit[4],fit[5]);
+      side.grip=fit[6];
     }else if(s===1&&a.luggage){
       suitcaseGrip.applyMatrix4(child.copy(frame).invert());
       set3(wrist,suitcaseGrip.x-.016,suitcaseGrip.y+.033,suitcaseGrip.z+.016);
@@ -1890,24 +1911,20 @@ function buildLife(B) {
       set3(palm,.451,0,.41);
       side.grip=.91;
     }else if(drink){
-      point(wrist,local,male?.221:.197,.298+.011*cos(phase),male?.233:.248);
+      const reach=male?.221:cut==='xiacheng'||cut==='taotao'?.219:.224;
+      point(wrist,local,reach,.298+.011*cos(phase),male?.233:.231);
       point(pole,local,.244,.189,.035);
-      if(male)set3(palm,-1.97,-.59,.104);
-      else set3(palm,-2.07,-.52,.05);
+      set3(palm,-1.97,-.59,.104);
       side.grip=.51;
     }else if(free&&(a.style===4||s===-1&&(a.style===1||a.style===2))){
-      if(male){
-        point(wrist,local,.188*s,.111,.123);
-        set3(palm,-.436,-s*.085,-s*.112);
-      }else{
-        point(wrist,local,.142*s,.117,.098);
-        set3(palm,-.036,-s*.107,-s*.304);
-      }
+      const width=male?.188:cut==='yuning'?.198:.178;
+      point(wrist,local,width*s,male?.111:.122,male?.123:.116);
+      set3(palm,-.436,-s*.085,-s*.112);
       side.grip=.32;
     }else{
       // Opposite arm and foot lead. Shorten the backswing on the
       // satchel side and keep the runner's forearm bent, close to the ribs.
-      const sling=s===1&&a.gear===3,cut=outfitOf(model);
+      const sling=s===1&&a.gear===3;
       let swing,flex,elbow,palmX;
       if(run){
         // The elbow leads the return. Bring the hand across the ribs
@@ -1919,8 +1936,8 @@ function buildLife(B) {
         swing=.351+arc*beat+.034*beat*back;
         flex=1.725+.28*(bearing?.bend||0)-.153*back-.029*beat;
         elbow=s*(.21+.012*beat);
-        const wide=cut==='jiangxu'||cut==='chenzhou';
-        palmX=s*(.178-.057*smooth((.475-swing)/.869)+(wide?.064*smooth((swing-.46)/.4):0));
+        const width=!male?.056:cut==='jiangxu'||cut==='chenzhou'?.068:0;
+        palmX=s*(.178-.057*smooth((.475-swing)/.869)+width*smooth((swing-.16)/.73));
       }else if(sling){
         swing=-.042+.174*drive+.089*rest;flex=.455-.043*lag-.067*rest;
         elbow=.224;palmX=.243;
@@ -1932,13 +1949,19 @@ function buildLife(B) {
         const reach=bearing?.arc??1;
         const load=a.umbrella||a.luggage||a.gear===2?.93:1;
         const bias=s*(bearing?.tilt||0);
-        swing=.038+(.341+.011*(a.style%3))*load*reach*(1+.62*bias)*drive+rest*(.075-.018*s);
-        flex=.277+.44*(bearing?.bend||0)-.032*drive-.117*lag-rest*(.058+.019*s)+.18*bias;
+        swing=.038+(.341+.011*(a.style%3))*load*reach*(1+.62*bias)*drive+rest*(.081-.014*s);
+        flex=.277+.44*(bearing?.bend||0)-.032*drive-.117*lag-rest*(.086+.013*s)+.18*bias;
         // Clear the overshirt at the elbow and turn the fingertips away
         // from the forward fold of the flowered skirt.
-        const coat=cut==='chenzhou';
-        elbow=s*(coat?.212:.19);
-        palmX=s*((coat?.236:.205)-.017*drive*drive+.005*lag-.008*rest);
+        const skirt=cut==='yuning'||cut==='qinghe'||cut==='barista';
+        elbow=s*(cut==='wenyu'?.228:male?.212:skirt?.215:.194);
+        palmX=s*((male?.236:skirt?.237:.209)-.017*drive*drive+.005*lag-.008*rest);
+        if(rest){
+          // At rest the stride no longer pushes fabric outwards. Bring
+          // the elbow back under the shoulder as the palm drops.
+          elbow+=(s*(cut==='chenzhou'?.212:.19)-elbow)*rest;
+          palmX+=(s*(cut==='chenzhou'?.228:.197)-palmX)*rest;
+        }
       }
       const fore=swing-flex;
       const upper=sqrt(.216**2-(elbow-dx)**2),lower=sqrt(.258**2-(palmX-elbow)**2);

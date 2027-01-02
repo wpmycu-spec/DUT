@@ -11,6 +11,43 @@ python -B tools/qinghe/cast_cards.py --out review/cards --sheet
 python -B tools/qinghe/gallery.py review/cards review/Characters.html
 ```
 
+## 校园路人
+
+[查看 25 套造型的等比例游戏实渲图](../../docs/images/campus-pedestrians.jpg)
+
+室外学生池共 25 种造型。9 款沿用学生原装，另有 11 套场景人物便装和 5 套学生新装。场景人物只提供肖像和发型，服装与骨架取自日常衣版。原来的工作服、典礼服及专属头饰留在场景档案中。第五食堂、在水一方、第七食堂北侧各有一位穿原制服的工作人员，使用现有的单人步行位置。低密度下部分位置会隐藏。跑道教练保留原安排。
+
+路人由路线种子决定。只有结伴的两个路人会互相错开脸型和衣版，玩家本地或联机选角都不参与筛选。13 个玩家槽位、存档和网络外观编码保持原样。
+
+| 新装编号 | 肖像 | 衣版 | 日常造型 |
+| --- | --- | --- | --- |
+| guard / graduate | 程砚、男毕业生 | 林越 | 赤茶、深蓝运动衫与短裤 |
+| coach / chef | 陆骁、何师傅 | 文屿 | 松绿、雾蓝拼色风衣与工装裤 |
+| shirt / groom | 顾然、新郎 | 陈舟 | 焦糖、旷野绿双袋衬衫 |
+| barista / baker | 秋苒、麦芮 | 桃桃 | 海蓝、莓紫星章夹克 |
+| guardF / bride | 苏岚、闻樱 | 知夏 | 豆绿、丁香针织开衫与牛仔裤 |
+| alumna | 书瑶 | 予宁 | 珊瑚碎花连衣裙 |
+| coast / oat | 林越、陈舟 | 江叙、文屿 | 棕榈衬衫、燕麦色连帽卫衣 |
+| mint / sun / daisy | 夏橙、晴禾、予宁 | 晴禾、夏橙、知夏 | 薄荷绿运动套装、向日葵罩衫、雏菊牛仔背带裤 |
+
+`assets/pedestrians.cast` 只保存相对 `assets/campus.cast` 的差异，按首次可见的精度解码。日常构建用仓库中的两份包即可。改过主角色包时也要重做差异包，构建脚本会核对主包的 SHA-256。变更拓扑后先按新网格复核发束分界、裁片、颈圈和骨骼索引。
+
+单独重做便装时，在仓库根目录运行以下命令。使用 Python 3.12、NumPy 2、Pillow、meshoptimizer 0.2.30a0 和 Node.js 24。这里使用的 [Midolan Atelier Skills](https://github.com/Asakitan/midolan-atelier-skills/tree/bb17ec519b8ba65817f1a81504ebd23a53aae639) 包含发束、表面和运动校验工具。旧版基础雕刻流程的版本号见下文。
+
+```bash
+mkdir -p review
+git clone https://github.com/Asakitan/midolan-atelier-skills.git review/street-atelier
+git -C review/street-atelier checkout --detach bb17ec519b8ba65817f1a81504ebd23a53aae639
+ATELIER_HOME="$PWD/review/street-atelier" python3 -B tools/qinghe/street.py assets/pedestrians.cast
+node tests/pedestrian_outfits.cjs
+node tests/campus_life_motion.cjs
+node tests/crowd_pose.cjs
+node tests/people.cjs
+python3 -B tools/build.py --try
+```
+
+`street.py` 中的 `CUTS` 和 `LOOKS` 管理肖像和版型的配对。`street_fit.py` 沿颈口向下颌投射射线，按实际交点调整接缝。男装、女装和发型的制作脚本分别以 `street_menswear`、`street_womenswear`、`street_hair` 开头。路人的摆臂节奏、持物、背包和停步由 `src/life.js` 驱动，手指、裙摆、头发和足底约束在 `src/campus_pose.js` 中解算。
+
 ## 重新制作脸部和眼睛
 
 [脸部拟合](fit_faces.py)以每人自己的眼球中心平面为零点。夏橙的眼眶、眼球、眉睫、鬓发、下颌和隐藏的颈圈共同调整。保持 UV 边界、关节权重、顶点数和索引不变。四档使用同一变形场，法向按局部导数的逆转置传递。[虹膜绘制](cast_eyes.cjs)在原有极角坐标中生成晶状高光和瞳孔，眼神运动使用 `src/campus_cast.js` 的对应球面采样。
@@ -80,6 +117,8 @@ read -ra keys <<< "$(cd tools/qinghe && python -c 'from cast import CAST, STAFF;
 atelier_blender tools/qinghe/sculpt.py -- "$out" export "${keys[@]}"
 python tools/qinghe/cards.py "$out" --all --panels --ruler --head --profiles --album
 python tools/qinghe/pack.py "$out" "$work/project/assets/campus.cast"
+git -C "$ATELIER_HOME" worktree add --detach "$work/street-atelier" bb17ec519b8ba65817f1a81504ebd23a53aae639
+ATELIER_HOME="$work/street-atelier" python -B tools/qinghe/street.py "$work/project/assets/pedestrians.cast"
 python tools/midolan/card.py "$out/midolan"
 python tools/qinghe/gallery.py "$out" "$work/Characters.html"
 python -B tools/build.py --campus-cast --out "$work/Play.html"

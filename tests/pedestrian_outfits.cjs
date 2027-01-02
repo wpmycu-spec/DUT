@@ -72,6 +72,7 @@ function verify(cast){
   assert(!('look' in cast.pedestrians.find(p=>p.key===key)));
   assert.equal(cast.mortarboard(key),null);
   assert.equal(!!s.hair,hats.has(face)||id in variants);
+  assert.equal(!!s.fabric,['guard','graduate','guardF','bride','sun','daisy'].includes(id),key+' fabric atlas');
   const actor=cast.actor(key),original=cast.actor(face),pattern=cast.actor(outfit);
   const body=actor.mesh.children[0],portrait=original.mesh.children[0],base=pattern.mesh.children[0];
   assert.equal(body.material.map,portrait.material.map);
@@ -82,6 +83,7 @@ function verify(cast){
   const shader={uniforms:{},vertexShader:'',fragmentShader:'#include <map_fragment>'};
   body.material.onBeforeCompile(shader);
   if(s.fabric)assert.equal(shader.uniforms.castFabric.value,base.material.map);
+  assert.equal(shader.uniforms.castBrow.value,['coach','shirt'].includes(id)?.00355:0);
   let previous=Infinity;
   for(let lod=0;lod<4;lod++){
    for(const a of [actor,original,pattern])a.level(lod);
@@ -90,6 +92,14 @@ function verify(cast){
    const [n,m]=s.body[lod],first=head+hair,label=key+' LOD'+lod;
    assert.equal(g.index.count,faces+locks+m);
    assert.equal(v.position.count,first+n);
+   // A neutral UV uses the white texel on the portrait atlas. Denim
+   // and stitched fabric must use the garment atlas at the same time.
+   if(lod===0){
+    const uv=v.uv.array;
+    let textured=false;
+    for(let i=first;i<first+n;i++)if(uv[2*i]!==32768||uv[2*i+1]!==1638){textured=true;break}
+    assert.equal(textured,!!s.fabric,key+' UV channel');
+   }
    assert(g.index.count<previous,label);previous=g.index.count;
    const unchanged=s.hair?head:first;
    for(const [k,a] of Object.entries(v)){

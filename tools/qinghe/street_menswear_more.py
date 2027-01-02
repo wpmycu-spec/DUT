@@ -17,7 +17,14 @@ def _palm(lod):
                (0, 0, 16, 11, 22, -6), (0, 0, -12, 0, -14, -17),
                (0, 0, 12, 1, 15, -15), (0, 0, -2, 15, -13, 15),
                (0, 0, 6, 17, 14, 13)]
-    t = np.linspace(0, 1, (5, 3, 3)[lod])[None, :, None]
+    if lod == 2:
+        # A broad four-lobed crown and a tapered trunk survive at mid-distance.
+        points = [[-9, -39], [-1, -39], [-3, 1], [3, 1], [0, 0], [-21, -5],
+                  [-11, 7], [-7, 13], [0, 6], [12, 14], [10, 6], [21, -6],
+                  [12, -2], [13, -14], [0, -4], [-13, -14], [-11, -3]]
+        fan = [[4, i+1, i] for i in range(5, 16)]
+        return np.array(points), np.array([[0, 1, 2], [1, 3, 2], *fan, [4, 5, 16]])
+    t = np.linspace(0, 1, (5, 3)[lod])[None, :, None]
     a, b, c = np.array(strokes).reshape(-1, 3, 2).transpose(1, 0, 2)[:, :, None, :]
     mid = (1-t)**2*a+2*t*(1-t)*b+t*t*c
     dx, dy = ((1-t)*(b-a)+t*(c-b)).transpose(2, 0, 1)
@@ -29,7 +36,7 @@ def _palm(lod):
     return p.reshape(-1, 2), (left+[0, 1, 2, 1, 3, 2]).reshape(-1, 3)
 
 
-def _print(row, tri, support, lod, patterns, direction):
+def _stamp(row, tri, support, lod, patterns, direction):
     """Wrap the motifs around the front, back and curved sleeve panels.
 
     Sample the supporting triangle's normals and bone weights at each stroke.
@@ -77,7 +84,11 @@ def _coast(lod, row, tri):
     tri = tri[(tri[:, 0] < pins) | (tri[:, 0] >= sleeve)]
     tint(row, outer, 'becfc3', np.clip(.65+.35*g/66., .65, 1.12))
     tint(row, (i >= buttons) & (i < pocket), 'e3cc9c', np.clip(.67+g/220., .56, 1.1))
-    tint(row, i >= jeans, 'dac6a9', np.clip(.34+.66*g/133., .66, 1.12))
+    # Sand-coloured cotton replaces stonewashed denim. Keep the shading
+    # on the knee folds and side seam, and sample the plain cloth swatch.
+    row['uv'][i >= jeans] = [32768, 1638]
+    tint(row, i >= jeans, 'dbc6ae', np.clip(.46+.54*g/133., .69, 1.08))
+    tint(row, (i >= collar) & (i < pins), 'acbfaf', np.clip(.69+.31*g/61., .68, 1.13))
     tint(row, shoe, 'f0ebe2', np.clip(.77+.23*g/65., .68, 1.04))
 
     def roomy(p):
@@ -94,14 +105,20 @@ def _coast(lod, row, tri):
         calf = smooth(y, .65, .37)
         return p+np.stack(((x-.079*np.clip(x/.03, -1., 1.))*.075*calf, 0*y, z*.055*calf), 1)
 
+    def lining(p):
+        x, y, z = p.T
+        back = smooth(z, -.04, -.073)*smooth(y, 1.314, 1.364)
+        return p+np.stack((0*x, -.003*back, .0045*back), 1)
+
     grade(row, outer, roomy)
+    # Tuck the reverse side of the yoke under the turned collar.
+    grade(row, (i >= a) & (i < buttons) & (row['n'][:, 2] > .31), lining)
     grade(row, i >= jeans, wide)
     if lod == 3:
         return tri
     body = (i >= a) & (i < buttons)
     breast = (i >= pocket) & (i < collar)
-    sleeves = (i >= sleeve) & (i < arms)
-    front = [(-102, 1271, .80, -.22), (93, 1236, .86, .27),
+    front = [(-102, 1280, .80, -.22), (93, 1236, .86, .27),
              (-78, 1198, .96, -.27), (68, 1151, .79, .32),
              (-86, 1078, .86, -.03), (98, 1026, 1., .09),
              (-105, 919, 1., -.19), (115, 916, .79, .28)]
@@ -110,14 +127,15 @@ def _coast(lod, row, tri):
             (-68, 1111, .92, -.31), (34, 1083, .97, .24),
             (-102, 989, .89, .07), (104, 1024, .82, -.23),
             (-15, 964, .99, .31), (-76, 887, .94, -.24), (83, 902, .76, .11)]
-    tri = _print(row, tri, tri[(body | breast)[tri].all(1)], lod, front, (0, 0, 1))
-    backs = np.flatnonzero((tri[:, 0] >= a) & (tri[:, 0] < buttons))
-    tri = _print(row, tri, tri[backs], lod, back, (0, 0, -1))
     sides = tri[(tri[:, 0] >= sleeve) & (tri[:, 0] < arms)]
+    backs = tri[body[tri].all(1)]
+    tri = _stamp(row, tri, tri[(body | breast)[tri].all(1)], lod, front, (0, 0, 1))
+    tri = _stamp(row, tri, backs, lod, back, (0, 0, -1))
     for side in (1, -1):
-        stamps = [(187*side, 1219, .89, .15*side), (159*side, 1300, .72, -.11*side)]
-        tri = _print(row, tri, sides, lod, stamps, (0, 0, 1))
-        tri = _print(row, tri, sides, lod, [(-2, 1190, .96, -.27)], (side, 0, 0))
+        stamps = [(192*side, 1213, .89, .15*side), (163*side, 1297, .72, -.11*side)]
+        tri = _stamp(row, tri, sides, lod, stamps, (0, 0, 1))
+        tri = _stamp(row, tri, sides, lod, [(-2, 1190, .96, -.27)], (side, 0, 0))
+        tri = _stamp(row, tri, sides, lod, [(177*side, 1225, .86, .18*side)], (0, 0, -1))
     return tri
 
 
@@ -150,10 +168,12 @@ def _cords(row, tri, lod):
                   [0, .08, .105, .34, .64, .83, .93, 1],
                   [0, .09, .14, .66, 1])[lod])[:, None]
     for side in (1, -1):
-        x = side*(.045-.006*v+.0015*np.sin(v*5))+u*(.0047-.0009*(v > .09))
-        y = 1.151+.007*side+v*(.199-.007*side)
+        radius = .0038+.0008*(v < .095)-.0012*smooth(v, .02, 0)
+        x = side*(.043-.005*v+.0021*np.sin(v*5))+.0019*(1-v)+u*radius
+        y = 1.151+.005*side+v*(.199-.005*side)+.002*u*u*(1-v)**12
         z = .114+.013*smooth(y, 1.31, 1.165)+.0026*(1-u*u)
-        tip = np.where(v[..., None] < .095, dye('85776a'), dye('fff4de'))
+        tip = np.where(v[..., None] < .095, dye('9e8b73'), dye('fff4de'))
+        tip *= (1.+.17*np.exp(-((v-.084)/.011)**2))[..., None]
         tri = _panel(row, tri, x, y, z, tip*(1.04-.25*u*u)[..., None])
     return tri
 
@@ -166,14 +186,27 @@ def _oat(lod, row, tri):
     coat = (i >= a) & (i < pants) & ~((y > 1.35) & (r-g > 40) & (r-g < 77))
     leg = (i >= pants) & (i < hood) & (r-g < 30)
     cowl = (i >= hood) & (i < pockets)
-    toggles = cowl & (abs(x) > .066) & (z > .086) & (y < 1.364)
-    tri = tri[((tri[:, 0] < pockets) | (tri[:, 0] >= boots)) & ~toggles[tri].all(1)]
+    # Only retire the two cord stops. The old hood itself wraps around
+    # those eyelets, so a spatial cut would leave holes in the side folds.
+    keep = (tri[:, 0] < pockets) | (tri[:, 0] >= boots)
+    if lod < 2:
+        left, seam, right = ((27682, 27919, 28137), (5567, 5603, 5677))[lod]
+        keep &= (tri[:, 0] < left) | ((tri[:, 0] >= seam) & (tri[:, 0] < right))
+        keep |= tri[:, 0] >= boots
+    tri = tri[keep]
     shade = np.where(r-g > 75, .38+.62*r/248., .85+.15*g/71.)
+    # Merge the zip's old centre line back into the fleece below the neck.
+    middle = coat & (abs(x) < .011) & (z > .085) & (y < 1.281)
+    shade[middle] = np.where(y[middle] > .919, .986, .94)
+    row['n'][middle] = unit(np.column_stack((x[middle]*5., .06*np.sin(23*y[middle]),
+                                            np.ones(middle.sum()))))
     tint(row, coat, 'fae8d2', shade)
     tint(row, cowl, 'f9e6cd', np.clip(.29+.71*g/72., .65, 1.08))
     tint(row, leg, '707659', np.clip(.21+.79*g/74., .56, 1.13))
     tint(row, i >= boots, 'f3e9d6', np.clip(.55+.45*r/197., .71, 1.08))
     tint(row, (i >= boots) & (g < 92), '536553', np.clip(.48+.52*g/60., .73, 1.13))
+    laces = (i >= boots) & (g < 92) & (y > .059) & (z > .046)
+    tint(row, laces, 'fff5e1', np.clip(.57+.43*g/62., .68, 1.1))
 
     def fleece(p):
         x, y, z = p.T
@@ -190,9 +223,17 @@ def _oat(lod, row, tri):
         calf = smooth(y, .78, .48)*smooth(y, .17, .25)
         dx = (x-.087*np.clip(x/.03, -1., 1.))*.133*calf
         dz = (z+.009)*.123*calf
-        return p+np.stack((dx, -.032*smooth(y, .39, .159), dz), 1)
+        return p+np.stack((dx, -.036*smooth(y, .39, .159), dz), 1)
+
+    def hood_fold(p):
+        x, y, z = p.T
+        # Turn the lower corner into the throat seam. This covers the
+        # underside of the hood when seen from the opposite shoulder.
+        fold = smooth(z, .050, .089)*smooth(y, 1.38, 1.322)
+        return p+np.stack((0*x, 0*y, -.016*fold), 1)
 
     grade(row, coat, fleece)
+    grade(row, cowl, hood_fold)
     grade(row, leg, jogger)
     support = tri[coat[tri].all(1)]
     x, y, z = row['p'].T

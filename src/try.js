@@ -167,6 +167,7 @@ async function startStreetPreview(){
  const node=dom('media-cast'),url=node?.textContent;
  if(!url||url.length!==Number(node.dataset.size))throw Error('校园角色文件不完整');
  const clothes=dom('media-wardrobe');
+ if(!clothes?.textContent||clothes.textContent.length!==Number(clothes.dataset.size))throw Error('校园便装文件不完整');
  CampusCast.receive(url,null,clothes.textContent);
  node.remove();clothes.remove();
  if(!await CampusCast.load())throw Error('校园角色载入失败');
