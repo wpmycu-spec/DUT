@@ -241,7 +241,7 @@ function writeCampusPose(matrices,inverses,out){
 
 // Source actions are measured in the older campus rig. Only contact points
 // are absolute. Segment lengths, joint axes and rest angles come from the fit.
-function createCampusPose(T,names,anchors,source,top,geometry,hairSource=source){
+function createCampusPose(T,names,anchors,source,top,geometry,hairSource=source,key=source){
  const vector=()=>new T.Vector3(),quat=()=>new T.Quaternion();
  const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
  function smooth(x){x=clamp(x,0,1);return x*x*(3-2*x)}
@@ -284,6 +284,7 @@ function createCampusPose(T,names,anchors,source,top,geometry,hairSource=source)
  const pony=hairSource==='qinghe'||hairSource==='alumna';
  const long=pony||hairSource==='gentian'||hairSource==='zhixia'||hairSource==='yuning'||hairSource==='bride';
  const hiker=source==='wenyu'&&!!m.YokeL;
+ const hoodie=key==='street-oat';
  const court=hiker||source==='linyue'&&!!m.YokeL;
  const tailored=source==='jiangxu'||source==='chenzhou'||source==='groom';
  const warmUp=source==='taotao',shorts=source==='xiacheng'||warmUp;
@@ -497,8 +498,10 @@ function createCampusPose(T,names,anchors,source,top,geometry,hairSource=source)
     const low=smooth((.114-wrist.y)/.127)*smooth((.14-Math.abs(wrist.z))/.074);
     let shift=s*delta.copy(side.socket).sub(hip).applyQuaternion(inverse).x-halfHip;
     if(side.contact)shift=Math.max(shift,s*delta.copy(side.socket).lerp(side.knee,.445).sub(hip).applyQuaternion(inverse).x-halfHip);
-    // Clear the projecting cargo pocket as the first stride begins.
-    end.x+=s*low*(clamp(shift*1.7,0,.039)+(hiker?.008:0))/arm.b;
+    // The sweatpants only need clearance for the thigh itself. Leave
+    // space for the projecting cargo pockets on the original outfits.
+    const room=hoodie?clamp(shift*.44,0,.015):clamp(shift*1.7,0,.039);
+    end.x+=s*low*(room+(hiker?.008:0))/arm.b;
     end.normalize();
    }
    if(warmUp){

@@ -100,8 +100,10 @@ class Wardrobe:
         from street_fit import Collar
         face, outfit = LOOKS[key] if key in LOOKS else (key, CUTS[key])
         src = self.src
-        fit = Collar(src, face, outfit)
+        fit = Collar(src, face, outfit, shorten=.012 if key == 'oat' else 0.)
         style = self.styles[key] = dict(face=face, outfit=outfit, shift=fit.shift, body=[])
+        if fit.shorten:
+            style['shorten'] = fit.shorten
         if key in UNCOVER or key in LOOKS:
             style['hair'] = []
         start = len(self.data)

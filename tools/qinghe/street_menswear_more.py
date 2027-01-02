@@ -178,6 +178,47 @@ def _cords(row, tri, lod):
     return tri
 
 
+def _far_sleeves(row, tri, coat):
+    # The far shell lost its elbows in simplification. Recut each sleeve
+    # within the same vertex budget, from the wrist up to the shoulder.
+    # Each row gives centre XYZ, width and depth radii, in millimetres.
+    rings = np.array([[202, 866, 19, 34, 36], [201, 936, 9, 45, 54],
+                      [187, 1076, -13, 40, 59], [176, 1174, -9, 36, 61],
+                      [140, 1301, -4, 59, 66]])
+    x, y, z, rx, rz = rings.T[:, :, None]
+    a = np.arange(6)*np.pi/3
+    u, v = np.cos(a), np.sin(a)
+    points = np.stack((x+rx*u, y-u*np.array([3, 5, 2, 3, 10])[:, None], z+rz*v), 2)
+    points = np.vstack((points.reshape(-1, 3), [86, 1368, -4]))*.001
+    edge = np.arange(30)
+    nxt = edge+1-(edge % 6 == 5)*6
+    above = np.minimum(edge+6, 30)
+    faces = np.vstack((np.column_stack((edge, above, nxt)),
+                       np.column_stack((nxt, above, above[nxt]))[:24]))
+    p, q, r = points[faces].transpose(1, 0, 2)
+    n = np.zeros_like(points)
+    for ids in faces.T:
+        np.add.at(n, ids, np.cross(q-p, r-p))
+    n = unit(n)
+    for s, upper, lower, cap, yoke in [(1, 5, 6, 27, 29), (-1, 16, 17, 28, 30)]:
+        old = coat & np.isin(row['j'][:, 0], [upper, lower, cap, yoke])
+        ids = np.flatnonzero(old)[:len(points)]
+        tri = tri[~old[tri].any(1)]
+        row['p'][ids] = points*[s, 1, 1]
+        row['n'][ids] = n*[s, 1, 1]
+        row['uv'][ids] = [32768, 1638]
+        row['rgb'][ids] = np.rint(dye('fae8d2')*(.97+.048*n[:, 1, None])).clip(0, 255)
+        ring = np.arange(len(ids))//6
+        row['j'][ids] = np.array([[lower, 0, 0, 0], [lower, 0, 0, 0],
+                                  [lower, upper, 0, 0], [upper, cap, 0, 0],
+                                  [cap, yoke, upper, 0], [yoke, 0, 0, 0]])[ring]
+        row['w'][ids] = np.array([[255, 0, 0, 0], [255, 0, 0, 0],
+                                  [142, 113, 0, 0], [222, 33, 0, 0],
+                                  [108, 85, 42, 20], [153, 102, 0, 0]])[ring]
+        tri = np.vstack((tri, ids[faces[:, ::s]].astype('u4')))
+    return tri
+
+
 def _oat(lod, row, tri):
     a, pants, hood, pockets, zips, boots = HIKE[lod]
     i = np.arange(len(row['p']))
@@ -210,13 +251,33 @@ def _oat(lod, row, tri):
 
     def fleece(p):
         x, y, z = p.T
-        side = smooth(abs(x), .145, .173)
+        u = abs(x)
+        side = smooth(u, .145, .173)
         rib = smooth(y, 1.12, .889)*(1-side)
         cuff = side*smooth(y, .88, .94)*smooth(y, 1.28, 1.09)
         full = smooth(y, 1.32, 1.17)*smooth(y, .893, .983)
-        dx = .005*np.clip(x/.03, -1., 1.)*cuff+x*.022*rib
-        dz = z*(.061*full+.029*rib+.076*cuff)
-        return p+np.stack((dx, -.023*rib, dz), 1)
+        # Slope the shoulder from the collar to the rounded sleeve crown.
+        # Keep the yoke, cap and underarm on one continuous cutting line.
+        crown = smooth(y, 1.075, 1.248)
+        shoulder = smooth(u, .084, .201)*smooth(y, 1.146, 1.334)
+        underarm = smooth(u, .065, .145)*smooth(y, 1.040, 1.185)*smooth(y, 1.33, 1.196)
+        inset = .013*smooth(u, .116, .214)*crown
+        inset += .0034*np.exp(-((u-.202)/.014)**2-((y-1.331)/.022)**2)
+        inset += .004*smooth(u, .164, .229)*smooth(y, .910, 1.068)*(1-crown)
+        # Let the fleece fall over the waist. Taper it back to the ribbing,
+        # leaving the inner arm and the wrist opening free to swing.
+        flank = smooth(u, .053, .129)*smooth(u, .160, .128)
+        flare = flank*smooth(y, .916, .990)*smooth(y, 1.211, 1.117)
+        # Gather the knit toward the forearm. Keep both cuff rings and
+        # the wrist skin on the original lower-arm attachment.
+        knit = smooth(u, .151, .168)*smooth(y, .907, .874)
+        turn = smooth(u, .15, .168)*smooth(y, .93, .909)*smooth(y, .877, .898)
+        gather = .245*knit if lod < 2 else 0
+        dx = np.sign(x)*(.009*flare-inset+gather*(.202-u)-.004*turn)+x*.022*rib
+        dy = -.023*rib-.016*shoulder-.017*underarm-(.005 if lod < 2 else .004)*knit
+        dz = z*(.061*full+.029*rib+.076*cuff-.047*shoulder)
+        dz += gather*(.019-z)
+        return p+np.stack((dx, dy, dz), 1)
 
     def jogger(p):
         x, y, z = p.T
@@ -233,8 +294,16 @@ def _oat(lod, row, tri):
         return p+np.stack((0*x, 0*y, -.016*fold), 1)
 
     grade(row, coat, fleece)
+    # Ease the hard horizontal crease below the old shell yoke.
+    x, y, z = row['p'].T
+    soft = smooth(abs(x), .033, .102)*smooth(abs(x), .155, .116)
+    soft *= smooth(y, 1.086, 1.165)*smooth(y, 1.262, 1.195)
+    row['n'][coat, 1] *= 1-.65*soft[coat]
+    row['n'][coat] = unit(row['n'][coat])
     grade(row, cowl, hood_fold)
     grade(row, leg, jogger)
+    if lod == 3:
+        tri = _far_sleeves(row, tri, coat)
     support = tri[coat[tri].all(1)]
     x, y, z = row['p'].T
     station = z+.012-.019*smooth(y, .26, .65)

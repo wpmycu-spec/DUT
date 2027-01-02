@@ -1590,7 +1590,7 @@ function buildLife(B) {
     zhixia:   [[.864,.825,.745,.006,.042],[.82,.922,.858,.021],[.797,.72,.785,.024,.061]],
     yuning:   [[.791,.912,.740,0],[.776,.922,.8,.017],[.746,.84,.777,.01]],
     'street-coast': [[.997,.930,.957,-.006,.046],[.938,1.002,.991,-.002,.018],[1.061,.900,1.050,.007,.072]],
-    'street-oat':   [[.944,1.042,1.005,-.017],[.880,1.070,.950,.008,-.003],[.925,.878,.997,-.005,.058]],
+    'street-oat':   [[.953,1.058,.995,-.011,-.009],[.880,1.070,.950,.008,-.003],[.985,.856,1.021,-.002,.059]],
     'street-mint':  [[.853,.942,.738,.001,-.018],[.833,.984,.855,.012,-.036],[.853,.882,.739,.007,-.034]],
     'street-sun':   [[.881,.905,.819,.003,-.014],[.94,.947,.924,.017,-.032],[.877,.812,.814,.007,-.009]],
     'street-daisy': [[.827,.802,.714,.006,.052],[.759,.924,.87,.02,-.007],[.764,.721,.824,.028,.059]]
@@ -1951,16 +1951,23 @@ function buildLife(B) {
         const bias=s*(bearing?.tilt||0);
         swing=.038+(.341+.011*(a.style%3))*load*reach*(1+.62*bias)*drive+rest*(.081-.014*s);
         flex=.277+.44*(bearing?.bend||0)-.032*drive-.117*lag-rest*(.086+.013*s)+.18*bias;
-        // Clear the overshirt at the elbow and turn the fingertips away
-        // from the forward fold of the flowered skirt.
-        const skirt=cut==='yuning'||cut==='qinghe'||cut==='barista';
-        elbow=s*(cut==='wenyu'?.228:male?.212:skirt?.215:.194);
-        palmX=s*((male?.236:skirt?.237:.209)-.017*drive*drive+.005*lag-.008*rest);
-        if(rest){
-          // At rest the stride no longer pushes fabric outwards. Bring
-          // the elbow back under the shoulder as the palm drops.
-          elbow+=(s*(cut==='chenzhou'?.212:.19)-elbow)*rest;
-          palmX+=(s*(cut==='chenzhou'?.228:.197)-palmX)*rest;
+        if(model.key==='street-oat'){
+          // The sweatshirt shares a rig with the hiking jacket. Its pocket
+          // is in front, so let the upper arm fall alongside the ribs.
+          elbow=s*(.205-.004*rest);
+          palmX=s*(.214-.007*drive*drive+.002*lag-.021*rest);
+        }else{
+          // Clear the overshirt at the elbow and turn the fingertips
+          // away from the forward fold of the flowered skirt.
+          const skirt=cut==='yuning'||cut==='qinghe'||cut==='barista';
+          elbow=s*(cut==='wenyu'?.228:male?.212:skirt?.215:.194);
+          palmX=s*((male?.236:skirt?.237:.209)-.017*drive*drive+.005*lag-.008*rest);
+          if(rest){
+            // At rest the stride no longer pushes fabric outwards. Bring
+            // the elbow back under the shoulder as the palm drops.
+            elbow+=(s*(cut==='chenzhou'?.212:.19)-elbow)*rest;
+            palmX+=(s*(cut==='chenzhou'?.228:.197)-palmX)*rest;
+          }
         }
       }
       const fore=swing-flex;

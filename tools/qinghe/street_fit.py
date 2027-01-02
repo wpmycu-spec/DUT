@@ -67,8 +67,26 @@ def position_keys(xyz):
     return np.ascontiguousarray(xyz).view('V24').ravel()
 
 
+def tuck_hoodie_neck(row, tri, bridge, faces):
+    # The far hood has an inward fold below the borrowed front edge.
+    # Sample the full edge so its centre also reaches into the fabric.
+    p = bridge['p']
+    front = (bridge['j'][:, 0] == 0) & (p[:, 2] > .04)
+    a, b = p[front]
+    origin = np.linspace(a, b, 65)
+    ray = np.broadcast_to((0., -1., 0.), origin.shape)
+    depth, _, _ = first_hit(origin, ray, row['p'], tri)
+    if not np.isfinite(depth).all() or depth.max() > .05:
+        raise ValueError('Check far hoodie throat')
+    height = np.zeros(len(p))
+    height[front] = -depth.max() - .0025
+    affected = np.zeros(len(p), dtype=bool)
+    affected[faces[front[faces].any(1)]] = True
+    normals(bridge, faces, affected, height[affected])
+
+
 class Collar:
-    def __init__(self, src, face, outfit):
+    def __init__(self, src, face, outfit, shorten=0.):
         self.face = jaw(src, face)
         self.donor = jaw(src, outfit)
         body, tri = src.part(outfit, 2, 0)
@@ -76,10 +94,15 @@ class Collar:
         # Least-squares vertical registration. Keep the same integer offset
         # at every tier; a change of camera must never move the eyes.
         shift = (underside(rim, self.donor)-underside(rim, self.face)).mean()
-        self.shift = round(shift * src.meta['step']) / src.meta['step']
+        step = src.meta['step']
+        self.shorten = round(shorten * step) / step
+        self.shift = round(shift * step) / step - self.shorten
         # The coarse meshes sometimes weld a collar to the neck. Transfer
         # the L0 boundary by its surviving bind points, not coarse adjacency.
-        self.neck = position_keys(body['p'][component(body['paint'] == 1, tri)])
+        skin = body['p'][component(body['paint'] == 1, tri)]
+        self.neck = position_keys(skin)
+        self.base = skin[:, 1].min()
+        self.chin = rim[:, 1].min() - .007
         self.outfit = outfit
         self.bridge = None
         # The far windbreaker has no neck at all. Keep the next tier's
@@ -102,9 +125,17 @@ class Collar:
         throat = (abs(x) < .065) & (abs(z) < .068) & (follow > .18)
         if throat.any():
             q = p[throat]
-            height = underside(q, self.face) + self.shift - underside(q, self.donor)
+            height = underside(q, self.face) + self.shift + self.shorten - underside(q, self.donor)
             t = np.clip((follow[throat]-.18)/.82, 0., 1.)
             normals(row, tri, throat, height*t*t*(3-2*t))
+        if self.shorten:
+            # Distribute the change from the collarbone to the jaw. Moving
+            # only the six upper rings would bunch them under the chin.
+            neck = np.zeros(len(p), dtype=bool)
+            neck[:len(base['p'])] = np.isin(position_keys(base['p']), self.neck) | (base['paint'] == 1)
+            if neck.any():
+                t = np.clip((p[neck, 1]-self.base)/(self.chin-self.base), 0., 1.)
+                normals(row, tri, neck, -self.shorten*t)
         if lod == 0:
             rim = p[seam(row, tri)]
             cover = rim[:, 1] - underside(rim, self.face) - self.shift
@@ -148,6 +179,8 @@ class Collar:
             if (row['paint'] == 1).any():
                 raise ValueError('Windbreaker already has a far neckline')
             extra, faces = self.bridge
+            if self.shorten:
+                tuck_hoodie_neck(row, tri, extra, faces)
             tri = np.vstack((tri, faces+len(p)))
             row = {k: np.concatenate((v, extra[k])) for k, v in row.items()}
         return row, tri

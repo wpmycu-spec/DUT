@@ -80,6 +80,14 @@ function verify(cast){
   assert(!body.skeleton.getBoneByName('CapTop'));
   assert.equal(actor.eye,original.eye+s.shift);
   assert.equal(actor.face.value.w,original.face.value.w);
+  if(id==='oat'){
+   // The hoodie's head, hair and nod pivot descend together. A neck
+   // shortened only in the portrait would shear when looking down.
+   const pivot=b=>-b.skeleton.boneInverses[b.skeleton.bones.findIndex(j=>j.name==='Skull')].elements[13];
+   const drop=pivot(base)-pivot(body);
+   assert(drop>.010&&drop<.014,'Hoodie neck length '+drop);
+   assert(Math.abs(drop-s.shorten)<1e-7);
+  }else assert.equal(s.shorten,undefined);
   const shader={uniforms:{},vertexShader:'',fragmentShader:'#include <map_fragment>'};
   body.material.onBeforeCompile(shader);
   if(s.fabric)assert.equal(shader.uniforms.castFabric.value,base.material.map);
@@ -122,6 +130,19 @@ function verify(cast){
    }
    checkSeam(g,first,n,faces,lod,label);
    if(!lod){
+    if(id==='oat'){
+     // Check the actual sleeve cap in bind space, including its slope.
+     const p=v.position;
+     let span=0,inner=0,outer=0;
+     for(let i=first;i<p.count;i++){
+      const x=Math.abs(p.getX(i)),y=p.getY(i);
+      if(Math.abs(y-1.316)<.008)span=Math.max(span,x);
+      if(Math.abs(x-.136)<.009)inner=Math.max(inner,y);
+      if(Math.abs(x-.178)<.009)outer=Math.max(outer,y);
+     }
+     assert(span>.175&&span<.200&&inner-outer>.014&&inner-outer<.032,
+       'Boxy shoulder or missing sleeve '+[span,inner,outer]);
+    }
     // A new fit must move real fabric outside the neck. A recolour alone
     // cannot pass, even when a cut shares its entire index stream.
     const start=piece(outfit,0,lod)[0]+piece(outfit,1,lod)[0],b=base.geometry.attributes;

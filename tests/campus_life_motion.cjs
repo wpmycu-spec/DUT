@@ -134,6 +134,26 @@ function running(B,cast){
   console.log(cast.pedestrians.length,'runners and coach, minimum ankle angle',minJoint.toFixed(2),
     'degrees, maximum knee angle',maxKnee.toFixed(2),'degrees, peak hip speed',maxSpeed.toFixed(3),'m/s');
 }
+function sweatshirt(B,cast){
+  const model=cast.pedestrians.find(m=>m.key==='street-oat');
+  B.reset();
+  let maxAngle=0,maxWrist=0,minWrist=Infinity;
+  for(let i=0;i<96;i++){
+    const d=i*1.116/96;
+    const rig=B.pose(model,0,1+d/1.31,d,0,d,0,1.31).skeleton;
+    const frame=rig.getBoneByName('Torso').matrixWorld.clone().invert();
+    const point=k=>new T.Vector3().setFromMatrixPosition(rig.getBoneByName(k).matrixWorld).applyMatrix4(frame);
+    for(const s of ['L','R']){
+      const upper=point('Lower'+s).sub(point('Upper'+s));
+      maxAngle=Math.max(maxAngle,Math.asin(Math.abs(upper.x)/upper.length())*180/Math.PI);
+      const x=Math.abs(point('Hand'+s).x);
+      minWrist=Math.min(minWrist,x);maxWrist=Math.max(maxWrist,x);
+    }
+  }
+  assert(maxAngle<8&&minWrist>.19&&maxWrist<.237,'Sweatshirt arm clearance '+[maxAngle,minWrist,maxWrist]);
+  console.log('Sweatshirt upper arm spread',maxAngle.toFixed(2),'degrees, wrist distance from centre',
+    Math.round(1000*minWrist),'-',Math.round(1000*maxWrist),'mm');
+}
 function streetCast(cast){
   const {routes,resolve}=fixture(cast,require('../assets/world.json').roads);
   const students=new Set(cast.pedestrians.map(c=>c.key));
@@ -275,5 +295,5 @@ function attention(B){
 loadCharacters().then(cast=>{
   streetCast(cast);
   const B=fixture(cast);
-  bends(B,cast);running(B,cast);cadence(B,cast);pivot(B,cast);attention(B);
+  sweatshirt(B,cast);bends(B,cast);running(B,cast);cadence(B,cast);pivot(B,cast);attention(B);
 }).catch(e=>{console.error(e);process.exitCode=1});

@@ -42,9 +42,10 @@ const CampusCast=(()=>{
    const head=data.models[face],cut=data.models[outfit],student=byKey.get(outfit);
    if(!head||head.pieces.length!==3||!residents.includes(student)||!cut||body.length!==4)
     throw Error('Incomplete pedestrian outfit '+face);
-   // The fitted throat and head turn about the coat's original skull
-   // pivot. Carry just the hair chain and eye plane with the portrait.
+   // Keep the coat's skull pivot unless its neckline has changed.
+   // Carry the hair chain and eye plane with the portrait.
    const anchors=cut.anchors.slice(),key='street-'+id;
+   if(style.shorten)anchors[3*data.joints[outfit].indexOf('Skull')+1]-=style.shorten;
    for(const joint of ['Tail','Lengths','Tips']){
     const a=3*data.joints[face].indexOf(joint),b=3*data.joints[outfit].indexOf(joint);
     anchors[b]=head.anchors[a];anchors[b+1]=head.anchors[a+1]+shift;anchors[b+2]=head.anchors[a+2];
@@ -515,7 +516,7 @@ const CampusCast=(()=>{
   const names=archive.joints[key];
   const initial=archive.acquire(key,lod);
   const outfit=model.outfit||key,portrait=model.face||key;
-  let rig=createCampusPose(T,names,model.anchors,outfit,model.top,initial,portrait);
+  let rig=createCampusPose(T,names,model.anchors,outfit,model.top,initial,portrait,key);
   const pivot=model.anchors[3*names.indexOf('Skull')+1];
   // Distance from the cornea centre to the gap between the upper lash
   // and brow. Wider eye cuts need a longer arc at the outer corner.
