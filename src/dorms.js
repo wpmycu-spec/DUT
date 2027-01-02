@@ -574,6 +574,106 @@ function* assembleResidences(B){
     stats.windows+=25;
   }
 
+  // Inlaid circular motifs at 3 and 6 share a single plane with the
+  // surrounding plaster. A separate disc over a panel flickers at range.
+  function inlaidPanel(b,x,y,z,w,h,radius,plaster,colour){
+    const border=[],disk=[];
+    for(const [u,v] of [[1,0],[1,1],[0,1],[-1,1],[-1,0],[-1,-1],[0,-1],[1,-1]]){
+      const r=radius/hypot(u,v);
+      border.push([x+u*w*.5,y+v*h*.5,z]);
+      disk.push([x+u*r,y+v*r,z]);
+    }
+    for(let j=0;j<8;j++){
+      const next=(j+1)%8;
+      b.face([disk[j],border[j],border[next],disk[next]],plaster,'flat');
+    }
+    b.face(disk,colour,'flat');
+  }
+
+  // The view across the college square in the 2024 repair album
+  // shows the grey portal, green soffit and pale balcony returns. Anchor
+  // the sill to the lower court, keeping the roof shared with both wings.
+  function sixthGable(hall,w,under,roof){
+    const edge=sixthEntry(B),grade=edge.g(0,1.92),f=edge.frame(0,0,0,grade);
+    const top=roof-grade,low=under-grade,plinth=1.012,cap=top-.24;
+    const wall=(l,r,b,t,c,mat)=>dormPanel(f,(l+r)/2,(b+t)/2,0,r-l,t-b,c,mat);
+    wall(-w/2,w/2,low,plinth,'#a49e91','stone');
+    wall(-w/2,w/2,plinth,cap,hall.style.walls,'brick');
+    wall(-w/2,w/2,cap,top,hall.style.trim,'flat');
+    f.box(0,top-.091,.101,w+.18,.234,.302,hall.style.trim);
+    for(const s of signs){
+      f.box(s*(w/4+1.486),plinth,.081,w/2-2.972,.128,.214,'#d3cbbb',0,'granite');
+      f.box(s*(w/2-.138),top*.5,.059,.207,top,.151,'#d4caba');
+    }
+    unitNumber(f,w*.365,3.488,6,1.811);
+    const rise=.143,landing=1.569,run=.364,reach=landing+2*run,half=2.434;
+    const m=f.frame(0,0,0,3*rise);
+    for(let j=0;j<3;j++){
+      const y=rise*(3-j),front=landing+j*run,back=j?front-run:.018;
+      f.face([[-half,y,back],[-half,y,front],[half,y,front],[half,y,back]],'#c4bfaf','walkStone');
+      f.step(0,(back+front)*.5,half*2,front-back,y);
+      const foot=j===2?-.182:y-rise;
+      for(const [h,k,c] of [[foot,y-.038,'#a69d8e'],[y-.038,y,'#ded9cb']])
+        f.face([[-half,h,front],[half,h,front],[half,k,front],[-half,k,front]],c,'granite');
+    }
+    const depth=reach+.078,frame='#6e7373';
+    for(const s of signs){
+      const x=s*(half+.264);
+      f.box(x,1.575,depth*.5,.528,3.83,depth,frame,0,'granite');
+      f.block(x,depth*.5,.528,depth);
+      for(const h of [.344,1.382,2.429])
+        dormPanel(f,x,h,depth+.026,.527,.022,'#414848');
+      f.box(s*2.158,1.847,.144,.545,2.836,.326,'#888981',0,'granite');
+    }
+    f.box(0,3.724,depth*.5,half*2+1.056,.468,depth,frame,0,'granite');
+    f.box(0,3.421,1.272,half*2,.138,2.203,'#296248',0,'flat');
+    m.block(0,.176,2*half,.353);
+    dormPanel(m,0,1.443,.131,3.784,2.886,'#30414a','glass');
+    for(let j=-2;j<=2;j++)
+      m.box(j*.936,1.443,.208,.073,2.886,.086,'#a4a8a4',0,'metal');
+    for(let j=-2;j<=1;j++)for(const y of [.098,2.17,2.846])
+      m.box((j+.5)*.936,y,.208,.863,y<1?.196:.078,.086,steel,0,'metal');
+    for(const s of signs){
+      const x=s*.139;
+      for(const y of [.81,1.434])m.box(x,y,.232,.041,.039,.236,steel,0,'metal');
+      m.rod([x,.741,.351],[x,1.505,.351],.023,white,7,'metal');
+      f.box(s*1.345,3.327,1.447,.589,.05,.211,'#fff1ce',0,'lit');
+    }
+    f.light(0,3.21,1.432,.96);
+    // Five stacked landings. Each circular insert replaces the centre
+    // of its panel. The ochre band shares an edge with the white field.
+    const levels=hall.levels-1,pitch=(cap-3.943)/levels;
+    const guard=(b,len,count)=>{
+      const bay=len/count;
+      for(let i=0;i<count;i++){
+        const x=(i+.5)*bay-len/2;
+        inlaidPanel(b,x,.299,0,bay,.598,.122,'#e9e4d5','#c79a58');
+        dormPanel(b,x,.743,0,bay,.29,'#c79a58');
+      }
+      b.box(0,.943,0,len,.11,.139,'#f5efe1',0,'flat');
+      for(let i=1;i<count;i++)b.box(i*bay-len/2,.444,0,.078,.888,.103,white,0,'flat');
+    };
+    for(let k=0;k<levels;k++){
+      const b=f.frame(0,0,0,3.943+k*pitch);
+      b.box(0,.113,.803,3.032,.226,1.628,'#ece6da',0,'flat');
+      dormPanel(b,0,1.456,.082,1.826,2.46,'#465964','glass');
+      for(const x of [-.918,0,.918])b.box(x,1.456,.162,.06,2.46,.079,ivory,0,'metal');
+      for(const x of [-.459,.459])for(const y of [2.046,2.651])
+        b.box(x,y,.162,.858,.07,.079,ivory,0,'metal');
+      guard(b.frame(0,1.534,0,.226),2.762,4);
+      for(const s of signs){
+        guard(b.frame(s*1.381,.804,s*PI/2,.226),1.46,2);
+        b.box(s*1.381,.748,1.534,.158,1.044,.16,white,0,'flat');
+      }
+      stats.balconies++;stats.windows++;
+    }
+    f.path([[0,.832],[0,11.382]],5.915,'paving');
+    f.clear(0,5.674,6.488,11.347);
+    const point=f.pt(0,reach+.816);
+    hall.b.door=point;hall.b.face=f.a;
+    stats.gates.push({i:6,x:point[0],z:point[1],yaw:f.a,wall:f.pt(0,0),start:f.pt(0,11.382),depth:reach});
+  }
+
   // The lake-side view of No. 3 shows the red number beside the east
   // corner and the same two rows of insets returning around each balcony.
   // See team-lingshui-2026-pavilion and the Xishan renovation photographs.
@@ -595,19 +695,7 @@ function* assembleResidences(B){
       for(let k=0;k<panels;k++){
         const x=(k+.5)*bay-len*.5;
         b.box(x,.994,-.008,bay-.079,.36,.084,tile,0,'flat');
-        // Tile the front in one plane. A separate disk hovering above
-        // the infill would shimmer against it from the far bank.
-        const border=[],disk=[];
-        for(const [u,v] of [[1,0],[1,1],[0,1],[-1,1],[-1,0],[-1,-1],[0,-1],[1,-1]]){
-          const r=.106/hypot(u,v);
-          border.push([x+u*bay*.5,.563+v*.203,.056]);
-          disk.push([x+u*r,.563+v*r,.056]);
-        }
-        for(let j=0;j<8;j++){
-          const next=(j+1)%8;
-          b.face([disk[j],border[j],border[next],disk[next]],plaster,'flat');
-        }
-        b.face(disk,board,'flat');
+        inlaidPanel(b,x,.563,.056,bay,.406,.106,plaster,board);
       }
       for(let k=1;k<panels;k++)
         b.box(k*bay-len*.5,.771,.014,.087,.828,.141,post,0,'flat');
@@ -685,6 +773,10 @@ function* assembleResidences(B){
     const roomCount=max(1,round(w/(compact?4.69:attic?3.83:redSet?3.58:3.91)));
     const bay=w/roomCount,low=under-base;
     forcedLOD=0;
+    if(i===6&&short&&f.c>.92){
+      sixthGable(hall,w,under,base+h);
+      return;
+    }
     f.face([[-w/2,low,0],[w/2,low,0],[w/2,.02,0],[-w/2,.02,0]],'#9d9489');
     // Terrace walls follow the highest and lowest sampled points along the
     // full footprint. On steep sites use recessed lower-level windows and
@@ -2272,7 +2364,7 @@ function* assembleResidences(B){
     }
     f.path([[0,.838],[0,span]],min(4.73,w+.24),i===13?'brick':'paving');
     f.clear(0,span*.5,w+1.018,span+1.067);
-    if(i===8)return; // The smaller west entrance only serves the rear court.
+    if(i===6||i===8)return; // Both keep a second door on the long side.
     const point=f.pt(0,min(e.fit-.2,depth+.851));
     b.door=point;b.face=e.yaw;
     if(i===7)f.portal(0,depth+.749,'回四人寝室','dorm');

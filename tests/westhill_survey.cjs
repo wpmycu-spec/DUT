@@ -12,18 +12,18 @@ const ctx={
 const modules=['core','content','arrival','grading','fountains','terraces','xishan','dorms','shops',
   'blocks','avenue','extra','sports','lake','west','cycling','player','southroad','westwing','maincourt','mobility'];
 const program=modules.map(n=>read('src/'+n+'.js')).join('\n');
-const {B,log,east,stair,ginkgo,world,passable,floorAt,walker,pressed,travelSteps,lod,signs}=Function(
+const {B,log,six,east,stair,ginkgo,world,passable,floorAt,walker,pressed,travelSteps,lod,signs,triBatches,MM}=Function(
   ...Object.keys(ctx),program+`
   fitStreetGrades();adjustXishanTerrain();adjustWestTerrain();indexCampusRoads();
   buildExtra(B);buildSports(B);buildXishan(B);buildLake(B);
   const log=buildDorms(B);
   buildShops(B);genericCampus(B);westApproach(B);buildTerraces(B);buildAvenue(B);
-  return {B,log,east:eighthEntry(B),stair:eighthCrossing(B),ginkgo:seventhLane(B),
+  return {B,log,six:sixthEntry(B),triBatches,MM,east:eighthEntry(B),stair:eighthCrossing(B),ginkgo:seventhLane(B),
     world,passable,floorAt,walker,pressed,travelSteps,lod:forcedLOD,signs};
 `)(...Object.values(ctx));
 assert.equal(lod,0);
 const hall=i=>log.halls.find(h=>h.i===i);
-for(const [i,n] of [[1,7],[3,6],[4,7],[7,6],[8,6],[20,6]])
+for(const [i,n] of [[1,7],[3,6],[4,7],[6,6],[7,6],[8,6],[20,6]])
   assert.equal(hall(i).levels,n,i+' 舍层数不符');
 const north=world.buildings.find(b=>b.id===543818289).p[2];
 const numbers=signs.filter(s=>s.text==='3'&&s.fg==='#bf2330'&&s.x< -400&&s.x> -500);
@@ -71,6 +71,39 @@ function follow(a,b,bike=false){
     journeys++;
   }
 }
+const sixth=world.buildings.find(b=>b.id===543818284);
+const gates=log.gates.filter(g=>g.i===6);
+assert.equal(gates.length,1,'六舍地图地址重复');
+assert(Math.hypot(...gates[0].wall.map((v,i)=>v-(sixth.p[2][i]+sixth.p[3][i])/2))<.01);
+assert(Math.cos(sixth.face)>.98&&Math.hypot(sixth.door[0]-gates[0].x,sixth.door[1]-gates[0].z)<.01);
+assert(passable(...sixth.door,.53)&&!six.free(0,.171,.075));
+for(const side of [-1,1])assert(!six.free(side*2.674,2.1,.04),'六舍门框漏碰撞');
+for(const x of [-1.97,-.92,0,.92,1.97]){
+  check(six,x,.842,11.38,3);
+  follow(six.pt(x,.842),six.pt(x,11.38));
+}
+const old=B.frame(-416.6181,-99.0382,1.670561);
+assert(old.floor(0,.832)-old.g(0,.832)>.25,'六舍原长边入口的平台丢失');
+check(old,0,.832,5.12);
+follow(old.pt(0,.832),old.pt(0,5.12));
+// Count projected area on the front of all five guards. A separate
+// disk over an uncut backing would paint the same area twice.
+let coverage=0;
+for(const batch of triBatches.values()){
+  const {c,p,idx,indexCount}=batch;
+  const point=k=>{
+    const i=idx[k]*3,x=p[i]-six.x,z=p[i+2]-six.z;
+    return [x*six.c-z*six.s,p[i+1],x*six.s+z*six.c];
+  };
+  for(let k=0;k<indexCount;k+=3){
+    if(c[idx[k]*4+3]!==MM.flat)continue;
+    const pts=[point(k),point(k+1),point(k+2)];
+    if(!pts.every(([x,y,z])=>Math.abs(x)<1.4&&y>17.4&&Math.abs(z-1.534)<.001))continue;
+    const [[x,y],[u,v],[s,t]]=pts;
+    coverage+=Math.abs((u-x)*(t-y)-(s-x)*(v-y))/2;
+  }
+}
+assert(Math.abs(coverage-5*2.762*.888)<.001,'六舍栏板圆饰有重复面或缺面 '+coverage);
 for(const x of [-3.44,-1.83,0,1.83,3.44]){
   check(east,x,.79,5.81,5);
   follow(east.pt(x,.79),east.pt(x,5.81));
@@ -106,5 +139,5 @@ assert(Math.abs(clinic.floor(-3.88,1.076)-clinic.floor(3.88,1.076))<.003);
 const hospital=world.buildings.find(b=>b.id===543818280);
 assert(passable(...hospital.door,.351));
 assert(Math.abs(floorAt(...hospital.door)-clinic.floor(0,1.076))<.003,'校医院落点应在平台上');
-console.log('西山六栋楼层与门址、'+profiles+' 条剖面、'+journeys+
+console.log('西山七栋楼层与门址、'+profiles+' 条剖面、'+journeys+
   ' 次双向步行或骑行通过，剖面相邻高差最大 '+(peak*1000).toFixed(1)+' 毫米');

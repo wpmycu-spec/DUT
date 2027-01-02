@@ -1,5 +1,9 @@
 // Western residence district. All stations are in the original OSM tangent plane.
 // Apply the grading once, before foundations, roads, trees and player floors are sampled.
+function sixthEntry(B){
+  // Short south edge of 543818284, facing the paved college square.
+  return B.frame(-422.05,-53.9,Math.atan2(2,19.7));
+}
 function seventhLane(B){
   // First leg of 544369559 from (-367.4,-174.7) to (-351.1,-26.9).
   return B.frame(-359.161773,-100,.10984029);
@@ -302,6 +306,10 @@ function adjustXishanTerrain(){
     [-602.23,-227.85,-1.5],[-649.58,-151.13,1.66],// 25, 26
     [-616.16,-305.2,1.68],[-587.47,-296.46,.12]   // 27, 28
   ])levelStrip(x,z,a,2.92);
+  // The southern door of 6 has three shallow steps inside the jambs.
+  // Bring the paving under them onto one level before the downhill turn.
+  const six=sixthEntry(B);
+  levelStrip(...six.pt(0,1.92),six.a,3.01,1.49);
   cutXishanChannel();
 }
 
