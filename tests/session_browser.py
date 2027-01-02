@@ -779,6 +779,21 @@ def run_browser(page, webgl, out, errors):
     verify("mode.done&&mode.distance===400&&profile.lap===1&&profile.chain>50")
     act('done')
     check_point('Memorial PNG, meal and 400 m lap')
+    # The fifth hall keeps its normal cats, with no staged visitor or call.
+    residents = js("catSpots.filter(c=>c.place==='five').map(c=>c.id)")
+    assert len(residents)>=2
+    for i in residents:
+        act('teleport', 'cat'+str(i))
+        js("tickTest(4,40);scanActivities()")
+        verify("!calling&&!mode&&offers.some(o=>o.icon==='cat')&&!offers.some(o=>o.s.includes('拌嘴'))")
+    act('teleport', 'cat15')
+    js("catHistory.clear();tickTest(3,40);scanActivities()")
+    verify("calling?.row.i===15&&!mode&&dom('activity').hidden&&!offers.some(o=>o.s.includes('拌嘴'))")
+    verify("offers.some(o=>o.icon==='cat')&&!dom('interact').textContent.includes('拌嘴')")
+    js("doInteract(offers.findIndex(o=>o.icon==='cat'))")
+    verify("mode?.kind==='kitty'&&!calling&&!!dom('activity').querySelector('[data-act=petCat]')")
+    act('done')
+    check_point('Ordinary fifth-hall cats, automatic lakeside encounter, normal cat interaction only')
     act('teleport', 'cat26')
     verify("""(()=>{
       const [x,z]=cats.loc(26),{x:u,z:v,yaw}=walker;

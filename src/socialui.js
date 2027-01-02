@@ -19,7 +19,7 @@ function campusArea(x,z,room){
  return name;
 }
 function publicActivity(q){
- if(mode)return ({wed:'南门拍照',camera:'校园摄影',lab:'实验课',focus:'专注自习',bus:'坐校车',sit:'休息',lecture:'听讲座',run:'操场跑圈',guard:'问路',kitty:'摸猫',debate:'围观校园猫'})[mode.kind]||'自由探索';
+ if(mode)return ({wed:'南门拍照',camera:'校园摄影',lab:'实验课',focus:'专注自习',bus:'坐校车',sit:'休息',lecture:'听讲座',run:'操场跑圈',guard:'问路',kitty:'摸猫'})[mode.kind]||'自由探索';
  if(['lesson','school'].includes(panelKey))return '上课学习';
  if(panelKey==='bridgegame')return '合作搭桥';
  if(panelKey==='lunch')return '试菜';

@@ -18,18 +18,18 @@
 .field-pane.wide{width:min(92%,622px)}
 .doing-guard .field-pane{width:min(94%,632px)}
 /* Keep collection and award notices clear of the speaker's face. */
-#activity:not([hidden]):is(.doing-guard,.doing-kitty,.doing-couple,.doing-debate)~#panel[hidden]~#messages{
+#activity:not([hidden]):is(.doing-guard,.doing-kitty,.doing-couple)~#panel[hidden]~#messages{
  left:var(--l);top:var(--t);transform:none;width:min(32vw,340px);align-items:flex-start;text-align:left
 }
-#activity:not([hidden]):is(.doing-kitty,.doing-debate)~#panel[hidden]~#messages{top:calc(var(--t) + 64px)}
-#activity:not([hidden]):is(.doing-guard,.doing-kitty,.doing-couple,.doing-debate)~#panel[hidden]~#messages .notice{
+#activity:not([hidden]).doing-kitty~#panel[hidden]~#messages{top:calc(var(--t) + 64px)}
+#activity:not([hidden]):is(.doing-guard,.doing-kitty,.doing-couple)~#panel[hidden]~#messages .notice{
  max-width:100%;overflow-wrap:anywhere
 }
 @media(max-width:620px),(max-aspect-ratio:1/1),(max-height:390px){
- #activity:not([hidden]):is(.doing-guard,.doing-kitty,.doing-couple,.doing-debate)~#panel[hidden]~#messages .notice:not(:last-child){display:none}
+ #activity:not([hidden]):is(.doing-guard,.doing-kitty,.doing-couple)~#panel[hidden]~#messages .notice:not(:last-child){display:none}
 }
 @media(max-aspect-ratio:1/1){
- #activity:not([hidden]):is(.doing-guard,.doing-kitty,.doing-couple,.doing-debate)~#panel[hidden]~#messages{
+ #activity:not([hidden]):is(.doing-guard,.doing-kitty,.doing-couple)~#panel[hidden]~#messages{
   width:calc(100% - var(--l) - var(--r) - 92px)
  }
 }

@@ -139,12 +139,25 @@ function catMix(){
   const profile={audio:true,volFX:91,volWorld:86,volVoice:90,volMusic:70,walkMusic:true};
   const env={profile,activeScene:'walk',audioUp:true,panelKey:'',mode:null,indoor:'',creator:null,
     inConcert:false,concert:null,voiceNow:null,nowChatting:false,modulesUI:{},B:{},night:0,season:3,elapsed:10,
-    walker:{x:-327.85,z:-353.36},hypot:Math.hypot,sat:t=>Math.min(1,Math.max(0,t)),
-    cats:{duet:()=>({ax:-327.85,az:-355.7})},CAMPUS_VOICE:{},
+    walker:{x:-490,y:0,z:-283.55},hypot:Math.hypot,sat:t=>Math.min(1,Math.max(0,t)),
+    abs:Math.abs,floorAt:()=>0,dist2:(x,z,a,b)=>(x-a)**2+(z-b)**2,
+    cats:{loc:i=>spots[i].slice(2,4),duet:()=>({ax:-327.85,az:-355.7})},CAMPUS_VOICE:{},
     Audio:class{play(){return Promise.resolve()}pause(){}removeAttribute(){}},
     soundscape:{hush(){},mixVolume(){},update(m){env.mix=m}}};
-  require('node:vm').runInNewContext(call+'\nthis.pair=focus=>{callPair(quarrels[2],focus);return calling.audio}',env);
-  const audio=env.pair(false);
+  const vm=require('node:vm'),content=source('content');
+  const spots=vm.runInNewContext(content.slice(content.indexOf('const kittens='),content.indexOf('function makeCats('))+'\nkittens');
+  vm.runInNewContext(call+'\nthis.current=()=>calling;this.pair=()=>{callPair(quarrels.find(q=>q.i===15));return calling.audio}',env);
+  const dining=spots.filter(c=>c[4]==='five');
+  assert(dining.length>=2);
+  for(const spot of dining){
+    [env.walker.x,env.walker.z]=spot.slice(2,4);
+    env.updateDebate(.02);
+    assert.equal(env.current(),null,'no animation or quarrel audio at the fifth dining hall')
+  }
+  Object.assign(env.walker,{x:-327.85,z:-353.36});
+  env.updateDebate(.02);
+  const audio=env.current().audio;
+  assert(audio&&env.current().row.i===15&&!env.mode,'the lakeside pair starts without interaction');
   env.tickSounds();assert(!env.mix.walkMusic);
   env.panelKey='settings';profile.volFX=0;env.updateAudioMix();
   assert.equal(audio.volume,0);
@@ -155,12 +168,14 @@ function catMix(){
   assert(audio.volume>0&&!env.mix.walkMusic);
   audio.paused=true;env.tickSounds();assert(env.mix.walkMusic);
   profile.audio=false;env.updateAudioMix();assert.equal(audio.volume,0);
-  assert.equal(env.pair(false),null);
+  assert.equal(env.pair(),null);
   profile.audio=true;env.updateAudioMix();env.tickSounds();
   assert(env.mix.walkMusic,'an encounter started under master mute has no recording');
-  profile.volFX=0;env.pair(true);env.tickSounds();
-  assert(!env.mix.walkMusic,'keep the explicit cat scene in focus');
-  console.log('PASS live interaction level, muted and paused cat dialogue, dedicated scene');
+  profile.volFX=0;env.pair();env.tickSounds();
+  assert(env.mix.walkMusic,'silent cats should not suppress music');
+  env.walker.x+=15;env.updateDebate(.02);
+  assert.equal(env.current(),null);
+  console.log('PASS ordinary fifth-hall cats, automatic lakeside pair, audio levels and distance cleanup');
 }
 async function test(){
   catMix();

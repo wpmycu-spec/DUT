@@ -73,7 +73,6 @@ function scanActivities(){
     if(dist2(x,z,164.9,318.195)<11.2**2)add('400 米跑圈挑战','run',.48,prepareLap);
     for(let i=0;i<catSpots.length;i++){
      const [ax,az]=cats.loc(i),d=hypot(x-ax,z-az);if(d>4.36||abs(floorAt(ax,az)-p.y)>1.96)continue;
-     if(quarrels.some(q=>q.i===i)&&typeof cats.duet==='function')add('两只猫在拌嘴','chat',1.11,()=>watchCats(i));
      add('看看'+catName(i),'cat',1.25+d*.194,()=>visitKitty(i))
     }
     let bench=null,nearest=2.29**2;
@@ -123,7 +122,6 @@ function resetActivity(){
  const m=mode;
  if(!m)return;
  activityModule()?.end?.();
- if(m.kind==='debate')endQuarrel();
  if(m.kind==='kitty')cats?.focus(-1);
  if(m.kind==='guard')stopVoice();
  if(m.kind==='lab')rooms.lab.load(0);
@@ -148,10 +146,10 @@ function rotateActivity(dx,dy,touch=false){
  let m=mode;
  if(activityModule()?.rotate?.(dx,dy,touch))return true;
  if(m.kind==='bus'){m.dx=clamp(m.dx-dx,-2.79,2.46);m.dy=clamp(m.dy+dy,-.52,.45);return true}
- if(['kitty','lab','sit','debate','model'].includes(m.kind)){
+ if(['kitty','lab','sit','model'].includes(m.kind)){
   // Keep the orbit on the open side of a seat, clear of the backrest
   // and of the retaining wall immediately behind the east stands.
-  const limit=m.kind==='debate'?.66:m.kind==='sit'?1.45:2.01;
+  const limit=m.kind==='sit'?1.45:2.01;
   m.turn=clamp((m.turn||0)+(touch?dx:-dx),-limit,limit);
   m.tilt=clamp((m.tilt||0)-dy,-.19,.9);return true
  }
@@ -372,7 +370,6 @@ function activityView(){
  case 'model':{
   const x=5400,z=-1.453;gaze(x+sin(m.turn)*2.5,1.87+m.tilt,z+cos(m.turn)*2.5,x,.93,z,51);return false;
  }
- case 'debate':return frameDebate();
  case 'couple':{
   const v=wedding.views[0];gaze(...v.eye,...v.look,v.fov);
   const b=fieldBottom(m);
@@ -415,7 +412,6 @@ function fieldControls(m){
    ${profile.pets.includes(m.i)?`<div class="row kittyName"><input id="rename" aria-label="给猫咪起名" placeholder="给它起个名字" maxlength="16" value="${esc(profile.catNames[m.i]||'')}">${btn('nameCat','取名','check','quiet small',m.i)}</div>`:''}
    ${modulesUI.catclub?.button?.(m.i)||''}</div>`;
  }
- case 'debate':return debateControls();
  case 'guard':{
   const g=m.g,west=g.gate==='west',follow=gateFollowUp('guard',g);
   return `<div class="field-pane"><small>${nameCardForGate[g.gate]}　/　${g.name}</small><h4>“${guardianLines[m.line]}”</h4>
@@ -466,10 +462,7 @@ function activityClick(cmd,v){
   else{if(collect('moments',mode.grad?'speech':'lecture'))points(6,mode.grad?'校友分享':'听讲座');resetActivity()}
  }else if(cmd==='petCat')petCat();
  else if(cmd==='nameCat')nameKitten(+v);
- else if(cmd==='replayMeow'&&mode?.kind==='debate')watchCats(mode.i);
- else if(cmd==='mediate'&&mode?.kind==='debate'){
-  let id=mode.i;resetActivity();visitKitty(id);petCat()
- }else if(cmd==='snap')modulesUI.album?.snap?.();
+ else if(cmd==='snap')modulesUI.album?.snap?.();
  else return false;
  return true;
 }

@@ -2375,7 +2375,7 @@ function updateMeadow(p){
  const enabled=quality>0&&visualOptions.meadows&&!visualOptions.conserve&&!indoor&&p.y-terrain(p.x,p.z)<9;
  if(!enabled)return;
  const data=meadow||(meadow=createMeadow()),winter=season===3;
- const portrait=typeof mode!=='undefined'&&(mode?.kind==='kitty'||mode?.kind==='debate');
+ const portrait=typeof mode!=='undefined'&&mode?.kind==='kitty';
  setU('uGrassFocus',portrait?clamp(mode.focus?.distance||1.64,.38,3):0);
  const r=winter?(quality===2?12:8):(quality===2?18:12);
  // Spring, summer and autumn share every root in the normal radius.

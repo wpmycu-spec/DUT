@@ -606,9 +606,9 @@ const cameraUI=(()=>{
   }else if(dormPortrait()){
    count('portraits');
    if(roomiesInFrame())count('group')
-  }else if(mode?.kind==='kitty'||mode?.kind==='debate'){
-   const storeCat=i=>{if(Number.isInteger(i)&&i>=0&&i<catSpots.length)collect('photos',i)};
-   storeCat(mode.i);if(mode.kind==='debate')storeCat(calling?.row?.j)
+  }else if(mode?.kind==='kitty'){
+   const i=mode.i;
+   if(Number.isInteger(i)&&i>=0&&i<catSpots.length)collect('photos',i)
   }
  }
  function defaultWords(){
@@ -616,7 +616,6 @@ const cameraUI=(()=>{
   if(mode?.kind==='dorm'&&mode.spot)return roomiesInFrame()?
    '椅子一转，又是当年坐在一起的我们。':'那盏台灯下，有我的大学四年。';
   if(mode?.kind==='kitty'&&Number.isInteger(mode.i))return '今天遇见了'+catName(mode.i);
-  if(mode?.kind==='debate')return '大工猫猫，今天谁说了算？';
   if(active()&&mode.real.length)return '和你一起，走过凌水。';
   return ['把春天寄给你。','凌水的风，刚好吹到这里。','水杉又红了。','在大工，等一场雪。'][season]||'大工，你好。'
  }
