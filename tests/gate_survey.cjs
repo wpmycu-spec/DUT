@@ -23,7 +23,7 @@ const api=vm.compileFunction(source+`
   const half=[-1,1];
   ${file.slice(start,end)}
   return {B,Builder,buildXishan,buildShuyang,buildLingshui,buildSouthThreshold,
-          conferenceCenter,triBatches,MM,signs,rectAt};
+          conferenceCenter,triBatches,MM,signs,rectAt,groundPaint,segD2,inPoly};
 `,Object.keys(ctx))(...Object.values(ctx));
 const {B,Builder,rectAt,MM}=api;
 api.buildXishan(B);
@@ -96,5 +96,15 @@ for(const build of [api.buildShuyang,api.buildLingshui,api.buildSouthThreshold])
   }
   assert(count>100,'Missing road paint in '+build.name);
   stats[build.name]={triangles:count,gapMM:+(largest*1000).toFixed(2)};
+}
+// An uncovered sliver between the two asphalt strips shows through
+// as grass. Check the actual last paint operation across the drop-off.
+for(const x of [337,351,358,372,379,388]){
+  for(let i=0;i<=12;i++){
+    const z=470.52+.17*i;
+    const layer=api.groundPaint.findLast(({p,w})=>w?
+      p.slice(1).some((b,j)=>api.segD2(x,z,p[j],b)<w*w/4):api.inPoly(x,z,p));
+    assert.equal(layer?.type,'asphalt','Unpaved gap in the hotel forecourt '+[x,z]);
+  }
 }
 console.log({profiles,maxRiseMM:+(maxRise*1000).toFixed(1),bases:plinths.length,bays:bays.length,stats});

@@ -1309,6 +1309,10 @@ function buildSouthThreshold(B){
   east.path([[-5.139,-30.067],[-5.139,5.678],[-6.181,8.924]],2.416,'paving');
   east.path([[5.112,-30.067],[5.112,10.448]],2.517,'paving');
 
+  // The two vehicle aisles leave a narrow strip between their radius
+  // masks. Complete the paved forecourt beneath the pedestrian openings
+  // before placing the raised beds and the lines of the parking bays.
+  B.ground([[325.81,468.84],[391.32,467.81],[391.62,474.41],[327.29,475.41]],'asphalt');
   B.path([[422.68,464.25],[414.29,467.1],[399.984,467.23],[384.635,466.978],[359.17,467.94],[325.78,468.24]],6.51,'asphalt');
   B.path([[372.677,467.618],[372.481,477.39]],5.973,'asphalt');
   // Follow the change in direction at the car park. The sidewalk on
