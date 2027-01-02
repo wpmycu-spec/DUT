@@ -29,15 +29,17 @@ const scenicWalk=(()=>{
   const list=coverOnly?WINTER_VIEWS.map(v=>SCENIC_VIEWS.find(s=>s.id===v.id)):SCENIC_VIEWS;
   const current=coverOnly?null:viewpoint();
   return '<div class="view-cards">'+list.map((s,i)=>{
-   const title=esc(s.title),when=seasons[s.season]+' · '+periods[s.time],tip=esc(s.tip);
+   const light=schoolLight[s.slot]?.label||periods[s.time];
+   const title=esc(s.title),when=seasons[s.season]+' · '+light,tip=esc(s.tip);
+   const mark=s.walk?Math.floor(s.second/60).toString().padStart(2,'0')+':'+String(s.second%60).padStart(2,'0'):'';
    const here=current===s;
    const image=`<img decoding="async" width="640" height="360" alt="" data-view="${s.id}">`;
    const copy=coverOnly?image+`<span class="view-legend"><strong>${title}</strong><small>${when}</small></span><span class="view-arrow">${ico('arrow',17)}</span>`:
     `<span class="atlas-photo">${image}</span>
      <span class="atlas-copy"><span class="atlas-title"><strong>${title}</strong>${ico(here?'pin':'arrow',16)}</span>
-     <small><span>${String(i+1).padStart(2,'0')}</span>${when}</small>
+     <small><span>${s.walk?'漫步 '+mark:String(i+1).padStart(2,'0')}</span>${when}</small>
      <span class="atlas-tip">${tip}</span></span>`;
-   return `<button class="view-card" data-act="scenicGo" data-val="${s.id}" data-season="${s.season}"
+   return `<button class="view-card" data-act="scenicGo" data-val="${s.id}" data-season="${s.season}"${s.walk?' data-stop="'+s.walk+'"':''}
     ${here?'aria-current="location" title="当前机位，点此恢复构图"':''}
     aria-label="${here?'重新取景，':'前往'}${title}，${when}${coverOnly?'':'。'+tip}">${copy}</button>`
   }).join('')+'</div>'
@@ -59,10 +61,13 @@ const scenicWalk=(()=>{
   for(const b of choices)b.setAttribute('aria-pressed',String(b.dataset.val===value));
   let count=0;
   for(const card of page.querySelectorAll('.view-card')){
-   card.hidden=value!=='all'&&card.dataset.season!==value;
+   card.hidden=value==='walk'?!card.dataset.stop:value!=='all'&&card.dataset.season!==value;
    if(!card.hidden)count++
   }
-  page.querySelector('.atlas-total').textContent=count+' 个机位'
+  page.querySelector('.atlas-total').textContent=count+' 个机位';
+  page.querySelector('.atlas-intro').textContent=value==='walk'?
+    '按实拍顺序，从主楼广场走到二馆。卡片上的时间对应原片，点照片可直接入景。':
+    '点照片前往机位，季节和天色随之切换。'
  }
  function link(){
   return home?btn('scenicBack','返回原处','back','minor small'):''
@@ -72,11 +77,12 @@ const scenicWalk=(()=>{
  }
  function page(){
   const choices=['全部',...seasons].map((label,i)=>
-   `<button data-act="scenicFilter" data-val="${i?i-1:'all'}" aria-pressed="${!i}">${label}</button>`).join('');
+   `<button data-act="scenicFilter" data-val="${i?i-1:'all'}" aria-pressed="${!i}">${label}</button>`).join('')+
+   '<button class="atlas-walk" data-act="scenicFilter" data-val="walk" aria-pressed="false">实景漫步</button>';
   return '<header class="atlas-head"><h2>取景地图鉴</h2><div class="atlas-tools">'+
    link()+framingUI.link(true)+btn('weather','四季与光线','dusk','atlas-light')+'</div></header>'+
    '<p class="atlas-intro">点照片前往机位，季节和天色随之切换。</p>'+
-   '<div class="atlas-bar"><div role="group" aria-label="按季节筛选">'+choices+'</div>'+
+   '<div class="atlas-bar"><div role="group" aria-label="按季节或漫步路线筛选">'+choices+'</div>'+
    '<span class="atlas-total" role="status">'+SCENIC_VIEWS.length+' 个机位</span></div>'+cards()+
    '<p class="view-caption">'+(touched?'横握手机，点「拍照」。切换到「3∶4」可拍竖幅。':'按 '+esc(keyName('P'))+' 拍照，可选「封面」或「原片」。')+'走动后恢复常用视角。</p>'
  }
@@ -173,7 +179,7 @@ const scenicWalk=(()=>{
   const view=SCENIC_VIEWS.find(row=>row.id===id);
   if(!view||activeScene!=='walk')return;
   // The weather and photo quests can pick a card outside the last filter.
-  if(seasonFilter!=='all')seasonFilter=String(view.season);
+  if(seasonFilter!=='all'&&!(seasonFilter==='walk'&&view.walk))seasonFilter=String(view.season);
   // Capture the player's sky and pose after releasing any event override.
   modulesUI.events?.cancel?.('travel');
   // Recentring at the current stop needs no return link. Choosing a
@@ -183,7 +189,7 @@ const scenicWalk=(()=>{
    remember(home)
   }
   prepare();
-  if(!keepLight){campusWeather.preview();modulesUI.day.manualTime();season=view.season;setLighting(view.time);campusWeather.restore()}
+  if(!keepLight){campusWeather.preview();modulesUI.day.manualTime();season=view.season;setLighting(view.time,view.slot||0);campusWeather.restore()}
   standAt(view);
   if(id==='lake')visitStop('lake',true);
   onTravel(view.title);queueDraw();saveProgress()

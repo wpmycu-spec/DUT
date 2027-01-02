@@ -63,7 +63,7 @@ JOBS = {
         "coat_programs.py",
         "lighting_browser.py", "sky_light.py", "porch_light.py", "window_light.py", "lake_light.py", "lake_flock.py",
         "lens_browser.py", "road_material.py", "haiyu_browser.py", "hd10_west.py",
-        "render_stability.py --webgl", "render_stability.py --webgl --desktop",
+        "render_stability.py --webgl", "render_stability.py --webgl --desktop", "walk_stability.py",
         "shelter_weather.py", "dorm_stability.py", "winter_browser.py --webgl", "stability_browser.py --webgl", "session_browser.py --webgl", "day_browser.py --webgl", "arrival_browser.py --full --captures review/follow",
         "endurance_browser.py --webgl --touch --cycles 3",
         "performance.py --webgl --compare-boxes --compare-sight --compare-groves --quality 0 --width 768 --height 432 --views west,rainbow,lake,main,read",
@@ -101,7 +101,7 @@ def check(args):
                 command = ['node', 'tests/' + parts[1], *parts[2:]]
             else:
                 command = [sys.executable, '-B', '-X', 'utf8', '-u', 'tests/' + parts[0], *parts[1:]]
-            if args.soft and parts[0] in ('gentian_browser.py', 'release_browser.py', 'performance.py', 'entry_hd.py'):
+            if args.soft and parts[0] in ('gentian_browser.py', 'release_browser.py', 'performance.py', 'entry_hd.py', 'walk_stability.py'):
                 command += ['--soft']
             if args.soft and parts[0] == 'coat_programs.py':
                 command += ['--channel', 'soft']

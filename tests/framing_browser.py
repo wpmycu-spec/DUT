@@ -226,7 +226,11 @@ def challenge(browser, address, phone, args):
         p.reload(timeout=120000)
         p.wait_for_function('window.ready||window.qaError||!fatal.hidden', timeout=180000)
         assert p.evaluate("probe.profile.owned.includes('framing')&&Object.keys(probe.profile.extras.album.framing).length===5")
-        p.evaluate("probe.start('凌水之春');probe.openPage('album')")
+        # A fresh mobile document enters the walk after fullscreenchange.
+        # Opening the album on the title screen is intentionally ignored.
+        p.evaluate("probe.start('凌水之春')")
+        p.wait_for_function("!document.getElementById('hud').hidden")
+        p.evaluate("probe.openPage('album')")
         assert p.locator('.lc-tiles button').count()==0
         activate('#page [data-act=framing-book]')
         assert p.locator('.frame-card .lit').count()==15
