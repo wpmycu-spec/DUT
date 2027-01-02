@@ -792,6 +792,7 @@ function* plantCampus(){
  // (negative denotes side -1). A retired lamp or sign keeps its samples,
  // so the trees and wayfinding flags in other districts stay at their sites.
  const oldLamps=typeof boyuanTube==='undefined'?{}:{
+   33126282:[23,30,-27,29], // 明德路北段，新树替代的两处旧灯仍保留随机序列。
    // [first station, last station, ...signed lamp stations]
    176050673:[31,35,-31],176050674:[1,25,-11],
    176050677:[1,13,-11],176050678:[1,4],176050679:[1,27,-3,-7,-15,17,-19,21,-23,-27],

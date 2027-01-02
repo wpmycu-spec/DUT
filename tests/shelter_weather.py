@@ -81,6 +81,8 @@ window.weatherProbe=()=>{
  const pv=z=>f.wp([0,2.41,z]);
  const h=B.frame(-1.86,19.19,.0091,B.g(-2,25)+1.19);
  const hall=z=>h.wp([0,1.69,z]);
+ const lw=B.frame(-925,-470,1.345,B.g(-925,-470)).frame(0,-51.174,Math.PI);
+ const west=(z,y=1.83,x=0)=>lw.wp([x,y,z]);
  const passage=(x,z)=>h.wp([x,.54,z]);
  const anchor=uniforms.uGradPorch.value;
  if(anchor.y<0)throw Error('graduate portico missing');
@@ -90,13 +92,17 @@ window.weatherProbe=()=>{
  const cases={
   graduate:[graduate(1.39),graduate(.57),graduate(5.72)],
   pavilion:[pv(0),pv(2.1),pv(4.8)],
+  lxPass:[west(9.1),west(11.95),west(15.35)],
+  lxGlass:[west(7.9,8),west(10.05,8),west(12.4,8)],
+  lxSide:[west(7.9,1.83,6.25),west(10.05,1.83,6.25),west(12.4,1.83,6.25)],
   outside:[pv(5.7),pv(1.7),pv(8.7)],
   hall:[hall(-2.7),hall(-5.2),hall(6.6)],
   doors:[hall(3.1),hall(-2.2),hall(6.5)],
   portico:[hall(8.4),hall(2.6),hall(10.9)],
   westArch:[passage(-50.9,-3),passage(-50.9,-6),passage(-50.9,-10.2)],
   eastArch:[passage(54.36,-3),passage(54.36,-1.21),passage(54.36,1.42)],
-  eastHall:[[66,1.7,34.909],[62,1.7,34.909],[56.5,1.7,34.909]]
+  eastHall:[[66,1.7,34.909],[62,1.7,34.909],[56.5,1.7,34.909]],
+  haishan:[[79,26.55,-743.3],[76,26.55,-743.3],[71,26.55,-743.3]]
  };
  const stable={
   eave:[3.15,3.28,3.31,3.44].map(z=>energy(pv(z),pv(7.0))),

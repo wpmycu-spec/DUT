@@ -289,6 +289,9 @@ function findFree(x,z,r=.36,limit=60,fromY=Infinity){
  }return [x,z]
 }
 function outdoorCeiling(x,z){
+ const gallery=B.haishanPass;
+ if(gallery&&z<gallery.south&&z>gallery.north&&x>=gallery.left&&x<=gallery.right)
+  return gallery.top-.5;
  const hall=typeof mainHallCeiling==='function'?mainHallCeiling(x,z):Infinity;
  return min(hall,B.pavilionCeiling?.(x,z)??Infinity);
 }

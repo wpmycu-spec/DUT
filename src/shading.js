@@ -76,6 +76,7 @@ reg('uGateBase',V3(0,-1e4,0));reg('uGateAxis',new T.Vector2(1,0));
 reg('uBochuanRoof',new T.Vector4(0,0,-1e4,-1e4));
 reg('uLingxiRoof',new T.Vector4(0,0,-1e4,0));
 reg('uTrainingFrame',new T.Vector4(-1e4,-1e4,1,0));
+reg('uHaishanRoof',new T.Vector4(1,0,-1e4,0));
 if(typeof snowTracks!=='undefined')snowTracks.bind(reg);
 // The street atlas contains the diffuse pools from all 3,000+ fixtures.
 // Add direction at nearby doors, kerbs and handrails from just four lamps.
@@ -1250,7 +1251,7 @@ void main(){
 // Settling snow and airborne particles use the same roof outlines.
 const shelterGL=`
 uniform vec4 uPavilionRoof,uHallRoof,uHallAxis,uBochuanRoof,uLingxiRoof;
-uniform vec4 uTrainingFrame,uGradPorch;
+uniform vec4 uTrainingFrame,uGradPorch,uHaishanRoof;
 uniform vec2 uPavilionAxis;
 vec2 gradLocal(vec2 delta){
  float s=uGradPorch.w,c=sqrt(max(.0,1.-s*s));
@@ -1261,6 +1262,8 @@ vec2 lingxiLocal(vec2 v){
  return mat2(cos(a),sin(a),-sin(a),cos(a))*v;
 }
 float shelterEdge(vec3 p){
+ if(p.y<uHaishanRoof.z&&abs(p.z+743.305)<7.2&&abs(p.x-87.)<16.)
+  return max(abs(p.z+743.305)-6.395,max(uHaishanRoof.x-p.x,p.x-uHaishanRoof.y));
  // The red piers are set inside a 2.06 m recess. Keep snow and rain
  // outside the glazing, including when the camera is under the canopy.
  vec3 recess=p-uGradPorch.xyz;
