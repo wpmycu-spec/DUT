@@ -21,8 +21,10 @@ const game=vm.compileFunction(source+`
   buildTeaching(B);
   const info=world.buildings.find(b=>b.id===1381605733),ungraded=heights.slice();
   academicBuilding(B,info,bounds(info.p));
+  const gallery=world.buildings.find(b=>b.id===1381605725);
+  academicBuilding(B,gallery,bounds(gallery.p));
   buildAcademic(B);
-  return {B,passable,terrain,flightFloor,floorAt,walker,travelSteps,pressed,ticks,scene,
+  return {B,info,gallery,treeList,inPoly,passable,terrain,flightFloor,floorAt,walker,travelSteps,pressed,ticks,scene,
     benchSpots,groundPaint,heights,ungraded,dem,forcedLOD,stop,doorByStop};
 `,Object.keys(env))(...Object.values(env));
 
@@ -34,6 +36,52 @@ const pump=site(-32.32,-102.45),terrace=site(-37.269,-107.81);
 const haiyu=site(.25,-157.35,.02206);
 const routes=[];
 const pathAt=(name,f,points)=>routes.push({name,points:points.map(p=>f.pt(...p))});
+
+// Only the middle pair of red doors opens. The second line of glazing
+// closes the shallow vestibule without taking away its level floor.
+const one=site(-47.6,-69.8,.0075),entry=one.frame(0,1.33);
+assert(entry.free(0,-.546,.32)&&Math.abs(entry.floor(0,-.546)-.68)<1e-5);
+assert(!entry.free(0,-1.068,.1),'一馆内门无碰撞');
+for(const side of [-1,1]){
+  assert(!entry.free(side*3.227,.159,.1),'一馆边门未关');
+  assert(!one.free(side*8.24,1.971,.1),'一馆窄窗墙未凸出');
+  assert(!one.free(side*9.85,5,.1),'一馆台阶旁花槽无碰撞');
+  const cars=B.courtCars.filter(({frame:f})=>side*(f.x-one.x)>6&&side*(f.x-one.x)<12&&
+    f.z-one.z>10&&f.z-one.z<28);
+  assert(cars.length&&cars.every(({frame:f})=>!f.free(0,0,.1)),'一馆两侧停车带 '+side);
+}
+pathAt('一馆中间门',entry,[[0,25],[0,-.546]]);
+
+// Measure the actual floor between the two ends, including the rotated
+// approaches. A staircase made of narrow strips would fail this test.
+const {info,gallery}=game;
+const south=B.frame(...info.door,info.face).frame(-1.948,-4.856);
+const art=B.frame(...gallery.door,gallery.face).frame(0,-5.074);
+for(const [name,f,x,start,end] of [
+  ['一馆',entry.frame(7.28,1.642,Math.PI/2),0,2.041,2.041+.68*12.33],
+  ['二馆',two.frame(6.625,2.925,Math.PI/2),0,2.041,2.041+.74*12.33],
+  ['海宇楼',south,7.208,3.014,10.534],
+  ['建筑艺术馆',art,3.147,2.339,10.721]
+]){
+  const high=f.floor(x,start-.1),low=f.g(x,end)+((f===art||f===south) ? .023 : 0);
+  assert(high>low+.3,name+' 坡道落差');
+  for(let i=1;i<100;i++){
+    const z=start+(end-start)*i/100;
+    assert(Math.abs(f.floor(x,z)-(high+(low-high)*i/100))<.0001,name+' 坡道不连续 '+z);
+  }
+  pathAt(name+' 坡道',f,[[x,end+.72],[x,start-.7]]);
+}
+pathAt('建筑艺术馆正阶',art,[[0,18.4],[0,1.154]]);
+pathAt('建筑艺术馆石球内侧',art,[[-12.8,13.4],[12.8,13.4]]);
+for(const x of [-12.927,-10.654,-8.381,-6.108,6.056,8.329,10.602,12.875])
+  assert(!art.free(x,5.074+11.082-.032*x,.1),'建筑艺术馆石球无碰撞 '+x);
+const trees=game.treeList.filter(t=>t.x>-201&&t.x< -169&&t.z>-216&&t.z< -212);
+assert.equal(trees.length,4);
+for(const {x,z} of trees)
+  assert.equal(game.groundPaint.filter(o=>!o.w&&game.inPoly(x,z,o.p)).at(-1)?.type,'treewell');
+const pane=scene.children.find(o=>o.name==='海宇楼 · 两处钢架玻璃雨棚');
+assert(pane&&pane.material.transparent&&!pane.material.depthWrite&&pane.material.forceSinglePass);
+assert.equal(pane.geometry.index.count,2*8*6,'两处雨棚各八块单层玻璃');
 
 // The centre recess must be deep enough to stand inside it on the
 // landing. The two projecting cheeks and northern returns are solid.
