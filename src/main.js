@@ -17,7 +17,7 @@ function wheelPixels(e){
 const freeMouse=createMouseLook(screenCanvas,
  ()=>activeScene==='walk'&&!panelKey&&!mode&&!creator&&!nowChatting&&profile.dynamicLook&&!sceneInputBlocked(),
  (x,y)=>lookAround(-x*.74,-y*.74),
- (on,alt)=>{if(on)guideBrief(alt?'fallback':'fps')},()=>profile.rawLook);
+ (on,alt)=>{if(on)guideBrief(alt?'fallback':'fps')},()=>profile.rawLook,()=>!!walker.inspection);
 const movingKeys=new Set(['KeyW','KeyA','KeyS','KeyD','KeyC','KeyQ','KeyI','KeyK','ArrowUp','ArrowDown','ArrowLeft','ArrowRight',
  'ShiftLeft','ShiftRight','ControlLeft','ControlRight','Space','PageUp','PageDown']);
 const shortcuts={KeyV:'angle',KeyF:'fly',KeyB:'bike',KeyG:'bell',KeyX:'gestures',KeyP:'camera',KeyJ:'handbook',KeyT:'day',
@@ -322,15 +322,20 @@ function bindLookCamera(key){
   const approach=!walker.third||reduceMotion()?1:old?old.approach*old.weight:0;
   walker.inspection={yaw,pitch,approach,weight:1,time:null,held}
  }
+ function exit(){
+  // A key may be pressed mid-drag. Its pointerup must not start a new view.
+  cancel();
+  const v=walker.inspection;
+  if(!v)return;
+  if(reduceMotion()||v.time>=inspectionDelay)walker.inspection=null;
+  else v.time=inspectionDelay;
+  updateHUD(true)
+ }
  function tap(){
   const p=walker;
-  if(p.inspection){
-   if(reduceMotion()||p.inspection.time>=inspectionDelay)p.inspection=null;
-   else p.inspection.time=inspectionDelay
-  }else{
-   // Look straight at the face, including after the player has backed up.
-   begin(false,nearAng(0,-p.facing-p.yaw),.16-p.pitch)
-  }
+  if(p.inspection)return exit();
+  // Look straight at the face, including after the player has backed up.
+  begin(false,nearAng(0,-p.facing-p.yaw),.16-p.pitch);
   updateHUD(true)
  }
  function cancel(){
@@ -380,7 +385,7 @@ function bindLookCamera(key){
  // without a click. Leave native keyboard/assistive activation available.
  key.addEventListener('click',e=>{if(!e.detail&&!drag&&available())tap()});
  key.addEventListener('contextmenu',e=>e.preventDefault());
- return cancel
+ return {cancel,exit}
 }
 function bindCampusEvents(){
  bindLaunch();
@@ -537,6 +542,11 @@ function bindCampusEvents(){
   }
   if(activeScene!=='walk')return;
   for(const plugin of pluginList)if(plugin.keydown?.(e,k)){e.preventDefault();return}
+  if(!panelKey&&!mode&&walker.inspection&&(k==='KeyH'||k==='Escape'&&!mobileHUD.expanded)){
+   e.preventDefault();
+   if(!e.repeat)lookControl.exit();
+   return
+  }
   if(k==='Escape'&&!e.repeat){
    if(mobileHUD.expanded){mobileHUD.close(true);e.preventDefault();return}
    if(panelKey)closePage();else if(mode)resetActivity();else if(displayOff)setImmersive(false);else openPage('settings');
@@ -570,10 +580,10 @@ function bindCampusEvents(){
  });
  document.addEventListener('keyup',e=>pressed.delete(mappedCode(e.code)));
  dom('radar').addEventListener('contextrestored',()=>{stillRadar=null;miniRefresh=0});
- const lookCamera=dom('lookCamera'),cancelLookDrag=bindLookCamera(lookCamera);
+ const lookCamera=dom('lookCamera'),lookControl=bindLookCamera(lookCamera);
  const views=new Map(),holds=new Map();
  let downTarget=null,pad=null;
- stick.cancelPointers=()=>{cancelLookDrag();views.clear();holds.clear();hudTaps.clear();downTarget=pad=metrics.stickDraw=null;joy.classList.remove('pressed')};
+ stick.cancelPointers=()=>{lookControl.cancel();views.clear();holds.clear();hudTaps.clear();downTarget=pad=metrics.stickDraw=null;joy.classList.remove('pressed')};
  screenCanvas.addEventListener('pointerdown',e=>{
   if(panelKey||creator||activeScene==='intro'||sceneInputBlocked())return;
   if(nowChatting){hideChat();return}

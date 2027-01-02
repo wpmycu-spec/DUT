@@ -318,9 +318,12 @@ function renderTools(){
   a.waiting?'断网':a.state==='retrying'?'重连':a.state==='connecting'?'连接中':a.state==='error'?'未连接':home?'单人':'联机';
  const first=compactBtn('online','','people','O','peopleCount');
  const cameraKey=dom('lookCamera'),observing=!!p.inspection;
- if(cameraKey.getAttribute('aria-pressed')!==String(observing)){
+ const exitKeys=observing?keyName('H')+' Escape':null;
+ if(cameraKey.getAttribute('aria-pressed')!==String(observing)||cameraKey.getAttribute('aria-keyshortcuts')!==exitKeys){
   cameraKey.setAttribute('aria-pressed',String(observing));
-  cameraKey.title=observing?'拖动继续观察，点一下回正，开始移动 3 秒后自动回正':'拖动摄像头观察角色，轻点看正面，再点回正'
+  if(exitKeys)cameraKey.setAttribute('aria-keyshortcuts',exitKeys);
+  else cameraKey.removeAttribute('aria-keyshortcuts');
+  cameraKey.title=observing?walkHelp('再点一下或按 H、Esc 退出观察，开始移动 3 秒后自动回正'):'拖动摄像头观察角色，轻点看正面，再点回正'
  }
  // Keep weather and settings mounted across player-count and travel updates.
  // A live refresh must not interrupt a tap or steal the keyboard focus.

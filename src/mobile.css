@@ -1,6 +1,10 @@
 /* The touch layout uses the current pointer, including on hybrid devices.
    The hit areas are larger than their visible circles. */
-body{height:var(--game-height,100%);--touch-map:clamp(80px,24vmin,116px)}
+body{height:var(--game-height,100%);--map-diameter:clamp(80px,24vmin,116px);--touch-map:var(--map-diameter)}
+/* Share the rounded footprint with the toolbar, chat and route labels. */
+@supports (width:round(nearest,10vw,2px)){
+ body{--touch-map:round(nearest,var(--map-diameter),2px)}
+}
 @supports (height:100dvh){body{height:var(--game-height,100dvh)}}
 #hud:not(.isTouch) #quickMenu{display:none}
 #hud:not(.isTouch) .install-game span{display:none}
@@ -23,13 +27,14 @@ body{height:var(--game-height,100%);--touch-map:clamp(80px,24vmin,116px)}
 #hud.isTouch .hud-haze,#hud.isTouch kbd{display:none}
 /* Slim corner margins apply to the top row and its two columns only.
    Keep the wider thumb and sheet insets independent of this row. */
-#hud.isTouch :is(#hudHeader,#minimap,#objective,#dayGuide,#paceReport),
+#hud.isTouch :is(#hudHeader,#minimap,#objective,#dayGuide,#paceReport,#lookCamera),
 #hud.isTouch:not([hidden])~:is(#chatDock,#chatBox){
  --l:max(clamp(5px,1.5vmin,12px),env(safe-area-inset-left));
  --r:max(clamp(5px,1.5vmin,12px),env(safe-area-inset-right));
  --t:max(clamp(5px,1.3vmin,10px),env(safe-area-inset-top))
 }
 #hud.isTouch #hudHeader{height:var(--tool);z-index:3}
+#hud.isTouch #lookCamera{top:var(--t)}
 #hud.isTouch #utilities{display:flex;width:100%;height:100%;padding:0;gap:0;box-shadow:none;background:none}
 #hud.isTouch #utilityActions{position:static;padding:0;gap:0}
 #hud.isTouch:not(.isInside):has(#minimap:not([hidden])) #utilityActions{margin-left:calc(var(--radar-size) + 5px)}
@@ -78,7 +83,7 @@ body{height:var(--game-height,100%);--touch-map:clamp(80px,24vmin,116px)}
 #hud.isTouch #joystick.pressed{opacity:1;transition-duration:.06s}
 #hud.isTouch #joystick b{width:40%;height:40%;background:#fff6dfed;border:1px solid #fffffff0}
 #hud.isTouch #touchExtra{inset:auto calc(var(--r) + var(--key-reach)) var(--thumb-base) auto;width:var(--keys);height:var(--keys)}
-#hud.isTouch #touchExtra .compact,#hud.isTouch #quickMenu,#hud.isTouch #lookCamera{
+#hud.isTouch #touchExtra .compact,#hud.isTouch #quickMenu{
  position:absolute;display:flex;width:var(--key);height:var(--key);min-width:0;min-height:0;padding:0;
  border-radius:50%;background:#0c223b9c;color:#fff;box-shadow:var(--shade);
  text-shadow:none;touch-action:none
@@ -87,16 +92,6 @@ body{height:var(--game-height,100%);--touch-map:clamp(80px,24vmin,116px)}
  bottom:var(--thumb-base);right:calc(var(--r) + var(--key-reach));
  background:#102841d9;color:#ffe1a7
 }
-/* Use the fourth thumb slot. In flight the down arrow occupies it,
-   so slide the camera one key towards the middle. */
-#hud.isTouch #lookCamera{
- --camera-inset:calc(var(--key-reach) + var(--keys) - var(--key));
- bottom:calc(var(--thumb-base) + var(--keys) - var(--key));
- right:calc(var(--r) + var(--camera-inset))
-}
-#hud.isTouch:has(#touchExtra [data-val=KeyC]) #lookCamera{--camera-inset:calc(var(--key-reach) + var(--keys) + 2px)}
-#hud.isTouch.isLeft #lookCamera{left:calc(var(--l) + var(--camera-inset));right:auto}
-#hud.isTouch #lookCamera:is(.dragging,[aria-pressed=true]){background-color:var(--lamplight);color:#16334b}
 #hud.isTouch #quickMenu[aria-expanded=true],#hud.isTouch #touchExtra .lit,
 #hud.isTouch #touchExtra .compact:active{background:#ffe0a8;color:#19334c}
 #hud.isTouch #touchExtra button span{display:none}
@@ -238,7 +233,7 @@ body.short-view #hud.isTouch:has(:is(#tutorial,#landmark,#objective):not([hidden
  #hud.isTouch #tutorial[data-hint=welcome]>span{max-width:13em}
 }
 @media(max-width:380px),(max-height:345px){
- body{--touch-map:78px}
+ body{--map-diameter:78px}
  #hud.isTouch{--key:44px;--stick:80px}
  #hud.isTouch #utilities .peopleCount{font-size:12px;padding:0 6px}
 }
@@ -260,7 +255,7 @@ body.short-view #hud.isTouch:has(:is(#tutorial,#landmark,#objective):not([hidden
    toolbar cuts into the bottom of the landscape viewport. */
 body.short-view{
  --short-base:calc(var(--b) + clamp(6px,(var(--game-height,100dvh) - 210px) / 4,14px));
- --touch-map:clamp(58px,var(--game-height,100dvh) - var(--short-base) - 148px,78px)
+ --map-diameter:clamp(58px,var(--game-height,100dvh) - var(--short-base) - 148px,78px)
 }
 body.short-view #hud.isTouch{
  --key:44px;--stick:80px;--keys:calc(2 * var(--key) + 4px);--thumb-base:var(--short-base)
@@ -288,16 +283,13 @@ body.short-view #hud.isTouch[data-menu=actions] #actionbar{
 }
 body.short-view #hud.isTouch #actionbar .compact{min-height:44px;gap:2px;padding:2px}
 #hud.isTouch #minimap{width:var(--radar-size);height:var(--radar-size);padding:1px}
-@supports (width:round(nearest,10vw,2px)){
- #hud.isTouch #minimap{width:round(nearest,var(--radar-size),2px);height:round(nearest,var(--radar-size),2px)}
-}
 #hud.isTouch #minimap span{width:13px;height:13px;font-size:9px;line-height:13px;top:-2px}
 @media(max-width:820px),(max-height:550px){
  /* This sheet covers the entire scene. Avoid compositing a full-screen
     blur and two opacity animations on a mobile GPU. */
  body:has(#hud.isTouch) :is(#book,#panel){animation:none;backdrop-filter:none;-webkit-backdrop-filter:none}
 }
-@container campus-hud (max-width:760px){
+@container campus-hud (max-width:850px){
  #hud:not(.isTouch) #utilities .peopleCount.live .ico{display:none}
  #hud:not(.isTouch) #utilities .chat-quick{display:none}
  #hud:not(.isTouch) #utilities #weather .ico:last-child{display:none}
@@ -319,7 +311,9 @@ body.short-view #hud.isTouch #actionbar .compact{min-height:44px;gap:2px;padding
    the ink doesn't turn a near-edge tap into a camera drag. The compact
    overrides stay separate from the tablet, mouse and handbook layouts. */
 @media (orientation:landscape) and (max-height:600px){
- body:not(.short-view){--touch-map:clamp(78px,19vmin,88px)}
+ /* Size the map and its chat/route offsets together. Retain the compact
+    height budget when browser bars leave less than 320px to play in. */
+ body:not(.short-view){--map-diameter:clamp(78px,23.5vmin,104px)}
  #hud.isTouch{
   --key:clamp(44px,12.35vmin,48px);--keys:calc(2 * var(--key) + 4px)
  }
@@ -335,13 +329,13 @@ body.short-view #hud.isTouch #actionbar .compact{min-height:44px;gap:2px;padding
   box-shadow:inset 0 0 0 1px #f8fbffce
  }
  #hud.isTouch #joystick b{width:38%;height:38%}
- #hud.isTouch #touchExtra .compact,#hud.isTouch #quickMenu,#hud.isTouch #lookCamera{
+ #hud.isTouch #touchExtra .compact,#hud.isTouch #quickMenu{
   border:calc((var(--key) - var(--disc-key)) / 2) solid transparent;background-clip:padding-box;
   box-shadow:inset 0 0 0 1px #d7edff48
  }
- #hud.isTouch #touchExtra .ico,#hud.isTouch #quickMenu .ico,#hud.isTouch #lookCamera .ico,.thumb-sample .ico{width:var(--icon-key);height:var(--icon-key)}
+ #hud.isTouch #touchExtra .ico,#hud.isTouch #quickMenu .ico,.thumb-sample .ico{width:var(--icon-key);height:var(--icon-key)}
  #hud.isTouch #minimap{
-  border:4px solid transparent;background-clip:padding-box;
+  border:2px solid transparent;background-clip:padding-box;
   box-shadow:inset 0 0 0 1px #102a4633
  }
  #hud.isTouch #minimap span{width:11px;height:11px;font-size:8px;line-height:11px}

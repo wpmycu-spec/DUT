@@ -23,6 +23,7 @@ SIZES = [
     (472, 800, (0, 0, 0, 0)), (473, 800, (0, 0, 0, 0)),
     (568, 320, (0, 0, 0, 0)), (667, 375, (0, 0, 0, 0)),
     (740, 360, (0, 44, 21, 44)), (844, 390, (0, 47, 21, 47)),
+    (844, 520, (0, 0, 0, 0)), (900, 540, (0, 0, 0, 0)),
     (1024, 768, (0, 0, 0, 0)), (1440, 810, (0, 0, 0, 0)),
 ]
 
@@ -244,20 +245,28 @@ def check(page, out):
             if state=='typing':
                 js("openChat()")
             record=page.evaluate(SCAN)
+            if state=='desktop':
+                cx,cy,cw,ch=record['controls']['lookCamera']
+                sx,sy,sw,sh=record['controls']['settings']
+                if cx<sx+sw or width-cx-cw>max(20,insets[1])+1 or abs(cy-sy)>3:
+                    record['failures'].append('desktop camera outside top right')
             y, right, bottom, left = insets
             if state in ('walk','online'):
                 if record['clear']<.85:
                     record['failures'].append('less than 85% visible')
                 mapping=record['controls']['minimap']
-                if mapping[0]>max(12,left+1) or mapping[1]>10 or mapping[2]<77:
+                minimum=90 if 390<=height<=600 else 82 if 350<=height<390 else 77
+                if mapping[0]>max(12,left+1) or mapping[1]>10 or mapping[2]<minimum or mapping[2]!=mapping[3]:
                     record['failures'].append('compass size/location')
                 sx,sy,sw,sh=record['controls']['settings']
-                if width-sx-sw>max(12,right+1) or abs(sy-mapping[1])>1:
-                    record['failures'].append('corner toolbar inset')
-                stick,menu,camera=(record['controls'][i] for i in ('joystick','quickMenu','lookCamera'))
+                stick,menu,camera,sprint=(record['controls'][i] for i in ('joystick','quickMenu','lookCamera','sprint'))
+                cx,cy,cw,ch=camera
+                if (width-cx-cw>max(12,right+1) or abs(sy-mapping[1])>1 or
+                    not 0<=cx-sx-sw<=4 or abs(cy-sy)>1):
+                    record['failures'].append('camera and corner toolbar inset')
                 edge=12 if height<=520 or width<=700 else 20
                 stick_in=stick[0]+stick[2]/2-max(left,edge)
-                keys_in=width-(camera[0]+menu[0]+menu[2])/2-max(right,edge)
+                keys_in=width-(sprint[0]+menu[0]+menu[2])/2-max(right,edge)
                 lift=height-menu[1]-menu[3]-max(bottom,edge)
                 if (not min(.11*width,115)<=stick_in<=min(.17*width+5,135) or
                     abs(stick_in-keys_in)>2 or not 25<=lift<=57 or

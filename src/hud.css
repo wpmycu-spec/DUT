@@ -6,7 +6,7 @@
  --glass:#0e1b31c4;--night-ink:#13243c;--ivory:#fffaf1;--lamplight:#ffe1a7;
  --shade:inset 0 0 0 1px #ffe8c129,0 3px 15px #040f2521;
  --rail:linear-gradient(115deg,#172943de,#0b192ed6);
- --tool:40px;--hud-top:var(--t);
+ --tool:40px;--hud-top:var(--t);--look-target:44px;
  /* Absolute controls keep their normal coordinates. The container's content
     width excludes both notches, so the header can reflow after a rotation. */
  container:campus-hud / inline-size;padding-inline:var(--l) var(--r);
@@ -19,7 +19,7 @@
 #hud button:where(:not(#weather)):hover{color:var(--lamplight)}
 .hud-haze{position:absolute;inset:0;background:radial-gradient(ellipse 385px 148px at left top,#08152db8,transparent)}
 #hudHeader,#backUI,#actionbar,#minimap,#objective,#travel,#tutorial,#interact,#landmark,#fpsCounter{position:absolute}
-#hudHeader{top:var(--t);left:var(--l);right:var(--r);display:flex;align-items:center;justify-content:space-between;gap:10px}
+#hudHeader{top:var(--t);left:var(--l);right:calc(var(--r) + var(--look-target) + 2px);display:flex;align-items:center;justify-content:space-between;gap:10px}
 #here{min-width:0;max-width:410px}
 #weatherAdminBadge{
  position:absolute;right:calc(var(--tool) + 8px);top:calc(100% + 5px);
@@ -51,7 +51,7 @@
 #utilityActions{padding-right:1px}
 #utilities .compact,#actionbar .compact,#touchExtra .compact{position:relative;min-height:38px;padding:0 11px;gap:7px;font-size:13px;border-radius:9px;white-space:nowrap}
 #utilities .compact{min-height:var(--tool);min-width:var(--tool);border-radius:10px}
-@container campus-hud (min-width:901px){
+@container campus-hud (min-width:951px){
  #utilities .compact:not(.circle-icon){padding-inline:8px;gap:5px}
  #utilities #weather{padding-inline:10px;gap:5px}
 }
@@ -62,7 +62,7 @@
 .circle-icon span,#utilities kbd,#touchExtra kbd,.mobile-map,.mobile-camera,#touchzone{display:none}
 #utilities .roster-key{display:inline-flex;align-items:center;gap:4px;font-size:12px;color:#e4ebe9}
 #hud #utilities .roster-key kbd{display:inline-block;color:var(--lamplight);background:#ffe1a71a;box-shadow:inset 0 0 0 1px #ffe1a747}
-@container campus-hud (max-width:700px){
+@container campus-hud (max-width:900px){
  #utilities .roster-key{font-size:0;gap:0}
 }
 #hud #dayGuide,#hud #paceReport{border-radius:11px}
@@ -70,19 +70,20 @@
 #hud #dayGuide.in-day,#hud #walkNote{background:#101b31ed}
 #hud #dayGuide b,#hud #dayGuide .ico,#hud #objective b,#hud #objective i,#tutorial>.ico{color:var(--lamplight)}
 #hud #dayGuide b,#objective b{font-variant-numeric:tabular-nums}
-/* The draggable camcorder controls the view independently of the photo tool. */
+/* Keep the full pointer target beside the toolbar, even for the small glyph. */
 #lookCamera{
- position:absolute;bottom:calc(var(--b) + 4px);right:var(--r);width:42px;height:42px;border-radius:50%;
- background:var(--glass);box-shadow:var(--shade);color:var(--ivory);touch-action:none;cursor:grab;
- -webkit-touch-callout:none
+ position:absolute;top:var(--hud-top);right:var(--r);width:var(--look-target);height:var(--look-target);
+ border-radius:50%;color:var(--ivory);background:transparent;opacity:.72;
+ touch-action:none;cursor:grab;-webkit-touch-callout:none
 }
-#lookCamera .ico{width:22px;height:22px;pointer-events:none}
-#hud #lookCamera:is(.dragging,[aria-pressed=true]){background-color:var(--lamplight);color:#16334b}
+#lookCamera .ico{
+ width:17px;height:17px;pointer-events:none;stroke-width:2;
+ filter:drop-shadow(0 0 1px #0a1b2e) drop-shadow(0 1px 2px #071426a6)
+}
+#hud #lookCamera:is(:focus-visible,.dragging,[aria-pressed=true]){color:var(--lamplight);opacity:1}
+@media(hover:hover){#lookCamera:hover{opacity:1}}
 #lookCamera.dragging{cursor:grabbing}
 #hud.typing #lookCamera{display:none}
-@media(max-width:600px){
- #hud:not(.isTouch) #lookCamera{bottom:calc(var(--b) + 63px)}
-}
 #actionbar{bottom:var(--b);left:50%;transform:translateX(-50%);padding:4px}
 #actionbar .compact{min-height:42px;padding:0 14px;gap:8px;font-size:14px;letter-spacing:.02em}
 #actionbar .compact.lit,#touchExtra .lit{background:#f9ce8624;color:var(--lamplight)}
@@ -348,7 +349,7 @@ body.reduced *{animation-duration:.001s!important;transition:none!important}
 
 /* Pin weather immediately beside settings. If all tools cannot fit, only the
    auxiliary actions move down. The visible place name consumes the free width. */
-@container campus-hud (max-width:900px){
+@container campus-hud (max-width:950px){
  #utilities .compact:not(.peopleCount) span{display:none}
  #utilities .compact:not(.peopleCount){padding:0;width:var(--tool)}
  #utilityActions{padding-right:1px}
