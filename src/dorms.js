@@ -122,6 +122,7 @@ function* assembleResidences(B){
     if(i===8)return {...classic,kind:'riverside',walls:'#b76653',trim:'#f2eee4',roof:'#a39e95',variant:0};
     return classic;
   }
+  const fullStoreys={1:6,4:6,8:5,14:3,19:7,20:6};
   const info=B.data.buildings.filter(b=>/^大工西山\d+舍$/.test(b.n||'')).map(b=>{
     const i=Number(b.n.match(/\d+/)[0]),p=b.p.slice();if(dist(p[0],p[p.length-1])<.1)p.pop();
     if(i===19){
@@ -138,8 +139,8 @@ function* assembleResidences(B){
     // The May 2025 university register counts seven storeys at 1 and 4
     // including the attic, six at 20, and six including the raised core at 8.
     // https://zcglc.dlut.edu.cn/info/1084/5248.htm
-    const levels=i===19?7:i===14?3:i===8?5:i===1||i===4||i===20?6:(Number(b.l)||6);
-    if(i===1||i===4)b.l=7;
+    const levels=fullStoreys[i]||Number(b.l)||6;
+    if(i===1||i===4||i===19)b.l=7;
     // Mark it before genericCampus() so only one building is emitted.
     b.custom=1;
     B.barrier(p);
@@ -638,6 +639,10 @@ function* assembleResidences(B){
   // a stepped plinth, keeping the head of each surviving sash level.
   function thirdLowerWall(f,w,count,stride,front,door){
     const bay=w/count,grades=[];
+    // The sloping masonry consists of short bays and staggered joints.
+    // The continuous inner leaf is also a useful occluding surface at
+    // street level. Keep it inset from all four sides of this closed shell.
+    dormPanel(f,0,stride*2.90,-.197,w-.38,stride*6.10,'#9f9788','stone');
     for(let k=0;k<count;k++){
       const center=(k+.5)*bay-w/2;
       grades.push(max(...[-.49,0,.49].map(d=>f.g(center+d*bay,.214))));
@@ -950,7 +955,7 @@ function* assembleResidences(B){
     const numbered=front&&!second&&!gallery&&!court&&i!==19;
     // The lower storey is exposed on downhill elevations. At this height
     // a number directly over the entrance disappears behind the canopy.
-    const numberFloor=third||i===8?2:base-B.g(door.dx,door.dz)+stride*.52>=4.26?0:1;
+    const numberFloor=(third||i===8)?2:base-B.g(door.dx,door.dz)+stride*.52>=4.26?0:1;
     // Include the painted outside frame (0.016 of a bay) and a working
     // gap. The downpipe follows the narrowest storey all the way down.
     const rim=bay*(variant===1&&!court?.145:.173);
@@ -1075,7 +1080,13 @@ function* assembleResidences(B){
           continue;
         }
         if(compact||cornerLedge)continue;
-        if(nearCourt){
+        if(i===8&&edge.i===8){
+          // Pale sashes are visible through the cedars from Qingyun Road.
+          // Lift the real stiles and sill out of the wall on the long wing.
+          forcedLOD=1;
+          sashLip(f,u,y,bay,stride,0,(j*11+k*7)%17===4);
+          forcedLOD=2;
+        }else if(nearCourt){
           sashLip(f,u,y,bay,stride,0,j===1&&k%5===2);
         }else if(academyWing){
           const half=bay*.306,colour=j===n-1?'#e3d9ca':'#c69e89';
@@ -1353,7 +1364,7 @@ function* assembleResidences(B){
       for(let j=0;j<count;j++)tread(start+j*run,start+(j+1)*run,base-rise*j);
     }
     tread(second-pause,second,upper-count*rise,false);
-    tread(end,14.31,lower,false);
+    tread(end,14.622,lower,false);
     for(const s of signs){
       const x=s*(width/2+.063);
       const post=(d,y)=>[x,y,d];
@@ -1385,7 +1396,7 @@ function* assembleResidences(B){
     }
     stats.stairs.push({name:'七八舍楼间石阶',from:f.pt(0,-.86),to:f.pt(0,13.37),steps:2*count,rise:upper-lower});
 
-    const q=lane.frame(20.512,20.56,PI/2,apron),w=24.22,d=4.82;
+    const q=lane.frame(20.566,20.651,PI/2,apron),w=24.22,d=4.821;
     q.clear(0,0,w+2,d+1.69);
     q.ground(rectAt(0,0,w+2.181,d+.871),'brick');
     // Red permeable brick with a stone retaining kerb. The court follows
@@ -1406,13 +1417,16 @@ function* assembleResidences(B){
       q.box(u,.903,west,stoneWidth-.005,.096,.436,'#c3bfae',0,'granite');
     }
     q.block(0,west,w,.379);
+    // Keep the original rack and five laundry colour draws, so the
+    // other halls retain their own cloth and garden variations.
+    const steelTone=pick(['#687678','#647479','#607171']);
     const lengths=[-10.05,-5.025,0,5.025,10.05];
     for(const row of signs){
-      const offset=row*1.19;
+      const offset=row*1.07;
       forcedLOD=0;
       for(const x of lengths){
         q.block(x,offset,.157,.152);
-        q.box(x,1.146,offset,.083,2.198,.083,'#677579',0,'metal');
+        q.box(x,1.146,offset,.083,2.198,.083,steelTone,0,'metal');
         q.box(x,2.209,offset,.081,.082,1.034,'#929d99',0,'metal');
         forcedLOD=2;
         q.box(x,.114,offset,.187,.111,.182,'#596062',0,'metal');
@@ -1431,7 +1445,7 @@ function* assembleResidences(B){
           for(let j=0;j<4;j++)q.rod(pin(j*.25),pin((j+1)*.25),.012,'#758955',6);
           if((row+side+i)%3!==0)continue;
           const [u,h]=pin(.5),wide=i%2===0;
-          const tint=['#bbc4c2','#a7b9ca','#728b98','#b68f81'][i-1];
+          const tint=pick(['#bbc4c2','#a7b9ca','#728b98','#b68f81','#d7d5cc']);
           dormLinen(q,u,h,v,wide?1.741:.987,wide?1.31:.96,tint,i);
           q.block(u,v,wide?1.741:.987,.129);
           forcedLOD=0;
@@ -3607,7 +3621,7 @@ function* assembleResidences(B){
       if(++built%4===0)yield .74*built/info.length;
     }
     yield .74;
-    landingAndSteps();curvedSeat();thirteenthLanding();eighthBackCourt();
+    landingAndSteps();curvedSeat();thirteenthLanding();
     academyCourt();nineteenthLane();hall26Lookout();southPassage();twinTowers();
     hillsidePath('八舍北侧上坡',[-351.25,-173.61],[-364.06,-174.83]);
     hillsidePath('一舍北侧下段',[-552.41,-270.31],[-564.27,-269.18]);
@@ -3620,7 +3634,8 @@ function* assembleResidences(B){
     forcedLOD=2;
     for(const h of info){
       if([1,4,6,12,17,21,23,25,28].includes(h.i))accessory(h,'bikes');
-      if([1,2,3,4,5,9,12,13,16,17,18,21,22,24,26,27,29].includes(h.i))accessory(h,'dry');
+      if(h.i===8)eighthBackCourt();
+      else if([1,2,3,4,5,9,12,13,16,17,18,21,22,24,26,27,29].includes(h.i))accessory(h,'dry');
       if([2,12,20].includes(h.i))accessory(h,'post');
     }
     residenceDetails();
