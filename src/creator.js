@@ -1,6 +1,9 @@
 // The enrolment preview has its own tiny scene. Re-use the exact in-world
 // skeleton, face, clothing and gestures. It also works during campus building.
 let creator=null,studio=null;
+function studioRig(key){
+ return key==='midolan'?Midolan:key==='glm'?Glm:null;
+}
 function portraitStudio(){
  const s=new T.Scene(),cam=new T.PerspectiveCamera(40,1,.05,15);
  // Keep a cool outline on dark hair and a soft bounce under the chin.
@@ -50,11 +53,11 @@ function portraitStudio(){
 // centred as the figure turns. This is only queried on a zoomed stage.
 function studioHead(actor,key,eye,out){
  if(!actor)return false;
- if(key==='midolan'){
+ if(key==='midolan'||key==='glm'){
   const head=actor.getObjectByName('Head');
   if(!head)return false;
-  // The two corneas are 75.4 mm above this joint in the v015 bind pose.
-  head.localToWorld(out.set(0,.0754,0));
+  // Track the joint plane rather than the iris as the gaze changes.
+  head.localToWorld(out.set(0,key==='glm'?.057677:.0754,0));
   return true;
  }
  const skin=actor.getObjectByName(key),rig=skin?.skeleton;
@@ -139,12 +142,18 @@ function refreshCastPortraits(){
    const person=CampusCast.get(card.dataset.val),image=card.querySelector('img');
    if(person.portrait&&!image.hasAttribute('src'))image.src=person.portrait;
   }
-  const guest=creator.character==='midolan'&&!Midolan.ready;
-  dom('turntable').setAttribute('aria-busy',String(!CampusCast.ready||guest));
-  put('castStatus',!CampusCast.ready?'正在加载校园角色…':!guest?'':Midolan.available?'正在载入米多岚…':'米多岚载入失败，请重新打开游戏。');
-  if(CampusCast.ready&&guest&&Midolan.available)Midolan.load().then(()=>{
-   if(creator?.character==='midolan')refreshCastPortraits();
-  });
+  const key=creator.character,rig=studioRig(key),name=CampusCast.get(key).name;
+  const waiting=!!rig&&!rig.ready;
+  dom('turntable').setAttribute('aria-busy',String(!CampusCast.ready||waiting));
+  put('castStatus',!CampusCast.ready?'正在加载校园角色…':!waiting?'':rig.available?'正在载入'+name+'…':name+'载入失败，请重新打开游戏。');
+  if(CampusCast.ready&&waiting&&rig.available&&creator.loading!==key){
+   const session=creator;
+   session.loading=key;
+   rig.load().then(()=>{
+    if(session.loading===key)session.loading=null;
+    if(creator===session&&creator.character===key)refreshCastPortraits();
+   });
+  }
   drawCreator(.016);
  }else if(typeof panelKey!=='undefined'&&panelKey==='profile'){
   const slot=dom('page')?.querySelector('.student-card .portrait'),src=studentPortrait(profile);
@@ -159,7 +168,8 @@ window.addEventListener('pagehide',()=>{
 });
 function drawCreator(dt){
  if(!creator||!CampusCast.ready||!studio||studio.lost)return;
- if(creator.character==='midolan'&&!Midolan.ready)return;
+ const rig=studioRig(creator.character);
+ if(rig&&!rig.ready)return;
  try{
   drawCreatorFrame(dt)
  }catch(_){
@@ -189,9 +199,15 @@ function drawCreatorFrame(dt){
  }
  const still=reduceMotion(),ease=still?1:1-exp(-dt*14);
  const t=studio.t+=dt,move=opts.next>t?opts.motion:'idle';
+ // These two clips end facing the opposite way. Hand the completed turn
+ // to the outer guide just once. Drag, cancel and tab switches clear next.
+ if(opts.character==='glm'&&move==='idle'&&(studio.move==='turn'||studio.move==='arrival')&&
+    opts.motion===studio.move&&opts.next>0&&opts.motionId===studio.last?.motionId){
+  opts.turn+=PI;opts.yaw+=PI;
+ }
  if(studio.move!==move){highlightMove(move);studio.move=move}
  const up=opts.focus=mix(opts.focus,+opts.close,ease);
- const guest=opts.character==='midolan';
+ const glm=opts.character==='glm',guest=glm||opts.character==='midolan';
  const expression=inspect?opts.expression:'';
  if(move==='turn'&&!guest){
   // A full turn in the studio is an orbit, never a network gesture.
@@ -221,7 +237,7 @@ function drawCreatorFrame(dt){
   cam.fov=inspect?mix(25,12,up):25;
   const lens=Math.tan(25*PI/360)/Math.tan(cam.fov*PI/360);
   cam.setViewOffset(w,crop,0,inspect?up*crop*clamp((.85-aspect)*.38,0,.083):0,w,h);
-  const coil=opts.character==='reen';
+  const coil=opts.character==='reen'||glm;
   const close=inspect?(coil?1.32:1.15)*max(1,.92/aspect):(coil?1.83:1.68)*max(1,.64/aspect);
   // Centre the eyes while leaving a margin for the ribbon and high bun.
   // Both measurements are in the 165 cm rest pose, before height scaling.
@@ -231,7 +247,7 @@ function drawCreatorFrame(dt){
   cam.position.set(0,mix(1.128+lift,(focus+(inspect?0:.06))*scale,up),lens*mix(distance,close*scale,up));
   cam.lookAt(0,mix(.831+.663*(scale-1)+lift,focus*scale,up),0);
  }
- const action=move==='turn'||move==='peace'||move==='step'?'idle':move;
+ const action=baseStudioAction(move,opts.character);
  const flight=move==='jump'?clamp(1-(opts.next-t)/.88,0,1):0;
  const {look,character,color,turn:yaw}=opts;
  if(action==='sit'&&!studio.bench)s.add(studio.bench=studioSeat());
@@ -244,7 +260,7 @@ function drawCreatorFrame(dt){
  // lean needs time to settle, even when the orbit snaps into position.
  if(still&&prev){
   if(!studio.still||prev.yaw!==yaw)studio.settle=t+1.8;
-  else if(!framing&&t>=studio.settle&&action==='idle'&&prev.action===action&&
+  else if(!framing&&t>=studio.settle&&move==='idle'&&prev.motion===move&&action==='idle'&&prev.action===action&&
      prev.look===look&&prev.expression===expression)return;
  }
  if(r.getContext?.()?.isContextLost?.())return;
@@ -252,7 +268,7 @@ function drawCreatorFrame(dt){
   motion:move,motionId:opts.motionId,expression};
  model.update([pose],t,dt);
  const shift=studio.focusPoint;
- const follow=up>.001&&move!=='idle'&&move!=='turn';
+ const follow=up>.001&&move!=='idle'&&(move!=='turn'||glm);
  const eye=CampusCast.get(character).eye??1.466;
  if(follow&&studioHead(model.actor('self'),character,eye,shift)){
   shift.y-=eye*scale;
@@ -266,8 +282,17 @@ const studioMoves={
  idle:['站立','person'],wave:['挥手','wave'],heart:['比心','heart'],turn:['转身','restart'],
  walk:['散步','route'],run:['跑步','run'],bike:['骑车','bike'],jump:['跳跃','jump'],
  crouch:['蹲下','down'],sit:['坐下','pause'],cheer:['欢呼','star'],photo:['拍照','camera'],
- peace:['比耶','wave'],step:['提步','route']
+ peace:['比耶','wave'],step:['提步','route'],
+ eyes:['眼神','eye'],tails:['摇尾','wave'],arrival:['行进急停','flag']
 };
+const glmDurations={idle:0,eyes:4,tails:3.2,heart:4,walk:4,run:4.2,turn:2.7,arrival:8.9};
+const studyOnly=new Set(['eyes','tails','arrival']);
+const basicExpressions=[['正视','open'],['侧看','look'],['闭眼','closed'],['眨眼','wink']];
+const glmExpressions=[['自然','auto'],['正视','open'],['半睁','soft'],['闭眼','closed'],['微笑','smile'],
+ ['看左','look-l'],['看右','look-r'],['闭左眼','wink-l'],['闭右眼','wink-r'],['笑眯眼','happy']];
+function baseStudioAction(move,key){
+ return move==='turn'||move==='peace'||move==='step'||studyOnly.has(move)||(key==='glm'&&move==='heart')?'idle':move;
+}
 function highlightMove(action){
  for(const el of dom('studioMoves').children){
   const on=el.dataset.val===action;
@@ -275,7 +300,7 @@ function highlightMove(action){
  }
 }
 const castWash={
- midolan:'#e7e1f3',gentian:'#d4e6ff',reen:'#f0dbf4',qinghe:'#d6e7f4',yuning:'#d6e8d6',linyue:'#dcefea',
+ midolan:'#e7e1f3',gentian:'#d4e6ff',reen:'#f0dbf4',glm:'#e2daf8',qinghe:'#d6e7f4',yuning:'#d6e8d6',linyue:'#dcefea',
  jiangxu:'#dedff1',xiacheng:'#fbe7c2',zhixia:'#f5dddb',taotao:'#f7dcd5',chenzhou:'#d8e5f4',wenyu:'#f3e1d0'
 };
 function castCard(item){
@@ -337,9 +362,7 @@ function openCreator(method='edit'){
      <div class="castAngle" role="group" aria-label="观察角度">
       ${[['正面',0],['斜侧',.5],['左侧',1],['背面',2],['右侧',3]].map(([name,i])=>btn('angle',name,'','chip',i)).join('')}
      </div>
-     <div id="castExpression" class="castAngle" role="group" aria-label="表情预览" hidden>
-      ${[['正视','open'],['侧看','look'],['闭眼','closed'],['眨眼','wink']].map(([name,id])=>btn('expression',name,'','chip',id)).join('')}
-     </div>
+     <div id="castExpression" class="castAngle" role="group" aria-label="表情预览"></div>
      <div class="heightField"><label for="heightDial" class="heightTitle">身高 <output id="heightValue" for="heightDial"></output></label>
       <div class="heightScale">${btn('style','−','','stepHeight','shorter')}<input type="range" min="150" max="185" step="5" id="heightDial">${btn('style','+','','stepHeight','taller')}</div>
      </div>
@@ -412,15 +435,20 @@ function paintStoryRole(){
 }
 function highlightStyle(){
  const c=creator,person=CampusCast.get(c.character),h=studentDyes.height[(c.look>>>10)&7];
- const guest=person.key==='midolan',moves=dom('studioMoves');
- moves.classList.toggle('guest',guest);
+ const guest=person.key==='midolan',glm=person.key==='glm',moves=dom('studioMoves');
+ moves.classList.toggle('guest',guest||glm);
  const expressions=dom('castExpression');
- expressions.hidden=person.key!=='gentian'&&person.key!=='reen';
+ const mode=glm?'glm':'basic';
+ if(expressions.dataset.mode!==mode){
+  expressions.dataset.mode=mode;
+  expressions.innerHTML=(glm?glmExpressions:basicExpressions).map(([name,id])=>btn('expression',name,'','chip',id)).join('');
+ }
  for(const el of expressions.children){
   const on=el.dataset.val===c.expression;
   el.classList.toggle('chosen',on);el.setAttribute('aria-pressed',String(on));
  }
  for(const el of moves.querySelectorAll('[data-val=peace],[data-val=step]'))el.hidden=!guest;
+ for(const el of moves.children)if(studyOnly.has(el.dataset.val))el.hidden=!glm;
  put('castName',person.name);put('castClub',person.by);put('castCaption',person.name+' · '+person.by);
  for(const el of dom('atelier').querySelectorAll('[data-act="style"]')){
   const k=el.dataset.val,on=k===person.key||k==='tab'+c.tab;
@@ -465,7 +493,8 @@ function creatorAction(cmd,k){
   if(k!=='height')soundCue('tick');
  }else if(cmd==='previewMove'&&studio&&Object.hasOwn(studioMoves,k)){
   c.motion=k;c.motionId++;c.close=false;c.yaw=k==='turn'?c.turn:0;
-  c.next=k==='idle'?0:studio.t+(k==='jump'?.88:4);
+  const span=c.character==='glm'?glmDurations[k]:undefined;
+  c.next=k==='idle'?0:studio.t+(span??(k==='jump'?.88:4));
   if(k==='bike')c.yaw=-PI*.24;
   if(k==='sit')c.yaw=-PI*.18;
   soundCue('tick');highlightStyle();

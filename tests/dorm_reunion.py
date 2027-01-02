@@ -107,7 +107,7 @@ def without_campus(page):
 
 
 @contextlib.contextmanager
-def server(webgl):
+def server(webgl, glm=False):
     with tempfile.TemporaryDirectory() as folder:
         file = build.build(False, dest=Path(folder) / room.PAGE)
         source = file.read_text(encoding="utf-8")
@@ -116,7 +116,11 @@ def server(webgl):
         # is covered by entry_hd.py on an unmodified distribution.
         source = source.replace('const enabled=!!(gl&&gl.fenceSync&&renderer.compile);', 'const enabled=false;')
         source = source.replace("requestAnimationFrame(sceneLoop)", "void 0")
-        source = source.replace("startCampus().catch(", PROBE + "\nstartCampus().catch(")
+        probe=PROBE
+        if glm:
+            probe=probe.replace("['midolan','gentian','reen','qinghe']", "['glm','gentian','reen','qinghe']")
+            probe=probe.replace("connect:()=>net.connect()", "connect:async()=>{if(!await Glm.load())throw Error('GLM');return net.connect()}")
+        source = source.replace("startCampus().catch(", probe + "\nstartCampus().catch(")
         file.write_text(source if webgl else without_campus(source), encoding="utf-8")
         with room.CampusRoom(file, public_world=True, modules=("dorm",)) as host:
             runner = threading.Thread(target=host.serve_forever, args=(.04,), daemon=True)
@@ -288,11 +292,12 @@ def travel(pages, captures):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--webgl", action="store_true")
+    parser.add_argument("--glm", action="store_true", help="Run the four-person reunion with GLM as host")
     parser.add_argument("--captures", type=Path)
     args = parser.parse_args()
     if args.captures:
         args.captures.mkdir(parents=True, exist_ok=True)
-    with server(args.webgl) as host, sync_playwright() as pw:
+    with server(args.webgl,args.glm) as host, sync_playwright() as pw:
         browser = (view.launch(pw, "soft") if args.webgl else
                    pw.chromium.launch(executable_path=shutil.which("chromium"), headless=True,
                                       args=["--disable-gpu", "--disable-dev-shm-usage"]))

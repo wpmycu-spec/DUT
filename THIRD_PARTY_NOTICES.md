@@ -47,13 +47,14 @@ https://github.com/k2-fsa/sherpa-onnx
 
 ## 校园角色与建模工具
 
-游戏有九位校园学生和米多岚、发电机、日寄郁三位特邀角色可选。校园学生与十一套场景人物另有各自的造型。建模、绘制纹理与制作选人卡片的脚本位于 `tools/qinghe`。制作时复用了 `tools/xiyu` 中的建模流程，调用 Asakitan 的 Midolan Atelier Skills 绘图与建模工具。运行时从内嵌的 `assets/campus.cast` 读取四档精度的角色模型、骨架、纹理和肖像。选到米多岚时，再从内嵌的 `assets/midolan.glb` 加载四档模型及动作。角色资源均可离线读取。
+游戏有九位校园学生和米多岚、发电机、日寄郁、GLM 四位特邀角色可选，另有十一套场景人物造型。建模、绘制纹理与制作选人卡片的脚本位于 `tools/qinghe`。制作时复用了 `tools/xiyu` 中的建模流程，调用 Asakitan 的 Midolan Atelier Skills 绘图与建模工具。运行时从内嵌的 `assets/campus.cast` 读取四档精度的角色模型、骨架、纹理和肖像。米多岚和 GLM 的四档模型与动作按需从各自内嵌的 GLB 解码。角色资源均可离线读取。
 
 Midolan Atelier Skills · Copyright (c) 2026 Asakitan · SPDX-License-Identifier: LicenseRef-MITNC-1.1
 
 - [工具版本和完整许可](https://github.com/Asakitan/midolan-atelier-skills/blob/9b42fa92c4f9b9d37085e1571093045f18bfaf44/LICENSE)
 - 工具使用 MIT + No Capture License (MITNC-1.1)，许可全文保存在 `tools/xiyu/ATELIER-LICENSE.txt` 并随离线包附上。
 - 米多岚 v015 的角色设计、四视图、模型、纹理与原始七段动作均来自上述项目。DUT 做了网格合批、描边、三档远景简化和游戏动作适配，保留了近景造型。重建说明见 `tools/midolan`。独立设计的汐羽试验模型未装入游戏。
+- GLM v003 的模型、纹理、绑定、八段动作及表情控制参考来自 [Asakitan · Midolan Atelier](https://github.com/Asakitan/midolan-atelier-skills/tree/bb17ec519b8ba65817f1a81504ebd23a53aae639)。Copyright (c) 2026 Asakitan · SPDX-License-Identifier: LicenseRef-MITNC-1.1。游戏端参照 v002b 的正侧背、面部和表情图校对，采用 v003 的三维数据。改动包括材质合并、远景简化、贴图采样、步态与地面接触、坐姿与车辆适配。参见 `tools/glm`、[上游许可](https://github.com/Asakitan/midolan-atelier-skills/blob/bb17ec519b8ba65817f1a81504ebd23a53aae639/LICENSE)及[画室声明](https://github.com/Asakitan/midolan-atelier-skills/blob/bb17ec519b8ba65817f1a81504ebd23a53aae639/docs/NOTICE.txt)。完整许可随游戏及 `assets/glm.glb` 保留。
 - 不稳定发电机 / Gen · YF–05 与日寄郁 / Reen 的角色设计、图纸和原始建模程序来自 [Midolan Atelier 的 Gentian 和 Reen 示例](https://github.com/Asakitan/midolan-atelier-skills/tree/ef98b89217eb99556e544047e918d16b665309f6)。© 2026 Asakitan · Midolan Atelier · LicenseRef-MITNC-1.1，[上游许可](https://github.com/Asakitan/midolan-atelier-skills/blob/ef98b89217eb99556e544047e918d16b665309f6/LICENSE)与上述版本一致。DUT 按提供的角色参考图校对，重做了分级网格、贴图合并、蒙皮、眼睑、校园动作和选角卡，打包为 `assets/gentian.cast`、`assets/reen.cast` 及同名 WebP。
 - `src/avatar.js` 和 `src/life.js` 中校园角色的步态参考了米多岚 v015 的 Walk 和 Run 动作。肩臂和躯干的摆动经过采样和拟合，脚部按游戏地形和角色骨架实时定位。
 

@@ -326,6 +326,7 @@ function createCampusPose(T,names,anchors,source,top,geometry){
   const closed=closedHand(campusFists[source],s);
   return {s,arm,leg,align,knuckle,camera,closed,flex:vector().set(0,0,1).applyQuaternion(align.clone().invert()),
    digit:offset('Knuckles'+k,'Digits'+k),root,grip,
+   pitch:NaN,handLag:0,padLag:0,
    origin:offset('Torso','Upper'+k),pivot:offset('Torso','Thigh'+k),
    tread:treads[k],previous:null,blend:0,sole:rest['Shoe'+k].y,heel:rest['Shoe'+k].z-rest.Torso.z,
    socket:vector(),knee:vector(),ankle:vector(),oldHip:vector(),oldAnkle:vector(),foot:quat(),
@@ -364,15 +365,26 @@ function createCampusPose(T,names,anchors,source,top,geometry){
   const along=(d*d+a*a-b*b)/(2*d),bend=Math.sqrt(Math.max(0,a*a-along*along));
   normal.subVectors(guide,from);
   normal.addScaledVector(axis,-normal.dot(axis));
-  // Near full extension the old pole can sit on either side of the line
-  // after changing the width of the hips. Keep knees pointing forward.
+  // Near extension the projected guide crosses the axis even on a steady
+  // contact. Fade confidence in its *direction*, never the bone lengths
+  // or the target. A hard 20/50 mm threshold used to flip a bent elbow
+  // or snap the knee sideways as the guide passed through that circle.
   if(isLeg){
    delta.set(.018*s,axis.z,-axis.y);
-   if(normal.dot(delta)<0)normal.copy(delta);
-   else if(normal.lengthSq()<.0025)normal.addScaledVector(delta,.027);
-  }else if(normal.lengthSq()<.0004){
+   const pole=normal.dot(delta);
+   if(pole<=0)normal.copy(delta);
+   else if(pole<.064){
+    const w=smooth(pole/.064);
+    normal.multiplyScalar(w).addScaledVector(delta,.027*(1-w));
+   }
+  }else if(normal.lengthSq()<.0016){
+   // A linear blend can pass through zero on a returning forearm. Blend
+   // around the reach axis instead, on the actual circle of possible bends.
    delta.set(.48*s,-axis.z,axis.y);
-   normal.addScaledVector(delta,.03);
+   delta.addScaledVector(axis,-delta.dot(axis));
+   const sweep=Math.atan2(axis.dot(start.crossVectors(delta,normal)),delta.dot(normal));
+   const confidence=smooth(normal.length()/.04);
+   normal.copy(delta).applyQuaternion(q.setFromAxisAngle(axis,sweep*confidence));
   }
   normal.addScaledVector(axis,-normal.dot(axis));
   if(normal.lengthSq()<1e-12){
@@ -400,8 +412,37 @@ function createCampusPose(T,names,anchors,source,top,geometry){
   q.setFromUnitVectors(down,out.normalize());
   out.copy(restAxis).applyQuaternion(q).lerp(delta,1-weight).normalize();
  }
- function arm(side,hold,free,photo=0,riding=false,fist=0,cheer=0,gait=0,holding=false){
+ // The fingers have three independent chains in this cut: proximal row,
+ // distal row and thumb. Integrate the lag relative to the *moving* forearm,
+ // rather than replaying a decorative wave at a fixed frequency. For a
+ // linear ramp of angle across dt, the exact first-order lag is
+ // lag1 = lag0 exp(-dt/tau) + change * tau/dt * (1-exp(-dt/tau)).
+ const campusHands=source!=='gentian'&&source!=='reen';
+ let interval=-1,handDecay=0,padDecay=0,handGain=0,padGain=0;
+ function handStep(dt){
+  if(!campusHands||dt===interval)return;
+  interval=dt;
+  if(!(dt>0&&dt<=.18)){left.pitch=right.pitch=NaN;return}
+  handDecay=Math.exp(-17*dt);padDecay=Math.exp(-9.5*dt);
+  handGain=(1-handDecay)/(17*dt);padGain=(1-padDecay)/(9.5*dt);
+ }
+ function followHand(side,loose){
+  const pitch=Math.atan2(end.z,-end.y);
+  const change=pitch-side.pitch;
+  if(interval>0&&interval<=.18&&Math.abs(change)<1.2){
+   side.handLag=side.handLag*handDecay+change*handGain;
+   side.padLag=side.padLag*padDecay+change*padGain;
+  }else side.handLag=side.padLag=0;
+  side.pitch=pitch;
+  // The wrist can trail only a few degrees. Blend out near a raised hand.
+  const lag=loose*clamp(.43*side.handLag,-.102,.102);
+  if(lag)palm.premultiply(q.setFromAxisAngle(rideAxis,lag));
+ }
+ function arm(side,hold,free,loose=0,sitting=0,photo=0,riding=false,fist=0,cheer=0,gait=0,holding=false){
   const {s,origin,arm}=side;
+  const guided=free!==undefined;
+  free??=0;
+  if(!campusHands)loose=0;
   const lift=smooth((wrist.y-origin.y+.29)/.52);
   const reach=smooth((wrist.y-origin.y-.14)/.22)*free;
   const forward=smooth((wrist.z-.045)/.33),spread=smooth((s*wrist.x-.26)/.28);
@@ -413,6 +454,14 @@ function createCampusPose(T,names,anchors,source,top,geometry){
   // Carry the outside of the clavicle a few millimetres aft as
   // the elbow goes back, before the trailing wrist has passed the hip.
   if(gait)shoulder.z+=.027*gait*(elbow.z-socket.z);
+  if(loose){
+   // Carry a small part of the elbow arc in the shoulder girdle. The
+   // tangential lift vanishes at the bottom of the swing. Prop sockets
+   // and the arm that is carrying a book or umbrella stay on their guides.
+   const swing=clamp((elbow.z-socket.z)/arm.a,-1,1);
+   shoulder.y+=.005*loose*swing*swing;
+   shoulder.z+=.0055*loose*swing;
+  }
   // Unfold the turned cuff and the short sleeve from the inside of
   // the elbow. Keep both wrists fixed on the camera as the arm opens.
   const cameraShirt=photo&&(source==='chenzhou'||source==='jiangxu');
@@ -490,7 +539,7 @@ function createCampusPose(T,names,anchors,source,top,geometry){
    end.multiplyScalar(arm.b).add(start);
    elbow.lerp(start,free);wrist.lerp(end,free);
   }
-  if(free<1){
+  if(guided&&free<1){
    if(!free)transport(elbow,socket,wrist,shoulder,wrist);
    solve(shoulder,elbow,wrist,arm.a,arm.b,false,s);
   }
@@ -591,7 +640,6 @@ function createCampusPose(T,names,anchors,source,top,geometry){
    lower.multiply(q.setFromAxisAngle(arm.v,-s*cheer*cheerFit[s<0?0:1]));
    palm.premultiply(q.setFromAxisAngle(end,s*cheer*cheerFit[2]));
   }
-  hinge(side.lower,m.Torso,elbow,lower);
   palm.multiply(q.copy(side.align).slerp(identity,free));
   // Rotate around the fixed grip after the shoulder and cuff are solved.
   const camera=photo&&!riding&&side.camera;
@@ -600,6 +648,19 @@ function createCampusPose(T,names,anchors,source,top,geometry){
   // rotation with the forearm so a flick of the wrist won't fold the
   // opening back over the embroidered bows.
   if(source==='reen'&&!holding)palm.slerp(lower,riding?.68:.82);
+  const relax=loose*(1-smooth((end.y-.35)/.42));
+  if(relax)followHand(side,relax);
+  else side.pitch=NaN;
+  // Take part of pronation at the radius/ulna. Swing-twist projection
+  // about the solved lower-arm axis leaves both ends and the grip fixed.
+  const share=campusHands?(riding?.235:.31*relax+.21*sitting):0;
+  if(share){
+   q.copy(lower).invert().multiply(palm);
+   const along=q.x*arm.v.x+q.y*arm.v.y+q.z*arm.v.z;
+   const twist=2*Math.atan2(q.w<0?-along:along,Math.abs(q.w));
+   lower.multiply(q.setFromAxisAngle(arm.v,share*clamp(twist,-1.15,1.15)));
+  }
+  hinge(side.lower,m.Torso,elbow,lower);
   hinge(side.hand,m.Torso,wrist,palm);
   if(riding){
    const f=barFit;
@@ -611,16 +672,22 @@ function createCampusPose(T,names,anchors,source,top,geometry){
    side.thumb.scale(scale.setScalar(.79));
    return;
   }
-  q.setFromAxisAngle(side.flex,-s*1.11*hold);
+  // Let the pads close a little later than the knuckles. Use the actual
+  // bend to set the resting curl so a stationary hand never oscillates.
+  const bend=relax*clamp(.5*(1-start.dot(end)),0,1);
+  const flex=relax?relax*clamp(side.handLag,-.3,.3):0;
+  const trail=relax?relax*clamp(side.padLag,-.42,.42):0;
+  const close=hold+.022*relax+.038*bend-.106*flex;
+  q.setFromAxisAngle(side.flex,-s*1.11*close);
   if(fist)q.premultiply(rot.copy(identity).slerp(side.closed.knuckles,fist));
   if(camera)q.slerp(camera.knuckles,photo);
   hinge(side.knuckles,side.hand,side.knuckle,q);
-  const curl=1.33*hold+(camera?camera.curl*photo:0);
+  const curl=1.33*hold+(camera?camera.curl*photo:0)+.061*relax+.038*bend-.16*trail;
   q.setFromAxisAngle(side.flex,-s*curl);
   if(fist)q.multiply(rot.copy(identity).slerp(side.closed.digits,fist));
   hinge(side.digits,side.knuckles,side.digit,q);
   if(fist)side.digits.scale(scale.set(1,1-fistFit[9]*fist,1-fistFit[10]*fist));
-  q.setFromEuler(angles.set(.58*hold,-s*.14*hold,-s*.72*hold,'XYZ'));
+  q.setFromEuler(angles.set(.58*hold-.092*trail,-s*(.14*hold+.034*relax),-s*(.72*hold+.043*relax-.106*trail),'XYZ'));
   if(fist){
    // Sweep outside the curling fingers before laying the pad over
    // the index finger. Keep the root seated in the palm throughout.
@@ -928,7 +995,37 @@ function createCampusPose(T,names,anchors,source,top,geometry){
   }
  }
  const flow=[0,0,0];
- let sweep=0,tipSweep=0;
+ let sweep=0,tipSweep=0,basePitch=0,baseTurn=0,tipSpeed=0,swingSpeed=0;
+ // The fixed part of the ponytail travels with the skull. The middle
+ // responds to the change in heading; the flexible tip can pass its
+ // target and settle. Integrate a linear input ramp, also at crowd LODs.
+ // A cut, a paused frame or a recycled walker starts with no momentum.
+ function hairResponse(pitch,turn,dt,reset){
+  if(reset||!(dt>0&&dt<=.3)){
+   flow[0]=flow[1]=flow[2]=basePitch=pitch;
+   sweep=tipSweep=baseTurn=turn;
+   tipSpeed=swingSpeed=0;
+   return;
+  }
+  const root=flow[0],middle=flow[1],side=sweep;
+  const k1=Math.exp(-22*dt),k2=Math.exp(-17*dt);
+  flow[0]=pitch+(root-basePitch)*k1-(pitch-basePitch)*(1-k1)/(22*dt);
+  flow[1]=flow[0]+(middle-root)*k2-(flow[0]-root)*(1-k2)/(17*dt);
+  sweep=turn+(side-baseTurn)*k2-(turn-baseTurn)*(1-k2)/(17*dt);
+  basePitch=pitch;baseTurn=turn;
+  // x'' + 2 b x' + (b²+w²)(x-target) = 0, with bounded drive angles.
+  // A shorter section settles faster. Both axes share the same solution.
+  const b=pony?8.7:11,w=pony?12.6:14.5,k=b*b+w*w;
+  const decay=Math.exp(-b*dt),sn=decay*Math.sin(w*dt)/w,c=decay*Math.cos(w*dt);
+  const v=(flow[1]-middle)/dt,u=(sweep-side)/dt;
+  const pitchOffset=2*b*v/k,sideOffset=2*b*u/k;
+  const z=flow[2]-middle+pitchOffset,x=tipSweep-side+sideOffset;
+  const dz=tipSpeed-v,dx=swingSpeed-u;
+  flow[2]=flow[1]-pitchOffset+(c+b*sn)*z+sn*dz;
+  tipSweep=sweep-sideOffset+(c+b*sn)*x+sn*dx;
+  tipSpeed=v+(c-b*sn)*dz-k*sn*z;
+  swingSpeed=u+(c-b*sn)*dx-k*sn*x;
+ }
  function torso(height){
   dirty=true;
   inverse.copy(body).invert();
@@ -947,7 +1044,7 @@ function createCampusPose(T,names,anchors,source,top,geometry){
   hinge(m.Skull,m.Torso,neckPivot,headQ);
   if(m.CapTop)m.CapTop.copy(m.Skull);
  }
- function finish(t,dt,reset,wind,breeze,seat=0,bikeHeight=1,pressure=0,turn=0,cycling=false){
+ function finish(t,dt,reset,wind,breeze,seat=0,bikeHeight=1,pressure=0,turn=0,cycling=false,phase=0){
   const lead=Math.max(0,left.angle,right.angle),trail=Math.max(0,-left.angle,-right.angle);
   panels(left,lead,trail,seat,bikeHeight,pressure);panels(right,lead,trail,seat,bikeHeight,pressure);
   if(!long){
@@ -961,18 +1058,10 @@ function createCampusPose(T,names,anchors,source,top,geometry){
   angles.setFromQuaternion(headQ,'YXZ');
   let target=wind+clamp((breeze?.x||0)-angles.x*.42,-.14,.22);
   if(!pony)target*=.68;
-  // Let a lateral turn and a change of stride reach the roots
-  // before the ends. Reuse the pitch response of each link.
-  for(let i=0;i<3;i++){
-   const k=reset?1:1-Math.exp(-dt*(22-5*i));
-   flow[i]+=(target-flow[i])*k;
-   target=flow[i];
-   if(i===1)sweep+=(turn-sweep)*k;
-   if(i===2)tipSweep+=(sweep-tipSweep)*k;
-  }
+  hairResponse(target,turn,dt,reset);
   const yaw=clamp((breeze?.y||0)-angles.y*.52,-.54,.54);
   const sway=clamp((breeze?.z||0)-angles.z*.59,-.25,.25);
-  const ripple=t?Math.sin(t*2.45):0;
+  const ripple=t?Math.sin(t*2.45+phase):0,bob=t?Math.sin(t*3.4+.83*phase):0;
   hinge(m.Tail,m.Skull,pin,q.setFromEuler(angles.set(.74*flow[0],yaw+.34*turn,sway+.012*ripple,'YXZ')));
   const clear=pony?smooth((lead-.93)/.65):0;
   // Clear the outside edge of the jacket as the rider looks through
@@ -982,8 +1071,8 @@ function createCampusPose(T,names,anchors,source,top,geometry){
   // On a bench only the transition needs lift, at most .02 radians.
   const clearance=highWaist?(cycling?.107:.08*seat*(1-seat)):0;
   const tailLift=pleats?.184*smooth((lead-1.51)/.61)+swingOut+clearance:0;
-  hinge(m.Lengths,m.Tail,lengths,q.setFromEuler(angles.set(tailLift+.11*clear+.22*flow[1]+.016*Math.sin(t*3.4),.42*sweep,.025*ripple-.35*sweep,'XYZ')));
-  hinge(m.Tips,m.Lengths,tips,q.setFromEuler(angles.set(.049*clear+.11*flow[2]+.024*Math.sin(t*3.4),.55*tipSweep,.036*ripple-.66*tipSweep,'XYZ')));
+  hinge(m.Lengths,m.Tail,lengths,q.setFromEuler(angles.set(tailLift+.11*clear+.22*flow[1]+.016*bob,.42*sweep,.025*ripple-.35*sweep,'XYZ')));
+  hinge(m.Tips,m.Lengths,tips,q.setFromEuler(angles.set(.049*clear+.11*flow[2]+.024*bob,.55*tipSweep,.036*ripple-.66*tipSweep,'XYZ')));
  }
 
  // NPC hand and foot targets are absolute actor coordinates. The elbow
@@ -1014,13 +1103,14 @@ function createCampusPose(T,names,anchors,source,top,geometry){
    // Let a free walking hand follow the natural curve. Preserve explicit
    // book, wheel, instrument and other prop targets in their original frame.
    const free=data.shoulder&&hold<.3?smooth((socket.y-wrist.y-.29)/.15)*smooth((s*wrist.x-.13)/.06):0;
-   arm(side,hold,free);
+   arm(side,hold,free,data.loose||0);
   }else{
    socket.copy(origin);
    elbow.copy(origin).addScaledVector(side.arm.u,side.arm.a);
    wrist.copy(elbow).addScaledVector(side.arm.v,side.arm.b);
    palm.copy(side.align).invert();
-   arm(side,0,0);
+   // No guide was supplied: the bind bend is already exact.
+   arm(side,0);
   }
   leg(side,1);
  }
@@ -1069,6 +1159,7 @@ function createCampusPose(T,names,anchors,source,top,geometry){
   }
  }
  function pose(data){
+  handStep(data.dt||0);
   if(!data.plant||!data.dt||data.pelvis===undefined)pivotHeight=undefined;
   else if(pivotHeight===undefined)pivotHeight=hip.y;
   const bike=data.hip?.[2]<-.1&&data.left?.grip>.8&&data.right?.grip>.8;
@@ -1081,10 +1172,10 @@ function createCampusPose(T,names,anchors,source,top,geometry){
   read(body,data.body);read(headQ,data.head);
   npcLeg(left,data.left,data,bike,electric);npcLeg(right,data.right,data,bike,electric);
   if(bike&&!electric)pedal(1);
-  settle(1,data.pelvis!==undefined,data.plant);
+  settle(1,data.pelvis!==undefined,data.plant,data.jog||0);
   npcSide(left,data.left);npcSide(right,data.right);
   const wind=clamp(Math.abs(left.angle-right.angle)*.15,0,.29);
-  finish(data.time||0,data.dt||0,!data.dt,wind);
+  finish(data.time||0,data.dt||0,!data.dt,wind,undefined,0,1,0,clamp(data.turn||0,-.32,.32),false,data.motionPhase||0);
  }
 
  // On the fixed-height oak seat a short shin may not reach the ground
@@ -1124,7 +1215,14 @@ function createCampusPose(T,names,anchors,source,top,geometry){
   side.socket.x+=(side.pivot.x-a.s*baseHalf)*h;
   side.socket.y+=rise*stand+side.pivot.y*h;
   side.socket.z+=rest.Torso.z*stand+side.pivot.z*h;
-  side.ankle.copy(f.position);side.ankle.z+=side.heel*stand;
+  // During an in-place pivot the guide shoe stays in the street frame.
+  // Rotate the fitted heel offset with that shoe, not with the pelvis.
+  side.ankle.copy(f.position);
+  const pivot=f.pivotYaw||0,heel=side.heel*stand;
+  if(pivot){
+   side.ankle.x+=Math.sin(pivot)*heel;
+   side.ankle.z+=Math.cos(pivot)*heel;
+  }else side.ankle.z+=heel;
   side.foot.copy(f.quaternion);side.footScale=f.scale;side.contact=true;
   const rolling=s.stride?.time>0;
   placeFoot(side,f.rotation.x,true,rolling,bike,s.electric,s.action==='jump');
@@ -1315,6 +1413,19 @@ function createCampusPose(T,names,anchors,source,top,geometry){
    palm.slerp(q,greeting);
   }
   const fist=s.fist??+(action==='cheer');
+  if(source==='gentian'&&fist&&action!=='bike'){
+   // The feather extends past the right temple. Open the upper and
+   // lower guides together, carrying the wrist around the outside of
+   // the hair on the way up and on release. Retain the grip on props.
+   const open=fist*Math.max(0,1-photo-heart)*smooth((wrist.y-.322)/.214);
+   const outer=u<0?.061:.049;
+   oldAxis.subVectors(wrist,elbow).normalize();
+   elbow.x+=u*outer*.46*open;
+   wrist.x+=u*outer*open;
+   wrist.z+=(u<0?.03:.011)*open;
+   newAxis.subVectors(wrist,elbow).normalize();
+   palm.premultiply(q.setFromUnitVectors(oldAxis,newAxis));
+  }
   const rest=u>0&&s.raise?0:.07+run*.68;
   const hold=action==='bike'?1:s.fresh?.19:
    rest+(1.09-rest)*fist+(.43-rest)*photo+(.22-rest)*heart;
@@ -1323,10 +1434,12 @@ function createCampusPose(T,names,anchors,source,top,geometry){
   // A running hand closes two thirds as far as a raised fist. Only
   // the free portion of a gesture picks up the running grip.
   const grip=fistFit?fist+(run&&rest>.07?run*(2/3)*Math.max(0,1-fist-photo-heart):0):0;
-  arm(side,hold,free,photo,action==='bike',grip,cheerFit?fist:0,gait,s.fresh);
+  const loose=free*Math.max(0,1-fist-(u>0?s.raise||0:0))*(1-.48*run);
+  arm(side,hold,free,loose,s.studying?0:s.seat||0,photo,action==='bike',grip,cheerFit?fist:0,gait,s.fresh);
   leg(side,h);
  }
  function player(trunk,head,hair,limbs,s,t,dt,fresh){
+  handStep(fresh||s.reduced?0:dt);
   const r=s.rig,chest=r[trunk],h=s.torsoHeight;
   const stand=s.action==='bike'?0:Math.max(0,1-(s.seat||0)-(s.squat??+(s.action==='crouch')));
   hip.copy(chest.position);hip.y+=rise*stand;hip.z+=rest.Torso.z*stand;
@@ -1361,7 +1474,7 @@ function createCampusPose(T,names,anchors,source,top,geometry){
   // In reduced motion, settle the lengths with the final footstep.
   // Keep the physical step and the phase of the walk unchanged.
   finish(t,s.reduced?dt*1.6:dt,fresh||!dt,wind,r[hair].rotation,s.studying?0:s.seat,
-    cycling?h:1,pleats?smooth(moving*2):0,turn,cycling);
+    cycling?h:1,pleats?smooth(moving*2):0,turn,cycling,s.seed||0);
   if(source==='yuning'&&cycling)pedalVoile(h,s.steer||0);
   // Fold the worn cap inside the head while events.js animates the tossed one.
   if(m.CapTop&&s.hatAway)m.CapTop.scale(scale.setScalar(.001));

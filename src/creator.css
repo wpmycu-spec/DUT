@@ -51,7 +51,10 @@
 /* Each portrait is a single image of the in-world model. Keep the entire
    roster visible even with the alumni option or a short landscape screen. */
 #lookPage0,#lookPage1,#lookPage2{--gap:clamp(3px,2.45cqh,12px);height:100%;padding-top:var(--gap)}
-#castList,#studioMoves{display:grid;height:100%;gap:var(--gap);grid-template-columns:repeat(6,minmax(0,1fr));grid-template-rows:repeat(2,minmax(0,1fr))}
+#castList,#studioMoves{display:grid;height:100%;gap:var(--gap)}
+#castList{grid-template-columns:repeat(14,minmax(0,1fr));grid-template-rows:repeat(2,minmax(0,1fr))}
+#castList .castChoice{grid-column:span 2}
+#castList .castChoice:nth-child(8){grid-column:2/span 2}
 #castList .castChoice{display:grid;position:relative;overflow:hidden;min-width:0;min-height:0;gap:0;
  grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1fr) auto;
  border-radius:clamp(7px,4.2cqh,15px);border:1px solid #23475020;
@@ -59,8 +62,12 @@
 .castChoice img{width:100%;height:100%;object-fit:contain;object-position:center bottom;pointer-events:none}
 /* Tall cards can crop the outside of the shoulders. Keep the full head
    and all hair ornaments in view as the height of the roster changes. */
-@container choices (aspect-ratio < 1.68) and (height >= 218px){
- #castList{grid-template-columns:repeat(4,minmax(0,1fr));grid-template-rows:repeat(3,minmax(0,1fr))}
+/* Four guests form the first row. The two student rows stay centred.
+   In landscape the 7+6 layout preserves enough vertical space for faces. */
+@container choices ((aspect-ratio < 1.88) and (height >= 218px)) or ((width < 324px) and (height >= 145px)){
+ #castList{grid-template-columns:repeat(10,minmax(0,1fr));grid-template-rows:repeat(3,minmax(0,1fr))}
+ #castList .castChoice:nth-child(8){grid-column:span 2}
+ #castList .castChoice:nth-child(1),#castList .castChoice:nth-child(10){grid-column:2/span 2}
 }
 @container choices (aspect-ratio < 6/5) and (height >= 310px){
  .castChoice img{width:139%;max-width:none;justify-self:center;min-height:0}
@@ -83,6 +90,9 @@
 .castAngle[aria-label="观察角度"]{grid-template-columns:repeat(5,minmax(0,1fr))}
 .castAngle button{min-height:var(--row)}
 #lookPage1:has(#castExpression:not([hidden])){gap:var(--gap);--row:clamp(22px,20cqh,40px)}
+#castExpression[data-mode=glm]{grid-template-columns:repeat(5,minmax(0,1fr))}
+#lookPage1:has(#castExpression[data-mode=glm]){--row:clamp(16px,16cqh,40px)}
+#castExpression[data-mode=glm] button{padding-block:0;font-size:clamp(11px,3.5cqw,14px)}
 #studioMoves{grid-template-columns:repeat(4,minmax(0,1fr));grid-template-rows:repeat(3,minmax(0,1fr))}
 #studioMoves.guest{grid-template-columns:repeat(5,minmax(0,1fr))}
 #studioMoves.guest [data-val=step]{grid-column:span 2}
@@ -219,11 +229,14 @@
  .enrolment label{font-size:12px;line-height:1.15}
  .optionalProfile{display:none}
 }
-@container choices (width < 324px) and (height >= 145px){
- #castList{grid-template-columns:repeat(4,minmax(0,1fr));grid-template-rows:repeat(3,minmax(0,1fr))}
+@container choices (width < 385px){
+ #castList .castChoice b{font-size:clamp(10px,3.4cqw,13px);letter-spacing:0}
+ #studioMoves.guest .ico{display:none}
+ #studioMoves.guest .chip{font-size:clamp(11px,3.55cqw,13px)}
 }
 @container choices (height < 145px){
  #lookPage1:has(#castExpression:not([hidden])){--row:clamp(16px,20cqh,27px)}
+ #lookPage1:has(#castExpression[data-mode=glm]){--gap:2px;--row:clamp(15px,17cqh,25px)}
  #castList b{font-size:clamp(10px,4cqw,13px);letter-spacing:0}
 }
 @container choices (height < 115px){

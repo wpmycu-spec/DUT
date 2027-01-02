@@ -24,6 +24,7 @@ const casts=[
  ['jiangxu','',0xffe4d5,0x222536],['taotao','',0xffd8c4,0x9e293e],
  ['wenyu','',0xf3ba92,0x2c2b35],['midolan','',0xf5efff,0x27222d],
  ['gentian','',0x151420,0x191824],['reen','',0xffeadf,0x393048],
+ ['glm','',0xffe7e3,0xf7f2ff],['glm','graduate',0xffe8dc,0x4264a8],
  ['midolan','graduate',0xffe8dc,0x4264a8],['linyue','graduate',0xffe3d0,0x36538d],
  ['zhixia','gown',0xffe9de,0xfffff3],['jiangxu','suit',0xffe3d0,0x1e2a48]
 ];
@@ -55,6 +56,7 @@ for(let i=-1;i<cycleModels.length;i++){
   assert(g.drawRange.count<=g.index.count&&g.drawRange.count%3===0);
   assert.equal(matches(skin,true),3,character+' complexion');
   if(trim)assert(matches(trim,false),character+' cuff or accessory');
+  if(character==='glm'&&!costume)assert.equal(matches(0x31263e,false),3,'GLM lace bands');
   assert(matches(loan.tint??0xebb434,false),'borrowed paint');
   const iv=g.index.version,cv=color.version;
   tick({costume,look});

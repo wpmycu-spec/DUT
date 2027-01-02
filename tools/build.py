@@ -16,7 +16,7 @@ from xml.etree import ElementTree
 root = Path(__file__).resolve().parent.parent
 src, assets, review, target = (root / name for name in ("src", "assets", "review", "云游大工"))
 modules = """core atlas footprints streetlights fittings shading sight grading maincourt teaching extra fountains libraries xishan sports lake
-wedding rooms fifth life songbirds avatar midolan_motion midolan campus_archive campus_pose gentian campus_cast cats ride score audio land blocks sprigs groves shrubs optics weather render streets content
+wedding rooms fifth life songbirds avatar midolan_motion midolan glm_motion glm campus_archive campus_pose gentian campus_cast cats ride score audio land blocks sprigs groves shrubs optics weather render streets content
 mobility dorms west shops shuyang southroad westwing academic avenue terraces arrival guards
 quad bus pointer cycling roommates east courts shilin training""".split()
 game = """icons bindings player network map recovery school framing awards walkcard walkprint tours creator catcalling activities ui
@@ -88,8 +88,8 @@ def viewpoints():
     return records
 
 
-def build(dev=False, dest=None, *, street=False, campus_cast=False, midolan=False):
-    campus_cast = campus_cast or midolan
+def build(dev=False, dest=None, *, street=False, campus_cast=False, midolan=False, glm=False):
+    campus_cast = campus_cast or midolan or glm
     # Keep a single offline document. Stream non-critical data after the
     # engine's closing tag so construction can overlap the remaining bytes.
     media = []
@@ -106,14 +106,14 @@ def build(dev=False, dest=None, *, street=False, campus_cast=False, midolan=Fals
     notices = credits()
     # All modes use the same pre-compressed models, textures and portraits.
     defer("cast", uri(assets / "campus.cast", "application/gzip"))
-    # The guest has an independent 175-joint rig and authored clips. Keep
-    # its compressed payload separate so an ordinary student never parses it.
+    # Decode the two independent armatures only on selection or peer arrival.
     if not (dev or street):
-        guest = gzip.compress((assets / "midolan.glb").read_bytes(), compresslevel=7, mtime=0)
-        defer("midolan", "data:application/gzip;base64," + base64.b64encode(guest).decode("ascii"))
+        for key in ("midolan", "glm"):
+            guest = gzip.compress((assets / (key + ".glb")).read_bytes(), compresslevel=7, mtime=0)
+            defer(key, "data:application/gzip;base64," + base64.b64encode(guest).decode("ascii"))
         for key in ("gentian", "reen"):
             defer(key, uri(assets / (key + ".cast"), "application/gzip"))
-        for key in ("midolan", "gentian", "reen"):
+        for key in ("midolan", "gentian", "reen", "glm"):
             defer(key + "-card", uri(assets / (key + ".webp"), "image/webp"))
     lib = three_engine()
     script = "const WORLD=JSON.parse(document.getElementById('campus-data').textContent);\n"
@@ -208,7 +208,7 @@ def build(dev=False, dest=None, *, street=False, campus_cast=False, midolan=Fals
         script += "const CAMPUS_VOICE=" + json.dumps(voices, separators=(",", ":")) + ";\n"
         if campus_cast:
             html = re.sub(r'<title>[^<]+</title>', '<title>云游大工 · 校园角色试衣间</title>', html, count=1)
-            script += "const CAMPUS_TRIAL=" + json.dumps("midolan" if midolan else "qinghe") + ";\n"
+            script += "const CAMPUS_TRIAL=" + json.dumps("glm" if glm else "midolan" if midolan else "qinghe") + ";\n"
         script += "".join(code(name) for name in game)
         out = (review / "Campus-DUT.html") if campus_cast else (target / "云游大工.html")
     if html.count("<!--ENGINE-->") != 1:
@@ -232,9 +232,10 @@ if __name__ == "__main__":
     variant.add_argument("--dev", action="store_true", help="Inspector with fixed viewpoints")
     variant.add_argument("--try", dest="street", action="store_true", help="Original street demo")
     variant.add_argument("--midolan", action="store_true", help="Start a new wardrobe trial as Midolan")
+    variant.add_argument("--glm", action="store_true", help="Start a new wardrobe trial as GLM")
     variant.add_argument("--campus-cast", action="store_true",
                          help="Standalone campus wardrobe trial with a separate save")
     parser.add_argument("--out", type=Path)
     options = parser.parse_args()
-    build(options.dev, options.out, street=options.street, campus_cast=options.campus_cast, midolan=options.midolan)
+    build(options.dev, options.out, street=options.street, campus_cast=options.campus_cast, midolan=options.midolan, glm=options.glm)
 

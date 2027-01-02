@@ -1743,6 +1743,9 @@ const roomiesUI=(()=>{
     if(!changed)return;
     const swapped=lastPerson&&id&&id!==lastPerson;
     netState=state;lastPerson=id;
+    // A reconnect can paint the pending panel before the next dorm snapshot.
+    // Identical bed data must still restore the form for this connection.
+    seenStamp='';
     if(state==='retrying'){
       if(!waitAt)waitAt=Date.now();
       render(true);

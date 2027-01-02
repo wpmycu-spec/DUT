@@ -183,7 +183,7 @@ const firstLakeTrial=lakeTrial&&lastRecord===null;
 if(firstLakeTrial){
  // The standalone character build starts at the lake. Keep all ordinary
  // campus saves and any later wardrobe changes in this trial untouched.
- if(CAMPUS_TRIAL==='midolan')Object.assign(profile,savedCharacter({character:'midolan'}));
+ if(CAMPUS_TRIAL==='midolan'||CAMPUS_TRIAL==='glm')Object.assign(profile,savedCharacter({character:CAMPUS_TRIAL}));
  Object.assign(profile,{name:CampusCast.get(profile.character).name,arrived:true,enrolled:true,opened:true,
   third:true,showTips:false,season:0,autoSeason:false,period:0,
   skyTime:'fixed',weather:'clear',skyHour:9.8,audio:false,fov:48,orbitDistance:.8,

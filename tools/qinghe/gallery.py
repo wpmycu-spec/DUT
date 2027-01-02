@@ -9,7 +9,7 @@ from album import Design, NOTES, PLAYABLE, identity
 from build import assets, block, code, credits, read, three_engine, uri
 
 HERE = Path(__file__).resolve().parent
-# The two studies ship as fitted game meshes without the GLB print sheets.
+# Guests use the in-game portrait, alongside the fitted campus sheets.
 STUDIES = {
     "gentian": ("发电机", 160, Design(
         "GEN  /  YF–05", "3265A5", "15141F E6F0FF 8FCDFA 3288DB F9F7FC",
@@ -17,6 +17,9 @@ STUDIES = {
     "reen": ("日寄郁", 150, Design(
         "REEN", "845482", "141323 E3DDEC C47ED0 38344F F7F2FA",
         "一双纽扣眼", "黑白发束在额前交叠，粉色发珠藏在耳侧。手收在宽袖里，袖口和外套下摆各自缀着蝴蝶结。")),
+    "glm": ("GLM", 160, Design(
+        "GLM  /  V003", "5D508C", "30243F 66497E 3F50A1 D2BCE7 FBF2FF",
+        "发间的双铃", "切到正面看比心时的指尖和眨眼。转到斜后方，行进急停后，狐尾、发梢和裙摆会先后落定。")),
 }
 
 
@@ -35,18 +38,19 @@ def build(sheets: Path, out: Path):
                              roman=design.roman, accent=design.accent, palette=design.palette.split(),
                              caption=design.caption, detail=design.detail,
                              image=uri(assets / (key + ".webp"), "image/webp")))
-    guest = gzip.compress((assets / 'midolan.glb').read_bytes(), compresslevel=7, mtime=0)
-    guest_uri = 'data:application/gzip;base64,' + base64.b64encode(guest).decode('ascii')
+    def rig(key):
+        glb = gzip.compress((assets / (key + '.glb')).read_bytes(), compresslevel=7, mtime=0)
+        return 'data:application/gzip;base64,' + base64.b64encode(glb).decode('ascii')
     program = '\n'.join([three_engine()] + [read(assets / lib) for lib in (
         'three-gltf.min.js', 'meshopt_decoder.js'
     )] + ['const T=THREE,B=null,PI=Math.PI;'] + [code(mod) for mod in (
-        'avatar', 'midolan_motion', 'midolan', 'campus_archive', 'campus_pose', 'gentian', 'campus_cast', 'creator'
+        'avatar', 'midolan_motion', 'midolan', 'glm_motion', 'glm', 'campus_archive', 'campus_pose', 'gentian', 'campus_cast', 'creator'
     )] + [read(HERE / 'gallery.js')])
     shell = read(HERE / 'gallery.html')
     blocks = {'cast': uri(assets / 'campus.cast', 'application/gzip'),
-              'guest': guest_uri, 'roster': json.dumps(profiles, ensure_ascii=False),
+              'guest': rig('midolan'), 'glm': rig('glm'), 'roster': json.dumps(profiles, ensure_ascii=False),
               'credits': credits(), 'viewer': program}
-    for key in STUDIES:
+    for key in ('gentian', 'reen'):
         blocks[key] = uri(assets / (key + ".cast"), "application/gzip")
     for key, content in blocks.items():
         shell = shell.replace('<!--' + key + '-->', block(content))
