@@ -7,6 +7,18 @@ const sportsSites={
   main:[202,276,0],
   west:[-1088,-496,-.226]
 };
+// The 2024 handover counts individual courts. A later closure notice
+// names three tennis areas. Model one pair under the first gate.
+// Stay inside both kerbs where the southern road turns towards the hotel.
+// [sport, number, west, east, north, south, gate Z, lamps per mast]
+const hongyuanCourts=[
+  ['basket',1,417.9,443.72,198,251,215.67,4],
+  ['basket',2,417.9,443.72,251,304,268.67,5],
+  ['volley',0,425.75,444.6,304,331.9,311.2,4],
+  ['tennis',1,416.9,444.84,331.9,368.6,343.46,5],
+  ['tennis',2,418.1,446.14,368.6,400.8,379.1,4],
+  ['tennis',3,428.8,449.39,407,455.04,418.9,4]
+];
 // 13:00–14:20, BV1GkmTzyERG. The coarse survey put Mingde Road
 // on the football turf. The road passes *below* the two fences. Recut
 // only the three 4 m grid columns between them. Neither touchline moves.
@@ -282,6 +294,14 @@ function sportsFloodlights(g){
   field(...sportsSites.west,45.6,85.4,[
     [.343,-.498,.71,.56,.48],[.403,.018,.693,.58,.433],[.343,.515,.71,.54,.48]
   ]);
+  // Bake the overlapping pools on the actual playing surfaces. The
+  // masts alone would illuminate the two rows of fences and little else.
+  for(const [kind,,l,r,n,s] of hongyuanCourts){
+    const power=kind==='basket'?.40:.35;
+    field((l+r)/2,(n+s)/2,0,(r-l)/2,(s-n)/2,[
+      [.39,-.425,.738,.674,power],[.39,.425,.738,.674,power]
+    ]);
+  }
 }
 function* assembleSports(B){
   const pi=Math.PI, tau=2*pi, half=pi/2;
@@ -2981,18 +3001,26 @@ function* assembleSports(B){
       if(i%2===0)h.rod(p(i),[.135*cos((i+1)*tau/9),2.72,-1.64+.135*sin((i+1)*tau/9)],.011,white,4);
     }
   }
-  function basketball(b,w,d,index) {
+  function basketball(b,w,d,index,apron=0) {
     markSurface(b,.035);
     const l=d/2,r=w/2;
-    for(const k of [-1,1])panel(b,0,k*d/4,w,d/2,index%2?'#3d72b9':'#4176bb','track',.035);
+    const blue=index%2?'#3d72b9':'#4176bb';
+    if(!apron)for(const k of [-1,1])panel(b,0,k*d/4,w,d/2,blue,'track',.035);
     outline(b,0,0,w,d,.089,white);
     stripe(b,-r,0,r,0,.089,white);
     circle(b,0,0,1.8,.084,line,0,tau,18);
     for (const s of [-1,1]){
-      const t=markSurface(b.frame(0,0,s===1?0:pi),.038);
+      const t=markSurface(b.frame(0,0,s===1?0:pi),apron?.035:.038);
       const arcR=min(6.73,r-.31),arcT=1.58,xt=min(r-.69,arcR-.13);
       const a=Math.acos(xt/arcR), free=l-5.61;
-      panel(t,0,l-2.8,4.57,5.50,'#e78757','track',.038);
+      if(apron){
+        // Cut the key out of the rubber, so the colour boundary never
+        // depends on a second orange sheet a few millimetres above it.
+        panel(t,0,free/2,apron,free,blue,'track',.035);
+        for(const k of [-1,1])panel(t,k*(apron+4.62)/4,(free+l)/2,(apron-4.62)/2,l-free,blue,'track',.035);
+        panel(t,0,(free+l)/2,4.62,l-free,'#ee925d','track',.035);
+        panel(t,0,l+.58,apron,1.16,blue,'track',.035);
+      }else panel(t,0,l-2.8,4.57,5.50,'#e78757','track',.038);
       circle(t,0,free,1.8,.086,line,pi,tau,13);
       for(const k of [-1,1]) {
         stripe(t,k*2.31,l,k*2.31,free,.091);
@@ -3003,32 +3031,39 @@ function* assembleSports(B){
       hoop(t,0,l+.28,0,1.73);
     }
   }
-  function tennis(b) {
+  function tennis(b,portable=false) {
     markSurface(b,.032);
     const w=10.97,d=23.77;
-    for(const s of [-1,1])panel(b,0,s*d/4,w,d/2,'#365888','track',.032);
+    for(const s of [-1,1])panel(b,0,s*d/4,w,d/2,portable?'#526da0':'#365888','track',.032);
     outline(b,0,0,w,d,.084);
     outline(b,0,0,8.23,12.82,.075);
     stripe(b,0,-6.41,0,6.41,.075);
     for(const s of [-1,1]) {
       for (const t of [-1,1])stripe(b,s*4.115,t*6.41,s*4.115,t*d/2,.084);
-      if(gradedCourts.has(b)){
+      if(gradedCourts.has(b)||portable){
         // Dip the white tape at centre court. The mesh panels below it
         // use the same posts and material as the surrounding enclosure.
         const x=6.36*s,h=b.g(x,0);
         b.continuous(()=>{
-          b.cyl(x,h+.548,0,.055,.063,1.096,shadow,7,'metal');
+          b.cyl(x,h+.548,0,.055,.063,1.096,portable?'#196153':shadow,7,'metal');
           b.beam([0,.943,0],[x,h+1.091,0],.049,.061,white);
           b.beam([0,.075,0],[x,h+.075,0],.021,.021,shadow);
         });
         meshRuns.push({q:b,t:0,end:x,h:1.091,startHeight:.943,sill:.075});
+        if(portable){
+          metal(b,x,.122,0,.083,.073,1.025,'#196153');
+          for(const k of [-1,1]){
+            b.beam([x,.559,0],[x,.141,k*.39],.039,.056,'#236359');
+            b.rod([x-.043,.081,k*.43],[x+.043,.081,k*.43],.053,'#354046',7);
+          }
+        }
         continue;
       }
       b.cyl(6.36*s,b.g(6.36*s,0)+.55,0,.051,.059,1.1,shadow,6,'metal');
       b.beam([0,.926,0],[6.36*s,1.07,0],.055,.054,white);
       for(let i=0;i<5;i++)b.beam([0,.127+i*.154,0],[s*6.36,.14+i*.172,0],.021,.021,shadow);
     }
-    if(gradedCourts.has(b))metal(b,0,.497,0,.042,.862,.037,white);
+    if(gradedCourts.has(b)||portable)metal(b,0,.497,0,.042,.862,.037,white);
     else for(let i=-10;i<=10;i++)metal(b,i*.595,.5,0,.019,.83,.019,shadow);
     b.block(0,0,12.78,.1);
   }
@@ -3071,11 +3106,19 @@ function* assembleSports(B){
     outline(b,0,0,9,18,.096);
     for(const d of [-3,0,3])stripe(b,-4.5,d,4.5,d,.084);
     for(const s of [-1,1]){
+      for(const k of [-1,1])for(let i=0;i<5;i++)
+        panel(b,s*(4.81+i*.34),k*3,.153,.063,line,'overprint');
       b.cyl(s*5.51,b.g(5.51*s,0)+1.32,0,.068,.079,2.64,'#dd9d43',8,'metal');
-      b.rod([4.5*s,1.4,0],[4.5*s,3.12,0],.026,white,5);
+      for(const y of [1.47,2.43]){
+        b.rod([4.8*s,y,0],[5.51*s,y+.037,0],.011,shadow,5);
+        metal(b,5.51*s,y+.037,0,.162,.053,.152,'#bb822c');
+      }
+      b.beam([s*4.8,1.47,0],[s*4.8,2.43,0],.046,.04,white);
     }
-    for(let i=0;i<=7;i++)metal(b,0,1.47+i*.137,0,10.99,i===7?.06:.017,.018,i===7?white:shadow);
-    for(let i=-16;i<=16;i++)metal(b,i*.291,1.951,0,.013,.97,.012,shadow);
+    // Both tapes and the fine mipmapped net meet the same end straps.
+    // No freestanding grid of subpixel bars above the court.
+    meshRuns.push({q:b,t:-4.8,end:4.8,h:2.43,sill:1.47});
+    for(const y of [1.47,2.43])metal(b,0,y,0,9.64,y>2?.068:.044,.033,white);
     b.block(0,0,11.16,.107);
   }
   // Fence-mounted running display opposite the south bend. The chart is
@@ -3103,39 +3146,115 @@ function* assembleSports(B){
       bar(x,1.289,x,1.48+.035*j+.083*sin(j*1.16),.071,mint);
     }
   }
-  // The Hongyuan grounds use blue playing surfaces, orange paint, green posts and
-  // fourteen light masts. See xszx.dlut.edu.cn/info/1007/4171.htm.
+  function courtBorder(t,w,d,iw,id,color,rise){
+    for(const s of [-1,1]){
+      panel(t,s*(w+iw)/4,0,(w-iw)/2,d,color,'track',rise);
+      panel(t,0,s*(d+id)/4,iw,(d-id)/2,color,'track',rise);
+    }
+  }
+  // 弘远 • 从体育馆向南依次是篮球、排球和网球。西侧沿路进入，
+  // 东侧白墙连续。共边只建一排围网，避免两层菱形网相互干涉。
+  function hongyuan(){
+    const paint='#235d4e',height=3.83;
+    for(const [i,site] of hongyuanCourts.entries()){
+      const [kind,no,left,right,north,south,gate,lamps]=site;
+      const basket=kind==='basket',volley=kind==='volley';
+      const w=right-left,d=south-north,x=(left+right)/2,z=(north+south)/2;
+      const b=local(x,z),entry=gate-z;
+      b.clear(0,0,w+.7,d+.7);
+      ground(b,0,0,w,d,'court');
+      if(basket){
+        for(let j=-1;j<=1;j++){
+          const t=sub(b,0,j*d/3,half);
+          gradedCourts.add(t);
+          basketball(t,15,w-2.32,j+no,d/3);
+        }
+      }else if(volley){
+        gradedCourts.add(b);
+        courtBorder(b,w,d,9,18,'#d9774b',.044);
+        volleyball(b);
+      }else{
+        const count=no===1?2:1;
+        for(let j=0;j<count;j++){
+          const t=sub(b,w*((j+.5)/count-.5),0);
+          gradedCourts.add(t);
+          courtBorder(t,w/count,d,10.97,23.77,'#398cb6',.032);
+          tennis(t,true);
+        }
+      }
+      // Adjacent courts use a common transverse fence, long enough to
+      // close both footprints where the kerb changes direction.
+      function endFence(v,other){
+        const l=other?min(left,other[2]):left,r=other?max(right,other[3]):right;
+        rail(b,(l+r)/2-x,v,r-l-.28,0,height,paint,3.52);
+      }
+      const previous=hongyuanCourts[i-1],next=hongyuanCourts[i+1];
+      const lo=-d/2+(previous&&previous[5]===north?0:.14),hi=d/2-(next&&next[4]===south?0:.14);
+      if(lo>-d/2)endFence(lo);
+      endFence(hi,hi===d/2?next:null);
+      const opening=3.65;
+      rail(b,w/2-.14,(lo+hi)/2,hi-lo-.23,half,height,paint,3.52);
+      for(const [a,c] of [[lo+.115,entry-opening/2-.11],[entry+opening/2+.11,hi-.115]])
+        rail(b,-w/2+.14,(a+c)/2,c-a,half,height,paint,3.52);
+      const label=volley?'弘远排球场':'弘远'+no+'号'+(basket?'篮球场':'网球场');
+      sideGate(b,-w/2+.14,entry,-half,label,opening);
+      const positions=no===3?[-d*.16,d*.29]:[basket?d/6:d*.19];
+      for(const s of [-1,1])for(const v of positions)
+        flood(b,s*(w/2-.66),v,-s*half,10.43,false,lamps);
+      secureNets();
+    }
+    // Stay west of the 15 m carriageway on both legs of 五一路. The
+    // original wall and trunks were standing in its outer traffic lane.
+    const wall=[[444.24,194.94],[445.6,356.1],[454.2,455.04]];
+    B.ground([...wall.map(([x,z])=>[x-.32,z]),...wall.map(([x,z])=>[x+.81,z]).reverse()],'curb');
+    B.ground([...wall.map(([x,z])=>[x+.29,z]),...wall.map(([x,z])=>[x+.78,z]).reverse()],'lawn');
+    // Share the same section at the bend. In particular the two stone
+    // caps cannot overlap at the inside corner when seen from above.
+    const section=([x,z],dx,h)=>[x+dx,B.g(x,z)+h,z];
+    const profile=[[-.22,-.1],[-.22,1.51],[-.265,1.51],[-.265,1.598],
+      [.265,1.598],[.265,1.51],[.22,1.51],[.22,-.1]];
+    const edge=p=>profile.map(([dx,h])=>section(p,dx,h));
+    for(let j=1;j<wall.length;j++){
+      const [x,z]=wall[j-1],[u,v]=wall[j],len=hypot(u-x,v-z);
+      const n=j===1?17:11,a=Math.atan2(u-x,v-z);
+      const t=local((x+u)/2,(z+v)/2,a);
+      t.block(0,0,.44,len);
+      let left=edge(wall[j-1]);
+      for(let k=0;k<n;k++){
+        const q=(k+1)/n,right=edge([mix(x,u,q),mix(z,v,q)]);
+        for(let m=0;m<profile.length-1;m++)
+          B.face([left[m],right[m],right[m+1],left[m+1]],m===0||m===6?'#dbdbd3':stone,'stone');
+        left=right;
+        const id=j===1?k:17+k;
+        t.tree(.546,len*((k+.5)/n-.5),9.17+(id*7%5)*1.23,id%3===1?'decid':'pine');
+      }
+    }
+    for(const p of [edge(wall[0]),edge(wall[2]).reverse()]){
+      B.face([p[0],p[1],p[6],p[7]],'#dbdbd3','stone');
+      B.face(p.slice(2,6),stone,'stone');
+    }
+  }
   function courts(x,z,a,w,d,n,m,kind='basket',label='') {
-    const b=local(x,z,a),east=x>400,west=kind==='tennis'&&x<0;
+    const b=local(x,z,a),west=kind==='tennis';
     const mingde=x===sportsSites.mingde[0]&&z===sportsSites.mingde[1];
     const dx=w/n,dz=d/m;
     b.clear(0,0,w+.7,d+.7);
     ground(b,0,0,w,d,west?'blueApron':'court');
-    const under=kind==='volley'?'#d9774b':kind==='tennis'?'#348dbd':'#437baf';
     for(let j=0;j<m;j++)for(let i=0;i<n;i++){
       const t=sub(b,dx*(i+.5)-w/2,dz*(j+.5)-d/2);
       if(west){
         gradedCourts.add(t);
         // End the blue apron at the doubles lines, clear of the paint.
-        for(const s of [-1,1]){
-          panel(t,s*(dx+10.97)/4,0,(dx-10.97)/2,dz,under,'track',.032);
-          panel(t,0,s*(dz+23.77)/4,10.97,(dz-23.77)/2,under,'track',.032);
-        }
+        courtBorder(t,dx,dz,10.97,23.77,'#348dbd',.032);
       }else{
         // Only the outer strip of the basketball apron reaches the bank.
         if(mingde)gradedCourts.add(t);
-        for(let k=0;k<4;k++)panel(t,0,dz*(k-1.5)/4,dx,dz/4,under,'track',.016);
+        for(let k=0;k<4;k++)panel(t,0,dz*(k-1.5)/4,dx,dz/4,'#437baf','track',.016);
       }
       if(kind==='tennis')tennis(t);
-      else if(kind==='volley')volleyball(t);
       else basketball(t,min(15,dx-1.96),min(28,dz-3.45),i+j);
     }
     for(const s of [-1,1]){
-      // 东墙紧贴球场。靠墙这侧的围网连成一片，避免留下通往墙面的假门。
-      const behindBasket=east&&s===1&&kind==='basket';
-      const behindTennis=east&&s===1&&kind==='tennis';
-      if(behindBasket)rail(b,0,d/2-.14,w-.28,0,3.57,'#25544d',4.4);
-      if(behindTennis)rail(b,w/2-.14,0,d-.28,half,3.57,'#25544d',4.4);
       for(const k of [-1,1]){
         if(mingde&&s<0){
           // Put the opening between two baskets, clear of the padded
@@ -3143,41 +3262,21 @@ function* assembleSports(B){
           const gate=dx*.5,outer=k*(w/2-.13),inside=gate+1.747*k;
           mingdeFence(b.frame((outer+inside)/2,s*(d/2-.14),pi),abs(outer-inside),false);
         }
-        else if(!behindBasket)rail(b,k*(w/4+.96),s*(d/2-.14),w/2-2.16,0,3.57,'#25544d',4.4);
-        if(!behindTennis)rail(b,s*(w/2-.14),k*(d/4+.96),d/2-2.16,half,3.57,'#25544d',4.4);
+        else rail(b,k*(w/4+.96),s*(d/2-.14),w/2-2.16,0,3.57,'#25544d',4.4);
+        rail(b,s*(w/2-.14),k*(d/4+.96),d/2-2.16,half,3.57,'#25544d',4.4);
       }
-      const count=west?0:east?(kind==='volley'?1:3):max(1,round(w/44));
+      const count=west?0:max(1,round(w/44));
       for(let k=0;k<count;k++){
         const tx=(k+.5)*w/count-w/2+min(4.19,w/6);
-        if(east&&kind==='tennis'){
-          const tz=(k+.5)*d/count-d/2+3.51;
-          flood(b,s*(w/2-.66),tz,-s*half,11.58,false,k===1?5:4);
-        }else flood(b,tx,s*(d/2-.66),s>0?pi:0,10.43,false,east&&kind==='basket'&&k===1?5:4);
+        flood(b,tx,s*(d/2-.66),s>0?pi:0,10.43,false,4);
       }
       if(kind==='basket'&&m>1)b.bench(s*(w/2-1.44),3.76,-s*half);
     }
     if(west)westCourtHardware(b,w,d);
-    if(label) {
-      if(east&&kind!=='basket')sideGate(b,-w/2+.14,0,-half,label);
-      else sideGate(b,0,-d/2+.14,pi,label);
-    }
+    if(label)sideGate(b,0,-d/2+.14,pi,label);
     secureNets();
   }
   function edges(){
-    // 弘远球场东侧矮白墙和树冠见 xszx.dlut.edu.cn/info/1007/4171.htm。
-    // 篮球场和网球场并不共线，沿两者之间的短边转折，避免墙体穿过球网。
-    const back=i=>i<=14?[446.97,194.94+i*7.65]:[448.08+(i-15)*.123,309.54+(i-15)*6.835];
-    const wall=[0,14,15,28].map(back);
-    B.ground([...wall.map(([x,z])=>[x-.51,z]),...wall.map(([x,z])=>[x+1.39,z]).reverse()],'curb');
-    B.ground([...wall.map(([x,z])=>[x+.29,z]),...wall.map(([x,z])=>[x+1.26,z]).reverse()],'lawn');
-    for(let j=0;j<28;j++){
-      const [x,z]=back(j),[u,v]=back(j+1),len=hypot(u-x,v-z);
-      const t=local((x+u)/2,(z+v)/2,Math.atan2(u-x,v-z));
-      t.box(0,.711,0,.44,1.61,len+.044,'#dbdbd3');
-      t.block(0,0,.44,len+.05);
-      metal(t,0,1.55,0,.53,.088,len+.055,stone);
-      t.tree(.77,0,9.17+(j*7%5)*1.23,j%3===1?'decid':'pine');
-    }
     const a=-.208,base=local(-1109.8,-388.93,a);
     // C6971-003/007. Two heights on the east edge of the four courts.
     // Pull the wall back from the mesh to recover the low wooden seats
@@ -3302,9 +3401,7 @@ function* assembleSports(B){
   courts(209.07,-716.44,.018,38.98,43.24,2,1);
   courts(-45.31,-554.17,half-.018,92.91,26.27,5,1);
   courts(-539.35,-589.74,.004,35.9,71.51,2,2);
-  courts(431.52,251.07,half-.009,107.37,28.86,6,1,'basket','弘远篮球场');
-  courts(432.31,353.52,.018,31.49,90.58,2,2,'tennis','弘远网球场');
-  courts(439.74,430.72,.008,21.97,48.64,1,1,'volley','弘远排球场');
+  hongyuan();
   edges();
   yield 0.933;
   beyondTracks();
