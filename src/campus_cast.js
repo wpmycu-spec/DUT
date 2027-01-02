@@ -33,6 +33,30 @@ const CampusCast=(()=>{
  const fallback=byKey.get('qinghe');
  const men=residents.filter(c=>c.male),women=residents.filter(c=>!c.male);
  const get=key=>byKey.get(key)||fallback;
+ // Only outdoor traffic looks up these keys. Do not add a costume to
+ // slots, list, byKey, the classroom residents or a saved/network look.
+ const pedestrians=residents.slice();
+ function dressPedestrians(data){
+  for(const [id,style] of Object.entries(data.styles||{})){
+   const {face=id,outfit,shift,top,hair,body,fabric}=style;
+   const head=data.models[face],cut=data.models[outfit],student=byKey.get(outfit);
+   if(!head||head.pieces.length!==3||!residents.includes(student)||!cut||body.length!==4)
+    throw Error('Incomplete pedestrian outfit '+face);
+   // The fitted throat and head turn about the coat's original skull
+   // pivot. Carry just the hair chain and eye plane with the portrait.
+   const anchors=cut.anchors.slice(),key='street-'+id;
+   for(const joint of ['Tail','Lengths','Tips']){
+    const a=3*data.joints[face].indexOf(joint),b=3*data.joints[outfit].indexOf(joint);
+    anchors[b]=head.anchors[a];anchors[b+1]=head.anchors[a+1]+shift;anchors[b+2]=head.anchors[a+2];
+   }
+   data.models[key]={face,outfit,source:head.source,texture:head.texture,
+    fabric:fabric&&(cut.texture||cut.source),anchors,eye:head.eye+shift,shift,top,
+    pieces:[head.pieces[0],head.pieces[1],cut.pieces[2]],patches:[null,hair,body]};
+   data.joints[key]=data.joints[outfit];
+   const {male,carriage,by}=student;
+   pedestrians.push({key,face,outfit,male,carriage,by});
+  }
+ }
  // events.pose encodes a robe and sash in the outfit bits of a wire slot.
  // Only accept the exact ceremony signature and a known roster index.
  function graduateLook(look){
@@ -51,20 +75,21 @@ const CampusCast=(()=>{
   return pool[((look>>>2)^(look>>>13))%pool.length];
  }
 
- let archive,pending,source,studies;
+ let archive,pending,source,studies,wardrobe;
  const available=typeof DecompressionStream==='function'&&typeof WebAssembly==='object';
  const night={value:0},day={value:0};
- function receive(data,guests){if(!archive){source=data;studies=guests}}
+ function receive(data,guests,outfits){if(!archive){source=data;studies=guests;wardrobe=outfits}}
  function load(){
   if(!available||!source&&!pending)return Promise.resolve(false);
-  return pending??=Promise.all([readCampusArchive(T,source),
+  return pending??=Promise.all([readCampusArchive(T,source,wardrobe),
    studies&&Atelier.load(studies,get)]).then(([data])=>{
    for(const c of residents){
     if(!data.models[c.key]||!data.maps[c.key]||!data.portraits[c.key])throw Error('Incomplete cast '+c.key);
     c.portrait=data.portraits[c.key];
     c.eye=data.models[c.key].eye;c.top=data.models[c.key].top;
    }
-   archive=data;source=studies=null;
+   dressPedestrians(data);
+   archive=data;source=studies=wardrobe=null;
    return true;
   }).catch(error=>{
    console.error('校园角色载入失败',error);
@@ -162,6 +187,9 @@ const CampusCast=(()=>{
      if(paint>2.5&&color.r<.6&&dy>castFace.w&&dy<.043){
       float raise=.0015*smile+.012*max(0.,castLook.y)-.00095*blink;
       transformed.y+=raise*(1.-.6*smoothstep(.016,.068,dx));
+      // On two low brow ridges the descending dark stroke would sink
+      // into the skin at full closure. Leave the open portrait untouched.
+      transformed.z+=castBrow*(1.-.65*smoothstep(.024,.047,dx)+.35*smoothstep(.045,.053,dx))*blink*(2.-blink);
      }
     #endif
     if((castFace.z>0.||smile>0.)&&dy<-.03&&dx<.024){
@@ -175,22 +203,23 @@ const CampusCast=(()=>{
   #endif
  `;
  const vary='varying float vCastPaint; varying vec3 vCastNormal;\n';
- function paint(map,face,lighting,outline,palette){
+ function paint(map,face,lighting,outline,palette,fabric){
   const material=outline?new T.MeshBasicMaterial({side:T.BackSide}):
    new T.MeshBasicMaterial({map,vertexColors:true,side:T.DoubleSide});
   material.name=outline?'校园 · 轮廓':'校园 · 赛璐珞';
   material.userData.campusCast=true;
   if(palette)material.defines={USE_SKINNING:'',CAST_GROUP:''};
-  material.customProgramCacheKey=()=>palette?'campus-group':outline?'campus-rim':'campus-cel';
+  material.customProgramCacheKey=()=>palette?'campus-group':outline?'campus-rim':fabric?'campus-fabric':'campus-cel';
   material.onBeforeCompile=shader=>{
    campusJoints.skin(shader);
    shader.uniforms.castFace=face;
+   shader.uniforms.castBrow=face.brow||day;
    if(face.look)shader.uniforms.castLook=face.look;
    shader.uniforms.castNight=lighting;
    shader.uniforms.castDrape=face.drape||day;
    if(outline)shader.uniforms.castSleeve=face.sleeve||day;
    const drape=palette?'#define castDrape instanceColor.z':'uniform float castDrape;';
-   shader.vertexShader='attribute float paint; uniform vec4 castFace,castLook; uniform float castSleeve;\n'+drape+'\n'+vary+shader.vertexShader
+   shader.vertexShader='attribute float paint; uniform vec4 castFace,castLook; uniform float castSleeve,castBrow;\n'+drape+'\n'+vary+shader.vertexShader
     .replace('#include <uv_vertex>','#include <uv_vertex>\n'+eyeMotion)
     .replace('#include <begin_vertex>',faceMotion)
     .replace('#include <color_vertex>',`
@@ -316,6 +345,15 @@ const CampusCast=(()=>{
    if(palette){
     shader.uniforms.bindMatrixInverse={value:new T.Matrix4()};
     shader.uniforms.boneTexture=palette;
+   }
+   // The knit/denim swatches live on the original clothes atlas. Preserve
+   // those UVs while the face keeps its own eye chart and painted skin.
+   if(fabric){
+    shader.uniforms.castFabric={value:fabric};
+    shader.fragmentShader='uniform sampler2D castFabric;\n'+shader.fragmentShader
+     .replace('#include <map_fragment>',`
+      diffuseColor*=vCastPaint<.5?texture2D(castFabric,vMapUv):texture2D(map,vMapUv);
+     `);
    }
    shader.fragmentShader='uniform float castNight;\n'+vary+shader.fragmentShader
     .replace('#include <opaque_fragment>',(outline?`
@@ -476,22 +514,24 @@ const CampusCast=(()=>{
   const {maps}=archive,lighting=studio?day:night;
   const names=archive.joints[key];
   const initial=archive.acquire(key,lod);
-  let rig=createCampusPose(T,names,model.anchors,key,model.top,initial);
+  const outfit=model.outfit||key,portrait=model.face||key;
+  let rig=createCampusPose(T,names,model.anchors,outfit,model.top,initial,portrait);
   const pivot=model.anchors[3*names.indexOf('Skull')+1];
   // Distance from the cornea centre to the gap between the upper lash
   // and brow. Wider eye cuts need a longer arc at the outer corner.
   const male=get(model.source).male;
-  const lashLimit=key==='guard'||key==='coach'?.0085:key==='chef'||key==='shirt'?.0121:
-   model.source==='jiangxu'?.0102:male?.0112:key==='xiacheng'?.0156:.0177;
+  const lashLimit=portrait==='guard'||portrait==='coach'?.0085:portrait==='chef'||portrait==='shirt'?.0121:
+   model.source==='jiangxu'?.0102:male?.0112:portrait==='xiacheng'?.0156:.0177;
   const face={drape:{value:0},look:{value:new T.Vector4(0,0,0,0)},
    value:new T.Vector4(model.eye??pivot+(male?.0285:.032),0,0,lashLimit)};
-  if(key==='linyue'||key==='qinghe')face.sleeve={value:0};
+  if(outfit==='linyue'||outfit==='qinghe')face.sleeve={value:0};
+  if(key==='street-coach'||key==='street-shirt')face.brow={value:.00355};
   const mesh=new T.Group();
   mesh.name='校园角色 · '+key;mesh.userData.campusCast=key;
   // The live player's guide owns the world transform. Static NPC builders
   // still place and scale this group directly.
   if(limbs)mesh.matrixAutoUpdate=false;
-  const surface=paint(maps[model.texture||model.source],face,lighting,false);
+  const surface=paint(maps[model.texture||model.source],face,lighting,false,null,maps[model.fabric]);
   const identity=new T.Matrix4();
   function skinned(geometry,material){
    const o=new T.SkinnedMesh(geometry,material);
@@ -700,5 +740,5 @@ const CampusCast=(()=>{
   }
   return {draw,reset,dispose};
  }
- return {available,list,residents,groups,get,isGuest,forLook,graduateLook,receive,load,actor,mortarboard,night,get ready(){return !!archive}};
+ return {available,list,residents,pedestrians,groups,get,isGuest,forLook,graduateLook,receive,load,actor,mortarboard,night,get ready(){return !!archive}};
 })();

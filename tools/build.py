@@ -8,6 +8,7 @@ from pathlib import Path
 import argparse
 import base64
 import gzip
+import hashlib
 import json
 import math
 import re
@@ -106,6 +107,16 @@ def build(dev=False, dest=None, *, street=False, campus_cast=False, midolan=Fals
     notices = credits()
     # All modes use the same pre-compressed models, textures and portraits.
     defer("cast", uri(assets / "campus.cast", "application/gzip"))
+    # The street clothes are deltas against this precise fitted cast.
+    # Reject a mismatched base here, before distributing an offline file.
+    outfits = assets / "pedestrians.cast"
+    with gzip.open(outfits, "rb") as f:
+        if f.read(4) != b"DUTW":
+            raise ValueError("Unknown pedestrian wardrobe")
+        wardrobe = json.loads(f.read(int.from_bytes(f.read(4), "little")))
+    if wardrobe["base"] != hashlib.sha256((assets / "campus.cast").read_bytes()).hexdigest():
+        raise ValueError("Re-fit pedestrians.cast with tools/qinghe/street.py for this campus.cast")
+    defer("wardrobe", uri(outfits, "application/gzip"))
     # Decode the two independent armatures only on selection or peer arrival.
     if not (dev or street):
         for key in ("midolan", "glm"):

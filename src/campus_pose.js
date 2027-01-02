@@ -241,7 +241,7 @@ function writeCampusPose(matrices,inverses,out){
 
 // Source actions are measured in the older campus rig. Only contact points
 // are absolute. Segment lengths, joint axes and rest angles come from the fit.
-function createCampusPose(T,names,anchors,source,top,geometry){
+function createCampusPose(T,names,anchors,source,top,geometry,hairSource=source){
  const vector=()=>new T.Vector3(),quat=()=>new T.Quaternion();
  const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
  function smooth(x){x=clamp(x,0,1);return x*x*(3-2*x)}
@@ -281,7 +281,8 @@ function createCampusPose(T,names,anchors,source,top,geometry){
  const neck=offset('Torso','Skull'),neckPivot=vector(),pin=offset('Skull','Tail');
  const lengths=offset('Tail','Lengths'),tips=offset('Lengths','Tips');
  const crown=top?top-rest.Skull.y:source==='taotao'?.31:source==='qinghe'?.286:.245;
- const pony=source==='qinghe'||source==='alumna',long=pony||source==='gentian'||source==='zhixia'||source==='yuning'||source==='bride';
+ const pony=hairSource==='qinghe'||hairSource==='alumna';
+ const long=pony||hairSource==='gentian'||hairSource==='zhixia'||hairSource==='yuning'||hairSource==='bride';
  const hiker=source==='wenyu'&&!!m.YokeL;
  const court=hiker||source==='linyue'&&!!m.YokeL;
  const tailored=source==='jiangxu'||source==='chenzhou'||source==='groom';
@@ -1103,7 +1104,8 @@ function createCampusPose(T,names,anchors,source,top,geometry){
    // Let a free walking hand follow the natural curve. Preserve explicit
    // book, wheel, instrument and other prop targets in their original frame.
    const free=data.shoulder&&hold<.3?smooth((socket.y-wrist.y-.29)/.15)*smooth((s*wrist.x-.13)/.06):0;
-   arm(side,hold,free,data.loose||0);
+   const loose=data.loose||0;
+   arm(side,hold,free,loose,0,0,false,0,0,free*loose);
   }else{
    socket.copy(origin);
    elbow.copy(origin).addScaledVector(side.arm.u,side.arm.a);

@@ -55,8 +55,9 @@ const buildInspectorWorld=initWorld;
 initWorld=async progress=>{
  const node=dom('media-cast'),url=node?.textContent;
  if(!url||url.length!==Number(node.dataset.size))throw Error('校园角色文件不完整');
- CampusCast.receive(url);
- node.remove();
+ const clothes=dom('media-wardrobe');
+ CampusCast.receive(url,null,clothes.textContent);
+ node.remove();clothes.remove();
  if(!await CampusCast.load())throw Error('校园角色载入失败');
  return buildInspectorWorld(progress)
 };

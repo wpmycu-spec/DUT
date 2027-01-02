@@ -16,21 +16,21 @@ function campusStream(input){
 
 // Offline DUTC v1, written by tools/qinghe/pack.py. Keep the meshopt streams
 // compressed until a particular character and distance are actually visible.
-async function readCampusArchive(T,source){
+async function readCampusArchive(T,source,wardrobe){
  function check(ok,what){
   if(!ok)throw Error('Invalid campus.cast '+what);
  }
- async function unpack(input){
+ async function unpack(input,extras=false){
   const buffer=await campusStream(input).arrayBuffer(),header=new DataView(buffer);
-  check(buffer.byteLength>=8&&header.getUint32(0,true)===0x43545544,'signature');
+  check(buffer.byteLength>=8&&header.getUint32(0,true)===(extras?0x57545544:0x43545544),'signature');
   const length=header.getUint32(4,true);
   check(length<=buffer.byteLength-8,'header size');
   const meta=JSON.parse(new TextDecoder().decode(new Uint8Array(buffer,8,length)));
-  check(meta.version===1&&meta.step>0&&Array.isArray(meta.names)&&Array.isArray(meta.sections),'header');
+  check(meta.version===1&&(extras?meta.styles:meta.step>0&&Array.isArray(meta.names)&&Array.isArray(meta.sections)),'header');
   return {meta,data:new Uint8Array(buffer,8+length)};
  }
- let [{meta,data}]=await Promise.all([unpack(source),MeshoptDecoder.ready]);
- source=null;
+ let [{meta,data},extra]=await Promise.all([unpack(source),wardrobe&&unpack(wardrobe,true),MeshoptDecoder.ready]);
+ source=wardrobe=null;
  const {names,models,sections,step}=meta;
  // Resolve the skin once. Optional garment joints can reuse the same
  // palette slot as a mortarboard without allocating either on other NPCs.
@@ -41,9 +41,9 @@ async function readCampusArchive(T,source){
   joints[key]=list;
  }
  const maps=Object.create(null),portraits=Object.create(null),cache=new Map();
- function bytes(start,size){
-  check(Number.isInteger(start)&&Number.isInteger(size)&&start>=0&&size>0&&start+size<=data.length,'offset');
-  return data.subarray(start,start+size);
+ function bytes(start,size,buffer=data){
+  check(Number.isInteger(start)&&Number.isInteger(size)&&start>=0&&size>0&&start+size<=buffer.length,'offset');
+  return buffer.subarray(start,start+size);
  }
  function card(blob){
   if(blob.toBase64)return blob.toBase64();
@@ -77,15 +77,17 @@ async function readCampusArchive(T,source){
   if(cached)return cached;
   check(Number.isInteger(lod)&&lod>=0&&models[key]?.pieces?.length,'model or level');
   let vertices=0,indices=0,largest=0;
-  const pieces=models[key].pieces.map(index=>{
-   const row=sections[index]?.[lod];
-   check(row&&row.length===6,'section level');
+  const model=models[key];
+  const pieces=model.pieces.map((index,part)=>{
+   const base=sections[index]?.[lod],delta=model.patches?.[part]?.[lod];
+   const row=delta||base;
+   check(base&&base.length===6&&(!delta||delta.length===7||delta.length===8),'section level');
    const [n,m]=row;
    check(Number.isInteger(n)&&n>0&&Number.isInteger(m)&&m>0&&m%3===0,'mesh size');
    vertices+=n;
    indices+=m;
-   largest=Math.max(largest,n);
-   return row;
+   largest=Math.max(largest,n,base[0],delta?.[7]?.[0]||0);
+   return {base,delta,n,m,shift:part<2&&model.shift||0};
   });
   const g=new T.BufferGeometry();
   function field(name,Type,width,normalized=false){
@@ -102,10 +104,29 @@ async function readCampusArchive(T,source){
   const raw=new Uint8Array(largest*24),view=new DataView(raw.buffer);
   const bind=new DataView(joint.buffer),blend=new DataView(weight.buffer);
   let first=0,cursor=0;
-  for(const [n,m,v,vs,i,is] of pieces){
-   MeshoptDecoder.decodeVertexBuffer(raw,n,24,bytes(v,vs));
-   // Meshopt writes local indices straight into their final GPU buffer.
-   MeshoptDecoder.decodeIndexBuffer(new Uint8Array(index.buffer,cursor*width,m*width),m,width,bytes(i,is));
+  // DUTW stores the changes to an existing packed section. Apply them to
+  // scratch memory once per cached LOD. No copy of the portrait or atlas.
+  const diff=model.patches&&new Uint8Array(raw.length);
+  function applyLayer(count,n,v,vs){
+   if(n>count)raw.fill(0,count*24,n*24);
+   MeshoptDecoder.decodeVertexBuffer(diff,n,24,bytes(v,vs,extra.data));
+   for(let j=0;j<n*24;j++)raw[j]+=diff[j];
+   return n;
+  }
+  for(const {base,delta,n,m,shift} of pieces){
+   const [count,original,v,vs,i,is]=base;
+   MeshoptDecoder.decodeVertexBuffer(raw,count,24,bytes(v,vs));
+   if(delta){
+    // Optional shared cut, then the colourway and the individual neckline.
+    const under=delta[7]?applyLayer(count,...delta[7]):count;
+    applyLayer(under,n,delta[2],delta[3]);
+   }
+   // Keep a common prefix, then overwrite only the revised triangles.
+   const keep=delta?delta[6]:original;
+   check(Number.isInteger(keep)&&keep>=0&&keep%3===0&&keep<=original&&(!keep||original<=m),'index prefix');
+   if(keep)MeshoptDecoder.decodeIndexBuffer(new Uint8Array(index.buffer,cursor*width,original*width),original,width,bytes(i,is));
+   if(keep<m)MeshoptDecoder.decodeIndexBuffer(new Uint8Array(index.buffer,(cursor+keep)*width,(m-keep)*width),
+                                            m-keep,width,bytes(delta[4],delta[5],extra.data));
    for(let j=cursor;j<cursor+m;j++){
     const local=index[j];
     check(local<n,'triangle index');
@@ -116,7 +137,7 @@ async function readCampusArchive(T,source){
    for(let a=0,k=first;k<first+n;k++,a+=24){
     const t=3*k,s=4*k;
     pos[t]=view.getInt16(a,true)/step;
-    pos[t+1]=view.getInt16(a+2,true)/step;
+    pos[t+1]=view.getInt16(a+2,true)/step+shift;
     pos[t+2]=view.getInt16(a+4,true)/step;
     normal[t]=raw[a+6];normal[t+1]=raw[a+7];normal[t+2]=raw[a+8];
     paint[k]=raw[a+9];
@@ -165,7 +186,7 @@ async function readCampusArchive(T,source){
  }
  function dispose(){
   if(!data)return;
-  data=null;
+  data=extra=null;
   for(const g of cache.values())g.dispose();
   cache.clear();active.clear();idle.clear();
   for(const key of Object.keys(maps)){
@@ -173,5 +194,5 @@ async function readCampusArchive(T,source){
    delete maps[key];
   }
  }
- return {names,models,joints,maps,portraits,geometry,acquire,release,dispose};
+ return {names,models,joints,maps,portraits,styles:extra?.meta.styles,geometry,acquire,release,dispose};
 }

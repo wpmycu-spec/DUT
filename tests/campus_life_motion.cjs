@@ -72,7 +72,7 @@ function feet(body){
 const horizontal=(a,b)=>Math.hypot(a.x-b.x,a.z-b.z);
 function bends(B,cast){
   let peak=0,tight=0,count=0;
-  for(const model of cast.residents)for(const radius of [-2.4,2.4,-1,1])for(const hz of [24,60,120]){
+  for(const model of cast.pedestrians)for(const radius of [-2.4,2.4,-1,1])for(const hz of [24,60,120]){
     B.reset();
     const pace=1.31,step=1.116,aim=pace*.71/(2*radius);
     const planted=[{},{}];
@@ -105,7 +105,7 @@ function bends(B,cast){
 function running(B,cast){
   let minJoint=180,maxKnee=0,maxSpeed=0,contact=0;
   const steps=240,pace=3,dt=1.89/(pace*steps);
-  for(const model of [...cast.residents,{key:'coach',male:true}]){
+  for(const model of [...cast.pedestrians,{key:'coach',male:true}]){
     B.reset();
     let old,air=0;
     for(let i=0;i<steps;i++){
@@ -130,7 +130,7 @@ function running(B,cast){
   assert(minJoint>50&&maxKnee<171,'Folded ankle or snapped knee '+[minJoint,maxKnee]);
   assert(maxSpeed<.93,'Hip dropped twice on a running step '+maxSpeed);
   assert(contact<.006,'Running support left track '+contact);
-  console.log('Nine runners and coach, minimum ankle angle',minJoint.toFixed(2),
+  console.log(cast.pedestrians.length,'runners and coach, minimum ankle angle',minJoint.toFixed(2),
     'degrees, maximum knee angle',maxKnee.toFixed(2),'degrees, peak hip speed',maxSpeed.toFixed(3),'m/s');
 }
 function cadence(B,cast){
@@ -149,7 +149,7 @@ function cadence(B,cast){
     const slow=rates[0],fast=rates.at(-1);
     assert(slow.rate>(run?155:95)&&fast.rate<(run?200:149),'Unbalanced cadence');
     let minLag=Infinity,maxLag=0,minimumCounter=1;
-    for(const model of cast.residents)for(const {pace,stride} of [slow,fast]){
+    for(const model of cast.pedestrians)for(const {pace,stride} of [slow,fast]){
       B.reset();
       const ticks=160,period=base*stride/pace;
       const first={Upper:[0,0],Lower:[0,0],Hand:[0,0],Shoe:[0,0]};
@@ -181,9 +181,9 @@ function cadence(B,cast){
 }
 function pivot(B,cast){
   let peak=0;
-  for(const hz of [30,60,120])for(const dir of [-1,1])for(let k=0;k<12;k++){
+  for(const hz of [30,60,120])for(const dir of [-1,1])for(let k=0;k<cast.pedestrians.length;k++){
     B.reset();
-    const model=cast.residents[k%cast.residents.length],dt=1/hz;
+    const model=cast.pedestrians[k],dt=1/hz;
     let old,x=0,z=0;
     for(let i=-4;i<=hz;i++){
       const t=i*dt,r=Math.max(0,Math.min(1,(t-.36)/.4));

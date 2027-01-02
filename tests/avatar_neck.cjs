@@ -15,7 +15,8 @@ function check(cast){
  const poses=[[0,0,0],[0,.46,.11],[0,-.46,-.11],[-.38,.19,.08],[.36,.32,.07],
   [.36,-.32,-.07],[.49,-.15,0],[.54,0,0]];
  let samples=0,minArea=Infinity;
- for(const key of Object.keys(models)){
+ const keys=Object.keys(models).concat(cast.pedestrians.filter(c=>c.face).map(c=>c.key));
+ for(const key of keys){
   const actor=cast.actor(key);
   const mesh=actor.mesh.getObjectByName(key),g=mesh.geometry;
   const {position,skinIndex,skinWeight,paint}=g.attributes;
@@ -58,6 +59,6 @@ function check(cast){
   }
   actor.dispose();
  }
- console.log('PASS',Object.keys(models).length,'necks,',samples,'triangles checked, min relative area',minArea.toFixed(3));
+ console.log('PASS',keys.length,'necks,',samples,'triangles checked, min relative area',minArea.toFixed(3));
 }
 loadCharacters().then(check).catch(e=>{console.error(e);process.exitCode=1});

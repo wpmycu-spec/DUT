@@ -598,22 +598,31 @@ function gates(){
     for(const mesh of uniforms){
       mesh.skeleton.update();
       const {skinIndex,paint}=mesh.geometry.attributes,pt=new T.Vector3();
+      // DUTC orders the portrait, hair and dressed body separately.
+      // The top four neck rings use cheek paint and follow the skull.
+      const hair=paint.array.indexOf(6);
+      assert(hair>0,'missing guard hair');
       const brim=[],tip=[];
       let chin=Infinity,cap=-Infinity,neck=-Infinity,sole=Infinity;
       for(let i=0;i<skinIndex.count;i++){
         const name=mesh.skeleton.bones[skinIndex.getX(i)].name;
         const y=mesh.getVertexPosition(i,pt).applyMatrix4(mesh.matrixWorld).y;
         if(name==='Skull'){
-          if(paint.getX(i)===1)chin=Math.min(chin,y);
+          if(paint.getX(i)===1){
+            if(i<hair)chin=Math.min(chin,y);
+            else neck=Math.max(neck,y);
+          }
           if(paint.getX(i)===0){brim.push(pt.clone());cap=Math.max(cap,y)}
         }
-        if(name==='Torso')neck=Math.max(neck,y);
         if(name==='DigitsR')tip.push(pt.clone());
         if(name.startsWith('Shoe'))sole=Math.min(sole,y);
       }
       const heads=(cap-sole)/(cap-chin),eye=jointAt(mesh,'Skull',0,.045,.08).y;
-      assert(heads>6&&heads<7.6&&eye>1.44&&eye<1.62,'attendant proportions');
-      assert(neck>chin&&neck-chin<.08&&Math.abs(sole)<.006,'neck or shoe contact');
+      // Same salute, measured after the two individual jaw fits in #61.
+      const expected=mesh.name==='guard'?7.23:7.63;
+      assert(Math.abs(heads-expected)<.06&&eye>1.44&&eye<1.62,'attendant proportions');
+      assert(neck>chin&&neck-chin<.08,'neck contact');
+      assert(Math.abs(sole)<.006,'shoe contact');
       assert(tip.some(t=>brim.some(b=>b.y>eye&&t.distanceTo(b)<.009)),'missed salute');
     }
     ctx.season=3;
@@ -824,6 +833,8 @@ function ambientCrowd(){
   // An isolated block of parallel streets fits entirely within the active
   // traffic radius. Position changes must never choose a new subset of NPCs.
   const options={},b=fixture();
+  const wardrobe=new Map(CampusCast.pedestrians.map(({key,outfit})=>[key,outfit||key]));
+  const cut=id=>wardrobe.get(id.slice(0,id.lastIndexOf('-')));
   b.g=()=>0;
   b.data={roads:Array.from({length:9},(_,i)=>({
     id:700+i,w:8.2,p:[[1935,(i-4)*12],[2065,(i-4)*12]]
@@ -843,7 +854,7 @@ function ambientCrowd(){
     const identity=m=>m.name+'-'+m.matrixWorld.getMaxScaleOnAxis().toFixed(6);
     const ids=meshes.map(identity);
     assert.equal(new Set(ids).size,ids.length,'ambiguous residents in crowd fixture');
-    assert(meshes.every(m=>m.name==='coach'||CampusCast.residents.some(c=>c.key===m.name)));
+    assert(meshes.every(m=>m.name==='coach'||wardrobe.has(m.name)));
     assert.equal(meshes.filter(m=>m.name==='coach').length,x===202?1:0);
     const pairs=[];
     if(x===2000){
@@ -863,6 +874,7 @@ function ambientCrowd(){
   };
   const levels=[.25,.5,.75,1];
   const roads=levels.map(n=>sample(n,2000,0,3));
+  assert(roads[3].ids.some(id=>id.startsWith('street-')),'street outfits missing from traffic');
   // Match rendered head pivots to pedestrians on level ground. Riders
   // sit on different frames and the tallest hats vary with the season.
   const heights=[],residents=bodies(b.scene);
@@ -955,14 +967,17 @@ function ambientCrowd(){
     kept+=main.length;dropped+=all.length-main.length
   }
   assert(kept&&dropped);
-  // A wardrobe change can happen on the same stretch of road with
-  // the same groups still in view. Leave the companions distinct.
+  // All clients see the same street cast, including the player's own
+  // model and its other colourways. Only paired NPCs avoid matching.
   scene('walk');
-  for(const {key} of CampusCast.residents){
+  const first=sample(1,2000,0,3,'glm');
+  assert.deepEqual(first.ids,roads[3].ids);
+  const visible=new Set(bodies(b.scene));
+  for(const {key} of CampusCast.list){
     const now=sample(1,2000,0,3,key);
-    assert.equal(now.ids.length,roads[3].ids.length,'lost pedestrians on a change of clothes');
-    assert(!now.ids.some(id=>id.startsWith(key+'-')),'pedestrian duplicates '+key);
-    for(const [a,b] of now.pairs)assert.notEqual(a.split('-')[0],b.split('-')[0]);
+    assert.deepEqual(now.ids,first.ids,'local selection changed pedestrians: '+key);
+    assert(bodies(b.scene).every(body=>visible.has(body)),'rebuilt an NPC on a wardrobe change');
+    for(const [a,b] of now.pairs)assert.notEqual(cut(a),cut(b),'matching outfits in a pair');
     assert.deepEqual(sample(1,2000,0,3.02,key).ids,now.ids,'pedestrian changed on the next frame');
   }
   console.log('Gull instances across 16 directions',{kept,dropped});

@@ -83,7 +83,7 @@ function receiveCampusMedia(){
     RIDE_VIEWS.src=read('rear','image/webp');
     CampusCast.receive(read('cast','application/gzip'),{
      gentian:read('gentian','application/gzip'),reen:read('reen','application/gzip')
-    });
+    },read('wardrobe','application/gzip'));
     Midolan.receive(read('midolan','application/gzip'));
     Glm.receive(read('glm','application/gzip'));
     for(const key of ['midolan','gentian','reen','glm'])CampusCast.get(key).portrait=read(key+'-card','image/webp');

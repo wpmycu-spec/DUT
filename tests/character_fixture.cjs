@@ -11,7 +11,9 @@ async function loadCharacters(path=join(__dirname,'../assets/campus.cast'),{gues
   gentian:readFileSync(join(__dirname,'../assets/gentian.cast')),
   reen:readFileSync(join(__dirname,'../assets/reen.cast'))
  }:undefined;
- cast.receive(readFileSync(path),studies);
+ const outfits=path===join(__dirname,'../assets/campus.cast')?
+  readFileSync(join(__dirname,'../assets/pedestrians.cast')):null;
+ cast.receive(readFileSync(path),studies,outfits);
  if(!await cast.load()) throw new Error('Failed to load campus characters from '+path);
  return cast;
 }

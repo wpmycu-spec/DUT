@@ -30,7 +30,7 @@ JOBS = {
         "node gait.cjs", "node people.cjs", "node life_budget.cjs", "node crowd_pose.cjs", "node songbirds.cjs", "node student_details.cjs",
         "node people_perf.cjs --quick", "node hedges.cjs", "node hydrangeas.cjs",
         "node gentian.cjs", "node avatar_fit.cjs", "node avatar_motion.cjs", "node avatar_neck.cjs", "node avatar_arms.cjs", "node avatar_passes.cjs", "node peer_animation.cjs", "node cat_model.cjs", "node cat_shelters.cjs", "node cat_camera.cjs",
-        "node campus_archive.cjs", "node campus_cache.cjs", "node campus_pose.cjs",
+        "node campus_archive.cjs", "node campus_cache.cjs", "node campus_pose.cjs", "node pedestrian_outfits.cjs",
         "node campus_handlebar.cjs", "node graduation.cjs", "node midolan.cjs", "node midolan_peers.cjs",
         "node campus_life_motion.cjs", "node campus_rig_quality.cjs", "node avatar_locomotion_quality.cjs",
         "node avatar_hand_clearance.cjs", "node avatar_guest_visibility.cjs", "node guest_expression.cjs",

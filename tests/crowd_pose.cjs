@@ -96,7 +96,7 @@ function test(CampusCast){
     return {body,feet,scale,travel};
   }
   let peakKnee=0,peakDrift=0,peakJump=0,peakWrist=0,peakStopped=0,peakDetail=0;
-  for(model of CampusCast.residents){
+  for(model of CampusCast.pedestrians){
     for(const [size,slope,season] of [[.925,-.13,1],[1,0,2],[1.071,.13,3]]){
       grade=slope;
       let last,opposed=0,counter=0,heel,toe,hipSwing=0,headSwing=0;
