@@ -44,10 +44,11 @@ body{height:var(--game-height,100%);--map-diameter:clamp(80px,24vmin,116px);--to
  color:#fffcf2;box-shadow:inset 0 0 0 1px #d2e9ff46
 }
 #hud.isTouch #utilities .ico{width:19px;height:19px}
-#hud.isTouch #utilities #weather{margin-left:auto;background-color:#122941d9;color:var(--lamplight)}
-#hud.isTouch #weather :is(span,.ico:last-child),#hud.isTouch #utilities .peopleCount.live .ico{display:none}
-#hud.isTouch #utilities #weather.timed{width:auto;padding-inline:8px;gap:4px;font-size:13px;letter-spacing:0}
-#hud.isTouch #utilities #weather.timed>span{display:inline}
+#hud.isTouch #utilities #weather{
+ margin-left:auto;background-color:#122941d9;color:var(--lamplight);
+ width:auto;padding-inline:8px;gap:4px;font-size:13px;letter-spacing:0
+}
+#hud.isTouch #weather .ico:last-child,#hud.isTouch #utilities .peopleCount.live .ico{display:none}
 #hud.isTouch #utilities .peopleCount{width:auto;min-width:44px;padding:0 9px;gap:6px;font-size:13px;letter-spacing:.02em;border-inline-width:1px}
 #hud.isTouch #utilities .peopleCount:not(.live) span{display:none}
 #hud.isTouch #utilities .peopleCount.live span{display:block;max-width:4ch}
@@ -345,7 +346,7 @@ body.short-view #hud.isTouch #actionbar .compact{min-height:44px;gap:2px;padding
  }
  #hud.isTouch #utilities .ico,#hud.isTouch #dayGuide .ico{width:16px;height:16px}
  #hud.isTouch #hudStar .ico{width:14px;height:14px}
- #hud.isTouch #utilities #weather.timed,#hud.isTouch #utilities .peopleCount.live{
+ #hud.isTouch #utilities #weather,#hud.isTouch #utilities .peopleCount.live{
   width:auto;min-width:38px;gap:3px;padding:0 6px;font-size:11px
  }
  #hud.isTouch #utilities .peopleCount:not(.live){padding:0}
@@ -394,13 +395,19 @@ body.short-view #hud.isTouch #actionbar .compact{min-height:44px;gap:2px;padding
  #hud.isTouch~#chatDock .chat-channel .ico{width:16px;height:16px}
 }
 
+/* Stack the reading on narrow phones without taking space from the map. */
+@container campus-hud (max-width:620px){
+ #hud.isTouch #utilities #weather>span{line-height:1.13}
+ #hud.isTouch #weather .sky-gap{display:block;font-size:0;line-height:0}
+}
+
 /* Keep the same small discs while extending their invisible hit areas.
    The two rows must never share a hit target on a wide, notched phone. */
 @media(orientation:landscape) and (min-width:700px) and (min-height:350px) and (max-height:600px){
  #hud.isTouch #utilities>button,#hud.isTouch #utilities .peopleCount,#hud.isTouch #dayGuide{
   width:44px;border-width:7px
  }
- #hud.isTouch #utilities #weather.timed,#hud.isTouch #utilities .peopleCount.live{
+ #hud.isTouch #utilities #weather,#hud.isTouch #utilities .peopleCount.live{
   min-width:44px;border-inline-width:4px;font-size:12px
  }
  #hud.isTouch #dayGuide{top:calc(var(--t) + 44px)}

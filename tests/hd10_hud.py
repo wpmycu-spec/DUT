@@ -27,7 +27,7 @@ SIZES = [
     (1024, 768, (0, 0, 0, 0)), (1440, 810, (0, 0, 0, 0)),
 ]
 
-SCAN = """() => {
+SCAN = r"""() => {
  const get = id => document.getElementById(id);
  const rect = el => el.getBoundingClientRect();
  const tracks = [...document.querySelectorAll(
@@ -69,8 +69,11 @@ SCAN = """() => {
     b.right<innerWidth*.7 || a.height<short || b.height<short)failures.push('row');
  if(!w.textContent.trim() || !w.getAttribute('aria-label')?.includes(w.textContent) ||
     w.scrollWidth>w.clientWidth+1)failures.push('weather label');
- if(w.textContent.endsWith('点') && w.innerText!==(touch?w.textContent.split(' · ')[1]:w.textContent))
-   failures.push('clock hidden');
+ const words=w.innerText.replace(/[\s·]/g,'');
+ if(touch && (!/^(阵雨|飘雪|大雾|晨雾|多云|晴夜|晴朗)/.test(words) ||
+    words!==w.textContent.replace(/[\s·]/g,'') || w.scrollHeight>w.clientHeight+1))
+   failures.push('weather or time hidden');
+ if(!touch&&w.textContent.endsWith('点')&&w.innerText!==w.textContent)failures.push('clock hidden');
  if(getComputedStyle(w.querySelector('.ico')).color!==getComputedStyle(w).color)
    failures.push('weather icon contrast');
  if(!touch&&get('loc').getBoundingClientRect().width<42) failures.push('place collapsed');
@@ -108,8 +111,7 @@ def check(page, out):
     js("dom('hud').classList.add('at-rest')")
     assert js("['hudHeader','minimap'].every(k=>getComputedStyle(dom(k)).opacity==='1')")
     js("mobileHUD.wake()")
-    assert page.locator('#weather').text_content() == '初雪 · 18点'
-    assert page.locator('#weather').inner_text() == '18点'
+    assert page.locator('#weather').inner_text() == '飘雪 · 18点'
     assert js("profile.autoSeason && profile.skyTime==='auto' && profile.weather==='auto'")
     js("dom('tutorial').hidden=true;paintMini()")
     assert js("!inkPlan && nearbyInk.canvas.width<600")
@@ -147,7 +149,7 @@ def check(page, out):
             switch.tap()
             tap('[data-act=period][data-val="3"]')
         tap('#book>.cross')
-    assert page.locator('#weather').text_content() == '金秋 · 星夜'
+    assert page.locator('#weather').inner_text() == js('weatherUI.condition()')
     page.locator('#weather').focus()
     page.keyboard.press('Enter')
     assert js('panelKey') == 'weather'
@@ -174,12 +176,11 @@ def check(page, out):
     tap('[data-act=solar][data-val=auto]')
     tap('#book>.cross')
     js("campusWeather.update(-campusWeather.secondsSince(18.5));updateSkyButton();saveProgress()")
-    assert page.locator('#weather').text_content() == '金秋 · 18点'
-    assert page.locator('#weather').inner_text() == '18点'
-    assert page.locator('#weather').get_attribute('aria-label').startswith('金秋 · 18点，')
+    assert page.locator('#weather').inner_text() == '阵雨 · 18点'
+    assert page.locator('#weather').get_attribute('aria-label').startswith('阵雨 · 18点，')
     assert js("abs(cleanProgress(profile).skyHour-18.5)<1e-9")
     js("campusWeather.restore(cleanProgress(profile));campusWeather.update(-campusWeather.secondsSince(19));updateSkyButton();saveProgress()")
-    assert page.locator('#weather').text_content() == '金秋 · 19点'
+    assert page.locator('#weather').inner_text() == '阵雨 · 19点'
     assert js("cleanProgress(profile).skyHour===19&&profile.skyTime==='auto'&&profile.weather==='rain'")
     assert js("cleanProgress({...profile,weather:'x',skyTime:[],skyHour:99}).skyTime==='fixed'")
     assert js("""(()=>{const old=cleanProgress({version:2,season:2,period:1});
@@ -190,8 +191,7 @@ def check(page, out):
     tap('[data-act=sky][data-val=season]')
     tap('#book>.cross')
     assert js("campusWeather.clock==='fixed'&&campusWeather.weather==='season'&&night===.49")
-    assert page.locator('#weather').text_content() == '初雪 · 蓝调'
-    assert page.locator('#weather').inner_text() == ''
+    assert page.locator('#weather').inner_text() == '飘雪'
     js("campusWeather.chooseTime('auto');updateSkyButton()")
     js("""window.originalState=net.status;window.online=false;
           net.worldAvailable=()=>true;

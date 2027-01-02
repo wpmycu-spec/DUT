@@ -401,8 +401,10 @@ function renderTools(){
 }
 function updateSkyButton(){
  const weather=dom('weather'),clock=campusWeather.timeText(),source=weatherUI.source();
- const prefix=seasons[season]+' · ',sky=prefix+campusWeather.lightText(clock);
- const icon=campusWeather.icon||(clock?night>.71?'moon':campusWeather.clock==='sunrise'?'sunrise':night>.1?'dusk':'sun':
+ const current=campusWeather.icon,name=touched?weatherUI.condition(current):seasons[season];
+ const when=touched?clock:campusWeather.lightText(clock);
+ const sky=when?name+' · '+when:name;
+ const icon=current||(clock?night>.71?'moon':campusWeather.clock==='sunrise'?'sunrise':night>.1?'dusk':'sun':
   period===0?'sun':period===3?'moon':'dusk');
  if(weather.textContent!==sky||weather.dataset.iconName!==icon||weather.dataset.sky!==campusWeather.weather||weather.dataset.source!==source){
   if(weather.dataset.iconName!==icon){
@@ -412,10 +414,13 @@ function updateSkyButton(){
   weather.dataset.sky=campusWeather.weather;
   const label=weather.querySelector('span'),timed=campusWeather.clock==='auto';
   weather.classList.toggle('timed',timed);
-  if(timed){
-   // The compact toolbar has room for the hour, but not the season.
+  if(touched&&clock){
+   const gap=document.createElement('span');
+   gap.className='sky-gap';gap.textContent=' · ';
+   label.replaceChildren(name,gap,clock)
+  }else if(timed){
    const seasonName=document.createElement('span');
-   seasonName.textContent=prefix;
+   seasonName.textContent=name+' · ';
    label.replaceChildren(seasonName,clock)
   }else label.textContent=sky;
   weather.dataset.source=source;

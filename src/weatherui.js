@@ -78,6 +78,12 @@ const weatherUI=(()=>{
   shadowPreset=-1;mirrorTime=-100;queueDraw();
   if(panelKey==='weather')refresh()
  }
+ // Describe the actual sky during an automatic forecast or a local preview.
+ const conditions={rain:'阵雨',snow:'飘雪',cloud:'多云'};
+ function condition(icon=climate.icon){
+  if(icon==='fog')return climate.weather==='fog'?'大雾':'晨雾';
+  return conditions[icon]||(night>.71?'晴夜':'晴朗')
+ }
  function source(){
   if(eventsUI.holdsLight())return '活动天色';
   if(climate.previewing)return '本机预览';
@@ -109,7 +115,7 @@ const weatherUI=(()=>{
  function putAdminText(el,text){if(el.textContent!==text)el.textContent=text}
  function refresh(){
   const shared=climate.shared,show=source();
-  const name={rain:'阵雨',snow:'飘雪',cloud:'多云',fog:climate.weather==='fog'?'大雾':'晨雾'}[climate.icon]||(night>.71?'晴夜':'晴朗');
+  const name=condition();
   const when=climate.timeText()||(sunSlot?schoolLight[sunSlot].label:periods[period]);
   put('skySource',show);
   put('skyNow',seasons[season]+' · '+when+' · '+name);
@@ -182,5 +188,5 @@ const weatherUI=(()=>{
   if(panelKey==='weather')refresh();
   else openPage('weather')
  }
- return {page,mount:refresh,onStatus,onEvent,tick,action,source}
+ return {page,mount:refresh,onStatus,onEvent,tick,action,source,condition}
 })();
