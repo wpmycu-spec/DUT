@@ -4,6 +4,16 @@ function seventhLane(B){
   // First leg of 544369559 from (-367.4,-174.7) to (-351.1,-26.9).
   return B.frame(-359.161773,-100,.10984029);
 }
+// Hall 8 straddles two terraces. The front of the glazed stairwell is the
+// east edge of the projection on OSM 543818286. Use the same two frames for
+// grading, stairs, planting and collision, even when a detail tier is culled.
+function eighthEntry(B){
+  return B.frame(-324.65,-133.5,Math.atan2(25,-3.5));
+}
+function eighthCrossing(B){
+  return seventhLane(B).frame(7.5,.063,Math.atan2(15.62,-1.952));
+}
+const eighthCourt={street:5.36,sill:6.135,upper:11.974,lower:7.37,apron:7.18};
 // West side of the fifth dining hall. The entry and the former service
 // terrace are one storey apart. Use the ramp stations for both the grading
 // and the pavement so the western approach has no step at the joint.
@@ -22,7 +32,10 @@ function adjustXishanTerrain(){
   // the provisional footway chords ran diagonally through the residence slabs.
   // Keep IDs intact so painting, cycling and navigation use the same centreline.
   for(const [id,points] of [
-    [544369556,[[-271.7,-29],[-307.9,-59.6],[-318.3,-125.4],[-323.5,-155],[-329.4,-161.8],[-336.2,-166.6],[-349.1,-173.2]]],
+    [544369556,[[-271.7,-29],[-307.9,-59.6],
+      // Bend around the blue-grey canopy and red paving. The first straight
+      // past the fountain and both ends of this street stay where they were.
+      [-316.098,-111.473],[-315.975,-123.607],[-318.886,-144.404],[-323.5,-155],[-329.4,-161.8],[-336.2,-166.6],[-349.1,-173.2]]],
     [544369565,[[-499.4,-382.3],[-526.99,-377.1],[-522.93,-321],[-565.1,-316.6],[-571.2,-368.3],[-572.5,-373.7],[-577.4,-377.5],[-587.2,-378.2],[-594.4,-378.1],[-608.9,-376.3],[-615.4,-372.7],[-616.2,-361.4],[-610.79,-319.6],[-610.51,-298.4],[-612.1,-283.3],[-563,-289.3],[-565.1,-316.6]]],
     [544369569,[[-550.6,-268.9],[-580.58,-266.1]]],
     [544369570,[[-580.58,-266.1],[-569.1,-147],[-566.8,-121],[-561,-54.1],[-557.8,-17.1]]],
@@ -202,6 +215,36 @@ function adjustXishanTerrain(){
     }
   }
   for(const [id,h] of adjusted)heights[id]=h;
+  // 2026 repair album, Hall 8. The shared drying court sits on the lower
+  // terrace west of the hall. The old unfitted path dropped ~4.6 m in
+  // under 13 m. Cut the soil back under the two flights, while keeping
+  // the 7-side bike wheels and the 8-side landing at grade.
+  const stair=eighthCrossing(B),entry=eighthEntry(B);
+  for(let j=Math.ceil((-155-z0)/step);z0+j*step<-56;j++){
+    for(let i=Math.ceil((-355-x0)/step);x0+i*step<-308;i++){
+      const x=x0+i*step,z=z0+j*step,id=j*nx+i;
+      const u=(x-seven.x)*seven.c-(z-seven.z)*seven.s;
+      const v=(x-seven.x)*seven.s+(z-seven.z)*seven.c;
+      const q=(x-stair.x)*stair.c-(z-stair.z)*stair.s;
+      const d=(x-stair.x)*stair.s+(z-stair.z)*stair.c;
+      const a=(x-entry.x)*entry.c-(z-entry.z)*entry.s;
+      const b=(x-entry.x)*entry.s+(z-entry.z)*entry.c;
+      const {street,upper,lower,apron}=eighthCourt;
+      let y=.01*heights[id];
+      const yard=smooth((v-1)/6)*smooth((42-v)/7)*smooth((26-u)/3)*smooth((u-10.95)/4.8);
+      y=mix(y,apron-.012,yard);
+      if(d>1.6&&d<17.75){
+        const weight=smooth((6.8-abs(q))/3)*smooth((d-1.6)/1.21)*smooth((17.75-d)/3.3);
+        const stepY=mix(upper,lower,sat((d-.5)/11.61));
+        y=mix(y,stepY-.586*smooth((13.8-d)/3.4),weight);
+      }
+      // A small crossfall runs away from the entrance, with a shallow
+      // crown on the lane. No changes to the lower riverside promenade.
+      const crossing=smooth((20-abs(a))/10)*smooth((b+6)/4)*smooth((12.7-b)/5.2);
+      y=mix(y,street-.006*min(4,max(0,b))+.019*smooth((b-4.3)/2.8),crossing);
+      heights[id]=round(y*100);
+    }
+  }
   // The new granite forecourt has two real flights. Keep the ground under
   // them at street level so the ground mesh cannot swallow the lower treads.
   const a=xiuqiSouth(B);
@@ -2457,7 +2500,9 @@ function seventhWalk(B){
       const z=(k<11?-1:1)*(4.756+5.383*(k%11)),x=side*3.606;
       const t=f.frame(x,z,0,f.g(x,z));
       if(!t.free(0,0,.613))continue;
-      const height=8.604+1.31*seed()-.37*cos(.5*k)+.336*side;
+      // In the low November sun the two rows do not line up as a flat
+      // vault. Let the older crowns break above the third-storey sills.
+      const height=9.18+2.36*seed()-.75*cos(.77*k+.67*side)+.294*side;
       t.tree(0,0,height,'ginkgo');
       xishanTreeBed(t,false,curb);
       if(k%4===2&&k!==10){

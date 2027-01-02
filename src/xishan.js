@@ -1799,6 +1799,66 @@ function buildXishan(B) {
     }finally{forcedLOD=old}
   }
 
+  // Paired galvanized cowls stand above the *high* roof in the lakeside
+  // view, though their ducts begin on the lower dining wing. Keep the
+  // profile and the dark mouths in the distant silhouette. Flanges,
+  // rain lips, outlet vanes and cross-bracing are for the near batches.
+  // https://news.dlut.edu.cn/info/1022/159115.htm
+  function fiveKitchenDucts(f){
+    const saved=forcedLOD,fold='#cad6da',side='#adbfc7',lip='#879fa9',strap='#73878f';
+    const radius=.697,half=.378,tangent=20.588,angle=PI*.634,depth=.424;
+    for(const x of [2.942,5.03]){
+      const q=f.frame(x,-5.123);
+      forcedLOD=0;
+      q.box(0,15.069,4.238,.677,1.628,1.004,pale,0,'metal');
+      q.box(0,15.507,2.189,.744,.815,4.325,side,0,'metal');
+      q.box(0,(tangent+14.45)/2,0,2*half,tangent-14.45,2*depth,fold,0,'metal');
+      q.box(0,14.716,0,1.149,.588,1.207,'#7d807e');
+      const ring=(theta,r,d)=>[radius-r*Math.cos(theta),tangent+r*Math.sin(theta),d];
+      const loop=t=>[ring(t,radius+half,-depth),ring(t,radius+half,depth),
+        ring(t,radius-half,depth),ring(t,radius-half,-depth)];
+      let a=loop(0);
+      for(let j=1;j<=8;j++){
+        const b=loop(j*angle/8);
+        for(let k=0;k<4;k++)q.face([a[k],a[(k+1)%4],b[(k+1)%4],b[k]],k===0?fold:k===2?lip:side,'metal');
+        a=b;
+      }
+      q.face(a,'#283c45','flat');
+      forcedLOD=1;
+      for(let k=0;k<4;k++)q.beam(a[k],a[(k+1)%4],.073,.067,fold);
+      for(const delta of [-.197,0,.197]){
+        const at=d=>ring(angle,radius+delta,d);
+        const [u,y]=at(0);
+        q.box(u+.018,y-.009,0,.052,.043,2*depth,strap,0,'metal');
+      }
+      for(let k=0;k<6;k++)q.box(0,15.502,4.171-k*.739,.772,.849,.052,strap,0,'metal');
+      for(let k=0;k<4;k++)q.box(0,tangent-1.284*k,0,.821,.058,.906,strap,0,'metal');
+      for(const d of [-1,1]){
+        q.beam([0,18.862,d*.395],[0,14.536,d*1.819],.062,.073,strap);
+        q.box(0,14.542,d*1.819,.578,.172,.354,stone);
+        for(const i of [3,6])q.beam(ring(angle*i/8,radius-half,d*depth),
+          ring(angle*i/8,radius+half,d*depth),.036,.028,lip);
+      }
+    }
+    // Two banks of fan housings sit behind the parapet, just east of
+    // the ridge light and behind the vent heads. View from the east bank.
+    for(const [left,z,n] of [[7.741,-11.974,6],[19.27,-9.863,4]]){
+      const span=1.286;
+      forcedLOD=0;
+      const q=f.frame(left,z,0,19.592);
+      q.box((n-1)*span*.5,.129,0,span*n+.24,.268,1.374,'#898b88',0,'metal');
+      for(let i=0;i<n;i++){
+        const u=i*span;
+        q.extractor(u,.932,0,1.212,1.357,1.098,i%2?'#dadfd9':'#d4dcda');
+        forcedLOD=1;
+        q.box(u,.944,.557,.985,.704,.036,'#778282',0,'metal');
+        for(let k=-2;k<=2;k++)q.box(u,.944+.144*k,.591,1.048,.069,.052,'#bec9c9',0,'metal');
+        forcedLOD=0;
+      }
+    }
+    forcedLOD=saved;
+  }
+
   function fiveShop(f,len) {
     fiveEatingGarden(f);
     // The east entry was renovated with a recessed footway and a row of cafe fronts.
@@ -1880,14 +1940,7 @@ function buildXishan(B) {
       }
     }
     for(let i of [-1,1])f.box(2.942+i*1.146,7.157,1.002,.083,14.339,.14,steel,0,'metal');
-    // Extract ducts, roof curb and braced white exhaust risers silhouette the annex.
-    for(const x of [2.942,5.03]){
-      f.box(x,15.069,-.885,.677,1.628,1.004,pale,0,'metal');
-      f.box(x,15.507,-2.934,.744,.815,4.325,silver,0,'metal');
-      f.cyl(x,15.887,-5.123,.31,.381,1.283,silver,10,'metal');
-      f.cyl(x,16.579,-5.123,.424,.424,.113,cap,10,'metal');
-      for(let j=0;j<6;j++)f.box(x,15.502,-.952-j*.739,.772,.849,.052,cap,0,'metal');
-    }
+    fiveKitchenDucts(f);
     f.box(15.89,15.626,-2.511,3.542,2.91,5.389,plane,0,'brick');
     f.box(15.89,17.154,-2.529,3.751,.178,5.565,steel,0,'metal');
     // South end of the lake facade under the same black cladding as the
