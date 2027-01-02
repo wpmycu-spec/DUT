@@ -936,6 +936,16 @@ async function buildWedding(B,checkpoint) {
       ctx.beginPath();ctx.arc(0,0,r,0,PI);ctx.strokeStyle='#c4bcb0';ctx.lineWidth=.129;ctx.stroke()
     }
     ctx.restore();
+    // The outer course follows the straight centre of the apron before
+    // bending round the two corners. Keep the narrow dark blocks and
+    // their joints in the same mip chain as the inlay, without a decal.
+    ctx.lineCap='butt';
+    for(let i=-57;i<57;i++){
+      const l=(i+.012)*.328,r=(i+.988)*.328;
+      ctx.beginPath();ctx.moveTo(l,apronEdge(l)-.211);ctx.lineTo(r,apronEdge(r)-.211);
+      ctx.strokeStyle=['#87685a','#795d52','#866b5e','#786054'][(i+57)%4];
+      ctx.lineWidth=.251;ctx.stroke();
+    }
     if(checkpoint)await checkpoint(.49);
     const pixels=ctx.getImageData(0,0,cv.width,cv.height),data=pixels.data;
     for(let j=0;j<data.length;j+=4){

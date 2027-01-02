@@ -1753,10 +1753,13 @@ function buildShops(B) {
       p.block(0,0,.251,.255);
     }
     for(const i of [17.2,30.1,40.4,72.8,96.2,108.5,121.4,134.3,147.1,161.7,178.1,193.6,206.4,222.9,239.8]){
-      s.tree(-i,9.467,7.3+rng()*4.653,i>100?'poplar':'decid');
-      lingshuiTreeWell(at(s,-i,9.467));
-      if(i<98)snow?.bank(s,-i,9.472,2.047,1.085,.245,.058);
-      if(i>101)courtHedge(s,-i,11.535,9.863,.726,1.213);
+      // Beyond the shopfront the tactile route goes behind the trunks.
+      // Keep the first five pits aligned with the stop and its snow banks.
+      const offset=i>100?7.72:9.467;
+      s.tree(-i,offset,7.3+rng()*4.653,i>100?'poplar':'decid');
+      lingshuiTreeWell(at(s,-i,offset));
+      if(i<98)snow?.bank(s,-i,offset+.005,2.047,1.085,.245,.058);
+      if(i>101)courtHedge(s,-i,11.668,9.863,.218+.105*Math.sin(i),1.213);
     }
     // Painted crossing bars and the curb marks follow the slope, independent of LOD.
     for(let j=-4;j<=4;j++){

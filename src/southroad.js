@@ -660,23 +660,29 @@ function* assembleSouthRoad(B){
 function lingshuiTreeWell(f){
   const point=(x,z,h)=>[x,f.g(x,z)+h,z];
   f.ground([[-.61,-.614],[.61,-.614],[.61,.614],[-.61,.614]],'gravel');
+  // The four curb pieces are flush with the walk. Recess the inner
+  // field instead of letting the pavers show through the iron on bends.
   for(const k of [-1,1]){
-    f.beam(point(-.641,k*.594,.027),point(.641,k*.594,.027),.081,.082,'#bfbab0','granite');
-    f.beam(point(k*.596,-.554,.027),point(k*.596,.554,.027),.081,.082,'#b5b2a7','granite');
+    f.beam(point(-.641,k*.594,.012),point(.641,k*.594,.012),.081,.078,'#bfbab0','granite');
+    f.beam(point(k*.596,-.554,.012),point(k*.596,.554,.012),.081,.078,'#b5b2a7','granite');
   }
   const old=forcedLOD;
   try{
     forcedLOD=2;
-    // Four mitred castings with an open square at the root.
-    // The centre sits over the brick layer and below the iron lip.
-    f.face([point(-.56,-.56,.019),point(-.56,.56,.019),point(.56,.56,.019),point(.56,-.56,.019)],'#675444','bark');
+    f.drape([point(-.56,-.56,.023),point(-.56,.56,.023),point(.56,.56,.023),point(.56,-.56,.023)],'#625242','bark');
     for(let i=0;i<4;i++){
       const q=f.frame(0,0,i*PI/2),v=(x,z,y)=>[x,q.g(x,z)+y,z];
       const strip=(a,b,y,col)=>{
-        q.face([v(.003-a,a,y),v(.003-b,b,y),v(b-.003,b,y),v(a-.003,a,y)],col,'metal');
+        q.drape([v(.003-a,a,y),v(.003-b,b,y),v(b-.003,b,y),v(a-.003,a,y)],col,'metal');
       };
-      strip(.262,.56,.033,'#454943');
-      for(let j=0;j<4;j++)strip(.262+.075*j,.325+.075*j,.039,j%2?'#8b8a80':'#81837e');
+      strip(.262,.56,.031,'#3a3b38');
+      // Each mitred casting has a broad outer shoulder, three narrow
+      // slots and two short bridges through the ribs. Leave a bare root.
+      for(let j=0;j<4;j++)strip(.262+.075*j,.316+.075*j,.039,j%2?'#81786d':'#92897c');
+      for(const k of [-1,1])for(let j=0;j<3;j++){
+        const x=k*.191,z=.316+j*.075,h=.039;
+        q.drape([v(x-.019,z,h),v(x-.019,z+.021,h),v(x+.019,z+.021,h),v(x+.019,z,h)],'#776e63','metal');
+      }
     }
   }finally{forcedLOD=old}
 }
@@ -709,7 +715,7 @@ function buildLingshui(B){
     split(a,b,1.68,(s,t)=>B.drape([pt(s,l,height),pt(t,l,height),pt(t,r,height),pt(s,r,height)],color,'overprint'));
   }
   const curbCuts=[[4.98,10.18],[251.95,255.35],[559.23,562.46],[603.91,607.56]];
-  const brickRuns=[[18.41,251.95],[255.35,555.32]];
+  const brickRuns=[[18.41,251.95],[255.35,584.5]];
   // Driveway gaps belong only to the built-up side. Keep the campus
   // pavement continuous and the tactile strip clear of parked cars.
   const drives=[[294,298.6],[341.4,346.7],[402.7,406.9],[431.8,436.1],[477.7,482.2],[519,524]];
@@ -863,7 +869,11 @@ function buildLingshui(B){
   // Continuous walking line on the two sides. Take the station-side line
   // behind the shelter, clear of the benches, poles and bicycle parking.
   // Stop and crossing landings have a field of raised warning studs.
-  const tactile=(s,k)=>k*(walk+(k<0?1.73*smooth((s-34)/4)*(1-smooth((s-48.4)/4)):0));
+  // Walking southeast with the campus fence on the left, the grey
+  // guide passes to the LEFT of the trees (01:40 through 06:12).
+  // Change sides in the clear gaps, not through the tree castings.
+  const tactile=(s,k)=>k<0?-(walk+1.73*smooth((s-34)/4)*(1-smooth((s-48.4)/4))):
+    walk+2.05*smooth((s-98)/8)*(1-smooth((s-556)/18));
   function landing(s,k,length=3.04){
     const q=frame(s,4.564*k),top=(x,z,h)=>[x,q.g(x,z)+h,z];
     const h=length/2;
@@ -888,7 +898,7 @@ function buildLingshui(B){
       });
     }
     for(const s of [7.484,253.65,605.76]){
-      band(s-.175,s+.175,4.619*k,walk*k,'pinkwalk');
+      band(s-.175,s+.175,4.619*k,tactile(s,k),'pinkwalk');
       landing(s,k);
     }
     // Passenger doors are beside the signs, not directly in front of them.
@@ -901,24 +911,19 @@ function buildLingshui(B){
   // At 01:30 and 03:49 on the walking route a run of long buff bricks
   // turns with the street. Keep the running bond continuous across a
   // change of grade. On the flat the whole width needs just two faces.
-  function course(a,b,c,d,u,v,l,r,col,mat,depth=0){
-    const error=(p,q)=>abs((p[1]+q[1])*.5-B.g((p[0]+q[0])*.5,(p[2]+q[2])*.5)-.014);
-    const mid=(p,q)=>{
-      const x=(p[0]+q[0])*.5,z=(p[2]+q[2])*.5;
-      return [x,B.g(x,z)+.014,z];
-    };
-    const along=max(error(a,b),error(c,d)),across=max(error(b,c),error(a,d));
-    if(depth<6&&max(along,across,error(a,c))>.004){
-      if(along>across){
-        const x=mid(a,b),z=mid(c,d),k=(u+v)*.5;
-        course(a,x,z,d,u,k,l,r,col,mat,depth+1);
-        course(x,b,c,z,k,v,l,r,col,mat,depth+1);
-      }else{
-        const x=mid(a,d),z=mid(b,c),k=(l+r)*.5;
-        course(a,b,z,x,u,v,l,k,col,mat,depth+1);
-        course(x,z,c,d,u,v,k,r,col,mat,depth+1);
-      }
-    }else polygonFace([a,b,c,d],col,mat,[[u,l],[v,l],[v,r],[u,r]]);
+  function course(a,b,c,d,u,v,w,col,mat,k){
+    // A change of crossfall can cancel out at the midpoint. Check
+    // each quarter of both triangles, then clip the affected slabs
+    // at the terrain seams so the brick stays below the tactile ribs.
+    const breaks=(p,q,t)=>abs(mix(p[1],q[1],t)-.014-
+      B.g(mix(p[0],q[0],t),mix(p[2],q[2],t)))>.0025;
+    const points=k>0?[a,b,c,d]:[a,d,c,b];
+    const uv=k>0?[[u,0],[v,0],[v,w],[u,w]]:[[u,0],[u,w],[v,w],[v,0]];
+    for(const t of [.25,.5,.75]){
+      if(breaks(a,b,t)||breaks(b,c,t)||breaks(c,d,t)||breaks(d,a,t)||breaks(a,c,t))
+        return B.drape(points,col,mat,uv);
+    }
+    polygonFace(points,col,mat,uv);
   }
   function footway(a,b,k=1,pitch=2.42){
     const n=Math.ceil((b-a)/pitch),step=(b-a)/n;
@@ -926,12 +931,14 @@ function buildLingshui(B){
       const s=a+i*step,t=s+step,u=2*(i%108),v=u+2;
       const m=tactile(s,k),p=tactile(t,k);
       const pair=(d,e=d)=>[pt(s,d,.014),pt(t,e,.014)];
-      const tile=([a,b],[d,c],w,col,mat='walkBrick')=>course(a,b,c,d,u,v,0,w,col,mat);
+      const tile=([a,b],[d,c],w,col,mat='walkBrick')=>course(a,b,c,d,u,v,w,col,mat,k);
       const outer=pair(m+.18*k,p+.18*k),inner=pair(m-.18*k,p-.18*k);
       if(k===1){
-        tile(pair(4.186),inner,3,'#c8af88');
-        tile(outer,pair(8.431),2,'#cbb38f');
-        tile(pair(8.431),pair(10.93),3,'#c4ae8e');
+        // One uninterrupted buff running bond past the tree grates,
+        // with a narrow band of pale concrete beside the curb.
+        tile(pair(4.186),pair(4.552),1,'#bcb5a9','walkStone');
+        tile(pair(4.552),inner,5,'#c6a577');
+        tile(outer,pair(10.93),3,'#cfb38a');
       }else{
         // At the stop the tactile line sweeps behind the shelter.
         // Cut the pale upper course along that arc, leaving the original
@@ -941,13 +948,15 @@ function buildLingshui(B){
         tile(outer,pair(-11.682),9,'#bdb1a3','walkStone');
         tile(pair(-11.682),pair(-12.109),1,'#a39786','walkStone');
       }
-      tile(inner,outer,2,k>0?'#a6a49c':'#bda679','walkStone');
+      tile(inner,outer,1,k>0?'#95958d':'#bda679','walkStone');
       for(const offset of [-.135,-.045,.045,.135]){
-        const start=pt(s+.022,m+offset,.021),end=pt(t-.022,p+offset,.021);
-        const mid=pt((s+t)*.5,(m+p)*.5+offset,.021);
-        const raised=(a,b)=>B.beam(a,b,.031,.009,k>0?'#b6b3a9':'#d1bd92','flat');
-        if(abs((start[1]+end[1])*.5-mid[1])>.003){raised(start,mid);raised(mid,end)}
-        else raised(start,end);
+        // A beam between the two ends of a slope can float or sink
+        // where the DEM changes diagonal. Use the same clipped surface
+        // as the curb and keep narrow expansion joints at the slab ends.
+        const rib=(f,w)=>pt(mix(s,t,f),mix(m,p,f)+offset+w,.027);
+        const gap=.012/(t-s);
+        B.drape([rib(gap,-.017),rib(1-gap,-.017),rib(1-gap,.017),rib(gap,.017)],
+          k>0?'#b9b6aa':'#d1bd92','flat');
       }
     }
   }
@@ -958,7 +967,7 @@ function buildLingshui(B){
     function panel(x,z,w,d,h,c){
       const a=x-w*.5,b=x+w*.5,l=z-d*.5,r=z+d*.5;
       const v=(u,t)=>[u,q.g(u,t)+h,t];
-      q.face([v(a,l),v(a,r),v(b,r),v(b,l)],c,'metal');
+      q.drape([v(a,l),v(a,r),v(b,r),v(b,l)],c,'metal');
     }
     panel(0,0,.784,1.513,.022,'#8b887e');
     panel(0,0,.721,1.451,.025,'#525651');
@@ -979,7 +988,20 @@ function buildLingshui(B){
     footway(38,48.4,-1);footway(48.4,52.4,-1,1);
     footway(52.4,89.38,-1);
     for(const s of [26.47,69.55,114.15,177.8,216.62,260.64,312.14,364.8,405.74,476.52,528.69])
-      hatch(s,4.867);
+      hatch(s,s<100?4.867:5.789);
+    // The circular castings have pale square surrounds. Keep the
+    // relief outside both the tactile strip and the neighboring tree pits.
+    for(const s of [110.73,198.81,293.47,381.86,442.39,546.15]){
+      const q=frame(s,6.177),p=(x,z,h)=>[x,q.g(x,z)+h,z];
+      const ring=(r,h,c)=>q.drape(Array.from({length:24},(_,j)=>
+        p(r*sin(j*PI/12),r*cos(j*PI/12),h)),c,'metal');
+      q.drape([p(-.473,-.473,.022),p(-.473,.473,.022),p(.473,.473,.022),p(.473,-.473,.022)],'#aba69b','granite');
+      ring(.373,.029,'#514d47');ring(.325,.036,'#756d60');
+      for(let j=-3;j<=3;j++){
+        const u=j*.067,w=sqrt(.283**2-u*u);
+        q.drape([p(u-.012,-w,.043),p(u-.012,w,.043),p(u+.012,w,.043),p(u+.012,-w,.043)],'#4d4941','metal');
+      }
+    }
   });
   // A pale-blue cabinet set into the gap in the planting behind the
   // limewashed row. Its doors face the street (bus, 33:50).
@@ -1054,16 +1076,39 @@ function buildLingshui(B){
     // black rail. Leave the whole walk open between the roots and kerb.
     const inner=k>0?10.998:-4.69,outer=k>0?12.185:-5.877;
     band(a,b,inner,outer,'treewell');
+    // The campus-side rock bed has a projecting dressed cap. Its
+    // horizontal joints follow the slope and stop before each end return.
+    const capped=k>0,top=capped?.144:.057;
     for(const r of [inner,outer]){
-      split(a,b,1.66,(u,v)=>B.beam(pt(u+.008,r,.057),pt(v-.008,r,.057),.124,.188,'#b6b2a5','granite'));
+      const inset=capped?.086:.062;
+      split(a+inset,b-inset,1.66,(u,v,i)=>{
+        if(capped){
+          B.beam(pt(u,r,.059),pt(v,r,.059),.164,.221,i%2?'#a9a599':'#afaca0','stone');
+          B.beam(pt(u+.006,r,.213),pt(v-.006,r,.213),.191,.091,'#c8c4b8','granite');
+        }else B.beam(pt(u+.008,r,.057),pt(v-.008,r,.057),.124,.188,'#b6b2a5','granite');
+      });
     }
-    for(const s of [a,b])B.beam(pt(s,inner,.057),pt(s,outer,.057),.124,.188,'#bcb8af','granite');
+    for(const s of [a,b]){
+      const endHeight=capped?.296:.188;
+      B.beam(pt(s,inner,top),pt(s,outer,top),capped?.172:.124,endHeight,'#bcb8af','granite');
+    }
+    if(capped)split(a+.087,b-.087,2.41,(u,v)=>{
+      B.drape([pt(u,inner+.079,.149),pt(v,inner+.079,.149),pt(v,outer-.079,.149),pt(u,outer-.079,.149)],
+        '#795f41','bark');
+    });
     split(a,b,1.18,(u,v,i)=>{
       const f=frame((u+v)/2,(inner+outer)*.5+k*(leaves()-.5)*.092);
-      const top=.261+leaves()*.114;
+      const top=.261+leaves()*.114,base=capped?.141:0;
       const color=i%4===1?'#57713f':i%4===3?'#5c753f':'#4a673b';
-      courtClump(f,0,top*.73,0,.52,top,.691,color);
-      if(i%4===1)courtClump(f,-k*.147,top*1.24,-.274,.301,.211,.387,'#557333');
+      // Bare soil and isolated low shoots near the shops, then a
+      // more continuous yellow-green verge on the approach to South Gate.
+      if(capped&&a<350){
+        if((i+Math.floor(a))%3===0)return;
+        courtClump(f,.06,base+top*.54,0,.364,top*.961,.487,color,'evergreen','twig');
+        return;
+      }
+      courtClump(f,0,base+top*.73,0,.52,top,.691,color);
+      if(i%4===1)courtClump(f,-k*.147,base+top*1.24,-.274,.301,.211,.387,'#557333');
     });
   }
   // The blue and pale roofs on the outside of the bend lie on two
@@ -1232,8 +1277,11 @@ function buildLingshui(B){
     const [x,z]=at(s,r);
     if(r<0&&drives.some(([a,b])=>s>a-.9&&s<b+.9))return;
     if(r< -12&&r> -19.5&&bays.some(([a,n])=>s>a-.86&&s<a+n*pitch+.86))return;
-    if(!B.free(x,z,.978)||isRoad(x,z,.617)||
-        planting.at(x,z).some(t=>hypot(x-t.x,z-t.z)<.192*(h+t.h)))return;
+    if(!B.free(x,z,.978)||planting.at(x,z).some(t=>hypot(x-t.x,z-t.z)<.192*(h+t.h)))return;
+    // Way 641780209's 15 m map corridor includes paving. Test its
+    // actual two lanes here, retaining the full clearance of side roads.
+    if(roadHash.at(x,z).some(({rd,a,b})=>
+        segD2(x,z,a,b)<((rd.id===641780209?asphalt:rd.w*.5)+.617)**2))return;
     // In the university flyover, both lanterns and the complete fan of
     // paving can be seen over the verge between the two parallel roads.
     if(r>0&&x>330&&x<375&&z<591){
@@ -1264,7 +1312,8 @@ function buildLingshui(B){
     }
     for(let s=k>0?256.1:39.712;s<end;s+=7.139+seed()*1.138){
       if((s>556&&s<618)||(k<0&&s<54)||(k>0&&s>=619&&s<636))continue;
-      const r=k*(9.274+.288*seed()),h=7.8+seed()*4.009;
+      const lateral=seed(),h=7.8+seed()*4.009;
+      const r=k>0&&s<556?7.645+.13*lateral:k*(9.274+.288*lateral);
       // The hotel forecourt is an open row of parking bays, without
       // curbside trees. The opposite sidewalk remains shaded.
       if(k<0&&s>90.2&&s<144.66)continue;
@@ -1339,8 +1388,14 @@ function buildSouthThreshold(B){
   // Use the street centreline as the datum for the passenger ride. The
   // wall has its own survey point, about eighteen metres north of it.
   const drive=[],outer=[],inner=[];
+  // The passenger route stops before the turn. Continue along the
+  // next vertices of way 33077852 to the southeast junction. Match
+  // both the tangent and the normal of the original straight at 698.
+  const join=entranceDrive(698);
+  const onward=arrivalRoad([[join.x,join.z],[418,556.8],[436.9,568.7],[457.1,592.8]],[0,5.438,6.832,0]);
+  const gateDrive=(s,r=0)=>s<698?entranceDrive(s,r):onward(s-698,r);
   function roadAt(s,d,h=0){
-    const {x,z}=entranceDrive(s,d);
+    const {x,z}=gateDrive(s,d);
     return [x,B.g(x,z)+h,z];
   }
   // The lane widens into a rounded forecourt, between two separate
@@ -1356,8 +1411,8 @@ function buildSouthThreshold(B){
   const southEdge=s=>3.788+2.046*smooth((s-608.8)/13)*smooth((697.2-s)/19);
   for(let i=0;i<=146;i++){
     const s=583.4+i*.855;
-    const {x,z}=entranceDrive(s);drive.push([x,z]);
-    const a=entranceDrive(s,northEdge(s)),b=entranceDrive(s,-southEdge(s));
+    const {x,z}=gateDrive(s);drive.push([x,z]);
+    const a=gateDrive(s,northEdge(s)),b=gateDrive(s,-southEdge(s));
     inner.push([a.x,a.z]);outer.push([b.x,b.z]);
   }
   B.path(drive,7.526,'asphalt');
@@ -1430,7 +1485,7 @@ function buildSouthThreshold(B){
   }
   for(let s=605.2;s<702.2;s+=6.374){
     if(s>615&&s<625||s>647&&s<666)continue;
-    const p=entranceDrive(s),r=entranceDrive(s+3.234);
+    const p=gateDrive(s),r=gateDrive(s+3.234);
     stripe(B,p.x,p.z,r.x,r.z,.108,'#e5bc69');
   }
   // At the southeastern fork the northbound lane opens out on the
@@ -2207,12 +2262,80 @@ function buildSouthThreshold(B){
     canopy(399.984+j*5.294+garden()*1.613,511.271+i*7.217+garden()*2.351,
       8.829+garden()*7.593,(i+j)%4?'decid':i%2?'poplar':'pine');
   }
-  for(let i=0;i<8;i++){
-    const x=8.117+1.816*i;
-    courtClump(east,x,.524,1.471,.99,.948+sin(i*1.475)*.063,.994,
-               i%2?'#486333':'#587632','evergreen','boxwood');
+  // Looking east past the stone (07:40–08:10), the clipped hedge
+  // turns with the north sidewalk. Keep the soil behind the curb and
+  // taper the pavers into the pre-existing southeast junction.
+  const northWalk=(s,r)=>{const p=gateDrive(s,r);return [p.x,p.z]};
+  // Join the last stone of the driveway to the first one of forkRim.
+  // The former has an oblique end. Overlap only the painted underlay.
+  const from=676.595,to=740.554,spans=56;
+  const taper=s=>smooth((s-723)/17);
+  const rim=s=>3.867-.161*taper(s);
+  const innerEdge=s=>5.886+.388*smooth((s-from)/3)-1.108*taper(s);
+  const boundary=[northWalk(from-.1,3.97)],shoulder=[northWalk(from-.1,5.87)],travel=[];
+  for(let j=0;j<=spans;j++){
+    const s=mix(from,to,j/spans);
+    boundary.push(northWalk(s,rim(s)+.103));
+    shoulder.push(northWalk(s,innerEdge(s)+.013));
+    if(s>706)travel.push(northWalk(s,0));
   }
-  courtHedge(east,14.102,3.294,12.792,.668,1.925);
+  B.path(travel,7.53,'asphalt');
+  B.ground([...boundary,...shoulder.reverse()],'paving');
+  const lod=forcedLOD;
+  try{
+    for(let j=0;j<spans;j++){
+      const l=mix(from,to,j/spans),r=mix(from,to,(j+1)/spans);
+      const at=(s,h)=>roadAt(s,innerEdge(s)+.055,h);
+      B.beam(at(l+.007,.016),at(r-.007,.016),.114,.126,j%3?'#bdb8ae':'#aca99d','granite');
+      const start=max(l,583.4+146*.855);
+      if(r>start+.02)
+        B.beam(roadAt(start+.006,rim(start),.028),roadAt(r-.006,rim(r),.028),.224,.16,'#b7b3a8','stone');
+      // Use the same radial end points on adjoining strokes. Separate
+      // perpendicular caps would overlap on the inside of each turn.
+      B.drape([roadAt(l,3.15,.003),roadAt(r,3.15,.003),roadAt(r,3.258,.003),roadAt(l,3.258,.003)],
+        '#dedcd1','overprint');
+      forcedLOD=2;
+      B.drape([roadAt(l,rim(l)+.139,.013),roadAt(r,rim(r)+.139,.013),roadAt(r,innerEdge(r),.013),roadAt(l,innerEdge(l),.013)],
+        '#bfbab1','walkBrick',[[j,0],[j+1,0],[j+1,2],[j,2]]);
+      forcedLOD=lod;
+      if(j<15){
+        const q=gateDrive((l+r)*.5,7.232),f=B.frame(q.x,q.z,-atan2(q.dz,q.dx),B.g(q.x,q.z));
+        const h=.711+.037*cos(j*1.476);
+        courtClump(f,0,h*.419,0,.921,h*.631,.717,j%3?'#536d30':'#667837','evergreen','boxwood');
+        courtClump(f,.43,h*.648,.315,.491,h*.411,.337,j%4?'#647c35':'#566e3c','evergreen','boxwood');
+      }
+    }
+  }finally{forcedLOD=lod}
+  // Keep the original two planting rows and their random draws. Move
+  // the backing hedge onto the grass behind the trimmed roadside edge.
+  const backdrop=gateDrive(685.319,8.451);
+  courtHedge(B,backdrop.x,backdrop.z,12.792,.581,1.479,-atan2(backdrop.dz,backdrop.dx));
+  for(const s of [695.52,720.593]){
+    const q=gateDrive(s,innerEdge(s)+.846);
+    if(!B.free(q.x,q.z,.495)||planting.at(q.x,q.z).some(t=>hypot(q.x-t.x,q.z-t.z)<1.33))continue;
+    const lamp=B.frame(q.x,q.z,-atan2(q.dz,q.dx),B.g(q.x,q.z));
+    lamp.block(0,0,.269,.254);
+    lamp.streetLight('west');
+  }
+  // The paired service lid and slotted drain lie flush at the turn.
+  for(const [s,d] of [[680.39,5.571],[686.51,4.438]]){
+    const p=entranceDrive(s,d),f=B.frame(p.x,p.z,-atan2(p.dz,p.dx),B.g(p.x,p.z));
+    const plate=(x,z,w,l,y,c)=>{
+      const a=x-w/2,b=x+w/2,u=z-l/2,v=z+l/2;
+      const q=(x,z)=>[x,f.g(x,z)+y,z];
+      f.drape([q(a,u),q(a,v),q(b,v),q(b,u)],c,'metal');
+    };
+    if(d>5){
+      plate(0,0,.722,1.138,.019,'#504943');
+      for(const k of [-1,1]){
+        plate(0,k*.276,.666,.518,.025,k>0?'#745942':'#7f634c');
+        for(const t of [-1,1])plate(t*.241,k*.276,.042,.098,.032,'#473e36');
+      }
+    }else{
+      plate(0,0,.899,.403,.023,'#505251');
+      for(let k=-5;k<=5;k++)plate(k*.074,0,.041,.357,.03,'#817b72');
+    }
+  }
   for(const [facing,x,z,k] of [[east,6.269,.866,-1],[east,6.384,-24.553,-1],[west,7.789,-7.448,-1]]){
     if(!facing.free(x,z,.407))continue;
     const p=facing.frame(x,z,0,facing.g(x,z));
@@ -2254,7 +2377,8 @@ function westRail(B,points,h=1.84,snow=null,gilt=false){
           f.box(0,h+.234,0,.474,.069,.483,'#e2decd');
           snow?.cap(f,0,h+.269,0,.515,.517,.092);
           f.box(0,.356,0,.486,.182,.518,cap);
-          f.box(0,.138,0,.504,.303,.544,base);
+          const low=Math.min(...rectAt(0,0,.504,.544).map(p=>f.g(...p)))-.04;
+          f.box(0,(.2895+low)/2,0,.504,.2895-low,.544,base);
         }else f.box(0,(h+.367)/2,0,.071,h-.267,.067,rail,0,'metal');
       };
       for(let j=0;j<count;j++){
@@ -2275,7 +2399,9 @@ function westRail(B,points,h=1.84,snow=null,gilt=false){
         const bars=Math.ceil(length/count/.211);
         for(let r=1;r<bars;r++){
           const [x,z]=lerp(p,q,r/bars);
-          const y=B.g(x,z);
+          // Each wrought panel is straight between supports. Sampling
+          // the ground again would detach pickets at a grade break.
+          const y=mix(B.g(...p),B.g(...q),r/bars);
           B.box(x,y+(h+.382)*.5,z,.033,h-.348,.031,rail,yaw,'metal');
           if(gilt){
             // The point has four sloped faces. Only the long dark rail

@@ -1047,6 +1047,20 @@ function* assembleShuyang(B){
   const previous=forcedLOD;
   try{
     forcedLOD=2;
+    // The paired slot covers at 00:17 are inside the north booth,
+    // parallel to the long return. Use the same contact plane as the
+    // adjacent asphalt even where the lane descends to Shuyang Road.
+    for(const u of [-11.408,-10.568]){
+      const q=gate.frame(u,-3.041);
+      const plate=(x,z,w,d,h,c)=>{
+        const p=(a,b)=>[x+a,q.g(x+a,z+b)+h,z+b];
+        q.drape([p(-w,-d),p(-w,d),p(w,d),p(w,-d)],c,'metal');
+      };
+      plate(0,0,.417,.177,.007,'#898679');
+      plate(0,0,.395,.154,.013,'#323b3c');
+      for(let k=-3;k<=3;k++)plate(0,k*.044,.394,.011,.021,k%2?'#5e6564':'#727776');
+      for(const k of [-1,1])plate(k*.254,0,.012,.153,.027,'#747670');
+    }
     for(const [u,v,r] of [[-3.811,-7.241,.398],[-2.724,-11.146,.348]]){
       const q=gate.frame(u,v,.286),p=(x,z,h)=>[r*x,q.g(r*x,r*z)+h,r*z];
       const ring=(j,k,h)=>p(k*Math.sin(j*TAU/24),k*Math.cos(j*TAU/24),h);
