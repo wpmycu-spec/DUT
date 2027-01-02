@@ -72,7 +72,7 @@ reg('uDormSun',new T.Vector2(-.21,.84));
 reg('uPavilionRoof',new T.Vector4(0,0,0,0));reg('uPavilionAxis',new T.Vector2(1,0));
 reg('uHallRoof',new T.Vector4(0,-1e4,0,0));reg('uHallAxis',new T.Vector4(1,0,0,0));
 reg('uGradPorch',new T.Vector4(0,-1e4,0,0));
-reg('uGateBase',V3(0,-1e4,0));reg('uGateAxis',new T.Vector2(1,0));
+reg('uGateBase',V3(0,-1e4,0));reg('uGateAxis',new T.Vector2(1,0));reg('uGateLift',0);
 reg('uBochuanRoof',new T.Vector4(0,0,-1e4,-1e4));
 reg('uLingxiRoof',new T.Vector4(0,0,-1e4,0));
 reg('uTrainingFrame',new T.Vector4(-1e4,-1e4,1,0));
@@ -1320,6 +1320,7 @@ const snowPathGL=typeof trackGL==='string'?trackGL:'float trackMark(vec3 p,float
 const solidMat=makeShader(surfaceVS,sharedGL+shrubPaletteGL()+hydrangeaGL()+shelterGL+snowPathGL+turfPaletteGL()+`
 uniform vec3 uGateBase;
 uniform vec2 uGateAxis;
+uniform float uGateLift;
 varying vec4 vC;
 varying vec3 vN,vP;
 varying vec2 vUV;
@@ -2575,12 +2576,14 @@ void main(){
  // southwest gate. Use the actual pier and lintel coordinates in westGate.
  // A narrow sky opening remains below the cap, on either side of the arch.
  vec3 gate=p-uGateBase;
- if(uIndoor<.5&&ds<51.&&abs(gate.y)<7.2&&dot(gate.xz,gate.xz)<115.&&
+ if(uIndoor<.5&&ds<51.&&abs(gate.y)<7.2+uGateLift&&dot(gate.xz,gate.xz)<115.&&
     (m==34.||m==11.||m==3.||m==0.||m==6.)){
   float depth=dot(gate.xz,uGateAxis.yx);
   vec2 bay=abs(vec2(dot(gate.xz,uGateAxis*vec2(1.,-1.)),depth));
   float lateral=abs(bay.x-5.642);
-  float y=gate.y;
+  // The raised lintel and both sconces share the additional course.
+  // Recover their original light-space ordinate above the extended plaque.
+  float y=gate.y-uGateLift*smoothstep(.50,3.678+uGateLift,gate.y);
   float fade=(1.-smoothstep(29.,51.,ds))*(1.-smoothstep(7.24,7.62,bay.x))*(1.-smoothstep(1.44,1.7,bay.y));
   // The opal strip sits proud of the plaque on both faces. Its brass
   // caps shade the ends. The hand-painted ink is a separate flat finish.
@@ -2607,9 +2610,17 @@ void main(){
    float brass=(.18+.82*side)*smoothstep(.39,.84,bay.y)/(1.+8.4*dot(q,q));
    // The short reverse plaque has a lower drip. A soft penumbra beneath
    // each lip leaves room for the first brush stroke on the porcelain.
-   float below=(depth>.0?3.678:2.999)-y;
+   float below=depth>.0?3.678+uGateLift-gate.y:2.999-gate.y;
    float drip=smoothstep(-.014,.03,below)*(1.-smoothstep(.03,.246,below));
    brass*=1.-.72*drip*(1.-smoothstep(.304,.38,lateral));
+   if(uLow<.5&&m==34.&&lintel>.0&&bay.y>1.38){
+    // Runoff stays pinned to the granite cap. Two elongated frequencies
+    // break up the streaks without projecting them onto either inscription.
+    float u=dot(gate.xz,uGateAxis*vec2(1.,-1.));
+    float streak=no(vec2(47.*u,1.39*y))*.36+no(vec2(7.8*u,1.63*y))*.64;
+    float dirt=smoothstep(.47,.84,streak)*(.45+.55*roll);
+    o*=1.-vec3(.15,.16,.17)*dirt*lintel*fade*side;
+   }
    // Return from the round downlight and the two short strips under
    // the drip. The front of the lintel itself sees the open sky.
    vec2 lamp=vec2(bay.x,bay.y*1.39);
