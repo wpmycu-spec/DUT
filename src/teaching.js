@@ -1464,7 +1464,7 @@ function* assembleTeaching(B){
       const dry=ctx.season===3?1:growth?.w||0;
       // From Shangshu Road the solid south wing screens the entire
       // courtyard. Keep that cull strictly below the roof silhouette.
-      const behind=ctx.z>-88&&ctx.x>-101&&ctx.x<6&&ctx.camera?.position.y<q.y+13;
+      const behind=ctx.z>-88&&ctx.x>-101&&ctx.x<6&&ctx.h<q.y+13;
       mesh.visible=!ctx.indoor&&!behind&&d2<62*62&&dry<1;
       if(!mesh.visible)return;
       const level=typeof quality==='undefined'||quality>0;
@@ -1628,7 +1628,7 @@ function* assembleTeaching(B){
     const top=y+pitch,b=y+(k?.938:.872),t=y+3.089;
     const w=2.249,left=x-w/2,right=x+w/2,rail=t-.551;
     const face=z+.225,glass=z+.077,metal='#303132';
-    const tone='#d3d1c7',column=(u,v,h0,h1,c= tone,m='tile')=>{
+    const tone='#d3d1c7',column=(u,v,h0,h1,c=tone,m='tile')=>{
       if(v-u>.001)page(f,(u+v)/2,(h0+h1)/2,face,v-u,h1-h0,c,m);
     };
     column(l,r,k?y:-.377,b);

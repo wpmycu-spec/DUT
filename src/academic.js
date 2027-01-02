@@ -96,8 +96,9 @@ function* assembleAcademic(B){
   // laboratory side, warm pavers at the teaching and dining entrances.
   for(const s of zones){
     const {key,f,d,w,i}=s;
+    const hallWalk=key==='south'&&s.p[0]>=-134&&s.q[0]<=17;
     const widths=key==='spine'?i<3?[2.26,2.55]:i<5?[1.58,2.18]:[1.61,1.53]
-      :key==='south'?[2.78,i===2||i===3?4.131:2.46]:key==='cross'?[1.93,2.07]:key==='west'?[1.61,1.97]:
+      :key==='south'?[2.78,hallWalk?4.131:2.46]:key==='cross'?[1.93,2.07]:key==='west'?[1.61,1.97]:
        key==='lane'?[.38,2.31]:key==='aisle'?[.49,.49]:[1.01,1.01];
     s.widths=widths;
     const total=2*w+widths[0]+widths[1];
@@ -106,7 +107,7 @@ function* assembleAcademic(B){
       const width=widths[k<0?0:1];
       // The north walk from Haiyu to Second Hall is paved in muted
       // red brick, with room to pass behind the pale plane tree trunks.
-      const kind=key==='south'?(k<0||i===2||i===3?'pinkwalk':'squaretile'):key==='west'?'gravel':key==='lane'?'squaretile':key==='cross'?'pinkwalk':'squaretile';
+      const kind=key==='south'?(k<0||hallWalk?'pinkwalk':'squaretile'):key==='west'?'gravel':key==='lane'?'squaretile':key==='cross'?'pinkwalk':'squaretile';
       f.path([[k*(w+width/2),0],[k*(w+width/2),d]],width+.52,kind);
     }
   }
@@ -453,7 +454,7 @@ function* assembleAcademic(B){
           !(key==='south'&&k>0&&x<-141&&x>-188&&rand()>.32);
         if(allowed&&dry(x,z,.64)&&!junction(x,z,id,1.57)&&!bufferDoor(x,z)){
           const species=north?(ped?(k>0?'poplar':'ginkgo'):i<3?'decid':k>0?'ginkgo':'decid')
-            :key==='south'?(x<-66&&!(i===2&&k>0)?'ginkgo':x<61?'decid':'poplar')
+            :key==='south'?(x<-66&&!(i===3&&k>0)?'ginkgo':x<61?'decid':'poplar')
             :key==='cross'?(x< -152?'poplar':k>0?'decid':'ginkgo'):key==='west'?(ped?'decid':'ginkgo'):'poplar';
           const h=species==='poplar'?12.6+rand()*3.92:species==='ginkgo'?10.72+rand()*3.55:
             (north&&i<3||key==='south'?12.011:10.64)+rand()*3.459;
@@ -531,7 +532,10 @@ function* assembleAcademic(B){
   bed([-40,-132.01],[9,-132.85],.89,.71,2.63,-1,x=>x>-35&&x<1);
   function secondHallBank(){
     const strip=B.frame(-114.523,-130.211,1.582);
-    const stations=[[0,9.64],[11.29,22.62],[24.47,30.32]];
+    // Pass between the existing tree wells, including the mature
+    // plane at (-104.6,-134.4), then meet the path below the windows.
+    const first=8.91,second=21.867;
+    const stations=[[0,first-.85],[first+.85,second-.85],[second+.85,30.32]];
     for(const [start,end] of stations){
       const count=ceil((end-start)/1.319),pitch=(end-start)/count;
       for(let i=0;i<count;i++){
@@ -542,10 +546,13 @@ function* assembleAcademic(B){
           .251,.059,'#cec5b6','granite');
       }
     }
-    for(const v of [10.465,23.545]){
-      const row=strip.frame(5.916,v,PI/2);
-      turf(row,0,0,1.548,11.865,'pinkwalk');
-      for(const s of both)curb(row,s*.806,-5.61,5.86,.067,.086,'#91877a');
+    for(const v of [first,second]){
+      const row=strip.frame(8.672,v,PI/2);
+      turf(row,0,0,1.548,17.354,'pinkwalk');
+      for(const s of both)for(let k=0;k<12;k++){
+        const t=(k-6)*1.389;
+        curb(row,s*.806,t,t+1.375,k===0?.017:.067,.086,'#91877a',k===11?.017:.067);
+      }
     }
     for(const [x,z,h,type] of [[-108.037,-138.357,11.836,'pine'],[-102.471,-140.334,8.31,'decid'],
       [-91.552,-136.337,11.318,'pine'],[-75.882,-139.441,9.217,'decid']]){
@@ -876,7 +883,8 @@ function* assembleAcademic(B){
   board(-52.692,-199.376,-PI*.5+.025,'校园公告栏',['大工','连理','凌水'],'#446458');
   board(-77.01,-202.81,-PI+.018,'教学资讯',['自习室','读书会','讲座'],'#8c5245');
   yield .76;
-  board(-118.72,-220.79,.028,'力学与航空航天学院',['工程力学','航天','结构'],'#294769');
+  // Stand west of the lower island, leaving both bench approaches open.
+  board(-122.62,-220.79,.028,'力学与航空航天学院',['工程力学','航天','结构'],'#294769');
   board(-161.68,-221.53,.024,'建筑与艺术学院',['设计展','写生','建造'],'#79503a');
   board(-224.73,-265.93,PI*.5+.02,'船舶工程学院',['船舶','深蓝','启航'],'#245581');
   board(-173.32,-132.52,.018,'课程与讲座',['同学','课程','听讲']);
@@ -1566,7 +1574,7 @@ function academicBuilding(B,info,bb) {
   Array.from('海宇楼').forEach((ch,i)=>marker.sign(0,1.958-i*.421,.122,.365,.374,ch,'#fffcf6'));
   planting(south,-42.293,6.837,3.341);planting(south,24.661,42.815,3.39);
   for(const [x,w] of [[-18.494,50.116],[33.54,17.982]])lot(south,x,10.628,w,11.944,'asphalt');
-  lot(south,-17.202,19.517,31.201,10.431,'asphalt');
+  lot(south,-17.202,19.627,31.201,10.651,'asphalt');
   south.clear(-17.202,19.517,31.201,10.431);
   for(const x of [-32.501,-1.909])lot(south,x,19.863,.238,9.664,'curb');
   // C127164-002, from the turn on Ligong Road. The pair of dark
