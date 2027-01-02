@@ -1353,13 +1353,21 @@ function* assembleExtra(B){
         B.box(mid,top-1.82,z,width,3.64,run,k%2?'#aaa9a3':'#b6b4ae',0,'granite');
         B.box(mid,top-.023,z+run/2+.014,width+.022,.043,.056,'#dad5c8',0,'granite');
         B.step(mid,z,width,.001+run,top);
-        // Thin, varied bands recall the paintings across the risers.
-        // Leave the treads grey, with a dark non-slip insert at the nose.
-        B.box(mid,top+.002,z+run*.31,width-.121,.008,.041,'#736f68',0,'flat');
-        const ink=j===0?['#8b9454','#b3ad67']:j===1?['#628780','#4c7475']:['#728fa2','#486a80'];
-        B.box(mid,top-.104,z+run*.5+.008,width-.338,.102,.018,ink[k%2],0,'flat');
-        const x=.29*Math.sin(k*.63+j);
-        for(const s of S)B.box(mid+x+s*.69,top-.104,z+run*.5+.022,.61+rnd()*.576,.068,.012,'#d4ddc8',0,'flat');
+        // A single painted band below the projecting nose of each riser.
+        // Eight horizontal cuts of the same shoreline line up uphill.
+        B.box(mid,top+.003,z+run*.31,width-.121,.009,.041,'#736f68',0,'flat');
+        const sky=['#b6af80','#a0b18c','#8aa4ab'][j],water=['#6999a0','#728f99','#657f92'][j];
+        const paper=k<2?water:k===7?'#b1bdc1':sky;
+        const plane=z+run*.5;
+        // Keep the whole coat of paint in the opaque, multisampled
+        // geometry. Only its ink uses the sign atlas. The colour below
+        // the silhouetted detail stays the same even at a grazing angle.
+        face(B,mid,top-.104,plane+.011,width-.336,.113,paper,'flat');
+        B.sign(mid,top-.104,plane+.028,width-.343,.104,'海山楼南阶'+k,
+          k<2?'#b4caca':'#435859',null,0,'riser');
+        // Independent stone returns break the long edge at each tread.
+        for(const s of S)B.box(mid+s*(width*.5-.093),top-.119,z,.165,.214,run-.004,
+          rnd()<.44?'#aaa193':'#b6b0a7',0,'granite');
       }
       wall(right+.019,t,u+2.858,hi+.059,8.455-j*1.48);
       // The gap at the back of each brick return is planting soil, not
@@ -1372,8 +1380,17 @@ function* assembleExtra(B){
         const root=B.frame(118.005,-(u+2.867+d*.5));
         root.ground(rectAt(0,0,7.1,d),'lawn');
         for(const dx of [0,2.129])for(const dz of [-2.18,0,2.17])
-          root.tree(dx,dz,5.66+1.6*rnd(),'pine','screen');
+          root.tree(dx,dz,5.66+1.6*rnd(),'pine','columnar');
         root.hedge(-2.69,0,1.69,.718,d-.411,0,rnd);
+      }else{
+        // Handrail returning along the top garden, set into the stone.
+        const startX=right+.248,endX=right+5.24,z=-t-.315;
+        for(let i=0;i<=4;i++){
+          const a=mix(startX,endX,i/4);
+          B.rod([a,hi+.054,z],[a,hi+1.059,z],.034,'#5c615d');
+          B.box(a,hi+.105,z,.136,.061,.128,'#444846',0,'metal')
+        }
+        for(const a of [.504,1.047])B.rod([startX-.136,hi+a,z],[endX+.119,hi+a,z],.039,silver)
       }
       last=u;y=hi;
     }

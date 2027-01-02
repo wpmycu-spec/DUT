@@ -115,7 +115,10 @@ const campusLens=(()=>{
    // the contact shadow on a passing sill instead of on the pixel grid.
    // When the rings are wider than the reconstruction footprint,
    // spread their samples within each band to avoid visible terraces.
-   float spread=dorm?0.:smoothstep(14.,30.,span);
+   // Outdoors a wide random rotation crawls over bright stone steps
+   // and thin window reveals on every pan. Keep the three rings
+   // interleaved, with only a small offset to break up radial bands.
+   float spread=dorm?0.:smoothstep(14.,30.,span)*(fine>1.5?1.:.23);
    float invRadius2=1./(radius*radius);
    float angle=.2617994+(seed-.5)*spread*1.570796;
    vec2 axis=vec2(cos(angle),sin(angle));
@@ -305,7 +308,7 @@ const campusLens=(()=>{
  `;
  const finish=base+`
   flat in vec4 optics;
-  uniform bool softenEdges;
+  uniform bool softenEdges,filterLines;
   uniform sampler2D light;
   uniform sampler2D relief;
   uniform vec3 tint;
@@ -424,13 +427,26 @@ const campusLens=(()=>{
    vec3 t=textureOffset(source,v,ivec2(0,1)).rgb;
    vec3 average=(l+r+b+t)*.25;
    vec3 lum=vec3(.25,.625,.125);
+   if(filterLines){
+    // A rail, glazing bar or leaf tip can be narrower than one sample.
+    // Detect a local maximum/minimum on each axis separately. A true
+    // step edge has the centre colour on at least one side, and keeps
+    // its contrast. The same rule works on highlights and dark lines.
+    vec4 delta=vec4(dot(l-c,lum),dot(r-c,lum),dot(b-c,lum),dot(t-c,lum));
+    vec2 ridge=max(vec2(0.),delta.xz*delta.yw);
+    vec2 spread=smoothstep(vec2(.0036),vec2(.071),ridge);
+    vec3 dx=.5*(l+r)-c,dy=.5*(b+t)-c;
+    // Reconstruct from this frame only. Resuming a paused walk, turning
+    // sharply, or jumping never reprojects unrelated colours or trails.
+    return c+.336*(dx*spread.x+dy*spread.y)/(1.+.536*(spread.x+spread.y));
+   }
    float diagonal=min(abs(dot(r-l,lum)),abs(dot(t-b,lum)));
    float outlier=abs(dot(c-average,lum));
    return mix(c,average,.47*smoothstep(.045,.41,diagonal+.53*outlier));
   }
   void main(){
    vec3 c=texture(source,v).rgb;
-   if(softenEdges)c=smoothEdge(c);
+   if(softenEdges||filterLines)c=smoothEdge(c);
    if(frustum.z>0.){
     if(motion.x>0.&&portrait.y<.19){
      vec3 moving=expose(c);
@@ -667,7 +683,7 @@ const campusLens=(()=>{
   for(let i=1;i<=lampLimit;i++)vertices.push(-1,-1,i,1,-1,i,1,1,i,-1,-1,i,1,1,i,-1,1,i);
   geometry.setAttribute('position',new T.Float32BufferAttribute(vertices,3));
   const uniforms={source:{value:null},stepUV:{value:new T.Vector2()},mood:{value:V3()},light:{value:null},
-   softenEdges:{value:false},motion:{value:new T.Vector2()},worldSweep:{value:mat4()},localSweep:{value:mat4()},
+   softenEdges:{value:false},filterLines:{value:false},motion:{value:new T.Vector2()},worldSweep:{value:mat4()},localSweep:{value:mat4()},
    portrait:{value:new T.Vector2()},fine:{value:0},sunEdge:{value:new T.Vector4()},diffusion:{value:new T.Vector2()},
    depths:{value:null},relief:{value:null},shade:{value:null},frustum:{value:new T.Vector4()},
    lampCount:{value:0},toWorld:{value:new T.Matrix3()},fieldScale:{value:new T.Vector2()},
@@ -780,6 +796,7 @@ const campusLens=(()=>{
    const dx=1/s.a.width,dy=1/s.a.height;
    // Drop the four extra texture reads first if a phone falls behind.
    u.softenEdges.value=mobile&&visualOptions.phoneBudget===1&&quality===2&&!smoothEdges;
+   u.filterLines.value=!mobile&&!indoor&&quality===2;
    if(depth){
     pass(s.occlude,input,s.field,1/w,1/h);
     u.relief.value=s.field.texture

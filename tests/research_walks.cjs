@@ -129,6 +129,14 @@ route('海宇楼南门',entryFrame(1381605733,4.856),[[0,9.21],[0,1.478]]);
 route('船舶工程学院门前',entryFrame(1381605728,5.539),[[0,9.12],[0,1.41]]);
 route('海山楼下通道',B,[[46.4,-743.3],[105.6,-743.3]]);
 const haishan=building(1381605755);
+const risers=game.signs.filter(s=>s.style==='riser');
+assert.equal(risers.length,24);
+for(let i=0;i<risers.length;i++){
+  const s=risers[i],k=i%8;
+  assert.equal(s.text,'海山楼南阶'+k);
+  assert(Math.abs(s.y+.104-floorAt(s.x,s.z-.117))<.001,'画带偏离踏步');
+  assert(s.y+s.h/2<floorAt(s.x,s.z-.117)-.044,'画带穿过踏步前缘');
+}
 assert.equal(haishan.roofSections.length,5,'海山楼两塔与低翼应独立反射');
 assert(game.flightFloor(84,-756)>109&&game.flightFloor(137,-781)>81,'两塔净空');
 assert(game.flightFloor(87,-743.3)>109,'穿堂可步行、不可垂直穿越屋顶');

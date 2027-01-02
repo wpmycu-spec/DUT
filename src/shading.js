@@ -3855,6 +3855,7 @@ function layoutSigns(){
    ow=max(ow,round(301*w));oh=max(oh,round(301*h))
   }
   if(style==='dut')ow=oh=180;
+  if(style==='riser'){ow=512;oh=16}
   // Pack the inscription sideways in a normal row. Match its resolution
   // to the short screen edge so small displays don't fade it across the road.
   if(style==='westName'){
@@ -3964,6 +3965,23 @@ async function paintSignMask({order,paintOrder=order,size,pad,height,seal:DUT_SE
   }else if(style==='westName'){
    ctx.rotate(-Math.PI/2);ctx.scale(h/36,w/270);ctx.translate(-18,-135);
    ctx.fill(new Path2D(DUT_NAME))
+  }else if(style==='riser'){
+   // Original sea, mountain and gull motif. Each atlas tile is one
+   // narrow slice. Clip in atlas space so the adjacent signs stay clean.
+   ctx.beginPath();ctx.rect(-w/2,-h/2,w,h);ctx.clip();
+   ctx.scale(w/512,h/16);ctx.translate(-256,(Number(text.slice(-1))-7.5)*16);
+   const stroke=path=>ctx.fill(new Path2D(path));
+   stroke('M0 69L54 48 70 53 101 32 143 57 176 47 216 65 249 59 301 79 330 70 378 55 394 59 440 33 459 40 473 34 512 48V93H0Z');
+   stroke('M229 73L280 39 299 57 328 27 386 69 342 53 313 60 280 49Z');
+   ctx.beginPath();ctx.arc(214,36,17,0,Math.PI*2);ctx.fill();
+   for(const [a,b] of [[135,25],[173,36],[374,28],[412,16]]){
+    ctx.save();ctx.translate(a,b);stroke('M-21 -5Q-7 -6 0 0Q6 -8 21 -5Q7 -1 0 7Q-7 -1 -21 -5');ctx.restore()
+   }
+   for(let i=0;i<7;i++){
+    ctx.save();ctx.translate(74*i,0);
+    stroke('M0 104Q15 95 38 102T74 103V108Q59 116 38 108T0 110ZM-18 119H24L15 123H-23ZM33 119H48L40 123H28Z');
+    ctx.restore()
+   }
   }else if(style==='magnolia')magnoliaMask(ctx,w,h,text==='玉兰花枝');
   else if(vertical){for(let i=0;i<chars.length;i++)ctx.fillText(chars[i],0,(i-(chars.length-1)/2)*h/chars.length)}
   else if(w>h*chars.length*.91&&chars.length>1&&/[\u4e00-\u9fff]/.test(text)){
